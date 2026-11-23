@@ -103,7 +103,7 @@ typedef struct {
 	uint8_t data_offset;
 	uint8_t data_result;
 	uint32_t data_underruns, data_starts;
-	bool data_sending;
+	bool data_sending, data_cancelled;
 #endif
 } nxdn_engine_t;
 #if CONFIG_NXDN_DATA

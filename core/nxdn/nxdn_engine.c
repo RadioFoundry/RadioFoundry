@@ -211,14 +211,6 @@ static void data_fill(nxdn_engine_t *e)
 	air_session_tx_finish(&e->session);
 }
 
-static void data_result(nxdn_engine_t *e, nxdn_data_tx_result_t result)
-{
-	uint8_t pending = NXDN_DATA_TX_PENDING;
-
-	__atomic_compare_exchange_n(&e->data_result, &pending, (uint8_t)result, false,
-				    __ATOMIC_RELEASE, __ATOMIC_RELAXED);
-}
-
 nxdn_data_tx_result_t nxdn_engine_data_result(const nxdn_engine_t *e)
 {
 	return __atomic_load_n(&e->data_result, __ATOMIC_ACQUIRE);
@@ -250,6 +242,7 @@ bool nxdn_engine_data_stage(nxdn_engine_t *e, const uint8_t *bytes, uint16_t len
 	e->head_delay_frames = head_delay_frames;
 	e->data_underruns = e->session.stats.tx_underruns;
 	e->data_starts = e->session.stats.tx_chunks_started;
+	__atomic_store_n(&e->data_cancelled, false, __ATOMIC_RELAXED);
 	__atomic_store_n(&e->data_result, NXDN_DATA_TX_PENDING, __ATOMIC_RELAXED);
 	e->data_sending = true;
 	return true;
@@ -320,10 +313,13 @@ static void tx_done(void *ctx)
 	// A partial receive cannot continue across a local transmission.
 	nxdn_data_reset(&e->data_rx);
 	if (e->data_sending) {
-		bool complete = e->session.finished && nxdn_engine_data_queued(e) &&
+		// Only the provider publishes the terminal result for an accepted burst.
+		bool complete = !__atomic_load_n(&e->data_cancelled, __ATOMIC_ACQUIRE) &&
+			e->session.finished && nxdn_engine_data_queued(e) &&
 			e->session.stats.tx_chunks_started != e->data_starts &&
 			e->session.stats.tx_underruns == e->data_underruns;
-		data_result(e, complete ? NXDN_DATA_TX_COMPLETED : NXDN_DATA_TX_FAILED);
+		__atomic_store_n(&e->data_result, complete ? NXDN_DATA_TX_COMPLETED : NXDN_DATA_TX_FAILED,
+				 __ATOMIC_RELEASE);
 	}
 }
 #endif
@@ -420,7 +416,7 @@ bool nxdn_engine_tx_go(nxdn_engine_t *e)
 	if (!air_session_tx_go(&e->session)) {
 #if CONFIG_NXDN_DATA
 		if (e->data_sending)
-			data_result(e, NXDN_DATA_TX_FAILED);
+			__atomic_store_n(&e->data_result, NXDN_DATA_TX_FAILED, __ATOMIC_RELEASE);
 #endif
 		return false;
 	}
@@ -442,8 +438,14 @@ void nxdn_engine_tx_stop(nxdn_engine_t *e)
 void nxdn_engine_tx_abort(nxdn_engine_t *e)
 {
 #if CONFIG_NXDN_DATA
-	if (e->data_sending)
-		data_result(e, NXDN_DATA_TX_FAILED);
+	if (e->data_sending) {
+		air_tx_state_t state = air_session_tx_state(&e->session);
+
+		if (state == AIR_TX_IDLE)
+			__atomic_store_n(&e->data_result, NXDN_DATA_TX_FAILED, __ATOMIC_RELEASE);
+		else if (state != AIR_TX_DONE)
+			__atomic_store_n(&e->data_cancelled, true, __ATOMIC_RELEASE);
+	}
 #endif
 	air_session_tx_abort(&e->session);
 }
