@@ -10,6 +10,9 @@
 #include "radio/radio_trunk.h"
 #include "hal_time.h"
 #include "config.h"
+#if CONFIG_NXDN_TEXT
+#include "radio/nxdn_text.h"
+#endif
 #if CONFIG_HOTSPOT
 #include "hotspot/hotspot.h"
 #include "radio/radio_hotspot.h"
@@ -72,6 +75,13 @@ static SemaphoreHandle_t satellite_lock;
 static radio_p25_settings_t pending_p25;	// radio_req_p25_settings -> the radio task, under view_lock
 #endif
 #if CONFIG_NXDN
+#if CONFIG_NXDN_TEXT
+static uint8_t pending_text[RADIO_NXDN_TEXT_MAX];
+static uint16_t pending_text_length;
+static bool ui_text_pending;
+static uint8_t text_status;
+static uint32_t text_ticket; // radio task only
+#endif
 static radio_nxdn_settings_t pending_nxdn;	// radio_req_nxdn_settings -> the radio task, under view_lock
 #endif
 #if CONFIG_AIR_RAW
@@ -289,6 +299,22 @@ static void radio_task(void *arg)
 					radio_p25_set_settings(&p);
 					radio_sm_request(&sm, &req, hal_millis());
 #endif
+#if CONFIG_NXDN_TEXT
+				} else if (req.type == RREQ_NXDN_TEXT) {
+					uint8_t payload[RADIO_NXDN_TEXT_MAX + sizeof nxdn_text_prefix];
+
+					memcpy(payload, nxdn_text_prefix, sizeof nxdn_text_prefix);
+					xSemaphoreTake(view_lock, portMAX_DELAY);
+					uint16_t length = pending_text_length;
+					memcpy(payload + sizeof nxdn_text_prefix, pending_text, length);
+					pending_text_length = 0;
+					__atomic_store_n(&text_status, RADIO_NXDN_TEXT_SENDING, __ATOMIC_RELEASE);
+					xSemaphoreGive(view_lock);
+					if (!radio_sm_nxdn_data_ex(&sm, payload, length + sizeof nxdn_text_prefix,
+								   (uint16_t)req.arg, (req.arg & 0x10000) != 0,
+								   RADIO_NXDN_TEXT_HEAD_DELAY, hal_millis(), &text_ticket))
+						__atomic_store_n(&text_status, RADIO_NXDN_TEXT_FAILED, __ATOMIC_RELEASE);
+#endif
 #if CONFIG_NXDN
 				} else if (req.type == RREQ_NXDN_SET) {
 					radio_nxdn_settings_t n;
@@ -327,6 +353,14 @@ static void radio_task(void *arg)
 		#endif
 		if ((int32_t)(now - next_poll) >= 0) {
 			radio_sm_poll(&sm, hal_millis());
+#if CONFIG_NXDN_TEXT
+			radio_nxdn_data_tx_result_t result;
+			if (text_ticket && radio_nxdn_data_take_tx_result(text_ticket, &result)) {
+				text_ticket = 0;
+				__atomic_store_n(&text_status, result == RADIO_NXDN_DATA_COMPLETED ?
+						 RADIO_NXDN_TEXT_SENT : RADIO_NXDN_TEXT_FAILED, __ATOMIC_RELEASE);
+			}
+#endif
 #if CONFIG_HOTSPOT
 			radio_hs_watch(&sm, hal_millis());
 #endif
@@ -746,6 +780,45 @@ void radio_req_p25_settings(const radio_p25_settings_t *s)
 }
 #endif
 #if CONFIG_NXDN
+#if CONFIG_NXDN_TEXT
+bool radio_req_nxdn_text_to(const uint8_t *bytes, uint16_t length, uint16_t dst, bool group)
+{
+	if (!requests || !view_lock || !nxdn_text_valid(bytes, length) ||
+	    (dst > RADIO_NXDN_UNIT_MAX && !group))
+		return false;
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	bool queued = false;
+	if (!pending_text_length && radio_nxdn_text_status() != RADIO_NXDN_TEXT_SENDING &&
+	    !__atomic_load_n(&ui_text_pending, __ATOMIC_ACQUIRE)) {
+		radio_req_t req = { .type = RREQ_NXDN_TEXT, .arg = (int32_t)dst | (group ? 0x10000 : 0) };
+		memcpy(pending_text, bytes, length);
+		pending_text_length = length;
+		queued = xQueueSend(requests, &req, 0) == pdTRUE;
+		if (queued) {
+			__atomic_store_n(&text_status, RADIO_NXDN_TEXT_QUEUED, __ATOMIC_RELEASE);
+			__atomic_store_n(&ui_text_pending, dst != 0, __ATOMIC_RELEASE);
+		} else
+			pending_text_length = 0;
+	}
+	xSemaphoreGive(view_lock);
+	return queued;
+}
+
+uint8_t radio_nxdn_text_status(void)
+{
+	return __atomic_load_n(&text_status, __ATOMIC_ACQUIRE);
+}
+
+uint8_t radio_nxdn_text_result(void)
+{
+	uint8_t state = radio_nxdn_text_status();
+
+	if (state == RADIO_NXDN_TEXT_SENT || state == RADIO_NXDN_TEXT_FAILED)
+		__atomic_store_n(&ui_text_pending, false, __ATOMIC_RELEASE);
+	return state;
+}
+#endif
+
 void radio_req_nxdn_settings(const radio_nxdn_settings_t *s)
 {
 	if (view_lock == NULL) {

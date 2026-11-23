@@ -204,6 +204,7 @@ typedef enum {
 #endif
 	// New request types go above
 
+	RREQ_NXDN_TEXT,		// radio_task.c: send the staged NXDN text
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
 } radio_req_type_t;
 
