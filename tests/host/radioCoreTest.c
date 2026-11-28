@@ -1821,6 +1821,93 @@ static void test_temp_bw_tone(void)
 	CHECK(hw.rx_bw == RADIO_BW_25K);
 }
 
+#if CONFIG_TALKAROUND
+// Talkaround and reverse (radio-features.md 6.3): temporary, on a duplex channel only, the channel's own frequencies
+// kept; talkaround sends the RX tone (or the TX tone without one), reverse swaps both tones
+static void test_split(void)
+{
+	setup_codeplug();
+	chans[8].tx_hz = 449100000;		// "Rptr DCS" made a repeater: TX DCS 023 inverted, RX DCS 754
+	start();
+	CHECK(!sm.view.split_ok && sm.view.split == RADIO_SPLIT_OFF);	// channel 1: simplex
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && !sm.view.temporary);
+	req(RREQ_ZONE, 2);			// "Rptr wide": RX 146.94, TX 146.34, TX tone 100.0 only
+	CHECK(sm.view.split_ok && sm.view.split == RADIO_SPLIT_OFF && !sm.view.temporary);
+
+	// Talkaround: TX on the RX frequency; no RX tone, so the TX tone stays
+	int calls = hw.rx_calls;
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.temporary && sm.view.temp == 0);
+	CHECK(sm.view.ch.rx_hz == 146940000 && sm.view.ch.tx_hz == 146940000 && hw.rx_calls == calls + 1);
+	CHECK(chans[7].rx_hz == 146940000 && chans[7].tx_hz == 146340000);	// the channel is untouched
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && hw.tx_hz == 146940000 && hw.tx_tone.type == TONE_CTCSS && hw.tx_tone.value == 1000);
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);	// not while transmitting
+	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND);
+	req(RREQ_PTT, 0);
+
+	// Reverse: the frequencies and the tones swapped
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	CHECK(sm.view.split == RADIO_SPLIT_REVERSE && sm.view.ch.rx_hz == 146340000 && sm.view.ch.tx_hz == 146940000);
+	CHECK(hw.rx_hz == 146340000 && hw.rx_tone.type == TONE_CTCSS && hw.rx_tone.value == 1000);
+	CHECK(sm.view.ch.tx_tone.type == TONE_NONE && sm.view.temp == 0);
+	req(RREQ_PTT, 1);
+	CHECK(hw.tx_hz == 146940000 && hw.tx_tone.type == TONE_NONE);
+	req(RREQ_PTT, 0);
+
+	// Off: the channel's own again
+	req(RREQ_SPLIT, RADIO_SPLIT_OFF);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && !sm.view.temporary && sm.view.ch.rx_hz == 146940000);
+	CHECK(sm.view.ch.tx_hz == 146340000 && hw.rx_hz == 146940000 && hw.rx_tone.type == TONE_NONE);
+	CHECK(sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 1000);
+	req(RREQ_SPLIT, RADIO_SPLIT_COUNT);	// not a split
+	CHECK(sm.view.split == RADIO_SPLIT_OFF);
+
+	// A split change sets the tones from the channel's own; while one is on, no tone is a temporary change to save
+	subtone_t t885 = { TONE_CTCSS, 885 };
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t885));
+	CHECK(sm.view.ch.tx_tone.value == 885 && sm.view.temp == 0 && sm.view.temporary);
+	req(RREQ_SPLIT, RADIO_SPLIT_OFF);
+	CHECK(sm.view.ch.tx_tone.value == 1000 && sm.view.temp == 0 && sm.view.ch.tx_hz == 146340000);
+
+	// BACK on Home ends it with the other temporary changes
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	calls = hw.rx_calls;
+	req(RREQ_CLEAR_TEMP, 0);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && !sm.view.temporary && sm.view.ch.rx_hz == 146940000);
+	CHECK(sm.view.ch.tx_hz == 146340000 && sm.view.ch.tx_tone.value == 1000 && hw.rx_calls == calls + 1);
+	CHECK(hw.rx_hz == 146940000);
+
+	// The RX tone goes out under talkaround
+	req(RREQ_ZONE_POS, 1);			// "Rptr DCS": RX 444.1 DCS 754, TX 449.1 DCS 023 inverted
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.ch.tx_hz == 444100000 && sm.view.ch.tx_tone.type == TONE_DCS && sm.view.ch.tx_tone.value == 0754);
+	CHECK(sm.view.temp == 0);
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);	// straight from talkaround: the channel's tones, swapped
+	CHECK(sm.view.ch.rx_tone.type == TONE_DCS_INV && sm.view.ch.tx_tone.type == TONE_DCS && sm.view.ch.tx_tone.value == 0754);
+	CHECK(hw.rx_hz == 449100000 && hw.rx_tone.type == TONE_DCS_INV && hw.rx_tone.value == 023);
+
+	// A channel change drops it, and coming back finds the channel's own
+	req(RREQ_CH_STEP, -1);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && sm.view.ch.tx_hz == 146340000);
+	req(RREQ_CH_STEP, 1);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && sm.view.ch.rx_hz == 444100000 && sm.view.ch.tx_hz == 449100000);
+	CHECK(sm.view.ch.tx_tone.type == TONE_DCS_INV && hw.rx_tone.type == TONE_DCS);
+
+	// The VFO: never (its offset is its own setting), and entering it ends one
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	req(RREQ_VFO, 1);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && !sm.view.split_ok);
+	req(RREQ_VFO_TX, 147000000);
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF);
+	req(RREQ_VFO, 0);
+	CHECK(sm.view.ch.rx_hz == 444100000 && sm.view.ch.tx_hz == 449100000);
+}
+#endif
+
 static void test_tone_lists(void)
 {
 	// Spot checks and order
@@ -2255,6 +2342,29 @@ static void test_vfo_no_dmr(void)
 #else
 // The DMR VFO (CONFIG_VFO_DMR): mode, color code, slot and talk target are the VFO's own settings, kept across
 // restarts, and receive and transmit follow them like a DMR channel's
+#if CONFIG_TALKAROUND
+// Talkaround on a DMR repeater channel: direct, TX on the RX frequency; reverse listens on the repeater's input
+static void test_split_dmr(void)
+{
+	dmr_start(true);			// channel 4: DMR, 438.5 simplex
+	chans[4].tx_hz = 433500000;		// ... a repeater
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	CHECK(sm.view.split_ok && d->rmo);
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	run(50);
+	CHECK(!d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 438500000 && sm.view.ch.color_code == 2);
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	run(50);
+	CHECK(hw.rx_hz == 433500000 && sm.view.ch.tx_hz == 438500000);
+	req(RREQ_SPLIT, RADIO_SPLIT_OFF);
+	run(50);
+	CHECK(d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 433500000);
+}
+#endif
+
 static void test_vfo_dmr(void)
 {
 	const radio_dmr_view_t *d = &sm.view.dmr;
@@ -12007,6 +12117,9 @@ int main(void)
 	test_codeplug_tones();
 	test_tone_squelch();
 	test_temp_bw_tone();
+#if CONFIG_TALKAROUND
+	test_split();
+#endif
 	test_tone_lists();
 	test_dmr_rx();
 	test_dmr_rssi_hold();
@@ -12063,6 +12176,9 @@ int main(void)
 	test_dmr_list_talk_target();
 #if CONFIG_VFO_DMR
 	test_vfo_dmr();
+#if CONFIG_TALKAROUND
+	test_split_dmr();
+#endif
 #else
 	test_vfo_no_dmr();
 #endif

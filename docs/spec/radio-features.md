@@ -836,6 +836,32 @@ A board's ranges come from its receiver chip's documents. Nothing past the rated
 measured: front-end filters may cut sensitivity well inside the chip's range, and spurs aren't specified.
 A radio's ranges are on its hardware page.
 
+### 6.3 Talkaround and reverse
+
+On a duplex channel (its TX frequency set and not its RX frequency), the radio can leave the repeater for now:
+talkaround transmits on the receive frequency, to the stations that hear the repeater's output; reverse swaps the two
+frequencies, to hear a station on the repeater's input. Both are temporary changes (`ux/principles.md` P7): the stored
+channel never changes. `view.split` (`RADIO_SPLIT_OFF`, `_TALKAROUND`, `_REVERSE`) says which is in effect; `view.ch`
+has the frequencies and tones in effect, set from the channel's own (`base_rx_hz`, `base_tx_hz`, `base_rx_tone`,
+`base_tx_tone`) by `split_apply`.
+
+| Rule | Detail |
+|---|---|
+| Request | `radio_req_split(split)`, RREQ_SPLIT. Refused while transmitting or in hotspot mode (busy), for a value past `RADIO_SPLIT_COUNT` and where `view.split_ok` is false. |
+| Where | `view.split_ok` (`set_temporary`): a channel, not the VFO (its offset is its own setting), with a TX frequency other than its RX frequency, not RX only, not a trunked channel (the system says where). A satellite pass ends when the split moves the frequencies. |
+| Talkaround | TX on the RX frequency. FM: the TX tone becomes the RX tone, so the radios listening to the repeater with tone squelch open; a channel without an RX tone keeps its TX tone. DMR: one frequency, so the call stack runs direct (`cfg.rmo` false), as a direct mode channel does. |
+| Reverse | RX on the TX frequency, TX on the RX frequency, the FM RX and TX tones swapped. DMR keeps the channel's framing. |
+| Tones | Each change of the split sets both tones from the channel's own, so a tone chosen for now ends with it. While a split is on, no tone counts as a temporary change (no `RADIO_TEMP_*_TONE`), so Save to channel never writes one. |
+| Ends | With the other temporary changes: a channel change (scan, dual watch, zone), BACK on Home, entering the VFO, a codeplug write. `view.temporary` is set while one is in effect, so Home shows the temporary dot. |
+| Kept | Dual watch keeps it per channel, and a detour returns to it (`radio_dual_keep_t`). |
+| Save to channel | Never saves it: frequencies are not saved fields, and tones aren't flagged while it is on. Offered, and Home's hint says "Hold OK save", only when another temporary change is in effect (`view.temp`); the save then ends the split with the other changes. |
+| Copy to VFO, New from current | Copy what is in effect: talkaround gives a simplex VFO, reverse the swapped pair. |
+| Home | The status strip's mode word: DIR for talkaround, RVS for reverse, after SCAN and ROAM, before MON (`ui_split_word`). |
+| Key | The side key function Talkaround/Rev (`KEYFN_SPLIT`, [ui.md](ui.md) 3.1) steps repeat, talkaround, reverse and back, with a toast of the strip's word: RPT, DIR, RVS. On a channel without `split_ok`: "Not used here". |
+| Debug link | The `core` view's `split=` (0, 1, 2) and `split_ok=`. |
+
+Host tests: `test_split` and `test_split_dmr` in `tests/host/radioCoreTest.c`; the key in `tests/host/uiFlowTest.c`.
+
 ## 7. Verification status
 
 Host-tested (`radioFeaturesTest`): scan engine and glue (zone, skip flags, nuisance, resume modes,
