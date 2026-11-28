@@ -43,7 +43,7 @@ static void fill(uint8_t *p, size_t n)
 // ── The channel model, at 240 kHz ──
 #define FS		240000
 #define SPAN		8			// symbols of pulse each side
-#define SYMS_MAX	12000
+#define SYMS_MAX	24000
 #define WAVE_MAX	(SYMS_MAX * 100 + 4000)
 #define LEAD		2000			// model samples before symbol 0
 #define LPF_HALF	120
@@ -938,6 +938,66 @@ static void testAdapt(void)
 	run_adapt(&both, true, &ns1);
 	air_softmodem_adapt_get(&v);
 	CHECK(v.tone_dhz == 0, "repeating frames: no tone (%u)", v.tone_dhz);
+
+	// A clean signal: what little its slicing error keeps can stand far over the other tones without costing a
+	// symbol. A line at 0.02 of a level (a hotspot's clean signal picked 199.5 Hz so and kept it notched, #999) isn't
+	// picked; at 0.2 of a level the same one is
+	{
+		static const double hz[] = { 67.0, 127.3, 199.5, 250.3 };
+
+		for (unsigned i = 0; i < 4; i++) {
+			air_stream(&tone, 0, 11000, 200, 480);
+			modulate(&tone, 0);
+			sample_tap(8000, 17, 3600, 2000, 300, 30);
+			add_tone(hz[i], 0.02 * 1800);
+			run_adapt(&tone, true, &ns1);
+			air_softmodem_adapt_get(&v);
+			CHECK(v.tone_dhz == 0 && v.tone_picks == 0, "%.1f Hz at 0.02 of a level, clean: none picked (%u)",
+			      hz[i], v.tone_dhz);
+		}
+	}
+
+	// The signal gone for ADAPT_FORGET_S: the tone and the DCS code it had are forgotten, so a wrong pick can't
+	// outlast the call (it stayed until power-off, #999)
+	{
+		air_profile_t td = c4fm_like(AIR_RX_TONE | AIR_RX_DCS);
+		air_softmodem_t m;
+		uint32_t half;
+
+		air_stream(&td, 0, 23500, 200, 480);
+		modulate(&td, 0);
+		sample_tap(8000, 17, 3600, 2000, 300, 250);
+		add_tone(127.3, 0.4 * 1800);
+		add_dcs(023, false, 0.5 * 1800);
+		half = tap_n / 2;		// 2.4 s of signal, then 2.4 s of noise alone
+		for (uint32_t k = half; k < tap_n; k++)
+			tap[k] = (int16_t)lround(1500 * gauss());
+		air_softmodem_lend(&adapt_mem);
+		air_softmodem_rx_open(&m, &td, 8000, 2000, on_chunk, NULL);
+		out_reset();
+		feed(&m, 8000, 0, half, 256);
+		air_softmodem_adapt_get(&v);
+		CHECK(v.tone_dhz == 1273 && v.dcs_code == 023, "before the signal goes: %u, %03o", v.tone_dhz, v.dcs_code);
+		feed(&m, 8000, half, tap_n, 256);
+		air_softmodem_lend(NULL);
+		air_softmodem_adapt_get(&v);
+		CHECK(v.tone_dhz == 0 && v.dcs_code == 0, "forgotten after the signal: %u, %03o", v.tone_dhz, v.dcs_code);
+	}
+
+	// DCS with no signal to receive (a carrier with its code and nothing under it, or noise): no lock
+	{
+		air_profile_t dcs = c4fm_like(AIR_RX_DCS);
+
+		memset(air, 0, sizeof air);
+		air_n = 11000;
+		memset(wave, 0, sizeof wave);
+		wave_n = LEAD + air_n * (uint32_t)(FS / dcs.sym_rate) + LEAD;
+		sample_tap(8000, 17, 3600, 2000, 300, 1500);
+		add_dcs(023, false, 0.5 * 1800);
+		run_adapt(&dcs, true, &ns1);
+		air_softmodem_adapt_get(&v);
+		CHECK(v.dcs_locks == 0, "DCS without a signal: %u locks (%03o)", v.dcs_locks, v.dcs_code);
+	}
 
 	// The bench turns an option off at once
 	sample_tap(8000, 17, 3600, 2000, 300, 250);
