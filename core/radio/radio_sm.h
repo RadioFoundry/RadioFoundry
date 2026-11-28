@@ -16,6 +16,7 @@
 #include "radio/sigtone.h"	// SIG_STEPS
 #if CONFIG_APRS
 #include "aprs/aprs.h"
+#include "packet/packet.h"
 #endif
 #if CONFIG_DMR_ROAMING
 #include "radio/roam.h"
@@ -602,13 +603,14 @@ typedef struct {
 #if CONFIG_APRS
 	bool aprs_was_tx;		// our own transmission (not APRS) at the last poll: the "after PTT" trigger
 #endif
-#if CONFIG_APRS_AFSK
-	// APRS transmissions on FM (core/aprs, docs/spec/aprs.md 6): the radio leaves the channel for the APRS frequency
-	uint8_t aprs_phase;		// APRS_RF_* in radio_sm.c, 0 = not on the APRS frequency
-	uint32_t aprs_ms;		// start of the current phase (LISTEN: of the current slot)
-	uint32_t aprs_listen_ms;	// start of the wait for a clear channel
-	uint32_t aprs_rand;		// p-persistence
-	aprs_rf_job_t aprs_job;
+#if CONFIG_PACKET
+	// The packet layer's transmissions (core/packet, docs/spec/packet.md 4): APRS's on its frequency (the radio leaves
+	// the channel), the TNC's on the channel as it is tuned
+	uint8_t pk_phase;		// PK_* in radio_sm.c, 0 = no job
+	uint32_t pk_ms;			// start of the current phase (LISTEN: of the current slot)
+	uint32_t pk_listen_ms;		// start of the wait for a clear channel
+	uint32_t pk_rand;		// p-persistence
+	packet_job_t pk_job;
 #endif
 	bool tx_no_ptt;		// on the air without PTT (a DMR data burst list): not the user's transmission, no "after PTT"
 #if CONFIG_SATELLITE_TLE

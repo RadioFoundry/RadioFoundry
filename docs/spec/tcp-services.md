@@ -57,8 +57,8 @@ tcp.accepted tcp.refused tcp.no_slot tcp.timeouts net.link_up`, and the services
 
 ## 3. The TNC pump
 
-The APRS engine has one output for the host: KISS frames in a ring (`aprs_host_output`: received packets on RX
-builds, SetHardware 'G' lines for APRS-IS), which the host link sends to the serial or UDP port. While a TCP service
+The packet layer has one output for the host: KISS frames in a ring (`packet_host_output`, packet.md 7: received
+packets on RX builds, SetHardware 'G' lines for APRS-IS), which the host link sends to the serial or UDP port. While a TCP service
 takes it (`net_tnc_taken`: a KISS client is connected and the APRS KISS setting is on, or the APRS-IS client is
 logged in), `core/net/net.c` drains the ring instead, decodes it frame by frame and routes each frame: 'G' lines to
 APRS-IS when it is logged in, everything else to the KISS client. It pulls only while the receivers have room for a

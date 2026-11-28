@@ -108,7 +108,7 @@ static void test_addresses(void)
 }
 
 // The frame types a host's connected mode sends through a KISS TNC (AX.25 2.2 4.2, 4.3): the PID only in I and UI
-// frames, so an S or U frame is two addresses and a control byte, 15 bytes with no digipeater (docs/spec/aprs.md 9.2)
+// frames, so an S or U frame is two addresses and a control byte, 15 bytes with no digipeater (docs/spec/packet.md 5)
 static size_t frame_of(const char *src, const char *dst, const char *digi, uint8_t control, uint8_t pid,
 		       const char *info, uint8_t *out, size_t max)
 {
@@ -186,7 +186,7 @@ static void test_frame_types(void)
 	CHECK(got == 15 && same, "SABM through HDLC got %zu", got);
 }
 
-// Data carrier detect (docs/spec/aprs.md 9.2): two flags back to back set it, a frame keeps it, seven 1s clear it, and
+// Data carrier detect (docs/spec/packet.md 6): two flags back to back set it, a frame keeps it, seven 1s clear it, and
 // random bits (an ungated receiver on an empty channel) almost never set it
 static void dcd_bits(hdlc_dec_t *d, const uint8_t *tones, uint32_t from, uint32_t to)
 {

@@ -18,6 +18,8 @@
 #include "packet/hdlc.h"
 #include "packet/kiss.h"
 #include "packet/afsk.h"
+#include "packet/packet.h"
+#include "packet/packet_tnc.h"
 #include "radio/tx_limit.h"
 #include "codeplug/codeplug_kv.h"	// the settings area fakes
 #include "fuzz.h"
@@ -78,7 +80,7 @@ static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 	(void)bw;
 	(void)t;
 #if CONFIG_APRS_RX
-	if (hz != APRS_HZ && aprs_rx_listening()) {
+	if (hz != APRS_HZ && packet_rx_listening()) {
 		retune_while_aprs++;
 	}
 #endif
@@ -408,7 +410,7 @@ static bool wait_start(int n, uint32_t max_ms)
 // ... and until it is back on the channel
 static void wait_idle(void)
 {
-	for (int i = 0; i < 400 && (sm.aprs_phase != 0 || hw.keyed); i++) {
+	for (int i = 0; i < 400 && (sm.pk_phase != 0 || hw.keyed); i++) {
 		run(RADIO_POLL_MS);
 	}
 }
@@ -490,7 +492,7 @@ static void configure(uint16_t interval_s, bool smart)
 static bool host_out_has(const char *needle)
 {
 	static uint8_t buf[2048];
-	size_t n = aprs_host_output(buf, sizeof(buf) - 1);
+	size_t n = packet_host_output(buf, sizeof(buf) - 1);
 	buf[n] = 0;
 	for (size_t i = 0; i + strlen(needle) <= n; i++) {
 		if (memcmp(buf + i, needle, strlen(needle)) == 0) {
@@ -507,7 +509,24 @@ static void rx_line(const char *tnc2)
 	CHECK(ax25_from_tnc2(tnc2, strlen(tnc2), &f));
 	f.dst.h = true;
 	size_t n = ax25_encode(&f, buf, sizeof(buf));
-	aprs_rx_frame(buf, n, now);
+	packet_rx_frame(buf, n, now);
+}
+
+// A KISS data frame from the host as the host port gives it (aprs_host_kiss_frame: APRS mode's to the APRS engine,
+// packet mode's to the TNC). True when it was taken
+static bool host_frame(const uint8_t *frame, size_t n, uint32_t t)
+{
+	uint8_t b[1 + AX25_FRAME_MAX];
+	packet_view_t a, z;
+	if (n > AX25_FRAME_MAX) {
+		return false;
+	}
+	b[0] = KISS_CMD_DATA;
+	memcpy(b + 1, frame, n);
+	packet_get_view(&a);
+	aprs_host_kiss_frame(b, n + 1u, t);
+	packet_get_view(&z);
+	return z.host_in == a.host_in + 1u && z.host_dropped == a.host_dropped;
 }
 
 // ---- tests ----
@@ -564,7 +583,7 @@ static void test_beacon_on_air(void)
 	CHECK(wait_start(2, 8000));
 }
 
-// The test TX limit refuses a beacon whose frequency isn't on its list at key-up (APRS_RF_NO_KEY): nothing keyed, the
+// The test TX limit refuses a beacon whose frequency isn't on its list at key-up (PACKET_TX_NO_KEY): nothing keyed, the
 // radio back on the channel. With the APRS frequency on it, the beacon goes
 static void test_tx_limit(void)
 {
@@ -735,7 +754,7 @@ static void test_dual_watch_beacon_abort(void)
 	CHECK(wait_start(1, 5000));
 	uint8_t at = sm.dual_at;
 	req(RREQ_POWER, 1);	// abort without ending the watch or keying PTT
-	CHECK(sm.aprs_phase == 0 && sm.scan.kind == SCAN_DUAL && sm.scan.phase == SCAN_PH_LISTEN && !hw.keyed);
+	CHECK(sm.pk_phase == 0 && sm.scan.kind == SCAN_DUAL && sm.scan.phase == SCAN_PH_LISTEN && !hw.keyed);
 	CHECK(hw.rx_hz == (at == 0 ? CH_HZ : CH2_HZ));
 	run(RADIO_SCAN_DWELL_MS + RADIO_POLL_MS);
 	CHECK(sm.dual_at != at);
@@ -935,14 +954,14 @@ static void test_host_kiss_nmea(void)
 	line = "Q1ABC>APRS:>not ours";
 	CHECK(ax25_from_tnc2(line, strlen(line), &f));
 	n = ax25_encode(&f, frame, sizeof(frame));
-	CHECK(!aprs_host_frame(frame, n, now));
+	CHECK(!host_frame(frame, n, now));
 	// the rate limit: a burst of 3, then one per 10 s
 	line = "Q1TST>APRS:>burst";
 	CHECK(ax25_from_tnc2(line, strlen(line), &f));
 	n = ax25_encode(&f, frame, sizeof(frame));
 	int ok = 0;
 	for (int i = 0; i < 6; i++) {
-		ok += aprs_host_frame(frame, n, now) ? 1 : 0;
+		ok += host_frame(frame, n, now) ? 1 : 0;
 		run(2000);
 	}
 	CHECK(ok >= 2 && ok <= 4);
@@ -977,7 +996,7 @@ static void test_kiss_aprs_mode_ui_only(void)
 	size_t n = ax25_encode(&f, frame, sizeof(frame));
 	aprs_view_t v0, v;
 	aprs_get_view(&v0);
-	CHECK(n == 21 && !aprs_host_frame(frame, n, now));
+	CHECK(n == 21 && !host_frame(frame, n, now));
 	aprs_get_view(&v);
 	CHECK(v.host_dropped == v0.host_dropped + 1);
 #if CONFIG_APRS_RX
@@ -986,14 +1005,14 @@ static void test_kiss_aprs_mode_ui_only(void)
 	n = ax25_encode(&f, frame, sizeof(frame));
 	CHECK(n == 15);
 	aprs_get_view(&v0);
-	aprs_rx_frame(frame, n, now);
+	packet_rx_frame(frame, n, now);
 	aprs_get_view(&v);
 	CHECK(v.rx_bad == v0.rx_bad + 1 && v.rx_frames == v0.rx_frames && v.host_out == v0.host_out);
 #endif
 }
 
 #if CONFIG_PACKET_TNC
-// ---- KISS packet mode (docs/spec/aprs.md 9.2) ----
+// ---- The KISS TNC (docs/spec/packet.md 5) ----
 
 // An AX.25 frame from Q1TST-1 to Q1ABC: control, PID (when the control byte has one), info
 static size_t pk_frame(const char *src, uint8_t control, const char *info, size_t info_len, uint8_t *out, size_t max)
@@ -1028,7 +1047,7 @@ static bool pk_send(const uint8_t *frame, size_t n)
 {
 	int starts = hw.starts;
 	nframes = 0;
-	if (!aprs_host_frame(frame, n, now)) {
+	if (!host_frame(frame, n, now)) {
 		return false;
 	}
 	bool went = wait_start(starts + 1, 5000);
@@ -1066,7 +1085,7 @@ static void test_packet_basics(void)
 	n = pk_frame("Q1XYZ", 0x20, "x", 1, frame, sizeof(frame));
 	aprs_get_view(&v);
 	uint32_t dropped = v.host_dropped;
-	CHECK(!aprs_host_frame(frame, n, now));
+	CHECK(!host_frame(frame, n, now));
 	aprs_get_view(&v);
 	CHECK(v.host_dropped == dropped + 1);
 }
@@ -1129,10 +1148,10 @@ static void test_packet_rx_to_host(void)
 	size_t n = pk_frame("Q1ABC", 0x22, "world", 5, frame, sizeof(frame));
 	aprs_view_t v0, v;
 	aprs_get_view(&v0);
-	aprs_rx_frame(frame, n, now);
+	packet_rx_frame(frame, n, now);
 	CHECK(host_out_has("world"));
 	n = pk_frame("Q1ABC", 0x41, NULL, 0, frame, sizeof(frame));	// RR
-	aprs_rx_frame(frame, n, now);
+	packet_rx_frame(frame, n, now);
 	aprs_get_view(&v);
 	CHECK(v.rx_frames == v0.rx_frames + 2 && v.rx_bad == v0.rx_bad && v.host_out == v0.host_out + 2);
 }
@@ -1156,7 +1175,7 @@ static void test_packet_channel_blocks(void)
 	CHECK(v.pk_block == APRS_NOT_AMATEUR);
 	uint8_t frame[AX25_FRAME_MAX];
 	size_t n = pk_frame("Q1TST-1", 0x20, "x", 1, frame, sizeof(frame));
-	CHECK(!aprs_host_frame(frame, n, now));
+	CHECK(!host_frame(frame, n, now));
 	run(5000);
 	CHECK(hw.tx_calls == 0);
 	chan.rx_hz = chan.tx_hz = CH_HZ;
@@ -1165,7 +1184,7 @@ static void test_packet_channel_blocks(void)
 	aprs_set_test_call("Q1TST");	// RAM only: a restart of the radio core clears it
 	run(200);
 	aprs_get_view(&v);
-	CHECK(v.pk_block == APRS_NOT_FM && !aprs_host_frame(frame, n, now));
+	CHECK(v.pk_block == APRS_NOT_FM && !host_frame(frame, n, now));
 }
 
 // A KISS parameter from the host through the host port's own parser (aprs_host.c)
@@ -1176,7 +1195,7 @@ static void pk_param(uint8_t cmd, uint8_t value)
 	aprs_host_feed(kiss, k, now);
 }
 
-// The radio core's side (aprs.md 9.2): no retune before keying, the channel's subtone, the host's slot time
+// The radio core's side (packet.md 4): no retune before keying, the channel's subtone, the host's slot time
 static void test_packet_no_retune_slot(void)
 {
 	reset();
@@ -1203,7 +1222,7 @@ static void test_packet_no_retune_slot(void)
 	pk_param(KISS_CMD_SLOTTIME, 25);	// 250 ms
 	t0 = now;
 	int starts = hw.starts;
-	CHECK(aprs_host_frame(frame, n, now) && wait_start(starts + 1, 5000));
+	CHECK(host_frame(frame, n, now) && wait_start(starts + 1, 5000));
 	uint32_t slow_start = now - t0;
 	wait_idle();
 	(void)fast;
@@ -1212,13 +1231,13 @@ static void test_packet_no_retune_slot(void)
 	pk_param(KISS_CMD_SLOTTIME, 1);
 	t0 = now;
 	starts = hw.starts;
-	CHECK(aprs_host_frame(frame, n, now) && wait_start(starts + 1, 5000));
+	CHECK(host_frame(frame, n, now) && wait_start(starts + 1, 5000));
 	CHECK(now - t0 <= 100u && slow_start >= now - t0 + 150u);
 	wait_idle();
 }
 
 // A carrier on the channel holds the job, while the channel's receive (and the demodulator) keep running; the job goes
-// once it clears. Busy for APRS_CSMA_GIVE_UP_MS: dropped. PTT while waiting: dropped
+// once it clears. Busy for PACKET_CSMA_GIVE_UP_MS: dropped. PTT while waiting: dropped
 static void test_packet_busy_channel(void)
 {
 	fake_tap.caps = AUDIO_TAP_FM_RX;	// a board whose FM receive audio is on the PCM stream
@@ -1229,17 +1248,17 @@ static void test_packet_busy_channel(void)
 	c.rx_on = true;
 	aprs_set_cfg(&c, now);
 	run(200);
-	CHECK(aprs_rx_listening());		// on the packet channel
+	CHECK(packet_rx_listening());		// on the packet channel
 	pk_param(KISS_CMD_PERSIST, 255);
 	uint8_t frame[AX25_FRAME_MAX];
 	size_t n = pk_frame("Q1TST-1", 0x20, "busy", 4, frame, sizeof(frame));
 	hw.noise_on_ch = 20;			// a strong carrier
 	run(500);
 	int starts = hw.starts;
-	CHECK(aprs_host_frame(frame, n, now));
+	CHECK(host_frame(frame, n, now));
 	run(2000);
 	CHECK(hw.starts == starts && sm.view.state == RS_RX);	// waiting (no job starts while the squelch is open)
-	CHECK(aprs_rx_listening() && hw.rx_hz == CH_HZ);	// the demodulator keeps listening while it waits
+	CHECK(packet_rx_listening() && hw.rx_hz == CH_HZ);	// the demodulator keeps listening while it waits
 	hw.noise_on_ch = 0;			// the carrier drops
 	CHECK(wait_start(starts + 1, 3000) && hw.tx_hz == CH_HZ);
 	wait_idle();
@@ -1250,22 +1269,22 @@ static void test_packet_busy_channel(void)
 	run(500);
 	starts = hw.starts;
 	int rx0 = hw.rx_calls;
-	CHECK(aprs_host_frame(frame, n, now));
+	CHECK(host_frame(frame, n, now));
 	run(10000u + 1000u);		// PACKET_STALE_MS (aprs_int.h) and a second
 	aprs_get_view(&v);
-	CHECK(v.rf_busy >= v0.rf_busy + 1 && sm.aprs_phase == 0 && hw.rx_calls == rx0);	// no retune meanwhile
+	CHECK(v.rf_busy >= v0.rf_busy + 1 && sm.pk_phase == 0 && hw.rx_calls == rx0);	// no retune meanwhile
 	hw.noise_on_ch = 0;
 	run(3000);
 	CHECK(hw.starts == starts);
 	// PTT while a job waits for its slot (a clear channel, p = 1/256 so it waits): the job is dropped
 	pk_param(KISS_CMD_PERSIST, 0);
 	pk_param(KISS_CMD_SLOTTIME, 25);
-	CHECK(aprs_host_frame(frame, n, now));
+	CHECK(host_frame(frame, n, now));
 	run(500);
-	CHECK(sm.aprs_phase == 1 && !hw.keyed);
+	CHECK(sm.pk_phase == 1 && !hw.keyed);
 	req(RREQ_PTT, 1);
 	run(200);
-	CHECK(sm.aprs_phase == 0);
+	CHECK(sm.pk_phase == 0);
 	req(RREQ_PTT, 0);
 	hw.noise_on_ch = 0;
 	run(3000);
@@ -1274,7 +1293,7 @@ static void test_packet_busy_channel(void)
 }
 
 // A host's window: four frames at once are all taken (queue of 4), and two frames of 256 bytes of information, the
-// worst case for bit stuffing (all 0xFF), go out in one transmission (aprs.md 9.2)
+// worst case for bit stuffing (all 0xFF), go out in one transmission (packet.md 3)
 static void test_packet_window(void)
 {
 	packet_setup();
@@ -1286,7 +1305,7 @@ static void test_packet_window(void)
 	nframes = 0;
 	int taken = 0;
 	for (int i = 0; i < 4; i++) {
-		taken += aprs_host_frame(frame, n, now) ? 1 : 0;
+		taken += host_frame(frame, n, now) ? 1 : 0;
 	}
 	CHECK(taken == 4);
 	CHECK(wait_start(starts + 1, 3000));
@@ -1307,7 +1326,7 @@ static void test_packet_duty_cycle(void)
 	uint32_t keyed = 0, start = now;
 	for (int i = 0; i < 20 && now - start < 50000; i++) {
 		int starts = hw.starts;
-		aprs_host_frame(frame, n, now);
+		host_frame(frame, n, now);
 		if (wait_start(starts + 1, 3000)) {
 			keyed += (uint32_t)hw.nbits * 1000u / 1200u;
 			wait_idle();
@@ -2250,13 +2269,13 @@ static void test_rf_failures(void)
 		run(30000);
 		aprs_get_view(&v);
 		CHECK(v.rf_failed > failed && v.rf_sent == 0);
-		static const uint8_t why[3] = { APRS_RF_NO_KEY, APRS_RF_NO_AFSK, APRS_RF_TIMEOUT };
+		static const uint8_t why[3] = { PACKET_TX_NO_KEY, PACKET_TX_NO_AFSK, PACKET_TX_TIMEOUT };
 		CHECK(v.rf_fail == why[fault]);
-		CHECK(!hw.keyed && hw.rx_hz == CH_HZ && sm.view.state == RS_IDLE && sm.aprs_phase == 0 &&
+		CHECK(!hw.keyed && hw.rx_hz == CH_HZ && sm.view.state == RS_IDLE && sm.pk_phase == 0 &&
 		      !sm.view.aprs_tx);
 		run(60000);		// the retries, then given up
 		aprs_get_view(&v);
-		CHECK(!aprs_rf_pending() && !v.rf_active && !hw.keyed && hw.rx_hz == CH_HZ);
+		CHECK(!packet_tx_pending(now) && !v.rf_active && !hw.keyed && hw.rx_hz == CH_HZ);
 	}
 	hw.tx_fail = hw.afsk_fail = hw.afsk_stuck = false;
 	// Working again: a status goes out; with the longest preamble a long one still fits (the preamble shortened)
@@ -2302,14 +2321,14 @@ static void test_rx_release_on_retune(void)
 	settings_init();
 	radio_sm_init(&sm, now);
 	run(200);
-	CHECK(aprs_rx_listening() && hw.rx_hz == APRS_HZ);
+	CHECK(packet_rx_listening() && hw.rx_hz == APRS_HZ);
 	req(RREQ_CH_STEP, 1);
-	CHECK(hw.rx_hz == CH2_HZ && !aprs_rx_listening() && retune_while_aprs == 0);
+	CHECK(hw.rx_hz == CH2_HZ && !packet_rx_listening() && retune_while_aprs == 0);
 	run(200);
-	CHECK(!aprs_rx_listening());
+	CHECK(!packet_rx_listening());
 	req(RREQ_CH_STEP, -1);	// back: it listens again
 	run(200);
-	CHECK(hw.rx_hz == APRS_HZ && aprs_rx_listening());
+	CHECK(hw.rx_hz == APRS_HZ && packet_rx_listening());
 #if CONFIG_DUAL_WATCH
 	// dual watch, one side on the APRS frequency: every hop off it is a retune
 	radio_req_t watch = { RREQ_SCAN, RSCAN_DUAL, 1 };
@@ -2339,13 +2358,13 @@ static void mute_case(bool hook)
 	radio_sm_init(&sm, now);
 	hw.noise_on_aprs = 30;	// a carrier on 144.390
 	run(200);
-	CHECK(spk_on && !spk_muted && aprs_rx_listening());	// off by default: plays as before
+	CHECK(spk_on && !spk_muted && packet_rx_listening());	// off by default: plays as before
 	aprs_cfg_t c;
 	aprs_get_cfg(&c);
 	c.mute = true;
 	aprs_set_cfg(&c, now);
 	run(100);
-	CHECK(aprs_rx_listening());
+	CHECK(packet_rx_listening());
 	CHECK(hook ? spk_on && spk_muted : !spk_on);
 	req(RREQ_MONITOR, 1);
 	CHECK(spk_on && !spk_muted);
@@ -2393,16 +2412,16 @@ static void test_rx_stream(void)
 	reset();
 	aprs_cfg_t c;
 	aprs_get_cfg(&c);
-	CHECK(aprs_can_receive() && c.rx_on && c.messaging);	// a receive path: on by default
+	CHECK(packet_can_receive() && c.rx_on && c.messaging);	// a receive path: on by default
 	// Not on the APRS frequency: the stream stays off
 	run(500);
-	CHECK(!aprs_rx_listening() && pcm.starts == 0);
+	CHECK(!packet_rx_listening() && pcm.starts == 0);
 	// A channel on 144.390
 	chan.rx_hz = chan.tx_hz = APRS_HZ;
 	settings_init();
 	radio_sm_init(&sm, now);
 	run(200);
-	CHECK(aprs_rx_listening() && pcm.starts == 1 && pcm.cb != NULL);
+	CHECK(packet_rx_listening() && pcm.starts == 1 && pcm.cb != NULL);
 	// A packet: silence, the tones (flags first, as a transmitter's TX delay), silence
 	static uint8_t tones[256];
 	static int16_t audio[24000];
@@ -2421,8 +2440,8 @@ static void test_rx_stream(void)
 	size_t k = afsk_mod(&m, tones, e.nbits, 8000, audio + 800, sizeof(audio) / sizeof(audio[0]) - 1600);
 	CHECK(k > 0);
 	CHECK(aprs_station_count() == 0);
-	aprs_rx_stats_t r0;
-	aprs_rx_stats(&r0);
+	packet_rx_stats_t r0;
+	packet_rx_stats(&r0);
 	CHECK(r0.peak == 0 && r0.frames == 0);	// silence so far
 	for (size_t i = 0; i + AUDIO_BLOCK_SAMPLES <= k + 1600; i += AUDIO_BLOCK_SAMPLES) {
 		feed(audio + i);
@@ -2430,8 +2449,8 @@ static void test_rx_stream(void)
 	run(100);
 	aprs_station_t st;
 	CHECK(aprs_station_count() == 1 && aprs_station(0, &st) && strcmp(st.call, "Q1ABC-9") == 0);
-	aprs_rx_stats_t rs;
-	aprs_rx_stats(&rs);
+	packet_rx_stats_t rs;
+	packet_rx_stats(&rs);
 	CHECK(rs.peak > 7000 && rs.peak <= 8000 && rs.frames == 1 && rs.bits > 900);
 	// A signal: the squelch holds through 100 ms of noise readings over the line (a packet's tones do that), closes
 	// after 300 ms of them
@@ -2451,7 +2470,7 @@ static void test_rx_stream(void)
 	c.rx_on = false;
 	aprs_set_cfg(&c, now);
 	run(200);
-	CHECK(!aprs_rx_listening() && pcm.stops == 1 && pcm.cb == NULL);
+	CHECK(!packet_rx_listening() && pcm.stops == 1 && pcm.cb == NULL);
 	// ... and the squelch closes after 50 ms again
 	hw.noise_on_aprs = 30;
 	run(100);
@@ -2493,16 +2512,16 @@ static void test_rx_board_only(void)
 	fake_afsk = (hal_afsk_t){ .rx_rate_hz = 8000, .rx_start = b_rx_start, .rx_read = b_rx_read, .rx_stop = b_rx_stop };
 	memset(&brx, 0, sizeof(brx));
 	reset();
-	CHECK(aprs_can_receive());
+	CHECK(packet_can_receive());
 	chan.rx_hz = chan.tx_hz = APRS_HZ;
 	settings_init();
 	radio_sm_init(&sm, now);
 	strcpy(cp_name, "Q1TST");
 	configure(60, false);
 	run(200);
-	CHECK(aprs_rx_listening() && brx.starts == 1);
-	aprs_rx_stats_t rs;
-	aprs_rx_stats(&rs);
+	CHECK(packet_rx_listening() && brx.starts == 1);
+	packet_rx_stats_t rs;
+	packet_rx_stats(&rs);
 	CHECK(rs.start_fails == 0);
 	static uint8_t tones[256];
 	static int16_t audio[24000];
@@ -2538,20 +2557,20 @@ static void test_rx_board_only(void)
 	c.rx_on = false;
 	aprs_set_cfg(&c, now);
 	run(200);
-	CHECK(!aprs_rx_listening() && brx.stops == 1);
+	CHECK(!packet_rx_listening() && brx.stops == 1);
 	// A start the board refuses is tried again a second later, not on every tick
 	brx.starts = 0;
 	brx.refuse = 2;
 	c.rx_on = true;
 	aprs_set_cfg(&c, now);
 	run(500);
-	aprs_rx_stats(&rs);
-	CHECK(!aprs_rx_listening() && brx.starts == 1 && rs.start_fails == 1);
+	packet_rx_stats(&rs);
+	CHECK(!packet_rx_listening() && brx.starts == 1 && rs.start_fails == 1);
 	run(1000);
-	aprs_rx_stats(&rs);
-	CHECK(!aprs_rx_listening() && brx.starts == 2 && rs.start_fails == 2);
+	packet_rx_stats(&rs);
+	CHECK(!packet_rx_listening() && brx.starts == 2 && rs.start_fails == 2);
 	run(1100);
-	CHECK(aprs_rx_listening() && brx.starts == 3);
+	CHECK(packet_rx_listening() && brx.starts == 3);
 	// Receive off and on again after a refusal: the new start is at once, not after the refused one's wait
 	c.rx_on = false;
 	aprs_set_cfg(&c, now);
@@ -2560,14 +2579,14 @@ static void test_rx_board_only(void)
 	c.rx_on = true;
 	aprs_set_cfg(&c, now);
 	run(200);
-	CHECK(!aprs_rx_listening() && brx.starts == 4);
+	CHECK(!packet_rx_listening() && brx.starts == 4);
 	c.rx_on = false;
 	aprs_set_cfg(&c, now);
 	run(200);
 	c.rx_on = true;
 	aprs_set_cfg(&c, now);
 	run(200);
-	CHECK(aprs_rx_listening() && brx.starts == 5);
+	CHECK(packet_rx_listening() && brx.starts == 5);
 	fake_afsk = saved;
 }
 #endif

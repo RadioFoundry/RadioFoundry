@@ -31,7 +31,7 @@ void aprs_cfg_default(aprs_cfg_t *c)
 	c->path = APRS_PATH_WIDE1_WIDE2;
 	c->compressed = true;
 #if CONFIG_APRS_AFSK
-	c->messaging = aprs_can_receive();
+	c->messaging = packet_can_receive();
 #endif
 	c->interval_s = APRS_INTERVAL_DEFAULT;
 	c->smart = true;
@@ -240,7 +240,7 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
 
 	LOCK();
 	aprs_s.now = now_ms;
-	aprs_ax25_tick(r, now_ms);
+	aprs_ax25_tick(now_ms);
 	// The position in use (position.h), exact: the beacon formats apply the ambiguity
 	position_fix_t fx;
 	uint8_t src = position_fix(&fx, now_ms);
@@ -312,9 +312,8 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
 		UNLOCK();
 	}
 #endif
-#if CONFIG_APRS_RX
-	aprs_ax25_rx_service(r, now_ms);
-#elif !CONFIG_APRS_DMR
+	aprs_ax25_push();
+#if !CONFIG_APRS_DMR
 	(void)r;
 #endif
 }

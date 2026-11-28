@@ -42,7 +42,7 @@ typedef struct {
 	uint8_t last;		// the previous tone (NRZI)
 	uint8_t ones;
 	bool in_frame;		// a flag was seen: bits are collected
-	// Data carrier detect (docs/spec/aprs.md 9.2): set once two flags come back to back (a transmission's preamble;
+	// Data carrier detect (docs/spec/packet.md 6): set once two flags come back to back (a transmission's preamble;
 	// noise almost never makes two), cleared by seven 1s in a row (the end of a transmission, an idle or silent channel)
 	uint8_t flag_run;
 	bool dcd;

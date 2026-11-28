@@ -125,7 +125,7 @@ static const char *aprs_body(void)
 	}
 	if (CONFIG_APRS_AFSK) {		// who and where on RF: the AX.25 backend's
 		sb_str(&b, v.call[0] != '\0' ? v.call : TR(APRS_BODY_NO_CALLSIGN, "No callsign"));
-		// Packet mode works on the selected channel (aprs.md 9.2): its frequency, not the APRS one, is where packets go
+		// Packet mode works on the selected channel (packet.md 5): its frequency, not the APRS one, is where packets go
 		sb_str(&b, v.packet ? TR(APRS_BODY_PACKET_ON, " packet on ") : TR(APRS_BODY_ON, " on "));
 		sb_freq(&b, v.packet ? v.pk_hz : v.freq_hz);
 		if (v.rf_active) {

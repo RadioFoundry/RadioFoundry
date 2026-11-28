@@ -39,6 +39,7 @@ const radio_view_t *net_radio_view(void)
 #if CONFIG_NET_KISS || CONFIG_NET_APRSIS
 #include "aprs/aprs.h"
 #include "packet/kiss.h"
+#include "packet/packet.h"
 #if CONFIG_NET_APRSIS
 #include "net/aprsis.h"
 #else
@@ -89,7 +90,7 @@ static void tnc_pump(void)
 		return;
 	}
 	while (tnc_room()) {
-		size_t n = aprs_host_output(chunk, sizeof(chunk));
+		size_t n = packet_host_output(chunk, sizeof(chunk));
 
 		if (n == 0) {
 			break;

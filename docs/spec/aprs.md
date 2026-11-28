@@ -9,8 +9,10 @@ KISS TNC on the host port (and on TCP port 8001 in USB network mode); the iGate 
 held by a host helper or by the radio's own client (`tcp-services.md` 4, 7); and, on radios that can sample their
 received audio, a demodulator, a station list, messages to us and a digipeater.
 
-Code: `core/aprs` (portable, host tested), the RF part in `core/radio/radio_sm.c` (the APRS block), the board's tone
-path behind `hal/hal_afsk.h`, the UI in `core/ui/ui_aprs.c`, the debug link in `core/debuglink/debuglink_aprs.c`, the
+Code: `core/aprs` (portable, host tested). On FM, APRS is a source of the packet layer (`core/packet`,
+[packet.md](packet.md)): the AX.25, HDLC, AFSK and KISS codecs, the frame queue, the radio core's packet job in
+`core/radio/radio_sm.c`, the receive path and the host's KISS output are the layer's. The board's tone path is behind
+`hal/hal_afsk.h`, the UI in `core/ui/ui_aprs.c`, the debug link in `core/debuglink/debuglink_aprs.c`, the
 host helper `tools/aprs_gate.py`. Build switches: `CONFIG_APRS` (the engine), `CONFIG_APRS_AFSK` and
 `CONFIG_APRS_DMR` (its two ways out, section 2), `CONFIG_APRS_RX`, `CONFIG_APRS_IGATE`, and on the USB network link
 `CONFIG_NET_KISS` and `CONFIG_NET_APRSIS` (`docs/build-config.md`). Where our position comes from is the position
@@ -71,22 +73,25 @@ The engine sends through two backends. Each has its own switch and works without
 | Part | Switch | File | Holds |
 |---|---|---|---|
 | Engine | `CONFIG_APRS` | `aprs.c` | the settings, the beacon triggers, the view, "Send position now" |
-| AX.25 on FM | `CONFIG_APRS_AFSK` (needs `APRS` and `FM`) | `aprs_ax25.c` | the callsign, the frame queue and the AFSK jobs the radio core sends, status and messages, the KISS TNC and APRS-IS lines, receive |
+| AX.25 on FM | `CONFIG_APRS_AFSK` (needs `APRS` and `FM`) | `aprs_ax25.c` | the callsign, our frames for the packet layer, status and messages, the host's frames in APRS mode and APRS-IS lines, what is heard |
 | Positions over DMR | `CONFIG_APRS_DMR` (needs `APRS` and `DMR`) | `aprs_dmr.c` | the LRRP or UDT report to the gateway ID (section 8); turns on the DMR data core |
 
 - `CONFIG_APRS=y` needs at least one backend; the build stops otherwise.
 - `CONFIG_APRS_RX`, `CONFIG_APRS_IGATE`, `CONFIG_NET_KISS` and `CONFIG_NET_APRSIS` need `CONFIG_APRS_AFSK`.
 - The halves share one state block (`aprs_int.h`). The engine calls the AX.25 half through `aprs_ax25_*`, which are
   empty inline functions when it isn't built. Calls other modules make into it (`aprs_send_message`,
-  `aprs_rf_pending`, `aprs_host_frame`, ...) answer "nothing there" the same way, so callers need no switch.
+  `aprs_host_frame`, ...) answer "nothing there" the same way, so callers need no switch.
+- The AX.25 half is the packet layer's APRS source (packet.md 2). Every tick, and whenever the identity or the
+  settings change, it gives the layer how its frames go, where it listens and the TNC's setting
+  (`aprs_ax25_push`).
 - With one backend built, "Send via" is not asked: a beacon goes the way there is, whatever the setting stored by
   another build says. The settings record is the same in every build.
-- Without the AX.25 half: no callsign, APRS frequency, path, messages or station list; the radio core has no APRS
-  RF job; the host port takes NMEA lines only (`$...`, no KISS decoder).
+- Without the AX.25 half: no callsign, APRS frequency, path, messages or station list; no packet layer and no
+  packet job in the radio core; the host port takes NMEA lines only (`$...`, no KISS decoder).
 
-Pure parts, each with host tests in `tests/host/aprsTest.c`: `ax25.c` (addresses, frames, TNC2 text), `hdlc.c` (FCS,
-bit stuffing, NRZI symbols, the receive deframer), `afsk.c` (the tone plan for TX, a correlator demodulator with a PLL
-for RX), `kiss.c`, `aprs_fmt.c` (APRS formats in and out), `aprs_beacon.c` (when to send),
+Pure parts, each with host tests in `tests/host/aprsTest.c`: in `core/packet`, `ax25.c` (addresses, frames, TNC2
+text), `hdlc.c` (FCS, bit stuffing, NRZI symbols, the receive deframer), `afsk.c` (the tone plan for TX, a
+correlator demodulator with a PLL for RX) and `kiss.c`; in `core/aprs`, `aprs_fmt.c` (APRS formats in and out), `aprs_beacon.c` (when to send),
 `aprs_igate.c` (gating and digipeater rules). `tests/host/aprsRadioTest.c` runs the engine with the radio core on a
 fake board whose AFSK output is demodulated back to frames, in a build without DMR; `radioCoreTestAprsDmr` runs it
 with the DMR backend alone.
@@ -103,8 +108,8 @@ with the DMR backend alone.
 - A hard minimum of 30 s between automatic beacons (`AUTO_MIN_S`), 10 s for any configuration
   (`APRS_MIN_INTERVAL_FLOOR_S`), and "send now" pressed again within 5 s is ignored.
 - Frames from the host (KISS) must carry our callsign (any SSID) as the source and are rate limited: a burst of 3,
-  then one per 10 s. In packet mode (9.2) any frame type is taken, the same source rule applies and a duty cycle
-  replaces the burst limit.
+  then one per 10 s. In packet mode the TNC takes them instead (packet.md 5): any frame type, the same source rule,
+  a duty cycle in place of the burst limit.
 - CSMA before every RF transmission (section 6); our own PTT always wins (an APRS transmission is aborted, the
   channel restored).
 - iGate transmit (IS -> RF) only for messages to stations heard directly in the last 30 minutes (section 9.1).
@@ -188,7 +193,7 @@ section 1).
 
 ### 5.3 Receive
 
-Received FM audio comes from one of two places (`aprs.c`, `rx_service`):
+Received FM audio comes from one of two places (the packet layer's receive path, `packet.c` `rx_service`):
 
 1. The board's own AFSK receive path: `hal_afsk_t.rx_start`, `rx_read`, `rx_stop` at `rx_rate_hz`. The HR_C7000 boards
    have one (shared `hrc_afsk`): the modem's FM receive audio at 8 kHz, not squelch gated
@@ -209,11 +214,11 @@ noise readings over the line (`RADIO_SQL_CLOSE_POLLS_APRS`) instead of 50 ms. A 
 memory, its audio busy) is tried again 1 s later (`RX_RETRY_MS`), not on every tick, since each try routes the
 receiver and back; `aprs.rx_start_fails` counts them. On air, a packet's tones
 at full deviation pushed the AT1846S noise reading over the line for a poll or two, the squelch closed, and the
-squelch gated audio cut the packet in pieces: the preamble in one opening, the frame in the next. `aprs_rx_listening()`
-says whether the path runs.
+squelch gated audio cut the packet in pieces: the preamble in one opening, the frame in the next.
+`packet_rx_listening()` says whether the path runs.
 
 The radio core stops the path when it tunes away from the APRS frequency or out of FM, before the board changes mode
-(`radio_sm.c` `tune`, `aprs_rx_release()`): on the HR_C7000 a P25, NXDN or YSF engine can't start while the path
+(`radio_sm.c` `tune`, `packet_rx_release()`): on the HR_C7000 a P25, NXDN or YSF engine can't start while the path
 holds the FM receive copy interrupt (`dmr_glue.c` `air_take`).
 
 The **mute** setting (`aprs_cfg_t.mute`, the APRS page's "Mute APRS audio", `CONFIG_APRS_RX`) keeps the speaker
@@ -228,7 +233,7 @@ silent on the APRS frequency in FM while the squelch is open, unless Monitor hol
 The green LED and Stations heard are unaffected, and a second receiver's speaker isn't held off by a muted carrier.
 Off by default.
 
-The receive setting and messaging default to on when the radio can receive (`aprs_can_receive()`: the build has
+The receive setting and messaging default to on when the radio can receive (`packet_can_receive()`: the build has
 `CONFIG_APRS_RX` and one of the two paths exists).
 
 The demodulator (`afsk.c`): 8-48 kHz samples, a correlator per tone with hysteresis and a PLL that tightens once a
@@ -261,9 +266,10 @@ below the squelch could be decoded. That needs a board receive path (1 above) re
 
 ## 6. RF transmission
 
-The radio core's APRS block (`radio_sm.c`, `aprs_*`): when a frame waits (`aprs_rf_pending`) and the radio is idle
-(no PTT, no call heard or sent, no zone or VFO scan, no hotspot, no monitor, no TX inhibit, battery not critical),
-it takes the job (`aprs_rf_take`: our queued frames, 1 flag between them, a TX delay of flags before, 3 after), and:
+APRS's frames go out as the packet layer's retuned job (packet.md 4) with APRS's source settings (packet.md 2). When
+a frame waits and the radio is idle (no PTT, no call heard or sent, no zone or VFO scan, no hotspot, no monitor, no TX
+inhibit, battery not critical), the radio core takes the job (`packet_tx_take`: our queued frames, 1 flag between
+them, a TX delay of flags before, 3 after), and:
 
 1. LISTEN: tunes the APRS frequency (25 kHz, or 12.5 kHz when narrow is set), 50 ms to settle, then 100 ms slots with
    p-persistence 64/256 while the squelch is closed; gives up after 10 s (`rf_busy`, retried later).
@@ -363,7 +369,7 @@ UDP port 3334 in USB network mode, where the host port runs over the network). T
 (`HOSTLINK_TNC`) holds while frames flow and ends after 30 s idle, like the hotspot and CPS modes.
 
 Port 0 only. DATA frames are checked (section 3) and queued for RF; TXDELAY, PERSIST and SLOTTIME are accepted and
-ignored (the engine's own CSMA applies; packet mode, 9.2, honors them); SetHardware 'G' carries an APRS-IS line, 'N' an NMEA sentence. To the host:
+ignored (APRS's own CSMA applies; the TNC honors them, packet.md 5); SetHardware 'G' carries an APRS-IS line, 'N' an NMEA sentence. To the host:
 received frames (RX builds) as KISS DATA, and lines for APRS-IS as SetHardware 'G'.
 
 ### 9.1 iGate
@@ -385,70 +391,17 @@ in the radio's own APRS-IS client (`CONFIG_NET_APRSIS`, `tcp-services.md` 7), wh
 
 ### 9.2 Packet mode
 
-With KISS mode set to Packet (`CONFIG_PACKET_TNC`, off by default in the setting), the host port is a plain KISS TNC
-for any AX.25 traffic on the selected channel: Winlink through PAT, a BBS or node, keyboard to keyboard, Linux
-`kissattach`, BPQ. The host runs the link layer (connected mode, windows, timers, retries); the radio moves frames
-between the host and the air and makes no link decisions of its own. APRS mode (9) stays the default and is
-unchanged.
+With KISS mode set to Packet (`CONFIG_PACKET_TNC`), the host port and the air are the packet layer's KISS TNC
+([packet.md](packet.md) 5): any AX.25 frame from the host on the selected channel. What changes for APRS:
 
-**The channel.** Packet mode uses the selected channel as the radio is tuned to it: its receive and transmit
-frequencies, bandwidth and transmit subtone, in FM. Nothing is retuned for a transmission. RF is blocked, with the
-reason on the APRS page and in `aprs.block`, when the channel isn't FM (`not FM`), when its transmit frequency fails
-the amateur and board band checks of 3 (`not amateur`), when there is no callsign or no AFSK (as in 3), and while a
-zone or VFO scan or dual watch runs (`scanning`).
-
-**From the host.** KISS port 0 only; frames for other ports and the Return byte are ignored.
-
-- DATA: any well formed AX.25 frame (I, S, U and UI; AX.25 2.2 section 4.2: the PID follows the control field in I and
-  UI frames only), 2-10 addresses, at most 256 bytes of information. The source must be our callsign (any SSID), as in
-  APRS mode: station identification. Anything else is dropped and counted in `host_dropped`. There is no burst limit;
-  the duty cycle below bounds the air time.
-- TXDELAY, P, SLOTTIME, TXTAIL (KISS commands 1-4) are honored, held in RAM for the session and never saved. At
-  start-up and when the mode changes: TXDELAY the APRS TX delay setting, P 63, SLOTTIME 10 (100 ms), TXTAIL 0 (the
-  tail flags only). Bounds: TXDELAY 5-100 (50-1000 ms; never fewer than `MIN_FLAGS`), SLOTTIME 1-25, TXTAIL 0-10;
-  a value outside is clamped. FULLDUPLEX is ignored (the radio is half duplex). SetHardware 'G' and 'N' work as in
-  APRS mode.
-
-**Transmit.** The radio core's job (6) with these differences:
-
-1. No retune and no settle time: the job waits on the channel it is on, with the channel's receive running as always
-   (squelch, speaker, the demodulator: `radio_sm.c` `aprs_on_channel`). No job starts while the squelch is open.
-2. CSMA per the KISS paper: each SLOTTIME, if the channel is clear, transmit with probability (P + 1) / 256, else
-   wait a slot. The channel is busy while the squelch is open or the demodulator detects a data carrier (DCD,
-   `aprs_rx_dcd`): set once its HDLC decoder sees two flags back to back, a transmission's preamble, which noise
-   almost never makes (under 2 % of random bits in `aprsTest`, so an ungated receiver isn't held off an empty
-   channel), and cleared by seven 1s in a row, the end of a transmission or an idle channel. A frame that hasn't gone
-   out 10 s after it was queued is dropped and counted in `rf_busy`: the host's own retry timer sends it again. A job
-   still waiting for its slot after 10 s ends as busy, without a retune. It keys the channel as PTT would: its
-   transmit frequency and subtone, the radio's current power.
-3. Frames back to back with one flag between them, as many as the tone buffer holds, TXDELAY of flags before, TXTAIL
-   of flags plus the 3 tail flags after. The packet build's buffer is 768 bytes (6144 symbols, 5.1 s): two frames
-   with 256 bytes of information and no digipeaters (274 bytes with the FCS, at most 2630 symbols stuffed) fit after a
-   300 ms TXDELAY (360 symbols). A frame that doesn't fit waits for the next transmission. The queue holds 4 frames.
-4. Duty cycle: the keyed time in any 60 s is at most `PACKET_DUTY_MS` (30 s). A job that would pass it waits and is
-   checked again a second later; each wait counts once in `duty_holds`. The radio's TX timeout applies to each
-   transmission as for PTT.
-5. Our PTT, a channel change or any other request that aborts an APRS job (6) aborts this one; the frames taken are
-   dropped, not retried 15 s later (the host retries). PTT itself works as always.
-
-**Receive.** While the receive setting is on and the radio receives FM on the selected channel (also during the
-job's LISTEN, which no longer leaves the frequency), the path of 5.3 runs on the channel's receive frequency. Every
-frame with a good FCS goes to the host as KISS DATA; frames as short as two addresses, a control byte and the FCS
-(17 bytes) are taken, as S and U frames are. UI frames with no layer 3 also update Stations heard and messages to us,
-as on the APRS frequency. Battery saving stays off and the squelch holds 300 ms (`RADIO_SQL_CLOSE_POLLS_APRS`) as in
-5.3, since both follow `aprs_rx_listening()`: on a board whose receive audio is squelch gated, a packet isn't cut in
-pieces on the packet channel either. The host output ring is 1024 bytes in the packet build: about three typical 256 byte frames
-escaped, and at least one in the worst case (every byte escaped: 547 bytes with no digipeaters). A frame that doesn't
-fit is dropped and counted in `host_dropped`; the host retries.
-
-**APRS while in packet mode.** Automatic beacons, Send position now, messages, iGate (both ways) and the digipeater
-send nothing: each would key on a channel that isn't APRS's. The APRS page says "Packet mode" as the reason. Setting
-KISS mode back to APRS restores them; nothing queued for packet carries over.
-
-**Hosts.** USB serial, UDP 3334 and TCP 8001 as in 9. The host link's TNC mode still ends after 30 s idle, but
-received frames reach the host in idle too, and the next FEND claims the port again, so a long quiet wait for a
-connection loses nothing. FX.25 transmissions from other stations decode as the AX.25 frames they carry (FX.25 is
-built to be read by plain AX.25 receivers); the radio sends plain AX.25 only.
+- The host's DATA frames, TXDELAY, P, SLOTTIME and TXTAIL go to the TNC (`aprs_host.c`); SetHardware 'G' and 'N'
+  stay APRS's.
+- Automatic beacons, Send position now, messages, iGate (both ways) and the digipeater send nothing: each would key
+  on a channel that isn't APRS's. APRS's block is "packet mode" (`APRS_PACKET`), and the APRS page says so. Setting
+  KISS mode back to APRS restores them; nothing queued in one mode goes out in the other.
+- UI frames with no layer 3 heard on the packet channel still update Stations heard and messages to us.
+- The APRS page and `aprs.pk_block` show why the TNC can't send (its reasons as APRS names them); `aprs.pk_hz` is the
+  channel's frequency.
 
 ## 10. UI
 
@@ -573,11 +526,7 @@ writes `aprs_test_44k1.wav` with three frames) and `aprsRadioTest` (the engine w
 air decoded back, the minimum interval, CSMA on a busy channel, PTT cutting a transmission, the not-amateur block,
 manual and after-PTT triggers, KISS and NMEA from the host, messages with acks, the station list, digipeating and
 the iGate both ways, the DMR position source, a packet as AFSK audio through the PCM stream into the station list
-only on the APRS frequency; packet mode, 9.2: an I frame from the host keyed on the channel's frequency with no
-retune, S and U frames through AX.25 decode and the HDLC decoder both ways, the UI-only rule still enforced in APRS
-mode, TXDELAY setting the preamble, P and SLOTTIME deferring on a clear channel, a busy frame dropped at 10 s, the
-duty cycle holding a job, the not-amateur and not-FM blocks, PTT dropping the taken frames, a received I frame
-reaching the host, beacons and the digipeater held). `usrpNetTest` checks the stream's APRS ring. `tests/host/aprs_wav_check.sh` feeds the WAV to Direwolf's `atest`
+only on the APRS frequency; the packet layer and the TNC, packet.md 9). `usrpNetTest` checks the stream's APRS ring. `tests/host/aprs_wav_check.sh` feeds the WAV to Direwolf's `atest`
 when it is installed (a black-box check).
 
 HIL (opt-in, `tests/hil/test_aprs.py`, README there): `--allow-rf --allow-service-stop --aprs-call CALL` (a licensed
@@ -616,15 +565,7 @@ is still to run on the HR_C7000 boards. Per-radio levels and results are in the 
 - The codeplug APRS record's fixed position encoding.
 - Receive from the HR_C6000's ungated RX RAM (5.3).
 - Settings and debug link section / command numbers may need renumbering when merged with other branches.
-- Packet mode (9.2), pending the maintainers on #1199:
-  - Where the KISS mode setting is stored: `aprs_flags2` 0x80 is the last free APRS bit, and the APRS work in #498
-    uses it.
-  - Channels with a transmit offset or subtone: allowed as programmed (the draft), or simplex with no tone only.
-  - The duty cycle figure (30 s in 60 s) and whether it should be a setting.
-  - Scan and dual watch: blocked (the draft), or packet on the selected channel with the second receiver paused.
-  - The source rule: kept (the draft). It rules out host-side digipeating.
-  - Listening on the APRS frequency from a voice channel by time share (#255) changes the same receive decision;
-    packet mode turns that time share off while it is on.
+- Packet mode: the open decisions are in packet.md 10.
 
 Future, not done:
 
