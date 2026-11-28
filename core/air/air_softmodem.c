@@ -226,6 +226,12 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 #define TONE_BLOCK	6				// frames per tone block: 1.7 Hz bins on a 100 ms frame (neighbors 2.9 Hz apart)
 #define TONE_RATIO	10				// a tone's power over the mean of the others' (its neighbors left out)
 #define TONE_SURE	30				// ... so far over it that one block is enough
+// ... and strong enough to matter: its amplitude in the slicing error at least this, in soft units (a level is
+// AIR_SOFT_OUTER / 3, 32). On a clean signal the error is nearly nothing, and what little structure it keeps can
+// stand 10 times over the other tones' mean: simulated without a tone the strongest bin peaked at 0.6 soft units and
+// 9.4 times the rest; a tone at 0.2 of a level shows at 4.5 to 6.5, and one weaker than 2 costs no symbol. A 199.5 Hz
+// tone picked so on a hotspot's clean signal, which sends none, notched it for good and broke the receive (#999)
+#define TONE_AMP_MIN	2
 #define NOTCH_Q		20
 #define Q30		(1LL << 30)
 
@@ -282,6 +288,11 @@ void air_softmodem_adapt_get(air_softmodem_adapt_view_t *out)
 {
 	*out = adapt_view;
 }
+
+// No sync for this long: the tone and the DCS code the last signal had are forgotten. A repeater's tone goes with its
+// carrier, and one picked wrongly would otherwise stay notched for the whole session, as long as the radio is on the
+// channel; a search over again costs the next call its first second or so. Longer than a lost sync or two in a call
+#define ADAPT_FORGET_S	2
 
 // The equalizer a pass-through: a new lock owes nothing to the last signal's channel. The tone search and the notch
 // (tone) only when the session opens: the tone a repeater sends belongs to the channel and outlasts every lock, and
@@ -401,6 +412,13 @@ static void tone_block(air_softmodem_t *m)
 	}
 	if (!nsum || p[best] * nsum <= TONE_RATIO * sum)
 		return;		// a weak block: no vote, the candidate stays
+	{
+		// The amplitude of a tone over the block's N filter steps is 2 sqrt(p) / N
+		int64_t n = (int64_t)TONE_BLOCK * a->period / AIR_ADAPT_DECIM * TONE_AMP_MIN;
+
+		if (4 * p[best] < n * n)
+			return;	// too weak to cost a symbol: no vote either
+	}
 	if (a->cand != best) {
 		// One block is enough for the first pick only, far over the rest and clear of both neighbors: in a first
 		// block the tone's power still spreads into theirs, and once a tone is notched its own power is gone, so a
@@ -589,7 +607,7 @@ static void dcs_shape(air_softmodem_adapt_t *a, uint32_t w, unsigned off, int32_
 
 // Once a word: the average's mean, its bits, a lock taken or kept and its waveform. Not inlined: it runs once a word,
 // and inlined into dcs_sample it would go with it into RAM
-__attribute__((noinline)) static void dcs_word(air_softmodem_adapt_t *a)
+__attribute__((noinline)) static void dcs_word(air_softmodem_adapt_t *a, bool sig)
 {
 	int32_t mean = 0, best_e = -1, best_amp = 0;
 	uint32_t best_w = 0;
@@ -622,7 +640,9 @@ __attribute__((noinline)) static void dcs_word(air_softmodem_adapt_t *a)
 			best_amp = e / (23 * 8);
 		}
 	}
-	if (dcs_codeword(best_w)) {
+	// A lock is taken only under a signal the receiver is locked to: on noise alone, the average over a few words
+	// can pass for a codeword now and then (777 and 662 locked so for a moment on a radio, #999)
+	if (dcs_codeword(best_w) && (a->dcs_lock || sig)) {
 		a->dcs_bad = 0;
 		if (!a->dcs_lock) {
 			a->dcs_lock = true;
@@ -648,7 +668,7 @@ RFOUNDRY_HOT_CODE static int32_t dcs_at(const air_softmodem_adapt_t *a, uint32_t
 
 // One input sample: into its bin's average and, locked, the word's waveform off it (between two bins, a straight line: the
 // difference times the place's top 8 bits stays in 32 bits)
-RFOUNDRY_HOT_CODE static int32_t dcs_sample(air_softmodem_adapt_t *a, int32_t x)
+RFOUNDRY_HOT_CODE static int32_t dcs_sample(air_softmodem_adapt_t *a, int32_t x, bool sig)
 {
 	uint32_t b = a->dcs_pos >> 16, b2 = b + 1u < AIR_ADAPT_DCS_BINS ? b + 1u : 0;
 	int32_t avg = a->dcs_avg[b], y = x;
@@ -662,7 +682,7 @@ RFOUNDRY_HOT_CODE static int32_t dcs_sample(air_softmodem_adapt_t *a, int32_t x)
 	a->dcs_pos += a->dcs_step;
 	if (a->dcs_pos >= DCS_POS_WRAP) {
 		a->dcs_pos -= DCS_POS_WRAP;
-		dcs_word(a);
+		dcs_word(a, sig);
 	}
 	return y;
 }
@@ -840,6 +860,10 @@ static void emit(air_softmodem_t *m, uint32_t t_us)
 	m->n++;
 	if (m->since_sync != 0xFFFF)
 		m->since_sync++;
+#if CONFIG_AIR_RX_ADAPT
+	if (m->ad && m->since_sync == (uint32_t)m->p->sym_rate * ADAPT_FORGET_S)
+		adapt_reset(m->ad, true);
+#endif
 	if (m->n == AIR_SOFTMODEM_CHUNK)
 		flush(m);
 }
@@ -1069,7 +1093,7 @@ void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_t n, ui
 		int32_t x = samples[i], v;
 #if CONFIG_AIR_RX_ADAPT
 		if (m->ad && (m->ad->opts & AIR_RX_DCS) && !(air_softmodem_adapt_off & AIR_RX_DCS))
-			x = fxp_sat16(dcs_sample(m->ad, x));
+			x = fxp_sat16(dcs_sample(m->ad, x, m->locked));
 		if (m->ad && m->ad->sel != TONE_UNPICKED && !(air_softmodem_adapt_off & AIR_RX_TONE))
 			x = fxp_sat16(notch(m->ad, x));
 #endif
