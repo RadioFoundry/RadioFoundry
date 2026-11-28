@@ -612,7 +612,9 @@ only once nothing drawn since the last clear uses it; anti-aliased edges never t
 otherwise get the nearest color already there. The debug link's screen captures read it as RGB565; `/api/screen.bmp` sends the indexes with the palette.
 
 With `CONFIG_NET_WEBCTL` the web control page keeps a copy of the screen (`docs/spec/tcp-services.md` 5.1).
-`gfx_flush` marks each row it sends the panel, and `webctl.c` sends the marked rows and unmarks them. The UI task
+`gfx_flush` marks each row it sends the panel, and `webctl.c` sends the marked rows and unmarks them. A dirty run
+goes out in chunks of at most `GFX_FLUSH_ROWS`, and between chunks, once the flush has run `GFX_FLUSH_BUSY_MS`, the
+UI task sleeps a tick so the idle task can feed the watchdog ([watchdog.md](watchdog.md) 4). The UI task
 calls `gfx_frame_begin` before it draws and `gfx_flush` ends the frame, so the host link task, which runs above the UI,
 reads rows only between frames (`gfx_frame_idle`).
 

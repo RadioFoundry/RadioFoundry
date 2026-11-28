@@ -23,6 +23,14 @@
 #ifndef GFX_MAX_ROWS
 #define GFX_MAX_ROWS	160u
 #endif
+// Rows one flush send may hand the panel. The send holds the panel's bus until it returns. A byte-wide 240x320 frame
+// is about 0.2 s (ui.c); indexed RGB565 is heavier, and one full indexed frame kept the idle task (it feeds the
+// watchdog) out until the 3 s hang check. Sixteen rows is a twentieth of 320, near 150 ms at that rate, under
+// GFX_FLUSH_BUSY_MS, so one chunk cannot approach the hang check.
+#define GFX_FLUSH_ROWS		16
+// A flush that has already run this long sleeps one tick between chunks, once the UI task has armed that rest.
+// The same bound as the UI task's own busy rest (ui.c BUSY_MAX_MS). A shorter flush does not sleep.
+#define GFX_FLUSH_BUSY_MS	250
 // The 16-color frame buffer (bpp 4): only boards with such a panel build it (the palette and its code)
 #ifndef GFX_INDEXED
 #define GFX_INDEXED	0
@@ -124,8 +132,12 @@ void gfx_icon_bars(int x, int y, int w, int h, uint8_t count, uint8_t lit, color
 // A filled pill with text, padded; returns its width
 int gfx_pill(const font_t *f, int x, int y, int h, const char *s, color_t fg, color_t bg);
 
-// Send the rows that changed since the last flush (compared by a hash per row) to the display
+// Send the rows that changed since the last flush (compared by a hash per row) to the display, a dirty run in chunks
+// of at most GFX_FLUSH_ROWS. Each chunk is its own panel send. Between chunks, once the flush has run
+// GFX_FLUSH_BUSY_MS, the rest armed below sleeps one tick (the idle task feeds the watchdog). A shorter flush does not
 void gfx_flush(void);
+// The UI task: now_ms is its clock, rest sleeps one tick. Unset (the host tests), a flush still chunks and never waits
+void gfx_flush_arm(uint32_t (*now_ms)(void), void (*rest)(void));
 // Freeze the frame buffer for a screen capture: the UI skips redraws until ms (hal_millis) or gfx_hold(0)
 void gfx_hold(uint32_t until_ms);
 bool gfx_held(uint32_t now_ms);

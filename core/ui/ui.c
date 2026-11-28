@@ -42,8 +42,10 @@
 #define FRAME_DEFER_MS		300
 // The idle task runs below this one and feeds the watchdog (watchdog.md 4): keys that come faster than the work
 // they cause (Find on a full codeplug, a filtered list of 1024 contacts) never let this task wait. After this long
-// busy it sleeps a tick, so the idle task's gap stays far below the hang check whatever the work costs
+// busy it sleeps a tick, so the idle task's gap stays far below the hang check whatever the work costs. The sleep is
+// at the top of the loop, so a flush that is already running rests itself, on this same bound (gfx.c)
 #define BUSY_MAX_MS		250
+_Static_assert(BUSY_MAX_MS == GFX_FLUSH_BUSY_MS, "the flush rests on the UI task's busy bound");
 
 static radio_view_t view;	// static: too large for a modest task stack
 static uint8_t backlight_now = 0xFF;
@@ -102,9 +104,16 @@ void ui_get_status(ui_app_status_t *st)
 		st->query = "";
 }
 
+static void ui_flush_rest(void)
+{
+	vTaskDelay(1);	// one tick, as after BUSY_MAX_MS: the idle task feeds the watchdog
+}
+
 static void ui_task(void *arg)
 {
 	(void)arg;
+	// Between chunks of a long flush. The tick sleep at the top of the loop does not run until the flush returns
+	gfx_flush_arm(hal_millis, ui_flush_rest);
 	bool have_fb = gfx_init(board.display);
 	input_event_t ev;
 

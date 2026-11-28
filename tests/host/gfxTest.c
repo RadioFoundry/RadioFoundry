@@ -843,7 +843,8 @@ int main(void)
 	ui_draw_home(&v, &s);
 	flushes = flushed_rows = 0;
 	gfx_flush();
-	CHECK(flushes == 1 && flushed_rows == 120);
+	// Every row, in chunks of GFX_FLUSH_ROWS (the last shorter), not one span for the whole panel
+	CHECK(flushed_rows == 120 && flushes == (120 + GFX_FLUSH_ROWS - 1) / GFX_FLUSH_ROWS);
 	ui_draw_home(&v, &s);
 	flushes = flushed_rows = 0;
 	gfx_flush();
