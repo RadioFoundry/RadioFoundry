@@ -596,12 +596,17 @@ static void dmr_tx_end(void);
 // stm32_hrc_dmr_board_t.carrier: the noise detector (BUSY, raw / 16) reads 83-109 on a quiet channel and falls with a
 // signal: 2-7 at -91 dBm, 12-38 at -97, 35-70 at -101 where decoding ends (hardware-md380.md 5.5). Under 64, a
 // carrier down to there, about 20 below the quiet floor. Called with the modem lines masked: no ADC restart here.
-// With no reading, a carrier: the engine then hunts as on a busy channel
+// With no reading (the scan restarting after an overrun), the last one; with none yet, a carrier: the engine then hunts
+// as on a busy channel
 #define CARRIER_NOISE	64u
 static bool dmr_carrier(void)
 {
+	static uint16_t last;	// raw / 16 of the last reading, 0 before the first
 	uint16_t raw;
-	return !md380_adc_peek(MD380_ADC_BUSY, &raw) || (raw >> 4) < CARRIER_NOISE;
+	if (md380_adc_peek(MD380_ADC_BUSY, &raw)) {
+		last = raw >> 4;
+	}
+	return last < CARRIER_NOISE;
 }
 
 static const stm32_hrc_dmr_board_t dmr_board = {

@@ -184,7 +184,7 @@ Our allocation, following the DM-1701 (`boards/dm1701`), since the same MCU pins
 | OTG_FS | USB (platform) | platform |
 
 FreeRTOS's `configMAX_SYSCALL_INTERRUPT_PRIORITY` is 4 (`platform/stm32f4/FreeRTOSConfig.h`; even so that a part with 3
-priority bits can hold it, [gotchas.md](gotchas.md) 13.11), and only the voice port read uses 4: the timeslot line,
+priority bits can hold the level, [gotchas.md](gotchas.md) 13.11), and only the voice port read uses 4: the timeslot line,
 which pends the rest of the tick at 5 ([gotchas.md](gotchas.md) 1.16). The modem ISRs at 5 notify the DMR task, and a
 masked section at the syscall level makes every configuration-port and synthesizer transaction atomic.
 
@@ -367,7 +367,7 @@ has no frame that checks, is a lost burst; six in a row end the reception (0x22 
 the other slot's too: a silent talker's bursts are the same bytes every time, so only a port that stopped moving is a
 lost burst. A read compared with this slot's last burst lost every burst of a silent call after the first ([gotchas
 1.11](gotchas.md)). That the port moves at the other slot's tick on a direct channel with nothing on that slot comes
-from the on-air table above; if it doesn't, the same bytes stay lost bursts. The diagnostics line `tr c b same bad`
+from the on-air table above; if the port stays, the same bytes stay lost bursts. The diagnostics line `tr c b same bad`
 counts receptions, bursts and lost reads by cause. The chip's voice class reports are ignored, and its 25 ms report
 delay doesn't count as out of step.
 
@@ -674,10 +674,10 @@ shows both raw values ("rssi", "busy").
 |---|---|---|---|---|---|---|---|---|
 | RSSI raw | 2682 | 2543-2563 | 2420 | 2217-2298 | 2204 | 2014-2099 | 1979 | 1800-1900 |
 
-The line is within 3 dB from -102 to -74 dBm. It flattens above (2720-2735 from about -71 dBm up, the same top in
+The line is within 3 dB from -102 to -74 dBm and flat above (2720-2735 from about -71 dBm up, the same top in
 every session seen), and the no-signal floor reads -107 to -103 dBm. The floor wanders by about 100 counts
 (3 dB) over minutes with a full battery, and earlier firmware read 690-760 and 1736 with no signal, so the DMR scan
-still counts the reading from the floor it measures ([gotchas](gotchas.md) 17.4). VHF radios use the same line
+still counts the reading from the floor the scan measures ([gotchas](gotchas.md) 17.4). VHF radios use the same line
 (unverified).
 
 **BUSY** falls with a signal (larger = more noise); RadioFoundry reports noise = raw / 16.
@@ -689,7 +689,7 @@ still counts the reading from the floor it measures ([gotchas](gotchas.md) 17.4)
 
 On a quiet channel the reading stayed at 78 or above from 401.5 to 479 MHz (400-1000 readings per frequency, the
 reference oscillator's other harmonics 403.2, 436.8, 453.6 and 470.4 MHz among them) except at 420.000 MHz, its 25th
-harmonic, where it reads 61-97 (under 64 in 0-2 % of the readings). The HR_C5000 stops decoding at
+harmonic, where BUSY reads 61-97 (under 64 in 0-2 % of the readings). The HR_C5000 stops decoding at
 about -101 dBm. The DMR engine reads BUSY under 64 as the channel's carrier (`stm32_hrc_dmr_board_t.carrier`;
 `radio_status_t.carrier` the same): its sync hunt waits while the channel is quiet
 ([modem-hrc6000.md](modem-hrc6000.md) 5.3).

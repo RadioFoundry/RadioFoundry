@@ -7,6 +7,7 @@
 #include "hrc6000_dmr.h"
 #include "config.h"
 #include "dmr/fec/dmrFec.h"
+#include "dmr/ambe/ambeFec.h"
 #include "hrc_soft.h"
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
 #include "hrc6000_bs.h"	// split duplex TX half: the BS outbound takes the chip over (e->bs)
@@ -1840,10 +1841,24 @@ static void tr_begin(hrc6000_dmr_t *e, bool late)
 	e->tr_index = 0;
 	e->tr_miss = 0;
 	e->tr_wait = 0;
-	if (e->dev->chip->rx_voice_read(e->dev, e->tr_last) < 0) {
+	if (!e->dev->chip->rx_voice_read(e->dev, e->tr_last)) {
 		memset(e->tr_last, 0, sizeof(e->tr_last));
 	}
 	e->st.tr_calls++;
+}
+
+// A read's frames whose C0 code word has at most one bit error (0-3)
+static int frames_good(const uint8_t v[DMR_VOICE_BYTES])
+{
+	int good = 0;
+	for (int f = 0; f < 3; f++) {
+		uint32_t c[4];
+		uint16_t data;
+		ambeDeinterleave(v + 9 * f, c);
+		int err = ambeGolay24Decode(c[0], &data);
+		good += err >= 0 && err <= 1;
+	}
+	return good;
 }
 
 // A burst is in the port one tick after its slot's report (hardware-md380.md 4.9): the read at tick t is the burst
@@ -1872,7 +1887,7 @@ static void tr_tick(hrc6000_dmr_t *e)
 	dmr_burst_t nb;
 	memset(&nb, 0, sizeof(nb));
 	nb.len = DMR_VOICE_BYTES;
-	int good = e->tr_port_good;
+	int good = e->tr_port_ok ? frames_good(e->tr_port) : -1;
 	memcpy(nb.payload, e->tr_port, DMR_VOICE_BYTES);
 	bool fresh = good >= 0 && memcmp(nb.payload, e->tr_last, sizeof(e->tr_last)) != 0;
 	if (good >= 0) {
@@ -1981,12 +1996,16 @@ static void tick_log(hrc6000_dmr_t *e, char kind, uint8_t flags, uint8_t r42, ui
 // The HR_C5000 holds a burst in the voice port for only about 1 ms after the tick, then overwrites it with bytes that
 // don't check (hardware-md380.md 4.9). Read after the tick's other register work, or behind a system interrupt, bursts
 // were lost at random, and the voice came and went (gotchas 1.16)
+// The port read alone: at the elevated level the board may run it at, nothing else (the frame check is tr_tick's)
+static void tick_port_read(hrc6000_dmr_t *e)
+{
+	e->tr_port_ok = e->running && e->tr_active && e->tx_state == TXS_IDLE &&
+			e->dev->chip->rx_voice_read(e->dev, e->tr_port);
+}
+
 void hrc6000_dmr_isr_tick_port(hrc6000_dmr_t *e)
 {
-	e->tr_port_good = -1;
-	if (e->running && e->tr_active && e->tx_state == TXS_IDLE) {
-		e->tr_port_good = (int8_t)e->dev->chip->rx_voice_read(e->dev, e->tr_port);
-	}
+	tick_port_read(e);
 	e->tr_port_read = true;
 }
 
@@ -2004,8 +2023,7 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 	}
 	// The voice port before anything else on the bus, unless the board read it already (gotchas 1.16)
 	if (!port_read) {
-		hrc6000_dmr_isr_tick_port(e);
-		e->tr_port_read = false;
+		tick_port_read(e);
 	}
 	BS_HOOK(hrc6000_bs_isr_timeslot(e));
 	uint32_t t = now(e);
@@ -2455,8 +2473,8 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 	if (e->hunt_first && e->carrier_gaps && !e->hunt_steady) {
 		// A carrier with gaps is a direct-mode portable's, MS framed: the first dwell (its first header, in the
 		// family last heard) over, the direct mode for HUNT_MS_US, restarted with a burst on air, so a late entry
-		// is heard from its next voice A. Back and forth every HUNT_US, a late entry lost a superframe in about one
-		// of three; a dwell back in the family last heard after a BS call lost late entries whole
+		// is heard from its next voice A. Back and forth every HUNT_US, a third to most late entries lost a
+		// superframe (bench runs); a dwell back in the family last heard after a BS call lost late entries whole
 		e->hunt_first = false;
 		e->hunt_ms = true;
 		if (e->hunt_bs) {

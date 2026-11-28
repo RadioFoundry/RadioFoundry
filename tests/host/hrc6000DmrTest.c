@@ -1570,8 +1570,8 @@ static void test_rx_bs_direct_hunt_carrier(void)
 
 	// A carrier with gaps that brings nothing (a portable's late entry, no header), after an MS or a BS call: the
 	// first dwell over, the direct mode (a portable's family), restarted on a burst on air, for 780 ms, so
-	// its next voice A is heard. Switching every 390 ms, a portable's late entry on the bench lost a superframe in
-	// about one of three; back to the family last heard, a late entry after a BS call was lost whole
+	// its next voice A is heard. Switching every 390 ms, a third to most of a portable's late entries on the bench
+	// lost a superframe; back to the family last heard, a late entry after a BS call was lost whole
 	for (int fam = 0; fam < 2; fam++) {
 		carrier_tdma = false;
 		carrier_from_us = 1000000u;

@@ -448,7 +448,7 @@ still on (a call after another one). Without the detector the timed hunt runs on
 BS-framed call's sync only at a header or voice A, once a superframe (360 ms), so a dwell is longer than a superframe; a
 timeslot interrupt in a dwell restarts that dwell once. A burst taken keeps the mode until the reception has been over
 for 390 ms. A transmission keys in the channel's own mode. The first dwell after the transmission and its answer slot is
-a full one in the mode of the last burst taken before it (`bs_last`): BS sync after a BS-framed sender, the channel's
+a full one in the mode of the last burst taken before the transmission (`bs_last`): BS sync after a BS-framed sender, the channel's
 mode after an MS one or when nothing was received since the channel was set. The chip has no sync type register, so a
 direct channel's bursts are labeled MS either way; the family is the mode that heard the burst. A BS-framed sender
 answers in BS sync, so a dwell in the direct mode first would miss its headers and first superframe. A switch also makes

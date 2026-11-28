@@ -1950,6 +1950,22 @@ static void test_rx_resumed_call(void)
 	dmr_call_get_stats(&st);
 	CHECK(st.rx_calls == 1 && st.rx_calls_resumed == 1);
 
+	// A second restart before the headers come back (no call open): still one call
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_sync == 1 && st.rx_calls == 1 && st.rx_calls_resumed == 1);
+
 	// A call that faded (its terminator lost), then the same talker's next over with headers inside the resume
 	// window: a new call, with its own start. Only a late entry resumes a faded call
 	setup(&c);

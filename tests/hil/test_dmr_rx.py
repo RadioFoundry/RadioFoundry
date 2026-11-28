@@ -83,3 +83,48 @@ def test_dmr_rx_bs_direct(radio, sdr_bench, pytestconfig):
     assert d["call.rx_calls"] == CALLS and d["call.rx_late_entries"] == 0, d
     want = CALLS * SUPERFRAMES * 6
     assert d["call.rx_voice_bursts"] >= want - AIR_LOSS_MAX, d
+
+
+# Each sender after the other kind: a portable (MS sync, keyed for each burst, a call's first header at the carrier
+# edge), a hotspot (BS sync after a steady key-up), and a portable's late entry. (family, lead ms, late)
+SENDERS = [("ms", 0, None), ("bs", 550, None), ("ms", 0, None), ("bs", 550, None), ("ms", 0, 7), ("bs", 550, None)]
+SENDER_SUPERFRAMES = 5
+
+
+def late_entry_bursts(late, superframes):
+    """Voice bursts a late entry can play: from the first voice A after the E burst that completes an embedded LC"""
+    m = 0
+    while 6 * m + 1 < late:
+        m += 1
+    return max(0, 6 * superframes - (6 * m + 4))
+
+
+@pytest.mark.feature("dmr_voice")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_dmr_rx_sender_change(radio, sdr_bench, pytestconfig):
+    """Calls from senders that alternate sync family and key-up shape, each after the other kind's call (a receiver
+    that hears one sync family at a time has to find each call's family in time, modem-hrc6000.md 5.3): every call
+    seen once, with nearly all of its voice bursts from its start (or from its late entry's first full superframe)"""
+    if "DMR" not in radio.features():
+        skip("not_built", "built without DMR")
+    freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
+    radio.go_home()
+    radio.find_channel(round(freq * 1e6), "dmr")
+    time.sleep(1.0)
+    keys = ["call.rx_calls", "call.rx_voice_bursts", "call.rx_late_entries"]
+    short = []
+    with sdr_bench.lease():
+        for i, (family, lead, late) in enumerate(SENDERS):
+            _, before = radio.counters()
+            sdr_bench.voice_call(freq, cc, tg, superframes=SENDER_SUPERFRAMES, headers=3, family=family, late=late,
+                                 lead_ms=lead, src=3100100 + i)
+            time.sleep(1.5)
+            _, after = radio.counters()
+            d = counter_deltas(before, after, keys)
+            want = late_entry_bursts(late, SENDER_SUPERFRAMES) if late else 6 * SENDER_SUPERFRAMES
+            print(f"call {i} {family} lead {lead} late {late}: want {want}", d)
+            if d["call.rx_calls"] != 1 or d["call.rx_voice_bursts"] < want - AIR_LOSS_MAX:
+                short.append((i, family, lead, late, want, d))
+    assert not short, short

@@ -384,7 +384,7 @@ typedef struct {
 	uint8_t tr_wait;
 	uint8_t tr_last[27];
 	uint8_t tr_port[DMR_VOICE_BYTES];	// the port as read on entry to this tick's interrupt (tr_tick takes it)
-	int8_t tr_port_good;	// its frames that check; -1 when not read
+	bool tr_port_ok;	// read, without a bus error
 	volatile bool tr_port_read;	// hrc6000_dmr_isr_tick_port read it for the coming timeslot interrupt
 	// The tick phase of the header that started this read (-1: none yet): the call to lock to. While searching, the
 	// phase whose frames still count A-F (-1 none): every frame after a lock was dropped, else each burst skipped
@@ -411,7 +411,9 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e);
 // Leaving DMR: any transmission dropped at once (PA off), engine off. Task level
 void hrc6000_dmr_halt(hrc6000_dmr_t *e);
 
-// ISR entry points (the three interrupt lines, one priority, never nested in each other)
+// ISR entry points: the three interrupt lines at one priority, never nested in each other. hrc6000_dmr_isr_tick_port
+// alone may preempt them: it reads running, tr_active and tx_state, writes only tr_port, tr_port_ok and tr_port_read,
+// and uses only the chip's voice bus
 void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e);
 // The tick's voice port read alone (chips with rx_voice_read; else nothing): a board may call it at the timeslot line
 // from an interrupt that preempts the system one but never lands inside a bus transfer, then run

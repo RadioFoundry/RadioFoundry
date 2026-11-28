@@ -2041,7 +2041,9 @@ static void handle_event(const evq_item_t *it, uint32_t now)
 			if (cut)
 				stats.rx_end_sync++;
 			rx_end(now);
-			s.rx_sync_cut = cut;
+			if (cut) {
+				s.rx_sync_cut = true;	// a second loss with no call open keeps the first one's (rx_end clears it)
+			}
 		}
 		break;
 	default:

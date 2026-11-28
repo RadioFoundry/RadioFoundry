@@ -171,8 +171,8 @@ in 5 of 10 runs, late entries their first superframe in most). With the board's 
 family last heard while the channel is quiet. The detector reads quiet between a direct-mode sender's bursts (each keyed
 on its own, 60 ms apart): with no hold, a portable's whole over after a BS call was lost. A carrier with gaps (a
 portable, first header at the carrier edge) gets a 60 ms first dwell, then the direct mode (a portable sends MS),
-restarted on a burst on air, for 780 ms (switching every 390 ms, 8 of 10 late entries from a portable lost a superframe;
-back in the family last heard, late entries after a BS call were lost whole). A steady one (a hotspot's key-up, about
+restarted on a burst on air, for 780 ms (switching every 390 ms, a third to most of a portable's late entries lost a
+superframe across bench runs; back in the family last heard, late entries after a BS call were lost whole). A steady one (a hotspot's key-up, about
 0.55 s before its first header) moves after 80 ms to the family last heard on a steady carrier (BS at the start) for
 1.56 s (780 ms lost late entries and long key-ups): with the family last heard, a hotspot's call after a portable's
 played 19-31 of 36 voice bursts. After a call the chip finds a header's sync but no MS voice sync until the receiver

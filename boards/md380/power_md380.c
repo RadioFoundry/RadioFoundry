@@ -101,7 +101,7 @@ static void init(void)
 	started = true;
 }
 
-// Average of the buffered results of one channel. Restarts the converter if an overrun stopped it
+// Average of the buffered results of one channel
 static uint16_t adc_average(uint8_t ch)
 {
 	uint32_t sum = 0;
