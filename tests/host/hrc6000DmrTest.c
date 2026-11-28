@@ -1547,7 +1547,7 @@ static void test_rx_bs_direct_hunt_carrier(void)
 	carrier_tdma = false;
 
 	// A carrier with gaps that brings nothing (a portable's late entry, no header), after an MS or a BS call: the
-	// first dwell over, the direct mode (a portable's family), restarted on a burst on air, for the long dwell, so
+	// first dwell over, the direct mode (a portable's family), restarted on a burst on air, for 780 ms, so
 	// its next voice A is heard. Switching every 390 ms, a portable's late entry on the bench lost a superframe in
 	// about one of three; back to the family last heard, a late entry after a BS call was lost whole
 	for (int fam = 0; fam < 2; fam++) {
@@ -1570,14 +1570,14 @@ static void test_rx_bs_direct_hunt_carrier(void)
 		quiet_for(150);
 		uint32_t moved = eng.st.hunt_flips - flips, restarted = eng.st.rx_restarts - rs;
 		uint8_t mode = c5_mode;
-		uint32_t stay = quiet_for(1300);		// the long dwell
+		uint32_t stay = quiet_for(600);			// the direct mode's dwell
 		if (getenv("HUNT_SHOW") || mode != 0x6B || moved != (uint32_t)fam || restarted != 1 || stay != 0) {
 			printf("bs direct hunt (tdma late): after %s, switches %u restarts %u mode %02x, then %u\n",
 			       fam ? "BS" : "MS", (unsigned)moved, (unsigned)restarted, mode, (unsigned)stay);
 		}
 		CHECK(mode == 0x6B && moved == (uint32_t)fam && restarted == 1);
 		CHECK(stay == 0);
-		CHECK(quiet_for(400) == 1);			// then the timed hunt
+		CHECK(quiet_for(200) == 1);			// then the timed hunt
 		// Each switch on a burst on air: a restart in a gap between bursts finds no MS voice sync
 		int in_gap = 0;
 		for (int k = 0; k < 600; k++) {

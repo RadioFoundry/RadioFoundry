@@ -422,7 +422,7 @@ A board with a carrier detector (`hrc6000_dmr_ops_t.carrier`, the board's noise 
 |---|---|
 | Quiet: no carrier for 150 ms (`CARRIER_HOLD_US`) | The mode of the last burst taken (`bs_last`); no switch |
 | Carrier with gaps, first dwell | That mode for 60 ms (`HUNT_FIRST_US`) |
-| Carrier with gaps, nothing taken in the first dwell | The direct mode (a portable's family), restarted on a burst on air, for 1.56 s |
+| Carrier with gaps, nothing taken in the first dwell | The direct mode (a portable's family), restarted on a burst on air, for 780 ms (`HUNT_MS_US`) |
 | Carrier steady for 80 ms (`HUNT_STEADY_AFTER_US`) | The mode of the last burst taken on a steady carrier (`bs_steady`; BS until one is taken), for 1.56 s (`HUNT_STEADY_US`); the receiver restarts also when the mode stays. Gaps that come later (a sender keying per burst after its key-up) keep this dwell |
 | Carrier, nothing taken after that | Switches every 390 ms, as above |
 

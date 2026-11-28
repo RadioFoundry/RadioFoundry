@@ -109,6 +109,10 @@
 #define HUNT_FIRST_US		60000u
 #define HUNT_STEADY_AFTER_US	80000u
 #define HUNT_STEADY_US		1560000u
+// A carrier with gaps (a portable's, MS): the direct mode this long after the first dwell, restarted on a burst on air:
+// a late entry's next voice A comes within a superframe, and a sender of the other family (BS keyed per burst) loses
+// no more than this
+#define HUNT_MS_US		780000u
 // A carrier is gone only after this long with none: the detector reads quiet between a direct-mode sender's bursts
 // (27.5 ms, 60 ms apart)
 #define CARRIER_HOLD_US		150000u
@@ -2430,15 +2434,15 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 	}
 	// A carrier seen steady first stays a steady sender's when gaps come later (a hotspot keying per burst after its
 	// key-up): the long dwell in its family
-	uint32_t dwell = e->hunt_ms || (e->hunt_first && e->hunt_steady) ? HUNT_STEADY_US : !e->hunt_first ? HUNT_US :
-			 e->carrier_gaps ? HUNT_FIRST_US : HUNT_STEADY_US;
+	uint32_t dwell = e->hunt_ms ? HUNT_MS_US : e->hunt_first && e->hunt_steady ? HUNT_STEADY_US :
+			 !e->hunt_first ? HUNT_US : e->carrier_gaps ? HUNT_FIRST_US : HUNT_STEADY_US;
 	if ((uint32_t)(t - e->t_hunt) < dwell || (e->carrier_gaps && !on)) {
 		// With gaps, the switch waits for a burst on air: the restart it makes finds no MS voice sync in a gap
 		return;
 	}
 	if (e->hunt_first && e->carrier_gaps && !e->hunt_steady) {
 		// A carrier with gaps is a direct-mode portable's, MS framed: the first dwell (its first header, in the
-		// family last heard) over, the direct mode for the long dwell, restarted with a burst on air, so a late entry
+		// family last heard) over, the direct mode for HUNT_MS_US, restarted with a burst on air, so a late entry
 		// is heard from its next voice A. Back and forth every HUNT_US, a late entry lost a superframe in about one
 		// of three; a dwell back in the family last heard after a BS call lost late entries whole
 		e->hunt_first = false;
