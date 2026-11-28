@@ -92,7 +92,6 @@ typedef struct {
 	uint16_t scan_dwell_ms;	// listen time per channel with nothing heard
 	bool scan_priority;	// zone scan: revisit the start channel between the others
 	bool scan_beep;		// a short beep when the scan stops on a signal
-	uint8_t scan_speed;	// RADIO_SCAN_SPEED_*
 	uint16_t dual_delay_ms;	// dual watch on one receiver: after a signal ends, stay on its channel this long (the
 				// reply), looking at the other one in between
 	// Beeps (CONFIG_BEEP)
@@ -117,6 +116,8 @@ typedef struct {
 	uint16_t vox_tail_ms;	// stays keyed this long after the voice stops
 	// Power
 	uint8_t rx_save;	// receiver battery saving (CONFIG_BATTERY_SAVE): 0 off, 1..3 = sleep 1, 2, 4 x the listen time
+	uint8_t scan_speed;	// RADIO_SCAN_SPEED_* (Scan above): two bits, kept in range by every setter. Here, in the
+				// byte before rx_save_idle_s's alignment, so the struct doesn't grow
 	uint16_t rx_save_idle_s;	// starts after this long without activity
 	uint16_t battery_off_s;	// switch off after this long with the battery critical, 0 = never
 	uint16_t backlight_dim_s;	// for batt_backlight_pct (radio/battery.h): dim after, 0 = never
@@ -514,7 +515,6 @@ typedef struct {
 	uint8_t scan_skipped;	// nuisance-deleted stops
 	uint16_t scan_probes;	// this scan: stops probed (a carrier at the end of the dwell)
 	uint16_t scan_synced;	// ... stops where sync was heard (DMR: bursts with the channel's color code)
-	uint16_t scan_steps;	// ... stops tuned (wraps), published with each one: the scan rate for the debug link
 	bool rx2;		// dual watch hears both channels at once: the second receiver has the one not selected
 	uint8_t dual_busy;	// dual watch on one receiver: bit i, channel i had a signal when the receiver last looked
 				// at it during the wait after a call on the other (shown, not played)
@@ -748,6 +748,9 @@ void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel);
 bool radio_get_vfo(uint8_t index, channel_t *out);
 // Dual watch now (CONFIG_SCAN): the two channels, the selected one and the one the receiver is on. False while it is off
 bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at);
+// The stops the scan running, or the last one, has tuned (CONFIG_SCAN): its rate, for the debug link. Not in the view,
+// whose copies would each carry it
+uint32_t radio_scan_steps(void);
 // DMR repeater roaming (CONFIG_DMR_ROAMING; no-op otherwise; docs/spec/dmr-roaming.md 6.1): the current zone's
 // roaming flag (stored), roam now (a search at once, clears a lock), lock to the current site (RAM only)
 typedef enum {

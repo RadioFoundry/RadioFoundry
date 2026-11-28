@@ -28,9 +28,6 @@ void scan_begin(scan_t *s, uint8_t kind, const scan_cfg_t *cfg, uint32_t now_ms)
 	s->sweep_pos = origin_pos;
 	s->kind = kind;
 	s->cfg = *cfg;
-	if (s->cfg.settle_ms == 0) {
-		s->cfg.settle_ms = SCAN_SETTLE_MS;
-	}
 	s->tuned_ms = now_ms;
 	phase(s, SCAN_PH_LISTEN, now_ms);
 }

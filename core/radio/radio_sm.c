@@ -4902,7 +4902,6 @@ static void scan_publish(radio_sm_t *sm)
 		sm->view.scan_synced = (uint16_t)sc->stats_synced;
 		changed(sm);
 	}
-	sm->view.scan_steps = (uint16_t)sc->steps;	// goes out with the stop's own change (its channel)
 }
 
 // End the scan: stay where it is, or (cancel) go back to where it started
@@ -5064,6 +5063,7 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 {
 	memset(cfg, 0, sizeof(*cfg));
+	cfg->settle_ms = SCAN_SETTLE_MS;
 	cfg->dwell_ms = sm->set.scan_dwell_ms < SCAN_SETTLE_MS ? SCAN_SETTLE_MS : sm->set.scan_dwell_ms;
 	cfg->hold_ms = (uint16_t)(sm->set.scan_hold_s * 1000u);
 	cfg->delay_ms = sm->set.scan_delay_ms;
@@ -5332,21 +5332,24 @@ static bool dmr_strength_heard(const radio_sm_t *sm, int16_t rssi_dbm)
 }
 #endif
 
+// ms in eighths, at least least
+static uint16_t scan_share(uint32_t ms, uint8_t eighths, uint16_t least)
+{
+	ms = ms * eighths >> 3;
+	return ms > least ? (uint16_t)ms : least;
+}
+
 // The scan speed (radio_settings_t.scan_speed, radio-features.md 2) for this stop: the dwell and the probe a share of
-// the default's, each above what detection needs; the settle one poll from Fast on. Sync keeps its time to play
+// the default's (eighths), each above what detection needs; the settle one poll from Fast on. Sync keeps its time
 static void scan_speed_apply(radio_sm_t *sm, bool dmr, bool air)
 {
-	static const uint8_t percent[RADIO_SCAN_SPEED_COUNT] = { 100, 75, 50, 17 };
+	static const uint8_t eighths[RADIO_SCAN_SPEED_COUNT] = { 8, 6, 4, 1 };
 	scan_cfg_t *c = &sm->scan.cfg;
-	uint8_t k = sm->set.scan_speed < RADIO_SCAN_SPEED_COUNT ? sm->set.scan_speed : RADIO_SCAN_SPEED_DEFAULT;
-	c->settle_ms = k >= RADIO_SCAN_SPEED_FAST ? RADIO_POLL_MS : SCAN_SETTLE_MS;
-	uint16_t ms = (uint16_t)(sm->set.scan_dwell_ms * percent[k] / 100u);
-	uint16_t least = dmr ? RADIO_SCAN_DMR_DWELL_MIN_MS : c->settle_ms;
-	c->dwell_ms = ms > least ? ms : least;
+	uint8_t e = eighths[sm->set.scan_speed];	// two bits: always in range
+	c->settle_ms = e <= 4 ? RADIO_POLL_MS : SCAN_SETTLE_MS;
+	c->dwell_ms = scan_share(sm->set.scan_dwell_ms, e, dmr ? RADIO_SCAN_DMR_DWELL_MIN_MS : c->settle_ms);
 	if (c->probe_ms != 0 && !air) {	// P25, NXDN: the call needs all of it
-		ms = (uint16_t)(c->probe_ms * percent[k] / 100u);
-		least = dmr ? RADIO_SCAN_DMR_PROBE_MIN_MS : RADIO_SCAN_FM_PROBE_MIN_MS;
-		c->probe_ms = ms > least ? ms : least;
+		c->probe_ms = scan_share(c->probe_ms, e, dmr ? RADIO_SCAN_DMR_PROBE_MIN_MS : RADIO_SCAN_FM_PROBE_MIN_MS);
 	}
 }
 
@@ -7963,9 +7966,6 @@ static void clamp_settings(radio_settings_t *s)
 	if (s->dual_delay_ms > RADIO_DUAL_DELAY_MAX_MS) {
 		s->dual_delay_ms = RADIO_DUAL_DELAY_MAX_MS;
 	}
-	if (s->scan_speed >= RADIO_SCAN_SPEED_COUNT) {
-		s->scan_speed = RADIO_SCAN_SPEED_DEFAULT;
-	}
 	if (s->bcast_step > RADIO_BCAST_STEP_100) {
 		s->bcast_step = RADIO_BCAST_STEP_200_ODD;
 	}
@@ -8054,7 +8054,7 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 	s->tx_inhibit = (st->rs_flags & SETTINGS_RS_TX_INHIBIT) != 0;
 	s->scan_priority = (st->rs_flags & SETTINGS_RS_SCAN_PRIORITY) != 0;
 	s->scan_beep = (st->rs_flags & SETTINGS_RS_SCAN_BEEP) != 0;
-	s->scan_speed = (uint8_t)(st->rs_flags >> SETTINGS_RS_SCAN_SPEED_SHIFT);
+	s->scan_speed = (uint8_t)(st->rs_flags >> SETTINGS_RS_SCAN_SPEED_SHIFT);	// two bits: in range
 	s->key_beep = (st->rs_flags & SETTINGS_RS_KEY_BEEP) != 0;
 	s->talk_permit = (st->rs_flags & SETTINGS_RS_NO_TALK_PERMIT) == 0;
 	s->scan_resume = st->rs_scan_resume;

@@ -33,8 +33,9 @@ Pass criteria:
   starting position within 1 s.
 - test_zone_scan_nuisance: (zone of 3+ channels) NUISANCE while scanning: scan_skipped=1 within 1 s; STOP: scan=off,
   scan_skipped=0.
-- test_scan_speed: (zone of 4+ channels) a zone scan for 6 s at Default and at Turbo (setting 38, scan.speed): Turbo
-  tunes more stops (scan.steps, channel section); the old speed and the starting position come back. Prints the rates.
+- test_scan_speed: (zone of 4+ channels) a zone scan for 6 s at Default and at Turbo (setting 38): Turbo tunes more
+  stops (scan.steps, channel section); the speed is left at Default and the starting position comes back. Prints the
+  rates.
 - test_vfo_scan: (FM VFO) SCAN_VFO over the VFO frequency + 0..10 steps: rx_hz takes 3+ values, all inside the range,
   within 4 s; CANCEL: the starting frequency again.
 - test_dual_watch: (zone of 2+ channels) dual watch with the next position: dual.a / dual.b are the two, dual.sel=a;
@@ -326,7 +327,7 @@ def test_zone_scan_cancel(radio):
 
 
 def scan_channel_view(radio):
-    """The channel section's scan keys (scan.steps, scan.speed), or skip on a firmware without them."""
+    """The channel section's scan.steps, or skip on a firmware without it."""
     _, _, kv = radio.link.view_section("channel")
     if "scan.steps" not in kv:
         skip("not_built", "no scan.steps in the channel section (an older firmware)")
@@ -338,7 +339,7 @@ def test_scan_speed(radio):
     need_scan(radio)
     on_channel(radio, 4)
     start = radio.core()["zone_pos"]
-    old = as_int(scan_channel_view(radio)["scan.speed"], 0)
+    scan_channel_view(radio)
     rates = {}
     try:
         for speed in (0, 3):
@@ -356,7 +357,7 @@ def test_scan_speed(radio):
                 scan_off(radio)
             radio.wait_for(lambda v: v.get("zone_pos") == start, 1.0, what="back on the starting channel")
     finally:
-        radio.link.setting("scan_speed", old)
+        radio.link.setting("scan_speed", 0)     # Default: the view doesn't say what it was
     print("stops a second: default %.1f, turbo %.1f" % (rates[0], rates[3]))
     assert rates[3] > rates[0], rates
 

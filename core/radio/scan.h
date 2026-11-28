@@ -20,13 +20,12 @@ typedef enum { SCAN_PH_LISTEN, SCAN_PH_PROBE, SCAN_PH_HOLD, SCAN_PH_RESUME, SCAN
 typedef enum { SCAN_RESUME_TIME, SCAN_RESUME_CARRIER, SCAN_RESUME_STOP } scan_resume_t;
 typedef enum { SCAN_ACT_NONE, SCAN_ACT_NEXT, SCAN_ACT_STOP } scan_act_t;
 
-#define SCAN_SETTLE_MS		50	// readings right after a retune belong to the last stop (scan_cfg_t.settle_ms 0)
+#define SCAN_SETTLE_MS		50	// readings right after a retune belong to the last stop (the default settle_ms)
 #define SCAN_PRIORITY_EVERY	2	// with priority on: the start channel again after this many others
 #define SCAN_VFO_NUISANCE_MAX	8	// frequencies a VFO scan can skip
 #define SCAN_FLOOR_STOPS	8	// the signal strength floor: the lowest reading of the last this many stops
 
 typedef struct {
-	uint16_t settle_ms;	// readings this soon after a retune are the last stop's (0 = SCAN_SETTLE_MS)
 	uint16_t dwell_ms;	// listen time per stop with nothing heard (from the retune)
 	uint16_t probe_ms;	// a carrier without a tone match (FM) or a call (DMR): wait this long for one
 	uint16_t sync_ms;	// ... and this long (from the probe's start) once sync was heard on this stop (0 = probe_ms)
@@ -34,6 +33,7 @@ typedef struct {
 				// 30 ms in every 60, and the noise reading follows the bursts (0 = only the reading now)
 	uint16_t hold_ms;	// TIME: move on after this long on a signal, 0 = never
 	uint16_t delay_ms;	// after the signal ends, move on after this long
+	uint16_t settle_ms;	// readings this soon after a retune are the last stop's (SCAN_SETTLE_MS or less)
 	uint8_t resume;		// scan_resume_t
 	bool priority;		// revisit the start channel (zone scans)
 } scan_cfg_t;

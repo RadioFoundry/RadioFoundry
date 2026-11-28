@@ -551,7 +551,7 @@ static void test_scan_engine(void)
 	scan_t s;
 	memset(&s, 0, sizeof(s));
 	scan_cfg_t cfg = { .dwell_ms = 150, .probe_ms = 300, .hold_ms = 5000, .delay_ms = 2000,
-			   .resume = SCAN_RESUME_CARRIER };
+			   .settle_ms = SCAN_SETTLE_MS, .resume = SCAN_RESUME_CARRIER };
 	s.origin_pos = 1;
 	scan_begin(&s, SCAN_ZONE, &cfg, 0);
 	CHECK(scan_on(&s) && s.phase == SCAN_PH_LISTEN && s.sweep_pos == 1);
@@ -1426,7 +1426,7 @@ static void test_scan_speed(void)
 	static const uint16_t settle[RADIO_SCAN_SPEED_COUNT] = { 50, 50, 25, 25 };
 	static const uint16_t dwell[RADIO_SCAN_SPEED_COUNT] = { 150, 112, 75, 25 };
 	static const uint16_t probe[RADIO_SCAN_SPEED_COUNT] = { 350, 262, 250, 250 };
-	uint16_t steps[RADIO_SCAN_SPEED_COUNT];
+	uint32_t steps[RADIO_SCAN_SPEED_COUNT];
 	for (uint8_t k = 0; k < RADIO_SCAN_SPEED_COUNT; k++) {
 		start();
 		speed_to_set = k;
@@ -1441,9 +1441,9 @@ static void test_scan_speed(void)
 		run(probe[k] + 25u);
 		CHECK(sm.view.zone_pos != 1);
 		hw.sig[0].hz = 0;
-		uint16_t s0 = sm.view.scan_steps;
+		uint32_t s0 = sm.scan.steps;
 		run(3000);
-		steps[k] = (uint16_t)(sm.view.scan_steps - s0);
+		steps[k] = sm.scan.steps - s0;
 		CHECK(k == 0 || steps[k] > steps[k - 1]);
 		req(RREQ_SCAN, RSCAN_STOP);
 	}

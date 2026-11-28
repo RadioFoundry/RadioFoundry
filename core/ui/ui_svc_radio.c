@@ -433,6 +433,13 @@ void ui_svc_apply(uint8_t id, int32_t value)
 {
 	radio_settings_t was = *rs_copy();
 	uint16_t v16 = (uint16_t)(value < 0 ? 0 : value > 0xFFFF ? 0xFFFF : value);
+#if CONFIG_SCAN
+	if (id == UI_SET_SCAN_SPEED) {	// not in the switch: its id, the last, would stretch the jump table
+		rs.scan_speed = (uint8_t)(v16 & 3u);
+		rs_send(&was);
+		return;
+	}
+#endif
 	switch (id) {
 	case UI_SET_KEY_TONES:
 		rs.key_beep = value != 0;
@@ -509,11 +516,6 @@ void ui_svc_apply(uint8_t id, int32_t value)
 #if CONFIG_SFR_CWID
 	case UI_SET_SFR_CWID:		// off, 5, 10, 15 or 30 min (radio_cwid.h)
 		rs.sfr_cwid = (uint8_t)(v16 >= RADIO_CWID_CODES ? 0 : v16);
-		break;
-#endif
-#if CONFIG_SCAN
-	case UI_SET_SCAN_SPEED:		// the radio core clamps
-		rs.scan_speed = (uint8_t)v16;
 		break;
 #endif
 #if CONFIG_DMR_ROAMING

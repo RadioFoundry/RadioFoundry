@@ -172,17 +172,6 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "serial=%u\n", (unsigned)radio_view_serial());
 }
 
-#if CONFIG_SCAN
-// The scan's rate and its speed setting: in the channel section, with the stop it is on (the features section is
-// full). Not inlined: radio_settings_t would add to debuglink_view_section's stack (docs/dev/stack-check.md)
-__attribute__((noinline)) static void scan_lines(const radio_view_t *v, dl_text_t *t)
-{
-	radio_settings_t s;
-	radio_get_settings(&s);
-	dl_text(t, "scan.steps=%u\nscan.speed=%u\n", v->scan_steps, s.scan_speed);
-}
-#endif
-
 static void channel_section(const radio_view_t *v, dl_text_t *t)
 {
 	const channel_t *c = &v->ch;
@@ -207,7 +196,7 @@ static void channel_section(const radio_view_t *v, dl_text_t *t)
 	// The SFR bytes A and B as stored (sfr.h; 0,0 = none); dmr.sfr_role is the role in force
 	dl_text(t, "ch.sfr=%u,%u\n", c->sfr_flag1 ? c->sfr_a : 0u, c->sfr_flag1 ? c->sfr_b : 0u);
 #if CONFIG_SCAN
-	scan_lines(v, t);
+	dl_text(t, "scan.steps=%u\n", (unsigned)radio_scan_steps());	// the scan's rate: here, the features section is full
 #endif
 }
 

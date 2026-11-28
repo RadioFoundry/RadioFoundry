@@ -832,6 +832,13 @@ bool radio_get_vfo(uint8_t index, channel_t *out)
 	return false;
 #endif
 }
+#if CONFIG_SCAN
+uint32_t radio_scan_steps(void)
+{
+	return sm.scan.steps;	// one word, written by the radio task only: no lock
+}
+#endif
+
 bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at)
 {
 #if CONFIG_SCAN
