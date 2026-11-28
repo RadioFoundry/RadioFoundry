@@ -1641,6 +1641,28 @@ static void test_rx_bs_direct_hunt_carrier(void)
 		CHECK(first == 0);
 	}
 
+	// A carrier that stays steady and brings nothing (an interferer on the channel, a stuck transmitter): after the
+	// one long dwell, the timed hunt (a switch every HUNT_US, each a restart) for as long as it lasts, so a call
+	// under it is found as on a board with no detector
+	{
+		carrier_from_us = 1000000u;
+		hunt_call(&c5, 0, 3, &numbered);
+		carrier_from_us = UINT32_MAX;
+		quiet_for(400);
+		carrier_from_us = t_us;
+		quiet_for(1700);				// the steady dwell over
+		uint32_t rs = eng.st.rx_restarts;
+		uint32_t flips = quiet_for(3900);		// ten timed dwells
+		if (getenv("HUNT_SHOW") || flips < 9 || flips > 11 || eng.st.rx_restarts - rs < flips) {
+			printf("bs direct hunt (steady, nothing on it): switches %u restarts %u in 3.9 s\n", (unsigned)flips,
+			       (unsigned)(eng.st.rx_restarts - rs));
+		}
+		CHECK(flips >= 9 && flips <= 11 && eng.st.rx_restarts - rs >= flips);
+		CHECK(ms_bursts(4) >= 0);			// an MS call under the carrier, 5.6 s in
+		carrier_from_us = UINT32_MAX;
+		quiet_for(400);
+	}
+
 	// A hotspot's call (a steady carrier, its key-up ahead of a BS-framed header) after a portable's (MS, keyed per
 	// burst): the steady carrier moves the dwell to the family last heard on one (BS while none was), so the call
 	// is heard from its first header for any key-up up to 1.5 s (one header: all but the first voice burst in this
