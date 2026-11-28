@@ -110,9 +110,11 @@
 #define HUNT_FIRST_US		60000u
 #define HUNT_STEADY_AFTER_US	80000u
 #define HUNT_STEADY_US		1560000u
-// A carrier with gaps (a portable's, MS): the direct mode this long after the first dwell, restarted on a burst on air:
-// a late entry's next voice A comes within a superframe, and a sender of the other family (BS keyed per burst) loses
-// no more than this
+// A carrier with gaps whose first dwell, in MS, heard nothing: BS for this long, its second and third bursts, so a
+// BS sender keyed per burst (a simplex hotspot, issue 910) is heard from a header. Then the direct mode for HUNT_MS_US
+#define HUNT_OTHER_US		100000u
+// A carrier with gaps (a portable's, MS): the direct mode this long after the first dwell (or the BS one after it),
+// restarted on a burst on air: a late entry's next voice A comes within a superframe
 #define HUNT_MS_US		780000u
 // A carrier is gone only after this long with none: the detector reads quiet between a direct-mode sender's bursts
 // (27.5 ms, 60 ms apart)
@@ -439,6 +441,7 @@ static void carrier_reset(hrc6000_dmr_t *e, uint32_t t)
 	e->hunt_first = e->ops->carrier != NULL;	// with no detector, the timed hunt alone
 	e->carrier_gaps = false;
 	e->hunt_steady = false;
+	e->hunt_other = false;
 	e->hunt_ms = false;
 	e->t_quiet = t;
 	e->t_carrier = t - CARRIER_HOLD_US;
@@ -2464,18 +2467,29 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 	}
 	// A carrier seen steady first stays a steady sender's when gaps come later (a hotspot keying per burst after its
 	// key-up): the long dwell in its family
-	uint32_t dwell = e->hunt_ms ? HUNT_MS_US : e->hunt_first && e->hunt_steady ? HUNT_STEADY_US :
-			 !e->hunt_first ? HUNT_US : e->carrier_gaps ? HUNT_FIRST_US : HUNT_STEADY_US;
+	uint32_t dwell = e->hunt_ms ? HUNT_MS_US : e->hunt_other ? HUNT_OTHER_US :
+			 e->hunt_first && e->hunt_steady ? HUNT_STEADY_US : !e->hunt_first ? HUNT_US :
+			 e->carrier_gaps ? HUNT_FIRST_US : HUNT_STEADY_US;
 	if ((uint32_t)(t - e->t_hunt) < dwell || (e->carrier_gaps && !on)) {
 		// With gaps, the switch waits for a burst on air: the restart it makes finds no MS voice sync in a gap
 		return;
 	}
-	if (e->hunt_first && e->carrier_gaps && !e->hunt_steady) {
-		// A carrier with gaps is a direct-mode portable's, MS framed: the first dwell (its first header, in the
-		// family last heard) over, the direct mode for HUNT_MS_US, restarted with a burst on air, so a late entry
-		// is heard from its next voice A. Back and forth every HUNT_US, a third to most late entries lost a
-		// superframe (bench runs); a dwell back in the family last heard after a BS call lost late entries whole
+	if (e->hunt_first && e->carrier_gaps && !e->hunt_steady && !e->hunt_bs) {
+		// A carrier with gaps, the first dwell in MS over: a BS sender keyed per burst after an MS call (a simplex
+		// hotspot) has its second or third header in the short BS dwell. Straight to the direct mode, such a call
+		// lost its headers and a superframe (bench runs)
 		e->hunt_first = false;
+		e->hunt_other = true;
+		hunt_switch(e, t, true);
+		return;
+	}
+	if ((e->hunt_first && e->carrier_gaps && !e->hunt_steady) || e->hunt_other) {
+		// A carrier with gaps is most often a direct-mode portable's, MS framed: the first dwells over, the direct
+		// mode for HUNT_MS_US, restarted with a burst on air, so a late entry is heard from its next voice A. Back
+		// and forth every HUNT_US, a third to most late entries lost a superframe (bench runs); a dwell back in
+		// the family last heard after a BS call lost late entries whole
+		e->hunt_first = false;
+		e->hunt_other = false;
 		e->hunt_ms = true;
 		if (e->hunt_bs) {
 			hunt_switch(e, t, false);
