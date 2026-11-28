@@ -65,6 +65,7 @@ static m17_block_t *bench_block;
 typedef struct {
 	c2fx_scratch_t scratch;
 	c2fx_dec_t dec;
+	uint32_t enc_align;	// decoder size leaves the encoder four bytes short of eight-byte alignment
 	c2fx_enc_t enc;		// reserved ahead of the queue for the bench
 	union {
 		uint64_t align;		// keeps the queue 8-aligned where the attribute is stripped
@@ -72,9 +73,11 @@ typedef struct {
 	} __attribute__((aligned(8))) queues;
 } radio_m17_static_codec_t;
 static radio_m17_static_codec_t static_codec;
+static const uint8_t tx_silence[8] = { 0x00, 0x00, 0x09, 0x43, 0x9c, 0xe4, 0x21, 0x08 };
 _Static_assert(_Alignof(radio_m17_static_codec_t) >= 8, "M17 static codec is not 8-aligned");
 _Static_assert(offsetof(radio_m17_static_codec_t, scratch) % 8 == 0, "M17 scratch is not 8-aligned");
 _Static_assert(offsetof(radio_m17_static_codec_t, dec) % 8 == 0, "M17 decoder state is not 8-aligned");
+_Static_assert(offsetof(radio_m17_static_codec_t, enc) % 8 == 0, "M17 encoder state is not 8-aligned");
 _Static_assert(offsetof(radio_m17_static_codec_t, queues) % 8 == 0, "M17 voice queue is not 8-aligned");
 _Static_assert(sizeof(m17_voice_queue_t) <= RADIO_M17_VOICE_QUEUE_BYTES, "M17 voice queue does not fit");
 #endif
@@ -82,6 +85,7 @@ static bool bert_on;			// a BERT count or transmission was asked for; cleared wh
 static radio_m17_stats_t stats;
 static air_session_stats_t air_base;
 static m17_bert_count_t bert_done;	// sessions already closed; the open one's counters sit on its receiver
+static void m17_tx_abort(void);
 
 #if CONFIG_M17_PACKET
 static const radio_m17_inbox_ops_t *inbox_ops;
@@ -93,8 +97,6 @@ static RFOUNDRY_CPU_RAM radio_m17_packet_stats_t packet_stats;
 static RFOUNDRY_CPU_RAM m17_packet_rx_stats_t packet_base;	// last protocol counters folded into packet_stats
 static RFOUNDRY_CPU_RAM radio_m17_packet_rx_snap_t packet_rx_snap;
 static RFOUNDRY_CPU_RAM radio_m17_packet_tx_snap_t packet_tx_snap;
-
-static void m17_tx_abort(void);
 
 void radio_m17_inbox_bind(const radio_m17_inbox_ops_t *ops)
 {
@@ -411,7 +413,11 @@ static void params(const radio_m17_settings_t *base, uint64_t dst, m17_engine_cf
 	c->rx_can = applied.can;
 	c->can_squelch = applied.can_squelch;
 	c->tx_kind = M17_TX_VOICE;
+#if CONFIG_M17_STATIC_CODEC
+	c->silence = tx_silence;
+#else
 	c->silence = NULL;
+#endif
 }
 
 static bool callsign_ok(void)
@@ -688,7 +694,11 @@ bool radio_m17_begin(const radio_m17_settings_t *base, uint64_t dst)
 	}
 	memset(b, 0, sizeof *b);
 	params(base, dst, &cfg);
+#if CONFIG_M17_STATIC_CODEC
+	m17_engine_init(&b->tx, &cfg, m17VoiceHooks(), b);
+#else
 	m17_engine_init(&b->tx, &cfg, NULL, NULL);
+#endif
 #if CONFIG_M17_VOICE
 	{
 		bool voice_on = voice.scratch != NULL && voice.state != NULL && voice.queues != NULL;
@@ -821,6 +831,10 @@ void radio_m17_retuned(void)
 {
 	if (blk == NULL)
 		return;
+#if CONFIG_M17_STATIC_CODEC
+	if (blk->tx.cfg.tx_kind == M17_TX_VOICE && air_session_tx_state(&blk->session) != AIR_TX_IDLE)
+		m17_tx_abort();
+#endif
 #if CONFIG_M17_PACKET
 	// The provider may deliver RX during restart, which can take its own lock. Suppress inbox
 	// admission until the old provenance has been reset, and keep the provider call outside the gate.
@@ -1090,9 +1104,20 @@ static bool m17_tx_prepare(void)
 		return false;
 	}
 #endif
-	if (!m17_engine_tx_start(&b->tx, 0, NULL, 0))
+#if CONFIG_M17_STATIC_CODEC
+	if (b->tx.cfg.tx_kind == M17_TX_VOICE && !m17VoiceTxStart(&static_codec.enc))
 		return false;
-	return air_session_tx_prime(&b->session);
+#endif
+	if (!m17_engine_tx_start(&b->tx, 0, NULL, 0))
+		goto fail_voice;
+	if (air_session_tx_prime(&b->session))
+		return true;
+fail_voice:
+#if CONFIG_M17_STATIC_CODEC
+	m17VoiceTxStop();
+	air_session_tx_abort(&b->session);
+#endif
+	return false;
 }
 
 static bool m17_tx_go(void)
@@ -1112,7 +1137,12 @@ static bool m17_tx_go(void)
 		return false;
 	}
 #endif
-	return blk != NULL && air_session_tx_go(&blk->session);
+	if (blk != NULL && air_session_tx_go(&blk->session))
+		return true;
+#if CONFIG_M17_STATIC_CODEC
+	m17VoiceTxStop();
+#endif
+	return false;
 }
 
 static void m17_tx_stop(void)
@@ -1123,6 +1153,9 @@ static void m17_tx_stop(void)
 #endif
 	if (blk != NULL)
 		m17_engine_tx_stop(&blk->tx);
+#if CONFIG_M17_STATIC_CODEC
+	m17VoiceTxStop();
+#endif
 }
 
 static void m17_tx_abort(void)
@@ -1139,6 +1172,9 @@ static void m17_tx_abort(void)
 	}
 #endif
 	m17_engine_tx_stop(&blk->tx);
+#if CONFIG_M17_STATIC_CODEC
+	m17VoiceTxStop();
+#endif
 	air_session_tx_abort(&blk->session);
 }
 
@@ -1150,6 +1186,10 @@ static uint8_t m17_tx_state(void)
 static void m17_tx_clear(void)
 {
 	if (blk != NULL) {
+#if CONFIG_M17_STATIC_CODEC
+		if (blk->tx.cfg.tx_kind == M17_TX_VOICE && air_session_tx_state(&blk->session) == AIR_TX_DONE)
+			m17VoiceTxStop();
+#endif
 #if CONFIG_M17_PACKET
 		if (blk->tx.cfg.tx_kind == M17_TX_PACKET) {
 			air_tx_state_t state = air_session_tx_state(&blk->session);

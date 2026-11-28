@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// M17 voice, receive half: stream frames to c2fx to PCM blocks (m17Voice.h)
+// M17 voice: stream frames through c2fx to and from PCM blocks (m17Voice.h)
 #include "config.h"
 #if CONFIG_M17 && CONFIG_M17_VOICE	// the whole file
 #include "m17Voice.h"
@@ -10,6 +10,10 @@
 #include <string.h>
 #include "c2fx.h"
 #include "m17_rx.h"
+#if CONFIG_M17_STATIC_CODEC
+#include "audio/miclimit/miclimit.h"
+#include "radio/mic_gain.h"
+#endif
 
 #if (M17_VOICE_QUEUE & (M17_VOICE_QUEUE - 1)) != 0
 #error "M17_VOICE_QUEUE must be a power of two"
@@ -21,6 +25,7 @@ _Static_assert(AUDIO_BLOCK_SAMPLES == C2FX_FRAME_LEN, "one PCM block is one code
 #define LOAD(x)		__atomic_load_n(&(x), __ATOMIC_ACQUIRE)
 #define STORE(x, v)	__atomic_store_n(&(x), (v), __ATOMIC_RELEASE)
 #define MASK		(M17_VOICE_QUEUE - 1)
+#define TX_MASK		(M17_VOICE_TX_QUEUE - 1)
 
 enum { CODEC_FREE = 0, CODEC_VOICE = 1, CODEC_BENCH = 2 };
 
@@ -41,6 +46,19 @@ static uint8_t cb_seq;
 static bool cb_live, cb_primed, cb_speaker;
 static bool cb_speaker_unsent;
 static uint8_t cb_lead;
+
+#if CONFIG_M17_STATIC_CODEC
+static c2fx_enc_t *tx_enc;	// published by the radio task after resetting the idle TX queue
+static uint8_t tx_head, tx_tail;	// audio producer, radio consumer
+static bool cb_tx_ready;		// reset with the PCM stream stopped
+static miclimit_t cb_limit;
+#endif
+
+static void count_add(uint32_t *field)
+{
+	// One writer per counter. A fetch-add would pull in libatomic on C-SKY.
+	__atomic_store_n(field, __atomic_load_n(field, __ATOMIC_RELAXED) + 1, __ATOMIC_RELAXED);
+}
 
 // Load and store only. C-SKY has no libatomic, and the bench and the callback share the audio task,
 // so they never run at once. The radio task only releases.
@@ -162,11 +180,34 @@ static void rx_voice_fec(const uint8_t *voice, uint16_t fn, int errs, void *ctx)
 	queue_one(seq, lost, lost ? NULL : voice + 8);
 }
 
+#if CONFIG_M17_STATIC_CODEC
+static bool tx_voice(uint8_t c2[2][8], void *ctx)
+{
+	(void)ctx;
+	m17_voice_queue_t *q = LOAD(qmem);
+	uint8_t t = tx_tail;
+
+	if (q == NULL || LOAD(tx_enc) == NULL)
+		return false;
+	if ((uint8_t)(LOAD(tx_head) - t) < 2) {
+		count_add(&q->tx_underruns);
+		return false;
+	}
+	memcpy(c2[0], q->tx[t & TX_MASK], C2FX_BITS_BYTES);
+	memcpy(c2[1], q->tx[(t + 1u) & TX_MASK], C2FX_BITS_BYTES);
+	STORE(tx_tail, (uint8_t)(t + 2));
+	return true;
+}
+#endif
+
 static const m17_engine_hooks_t hooks = {
 	.rx_start = rx_start,
 	.rx_end = rx_end,
 	.rx_lost = rx_lost,
 	.rx_voice_fec = rx_voice_fec,
+#if CONFIG_M17_STATIC_CODEC
+	.tx_voice = tx_voice,
+#endif
 };
 
 static void speaker(bool on)
@@ -184,11 +225,37 @@ static void silence(int16_t *spk)
 	memset(spk, 0, AUDIO_BLOCK_SAMPLES * sizeof(int16_t));
 }
 
-static void count_add(uint32_t *field)
+#if CONFIG_M17_STATIC_CODEC
+static void tx_block(m17_voice_queue_t *q, c2fx_enc_t *enc, const int16_t *mic, int16_t *spk)
 {
-	// One writer, the audio callback. A fetch-add would pull in libatomic on C-SKY
-	__atomic_store_n(field, __atomic_load_n(field, __ATOMIC_RELAXED) + 1, __ATOMIC_RELAXED);
+	uint16_t gain = radio_mic_pcm_q8();
+	speaker(false);
+	if (voice_codec()) {
+		uint8_t h = tx_head;
+		bool full = (uint8_t)(h - LOAD(tx_tail)) >= M17_VOICE_TX_QUEUE;
+		uint8_t discarded[C2FX_BITS_BYTES];
+
+		if (!cb_tx_ready) {
+			c2fx_enc_init(enc);
+			miclimit_reset(&cb_limit, gain);
+			cb_tx_ready = true;
+		}
+		// The muted speaker buffer is available for gained PCM, keeping a block off the audio stack.
+		if (gain != MICLIMIT_UNITY) {
+			miclimit_block(&cb_limit, gain, mic, spk, AUDIO_BLOCK_SAMPLES);
+			mic = spk;
+		}
+		// Even a discarded frame advances the encoder's lookahead.
+		c2fx_encode(enc, mic, full ? discarded : q->tx[h & TX_MASK], scratch);
+		count_add(&q->tx_encoded);
+		if (full)
+			count_add(&q->tx_dropped);
+		else
+			STORE(tx_head, (uint8_t)(h + 1));
+	}
+	silence(spk);
 }
+#endif
 
 static void rx_block(int16_t *spk)
 {
@@ -278,12 +345,22 @@ static void rx_block(int16_t *spk)
 
 void m17VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 {
+	m17_voice_queue_t *q = LOAD(qmem);
+
 	(void)mic;
 	(void)ctx;
-	if (LOAD(qmem) == NULL) {
+	if (q == NULL) {
 		silence(spk);
 		return;
 	}
+#if CONFIG_M17_STATIC_CODEC
+	c2fx_enc_t *enc = LOAD(tx_enc);
+
+	if (enc != NULL) {
+		tx_block(q, enc, mic, spk);
+		return;
+	}
+#endif
 	rx_block(spk);
 	if (LOAD(cb_speaker_unsent))
 		speaker(cb_speaker);
@@ -295,6 +372,17 @@ static void stream_start(void)
 		return;
 	STORE(cb_speaker_unsent, true);
 	streaming = aud->start(m17VoiceAudioBlock, NULL);
+}
+
+static void stream_stop(void)
+{
+	if (streaming && aud != NULL && aud->stop != NULL) {
+		aud->stop();
+		if (aud->speaker_pcm != NULL)
+			aud->speaker_pcm(false);
+	}
+	streaming = false;
+	cb_speaker = false;
 }
 
 void m17VoiceInit(const hal_audio_t *audio)
@@ -333,7 +421,7 @@ void m17VoicePoll(void)
 		stream_start();
 }
 
-void m17VoiceHalt(void)
+static void halt_rx(void)
 {
 	uint8_t seq;
 
@@ -344,15 +432,54 @@ void m17VoiceHalt(void)
 	STORE(rx_end_seq, seq);
 }
 
+void m17VoiceHalt(void)
+{
+	m17VoiceTxStop();
+	halt_rx();
+}
+
+bool m17VoiceTxStart(void *encoder)
+{
+#if CONFIG_M17_STATIC_CODEC
+	c2fx_enc_t *active = LOAD(tx_enc);
+
+	if (encoder == NULL || (uintptr_t)encoder % _Alignof(c2fx_enc_t) != 0 ||
+	    LOAD(qmem) == NULL || aud == NULL || aud->start == NULL || aud->stop == NULL)
+		return false;
+	if (active != NULL)
+		return active == encoder;
+	halt_rx();
+	tx_head = tx_tail = 0;
+	cb_tx_ready = false;
+	STORE(tx_enc, encoder);
+	if (!streaming)
+		stream_start();
+	if (!streaming)
+		m17VoiceTxStop();
+	return streaming;
+#else
+	(void)encoder;
+	return false;
+#endif
+}
+
+void m17VoiceTxStop(void)
+{
+#if CONFIG_M17_STATIC_CODEC
+	if (LOAD(tx_enc) == NULL)
+		return;
+	// Close PCM before releasing state. The higher-priority audio task cannot hold
+	// a block across this radio-task call, and stop prevents further callbacks.
+	stream_stop();
+	STORE(tx_enc, NULL);
+	codec_release(CODEC_VOICE);
+#endif
+}
+
 void m17VoiceEnd(void)
 {
-	if (streaming && aud != NULL && aud->stop != NULL) {
-		aud->stop();
-		if (aud->speaker_pcm != NULL)
-			aud->speaker_pcm(false);
-	}
-	streaming = false;
-	cb_speaker = false;
+	m17VoiceTxStop();
+	stream_stop();
 	codec_release(CODEC_VOICE);
 	STORE(rx_bound, NULL);
 	scratch = NULL;
@@ -376,10 +503,21 @@ void m17VoiceGetCounts(m17_voice_counts_t *out)
 	out->rx_frames = __atomic_load_n(&q->rx_frames, __ATOMIC_RELAXED);
 	out->rx_lost = __atomic_load_n(&q->rx_lost, __ATOMIC_RELAXED);
 	out->rx_underruns = __atomic_load_n(&q->rx_underruns, __ATOMIC_RELAXED);
+#if CONFIG_M17_STATIC_CODEC
+	out->tx_encoded = __atomic_load_n(&q->tx_encoded, __ATOMIC_RELAXED);
+	out->tx_dropped = __atomic_load_n(&q->tx_dropped, __ATOMIC_RELAXED);
+	out->tx_underruns = __atomic_load_n(&q->tx_underruns, __ATOMIC_RELAXED);
+#else
+	out->tx_encoded = out->tx_dropped = out->tx_underruns = 0;
+#endif
 }
 
 bool m17VoiceBenchEnter(void)
 {
+#if CONFIG_M17_STATIC_CODEC
+	if (LOAD(tx_enc) != NULL)
+		return false;
+#endif
 	return codec_claim(CODEC_BENCH);
 }
 

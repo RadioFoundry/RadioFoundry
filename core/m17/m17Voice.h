@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 /*
  * M17 voice between the engine (m17_engine.h) and the board's PCM audio (hal_audio_t).
- * docs/spec/m17.md 9. Receive only: the model is core/p25/p25Voice.h.
+ * docs/spec/m17.md 9.
  *
  *  RX: rx_voice_fec queues each stream frame's two codec frames. The audio block callback takes one
  *      per 20 ms and decodes it. Playback starts once four codec frames are queued (two stream frames)
@@ -10,10 +10,13 @@
  *      counting, and a block with nothing queued during a call go to c2fx as lost (NULL bitstream).
  *      The codec repeats, fades, then mutes. This file does not fade again.
  *
- * Threading: Begin, Poll, Halt and End run in the radio task, the hooks in the provider's task, the
- * decoder only in the audio callback. The queue is single producer / single consumer. No RTOS call.
+ *  TX: the audio callback encodes each 20 ms microphone block. The engine takes two packed
+ *      codec frames per stream frame, or supplies its own fallback when a pair is unavailable.
  *
- * Memory is the caller's: codec scratch, decoder state and the queue (m17_voice_queue_t).
+ * Begin, Poll, Halt, End, TxStart, TxStop and the TX hook run in the radio task. The provider
+ * queues RX, and the audio callback runs the codecs. Each queue has one producer and one consumer.
+ *
+ * The caller supplies codec scratch, decoder state, queues and, for TX, encoder state.
  */
 #ifndef RFOUNDRY_M17_VOICE_H
 #define RFOUNDRY_M17_VOICE_H
@@ -31,6 +34,7 @@
 #define M17_VOICE_PRIME		4	// queued before playback: two stream frames
 #define M17_VOICE_LEAD		1	// silent block after that
 #define M17_VOICE_ERR_MAX	12	// Viterbi corrections at or under this are decoded
+#define M17_VOICE_TX_QUEUE	4	// codec frames (2 stream frames)
 
 struct m17_rx;
 
@@ -46,12 +50,19 @@ typedef struct {
 	uint32_t rx_frames;	// codec frames decoded and played
 	uint32_t rx_lost;	// codec frames given to the decoder as lost
 	uint32_t rx_underruns;	// blocks with nothing queued during a call
+#if CONFIG_M17_STATIC_CODEC
+	uint8_t tx[M17_VOICE_TX_QUEUE][8];
+	uint32_t tx_encoded;	// encoded 20 ms blocks, including drops (m17v.tx_encoded)
+	uint32_t tx_dropped;	// encoded 20 ms blocks dropped when full (m17v.tx_dropped)
+	uint32_t tx_underruns;	// 40 ms pair requests underfilled during TX
+#endif
 } m17_voice_queue_t;
 
 typedef struct {
 	uint32_t rx_frames;
 	uint32_t rx_lost;
 	uint32_t rx_underruns;
+	uint32_t tx_encoded, tx_dropped, tx_underruns;
 } m17_voice_counts_t;
 
 // Set the board's PCM audio interface once at startup
@@ -64,6 +75,9 @@ void m17VoicePoll(void);
 void m17VoiceHalt(void);
 // Radio task, after the air session is closed: the stream stops, then the caller's memory is unused
 void m17VoiceEnd(void);
+// Radio task. The aligned encoder state must remain valid until TxStop, Halt or End returns.
+bool m17VoiceTxStart(void *encoder);
+void m17VoiceTxStop(void);
 const m17_engine_hooks_t *m17VoiceHooks(void);
 void m17VoiceGetCounts(m17_voice_counts_t *out);
 

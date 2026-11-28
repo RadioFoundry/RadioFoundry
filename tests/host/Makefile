@@ -283,13 +283,16 @@ TESTS   += p25VoiceTest
 p25VoiceTest: p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(MBE) $(wildcard $(CORE)/mbe/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
 
-# M17 voice receive (core/m17/m17Voice.c). A fake c2fx stands in so the test does not link the library
-TESTS   += m17VoiceTest
-m17VoiceTest: m17VoiceTest.c $(CORE)/m17/m17Voice.c $(CORE)/m17/m17Voice.h $(CORE)/m17/m17_rx.c $(M17FEC) \
-              $(wildcard $(CORE)/m17/*.h) $(C2FX_DIR)/include/c2fx.h
+# M17 voice through the RX and TX PCM callbacks, with fake codecs
+TESTS   += m17VoiceTest m17VoiceTxTest
+M17VOICE_TEST_SRC := m17VoiceTest.c $(CORE)/m17/m17Voice.c $(CORE)/m17/m17_rx.c $(M17FEC)
+m17VoiceTest: M17VOICE_TEST_FLAGS = -DC2FX_NO_ENCODER
+m17VoiceTxTest: M17VOICE_TEST_FLAGS = -DCONFIG_M17_STATIC_CODEC=1
+m17VoiceTxTest: M17VOICE_TEST_GAIN = $(CORE)/radio/mic_gain.c
+m17VoiceTxTest: $(CORE)/radio/mic_gain.c $(CORE)/radio/mic_gain.h $(ROOT)/drivers/audio/miclimit/miclimit.h
+m17VoiceTest m17VoiceTxTest: $(M17VOICE_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(C2FX_DIR)/include/c2fx.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(C2FX_DIR)/include -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
-		-DCONFIG_M17_PACKET=0 -DC2FX_NO_ENCODER -o $@ m17VoiceTest.c $(CORE)/m17/m17Voice.c \
-		$(CORE)/m17/m17_rx.c $(M17FEC) -lm
+		-DCONFIG_M17_PACKET=0 $(M17VOICE_TEST_FLAGS) -o $@ $(M17VOICE_TEST_SRC) $(M17VOICE_TEST_GAIN) -lm
 
 # The fixed-point kernels the signal code shares (core/dsp/fxp.h)
 TESTS   += fxpTest
@@ -395,6 +398,7 @@ run: $(TESTS)
 	./p25TrunkTest
 	./p25VoiceTest
 	./m17VoiceTest
+	./m17VoiceTxTest
 	./hrc6000AirTest
 	./radioKeysTest
 	./zoneShareTest

@@ -7,6 +7,7 @@
 #include "debuglink/dl_frame.h"
 #include "hal_time.h"
 #include "m17/m17_bench.h"
+#include "m17/m17Voice.h"
 #include "radio/radio.h"
 
 #define BENCH_WAIT_MS 2000u
@@ -120,6 +121,7 @@ void debuglink_m17_bench_view(dl_text_t *t)
 
 void debuglink_m17_cal_view(dl_text_t *t)
 {
+	m17_voice_counts_t counts;
 	taskENTER_CRITICAL();
 	unsigned loop_cycles = last.loop_cycles;
 	unsigned dec_nosched = last.dec_nosched;
@@ -127,8 +129,11 @@ void debuglink_m17_cal_view(dl_text_t *t)
 	unsigned enc_cycles = last.enc_cycles, enc_mean = last.enc_mean;
 	unsigned enc_hi = last.enc_frame_hi, enc_lo = last.enc_frame_lo;
 	taskEXIT_CRITICAL();
+	m17VoiceGetCounts(&counts);
 	dl_text(t, "c2.loop_cycles=%u\nc2.dec_nosched=%u\nc2.dec_masked=%u\n"
 		"c2.enc_cycles=%u\nc2.enc_mean=%u\nc2.enc_frame=%08x%08x\n",
 		loop_cycles, dec_nosched, dec_masked, enc_cycles, enc_mean, enc_hi, enc_lo);
+	dl_text(t, "m17v.tx_encoded=%u\nm17v.tx_dropped=%u\nm17v.tx_underruns=%u\n",
+		(unsigned)counts.tx_encoded, (unsigned)counts.tx_dropped, (unsigned)counts.tx_underruns);
 }
 #endif

@@ -10,6 +10,7 @@
 #include "debuglink/dl_frame.h"
 #include "hal_time.h"
 #include "m17/m17_bench.h"
+#include "m17/m17Voice.h"
 #include "radio/radio.h"
 #include "task.h"
 
@@ -50,6 +51,11 @@ static int16_t pcm[C2FX_FRAME_LEN];
 static int16_t first_frame_pcm[C2FX_FRAME_LEN];
 static bool check_calibration;
 static unsigned suspends, resumes, critical_enters, critical_exits;
+
+void m17VoiceGetCounts(m17_voice_counts_t *out)
+{
+	memset(out, 0, sizeof *out);
+}
 
 void vTaskSuspendAll(void)
 {
@@ -277,6 +283,7 @@ static bool calibration_checks(void)
 	dl_text_init(&text, buf, sizeof buf);
 	debuglink_m17_cal_view(&text);
 	return !text.full &&
+	       strstr(buf, "m17v.tx_encoded=0\nm17v.tx_dropped=0\nm17v.tx_underruns=0\n") != NULL &&
 	       strncmp(buf, "c2.loop_cycles=1\nc2.dec_nosched=1\nc2.dec_masked=1\n",
 		       sizeof("c2.loop_cycles=1\nc2.dec_nosched=1\nc2.dec_masked=1\n") - 1) == 0 &&
 #ifndef C2FX_NO_ENCODER

@@ -9,22 +9,43 @@
 #include "c2fx.h"
 #include "m17/m17Voice.h"
 #include "m17/m17_rx.h"
+#if CONFIG_M17_STATIC_CODEC
+#include "radio/mic_gain.h"
+#endif
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 static bool running, spk_on;
 static int starts, stops;
+#if CONFIG_M17_STATIC_CODEC
+static bool start_fails, in_callback;
+static audio_block_cb_t pcm_cb;
+static void *pcm_ctx;
+#endif
 
 static bool fake_start(audio_block_cb_t cb, void *ctx)
 {
 	(void)cb;
 	(void)ctx;
+#if CONFIG_M17_STATIC_CODEC
+	if (start_fails)
+		return false;
+	pcm_cb = cb;
+	pcm_ctx = ctx;
+#endif
 	running = true;
 	starts++;
 	return true;
 }
-static void fake_stop(void) { running = false; stops++; }
+static void fake_stop(void)
+{
+	running = false;
+	stops++;
+#if CONFIG_M17_STATIC_CODEC
+	pcm_cb = NULL;
+#endif
+}
 static void fake_speaker(bool on) { spk_on = on; }
 static const hal_audio_t audio = { .start = fake_start, .stop = fake_stop, .speaker_pcm = fake_speaker };
 
@@ -342,6 +363,209 @@ static void test_bench(void *scratch, void *state, void *queues)
 	m17VoiceBenchLeave();
 }
 
+#if CONFIG_M17_STATIC_CODEC
+static c2fx_enc_t encoder;
+static hal_radio_t mock_radio;
+const board_t board = { .radio = &mock_radio };
+
+static int8_t board_gain;
+static int encoder_inits, encodes;
+static uint8_t encoder_block;
+static int16_t encoded_pcm;
+
+static void fake_mic_gain(int8_t db)
+{
+	board_gain = db;
+}
+
+void ambeVoiceSetMicGainQ8(uint16_t q8)
+{
+	(void)q8;
+}
+
+void c2fx_enc_init(c2fx_enc_t *enc)
+{
+	CHECK(in_callback && enc == &encoder, "encoder initialized outside its audio callback");
+	encoder_inits++;
+	encoder_block = 0;
+}
+
+void c2fx_encode(c2fx_enc_t *enc, const int16_t pcm[C2FX_FRAME_LEN], uint8_t bits[C2FX_BITS_BYTES],
+		 c2fx_scratch_t *scratch)
+{
+	bool uniform = true;
+
+	(void)scratch;
+	CHECK(in_callback && enc == &encoder, "encoder ran outside its audio callback");
+	encoded_pcm = pcm[0];
+	encodes++;
+	encoder_block++;
+	for (int i = 0; i < C2FX_FRAME_LEN; i++)
+		uniform &= pcm[i] == encoded_pcm;
+	CHECK(uniform, "gain varies across a constant PCM block");
+	for (unsigned i = 0; i < C2FX_BITS_BYTES; i++)
+		bits[i] = (uint8_t)(encoder_block + i);
+}
+
+static void tx_block(int16_t sample)
+{
+	int16_t mic[AUDIO_BLOCK_SAMPLES];
+	bool muted = true;
+
+	CHECK(running && pcm_cb != NULL, "TX has no registered audio callback");
+	if (pcm_cb == NULL)
+		return;
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		mic[i] = sample;
+		spk[i] = 123;
+	}
+	in_callback = true;
+	pcm_cb(mic, spk, pcm_ctx);
+	in_callback = false;
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
+		muted &= spk[i] == 0;
+	CHECK(muted && !spk_on, "TX returned speaker audio");
+}
+
+static void expect_pair(uint8_t first, uint8_t second)
+{
+	uint8_t bits[2][8];
+
+	CHECK(hk->tx_voice(bits, NULL), "a queued pair was unavailable");
+	for (unsigned i = 0; i < sizeof bits[0]; i++)
+		CHECK(bits[0][i] == (uint8_t)(first + i) && bits[1][i] == (uint8_t)(second + i),
+		      "packed byte %u of the pair %u/%u was out of order", i, first, second);
+}
+
+static void expect_underfill(void)
+{
+	uint8_t bits[2][8];
+	uint8_t unchanged[sizeof bits];
+
+	memset(bits, 0xa5, sizeof bits);
+	memset(unchanged, 0xa5, sizeof unchanged);
+	CHECK(!hk->tx_voice(bits, NULL), "an incomplete pair was returned");
+	CHECK(memcmp(bits, unchanged, sizeof bits) == 0, "underfill changed the engine's fallback buffer");
+}
+
+static void test_tx_queue(void *scratch, void *state, void *queues)
+{
+	m17_voice_counts_t counts;
+
+	begin_at(scratch, state, queues);
+	CHECK(hk->tx_voice != NULL, "encoder build has no TX hook");
+	if (hk->tx_voice == NULL)
+		return;
+	CHECK(m17VoiceTxStart(&encoder) && starts == 1, "TX did not start PCM");
+	CHECK(encoder_inits == 0 && encodes == 0, "radio task ran the encoder");
+	expect_underfill();
+	tx_block(100);
+	expect_underfill();
+	for (int i = 0; i < 4; i++)
+		tx_block(100);
+	CHECK(encoder_inits == 1 && encodes == 5, "encoder missed a block or reinitialized mid-call");
+	expect_pair(1, 2);
+	expect_pair(3, 4);
+	expect_underfill();
+	tx_block(100);
+	tx_block(100);
+	expect_pair(6, 7);
+	m17VoiceGetCounts(&counts);
+	CHECK(counts.tx_encoded == 7 && counts.tx_dropped == 1 && counts.tx_underruns == 3,
+	      "TX counters encoded=%u dropped=%u underfills=%u", counts.tx_encoded, counts.tx_dropped,
+	      counts.tx_underruns);
+	m17VoiceTxStop();
+	m17VoiceTxStop();
+	CHECK(!running && stops == 1, "TX stop did not quiesce the callback exactly once");
+	expect_underfill();
+	m17VoiceGetCounts(&counts);
+	CHECK(counts.tx_underruns == 3, "an inactive TX recorded a pair underfill");
+	m17VoiceEnd();
+}
+
+static void test_tx_transitions(void *scratch, void *state, void *queues)
+{
+	int before;
+
+	begin_at(scratch, state, queues);
+	play_one(0x31, 0x32, 0x33, 0x34);
+	CHECK(spk_on && starts == 1, "precondition: RX speaker and stream active");
+	CHECK(m17VoiceTxStart(&encoder) && starts == 1, "TX did not take over the current PCM stream");
+	tx_block(100);
+	CHECK(!m17VoiceBenchEnter(), "bench entered during TX");
+	m17VoiceTxStop();
+	CHECK(m17VoiceBenchEnter(), "TX stop did not release the codec");
+	CHECK(m17VoiceTxStart(&encoder), "immediate rekey failed");
+	expect_underfill();
+	before = encoder_inits;
+	tx_block(100);
+	CHECK(encoder_inits == before, "TX initialized the codec while the bench held it");
+	expect_underfill();
+	m17VoiceBenchLeave();
+	tx_block(100);
+	expect_underfill();
+	tx_block(100);
+	expect_pair(1, 2);
+	CHECK(encoder_inits == before + 1, "rekey did not reset encoder history");
+
+	tx_block(100);
+	tx_block(100);
+	m17VoiceHalt();
+	CHECK(!running, "retune left TX's PCM stream running");
+	expect_underfill();
+	CHECK(m17VoiceTxStart(&encoder), "TX could not restart after retune");
+	expect_underfill();
+	tx_block(100);
+	tx_block(100);
+	expect_pair(1, 2);
+	m17VoiceTxStop();
+	hk->rx_start(&rx, NULL);
+	feed(1, 0, 0x41, 0x42);
+	feed(2, 0, 0x43, 0x44);
+	m17VoicePoll();
+	CHECK(running && !block() && spk_on, "RX did not prime after TX");
+	CHECK(block() && played[nplayed - 1] == 0x41, "RX did not recover cleanly from TX");
+	m17VoiceEnd();
+
+	begin_at(scratch, state, queues);
+	start_fails = true;
+	CHECK(!m17VoiceTxStart(&encoder) && !running, "failed PCM start left TX selected");
+	expect_underfill();
+	CHECK(m17VoiceBenchEnter(), "failed PCM start left the codec locked");
+	m17VoiceBenchLeave();
+	start_fails = false;
+	CHECK(m17VoiceTxStart(&encoder), "TX did not recover from a failed PCM start");
+	tx_block(100);
+	expect_underfill();
+	m17VoiceEnd();
+	CHECK(!running && m17VoiceBenchEnter(), "session end did not release TX's callback and codec");
+	m17VoiceBenchLeave();
+}
+
+static void test_tx_gain(void *scratch, void *state, void *queues)
+{
+	begin_at(scratch, state, queues);
+	radio_set_mic_gain(8);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not start for software gain");
+	tx_block(1000);
+	CHECK(encoded_pcm == 1996, "software gain was not applied once: %d", encoded_pcm);
+	m17VoiceTxStop();
+
+	mock_radio.mic_gain = fake_mic_gain;
+	radio_set_mic_gain(8);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not start for hardware gain");
+	tx_block(1000);
+	CHECK(board_gain == 6 && encoded_pcm == 1000, "hardware gain was also applied to PCM: %d", encoded_pcm);
+	m17VoiceTxStop();
+
+	mock_radio.mic_pcm_db = 4;
+	CHECK(m17VoiceTxStart(&encoder), "TX could not start for the board PCM trim");
+	tx_block(1000);
+	CHECK(encoded_pcm == 1585, "the board PCM trim was not applied once: %d", encoded_pcm);
+	m17VoiceEnd();
+}
+#endif
+
 int main(void)
 {
 	static uint64_t scratch[8];
@@ -361,7 +585,15 @@ int main(void)
 	test_retune(scratch, state, queues);
 	test_bench(scratch, state, queues);
 	test_transitions(scratch, state, queues);
+#if CONFIG_M17_STATIC_CODEC
+	test_tx_queue(scratch, state, queues);
+	test_tx_transitions(scratch, state, queues);
+	test_tx_gain(scratch, state, queues);
+#else
+	CHECK(hk->tx_voice == NULL && !m17VoiceTxStart(state), "decoder-only voice exposed an encoder");
+#endif
 
-	printf("# m17VoiceTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+	printf("# %s: %d checks, %s\n", CONFIG_M17_STATIC_CODEC ? "m17VoiceTxTest" : "m17VoiceTest",
+	       checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;
 }
