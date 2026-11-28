@@ -114,7 +114,7 @@ switch = "M17_VOICE"
 spec = "docs/spec/m17.md"
 source = ["core/m17", "core/radio/radio_m17.c", "core/radio/radio_m17.h", "core/debuglink/debuglink_m17_bench.c",
           "core/debuglink/debuglink_view_m17.c", "third_party/c2fx"]
-manual = "Play known speech in a compatible M17 voice stream and confirm intelligible speaker audio after the receive counters pass."
+manual = "Confirm intelligible speaker audio from known M17 speech on receive, and intelligible radio speech on a compatible receiver for transmit."
 
 [feature.m17_static_codec]
 switch = "M17_STATIC_CODEC"

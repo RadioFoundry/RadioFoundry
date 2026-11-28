@@ -176,7 +176,7 @@ static void print_hex(const uint8_t *p, size_t n)
 static int cmd_gen(int argc, char **argv)
 {
 	const char *path = NULL;
-	bool stream = false, bert = false, packet = false;
+	bool stream = false, bert = false, packet = false, test_voice = false;
 	const char *src = "AB1CD", *dst = "ALL";
 	const char *text = NULL, *data_hex = NULL;
 	unsigned can = 0, type = M17_MSG_TYPE;
@@ -184,7 +184,9 @@ static int cmd_gen(int argc, char **argv)
 	int i0 = (argc > 0 && !strcmp(argv[0], "gen")) ? 1 : 0;
 
 	for (int i = i0; i < argc; i++) {
-		if (!strcmp(argv[i], "--stream"))
+		if (!strcmp(argv[i], "--test-voice"))
+			test_voice = true;
+		else if (!strcmp(argv[i], "--stream"))
 			stream = true;
 		else if (!strcmp(argv[i], "--bert"))
 			bert = true;
@@ -276,11 +278,15 @@ static int cmd_gen(int argc, char **argv)
 		memset(lsf, 0, sizeof(lsf));
 		memcpy(lsf, dst_b, M17_ADDR_BYTES);
 		memcpy(lsf + 6, src_b, M17_ADDR_BYTES);
+		if (test_voice)
+			lsf[13] = M17_TYPE_STREAM | M17_TYPE_VOICE;
 		m17_lsf_encode(lsf, pay);
 		write_frame(out + off, SYNC_LSF0, SYNC_LSF1, pay);
 		off += M17_FRAME_BYTES;
 		memset(pl, 0xA5, sizeof(pl));
 		for (unsigned n = 0; n < frames; n++) {
+			if (test_voice)
+				pl[0] = (uint8_t)n; // synthetic, varied test data; no speech
 			m17_stream_encode(lsf, (uint8_t)(n % 6), (uint16_t)n, pl, pay);
 			write_frame(out + off, SYNC_STREAM0, SYNC_STREAM1, pay);
 			off += M17_FRAME_BYTES;
@@ -343,6 +349,13 @@ static int cmd_decode(int argc, char **argv)
 	uint8_t *raw;
 	size_t n, off = 0;
 	int decoded = 0, stream_frames = 0, bert_bits = 0;
+	bool voice = argc == i0 + 2 && !strcmp(argv[i0 + 1], "--voice-summary");
+	int lsf_ok = 0, plain = 0, eot = 0, good = 0, eligible = 0, varied = 0, continuity = 1;
+	uint16_t previous_fn = 0;
+	uint8_t previous[16] = {0};
+	static const uint8_t silence[16] = {0, 0, 9, 0x43, 0x9c, 0xe4, 0x21, 8,
+					    0, 0, 9, 0x43, 0x9c, 0xe4, 0x21, 8};
+	static const uint8_t zero[16] = {0};
 	m17_fec_work_t w;
 
 	if (!path)
@@ -356,15 +369,25 @@ static int cmd_decode(int argc, char **argv)
 		frame_kind_t k = classify(raw + off);
 		const uint8_t *pay = raw + off + 2;
 
-		if (k == FT_END)
+		if (k == FT_END) {
+			eot = 1;
 			break;
+		}
 		if (k == FT_LSF) {
 			uint8_t lsf[M17_LSF_BYTES];
 			char dst[16], src[16];
 			int r = m17_lsf_decode(pay, &w, lsf);
 
-			printf("LSF CRC %s\n", r >= 0 ? "ok" : "fail");
-			if (m17_addr_decode(lsf, dst, sizeof(dst)) && m17_addr_decode(lsf + 6, src, sizeof(src)))
+			lsf_ok = r >= 0;
+			plain = 0;
+			if (lsf_ok) {
+				uint16_t type = (uint16_t)((lsf[12] << 8) | lsf[13]);
+				plain = (type & (M17_TYPE_MODE_MASK | M17_TYPE_DATA_MASK |
+					M17_TYPE_ENC_MASK | M17_TYPE_SIGNED_MASK | M17_TYPE_RESERVED_MASK)) ==
+					(M17_TYPE_STREAM | M17_TYPE_VOICE);
+			}
+			if (!voice) printf("LSF CRC %s\n", r >= 0 ? "ok" : "fail");
+			if (!voice && m17_addr_decode(lsf, dst, sizeof(dst)) && m17_addr_decode(lsf + 6, src, sizeof(src)))
 				printf("LSF src %s dst %s\n", src, dst);
 			decoded = 1;
 		} else if (k == FT_STREAM) {
@@ -373,8 +396,20 @@ static int cmd_decode(int argc, char **argv)
 			uint16_t fn;
 			int le;
 
-			if (m17_stream_decode(pay, &w, &cnt, chunk, &fn, pl, &le) >= 0) {
-				printf("stream frame %u\n", (unsigned)fn);
+			int errs = m17_stream_decode(pay, &w, &cnt, chunk, &fn, pl, &le);
+			if (errs >= 0) {
+				if (!voice) printf("stream frame %u\n", (unsigned)fn);
+				// Match M17_VOICE_ERR_MAX in m17Voice.h; that header depends on the radio audio build.
+				if (voice && errs <= 12 && (fn & 0x7fff) < 0x7ffb) {
+					if (good && (fn & 0x7fff) != (previous_fn + 1)) continuity = 0;
+					previous_fn = fn & 0x7fff;
+					if (memcmp(pl, zero, 16) && memcmp(pl, silence, 16)) {
+						if (eligible && memcmp(pl, previous, 16)) varied++;
+						eligible++;
+						memcpy(previous, pl, 16);
+					}
+					good++;
+				}
 				stream_frames++;
 				decoded = 1;
 			}
@@ -395,7 +430,11 @@ static int cmd_decode(int argc, char **argv)
 		}
 		off += M17_FRAME_BYTES;
 	}
-	printf("summary: %d stream frames, %d BERT bits\n", stream_frames, bert_bits);
+	if (voice)
+		printf("m17-voice/1 lsf=%d plain=%d frames=%d eligible=%d varied=%d continuity=%d eot=%d\n",
+			lsf_ok, plain, good, eligible, varied, continuity, eot);
+	else
+		printf("summary: %d stream frames, %d BERT bits\n", stream_frames, bert_bits);
 	free(raw);
 	return decoded ? 0 : 1;
 }
