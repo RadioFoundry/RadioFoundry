@@ -345,6 +345,9 @@ ifeq ($(CONFIG_M17_VOICE),y)
 C2FX_PUBLIC_FLAGS := $(if $(filter y,$(CONFIG_M17_STATIC_CODEC)),,-DC2FX_NO_ENCODER) $(call TP_INCLUDES,-Ithird_party/c2fx/include)
 C2FX_SRC := $(addprefix third_party/c2fx/src/,c2fx_version.c tables/c2_3200_tab.c dsp/c2fx_exp2_tab.c \
 	c2fx_frame.c c2fx_quant.c c2fx_lpc.c c2fx_envelope.c c2fx_phase.c c2fx_synth.c c2fx_lost.c c2fx_decode.c)
+ifeq ($(CONFIG_M17_STATIC_CODEC),y)
+C2FX_SRC += $(addprefix third_party/c2fx/src/,c2fx_analysis.c c2fx_pitch.c c2fx_voicing.c c2fx_encode.c tables/c2fx_window.c)
+endif
 C2FX_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(C2FX_SRC))
 endif
 TP_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(filter %.c,$(PLATFORM_3P_SRC))) $(patsubst %.s,$(BUILD)/%.o,$(filter %.s,$(PLATFORM_3P_SRC))) $(C2FX_OBJ)

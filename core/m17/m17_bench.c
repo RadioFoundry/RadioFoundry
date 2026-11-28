@@ -4,6 +4,7 @@
 #if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include "FreeRTOS.h"
 #include "task.h"
 #include "mbe/c2fx_port.h"
@@ -73,7 +74,7 @@ static void store_hook_means(m17_bench_result_t *result)
 	result->irfft_calls = c2fx_port_calls[C2FX_HOOK_IRFFT] / PROFILE_DECODES;
 }
 
-bool m17_bench_run(c2fx_dec_t *dec, c2fx_scratch_t *scratch, int16_t pcm[C2FX_FRAME_LEN],
+bool m17_bench_run(c2fx_dec_t *dec, void *encoder, c2fx_scratch_t *scratch, int16_t pcm[C2FX_FRAME_LEN],
 		   m17_bench_result_t *result)
 {
 	*result = (m17_bench_result_t){ 0 };
@@ -136,6 +137,39 @@ bool m17_bench_run(c2fx_dec_t *dec, c2fx_scratch_t *scratch, int16_t pcm[C2FX_FR
 	taskEXIT_CRITICAL();
 	result->dec_masked = cycles;
 
+#ifndef C2FX_NO_ENCODER
+	if (encoder != NULL) {
+		c2fx_enc_t *enc = encoder;
+		uint8_t bits[C2FX_BITS_BYTES];
+		uint64_t enc_sum = 0;
+
+		memset(pcm, 0, C2FX_FRAME_LEN * sizeof(*pcm));
+		c2fx_enc_init(enc);
+		c2fx_encode(enc, pcm, bits, scratch);
+		for (unsigned j = 0; j < 4; j++) {
+			result->enc_frame_hi = (result->enc_frame_hi << 8) | bits[j];
+			result->enc_frame_lo = (result->enc_frame_lo << 8) | bits[j + 4];
+		}
+		// A repeatable triangular waveform exercises the pitch and voicing search.
+		for (unsigned i = 0; i < C2FX_FRAME_LEN; i++) {
+			int32_t phase = (int32_t)(i % 40u);
+			pcm[i] = (int16_t)((phase < 20 ? phase : 40 - phase) * 1000 - 10000);
+		}
+		c2fx_enc_init(enc);
+		for (unsigned i = 0; i < PLAIN_DECODES; i++) {
+			uint32_t enc_start = hal_cycles();
+			c2fx_encode(enc, pcm, bits, scratch);
+			uint32_t enc_cycles = hal_cycles() - enc_start;
+			enc_sum += enc_cycles;
+			if (enc_cycles > result->enc_cycles)
+				result->enc_cycles = enc_cycles;
+		}
+		result->enc_mean = (uint32_t)(enc_sum / PLAIN_DECODES);
+		memset(pcm, 0, C2FX_FRAME_LEN * sizeof(*pcm));
+	}
+#else
+	(void)encoder;
+#endif
 	result->audio_free = (uint32_t)uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
 	return true;
 }

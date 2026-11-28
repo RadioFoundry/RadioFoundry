@@ -52,8 +52,9 @@ bool debuglink_m17_bench_armed(void)
 	return armed;
 }
 
-bool debuglink_m17_bench_audio(void *dec, void *scratch, int16_t pcm[AUDIO_BLOCK_SAMPLES])
+bool debuglink_m17_bench_audio(void *dec, void *enc, void *scratch, int16_t pcm[AUDIO_BLOCK_SAMPLES])
 {
+	(void)enc;
 	last_dec = dec;
 	last_scratch = scratch;
 	armed = false;

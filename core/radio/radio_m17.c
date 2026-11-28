@@ -65,7 +65,7 @@ static m17_block_t *bench_block;
 typedef struct {
 	c2fx_scratch_t scratch;
 	c2fx_dec_t dec;
-	c2fx_enc_t enc;		// reserved ahead of the queue; receive does not call the encoder
+	c2fx_enc_t enc;		// reserved ahead of the queue for the bench
 	union {
 		uint64_t align;		// keeps the queue 8-aligned where the attribute is stripped
 		uint8_t bytes[RADIO_M17_VOICE_QUEUE_BYTES];
@@ -634,13 +634,17 @@ static void bench_audio(void)
 	int16_t pcm[AUDIO_BLOCK_SAMPLES];
 
 	if (b == NULL || b->voice.state == NULL || b->voice.scratch == NULL) {
-		debuglink_m17_bench_audio(NULL, NULL, pcm);
+		debuglink_m17_bench_audio(NULL, NULL, NULL, pcm);
 		return;
 	}
 	// A live call holds the decoder for the whole call. Retry on the next service if it does
 	if (!m17VoiceBenchEnter())
 		return;
-	debuglink_m17_bench_audio(b->voice.state, b->voice.scratch, pcm);
+	#if CONFIG_M17_STATIC_CODEC
+	debuglink_m17_bench_audio(b->voice.state, &static_codec.enc, b->voice.scratch, pcm);
+#else
+	debuglink_m17_bench_audio(b->voice.state, NULL, b->voice.scratch, pcm);
+#endif
 	m17VoiceBenchLeave();
 }
 

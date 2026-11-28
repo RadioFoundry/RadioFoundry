@@ -1480,7 +1480,7 @@ class DebugLink:
             if e.status not in (ST_BAD_ARG, ST_UNAVAILABLE):
                 raise
             return result
-        for key in ("c2.loop_cycles", "c2.dec_nosched", "c2.dec_masked"):
+        for key in ("c2.loop_cycles", "c2.dec_nosched", "c2.dec_masked", "c2.enc_cycles", "c2.enc_mean", "c2.enc_frame"):
             if key in calibration:
                 result[key] = calibration[key]
         return result

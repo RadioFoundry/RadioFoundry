@@ -15,7 +15,11 @@
 
 static const char EXPECTED_VIEW_PREFIX[] =
 	"c2.dec_cycles=5\nc2.dec_crc=0xb012ff9e\nc2.audio_free=68\n"
+	#ifdef C2FX_NO_ENCODER
 	"c2.scratch=4504\nc2.dec_bytes=412\nc2.enc=0\n";
+#else
+	"c2.scratch=5392\nc2.dec_bytes=412\nc2.enc=1\n";
+#endif
 
 static const char *const PROFILE_KEYS[] = {
 	"c2.dec_mean=", "c2.prof_total=", "c2.probe_cycles=", "c2.cos_cycles=", "c2.cos_calls=",
@@ -29,7 +33,18 @@ static uint32_t now;
 static uint8_t flags;
 static bool audio_scheduled;
 static unsigned audio_wakes, audio_jobs;
-static c2fx_dec_t dec;
+static struct {
+	c2fx_dec_t dec;
+#ifndef C2FX_NO_ENCODER
+	c2fx_enc_t enc;
+#endif
+} state;
+#define dec state.dec
+#ifndef C2FX_NO_ENCODER
+#define ENC (&state.enc)
+#else
+#define ENC NULL
+#endif
 static c2fx_scratch_t *scratch;
 static int16_t pcm[C2FX_FRAME_LEN];
 static int16_t first_frame_pcm[C2FX_FRAME_LEN];
@@ -88,7 +103,7 @@ uint32_t hal_millis(void)
 static void bench_audio_job(void)
 {
 	audio_jobs++;
-	debuglink_m17_bench_audio(&dec, scratch, pcm);
+	debuglink_m17_bench_audio(&dec, ENC, scratch, pcm);
 }
 
 void xTaskNotifyGive(TaskHandle_t task)
@@ -142,13 +157,21 @@ static bool measurements_match(void)
 {
 	m17_bench_result_t result;
 
-	if (!m17_bench_run(&dec, scratch, pcm, &result) || result.dec_crc != 0xb012ff9eu ||
+	if (!m17_bench_run(&dec, ENC, scratch, pcm, &result) || result.dec_crc != 0xb012ff9eu ||
 	    result.dec_cycles != 5 || result.audio_free != 68 || reads != 100) {
 		fprintf(stderr, "m17BenchTest: PCM CRC %08" PRIx32 ", max cycles %" PRIu32 ", reads %u\n",
 			result.dec_crc, result.dec_cycles, reads);
 		return false;
 	}
-	if (m17_bench_run(&dec, NULL, pcm, &result) || result.dec_crc != 0 || result.dec_cycles != 0 ||
+	#ifndef C2FX_NO_ENCODER
+	if (result.enc_frame_hi != 0x00000943u || result.enc_frame_lo != 0x9ce42108u ||
+	    result.enc_cycles != 1 || result.enc_mean != 1)
+		return false;
+	for (unsigned i = 0; i < C2FX_FRAME_LEN; i++)
+		if (pcm[i] != 0)
+			return false;
+#endif
+	if (m17_bench_run(&dec, ENC, NULL, pcm, &result) || result.dec_crc != 0 || result.dec_cycles != 0 ||
 	    result.audio_free != 0 || reads != 100) {
 		fprintf(stderr, "m17BenchTest: missing scratch was not refused\n");
 		return false;
@@ -167,7 +190,7 @@ static bool command_completes(void)
 	if (debuglink_m17_bench_run() != DL_ST_UNAVAILABLE)
 		return false;
 	flags |= RADIO_M17_VOICE_MEM;
-	if (debuglink_m17_bench_run() != DL_ST_REFUSED || debuglink_m17_bench_audio(&dec, scratch, pcm))
+	if (debuglink_m17_bench_run() != DL_ST_REFUSED || debuglink_m17_bench_audio(&dec, ENC, scratch, pcm))
 		return false;
 
 	audio_scheduled = true;
@@ -192,7 +215,7 @@ static bool profile_checks(void)
 	if (text.full || !view_has_keys(buf))
 		return false;
 
-	if (!m17_bench_run(&dec, scratch, pcm, &result))
+	if (!m17_bench_run(&dec, ENC, scratch, pcm, &result))
 		return false;
 	if (result.rfft_calls == 0 || result.cos_calls == 0)
 		return false;
@@ -236,7 +259,7 @@ static bool calibration_checks(void)
 	c2fx_dec_init(&dec);
 	c2fx_decode(&dec, frame, first_frame_pcm, scratch);
 	check_calibration = true;
-	bool ran = m17_bench_run(&dec, scratch, pcm, &result);
+	bool ran = m17_bench_run(&dec, ENC, scratch, pcm, &result);
 	check_calibration = false;
 	if (!ran || result.dec_crc != 0xb012ff9eu ||
 	    suspends != 1 || resumes != 1 || critical_enters != 1 || critical_exits != 1 ||
@@ -254,7 +277,13 @@ static bool calibration_checks(void)
 	dl_text_init(&text, buf, sizeof buf);
 	debuglink_m17_cal_view(&text);
 	return !text.full &&
-	       strcmp(buf, "c2.loop_cycles=1\nc2.dec_nosched=1\nc2.dec_masked=1\n") == 0;
+	       strncmp(buf, "c2.loop_cycles=1\nc2.dec_nosched=1\nc2.dec_masked=1\n",
+		       sizeof("c2.loop_cycles=1\nc2.dec_nosched=1\nc2.dec_masked=1\n") - 1) == 0 &&
+#ifndef C2FX_NO_ENCODER
+	       strstr(buf, "c2.enc_cycles=1\nc2.enc_mean=1\nc2.enc_frame=000009439ce42108\n") != NULL;
+#else
+	       strstr(buf, "c2.enc_cycles=0\nc2.enc_mean=0\nc2.enc_frame=0000000000000000\n") != NULL;
+#endif
 }
 
 int main(void)
