@@ -133,9 +133,9 @@ void http_status_json(dl_text_t *t)
 		"\"pos\":%u,\"zone_name\":", RFOUNDRY_GIT, (unsigned)(hal_millis() / 1000u),
 		(v->state < 4) ? states[v->state] : "?", bool_s(v->vfo), (unsigned)codeplug_serial(), v->zone_index,
 		v->zone_pos);
-	dl_json_str(t, v->zone_name);
+	dl_json_name(t, v->zone_name);
 	dl_text(t, ",\"channel_number\":%u,\"channel\":", v->channel_number);
-	dl_json_str(t, ch->name);
+	dl_json_name(t, ch->name);
 	dl_text(t, ",\"rx_hz\":%u,\"tx_hz\":%u,\"mode\":\"%s\",\"bw\":\"%s\",\"power\":", (unsigned)ch->rx_hz,
 		(unsigned)ch->tx_hz, (ch->mode == RADIO_MODE_DMR) ? "dmr" : "fm", (ch->bw == RADIO_BW_25K) ? "25" : "12.5");
 	dl_json_str(t, pw);
