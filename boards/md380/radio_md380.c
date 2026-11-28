@@ -598,11 +598,13 @@ static void dmr_tx_end(void);
 
 // The shared DMR glue's view of this board: the modem's interrupt lines are PC0-PC2
 // stm32_hrc_dmr_board_t.carrier: the noise detector (BUSY, raw / 16) reads about 100 on a quiet channel and 2-11
-// with any signal the chip can decode
+// with any signal the chip can decode. Called with the modem lines masked: no ADC restart here. With no reading, a
+// carrier: the engine then hunts as on a busy channel
 #define CARRIER_NOISE	40u
 static bool dmr_carrier(void)
 {
-	return (md380_adc_raw(MD380_ADC_BUSY) >> 4) < CARRIER_NOISE;
+	uint16_t raw;
+	return !md380_adc_peek(MD380_ADC_BUSY, &raw) || (raw >> 4) < CARRIER_NOISE;
 }
 
 static const stm32_hrc_dmr_board_t dmr_board = {

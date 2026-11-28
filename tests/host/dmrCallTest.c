@@ -1954,6 +1954,23 @@ static void test_rx_resumed_call(void)
 	dmr_call_get_stats(&st);
 	CHECK(st.rx_calls == 2 && st.rx_calls_resumed == 0);
 
+	// A reply after our own over: a new call, though our over's end opens the resume window and the call before
+	// ended long ago (its terminator past the window). With headers allowed to resume, a quick reply in an exchange
+	// was booked as the call before coming back
+	setup(&c);
+	dmr_call_reset_stats();
+	src.busy = false;
+	rx_call(lc, 1, true, 0, 1, true, &frame);
+	run_ms(DMR_CALL_RESUME_MS + 200);
+	dmr_call_ptt(true);
+	run_ms(1000);
+	dmr_call_ptt(false);
+	run_ms(600);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+	rx_call(lc, 1, true, 0, 1, false, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 2 && st.rx_calls_resumed == 0);
+
 	// Too long a gap: a new call
 	setup(&c);
 	dmr_call_reset_stats();

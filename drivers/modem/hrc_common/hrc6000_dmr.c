@@ -426,6 +426,17 @@ static uint8_t rx_mode(const hrc6000_dmr_t *e)
 }
 
 // The channel's 0x10 (on a chip where it differs by channel), and the hunt from the start of a direct mode dwell
+// The carrier as if the channel had just been quiet: the next one is a new sender's
+static void carrier_reset(hrc6000_dmr_t *e, uint32_t t)
+{
+	e->hunt_first = e->ops->carrier != NULL;	// with no detector, the timed hunt alone
+	e->carrier_gaps = false;
+	e->hunt_steady = false;
+	e->hunt_ms = false;
+	e->t_quiet = t;
+	e->t_carrier = t - CARRIER_HOLD_US;
+}
+
 static void mode_reset(hrc6000_dmr_t *e)
 {
 	e->hunt_bs = false;
@@ -436,6 +447,7 @@ static void mode_reset(hrc6000_dmr_t *e)
 	e->hunt_ms = false;
 	e->hunt_tx = false;
 	e->t_hunt = now(e);
+	carrier_reset(e, e->t_hunt);	// a new channel: its carrier is classified afresh
 	if (e->dev->chip->mode_per_channel) {
 		w(e->dev, R_MODE, rx_mode(e));
 	}
@@ -2350,7 +2362,10 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		return;
 	}
 	bool quiet = false, on = false;
-	if (e->ops->carrier != NULL) {
+	if (e->ops->carrier != NULL && (e->tx_state != TXS_IDLE || e->tx_hold)) {
+		// Our own transmission and its answer slot: the detector may read our carrier. The answer is a new sender's
+		carrier_reset(e, t);
+	} else if (e->ops->carrier != NULL) {
 		if (e->ops->carrier(e->ops->ctx)) {
 			on = true;
 			e->t_carrier = t;
@@ -2363,11 +2378,7 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 	}
 	if (quiet) {
 		// Also while a reception's hold is on: a call after another one keys up before that hold ends
-		e->hunt_first = true;
-		e->carrier_gaps = false;
-		e->hunt_steady = false;
-		e->hunt_ms = false;
-		e->t_quiet = t;
+		carrier_reset(e, t);
 	}
 	if (e->tx_state != TXS_IDLE || e->tx_hold ||
 	    (e->rx_any && e->timing && (uint32_t)(e->tick - e->rx_tick) <= RX_LOST_TICKS)) {
@@ -2389,6 +2400,8 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		// A quiet channel: wait in the family last heard, so a call's first header is heard (a switch costs it)
 		if (e->hunt_bs != e->bs_last) {
 			hunt_switch(e, t, e->bs_last);
+		} else if (e->restart_pending) {
+			hunt_restart(e);	// a restart left pending (a color code filter set here): no switch to make it
 		}
 		e->t_hunt = t;
 		e->hunt_ext = false;

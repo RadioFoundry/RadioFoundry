@@ -1663,6 +1663,53 @@ static void test_rx_bs_direct_hunt_carrier(void)
 		}
 	}
 
+	// A color code filter set on a quiet channel: the detector keeps the hunt from switching, so the quiet channel
+	// makes the restart the filter asks for (with no switch it stayed pending, and the next call's first timeslot
+	// interrupt made it, costing that call's first header)
+	carrier_from_us = UINT32_MAX;
+	quiet_for(400);
+	{
+		uint32_t flips = eng.st.hunt_flips;
+		hrc6000_dmr_set_cc_filter(&eng, 3);
+		CHECK(eng.restart_pending);
+		quiet_for(20);
+		CHECK(!eng.restart_pending && eng.st.hunt_flips == flips);
+		hrc6000_dmr_set_cc_filter(&eng, 2);
+		quiet_for(20);
+	}
+
+	// Our own transmission, the detector reading our carrier, then a hotspot's answer (a steady key-up) 50 ms after:
+	// a new sender's carrier, not the end of ours. Read as gaps, the answer took the portable's path to the direct
+	// mode and lost its headers
+	fresh_engine();
+	dev.chip = &c5;
+	hrc6000_dmr_configure(&eng, &cfg);
+	c5_mode_track();
+	carrier_from_us = t_us;				// our carrier
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	quiet_for(500);
+	hrc6000_dmr_tx_abort(&eng);
+	carrier_from_us = UINT32_MAX;
+	quiet_for(50);
+	carrier_from_us = t_us;				// the hotspot keys up
+	quiet_for(400);
+	if (getenv("HUNT_SHOW") || eng.carrier_gaps || eng.hunt_ms || c5_mode != 0x4F) {
+		printf("bs direct hunt (answer after our TX): gaps %d ms %d mode %02x\n", eng.carrier_gaps, eng.hunt_ms,
+		       c5_mode);
+	}
+	CHECK(!eng.carrier_gaps && !eng.hunt_ms && c5_mode == 0x4F);
+
+	// A channel change: the old channel's carrier (a portable's, with gaps) does not carry over
+	carrier_from_us = UINT32_MAX;
+	quiet_for(400);
+	carrier_tdma = true;
+	carrier_from_us = t_us;
+	quiet_for(400);
+	CHECK(eng.carrier_gaps && !eng.hunt_first);
+	carrier_tdma = false;
+	hrc6000_dmr_configure(&eng, &cfg);
+	CHECK(!eng.carrier_gaps && eng.hunt_first && !eng.hunt_ms);
+
 	// Nothing heard since the channel was set, a long quiet, then an MS call: its first header is taken
 	for (uint32_t quiet = 0; quiet < 1200u; quiet += 90u) {
 		fresh_engine();

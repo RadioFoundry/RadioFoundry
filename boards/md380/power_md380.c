@@ -246,6 +246,17 @@ uint16_t md380_adc_raw(uint8_t ch)
 	return ch < CH_COUNT ? adc_read(ch) : 0;
 }
 
+// The latest reading without the restart adc_read makes (a busy wait of milliseconds): false while the ADC is not
+// running, for a caller with interrupts masked
+bool md380_adc_peek(uint8_t ch, uint16_t *raw)
+{
+	if (ch >= CH_COUNT || !started || (ADC1->SR & ADC_SR_OVR) || !(DMA2_Stream4->CR & DMA_SxCR_EN)) {
+		return false;
+	}
+	*raw = adc_read(ch);
+	return true;
+}
+
 #if CONFIG_SUBTONE
 // The scan rate of each channel: one pass over CH_COUNT ranks, each ADC_CYCLES long, on the ADC clock
 uint32_t md380_adc_scan_rate_hz(void)

@@ -51,6 +51,7 @@ enum { MD380_ADC_VOLUME, MD380_ADC_BATTERY, MD380_ADC_MIC, MD380_ADC_RSSI, MD380
 #endif
 	MD380_ADC_COUNT };
 uint16_t md380_adc_raw(uint8_t ch);
+bool md380_adc_peek(uint8_t ch, uint16_t *raw);
 
 // Sub-audio (subtone_md380.c, docs/spec/hardware-md380.md 6.4): software CTCSS / DCS decode from the ADC and PWM encode
 #if CONFIG_SUBTONE

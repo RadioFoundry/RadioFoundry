@@ -278,7 +278,9 @@ static void exti_setup(void)
 	HAL_NVIC_SetPriority(EXTI0_IRQn, ts_split ? TS_PORT_IRQ_PRIORITY : MODEM_IRQ_PRIORITY, 0);
 	HAL_NVIC_SetPriority(EXTI1_IRQn, MODEM_IRQ_PRIORITY, 0);
 	HAL_NVIC_SetPriority(EXTI2_IRQn, MODEM_IRQ_PRIORITY, 0);
-	HAL_NVIC_SetPriority(TS_BODY_IRQn, MODEM_IRQ_PRIORITY, 0);
+	if (ts_split) {
+		HAL_NVIC_SetPriority(TS_BODY_IRQn, MODEM_IRQ_PRIORITY, 0);
+	}
 }
 
 static void exti_enable(bool on)
@@ -288,11 +290,13 @@ static void exti_enable(bool on)
 		NVIC_ClearPendingIRQ(EXTI0_IRQn);
 		NVIC_ClearPendingIRQ(EXTI1_IRQn);
 		NVIC_ClearPendingIRQ(EXTI2_IRQn);
-		NVIC_ClearPendingIRQ(TS_BODY_IRQn);
 		HAL_NVIC_EnableIRQ(EXTI0_IRQn);
 		HAL_NVIC_EnableIRQ(EXTI1_IRQn);
 		HAL_NVIC_EnableIRQ(EXTI2_IRQn);
-		HAL_NVIC_EnableIRQ(TS_BODY_IRQn);
+		if (ts_split) {
+			NVIC_ClearPendingIRQ(TS_BODY_IRQn);
+			HAL_NVIC_EnableIRQ(TS_BODY_IRQn);
+		}
 	} else {
 		HAL_NVIC_DisableIRQ(EXTI0_IRQn);
 		HAL_NVIC_DisableIRQ(EXTI1_IRQn);

@@ -453,7 +453,9 @@ mode after an MS one or when nothing was received since the channel was set. The
 direct channel's bursts are labeled MS either way; the family is the mode that heard the burst. A BS-framed sender
 answers in BS sync, so a dwell in the direct mode first would miss its headers and first superframe. A switch also makes
 a restart left pending (a color code filter set on a quiet channel, where no timeslot interrupt comes to make the
-restart). Repeater channels keep 0x4F and never hunt.
+restart); with a carrier detector, which keeps the hunt from switching there, the quiet channel makes the restart
+itself. The detector's state starts afresh at a channel change and during our own transmission and its answer slot (the
+detector may read our carrier, and the answer is a new sender's). Repeater channels keep 0x4F and never hunt.
 
 ### 5.4 Color code acquisition (when the user's CC filter is off)
 

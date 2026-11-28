@@ -105,6 +105,7 @@ static struct {
 #endif
 	uint32_t last_call_end_ms;
 	bool call_end_seen;
+	bool rx_cut;			// the last call end was a reception's, not our transmission's (one to resume)
 	uint8_t term_lc[DMR_LC_BYTES];	// the LC of the last call a terminator ended, and when
 	uint32_t term_ms;
 	bool term_seen;
@@ -598,6 +599,7 @@ static void rx_end(uint32_t now)
 	}
 	s.last_call_end_ms = now;
 	s.call_end_seen = true;
+	s.rx_cut = true;
 	s.rx = RXC_NONE;
 	s.have_index = false;
 	le_reset();
@@ -611,7 +613,7 @@ static void rx_end(uint32_t now)
 // call does
 static bool rx_resuming(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, uint32_t now)
 {
-	return !elapsed(now, s.last_call_end_ms, s.call_end_seen, DMR_CALL_RESUME_MS) &&
+	return s.rx_cut && !elapsed(now, s.last_call_end_ms, s.call_end_seen, DMR_CALL_RESUME_MS) &&
 	       (b->ts == s.call_ts || s.call_ts == 0) &&
 	       memcmp(lc, s.call_lc, DMR_LC_BYTES) == 0 &&
 	       (!s.term_seen || elapsed(now, s.term_ms, true, DMR_CALL_RESUME_MS) ||
@@ -1805,6 +1807,7 @@ static void tx_finished(uint32_t now)
 	set_reply(s.tx_target_used, now);
 	s.last_call_end_ms = now;
 	s.call_end_seen = true;
+	s.rx_cut = false;	// a reply with headers after our over is a new call, not the one before resumed
 	s.dirty = true;
 	if (s.tot_hit || s.ceased) {
 		s.tx = s.ptt ? TX_DENIED : TX_NONE;
