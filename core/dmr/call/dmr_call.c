@@ -106,6 +106,7 @@ static struct {
 	uint32_t last_call_end_ms;
 	bool call_end_seen;
 	bool rx_cut;			// the last call end was a reception's, not our transmission's (one to resume)
+	bool rx_sync_cut;		// ... and the modem losing the channel ended it: the call may come back with headers
 	uint8_t term_lc[DMR_LC_BYTES];	// the LC of the last call a terminator ended, and when
 	uint32_t term_ms;
 	bool term_seen;
@@ -600,21 +601,22 @@ static void rx_end(uint32_t now)
 	s.last_call_end_ms = now;
 	s.call_end_seen = true;
 	s.rx_cut = true;
+	s.rx_sync_cut = false;
 	s.rx = RXC_NONE;
 	s.have_index = false;
 	le_reset();
 	s.dirty = true;
 }
 
-// The call that faded or lost its sync a moment ago, back with its own LC (by late entry or its headers): one call
-// with a hole in it, not two (a terminator did end it). A call opened on a burst with no slot number (ts 0) is
-// resumed on either slot: a receiver resynchronizing at the start of a call (reports out of step) opened the call on
-// its first header, then the restart ended it and the next headers come numbered. Only the books: it plays as any
-// call does
+// The call that faded or lost its sync a moment ago, back with its own LC: one call with a hole in it, not two (a
+// terminator did end it). By late entry after either end; by its headers only after the modem lost the channel (a
+// receiver restart at the call's start), as headers after a fade are the same talker's next over. A burst with no slot
+// number (ts 0) matches either slot, both ways: a receiver resynchronizing (reports out of step) numbers no slot. Only
+// the books: it plays as any call does
 static bool rx_resuming(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, uint32_t now)
 {
 	return s.rx_cut && !elapsed(now, s.last_call_end_ms, s.call_end_seen, DMR_CALL_RESUME_MS) &&
-	       (b->ts == s.call_ts || s.call_ts == 0) &&
+	       (b->ts == s.call_ts || s.call_ts == 0 || b->ts == 0) &&
 	       memcmp(lc, s.call_lc, DMR_LC_BYTES) == 0 &&
 	       (!s.term_seen || elapsed(now, s.term_ms, true, DMR_CALL_RESUME_MS) ||
 		memcmp(lc, s.term_lc, DMR_LC_BYTES) != 0);
@@ -633,7 +635,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 
 	bool continuing = s.rx != RXC_NONE;
 	bool new_talker = !continuing || l.src != s.view.caller.src;
-	bool resumed = !continuing && rx_resuming(lc, b, now);
+	bool resumed = !continuing && (late || s.rx_sync_cut) && rx_resuming(lc, b, now);
 
 	if (s.rx == RXC_PLAY) {
 		dual_flush();
@@ -1808,6 +1810,7 @@ static void tx_finished(uint32_t now)
 	s.last_call_end_ms = now;
 	s.call_end_seen = true;
 	s.rx_cut = false;	// a reply with headers after our over is a new call, not the one before resumed
+	s.rx_sync_cut = false;
 	s.dirty = true;
 	if (s.tot_hit || s.ceased) {
 		s.tx = s.ptt ? TX_DENIED : TX_NONE;
@@ -2034,9 +2037,11 @@ static void handle_event(const evq_item_t *it, uint32_t now)
 		break;
 	case DMR_EV_SYNC_LOST:
 		if (!transmitting()) {
-			if (s.rx != RXC_NONE)
+			bool cut = s.rx != RXC_NONE;
+			if (cut)
 				stats.rx_end_sync++;
 			rx_end(now);
+			s.rx_sync_cut = cut;
 		}
 		break;
 	default:

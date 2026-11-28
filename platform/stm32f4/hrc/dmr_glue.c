@@ -42,6 +42,8 @@
 #define INT_RFTX	GPIO_PIN_2
 #define MODEM_IRQ_PRIORITY	5	// the chips' three lines, one level; must stay >= configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY
 #define TS_PORT_IRQ_PRIORITY	4	// the voice port read at the tick (ts_split): above the modem level, still under the bus mask
+				// (on a part with 3 priority bits 4 and 5 are one level: the read is still the tick's first
+				// access, but waits for a system interrupt already running; gotchas.md 13.11)
 #define TS_BODY_IRQn		RCC_IRQn	// a vector with no peripheral source here, pended by EXTI0: the tick's rest
 #define TS_BODY_IRQHandler	RCC_IRQHandler
 #define R_INT_FLAGS		0x82	// the chip's system interrupt flags (modem-hrc6000.md 4.2)
@@ -290,13 +292,14 @@ static void exti_enable(bool on)
 		NVIC_ClearPendingIRQ(EXTI0_IRQn);
 		NVIC_ClearPendingIRQ(EXTI1_IRQn);
 		NVIC_ClearPendingIRQ(EXTI2_IRQn);
-		HAL_NVIC_EnableIRQ(EXTI0_IRQn);
-		HAL_NVIC_EnableIRQ(EXTI1_IRQn);
-		HAL_NVIC_EnableIRQ(EXTI2_IRQn);
 		if (ts_split) {
+			// Before EXTI0: a tick right after its enable pends the body, which a clear here would lose
 			NVIC_ClearPendingIRQ(TS_BODY_IRQn);
 			HAL_NVIC_EnableIRQ(TS_BODY_IRQn);
 		}
+		HAL_NVIC_EnableIRQ(EXTI0_IRQn);
+		HAL_NVIC_EnableIRQ(EXTI1_IRQn);
+		HAL_NVIC_EnableIRQ(EXTI2_IRQn);
 	} else {
 		HAL_NVIC_DisableIRQ(EXTI0_IRQn);
 		HAL_NVIC_DisableIRQ(EXTI1_IRQn);

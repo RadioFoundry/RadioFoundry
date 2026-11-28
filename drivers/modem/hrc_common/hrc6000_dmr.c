@@ -116,6 +116,8 @@
 // A carrier is gone only after this long with none: the detector reads quiet between a direct-mode sender's bursts
 // (27.5 ms, 60 ms apart)
 #define CARRIER_HOLD_US		150000u
+#define CARRIER_LONG_US		1000000u	// a carrier on this long is a long one: t_quiet goes no further back
+#define STEADY_DEFER_US		90000u	// three slots: a sync found takes its first report before the steady restart
 #define ALIGN_TIMEOUT_TICKS	50u	// 1.5 s for a slot to align to
 #define ALIGN_DEAF_TICKS	8u	// an aligned start's wait that hears nothing this long searches again
 #define DONE_FALLBACK_TICKS	4u
@@ -447,8 +449,6 @@ static void mode_reset(hrc6000_dmr_t *e)
 	e->hunt_ext = false;
 	e->bs_last = false;
 	e->bs_steady = true;
-	e->hunt_steady = false;
-	e->hunt_ms = false;
 	e->hunt_tx = false;
 	e->t_hunt = now(e);
 	carrier_reset(e, e->t_hunt);	// a new channel: its carrier is classified afresh
@@ -2350,6 +2350,14 @@ static void hunt_restart(hrc6000_dmr_t *e)
 	}
 }
 
+// A new dwell in the mode the hunt is in, the receiver restarted
+static void hunt_dwell_restart(hrc6000_dmr_t *e, uint32_t t)
+{
+	e->t_hunt = t;
+	e->hunt_ext = false;
+	hunt_restart(e);
+}
+
 static void hunt_switch(hrc6000_dmr_t *e, uint32_t t, bool bs)
 {
 	e->t_hunt = t;
@@ -2373,6 +2381,9 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		if (e->ops->carrier(e->ops->ctx)) {
 			on = true;
 			e->t_carrier = t;
+			if ((uint32_t)(t - e->t_quiet) > CARRIER_LONG_US) {
+				e->t_quiet = t - CARRIER_LONG_US;	// past every test against it, and no wrap (take())
+			}
 		} else if ((uint32_t)(t - e->t_carrier) < CARRIER_HOLD_US) {
 			e->carrier_gaps = true;
 		} else {
@@ -2418,7 +2429,10 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		e->hunt_ext = true;
 	}
 	if (e->hunt_first && !e->carrier_gaps && !e->hunt_steady && e->ops->carrier != NULL &&
-	    (uint32_t)(t - e->t_quiet) >= HUNT_STEADY_AFTER_US) {
+	    (uint32_t)(t - e->t_quiet) >= HUNT_STEADY_AFTER_US &&
+	    !(e->hunt_ext && (uint32_t)(t - e->t_quiet) < HUNT_STEADY_AFTER_US + STEADY_DEFER_US)) {
+		// (deferred while the chip ticks on a sync found in this dwell: its first report is a slot away, and a
+		// restart now would lose the burst)
 		// A restart also when the mode stays: after a call the chip finds a header's sync but no MS voice sync until
 		// a restart with a signal on air (one on the quiet channel does not help), so a late entry was heard only
 		// from the hunt's first switch back, about 1.25 s after the key-up
@@ -2426,9 +2440,7 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		if (e->hunt_bs != e->bs_steady) {
 			hunt_switch(e, t, e->bs_steady);
 		} else {
-			e->t_hunt = t;
-			e->hunt_ext = false;
-			hunt_restart(e);
+			hunt_dwell_restart(e, t);
 		}
 		return;
 	}
@@ -2450,9 +2462,7 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		if (e->hunt_bs) {
 			hunt_switch(e, t, false);
 		} else {
-			e->t_hunt = t;
-			e->hunt_ext = false;
-			hunt_restart(e);
+			hunt_dwell_restart(e, t);
 		}
 		return;
 	}

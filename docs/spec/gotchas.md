@@ -199,7 +199,8 @@ running when the tick came. The two lines share one priority, and the system int
 the voice port first, from an interrupt that preempts the system one. The STM32 glue runs the timeslot line one level up
 for such a chip and pends the rest of the tick at the modem level (`hrc6000_dmr_isr_tick_port`); bus transfers still
 mask the port read, so the read never lands inside one. The host test (`test_tick_rx_port_first`) models a port that
-holds the burst only until the tick's first other transfer. Radios: HR_C5000.
+holds the burst only until the tick's first other transfer. On a part with 3 priority bits (13.11) the two levels are
+one: the read stays the tick's first transfer but waits for a system interrupt already running. Radios: HR_C5000.
 
 ## 2. DMR modem timing: HR_C7000
 

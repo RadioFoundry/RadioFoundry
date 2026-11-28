@@ -1502,6 +1502,28 @@ static void test_rx_bs_direct_hunt_carrier(void)
 		CHECK(eng.st.rx_restarts - rs == 1 && eng.st.hunt_flips == flips);
 	}
 
+	// The chip finds a sync on the steady carrier just before the steady time, its first report not yet taken: the
+	// restart waits (a restart then lost the header), and comes once the find brought nothing
+	{
+		carrier_from_us = UINT32_MAX;
+		quiet_for(3000);
+		uint32_t rs = eng.st.rx_restarts;
+		carrier_from_us = t_us;
+		quiet_for(60);
+		for (int k = 0; k < 14; k++) {		// ticking from 60 to 130 ms after the key-up, nothing taken
+			eng.timing = true;
+			eng.t_tick = t_us;
+			quiet_for(5);
+		}
+		uint32_t early = eng.st.rx_restarts - rs;
+		quiet_for(300);
+		if (getenv("HUNT_SHOW") || early != 0 || eng.st.rx_restarts - rs != 1) {
+			printf("bs direct hunt (steady, a find pending): restarts %u while ticking, %u after\n",
+			       (unsigned)early, (unsigned)(eng.st.rx_restarts - rs));
+		}
+		CHECK(early == 0 && eng.st.rx_restarts - rs == 1);
+	}
+
 	// The same steady carrier, the sender then keying per burst (gaps after its key-up): still the steady sender's
 	// long dwell in its family, no move to the direct mode. A hotspot's late entry on the bench played 70 of 194 voice
 	// bursts when the gaps moved the dwell, 178 with the long dwell kept

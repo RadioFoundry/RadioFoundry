@@ -1936,6 +1936,31 @@ static void test_rx_resumed_call(void)
 	dmr_call_get_stats(&st);
 	CHECK(st.rx_end_sync == 1 && st.rx_calls == 1 && st.rx_calls_resumed == 1 && st.rx_calls_played == 1);
 
+	// The same, the other way: a call heard numbered, the restart's resync numbers no slot on its headers
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 1 && st.rx_calls_resumed == 1);
+
+	// A call that faded (its terminator lost), then the same talker's next over with headers inside the resume
+	// window: a new call, with its own start. Only a late entry resumes a faded call
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_call(lc, 1, true, 0, 1, false, &frame);
+	run_ms(DMR_CALL_FADE_MS + 100);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+	rx_call(lc, 1, true, 0, 1, true, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_fade == 1 && st.rx_calls == 2 && st.rx_calls_resumed == 0);
+
 	// Someone else in the gap: a new call
 	setup(&c);
 	dmr_call_reset_stats();
