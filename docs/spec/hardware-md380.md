@@ -656,7 +656,7 @@ plan shows at once on the bench: no lock (diagnostics "pll UNLK") or a carrier o
 Receive: VCOVCC_SW selects the RX VCO, the synthesizer is tuned, 5RC (PC9) powers the receiver, DAC1 sets the
 front-end tuning voltage from the calibration (11.2), the GT3136 IF goes to the HR_C5000 with DMR_SW (PA10) high, and
 FM_SW (PB2) is high in FM receive (6.1). W/N_SW (PA13) sets the IF filter for 12.5 or 25 kHz
-(unverified).
+(unverified): inverting its level changed no DMR receive level on the bench.
 
 Transmit: 5RC off, DMR_SW low, VCOVCC_SW to the TX VCO, the synthesizer to the TX frequency and locked, then 5TC
 (PC5), DAC1 = APC drive, RF_APC_SW (PC4) on (unverified for the pins, order ours). FM TX waits for lock detect (5 ms at most)
@@ -664,27 +664,37 @@ and refuses to key without it.
 
 ### 5.5 RSSI, noise, squelch
 
-RSSI is an analog level on PB0 and the receiver's noise level ("BUSY") on PB1 (unverified). Neither curve is known (unverified). RadioFoundry
-reports rssi_dbm = -130 + raw x 90 / 4095 and noise = raw / 16 as placeholders, and shows both raw values on the
-diagnostics page so a bench session with a signal generator can fit them.
+RSSI is an analog level on PB0 (ADC1 IN8) and the receiver's noise level ("BUSY") on PB1 (IN9). The diagnostics page
+shows both raw values ("rssi", "busy").
 
-Measured on RadioFoundry (UHF, 446.000 MHz, raw ADC, a second radio nearby; 2026-10-14):
+**RSSI.** Fitted on a UHF radio against a reference radio's RSSI 1" away (same SDR source, DMR and FM, 461 MHz,
+`md380_rssi_dbm()`): dBm = raw x 7 / 200 - 170, 28.6 counts per dB.
 
-| | RSSI (IN8) | BUSY (IN9) |
-|---|---|---|
-| no signal | 690-760 | 1340-1620 |
-| FM carrier, shown as -71 dBm | 2720-2732 | 39-81 |
+| Reference dBm | -76 | -81 | -85 | -89 | -93 | -98 | -102 | no signal |
+|---|---|---|---|---|---|---|---|---|
+| RSSI raw | 2682 | 2543-2563 | 2420 | 2217-2298 | 2204 | 2014-2099 | 1979 | 1800-1900 |
 
-On a UHF MD-380 on 2026-11-14 (440-468 MHz, no signal) RSSI read 1736 (shown as -92 dBm), with BUSY at 1478; a DMR
-signal read -71 dBm. The no-signal level isn't stable from one session to the next, so nothing should take this
-reading as an absolute level: the DMR scan counts it from the floor it measures ([gotchas](gotchas.md) 17.4).
+The line is within 3 dB from -102 to -74 dBm. It flattens above (2720-2735 from about -71 dBm up, the same top in
+every session seen), and the no-signal floor reads -107 to -103 dBm. The floor wanders by about 100 counts
+(3 dB) over minutes with a full battery, and earlier firmware read 690-760 and 1736 with no signal, so the DMR scan
+still counts the reading from the floor it measures ([gotchas](gotchas.md) 17.4). VHF radios use the same line
+(unverified).
 
-BUSY falls with a signal (larger = more noise). Raw / 16 reads about 100 on a quiet channel and 2-11 with any DMR signal
-the HR_C5000 can decode, down to the weakest (about -93 dBm). The DMR engine reads BUSY as the channel's carrier
-(`stm32_hrc_dmr_board_t.carrier`, under 40): its sync hunt waits while the channel is quiet
-([modem-hrc6000.md](modem-hrc6000.md) 5.3). With the USB programming cable in the accessory jack the receiver doesn't
-detect a signal at all (RSSI stays near the no-signal level): read these values with the cable out (a log line read back
-afterwards), or by ear.
+**BUSY** falls with a signal (larger = more noise); RadioFoundry reports noise = raw / 16.
+
+| Reference dBm | -86 | -91 | -95 | -97 | -99 | -101 |
+|---|---|---|---|---|---|---|
+| Steady carrier | 2 | 2-7 | 5-20 | 12-38 | 22-51 | 35-70 |
+| DMR bursts keyed one by one, lowest in each burst | 2-10 | 10-25 | 20-40 | 30-50 | 40-60 | 55-70 |
+
+On a quiet channel the reading stayed at 83 or above on every frequency from 401.5 to 479 MHz (400 readings each)
+except 420.000 MHz, the reference oscillator's 25th harmonic, where it reads 61-95. The HR_C5000 stops decoding at
+about -101 dBm. The DMR engine reads BUSY under 64 as the channel's carrier (`stm32_hrc_dmr_board_t.carrier`;
+`radio_status_t.carrier` the same): its sync hunt waits while the channel is quiet
+([modem-hrc6000.md](modem-hrc6000.md) 5.3).
+
+One radio heard nothing with the USB programming cable in the accessory jack (RSSI near the no-signal level). The
+measurements above were made with the debug link connected.
 
 Roaming reads this RSSI (the IF chain's level on an ADC) as the site signal ([dmr-roaming.md](dmr-roaming.md) section 3).
 
@@ -1242,7 +1252,7 @@ Each with how to settle it; the stage numbers are [md380-bringup.md](../testing/
 | 10 | Frequency plan (TCXO, IF, LO side, VCO multiplier per band) | Stage 4: "pll lock" on every channel; an SDR on a 25 kHz-spaced pair of channels shows the receive LO leak and TX carrier |
 | 11 | SKY72310 bus timing and lock detect polarity | Stage 4: "pll lock" with a correct carrier; a scope on PD10 while retuning |
 | 12 | W/N_SW and DMR_SW polarities (FM_SW, FM_MUTE, SPK_C and AFCO measured, 6.1) | Stage 4/5: receive a known FM signal; invert one pin's level at a time in `radio_md380.c` (one rebuild each, batched) until IF, audio and bandwidth are right |
-| 13 | RSSI and noise curves | Stage 5: signal generator steps, record "rssi" and "busy", fit `status()` |
+| 13 | RSSI and noise curves on VHF (UHF fitted, 5.5) | Stage 5: signal generator steps, record "rssi" and "busy", fit `md380_rssi_dbm()` |
 | 14 | HR_C5000 configuration port timing, page mapping, reg 0x10 read-back | Stage 4: "C5000 10=" shows a sane value after init |
 | 15 | FM TX deviation and modulation balance on the C5000 | Stage 6: TX into a dummy load and an SDR: deviation and frequency against a reference |
 | 16 | APC scaling (table x 16) and the two power levels | Stage 6: power meter on 1 W and 5 W at band edges and center |

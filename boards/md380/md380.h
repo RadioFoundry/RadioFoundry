@@ -102,6 +102,8 @@ bool md380_cal_at(uint32_t hz, md380_cal_point_t *out);
 const char *md380_cal_source(void);	// "factory", "factory/grid" (band ends unreadable) or "none"
 const char *md380_cal_why(void);	// why the table was refused, for the diagnostics page
 uint8_t md380_cal_byte(uint16_t offset);
+// The RSSI line's raw ADC reading in dBm (a bench fit, the same for every radio)
+int16_t md380_rssi_dbm(uint16_t raw);
 
 // GPS (gps_md380.c): the module is listened for at start-up (platform/stm32f4/gps_uart/gps_uart.h has the rest)
 void md380_gps_init(void);
