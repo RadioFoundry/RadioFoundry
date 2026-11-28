@@ -4902,6 +4902,7 @@ static void scan_publish(radio_sm_t *sm)
 		sm->view.scan_synced = (uint16_t)sc->stats_synced;
 		changed(sm);
 	}
+	sm->view.scan_steps = (uint16_t)sc->steps;	// goes out with the stop's own change (its channel)
 }
 
 // End the scan: stay where it is, or (cancel) go back to where it started
@@ -5331,6 +5332,24 @@ static bool dmr_strength_heard(const radio_sm_t *sm, int16_t rssi_dbm)
 }
 #endif
 
+// The scan speed (radio_settings_t.scan_speed, radio-features.md 2) for this stop: the dwell and the probe a share of
+// the default's, each above what detection needs; the settle one poll from Fast on. Sync keeps its time to play
+static void scan_speed_apply(radio_sm_t *sm, bool dmr, bool air)
+{
+	static const uint8_t percent[RADIO_SCAN_SPEED_COUNT] = { 100, 75, 50, 17 };
+	scan_cfg_t *c = &sm->scan.cfg;
+	uint8_t k = sm->set.scan_speed < RADIO_SCAN_SPEED_COUNT ? sm->set.scan_speed : RADIO_SCAN_SPEED_DEFAULT;
+	c->settle_ms = k >= RADIO_SCAN_SPEED_FAST ? RADIO_POLL_MS : SCAN_SETTLE_MS;
+	uint16_t ms = (uint16_t)(sm->set.scan_dwell_ms * percent[k] / 100u);
+	uint16_t least = dmr ? RADIO_SCAN_DMR_DWELL_MIN_MS : c->settle_ms;
+	c->dwell_ms = ms > least ? ms : least;
+	if (c->probe_ms != 0 && !air) {	// P25, NXDN: the call needs all of it
+		ms = (uint16_t)(c->probe_ms * percent[k] / 100u);
+		least = dmr ? RADIO_SCAN_DMR_PROBE_MIN_MS : RADIO_SCAN_FM_PROBE_MIN_MS;
+		c->probe_ms = ms > least ? ms : least;
+	}
+}
+
 // Every poll while scanning: pause on the monitor, what the receiver hears, move on
 static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
@@ -5358,11 +5377,11 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		// The strength scale also sits above the floor read on the stops before: some receivers' strength
 		// reading isn't calibrated, and reads far up the scale on an empty channel (gotchas 17.4)
 		scan_level(sc, now_ms, st->rssi_dbm);
-		carrier = carrier || (now_ms - sc->tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm));
+		carrier = carrier || (now_ms - sc->tuned_ms >= sc->cfg.settle_ms && dmr_strength_heard(sm, st->rssi_dbm));
 		// Sync: bursts with the channel's color code since this stop's settle, a call or a late entry still
 		// waiting for its LC. A call known not to be for us (another group, a private call) holds nothing
 		uint32_t heard_ms;
-		sync = dmr_call_last_activity(&heard_ms) && (int32_t)(heard_ms - sc->tuned_ms) >= SCAN_SETTLE_MS &&
+		sync = dmr_call_last_activity(&heard_ms) && (int32_t)(heard_ms - sc->tuned_ms) >= sc->cfg.settle_ms &&
 		       now_ms - heard_ms <= RADIO_SCAN_DMR_SYNC_AGE_MS;
 		digital = sync || active || sm->view.dmr.state == RDMR_RX_OTHER;
 		if (sm->view.dmr.state == RDMR_RX_OTHER) {
@@ -5381,7 +5400,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		// plays. A call decided against (another talk group, encrypted) holds nothing
 		uint8_t h = air_heard(sm);
 		scan_level(sc, now_ms, st->rssi_dbm);
-		carrier = carrier || (now_ms - sc->tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm));
+		carrier = carrier || (now_ms - sc->tuned_ms >= sc->cfg.settle_ms && dmr_strength_heard(sm, st->rssi_dbm));
 		active = h == AIR_HEARD_PLAYED;
 		sync = h == AIR_HEARD_PENDING;
 		digital = h != AIR_HEARD_NONE;
@@ -5395,6 +5414,9 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	}
 	sc->cfg.probe_ms = dmr ? RADIO_SCAN_DMR_PROBE_MS : air ? RADIO_SCAN_AIR_PROBE_MS :
 			   tone_needed(sm) ? RADIO_SCAN_FM_PROBE_MS : 0;
+	if (sc->kind != SCAN_DUAL) {	// dual watch's looks at the other channel keep the default
+		scan_speed_apply(sm, dmr, air);
+	}
 	sc->cfg.sync_ms = dmr ? RADIO_SCAN_DMR_SYNC_MS : air ? RADIO_SCAN_AIR_SYNC_MS : 0;
 	sc->cfg.carrier_hold_ms = dmr || air ? RADIO_SCAN_DMR_CARRIER_MS : 0;
 	uint8_t was = sc->phase;
@@ -7941,6 +7963,9 @@ static void clamp_settings(radio_settings_t *s)
 	if (s->dual_delay_ms > RADIO_DUAL_DELAY_MAX_MS) {
 		s->dual_delay_ms = RADIO_DUAL_DELAY_MAX_MS;
 	}
+	if (s->scan_speed >= RADIO_SCAN_SPEED_COUNT) {
+		s->scan_speed = RADIO_SCAN_SPEED_DEFAULT;
+	}
 	if (s->bcast_step > RADIO_BCAST_STEP_100) {
 		s->bcast_step = RADIO_BCAST_STEP_200_ODD;
 	}
@@ -8029,6 +8054,7 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 	s->tx_inhibit = (st->rs_flags & SETTINGS_RS_TX_INHIBIT) != 0;
 	s->scan_priority = (st->rs_flags & SETTINGS_RS_SCAN_PRIORITY) != 0;
 	s->scan_beep = (st->rs_flags & SETTINGS_RS_SCAN_BEEP) != 0;
+	s->scan_speed = (uint8_t)(st->rs_flags >> SETTINGS_RS_SCAN_SPEED_SHIFT);
 	s->key_beep = (st->rs_flags & SETTINGS_RS_KEY_BEEP) != 0;
 	s->talk_permit = (st->rs_flags & SETTINGS_RS_NO_TALK_PERMIT) == 0;
 	s->scan_resume = st->rs_scan_resume;
@@ -8057,7 +8083,8 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_flags = (uint8_t)((s->roger_beep ? SETTINGS_RS_ROGER_BEEP : 0) | (s->tx_inhibit ? SETTINGS_RS_TX_INHIBIT : 0) |
 				 (s->scan_priority ? SETTINGS_RS_SCAN_PRIORITY : 0) |
 				 (s->scan_beep ? SETTINGS_RS_SCAN_BEEP : 0) | (s->key_beep ? SETTINGS_RS_KEY_BEEP : 0) |
-				 (s->talk_permit ? 0 : SETTINGS_RS_NO_TALK_PERMIT));
+				 (s->talk_permit ? 0 : SETTINGS_RS_NO_TALK_PERMIT) |
+				 (s->scan_speed << SETTINGS_RS_SCAN_SPEED_SHIFT));
 	st->rs_scan_resume = s->scan_resume;
 	st->rs_scan_hold_s = s->scan_hold_s;
 	st->rs_scan_delay_ms = s->scan_delay_ms;

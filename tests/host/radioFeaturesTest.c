@@ -1415,6 +1415,55 @@ static void set_resume_stop(radio_settings_t *s) { s->scan_resume = SCAN_RESUME_
 static void set_resume_carrier(radio_settings_t *s) { s->scan_resume = SCAN_RESUME_CARRIER; s->scan_priority = false; }
 static void set_priority(radio_settings_t *s) { s->scan_priority = true; }
 
+static void all_dmr(void);
+static uint8_t speed_to_set;
+static void set_scan_speed(radio_settings_t *s) { s->scan_speed = speed_to_set; }
+
+// Scan speed (radio-features.md 2): shorter dwells and probes, each above what detection needs, the settle one poll
+// from Fast on; sync keeps its time. Saved in rs_flags bits 6-7, which an older store left 0 (the default)
+static void test_scan_speed(void)
+{
+	static const uint16_t settle[RADIO_SCAN_SPEED_COUNT] = { 50, 50, 25, 25 };
+	static const uint16_t dwell[RADIO_SCAN_SPEED_COUNT] = { 150, 112, 75, 25 };
+	static const uint16_t probe[RADIO_SCAN_SPEED_COUNT] = { 350, 262, 250, 250 };
+	uint16_t steps[RADIO_SCAN_SPEED_COUNT];
+	for (uint8_t k = 0; k < RADIO_SCAN_SPEED_COUNT; k++) {
+		start();
+		speed_to_set = k;
+		settings(set_scan_speed);
+		// A carrier without the tone on the tone channel: probed for the speed's time, then left
+		signal_on(0, 146940000, 30, (subtone_t){ TONE_CTCSS, 1230 });
+		req(RREQ_SCAN, RSCAN_ZONE);
+		CHECK(sm.view.zone_pos == 1);
+		run(dwell[k] + 25u);
+		CHECK(sm.view.scan_phase == SCAN_PH_PROBE && sm.scan.cfg.settle_ms == settle[k] &&
+		      sm.scan.cfg.dwell_ms == dwell[k] && sm.scan.cfg.probe_ms == probe[k] && sm.scan.cfg.sync_ms == 0);
+		run(probe[k] + 25u);
+		CHECK(sm.view.zone_pos != 1);
+		hw.sig[0].hz = 0;
+		uint16_t s0 = sm.view.scan_steps;
+		run(3000);
+		steps[k] = (uint16_t)(sm.view.scan_steps - s0);
+		CHECK(k == 0 || steps[k] > steps[k - 1]);
+		req(RREQ_SCAN, RSCAN_STOP);
+	}
+	CHECK(steps[RADIO_SCAN_SPEED_TURBO] >= 4 * steps[RADIO_SCAN_SPEED_DEFAULT]);
+	// DMR at Turbo: a dwell of two polls (a TDMA cycle can't hide from both) and a probe long enough for the color code
+	start();
+	all_dmr();
+	settings(set_scan_speed);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(100);
+	CHECK(sm.scan.cfg.dwell_ms == RADIO_SCAN_DMR_DWELL_MIN_MS && sm.scan.cfg.probe_ms == RADIO_SCAN_DMR_PROBE_MIN_MS &&
+	      sm.scan.cfg.sync_ms == RADIO_SCAN_DMR_SYNC_MS);
+	req(RREQ_SCAN, RSCAN_STOP);
+	settings_t st;
+	settings_read(&st);
+	CHECK(st.rs_flags >> SETTINGS_RS_SCAN_SPEED_SHIFT == RADIO_SCAN_SPEED_TURBO);
+	radio_sm_init(&sm, now);
+	CHECK(sm.set.scan_speed == RADIO_SCAN_SPEED_TURBO);
+}
+
 static void test_vfo_scan(void)
 {
 	start();
@@ -4880,6 +4929,7 @@ int main(void)
 	test_vibe_module();
 	test_zone_scan();
 	test_scan_ptt_and_modes();
+	test_scan_speed();
 	test_vfo_scan();
 	test_mixed_scan();
 	test_scan_dmr_mid_call();

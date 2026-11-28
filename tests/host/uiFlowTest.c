@@ -854,6 +854,11 @@ static const flow_t flows[] = {
 	// Mic AGC on: Mic gain (the row above) shows "AGC", is dimmed and says why
 	{ "S mic AGC on", "", "ok 7 3 down down down down down ok", "set71=1 shows=AGC", 9, false },
 	{ "S mic gain while AGC is on", "ok 7 3 down down down down down ok", "up ok", "toast=Mic_AGC_sets set13=5", 2, false },
+	// Scan speed: Talk & listen's last row (Up from the top), set161 = UI_SET_SCAN_SPEED; OK steps it. The setting
+	// outlives a flow, so these go in order and end on Default
+	{ "S scan speed: Default first", "", "ok 7 3 up", "set161=0 shows=Default", 4, false },
+	{ "S scan speed: OK steps to Turbo", "ok 7 3 up", "ok ok ok", "set161=3 shows=Turbo", 3, false },
+	{ "S scan speed: and round to Default", "ok 7 3 up", "ok", "set161=0 shows=Default", 1, false },
 	{ "S message tone", "", "msg:9991234,Hi", "beep=2", 0, false },
 	// Settings > Signaling tones (the group before Advanced): six outputs, then a row per event that opens its steps
 	// (screen sig-chain). Start 1 is set100 (Hz) and set130 (ms), step 2 set101 and set131. A step: OK, the frequency,

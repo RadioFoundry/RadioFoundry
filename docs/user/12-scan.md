@@ -22,7 +22,7 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
 
 - The scan visits the zone's channels in order, from the one it started on. It skips empty positions and channels
   the codeplug marks to skip. FM, DMR, P25 and NXDN channels can be mixed. P25 trunked channels are skipped.
-- On each channel it listens for 150 ms. An FM channel stops the scan when the squelch opens (with the channel's tone,
+- On each channel it listens for 150 ms, or less at a faster [scan speed](#scan-speed). An FM channel stops the scan when the squelch opens (with the channel's tone,
   if it needs one). A DMR, P25 or NXDN channel stops it when the radio plays a call. On a signal it listens up to
   1.5 s for a call it would play.
 - Turn on [digital monitor](09-dmr.md) before you start the scan to stop on a call to any talkgroup, not only
@@ -30,6 +30,24 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
   **Monitor** on a DMR channel during the scan turns it off or on for the rest of the scan.
 - On a signal the scan holds. It moves on 2 s after the signal ends, and stays if the signal comes back.
 - Holding **Monitor** pauses the scan.
+
+### Scan speed
+
+**Settings > Talk & listen > Scan speed** sets how long the scan listens on each channel.
+
+**The fastest speed that works varies by radio and by mode (FM or DMR).** One radio may scan FM reliably at Turbo
+while another, or the same radio on DMR channels, needs Fast or Medium. Find what works for your radio and your
+channels: scan a zone with a channel you know is active, and step down a speed if the scan passes it by.
+
+| Speed | Each empty channel (FM / DMR) | Notes |
+|---|---|---|
+| Default | 150 ms / 150 ms | |
+| Medium | 112 ms / 112 ms | |
+| Fast | 75 ms / 75 ms | |
+| Turbo | 25 ms / 50 ms | The fastest. Not every radio or mode keeps up |
+
+At every speed the scan still waits long enough on a signal to check an FM tone or find a DMR call. Dual watch is not
+affected.
 
 ## While scanning
 

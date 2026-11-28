@@ -3803,6 +3803,21 @@ msgid "Dual-path RX"
 msgstr "RX doppia via"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SCAN_MEDIUM"
+msgid "Medium"
+msgstr "Media"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SCAN_FAST"
+msgid "Fast"
+msgstr "Veloce"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SCAN_TURBO"
+msgid "Turbo"
+msgstr "Turbo"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_KEY_TYPE_8_BIT"
 msgid "{8-bit (1-255)|8-bit}"
 msgstr "{8 bit (1-255)|8 bit}"
@@ -4046,6 +4061,11 @@ msgstr "Ricezione SFR"
 msgctxt "SET_LABEL_SFR_CW_ID"
 msgid "SFR CW ID"
 msgstr "ID CW SFR"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_SPEED"
+msgid "Scan speed"
+msgstr "Velocità scansione"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"

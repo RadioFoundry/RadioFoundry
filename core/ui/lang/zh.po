@@ -3805,6 +3805,21 @@ msgid "Dual-path RX"
 msgstr "双路接收"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SCAN_MEDIUM"
+msgid "Medium"
+msgstr "中速"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SCAN_FAST"
+msgid "Fast"
+msgstr "快速"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SCAN_TURBO"
+msgid "Turbo"
+msgstr "最快"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_KEY_TYPE_8_BIT"
 msgid "{8-bit (1-255)|8-bit}"
 msgstr "{8 位 (1-255)|8 位}"
@@ -4048,6 +4063,11 @@ msgstr "单频中继接收"
 msgctxt "SET_LABEL_SFR_CW_ID"
 msgid "SFR CW ID"
 msgstr "单频中继 CW ID"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_SPEED"
+msgid "Scan speed"
+msgstr "扫描速度"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"

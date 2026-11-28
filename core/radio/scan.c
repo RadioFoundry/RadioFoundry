@@ -28,6 +28,9 @@ void scan_begin(scan_t *s, uint8_t kind, const scan_cfg_t *cfg, uint32_t now_ms)
 	s->sweep_pos = origin_pos;
 	s->kind = kind;
 	s->cfg = *cfg;
+	if (s->cfg.settle_ms == 0) {
+		s->cfg.settle_ms = SCAN_SETTLE_MS;
+	}
 	s->tuned_ms = now_ms;
 	phase(s, SCAN_PH_LISTEN, now_ms);
 }
@@ -60,7 +63,7 @@ void scan_tuned(scan_t *s, uint32_t now_ms)
 
 void scan_level(scan_t *s, uint32_t now_ms, int16_t dbm)
 {
-	if (now_ms - s->tuned_ms < SCAN_SETTLE_MS) {
+	if (now_ms - s->tuned_ms < s->cfg.settle_ms) {
 		return;
 	}
 	if (!s->stop_min_ok || dbm < s->stop_min_dbm) {
@@ -118,7 +121,7 @@ scan_act_t scan_poll(scan_t *s, uint32_t now_ms, bool active, bool carrier, bool
 	}
 	uint32_t since_tune = now_ms - s->tuned_ms;
 	uint32_t in_phase = now_ms - s->phase_ms;
-	if (since_tune < SCAN_SETTLE_MS) {
+	if (since_tune < s->cfg.settle_ms) {
 		return SCAN_ACT_NONE;
 	}
 	if (carrier || sync) {

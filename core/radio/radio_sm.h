@@ -98,6 +98,11 @@
 					// within a superframe of the modem's lock)
 #define RADIO_SCAN_DMR_SYNC_MS	1500	// DMR: such bursts heard, waiting for the call to play (a late entry takes its
 					// LC from the second complete superframe at worst: about 1.1 s from the retune)
+// The scan speed's least (scan_speed_apply): a DMR dwell of two polls, which a TDMA cycle (60 ms) can't hide from; a
+// tone probe long enough for a DCS match; a DMR probe long enough to find the channel's color code
+#define RADIO_SCAN_DMR_DWELL_MIN_MS	(2 * RADIO_POLL_MS)
+#define RADIO_SCAN_FM_PROBE_MIN_MS	250
+#define RADIO_SCAN_DMR_PROBE_MIN_MS	450
 #define RADIO_SCAN_DMR_CARRIER_MS 150	// DMR: a carrier this recent still counts (direct mode: 30 ms on air in 60)
 #define RADIO_SCAN_DMR_SYNC_AGE_MS 400	// DMR: bursts this recent are sync (a superframe and a slot)
 #define RADIO_SCAN_AIR_PROBE_MS	700	// P25, NXDN: a carrier, waiting for a call of the channel's NAC or RAN (the engine

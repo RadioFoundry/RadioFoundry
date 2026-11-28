@@ -6783,6 +6783,12 @@ static const int16_t v_sfrcwid[] = { 0, 1, 2, 3, 4 };	// radio_cwid_interval_ms 
 static const tr_id_t n_sfrcwid[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_5_MIN, "5 min"), TRN(VALUE_10_MIN, "10 min"),
 	TRN(VALUE_15_MIN, "15 min"), TRN(VALUE_30_MIN, "30 min") };
 #endif
+#if CONFIG_SCAN
+static const int16_t v_scan_speed[] = { RADIO_SCAN_SPEED_DEFAULT, RADIO_SCAN_SPEED_MEDIUM, RADIO_SCAN_SPEED_FAST,
+					RADIO_SCAN_SPEED_TURBO };
+static const tr_id_t n_scan_speed[] = { TRN(VALUE_DEFAULT, "Default"), TRN(SET_VALUE_SCAN_MEDIUM, "Medium"),
+					TRN(SET_VALUE_SCAN_FAST, "Fast"), TRN(SET_VALUE_SCAN_TURBO, "Turbo") };
+#endif
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
 static const int16_t v_ptype[] = { 0, 1, 2 };	// dmrPrivacyType_t
 // Basic privacy key types, named by key size with the key's range (set_range follows the type)
@@ -6897,6 +6903,11 @@ static const set_item_t s_talk[] = {
 #if CONFIG_SFR_CWID
 	LIST(TRN(SET_LABEL_SFR_CW_ID, "SFR CW ID"), "single frequency repeater morse callsign identify",
 		UI_SET_SFR_CWID, v_sfrcwid, n_sfrcwid),
+#endif
+#if CONFIG_SCAN
+	// Last, so the rows above keep their places
+	LIST(TRN(SET_LABEL_SCAN_SPEED, "Scan speed"), "dwell faster quicker turbo", UI_SET_SCAN_SPEED, v_scan_speed,
+		n_scan_speed),
 #endif
 };
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY

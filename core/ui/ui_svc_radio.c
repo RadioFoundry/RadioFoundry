@@ -511,6 +511,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		rs.sfr_cwid = (uint8_t)(v16 >= RADIO_CWID_CODES ? 0 : v16);
 		break;
 #endif
+#if CONFIG_SCAN
+	case UI_SET_SCAN_SPEED:		// the radio core clamps
+		rs.scan_speed = (uint8_t)v16;
+		break;
+#endif
 #if CONFIG_DMR_ROAMING
 	case UI_SET_ROAM_SURVEY:
 		rs.roam_survey = (uint8_t)(v16 > 2 ? 1 : v16);

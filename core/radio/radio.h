@@ -92,6 +92,7 @@ typedef struct {
 	uint16_t scan_dwell_ms;	// listen time per channel with nothing heard
 	bool scan_priority;	// zone scan: revisit the start channel between the others
 	bool scan_beep;		// a short beep when the scan stops on a signal
+	uint8_t scan_speed;	// RADIO_SCAN_SPEED_*
 	uint16_t dual_delay_ms;	// dual watch on one receiver: after a signal ends, stay on its channel this long (the
 				// reply), looking at the other one in between
 	// Beeps (CONFIG_BEEP)
@@ -143,6 +144,13 @@ typedef struct {
 #define RADIO_BCAST_STEP_100		1u
 
 #define RADIO_REPLY_CODEPLUG	0xFFu	// radio_settings_t.reply_s: the codeplug's hang times (else the stack's 10 s)
+// radio_settings_t.scan_speed (radio-features.md 2): shorter listens per stop and waits for a tone or a call on a
+// carrier, each above what detection needs. Four steps in two bits, for users to find what their radio allows
+#define RADIO_SCAN_SPEED_DEFAULT	0
+#define RADIO_SCAN_SPEED_MEDIUM		1	// 75% of the default's times
+#define RADIO_SCAN_SPEED_FAST		2	// 50%, and a settle of one poll
+#define RADIO_SCAN_SPEED_TURBO		3	// a sixth: an empty FM channel one poll
+#define RADIO_SCAN_SPEED_COUNT		4
 // radio_settings_t.dual_delay_ms: the default and the most. In the wait the receiver looks at the other channel for a
 // scan dwell after each dwell back on the signal's
 #define RADIO_DUAL_DELAY_MS	1000u
@@ -506,6 +514,7 @@ typedef struct {
 	uint8_t scan_skipped;	// nuisance-deleted stops
 	uint16_t scan_probes;	// this scan: stops probed (a carrier at the end of the dwell)
 	uint16_t scan_synced;	// ... stops where sync was heard (DMR: bursts with the channel's color code)
+	uint16_t scan_steps;	// ... stops tuned (wraps), published with each one: the scan rate for the debug link
 	bool rx2;		// dual watch hears both channels at once: the second receiver has the one not selected
 	uint8_t dual_busy;	// dual watch on one receiver: bit i, channel i had a signal when the receiver last looked
 				// at it during the wait after a call on the other (shown, not played)

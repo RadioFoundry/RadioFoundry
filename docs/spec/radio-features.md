@@ -34,6 +34,7 @@ quick changes therefore never reads back a value from before its own last change
 | `scan_dwell_ms` | 150 | listen time per channel with nothing heard (at least 50) |
 | `scan_priority` | off | zone scan: the start channel again after every 2 others |
 | `scan_beep` | off | a short beep when the scan stops on a signal |
+| `scan_speed` | default | zone and VFO scan timing: default, medium, fast, turbo (`RADIO_SCAN_SPEED_*`, the table below; stored in `rs_flags` bits 6-7, 0 = default) |
 | `dual_delay_ms` | 1000 | dual watch on one receiver: its wait after a signal ends, in place of `scan_delay_ms` (0-10000; section 2.1) |
 | `beep_level` | 50 | 0 (silent) to 100: the loudest a beep gets (section 4) |
 | `key_beep` | on | `radio_req_beep(BEEP_KEY)` sounds |
@@ -69,7 +70,8 @@ tuned channel or frequency is the core view's as usual.
   screens, the keys) is in [dual-watch.md](../ux/dual-watch.md).
 - **Priority** (zone scan): the start channel again after every 2 others.
 
-Each stop: 50 ms settle (readings from the previous frequency are ignored), then `scan_dwell_ms` listening. A signal
+Each stop: 50 ms settle (readings from the previous frequency are ignored), then `scan_dwell_ms` listening (the scan
+speed below shortens both). A signal
 is "active" when FM squelch opens (with the RX tone if the channel needs one) or DMR plays a call (`dmr.state` rx).
 A carrier that isn't active yet earns a probe: 350 ms on FM channels that need a tone (CTCSS detection takes 100 to
 250 ms), 700 ms on DMR; other FM channels move on at once. On DMR a carrier is the noise reading at the squelch level
@@ -89,6 +91,27 @@ move on from one that doesn't ([p25.md](p25.md) 7.1). Digital monitor on when a 
 at every stop (`hear_all_latch` in the view), so a call to any talkgroup is played and holds the scan; the channel the
 scan ends on, by STOP, CANCEL or PTT, keeps it latched. Toggling it during the scan turns it on or off for the rest of
 the scan. Dual watch doesn't carry it. Empty channels still move on after the dwell.
+
+**Scan speed** (`scan_speed`, Settings > Talk & listen > Scan speed). The fastest scan that still finds signals
+varies by radio (how quickly its receiver settles and reads a signal after a retune) and by mode (an FM carrier reads
+at once; DMR is on air in bursts), so there is no one right answer and no speed is promised to work everywhere. Four steps in two spare bits of `rs_flags`, with no new storage, let each user try them on their own
+radio. Zone and VFO scans only; dual watch keeps the default, since its looks at the other channel are a dwell each.
+`scan_speed_apply` sets each stop's times (ms):
+
+| | Default | Medium | Fast | Turbo |
+|---|---|---|---|---|
+| Settle | 50 | 50 | 25 (one poll) | 25 |
+| Dwell, FM, P25, NXDN | `scan_dwell_ms` (150) | 75% (112) | 50% (75) | 17% (25: one poll) |
+| Dwell, DMR (at least 50: two polls, which a 60 ms TDMA cycle can't fall between) | 150 | 112 | 75 | 50 |
+| Probe, FM with a tone (at least 250: a DCS match) | 350 | 262 | 250 | 250 |
+| Probe, DMR (at least 450: the channel's color code) | 700 | 525 | 450 | 450 |
+| Probe, P25, NXDN | 700 | 700 | 700 | 700 |
+| Sync (a call of the channel's kind on: its time to play) | 1500 | 1500 | 1500 | 1500 |
+
+The floors keep the faster steps from leaving a channel before a tone or a call could be recognized. Below them the
+scan is faster but misses toned FM and DMR calls. A stop ends at the first poll (25 ms) past its time, so the
+time per empty channel is the dwell rounded up to a poll, plus the retune. The debug link's `scan.steps` (channel
+section) counts the stops, for measuring the rate.
 
 **A mixed frequency.** A zone may hold an FM channel and digital channels (DMR, P25, NXDN) on one receive frequency.
 A digital signal can open the FM squelch, and a scan that held the FM stop would sit through the call there and never
