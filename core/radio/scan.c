@@ -18,6 +18,9 @@ void scan_begin(scan_t *s, uint8_t kind, const scan_cfg_t *cfg, uint32_t now_ms)
 	uint16_t origin_pos = s->origin_pos;
 	uint32_t origin_hz = s->origin_hz, lo = s->lo_hz, hi = s->hi_hz;
 	bool origin_vfo = s->origin_vfo;
+#if CONFIG_SCAN_ALL_ZONES
+	uint16_t origin_zone = s->origin_zone;
+#endif
 	memset(s, 0, sizeof(*s));
 	// The caller sets the origin and the VFO range before scan_begin
 	s->origin_pos = origin_pos;
@@ -26,6 +29,11 @@ void scan_begin(scan_t *s, uint8_t kind, const scan_cfg_t *cfg, uint32_t now_ms)
 	s->lo_hz = lo;
 	s->hi_hz = hi;
 	s->sweep_pos = origin_pos;
+#if CONFIG_SCAN_ALL_ZONES
+	s->origin_zone = origin_zone;
+	s->zone_at = origin_zone;	// the sweep starts in the zone the radio is on
+	memset(s->skip_zpos, 0xFF, sizeof(s->skip_zpos));	// SCAN_ALL_SKIP_FREE, which memset(s, 0) is not
+#endif
 	s->kind = kind;
 	s->cfg = *cfg;
 	s->tuned_ms = now_ms;
@@ -39,6 +47,9 @@ void scan_end(scan_t *s)
 	s->skipped = 0;
 	memset(s->skip, 0, sizeof(s->skip));
 	memset(s->skip_hz, 0, sizeof(s->skip_hz));
+#if CONFIG_SCAN_ALL_ZONES
+	memset(s->skip_zpos, 0xFF, sizeof(s->skip_zpos));
+#endif
 }
 
 void scan_tuned(scan_t *s, uint32_t now_ms)
@@ -237,6 +248,59 @@ int scan_next_pos(scan_t *s, uint16_t count, scan_usable_fn usable, void *ctx)
 	}
 	return -1;
 }
+
+#if CONFIG_SCAN_ALL_ZONES
+
+_Static_assert(CODEPLUG_ZONES_MAX <= 0xFF && CODEPLUG_ZONE_MAX <= 0xFF,
+	       "SCAN_ALL_SKIP packs a zone index and a position into one 16-bit word");
+
+bool scan_zpos_skipped(const scan_t *s, uint16_t zone, uint16_t pos)
+{
+	if (pos > 0xFFu) {
+		return false;
+	}
+	uint16_t k = SCAN_ALL_SKIP(zone, pos);
+	for (uint8_t i = 0; i < SCAN_ALL_NUISANCE_MAX; i++) {
+		if (s->skip_zpos[i] == k) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool scan_nuisance_zpos(scan_t *s, uint16_t zone, uint16_t pos)
+{
+	if (pos > 0xFFu || scan_zpos_skipped(s, zone, pos)) {
+		return false;
+	}
+	for (uint8_t i = 0; i < SCAN_ALL_NUISANCE_MAX; i++) {
+		if (s->skip_zpos[i] == SCAN_ALL_SKIP_FREE) {
+			s->skip_zpos[i] = SCAN_ALL_SKIP(zone, pos);
+			s->skipped++;
+			return true;
+		}
+	}
+	return false;
+}
+
+void scan_enter_zone(scan_t *s, uint16_t z)
+{
+	s->zone_at = z;
+	s->sweep_pos = 0xFFFFu;		// + 1 is the zone's first position
+}
+
+int scan_next_in_zone(scan_t *s, uint16_t count, scan_usable_fn usable, void *ctx)
+{
+	for (uint16_t p = (uint16_t)(s->sweep_pos + 1u); p < count; p++) {
+		if (!scan_zpos_skipped(s, s->zone_at, p) && usable(p, ctx)) {
+			s->sweep_pos = p;
+			return (int)p;
+		}
+	}
+	return -1;
+}
+
+#endif
 
 static bool hz_skipped(const scan_t *s, uint32_t hz, uint32_t step)
 {

@@ -126,7 +126,7 @@ static bool keyrun_keyed(void)
 
 void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 {
-	static const char *const kinds[] = { "off", "zone", "vfo", "dual" };
+	static const char *const kinds[] = { "off", "zone", "vfo", "dual", "all" };	// scan_kind_t
 	static const char *const phases[] = { "listen", "probe", "hold", "resume", "paused" };
 	static const char *const batt[] = { "ok", "low", "critical" };
 	static const char *const resumes[] = { "time", "carrier", "stop" };
@@ -142,7 +142,7 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 	if (CONFIG_DMR && board.radio != NULL && board.radio->tx_drive != NULL) {
 		dl_text(t, "pa_keyrun.last=%u/%u\n", (unsigned)pa_keyrun_last_n, (unsigned)pa_keyrun_last_of);
 	}
-	dl_text(t, "scan=%s\nscan_phase=%s\nscan_skipped=%u\n", word(v->scan, kinds, 4), word(v->scan_phase, phases, 5),
+	dl_text(t, "scan=%s\nscan_phase=%s\nscan_skipped=%u\n", word(v->scan, kinds, 5), word(v->scan_phase, phases, 5),
 		v->scan_skipped);
 	dl_text(t, "scan_probes=%u\nscan_synced=%u\n", v->scan_probes, v->scan_synced);
 	// Dual watch: the two channels ("vfo", or zone index:position), the selected one and the one the receiver is on
@@ -275,6 +275,7 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 	case 17: s->rx_save_idle_s = v; break;
 	case 18: s->battery_off_s = v; break;
 	case 19: s->scan_beep = v != 0; break;
+	case 38: if (!CONFIG_SCAN_ALL_ZONES) return false; s->scan_all_zones = v != 0; break;
 	case 20: if (v > 30 && v != RADIO_REPLY_CODEPLUG) return false; s->reply_s = (uint8_t)v; break;
 	case 21: if ((int16_t)v < -125 || (int16_t)v > -60) return false; s->roam_rssi_dbm = (int8_t)(int16_t)v; break;
 	case 22: if (v < 1 || v > 30) return false; s->roam_hyst_db = (uint8_t)v; break;

@@ -443,6 +443,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	case UI_SET_SCAN_TONE:
 		rs.scan_beep = value != 0;
 		break;
+#if CONFIG_SCAN_ALL_ZONES
+	case UI_SET_SCAN_ALL_ZONES:
+		rs.scan_all_zones = value != 0;
+		break;
+#endif
 	case UI_SET_SIG_DMR ... UI_SET_SIG_STEP:	// a job in ui_svc_storage.c (the settings area's record), which sets them
 		return;
 	case UI_SET_VFO_STEP:		// 10 Hz units; 833 is the exact 8.33 kHz grid

@@ -1415,6 +1415,94 @@ static void set_resume_stop(radio_settings_t *s) { s->scan_resume = SCAN_RESUME_
 static void set_resume_carrier(radio_settings_t *s) { s->scan_resume = SCAN_RESUME_CARRIER; s->scan_priority = false; }
 static void set_priority(radio_settings_t *s) { s->scan_priority = true; }
 
+#if CONFIG_SCAN_ALL_ZONES
+static void set_all_zones(radio_settings_t *s) { s->scan_all_zones = true; }
+
+// A second zone, "Far zone": position 0 ch8 Far 445.900, position 1 ch5 Other 145.500 (zone 0 holds Other too, at
+// position 4: the same channel in two zones is two stops)
+static void two_zones(void)
+{
+	add(8, "Far", 445900000, RADIO_MODE_FM);
+	memset(&zone2, 0, sizeof(zone2));
+	strcpy(zone2.name, "Far zone");
+	zone2.count = 2;
+	zone2.channels[0] = 8;
+	zone2.channels[1] = 5;
+	nzones = 2;
+}
+
+// Scan all zones (CONFIG_SCAN_ALL_ZONES): the sweep finishes the zone it started in, then takes each zone after it in
+// turn and comes back round. The stop's zone is the radio's, so Home shows the channel in the zone it belongs to
+static void test_all_zones_scan(void)
+{
+	start();
+	two_zones();
+	// Off (the default): a channel scan is the current zone's, as before
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	req(RREQ_SCAN, RSCAN_CANCEL);	// back on position 0, so the sweep below starts there
+
+	settings(set_all_zones);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ALL && sm.view.zone_index == 0);
+	uint16_t zs[12], ps[12];
+	int n = 0;
+	zs[0] = sm.view.zone_index;
+	ps[0] = sm.view.zone_pos;
+	n = 1;
+	for (int i = 0; i < 1200 && n < 12; i++) {
+		run(25);
+		if (sm.view.zone_index != zs[n - 1] || sm.view.zone_pos != ps[n - 1]) {
+			zs[n] = sm.view.zone_index;
+			ps[n] = sm.view.zone_pos;
+			n++;
+		}
+	}
+	CHECK(n == 12);
+	// Zone 0's usable stops after the start (1, 4, 5, 6: 2 is scan skip and 3 an empty slot), then zone 1's two,
+	// then round to zone 0 from its first
+	static const uint16_t want_z[12] = { 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1 };
+	static const uint16_t want_p[12] = { 1, 4, 5, 6, 0, 1, 0, 1, 4, 5, 6, 0 };
+	for (int i = 0; i < 12; i++) {
+		CHECK(zs[i] == want_z[i] && ps[i] == want_p[i]);
+	}
+
+	// Nuisance delete names a zone and a position: skipping zone 1 position 0 leaves zone 0 position 0 in the sweep
+	for (int i = 0; i < 1200 && !(sm.view.zone_index == 1 && sm.view.zone_pos == 0); i++) {
+		run(25);
+	}
+	CHECK(sm.view.zone_index == 1 && sm.view.zone_pos == 0);
+	req(RREQ_SCAN, RSCAN_NUISANCE);
+	CHECK(sm.view.scan_skipped == 1);
+	bool saw_z0p0 = false, saw_z1p0 = false;
+	for (int i = 0; i < 1200; i++) {
+		run(25);
+		saw_z0p0 |= sm.view.zone_index == 0 && sm.view.zone_pos == 0;
+		saw_z1p0 |= sm.view.zone_index == 1 && sm.view.zone_pos == 0;
+	}
+	CHECK(saw_z0p0 && !saw_z1p0);
+
+	// CANCEL goes back to the channel the scan started on, in the zone it started in
+	for (int i = 0; i < 1200 && sm.view.zone_index == 0; i++) {
+		run(25);
+	}
+	CHECK(sm.view.zone_index != 0);	// the sweep left the zone it started in
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_index == 0 && sm.view.zone_pos == 0);
+
+	// One zone of one channel: nothing to go to, so the scan is refused, as a zone scan is. The zone is shrunk
+	// before the radio reads it (start() writes the fixture, so the change comes after it and the radio restarts)
+	start();
+	zone.count = 1;
+	nzones = 1;
+	radio_sm_init(&sm, now);
+	run(100);
+	settings(set_all_zones);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_OFF);
+}
+#endif
+
 static void test_vfo_scan(void)
 {
 	start();
@@ -4879,6 +4967,9 @@ int main(void)
 	test_beep_custom();
 	test_vibe_module();
 	test_zone_scan();
+#if CONFIG_SCAN_ALL_ZONES
+	test_all_zones_scan();
+#endif
 	test_scan_ptt_and_modes();
 	test_vfo_scan();
 	test_mixed_scan();

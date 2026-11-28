@@ -6898,6 +6898,10 @@ static const set_item_t s_talk[] = {
 	LIST(TRN(SET_LABEL_SFR_CW_ID, "SFR CW ID"), "single frequency repeater morse callsign identify",
 		UI_SET_SFR_CWID, v_sfrcwid, n_sfrcwid),
 #endif
+#if CONFIG_SCAN_ALL_ZONES
+	TOGGLE(TRN(SET_LABEL_SCAN_ALL_ZONES, "Scan all zones"), "scan every zone whole codeplug sweep",
+		UI_SET_SCAN_ALL_ZONES),
+#endif
 };
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
 static const set_item_t s_privacy[] = {
@@ -7517,6 +7521,10 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_SCAN_TONE:
 		return !CONFIG_BEEP ? TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build") : feats() & UI_FEAT_SCAN ?
 			NULL : TR(WHY_SCAN_NOT_IN_BUILD, "Scan: not in this build");
+#if CONFIG_SCAN_ALL_ZONES
+	case UI_SET_SCAN_ALL_ZONES:
+		return feats() & UI_FEAT_SCAN ? NULL : TR(WHY_SCAN_NOT_IN_BUILD, "Scan: not in this build");
+#endif
 	case UI_SET_EMERGENCY_TONE:
 		return !CONFIG_BEEP ? TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build") :
 			feats() & UI_FEAT_EMERGENCY ? NULL :
