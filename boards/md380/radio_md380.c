@@ -597,8 +597,17 @@ static void rf_dmr_counters(uint32_t *skipped, uint32_t *unarmed, uint32_t *rx_b
 static void dmr_tx_end(void);
 
 // The shared DMR glue's view of this board: the modem's interrupt lines are PC0-PC2
+// stm32_hrc_dmr_board_t.carrier: the noise detector (BUSY, raw / 16) reads about 100 on a quiet channel and 2-11
+// with any signal the chip can decode
+#define CARRIER_NOISE	40u
+static bool dmr_carrier(void)
+{
+	return (md380_adc_raw(MD380_ADC_BUSY) >> 4) < CARRIER_NOISE;
+}
+
 static const stm32_hrc_dmr_board_t dmr_board = {
 	.int_port = GPIOC,
+	.carrier = dmr_carrier,
 	.rf_switch = md380_rf_dmr_switch,
 	.rf_counters = rf_dmr_counters,
 	.tx_prepare = rf_dmr_prepare,

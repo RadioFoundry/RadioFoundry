@@ -359,15 +359,17 @@ frames checked at any bit offset); with it, the read at the tick after the call'
 
 The slot engine does this for chips with `rx_voice_read` (`hrc_chip_t`): a header, late entry or information report
 starts the decoder (0x22 = 0x27, bits 2-0 keeping the 0x11 block's 0x07), the voice port is read at every tick, the
-first read whose frames check (two of three C0 words with at most one error) locks the slot, and that slot's reads
-go to the stack as bursts A to F. A read that hasn't changed since the last tick, or has no frame that checks, is a
-lost burst; six in a row end the reception (0x22 = 0x17). The port is read at every tick, the other slot's too: a
-silent talker's bursts are the same bytes every time, so only a port that stopped moving is a lost burst. A read
-compared with this slot's last burst lost every burst of a silent call after the first ([gotchas 1.11](gotchas.md)).
-That the port moves at the other slot's tick on a direct channel with nothing on that slot comes from the on-air
-table above; if it doesn't, the same bytes stay lost bursts. The diagnostics line `tr c b same bad` counts receptions,
-bursts and lost reads by cause. The chip's voice class reports are ignored, and its 25 ms report delay doesn't count
-as out of step.
+first read whose frames check (two of three C0 words with at most one error) locks the slot, and that slot's reads go to
+the stack as bursts A to F. The port is read first, from the timeslot line at a priority above the system line: the chip
+holds a burst there for only about 1 ms after the tick, then overwrites the burst with bytes that don't check, and a
+system interrupt takes up to 1.15 ms ([gotchas 1.16](gotchas.md)). A read that hasn't changed since the last tick, or
+has no frame that checks, is a lost burst; six in a row end the reception (0x22 = 0x17). The port is read at every tick,
+the other slot's too: a silent talker's bursts are the same bytes every time, so only a port that stopped moving is a
+lost burst. A read compared with this slot's last burst lost every burst of a silent call after the first ([gotchas
+1.11](gotchas.md)). That the port moves at the other slot's tick on a direct channel with nothing on that slot comes
+from the on-air table above; if it doesn't, the same bytes stay lost bursts. The diagnostics line `tr c b same bad`
+counts receptions, bursts and lost reads by cause. The chip's voice class reports are ignored, and its 25 ms report
+delay doesn't count as out of step.
 
 So on this chip an empty `drx` trace shows only that no read was taken. It doesn't show that the chip went quiet.
 
@@ -677,9 +679,12 @@ On a UHF MD-380 on 2026-11-14 (440-468 MHz, no signal) RSSI read 1736 (shown as 
 signal read -71 dBm. The no-signal level isn't stable from one session to the next, so nothing should take this
 reading as an absolute level: the DMR scan counts it from the floor it measures ([gotchas](gotchas.md) 17.4).
 
-BUSY falls with a signal (larger = more noise). With the USB programming cable in the accessory jack the receiver
-doesn't detect a signal at all (RSSI stays near the no-signal level): read these values with the cable out (a log
-line read back afterwards), or by ear.
+BUSY falls with a signal (larger = more noise). Raw / 16 reads about 100 on a quiet channel and 2-11 with any DMR signal
+the HR_C5000 can decode, down to the weakest (about -93 dBm). The DMR engine reads BUSY as the channel's carrier
+(`stm32_hrc_dmr_board_t.carrier`, under 40): its sync hunt waits while the channel is quiet
+([modem-hrc6000.md](modem-hrc6000.md) 5.3). With the USB programming cable in the accessory jack the receiver doesn't
+detect a signal at all (RSSI stays near the no-signal level): read these values with the cable out (a log line read back
+afterwards), or by ear.
 
 Roaming reads this RSSI (the IF chain's level on an ADC) as the site signal ([dmr-roaming.md](dmr-roaming.md) section 3).
 
