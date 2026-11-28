@@ -687,8 +687,9 @@ still counts the reading from the floor it measures ([gotchas](gotchas.md) 17.4)
 | Steady carrier | 2 | 2-7 | 5-20 | 12-38 | 22-51 | 35-70 |
 | DMR bursts keyed one by one, lowest in each burst | 2-10 | 10-25 | 20-40 | 30-50 | 40-60 | 55-70 |
 
-On a quiet channel the reading stayed at 83 or above on every frequency from 401.5 to 479 MHz (400 readings each)
-except 420.000 MHz, the reference oscillator's 25th harmonic, where it reads 61-95. The HR_C5000 stops decoding at
+On a quiet channel the reading stayed at 78 or above from 401.5 to 479 MHz (400-1000 readings per frequency, the
+reference oscillator's other harmonics 403.2, 436.8, 453.6 and 470.4 MHz among them) except at 420.000 MHz, its 25th
+harmonic, where it reads 61-97 (under 64 in 0-2 % of the readings). The HR_C5000 stops decoding at
 about -101 dBm. The DMR engine reads BUSY under 64 as the channel's carrier (`stm32_hrc_dmr_board_t.carrier`;
 `radio_status_t.carrier` the same): its sync hunt waits while the channel is quiet
 ([modem-hrc6000.md](modem-hrc6000.md) 5.3).
