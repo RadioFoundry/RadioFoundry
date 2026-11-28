@@ -1494,11 +1494,13 @@ class DebugLink:
         self.radio(OP_YSF, args)
 
     def ysf_settings_update(self, **kw):
-        """ysf_settings with the DG-IDs in force (the ysf view section) changed only where kw says."""
+        """ysf_settings with the DG-IDs in force (the ysf view section) changed only where kw says. In force means
+        ysf.run.*, not the RAM ones (ysf.tx_dgid): the keypad, the Rooms page and a channel set the DG-IDs without op
+        44, and a bench switch alone (tone=off) reset them to the RAM's 0/0 (#999)."""
         v = self.view(["ysf"])
         if v.get("ysf.built") != "1":
             raise DebugLinkError("unavailable")
-        cur = {"tx_dgid": int(v["ysf.tx_dgid"]), "rx_dgid": int(v["ysf.rx_dgid"])}
+        cur = {"tx_dgid": int(v["ysf.run.tx_dgid"]), "rx_dgid": int(v["ysf.run.rx_dgid"])}
         cur.update(kw)
         self.ysf_settings(**cur)
 

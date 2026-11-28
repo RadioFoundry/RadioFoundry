@@ -58,3 +58,15 @@ def test_ysf_settings_sends_the_bench_byte():
     link.radio = lambda op, args=b"": sent.append((op, args))
     link.ysf_settings(1, 2, bench=7)
     assert sent == [(rfoundry_debug.OP_YSF, bytes([1, 2, 7]))]
+
+
+def test_ysf_bench_alone_keeps_the_dgids_in_force():
+    # The DG-IDs set from the keypad or the Rooms page are ysf.run.*; the RAM ones stay 0/0. A bench switch alone
+    # sent those 0/0 and moved the radio off its DG-ID (#999)
+    sent = []
+    link = rfoundry_debug.DebugLink.__new__(rfoundry_debug.DebugLink)
+    link.radio = lambda op, args=b"": sent.append((op, args))
+    link.view = lambda sections: {"ysf.built": "1", "ysf.tx_dgid": "0", "ysf.rx_dgid": "0",
+                                  "ysf.run.tx_dgid": "99", "ysf.run.rx_dgid": "0"}
+    link.ysf_settings_update(bench=2)
+    assert sent == [(rfoundry_debug.OP_YSF, bytes([99, 0, 2]))]
