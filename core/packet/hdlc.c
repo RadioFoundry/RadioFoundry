@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // HDLC framing (hdlc.h)
 #include <string.h>
-#include "aprs/hdlc.h"
+#include "packet/hdlc.h"
 
 void hdlc_enc_init(hdlc_enc_t *e, uint8_t *buf, size_t bytes)
 {

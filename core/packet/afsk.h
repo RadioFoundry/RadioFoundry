@@ -16,7 +16,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include "aprs/hdlc.h"
+#include "packet/hdlc.h"
 
 #define AFSK_BAUD		1200u
 #define AFSK_MARK_HZ		1200u

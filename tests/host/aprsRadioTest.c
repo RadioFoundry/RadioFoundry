@@ -14,10 +14,10 @@
 #include "aprs/aprs_host.h"
 #include "aprs/aprs_beacon.h"
 #include "aprs/aprs_fmt.h"
-#include "aprs/ax25.h"
-#include "aprs/hdlc.h"
-#include "aprs/kiss.h"
-#include "aprs/afsk.h"
+#include "packet/ax25.h"
+#include "packet/hdlc.h"
+#include "packet/kiss.h"
+#include "packet/afsk.h"
 #include "radio/tx_limit.h"
 #include "codeplug/codeplug_kv.h"	// the settings area fakes
 #include "fuzz.h"
@@ -992,7 +992,7 @@ static void test_kiss_aprs_mode_ui_only(void)
 #endif
 }
 
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 // ---- KISS packet mode (docs/spec/aprs.md 9.2) ----
 
 // An AX.25 frame from Q1TST-1 to Q1ABC: control, PID (when the control byte has one), info
@@ -2655,7 +2655,7 @@ int main(void)
 	test_tx_power_own();
 	test_host_kiss_nmea();
 	test_kiss_aprs_mode_ui_only();
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	test_packet_basics();
 	test_packet_no_burst_limit();
 	test_packet_txdelay();

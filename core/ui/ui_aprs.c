@@ -60,7 +60,7 @@ static const uint8_t rows[] = {
 #if CONFIG_APRS_RX
 	AP_MUTE,	// after Stations heard: the rows above keep their digits
 #endif
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	AP_KISS_MODE,	// APRS or Packet (aprs.md 9.2); here so the rows above keep their digits
 #endif
 #if CONFIG_APRS_AFSK

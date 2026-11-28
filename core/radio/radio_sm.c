@@ -87,7 +87,7 @@ static void cw_cancel(radio_sm_t *sm);
 #endif
 #include "radio/radio_bands.h"	// the listen bands, never DMR
 #if CONFIG_APRS_AFSK
-#include "aprs/afsk.h"			// AFSK_BAUD, the tones
+#include "packet/afsk.h"			// AFSK_BAUD, the tones
 #endif
 #if CONFIG_POSITION
 #include "position/position.h"		// our position for DMR GPS Info and LRRP (docs/spec/position.md)

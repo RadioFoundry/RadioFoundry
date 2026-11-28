@@ -8,8 +8,8 @@
 #if CONFIG_APRS_AFSK
 #include <string.h>
 #include "aprs/aprs_int.h"
-#include "aprs/hdlc.h"
-#include "aprs/kiss.h"
+#include "packet/hdlc.h"
+#include "packet/kiss.h"
 #include "board.h"
 #if CONFIG_APRS_RX
 #include "usbaudio/audio_mux.h"
@@ -36,7 +36,7 @@ static uint8_t rf_block(void);
 // KISS packet mode (aprs.md 9.2): the KISS TNC on, set to Packet, in a build with it
 static inline bool packet_on(void)
 {
-	return CONFIG_APRS_PACKET && aprs_s.cfg.kiss && aprs_s.cfg.packet;
+	return CONFIG_PACKET_TNC && aprs_s.cfg.kiss && aprs_s.cfg.packet;
 }
 
 // --- Configuration ---
@@ -353,7 +353,7 @@ static uint8_t rf_block(void)
 	return APRS_OK;
 }
 
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 // Why the host's frames can't go on the selected channel (aprs.md 9.2; lock held)
 static uint8_t packet_block(const aprs_radio_t *r)
 {
@@ -427,7 +427,7 @@ static void packet_drop_stale(uint32_t now_ms)
 
 void aprs_host_kiss_param(uint8_t cmd, uint8_t value)
 {
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	LOCK();
 	if (packet_on()) {
 		switch (cmd) {
@@ -478,7 +478,7 @@ static bool queue_frame(uint8_t kind, const char *path, const char *info, size_t
 	}
 	q->kind = kind;
 	q->tries = 0;
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	q->queued_ms = aprs_s.now;
 #endif
 	aprs_s.qn++;
@@ -497,7 +497,7 @@ static bool queue_raw(uint8_t kind, const uint8_t *frame, size_t n)
 	q->len = (uint16_t)n;
 	q->kind = kind;
 	q->tries = 0;
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	q->queued_ms = aprs_s.now;
 #endif
 	aprs_changed();
@@ -660,7 +660,7 @@ void aprs_ax25_init(uint32_t now_ms)
 	aprs_s.host_tokens = HOST_BURST;
 	aprs_s.host_refill_ms = now_ms;
 	aprs_s.msg_seq = (uint16_t)(now_ms % 900u);
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	aprs_s.pk_block = APRS_NO_FREQ;	// until the first tick has seen the channel
 	packet_params_default();
 #endif
@@ -681,7 +681,7 @@ void aprs_ax25_poll(uint32_t now_ms)
 
 void aprs_ax25_tick(const aprs_radio_t *r, uint32_t now_ms)
 {
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	bool on = packet_on();
 	if (on != aprs_s.pk_on) {
 		aprs_s.pk_on = on;
@@ -737,7 +737,7 @@ void aprs_ax25_service(void)
 	// This half's view fields first: the returns below leave them set
 	aprs_s.v.freq_hz = aprs_cfg_freq(&aprs_s.cfg);
 	aprs_s.v.block = aprs_s.block;
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	aprs_s.v.packet = aprs_s.pk_on;
 	aprs_s.v.pk_block = aprs_s.pk_block;
 	aprs_s.v.pk_hz = aprs_s.ch_rx_hz;
@@ -1089,7 +1089,7 @@ void aprs_rx_release(void)
 // Where the receive path listens: the APRS frequency, or in packet mode the selected channel (aprs.md 9.2)
 static uint32_t listen_hz(void)
 {
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	if (aprs_s.pk_on) {
 		return aprs_s.ch_rx_hz;
 	}
@@ -1113,7 +1113,7 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 	const hal_afsk_t *h = board.afsk;
 	bool own = rx_by_board();
 	uint32_t hz = listen_hz();
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	if (aprs_s.pk_on) {
 		hz = r->rx_hz;		// the selected channel, also before the next tick has noted it
 	}
@@ -1193,7 +1193,7 @@ bool aprs_rx_listening(void)
 // held)
 static uint8_t queue_block(void)
 {
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	if (packet_on()) {
 		return aprs_s.pk_block;
 	}
@@ -1205,7 +1205,7 @@ bool aprs_rf_pending(void)
 {
 	LOCK();
 	bool p = aprs_s.qn > 0 && aprs_s.taken == 0 && queue_block() == APRS_OK && (int32_t)(aprs_s.now - aprs_s.rf_next_ms) >= 0;
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	p = p && !(packet_on() && aprs_s.duty_waiting && (int32_t)(aprs_s.now - aprs_s.duty_wait_ms) < 0);
 #endif
 	UNLOCK();
@@ -1223,7 +1223,7 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
 	// The preamble and the tail: APRS's settings, or in packet mode the host's TXDELAY and TXTAIL (aprs.md 9.2)
 	uint8_t txdelay = aprs_s.cfg.txdelay;
 	uint16_t tail = TAIL_FLAGS;
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	bool pk = packet_on();
 	if (pk) {
 		txdelay = aprs_s.kp_txdelay;
@@ -1269,7 +1269,7 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
 	job->packet = false;
 	job->persist = 0;
 	job->slot_ms = 0;
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	if (pk) {
 		// The duty cycle: a transmission that would pass it waits, checked again a second later
 		uint16_t ms = (uint16_t)((e.nbits * 1000u + AFSK_BAUD - 1u) / AFSK_BAUD);
@@ -1303,7 +1303,7 @@ void aprs_rf_done(aprs_rf_result_t r, uint32_t now_ms)
 {
 	LOCK();
 	aprs_s.now = now_ms;
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	if (aprs_s.job_ms != 0) {
 		// A packet job: keyed time counts toward the duty cycle; one that didn't go out is dropped, not tried again
 		// later (the host's own retries do that, aprs.md 9.2)
@@ -1554,7 +1554,7 @@ bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
 	bool ok = decoded && f.control == AX25_CONTROL_UI;
 	LOCK();
 	aprs_s.v.host_in++;
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	if (packet_on()) {
 		// Packet mode (aprs.md 9.2): any frame type, still from our callsign; the selected channel's checks; no burst
 		// limit (the duty cycle bounds the air time)

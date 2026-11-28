@@ -14,9 +14,9 @@
 #include "settings/settings.h"
 #include "aprs/aprs_igate.h"	// the digipeater modes are a setting
 #if CONFIG_APRS_AFSK
-#include "aprs/afsk.h"
+#include "packet/afsk.h"
 
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 // KISS packet mode (aprs.md 9.2): a host's window of frames waits; two frames of 256 bytes of information each, with no
 // digipeater, fit one transmission even fully stuffed after a 300 ms TXDELAY (6144 symbols, 5.1 s: under the radio
 // core's 6 s APRS_SEND_MAX_MS); a received 256-byte frame escaped is up to 547 bytes
@@ -37,13 +37,13 @@ typedef struct {
 	uint16_t len;
 	uint8_t kind;
 	uint8_t tries;
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	uint32_t queued_ms;	// packet mode: a host frame not on the air PACKET_STALE_MS later is dropped
 #endif
 	uint8_t data[AX25_FRAME_MAX];
 } qframe_t;
 
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 #define PACKET_STALE_MS		10000u		// aprs.md 9.2: the host's retry timer sends it again
 #define PACKET_DUTY_WINDOW_MS	60000u
 #define PACKET_DUTY_MS		30000u		// keyed time in any PACKET_DUTY_WINDOW_MS (open: #1199, aprs.md 14)
@@ -90,7 +90,7 @@ typedef struct {
 	uint32_t ident_ms;
 	uint32_t cp_serial;
 	char info[AX25_INFO_MAX + 1];	// scratch for information fields (under the lock)
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	// Packet mode (aprs.md 9.2): on (cfg.kiss && cfg.packet), the selected channel as the radio task last gave it,
 	// why the host's frames can't go, the host's KISS parameters (10 ms units, persistence 0-255), and the duty cycle:
 	// each transmission's start and keyed ms, and the time before which nothing more fits

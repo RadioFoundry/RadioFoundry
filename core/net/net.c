@@ -38,7 +38,7 @@ const radio_view_t *net_radio_view(void)
 
 #if CONFIG_NET_KISS || CONFIG_NET_APRSIS
 #include "aprs/aprs.h"
-#include "aprs/kiss.h"
+#include "packet/kiss.h"
 #if CONFIG_NET_APRSIS
 #include "net/aprsis.h"
 #else

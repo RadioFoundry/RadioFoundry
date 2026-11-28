@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include "aprs/ax25.h"
+#include "packet/ax25.h"
 
 #define HDLC_FLAG		0x7Eu
 #define HDLC_FRAME_MIN		(2u * AX25_ADDR_BYTES + 1u + 2u)	// two addresses, control, FCS (an S or U frame)

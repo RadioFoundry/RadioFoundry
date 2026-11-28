@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Bell 202 AFSK on PCM (afsk.h)
 #include <string.h>
-#include "aprs/afsk.h"
+#include "packet/afsk.h"
 
 // sin(2 pi i / 256) x 32767
 static const int16_t sine[256] = {

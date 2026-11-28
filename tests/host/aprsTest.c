@@ -13,10 +13,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
-#include "aprs/ax25.h"
-#include "aprs/hdlc.h"
-#include "aprs/afsk.h"
-#include "aprs/kiss.h"
+#include "packet/ax25.h"
+#include "packet/hdlc.h"
+#include "packet/afsk.h"
+#include "packet/kiss.h"
 #include "aprs/aprs_fmt.h"
 #include "position/nmea.h"
 #include "position/nmea_sky.h"

@@ -30,9 +30,9 @@
 #define ADV_BELOW_DIAG_N	0
 #endif
 
-// Tools > APRS: KISS mode (CONFIG_APRS_PACKET) is the row above SSID, so the flows that reach the rows above it with Up
+// Tools > APRS: KISS mode (CONFIG_PACKET_TNC) is the row above SSID, so the flows that reach the rows above it with Up
 // from the top (Up wraps to the last row) press Up once more
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 #define APRS_PK_UP		"up "
 #define APRS_PK_UP_N		1
 #else
@@ -1121,7 +1121,7 @@ static const flow_t flows[] = {
 	{ "G GPS grid page", "ok 6 2", "4", "shows=FN42li", 1, false },
 	{ "G GPS pages wrap", "ok 6 2", "up down", "shows=Status", 2, false },
 	{ "A KISS on USB", "ok 6 8", APRS_PK_UP "up up up up ok", "aprs_kiss=1", 5 + APRS_PK_UP_N, false },
-#if CONFIG_APRS_PACKET
+#if CONFIG_PACKET_TNC
 	// KISS mode (the row above SSID, aprs.md 9.2): a mode of the KISS TNC, so it waits for KISS on USB
 	{ "A KISS mode needs KISS on USB", "ok 6 8", "up up ok", "aprs_packet=0 toast=KISS_on_USB_is_off", 3, false },
 	{ "A KISS mode Packet", "ok 6 8 up up up up up ok", "down down down ok", "aprs_packet=1 shows=Packet shows=packet_on_145.050 hides=144.390", 4, false },

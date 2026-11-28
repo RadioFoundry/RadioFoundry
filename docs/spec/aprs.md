@@ -385,7 +385,7 @@ in the radio's own APRS-IS client (`CONFIG_NET_APRSIS`, `tcp-services.md` 7), wh
 
 ### 9.2 Packet mode
 
-With KISS mode set to Packet (`CONFIG_APRS_PACKET`, off by default in the setting), the host port is a plain KISS TNC
+With KISS mode set to Packet (`CONFIG_PACKET_TNC`, off by default in the setting), the host port is a plain KISS TNC
 for any AX.25 traffic on the selected channel: Winlink through PAT, a BBS or node, keyboard to keyboard, Linux
 `kissattach`, BPQ. The host runs the link layer (connected mode, windows, timers, retries); the radio moves frames
 between the host and the air and makes no link decisions of its own. APRS mode (9) stays the default and is
@@ -471,7 +471,7 @@ station's position is dropped at 24 h, `STATION_POS_MS`, so its age never wraps)
 `board.afsk`, Power, Path and SSID are dimmed, and so is Frequency unless the build receives APRS. SSID (the last
 row, so the rows above keep their digits): 0-15, OK steps up and wraps 15 to 0, a long OK steps down.
 
-With `CONFIG_APRS_PACKET`, **KISS mode** (APRS, Packet; 9.2) is the row above SSID, so the rows above it keep their
+With `CONFIG_PACKET_TNC`, **KISS mode** (APRS, Packet; 9.2) is the row above SSID, so the rows above it keep their
 digits; dimmed while KISS on USB is off, and OK then says "KISS on USB is off". In packet mode the body adds
 "Packet mode: APRS waits." and, when the host's frames can't go, the selected channel's reason (`pk_block`:
 not FM, not amateur, scanning). The gallery's `aprs_packet` shows it.

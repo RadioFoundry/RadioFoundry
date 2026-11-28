@@ -18,7 +18,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "config.h"
-#include "aprs/ax25.h"
+#include "packet/ax25.h"
 #include "position/position.h"
 
 // Destination: our registered tocall APRDF?, the sixth character the board's (board.toml aprs_tocall, passed in by the
@@ -76,7 +76,7 @@ typedef struct {
 	bool igate_tx;		// APRS-IS -> RF
 	uint8_t digi;		// aprs_digi_mode_t
 	bool mute;		// the speaker stays off on the APRS frequency in FM; decoding goes on, Monitor plays it
-	bool packet;		// KISS mode Packet (with kiss, CONFIG_APRS_PACKET; aprs.md 9.2): any frame on the selected channel
+	bool packet;		// KISS mode Packet (with kiss, CONFIG_PACKET_TNC; aprs.md 9.2): any frame on the selected channel
 } aprs_cfg_t;	// where our position comes from and its ambiguity: the position service's settings (position.h)
 
 void aprs_cfg_default(aprs_cfg_t *c);
@@ -127,7 +127,7 @@ typedef struct {
 	bool msg_pending;	// our message waiting for its ack / its next try
 	uint8_t msg_tries;
 	bool msg_acked;
-	bool packet;		// packet mode is on (aprs.md 9.2): KISS on with the Packet mode, CONFIG_APRS_PACKET
+	bool packet;		// packet mode is on (aprs.md 9.2): KISS on with the Packet mode, CONFIG_PACKET_TNC
 	uint8_t pk_block;	// aprs_block_t for the host's frames in packet mode (the selected channel)
 	uint32_t pk_hz;		// packet mode: the selected channel's frequency, where packets go (not the APRS frequency)
 	uint32_t duty_holds;	// packet transmissions held back by the duty cycle

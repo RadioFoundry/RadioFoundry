@@ -63,7 +63,7 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
 	c->dmr_udt = (f2 & SETTINGS_APRS2_DMR_UDT) != 0;
 	c->to_is = (f2 & SETTINGS_APRS2_TO_IS) != 0;
 	c->mute = (f2 & SETTINGS_APRS2_MUTE) != 0;
-	c->packet = CONFIG_APRS_PACKET && (f2 & SETTINGS_APRS2_PACKET) != 0;
+	c->packet = CONFIG_PACKET_TNC && (f2 & SETTINGS_APRS2_PACKET) != 0;
 	c->region = s->aprs_region < APRS_REGION_COUNT ? s->aprs_region : APRS_REGION_NA;
 	c->ssid = s->aprs_ssid <= 15 ? s->aprs_ssid : APRS_SSID_DEFAULT;
 	c->freq_hz = s->aprs_freq_hz;

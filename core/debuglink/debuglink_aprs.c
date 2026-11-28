@@ -57,7 +57,7 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
 		CONFIG_APRS_AFSK, CONFIG_APRS_DMR, CONFIG_APRS_RX, CONFIG_APRS_IGATE);
 	dl_text(t, "aprs.call=%s\naprs.block=%s\naprs.freq_hz=%u\n", v.call, word(v.block, blocks, 10),
 		(unsigned)v.freq_hz);
-	dl_text(t, "aprs.packet_built=%u\naprs.packet=%u\naprs.pk_block=%s\naprs.duty_holds=%u\n", CONFIG_APRS_PACKET, v.packet,
+	dl_text(t, "aprs.packet_built=%u\naprs.packet=%u\naprs.pk_block=%s\naprs.duty_holds=%u\n", CONFIG_PACKET_TNC, v.packet,
 		word(v.pk_block, blocks, 10), (unsigned)v.duty_holds);
 	dl_text(t, "aprs.pos_src=%s\naprs.pos_valid=%u\n", word(v.pos_src, srcs, 4), v.pos_valid);
 	if (v.pos_valid) {
@@ -157,7 +157,7 @@ static uint8_t set_field(uint8_t field, uint32_t val)
 	case DL_APRS_F_TO_IS: c.to_is = val != 0; break;
 	case DL_APRS_F_MUTE: c.mute = val != 0; break;
 	case DL_APRS_F_PACKET:
-		if (!CONFIG_APRS_PACKET) {
+		if (!CONFIG_PACKET_TNC) {
 			return DL_ST_BAD_ARG;
 		}
 		c.packet = val != 0;

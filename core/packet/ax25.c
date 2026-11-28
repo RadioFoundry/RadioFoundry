@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // AX.25 UI frames (ax25.h). Written from AX.25 2.2 (TAPR, 1998): 3.12 addresses, 4.3.3.6 UI frames, 3.8 FCS
 #include <string.h>
-#include "aprs/ax25.h"
+#include "packet/ax25.h"
 
 uint16_t ax25_fcs(const uint8_t *p, size_t n)
 {

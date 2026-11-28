@@ -8,7 +8,7 @@
 #include "position/nmea.h"
 #include "position/position.h"
 #if CONFIG_APRS_AFSK
-#include "aprs/kiss.h"
+#include "packet/kiss.h"
 #endif
 #if CONFIG_HOSTLINK
 #include "hostlink/hostlink.h"
