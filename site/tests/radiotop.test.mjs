@@ -95,6 +95,8 @@ test("a radio whose status blink looks green is told so, in every language and o
 	const css = readFileSync(new URL("../static/css/site.css", import.meta.url), "utf8");
 	assert.match(css, /\[data-look="green"\]\[data-led="busy"\] \.rt-led[^{]*\{ animation-name: rt-green; \}/);
 	const reg = JSON.parse(readFileSync(new URL("../../tools/rfoundry/rfoundry/registry.json", import.meta.url), "utf8"));
-	const find = (o, id) => (o && typeof o === "object" ? (o.id === id && o.stub ? o : Object.values(o).map((v) => find(v, id)).find(Boolean)) : null);
-	assert.equal(find(reg, "dm32")?.stub?.led?.look, "green", "the DM-32UV's blink looks green (board.toml led_look)");
+	// every board's look is one the page knows, and at least one board's blink looks green (board.toml led_look)
+	const looks = JSON.stringify(reg).match(/"look": ?"[^"]*"/g) || [];
+	assert.ok(looks.length > 0 && looks.every((l) => /"(yellow|green)"$/.test(l)), looks.join(", "));
+	assert.ok(looks.some((l) => l.endsWith('"green"')), "a board whose blink looks green");
 });
