@@ -1,0 +1,15 @@
+{
+ "format": 1,
+ "kind": "seed",
+ "board": "mduv380",
+ "source": "docs/testing/mduv380-bringup.md",
+ "date": "2026-11-28",
+ "note": "Before the first recorded run: community testers (docs/testing/mduv380-bringup.md)",
+ "features": {
+  "ysf": {
+   "result": "pass",
+   "commit": "376fab18",
+   "note": "community tester, RT3S and MD-UV390 Plus 10 W: DN direct, hotspot and reflector, Rooms"
+  }
+ }
+}

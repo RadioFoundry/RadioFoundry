@@ -78,6 +78,12 @@
    "result": "pass",
    "source": "docs/spec/hardware-dm1701.md",
    "note": "+-5 ppm moved DMR at 438.5 MHz +2155 / -2120 Hz (2175 expected)"
+  },
+  "ysf": {
+   "result": "pass",
+   "commit": "376fab18",
+   "source": "docs/testing/on-air-coverage.md",
+   "note": "community tester: DN direct, hotspot and reflector, Rooms"
   }
  }
 }

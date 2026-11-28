@@ -67,6 +67,22 @@ run; **none** = no automated test. Last run:
 | qdmr reads | `test_cps` | radio | |
 | qdmr writes | `test_cps::test_cps_write_dry_run`, `test_cps_write_restore` | radio | the dry run first; the write only with `--allow-codeplug-write` |
 
+## YSF, a community tester
+
+Not from `tests/hil`: a tester's checks of `CONFIG_YSF=y` builds on a DM-1701, reported on #999 (EA4IWR, 2026-11-27
+and 28). The radio ran from the VFO or a stored YSF channel, driven over the debug link.
+
+| Check | Firmware | Result |
+|---|---|---|
+| DN receive from a Yaesu mobile, direct | `8909438c`, `de2f8fb1` | 0 FICH and DCH failures; voice clear by ear |
+| DN transmit, 100 mW into a dummy load (RTL-SDR) | `de2f8fb1` | levels ±2683 / ±905 Hz, inner to outer 0.337; decoded by `tools/bench/ysftool.py` and by the Yaesu mobile |
+| Through an MMDVM hotspot and a reflector's parrot, TX DG-ID 99, RX 00 | `de2f8fb1` | the answer played, 0 bad or lost voice frames |
+| Rooms through a hotspot: Refresh, Disconnect, Connect by ID, Search with 42 matches over three pages | `376fab18` | all as the spec says |
+| `AIR_RX_ADAPT`: CPU, direct with no tone | `5e958614` | the receive path 26 % of the CPU during a call without the options, 38 % with them; no overruns or late audio |
+| `AIR_RX_ADAPT` through a hotspot that sends no tone | `376fab18` | failed: a false 199.5 Hz pick kept notched broke the receive; fixed after (air-interface.md 6.1), not yet re-run |
+
+Untested: a repeater with a CTCSS tone or DCS code, a Yaesu repeater, a QSO with another operator.
+
 ## Before this round
 
 | Feature | Before |

@@ -41,6 +41,18 @@ Nothing on this radio has run yet (Status above). A run needs a Chinese image an
 the status strip and the About page draw whole glyphs with no cropped rows, and that Home still draws without its zone
 line. Until then nothing claims a pass ([features.toml](../../tests/hil/features.toml)).
 
+## YSF, a community tester
+
+`CONFIG_YSF=y` builds at `de2f8fb1` and `376fab18`, without `AIR_RX_ADAPT`, reported on #999 (EA4IWR, 2026-11-27
+and 28):
+
+| Radio | Checks | Result |
+|---|---|---|
+| Retevis RT3S, 5 W | DN receive from a Yaesu mobile; transmit at 50 mW into a dummy load (RTL-SDR, `tools/bench/ysftool.py`); a stored channel through an MMDVM hotspot to a reflector's parrot; Rooms through a hotspot (Refresh, Disconnect, Connect by ID, Search over three pages) | all passed: 0 FICH and DCH failures, inner to outer 0.336, deviation 2-3 % under the DM-1701's |
+| TYT MD-UV390 Plus 10 W (`POWER=10w`) | through the same hotspot's parrot at 50 mW | 7 answers, 0 FICH, DCH or CSD failures |
+
+Untested: a repeater, `AIR_RX_ADAPT`.
+
 ## 0. Before anything
 
 1. Back up the radio: the codeplug with the stock CPS, then the whole SPI flash and the internal flash through the
