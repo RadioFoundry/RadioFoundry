@@ -604,11 +604,15 @@ static void rx_end(uint32_t now)
 	s.dirty = true;
 }
 
-// The call that faded a moment ago, back by late entry with its own LC: one call with a hole in it, not two (a
-// terminator did end it). Only the books: it plays as any late entry does
+// The call that faded or lost its sync a moment ago, back with its own LC (by late entry or its headers): one call
+// with a hole in it, not two (a terminator did end it). A call opened on a burst with no slot number (ts 0) is
+// resumed on either slot: a receiver resynchronizing at the start of a call (reports out of step) opened the call on
+// its first header, then the restart ended it and the next headers come numbered. Only the books: it plays as any
+// call does
 static bool rx_resuming(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, uint32_t now)
 {
-	return !elapsed(now, s.last_call_end_ms, s.call_end_seen, DMR_CALL_RESUME_MS) && b->ts == s.call_ts &&
+	return !elapsed(now, s.last_call_end_ms, s.call_end_seen, DMR_CALL_RESUME_MS) &&
+	       (b->ts == s.call_ts || s.call_ts == 0) &&
 	       memcmp(lc, s.call_lc, DMR_LC_BYTES) == 0 &&
 	       (!s.term_seen || elapsed(now, s.term_ms, true, DMR_CALL_RESUME_MS) ||
 		memcmp(lc, s.term_lc, DMR_LC_BYTES) != 0);
@@ -627,7 +631,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 
 	bool continuing = s.rx != RXC_NONE;
 	bool new_talker = !continuing || l.src != s.view.caller.src;
-	bool resumed = late && !continuing && rx_resuming(lc, b, now);
+	bool resumed = !continuing && rx_resuming(lc, b, now);
 
 	if (s.rx == RXC_PLAY) {
 		dual_flush();
