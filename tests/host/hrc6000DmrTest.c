@@ -1614,7 +1614,7 @@ static void test_rx_bs_direct_hunt_carrier(void)
 	carrier_tdma = false;
 
 	// A BS sender keyed per burst (a simplex hotspot, issue 910) after an MS call: the first dwell, in MS, misses its
-	// first header, and the short BS dwell after it hears the second or third. Straight to the direct mode for
+	// first header, and the short BS dwell after it hears the second. Straight to the direct mode for
 	// 780 ms, such a call lost its headers and a superframe on the bench (43 of 60 voice bursts)
 	for (uint32_t quiet = 250; quiet <= 3000u; quiet += 550u) {
 		carrier_tdma = false;

@@ -110,9 +110,11 @@
 #define HUNT_FIRST_US		60000u
 #define HUNT_STEADY_AFTER_US	80000u
 #define HUNT_STEADY_US		1560000u
-// A carrier with gaps whose first dwell, in MS, heard nothing: BS for this long, its second and third bursts, so a
-// BS sender keyed per burst (a simplex hotspot, issue 910) is heard from a header. Then the direct mode for HUNT_MS_US
-#define HUNT_OTHER_US		100000u
+// A carrier with gaps whose first dwell, in MS, heard nothing: BS for this long, its second burst, so a BS sender
+// keyed per burst (a simplex hotspot, issue 910) is heard from its second header. Then the direct mode for HUNT_MS_US.
+// A late entry (MS) loses its next voice A when that falls in this dwell: two bursts (100 ms) cost a portable's late
+// entries 6 % of their voice on the bench, one burst 2 %
+#define HUNT_OTHER_US		40000u
 // A carrier with gaps (a portable's, MS): the direct mode this long after the first dwell (or the BS one after it),
 // restarted on a burst on air: a late entry's next voice A comes within a superframe
 #define HUNT_MS_US		780000u
@@ -2476,7 +2478,7 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 	}
 	if (e->hunt_first && e->carrier_gaps && !e->hunt_steady && !e->hunt_bs) {
 		// A carrier with gaps, the first dwell in MS over: a BS sender keyed per burst after an MS call (a simplex
-		// hotspot) has its second or third header in the short BS dwell. Straight to the direct mode, such a call
+		// hotspot) has its second header in the short BS dwell. Straight to the direct mode, such a call
 		// lost its headers and a superframe (bench runs)
 		e->hunt_first = false;
 		e->hunt_other = true;
