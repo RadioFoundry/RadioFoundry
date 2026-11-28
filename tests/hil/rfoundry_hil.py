@@ -1724,8 +1724,8 @@ class SdrBench:
         if lead_ms:
             a += f" --lead-ms {int(lead_ms)} --lead carrier"
         bursts = (0 if late is not None else headers) + 6 * superframes + terminators
-        return self.transmit(a, freq, cc, expect_s=calls * (bursts * 0.06 + lead_ms / 1000) + (calls - 1) * gap_ms / 1000,
-                             background=background)
+        expect_s = calls * (bursts * 0.06 + lead_ms / 1000) + (calls - 1) * gap_ms / 1000
+        return self.transmit(a, freq, cc, expect_s=expect_s, background=background)
 
     def csbk(self, freq, cc, dst, opcode=None, fid=0, octet3=0, src=None, count=4, listen_after=0):
         """A preamble CSBK train, then optionally one CSBK (a bench_tx csbk job); listen_after: then listen that many

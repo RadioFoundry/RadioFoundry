@@ -106,7 +106,8 @@ def late_entry_bursts(late, superframes):
 def test_dmr_rx_sender_change(radio, sdr_bench, pytestconfig):
     """Calls from senders that alternate sync family and key-up shape, each after the other kind's call (a receiver
     that hears one sync family at a time has to find each call's family in time, modem-hrc6000.md 5.3): every call
-    seen once, with nearly all of its voice bursts from its start (or from its late entry's first full superframe)"""
+    seen once, with nearly all of its voice bursts from its start (a late entry: from its first full embedded LC,
+    less one superframe)"""
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
@@ -123,7 +124,8 @@ def test_dmr_rx_sender_change(radio, sdr_bench, pytestconfig):
             time.sleep(1.5)
             _, after = radio.counters()
             d = counter_deltas(before, after, keys)
-            want = late_entry_bursts(late, SENDER_SUPERFRAMES) if late else 6 * SENDER_SUPERFRAMES
+            # A late entry may also lose a superframe to the receiver's restart (gotchas.md 1.15)
+            want = late_entry_bursts(late, SENDER_SUPERFRAMES) - 6 if late else 6 * SENDER_SUPERFRAMES
             print(f"call {i} {family} lead {lead} late {late}: want {want}", d)
             if d["call.rx_calls"] != 1 or d["call.rx_voice_bursts"] < want - AIR_LOSS_MAX:
                 short.append((i, family, lead, late, want, d))
