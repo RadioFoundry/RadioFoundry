@@ -35,6 +35,7 @@ typedef struct {
 	// AT1141 LO: true = off for a transmission and restarted after (at1141_superhet_lo_restart); false = disabled at
 	// the end of its init and only gated (at1141_superhet_lo)
 	bool at1141_restart;
+	bool at1141_low;	// AT1141 LO: output level 0 after its init, not the driver's level 2
 	const fd6818sh_cfg_t *fd_cfg;	// the board's FD6818 main set (fd6818sh_set_cfg); NULL = the driver's
 } superhet_chips_cfg_t;
 
@@ -74,6 +75,14 @@ void superhet_chips_rx_inverted(superhet_chips_t *c, bool inverted);
 void superhet_chips_status(superhet_chips_t *c, uint16_t *r67, uint16_t *r65, uint16_t *r0c);
 // The sub-audio set by rx_tone heard (always for none): r0c on a BK4819, the board's line on an FD6818
 bool superhet_chips_tone_heard(const superhet_chips_t *c, uint16_t r0c, superhet_tone_t type);
+// The debug link's CHIP_REG for a board (board.chip_reg): chip 0 the main chip, chip 1 the LO, page 0 only, registers
+// 0x00-0x7F, 16 bits. False before both chips were set up, and for a write of the FD6818 family's page select (the
+// radio task's page 0 accesses would land on another page). A BK4819 is written through its driver, so its copies of
+// the enables, AF gain and GPIO words follow; another part straight on its bus. The next set-up overwrites the register.
+// Each frame is atomic (rfbus.h), so this runs beside the radio task
+bool superhet_chips_reg(superhet_chips_t *c, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
+// The main chip is an FD6818 or the 0x7813 part (the FD6818's main set)
+bool superhet_chips_main_is_fd6818(const superhet_chips_t *c);
 // The main chip's GPIO output word as last written (BK4819 0x33, FD6818 0x25), for a board's diagnostics
 uint16_t superhet_chips_main_gpio_word(const superhet_chips_t *c);
 

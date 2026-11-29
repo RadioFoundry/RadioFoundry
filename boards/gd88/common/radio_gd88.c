@@ -1069,25 +1069,10 @@ void gd88_a_tx_band(bool uhf)
 }
 #endif
 
-// The debug link's CHIP_REG (board.chip_reg): chip 0 is the main chip, chip 1 the LO, page 0 only, registers
-// 0x00-0x7F. A BK4819 through its driver, so its copies of the enables, AF gain and GPIO words follow a write; another
-// part on its bus, the driver's copies left as they are. The next set-up overwrites the register. A frame is atomic
-// (rfbus.h), so the radio task's frames and this one don't mix
+// The debug link's CHIP_REG (board.chip_reg)
 bool gd88_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
 {
-	if (chip > 1 || page != 0 || reg > 0x7Fu || (write && *val > 0xFFFFu) || !supported) {
-		return false;	// supported: both chips answered at the radio init
-	}
-	bool bk = chip == 0 ? main_is_bk4819() : rf.lo_kind == SUPERHET_CHIP_BK4819;
-	bk4819_t *dev = chip == 0 ? &rf.m.bk : &rf.lo_dev.bk;
-	rfbus_t *bus = chip == 0 ? &bus_main.bus : &bus_lo.bus;
-	if (write && bk) {
-		bk4819_write(dev, reg, (uint16_t)*val);
-	} else if (write) {
-		rfbus_write(bus, reg, (uint16_t)*val);
-	}
-	*val = rfbus_read(bus, reg);
-	return true;
+	return superhet_chips_reg(&rf, chip, page, reg, val, write);
 }
 
 const hal_radio_t gd88_radio = {

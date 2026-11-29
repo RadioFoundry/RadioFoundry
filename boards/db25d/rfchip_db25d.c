@@ -8,6 +8,7 @@
 #include "platform.h"
 #include "hal_time.h"
 #include "rf/rfbus/rfbus.h"
+#include "rf/fd6818/fd6818.h"
 #include "rf/superhet/superhet_chips.h"
 
 #define IF_HZ		51550000u
@@ -29,6 +30,7 @@ static bool css_line(void) { return hrc_pin_read(PIN_RF_CSS); }
 
 static const superhet_chips_cfg_t rf_cfg = {
 	.bus_main = &bus_main.bus, .bus_lo = &bus_lo.bus, .css_line = css_line, .at1141_restart = false,
+	.at1141_low = true,	// 0x26 = 0x7F40 on this radio's LO (hardware-db25d.md 4.8)
 };
 
 // ---- 3-wire bus: clock and data shared, one enable per chip ----
@@ -133,6 +135,18 @@ void db25d_main_af_gain(uint8_t gain) { rf.main.ops->af_gain(rf.main.chip, gain)
 void db25d_main_status(uint16_t *r67, uint16_t *r65, uint16_t *r0c)
 {
 	superhet_chips_status(&rf, r67, r65, r0c);
+}
+
+bool db25d_main_is_fd6818(void) { return superhet_chips_main_is_fd6818(&rf); }
+
+bool db25d_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
+{
+	return superhet_chips_reg(&rf, chip, page, reg, val, write);
+}
+
+uint16_t db25d_main_glitch(void)
+{
+	return rfbus_read(&bus_main.bus, FD6818_REG_GLITCH);
 }
 
 void db25d_main_tx_prepare(uint8_t type, uint16_t value, uint32_t hz, radio_bw_t bw)

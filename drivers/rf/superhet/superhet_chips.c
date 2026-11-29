@@ -70,6 +70,9 @@ static void init_lo(superhet_chips_t *c)
 	case SUPERHET_CHIP_AT1141:
 		at1141_attach(&c->lo_dev.at, c->cfg->bus_lo);
 		at1141_init(&c->lo_dev.at);
+		if (c->cfg->at1141_low) {
+			at1141_level(&c->lo_dev.at, 0);
+		}
 		if (c->cfg->at1141_restart) {
 			c->lo = (superhet_lo_t){ &at1141_superhet_lo_restart, &c->lo_dev.at };
 		} else {
@@ -172,6 +175,30 @@ bool superhet_chips_tone_heard(const superhet_chips_t *c, uint16_t r0c, superhet
 	}
 	// The FD6818 has no status bit for it: its GPIO0 carries the compare result to a pin
 	return c->cfg->css_line != NULL && c->cfg->css_line();
+}
+
+bool superhet_chips_reg(superhet_chips_t *c, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
+{
+	if (chip > 1 || page != 0 || reg > 0x7Fu || (write && *val > 0xFFFFu) || c->main.ops == NULL || c->lo.ops == NULL) {
+		return false;	// ops NULL: superhet_chips_init has not set both chips up
+	}
+	superhet_chip_t k = chip == 0 ? c->main_kind : c->lo_kind;
+	rfbus_t *bus = chip == 0 ? c->cfg->bus_main : c->cfg->bus_lo;
+	if (write && reg == REG_PAGE && (k == SUPERHET_CHIP_FD6818 || k == SUPERHET_CHIP_7813)) {
+		return false;
+	}
+	if (write && k == SUPERHET_CHIP_BK4819) {
+		bk4819_write(chip == 0 ? &c->m.bk : &c->lo_dev.bk, reg, (uint16_t)*val);
+	} else if (write) {
+		rfbus_write(bus, reg, (uint16_t)*val);
+	}
+	*val = rfbus_read(bus, reg);
+	return true;
+}
+
+bool superhet_chips_main_is_fd6818(const superhet_chips_t *c)
+{
+	return c->main_kind == SUPERHET_CHIP_FD6818 || c->main_kind == SUPERHET_CHIP_7813;
 }
 
 uint16_t superhet_chips_main_gpio_word(const superhet_chips_t *c)
