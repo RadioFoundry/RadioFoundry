@@ -17,16 +17,6 @@ const PREVIEW_SCREENS = [
 const PREVIEW_VARIANTS = [
 	["Dark", ""], ["Light", "__light"], ["High contrast", "__high_contrast"], ["Night (red)", "__night"],
 ];
-const PREVIEW_FRAME_OVERRIDES = {
-	dm32: {
-		image: "static/img/radio-preview.jpg",
-		geometry: {
-			aspect: 342 / 455,
-			screen_pct: { left: 25.7, top: 27.7, width: 48.5, height: 50.8 },
-		},
-	},
-};
-
 const FIELDS = [
 	["bg", "Screen background", "Main background behind menus and screens."],
 	["fg", "Primary text", "Main text, icons, and screen titles."],
@@ -448,7 +438,7 @@ async function renderRadioScreen() {
 
 function showRadioPreview(radio) {
 	activeRadio = radio;
-	const frame = PREVIEW_FRAME_OVERRIDES[radio.id];
+	const frame = radio.theme_preview;
 	const geometry = frame?.geometry || radio.frame_geometry;
 	activePreviewGeometry = geometry;
 	const screen = geometry.screen_pct;
@@ -494,7 +484,7 @@ async function loadRadioModels() {
 			option.title = `${radio.name} — ${radio.display}`;
 			return option;
 		}));
-		const initial = radioModels.find((radio) => radio.id === "dm32") || radioModels[0];
+		const initial = radioModels[0];
 		radioSelect.value = initial.id;
 		radioSelect.addEventListener("change", () => {
 			const selected = radioModels.find((radio) => radio.id === radioSelect.value);
@@ -801,7 +791,7 @@ function exportJson() {
 	try {
 		const themes = currentPack();
 		const doc = {
-			_spdx: "SPDX-License-Identifier: MIT",
+			_spdx: "MIT",
 			_copyright: "Copyright (c) 2026 The RadioFoundry Authors; Copyright (c) 2026 RadioFoundry Theme Pack contributors",
 			format: "rfoundry-theme-pack",
 			version: 1,

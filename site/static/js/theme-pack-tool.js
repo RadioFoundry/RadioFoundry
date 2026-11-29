@@ -2,14 +2,14 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 RadioFoundry Theme Pack contributors
 import {
-	Link, SerialStream, RFOUNDRY_USB, browserErrorKey, probe, serialApi, serialSupported,
+	Link, SerialStream, RFOUNDRY_USB, CABLES, browserErrorKey, probe, serialApi, serialSupported,
 } from "./flasher/link.js";
 import { page } from "./i18n.js";
 
 const { t } = page;
 const COMMAND = 0x29;
 const OP = Object.freeze({ INFO: 0, BEGIN: 1, DATA: 2, COMMIT: 3, REMOVE: 4 });
-const filters = [RFOUNDRY_USB, ...[0x0403, 0x1A86, 0x10C4, 0x067B].map((usbVendorId) => ({ usbVendorId }))];
+const filters = [RFOUNDRY_USB, ...CABLES];
 const fileInput = document.getElementById("theme-pack-file");
 const installButton = document.getElementById("theme-pack-install");
 const removeButton = document.getElementById("theme-pack-remove");

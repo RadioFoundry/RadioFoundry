@@ -254,6 +254,10 @@ BOARD_SCHEMA = {
     "codec": _req({"tool": _req(CODEC_TOOLS), "stock": _opt(STR_LIST), "profile": _opt(str), "sources": _opt(STR_LIST),
                    "installed": _opt(STR_LIST), "stock_version": _opt(str)}),
     "frame": _req({"shape": _req(str), "body": _req(str), "accent": _req(str), "lens": _req(RANGE)}),
+    # Optional site image and screen placement for the theme-builder preview; absent: the generated board frame.
+    "theme_preview": _opt({"image": _req(str), "geometry": _req({
+        "aspect": _req(float), "screen_pct": _req({"left": _req(float), "top": _req(float),
+                                                    "width": _req(float), "height": _req(float)})})}),
     # tests/hil: what the health checks expect (test_health.py), and the features built here but not working yet
     # (tools/bringup.py, which checks the feature ids; what the hardware lacks is config.mk's BOARD_UNSUPPORTED, code
     # not written for the radio its BOARD_NOT_WRITTEN). limits: a HIL pass limit this radio is held to instead of the
@@ -1595,6 +1599,7 @@ def site_view(boards, root=ROOT):
             "cpu": b.cpu, "display": hw["display"], "gallery": hw["gallery"], "docs": dict(d["docs"]), "flash": flash,
             "backup": dict(fl["backup"]), "frame": json.loads(json.dumps(d["frame"])), "codeplug": b.codeplug(),
             "looks": json.loads(json.dumps(d.get("looks", []))),
+            "theme_preview": json.loads(json.dumps(d["theme_preview"])) if "theme_preview" in d else None,
             "unsupported": dict(b.unsupported), "not_written": dict(b.not_written),
             "default_off": dict(b.default_off), "volts": b.volts,
             "clock": hw["clock"]["rtc"],

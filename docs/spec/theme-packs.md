@@ -62,8 +62,9 @@ board registry, write-protection checks, and overlap checks include the area. A 
 map documents an unused erase unit and `CONFIG_THEME_PACKS` is enabled. The generic code does not infer free space or
 name a radio.
 
-The DM-32UV map uses 0x71D000 only when `CONFIG_SATELLITE_TLE` is off; its satellite-TLE map occupies the same sector.
-Other boards/configurations keep the map entry empty unless their own memory map documents an unused erase unit.
+If a board maps theme packs and another feature to the same erase unit, disable the other feature in that build. The
+board's hardware documentation and the [feature matrix](../feature-matrix.md) describe the address and supported
+configurations. The generic code does not infer free space or name a radio.
 
 ## Settings
 

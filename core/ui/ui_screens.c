@@ -93,12 +93,12 @@ static void accent_apply(void)
 
 void ui_theme_set(uint8_t theme)
 {
-	if (!CONFIG_UI_COLOR || theme >= UI_THEME_COUNT ||
-	    (theme >= UI_THEME_PACK_BASE && (!CONFIG_THEME_PACKS || theme - UI_THEME_PACK_BASE >= ui_theme_pack_count())))
+	if (!CONFIG_UI_COLOR || theme >= UI_THEME_COUNT)
 		theme = UI_THEME_DARK;	// without color settings: the dark theme only
 	ui_theme = theme;
 	if (gfx_bpp() == 1)
 		return;		// ink on paper whatever the theme
+#if CONFIG_THEME_PACKS
 	if (theme >= UI_THEME_PACK_BASE) {
 		char name[THEME_PACK_NAME_LEN];
 		uint16_t c[THEME_PACK_COLOR_COUNT];
@@ -114,6 +114,7 @@ void ui_theme_set(uint8_t theme)
 		accent_apply();
 		return;
 	}
+#endif
 	ui_col.pill_fg = RGB565(255, 255, 255);
 	ui_col.pill_dark_fg = RGB565(0, 0, 0);
 	if (theme == UI_THEME_NIGHT) {

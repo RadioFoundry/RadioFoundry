@@ -168,6 +168,7 @@ class Site:
 			r["image"] = "static/img/radios/%s.svg" % b["id"]
 			r["frame_image"] = "static/img/radios/%s-frame.svg" % b["id"]
 			r["frame_geometry"] = b["frame_geometry"]
+			r["theme_preview"] = b.get("theme_preview")
 			radios.append(r)
 		planned = [{"radio": p["radio"], "support": p["support"], "status": p["status"], "pr": p["pr"],
 			    "hardware_needed": p["hardware_needed"]} for p in self.planned]

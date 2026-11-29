@@ -10,13 +10,11 @@ codeplug, and installing one does not flash firmware.
 
 ## First-time setup
 
-Theme-pack support is optional. The current flash map supports it on the DM-32UV. The firmware build must enable
-`CONFIG_THEME_PACKS`. On this radio, the pack uses data-flash sector `0x71D000`, which overlaps the satellite TLE
-storage area, so build with TLE storage disabled:
-
-```sh
-make BOARD=dm32 CONFIG_THEME_PACKS=y CONFIG_SATELLITE_TLE=n
-```
+Theme-pack support is optional. Use a board listed as supporting theme packs in the
+[feature matrix](../feature-matrix.md#whole-images), and enable `CONFIG_THEME_PACKS` in its build. Check the board's
+hardware documentation for the mapped flash sector. If another feature shares that sector, disable that feature as
+the board's build instructions require. Add `CONFIG_THEME_PACKS=y` to that board's normal build command, along with any
+required option documented for the board.
 
 Install that firmware first. The feature is off in the normal build, and the theme uploader will report that a radio
 is unsupported if its running firmware does not expose theme-pack support.
@@ -29,7 +27,7 @@ is unsupported if its running firmware does not expose theme-pack support.
    around a screen captured from the firmware UI simulator at the model's display geometry. You can switch among the
    DMR home screen, simpler home screen, Display settings, group-call receive screen, and transmit screen when that
    view is available for the model. Color screens apply your edited palette to the captured UI; monochrome screens
-   show their actual grayscale output. The RT10 has no display, so it is not listed.
+   show their actual grayscale output. Models without displays are omitted.
 3. Choose one of the four stock palettes or create your own by editing the color fields. The starter library contains
    only the themes in RadioFoundry source: Dark, Light, High contrast, and Night (red). Your saved themes are kept in
    this browser.
