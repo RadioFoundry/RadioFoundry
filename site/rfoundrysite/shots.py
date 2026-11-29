@@ -106,7 +106,11 @@ def upscale(png, k):
 		rows = [bytes((r[x // per] >> (8 - depth * (x % per + 1))) & mask for x in range(w)) for r in rows]
 	out = []
 	for r in rows:
-		big = b"".join(r[x:x + bpp] * k for x in range(0, w * bpp, bpp))
+		# one slice copy per column and channel offset: no Python step per pixel
+		big = bytearray(w * bpp * k)
+		for j in range(k):
+			for c in range(bpp):
+				big[j * bpp + c::k * bpp] = r[c:w * bpp:bpp]
 		# the row's first copy unfiltered, the others filter Up: all zeros, next to nothing compressed
 		out.append(b"\0" + big + (b"\2" + bytes(len(big))) * (k - 1))
 	head = struct.pack(">IIBBBBB", w * k, h * k, 8, ctype, 0, 0, 0)

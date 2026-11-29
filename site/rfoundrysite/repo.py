@@ -4,6 +4,7 @@
 switches, variants, the UI gallery, the flash layouts rfoundry uses. Nothing here is hand-copied into the site; when
 a source changes, the next build shows it (docs/dev/website.md "Sources").
 """
+import concurrent.futures
 import glob
 import json
 import os
@@ -227,6 +228,11 @@ def boards(feature_names, variant_ids):
 	"""The registry's boards with their status badge and the resolved switches per variant, and the survey's radios
 	without a board."""
 	out, reg = [], registry("site")
+	# the make queries take most of the load: all of them run side by side, each its own process
+	with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+		required = {r["id"]: pool.submit(make, r["id"], "print-required") for r in reg["boards"]}
+		configs = {(r["id"], v): pool.submit(make, r["id"], "print-config", None if v == "full" else v)
+			   for r in reg["boards"] for v in variant_ids}
 	for r in reg["boards"]:
 		bid = r["id"]
 		r["status"] = LEVEL_STATUS[r["level"]]
@@ -240,10 +246,10 @@ def boards(feature_names, variant_ids):
 		# the hardware can, the board's code doesn't yet (config.mk BOARD_NOT_WRITTEN): never shown as unavailable
 		r["not_written_reasons"] = r["not_written"]
 		r["not_written"] = list(r["not_written"])
-		r["required"] = make(bid, "print-required").split()
+		r["required"] = required[bid].result().split()
 		r["config"] = {}
 		for v in variant_ids:
-			cfg = dict(l.split("=", 1) for l in make(bid, "print-config", None if v == "full" else v).split())
+			cfg = dict(l.split("=", 1) for l in configs[bid, v].result().split())
 			unknown = set(cfg) - set(feature_names)
 			if unknown:
 				raise SourceError("make print-config for %s lists unknown switches %s" % (bid, sorted(unknown)))
