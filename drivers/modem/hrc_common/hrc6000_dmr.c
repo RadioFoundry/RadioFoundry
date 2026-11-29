@@ -108,13 +108,18 @@
 // superframe to a late entry's first voice A (with 780 ms, a late entry after a 0.6 s key-up lost two superframes,
 // and a 1.1 s key-up its headers)
 #define HUNT_FIRST_US		60000u
+// The first dwell in MS on a carrier with gaps: its first burst, then the switch to BS in the gap after that burst, not
+// on the next burst: the poll (10 ms) and the detector's lag made a switch on the burst too late for its sync, and a
+// per-burst BS call lost its second header (and with it the call's start) in 1 of 6 runs
+#define HUNT_FIRST_MS_US	40000u
 #define HUNT_STEADY_AFTER_US	80000u
 #define HUNT_STEADY_US		1560000u
-// A carrier with gaps whose first dwell, in MS, heard nothing: BS for this long, its second burst, so a BS sender
-// keyed per burst (a simplex hotspot, issue 910) is heard from its second header. Then the direct mode for HUNT_MS_US.
-// A late entry (MS) loses its next voice A when that falls in this dwell: two bursts (100 ms) cost a portable's late
-// entries 6 % of their voice on the bench, one burst 2 %
-#define HUNT_OTHER_US		40000u
+// A carrier with gaps whose first dwell, in MS, heard nothing: BS from the gap after its first burst for this long,
+// over its second burst, so a BS sender keyed per burst (a simplex hotspot, issue 910) is heard from its second header;
+// then the direct mode, restarted on the third burst, for HUNT_MS_US. A late entry (MS) loses its next voice A when
+// that falls in this dwell: up to the fourth burst cost a portable's late entries 6 % of their voice on the bench, up
+// to the third 2 %
+#define HUNT_OTHER_US		60000u
 // A carrier with gaps (a portable's, MS): the direct mode this long after the first dwell (or the BS one after it),
 // restarted on a burst on air: a late entry's next voice A comes within a superframe
 #define HUNT_MS_US		780000u
@@ -2469,14 +2474,15 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 	}
 	// A carrier seen steady first stays a steady sender's when gaps come later (a hotspot keying per burst after its
 	// key-up): the long dwell in its family
+	bool to_other = e->hunt_first && e->carrier_gaps && !e->hunt_steady && !e->hunt_bs;
 	uint32_t dwell = e->hunt_ms ? HUNT_MS_US : e->hunt_other ? HUNT_OTHER_US :
 			 e->hunt_first && e->hunt_steady ? HUNT_STEADY_US : !e->hunt_first ? HUNT_US :
-			 e->carrier_gaps ? HUNT_FIRST_US : HUNT_STEADY_US;
-	if ((uint32_t)(t - e->t_hunt) < dwell || (e->carrier_gaps && !on)) {
+			 to_other ? HUNT_FIRST_MS_US : e->carrier_gaps ? HUNT_FIRST_US : HUNT_STEADY_US;
+	if ((uint32_t)(t - e->t_hunt) < dwell || (e->carrier_gaps && !on && !to_other)) {
 		// With gaps, the switch waits for a burst on air: the restart it makes finds no MS voice sync in a gap
 		return;
 	}
-	if (e->hunt_first && e->carrier_gaps && !e->hunt_steady && !e->hunt_bs) {
+	if (to_other) {
 		// A carrier with gaps, the first dwell in MS over: a BS sender keyed per burst after an MS call (a simplex
 		// hotspot) has its second header in the short BS dwell. Straight to the direct mode, such a call
 		// lost its headers and a superframe (bench runs)
