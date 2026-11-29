@@ -8814,6 +8814,7 @@ static void hunt_publish(radio_sm_t *sm)
 	v->hunt_ref = h->ref;
 	v->hunt_lo = h->lo;
 	v->hunt_zeroed = h->zeroed;
+	v->hunt_reading = h->have;
 	v->hunt_strength = hunt_strength(h);
 	v->hunt_step = sm->hunt_step;
 	v->hunt_offset_khz = v->hunt_att == HUNT_ATT_OFFSET ?

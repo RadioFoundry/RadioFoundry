@@ -29,6 +29,9 @@
 //                       zone z cut to n channels
 //   zonejob:<z>         another task (an import) deletes zone z (0-based) through the zone storage job
 //   fmrx / fmrxend      an FM signal opens / closes the squelch
+//   huntrssi:<dbm>[,<n>]  fox hunt (running): n readings (default 40, 1 s) of dbm, 25 ms apart, through the meter
+//   huntdetune          the fox hunt's attenuator detunes, as on a radio without a gain cut (before it starts)
+//   huntdrop            the hunt's harmonic fell out of band (RX past bands turned off): back on the fox
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
 //                       (both not played); p25rxend ends it
 //   nxdnrx:<src>,<dst>[,e|p]    an NXDN call: e scrambled and muted, p scrambled and played
@@ -87,6 +90,9 @@
 #include "ui/ui_app.h"
 #include "ui/ui_svc.h"
 #include "ui/ui_nav.h"
+#if CONFIG_FOX_HUNT
+#include "radio/radio_hunt.h"
+#endif
 #include "input/input.h"
 #include "hostlink/hostlink.h"
 #include "hotspot/hotspot.h"
@@ -2016,6 +2022,106 @@ bool ui_svc_scan(bool on)
 	changed();
 	return true;
 }
+#if CONFIG_FOX_HUNT
+// The fox hunt as the radio core runs it (radio_sm.c): the meter is the real one, fed by huntrssi; the attenuator is a
+// gain cut that takes each step whole, or detunes after huntdetune
+static hunt_t sim_hunt;
+static uint32_t sim_hunt_ms;
+static bool sim_hunt_detune;
+
+// board_in_band on the simulator's writable board (it has no RX past bands to count)
+static bool sim_rx_ok(uint32_t hz)
+{
+	for (uint8_t i = 0; i < board.band_count; i++) {
+		if (hz >= board.bands[i].lo_hz && hz <= board.bands[i].hi_hz)
+			return true;
+	}
+	return false;
+}
+
+static void hunt_view(void)
+{
+	view.hunt_level = sim_hunt.level;
+	view.hunt_peak = sim_hunt.peak;
+	view.hunt_ref = sim_hunt.ref;
+	view.hunt_lo = sim_hunt.lo;
+	view.hunt_zeroed = sim_hunt.zeroed;
+	view.hunt_reading = sim_hunt.have;
+	view.hunt_strength = hunt_strength(&sim_hunt);
+	bool wide = view.ch.bw == RADIO_BW_25K;
+	view.hunt_cut_db = view.hunt_att == HUNT_ATT_GAIN ? hunt_gain_db(view.hunt_step) : 0;
+	view.hunt_offset_khz = view.hunt_att == HUNT_ATT_OFFSET ? (uint16_t)(hunt_offset_hz(view.hunt_step, wide) / 1000u) : 0;
+	view.hunt_rx_hz = hunt_rx_hz(view.ch.rx_hz, view.hunt_harm, view.hunt_offset_khz * 1000u);
+	changed();
+}
+
+bool ui_svc_hunt(uint8_t cmd, uint8_t value)
+{
+	if (cmd == RHUNT_ON) {
+		if (view.hunt)
+			return true;
+		if (view.ch.mode != RADIO_MODE_FM) {
+			view.hunt_why = RHUNT_WHY_NOT_FM;
+			changed();
+			return true;
+		}
+		hunt_reset(&sim_hunt);
+		view.hunt = true;
+		view.hunt_why = RHUNT_WHY_NONE;
+		view.hunt_att = sim_hunt_detune ? HUNT_ATT_OFFSET : HUNT_ATT_GAIN;
+		view.hunt_step = 0;
+		view.hunt_harm = 1;
+		uint8_t h[HUNT_HARM_MAX], n = hunt_harmonics(view.ch.rx_hz, sim_rx_ok, h);
+		view.hunt_harms = 0;
+		for (uint8_t i = 0; i < n; i++)
+			view.hunt_harms |= (uint8_t)(1u << h[i]);
+		view.hunt_audio = HUNT_AUDIO_TICKS;
+		view.hunt_listen = false;
+		hunt_view();
+		return true;
+	}
+	if (!view.hunt)
+		return true;
+	switch (cmd) {
+	case RHUNT_OFF:
+		view.hunt = false;
+		view.hunt_why = RHUNT_WHY_STOPPED;
+		break;
+	case RHUNT_STEP: {
+		uint8_t last = view.hunt_att == HUNT_ATT_GAIN ? HUNT_GAIN_STEPS - 1u : HUNT_OFFSET_STEPS - 1u;
+		view.hunt_step = value > last ? last : value;
+		break;
+	}
+	case RHUNT_HARM: {
+		uint8_t n = view.hunt_harm;
+		for (int k = 0; k < (int)HUNT_HARM_MAX; k++) {	// the next (or the one before) the radio can receive
+			n = value == RHUNT_HARM_PREV ? (uint8_t)(n <= 1 ? HUNT_HARM_MAX : n - 1u) :
+			    value == 0 ? (uint8_t)(n >= HUNT_HARM_MAX ? 1u : n + 1u) : value;
+			if ((view.hunt_harms >> n) & 1u)
+				break;
+			if (value != 0 && value != RHUNT_HARM_PREV) {
+				n = view.hunt_harm;	// a harmonic asked for by number that can't be received
+				break;
+			}
+		}
+		if (n != view.hunt_harm) {
+			view.hunt_harm = n;
+			hunt_reset(&sim_hunt);
+		}
+		break;
+	}
+	case RHUNT_AUDIO: view.hunt_audio = value < HUNT_AUDIO_COUNT ? value : HUNT_AUDIO_OFF; break;
+	case RHUNT_LISTEN: view.hunt_listen = value != 0; break;
+	case RHUNT_ZERO: hunt_zero(&sim_hunt, value != 0); break;
+	case RHUNT_PEAK: hunt_peak_reset(&sim_hunt); break;
+	default: break;
+	}
+	hunt_view();
+	return true;
+}
+
+uint8_t ui_svc_hunt_history(int8_t *out, uint8_t n) { return view.hunt ? hunt_history(&sim_hunt, out, n) : 0; }
+#endif
 // Roaming as the radio core does it, without sites to search: roam now "moves" at once
 bool ui_svc_roam(uint8_t cmd)
 {
@@ -2680,6 +2786,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #if CONFIG_DMR_AES
 	sim_aes_keys = false;
 #endif
+#if CONFIG_FOX_HUNT
+	hunt_reset(&sim_hunt);
+	sim_hunt_detune = false;
+#endif
 #if CONFIG_SATELLITE_TLE
 	sim_satellite_predicting = false;
 	sim_satellite_no_passes = false;
@@ -3097,6 +3207,16 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "pos_lon") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LON));
 	else if (strcmp(key, "pos_dmrgps") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_DMR_CALLS));
 	else if (strcmp(key, "aprs_kiss") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.kiss);
+#if CONFIG_FOX_HUNT
+	else if (strcmp(key, "hunt") == 0) snprintf(got, sizeof got, "%u", view.hunt);
+	else if (strcmp(key, "huntwhy") == 0) snprintf(got, sizeof got, "%u", view.hunt_why);	// radio_hunt_why_t
+	else if (strcmp(key, "huntstep") == 0) snprintf(got, sizeof got, "%u", view.hunt_step);
+	else if (strcmp(key, "huntharm") == 0) snprintf(got, sizeof got, "%u", view.hunt_harm);
+	else if (strcmp(key, "huntaudio") == 0) snprintf(got, sizeof got, "%u", view.hunt_audio);	// hunt_audio_t
+	else if (strcmp(key, "huntlisten") == 0) snprintf(got, sizeof got, "%u", view.hunt_listen);
+	else if (strcmp(key, "huntzero") == 0) snprintf(got, sizeof got, "%u", view.hunt_zeroed);
+	else if (strcmp(key, "huntpeak") == 0) snprintf(got, sizeof got, "%d", view.hunt_peak);
+#endif
 #if CONFIG_DMR_ROAMING
 	else if (strcmp(key, "roam") == 0) snprintf(got, sizeof got, "%u", view.roam.state);	// RROAM_STATE_*
 	else if (strcmp(key, "roamzone") == 0) snprintf(got, sizeof got, "%u", view.roam.zone_on);
@@ -3396,6 +3516,32 @@ static bool run_token(char *t, char *err, size_t len)
 			view.t3.poll_fails++;
 		}
 		serial++;
+		advance(100);
+		return true;
+	}
+#endif
+#if CONFIG_FOX_HUNT
+	if (strcmp(t, "huntrssi") == 0 && arg != NULL && view.hunt) {
+		int dbm = atoi(arg), n = 40;
+		const char *c = strchr(arg, ',');
+		if (c != NULL)
+			n = atoi(c + 1);
+		for (int i = 0; i < n; i++)
+			hunt_sample(&sim_hunt, (int16_t)dbm, sim_hunt_ms += 25);
+		view.rssi_dbm = (int16_t)dbm;
+		hunt_view();
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "huntdetune") == 0) {
+		sim_hunt_detune = true;
+		return true;
+	}
+	if (strcmp(t, "huntdrop") == 0 && view.hunt) {
+		view.hunt_harms = 1u << 1;
+		view.hunt_harm = 1;
+		view.hunt_harm_drops++;
+		hunt_view();
 		advance(100);
 		return true;
 	}

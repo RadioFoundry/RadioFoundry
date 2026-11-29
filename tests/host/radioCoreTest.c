@@ -4209,6 +4209,14 @@ bool radio_dtmf_ready(void) { return sm.view.dtmf_ready; }
 radio_state_t radio_get_state(void) { return (radio_state_t)sm.view.state; }
 input_inject_t input_inject_ptt(bool down, uint32_t max_ms) { (void)down; (void)max_ms; return INPUT_INJ_OK; }
 void radio_req_scan(uint8_t cmd) { req(RREQ_SCAN, cmd); }
+#if CONFIG_FOX_HUNT
+void radio_req_hunt(uint8_t cmd, uint8_t value)
+{
+	radio_req_t r = { RREQ_HUNT, cmd, value };
+	radio_sm_request(&sm, &r, now);
+}
+uint8_t radio_get_hunt_history(int8_t *out, uint8_t n) { return sm.view.hunt ? hunt_history(&sm.hunt, out, n) : 0; }
+#endif
 void radio_req_vfo_step_size(uint32_t hz) { req(RREQ_VFO_STEP_SIZE, (int32_t)hz); }
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 {
@@ -6380,7 +6388,9 @@ static void test_hunt(void)
 	// The 3rd harmonic: three times the frequency, the wide filter, no sub-audio tone; the meter starts over
 	hunt_req(RHUNT_HARM, 0);
 	CHECK(sm.view.hunt_harm == 3 && hw.rx_hz == 439560000 && hw.rx_bw == RADIO_BW_25K && hw.rx_tone.type == TONE_NONE);
-	CHECK(sm.view.hunt_rx_hz == 439560000);
+	CHECK(sm.view.hunt_rx_hz == 439560000 && !sm.view.hunt_reading);	// the meter starts over there
+	poll_for(25);
+	CHECK(sm.view.hunt_reading);
 	hunt_req(RHUNT_HARM, 0);	// wraps to the fox's frequency
 	CHECK(sm.view.hunt_harm == 1 && hw.rx_hz == 146520000);
 	hunt_req(RHUNT_HARM, 2);	// 293 MHz: out of band, refused

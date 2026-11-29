@@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
 msgstr "non impostato"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_hunt.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "No"
@@ -977,7 +977,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "NMEA su USB"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_hunt.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ON"
 msgid "On"
 msgstr "Sì"
@@ -1546,6 +1546,141 @@ msgstr "Impostazioni > Posizione"
 msgctxt "GPS_HINT"
 msgid "Up Down page  Back"
 msgstr "Su Giù pagina  Indietro"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_VALUE_SILENT"
+msgid "Silent"
+msgstr "Silenzio"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_VALUE_TICKS"
+msgid "Ticks"
+msgstr "Tic"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_VALUE_PITCH"
+msgid "Pitch"
+msgstr "Tono"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_VALUE_BOTH"
+msgid "Ticks+pitch"
+msgstr "Tic+tono"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_STATUS_ATT_OFF"
+msgid "Att off"
+msgstr "Att. no"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_STATUS_ATT"
+msgid "Att "
+msgstr "Att. "
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_STATUS_DETUNE"
+msgid "Detune "
+msgstr "Scosta "
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_WHY_NOT_FM"
+msgid "Not an FM channel"
+msgstr "Non è un canale FM"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_WHY_BUSY"
+msgid "The radio is busy"
+msgstr "La radio è occupata"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_WHY_STOPPED"
+msgid "Stopped"
+msgstr "Fermato"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_TITLE"
+msgid "Fox Hunt"
+msgstr "Caccia alla volpe"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_START"
+msgid "OK start  Back"
+msgstr "OK avvia  Indietro"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_STATUS_PEAK"
+msgid "Peak "
+msgstr "Picco "
+
+#: core/ui/ui_hunt.c core/ui/ui_menus.c
+msgctxt "PICKER_CHIP_LISTEN"
+msgid "Listen"
+msgstr "Ascolta"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT"
+msgid "Up Down att  OK zero  # more"
+msgstr "Su Giù att  OK zero  # altro"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_HOLD"
+msgid "Up Down att  OK zero  Hold OK more"
+msgstr "Su Giù att  OK zero  Tieni OK altro"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_SHORT"
+msgid "OK zero  # more"
+msgstr "OK zero  # altro"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_HOLD_SHORT"
+msgid "OK zero  Hold OK more"
+msgstr "OK zero  Tieni OK altro"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_TOAST_NO_ATT"
+msgid "No attenuator on this radio"
+msgstr "Nessun attenuatore su questa radio"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_TOAST_NO_HARMONIC"
+msgid "No harmonic this radio can hear"
+msgstr "Nessuna armonica udibile"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_TOAST_HARM_DROPPED"
+msgid "Harmonic out of band: back on the fox"
+msgstr "Armonica fuori banda: torna alla volpe"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_ROW_HARMONIC"
+msgid "Harmonic"
+msgstr "Armonica"
+
+#: core/ui/ui_hunt.c core/ui/ui_menus.c
+msgctxt "SET_ROW_SOUND"
+msgid "Sound"
+msgstr "Suono"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_ROW_ZERO"
+msgid "Zero here"
+msgstr "Zero qui"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_ROW_PEAK"
+msgid "Reset peak"
+msgstr "Azzera picco"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_TITLE_OPTIONS"
+msgid "Hunt Options"
+msgstr "Opzioni caccia"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_OPTIONS"
+msgid "OK change  Back"
+msgstr "OK cambia  Indietro"
 
 #: core/ui/ui_menus.c
 msgctxt "HUB_ROW_LAST_CALLER"
@@ -3578,6 +3713,11 @@ msgid "Zones/Chs Received"
 msgstr "Zone/Can. ricevuti"
 
 #: core/ui/ui_menus.c
+msgctxt "TOOLS_ROW_FOX_HUNT"
+msgid "Fox hunt"
+msgstr "Caccia alla volpe"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
 msgstr "Doppio ascolto"
@@ -4218,11 +4358,6 @@ msgid "Freq trim"
 msgstr "Trim freq."
 
 #: core/ui/ui_menus.c
-msgctxt "SET_ROW_SOUND"
-msgid "Sound"
-msgstr "Suono"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_ROW_DISPLAY"
 msgid "Display"
 msgstr "Schermo"
@@ -4501,11 +4636,6 @@ msgstr "Attuale"
 msgctxt "PICKER_CHIP_REPLY"
 msgid "Reply"
 msgstr "Risposta"
-
-#: core/ui/ui_menus.c
-msgctxt "PICKER_CHIP_LISTEN"
-msgid "Listen"
-msgstr "Ascolta"
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_ROW_TYPE_NUMBER"

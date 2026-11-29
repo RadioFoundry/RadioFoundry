@@ -319,6 +319,34 @@ static const flow_t flows[] = {
 	{ "21 text entry in the selected language", "ok 7 2 up ok down ok long:back", "ok 5 ok ok",
 	  "screen=text shows=Nombre", 4, false },
 #endif
+#if CONFIG_FOX_HUNT
+	// Tools > Fox hunt (the last tool, no digit: Up from the first row). Position 1 is an FM channel, the radio starts on
+	// a DMR one. huntrssi feeds the meter as the radio core's polls do
+	{ "6 Fox hunt opens and starts", "dlpos:1", "ok 6 up ok", "screen=hunt hunt=1 shows=Att_off shows=Ticks", 4, false },
+	{ "6 Fox hunt refused off FM", "", "ok 6 up ok", "screen=hunt hunt=0 huntwhy=2 shows=Not_an_FM_channel", 4, false },
+	{ "6 Fox hunt: OK starts it once on FM", "ok 6 up ok dlpos:1", "ok", "hunt=1", 1, false },
+	{ "6 Fox hunt: no reading yet", "dlpos:1 ok 6 up ok", "", "shows=-- shows=dBm shows=Peak_--", 0, false },
+	{ "6 Fox hunt: the meter reads", "dlpos:1 ok 6 up ok", "huntrssi:-87", "shows=-87 shows=dBm shows=Peak_-87", 0, false },
+	{ "6 Fox hunt: Up steps the attenuator", "dlpos:1 ok 6 up ok", "up up", "huntstep=2 shows=Att_20_dB", 2, false },
+	{ "6 Fox hunt: Down stops at none", "dlpos:1 ok 6 up ok up", "down down", "huntstep=0 shows=Att_off", 2, false },
+	{ "6 Fox hunt: Up stops at the last step", "dlpos:1 ok 6 up ok up up up up up up", "up", "huntstep=6 shows=Att_60_dB", 1, false },
+	{ "6 Fox hunt: detunes without a gain cut", "huntdetune dlpos:1 ok 6 up ok", "up", "huntstep=1 shows=Detune_", 1, false },
+	{ "6 Fox hunt: OK zeroes", "dlpos:1 ok 6 up ok huntrssi:-90,80", "ok huntrssi:-84,80", "huntzero=1 shows=+6 shows=dB", 1, false },
+	{ "6 Fox hunt: OK again unzeroes", "dlpos:1 ok 6 up ok huntrssi:-90 ok", "ok", "huntzero=0 shows=dBm", 1, false },
+	{ "6 Fox hunt: 1 changes the sound", "dlpos:1 ok 6 up ok", "1", "huntaudio=2 screen=hunt shows=Pitch", 1, false },
+	{ "6 Fox hunt: 2 turns Listen on", "dlpos:1 ok 6 up ok", "2", "huntlisten=1 screen=hunt shows=Listen_Ticks", 1, false },
+	{ "6 Fox hunt: * keeps quick settings", "dlpos:1 ok 6 up ok", "quick back", "screen=hunt hunt=1", 2, false },
+	{ "6 Fox hunt: # opens the options", "dlpos:1 ok 6 up ok", "ctx", "screen=hunt-options hunt=1", 1, false },
+	{ "6 Fox hunt: 0 resets the peak", "dlpos:1 ok 6 up ok huntrssi:-80,80 huntrssi:-95,80", "0", "huntpeak=-95", 1, false },
+	{ "6 Fox hunt: long OK opens the options", "dlpos:1 ok 6 up ok", "long:ok", "screen=hunt-options shows=Harmonic hunt=1", 1, false },
+	{ "6 Fox hunt options: the 3rd harmonic", "dlpos:1 ok 6 up ok long:ok", "ok", "huntharm=3 shows=H3_440.820", 1, false },
+	{ "6 Fox hunt options: Listen", "dlpos:1 ok 6 up ok long:ok", "down down ok", "huntlisten=1", 3, false },
+	{ "6 Fox hunt options: Back keeps the hunt", "dlpos:1 ok 6 up ok long:ok", "back", "hunt=1 screen=hunt", 1, false },
+	{ "6 Fox hunt: a harmonic out of band says so", "dlpos:1 ok 6 up ok long:ok ok back", "huntdrop",
+	  "huntharm=1 toast=Harmonic_out_of_band", 0, false },
+	{ "6 Fox hunt: Back ends it", "dlpos:1 ok 6 up ok", "back", "hunt=0 screen=tools", 1, false },
+	{ "6 Fox hunt: long Back ends it", "dlpos:1 ok 6 up ok", "long:back", "hunt=0 screen=home", 1, false },
+#endif
 	{ "7 read message, banner up", "msg:9991234,Meet_at_the_north_lot", "ctx", "screen=message", 1, false },
 	{ "7 read message later", "msg:9991234,Meet_at_the_north_lot wait:9000", "ok 2 ok", "screen=message", 3, false },
 	{ "7 short message has no Full message", "msg:9991234,Meet_at_the_north_lot wait:9000 ok 2 ok", "",
@@ -1333,6 +1361,10 @@ static const flow_t flows_mono[] = {
 	LONG_MESSAGE_FLOWS
 	{ "2 Right steps to the next zone on Home", "", "right", "zone=1 screen=home", 1, false },
 	{ "2 Left steps back a zone", "right", "left", "zone=0 screen=home", 1, false },
+#if CONFIG_FOX_HUNT
+	{ "6 Fox hunt: Right steps the harmonic", "dlpos:1 ok 6 up ok", "right", "huntharm=3", 1, false },
+	{ "6 Fox hunt: Left steps back", "dlpos:1 ok 6 up ok right", "left", "huntharm=1", 1, false },
+#endif
 	// The talk line on the smallest display (#336): an icon, not "PTT->" or "Reply->", so the label keeps its room
 	{ "2 the talk line: an arrow, no PTT word", "", "", "screen=home shows=TG_3100_USA hides=PTT", 0, false },
 	{ "4 reply window: a long label is cut, not dropped", "call:3101234,201,g", "", "shows=TG_201_Main_O hides=Reply", 0, false },
@@ -1539,6 +1571,11 @@ static const flow_t flows_k[] = {
 // Few-key radios (7.5): fallbacks
 static const flow_t flows_f[] = {
 	{ "F next channel", "", "up", "pos=4", 1, false },
+#if CONFIG_FOX_HUNT
+	// Fox hunt without # or digits: long OK opens the options, which have every action
+	{ "F fox hunt: long OK opens the options", "dlpos:1 ok down down down down down down ok up ok", "long:ok", "screen=hunt-options hunt=1", 1, false },
+	{ "F fox hunt options: the sound", "dlpos:1 ok down down down down down down ok up ok long:ok", "down ok", "huntaudio=2", 2, false },
+#endif
 	{ "F quick settings (long OK)", "", "long:ok", "screen=quick", 1, false },
 	{ "F last caller (Hub item 0)", CALLER, "ok ok ptt", "txid=91", 3, false },
 	{ "F zone", "", "ok down down down down ok down ok", "zone=1", 8, false },

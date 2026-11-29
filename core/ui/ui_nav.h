@@ -46,6 +46,9 @@ typedef enum {
 	SCR_SATELLITE,			// selected satellite: live pass details and tracking controls
 	SCR_SATELLITE_TEXT,		// one 69-character TLE line
 	SCR_SIG_CHAIN,			// Settings > Signaling tones: one event's five steps (arg = sig_event_t)
+#if CONFIG_FOX_HUNT
+	SCR_HUNT, SCR_HUNT_OPT,		// Tools > Fox hunt (radio-features.md, "Fox hunt"; ui_hunt.c), its options
+#endif
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
@@ -117,7 +120,7 @@ typedef struct {
 	bool (*key)(const input_event_t *ev);		// screen keys before the list's own (true: used)
 	void (*draw)(void);				// own drawing instead of the list
 	void (*enter)(void);				// on push
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_FOX_HUNT
 	void (*leave)(void);				// on leaving the stack (BACK, Home, replaced)
 #endif
 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)
@@ -167,6 +170,9 @@ void ui_open_caller_actions(void);
 void item_num_set(ui_item_t *it, uint16_t n);
 
 #if CONFIG_DUAL_WATCH
+#if CONFIG_FOX_HUNT
+void ui_hunt_tick(const radio_view_t *v);	// each tick (ui_hunt.c): says when the hunt's harmonic fell out of band
+#endif
 // Dual watch (ui_dual.c, docs/ux/dual-watch.md)
 void ui_dual_reset(void);			// at ui_app_init
 bool ui_dual_start(const ui_dual_ref_t *b);	// A = the channel on view, B = b; false with a toast when it can't

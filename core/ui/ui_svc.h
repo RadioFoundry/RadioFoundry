@@ -135,6 +135,13 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call);
 // --- Scan (radio-features). Whether a scan runs is radio_view_t.scan ---
 bool ui_svc_scan(bool on);			// on: the zone (in the VFO: the band); off: stop where it is
 bool ui_svc_scan_skip(void);			// nuisance delete of the channel that stopped the scan
+#if CONFIG_FOX_HUNT
+// Fox hunt (radio-features.md, "Fox hunt"): a radio_req_hunt command (RHUNT_*) and its value. Whether it runs and how
+// it reads are the view's (radio_view_t.hunt*). False: not in this build
+bool ui_svc_hunt(uint8_t cmd, uint8_t value);
+// Its strength history, oldest first (dBm, one each HUNT_HIST_MS): the count copied into out, 0 while none runs
+uint8_t ui_svc_hunt_history(int8_t *out, uint8_t n);
+#endif
 // Dual watch (docs/ux/dual-watch.md): two channels, each a channel of any zone or the VFO. ref[sel] is the selected
 // one: PTT transmits on it (and the watch goes on after), keys and quick settings act on it. NULL refs stop the
 // watch on the selected one. False: the radio can't watch this pair (today's radio core: two channels of one zone)

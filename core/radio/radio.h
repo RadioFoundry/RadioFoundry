@@ -526,6 +526,7 @@ typedef struct {
 	int16_t hunt_ref;	// the zero, with hunt_zeroed
 	int16_t hunt_lo;	// the meter's window: hunt_lo .. hunt_lo + HUNT_SPAN_DB
 	bool hunt_zeroed;
+	bool hunt_reading;	// a reading came in since the start or the last retune (else the levels mean nothing yet)
 	uint8_t hunt_strength;	// 0..100, what the sound follows (hunt_strength)
 	uint8_t hunt_att;	// hunt_att_t: this radio's attenuator, the receiver's gain or off-frequency
 	uint8_t hunt_step;	// its step, 0 = off

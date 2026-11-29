@@ -150,6 +150,15 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "satellite_passes_predicting", "satpredict ok 6 9" },
 	{ "satellite_tle_text", "ok 6 9 ok ctx" },
 #endif
+#if CONFIG_FOX_HUNT
+	// Tools > Fox hunt (radio-features.md, "Fox hunt"): a walk in on the fox, the attenuator on; zeroed on the 3rd
+	// harmonic; detuned on a radio without a gain cut; refused off FM; the options
+	{ "fox_hunt", "dlpos:1 ok 6 up ok huntrssi:-112,120 huntrssi:-104,160 huntrssi:-96,200 huntrssi:-99,120 huntrssi:-88,240 huntrssi:-81,200 huntrssi:-84,120 up up" },
+	{ "fox_hunt_zeroed", "dlpos:1 ok 6 up ok ctx ok back huntrssi:-112,120 huntrssi:-104,160 huntrssi:-96,200 huntrssi:-99,120 huntrssi:-88,240 huntrssi:-81,200 huntrssi:-84,120 ok huntrssi:-78,120 2" },
+	{ "fox_hunt_detune", "huntdetune dlpos:1 ok 6 up ok huntrssi:-112,120 huntrssi:-104,160 huntrssi:-96,200 huntrssi:-99,120 huntrssi:-88,240 huntrssi:-81,200 huntrssi:-84,120 up up" },
+	{ "fox_hunt_not_fm", "ok 6 up ok" },
+	{ "fox_hunt_options", "dlpos:1 ok 6 up ok ctx" },
+#endif
 	{ "home_gps_off", "gps:off" },		// the status strip's GPS dish: off (hollow)
 	{ "home_gps_search", "gps:search" },	// on, no fix (solid)
 	{ "home_gps_fix", "gps:fix" },		// with a fix (waves)

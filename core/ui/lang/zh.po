@@ -94,7 +94,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
 msgstr "未设置"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_hunt.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "关"
@@ -979,7 +979,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "USB NMEA"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_hunt.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ON"
 msgid "On"
 msgstr "开"
@@ -1548,6 +1548,141 @@ msgstr "设置 > 位置"
 msgctxt "GPS_HINT"
 msgid "Up Down page  Back"
 msgstr "上下翻页  返回"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_VALUE_SILENT"
+msgid "Silent"
+msgstr "静音"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_VALUE_TICKS"
+msgid "Ticks"
+msgstr "断续音"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_VALUE_PITCH"
+msgid "Pitch"
+msgstr "音高"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_VALUE_BOTH"
+msgid "Ticks+pitch"
+msgstr "断续+音高"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_STATUS_ATT_OFF"
+msgid "Att off"
+msgstr "全增益"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_STATUS_ATT"
+msgid "Att "
+msgstr "降低 "
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_STATUS_DETUNE"
+msgid "Detune "
+msgstr "偏调 "
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_WHY_NOT_FM"
+msgid "Not an FM channel"
+msgstr "非FM信道"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_WHY_BUSY"
+msgid "The radio is busy"
+msgstr "电台忙"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_WHY_STOPPED"
+msgid "Stopped"
+msgstr "已停止"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_TITLE"
+msgid "Fox Hunt"
+msgstr "信号搜索"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_START"
+msgid "OK start  Back"
+msgstr "OK 开始  返回"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_STATUS_PEAK"
+msgid "Peak "
+msgstr "峰值 "
+
+#: core/ui/ui_hunt.c core/ui/ui_menus.c
+msgctxt "PICKER_CHIP_LISTEN"
+msgid "Listen"
+msgstr "监听"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT"
+msgid "Up Down att  OK zero  # more"
+msgstr "上下 增益  OK 基准  # 更多"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_HOLD"
+msgid "Up Down att  OK zero  Hold OK more"
+msgstr "上下 增益  OK 基准  长按OK 更多"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_SHORT"
+msgid "OK zero  # more"
+msgstr "OK 基准  # 更多"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_HOLD_SHORT"
+msgid "OK zero  Hold OK more"
+msgstr "OK 基准  长按OK 更多"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_TOAST_NO_ATT"
+msgid "No attenuator on this radio"
+msgstr "本机增益不可调"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_TOAST_NO_HARMONIC"
+msgid "No harmonic this radio can hear"
+msgstr "本机收不到谐波"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_TOAST_HARM_DROPPED"
+msgid "Harmonic out of band: back on the fox"
+msgstr "谐波超出频段：回到基波"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_ROW_HARMONIC"
+msgid "Harmonic"
+msgstr "谐波"
+
+#: core/ui/ui_hunt.c core/ui/ui_menus.c
+msgctxt "SET_ROW_SOUND"
+msgid "Sound"
+msgstr "声音"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_ROW_ZERO"
+msgid "Zero here"
+msgstr "此处设基准"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_ROW_PEAK"
+msgid "Reset peak"
+msgstr "重置峰值"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_TITLE_OPTIONS"
+msgid "Hunt Options"
+msgstr "搜索选项"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_OPTIONS"
+msgid "OK change  Back"
+msgstr "OK 更改  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "HUB_ROW_LAST_CALLER"
@@ -3580,6 +3715,11 @@ msgid "Zones/Chs Received"
 msgstr "收到的区域/信道"
 
 #: core/ui/ui_menus.c
+msgctxt "TOOLS_ROW_FOX_HUNT"
+msgid "Fox hunt"
+msgstr "信号搜索"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
 msgstr "双守候"
@@ -4220,11 +4360,6 @@ msgid "Freq trim"
 msgstr "频率微调"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_ROW_SOUND"
-msgid "Sound"
-msgstr "声音"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_ROW_DISPLAY"
 msgid "Display"
 msgstr "显示"
@@ -4503,11 +4638,6 @@ msgstr "当前"
 msgctxt "PICKER_CHIP_REPLY"
 msgid "Reply"
 msgstr "回复"
-
-#: core/ui/ui_menus.c
-msgctxt "PICKER_CHIP_LISTEN"
-msgid "Listen"
-msgstr "监听"
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_ROW_TYPE_NUMBER"
