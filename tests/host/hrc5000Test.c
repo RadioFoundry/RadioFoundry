@@ -782,6 +782,24 @@ typedef struct {
 static const uint8_t res_lc[9] = { 0, 0, 0, 0, 0, 9, 0x98, 0x71, 0x5E };
 static const uint8_t res_other[9] = { 0, 0, 0, 0, 0, 9, 0x98, 0x71, 0x5F };
 
+static void test_terminator_keeps_other_slot(void)
+{
+	for (int8_t tracked_phase = 0; tracked_phase < 2; tracked_phase++) {
+		tr_setup();
+		t_us += 30000;
+		hrc6000_dmr_isr_timeslot(&eng);
+		eng.cfg.repeater = true;
+		eng.phase_ts[0] = 1;
+		eng.phase_ts[1] = 2;
+		eng.tr_active = true;
+		eng.tr_ph = tracked_phase;
+
+		tr_report(0x08, 0x22);		// TS2 terminator
+		CHECK(eng.st.rx_terminator == 1 && eng.st.last_ts == 2);
+		CHECK(eng.tr_active == (tracked_phase == 0));
+	}
+}
+
 static resume_result_t resume_run(const resume_opts_t *o)
 {
 	resume_result_t r = { .lc_at = -1 };
@@ -1540,6 +1558,7 @@ int main(void)
 	test_tick_rx_stale_post_access();
 	test_repeater_slot();
 	test_two_slots();
+	test_terminator_keeps_other_slot();
 	test_tx_listen_rc_field();
 	printf("hrc5000Test: %s (%d failures)\n", failures ? "FAILED" : "passed", failures);
 	return failures ? 1 : 0;
