@@ -325,7 +325,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | FM TX tones: roger beep, 1750 Hz burst | `FM_TX_TONES` | 1,616 | — | MD-380: TX tone path not written |
 | DTMF transmit from the keys | `DTMF` | 916 | — | MD-380: TX tone path not written |
 | FM VOX | `VOX` | 352 | 356 |  |
-| Fox hunt: the receiver as a meter with a sound that follows it, an attenuator and the fox's harmonics (Tools > Fox hunt) | `FOX_HUNT` | 6,132 | 6,312* | Needs `FM` and `SIG_TONES` (MD-380: on with them). About 450 B of RAM. The attenuator cuts the receiver's gain where the board can (`hal_radio_t.rx_atten`), else it detunes ([radio-features.md](spec/radio-features.md) 2.3) |
+| Fox hunt: the receiver as a meter with a sound that follows it, an attenuator and the fox's harmonics (Tools > Fox hunt) | `FOX_HUNT` | 5,552 | 5,836* | Needs `FM` and `SIG_TONES` (MD-380: on with them). About 450 B of RAM. The attenuator detunes from the fox ([radio-features.md](spec/radio-features.md) 2.3) |
 | Receiver battery saver | `BATTERY_SAVE` | 272 | 228 |  |
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |
 | Air band AM receive (108-137 MHz) | `AM_RX` | 408* | — | Needs a receiver that does AM |

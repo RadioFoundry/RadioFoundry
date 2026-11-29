@@ -1558,24 +1558,9 @@ msgid "Ticks"
 msgstr "Tic"
 
 #: core/ui/ui_hunt.c
-msgctxt "HUNT_VALUE_PITCH"
-msgid "Pitch"
-msgstr "Tono"
-
-#: core/ui/ui_hunt.c
-msgctxt "HUNT_VALUE_BOTH"
-msgid "Ticks+pitch"
-msgstr "Tic+tono"
-
-#: core/ui/ui_hunt.c
 msgctxt "HUNT_STATUS_ATT_OFF"
 msgid "Att off"
 msgstr "Att. no"
-
-#: core/ui/ui_hunt.c
-msgctxt "HUNT_STATUS_ATT"
-msgid "Att "
-msgstr "Att. "
 
 #: core/ui/ui_hunt.c
 msgctxt "HUNT_STATUS_DETUNE"
@@ -1636,11 +1621,6 @@ msgstr "OK zero  # altro"
 msgctxt "HUNT_HINT_HOLD_SHORT"
 msgid "OK zero  Hold OK more"
 msgstr "OK zero  Tieni OK altro"
-
-#: core/ui/ui_hunt.c
-msgctxt "HUNT_TOAST_NO_ATT"
-msgid "No attenuator on this radio"
-msgstr "Nessun attenuatore su questa radio"
 
 #: core/ui/ui_hunt.c
 msgctxt "HUNT_TOAST_NO_HARMONIC"

@@ -21,7 +21,7 @@
     rfoundry_debug.py radio nxdn [rate=9600|4800] [ran=N] [rx_ran=N] [tx_ran=N] [rx_gid=N] [tg=N|unit=N]
                                  [unit_id=N] [emergency=0|1]
                                                 the NXDN settings (CONFIG_NXDN; RAM only, view section nxdn)
-    rfoundry_debug.py radio hunt on|off|peak | step N | harm N|next|prev | audio off|ticks|pitch|both | listen 0|1 | zero 0|1
+    rfoundry_debug.py radio hunt on|off|peak | step N | harm N|next|prev | audio off|ticks | listen 0|1 | zero 0|1
                                                 the fox hunt (CONFIG_FOX_HUNT; view section hunt)
     rfoundry_debug.py volume [N|knob]                print the speaker volume; N (0 mutes, 0..16) sets it, knob gives the knob back
     rfoundry_debug.py log [--follow]                 the firmware's dlog() ring
@@ -245,7 +245,7 @@ OP_NXDN = 43
 OP_HUNT = 45
 # The fox hunt's commands (RHUNT_*, core/radio/radio.h) and sounds (hunt_audio_t)
 HUNT_CMDS = {"off": 0, "on": 1, "step": 2, "harm": 3, "audio": 4, "listen": 5, "zero": 6, "peak": 7}
-HUNT_AUDIO = {"off": 0, "ticks": 1, "pitch": 2, "both": 3}
+HUNT_AUDIO = {"off": 0, "ticks": 1}
 HUNT_HARM_NEXT, HUNT_HARM_PREV = 0, 0xFF
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
 CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3}
@@ -2241,7 +2241,7 @@ def cmd_radio(link, a):
                                  "[tg=N|unit=N] [unit_id=N]")
         link.p25_settings_update(**kw)
     elif op == "hunt":                # hunt on|off|peak, or hunt step|harm|audio|listen|zero VALUE (harm next|prev)
-        usage = "hunt on|off|peak | step N | harm N|next|prev | audio off|ticks|pitch|both | listen 0|1 | zero 0|1"
+        usage = "hunt on|off|peak | step N | harm N|next|prev | audio off|ticks | listen 0|1 | zero 0|1"
         if not args or args[0] not in HUNT_CMDS:
             raise SystemExit(usage)
         val = args[1] if len(args) > 1 else "0"

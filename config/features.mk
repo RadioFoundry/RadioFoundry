@@ -261,9 +261,8 @@ CONFIG_BCAST_FM ?= y
 # so, off by default, never transmit (docs/spec/radio-features.md). Off where the chip documents give no range
 CONFIG_RX_EXT ?= y
 # fox hunt: Tools > Fox hunt, the receiver as a direction finder's meter (core/radio/radio_hunt.c): the strength over a
-# wide range, its peak, a zero and a 30 s trace, a tick or tone that follows it, an attenuator (the RF chip's gain,
-# hal_radio_t.rx_atten, else the receiver tuned off the fox) and the fox's harmonics. Receive only (needs FM and
-# SIG_TONES; docs/spec/radio-features.md, "Fox hunt")
+# wide range, its peak, a zero and a 30 s trace, a tick or tone that follows it, an attenuator (the receiver tuned off
+# the fox) and the fox's harmonics. Receive only (needs FM and SIG_TONES; docs/spec/radio-features.md, "Fox hunt")
 CONFIG_FOX_HUNT ?= $(if $(and $(filter y,$(CONFIG_FM)),$(filter y,$(CONFIG_SIG_TONES))),y,n)
 # audio path probe: debug link command 0x10 to read / write the audio chip's registers and watch the PCM stream's
 # levels, for the USB audio feasibility tests on the bench (docs/spec/hardware-dm1701.md 21.3; needs DEBUGLINK and DMR, whose

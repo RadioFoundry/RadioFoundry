@@ -411,21 +411,21 @@ channel", "The radio is busy") and OK tries again.
 
 | Part | Shows |
 |---|---|
-| Level | dBm in large type with the attenuator's cut added back; zeroed, dB from the zero ("+6 dB"). "--" until the first reading after a retune |
+| Level | dBm in large type; zeroed, dB from the zero ("+6 dB"). "--" until the first reading after a retune |
 | Bar | the strength over the meter's 30 dB window (15 dB either side of the zero when zeroed), the peak a tick in the warning color, the middle marked when zeroed; the window's ends under it where there is room |
 | Trace | the last 30 s, newest at the right, scaled to the samples shown (10 dB at least), the zero dotted. Only where at least 12 px are left |
-| Status | Peak and the attenuator ("Att 20 dB", "Detune 10 kHz", "Att off"; the warning color while on); under them where there is room, the frequency heard ("H3 439.560" on a harmonic, in the warning color) and the sound, "Listen" before it while on |
+| Status | Peak and the attenuator ("Detune 10 kHz", "Att off"; the warning color while on); under them where there is room, the frequency heard ("H3 439.560" on a harmonic, in the warning color) and the sound, "Listen" before it while on |
 
 The trace, then the window's ends, then the second status line give way on a small panel: the 128x64 class keeps the
 level, the bar and both status lines. A longer translation of the attenuator is cut to the room the peak leaves.
 
 | Key | Does |
 |---|---|
-| Up / Down, the knob | the attenuator's step, clamped to the radio's last (a toast where the radio has no attenuator) |
+| Up / Down, the knob | the attenuator's step, clamped to the last |
 | Left / Right | the next / previous harmonic the radio can receive now (a toast when it has none) |
 | OK | zero at the level now (and the peak starts over), or back to the meter |
 | CONTEXT (`#`), long OK | the options (`hunt-options`), every action as a row, for a radio without the keys |
-| 1, 2, 0 | the sound, Listen, the peak |
+| 1, 2, 0 | the sound on or off, Listen, the peak |
 | QUICK (`*`) | quick settings, as everywhere |
 
 A toast says when the harmonic fell out of band and the hunt went back to the fox's frequency.

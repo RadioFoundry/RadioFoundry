@@ -1560,24 +1560,9 @@ msgid "Ticks"
 msgstr "断续音"
 
 #: core/ui/ui_hunt.c
-msgctxt "HUNT_VALUE_PITCH"
-msgid "Pitch"
-msgstr "音高"
-
-#: core/ui/ui_hunt.c
-msgctxt "HUNT_VALUE_BOTH"
-msgid "Ticks+pitch"
-msgstr "断续+音高"
-
-#: core/ui/ui_hunt.c
 msgctxt "HUNT_STATUS_ATT_OFF"
 msgid "Att off"
 msgstr "全增益"
-
-#: core/ui/ui_hunt.c
-msgctxt "HUNT_STATUS_ATT"
-msgid "Att "
-msgstr "降低 "
 
 #: core/ui/ui_hunt.c
 msgctxt "HUNT_STATUS_DETUNE"
@@ -1638,11 +1623,6 @@ msgstr "OK 基准  # 更多"
 msgctxt "HUNT_HINT_HOLD_SHORT"
 msgid "OK zero  Hold OK more"
 msgstr "OK 基准  长按OK 更多"
-
-#: core/ui/ui_hunt.c
-msgctxt "HUNT_TOAST_NO_ATT"
-msgid "No attenuator on this radio"
-msgstr "本机增益不可调"
 
 #: core/ui/ui_hunt.c
 msgctxt "HUNT_TOAST_NO_HARMONIC"

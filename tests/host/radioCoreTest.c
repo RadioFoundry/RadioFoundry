@@ -6334,10 +6334,8 @@ static void test_rx_ext(void)
 }
 
 #if CONFIG_FOX_HUNT
-// ---- Fox hunt (radio-features.md, "Fox hunt"): the meter, the off-frequency and the gain attenuator, the harmonics
-// with RX past bands off and on, the receive audio held off unless Listen, the sound, and the channel given back ----
-static uint8_t atten_db = 0xFF;	// rx_atten: the last cut asked for (0xFF: never called)
-static uint8_t r_rx_atten(uint8_t db) { atten_db = db; return db > 40 ? 40 : db; }	// a receiver with 40 dB at most
+// ---- Fox hunt (radio-features.md, "Fox hunt"): the meter, the off-frequency attenuator, the harmonics with RX past
+// bands off and on, the receive audio held off unless Listen, the sound, and the channel given back ----
 
 static void hunt_req(uint8_t cmd, uint8_t value)
 {
@@ -6364,9 +6362,9 @@ static void test_hunt(void)
 	CHECK(!sm.view.hunt && sm.view.hunt_why == RHUNT_WHY_BUSY);
 	req(RREQ_PTT, 0);
 	run(100);
-	// On: off-frequency on this radio (no rx_atten); 146.52 MHz offers its 3rd harmonic, 439.56 MHz, in band
+	// On: 146.52 MHz offers its 3rd harmonic, 439.56 MHz, in band
 	hunt_req(RHUNT_ON, 0);
-	CHECK(sm.view.hunt && sm.view.hunt_why == RHUNT_WHY_NONE && sm.view.hunt_att == HUNT_ATT_OFFSET);
+	CHECK(sm.view.hunt && sm.view.hunt_why == RHUNT_WHY_NONE);
 	CHECK(sm.view.hunt_harms == ((1u << 1) | (1u << 3)) && sm.view.hunt_harm == 1 && hw.rx_hz == 146520000);
 	CHECK(sm.view.hunt_audio == HUNT_AUDIO_TICKS && !sm.view.hunt_listen);
 	// The meter reads with the squelch closed
@@ -6376,14 +6374,14 @@ static void test_hunt(void)
 	int8_t hist[HUNT_HIST_N];
 	uint8_t hn = hunt_history(&sm.hunt, hist, HUNT_HIST_N);	// what radio_get_hunt_history hands the UI
 	CHECK(hn >= 2 && hist[hn - 1] == -90);
-	// The debug link's hunt section (no gain cut on this radio: the hunt detunes)
+	// The debug link's hunt section
 	{
 		char buf[512];
 		dl_text_t t;
 		dl_text_init(&t, buf, sizeof buf);
 		debuglink_view_hunt(&sm.view, &t);
-		CHECK(!t.full && strstr(buf, "hunt.built=1\nhunt.gain_hw=0\nhunt.on=1\n") != NULL);
-		CHECK(strstr(buf, "hunt.rssi=-90\n") != NULL && strstr(buf, "hunt.method=offset\n") != NULL);
+		CHECK(!t.full && strstr(buf, "hunt.built=1\nhunt.on=1\n") != NULL);
+		CHECK(strstr(buf, "hunt.rssi=-90\n") != NULL && strstr(buf, "hunt.step=0\nhunt.offset_khz=0\n") != NULL);
 		CHECK(strstr(buf, "hunt.harms=0x0a\n") != NULL && strstr(buf, "hunt.audio=ticks\n") != NULL);
 		// The op as the page's request
 		uint8_t op[2] = { RHUNT_STEP, 1 };
@@ -6451,21 +6449,16 @@ static void test_hunt(void)
 	CHECK(!sm.view.hunt && sm.view.hunt_why == RHUNT_WHY_STOPPED && hw.rx_hz == 146520000);
 	CHECK(hw.rx_bw == (radio_bw_t)sm.view.ch.bw);
 
-	// The gain attenuator: the board's cut, added back onto the reading
-	fake_radio.rx_atten = r_rx_atten;
-	atten_db = 0xFF;
+	// A step past the last is the last; the reading is the receiver's own, nothing added
 	hunt_req(RHUNT_ON, 0);
-	CHECK(sm.view.hunt && sm.view.hunt_att == HUNT_ATT_GAIN && atten_db == 0xFF);
-	hunt_req(RHUNT_STEP, 3);
-	CHECK(atten_db == 30 && sm.view.hunt_cut_db == 30 && hw.rx_hz == 146520000);
+	hunt_req(RHUNT_STEP, 99);
+	CHECK(sm.view.hunt_step == HUNT_OFFSET_STEPS - 1u && hw.rx_hz == 146520000u + hunt_offset_hz(HUNT_OFFSET_STEPS - 1u,
+	      sm.view.ch.bw == RADIO_BW_25K));
 	hw.st.rssi_dbm = -100;
 	poll_for(1000);
-	CHECK(sm.view.hunt_raw == -100 && sm.view.hunt_level == -70);
-	hunt_req(RHUNT_STEP, HUNT_GAIN_STEPS - 1u);	// 60 asked, the receiver takes 40
-	CHECK(atten_db == 60 && sm.view.hunt_cut_db == 40);
+	CHECK(sm.view.hunt_raw == -100 && sm.view.hunt_level == -100);
 	hunt_req(RHUNT_OFF, 0);
-	CHECK(atten_db == 0 && sm.view.hunt_cut_db == 0);
-	fake_radio.rx_atten = NULL;
+	CHECK(hw.rx_hz == 146520000);
 
 	// RX past bands: 162.5 MHz's 3rd harmonic (487.5 MHz) is in the receive-only extension
 	req(RREQ_VFO, 1);

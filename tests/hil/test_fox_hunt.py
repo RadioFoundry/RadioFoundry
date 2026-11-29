@@ -3,17 +3,14 @@
 """Fox hunt (docs/spec/radio-features.md, "Fox hunt") on the radio, through the debug link's hunt section and RADIO
 op 45. The radio's FM VFO is tuned to --fm-mhz, no sub-audio tone.
 
-test_fox_hunt_controls (nothing transmits): the hunt starts on the FM VFO (hunt.on=1, hunt.why=0); its method is
-`gain` on a radio whose receiver's gain can be cut (hunt.gain_hw=1), else `offset`. Attenuator step 2: with gain,
-hunt.atten_db between 1 and 20 and the receiver still on the fox's frequency; with offset, hunt.offset_khz above 0 and
-hunt.rx_hz the VFO's plus that. When the radio can receive a harmonic (hunt.harms past bit 1), the next one tunes
+test_fox_hunt_controls (nothing transmits): the hunt starts on the FM VFO (hunt.on=1, hunt.why=0). Attenuator step 2:
+hunt.offset_khz above 0 and hunt.rx_hz the VFO's plus that. When the radio can receive a harmonic (hunt.harms past bit 1), the next one tunes
 hunt.rx_hz to that multiple of the VFO's frequency. The sound and Listen take each value. Off: hunt.on=0,
 hunt.why=1 (stopped) and the receiver back on the VFO's own frequency.
 
 test_fox_hunt_attenuator_level (rf, bench_service: the bench board's FM transmitter sends a carrier into the radio):
-with the bench's carrier on --fm-mhz, the reading at attenuator step 2 against step 0. Gain: the raw reading falls by
-at least 10 dB while the reading with the cut added back stays within 6 dB of step 0's. Offset: the raw reading falls
-by at least 6 dB. These margins are the first guess: the bench measurement of each step (hardware-dm32.md) sets them.
+with the bench's carrier on --fm-mhz, the reading at attenuator step 2 against step 0: it falls by at least 6 dB. The
+margin is a first guess: the detune is uncalibrated, and the bench's measurement of each step sets it.
 """
 import time
 
@@ -59,17 +56,12 @@ def test_fox_hunt_controls(fm_vfo):
     try:
         v = start(radio)
         vfo_hz = int(radio.core()["rx_hz"])
-        gain = v.get("hunt.gain_hw") == "1"
-        assert v.get("hunt.method") == ("gain" if gain else "offset"), v
         assert int(v["hunt.rx_hz"]) == vfo_hz and v.get("hunt.harm") == "1", v
         v = step(radio, 2)
-        if gain:
-            assert 1 <= int(v["hunt.atten_db"]) <= 20 and int(v["hunt.rx_hz"]) == vfo_hz, v
-        else:
-            off = int(v["hunt.offset_khz"])
-            assert off > 0 and int(v["hunt.rx_hz"]) == vfo_hz + off * 1000, v
+        off = int(v["hunt.offset_khz"])
+        assert off > 0 and int(v["hunt.rx_hz"]) == vfo_hz + off * 1000, v
         v = step(radio, 0)
-        assert int(v["hunt.rx_hz"]) == vfo_hz and v.get("hunt.atten_db") == "0", v
+        assert int(v["hunt.rx_hz"]) == vfo_hz and v.get("hunt.offset_khz") == "0", v
         harms = int(v["hunt.harms"], 16)
         if harms & ~0b11:
             radio.link.hunt("harm", "next")
@@ -81,7 +73,7 @@ def test_fox_hunt_controls(fm_vfo):
                            sections=("hunt",), what="back on the fox's frequency")
         else:
             print(f"no harmonic of {vfo_hz} Hz in the radio's bands now: harmonics not checked")
-        for a in ("off", "pitch", "both", "ticks"):
+        for a in ("off", "ticks"):
             radio.link.hunt("audio", a)
             radio.wait_for(lambda v, a=a: v.get("hunt.audio") == a, 2.0, sections=("hunt",), what=f"sound {a}")
         for on in (1, 0):
@@ -103,8 +95,7 @@ def test_fox_hunt_attenuator_level(fm_vfo, sdr_bench, pytestconfig):
     radio = fm_vfo
     mhz = rig(pytestconfig, "fm-mhz")
     try:
-        v = start(radio)
-        gain = v.get("hunt.method") == "gain"
+        start(radio)
         with sdr_bench.lease():
             tx = sdr_bench.fm_tx_start(mhz, CARRIER)
             time.sleep(1.0)
@@ -115,13 +106,7 @@ def test_fox_hunt_attenuator_level(fm_vfo, sdr_bench, pytestconfig):
     finally:
         radio.link.hunt("off")
     raw0, raw2 = int(a["hunt.raw"]), int(b["hunt.raw"])
-    lvl0, lvl2 = int(a["hunt.rssi"]), int(b["hunt.rssi"])
-    print(f"step 0: raw {raw0} dBm, level {lvl0}; step 2 ({b.get('hunt.method')}): raw {raw2} dBm, level {lvl2}, "
-          f"cut {b.get('hunt.atten_db')} dB, offset {b.get('hunt.offset_khz')} kHz")
+    print(f"step 0: {raw0} dBm; step 2: {raw2} dBm, offset {b.get('hunt.offset_khz')} kHz")
     if raw0 < -110:
         skip("bench", f"the bench's carrier reads {raw0} dBm at the radio: too weak to see a step")
-    if gain:
-        assert raw0 - raw2 >= 10, f"the gain cut took {raw0 - raw2} dB off the raw reading"
-        assert abs(lvl2 - lvl0) <= 6, f"with the cut added back the level moved {lvl2 - lvl0} dB"
-    else:
-        assert raw0 - raw2 >= 6, f"detuning took {raw0 - raw2} dB off the reading"
+    assert raw0 - raw2 >= 6, f"detuning took {raw0 - raw2} dB off the reading"

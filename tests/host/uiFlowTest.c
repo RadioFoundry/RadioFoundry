@@ -327,13 +327,12 @@ static const flow_t flows[] = {
 	{ "6 Fox hunt: OK starts it once on FM", "ok 6 up ok dlpos:1", "ok", "hunt=1", 1, false },
 	{ "6 Fox hunt: no reading yet", "dlpos:1 ok 6 up ok", "", "shows=-- shows=dBm shows=Peak_--", 0, false },
 	{ "6 Fox hunt: the meter reads", "dlpos:1 ok 6 up ok", "huntrssi:-87", "shows=-87 shows=dBm shows=Peak_-87", 0, false },
-	{ "6 Fox hunt: Up steps the attenuator", "dlpos:1 ok 6 up ok", "up up", "huntstep=2 shows=Att_20_dB", 2, false },
+	{ "6 Fox hunt: Up steps the attenuator", "dlpos:1 ok 6 up ok", "up up", "huntstep=2 shows=Detune_", 2, false },
 	{ "6 Fox hunt: Down stops at none", "dlpos:1 ok 6 up ok up", "down down", "huntstep=0 shows=Att_off", 2, false },
-	{ "6 Fox hunt: Up stops at the last step", "dlpos:1 ok 6 up ok up up up up up up", "up", "huntstep=6 shows=Att_60_dB", 1, false },
-	{ "6 Fox hunt: detunes without a gain cut", "huntdetune dlpos:1 ok 6 up ok", "up", "huntstep=1 shows=Detune_", 1, false },
+	{ "6 Fox hunt: Up stops at the last step", "dlpos:1 ok 6 up ok up up up up", "up", "huntstep=4 shows=Detune_", 1, false },
 	{ "6 Fox hunt: OK zeroes", "dlpos:1 ok 6 up ok huntrssi:-90,80", "ok huntrssi:-84,80", "huntzero=1 shows=+6 shows=dB", 1, false },
 	{ "6 Fox hunt: OK again unzeroes", "dlpos:1 ok 6 up ok huntrssi:-90 ok", "ok", "huntzero=0 shows=dBm", 1, false },
-	{ "6 Fox hunt: 1 changes the sound", "dlpos:1 ok 6 up ok", "1", "huntaudio=2 screen=hunt shows=Pitch", 1, false },
+	{ "6 Fox hunt: 1 changes the sound", "dlpos:1 ok 6 up ok", "1", "huntaudio=0 screen=hunt shows=Silent", 1, false },
 	{ "6 Fox hunt: 2 turns Listen on", "dlpos:1 ok 6 up ok", "2", "huntlisten=1 screen=hunt shows=Listen_Ticks", 1, false },
 	{ "6 Fox hunt: * keeps quick settings", "dlpos:1 ok 6 up ok", "quick back", "screen=hunt hunt=1", 2, false },
 	{ "6 Fox hunt: # opens the options", "dlpos:1 ok 6 up ok", "ctx", "screen=hunt-options hunt=1", 1, false },
@@ -1574,7 +1573,7 @@ static const flow_t flows_f[] = {
 #if CONFIG_FOX_HUNT
 	// Fox hunt without # or digits: long OK opens the options, which have every action
 	{ "F fox hunt: long OK opens the options", "dlpos:1 ok down down down down down down ok up ok", "long:ok", "screen=hunt-options hunt=1", 1, false },
-	{ "F fox hunt options: the sound", "dlpos:1 ok down down down down down down ok up ok long:ok", "down ok", "huntaudio=2", 2, false },
+	{ "F fox hunt options: the sound", "dlpos:1 ok down down down down down down ok up ok long:ok", "down ok", "huntaudio=0", 2, false },
 #endif
 	{ "F quick settings (long OK)", "", "long:ok", "screen=quick", 1, false },
 	{ "F last caller (Hub item 0)", CALLER, "ok ok ptt", "txid=91", 3, false },

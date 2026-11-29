@@ -91,36 +91,15 @@ uint32_t hunt_tick_period_ms(uint8_t s)
 	return tick_ms[i] - (uint32_t)(tick_ms[i] - tick_ms[i + 1]) * f / 10u;
 }
 
-uint16_t hunt_pitch_hz(uint8_t s)
-{
-	if (s > 100) {
-		s = 100;
-	}
-	return (uint16_t)(HUNT_PITCH_LO_HZ + (uint32_t)(HUNT_PITCH_HI_HZ - HUNT_PITCH_LO_HZ) * s / 100u);
-}
 
 bool hunt_sound_due(hunt_t *h, uint8_t mode, uint8_t s, uint32_t now_ms, uint16_t *hz, uint16_t *ms)
 {
-	uint32_t period;
-	switch (mode) {
-	case HUNT_AUDIO_TICKS:
-		period = hunt_tick_period_ms(s);
-		*hz = HUNT_TICK_HZ;
-		*ms = HUNT_TICK_MS;
-		break;
-	case HUNT_AUDIO_PITCH:
-		period = HUNT_TONE_PERIOD_MS;
-		*hz = hunt_pitch_hz(s);
-		*ms = HUNT_TONE_MS;
-		break;
-	case HUNT_AUDIO_BOTH:
-		period = hunt_tick_period_ms(s);
-		*hz = hunt_pitch_hz(s);
-		*ms = HUNT_TICK_MS;
-		break;
-	default:
+	if (mode != HUNT_AUDIO_TICKS) {
 		return false;
 	}
+	uint32_t period = hunt_tick_period_ms(s);
+	*hz = HUNT_TICK_HZ;
+	*ms = HUNT_TICK_MS;
 	// A stronger signal shortens the wait already running, so the sound answers a turn of the antenna at once
 	if (now_ms - h->sound_ms < period) {
 		return false;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Fox hunt's pure part (core/radio/radio_hunt.c): the smoothing, peak, zero, history, the meter's window, the sound's
-// period and pitch, the attenuator's steps and the harmonics a radio can receive (with RX past bands off and on)
+// period, the attenuator's steps and the harmonics a radio can receive (with RX past bands off and on)
 #include <stdio.h>
 #include <string.h>
 #include "radio/radio_hunt.h"
@@ -107,7 +107,6 @@ static void test_sound(void)
 		falls = falls && hunt_tick_period_ms(s) <= hunt_tick_period_ms((uint8_t)(s - 1));
 	}
 	CHECK(falls);
-	CHECK(hunt_pitch_hz(0) == HUNT_PITCH_LO_HZ && hunt_pitch_hz(100) == HUNT_PITCH_HI_HZ && hunt_pitch_hz(50) == 1200);
 
 	hunt_t h;
 	hunt_reset(&h);
@@ -119,17 +118,11 @@ static void test_sound(void)
 	CHECK(hunt_sound_due(&h, HUNT_AUDIO_TICKS, 0, 6000, &hz, &ms));
 	// A jump in strength shortens the wait already running
 	CHECK(hunt_sound_due(&h, HUNT_AUDIO_TICKS, 100, 6060, &hz, &ms));
-	// Pitch: a tone at a fixed rate whose pitch follows the strength
-	CHECK(hunt_sound_due(&h, HUNT_AUDIO_PITCH, 100, 7000, &hz, &ms) && hz == HUNT_PITCH_HI_HZ && ms == HUNT_TONE_MS);
-	CHECK(!hunt_sound_due(&h, HUNT_AUDIO_PITCH, 0, 7000 + HUNT_TONE_PERIOD_MS - 1, &hz, &ms));
-	// Both: the ticks' period at the pitch's tone
-	CHECK(hunt_sound_due(&h, HUNT_AUDIO_BOTH, 0, 9000, &hz, &ms) && hz == HUNT_PITCH_LO_HZ && ms == HUNT_TICK_MS);
 	CHECK(!hunt_sound_due(&h, HUNT_AUDIO_COUNT, 0, 20000, &hz, &ms));
 }
 
 static void test_steps(void)
 {
-	CHECK(hunt_gain_db(0) == 0 && hunt_gain_db(HUNT_GAIN_STEPS - 1) == 60);
 	CHECK(hunt_offset_hz(0, false) == 0 && hunt_offset_hz(1, false) == 5000 && hunt_offset_hz(4, false) == 25000);
 	CHECK(hunt_offset_hz(4, true) == 50000 && hunt_offset_hz(99, false) == 25000);
 	CHECK(hunt_rx_hz(146520000, 1, 0) == 146520000 && hunt_rx_hz(146520000, 3, 0) == 439560000);

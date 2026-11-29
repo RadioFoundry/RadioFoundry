@@ -155,7 +155,6 @@ static const struct { const char *name, *script; } gallery[] = {
 	// harmonic; detuned on a radio without a gain cut; refused off FM; the options
 	{ "fox_hunt", "dlpos:1 ok 6 up ok huntrssi:-112,120 huntrssi:-104,160 huntrssi:-96,200 huntrssi:-99,120 huntrssi:-88,240 huntrssi:-81,200 huntrssi:-84,120 up up" },
 	{ "fox_hunt_zeroed", "dlpos:1 ok 6 up ok ctx ok back huntrssi:-112,120 huntrssi:-104,160 huntrssi:-96,200 huntrssi:-99,120 huntrssi:-88,240 huntrssi:-81,200 huntrssi:-84,120 ok huntrssi:-78,120 2" },
-	{ "fox_hunt_detune", "huntdetune dlpos:1 ok 6 up ok huntrssi:-112,120 huntrssi:-104,160 huntrssi:-96,200 huntrssi:-99,120 huntrssi:-88,240 huntrssi:-81,200 huntrssi:-84,120 up up" },
 	{ "fox_hunt_not_fm", "ok 6 up ok" },
 	{ "fox_hunt_options", "dlpos:1 ok 6 up ok ctx" },
 #endif

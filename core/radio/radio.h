@@ -528,10 +528,8 @@ typedef struct {
 	bool hunt_zeroed;
 	bool hunt_reading;	// a reading came in since the start or the last retune (else the levels mean nothing yet)
 	uint8_t hunt_strength;	// 0..100, what the sound follows (hunt_strength)
-	uint8_t hunt_att;	// hunt_att_t: this radio's attenuator, the receiver's gain or off-frequency
-	uint8_t hunt_step;	// its step, 0 = off
-	uint8_t hunt_cut_db;	// gain: the dB the receiver took off at this step
-	uint16_t hunt_offset_khz;	// off-frequency: the offset at the fox's frequency, kHz
+	uint8_t hunt_step;	// the attenuator's step, 0 = off
+	uint16_t hunt_offset_khz;	// its offset off the fox's frequency, kHz
 	uint8_t hunt_harm;	// the harmonic the receiver listens on, 1 = the fox's own frequency
 	uint8_t hunt_harms;	// bit n: harmonic n can be received now (board_in_band; bit 1 always)
 	uint8_t hunt_harm_drops;	// counts falls back to the fox's frequency (the UI says so on a change)

@@ -79,12 +79,7 @@ typedef struct {
 	uint16_t r13, r4a;	// 0x13 and 0x4A as they were before AM, written back when AM ends
 	fd6818_agc_t agc;
 #endif
-#if CONFIG_FOX_HUNT
-	bool fm_mode;		// the last fd6818_set_mode was FM
-	uint8_t cut_idx;	// the fixed gain cut in FM (fd6818_rx_atten): a gain table entry, FD6818_CUT_NONE = none
-#endif
 } fd6818_t;
-#define FD6818_CUT_NONE		0xFFu
 
 // Registers with a known meaning
 #define FD6818_REG_CTCSS_FREQ	0x07
@@ -232,18 +227,6 @@ void fd6818_set_am(fd6818_t *dev, bool am);
 // value (fd6818_am_noise), and the gain loop takes its step (writing 0x13 when the gain changes). Outside AM it changes
 // nothing and returns false
 bool fd6818_am_status(fd6818_t *dev, uint16_t r65, uint16_t r67, int16_t *rssi_dbm, uint8_t *noise);
-#endif
-#if CONFIG_FOX_HUNT
-// A fixed cut of the FM receiver's gain, for the fox hunt's attenuator (hal_radio_t.rx_atten): db below the variant's
-// own FM 0x13 word, the nearest the AM gain loop's table has at or below it. Returns the dB taken off (0: none, the FM
-// word back). The table's figures are AM's, against full gain (0x3FF); the reference is the table's entry for the FM
-// word, full gain where it has none. Written now in FM receive outside AM, else by the next fd6818_cut_apply. The
-// cut holds until changed; DMR and AM keep their own 0x13
-uint8_t fd6818_rx_atten(fd6818_t *dev, uint8_t db);
-// After every FM receive tune, after fd6818_set_am: the FM table and AM's end write the variant's 0x13 back
-void fd6818_cut_apply(fd6818_t *dev);
-// Pure: the table entry for a cut of db below ref_word (into *idx) and the dB it takes off
-uint8_t fd6818_cut_pick(uint16_t ref_word, uint8_t db, uint8_t *idx);
 #endif
 static inline bool fd6818_am_on(const fd6818_t *dev)
 {

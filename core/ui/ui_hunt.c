@@ -14,15 +14,9 @@
 #include "i18n.h"
 #include "radio/radio_hunt.h"
 
-static const tr_id_t sound_names[HUNT_AUDIO_COUNT] = { TRN(HUNT_VALUE_SILENT, "Silent"), TRN(HUNT_VALUE_TICKS, "Ticks"),
-	TRN(HUNT_VALUE_PITCH, "Pitch"), TRN(HUNT_VALUE_BOTH, "Ticks+pitch") };
+static const tr_id_t sound_names[HUNT_AUDIO_COUNT] = { TRN(HUNT_VALUE_SILENT, "Silent"), TRN(HUNT_VALUE_TICKS, "Ticks") };
 static int8_t hist[HUNT_HIST_N];	// the trace's samples, read each draw (static: the UI task's stack is tight)
 static uint8_t drops_seen;		// the view's hunt_harm_drops when last looked at (ui_hunt_tick)
-
-static uint8_t step_last(const radio_view_t *v)
-{
-	return v->hunt_att == HUNT_ATT_GAIN ? HUNT_GAIN_STEPS - 1u : v->hunt_att == HUNT_ATT_OFFSET ? HUNT_OFFSET_STEPS - 1u : 0;
-}
 
 // How many harmonics the radio can receive now, the fox's own frequency included
 static uint8_t harm_count(const radio_view_t *v)
@@ -33,15 +27,11 @@ static uint8_t harm_count(const radio_view_t *v)
 	return n;
 }
 
-// "Att 20 dB", "Detune 10 kHz", "Att off"
+// "Detune 10 kHz", "Att off"
 static void sb_att(sbuf_t *b, const radio_view_t *v)
 {
-	if (v->hunt_step == 0 || v->hunt_att == HUNT_ATT_NONE) {
+	if (v->hunt_step == 0) {
 		sb_str(b, TR(HUNT_STATUS_ATT_OFF, "Att off"));
-	} else if (v->hunt_att == HUNT_ATT_GAIN) {
-		sb_str(b, TR(HUNT_STATUS_ATT, "Att "));
-		sb_u32(b, v->hunt_cut_db, 1);
-		sb_str(b, " dB");
 	} else {
 		sb_str(b, TR(HUNT_STATUS_DETUNE, "Detune "));
 		sb_u32(b, v->hunt_offset_khz, 1);
@@ -232,11 +222,7 @@ static void hunt_draw(void)
 
 static void step_by(const radio_view_t *v, int d)
 {
-	if (v->hunt_att == HUNT_ATT_NONE) {
-		ui_toast(TR(HUNT_TOAST_NO_ATT, "No attenuator on this radio"));
-		return;
-	}
-	int s = v->hunt_step + d, last = step_last(v);
+	int s = v->hunt_step + d, last = HUNT_OFFSET_STEPS - 1;
 	ui_svc_hunt(RHUNT_STEP, (uint8_t)(s < 0 ? 0 : s > last ? last : s));
 }
 

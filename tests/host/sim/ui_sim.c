@@ -30,7 +30,6 @@
 //   zonejob:<z>         another task (an import) deletes zone z (0-based) through the zone storage job
 //   fmrx / fmrxend      an FM signal opens / closes the squelch
 //   huntrssi:<dbm>[,<n>]  fox hunt (running): n readings (default 40, 1 s) of dbm, 25 ms apart, through the meter
-//   huntdetune          the fox hunt's attenuator detunes, as on a radio without a gain cut (before it starts)
 //   huntdrop            the hunt's harmonic fell out of band (RX past bands turned off): back on the fox
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
 //                       (both not played); p25rxend ends it
@@ -2023,11 +2022,10 @@ bool ui_svc_scan(bool on)
 	return true;
 }
 #if CONFIG_FOX_HUNT
-// The fox hunt as the radio core runs it (radio_sm.c): the meter is the real one, fed by huntrssi; the attenuator is a
-// gain cut that takes each step whole, or detunes after huntdetune
+// The fox hunt as the radio core runs it (radio_sm.c): the meter is the real one, fed by huntrssi; the attenuator
+// detunes by its step's offset
 static hunt_t sim_hunt;
 static uint32_t sim_hunt_ms;
-static bool sim_hunt_detune;
 
 // board_in_band on the simulator's writable board (it has no RX past bands to count)
 static bool sim_rx_ok(uint32_t hz)
@@ -2049,8 +2047,7 @@ static void hunt_view(void)
 	view.hunt_reading = sim_hunt.have;
 	view.hunt_strength = hunt_strength(&sim_hunt);
 	bool wide = view.ch.bw == RADIO_BW_25K;
-	view.hunt_cut_db = view.hunt_att == HUNT_ATT_GAIN ? hunt_gain_db(view.hunt_step) : 0;
-	view.hunt_offset_khz = view.hunt_att == HUNT_ATT_OFFSET ? (uint16_t)(hunt_offset_hz(view.hunt_step, wide) / 1000u) : 0;
+	view.hunt_offset_khz = (uint16_t)(hunt_offset_hz(view.hunt_step, wide) / 1000u);
 	view.hunt_rx_hz = hunt_rx_hz(view.ch.rx_hz, view.hunt_harm, view.hunt_offset_khz * 1000u);
 	changed();
 }
@@ -2068,7 +2065,6 @@ bool ui_svc_hunt(uint8_t cmd, uint8_t value)
 		hunt_reset(&sim_hunt);
 		view.hunt = true;
 		view.hunt_why = RHUNT_WHY_NONE;
-		view.hunt_att = sim_hunt_detune ? HUNT_ATT_OFFSET : HUNT_ATT_GAIN;
 		view.hunt_step = 0;
 		view.hunt_harm = 1;
 		uint8_t h[HUNT_HARM_MAX], n = hunt_harmonics(view.ch.rx_hz, sim_rx_ok, h);
@@ -2088,8 +2084,7 @@ bool ui_svc_hunt(uint8_t cmd, uint8_t value)
 		view.hunt_why = RHUNT_WHY_STOPPED;
 		break;
 	case RHUNT_STEP: {
-		uint8_t last = view.hunt_att == HUNT_ATT_GAIN ? HUNT_GAIN_STEPS - 1u : HUNT_OFFSET_STEPS - 1u;
-		view.hunt_step = value > last ? last : value;
+		view.hunt_step = value >= HUNT_OFFSET_STEPS ? (uint8_t)(HUNT_OFFSET_STEPS - 1u) : value;
 		break;
 	}
 	case RHUNT_HARM: {
@@ -2788,7 +2783,6 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_FOX_HUNT
 	hunt_reset(&sim_hunt);
-	sim_hunt_detune = false;
 #endif
 #if CONFIG_SATELLITE_TLE
 	sim_satellite_predicting = false;
@@ -3531,10 +3525,6 @@ static bool run_token(char *t, char *err, size_t len)
 		view.rssi_dbm = (int16_t)dbm;
 		hunt_view();
 		advance(100);
-		return true;
-	}
-	if (strcmp(t, "huntdetune") == 0) {
-		sim_hunt_detune = true;
 		return true;
 	}
 	if (strcmp(t, "huntdrop") == 0 && view.hunt) {

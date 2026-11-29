@@ -986,8 +986,7 @@ static void hunt_tune(radio_sm_t *sm, uint32_t *hz, radio_bw_t *bw, const subton
 		sm->hunt_harm = 1;
 		sm->view.hunt_harm_drops++;
 	}
-	uint32_t off = sm->view.hunt_att == HUNT_ATT_OFFSET ?
-		hunt_offset_hz(sm->hunt_step, sm->view.ch.bw == RADIO_BW_25K) : 0u;
+	uint32_t off = hunt_offset_hz(sm->hunt_step, sm->view.ch.bw == RADIO_BW_25K);
 	uint32_t at = hunt_rx_hz(sm->view.ch.rx_hz, sm->hunt_harm, off);
 	if (at == 0 || !hunt_rx_ok(at)) {
 		at = hunt_rx_hz(sm->view.ch.rx_hz, sm->hunt_harm, 0);
@@ -8817,18 +8816,7 @@ static void hunt_publish(radio_sm_t *sm)
 	v->hunt_reading = h->have;
 	v->hunt_strength = hunt_strength(h);
 	v->hunt_step = sm->hunt_step;
-	v->hunt_offset_khz = v->hunt_att == HUNT_ATT_OFFSET ?
-		(uint16_t)(hunt_offset_hz(sm->hunt_step, v->ch.bw == RADIO_BW_25K) / 1000u) : 0u;
-}
-
-// The attenuator at the hunt's step: the board's cut (it holds across tunes), or the receiver off the fox's frequency
-static void hunt_attenuate(radio_sm_t *sm, uint32_t now_ms)
-{
-	if (sm->view.hunt_att == HUNT_ATT_GAIN) {
-		sm->view.hunt_cut_db = board.radio->rx_atten(hunt_gain_db(sm->hunt_step));
-	} else {
-		tune(sm, now_ms);
-	}
+	v->hunt_offset_khz = (uint16_t)(hunt_offset_hz(sm->hunt_step, v->ch.bw == RADIO_BW_25K) / 1000u);
 }
 
 static void hunt_stop(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
@@ -8836,14 +8824,10 @@ static void hunt_stop(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 	if (!sm->hunt_on) {
 		return;
 	}
-	bool moved = sm->hunt_harm != 1 || (sm->view.hunt_att == HUNT_ATT_OFFSET && sm->hunt_step != 0);
-	if (sm->view.hunt_att == HUNT_ATT_GAIN && sm->view.hunt_cut_db != 0) {
-		(void)board.radio->rx_atten(0);
-	}
+	bool moved = sm->hunt_harm != 1 || sm->hunt_step != 0;
 	sm->hunt_on = false;
 	sm->view.hunt = false;
 	sm->view.hunt_why = why;
-	sm->view.hunt_cut_db = 0;
 	sm->view.hunt_harm = 1;
 	sm->view.hunt_rx_hz = 0;
 	if (moved && sm->view.state != RS_TX) {
@@ -8876,19 +8860,11 @@ static void hunt_start(radio_sm_t *sm, uint32_t now_ms)
 	sm->hunt_step = 0;
 	sm->hunt_harm = 1;
 	sm->view.hunt = true;
-	sm->view.hunt_att = board.radio->rx_atten != NULL ? HUNT_ATT_GAIN : HUNT_ATT_OFFSET;
-	sm->view.hunt_cut_db = 0;
 	sm->view.hunt_audio = HUNT_AUDIO_TICKS;
 	sm->view.hunt_listen = false;
 	tune(sm, now_ms);	// awake (battery save), and the harmonics and where the receiver listens worked out
 	hunt_publish(sm);
 	changed(sm);
-}
-
-// The steps this radio's attenuator has
-static uint8_t hunt_steps(const radio_sm_t *sm)
-{
-	return sm->view.hunt_att == HUNT_ATT_GAIN ? HUNT_GAIN_STEPS : HUNT_OFFSET_STEPS;
 }
 
 // The next (dir 1) or previous (-1) harmonic the radio can receive, wrapping
@@ -8922,11 +8898,11 @@ static void hunt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 	}
 	switch (req->arg) {
 	case RHUNT_STEP: {
-		uint8_t step = value < hunt_steps(sm) ? value : (uint8_t)(hunt_steps(sm) - 1u);
+		uint8_t step = value < HUNT_OFFSET_STEPS ? value : (uint8_t)(HUNT_OFFSET_STEPS - 1u);
 		if (step != sm->hunt_step) {
 			sm->hunt_step = step;
 			if (sm->view.state != RS_TX) {
-				hunt_attenuate(sm, now_ms);
+				tune(sm, now_ms);	// the receiver off the fox's frequency by the step's offset
 			}
 		}
 		break;
@@ -8994,7 +8970,7 @@ static void hunt_poll(radio_sm_t *sm, int16_t rssi_dbm, uint32_t now_ms)
 	int16_t was_level = sm->hunt.level, was_peak = sm->hunt.peak;
 	uint8_t was_strength = sm->view.hunt_strength;
 	sm->view.hunt_raw = rssi_dbm;
-	hunt_sample(&sm->hunt, (int16_t)(rssi_dbm + sm->view.hunt_cut_db), now_ms);
+	hunt_sample(&sm->hunt, rssi_dbm, now_ms);
 	hunt_publish(sm);
 	if (sm->hunt.level != was_level || sm->hunt.peak != was_peak || sm->view.hunt_strength != was_strength) {
 		changed(sm);
