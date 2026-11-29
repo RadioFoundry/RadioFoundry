@@ -5332,7 +5332,7 @@ static bool dmr_strength_heard(const radio_sm_t *sm, int16_t rssi_dbm)
 }
 #endif
 
-// ms in eighths, at least least
+// ms in eighths, and never under least
 static uint16_t scan_share(uint32_t ms, uint8_t eighths, uint16_t least)
 {
 	ms = ms * eighths >> 3;
@@ -5345,11 +5345,15 @@ static void scan_speed_apply(radio_sm_t *sm, bool dmr, bool air)
 {
 	static const uint8_t eighths[RADIO_SCAN_SPEED_COUNT] = { 8, 6, 4, 1 };
 	scan_cfg_t *c = &sm->scan.cfg;
-	uint8_t e = eighths[sm->set.scan_speed];	// two bits: always in range
-	c->settle_ms = e <= 4 ? RADIO_POLL_MS : SCAN_SETTLE_MS;
+	uint8_t e = eighths[sm->set.scan_speed];	// clamp_settings keeps it in range
+	c->settle_ms = sm->set.scan_speed >= RADIO_SCAN_SPEED_FAST ? RADIO_POLL_MS : SCAN_SETTLE_MS;
 	c->dwell_ms = scan_share(sm->set.scan_dwell_ms, e, dmr ? RADIO_SCAN_DMR_DWELL_MIN_MS : c->settle_ms);
 	if (c->probe_ms != 0 && !air) {	// P25, NXDN: the call needs all of it
 		c->probe_ms = scan_share(c->probe_ms, e, dmr ? RADIO_SCAN_DMR_PROBE_MIN_MS : RADIO_SCAN_FM_PROBE_MIN_MS);
+	} else if (c->probe_ms == 0 && c->dwell_ms <= c->settle_ms) {
+		// FM without a tone, a dwell of one look: the squelch runs after the scan in a poll, so a carrier gets
+		// one more poll for it to open. An empty channel still moves on after the dwell
+		c->probe_ms = RADIO_POLL_MS;
 	}
 }
 
@@ -5370,6 +5374,12 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	scan_pause(sc, sm->view.monitor, now_ms);
 	bool dmr = sm->view.ch.mode == RADIO_MODE_DMR;
 	bool air = air_mode(sm->view.ch.mode);
+	// The stop's times first: the settle below gates this poll's readings
+	sc->cfg.probe_ms = dmr ? RADIO_SCAN_DMR_PROBE_MS : air ? RADIO_SCAN_AIR_PROBE_MS :
+			   tone_needed(sm) ? RADIO_SCAN_FM_PROBE_MS : 0;
+	if (sc->kind != SCAN_DUAL) {	// dual watch's looks at the other channel keep the default
+		scan_speed_apply(sm, dmr, air);
+	}
 	bool carrier = carrier_heard(sm, st->noise);
 	bool active, sync = false, digital = false;	// digital: the stop's own digital mode heard (scan_mixed)
 #if CONFIG_DMR
@@ -5414,11 +5424,6 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 #endif
 	{
 		active = sm->view.state == RS_RX && (sm->view.squelch != 0 || carrier);
-	}
-	sc->cfg.probe_ms = dmr ? RADIO_SCAN_DMR_PROBE_MS : air ? RADIO_SCAN_AIR_PROBE_MS :
-			   tone_needed(sm) ? RADIO_SCAN_FM_PROBE_MS : 0;
-	if (sc->kind != SCAN_DUAL) {	// dual watch's looks at the other channel keep the default
-		scan_speed_apply(sm, dmr, air);
 	}
 	sc->cfg.sync_ms = dmr ? RADIO_SCAN_DMR_SYNC_MS : air ? RADIO_SCAN_AIR_SYNC_MS : 0;
 	sc->cfg.carrier_hold_ms = dmr || air ? RADIO_SCAN_DMR_CARRIER_MS : 0;
@@ -7959,6 +7964,9 @@ static void clamp_settings(radio_settings_t *s)
 	}
 	if (s->rx_save > 3) {
 		s->rx_save = 3;
+	}
+	if (s->scan_speed >= RADIO_SCAN_SPEED_COUNT) {
+		s->scan_speed = RADIO_SCAN_SPEED_TURBO;	// scan_speed_apply indexes its table by it
 	}
 	if (s->reply_s > 30 && s->reply_s != RADIO_REPLY_CODEPLUG) {
 		s->reply_s = 30;

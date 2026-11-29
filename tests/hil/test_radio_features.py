@@ -352,7 +352,7 @@ def test_scan_speed(radio):
                 t0 = time.monotonic()
                 time.sleep(6.0)
                 s1 = as_int(scan_channel_view(radio)["scan.steps"], 0)
-                rates[speed] = ((s1 - s0) % 65536) / (time.monotonic() - t0)
+                rates[speed] = (s1 - s0) / (time.monotonic() - t0)
             finally:
                 scan_off(radio)
             radio.wait_for(lambda v: v.get("zone_pos") == start, 1.0, what="back on the starting channel")

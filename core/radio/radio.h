@@ -116,7 +116,7 @@ typedef struct {
 	uint16_t vox_tail_ms;	// stays keyed this long after the voice stops
 	// Power
 	uint8_t rx_save;	// receiver battery saving (CONFIG_BATTERY_SAVE): 0 off, 1..3 = sleep 1, 2, 4 x the listen time
-	uint8_t scan_speed;	// RADIO_SCAN_SPEED_* (Scan above): two bits, kept in range by every setter. Here, in the
+	uint8_t scan_speed;	// RADIO_SCAN_SPEED_* (Scan above): two bits, clamped with the others. Here, in the
 				// byte before rx_save_idle_s's alignment, so the struct doesn't grow
 	uint16_t rx_save_idle_s;	// starts after this long without activity
 	uint16_t battery_off_s;	// switch off after this long with the battery critical, 0 = never
@@ -150,7 +150,7 @@ typedef struct {
 #define RADIO_SCAN_SPEED_DEFAULT	0
 #define RADIO_SCAN_SPEED_MEDIUM		1	// 75% of the default's times
 #define RADIO_SCAN_SPEED_FAST		2	// 50%, and a settle of one poll
-#define RADIO_SCAN_SPEED_TURBO		3	// a sixth: an empty FM channel one poll
+#define RADIO_SCAN_SPEED_TURBO		3	// an eighth, to the floors: an empty FM channel one poll
 #define RADIO_SCAN_SPEED_COUNT		4
 // radio_settings_t.dual_delay_ms: the default and the most. In the wait the receiver looks at the other channel for a
 // scan dwell after each dwell back on the signal's

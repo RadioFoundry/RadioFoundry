@@ -70,8 +70,8 @@ tuned channel or frequency is the core view's as usual.
   screens, the keys) is in [dual-watch.md](../ux/dual-watch.md).
 - **Priority** (zone scan): the start channel again after every 2 others.
 
-Each stop: 50 ms settle (readings from the previous frequency are ignored), then `scan_dwell_ms` listening (the scan
-speed below shortens both). A signal
+Each stop: 50 ms settle (readings from the previous frequency are ignored), then `scan_dwell_ms` listening (a faster
+scan speed, below, shortens them). A signal
 is "active" when FM squelch opens (with the RX tone if the channel needs one) or DMR plays a call (`dmr.state` rx).
 A carrier that isn't active yet earns a probe: 350 ms on FM channels that need a tone (CTCSS detection takes 100 to
 250 ms), 700 ms on DMR; other FM channels move on at once. On DMR a carrier is the noise reading at the squelch level
@@ -94,16 +94,18 @@ the scan. Dual watch doesn't carry it. Empty channels still move on after the dw
 
 **Scan speed** (`scan_speed`, Settings > Talk & listen > Scan speed). The fastest scan that still finds signals
 varies by radio (how quickly its receiver settles and reads a signal after a retune) and by mode (an FM carrier reads
-at once; DMR is on air in bursts), so there is no one right answer and no speed is promised to work everywhere. Four steps in two spare bits of `rs_flags`, with no new storage, let each user try them on their own
-radio. Zone and VFO scans only; dual watch keeps the default, since its looks at the other channel are a dwell each.
+at once; DMR is on air in bursts), so there is no one right answer and no speed is promised to work everywhere.
+Four steps in two spare bits of `rs_flags`, with no new storage, let each user try them on their own radio. Zone and
+VFO scans only; dual watch keeps the default, since its looks at the other channel are a dwell each.
 `scan_speed_apply` sets each stop's times (ms):
 
 | | Default | Medium | Fast | Turbo |
 |---|---|---|---|---|
 | Settle | 50 | 50 | 25 (one poll) | 25 |
-| Dwell, FM, P25, NXDN | `scan_dwell_ms` (150) | 75% (112) | 50% (75) | 17% (25: one poll) |
+| Dwell, FM, P25, NXDN | `scan_dwell_ms` (150) | 75% (112) | 50% (75) | 12.5% (25: the floor, one poll) |
 | Dwell, DMR (at least 50: two polls, which a 60 ms TDMA cycle can't fall between) | 150 | 112 | 75 | 50 |
 | Probe, FM with a tone (at least 250: a DCS match) | 350 | 262 | 250 | 250 |
+| Probe, FM without a tone (a dwell of one look leaves the squelch, which runs after the scan, no poll to open) | none | none | none | 25 (one poll) |
 | Probe, DMR (at least 450: the channel's color code) | 700 | 525 | 450 | 450 |
 | Probe, P25, NXDN | 700 | 700 | 700 | 700 |
 | Sync (a call of the channel's kind on: its time to play) | 1500 | 1500 | 1500 | 1500 |

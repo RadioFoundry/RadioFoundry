@@ -1448,6 +1448,22 @@ static void test_scan_speed(void)
 		req(RREQ_SCAN, RSCAN_STOP);
 	}
 	CHECK(steps[RADIO_SCAN_SPEED_TURBO] >= 4 * steps[RADIO_SCAN_SPEED_DEFAULT]);
+	// A carrier on an FM channel with no tone holds at every speed: the squelch, which runs after the scan in a poll,
+	// gets a poll past the settle to open
+	for (uint8_t k = 0; k < RADIO_SCAN_SPEED_COUNT; k++) {
+		start();
+		speed_to_set = k;
+		settings(set_scan_speed);
+		req(RREQ_SCAN, RSCAN_ZONE);
+		signal_on(0, 145500000, 30, no_tone);
+		for (int i = 0; i < 400 && sm.view.scan_phase != SCAN_PH_HOLD; i++) {
+			run(25);
+		}
+		CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX);
+		hw.sig[0].hz = 0;
+		req(RREQ_SCAN, RSCAN_STOP);
+	}
+	speed_to_set = RADIO_SCAN_SPEED_TURBO;
 	// DMR at Turbo: a dwell of two polls (a TDMA cycle can't hide from both) and a probe long enough for the color code
 	start();
 	all_dmr();
@@ -1461,6 +1477,10 @@ static void test_scan_speed(void)
 	settings_read(&st);
 	CHECK(st.rs_flags >> SETTINGS_RS_SCAN_SPEED_SHIFT == RADIO_SCAN_SPEED_TURBO);
 	radio_sm_init(&sm, now);
+	CHECK(sm.set.scan_speed == RADIO_SCAN_SPEED_TURBO);
+	// Out of range from a setter: clamped, as the other settings are (scan_speed_apply indexes a table by it)
+	speed_to_set = 7;
+	settings(set_scan_speed);
 	CHECK(sm.set.scan_speed == RADIO_SCAN_SPEED_TURBO);
 }
 
