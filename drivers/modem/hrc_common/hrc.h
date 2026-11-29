@@ -69,10 +69,10 @@ typedef struct {
 	bool (*dmr_enter)(hrc_t *dev, uint8_t mod2, uint8_t mod1, uint8_t mic_gain);
 	// Received voice that the chip doesn't announce per burst (the HR_C5000): the engine starts the chip's decoder
 	// when a call begins, reads the voice port at the timeslot ticks and stops the decoder when the call ends.
-	// rx_voice_read gives one burst's three AMBE+2 air frames (27 bytes) and returns how many of them have a C0 code
-	// word with at most one bit error (0-3), -1 if the read failed. Both NULL: voice comes with the per-burst reports
-	// (the HR_C6000)
-	int (*rx_voice_read)(hrc_t *dev, uint8_t out[27]);
+	// rx_voice_read reads the voice port, one burst's three AMBE+2 air frames (27 bytes), and nothing else (it may run
+	// from an interrupt above the modem level); false if the read failed. Both NULL: voice comes with the per-burst
+	// reports (the HR_C6000)
+	bool (*rx_voice_read)(hrc_t *dev, uint8_t out[27]);
 	void (*rx_decode)(hrc_t *dev, bool on);
 	// Page 2 address of the last CACH short LC the chip assembled (36 bits, MSB first: 28 bits then the CRC-8); 0 =
 	// not known for this chip, none reported

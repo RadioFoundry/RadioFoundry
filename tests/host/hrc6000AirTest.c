@@ -116,7 +116,7 @@ static void fake_lock(void *ctx) { if (++lock_depth > max_depth) max_depth = loc
 static void fake_unlock(void *ctx) { lock_depth--; }
 static void fake_notify(void *ctx) { }
 
-static const hrc6000_dmr_ops_t ops = { fake_rf, fake_now, fake_lock, fake_unlock, fake_notify, NULL, NULL, NULL };
+static const hrc6000_dmr_ops_t ops = { fake_rf, fake_now, fake_lock, fake_unlock, fake_notify, NULL, NULL, NULL, NULL };
 
 // The session's memory is the engine's event queue, as on the radio
 static hrc6000_dmr_t eng;
