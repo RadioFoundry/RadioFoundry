@@ -78,6 +78,12 @@ void m17VoiceEnd(void);
 // Radio task. The aligned encoder state must remain valid until TxStop, Halt or End returns.
 bool m17VoiceTxStart(void *encoder);
 void m17VoiceTxStop(void);
+// Whether the voice stream runs (its callback owns hal_audio_t). Radio task only
+bool m17VoiceStreaming(void);
+// Something else to hear while the stream runs (beeps), as ambeVoiceSetMixer: added into each speaker block, RX or
+// TX, and true while it sounds (the speaker route stays on for it). NULL = none
+typedef bool (*m17_voice_mixer_t)(int16_t *spk);
+void m17VoiceSetMixer(m17_voice_mixer_t mixer);
 const m17_engine_hooks_t *m17VoiceHooks(void);
 void m17VoiceGetCounts(m17_voice_counts_t *out);
 

@@ -454,14 +454,14 @@ playing at the same time (a DMR call with a beep mixed in) keeps its level. Step
 curve comes from the board: on an HR_C6000 board the curve is measured at the speaker (about 0.77 dB per RX gain step, 26.9 dB
 from step 7 to the top). A `volume_pcm` board without the hook has beeps follow the volume to the top. This holds for
 FM and DMR beeps alike. On a radio where the MCU sets the volume somewhere the PCM path doesn't pass, the core plays each beep at the
-volume percent last given to the board, capped at `beep_level` (`radio_beep_level`): volume 0 gives no beep. When the DMR voice stream runs, the beep is mixed into it (`ambeVoiceSetMixer`). A DMR call
+volume percent last given to the board, capped at `beep_level` (`radio_beep_level`): volume 0 gives no beep. When a voice stream runs (DMR, P25 or M17), the beep is mixed into it (`ambeVoiceSetMixer`, `p25VoiceSetMixer`, `m17VoiceSetMixer`). A DMR call
 leaves that stream running until the radio leaves DMR, so most beeps on a DMR channel are mixed. A mixed beep the
 amplifier isn't ready for (more than one lead-in block, below) gets the same lead-in as silence mixed in with the speaker
 routed; otherwise its tone starts in the first block. Without the voice stream the beep
 starts the board's PCM audio stream itself, routes the speaker for silent lead-in blocks before the tone (one 20 ms
 block, or `hal_audio_t.speaker_lead_ms` rounded up to blocks, at most 200 ms, for an amplifier that unmutes slowly), holds
 the route for four silent blocks after the pattern, and then stops the stream. A beep in that hold plays at once, with no
-lead-in. When the DMR or P25 voice stream starts while a beep's own stream runs (the first key-up after power-on or an
+lead-in. When the DMR, P25 or M17 voice stream starts while a beep's own stream runs (the first key-up after power-on or an
 FM channel), the voice stream takes the running stream over; its first block sets the speaker route to what the voice
 stream wants, so a route the beep had on doesn't stay on (and keep the amplifier on) after the beep. A board
 with `speaker_hang_s` (a mobile on a supply; 0 on battery radios) keeps its amplifier powered and

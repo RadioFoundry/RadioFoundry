@@ -46,6 +46,9 @@ static uint8_t cb_seq;
 static bool cb_live, cb_primed, cb_speaker;
 static bool cb_speaker_unsent;
 static uint8_t cb_lead;
+// The speaker route the voice path wants, and whether the mixer (beeps) sounds: the route is on for either
+static bool cb_voice_spk, cb_mixing;
+static m17_voice_mixer_t mixer;
 
 #if CONFIG_M17_STATIC_CODEC
 static c2fx_enc_t *tx_enc;	// published by the radio task after resetting the idle TX queue
@@ -220,6 +223,12 @@ static void speaker(bool on)
 	}
 }
 
+// The route the voice path wants. The audio block sends it with the mixer's at its end
+static void voice_speaker(bool on)
+{
+	cb_voice_spk = on;
+}
+
 static void silence(int16_t *spk)
 {
 	memset(spk, 0, AUDIO_BLOCK_SAMPLES * sizeof(int16_t));
@@ -229,7 +238,7 @@ static void silence(int16_t *spk)
 static void tx_block(m17_voice_queue_t *q, c2fx_enc_t *enc, const int16_t *mic, int16_t *spk)
 {
 	uint16_t gain = radio_mic_pcm_q8();
-	speaker(false);
+	voice_speaker(false);
 	if (voice_codec()) {
 		uint8_t h = tx_head;
 		bool full = (uint8_t)(h - LOAD(tx_tail)) >= M17_VOICE_TX_QUEUE;
@@ -297,7 +306,7 @@ static void rx_block(int16_t *spk)
 	}
 	if (!cb_primed) {
 		if (queued < M17_VOICE_PRIME) {
-			speaker(false);
+			voice_speaker(false);
 			if (ended) {
 				cb_live = false;
 				STORE(rx_tail, h);
@@ -308,7 +317,7 @@ static void rx_block(int16_t *spk)
 		}
 		cb_primed = true;
 		cb_lead = M17_VOICE_LEAD;
-		speaker(true);
+		voice_speaker(true);
 	}
 	if (cb_lead != 0) {
 		cb_lead--;
@@ -318,7 +327,7 @@ static void rx_block(int16_t *spk)
 	if (queued == 0) {
 		if (ended) {
 			cb_live = false;
-			speaker(false);
+			voice_speaker(false);
 			codec_release(CODEC_VOICE);
 			silence(spk);
 			return;
@@ -356,14 +365,15 @@ void m17VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 #if CONFIG_M17_STATIC_CODEC
 	c2fx_enc_t *enc = LOAD(tx_enc);
 
-	if (enc != NULL) {
+	if (enc != NULL)
 		tx_block(q, enc, mic, spk);
-		return;
-	}
+	else
 #endif
-	rx_block(spk);
-	if (LOAD(cb_speaker_unsent))
-		speaker(cb_speaker);
+		rx_block(spk);
+	// Beeps: this stream owns the PCM audio, so they are mixed in here, as on DMR and P25 (radio/beep.h)
+	m17_voice_mixer_t mix = LOAD(mixer);
+	cb_mixing = mix != NULL && mix(spk);
+	speaker(cb_voice_spk || cb_mixing);
 }
 
 static void stream_start(void)
@@ -382,7 +392,7 @@ static void stream_stop(void)
 			aud->speaker_pcm(false);
 	}
 	streaming = false;
-	cb_speaker = false;
+	cb_speaker = cb_voice_spk = cb_mixing = false;
 }
 
 void m17VoiceInit(const hal_audio_t *audio)
@@ -395,7 +405,7 @@ void m17VoiceBegin(void *sc, void *st, void *qu, const struct m17_rx *rx)
 	rx_head = rx_tail = 0;
 	rx_seq = rx_end_seq = 0;
 	cb_seq = 0;
-	cb_live = cb_primed = cb_speaker = false;
+	cb_live = cb_primed = cb_speaker = cb_voice_spk = cb_mixing = false;
 	cb_lead = 0;
 	STORE(cb_speaker_unsent, false);
 	if (sc == NULL || st == NULL || qu == NULL ||
@@ -485,6 +495,16 @@ void m17VoiceEnd(void)
 	scratch = NULL;
 	dec = NULL;
 	STORE(qmem, NULL);
+}
+
+bool m17VoiceStreaming(void)
+{
+	return streaming;
+}
+
+void m17VoiceSetMixer(m17_voice_mixer_t m)
+{
+	STORE(mixer, m);
 }
 
 const m17_engine_hooks_t *m17VoiceHooks(void)

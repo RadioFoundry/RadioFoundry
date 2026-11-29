@@ -42,6 +42,9 @@
 #if CONFIG_M17
 #include "radio/radio_m17.h"
 #include "m17/m17.h"
+#if CONFIG_M17_VOICE
+#include "m17/m17Voice.h"
+#endif
 #if CONFIG_M17_PACKET
 #include "m17/m17_codeplug.h"	// M17_CP_ADDR_RESERVED
 #endif
@@ -259,7 +262,7 @@ static void activity(radio_sm_t *sm, uint32_t now_ms)
 #endif
 }
 
-// Whether a voice stream (DMR or P25) owns the PCM audio: beeps are mixed into it
+// Whether a voice stream (DMR, P25 or M17) owns the PCM audio: beeps are mixed into it
 static inline bool voice_streaming(void)
 {
 	bool on = false;
@@ -268,6 +271,9 @@ static inline bool voice_streaming(void)
 #endif
 #if CONFIG_P25 && CONFIG_IMBE
 	on = on || p25VoiceStreaming();
+#endif
+#if CONFIG_M17 && CONFIG_M17_VOICE
+	on = on || m17VoiceStreaming();
 #endif
 	return on;
 }
@@ -8941,6 +8947,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_M17
 	radio_m17_init();
+#if CONFIG_M17_VOICE && CONFIG_BEEP
+	m17VoiceSetMixer(beep_mix);
+#endif
 #endif
 #if CONFIG_P25
 	radio_p25_init(pcm_audio());
