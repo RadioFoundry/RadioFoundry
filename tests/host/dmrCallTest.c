@@ -2082,11 +2082,14 @@ static void test_rx_recheck_on_configure(void)
 	CHECK(V()->phase != DMR_CALL_PHASE_RX_VOICE && sink_log.begins == 0);
 }
 
-// A repeater channel with the repeater up, so a key-up goes on air and ends as an over does (the echo window)
-static void setup_repeater(dmr_call_config_t *c)
+// A repeater channel with the repeater up, so a key-up goes on air and ends as an over does (the echo window). The
+// caller's config stays as it was: a later setup() with it is the simplex channel it describes
+static void setup_repeater(const dmr_call_config_t *c)
 {
-	c->rmo = true;
-	setup(c);
+	dmr_call_config_t r = *c;
+
+	r.rmo = true;
+	setup(&r);
 	sim.repeater = true;
 	sim.wake_repeater_on_csbk = true;
 	run_ms(180);
@@ -2170,6 +2173,7 @@ static void test_rx_filters(void)
 	rx_call(lc, 1, true, 0, 1, true, &frame);
 	CHECK(sink_log.begins == 0);
 	// ... and its terminators never end someone else's call
+	c.rmo = true;
 	setup(&c);
 	mk_lc(lc, 0, TG_TALK, 9997030);
 	uint8_t own[9];
@@ -2269,13 +2273,14 @@ static void test_rx_own_id_parrot(void)
 	run_ms(100);
 	rx_call(lc, 1, true, 0, 1, true, &frame);	// the parrot, 440 ms after our call ended
 	CHECK(sink_log.begins == 1 && sink_log.ends == 1);
-	// ... but an echo that only fades (its terminator lost) keeps the window open
+	// ... but an echo that only fades (its terminator lost) keeps the window open. The parrot comes once the echo has
+	// faded (DMR_CALL_FADE_MS), so its headers start a new call rather than join the echo, still inside the window
 	setup_repeater(&c);
 	own_call_then_idle();
-	run_ms(100);
 	rx_call(lc, 1, true, 0, 0, false, &frame);
-	run_ms(100);
-	rx_call(lc, 1, true, 0, 1, true, &frame);
+	run_ms(370);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+	rx_call(lc, 1, true, 0, 1, true, &frame);	// the parrot, 550 ms after our call ended
 	CHECK(sink_log.begins == 0);
 
 	// A call cut short (the modem refused a burst) is echoed as well: dropped
@@ -3594,8 +3599,8 @@ static void test_sfr_user(void)
 	for (unsigned i = 0; i < sim.air_count; i++)
 		CHECK(sim.air[i].sync == DMR_SYNC_TS1);
 
-	// The SFR repeats our own over on the outbound slot right after our terminator: our echo, not played (simplex
-	// without the SFR role plays it, test_rx_own_id_parrot)
+	// The SFR repeats our own over on the outbound slot right after our terminator: our echo, not played. Without
+	// the SFR role the repeat's slot is dropped anyway (the first case above)
 	{
 		uint8_t own[9];
 
@@ -3603,10 +3608,9 @@ static void test_sfr_user(void)
 		setup(&c);
 		own_call_then_idle();
 		run_ms(100);
-		sfr_rx_call(own, 1, 0);
+		sfr_rx_call(own, 0, 0);	// the repeat: headers and terminator, 330 ms
 		CHECK(sink_log.begins == 0);
-		// ... a parrot after the repeat's terminator plays
-		run_ms(100);
+		// ... a parrot right after the repeat's terminator, inside the window, plays
 		sfr_rx_call(own, 1, 0);
 		CHECK(sink_log.begins == 1 && sink_log.ends == 1);
 	}
