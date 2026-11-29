@@ -55,7 +55,7 @@
 // The main chip's PA gain (0..15) on a part that takes one per transmission (FD6818): the top, as a BK4819's fixed
 // level. The power is set by the PA after it (B's DAC B)
 #define MAIN_PA_GAIN		15u
-// AFSK at level 50 (BK4819 main only): about 3 kHz peak (aprs.md 5.2) through 0x40's deviation scale
+// AFSK at level 50 on a BK4819 main: about 3 kHz peak (aprs.md 5.2) through 0x40's deviation scale
 // (bk4819_tone_deviation), not the tone's gain (the voice word gave 4.8 kHz at any gain from 13 to 48). The deviation
 // rises about 10 Hz per count from GD88_AFSK_DEV_ZERO (SDR bench, 0x448 to 0x4D9); level 50 adds GD88_AFSK_DEV_SPAN
 // (3.0 kHz measured; level 25 2.1 kHz). Never above the voice word (4.8 kHz): level 100 would give 6.8 kHz
@@ -810,35 +810,57 @@ static bool tx_tone(uint16_t hz)
 }
 
 #if CONFIG_APRS && GD88_TX
-// APRS AFSK (afsk_tonegen.h): the tone generator again, retuned at each symbol by timer 4. level 50 is the tone
-// burst's level. A BK4819 main chip only: the deviation scale is that chip's (.ready refuses another part before the
-// core keys up)
+// APRS AFSK (afsk_tonegen.h): the main chip's tone generator, retuned at each symbol by timer 4; level 50 is the tone
+// burst's level. A BK4819 takes the level on its deviation scale (measured, above). Another part (the FD6818 family)
+// has no such scale: the tone's gain is the level, the tone burst's gain at level 50 (untested on the radio: the
+// bench unit's main is a BK4819), and a retune writes the tone word and gain again
+static uint8_t afsk_gain;
+
 static bool afsk_begin(uint16_t hz, uint8_t level)
 {
-	if (!transmitting || mode != RADIO_MODE_FM || !main_is_bk4819()) {
+	if (!transmitting || mode != RADIO_MODE_FM) {
 		return false;
 	}
-	uint32_t scale = GD88_AFSK_DEV_ZERO + (uint32_t)GD88_AFSK_DEV_SPAN * level / 50u;
-	bk4819_tone_start(&rf.m.bk, hz, GD88_TX_TONE_GAIN);
-	bk4819_tone_deviation(&rf.m.bk, (uint16_t)(scale > GD88_AFSK_DEV_MAX ? GD88_AFSK_DEV_MAX : scale));
+	if (main_is_bk4819()) {
+		uint32_t scale = GD88_AFSK_DEV_ZERO + (uint32_t)GD88_AFSK_DEV_SPAN * level / 50u;
+		bk4819_tone_start(&rf.m.bk, hz, GD88_TX_TONE_GAIN);
+		bk4819_tone_deviation(&rf.m.bk, (uint16_t)(scale > GD88_AFSK_DEV_MAX ? GD88_AFSK_DEV_MAX : scale));
+	} else {
+		uint32_t g = (uint32_t)GD88_TX_TONE_GAIN * level / 50u;
+		afsk_gain = (uint8_t)(g > 0x7Fu ? 0x7Fu : g);
+		rf_main->ops->tone(rf_main->chip, hz, afsk_gain);
+	}
 	afsk_on = true;
 	return true;
 }
 
 static void afsk_tone(uint16_t hz)
 {
-	bk4819_tone_freq(&rf.m.bk, hz);
+	if (main_is_bk4819()) {
+		bk4819_tone_freq(&rf.m.bk, hz);
+	} else {
+		rf_main->ops->tone(rf_main->chip, hz, afsk_gain);
+	}
 }
 
 static void afsk_end(void)
 {
 	afsk_on = false;
-	bk4819_tone_stop(&rf.m.bk);
+	if (main_is_bk4819()) {
+		bk4819_tone_stop(&rf.m.bk);
+	} else {
+		rf_main->ops->tone(rf_main->chip, 0, 0);
+	}
+}
+
+static bool afsk_ready(void)
+{
+	return supported;
 }
 
 static const afsk_tonegen_board_t afsk_board = {
 	.begin = afsk_begin, .tone = afsk_tone, .end = afsk_end,
-	.timer_start = hrc_symbol_timer_start, .timer_stop = hrc_symbol_timer_stop, .ready = main_is_bk4819,
+	.timer_start = hrc_symbol_timer_start, .timer_stop = hrc_symbol_timer_stop, .ready = afsk_ready,
 };
 #endif
 
