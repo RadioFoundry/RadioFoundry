@@ -6325,6 +6325,153 @@ static void test_rx_ext(void)
 	CHECK(sm.view.vfo && board_in_band(sm.view.ch.rx_hz, false));
 }
 
+#if CONFIG_FOX_HUNT
+// ---- Fox hunt (radio-features.md, "Fox hunt"): the meter, the off-frequency and the gain attenuator, the harmonics
+// with RX past bands off and on, the receive audio held off unless Listen, the sound, and the channel given back ----
+static uint8_t atten_db = 0xFF;	// rx_atten: the last cut asked for (0xFF: never called)
+static uint8_t r_rx_atten(uint8_t db) { atten_db = db; return db > 40 ? 40 : db; }	// a receiver with 40 dB at most
+
+static void hunt_req(uint8_t cmd, uint8_t value)
+{
+	radio_req_t r = { RREQ_HUNT, cmd, value };
+	radio_sm_request(&sm, &r, now);
+}
+
+static uint32_t sounds(void)
+{
+	beep_stats_t b;
+	beep_get_stats(&b);
+	return b.played + b.no_stream;
+}
+
+static void test_hunt(void)
+{
+	setup_codeplug();
+	start();
+	run(20);
+	CHECK(hw.rx_hz == 146520000 && !sm.view.hunt);
+	// Refused while transmitting
+	req(RREQ_PTT, 1);
+	hunt_req(RHUNT_ON, 0);
+	CHECK(!sm.view.hunt && sm.view.hunt_why == RHUNT_WHY_BUSY);
+	req(RREQ_PTT, 0);
+	run(100);
+	// On: off-frequency on this radio (no rx_atten); 146.52 MHz offers its 3rd harmonic, 439.56 MHz, in band
+	hunt_req(RHUNT_ON, 0);
+	CHECK(sm.view.hunt && sm.view.hunt_why == RHUNT_WHY_NONE && sm.view.hunt_att == HUNT_ATT_OFFSET);
+	CHECK(sm.view.hunt_harms == ((1u << 1) | (1u << 3)) && sm.view.hunt_harm == 1 && hw.rx_hz == 146520000);
+	CHECK(sm.view.hunt_audio == HUNT_AUDIO_TICKS && !sm.view.hunt_listen);
+	// The meter reads with the squelch closed
+	hw.st.rssi_dbm = -90;
+	poll_for(500);
+	CHECK(sm.view.hunt_level == -90 && sm.view.hunt_peak == -90 && sm.view.hunt_raw == -90);
+	int8_t hist[HUNT_HIST_N];
+	uint8_t hn = hunt_history(&sm.hunt, hist, HUNT_HIST_N);	// what radio_get_hunt_history hands the UI
+	CHECK(hn >= 2 && hist[hn - 1] == -90);
+	// Off-frequency: the receiver moves, the channel doesn't
+	hunt_req(RHUNT_STEP, 2);
+	uint32_t off = hunt_offset_hz(2, sm.view.ch.bw == RADIO_BW_25K);
+	CHECK(sm.view.hunt_step == 2 && hw.rx_hz == 146520000 + off && sm.view.ch.rx_hz == 146520000);
+	CHECK(sm.view.hunt_offset_khz == off / 1000u);
+	hunt_req(RHUNT_STEP, 99);	// clamped to the last
+	CHECK(sm.view.hunt_step == HUNT_OFFSET_STEPS - 1u);
+	hunt_req(RHUNT_STEP, 0);
+	CHECK(hw.rx_hz == 146520000);
+	// The 3rd harmonic: three times the frequency, the wide filter, no sub-audio tone; the meter starts over
+	hunt_req(RHUNT_HARM, 0);
+	CHECK(sm.view.hunt_harm == 3 && hw.rx_hz == 439560000 && hw.rx_bw == RADIO_BW_25K && hw.rx_tone.type == TONE_NONE);
+	CHECK(sm.view.hunt_rx_hz == 439560000);
+	hunt_req(RHUNT_HARM, 0);	// wraps to the fox's frequency
+	CHECK(sm.view.hunt_harm == 1 && hw.rx_hz == 146520000);
+	hunt_req(RHUNT_HARM, 2);	// 293 MHz: out of band, refused
+	CHECK(sm.view.hunt_harm == 1);
+	hunt_req(RHUNT_HARM, RHUNT_HARM_PREV);
+	CHECK(sm.view.hunt_harm == 3);
+	// The receive audio: held off with Listen off, even with the squelch open; the sound keeps ticking
+	rx_signal(20, true);
+	hw.st.rssi_dbm = -60;
+	poll_for(200);
+	CHECK(sm.view.state == RS_RX && !hw.audio);
+	uint32_t s0 = sounds();
+	poll_for(1000);
+	CHECK(sounds() > s0);
+	// Listen: the audio plays and the sound waits while the squelch is open
+	hunt_req(RHUNT_LISTEN, 1);
+	poll_for(100);
+	CHECK(hw.audio);
+	s0 = sounds();
+	poll_for(1000);
+	CHECK(sounds() == s0);
+	rx_signal(120, true);
+	hw.st.rssi_dbm = -110;
+	poll_for(1000);
+	CHECK(sounds() > s0);
+	// Audio off: silent
+	hunt_req(RHUNT_AUDIO, HUNT_AUDIO_OFF);
+	poll_for(100);
+	s0 = sounds();
+	poll_for(1000);
+	CHECK(sounds() == s0);
+	// Zero and the peak
+	hunt_req(RHUNT_ZERO, 1);
+	CHECK(sm.view.hunt_zeroed && sm.view.hunt_ref == sm.view.hunt_level && sm.view.hunt_strength == 50);
+	hunt_req(RHUNT_PEAK, 0);
+	CHECK(sm.view.hunt_peak == sm.view.hunt_level);
+	// Off: back on the channel's own frequency, audio as the channel has it
+	hunt_req(RHUNT_OFF, 0);
+	CHECK(!sm.view.hunt && sm.view.hunt_why == RHUNT_WHY_STOPPED && hw.rx_hz == 146520000);
+	CHECK(hw.rx_bw == (radio_bw_t)sm.view.ch.bw);
+
+	// The gain attenuator: the board's cut, added back onto the reading
+	fake_radio.rx_atten = r_rx_atten;
+	atten_db = 0xFF;
+	hunt_req(RHUNT_ON, 0);
+	CHECK(sm.view.hunt && sm.view.hunt_att == HUNT_ATT_GAIN && atten_db == 0xFF);
+	hunt_req(RHUNT_STEP, 3);
+	CHECK(atten_db == 30 && sm.view.hunt_cut_db == 30 && hw.rx_hz == 146520000);
+	hw.st.rssi_dbm = -100;
+	poll_for(1000);
+	CHECK(sm.view.hunt_raw == -100 && sm.view.hunt_level == -70);
+	hunt_req(RHUNT_STEP, HUNT_GAIN_STEPS - 1u);	// 60 asked, the receiver takes 40
+	CHECK(atten_db == 60 && sm.view.hunt_cut_db == 40);
+	hunt_req(RHUNT_OFF, 0);
+	CHECK(atten_db == 0 && sm.view.hunt_cut_db == 0);
+	fake_radio.rx_atten = NULL;
+
+	// RX past bands: 162.5 MHz's 3rd harmonic (487.5 MHz) is in the receive-only extension
+	req(RREQ_VFO, 1);
+	run(20);
+	req(RREQ_VFO_SET, 162500000);
+	run(20);
+	CHECK(sm.view.vfo && sm.view.ch.rx_hz == 162500000);
+	hunt_req(RHUNT_ON, 0);
+	CHECK(sm.view.hunt && sm.view.hunt_harms == (1u << 1));	// off: hidden
+	hunt_req(RHUNT_HARM, 3);
+	CHECK(sm.view.hunt_harm == 1);
+	board_rx_ext_set(true);
+	poll_for(50);
+	CHECK(sm.view.hunt_harms == ((1u << 1) | (1u << 3)));	// on: offered
+	hunt_req(RHUNT_HARM, 3);
+	CHECK(sm.view.hunt_harm == 3 && hw.rx_hz == 487500000);
+	uint8_t drops = sm.view.hunt_harm_drops;
+	board_rx_ext_set(false);	// turned off in Settings during the hunt: back to the fox's frequency
+	poll_for(50);
+	CHECK(sm.view.hunt_harms == (1u << 1) && sm.view.hunt_harm == 1 && hw.rx_hz == 162500000);
+	CHECK(sm.view.hunt_harm_drops == (uint8_t)(drops + 1u));
+	hunt_req(RHUNT_OFF, 0);
+	req(RREQ_VFO, 0);
+	run(20);
+	// Not on a DMR channel
+	req(RREQ_ZONE_POS, 3);
+	run(20);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR);
+	hunt_req(RHUNT_ON, 0);
+	CHECK(!sm.view.hunt && sm.view.hunt_why == RHUNT_WHY_NOT_FM);
+	req(RREQ_ZONE_POS, 0);
+	run(20);
+}
+#endif
+
 // ---- Error paths: the radio refuses to key, a channel without a TX frequency, retuning or scanning while
 // transmitting, the stack's own refusals, targets that end with their channel, stored emergency settings ----
 static void test_error_paths(void)
@@ -12084,6 +12231,9 @@ int main(void)
 	test_soft_volume();
 	test_side_keys();
 	test_rx_ext();
+#if CONFIG_FOX_HUNT
+	test_hunt();
+#endif
 	test_error_paths();
 	test_ptt_line_stuck();
 	test_hotspot();
