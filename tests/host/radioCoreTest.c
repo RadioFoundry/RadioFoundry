@@ -6376,6 +6376,25 @@ static void test_hunt(void)
 	int8_t hist[HUNT_HIST_N];
 	uint8_t hn = hunt_history(&sm.hunt, hist, HUNT_HIST_N);	// what radio_get_hunt_history hands the UI
 	CHECK(hn >= 2 && hist[hn - 1] == -90);
+	// The debug link's hunt section (no gain cut on this radio: the hunt detunes)
+	{
+		char buf[512];
+		dl_text_t t;
+		dl_text_init(&t, buf, sizeof buf);
+		debuglink_view_hunt(&sm.view, &t);
+		CHECK(!t.full && strstr(buf, "hunt.built=1\nhunt.gain_hw=0\nhunt.on=1\n") != NULL);
+		CHECK(strstr(buf, "hunt.rssi=-90\n") != NULL && strstr(buf, "hunt.method=offset\n") != NULL);
+		CHECK(strstr(buf, "hunt.harms=0x0a\n") != NULL && strstr(buf, "hunt.audio=ticks\n") != NULL);
+		// The op as the page's request
+		uint8_t op[2] = { RHUNT_STEP, 1 };
+		CHECK(debuglink_radio_feature_op(DL_OP_HUNT, op, 2) == DL_ST_OK && sm.view.hunt_step == 1);
+		op[0] = RHUNT_PEAK + 1;
+		CHECK(debuglink_radio_feature_op(DL_OP_HUNT, op, 2) == DL_ST_BAD_ARG);
+		CHECK(debuglink_radio_feature_op(DL_OP_HUNT, op, 0) == DL_ST_BAD_ARG);
+		op[0] = RHUNT_STEP;
+		op[1] = 0;
+		CHECK(debuglink_radio_feature_op(DL_OP_HUNT, op, 2) == DL_ST_OK && sm.view.hunt_step == 0);
+	}
 	// Off-frequency: the receiver moves, the channel doesn't
 	hunt_req(RHUNT_STEP, 2);
 	uint32_t off = hunt_offset_hz(2, sm.view.ch.bw == RADIO_BW_25K);

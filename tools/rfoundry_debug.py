@@ -21,6 +21,8 @@
     rfoundry_debug.py radio nxdn [rate=9600|4800] [ran=N] [rx_ran=N] [tx_ran=N] [rx_gid=N] [tg=N|unit=N]
                                  [unit_id=N] [emergency=0|1]
                                                 the NXDN settings (CONFIG_NXDN; RAM only, view section nxdn)
+    rfoundry_debug.py radio hunt on|off|peak | step N | harm N|next|prev | audio off|ticks|pitch|both | listen 0|1 | zero 0|1
+                                                the fox hunt (CONFIG_FOX_HUNT; view section hunt)
     rfoundry_debug.py volume [N|knob]                print the speaker volume; N (0 mutes, 0..16) sets it, knob gives the knob back
     rfoundry_debug.py log [--follow]                 the firmware's dlog() ring
     rfoundry_debug.py chip                           chip ID, flash size, UID, option bytes (RDP, write protection)
@@ -214,7 +216,7 @@ PRESS, LONG, REPEAT, DOWN, UP = range(5)
 VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "link", "features", "dmr_data",
                  "storage", "dmr_ext", "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
-                 "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn",
+                 "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "hunt",
                  "dmrip"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
@@ -240,6 +242,11 @@ OP_PA_KEYUP = 37
 OP_VFO_SFR = 38
 OP_P25 = 42
 OP_NXDN = 43
+OP_HUNT = 45
+# The fox hunt's commands (RHUNT_*, core/radio/radio.h) and sounds (hunt_audio_t)
+HUNT_CMDS = {"off": 0, "on": 1, "step": 2, "harm": 3, "audio": 4, "listen": 5, "zero": 6, "peak": 7}
+HUNT_AUDIO = {"off": 0, "ticks": 1, "pitch": 2, "both": 3}
+HUNT_HARM_NEXT, HUNT_HARM_PREV = 0, 0xFF
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
 CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3}
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
@@ -1628,6 +1635,14 @@ class DebugLink:
             self.ptt(False)
         return runs
 
+    def hunt(self, cmd, value=0):
+        """Fox hunt (RADIO op 45): a HUNT_CMDS name and its value, as the fox hunt page sends them: "on" on the channel
+        in use, "off", "step" N (the attenuator), "harm" N (0 the next the radio can receive, 0xFF the one before),
+        "audio" (a HUNT_AUDIO name or number), "listen" 0|1, "zero" 0|1, "peak". The hunt section says how it reads."""
+        if cmd == "audio" and isinstance(value, str):
+            value = HUNT_AUDIO[value]
+        self.radio(OP_HUNT, bytes([HUNT_CMDS[cmd], int(value) & 0xFF]))
+
     def tone_burst(self, on, max_ms=0):
         """The 1750 Hz burst (FM): keys up and sends the tone while on. The firmware ends it by itself after max_ms
         (0: inject_max_ms, the cap as for PTT), so a lost "off" can't leave the radio keyed."""
@@ -2225,6 +2240,19 @@ def cmd_radio(link, a):
                 raise SystemExit("p25 [nac=N] [rx_nac=N] [tx_nac=N] [rx_tgid=N] [talkaround=auto|on|off] "
                                  "[tg=N|unit=N] [unit_id=N]")
         link.p25_settings_update(**kw)
+    elif op == "hunt":                # hunt on|off|peak, or hunt step|harm|audio|listen|zero VALUE (harm next|prev)
+        usage = "hunt on|off|peak | step N | harm N|next|prev | audio off|ticks|pitch|both | listen 0|1 | zero 0|1"
+        if not args or args[0] not in HUNT_CMDS:
+            raise SystemExit(usage)
+        val = args[1] if len(args) > 1 else "0"
+        if args[0] == "harm" and val in ("next", "prev"):
+            val = HUNT_HARM_NEXT if val == "next" else HUNT_HARM_PREV
+        elif args[0] == "audio":
+            if val not in HUNT_AUDIO:
+                raise SystemExit(usage)
+        else:
+            val = int(val, 0)
+        link.hunt(args[0], val)
     elif op == "nxdn":                # nxdn [rate=9600|4800] [ran=N] [rx_ran=N] [tx_ran=N] [rx_gid=N] [tg=N|unit=N] [unit_id=N] [emergency=0|1]
         kw = {}
         usage = ("nxdn [rate=9600|4800] [ran=N] [rx_ran=N] [tx_ran=N] [rx_gid=N] [tg=N|unit=N] [unit_id=N] "

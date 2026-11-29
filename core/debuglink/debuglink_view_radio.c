@@ -42,6 +42,32 @@ static const char *word(uint8_t v, const char *const *names, uint8_t n)
 	return v < n ? names[v] : "?";
 }
 
+// Fox hunt (radio-features.md, "Fox hunt"): whether the receiver's gain can be cut (else the hunt detunes), whether a
+// hunt runs and why it last stopped; while one runs, the meter (dBm, the cut added back; raw as the receiver read it),
+// the attenuator, the harmonic and where the receiver listens, the sound and Listen
+void debuglink_view_hunt(const radio_view_t *v, dl_text_t *t)
+{
+	dl_text(t, "hunt.built=%u\n", CONFIG_FOX_HUNT);
+#if CONFIG_FOX_HUNT
+	static const char *const att[] = { "none", "gain", "offset" };
+	static const char *const audio[] = { "off", "ticks", "pitch", "both" };
+	dl_text(t, "hunt.gain_hw=%u\nhunt.on=%u\nhunt.why=%u\nhunt.harm_drops=%u\n", board.radio->rx_atten != NULL, v->hunt,
+		v->hunt_why, v->hunt_harm_drops);
+	if (!v->hunt) {
+		return;
+	}
+	dl_text(t, "hunt.reading=%u\nhunt.rssi=%d\nhunt.raw=%d\nhunt.peak=%d\nhunt.lo=%d\nhunt.zeroed=%u\nhunt.ref=%d\n"
+		"hunt.strength=%u\n", v->hunt_reading, v->hunt_level, v->hunt_raw, v->hunt_peak, v->hunt_lo, v->hunt_zeroed,
+		v->hunt_ref, v->hunt_strength);
+	dl_text(t, "hunt.method=%s\nhunt.step=%u\nhunt.atten_db=%u\nhunt.offset_khz=%u\n", word(v->hunt_att, att, 3),
+		v->hunt_step, v->hunt_cut_db, v->hunt_offset_khz);
+	dl_text(t, "hunt.harm=%u\nhunt.harms=0x%02x\nhunt.rx_hz=%u\nhunt.audio=%s\nhunt.listen=%u\n", v->hunt_harm,
+		v->hunt_harms, (unsigned)v->hunt_rx_hz, word(v->hunt_audio, audio, 4), v->hunt_listen);
+#else
+	(void)v;
+#endif
+}
+
 // The speaker route of the beeps (section audio; the features section has no room left): which stream played them,
 // their lead-in and the amplifier hang (radio-features.md 4); and the PCM stream's timing, which a speaker test reads to
 // tell a block played late (heard as the sound before it again) from what its microphone does
@@ -452,6 +478,18 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		return DL_ST_UNAVAILABLE;
 #endif
 	}
+	case DL_OP_HUNT:
+		// cmd u8, value u8 (0 when left out): radio_req_hunt's RHUNT_* command, as the fox hunt page sends it. On
+		// starts it on the channel in use; the hunt section says whether it runs and why not
+#if CONFIG_FOX_HUNT
+		if (len < 1 || a[0] > RHUNT_PEAK) {
+			return DL_ST_BAD_ARG;
+		}
+		radio_req_hunt(a[0], len > 1 ? a[1] : 0);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
 	case DL_OP_NXDN: {
 		// The NXDN settings (radio_nxdn_settings_t, RAM only; docs/spec/debuglink.md 3.8): u8 flags (bit 0: 9600
 		// bit/s, else 4800; bit 1: PTT calls a unit; bit 2: emergency), u8 rx_ran (0 any), u8 tx_ran, u16 rx_gid (0: the
