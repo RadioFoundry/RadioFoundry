@@ -10,6 +10,7 @@
 #include "m17/m17_bench.h"
 #include "m17/m17Voice.h"
 #include "radio/radio.h"
+#include "radio/mic_gain.h"
 
 #define BENCH_WAIT_MS 2000u
 
@@ -140,6 +141,8 @@ void debuglink_m17_cal_view(dl_text_t *t)
 	// after the gain, and the limiter's lowest gain (- before a transmission)
 	dl_text(t, "m17v.tx_mic_peak=%u\nm17v.tx_enc_peak=%u\n", (unsigned)counts.tx_mic_peak,
 		(unsigned)counts.tx_enc_peak);
+	// The gain on the mic PCM now (as DMR's voice.mic_pcm_db): the limiter's lowest gain reads against it
+	dl_text(t, "m17v.mic_pcm_db=%d\n", radio_mic_pcm_db());
 	if (counts.tx_mic_low_q8 != 0)
 		dl_text(t, "m17v.tx_mic_low_db=%d\n", miclimit_q8_db(counts.tx_mic_low_q8));
 	else

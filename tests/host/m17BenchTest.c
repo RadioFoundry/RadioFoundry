@@ -57,6 +57,12 @@ void m17VoiceGetCounts(m17_voice_counts_t *out)
 	memset(out, 0, sizeof *out);
 }
 
+// The view's set mic gain (radio/mic_gain.c)
+int radio_mic_pcm_db(void)
+{
+	return 18;
+}
+
 void vTaskSuspendAll(void)
 {
 	if (check_calibration) {
@@ -284,6 +290,7 @@ static bool calibration_checks(void)
 	debuglink_m17_cal_view(&text);
 	return !text.full &&
 	       strstr(buf, "m17v.tx_encoded=0\nm17v.tx_dropped=0\nm17v.tx_underruns=0\n") != NULL &&
+	       strstr(buf, "m17v.mic_pcm_db=18\nm17v.tx_mic_low_db=-\n") != NULL &&
 	       strncmp(buf, "c2.loop_cycles=1\nc2.dec_nosched=1\nc2.dec_masked=1\n",
 		       sizeof("c2.loop_cycles=1\nc2.dec_nosched=1\nc2.dec_masked=1\n") - 1) == 0 &&
 #ifndef C2FX_NO_ENCODER

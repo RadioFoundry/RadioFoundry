@@ -698,6 +698,47 @@ static void test_tx_keyup_step(void *scratch, void *state, void *queues)
 	mock_radio.mic_pcm_db = 0;
 }
 
+// The 2026-11-29 over's figures (cable out): a standing offset of 2749, a full-scale step in the held blocks
+// (hold_peak 32768) and speech a few hundred LSB on the offset, which read tx_mic_low_db 12 with tx_enc_peak 955. The
+// high-pass is seeded on the first live sample, so the offset makes no step at release, and the held step never
+// reaches the limiter: at both set gains the lowest gain is the set one. A cut needs a block the limiter takes to its
+// ceiling (28000), which tx_enc_peak would show, so 12 with a peak of 955 is a set gain of +12 dB, not a cut from +18
+static void test_tx_offset_keyup(void *scratch, void *state, void *queues)
+{
+	static const uint8_t steps[2] = { 8, MIC_GAIN_UNITY };	// +18 dB and +12 dB with mic_pcm_db 12
+	m17_voice_counts_t c;
+
+	for (int k = 0; k < 2; k++) {
+		const uint16_t set = miclimit_db_q8(k == 0 ? 18 : 12);
+		const int16_t amp = k == 0 ? 120 : 240;	// both give the radio's encoder peak of about 955
+
+		begin_at(scratch, state, queues);
+		mock_radio.mic_gain = NULL;
+		mock_radio.mic_pcm_db = 12;
+		radio_set_mic_gain(steps[k]);
+		CHECK(radio_mic_pcm_q8() == set, "step %u: the gain is %u", steps[k], radio_mic_pcm_q8());
+		CHECK(m17VoiceTxStart(&encoder), "TX could not start");
+		encoded_peak = 0;
+		tx_route_block(AUDIO_BLOCK_SAMPLES, 0, 0);	// before tx()
+		m17VoiceTxKeyed();
+		tx_route_block(40, -32000, 700);		// the step to full scale, mid-block
+		tx_route_block(0, -20000, 700);			// still settling
+		tx_route_block(0, 2749, amp);			// settled, still held
+		CHECK(encoded_peak == 0, "set %u: the key-up reached the encoder: peak %d", set, encoded_peak);
+		for (int i = 0; i < 100; i++)
+			tx_route_block(0, 2749, amp);
+		m17VoiceGetCounts(&c);
+		CHECK(c.tx_mic_low_q8 == set, "set %u: the limiter cut to %d dB", set, miclimit_q8_db(c.tx_mic_low_q8));
+		CHECK(c.tx_enc_peak <= (unsigned)(amp * set / 256.0 * 1.1) && c.tx_enc_peak > 900 && c.tx_enc_peak < 1010,
+		      "set %u: encoder peak %u", set, c.tx_enc_peak);
+		CHECK(c.tx_mic_hold_peak == 32700 && c.tx_mic_peak == (uint16_t)(2749 + amp) && c.tx_mic_dc == 2749,
+		      "set %u: hold peak %u, live peak %u, offset %d", set, c.tx_mic_hold_peak, c.tx_mic_peak, c.tx_mic_dc);
+		m17VoiceEnd();
+	}
+	radio_set_mic_gain(MIC_GAIN_UNITY);
+	mock_radio.mic_pcm_db = 0;
+}
+
 // The level figure on the off-air measure: the loudest 30 % of the 100 ms windows. Seven quiet windows and three
 // loud ones read as the loud ones
 static void test_tx_mic_level(void *scratch, void *state, void *queues)
@@ -744,6 +785,7 @@ int main(void)
 	test_tx_gain(scratch, state, queues);
 	test_tx_quiet_gain(scratch, state, queues);
 	test_tx_keyup_step(scratch, state, queues);
+	test_tx_offset_keyup(scratch, state, queues);
 	test_tx_mic_level(scratch, state, queues);
 #else
 	CHECK(hk->tx_voice == NULL && !m17VoiceTxStart(state), "decoder-only voice exposed an encoder");
