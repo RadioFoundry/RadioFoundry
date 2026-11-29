@@ -385,8 +385,8 @@ $(if $(filter $(RFOUNDRY_PRESET),full custom $(basename $(notdir $(wildcard conf
 VERSION_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(shell grep -lE 'RFOUNDRY_(GIT|RELEASE)' $(APP_SRC) 2>/dev/null))
 ifeq ($(filter clean test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars print-maximal-m17-vars \
 	print-vars,$(MAKECMDGOALS)),)
-$(shell mkdir -p $(BUILD); echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' | cmp -s - $(BUILD)/flags || \
-	{ echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' > $(BUILD)/flags; \
+$(shell mkdir -p $(BUILD); echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(C2FX_PLATFORM_FLAGS) $(C2FX_OPT)' | cmp -s - $(BUILD)/flags || \
+	{ echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(C2FX_PLATFORM_FLAGS) $(C2FX_OPT)' > $(BUILD)/flags; \
 	rm -f $(OBJ); })
 VERSION_STAMP := $(RFOUNDRY_VERSION) $(RFOUNDRY_RELEASE) $(RFOUNDRY_GIT_TIME) $(RFOUNDRY_GIT_SOURCE) $(RFOUNDRY_GIT_REPO)
 $(shell echo '$(VERSION_STAMP)' | cmp -s - $(BUILD)/version || { echo '$(VERSION_STAMP)' > $(BUILD)/version; \
@@ -427,9 +427,10 @@ $(shell python3 tools/gen_http_assets.py $(if $(filter y,$(CONFIG_NET_HTTP_GZIP)
 endif
 endif
 $(APP_OBJ) $(TP_OBJ): $(BUILD)/flags
-# Unlike the other third-party code, c2fx builds with firmware warnings enabled.
+# Unlike the other third-party code, c2fx builds with firmware warnings enabled. C2FX_PLATFORM_FLAGS is the platform's
+# code generation for these objects alone (platform/<platform>/platform.mk); C2FX_OPT, a bench experiment, comes last
 $(C2FX_OBJ): CFLAGS_3P = $(CFLAGS_APP) $(C2FX_PUBLIC_FLAGS) -DC2FX_EXTERNAL_DSP \
-	$(call TP_INCLUDES,-Ithird_party/c2fx/src/tables -Ithird_party/c2fx/src/dsp) $(C2FX_OPT)
+	$(call TP_INCLUDES,-Ithird_party/c2fx/src/tables -Ithird_party/c2fx/src/dsp) $(C2FX_PLATFORM_FLAGS) $(C2FX_OPT)
 $(BUILD)/core/mbe/c2fx_port.o $(BUILD)/core/mbe/mbe_dsp.o $(BUILD)/core/mbe/mbe_tab.o: CFLAGS_APP += $(C2FX_OPT)
 $(BUILD)/third_party/c2fx/src/c2fx_version.o: CFLAGS_3P += -DC2FX_VERSION=\"0.2.1\"
 $(BUILD)/core/radio/radio_m17.o $(BUILD)/core/m17/m17_bench.o $(BUILD)/core/m17/m17Voice.o $(BUILD)/core/debuglink/debuglink_m17_bench.o $(BUILD)/core/debuglink/debuglink_view_m17.o: CFLAGS_APP += $(C2FX_PUBLIC_FLAGS)
@@ -446,6 +447,7 @@ endif
 $(TARGET).elf: $(OBJ) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
 	@rm -f $@.ltrans*.ci	# LTO's call graphs, one per partition: none left from a link with more partitions
 	$(CC) $(LDFLAGS) -o $@ $(OBJ) -lm
+	$(if $(ELF_CHECK),@$(ELF_CHECK) || { rm -f $@; exit 1; })
 $(TARGET).bin: $(TARGET).elf
 	$(OBJCOPY) -O binary $(addprefix -j ,$(BIN_SECTIONS)) $< $@
 	@echo "image $@: $$(wc -c < $@ | tr -d ' ') bytes, version $(RFOUNDRY_VERSION)$(if $(RFOUNDRY_RELEASE), ($(RFOUNDRY_RELEASE)))"
@@ -457,6 +459,10 @@ endif
 
 # Extra optimization for the c2fx decoder and its MBE glue (bench experiments; empty leaves default flags).
 C2FX_OPT ?=
+# The platform's flags for the c2fx objects and a check of the linked image (platform.mk); empty on most platforms. A
+# failed ELF_CHECK removes the image
+C2FX_PLATFORM_FLAGS ?=
+ELF_CHECK ?=
 
 # Hot code builds $(OPT_HOT) where the rest is $(OPT): DSP and FEC kernels that run per sample or per burst, where
 # unrolling and scheduling pay for their flash. LTO keeps each function's level
