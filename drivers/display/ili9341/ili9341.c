@@ -85,8 +85,9 @@ static const uint8_t seq2[] = {
 	0x00,
 };
 
-// Variant 0: variant 2 with MADCTL 0x48 and without 0x30 / 0xB0. TODO(panel): unknown, needs a radio: gamma as
-// variant 2
+// Variant 0: variant 2 with MADCTL 0x48 and without 0x30 / 0xB0. Run on the 0x1393 panel (220x176, see
+// boards/gd88/display_gd88.c), which is inverted with INVON, so INVON is off here. TODO(panel): unknown, needs a
+// radio: gamma as variant 2
 static const uint8_t seq0[] = {
 	0xEF, 3, 0x03, 0x80, 0x02,
 	0xCF, 3, 0x00, 0xC1, 0x30,
@@ -100,7 +101,7 @@ static const uint8_t seq0[] = {
 	0xC7, 1, 0xA8,
 	0x3A, 1, 0x55,
 	0x36, 1, 0x48,
-	0x21, 0,
+	0x20, 0,
 	0xB1, 2, 0x00, 0x18,
 	0xB6, 3, 0x0A, 0x82, 0x27,
 	0xF2, 1, 0x00,
