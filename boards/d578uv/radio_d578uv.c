@@ -840,7 +840,8 @@ static volatile uint16_t drive_next;
 // hal_radio_t.tx_drive_level: the DAC word (12 bits) for a level at hz (pa_drive); 0 without calibration there
 static uint16_t tx_drive_level(uint32_t hz, uint8_t level)
 {
-	return pa_drive(hz > UHF_FROM_HZ, level, tx_dac(hz, level));
+	bool uhf = hz > UHF_FROM_HZ;
+	return pa_drive(uhf, level, tx_dac(hz, level), level <= 3u ? (uhf ? cal_uhf : cal_vhf)[BLK_PWR + level] : 0);
 }
 
 static bool tx_drive(uint16_t drive)
