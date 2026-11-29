@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // DMR voice glue (core/dmr/ambe/ambeVoice.c) against a fake audio driver and a fake vocoder
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "audio/miclimit/miclimit.h"
@@ -748,19 +749,34 @@ static void testRouteTakeover(void)
 	starts = stops = 0;
 }
 
-// One transmission of `blocks` mic blocks, a square wave of +-amp: the largest sample the encoder got
-static int gainOver(int16_t amp, int blocks, ambe_voice_stats_t *st)
+// A 1 kHz sine (8 samples a cycle) of peak amp on an offset: the gain path's 120 Hz high-pass passes it at 0.993 and
+// takes the offset off (a square wave's edges would come out of it with overshoot)
+static void sineBlock(int16_t offset, int16_t amp)
+{
+	static const double s8[8] = { 0, 0.70710678, 1, 0.70710678, 0, -0.70710678, -1, -0.70710678 };
+	for (int i = 0; i < 160; i++)
+		mic[i] = (int16_t)(offset + lround(amp * s8[i & 7]));
+}
+
+// The encoder's peak for a sine of peak amp at a Q8 gain, through the high-pass: from 1 % under to 7 % over (the
+// filter's start on a sine adds about 6 % to the first cycles)
+static bool peakIs(int p, int16_t amp, uint16_t q8)
+{
+	double want = amp * 0.993 * q8 / 256.0;
+	return p >= 0.99 * want && p <= 1.07 * want;
+}
+
+// One transmission of `blocks` mic blocks, a 1 kHz sine of peak amp on an offset: the largest sample the encoder got
+static int gainOverAt(int16_t offset, int16_t amp, int blocks, ambe_voice_stats_t *st)
 {
 	const dmr_voice_source_t *src = ambeVoiceSource();
 	uint8_t out[9];
 	src->begin(src->ctx);
-	for (int i = 0; i < 160; i++)
-		mic[i] = (int16_t)((i / 10) & 1 ? amp : -amp);
+	sineBlock(offset, amp);
 	keyup();
 	enc_peak = 0;
 	for (int n = 0; n < blocks; n++) {
-		for (int i = 0; i < 160; i++)
-			mic[i] = (int16_t)((i / 10) & 1 ? amp : -amp);
+		sineBlock(offset, amp);
 		block();
 		while (src->next(out, src->ctx))
 			;
@@ -769,6 +785,11 @@ static int gainOver(int16_t amp, int blocks, ambe_voice_stats_t *st)
 	src->end(src->ctx);
 	block();
 	return enc_peak;
+}
+
+static int gainOver(int16_t amp, int blocks, ambe_voice_stats_t *st)
+{
+	return gainOverAt(0, amp, blocks, st);
 }
 
 // The mic gain (radio/mic_gain.h pushes it as Q8): a quiet mic lifted 12 dB (one radio's digital voice came out 13 dB
@@ -783,18 +804,19 @@ static void testMicGain(void)
 
 	ambeVoiceSetMicGainQ8(miclimit_db_q8(12));
 	p = gainOver(1000, 3, &st);
-	CHECK(p == 1000 * 1019 / 256 && st.tx_enc_peak == (uint32_t)p && st.tx_mic_peak == 1000, "+12 dB: %d", p);
+	CHECK(peakIs(p, 1000, 1019) && st.tx_enc_peak == (uint32_t)p && st.tx_mic_peak == 1000, "+12 dB: %d", p);
 	CHECK(st.tx_mic_low_q8 == miclimit_db_q8(12), "the limiter idle: lowest %u", st.tx_mic_low_q8);
 
 	p = gainOver(20000, 3, &st);
 	CHECK(p <= MICLIMIT_CEILING && p > MICLIMIT_CEILING - 300, "a shout under the ceiling: %d", p);
-	CHECK(st.tx_mic_peak == 20000 && miclimit_q8_db(st.tx_mic_low_q8) == 3, "cut to %d dB",
-	      miclimit_q8_db(st.tx_mic_low_q8));
+	// 28000 / 20000 is +2.9 dB; the filter's start takes the first block's peak about 6 % higher
+	CHECK(st.tx_mic_peak == 20000 && miclimit_q8_db(st.tx_mic_low_q8) >= 2 && miclimit_q8_db(st.tx_mic_low_q8) <= 3,
+	      "cut to %d dB", miclimit_q8_db(st.tx_mic_low_q8));
 
 	// A change between transmissions is the next one's gain
 	ambeVoiceSetMicGainQ8(miclimit_db_q8(-6));
 	p = gainOver(1000, 3, &st);
-	CHECK(p == 1000 * 128 / 256, "-6 dB: %d", p);
+	CHECK(peakIs(p, 1000, 128), "-6 dB: %d", p);
 	ambeVoiceSetMicGainQ8(MICLIMIT_UNITY);
 }
 
@@ -812,10 +834,10 @@ static void testKeyupStep(void)
 	src->begin(src->ctx);
 	enc_peak = 0;
 	for (int n = 0; n < 40; n++) {
-		for (int i = 0; i < 160; i++) {
-			int16_t speech = (int16_t)((i / 10) & 1 ? 600 : -600);
-			mic[i] = (int16_t)(n == 0 && i >= 90 && i < 130 ? 20000 : speech);
-		}
+		sineBlock(0, 600);
+		if (n == 0)
+			for (int i = 90; i < 130; i++)
+				mic[i] = 20000;
 		block();
 		while (src->next(out, src->ctx))
 			;
@@ -823,10 +845,44 @@ static void testKeyupStep(void)
 	ambeVoiceGetStats(&st);
 	src->end(src->ctx);
 	block();
-	int want = 600 * set / 256;
-	CHECK(enc_peak == want, "the key-up step reached the encoder: peak %d, the speech %d", enc_peak, want);
+	CHECK(peakIs(enc_peak, 600, set), "the key-up step reached the encoder: peak %d, the speech %d", enc_peak,
+	      600 * set / 256);
 	CHECK(st.tx_mic_low_q8 == set, "the key-up cut the limiter to %d dB", miclimit_q8_db((uint16_t)st.tx_mic_low_q8));
 	CHECK(st.tx_mic_peak == 20000, "the mic statistics count the key-up: peak %u", st.tx_mic_peak);
+	ambeVoiceSetMicGainQ8(MICLIMIT_UNITY);
+}
+
+// A standing ADC offset (about 2750 on one radio) under the speech: through +18 dB without a high-pass it alone is
+// 21.8k of the limiter's 28000, and speech of 1500 peak cuts the gain to about +16 dB (3000: +14). The high-pass takes it off
+// first, so the speech keeps the set gain and the encoder gets no offset
+static void testMicOffset(void)
+{
+	const uint16_t set = miclimit_db_q8(18);
+	ambe_voice_stats_t st;
+	ambeVoiceSetMicGainQ8(set);
+	int p = gainOverAt(2750, 1500, 50, &st);
+	CHECK(st.tx_mic_low_q8 == set, "the offset cut the limiter to %d dB", miclimit_q8_db((uint16_t)st.tx_mic_low_q8));
+	CHECK(peakIs(p, 1500, set), "the encoder's peak %d, the speech's %d", p, 1500 * set / 256);
+	CHECK(st.tx_mic_peak == 4250, "the mic statistics see the raw samples: peak %u", st.tx_mic_peak);
+	// The offset arriving at key-up as a step, then speech on it: held, and the filter seeded on the offset
+	const dmr_voice_source_t *src = ambeVoiceSource();
+	uint8_t out[9];
+	src->begin(src->ctx);
+	enc_peak = 0;
+	for (int n = 0; n < 50; n++) {
+		sineBlock(n == 0 ? 0 : 2750, 300);
+		if (n == 0)
+			for (int i = 60; i < 160; i++)
+				mic[i] = (int16_t)(mic[i] + 2750);
+		block();
+		while (src->next(out, src->ctx))
+			;
+	}
+	ambeVoiceGetStats(&st);
+	src->end(src->ctx);
+	block();
+	CHECK(st.tx_mic_low_q8 == set && peakIs(enc_peak, 300, set), "after a key-up step: lowest %d dB, peak %d",
+	      miclimit_q8_db((uint16_t)st.tx_mic_low_q8), enc_peak);
 	ambeVoiceSetMicGainQ8(MICLIMIT_UNITY);
 }
 
@@ -844,6 +900,7 @@ int main(void)
 	testRepeats();
 	testMicGain();
 	testKeyupStep();
+	testMicOffset();
 #if CONFIG_VOICE_CAPTURE
 	testCapture();
 #endif

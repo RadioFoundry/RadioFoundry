@@ -335,8 +335,10 @@ the debug link's SETTING op 29 sets it in RAM only.
 **PCM gain.** The mic samples go to DMR's AMBE+2 encoder (`ambeVoiceSetMicGainQ8`, pushed by `radio_set_mic_gain`)
 through a gain with a peak limiter (`drivers/audio/miclimit/miclimit.h`): one gain a
 20 ms block, never more than the set gain, never so much that the block's peak passes 28000 (about -1.4 dBFS). It
-falls at once and recovers by 0.5 dB a block. At 0 dB nothing is applied, so a board at its own level encodes the
-samples as delivered. **Key-up:** the first `MICLIMIT_KEYUP_BLOCKS` (3, 60 ms) blocks of a transmission once the board
+falls at once and recovers by 0.5 dB a block. Before it, a 120 Hz one-pole high-pass (`core/dsp/hpf1.h`, as M17's)
+takes off any standing ADC offset, seeded on the first live block's mean: one radio sits on about 2750, which at +18 dB
+alone is 21.8k of the 28000 and would cut the gain for any speech peak over about 780. At 0 dB nothing is applied, so a
+board at its own level encodes the samples as delivered. **Key-up:** the first `MICLIMIT_KEYUP_BLOCKS` (3, 60 ms) blocks of a transmission once the board
 has keyed go to the encoder as silence and leave the limiter alone. A board's `tx()` can move its mic route while the
 PCM stream runs (one radio's ADC steps by about 20k), and through the gain that step would cut the limiter to about
 +3 dB for half a second. DMR holds from the call's first block (the board keyed just before); M17 from
