@@ -1917,6 +1917,88 @@ static void test_rx_resumed_call(void)
 	CHECK(st.rx_calls == 1 && st.rx_calls_played == 1 && st.rx_calls_resumed == 1 && st.rx_late_entries == 0);
 	CHECK(sink_log.begins == 2 && V()->state != DMR_CALL_STATE_IDLE && V()->call_start_ms == started);
 
+	// A receiver resynchronizing at a call's start: its first header came out of step with no slot number and
+	// opened the call, the restart ended it, and the call's next headers come numbered. One call
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	for (int i = 0; i < 6; i++) {
+		rx_voice((uint8_t)i, 1, 1, DMR_SYNC_MS, &frame, i == 5 ? lc : NULL, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_sync == 1 && st.rx_calls == 1 && st.rx_calls_resumed == 1 && st.rx_calls_played == 1);
+
+	// The same, the other way: a call heard numbered, the restart's resync numbers no slot on its headers
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 1 && st.rx_calls_resumed == 1);
+
+	// A second restart before the headers come back (no call open): still one call
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_sync == 1 && st.rx_calls == 1 && st.rx_calls_resumed == 1);
+
+	// A call with voice whose sync the modem lost (its terminator missed: the stall check), then the same talker's
+	// next over with headers inside the resume window: a new call, with its own start. Only a loss before any voice
+	// is a restart at the call's start
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+	run_ms(60);
+	for (int i = 0; i < 6; i++) {
+		rx_voice((uint8_t)i, 1, 1, DMR_SYNC_MS, &frame, i == 5 ? lc : NULL, false);
+		run_ms(60);
+	}
+	uint32_t first_start = V()->call_start_ms;
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(300);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_sync == 1 && st.rx_calls == 2 && st.rx_calls_resumed == 0);
+	CHECK(V()->call_start_ms != first_start);
+
+	// A call that faded (its terminator lost), then the same talker's next over with headers inside the resume
+	// window: a new call, with its own start. Only a late entry resumes a faded call
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_call(lc, 1, true, 0, 1, false, &frame);
+	run_ms(DMR_CALL_FADE_MS + 100);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+	rx_call(lc, 1, true, 0, 1, true, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_fade == 1 && st.rx_calls == 2 && st.rx_calls_resumed == 0);
+
 	// Someone else in the gap: a new call
 	setup(&c);
 	dmr_call_reset_stats();
@@ -1932,6 +2014,23 @@ static void test_rx_resumed_call(void)
 	rx_call(lc, 1, true, 0, 1, true, &frame);
 	run_ms(DMR_CALL_FADE_MS + 200);
 	rx_call(lc, 1, false, 0, 1, false, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 2 && st.rx_calls_resumed == 0);
+
+	// A reply after our own over: a new call, though our over's end opens the resume window and the call before
+	// ended long ago (its terminator past the window). With headers allowed to resume, a quick reply in an exchange
+	// was booked as the call before coming back
+	setup(&c);
+	dmr_call_reset_stats();
+	src.busy = false;
+	rx_call(lc, 1, true, 0, 1, true, &frame);
+	run_ms(DMR_CALL_RESUME_MS + 200);
+	dmr_call_ptt(true);
+	run_ms(1000);
+	dmr_call_ptt(false);
+	run_ms(600);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+	rx_call(lc, 1, true, 0, 1, false, &frame);
 	dmr_call_get_stats(&st);
 	CHECK(st.rx_calls == 2 && st.rx_calls_resumed == 0);
 
