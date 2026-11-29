@@ -336,7 +336,11 @@ the debug link's SETTING op 29 sets it in RAM only.
 through a gain with a peak limiter (`drivers/audio/miclimit/miclimit.h`): one gain a
 20 ms block, never more than the set gain, never so much that the block's peak passes 28000 (about -1.4 dBFS). It
 falls at once and recovers by 0.5 dB a block. At 0 dB nothing is applied, so a board at its own level encodes the
-samples as delivered. `hal_radio_t.mic_pcm_db` is a board's gain at step 5 for a mic that reaches the PCM quiet:
+samples as delivered. **Key-up:** the first `MICLIMIT_KEYUP_BLOCKS` (3, 60 ms) blocks of a transmission once the board
+has keyed go to the encoder as silence and leave the limiter alone. A board's `tx()` can move its mic route while the
+PCM stream runs (one radio's ADC steps by about 20k), and through the gain that step would cut the limiter to about
++3 dB for half a second. DMR holds from the call's first block (the board keyed just before); M17 from
+`m17VoiceTxKeyed` ([m17.md](m17.md) 9.3). The mic statistics still count those blocks. `hal_radio_t.mic_pcm_db` is a board's gain at step 5 for a mic that reaches the PCM quiet:
 one radio has 12 dB (its digital voice decoded off air at -31 dBFS against another maker's handheld's -18 dBFS,
 2026-11-19; its hardware page has the measurement). P25's voice path keeps the step alone and takes no board gain.
 The debug link shows the gain in force (`voice.mic_pcm_db`, the `dmr` section) and the latest transmission: the mic's

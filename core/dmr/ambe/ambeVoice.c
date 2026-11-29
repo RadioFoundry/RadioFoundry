@@ -67,6 +67,10 @@ static bool cb_mixing;
 static bool cb_tx_on, cb_dec_fresh;
 static uint16_t mic_gain_q8 = MICLIMIT_UNITY;	// ambeVoiceSetMicGainQ8: the mic samples times this / 256 before encoding
 static miclimit_t cb_limit;		// its limiter (audio callback)
+// Key-up (MICLIMIT_KEYUP_BLOCKS): the board keyed just before the call task began this transmission, and with the
+// stream already running the first blocks can carry its mic route's step. The encoder gets silence in their place and
+// the limiter starts after them, at the set gain. The mic statistics count them (they are the board's samples)
+static uint8_t cb_keyup;
 static bool test_signal;		// ambeVoiceSetTestSignal
 
 #if CONFIG_SIG_TONES
@@ -519,6 +523,7 @@ static void tx_block(const int16_t *mic)
 		stats.tx_enc_peak = 0;
 		miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
 		stats.tx_mic_low_q8 = cb_limit.low_q8;
+		cb_keyup = MICLIMIT_KEYUP_BLOCKS;
 		tx_have_prev = false;
 		test_blocks = 0;
 #if CONFIG_SIG_TONES
@@ -565,13 +570,22 @@ static void tx_block(const int16_t *mic)
 	}
 	uint8_t bits[VOCODER_BITS];
 	static int16_t scaled[AUDIO_BLOCK_SAMPLES];	// the audio callback only (off its stack)
+	bool keyup = cb_keyup != 0;
+	if (keyup) {
+		cb_keyup--;
+	}
 	if (LOAD(test_signal)) {
 		test_block(scaled);
 		mic = scaled;
+		keyup = false;	// a signal of its own, not the mic
+	} else if (keyup) {
+		memset(scaled, 0, sizeof(scaled));
+		mic = scaled;
 	}
-	// The gain with its limiter; skipped at unity, so a board at its own level encodes the samples as delivered
+	// The gain with its limiter; skipped at unity, so a board at its own level encodes the samples as delivered. Not
+	// in the key-up: the limiter's first block is the first live one
 	uint16_t g = LOAD(mic_gain_q8);
-	if (g != MICLIMIT_UNITY) {
+	if (g != MICLIMIT_UNITY && !keyup) {
 		miclimit_block(&cb_limit, g, mic, scaled, AUDIO_BLOCK_SAMPLES);
 		stats.tx_mic_low_q8 = cb_limit.low_q8;
 		mic = scaled;

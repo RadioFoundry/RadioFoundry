@@ -408,6 +408,13 @@ percent used. Each radio must use the codec from its own vendor firmware.
 **4.7 MK22 .sgl container truncation.** The old bin2sgl header (from 3.1.8) stops at 0x77001 bytes and cuts off
 the end of the codec section (to 0x7C090); the V4.3.6 header allows 0x78801.
 
+**4.8 The mic route can switch with the PCM stream running.** A board's `tx()` may move its mic switch, and the PCM
+stream (receive playback, or M17's capture started in transmit preparation) is already running, so the first blocks an
+encoder gets can carry a large step (about 20k on one radio). Through a software mic gain it cuts the peak limiter for
+half a second, and a high-pass turns it into a click on air. Rule: an encoder ignores its first blocks after the board
+keyed (`MICLIMIT_KEYUP_BLOCKS`, [radio-features.md](radio-features.md) 3.6) and seeds its filters and limiter after
+them.
+
 ## 5. Data bursts, CRCs and rates
 
 **5.1 Send data with CRC_MCU_Control (HR_C6000 reg 0x40 bit 3).** With the bit set the chip sends the 96 info bits as
