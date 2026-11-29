@@ -115,9 +115,26 @@ static void test_pa_drive(void)
 	CHECK(pa_drive(true, 4, 100) == 0);
 }
 
+// The DMR modulator's gain from a radio's calibration (word 0x0DAC; VHF points 0x176B 0x122A 0x0E20, UHF 0x0804
+// 0x06F8 0x062B), worked out apart from the code: falling segments round down, 220 MHz on the VHF block's last segment,
+// below the first point the first value
+static void test_mod_gain(void)
+{
+	static const uint16_t vhf[3] = { 0x176Bu, 0x122Au, 0x0E20u }, uhf[3] = { 0x0804u, 0x06F8u, 0x062Bu };
+	CHECK(mod_gain_at(0x0DACu, vhf, false, 137000000u) == 10612u);	// point 5959
+	CHECK(mod_gain_at(0x0DACu, vhf, false, 174000000u) == 8281u);	// the middle point itself
+	CHECK(mod_gain_at(0x0DACu, vhf, false, 223700000u) == 6510u);	// point 3656
+	CHECK(mod_gain_at(0x0DACu, uhf, true, 400025000u) == 3623u);
+	CHECK(mod_gain_at(0x0DACu, uhf, true, 440000000u) == 3307u);	// point 1873
+	CHECK(mod_gain_at(0x0DACu, uhf, true, 461562500u) == 3142u);
+	CHECK(mod_gain_at(0x0DACu, uhf, true, 479975000u) == 3035u);	// 479 MHz: point 1719
+	CHECK(mod_gain_at(0x0DACu, uhf, true, 130000000u) == 3623u);	// below the first point
+}
+
 int main(void)
 {
 	test_am_lo();
+	test_mod_gain();
 	test_trim_tables();
 	test_trim_lookup();
 	test_trim_tx();

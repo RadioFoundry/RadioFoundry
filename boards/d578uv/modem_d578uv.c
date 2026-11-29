@@ -12,6 +12,7 @@
 #include "hal_time.h"
 #include "modem/sct/sct_host.h"
 #include "modem/sct/sct_dmr.h"
+#include "rf_plan.h"
 #if CONFIG_AIR
 #include "air/air_tap.h"
 #endif
@@ -207,24 +208,26 @@ static sct_codec_write_t codec_writes[] = {
 static uint8_t spk_gain[2];
 static uint8_t mic_gain[2];
 
-// The modulator's gain, by band: the VCO's modulation gain differs, so one value gives the outer symbols' 1944 Hz on
-// one band only. At the chip's default (0 dB) the deviation is 1255 Hz at 446 MHz and about 430 Hz at 151 MHz. 0x0C60
-// (+3.8 dB) gives 1941 Hz at 446 MHz, 0x2475 (+13.1 dB) 1944 Hz at 151.5 MHz and about 1910 Hz at 146.5 MHz
-// (measured). Sent as a control field before each transmission (tx_fields): in the DMR start it changed nothing
-static const uint8_t mod_gain_uhf[2] = { 0x0C, 0x60 };
-static const uint8_t mod_gain_vhf[2] = { 0x24, 0x75 };
+// The modulator's gain at the TX frequency, from the calibration (mod_gain_at in rf_plan.h): the gain word at
+// +CAL_MOD_WORD and the three points at +CAL_MOD_PTS of each band's block (MSB first). At the chip's default (0 dB) the
+// deviation is 1255 Hz at 446 MHz and about 430 Hz at 151 MHz. Without a calibration the band's value measured at
+// one frequency: 0x0C60 (+3.8 dB) gives 1941 Hz at 446 MHz, 0x2475 (+13.1 dB) 1944 Hz at 151.5 MHz. Sent as a control
+// field before each transmission (tx_fields): in the DMR start it changed nothing
+#define CAL_MOD_UHF		0x0C0u
+#define CAL_MOD_VHF		0x100u
+#define CAL_MOD_PTS		0x0Au
+#define CAL_MOD_WORD		0x10u
+static uint16_t mod_word[2], mod_pts[2][3];	// VHF, UHF; word 0: no calibration
+static const uint16_t mod_gain_default[2] = { 0x2475u, 0x0C60u };
+static uint8_t mod_gain[2];
 
 // MODOUT_CONFIG: byte 0 the delay of LOR against LOL in 10.4 us steps, signed; bytes 1-4 fixed. The 4FSK is on LOL,
 // and LOL later by 21 steps (0xEB) puts the inbound burst on the repeater's grid with the DAC filter of codec_start.
 // Positive values moved it by less than a sample
 static const uint8_t modout_config[5] = { 0xEB, 0x10, 0x00, 0x00, 0x00 };
 
-static const sct_field_t tx_uhf[] = {
-	{ SCT_F_MOD_GAIN, sizeof(mod_gain_uhf), mod_gain_uhf },
-	{ SCT_F_MODOUT_CONFIG, sizeof(modout_config), modout_config },
-};
-static const sct_field_t tx_vhf[] = {
-	{ SCT_F_MOD_GAIN, sizeof(mod_gain_vhf), mod_gain_vhf },
+static const sct_field_t tx_fields[] = {
+	{ SCT_F_MOD_GAIN, sizeof(mod_gain), mod_gain },
 	{ SCT_F_MODOUT_CONFIG, sizeof(modout_config), modout_config },
 };
 
@@ -232,8 +235,16 @@ static uint8_t port_tx_fields(const sct_field_t **fields, void *ctx)
 {
 	(void)ctx;
 	// The core keys the RF chips before the modem's transmission begins, so the TX frequency is this one's
-	*fields = d578uv_tx_hz() >= D578UV_UHF_FROM_HZ ? tx_uhf : tx_vhf;
-	return sizeof(tx_uhf) / sizeof(tx_uhf[0]);
+	uint32_t hz = d578uv_tx_hz();
+	bool uhf = hz >= D578UV_UHF_FROM_HZ;
+	uint16_t g = mod_word[uhf] != 0 ? mod_gain_at(mod_word[uhf], mod_pts[uhf], uhf, hz) : 0;
+	if (g == 0) {
+		g = mod_gain_default[uhf];
+	}
+	mod_gain[0] = (uint8_t)(g >> 8);
+	mod_gain[1] = (uint8_t)g;
+	*fields = tx_fields;
+	return sizeof(tx_fields) / sizeof(tx_fields[0]);
 }
 
 static const sct_field_t voice_fields[] = {
@@ -301,6 +312,22 @@ static void cal_values(void)
 	memcpy(mic_gain, &v[CAL_MIC], sizeof(mic_gain));
 	if (base == 0 || !d578uv_nand_read_any(base + CAL_OFFSET, dmr_offset, sizeof(dmr_offset), NULL))
 		memcpy(dmr_offset, cal_offset_default, sizeof(dmr_offset));
+	for (int b = 0; b < 2; b++) {
+		uint8_t m[CAL_MOD_WORD + 2];
+		bool ok = base != 0 && d578uv_nand_read_any(base + (b ? CAL_MOD_UHF : CAL_MOD_VHF), m, sizeof(m), NULL);
+		mod_word[b] = 0;
+		if (!ok)
+			continue;
+		uint16_t w = (uint16_t)(m[CAL_MOD_WORD] << 8 | m[CAL_MOD_WORD + 1]);
+		for (int i = 0; i < 3; i++) {
+			uint16_t p = (uint16_t)(m[CAL_MOD_PTS + 2 * i] << 8 | m[CAL_MOD_PTS + 2 * i + 1]);
+			if (p == 0 || p == 0xFFFFu)
+				ok = false;
+			mod_pts[b][i] = p;
+		}
+		if (ok && w != 0 && w != 0xFFFFu)
+			mod_word[b] = w;
+	}
 }
 
 static const sct_host_t host = {
