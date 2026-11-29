@@ -44,13 +44,5 @@ BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
 BOARD_NOT_WRITTEN += AUDIO_PROBE	# no board.audio_tap yet
 BOARD_NOT_WRITTEN += NET_USRP	# USRP's 8 kHz PCM both ways needs more than the host link's 115200 baud
 
-# The theme pack and satellite TLE snapshots share sector 0x71D000. The normal image keeps satellite tracking; a
-# maximal build selects theme packs instead, and a custom theme-pack build defaults TLE storage off. Either feature can
-# still be selected alone.
-ifeq ($(CONFIG_THEME_PACKS),y)
-  ifeq ($(CONFIG_SATELLITE_TLE),y)
-    $(error CONFIG_THEME_PACKS=y and CONFIG_SATELLITE_TLE=y share sector 0x71D000; disable TLE storage)
-  endif
-  CONFIG_SATELLITE_TLE ?= n
-endif
-MAXIMAL_SKIP += SATELLITE_TLE
+# Theme packs use dedicated sector 0x71E000 after the TLE snapshot range. Keep TLE in the maximal profile so the
+# feature matrix verifies that both features can be enabled together.
