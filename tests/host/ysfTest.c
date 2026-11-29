@@ -583,6 +583,45 @@ static void testEngines(void)
 	ysf_engine_end(&r[1].e);
 }
 
+// ── A call with a position (FT 7): frames without their FICH are placed by its own cycle; a radio ID with lower case ──
+static char fx_src[YSF_CS_LEN + 1], fx_dst[YSF_CS_LEN + 1], fx_id[YSF_ID_LEN + 1];
+
+static void fx_update(const ysf_call_t *c, void *ctx)
+{
+	(void)ctx;
+	strcpy(fx_src, c->src);
+	strcpy(fx_dst, c->dst);
+	strcpy(fx_id, c->src_id);
+}
+
+static void testLongCycle(void)
+{
+	static const char dch[8][YSF_DCH_BYTES + 1] = { "*****aB3dE", "N0CALL    ", "          ", "          ", "          ",
+							"     aB3dE", "0123456789", "ABCDEFGHIJ" };
+	static const ysf_call_sink_t sink = { .update = fx_update };
+	static ysf_call_rx_t c;
+	uint8_t frame[YSF_FRAME_BYTES];
+
+	fx_src[0] = fx_dst[0] = fx_id[0] = '\0';
+	ysf_call_rx_init(&c, &sink, NULL);
+	for (uint8_t k = 0; k < 24; k++) {
+		uint8_t fn = k % 8;
+		ysf_rx_frame_t rf = { .fich = { .fi = YSF_FI_COMMS, .cs = 2, .cm = 1, .fn = fn, .ft = 7, .dt = YSF_DT_VD2 } };
+
+		memset(frame, 0, sizeof frame);
+		ysf_frame_begin(frame);
+		ysf_fich_put(frame, &rf.fich);
+		ysf_dch_put(frame, (const uint8_t *)dch[fn]);
+		rf.hard = frame;
+		if (k >= 8 && fn >= 6)
+			rf.fich_errs = -1;	// from the second cycle on, FN 6 and 7 lose their FICH
+		c.rx.frame(&rf, c.rx.ctx);
+	}
+	CHECK(!strcmp(fx_src, "N0CALL") && !strcmp(fx_dst, "*****aB3dE"), "FT 7, FN 6 and 7 without a FICH: src '%s' dst '%s'",
+	      fx_src, fx_dst);
+	CHECK(!strcmp(fx_id, "aB3dE"), "a radio ID with lower case: '%s'", fx_id);
+}
+
 // ── The radio ID: the same every start, different between radios, every value as likely ──
 static int cmp_rid(const void *a, const void *b)
 {
@@ -967,6 +1006,7 @@ int main(void)
 	testReference();
 	testFec();
 	testCallThroughFramer();
+	testLongCycle();
 	testEngines();
 	testRooms();
 	printf("# ysfTest %s (%d checks, %d failures)\n", failures ? "FAILED" : "PASSED", checks, failures);

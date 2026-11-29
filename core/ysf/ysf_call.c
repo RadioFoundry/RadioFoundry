@@ -39,7 +39,7 @@ static bool field_get(char out[YSF_CS_LEN + 1], const uint8_t in[YSF_CS_LEN])
 
 static bool id_char(uint8_t c)
 {
-	return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z');
+	return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
 }
 
 // A radio ID in the last five characters of a field: false when they aren't one, or it is the one we have
@@ -103,6 +103,7 @@ static void call_start(ysf_call_rx_t *c, const ysf_rx_frame_t *f, bool late)
 	c->call.dt = f->fich.dt;
 	c->call.mr = f->fich.mr;
 	c->call.rssi_dbm = f->rssi_dbm;
+	c->ft = f->fich.ft;
 	c->active = true;
 	c->stats.calls++;
 	if (c->sink->start)
@@ -246,7 +247,7 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 		errs = ysf_dch_get(f->hard, f->soft, w, buf);
 		if (errs >= 0 && c->call.dt == YSF_DT_VD2)
 			on_dch(c, c->next_fn, buf);
-		c->next_fn = (uint8_t)(c->next_fn >= YSF_FT_DN ? 0 : c->next_fn + 1);
+		c->next_fn = (uint8_t)(c->next_fn >= c->ft ? 0 : c->next_fn + 1);
 		voice(c, f);
 		return;
 	}
@@ -283,7 +284,8 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 			c->call.mr = f->fich.mr;
 			changed(c);
 		}
-		c->next_fn = (uint8_t)(f->fich.fn >= f->fich.ft ? 0 : f->fich.fn + 1);
+		c->ft = f->fich.ft;
+		c->next_fn = (uint8_t)(f->fich.fn >= c->ft ? 0 : f->fich.fn + 1);
 		if (f->fich.dt == YSF_DT_VD2) {
 			errs = ysf_dch_get(f->hard, f->soft, w, buf);
 			if (errs < 0) {

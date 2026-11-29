@@ -158,6 +158,7 @@ typedef struct {
 	bool active;
 	ysf_call_t call;
 	uint8_t next_fn;		// the FN a frame placed without its FICH takes
+	uint8_t ft;			// the call's last FN: 6, or 7 with a position, in DN
 	ysf_call_stats_t stats;
 	ysf_wx_rx_t wx;			// a data transmission being received
 } ysf_call_rx_t;

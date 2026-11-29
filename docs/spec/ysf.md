@@ -181,7 +181,8 @@ been decoded: other models' FN 6 still has to be recorded to compare. Until then
 changed per radio. A receiver reads none of it except the radio ID.
 
 Received, the caller's radio ID comes from a destination that starts with `*****`, or from the last five characters of
-remarks 3-4, whichever arrives first; five characters that aren't all 0-9 or A-Z are no radio ID.
+remarks 3-4, whichever arrives first; five characters that aren't all letters (either case) or digits are no radio ID.
+Commercial radios have lower case letters in theirs; ours never does (6.3).
 
 ### 4.3 Receive
 
