@@ -8,8 +8,9 @@ calls, the radio core's YSF mode and the radio ID. Switch: `CONFIG_YSF`, which a
 ([build-config.md](../build-config.md)). Which radios could carry it: [feature-matrix.md](../feature-matrix.md). The
 codeplug's records: [ysf-codeplug.md](ysf-codeplug.md).
 
-There is no published standard for YSF. Everything here was measured on air against other YSF
-equipment (a handheld direct and through a repeater) or follows from those measurements; what isn't known says so.
+Everything on the air, VW and the other modes included, with the published standard, what it leaves out and what was
+measured: [ysf-air.md](ysf-air.md). This page is what RadioFoundry does. Its on-air facts were measured against other
+YSF equipment (a handheld direct and through a repeater) or follow from those measurements; what isn't known says so.
 
 State:
 
@@ -73,12 +74,12 @@ as a data channel of 5 columns, into symbols 20-119 in order.
 | 0 | 1-0 | BN: block number (data mode) |
 | 1 | 7-6 | BT: block total (data mode) |
 | 1 | 5-3 | FN: frame number in the DCH cycle |
-| 1 | 2-0 | FT: the cycle's last FN. DN sends 6: FN 0-6 |
+| 1 | 2-0 | FT: the cycle's last FN. We send 6 in DN: FN 0-6. Other radios send 7 with a position ([ysf-air.md](ysf-air.md) 7.2) |
 | 2 | 6 | DEV: narrow deviation. 0 |
-| 2 | 5-3 | MR: message route. 0 direct, 1 to an idle repeater, 2 to a busy one |
+| 2 | 5-3 | MR: message route. 0 direct (radios also send it to a repeater), 1 from a repeater with its uplink idle, 2 with it busy |
 | 2 | 2 | VoIP |
 | 2 | 1-0 | DT: 0 V/D mode 1, 1 data at full rate, 2 V/D mode 2 (DN), 3 voice at full rate (VW) |
-| 3 | 7 | SQL: the DG-ID is in use |
+| 3 | 7 | SQL: 0 the squelch code (the DG-ID) is enabled, 1 disabled, by the standard. Every radio heard sends 0 |
 | 3 | 6-0 | DG-ID, 0-127 (radios use 0-99) |
 
 A receiver takes a frame only when all four Golay words decode and the CRC holds: that also confirms the 20-symbol
@@ -175,10 +176,9 @@ would leave blank:
 | DCH FN 6 | `01 22 61 5F 2B 03 11 00 00 00` | Copied from the handheld byte for byte |
 | FICH DEV, VoIP, SQL | 0 | As the handheld |
 
-Which field tells a receiver the radio's model is not known. The CM and destination layout tell a radio-ID sender
-from a callsign-only one. The FN 6 block is the likeliest to name the model or its settings, but its bytes have not
-been decoded: other models' FN 6 still has to be recorded to compare. Until then it is sent as recorded, never
-changed per radio. A receiver reads none of it except the radio ID.
+The CM and destination layout tell a radio-ID sender from a callsign-only one. The FN 6 block is the radio's data
+message ([ysf-app.md](ysf-app.md) 2): sequence 1, in voice, no position, the recorded portable's model byte `0x2B`,
+the end and the sum. It is sent as recorded, never changed per radio. A receiver reads none of it except the radio ID.
 
 Received, the caller's radio ID comes from a destination that starts with `*****`, or from the last five characters of
 remarks 3-4, whichever arrives first; five characters that aren't all letters (either case) or digits are no radio ID.
@@ -248,10 +248,11 @@ channel written over CPS (opt-in), and a transmission decoded off air by the ben
 
 ### 5.4 Receive through a repeater
 
-A repeater's chain cuts the upper band of the 4FSK (inter-symbol interference) and some repeaters send a CTCSS tone
-or a DCS code under C4FM, which other YSF radios ignore. YSF's profile asks a soft modem for its equalizer, tone notch
-and DCS remover (`AIR_RX_EQ | AIR_RX_TONE | AIR_RX_DCS`, [air-interface.md](air-interface.md) 6.1), and the engine
-lends their memory for its session. A board whose provider receives with its own demodulator ignores them.
+A repeater's chain can cut the upper band of the 4FSK (inter-symbol interference; captures of one repeater show no
+more of it than radios direct, [ysf-air.md](ysf-air.md) 10) and some repeaters send a CTCSS tone or a DCS code under
+C4FM, which other YSF radios ignore. YSF's profile asks a soft modem for its equalizer, tone notch and DCS remover
+(`AIR_RX_EQ | AIR_RX_TONE | AIR_RX_DCS`, [air-interface.md](air-interface.md) 6.1), and the engine lends their memory
+for its session. A board whose provider receives with its own demodulator ignores them.
 
 Measured on a commercial repeater: it sends its CTCSS tone (127.3 Hz) under the C4FM it repeats, also while set to FM
 only, and the tone was in every capture through it and in none direct. Operators of other such repeaters report the
@@ -343,7 +344,7 @@ repeaters with callsign, radio ID and DG-ID, and the room basics (9). Not suppor
 
 | Function | Why |
 |---|---|
-| VW (voice at full rate) | Its full-rate voice is not what the radios' vocoder chips run: they carry DMR's half-rate AMBE+2 only. Shown on Home as "Not DN voice", not played. (The software full-rate decoder P25 uses, `core/mbe`, is a possible way later, not checked against VW) |
+| VW (voice at full rate) | Its full-rate voice is not what the radios' vocoder chips run: they carry DMR's half-rate AMBE+2 only. Shown on Home as "Not DN voice", not played. (The software full-rate codec P25 uses, `core/mbe`, decodes recorded VW and encoded a VW transmission that other radios received, on a computer: [ysf-air.md](ysf-air.md) 8. Not in the firmware) |
 | Group Monitor (GM) | Not written |
 | Positions (GPS) in the frames | Our transmissions carry none |
 | News, voice messages and pictures from a repeater or node | Not written |
@@ -378,7 +379,8 @@ terminator) and the engine ends by itself; it is refused as PTT would be.
 
 ### 9.2 Commands
 
-A sequence byte (a commercial portable counts it; RadioFoundry sends 0x00), three bytes of command, 0x27, the
+A sequence byte (a commercial portable counts it; RadioFoundry sends 0x00), three bytes of command, 0x27 (the model
+byte of the radio the layout was recorded from; other radios send their own, [ysf-app.md](ysf-app.md) 2), the
 parameters in ASCII, space padded as a commercial portable sends them (checked against an off-air recording), 0x03,
 then the byte sum of everything before the sum:
 
@@ -400,7 +402,7 @@ reply up to a few seconds later:
 
 | Reply | Bytes 1-4 | Fields |
 |---|---|---|
-| Status, connect, disconnect | `5D 52 5F 26` (status), `5D 42 5F 26` (connect and disconnect): a commercial repeater's node | [5..22] not read; from [23]: the node's ID (5), its callsign (10), its name (14), the link state, the room's ID (5), its name (16). The state is `12` with no room, `15` in a room on a commercial node, `13` on a hotspot gateway linked to a reflector, and `10` on a gateway when a connect failed (no such room; it is then out of any room): `13` and `15` count as in a room |
+| Status, connect, disconnect | `5D 52 5F 26` (status), `5D 42 5F 26` (connect and disconnect): a commercial repeater's node | [5..22] not read ([5..16] is the node's position, [ysf-app.md](ysf-app.md) 5.2); from [23]: the node's ID (5), its callsign (10), its name (14), the link state, the room's ID (5), its name (16). The state is `12` with no room, `15` in a room on a commercial node, `13` on a hotspot gateway linked to a reflector, and `10` on a gateway when a connect failed (no such room; it is then out of any room): `13` and `15` count as in a room |
 | The same, shorter | `5D 51 5F 26`, `5D 41 5F 26` | the same fields from [5] |
 | Room list, search | `5D 46 5F 26` | [7..11] the node's ID, [12..21] its callsign, [22] `1` for a search's result, [23..24] rooms on the page, [25..27] in all (a search: the matches); from [29], 50 bytes a room: [1..5] its ID, [6..21] its name, [22..24] its users. A node may pad the page to 20 with blank entries: the page ends at the first entry without an ID, and at the count. Whether it is a search's result is taken from the command sent |
 
