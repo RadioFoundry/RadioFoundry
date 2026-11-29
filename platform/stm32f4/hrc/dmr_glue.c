@@ -9,6 +9,8 @@
 //   EXTI1 (pin 1, system, priority 5)    copy out a received burst (status, page 2 payload or the 27-byte voice frame
 //                                        over the voice port), send rejected, voice lost; clears the chip's flags
 //   EXTI2 (pin 2, RF TX, priority 5)     key the PA for our burst (the board's RF switch)
+//   With a chip whose voice is read at the ticks (HR_C5000), EXTI0 runs at priority 4 and only reads the voice port,
+//   ahead of a system interrupt in progress; the rest of the tick runs from a pended vector at priority 5 (ts_split)
 //   "dmr" task (priority 5, 512 words)   drains the engine's events and calls the stack's callback; every 10 ms the
 //                                        watchdog (timing stall, PA left on) and a system line left low
 // Priority 5 is no more urgent than the syscall level (4), so the ISRs may notify the task. Task-level calls into the engine
@@ -39,10 +41,16 @@
 #define INT_SYS		GPIO_PIN_1
 #define INT_RFTX	GPIO_PIN_2
 #define MODEM_IRQ_PRIORITY	5	// the chips' three lines, one level; must stay >= configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY
+#define TS_PORT_IRQ_PRIORITY	4	// the voice port read at the tick (ts_split): above the modem level, still under the bus mask
+				// (on a part with 3 priority bits 4 and 5 are one level: the read is still the tick's first
+				// access, but waits for a system interrupt already running; gotchas.md 13.11)
+#define TS_BODY_IRQn		RCC_IRQn	// a vector with no peripheral source here, pended by EXTI0: the tick's rest
+#define TS_BODY_IRQHandler	RCC_IRQHandler
 #define R_INT_FLAGS		0x82	// the chip's system interrupt flags (modem-hrc6000.md 4.2)
 #define SYS_EDGE_US		5	// a system line seen low gets this long for its handler to run before it counts as lost
 
 static hrc6000_dmr_t eng RFOUNDRY_CPU_RAM;	// the slot ISRs' state: CCM, off the DMA bus
+static bool ts_split;	// the timeslot line split: the voice port read at level 4, the rest at the modem level
 static TaskHandle_t task;
 static const stm32_hrc_dmr_board_t *hooks;
 static volatile bool active;
@@ -190,6 +198,14 @@ static uint32_t nvic_lines(volatile uint32_t *reg)
 	return (reg[0] >> EXTI0_IRQn) & 7u;	// EXTI0-2 are IRQs 6-8: one word, adjacent bits
 }
 
+// The interrupt controller's words a lost interrupt's record keeps after the system flags (dmr.modem_lost_regs 1-3)
+static void lost_words(uint32_t w[3])
+{
+	w[0] = EXTI->PR;
+	w[1] = hooks->int_port->IDR;
+	w[2] = nvic_lines(NVIC->ISER) | nvic_lines(NVIC->ISPR) << 8 | nvic_lines(NVIC->IABR) << 16;
+}
+
 // From the timeslot ISR or under the lock (the modem ISRs kept out): a count rose since the last check
 static void lost_check(void)
 {
@@ -204,11 +220,26 @@ static void lost_check(void)
 	uint8_t flags = 0;
 	(void)hrc_read(eng.dev, HRC_PAGE_SYS, R_INT_FLAGS, &flags);
 	lost_regs[0] = flags;
-	lost_regs[1] = EXTI->PR;
-	lost_regs[2] = hooks->int_port->IDR;
-	lost_regs[3] = nvic_lines(NVIC->ISER) | nvic_lines(NVIC->ISPR) << 8 | nvic_lines(NVIC->IABR) << 16;
+	lost_words(&lost_regs[1]);
 	lost_ms = hal_millis() | 1u;
 }
+
+#if CONFIG_AIR
+// The same record for an air session's or the tap's copy, kept apart from dmr.modem_*, which count the engine's
+// stalls and lost system edges (an edge lost under a session too). The air poll set the copy up again (no half for
+// 200 ms): keep the first restart's words, the system flags the poll found and the three lost_words takes
+static air_lost_rec_t air_lost;
+
+static void air_lost_check(const uint32_t before[3])
+{
+	lock(NULL);	// against a stats reset and the view, and a close: AIR is the engine's queue again after one
+	if (air_on) {
+		uint32_t w[4] = { AIR->copy_lost_flags, before[0], before[1], before[2] };
+		(void)air_lost_note(&air_lost, AIR->st.copy_restarts, w, hal_millis());
+	}
+	unlock(NULL);
+}
+#endif
 
 // The system line is low and no edge will run its handler: count it once for this low stretch
 static void sys_lost(void)
@@ -242,9 +273,16 @@ static void exti_setup(void)
 		.Pin = MODEM_INT_PINS, .Mode = GPIO_MODE_IT_FALLING, .Pull = GPIO_PULLUP, .Speed = GPIO_SPEED_FREQ_LOW,
 	};
 	HAL_GPIO_Init(hooks->int_port, &g);
-	HAL_NVIC_SetPriority(EXTI0_IRQn, MODEM_IRQ_PRIORITY, 0);
+	// A chip whose voice is read at the ticks: the timeslot line one level up, so the port read comes before a system
+	// interrupt already running (hrc6000_dmr_isr_tick_port), still masked by every bus transfer; the rest of the tick at
+	// the modem level (TS_BODY_IRQn)
+	ts_split = hrc6000_dmr_reads_voice(&eng);
+	HAL_NVIC_SetPriority(EXTI0_IRQn, ts_split ? TS_PORT_IRQ_PRIORITY : MODEM_IRQ_PRIORITY, 0);
 	HAL_NVIC_SetPriority(EXTI1_IRQn, MODEM_IRQ_PRIORITY, 0);
 	HAL_NVIC_SetPriority(EXTI2_IRQn, MODEM_IRQ_PRIORITY, 0);
+	if (ts_split) {
+		HAL_NVIC_SetPriority(TS_BODY_IRQn, MODEM_IRQ_PRIORITY, 0);
+	}
 }
 
 static void exti_enable(bool on)
@@ -254,6 +292,11 @@ static void exti_enable(bool on)
 		NVIC_ClearPendingIRQ(EXTI0_IRQn);
 		NVIC_ClearPendingIRQ(EXTI1_IRQn);
 		NVIC_ClearPendingIRQ(EXTI2_IRQn);
+		if (ts_split) {
+			// Before EXTI0: a tick right after its enable pends the body, which a clear here would lose
+			NVIC_ClearPendingIRQ(TS_BODY_IRQn);
+			HAL_NVIC_EnableIRQ(TS_BODY_IRQn);
+		}
 		HAL_NVIC_EnableIRQ(EXTI0_IRQn);
 		HAL_NVIC_EnableIRQ(EXTI1_IRQn);
 		HAL_NVIC_EnableIRQ(EXTI2_IRQn);
@@ -261,12 +304,37 @@ static void exti_enable(bool on)
 		HAL_NVIC_DisableIRQ(EXTI0_IRQn);
 		HAL_NVIC_DisableIRQ(EXTI1_IRQn);
 		HAL_NVIC_DisableIRQ(EXTI2_IRQn);
+		HAL_NVIC_DisableIRQ(TS_BODY_IRQn);
 	}
 }
+
+static void ts_body(void);
 
 void EXTI0_IRQHandler(void)
 {
 	__HAL_GPIO_EXTI_CLEAR_IT(INT_TS);
+	if (!ts_split) {
+		ts_body();
+		return;
+	}
+#if CONFIG_AIR
+	if (!air_on)
+#endif
+	{
+		hrc6000_dmr_isr_tick_port(&eng);
+	}
+	NVIC_SetPendingIRQ(TS_BODY_IRQn);
+}
+
+// Tail-chained after EXTI0 at the modem level, or after the system interrupt the port read preempted. Numbered
+// below EXTI1, so with both pending the tick still comes first, as with one line
+void TS_BODY_IRQHandler(void)
+{
+	ts_body();
+}
+
+static void ts_body(void)
+{
 	// A system line low with no edge pending: its interrupt was lost (the engine services it below). With an edge
 	// pending, the system ISR is simply next (both lines fell together)
 	if (!sys_line_low(NULL)) {
@@ -528,7 +596,12 @@ static void dmr_task(void *arg)
 		}
 #if CONFIG_AIR
 		if (air_on) {
+			uint32_t w[3];
+			lost_words(w);
 			hrc6000_air_poll(AIR);	// the engine is halted: nothing of its own to pop
+			if (AIR->st.copy_restarts != air_lost.seen) {
+				air_lost_check(w);
+			}
 			continue;
 		}
 #endif
@@ -553,10 +626,17 @@ static void dmr_task(void *arg)
 
 // --- The board's radio code ---
 
+static bool carrier(void *ctx)
+{
+	(void)ctx;
+	return hooks->carrier();
+}
+
 void stm32_hrc_dmr_init(hrc_t *modem, const stm32_hrc_dmr_board_t *b)
 {
 	hooks = b;
 	ops.tx_slot_found = b->tx_prepare != NULL ? tx_slot_found : NULL;
+	ops.carrier = b->carrier != NULL ? carrier : NULL;
 	hrc6000_dmr_init(&eng, modem, &ops);
 	exti_setup();
 	exti_enable(false);
@@ -927,6 +1007,7 @@ static void air_take(void)
 	lock(NULL);
 	eng.evq_tail = eng.evq_head;	// what the engine left is dropped: its queue is the session's memory now
 	eng.txq_tail = eng.txq_head;
+	air_lost.seen = 0;	// the session's stats start at 0
 	hrc6000_air_init(AIR, eng.dev, &ops, &((air_mem_t *)(void *)eng.evq)->b, AIR_SM,
 			 air_tap());
 }
@@ -1033,20 +1114,27 @@ static uint32_t air_now_us(void)
 // Only a session that receives through the FM copy costs the MCU a modem; the chip's correlator does the others'
 static bool air_rx_load(uint32_t *work_us, uint32_t *span_us)
 {
+	lock(NULL);	// as air_rx_counts: a session closing now is not read
 	bool copy = air_on && AIR->rx_copy;
 
 	*work_us = copy ? AIR->st.modem_us : 0;
 	*span_us = copy ? AIR->st.modem_span_us : 0;
+	unlock(NULL);
 	return copy;
 }
 
 static bool air_rx_counts(air_rx_counts_t *c)
 {
+	lock(NULL);	// air_close clears air_on under the lock: a session closing now is not read
 	if (!air_on) {
+		unlock(NULL);
 		return false;
 	}
 	*c = (air_rx_counts_t){ .records = AIR->st.records, .synced = AIR->st.synced, .halves = AIR->st.halves,
-				.overruns = AIR->st.overruns + AIR->st.rx_overflow, .chunks = AIR->st.chunks };
+				.overruns = AIR->st.overruns + AIR->st.rx_overflow, .chunks = AIR->st.chunks,
+				.copy_restarts = AIR->st.copy_restarts, .lost_ms = air_lost.ms };
+	memcpy(c->lost_regs, air_lost.regs, sizeof c->lost_regs);
+	unlock(NULL);
 	return true;
 }
 
@@ -1155,6 +1243,10 @@ void stm32_hrc_dmr_stats_reset(void)
 	lost_seen = 0;	// the loss record goes with its counters: health() would show a first loss from before the reset
 	lost_ms = 0;
 	memset(lost_regs, 0, sizeof lost_regs);
+#if CONFIG_AIR
+	air_lost.ms = 0;
+	memset(air_lost.regs, 0, sizeof air_lost.regs);
+#endif
 	unlock(NULL);
 	rf_counters(&rf_base[0], &rf_base[1], &rf_base[2]);
 }
