@@ -60,7 +60,27 @@ static miclimit_t cb_limit;
 // mic PCM takes its lowest LSPs and the limiter's headroom (docs/spec/m17.md 9.3). 120 Hz: under speech, over hum
 static hpf1_t cb_hpf;
 #define M17_TX_HPF_K12	HPF1_K12(120, 8000)
-static uint16_t cb_mic_peak;	// the largest raw mic sample (absolute) since the encoder's reset
+static uint16_t cb_mic_peak;	// the largest raw mic sample (absolute) since the mic went live
+// Key-up. The radio task starts the PCM stream in transmit preparation, before the board's tx() moves its mic route,
+// so the first blocks can carry the route's switching step (about 20k on one radio): through the gain it slams the
+// limiter (0.6 s to recover) and the high-pass passes it as a loud click. So the encoder gets silence, and the
+// high-pass, the limiter and the mic figures stay untouched, until the board has keyed (m17VoiceTxKeyed) and
+// M17_TX_MIC_SETTLE blocks more have passed; then both are seeded on the live mic
+#define M17_TX_MIC_SETTLE	MICLIMIT_KEYUP_BLOCKS
+static bool tx_keyed;			// radio task: set after the board keyed; the callback reads it
+static bool cb_mic_live;		// the mic reaches the high-pass and the encoder
+static uint8_t cb_settle;		// blocks still to hold once tx_keyed is seen
+static uint16_t cb_held, cb_hold_peak;	// blocks held at key-up, and their largest raw sample (the step)
+static int16_t cb_mic_dc;		// the latest block's mean, raw
+// The speech level, as the off-air measure: the RMS (AC only, raw: before the high-pass and the gain) of 100 ms
+// windows, in a histogram of half-octave bins of the mean square (1.5 dB a bin), from which m17VoiceGetCounts takes
+// the loudest 30 %
+#define M17_MIC_WIN_BLOCKS	5
+#define M17_MIC_BINS		64u
+static uint16_t cb_mic_hist[M17_MIC_BINS];
+static uint16_t cb_mic_windows;
+static uint64_t cb_win_e;
+static uint8_t cb_win_n;
 #endif
 
 static void count_add(uint32_t *field)
@@ -241,6 +261,50 @@ static void silence(int16_t *spk)
 }
 
 #if CONFIG_M17_STATIC_CODEC
+// The bin of a 100 ms window's mean square: floor(2 log2 ms), 0 for ms under 2
+static unsigned ms_bin(uint64_t ms)
+{
+	unsigned b = 0;
+
+	while (b < 62u && (ms >> (b + 1u)) != 0)
+		b++;
+	// The half step: ms >= 2^(b + 1/2), so ms^2 >= 2^(2b + 1) (ms under 2^31 here: no overflow)
+	unsigned bin = 2u * b + ((ms * ms) >> (2u * b + 1u) != 0 ? 1u : 0u);
+	return bin < M17_MIC_BINS ? bin : M17_MIC_BINS - 1u;
+}
+
+// The raw mic's statistics for one live block: its AC energy into the current 100 ms window
+static void mic_level(const int16_t *mic, int32_t mean)
+{
+	uint64_t e = 0;
+
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		int32_t v = mic[i] - mean;
+
+		e += (uint64_t)((int64_t)v * v);
+	}
+	cb_win_e += e;
+	if (++cb_win_n < M17_MIC_WIN_BLOCKS)
+		return;
+	unsigned bin = ms_bin(cb_win_e / (M17_MIC_WIN_BLOCKS * AUDIO_BLOCK_SAMPLES));
+
+	cb_win_e = 0;
+	cb_win_n = 0;
+	if (cb_mic_windows < 0xFFFFu) {	// 109 minutes
+		STORE(cb_mic_hist[bin], (uint16_t)(cb_mic_hist[bin] + 1u));
+		STORE(cb_mic_windows, (uint16_t)(cb_mic_windows + 1u));
+	}
+}
+
+static void mic_reset_stats(void)
+{
+	memset(cb_mic_hist, 0, sizeof cb_mic_hist);
+	STORE(cb_mic_windows, 0);
+	cb_win_e = 0;
+	cb_win_n = 0;
+	STORE(cb_mic_peak, 0);
+}
+
 static void tx_block(m17_voice_queue_t *q, c2fx_enc_t *enc, const int16_t *mic, int16_t *spk)
 {
 	uint16_t gain = radio_mic_pcm_q8();
@@ -249,24 +313,51 @@ static void tx_block(m17_voice_queue_t *q, c2fx_enc_t *enc, const int16_t *mic, 
 		uint8_t h = tx_head;
 		bool full = (uint8_t)(h - LOAD(tx_tail)) >= M17_VOICE_TX_QUEUE;
 		uint8_t discarded[C2FX_BITS_BYTES];
+		int32_t mean = 0;
+		uint16_t peak = 0;
 
 		if (!cb_tx_ready) {
 			c2fx_enc_init(enc);
 			miclimit_reset(&cb_limit, gain);
-			hpf1_reset(&cb_hpf, mic[0]);
-			STORE(cb_mic_peak, 0);
+			mic_reset_stats();
+			STORE(cb_held, 0);
+			STORE(cb_hold_peak, 0);
+			cb_mic_live = false;
+			cb_settle = M17_TX_MIC_SETTLE;
 			cb_tx_ready = true;
 		}
 		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 			uint16_t a = (uint16_t)(mic[i] < 0 ? -mic[i] : mic[i]);
 
-			if (a > cb_mic_peak)
-				STORE(cb_mic_peak, a);
+			mean += mic[i];
+			if (a > peak)
+				peak = a;
 		}
-		// The muted speaker buffer holds the filtered and gained PCM, keeping a block off the audio stack.
-		hpf1_block(&cb_hpf, M17_TX_HPF_K12, mic, spk, AUDIO_BLOCK_SAMPLES);
-		if (gain != MICLIMIT_UNITY)
-			miclimit_block(&cb_limit, gain, spk, spk, AUDIO_BLOCK_SAMPLES);
+		mean /= AUDIO_BLOCK_SAMPLES;
+		STORE(cb_mic_dc, (int16_t)mean);
+		if (!cb_mic_live && LOAD(tx_keyed) && cb_settle == 0) {
+			// The route has settled: the filter starts on this sample, the limiter at the set gain
+			cb_mic_live = true;
+			hpf1_reset(&cb_hpf, mic[0]);
+			miclimit_reset(&cb_limit, gain);
+			mic_reset_stats();
+		}
+		if (cb_mic_live) {
+			if (peak > cb_mic_peak)
+				STORE(cb_mic_peak, peak);
+			mic_level(mic, mean);
+			// The muted speaker buffer holds the filtered and gained PCM, keeping a block off the audio stack.
+			hpf1_block(&cb_hpf, M17_TX_HPF_K12, mic, spk, AUDIO_BLOCK_SAMPLES);
+			if (gain != MICLIMIT_UNITY)
+				miclimit_block(&cb_limit, gain, spk, spk, AUDIO_BLOCK_SAMPLES);
+		} else {
+			if (LOAD(tx_keyed))
+				cb_settle--;
+			STORE(cb_held, (uint16_t)(cb_held + 1u));
+			if (peak > cb_hold_peak)
+				STORE(cb_hold_peak, peak);
+			silence(spk);
+		}
 		// Even a discarded frame advances the encoder's lookahead.
 		c2fx_encode(enc, spk, full ? discarded : q->tx[h & TX_MASK], scratch);
 		count_add(&q->tx_encoded);
@@ -474,6 +565,7 @@ bool m17VoiceTxStart(void *encoder)
 	halt_rx();
 	tx_head = tx_tail = 0;
 	cb_tx_ready = false;
+	STORE(tx_keyed, false);
 	STORE(tx_enc, encoder);
 	if (!streaming)
 		stream_start();
@@ -483,6 +575,14 @@ bool m17VoiceTxStart(void *encoder)
 #else
 	(void)encoder;
 	return false;
+#endif
+}
+
+void m17VoiceTxKeyed(void)
+{
+#if CONFIG_M17_STATIC_CODEC
+	if (LOAD(tx_enc) != NULL)
+		STORE(tx_keyed, true);
 #endif
 }
 
@@ -525,6 +625,57 @@ const m17_engine_hooks_t *m17VoiceHooks(void)
 	return &hooks;
 }
 
+#if CONFIG_M17_STATIC_CODEC
+// log2(x) in Q8, x >= 1: the integer part, then the fraction a bit at a time by squaring the mantissa
+static int32_t log2_q8(uint64_t x)
+{
+	int32_t ip = 0;
+
+	while (ip < 62 && (x >> (ip + 1)) != 0)
+		ip++;
+	uint64_t m = ip >= 30 ? x >> (ip - 30) : x << (30 - ip);	// x / 2^ip in Q30: [1, 2)
+	int32_t r = ip * 256;
+
+	for (int32_t bit = 128; bit != 0; bit >>= 1) {
+		m = (m * m) >> 30;
+		if (m >= (2ull << 30)) {
+			m >>= 1;
+			r += bit;
+		}
+	}
+	return r;
+}
+
+// The loudest 30 % of the 100 ms windows, as one RMS in dBFS (rounded): each bin stands for its geometric center,
+// 2^(bin/2 + 1/4), so the figure is within 0.75 dB of the windows' own. INT16_MIN with no window yet
+static int16_t mic_loud30_db(void)
+{
+	uint32_t n = LOAD(cb_mic_windows), want = (n * 3u + 9u) / 10u, taken = 0;
+	uint64_t sum = 0;	// Q10 mean squares
+
+	if (n == 0)
+		return INT16_MIN;
+	for (int j = (int)M17_MIC_BINS - 1; j >= 0 && taken < want; j--) {
+		uint32_t c = LOAD(cb_mic_hist[j]);
+
+		if (c > want - taken)
+			c = want - taken;
+		// 2^(1/4) = 1218 / 1024, 2^(3/4) = 1722 / 1024
+		sum += (uint64_t)c * ((1ull << (j / 2)) * ((j & 1) != 0 ? 1722u : 1218u));
+		taken += c;
+	}
+	if (taken == 0)
+		return INT16_MIN;	// the windows were counted as the histogram was read
+	uint64_t ms_q10 = sum / taken;
+
+	if (ms_q10 == 0)
+		ms_q10 = 1;
+	// 10 log10(ms) - 20 log10(32768) = 3.0103 (log2(ms_q10) - 10) - 90.309
+	int32_t db_x1000 = (int32_t)(((int64_t)(log2_q8(ms_q10) - 10 * 256) * 30103) / 2560) - 90309;
+	return (int16_t)(db_x1000 >= 0 ? (db_x1000 + 500) / 1000 : -((-db_x1000 + 500) / 1000));
+}
+#endif
+
 void m17VoiceGetCounts(m17_voice_counts_t *out)
 {
 	m17_voice_queue_t *q = LOAD(qmem);
@@ -544,9 +695,17 @@ void m17VoiceGetCounts(m17_voice_counts_t *out)
 	out->tx_mic_peak = LOAD(cb_mic_peak);
 	out->tx_enc_peak = __atomic_load_n(&cb_limit.peak_out, __ATOMIC_RELAXED);
 	out->tx_mic_low_q8 = __atomic_load_n(&cb_limit.low_q8, __ATOMIC_RELAXED);
+	out->tx_mic_rms_db = mic_loud30_db();
+	out->tx_mic_windows = LOAD(cb_mic_windows);
+	out->tx_mic_dc = LOAD(cb_mic_dc);
+	out->tx_mic_held = LOAD(cb_held);
+	out->tx_mic_hold_peak = LOAD(cb_hold_peak);
 #else
 	out->tx_encoded = out->tx_dropped = out->tx_underruns = 0;
 	out->tx_mic_peak = out->tx_enc_peak = out->tx_mic_low_q8 = 0;
+	out->tx_mic_rms_db = INT16_MIN;
+	out->tx_mic_windows = out->tx_mic_held = out->tx_mic_hold_peak = 0;
+	out->tx_mic_dc = 0;
 #endif
 }
 

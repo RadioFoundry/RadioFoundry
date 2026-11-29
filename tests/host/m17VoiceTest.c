@@ -5,6 +5,7 @@
 // signature frame numbers, TYPE filtering, a failed decode, end of transmission, and a restart.
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "c2fx.h"
@@ -374,6 +375,7 @@ static int8_t board_gain;
 static int encoder_inits, encodes;
 static uint8_t encoder_block;
 static double encoded_rms;	// the RMS of the last block the encoder got
+static int encoded_peak;	// the largest sample (absolute) the encoder got since the test cleared it
 
 // The mic test signal: a 1 kHz sine (8 samples a cycle), which the TX high-pass (120 Hz) passes at |H| = 0.993 and
 // which, unlike a constant block, it does not remove. A block is 20 whole cycles, so its RMS is amplitude / sqrt 2
@@ -432,6 +434,8 @@ void c2fx_encode(c2fx_enc_t *enc, const int16_t pcm[C2FX_FRAME_LEN], uint8_t bit
 		hi = qs > hi ? qs : hi;
 	}
 	encoded_rms = sqrt(sum / C2FX_FRAME_LEN);
+	for (int i = 0; i < C2FX_FRAME_LEN; i++)
+		encoded_peak = abs(pcm[i]) > encoded_peak ? abs(pcm[i]) : encoded_peak;
 	CHECK(hi <= lo * 1.01, "gain varies across a constant-level PCM block: %.1f..%.1f", lo, hi);
 	for (unsigned i = 0; i < C2FX_BITS_BYTES; i++)
 		bits[i] = (uint8_t)(encoder_block + i);
@@ -455,6 +459,15 @@ static void tx_block(int16_t amplitude)
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
 		muted &= spk[i] == 0;
 	CHECK(muted && !spk_on, "TX returned speaker audio");
+}
+
+// The board keyed: the mic is held silent for MICLIMIT_KEYUP_BLOCKS blocks, then goes live
+static void key_up(int16_t amplitude)
+{
+	m17VoiceTxKeyed();
+	for (unsigned i = 0; i < MICLIMIT_KEYUP_BLOCKS; i++)
+		tx_block(amplitude);
+	CHECK(encoded_rms == 0, "the mic reached the encoder before the route settled: %.1f", encoded_rms);
 }
 
 static void expect_pair(uint8_t first, uint8_t second)
@@ -577,6 +590,7 @@ static void test_tx_gain(void *scratch, void *state, void *queues)
 	begin_at(scratch, state, queues);
 	radio_set_mic_gain(8);
 	CHECK(m17VoiceTxStart(&encoder), "TX could not start for software gain");
+	key_up(1000);
 	tx_block(1000);
 	CHECK(got_gain(1000, 1996 / 1000.0), "software gain was not applied once: %.1f", encoded_rms);
 	m17VoiceTxStop();
@@ -584,12 +598,14 @@ static void test_tx_gain(void *scratch, void *state, void *queues)
 	mock_radio.mic_gain = fake_mic_gain;
 	radio_set_mic_gain(8);
 	CHECK(m17VoiceTxStart(&encoder), "TX could not start for hardware gain");
+	key_up(1000);
 	tx_block(1000);
 	CHECK(board_gain == 6 && got_gain(1000, 1.0), "hardware gain was also applied to PCM: %.1f", encoded_rms);
 	m17VoiceTxStop();
 
 	mock_radio.mic_pcm_db = 4;
 	CHECK(m17VoiceTxStart(&encoder), "TX could not start for the board PCM trim");
+	key_up(1000);
 	tx_block(1000);
 	CHECK(got_gain(1000, 1585 / 1000.0), "the board PCM trim was not applied once: %.1f", encoded_rms);
 	m17VoiceEnd();
@@ -606,6 +622,7 @@ static void test_tx_quiet_gain(void *scratch, void *state, void *queues)
 	mock_radio.mic_pcm_db = 12;
 	radio_set_mic_gain(MIC_GAIN_UNITY);
 	CHECK(m17VoiceTxStart(&encoder), "TX could not start for +12 dB");
+	m17VoiceTxKeyed();
 	for (int i = 0; i < 30; i++)
 		tx_block(500);
 	CHECK(got_gain(500, 1019 / 256.0), "a quiet mic did not get +12 dB: %.1f", encoded_rms);
@@ -614,6 +631,91 @@ static void test_tx_quiet_gain(void *scratch, void *state, void *queues)
 	      c.tx_enc_peak < 2100, "mic figures peak %u enc %u low %u", c.tx_mic_peak, c.tx_enc_peak, c.tx_mic_low_q8);
 	m17VoiceEnd();
 	mock_radio.mic_pcm_db = 0;
+}
+
+// One mic block: the route's offset from sample `from` on (the switch moving mid-block), with a 1 kHz sine on it
+static void tx_route_block(int from, int16_t offset, int16_t amplitude)
+{
+	int16_t mic[AUDIO_BLOCK_SAMPLES];
+
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		mic[i] = (int16_t)(i >= from ? offset + sine_1k(amplitude, i) : 0);
+		spk[i] = 123;
+	}
+	in_callback = true;
+	pcm_cb(mic, spk, pcm_ctx);
+	in_callback = false;
+}
+
+// Key-up as the radio does it: the stream starts in transmit preparation on the dead route (0), the board's tx()
+// moves the mic switch, a step of 20k on this radio's ADC, and the radio task then says the board keyed. The step
+// lands in the block the callback first sees the flag in, or (the switch moved after that block's interrupt) the
+// next. At +18 dB, as one radio runs (mic_pcm_db 12 and step 8), it would cut the limiter to about +3 dB and come out
+// of the high-pass as a click. Held, the encoder sees silence, then the speech at the full gain from its first
+// block: no burst, and the limiter never leaves its set gain (so its recovery time is nil)
+static void test_tx_keyup_step(void *scratch, void *state, void *queues)
+{
+	const uint16_t set = miclimit_db_q8(18);
+	m17_voice_counts_t c;
+
+	for (int late = 0; late < 2; late++) {
+		begin_at(scratch, state, queues);
+		mock_radio.mic_gain = NULL;
+		mock_radio.mic_pcm_db = 12;
+		radio_set_mic_gain(8);
+		CHECK(radio_mic_pcm_q8() == set, "the gain is %u, not +18 dB", radio_mic_pcm_q8());
+		CHECK(m17VoiceTxStart(&encoder), "TX could not start");
+		encoded_peak = 0;
+		for (int i = 0; i < 4; i++)
+			tx_route_block(AUDIO_BLOCK_SAMPLES, 0, 0);	// before tx(): the dead route, held however long
+		m17VoiceTxKeyed();
+		if (late)
+			tx_route_block(AUDIO_BLOCK_SAMPLES, 0, 0);	// the switch moved after this block's interrupt
+		tx_route_block(97, 20000, 600);			// the step, mid-block
+		for (int i = late + 1; i < (int)MICLIMIT_KEYUP_BLOCKS; i++)
+			tx_route_block(0, 20000, 600);
+		CHECK(encoded_peak == 0, "late %d: the key-up reached the encoder: peak %d", late, encoded_peak);
+		tx_route_block(0, 20000, 600);			// the first live block
+		CHECK(got_gain(600, set / 256.0), "late %d: the first live block got %.1f, not the full +18 dB", late,
+		      encoded_rms);
+		for (int i = 0; i < 49; i++)
+			tx_route_block(0, 20000, 600);
+		m17VoiceGetCounts(&c);
+		// Within 10 % of the sine's own peak at the full gain: the filter's start on a sine adds about 5 %
+		CHECK(encoded_peak <= (int)(600 * set / 256.0 * 1.1), "late %d: a burst at the encoder: peak %d", late,
+		      encoded_peak);
+		CHECK(c.tx_mic_low_q8 == set, "late %d: the limiter left its set gain: lowest %u", late, c.tx_mic_low_q8);
+		CHECK(c.tx_mic_held == 4u + MICLIMIT_KEYUP_BLOCKS && c.tx_mic_hold_peak == 20600,
+		      "late %d: held %u blocks, their peak %u", late, c.tx_mic_held, c.tx_mic_hold_peak);
+		CHECK(c.tx_mic_peak == 20600 && c.tx_mic_dc == 20000, "late %d: live peak %u, offset %d", late,
+		      c.tx_mic_peak, c.tx_mic_dc);
+		// AC only: the sine's 424 RMS, -37.7 dBFS, without the offset
+		CHECK(c.tx_mic_windows == 10 && c.tx_mic_rms_db >= -39 && c.tx_mic_rms_db <= -37,
+		      "late %d: %u windows at %d dBFS", late, c.tx_mic_windows, c.tx_mic_rms_db);
+		m17VoiceEnd();
+	}
+	radio_set_mic_gain(MIC_GAIN_UNITY);
+	mock_radio.mic_pcm_db = 0;
+}
+
+// The level figure on the off-air measure: the loudest 30 % of the 100 ms windows. Seven quiet windows and three
+// loud ones read as the loud ones
+static void test_tx_mic_level(void *scratch, void *state, void *queues)
+{
+	m17_voice_counts_t c;
+
+	begin_at(scratch, state, queues);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not start");
+	key_up(0);
+	m17VoiceGetCounts(&c);	// the previous transmission's figures go with this one's first block
+	CHECK(c.tx_mic_windows == 0 && c.tx_mic_rms_db == INT16_MIN, "a level before a window: %d", c.tx_mic_rms_db);
+	for (int w = 0; w < 10; w++)
+		for (int i = 0; i < 5; i++)
+			tx_route_block(0, -300, w < 7 ? 300 : 3000);	// 3000: 2121 RMS, -23.8 dBFS
+	m17VoiceGetCounts(&c);
+	CHECK(c.tx_mic_windows == 10 && c.tx_mic_rms_db >= -25 && c.tx_mic_rms_db <= -23 && c.tx_mic_dc == -300,
+	      "%u windows at %d dBFS, offset %d", c.tx_mic_windows, c.tx_mic_rms_db, c.tx_mic_dc);
+	m17VoiceEnd();
 }
 #endif
 
@@ -641,6 +743,8 @@ int main(void)
 	test_tx_transitions(scratch, state, queues);
 	test_tx_gain(scratch, state, queues);
 	test_tx_quiet_gain(scratch, state, queues);
+	test_tx_keyup_step(scratch, state, queues);
+	test_tx_mic_level(scratch, state, queues);
 #else
 	CHECK(hk->tx_voice == NULL && !m17VoiceTxStart(state), "decoder-only voice exposed an encoder");
 #endif

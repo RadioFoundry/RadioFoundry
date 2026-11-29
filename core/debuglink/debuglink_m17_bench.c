@@ -144,5 +144,14 @@ void debuglink_m17_cal_view(dl_text_t *t)
 		dl_text(t, "m17v.tx_mic_low_db=%d\n", miclimit_q8_db(counts.tx_mic_low_q8));
 	else
 		dl_text(t, "m17v.tx_mic_low_db=-\n");
+	// The speech level (raw, AC only: the loudest 30 % of 100 ms windows, dBFS), the offset under it, and the
+	// key-up blocks held silent with their largest sample (m17Voice.h)
+	if (counts.tx_mic_windows != 0)
+		dl_text(t, "m17v.tx_mic_rms_db=%d\n", (int)counts.tx_mic_rms_db);
+	else
+		dl_text(t, "m17v.tx_mic_rms_db=-\n");
+	dl_text(t, "m17v.tx_mic_windows=%u\nm17v.tx_mic_dc=%d\nm17v.tx_mic_held=%u\nm17v.tx_mic_hold_peak=%u\n",
+		(unsigned)counts.tx_mic_windows, (int)counts.tx_mic_dc, (unsigned)counts.tx_mic_held,
+		(unsigned)counts.tx_mic_hold_peak);
 }
 #endif

@@ -44,8 +44,17 @@ typedef struct {
 	m17_voice_counts_t counts;
 } run_t;
 
-// The speech times scale, plus dc, through the TX audio block, with the frames taken as the engine takes them
+// The speech times scale, plus dc, through the TX audio block, with the frames taken as the engine takes them. With
+// step > 0, key-up as on the radio: `step` blocks of the dead route (0) before the board keys, then the route's
+// offset arriving mid-block, the speech on it
+static void run_tx_step(double scale, int dc, int step, run_t *r);
+
 static void run_tx(double scale, int dc, run_t *r)
+{
+	run_tx_step(scale, dc, 0, r);
+}
+
+static void run_tx_step(double scale, int dc, int step, run_t *r)
 {
 	const m17_engine_hooks_t *hk = m17VoiceHooks();
 	int16_t mic[C2FX_FRAME_LEN], spk[C2FX_FRAME_LEN];
@@ -54,10 +63,16 @@ static void run_tx(double scale, int dc, run_t *r)
 	memset(r, 0, sizeof *r);
 	m17VoiceBegin(scratch, dec, queues, &rx);
 	CHECK(m17VoiceTxStart(enc), "TX did not start");
+	if (step == 0)
+		m17VoiceTxKeyed();	// the board keyed: the first MICLIMIT_KEYUP_BLOCKS blocks are held silent
 	for (int f = 0; f < nframes; f++) {
+		if (step > 0 && f == step)
+			m17VoiceTxKeyed();
 		for (int i = 0; i < C2FX_FRAME_LEN; i++) {
 			long v = lround(speech[f * C2FX_FRAME_LEN + i] * scale) + dc;
-			mic[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+			bool dead = step > 0 && (f < step || (f == step && i < C2FX_FRAME_LEN / 2));
+
+			mic[i] = dead ? 0 : (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
 		}
 		m17VoiceAudioBlock(mic, spk, NULL);
 		if ((f & 1) == 1 && hk->tx_voice(pair, NULL)) {
@@ -130,6 +145,22 @@ static void decode(const run_t *r, double *rms, double *low)
 	*low = all > 0 ? lo / all : 0;
 }
 
+// The decoded RMS of the first `frames` codec frames (the start of the over)
+static double decode_start(const run_t *r, int frames)
+{
+	static uint64_t d[(C2FX_DEC_BYTES + 7) / 8];
+	int16_t pcm[C2FX_FRAME_LEN];
+	double sum = 0;
+
+	c2fx_dec_init((c2fx_dec_t *)d);
+	for (int f = 0; f < frames && f < r->n; f++) {
+		c2fx_decode((c2fx_dec_t *)d, r->bits[f], pcm, (c2fx_scratch_t *)scratch);
+		for (int i = 0; i < C2FX_FRAME_LEN; i++)
+			sum += (double)pcm[i] * pcm[i];
+	}
+	return sqrt(sum / (frames * C2FX_FRAME_LEN));
+}
+
 int main(void)
 {
 	static run_t clean, offset;
@@ -165,6 +196,22 @@ int main(void)
 	// The limiter measures the filtered PCM: the offset does not take the +12 dB
 	CHECK(miclimit_q8_db(offset.counts.tx_mic_low_q8) == 12 && miclimit_q8_db(clean.counts.tx_mic_low_q8) == 12,
 	      "the limiter cut a quiet mic: %u and %u (Q8)", offset.counts.tx_mic_low_q8, clean.counts.tx_mic_low_q8);
+
+	// Key-up: the route's 20k step arrives with the speech, after four blocks of the dead route and at +18 dB. Held,
+	// the first 0.4 s decodes no louder than the same speech keyed on a settled route (on the radio, unheld, it came
+	// out as a loud first 0.2 s), and the limiter keeps the full gain
+	static run_t stepped, settled;
+	radio_set_mic_gain(8);
+	run_tx_step(0.15, 20000, 4, &stepped);
+	run_tx(0.15, 20000, &settled);
+	double start_stepped = decode_start(&stepped, 20), start_settled = decode_start(&settled, 20);
+	printf("# key-up step: the first 0.4 s decodes at rms %.0f, %.0f keyed on a settled route; lowest gain %d dB\n",
+	       start_stepped, start_settled, miclimit_q8_db(stepped.counts.tx_mic_low_q8));
+	CHECK(start_stepped <= start_settled * 1.4 + 50, "a loud key-up: rms %.0f against %.0f", start_stepped,
+	      start_settled);
+	CHECK(miclimit_q8_db(stepped.counts.tx_mic_low_q8) == 18, "the key-up cut the limiter to %d dB",
+	      miclimit_q8_db(stepped.counts.tx_mic_low_q8));
+	radio_set_mic_gain(MIC_GAIN_UNITY);
 
 	printf("# m17VoiceHpfTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;

@@ -1137,6 +1137,9 @@ static bool m17_tx_go(void)
 		return false;
 	}
 #endif
+#if CONFIG_M17_STATIC_CODEC
+	m17VoiceTxKeyed();	// the board keyed before this call: its mic route is set (m17Voice.h)
+#endif
 	if (blk != NULL && air_session_tx_go(&blk->session))
 		return true;
 #if CONFIG_M17_STATIC_CODEC

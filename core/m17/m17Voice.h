@@ -66,6 +66,13 @@ typedef struct {
 	// The latest transmission's mic, as DMR's voice.tx_mic_*: the largest raw sample (before the high-pass), the
 	// largest sample the encoder got (after the gain; 0 at unity gain) and the limiter's lowest gain (Q8)
 	uint16_t tx_mic_peak, tx_enc_peak, tx_mic_low_q8;
+	// The live mic's speech level, as the off-air measure: the RMS of the loudest 30 % of its 100 ms windows, raw
+	// (before the high-pass and the gain) and AC only, dBFS (INT16_MIN before a window), and the windows counted
+	int16_t tx_mic_rms_db;
+	uint16_t tx_mic_windows;
+	int16_t tx_mic_dc;		// the latest block's mean, raw: the offset under the speech
+	// Key-up: the blocks held silent until the board's mic route settled, and their largest raw sample (the step)
+	uint16_t tx_mic_held, tx_mic_hold_peak;
 } m17_voice_counts_t;
 
 // Set the board's PCM audio interface once at startup
@@ -80,6 +87,9 @@ void m17VoiceHalt(void);
 void m17VoiceEnd(void);
 // Radio task. The aligned encoder state must remain valid until TxStop, Halt or End returns.
 bool m17VoiceTxStart(void *encoder);
+// Radio task, once the board has keyed (hal_radio_t.tx() returned): its mic route is set, so the mic goes live a few
+// blocks later. Until then the encoder gets silence (m17Voice.c, MICLIMIT_KEYUP_BLOCKS)
+void m17VoiceTxKeyed(void);
 void m17VoiceTxStop(void);
 // Whether the voice stream runs (its callback owns hal_audio_t). Radio task only
 bool m17VoiceStreaming(void);

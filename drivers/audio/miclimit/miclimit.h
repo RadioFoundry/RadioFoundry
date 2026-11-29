@@ -25,6 +25,12 @@
 // The recovery a block, Q8 of the gain: 271/256 is +0.49 dB, so a 12 dB cut recovers in about 25 blocks (0.5 s at
 // 20 ms): slow enough that a syllable after a loud one isn't pumped up between them
 #define MICLIMIT_RELEASE_Q8	271u
+// Key-up: blocks (20 ms) an encoder takes silence in place of the mic once the board has keyed, the limiter left alone.
+// The board's tx() can move its mic route (one radio's ADC steps by about 20k) while the PCM stream runs, and through
+// the gain that step would cut the limiter for half a second. Three: the block the encoder sees first (the switch
+// moved during its capture or before), the next (it moved after that block's interrupt, before its callback ran), and
+// one for the ADC and the analogue path to settle. 60 ms of key-up, silent on air
+#define MICLIMIT_KEYUP_BLOCKS	3u
 // dB range of miclimit_db_q8: wide enough for a board's trim plus the setting's -10..+10
 #define MICLIMIT_DB_MIN		(-12)
 #define MICLIMIT_DB_MAX		24

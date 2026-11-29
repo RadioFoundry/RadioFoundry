@@ -191,6 +191,7 @@ static void test_beep_between_calls(void *scratch, void *state, void *queues)
 	beep_between("after the second call");
 
 	CHECK(m17VoiceTxStart(&encoder), "key-up after a beep could not start");
+	m17VoiceTxKeyed();	// MICLIMIT_KEYUP_BLOCKS (3) blocks held: the fourth is the mic
 	before = encodes;
 	for (int i = 0; i < 4; i++)
 		tick(1000);
@@ -210,6 +211,7 @@ static void test_beep_during_tx(void *scratch, void *state, void *queues)
 
 	begin(scratch, state, queues);
 	CHECK(m17VoiceTxStart(&encoder), "TX did not start");
+	m17VoiceTxKeyed();
 	tick(1000);
 	key_beep();
 	for (int i = 0; i < 20; i++)
