@@ -19,7 +19,7 @@ import re
 import struct
 import zlib
 
-from . import device, repo
+from . import cache, device, repo
 
 # the device pixel ratio the copies cover without being scaled up: most laptops and phones (a higher one scales the
 # copy up a little, smoothly: slightly soft, never uneven)
@@ -124,6 +124,11 @@ def upscale(png, k):
 				    [(b"IHDR", head)] + keep + [(b"IDAT", zlib.compress(b"".join(out), 9)), (b"IEND", b"")])
 
 
+def copy(png, k):
+	"""upscale(png, k), kept between the builds of a --serve session."""
+	return cache.memo("shot", [cache.code(__file__), k, png], lambda: upscale(png, k))
+
+
 def _chunk(kind, data):
 	return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
@@ -153,7 +158,7 @@ class Shots:
 		key = (gallery, name, self.factor(gallery))
 		if key not in self.done:
 			with open(repo.path("docs", "ux", "screens", gallery, name + ".png"), "rb") as f:
-				self.done[key] = upscale(f.read(), key[2])
+				self.done[key] = copy(f.read(), key[2])
 		return self.done[key]
 
 	def write(self, out):

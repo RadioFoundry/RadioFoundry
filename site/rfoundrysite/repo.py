@@ -12,6 +12,8 @@ import re
 import subprocess
 import sys
 
+from . import cache
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
@@ -40,11 +42,15 @@ def make(board, target, variant=None):
 	cmd = ["make", "-s", "--no-print-directory", "BOARD=" + board, target]
 	if variant:
 		cmd.insert(3, "VARIANT=" + variant)
-	r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
-	if r.returncode:
-		raise SourceError("make %s for %s%s failed: %s" % (target, board, " " + variant if variant else "",
-								   r.stderr.strip()[-400:]))
-	return r.stdout
+
+	def run():
+		r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+		if r.returncode:
+			raise SourceError("make %s for %s%s failed: %s" % (target, board, " " + variant if variant else "",
+									   r.stderr.strip()[-400:]))
+		return r.stdout.encode()
+	inputs = [cache.tree_state(), cmd] if cache.directory() else []
+	return cache.memo("make", inputs, run).decode()
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -214,11 +220,15 @@ def registry(view="site"):
 	py = subprocess.run(["sh", path("tools", "rfoundry_python.sh")], cwd=ROOT, capture_output=True, text=True)
 	if py.returncode:
 		raise SourceError(py.stderr.strip())
-	r = subprocess.run([py.stdout.strip(), path("tools", "boards.py"), "json", "--for", view], cwd=ROOT,
-			   capture_output=True, text=True)
-	if r.returncode:
-		raise SourceError("tools/boards.py json --for %s failed: %s" % (view, r.stderr.strip()[-400:]))
-	return json.loads(r.stdout)
+
+	def run():
+		r = subprocess.run([py.stdout.strip(), path("tools", "boards.py"), "json", "--for", view], cwd=ROOT,
+				   capture_output=True, text=True)
+		if r.returncode:
+			raise SourceError("tools/boards.py json --for %s failed: %s" % (view, r.stderr.strip()[-400:]))
+		return r.stdout.encode()
+	inputs = [cache.tree_state(), view] if cache.directory() else []
+	return json.loads(cache.memo("registry", inputs, run))
 
 
 BOARD_STATUSES = ("supported", "testing", "in_progress", "planned")
