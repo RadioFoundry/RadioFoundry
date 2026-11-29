@@ -12,6 +12,7 @@
 #include "m17_rx.h"
 #if CONFIG_M17_STATIC_CODEC
 #include "audio/miclimit/miclimit.h"
+#include "../dsp/hpf1.h"
 #include "radio/mic_gain.h"
 #endif
 
@@ -55,6 +56,11 @@ static c2fx_enc_t *tx_enc;	// published by the radio task after resetting the id
 static uint8_t tx_head, tx_tail;	// audio producer, radio consumer
 static bool cb_tx_ready;		// reset with the PCM stream stopped
 static miclimit_t cb_limit;
+// The mic's high-pass, before the gain and the encoder: Codec 2 has no input filter, so a DC offset or rumble in the
+// mic PCM takes its lowest LSPs and the limiter's headroom (docs/spec/m17.md 9.3). 120 Hz: under speech, over hum
+static hpf1_t cb_hpf;
+#define M17_TX_HPF_K12	HPF1_K12(120, 8000)
+static uint16_t cb_mic_peak;	// the largest raw mic sample (absolute) since the encoder's reset
 #endif
 
 static void count_add(uint32_t *field)
@@ -247,15 +253,22 @@ static void tx_block(m17_voice_queue_t *q, c2fx_enc_t *enc, const int16_t *mic, 
 		if (!cb_tx_ready) {
 			c2fx_enc_init(enc);
 			miclimit_reset(&cb_limit, gain);
+			hpf1_reset(&cb_hpf, mic[0]);
+			STORE(cb_mic_peak, 0);
 			cb_tx_ready = true;
 		}
-		// The muted speaker buffer is available for gained PCM, keeping a block off the audio stack.
-		if (gain != MICLIMIT_UNITY) {
-			miclimit_block(&cb_limit, gain, mic, spk, AUDIO_BLOCK_SAMPLES);
-			mic = spk;
+		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			uint16_t a = (uint16_t)(mic[i] < 0 ? -mic[i] : mic[i]);
+
+			if (a > cb_mic_peak)
+				STORE(cb_mic_peak, a);
 		}
+		// The muted speaker buffer holds the filtered and gained PCM, keeping a block off the audio stack.
+		hpf1_block(&cb_hpf, M17_TX_HPF_K12, mic, spk, AUDIO_BLOCK_SAMPLES);
+		if (gain != MICLIMIT_UNITY)
+			miclimit_block(&cb_limit, gain, spk, spk, AUDIO_BLOCK_SAMPLES);
 		// Even a discarded frame advances the encoder's lookahead.
-		c2fx_encode(enc, mic, full ? discarded : q->tx[h & TX_MASK], scratch);
+		c2fx_encode(enc, spk, full ? discarded : q->tx[h & TX_MASK], scratch);
 		count_add(&q->tx_encoded);
 		if (full)
 			count_add(&q->tx_dropped);
@@ -527,8 +540,13 @@ void m17VoiceGetCounts(m17_voice_counts_t *out)
 	out->tx_encoded = __atomic_load_n(&q->tx_encoded, __ATOMIC_RELAXED);
 	out->tx_dropped = __atomic_load_n(&q->tx_dropped, __ATOMIC_RELAXED);
 	out->tx_underruns = __atomic_load_n(&q->tx_underruns, __ATOMIC_RELAXED);
+	// The limiter's figures are 16-bit fields the audio task writes alone: a torn read is not possible
+	out->tx_mic_peak = LOAD(cb_mic_peak);
+	out->tx_enc_peak = __atomic_load_n(&cb_limit.peak_out, __ATOMIC_RELAXED);
+	out->tx_mic_low_q8 = __atomic_load_n(&cb_limit.low_q8, __ATOMIC_RELAXED);
 #else
 	out->tx_encoded = out->tx_dropped = out->tx_underruns = 0;
+	out->tx_mic_peak = out->tx_enc_peak = out->tx_mic_low_q8 = 0;
 #endif
 }
 

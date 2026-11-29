@@ -63,6 +63,9 @@ typedef struct {
 	uint32_t rx_lost;
 	uint32_t rx_underruns;
 	uint32_t tx_encoded, tx_dropped, tx_underruns;
+	// The latest transmission's mic, as DMR's voice.tx_mic_*: the largest raw sample (before the high-pass), the
+	// largest sample the encoder got (after the gain; 0 at unity gain) and the limiter's lowest gain (Q8)
+	uint16_t tx_mic_peak, tx_enc_peak, tx_mic_low_q8;
 } m17_voice_counts_t;
 
 // Set the board's PCM audio interface once at startup

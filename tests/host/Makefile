@@ -289,10 +289,23 @@ M17VOICE_TEST_SRC := m17VoiceTest.c $(CORE)/m17/m17Voice.c $(CORE)/m17/m17_rx.c 
 m17VoiceTest: M17VOICE_TEST_FLAGS = -DC2FX_NO_ENCODER
 m17VoiceTxTest: M17VOICE_TEST_FLAGS = -DCONFIG_M17_STATIC_CODEC=1
 m17VoiceTxTest: M17VOICE_TEST_GAIN = $(CORE)/radio/mic_gain.c
-m17VoiceTxTest: $(CORE)/radio/mic_gain.c $(CORE)/radio/mic_gain.h $(ROOT)/drivers/audio/miclimit/miclimit.h
+m17VoiceTxTest: $(CORE)/radio/mic_gain.c $(CORE)/radio/mic_gain.h $(ROOT)/drivers/audio/miclimit/miclimit.h \
+                $(CORE)/dsp/hpf1.h
 m17VoiceTest m17VoiceTxTest: $(M17VOICE_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(C2FX_DIR)/include/c2fx.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(C2FX_DIR)/include -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
 		-DCONFIG_M17_PACKET=0 $(M17VOICE_TEST_FLAGS) -o $@ $(M17VOICE_TEST_SRC) $(M17VOICE_TEST_GAIN) -lm
+
+# M17 TX with the real c2fx encoder: speech on a large DC offset through the TX high-pass (core/m17/m17Voice.c)
+TESTS   += m17VoiceHpfTest
+M17HPF_TEST_SRC := m17VoiceHpfTest.c $(CORE)/m17/m17Voice.c $(CORE)/m17/m17_rx.c $(M17FEC) $(CORE)/radio/mic_gain.c
+m17VoiceHpfTest: $(M17HPF_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(CORE)/dsp/hpf1.h $(CORE)/radio/mic_gain.h \
+                 $(ROOT)/drivers/audio/miclimit/miclimit.h $(C2FX_SRC) $(C2FX_ENC_SRC) $(C2FX_DSP) \
+                 $(VOICE)/test_transmission.pcm
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 -DCONFIG_M17_PACKET=0 \
+		-DCONFIG_M17_STATIC_CODEC=1 -DC2FX_EXTERNAL_DSP -DC2FX_VERSION=\"0.2.1\" \
+		-DVOICE_PCM=\"$(VOICE)/test_transmission.pcm\" -I$(CORE)/mbe -I$(C2FX_DIR)/include \
+		-I$(C2FX_DIR)/src/tables -I$(C2FX_DIR)/src/dsp -o $@ $(M17HPF_TEST_SRC) $(C2FX_DSP) $(C2FX_SRC) \
+		$(C2FX_ENC_SRC) -lm
 
 # A beep while M17 voice owns the PCM stream: mixed in, and the stream stays M17's (core/radio/beep.c)
 TESTS   += m17VoiceBeepTest
@@ -408,6 +421,7 @@ run: $(TESTS)
 	./p25VoiceTest
 	./m17VoiceTest
 	./m17VoiceTxTest
+	./m17VoiceHpfTest
 	./m17VoiceBeepTest
 	./hrc6000AirTest
 	./radioKeysTest

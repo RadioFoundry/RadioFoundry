@@ -3,6 +3,7 @@
 // M17 voice receive (core/m17/m17Voice.c) with a fake decoder. Two layouts, then the queue rules:
 // four codec frames and one silent block before samples, a count of 12 versus 13, a counted gap,
 // signature frame numbers, TYPE filtering, a failed decode, end of transmission, and a restart.
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -10,6 +11,7 @@
 #include "m17/m17Voice.h"
 #include "m17/m17_rx.h"
 #if CONFIG_M17_STATIC_CODEC
+#include "audio/miclimit/miclimit.h"
 #include "radio/mic_gain.h"
 #endif
 
@@ -371,7 +373,26 @@ const board_t board = { .radio = &mock_radio };
 static int8_t board_gain;
 static int encoder_inits, encodes;
 static uint8_t encoder_block;
-static int16_t encoded_pcm;
+static double encoded_rms;	// the RMS of the last block the encoder got
+
+// The mic test signal: a 1 kHz sine (8 samples a cycle), which the TX high-pass (120 Hz) passes at |H| = 0.993 and
+// which, unlike a constant block, it does not remove. A block is 20 whole cycles, so its RMS is amplitude / sqrt 2
+#define TX_HPF_1K	0.993
+static int16_t sine_1k(int16_t amplitude, int i)
+{
+	static const double s8[8] = { 0, 0.70710678, 1, 0.70710678, 0, -0.70710678, -1, -0.70710678 };
+
+	return (int16_t)lround(amplitude * s8[i & 7]);
+}
+
+// The encoder got the 1 kHz sine of this amplitude times this gain (and the high-pass's 0.993): within 1 %, which is
+// tighter than 3 % and covers the filter's start (0.6 % on the first block) and the rounding
+static bool got_gain(int16_t amplitude, double gain)
+{
+	double want = amplitude / sqrt(2.0) * gain * TX_HPF_1K;
+
+	return fabs(encoded_rms - want) <= 0.01 * want;
+}
 
 static void fake_mic_gain(int8_t db)
 {
@@ -393,21 +414,30 @@ void c2fx_enc_init(c2fx_enc_t *enc)
 void c2fx_encode(c2fx_enc_t *enc, const int16_t pcm[C2FX_FRAME_LEN], uint8_t bits[C2FX_BITS_BYTES],
 		 c2fx_scratch_t *scratch)
 {
-	bool uniform = true;
+	double sum = 0, lo = 1e9, hi = 0;
 
 	(void)scratch;
 	CHECK(in_callback && enc == &encoder, "encoder ran outside its audio callback");
-	encoded_pcm = pcm[0];
 	encodes++;
 	encoder_block++;
-	for (int i = 0; i < C2FX_FRAME_LEN; i++)
-		uniform &= pcm[i] == encoded_pcm;
-	CHECK(uniform, "gain varies across a constant PCM block");
+	// One gain for the block: each quarter (5 cycles of the sine) has the same RMS, within 1 %
+	for (int q = 0; q < 4; q++) {
+		double qs = 0;
+
+		for (int i = q * C2FX_FRAME_LEN / 4; i < (q + 1) * C2FX_FRAME_LEN / 4; i++)
+			qs += (double)pcm[i] * pcm[i];
+		sum += qs;
+		qs = sqrt(qs / (C2FX_FRAME_LEN / 4));
+		lo = qs < lo ? qs : lo;
+		hi = qs > hi ? qs : hi;
+	}
+	encoded_rms = sqrt(sum / C2FX_FRAME_LEN);
+	CHECK(hi <= lo * 1.01, "gain varies across a constant-level PCM block: %.1f..%.1f", lo, hi);
 	for (unsigned i = 0; i < C2FX_BITS_BYTES; i++)
 		bits[i] = (uint8_t)(encoder_block + i);
 }
 
-static void tx_block(int16_t sample)
+static void tx_block(int16_t amplitude)
 {
 	int16_t mic[AUDIO_BLOCK_SAMPLES];
 	bool muted = true;
@@ -416,7 +446,7 @@ static void tx_block(int16_t sample)
 	if (pcm_cb == NULL)
 		return;
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
-		mic[i] = sample;
+		mic[i] = sine_1k(amplitude, i);
 		spk[i] = 123;
 	}
 	in_callback = true;
@@ -548,21 +578,42 @@ static void test_tx_gain(void *scratch, void *state, void *queues)
 	radio_set_mic_gain(8);
 	CHECK(m17VoiceTxStart(&encoder), "TX could not start for software gain");
 	tx_block(1000);
-	CHECK(encoded_pcm == 1996, "software gain was not applied once: %d", encoded_pcm);
+	CHECK(got_gain(1000, 1996 / 1000.0), "software gain was not applied once: %.1f", encoded_rms);
 	m17VoiceTxStop();
 
 	mock_radio.mic_gain = fake_mic_gain;
 	radio_set_mic_gain(8);
 	CHECK(m17VoiceTxStart(&encoder), "TX could not start for hardware gain");
 	tx_block(1000);
-	CHECK(board_gain == 6 && encoded_pcm == 1000, "hardware gain was also applied to PCM: %d", encoded_pcm);
+	CHECK(board_gain == 6 && got_gain(1000, 1.0), "hardware gain was also applied to PCM: %.1f", encoded_rms);
 	m17VoiceTxStop();
 
 	mock_radio.mic_pcm_db = 4;
 	CHECK(m17VoiceTxStart(&encoder), "TX could not start for the board PCM trim");
 	tx_block(1000);
-	CHECK(encoded_pcm == 1585, "the board PCM trim was not applied once: %d", encoded_pcm);
+	CHECK(got_gain(1000, 1585 / 1000.0), "the board PCM trim was not applied once: %.1f", encoded_rms);
 	m17VoiceEnd();
+}
+
+// The high-pass sits before the limiter, so a quiet, clean mic still gets the whole +12 dB, and the m17_cal figures
+// show it: raw peak, the encoder's peak, and a lowest gain of +12 dB (no limiting)
+static void test_tx_quiet_gain(void *scratch, void *state, void *queues)
+{
+	m17_voice_counts_t c;
+
+	begin_at(scratch, state, queues);
+	mock_radio.mic_gain = NULL;
+	mock_radio.mic_pcm_db = 12;
+	radio_set_mic_gain(MIC_GAIN_UNITY);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not start for +12 dB");
+	for (int i = 0; i < 30; i++)
+		tx_block(500);
+	CHECK(got_gain(500, 1019 / 256.0), "a quiet mic did not get +12 dB: %.1f", encoded_rms);
+	m17VoiceGetCounts(&c);
+	CHECK(c.tx_mic_peak == 500 && miclimit_q8_db(c.tx_mic_low_q8) == 12 && c.tx_enc_peak > 1900 &&
+	      c.tx_enc_peak < 2100, "mic figures peak %u enc %u low %u", c.tx_mic_peak, c.tx_enc_peak, c.tx_mic_low_q8);
+	m17VoiceEnd();
+	mock_radio.mic_pcm_db = 0;
 }
 #endif
 
@@ -589,6 +640,7 @@ int main(void)
 	test_tx_queue(scratch, state, queues);
 	test_tx_transitions(scratch, state, queues);
 	test_tx_gain(scratch, state, queues);
+	test_tx_quiet_gain(scratch, state, queues);
 #else
 	CHECK(hk->tx_voice == NULL && !m17VoiceTxStart(state), "decoder-only voice exposed an encoder");
 #endif

@@ -5,6 +5,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "debuglink/dl_frame.h"
+#include "audio/miclimit/miclimit.h"
 #include "hal_time.h"
 #include "m17/m17_bench.h"
 #include "m17/m17Voice.h"
@@ -135,5 +136,13 @@ void debuglink_m17_cal_view(dl_text_t *t)
 		loop_cycles, dec_nosched, dec_masked, enc_cycles, enc_mean, enc_hi, enc_lo);
 	dl_text(t, "m17v.tx_encoded=%u\nm17v.tx_dropped=%u\nm17v.tx_underruns=%u\n",
 		(unsigned)counts.tx_encoded, (unsigned)counts.tx_dropped, (unsigned)counts.tx_underruns);
+	// The latest transmission's mic, as DMR's voice.tx_mic_*: raw peak (before the high-pass), the encoder's peak
+	// after the gain, and the limiter's lowest gain (- before a transmission)
+	dl_text(t, "m17v.tx_mic_peak=%u\nm17v.tx_enc_peak=%u\n", (unsigned)counts.tx_mic_peak,
+		(unsigned)counts.tx_enc_peak);
+	if (counts.tx_mic_low_q8 != 0)
+		dl_text(t, "m17v.tx_mic_low_db=%d\n", miclimit_q8_db(counts.tx_mic_low_q8));
+	else
+		dl_text(t, "m17v.tx_mic_low_db=-\n");
 }
 #endif

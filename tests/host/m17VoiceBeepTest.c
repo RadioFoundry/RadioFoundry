@@ -4,6 +4,7 @@
 // audio callback, as a real one does: a start installs its callback over the running one. A key beep between calls
 // is mixed into the M17 stream and leaves it running, so the next call plays and a key-up encodes the microphone.
 // A beep's own stream that an M17 call takes over is not stopped by the beep's stall check.
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -46,7 +47,24 @@ void ambeVoiceSetMicGainQ8(uint16_t q8) { (void)q8; }
 // --- fake codec: a real frame plays its first byte, the encoder records the microphone ---
 
 static int encodes;
-static int16_t encoded_pcm;
+static double encoded_rms;	// the RMS of the last block the encoder got
+
+// The microphone is a 1 kHz sine (8 samples a cycle): the TX high-pass (120 Hz) passes it at |H| = 0.993, where it
+// would remove a constant level. A block is 20 whole cycles, so its RMS is amplitude / sqrt 2
+static int16_t sine_1k(int16_t amplitude, int i)
+{
+	static const double s8[8] = { 0, 0.70710678, 1, 0.70710678, 0, -0.70710678, -1, -0.70710678 };
+
+	return (int16_t)lround(amplitude * s8[i & 7]);
+}
+
+// The encoder got the microphone's 1 kHz sine of this amplitude at unity gain: within 1 %
+static bool encoded_mic(int16_t amplitude)
+{
+	double want = amplitude / sqrt(2.0) * 0.993;
+
+	return fabs(encoded_rms - want) <= 0.01 * want;
+}
 
 void c2fx_dec_init(c2fx_dec_t *d) { (void)d; }
 void c2fx_decode(c2fx_dec_t *d, const uint8_t *bits, int16_t pcm[C2FX_FRAME_LEN], c2fx_scratch_t *scratch)
@@ -60,9 +78,13 @@ void c2fx_enc_init(c2fx_enc_t *enc) { (void)enc; }
 void c2fx_encode(c2fx_enc_t *enc, const int16_t pcm[C2FX_FRAME_LEN], uint8_t bits[C2FX_BITS_BYTES],
 		 c2fx_scratch_t *scratch)
 {
+	double sum = 0;
+
 	(void)enc;
 	(void)scratch;
-	encoded_pcm = pcm[0];
+	for (int i = 0; i < C2FX_FRAME_LEN; i++)
+		sum += (double)pcm[i] * pcm[i];
+	encoded_rms = sqrt(sum / C2FX_FRAME_LEN);
 	encodes++;
 	memset(bits, 0x5a, C2FX_BITS_BYTES);
 }
@@ -93,7 +115,7 @@ static bool tick(int16_t mic_level)
 	bool any = false;
 
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
-		mic[i] = mic_level;
+		mic[i] = sine_1k(mic_level, i);
 	memset(spk, 0, sizeof spk);
 	if (pcm_cb != NULL)
 		pcm_cb(mic, spk, pcm_ctx);
@@ -175,7 +197,7 @@ static void test_beep_between_calls(void *scratch, void *state, void *queues)
 	m17VoiceGetCounts(&c);
 	CHECK(encodes == before + 4 && c.tx_encoded == 4, "key-up after a beep encoded %d blocks (%u counted)",
 	      encodes - before, (unsigned)c.tx_encoded);
-	CHECK(encoded_pcm == 1000, "key-up after a beep encoded %d, not the microphone", encoded_pcm);
+	CHECK(encoded_mic(1000), "key-up after a beep encoded %.1f RMS, not the microphone", encoded_rms);
 	m17VoiceTxStop();
 	m17VoiceEnd();
 }
@@ -194,7 +216,7 @@ static void test_beep_during_tx(void *scratch, void *state, void *queues)
 		heard = tick(1000) || heard;
 	m17VoiceGetCounts(&c);
 	CHECK(heard, "a beep during TX was not mixed");
-	CHECK(pcm_cb == m17VoiceAudioBlock && c.tx_encoded == 21 && encoded_pcm == 1000,
+	CHECK(pcm_cb == m17VoiceAudioBlock && c.tx_encoded == 21 && encoded_mic(1000),
 	      "a beep during TX stopped the encoder: %u blocks", (unsigned)c.tx_encoded);
 	CHECK(!spk_on, "the speaker route stayed on after a beep during TX");
 	m17VoiceTxStop();
