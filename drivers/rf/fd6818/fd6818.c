@@ -137,6 +137,10 @@ void fd6818_attach_variant(fd6818_t *dev, rfbus_t *bus, const fd6818_variant_t *
 	dev->r4a = 0;
 	fd6818_agc_reset(&dev->agc);
 #endif
+#if CONFIG_FOX_HUNT
+	dev->fm_mode = false;
+	dev->cut_idx = FD6818_CUT_NONE;
+#endif
 }
 
 void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val)
@@ -187,6 +191,9 @@ void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t mode)
 	} else {
 		write_table(dev, v->fm, v->fm_n);
 	}
+#if CONFIG_FOX_HUNT
+	dev->fm_mode = mode == FD6818_MODE_FM;	// the FM table wrote the variant's 0x13: the caller's next tune applies the cut
+#endif
 }
 
 void fd6818_set_freq(fd6818_t *dev, uint32_t hz)
@@ -385,7 +392,7 @@ bool fd6818_rx_tone_ok(fd6818_t *dev, fd6818_tone_t type)
 	return type == FD6818_TONE_NONE || fd6818_tone_found(fd6818_read(dev, FD6818_REG_CSS_STATUS), type);
 }
 
-#if CONFIG_AM_RX
+#if CONFIG_AM_RX || CONFIG_FOX_HUNT
 static bool last_in(const regval_t *t, uint16_t n, uint8_t reg, uint16_t *val)
 {
 	for (uint16_t i = n; i > 0; i--) {
@@ -403,6 +410,9 @@ static bool fm_value(const fd6818_variant_t *v, uint8_t reg, uint16_t *val)
 	return last_in(v->fm, v->fm_n, reg, val) || last_in(v->post_init, v->post_init_n, reg, val) ||
 		last_in(v->init, v->init_n, reg, val);
 }
+#endif
+
+#if CONFIG_AM_RX
 
 void fd6818_set_am(fd6818_t *dev, bool am)
 {
@@ -448,6 +458,9 @@ bool fd6818_am_status(fd6818_t *dev, uint16_t r65, uint16_t r67, int16_t *rssi_d
 	return true;
 }
 
+#endif	// CONFIG_AM_RX
+
+#if CONFIG_AM_RX || CONFIG_FOX_HUNT
 // The gain loop's 0x13 words, lowest gain first, with the gain each gives against the last (full gain, 0x3FF)
 static const struct {
 	uint16_t word;
@@ -461,6 +474,9 @@ static const struct {
 	{ 0x35F, -14 }, { 0x37E, -12 }, { 0x37F, -9 }, { 0x38F, -6 }, { 0x3BF, -4 }, { 0x3DF, -2 }, { 0x3FF, 0 },
 };
 #define AGC_TOP		(uint8_t)(sizeof(agc_table) / sizeof(agc_table[0]) - 1u)
+#endif
+
+#if CONFIG_AM_RX
 #define AGC_NO_PREV	0xFFFFu
 #define AGC_STEP_FROM	1	// dB over the target that takes the gain down one entry
 #define AGC_CUT_FROM	10	// dB over the target that takes the gain down at once
@@ -514,6 +530,67 @@ uint8_t fd6818_agc_atten_db(const fd6818_agc_t *a)
 	return (uint8_t)-agc_table[a->idx].db;
 }
 #endif	// CONFIG_AM_RX
+
+#if CONFIG_FOX_HUNT
+// The gain of a 0x13 word against full gain: its table entry's, full gain where the table has none (set-up A's
+// 0x03BE: such a reference reads a cut up to a few dB larger than it is, until the bench measures the FM words)
+static int8_t word_db(uint16_t word)
+{
+	for (uint8_t i = 0; i <= AGC_TOP; i++) {
+		if (agc_table[i].word == word) {
+			return agc_table[i].db;
+		}
+	}
+	return 0;
+}
+
+uint8_t fd6818_cut_pick(uint16_t ref_word, uint8_t db, uint8_t *idx)
+{
+	int32_t ref = word_db(ref_word);
+	int32_t want = ref - (int32_t)db;
+	uint8_t i = AGC_TOP;
+	while (i > 0 && agc_table[i].db > want) {
+		i--;	// the table runs lowest gain first: the first entry from the top at or below what is wanted
+	}
+	*idx = i;
+	int32_t cut = ref - agc_table[i].db;
+	return cut > 0 ? (uint8_t)cut : 0u;
+}
+
+// The FM receive 0x13 word this variant writes, else the chip's
+static uint16_t fm_gain_word(fd6818_t *dev)
+{
+	uint16_t w;
+	if (!fm_value(dev->variant, FD6818_REG_GAIN, &w)) {
+		w = fd6818_read(dev, FD6818_REG_GAIN);
+	}
+	return w;
+}
+
+uint8_t fd6818_rx_atten(fd6818_t *dev, uint8_t db)
+{
+	uint8_t cut = 0;
+	if (db == 0) {
+		dev->cut_idx = FD6818_CUT_NONE;
+	} else {
+		uint8_t idx;
+		cut = fd6818_cut_pick(fm_gain_word(dev), db, &idx);
+		dev->cut_idx = cut > 0 ? idx : FD6818_CUT_NONE;
+	}
+	if (dev->fm_mode && !fd6818_am_on(dev)) {
+		fd6818_write(dev, FD6818_REG_GAIN, dev->cut_idx == FD6818_CUT_NONE ? fm_gain_word(dev)
+										   : agc_table[dev->cut_idx].word);
+	}
+	return cut;
+}
+
+void fd6818_cut_apply(fd6818_t *dev)
+{
+	if (dev->cut_idx != FD6818_CUT_NONE && dev->fm_mode && !fd6818_am_on(dev)) {
+		fd6818_write(dev, FD6818_REG_GAIN, agc_table[dev->cut_idx].word);
+	}
+}
+#endif	// CONFIG_FOX_HUNT
 
 void fd6818_rx_sleep(fd6818_t *dev, bool sleep, fd6818_mode_t mode)
 {

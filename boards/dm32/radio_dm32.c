@@ -465,6 +465,9 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 #if CONFIG_AM_RX
 		fd6818_set_am(&fd, am);	// every AM tune: full gain again for the new channel; FM: AM off
 #endif
+#if CONFIG_FOX_HUNT
+		fd6818_cut_apply(&fd);	// the fox hunt's attenuator, over the 0x13 the FM table or AM's end wrote
+#endif
 	}
 	rx_hz = hz;
 	rx_bw = bw;
@@ -480,6 +483,16 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *tone)
 {
 	return rx_tune(hz, bw, tone, false, false);
 }
+
+#if CONFIG_FOX_HUNT
+// The fox hunt's attenuator (hal_radio.h): a fixed cut of the FD6818's 0x13 gain in FM receive (fd6818_rx_atten).
+// The steps' dB come from the AM gain loop's table, not yet measured in FM on the bench
+static uint8_t rx_atten(uint8_t db)
+{
+	wake();
+	return fd6818_rx_atten(&fd, db);
+}
+#endif
 
 #if CONFIG_AM_RX
 // Air band AM (docs/spec/airband-and-broadcast.md 3.3, hardware-dm32.md 8.7): FM receive with the FD6818's AM set-up
@@ -920,6 +933,9 @@ const hal_radio_t dm32_radio = {
 	.rx_sleep = rx_sleep,
 #if CONFIG_AM_RX
 	.rx_am = rx_am,
+#endif
+#if CONFIG_FOX_HUNT
+	.rx_atten = rx_atten,
 #endif
 	.status = status,
 	.audio = audio,

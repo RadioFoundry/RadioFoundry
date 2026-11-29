@@ -810,6 +810,58 @@ static void test_fm_tx(void)
 	CHECK(chip.protocol_errors == 0);
 }
 
+// The fox hunt's fixed gain cut in FM (fd6818_rx_atten): the table entry at or below the cut asked for, measured from
+// the variant's FM 0x13 word; written in FM receive only, again after each tune, and the FM word back at 0
+static void test_rx_cut(void)
+{
+	uint8_t idx;
+	// From full gain: 10 dB asked, the -12 dB entry (0x37E) is the first at or below it
+	CHECK(fd6818_cut_pick(0x03FF, 10, &idx) == 12);
+	// From the default FM word (0x37E, -12 dB): 20 dB more lands on -32 dB, 20 dB off
+	CHECK(fd6818_cut_pick(0x037E, 20, &idx) == 20);
+	// Nothing asked: nothing off. Everything asked: the table's bottom (-93 dB), less the reference
+	CHECK(fd6818_cut_pick(0x037E, 0, &idx) == 0);
+	CHECK(fd6818_cut_pick(0x037E, 255, &idx) == 81 && idx == 0);
+	// A word the table doesn't hold counts as full gain
+	CHECK(fd6818_cut_pick(0x03BE, 4, &idx) == 4);
+
+	fd6818_t dev;
+	reset_chip();
+	fd6818_attach(&dev, bus());
+	// Before a mode is set: remembered, not written
+	CHECK(fd6818_rx_atten(&dev, 20) == 20);
+	CHECK(find_last(FD6818_REG_GAIN) < 0);
+	// FM: the FM table writes its 0x13; the tune's fd6818_cut_apply writes the cut over it
+	fd6818_set_mode(&dev, FD6818_MODE_FM);
+	fd6818_cut_apply(&dev);
+	int i = find_last(FD6818_REG_GAIN);
+	CHECK(i >= 0 && chip.log[i].val == 0x00BF);
+	// A new cut writes at once
+	chip.n = 0;
+	CHECK(fd6818_rx_atten(&dev, 40) == 40);
+	i = find_last(FD6818_REG_GAIN);
+	CHECK(i >= 0 && chip.log[i].val == 0x001F);	// -52 dB
+	// 0: the FM word back, and a tune writes nothing more
+	chip.n = 0;
+	CHECK(fd6818_rx_atten(&dev, 0) == 0);
+	i = find_last(FD6818_REG_GAIN);
+	CHECK(i >= 0 && chip.log[i].val == 0x037E);
+	chip.n = 0;
+	fd6818_cut_apply(&dev);
+	CHECK(chip.n == 0);
+	// DMR: kept, not written; AM keeps its own gain
+	CHECK(fd6818_rx_atten(&dev, 20) == 20);
+	fd6818_set_mode(&dev, FD6818_MODE_DMR);
+	chip.n = 0;
+	fd6818_cut_apply(&dev);
+	CHECK(chip.n == 0);
+	fd6818_set_mode(&dev, FD6818_MODE_FM);
+	fd6818_set_am(&dev, true);
+	chip.n = 0;
+	fd6818_cut_apply(&dev);
+	CHECK(chip.n == 0);
+}
+
 int main(void)
 {
 	test_fm_tx();
@@ -828,6 +880,7 @@ int main(void)
 	test_am();
 	test_am_agc();
 	test_am_noise();
+	test_rx_cut();
 	if (failures) {
 		printf("fd6818Test: %d failures\n", failures);
 		return 1;

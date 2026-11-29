@@ -100,6 +100,12 @@ typedef struct {
 	// receiver's readings tells a carrier from an empty channel in AM, with its own scale and receiver gain taken into
 	// account. False: out of band or the board can't. NULL = no AM on this radio
 	bool (*rx_am)(uint32_t hz, radio_bw_t bw);
+	// Optional (CONFIG_FOX_HUNT): take db of gain off the FM receiver, as an attenuator for a fox hunt close in. The
+	// board takes the nearest cut at or below db its receiver has and returns the dB it took off (0: none). The cut
+	// holds across rx() tunes and set_mode() until the next call; 0 ends it. FM receive only: DMR and AM keep their
+	// own gain. status() keeps reporting the RSSI as read at the reduced gain: the core adds the cut back. NULL: the
+	// receiver's gain is fixed (the hunt tunes off the fox's frequency instead)
+	uint8_t (*rx_atten)(uint8_t db);
 	// Optional: the microphone gain of FM and DMR transmissions, db relative to the board's own levels (the Mic gain
 	// setting, -10..+10; core/radio/mic_gain.h). The board only stores it and applies it at the next transmission
 	// start, so any task may call it. NULL = no gain in the board's audio path: DMR then scales the samples before the
