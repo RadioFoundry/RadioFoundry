@@ -5,8 +5,9 @@
 //. Full resolution in 16 colors, as in hardware-dm32.md: the core's frame buffer
 // holds a palette index per pixel (37.5 KB) and each row goes out as RGB565.
 //
-// Which controller is fitted: a panel that answers ID 0xC505 to command 0xD3 is the register-style one (type 1); else
-// the panel record in program flash at 0x031FD000 gives the type ("lcd" and 0..3), else type 3.
+// Which controller is fitted: a panel that answers ID 0xC505 to command 0xD3 is the register-style one (type 1); a
+// panel that answers 0x1393 is the small 220x176 glass run with init set 0 (below); else the panel record in program
+// flash at 0x031FD000 gives the type ("lcd" and 0..3), else type 3.
 #include "gd88.h"
 #include "config.h"
 #include "pins.h"
@@ -22,6 +23,11 @@
 #define REG_PANEL_W		220u
 #define REG_PANEL_H		176u
 #define REG_PANEL_X		10u
+// The panel that answers ID 0x1393: a 220x176 glass like the register-style one, but command-style (init set 0). Its
+// glass starts at x 10, y 72 of the controller's frame memory (measured on a radio with the panel record "lcd0")
+#define SMALL_PANEL_ID		0x1393u
+#define SMALL_PANEL_X		10u
+#define SMALL_PANEL_Y		72u
 #define PANEL_RECORD		0x031FD000u
 // The record is four bytes, "lcd" and the type 0..3 (an ASCII digit is taken too)
 #define PANEL_DEFAULT		ILI9341_VARIANT_3
@@ -59,6 +65,10 @@ static uint8_t panel_variant(void)
 	if (panel_id == ILI9341_ID_REG) {
 		source = "read";
 		return ILI9341_VARIANT_REG;
+	}
+	if (panel_id == SMALL_PANEL_ID) {
+		source = "read";
+		return ILI9341_VARIANT_0;
 	}
 	const volatile uint8_t *r = (const volatile uint8_t *)PANEL_RECORD;
 	if (r[0] != 'l' || r[1] != 'c' || r[2] != 'd') {
@@ -111,6 +121,11 @@ static void init(void)
 		panel.width = gd88_display.width = REG_PANEL_W;
 		panel.height = gd88_display.height = REG_PANEL_H;
 		panel.x_off = REG_PANEL_X;
+	} else if (panel.variant == ILI9341_VARIANT_0) {
+		panel.width = gd88_display.width = REG_PANEL_W;
+		panel.height = gd88_display.height = REG_PANEL_H;
+		panel.x_off = SMALL_PANEL_X;
+		panel.y_off = SMALL_PANEL_Y;
 	}
 	hrc_pin_out(PIN_KEY_LIGHT, false);
 	ili9341_init(&panel);
