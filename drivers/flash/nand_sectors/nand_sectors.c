@@ -38,7 +38,7 @@
 #define F_DONE		0x10u	// the mount has scanned it
 #define F_FOREIGN	0x20u	// holds data the layer didn't write: never touched
 
-#define CHUNK		128u
+#define CHUNK		NAND_SECTORS_CHUNK
 #define ATTEMPTS	3u
 // Static wear leveling: after this many blocks opened, the block holding the oldest data is emptied into the stream,
 // so blocks full of data that never changes (a codeplug) take their turn too. Costs at most one block's copy per
@@ -165,7 +165,7 @@ static meta_state_t read_meta(nand_sectors_t *ns, uint32_t page, meta_t *m)
 // CRC-32 of a page's data as the chip reads it now
 static bool page_crc(nand_sectors_t *ns, uint32_t page, uint32_t *out)
 {
-	uint8_t c[CHUNK];
+	uint8_t *c = ns->chunk;
 	uint32_t crc = ~0u;
 	for (uint32_t col = 0; col < P; col += CHUNK) {
 		if (!ns->dev->read(ns->dev->ctx, page, (uint16_t)col, c, CHUNK)) {
@@ -238,7 +238,7 @@ static page_kind_t page_kind(nand_sectors_t *ns, uint32_t page)
 		return PAGE_OURS;
 	}
 	// The whole page, data and spare area, must be erased to count as blank
-	uint8_t c[CHUNK];
+	uint8_t *c = ns->chunk;
 	uint32_t end = P + ns->dev->spare_size;
 	for (uint32_t col = 0; col < end; col += CHUNK) {
 		uint32_t n = end - col < CHUNK ? end - col : CHUNK;
@@ -790,7 +790,7 @@ static bool half_crc(nand_sectors_t *ns, uint16_t e, uint32_t h, uint32_t lo, ui
 		*crc_out = m.dcrc;
 		return true;
 	}
-	uint8_t c[CHUNK];
+	uint8_t *c = ns->chunk;
 	uint32_t crc = ~0u;
 	for (uint32_t col = 0; col < P; col += CHUNK) {
 		if (is_data(e)) {
