@@ -294,9 +294,13 @@ def test_talkaround_key(radio):
             radio.press("split")
             radio.wait_for(lambda c: c.get("split") == split and as_int(c.get("rx_hz"), 0) == want_rx and
                            as_int(c.get("tx_hz"), 0) == want_tx, what=f"split={split}")
+        if size < 2:
+            return    # no other channel to change to: the cycle above is the whole test
         radio.press("split")
         radio.wait_for(lambda c: c.get("split") == "1", what="talkaround again")
-        radio.link.zone_pos((p + 1) % size if size > 1 else p)
+        q = (p + 1) % size
+        radio.link.zone_pos(q)
+        radio.wait_for(lambda c: as_int(c.get("zone_pos"), -1) == q, what=f"zone position {q}")
         radio.link.zone_pos(p)
         radio.wait_for(lambda c: c.get("split") == "0" and as_int(c.get("zone_pos"), -1) == p and
                        as_int(c.get("tx_hz"), 0) == tx, what="the channel's own frequencies after a channel change")

@@ -8441,6 +8441,7 @@ static void test_p25_trunk_tx(void)
 	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, false, 2);
 	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
 	chans[3].system = 0;
+	chans[3].tx_hz = TS_CC1 + TS_OFFSET;	// the record names the control channel's inbound too
 	memset(&stored_trunk, 0, sizeof stored_trunk);
 	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
 	stored_trunk.unit_id = 4321;
@@ -8465,6 +8466,11 @@ static void test_p25_trunk_tx(void)
 	// PTT before the system is found: no control channel
 	req(RREQ_ZONE_POS, 2);
 	CHECK(radio_p25_trunked() && radio_p25_trunk_tx() && (v->flags & RADIO_P25_TRUNK_TX));
+#if CONFIG_TALKAROUND
+	CHECK(!sm.view.split_ok);	// the system says where: no talkaround or reverse (radio-features.md 6.3)
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF);
+#endif
 	int keyed = hw.tx_calls;
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNK && v->twhy == RADIO_TRUNK_WHY_NO_CC);

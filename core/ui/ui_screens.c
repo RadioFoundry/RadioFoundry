@@ -391,8 +391,6 @@ static void gps_icon(int x, int y, const gps_glyph_t *g, uint8_t state, color_t 
 }
 #endif
 
-// A word after the mode, with a space either side, where the strip has room for it: measured, since a translation may
-// be longer than the English
 #if CONFIG_TALKAROUND
 // Repeat, talkaround (direct) or reverse, as the status strip and the key's toast show them
 const char *ui_split_word(uint8_t split)
@@ -403,6 +401,8 @@ const char *ui_split_word(uint8_t split)
 }
 #endif
 
+// A word after the mode, with a space either side, where the strip has room for it: measured, since a translation may
+// be longer than the English
 static bool strip_fits(const font_t *f, int lx, int rx, const char *word)
 {
 	return lx + gfx_text_width(f, word) + 2 * f->w <= rx;

@@ -526,8 +526,9 @@ static void set_temporary(radio_sm_t *sm)
 	sm->view.temporary = t != 0 || sm->view.split != RADIO_SPLIT_OFF;
 #if CONFIG_TALKAROUND
 	// A duplex channel of its own frequencies: not the VFO (its offset is its own setting) or a trunked channel (the
-	// system says where). A satellite pass ends when talkaround moves the frequencies
-	sm->view.split_ok = !sm->view.vfo && !sm->view.ch.rx_only && sm->base_tx_hz != 0 && sm->base_tx_hz != sm->base_rx_hz;
+	// system says where: DMR Tier III or P25). A satellite pass ends when talkaround moves the frequencies
+	sm->view.split_ok = !sm->view.vfo && !sm->view.ch.rx_only && !codeplug_kind_trunked(sm->view.ch.kind) &&
+			    sm->base_tx_hz != 0 && sm->base_tx_hz != sm->base_rx_hz;
 #if CONFIG_DMR_TRUNK
 	sm->view.split_ok = sm->view.split_ok && !sm->t3_tagged;
 #endif
@@ -613,6 +614,12 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 	}
 	if (!sm->view.vfo) {	// the VFO keeps its own settings
 		channel_t *ch = &sm->view.ch;
+#if CONFIG_TALKAROUND
+		if (k->split != RADIO_SPLIT_OFF) {	// the same channel: allowed as it was. Before the tones: a tone
+			sm->view.split = k->split;	// chosen for now under the split stays
+			split_apply(sm);
+		}
+#endif
 		ch->bw = k->bw;
 		ch->mode = k->mode;
 		ch->color_code = k->color_code;
@@ -620,12 +627,6 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 		ch->rx_tone = k->rx_tone;
 		ch->tx_tone = k->tx_tone;
 		sm->temp_ts = k->temp_ts;
-#if CONFIG_TALKAROUND
-		if (k->split != RADIO_SPLIT_OFF) {	// the same channel: allowed as it was
-			sm->view.split = k->split;
-			split_apply(sm);
-		}
-#endif
 	}
 	set_temporary(sm);
 #if CONFIG_DMR
@@ -8748,7 +8749,8 @@ static void tone_burst(radio_sm_t *sm, bool on, uint32_t max_ms, uint32_t now_ms
 static void channel_burst(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (!sm->view.ch.tone_burst || sm->view.vfo || sm->view.ch.mode != RADIO_MODE_FM || sm->hotspot || sm->host_audio ||
-	    board.radio->tx_tone == NULL || sm->view.state != RS_TX || sm->view.tone_burst) {
+	    board.radio->tx_tone == NULL || sm->view.state != RS_TX || sm->view.tone_burst ||
+	    sm->view.split != RADIO_SPLIT_OFF) {	// talkaround and reverse: not to the repeater's input
 		return;
 	}
 	tone_burst(sm, true, 0, now_ms);

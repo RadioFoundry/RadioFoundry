@@ -2222,6 +2222,30 @@ static void test_dual_watch(void)
 	dual(home, other, 1);
 	dual(home, far, 1);
 	CHECK(wait_on(far, 2500) && sm.view.temp == 0);
+#if CONFIG_TALKAROUND
+	// Talkaround stays with its channel over the hops, and so does a tone chosen for now under it (radio-features.md
+	// 6.3)
+	chans[8].tx_hz = 440900000;
+	dual(home, other, 1);
+	dual(home, far, 1);
+	CHECK(wait_on(far, 2500) && sm.view.split_ok);
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	subtone_t t885 = { TONE_CTCSS, 885 };
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t885));
+	CHECK(on_ref(far) && sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.ch.tx_tone.value == 885);
+	dual(home, far, 1);
+	for (int i = 0; i < 2; i++) {
+		CHECK(wait_on(home, 2500) && sm.view.split == RADIO_SPLIT_OFF);
+		CHECK(wait_on(far, 2500) && sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.ch.tx_hz == 445900000);
+		CHECK(sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 885);
+	}
+	dual_stop();
+	req(RREQ_CLEAR_TEMP, 0);
+	chans[8].tx_hz = chans[8].rx_hz;
+	dual(home, other, 1);
+	dual(home, far, 1);
+	CHECK(wait_on(far, 2500) && sm.view.temp == 0 && !sm.view.temporary);
+#endif
 	// A talk target for now on the DMR channel, chosen while the receiver is on the other: set there, kept over hops
 	dual(dmr, home, 0);
 	CHECK(wait_on(home, 2500));
@@ -3283,6 +3307,30 @@ static void test_channel_burst(void)
 	CHECK(sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ);
 	req(RREQ_PTT, 0);
 	run(300);
+#if CONFIG_TALKAROUND
+	// Talkaround and reverse leave the repeater: no access burst (radio-features.md 6.3)
+	chans[1].tx_hz = 147120000;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	CHECK(sm.view.split_ok);
+	for (uint8_t s = RADIO_SPLIT_TALKAROUND; s <= RADIO_SPLIT_REVERSE; s++) {
+		req(RREQ_SPLIT, s);
+		CHECK(sm.view.split == s);
+		req(RREQ_PTT, 1);
+		run(50);
+		CHECK(sm.view.state == RS_TX && !sm.view.tone_burst && hw.tone_hz == 0);
+		req(RREQ_PTT, 0);
+		run(300);
+	}
+	req(RREQ_SPLIT, RADIO_SPLIT_OFF);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ);	// the repeater's own: the burst again
+	req(RREQ_PTT, 0);
+	run(300);
+	chans[1].tx_hz = chans[1].rx_hz;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+#endif
 
 	// The tone refused: the error beep warns that the repeater may not open, and the PTT's transmission goes on
 	hw.has_tx_tone = false;
