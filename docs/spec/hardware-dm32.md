@@ -1112,6 +1112,18 @@ where #545 reports AM audio distorted.
 
 ---
 
+#### Gain cut for the fox hunt
+
+The fox hunt's attenuator (`CONFIG_FOX_HUNT`, [radio-features.md](radio-features.md) 2.3) holds one word of the AM
+gain loop's 0x13 table in FM receive instead of the variant's FM word (`fd6818_rx_atten`, `fd6818_cut_pick` in the
+shared driver). Its dB are counted from the entry of the FM word the radio's set-up writes (the default set-up's 0x037E
+is -12 dB in the table, so a 20 dB cut writes the entry at or under -32 dB) and it reports the dB it took. `rx_tune` writes it again after each FM tune
+(`fd6818_cut_apply`); 0 gives the FM word back. DMR and AM keep their own gain.
+
+Untested: the table's dB come from the AM loop. Whether they hold in FM, and whether the RSSI (0x67) falls by them,
+the SDR bench measures first: a steady carrier, each step from 0 to 60 dB, `hunt.raw` and `hunt.atten_db` read over the
+debug link (`test_fox_hunt.py::test_fox_hunt_attenuator_level`, then a step-by-step table here).
+
 ### 8.8 Receiver power saving
 
 The radio's own battery save, in order. RadioFoundry uses it in FM receive (the core only sleeps there).

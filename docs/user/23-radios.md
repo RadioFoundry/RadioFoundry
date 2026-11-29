@@ -467,6 +467,8 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
 
 ### What the DM-32UV lacks
 
+- Fox hunt: the attenuator cuts the receiver's gain, but its steps aren't measured on this radio yet, so "Att 20 dB" may
+  take off more or less than 20 dB.
 - On the newer RF section (the diagnostics line ends in `rf B`), no air band AM receive yet: an AM channel plays as FM.
 - Split duplex repeater: each half passes on air with one radio (the transmit half's outbound with its CACH, a
   host-fed voice call, 5 minutes keyed within 60 Hz; the receive half's slot labels). As the receive half of a pair
@@ -684,6 +686,8 @@ The radio vibrates for messages, call alerts and emergencies (**Settings > Sound
 
 ### What the DM-1801 Pro lacks today
 
+- Fox hunt: the attenuator cuts the receiver's gain, but its steps aren't measured on this radio yet, so "Att 20 dB" may
+  take off more or less than 20 dB.
 - Split duplex repeater: each half passes on air with one radio (the transmit half's outbound with its CACH and a
   host-fed voice call, the receive half's slot labels). A real pair of radios hasn't been tested.
 - APRS receive is unchecked. APRS sending works on FM and over DMR.

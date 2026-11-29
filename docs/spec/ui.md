@@ -157,6 +157,8 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Offer preview | `zone_offer_preview` | Preview in Zone Share Received: the offered channels, "Not in band" dimmed |
 | Add to zone | `zone_offer_zone` | Import of a one-channel offer: the zone it goes in |
 | Roaming | `roaming` | Tools 8 (7 without diagnostics): roaming on for this zone, roam now, lock to this site ([dmr-roaming.md](dmr-roaming.md) 6.2) |
+| Fox Hunt | `hunt` | Tools > Fox hunt, the eleventh tool (no digit: Up from the first row; `CONFIG_FOX_HUNT`): the fox hunt (2.6) |
+| Hunt Options | `hunt-options` | CONTEXT (long OK without CONTEXT) on the fox hunt: Harmonic, Sound, Listen, Zero here, Reset peak; OK changes the row (2.6) |
 | Freq Trim | `freq-trim` | Settings > Advanced > Freq trim (radio-features.md 6.1): the trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at 440 MHz and at 144 MHz, in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
 (radio-features.md 6.1), so a counter or a hotspot shows each step without a reception dropped at every press. # flips the sign; on 0 it starts a negative entry (a radio without CONTEXT gets a minus by stepping below 0, and typed digits keep it). Digits type the size in tenths as a calculator does (4 5 = 4.5 ppm), keeping the sign; a digit past 10.0 is refused ("Up to 10.0 ppm"); BACK takes the last digit back and with none left drops the entry; OK sets it. OK with nothing typed leaves the page |
 | My Radio | `dmr-id` | Settings > My radio > DMR ID and name: the radio model above the rows DMR ID (`CONFIG_DMR`), Radio name, Boot 1 and Boot 2, from the codeplug. On DMR ID, digits type an ID as the channel editor's Own ID (2.1): the first digit replaces the shown one, a digit that would take it past `CODEPLUG_DMR_ID_MAX` (16776415) is refused, BACK takes the last digit back and with none typed leaves the ID as it was, OK writes it into the codeplug (with nothing typed, leaves it; 0 is refused: "IDs start at 1"). OK on a name row opens Text entry (2.1, `CONFIG_CHANNEL_EDIT`; without it "Typing: not in this build"); OK there writes the radio name (`codeplug_set_radio_name`) or the boot line (`codeplug_set_boot_text`) as a storage job (`ui_svc_name_set`), "Saved" |
@@ -401,6 +403,33 @@ characters (`tools/cjkfont.py`). It needs an advance width and row pitch of its 
 screen that draws words needs checking at the new pitch. The generated 16x16 face is cropped there and cannot be
 reused, so a board with such a panel keeps `CONFIG_LANG_ZH` unsupported until a face with a suitable license exists.
 
+### 2.6 Fox hunt
+
+With `CONFIG_FOX_HUNT`, Tools > Fox hunt (`hunt`, `ui_hunt.c`) starts the hunt on the channel in use, and leaving the
+page by any way ends it ([radio-features.md](radio-features.md) 2.3). Refused, the page says why ("Not an FM
+channel", "The radio is busy") and OK tries again.
+
+| Part | Shows |
+|---|---|
+| Level | dBm in large type with the attenuator's cut added back; zeroed, dB from the zero ("+6 dB"). "--" until the first reading after a retune |
+| Bar | the strength over the meter's 30 dB window (15 dB either side of the zero when zeroed), the peak a tick in the warning color, the middle marked when zeroed; the window's ends under it where there is room |
+| Trace | the last 30 s, newest at the right, scaled to the samples shown (10 dB at least), the zero dotted. Only where at least 12 px are left |
+| Status | Peak and the attenuator ("Att 20 dB", "Detune 10 kHz", "Att off"; the warning color while on); under them where there is room, the frequency heard ("H3 439.560" on a harmonic, in the warning color) and the sound, "Listen" before it while on |
+
+The trace, then the window's ends, then the second status line give way on a small panel: the 128x64 class keeps the
+level, the bar and both status lines. A longer translation of the attenuator is cut to the room the peak leaves.
+
+| Key | Does |
+|---|---|
+| Up / Down, the knob | the attenuator's step, clamped to the radio's last (a toast where the radio has no attenuator) |
+| Left / Right | the next / previous harmonic the radio can receive now (a toast when it has none) |
+| OK | zero at the level now (and the peak starts over), or back to the meter |
+| CONTEXT (`#`), long OK | the options (`hunt-options`), every action as a row, for a radio without the keys |
+| 1, 2, 0 | the sound, Listen, the peak |
+| QUICK (`*`) | quick settings, as everywhere |
+
+A toast says when the harmonic fell out of band and the hunt went back to the fox's frequency.
+
 ## 3. Key meanings
 
 The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
@@ -603,6 +632,7 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
 | `CONFIG_FONT_BIG` | n | on (needs `FONT_AA`), the 240 px class draws lists, labels, the status strip and hints in a 9x18 font instead of 8x16, and its small print in 8x16 instead of 6x12 |
 | `CONFIG_ZONE_EDIT` | = `CHANNEL_EDIT` | a zone's list only goes to its channels: no Add channel, Channel actions or Zone options (2.2). Needs `CONFIG_CHANNEL_EDIT` |
 | `CONFIG_CONTACT_EDIT` | = `CHANNEL_EDIT` and `DMR` | no contact editor (2.4): Contacts has no New contact row, Find has no Create contact row and Save as contact stays dimmed. Needs `CONFIG_CHANNEL_EDIT` and `CONFIG_DMR` |
+| `CONFIG_FOX_HUNT` | = FM and SIG_TONES | no Tools > Fox hunt (2.6); [radio-features.md](radio-features.md) 2.3 |
 | `CONFIG_GPS_SKY` | = GPS and APRS | Tools > Position is a page of text instead of the GPS screen (2.3) and the satellite sentences aren't read (about 5.2 KB, 176 B of RAM) |
 | `CONFIG_LANG_ES` | y | Spanish is listed dimmed in Settings > Display > Language (2.5); without any language the lookup and the fonts' Latin-1 glyphs are left out |
 | `CONFIG_UI_COLOR` | y (n on a board with a monochrome panel) | Settings > Display has no Theme, Highlight color or Filled status bar row and the screen keeps the dark theme's colors (about 600 B). For radios whose only screen is monochrome |

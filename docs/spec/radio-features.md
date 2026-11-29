@@ -173,6 +173,29 @@ so (the debug link's `dual.both`).
 `ui_svc_receivers()` is 2 on such a radio, and `ui_svc_dual_rx(pane)` reports each pane's own receiver while the
 second one has its channel: the dual watch screens then show a call on each pane at once.
 
+### 2.3 Fox hunt (CONFIG_FOX_HUNT)
+
+The receiver as a direction finder's meter, for finding a hidden transmitter (a fox). Tools > Fox hunt starts it on
+the channel in use and leaving the page ends it ([ui.md](ui.md) 2.6). The pure part (the meter, the sound, the steps
+and the harmonics) is `core/radio/radio_hunt.c`, host-tested in `huntTest`; the radio core runs it
+(`radio_req_hunt`, `RHUNT_*`). Nothing is stored: the settings and the channel stay as they are.
+
+| Rule | Detail |
+|---|---|
+| Channels | FM only: refused on DMR, P25, NXDN, the air band's AM and broadcast (`RHUNT_WHY_NOT_FM`), and while the radio transmits, runs a hotspot or the SFR role, or plays a host audio session (`RHUNT_WHY_BUSY`). Any of those starting, a scan, or the channel leaving FM stops it (`RHUNT_WHY_STOPPED`) |
+| Meter | Each poll's RSSI (every 25 ms) with the attenuator's cut added back, moved a quarter of the way each poll (about 100 ms to settle), whatever the squelch does. The peak holds until reset; zero takes the level now as the reference |
+| Window | The bar spans 30 dB that follow the signal: a level within 3 dB of an end moves the window to put it 6 dB inside. Zeroed, it spans 15 dB either side of the zero |
+| History | A level every 250 ms, the last 30 s (120 samples, int8 dBm), read with `radio_get_hunt_history`, outside the view every reader copies |
+| Attenuator | With `hal_radio_t.rx_atten`: steps of 10 dB up to 60 dB; the board takes the nearest cut its receiver has at or below the step and reports it; the cut holds across tunes and ends with the hunt; it is added back onto the reading. Without it the receiver detunes from the fox instead: 5, 10, 15 or 25 kHz, doubled on a 25 kHz channel. The detune is uncalibrated: the reading falls by what the filter's skirt gives |
+| Harmonics | Harmonic n (2 to 5) of the channel's receive frequency, offered only where `board_in_band(n × f, false)`: the receive-only ranges of 6.2 count only while RX past bands is on. The list is worked out again every poll: a harmonic that left the bands (the setting turned off) moves the hunt back to the fox's frequency and counts in `hunt_harm_drops`, and the UI says so. On a harmonic the receiver is wide, with no RX tone (deviation and sub-audio tones both scale with n), and a detune scales with n. The meter starts over on a retune |
+| Sound | Off, Ticks (1 kHz for 25 ms, every 1000 ms weak down to 60 ms strong), Pitch (120 ms every 160 ms, 400 Hz weak to 2 kHz strong), Ticks+pitch (the ticks' rate at the pitch). Played with `beep_play_custom` at the beep level. It follows the strength 0-100: where the level sits in the window, or around the zero. A stronger signal shortens the wait already running |
+| Listen | Off (the default): the receive audio is held off, so only the sound plays; a beep cuts FM receive audio on most radios anyway. On: the squelch and audio as usual, and the sound waits while the squelch is open, so it never covers the fox's ID |
+| PTT | Transmits on the channel's own frequency, as always; the hunt tunes back after |
+| Battery save | Off while the hunt runs |
+
+The debug link's `hunt` section and RADIO op 45 ([debuglink.md](debuglink.md)) drive and read it. Which radios cut
+their gain and which detune: [the feature matrix](../feature-matrix.md).
+
 ## 3. FM transmit extras
 
 ### 3.1 Busy channel lockout and TX inhibit
@@ -842,6 +865,9 @@ Host-tested (`radioFeaturesTest`): scan engine and glue (zone, skip flags, nuisa
 priority, dual watch with its wait and looks and the debug link's requests during it, VFO band scan, mixed FM / DMR, a DMR call already in progress with a direct mode carrier and a
 late entry at every superframe phase, PTT and retune behavior), battery levels and power off, beep
 patterns and mixing, vibration patterns and their timing through the radio core, TOT warning, BCL, inhibit, roger beep, burst, DTMF timing and refusals (`inputTest` for the key routing), VOX, battery save, DMR permit / call-end beeps.
+The fox hunt: its meter, sound and steps (`huntTest`), the radio core's part with both attenuators and RX past bands
+turned off on a harmonic (`radioCoreTest`), the page (`uiFlowTest`). Untested on the air; `test_fox_hunt.py` checks
+the controls and, with the bench's carrier, the attenuator.
 On the radio (`docs/testing/on-air-coverage.md`, HIL 2026-10-10): zone scan stopping for DMR calls, VFO scan, dual
 watch, the battery saver, the 1750 Hz burst and the roger beep on air; TX inhibit and the TOT warning on the radio's
 state; VOX only in silence (the `mic_level` hook is unverified); whether PCM beeps play in FM mode is still open
