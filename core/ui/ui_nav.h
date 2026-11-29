@@ -169,10 +169,11 @@ void ui_open_caller_actions(void);
 // A list row's number key ('1'..'9', '0')
 void item_num_set(ui_item_t *it, uint16_t n);
 
-#if CONFIG_DUAL_WATCH
 #if CONFIG_FOX_HUNT
 void ui_hunt_tick(const radio_view_t *v);	// each tick (ui_hunt.c): says when the hunt's harmonic fell out of band
 #endif
+
+#if CONFIG_DUAL_WATCH
 // Dual watch (ui_dual.c, docs/ux/dual-watch.md)
 void ui_dual_reset(void);			// at ui_app_init
 bool ui_dual_start(const ui_dual_ref_t *b);	// A = the channel on view, B = b; false with a toast when it can't
