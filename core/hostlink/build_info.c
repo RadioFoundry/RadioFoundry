@@ -134,9 +134,6 @@ static const char features[] =
 #if CONFIG_NET_HTTP
 	"NET_HTTP,"
 #endif
-#if CONFIG_NET_RADIO_UDP
-	"NET_RADIO_UDP,"
-#endif
 #if CONFIG_NET_RIGCTL
 	"NET_RIGCTL,"
 #endif

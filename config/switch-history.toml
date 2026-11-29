@@ -14,3 +14,6 @@
 
 [removed.NET_HTTP_GZIP]
 always = true
+
+[removed.NET_RADIO_UDP]
+into = "NET_WEBCTL"

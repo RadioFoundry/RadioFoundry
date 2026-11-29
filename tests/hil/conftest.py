@@ -148,6 +148,9 @@ def pytest_addoption(parser):
     g.addoption("--hil-record", default=None, metavar="FILE",
                 help="write the run's record (board, commits, each test's outcome and duration) here; default "
                      "build/hil/<board>-<firmware commit>.json when the run used the radio; none: no record")
+    g.addoption("--dmrip-relay", default=os.environ.get("RFOUNDRY_DMRIP_RELAY"), metavar="route|HOST[:PORT]",
+                help="test_debuglink_dmrip over the air: the IP gateway's way to the radio (route: this host's route "
+                     "to 12.0.0.0/8; HOST[:PORT]: a relay)")
     hil_config.add_options(g)
     bringup_plugin.add_options(parser)
 
