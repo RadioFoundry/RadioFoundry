@@ -5,7 +5,7 @@ op 45. The radio's FM VFO is tuned to --fm-mhz, no sub-audio tone.
 
 test_fox_hunt_controls (nothing transmits): the hunt starts on the FM VFO (hunt.on=1, hunt.why=0). Attenuator step 2:
 hunt.offset_khz above 0 and hunt.rx_hz the VFO's plus that. When the radio can receive a harmonic (hunt.harms past bit 1), the next one tunes
-hunt.rx_hz to that multiple of the VFO's frequency. The sound and Listen take each value. Off: hunt.on=0,
+hunt.rx_hz to that multiple of the VFO's frequency. The sound takes each value (off, listen, ticks). Off: hunt.on=0,
 hunt.why=1 (stopped) and the receiver back on the VFO's own frequency.
 
 test_fox_hunt_attenuator_level (rf, bench_service: the bench board's FM transmitter sends a carrier into the radio):
@@ -73,13 +73,9 @@ def test_fox_hunt_controls(fm_vfo):
                            sections=("hunt",), what="back on the fox's frequency")
         else:
             print(f"no harmonic of {vfo_hz} Hz in the radio's bands now: harmonics not checked")
-        for a in ("off", "ticks"):
+        for a in ("off", "listen", "ticks"):
             radio.link.hunt("audio", a)
             radio.wait_for(lambda v, a=a: v.get("hunt.audio") == a, 2.0, sections=("hunt",), what=f"sound {a}")
-        for on in (1, 0):
-            radio.link.hunt("listen", on)
-            radio.wait_for(lambda v, on=on: v.get("hunt.listen") == str(on), 2.0, sections=("hunt",),
-                           what=f"Listen {on}")
     finally:
         radio.link.hunt("off")
     v = radio.wait_for(lambda v: v.get("hunt.on") == "0", 2.0, sections=("hunt",), what="the hunt stopped")

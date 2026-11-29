@@ -2046,8 +2046,7 @@ static void hunt_view(void)
 	view.hunt_zeroed = sim_hunt.zeroed;
 	view.hunt_reading = sim_hunt.have;
 	view.hunt_strength = hunt_strength(&sim_hunt);
-	bool wide = view.ch.bw == RADIO_BW_25K;
-	view.hunt_offset_khz = (uint16_t)(hunt_offset_hz(view.hunt_step, wide) / 1000u);
+	view.hunt_offset_khz = (uint16_t)(hunt_offset_hz(view.hunt_step) / 1000u);
 	view.hunt_rx_hz = hunt_rx_hz(view.ch.rx_hz, view.hunt_harm, view.hunt_offset_khz * 1000u);
 	changed();
 }
@@ -2072,7 +2071,6 @@ bool ui_svc_hunt(uint8_t cmd, uint8_t value)
 		for (uint8_t i = 0; i < n; i++)
 			view.hunt_harms |= (uint8_t)(1u << h[i]);
 		view.hunt_audio = HUNT_AUDIO_TICKS;
-		view.hunt_listen = false;
 		hunt_view();
 		return true;
 	}
@@ -2106,7 +2104,6 @@ bool ui_svc_hunt(uint8_t cmd, uint8_t value)
 		break;
 	}
 	case RHUNT_AUDIO: view.hunt_audio = value < HUNT_AUDIO_COUNT ? value : HUNT_AUDIO_OFF; break;
-	case RHUNT_LISTEN: view.hunt_listen = value != 0; break;
 	case RHUNT_ZERO: hunt_zero(&sim_hunt, value != 0); break;
 	case RHUNT_PEAK: hunt_peak_reset(&sim_hunt); break;
 	default: break;
@@ -3207,7 +3204,6 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "huntstep") == 0) snprintf(got, sizeof got, "%u", view.hunt_step);
 	else if (strcmp(key, "huntharm") == 0) snprintf(got, sizeof got, "%u", view.hunt_harm);
 	else if (strcmp(key, "huntaudio") == 0) snprintf(got, sizeof got, "%u", view.hunt_audio);	// hunt_audio_t
-	else if (strcmp(key, "huntlisten") == 0) snprintf(got, sizeof got, "%u", view.hunt_listen);
 	else if (strcmp(key, "huntzero") == 0) snprintf(got, sizeof got, "%u", view.hunt_zeroed);
 	else if (strcmp(key, "huntpeak") == 0) snprintf(got, sizeof got, "%d", view.hunt_peak);
 #endif

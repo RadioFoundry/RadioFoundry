@@ -1559,6 +1559,11 @@ msgctxt "HUNT_VALUE_TICKS"
 msgid "Ticks"
 msgstr "断续音"
 
+#: core/ui/ui_hunt.c core/ui/ui_menus.c
+msgctxt "PICKER_CHIP_LISTEN"
+msgid "Listen"
+msgstr "监听"
+
 #: core/ui/ui_hunt.c
 msgctxt "HUNT_STATUS_ATT_OFF"
 msgid "Att off"
@@ -1598,11 +1603,6 @@ msgstr "OK 开始  返回"
 msgctxt "HUNT_STATUS_PEAK"
 msgid "Peak "
 msgstr "峰值 "
-
-#: core/ui/ui_hunt.c core/ui/ui_menus.c
-msgctxt "PICKER_CHIP_LISTEN"
-msgid "Listen"
-msgstr "监听"
 
 #: core/ui/ui_hunt.c
 msgctxt "HUNT_HINT"

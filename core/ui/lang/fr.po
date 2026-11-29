@@ -1557,6 +1557,11 @@ msgctxt "HUNT_VALUE_TICKS"
 msgid "Ticks"
 msgstr "Tics"
 
+#: core/ui/ui_hunt.c core/ui/ui_menus.c
+msgctxt "PICKER_CHIP_LISTEN"
+msgid "Listen"
+msgstr "Écouter"
+
 #: core/ui/ui_hunt.c
 msgctxt "HUNT_STATUS_ATT_OFF"
 msgid "Att off"
@@ -1596,11 +1601,6 @@ msgstr "OK démarrer  Retour"
 msgctxt "HUNT_STATUS_PEAK"
 msgid "Peak "
 msgstr "Crête "
-
-#: core/ui/ui_hunt.c core/ui/ui_menus.c
-msgctxt "PICKER_CHIP_LISTEN"
-msgid "Listen"
-msgstr "Écouter"
 
 #: core/ui/ui_hunt.c
 msgctxt "HUNT_HINT"

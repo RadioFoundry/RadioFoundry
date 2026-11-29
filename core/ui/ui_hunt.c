@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Tools > Fox hunt (docs/spec/radio-features.md, "Fox hunt"; docs/spec/ui.md 2.3): the receiver as a direction finder's
-// meter. The page starts the hunt and leaving it ends it. It shows the strength large (dBm with the attenuator's cut
-// added back, or dB from the zero), a bar over a 30 dB window that follows the signal, the peak, the last 30 s as a
+// meter. The page starts the hunt and leaving it ends it. It shows the strength large (dBm, or dB from the zero), a bar over a 30 dB window that follows the signal, the peak, the last 30 s as a
 // trace, and the attenuator, harmonic and sound. Up / Down step the attenuator, Left / Right the harmonic, OK zeroes;
-// # (long OK without it) opens the options, where every other action is; on a keypad 1 changes the sound, 2 turns
-// Listen on and off, 0 resets the peak. * keeps its quick settings
+// # (long OK without it) opens the options, where every other action is; on a keypad 1 changes the sound (ticks, the
+// fox's own audio, silent), 0 resets the peak. * keeps its quick settings
 #include "config.h"
 #if CONFIG_FOX_HUNT
 #include <string.h>
@@ -14,7 +13,8 @@
 #include "i18n.h"
 #include "radio/radio_hunt.h"
 
-static const tr_id_t sound_names[HUNT_AUDIO_COUNT] = { TRN(HUNT_VALUE_SILENT, "Silent"), TRN(HUNT_VALUE_TICKS, "Ticks") };
+static const tr_id_t sound_names[HUNT_AUDIO_COUNT] = { TRN(HUNT_VALUE_SILENT, "Silent"), TRN(HUNT_VALUE_TICKS, "Ticks"),
+	TRN(PICKER_CHIP_LISTEN, "Listen") };
 static int8_t hist[HUNT_HIST_N];	// the trace's samples, read each draw (static: the UI task's stack is tight)
 static uint8_t drops_seen;		// the view's hunt_harm_drops when last looked at (ui_hunt_tick)
 
@@ -170,10 +170,6 @@ static void hunt_draw(void)
 		sb_harm(&b, v);
 		gfx_text(sf, 2, line2, buf, v->hunt_harm > 1 ? ui_col.warn : ui_col.dim);
 		sb_init(&b, buf2, sizeof buf2);
-		if (v->hunt_listen) {
-			sb_str(&b, TR(PICKER_CHIP_LISTEN, "Listen"));
-			sb_chr(&b, ' ');
-		}
 		sb_str(&b, tr(sound_names[v->hunt_audio < HUNT_AUDIO_COUNT ? v->hunt_audio : 0]));
 		gfx_text_fit(sf, buf2, w - 6 - gfx_text_width(sf, buf), buf, sizeof buf);
 		gfx_text(sf, w - 2 - gfx_text_width(sf, buf), line2, buf, ui_col.dim);
@@ -283,10 +279,6 @@ static bool hunt_key(const input_event_t *ev)
 		if (press)
 			sound_next(v);
 		return press;
-	case ACT_DIGIT_2:
-		if (press)
-			ui_svc_hunt(RHUNT_LISTEN, !v->hunt_listen);
-		return press;
 	case ACT_DIGIT_0:
 		if (press)
 			ui_svc_hunt(RHUNT_PEAK, 0);
@@ -322,14 +314,14 @@ const ui_scr_def_t ui_hunt_screen = {
 };
 
 // ---- The options (# or long OK): every action that isn't Up / Down or OK, for a radio without the keys for them ----
-enum { HO_HARM, HO_SOUND, HO_LISTEN, HO_ZERO, HO_PEAK, HO_COUNT };
+enum { HO_HARM, HO_SOUND, HO_ZERO, HO_PEAK, HO_COUNT };
 
 static uint16_t opt_count(void) { return HO_COUNT; }
 
 static void opt_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[HO_COUNT] = { TRN(HUNT_ROW_HARMONIC, "Harmonic"), TRN(SET_ROW_SOUND, "Sound"),
-		TRN(PICKER_CHIP_LISTEN, "Listen"), TRN(HUNT_ROW_ZERO, "Zero here"), TRN(HUNT_ROW_PEAK, "Reset peak") };
+		TRN(HUNT_ROW_ZERO, "Zero here"), TRN(HUNT_ROW_PEAK, "Reset peak") };
 	const radio_view_t *v = ui_view();
 	str_copy(it->label, sizeof it->label, tr(names[i]));
 	sbuf_t b;
@@ -341,7 +333,6 @@ static void opt_item(uint16_t i, ui_item_t *it)
 			it->flags |= UI_ITEM_DIM;
 		break;
 	case HO_SOUND: sb_str(&b, tr(sound_names[v->hunt_audio < HUNT_AUDIO_COUNT ? v->hunt_audio : 0])); break;
-	case HO_LISTEN: sb_str(&b, v->hunt_listen ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
 	case HO_ZERO: sb_str(&b, v->hunt_zeroed ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
 	default: break;
 	}
@@ -356,7 +347,6 @@ static void opt_select(uint16_t i, bool hold)
 	switch (i) {
 	case HO_HARM: harm_step(v, true); break;
 	case HO_SOUND: sound_next(v); break;
-	case HO_LISTEN: ui_svc_hunt(RHUNT_LISTEN, !v->hunt_listen); break;
 	case HO_ZERO: zero_toggle(v); break;
 	case HO_PEAK: ui_svc_hunt(RHUNT_PEAK, 0); break;
 	default: break;

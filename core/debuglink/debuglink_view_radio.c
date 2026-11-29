@@ -44,12 +44,12 @@ static const char *word(uint8_t v, const char *const *names, uint8_t n)
 
 // Fox hunt (radio-features.md, "Fox hunt"): whether a hunt runs and why it last stopped; while one runs, the meter
 // (dBm smoothed; raw as the last poll read it), the attenuator's step and offset, the harmonic and where the receiver
-// listens, the sound and Listen
+// listens, the sound
 void debuglink_view_hunt(const radio_view_t *v, dl_text_t *t)
 {
 	dl_text(t, "hunt.built=%u\n", CONFIG_FOX_HUNT);
 #if CONFIG_FOX_HUNT
-	static const char *const audio[] = { "off", "ticks" };
+	static const char *const audio[] = { "off", "ticks", "listen" };
 	dl_text(t, "hunt.on=%u\nhunt.why=%u\nhunt.harm_drops=%u\n", v->hunt, v->hunt_why, v->hunt_harm_drops);
 	if (!v->hunt) {
 		return;
@@ -58,8 +58,8 @@ void debuglink_view_hunt(const radio_view_t *v, dl_text_t *t)
 		"hunt.strength=%u\n", v->hunt_reading, v->hunt_level, v->hunt_raw, v->hunt_peak, v->hunt_lo, v->hunt_zeroed,
 		v->hunt_ref, v->hunt_strength);
 	dl_text(t, "hunt.step=%u\nhunt.offset_khz=%u\n", v->hunt_step, v->hunt_offset_khz);
-	dl_text(t, "hunt.harm=%u\nhunt.harms=0x%02x\nhunt.rx_hz=%u\nhunt.audio=%s\nhunt.listen=%u\n", v->hunt_harm,
-		v->hunt_harms, (unsigned)v->hunt_rx_hz, word(v->hunt_audio, audio, 2), v->hunt_listen);
+	dl_text(t, "hunt.harm=%u\nhunt.harms=0x%02x\nhunt.rx_hz=%u\nhunt.audio=%s\n", v->hunt_harm,
+		v->hunt_harms, (unsigned)v->hunt_rx_hz, word(v->hunt_audio, audio, 3));
 #else
 	(void)v;
 #endif

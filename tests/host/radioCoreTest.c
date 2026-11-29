@@ -6335,7 +6335,7 @@ static void test_rx_ext(void)
 
 #if CONFIG_FOX_HUNT
 // ---- Fox hunt (radio-features.md, "Fox hunt"): the meter, the off-frequency attenuator, the harmonics with RX past
-// bands off and on, the receive audio held off unless Listen, the sound, and the channel given back ----
+// bands off and on, the receive audio held off but in Listen, the sound, and the channel given back ----
 
 static void hunt_req(uint8_t cmd, uint8_t value)
 {
@@ -6366,7 +6366,7 @@ static void test_hunt(void)
 	hunt_req(RHUNT_ON, 0);
 	CHECK(sm.view.hunt && sm.view.hunt_why == RHUNT_WHY_NONE);
 	CHECK(sm.view.hunt_harms == ((1u << 1) | (1u << 3)) && sm.view.hunt_harm == 1 && hw.rx_hz == 146520000);
-	CHECK(sm.view.hunt_audio == HUNT_AUDIO_TICKS && !sm.view.hunt_listen);
+	CHECK(sm.view.hunt_audio == HUNT_AUDIO_TICKS);
 	// The meter reads with the squelch closed
 	hw.st.rssi_dbm = -90;
 	poll_for(500);
@@ -6395,9 +6395,9 @@ static void test_hunt(void)
 	}
 	// Off-frequency: the receiver moves, the channel doesn't
 	hunt_req(RHUNT_STEP, 2);
-	uint32_t off = hunt_offset_hz(2, sm.view.ch.bw == RADIO_BW_25K);
+	uint32_t off = hunt_offset_hz(2);
 	CHECK(sm.view.hunt_step == 2 && hw.rx_hz == 146520000 + off && sm.view.ch.rx_hz == 146520000);
-	CHECK(sm.view.hunt_offset_khz == off / 1000u);
+	CHECK(off == 2000u && sm.view.hunt_offset_khz == 2u);
 	hunt_req(RHUNT_STEP, 99);	// clamped to the last
 	CHECK(sm.view.hunt_step == HUNT_OFFSET_STEPS - 1u);
 	hunt_req(RHUNT_STEP, 0);
@@ -6414,7 +6414,7 @@ static void test_hunt(void)
 	CHECK(sm.view.hunt_harm == 1);
 	hunt_req(RHUNT_HARM, RHUNT_HARM_PREV);
 	CHECK(sm.view.hunt_harm == 3);
-	// The receive audio: held off with Listen off, even with the squelch open; the sound keeps ticking
+	// The receive audio: held off with the ticks, even with the squelch open; the ticks keep going
 	rx_signal(20, true);
 	hw.st.rssi_dbm = -60;
 	poll_for(200);
@@ -6422,8 +6422,8 @@ static void test_hunt(void)
 	uint32_t s0 = sounds();
 	poll_for(1000);
 	CHECK(sounds() > s0);
-	// Listen: the audio plays and the sound waits while the squelch is open
-	hunt_req(RHUNT_LISTEN, 1);
+	// Listen: the fox's own audio plays, and no ticks, squelch open or closed
+	hunt_req(RHUNT_AUDIO, HUNT_AUDIO_LISTEN);
 	poll_for(100);
 	CHECK(hw.audio);
 	s0 = sounds();
@@ -6432,7 +6432,7 @@ static void test_hunt(void)
 	rx_signal(120, true);
 	hw.st.rssi_dbm = -110;
 	poll_for(1000);
-	CHECK(sounds() > s0);
+	CHECK(sounds() == s0);
 	// Audio off: silent
 	hunt_req(RHUNT_AUDIO, HUNT_AUDIO_OFF);
 	poll_for(100);
@@ -6452,8 +6452,7 @@ static void test_hunt(void)
 	// A step past the last is the last; the reading is the receiver's own, nothing added
 	hunt_req(RHUNT_ON, 0);
 	hunt_req(RHUNT_STEP, 99);
-	CHECK(sm.view.hunt_step == HUNT_OFFSET_STEPS - 1u && hw.rx_hz == 146520000u + hunt_offset_hz(HUNT_OFFSET_STEPS - 1u,
-	      sm.view.ch.bw == RADIO_BW_25K));
+	CHECK(sm.view.hunt_step == HUNT_OFFSET_STEPS - 1u && hw.rx_hz == 146520000u + 10000u);
 	hw.st.rssi_dbm = -100;
 	poll_for(1000);
 	CHECK(sm.view.hunt_raw == -100 && sm.view.hunt_level == -100);

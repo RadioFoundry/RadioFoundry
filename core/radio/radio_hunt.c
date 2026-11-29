@@ -108,13 +108,12 @@ bool hunt_sound_due(hunt_t *h, uint8_t mode, uint8_t s, uint32_t now_ms, uint16_
 	return true;
 }
 
-uint32_t hunt_offset_hz(uint8_t step, bool wide)
+uint32_t hunt_offset_hz(uint8_t step)
 {
-	static const uint16_t khz[HUNT_OFFSET_STEPS] = { 0, 5, 10, 15, 25 };
 	if (step >= HUNT_OFFSET_STEPS) {
 		step = HUNT_OFFSET_STEPS - 1u;
 	}
-	return (uint32_t)khz[step] * 1000u * (wide ? 2u : 1u);
+	return (uint32_t)step * 1000u;
 }
 
 uint32_t hunt_rx_hz(uint32_t rx_hz, uint8_t n, uint32_t offset_hz)

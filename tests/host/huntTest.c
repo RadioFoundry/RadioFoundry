@@ -118,13 +118,14 @@ static void test_sound(void)
 	CHECK(hunt_sound_due(&h, HUNT_AUDIO_TICKS, 0, 6000, &hz, &ms));
 	// A jump in strength shortens the wait already running
 	CHECK(hunt_sound_due(&h, HUNT_AUDIO_TICKS, 100, 6060, &hz, &ms));
+	CHECK(!hunt_sound_due(&h, HUNT_AUDIO_LISTEN, 100, 20000, &hz, &ms));	// the fox's own audio: no ticks
 	CHECK(!hunt_sound_due(&h, HUNT_AUDIO_COUNT, 0, 20000, &hz, &ms));
 }
 
 static void test_steps(void)
 {
-	CHECK(hunt_offset_hz(0, false) == 0 && hunt_offset_hz(1, false) == 5000 && hunt_offset_hz(4, false) == 25000);
-	CHECK(hunt_offset_hz(4, true) == 50000 && hunt_offset_hz(99, false) == 25000);
+	CHECK(hunt_offset_hz(0) == 0 && hunt_offset_hz(1) == 1000 && hunt_offset_hz(HUNT_OFFSET_STEPS - 1) == 10000);
+	CHECK(hunt_offset_hz(99) == 10000);
 	CHECK(hunt_rx_hz(146520000, 1, 0) == 146520000 && hunt_rx_hz(146520000, 3, 0) == 439560000);
 	CHECK(hunt_rx_hz(146520000, 3, 10000) == 439590000 && hunt_rx_hz(146520000, 0, 0) == 146520000);
 	CHECK(hunt_rx_hz(3000000000u, 2, 0) == 0);

@@ -534,7 +534,6 @@ typedef struct {
 	uint8_t hunt_harms;	// bit n: harmonic n can be received now (board_in_band; bit 1 always)
 	uint8_t hunt_harm_drops;	// counts falls back to the fox's frequency (the UI says so on a change)
 	uint8_t hunt_audio;	// hunt_audio_t
-	bool hunt_listen;	// the fox's own audio plays (the sound pauses while the squelch is open)
 	uint32_t hunt_rx_hz;	// where the receiver listens now
 #endif
 	// DTMF (CONFIG_DTMF; radio-features.md 3.7)
@@ -800,8 +799,7 @@ enum {
 	RHUNT_ON,
 	RHUNT_STEP,		// the attenuator's step (clamped to this radio's last)
 	RHUNT_HARM,		// the harmonic: n, 0 the next the radio can receive, RHUNT_HARM_PREV the one before
-	RHUNT_AUDIO,		// hunt_audio_t
-	RHUNT_LISTEN,		// 1 on, 0 off
+	RHUNT_AUDIO,		// hunt_audio_t: off, ticks or the fox's own audio
 	RHUNT_ZERO,		// 1 zero at the level now, 0 back to the meter
 	RHUNT_PEAK,		// the peak from the level now
 };

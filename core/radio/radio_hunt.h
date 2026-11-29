@@ -16,11 +16,13 @@
 #define HUNT_SPAN_MARGIN_DB	6	// ... to put the signal this far inside it
 #define HUNT_ZERO_SPAN_DB	15	// zeroed: the strength runs from ref - this to ref + this
 #define HUNT_HARM_MAX		5u	// the highest harmonic offered
-#define HUNT_OFFSET_STEPS	5u	// the attenuator: none and four offsets off the fox's frequency (hunt_offset_hz)
+#define HUNT_OFFSET_STEPS	11u	// the attenuator: 0 to 10 kHz off the fox's frequency, 1 kHz a step
 #define HUNT_TICK_MS		25u	// one tick's tone
 #define HUNT_TICK_HZ		1000u	// its pitch
 
-typedef enum { HUNT_AUDIO_OFF, HUNT_AUDIO_TICKS, HUNT_AUDIO_COUNT } hunt_audio_t;
+// The sound: off, the ticks (the receive audio held off), or the fox's own audio through the squelch (no ticks: a beep
+// would cut it on most radios)
+typedef enum { HUNT_AUDIO_OFF, HUNT_AUDIO_TICKS, HUNT_AUDIO_LISTEN, HUNT_AUDIO_COUNT } hunt_audio_t;
 
 typedef struct {
 	int32_t avg_q4;		// the smoothed strength, dBm x 16
@@ -52,8 +54,8 @@ uint32_t hunt_tick_period_ms(uint8_t s);
 // Whether a tick starts now in mode (hunt_audio_t) at strength s: its pitch and length. Off: never
 bool hunt_sound_due(hunt_t *h, uint8_t mode, uint8_t s, uint32_t now_ms, uint16_t *hz, uint16_t *ms);
 
-// The attenuator's step: its offset off the fox's frequency (doubled on a wide channel)
-uint32_t hunt_offset_hz(uint8_t step, bool wide);
+// The attenuator's step: its offset off the fox's frequency (1 kHz a step, the last past it clamped)
+uint32_t hunt_offset_hz(uint8_t step);
 
 // The harmonics the radio can receive now, 1 (the fox's own frequency) first, then 2..HUNT_HARM_MAX where
 // rx_ok(n x rx_hz) (board_in_band, so the receive-only extension counts only while it is on); the count

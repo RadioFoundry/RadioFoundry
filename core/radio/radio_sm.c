@@ -814,7 +814,7 @@ static void outputs(radio_sm_t *sm)
 	}
 #endif
 #if CONFIG_FOX_HUNT
-	if (sm->hunt_on && !sm->view.hunt_listen) {
+	if (sm->hunt_on && sm->view.hunt_audio != HUNT_AUDIO_LISTEN) {
 		spk = false;	// the hunt's sound only: a beep would cut the receive audio on most radios anyway
 	}
 #endif
@@ -986,7 +986,7 @@ static void hunt_tune(radio_sm_t *sm, uint32_t *hz, radio_bw_t *bw, const subton
 		sm->hunt_harm = 1;
 		sm->view.hunt_harm_drops++;
 	}
-	uint32_t off = hunt_offset_hz(sm->hunt_step, sm->view.ch.bw == RADIO_BW_25K);
+	uint32_t off = hunt_offset_hz(sm->hunt_step);
 	uint32_t at = hunt_rx_hz(sm->view.ch.rx_hz, sm->hunt_harm, off);
 	if (at == 0 || !hunt_rx_ok(at)) {
 		at = hunt_rx_hz(sm->view.ch.rx_hz, sm->hunt_harm, 0);
@@ -8816,7 +8816,7 @@ static void hunt_publish(radio_sm_t *sm)
 	v->hunt_reading = h->have;
 	v->hunt_strength = hunt_strength(h);
 	v->hunt_step = sm->hunt_step;
-	v->hunt_offset_khz = (uint16_t)(hunt_offset_hz(sm->hunt_step, v->ch.bw == RADIO_BW_25K) / 1000u);
+	v->hunt_offset_khz = (uint16_t)(hunt_offset_hz(sm->hunt_step) / 1000u);
 }
 
 static void hunt_stop(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
@@ -8861,7 +8861,6 @@ static void hunt_start(radio_sm_t *sm, uint32_t now_ms)
 	sm->hunt_harm = 1;
 	sm->view.hunt = true;
 	sm->view.hunt_audio = HUNT_AUDIO_TICKS;
-	sm->view.hunt_listen = false;
 	tune(sm, now_ms);	// awake (battery save), and the harmonics and where the receiver listens worked out
 	hunt_publish(sm);
 	changed(sm);
@@ -8922,9 +8921,6 @@ static void hunt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 	case RHUNT_AUDIO:
 		sm->view.hunt_audio = value < HUNT_AUDIO_COUNT ? value : HUNT_AUDIO_OFF;
 		break;
-	case RHUNT_LISTEN:
-		sm->view.hunt_listen = value != 0;
-		break;
 	case RHUNT_ZERO:
 		hunt_zero(&sm->hunt, value != 0);
 		break;
@@ -8940,7 +8936,7 @@ static void hunt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 
 // Each poll, with its reading: the hunt ends when another mode takes the radio, follows the harmonics the radio can
 // receive (RX past bands turned off: back to the fox's frequency), feeds the meter outside a transmission and sounds
-// the strength. With Listen the sound waits while the squelch is open, so it never cuts the fox's own audio
+// the strength (the ticks only: Listen plays the fox's own audio instead)
 static void hunt_poll(radio_sm_t *sm, int16_t rssi_dbm, uint32_t now_ms)
 {
 	if (!sm->hunt_on) {
@@ -8976,8 +8972,7 @@ static void hunt_poll(radio_sm_t *sm, int16_t rssi_dbm, uint32_t now_ms)
 		changed(sm);
 	}
 	uint16_t hz, ms;
-	if (!(sm->view.hunt_listen && sm->view.state == RS_RX) &&
-	    hunt_sound_due(&sm->hunt, sm->view.hunt_audio, sm->view.hunt_strength, now_ms, &hz, &ms)) {
+	if (hunt_sound_due(&sm->hunt, sm->view.hunt_audio, sm->view.hunt_strength, now_ms, &hz, &ms)) {
 		beep_seg_t seg = { .hz = hz, .ms = ms };
 		beep_play_custom(&seg, 1, beep_level_now(sm), beep_shared_now());
 	}
