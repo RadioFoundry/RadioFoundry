@@ -812,6 +812,55 @@ static void test_tick_rx_port_first(void)
 	CHECK(st.tr_miss_bad == 0);
 }
 
+// The board's split tick (the STM32 glue for a chip that reads the port): the port read alone at the elevated level, the rest of the tick after
+// it, by when the chip has overwritten the port. The tick's own read is skipped then, and only for that tick: a tick
+// with no read ahead of it (every third here) reads the port itself, never the bytes the last split read left
+static void test_tick_rx_port_split(void)
+{
+	tr_setup();
+	memcpy(rd[2], "\x00\x00\x00\x00\x00\x09\x98\x71\x5E", 9);
+	tr_report(0x08, 0x12);		// the header starts the decoder
+	drain();
+	int voice = 0, in_order = 0;
+	uint8_t want = 0;
+	for (int k = 0; k < 72; k++) {
+		burst((uint8_t)k, (k & 1) == 0);	// the call on even ticks; the other slot's: nothing that checks
+		t_us += 5000;
+		nx = 0;
+		bool split = k % 3 != 0;
+		if (split) {
+			hrc6000_dmr_isr_tick_port(&eng);
+			memset(voice_port, 0x5A, sizeof(voice_port));	// overwritten before the rest of the tick runs
+		}
+		hrc6000_dmr_isr_timeslot(&eng);
+		CHECK(!eng.tr_port_read);
+		t_us += 25000;
+		dmr_event_t ev;
+		dmr_burst_t b;
+		while (hrc6000_dmr_pop(&eng, &ev, &b)) {
+			if (ev.kind == DMR_EV_BURST_RX && b.kind == DMR_BURST_VOICE) {
+				voice++;
+				in_order += b.voice_index == want;
+				want = (uint8_t)((want + 1u) % 6u);
+			}
+		}
+	}
+	hrc6000_dmr_stats_t st;
+	hrc6000_dmr_stats(&eng, &st);
+	printf("  split tick: %d of 36 bursts, misses same %u bad %u\n", voice, (unsigned)st.tr_miss_same,
+	       (unsigned)st.tr_miss_bad);
+	CHECK(voice == 36);
+	CHECK(in_order == 36);
+	CHECK(st.tr_miss_bad == 0 && st.tr_miss_same == 0);
+
+	// A split read with the engine not running: nothing read, nothing left for the next tick
+	eng.running = false;
+	hrc6000_dmr_isr_tick_port(&eng);
+	CHECK(!eng.tr_port_ok);
+	hrc6000_dmr_isr_timeslot(&eng);
+	CHECK(!eng.tr_port_read);
+}
+
 // A call in a dropout, then the chip's late entry reports (one per superframe) with the voice back at the same time
 typedef struct {
 	bool terminator;	// the call ended by its terminator before the gap
@@ -1586,6 +1635,7 @@ int main(void)
 	test_tick_rx_stale_headers();
 	test_tick_rx_same_bursts();
 	test_tick_rx_port_first();
+	test_tick_rx_port_split();
 	test_tick_rx_resume();
 	test_tick_rx_stale_post_access();
 	test_repeater_slot();

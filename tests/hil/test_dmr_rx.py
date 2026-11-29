@@ -92,7 +92,8 @@ SENDER_SUPERFRAMES = 5
 
 
 def late_entry_bursts(late, superframes):
-    """Voice bursts a late entry can play: from the first voice A after the E burst that completes an embedded LC"""
+    """Voice bursts a late entry can play, counted from the E burst that completes its first embedded LC (B-E of one
+    superframe), as the soak counts them"""
     m = 0
     while 6 * m + 1 < late:
         m += 1

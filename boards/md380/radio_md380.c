@@ -599,14 +599,19 @@ static void dmr_tx_end(void);
 // With no reading (the scan restarting after an overrun), the last one; with none yet, a carrier: the engine then hunts
 // as on a busy channel
 #define CARRIER_NOISE	64u
+static bool busy_carrier(uint16_t raw)
+{
+	return (raw >> 4) < CARRIER_NOISE;
+}
+
 static bool dmr_carrier(void)
 {
-	static uint16_t last;	// raw / 16 of the last reading, 0 before the first
+	static uint16_t last;	// the last BUSY reading, 0 before the first
 	uint16_t raw;
 	if (md380_adc_peek(MD380_ADC_BUSY, &raw)) {
-		last = raw >> 4;
+		last = raw;
 	}
-	return last < CARRIER_NOISE;
+	return busy_carrier(last);
 }
 
 static const stm32_hrc_dmr_board_t dmr_board = {
@@ -1106,7 +1111,7 @@ static void status(radio_status_t *st)
 	uint32_t busy = md380_adc_raw(MD380_ADC_BUSY);
 	st->rssi_dbm = md380_rssi_dbm((uint16_t)rssi);
 	st->noise = (uint8_t)(busy >> 4);	// noise detector level, larger = more noise
-	st->carrier = (busy >> 4) < CARRIER_NOISE;	// as the DMR hunt reads it
+	st->carrier = busy_carrier((uint16_t)busy);	// as the DMR hunt reads it
 #if CONFIG_SUBTONE
 	st->tone_ok = md380_subtone_rx_match();	// true for a channel without an RX tone
 #else

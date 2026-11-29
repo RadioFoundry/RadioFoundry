@@ -1966,6 +1966,28 @@ static void test_rx_resumed_call(void)
 	dmr_call_get_stats(&st);
 	CHECK(st.rx_end_sync == 1 && st.rx_calls == 1 && st.rx_calls_resumed == 1);
 
+	// A call with voice whose sync the modem lost (its terminator missed: the stall check), then the same talker's
+	// next over with headers inside the resume window: a new call, with its own start. Only a loss before any voice
+	// is a restart at the call's start
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+	run_ms(60);
+	for (int i = 0; i < 6; i++) {
+		rx_voice((uint8_t)i, 1, 1, DMR_SYNC_MS, &frame, i == 5 ? lc : NULL, false);
+		run_ms(60);
+	}
+	uint32_t first_start = V()->call_start_ms;
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(300);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_sync == 1 && st.rx_calls == 2 && st.rx_calls_resumed == 0);
+	CHECK(V()->call_start_ms != first_start);
+
 	// A call that faded (its terminator lost), then the same talker's next over with headers inside the resume
 	// window: a new call, with its own start. Only a late entry resumes a faded call
 	setup(&c);

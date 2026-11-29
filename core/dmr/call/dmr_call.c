@@ -106,7 +106,9 @@ static struct {
 	uint32_t last_call_end_ms;
 	bool call_end_seen;
 	bool rx_cut;			// the last call end was a reception's, not our transmission's (one to resume)
-	bool rx_sync_cut;		// ... and the modem losing the channel ended it: the call may come back with headers
+	bool rx_sync_cut;		// ... and the modem losing the channel ended it before its voice: the call may come back
+					// with headers
+	bool rx_voice_heard;		// the call being heard has had voice (a cut after that is not at its start)
 	uint8_t term_lc[DMR_LC_BYTES];	// the LC of the last call a terminator ended, and when
 	uint32_t term_ms;
 	bool term_seen;
@@ -609,10 +611,10 @@ static void rx_end(uint32_t now)
 }
 
 // The call that faded or lost its sync a moment ago, back with its own LC: one call with a hole in it, not two (a
-// terminator did end it). By late entry after either end; by its headers only after the modem lost the channel (a
-// receiver restart at the call's start), as headers after a fade are the same talker's next over. A burst with no slot
-// number (ts 0) matches either slot, both ways: a receiver resynchronizing (reports out of step) numbers no slot. Only
-// the books: it plays as any call does
+// terminator did end it). By late entry after either end; by its headers only after the modem lost the channel before
+// any voice (a receiver restart at the call's start), as headers after a fade or a lost terminator are the same
+// talker's next over. A burst with no slot number (ts 0) matches either slot, both ways: a receiver resynchronizing
+// (reports out of step) numbers no slot. Only the books: it plays as any call does
 static bool rx_resuming(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, uint32_t now)
 {
 	return s.rx_cut && !elapsed(now, s.last_call_end_ms, s.call_end_seen, DMR_CALL_RESUME_MS) &&
@@ -646,6 +648,9 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 	memcpy(s.call_lc, lc, DMR_LC_BYTES);
 	s.call_ts = b->ts;
 	s.last_rx_ms = now;
+	if (!continuing) {
+		s.rx_voice_heard = false;
+	}
 	if (new_talker) {
 		dmr_ta_reset(&s.ta);
 		s.view.caller.gps_valid = false;
@@ -1246,9 +1251,11 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 #endif
 		if (s.rx == RXC_NONE) {
 			rx_late_entry(b, now, slot);
+			s.rx_voice_heard = s.rx != RXC_NONE;	// a late entry opens its call on voice
 			break;
 		}
 		s.last_rx_ms = now;
+		s.rx_voice_heard = true;
 		if (b->lc_valid)
 			rx_embedded(b, now);
 		TR_WHAT('o');
@@ -2038,11 +2045,15 @@ static void handle_event(const evq_item_t *it, uint32_t now)
 	case DMR_EV_SYNC_LOST:
 		if (!transmitting()) {
 			bool cut = s.rx != RXC_NONE;
+			bool at_start = cut && !s.rx_voice_heard;
 			if (cut)
 				stats.rx_end_sync++;
 			rx_end(now);
-			if (cut) {
-				s.rx_sync_cut = true;	// a second loss with no call open keeps the first one's (rx_end clears it)
+			if (at_start) {
+				// Lost before any voice: a receiver restart at the call's start, its headers may come back. A
+				// call lost later (its terminator missed) and the same talker's next over are two calls. A second
+				// loss with no call open keeps the first one's (rx_end clears it)
+				s.rx_sync_cut = true;
 			}
 		}
 		break;
