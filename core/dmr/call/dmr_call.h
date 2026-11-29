@@ -291,7 +291,7 @@ const dmr_call_view_t *dmr_call_view(void);
 // Diagnostics counters (the debug link's GET_DIAG / RESET_COUNTERS; wrap freely)
 typedef struct {
 	uint32_t rx_calls;		// calls heard on our slot (a new voice LC, header or late entry)
-	uint32_t rx_calls_resumed;	// faded calls that came back by late entry within DMR_CALL_RESUME_MS: not in rx_calls
+	uint32_t rx_calls_resumed;	// faded calls that came back within DMR_CALL_RESUME_MS: not in rx_calls
 	uint32_t rx_calls_played;	// ... of those, passed the filters and played
 	uint32_t rx_late_entries;	// ... of those, started from the embedded LC (no header seen)
 	uint32_t rx_voice_bursts;	// voice bursts handed to the sink (3 frames each)
