@@ -56,7 +56,10 @@ mkdir -p "$OUT"
 cleanup() {
 	[ "$KEEP" = 1 ] && return
 	local t
-	for t in ${TREES[@]+"${TREES[@]}"}; do git worktree remove --force "$t" 2> /dev/null || true; done
+	# a tree is clean unless a merge stopped in it (its build/ is ignored, its submodules uninitialized)
+	for t in ${TREES[@]+"${TREES[@]}"}; do
+		git worktree remove "$t" 2> /dev/null || git worktree remove --force "$t" 2> /dev/null || true
+	done
 }
 trap cleanup EXIT
 say() { echo "hil_batch: $*" >&2; }
@@ -87,7 +90,7 @@ done
 # tree DIR PR...: main plus the PRs, merged in order
 tree() {
 	local dir=$1 n; shift
-	git worktree add -q --detach "$dir" "$BASE"
+	tools/worktree.sh add "$dir" -q --detach "$BASE" > /dev/null
 	TREES+=("$dir")
 	for n in "$@"; do
 		if ! git -C "$dir" -c user.name=hil-batch -c user.email=hil-batch@localhost merge -q --no-ff --no-edit \
@@ -104,7 +107,8 @@ HEAD=$(git -C "$TREE" rev-parse HEAD)
 say "main ${BASE:0:8} + ${PRS[*]/#/#} = ${HEAD:0:8} in $TREE"
 
 # 2. the radios the change reaches
-REACHED=" $("$PY" tools/affected.py boards --base "$BASE" --head "$HEAD" | tr '\n' ' ') "
+# the merged tree's affected.py and board files: a PR may move a driver or add a board
+REACHED=" $(cd "$TREE" && "$PY" tools/affected.py boards --base "$BASE" --head "$HEAD" | tr '\n' ' ') "
 PICK=()
 for r in "${RADIOS[@]}"; do
 	case $REACHED in *" ${r%%=*} "*) PICK+=("$r") ;; esac
@@ -115,21 +119,13 @@ if [ ${#PICK[@]} -eq 0 ]; then
 fi
 say "radios: ${PICK[*]%%=*}"
 
-# submodules DIR: third_party for a tree, borrowing the objects of this checkout's copies (no download when they have
-# the commits)
-submodules() {
-	local dir=$1 _ p
-	[ -e "$dir/.hil-batch-submodules" ] && return 0
-	git -C "$dir" config -f .gitmodules --get-regexp '^submodule\..*\.path$' | while read -r _ p; do
-		if [ -e "$ROOT/$p/.git" ]; then git -C "$dir" submodule update -q --init --reference "$ROOT/$p" -- "$p"
-		else git -C "$dir" submodule update -q --init -- "$p"; fi
-	done
-	: > "$dir/.hil-batch-submodules"
-}
+# the trees leave their submodules uninitialized (tools/worktree.sh) and build against a full checkout's third_party/:
+# $RFOUNDRY_THIRD_PARTY, else this checkout's
+export RFOUNDRY_THIRD_PARTY=${RFOUNDRY_THIRD_PARTY:-$ROOT/third_party}
 # build DIR BOARD
 build() {
 	local cmd=(make -C "$1" -s -j"$JOBS" BOARD="$2" BUILD="$1/build/$2")
-	if [ "$RUN" = 1 ]; then submodules "$1" && "${cmd[@]}"; else show "${cmd[@]}"; fi
+	if [ "$RUN" = 1 ]; then "${cmd[@]}"; else show "${cmd[@]}"; fi
 }
 # hil DIR BOARD PORT RECORD PYTEST_ARGS...: flash DIR's build of BOARD and run pytest in DIR, under the radio's lock.
 # PYTEST_ARGS name the tests (tests/hil, or the failed tests' ids alone: with the directory too, pytest would run all of
@@ -172,7 +168,12 @@ for r in "${PICK[@]}"; do
 	[ "$port" = "$r" ] && port=""
 	rec=$OUT/$b.json
 	say "$b: build, flash, test (--affected main)"
-	build "$TREE" "$b"
+	if ! build "$TREE" "$b"; then	# recorded, and the other radios still run
+		echo "the combined tree does not build" > "$OUT/$b.result"
+		say "$b: $(cat "$OUT/$b.result")"
+		status=1
+		continue
+	fi
 	rc=0
 	hil "$TREE" "$b" "$port" "$rec" tests/hil --affected "$BASE" ${PYARGS[@]+"${PYARGS[@]}"} || rc=$?
 	if [ "$RUN" != 1 ]; then
@@ -196,7 +197,10 @@ for r in "${PICK[@]}"; do
 		dir=$OUT/pr$n
 		[ -d "$dir" ] || tree "$dir" "$n"
 		say "$b: the ${#FAILED[@]} failed tests on main + #$n"
-		build "$dir" "$b"
+		if ! build "$dir" "$b"; then
+			echo "#$n alone does not build" >> "$OUT/$b.culprit"
+			continue
+		fi
 		hil "$dir" "$b" "$port" "$OUT/$b-pr$n.json" "${FAILED[@]}" ${PYARGS[@]+"${PYARGS[@]}"} || true
 		alone=$(failed_of "$OUT/$b-pr$n.json" | tr '\n' ' ')
 		[ -z "$alone" ] || echo "#$n alone fails $alone" >> "$OUT/$b.culprit"

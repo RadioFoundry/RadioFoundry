@@ -6,12 +6,14 @@
 //   Beta     a newer pre-release (site.beta), picked with ?version=<beta>
 //   Nightly  the commit of the git tag `nightly` (site.nightly.sha), picked with ?version=nightly; the default of a
 //            radio with no release
+//   ?version=stable picks Stable by name, so an update can leave the radio's own Beta or Nightly
 // Any other version link (?version=main, a branch, a commit, an older tag) is a developer's link: built as asked,
 // never listed.
 
 import { defaultRef, releaseKey, updateFor, newer } from "./version.js";
 
 export const NIGHTLY = "nightly";
+export const STABLE = "stable";
 
 const nightlyOf = (site) => (site?.nightly && /^[0-9a-f]{40}$/.test(site.nightly.sha || "") ? site.nightly : null);
 
@@ -40,6 +42,11 @@ const nightlyTime = (n) => Math.floor((Date.parse(n?.date || "") || 0) / 1000);
 export function resolveChannel({ versionRef = null, site = {}, boardReleases = [], running = null } = {}) {
 	const nightly = nightlyOf(site), release = newestRelease(boardReleases);
 	const asNightly = (pinned) => ({ channel: "nightly", ref: nightly.sha, name: (nightly.date || "").slice(0, 10) || nightly.sha.slice(0, 7), pinned });
+	if (versionRef === STABLE) {
+		if (release) return { channel: "stable", ref: release.version, name: release.version, pinned: true };
+		versionRef = null;	// no release for this radio: the default, whatever the radio runs
+		running = null;
+	}
 	if (versionRef === NIGHTLY) return nightly ? asNightly(true) : { channel: "link", ref: "main", name: "main", pinned: true };
 	if (versionRef) {
 		if (site.beta && versionRef === site.beta) return { channel: "beta", ref: versionRef, name: versionRef, pinned: true };
@@ -59,14 +66,14 @@ export function resolveChannel({ versionRef = null, site = {}, boardReleases = [
 	return { channel: "dev", ref: dev, name: dev, pinned: false };
 }
 
-// The channels the page lists: [{channel, name, version}], the version link each sets ("" drops a link: the
-// default). Stable only for a board with a release (any release before a radio is picked); the list is empty when
+// The channels the page lists: [{channel, name, version}], the version link each sets (Stable's names it, so it also
+// wins over the channel an update would follow from the radio's build). Stable only for a board with a release (any release before a radio is picked); the list is empty when
 // there is nothing to choose
 export function channelChoices(site = {}, boardReleases = null) {
 	const nightly = nightlyOf(site);
 	const stable = boardReleases ? newestRelease(boardReleases)?.version : site.release;
 	const out = [];
-	if (stable) out.push({ channel: "stable", name: stable, version: "" });
+	if (stable) out.push({ channel: "stable", name: stable, version: STABLE });
 	if (stable && site.beta && releaseKey(site.beta)) out.push({ channel: "beta", name: site.beta, version: site.beta });
 	if (nightly) out.push({ channel: "nightly", name: (nightly.date || "").slice(0, 10) || nightly.sha.slice(0, 7), version: NIGHTLY });
 	return out.length > 1 ? out : [];

@@ -667,7 +667,8 @@ def switch_history_problems(root, before=None):
     """config/switch-history.toml against config/features.mk: every switch that left FEATURES has an entry (a radio's
     build still names it, and web Update must know what it means now), no entry names a switch that is still there,
     and a renamed or into target is a switch (or itself in the history). before: the FEATURES lists to compare with;
-    by default the parent commit's and origin/main's, where git has them."""
+    by default the parent commit's and the merge base with origin/main's, where git has them (not origin/main's tip: a
+    branch behind main would read main's new switches as removed)."""
     import subprocess
     problems = []
     where = "config/switch-history.toml"
@@ -692,7 +693,12 @@ def switch_history_problems(root, before=None):
                 problems.append("%s: removed.%s %s = %r is not a switch" % (where, n, k, t))
     if before is None:
         before = []
-        for ref in ("HEAD^1", "origin/main"):
+        try:
+            mb = subprocess.run(["git", "-C", root, "merge-base", "HEAD", "origin/main"], capture_output=True,
+                                text=True, timeout=20).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            mb = ""
+        for ref in ("HEAD^1",) + ((mb,) if mb else ()):
             try:
                 r = subprocess.run(["git", "-C", root, "show", ref + ":config/features.mk"], capture_output=True,
                                    text=True, timeout=20)

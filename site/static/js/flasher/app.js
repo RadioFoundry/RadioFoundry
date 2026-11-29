@@ -230,6 +230,7 @@ function confirmVersion() {
 function versionBanner() {
 	if (!VERSION_REF) return null;
 	const ok = validRef(VERSION_REF), ch = ok ? channelNow() : null;
+	if (ch?.channel === "stable") return null;	// Stable picked by name: the channel choice says it
 	if (ch && (ch.channel === "beta" || ch.channel === "nightly"))
 		return h("div", { class: "notice info version-banner" },
 			h("p", {}, h("b", {}, channelLabel(ch) + "."), " ", t(`flash.channel.${ch.channel}_text`)),

@@ -832,13 +832,13 @@ The flasher offers three channels (`flasher/channel.js`). The site build names t
 
 | Channel | Build | Picked by |
 |---|---|---|
-| Stable | The radio's newest release (`releases.json`; before a radio is picked, `site.json` `release`) | The default |
+| Stable | The radio's newest release (`releases.json`; before a radio is picked, `site.json` `release`) | The default; `?version=stable` by name |
 | Beta | A pre-release newer than Stable (`site.json` `beta`) | `?version=<beta tag>` |
 | Nightly | The commit of the git tag `nightly` (`site.json` `nightly.sha`), which the nightly radio tests move when main passes them. The build service gets the full hash | `?version=nightly`; the default of a radio with no release |
 
 | Behavior | Detail |
 |---|---|
-| The choice | The first step of an install or an update lists the channels the site has, when there is more than one: "**Version** Stable v26.12 · Beta v27.1b1 · Nightly Nov 21, 2026". The one in use is marked, with a line on what it means (`flash.channel.*`). Picking one sets the version link without a reload. Stable drops the link |
+| The choice | The first step of an install or an update lists the channels the site has, when there is more than one: "**Version** Stable v26.12 · Beta v27.1b1 · Nightly Nov 21, 2026". The one in use is marked, with a line on what it means (`flash.channel.*`). Picking one sets the version link without a reload. Stable sets `?version=stable`, so an update can leave the radio's Beta or Nightly; the page shows no version banner for it |
 | Later steps | A Beta or Nightly link shows an information banner with the same line and "Install Latest Release Instead". There is no confirmation dialog: the channel was picked on the page |
 | An update | Without a link, an update stays on the radio's channel: a radio that runs a beta gets the site's beta when that is not older, a build that isn't a release and is newer than the radio's newest release (`git_time`) gets the nightly. Any other radio gets Stable |
 | No release | A radio with no release builds the nightly, with the pre-release notice. Without a nightly tag it builds `main`, and a preview builds its own branch (below) |

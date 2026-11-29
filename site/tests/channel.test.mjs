@@ -32,7 +32,7 @@ test("release, beta and nightly: the default is the radio's newest release", () 
 	assert.deepEqual(resolveChannel({ site: ALL, boardReleases: RELS }), { channel: "stable", ref: "v26.12", name: "v26.12", pinned: false });
 	assert.equal(resolveChannel({ site: ALL, boardReleases: [] }).channel, "nightly", "a radio without a release of its own");
 	assert.deepEqual(channelChoices(ALL, RELS).map((c) => [c.channel, c.name, c.version]),
-		[["stable", "v26.12", ""], ["beta", "v27.1b1", "v27.1b1"], ["nightly", "2026-11-21", "nightly"]]);
+		[["stable", "v26.12", "stable"], ["beta", "v27.1b1", "v27.1b1"], ["nightly", "2026-11-21", "nightly"]]);
 	assert.deepEqual(channelChoices(ALL).map((c) => c.channel), ["stable", "beta", "nightly"], "before a radio is picked: the site's release");
 	assert.deepEqual(channelChoices(ALL, []), [], "a radio without a release has only the nightly");
 });
@@ -58,6 +58,12 @@ test("an update stays on the radio's channel", () => {
 	assert.equal(at({ git: "abc", git_time: NIGHTLY_T - 3600 }).ref, SHA, "a build newer than the release gets the nightly");
 	assert.equal(at({ git: "abc", git_time: RELS[1].git_time - 10 }).ref, "v26.12", "an older developer build gets the release");
 	assert.equal(resolveChannel({ versionRef: "main", site: ALL, boardReleases: RELS, running: { git_time: NIGHTLY_T } }).ref, "main", "a link wins");
+	assert.deepEqual(resolveChannel({ versionRef: "stable", site: ALL, boardReleases: RELS, running: { release: "v26.12b2" } }),
+		{ channel: "stable", ref: "v26.12", name: "v26.12", pinned: true }, "Stable picked: a beta tester leaves Beta");
+	assert.equal(resolveChannel({ versionRef: "stable", site: ALL, boardReleases: RELS, running: { git: "abc", git_time: NIGHTLY_T - 3600 } }).ref,
+		"v26.12", "Stable picked: a build newer than the release leaves Nightly");
+	assert.equal(resolveChannel({ versionRef: "stable", site: ALL, boardReleases: [], running: { git_time: NIGHTLY_T } }).channel, "nightly",
+		"Stable picked for a radio with no release: the default");
 });
 
 test("a choice's link sets or drops ?version= and keeps the rest", () => {

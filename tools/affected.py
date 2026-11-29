@@ -176,7 +176,9 @@ def changed(root, base, head):
     cur = None
     # inside a hunk, "--- x" and "+++ x" are a removed "-- x" and an added "++ x", never a file's header
     in_hunk = False
-    for ln in git(root, "diff", "-U0", "--no-color", "--no-renames", "--ignore-submodules=all", *rng).splitlines():
+    # the a/ and b/ prefixes set here: a user's diff.noprefix or diff.mnemonicPrefix would change them
+    for ln in git(root, "diff", "-U0", "--no-color", "--no-renames", "--no-ext-diff", "--src-prefix=a/",
+                  "--dst-prefix=b/", "--ignore-submodules=all", *rng).splitlines():
         if ln.startswith("diff --git "):
             cur = None
             in_hunk = False
@@ -506,18 +508,25 @@ def plan(root, diff, only=None, scope="precise", base=None, head=None, warn=warn
     by how many files name them, then fm-minimal for DMR."""
     a = analyze(root, diff, only, scope, base, head, warn)
     cfg = a.boards
-    reps = {}
-    for b in sorted(cfg):
-        p = cfg[b]["platform"]
-        if p not in reps or len(cfg[b]["on"]) > len(cfg[reps[p]]["on"]):
-            reps[p] = b
-    rep_boards = sorted(reps.values())
+
+    def reps(sw=None):
+        """Each platform's board with the most switches on; with sw, among the boards that can turn sw off (have it
+        on and don't require it), so a representative with sw off doesn't drop the platform's no-sw build."""
+        out = {}
+        for b in sorted(cfg):
+            if sw is not None and (sw not in cfg[b]["on"] or sw in cfg[b]["required"]):
+                continue
+            p = cfg[b]["platform"]
+            if p not in out or len(cfg[b]["on"]) > len(cfg[out[p]]["on"]):
+                out[p] = b
+        return sorted(out.values())
+    rep_boards = reps()
     want = {}
     for b, sws in a.reach.items():
         for s, why in sws.items():
             want.setdefault((b, s), (0, why))
     for s, why in sorted(a.shared.items(), key=lambda kv: (-len(kv[1]), kv[0])):
-        for b in rep_boards:
+        for b in reps(s):
             want.setdefault((b, s), (1 + 1 / (1 + len(why)), why))
         if s == "DMR":
             for b in rep_boards:
@@ -670,7 +679,8 @@ def self_test():
         w("boards/a/board.mk", "PLATFORM := p1\nBOARD_DIRS := boards/a boards/fam drivers/rf/x \\\n\tdrivers/modem/m\n")
         # a driver only a board switch builds, as boards/md9600/config.mk adds its synthesizers, and the [ci] extra
         # that turns the switch off
-        w("boards/a/config.mk", "CONFIG_A_V2 ?= y\nBOARD_DIRS += $(if $(filter y,$(CONFIG_A_V2)),drivers/rf/v2)\n")
+        w("boards/a/config.mk", "-include boards/a/local.mk\nCONFIG_A_V2 ?= y\n"
+                                "BOARD_DIRS += $(if $(filter y,$(CONFIG_A_V2)),drivers/rf/v2)\n")
         w("boards/a/board.toml", '[ci]\nextra = [{ name = "no-v2", make = ["CONFIG_A_V2=n"] }]\n')
         w("boards/b/board.mk", "PLATFORM := p1\nBOARD_DIRS := boards/b boards/fam\n")
         w("boards/b/config.mk", "CONFIG_GPS ?= n\n")
@@ -709,7 +719,8 @@ def self_test():
         sh("git", "init", "-q")
         sh("git", "add", "-A")
         sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
-        w(".git/info/exclude", "boards/e/\n")      # the broken board below: there, but not part of the change
+        # the broken board below, and a local setting for board a: there, but not part of the change
+        w(".git/info/exclude", "boards/e/\nboards/a/local.mk\n")
         warned = []
 
         def edit(edits, extra=()):
@@ -788,6 +799,12 @@ def self_test():
             ("unguarded change, precise scope", names({"core/ui/storage.c": storage.replace("int z;", "int z2;")}),
              set()),
             ("Makefile-built file", names({"core/gps/gps.c": "int g2;\n"}), {("a", "no-GPS"), ("c", "no-GPS")}),
+            # p1's board with the most switches on (a) has DMR_SMS off: b, which has it on, builds it off instead
+            ("a shared switch the platform's fullest board has off",
+             names({"core/ui/menus.c": "#if CONFIG_FM\nint m1;\n#endif\n#if CONFIG_DMR\nint m2;\n#endif\n"
+                                       "#if CONFIG_DMR_SMS\nint m3b;\n#endif\n#if CONFIG_CHANNEL_EDIT\nint m4;\n"
+                                       "#endif\nint m5;\n"}, extra=[("boards/a/local.mk", "CONFIG_DMR_SMS ?= n\n")]),
+             {("b", "no-DMR_SMS"), ("c", "no-DMR_SMS")}),
             ("driver two boards list", names({"drivers/rf/x/x.c": "#if CONFIG_DMR_SMS\nint s2;\n#endif\n"}),
              {("a", "no-DMR_SMS"), ("c", "no-DMR_SMS")}),
             # BOARD_DIRS += $(if ...): the driver is a's, and a's own switch selects a's [ci] extra
