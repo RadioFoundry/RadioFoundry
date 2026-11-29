@@ -514,6 +514,15 @@ static void keyup_plan(uint32_t hz)
 }
 #endif
 
+// PTB14 (the mic route) for a digital transmission (DMR, M17, P25, NXDN: the DMR branch of tx()). The stock firmware
+// writes 0 ("Enter DMR TX", hardware-dm32.md 8.5), and with it this radio's vocoders got the mic about 24 dB under
+// what DMR measured on 19 Nov, on a standing offset. Another board with the same chips and switches found that 0 takes
+// the microphone off the codec ADC there, and keeps it high for DMR as for FM (hardware-dm1801pro.md 3.1). Trial: high,
+// which also leaves PTB14 where DMR receive has it (speaker_source), so key-up moves no switch. Revert with false
+#ifndef DIGITAL_TX_MIC_PATH
+#define DIGITAL_TX_MIC_PATH	true
+#endif
+
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 {
 	if (!board_in_band(hz, true) || rf_unlocked) {
@@ -541,7 +550,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		// 8.5 "Enter DMR TX": the PA select and drive wait for each burst's sequence. Between bursts the radio
 		// receives: the FD6818 in RX and the LNA on until the RF task switches to the first burst (burst_on). In TX
 		// here, the hotspot, which keys to listen, heard nothing until its first burst
-		hrc_pin_write(PIN_MIC_PATH, false);
+		hrc_pin_write(PIN_MIC_PATH, DIGITAL_TX_MIC_PATH);
 		lna(have_rx ? rx_hz : hz, true);
 		fd6818_set_bandwidth(&fd, fd.variant->bw_dmr);
 		fd6818_set_state(&fd, FD6818_STATE_RX);
