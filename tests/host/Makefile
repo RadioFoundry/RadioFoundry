@@ -294,6 +294,15 @@ m17VoiceTest m17VoiceTxTest: $(M17VOICE_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(C2FX_DIR)/include -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
 		-DCONFIG_M17_PACKET=0 $(M17VOICE_TEST_FLAGS) -o $@ $(M17VOICE_TEST_SRC) $(M17VOICE_TEST_GAIN) -lm
 
+# A beep while M17 voice owns the PCM stream: mixed in, and the stream stays M17's (core/radio/beep.c)
+TESTS   += m17VoiceBeepTest
+M17BEEP_TEST_SRC := m17VoiceBeepTest.c $(CORE)/m17/m17Voice.c $(CORE)/m17/m17_rx.c $(M17FEC) $(CORE)/radio/beep.c \
+                    $(CORE)/radio/mic_gain.c
+m17VoiceBeepTest: $(M17BEEP_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(CORE)/radio/beep.h $(CORE)/radio/mic_gain.h \
+                  $(ROOT)/drivers/audio/miclimit/miclimit.h $(C2FX_DIR)/include/c2fx.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(C2FX_DIR)/include -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
+		-DCONFIG_M17_PACKET=0 -DCONFIG_M17_STATIC_CODEC=1 -o $@ $(M17BEEP_TEST_SRC) -lm
+
 # The fixed-point kernels the signal code shares (core/dsp/fxp.h)
 TESTS   += fxpTest
 fxpTest: fxpTest.c $(CORE)/dsp/fxp.h
@@ -399,6 +408,7 @@ run: $(TESTS)
 	./p25VoiceTest
 	./m17VoiceTest
 	./m17VoiceTxTest
+	./m17VoiceBeepTest
 	./hrc6000AirTest
 	./radioKeysTest
 	./zoneShareTest
