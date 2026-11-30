@@ -131,7 +131,7 @@ void hrc7000_power_on_init(hrc7000_t *d, uint8_t tx_center, uint8_t mic_gain_db)
 	hrc7000_wr(d, C7_RF_MODE, RF_MODE_VALUE);
 	hrc7000_wr(d, C7_DEV_LIMITER, 0x0000FF00u);
 	hrc7000_wr(d, C7_SYS_SOFT_RSTN, 0x190);
-	hrc7000_wr(d, C7_DAC_CONTROL, 0x8000001Bu);
+	hrc7000_wr(d, C7_DAC_CONTROL, d->dac_control != 0u ? d->dac_control : HRC7000_DAC_CONTROL_DEF);
 	hrc7000_wr(d, C7_ADC_CONTROL, hrc7000_rd(d, C7_ADC_CONTROL) | 0x41C3u);
 	d->audio_ctl = C7_AUDIO_I2S_SLAVE;
 	hrc7000_wr(d, C7_AUDIO_CONTROL, d->audio_ctl);
