@@ -1584,10 +1584,17 @@ TESTS   += stm32f4ClockTest
 stm32f4ClockTest: stm32f4ClockTest.c $(ROOT)/platform/stm32f4/clock_math.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ stm32f4ClockTest.c
 
+# STM32F4 temperature sensor (platform/stm32f4/temp_math.h): the factory calibration and the typical-slope fallback
+TESTS   += stm32f4TempTest
+
+stm32f4TempTest: stm32f4TempTest.c $(ROOT)/platform/stm32f4/temp_math.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ stm32f4TempTest.c
+
 run: run-platform
-run-platform: stm32f4ClockTest bk4819Test at1141Test fd6818shTest superhetTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
+run-platform: stm32f4ClockTest stm32f4TempTest bk4819Test at1141Test fd6818shTest superhetTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
 		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000RfburstTest
 	./stm32f4ClockTest
+	./stm32f4TempTest
 	./bk4819Test
 	./at1141Test
 	./fd6818shTest

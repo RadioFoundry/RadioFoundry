@@ -189,7 +189,7 @@ const board_t board = {
 	.diag_reset = uvf_diag_reset,
 #endif
 #if CONFIG_DEBUGLINK
-	.view_line = stm32_clock_view_line,	// the clocks as the registers say (board.clock, board.sysclk_hz, ...)
+	.view_line = stm32_view_line,	// the clocks as the registers say (board.clock, ...), the temperature calibration
 #endif
 	.variant_mismatch = variant_mismatch,
 #if CONFIG_DMR

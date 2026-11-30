@@ -119,6 +119,9 @@ const board_t board = {
 	.diag_line = md380_diag_line,
 	.diag_reset = md380_diag_reset,
 #endif
+#if CONFIG_DEBUGLINK
+	.view_line = stm32_ts_view_line,	// the temperature calibration (board.mcu_temp_cal)
+#endif
 #if CONFIG_DMR
 	.dmr = &stm32_hrc_dmr,
 #if CONFIG_AIR

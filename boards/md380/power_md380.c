@@ -200,11 +200,17 @@ static void led(uint8_t which, bool on)
 	}
 }
 
-// Internal temperature in 0.1 C, coarse and uncalibrated (STM32F405 data sheet typical values: 0.76 V at 25 C, 2.5 mV per C)
+// Internal temperature in 0.1 C: the factory calibration, or the typical slope (0.76 V at 25 C, 2.5 mV per C) on a
+// part without one (platform/stm32f4/temp_math.h)
 int16_t md380_temperature_c10(void)
 {
-	int32_t raw = adc_read(CH_TEMP);
-	return (int16_t)(250 + (raw - 943) * 100 / 31);
+	return stm32_ts_read_c10(adc_read(CH_TEMP));
+}
+
+// The same for the core (hal_power_t.temp_c10), once the readings have settled
+static int16_t temp_c10(void)
+{
+	return settled() ? md380_temperature_c10() : HAL_TEMP_NONE;
 }
 
 // Mic level 0..100 for VOX (hal_power_t.mic_level): the raw reading on the 12-bit ADC's 72 dB log scale.
@@ -223,6 +229,7 @@ const hal_power_t md380_power = {
 	.switch_on = switch_on,
 	.led = led,
 	.mic_level = mic_level,
+	.temp_c10 = temp_c10,
 };
 
 uint16_t md380_adc_raw(uint8_t ch)

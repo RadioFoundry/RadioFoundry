@@ -41,7 +41,7 @@ bool stm32_clock_view_line(uint8_t i, char *buf, uint8_t len)
 	case 8:		// 0 with the PLL off
 		dl_fmt(buf, len, "pllq_hz=%u", (unsigned)c.pllq_hz);
 		return true;
-	case 9:
+	case 9:		// the last: STM32_CLOCK_VIEW_LINES (stm32_view_line puts the temperature keys after it)
 		dl_fmt(buf, len, "flash_ws=%u", (unsigned)c.flash_ws);
 		return true;
 	default:

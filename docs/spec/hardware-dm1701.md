@@ -1428,8 +1428,23 @@ reading over the ADC's 72 dB, from the shared scale in `drivers/audio/miclevel/m
 
 ### 11.4 Temperature
 
-Internal sensor: 943 counts at 25 C, 3.1 counts per C (datasheet nominal 0.76 V and 2.5 mV/C at
-3.3 V reference). Uncalibrated, coarse.
+Internal sensor on ADC1_IN16, sampled with the other channels (480 cycles, more than the 10 µs it needs). The
+STM32F405 stores two factory readings of it in system memory, taken at VDDA = 3.3 V (DS8626, temperature sensor
+calibration values):
+
+| Word | Address | Meaning |
+|---|---|---|
+| TS_CAL1 | 0x1FFF7A2C | sensor reading at 30 C |
+| TS_CAL2 | 0x1FFF7A2E | sensor reading at 110 C |
+| VREFINT_CAL | 0x1FFF7A2A | internal reference at 30 C (not used) |
+
+RadioFoundry reads the temperature linearly between the two points (`platform/stm32f4/temp_math.h`). The ADC's reference
+is VDDA, 3.3 V on this radio, as at calibration, so VREFINT isn't needed. A part whose words are missing or implausible
+(0xFFFF, 0, TS_CAL2 not above TS_CAL1, TS_CAL1 outside 0.6-0.95 V or a slope outside 1.5-5 mV/C: a clone, 14.1) falls
+back to the data sheet's typical slope: 943 counts at 25 C, 3.1 counts per C (0.76 V and 2.5 mV/C at 3.3 V), coarse.
+The debug link says which (`board.mcu_temp_cal=factory` or `typical`, `board.mcu_temp_cal_raw`) and gives the reading
+(`board.mcu_temp_c10`); the diagnostics page shows it in whole degrees. The sensor reads the die, which runs warmer than
+the case. The over-temperature monitor acts on it ([radio-features.md](radio-features.md) 5.8).
 
 
 ---
@@ -1655,7 +1670,7 @@ can't tell the two apart that way. The differences that matter here:
 | Difference | APM32F407 | Effect on RadioFoundry |
 |---|---|---|
 | NVIC priority bits | 3 (8 levels; Geehy datasheet V1.1, 4.3.1) | Each priority keeps its top 3 bits: 4 and 5, 6 and 7 share a level. The RTOS syscall level must be even, or the kernel's start-up check fails every boot ([gotchas.md](gotchas.md) 13.11) |
-| ADC and temperature calibration in system memory | missing (user reports) | none: nothing reads them |
+| ADC and temperature calibration in system memory | missing (user reports) | the temperature reading checks the words and falls back to the typical slope (11.4, `board.mcu_temp_cal=typical`) |
 | Internal flash programming | differs (user reports) | the application never writes internal flash; the vendor bootloader programs it |
 | ST-LINK | doesn't recognize the part (user reports) | debug probes only |
 

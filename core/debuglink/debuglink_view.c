@@ -561,6 +561,9 @@ static void board_section(dl_text_t *t)
 
 	dl_text_kv_str(t, "board.name", board.name);
 	dl_text(t, "board.variant_mismatch=%u\n", board_variant_mismatch() ? 1u : 0u);
+	if (board.power != NULL && board.power->temp_c10 != NULL) {
+		dl_text(t, "board.mcu_temp_c10=%d\n", board.power->temp_c10());	// -32768 until the first reading settles
+	}
 	for (uint8_t i = 0; board.view_line != NULL && i < 0xFFu && !t->full; i++) {
 		if (!board.view_line(i, line, sizeof(line))) {
 			break;
