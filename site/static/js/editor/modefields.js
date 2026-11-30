@@ -5,7 +5,8 @@
 //
 // Field types: "int" (min..max; blank: the field's blank value, or "any" (null) with any), "hex" (the same in hex),
 // "freq" (MHz to Hz; zero: blank is 0), "bool", "select" (options: [value, label or i18n key]), "list" (whole numbers
-// split on spaces or commas, at most count), "hexbytes" (bytes octets in hex, or blank), "text".
+// split on spaces or commas, at most count), "hexbytes" (bytes octets in hex, or blank; bytes may be a function of the
+// record), "text".
 // A select whose options(r) read other fields of the record (a key list from the channel's system) sets dynamic: the
 // form then rebuilds its list as those fields change, instead of keeping the one built when the form opened.
 
@@ -33,9 +34,9 @@ export function parseSpec(spec, raw, t, r = {}) {
 	}
 	case "hexbytes": {
 		// a key: exactly spec.bytes octets in hex (spaces, colons and dashes ignored), or none
-		const x = s.replace(/[\s:-]/g, "").toUpperCase();
+		const x = s.replace(/[\s:-]/g, "").toUpperCase(), n = lim(spec.bytes, r);
 		if (x === "") return { value: "" };
-		return new RegExp(`^[0-9A-F]{${2 * spec.bytes}}$`).test(x) ? { value: x } : { error: t("editor.err.hex_bytes", { n: spec.bytes }) };
+		return new RegExp(`^[0-9A-F]{${2 * n}}$`).test(x) ? { value: x } : { error: t("editor.err.hex_bytes", { n }) };
 	}
 	case "list": {
 		const xs = s.split(/[\s,;]+/).filter(Boolean).map(Number);
