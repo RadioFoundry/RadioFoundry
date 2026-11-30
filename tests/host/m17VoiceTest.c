@@ -13,6 +13,7 @@
 #include "m17/m17_rx.h"
 #if CONFIG_M17_STATIC_CODEC
 #include "audio/miclimit/miclimit.h"
+#include "m17/m17_engine.h"
 #include "radio/mic_gain.h"
 #endif
 
@@ -514,7 +515,8 @@ static void test_tx_queue(void *scratch, void *state, void *queues)
 	tx_block(100);
 	expect_pair(6, 7);
 	m17VoiceGetCounts(&counts);
-	CHECK(counts.tx_encoded == 7 && counts.tx_dropped == 1 && counts.tx_underruns == 3,
+	// The two underfills before the first pair are the priming (review 111 finding 8): one underrun, after it
+	CHECK(counts.tx_encoded == 7 && counts.tx_dropped == 1 && counts.tx_underruns == 1,
 	      "TX counters encoded=%u dropped=%u underfills=%u", counts.tx_encoded, counts.tx_dropped,
 	      counts.tx_underruns);
 	m17VoiceTxStop();
@@ -522,7 +524,7 @@ static void test_tx_queue(void *scratch, void *state, void *queues)
 	CHECK(!running && stops == 1, "TX stop did not quiesce the callback exactly once");
 	expect_underfill();
 	m17VoiceGetCounts(&counts);
-	CHECK(counts.tx_underruns == 3, "an inactive TX recorded a pair underfill");
+	CHECK(counts.tx_underruns == 1, "an inactive TX recorded a pair underfill");
 	m17VoiceEnd();
 }
 
@@ -739,6 +741,125 @@ static void test_tx_offset_keyup(void *scratch, void *state, void *queues)
 	mock_radio.mic_pcm_db = 0;
 }
 
+// A key-up's first stream frames are built before the first mic block: the priming, not underruns (review 111
+// finding 8). The first unfilled pair after a pair has been queued is one
+static void test_tx_priming(void *scratch, void *state, void *queues)
+{
+	m17_voice_counts_t c;
+
+	begin_at(scratch, state, queues);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not start");
+	expect_underfill();	// prime: no block yet
+	tx_block(100);
+	expect_underfill();	// one codec frame, no pair yet
+	m17VoiceGetCounts(&c);
+	CHECK(c.tx_underruns == 0, "the priming counted %u underruns", (unsigned)c.tx_underruns);
+	tx_block(100);
+	expect_pair(1, 2);
+	expect_underfill();
+	m17VoiceGetCounts(&c);
+	CHECK(c.tx_underruns == 1, "an underfill after the first pair counted %u", (unsigned)c.tx_underruns);
+	m17VoiceEnd();
+}
+
+// The engine's next frame as a stream frame: its number and its two codec frames' first bytes
+static void next_stream(m17_engine_t *e, uint16_t *fn, uint8_t *a, uint8_t *b)
+{
+	uint8_t frame[M17_FRAME_SYMS / 4], lich, chunk[5], pl[16];
+	m17_fec_work_t w;
+	int errs = -1;
+
+	CHECK(m17_engine_tx_read(e, frame, sizeof frame) == sizeof frame, "the engine had no frame");
+	CHECK(m17_stream_decode(frame + 2, &w, &lich, chunk, fn, pl, &errs) >= 0, "a stream frame did not decode");
+	*a = pl[0];
+	*b = pl[8];
+}
+
+// PTT release, in the radio's order (radio_m17.c m17_tx_stop): the voice path is released, then the engine is
+// stopped. The speech queued at release, and the encoder's delayed block, go out before the end of transmission:
+// the last of it carries the end bit (review 111 finding 6, report 109's scenario). Before, the queue and the delayed
+// block were dropped and the end frame was the zero-input frame 000009439ce42108 twice
+static void test_tx_release(void *scratch, void *state, void *queues)
+{
+	static const uint8_t silence_frame[8] = { 0x00, 0x00, 0x09, 0x43, 0x9c, 0xe4, 0x21, 0x08 };
+	m17_engine_cfg_t cfg = { .tx_kind = M17_TX_VOICE, .silence = silence_frame, .own = 1, .dst = 2 };
+	m17_engine_t e;
+	m17_voice_counts_t c;
+	uint8_t buf[2 * (M17_FRAME_SYMS / 4)], a, b;
+	uint16_t fn;
+
+	begin_at(scratch, state, queues);
+	m17_engine_init(&e, &cfg, hk, NULL);
+	CHECK(m17VoiceTxStart(&encoder) && m17_engine_tx_start(&e, 0, NULL, 0), "TX could not start");
+	CHECK(m17_engine_tx_read(&e, buf, sizeof buf) == sizeof buf, "preamble and link setup");
+	key_up(1000);					// blocks 1-3 (held silent: frames still flow)
+	next_stream(&e, &fn, &a, &b);
+	CHECK(fn == 0 && a == 1 && b == 2, "frame 0: %04x %u/%u", fn, a, b);
+	tx_block(1000);					// 4
+	tx_block(1000);					// 5: 3, 4, 5 queued
+	m17VoiceTxRelease();
+	m17_engine_tx_stop(&e);
+	next_stream(&e, &fn, &a, &b);
+	CHECK(fn == 1 && a == 3 && b == 4, "the frame after release: %04x %u/%u", fn, a, b);
+	tx_block(1000);					// the release block: the flush (6) makes 5, 6
+	m17VoicePoll();
+	CHECK(!running && stops == 1, "the drained voice path left the mic running");
+	next_stream(&e, &fn, &a, &b);
+	CHECK(fn == 0x8002 && a == 5 && b == 6, "the last frame: %04x %u/%u, not the speech queued at release", fn, a,
+	      b);
+	CHECK(m17_engine_tx_read(&e, buf, sizeof buf) == M17_FRAME_SYMS / 4 && buf[0] == 0x55 && buf[1] == 0x5D,
+	      "no end of transmission after the speech");
+	m17VoiceGetCounts(&c);
+	CHECK(c.tx_encoded == 6 && c.tx_dropped == 0 && c.tx_underruns == 0, "encoded %u dropped %u underruns %u",
+	      (unsigned)c.tx_encoded, (unsigned)c.tx_dropped, (unsigned)c.tx_underruns);
+	m17VoiceTxStop();				// the transmission's end (m17_tx_clear)
+	CHECK(stops == 1 && !m17VoiceStreaming() && m17VoiceBenchEnter(), "the end did not release the voice path");
+	m17VoiceBenchLeave();
+
+	// An even queue at release takes a pad block after the flush; a full one waits for the engine
+	begin_at(scratch, state, queues);
+	m17_engine_init(&e, &cfg, hk, NULL);
+	CHECK(m17VoiceTxStart(&encoder) && m17_engine_tx_start(&e, 0, NULL, 0), "TX could not restart");
+	CHECK(m17_engine_tx_read(&e, buf, sizeof buf) == sizeof buf, "preamble and link setup");
+	key_up(1000);					// 1-3
+	tx_block(1000);					// 4: the queue is full
+	m17VoiceTxRelease();
+	m17_engine_tx_stop(&e);
+	tx_block(1000);					// full: waits
+	next_stream(&e, &fn, &a, &b);
+	CHECK(fn == 0 && a == 1 && b == 2, "first after release: %04x %u/%u", fn, a, b);
+	tx_block(1000);					// the flush, 5
+	tx_block(1000);					// the pad, 6
+	tx_block(1000);					// drained: nothing more
+	next_stream(&e, &fn, &a, &b);
+	CHECK(fn == 1 && a == 3 && b == 4, "second after release: %04x %u/%u", fn, a, b);
+	next_stream(&e, &fn, &a, &b);
+	CHECK(fn == 0x8002 && a == 5 && b == 6, "the flush and the pad: %04x %u/%u", fn, a, b);
+	m17VoiceGetCounts(&c);
+	CHECK(c.tx_encoded == 6 && c.tx_dropped == 0, "encoded %u dropped %u", (unsigned)c.tx_encoded,
+	      (unsigned)c.tx_dropped);
+	m17VoiceEnd();
+
+	// Released before any mic block: nothing to flush, and the end goes out at once
+	begin_at(scratch, state, queues);
+	m17_engine_init(&e, &cfg, hk, NULL);
+	CHECK(m17VoiceTxStart(&encoder) && m17_engine_tx_start(&e, 0, NULL, 0), "TX could not restart");
+	CHECK(m17_engine_tx_read(&e, buf, sizeof buf) == sizeof buf, "preamble and link setup");
+	m17VoiceTxRelease();
+	m17_engine_tx_stop(&e);
+	tx_block(1000);
+	next_stream(&e, &fn, &a, &b);
+	CHECK(fn == 0x8000, "an empty release did not end at once: %04x", fn);
+	m17VoiceGetCounts(&c);
+	CHECK(c.tx_encoded == 0, "an empty release encoded %u blocks", (unsigned)c.tx_encoded);
+	// A key-up before that transmission's end starts afresh
+	CHECK(m17VoiceTxStart(&encoder), "a key-up after a release did not start");
+	tx_block(1000);
+	tx_block(1000);
+	expect_pair(1, 2);
+	m17VoiceEnd();
+}
+
 // The level figure on the off-air measure: the loudest 30 % of the 100 ms windows. Seven quiet windows and three
 // loud ones read as the loud ones
 static void test_tx_mic_level(void *scratch, void *state, void *queues)
@@ -787,6 +908,8 @@ int main(void)
 	test_tx_keyup_step(scratch, state, queues);
 	test_tx_offset_keyup(scratch, state, queues);
 	test_tx_mic_level(scratch, state, queues);
+	test_tx_priming(scratch, state, queues);
+	test_tx_release(scratch, state, queues);
 #else
 	CHECK(hk->tx_voice == NULL && !m17VoiceTxStart(state), "decoder-only voice exposed an encoder");
 #endif

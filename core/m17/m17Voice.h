@@ -90,6 +90,11 @@ bool m17VoiceTxStart(void *encoder);
 // Radio task, once the board has keyed (hal_radio_t.tx() returned): its mic route is set, so the mic goes live a few
 // blocks later. Until then the encoder gets silence (m17Voice.c, MICLIMIT_KEYUP_BLOCKS)
 void m17VoiceTxKeyed(void);
+// Radio task, at PTT release, before m17_engine_tx_stop: the mic stops, the encoder's delayed block is flushed and the
+// engine sends what is queued, then the end of transmission. The PCM stream stops at m17VoiceTxStop, or at
+// m17VoicePoll once the queue is drained
+void m17VoiceTxRelease(void);
+// Radio task: transmit voice ends now (transmission done, failure, abort, retune, session end). Queued frames are dropped
 void m17VoiceTxStop(void);
 // Whether the voice stream runs (its callback owns hal_audio_t). Radio task only
 bool m17VoiceStreaming(void);

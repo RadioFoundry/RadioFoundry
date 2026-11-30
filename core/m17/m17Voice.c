@@ -53,8 +53,16 @@ static m17_voice_mixer_t mixer;
 
 #if CONFIG_M17_STATIC_CODEC
 static c2fx_enc_t *tx_enc;	// published by the radio task after resetting the idle TX queue
-static uint8_t tx_head, tx_tail;	// audio producer, radio consumer
+static uint8_t tx_head, tx_tail;	// audio producer, modem-task consumer (the engine's tx_voice)
 static bool cb_tx_ready;		// reset with the PCM stream stopped
+// The first pair is queued: until then an unfilled pair is the priming (the first stream frames are built at key-up,
+// before any mic block), not an underrun
+static bool tx_paired;
+// PTT release (m17VoiceTxRelease, radio task): the callback stops taking the mic, flushes the encoder's delayed block
+// with one zero block and pads the queue to whole pairs with another, then sets tx_drained. The engine sends what is
+// queued before the end of transmission
+static bool tx_release, tx_drained;
+static bool cb_flushed;
 static miclimit_t cb_limit;
 // The mic's high-pass, before the gain and the encoder: Codec 2 has no input filter, so a DC offset or rumble in the
 // mic PCM takes its lowest LSPs and the limiter's headroom (docs/spec/m17.md 9.3). 120 Hz: under speech, over hum
@@ -218,14 +226,30 @@ static bool tx_voice(uint8_t c2[2][8], void *ctx)
 
 	if (q == NULL || LOAD(tx_enc) == NULL)
 		return false;
+	// Drained before the head is read: once the flush is in, the head is final and an unfilled pair is the end
+	bool drained = LOAD(tx_drained);
+
 	if ((uint8_t)(LOAD(tx_head) - t) < 2) {
-		count_add(&q->tx_underruns);
+		if (LOAD(tx_paired) && !drained)
+			count_add(&q->tx_underruns);
 		return false;
 	}
 	memcpy(c2[0], q->tx[t & TX_MASK], C2FX_BITS_BYTES);
 	memcpy(c2[1], q->tx[(t + 1u) & TX_MASK], C2FX_BITS_BYTES);
 	STORE(tx_tail, (uint8_t)(t + 2));
 	return true;
+}
+
+// After the engine's stop: whether another pair follows the next one. Until the flush is in, the release block's
+// speech is still to come
+static bool tx_voice_more(void *ctx)
+{
+	(void)ctx;
+	if (LOAD(qmem) == NULL || LOAD(tx_enc) == NULL || !LOAD(tx_release))
+		return false;
+	if (!LOAD(tx_drained))
+		return true;
+	return (uint8_t)(LOAD(tx_head) - LOAD(tx_tail)) > 2;
 }
 #endif
 
@@ -236,6 +260,7 @@ static const m17_engine_hooks_t hooks = {
 	.rx_voice_fec = rx_voice_fec,
 #if CONFIG_M17_STATIC_CODEC
 	.tx_voice = tx_voice,
+	.tx_voice_more = tx_voice_more,
 #endif
 };
 
@@ -305,6 +330,33 @@ static void mic_reset_stats(void)
 	STORE(cb_mic_peak, 0);
 }
 
+static void queued_one(uint8_t h)
+{
+	STORE(tx_head, (uint8_t)(h + 1));
+	if (((uint8_t)(h + 1) & 1u) == 0)
+		STORE(tx_paired, true);
+}
+
+// After PTT release: no more mic. One zero block brings out the encoder's delayed frame (c2fx.h), and one more makes
+// the queue whole pairs: the engine takes frames in pairs from 0, so the head's parity is the queue's. A full queue
+// waits for the engine to take a pair. One encode a block, as in transmit
+static void release_block(m17_voice_queue_t *q, c2fx_enc_t *enc, uint8_t h, bool full, int16_t *spk)
+{
+	silence(spk);
+	if (LOAD(tx_drained) || full)
+		return;
+	if (!cb_tx_ready || (cb_flushed && (h & 1u) == 0)) {
+		STORE(tx_drained, true);	// no block was encoded, or the queue is whole pairs
+		return;
+	}
+	c2fx_encode(enc, spk, q->tx[h & TX_MASK], scratch);
+	count_add(&q->tx_encoded);
+	queued_one(h);
+	if (cb_flushed || ((uint8_t)(h + 1) & 1u) == 0)
+		STORE(tx_drained, true);
+	cb_flushed = true;
+}
+
 static void tx_block(m17_voice_queue_t *q, c2fx_enc_t *enc, const int16_t *mic, int16_t *spk)
 {
 	uint16_t gain = radio_mic_pcm_q8();
@@ -316,6 +368,10 @@ static void tx_block(m17_voice_queue_t *q, c2fx_enc_t *enc, const int16_t *mic, 
 		int32_t mean = 0;
 		uint16_t peak = 0;
 
+		if (LOAD(tx_release)) {
+			release_block(q, enc, h, full, spk);
+			return;
+		}
 		if (!cb_tx_ready) {
 			c2fx_enc_init(enc);
 			miclimit_reset(&cb_limit, gain);
@@ -364,7 +420,7 @@ static void tx_block(m17_voice_queue_t *q, c2fx_enc_t *enc, const int16_t *mic, 
 		if (full)
 			count_add(&q->tx_dropped);
 		else
-			STORE(tx_head, (uint8_t)(h + 1));
+			queued_one(h);
 	}
 	silence(spk);
 }
@@ -476,8 +532,10 @@ void m17VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 		rx_block(spk);
 	// Beeps: this stream owns the PCM audio, so they are mixed in here, as on DMR and P25 (radio/beep.h)
 	m17_voice_mixer_t mix = LOAD(mixer);
-	cb_mixing = mix != NULL && mix(spk);
-	speaker(cb_voice_spk || cb_mixing);
+	bool mixing = mix != NULL && mix(spk);
+
+	STORE(cb_mixing, mixing);	// the radio task's poll leaves the stream up while a beep sounds
+	speaker(cb_voice_spk || mixing);
 }
 
 static void stream_start(void)
@@ -528,10 +586,28 @@ void m17VoiceBegin(void *sc, void *st, void *qu, const struct m17_rx *rx)
 	STORE(qmem, qu);
 }
 
+// A transmission holds the voice path, from TxStart to TxStop
+static bool tx_held(void)
+{
+#if CONFIG_M17_STATIC_CODEC
+	return LOAD(tx_enc) != NULL;
+#else
+	return false;
+#endif
+}
+
 void m17VoicePoll(void)
 {
-	if (!streaming && aud != NULL && aud->start != NULL && LOAD(qmem) != NULL &&
-	    LOAD(rx_head) != LOAD(rx_tail))
+	if (LOAD(qmem) == NULL)
+		return;
+#if CONFIG_M17_STATIC_CODEC
+	// Released and drained: nothing more for the mic or the encoder while the engine sends the rest
+	if (streaming && tx_held() && LOAD(tx_drained) && !LOAD(cb_mixing)) {
+		stream_stop();
+		return;
+	}
+#endif
+	if (!streaming && !tx_held() && aud != NULL && aud->start != NULL && LOAD(rx_head) != LOAD(rx_tail))
 		stream_start();
 }
 
@@ -560,11 +636,18 @@ bool m17VoiceTxStart(void *encoder)
 	if (encoder == NULL || (uintptr_t)encoder % _Alignof(c2fx_enc_t) != 0 ||
 	    LOAD(qmem) == NULL || aud == NULL || aud->start == NULL || aud->stop == NULL)
 		return false;
-	if (active != NULL)
-		return active == encoder;
+	if (active != NULL) {
+		if (!LOAD(tx_release))
+			return active == encoder;
+		m17VoiceTxStop();	// a key-up before the last one's end: that one is over
+	}
 	halt_rx();
 	tx_head = tx_tail = 0;
 	cb_tx_ready = false;
+	cb_flushed = false;
+	STORE(tx_paired, false);
+	STORE(tx_release, false);
+	STORE(tx_drained, false);
 	STORE(tx_keyed, false);
 	STORE(tx_enc, encoder);
 	if (!streaming)
@@ -586,6 +669,14 @@ void m17VoiceTxKeyed(void)
 #endif
 }
 
+void m17VoiceTxRelease(void)
+{
+#if CONFIG_M17_STATIC_CODEC
+	if (LOAD(tx_enc) != NULL)
+		STORE(tx_release, true);
+#endif
+}
+
 void m17VoiceTxStop(void)
 {
 #if CONFIG_M17_STATIC_CODEC
@@ -595,6 +686,8 @@ void m17VoiceTxStop(void)
 	// a block across this radio-task call, and stop prevents further callbacks.
 	stream_stop();
 	STORE(tx_enc, NULL);
+	STORE(tx_release, false);
+	STORE(tx_drained, false);
 	codec_release(CODEC_VOICE);
 #endif
 }

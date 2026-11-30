@@ -1154,11 +1154,13 @@ static void m17_tx_stop(void)
 	if (blk != NULL && blk->tx.cfg.tx_kind == M17_TX_PACKET)
 		return;	// a PTT release must not truncate a packet
 #endif
+#if CONFIG_M17_STATIC_CODEC
+	// Before the engine's stop: the speech already captured goes out ahead of the end (m17Voice.h). The voice path
+	// stops at the transmission's end (m17_tx_clear)
+	m17VoiceTxRelease();
+#endif
 	if (blk != NULL)
 		m17_engine_tx_stop(&blk->tx);
-#if CONFIG_M17_STATIC_CODEC
-	m17VoiceTxStop();
-#endif
 }
 
 static void m17_tx_abort(void)

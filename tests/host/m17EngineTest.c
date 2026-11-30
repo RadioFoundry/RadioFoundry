@@ -511,6 +511,48 @@ static void test_stream_order(void)
 		}
 }
 
+static int more_left;
+static bool voice_more(void *ctx)
+{
+	(void)ctx;
+	return more_left-- > 0;
+}
+
+// After stop, tx_voice_more keeps stream frames going without the end bit; the frame after its last true carries it.
+// A source that never says no ends after M17_TX_DRAIN_FRAMES (review 111 finding 6)
+static void test_stop_drain(void)
+{
+	m17_fec_work_t w;
+	m17_engine_t e;
+	uint8_t frame[48], nvoice = 0, lich, chunk[5], pl[16];
+	uint16_t fn;
+	int errs;
+
+	for (int never = 0; never < 2; never++) {
+		int frames = never ? M17_TX_DRAIN_FRAMES + 1 : 3;
+
+		engine_of(&e, M17_TX_VOICE, voice_seq);
+		e.hooks.tx_voice_more = voice_more;
+		nvoice = 0;
+		e.ctx = &nvoice;
+		more_left = never ? 1000 : 2;
+		CHECK(m17_engine_tx_start(&e, 0, NULL, 0), "stream tx starts");
+		CHECK(pull(&e, frame, 48) == 48 && pull(&e, frame, 48) == 48, "preamble and LSF");
+		CHECK(pull(&e, frame, 48) == 48, "frame 0");
+		m17_engine_tx_stop(&e);
+		for (int f = 1; f <= frames; f++) {
+			CHECK(pull(&e, frame, 48) == 48, "drain frame %d", f);
+			errs = m17_stream_decode(frame + 2, &w, &lich, chunk, &fn, pl, &errs);
+			uint16_t want = (uint16_t)(f | (f == frames ? 0x8000u : 0));
+
+			CHECK(errs >= 0 && fn == want && pl[0] == f, "never %d frame %d number %04X voice %u", never, f,
+			      fn, pl[0]);
+		}
+		CHECK(pull(&e, frame, 48) == 48 && frame[0] == 0x55 && frame[1] == 0x5D, "end marker after the drain");
+		CHECK(pull(&e, frame, 8) == 0, "nothing after the end marker");
+	}
+}
+
 static void test_bert_order(void)
 {
 	m17_engine_t e;
@@ -1303,6 +1345,7 @@ int main(void)
 	test_new_lsf_ends_call();
 	test_eot_while_locked();
 	test_stream_order();
+	test_stop_drain();
 	test_bert_order();
 	test_silence_fill();
 	test_packet_crc();

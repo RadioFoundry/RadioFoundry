@@ -244,8 +244,9 @@ static void test_voice_done_cleanup(void)
 	CHECK(radio_m17_air.tx_prepare());
 	CHECK(audio_starts == 2);
 	CHECK(radio_m17_air.tx_go());
+	// Release keeps the captured speech (review 111 finding 6): PCM stops at the transmission's end, once
 	radio_m17_air.tx_stop();
-	CHECK(audio_stops == 2);
+	CHECK(audio_stops == 1);
 	provider_done();
 	radio_m17_air.tx_clear();
 	CHECK(audio_stops == 2 && radio_m17_air.tx_state() == AIR_TX_IDLE);

@@ -288,8 +288,9 @@ TESTS   += m17VoiceTest m17VoiceTxTest
 M17VOICE_TEST_SRC := m17VoiceTest.c $(CORE)/m17/m17Voice.c $(CORE)/m17/m17_rx.c $(M17FEC)
 m17VoiceTest: M17VOICE_TEST_FLAGS = -DC2FX_NO_ENCODER
 m17VoiceTxTest: M17VOICE_TEST_FLAGS = -DCONFIG_M17_STATIC_CODEC=1
-m17VoiceTxTest: M17VOICE_TEST_GAIN = $(CORE)/radio/mic_gain.c
-m17VoiceTxTest: $(CORE)/radio/mic_gain.c $(CORE)/radio/mic_gain.h $(ROOT)/drivers/audio/miclimit/miclimit.h \
+m17VoiceTxTest: M17VOICE_TEST_GAIN = $(CORE)/radio/mic_gain.c $(CORE)/m17/m17_engine.c $(CORE)/m17/m17_air.c \
+                $(CORE)/m17/m17_bert.c
+m17VoiceTxTest: $(CORE)/radio/mic_gain.c $(CORE)/m17/m17_engine.c $(CORE)/radio/mic_gain.h $(ROOT)/drivers/audio/miclimit/miclimit.h \
                 $(CORE)/dsp/hpf1.h
 m17VoiceTest m17VoiceTxTest: $(M17VOICE_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(C2FX_DIR)/include/c2fx.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(C2FX_DIR)/include -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
