@@ -886,7 +886,7 @@ address is a multiple of the width. The request is `0xFE`, the operation u8 and 
 
 | Op | Name | Arguments | Reply after the status |
 |---|---|---|---|
-| 0 | READ | width u8, address u32, count u8 (1 to 64) | count values, width bytes each |
+| 0 | READ | width u8, address u32, count u8 (1 to 64) | count values, width bytes each. Outside READ_MEM's windows (3.10) armed only: such a read can fault or clear a flag |
 | 1 | WRITE | width u8, address u32, value u32 | the value read back u32. Armed only |
 | 2 | SET | the same | the value's bits set (read, or, write); the value read back. Armed only |
 | 3 | CLEAR | the same | the value's bits cleared; the value read back. Armed only |
@@ -899,7 +899,7 @@ writes, bit sets and clears and pin changes while the radio transmits, as for ch
 logged. A build without `CONFIG_DEBUG_MEM` answers unavailable (4). A pin is the platform's index; on the HR_C7000
 PTA0 to PTC31 are 0 to 95, and the action leaves the pad's function alone.
 
-- `rfoundry_debug.py mem read ADDR [N] [-w 1|2|4]`
+- `rfoundry_debug.py [--dangerous] mem read ADDR [N] [-w 1|2|4]` (`--dangerous` for an address outside READ_MEM's windows)
 - `rfoundry_debug.py --dangerous mem write|set|clear ADDR VALUE [-w 1|2|4]`
 - `rfoundry_debug.py pin PIN [in|low|high]` (PIN a number or `PTB9`); a change needs `--dangerous`
 
@@ -1134,8 +1134,9 @@ CPS session that never answered a request. This keeps a disturbed line from taki
 polling. CPS and MMDVM on the wire don't change, and a client that never asks is never held. The hold ends on
 release or after 60 s without a valid frame. A client hands the port to another protocol with on = 0 first.
 
-With watch seconds (5 or more; 0 or absent is off), the radio restarts if no valid frame comes for that long, and the
-crash record says why ([crash-log.md](crash-log.md) 1.1.2). On = 0, or a hold without a watch, stops it. A build
+With watch seconds (5 or more; 0 or absent is off), the radio restarts if no valid frame comes on the host port for
+that long, and the crash record says why ([crash-log.md](crash-log.md) 1.1.2). Requests over the air (7) don't
+count: the hold and the watch follow the cable only. On = 0, or a hold without a watch, stops it. A build
 without `CONFIG_WATCHDOG` and `CONFIG_CRASH_LOG` answers unavailable to a watch.
 
 ## 4. Safety

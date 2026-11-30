@@ -44,8 +44,14 @@ static bool pin(uint8_t p, uint8_t action, uint8_t *state)
 	return true;
 }
 
-static const dl_mem_io_t io = { rd, wr, pin };
-static const dl_mem_io_t io_no_pin = { rd, wr, NULL };
+static bool readable(uint32_t a, uint32_t len)	// the buffer's first 48 bytes; the rest stands for registers
+{
+	return a >= BASE && a + len <= BASE + 48u;
+}
+
+static const dl_mem_io_t io = { rd, wr, pin, NULL };
+static const dl_mem_io_t io_no_pin = { rd, wr, NULL, NULL };
+static const dl_mem_io_t io_win = { rd, wr, pin, readable };
 static uint8_t out[300];
 
 static void put32(uint8_t *p, uint32_t v)
@@ -134,6 +140,22 @@ int main(void)
 	p[1] = 1;
 	p[2] = DL_MEM_PIN_READ;
 	CHECK(dl_mem_cmd(&io_no_pin, p, 3, out, sizeof(out), 0) == 1 && out[0] == DL_ST_UNAVAILABLE);
+	// With windows: a read inside is free; one outside or across the edge needs the key, as writes do
+	{
+		uint8_t r[7] = { DL_MEM_OP_READ, 4 };
+		uint8_t dis = DL_MEM_OP_DISARM;
+		dl_mem_cmd(&io, &dis, 1, out, sizeof(out), 0);
+		put32(r + 2, BASE + 44);
+		r[6] = 1;
+		CHECK(dl_mem_cmd(&io_win, r, 7, out, sizeof(out), 0) == 5 && out[0] == DL_ST_OK);
+		r[6] = 2;
+		CHECK(dl_mem_cmd(&io_win, r, 7, out, sizeof(out), 0) == 1 && out[0] == DL_ST_REFUSED);
+		put32(r + 2, BASE + 48);
+		r[6] = 1;
+		CHECK(dl_mem_cmd(&io_win, r, 7, out, sizeof(out), 0) == 1 && out[0] == DL_ST_REFUSED);
+		req_arm(DL_MEM_KEY, 0);
+		CHECK(dl_mem_cmd(&io_win, r, 7, out, sizeof(out), 0) == 5 && out[0] == DL_ST_OK && out[1] == 48);
+	}
 	// Malformed
 	CHECK(dl_mem_cmd(&io, p, 0, out, sizeof(out), 0) == 1 && out[0] == DL_ST_BAD_ARG);
 	uint8_t bad = 0x40;

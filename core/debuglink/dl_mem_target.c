@@ -10,6 +10,7 @@
 #if CONFIG_DEBUG_MEM
 #include "board.h"
 #include "hal_time.h"
+#include "debuglink/dl_chip.h"
 
 static uint32_t rd(uint32_t addr, uint8_t width)
 {
@@ -29,9 +30,14 @@ static void wr(uint32_t addr, uint8_t width, uint32_t v)
 	}
 }
 
+static bool readable(uint32_t addr, uint32_t len)
+{
+	return board.system != NULL && dl_mem_allowed(addr, len, board.system->mem_window);
+}
+
 size_t debuglink_cmd_mem(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
-	dl_mem_io_t io = { rd, wr, board.system != NULL ? board.system->pin : NULL };
+	dl_mem_io_t io = { rd, wr, board.system != NULL ? board.system->pin : NULL, readable };
 	return dl_mem_cmd(&io, req, len, out, cap, hal_millis());
 }
 #else

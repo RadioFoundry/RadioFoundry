@@ -818,14 +818,11 @@ static uint32_t link_watch_cause(uint32_t now_ms)
 }
 #endif
 
-static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+// A command from either transport: the host port's frames (handle) or over the air (debuglink_dispatch)
+static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	uint32_t frame_ms = hal_millis();
 
-	hostlink_side_frame(frame_ms);
-#if LINK_WATCH
-	watchdog_link_frame(frame_ms);
-#endif
 	switch (cmd) {
 	case DL_CMD_LINK_HOLD: {
 		uint32_t watch_s = (len == 3) ? ((uint32_t)req[1] | ((uint32_t)req[2] << 8)) : 0u;
@@ -938,10 +935,23 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
 	}
 }
 
+// A frame from the host port: the port's owner (a CPS session waiting to answer) and the link watch see the host
+// alive. Only this port's frames: an over-the-air client polling must not keep a dead cable's watch fed
+static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+{
+	uint32_t frame_ms = hal_millis();
+
+	hostlink_side_frame(frame_ms);
+#if LINK_WATCH
+	watchdog_link_frame(frame_ms);
+#endif
+	return serve(cmd, req, len, out, cap);
+}
+
 #if CONFIG_DEBUGLINK_DMRIP
 size_t debuglink_dispatch(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
-	return handle(cmd, req, len, out, cap);
+	return serve(cmd, req, len, out, cap);
 }
 
 static uint32_t reply_gen;

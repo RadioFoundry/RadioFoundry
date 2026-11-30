@@ -36,7 +36,8 @@
                                                 stop the feeds (docs/spec/watchdog.md 5): the radio resets. starve polls
                                                 until the link goes quiet and prints how long it lasted
     rfoundry_debug.py watchdog load H L [RST]        HR_C7000: re-arm with raw OT_LOAD_H / OT_LOAD_L (RST_LOAD), then starve
-    rfoundry_debug.py mem read ADDR [N] [-w 1|2|4]   peek: N values of the width (CONFIG_DEBUG_MEM; debuglink.md 3.24)
+    rfoundry_debug.py mem read ADDR [N] [-w 1|2|4]   peek: N values of the width (CONFIG_DEBUG_MEM; debuglink.md 3.24);
+                                                outside READ_MEM's windows add --dangerous
     rfoundry_debug.py --dangerous mem write|set|clear ADDR VALUE [-w 1|2|4]
                                                 poke: the value, or its bits set or cleared; prints the read back
     rfoundry_debug.py pin PIN [--dangerous in|low|high]
@@ -2924,6 +2925,8 @@ def cmd_mem(link, a):
         if not 1 <= n <= MEM_READ_MAX:
             print(f"N must be 1..{MEM_READ_MAX}", file=sys.stderr)
             return 2
+        if a.dangerous:
+            link.mem_arm()      # outside READ_MEM's windows a read needs the key too
         vals = link.mem_read(addr, width, n)
         per = 16 // width
         for i in range(0, len(vals), per):
@@ -3422,8 +3425,8 @@ def main(argv=None):
     ap.add_argument("--timeout", type=float, default=1.0, help="seconds to wait for each answer")
     ap.add_argument("--rx2", action="store_true", help="send every request to the second SoC of a radio with two, "
                     "through the first (RX2 FORWARD, docs/spec/debuglink.md 3.22): --rx2 version, --rx2 log, ...")
-    ap.add_argument("--dangerous", action="store_true", help="allow mem write|set|clear and pin in|low|high: sends the "
-                    "radio the key that arms them (they can switch on a transmitter or damage the hardware)")
+    ap.add_argument("--dangerous", action="store_true", help="allow mem write|set|clear, mem read outside READ_MEM's "
+                    "windows and pin in|low|high: sends the radio the key that arms them (they can switch on a transmitter or damage the hardware)")
     ap.add_argument("--dmrip-key", help="the key (32 hex digits) for a dmrip: port; default $RFOUNDRY_DMRIP_KEY or "
                     "the key file `dmrip learn` fills")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -3506,8 +3509,8 @@ def main(argv=None):
                        "(docs/spec/watchdog.md)")
     p.add_argument("op", nargs="?", default="show", choices=["show", "clear-gap", "test", "load"])
     p.add_argument("args", nargs="*")
-    p = sub.add_parser("mem", help="peek and poke: read, or with --dangerous write|set|clear (docs/spec/debuglink.md "
-                       "3.24)")
+    p = sub.add_parser("mem", help="peek and poke: read (outside READ_MEM's windows with --dangerous), or with --dangerous "
+                       "write|set|clear (docs/spec/debuglink.md 3.24)")
     p.add_argument("op", choices=["read", "write", "set", "clear"])
     p.add_argument("addr")
     p.add_argument("value", nargs="?", help="read: how many values (default 1); write, set, clear: the value or bits")

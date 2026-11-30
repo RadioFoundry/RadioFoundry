@@ -188,7 +188,8 @@ void debuglink_dmrip_poll(uint32_t now_ms);
 // A datagram over the air to our own DMR ID and address on DL_DMRIP_PORT (radio task, the gateway's air port table): copied,
 // answered later from debuglink_dmrip_poll to src_id at src_ip (dl_dmrip_reply_ip)
 void debuglink_dmrip_air(uint32_t src_id, uint32_t src_ip, uint16_t src_port, const uint8_t *p, int len);
-// One request through the debug link's dispatcher, as from the cable (the over-the-air transport checks first)
+// One request through the debug link's dispatcher, as from the cable (the over-the-air transport checks first), but not
+// counted as a host port frame: the port's owner and the link watch (LINK_HOLD) follow the cable only
 size_t debuglink_dispatch(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // The reply buffer (DL_HDR + DL_REPLY_MAX + 2 bytes) the cable's replies are framed in, shared by the over-the-air
 // transport, and its generation: it changes whenever the cable used the buffer

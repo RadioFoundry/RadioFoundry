@@ -16,6 +16,9 @@ typedef struct {
 	void (*wr)(uint32_t addr, uint8_t width, uint32_t value);
 	// A pin's state (DL_MEM_PS_*) after the action (DL_MEM_PIN_*); false: no such pin. NULL: the platform has none
 	bool (*pin)(uint8_t pin, uint8_t action, uint8_t *state);
+	// The bytes read without the key (READ_MEM's windows: memory and registers a read can't disturb or fault on).
+	// NULL: any address
+	bool (*readable)(uint32_t addr, uint32_t len);
 } dl_mem_io_t;
 
 // One request (the operation byte on, after CHIP_REG's chip) into out (status first); returns the length

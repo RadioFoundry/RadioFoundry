@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Peek and poke (dl_mem.h, docs/spec/debuglink.md 3.24). A read can still have an effect (a status flag cleared, a FIFO
-// popped): the person asking picks the address. Writes need the arming key first and stop DL_MEM_ARM_MS later.
+// Peek and poke (dl_mem.h, docs/spec/debuglink.md 3.24). Reads inside READ_MEM's windows are free. Elsewhere a read can
+// fault (an unmapped address) or have an effect (a status flag cleared, a FIFO popped), so it needs the arming key, as
+// writes do. The arming stops DL_MEM_ARM_MS after the key.
 #include "debuglink/dl_mem.h"
 #include "debuglink/debuglink_proto.h"
 #include "debuglink/dl_frame.h"
@@ -60,6 +61,9 @@ size_t dl_mem_cmd(const dl_mem_io_t *io, const uint8_t *req, uint16_t len, uint8
 		if (!width_ok(w, addr) || n == 0 || n > DL_MEM_PEEK_MAX || 1u + (size_t)n * w > cap ||
 		    addr + (uint32_t)n * w - 1u < addr) {
 			return status(out, DL_ST_BAD_ARG);
+		}
+		if (io->readable != NULL && !io->readable(addr, (uint32_t)n * w) && !is_armed(now_ms)) {
+			return status(out, DL_ST_REFUSED);
 		}
 		for (uint8_t i = 0; i < n; i++) {
 			put(out + 1 + (size_t)i * w, io->rd(addr + (uint32_t)i * w, w), w);
