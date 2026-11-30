@@ -557,3 +557,49 @@ void fd6818_dmr_burst_at(fd6818_t *dev, bool tx, uint16_t rx_bw, uint32_t hz)
 	}
 	fd6818_dmr_burst(dev, tx, rx_bw);
 }
+
+void fd6818_fm_sql_reset(fd6818_fm_sql_t *s)
+{
+	if (!s->init) {
+		for (int b = 0; b < 2; b++) {
+			s->floor_dbm[b] = FD6818_FM_SQL_FLOOR_START_DBM;
+			s->rise[b] = 0;
+			s->learned[b] = false;
+		}
+		s->init = true;
+	}
+	s->prev_raw = 0;
+	s->valid = false;
+}
+
+uint8_t fd6818_fm_sql_noise(fd6818_fm_sql_t *s, uint16_t r65, int16_t rssi_dbm, uint32_t hz)
+{
+	if (!s->init) {
+		fd6818_fm_sql_reset(s);
+	}
+	bool uhf = hz >= FD6818_FM_SQL_UHF_HZ;
+	int16_t *floor_dbm = &s->floor_dbm[uhf];
+	uint8_t *rise = &s->rise[uhf];
+	uint8_t raw = (uint8_t)(r65 & 0xFFu);
+	uint8_t held = s->valid ? (uint8_t)(((uint16_t)s->prev_raw + raw + 1u) / 2u) : raw;
+	s->prev_raw = raw;
+	s->valid = true;
+	if (held >= FD6818_FM_SQL_IDLE_RAW) {
+		if (!s->learned[uhf] || rssi_dbm < *floor_dbm) {
+			*floor_dbm = rssi_dbm;
+			*rise = 0;
+			s->learned[uhf] = true;
+		} else if (rssi_dbm > *floor_dbm && ++*rise >= FD6818_FM_SQL_RISE_POLLS) {
+			*rise = 0;
+			(*floor_dbm)++;
+		}
+	}
+	int32_t credit = (int32_t)rssi_dbm - *floor_dbm;
+	if (credit < 0) {
+		credit = 0;
+	} else if (credit > FD6818_FM_SQL_CREDIT_MAX) {
+		credit = FD6818_FM_SQL_CREDIT_MAX;
+	}
+	int32_t v = (int32_t)held + (uhf ? FD6818_FM_SQL_OFF_UHF : FD6818_FM_SQL_OFF_VHF) - credit;
+	return v < 0 ? 0u : v > 255 ? 255u : (uint8_t)v;
+}

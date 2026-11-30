@@ -474,6 +474,9 @@ static void set_mode(radio_mode_t m)
 	have_rx = false;	// the next rx() retunes everything
 }
 
+// The FM squelch value's state (fd6818_fm_sql_noise): the last poll's noise reading and each band's floor
+static fd6818_fm_sql_t fm_sql;
+
 // FM (or DMR) receive, or AM in FM mode: the same set-up, only the FD6818's AF output differs. keep (the end of a DMR
 // transmission, dmr_tx_end): the burst switch already put the FD6818 in RX; on the same channel it stays as it is
 static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, bool keep)
@@ -495,6 +498,7 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 		fd6818_set_state(&fd, FD6818_STATE_RX);
 	} else {
 		fd6818_set_freq(&fd, synth_hz(hz));
+		fd6818_fm_sql_reset(&fm_sql);	// a new channel: the two-poll mean starts again, the band floors stay
 #if CONFIG_AM_RX
 		fd6818_set_bandwidth(&fd, am ? FD6818_BW_AM : fm_bw_reg(bw));
 #else
@@ -752,6 +756,10 @@ static void status(radio_status_t *st)
 	last_noise_raw = r65 & 0xFFu;
 	st->rssi_dbm = fd6818_rssi_dbm(r67);
 	st->noise = fd6818_noise(r65);	// the chip's floor lifted above the core's squelch levels (fd6818.h)
+	if (mode == RADIO_MODE_FM && !transmitting) {
+		// This receiver's noise reading falls too little on a carrier: noise and strength over the floor together
+		st->noise = fd6818_fm_sql_noise(&fm_sql, r65, st->rssi_dbm, rx_hz);
+	}
 #if CONFIG_AM_RX
 	(void)fd6818_am_status(&fd, r65, r67, &st->rssi_dbm, &st->noise);	// AM: its own level and squelch value
 #endif

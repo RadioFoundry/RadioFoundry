@@ -769,7 +769,7 @@ Checked on the radio by hand (2026-10-30): 10 ppm moved the carrier 4400 Hz, as 
 | Item | Register | Use |
 |---|---|---|
 | RSSI | 0x67 bits 8:0 | dBm = value / 2 - 160 (FD6818 programming guide; reg 0x2C bits 4:0 hold the external LNA gain the chip takes off) |
-| Noise | 0x65 low byte | Larger = more noise. No signal: 43-63 (UHF 43-51 on most channels, VHF 57-63); strong carrier: 8. The core's squelch levels open below 64 down to 40, so RadioFoundry adds 25 (`fd6818_noise`), or every level opens on noise. Measured on a DM-1801 Pro (measured) |
+| Noise | 0x65 low byte | Larger = more noise. On a DM-32UV (2026-11-30, read over the debug link's CHIP_REG, FM set-up, gain 0x037E; [gotchas.md](gotchas.md) 17.5): an empty 2 m channel 75 (49-77), UHF idle 55-65, a -74 dBm NOAA station 50 (43-60), which no gain, 0x4A or 0x7E setting moved much (only the 1.7 kHz filter, 0x43 = 0x0048: 20 against 67). A DM-1801 Pro reads 43-63 idle and 8 on a strong carrier, the source of `fd6818_noise`'s +25; with it the station never opened level 1 here. FM uses `fd6818_fm_sql_noise` instead: the mean of two polls plus 12 (VHF) or 18 (UHF), less the strength over the band's floor (measured) |
 | Sub-audio mode | 0x51 | b15 on (receive and transmit), b13 DCS inverted, b12 1 = CTCSS / 0 = DCS, b11 24-bit DCS, b6:0 gain. RadioFoundry: 0x9045 CTCSS, 0x8045 DCS, 0xA045 DCS inverted, 0 off |
 | Tone word | 0x07 | b12:0 = Hz × 20.64888 (88.5 Hz → 0x0723, 100.0 Hz → 0x0811); b13 set selects the second (tail) tone word. DCS uses 0x0AD7 (134.4 Hz, the bit rate) |
 | DCS code | 0x08 | written twice: the 23-bit word's low 12 bits (b15 = 0), then its high bits with b15 = 1 (023 → 0x0813, 0x8763). The word is the Golay(23,12) code word (`drivers/rf/subaudio`) |
