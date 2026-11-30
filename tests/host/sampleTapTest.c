@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// The sample tap's codes (drivers/audio/sample_tap): sample_tap_code against the formulas the boards used before the
+// tap was shared, over every 16-bit sample, so moving a board onto the tap leaves its levels as they were. A PWM duty
+// (128 + s x gain / 2^23 in Q15 gain, within 1..255) and a DAC code (center + s x gain / 2^15, within 0..4095)
+#include <stdio.h>
+#include <stdint.h>
+#include "audio/sample_tap/sample_tap.h"
+
+static int failures, checks;
+
+static void check(int ok, const char *what, int32_t s, int32_t gain, int got, int want)
+{
+	checks++;
+	if (!ok) {
+		if (failures++ < 10) {
+			printf("FAIL %s: s %d gain %d: %d, want %d\n", what, (int)s, (int)gain, got, want);
+		}
+	}
+}
+
+// The PWM duty a Q15 gain gave: 1/256 duty steps a sample unit
+static int pwm_old(int32_t s, int32_t gain_q15)
+{
+	int32_t d = 128 + (((s * gain_q15 >> 15) + 128) >> 8);
+	return d < 1 ? 1 : d > 255 ? 255 : d;
+}
+
+// The DAC code a Q15 gain gave
+static int dac_old(int32_t s, int32_t center, int32_t gain_q15)
+{
+	int32_t c = center + (int32_t)(((int64_t)s * gain_q15 + (1 << 14)) >> 15);
+	return c < 0 ? 0 : c > 4095 ? 4095 : c;
+}
+
+int main(void)
+{
+	static const int32_t pwm_gains[] = {1, 4150, 16384, 32768, 65535};
+	static const int32_t dac_gains[] = {1, 972, 4096, 32768, 98304};
+
+	for (unsigned g = 0; g < sizeof pwm_gains / sizeof pwm_gains[0]; g++) {
+		sample_tap_out_t o = {.reg = NULL, .min = 1, .max = 255, .center = 128, .gain = pwm_gains[g] * 2};
+		for (int32_t s = -32768; s <= 32767; s++) {
+			int got = sample_tap_code(&o, s), want = pwm_old(s, pwm_gains[g]);
+			check(got == want, "pwm", s, pwm_gains[g], got, want);
+		}
+	}
+	for (unsigned g = 0; g < sizeof dac_gains / sizeof dac_gains[0]; g++) {
+		sample_tap_out_t o = {.reg = NULL, .min = 0, .max = 4095, .center = 0x763, .gain = dac_gains[g] * 512};
+		for (int32_t s = -32768; s <= 32767; s++) {
+			int got = sample_tap_code(&o, s), want = dac_old(s, 0x763, dac_gains[g]);
+			check(got == want, "dac", s, dac_gains[g], got, want);
+		}
+	}
+	// AFSK: a sample unit of 256 a duty step (Q24 gain 2^16) puts tone_synth's duty back as it was
+	sample_tap_out_t o = {.reg = NULL, .min = 1, .max = 255, .center = 128, .gain = 1 << 16};
+	for (int32_t d = 1; d <= 255; d++) {
+		int got = sample_tap_code(&o, (d - 128) * 256);
+		check(got == d, "afsk", (d - 128) * 256, 1 << 16, got, d);
+	}
+	printf("sampleTapTest: %d checks, %d failures\n", checks, failures);
+	return failures != 0;
+}
