@@ -105,6 +105,7 @@ static void cw_cancel(radio_sm_t *sm);
 static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
 #if CONFIG_THERMAL
 static void thermal_test(radio_sm_t *sm, int32_t c10);
+static void thermal_start(radio_sm_t *sm);
 #endif
 #if CONFIG_M17_PACKET
 enum { M17_MSG_IDLE, M17_MSG_WAIT, M17_MSG_READY, M17_MSG_SENDING };
@@ -8910,10 +8911,8 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	sm->activity_ms = now_ms;
 	batt_init(&sm->batt);
 #if CONFIG_THERMAL
-	thermal_init(&sm->thermal);
-	sm->thermal_fake = THERM_NONE;
+	thermal_start(sm);
 #endif
-	sm->view.temp_c10 = INT16_MIN;
 #if CONFIG_BEEP
 	beep_init(pcm_audio());
 #endif
@@ -10224,6 +10223,14 @@ static bool thermal_poll(radio_sm_t *sm, uint32_t now_ms)
 		break;
 	}
 	return false;
+}
+
+// Out of line: radio_sm_init's frame is on the start task's deepest path (stack-check.md)
+static void __attribute__((noinline)) thermal_start(radio_sm_t *sm)
+{
+	thermal_init(&sm->thermal);
+	sm->thermal_fake = THERM_NONE;
+	sm->view.temp_c10 = INT16_MIN;
 }
 
 static void thermal_test(radio_sm_t *sm, int32_t c10)
