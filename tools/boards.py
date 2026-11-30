@@ -228,6 +228,7 @@ BOARD_SCHEMA = {
         "family": _req(tuple(FAMILIES)),
         "keep_codec": _req(bool),
         "sectors": _opt(str),
+        "restore_end": _opt(int),
         "stock_download": _opt(str),
         # a warning the web flasher shows on every step once the radio is picked: a choice the radio can't check itself
         "notice": _opt(str),
@@ -917,6 +918,11 @@ class Board:
         s = self.sectors()
         return s[-1][1] + s[-1][2]
 
+    def restore_end(self):
+        """Where a restored vendor image may end: [flash] restore_end, else flash_end. The vendor image can be larger than
+        an image and its modem boot slot (flash_end), so a restore is checked against the part's own flash."""
+        return self.data["flash"].get("restore_end", self.flash_end())
+
     def codec(self):
         """{"profile", "windows": [(addr, length)], "sources", "installed", "code"} for a codec in a linker slot, or
         None for a stock-file placement ([codec] stock, the SHA-256 of each stock file the codec merges from: rfoundry
@@ -1565,7 +1571,8 @@ def rfoundry_view(boards):
             # rom_base: the MCU flash's first byte (the platform's flash_base), where the open-firmware CPS's area 5
             # offsets start (docs/spec/open-firmware-cps.md 3)
             "rom_base": b.platform.data["flash_base"],
-            "app_base": b.app_base, "flash_end": b.flash_end(), "app_region": list(b.app_region),
+            "app_base": b.app_base, "flash_end": b.flash_end(), "restore_end": b.restore_end(),
+            "app_region": list(b.app_region),
             "sectors": [list(s) for s in b.sectors()], "protected": [list(p) for p in b.protected],
             # [[flash.protect]]: what no tool erases or writes, by memory, offsets from the memory's start (rfoundry/protect.py)
             "protect": b.protect,

@@ -140,6 +140,7 @@ to the build directory and the image: `make BOARD=<id> BAND=vhf` writes `build/<
 | `family` | The flashing route, by protocol: `usb-dfu`, `serial-loader` or `serial-iap` |
 | `keep_codec` | True when an update leaves the codec in place |
 | `sectors` | Optional: a geometry of the platform other than its `default_sectors` |
+| `restore_end` | Optional: where a restored vendor image may end, when it is larger than an image and its modem boot slot (`flash_end`); defaults to `flash_end` |
 | `stock_download` | Optional: where the stock firmware can be downloaded |
 | `stock_versions` | The stock versions the tools know |
 | `backup` | `{ stock, rfoundry, spi_size }`: what a backup reads from stock firmware and from RadioFoundry (`none` or `full`), and the SPI flash size |

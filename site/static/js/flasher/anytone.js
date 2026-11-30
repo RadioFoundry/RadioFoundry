@@ -96,6 +96,9 @@ export function variantOf(board, model) {
 	return null;
 }
 
+// The variant code a firmware set is for: the first of its .spi's model names that a variant answers to, or null
+export const setVariant = (board, models) => (models || []).map((m) => variantOf(board, m)).find(Boolean) || null;
+
 // The radios.json variant entry of a code
 const variantEntry = (radio, code) => (radio?.variants || []).find((v) => v.code === code) || null;
 export const variantLabel = (radio, code) => { const v = variantEntry(radio, code); return v ? `${code} (${v.name})` : code; };
@@ -159,10 +162,11 @@ export function sortSet(files) {
 	return out;
 }
 
-// The image must sit in the application area
-export function checkFits(board, addr, data) {
-	if (addr !== board.app_base || !data.length || addr + data.length > board.flash_end)
-		throw new AnytoneError(`the image (${data.length} bytes at 0x${addr.toString(16)}) doesn't fit the application area 0x${board.app_base.toString(16)}..0x${board.flash_end.toString(16)}`);
+// The image must sit in the application area, up to `end`: the board's flash_end, and for a restore its restore_end (the
+// vendor's image can be larger than an image and its modem boot slot)
+export function checkFits(board, addr, data, end = board.flash_end) {
+	if (addr !== board.app_base || !data.length || addr + data.length > end)
+		throw new AnytoneError(`the image (${data.length} bytes at 0x${addr.toString(16)}) doesn't fit the application area 0x${board.app_base.toString(16)}..0x${end.toString(16)}`);
 }
 
 // The DMR baseband's boot block in a stock file or flash read (fb.modem_boot: len, sha256, prefix), checked by its hash;

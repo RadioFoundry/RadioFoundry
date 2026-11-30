@@ -304,7 +304,7 @@ def flash_boards():
 			      "version": stockfw.DESC_VERSION, "windows": stockfw.DESC_WINDOWS}}
 	for b in ob.BOARDS.values():
 		out["boards"][b.id] = {
-			"id": b.id, "name": b.name, "family": b.family, "app_base": b.app_base, "flash_end": b.flash_end,
+			"id": b.id, "name": b.name, "family": b.family, "app_base": b.app_base, "flash_end": b.flash_end, "restore_end": b.restore_end,
 			"sectors": [{"index": s.index, "addr": s.addr, "size": s.size} for s in b.sectors],
 			"codec": {"id": b.codec.id, "windows": [list(w) for w in b.codec.windows],
 				  "installed": list(b.codec.installed), "sources": list(b.codec.sources),

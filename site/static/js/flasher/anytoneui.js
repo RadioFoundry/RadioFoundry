@@ -18,7 +18,7 @@ import { putBlob, getBlob } from "./codecsave.js";
 import { radioPicture, holdKeys } from "./radiotop.js";
 import { errorNotice } from "../report.js";
 import * as diag from "../diag.js";
-import { AnytoneUpdate, AnytoneProgram, AnytoneError, BAUD, judge, variantOf, variantLabel, stockSet, sortSet, checkFits, findBootBlock,
+import { AnytoneUpdate, AnytoneProgram, AnytoneError, BAUD, judge, variantOf, variantLabel, stockSet, sortSet, setVariant, checkFits, findBootBlock,
 	installImage, splitImage, framesNeeded } from "./anytone.js";
 import { FakeAnytone, stockAnytone, SAMPLE_ANYTONE } from "./fakeanytone.js";
 import { confirmVariant, portFilters } from "./detect.js";
@@ -411,7 +411,11 @@ export function filesView() {
 			const files = await Promise.all([...(picker.files || [])].map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
 			const set = sortSet(files);
 			const st = stockSet(set);
-			checkFits(board(), st.addr, st.image);
+			// the set's model names say which hardware it is for, and a variant that runs another board's image (the one with
+			// a larger original firmware) is that board's: its fit limit, and the board the rest of the restore works with
+			const code = setVariant(board(), st.models);
+			if (code) ctx.useVariantBoard?.(code);
+			checkFits(board(), st.addr, st.image, board().restore_end ?? board().flash_end);
 			a.set = { ...st, names: set.names };
 			diag.note("anytone set", { models: st.models, size: st.image.length });
 			draw();

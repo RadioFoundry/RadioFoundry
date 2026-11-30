@@ -14,6 +14,7 @@ import { webcrypto } from "node:crypto";
 
 import { concat, equal, fromHex, toHex, sha256 } from "../static/js/flasher/bytes.js";
 import * as at from "../static/js/flasher/anytone.js";
+import { recordFor } from "../static/js/flasher/variant.js";
 import { FakeAnytone } from "../static/js/flasher/fakeanytone.js";
 import { backendOf } from "../static/js/flasher/backends.js";
 import { missingApi } from "../static/js/flasher/manual.js";
@@ -144,6 +145,44 @@ test("anytone: the vendor set gives the address, the image and the models; a bad
 	assert.throws(() => at.checkFits(BOARD, BOARD.app_base - 0x1000, img), /application area/);
 	assert.throws(() => at.stockSet(at.sortSet(vendorSet(img, ["X"]).slice(0, 2))), /needs its/);
 	assert.throws(() => at.stockSet({ cdd: img, cdi: new Uint8Array(278 * 2), spi: new Uint8Array(51) }), /2 entries/);
+});
+
+test("anytone: an install must end at flash_end, a restore at restore_end (the vendor's image can be larger)", () => {
+	const boards = Object.values(FB.boards).filter((b) => b.anytone_models);
+	assert.ok(boards.length > 0);
+	for (const b of boards) {
+		assert.ok(b.restore_end >= b.flash_end, `${b.id}: restore_end is at least flash_end`);
+		const room = b.flash_end - b.app_base;
+		at.checkFits(b, b.app_base, new Uint8Array(room));
+		assert.throws(() => at.checkFits(b, b.app_base, new Uint8Array(room + 1)), /application area/, `${b.id}: one byte past flash_end`);
+		const most = b.restore_end - b.app_base;
+		at.checkFits(b, b.app_base, new Uint8Array(most), b.restore_end);
+		assert.throws(() => at.checkFits(b, b.app_base, new Uint8Array(most + 1), b.restore_end), /application area/, `${b.id}: one byte past restore_end`);
+	}
+	// some board's vendor image is larger than its install area: the check that refused such a set is gone
+	assert.ok(boards.some((b) => b.restore_end > b.flash_end), "a board with a larger restore limit");
+});
+
+test("anytone: a firmware set's models name its variant, whose board's restore limit the set is checked against", () => {
+	let seen = 0;
+	for (const vb of RADIO.variant_boards || []) {
+		const v = RADIO.variants.find((x) => x.runs?.board === vb.id);
+		const names = models[v.code];
+		assert.equal(at.setVariant(BOARD, names), v.code, "the set's models name the variant");
+		const rec = recordFor(RADIO, v.code);
+		const b = FB.boards[rec.flash.board];
+		assert.equal(b.id, vb.id);
+		// an original firmware larger than the install area passes against this board's limit, and not against the card's
+		const img = rand(b.restore_end - b.app_base - 4096);
+		assert.ok(img.length > BOARD.flash_end - BOARD.app_base || b.restore_end === BOARD.flash_end);
+		const st = at.stockSet(at.sortSet(vendorSet(img, names)));
+		at.checkFits(b, st.addr, st.image, b.restore_end);
+		if (b.restore_end > BOARD.flash_end) assert.throws(() => at.checkFits(BOARD, st.addr, st.image, BOARD.restore_end), /application area/);
+		seen++;
+	}
+	assert.ok(seen > 0, "a card with variant boards");
+	assert.equal(at.setVariant(BOARD, ["NOPE"]), null);
+	assert.equal(at.setVariant(BOARD, undefined), null);
 });
 
 test("anytone: the boot block is found by its hash, merged at the slot and split from a merged file", async () => {

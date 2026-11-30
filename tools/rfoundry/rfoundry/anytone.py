@@ -179,10 +179,13 @@ def read_stock(path):
     return stock_set(cdd, cdi, spi)
 
 
-def check_fits(board, addr, data):
-    if addr != board.app_base or not data or addr + len(data) > board.flash_end:
+def check_fits(board, addr, data, end=None):
+    """The image must sit in the application area, up to end: the board's flash_end, and for a restore its restore_end
+    (the vendor's image can be larger than an image and its modem boot slot)"""
+    end = board.flash_end if end is None else end
+    if addr != board.app_base or not data or addr + len(data) > end:
         raise UpdateError("the image (%d bytes at 0x%08X) doesn't fit the application area 0x%08X..0x%08X"
-                          % (len(data), addr, board.app_base, board.flash_end))
+                          % (len(data), addr, board.app_base, end))
 
 
 def boot_slot(board):
