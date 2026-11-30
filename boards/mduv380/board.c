@@ -188,6 +188,9 @@ const board_t board = {
 	.diag_line = uvf_diag_line,
 	.diag_reset = uvf_diag_reset,
 #endif
+#if CONFIG_DEBUGLINK
+	.view_line = stm32_clock_view_line,	// the clocks as the registers say (board.clock, board.sysclk_hz, ...)
+#endif
 	.variant_mismatch = variant_mismatch,
 #if CONFIG_DMR
 	.dmr = &stm32_hrc_dmr,

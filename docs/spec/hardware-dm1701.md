@@ -53,6 +53,48 @@ Boot gotcha: the bootloader leaves the system running from HSE/PLL. The HSE conf
 while it is the system clock, so the application first switches SYSCLK to HSI, then reprograms HSE/PLL, then switches
 back to the PLL.
 
+#### 1.2.1 RadioFoundry's clock profiles
+
+RadioFoundry builds the table above (72 MHz, the default) or a 144 MHz profile, chosen at build time with
+`STM32_SYSCLK_MHZ` ([build-config.md](../build-config.md#board-build-variables); `platform/stm32f4/clock_math.h`). The
+board keeps its HSE order (bypass first on the DM-1701, crystal first on the MD-UV380, `boards/uv380_family/system_uvf.c`).
+The 144 MHz profile is untested on the radio.
+
+| Item | 72 MHz | 144 MHz |
+|---|---|---|
+| PLL M / N / P / Q | 4 / 72 / 2 / 3 (VCO 144 MHz) | 4 / 144 / 2 / 6 (VCO 288 MHz) |
+| AHB / APB1 / APB2 | /1, /2, /1 | /1, /4, /2 |
+| HCLK, PCLK1, PCLK2 | 72, 36, 72 MHz | 144, 36, 72 MHz |
+| APB1 / APB2 timer clock | 72 / 72 MHz | 72 / 144 MHz |
+| 48 MHz domain | 144 / 3 | 288 / 6 |
+| Flash wait states | 3 | 4 |
+| Voltage scale | 1 | 1 |
+
+Both APB clocks stay where they were, so SPI1 (flash, /16 = 4.5 MHz), SPI2 (HR_C6000 voice, /8 = 4.5 MHz), I2C3
+(AT1846S, 400 kHz from PCLK1), USART1 (GPS, BRR from PCLK2), ADC1 (PCLK2 / 8 = 9 MHz) and the APB1 timers (TIM6
+AFSK, TIM7 DMR key-up points) are unchanged. What follows the clock:
+
+| Site | At 144 MHz |
+|---|---|
+| TIM1 (backlight PWM, 9.4), TIM8 (PC8 PWM audio and probe tones) | APB2 timer clock 144 MHz: the prescaler is derived from it (`stm32_timer_psc`), so both still count at 72 MHz (PSC 1) and the probe tone at 1 MHz (PSC 143). Periods, duty tables and DMA cadence unchanged |
+| FSMC (LCD) | fields from nanosecond targets and HCLK, rounded up: address setup 4, NWE low 8, turnaround 2 HCLK (2 / 4 / 1 at 72 MHz, the same times). The FSMC's own NWE-high cycle at the end of a write is one HCLK at any clock: 6.9 ns at 144 MHz, 13.9 ns at 72 |
+| LCD posted-write settle | the spin is scaled with the profile (8 turns at 72 MHz, 16 at 144) |
+| HR_C6000 configuration port (4.2) | the bit delay is 111 ns of NOPs for the profile: 8 at 72 MHz, 16 at 144 |
+| SysTick, DWT time base, µs delays | from `SystemCoreClock`; the cycle counter wraps every 29.8 s (the tick folds it every 1 ms) |
+| Raw cycle counts (M17 bench `c2.*_cycles`, task CPU) | in CPU cycles: convert with `board.sysclk_hz`, not 72 MHz |
+
+The application's debug link `board` section ([debuglink.md](debuglink.md) 3.7) reads the clocks back from the RCC and
+flash registers:
+
+| Key | Value |
+|---|---|
+| `board.clock` | `bypass` or `crystal` (PLL from the HSE in that mode), `hse`, `hsi_pll`, `hsi` (both HSE modes failed: no USB) |
+| `board.clock.build_mhz` | the profile the image was built for (72 or 144) |
+| `board.sysclk_hz`, `board.hclk_hz`, `board.pclk1_hz`, `board.pclk2_hz` | the clocks in Hz |
+| `board.tim_apb1_hz`, `board.tim_apb2_hz` | what the timers on each APB count at |
+| `board.pllq_hz` | the 48 MHz domain (0 with the PLL off) |
+| `board.flash_ws` | FLASH_ACR latency |
+
 ### 1.3 Reduced-power ("eco") clock
 
 | Item | Value |
