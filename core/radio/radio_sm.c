@@ -1166,10 +1166,10 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 				 satellite_same_channel(sm);
 		sm->satellite_session = true;
 		if (!restoring) {
-			if (sm->view.split != RADIO_SPLIT_OFF) {	// the pass starts from the channel's own frequencies
-				sm->view.split = RADIO_SPLIT_OFF;
-				split_apply(sm);
-			}
+			// A split ends: the pass ends on the channel's own frequencies and tones. The view keeps the split's
+			// until the pass's first tune, so a transmission under way isn't changed under it
+			bool split = sm->view.split != RADIO_SPLIT_OFF;
+			sm->view.split = RADIO_SPLIT_OFF;
 			sm->satellite_saved_vfo = sm->view.vfo;
 			sm->satellite_saved_vfo_index = sm->view.vfo_index;
 			sm->satellite_saved_zone = sm->view.zone_index;
@@ -1177,10 +1177,10 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 			sm->satellite_saved_channel = sm->view.channel_number;
 			sm->satellite_saved_mode = sm->view.ch.mode;
 			sm->satellite_saved_bw = sm->view.ch.bw;
-			sm->satellite_saved_rx_tone = sm->view.ch.rx_tone;
-			sm->satellite_saved_tx_tone = sm->view.ch.tx_tone;
-			sm->satellite_restore_rx_hz = sm->view.ch.rx_hz;
-			sm->satellite_restore_tx_hz = sm->view.ch.tx_hz;
+			sm->satellite_saved_rx_tone = split ? sm->base_rx_tone : sm->view.ch.rx_tone;
+			sm->satellite_saved_tx_tone = split ? sm->base_tx_tone : sm->view.ch.tx_tone;
+			sm->satellite_restore_rx_hz = split ? sm->base_rx_hz : sm->view.ch.rx_hz;
+			sm->satellite_restore_tx_hz = split ? sm->base_tx_hz : sm->view.ch.tx_hz;
 		}
 		sm->satellite_view.nominal_rx_hz = nominal_rx_hz;
 		sm->satellite_view.nominal_tx_hz = nominal_tx_hz;
@@ -9083,7 +9083,8 @@ static void clear_temp_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
 static void split_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
 	uint32_t want = (uint32_t)req->arg;
-	if (busy || want >= RADIO_SPLIT_COUNT || !sm->view.split_ok ||
+	// The split in effect: nothing (split_apply would drop a tone chosen for now, and tune() cut a reception)
+	if (busy || want >= RADIO_SPLIT_COUNT || want == sm->view.split || !sm->view.split_ok ||
 	    (want == RADIO_SPLIT_REVERSE && sm->view.ch.mode == RADIO_MODE_DMR)) {
 		return;
 	}

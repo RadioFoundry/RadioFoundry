@@ -1013,17 +1013,32 @@ static void test_satellite_override(void)
 	CHECK(sm.view.split_ok);
 	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
 	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.ch.tx_hz == 444100000);
+	int rx_split = hw.rx_calls;
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);	// the split in effect: nothing, no retune
+	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND && hw.rx_calls == rx_split);
+	// A pass that starts during a transmission: the split ends, its frequencies kept until the transmission ends
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
 	radio_sm_satellite_update(&sm, true, 2u, 3u, nominal_rx, nominal_tx, 670u,
 				 true, nominal_rx + 10u, nominal_tx + 10u, 10, 10, now);
-	CHECK(sm.satellite_view.tracking && sm.view.split == RADIO_SPLIT_OFF);
+	CHECK(sm.satellite_view.tracking && sm.view.split == RADIO_SPLIT_OFF && sm.view.ch.tx_hz == 444100000);
+	req(RREQ_PTT, 0);
 	CHECK(sm.view.ch.rx_hz == nominal_rx + 10u && sm.view.ch.tx_hz == nominal_tx + 10u);
 	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
 	CHECK(sm.view.split == RADIO_SPLIT_OFF && sm.view.ch.tx_hz == nominal_tx + 10u);
 	radio_sm_satellite_update(&sm, true, 2u, 3u, nominal_rx, nominal_tx, 670u,
 				 true, nominal_rx + 20u, nominal_tx + 20u, 20, 20, now + 1u);
 	CHECK(sm.satellite_view.tracking && sm.view.split == RADIO_SPLIT_OFF);
+	// ... and ends during one: refused while the restore waits
+	req(RREQ_PTT, 1);
 	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now + 2u);
-	CHECK(!sm.satellite_view.tracking && sm.view.split_ok);
+	CHECK(!sm.satellite_view.tracking && sm.satellite_pending);
+	sm.view.state = RS_IDLE;		// PTT still held: the restore waits, the request isn't busy
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF);
+	sm.view.state = RS_TX;
+	req(RREQ_PTT, 0);
+	CHECK(!sm.satellite_pending && sm.view.split_ok);
 	CHECK(sm.view.ch.rx_hz == 444100000 && sm.view.ch.tx_hz == 449100000);
 	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
 	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.ch.tx_hz == 444100000);
