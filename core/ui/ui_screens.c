@@ -14,6 +14,8 @@
 #include "codeplug/codeplug_modes.h"	// channel kinds: the mode word
 #if CONFIG_M17
 #include "m17/m17.h"
+#include "m17/m17_codeplug.h"
+#include "m17/m17_contact.h"
 #endif
 #if CONFIG_DMR_TRUNK
 #include "dmr/trunk/t3_ms.h"	// the engine's states, for the trunked status words
@@ -1209,6 +1211,10 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 	if (v->ch.mode == RADIO_MODE_M17 && !v->ch.rx_only && v->ch.tx_hz != 0) {
 		const char *who = v->m17.tx_dst[0] == '\0' || strcmp(v->m17.tx_dst, "ALL") == 0 ?
 			TR(QUICK_VALUE_ALL, "All") : v->m17.tx_dst;
+		char named[CODEPLUG_NAME_LEN + 1];
+		uint64_t to;
+		if (CONFIG_M17_CONTACTS && m17_dst_parse(v->m17.tx_dst, &to) && ui_m17_contact_name(to, named))
+			who = named;
 		int x = gfx_text(f, 0, L->talk_y, buf, c);
 		char fit[40];
 		x = gfx_text(f, x, L->talk_y, GLYPH_ARROW, ui_col.dim);
@@ -2269,14 +2275,28 @@ static int __attribute__((noinline)) m17_rx_lines(const radio_m17_view_t *m, boo
 	const char *src = m->caller[0] ? m->caller : GLYPH_ELLIPSIS;
 	const char *dst = strcmp(m->dest, "ALL") == 0 ? TR(QUICK_VALUE_ALL, "All") : m->dest;
 	const char *status = m17_rx_status(m->rx_state);
-	char target[40], can[16], via[48], fit[RADIO_M17_META_LEN + 2];
+	char target[48], can[16], via[48], fit[RADIO_M17_META_LEN + 2];
 	sbuf_t b;
 
-	sb_init(&b, target, sizeof target);
-	sb_str(&b, src);
-	if (*dst) {
-		sb_str(&b, " " GLYPH_ARROW " ");
-		sb_str(&b, dst);
+	// A caller who is a contact shows with the name in front, when that still fits one line
+	char named[CODEPLUG_NAME_LEN + 1];
+	uint64_t from;
+	bool with_name = CONFIG_M17_CONTACTS && m->caller[0] && m17_dst_parse(m->caller, &from) &&
+		ui_m17_contact_name(from, named);
+	for (;;) {
+		sb_init(&b, target, sizeof target);
+		if (with_name) {
+			sb_str(&b, named);
+			sb_chr(&b, ' ');
+		}
+		sb_str(&b, src);
+		if (*dst) {
+			sb_str(&b, " " GLYPH_ARROW " ");
+			sb_str(&b, dst);
+		}
+		if (!with_name || gfx_text_width(f, target) <= w)
+			break;
+		with_name = false;
 	}
 	sb_init(&b, can, sizeof can);
 	sb_str(&b, "CAN ");
@@ -3844,6 +3864,56 @@ const char *ui_m17_destination(uint64_t dst, char out[RADIO_M17_CALL_LEN])
 	}
 	return m17_addr_decode(raw, out, RADIO_M17_CALL_LEN) ? out : "";
 }
+
+#if CONFIG_M17_CONTACTS
+// Three entries (the destination in force, the programmed one, the caller), a miss cached too, all dropped when the
+// codeplug changes. A miss is one pass over the contact table (m17_contact_find)
+#define M17_NAME_CACHE	3
+static struct {
+	uint64_t addr;
+	char name[CODEPLUG_NAME_LEN + 1];	// empty: no contact has the address
+} m17_names[M17_NAME_CACHE];
+static uint8_t m17_names_n, m17_names_next;
+static uint32_t m17_names_serial;
+
+bool ui_m17_contact_name(uint64_t addr, char out[CODEPLUG_NAME_LEN + 1])
+{
+	uint32_t serial = codeplug_serial();
+	if (serial != m17_names_serial) {
+		m17_names_serial = serial;
+		m17_names_n = 0;
+	}
+	uint8_t i;
+	for (i = 0; i < m17_names_n && m17_names[i].addr != addr; i++)
+		;
+	if (i == m17_names_n) {
+		i = m17_names_next;
+		m17_names_next = (uint8_t)((i + 1u) % M17_NAME_CACHE);
+		if (m17_names_n < M17_NAME_CACHE)
+			m17_names_n++;
+		m17_names[i].addr = addr;
+		m17_contact_find(addr, m17_names[i].name);
+	}
+	str_copy(out, CODEPLUG_NAME_LEN + 1, m17_names[i].name);
+	return m17_names[i].name[0] != '\0';
+}
+#else
+bool ui_m17_contact_name(uint64_t addr, char out[CODEPLUG_NAME_LEN + 1])
+{
+	(void)addr;
+	out[0] = '\0';
+	return false;
+}
+#endif
+
+const char *ui_m17_who(uint64_t dst, char out[CODEPLUG_NAME_LEN + 1])
+{
+	if (dst != M17_ADDR_BROADCAST && ui_m17_contact_name(dst, out))
+		return out;
+	char call[RADIO_M17_CALL_LEN];
+	str_copy(out, CODEPLUG_NAME_LEN + 1, ui_m17_destination(dst, call));
+	return out;
+}
 #endif
 
 uint8_t ui_quick_kind(int pos, const radio_view_t *v)
@@ -4019,8 +4089,8 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 			const radio_m17_selected_t *sel = ui_m17_selected(v);
 			if (sel == NULL)
 				return false;
-			char dst[RADIO_M17_CALL_LEN];
-			sb_str(&b, ui_m17_destination(sel->effective_dst, dst));
+			char dst[CODEPLUG_NAME_LEN + 1];
+			sb_str(&b, ui_m17_who(sel->effective_dst, dst));
 			return true;
 		}
 #endif

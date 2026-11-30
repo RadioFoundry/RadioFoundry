@@ -66,6 +66,7 @@
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
 //   variant             the board suspects the image is for another hardware version, until the next reset
 //   supply:<mv>         no battery, and the board measures its DC input, which reads mv (hal_power_t.supply_mv)
+//   m17contacts         two M17 contacts in the contact table: Paddy (MM9PDY) at slot 200, GB7 hotspot (M17-M17 A) at 201
 //   contacts:full       every contact number holds a talkgroup ("Long 31" ...), but every third: a list past 128
 //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
 //   channels:full       every channel number past the 40 holds one ("Far 41" ...), but every third: a list past 128
@@ -137,6 +138,7 @@ void gfx_fit_trace(const char *src, const char *out)
 // them read as one word. Marks of 6 px or less (scroll marks, ellipsis dots) and lines (one pixel thick) are left out.
 
 static bool worst;	// sim_worst: worst-case codeplug content
+static bool sim_m17_ct;		// m17contacts: kind-6 contacts at slots SIM_M17_CT1 and +1
 static uint16_t full_contacts;	// contacts:full / :<n>: every contact number up to it used, but every third
 static bool full_channels;	// channels:full: every channel number used, but every third past 40
 
@@ -1155,18 +1157,32 @@ bool ui_svc_write_contact(uint16_t index, const contact_t *c)
 	sim_ct_edits[n_ct_edits].index = index;
 	sim_ct_edits[n_ct_edits].c = *c;
 	n_ct_edits++;
+	sim_cp_serial++;
 	sim_rec.codeplug_writes++;
 	return true;
 }
 #endif
 
-bool codeplug_contact(uint16_t index, contact_t *out)
+#define SIM_M17_CT1	200u
+// Any contact at a slot, kind contacts too (the codeplug's own readers split them: codeplug_contact, codeplug_kind_contact)
+static bool sim_any_contact(uint16_t index, contact_t *out)
 {
 	for (uint8_t i = 0; i < n_ct_edits; i++) {
 		if (sim_ct_edits[i].index == index) {
 			*out = sim_ct_edits[i].c;
 			return true;
 		}
+	}
+	if (sim_m17_ct && (index == SIM_M17_CT1 || index == SIM_M17_CT1 + 1u)) {
+		memset(out, 0, sizeof *out);
+		strcpy(out->name, index == SIM_M17_CT1 ? "Paddy" : "GB7 hotspot");
+		out->type = CONTACT_OF_KIND | 6u;
+		// The sim's M17 addresses are slots of its own callsign table (m17_dst_parse): a contact is the slot's number
+		uint64_t addr = 0;
+		m17_dst_parse(index == SIM_M17_CT1 ? "MM9PDY" : "M17-M17 A", &addr);
+		out->id = (uint32_t)(addr >> 16);
+		out->id_lo = (uint16_t)addr;
+		return true;
 	}
 	if (full_contacts != 0) {
 		// "TG 100001" ... a talkgroup at each number, none at 3, 6, 9 ...; past the built-in ones
@@ -1197,11 +1213,21 @@ builtin:
 	return true;
 }
 
+bool codeplug_contact(uint16_t index, contact_t *out)
+{
+	return sim_any_contact(index, out) && !(out->type & CONTACT_OF_KIND);
+}
+
+bool codeplug_kind_contact(uint16_t index, uint8_t kind, contact_t *out)
+{
+	return sim_any_contact(index, out) && out->type == (CONTACT_OF_KIND | kind);
+}
+
 bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 {
 	contact_t c;
 	for (uint16_t i = 1; i <= CODEPLUG_CONTACTS_MAX; i++) {
-		if (!fn(i, codeplug_contact(i, &c) ? &c : NULL, ctx))
+		if (!fn(i, sim_any_contact(i, &c) ? &c : NULL, ctx))
 			break;
 	}
 	return true;
@@ -3203,6 +3229,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 	n_edits = 0;
 	n_ct_edits = 0;
+	sim_m17_ct = false;
 	sim_names_reset();
 	sim_cp_serial = 0;
 	sim_cp_insert = false;
@@ -4652,6 +4679,13 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "hwopt") == 0) {		// this radio has hardware options (sim_hwopts)
 		board.hwopts = sim_hwopts;
 		board.hwopt_count = 2;
+		return true;
+	}
+	if (strcmp(t, "m17contacts") == 0) {	// M17 contacts in the contact table
+		sim_m17_ct = true;
+		sim_cp_serial++;
+		changed();
+		advance(200);
 		return true;
 	}
 	if (strcmp(t, "trim") == 0) {		// this radio has a reference trim (hal_radio_t.ref_trim)

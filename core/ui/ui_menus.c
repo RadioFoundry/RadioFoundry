@@ -23,6 +23,7 @@
 #if CONFIG_M17
 #include "m17/m17.h"
 #include "m17/m17_codeplug.h"
+#include "m17/m17_contact.h"
 #endif
 #include "dmr/dmrDataService.h"
 #include "config.h"
@@ -394,6 +395,11 @@ static const tr_id_t canned[] = { TRN(MSG_BODY_CANNED_OK, "OK"), TRN(MSG_BODY_CA
 static char message_buffer[UI_MSG_TEXT_MAX + 64];
 #else
 static char message_buffer[UI_MSG_TEXT_MAX + 48];
+#endif
+#if CONFIG_M17
+// The Talk to picker (m17-talk-to) opened from Quick, the channel editor or the message's To (M17_PICK_*)
+enum { M17_PICK_QUICK, M17_PICK_EDITOR, M17_PICK_MESSAGE };
+static void m17_pick_open(uint8_t mode);
 #endif
 static char aprs_to[AX25_CALL_LEN + 4];
 static char aprs_compose_to[AX25_CALL_LEN + 4];
@@ -2518,9 +2524,6 @@ static void m17_dest_kept(void)
 
 static void m17_dest_open(void)
 {
-	const radio_m17_selected_t *sel;
-	char tmp[RADIO_M17_CALL_LEN];
-	const char *shown;
 	const char *why;
 
 	if (!m17_tx_ready()) {
@@ -2530,8 +2533,15 @@ static void m17_dest_open(void)
 	}
 	if (!m17_context(&m17_generation))
 		return;
-	sel = ui_m17_selected(ui_view());
-	shown = sel != NULL ? ui_m17_destination(sel->base_dst, tmp) : "";
+	m17_pick_open(M17_PICK_MESSAGE);
+}
+
+// Type a callsign: the text entry, starting from the channel's destination
+static void m17_dest_text_open(void)
+{
+	const radio_m17_selected_t *sel = ui_m17_selected(ui_view());
+	char tmp[RADIO_M17_CALL_LEN];
+	const char *shown = sel != NULL ? ui_m17_destination(sel->base_dst, tmp) : "";
 	str_copy(m17_dest_edit, sizeof m17_dest_edit, shown != NULL ? shown : "");
 	text_open(m17_dest_edit, M17_ADDR_CHARS_MAX, SCR_M17_MESSAGE_TO);
 	text_done = m17_dest_kept;
@@ -4352,6 +4362,12 @@ static void m17_dst_open(void)
 	text_done = m17_dst_kept;
 }
 
+// The editor's Talk to row: the picker, which sets the working copy's destination
+static void m17_dst_pick(void)
+{
+	m17_pick_open(M17_PICK_EDITOR);
+}
+
 static const ui_scr_def_t m17_dst_screen = {
 	.name = "m17-channel-destination", .flags = 0, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
 };
@@ -4468,7 +4484,7 @@ static void chinfo_select(uint16_t i, bool hold)
 		ced_air.m17.can_squelch = !ced_air.m17.can_squelch;
 		break;
 	case CE_M17_DST:
-		m17_dst_open();
+		m17_dst_pick();
 		break;
 #endif
 	case CE_BW: c->bw = c->bw == RADIO_BW_25K ? RADIO_BW_12K5 : RADIO_BW_25K; break;
@@ -8821,32 +8837,204 @@ static const ui_scr_def_t picker_screen = {
 };
 
 #if CONFIG_M17
+// ---- The Talk to picker: the fixed rows, the M17 contacts, then Type a callsign ----
+// Raw rows: Default (Quick only), ALL, ECHO, INFO, UNLINK (the last three not for a message), a row for each contact slot
+// (empty unless the slot holds an M17 contact), then Type a callsign. Digits filter by name or callsign
 static const char *const m17_presets[] = { "ALL", "ECHO", "INFO", "UNLINK" };
-enum { M17_TALK_OTHER = 1 + sizeof m17_presets / sizeof m17_presets[0] };
+enum { PK_DEFAULT, PK_ALL, PK_ECHO, PK_INFO, PK_UNLINK, PK_FIRST,
+       PK_SLOTS = CONFIG_M17_CONTACTS ? CODEPLUG_CONTACTS_MAX : 0, PK_TYPE = PK_FIRST + PK_SLOTS };
 static uint32_t m17_talk_generation;
 static uint64_t m17_talk_base;
+static uint64_t pk_dst;		// the destination in force: the row with it is marked and focused
+static uint8_t pk_mode;
 static char m17_talk_text[M17_ADDR_CHARS_MAX + 1];
+
+static void m17_pick_open(uint8_t mode)
+{
+	pk_mode = mode;
+	ui_push(SCR_M17_TALK_TO, 0);
+}
+
+void ui_m17_pick_quick(void)
+{
+	m17_pick_open(M17_PICK_QUICK);
+}
+
+// A destination as text, "ALL" for broadcast
+static const char *pk_text(uint64_t dst, char out[RADIO_M17_CALL_LEN])
+{
+	if (dst == M17_ADDR_BROADCAST)
+		return "ALL";
+	uint8_t raw[M17_ADDR_BYTES];
+	for (int i = M17_ADDR_BYTES - 1; i >= 0; i--) {
+		raw[i] = (uint8_t)dst;
+		dst >>= 8;
+	}
+	return m17_addr_decode(raw, out, RADIO_M17_CALL_LEN) ? out : "";
+}
+
+#if CONFIG_M17_CONTACTS
+static bool pk_contact(const contact_t *c, uint64_t *addr)
+{
+	return c != NULL && m17_contact_addr(c, addr);
+}
+
+// "Name CALLSIGN", what digits match
+static void pk_label(const contact_t *c, uint64_t addr, char *buf, uint8_t len)
+{
+	char call[RADIO_M17_CALL_LEN];
+	sbuf_t b;
+	sb_init(&b, buf, len);
+	sb_str(&b, c->name);
+	sb_chr(&b, ' ');
+	sb_str(&b, pk_text(addr, call));
+}
+#endif
+
+static bool pk_fixed_shown(uint16_t raw)
+{
+	return raw == PK_ALL || (raw <= PK_UNLINK && pk_mode != M17_PICK_MESSAGE);
+}
+
+static bool pk_raw_label(uint16_t raw, char *buf, uint8_t len)
+{
+	if (raw == PK_DEFAULT) {
+		if (pk_mode != M17_PICK_QUICK)
+			return false;
+		str_copy(buf, len, TR(VALUE_DEFAULT, "Default"));
+	} else if (raw <= PK_UNLINK) {
+		if (!pk_fixed_shown(raw))
+			return false;
+		str_copy(buf, len, m17_presets[raw - 1u]);
+	} else if (raw == PK_TYPE) {
+		str_copy(buf, len, TR(M17_ROW_TYPE_CALLSIGN, "Type a callsign" GLYPH_ELLIPSIS));
+	} else {
+#if CONFIG_M17_CONTACTS
+		contact_t c;
+		uint64_t a;
+		if (!codeplug_kind_contact((uint16_t)(raw - PK_FIRST + 1u), M17_CONTACT_KIND, &c) || !pk_contact(&c, &a))
+			return false;
+		pk_label(&c, a, buf, len);
+#else
+		return false;
+#endif
+	}
+	return true;
+}
+
+#if CONFIG_M17_CONTACTS
+typedef struct {
+	ui_raw_fn fn;
+	void *ctx;
+	bool stopped;
+} pk_rows_t;
+
+static bool pk_row(uint16_t index, const contact_t *c, void *p)
+{
+	pk_rows_t *r = p;
+	char label[40];
+	uint64_t a;
+	bool ok = pk_contact(c, &a);
+	if (ok)
+		pk_label(c, a, label, sizeof label);
+	r->stopped = !r->fn((uint16_t)(PK_FIRST + index - 1u), ok ? label : NULL, r->ctx);
+	return !r->stopped;
+}
+#endif
+
+static void pk_raw_each(ui_raw_fn fn, void *ctx, bool labels)
+{
+	(void)labels;
+	char label[40];
+	for (uint16_t raw = 0; raw < PK_FIRST; raw++) {
+		if (!fn(raw, pk_raw_label(raw, label, sizeof label) ? label : NULL, ctx))
+			return;
+	}
+#if CONFIG_M17_CONTACTS
+	pk_rows_t r = { .fn = fn, .ctx = ctx };
+	codeplug_contacts_each(pk_row, &r);
+	if (r.stopped)
+		return;
+#endif
+	fn(PK_TYPE, pk_raw_label(PK_TYPE, label, sizeof label) ? label : NULL, ctx);
+}
+
+static uint16_t pk_raw_count(void) { return PK_TYPE + 1u; }
+
+static const ui_filter_def_t pk_filter = { .raw_count = pk_raw_count, .raw_label = pk_raw_label, .raw_each = pk_raw_each };
+
+// The raw row of the destination in force: a fixed row, else the first contact with it, else Default's (no row)
+static uint16_t pk_raw_in_force(void)
+{
+	for (uint16_t raw = PK_ALL; raw <= PK_UNLINK; raw++) {
+		uint64_t a;
+		if (pk_fixed_shown(raw) && m17_dst_parse(m17_presets[raw - 1u], &a) && a == pk_dst)
+			return raw;
+	}
+#if CONFIG_M17_CONTACTS
+	uint16_t slot = m17_contact_find(pk_dst, NULL);
+	if (slot != 0)
+		return (uint16_t)(PK_FIRST + slot - 1u);
+#endif
+	return PK_DEFAULT;
+}
 
 static void m17_talk_enter(void)
 {
 	const radio_m17_selected_t *sel = ui_m17_selected(ui_view());
 	m17_talk_generation = sel != NULL ? sel->generation : 0;
 	m17_talk_base = sel != NULL ? sel->base_dst : 0;
+	pk_dst = sel != NULL ? sel->effective_dst : M17_ADDR_BROADCAST;
+#if CONFIG_M17_PACKET
+	if (pk_mode == M17_PICK_MESSAGE)
+		pk_dst = m17_talk_base;
+#endif
+#if CONFIG_CHANNEL_EDIT
+	if (pk_mode == M17_PICK_EDITOR && !m17_dst_parse(ced_m17_text, &pk_dst))
+		pk_dst = M17_ADDR_BROADCAST;
+#endif
+	uint16_t want = pk_raw_in_force();
+	// Quick opens on Default while the destination is a fixed row (its marker shows it): the programmed one is the
+	// usual case and the first row is where a hand falls. A contact, or the editor's and the message's own rows, focus
+	if (want == PK_DEFAULT || (pk_mode == M17_PICK_QUICK && want < PK_FIRST))
+		return;
+	for (uint16_t i = 0; i < ui_filter_count(); i++) {
+		if (ui_filter_raw(i) == want) {
+			ui_frame()->focus = i;
+			return;
+		}
+	}
 }
 
-static uint16_t m17_talk_count(void) { return M17_TALK_OTHER + 1; }
+static uint16_t m17_talk_count(void) { return ui_filter_count(); }
 
 static void m17_talk_item(uint16_t i, ui_item_t *it)
 {
-	if (i == 0) {
-		char dst[RADIO_M17_CALL_LEN];
+	uint16_t raw = ui_filter_raw(i);
+	uint64_t a = 0;
+	char name[CODEPLUG_NAME_LEN + 1];
+	if (raw == PK_DEFAULT) {
 		str_copy(it->label, sizeof it->label, TR(VALUE_DEFAULT, "Default"));
-		str_copy(it->value, sizeof it->value, ui_m17_destination(m17_talk_base, dst));
-	} else if (i == M17_TALK_OTHER) {
-		str_copy(it->label, sizeof it->label, TR(M17_ROW_TALK_OTHER, "Other" GLYPH_ELLIPSIS));
-	} else {
-		str_copy(it->label, sizeof it->label, m17_presets[i - 1]);
+		str_copy(it->value, sizeof it->value, ui_m17_who(m17_talk_base, name));
+	} else if (raw == PK_TYPE) {
+		str_copy(it->label, sizeof it->label, TR(M17_ROW_TYPE_CALLSIGN, "Type a callsign" GLYPH_ELLIPSIS));
+	} else if (raw <= PK_UNLINK) {
+		str_copy(it->label, sizeof it->label, m17_presets[raw - 1u]);
+		if (m17_dst_parse(m17_presets[raw - 1u], &a) && a == pk_dst)
+			it->flags |= UI_ITEM_TEMP;
 	}
+#if CONFIG_M17_CONTACTS
+	else {
+		contact_t c;
+		if (codeplug_kind_contact((uint16_t)(raw - PK_FIRST + 1u), M17_CONTACT_KIND, &c) && pk_contact(&c, &a)) {
+			char call[RADIO_M17_CALL_LEN];
+			str_copy(it->label, sizeof it->label, c.name);
+			str_copy(it->value, sizeof it->value, pk_text(a, call));
+			if (a == pk_dst)
+				it->flags |= UI_ITEM_TEMP;
+		}
+	}
+#endif
 }
 
 static const radio_m17_selected_t *m17_talk_current(void)
@@ -8910,40 +9098,92 @@ static const ui_scr_def_t m17_can_squelch_screen = {
 	.count = m17_can_count, .item = m17_can_item, .select = m17_can_select, .enter = m17_can_enter,
 };
 
-static void m17_talk_submit(const char *dest)
+// Queue a temporary destination (0: back to the channel's own)
+static bool m17_talk_queue(uint64_t dst)
 {
 	if (m17_talk_current() == NULL)
-		return;
-	uint64_t dst = 0;
-	if ((dest != NULL && !m17_dst_parse(dest, &dst)) || !radio_req_m17_talk_to(m17_talk_generation, dst)) {
+		return false;
+	if (!radio_req_m17_talk_to(m17_talk_generation, dst)) {
 		ui_toast(TR(M17_TOAST_TALK_TO_FAILED, "Couldn't queue Talk to"));
-		return;
+		return false;
 	}
-	ui_pop();
+	return true;
 }
 
 static void m17_talk_other_kept(void)
 {
-	m17_talk_submit(m17_talk_text);
+	uint64_t dst;
+	if (m17_dst_parse(m17_talk_text, &dst))
+		m17_talk_queue(dst);
+}
+
+// A destination chosen: Quick queues it, the editor and the message take it
+static void pk_choose(uint64_t dst, bool channel_default)
+{
+	char tmp[RADIO_M17_CALL_LEN];
+	if (pk_mode == M17_PICK_QUICK) {
+		if (!m17_talk_queue(channel_default ? 0 : dst))
+			return;
+#if CONFIG_CHANNEL_EDIT
+	} else if (pk_mode == M17_PICK_EDITOR) {
+		str_copy(ced_m17_text, sizeof ced_m17_text, pk_text(dst, tmp));
+		m17_dst_kept();
+#endif
+#if CONFIG_M17_PACKET
+	} else {
+		str_copy(m17_dest_edit, sizeof m17_dest_edit, pk_text(dst, tmp));
+		ui_pop();
+		m17_dest_kept();
+		return;
+#endif
+	}
+	ui_pop();
 }
 
 static void m17_talk_select(uint16_t i, bool hold)
 {
 	if (hold)
 		return;
-	if (i != M17_TALK_OTHER) {
-		m17_talk_submit(i == 0 ? NULL : m17_presets[i - 1]);
-		return;
+	uint16_t raw = ui_filter_raw(i);
+	uint64_t a;
+	if (raw == PK_DEFAULT) {
+		pk_choose(0, true);
+	} else if (raw <= PK_UNLINK) {
+		if (m17_dst_parse(m17_presets[raw - 1u], &a))
+			pk_choose(a, false);
+	} else if (raw == PK_TYPE) {
+		const radio_m17_selected_t *sel = m17_talk_current();
+		if (pk_mode == M17_PICK_QUICK) {
+			if (sel == NULL)
+				return;
+			if (sel->effective_dst == M17_ADDR_BROADCAST)
+				m17_talk_text[0] = '\0';
+			else
+				ui_m17_destination(sel->effective_dst, m17_talk_text);
+		}
+		ui_pop();	// the text entry takes the picker's place: OK or Back returns to where it came from
+#if CONFIG_CHANNEL_EDIT
+		if (pk_mode == M17_PICK_EDITOR) {
+			m17_dst_open();
+			return;
+		}
+#endif
+#if CONFIG_M17_PACKET
+		if (pk_mode == M17_PICK_MESSAGE) {
+			m17_dest_text_open();
+			return;
+		}
+#endif
+		text_open(m17_talk_text, M17_ADDR_CHARS_MAX, SCR_M17_TALK_TO_OTHER);
+		text_done = m17_talk_other_kept;
 	}
-	const radio_m17_selected_t *sel = m17_talk_current();
-	if (sel == NULL)
-		return;
-	if (sel->effective_dst == M17_ADDR_BROADCAST)
-		m17_talk_text[0] = '\0';
-	else
-		ui_m17_destination(sel->effective_dst, m17_talk_text);
-	text_open(m17_talk_text, M17_ADDR_CHARS_MAX, SCR_M17_TALK_TO_OTHER);
-	text_done = m17_talk_other_kept;
+#if CONFIG_M17_CONTACTS
+	else {
+		contact_t c;
+		if (codeplug_kind_contact((uint16_t)(raw - PK_FIRST + 1u), M17_CONTACT_KIND, &c) && pk_contact(&c, &a))
+			pk_choose(a, false);
+	}
+#endif
 }
 
 static const ui_scr_def_t m17_talk_other_screen = {
@@ -8957,9 +9197,10 @@ static const ui_scr_def_t m17_message_to_screen = {
 #endif
 
 static const ui_scr_def_t m17_talk_screen = {
-	.name = "m17-talk-to", .flags = SF_LIST | SF_FIELD, .prefix = TRN(M17_LABEL_TALK_TO, "Talk to"),
+	.name = "m17-talk-to", .flags = SF_LIST | SF_FIELD | SF_FILTER, .prefix = TRN(M17_LABEL_TALK_TO, "Talk to"),
 	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
 	.count = m17_talk_count, .item = m17_talk_item, .select = m17_talk_select, .enter = m17_talk_enter,
+	.filter = &pk_filter,
 };
 #endif
 

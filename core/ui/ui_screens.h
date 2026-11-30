@@ -158,6 +158,12 @@ uint8_t ui_quick_kind(int pos, const radio_view_t *v);
 #if CONFIG_M17
 const radio_m17_selected_t *ui_m17_selected(const radio_view_t *v);
 const char *ui_m17_destination(uint64_t dst, char out[RADIO_M17_CALL_LEN]);
+// Who an address is, for the lines that say who PTT calls: the name of the M17 contact that has it, else the callsign
+// ("All" for broadcast). out holds a name (CODEPLUG_NAME_LEN + 1). Cached by codeplug_serial(), so a draw reads flash
+// only the first time an address is asked for
+const char *ui_m17_who(uint64_t dst, char out[CODEPLUG_NAME_LEN + 1]);
+// The contact's name for an address, false when no M17 contact has it (always, without CONFIG_M17_CONTACTS)
+bool ui_m17_contact_name(uint64_t addr, char out[CODEPLUG_NAME_LEN + 1]);
 #endif
 // True when a contact name only repeats its ID ("TG 123" for talkgroup 123): Home then shows the ID once
 bool ui_name_is_id(const char *name, uint32_t id, bool private_call);

@@ -1640,7 +1640,7 @@ static void quick_activate(int tile)
 	case QT_TALK_TO:
 #if CONFIG_M17
 		if (view->ch.mode == RADIO_MODE_M17)
-			ui_push(SCR_M17_TALK_TO, 0);
+			ui_m17_pick_quick();
 		else
 #endif
 			ui_push(SCR_PICKER, 0);

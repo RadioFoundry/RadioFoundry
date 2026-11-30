@@ -4613,9 +4613,9 @@ msgid "{PTT once  OK use  Hold OK set|OK use  Hold OK set}"
 msgstr "{PTT 1x OK val mtnOK|OK val mtnOK}"
 
 #: core/ui/ui_menus.c
-msgctxt "M17_ROW_TALK_OTHER"
-msgid "Other…"
-msgstr "Autre…"
+msgctxt "M17_ROW_TYPE_CALLSIGN"
+msgid "Type a callsign…"
+msgstr "Saisir un indicatif…"
 
 #: core/ui/ui_menus.c
 msgctxt "M17_TOAST_TALK_TO_FAILED"

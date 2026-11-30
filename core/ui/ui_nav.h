@@ -167,6 +167,10 @@ void ui_aprs_compose(const char *call);
 // The contact editor on a new contact for t: its ID, type and name (a talkgroup or ID as its name when it has none)
 void ui_new_contact(const ui_target_t *t);
 #endif
+#if CONFIG_M17
+// The M17 Talk to picker from Quick
+void ui_m17_pick_quick(void);
+#endif
 // Talk to a target: temporary (SELECT) or permanent (long SELECT); goes Home and says what happened
 void ui_talk(const ui_target_t *t, bool permanent);
 // The board has a key for this action (as a short or a long press)
