@@ -51,7 +51,10 @@ static void fake_stop(void)
 #endif
 }
 static void fake_speaker(bool on) { spk_on = on; }
-static const hal_audio_t audio = { .start = fake_start, .stop = fake_stop, .speaker_pcm = fake_speaker };
+static uint32_t reprimes;	// the board's speaker re-primes (hal_audio_t.spk_reprimes)
+static uint32_t fake_reprimes(void) { return reprimes; }
+static const hal_audio_t audio = { .start = fake_start, .stop = fake_stop, .speaker_pcm = fake_speaker,
+				   .spk_reprimes = fake_reprimes };
 
 static int inits, decodes, nulls, null_run, nplayed;
 static uint8_t played[64];
@@ -96,6 +99,8 @@ static void set_type(uint16_t type)
 	rx.lsf[M17_LSF_TYPE_OFFSET + 1] = (uint8_t)type;
 }
 
+static m17_voice_counts_t session_base;
+
 static void begin_at(void *scratch, void *state, void *queues)
 {
 	m17VoiceEnd();
@@ -105,6 +110,18 @@ static void begin_at(void *scratch, void *state, void *queues)
 	nplayed = decodes = nulls = 0;
 	set_type(M17_TYPE_STREAM | M17_TYPE_VOICE);
 	m17VoiceBegin(scratch, state, queues, &rx);
+	m17VoiceGetCounts(&session_base);
+}
+
+// The receive counters since boot, less those at the last begin_at: the tests below count from their session's start
+static void session_counts(m17_voice_counts_t *c)
+{
+	m17VoiceGetCounts(c);
+	c->rx_frames -= session_base.rx_frames;
+	c->rx_lost -= session_base.rx_lost;
+	c->rx_underruns -= session_base.rx_underruns;
+	c->rx_dropped -= session_base.rx_dropped;
+	c->rx_discarded -= session_base.rx_discarded;
 }
 
 static bool block(void)
@@ -190,7 +207,7 @@ static void test_rules(void *scratch, void *state, void *queues)
 	CHECK(hk->rx_packet == NULL, "voice hooks carry a packet callback");
 	play_one(0x11, 0x12, 0x13, 0x14);
 	drain(3);
-	m17VoiceGetCounts(&c);
+	session_counts(&c);
 	CHECK(c.rx_frames == 4 && c.rx_lost == 0, "frames %u lost %u", (unsigned)c.rx_frames, (unsigned)c.rx_lost);
 
 	feed(3, 12, 0x21, 0x22);
@@ -201,7 +218,7 @@ static void test_rules(void *scratch, void *state, void *queues)
 	feed(4, 13, 0x31, 0x32);
 	CHECK(block() && spk[0] == 40 && spk[AUDIO_BLOCK_SAMPLES - 1] == 40, "count 13 was not a NULL decode");
 	CHECK(block() && spk[0] == 20, "the codec fade was rewritten");
-	m17VoiceGetCounts(&c);
+	session_counts(&c);
 	CHECK(nulls == nulls_before + 2 && c.rx_lost == 2, "lost %d counts %u", nulls - nulls_before,
 		(unsigned)c.rx_lost);
 
@@ -209,7 +226,7 @@ static void test_rules(void *scratch, void *state, void *queues)
 	hk->rx_lost(NULL);
 	block();
 	block();
-	m17VoiceGetCounts(&c);
+	session_counts(&c);
 	CHECK(nulls == nulls_before + 2 && c.rx_lost == 4, "gap nulls %d lost %u", nulls - nulls_before,
 		(unsigned)c.rx_lost);
 
@@ -217,7 +234,7 @@ static void test_rules(void *scratch, void *state, void *queues)
 	decodes_before = decodes;
 	block();
 	CHECK(nulls == nulls_before + 1, "an empty queue during a call was not a lost frame");
-	m17VoiceGetCounts(&c);
+	session_counts(&c);
 	CHECK(c.rx_underruns == 1, "underruns %u", (unsigned)c.rx_underruns);
 	CHECK(decodes == decodes_before + 1, "the underrun did not call the decoder");
 
@@ -362,7 +379,7 @@ static void test_rx_counters(void *scratch, void *state, void *queues)
 	hk->rx_start(&rx, NULL);
 	for (int i = 0; i < 10; i++)	// 20 codec frames into a queue of 16, with no callback
 		feed((uint16_t)(i + 1), 0, (uint8_t)(2 * i + 1), (uint8_t)(2 * i + 2));
-	m17VoiceGetCounts(&c);
+	session_counts(&c);
 	CHECK(c.rx_dropped == 4 && c.rx_discarded == 0 && c.rx_frames == 0, "full queue: dropped %u discarded %u",
 	      (unsigned)c.rx_dropped, (unsigned)c.rx_discarded);
 	m17VoicePoll();
@@ -373,7 +390,7 @@ static void test_rx_counters(void *scratch, void *state, void *queues)
 	feed(1, 0, 0x71, 0x72);
 	feed(2, 0, 0x73, 0x74);
 	CHECK(!block() && block() && played[nplayed - 1] == 0x71, "the new call did not play");
-	m17VoiceGetCounts(&c);
+	session_counts(&c);
 	CHECK(c.rx_dropped == 4 && c.rx_discarded == 8 && c.rx_frames == 9, "old call: dropped %u discarded %u frames %u",
 	      (unsigned)c.rx_dropped, (unsigned)c.rx_discarded, (unsigned)c.rx_frames);
 	m17VoiceEnd();
@@ -384,9 +401,48 @@ static void test_rx_counters(void *scratch, void *state, void *queues)
 	hk->rx_end(NULL);
 	m17VoicePoll();
 	block();
-	m17VoiceGetCounts(&c);
+	session_counts(&c);
 	CHECK(c.rx_discarded == 2 && c.rx_frames == 0, "a call ended before playback: discarded %u",
 	      (unsigned)c.rx_discarded);
+	m17VoiceEnd();
+}
+
+// The receive counters outlive the call's memory (the view is read after the call): End releases the queue, and the
+// totals and the latest call's share still read. A new session adds to them
+static void test_rx_counts_survive(void *scratch, void *state, void *queues)
+{
+	m17_voice_counts_t a, b;
+
+	begin_at(scratch, state, queues);
+	m17VoiceGetCounts(&a);
+	play_one(0x11, 0x12, 0x13, 0x14);
+	reprimes += 2;	// the board's speaker queue ran out twice during the call
+	drain(3);
+	block();	// an underrun
+	hk->rx_end(NULL);
+	drain(2);
+	m17VoiceEnd();
+	memset(queues, 0xa5, sizeof(m17_voice_queue_t));	// the memory goes to another use
+	m17VoiceGetCounts(&b);
+	CHECK(b.rx_frames == a.rx_frames + 4 && b.rx_underruns == a.rx_underruns + 1 && b.rx_lost == a.rx_lost &&
+	      b.rx_discarded == a.rx_discarded && b.rx_dropped == a.rx_dropped,
+	      "released memory: frames +%u underruns +%u lost +%u", (unsigned)(b.rx_frames - a.rx_frames),
+	      (unsigned)(b.rx_underruns - a.rx_underruns), (unsigned)(b.rx_lost - a.rx_lost));
+	CHECK(b.last.frames == 4 && b.last.underruns == 1 && b.last.lost == 0 && b.last.spk_reprimes == 2 &&
+	      b.spk_reprimes == reprimes, "the last call after release: frames %u underruns %u reprimes %u",
+	      (unsigned)b.last.frames, (unsigned)b.last.underruns, (unsigned)b.last.spk_reprimes);
+	CHECK(b.tx_encoded == 0 && b.tx_mic_peak == 0, "no session: the transmit figures are zero");
+
+	begin_at(scratch, state, queues);
+	play_one(0x21, 0x22, 0x23, 0x24);
+	m17VoiceGetCounts(&a);
+	CHECK(a.rx_frames == b.rx_frames + 1 && a.last.frames == 1 && a.last.underruns == 0 && a.last.spk_reprimes == 0,
+	      "the next session adds on, and last_ is its call's: frames +%u last %u",
+	      (unsigned)(a.rx_frames - b.rx_frames), (unsigned)a.last.frames);
+	m17VoiceBegin(scratch, state, queues, &rx);	// memory replaced without End: the counts stay
+	m17VoiceGetCounts(&b);
+	CHECK(b.rx_frames == a.rx_frames, "begin without end lost the counts (%u -> %u)", (unsigned)a.rx_frames,
+	      (unsigned)b.rx_frames);
 	m17VoiceEnd();
 }
 
@@ -609,7 +665,7 @@ static void test_tx_queue(void *scratch, void *state, void *queues)
 	tx_block(100);
 	tx_block(100);
 	expect_pair(6, 7);
-	m17VoiceGetCounts(&counts);
+	session_counts(&counts);
 	// The two underfills before the first pair are the priming (review 111 finding 8): one underrun, after it
 	CHECK(counts.tx_encoded == 7 && counts.tx_dropped == 1 && counts.tx_underruns == 1,
 	      "TX counters encoded=%u dropped=%u underfills=%u", counts.tx_encoded, counts.tx_dropped,
@@ -618,7 +674,7 @@ static void test_tx_queue(void *scratch, void *state, void *queues)
 	m17VoiceTxStop();
 	CHECK(!running && stops == 1, "TX stop did not quiesce the callback exactly once");
 	expect_underfill();
-	m17VoiceGetCounts(&counts);
+	session_counts(&counts);
 	CHECK(counts.tx_underruns == 1, "an inactive TX recorded a pair underfill");
 	m17VoiceEnd();
 }
@@ -723,7 +779,7 @@ static void test_tx_quiet_gain(void *scratch, void *state, void *queues)
 	for (int i = 0; i < 30; i++)
 		tx_block(500);
 	CHECK(got_gain(500, 1019 / 256.0), "a quiet mic did not get +12 dB: %.1f", encoded_rms);
-	m17VoiceGetCounts(&c);
+	session_counts(&c);
 	CHECK(c.tx_mic_peak == 500 && miclimit_q8_db(c.tx_mic_low_q8) == 12 && c.tx_enc_peak > 1900 &&
 	      c.tx_enc_peak < 2100, "mic figures peak %u enc %u low %u", c.tx_mic_peak, c.tx_enc_peak, c.tx_mic_low_q8);
 	m17VoiceEnd();
@@ -777,7 +833,7 @@ static void test_tx_keyup_step(void *scratch, void *state, void *queues)
 		      encoded_rms);
 		for (int i = 0; i < 49; i++)
 			tx_route_block(0, 20000, 600);
-		m17VoiceGetCounts(&c);
+		session_counts(&c);
 		// Within 10 % of the sine's own peak at the full gain: the filter's start on a sine adds about 5 %
 		CHECK(encoded_peak <= (int)(600 * set / 256.0 * 1.1), "late %d: a burst at the encoder: peak %d", late,
 		      encoded_peak);
@@ -824,7 +880,7 @@ static void test_tx_offset_keyup(void *scratch, void *state, void *queues)
 		CHECK(encoded_peak == 0, "set %u: the key-up reached the encoder: peak %d", set, encoded_peak);
 		for (int i = 0; i < 100; i++)
 			tx_route_block(0, 2749, amp);
-		m17VoiceGetCounts(&c);
+		session_counts(&c);
 		CHECK(c.tx_mic_low_q8 == set, "set %u: the limiter cut to %d dB", set, miclimit_q8_db(c.tx_mic_low_q8));
 		CHECK(c.tx_enc_peak <= (unsigned)(amp * set / 256.0 * 1.1) && c.tx_enc_peak > 900 && c.tx_enc_peak < 1010,
 		      "set %u: encoder peak %u", set, c.tx_enc_peak);
@@ -847,12 +903,12 @@ static void test_tx_priming(void *scratch, void *state, void *queues)
 	expect_underfill();	// prime: no block yet
 	tx_block(100);
 	expect_underfill();	// one codec frame, no pair yet
-	m17VoiceGetCounts(&c);
+	session_counts(&c);
 	CHECK(c.tx_underruns == 0, "the priming counted %u underruns", (unsigned)c.tx_underruns);
 	tx_block(100);
 	expect_pair(1, 2);
 	expect_underfill();
-	m17VoiceGetCounts(&c);
+	session_counts(&c);
 	CHECK(c.tx_underruns == 1, "an underfill after the first pair counted %u", (unsigned)c.tx_underruns);
 	m17VoiceEnd();
 }
@@ -904,7 +960,7 @@ static void test_tx_release(void *scratch, void *state, void *queues)
 	      b);
 	CHECK(m17_engine_tx_read(&e, buf, sizeof buf) == M17_FRAME_SYMS / 4 && buf[0] == 0x55 && buf[1] == 0x5D,
 	      "no end of transmission after the speech");
-	m17VoiceGetCounts(&c);
+	session_counts(&c);
 	CHECK(c.tx_encoded == 6 && c.tx_dropped == 0 && c.tx_underruns == 0, "encoded %u dropped %u underruns %u",
 	      (unsigned)c.tx_encoded, (unsigned)c.tx_dropped, (unsigned)c.tx_underruns);
 	m17VoiceTxStop();				// the transmission's end (m17_tx_clear)
@@ -930,7 +986,7 @@ static void test_tx_release(void *scratch, void *state, void *queues)
 	CHECK(fn == 1 && a == 3 && b == 4, "second after release: %04x %u/%u", fn, a, b);
 	next_stream(&e, &fn, &a, &b);
 	CHECK(fn == 0x8002 && a == 5 && b == 6, "the flush and the pad: %04x %u/%u", fn, a, b);
-	m17VoiceGetCounts(&c);
+	session_counts(&c);
 	CHECK(c.tx_encoded == 6 && c.tx_dropped == 0, "encoded %u dropped %u", (unsigned)c.tx_encoded,
 	      (unsigned)c.tx_dropped);
 	m17VoiceEnd();
@@ -945,7 +1001,7 @@ static void test_tx_release(void *scratch, void *state, void *queues)
 	tx_block(1000);
 	next_stream(&e, &fn, &a, &b);
 	CHECK(fn == 0x8000, "an empty release did not end at once: %04x", fn);
-	m17VoiceGetCounts(&c);
+	session_counts(&c);
 	CHECK(c.tx_encoded == 0, "an empty release encoded %u blocks", (unsigned)c.tx_encoded);
 	// A key-up before that transmission's end starts afresh
 	CHECK(m17VoiceTxStart(&encoder), "a key-up after a release did not start");
@@ -964,12 +1020,12 @@ static void test_tx_mic_level(void *scratch, void *state, void *queues)
 	begin_at(scratch, state, queues);
 	CHECK(m17VoiceTxStart(&encoder), "TX could not start");
 	key_up(0);
-	m17VoiceGetCounts(&c);	// the previous transmission's figures go with this one's first block
+	session_counts(&c);	// the previous transmission's figures go with this one's first block
 	CHECK(c.tx_mic_windows == 0 && c.tx_mic_rms_db == INT16_MIN, "a level before a window: %d", c.tx_mic_rms_db);
 	for (int w = 0; w < 10; w++)
 		for (int i = 0; i < 5; i++)
 			tx_route_block(0, -300, w < 7 ? 300 : 3000);	// 3000: 2121 RMS, -23.8 dBFS
-	m17VoiceGetCounts(&c);
+	session_counts(&c);
 	CHECK(c.tx_mic_windows == 10 && c.tx_mic_rms_db >= -25 && c.tx_mic_rms_db <= -23 && c.tx_mic_dc == -300,
 	      "%u windows at %d dBFS, offset %d", c.tx_mic_windows, c.tx_mic_rms_db, c.tx_mic_dc);
 	m17VoiceEnd();
@@ -996,6 +1052,7 @@ int main(void)
 	test_bench(scratch, state, queues);
 	test_rx_idle_stop(scratch, state, queues);
 	test_rx_counters(scratch, state, queues);
+	test_rx_counts_survive(scratch, state, queues);
 	test_transitions(scratch, state, queues);
 #if CONFIG_M17_STATIC_CODEC
 	test_tx_queue(scratch, state, queues);

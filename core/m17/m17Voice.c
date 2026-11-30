@@ -91,6 +91,10 @@ static uint64_t cb_win_e;
 static uint8_t cb_win_n;
 #endif
 
+// Receive counters of released queue memory (fold_rx), and the totals when the latest call began (last_base). The radio
+// task folds, after the stream has stopped; the audio task takes last_base. m17VoiceGetCounts adds the live queue's
+static m17_voice_rx_counts_t rx_tot, last_base;
+
 static void count_add(uint32_t *field)
 {
 	// One writer per counter. A fetch-add would pull in libatomic on C-SKY.
@@ -431,11 +435,66 @@ static void tx_block(m17_voice_queue_t *q, c2fx_enc_t *enc, const int16_t *mic, 
 }
 #endif
 
+static uint32_t spk_reprimes(void)
+{
+	return aud != NULL && aud->spk_reprimes != NULL ? aud->spk_reprimes() : 0;
+}
+
+// The receive counters since boot: the released memory's and the live queue's
+static void rx_totals(m17_voice_rx_counts_t *out)
+{
+	m17_voice_queue_t *q = LOAD(qmem);
+
+	out->frames = LOAD(rx_tot.frames);
+	out->lost = LOAD(rx_tot.lost);
+	out->underruns = LOAD(rx_tot.underruns);
+	out->dropped = LOAD(rx_tot.dropped);
+	out->discarded = LOAD(rx_tot.discarded);
+	out->spk_reprimes = spk_reprimes();
+	if (q == NULL)
+		return;
+	out->frames += __atomic_load_n(&q->rx_frames, __ATOMIC_RELAXED);
+	out->lost += __atomic_load_n(&q->rx_lost, __ATOMIC_RELAXED);
+	out->underruns += __atomic_load_n(&q->rx_underruns, __ATOMIC_RELAXED);
+	out->dropped += __atomic_load_n(&q->rx_dropped, __ATOMIC_RELAXED);
+	out->discarded += __atomic_load_n(&q->rx_discarded, __ATOMIC_RELAXED);
+}
+
+// Audio task, as a received call's first block is taken: m17v.last_* count from here
+static void mark_last(void)
+{
+	m17_voice_rx_counts_t b;
+
+	rx_totals(&b);
+	STORE(last_base.frames, b.frames);
+	STORE(last_base.lost, b.lost);
+	STORE(last_base.underruns, b.underruns);
+	STORE(last_base.dropped, b.dropped);
+	STORE(last_base.discarded, b.discarded);
+	STORE(last_base.spk_reprimes, b.spk_reprimes);
+}
+
+// Radio task, with the stream stopped and the provider done with the memory: its receive counters go into the totals.
+// The memory is unpublished first, so a reader sees them at most once (briefly not at all)
+static void fold_rx(void)
+{
+	m17_voice_queue_t *q = LOAD(qmem);
+
+	if (q == NULL)
+		return;
+	STORE(qmem, NULL);
+	STORE(rx_tot.frames, rx_tot.frames + q->rx_frames);
+	STORE(rx_tot.lost, rx_tot.lost + q->rx_lost);
+	STORE(rx_tot.underruns, rx_tot.underruns + q->rx_underruns);
+	STORE(rx_tot.dropped, rx_tot.dropped + q->rx_dropped);
+	STORE(rx_tot.discarded, rx_tot.discarded + q->rx_discarded);
+}
+
 static void rx_block(int16_t *spk)
 {
 	m17_voice_queue_t *q = LOAD(qmem);
 	uint8_t seq, t, h, queued;
-	bool ended;
+	bool ended, new_call = false;
 
 	if (q == NULL) {
 		silence(spk);
@@ -451,6 +510,7 @@ static void rx_block(int16_t *spk)
 		}
 		STORE(cb_seq, seq);
 		STORE(cb_live, true);
+		new_call = true;
 		cb_primed = false;
 		cb_lead = 0;
 		c2fx_dec_init(dec);
@@ -461,6 +521,8 @@ static void rx_block(int16_t *spk)
 		count_add(&q->rx_discarded);
 	}
 	STORE(rx_tail, t);
+	if (new_call)
+		mark_last();	// after the old call's frames are discarded: they are its, not this call's
 	ended = LOAD(rx_end_seq) == cb_seq;
 	queued = (uint8_t)(h - t);
 	if (!cb_live) {
@@ -573,6 +635,7 @@ void m17VoiceInit(const hal_audio_t *audio)
 
 void m17VoiceBegin(void *sc, void *st, void *qu, const struct m17_rx *rx)
 {
+	fold_rx();	// a session's memory replaced without End: its counts stay
 	rx_head = rx_tail = 0;
 	rx_seq = rx_end_seq = 0;
 	cb_seq = 0;
@@ -723,7 +786,7 @@ void m17VoiceEnd(void)
 	STORE(rx_bound, NULL);
 	scratch = NULL;
 	dec = NULL;
-	STORE(qmem, NULL);
+	fold_rx();
 }
 
 bool m17VoiceStreaming(void)
@@ -794,17 +857,27 @@ static int16_t mic_loud30_db(void)
 
 void m17VoiceGetCounts(m17_voice_counts_t *out)
 {
+	m17_voice_rx_counts_t tot;
+
+	memset(out, 0, sizeof *out);
+	rx_totals(&tot);
+	out->rx_frames = tot.frames;
+	out->rx_lost = tot.lost;
+	out->rx_underruns = tot.underruns;
+	out->rx_dropped = tot.dropped;
+	out->rx_discarded = tot.discarded;
+	out->spk_reprimes = tot.spk_reprimes;
+	// The audio task writes the base field by field as a call begins: a read across that sees a mix for one view
+	out->last.frames = tot.frames - LOAD(last_base.frames);
+	out->last.lost = tot.lost - LOAD(last_base.lost);
+	out->last.underruns = tot.underruns - LOAD(last_base.underruns);
+	out->last.dropped = tot.dropped - LOAD(last_base.dropped);
+	out->last.discarded = tot.discarded - LOAD(last_base.discarded);
+	out->last.spk_reprimes = tot.spk_reprimes - LOAD(last_base.spk_reprimes);
 	m17_voice_queue_t *q = LOAD(qmem);
 
-	if (q == NULL) {
-		memset(out, 0, sizeof *out);
-		return;
-	}
-	out->rx_frames = __atomic_load_n(&q->rx_frames, __ATOMIC_RELAXED);
-	out->rx_lost = __atomic_load_n(&q->rx_lost, __ATOMIC_RELAXED);
-	out->rx_underruns = __atomic_load_n(&q->rx_underruns, __ATOMIC_RELAXED);
-	out->rx_dropped = __atomic_load_n(&q->rx_dropped, __ATOMIC_RELAXED);
-	out->rx_discarded = __atomic_load_n(&q->rx_discarded, __ATOMIC_RELAXED);
+	if (q == NULL)
+		return;	// no session: the transmit figures are zero
 #if CONFIG_M17_STATIC_CODEC
 	out->tx_encoded = __atomic_load_n(&q->tx_encoded, __ATOMIC_RELAXED);
 	out->tx_dropped = __atomic_load_n(&q->tx_dropped, __ATOMIC_RELAXED);

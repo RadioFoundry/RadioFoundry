@@ -46,7 +46,8 @@ typedef struct {
 	uint8_t bits[8];
 } m17_voice_entry_t;
 
-// The caller's queue. Counters live here, not in BSS, so a session restart drops them with the lend.
+// The caller's queue. The live call's counters are here; when the memory is released (End, or Begin with new memory)
+// the receive counters are added into totals in BSS, so m17VoiceGetCounts reads them after the call until the next boot.
 typedef struct {
 	m17_voice_entry_t q[M17_VOICE_QUEUE];
 	uint32_t rx_frames;	// codec frames decoded and played
@@ -62,11 +63,22 @@ typedef struct {
 #endif
 } m17_voice_queue_t;
 
+// The receive counters, since boot
 typedef struct {
+	uint32_t frames, lost, underruns, dropped, discarded;
+	uint32_t spk_reprimes;	// the board's speaker queue ran out and was primed again (hal_audio_t.spk_reprimes)
+} m17_voice_rx_counts_t;
+
+typedef struct {
+	// Since boot (m17v.rx_*): they survive the call's memory
 	uint32_t rx_frames;
 	uint32_t rx_lost;
 	uint32_t rx_underruns;
 	uint32_t rx_dropped, rx_discarded;
+	uint32_t spk_reprimes;
+	// The latest received call's share of them (m17v.last_*), from its first block played
+	m17_voice_rx_counts_t last;
+	// The active session's transmit counters, zero without one
 	uint32_t tx_encoded, tx_dropped, tx_underruns;
 	// The latest transmission's mic, as DMR's voice.tx_mic_*: the largest raw sample (before the high-pass), the
 	// largest sample the encoder got (after the gain; 0 at unity gain) and the limiter's lowest gain (Q8)
