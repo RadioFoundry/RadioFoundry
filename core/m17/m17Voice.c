@@ -136,10 +136,13 @@ static bool plain_voice(const m17_rx_t *rx)
 	       (type & M17_TYPE_ENC_MASK) == 0;
 }
 
-// Bit 15 marks the last voice frame. The signature frames are the low 15 bits, 0x7FFB through 0x7FFF
-static bool signature_fn(uint16_t fn)
+// Bit 15 marks the last voice frame. A signed stream's signature frames are the low 15 bits, 0x7FFB through 0x7FFF
+// (M17 3.2.4). An unsigned stream's frame counter passes through those numbers as it wraps: they are voice
+static bool signature_fn(const m17_rx_t *rx, uint16_t fn)
 {
-	return (uint16_t)(fn & 0x7fffu) >= 0x7ffbu;
+	if ((uint16_t)(fn & 0x7fffu) < 0x7ffbu || rx == NULL || !rx->type_known)
+		return false;
+	return (m17_rx_type(rx) & M17_TYPE_SIGNED_MASK) != 0;
 }
 
 static void queue_one(uint8_t seq, bool lost, const uint8_t *bits)
@@ -210,7 +213,7 @@ static void rx_voice_fec(const uint8_t *voice, uint16_t fn, int errs, void *ctx)
 	// A failed decode has no frame number and no payload
 	if (errs < 0)
 		return;
-	if (signature_fn(fn))
+	if (signature_fn(LOAD(rx_bound), fn))
 		return;
 	open_call_if_idle();
 	seq = LOAD(rx_seq);

@@ -226,13 +226,24 @@ static void test_rules(void *scratch, void *state, void *queues)
 	CHECK(!block() && nulls == nulls_before && !spk_on, "the ended call kept concealing");
 	m17VoiceEnd();
 
+	// Signature frame numbers are skipped on a signed stream only (review 111 finding 12)
 	begin_at(scratch, state, queues);
+	set_type((uint16_t)((M17_TYPE_STREAM | M17_TYPE_VOICE) | M17_TYPE_SIGNED_MASK));
 	feed(0x7ffb, 0, 0xab, 0xcd);
 	feed(0xffff, 0, 0xab, 0xcd);
 	feed(0x7fff, 0, 0xab, 0xcd);
 	m17VoicePoll();
 	CHECK(starts == 0 && decodes == 0, "a signature frame was queued");
 	play_one(0x61, 0x62, 0x63, 0x64);
+	m17VoiceEnd();
+
+	begin_at(scratch, state, queues);	// unsigned: the counter wraps through 0x7FFB-0x7FFF and they are voice
+	hk->rx_start(&rx, NULL);
+	feed(0x7ffc, 0, 0x65, 0x66);
+	feed(0x7ffd, 0, 0x67, 0x68);
+	m17VoicePoll();
+	CHECK(starts == 1 && !block() && block() && played[nplayed - 1] == 0x65,
+	      "an unsigned stream's frame 0x7FFC was taken as a signature");
 	// 0x8001 keeps bit 15 and is still a voice frame
 	m17VoiceEnd();
 
