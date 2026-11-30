@@ -284,6 +284,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `REF_TRIM` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `BATTERY_SAVE` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `VIBRATE` | ? | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ |
+| `THERMAL` | … | ● | … | … | ● | ● | … | … |
 | `GPS` | ● | ● | ✕ | ● | ● | ● | ● | ✕ |
 | `AUDIO_PROBE` | … | ○ | … | … | … | ○ | ○ | … |
 | `STUB_ENTRY` | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -371,6 +372,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Beeps and alert tones | `BEEP` | 1,552 | 1,800 |  |
 | Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | — | — | Needs `BEEP`. Not measured yet: no C-SKY or ARM compiler in the session that wrote it |
 | Vibration alerts (Settings > Sound > Vibrate) | `VIBRATE` | 520* | — | Needs a vibration motor (`hal_power_t.vibrate`): none of these radios has one RadioFoundry drives. On for the DM-1801 Pro. Measured 2026-10-16 with `CONFIG_SNMP=n`; 236 B with LTO |
+| Over-temperature monitor: a warning at 85 C, a halt and switch-off at 100 C ([radio-features.md](spec/radio-features.md) 5.8) | `THERMAL` | 2,136 | 1,560 | Needs the MCU's die temperature reading (`hal_power_t.temp_c10`); not written for the MD-9600 and the HR_C7000 radios. Measured 2026-11-30 on the default builds |
 | GPS receiver: the module driver and its NMEA input (Settings > Location > GPS) | `GPS` | — | 1,196 | Needs a GPS receiver. Off, DMR GPS Info, LRRP and APRS send the fixed position when one is set ([position](spec/position.md)). MD-380 measured 2026-10-22 (LTO, 58f2cebe). The DM-1701 has none from the factory but listens for an owner-fitted one (1,308 B, LTO) |
 
 ## DMR data
