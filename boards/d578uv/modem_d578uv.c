@@ -63,7 +63,7 @@ static const uint8_t cal_offset_default[8] = { 0x00, 0x82, 0x02, 0xD0, 0x02, 0xD
 #define MIC_GAIN		0x20
 
 static volatile bool boot_done;		// the boot has ended, either way (modem_task)
-static bool booted;
+static volatile bool booted;	// false again while a restart boots the chip (modem_task)
 static sct_boot_result_t boot_result = SCT_BOOT_SILENT;
 static SemaphoreHandle_t lock;
 static sct_rx_t rx;
@@ -430,6 +430,8 @@ int d578uv_modem_identity(uint8_t q, const uint8_t **d)
 static bool port_send(const uint8_t *buf, uint16_t len, void *ctx)
 {
 	(void)ctx;
+	if (!booted)
+		return false;	// the chip restarts (modem_task): its bus belongs to the boot
 	return sct_host_send(&host, buf, len);
 }
 
@@ -517,10 +519,29 @@ static void modem_task(void *arg)
 		boot_result = sct_host_boot(&host, &rx, BOOT_TIMEOUT_MS);
 		booted = boot_result == SCT_BOOT_OK;
 		boot_done = true;
+		if (!booted)
+			sct_dmr_restarted(false, hal_millis());	// a fault of its own: restarted like a chip that went silent
 	}
-	while (!booted && !CONFIG_AIR)
+	while (!block && !CONFIG_AIR)
 		vTaskDelay(portMAX_DELAY);	// FM only: nothing to poll
 	for (;;) {
+		// A chip that stopped answering, or whose boot failed, is reset and booted again (docs/spec/modem-sct.md 11).
+		// Asked on every pass, booted or not, so a failed restart gets the next one. The engine's lock isn't held:
+		// the boot takes seconds, and a call to the engine meanwhile finds booted false
+		if (block && sct_dmr_restart_due(hal_millis())) {
+			// Cleared under the lock the engine sends under, so no send is halfway when the boot takes the bus. Only
+			// this task reads the bus, so no other task can take the boot's answers
+			port_lock(NULL);
+			booted = false;
+			port_unlock(NULL);
+			// The boot block's load is a tight bus loop for seconds: at this task's priority it would starve the
+			// radio task, the screen and the debug link
+			vTaskPrioritySet(NULL, tskIDLE_PRIORITY + 1);
+			boot_result = sct_host_boot(&host, &rx, BOOT_TIMEOUT_MS);
+			vTaskPrioritySet(NULL, MODEM_TASK_PRIORITY);
+			booted = boot_result == SCT_BOOT_OK;
+			sct_dmr_restarted(booted, hal_millis());
+		}
 		if (booted) {
 			port_lock(NULL);
 			sct_host_poll(&host, &rx, on_packet, NULL);
