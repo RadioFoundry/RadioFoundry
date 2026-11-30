@@ -1477,6 +1477,9 @@ static const flow_t flows_k[] = {
 	  "split=0 toast=Hotspot_on:_OK_stops_it screen=hotspot", 1, false },
 	{ "K talkaround ends with BACK", "down splitkey wait:3000", "back", "split=0 txhz=147660000", 1, false },
 	{ "K talkaround ends with the channel", "down splitkey", "up down", "split=0 txhz=147660000", 2, false },
+	// Dual watch: the selected channel's, wherever the receiver is (ui_dual_view)
+	{ "K talkaround key in dual watch, the receiver on B", "down quick 7", "tune:b splitkey",
+	  "split=1 toast=DIR", 1, false },
 	{ "K a key set to key lock", "", "lockkey", "locked=1", 1, false },
 	{ "K key lock unlocks too", "lockkey", "lockkey", "locked=0", 1, false },
 	{ "K call back: the last talkgroup", CALLER, "cbkey ptt", "txid=91 txpriv=0", 2, false },

@@ -2238,9 +2238,11 @@ static void test_dual_watch(void)
 		CHECK(wait_on(far, 2500) && sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.ch.tx_hz == 445900000);
 		CHECK(sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 885);
 	}
+	chans[8].tx_hz = chans[8].rx_hz;	// the channel made simplex meanwhile: no split comes back on it
+	CHECK(wait_on(home, 2500));
+	CHECK(wait_on(far, 2500) && !sm.view.split_ok && sm.view.split == RADIO_SPLIT_OFF);
 	dual_stop();
 	req(RREQ_CLEAR_TEMP, 0);
-	chans[8].tx_hz = chans[8].rx_hz;
 	dual(home, other, 1);
 	dual(home, far, 1);
 	CHECK(wait_on(far, 2500) && sm.view.temp == 0 && !sm.view.temporary);

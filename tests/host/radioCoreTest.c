@@ -1862,6 +1862,8 @@ static void test_split(void)
 	CHECK(sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 1000);
 	req(RREQ_SPLIT, RADIO_SPLIT_COUNT);	// not a split
 	CHECK(sm.view.split == RADIO_SPLIT_OFF);
+	req(RREQ_SPLIT, 0x100 | RADIO_SPLIT_TALKAROUND);	// nor this, whatever its low byte says
+	CHECK(sm.view.split == RADIO_SPLIT_OFF);
 
 	// A split change sets the tones from the channel's own; while one is on, no tone is a temporary change to save
 	subtone_t t885 = { TONE_CTCSS, 885 };
@@ -2306,6 +2308,37 @@ static void test_vfo_quick_settings_kept(void)
 	setup_codeplug();
 }
 
+// Talkaround on a DMR repeater channel: direct, TX on the RX frequency. No reverse on DMR, and a channel made DMR
+// for now leaves reverse
+static void test_split_dmr(void)
+{
+	dmr_start(true);			// channel 4: DMR, 438.5 simplex
+	chans[4].tx_hz = 433500000;		// ... a repeater
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	CHECK(sm.view.split_ok && d->rmo);
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	run(50);
+	CHECK(!d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 438500000 && sm.view.ch.color_code == 2);
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	run(50);
+	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 438500000);
+	req(RREQ_SPLIT, RADIO_SPLIT_OFF);
+	run(50);
+	CHECK(d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 433500000);
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF);
+
+	req(RREQ_MODE, RADIO_MODE_FM);		// FM for now: reverse is allowed
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	CHECK(sm.view.split == RADIO_SPLIT_REVERSE && sm.view.ch.rx_hz == 433500000);
+	req(RREQ_MODE, RADIO_MODE_DMR);		// back to DMR: through the repeater again
+	run(50);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 433500000);
+}
+
 #if !CONFIG_VFO_DMR
 // Without the DMR VFO (CONFIG_VFO_DMR=0) the VFO is analog and every DMR request in it is refused
 static void test_vfo_no_dmr(void)
@@ -2340,37 +2373,6 @@ static void test_vfo_no_dmr(void)
 #else
 // The DMR VFO (CONFIG_VFO_DMR): mode, color code, slot and talk target are the VFO's own settings, kept across
 // restarts, and receive and transmit follow them like a DMR channel's
-// Talkaround on a DMR repeater channel: direct, TX on the RX frequency. No reverse on DMR, and a channel made DMR
-// for now leaves reverse
-static void test_split_dmr(void)
-{
-	dmr_start(true);			// channel 4: DMR, 438.5 simplex
-	chans[4].tx_hz = 433500000;		// ... a repeater
-	req(RREQ_ZONE_POS, 0);
-	req(RREQ_ZONE_POS, 3);
-	run(50);
-	const radio_dmr_view_t *d = &sm.view.dmr;
-	CHECK(sm.view.split_ok && d->rmo);
-	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
-	run(50);
-	CHECK(!d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 438500000 && sm.view.ch.color_code == 2);
-	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
-	run(50);
-	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 438500000);
-	req(RREQ_SPLIT, RADIO_SPLIT_OFF);
-	run(50);
-	CHECK(d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 433500000);
-	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
-	CHECK(sm.view.split == RADIO_SPLIT_OFF);
-
-	req(RREQ_MODE, RADIO_MODE_FM);		// FM for now: reverse is allowed
-	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
-	CHECK(sm.view.split == RADIO_SPLIT_REVERSE && sm.view.ch.rx_hz == 433500000);
-	req(RREQ_MODE, RADIO_MODE_DMR);		// back to DMR: through the repeater again
-	run(50);
-	CHECK(sm.view.split == RADIO_SPLIT_OFF && d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 433500000);
-}
-
 static void test_vfo_dmr(void)
 {
 	const radio_dmr_view_t *d = &sm.view.dmr;
@@ -12182,9 +12184,9 @@ int main(void)
 #endif
 	test_dmr_stalled();
 	test_dmr_list_talk_target();
+	test_split_dmr();
 #if CONFIG_VFO_DMR
 	test_vfo_dmr();
-	test_split_dmr();
 #else
 	test_vfo_no_dmr();
 #endif

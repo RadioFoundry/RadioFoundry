@@ -617,8 +617,9 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 	}
 	if (!sm->view.vfo) {	// the VFO keeps its own settings
 		channel_t *ch = &sm->view.ch;
-		if (k->split != RADIO_SPLIT_OFF) {	// the same channel: allowed as it was. Before the tones: a tone
-			sm->view.split = k->split;	// chosen for now under the split stays
+		set_temporary(sm);			// view.split_ok as the channel is now: a codeplug write may have
+		if (k->split != RADIO_SPLIT_OFF && sm->view.split_ok) {	// made it simplex. Before the tones: a
+			sm->view.split = k->split;	// tone chosen for now under the split stays
 			split_apply(sm);
 		}
 		ch->bw = k->bw;
@@ -9065,8 +9066,8 @@ static void clear_temp_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
 // Talkaround, reverse or back to the channel's own frequencies and tones (radio-features.md 6.3)
 static void split_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
-	uint8_t want = (uint8_t)req->arg;
-	if (busy || req->arg < 0 || want >= RADIO_SPLIT_COUNT || want == sm->view.split || !sm->view.split_ok ||
+	uint8_t want = req->arg >= 0 && req->arg < (int32_t)RADIO_SPLIT_COUNT ? (uint8_t)req->arg : RADIO_SPLIT_COUNT;
+	if (busy || want >= RADIO_SPLIT_COUNT || want == sm->view.split || !sm->view.split_ok ||
 	    (want == RADIO_SPLIT_REVERSE && sm->view.ch.mode == RADIO_MODE_DMR)) {	// see split_dmr
 		return;
 	}
