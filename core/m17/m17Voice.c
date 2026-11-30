@@ -2,8 +2,10 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // M17 voice: stream frames through c2fx to and from PCM blocks (m17Voice.h)
 #include "config.h"
-#if CONFIG_M17 && CONFIG_M17_VOICE	// the whole file
+// Before the file's guard (the header has its own): a build without M17 voice still lists it, so the stack check
+// reads the types of the stores below and doesn't take a counter for a callback (docs/dev/stack-check.md)
 #include "m17Voice.h"
+#if CONFIG_M17 && CONFIG_M17_VOICE	// the whole file
 
 #include <stddef.h>
 #include <stdint.h>
