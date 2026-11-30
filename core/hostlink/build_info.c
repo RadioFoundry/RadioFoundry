@@ -40,7 +40,9 @@ const char *build_start_now(void) { return lang_code(lang_find(0)); }
 #else
 #define NXDN_F	""
 #endif
-#if CONFIG_M17
+#if CONFIG_M17 && CONFIG_M17_CONTACTS
+#define M17_F	"M17,M17_CONTACTS,"
+#elif CONFIG_M17
 #define M17_F	"M17,"
 #else
 #define M17_F	""

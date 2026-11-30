@@ -163,7 +163,7 @@ typedef struct {
 static bool contact_match(uint16_t index, const contact_t *c, void *ctx)
 {
 	contact_scan_t *cs = ctx;
-	if (c == NULL)
+	if (c == NULL || (c->type & CONTACT_OF_KIND))
 		return true;
 	if (c->id == cs->num) {
 		cs->known = true;

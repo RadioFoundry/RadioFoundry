@@ -1851,6 +1851,18 @@ run-m17cp: m17CodeplugTest
 	./m17CodeplugTest
 .PHONY: run-m17cp
 
+# M17 contacts (core/m17/m17_contact.c): the shared vectors, a contact stored, found by address and deleted
+M17CT   := $(CPEDIT) $(CORE)/m17/m17_contact.c $(CORE)/m17/m17_codeplug.c $(CORE)/codeplug/codeplug_records.c $(M17FEC)
+TESTS   += m17ContactTest
+
+m17ContactTest: m17ContactTest.c $(M17CT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/m17/*.h $(CORE)/storage/*.h sim/sim_flash.h) ../vectors/channel-modes.txt
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_M17=1 -o $@ m17ContactTest.c $(M17CT)
+
+run: run-m17ct
+run-m17ct: m17ContactTest
+	./m17ContactTest
+.PHONY: run-m17ct
+
 # Zone editing (core/codeplug/zone_edit.c) on the real codeplug over a simulated flash: add, move, remove, copy,
 # rename, delete, a new channel added in one step, the limits
 ZEDIT   := $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/codeplug/zone_settle.c $(CPEDIT) \

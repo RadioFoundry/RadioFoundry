@@ -601,6 +601,8 @@ static bool ct_row(uint16_t index, const contact_t *c, void *p)
 {
 	ct_rows_t *r = p;
 	char label[40];
+	if (c != NULL && (c->type & CONTACT_OF_KIND))
+		c = NULL;	// a kind contact is no numeric row (its slot keeps its place in the raw numbering)
 	if (c != NULL)
 		contact_label(c, label, sizeof label, r->with_id);
 	r->stopped = !r->fn((uint16_t)(r->first + index - 1u), c != NULL ? label : NULL, r->ctx);
@@ -4709,6 +4711,8 @@ static bool ct_scan(uint16_t index, const contact_t *c, void *ctx)
 			sc->free = index;
 		return true;
 	}
+	if (c->type & CONTACT_OF_KIND)
+		return true;	// a kind contact's slot is taken, and its octets are no ID
 	if (c->id == ct.id && (c->type != CONTACT_PRIVATE) == sc->group) {
 		*sc->dup = *c;
 		sc->dup_found = true;

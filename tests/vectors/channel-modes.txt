@@ -170,3 +170,17 @@ m17call - -
 m17call - - Bob's
 m17call 41422A4344 - A*B
 m17call - - ABCDEFGHIJ
+#
+# m17contact <bytes 0x10-0x17 of a contact record, 16 hex digits> <address, 12 hex digits; - = not an M17 contact>
+# <callsign: the rest of the line, left out after ->: an M17 contact (m17-codeplug.md 5.1). The address octets 0-3 are
+# at 0x10, the type 0x86 at 0x14, octets 4-5 at 0x15 and 0x01 (no timeslot override) at 0x17
+m17contact 0000994386431501 000099434315 MM9PDY
+m17contact 0616FACE86CAED01 0616FACECAED M17-M17 A
+m17contact 00000000860C8101 000000000C81 A B
+m17contact EE6B27FF86FFFF01 EE6B27FFFFFF .........
+m17contact 0000000086000001 -
+m17contact 0000000086002801 -
+m17contact EE6B280086000001 -
+m17contact FFFFFFFF86FFFF01 -
+m17contact 0000994385431501 -
+m17contact 0000994306431501 -

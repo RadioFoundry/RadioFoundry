@@ -1109,6 +1109,74 @@ static void test_name_field_ok(void)
 	CHECK(name_field_ok(buf, sizeof buf, &empty) && empty);
 }
 
+// A kind contact (type CONTACT_OF_KIND | kind, docs/spec/m17-codeplug.md 5.1): the six address octets around the type
+// byte. Every numeric reader sees an empty slot, a scan passes it typed, a find never matches it, and a kind of a number
+// nobody here knows is kept as found. (Writing them is in m17ContactTest.)
+typedef struct {
+	uint16_t kinds, empties;
+	uint16_t free_slot;
+} kind_scan_t;
+
+static bool kind_fn(uint16_t index, const contact_t *c, void *ctx)
+{
+	kind_scan_t *k = ctx;
+	if (c == NULL) {
+		k->empties++;
+		if (k->free_slot == 0)
+			k->free_slot = index;
+	} else if (c->type & CONTACT_OF_KIND) {
+		k->kinds++;
+	}
+	return true;
+}
+
+static void put_kind_contact(uint16_t n, const char *name, uint8_t type, const uint8_t addr[6])
+{
+	uint8_t *c = &image[FL + 0x87620 + 24u * (n - 1u)];
+	put_name(c, name);
+	memcpy(c + 0x10, addr, 4);
+	c[0x14] = type;
+	memcpy(c + 0x15, addr + 4, 2);
+	c[0x17] = 0x01;
+}
+
+static void test_kind_contacts(void)
+{
+	static const uint8_t paddy[6] = { 0x00, 0x00, 0x99, 0x43, 0x43, 0x15 };
+	static const uint8_t refl[6] = { 0x06, 0x16, 0xFA, 0xCE, 0xCA, 0xED };
+	build_openfw();
+	put_contact(1, "Numeric", 201, 0, 0xFF);
+	put_kind_contact(2, "Paddy", 0x86, paddy);
+	put_kind_contact(3, "M17 reflector", 0x86, refl);
+	CHECK(codeplug_init() == CODEPLUG_OPENFW);
+	contact_t c;
+	CHECK(!codeplug_contact(2, &c));	// the numeric reader: an empty slot
+	CHECK(codeplug_kind_contact(2, 6, &c) && strcmp(c.name, "Paddy") == 0 && c.type == 0x86 && c.id == 0x9943u &&
+	      c.id_lo == 0x4315u && c.timeslot == 0);
+	CHECK(codeplug_kind_contact(3, 6, &c) && c.id == 0x0616FACEu && c.id_lo == 0xCAEDu);
+	CHECK(!codeplug_kind_contact(2, 5, &c) && !codeplug_kind_contact(1, 6, &c) && !codeplug_kind_contact(4, 6, &c));
+	// The scan passes both kinds of contact; an empty slot is the only free one
+	kind_scan_t ks = { 0 };
+	CHECK(codeplug_contacts_each(kind_fn, &ks));
+	CHECK(ks.kinds == 2 && ks.empties == CODEPLUG_CONTACTS_MAX - 3 && ks.free_slot == 4);
+	// A find by ID never matches a kind contact, whatever its octets
+	CHECK(!codeplug_contact_find(0x9943u, false, &c) && !codeplug_contact_find(0x9943u, true, &c));
+	CHECK(codeplug_contact_find(201, true, &c) && strcmp(c.name, "Numeric") == 0);
+	// A kind of any number is kept as found: this layer decodes none of them
+	put_kind_contact(4, "Other kind", 0x85, paddy);
+	CHECK(codeplug_init() == CODEPLUG_OPENFW);
+	ks = (kind_scan_t){ 0 };
+	CHECK(codeplug_contacts_each(kind_fn, &ks) && ks.kinds == 3 && ks.free_slot == 5);
+	CHECK(codeplug_kind_contact(4, 5, &c) && !codeplug_contact(4, &c));
+	// A record with the kind bit and no name is an empty slot; so is a type just above the numeric ones
+	put_kind_contact(5, "", 0x86, paddy);
+	image[FL + 0x87620 + 24u * 4u] = 0xFF;
+	put_contact(6, "Type 3", 5, 3, 0xFF);
+	CHECK(codeplug_init() == CODEPLUG_OPENFW);
+	ks = (kind_scan_t){ 0 };
+	CHECK(codeplug_contacts_each(kind_fn, &ks) && ks.kinds == 3 && ks.free_slot == 5);
+}
+
 int main(void)
 {
 	image = malloc(IMAGE_SIZE);
@@ -1121,6 +1189,7 @@ int main(void)
 #endif
 	test_dmr_records();
 	test_contacts_each();
+	test_kind_contacts();
 	test_channel_names();
 	test_name_field_ok();
 	test_iddb();

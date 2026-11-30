@@ -158,7 +158,9 @@ local changes (`-dirty`) carries its build time instead, since its code is newer
 `CONFIG_P25` on a board whose air interface receives it, [p25.md](p25.md) 7.1), so the Codeplug Editor offers P25
 channels only for such a radio. `NXDN` likewise: a build with `CONFIG_NXDN` on a board whose air interface carries
 it at either rate ([nxdn.md](nxdn.md) 6). `M17` likewise requires a build with `CONFIG_M17` on a board whose air
-interface receives or transmits it ([m17.md](m17.md) 10). `off=` lists every switch in `config/features.mk` `FEATURES`
+interface receives or transmits it ([m17.md](m17.md) 10). `M17_CONTACTS` follows it when the build has
+`CONFIG_M17_CONTACTS`: a host writes M17 contact records ([m17-codeplug.md](m17-codeplug.md) 5) only to a radio that
+lists it, since older firmware reads such a slot as empty and its New contact may overwrite it. `off=` lists every switch in `config/features.mk` `FEATURES`
 that the build left off, except those the board can't have or hasn't written (`BOARD_UNSUPPORTED`,
 `BOARD_NOT_WRITTEN`). With it a host knows the whole build: the web installer's update keeps a custom build's choices
 by it. `preset=` is the release variant the image was built as (`VARIANT`, `full` without one), or `custom` when a
