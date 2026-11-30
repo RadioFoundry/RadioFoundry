@@ -1451,9 +1451,8 @@ void ui_monitor_toggle(void)
 	quick_monitor(view->ch.mode == RADIO_MODE_DMR ? QT_HEAR_ALL : QT_MONITOR);
 }
 
-#if CONFIG_TALKAROUND
-// A side key set to Talkaround/Rev: a duplex channel's repeat, talkaround and reverse in turn (radio-features.md
-// 6.3), with a toast of the status strip's word for the one now in effect
+// A side key set to Talkaround/Rev: a duplex channel's repeat, talkaround and reverse in turn, no reverse on DMR
+// (radio-features.md 6.3), with a toast of the status strip's word for the one now in effect
 void ui_split_key(void)
 {
 	if (!view->split_ok) {
@@ -1463,10 +1462,11 @@ void ui_split_key(void)
 	if (view->state == RS_TX)
 		return;
 	uint8_t next = (uint8_t)((view->split + 1) % RADIO_SPLIT_COUNT);
+	if (next == RADIO_SPLIT_REVERSE && view->ch.mode == RADIO_MODE_DMR)
+		next = RADIO_SPLIT_OFF;
 	radio_req_split(next);
 	ui_toast(ui_split_word(next));
 }
-#endif
 
 static void quick_activate(int tile)
 {
@@ -2296,11 +2296,9 @@ void ui_app_key(const input_event_t *ev)
 		case ACT_MONITOR_TOGGLE:
 			ui_monitor_toggle();
 			return;
-#if CONFIG_TALKAROUND
 		case ACT_SPLIT:
 			ui_split_key();
 			return;
-#endif
 #if CONFIG_DUAL_WATCH
 		case ACT_DUAL_WATCH:
 			ui_dual_key();

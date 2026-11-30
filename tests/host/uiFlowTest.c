@@ -1463,7 +1463,6 @@ static const flow_t flows_k[] = {
 	{ "K a key set to monitor toggle, DMR: digital monitor", "", "monkey", "hearall=1 toast=Digital_monitor_on", 1, false },
 	{ "K a key set to monitor toggle, DMR: again off", "monkey", "monkey", "hearall=0 toast=Digital_monitor_off", 1, false },
 	{ "K a key set to monitor toggle, DMR, long press", "", "long:monkey", "hearall=1", 1, false },
-#if CONFIG_TALKAROUND
 	// Talkaround/Rev (KEYFN_SPLIT, radio-features.md 6.3): a duplex channel's repeat, talkaround, reverse in turn
 	{ "K talkaround key on a repeater: talkaround", "down", "splitkey",
 	  "split=1 txhz=147060000 toast=DIR shows=DIR screen=home", 1, false },
@@ -1472,9 +1471,12 @@ static const flow_t flows_k[] = {
 	  "split=0 txhz=147660000 toast=RPT", 1, false },
 	{ "K talkaround key, long press", "down", "long:splitkey", "split=1", 1, false },
 	{ "K talkaround key on a simplex channel", "", "splitkey", "split=0 toast=Not_used_here", 1, false },
+	{ "K talkaround key on DMR: no reverse", "down dlmode:dmr splitkey", "splitkey",
+	  "split=0 txhz=147660000 toast=RPT", 1, false },
+	{ "K talkaround key in hotspot mode: the hotspot screen's", "down hotspot:on", "splitkey",
+	  "split=0 toast=Hotspot_on:_OK_stops_it screen=hotspot", 1, false },
 	{ "K talkaround ends with BACK", "down splitkey wait:3000", "back", "split=0 txhz=147660000", 1, false },
 	{ "K talkaround ends with the channel", "down splitkey", "up down", "split=0 txhz=147660000", 2, false },
-#endif
 	{ "K a key set to key lock", "", "lockkey", "locked=1", 1, false },
 	{ "K key lock unlocks too", "lockkey", "lockkey", "locked=0", 1, false },
 	{ "K call back: the last talkgroup", CALLER, "cbkey ptt", "txid=91 txpriv=0", 2, false },

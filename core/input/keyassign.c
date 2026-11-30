@@ -35,11 +35,6 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 		return false;
 	}
 #endif
-#if !CONFIG_TALKAROUND
-	if (fn == KEYFN_SPLIT) {
-		return false;
-	}
-#endif
 	return hold ? fn != KEYFN_MONITOR && fn != KEYFN_TONE_BURST : fn != KEYFN_EMERGENCY;
 }
 

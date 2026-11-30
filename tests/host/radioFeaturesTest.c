@@ -2222,7 +2222,6 @@ static void test_dual_watch(void)
 	dual(home, other, 1);
 	dual(home, far, 1);
 	CHECK(wait_on(far, 2500) && sm.view.temp == 0);
-#if CONFIG_TALKAROUND
 	// Talkaround stays with its channel over the hops, and so does a tone chosen for now under it (radio-features.md
 	// 6.3)
 	chans[8].tx_hz = 440900000;
@@ -2245,7 +2244,6 @@ static void test_dual_watch(void)
 	dual(home, other, 1);
 	dual(home, far, 1);
 	CHECK(wait_on(far, 2500) && sm.view.temp == 0 && !sm.view.temporary);
-#endif
 	// A talk target for now on the DMR channel, chosen while the receiver is on the other: set there, kept over hops
 	dual(dmr, home, 0);
 	CHECK(wait_on(home, 2500));
@@ -3307,7 +3305,6 @@ static void test_channel_burst(void)
 	CHECK(sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ);
 	req(RREQ_PTT, 0);
 	run(300);
-#if CONFIG_TALKAROUND
 	// Talkaround and reverse leave the repeater: no access burst (radio-features.md 6.3)
 	chans[1].tx_hz = 147120000;
 	req(RREQ_ZONE_POS, 0);
@@ -3330,7 +3327,6 @@ static void test_channel_burst(void)
 	chans[1].tx_hz = chans[1].rx_hz;
 	req(RREQ_ZONE_POS, 0);
 	run(50);
-#endif
 
 	// The tone refused: the error beep warns that the repeater may not open, and the PTT's transmission goes on
 	hw.has_tx_tone = false;

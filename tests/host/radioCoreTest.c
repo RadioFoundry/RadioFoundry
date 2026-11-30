@@ -1821,7 +1821,6 @@ static void test_temp_bw_tone(void)
 	CHECK(hw.rx_bw == RADIO_BW_25K);
 }
 
-#if CONFIG_TALKAROUND
 // Talkaround and reverse (radio-features.md 6.3): temporary, on a duplex channel only, the channel's own frequencies
 // kept; talkaround sends the RX tone (or the TX tone without one), reverse swaps both tones
 static void test_split(void)
@@ -1906,7 +1905,6 @@ static void test_split(void)
 	req(RREQ_VFO, 0);
 	CHECK(sm.view.ch.rx_hz == 444100000 && sm.view.ch.tx_hz == 449100000);
 }
-#endif
 
 static void test_tone_lists(void)
 {
@@ -2342,8 +2340,8 @@ static void test_vfo_no_dmr(void)
 #else
 // The DMR VFO (CONFIG_VFO_DMR): mode, color code, slot and talk target are the VFO's own settings, kept across
 // restarts, and receive and transmit follow them like a DMR channel's
-#if CONFIG_TALKAROUND
-// Talkaround on a DMR repeater channel: direct, TX on the RX frequency; reverse listens on the repeater's input
+// Talkaround on a DMR repeater channel: direct, TX on the RX frequency. No reverse on DMR, and a channel made DMR
+// for now leaves reverse
 static void test_split_dmr(void)
 {
 	dmr_start(true);			// channel 4: DMR, 438.5 simplex
@@ -2358,12 +2356,20 @@ static void test_split_dmr(void)
 	CHECK(!d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 438500000 && sm.view.ch.color_code == 2);
 	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
 	run(50);
-	CHECK(hw.rx_hz == 433500000 && sm.view.ch.tx_hz == 438500000);
+	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 438500000);
 	req(RREQ_SPLIT, RADIO_SPLIT_OFF);
 	run(50);
 	CHECK(d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 433500000);
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF);
+
+	req(RREQ_MODE, RADIO_MODE_FM);		// FM for now: reverse is allowed
+	req(RREQ_SPLIT, RADIO_SPLIT_REVERSE);
+	CHECK(sm.view.split == RADIO_SPLIT_REVERSE && sm.view.ch.rx_hz == 433500000);
+	req(RREQ_MODE, RADIO_MODE_DMR);		// back to DMR: through the repeater again
+	run(50);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 433500000);
 }
-#endif
 
 static void test_vfo_dmr(void)
 {
@@ -8466,11 +8472,9 @@ static void test_p25_trunk_tx(void)
 	// PTT before the system is found: no control channel
 	req(RREQ_ZONE_POS, 2);
 	CHECK(radio_p25_trunked() && radio_p25_trunk_tx() && (v->flags & RADIO_P25_TRUNK_TX));
-#if CONFIG_TALKAROUND
 	CHECK(!sm.view.split_ok);	// the system says where: no talkaround or reverse (radio-features.md 6.3)
 	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
 	CHECK(sm.view.split == RADIO_SPLIT_OFF);
-#endif
 	int keyed = hw.tx_calls;
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNK && v->twhy == RADIO_TRUNK_WHY_NO_CC);
@@ -12123,9 +12127,7 @@ int main(void)
 	test_codeplug_tones();
 	test_tone_squelch();
 	test_temp_bw_tone();
-#if CONFIG_TALKAROUND
 	test_split();
-#endif
 	test_tone_lists();
 	test_dmr_rx();
 	test_dmr_rssi_hold();
@@ -12182,9 +12184,7 @@ int main(void)
 	test_dmr_list_talk_target();
 #if CONFIG_VFO_DMR
 	test_vfo_dmr();
-#if CONFIG_TALKAROUND
 	test_split_dmr();
-#endif
 #else
 	test_vfo_no_dmr();
 #endif

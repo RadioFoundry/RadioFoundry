@@ -274,9 +274,10 @@ def test_vibrate_counts(radio):
 @pytest.mark.feature("talkaround")
 def test_talkaround_key(radio):
     """Talkaround/Rev (radio-features.md 6.3): on a repeater channel of the current zone the key steps talkaround (TX on
-    the RX frequency), reverse (the two swapped) and back; a channel change leaves it. Receive only: nothing keys"""
+    the RX frequency), reverse (the two swapped, FM only) and back; a channel change leaves it. Receive only: nothing
+    keys"""
     if "split_ok" not in radio.core():
-        skip("not_built", "built without CONFIG_TALKAROUND")
+        skip("not_built", "firmware older than talkaround")
     size = on_channel(radio, 1)
     start = as_int(radio.core()["zone_pos"], 0)
     try:
@@ -290,6 +291,8 @@ def test_talkaround_key(radio):
             skip("state", "no repeater channel (TX other than RX) in the current zone")
         rx, tx = as_int(v["rx_hz"], 0), as_int(v["tx_hz"], 0)
         steps = (("1", rx, rx), ("2", tx, rx), ("0", rx, tx))
+        if v.get("mode") == "dmr":
+            steps = (steps[0], steps[2])    # no reverse on DMR
         for split, want_rx, want_tx in steps:
             radio.press("split")
             radio.wait_for(lambda c: c.get("split") == split and as_int(c.get("rx_hz"), 0) == want_rx and

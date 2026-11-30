@@ -471,7 +471,6 @@ static bool same_tone(const subtone_t *a, const subtone_t *b)
 	return a->type == b->type && (a->type == TONE_NONE || a->value == b->value);
 }
 
-#if CONFIG_TALKAROUND
 // The split's frequencies and tones in the view, from the channel's own (radio-features.md 6.3): reverse swaps them;
 // talkaround transmits on the RX frequency with the RX tone, so the radios listening to the repeater's output open,
 // or the TX tone when the channel has no RX tone
@@ -486,7 +485,17 @@ static void split_apply(radio_sm_t *sm)
 	ch->tx_tone = rev || (s == RADIO_SPLIT_TALKAROUND && sm->base_rx_tone.type != TONE_NONE) ? sm->base_rx_tone :
 		      sm->base_tx_tone;
 }
-#endif
+
+// No reverse on DMR (radio-features.md 6.3): the stack frames for a repeater whenever the frequencies differ, and a
+// radio heard on the repeater's output couldn't answer, with no repeater sync there. A channel made DMR for now
+// goes back to the repeater
+static void split_dmr(radio_sm_t *sm)
+{
+	if (sm->view.split == RADIO_SPLIT_REVERSE && sm->view.ch.mode == RADIO_MODE_DMR) {
+		sm->view.split = RADIO_SPLIT_OFF;
+		split_apply(sm);
+	}
+}
 
 // Recompute the temporary flags. Bandwidth and tones count against the channel's own values; in the VFO they are
 // the VFO's settings, never temporary. Talkaround and reverse move the tones and are never saved: no tone flags then
@@ -500,7 +509,7 @@ static void set_temporary(radio_sm_t *sm)
 		t |= RADIO_TEMP_SQUELCH;
 	}
 	if (!sm->view.vfo) {
-		bool tones = !CONFIG_TALKAROUND || sm->view.split == RADIO_SPLIT_OFF;
+		bool tones = sm->view.split == RADIO_SPLIT_OFF;
 		if (sm->view.ch.bw != sm->base_bw) {
 			t |= RADIO_TEMP_BW;
 		}
@@ -524,14 +533,12 @@ static void set_temporary(radio_sm_t *sm)
 	}
 	sm->view.temp = t;
 	sm->view.temporary = t != 0 || sm->view.split != RADIO_SPLIT_OFF;
-#if CONFIG_TALKAROUND
 	// A duplex channel of its own frequencies: not the VFO (its offset is its own setting) or a trunked channel (the
 	// system says where: DMR Tier III or P25). A satellite pass ends when talkaround moves the frequencies
 	sm->view.split_ok = !sm->view.vfo && !sm->view.ch.rx_only && !codeplug_kind_trunked(sm->view.ch.kind) &&
 			    sm->base_tx_hz != 0 && sm->base_tx_hz != sm->base_rx_hz;
 #if CONFIG_DMR_TRUNK
 	sm->view.split_ok = sm->view.split_ok && !sm->t3_tagged;
-#endif
 #endif
 }
 
@@ -541,14 +548,12 @@ static bool clear_temporary(radio_sm_t *sm)
 {
 	bool retune = (sm->view.temp & (RADIO_TEMP_BW | RADIO_TEMP_RX_TONE | RADIO_TEMP_MODE | RADIO_TEMP_CC |
 					RADIO_TEMP_TS)) != 0 || sm->view.split != RADIO_SPLIT_OFF;
-#if CONFIG_TALKAROUND
 	if (sm->view.split != RADIO_SPLIT_OFF) {
 		sm->view.split = RADIO_SPLIT_OFF;
 		if (!sm->view.vfo) {	// the VFO just loaded has its own
 			split_apply(sm);
 		}
 	}
-#endif
 	sm->temp_power = false;
 	sm->temp_squelch = false;
 	sm->temp_ts = 0;
@@ -585,9 +590,7 @@ static inline __attribute__((always_inline)) void keep_save(radio_sm_t *sm, radi
 	k->timeslot = ch->timeslot;
 	k->rx_tone = ch->rx_tone;
 	k->tx_tone = ch->tx_tone;
-#if CONFIG_TALKAROUND
 	k->split = sm->view.split;
-#endif
 #if CONFIG_DMR
 	k->manual = sm->manual && sm->manual_ch == sm->view.channel_number && sm->manual_vfo == sm->view.vfo;
 	k->manual_id = sm->manual_id;
@@ -614,12 +617,10 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 	}
 	if (!sm->view.vfo) {	// the VFO keeps its own settings
 		channel_t *ch = &sm->view.ch;
-#if CONFIG_TALKAROUND
 		if (k->split != RADIO_SPLIT_OFF) {	// the same channel: allowed as it was. Before the tones: a tone
 			sm->view.split = k->split;	// chosen for now under the split stays
 			split_apply(sm);
 		}
-#endif
 		ch->bw = k->bw;
 		ch->mode = k->mode;
 		ch->color_code = k->color_code;
@@ -1254,11 +1255,9 @@ static void load_channel(radio_sm_t *sm, const channel_t *ch)
 	sm->base_mode = sm->view.ch.mode;
 	sm->base_cc = sm->view.ch.color_code;
 	sm->base_ts = sm->view.ch.timeslot;
-#if CONFIG_TALKAROUND
 	sm->base_rx_hz = sm->view.ch.rx_hz;
 	sm->base_tx_hz = sm->view.ch.tx_hz;
 	sm->view.split = RADIO_SPLIT_OFF;	// a new channel: its own frequencies
-#endif
 	clear_temporary(sm);
 	apply_tot(sm);
 }
@@ -9063,12 +9062,12 @@ static void clear_temp_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
 	changed(sm);
 }
 
-#if CONFIG_TALKAROUND
 // Talkaround, reverse or back to the channel's own frequencies and tones (radio-features.md 6.3)
 static void split_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
 	uint8_t want = (uint8_t)req->arg;
-	if (busy || req->arg < 0 || want >= RADIO_SPLIT_COUNT || want == sm->view.split || !sm->view.split_ok) {
+	if (busy || req->arg < 0 || want >= RADIO_SPLIT_COUNT || want == sm->view.split || !sm->view.split_ok ||
+	    (want == RADIO_SPLIT_REVERSE && sm->view.ch.mode == RADIO_MODE_DMR)) {	// see split_dmr
 		return;
 	}
 	sm->view.split = want;
@@ -9076,7 +9075,6 @@ static void split_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uin
 	set_temporary(sm);
 	tune(sm, now_ms);	// the receiver's frequency and tone, and the DMR stack's (direct on the one frequency)
 }
-#endif
 
 static void bandwidth_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
@@ -9215,6 +9213,7 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	if (sm->view.ch.mode == RADIO_MODE_DMR && sm->view.ch.timeslot != 2) {
 		sm->view.ch.timeslot = 1;
 	}
+	split_dmr(sm);
 	if (sm->view.vfo) {
 		sm->vfo_ch.mode = sm->view.ch.mode;	// the VFO's own mode, not a temporary change
 		sm->vfo_ch.timeslot = sm->view.ch.timeslot;
@@ -9460,9 +9459,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_VOLUME_HOLD: sm->vol_hold = req->arg != 0; break;
 	case RREQ_SQUELCH: squelch_request(sm, req); break;
 	case RREQ_CLEAR_TEMP: clear_temp_request(sm, busy, now_ms); break;
-#if CONFIG_TALKAROUND
 	case RREQ_SPLIT: split_request(sm, req, busy, now_ms); break;
-#endif
 	case RREQ_RETUNE:	// a board that applies its reference trim when it tunes (hal_radio_t.ref_trim)
 		sm->retune_due = true;	// radio_sm_poll: once the trim stops changing
 		sm->retune_due_ms = now_ms + RADIO_RETUNE_SETTLE_MS;

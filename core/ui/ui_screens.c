@@ -391,7 +391,6 @@ static void gps_icon(int x, int y, const gps_glyph_t *g, uint8_t state, color_t 
 }
 #endif
 
-#if CONFIG_TALKAROUND
 // Repeat, talkaround (direct) or reverse, as the status strip and the key's toast show them
 const char *ui_split_word(uint8_t split)
 {
@@ -399,7 +398,6 @@ const char *ui_split_word(uint8_t split)
 							  TRN(TOP_CHIP_REVERSE, "RVS") };
 	return tr(words[split < RADIO_SPLIT_COUNT ? split : 0]);
 }
-#endif
 
 // A word after the mode, with a space either side, where the strip has room for it: measured, since a translation may
 // be longer than the English
@@ -561,11 +559,9 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	else if (v->roam.state == RROAM_STATE_SEARCH && strip_fits(f, lx, rx, TR(TOP_CHIP_ROAM, "ROAM")))
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_ROAM, "ROAM"), swarn);	// searching the zone's sites
 #endif
-#if CONFIG_TALKAROUND
 	// Talkaround and reverse: the frequencies aren't the channel's (radio-features.md 6.3)
 	else if (v->split != RADIO_SPLIT_OFF && !v->aprs_tx && strip_fits(f, lx, rx, ui_split_word(v->split)))
 		lx = gfx_text(f, lx + f->w, ty, ui_split_word(v->split), swarn);
-#endif
 	else if (v->monitor && !v->aprs_tx && strip_fits(f, lx, rx, "MON"))
 		lx = gfx_text(f, lx + f->w, ty, "MON", swarn);
 #if CONFIG_USB_NETWORK && CONFIG_HOSTLINK

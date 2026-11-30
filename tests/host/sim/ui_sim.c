@@ -1655,7 +1655,8 @@ void radio_req_tone(uint8_t which, subtone_t tone)
 void radio_req_split(uint8_t split)
 {
 	to_selected();
-	if (view.vfo || !view.split_ok || split >= RADIO_SPLIT_COUNT || view.state == RS_TX)
+	if (view.vfo || !view.split_ok || split >= RADIO_SPLIT_COUNT || view.state == RS_TX || view.hotspot ||
+	    (split == RADIO_SPLIT_REVERSE && view.ch.mode == RADIO_MODE_DMR))
 		return;
 	retune();
 	view.split = split;
