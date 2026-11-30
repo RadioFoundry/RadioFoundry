@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// AT-D578UV APRS (hal_afsk.h). Transmit: the tones on PB9 into the RF chip's audio input (tone_d578uv.c). Receive
+// AT-D578UV APRS (hal_afsk.h). Transmit: the tones on PB9 into the RF chip's audio input (tone_d578uv.c, from the shared sample tap). Receive
 // (CONFIG_APRS_RX): the demodulated receive audio on PC0, sampled at 9600 Hz (eight samples a bit at 1200 baud) by the
 // receive tap (rxtap_d578uv.c) for the core's AFSK demodulator.
 //

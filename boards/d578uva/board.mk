@@ -20,7 +20,7 @@ MCU_DEFS   += $(D578UV_DEFS)
 # With make stack-check's overhead and margin that's 882, 782, 558 and 668 words, 0 to 8 bytes to spare
 MCU_DEFS   += -DRADIO_TASK_STACK=882 -DHOSTLINK_TASK_STACK=782 -DUI_TASK_STACK_WORDS=558 -DSTART_TASK_STACK=668
 BOARD_DIRS := boards/d578uva boards/d578uv drivers/display/st7735 drivers/flash/spi_nand drivers/input/quadrature \
-              drivers/modem/sct drivers/rf/rfbus drivers/rf/subaudio drivers/rf/qa4818 drivers/gps/nmea_line \
+              drivers/modem/sct drivers/audio/sample_tap drivers/rf/rfbus drivers/rf/subaudio drivers/rf/qa4818 drivers/gps/nmea_line \
               drivers/gps/gps_rx platform/at32f43x/gps_uart drivers/bcast/ktamfm drivers/bcast/rda5807m drivers/bus/i2c_gpio
 # The core's storage on the NAND, with CONFIG_NAND_STORAGE
 BOARD_NAND_DIRS := drivers/flash/nand_sectors drivers/flash/nand_blocks

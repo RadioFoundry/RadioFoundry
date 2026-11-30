@@ -6,11 +6,10 @@
 // gets their symbols: the SCT3258 baseband gives no symbols of its own. One user at a time. The same file has the
 // air tap's transmit side (below): the soft modem's samples go out on PB9, as DTMF and APRS do.
 //
-// TIM6 (the GD32 manual's TIMER5) interrupts at the rate. Its handler reads the conversion it started on the last tick
-// and starts the next on the ADC's sampling channel (mcu_io.h: a channel with its own trigger and data register, so the
-// key ladders' and knobs' reads go on beside it), and puts the reading in a ring (drivers/audio/adc_pcm) that a task
-// reads as PCM with the bias removed. A DMA scan isn't used: the regular group the DMA would take is the one
-// mcu_adc_read shares between tasks.
+// The sampling is the shared sample tap's (drivers/audio/sample_tap): TIM6 at the rate, four readings averaged into
+// each sample at the air tap's 16 kHz (PC0 carries noise up to and past the sample rate, and a single reading folds it
+// into the band: a hump at 19-24 kHz; with four, NXDN at both rates and most P25 voice frames decode on the radio),
+// single readings for APRS at 9600 Hz.
 //
 // Readings reach the reader only while side A receives in the reader's mode (d578uv_rx_a): while it transmits, or
 // side B has the AM receiver or the baseband, the ring is emptied instead. PC0 carries side A's signal while chip 1's
@@ -28,18 +27,11 @@
 #include "pins.h"
 #include "mcu_io.h"
 #include "hal_time.h"
-#include "audio/adc_pcm/adc_pcm.h"
+#include "audio/sample_tap/sample_tap.h"
 #if CONFIG_AIR
 #include "air/air_tap.h"
 #endif
 
-#define SAMPLE_TIM_N		6u
-#define SAMPLE_TIMER		MCU_TIM(SAMPLE_TIM_N)
-// The timer clock: board.c's core clock (the APB1 timers run at it)
-#define TIMER_HZ		120000000u
-// No RTOS calls in the handler; above the syscall level so no critical section delays a sample, which would show as
-// jitter on the tones. The DMR burst and DTMF interrupts share the level: they run only while transmitting
-#define SAMPLE_IRQ_PRIORITY	3
 // 1024 readings: 64 ms at 16 kHz, 107 ms at 9600 Hz; the readers come every 2 ms (the air tap) or 25 ms (APRS)
 #define RING_LEN		1024u
 
@@ -59,131 +51,44 @@ _Static_assert(sizeof ring_mem.tx <= sizeof ring_mem.rx, "the transmit side fits
 #else
 static uint16_t ring_buf[RING_LEN];
 #endif
-static adc_pcm_t ring;
-static volatile uint32_t ticks;		// readings taken since the start, dropped ones too
-static uint32_t start_us, rate_hz, dropped_seen;
-static bool running;
-
-// Readings averaged into each sample at OVER_MIN_HZ and up (the air tap's 16 kHz): PC0 carries noise up to and past
-// the sample rate, and a single reading folds it into the band (a hump at 19-24 kHz). Four readings at 64 kHz: NXDN
-// at both rates and most P25 voice frames decode on the radio. APRS at 9600 Hz keeps single readings
-#define OVER_N			4u
-#define OVER_MIN_HZ		16000u
-static uint8_t over_n, over_ph, over_got;
-static bool over_started;		// the tick before started a conversion (mcu_adc_sample_start refuses during a read)
-static uint32_t over_acc;
-static uint16_t over_last;
-
-// hot: in the GD32F303's fast flash (common.ld). From the slow flash at 64 kHz it starved the tasks: the watchdog
-// fired, measured
-__attribute__((hot)) void MCU_TIM6_HANDLER(void)
-{
-	MCU_TIM_SR(SAMPLE_TIMER) = 0;
-	if (over_started) {
-		over_acc += mcu_adc_sample_value();
-		over_got++;
-	}
-	over_started = mcu_adc_sample_start();
-	if (++over_ph < over_n) {
-		return;
-	}
-	ticks++;
-	// A sample whose readings a task's conversion took (mcu_io.h) repeats the last one
-	if (over_got != 0u) {
-		over_last = (uint16_t)((over_acc + over_got / 2u) / over_got);
-	}
-	adc_pcm_put(&ring, over_last);
-	over_acc = 0;
-	over_ph = 0;
-	over_got = 0;
-}
-
-static void timer_stop(void)
-{
-	NVIC_DisableIRQ(MCU_TIM6_IRQn);
-	MCU_TIM_DIER(SAMPLE_TIMER) = 0;
-	MCU_TIM_CR1(SAMPLE_TIMER) = 0;
-	MCU_TIM_SR(SAMPLE_TIMER) = 0;
-	NVIC_ClearPendingIRQ(MCU_TIM6_IRQn);
-}
 
 bool d578uv_rxtap_start(uint32_t hz)
 {
 	static bool pin_ready;
-	if (running) {
-		return false;
-	}
+
 	if (!pin_ready) {
 		mcu_pin_analog(PIN_RX_AUDIO);
-		mcu_adc_sample_init(ADC_RX_AUDIO);
 		pin_ready = true;
 	}
-	mcu_tim_clock_on(SAMPLE_TIM_N);
-	timer_stop();
-	adc_pcm_init(&ring, ring_buf, RING_LEN, 12, 2048);
-	ticks = 0;
-	dropped_seen = 0;
-	rate_hz = hz;
-	over_started = mcu_adc_sample_start();		// the first tick reads a real conversion
-	over_last = 2048u;
-	MCU_TIM_CR1(SAMPLE_TIMER) = MCU_TIM_CR1_URS;
-	MCU_TIM_PSC(SAMPLE_TIMER) = 0;
-	over_n = hz >= OVER_MIN_HZ ? OVER_N : 1u;
-	over_ph = 0;
-	over_got = 0;
-	over_acc = 0;
-	MCU_TIM_ARR(SAMPLE_TIMER) = TIMER_HZ / (hz * over_n) - 1u;
-	MCU_TIM_EGR(SAMPLE_TIMER) = MCU_TIM_EGR_UG;
-	MCU_TIM_SR(SAMPLE_TIMER) = 0;
-	MCU_TIM_DIER(SAMPLE_TIMER) = MCU_TIM_DIER_UIE;
-	NVIC_SetPriority(MCU_TIM6_IRQn, SAMPLE_IRQ_PRIORITY);
-	NVIC_EnableIRQ(MCU_TIM6_IRQn);
-	start_us = hal_micros();	// reading 0 is the conversion started above
-	MCU_TIM_CR1(SAMPLE_TIMER) |= MCU_TIM_CR1_CEN;
-	running = true;
-	return true;
+	return sample_tap_rx_start(ADC_RX_AUDIO, hz, ring_buf, RING_LEN);
 }
 
 uint16_t d578uv_rxtap_read(int16_t *buf, uint16_t max, radio_mode_t mode)
 {
-	if (!running) {
+	// Not receiving in the reader's mode: what is held goes. The next read starts after the hole, and
+	// d578uv_rxtap_time_us says where
+	if (!d578uv_rx_a(mode)) {
+		sample_tap_rx_flush();
 		return 0;
 	}
-	// Not receiving in the reader's mode, or readings lost to a full ring: what is held goes. The next read starts
-	// after the hole, and d578uv_rxtap_time_us says where
-	uint32_t dropped = ring.dropped;
-	if (!d578uv_rx_a(mode) || dropped != dropped_seen) {
-		dropped_seen = dropped;
-		adc_pcm_flush(&ring);
-		return 0;
-	}
-	return adc_pcm_read(&ring, buf, max);
+	return sample_tap_rx_read(buf, max);
 }
 
 uint32_t d578uv_rxtap_time_us(void)
 {
-	uint32_t t, n;
-	do {
-		t = ticks;
-		n = adc_pcm_count(&ring);
-	} while (t != ticks);
-	// The oldest reading held is reading t - n; a 64-bit divide, once a read
-	return start_us + (uint32_t)((uint64_t)(t - n) * 1000000u / rate_hz);
+	return sample_tap_rx_time_us();
 }
 
 void d578uv_rxtap_stop(void)
 {
-	if (running && mcu_tim_clocked(SAMPLE_TIM_N)) {
-		timer_stop();
-	}
-	running = false;
+	sample_tap_rx_stop();
 }
 
 #if CONFIG_AIR
 uint8_t *d578uv_rxtap_mem(uint16_t *len)
 {
 	*len = (uint16_t)sizeof ring_mem.tx.duty;
-	return running ? NULL : ring_mem.tx.duty;
+	return sample_tap_rx_running() ? NULL : ring_mem.tx.duty;
 }
 #endif
 

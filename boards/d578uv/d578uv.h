@@ -90,9 +90,9 @@ void d578uv_modem_unlock(void);
 bool d578uv_air_keyed(void);
 // The samples' gain for the transmission keyed now (Q15, 32768 = 1): lower while it has the Bluetooth module off
 uint16_t d578uv_air_tx_gain(void);
-// PB9's samples (tone_d578uv.c): a ring the caller gives (len a power of two; it stays the caller's until stop) and
-// the samples' gain (Q15), the samples into it as PWM duties (how many it took), the interrupt at rate_hz taking one a
-// tick, stop
+// PB9's samples (tone_d578uv.c, on the shared sample tap): a ring the caller gives (len bytes, a duty each; it stays
+// the caller's until stop) and the samples' gain (Q15), the samples into it as PWM duties (how many it took), the tap
+// at rate_hz taking one a tick, stop
 void d578uv_air_tx_ring(uint8_t *buf, uint16_t len, uint16_t gain_q15);
 uint16_t d578uv_air_tx_put(const int16_t *s, uint16_t n);
 bool d578uv_air_tx_start(uint32_t rate_hz);
@@ -142,7 +142,7 @@ void d578uv_diag_reset(void);
 void d578uv_dtmf_start(uint16_t low_hz, uint16_t high_hz);
 #endif
 #if CONFIG_DTMF || CONFIG_APRS || CONFIG_AIR
-// PB9's audio off, DTMF, AFSK or air transmit; plain register writes (d578uv_rf_safe)
+// PB9's audio off: DTMF, and the sample tap's AFSK or air transmit; plain register writes (d578uv_rf_safe)
 void d578uv_tone_stop(void);
 #endif
 
