@@ -791,7 +791,9 @@ class CModel:
                     return pt
         t = ft.code
         lo = f[0] if f is not None else 0
-        pat = re.compile(r"\b(?:struct\s+|union\s+)?(" + IDENT + r")\s+(?:const\s+|volatile\s+)*(?:\*\s*(?:const\s+)?)*" +
+        # the name first in its declaration, or later in a list of them (static counts_t total, base;)
+        pat = re.compile(r"\b(?:struct\s+|union\s+)?(" + IDENT + r")\s+(?:const\s+|volatile\s+)*" +
+                         r"(?:(?:\*\s*)*" + IDENT + r"\s*(?:\[[^\]]*\]\s*)*,\s*)*(?:\*\s*(?:const\s+)?)*" +
                          re.escape(name) + r"\s*(?:\[[^\]]*\]\s*)*[;=,)]")
         for a, b in ((lo, off), (0, off)):
             best = None
@@ -1710,6 +1712,10 @@ def self_test():
         check(stored("a == b") == [] and stored("a->x < b->y") == [] and stored("a && b") == [] and stored("!a") == [],
               "a comparison or a logical operator stores a number, not a pointer")
         check(stored("a->go") == ["go"] and stored("(cb_t)a") == ["a"], "a plain chain or a cast is stored as before")
+        # a variable's type when it isn't first in its declaration
+        fl = FileText("l.c", "static ops_t one, two;\nvoid f(void)\n{\n\ttwo.go = 0;\n}\n")
+        check(model.ident_type(fl, fl.code.index("two.go"), "two") == "ops_t",
+              "a variable declared later in a list has the list's type")
         # a macro call in an if's condition: the statement ends at the condition's bracket, not at a semicolon after it
         tc = "if (M(x)) {\n\ta = 1;\n}\nb = 2;"
         check(CModel.decl_end(tc, tc.index("M(")) == tc.index(") {"),
