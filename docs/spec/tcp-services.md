@@ -82,8 +82,10 @@ The client receives the engine's output (section 3) exactly as the serial port w
 - Needs the APRS KISS setting (Tools > APRS > KISS on USB), as on the serial port: without it the engine neither
   takes frames nor produces output.
 - On a radio without an APRS receive path (`aprs.md` 1) only transmit works; a client sees no received packets.
+- The serial port's KISS TNC and this port share one KISS decoder: while one is in the middle of a frame, the
+  other's bytes are dropped and its frame is lost. An input silent for 1 s gives up the decoder.
 - View keys (`net` section): `kiss.client kiss.conns kiss.frames_in kiss.frames_out kiss.dropped kiss.refused` (the
-  connections reset as above).
+  connections reset as above) `kiss.contended` (bytes dropped while the other input held the decoder).
 
 ## 5. HTTP status server (port 80)
 

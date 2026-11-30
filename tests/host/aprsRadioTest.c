@@ -2260,6 +2260,36 @@ static void test_msg_poll(void)
 }
 #endif
 
+// The serial port and KISS over TCP share one decoder: the source mid-frame keeps it, the other's bytes are dropped,
+// and a source taking it over never passes on part of a frame. TXDELAY frames: decoded, then ignored
+static void test_kiss_shared_decoder(void)
+{
+	static const uint8_t head[] = { KISS_FEND, KISS_CMD_TXDELAY, 5 };
+	static const uint8_t tail[] = { 6, KISS_FEND };
+	static const uint8_t whole[] = { KISS_FEND, KISS_CMD_TXDELAY, 7, KISS_FEND };
+	static const uint8_t cut[] = { 8, 9, KISS_FEND, KISS_CMD_TXDELAY, 7, KISS_FEND };
+	uint32_t t = 500000u;
+	uint32_t c0 = aprs_host_kiss_contended();
+	aprs_host_kiss_end(APRS_KISS_SERIAL);
+	aprs_host_kiss_end(APRS_KISS_TCP);
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, head, sizeof(head), t) == 0);
+	CHECK(!aprs_host_in_frame());	// TCP's frame doesn't hold the serial port
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, whole, sizeof(whole), t + 10u) == 0);
+	CHECK(aprs_host_kiss_contended() == c0 + sizeof(whole));
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, tail, sizeof(tail), t + 20u) == 1);
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, whole, sizeof(whole), t + 30u) == 1);
+	// The serial port mid-frame, then silent: TCP waits, then takes over after APRS_KISS_STALE_MS
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, head, sizeof(head), t + 40u) == 0 && aprs_host_in_frame());
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, whole, sizeof(whole), t + 50u) == 0);
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, whole, sizeof(whole), t + 40u + APRS_KISS_STALE_MS) == 1);
+	// The serial port's rest after losing it: its tail is no frame; the next whole one is
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, cut, sizeof(cut), t + 60u + APRS_KISS_STALE_MS) == 1);
+	// A TCP client gone mid-frame: its half frame doesn't block the serial port
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, head, sizeof(head), t + 3000u) == 0);
+	aprs_host_kiss_end(APRS_KISS_TCP);
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, whole, sizeof(whole), t + 3010u) == 1);
+}
+
 int main(void)
 {
 	test_defaults();
@@ -2280,6 +2310,7 @@ int main(void)
 	test_tx_power();
 	test_tx_power_own();
 	test_host_kiss_nmea();
+	test_kiss_shared_decoder();
 	test_messages();
 	test_message_ends_blocked();
 	test_third_party_messages();

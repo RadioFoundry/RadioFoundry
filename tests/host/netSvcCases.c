@@ -22,6 +22,8 @@
 #include "input/input.h"
 #include "net/webctl.h"
 #include "aprs/aprs.h"
+#include "aprs/aprs_host.h"
+#include "aprs/kiss.h"
 #include "net/aprsis.h"
 #include "position/position.h"
 #include "net/http_assets.h"
@@ -41,6 +43,34 @@ void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t t)
 	memcpy(got, f, n);
 	got_n = n;
 	got_frames++;
+}
+
+// The shared decoder's TCP side, as aprs_host.c (one source here)
+static kiss_dec_t fake_kiss;
+
+size_t aprs_host_kiss_bytes(aprs_kiss_src_t src, const uint8_t *buf, size_t len, uint32_t t)
+{
+	(void)src;
+	size_t frames = 0;
+	for (size_t i = 0; i < len; i++) {
+		size_t m = kiss_dec_byte(&fake_kiss, buf[i]);
+		if (m != 0) {
+			aprs_host_kiss_frame(fake_kiss.buf, m, t);
+			frames++;
+		}
+	}
+	return frames;
+}
+
+void aprs_host_kiss_end(aprs_kiss_src_t src)
+{
+	(void)src;
+	kiss_dec_init(&fake_kiss);
+}
+
+uint32_t aprs_host_kiss_contended(void)
+{
+	return 0;
 }
 
 size_t aprs_host_output(uint8_t *out, size_t max)
