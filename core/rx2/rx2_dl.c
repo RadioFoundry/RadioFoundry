@@ -2,8 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // A second SoC's debug link server (rx2_dl.h, docs/spec/rx2-link.md 2.3). The replies are laid out as the main SoC's
 // (core/debuglink/debuglink.c, docs/spec/debuglink.md 3), so the host reads them with the same code. The second SoC
-// keys the main SoC's PA and is its DMR transmitter in split: REBOOT and CHIP_REG writes are refused while it keys
-// (the board's debuglink_transmitting).
+// keys the main SoC's PA and is its DMR transmitter in split: REBOOT, CRASH tests and CHIP_REG writes are refused
+// while it keys (the board's debuglink_transmitting).
 #include <string.h>
 #include "config.h"
 #include "board.h"
@@ -254,8 +254,8 @@ static size_t cmd_crash(const uint8_t *req, uint16_t len, uint8_t *out)
 		if (req[1] == DL_CRASH_TEST_HANG && !CONFIG_WATCHDOG) {
 			return status_only(out, DL_ST_UNAVAILABLE);	// nothing would end the spin but a power cycle
 		}
-		if (get32(req + 2) != DL_CRASH_TOKEN) {
-			return status_only(out, DL_ST_REFUSED);
+		if (get32(req + 2) != DL_CRASH_TOKEN || debuglink_transmitting()) {
+			return status_only(out, DL_ST_REFUSED);	// a stray frame, or the PA is keyed
 		}
 		dlog("debuglink: crash test %u in %u ms", req[1], (unsigned)AFTER_REPLY_MS);
 		pending = req[1] == DL_CRASH_TEST_TRAP ? PEND_TRAP : req[1] == DL_CRASH_TEST_HANG ? PEND_HANG : PEND_ASSERT;
@@ -320,6 +320,9 @@ void rx2_dl_service(void)
 		return;
 	}
 #if CONFIG_CRASH_LOG
+	if (debuglink_transmitting()) {
+		return;		// keyed meanwhile: a hang would hold the PA on until the watchdog
+	}
 	if (what == PEND_TRAP) {
 		__builtin_trap();	// a breakpoint (CK803) / an undefined instruction (CM4): a CPU exception
 	}
