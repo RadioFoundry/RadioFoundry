@@ -740,6 +740,7 @@ like an AGC/gain table).
 | State register 0x30 | 0x0000 idle; 0xBFF1 RX on; 0xC1FE TX on. Always go through idle between RX and TX |
 | Bandwidth 0x43 | 0x3028 = 25 kHz FM; 0x4008 = 12.5 kHz FM; **0x4048 = DMR** (12.5 kHz with bit 6 set) |
 | FM TX extra writes | 0x3F = 0000, 0x40 = 34EA, 0x37 = 1D0F before switching to TX (analog only) |
+| DMR TX extra writes (set-up A, 8.10) | at key-up, as the stock firmware's digital PTT (its emulator trace, `FUN_0305a828`): 0x50 = BB18, 0x40 = 3480 + the band's calibration byte (row `BF_ROW_REG40`; without calibration 0x40 keeps its band word). Until 2026-11-30 DMR transmitted on the RX band word (39F0 at 438 MHz), a suspect for the frequency wobble in every burst's first 17 ms (untested on air). On a split channel the burst's retune writes the band word, so the burst switch writes the TX word again. The next receive set-up puts 0x50's earlier value and the band word back. Set-up B unchanged |
 
 Band select by frequency (f in 10 Hz units; first matching row wins):
 
