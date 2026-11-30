@@ -139,6 +139,12 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 		c->sf_next = -1;
 	} else {
 		c->stats.fec_bits += (uint32_t)f->sacch_errs;
+		if (c->active && c->call.ran != NXDN_SR_RAN(f->sacch[0])) {
+			// A call started on a header whose SACCH was lost has no RAN yet: every SACCH carries it
+			c->call.ran = NXDN_SR_RAN(f->sacch[0]);
+			if (c->sink->update)
+				c->sink->update(&c->call, c->ctx);
+		}
 		if (sf) {
 			// A late entry: the call is there, its fields come with the superframe's last SACCH
 			if (!c->active)

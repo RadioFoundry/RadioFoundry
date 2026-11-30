@@ -340,6 +340,21 @@ static void testCalls(void)
 	CHECK(got.starts == 0 && got.voice == 0, "RAN 8 heard RAN 7: %u starts", got.starts);
 	st = receive(&nxdn_air_mode, NXDN_RAN_ANY, 0, true);
 	CHECK(got.starts == 1 && got.voice == 32, "RAN 0: %u starts", got.starts);
+	CHECK(got.call.ran == 7, "RAN 0: the call's RAN %u", got.call.ran);
+	// The header frame's SACCH lost (its 30 symbols after the sync word and the LICH): the call starts on the header's
+	// FACCH1 without a RAN, and the next SACCH that passes gives the call's. Heard with RAN 0, nothing else would
+	{
+		uint32_t sacch = call_at + NXDN_PREAMBLE_SYMS + NXDN_FSW_SYMS + 8;
+		uint8_t keep[30];
+
+		memcpy(keep, &tx_air[sacch], sizeof keep);
+		for (uint8_t i = 0; i < sizeof keep; i++)
+			tx_air[sacch + i] ^= (uint8_t)(i & 1 ? 2 : 3);
+		st = receive(&nxdn_air_mode, NXDN_RAN_ANY, 0, true);
+		CHECK(st.sacch_fail >= 1 && got.starts == 1 && got.call.ran == 7, "header SACCH lost: fails %u starts %u RAN %u",
+		      st.sacch_fail, got.starts, got.call.ran);
+		memcpy(&tx_air[sacch], keep, sizeof keep);
+	}
 	// Late entry at the first superframe's first frame (frame 1): its VCALL is whole with frame 4, whose voice
 	// (frames 12-15) is the first played
 	st = receive(&nxdn_air_mode, 7, call_at + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS, true);
