@@ -153,7 +153,8 @@ static void receive_call(uint8_t a, const char *what)
 		tick(0);
 }
 
-// A beep played to its end; the stream it played on must still be M17's
+// A beep played to its end between calls. M17 rests its stream once a call has played out (review 111 finding 10), so
+// the beep plays on its own; the next call takes the stream over (receive_call)
 static void beep_between(const char *what)
 {
 	bool heard = false;
@@ -163,7 +164,7 @@ static void beep_between(const char *what)
 		heard = tick(0) || heard;
 	CHECK(heard, "%s: the beep was not heard", what);
 	CHECK(!beep_busy(), "%s: the beep did not finish", what);
-	CHECK(pcm_cb == m17VoiceAudioBlock && m17VoiceStreaming(), "%s: the beep took the stream from M17 voice", what);
+	CHECK(!m17VoiceStreaming() && pcm_cb != m17VoiceAudioBlock, "%s: M17 voice kept its stream after the call", what);
 	CHECK(!spk_on, "%s: the speaker route stayed on after the beep", what);
 }
 

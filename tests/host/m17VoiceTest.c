@@ -342,6 +342,53 @@ static void test_transitions(void *scratch, void *state, void *queues)
 	m17VoiceEnd();
 }
 
+static bool mixer_on;
+static bool test_mixer(int16_t *out)
+{
+	(void)out;
+	return mixer_on;
+}
+
+// After a received call has played out, the PCM stream stops (the mic interrupt and the audio task rest) until the next
+// call; not while a beep sounds in it (review 111 finding 10)
+static void test_rx_idle_stop(void *scratch, void *state, void *queues)
+{
+	begin_at(scratch, state, queues);
+	play_one(0x31, 0x32, 0x33, 0x34);
+	m17VoicePoll();
+	CHECK(running && stops == 0, "a live call's stream stopped");
+	hk->rx_end(NULL);
+	m17VoicePoll();
+	CHECK(running && stops == 0, "the stream stopped with the call's frames still queued");
+	drain(3);
+	m17VoicePoll();
+	CHECK(running && stops == 0, "the stream stopped before the callback saw the end");
+	m17VoiceSetMixer(test_mixer);
+	mixer_on = true;
+	drain(1);
+	m17VoicePoll();
+	CHECK(running && stops == 0, "the stream stopped under a sounding beep");
+	mixer_on = false;
+	drain(1);
+	m17VoicePoll();
+	CHECK(!running && stops == 1 && !m17VoiceStreaming() && !spk_on, "the ended call left the stream running");
+	m17VoiceSetMixer(NULL);
+	m17VoicePoll();
+	CHECK(stops == 1 && starts == 1, "an idle poll touched the stopped stream");
+	starts = 0;
+	play_one(0x41, 0x42, 0x43, 0x44);	// the next call starts it again
+	m17VoiceEnd();
+
+	// A retune ends the call too
+	begin_at(scratch, state, queues);
+	play_one(0x51, 0x52, 0x53, 0x54);
+	m17VoiceHalt();
+	drain(1);
+	m17VoicePoll();
+	CHECK(!running && stops == 1, "a retune left the stream running");
+	m17VoiceEnd();
+}
+
 static void test_bench(void *scratch, void *state, void *queues)
 {
 	int i;
@@ -899,6 +946,7 @@ int main(void)
 	test_rollover(scratch, state, queues);
 	test_retune(scratch, state, queues);
 	test_bench(scratch, state, queues);
+	test_rx_idle_stop(scratch, state, queues);
 	test_transitions(scratch, state, queues);
 #if CONFIG_M17_STATIC_CODEC
 	test_tx_queue(scratch, state, queues);

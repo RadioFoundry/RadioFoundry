@@ -444,8 +444,8 @@ static void rx_block(int16_t *spk)
 			silence(spk);
 			return;
 		}
-		cb_seq = seq;
-		cb_live = true;
+		STORE(cb_seq, seq);
+		STORE(cb_live, true);
 		cb_primed = false;
 		cb_lead = 0;
 		c2fx_dec_init(dec);
@@ -468,7 +468,7 @@ static void rx_block(int16_t *spk)
 		if (queued < M17_VOICE_PRIME) {
 			voice_speaker(false);
 			if (ended) {
-				cb_live = false;
+				STORE(cb_live, false);
 				STORE(rx_tail, h);
 				codec_release(CODEC_VOICE);
 			}
@@ -486,7 +486,7 @@ static void rx_block(int16_t *spk)
 	}
 	if (queued == 0) {
 		if (ended) {
-			cb_live = false;
+			STORE(cb_live, false);
 			voice_speaker(false);
 			codec_release(CODEC_VOICE);
 			silence(spk);
@@ -596,6 +596,15 @@ static bool tx_held(void)
 #endif
 }
 
+// The callback has seen the latest call, it has ended, nothing is queued and no beep sounds. Radio task
+static bool rx_idle(void)
+{
+	uint8_t seq = LOAD(rx_seq);
+
+	return !LOAD(cb_live) && LOAD(cb_seq) == seq && LOAD(rx_end_seq) == seq && LOAD(rx_head) == LOAD(rx_tail) &&
+	       !LOAD(cb_mixing);
+}
+
 void m17VoicePoll(void)
 {
 	if (LOAD(qmem) == NULL)
@@ -607,6 +616,11 @@ void m17VoicePoll(void)
 		return;
 	}
 #endif
+	// A received call over and played out: the mic interrupt and the audio task rest until the next call or key-up
+	if (streaming && !tx_held() && rx_idle()) {
+		stream_stop();
+		return;
+	}
 	if (!streaming && !tx_held() && aud != NULL && aud->start != NULL && LOAD(rx_head) != LOAD(rx_tail))
 		stream_start();
 }
