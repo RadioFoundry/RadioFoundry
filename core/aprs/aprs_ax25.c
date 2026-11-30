@@ -345,10 +345,46 @@ static uint8_t rf_block(void)
 }
 
 
+// --- The queue: frames packed in one pool, so a short frame takes only its own size (lock held) ---
+
+static uint16_t q_len(size_t at)
+{
+	return (uint16_t)(aprs_s.q[at] | (aprs_s.q[at + 1u] << 8));
+}
+
+// Offset of frame i (i == qn: the end)
+static size_t q_at(uint8_t i)
+{
+	size_t at = 0;
+	while (i-- > 0u) {
+		at += QUEUE_HDR + q_len(at);
+	}
+	return at;
+}
+
+static void q_commit(size_t len, uint8_t kind)
+{
+	uint8_t *h = &aprs_s.q[aprs_s.q_used];
+	h[0] = (uint8_t)(len & 0xFFu);
+	h[1] = (uint8_t)(len >> 8);
+	h[2] = kind;
+	h[3] = 0;		// tries
+	aprs_s.q_used = (uint16_t)(aprs_s.q_used + QUEUE_HDR + len);
+	aprs_s.qn++;
+	aprs_changed();
+}
+
+// Room for the next frame's data, after its header: 0 when the queue is full
+static size_t q_room(void)
+{
+	size_t left = QUEUE_POOL - aprs_s.q_used;
+	return (aprs_s.qn >= QUEUE_LEN || left <= QUEUE_HDR) ? 0u : left - QUEUE_HDR;
+}
+
 // Queue an AX.25 UI frame from us (lock held); path: a comma list or "" / NULL
 static bool queue_frame(uint8_t kind, const char *path, const char *info, size_t n)
 {
-	if (aprs_s.qn >= QUEUE_LEN || !aprs_s.me_ok) {
+	if (q_room() == 0u || !aprs_s.me_ok) {
 		return false;
 	}
 	ax25_frame_t f;
@@ -370,30 +406,22 @@ static bool queue_frame(uint8_t kind, const char *path, const char *info, size_t
 	f.pid = AX25_PID_NONE;
 	f.info = (const uint8_t *)info;
 	f.info_len = (uint16_t)n;
-	qframe_t *q = &aprs_s.q[aprs_s.qn];
-	q->len = (uint16_t)ax25_encode(&f, q->data, sizeof(q->data));
-	if (q->len == 0) {
-		return false;
+	size_t len = ax25_encode(&f, &aprs_s.q[aprs_s.q_used + QUEUE_HDR], q_room());
+	if (len == 0) {
+		return false;	// or no room for it
 	}
-	q->kind = kind;
-	q->tries = 0;
-	aprs_s.qn++;
-	aprs_changed();
+	q_commit(len, kind);
 	return true;
 }
 
 // Raw frame (digipeated, from the host) into the queue (lock held)
 static bool queue_raw(uint8_t kind, const uint8_t *frame, size_t n)
 {
-	if (aprs_s.qn >= QUEUE_LEN || n > AX25_FRAME_MAX) {
+	if (n == 0 || n > AX25_FRAME_MAX || n > q_room()) {
 		return false;
 	}
-	qframe_t *q = &aprs_s.q[aprs_s.qn++];
-	memcpy(q->data, frame, n);
-	q->len = (uint16_t)n;
-	q->kind = kind;
-	q->tries = 0;
-	aprs_changed();
+	memcpy(&aprs_s.q[aprs_s.q_used + QUEUE_HDR], frame, n);
+	q_commit(n, kind);
 	return true;
 }
 
@@ -402,7 +430,9 @@ static void queue_drop(uint8_t count)
 	if (count > aprs_s.qn) {
 		count = aprs_s.qn;
 	}
-	memmove(&aprs_s.q[0], &aprs_s.q[count], (size_t)(aprs_s.qn - count) * sizeof(qframe_t));
+	size_t at = q_at(count);
+	memmove(&aprs_s.q[0], &aprs_s.q[at], aprs_s.q_used - at);
+	aprs_s.q_used = (uint16_t)(aprs_s.q_used - at);
 	aprs_s.qn = (uint8_t)(aprs_s.qn - count);
 }
 
@@ -1050,13 +1080,16 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
 		n = 0;
 		// Frames back to back, one flag between them, as many as fit with the tail. A flag leaves the NRZI level as
 		// it found it and resets the stuffing count, so taking the tail's extra flags back off is exact
+		size_t at = 0;
 		while (ok && n < aprs_s.qn) {
 			hdlc_enc_t keep = e;
-			if (!hdlc_enc_frame(&e, aprs_s.q[n].data, aprs_s.q[n].len) || !hdlc_enc_flags(&e, TAIL_FLAGS)) {
+			uint16_t len = q_len(at);
+			if (!hdlc_enc_frame(&e, &aprs_s.q[at + QUEUE_HDR], len) || !hdlc_enc_flags(&e, TAIL_FLAGS)) {
 				e = keep;
 				break;
 			}
 			e.nbits -= 8u * (TAIL_FLAGS - 1u);
+			at += QUEUE_HDR + len;
 			n++;
 		}
 		if (n > 0 || flags <= MIN_FLAGS) {
@@ -1098,14 +1131,21 @@ void aprs_rf_done(aprs_rf_result_t r, uint32_t now_ms)
 			aprs_s.v.rf_failed++;
 			aprs_s.v.rf_fail = (uint8_t)r;
 		}
-		uint8_t keep = 0;
-		for (uint8_t i = 0; i < aprs_s.taken && i < aprs_s.qn; i++) {
-			if (++aprs_s.q[i].tries < RF_TRIES) {
-				aprs_s.q[keep++] = aprs_s.q[i];
+		// The frames sent keep their places unless out of tries; the rest move up behind them
+		uint8_t keep = 0, i = 0;
+		size_t rd = 0, wr = 0;
+		for (; i < aprs_s.qn; i++) {
+			size_t sz = QUEUE_HDR + q_len(rd);
+			bool stay = i >= aprs_s.taken || ++aprs_s.q[rd + 3u] < RF_TRIES;
+			if (stay) {
+				memmove(&aprs_s.q[wr], &aprs_s.q[rd], sz);
+				wr += sz;
+				keep++;
 			}
+			rd += sz;
 		}
-		memmove(&aprs_s.q[keep], &aprs_s.q[aprs_s.taken], (size_t)(aprs_s.qn - aprs_s.taken) * sizeof(qframe_t));
-		aprs_s.qn = (uint8_t)(aprs_s.qn - aprs_s.taken + keep);
+		aprs_s.q_used = (uint16_t)wr;
+		aprs_s.qn = keep;
 		aprs_s.rf_next_ms = now_ms + RF_RETRY_MS;
 	}
 	aprs_s.taken = 0;

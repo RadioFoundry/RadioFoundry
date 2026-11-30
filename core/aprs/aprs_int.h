@@ -17,6 +17,8 @@
 #include "aprs/afsk.h"
 
 #define QUEUE_LEN	2		// frames waiting for the air
+#define QUEUE_HDR	4u		// each frame in the pool: length (16 bits), kind, tries, then the frame
+#define QUEUE_POOL	448u		// the longest frame and a beacon; our own frames are 60-120 B
 #define TONES_BYTES	512		// one transmission: preamble, frames, tail (4096 symbols, 3.4 s)
 #if CONFIG_APRS_RX
 #define OUT_RING	512		// frames for the host: received frames, iGate lines
@@ -24,12 +26,6 @@
 #define OUT_RING	256		// only our own lines to APRS-IS
 #endif
 
-typedef struct {
-	uint16_t len;
-	uint8_t kind;
-	uint8_t tries;
-	uint8_t data[AX25_FRAME_MAX];
-} qframe_t;
 #endif
 
 typedef struct {
@@ -48,7 +44,8 @@ typedef struct {
 	bool me_ok;
 	uint8_t block;
 	bool cp_writing;	// aprs_to_codeplug runs: the record and its markers in settings may differ for a moment
-	qframe_t q[QUEUE_LEN];
+	uint8_t q[QUEUE_POOL];	// the queue's frames back to back (QUEUE_HDR each), oldest first
+	uint16_t q_used;
 	uint8_t qn;
 	uint8_t taken;		// frames in the transmission under way
 	uint32_t rf_next_ms;	// no transmission before

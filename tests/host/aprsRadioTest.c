@@ -947,6 +947,41 @@ static void test_host_kiss_nmea(void)
 	CHECK(host_out_has("GQ1TST-7>" APRS_TOCALL ",TCPIP*:!/"));	// compressed, no messaging (no receive path)
 }
 
+// The transmit queue is one pool: a frame of near the longest kind and a short one fit, two such long ones don't
+static void test_queue_pool(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.kiss = true;
+	aprs_set_cfg(&c, now);
+	char big[400], info[AX25_INFO_MAX + 1];
+	memset(info, 'x', AX25_INFO_MAX);
+	info[AX25_INFO_MAX] = 0;
+	snprintf(big, sizeof(big), "Q1TST>APRS,D1,D2,D3,D4,D5,D6,D7,D8:>%s", info + 2);	// a byte short: hdlc_dec's limit
+	ax25_frame_t f;
+	uint8_t frame[AX25_FRAME_MAX];
+	CHECK(ax25_from_tnc2(big, strlen(big), &f));
+	f.dst.h = true;
+	size_t n = ax25_encode(&f, frame, sizeof(frame));
+	CHECK(n == AX25_FRAME_MAX - 1u);
+	CHECK(aprs_host_frame(frame, n, now));
+	CHECK(!aprs_host_frame(frame, n, now));
+	const char *small = "Q1TST>APRS:>small";
+	CHECK(ax25_from_tnc2(small, strlen(small), &f));
+	f.dst.h = true;
+	size_t m = ax25_encode(&f, frame, sizeof(frame));
+	CHECK(aprs_host_frame(frame, m, now));
+	nframes = 0;
+	for (int i = 0; i < 3 && nframes < 2; i++) {
+		CHECK(wait_start(hw.starts + 1, 15000));
+		wait_idle();
+	}
+	CHECK(nframes == 2 && strcmp(frames[0], big) == 0 && strcmp(frames[1], small) == 0);
+}
+
 // The last try's ack wait ends while the frequency is blocked: the message is over, not pending forever
 static void test_message_ends_blocked(void)
 {
@@ -2363,6 +2398,7 @@ int main(void)
 	test_tx_power_own();
 	test_host_kiss_nmea();
 	test_kiss_shared_decoder();
+	test_queue_pool();
 	test_messages();
 	test_message_ends_blocked();
 	test_third_party_messages();
