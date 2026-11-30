@@ -440,6 +440,37 @@ transmit path may power the module off for a transmission while no link is up, s
 Present, PTT, the last key, the links, those power-offs and the counts are in the debug link's `input.bt_*` keys
 (`hal_input_t.bt_stats`). Pairing and Bluetooth audio aren't part of it.
 
+**Reading.** Lines up to 300 bytes are taken; the first 64 are kept for parsing. A data line that gives a payload
+length (the module's classic and LE data tunnels) is followed by that many bytes, read by count, not by line ends,
+so a payload may hold any byte. The hand mic's lines are parsed inside those payloads; other payloads are data for
+the host. An add-on board between the module and the UART may send AX.25 frames it received itself, a fixed prefix
+then the frame between flags: these are read as binary, their FCS checked and counted, and not decoded (the core
+decodes APRS from its own receiver).
+
+**Keys.** Besides PTT, a hand mic sends four key codes: two step the channel knob one detent each way (added to the
+board's encoder count), two press and release Monitor (a key of its own, mapped to Monitor in the key map).
+
+**Session** (`bt_at_session.h`, pure, ticked from the key scan):
+
+| Step | What happens |
+|---|---|
+| Start | The module's supply is on from power-on; it gets 1.1 s to start, or until it reports ready |
+| Probe | A version query every 200 ms, five times. Any line means a module (or a board in front of one) |
+| Restart | No line: the board cuts the module's supply for 400 ms and the probe runs once more after the start time. Still no line: no module, for good |
+| Set-up | With the setting on: a board in front gets its own module-on command first; then queries of the PIN, LE name and connection, the normal role (the module restarts and reports ready), automatic reconnect, mid-range microphone and speaker gains, the headset speaker path off. Each command waits for its reply and goes again a few times; an error reply ends the wait |
+| On | PTT, keys and data. A ready report nobody asked for (the module restarted) runs the set-up again |
+| Off | The setting off: a board in front gets its module-off command (its own supply stays on); otherwise the board cuts the module's supply |
+
+**Setting.** Settings > Connections > Bluetooth (`UI_SET_BLUETOOTH`, `settings_t.bt_off`, 0 = on) calls
+`hal_input_t.bt_enable`. The row is dimmed while no module has answered (`hal_bt_stats_t.present`).
+
+**Data link.** The first payload from the module marks a data link up (a serial link prints no connection line); an
+error reply to a payload sent (the module's data send command, the length then the bytes) marks it down. A restart
+clears it. The link counts for `input.bt_links` and keeps the board from cutting the module's supply for a
+transmission. The board answers the hand mic's hello through the tunnel. No core service uses the data tunnel yet:
+a KISS bridge would add a decoder, an inbound ring and a send buffer, more RAM than the boards with a module have
+free.
+
 ## 4. Beeps (CONFIG_BEEP)
 
 | Beep | Sound | When |

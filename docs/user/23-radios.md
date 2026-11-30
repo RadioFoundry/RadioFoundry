@@ -789,8 +789,11 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
   ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)). While the air band plays, dual
   watch pauses: it uses the second receiver's parts. FM broadcast receive (87.5-108 MHz) works; stereo isn't
   written.
-- A Bluetooth PTT button or Bluetooth hand mic paired with the original firmware keys the radio, and the hand
-  mic's channel keys work too. Pairing and Bluetooth audio aren't written: the microphone and speaker stay the
+- A Bluetooth PTT button or Bluetooth hand mic paired before installing RadioFoundry keys the radio. The hand
+  mic's channel keys step the channel and its Monitor key opens the squelch while held. **Settings > Connections >
+  Bluetooth** turns the module on or off. A module that doesn't answer at power-on is restarted once. The PLUS
+  models' APRS board passes the module through and receives APRS itself; RadioFoundry counts its frames but
+  decodes APRS on its own. Pairing and Bluetooth audio aren't written: the microphone and speaker stay the
   radio's own. The built-in GPS works.
 - For VOX, RadioFoundry reads the microphone's level from the RF
   chip, and how loud a voice must be to key it may need a different **VOX level** than on other radios.
