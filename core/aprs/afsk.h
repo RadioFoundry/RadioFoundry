@@ -21,7 +21,11 @@
 #define AFSK_BAUD		1200u
 #define AFSK_MARK_HZ		1200u
 #define AFSK_SPACE_HZ		2200u
-#define AFSK_WIN_MAX		48u	// correlator length limit: one bit at up to 57.6 kHz
+// The fastest receive rate the demodulator takes: the build's (Makefile), else one bit's 48 samples at 57.6 kHz
+#ifndef AFSK_RATE_MAX
+#define AFSK_RATE_MAX		57600u
+#endif
+#define AFSK_WIN_MAX		((AFSK_RATE_MAX + AFSK_BAUD / 2u) / AFSK_BAUD)	// correlator length limit: one bit
 
 typedef struct {
 	uint32_t rate;

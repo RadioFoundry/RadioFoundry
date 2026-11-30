@@ -289,6 +289,7 @@ static void test_afsk(void)
 	lf_db = 0.0f;
 	afsk_demod_t d;
 	CHECK(!afsk_demod_init(&d, 6000, NULL, NULL), "rate too low");
+	CHECK(!afsk_demod_init(&d, AFSK_RATE_MAX + AFSK_BAUD, NULL, NULL), "rate over AFSK_RATE_MAX");
 }
 
 // --- APRS formats ---
