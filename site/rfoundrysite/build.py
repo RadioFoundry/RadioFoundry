@@ -769,7 +769,7 @@ class Site:
 			  "tools", scripts=scripts, nav="tools")
 
 	def satellite_tle_page(self, lang):
-		strings = json.dumps(self.i18n.subset(lang, ("tools.title", "tools.satellite.")), ensure_ascii=False).replace("</", "<\\/")
+		strings = json.dumps(self.i18n.subset(lang, ("tools.title", "tools.satellite.", "flash.err.no_serial")), ensure_ascii=False).replace("</", "<\\/")
 		scripts = ('<script type="application/json" id="i18n">%s</script>'
 			   '<script type="module" src="{{root}}static/js/tletool.js?v=%s"></script>' % (strings, self.asset_version))
 		self.page(lang, "tools/satellite/index.html", self.t(lang, "tools.satellite.title"),
@@ -778,7 +778,7 @@ class Site:
 	def support_pages(self, lang):
 		"""Support: the FAQ, the reminder to update, and the support download (static/js/supportpage.js) with the About
 		page as the way without a computer (docs/spec/support-info.md)."""
-		strings = json.dumps(self.i18n.subset(lang, ("support.dl.", "flash.err.", "flash.net.")),
+		strings = json.dumps(self.i18n.subset(lang, ("support.dl.", "flash.err.", "flash.net.", "flash.part.incomplete", "flash.progress.", "flash.stay_on_page")),
 				     ensure_ascii=False).replace("</", "<\\/")
 		scripts = ('<script type="application/json" id="i18n">%s</script>'
 			   '<script type="module" src="{{root}}static/js/supportpage.js?v=%s"></script>' % (strings, self.asset_version))
@@ -820,7 +820,7 @@ class Site:
 		return href
 
 	def codeplug_page(self, lang):
-		strings = json.dumps(self.i18n.subset(lang, ("editor.", "flash.part.", "flash.net.", "report.")), ensure_ascii=False).replace("</", "<\\/")
+		strings = json.dumps(self.i18n.subset(lang, ("editor.", "flash.part.", "flash.net.", "report.", "flash.progress.", "flash.stay_on_page")), ensure_ascii=False).replace("</", "<\\/")
 		scripts = ('<script type="application/json" id="i18n">%s</script>'
 			   # the searchable lists (editor/combo.js): a classic script, ahead of the editor's module
 			   '<script src="{{root}}static/vendor/tom-select/tom-select.complete.min.js?v=%s"></script>'
@@ -860,7 +860,7 @@ class Site:
 				body, toc, fallback = self.docs.render(p, lang)
 				here = posixpath.dirname(p["out"])
 				side = "".join('<li><a href="%s"%s>%s</a></li>' % (
-					posixpath.relpath(q["out"], here), ' aria-current="page"' if q is p else "",
+					docsmod.relpath(q["out"], here), ' aria-current="page"' if q is p else "",
 					html.escape(self.docs.title_for(q, lang))) for q in pages)
 				toc_html = "".join('<li class="l%d"><a href="#%s">%s</a></li>' % (lvl, hid, html.escape(text))
 						   for lvl, hid, text in toc)
@@ -868,7 +868,7 @@ class Site:
 				if sec == "user":
 					prev = pages[i - 1] if i > 0 else None
 					nxt = pages[i + 1] if i + 1 < len(pages) else None
-					prev_next = "".join('<a class="%s" href="%s">%s</a>' % (cls, posixpath.relpath(q["out"], here),
+					prev_next = "".join('<a class="%s" href="%s">%s</a>' % (cls, docsmod.relpath(q["out"], here),
 										 html.escape(self.docs.title_for(q, lang)))
 						    for cls, q in (("prev", prev), ("next", nxt)) if q)
 				ctx = {"body": body, "side": side, "toc": toc_html, "section": self.t(lang, "docs.section." + sec),
