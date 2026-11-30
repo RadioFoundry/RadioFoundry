@@ -593,6 +593,12 @@ test("ARC4 keys: 5-octet traffic keys of algorithm 0x21, and the channel's tag n
 	assert.equal(aesSystem.traffic.decode(Uint8Array.of(0, 0x21, 2, 0, 0, 1, 2, 3, 4)), null);
 	const col = aesSystem.traffic.columns.find((x) => x.key === "key");
 	assert.match(col.generate({ alg: 0x21 }), /^[0-9A-F]{10}$/);
+	assert.match(col.generate({ alg: 0x24 }), /^[0-9A-F]{32}$/);
+	// AES-128: 16 octets of algorithm 0x24
+	const v = aesSystem.traffic.encode(1, { id: 98, alg: 0x24, key: "64EE897F9A16607DA56344041D0B716C" });
+	assert.equal(hexOf(v), "0124620000" + "64EE897F9A16607DA56344041D0B716C");
+	assert.deepEqual(aesSystem.traffic.decode(v), { id: 98, alg: 0x24, key: "64EE897F9A16607DA56344041D0B716C", flags: 0 });
+	assert.throws(() => aesSystem.traffic.encode(0, { id: 2, alg: 0x24, key: "12".repeat(32) }));
 	assert.match(col.generate({}), /^[0-9A-F]{64}$/);
 });
 

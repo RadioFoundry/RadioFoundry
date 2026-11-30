@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The DMR encrypted-channel mode module of the Codeplug Editor (docs/spec/channel-modes.md): kind 5 and system type 5.
-// The keys are the system's traffic keys, AES-256 (algorithm 0x25, 32 octets) or ARC4 (0x21, 5 octets), on the shared
+// The keys are the system's traffic keys, AES-256 (algorithm 0x25, 32 octets), AES-128 (0x24, 16 octets) or ARC4
+// (0x21, 5 octets), on the shared
 // traffic-key model in channelmodes.js. A channel names a key ID; its algorithm is that key's.
 import { grow, hex, unhex } from "./modebytes.js";
 
 export const AES_KIND = 5, AES_ALG = 0x25, AES_KEY_BYTES = 32;
-export const ARC4_ALG = 0x21, ARC4_KEY_BYTES = 5;
-const KEY_BYTES = { [AES_ALG]: AES_KEY_BYTES, [ARC4_ALG]: ARC4_KEY_BYTES };
+export const AES128_ALG = 0x24, AES128_KEY_BYTES = 16, ARC4_ALG = 0x21, ARC4_KEY_BYTES = 5;
+const KEY_BYTES = { [AES_ALG]: AES_KEY_BYTES, [AES128_ALG]: AES128_KEY_BYTES, [ARC4_ALG]: ARC4_KEY_BYTES };
+const ALG_LABEL = { [AES128_ALG]: "AES-128", [ARC4_ALG]: "ARC4" };
 const keyBytes = (alg) => KEY_BYTES[alg ?? AES_ALG];
 
 // A fresh key from the browser's CSPRNG: typed keys tend to be weak
@@ -35,7 +37,7 @@ export const aesKind = {
 		const keys = new Map((r?.system?.trafficKeys ?? []).map((k) => [k.id, k.alg ?? AES_ALG]));
 		if (r?.params?.id != null && !keys.has(r.params.id)) keys.set(r.params.id, r.params.alg ?? AES_ALG);
 		return [[null, "editor.none"], ...[...keys].sort((a, b) => a[0] - b[0])
-			.map(([id, alg]) => [id, alg === ARC4_ALG ? `${id} (ARC4)` : String(id)])];
+			.map(([id, alg]) => [id, ALG_LABEL[alg] ? `${id} (${ALG_LABEL[alg]})` : String(id)])];
 	} }],
 	// a key picked: the channel transmits encrypted (None: no encryption at all)
 	encryptsTx: (c, p) => p?.id != null,
@@ -51,14 +53,15 @@ export const aesSystem = {
 	encode: (p, prev) => { const v = grow(prev, 1); v[0] = p.network; return v; },
 	identity: (p) => String(p.network), classes: [], ownedKeys: () => [], validate() {},
 	fields: () => [{ key: "network", label: "editor.aes.network", type: "int", min: 0, max: 255 }],
-	// Record: system, algorithm, key ID (u16, the PI header's 8 bits), flags, the key bytes (32 AES-256, 5 ARC4). Key
+	// Record: system, algorithm, key ID (u16, the PI header's 8 bits), flags, the key bytes (32 AES-256, 16 AES-128,
+	// 5 ARC4). Key
 	// IDs are unique in a system whatever the algorithm: a channel names a key by its ID
 	traffic: {
 		max: 256,
 		labels: { title: "editor.aes.keys", add: "editor.aes.add", show: "editor.aes.show_keys" },
 		columns: [
 			{ key: "id", label: "editor.aes.id", type: "int", min: 0, max: 255 },
-			{ key: "alg", label: "editor.aes.alg", type: "select", options: () => [[AES_ALG, "AES-256"], [ARC4_ALG, "ARC4"]] },
+			{ key: "alg", label: "editor.aes.alg", type: "select", options: () => [[AES_ALG, "AES-256"], [AES128_ALG, "AES-128"], [ARC4_ALG, "ARC4"]] },
 			{ key: "key", label: "editor.aes.key", type: "hexbytes", bytes: (r) => keyBytes(r?.alg), secret: true,
 				generate: (r) => randomAesKey(globalThis.crypto, keyBytes(r?.alg)) },
 		],
