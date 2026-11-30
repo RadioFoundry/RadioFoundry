@@ -325,6 +325,51 @@
     "VFO_DMR"
    ]
   },
+  "m17_channel_talk_to": {
+   "group": "channels",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_contact_edit": {
+   "group": "channels",
+   "needs": [
+    "M17_CONTACTS",
+    "CONTACT_EDIT"
+   ]
+  },
+  "m17_contacts": {
+   "group": "channels",
+   "needs": [
+    "M17_CONTACTS"
+   ]
+  },
+  "m17_message_talk_to": {
+   "group": "messages",
+   "needs": [
+    "M17_PACKET",
+    "M17_CONTACTS"
+   ]
+  },
+  "m17_talk_to_save": {
+   "group": "calls",
+   "needs": [
+    "M17_CONTACTS",
+    "CONTACT_EDIT"
+   ]
+  },
+  "overheat": {
+   "group": "settings",
+   "needs": [
+    "THERMAL"
+   ]
+  },
+  "banner_overheat": {
+   "group": "settings",
+   "needs": [
+    "THERMAL"
+   ]
+  },
   "m17_talk_to": {
    "group": "calls",
    "needs": [
