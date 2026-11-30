@@ -257,13 +257,48 @@ static void test_callback_edges(void)
 		CHECK(!irq_off, "callback edge %u restores interrupt state", edge);
 	}
 }
+static unsigned queued_blocks(void)
+{
+	return (unsigned)((spk_head + SPK_BLOCKS - spk_tail) % SPK_BLOCKS);
+}
+// A block lost mid-stream (an overrun): the queue runs out once, primes again, and keeps its lead from then on. Without
+// the re-prime it played on at no lead and the FIFO ran dry at every block edge (modem-hrc7000.md 8.4)
+static void test_reprime(void)
+{
+	reset(); prime(2);
+	uint32_t r0 = hrc_audio_pcm_spk_reprimes();
+	unsigned t0 = now_us, step = 1;
+	for (; step <= 5; step++) {
+		advance(t0 + step * 20000u);
+		produce();
+	}
+	CHECK(hrc_audio_pcm_spk_reprimes() == r0 && spk_primed, "a stream on time never re-primes");
+	advance(t0 + step++ * 20000u);	// this block is lost: nothing produced
+	advance(t0 + step * 20000u);
+	CHECK(hrc_audio_pcm_spk_reprimes() == r0 + 1u && !spk_primed, "the run-out re-primes once (%u)",
+	      (unsigned)(hrc_audio_pcm_spk_reprimes() - r0));
+	unsigned min_lead = SPK_BLOCKS, gaps_from = 0;
+	for (; step <= 25; step++) {
+		advance(t0 + step * 20000u);
+		if (step >= 10) {
+			unsigned q = queued_blocks();
+			if (q < min_lead) min_lead = q;
+		}
+		if (step == 10) gaps_from = gaps;
+		produce();
+	}
+	CHECK(min_lead >= 1u, "the queue keeps its lead after the re-prime (least %u blocks before a new one)", min_lead);
+	CHECK(gaps == gaps_from, "no FIFO run-out after the re-prime (%u samples missing)", gaps - gaps_from);
+	CHECK(hrc_audio_pcm_spk_reprimes() == r0 + 1u, "one re-prime for one lost block (%u)",
+	      (unsigned)(hrc_audio_pcm_spk_reprimes() - r0));
+}
 int main(void)
 {
 	(void)hrc_timer_ack; (void)hrc_timer_periodic; (void)hrc_timer_oneshot; (void)hrc_timer_stop;
 	static uint32_t regs[0x1000 / 4];
 	hrc7000_t m = { .regs = regs };
 	hrc_audio_pcm_attach(&m, NULL);
-	test_timer(); test_decoder(); test_cancel(); test_callback_edges();
+	test_timer(); test_decoder(); test_cancel(); test_callback_edges(); test_reprime();
 	hrc_audio_pcm_stop();
 	CHECK(!timer_on, "stop disarms timer");
 	printf("hrc7000PcmTest: %u checks, %u failures\n", checks, failures);

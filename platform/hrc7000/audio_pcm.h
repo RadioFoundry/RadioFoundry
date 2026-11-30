@@ -48,13 +48,16 @@ bool hrc_audio_pcm_defer(void (*job)(void));
 #endif
 #define HRC_AUDIO_PCM_OPS	.start = hrc_audio_pcm_start, .stop = hrc_audio_pcm_stop, \
 				.speaker_pcm = hrc_audio_pcm_speaker, .spk_pending = hrc_audio_pcm_spk_pending, \
-				.speaker_blocked = hrc_audio_pcm_speaker_blocked HRC_AUDIO_DEFER
+				.speaker_blocked = hrc_audio_pcm_speaker_blocked, \
+				.spk_reprimes = hrc_audio_pcm_spk_reprimes HRC_AUDIO_DEFER
 extern const hal_audio_t hrc_audio_pcm;
 
 // Block, overrun and underrun counters for diagnostics (underruns: the speaker queue ran out with the FIFO taking
 // more while audio played; stays 0)
 void hrc_audio_pcm_stats(uint32_t *blocks, uint32_t *overruns, uint32_t *underruns);
 void hrc_audio_pcm_reset_stats(void);
+// hal_audio_t.spk_reprimes: the speaker queue ran out mid-stream and was primed again, since boot
+uint32_t hrc_audio_pcm_spk_reprimes(void);
 #endif
 
 // The microphone level for VOX (hal_power_t.mic_level), from the mic PCM (audio_pcm.c, drivers/audio/miclevel).
