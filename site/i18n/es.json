@@ -1080,6 +1080,7 @@
  "flash.nav.building": "Compilando…",
  "flash.nav.to_now": "Siguiente",
  "flash.nav.to_connect": "Siguiente",
+ "flash.nav.to_at_channels": "Siguiente",
  "flash.nav.skip_backup": "Omitir copia de seguridad",
  "flash.nav.to_codec": "Siguiente",
  "flash.nav.to_write": "Siguiente",

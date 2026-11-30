@@ -1080,6 +1080,7 @@
  "flash.nav.building": "正在构建……",
  "flash.nav.to_now": "下一步",
  "flash.nav.to_connect": "下一步",
+ "flash.nav.to_at_channels": "下一步",
  "flash.nav.skip_backup": "跳过备份",
  "flash.nav.to_codec": "下一步",
  "flash.nav.to_write": "下一步",
