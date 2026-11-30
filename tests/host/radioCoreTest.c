@@ -7002,9 +7002,9 @@ static void test_thermal_op(void)
 	CHECK(debuglink_radio_feature_op(DL_OP_THERMAL_TEST, (const uint8_t[]){ 1 }, 1) == DL_ST_BAD_ARG);
 	run(1100);
 	CHECK(sm.view.temp_c10 == INT16_MIN && sm.view.thermal == RADIO_THERM_OK);	// no sensor: no reading
-	CHECK(debuglink_radio_feature_op(DL_OP_THERMAL_TEST, (const uint8_t[]){ 0x52, 0x03 }, 2) == DL_ST_OK);	// 85.0 C
+	CHECK(debuglink_radio_feature_op(DL_OP_THERMAL_TEST, (const uint8_t[]){ 0x8A, 0x02 }, 2) == DL_ST_OK);	// 65.0 C
 	run(1100);
-	CHECK(sm.view.thermal_test && sm.view.temp_c10 == 850);
+	CHECK(sm.view.thermal_test && sm.view.temp_c10 == 650);
 	run(3000);
 	CHECK(sm.view.thermal == RADIO_THERM_WARN && sm.view.thermal_warnings == 1);
 	CHECK(debuglink_radio_feature_op(DL_OP_THERMAL_TEST, NULL, 0) == DL_ST_OK);	// the sensor again

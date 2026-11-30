@@ -747,11 +747,11 @@ decides, `radio_sm.c` `thermal_poll` acts). A board without the reading leaves t
 
 | Level | Enters | Leaves | What happens |
 |---|---|---|---|
-| Warning | 85 C or more for 3 s in a row | under 80 C (one reading) | The overheat beep once (4), and the UI's banner "Radio too hot: let it cool" (`view.thermal_popups` counts it). The banner again every 3 min while it lasts, without the beep. Nothing else changes |
-| Halt | 100 C or more for 3 s in a row, or the first reading after start-up at 100 C or more | never: only a reset | 5.8.1 |
+| Warning | 65 C or more for 3 s in a row | under 60 C (one reading) | The overheat beep once (4), and the UI's banner "Radio too hot: let it cool" (`view.thermal_popups` counts it). The banner again every 3 min while it lasts, without the beep. Nothing else changes |
+| Halt | 80 C or more for 3 s in a row, or the first reading after start-up at 80 C or more | never: only a reset | 5.8.1 |
 
 Why these points: the STM32F405's junction limit is 105 C (the -6 temperature range), and the sensor reads the die.
-The warning leaves 20 C of margin, the halt 5. The readings are approximate (the factory calibration, or a typical slope
+The sensor reads warmer than the case. The warning leaves 40 C of margin, the halt 25. The readings are approximate (the factory calibration, or a typical slope
 on a part without one: each radio's hardware page), and so are the points. The first reading halting at once keeps a
 reset loop from cooking the radio.
 

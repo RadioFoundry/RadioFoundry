@@ -13,11 +13,11 @@
 typedef enum { THERM_OK, THERM_WARN, THERM_HALT } therm_level_t;
 typedef enum { THERM_EV_NONE, THERM_EV_WARN, THERM_EV_REMIND, THERM_EV_HALT } therm_event_t;
 
-// The STM32F405's junction limit is 105 C (-6 temperature range) and the sensor reads the die: the warning leaves 20 C
-// of margin, the halt 5. Approximate by design
-#define THERM_WARN_C10		850	// 85 C: warn ...
-#define THERM_CLEAR_C10		800	// ... until it is back under 80 C
-#define THERM_HALT_C10		1000	// 100 C: stop transmitting and switch off (or park)
+// The STM32F405's junction limit is 105 C (-6 temperature range) and the sensor reads the die, which runs warmer than
+// the case: the warning leaves 40 C of margin, the halt 25. Approximate by design
+#define THERM_WARN_C10		650	// 65 C: warn ...
+#define THERM_CLEAR_C10		600	// ... until it is back under 60 C
+#define THERM_HALT_C10		800	// 80 C: stop transmitting and switch off (or park)
 #define THERM_CONFIRM_MS	3000	// readings at or above a level for this long in a row before it counts
 #define THERM_REMIND_MS		180000u	// the warning again every 3 min while it lasts (no tone)
 #define THERM_PERIOD_MS		1000u	// how often the radio core reads the sensor

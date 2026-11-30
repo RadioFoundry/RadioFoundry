@@ -35,23 +35,23 @@ def test_mcu_temperature(radio):
     if "board.mcu_temp_c10" not in v:
         skip("no_hw", "the board has no die temperature reading (hal_power_t.temp_c10)")
     c10 = as_int(v["board.mcu_temp_c10"])
-    assert -200 <= c10 <= 900, v           # -20 to 90 C: settled, and not already hot
+    assert -200 <= c10 <= 600, v           # -20 to 60 C: settled, and not already hot
     if "board.mcu_temp_cal" in v:
         assert v["board.mcu_temp_cal"] in ("factory", "typical"), v
 
 
 @pytest.mark.feature("thermal")
 def test_thermal_warning_by_test_hook(radio):
-    """85 C held 3 s gives the warning (level, count, banner count); the sensor back clears it under 80 C."""
+    """65 C held 3 s gives the warning (level, count, banner count); the sensor back clears it under 60 C."""
     v = _board(radio)
     if "board.mcu_temp_c10" not in v:
         skip("no_hw", "no sensor to read the level back down once the test value is cleared")
     assert v["thermal"] == "ok" and v["thermal.test"] == "0", v
     warnings, popups = as_int(v["thermal.warnings"]), as_int(v["thermal.popups"])
-    radio.link.thermal_test(870)
+    radio.link.thermal_test(670)
     try:
         v = _wait(radio, "thermal", "warn", 8.0)
-        assert v["thermal.test"] == "1" and as_int(v["thermal.c10"]) == 870, v
+        assert v["thermal.test"] == "1" and as_int(v["thermal.c10"]) == 670, v
         assert as_int(v["thermal.warnings"]) == warnings + 1 and as_int(v["thermal.popups"]) == popups + 1, v
         assert v["thermal.off"] == "0", v
     finally:

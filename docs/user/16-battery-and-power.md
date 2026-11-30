@@ -38,11 +38,11 @@ which, as `THERMAL`). The sensor is inside the processor, so it reads warmer tha
 
 | Temperature | For | What the radio does |
 |---|---|---|
-| 85 °C or more | 3 s | The banner "Radio too hot: let it cool" and the overheat tone (three falling notes, twice). The banner comes back every 3 minutes while it stays hot, without the tone. The radio keeps working: transmit less, give it air, keep it out of the sun |
-| Under 80 °C | | The warning ends |
-| 100 °C or more | 3 s | Any transmission ends, the speaker goes quiet and the screen shows "Overheating, powering off". After 4 s the radio switches off |
+| 65 °C or more | 3 s | The banner "Radio too hot: let it cool" and the overheat tone (three falling notes, twice). The banner comes back every 3 minutes while it stays hot, without the tone. The radio keeps working: transmit less, give it air, keep it out of the sun |
+| Under 60 °C | | The warning ends |
+| 80 °C or more | 3 s | Any transmission ends, the speaker goes quiet and the screen shows "Overheating, powering off". After 4 s the radio switches off |
 
-A radio that is already at 100 °C when it starts stops at once. A radio that can't switch itself off (on some the
+A radio that is already at 80 °C when it starts stops at once. A radio that can't switch itself off (on some the
 volume knob still holds the power: see the [Radio reference](23-radios.md)) stays on with the message on the screen
 and the transmitter off, and keys do nothing. Turn it off, let it cool, and turn it on again.
 

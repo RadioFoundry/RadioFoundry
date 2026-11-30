@@ -3629,7 +3629,7 @@ static void test_battery(void)
 }
 
 // The over-temperature monitor in the radio core (radio-features.md 5.8): a reading a second, the warning after 3 s at
-// 85 C with its tone once and a banner count, a reminder without the tone, back to ok under 80 C; at 100 C for 3 s the
+// 65 C with its tone once and a banner count, a reminder without the tone, back to ok under 60 C; at 80 C for 3 s the
 // transmission ends first, then the radio parks (transmitter off, audio off) and asks the housekeeping task to switch
 // off; nothing keys after that, whatever the temperature does
 static void test_thermal(void)
@@ -3639,9 +3639,9 @@ static void test_thermal(void)
 	CHECK(sm.view.thermal == RADIO_THERM_OK && sm.view.temp_c10 == 250 && !sm.view.thermal_off);
 	beep_stats_t b0, b1;
 	beep_get_stats(&b0);
-	hw.temp_c10 = 860;
+	hw.temp_c10 = 660;
 	run(2500);
-	CHECK(sm.view.thermal == RADIO_THERM_OK && sm.view.temp_c10 == 860);	// not 3 s yet
+	CHECK(sm.view.thermal == RADIO_THERM_OK && sm.view.temp_c10 == 660);	// not 3 s yet
 	run(1500);
 	beep_get_stats(&b1);
 	CHECK(sm.view.thermal == RADIO_THERM_WARN && sm.view.thermal_popups == 1 && sm.view.thermal_warnings == 1);
@@ -3656,14 +3656,14 @@ static void test_thermal(void)
 	beep_get_stats(&b1);
 	CHECK(sm.view.thermal == RADIO_THERM_WARN && sm.view.thermal_popups == 2 && sm.view.thermal_warnings == 1);
 	CHECK(b1.played == b0.played);
-	// Hysteresis: 82 C keeps it, 79 C clears it at once; back at 85 C it takes 3 s again
-	hw.temp_c10 = 820;
+	// Hysteresis: 62 C keeps it, 59 C clears it at once; back at 65 C it takes 3 s again
+	hw.temp_c10 = 620;
 	run(2000);
 	CHECK(sm.view.thermal == RADIO_THERM_WARN);
-	hw.temp_c10 = 790;
+	hw.temp_c10 = 590;
 	run(1100);
 	CHECK(sm.view.thermal == RADIO_THERM_OK);
-	hw.temp_c10 = 850;
+	hw.temp_c10 = 650;
 	run(2000);
 	CHECK(sm.view.thermal == RADIO_THERM_OK);
 	run(2000);
@@ -3673,7 +3673,7 @@ static void test_thermal(void)
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX);
 	int off0 = hw.tx_off_calls, tx0 = hw.tx_calls;
-	hw.temp_c10 = 1010;
+	hw.temp_c10 = 810;
 	run(2500);
 	CHECK(sm.view.thermal == RADIO_THERM_WARN && sm.view.state == RS_TX);	// not 3 s yet
 	bool unkeyed_first = true;
@@ -3701,14 +3701,14 @@ static void test_thermal_boot(void)
 {
 	thermal_t t;
 	thermal_init(&t);
-	CHECK(thermal_update(&t, 1050, 10) == THERM_EV_HALT);	// the module: the first reading
-	start_temp = 1050;	// through the radio core: a start whose first reading is hot
+	CHECK(thermal_update(&t, 850, 10) == THERM_EV_HALT);	// the module: the first reading
+	start_temp = 850;	// through the radio core: a start whose first reading is hot
 	start();
-	CHECK(sm.view.thermal == RADIO_THERM_HALT && sm.view.thermal_off && sm.view.temp_c10 == 1050);
+	CHECK(sm.view.thermal == RADIO_THERM_HALT && sm.view.thermal_off && sm.view.temp_c10 == 850);
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_IDLE && hw.tx_calls == 0);
 	req(RREQ_PTT, 0);
-	start_temp = 990;	// just under: no halt until 3 s of 100 C
+	start_temp = 790;	// just under: no halt until 3 s of 80 C
 	start();
 	CHECK(sm.view.thermal == RADIO_THERM_OK);
 	start_temp = 250;
@@ -3718,9 +3718,9 @@ static void test_thermal_boot(void)
 static void test_thermal_test_value(void)
 {
 	start();
-	req(RREQ_THERMAL_TEST, 900);
+	req(RREQ_THERMAL_TEST, 700);
 	run(1100);
-	CHECK(sm.view.thermal_test && sm.view.temp_c10 == 900 && sm.view.thermal == RADIO_THERM_OK);
+	CHECK(sm.view.thermal_test && sm.view.temp_c10 == 700 && sm.view.thermal == RADIO_THERM_OK);
 	run(3000);
 	CHECK(sm.view.thermal == RADIO_THERM_WARN);
 	req(RREQ_THERMAL_TEST, INT16_MIN);

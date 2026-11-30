@@ -249,7 +249,7 @@ CONFIG_BATTERY_SAVE ?= $(CONFIG_FM)
 # Settings > Sound > Vibrate (core/radio/vibe.c, docs/spec/radio-features.md 4.1). On for radios with a motor (their
 # config.mk); a board without one shows the setting dimmed
 CONFIG_VIBRATE ?= n
-# over-temperature monitor: a warning at 85 C, and at 100 C the transmitter stops and the radio switches off (or parks
+# over-temperature monitor: a warning at 65 C, and at 80 C the transmitter stops and the radio switches off (or parks
 # where it can't), from the MCU's die temperature (hal_power_t.temp_c10; core/radio/thermal.c,
 # docs/spec/radio-features.md 5.8). A board without the reading lists it in BOARD_NOT_WRITTEN
 CONFIG_THERMAL ?= y

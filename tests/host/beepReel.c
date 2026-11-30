@@ -106,7 +106,7 @@ static const step_t steps[] = {
 	{ NULL, "ptt:500", NULL, false, false, 0 },
 	{ NULL, "long:quick", NULL, false, false, 0 },
 	{ "Back on the trunked system after its fallback channel", NULL, "SYSTEM_BACK", false, false, 0 },
-	{ "The radio is too hot (85 C for 3 s)", "heat:warn", "OVERHEAT", false, false, 0 },
+	{ "The radio is too hot (65 C for 3 s)", "heat:warn", "OVERHEAT", false, false, 0 },
 	{ NULL, "back", NULL, false, false, 0 },	// close the warning
 	{ "Emergency heard", "emergency:3105678", "EMERGENCY", false, false, 0 },
 	{ NULL, "back", NULL, false, false, 500 },
