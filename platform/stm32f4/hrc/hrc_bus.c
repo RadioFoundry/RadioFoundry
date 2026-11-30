@@ -7,10 +7,14 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 
-// About 110 ns at 72 MHz on top of the GPIO writes, keeping the clock near the 1-2 MHz the chip is known to take
+// About 110 ns on top of the GPIO writes, keeping the clock near the 1-2 MHz the chip is known to take: CPU cycles of
+// NOPs for the build's clock profile, 8 at 72 MHz and 16 at 144 (a slower fallback clock only makes it longer)
+#define BUS_DELAY_NS		111u
+#define BUS_DELAY_NOPS		STM32_NS_CYCLES(BUS_DELAY_NS, STM32_SYSCLK_MHZ)
+
 static inline void bus_delay(void)
 {
-	__NOP(); __NOP(); __NOP(); __NOP(); __NOP(); __NOP(); __NOP(); __NOP();
+	__asm volatile (".rept %c0\n\tnop\n\t.endr" : : "i" (BUS_DELAY_NOPS) : "memory");
 }
 
 static inline void line(GPIO_TypeDef *port, uint16_t pin, bool level)
