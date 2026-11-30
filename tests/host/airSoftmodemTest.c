@@ -945,6 +945,21 @@ static void testAdapt(void)
 		       100.0 * nerr / ncmp, v.tone_dhz / 10, v.tone_dhz % 10);
 		CHECK(v.tone_dhz == 1462 && (double)nerr / ncmp < 0.02, "full scale: %u, %u of %u symbols", v.tone_dhz, nerr, ncmp);
 	}
+	// A pick that took the error down stays: the line C4FM itself leaves near 200 Hz stands far over the rest once the
+	// tone is out, and took the notch off it, the tone coming back every other second
+	sample_tap(8000, 17, 3600, 2000, 300, 150);
+	add_tone(210.7, 0.4 * 1800);
+	add_tone(199.5, 0.1 * 1800);
+	run_adapt(&tone, true, &ns1);
+	air_softmodem_adapt_get(&v);
+	CHECK(v.tone_dhz == 2107 && v.tone_picks == 1, "the pick stays: %u after %u picks", v.tone_dhz, v.tone_picks);
+	// A 100 Hz tone and its second harmonic, as strong in the error: the tone is 100 Hz
+	sample_tap(8000, 17, 3600, 2000, 300, 150);
+	add_tone(100.0, 0.3 * 1800);
+	add_tone(200.0, 0.4 * 1800);
+	run_adapt(&tone, true, &ns1);
+	air_softmodem_adapt_get(&v);
+	CHECK(v.tone_dhz == 1000 && v.tone_picks == 1, "the harmonic's half: %u after %u picks", v.tone_dhz, v.tone_picks);
 	// No tone: none picked, however long (and the same data again and again, as silence repeats, picks none)
 	sample_tap(8000, 17, 3600, 2000, 300, 300);
 	e1 = run_adapt(&both, true, &ns1);

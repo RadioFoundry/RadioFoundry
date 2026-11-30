@@ -232,6 +232,10 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 // 9.4 times the rest; a tone at 0.2 of a level shows at 4.5 to 6.5, and one weaker than 2 costs no symbol. A 199.5 Hz
 // tone picked so on a hotspot's clean signal, which sends none, notched it for good and broke the receive (#999)
 #define TONE_AMP_MIN	2
+// A pick is confirmed, and stays until the signal is forgotten, when a block after it has an error at most this many
+// tenths of the block's that picked it (the mean square, per symbol). A line that isn't the tone takes nothing away,
+// and a pick not confirmed is still corrected as below
+#define TONE_GAIN_10	7
 #define NOTCH_Q		20
 #define Q30		(1LL << 30)
 
@@ -320,6 +324,8 @@ static void adapt_reset(air_softmodem_adapt_t *a, bool tone)
 	a->ci1 = a->ci2 = a->cc1 = a->cc2 = 0;
 	a->dn = 0;
 	a->cand = a->sel = TONE_UNPICKED;
+	a->sel_ok = false;
+	a->e2 = a->e2_n = 0;
 	a->x1 = a->x2 = a->y1 = a->y2 = 0;
 	adapt_view.tone_dhz = 0;
 	memset(a->dcs_avg, 0, sizeof a->dcs_avg);
@@ -384,13 +390,14 @@ static int decide(const air_softmodem_t *m, int32_t v)
 // The tone search's block: the strongest tone, weighted by what the difference does at it, against the rest. A
 // tone that wins two blocks is notched, or one block by far (TONE_SURE; on the recordings without a tone no block
 // passed 9); a block nothing wins clearly leaves the candidate as it was, so a weak block between two wins (a frame
-// lost, the tone's near-harmonic winning one) doesn't start the count over. A neighbor of the one notched takes over
-// only at twice its power
+// lost, the tone's near-harmonic winning one) doesn't start the count over. A pick that
+// took the error down stays until the signal is forgotten; the rest of the rules are for one that hasn't yet
 static void tone_block(air_softmodem_t *m)
 {
 	air_softmodem_adapt_t *a = m->ad;
 	int64_t p[AIR_ADAPT_TONES], sum = 0;
 	uint8_t best = TONE_UNPICKED, nsum = 0;
+	uint32_t e2;
 
 	for (uint8_t k = 0; k < AIR_ADAPT_TONES; k++) {
 		int64_t s1 = a->s1[k], s2 = a->s2[k];
@@ -402,8 +409,25 @@ static void tone_block(air_softmodem_t *m)
 		a->s1[k] = a->s2[k] = 0;
 	}
 	adapt_view.tone_blocks++;
-	if (best == TONE_UNPICKED)
+	e2 = a->e2_n ? a->e2 / a->e2_n : 0;
+	a->e2 = a->e2_n = 0;
+	// A right pick leaves the C4FM's own structure in the error (a line near 200 Hz among it), which then stands far
+	// over the rest and would take the notch off the tone: 206.5 Hz notched, 199.5 Hz won the next blocks, the tone
+	// came back, and so on every second
+	if (a->sel != TONE_UNPICKED && !a->sel_ok && e2 && e2 * 10 <= a->e2_pick * TONE_GAIN_10)
+		a->sel_ok = true;
+	if (best == TONE_UNPICKED || (a->sel != TONE_UNPICKED && a->sel_ok))
 		return;
+	// A 100 Hz tone is a multiple of the frame rate: each sync's offset takes part of it, and the slicing error shows
+	// its second harmonic as strong as itself. A tone at half the winner's, an eighth of its power or more, is the tone
+	for (uint8_t k = 0; k < best; k++) {
+		int d = 2 * (int)tones_ctcss[k] - (int)tones_ctcss[best];
+
+		if (d >= -10 && d <= 10 && p[k] * 8 >= p[best]) {
+			best = k;
+			break;
+		}
+	}
 	for (uint8_t k = 0; k < AIR_ADAPT_TONES; k++) {
 		if (p[k] < 0 || k + 1 == best || k == best || k == best + 1)
 			continue;
@@ -419,6 +443,9 @@ static void tone_block(air_softmodem_t *m)
 		if (4 * p[best] < n * n)
 			return;	// too weak to cost a symbol: no vote either
 	}
+	// Not confirmed, but the notch takes something away (a weak tone): only a stronger line than it wins a vote
+	if (a->sel != TONE_UNPICKED && best != a->sel && e2 * 100 <= a->e2_pick * 97 && p[best] <= a->sel_p)
+		return;
 	if (a->cand != best) {
 		// One block is enough for the first pick only, far over the rest and clear of both neighbors: in a first
 		// block the tone's power still spreads into theirs, and once a tone is notched its own power is gone, so a
@@ -456,6 +483,9 @@ static void tone_block(air_softmodem_t *m)
 		a->x1 = a->x2 = a->y1 = a->y2 = 0;
 	}
 	a->sel = best;
+	a->sel_ok = false;
+	a->e2_pick = e2;
+	a->sel_p = p[best];
 	adapt_view.tone_dhz = tones_ctcss[best];
 	adapt_view.tone_picks++;
 }
@@ -480,6 +510,10 @@ RFOUNDRY_HOT_CODE static void tone_symbol(air_softmodem_t *m, int32_t v, bool fr
 	a->ctx = (uint8_t)(((a->ctx << 2) | sym) & 0x3F);
 	a->hist[a->at] = fresh_timing ? (uint8_t)(a->ctx | 0x40) : 0xFF;
 	a->at = (uint16_t)(a->at + 1 == a->period ? 0 : a->at + 1);
+	if (fresh_timing) {
+		a->e2 += (uint32_t)(e * e);
+		a->e2_n++;
+	}
 	if (fresh_timing && a->e_ok) {
 		a->e_mean += a->e_prev - (a->e_mean >> 8);		// x 256, a time constant of 256 symbols
 		if (was != 0xFF && was != (uint8_t)(a->ctx | 0x40))
@@ -640,6 +674,8 @@ __attribute__((noinline)) static void dcs_word(air_softmodem_adapt_t *a, bool si
 			best_amp = e / (23 * 8);
 		}
 	}
+	// A lock is taken only under a signal the receiver is locked to: on noise alone, the average over a few words
+	// can pass for a codeword now and then (777 and 662 locked so for a moment on a radio, #999)
 	// A lock is taken only under a signal the receiver is locked to: on noise alone, the average over a few words
 	// can pass for a codeword now and then (777 and 662 locked so for a moment on a radio, #999)
 	if (dcs_codeword(best_w) && (a->dcs_lock || sig)) {
