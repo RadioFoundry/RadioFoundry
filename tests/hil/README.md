@@ -47,6 +47,101 @@ deviation (info feature `dev_scale`) or bring the radio near -100 dBm (`power_db
 which skips when the bench can't bring the radio near -75 or -55 dBm (coupled too loosely). Run only the smoke with
 `-m audio_smoke`.
 
+### Tiers
+
+Each test is in one depth tier. `--tier` picks one:
+
+| Tier | Marker | Runs | Use |
+|---|---|---|---|
+| `smoke` | `smoke` | the smoke tests only: boot and debug link, `test_health.py`, version and codec, the image hash, task stacks, FM receive and transmit, a DMR call each way with audio, the bursts on air, the Hub and Quick settings, lost modem interrupts | a check of every radio in about 5 minutes each, and part of every `--affected` run |
+| `standard` | none | everything except the bring-up tier | the nightly bench run |
+| `bringup` | `bringup` | every test | bringing up a radio: calibration, sweeps and measurements (`test_audio_probe.py`, `test_mic_gain.py`, `test_dmr_repeater_keyup.py`, the power level and encode option sweeps, the reference trim on air, the roaming discovery visit) |
+
+Without `--tier`, a run of the whole directory (`pytest tests/hil`) is `standard`. A command that names its tests
+(a file, a node id, `-k`, `-m`) or runs bring-up mode (`--bringup`, which picks by feature) gets every test it names
+in any tier, as before the tiers. A new test needs no tier marker: it is `standard`. Mark it `smoke` only when it is
+quick (a few seconds, one over at most) and catches a broken radio, and `bringup` when it only matters at bring-up or
+another test covers the same path.
+
+### Impact selection
+
+`--affected BASE` runs the smoke tier plus the tests that the change since BASE (`git merge-base BASE HEAD` to the
+working tree) can break, in the standard tier unless `--tier` says otherwise:
+
+- a test marked `@pytest.mark.feature("<id>")`, required or optional, whose feature the change reaches: its `switch` in
+  the switches `tools/affected.py` finds (named in a changed line, a guard around one, the Makefile's switch for a
+  changed file), or a changed file under its `source` paths. Without `source`, the same default paths
+  `tools/bringup.py` hashes for a record: the files the Makefile builds for the switch, else every file that names
+  `CONFIG_<switch>`. A change that makes a feature's record need a re-run selects the tests that renew it
+- every test in a changed test file
+
+A test without a feature marker runs only if it is smoke. `tools/affected.py features --base BASE` prints the
+features and why.
+
+```
+python3 -m pytest tests/hil -v -rs --allow-rf --affected origin/main
+```
+
+### Run records
+
+Every run that used the radio writes `build/hil/<board>-<firmware commit>.json`: the board, the firmware's VERSION
+keys, the tree's commit, the tier and `--affected` base, and each test's outcome (`passed`, `failed`, `skipped` with
+its skip kind), with its time over setup, call and teardown. `--hil-record FILE` writes it elsewhere, `none` not at
+all. Sort a record's tests by `duration_s` to find the slow ones. Bring-up records ([Results](#results)) are
+separate.
+
+### Flashing for a run
+
+The repository holds no site's flash path. `tools/hil_flash.sh BOARD BUILD_DIR [PORT]` runs the site's command,
+`$RFOUNDRY_HIL_FLASH_CMD` (a shell command), with `RFOUNDRY_FLASH_BOARD`, `RFOUNDRY_FLASH_IMAGE` (the codec-merged
+image when the build made one, else the first-stage install image, else the plain one) and `RFOUNDRY_FLASH_PORT`.
+The command returns non-zero on a failed write and returns once the radio has restarted. The script then reads the
+radio's VERSION and fails unless `git=` is the commit the build came from, and prints the image's path for
+`--firmware-image`. Hold the radio lock around the flash and the run.
+
+### Batch runs
+
+`tools/hil_batch.sh` tests several pull requests in one pass per radio:
+
+```
+tools/hil_batch.sh 812 815 820                       # dry run: merge, then print the commands
+tools/hil_batch.sh --run 812 815 820 -- --allow-rf   # build, flash and test; PYTEST_ARGS after --
+tools/hil_batch.sh --run --comment --radio BOARD=PORT 812 815             # one radio, results on the PRs
+```
+
+1. It merges the PRs in order onto main in a temporary worktree under `build/hil-batch/<run>/`. A PR that doesn't
+   merge stops the batch.
+2. It picks the bench radios (`--radio BOARD[=PORT]`, else `$RFOUNDRY_HIL_RADIOS` as `board=port` pairs, else
+   `$RFOUNDRY_HIL_BOARD` with `$RFOUNDRY_PORT`) that the change reaches (`tools/affected.py boards`).
+3. Per radio, it builds the combined tree, then under the radio's lock (the file `tools/bringup.py run` takes) flashes
+   it with `tools/hil_flash.sh` and runs `--hil-board BOARD --affected main`, recording to
+   `build/hil-batch/<run>/<board>.json`. The tests take the SDR bench's lease themselves.
+4. When tests fail and the batch has more than one PR, it builds main plus each PR alone, flashes it and runs the
+   failed tests again. A failure no single PR repeats is reported as an interaction.
+
+Without `--run` nothing is built, flashed or run. `--comment` posts each PR's results with `gh pr comment`. The
+worktrees are removed at the end (`--keep` leaves them). The radio is left on the last build flashed.
+
+### Nightly
+
+HIL runs on the bench, started by a person under the bench locks; GitHub Actions never runs on lab hardware or on
+self-hosted machines. Scheduled lab runs, when a site has them, are run locally.
+
+The nightly candidate is the commit tagged `nightly-ci`, which the CI nightly moves to each commit that passes the nightly.
+[release.md](../../docs/dev/release.md#nightly) gives the commit (`$sha`) and the promotion. The bench run builds the
+commit in a tree of its own, since `tools/hil_flash.sh` checks that the radio reports the build tree's commit, then
+flashes and tests each bench radio under its lock (`flock` in place of `lockf -k` on Linux):
+
+```
+tools/worktree.sh add build/nightly -q --detach "$sha" && cd build/nightly
+make BOARD=<board> BUILD=build/<board>
+lockf -k ~/.rfoundry-radio-<port>.lock sh -c 'img=$(tools/hil_flash.sh <board> build/<board> <port>) &&
+  python3 -m pytest tests/hil -v -rs --tier standard --hil-board <board> --radio-port <port> --firmware-image "$img"'
+```
+
+The run takes no `--allow-*` option. The lock file is the one `tools/bringup.py run` takes (`$RFOUNDRY_RADIO_LOCK`,
+[Bring-up mode](#bring-up-mode)). Remove the tree afterwards with `git worktree remove build/nightly`.
+
 ### Opt-in flags
 
 | Flag | Allows |
@@ -211,7 +306,7 @@ tools/bringup.py status                           # every radio and feature
 tools/bringup.py check                            # host-side consistency (tools/ci.sh)
 ```
 
-`run` takes the lock of the radio it runs on (`$RFOUNDRY_RADIO_LOCK`, the file the HIL workflow locks, with `{port}` in it
+`run` takes the lock of the radio it runs on (`$RFOUNDRY_RADIO_LOCK`, the file `tools/hil_batch.sh` locks too, with `{port}` in it
 replaced by the radio's port; without it `~/.rfoundry-radio-<port>.lock`, the port from `--radio-port`, `$RFOUNDRY_PORT` or
 `usb`), so a bench with two radios runs a bring-up on each. It fails at once when another run holds it (`--lock-wait S`
 waits). It prints the owner actions of the run first; they run with `--manual`. pytest runs with `--bringup FEATURES`,
@@ -607,3 +702,5 @@ checks reported as not judged when the receiver clips, and the bench modem's tri
 - Mark the test with its feature: `@pytest.mark.feature("<id>")`, `optional=True` when it shouldn't gate, `owner=`
   when it asks a person for something. `tools/bringup.py check` fails on a marker naming a feature `features.toml`
   doesn't have, a `manual` test without `owner=`, and a switch without an entry.
+  The feature marker is also what puts the test in an `--affected` run ([Impact selection](#impact-selection)).
+- Leave the tier to the default (`standard`) unless the test belongs in `smoke` or `bringup` ([Tiers](#tiers)).

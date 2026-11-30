@@ -5,6 +5,7 @@ the served directory alone, and the cache is off unless asked for, then keyed on
 
     python3 site/tests/devserver_test.py
 """
+import importlib.util
 import os
 import sys
 import tempfile
@@ -13,6 +14,11 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from rfoundrysite import cache, devserver  # noqa: E402
+
+# site/build.py itself: "site" is also Python's own module, so load the file by path
+_spec = importlib.util.spec_from_file_location("site_build", os.path.join(os.path.dirname(__file__), "..", "build.py"))
+site_build = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(site_build)
 
 # a stand-in for build.py: writes <out>/page, then exits with the given code
 FAKE = ("import os, sys; out = sys.argv[sys.argv.index('--out') + 1]; os.makedirs(out); "
@@ -72,6 +78,24 @@ class Memo(unittest.TestCase):
 			with self.assertRaises(ValueError):
 				cache.memo("k", ["c"], mock.Mock(side_effect=ValueError))
 			self.assertEqual(cache.memo("k", ["c"], lambda: b"later"), b"later")
+
+
+class ServeBuild(unittest.TestCase):
+	def test_channel_options_reach_every_build(self):
+		args = site_build.parser().parse_args(["--serve", "--strict", "--firmware", "fw", "--nightly", "a" * 40,
+						       "--nightly-date", "2026-11-29T00:00:00Z", "--docs-release", "rel"])
+		command, watch = site_build.serve_build(args)
+		self.assertNotIn("--serve", command)
+		for opt, val in (("--firmware", "fw"), ("--nightly", "a" * 40), ("--nightly-date", "2026-11-29T00:00:00Z"),
+				 ("--docs-release", "rel")):
+			self.assertEqual(command[command.index(opt) + 1], val)
+		self.assertIn("--strict", command)
+		self.assertEqual(watch, ["fw", os.path.join("rel", "docs")])
+
+	def test_plain(self):
+		command, watch = site_build.serve_build(site_build.parser().parse_args(["--serve"]))
+		self.assertFalse({"--firmware", "--nightly", "--docs-release", "--strict"} & set(command))
+		self.assertEqual(watch, [])
 
 
 if __name__ == "__main__":
