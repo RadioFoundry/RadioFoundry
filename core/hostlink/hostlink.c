@@ -70,6 +70,11 @@
 #define MMDVM_PROBE_LEN		3	// start, length and command: enough to tell a frame from a stray 0xE0
 #define MMDVM_PROBE_MS		20	// a frame's first bytes come together; a lone 0xE0 older than this was noise
 #define KISS_FEND_BYTE		0xC0	// a short low pulse reads as this too
+// The platform's host port is a UART (platform.mk): a transmission can disturb its line, so a lone 0xE0 or 0xC0 is
+// checked before it changes the protocol. A USB port carries no such noise and builds without those checks
+#ifndef HAL_HOST_PORT_UART
+#define HAL_HOST_PORT_UART	0
+#endif
 
 #ifndef RFOUNDRY_GIT
 #define RFOUNDRY_GIT "unknown"
@@ -348,7 +353,19 @@ static size_t side_take(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 }
 
 #if CONFIG_HOTSPOT
+static void hotspot_enter(uint32_t now)
+{
+	mode = HOSTLINK_HOTSPOT;
+	mmdvm_framer_reset(&framer);
+	hostlink_session_start(&session, (board.host_port != NULL) && board.host_port->connected());
+	entered_ms = now;
+	mmdvm_trial_begin();
+	dlog("hostlink: 0xE0: hotspot trial");
+}
+
+#if HAL_HOST_PORT_UART
 static size_t dispatch_main(const uint8_t *buf, size_t len, uint32_t now, bool new_request);
+#endif
 
 // A transmission can disturb a UART line shared with other signals, and a short low pulse reads as 0xE0: the port
 // changes mode only for what looks like a frame. Holds the first bytes until the length and command are in, across
@@ -356,6 +373,7 @@ static size_t dispatch_main(const uint8_t *buf, size_t len, uint32_t now, bool n
 // starting within MMDVM_PROBE_MS of the pulse). Returns the bytes taken, 0 when buf is not part of a possible frame
 static size_t mmdvm_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_request)
 {
+#if HAL_HOST_PORT_UART
 	size_t taken = 0;
 
 	if ((sniff.probe_len > 0) && ((now - sniff.probe_ms) > MMDVM_PROBE_MS)) {
@@ -396,14 +414,16 @@ static size_t mmdvm_probe(const uint8_t *buf, size_t len, uint32_t now, bool new
 		}
 		return taken;
 	}
-	mode = HOSTLINK_HOTSPOT;
-	mmdvm_framer_reset(&framer);
-	hostlink_session_start(&session, (board.host_port != NULL) && board.host_port->connected());
-	entered_ms = now;
-	mmdvm_trial_begin();
-	dlog("hostlink: 0xE0: hotspot trial");
+	hotspot_enter(now);
 	(void)feed_mmdvm(sniff.probe, MMDVM_PROBE_LEN, now);
 	return taken;
+#else
+	(void)len;
+	if (new_request && (buf[0] == MMDVM_FRAME_START)) {
+		hotspot_enter(now);	// the caller's hotspot branch feeds buf
+	}
+	return 0;
+#endif
 }
 #endif	// CONFIG_HOTSPOT
 
@@ -411,6 +431,7 @@ static size_t mmdvm_probe(const uint8_t *buf, size_t len, uint32_t now, bool new
 // next byte. Returns the bytes taken, 0 when buf is not for the TNC
 static size_t tnc_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_request)
 {
+#if HAL_HOST_PORT_UART
 	const uint8_t fend = KISS_FEND_BYTE;
 
 	if (sniff.fend_held) {
@@ -426,9 +447,11 @@ static size_t tnc_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 			return 0;	// the caller's TNC branch feeds buf
 		}
 	}
+#endif
 	if ((mode == HOSTLINK_TNC) || !new_request || !tnc->claims(buf[0])) {
 		return 0;
 	}
+#if HAL_HOST_PORT_UART
 	if (buf[0] == KISS_FEND_BYTE) {
 		if (len == 1) {
 			sniff.fend_held = true;
@@ -440,6 +463,10 @@ static size_t tnc_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 			return 1;
 		}
 	}
+#else
+	(void)len;
+	(void)now;
+#endif
 	mode = HOSTLINK_TNC;
 	dlog("hostlink: TNC (KISS)");
 	return 0;
