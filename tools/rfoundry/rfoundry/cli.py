@@ -118,6 +118,23 @@ def warn(msg):
     print("warning: " + msg, file=sys.stderr, flush=True)
 
 
+def accept_variant(args, board, code):
+    """The variant's confirmation (board.toml [hardware] variants confirm), as the web flasher's dialog asks it: true
+    to write. --yes accepts it, with the points still printed; with no terminal to ask on, the answer is no"""
+    c = board.variant_confirm(code)
+    if not c:
+        return True
+    say("")
+    say(c["title"])
+    for p in c["points"]:
+        say("  - " + p)
+    if args.yes:
+        say("accepted by --yes: " + c["ack"])
+        return True
+    say(c["ack"])
+    return ask_yes("Accept and install?", default=False)
+
+
 def ask_yes(question, default=False):
     if not sys.stdin.isatty():
         return default
@@ -1222,6 +1239,9 @@ def cmd_flash_anytone(args, board, man, app, block):
     note = board.variant_notice(got)
     if note:
         say("note: %s" % note)
+    if not accept_variant(args, board, got):
+        say("nothing done")
+        return 1
     rc = _anytone_write(args, board, man, radio, board.app_base, data, "RadioFoundry %s" % man.get("version"))
     if rc == 0:
         state.forget_probe()

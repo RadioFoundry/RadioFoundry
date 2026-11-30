@@ -145,6 +145,25 @@ class Protocol(unittest.TestCase):
         with mock.patch.dict(B.variants, {code: v[:3]}):
             self.assertIsNone(B.variant_notice(code))
 
+    def test_variant_confirm(self):
+        # a variant's confirmation is asked before the write: --yes accepts it, no terminal or a "no" stops the install
+        code = runs_here()[0]
+        v = (list(B.variants[code]) + [None] * 6)[:5]
+        c = {"title": "T", "points": ["p1"], "ack": "I accept"}
+        args = mock.Mock(yes=False)
+        with mock.patch.dict(B.variants, {code: v + [None]}):
+            self.assertIsNone(B.variant_confirm(code))
+            self.assertTrue(cli.accept_variant(args, B, code))
+        with mock.patch.dict(B.variants, {code: v + [c]}), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(B.variant_confirm(code), c)
+            with mock.patch.object(cli, "ask_yes", return_value=False):
+                self.assertFalse(cli.accept_variant(args, B, code))
+            with mock.patch.object(cli, "ask_yes", return_value=True):
+                self.assertTrue(cli.accept_variant(args, B, code))
+            self.assertTrue(cli.accept_variant(mock.Mock(yes=True), B, code))
+        self.assertIn("p1", out.getvalue())
+        self.assertIn("accepted by --yes: I accept", out.getvalue())
+
     def test_stock_set(self):
         with tempfile.TemporaryDirectory() as d:
             data = app_image()

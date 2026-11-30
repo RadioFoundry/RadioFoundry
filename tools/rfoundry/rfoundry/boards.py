@@ -108,6 +108,11 @@ class Board:
             return None
         return v[4]
 
+    def variant_confirm(self, code):
+        """What the user accepts before an install on this variant ({title, points, ack}), or None"""
+        v = self.variants.get(code)
+        return v[5] if v and len(v) > 5 else None
+
     def variant_name(self, code):
         return self.variants[code][0] if code in self.variants else code
 

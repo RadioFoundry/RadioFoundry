@@ -198,6 +198,16 @@ BOARD_SCHEMA = {
                       # before it writes and refuses another image
                       "variants": _opt(("list", {"code": _req(str), "name": _req(str), "level": _opt(LEVELS),
                                                  "notice": _opt(str),
+                                                 # how a user tells this variant from the others (the label, the
+                                                 # version screen, the build years): the site's "How do I identify
+                                                 # my hardware version?" dialog lists it beside variant_check
+                                                 "identify": _opt(str),
+                                                 # asked before every install on this variant, on top of notice: the
+                                                 # installers show title and points and write only once the user
+                                                 # accepts ack (the web flasher's dialog, rfoundry's prompt). For a
+                                                 # variant whose radios may lose a basic function under RadioFoundry
+                                                 "confirm": _opt({"title": _req(str), "points": _req(("list", str)),
+                                                                  "ack": _req(str)}),
                                                  # the USB ids ("VVVV:PPPP", hex) the radio's original firmware
                                                  # enumerates with on this variant: the web flasher reads the variant
                                                  # from the port alone, nothing sent (site detect.js "usb-id")
@@ -1237,14 +1247,16 @@ def variant_problems(bid, d, boards, bad):
         if "blocked" in v and not runs:
             bad("hardware.variants %s: blocked goes with runs (a variant no image runs can't be installed anyway)" % v["code"])
         if not runs:
-            if "level" in v or "notice" in v:
-                bad("hardware.variants %s: level and notice go with runs (a variant no image runs is not supported)"
-                    % v["code"])
+            if "level" in v or "notice" in v or "confirm" in v:
+                bad("hardware.variants %s: level, notice and confirm go with runs (a variant no image runs is not "
+                    "supported)" % v["code"])
             continue
         if "level" not in v:
             bad("hardware.variants %s: runs needs a level" % v["code"])
         elif v["level"] != "supported" and not v.get("notice"):
             bad("hardware.variants %s: a level below supported needs a notice (what doesn't work yet)" % v["code"])
+        if "confirm" in v and (v.get("blocked") or not v["confirm"]["points"]):
+            bad("hardware.variants %s: confirm needs points, and a blocked variant is never installed" % v["code"])
         other = boards.get(runs["board"])
         if other is None:
             bad("hardware.variants %s: runs.board %r is no board" % (v["code"], runs["board"]))
@@ -1582,9 +1594,10 @@ def rfoundry_view(boards):
             "original_backup": fl.get("original_backup"),
             "stub": b.stub(),
             # [hardware] variants: code -> [name, the board whose image it runs or None, why it is blocked or None,
-            # its level, the notice shown before an install]; the anytone-update family's model names per variant code
+            # its level, the notice shown before an install, what the user accepts before an install or None]; the
+            # anytone-update family's model names per variant code
             "variants": {v["code"]: [v["name"], v.get("runs", {}).get("board"), v.get("blocked"), v.get("level"),
-                                     v.get("notice")] for v in d["hardware"].get("variants", [])},
+                                     v.get("notice"), v.get("confirm")] for v in d["hardware"].get("variants", [])},
             "anytone_models": {k: list(v) for k, v in fl.get("anytone", {}).get("models", {}).items()},
             "build_options": d.get("build_options", []),		# rfoundry asks with the same words as the site
             # the radio types another open firmware's CPS radio info reports for this radio (board.toml [cps])

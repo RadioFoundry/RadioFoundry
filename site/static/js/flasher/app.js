@@ -23,6 +23,7 @@ import * as stockfw from "./stockfw.js";
 import { openVendorFile, describe as describeVendorFile, analysisCandidate, offerFile, logId, whyNot } from "./vendorfile.js";
 import { pickProblem, errorProblem, vendorContext, supportedFiles, foldSupported, keepNote, nowFor, nowChoice, OFFER } from "./explain.js";
 import { confirmNoCodec } from "./nocodec.js";
+import { acceptVariant } from "./variantdialogs.js";
 import { makePlan, KEEP, MERGE } from "./plan.js";
 import { radioPicture, holdKeys, hasNoScreen } from "./radiotop.js";
 import { validRef, refShort, defaultRef, firmwareName, betaLink } from "./version.js";
@@ -2292,6 +2293,7 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 				if (!(await confirmNoCodec(back))) return;
 				noCodecOk = true;
 			}
+			if (what?.task === "install" && !(await acceptVariant(variantVerdict(S, S.radio.flash.board)))) return;
 			write.disabled = true;
 			box.append(prog.el, log.el);
 			let started = null;
@@ -2402,6 +2404,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 	const install = async () => {
 		const fw = S.firmware;
 		let started = null;
+		if (!(await acceptVariant(variantVerdict(S, S.radio.flash.board)))) return;
 		try {
 			started = flashStarted(what);
 			await stub.configure();	// the radio's board record, its echo checked before any write

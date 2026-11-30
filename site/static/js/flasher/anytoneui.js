@@ -22,6 +22,7 @@ import { AnytoneUpdate, AnytoneProgram, AnytoneError, BAUD, judge, variantOf, va
 	installImage, splitImage, framesNeeded } from "./anytone.js";
 import { FakeAnytone, stockAnytone, SAMPLE_ANYTONE } from "./fakeanytone.js";
 import { confirmVariant, portFilters } from "./detect.js";
+import { acceptVariant, identifyLink } from "./variantdialogs.js";
 import { detectControl } from "./detectui.js";
 import { verdict, writable } from "./variant.js";
 import { PROBES as VARIANT_PROBES } from "./anytonedetect.js";
@@ -122,7 +123,7 @@ function variantChooser(onPick, detector) {
 	return h("div", {}, h("p", {}, h("b", {}, t("flash.at.variant_title")), " ", r.variant_check || ""),
 		h("div", { class: "choice-grid" }, r.variants.map((v) => h("button", { class: "choice", type: "button", "aria-pressed": String(now === v.code),
 			onclick: () => { S().atChosen = v.code; onPick(); } }, h("strong", {}, `${v.code}: ${v.name}`))), detector?.go),
-		detector?.hint, detector?.say);
+		detector?.hint, detector?.say, identifyLink(r, detector));
 }
 
 // The build step's variant question (backends.js buildGate). The answer is required, picked or detected: a variant with
@@ -312,6 +313,8 @@ function writePanel({ title, rows, addr, data, report, okText, onDone }) {
 	async function go() {
 		const vd = verdictNow();
 		if (!vd?.ok || !a.radio) return fill(status, notice(t("flash.at.reconnect"), "bad"));
+		// what the variant asks the user to accept, where the click is (variantdialogs.js)
+		if (report.task === "install" && !(await acceptVariant(vd))) return;
 		abort = new AbortController();
 		S().forward(button(t("flash.at.stop"), stop, { danger: true }));
 		fill(status, notice(t("flash.at.writing", { n: framesNeeded(data.length) }), "info"));

@@ -37,6 +37,7 @@ usb_ids = ["28E9:018A"]
 name = "GD32F303 (built until mid-2022)"
 level = "testing"
 notice = "In testing: FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode."
+identify = "The version screen shows GD_Ver. Radios built until mid-2022, sold as the AT-D578UV and AT-D578UV PRO. With the manufacturer's firmware, the radio connects over USB as 28E9:018A."
 runs = { board = "d578uv" }
 
 [[hardware.variants]]
@@ -44,14 +45,25 @@ code = "AT"
 usb_ids = ["2E3C:5740"]
 name = "AT32F43x (built from mid-2022)"
 level = "bring-up"
-notice = "Untested: no AT32 radio has run this build yet. The code is the GD32 build's, set up for the AT32F435. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not."
+notice = "Beta: one AT32 radio, an AT-D578UVIII Plus, has run this build. The screen, keys, knobs, hand mic and GPS work. On the AT-D578UVIII Plus, receive, transmit and Bluetooth do not work yet: its RF chips differ from the earlier radios'. Other AT32 radios have not run RadioFoundry. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not."
+identify = "The version screen shows AT_Ver. Radios built from mid-2022, including the AT-D578UVIII Plus. With the manufacturer's firmware, the radio connects over USB as 2E3C:5740 (Artery, AT32 Virtual Com Port)."
 runs = { board = "d578uva" }
+
+[hardware.variants.confirm]
+title = "Beta firmware for AT32 radios"
+points = [
+    "Only one AT32 radio, an AT-D578UVIII Plus, has run RadioFoundry so far.",
+    "On the AT-D578UVIII Plus, RadioFoundry does not receive or transmit yet, because its RF chips differ from the earlier radios'. Bluetooth does not work yet either.",
+    "Other AT32 radios have not run RadioFoundry. Expect problems.",
+    "The factory update mode is never written. To go back, write the manufacturer's firmware file through the factory update mode.",
+]
+ack = "I understand that this is beta firmware for AT32 radios, and that my radio may not receive or transmit with RadioFoundry."
 
 [status]
 level = "bring-up"
 summary = """\
-A test build: the GD32 build's code set up for the AT32F435. No AT32 radio has run this build yet. \
-Open: every function on the radio."""
+Beta: the GD32 build's code on the AT32F435. On an AT-D578UVIII Plus the screen, keys, knobs, hand mic, GPS and the \
+flash stub work. Open: receive, transmit and Bluetooth on the AT-D578UVIII Plus (other RF chips)."""
 release = "testing"
 
 # The vendor bootloader (0x08000000..0x08005FFF) is never written; the image goes to 0x08006000 through the factory
@@ -67,7 +79,7 @@ backup = { stock = "none", rfoundry = "none", spi_size = 0 }
 # has run on a radio. The record's other field, the bootloader's end, is APP_BASE
 [flash.stub]
 id = 7
-tested = false
+tested = true
 
 # What no tool erases or writes, as offsets in the program flash. Not the modem boot slot (0xFF000-0x100000): every
 # install through the update mode writes it, and the stub writes it only from an image that carries the boot block

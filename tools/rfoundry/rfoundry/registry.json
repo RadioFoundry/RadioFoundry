@@ -1965,14 +1965,25 @@
      "d578uv",
      null,
      "testing",
-     "In testing: FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode."
+     "In testing: FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode.",
+     null
     ],
     "AT": [
      "AT32F43x (built from mid-2022)",
      "d578uva",
      null,
      "bring-up",
-     "Untested: no AT32 radio has run this build yet. The code is the GD32 build's, set up for the AT32F435. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not."
+     "Beta: one AT32 radio, an AT-D578UVIII Plus, has run this build. The screen, keys, knobs, hand mic and GPS work. On the AT-D578UVIII Plus, receive, transmit and Bluetooth do not work yet: its RF chips differ from the earlier radios'. Other AT32 radios have not run RadioFoundry. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not.",
+     {
+      "title": "Beta firmware for AT32 radios",
+      "points": [
+       "Only one AT32 radio, an AT-D578UVIII Plus, has run RadioFoundry so far.",
+       "On the AT-D578UVIII Plus, RadioFoundry does not receive or transmit yet, because its RF chips differ from the earlier radios'. Bluetooth does not work yet either.",
+       "Other AT32 radios have not run RadioFoundry. Expect problems.",
+       "The factory update mode is never written. To go back, write the manufacturer's firmware file through the factory update mode."
+      ],
+      "ack": "I understand that this is beta firmware for AT32 radios, and that my radio may not receive or transmit with RadioFoundry."
+     }
     ]
    },
    "anytone_models": {
@@ -4572,7 +4583,7 @@
    "stub": {
     "tool": "f4stub",
     "id": 7,
-    "tested": false,
+    "tested": true,
     "boot_end": 134242304,
     "hse": null,
     "spi": null,
@@ -4584,14 +4595,25 @@
      "d578uv",
      null,
      "testing",
-     "In testing: FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode."
+     "In testing: FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode.",
+     null
     ],
     "AT": [
      "AT32F43x (built from mid-2022)",
      "d578uva",
      null,
      "bring-up",
-     "Untested: no AT32 radio has run this build yet. The code is the GD32 build's, set up for the AT32F435. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not."
+     "Beta: one AT32 radio, an AT-D578UVIII Plus, has run this build. The screen, keys, knobs, hand mic and GPS work. On the AT-D578UVIII Plus, receive, transmit and Bluetooth do not work yet: its RF chips differ from the earlier radios'. Other AT32 radios have not run RadioFoundry. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not.",
+     {
+      "title": "Beta firmware for AT32 radios",
+      "points": [
+       "Only one AT32 radio, an AT-D578UVIII Plus, has run RadioFoundry so far.",
+       "On the AT-D578UVIII Plus, RadioFoundry does not receive or transmit yet, because its RF chips differ from the earlier radios'. Bluetooth does not work yet either.",
+       "Other AT32 radios have not run RadioFoundry. Expect problems.",
+       "The factory update mode is never written. To go back, write the manufacturer's firmware file through the factory update mode."
+      ],
+      "ack": "I understand that this is beta firmware for AT32 radios, and that my radio may not receive or transmit with RadioFoundry."
+     }
     ]
    },
    "anytone_models": {
@@ -4749,6 +4771,7 @@
      "db25d",
      null,
      "supported",
+     null,
      null
     ],
     "D64": [
@@ -4756,21 +4779,24 @@
      "db25d",
      null,
      "testing",
-     "Untested on this hardware: its FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode."
+     "Untested on this hardware: its FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
+     null
     ],
     "D66": [
      "FD6818 transceiver and LO (2021-2023)",
      "db25d",
      null,
      "testing",
-     "Untested on this hardware: its FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode."
+     "Untested on this hardware: its FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
+     null
     ],
     "D6T": [
      "FD6818 transceiver, AT1141 LO (2021-2023)",
      "db25d",
      null,
      "testing",
-     "Untested on this hardware: its FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode."
+     "Untested on this hardware: its FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
+     null
     ]
    },
    "anytone_models": {},

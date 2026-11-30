@@ -324,10 +324,22 @@ class Site:
 		rows = "".join("<li><code>%s</code> %s: <b>%s</b>%s</li>" % (
 			html.escape(v["code"]), html.escape(v["name"]), html.escape(state(v)),
 			" " + html.escape(v["notice"]) if v.get("notice") else "") for v in b["variants"])
+		# "How do I identify my hardware version?": a dialog (site.js data-dialog) with how to read the code, each
+		# variant's identify line and the flasher's Auto-detect
+		ids = "".join("<dt>%s: %s</dt><dd>%s</dd>" % (html.escape(v["code"]), html.escape(v["name"]),
+			html.escape(v.get("identify") or self.t(lang, "flash.identify.no_text"))) for v in b["variants"])
+		dlg_id = "identify-" + b["id"]
 		return ('<div class="radio-variants"><h3>%s</h3><ul class="small">%s</ul>'
-			'<details class="small"><summary>%s</summary><p>%s</p></details></div>'
-			% (html.escape(self.t(lang, "radio.variants_title")), rows, html.escape(self.t(lang, "radio.variant_how")),
-			   html.escape(b["variant_check"] or "")))
+			'<p class="small"><button type="button" class="link-button" data-dialog="%s">%s</button></p>'
+			'<dialog class="confirm" id="%s" aria-labelledby="%s-title"><h2 id="%s-title">%s</h2><p>%s</p>'
+			'<dl class="kv-list">%s</dl><p>%s</p><div class="confirm-actions">'
+			'<a class="btn" href="{{home}}flash/index.html#radio=%s">%s</a>'
+			'<button type="button" class="btn btn-primary" data-dialog-close>%s</button></div></dialog></div>'
+			% (html.escape(self.t(lang, "radio.variants_title")), rows, dlg_id,
+			   html.escape(self.t(lang, "flash.identify.link")), dlg_id, dlg_id, dlg_id,
+			   html.escape(self.t(lang, "flash.identify.title")), html.escape(b["variant_check"] or ""), ids,
+			   html.escape(self.t(lang, "radio.identify_detect")), html.escape(b["id"]),
+			   html.escape(self.t(lang, "radio.identify_detect_go")), html.escape(self.t(lang, "flash.identify.close"))))
 
 	def board_note(self, lang, b):
 		"""A board's line for visitors: board.toml [status] summary. A catalog may translate it (radio.note.<id>)."""
