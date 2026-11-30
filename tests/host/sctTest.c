@@ -406,8 +406,12 @@ static uint32_t fake_now;	// the time of the test's last call in
 #define sct_dmr_poll(t) (fake_now = (t), (sct_dmr_poll)(fake_now))
 
 
+static bool bus_down;	// the bus refuses every packet (a chip that stopped answering at the start's packets)
+
 static bool d_send(const uint8_t *buf, uint16_t len, void *ctx)
 {
+	if (bus_down)
+		return false;
 	if (nsent < SENT_MAX) {
 		memcpy(sent[nsent].pkt, buf, len);
 		sent[nsent].len = len;
@@ -1537,6 +1541,19 @@ static void test_dmr_restart(void)
 	sct_dmr_restarted(true, 30000);
 	sct_dmr_get_health(&sh);
 	CHECK(sh.fault == SCT_FAULT_NONE && !sct_dmr_restart_due(100000));
+
+	// The bus refuses the start: the start stands (the core counts DMR as started and sees the fault), and the
+	// restart brings DMR up
+	bus_down = true;
+	start();
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_MODE && nsent == 0 && sct_dmr_restart_due(5));
+	bus_down = false;
+	sct_dmr_restarted(true, 10);
+	CHECK(nsent >= 3 && sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL) != NULL);
+	answer_start(60);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_NONE && sh.recovers == 1);
 
 	// Refused twice: a fault too
 	start();

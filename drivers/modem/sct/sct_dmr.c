@@ -1089,12 +1089,20 @@ static void add_start_fields(sct_pkt_t *p, bool dmr)
 	}
 }
 
-// The bus refused the start's packets: the chip is restarted (sct_dmr_restart_due), and the engine starts again then
-static bool start_failed(void)
+// The bus refused the start's packets: a fault, and the chip is restarted (sct_dmr_restart_due), which starts the
+// engine again. The start stands meanwhile: the core counts DMR as started and refuses PTT for the fault
+// (dmr_modem_health_t), where a refused start would leave DMR off until the next channel change. A packet that
+// couldn't be built (a board's start field of the wrong length) is no fault of the chip: the start fails
+static bool start_failed(const sct_pkt_t *p)
 {
 	s.start_wait = false;
+	s.running = false;
+	if (p != NULL && p->bad) {
+		s.started = false;
+		return false;
+	}
 	sct_health_fail(&s.health, SCT_FAULT_MODE, s.now);
-	return false;
+	return true;
 }
 
 static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
@@ -1132,16 +1140,16 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 	sct_pkt_add1(&p, SCT_F_REPORT_FIELD, (uint8_t)(REPORT_FIELD | s.port->report_field));
 	add_start_fields(&p, false);
 	if (!send(&p))
-		return start_failed();
+		return start_failed(&p);
 	sct_pkt_begin(&p, SCT_TYPE_DMR);
 	send_config(&p, cfg);
 	add_start_fields(&p, true);
 	if (!send(&p))
-		return start_failed();
+		return start_failed(&p);
 	s.running = send_rx_mode();
 	audio_rx();	// a start in the middle of a transmission
 	if (!s.running)
-		return start_failed();
+		return start_failed(NULL);
 	for (uint8_t i = 0; s.running && i < s.port->codec_start_count; i++)
 		codec_write(&s.port->codec_start[i]);
 	// The tx_fields once now as well: the first transmission after the chip's boot whose own came first went out
@@ -1571,7 +1579,7 @@ void sct_dmr_restarted(bool booted, uint32_t now_ms)
 		int8_t slot = s.rx_slot;	// x_start clears the lock
 
 		s.running = false;
-		if (x_start(&c, s.cb, s.cb_ctx) && slot != 0)
+		if (x_start(&c, s.cb, s.cb_ctx) && s.running && slot != 0)
 			x_rx_lock_slot(slot);
 	} else {
 		// Not started (FM): nothing is asked that the chip could answer, so the boot is its answer. Kept, the fault
