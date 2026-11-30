@@ -413,16 +413,51 @@ slot's. The HR_C7000 driver locks its TC by the same rule ([modem-hrc7000.md](mo
 The HR_C5000 (chip flag `bs_by_mode`) finds BS sync only with 0x10 ISRepeater set (0x4F) and MS or direct mode sync
 only with ISRepeater clear (0x6B). On a direct channel 0x6B alone never hears a BS-framed direct sender: no timeslot interrupt
 comes. While nothing is taken, the engine switches 0x10 between the two every 390 ms (`HUNT_US`, `hunt_flips`) and
-restarts the receiver. The chip finds a BS-framed call's sync only at a header or voice A, once a superframe (360 ms),
-so a dwell is longer than a superframe; a timeslot interrupt in a dwell restarts that dwell once. A burst taken keeps
-the mode until the reception has been over for 390 ms. A transmission keys
-in the channel's own mode. The first dwell after the transmission and its answer slot is a full one in the mode of the
-last burst taken before it (`bs_last`): BS sync after a BS-framed sender, the channel's mode after an MS one or when
-nothing was received since the channel was set. The chip has no sync type register, so a direct channel's bursts are
-labeled MS either way; the family is the mode that heard the burst. A BS-framed sender answers in BS sync, so a dwell
-in the direct mode first would miss its headers and first superframe. A switch also
-makes a restart left pending (a color code filter set on a quiet channel, where no timeslot interrupt comes to make the
-restart). Repeater channels keep 0x4F and never hunt.
+restarts the receiver. A switch costs whatever the chip was about to find: a call that keys up during a dwell in the
+other mode loses its headers and its first superframe.
+
+A board with a carrier detector (`hrc6000_dmr_ops_t.carrier`, the board's noise detector) gates the hunt:
+
+| Channel | 0x10 |
+|---|---|
+| Quiet: no carrier for 150 ms (`CARRIER_HOLD_US`) | The mode of the last burst taken (`bs_last`); no switch |
+| Carrier with gaps, first dwell | That mode for 60 ms (`HUNT_FIRST_US`); in the direct mode 40 ms (`HUNT_FIRST_MS_US`): the first burst, then the switch in the gap after the burst |
+| Carrier with gaps, nothing taken in a first dwell in the direct mode | BS from the gap after the first burst for 60 ms (`HUNT_OTHER_US`): the sender's second burst. A switch on the second burst itself came too late for its sync (the 10 ms poll and the detector's lag) |
+| Carrier with gaps, nothing taken in those dwells | The direct mode (a portable's family), restarted on a burst on air, for 780 ms (`HUNT_MS_US`) |
+| Carrier steady for 80 ms (`HUNT_STEADY_AFTER_US`) | The mode of the last burst taken on a steady carrier (`bs_steady`; BS until one is taken), for 1.56 s (`HUNT_STEADY_US`); the receiver restarts also when the mode stays. Gaps that come later (a sender keying per burst after its key-up) keep this dwell |
+| Carrier, nothing taken after that | Switches every 390 ms, as above |
+
+The two kinds of carrier come from two kinds of sender:
+
+| Sender | Carrier | First header | Result |
+|---|---|---|---|
+| Direct-mode portable (MS) | Keyed per burst, 60 ms apart; the detector reads quiet between bursts | At the carrier edge | Same family: first header. Other family: second or third header. A late entry: from its next voice A after the first dwell |
+| Hotspot (MMDVM, BS) | Steady, about 0.55 s ahead of the first header | After the key-up | First header, also right after a portable's call |
+| Simplex hotspot keyed per burst (BS) | Keyed per burst, as a portable | At the carrier edge | After a BS call: first header. After an MS call: second header (in the BS dwell from the gap after the first burst). Straight to the 780 ms direct-mode dwell, such a call lost its headers and a superframe. The BS dwell costs a portable's late entry its next voice A when that falls in the dwell: 2 % of late entries' voice on the bench (6 % with two bursts) |
+| Steady sender in the other family than the last steady one | Steady | After the key-up | From the next voice A after the switch, 1-1.5 s lost |
+
+A switch or restart on a carrier with gaps waits for a burst on air. The restart matters for a late entry: after a call
+the chip finds a header's sync but no MS voice sync until the receiver restarts with a signal on air (a restart on the
+quiet channel does not help). Without the restart a late entry was heard only from the hunt's first switch back, about
+1.25 s after the key-up. A burst counts toward `bs_steady` only once its carrier has been up 80 ms with no gap: a
+portable's first header comes before its first gap. The dwell covers a key-up of up to about 1.2 s and the superframe to
+a late entry's first voice A; with 780 ms, a late entry after a 0.6 s key-up lost two superframes and a 1.1 s key-up
+lost its headers. A longer key-up is heard from a later voice A.
+
+The hold bridges the gaps between a portable's bursts; without the hold the hunt took the gaps for a quiet channel and
+never left the family last heard. The first dwell also follows a carrier that comes back while a reception's hold is
+still on (a call after another one). Without the detector the timed hunt runs on a quiet channel too. The chip finds a
+BS-framed call's sync only at a header or voice A, once a superframe (360 ms), so a dwell is longer than a superframe; a
+timeslot interrupt in a dwell restarts that dwell once. A burst taken keeps the mode until the reception has been over
+for 390 ms. A transmission keys in the channel's own mode. The first dwell after the transmission and its answer slot is
+a full one in the mode of the last burst taken before the transmission (`bs_last`): BS sync after a BS-framed sender, the channel's
+mode after an MS one or when nothing was received since the channel was set. The chip has no sync type register, so a
+direct channel's bursts are labeled MS either way; the family is the mode that heard the burst. A BS-framed sender
+answers in BS sync, so a dwell in the direct mode first would miss its headers and first superframe. A switch also makes
+a restart left pending (a color code filter set on a quiet channel, where no timeslot interrupt comes to make the
+restart); with a carrier detector, which keeps the hunt from switching there, the quiet channel makes the restart
+itself. The detector's state starts afresh at a channel change and during our own transmission and its answer slot (the
+detector may read our carrier, and the answer is a new sender's). Repeater channels keep 0x4F and never hunt.
 
 ### 5.4 Color code acquisition (when the user's CC filter is off)
 
