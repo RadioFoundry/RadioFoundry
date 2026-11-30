@@ -269,6 +269,7 @@ static bool a_kept;
 static struct { uint32_t hz; radio_bw_t bw; bool digital; subtone_t tone; int16_t trim; } a_set;
 static bool transmitting;
 static bool bt_cut;		// the Bluetooth module's supply off for this transmission (tx)
+static bool bt_supply_off;	// the Bluetooth module's supply held off (d578uv_bt_supply): sr_set leaves SR_BOOT clear
 static uint8_t sr;			// the shift register's outputs
 static bool main_audio;			// side A's audio to the speaker (audio())
 // The squelch tail: when an FM carrier goes, the chip's noise reading takes a poll or two to rise, and the core's
@@ -521,6 +522,9 @@ static void sr_shift(uint8_t v)
 
 static void sr_set(uint8_t set, uint8_t clear)
 {
+	if (bt_supply_off) {
+		set &= (uint8_t)~SR_BOOT;	// every caller (receive set-up, the end of a transmission) keeps it off
+	}
 	uint8_t v = (uint8_t)((sr & ~clear) | set);
 	if (v != sr) {
 		sr = v;
@@ -540,6 +544,19 @@ void d578uv_outputs_off(void)
 {
 	sr_set(0, 0xFFu);
 }
+
+// The Bluetooth module's supply (and the APRS add-on board's), from the input task (bt_d578uv.c). In a critical
+// section: the radio task, of higher priority, also writes the register, and a write it preempted would shift out a
+// stale image
+#if CONFIG_BT_PTT
+void d578uv_bt_supply(bool on)
+{
+	taskENTER_CRITICAL();
+	bt_supply_off = !on;
+	sr_set(on ? SR_BOOT : 0, on ? 0 : SR_BOOT);
+	taskEXIT_CRITICAL();
+}
+#endif
 
 // ---- Speaker level device (PA13 data, PA14 clock) ----
 

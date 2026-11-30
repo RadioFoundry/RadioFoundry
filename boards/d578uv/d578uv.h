@@ -193,6 +193,7 @@ uint32_t d578uv_bt_scan(void);		// key bits from the module, the probe while not
 void d578uv_bt_stats(hal_bt_stats_t *st);
 bool d578uv_bt_linked(void);		// a link is up (radio task)
 void d578uv_bt_off(void);		// the radio powered the module off: counted for the debug link
+void d578uv_bt_supply(bool on);		// shift register bit 0x02, the module's supply (radio_d578uv.c)
 #else
 static inline bool d578uv_bt_linked(void)
 {
