@@ -478,17 +478,26 @@ static void split_apply(radio_sm_t *sm)
 {
 	channel_t *ch = &sm->view.ch;
 	uint8_t s = sm->view.split;
-	bool rev = s == RADIO_SPLIT_REVERSE;
-	ch->rx_hz = rev ? sm->base_tx_hz : sm->base_rx_hz;
-	ch->tx_hz = s == RADIO_SPLIT_OFF ? sm->base_tx_hz : sm->base_rx_hz;
-	ch->rx_tone = rev ? sm->base_tx_tone : sm->base_rx_tone;
-	ch->tx_tone = rev || (s == RADIO_SPLIT_TALKAROUND && sm->base_rx_tone.type != TONE_NONE) ? sm->base_rx_tone :
-		      sm->base_tx_tone;
+	ch->rx_hz = sm->base_rx_hz;
+	ch->tx_hz = sm->base_tx_hz;
+	ch->rx_tone = sm->base_rx_tone;
+	ch->tx_tone = sm->base_tx_tone;
+	if (s != RADIO_SPLIT_OFF) {
+		ch->tx_hz = sm->base_rx_hz;
+		if (s == RADIO_SPLIT_REVERSE) {
+			ch->rx_hz = sm->base_tx_hz;
+			ch->rx_tone = sm->base_tx_tone;
+			ch->tx_tone = sm->base_rx_tone;
+		} else if (sm->base_rx_tone.type != TONE_NONE) {
+			ch->tx_tone = sm->base_rx_tone;
+		}
+	}
 }
 
 // No reverse on DMR (radio-features.md 6.3): the stack frames for a repeater whenever the frequencies differ, and a
 // radio heard on the repeater's output couldn't answer, with no repeater sync there. A channel made DMR for now
 // goes back to the repeater
+#if CONFIG_DMR
 static void split_dmr(radio_sm_t *sm)
 {
 	if (sm->view.split == RADIO_SPLIT_REVERSE && sm->view.ch.mode == RADIO_MODE_DMR) {
@@ -496,6 +505,7 @@ static void split_dmr(radio_sm_t *sm)
 		split_apply(sm);
 	}
 }
+#endif
 
 // Recompute the temporary flags. Bandwidth and tones count against the channel's own values; in the VFO they are
 // the VFO's settings, never temporary. Talkaround and reverse move the tones and are never saved: no tone flags then
@@ -534,12 +544,9 @@ static void set_temporary(radio_sm_t *sm)
 	sm->view.temp = t;
 	sm->view.temporary = t != 0 || sm->view.split != RADIO_SPLIT_OFF;
 	// A duplex channel of its own frequencies: not the VFO (its offset is its own setting), a trunked channel (the
-	// system says where: DMR Tier III or P25) or a satellite pass being tracked (Doppler sets the frequencies)
+	// system says where: DMR Tier III or P25)
 	sm->view.split_ok = !sm->view.vfo && !sm->view.ch.rx_only && !codeplug_kind_trunked(sm->view.ch.kind) &&
 			    sm->base_tx_hz != 0 && sm->base_tx_hz != sm->base_rx_hz;
-#if CONFIG_SATELLITE_TLE
-	sm->view.split_ok = sm->view.split_ok && !sm->satellite_session;
-#endif
 #if CONFIG_DMR_TRUNK
 	sm->view.split_ok = sm->view.split_ok && !sm->t3_tagged;
 #endif
@@ -620,9 +627,9 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 	}
 	if (!sm->view.vfo) {	// the VFO keeps its own settings
 		channel_t *ch = &sm->view.ch;
-		set_temporary(sm);			// view.split_ok as the channel is now: a codeplug write may have
-		if (k->split != RADIO_SPLIT_OFF && sm->view.split_ok) {	// made it simplex. Before the tones: a
-			sm->view.split = k->split;	// tone chosen for now under the split stays
+		if (k->split != RADIO_SPLIT_OFF && sm->view.split_ok) {	// split_ok as the channel just loaded is (a
+			sm->view.split = k->split;	// codeplug write may have made it simplex). Before the tones: a
+							// tone chosen for now under the split stays
 			split_apply(sm);
 		}
 		ch->bw = k->bw;
@@ -1004,7 +1011,6 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 		sm->satellite_view.tracking = false;
 		sm->satellite_view.status = 0;
 		sm->satellite_view.rx_offset_hz = sm->satellite_view.tx_offset_hz = 0;
-		set_temporary(sm);	// view.split_ok without the pass
 	}
 	#endif
 	sm->retune_pending = sm->retune_due = false;	// this tune is the one they wait for
@@ -1142,7 +1148,6 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 		sm->satellite_view.tracking = false;
 		sm->satellite_view.status = 0;
 		sm->satellite_view.rx_offset_hz = sm->satellite_view.tx_offset_hz = 0;
-		set_temporary(sm);
 		satellite_apply_pending(sm, now_ms);
 		return;
 	}
@@ -1153,7 +1158,6 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 		sm->satellite_view.tracking = false;
 		sm->satellite_view.status = 0;
 		sm->satellite_view.rx_offset_hz = sm->satellite_view.tx_offset_hz = 0;
-		set_temporary(sm);
 		changed(sm);
 		return;
 	}
@@ -1185,7 +1189,6 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 		sm->satellite_applied_tx_hz = sm->view.ch.tx_hz;
 		sm->satellite_config_pending = true;
 		sm->satellite_restore_config_pending = false;
-		set_temporary(sm);	// view.split_ok: none during the pass
 	}
 	sm->satellite_view.tracking = true;
 	sm->satellite_view.index = record_index;
@@ -9074,15 +9077,22 @@ static void clear_temp_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
 	changed(sm);
 }
 
-// Talkaround, reverse or back to the channel's own frequencies and tones (radio-features.md 6.3)
+// Talkaround, reverse or back to the channel's own frequencies and tones (radio-features.md 6.3). No reverse on DMR
+// (see split_dmr). Not during a satellite pass or while its end's restore waits: Doppler, then the restore, set the
+// frequencies
 static void split_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
-	uint8_t want = req->arg >= 0 && req->arg < (int32_t)RADIO_SPLIT_COUNT ? (uint8_t)req->arg : RADIO_SPLIT_COUNT;
-	if (busy || want >= RADIO_SPLIT_COUNT || want == sm->view.split || !sm->view.split_ok ||
-	    (want == RADIO_SPLIT_REVERSE && sm->view.ch.mode == RADIO_MODE_DMR)) {	// see split_dmr
+	uint32_t want = (uint32_t)req->arg;
+	if (busy || want >= RADIO_SPLIT_COUNT || !sm->view.split_ok ||
+	    (want == RADIO_SPLIT_REVERSE && sm->view.ch.mode == RADIO_MODE_DMR)) {
 		return;
 	}
-	sm->view.split = want;
+#if CONFIG_SATELLITE_TLE
+	if (sm->satellite_session || sm->satellite_pending) {
+		return;
+	}
+#endif
+	sm->view.split = (uint8_t)want;
 	split_apply(sm);
 	set_temporary(sm);
 	tune(sm, now_ms);	// the receiver's frequency and tone, and the DMR stack's (direct on the one frequency)

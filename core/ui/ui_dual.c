@@ -383,9 +383,9 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 	s->tot_s = v->tot_s;
 	s->power = s->ch.power != CODEPLUG_POWER_DEFAULT ? s->ch.power : v->power;	// the default level, as on the other
 	s->squelch = v->squelch;
-	// As set_temporary has it for a stored duplex channel (radio-features.md 6.3); no split yet (memset)
-	s->split_ok = !s->vfo && !s->ch.rx_only && !codeplug_kind_trunked(s->ch.kind) && s->ch.tx_hz != 0 &&
-		      s->ch.tx_hz != s->ch.rx_hz;
+	// A stored duplex channel (radio-features.md 6.3), for the key's toast until the receiver visits it; the radio
+	// core has the last word (a trunked channel). No split yet (memset)
+	s->split_ok = !s->vfo && !s->ch.rx_only && s->ch.tx_hz != s->ch.rx_hz;
 #if CONFIG_DMR
 	s->active = s->ch.mode == RADIO_MODE_DMR;
 	s->cc = s->ch.color_code;
