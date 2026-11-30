@@ -1097,7 +1097,13 @@ bool gd88_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 	return superhet_chips_reg(&rf, chip, page, reg, val, write);
 }
 
+// The DMR mic's gain at mic gain step 5 (hal_radio_t.mic_pcm_db): with the codec ADC at GD88_MIC_GAIN_DB, a voice
+// that drives FM to its nominal deviation reaches the PCM 12 dB under the test voice's level (voice.tx_mic_level_db
+// 51 against 63), the same as the other HR_C7000 radios. Digital gain, so the VOX meter on the same ADC keeps its level
+#define GD88_MIC_PCM_DB		12
+
 const hal_radio_t gd88_radio = {
+	.mic_pcm_db = GD88_MIC_PCM_DB,
 	.init = init,
 	.set_mode = set_mode,
 	.rx = rx,
