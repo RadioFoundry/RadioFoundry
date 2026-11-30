@@ -29,6 +29,10 @@ typedef struct {
 	uint32_t loop_cycles;
 	uint32_t dec_nosched;
 	uint32_t dec_masked;
+	uint32_t enc_cycles;
+	uint32_t enc_mean;
+	uint32_t enc_frame_hi;
+	uint32_t enc_frame_lo;
 } m17_bench_result_t;
 
 // When set, hal_cycles() read sampling for the plain-decode loop only counts toward external tallies (host test).
@@ -39,7 +43,7 @@ extern volatile uint32_t m17_bench_loop_sink;
 
 // Run from the audio task with exclusive use of the lent decoder state and scratch.
 // The caller supplies temporary PCM storage. False means no codec memory.
-bool m17_bench_run(c2fx_dec_t *dec, c2fx_scratch_t *scratch, int16_t pcm[C2FX_FRAME_LEN],
+bool m17_bench_run(c2fx_dec_t *dec, void *encoder, c2fx_scratch_t *scratch, int16_t pcm[C2FX_FRAME_LEN],
 		   m17_bench_result_t *result);
 #endif
 #endif

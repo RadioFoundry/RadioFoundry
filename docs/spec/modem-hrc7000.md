@@ -623,7 +623,7 @@ Ordered; (register, value, why). The whole DMR block is written once here and no
 | 11 | RF_MODE | 0x03269860 | two-point TX, AF RX, b11 set (2.1a) |
 | 12 | DEV_LIMITER | 0x0000FF00 | |
 | 13 | SYS_SOFT_RSTN | 0x190 | see the board's reset-bit notes |
-| 14 | DAC_CONTROL (0x070) | 0x8000001B | baseband DAC set-up: b31 offset code; b5 / b4 power down DAC A / B; b2 / b1 low power DAC A / B (1 = off or low power per the datasheet). So DAC A on at full power, DAC B powered down and low power |
+| 14 | DAC_CONTROL (0x070) | 0x8000001B, or the board's (`hrc7000_t.dac_control`) | baseband DAC set-up: b31 offset code; b5 / b4 power down DAC A / B; b2 / b1 low power DAC A / B (1 = off or low power per the datasheet); b3 / b0 not documented. So DAC A on at full power, DAC B powered down and low power. A board may set both on at full power (0x80000000), as one stock firmware does (the board's hardware page). Nothing else writes the register, so the value holds in every mode |
 | 15 | ADC_CONTROL (0x074) | |= 0x41C3 | baseband ADC set-up |
 | 16 | AUDIO_CONTROL (0x080) | 0x02 | I2S slave (reset default), all audio paths off |
 | 17 | AUDIO_BUFFER_CLR (0x084) | 0x03 | clear vocoder encode and decode buffers |
@@ -949,6 +949,13 @@ Stop/start, queue resets and FIFO ownership changes cancel a pending write. Thre
 with a fourth reserved for the producer: variable decode time can finish a third block before either primed entry
 has drained. The occupancy check occurs after decoding, so space freed during decoding can be used. The `un` field
 of the `pg` diagnostics line (below) counts run-outs and stays 0.
+
+A block that is lost (the task had not taken the previous mic block: an overrun, `ov` in the board's `aud` line) or
+comes later than the lead costs the queue that lead for the rest of the stream: it then plays at no lead and the FIFO
+runs dry at every block edge, as above. So a push that empties the queue mid-stream primes it again: nothing more is
+pushed until two blocks are queued. One block of silence replaces a gap every 20 ms. A stream on time never empties
+the queue, so DMR, P25 and beeps play as before; FM receive audio does not pass through the queue.
+`hal_audio_t.spk_reprimes` counts these since boot (`m17v.spk_reprimes` in the `m17` view).
 
 The FIFO is two halves of one push (32 samples, 4 ms) each. b31 clears exactly every 4.00 ms, as the modem moves on to
 play the other half, and the next push sets it again at once (measured). Write the 64 bytes as byte writes: with

@@ -22,50 +22,40 @@
 #define UHF_FROM_HZ		280000000u	// PA / LNA band split (8.5)
 #define MIC_GAIN_DB		11u		// GCR_ADCL at init (9.1)
 // DMR bursts on the shared RF-burst task (dmr_rfburst.h), timed from the RF TX interrupt (hardware-dm32.md 8.5). The PA
-// keys up from the power cal table (radio/pa_keyup.h): a drive boost sized for the step, then the
-// step's drive. A low step's drive alone took 3-4 ms to full power; with the boost every step is up by the first
-// symbol. The boost charges the control before the PA is selected; the FD6818 goes to TX 0.3 ms before the PA: 1.2 ms
-// before the first symbol on a simplex channel (two state writes, 0.1 ms). Earlier, the receive loses the end of the
-// inbound burst before ours, and an SFR repeater the burst (at 1.8 ms it repeated about half a call). A split
-// channel's retune holds the task 1.1-1.4 ms, so it runs before the boost. The lead leaves the task's wake (up to
-// 0.42 ms) room before that
+// keys up as the stock firmware's does: the PA select and the step's drive in one step (radio/pa_keyup.h,
+// PA_KEYUP_FIXED), no boost. The FD6818 goes to TX 0.3 ms before the PA: 1.2 ms before the first symbol on a simplex
+// channel (two state writes, 0.1 ms). Earlier, the receive loses the end of the inbound burst before ours, and an SFR
+// repeater the burst (at 1.8 ms it repeated about half a call). A split channel's retune holds the task 1.1-1.4 ms, so
+// it runs first. The lead leaves the task's wake (up to 0.42 ms) room before that
 #define RF_TX_LEAD		26u		// 100 us steps (RF_CONTROL b13:8)
 #define SWITCH_AHEAD_US		300u		// the FD6818 to TX this long before the PA
 #define SWITCH_AHEAD_SIMPLEX_MAX_US 1200u	// the simplex switch's longest lead: earlier cuts the inbound burst before ours
-#define SWITCH_AHEAD_SPLIT_US	1450u		// the same with the synthesizer's move to the TX frequency, before the boost
+#define SWITCH_AHEAD_SPLIT_US	1450u		// the same with the synthesizer's move to the TX frequency, before the PA
 #define TASK_WAKE_US		420u		// the RF task's latest wake after the interrupt
 // The earliest key-up point: the split's switch still after the task's wake
 #define KEYUP_MAX_AHEAD_US	(RF_TX_LEAD * 100u + HRC_RFBURST_SYMBOL_AFTER_LEAD_US - TASK_WAKE_US - SWITCH_AHEAD_SPLIT_US)
-// The key-up constants (docs/spec/pa-keyup.md), [VHF, UHF]: converted from the constants measured with the rule's
-// earlier form (hardware-dm32.md 8.5) for VHF, and measured with tools/bench/pa_cal.py for UHF, judged by the ramp's
-// shape (every level boosts; the four lower ones within 0.5 dB of their level from the first symbol, the top one's
-// PA creeps its last 2 dB over about 2 ms whatever the drive). The knee goes with pa_us:
-// the control charges less with the PA selected, so a later PA wants a smaller knee (UHF: 1450 with the PA at the
-// boost). The VHF PA comes up about 0.15 ms after it is selected whatever the boost, so its point sets the top
-// level's rise. The dead zone is dead_pm/1000 of the low row's drive
-#define KEYUP_BOOST_US		1500u
+// The PA's point before the first symbol, [VHF, UHF] (hardware-dm32.md 8.5). The boost that brought every level up by
+// the first symbol (docs/spec/pa-keyup.md; UHF measured with tools/bench/pa_cal.py, dead zone 79.3 %, knee 500 us, slope
+// 1350 us, window 1.5 ms, settle 0.4 ms) was dropped on 2026-11-30: its drive steps inside the 1.5 ms before every
+// burst were a suspect for the frequency wobble in the burst's first 17 ms. A low step's drive alone takes 3-4 ms to
+// full power, so its first symbols go out low
 #define KEYUP_PA_US_VHF		500u
 #define KEYUP_PA_US_UHF		900u
-#define KEYUP_DRIVE_US_VHF	400u
-#define KEYUP_DRIVE_US_UHF	400u
-_Static_assert(KEYUP_BOOST_US <= KEYUP_MAX_AHEAD_US && KEYUP_PA_US_VHF <= KEYUP_BOOST_US &&
-	       KEYUP_PA_US_UHF <= KEYUP_BOOST_US && KEYUP_DRIVE_US_VHF <= KEYUP_BOOST_US &&
-	       KEYUP_DRIVE_US_UHF <= KEYUP_BOOST_US,
-	       "the key-up's points must come after the split's switch, in order (pa_keyup_valid)");
+_Static_assert(KEYUP_PA_US_VHF <= KEYUP_MAX_AHEAD_US && KEYUP_PA_US_UHF <= KEYUP_MAX_AHEAD_US,
+	       "the key-up's point must come after the split's switch (pa_keyup_valid)");
 _Static_assert(SWITCH_AHEAD_US + KEYUP_PA_US_VHF <= SWITCH_AHEAD_SIMPLEX_MAX_US &&
 	       SWITCH_AHEAD_US + KEYUP_PA_US_UHF <= SWITCH_AHEAD_SIMPLEX_MAX_US,
 	       "the simplex switch to TX must come after the inbound burst before ours");
 #if CONFIG_DMR
-static const pa_keyup_cfg_t keyup_cfg[2] = {
-	{ .dead_pm = 650, .knee_us = 520, .slope_us = 600, .window_us = KEYUP_BOOST_US,
-	  .settle_us = KEYUP_DRIVE_US_VHF, .pa_us = KEYUP_PA_US_VHF },
-	{ .dead_pm = 793, .knee_us = 500, .slope_us = 1350, .window_us = KEYUP_BOOST_US,	// measured: pa_cal.py, pa_shape.py
-	  .settle_us = KEYUP_DRIVE_US_UHF, .pa_us = KEYUP_PA_US_UHF },
-};
+static const pa_keyup_cfg_t keyup_cfg[2] = { PA_KEYUP_FIXED(KEYUP_PA_US_VHF), PA_KEYUP_FIXED(KEYUP_PA_US_UHF) };
 #endif
 // TX data advance (hrc7000_t.tx_pre_on): the chip's 0.4 ms until the inbound burst's offset against the outbound is
 // measured here. The other FD6818 board needed 1.1 ms
 #define TX_PRE_ON		4u
+// Modem DAC_CONTROL (hrc7000_t.dac_control): both baseband DACs on at full power, the stock firmware's boot value (its
+// emulator trace writes 0x80000000 three times and never again, in any mode). The driver's 0x8000001B powers DAC B down
+// and sets b3 / b0; it was a suspect for the DMR transmit eye (untested on air)
+#define DAC_CONTROL_STOCK	0x80000000u
 // FM TX limiter (FM_DEV_COEF b23:16, hrc7000_t.fm_tx_limit) at 12.5 / 25 kHz: the driver's default 4 holds mic audio
 // to about 1.65 kHz peak at 25 kHz (modem-hrc7000.md 8.4). The values measured on the other FD6818 board; at 12.5 kHz a loud whistle and
 // voice peaked at 1.3 kHz (99.9 %) on the SDR bench, so the 12.5 kHz value may still be low. 25 kHz not measured yet
@@ -84,6 +74,7 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 #define FD_REG_CSS_A		0x2Eu		// set-up B: two words by the receive sub-audio type
 #define FD_REG_CSS_B		0x2Fu
 #define FD_REG40_BASE		0x3480u		// set-up B, FM transmit: 0x40 = this + the calibration byte
+#define FD_TX_AUX_DMR_PTT	0xBB18u		// set-up A, DMR transmit: 0x50 as the stock firmware's digital PTT writes it
 #define C7_RF_MODE_RX_INVERT	(1u << 15)	// HR_C7000 RF_MODE: RX IQ invert, off on the newer section
 
 static fd6818_t fd;
@@ -91,6 +82,10 @@ static rfbus_3w_t fd_bus;
 static hrc7000_t modem;
 static bool rf_b;		// the newer RF section: FD6818 set-up B (rf_detect)
 static bool rf_unlocked;	// neither set-up locked the synthesizer: no transmitting
+// Set-up A, a DMR transmission: the stock firmware's digital PTT words (dmr_tx_words). reg40 is the 0x40 word for the
+// transmission (0: none), aux the 0x50 word it replaced; the next rx_tune puts both back
+static uint16_t dmr_tx_reg40, dmr_tx_aux_was;
+static bool dmr_tx_words_on;
 
 static radio_mode_t mode = RADIO_MODE_FM;
 static uint32_t rx_hz;
@@ -229,6 +224,9 @@ static void burst_switch(void)
 	if (rf_b) {
 		fd6818_write(&fd, FD_REG_TX_AUX, FD_TX_AUX_DMR);
 	}
+	if (dmr_tx_reg40 != 0u && tx_hz != rx_hz) {
+		fd6818_write(&fd, FD6818_REG_BAND_B, dmr_tx_reg40);	// the retune to the TX frequency wrote the band word
+	}
 }
 
 // One burst's TX on, from the RF task (dmr_rfburst.h): the key-up's points in time order (the boost, the PA on, the
@@ -286,13 +284,18 @@ static void burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 	}
 }
 
-// The burst's TX off, after the task's hold to its last symbol: PA off, the FD6818 and the LNA back to RX, so the
-// radio hears the other slot (the hotspot listens while keyed)
+// The burst's TX off, after the task's hold to its last symbol: PA off, the FD6818 back to RX. The LNA comes back on
+// only when the transmission listens between its bursts (an SFR's inbound slot, a repeater's outbound): otherwise the
+// slot engine ignores what it hears, and the LNA stays off to the transmission's end, as the radio's own firmware
+// keeps it (hardware-dm32.md 8.5). Switched per burst, its supply step was suspected of the frequency wobble in the
+// first 17 ms of every burst; rx_tune turns it on again at the end
 static void burst_off(void)
 {
 	pa_off();
 	fd6818_dmr_burst_at(&fd, false, fd.variant->bw_dmr, synth_hz(rx_hz));
-	lna(rx_hz, true);
+	if (!dmr_keyed || hrc_dmr_tx_listening()) {
+		lna(rx_hz, true);
+	}
 }
 
 // The PA drops at once: off at the task's point, the carrier was 5 dB down 0.2 ms before the last symbol's end and
@@ -351,6 +354,7 @@ static void init(void)
 {
 	hrc7000_attach(&modem, (volatile uint32_t *)HRC7000_REG_BASE, (volatile uint8_t *)HRC7000_BUF_BASE);
 	modem.tx_pre_on = TX_PRE_ON;
+	modem.dac_control = DAC_CONTROL_STOCK;
 	hrc_modem_analog_init(DAC_C_INIT);
 	pa_off();
 	lna(0, false);
@@ -426,10 +430,16 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 		return false;
 	}
 	dmr_disarm();	// a retune ends DMR TX (the hotspot's rx() disarms too)
-	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep;
+	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep && !dmr_tx_words_on;
 	wake();
 	pa_off();
 	lna(hz, true);
+	if (dmr_tx_words_on) {
+		// The transmission's 0x50 back; the retune below puts 0x40's band word back
+		fd6818_write(&fd, FD_REG_TX_AUX, dmr_tx_aux_was);
+		dmr_tx_words_on = false;
+		dmr_tx_reg40 = 0u;
+	}
 	if (back) {
 		// receiving already
 	} else if (mode == RADIO_MODE_DMR) {
@@ -500,6 +510,26 @@ static uint16_t level_drive(uint32_t hz, uint8_t level)
 	return bf_cal_power_level(hz, step[level > 4u ? 4u : level]);
 }
 
+// Set-up A's DMR key-up: the two FD6818 words the stock firmware writes at digital PTT, 0x50 = 0xBB18 and 0x40 = 0x3480
+// + the band's calibration byte (hardware-dm32.md 8.5). Without them DMR transmitted on the RX band word in 0x40, and
+// that set-up was a suspect for the frequency wobble in every burst's first 17 ms. Without calibration 0x40 keeps
+// its band word. Set-up B has its own words around each switch (FD_TX_AUX_*)
+static void dmr_tx_words(uint32_t hz)
+{
+	if (rf_b) {
+		return;
+	}
+	if (!dmr_tx_words_on) {
+		dmr_tx_aux_was = fd6818_read(&fd, FD_REG_TX_AUX);
+		dmr_tx_words_on = true;
+	}
+	fd6818_write(&fd, FD_REG_TX_AUX, FD_TX_AUX_DMR_PTT);
+	dmr_tx_reg40 = bf_cal_valid() ? (uint16_t)(FD_REG40_BASE + bf_cal_tx_byte(hz, BF_ROW_REG40)) : 0u;
+	if (dmr_tx_reg40 != 0u) {
+		fd6818_write(&fd, FD6818_REG_BAND_B, dmr_tx_reg40);
+	}
+}
+
 #if CONFIG_DMR
 // The key-up drives from the cal table at the TX frequency (radio/pa_keyup.h), before the RF task is armed
 static void keyup_plan(uint32_t hz)
@@ -512,6 +542,16 @@ static void keyup_plan(uint32_t hz)
 	pa_keyup_select(&keyup_cfg[hz >= UHF_FROM_HZ ? 1 : 0]);
 	ku = pa_keyup_plan(tx_drive, top, level_drive(hz, 1));	// the dead zone's anchor: the calibration's low row
 }
+#endif
+
+// PTB14 (the mic route) for a digital transmission (DMR, M17, P25, NXDN: the DMR branch of tx()). The stock firmware
+// writes 0 ("Enter DMR TX", hardware-dm32.md 8.5), and with it the vocoders get the mic quiet, on a standing offset
+// (MIC_PCM_DB makes up the level). Another board with the same chips and switches keeps it high for DMR as for FM
+// (hardware-dm1801pro.md 3.1). True was tried on air on 2026-11-29 and is wrong here: it put the mic on the carrier
+// (the FD6818's FM input modulated the 4FSK: M17 eye 0.61 to 0.07, BER 0.6 %, the codec ADC silent; DMR the same).
+// Kept as a switch for the bench, not to be turned on without a new measurement
+#ifndef DIGITAL_TX_MIC_PATH
+#define DIGITAL_TX_MIC_PATH	false
 #endif
 
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
@@ -541,10 +581,11 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		// 8.5 "Enter DMR TX": the PA select and drive wait for each burst's sequence. Between bursts the radio
 		// receives: the FD6818 in RX and the LNA on until the RF task switches to the first burst (burst_on). In TX
 		// here, the hotspot, which keys to listen, heard nothing until its first burst
-		hrc_pin_write(PIN_MIC_PATH, false);
+		hrc_pin_write(PIN_MIC_PATH, DIGITAL_TX_MIC_PATH);
 		lna(have_rx ? rx_hz : hz, true);
 		fd6818_set_bandwidth(&fd, fd.variant->bw_dmr);
 		fd6818_set_state(&fd, FD6818_STATE_RX);
+		dmr_tx_words(hz);
 		dmr_keyed = true;
 #if CONFIG_DMR
 		hrc_rfburst_arm();
@@ -869,13 +910,16 @@ bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 	return true;
 }
 
-// Digital gain on the mic PCM before the AMBE+2 encoder (hal_radio_t.mic_pcm_db, with the core's limiter). Measured
-// off air: speech from this radio's AMBE+2 encoder decoded at -31 dBFS (rms of the loudest 30 % of 100 ms blocks)
-// against -18 dBFS for another maker's handheld decoded the same way, while the encoder itself reaches full scale (a
-// speech clip on DMR). 12 dB brings normal speech to about that radio's level. Digital rather than the codec's
-// analogue gain (GCR_ADCL, 11 dB): that register also feeds the VOX meter and every other use of the mic ADC, and a
-// 16-bit PCM at -31 dBFS still has 60 dB and more over its quantization, so the analogue gain buys nothing audible
-#define MIC_PCM_DB		12
+// Digital gain on the mic PCM before the vocoders' encoders (DMR's AMBE+2, NXDN through the same path, M17's Codec 2;
+// hal_radio_t.mic_pcm_db, with the core's high-pass and limiter). P25 and FM don't read it. First 12 dB, from DMR off
+// air on 2026-11-19 (speech decoded at -31 dBFS against another maker's handheld's -18). On air with M17 on 2026-11-29
+// (PTB14 low, cable out) +12 left the decoded voice at -46 dBFS RMS at step 5 and -37 / -19 peak at step 10 (+22, the
+// top of the setting, the limiter never cutting) against about -16 / -1.5 for a normal M17 radio. 24 puts step 5 near
+// what step 10 gave and step 10 at +34. Provisional, pending a bench sweep. The idle mic is safe at +34: the high-pass
+// takes off the standing offset (about 2750), which would otherwise hold the limiter near +20 dB. Digital rather than
+// the codec's analogue gain (GCR_ADCL, 11 dB): that register also feeds the VOX meter and every other use of the mic
+// ADC
+#define MIC_PCM_DB		24
 
 const hal_radio_t dm32_radio = {
 	.mic_pcm_db = MIC_PCM_DB,

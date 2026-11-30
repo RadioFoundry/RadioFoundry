@@ -335,10 +335,16 @@ the debug link's SETTING op 29 sets it in RAM only.
 **PCM gain.** The mic samples go to DMR's AMBE+2 encoder (`ambeVoiceSetMicGainQ8`, pushed by `radio_set_mic_gain`)
 through a gain with a peak limiter (`drivers/audio/miclimit/miclimit.h`): one gain a
 20 ms block, never more than the set gain, never so much that the block's peak passes 28000 (about -1.4 dBFS). It
-falls at once and recovers by 0.5 dB a block. At 0 dB nothing is applied, so a board at its own level encodes the
-samples as delivered. `hal_radio_t.mic_pcm_db` is a board's gain at step 5 for a mic that reaches the PCM quiet:
-one radio has 12 dB (its digital voice decoded off air at -31 dBFS against another maker's handheld's -18 dBFS,
-2026-11-19; its hardware page has the measurement). P25's voice path keeps the step alone and takes no board gain.
+falls at once and recovers by 0.5 dB a block. Before it, a 120 Hz one-pole high-pass (`core/dsp/hpf1.h`, as M17's)
+takes off any standing ADC offset, seeded on the first live block's mean: one radio sits on about 2750, which at +18 dB
+alone is 21.8k of the 28000 and would cut the gain for any speech peak over about 780. At 0 dB nothing is applied, so a
+board at its own level encodes the samples as delivered. **Key-up:** the first `MICLIMIT_KEYUP_BLOCKS` (3, 60 ms) blocks of a transmission once the board
+has keyed go to the encoder as silence and leave the limiter alone. A board's `tx()` can move its mic route while the
+PCM stream runs (one radio's ADC steps by about 20k), and through the gain that step would cut the limiter to about
++3 dB for half a second. DMR holds from the call's first block (the board keyed just before); M17 from
+`m17VoiceTxKeyed` ([m17.md](m17.md) 9.3). The mic statistics still count those blocks. `hal_radio_t.mic_pcm_db` is a board's gain at step 5 for a mic that reaches the PCM quiet:
+one radio has 24 dB, provisional (its M17 voice decoded off air at -46 dBFS RMS at 12 dB, 2026-11-29; its hardware
+page has the measurements). The table reaches +34 dB (`MICLIMIT_DB_MAX`): that board's 24 plus the top step. P25's voice path keeps the step alone and takes no board gain.
 The debug link shows the gain in force (`voice.mic_pcm_db`, the `dmr` section) and the latest transmission: the mic's
 peak, the encoder's peak after the gain and the limiter's lowest gain in dB (`voice.tx_mic_peak voice.tx_enc_peak
 voice.tx_mic_low_db`). A lowest gain under the set gain means the
@@ -454,14 +460,14 @@ playing at the same time (a DMR call with a beep mixed in) keeps its level. Step
 curve comes from the board: on an HR_C6000 board the curve is measured at the speaker (about 0.77 dB per RX gain step, 26.9 dB
 from step 7 to the top). A `volume_pcm` board without the hook has beeps follow the volume to the top. This holds for
 FM and DMR beeps alike. On a radio where the MCU sets the volume somewhere the PCM path doesn't pass, the core plays each beep at the
-volume percent last given to the board, capped at `beep_level` (`radio_beep_level`): volume 0 gives no beep. When the DMR voice stream runs, the beep is mixed into it (`ambeVoiceSetMixer`). A DMR call
+volume percent last given to the board, capped at `beep_level` (`radio_beep_level`): volume 0 gives no beep. When a voice stream runs (DMR, P25 or M17), the beep is mixed into it (`ambeVoiceSetMixer`, `p25VoiceSetMixer`, `m17VoiceSetMixer`). A DMR call
 leaves that stream running until the radio leaves DMR, so most beeps on a DMR channel are mixed. A mixed beep the
 amplifier isn't ready for (more than one lead-in block, below) gets the same lead-in as silence mixed in with the speaker
 routed; otherwise its tone starts in the first block. Without the voice stream the beep
 starts the board's PCM audio stream itself, routes the speaker for silent lead-in blocks before the tone (one 20 ms
 block, or `hal_audio_t.speaker_lead_ms` rounded up to blocks, at most 200 ms, for an amplifier that unmutes slowly), holds
 the route for four silent blocks after the pattern, and then stops the stream. A beep in that hold plays at once, with no
-lead-in. When the DMR or P25 voice stream starts while a beep's own stream runs (the first key-up after power-on or an
+lead-in. When the DMR, P25 or M17 voice stream starts while a beep's own stream runs (the first key-up after power-on or an
 FM channel), the voice stream takes the running stream over; its first block sets the speaker route to what the voice
 stream wants, so a route the beep had on doesn't stay on (and keep the amplifier on) after the beep. A board
 with `speaker_hang_s` (a mobile on a supply; 0 on battery radios) keeps its amplifier powered and

@@ -13,7 +13,8 @@
 // The FIFO takes only two of those chunks (8 ms), less than a block, and the blocks come at the rate it plays them.
 // Pushed as each block came, it was nearly empty at every block edge and ran dry there, which broke each tone up at
 // 20 ms intervals (modem-hrc7000.md 8.4). So after the route turns on (or a gate edge) nothing is pushed until
-// SPK_PRIME_BLOCKS are queued: the queue stays a block ahead of the FIFO, at the cost of one block of latency. Each
+// SPK_PRIME_BLOCKS are queued: the queue stays a block ahead of the FIFO, at the cost of one block of latency. A push
+// that empties the queue mid-stream (a late or lost block) primes it again the same way. Each
 // push is deferred until the FIFO has had room for HRC_PROMPT_SETTLE_US (prompt_fifo.h): written at once, a chunk could
 // land in the half being played. The timer returns during that interval, so other interrupts can run.
 //
@@ -47,7 +48,7 @@
 #define AUDIO_TASK_STACK	1536	// words: the vocoder in the callback
 #define HALF			C7_PCM_SAMPLES	// 80
 #define SPK_BLOCKS		4	// two primed blocks, a third for decode jitter, one reserved for the producer
-#define SPK_PRIME_BLOCKS	2	// queued before the first push after the queue was emptied (spk_drop)
+#define SPK_PRIME_BLOCKS	2	// queued before the first push after the queue was emptied (spk_drop) or ran out
 #define SPK_POLL_US		2000u
 
 static int16_t mic_blk[2][AUDIO_BLOCK_SAMPLES];	// double buffered: the ISR fills one while the task reads the other
@@ -67,6 +68,7 @@ static volatile bool spk_routed;		// the last speaker_pcm() state
 static volatile bool fifo_held;	// another user (the board's AFSK) owns the FIFO: speaker PCM waits
 // underruns: pushes that emptied the queue while loud audio played and the FIFO still had room (it ran dry next)
 static volatile uint32_t blocks, overruns, underruns;
+static volatile uint32_t reprimes;	// the queue ran out mid-stream and its lead was rebuilt (since boot)
 static volatile bool spk_primed;		// SPK_PRIME_BLOCKS were queued since the last spk_drop: the pushes go on
 static bool spk_loud[SPK_BLOCKS];	// the queued block has a sample other than 0 (a beep, voice)
 static volatile uint32_t loud_pushed;	// hrc_micros() when the last chunk of a loud block went to the FIFO
@@ -182,8 +184,15 @@ static uint32_t fifo_feed(void)
 		spk_pos = 0;
 		spk_tail = (uint8_t)((spk_tail + 1u) % SPK_BLOCKS);
 	}
-	if (spk_tail == spk_head && loud_recent) {
-		underruns++;	// this push emptied the queue (once per run-out, not per poll)
+	if (spk_tail == spk_head) {
+		// This push emptied the queue: a block came late or was lost (an overrun). Pushing each block as it comes
+		// from here on would leave the FIFO dry at every block edge for the rest of the stream, so the lead is
+		// rebuilt first, one block of silence once instead of a gap every 20 ms. A stream on time never gets here
+		if (loud_recent) {
+			underruns++;	// once per run-out, not per poll
+		}
+		spk_primed = false;
+		reprimes++;
 	}
 	wait = (int32_t)(fifo_poll_at - hrc_micros());
 	return wait > 0 ? (uint32_t)wait : 1u;
@@ -475,6 +484,11 @@ void hrc_audio_pcm_stats(uint32_t *b, uint32_t *ov, uint32_t *un)
 	*b = blocks;
 	*ov = overruns;
 	*un = underruns;
+}
+
+uint32_t hrc_audio_pcm_spk_reprimes(void)
+{
+	return reprimes;
 }
 
 void hrc_audio_pcm_reset_stats(void)

@@ -238,7 +238,7 @@ c2fxSeamTest: c2fxSeamTest.c $(C2FX_SRC) $(C2FX_DSP) $(wildcard $(C2FX_DIR)/incl
 		-DC2FX_VECTOR=\"$(abspath $(C2FX_DIR)/vectors/chirp_80_400hz.c2)\" \
 		-I$(C2FX_DIR)/include -I$(C2FX_DIR)/src/tables -I$(C2FX_DIR)/src/dsp -o $@ c2fxSeamTest.c $(C2FX_DSP) $(C2FX_SRC)
 
-TESTS += m17BenchTest
+TESTS += m17BenchTest m17BenchEncoderTest
 M17BENCH := $(CORE)/app/audio_job.c $(CORE)/m17/m17_bench.c $(CORE)/debuglink/debuglink_m17_bench.c $(CORE)/debuglink/dl_fmt.c
 m17BenchTest: m17BenchTest.c $(M17BENCH) $(CORE)/m17/m17_bench.h $(CORE)/debuglink/debuglink_m17_bench.h \
               $(ROOT)/hal/hal_time.h $(CORE)/app/audio_job.h $(wildcard stubs/m17_bench_rtos/*.h) \
@@ -247,6 +247,13 @@ m17BenchTest: m17BenchTest.c $(M17BENCH) $(CORE)/m17/m17_bench.h $(CORE)/debugli
 		-DC2FX_NO_ENCODER -DC2FX_EXTERNAL_DSP -DC2FX_VERSION=\"0.2.1\" \
 		-Istubs/m17_bench_rtos -I$(ROOT)/hal -I$(CORE)/mbe -I$(C2FX_DIR)/include -I$(C2FX_DIR)/src/tables \
 		-I$(C2FX_DIR)/src/dsp -o $@ m17BenchTest.c $(M17BENCH) $(C2FX_DSP) $(C2FX_SRC)
+
+C2FX_ENC_SRC := $(addprefix $(C2FX_DIR)/src/,c2fx_analysis.c c2fx_pitch.c c2fx_voicing.c c2fx_encode.c tables/c2fx_window.c)
+m17BenchEncoderTest: m17BenchTest.c $(M17BENCH) $(C2FX_SRC) $(C2FX_ENC_SRC) $(C2FX_DSP)
+	$(CC) $(CFLAGS) -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
+		-DC2FX_EXTERNAL_DSP -DC2FX_VERSION=\"0.2.1\" \
+		-Istubs/m17_bench_rtos -I$(ROOT)/hal -I$(CORE)/mbe -I$(C2FX_DIR)/include -I$(C2FX_DIR)/src/tables \
+		-I$(C2FX_DIR)/src/dsp -o $@ m17BenchTest.c $(M17BENCH) $(C2FX_DSP) $(C2FX_SRC) $(C2FX_ENC_SRC)
 
 # The full-rate voice encoder (core/mbe): the quantizer against the dequantizer
 TESTS   += imbeEncTest
@@ -275,6 +282,40 @@ p25TrunkTest: p25TrunkTest.c $(P25TRUNK) $(wildcard $(CORE)/p25/*.h) $(wildcard 
 TESTS   += p25VoiceTest
 p25VoiceTest: p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(MBE) $(wildcard $(CORE)/mbe/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
+
+# M17 voice through the RX and TX PCM callbacks, with fake codecs
+TESTS   += m17VoiceTest m17VoiceTxTest
+M17VOICE_TEST_SRC := m17VoiceTest.c $(CORE)/m17/m17Voice.c $(CORE)/m17/m17_rx.c $(M17FEC)
+m17VoiceTest: M17VOICE_TEST_FLAGS = -DC2FX_NO_ENCODER
+m17VoiceTxTest: M17VOICE_TEST_FLAGS = -DCONFIG_M17_STATIC_CODEC=1
+m17VoiceTxTest: M17VOICE_TEST_GAIN = $(CORE)/radio/mic_gain.c $(CORE)/m17/m17_engine.c $(CORE)/m17/m17_air.c \
+                $(CORE)/m17/m17_bert.c
+m17VoiceTxTest: $(CORE)/radio/mic_gain.c $(CORE)/m17/m17_engine.c $(CORE)/radio/mic_gain.h $(ROOT)/drivers/audio/miclimit/miclimit.h \
+                $(CORE)/dsp/hpf1.h
+m17VoiceTest m17VoiceTxTest: $(M17VOICE_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(C2FX_DIR)/include/c2fx.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(C2FX_DIR)/include -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
+		-DCONFIG_M17_PACKET=0 $(M17VOICE_TEST_FLAGS) -o $@ $(M17VOICE_TEST_SRC) $(M17VOICE_TEST_GAIN) -lm
+
+# M17 TX with the real c2fx encoder: speech on a large DC offset through the TX high-pass (core/m17/m17Voice.c)
+TESTS   += m17VoiceHpfTest
+M17HPF_TEST_SRC := m17VoiceHpfTest.c $(CORE)/m17/m17Voice.c $(CORE)/m17/m17_rx.c $(M17FEC) $(CORE)/radio/mic_gain.c
+m17VoiceHpfTest: $(M17HPF_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(CORE)/dsp/hpf1.h $(CORE)/radio/mic_gain.h \
+                 $(ROOT)/drivers/audio/miclimit/miclimit.h $(C2FX_SRC) $(C2FX_ENC_SRC) $(C2FX_DSP) \
+                 $(VOICE)/test_transmission.pcm
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 -DCONFIG_M17_PACKET=0 \
+		-DCONFIG_M17_STATIC_CODEC=1 -DC2FX_EXTERNAL_DSP -DC2FX_VERSION=\"0.2.1\" \
+		-DVOICE_PCM=\"$(VOICE)/test_transmission.pcm\" -I$(CORE)/mbe -I$(C2FX_DIR)/include \
+		-I$(C2FX_DIR)/src/tables -I$(C2FX_DIR)/src/dsp -o $@ $(M17HPF_TEST_SRC) $(C2FX_DSP) $(C2FX_SRC) \
+		$(C2FX_ENC_SRC) -lm
+
+# A beep while M17 voice owns the PCM stream: mixed in, and the stream stays M17's (core/radio/beep.c)
+TESTS   += m17VoiceBeepTest
+M17BEEP_TEST_SRC := m17VoiceBeepTest.c $(CORE)/m17/m17Voice.c $(CORE)/m17/m17_rx.c $(M17FEC) $(CORE)/radio/beep.c \
+                    $(CORE)/radio/mic_gain.c
+m17VoiceBeepTest: $(M17BEEP_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(CORE)/radio/beep.h $(CORE)/radio/mic_gain.h \
+                  $(ROOT)/drivers/audio/miclimit/miclimit.h $(C2FX_DIR)/include/c2fx.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(C2FX_DIR)/include -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
+		-DCONFIG_M17_PACKET=0 -DCONFIG_M17_STATIC_CODEC=1 -o $@ $(M17BEEP_TEST_SRC) -lm
 
 # The fixed-point kernels the signal code shares (core/dsp/fxp.h)
 TESTS   += fxpTest
@@ -359,6 +400,7 @@ run: $(TESTS)
 	./mbeTest | tail -1
 	./c2fxSeamTest
 	./m17BenchTest
+	./m17BenchEncoderTest
 	./imbeEncTest | tail -1
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
 	./airSoftmodemTest | tail -1
@@ -378,6 +420,10 @@ run: $(TESTS)
 	./nxdnEngineTest | tail -1
 	./p25TrunkTest
 	./p25VoiceTest
+	./m17VoiceTest
+	./m17VoiceTxTest
+	./m17VoiceHpfTest
+	./m17VoiceBeepTest
 	./hrc6000AirTest
 	./radioKeysTest
 	./zoneShareTest
@@ -498,12 +544,13 @@ TESTS   += m17LendTestDecoder4504 m17LendTestEncoder5392 m17LendTestStatic
 C2FX_HEADERS := $(patsubst -I%,%,$(call TP_INCLUDES,-I$(ROOT)/third_party/c2fx/include))
 m17LendTestDecoder4504: M17_LEND_FLAGS = -DC2FX_NO_ENCODER
 m17LendTestStatic: M17_LEND_FLAGS = -DCONFIG_M17_STATIC_CODEC=1
-m17LendTestDecoder4504 m17LendTestEncoder5392 m17LendTestStatic: m17LendTest.c m17RadioTest.c $(M17RX) $(wildcard $(CORE)/radio/*.h) \
+m17LendTestDecoder4504 m17LendTestEncoder5392 m17LendTestStatic: m17LendTest.c m17RadioTest.c $(M17RX) \
+                       $(CORE)/m17/m17Voice.c $(wildcard $(CORE)/radio/*.h) \
                        $(wildcard $(CORE)/m17/*.h) $(wildcard $(CORE)/air/*.h) $(CORE)/nxdn/nxdn_engine.h \
                        $(C2FX_HEADERS)/c2fx.h $(C2FX_HEADERS)/c2fx_types.h $(CORE)/debuglink/debuglink_m17_bench.h
 	$(CC) $(CFLAGS) $(M17MSG_FLAGS) -I$(C2FX_HEADERS) $(M17_LEND_FLAGS) -DCONFIG_AM_RX=0 -DCONFIG_BCAST_FM=0 \
 		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_M17_VOICE=1 \
-		-o $@ m17LendTest.c $(M17RX) -lm
+		-o $@ m17LendTest.c $(M17RX) $(CORE)/m17/m17Voice.c -lm
 
 # M17 message state tests include the radio core test harness.
 TESTS   += m17MessageRadioTest
@@ -849,6 +896,12 @@ TESTS   += gfxTestZh
 gfxTestZh: gfxTest.c $(UI) $(CJK) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Iout/gen -Wshadow -DGFX_INDEXED=1 -DCONFIG_NET_WEBCTL=1 -DCONFIG_LANG_ZH=1 -o $@ gfxTest.c $(UI) $(CJK)
 
+# A flush of more rows than GFX_FLUSH_ROWS is several spans, none taller, covering the dirty rows; one row stays one
+# span; the rest between spans waits until the flush has run GFX_FLUSH_BUSY_MS (core/ui/gfx.c)
+TESTS   += gfxFlushChunkTest
+gfxFlushChunkTest: gfxFlushChunkTest.c $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ gfxFlushChunkTest.c $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c
+
 # The frame buffer's last bytes with a GFX_FB_BYTES that is not a multiple of 4 (the DM-32UV's, sized from its insets):
 # a safe area of exactly that size, drawn to its bottom right corner. Always under AddressSanitizer, which is what sees
 # a write past the buffer: without it the bytes land in the next variable and nothing fails
@@ -888,7 +941,8 @@ TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiFlowTestSatellite
 
 uiFlowTest: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_M17=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
+		-o $@ uiFlowTest.c $(UIAPP) -lz
 
 # The same flows built as a radio with only a monochrome screen builds them (CONFIG_UI_COLOR=n): no color rows;
 # without a translation (CONFIG_LANG_ES=n): the Language screen dims Spanish; and with the backlight tests
@@ -906,7 +960,7 @@ uiFlowTestSatellite: uiFlowTest.c $(UIDEPS)
 # off by default: make -B uiSim UI_LANG=fr (docs/dev/translating.md). The CJK face compiles to nothing without Chinese
 UI_LANG_FLAG := $(if $(UI_LANG),-DCONFIG_LANG_$(shell echo '$(UI_LANG)' | tr a-z A-Z)=1)
 uiSim: uiSim.c $(UIDEPS) $(CJK)
-	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_M17=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
+	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
 
 # The beep reel (tools/beep_reel.py). BEEP_DIR picks the beep.c and beep.h to build with, so CI can build the base
 # commit's beeps for a before and after comparison. We copy that beep.h into out/beep/radio/ and put out/beep first on
@@ -942,10 +996,11 @@ ui-sheets: uiSim
 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
 
 run: run-ui
-run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoColor uiFlowTestSatellite uiSim beepReel
+run-ui: gfxTest gfxTestZh gfxFbEdgeTest gfxFlushChunkTest i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoColor uiFlowTestSatellite uiSim beepReel
 	./gfxTest
 	./gfxTestZh
 	./gfxFbEdgeTest
+	./gfxFlushChunkTest
 	./i18nTest
 	./i18nTestNoLang
 	./i18nTestDefault
@@ -963,14 +1018,14 @@ TESTS   += ambeFecTest ambeVoiceTest ambeVoiceCaptureTest
 ambeFecTest: ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/dmr/ambe/ambeFec.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c
 
-ambeVoiceTest: ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dmr/ambe/ambeFec.c \
-	       $(ROOT)/drivers/vocoder/ambe2_flags.h $(ROOT)/hal/hal_vocoder.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c
+ambeVoiceTest: ambeVoiceTest.c $(CORE)/dsp/hpf1.h $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dmr/ambe/ambeFec.c \
+	       $(ROOT)/drivers/vocoder/ambe2_flags.h $(ROOT)/hal/hal_vocoder.h $(ROOT)/drivers/audio/miclimit/miclimit.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c -lm
 # The same with the voice capture built (CONFIG_VOICE_CAPTURE)
-ambeVoiceCaptureTest: ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dmr/ambe/ambeFec.c \
-	       $(ROOT)/drivers/vocoder/ambe2_flags.h $(ROOT)/hal/hal_vocoder.h
+ambeVoiceCaptureTest: ambeVoiceTest.c $(CORE)/dsp/hpf1.h $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dmr/ambe/ambeFec.c \
+	       $(ROOT)/drivers/vocoder/ambe2_flags.h $(ROOT)/hal/hal_vocoder.h $(ROOT)/drivers/audio/miclimit/miclimit.h
 	$(CC) $(CFLAGS) -DCONFIG_VOICE_CAPTURE=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c \
-	      $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c
+	      $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c -lm
 
 # DMR AES-256 voice decryption (core/dmr/dmrAes.c): FIPS-197, the MI words, a captured test call, the hook
 TESTS   += dmrAesTest

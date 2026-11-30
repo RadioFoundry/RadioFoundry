@@ -186,8 +186,16 @@ static bool build_next(m17_engine_t *e)
 		return true;
 	}
 	if (e->cfg.tx_kind == M17_TX_VOICE) {
-		build_stream(e, e->stop);
-		if (e->stop)
+		// A release keeps the speech already captured: the end bit goes on its last pair (m17.md 9.3)
+		bool last = e->stop;
+
+		if (last && e->drain < M17_TX_DRAIN_FRAMES && e->hooks.tx_voice_more != NULL &&
+		    e->hooks.tx_voice_more(e->ctx)) {
+			last = false;
+			e->drain++;
+		}
+		build_stream(e, last);
+		if (last)
 			e->phase = PH_EOT;
 		return true;
 	}
@@ -227,6 +235,7 @@ bool m17_engine_tx_start(m17_engine_t *e, uint8_t type, const uint8_t *data, uin
 		return false;
 	e->active = false;
 	e->stop = false;
+	e->drain = 0;
 	e->phase = PH_PRE;
 	e->len = 0;
 	e->pos = 0;

@@ -35,6 +35,24 @@ static size_t p25_len;
 static air_event_cb_t air_event;
 static void *air_ctx;
 static uint32_t air_time;
+#if CONFIG_M17_STATIC_CODEC
+static uint8_t tx_queued;
+static bool audio_allowed;
+static unsigned audio_starts, audio_stops;
+static bool a_tx_queue(const air_tx_chunk_t *chunk) { (void)chunk; tx_queued++; return true; }
+static uint8_t a_tx_space(void) { return (uint8_t)(4 - tx_queued); }
+static bool a_tx_begin(void) { return true; }
+static void a_tx_end(void) {}
+static void a_tx_abort(void) { tx_queued = 0; }
+static bool audio_start(audio_block_cb_t cb, void *ctx)
+{
+	(void)cb; (void)ctx;
+	if (!audio_allowed) return false;
+	audio_starts++;
+	return true;
+}
+static void audio_stop(void) { audio_stops++; }
+#endif
 
 static void *v_lend(size_t *len)
 {
@@ -73,11 +91,19 @@ static void a_restart(void) {}
 
 static const hal_air_t fake_air = {
 	.fit = a_fit, .open = a_open, .close = a_close, .rx_restart = a_restart,
+#if CONFIG_M17_STATIC_CODEC
+	.tx_begin = a_tx_begin, .tx_queue = a_tx_queue, .tx_space = a_tx_space,
+	.tx_end = a_tx_end, .tx_abort = a_tx_abort, .tx_chunk_syms = 96, .tx_queue_depth = 4,
+#endif
 };
 
 #if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
 static bool defer_audio(void (*job)(void));
-static const hal_audio_t fake_audio = { .defer = defer_audio };
+static const hal_audio_t fake_audio = { .defer = defer_audio,
+#if CONFIG_M17_STATIC_CODEC
+	.start = audio_start, .stop = audio_stop,
+#endif
+};
 #endif
 
 const board_t board = {

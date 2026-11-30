@@ -36,6 +36,13 @@ typedef struct {
 	void (*rx_packet)(const uint8_t *data, uint16_t len, void *ctx);
 	// Two codec frames for the next stream frame. False: none ready, so silence goes out.
 	bool (*tx_voice)(uint8_t c2[2][8], void *ctx);
+	// After m17_engine_tx_stop: true while speech is still to come after the pair tx_voice hands over next, so that
+	// stream frame does not carry the end bit. NULL, or false, ends on the next frame. At most M17_TX_DRAIN_FRAMES
+	bool (*tx_voice_more)(void *ctx);
+	// One stream frame after CAN squelch, including a failed m17_stream_decode. errs is that
+	// return. voice and frame_num are valid only when errs >= 0; a failure passes NULL and 0.
+	// Dispatched on its own. NULL keeps the legacy rx_voice callback, success only.
+	void (*rx_voice_fec)(const uint8_t *voice, uint16_t frame_num, int errs, void *ctx);
 } m17_engine_hooks_t;
 
 typedef struct {
@@ -65,12 +72,17 @@ typedef struct {
 	uint8_t decided;		// 0 until SEND or BUSY
 } m17_csma_t;
 
+// Stream frames a stopped voice transmission may still send while tx_voice_more says speech is coming: the queue's
+// two pairs and the encoder's flush, with room for a late block (160 ms)
+#define M17_TX_DRAIN_FRAMES	4
+
 typedef struct {
 	m17_engine_cfg_t cfg;
 	m17_engine_hooks_t hooks;
 	void *ctx;
 	bool active;
 	bool stop;
+	uint8_t drain;		// stream frames sent since stop
 	uint8_t phase;
 	uint8_t chunk[M17_FRAME_SYMS / 4];
 	uint16_t len;

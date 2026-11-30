@@ -408,6 +408,13 @@ percent used. Each radio must use the codec from its own vendor firmware.
 **4.7 MK22 .sgl container truncation.** The old bin2sgl header (from 3.1.8) stops at 0x77001 bytes and cuts off
 the end of the codec section (to 0x7C090); the V4.3.6 header allows 0x78801.
 
+**4.8 The mic route can switch with the PCM stream running.** A board's `tx()` may move its mic switch, and the PCM
+stream (receive playback, or M17's capture started in transmit preparation) is already running, so the first blocks an
+encoder gets can carry a large step (about 20k on one radio). Through a software mic gain it cuts the peak limiter for
+half a second, and a high-pass turns it into a click on air. Rule: an encoder ignores its first blocks after the board
+keyed (`MICLIMIT_KEYUP_BLOCKS`, [radio-features.md](radio-features.md) 3.6) and seeds its filters and limiter after
+them.
+
 ## 5. Data bursts, CRCs and rates
 
 **5.1 Send data with CRC_MCU_Control (HR_C6000 reg 0x40 bit 3).** With the bit set the chip sends the 96 info bits as
@@ -725,6 +732,19 @@ libm (several KB) and is slow; LTO only drops it when every caller is dead. A 64
 on every read of a hot clock. Rule: integer fixed point (1e-7 degree, x10 units, carried remainders); float only where
 a single-precision FPU does it in hardware. `tools/ci.sh` warns when a default or maximal image links double or libm
 code.
+
+**13.13 The C-SKY HI/LO unit is not saved on a context switch.** On `ck803s` without `-mdsp`, every 32 x 32 -> 64
+product is a `__muldi3` call at any `-O`. With `-mdsp`, GCC 14 makes them inline in the core's HI/LO multiply unit
+(`muls`, `mulu`, `mulsa` and friends, read back with `mfhi` and `mflo`), 64 x 64 products too. The `hrc7000` port's
+context switch and interrupt entry save r0-r13, r15, PSR and PC, not HI and LO (`platform/hrc7000/freertos/portasm.S`),
+so two users of the unit corrupt each other's products silently. Rule: `-mdsp` goes only on objects whose code runs
+in one task, with no interrupt handler among their callers: today the c2fx objects (`C2FX_PLATFORM_FLAGS` in
+`platform/hrc7000/platform.mk`), which run in the audio task alone, as does the stock AMBE codec, which uses the unit
+too but is not part of the image. Never as a platform-wide flag. After every link `tools/csky_hilo_check.py` (the
+platform's `ELF_CHECK`) fails the build if any other input section holds a HI/LO instruction. Trap for anyone reading
+the image: the linker keeps the first object's `Tag_CSKY_ISA_FLAGS` (no DSP), so `objdump -d` of the ELF prints every
+HI/LO instruction as `.long`. Disassemble a copy with the DSP bits set in that attribute, as the check does, or the
+objects themselves.
 
 ## 14. SFR (single frequency repeater)
 

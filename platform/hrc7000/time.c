@@ -70,6 +70,7 @@ uint32_t hal_micros(void)
 	return now_us;
 }
 
+// The 84 MHz timer, half the 168 MHz CPU clock: not CPU cycles (docs/spec/m17.md 10.1)
 uint32_t hal_cycles(void)
 {
 	return hrc_cycles();

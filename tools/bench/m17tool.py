@@ -92,8 +92,27 @@ def cmd_selftest(_a):
         if "AB1CD" not in out or "ALL" not in out:
             fails.append("LSF addresses")
         nums = [int(line.split()[-1]) for line in out.splitlines() if line.startswith("stream frame")]
+        summary = run(["decode", p("stream.dibits"), "--voice-summary"])
+        if "lsf=1 plain=0 frames=3 eligible=3 varied=0 continuity=1 eot=1" not in summary:
+            fails.append("voice summary: " + summary.strip())
         if nums != [0, 1, 2]:
             fails.append("stream frame numbers %r" % nums)
+
+        # Synthetic payloads exercise positive voice detection, missing frame and missing EOT.
+        run(["gen", p("voice.dibits"), "--stream", "--test-voice", "--frames", "4"])
+        vout = run(["decode", p("voice.dibits"), "--voice-summary"])
+        if vout.strip() != "m17-voice/1 lsf=1 plain=1 frames=4 eligible=4 varied=3 continuity=1 eot=1":
+            fails.append("varied voice summary: " + vout.strip())
+        voice = open(p("voice.dibits"), "rb").read()
+        with open(p("gap.dibits"), "wb") as f:
+            f.write(voice[:144] + voice[192:])
+        gap = run(["decode", p("gap.dibits"), "--voice-summary"])
+        if "continuity=0 eot=1" not in gap:
+            fails.append("voice gap: " + gap.strip())
+        with open(p("voice-noeot.dibits"), "wb") as f:
+            f.write(voice[:-48])
+        if "eot=0" not in run(["decode", p("voice-noeot.dibits"), "--voice-summary"]):
+            fails.append("voice missing EOT")
 
         run(["gen", p("bert.dibits"), "--bert", "--frames", "2"])
         if open(p("bert.dibits"), "rb").read(1)[0] != 0xDD:
@@ -207,7 +226,7 @@ def cmd_gen(a):
 
 
 def cmd_decode(a):
-    print(run(["decode", a.input]).rstrip())
+    print(run(["decode", a.input] + (["--voice-summary"] if a.voice_summary else [])).rstrip())
 
 
 def cmd_decode_message(a):
@@ -253,6 +272,7 @@ def main(argv=None):
 
     s = sub.add_parser("decode")
     s.add_argument("input")
+    s.add_argument("--voice-summary", action="store_true")
     s.set_defaults(fn=cmd_decode)
 
     s = sub.add_parser("decode-message")

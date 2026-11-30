@@ -194,6 +194,49 @@ The HR_C7000 copies its FM receive audio to the CPU (`modem-hrc7000.md` 8.5). AP
 | An FM signal on 144.390 with the squelch open | heard on the speaker, through the C7000's FM playback | AUDIO_CONTROL bit 6, the codec line out |
 | A packet sent at level 50, recorded by the SDR bench (`aprs.md` 13) | decodes with a valid FCS, about 3 kHz peak deviation, mark about 4 dB under space (`hardware-dm32.md` 9.1) | no tones: AUDIO_CONTROL bit 7 during the transmission, Timer 4 (vector 36) not firing. Voice on the tones or the deviation far off: GPIO 0x2E not 0 while the tones play. Deviation: `amp_per_level` in `radio_dm32.c` |
 
+## M17 voice
+
+Build the selected two-way voice profile.
+
+```sh
+make BOARD=dm32 CONFIG_M17_VOICE=y CONFIG_M17_STATIC_CODEC=y CONFIG_DMR_TRUNK=n
+```
+
+This profile retains conventional DMR, P25, NXDN, and M17 packets. The static codec switch links the
+microphone encoder and reserves its workspace. On-air speech in both directions is recorded below (2026-11-30).
+
+The first M9 receive check on November 28, 2026 used a Pi-Star MMDVM hotspot connected to reflector module T.
+The display showed the expected callsign, but speech from the reflector app broke up badly and failed
+intelligibility. The firmware revision was unconfirmed. Repeat app-to-radio playback with a known continuous
+phrase and record the new build revision, receive counters and speech result.
+
+On the approved setup, use a compatible source playing known plain M17 speech. Match the VFO's CAN if CAN
+squelch is on. Verify that the receive counters advance, the radio returns to idle, and the speech is
+intelligible. For transmit, speak a known phrase and check intelligibility on a compatible receiver.
+[Opt-in voice HIL tests](../spec/m17.md#11-tests)
+
+### Acceptance record, 2026-11-30 (M11)
+
+Owner's on-air tests of the build at `9015c5d5`, through a Pi-Star hotspot (ECHO) and on simplex. This supersedes
+the 2026-11-28 receive failure above.
+
+| Check | Result |
+|---|---|
+| M17 voice receive | works, both through the hotspot and on simplex |
+| M17 voice transmit | works. SDR eye 0.83, BER 0, decoded level about -25 dBFS RMS at Mic gain step 5 |
+| Mic gain | step 5 recommended for M17 and DMR: above 5 the limiter takes the extra gain, so a louder step only adds distortion |
+| Own-tail mute | for 1 s after unkey an M17 stream with our own callsign is muted, so a hotspot's rebroadcast of our over is not played. An ECHO reply and other stations still play |
+| DMR transmit | each burst starts as the stock firmware does (LNA held off, PA keyed in one step, the stock FD6818 words, modem DAC control as stock). SDR eye 0.58-0.64, BER at most 0.18 %, embedded LC decodes. Stock is about 0.92, so a gap remains |
+
+Known limits, both under investigation:
+
+- Received M17 speech sounds a little robotic, less clear than DMR on the same radio.
+- Occasional short dropouts: frames are discarded as an old call.
+
+Practical notes: the programming cable kills the microphone, and the debug link runs over it. Polling the debug
+link during a call blocks PTT, so read counters after the call. `view` keeps the M17 receive counters after the
+call (`m17v.rx_*`, `m17v.last_*`, `rx_own`, `spk_reprimes`).
+
 ## NXDN Scrambler interoperability
 
 Manual on-air testing with build `21bf5df8` (firmware source matching `c11d6e83`) confirmed scrambled NXDN voice

@@ -4,6 +4,7 @@
 #if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include "FreeRTOS.h"
 #include "task.h"
 #include "mbe/c2fx_port.h"
@@ -16,6 +17,14 @@ volatile uint32_t m17_bench_loop_sink;
 static const uint8_t frame[C2FX_BITS_BYTES] = { 0xc8, 0xa0, 0x61, 0x72, 0x94, 0xac, 0xe7, 0x19 };
 
 enum { PLAIN_DECODES = 50, PROFILE_DECODES = 10, PROBE_TRIES = 100 };
+
+// The whole run is about 110 codec calls: back to back on the audio task it can outlast the hang check, which needs
+// the idle task (review 111 finding 3). A tick's sleep between calls lets the UI and idle tasks run; it is outside every
+// timed region
+static void bench_yield(void)
+{
+	vTaskDelay(1);
+}
 
 static uint32_t pcm_crc32(const int16_t pcm[C2FX_FRAME_LEN])
 {
@@ -73,7 +82,7 @@ static void store_hook_means(m17_bench_result_t *result)
 	result->irfft_calls = c2fx_port_calls[C2FX_HOOK_IRFFT] / PROFILE_DECODES;
 }
 
-bool m17_bench_run(c2fx_dec_t *dec, c2fx_scratch_t *scratch, int16_t pcm[C2FX_FRAME_LEN],
+bool m17_bench_run(c2fx_dec_t *dec, void *encoder, c2fx_scratch_t *scratch, int16_t pcm[C2FX_FRAME_LEN],
 		   m17_bench_result_t *result)
 {
 	*result = (m17_bench_result_t){ 0 };
@@ -96,6 +105,7 @@ bool m17_bench_run(c2fx_dec_t *dec, c2fx_scratch_t *scratch, int16_t pcm[C2FX_FR
 			result->dec_cycles = cycles;
 		if (i == 0)
 			result->dec_crc = pcm_crc32(pcm);
+		bench_yield();
 	}
 	m17_bench_count_hal_reads = false;
 	result->dec_mean = (uint32_t)(dec_sum / PLAIN_DECODES);
@@ -110,13 +120,16 @@ bool m17_bench_run(c2fx_dec_t *dec, c2fx_scratch_t *scratch, int16_t pcm[C2FX_FR
 
 		c2fx_decode(dec, frame, pcm, scratch);
 		prof_sum += hal_cycles() - start;
+		bench_yield();
 	}
 	c2fx_port_profile = false;
 
 	result->prof_total = (uint32_t)(prof_sum / PROFILE_DECODES);
 	store_hook_means(result);
 
+	bench_yield();
 	result->loop_cycles = measure_loop_cycles();
+	bench_yield();
 
 	// Reset the decoder history before each probe to match the first plain decode.
 	c2fx_dec_init(dec);
@@ -126,6 +139,7 @@ bool m17_bench_run(c2fx_dec_t *dec, c2fx_scratch_t *scratch, int16_t pcm[C2FX_FR
 	uint32_t cycles = hal_cycles() - start;
 	xTaskResumeAll();
 	result->dec_nosched = cycles;
+	bench_yield();
 
 	// Mask interrupts for one decode only to bound latency and stay within the audio hang check.
 	c2fx_dec_init(dec);
@@ -135,7 +149,46 @@ bool m17_bench_run(c2fx_dec_t *dec, c2fx_scratch_t *scratch, int16_t pcm[C2FX_FR
 	cycles = hal_cycles() - start;
 	taskEXIT_CRITICAL();
 	result->dec_masked = cycles;
+	bench_yield();
 
+#ifndef C2FX_NO_ENCODER
+	if (encoder != NULL) {
+		c2fx_enc_t *enc = encoder;
+		uint8_t bits[C2FX_BITS_BYTES];
+		uint64_t enc_sum = 0;
+
+		memset(pcm, 0, C2FX_FRAME_LEN * sizeof(*pcm));
+		c2fx_enc_init(enc);
+		c2fx_encode(enc, pcm, bits, scratch);
+		for (unsigned j = 0; j < 4; j++) {
+			result->enc_frame_hi = (result->enc_frame_hi << 8) | bits[j];
+			result->enc_frame_lo = (result->enc_frame_lo << 8) | bits[j + 4];
+		}
+		// A repeatable triangular waveform exercises the pitch and voicing search.
+		for (unsigned i = 0; i < C2FX_FRAME_LEN; i++) {
+			int32_t phase = (int32_t)(i % 40u);
+			pcm[i] = (int16_t)((phase < 20 ? phase : 40 - phase) * 1000 - 10000);
+		}
+		c2fx_enc_init(enc);
+		for (unsigned i = 0; i < PLAIN_DECODES; i++) {
+			// The encode alone: the scheduler held, so the modem task (the audio task's priority) does not run
+			// inside the figure. Interrupts still do
+			vTaskSuspendAll();
+			uint32_t enc_start = hal_cycles();
+			c2fx_encode(enc, pcm, bits, scratch);
+			uint32_t enc_cycles = hal_cycles() - enc_start;
+			xTaskResumeAll();
+			bench_yield();
+			enc_sum += enc_cycles;
+			if (enc_cycles > result->enc_cycles)
+				result->enc_cycles = enc_cycles;
+		}
+		result->enc_mean = (uint32_t)(enc_sum / PLAIN_DECODES);
+		memset(pcm, 0, C2FX_FRAME_LEN * sizeof(*pcm));
+	}
+#else
+	(void)encoder;
+#endif
 	result->audio_free = (uint32_t)uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
 	return true;
 }

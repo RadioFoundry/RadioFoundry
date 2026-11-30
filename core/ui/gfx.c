@@ -960,6 +960,15 @@ static uint32_t hash_row(int y)
 	return h;
 }
 
+static uint32_t (*flush_now)(void);
+static void (*flush_rest)(void);
+
+void gfx_flush_arm(uint32_t (*now_ms)(void), void (*rest)(void))
+{
+	flush_now = now_ms;
+	flush_rest = rest;
+}
+
 static void send(int y0, int y1)
 {
 #if GFX_INDEXED
@@ -969,6 +978,25 @@ static void send(int y0, int y1)
 	}
 #endif
 	display->flush(fb_words, (uint16_t)y0, (uint16_t)y1);
+}
+
+// One dirty run, in pieces of GFX_FLUSH_ROWS. send() is one panel call: the board takes its bus lock for that span
+// and lets it go before send returns, so a rest here is not inside the lock. Once this flush has run
+// GFX_FLUSH_BUSY_MS the armed rest sleeps a tick before the next piece. Nothing sleeps before the first piece, after
+// the last, or while the flush has run for less than that.
+static bool send_chunks(int y0, int y1, uint32_t t0, bool sent)
+{
+	for (int y = y0; y < y1; ) {
+		int yb = y + GFX_FLUSH_ROWS;
+		if (yb > y1)
+			yb = y1;
+		if (sent && flush_now != NULL && flush_rest != NULL && flush_now() - t0 >= GFX_FLUSH_BUSY_MS)
+			flush_rest();
+		send(y, yb);
+		sent = true;
+		y = yb;
+	}
+	return sent;
 }
 
 void gfx_flush(void)
@@ -996,6 +1024,8 @@ void gfx_flush(void)
 #endif
 	}
 	int band = -1;
+	uint32_t t0 = flush_now != NULL ? flush_now() : 0;
+	bool sent = false;
 	for (int y = 0; y < height; y++) {
 		uint32_t h = hash_row(y);
 		bool changed = all_dirty || h != row_hash[y];
@@ -1007,12 +1037,12 @@ void gfx_flush(void)
 		if (changed && band < 0)
 			band = y;
 		if (!changed && band >= 0) {
-			send(band, y);
+			sent = send_chunks(band, y, t0, sent);
 			band = -1;
 		}
 	}
 	if (band >= 0)
-		send(band, height);
+		send_chunks(band, height, t0, sent);
 	all_dirty = false;
 	frames_done = frames_begun;
 }
