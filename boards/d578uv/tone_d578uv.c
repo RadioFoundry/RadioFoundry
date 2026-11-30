@@ -16,7 +16,7 @@
 #include "mcu_io.h"
 
 #if CONFIG_DTMF || CONFIG_APRS || CONFIG_AIR
-#include "tone_synth.h"
+#include "audio/tone_synth/tone_synth.h"
 #if CONFIG_APRS
 #include "aprs/afsk.h"
 #endif

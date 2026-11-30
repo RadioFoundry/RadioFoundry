@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "tone_synth.h"
+#include "audio/tone_synth/tone_synth.h"
 #include "aprs/afsk.h"
 
 static int failures;

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// AT-D578UV: the samples tone_d578uv.c writes to PB9's PWM, one per sample interrupt.
-// Pure, so the host tests run them through the core's AFSK demodulator; no division per sample, as the
-// interrupt runs at about 26 kHz. Phases are 16 bits, the sine a quarter table of 0..255.
-#ifndef D578UV_TONE_SYNTH_H
-#define D578UV_TONE_SYNTH_H
+// Tones made one sample at a time in a board's sample interrupt (a PWM duty or a DAC code): DTMF's sines and APRS's
+// AFSK. Pure, so the host tests run them through the core's AFSK demodulator; no division per sample, as the
+// interrupt runs at 24 kHz or more. Phases are 16 bits, the sine a quarter table of 0..255. A sample is 0..255
+// around 128, the scale of an 8-bit PWM; a board with a wider output scales it.
+#ifndef TONE_SYNTH_H
+#define TONE_SYNTH_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -41,7 +42,7 @@ typedef struct {
 	uint16_t nbits, bit;
 	uint32_t clocks, symbol_clocks, sample_clocks;
 	uint16_t phase, step, step_mark, step_space;
-	uint8_t amp;		// peak, in duty counts (at most 127)
+	uint8_t amp;		// peak, in sample counts (at most 127)
 } afsk_tx_t;
 
 static inline void afsk_tx_init(afsk_tx_t *t, const uint8_t *tones, uint16_t nbits, uint16_t baud, uint16_t mark_hz,
@@ -60,7 +61,7 @@ static inline void afsk_tx_init(afsk_tx_t *t, const uint8_t *tones, uint16_t nbi
 	t->amp = amp > 127u ? 127u : amp;
 }
 
-// The next PWM duty (0..255, 128 the center), or -1 once every symbol is out
+// The next sample (0..255, 128 the center), or -1 once every symbol is out
 static inline int32_t afsk_tx_next(afsk_tx_t *t)
 {
 	if (t->bit >= t->nbits) {
