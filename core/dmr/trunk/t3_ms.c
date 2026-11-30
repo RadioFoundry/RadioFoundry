@@ -48,10 +48,12 @@ const char *t3_reg_name(t3_reg_t r)
 	return "?";
 }
 
-// May the radio transmit at all? Access code behind this folds away when the build leaves it out
+// May the radio transmit at all? Access code behind this folds away when the build leaves it out. Not while the last
+// PDU taken failed its CRC (T3_OPT_ACCEPT_BAD_CRC): what it said may be wrong, and a site whose PDUs all fail the check
+// is one the radio can only listen to
 static bool may_send(const t3_ms_t *ms)
 {
-	return CONFIG_DMR_TRUNK_TX && !(ms->cfg->opts & T3_OPT_LISTEN_ONLY);
+	return CONFIG_DMR_TRUNK_TX && !(ms->cfg->opts & T3_OPT_LISTEN_ONLY) && !ms->unverified;
 }
 
 static uint32_t my_id(const t3_ms_t *ms)
@@ -217,8 +219,11 @@ static void hunt_next(t3_ms_t *ms, uint32_t now)
 		t3_chan_t c;
 		uint8_t i = ms->hunt_idx;
 		ms->hunt_idx = (uint8_t)((ms->hunt_idx + 1u) % n);
-		if (ms->hunt_idx == 0) {
-			ms->hunt_strict = false;	// a whole pass found nothing better: take any TSCC again
+		if (ms->hunt_idx == 0 && ms->hunt_strict) {
+			// A whole pass found nothing better: take any TSCC again, and hold on it. Set only here: a later pass
+			// that hears nothing (a fade at the edge of coverage) keeps the hold due
+			ms->weak_failed = true;
+			ms->hunt_strict = false;
 		}
 		if (hunt_candidate(ms, i, &c)) {
 			tune(ms, now, &c, 0, false);
@@ -271,6 +276,8 @@ static void enter_hunt(t3_ms_t *ms, uint32_t now, bool retry)
 	ms->csc_valid = false;
 	ms->retry_tscc = retry && ms->tscc.rx_hz != 0;
 	ms->hunt_strict = false;
+	ms->weak_failed = false;
+	ms->weak_hold_until = 0;	// the hold was on the TSCC left (lost, or let go once the hold was over); the backoff stays
 	ms->vote.on = false;
 	ms->st.hunts++;
 	hunt_next(ms, now);
@@ -611,8 +618,12 @@ static void set_reg(t3_ms_t *ms, bool reg)
 	uint16_t area = reg_area(ms, ms->syscode);
 	if (!reg) {
 		ms->reg = T3_REG_NOT_NEEDED;
-	} else if (!may_send(ms)) {	// listen-only, or a build without access
-		ms->reg = T3_REG_LISTEN;
+	} else if (!may_send(ms)) {	// listen-only, a build without access, or an unverified PDU
+		// A registration in force outlives an unverified Aloha: may_send keeps the radio quiet meanwhile, and the next
+		// good PDU must not register it again
+		if (!ms->unverified || ms->reg != T3_REG_OK || ms->reg_area != area) {
+			ms->reg = T3_REG_LISTEN;
+		}
 	} else if (area_denied(ms, area)) {
 		ms->reg = T3_REG_DENIED;
 	} else if (ms->reg != T3_REG_OK || ms->reg_area != area) {
@@ -1682,6 +1693,25 @@ static void heard_other(t3_ms_t *ms, uint32_t now, uint16_t code)
 	}
 }
 
+// A CSBK with a manufacturer's FID and a good CRC heard while hunting: several in a row with one FID name a trunking
+// system of another kind (t3_ms_other_fid). An ETSI TSCC may send such CSBKs too: it is confirmed by its Aloha first
+static void heard_fid(t3_ms_t *ms, uint32_t now, uint8_t fid)
+{
+	if (ms->state != T3_HUNT) {
+		return;
+	}
+	if (fid != ms->other_fid || ms->other_fid_ms == 0 || since(now, ms->other_fid_ms, T3_OTHER_MS)) {
+		ms->other_fid = fid;
+		ms->other_fid_n = 0;
+	}
+	if (ms->other_fid_n < T3_OTHER_FID_N) {
+		ms->other_fid_n++;
+	}
+	ms->other_fid_ms = now != 0 ? now : 1u;
+}
+
+static bool weak(const t3_ms_t *ms, int16_t dbm);
+
 static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t3_aloha_t *a)
 {
 	if (ms->state == T3_HUNT && ms->hunt_strict && ms->cfg->leave_dbm != 0 && ms->level_dbm != 0 &&
@@ -1691,10 +1721,25 @@ static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 		return;
 	}
 	if (ms->state == T3_HUNT) {
+		if (ms->hunt_strict || (ms->level_dbm != 0 && !weak(ms, ms->level_dbm))) {
+			// A TSCC at or above the threshold: the next weak spell may be left at once. The backoff stays: a level
+			// that only touched the threshold (one sample, at the edge of coverage) soon fails again, and only a
+			// level clearly above it (the tick) starts the hold over
+			ms->weak_hold_until = 0;
+		} else if (ms->weak_failed) {
+			// Back on a TSCC no stronger than the one left: leaving again finds nothing either, and every
+			// hunt misses what the TSCC sends meanwhile (grants included). Hold, longer after each such pass
+			ms->weak_hold_ms = ms->weak_hold_ms == 0 ? T3_WEAK_HOLD_MS :
+					   ms->weak_hold_ms >= T3_WEAK_HOLD_MAX_MS / 2u ? T3_WEAK_HOLD_MAX_MS :
+					   ms->weak_hold_ms * 2u;
+			ms->weak_hold_until = (now + ms->weak_hold_ms) | 1u;
+		}
+		ms->weak_failed = false;
 		ms->state = T3_CAMPED;
 		ms->tscc = ms->tuned;
 		ms->tscc.cc = cc;
 		ms->other_ms = 0;
+		ms->other_fid_ms = 0;
 	}
 	if (ms->syscode != 0 && ms->syscode != a->syscode) {
 		// Another network: what was learned belongs to the old one. A site change of one network keeps it
@@ -1752,6 +1797,7 @@ static void on_move(t3_ms_t *ms, uint32_t now, const t3_move_t *m, const t3_cdef
 	ms->massreg = false;
 	ms->tscc_slots = 0;
 	ms->csc_valid = false;
+	ms->weak_hold_until = 0;	// the hold was on the TSCC left
 	ms->moves++;
 	ms->last_valid_ms = now;
 	tune(ms, now, &ms->tscc, 0, false);
@@ -1849,6 +1895,7 @@ static void vote_end(t3_ms_t *ms, uint32_t now, bool moving)
 		ms->tscc = to;
 		ms->tuned.cc = to.cc;
 		ms->confirmed = false;
+		ms->weak_hold_until = 0;	// the hold was on the TSCC left
 		ms->massreg = false;
 		ms->tscc_slots = 0;
 		ms->csc_valid = false;
@@ -1908,7 +1955,14 @@ void t3_ms_level(t3_ms_t *ms, uint32_t now, int16_t dbm)
 	    ms->asleep || !since(now, ms->woke_ms, T3_SETTLE_MS)) {
 		return;
 	}
-	ms->level_dbm = ms->level_dbm == 0 ? dbm : (int16_t)((3 * (int32_t)ms->level_dbm + dbm) / 4);
+	// Rounded to the nearest dB: truncated toward 0, a falling level would stop up to 3 dB short (above the
+	// threshold it should cross)
+	int32_t sum = 3 * (int32_t)ms->level_dbm + dbm;
+	int16_t avg = ms->level_dbm == 0 ? dbm : (int16_t)((sum >= 0 ? sum + 2 : sum - 2) / 4);
+	if (avg == ms->level_dbm && dbm != avg) {
+		avg = (int16_t)(avg + (dbm < avg ? -1 : 1));	// rounded alone, a steady level stops 1 dB short
+	}
+	ms->level_dbm = avg;
 }
 
 // A complete PDU heard on the TSCC we are hunting or camped on. cdef: the appended block of an MBC, or NULL
@@ -2372,7 +2426,8 @@ void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, c
 	}
 	uint8_t si = (uint8_t)(slot - 1u);
 	t3_csbk_t p;
-	if (dt == T3_DT_MBC_CONT) {
+	bool cont = dt == T3_DT_MBC_CONT;
+	if (cont) {
 		bool have = ms->mbc[si].open && !since(now, ms->mbc[si].ms, MBC_GAP_MS);
 		ms->mbc[si].open = false;
 		if (!have) {
@@ -2387,27 +2442,45 @@ void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, c
 			ms->mbc[si].ms = now;
 			return;
 		}
+		if (fid08) {
+			// Its last block's CRC covers both continuations: checked as a whole, never taken unverified
+			t3_cdef_t c;
+			if (!ms->mbc[si].has_intermediate || !t3_fid08_pd_cdef_parse(ms->mbc[si].intermediate, d, &c)) {
+				ms->st.crc_bad++;
+				return;
+			}
+			ms->unverified = ms->mbc[si].bad;
+			deliver(ms, now, slot, cc, &ms->mbc[si].hdr, &c);
+			return;
+		}
+	}
+	// A continuation carries the whole MBC's CRC, with no mask
+	bool good = t3_crc_ok(d, dt == T3_DT_CSBK ? T3_CRC_MASK_CSBK : cont ? 0 : T3_CRC_MASK_MBC_HDR);
+	if (!good && !((ms->cfg->opts & T3_OPT_ACCEPT_BAD_CRC) && rx_seen(&ms->seen, d, T3_CSBK_BYTES))) {
+		ms->st.crc_bad++;
+		return;
+	}
+	ms->st.crc_taken += !good;
+	// An MBC is unverified when either block failed: its header's verdict is kept per slot, as the other slot's PDUs
+	// come between header and continuation
+	ms->unverified = (cont && ms->mbc[si].bad) || !good;
+	if (cont) {
 		t3_cdef_t c;
-		bool valid = fid08 ?
-			ms->mbc[si].has_intermediate && t3_fid08_pd_cdef_parse(ms->mbc[si].intermediate, d, &c) :
-			t3_crc_ok(d, 0) && t3_cdef_parse(d, ms->mbc[si].hdr.op, &c);
-		if (!valid) {
+		if (!t3_cdef_parse(d, ms->mbc[si].hdr.op, &c)) {
 			ms->st.crc_bad++;
 			return;
 		}
 		deliver(ms, now, slot, cc, &ms->mbc[si].hdr, &c);
 		return;
 	}
-	uint16_t mask = dt == T3_DT_CSBK ? T3_CRC_MASK_CSBK : T3_CRC_MASK_MBC_HDR;
-	if (!t3_crc_ok(d, mask)) {
-		ms->st.crc_bad++;
-		return;
-	}
-	ms->st.csbk++;
+	ms->st.csbk += good;
 	bool known = t3_csbk_parse(d, &p);
 	if (ms->state == T3_FOLLOW && slot == ms->call.slot) {
-		// Any good CSBK on the call's slot keeps it alive, one with another FID included
+		// Any CSBK taken on the call's slot keeps it alive, one with another FID included
 		ms->last_act_ms = now;
+	}
+	if (p.fid != 0 && good && dt == T3_DT_CSBK) {
+		heard_fid(ms, now, p.fid);	// taken by CRC only: one repeated with a failed CRC names nothing
 	}
 	if (!known || (p.fid != 0 && dt != T3_DT_MBC_HDR)) {
 		return;
@@ -2415,6 +2488,7 @@ void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, c
 	if (dt == T3_DT_MBC_HDR) {
 		// The header of a multi-block PDU: wait for its continuation
 		ms->mbc[si].open = true;
+		ms->mbc[si].bad = !good;
 		ms->mbc[si].has_intermediate = false;
 		ms->mbc[si].hdr = p;
 		ms->mbc[si].ms = now;
@@ -2591,8 +2665,12 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			enter_hunt(ms, now, true);
 			break;
 		}
+		if (ms->weak_hold_until != 0 && !before(now, ms->weak_hold_until)) {
+			ms->weak_hold_until = 0;	// over: left set, it would read as ahead again 2^31 ms on
+		}
+		bool held = ms->weak_hold_until != 0;
 		if (!(ms->cfg->opts & T3_OPT_NO_ROAM) && weak(ms, ms->level_dbm) && ms->ax.state == T3_AX_IDLE &&
-		    hunt_count(ms) > 1) {
+		    hunt_count(ms) > 1 && !held) {
 			// Below the threshold (6.3.3.1 a) for T3_WEAK_MS, with somewhere else to look: hunt, and take only a
 			// stronger TSCC for one pass
 			if (ms->weak_since == 0) {
@@ -2606,6 +2684,12 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			}
 		} else {
 			ms->weak_since = 0;
+		}
+		if (ms->level_dbm != 0 && ms->cfg->leave_dbm != 0 &&
+		    ms->level_dbm >= ms->cfg->leave_dbm + T3_VOTE_MARGIN_DB) {
+			// Clearly above the threshold: a later weak spell (the radio moved) is left after T3_WEAK_MS again
+			ms->weak_hold_ms = 0;
+			ms->weak_hold_until = 0;
 		}
 		if (!may_send(ms)) {
 			break;
@@ -2976,6 +3060,16 @@ bool t3_ms_deregister(t3_ms_t *ms, uint32_t now)
 		finish(ms, now, T3_RES_CANCELED);
 	}
 	start_access(ms, now, T3_SVC_DEREGISTER, 0, false);
+	return true;
+}
+
+bool t3_ms_other_fid(const t3_ms_t *ms, uint32_t now, uint8_t *fid)
+{
+	if (ms->state != T3_HUNT || ms->other_fid_ms == 0 || ms->other_fid_n < T3_OTHER_FID_N ||
+	    since(now, ms->other_fid_ms, T3_OTHER_MS)) {
+		return false;
+	}
+	*fid = ms->other_fid;
 	return true;
 }
 

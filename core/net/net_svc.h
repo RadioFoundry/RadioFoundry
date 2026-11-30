@@ -67,4 +67,10 @@ void http_status_json(dl_text_t *t);
 bool http_screen_ok(void);
 #endif
 
+#if CONFIG_NET_WEBCTL
+// Zone and channel control for /ws (radio_ctl.c): the requests, and the pending steps passed on by radio_ctl_poll
+int radio_ctl_request(const char *r, uint32_t now, const radio_view_t *v);
+void radio_ctl_poll(uint32_t now);
+#endif
+
 #endif

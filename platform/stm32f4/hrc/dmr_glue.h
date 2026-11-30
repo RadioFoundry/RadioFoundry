@@ -54,6 +54,8 @@ typedef struct {
 	// stm32_hrc_baseband is the board's receive tap
 	bool air_tap;
 #endif
+	// Optional: a carrier on the channel now (hrc6000_dmr_ops_t.carrier), from the board's noise detector
+	bool (*carrier)(void);
 } stm32_hrc_dmr_board_t;
 
 typedef struct {
@@ -66,7 +68,7 @@ typedef struct {
 } stm32_hrc_dmr_stats_t;
 
 // Lines stm32_hrc_dmr_stats_line formats (at most about 26 characters each, the diagnostics page)
-#define STM32_HRC_DMR_DIAG_LINES	23
+#define STM32_HRC_DMR_DIAG_LINES	24
 
 #if CONFIG_DMR
 // Once, from the radio init, after the chip is attached: interrupt lines (left off), task

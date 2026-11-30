@@ -177,7 +177,9 @@ static void read_panel_id(void)
 	panel_id.id_read = true;
 }
 
-// ---- Backlight: TIM8 CH1 PWM on PC6 (AF3), 1800 counts a period, 40 kHz standard (backlight_md380.h) ----
+// ---- Backlight: TIM8 CH1 PWM on PC6 (AF3), 1800 counts a period, 40 kHz standard (backlight_md380.h). CH3 is the
+// speaker's second output (spkaux_md380.c), which runs on the same period: the backlight tests' slower rates slow its
+// samples too, until the rate page puts 40 kHz back ----
 
 static void bl_init(void)
 {

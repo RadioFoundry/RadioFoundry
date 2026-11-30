@@ -144,6 +144,14 @@ calls the HAL.
 Actions wait in a queue of three, oldest first. A SEND goes out before a retune queued after it; a new retune drops a
 retune not yet taken and what was queued after it.
 
+**A bad CRC.** A CSBK or MBC block whose CRC fails the standard check (TS 102 361-1 B.3.12) is dropped and counted.
+With the channel's Accept invalid CRC (`channel_t.accept_bad_crc`, [open-firmware-cps.md](open-firmware-cps.md)
+7.3.3; the radio core sets `T3_OPT_ACCEPT_BAD_CRC`) it is taken when the same 12 octets failed among the last four
+failures (`core/fec/rx_seen.h`): a system whose control channel fails the check on every PDU repeats its PDUs, and one
+damaged on the air rarely decodes the same twice. An MBC counts as failed when its header or its continuation failed.
+While the last PDU taken failed its check, the engine is listen-only (`t3_ms_t.unverified`, `may_send`): it doesn't
+register, answer, ask or send anything, and a call it follows is heard only. The next PDU that passes ends that.
+
 ### 6.1 States
 
 | State | The radio |
@@ -163,6 +171,11 @@ LCs). After a loss, the lost TSCC is tried first.
 - Either keeps the other system's code for `T3_OTHER_MS` (10 s; `t3_ms_other`; PAR 0 from a short LC, which doesn't
   carry it), until the radio camps. A system set up with the wrong model or network is heard this way, and the screen
   names what it heard (12.4).
+- CSBKs with a manufacturer's own FID (not 0) and a good CRC, `T3_OTHER_FID_N` (2) in a row with one FID and no
+  authorized Aloha: a trunking system of another kind uses the channel, one that sends no ETSI TSCC PDUs this radio
+  could camp on. The FID is kept for `T3_OTHER_MS` (`t3_ms_other_fid`, view key `t3.other_fid`), until the radio
+  camps. Only CSBKs that pass the CRC count: one taken by the accept invalid CRC rule names nothing. A TSCC that sends
+  manufacturer CSBKs between its Alohas camps first and is never named this way.
 
 **Camped.** Every valid PDU from the TSCC (CRC good, our color code; Alohas and broadcasts also with our system code)
 restarts T_Nosig. When it runs out, the engine hunts again. Short LCs don't restart it: every channel of the site
@@ -227,7 +240,7 @@ answer with valid PDUs.
 
 ### 6.2 Counters
 
-`t3_ms_t.st`: CSBKs with a good CRC, CRC failures, grants heard while camped, calls followed, grants to unmapped
+`t3_ms_t.st`: CSBKs with a good CRC, CRC failures dropped, CRC failures taken (Accept invalid CRC), grants heard while camped, calls followed, grants to unmapped
 channels (and the last such LPCN), returns, hunts, foreign Alohas and broadcasts, foreign short LCs, learned channels,
 CSBKs sent and random access tries.
 
@@ -752,6 +765,14 @@ A site sampled isn't sampled again for 30 s unless ours is weak. `T3_OPT_NO_ROAM
 the adjacent sites, and for one pass confirms only a TSCC at or above the threshold (the hunting threshold of
 6.3.2.3). After a pass it takes any. With nowhere else to look it stays.
 
+A pass that found nothing at or above the threshold ends with a hold on the next TSCC confirmed: no leaving for weakness
+for 30 s, then 60 s after the next such pass, doubling up to 5 min. A later pass that hears no TSCC at all keeps the
+hold due. A TSCC confirmed at or above the threshold ends the hold, but the next hold still doubles: a level that only
+touched the threshold soon fails again. A level above the threshold by the voting margin ends the hold and starts the
+doubling over. A move to another TSCC (a vote or C_MOVE) or a new search (the TSCC lost) ends the hold. Without the
+hold, a radio camped at the edge of its only system's coverage would hunt every 5 s and miss its grants and pages while
+away. The level average reaches a steady level to the dB, so a steady level 1 dB below the threshold counts as below.
+
 ## 8. Timers and constants
 
 | Name | Value | Standard range (Annex A) |
@@ -773,6 +794,7 @@ the adjacent sites, and for one pass confirms only a TSCC at or above the thresh
 | Vote margin | 6 dB | |
 | Sample again | 30 s | |
 | Weak before leaving | 5 s | |
+| Weak hold, after a pass found nothing better | 30 s, doubled each pass, 5 min at most | |
 
 These values are fixed, but for four the debug link may set (section 11; 0 keeps the default): T_Awake (power
 save), T_ALS, T_ALS_E and the Vote Now sample time.
@@ -941,7 +963,9 @@ Registering, Searching, Other system, Reg. refused, Calling, In call, Refused, F
 **Other system.** Searching while the hunt hears only another system's control channel (`t3_ms_other`, 6.1). Home's
 activity area names it in place of the last call: "Heard: Huge, net 0" and "site 83", with ", category A only" or
 ", category B only" when its PAR allows one category; the first line alone where the area has room for one. The user compares it with the system's model and network
-(12.1). A wrong color code shows as Searching: the radio decodes nothing on the channel.
+(12.1). A wrong color code shows as Searching: the radio decodes nothing on the channel. A system of another kind
+(`t3_ms_other_fid`, 6.1) also shows as Other system; the activity area says "Incompatible system" and "Cannot
+join". No setting fixes that system.
 
 **Reg. refused.** The system answered the registration with Reg_Refused (6.4.4.1): it doesn't accept this radio, most
 often because its ID isn't in the system's records. The radio hunts and asks again when it comes back to the same
@@ -953,6 +977,7 @@ registration is accepted. Refused is Reg_Denied: barred from the area, never ask
 | State | Shown |
 |---|---|
 | searching, another system heard | Another system heard / Check system settings |
+| searching, a system of another kind heard | Incompatible system / Pick another channel |
 | registration refused (Reg_Refused) | Registration refused / Ask to add your ID |
 | searching | No control channel |
 | not registered: registering, or the registration denied | Not registered yet |

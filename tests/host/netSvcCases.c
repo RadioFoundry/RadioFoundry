@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // netSvcTest's cases: each TCP service against the scripted peer, with fakes for the APRS engine and the radio core
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "netSvcFakes.h"
@@ -11,6 +12,7 @@
 #include "dmr/ipGateway.h"
 #include "config.h"
 #include "radio/radio.h"
+#include "codeplug/codeplug.h"
 #include "hostlink/hostlink_view.h"
 #include "ui/gfx.h"
 #include "debuglink/debuglink.h"
@@ -21,6 +23,7 @@
 #include "net/webctl.h"
 #include "aprs/aprs.h"
 #include "net/aprsis.h"
+#include "position/position.h"
 #include "net/http_assets.h"
 #include "http_assets_gen.h"	// generated here by the Makefile (gzip, as the firmware's default)
 
@@ -168,6 +171,12 @@ void gfx_read_rgb565(uint32_t off, uint8_t *out, size_t n)
 	for (size_t i = 0; i < n; i++, off++)
 		out[i] = off < sizeof fb ? ((const uint8_t *)fb)[off] : 0;
 }
+// The panel's rows at its own depth: here the frame buffer is the whole panel, as gfx's is without fb_safe_area
+void gfx_read_packed(uint32_t off, uint8_t *out, size_t n)
+{
+	for (size_t i = 0; i < n; i++, off++)
+		out[i] = off < sizeof fb ? ((const uint8_t *)fb)[off] : 0;
+}
 const char *debuglink_view_name(uint8_t s) { return s == 0 ? "core" : (s == 1 ? "net" : NULL); }
 void debuglink_view_section(uint8_t s, const radio_view_t *v, dl_text_t *t)
 {
@@ -225,7 +234,7 @@ static void test_http(void)
 
 	// The page: the asset table's bytes as they are, gzip compressed with Content-Encoding (httpAssetsTest checks the
 	// table against core/net/http_assets)
-	CHECK(http_get(&a, 51000, "GET / HTTP/1.1\r\nHost: 12.0.39.20\r\nAccept: */*\r\n\r\n") > 0);
+	CHECK(http_get(&a, 51000, "GET / HTTP/1.1\r\nHost: 12.0.39.21\r\nAccept: */*\r\n\r\n") > 0);
 	CHECK(strncmp((char *)a.rx, "HTTP/1.0 200 OK\r\n", 17) == 0 && strstr((char *)a.rx, "Content-Type: text/html"));
 	CHECK(strcmp(http_assets[0].path, "/") == 0 && http_assets[0].gzip &&
 	      strstr((char *)a.rx, "\r\nContent-Encoding: gzip\r\n"));
@@ -315,7 +324,7 @@ static void test_http(void)
 	CHECK(http_get(&a, 51134, "GET /api/view HTTP/1.1\r\nhost: radio.example.com:80\r\n\r\n") > 0 &&
 	      strstr((char *)a.rx, " 403 "));
 	CHECK(http_get(&a, 51135, "GET / HTTP/1.1\r\nHost: radio.example.com\r\n\r\n") > 0 && strstr((char *)a.rx, " 200 "));
-	CHECK(http_get(&a, 51136, "GET /status HTTP/1.1\r\nHost: 12.0.39.20:80\r\n\r\n") > 0 && strstr((char *)a.rx, " 200 "));
+	CHECK(http_get(&a, 51136, "GET /status HTTP/1.1\r\nHost: 12.0.39.21:80\r\n\r\n") > 0 && strstr((char *)a.rx, " 200 "));
 	CHECK(http_get(&a, 51137, "GET /status HTTP/1.1\r\nHost: 1.2.3\r\n\r\n") > 0 && strstr((char *)a.rx, " 403 "));
 
 	// The screen as a BMP, straight from the frame buffer
@@ -432,15 +441,39 @@ static void test_http(void)
 }
 
 // ---- fake radio core requests ----
-static int req_vfo_on, req_vfo_set, req_bw = -1, req_mode = -1;
+static int req_vfo_on, req_vfo_off, req_vfo_set, req_bw = -1, req_mode = -1;
 static uint32_t req_hz;
 static bool req_ptt;
 static int ptt_downs;
-void radio_req_vfo(bool on) { req_vfo_on += on; }
+void radio_req_vfo(bool on) { req_vfo_on += on; req_vfo_off += !on; }
 void radio_req_vfo_set(uint32_t hz) { req_vfo_set++; req_hz = hz; }
 void radio_req_ptt(bool down) { ptt_downs += down && !req_ptt; req_ptt = down; }
 void radio_req_bandwidth(radio_bw_t bw) { req_bw = bw; }
 void radio_req_mode(uint8_t mode) { req_mode = mode; }
+
+// ---- zone and channel control (radio_ctl.c) ----
+// Three zones; the control reads only their count and the codeplug's change count
+static int req_zone = -1, req_zone_pos = -1, req_zone_n, req_pos_n, req_steps, req_step_n;
+void radio_req_zone(uint16_t index) { req_zone = index; req_zone_n++; }
+void radio_req_zone_pos(uint16_t pos) { req_zone_pos = pos; req_pos_n++; }
+void radio_req_channel_step(int8_t dir) { req_steps += dir; req_step_n++; }
+static int hold_zone = -1;
+void input_switch_hold(uint16_t zone) { hold_zone = zone; }
+uint16_t codeplug_zone_count(void) { return 3; }
+static uint32_t fake_serial = 7;
+uint32_t codeplug_serial(void) { return fake_serial; }
+
+// Channel number n as the view holds it: odd ones DMR
+static void fake_channel(uint16_t number, channel_t *out)
+{
+	memset(out, 0, sizeof(*out));
+	snprintf(out->name, sizeof(out->name), "Ch%u", number);
+	out->rx_hz = 446000000u + number * 12500u;
+	out->tx_hz = out->rx_hz;
+	out->mode = (number % 2u) ? RADIO_MODE_DMR : RADIO_MODE_FM;
+	out->color_code = 1;
+	out->timeslot = 2;
+}
 
 // One command line, the answer (waits for it)
 static const char *rig(peer_t *p, const char *line)
@@ -528,8 +561,16 @@ static void test_rigctl(void)
 	CHECK(strcmp(rig(&a, "\\get_info\n"), "RadioFoundry fake\n") == 0);
 	CHECK(strcmp(rig(&a, "\\chk_vfo\n"), "0\n") == 0);
 	const char *ds = rig(&a, "\\dump_state\n");
-	CHECK(strncmp(ds, "0\n2\n2\n136000000.000000 174000000.000000 0x20 -1 -1", 49) == 0);
+	CHECK(strncmp(ds, "0\n2\n2\n136000000 174000000 0x20 -1 -1", 35) == 0);
 	CHECK(strstr(ds, "0x40000000\n0x0\n0x0\n0x0\n") != NULL);
+	{	// every band listed, and the answer ends with its last line
+		static const char tail[] = "0x0\n0x0\n0x40000000\n0x0\n0x0\n0x0\n";
+		size_t n = strlen(ds), t = sizeof(tail) - 1u;
+		CHECK(n > t && strcmp(ds + n - t, tail) == 0);
+		CHECK(strstr(ds, "65000000 108000000 0x20 -1 -1") != NULL);
+		CHECK(strstr(ds, "480000000 520000000 0x20 -1 -1") != NULL);
+		CHECK(strstr(ds, "400000000 480000000 0x20 1000 5000") != NULL);	// the second TX range too
+	}
 	CHECK(strcmp(rig(&a, "xyz\n"), "RPRT -4\n") == 0);
 
 	// A line longer than the line buffer is refused whole, never run cut short: 4.4652 GHz cut by a digit would be
@@ -738,7 +779,7 @@ static void test_fuzz(void)
 
 	// HTTP
 	static const char *const hseeds[] = {
-		"GET / HTTP/1.1\r\nHost: 12.0.39.20\r\nAccept: */*\r\n\r\n",
+		"GET / HTTP/1.1\r\nHost: 12.0.39.21\r\nAccept: */*\r\n\r\n",
 		"GET /status HTTP/1.0\r\n\r\n",
 		"GET /api/view?section=core&x=1 HTTP/1.0\r\n\r\n",
 		"HEAD /api/view?section=1 HTTP/1.0\r\nX: y\r\n\r\n",
@@ -1055,7 +1096,7 @@ static void test_webctl(void)
 	CHECK(strstr((char *)a.rx, "\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"));
 	at = (int)(strstr((char *)a.rx, "\r\n\r\n") + 4 - (char *)a.rx);
 	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x1);
-	CHECK(strcmp(m, "{\"hello\":1,\"control\":true,\"audio\":true,\"keys\":[3,7],\"ptt\":7,\"encoder\":true,"
+	CHECK(strcmp(m, "{\"hello\":1,\"proto\":1,\"caps\":[\"select\",\"step\",\"status\",\"gps\"],\"control\":true,\"audio\":true,\"keys\":[3,7],\"ptt\":7,\"encoder\":true,"
 		"\"screen\":[160,128,16,0,0,160,128]}") == 0);
 	run_for(300);
 	CHECK(ws_find(&a, &at, "\"rx_hz\":446006250", m, sizeof m));
@@ -1140,7 +1181,9 @@ static void test_webctl(void)
 	ws_text(&a, "d3");
 	ws_text(&a, "d7");
 	CHECK(inj_mask == 8u && inj_ptt);
-	at = a.rxn;
+	run_for(10);
+	peer_clear(&a);	// the screen frames so far have nearly filled the test peer's 64 KB: room for what follows
+	at = 0;
 	run_for(WEBCTL_PING_MS + 10);
 	bool pinged = false;
 	while ((op = ws_next(&a, &at, m, sizeof m, &len)) >= 0) {
@@ -1240,6 +1283,268 @@ static void test_webctl(void)
 }
 #endif
 
+// ---- zone, channel and the board GPS over /ws (webctl.c, radio_ctl.c) ----
+static position_gps_t fake_gps;
+static bool fake_gps_heard;
+bool position_gps(position_gps_t *out, uint32_t now)
+{
+	(void)now;
+	if (fake_gps_heard) {
+		*out = fake_gps;
+	}
+	return fake_gps_heard;
+}
+
+// The next text frame from the radio after *at that isn't the status (an error or a fix), "" when none came
+static const char *ws_last(peer_t *p, int *at, char *m, int max)
+{
+	int len;
+
+	m[0] = '\0';
+	while (ws_next(p, at, m, max, &len) >= 0) {
+		if (m[0] == '{' && strncmp(m, "{\"radio\":", 9) != 0) {
+			return m;
+		}
+	}
+	m[0] = '\0';
+	return m;
+}
+
+static void test_webctl_ctl(void)
+{
+	static peer_t a, far;
+	char m[1024];
+	int at, len, zn, pn, sn;
+
+	memset(&fake_view, 0, sizeof(fake_view));
+	fake_view.zone_index = 1;
+	fake_view.zone_pos = 1;
+	fake_view.zone_size = 2;
+	strcpy(fake_view.zone_name, "Caf\xe9");
+	fake_channel(101, &fake_view.ch);
+	fake_view.channel_number = 101;
+	CHECK(ws_open(&a, net_test_host_ip(), 53200, ""));
+	at = (int)(strstr((char *)a.rx, "\r\n\r\n") + 4 - (char *)a.rx);
+	run_for(300);
+	// The status says where the radio is: the zone's position and name (Latin-1 as \u00XX), the codeplug's count
+	CHECK(ws_find(&a, &at, "\"zone\":1,\"pos\":1,\"zone_name\":\"Caf\\u00e9\",\"channel_number\":101,", m, sizeof m));
+	CHECK(strstr(m, "\"codeplug\":7,"));
+
+	// Select: the current zone's position alone, another zone then a position; a channel switch leaves the choice.
+	// Only an error is answered
+	zn = req_zone_n;
+	pn = req_pos_n;
+	at = a.rxn;
+	ws_text(&a, "select?zone=1&pos=0");
+	CHECK(req_zone_n == zn && req_pos_n == pn + 1 && req_zone_pos == 0);
+	run_for(30);
+	ws_text(&a, "select?zone=2&pos=40");
+	CHECK(req_zone_n == zn + 1 && req_zone == 2 && req_pos_n == pn + 2 && req_zone_pos == 40 && hold_zone == 2);
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "") == 0);
+	run_for(30);
+	// In the VFO: back to the channel first
+	fake_view.vfo = true;
+	int off = req_vfo_off;
+	ws_text(&a, "select?zone=0");
+	CHECK(req_vfo_off == off + 1 && req_zone == 0);
+	fake_view.vfo = false;
+	run_for(30);
+
+	// Malformed: 400. Out of range, not a request; the current zone's size is the view's, another zone's position goes
+	// to the radio, which ignores one past the end
+	static const char *const bad[] = { "select?zone=3", "select?zone=1&pos=2", "select?zone=x1", "step?channel=0",
+					   "step?channel=101", "step", "selectx", "stepx", "zz" };
+	zn = req_zone_n;
+	sn = req_step_n;
+	for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		ws_text(&a, bad[i]);
+		CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"err\":400}") == 0);
+	}
+	CHECK(req_zone_n == zn && req_step_n == sn);
+	ws_text(&a, "select?zone=2&pos=79");
+	CHECK(req_zone_n == zn + 1);
+	run_for(100);
+	// Transmitting or a hotspot: 409, nothing asked of the radio
+	zn = req_zone_n;
+	fake_view.state = RS_TX;
+	ws_text(&a, "select?zone=1");
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"err\":409}") == 0);
+	ws_text(&a, "step?channel=-1");
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"err\":409}") == 0);
+	fake_view.state = RS_IDLE;
+	fake_view.hotspot = true;
+	ws_text(&a, "step?zone=1");
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"err\":409}") == 0);
+	fake_view.hotspot = false;
+	CHECK(req_zone_n == zn && req_step_n == sn);
+
+	// Steps: a knob's quick turns add up into one request; the radio core wraps a channel step at the zone's ends
+	run_for(30);
+	req_steps = 0;
+	ws_text(&a, "step?channel=1");
+	CHECK(req_step_n == sn + 1 && req_steps == 1);
+	ws_text(&a, "step?channel=-3");
+	run_for(30);
+	CHECK(req_steps == -2);
+	// Zones wrap here: from zone 1 (of 3), +1 is 2, +1 again (before the view shows 2) wraps to 0, -1 back to 2;
+	// from 0, -1 is the last
+	run_for(1100);
+	ws_text(&a, "step?zone=1");
+	run_for(30);
+	CHECK(req_zone == 2);
+	ws_text(&a, "step?zone=1");
+	run_for(30);
+	CHECK(req_zone == 0);
+	ws_text(&a, "step?zone=-1");
+	run_for(30);
+	CHECK(req_zone == 2);
+	run_for(1100);
+	fake_view.zone_index = 0;
+	ws_text(&a, "step?zone=-1");
+	run_for(30);
+	CHECK(req_zone == 2);
+	run_for(1100);
+	ws_text(&a, "step?zone=4");
+	run_for(30);
+	CHECK(req_zone == 1);
+	fake_view.zone_index = 1;
+	// A channel step from the VFO: back to the channel the VFO came from is its first step (from position 5, +1 lands
+	// on 5, +3 on 7); a second step before the view shows the channel is a plain step
+	run_for(1100);
+	fake_view.vfo = true;
+	off = req_vfo_off;
+	sn = req_step_n;
+	req_steps = 0;
+	ws_text(&a, "step?channel=1");
+	CHECK(req_vfo_off == off + 1 && req_step_n == sn);
+	run_for(30);
+	ws_text(&a, "step?channel=2");
+	CHECK(req_vfo_off == off + 1 && req_steps == 2);
+	run_for(1100);
+	ws_text(&a, "step?channel=3");
+	CHECK(req_vfo_off == off + 2 && req_steps == 4);
+	fake_view.vfo = false;
+	run_for(150);
+
+	// "status?changes": the status only when the zone or channel moves, not for the signal or the clock
+	ws_text(&a, "status?changes");
+	run_for(300);
+	at = a.rxn;
+	fake_view.rssi_dbm = -70;
+	run_for(3000);
+	CHECK(!ws_find(&a, &at, "\"rx_hz\"", m, sizeof m));
+	fake_view.zone_pos = 0;
+	run_for(300);
+	CHECK(ws_find(&a, &at, "\"pos\":0,", m, sizeof m));
+	// a quick run of changes (a knob turned fast) sends where it came to rest, not every step
+	at = a.rxn;
+	for (uint16_t i = 1; i <= 8; i++) {
+		fake_view.zone_pos = i;
+		run_for(20);
+	}
+	run_for(300);
+	int n = 0;
+	while (ws_find(&a, &at, "\"pos\":", m, sizeof m)) {
+		n++;
+	}
+	CHECK(n >= 1 && n <= 2 && strstr(m, "\"pos\":8,"));
+	// the talk target alone, the codeplug count alone, the VFO's frequency or mode (no index changes)
+	at = a.rxn;
+	fake_view.dmr.target_id = 91;
+	run_for(300);
+	CHECK(ws_find(&a, &at, "\"target\":91,", m, sizeof m));
+	fake_serial = 8;
+	run_for(300);
+	CHECK(ws_find(&a, &at, "\"codeplug\":8,", m, sizeof m));
+	fake_serial = 7;
+	fake_view.ch.rx_hz = 446100000;
+	run_for(300);
+	CHECK(ws_find(&a, &at, "\"codeplug\":7,", m, sizeof m) && strstr(m, "\"rx_hz\":446100000"));
+	fake_view.ch.mode = RADIO_MODE_FM;
+	run_for(300);
+	CHECK(ws_find(&a, &at, "\"mode\":\"fm\"", m, sizeof m));
+	fake_view.ch.mode = RADIO_MODE_DMR;
+	fake_view.dmr.target_id = 0;
+	run_for(300);
+	ws_text(&a, "status");
+	at = a.rxn;
+	run_for(1300);
+	CHECK(ws_find(&a, &at, "\"uptime_s\"", m, sizeof m));	// every change again
+	ws_text(&a, "status?all");
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"err\":400}") == 0);
+
+	// "gps": the board GPS's fix once per GPS second, unknown fields left out
+	memset(&fake_gps, 0, sizeof(fake_gps));
+	fake_gps.fix = true;
+	fake_gps.lat = 337490000;
+	fake_gps.lon = -843880000;
+	fake_gps.alt_m = 320;
+	fake_gps.speed_kmh = 4;
+	fake_gps.course = 271;
+	fake_gps.sats = 9;
+	fake_gps.hdop10 = 9;
+	fake_gps.utc_hms = 123519;
+	fake_gps_heard = true;
+	ws_text(&a, "status?changes");	// the fixes alone from here
+	run_for(300);
+	at = a.rxn;
+	run_for(1000);
+	CHECK(!ws_find(&a, &at, "\"gps\"", m, sizeof m));	// none until asked
+	ws_text(&a, "gps");
+	run_for(30);
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"gps\":1,\"lat\":33.7490000,\"lon\":-84.3880000,\"alt_m\":320,\"kmh\":4,"
+		     "\"course\":271,\"hdop\":0.9,\"sats\":9,\"utc\":123519}") == 0);
+	run_for(1500);
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "") == 0);	// the same second: not again
+	fake_gps.utc_hms++;
+	fake_gps.alt_m = POSITION_ALT_NONE;
+	fake_gps.speed_kmh = fake_gps.course = fake_gps.hdop10 = 0xFFFF;
+	fake_gps.lat = -1;
+	fake_gps.lon = -1800000000;
+	run_for(30);
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"gps\":1,\"lat\":-0.0000001,\"lon\":-180.0000000,\"sats\":9,"
+		     "\"utc\":123520}") == 0);
+	// no fix or the GPS not heard: nothing
+	fake_gps.fix = false;
+	fake_gps.utc_hms++;
+	run_for(30);
+	fake_gps.fix = true;
+	fake_gps_heard = false;
+	fake_gps.utc_hms++;
+	run_for(30);
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "") == 0);
+	fake_gps_heard = true;
+	ws_text(&a, "gps?off");
+	fake_gps.utc_hms++;
+	run_for(30);
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "") == 0);
+	// a radio without a GPS refuses it
+	fake_gps_fitted = false;
+	ws_text(&a, "gps");
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"err\":409}") == 0);
+	fake_gps_fitted = true;
+	peer_close(&a);
+	run_for(3000);
+
+	// From beyond the host: no zone, channel or position
+	CHECK(ws_open(&far, 0xC0000201u, 53201, ""));
+	at = (int)(strstr((char *)far.rx, "\r\n\r\n") + 4 - (char *)far.rx);
+	CHECK(ws_next(&far, &at, m, sizeof m, &len) == 0x1 && strstr(m, "\"control\":false"));
+	run_for(300);
+	at = far.rxn;	// past the status
+	zn = req_zone_n;
+	ws_text(&far, "select?zone=2");
+	CHECK(strcmp(ws_last(&far, &at, m, sizeof m), "{\"err\":403}") == 0 && req_zone_n == zn);
+	ws_text(&far, "gps");
+	CHECK(strcmp(ws_last(&far, &at, m, sizeof m), "{\"err\":403}") == 0);
+	fake_gps.utc_hms++;
+	run_for(300);
+	CHECK(!ws_find(&far, &at, "\"gps\"", m, sizeof m));
+	peer_close(&far);
+	run_for(3000);
+	fake_gps_heard = false;
+}
+
 void tests_run(void)
 {
 	test_kiss();
@@ -1250,4 +1555,7 @@ void tests_run(void)
 	test_rigctl();
 	test_aprsis();
 	test_fuzz();
+#if CONFIG_NET_WEBCTL
+	test_webctl_ctl();	// last: its waits move the clock the others' checks expect
+#endif
 }
