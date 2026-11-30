@@ -210,6 +210,16 @@ static void test_reboot(void)
 	rx2_dl_service();
 	CHECK(reboots == 0);
 
+	// Keying the main SoC's PA, or its DMR transmitter in split: refused, as the main SoC refuses while it transmits
+	setup();
+	pa_keyed = true;
+	CHECK(reboot_with(HAL_REBOOT_NORMAL, 0x11223344u) == 2 && out[0] == DL_ST_REFUSED && out[1] == DL_REBOOT_TX);
+	have_chip = false;
+	CHECK(reboot_with(HAL_REBOOT_NORMAL, DL_RX2_TOKEN) == 2 && out[0] == DL_ST_REFUSED && out[1] == DL_REBOOT_TX);
+	rx2_dl_service();
+	CHECK(reboots == 0);
+	pa_keyed = false;
+
 	// No chip UID: INFO_CHIP is unavailable and the restart takes the bridge's token
 	setup();
 	have_chip = false;

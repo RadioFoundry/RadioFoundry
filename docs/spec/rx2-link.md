@@ -94,7 +94,8 @@ for what it has: no display, keys, radio core or storage. The host reaches it th
   INFO_CHIP, READ_MEM, REBOOT (normal only), CRASH and CHIP_REG (its own RF chips, as A numbers
   them, and peek and poke). Anything else is `DL_ST_UNKNOWN_CMD` (1) from B.
 - REBOOT takes the chip UID's low word as its token, as on A. When B can't read its UID (INFO_CHIP answers
-  `DL_ST_UNAVAILABLE`), it takes the bridge's token `0x47445242` instead.
+  `DL_ST_UNAVAILABLE`), it takes the bridge's token `0x47445242` instead. While B keys A's PA or transmits for A
+  (2.4), REBOOT is refused (`DL_REBOOT_TX`), as A refuses while it transmits, and so are CHIP_REG writes.
 - A restart or crash test runs 50 ms after its reply has gone out.
 - B's log (`dlog`) is its own ring, read with GET_LOG. The `LOG` frames B sends at start-up go to A's log as before.
 - B's server is built in unless the board's build turns it off; without it, B answers every command

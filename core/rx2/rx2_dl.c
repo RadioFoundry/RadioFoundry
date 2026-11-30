@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // A second SoC's debug link server (rx2_dl.h, docs/spec/rx2-link.md 2.3). The replies are laid out as the main SoC's
 // (core/debuglink/debuglink.c, docs/spec/debuglink.md 3), so the host reads them with the same code. The second SoC
-// never transmits, so nothing here waits for the transmitter.
+// keys the main SoC's PA and is its DMR transmitter in split: REBOOT and CHIP_REG writes are refused while it keys
+// (the board's debuglink_transmitting).
 #include <string.h>
 #include "config.h"
 #include "board.h"
@@ -224,9 +225,11 @@ static size_t cmd_reboot(const uint8_t *req, uint16_t len, uint8_t *out)
 	if (req[0] != HAL_REBOOT_NORMAL) {
 		why = DL_REBOOT_RDP;
 	} else if (read_chip(&c)) {
-		why = dl_reboot_check(req[0], token, &c, false);
+		why = dl_reboot_check(req[0], token, &c, debuglink_transmitting());
+	} else if (token != DL_RX2_TOKEN) {
+		why = DL_REBOOT_BAD_TOKEN;
 	} else {
-		why = token == DL_RX2_TOKEN ? DL_REBOOT_OK : DL_REBOOT_BAD_TOKEN;
+		why = debuglink_transmitting() ? DL_REBOOT_TX : DL_REBOOT_OK;
 	}
 	out[0] = why == DL_REBOOT_OK ? DL_ST_OK : DL_ST_REFUSED;
 	out[1] = why;
