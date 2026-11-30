@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+"""The die temperature and the over-temperature monitor (docs/spec/radio-features.md 5.8): the board section's
+reading and calibration source, and the warning through the debug link's test hook (RADIO op 45; nothing transmits).
+The halt switches the radio off, so it is a manual step (tests/hil/features.toml)."""
+import time
+
+import pytest
+
+from rfoundry_hil import as_int, skip
+
+
+def _board(radio):
+    v = radio.view(["board"])
+    if "thermal" not in v:
+        skip("not_built", "built without CONFIG_THERMAL")
+    return v
+
+
+def _wait(radio, key, want, timeout_s):
+    v = {}
+    t_end = time.monotonic() + timeout_s
+    while time.monotonic() < t_end:
+        v = radio.view(["board"])
+        if v.get(key) == want:
+            return v
+        time.sleep(0.25)
+    raise AssertionError(f"{key} not {want} in {timeout_s} s: {v}")
+
+
+@pytest.mark.feature("thermal")
+def test_mcu_temperature(radio):
+    """A reading in the range a running radio can have, and which calibration it uses."""
+    v = radio.view(["board"])
+    if "board.mcu_temp_c10" not in v:
+        skip("no_hw", "the board has no die temperature reading (hal_power_t.temp_c10)")
+    c10 = as_int(v["board.mcu_temp_c10"])
+    assert -200 <= c10 <= 900, v           # -20 to 90 C: settled, and not already hot
+    if "board.mcu_temp_cal" in v:
+        assert v["board.mcu_temp_cal"] in ("factory", "typical"), v
+
+
+@pytest.mark.feature("thermal")
+def test_thermal_warning_by_test_hook(radio):
+    """85 C held 3 s gives the warning (level, count, banner count); the sensor back clears it under 80 C."""
+    v = _board(radio)
+    if "board.mcu_temp_c10" not in v:
+        skip("no_hw", "no sensor to read the level back down once the test value is cleared")
+    assert v["thermal"] == "ok" and v["thermal.test"] == "0", v
+    warnings, popups = as_int(v["thermal.warnings"]), as_int(v["thermal.popups"])
+    radio.link.thermal_test(870)
+    try:
+        v = _wait(radio, "thermal", "warn", 8.0)
+        assert v["thermal.test"] == "1" and as_int(v["thermal.c10"]) == 870, v
+        assert as_int(v["thermal.warnings"]) == warnings + 1 and as_int(v["thermal.popups"]) == popups + 1, v
+        assert v["thermal.off"] == "0", v
+    finally:
+        radio.link.thermal_test(None)
+    v = _wait(radio, "thermal", "ok", 5.0)
+    assert v["thermal.test"] == "0", v

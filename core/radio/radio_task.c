@@ -102,6 +102,7 @@ static bool shared_dual_on;
 static volatile uint32_t shared_serial;
 static volatile bool power_off_busy;	// radio_req_power_off until the radio core is done
 static volatile bool power_off_wanted;	// published view.power_off
+static volatile bool thermal_off_wanted;	// published view.thermal_off
 static SemaphoreHandle_t view_lock;
 static QueueHandle_t requests;
 
@@ -201,6 +202,7 @@ static void publish(void)
 #endif
 	xSemaphoreGive(view_lock);
 	power_off_wanted = sm.view.power_off;
+	thermal_off_wanted = sm.view.thermal_off;
 	if (sm.power_off_req) {
 		power_off_busy = sm.power_off_busy;
 	}
@@ -1030,6 +1032,16 @@ bool radio_power_off_busy(void)
 bool radio_power_off_wanted(void)
 {
 	return power_off_wanted;
+}
+
+bool radio_thermal_off_wanted(void)
+{
+	return thermal_off_wanted;
+}
+
+void radio_req_thermal_test(int16_t c10)
+{
+	post(RREQ_THERMAL_TEST, c10, pdMS_TO_TICKS(50));
 }
 
 uint8_t radio_backlight_pct(uint8_t brightness, uint32_t idle_ms)

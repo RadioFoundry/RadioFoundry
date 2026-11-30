@@ -10,6 +10,7 @@
 #include "radio/radio.h"
 #include "radio/scan.h"
 #include "radio/battery.h"
+#include "radio/thermal.h"
 #include "radio/morse.h"
 #include "radio/radio_cwid.h"
 #include "radio/beep.h"	// beep_seg_t
@@ -211,6 +212,7 @@ typedef enum {
 #if CONFIG_M17_PACKET
 	RREQ_M17_MSG_SEND,	// radio_task.c: arg and arg2 carry the serial, never radio_sm_request
 #endif
+	RREQ_THERMAL_TEST,	// arg: a test temperature in 0.1 C for the over-temperature monitor, INT16_MIN = the sensor
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -425,6 +427,12 @@ typedef struct {
 #endif
 	batt_t batt;
 	uint32_t batt_ms;		// last battery reading
+#if CONFIG_THERMAL
+	thermal_t thermal;		// the over-temperature monitor (thermal.h)
+	uint32_t thermal_ms;		// last reading
+	uint32_t thermal_halt_ms;	// when it halted
+	int16_t thermal_fake;		// RREQ_THERMAL_TEST's temperature, THERM_NONE = the sensor's
+#endif
 	uint32_t tx_end_ms;		// end of the last transmission (battery readings wait)
 #if CONFIG_BEEP
 	uint8_t beep_due;		// a beep asked for later (RREQ_BEEP arg2), BEEP_NONE = none

@@ -231,6 +231,7 @@ OP_VFO_SFR = 38
 OP_P25 = 42
 OP_NXDN = 43
 OP_M17 = 44
+OP_THERMAL_TEST = 45
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
 CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "m17": 4}
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
@@ -1337,6 +1338,11 @@ class DebugLink:
         """A vibration pattern on the board's motor (CONFIG_VIBRATE): message | call | emergency."""
         self.radio(OP_VIBRATE, bytes([VIBES[which] if isinstance(which, str) else which]))
 
+    def thermal_test(self, c10=None):
+        """TEST HOOK: a die temperature in 0.1 C in place of the sensor's for the over-temperature monitor (RAM only, a
+        reset clears it); None gives the sensor back. A halt it causes holds until a reset (radio-features.md 5.8)."""
+        self.radio(OP_THERMAL_TEST, b"" if c10 is None else struct.pack("<h", int(c10)))
+
     def volume(self, step):
         """The speaker volume: a step 0 (mute) .. volume.max, or "knob" to give a knob radio's knob back (a radio with
         no knob goes back to its default step). Raises DebugLinkError "unavailable" on a radio whose MCU can't set it."""
@@ -2103,6 +2109,10 @@ def cmd_radio(link, a):
         link.beep(args[0] if args else "key", num(1) if len(args) > 1 else 0)
     elif op == "vibrate":             # vibrate message|call|emergency
         link.vibrate(args[0] if args else "message")
+    elif op == "thermal-test":        # thermal-test C10|clear: the over-temperature test hook (a reset clears it)
+        if not args:
+            raise SystemExit("thermal-test C10|clear (0.1 C: 860 is 86 C)")
+        link.thermal_test(None if args[0] == "clear" else num(0))
     elif op == "copy-vfo":            # the channel's settings into the VFO, and open it
         link.vfo_copy()
     elif op == "mode":                # mode fm|dmr|p25|nxdn|m17 (the VFO's own in the VFO, else temporary)
@@ -3136,7 +3146,8 @@ def main(argv=None):
                                   "monitor", "clear", "reply-cancel", "hotspot-exit", "target", "contact", "call-back",
                                   "target-clear", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
-                                  "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "m17"])
+                                  "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "m17",
+                                  "thermal-test"])
     p.add_argument("args", nargs="*")
     p = sub.add_parser("m17", help="M17 codec bench (selected M17 channel, receive only)")
     p.add_argument("op", choices=["bench"])

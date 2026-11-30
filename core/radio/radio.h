@@ -154,6 +154,7 @@ typedef struct {
 #define RADIO_DUAL_DELAY_MAX_MS	10000u
 
 typedef enum { RADIO_BATT_OK, RADIO_BATT_LOW, RADIO_BATT_CRITICAL } radio_batt_t;	// = batt_level_t
+typedef enum { RADIO_THERM_OK, RADIO_THERM_WARN, RADIO_THERM_HALT } radio_therm_t;	// = therm_level_t
 
 // DTMF (radio-features.md 3.7)
 #define RADIO_DTMF_MIN_MS	100	// shortest tone: a quick tap still decodes
@@ -506,6 +507,13 @@ typedef struct {
 	uint16_t battery_mv;
 	uint16_t supply_mv;	// board.power->supply_mv() where the radio measures its supply (board_volts), else 0
 	bool power_off;		// the radio core asks to be switched off (critical battery, battery_off_s)
+	// Over-temperature monitor (CONFIG_THERMAL; radio-features.md 5.8)
+	uint8_t thermal;	// radio_therm_t: ok, warning, halted (holds until a reset)
+	uint8_t thermal_popups;	// counts each warning and reminder: the UI shows its banner when this moves
+	uint16_t thermal_warnings;	// times the warning level was entered since start-up
+	bool thermal_off;	// halted, the transmitter off and the audio muted: the housekeeping task switches off
+	bool thermal_test;	// the reading is the debug link's test value, not the sensor's
+	int16_t temp_c10;	// the last reading in 0.1 C, INT16_MIN = none (no sensor, or none yet)
 	int8_t volume;		// percent last passed to hal_radio_t.volume (the knob, the override or the step), -1 = none yet
 	uint8_t volume_src;	// radio_volume_src_t: where that level comes from
 	uint8_t volume_step;	// the stored step (0..RADIO_VOLUME_MAX); in force when volume_src is RVOL_SOFT
@@ -811,6 +819,11 @@ void radio_get_settings(radio_settings_t *s);
 void radio_get_sfr_settings(uint8_t *rx, uint8_t *cwid);
 // view.power_off without copying the view (the housekeeping task polls it)
 bool radio_power_off_wanted(void);
+// view.thermal_off without copying the view (the housekeeping task polls it; CONFIG_THERMAL)
+bool radio_thermal_off_wanted(void);
+// A test temperature in 0.1 C in place of the sensor's for the over-temperature monitor (the debug link's test hook),
+// INT16_MIN = the sensor again. RAM only: a reset clears it. A halt it causes holds until a reset all the same
+void radio_req_thermal_test(int16_t c10);
 // Switching off: the radio core sends what has to go out first (the ARS deregistration). radio_power_off_busy() is
 // true until that is done; the caller gives up after a few seconds (gotcha 7.4)
 void radio_req_power_off(void);

@@ -279,6 +279,9 @@
 #ifndef CONFIG_VIBRATE
 #define CONFIG_VIBRATE			1
 #endif
+#ifndef CONFIG_THERMAL
+#define CONFIG_THERMAL			1
+#endif
 #ifndef CONFIG_GPS
 #define CONFIG_GPS			1
 #endif
