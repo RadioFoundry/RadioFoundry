@@ -11,6 +11,12 @@
 #include "nxdn/nxdn_engine.h"
 #include "radio/radio_nxdn.h"
 
+// radio_m17_poll feeds m17VoiceOwnEcho the time. No test here hears our own callsign late
+uint32_t hal_millis(void)
+{
+	return 0;
+}
+
 // m17Voice.c calls the codec. This test checks placement, not samples
 void c2fx_dec_init(c2fx_dec_t *d)
 {

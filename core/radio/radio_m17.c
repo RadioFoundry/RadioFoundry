@@ -18,6 +18,7 @@
 #if CONFIG_M17_VOICE
 #include "c2fx.h"
 #include "m17/m17Voice.h"
+#include "hal_time.h"
 #include "debuglink/debuglink_m17_bench.h"
 #endif
 
@@ -1033,6 +1034,8 @@ bool radio_m17_poll(radio_m17_view_t *v)
 		memset(&n, 0, sizeof n);
 		n.flags = RADIO_M17_ON;
 #if CONFIG_M17_VOICE
+		// Our own over, repeated back by a hotspot just after we unkey, is not played (m17Voice.h)
+		m17VoiceOwnEcho(blk->tx.cfg.own, air_session_tx_state(&blk->session) != AIR_TX_IDLE, hal_millis());
 		m17VoicePoll();
 		if (blk->voice.scratch != NULL && blk->voice.state != NULL && blk->voice.queues != NULL)
 			n.flags |= RADIO_M17_VOICE_MEM;

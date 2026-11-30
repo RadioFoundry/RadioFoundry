@@ -37,6 +37,11 @@
 #define M17_VOICE_LEAD		1	// silent block after that
 #define M17_VOICE_ERR_MAX	12	// Viterbi corrections at or under this are decoded
 #define M17_VOICE_TX_QUEUE	4	// codec frames (2 stream frames)
+// After our transmission ends, a call joined late (its LSF missed: it began while we transmitted) from our own
+// callsign is our over repeated back by a hotspot or repeater and is not played (m17VoiceOwnEcho). 1 s: the late
+// join needs up to a superframe (6 frames, 240 ms) of LICH for the source, after a turnaround of a few hundred ms;
+// an ECHO reply is a new stream with its own LSF and plays whenever it comes
+#define M17_VOICE_OWN_ECHO_MS	1000u
 
 struct m17_rx;
 
@@ -55,6 +60,7 @@ typedef struct {
 	uint32_t rx_underruns;	// blocks with nothing queued during a call
 	uint32_t rx_dropped;	// codec frames not queued: the queue was full (the provider task's count)
 	uint32_t rx_discarded;	// codec frames queued and not played: an old call's, or a call ended before playback
+	uint32_t rx_own;	// codec frames not queued: our own over repeated back (the provider task's count)
 #if CONFIG_M17_STATIC_CODEC
 	uint8_t tx[M17_VOICE_TX_QUEUE][8];
 	uint32_t tx_encoded;	// encoded 20 ms blocks, including drops (m17v.tx_encoded)
@@ -65,7 +71,7 @@ typedef struct {
 
 // The receive counters, since boot
 typedef struct {
-	uint32_t frames, lost, underruns, dropped, discarded;
+	uint32_t frames, lost, underruns, dropped, discarded, own;
 	uint32_t spk_reprimes;	// the board's speaker queue ran out and was primed again (hal_audio_t.spk_reprimes)
 } m17_voice_rx_counts_t;
 
@@ -74,7 +80,7 @@ typedef struct {
 	uint32_t rx_frames;
 	uint32_t rx_lost;
 	uint32_t rx_underruns;
-	uint32_t rx_dropped, rx_discarded;
+	uint32_t rx_dropped, rx_discarded, rx_own;
 	uint32_t spk_reprimes;
 	// The latest received call's share of them (m17v.last_*), from its first block played
 	m17_voice_rx_counts_t last;
@@ -94,6 +100,10 @@ typedef struct {
 
 // Set the board's PCM audio interface once at startup
 void m17VoiceInit(const hal_audio_t *audio);
+// Radio task, every tick: our callsign as an M17 address (0: none) and whether a transmission is under way (keyed up
+// to its end). While it is and for M17_VOICE_OWN_ECHO_MS after, a call joined late whose source is own is not played,
+// as DMR's own-ID echo rule (DMR_CALL_OWN_ECHO_MS); another station, and a call heard from its LSF, play
+void m17VoiceOwnEcho(uint64_t own, bool transmitting, uint32_t now_ms);
 // Radio task, before the air session can deliver frames. A NULL or misaligned pointer leaves the path idle
 void m17VoiceBegin(void *scratch, void *state, void *queues, const struct m17_rx *rx);
 // Radio task, every tick: starts the stream once a playable frame is queued

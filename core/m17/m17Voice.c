@@ -43,6 +43,16 @@ static uint8_t rx_seq, rx_end_seq;
 // Held for a whole call. The bench's c2fx_dec_init would wipe a live decoder if it ran between blocks
 static uint8_t codec_lock;
 
+// Our own over repeated back (m17VoiceOwnEcho). The radio task sets the hold and the address; the provider task decides
+// once per call, at its first voice frame with the source known, and keeps the decision until the call ends
+enum { OWN_UNDECIDED, OWN_PLAY, OWN_MUTE };
+static bool own_hold;
+static uint32_t own_lo;
+static uint16_t own_hi;
+static bool own_tx_seen;	// radio task
+static uint32_t own_tx_ms;	// radio task: the last tick a transmission was under way
+static uint8_t own_call;	// provider task
+
 static uint8_t cb_seq;
 static bool cb_live, cb_primed, cb_speaker;
 static bool cb_speaker_unsent;
@@ -169,6 +179,42 @@ static void queue_one(uint8_t seq, bool lost, const uint8_t *bits)
 	STORE(rx_head, (uint8_t)(h + 1));
 }
 
+// The LSF's source bytes are in: from an LSF or a whole LICH superframe (CRC), or LICH chunks 1 and 2 (bytes 5-14)
+static bool src_known(const m17_rx_t *rx)
+{
+	return rx->crc_ok || (rx->have[1] && rx->have[2]);
+}
+
+// Provider task, for each voice or lost frame of the call: true to drop it. Muted, the call never opens, so the
+// speaker never comes on for it. A late call whose source is not in yet waits during the hold: its first frames go
+static bool own_echo(const m17_rx_t *rx)
+{
+	if (own_call != OWN_UNDECIDED)
+		return own_call == OWN_MUTE;
+	if (!LOAD(own_hold) || !rx->late) {
+		own_call = OWN_PLAY;
+		return false;
+	}
+	if (!src_known(rx))
+		return true;
+	const uint8_t *src = rx->lsf + M17_ADDR_BYTES;
+	uint32_t lo = (uint32_t)src[2] << 24 | (uint32_t)src[3] << 16 | (uint32_t)src[4] << 8 | src[5];
+	uint16_t hi = (uint16_t)(src[0] << 8 | src[1]);
+
+	own_call = lo == LOAD(own_lo) && hi == LOAD(own_hi) ? OWN_MUTE : OWN_PLAY;
+	return own_call == OWN_MUTE;
+}
+
+static void own_drop(int frames)
+{
+	m17_voice_queue_t *q = LOAD(qmem);
+
+	if (q == NULL)
+		return;
+	while (frames-- > 0)
+		count_add(&q->rx_own);
+}
+
 static void open_call_if_idle(void)
 {
 	uint8_t seq = LOAD(rx_seq);
@@ -182,6 +228,7 @@ static void rx_start(const struct m17_rx *rx, void *ctx)
 {
 	(void)rx;
 	(void)ctx;
+	own_call = OWN_UNDECIDED;
 	if (LOAD(qmem) == NULL)
 		return;
 	STORE(rx_seq, (uint8_t)(LOAD(rx_seq) + 1));
@@ -190,6 +237,7 @@ static void rx_start(const struct m17_rx *rx, void *ctx)
 static void rx_end(void *ctx)
 {
 	(void)ctx;
+	own_call = OWN_UNDECIDED;
 	STORE(rx_end_seq, LOAD(rx_seq));
 }
 
@@ -200,6 +248,10 @@ static void rx_lost(void *ctx)
 	(void)ctx;
 	if (LOAD(qmem) == NULL || !plain_voice(LOAD(rx_bound)))
 		return;
+	if (own_echo(LOAD(rx_bound))) {
+		own_drop(2);
+		return;
+	}
 	open_call_if_idle();
 	seq = LOAD(rx_seq);
 	queue_one(seq, true, NULL);
@@ -219,6 +271,10 @@ static void rx_voice_fec(const uint8_t *voice, uint16_t fn, int errs, void *ctx)
 		return;
 	if (signature_fn(LOAD(rx_bound), fn))
 		return;
+	if (own_echo(LOAD(rx_bound))) {
+		own_drop(2);
+		return;
+	}
 	open_call_if_idle();
 	seq = LOAD(rx_seq);
 	lost = errs > M17_VOICE_ERR_MAX;
@@ -450,6 +506,7 @@ static void rx_totals(m17_voice_rx_counts_t *out)
 	out->underruns = LOAD(rx_tot.underruns);
 	out->dropped = LOAD(rx_tot.dropped);
 	out->discarded = LOAD(rx_tot.discarded);
+	out->own = LOAD(rx_tot.own);
 	out->spk_reprimes = spk_reprimes();
 	if (q == NULL)
 		return;
@@ -458,6 +515,7 @@ static void rx_totals(m17_voice_rx_counts_t *out)
 	out->underruns += __atomic_load_n(&q->rx_underruns, __ATOMIC_RELAXED);
 	out->dropped += __atomic_load_n(&q->rx_dropped, __ATOMIC_RELAXED);
 	out->discarded += __atomic_load_n(&q->rx_discarded, __ATOMIC_RELAXED);
+	out->own += __atomic_load_n(&q->rx_own, __ATOMIC_RELAXED);
 }
 
 // Audio task, as a received call's first block is taken: m17v.last_* count from here
@@ -471,6 +529,7 @@ static void mark_last(void)
 	STORE(last_base.underruns, b.underruns);
 	STORE(last_base.dropped, b.dropped);
 	STORE(last_base.discarded, b.discarded);
+	STORE(last_base.own, b.own);
 	STORE(last_base.spk_reprimes, b.spk_reprimes);
 }
 
@@ -488,6 +547,7 @@ static void fold_rx(void)
 	STORE(rx_tot.underruns, rx_tot.underruns + q->rx_underruns);
 	STORE(rx_tot.dropped, rx_tot.dropped + q->rx_dropped);
 	STORE(rx_tot.discarded, rx_tot.discarded + q->rx_discarded);
+	STORE(rx_tot.own, rx_tot.own + q->rx_own);
 }
 
 static void rx_block(int16_t *spk)
@@ -628,6 +688,22 @@ static void stream_stop(void)
 	cb_speaker = cb_voice_spk = cb_mixing = false;
 }
 
+void m17VoiceOwnEcho(uint64_t own, bool transmitting, uint32_t now_ms)
+{
+	if (transmitting) {
+		own_tx_seen = true;
+		own_tx_ms = now_ms;
+	}
+	bool hold = own != 0 && own_tx_seen && (transmitting || now_ms - own_tx_ms < M17_VOICE_OWN_ECHO_MS);
+
+	if (!hold)
+		own_tx_seen = transmitting;	// expired: a wrapped clock can't bring it back
+	// The address before the hold: the provider reads the hold first
+	STORE(own_lo, (uint32_t)own);
+	STORE(own_hi, (uint16_t)(own >> 32));
+	STORE(own_hold, hold);
+}
+
 void m17VoiceInit(const hal_audio_t *audio)
 {
 	aud = audio;
@@ -641,6 +717,7 @@ void m17VoiceBegin(void *sc, void *st, void *qu, const struct m17_rx *rx)
 	cb_seq = 0;
 	cb_live = cb_primed = cb_speaker = cb_voice_spk = cb_mixing = false;
 	cb_lead = 0;
+	own_call = OWN_UNDECIDED;
 	STORE(cb_speaker_unsent, false);
 	if (sc == NULL || st == NULL || qu == NULL ||
 	    (((uintptr_t)sc | (uintptr_t)st | (uintptr_t)qu) & 7u) != 0) {
@@ -866,6 +943,7 @@ void m17VoiceGetCounts(m17_voice_counts_t *out)
 	out->rx_underruns = tot.underruns;
 	out->rx_dropped = tot.dropped;
 	out->rx_discarded = tot.discarded;
+	out->rx_own = tot.own;
 	out->spk_reprimes = tot.spk_reprimes;
 	// The audio task writes the base field by field as a call begins: a read across that sees a mix for one view
 	out->last.frames = tot.frames - LOAD(last_base.frames);
@@ -873,6 +951,7 @@ void m17VoiceGetCounts(m17_voice_counts_t *out)
 	out->last.underruns = tot.underruns - LOAD(last_base.underruns);
 	out->last.dropped = tot.dropped - LOAD(last_base.dropped);
 	out->last.discarded = tot.discarded - LOAD(last_base.discarded);
+	out->last.own = tot.own - LOAD(last_base.own);
 	out->last.spk_reprimes = tot.spk_reprimes - LOAD(last_base.spk_reprimes);
 	m17_voice_queue_t *q = LOAD(qmem);
 

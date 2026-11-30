@@ -61,8 +61,8 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 			(m->flags & RADIO_M17_VOICE_MEM) != 0 ? 1u : 0u, (unsigned)radio_m17_engine_bytes());
 		dl_text(t, "m17v.rx_frames=%u\nm17v.rx_lost=%u\nm17v.rx_underruns=%u\n",
 			(unsigned)vc.rx_frames, (unsigned)vc.rx_lost, (unsigned)vc.rx_underruns);
-		dl_text(t, "m17v.rx_dropped=%u\nm17v.rx_discarded=%u\nm17v.spk_reprimes=%u\n", (unsigned)vc.rx_dropped,
-			(unsigned)vc.rx_discarded, (unsigned)vc.spk_reprimes);
+		dl_text(t, "m17v.rx_dropped=%u\nm17v.rx_discarded=%u\nm17v.rx_own=%u\nm17v.spk_reprimes=%u\n",
+			(unsigned)vc.rx_dropped, (unsigned)vc.rx_discarded, (unsigned)vc.rx_own, (unsigned)vc.spk_reprimes);
 		dl_text(t, "m17v.last_frames=%u\nm17v.last_lost=%u\nm17v.last_underruns=%u\nm17v.last_dropped=%u\n"
 			"m17v.last_discarded=%u\nm17v.last_reprimes=%u\n", (unsigned)vc.last.frames, (unsigned)vc.last.lost,
 			(unsigned)vc.last.underruns, (unsigned)vc.last.dropped, (unsigned)vc.last.discarded,

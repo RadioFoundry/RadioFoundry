@@ -446,6 +446,106 @@ static void test_rx_counts_survive(void *scratch, void *state, void *queues)
 	m17VoiceEnd();
 }
 
+#define OWN_ADDR	0x0000123456789abcull
+#define OTHER_ADDR	0x00000badc0ffee01ull
+
+static void set_src(uint64_t a)
+{
+	for (int i = M17_ADDR_BYTES - 1; i >= 0; i--, a >>= 8)
+		rx.lsf[M17_ADDR_BYTES + i] = (uint8_t)a;
+}
+
+// Joined late (no LSF), the source from LICH chunks 1 and 2 when src_in
+static void late_call(uint64_t src, bool src_in)
+{
+	rx.late = true;
+	rx.crc_ok = false;
+	memset(rx.have, 0, sizeof rx.have);
+	rx.have[1] = rx.have[2] = src_in;
+	set_src(src);
+	hk->rx_start(&rx, NULL);
+}
+
+// One call's two stream frames; true when the stream started and the call played
+static bool call_plays(uint8_t a)
+{
+	feed(1, 0, a, a);
+	feed(2, 0, a, a);
+	m17VoicePoll();
+	bool on = running && !block() && spk_on && block() && spk[0] == a;
+
+	hk->rx_end(NULL);
+	drain(4);
+	m17VoicePoll();
+	return on;
+}
+
+// Our own over repeated back by a hotspot after unkey (report 126): a late-joined call from our callsign during the
+// hold-off is never played, not even once the hold-off ends; another source, a call heard from its LSF (an ECHO
+// reply), and our callsign after the hold-off play
+static void test_own_echo(void *scratch, void *state, void *queues)
+{
+	m17_voice_counts_t a, b;
+
+	begin_at(scratch, state, queues);
+	m17VoiceOwnEcho(OWN_ADDR, true, 10000);	// transmitting
+	m17VoiceOwnEcho(OWN_ADDR, false, 10020);	// unkeyed
+	m17VoiceGetCounts(&a);
+	late_call(OWN_ADDR, true);
+	feed(1, 0, 0x61, 0x62);
+	feed(2, 0, 0x63, 0x64);
+	m17VoicePoll();
+	CHECK(!running && starts == 0 && !spk_on, "our own tail started the stream");
+	m17VoiceOwnEcho(OWN_ADDR, false, 10000 + M17_VOICE_OWN_ECHO_MS + 1);	// the hold-off is over: the call is still ours
+	feed(3, 0, 0x65, 0x66);
+	m17VoicePoll();
+	CHECK(!running && !spk_on, "our own tail played once the hold-off ended");
+	hk->rx_end(NULL);
+	m17VoiceGetCounts(&b);
+	CHECK(b.rx_own == a.rx_own + 6 && b.rx_frames == a.rx_frames, "own frames %u (want 6)",
+	      (unsigned)(b.rx_own - a.rx_own));
+
+	m17VoiceOwnEcho(OWN_ADDR, true, 20000);
+	m17VoiceOwnEcho(OWN_ADDR, false, 20040);
+	late_call(OTHER_ADDR, true);
+	CHECK(call_plays(0x71), "another station right after unkey was muted");
+
+	m17VoiceOwnEcho(OWN_ADDR, true, 30000);
+	m17VoiceOwnEcho(OWN_ADDR, false, 30040);
+	set_src(OWN_ADDR);
+	rx.late = false;	// a new stream heard from its LSF: an ECHO reply
+	rx.crc_ok = true;
+	hk->rx_start(&rx, NULL);
+	starts = 0;
+	CHECK(call_plays(0x72), "an ECHO reply (our callsign, its own LSF) inside the hold-off was muted");
+
+	m17VoiceOwnEcho(OWN_ADDR, true, 40000);
+	m17VoiceOwnEcho(OWN_ADDR, false, 40040 + M17_VOICE_OWN_ECHO_MS);
+	late_call(OWN_ADDR, true);
+	starts = 0;
+	CHECK(call_plays(0x73), "our callsign after the hold-off (a parrot) was muted");
+
+	// Late, the source not in yet during the hold-off: its first frames wait, then another station's call plays
+	m17VoiceOwnEcho(OWN_ADDR, true, 50000);
+	m17VoiceOwnEcho(OWN_ADDR, false, 50040);
+	late_call(OTHER_ADDR, false);
+	m17VoiceGetCounts(&a);
+	feed(1, 0, 0x7e, 0x7e);
+	m17VoicePoll();
+	CHECK(!running && !spk_on, "a late call with no source yet was played during the hold-off");
+	rx.have[1] = rx.have[2] = true;
+	starts = 0;
+	CHECK(call_plays(0x74), "the late call did not play once its source was another station's");
+	m17VoiceGetCounts(&b);
+	CHECK(b.rx_own == a.rx_own + 2, "frames held for the source %u (want 2)", (unsigned)(b.rx_own - a.rx_own));
+
+	m17VoiceOwnEcho(0, false, 60000);
+	rx.late = rx.crc_ok = false;
+	memset(rx.have, 0, sizeof rx.have);
+	memset(rx.lsf, 0, M17_LSF_TYPE_OFFSET);
+	m17VoiceEnd();
+}
+
 static bool mixer_on;
 static bool test_mixer(int16_t *out)
 {
@@ -1053,6 +1153,7 @@ int main(void)
 	test_rx_idle_stop(scratch, state, queues);
 	test_rx_counters(scratch, state, queues);
 	test_rx_counts_survive(scratch, state, queues);
+	test_own_echo(scratch, state, queues);
 	test_transitions(scratch, state, queues);
 #if CONFIG_M17_STATIC_CODEC
 	test_tx_queue(scratch, state, queues);
