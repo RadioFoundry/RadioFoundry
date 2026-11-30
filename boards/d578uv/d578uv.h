@@ -194,7 +194,8 @@ uint32_t d578uv_bt_scan(void);		// key bits from the module, the probe while not
 void d578uv_bt_stats(hal_bt_stats_t *st);
 bool d578uv_bt_linked(void);		// a link is up (radio task)
 void d578uv_bt_off(void);		// the radio powered the module off: counted for the debug link
-void d578uv_bt_supply(bool on);		// shift register bit 0x02, the module's supply (radio_d578uv.c)
+bool d578uv_bt_supply(bool on);		// shift register bit 0x02, the module's supply, only while d578uv_bt_quiet
+bool d578uv_bt_quiet(void);		// no audio path live (radio_d578uv.c)
 int8_t d578uv_bt_detents(void);		// the hand mic's channel knob steps (input_d578uv.c encoder)
 void d578uv_bt_enable(bool on);		// the user's Bluetooth setting (hal_input_t.bt_enable)
 // The diagnostics line: the module's state (bt_at_session.h), versions, the APRS board's frames, supply restarts

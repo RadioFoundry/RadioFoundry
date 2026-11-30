@@ -545,16 +545,37 @@ void d578uv_outputs_off(void)
 	sr_set(0, 0xFFu);
 }
 
-// The Bluetooth module's supply (and the APRS add-on board's), from the input task (bt_d578uv.c). In a critical
-// section: the radio task, of higher priority, also writes the register, and a write it preempted would shift out a
-// stale image
 #if CONFIG_BT_PTT
-void d578uv_bt_supply(bool on)
+// No audio path live: not keyed or keying (bt_cut is set before transmitting is), no receive audio to the speaker.
+// The module loads the microphone line (air_tx_gain's comment): its supply or state changes only then, so a level
+// never moves under a transmission or a call, and the supply always matches bt_cut and the gain set from it
+static bool bt_quiet(void)
+{
+	bool quiet = !transmitting && !bt_cut && !main_audio;
+#if CONFIG_DUAL_WATCH
+	quiet = quiet && !(b_audio && b_open);
+#endif
+	return quiet;
+}
+
+bool d578uv_bt_quiet(void)
+{
+	return bt_quiet();
+}
+
+// The Bluetooth module's supply (and the APRS add-on board's), from the input task (bt_d578uv.c); false, not now
+// (bt_quiet): the caller asks again. In a critical section: the radio task, of higher priority, also writes the
+// register, and a write it preempted would shift out a stale image
+bool d578uv_bt_supply(bool on)
 {
 	taskENTER_CRITICAL();
-	bt_supply_off = !on;
-	sr_set(on ? SR_BOOT : 0, on ? 0 : SR_BOOT);
+	bool done = bt_quiet();
+	if (done) {
+		bt_supply_off = !on;
+		sr_set(on ? SR_BOOT : 0, on ? 0 : SR_BOOT);
+	}
 	taskEXIT_CRITICAL();
+	return done;
 }
 #endif
 
