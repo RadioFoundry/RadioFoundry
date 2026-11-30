@@ -6962,6 +6962,9 @@ static const set_item_t s_connections[] = {
 	LIST(TRN(SET_LABEL_USB_ADDRESS, "USB address"), "dispatch IP link", UI_SET_USB_FIXED_LINK, v_netlink,
 		n_netlink),
 #endif
+#if CONFIG_BT_PTT
+	TOGGLE(TRX(WORD_BLUETOOTH, "Bluetooth"), "PTT hand mic key fob", UI_SET_BLUETOOTH),
+#endif
 #if DATA_IDS	// last, so the rows above keep their places
 	ACTION(TRN(SET_ROW_DATA_SERVICES, "Data services"), "ARS registration presence server IP gateway off-net",
 		SA_DATA_SERVICES),
@@ -7570,6 +7573,8 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_POS_FORMAT:
 	case UI_SET_POS_SEND_S:
 		return board_has_gps() ? NULL : TR(SET_WHY_NO_GPS_ON_RADIO, "No GPS on this radio");
+	case UI_SET_BLUETOOTH:
+		return board_has_bt() ? NULL : TR(SET_WHY_NO_BLUETOOTH_MODULE, "No Bluetooth module found");
 	case UI_SET_POS_DMR_CALLS:
 		return CONFIG_DMR_GPS ? NULL : TR(WHY_DMR_POSITION_NOT_IN_BUILD, "DMR position: not in this build");
 	default:

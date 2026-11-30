@@ -293,6 +293,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	}
 	case UI_SET_GPS:
 		return SETTINGS_FIELD(gps) != 0;
+	case UI_SET_BLUETOOTH:
+		return SETTINGS_FIELD(bt_off) == 0;
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
 		return format <= 2 ? format : 0;
@@ -485,6 +487,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st = settings_begin();
 		st->ui_flags = (uint8_t)(value != 0 ? st->ui_flags & ~SETTINGS_UI_NO_VIBRATE :
 					 st->ui_flags | SETTINGS_UI_NO_VIBRATE);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_BLUETOOTH:
+		st = settings_begin();
+		st->bt_off = value == 0;
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_THEME:
