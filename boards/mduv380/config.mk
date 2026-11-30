@@ -12,6 +12,10 @@ CONFIG_DISPLAY_INSET_LEFT ?= 2
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
+# Left out of the default image: its flash (1.1 KB free) and RAM (108 B free) have no room for M17 contacts. Builds, and
+# the maximal image keeps it
+CONFIG_M17_CONTACTS ?= n
+BOARD_DEFAULT_OFF += M17_CONTACTS	# Off by default on this radio for lack of flash and RAM: M17 stations in the contact list and the Talk to picker built on them. M17 itself stays. Turn it on in a custom build if you need it.
 # The maximal image needs third-party LTO to fit alongside M17 text. Keep the default build's recipe.
 MAXIMAL_VARS := LTO=1 LTO_3P=1
 # The decoder fits with the existing lend, split duplex off and conventional P25 retained.
