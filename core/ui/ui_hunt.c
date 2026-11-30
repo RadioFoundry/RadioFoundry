@@ -73,12 +73,10 @@ static int bar_x(const radio_view_t *v, int16_t dbm, int w)
 static void draw_trace(const radio_view_t *v, int x, int y, int w, int h)
 {
 	gfx_rect(x, y, w, h, ui_col.line);
-	int px = (w - 2) / (int)HUNT_HIST_N > 1 ? (w - 2) / (int)HUNT_HIST_N : 1;
-	uint8_t n = ui_svc_hunt_history(hist, HUNT_HIST_N);
-	int k = n < (w - 2) / px ? n : (w - 2) / px;
+	int k = ui_svc_hunt_history(hist, HUNT_HIST_N);
 	if (k < 2)
 		return;
-	const int8_t *s = hist + (n - k);
+	const int8_t *s = hist;
 	int mn = s[0], mx = s[0];
 	for (int i = 1; i < k; i++) {
 		mn = s[i] < mn ? s[i] : mn;
@@ -95,14 +93,20 @@ static void draw_trace(const radio_view_t *v, int x, int y, int w, int h)
 		for (int xx = x + 1; xx < x + w - 1; xx += 3)
 			gfx_pixel(xx, zy, ui_col.dim);
 	}
-	int x0 = x + w - 1 - k * px, prev = -1;
+	// The full window (HUNT_HIST_N samples, 30 s) spans the inside width on any panel: sample i of k sits k - 1 - i
+	// spacings left of the right edge, so a history still filling up starts part way across, at its age. Each column
+	// holds the sample before it; the column a sample lands on steps to it
+	int span = w - 3, right = x + 1 + span, prev_x = -1, prev_y = 0;
 	for (int i = 0; i < k; i++) {
 		int yy = top + (mx - s[i]) * (ih - 1) / (mx - mn);
-		int a = prev < 0 ? yy : prev;
-		int lo = a < yy ? a : yy, hi = a < yy ? yy : a;
-		for (int j = 0; j < px; j++)
-			gfx_vline(x0 + i * px + j, lo, hi - lo + 1, ui_col.rx);
-		prev = yy;
+		int xx = right - (k - 1 - i) * span / ((int)HUNT_HIST_N - 1);
+		for (int c = prev_x < 0 ? xx : prev_x + 1; c <= xx; c++) {
+			int a = prev_x < 0 || c == xx ? yy : prev_y;
+			int lo = a < prev_y || prev_x < 0 ? a : prev_y, hi = a > prev_y || prev_x < 0 ? a : prev_y;
+			gfx_vline(c, lo, hi - lo + 1, ui_col.rx);
+		}
+		prev_x = xx;
+		prev_y = yy;
 	}
 }
 

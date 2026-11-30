@@ -413,7 +413,7 @@ channel", "The radio is busy") and OK tries again.
 |---|---|
 | Level | dBm in large type; zeroed, dB from the zero ("+6 dB"). "--" until the first reading after a retune |
 | Bar | the strength over the meter's 30 dB window (15 dB either side of the zero when zeroed), the peak a tick in the warning color, the middle marked when zeroed; the window's ends under it where there is room |
-| Trace | the last 30 s, newest at the right, scaled to the samples shown (10 dB at least), the zero dotted. Only where at least 12 px are left |
+| Trace | the last 30 s across the full width, newest at the right (a history still filling starts part way across), scaled to the samples shown (10 dB at least), the zero dotted. Only where at least 12 px are left |
 | Status | Peak and the attenuator ("Detune 10 kHz", "Att off"; the warning color while on); under them where there is room, the frequency heard ("H3 439.560" on a harmonic, in the warning color) and the sound ("Ticks", "Listen", "Silent") |
 
 The trace, then the window's ends, then the second status line give way on a small panel: the 128x64 class keeps the

@@ -3206,6 +3206,21 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "huntaudio") == 0) snprintf(got, sizeof got, "%u", view.hunt_audio);	// hunt_audio_t
 	else if (strcmp(key, "huntzero") == 0) snprintf(got, sizeof got, "%u", view.hunt_zeroed);
 	else if (strcmp(key, "huntpeak") == 0) snprintf(got, sizeof got, "%d", view.hunt_peak);
+	else if (strcmp(key, "hunttrace") == 0) {	// where the trace starts: "edge" within a tenth of the width, else x %
+		int lx = -1;
+		for (int x = 0; x < gfx_width() && lx < 0; x++)
+			for (int y = gfx_height() / 2; y < gfx_height(); y++)	// under the meter: the trace's color is the bar's
+				if (gfx_get_pixel(x, y) == ui_col.rx) {
+					lx = x;
+					break;
+				}
+		if (lx < 0)
+			snprintf(got, sizeof got, "none");
+		else if (lx < gfx_width() / 10)
+			snprintf(got, sizeof got, "edge");
+		else
+			snprintf(got, sizeof got, "%d%%", lx * 100 / gfx_width());
+	}
 #endif
 #if CONFIG_DMR_ROAMING
 	else if (strcmp(key, "roam") == 0) snprintf(got, sizeof got, "%u", view.roam.state);	// RROAM_STATE_*

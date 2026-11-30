@@ -331,6 +331,8 @@ static const flow_t flows[] = {
 	{ "6 Fox hunt: Down stops at none", "dlpos:1 ok 6 up ok up", "down down", "huntstep=0 shows=Att_off", 2, false },
 	{ "6 Fox hunt: Up stops at the last step", "dlpos:1 ok 6 up ok up up up up up up up up up up", "up",
 	  "huntstep=10 shows=Detune_10_kHz", 1, false },
+	{ "6 Fox hunt: 30 s of trace spans the width", "dlpos:1 ok 6 up ok", "huntrssi:-100,600 huntrssi:-80,600",
+	  "hunttrace=edge", 0, false },
 	{ "6 Fox hunt: OK zeroes", "dlpos:1 ok 6 up ok huntrssi:-90,80", "ok huntrssi:-84,80", "huntzero=1 shows=+6 shows=dB", 1, false },
 	{ "6 Fox hunt: OK again unzeroes", "dlpos:1 ok 6 up ok huntrssi:-90 ok", "ok", "huntzero=0 shows=dBm", 1, false },
 	{ "6 Fox hunt: 1 changes the sound", "dlpos:1 ok 6 up ok", "1", "huntaudio=2 screen=hunt shows=Listen", 1, false },
