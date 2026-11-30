@@ -22,46 +22,32 @@
 #define UHF_FROM_HZ		280000000u	// PA / LNA band split (8.5)
 #define MIC_GAIN_DB		11u		// GCR_ADCL at init (9.1)
 // DMR bursts on the shared RF-burst task (dmr_rfburst.h), timed from the RF TX interrupt (hardware-dm32.md 8.5). The PA
-// keys up from the power cal table (radio/pa_keyup.h): a drive boost sized for the step, then the
-// step's drive. A low step's drive alone took 3-4 ms to full power; with the boost every step is up by the first
-// symbol. The boost charges the control before the PA is selected; the FD6818 goes to TX 0.3 ms before the PA: 1.2 ms
-// before the first symbol on a simplex channel (two state writes, 0.1 ms). Earlier, the receive loses the end of the
-// inbound burst before ours, and an SFR repeater the burst (at 1.8 ms it repeated about half a call). A split
-// channel's retune holds the task 1.1-1.4 ms, so it runs before the boost. The lead leaves the task's wake (up to
-// 0.42 ms) room before that
+// keys up as the stock firmware's does: the PA select and the step's drive in one step (radio/pa_keyup.h,
+// PA_KEYUP_FIXED), no boost. The FD6818 goes to TX 0.3 ms before the PA: 1.2 ms before the first symbol on a simplex
+// channel (two state writes, 0.1 ms). Earlier, the receive loses the end of the inbound burst before ours, and an SFR
+// repeater the burst (at 1.8 ms it repeated about half a call). A split channel's retune holds the task 1.1-1.4 ms, so
+// it runs first. The lead leaves the task's wake (up to 0.42 ms) room before that
 #define RF_TX_LEAD		26u		// 100 us steps (RF_CONTROL b13:8)
 #define SWITCH_AHEAD_US		300u		// the FD6818 to TX this long before the PA
 #define SWITCH_AHEAD_SIMPLEX_MAX_US 1200u	// the simplex switch's longest lead: earlier cuts the inbound burst before ours
-#define SWITCH_AHEAD_SPLIT_US	1450u		// the same with the synthesizer's move to the TX frequency, before the boost
+#define SWITCH_AHEAD_SPLIT_US	1450u		// the same with the synthesizer's move to the TX frequency, before the PA
 #define TASK_WAKE_US		420u		// the RF task's latest wake after the interrupt
 // The earliest key-up point: the split's switch still after the task's wake
 #define KEYUP_MAX_AHEAD_US	(RF_TX_LEAD * 100u + HRC_RFBURST_SYMBOL_AFTER_LEAD_US - TASK_WAKE_US - SWITCH_AHEAD_SPLIT_US)
-// The key-up constants (docs/spec/pa-keyup.md), [VHF, UHF]: converted from the constants measured with the rule's
-// earlier form (hardware-dm32.md 8.5) for VHF, and measured with tools/bench/pa_cal.py for UHF, judged by the ramp's
-// shape (every level boosts; the four lower ones within 0.5 dB of their level from the first symbol, the top one's
-// PA creeps its last 2 dB over about 2 ms whatever the drive). The knee goes with pa_us:
-// the control charges less with the PA selected, so a later PA wants a smaller knee (UHF: 1450 with the PA at the
-// boost). The VHF PA comes up about 0.15 ms after it is selected whatever the boost, so its point sets the top
-// level's rise. The dead zone is dead_pm/1000 of the low row's drive
-#define KEYUP_BOOST_US		1500u
+// The PA's point before the first symbol, [VHF, UHF] (hardware-dm32.md 8.5). The boost that brought every level up by
+// the first symbol (docs/spec/pa-keyup.md; UHF measured with tools/bench/pa_cal.py, dead zone 79.3 %, knee 500 us, slope
+// 1350 us, window 1.5 ms, settle 0.4 ms) was dropped on 2026-11-30: its drive steps inside the 1.5 ms before every
+// burst were a suspect for the frequency wobble in the burst's first 17 ms. A low step's drive alone takes 3-4 ms to
+// full power, so its first symbols go out low
 #define KEYUP_PA_US_VHF		500u
 #define KEYUP_PA_US_UHF		900u
-#define KEYUP_DRIVE_US_VHF	400u
-#define KEYUP_DRIVE_US_UHF	400u
-_Static_assert(KEYUP_BOOST_US <= KEYUP_MAX_AHEAD_US && KEYUP_PA_US_VHF <= KEYUP_BOOST_US &&
-	       KEYUP_PA_US_UHF <= KEYUP_BOOST_US && KEYUP_DRIVE_US_VHF <= KEYUP_BOOST_US &&
-	       KEYUP_DRIVE_US_UHF <= KEYUP_BOOST_US,
-	       "the key-up's points must come after the split's switch, in order (pa_keyup_valid)");
+_Static_assert(KEYUP_PA_US_VHF <= KEYUP_MAX_AHEAD_US && KEYUP_PA_US_UHF <= KEYUP_MAX_AHEAD_US,
+	       "the key-up's point must come after the split's switch (pa_keyup_valid)");
 _Static_assert(SWITCH_AHEAD_US + KEYUP_PA_US_VHF <= SWITCH_AHEAD_SIMPLEX_MAX_US &&
 	       SWITCH_AHEAD_US + KEYUP_PA_US_UHF <= SWITCH_AHEAD_SIMPLEX_MAX_US,
 	       "the simplex switch to TX must come after the inbound burst before ours");
 #if CONFIG_DMR
-static const pa_keyup_cfg_t keyup_cfg[2] = {
-	{ .dead_pm = 650, .knee_us = 520, .slope_us = 600, .window_us = KEYUP_BOOST_US,
-	  .settle_us = KEYUP_DRIVE_US_VHF, .pa_us = KEYUP_PA_US_VHF },
-	{ .dead_pm = 793, .knee_us = 500, .slope_us = 1350, .window_us = KEYUP_BOOST_US,	// measured: pa_cal.py, pa_shape.py
-	  .settle_us = KEYUP_DRIVE_US_UHF, .pa_us = KEYUP_PA_US_UHF },
-};
+static const pa_keyup_cfg_t keyup_cfg[2] = { PA_KEYUP_FIXED(KEYUP_PA_US_VHF), PA_KEYUP_FIXED(KEYUP_PA_US_UHF) };
 #endif
 // TX data advance (hrc7000_t.tx_pre_on): the chip's 0.4 ms until the inbound burst's offset against the outbound is
 // measured here. The other FD6818 board needed 1.1 ms
