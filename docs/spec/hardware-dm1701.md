@@ -79,7 +79,7 @@ AFSK, TIM7 DMR key-up points) are unchanged. What follows the clock:
 | TIM1 (backlight PWM, 9.4), TIM8 (PC8 PWM audio and probe tones) | APB2 timer clock 144 MHz: the prescaler is derived from it (`stm32_timer_psc`), so both still count at 72 MHz (PSC 1) and the probe tone at 1 MHz (PSC 143). Periods, duty tables and DMA cadence unchanged |
 | FSMC (LCD) | fields from nanosecond targets and HCLK, rounded up: address setup 4, NWE low 8, turnaround 2 HCLK (2 / 4 / 1 at 72 MHz, the same times). The FSMC's own NWE-high cycle at the end of a write is one HCLK at any clock: 6.9 ns at 144 MHz, 13.9 ns at 72 |
 | LCD posted-write settle | the spin is scaled with the profile (8 turns at 72 MHz, 16 at 144) |
-| HR_C6000 configuration port (4.2) | the bit delay is 111 ns of NOPs for the profile: 8 at 72 MHz, 16 at 144 |
+| HR_C6000 configuration port (4.2) | each phase of a bit is at least as long as at 72 MHz: the NOPs cover the fixed GPIO, loop and call cycles too (8 at 72 MHz, 46 at 144), and one more delay at each chip-select edge keeps CS setup and the CS-high gap. A bit is about 0.94 µs at 144 MHz against 0.83 µs at 72 |
 | SysTick, DWT time base, µs delays | from `SystemCoreClock`; the cycle counter wraps every 29.8 s (the tick folds it every 1 ms) |
 | Raw cycle counts (M17 bench `c2.*_cycles`, task CPU) | in CPU cycles: convert with `board.sysclk_hz`, not 72 MHz |
 
