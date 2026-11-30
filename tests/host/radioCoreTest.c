@@ -2136,7 +2136,7 @@ static void test_dmr_modem_fault(void)
 	req(RREQ_PTT, 1);
 	run(100);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_MODEM_FAULT);
-	CHECK(sim.tx_begins == 0 && hw.tx_off_calls == hw.tx_calls && !hw.led[LED_RED]);	// the TX path off again at once
+	CHECK(sim.tx_begins == 0 && hw.tx_calls == 0 && !hw.led[LED_RED]);	// refused before the transmitter keys
 	req(RREQ_PTT, 0);
 	run(20);
 	CHECK(sm.view.state == RS_IDLE);

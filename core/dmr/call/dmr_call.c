@@ -1855,11 +1855,16 @@ static bool modem_fault(void)
 {
 	dmr_modem_health_t h;
 
-	if (s.modem->health == NULL)
+	if (s.modem == NULL || s.modem->health == NULL)
 		return false;
 	memset(&h, 0, sizeof h);
 	s.modem->health(&h);
 	return h.fault;
+}
+
+bool dmr_call_modem_fault(void)
+{
+	return modem_fault();
 }
 
 static void tx_ptt_pressed(uint32_t now)

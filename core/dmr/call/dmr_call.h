@@ -387,6 +387,9 @@ typedef struct {
 bool dmr_call_data_tx(const dmr_data_source_t *src);
 // A list is being sent (or its repeater woken)
 bool dmr_call_data_busy(void);
+// The modem's driver found its chip not answering and is restarting it: a transmission now would be refused
+// (DMR_TX_ERR_MODEM_FAULT). Asked before the transmitter keys, so the refusal names the modem
+bool dmr_call_modem_fault(void);
 
 // The RX tap (a trunked system, CONFIG_DMR_TRUNK): every burst heard, either slot, after the color code filter and
 // before the slot filter, never while we transmit, from dmr_call_poll(). True takes the burst: the stack doesn't look at
