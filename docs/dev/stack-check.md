@@ -113,7 +113,7 @@ stack check <b>: every task fits, the least free: prvIdleTask 176 bytes
 * The sources are read as written, without the preprocessor: a file the build compiles out under a whole-file `#if`
   still counts its stores. A store into a field of a type the tool can't find counts for that field name in every
   struct, and only the headers a source's dependency file lists are read. So such a file includes its own header
-  before the guard (the header guards its own contents), as `core/m17/m17Voice.c` does: on the DM-1701 its counter
+  before the guard (the header guards its own contents), as `core/m17/m17Voice.c` does: on one board its counter
   stores into `lost` once made `dmr_call`'s `sink->lost` reach the hotspot's `up_lost`, 72 bytes too deep for the
   start task.
 * The disassembly walk adds every stack adjustment of a function, so a library function with several exit paths
