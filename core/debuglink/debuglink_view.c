@@ -37,6 +37,7 @@
 #endif
 #if CONFIG_HOTSPOT
 #include "hotspot/hotspot.h"
+#include "hotspot/mmdvm.h"
 #if CONFIG_SFR
 #include "hotspot/hotspotSfr.h"
 #endif
@@ -246,11 +247,11 @@ static void hotspot_section(dl_text_t *t)
 	static const char *const modes[] = { "idle", "hotspot", "cps", "tnc" };
 	hostlink_mode_t m = hostlink_mode();
 
-	static const char *const leaves[] = { "none", "user", "closed", "gone" };
+	static const char *const leaves[] = { "none", "user", "closed", "gone", "idle" };
 	hostlink_leave_t l = hostlink_last_leave();
 
 	dl_text(t, "hostlink=%s\n", (unsigned)m < 4 ? modes[m] : "?");
-	dl_text(t, "hostlink.left=%s\n", (unsigned)l < 4 ? leaves[l] : "?");
+	dl_text(t, "hostlink.left=%s\n", (unsigned)l < 5 ? leaves[l] : "?");
 	dl_text(t, "hostlink.noise=%lu\n", (unsigned long)hostlink_hotspot_noise());
 	dl_text(t, "usb.network=%u\nusb.net_up=%u\n", hostlink_network_mode(),
 		(board.netif != NULL) && board.netif->up());
@@ -293,7 +294,8 @@ static void hotspot_section(dl_text_t *t)
 
 	hotspot_get_view(&h);
 	hotspot_get_stats(&s);
-	dl_text(t, "hs.running=%u\nhs.transmitting=%u\nhs.receiving=%u\n", h.running, h.transmitting, h.receiving);
+	dl_text(t, "hs.running=%u\nhs.transmitting=%u\nhs.receiving=%u\nhs.polls=%u\n", h.running, h.transmitting,
+		h.receiving, mmdvm_status_polls());
 	dl_text(t, "hs.rx_hz=%u\nhs.tx_hz=%u\nhs.cc=%u\n", (unsigned)h.rx_hz, (unsigned)h.tx_hz, h.cc);
 	dl_text(t, "hs.src=%u\nhs.dst=%u\nhs.group=%u\nhs.from_net=%u\n", (unsigned)h.src, (unsigned)h.dst, h.group,
 		h.from_net);

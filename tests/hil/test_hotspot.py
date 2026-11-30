@@ -42,7 +42,7 @@ def test_hotspot_version_status(radio):
             assert space > 0, "the hotspot never took the modem (GET_STATUS slot 2 space stayed 0)"
         finally:
             link.s.close()
-    # In hotspot mode now (until the port closes or the user stops it): the debug link still answers
+    # In hotspot mode now (until 20 s without MMDVM frames): the debug link still answers
     v = radio.wait_for(lambda x: x.get("hostlink") == "hotspot" and x.get("hs.running") == "1", 3,
                        sections=("hotspot",), what="hotspot mode with the hotspot running")
     assert int(v["hs.starts"]) == starts0 + 1, v

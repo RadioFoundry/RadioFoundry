@@ -85,6 +85,7 @@ static const mmdvm_ext_t *sfr_ext(void)
 #define EXT	ext
 #endif
 static uint32_t last_frame_ms;
+static uint8_t status_polls;	// GET_STATUS frames this session, saturating (hostlink.h, quiet hosts)
 static bool trial;		// mmdvm_trial_begin: no modem until a second host-like frame
 static bool trial_heard;	// the trial's first host-like frame came (answered, modem not taken)
 static uint8_t state = MMDVM_MODE_IDLE;
@@ -154,6 +155,7 @@ void mmdvm_end(void)
 #endif
 	hotspot_stop();
 	last_frame_ms = 0;
+	status_polls = 0;
 	trial = false;
 	trial_heard = false;
 	state = MMDVM_MODE_IDLE;
@@ -197,6 +199,16 @@ static bool host_like(uint8_t command, const uint8_t *p, uint8_t plen)
 	default:
 		return false;
 	}
+}
+
+uint32_t mmdvm_last_frame_ms(void)
+{
+	return last_frame_ms;
+}
+
+uint8_t mmdvm_status_polls(void)
+{
+	return status_polls;
 }
 
 static void get_version(void)
@@ -442,6 +454,7 @@ bool mmdvm_frame(const uint8_t *frame, uint16_t len, uint32_t now_ms)
 		get_version();
 		break;
 	case MMDVM_GET_STATUS:
+		status_polls += (status_polls < 255);
 		get_status();
 		break;
 	case MMDVM_SET_CONFIG:

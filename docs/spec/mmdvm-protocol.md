@@ -529,9 +529,10 @@ Columns: **Standard host** (Linux / Pi-Star / WPSD class hosts) and **bench** (o
   answer the next real frame.
 - The port may be shared with the programming protocol: the first byte 0xE0 selects MMDVM (`open-firmware-cps.md`
   section 6). Once in hotspot mode, programming commands aren't answered.
-- Never end the session for silence. A standard host polls GET_STATUS every 250 ms, but BlueDV and DroidStar send
-  nothing between calls, so a quiet host can't be told from one that quit. End it when DTR drops after being set, when
-  the port goes away, or when the user stops it.
+- The session ends after a time without a frame. A standard host polls GET_STATUS every 250 ms from its start, so 20 s
+  of nothing means it is gone. Some hosts (BlueDV, DroidStar) send nothing between calls. A host with fewer than 8
+  polls in the first 10 s of the session is a quiet host, and its limit is 30 minutes. This is decided once per
+  session: polls during a later call don't change it.
 
 ### 5.2 UART
 

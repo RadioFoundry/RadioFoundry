@@ -95,7 +95,7 @@ static bool net_was_on;			// the last pass ran the network personality
 static mmdvm_framer_t framer;
 static char description[64];
 static hostlink_session_t session;
-static uint32_t entered_ms;		// when hotspot mode began (the trial's time limit)
+static uint32_t entered_ms;		// when hotspot mode began (idle time before the first whole frame)
 static uint32_t noise_count;		// 0xE0 starts that never opened an MMDVM session (hostlink_hotspot_noise)
 #endif
 
@@ -213,10 +213,10 @@ static void make_description(void)
 
 static void leave_hotspot(hostlink_leave_t why)
 {
-	static const char *const names[] = { "", "user", "port closed (DTR dropped)", "port gone" };
+	static const char *const names[] = { "", "user", "port closed (DTR dropped)", "port gone", "idle" };
 
 	last_leave = why;
-	dlog("hostlink: leaving hotspot mode: %s", ((unsigned)why < 4) ? names[why] : "?");
+	dlog("hostlink: leaving hotspot mode: %s", ((unsigned)why < 5) ? names[why] : "?");
 	(void)names;	// dlog() may be compiled out
 	mmdvm_end();
 	mmdvm_framer_reset(&framer);
@@ -587,10 +587,13 @@ static void hostlink_task(void *arg)
 				break;
 			}
 			mmdvm_poll(now);
-			// Never gated on DTR being set, only on it dropping, and never on silence (hostlink.h). The port can't
-			// report USB unmount or suspend apart from DTR yet (hal_stream_t has no such call), so with DTR never
-			// set the session lasts until the user stops it
-			hostlink_leave_t why = hostlink_session_check(&session, port->connected(), true, exit_now);
+			// Never gated on DTR being set, only on it dropping (hostlink.h). The port can't report USB unmount or
+			// suspend apart from DTR yet (hal_stream_t has no such call), so with DTR never set an unplugged host
+			// is noticed by the idle limit (a quiet host's is long: hostlink.h)
+			uint32_t last = (mmdvm_last_frame_ms() != 0) ? mmdvm_last_frame_ms() : entered_ms;
+
+			hostlink_leave_t why = hostlink_session_check(&session, port->connected(), true, exit_now,
+								      now - last, now - entered_ms, mmdvm_status_polls());
 
 			if ((why != HOSTLINK_STAY) && mmdvm_in_trial()) {
 				trial_failed();		// DTR dropped or hotspot turned off before a host showed: no trace either
