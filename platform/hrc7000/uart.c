@@ -25,7 +25,9 @@
 #define UART_USR	0x7Cu
 
 #define LSR_DR		0x01u
-#define LSR_ERRORS	0x1Eu	// overrun, parity, framing, break
+// The character read is bad: parity, framing, break. Not overrun (0x02): that one says an earlier character was lost
+// for want of room, and the one read with it is good (each reader's own checks find the gap)
+#define LSR_ERRORS	0x1Cu
 #define USR_TFNF	0x02u	// TX FIFO not full
 #define IER_RX		0x05u	// received data + line status
 #define IER_TX		0x82u	// PTIME + ETBEI: the TX FIFO threshold interrupt (FCR TX trigger: 4 characters)
