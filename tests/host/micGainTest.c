@@ -54,6 +54,12 @@ int main(void)
 	CHECK(radio_mic_pcm_db() == 22 && ambe_q8 == miclimit_db_q8(22));
 	radio_set_mic_gain(0);
 	CHECK(radio_mic_pcm_db() == 2 && ambe_q8 == miclimit_db_q8(2));
+	// A board at 24 dB: the top step's +34 is in the table, not clamped
+	radio.mic_pcm_db = 24;
+	radio_set_mic_gain(MIC_GAIN_STEPS);
+	CHECK(radio_mic_pcm_db() == 34 && ambe_q8 == miclimit_db_q8(34) && ambe_q8 > miclimit_db_q8(24));
+	radio_set_mic_gain(MIC_GAIN_UNITY);
+	CHECK(radio_mic_pcm_db() == 24 && ambe_q8 == miclimit_db_q8(24));
 	radio.mic_pcm_db = 0;
 
 	// The board's gain: the offset to the board, the samples at unity (not the step twice)
@@ -69,7 +75,7 @@ int main(void)
 	radio.mic_pcm_db = 4;
 	radio_set_mic_gain(8);
 	CHECK(hook_db == 6 && radio_mic_pcm_db() == 4 && ambe_q8 == miclimit_db_q8(4));
-	CHECK(ambe_calls == 9);
+	CHECK(ambe_calls == 11);
 
 	if (failures) {
 		printf("micGainTest: %d failures\n", failures);

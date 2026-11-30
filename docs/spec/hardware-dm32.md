@@ -488,7 +488,7 @@ ground. Whether F1/F2 are routed anywhere on the DM-32UV board is unknown (3.11)
 | 0x28 | PTB8 | Keypad backlight | out | high = on |
 | 0x2B | PTB11 | PTT | in | low = pressed |
 | 0x2C | PTB12 | GPS power | out | **low = GPS on**, high = off |
-| 0x2E | PTB14 | Audio path select: mic to analog FM path vs to DMR codec | out | 1 = analog (FM TX), 0 = DMR in the stock firmware; set at each TX start, and 0 while APRS tones play in FM TX (9.1). RadioFoundry drives 1 for digital TX too (`DIGITAL_TX_MIC_PATH`, `radio_dm32.c`), as the DM-1801 Pro does: a trial, not yet measured on air (9.1) |
+| 0x2E | PTB14 | Audio path select: mic to analog FM path vs to DMR codec | out | 1 = analog (FM TX), 0 = DMR in the stock firmware; set at each TX start, and 0 while APRS tones play in FM TX (9.1). RadioFoundry drives 0 for digital TX, as stock (`DIGITAL_TX_MIC_PATH`, `radio_dm32.c`). 1, as the DM-1801 Pro does, was tried on air on 2026-11-29 and put the mic on the carrier (9.1) |
 | 0x2F | PTB15 | FD6818 audio switch | out | 1 = the FD6818's audio output to the speaker and away from the C7000's ADC; 0 = the audio into the C7000 (DMR receive needs this) and the speaker on the codec (measured) |
 | 0x31–0x34 | PTB17–20 | Keypad columns 1–4 | in | low = key closed |
 | 0x35 | PTB21 | Audio power amplifier enable | out | high = on |
@@ -1193,7 +1193,7 @@ With no receive tone RadioFoundry writes the DCS 0x2E / 0x2F pair, which is also
 | Element | Detail |
 |---|---|
 | Mic | into the C7000 codec ADC (MIC input 2: CR_MIC2 bit 6 = 1) |
-| Mic routing switch | GPIO 0x2E: 1 = analog FM path, 0 = DMR path (the stock firmware's level for DMR TX). With 0 the vocoders got the mic about 24 dB under the 19 Nov DMR level, on a standing offset of about 2750 (M17, cable out, 2026-11-29): the DM-1801 Pro's finding that 0 takes the microphone off the codec ADC. RadioFoundry now keeps 1 for digital TX (`DIGITAL_TX_MIC_PATH`); the DMR and M17 levels with it are to be measured |
+| Mic routing switch | GPIO 0x2E: 1 = analog FM path, 0 = DMR path (the stock firmware's level for DMR TX). With 0 the vocoders got the mic about 24 dB under the 19 Nov DMR level, on a standing offset of about 2750 (M17, cable out, 2026-11-29). The DM-1801 Pro keeps 1 for DMR. Here 1 for digital TX (`DIGITAL_TX_MIC_PATH`, tried 2026-11-29) took the speech off the codec ADC and put the mic on the FM input, modulating the 4FSK carrier (M17 eye 0.61 to 0.07, BER 0.6 %; DMR the same), so RadioFoundry keeps 0 and makes up the level on the PCM (9.1) |
 | Programming cable's host-to-radio line | Reaches the codec ADC on the DMR path: a 3 kHz square (0x55 at 6000 baud) reads 18 dB over a quiet over. FM transmit shows almost nothing: squares of 500 Hz to 3 kHz on the line add at most about 25 Hz of deviation with 0x2E = 1, and nothing with 0x2E = 0 during APRS tones, the codec's microphone muted or not. The line is the PTT line too: the 6000-baud square reads as framing errors only, and the 10 ms key scan, in step with the square, can see the pin low on every scan (a PTT press) |
 | Speaker | codec DAC line out 2 (LINEOUT_CTRL bit 0, `line2out_en`) → speaker source switch GPIO 0x2F → audio PA (enable GPIO 0x35) |
 | Speaker source | 0x2F = 1: the FD6818's AF output (and the C7000's AF input disconnected: PHASE_OUT goes flat); 0x2F = 0: the codec line out, AF into the C7000. 0x2E is driven as its complement outside TX. The amplifier (0x35) goes off before 0x2F changes (measured) |
@@ -1230,9 +1230,12 @@ Mic level at the vocoder (measured 2026-11-19, a person at the mic, an over thro
 captured on an SDR and decoded in software): speech at -31 dBFS (rms of the loudest 30 % of 100 ms blocks), 13 dB
 under another maker's handheld's digital voice decoded the same way (-18 dBFS); clear, only quiet. The encoder reaches
 full scale (the bench's speech clip on DMR), so the level is lost in the mic path: GCR_ADCL's 11 dB, with no other
-gain. The board leaves the register as it is (it also feeds the VOX meter) and asks for 12 dB on the PCM before the
-AMBE+2 encoder, with the core's peak limiter (`hal_radio_t.mic_pcm_db`, [radio-features.md](radio-features.md) 3.6).
-Expected: about -19 dBFS; not yet measured on air.
+gain. The board leaves the register as it is (it also feeds the VOX meter) and asks for gain on the PCM before the
+vocoders' encoders (DMR, NXDN and M17), with the core's high-pass and peak limiter (`hal_radio_t.mic_pcm_db`,
+[radio-features.md](radio-features.md) 3.6). It was 12 dB. On air with M17 (2026-11-29, cable out, PTB14 low) +12
+decoded at -46 dBFS RMS at step 5 and -37 dBFS RMS / -19 peak at step 10 (+22, the top of the setting, the limiter
+never cutting), against about -16 / -1.5 for a normal M17 radio. It is now **24 dB** (step 5 near what step 10 gave,
+step 10 +34 dB): a provisional figure, pending a bench sweep of the levels against the setting.
 
 APRS AFSK transmit (measured on the SDR bench, a UHF test frequency, 25 kHz, lowest power): the tones go out with
 the microphone on the DMR path (0x2E = 0) and the codec's microphone muted. On the FM path (0x2E = 1) the microphone

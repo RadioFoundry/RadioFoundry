@@ -165,6 +165,35 @@ static void test_set_lowered(void)
 	CHECK(g == miclimit_db_q8(2) && fabs(rms_dbfs(out) - rms_dbfs(in) - 2.0) < 0.15, "gain %u", g);
 }
 
+// The top of one board's range, +34 dB (its 24 plus the setting's +10; 2026-11-29 figures): an idle mic's noise and
+// normal speech pass at the full gain, a shout is held under the ceiling
+static void test_top_gain(void)
+{
+	miclimit_t l;
+	uint16_t g = miclimit_db_q8(34);
+	CHECK(g == miclimit_db_q8(MICLIMIT_DB_MAX) && g > miclimit_db_q8(24) * 3, "+34 dB is %u, not clamped", g);
+	miclimit_reset(&l, g);
+	phase = 0;
+	int16_t in[N], out[N];
+	for (int i = 0; i < N; i++) {
+		in[i] = (int16_t)((i * 37) % 121 - 60);	// idle: about 60 LSB of noise, the offset taken off before
+	}
+	miclimit_block(&l, g, in, out, N);
+	CHECK(l.limited == 0 && peak(out) <= 61 * 12830 / 256 && peak(out) < MICLIMIT_CEILING / 8, "idle peak %d", peak(out));
+	for (int b = 0; b < 20; b++) {
+		tone(in, -54.0);	// the raw speech level at step 10
+		miclimit_block(&l, g, in, out, N);
+	}
+	CHECK(l.limited == 0 && fabs(rms_dbfs(out) - -20.0) < 0.2, "speech %.2f dBFS, %u limited", rms_dbfs(out),
+	      (unsigned)l.limited);
+	for (int b = 0; b < 20; b++) {
+		tone(in, b < 10 ? -30.0 : -6.0);
+		miclimit_block(&l, g, in, out, N);
+		CHECK(peak(out) <= MICLIMIT_CEILING, "block %d: peak %d", b, peak(out));
+	}
+	CHECK(l.peak_out <= MICLIMIT_CEILING && l.limited == 20, "peak out %u, %u limited", l.peak_out, (unsigned)l.limited);
+}
+
 int main(void)
 {
 	test_table();
@@ -173,6 +202,7 @@ int main(void)
 	test_recovery();
 	test_unity();
 	test_set_lowered();
+	test_top_gain();
 	if (failures) {
 		printf("miclimitTest: %d failures\n", failures);
 		return 1;

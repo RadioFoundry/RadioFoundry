@@ -31,9 +31,9 @@
 // moved during its capture or before), the next (it moved after that block's interrupt, before its callback ran), and
 // one for the ADC and the analogue path to settle. 60 ms of key-up, silent on air
 #define MICLIMIT_KEYUP_BLOCKS	3u
-// dB range of miclimit_db_q8: wide enough for a board's trim plus the setting's -10..+10
+// dB range of miclimit_db_q8: wide enough for a board's trim (up to 24) plus the setting's -10..+10
 #define MICLIMIT_DB_MIN		(-12)
-#define MICLIMIT_DB_MAX		24
+#define MICLIMIT_DB_MAX		34
 
 typedef struct {
 	uint16_t gain_q8;	// the gain at the end of the last block
@@ -50,7 +50,8 @@ static inline uint16_t miclimit_db_q8(int db)
 		64, 72, 81, 91, 102, 114, 128, 144, 162, 181, 203, 228,			// -12..-1
 		256, 287, 322, 362, 406, 455, 511, 573, 643, 722, 810, 908,		// 0..11
 		1019, 1144, 1283, 1440, 1615, 1812, 2033, 2282, 2560, 2872, 3223, 3616,	// 12..23
-		4057,									// 24
+		4057, 4552, 5108, 5731, 6430, 7215, 8095, 9083, 10192, 11435,		// 24..33
+		12830,									// 34
 	};
 	if (db < MICLIMIT_DB_MIN) {
 		db = MICLIMIT_DB_MIN;

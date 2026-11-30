@@ -343,8 +343,8 @@ has keyed go to the encoder as silence and leave the limiter alone. A board's `t
 PCM stream runs (one radio's ADC steps by about 20k), and through the gain that step would cut the limiter to about
 +3 dB for half a second. DMR holds from the call's first block (the board keyed just before); M17 from
 `m17VoiceTxKeyed` ([m17.md](m17.md) 9.3). The mic statistics still count those blocks. `hal_radio_t.mic_pcm_db` is a board's gain at step 5 for a mic that reaches the PCM quiet:
-one radio has 12 dB (its digital voice decoded off air at -31 dBFS against another maker's handheld's -18 dBFS,
-2026-11-19; its hardware page has the measurement). P25's voice path keeps the step alone and takes no board gain.
+one radio has 24 dB, provisional (its M17 voice decoded off air at -46 dBFS RMS at 12 dB, 2026-11-29; its hardware
+page has the measurements). The table reaches +34 dB (`MICLIMIT_DB_MAX`): that board's 24 plus the top step. P25's voice path keeps the step alone and takes no board gain.
 The debug link shows the gain in force (`voice.mic_pcm_db`, the `dmr` section) and the latest transmission: the mic's
 peak, the encoder's peak after the gain and the limiter's lowest gain in dB (`voice.tx_mic_peak voice.tx_enc_peak
 voice.tx_mic_low_db`). A lowest gain under the set gain means the

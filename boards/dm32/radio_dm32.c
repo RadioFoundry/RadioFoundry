@@ -879,13 +879,16 @@ bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 	return true;
 }
 
-// Digital gain on the mic PCM before the AMBE+2 encoder (hal_radio_t.mic_pcm_db, with the core's limiter). Measured
-// off air: speech from this radio's AMBE+2 encoder decoded at -31 dBFS (rms of the loudest 30 % of 100 ms blocks)
-// against -18 dBFS for another maker's handheld decoded the same way, while the encoder itself reaches full scale (a
-// speech clip on DMR). 12 dB brings normal speech to about that radio's level. Digital rather than the codec's
-// analogue gain (GCR_ADCL, 11 dB): that register also feeds the VOX meter and every other use of the mic ADC, and a
-// 16-bit PCM at -31 dBFS still has 60 dB and more over its quantization, so the analogue gain buys nothing audible
-#define MIC_PCM_DB		12
+// Digital gain on the mic PCM before the vocoders' encoders (DMR's AMBE+2, NXDN through the same path, M17's Codec 2;
+// hal_radio_t.mic_pcm_db, with the core's high-pass and limiter). P25 and FM don't read it. First 12 dB, from DMR off
+// air on 2026-11-19 (speech decoded at -31 dBFS against another maker's handheld's -18). On air with M17 on 2026-11-29
+// (PTB14 low, cable out) +12 left the decoded voice at -46 dBFS RMS at step 5 and -37 / -19 peak at step 10 (+22, the
+// top of the setting, the limiter never cutting) against about -16 / -1.5 for a normal M17 radio. 24 puts step 5 near
+// what step 10 gave and step 10 at +34. Provisional, pending a bench sweep. The idle mic is safe at +34: the high-pass
+// takes off the standing offset (about 2750), which would otherwise hold the limiter near +20 dB. Digital rather than
+// the codec's analogue gain (GCR_ADCL, 11 dB): that register also feeds the VOX meter and every other use of the mic
+// ADC
+#define MIC_PCM_DB		24
 
 const hal_radio_t dm32_radio = {
 	.mic_pcm_db = MIC_PCM_DB,
