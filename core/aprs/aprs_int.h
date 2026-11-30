@@ -70,7 +70,14 @@ typedef struct {
 	uint32_t host_refill_ms;
 	uint32_t ident_ms;
 	uint32_t cp_serial;
-	char info[AX25_INFO_MAX + 1];	// scratch for information fields (under the lock)
+	// Scratch, under the lock: each use ends before the next starts (aprs_rx_frame queues its ack before it builds
+	// the gate line), so the two share the space
+	union {
+		char info[AX25_INFO_MAX + 1];	// an information field
+#if CONFIG_APRS_RX
+		char gate[AX25_TNC2_MAX + 20];	// a received frame as an APRS-IS line
+#endif
+	};
 #if CONFIG_APRS_RX
 	aprs_station_t st[APRS_STATIONS];
 	uint8_t nst;
@@ -83,7 +90,6 @@ typedef struct {
 	uint32_t rx_start_fails, rx_retry_ms;	// starts the board refused; the next try (RX_RETRY_MS later)
 	bool rx_retry_wait;			// the last start was refused: wait for rx_retry_ms
 	int16_t rxbuf[160];
-	char gate[AX25_TNC2_MAX + 20];
 #endif
 #endif
 } aprs_state_t;
