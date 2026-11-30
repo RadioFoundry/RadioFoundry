@@ -43,6 +43,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [modem-hrc7000.md](modem-hrc7000.md) | HR_C7000 as a DMR modem |
 | [pa-keyup.md](pa-keyup.md) | DMR PA key-up per burst from the power cal table |
 | [rx2-link.md](rx2-link.md) | The link to a second receiver on another SoC: frames, messages, timing |
+| [rf-wx4818n.md](rf-wx4818n.md) | WX4818N-class RF transceiver: bus format, probe, registers, superhet plan |
 
 ## Host link and network
 

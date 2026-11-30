@@ -8,6 +8,8 @@ still missing. The survey entry is in [radios.md](radios.md). The AT-D868UV pin 
 baseband over an 8-bit parallel host port. The SCT3258 runs DMR layers 1 and 2 and the AMBE+2 vocoder itself, and
 voice audio goes codec ↔ SCT3258 over I2S without passing through the MCU. The handhelds' RF chip is the AT1846S,
 which RadioFoundry already drives; the AT-D578UV has four QA4818N / WX4818N chips with a different register set.
+Each AT-D578UV slot holds a QA4818N or a WX4818N; the Artery builds probe every slot at start-up and drive each chip
+by its class ([rf-wx4818n.md](rf-wx4818n.md); diagnostics line 13 shows the result, `rf qa|wx|no` per chip 0-3).
 On the AT-D868UV, every bus (the SCT3258 host port, the LCD, the SPI NAND, the AT1846S and I2C) is bit-banged on GPIO: the vendor firmware uses no SPI, I2C or EXMC peripheral. Loading our firmware looks possible: native USB, a documented vendor
 update mode, and SWD pads with no read-out protection on the units documented so far. The cost is the baseband.
 RadioFoundry's burst-level modem and vocoder interfaces don't map onto it directly, and features that need the AMBE bits

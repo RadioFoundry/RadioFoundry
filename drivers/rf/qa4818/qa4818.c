@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// QA4818N / WX4818N-class transceiver (qa4818.h). The register meanings in the comments are inferred
+// QA4818N-class transceiver (qa4818.h). The register meanings in the comments are inferred
 //
 #include "qa4818.h"
 #include "rf/subaudio/subaudio.h"
@@ -157,6 +157,19 @@ uint16_t qa4818_line_drive_word(uint32_t hz, bool wide, uint8_t level)
 {
 	uint16_t base = hz > MHZ(300) ? 0x3900u : hz > MHZ(200) ? 0x3800u : 0x3700u;
 	return qa4818_drive_raw(base, level, wide);
+}
+
+bool qa4818_probe(rfbus_t *bus, unsigned tries)
+{
+	rfbus_write(bus, QA4818_REG_PAGE, 0);
+	for (unsigned i = 0; i < tries; i++) {
+		uint16_t v = rfbus_read(bus, QA4818_REG_RESET);
+		rfbus_delay_ms(bus, 1);
+		if (v == QA4818_ID) {
+			return true;
+		}
+	}
+	return false;
 }
 
 void qa4818_attach(qa4818_t *c, rfbus_t *bus, bool lo)

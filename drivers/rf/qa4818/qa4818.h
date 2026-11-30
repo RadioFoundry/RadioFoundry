@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// QA4818N / WX4818N-class VHF/UHF transceiver: chip driver, independent of the board.
+// QA4818N-class VHF/UHF transceiver: chip driver, independent of the board. The WX4818N class, on the same bus with
+// another address format, has its own driver (rf/wx4818n).
 //
 // No data sheet was found. The register use is BK4819-like (frequency in 0x38/0x39, sub-audio in 0x07/0x08/0x51/0x52,
 // noise and RSSI in 0x65/0x67) but the enables, the pages (0x7F) and the gain registers differ, so this is its own
@@ -105,6 +106,10 @@ uint16_t qa4818_line_drive_word(uint32_t hz, bool wide, uint8_t level);
 
 // ---- Register sequences ----
 
+// Whether a QA4818N answers on bus (an rfbus_3w_attach bus): 0x7F = 0, then up to tries times read 0x00 (0x7813 for
+// this chip) and wait 1 ms. A board with more than one RF chip type probes this first
+#define QA4818_ID		0x7813u
+bool qa4818_probe(rfbus_t *bus, unsigned tries);
 void qa4818_attach(qa4818_t *c, rfbus_t *bus, bool lo);
 // Power-on init: reset, constants, VCO calibration at 435.125 MHz (with two 20 ms waits), off
 void qa4818_init_lo(qa4818_t *c);

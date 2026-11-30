@@ -123,6 +123,17 @@ uint8_t d578uv_mic_level(void);	// hal_power_t.mic_level: chip 0's voice amplitu
 #endif
 // Side A's last raw RSSI, noise and signal flag (the radio task's status poll), for the diagnostics
 void d578uv_rx_raw(uint16_t *rssi, uint16_t *noise, bool *signal);
+// Builds that drive both RF chip classes in the four slots (BOARD_RF_WX in board.mk): the QA4818N (rf/qa4818) and the
+// WX4818N (rf/wx4818n), each slot's chosen by a probe at start-up. Without it every slot is a QA4818N
+#ifndef D578UV_RF_WX
+#define D578UV_RF_WX		0
+#endif
+#if D578UV_RF_WX
+#define D578UV_CHIP_NONE	0u	// nothing answered
+#define D578UV_CHIP_QA		1u
+#define D578UV_CHIP_WX		2u
+uint8_t d578uv_chip_kind(uint8_t chip);	// chip 0..3, as the probe found it (D578UV_CHIP_*)
+#endif
 // The serial microphone's lights (input_d578uv.c): what the core shows on the status LEDs, which hal_power_t.led passes
 // on, and whether side B is busy and has the speaker (radio_d578uv.c)
 void d578uv_mic_led(uint8_t which, bool on);

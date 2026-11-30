@@ -42,31 +42,32 @@ static void send_bits(const rfbus_3w_pins_t *p, uint32_t v, int n)
 	}
 }
 
-static void write_3w(rfbus_t *bus, uint8_t reg, uint16_t val)
+// One frame; addr is the address byte as sent (the read flag already in it). Inlined into each frame format's pair, so
+// the 7-bit format's code is what it was before the second format
+static inline __attribute__((always_inline)) void write_frame(rfbus_t *bus, uint32_t addr, uint16_t val)
 {
 	const rfbus_3w_pins_t *p = ((rfbus_3w_t *)bus)->pins;
 	uint32_t s = enter(p);
 	p->cs(false);
-	// Bit 7 of the address is the read flag: a write never sets it
 	if (p->fast) {
-		send_bits(p, reg & 0x7Fu, 8);
+		send_bits(p, addr, 8);
 		p->clk(false);
 		p->delay_us(ADDR_GAP_US);
 		send_bits(p, val, 16);
 	} else {
-		send_bits(p, (uint32_t)(reg & 0x7Fu) << 16 | val, 24);
+		send_bits(p, addr << 16 | val, 24);
 	}
 	p->clk(false);
 	p->cs(true);
 	leave(p, s);
 }
 
-static uint16_t read_3w(rfbus_t *bus, uint8_t reg)
+static inline __attribute__((always_inline)) uint16_t read_frame(rfbus_t *bus, uint32_t addr)
 {
 	const rfbus_3w_pins_t *p = ((rfbus_3w_t *)bus)->pins;
 	uint32_t s = enter(p);
 	p->cs(false);
-	send_bits(p, (reg & 0x7Fu) | READ_BIT, 8);
+	send_bits(p, addr, 8);
 	p->clk(false);
 	p->data_release();
 	p->delay_us(READ_TURN_US);
@@ -88,6 +89,28 @@ static uint16_t read_3w(rfbus_t *bus, uint8_t reg)
 	return v;
 }
 
+// Bit 7 of the address is the read flag: a write never sets it
+static void write_3w(rfbus_t *bus, uint8_t reg, uint16_t val)
+{
+	write_frame(bus, reg & 0x7Fu, val);
+}
+
+static uint16_t read_3w(rfbus_t *bus, uint8_t reg)
+{
+	return read_frame(bus, (reg & 0x7Fu) | READ_BIT);
+}
+
+// Bit 0 of the address is the read flag, the register in bits 7..1
+static void write_3w_lsb(rfbus_t *bus, uint8_t reg, uint16_t val)
+{
+	write_frame(bus, (reg & 0x7Fu) << 1, val);
+}
+
+static uint16_t read_3w_lsb(rfbus_t *bus, uint8_t reg)
+{
+	return read_frame(bus, (reg & 0x7Fu) << 1 | 1u);
+}
+
 void rfbus_3w_attach(rfbus_3w_t *b, const rfbus_3w_pins_t *pins)
 {
 	b->bus.write = write_3w;
@@ -97,4 +120,11 @@ void rfbus_3w_attach(rfbus_3w_t *b, const rfbus_3w_pins_t *pins)
 	b->pins = pins;
 	pins->cs(true);		// lines idle: deselected, clock low
 	pins->clk(false);
+}
+
+void rfbus_3w_attach_lsb(rfbus_3w_t *b, const rfbus_3w_pins_t *pins)
+{
+	rfbus_3w_attach(b, pins);
+	b->bus.write = write_3w_lsb;
+	b->bus.read = read_3w_lsb;
 }

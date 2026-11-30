@@ -21,7 +21,7 @@
 
 #if CONFIG_DIAG
 
-#define DIAG_LINES	13u
+#define DIAG_LINES	(13u + D578UV_RF_WX)
 
 typedef struct {
 	char *p, *end;
@@ -292,6 +292,16 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, "-");
 #endif
 		break;
+#if D578UV_RF_WX
+	case 13:
+		// The RF chip class each slot's probe found, chips 0 to 3: qa (QA4818N), wx (WX4818N) or no
+		put(&o, "rf");
+		for (uint8_t k = 0; k < 4u; k++) {
+			uint8_t kind = d578uv_chip_kind(k);
+			put(&o, kind == D578UV_CHIP_WX ? " wx" : kind == D578UV_CHIP_QA ? " qa" : " no");
+		}
+		break;
+#endif
 	default:
 		// Its customer ID and serial number
 		put(&o, "sct id ");
