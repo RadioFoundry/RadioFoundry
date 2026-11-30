@@ -15,6 +15,7 @@ Docs builds the sections it owns, from its own checkout (root), under its own pr
 section another tree builds goes to that tree (elsewhere); a link to one no tree builds from this checkout goes to
 the repository at this tree's ref, and a file it shows (a screenshot) is copied under files_prefix.
 """
+import functools
 import html
 import importlib.util
 import os
@@ -70,6 +71,13 @@ def site_path(rel):
 	return posixpath.join(head, base)
 
 
+@functools.lru_cache(maxsize=None)
+def relpath(target, start):
+	"""posixpath.relpath for two repository- or site-relative paths. The leading slash spares it asking for the working
+	directory, and the cache the repeats: the side bars ask for the same pairs on every page."""
+	return posixpath.relpath("/" + target, "/" + start)
+
+
 class Docs:
 	def __init__(self, repo_url, ref, langs, default_lang, root=None, sections=None, prefix="", elsewhere=None,
 		     files_prefix=""):
@@ -86,6 +94,9 @@ class Docs:
 		self.elsewhere = elsewhere or {}	# {section: prefix of the tree that builds it}
 		self.files_prefix = files_prefix	# where a file of a section no tree builds is copied
 		self.extra = set()			# those files, as the pages link them
+		self.titles = {}	# (page src, lang): title_for(); per tree, as this object is
+		self.rendered = {}	# (page src, Markdown text): render()'s body and headings; per tree:
+					# the links depend on prefix and elsewhere
 		self.pages = self._collect()
 		self.glossary = _load_glossary()
 		self.terms = self._terms()
@@ -147,13 +158,23 @@ class Docs:
 
 	def title_for(self, page, lang):
 		"""The page's h1 in this language, else the English one the docs index and the side bar were collected with."""
-		text, _ = self.source_for(page, lang)
-		m = re.search(r"^#\s+(.+)$", text, re.M)
-		return m.group(1).strip() if m else page["title"]
+		key = (page["src"], lang)
+		if key not in self.titles:
+			text, _ = self.source_for(page, lang)
+			m = re.search(r"^#\s+(.+)$", text, re.M)
+			self.titles[key] = m.group(1).strip() if m else page["title"]
+		return self.titles[key]
 
 	def render(self, page, lang):
 		"""(body HTML, [(level, id, text)] of the h2/h3 headings, fallback flag)."""
 		text, fallback = self.source_for(page, lang)
+		# a language without its own translation of the page shows the English text: rendered once for all of them
+		key = (page["src"], text)
+		if key not in self.rendered:
+			self.rendered[key] = self._render(page, lang, text, fallback)
+		return (*self.rendered[key], fallback)
+
+	def _render(self, page, lang, text, fallback):
 		tokens = self.md.parse(text)
 		# A translated page keeps the English page's heading ids, so a link written as #english-anchor works in every
 		# language: docs/i18n/<lang> mirrors the English tree, chapter for chapter (docs/dev/website.md)
@@ -190,7 +211,7 @@ class Docs:
 		self.mark_terms(tokens, page, text)
 		body = self.md.renderer.render(tokens, self.md.options, {})
 		body = body.replace("<table>", '<div class="table-wrap"><table>').replace("</table>", "</table></div>")
-		return body, toc, fallback
+		return body, toc
 
 	def mark_terms(self, tokens, page, text):
 		"""Wrap the first use of each glossary term in every section in <abbr> (docs/dev/website.md, Glossary).
@@ -268,7 +289,7 @@ class Docs:
 		g = self.glossary
 		page_name = "user/22-glossary.md" if e["scope"] == "user" else "dev/glossary.md"
 		more = e["link"] or "%s#%s" % (page_name, g.anchor(e["term"]))
-		more = self.link(posixpath.relpath("docs/" + more, posixpath.dirname(page["src"])), page["src"])
+		more = self.link(relpath("docs/" + more, posixpath.dirname(page["src"])), page["src"])
 		t = Token("html_inline", "", 0)
 		t.content = '<abbr class="gl" tabindex="0" title="%s" data-more="%s">%s</abbr>' % (
 			html.escape(e["definition"], quote=True), html.escape(more, quote=True), html.escape(shown))
@@ -296,14 +317,14 @@ class Docs:
 				return self.repo_link(resolved, os.path.isdir(full)) + anchor
 			else:	# a file a page shows, from this checkout: copied beside this tree (copy_assets)
 				self.extra.add(resolved)
-				return posixpath.relpath(self.files_prefix + resolved, here) + anchor
+				return relpath(self.files_prefix + resolved, here) + anchor
 			if resolved.endswith(".md"):
-				return posixpath.relpath(tree + site_path(resolved), here) + anchor
+				return relpath(tree + site_path(resolved), here) + anchor
 			if os.path.isdir(full):
 				if os.path.isfile(os.path.join(full, "README.md")):
-					return posixpath.relpath(tree + posixpath.join(resolved, "index.html"), here) + anchor
+					return relpath(tree + posixpath.join(resolved, "index.html"), here) + anchor
 				return self.repo_link(resolved, True) + anchor
-			return posixpath.relpath(tree + resolved, here) + anchor
+			return relpath(tree + resolved, here) + anchor
 		if resolved.startswith(".."):
 			return href
 		return self.repo_link(resolved, os.path.isdir(self.path(resolved))) + anchor

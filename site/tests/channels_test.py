@@ -107,6 +107,19 @@ class DocTrees(unittest.TestCase):
 		self.assertFalse([p for p in main.pages if p["section"] == "user"])
 		self.assertEqual(main.link("../user/02-installing.md", "docs/dev/website.md"), "../../nightly/docs/user/02-installing.html")
 
+	def test_render_cache_per_tree(self):
+		"""The same page with the same text renders once per tree: each tree's links point into its own prefix."""
+		others = [s for s in docs.SECTIONS if s != "user"]
+		stable = self.mk("v26.12", root=self.root, sections=["user"], files_prefix="stable/")
+		night = self.mk("main", root=self.root, sections=["user"], prefix="nightly/", elsewhere={s: "" for s in others})
+		page = lambda t: next(p for p in t.pages if p["src"] == "docs/user/01-a.md")
+		body_s = stable.render(page(stable), "en")[0]
+		body_n = night.render(page(night), "en")[0]
+		self.assertIn("https://github.com/o/r/blob/v26.12/docs/spec/radios.md", body_s)
+		self.assertIn("../../../docs/spec/radios.html", body_n)
+		self.assertNotIn("github.com", body_n)
+		self.assertEqual(stable.render(page(stable), "en")[0], body_s, "a second render comes from the tree's cache")
+
 
 if __name__ == "__main__":
 	unittest.main()
