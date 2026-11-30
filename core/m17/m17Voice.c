@@ -150,8 +150,10 @@ static void queue_one(uint8_t seq, bool lost, const uint8_t *bits)
 	if (q == NULL)
 		return;
 	h = rx_head;
-	if ((uint8_t)(h - LOAD(rx_tail)) >= M17_VOICE_QUEUE)
+	if ((uint8_t)(h - LOAD(rx_tail)) >= M17_VOICE_QUEUE) {
+		count_add(&q->rx_dropped);
 		return;
+	}
 	m17_voice_entry_t *e = &q->q[h & MASK];
 	e->seq = seq;
 	e->lost = lost ? 1 : 0;
@@ -451,8 +453,10 @@ static void rx_block(int16_t *spk)
 		c2fx_dec_init(dec);
 	}
 	t = rx_tail;
-	while (t != h && q->q[t & MASK].seq != cb_seq)
+	while (t != h && q->q[t & MASK].seq != cb_seq) {
 		t++;
+		count_add(&q->rx_discarded);
+	}
 	STORE(rx_tail, t);
 	ended = LOAD(rx_end_seq) == cb_seq;
 	queued = (uint8_t)(h - t);
@@ -469,6 +473,8 @@ static void rx_block(int16_t *spk)
 			voice_speaker(false);
 			if (ended) {
 				STORE(cb_live, false);
+				for (; queued != 0; queued--)
+					count_add(&q->rx_discarded);
 				STORE(rx_tail, h);
 				codec_release(CODEC_VOICE);
 			}
@@ -794,6 +800,8 @@ void m17VoiceGetCounts(m17_voice_counts_t *out)
 	out->rx_frames = __atomic_load_n(&q->rx_frames, __ATOMIC_RELAXED);
 	out->rx_lost = __atomic_load_n(&q->rx_lost, __ATOMIC_RELAXED);
 	out->rx_underruns = __atomic_load_n(&q->rx_underruns, __ATOMIC_RELAXED);
+	out->rx_dropped = __atomic_load_n(&q->rx_dropped, __ATOMIC_RELAXED);
+	out->rx_discarded = __atomic_load_n(&q->rx_discarded, __ATOMIC_RELAXED);
 #if CONFIG_M17_STATIC_CODEC
 	out->tx_encoded = __atomic_load_n(&q->tx_encoded, __ATOMIC_RELAXED);
 	out->tx_dropped = __atomic_load_n(&q->tx_dropped, __ATOMIC_RELAXED);

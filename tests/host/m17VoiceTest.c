@@ -342,6 +342,43 @@ static void test_transitions(void *scratch, void *state, void *queues)
 	m17VoiceEnd();
 }
 
+// The receive counters show drops (review 111 finding 7): a full queue, and frames queued and never played
+static void test_rx_counters(void *scratch, void *state, void *queues)
+{
+	m17_voice_counts_t c;
+
+	begin_at(scratch, state, queues);
+	hk->rx_start(&rx, NULL);
+	for (int i = 0; i < 10; i++)	// 20 codec frames into a queue of 16, with no callback
+		feed((uint16_t)(i + 1), 0, (uint8_t)(2 * i + 1), (uint8_t)(2 * i + 2));
+	m17VoiceGetCounts(&c);
+	CHECK(c.rx_dropped == 4 && c.rx_discarded == 0 && c.rx_frames == 0, "full queue: dropped %u discarded %u",
+	      (unsigned)c.rx_dropped, (unsigned)c.rx_discarded);
+	m17VoicePoll();
+	CHECK(!block() && block() && played[nplayed - 1] == 1, "the queued call did not play");
+	drain(7);
+	hk->rx_end(NULL);
+	hk->rx_start(&rx, NULL);	// a new call: the old call's 8 frames still queued are discarded
+	feed(1, 0, 0x71, 0x72);
+	feed(2, 0, 0x73, 0x74);
+	CHECK(!block() && block() && played[nplayed - 1] == 0x71, "the new call did not play");
+	m17VoiceGetCounts(&c);
+	CHECK(c.rx_dropped == 4 && c.rx_discarded == 8 && c.rx_frames == 9, "old call: dropped %u discarded %u frames %u",
+	      (unsigned)c.rx_dropped, (unsigned)c.rx_discarded, (unsigned)c.rx_frames);
+	m17VoiceEnd();
+
+	begin_at(scratch, state, queues);
+	hk->rx_start(&rx, NULL);
+	feed(1, 0, 0x81, 0x82);	// a call of one stream frame: under the four that start playback
+	hk->rx_end(NULL);
+	m17VoicePoll();
+	block();
+	m17VoiceGetCounts(&c);
+	CHECK(c.rx_discarded == 2 && c.rx_frames == 0, "a call ended before playback: discarded %u",
+	      (unsigned)c.rx_discarded);
+	m17VoiceEnd();
+}
+
 static bool mixer_on;
 static bool test_mixer(int16_t *out)
 {
@@ -947,6 +984,7 @@ int main(void)
 	test_retune(scratch, state, queues);
 	test_bench(scratch, state, queues);
 	test_rx_idle_stop(scratch, state, queues);
+	test_rx_counters(scratch, state, queues);
 	test_transitions(scratch, state, queues);
 #if CONFIG_M17_STATIC_CODEC
 	test_tx_queue(scratch, state, queues);

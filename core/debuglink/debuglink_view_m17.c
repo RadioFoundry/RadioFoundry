@@ -61,6 +61,8 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 			(m->flags & RADIO_M17_VOICE_MEM) != 0 ? 1u : 0u, (unsigned)radio_m17_engine_bytes());
 		dl_text(t, "m17v.rx_frames=%u\nm17v.rx_lost=%u\nm17v.rx_underruns=%u\n",
 			(unsigned)vc.rx_frames, (unsigned)vc.rx_lost, (unsigned)vc.rx_underruns);
+		dl_text(t, "m17v.rx_dropped=%u\nm17v.rx_discarded=%u\n", (unsigned)vc.rx_dropped,
+			(unsigned)vc.rx_discarded);
 	}
 #endif
 	if (radio_m17_in_force(&s)) {

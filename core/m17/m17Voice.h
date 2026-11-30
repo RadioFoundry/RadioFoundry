@@ -50,6 +50,8 @@ typedef struct {
 	uint32_t rx_frames;	// codec frames decoded and played
 	uint32_t rx_lost;	// codec frames given to the decoder as lost
 	uint32_t rx_underruns;	// blocks with nothing queued during a call
+	uint32_t rx_dropped;	// codec frames not queued: the queue was full (the provider task's count)
+	uint32_t rx_discarded;	// codec frames queued and not played: an old call's, or a call ended before playback
 #if CONFIG_M17_STATIC_CODEC
 	uint8_t tx[M17_VOICE_TX_QUEUE][8];
 	uint32_t tx_encoded;	// encoded 20 ms blocks, including drops (m17v.tx_encoded)
@@ -62,6 +64,7 @@ typedef struct {
 	uint32_t rx_frames;
 	uint32_t rx_lost;
 	uint32_t rx_underruns;
+	uint32_t rx_dropped, rx_discarded;
 	uint32_t tx_encoded, tx_dropped, tx_underruns;
 	// The latest transmission's mic, as DMR's voice.tx_mic_*: the largest raw sample (before the high-pass), the
 	// largest sample the encoder got (after the gain; 0 at unity gain) and the limiter's lowest gain (Q8)
