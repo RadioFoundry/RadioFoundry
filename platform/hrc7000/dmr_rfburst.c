@@ -207,9 +207,11 @@ static void rf_task_fn(void *arg)
 			bool now = abort || cont;	// a continuous outbound ends when it stops: nothing to hold for
 			uint32_t late = 0;
 			if (!now) {	// the ramp down with the burst's last symbol, so the receiver is back for the next slot
-				uint32_t e = hrc_micros() - t_on + board->off_ahead_us;
+				uint32_t e = hrc_micros() - t_on;
+				// Lateness from the real elapsed time: off_ahead_us ends the hold early on purpose, and counted
+				// here it would make every burst on such a board look late
 				late = hrc_rfburst_late_us(e, lead_steps());
-				rf_wait(hrc_rfburst_hold_us(e, lead_steps()) + board->off_after_us);
+				rf_wait(hrc_rfburst_hold_us(e + board->off_ahead_us, lead_steps()) + board->off_after_us);
 			}
 			board->off(rf_wait);
 			rf_tx = false;
