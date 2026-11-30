@@ -13,8 +13,10 @@
  *  TX: the audio callback encodes each 20 ms microphone block. The engine takes two packed
  *      codec frames per stream frame, or supplies its own fallback when a pair is unavailable.
  *
- * Begin, Poll, Halt, End, TxStart, TxStop and the TX hook run in the radio task. The provider
- * queues RX, and the audio callback runs the codecs. Each queue has one producer and one consumer.
+ * Begin, Poll, Halt, End, TxStart, TxKeyed, TxRelease and TxStop run in the radio task. The TX hooks
+ * (tx_voice, tx_voice_more) run where the engine is read: in the radio task while the air session primes, then
+ * in the modem task, from the provider's TX space events. The provider queues RX, and the audio callback runs
+ * the codecs. Each queue has one producer and one consumer at a time.
  *
  * The caller supplies codec scratch, decoder state, queues and, for TX, encoder state.
  */
