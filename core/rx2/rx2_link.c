@@ -213,6 +213,7 @@ static void main_send_tune(rx2_main_t *m, uint32_t now_ms)
 	uint8_t n = rx2_pack_tune(&m->tune, p);
 	m->tune_seq = m->seq;
 	m->tune_acked = false;
+	m->tune_wait = true;
 	m->tune_sent_ms = now_ms;
 	main_send(m, RX2_TUNE, p, n);
 }
@@ -319,11 +320,14 @@ void rx2_main_rx(rx2_main_t *m, uint8_t b, uint32_t now_ms)
 		}
 		break;
 	case RX2_ACK:
-		if (p->len >= 2 && p->buf[0] == m->tune_seq) {
+		// One ACK frame for both requests: matched to the one in flight, as the u8 seq of a long-answered request
+		// comes round again
+		if (p->len >= 2 && m->tune_wait && p->buf[0] == m->tune_seq) {
 			m->tune_acked = p->buf[1] == 0;
-		}
-		if (p->len >= 2 && p->buf[0] == m->tx_seq) {
+			m->tune_wait = false;
+		} else if (p->len >= 2 && m->tx_wait && p->buf[0] == m->tx_seq) {
 			m->tx_acked = p->buf[1] == 0;
+			m->tx_wait = false;
 		}
 		break;
 	case RX2_DL_REPLY:
@@ -465,6 +469,8 @@ bool rx2_main_tx(rx2_main_t *m, uint32_t hz, uint16_t pa, uint16_t on_us, uint16
 		put16(&p[14], key->drive_at_us);
 	}
 	m->tx_seq = m->seq;
+	m->tx_acked = false;
+	m->tx_wait = true;
 	main_send(m, RX2_TX, p, points ? 16 : 10);
 	return true;
 }

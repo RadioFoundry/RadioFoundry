@@ -406,6 +406,13 @@ static void test_link(void)
 	CHECK(rx2_main_tx(&m, 0, 0, 0, 0, NULL));
 	now = run(now, 40, true);
 	CHECK(m.tx_acked && b_tx_hz == 0);
+	// The u8 seq wraps: a refused TX whose seq is the long-acked tune's leaves the tune acked (no retune mid-watch)
+	CHECK(m.tune_acked);
+	int tunes_wrap = b_tunes;
+	m.seq = m.tune_seq;
+	CHECK(rx2_main_tx(&m, 461462500u, 5000, 300, 150, NULL));
+	now = run(now, 40, true);
+	CHECK(!m.tx_acked && m.tune_acked && b_tunes == tunes_wrap);
 	b_tx_hz = 1;
 	{
 		uint8_t hf[RX2_FRAME_MAX];

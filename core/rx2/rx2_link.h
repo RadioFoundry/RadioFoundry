@@ -115,6 +115,7 @@ typedef struct {
 	bool want_rx;		// the core wants it receiving (tune() since the last stop())
 	bool tune_acked;
 	uint8_t tune_seq;
+	bool tune_wait;		// a TUNE not answered yet: only its ACK may set tune_acked (seqs wrap at 256)
 	uint32_t tune_sent_ms;
 	rx2_tune_t tune;
 	bool audio;		// the core gives it the speaker
@@ -125,6 +126,7 @@ typedef struct {
 	uint32_t path_hz;
 	uint8_t tx_seq;		// RX2_TX in flight, and whether the receiver took it
 	bool tx_acked;
+	bool tx_wait;		// an RX2_TX not answered yet
 	rx2_status_t st;	// its last STATUS
 	// RX2_DMR_EV payloads, from rx2_main_rx (the board's link task); NULL: dropped
 	void (*dmr_ev)(const uint8_t *p, uint8_t len);
