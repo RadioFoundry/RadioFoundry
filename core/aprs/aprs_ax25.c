@@ -667,6 +667,8 @@ static void addr_text(const ax25_addr_t *x, char *out)
 	ax25_addr_format(x, false, out);
 }
 
+_Static_assert(sizeof(aprs_station_t) <= 60u, "aprs_station_t has padding again");
+
 static aprs_station_t *station_find(const char *call)
 {
 	for (uint8_t i = 0; i < aprs_s.nst; i++) {

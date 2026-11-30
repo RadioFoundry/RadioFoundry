@@ -132,17 +132,18 @@ typedef struct {
 #endif
 } aprs_view_t;
 
+// Widest members first and the flags in bits: no padding (APRS_STATIONS of them live in aprs_s)
 typedef struct {
-	char call[AX25_CALL_LEN + 4];	// with SSID
 	uint32_t heard_ms;
-	bool direct;		// heard without a digipeater
-	bool has_pos;
 	int32_t lat, lon;
 	uint32_t pos_ms;	// when the position was heard (heard_ms moves on with every packet; the position only with one)
-	char sym_table, sym_code;
 	uint16_t course, speed_kn;
-	uint8_t type;		// aprs_type_t of the last packet
 	uint16_t count;
+	char call[AX25_CALL_LEN + 4];	// with SSID
+	char sym_table, sym_code;
+	uint8_t type;		// aprs_type_t of the last packet
+	bool direct : 1;	// heard without a digipeater
+	bool has_pos : 1;
 	char text[24];		// comment / status (truncated)
 } aprs_station_t;
 
