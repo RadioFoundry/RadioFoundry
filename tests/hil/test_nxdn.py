@@ -227,16 +227,14 @@ def test_nxdn_stored_channel(radio, backup_dir):
     if "NXDN" not in radio.features():
         skip("not_built", "NXDN isn't in the radio's feature list")
     import cps_client
-    from test_cps import codeplug_edited, pick_channel, read_backup
+    from test_cps import codeplug_edited, read_backup, stored_channel
     regions = cps_client.REGIONS["radio"]      # with the settings area, where the tag goes
     probe, _ = read_backup(radio, backup_dir, "nxdnprobe", regions)
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
         skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
     if core.get("am") == "1" or core.get("bcast") == "1":
         skip("state", "the channel is in a listen-only band: no NXDN there")
     with codeplug_edited(radio, backup_dir, lambda img: make_nxdn(img, number), "nxdn", regions):
@@ -364,16 +362,14 @@ def test_nxdn_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
     if not sdr_bench.can_fsk4_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
     import cps_client
-    from test_cps import codeplug_edited, pick_channel, read_backup
+    from test_cps import codeplug_edited, read_backup, stored_channel
     regions = cps_client.REGIONS["radio"]      # with the settings area, where the tag goes
     probe, _ = read_backup(radio, backup_dir, "nxdntxprobe", regions)
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
         skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
     with codeplug_edited(radio, backup_dir, lambda img: make_nxdn(img, number, hz), "nxdntx", regions):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_NXDN) and x.get("nxdn.on") == "1", 5.0,
                            sections=("core", "channel", "nxdn"), what="the stored NXDN channel running")
@@ -644,7 +640,7 @@ SCAN_VOICE_FRAMES = 120 # 2.4 s a call: longer than a scan's round of a short zo
 def test_nxdn_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
     import nxdntool
     import cps_client
-    from test_cps import codeplug_edited, pick_channel, read_backup
+    from test_cps import codeplug_edited, read_backup, stored_channel
     mhz = rig(pytestconfig, "nxdn-mhz")
     v = nxdn_view(radio)
     if "NXDN" not in radio.features():
@@ -658,10 +654,8 @@ def test_nxdn_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
         skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
     if as_int(core.get("zone_size"), 0) < 2:
         skip("state", "the current zone needs two channels or more to scan")
     baud, dev = RATES["4800"]

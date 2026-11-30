@@ -257,16 +257,14 @@ def make_p25(img, number, tx_hz=None):
 def test_p25_stored_channel(radio, backup_dir):
     p25_ready(radio)
     import cps_client
-    from test_cps import codeplug_edited, pick_channel, read_backup
+    from test_cps import codeplug_edited, read_backup, stored_channel
     regions = cps_client.REGIONS["radio"]      # with the settings area, where the tag goes
     probe, _ = read_backup(radio, backup_dir, "p25probe", regions)
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
         skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
     if core.get("am") == "1" or core.get("bcast") == "1":
         skip("state", "the channel is in a listen-only band: no P25 there")
     ch = cps_client.decode_channel(probe, number)
@@ -424,16 +422,14 @@ def test_p25_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
     if not sdr_bench.can_fm_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no FM receive")
     import cps_client
-    from test_cps import codeplug_edited, pick_channel, read_backup
+    from test_cps import codeplug_edited, read_backup, stored_channel
     regions = cps_client.REGIONS["radio"]      # with the settings area, where the tag goes
     probe, _ = read_backup(radio, backup_dir, "p25txprobe", regions)
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
         skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
     with codeplug_edited(radio, backup_dir, lambda img: make_p25(img, number, hz), "p25tx", regions):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25) and x.get("p25.on") == "1", 5.0,
                            sections=("core", "channel", "p25"), what="the stored P25 channel running")
@@ -582,7 +578,7 @@ def test_p25_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
     started, the bench's calls to RX_TG until it holds there"""
     import p25tool
     import cps_client
-    from test_cps import codeplug_edited, pick_channel, read_backup
+    from test_cps import codeplug_edited, read_backup, stored_channel
     mhz = rig(pytestconfig, "p25-mhz")
     p25_ready(radio)
     if as_int(radio.link.view(["features"]).get("scan.built"), 0) != 1:
@@ -592,10 +588,8 @@ def test_p25_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
         skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
     if as_int(core.get("zone_size"), 0) < 2:
         skip("state", "the current zone needs two channels or more to scan")
     with codeplug_edited(radio, backup_dir, lambda img: make_p25(img, number, round(mhz * 1e6)), "p25scan", regions):
@@ -819,19 +813,17 @@ def play_cc(sdr_bench, mhz, path, nsyms, seconds):
 
 def trunk_slot(radio, backup_dir):
     """Where a test writes its trunked channel: (the stored channel on view, the CPS regions with the settings area,
-    where the system and the tag go). Skip where the area isn't valid, the radio isn't on a stored channel, or the
+    where the system and the tag go). Skip where the area isn't valid, or the
     codeplug holds system 0 or the channel's tag already"""
     import cps_client
-    from test_cps import pick_channel, read_backup
+    from test_cps import read_backup, stored_channel
     regions = cps_client.REGIONS["radio"]
     probe, _ = read_backup(radio, backup_dir, "p25tprobe", regions)
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
         skip("state", "the codeplug settings area isn't valid: the restore couldn't take the system back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
     used = {KEY_SYSTEM, KEY_SYS_ENTRY, KEY_SYS_ENTRY + 1, KEY_CH_TAG + number - 1} & set(area_keys(probe[lo:hi]))
     if used:
         skip("state", f"the codeplug holds a system or this channel's tag already (keys {sorted(used)})")
