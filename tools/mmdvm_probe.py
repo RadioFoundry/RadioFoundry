@@ -38,8 +38,8 @@ except ImportError:
     sys.exit("needs pyserial: pip install pyserial")
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench"))
-from mmdvm_cmd import (FRAME_START as START, GET_VERSION, GET_STATUS, SET_CONFIG, SET_MODE, SET_FREQ,  # noqa: E402,F401
-                       DMR_SHORTLC, DMR_START, FM_PARAMS1, SERIAL, TRANSPARENT, ACK, NAK, RFOUNDRY_SFR_DEBUG)
+from mmdvm_cmd import (FRAME_START as START, GET_VERSION, GET_STATUS, SET_CONFIG, SET_MODE, SET_FREQ,  # noqa: E402
+                       DMR_SHORTLC, DMR_START, FM_PARAMS1, SERIAL, TRANSPARENT, ACK, NAK)
 MODE_DMR = 2
 MODES = {0: "idle", 1: "D-Star", 2: "DMR", 3: "YSF", 4: "P25", 5: "NXDN", 6: "POCSAG", 10: "FM", 99: "lockout"}
 

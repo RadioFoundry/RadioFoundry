@@ -13,7 +13,7 @@ tools/rfoundry_debug.py and tools/bench/mmdvm_cmd.py. This checks that
   the header has;
 - every name in mmdvm_cmd.py is an MMDVM_<NAME> of the header with the same value;
 - each module's UNUSED_COMMAND is no command's number;
-- no other Python file under tests/ and tools/ sends a command by number: a literal as the first argument of
+- no other Python file under tests/, tools/ and boards/ sends a command by number: a literal as the first argument of
   request(), frame() or split_request(), or an assignment of a known command name to a literal;
 - the installable rfoundry package (tools/rfoundry/rfoundry), which ships without tools/, names debug link commands
   CMD_<NAME>, each with DL_CMD_<NAME>'s value.
@@ -31,7 +31,7 @@ DL_HEADER = "the debug link headers"
 DL_MODULE = "tools/rfoundry_debug.py"
 MMDVM_HEADER = "core/hotspot/mmdvm.h"
 MMDVM_MODULE = "tools/bench/mmdvm_cmd.py"
-SCAN = ("tests", "tools")
+SCAN = ("tests", "tools", "boards")      # boards/<b>/hil: a radio's own HIL tests
 PACKAGE = "tools/rfoundry/rfoundry"
 SEND_CALLS = {"request", "frame", "split_request"}
 # Other protocols with a command byte of their own, outside this check: the boot stub's (stub/) and the radio's
@@ -129,10 +129,10 @@ def scan(errors, names, dl_cmds):
                     tree = ast.parse(open(path, encoding="utf-8").read())
                 except SyntaxError:
                     continue
-                files += 1
                 rel = os.path.relpath(path, ROOT)
                 if rel in SKIP_FILES:
                     continue
+                files += 1
                 in_package = rel.startswith(PACKAGE + os.sep)
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Call) and node.args and literal_int(node.args[0]):
