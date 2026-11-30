@@ -6,6 +6,7 @@
 // contact, a zone's channels) are 1-based numbers here; model.js turns them into objects.
 
 import { EE, FL } from "./image.js";
+import { addrOf, textOf, contactCall } from "./mode_m17.js";
 import {
 	getFreq, putFreq, getBcdId, putBcdId, getTone, putTone, getName, putName, getCoord, coordBytes, u16, put16,
 } from "./fields.js";
@@ -178,8 +179,30 @@ export function encodeZone(z, r) {
 
 export const CALL_TYPES = ["group", "private", "all"];
 
+// An M17 contact (m17-codeplug.md 5): type 0x86, the six address octets around the type byte, 0x01 at 0x17. A record
+// of any other kind (type bit 7) is not decoded, and the editor keeps it as found (contactKept)
+export const M17_CONTACT = 0x86;
+
+function m17ContactAddr(r) {
+	let addr = 0n;
+	for (const i of [0x10, 0x11, 0x12, 0x13, 0x15, 0x16]) addr = (addr << 8n) | BigInt(r[i]);
+	return addr;
+}
+
+function decodeM17Contact(r) {
+	const callsign = textOf(m17ContactAddr(r));
+	return contactCall(callsign) === null ? null : { name: getName(r, 0, 16), id: 0, type: "m17", timeslot: 0, callsign };
+}
+
+// A slot in use that decodeContact leaves out, for a kind the editor doesn't know: no new contact takes the slot
+export function contactKept(r) {
+	return r[0] !== 0xFF && (r[0x14] & 0x80) !== 0 && decodeContact(r) === null;
+}
+
 export function decodeContact(r) {
-	if (r[0] === 0xFF || r[0x14] > 2) return null;
+	if (r[0] === 0xFF) return null;
+	if (r[0x14] === M17_CONTACT) return decodeM17Contact(r);
+	if (r[0x14] > 2) return null;
 	const type = CALL_TYPES[r[0x14]];
 	const id = type === "all" ? 0xFFFFFF : getBcdId(r, 0x10);
 	if (!id) return null;
@@ -187,8 +210,23 @@ export function decodeContact(r) {
 	return { name: getName(r, 0, 16), id, type, timeslot: ts };
 }
 
+function encodeM17Contact(c, r, was) {
+	const addr = addrOf(c.callsign);
+	putName(r, 0, 16, c.name);
+	let a = addr;
+	for (const i of [0x16, 0x15, 0x13, 0x12, 0x11, 0x10]) {
+		r[i] = Number(a & 0xFFn);
+		a >>= 8n;
+	}
+	r[0x14] = M17_CONTACT;
+	if (was?.type !== "m17") r[0x17] = 0x01;
+	return r;
+}
+
 export function encodeContact(c, r) {
-	const was = decodeContact(r);
+	let was = decodeContact(r);
+	if (c.type === "m17") return encodeM17Contact(c, r, was);
+	if (was?.type === "m17") was = null;	// a numeric contact over an M17 one: the address octets are no tone or ring
 	putName(r, 0, 16, c.name);
 	putBcdId(r, 0x10, c.type === "all" ? 0xFFFFFF : c.id);
 	r[0x14] = CALL_TYPES.indexOf(c.type);

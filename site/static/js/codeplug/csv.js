@@ -373,9 +373,12 @@ function coordText(x) {
 
 // --- Export ---
 
+// M17 contacts have no column in the contacts CSV (a callsign is no DMR ID): left out, and counted for the page to say
+export const leftOut = (m, table) => (table === "contacts" ? m.contacts.filter((c) => c.type === "m17").length : 0);
+
 export function exportTable(m, table) {
 	const spec = TABLES[table];
-	return stringify([spec.columns.map((x) => x.header), ...m[table].map((r) => spec.columns.map((x) => x.get(r, m)))]);
+	return stringify([spec.columns.map((x) => x.header), ...m[table].filter((r) => r.type !== "m17").map((r) => spec.columns.map((x) => x.get(r, m)))]);
 }
 
 // --- Import ---

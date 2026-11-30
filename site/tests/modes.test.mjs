@@ -627,6 +627,94 @@ test("M17: offered with the radio's feature; CAN, Talk to and callsign checks", 
 	}
 });
 
+import { decodeContact, encodeContact, contactKept, CONTACTS, CONTACT_SIZE } from "../static/js/codeplug/records.js";
+import { exportTable, leftOut } from "../static/js/codeplug/csv.js";
+import { exportQdmr } from "../static/js/codeplug/qdmr.js";
+
+test("vectors: M17 contacts (m17-codeplug.md 5)", () => {
+	const v = vectors("m17contact");
+	assert.ok(v.length >= 8);
+	for (const l of v) {
+		const [b, addr, ...call] = l.split(" ");
+		const want = bytes(b);
+		const rec = new Uint8Array(CONTACT_SIZE).fill(0xFF);
+		rec.set(new TextEncoder().encode("Paddy"), 0);
+		rec.set(want.subarray(0, 4), 0x10);
+		rec[0x14] = want[4];
+		rec.set(want.subarray(5, 7), 0x15);
+		rec[0x17] = want[7];
+		const c = decodeContact(rec);
+		if (addr === "-") {
+			assert.equal(c, null, l);
+			continue;
+		}
+		assert.equal(c.type, "m17", l);
+		assert.equal(m17.addrOf(c.callsign).toString(16).padStart(12, "0").toUpperCase(), addr, l);
+		assert.equal(c.callsign, call.join(" "), l);
+		// and back: the same bytes
+		const out = new Uint8Array(CONTACT_SIZE).fill(0xFF);
+		encodeContact({ name: "Paddy", type: "m17", callsign: call.join(" "), id: 0, timeslot: 0 }, out);
+		assert.equal(hexOf(out.subarray(0x10, 0x18)), b, l);
+	}
+});
+
+function m17Contacts() {
+	const m = empty();
+	m.contacts.push(newContact({ name: "Main Ops", id: 201 }), newContact({ name: "Paddy", type: "m17", callsign: "MM9PDY", id: 0 }));
+	numberAll(m);
+	return m;
+}
+
+test("M17 contacts: round trip, no problems, kept beside DMR contacts", () => {
+	const m = m17Contacts();
+	assert.deepEqual(validate(m).filter((x) => x.table === "contacts"), []);
+	const again = decode(encode(m));
+	assert.deepEqual(again.contacts.map((c) => [c.name, c.type, c.callsign ?? null]), [["Main Ops", "group", null], ["Paddy", "m17", "MM9PDY"]]);
+	assert.equal(again.contacts[1].number, 2);
+	assert.equal(decode(encode(again)).contacts.length, 2);
+});
+
+test("M17 contacts: a bad callsign is a problem", () => {
+	for (const call of ["", "ALL", " A", "ABCDEFGHIJ", "A*B"]) {
+		const m = m17Contacts();
+		m.contacts[1].callsign = call;
+		assert.ok(has(validate(m), "m17_contact_call"), JSON.stringify(call));
+	}
+});
+
+test("M17 contacts: records of another kind are kept and their slot is never given away", () => {
+	const img = encode(m17Contacts());
+	const raw = new Uint8Array(CONTACT_SIZE).fill(0xFF);
+	raw.set(new TextEncoder().encode("Other"), 0);
+	raw.set([1, 2, 3, 4], 0x10);
+	raw[0x14] = 0x85;	// a kind this editor doesn't know
+	raw.set([5, 6], 0x15);
+	raw[0x17] = 0x01;
+	assert.equal(contactKept(raw), true);
+	assert.equal(decodeContact(raw), null);
+	const at = (n) => CONTACTS + CONTACT_SIZE * (n - 1);
+	img.bytes.set(raw, at(3));
+	const m = decode(img);
+	assert.equal(m.contacts.length, 2);
+	assert.deepEqual([...m.keptContacts], [3]);
+	// a new contact takes slot 4, and the kept record survives the write byte for byte
+	m.contacts.push(newContact({ name: "New", id: 7 }));
+	numberAll(m);
+	assert.equal(m.contacts[2].number, 4);
+	const out = encode(m);
+	assert.deepEqual([...out.bytes.subarray(at(3), at(3) + CONTACT_SIZE)], [...raw]);
+});
+
+test("M17 contacts: left out of the CSV and the qdmr file, and counted", () => {
+	const m = m17Contacts();
+	assert.equal(leftOut(m, "contacts"), 1);
+	assert.equal(leftOut(m, "channels"), 0);
+	assert.ok(!exportTable(m, "contacts").includes("MM9PDY"));
+	const q = exportQdmr(m);
+	assert.ok(!q.text.includes("Paddy"));
+	assert.deepEqual(q.notes.filter((n) => n.code === "m17_contact"), [{ code: "m17_contact", n: 1 }]);
+});
+
 test("AES keys are traffic keys: round-trip by system and ID, stripped exports retain the protected channel", () => {
 	const m = empty(), c = newChannel({ name: "Voice" });
 	m.channels.push(c);

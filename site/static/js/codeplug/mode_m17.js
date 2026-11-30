@@ -26,7 +26,7 @@ export function addrOf(text) {
 	return addr;
 }
 
-function textOf(addr) {
+export function textOf(addr) {
 	if (addr >= RESERVED) return "";
 	let text = "";
 	while (addr > 0n) {
@@ -34,6 +34,14 @@ function textOf(addr) {
 		addr /= 40n;
 	}
 	return text;
+}
+
+// A contact's callsign (m17-codeplug.md 5.2): 1 to 9 characters, spaces inside, none first, not ALL: the text as stored,
+// else null. Its address is addrOf(text)
+export function contactCall(text) {
+	const call = upper(dropTrailingSpaces(String(text ?? "")));
+	const addr = addrOf(call);
+	return call !== "" && call !== "ALL" && call !== "@ALL" && addr !== null && addr !== ALL && addr % 40n !== 0n ? call : null;
 }
 
 function callOf(text) {

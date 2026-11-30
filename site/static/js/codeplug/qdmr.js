@@ -391,8 +391,11 @@ export function exportQdmr(m) {
 		radioIDs.push({ dmr: flow({ id, name: String(c.dmrId), number: c.dmrId }) });
 	}
 
-	const cn = num(m.contacts);
-	const contacts = m.contacts.map((c) => ({
+	// M17 contacts: qdmr's file has no place for them
+	const dmrContacts = m.contacts.filter((c) => c.type !== "m17");
+	if (dmrContacts.length !== m.contacts.length) note("m17_contact", m.contacts.length - dmrContacts.length);
+	const cn = num(dmrContacts);
+	const contacts = dmrContacts.map((c) => ({
 		dmr: flow({
 			id: `cont${cn.get(c)}`, name: c.name, ring: false,
 			type: { group: "GroupCall", private: "PrivateCall", all: "AllCall" }[c.type],
@@ -400,7 +403,7 @@ export function exportQdmr(m) {
 			openGD77: flow({ timeSlotOverride: c.timeslot ? `TS${c.timeslot}` : "None" }),
 		}),
 	}));
-	m.dtmfContacts.forEach((d, i) => contacts.push({ dtmf: flow({ id: `cont${m.contacts.length + i + 1}`, name: d.name, number: d.code }) }));
+	m.dtmfContacts.forEach((d, i) => contacts.push({ dtmf: flow({ id: `cont${dmrContacts.length + i + 1}`, name: d.name, number: d.code }) }));
 	const cref = (c) => (c && typeof c === "object" && cn.has(c) ? `cont${cn.get(c)}` : undefined);
 
 	const ln = num(m.rxLists);

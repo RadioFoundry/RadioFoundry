@@ -60,7 +60,8 @@ export function openfwEvidence(b) {
 	for (let n = 1; n <= LIMITS.contacts; n++) {
 		const a = CONTACTS + (n - 1) * CONTACT_SIZE;
 		if (!has(a, CONTACT_SIZE)) break;
-		if (decodeContact(b.subarray(a, a + CONTACT_SIZE))) named(latinName(b, a, 16));
+		const c = decodeContact(b.subarray(a, a + CONTACT_SIZE));
+		if (c && c.type !== "m17") named(latinName(b, a, 16));	// an M17 contact is not evidence of the layout
 	}
 	for (let n = 1; n <= LIMITS.rxLists; n++) {
 		const a = LISTS + (n - 1) * LIST_SIZE;
