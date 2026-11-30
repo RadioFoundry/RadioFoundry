@@ -22,7 +22,7 @@ static dmrAesSeq_t aes_seq;		// the radio's MI sequence, every key
 
 static uint8_t radio_aes_alg(const channel_t *ch)
 {
-	return ch->aes_alg == DMR_ARC4_ALG ? DMR_ARC4_ALG : DMR_AES_ALG_AES256;
+	return ch->aes_alg == DMR_ARC4_ALG || ch->aes_alg == DMR_AES_ALG_AES128 ? ch->aes_alg : DMR_AES_ALG_AES256;
 }
 
 void radio_aes_start(uint32_t saved)
@@ -55,7 +55,7 @@ bool radio_aes_configure(const channel_t *ch, dmr_call_config_t *cfg)
 	uint8_t block[CODEPLUG_SYS_HDR], key[DMR_AES_KEY_BYTES];
 	uint8_t id = (uint8_t)(ch->aes_ref - 1);
 	uint8_t alg = radio_aes_alg(ch);
-	int len = alg == DMR_ARC4_ALG ? DMR_ARC4_KEY_BYTES : DMR_AES_KEY_BYTES;
+	int len = (int)dmrAesKeyBytes(alg);
 	channel_tx_allowed = false;
 	channel_key_ref = 0;
 	channel_key_alg = alg;

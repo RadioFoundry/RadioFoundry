@@ -115,6 +115,14 @@ static inline const char *codeplug_channel_kind_name(const channel_t *ch)
 	return codeplug_kind_name(ch->kind);
 }
 
+#if CONFIG_DMR_AES
+// The cipher an AES channel names, for a badge: AES256, AES128 or ARC4 (by its PI algorithm ID, not translated)
+static inline const char *codeplug_channel_cipher_name(const channel_t *ch)
+{
+	return ch->aes_alg == 0x24 ? "AES128" : ch->aes_alg == 0x21 ? "ARC4" : "AES256";
+}
+#endif
+
 static inline const char *codeplug_systype_name(uint8_t type)
 {
 	switch (type) {

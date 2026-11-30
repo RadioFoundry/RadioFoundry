@@ -20,6 +20,7 @@
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #endif
+#include "dmr/dmrAes.h"
 #include "dmr/dmrArc4.h"
 #include "dmr/dmrDataService.h"
 #include "config.h"
@@ -3304,6 +3305,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 			if (ch->aes_ref) sb_u32(&b, ch->aes_ref - 1u, 1);
 			else sb_chr(&b, '?');
 			if (ch->aes_alg == DMR_ARC4_ALG) sb_str(&b, " ARC4");
+			else if (ch->aes_alg == DMR_AES_ALG_AES128) sb_str(&b, " AES128");
 		} else sb_str(&b, TR(VALUE_NONE, "None"));
 		break;
 #endif

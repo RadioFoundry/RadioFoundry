@@ -795,22 +795,28 @@ static void save_channel_job(void *ctx);
 #if CONFIG_DMR_AES && CONFIG_CHANNEL_EDIT
 void ui_svc_next_aes_key(channel_t *c)
 {
-	// Step through system/algorithm/PI key ID in numeric order (AES-256 keys, then ARC4). Read only the public record
-	// headers.
-	uint32_t current = c->kind == CODEPLUG_KIND_DMR_AES
-			   ? (uint32_t)c->system * 512 + (c->aes_alg == DMR_ARC4_ALG ? 256u : 0u) + c->aes_ref : 0;
-	uint32_t best = 0x20000u;
+	// Step through system/algorithm/PI key ID in numeric order (AES-256 keys, then AES-128, then ARC4). Read only the
+	// public record headers.
+	static const uint8_t algs[] = { DMR_AES_ALG_AES256, DMR_AES_ALG_AES128, DMR_ARC4_ALG };
+	uint32_t at = 0;
+	for (uint32_t a = 0; a < sizeof algs; a++)
+		if (c->aes_alg == algs[a])
+			at = a;
+	uint32_t current = c->kind == CODEPLUG_KIND_DMR_AES ? (uint32_t)c->system * 1024 + at * 256 + c->aes_ref : 0;
+	uint32_t best = 0x40000u;
 	codeplug_kv_cursor_t cursor;
 	uint8_t hdr[CODEPLUG_TRAFFIC_HDR];
 	uint16_t record;
 	int len;
 	codeplug_kv_begin(&cursor, CODEPLUG_KEY_TRAFFIC, CODEPLUG_KEY_TRAFFIC + 1023);
 	while ((len = codeplug_kv_next(&cursor, &record, hdr, sizeof hdr)) >= 0) {
-		bool aes = hdr[1] == DMR_AES_ALG_AES256 && len == CODEPLUG_TRAFFIC_HDR + DMR_AES_KEY_BYTES;
-		bool arc4 = hdr[1] == DMR_ARC4_ALG && len == CODEPLUG_TRAFFIC_HDR + DMR_ARC4_KEY_BYTES;
-		if ((!aes && !arc4) || hdr[0] == CODEPLUG_SYSTEM_NONE || hdr[3] != 0)
+		uint32_t a = 0;
+		while (a < sizeof algs && algs[a] != hdr[1])
+			a++;
+		if (a == sizeof algs || len != (int)(CODEPLUG_TRAFFIC_HDR + dmrAesKeyBytes(hdr[1])) ||
+		    hdr[0] == CODEPLUG_SYSTEM_NONE || hdr[3] != 0)
 			continue;
-		uint32_t rank = (uint32_t)hdr[0] * 512 + (arc4 ? 256u : 0u) + hdr[2] + 1;
+		uint32_t rank = (uint32_t)hdr[0] * 1024 + a * 256 + hdr[2] + 1;
 		if (rank > current && rank < best) {
 			codeplug_system_t sys;
 			uint8_t block[CODEPLUG_SYS_HDR];
@@ -818,11 +824,11 @@ void ui_svc_next_aes_key(channel_t *c)
 				best = rank;
 		}
 	}
-	bool none = best == 0x20000u;
+	bool none = best == 0x40000u;
 	c->kind = none ? CODEPLUG_KIND_NONE : CODEPLUG_KIND_DMR_AES;
-	c->system = none ? CODEPLUG_SYSTEM_NONE : (uint8_t)((best - 1) >> 9);
+	c->system = none ? CODEPLUG_SYSTEM_NONE : (uint8_t)((best - 1) >> 10);
 	c->aes_ref = none ? 0 : (uint16_t)(1u + ((best - 1) & 255));
-	c->aes_alg = none ? 0 : (((best - 1) & 256u) ? DMR_ARC4_ALG : DMR_AES_ALG_AES256);
+	c->aes_alg = none ? 0 : algs[((best - 1) >> 8) & 3u];
 }
 #endif
 

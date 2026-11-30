@@ -289,6 +289,11 @@ six nibbles, most significant first. Each nibble replaces on-air bits 71, 67, 63
 frame in that order (air index 0 first). These four speech bits cannot be recovered by decrypting the frame. Host
 tests check the transmitted nibbles against captured calls with different input speech.
 
+AES-128 (algorithm ID 0x24) is the same scheme with a 16-octet key and AES-128 in place of AES-256: the same PI
+header, MI words, IV, OFB skip, per-frame layout, burst F and late-entry field. Measured on air from a radio of
+another make with a throwaway key; `dmrAesTest` (`test_capture_aes128`) decrypts the captured call's first three
+superframes. Our AES-128 overs take their MIs from the same sequence (5.1.1).
+
 #### 5.1.1 The MI sequence
 
 OFB gives the same keystream whenever an IV comes back, and two overs under one keystream give a listener the XOR of

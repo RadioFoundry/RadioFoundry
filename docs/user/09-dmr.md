@@ -304,6 +304,9 @@ digits from your browser; use it rather than typing a key, since typed keys tend
 shows the digits. On the channel, choose **DMR AES-256**, select the system and PI key ID, then write the codeplug
 to the radio. Both radios must have the same key bytes and ID. The system and channel must both allow transmit.
 
+For **AES-128** (the stock firmware's AES128, and radios of other makes that have only 128-bit keys), add the key in
+the same table with **Algorithm** set to **AES-128**: 32 hexadecimal digits. Prefer AES-256 where every radio has it.
+
 For **ARC4** (the "enhanced privacy" of other makes, and the stock firmware's ARC4), add the key in the same table
 with **Algorithm** set to **ARC4**: 10 hexadecimal digits, the key ID being the other radio's key ID (on some radios
 the "Encryption ID"). A channel that names it talks ARC4. Use it only to talk to radios that have nothing better: a

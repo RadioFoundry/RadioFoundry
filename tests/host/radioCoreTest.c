@@ -3700,6 +3700,27 @@ static void test_dmr_voice_features(void)
 		pi |= sim.air[i].kind == DMR_BURST_PI_HEADER && sim.air[i].payload[0] == 0x21 &&
 		      sim.air[i].payload[2] == 0x63;
 	CHECK(pi);
+	// AES-128: algorithm 0x24 with a 16-octet record; the PI header names it
+	uint8_t tag128[] = { CODEPLUG_KIND_DMR_AES, 2, (uint8_t)check, (uint8_t)(check >> 8), CODEPLUG_TAG_TX, 0x24, 0x62 };
+	uint8_t aes128[CODEPLUG_TRAFFIC_HDR + 16] = { 2, 0x24, 0x62, 0, 0, 0x64, 0xEE, 0x89, 0x7F };
+	kv_t3_set(CODEPLUG_KEY_TRAFFIC, aes128, sizeof aes128 - 1);	// one octet short: no key
+	kv_t3_set(CODEPLUG_KEY_CH_TAG + 3, tag128, sizeof tag128);
+	reload_channel();
+	CHECK(sm.view.ch.aes_alg == 0x24 && sm.view.ch.aes_ref == 0x63);
+	first = sim.air_count;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_AES_KEY && sim.air_count == first);
+	req(RREQ_PTT, 0);
+	kv_t3_set(CODEPLUG_KEY_TRAFFIC, aes128, sizeof aes128);
+	reload_channel();
+	run(RADIO_POLL_MS + 5);
+	first = sim.air_count;
+	tx_once();
+	pi = false;
+	for (unsigned i = first; i < sim.air_count; i++)
+		pi |= sim.air[i].kind == DMR_BURST_PI_HEADER && sim.air[i].payload[0] == 0x24 &&
+		      sim.air[i].payload[2] == 0x62;
+	CHECK(pi);
 	kv_t3_clear();
 	chans[4].rx_only = false;
 	reload_channel();

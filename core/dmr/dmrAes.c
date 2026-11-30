@@ -33,25 +33,23 @@ static const uint8_t SBOX[256] = {
 	0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16,
 };
 
-#define AES256_NK	8
-#define AES256_NR	14
-
 static uint8_t xtime(uint8_t x)
 {
 	return (uint8_t)((x << 1) ^ ((x & 0x80) ? 0x1b : 0));
 }
 
-void aes256Init(aes256_ctx_t *ctx, const uint8_t key[DMR_AES_KEY_BYTES])
+// FIPS-197 5.2: nk key words, nr rounds
+static void aes_expand(aes256_ctx_t *ctx, const uint8_t *key, int nk, int nr)
 {
 	uint8_t *w = ctx->rk;
 	uint8_t rcon = 1;
 
-	memcpy(w, key, DMR_AES_KEY_BYTES);
-	for (int i = AES256_NK; i < 4 * (AES256_NR + 1); i++) {
+	memcpy(w, key, (size_t)(4 * nk));
+	for (int i = nk; i < 4 * (nr + 1); i++) {
 		uint8_t t[4];
 
 		memcpy(t, &w[(i - 1) * 4], 4);
-		if (i % AES256_NK == 0) {
+		if (i % nk == 0) {
 			uint8_t t0 = t[0];
 
 			t[0] = (uint8_t)(SBOX[t[1]] ^ rcon);
@@ -59,13 +57,24 @@ void aes256Init(aes256_ctx_t *ctx, const uint8_t key[DMR_AES_KEY_BYTES])
 			t[2] = SBOX[t[3]];
 			t[3] = SBOX[t0];
 			rcon = xtime(rcon);
-		} else if (i % AES256_NK == 4) {
+		} else if (nk > 6 && i % nk == 4) {
 			for (int k = 0; k < 4; k++)
 				t[k] = SBOX[t[k]];
 		}
 		for (int k = 0; k < 4; k++)
-			w[i * 4 + k] = (uint8_t)(w[(i - AES256_NK) * 4 + k] ^ t[k]);
+			w[i * 4 + k] = (uint8_t)(w[(i - nk) * 4 + k] ^ t[k]);
 	}
+	ctx->nr = (uint8_t)nr;
+}
+
+void aes256Init(aes256_ctx_t *ctx, const uint8_t key[DMR_AES_KEY_BYTES])
+{
+	aes_expand(ctx, key, 8, 14);
+}
+
+void aes128Init(aes256_ctx_t *ctx, const uint8_t key[DMR_AES128_KEY_BYTES])
+{
+	aes_expand(ctx, key, 4, 10);
 }
 
 void aes256Encrypt(const aes256_ctx_t *ctx, const uint8_t in[16], uint8_t out[16])
@@ -74,14 +83,14 @@ void aes256Encrypt(const aes256_ctx_t *ctx, const uint8_t in[16], uint8_t out[16
 
 	for (int i = 0; i < 16; i++)
 		s[i] = (uint8_t)(in[i] ^ ctx->rk[i]);
-	for (int r = 1; r <= AES256_NR; r++) {
+	for (int r = 1; r <= ctx->nr; r++) {
 		uint8_t t[16];
 
 		// SubBytes and ShiftRows (the state is column-major: byte 4c + row)
 		for (int c = 0; c < 4; c++)
 			for (int row = 0; row < 4; row++)
 				t[4 * c + row] = SBOX[s[4 * ((c + row) & 3) + row]];
-		if (r != AES256_NR) {
+		if (r != ctx->nr) {
 			// MixColumns
 			for (int c = 0; c < 4; c++) {
 				uint8_t *col = &t[4 * c];
@@ -225,10 +234,19 @@ bool dmrAesTxKey(const dmrAesState_t *st, uint8_t *alg, uint8_t *key_id)
 	return true;
 }
 
+unsigned dmrAesKeyBytes(uint8_t alg)
+{
+	return alg == DMR_AES_ALG_AES256 ? DMR_AES_KEY_BYTES : alg == DMR_AES_ALG_AES128 ? DMR_AES128_KEY_BYTES :
+	       alg == DMR_ARC4_ALG ? DMR_ARC4_KEY_BYTES : 0u;
+}
+
 static void use_key(dmrAesState_t *st, int8_t slot)
 {
 	if (st->aes_slot != slot) {
-		aes256Init(&st->u.aes, st->keys[slot].key);
+		if (st->keys[slot].alg == DMR_AES_ALG_AES128)
+			aes128Init(&st->u.aes, st->keys[slot].key);
+		else
+			aes256Init(&st->u.aes, st->keys[slot].key);
 		st->aes_slot = slot;
 	}
 }
@@ -357,8 +375,7 @@ void dmrAesClearKeys(dmrAesState_t *st)
 
 bool dmrAesSetKey(dmrAesState_t *st, uint8_t slot, uint8_t alg, uint8_t key_id, const uint8_t key[DMR_AES_KEY_BYTES])
 {
-	if (slot >= DMR_AES_KEY_SLOTS || (alg != 0 && alg != DMR_AES_ALG_AES256 && alg != DMR_ARC4_ALG) ||
-	    (alg != 0 && key == NULL))
+	if (slot >= DMR_AES_KEY_SLOTS || (alg != 0 && dmrAesKeyBytes(alg) == 0) || (alg != 0 && key == NULL))
 		return false;
 
 	dmrAesKey_t *k = &st->keys[slot];
@@ -367,7 +384,7 @@ bool dmrAesSetKey(dmrAesState_t *st, uint8_t slot, uint8_t alg, uint8_t key_id, 
 	if (alg != 0) {
 		k->alg = alg;
 		k->key_id = key_id;
-		memcpy(k->key, key, alg == DMR_ARC4_ALG ? DMR_ARC4_KEY_BYTES : DMR_AES_KEY_BYTES);
+		memcpy(k->key, key, dmrAesKeyBytes(alg));
 	}
 	if (st->aes_slot == (int8_t)slot) {
 		st->aes_slot = -1;

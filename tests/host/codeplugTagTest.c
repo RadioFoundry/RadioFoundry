@@ -598,10 +598,17 @@ static void test_aes_reference(void)
 	CHECK(codeplug_set_channel(10, &c));
 	CHECK(get(10).aes_ref == 0x64 && get(10).aes_alg == 0x21);
 	CHECK(strcmp(codeplug_channel_kind_name(&c), "ARC4") == 0);	// what Home and the lists show
+	CHECK(strcmp(codeplug_channel_cipher_name(&c), "ARC4") == 0);
+	c.aes_alg = 0x24;
+	CHECK(codeplug_set_channel(10, &c));
+	CHECK(get(10).aes_alg == 0x24 && strcmp(codeplug_channel_kind_name(&c), "AES") == 0);
+	CHECK(strcmp(codeplug_channel_cipher_name(&c), "AES128") == 0);
+	c.aes_alg = 0x21;
 	c.aes_alg = 0;
 	CHECK(codeplug_set_channel(10, &c));
 	CHECK(get(10).aes_alg == 0x25);
 	CHECK(strcmp(codeplug_channel_kind_name(&c), "AES") == 0);
+	CHECK(strcmp(codeplug_channel_cipher_name(&c), "AES256") == 0);
 	c.kind = CODEPLUG_KIND_NONE;
 	CHECK(codeplug_set_channel(10, &c));
 	CHECK(get(10).kind == CODEPLUG_KIND_NONE && !get(10).rx_only);
