@@ -73,12 +73,21 @@ uint32_t aprs_host_kiss_contended(void)
 	return 0;
 }
 
-size_t aprs_host_output(uint8_t *out, size_t max)
+// The engine's output a frame at a time; the tests queue it KISS-encoded, as the serial port sees it
+static kiss_dec_t fake_out;
+
+size_t aprs_host_frame_take(uint8_t *out, size_t max)
 {
-	size_t n = ring_n < max ? ring_n : max;
-	memcpy(out, ring, n);
-	memmove(ring, ring + n, ring_n - n);
-	ring_n -= n;
+	size_t used = 0, n = 0;
+	while (n == 0 && used < ring_n) {
+		n = kiss_dec_byte(&fake_out, ring[used++]);
+	}
+	memmove(ring, ring + used, ring_n - used);
+	ring_n -= used;
+	if (n > max) {
+		return 0;
+	}
+	memcpy(out, fake_out.buf, n);
 	return n;
 }
 

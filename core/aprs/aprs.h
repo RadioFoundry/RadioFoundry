@@ -271,6 +271,9 @@ bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
 void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms);
 // KISS-encoded bytes for the host: copies up to max, returns the count (0 = nothing waiting)
 size_t aprs_host_output(uint8_t *out, size_t max);
+// Or the same output a frame at a time, not KISS-encoded (type byte first): the next frame into out, its length (0
+// = none waiting). A frame aprs_host_output had begun is dropped; one longer than max is dropped and counted
+size_t aprs_host_frame_take(uint8_t *out, size_t max);
 #else
 static inline bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
 {
@@ -281,6 +284,7 @@ static inline bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_
 }
 static inline void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms) { (void)line; (void)n; (void)now_ms; }
 static inline size_t aprs_host_output(uint8_t *out, size_t max) { (void)out; (void)max; return 0; }
+static inline size_t aprs_host_frame_take(uint8_t *out, size_t max) { (void)out; (void)max; return 0; }
 static inline const char *aprs_path_text(uint8_t path) { (void)path; return ""; }
 static inline bool aprs_to_codeplug(void) { return false; }
 static inline uint8_t aprs_tx_power(uint8_t current) { return current; }

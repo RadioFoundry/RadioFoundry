@@ -1192,6 +1192,58 @@ static void test_stations_digi_igate(void)
 #endif
 
 #if CONFIG_APRS_RX
+// The output ring holds plain frames: the serial port gets them KISS-escaped a byte at a time, net.c whole; a frame
+// the serial port had begun is lost to the other, never passed on in part
+static void test_host_output_framing(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.kiss = true;
+	aprs_set_cfg(&c, now);
+	host_out_has("");
+	const char *line = "Q1ABC-9>APZTST:>a\xC0" "b\xDB" "c";
+	ax25_frame_t f;
+	uint8_t want[1 + AX25_FRAME_MAX], got[KISS_FRAME_MAX];
+	CHECK(ax25_from_tnc2(line, strlen(line), &f));
+	f.dst.h = true;
+	want[0] = KISS_CMD_DATA;
+	size_t wn = 1u + ax25_encode(&f, want + 1, sizeof(want) - 1u);
+	// Serial, one byte per read: the same frame back from a decoder, FEND and FESC escaped
+	rx_line(line);
+	static kiss_dec_t k;
+	kiss_dec_init(&k);
+	size_t n = 0, wire = 0;
+	uint8_t b;
+	while (n == 0 && aprs_host_output(&b, 1) == 1) {
+		wire++;
+		n = kiss_dec_byte(&k, b);
+	}
+	CHECK(n == wn && memcmp(k.buf, want, wn) == 0 && wire == wn + 4u);	// two FENDs, two escapes
+	CHECK(aprs_host_output(&b, 1) == 0);
+	// Whole frames
+	rx_line(line);
+	rx_line(line);
+	CHECK(aprs_host_frame_take(got, sizeof(got)) == wn && memcmp(got, want, wn) == 0);
+	CHECK(aprs_host_frame_take(got, sizeof(got)) == wn && aprs_host_frame_take(got, sizeof(got)) == 0);
+	// The serial port begins one, then net.c takes: that frame goes, the next comes whole
+	rx_line(line);
+	rx_line(line);
+	uint8_t head[5];
+	CHECK(aprs_host_output(head, sizeof(head)) == sizeof(head));
+	CHECK(aprs_host_frame_take(got, sizeof(got)) == wn && memcmp(got, want, wn) == 0);
+	CHECK(aprs_host_frame_take(got, sizeof(got)) == 0 && aprs_host_output(head, sizeof(head)) == 0);
+	// A frame longer than the caller's buffer is dropped and counted
+	aprs_view_t v0, v1;
+	aprs_get_view(&v0);
+	rx_line(line);
+	CHECK(aprs_host_frame_take(got, wn - 1u) == 0);
+	aprs_get_view(&v1);
+	CHECK(v1.host_dropped == v0.host_dropped + 1u);
+}
+
 static unsigned station_locks, station_unlocks;
 static bool station_locked;
 
@@ -2335,6 +2387,7 @@ int main(void)
 	test_rf_failures();
 #if CONFIG_APRS_RX
 	test_stations_digi_igate();
+	test_host_output_framing();
 	test_rx_stream();
 	test_rx_release_on_retune();
 	test_mute();

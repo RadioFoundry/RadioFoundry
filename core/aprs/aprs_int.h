@@ -19,7 +19,7 @@
 #define QUEUE_LEN	2		// frames waiting for the air
 #define TONES_BYTES	512		// one transmission: preamble, frames, tail (4096 symbols, 3.4 s)
 #if CONFIG_APRS_RX
-#define OUT_RING	512		// KISS bytes for the host: received frames, iGate lines
+#define OUT_RING	512		// frames for the host: received frames, iGate lines
 #else
 #define OUT_RING	256		// only our own lines to APRS-IS
 #endif
@@ -64,8 +64,11 @@ typedef struct {
 		bool want_ack;
 	} out;
 	uint16_t msg_seq;
-	uint8_t ring[OUT_RING];
+	uint8_t ring[OUT_RING];		// frames for the host, each a 16-bit length, the type byte and the data
 	uint16_t r_head, r_len;
+	uint16_t o_left;		// aprs_host_output: bytes of the frame under way still to encode
+	uint8_t o_esc;			// its escape's second byte, still to send (0: none)
+	bool o_mid;			// its closing FEND still to send
 	uint8_t host_tokens;
 	uint32_t host_refill_ms;
 	uint32_t ident_ms;

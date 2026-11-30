@@ -418,34 +418,37 @@ static bool ring_put(uint8_t b)
 	return true;
 }
 
-// One KISS frame into the ring, whole or not at all
+static uint8_t ring_get(void)
+{
+	uint8_t b = aprs_s.ring[aprs_s.r_head];
+	aprs_s.r_head = (uint16_t)((aprs_s.r_head + 1u) % OUT_RING);
+	aprs_s.r_len--;
+	return b;
+}
+
+static void ring_skip(size_t n)
+{
+	aprs_s.r_head = (uint16_t)((aprs_s.r_head + n) % OUT_RING);
+	aprs_s.r_len = (uint16_t)(aprs_s.r_len - n);
+}
+
+// One frame into the ring, whole or not at all: its length (type and data), the type, the data. KISS escaping is
+// done on the way out, so a frame takes its own size here, not up to twice that
 static void host_emit(uint8_t type, const uint8_t *data, size_t n)
 {
 	if (!aprs_s.cfg.kiss) {
 		return;
 	}
-	size_t need = 3u;
-	for (size_t i = 0; i < n; i++) {
-		need += (data[i] == KISS_FEND || data[i] == KISS_FESC) ? 2u : 1u;
-	}
-	if (need + (type == KISS_FEND || type == KISS_FESC ? 1u : 0u) > (size_t)(OUT_RING - aprs_s.r_len)) {
+	if (3u + n > (size_t)(OUT_RING - aprs_s.r_len)) {
 		aprs_s.v.host_dropped++;
 		return;
 	}
-	ring_put(KISS_FEND);
+	ring_put((uint8_t)((n + 1u) & 0xFFu));
+	ring_put((uint8_t)((n + 1u) >> 8));
 	ring_put(type);
 	for (size_t i = 0; i < n; i++) {
-		if (data[i] == KISS_FEND) {
-			ring_put(KISS_FESC);
-			ring_put(KISS_TFEND);
-		} else if (data[i] == KISS_FESC) {
-			ring_put(KISS_FESC);
-			ring_put(KISS_TFESC);
-		} else {
-			ring_put(data[i]);
-		}
+		ring_put(data[i]);
 	}
-	ring_put(KISS_FEND);
 	aprs_s.v.host_out++;
 }
 
@@ -1351,10 +1354,57 @@ size_t aprs_host_output(uint8_t *out, size_t max)
 {
 	LOCK();
 	size_t n = 0;
-	while (n < max && aprs_s.r_len > 0) {
-		out[n++] = aprs_s.ring[aprs_s.r_head];
-		aprs_s.r_head = (uint16_t)((aprs_s.r_head + 1u) % OUT_RING);
-		aprs_s.r_len--;
+	while (n < max) {
+		if (aprs_s.o_esc != 0) {
+			out[n++] = aprs_s.o_esc;
+			aprs_s.o_esc = 0;
+		} else if (aprs_s.o_left > 0) {
+			uint8_t b = ring_get();
+			aprs_s.o_left--;
+			if (b == KISS_FEND || b == KISS_FESC) {
+				out[n++] = KISS_FESC;
+				aprs_s.o_esc = b == KISS_FEND ? KISS_TFEND : KISS_TFESC;
+			} else {
+				out[n++] = b;
+			}
+		} else if (aprs_s.o_mid) {
+			out[n++] = KISS_FEND;
+			aprs_s.o_mid = false;
+		} else if (aprs_s.r_len >= 2u) {
+			aprs_s.o_left = ring_get();
+			aprs_s.o_left = (uint16_t)(aprs_s.o_left | (ring_get() << 8));
+			aprs_s.o_mid = true;
+			out[n++] = KISS_FEND;
+		} else {
+			break;
+		}
+	}
+	UNLOCK();
+	return n;
+}
+
+size_t aprs_host_frame_take(uint8_t *out, size_t max)
+{
+	LOCK();
+	if (aprs_s.o_left > 0) {	// aprs_host_output's frame: the rest of it can't make a frame
+		ring_skip(aprs_s.o_left);
+	}
+	aprs_s.o_left = 0;
+	aprs_s.o_esc = 0;
+	aprs_s.o_mid = false;
+	size_t n = 0;
+	while (n == 0 && aprs_s.r_len >= 2u) {
+		size_t len = ring_get();
+		len |= (size_t)ring_get() << 8;
+		if (len > max) {
+			ring_skip(len);
+			aprs_s.v.host_dropped++;
+			continue;
+		}
+		for (size_t i = 0; i < len; i++) {
+			out[i] = ring_get();
+		}
+		n = len;
 	}
 	UNLOCK();
 	return n;
