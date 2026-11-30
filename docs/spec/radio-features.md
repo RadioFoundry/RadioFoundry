@@ -848,7 +848,7 @@ has the frequencies and tones in effect, set from the channel's own (`base_rx_hz
 | Rule | Detail |
 |---|---|
 | Request | `radio_req_split(split)`, RREQ_SPLIT. Refused while transmitting or in hotspot mode (busy), for a value past `RADIO_SPLIT_COUNT`, for reverse on a DMR channel and where `view.split_ok` is false. |
-| Where | `view.split_ok` (`set_temporary`): a channel, not the VFO (its offset is its own setting), with a TX frequency other than its RX frequency, not RX only, not a trunked channel (the system says where). A satellite pass ends when the split moves the frequencies. |
+| Where | `view.split_ok` (`set_temporary`): a channel, not the VFO (its offset is its own setting), with a TX frequency other than its RX frequency, not RX only, not a trunked channel (the system says where), not while a satellite pass is tracked (Doppler sets the frequencies). A pass that starts while a split is on ends the split first, so the pass starts and ends on the channel's own frequencies. |
 | Talkaround | TX on the RX frequency. FM: the TX tone becomes the RX tone, so the radios listening to the repeater with tone squelch open; a channel without an RX tone keeps its TX tone. DMR: one frequency, so the call stack runs direct (`cfg.rmo` false), as a direct mode channel does. |
 | Reverse | RX on the TX frequency, TX on the RX frequency, the FM RX and TX tones swapped. Not on DMR: the call stack would keep repeater framing (`cfg.rmo`), and a radio heard on the repeater's output couldn't answer, with no repeater sync there. A mode change to DMR for now ends it (`split_dmr`): back to the repeater. |
 | Tone burst | A channel's access burst (`channel_t.tone_burst`) is not sent at key-up while a split is on: the transmission doesn't go to the repeater's input. |
@@ -861,7 +861,7 @@ has the frequencies and tones in effect, set from the channel's own (`base_rx_hz
 | Key | The side key function Talkaround/Rev (`KEYFN_SPLIT`, [ui.md](ui.md) 3.1) steps repeat, talkaround, reverse and back (on DMR repeat and talkaround only), with a toast of the strip's word: RPT, DIR, RVS. On a channel without `split_ok`: "Not used here". In hotspot mode the Hotspot screen takes every key ("Hotspot on: OK stops it"). |
 | Debug link | The `core` view's `split=` (0, 1, 2) and `split_ok=`. |
 
-Host tests: `test_split`, `test_split_dmr` and the P25 trunked channel in `test_p25_trunk_tx` in
+Host tests: `test_split`, `test_split_dmr`, the satellite pass in `test_satellite_override` and the P25 trunked channel in `test_p25_trunk_tx` in
 `tests/host/radioCoreTest.c`; dual watch and the tone burst in `tests/host/radioFeaturesTest.c`; the key in
 `tests/host/uiFlowTest.c`.
 

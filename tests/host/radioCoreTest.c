@@ -1003,6 +1003,32 @@ static void test_satellite_override(void)
 	CHECK(sm.view.ch.bw == RADIO_BW_25K);
 	CHECK(sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 123u);
 
+	// Talkaround and reverse: refused while a pass is tracked (Doppler sets the frequencies), and one already on
+	// ends as the pass starts, which then restores the channel's own frequencies (radio-features.md 6.3)
+	setup_codeplug();
+	chans[8].tx_hz = 449100000;		// "Rptr DCS" made a repeater
+	start();
+	req(RREQ_ZONE, 2);
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.split_ok);
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.ch.tx_hz == 444100000);
+	radio_sm_satellite_update(&sm, true, 2u, 3u, nominal_rx, nominal_tx, 670u,
+				 true, nominal_rx + 10u, nominal_tx + 10u, 10, 10, now);
+	CHECK(sm.satellite_view.tracking && sm.view.split == RADIO_SPLIT_OFF && !sm.view.split_ok);
+	CHECK(sm.view.ch.rx_hz == nominal_rx + 10u && sm.view.ch.tx_hz == nominal_tx + 10u);
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.split == RADIO_SPLIT_OFF && sm.view.ch.tx_hz == nominal_tx + 10u);
+	radio_sm_satellite_update(&sm, true, 2u, 3u, nominal_rx, nominal_tx, 670u,
+				 true, nominal_rx + 20u, nominal_tx + 20u, 20, 20, now + 1u);
+	CHECK(sm.satellite_view.tracking && sm.view.split == RADIO_SPLIT_OFF);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now + 2u);
+	CHECK(!sm.satellite_view.tracking && sm.view.split_ok);
+	CHECK(sm.view.ch.rx_hz == 444100000 && sm.view.ch.tx_hz == 449100000);
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.ch.tx_hz == 444100000);
+	chans[8].tx_hz = chans[8].rx_hz;
+
 	setup_codeplug();
 	start();
 	req(RREQ_VFO, 1);

@@ -533,10 +533,13 @@ static void set_temporary(radio_sm_t *sm)
 	}
 	sm->view.temp = t;
 	sm->view.temporary = t != 0 || sm->view.split != RADIO_SPLIT_OFF;
-	// A duplex channel of its own frequencies: not the VFO (its offset is its own setting) or a trunked channel (the
-	// system says where: DMR Tier III or P25). A satellite pass ends when talkaround moves the frequencies
+	// A duplex channel of its own frequencies: not the VFO (its offset is its own setting), a trunked channel (the
+	// system says where: DMR Tier III or P25) or a satellite pass being tracked (Doppler sets the frequencies)
 	sm->view.split_ok = !sm->view.vfo && !sm->view.ch.rx_only && !codeplug_kind_trunked(sm->view.ch.kind) &&
 			    sm->base_tx_hz != 0 && sm->base_tx_hz != sm->base_rx_hz;
+#if CONFIG_SATELLITE_TLE
+	sm->view.split_ok = sm->view.split_ok && !sm->satellite_session;
+#endif
 #if CONFIG_DMR_TRUNK
 	sm->view.split_ok = sm->view.split_ok && !sm->t3_tagged;
 #endif
@@ -1001,6 +1004,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 		sm->satellite_view.tracking = false;
 		sm->satellite_view.status = 0;
 		sm->satellite_view.rx_offset_hz = sm->satellite_view.tx_offset_hz = 0;
+		set_temporary(sm);	// view.split_ok without the pass
 	}
 	#endif
 	sm->retune_pending = sm->retune_due = false;	// this tune is the one they wait for
@@ -1138,6 +1142,7 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 		sm->satellite_view.tracking = false;
 		sm->satellite_view.status = 0;
 		sm->satellite_view.rx_offset_hz = sm->satellite_view.tx_offset_hz = 0;
+		set_temporary(sm);
 		satellite_apply_pending(sm, now_ms);
 		return;
 	}
@@ -1148,6 +1153,7 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 		sm->satellite_view.tracking = false;
 		sm->satellite_view.status = 0;
 		sm->satellite_view.rx_offset_hz = sm->satellite_view.tx_offset_hz = 0;
+		set_temporary(sm);
 		changed(sm);
 		return;
 	}
@@ -1156,6 +1162,10 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 				 satellite_same_channel(sm);
 		sm->satellite_session = true;
 		if (!restoring) {
+			if (sm->view.split != RADIO_SPLIT_OFF) {	// the pass starts from the channel's own frequencies
+				sm->view.split = RADIO_SPLIT_OFF;
+				split_apply(sm);
+			}
 			sm->satellite_saved_vfo = sm->view.vfo;
 			sm->satellite_saved_vfo_index = sm->view.vfo_index;
 			sm->satellite_saved_zone = sm->view.zone_index;
@@ -1175,6 +1185,7 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 		sm->satellite_applied_tx_hz = sm->view.ch.tx_hz;
 		sm->satellite_config_pending = true;
 		sm->satellite_restore_config_pending = false;
+		set_temporary(sm);	// view.split_ok: none during the pass
 	}
 	sm->satellite_view.tracking = true;
 	sm->satellite_view.index = record_index;

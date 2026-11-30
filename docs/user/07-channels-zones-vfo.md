@@ -218,7 +218,8 @@ Set a key to **Talkaround/Rev** in [Settings > Keys](17-settings.md). Each press
   steps between repeat and talkaround.
 - Both are for now only. The stored channel never changes, and **Hold OK** never saves them. Changing the channel (the
   knob, **Up** / **Down**, a zone or a scan), **Back** on Home or entering the VFO goes back to the stored frequencies.
-- A simplex channel or the VFO shows "Not used here". In the VFO, set the split itself
+- A simplex channel, the VFO or a satellite pass being tracked shows "Not used here". A pass that starts while
+  talkaround or reverse is on ends it. In the VFO, set the split itself
   ([Split](#split-repeater-offset)).
 
 ## The VFO
