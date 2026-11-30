@@ -290,7 +290,7 @@ The HR_C7000's own baseband DACs are a separate pair, set by its DAC_CONTROL (`h
 firmware does at boot (three times, never again in its PTT or channel traces). The driver's default 0x8000001B powers
 the modem's DAC B down, sets its low-power bit and the undocumented b3 / b0. Which signal that DAC drives on this board
 is not known; the stock firmware runs every mode with it on. Changed on 2026-11-30 as a suspect for the DMR transmit
-eye (untested on air).
+eye (2026-11-30 on air with all these changes: SDR eye 0.58-0.64 against about 0.92 for stock, [record](../testing/dm32-bringup.md#acceptance-record-2026-11-30-m11)).
 
 ### 3.9 GPIO banks and the pin index scheme
 
@@ -747,7 +747,7 @@ like an AGC/gain table).
 | State register 0x30 | 0x0000 idle; 0xBFF1 RX on; 0xC1FE TX on. Always go through idle between RX and TX |
 | Bandwidth 0x43 | 0x3028 = 25 kHz FM; 0x4008 = 12.5 kHz FM; **0x4048 = DMR** (12.5 kHz with bit 6 set) |
 | FM TX extra writes | 0x3F = 0000, 0x40 = 34EA, 0x37 = 1D0F before switching to TX (analog only) |
-| DMR TX extra writes (set-up A, 8.10) | at key-up, as the stock firmware's digital PTT (its emulator trace, `FUN_0305a828`): 0x50 = BB18, 0x40 = 3480 + the band's calibration byte (row `BF_ROW_REG40`; without calibration 0x40 keeps its band word). Until 2026-11-30 DMR transmitted on the RX band word (39F0 at 438 MHz), a suspect for the frequency wobble in every burst's first 17 ms (untested on air). On a split channel the burst's retune writes the band word, so the burst switch writes the TX word again. The next receive set-up puts 0x50's earlier value and the band word back. Set-up B unchanged |
+| DMR TX extra writes (set-up A, 8.10) | at key-up, as the stock firmware's digital PTT (its emulator trace, `FUN_0305a828`): 0x50 = BB18, 0x40 = 3480 + the band's calibration byte (row `BF_ROW_REG40`; without calibration 0x40 keeps its band word). Until 2026-11-30 DMR transmitted on the RX band word (39F0 at 438 MHz), a suspect for the frequency wobble in every burst's first 17 ms (2026-11-30 on air with all these changes: SDR eye 0.58-0.64 against about 0.92 for stock, [record](../testing/dm32-bringup.md#acceptance-record-2026-11-30-m11)). On a split channel the burst's retune writes the band word, so the burst switch writes the TX word again. The next receive set-up puts 0x50's earlier value and the band word back. Set-up B unchanged |
 
 Band select by frequency (f in 10 Hz units; first matching row wins):
 
@@ -811,7 +811,7 @@ burst. Found on a board with the same chips (measured there); DMR TX off air sti
 After a burst the LNA comes back on only when the transmission listens between its bursts (the modem's `tx_listen`: an
 SFR's inbound slot, a repeater's outbound; `hrc_dmr_tx_listening`). Otherwise it stays off to the transmission's end, as
 in the stock firmware. Until 2026-11-30 it was switched on and off at every burst; that step was a suspect for a
-±400 Hz frequency wobble 2-17 ms into every burst (untested on air).
+±400 Hz frequency wobble 2-17 ms into every burst (2026-11-30 on air with all these changes: SDR eye 0.58-0.64 against about 0.92 for stock, [record](../testing/dm32-bringup.md#acceptance-record-2026-11-30-m11)).
 
 Split channels (RX and TX frequencies differ: a repeater or a duplex hotspot) have one synthesizer for both. RadioFoundry keeps
 it on the RX frequency from key-up on, so the radio hears the downlink's CACH and sync between bursts and can time its
@@ -822,8 +822,7 @@ hotspot's downlink, never aligned to it, and its bursts were not taken. The radi
 
 **Burst TX-on timing.** Since 2026-11-30 the PA keys up as in the stock firmware: the PA select and the step's drive in
 one step (`PA_KEYUP_FIXED`), at 0.9 ms (UHF) or 0.5 ms (VHF) before the first symbol, with no boost. The boost's drive
-steps in the 1.5 ms before every burst were a suspect for the frequency wobble in the burst's first 17 ms (untested on
-air). A low step's drive alone takes 3-4 ms to full power, so its first symbols go out low. The rest of this section
+steps in the 1.5 ms before every burst were a suspect for the frequency wobble in the burst's first 17 ms (2026-11-30 on air with all these changes: SDR eye 0.58-0.64 against about 0.92 for stock, [record](../testing/dm32-bringup.md#acceptance-record-2026-11-30-m11)). A low step's drive alone takes 3-4 ms to full power, so its first symbols go out low. The rest of this section
 and the table below describe the boost as it was measured, kept for a return to it.
 
 The per-burst RF task ([modem-hrc7000.md](modem-hrc7000.md) 3.1a) runs the TX-on at points

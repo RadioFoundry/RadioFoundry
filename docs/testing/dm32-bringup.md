@@ -203,8 +203,7 @@ make BOARD=dm32 CONFIG_M17_VOICE=y CONFIG_M17_STATIC_CODEC=y CONFIG_DMR_TRUNK=n
 ```
 
 This profile retains conventional DMR, P25, NXDN, and M17 packets. The static codec switch links the
-microphone encoder and reserves its workspace. M10 real-time codec timing and on-air speech in both directions
-are pending.
+microphone encoder and reserves its workspace. On-air speech in both directions is recorded below (2026-11-30).
 
 The first M9 receive check on November 28, 2026 used a Pi-Star MMDVM hotspot connected to reflector module T.
 The display showed the expected callsign, but speech from the reflector app broke up badly and failed
@@ -215,6 +214,28 @@ On the approved setup, use a compatible source playing known plain M17 speech. M
 squelch is on. Verify that the receive counters advance, the radio returns to idle, and the speech is
 intelligible. For transmit, speak a known phrase and check intelligibility on a compatible receiver.
 [Opt-in voice HIL tests](../spec/m17.md#11-tests)
+
+### Acceptance record, 2026-11-30 (M11)
+
+Owner's on-air tests of the build at `9015c5d5`, through a Pi-Star hotspot (ECHO) and on simplex. This supersedes
+the 2026-11-28 receive failure above.
+
+| Check | Result |
+|---|---|
+| M17 voice receive | works, both through the hotspot and on simplex |
+| M17 voice transmit | works. SDR eye 0.83, BER 0, decoded level about -25 dBFS RMS at Mic gain step 5 |
+| Mic gain | step 5 recommended for M17 and DMR: above 5 the limiter takes the extra gain, so a louder step only adds distortion |
+| Own-tail mute | for 1 s after unkey an M17 stream with our own callsign is muted, so a hotspot's rebroadcast of our over is not played. An ECHO reply and other stations still play |
+| DMR transmit | each burst starts as the stock firmware does (LNA held off, PA keyed in one step, the stock FD6818 words, modem DAC control as stock). SDR eye 0.58-0.64, BER at most 0.18 %, embedded LC decodes. Stock is about 0.92, so a gap remains |
+
+Known limits, both under investigation:
+
+- Received M17 speech sounds a little robotic, less clear than DMR on the same radio.
+- Occasional short dropouts: frames are discarded as an old call.
+
+Practical notes: the programming cable kills the microphone, and the debug link runs over it. Polling the debug
+link during a call blocks PTT, so read counters after the call. `view` keeps the M17 receive counters after the
+call (`m17v.rx_*`, `m17v.last_*`, `rx_own`, `spk_reprimes`).
 
 ## NXDN Scrambler interoperability
 
