@@ -1451,9 +1451,20 @@ class DebugLink:
         payload += raw
         self.radio(OP_M17, bytes(payload))
 
+    def m17_bench_views(self):
+        """The m17 and m17_cal views merged: the bench keys moved to m17_cal, older firmware has them in m17 and may
+        lack m17_cal"""
+        v = self.view(["m17"])
+        try:
+            v.update(self.view(["m17_cal"]))
+        except DebugLinkError as e:
+            if e.status not in (ST_BAD_ARG, ST_UNAVAILABLE):
+                raise
+        return v
+
     def m17_bench(self):
         """Run the receive codec bench (RADIO op 44 cmd 5) and read its result."""
-        v = self.view(["m17"])
+        v = self.m17_bench_views()
         if "c2.scratch" not in v:
             raise DebugLinkError("M17 codec bench is unavailable", ST_UNAVAILABLE)
         if v.get("m17.on") != "1":
@@ -1468,21 +1479,15 @@ class DebugLink:
             if e.status == ST_REFUSED:
                 raise DebugLinkError("M17 codec bench did not complete on the audio task", e.status) from e
             raise
-        v = self.view(["m17"])
+        v = self.m17_bench_views()
         keys = ("c2.dec_cycles", "c2.dec_crc", "c2.audio_free", "c2.scratch", "c2.dec_bytes", "c2.enc",
                 "c2.dec_mean", "c2.prof_total", "c2.probe_cycles", "c2.cos_cycles", "c2.cos_calls",
                 "c2.exp2_cycles", "c2.exp2_calls", "c2.log2_cycles", "c2.log2_calls", "c2.rfft_cycles",
                 "c2.rfft_calls", "c2.irfft_cycles", "c2.irfft_calls", "m17.voice_mem")
         result = {key: v[key] for key in keys}
-        try:
-            calibration = self.view(["m17_cal"])
-        except DebugLinkError as e:
-            if e.status not in (ST_BAD_ARG, ST_UNAVAILABLE):
-                raise
-            return result
         for key in ("c2.loop_cycles", "c2.dec_nosched", "c2.dec_masked", "c2.enc_cycles", "c2.enc_mean", "c2.enc_frame"):
-            if key in calibration:
-                result[key] = calibration[key]
+            if key in v:
+                result[key] = v[key]
         return result
 
     def vfo_sfr(self, role, inbound_ts=1, framing=0, hang=0):
@@ -3040,23 +3045,26 @@ def self_test():
     class BenchRadio(DebugLink):
         timeout = 1.0
 
-        def __init__(self, calibration):
+        def __init__(self, calibration, bench_in_cal=False):
             self.calibration = calibration
+            self.bench_in_cal = bench_in_cal
 
         def request(self, cmd, payload=b"", timeout=None):
             if cmd == RADIO and payload == bytes([OP_M17, 5]):
                 return ST_OK, b""
             assert cmd == GET_VIEW
+            keys = ("dec_cycles dec_crc audio_free scratch dec_bytes enc dec_mean prof_total probe_cycles "
+                    "cos_cycles cos_calls exp2_cycles exp2_calls log2_cycles log2_calls rfft_cycles rfft_calls "
+                    "irfft_cycles irfft_calls").split()
+            bench = "".join(f"c2.{key}=1\n" for key in keys)
             if payload == bytes([39]):
-                keys = ("dec_cycles dec_crc audio_free scratch dec_bytes enc dec_mean prof_total probe_cycles "
-                        "cos_cycles cos_calls exp2_cycles exp2_calls log2_cycles log2_calls rfft_cycles rfft_calls "
-                        "irfft_cycles irfft_calls").split()
-                text = "m17.on=1\nm17.voice_mem=1\n" + "".join(f"c2.{key}=1\n" for key in keys)
+                text = "m17.on=1\nm17.voice_mem=1\n" + ("truncated=1\n" if self.bench_in_cal else bench)
                 return ST_OK, struct.pack("<IB", 0, 40) + text.encode("ascii")
             assert payload == bytes([40])
             if self.calibration is None:
                 raise DebugLinkError("unknown view", ST_BAD_ARG)
-            return ST_OK, struct.pack("<IB", 0, 0xFF) + self.calibration
+            text = self.calibration + (bench.encode("ascii") if self.bench_in_cal else b"")
+            return ST_OK, struct.pack("<IB", 0, 0xFF) + text
 
     legacy = BenchRadio(None).m17_bench()
     check(len(legacy) == 20 and legacy["c2.dec_mean"] == "1", "M17 bench accepts firmware without m17_cal")
@@ -3066,6 +3074,9 @@ def self_test():
     check(BenchRadio(b"c2.loop_cycles=5\nc2.dec_nosched=3\nc2.dec_masked=2\n").m17_bench() ==
           dict(legacy, **{"c2.loop_cycles": "5", "c2.dec_nosched": "3", "c2.dec_masked": "2"}),
           "M17 bench reads calibration from view 40")
+    check(BenchRadio(b"c2.loop_cycles=5\nc2.dec_nosched=3\nc2.dec_masked=2\n", bench_in_cal=True).m17_bench() ==
+          dict(legacy, **{"c2.loop_cycles": "5", "c2.dec_nosched": "3", "c2.dec_masked": "2"}),
+          "M17 bench reads its result from view 40 when the m17 view lacks it")
     print("rfoundry_debug self-test:", "ok" if ok else "FAILED")
     return 0 if ok else 1
 

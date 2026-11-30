@@ -747,7 +747,10 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_M17_CAL:
 #if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
+		// The bench result lives here, not in the m17 view: with the packet keys that one outgrew a reply and cut
+		// them off (truncated=1). Both together are under 1,000 bytes at their widest values.
 		debuglink_m17_cal_view(t);
+		debuglink_m17_bench_view(t);
 #endif
 		break;
 #if CONFIG_TASK_CPU

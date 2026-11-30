@@ -10,7 +10,7 @@ from rfoundry_hil import skip
 def test_m17_bench(radio, pytestconfig):
     if not pytestconfig.getoption("--m17-bench"):
         skip("opt_in", "select an M17 channel and pass --m17-bench")
-    view = radio.view(["m17"])
+    view = radio.link.m17_bench_views()
     if "c2.scratch" not in view:
         skip("not_built", "built without CONFIG_M17_VOICE")
     if view.get("m17.on") != "1":
@@ -21,4 +21,4 @@ def test_m17_bench(radio, pytestconfig):
     result = radio.link.m17_bench()
     assert int(result["c2.dec_crc"], 16) == 0xB012FF9E
     assert int(result["c2.dec_cycles"]) > 0
-    assert result["c2.enc"] == "0"
+    assert result["c2.enc"] in ("0", "1")	# 1 with the static transmit codec
