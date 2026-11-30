@@ -591,7 +591,15 @@ static void test_aes_reference(void)
 	strcpy(c.name, "Renamed");
 	c.aes_ref = 1;
 	CHECK(codeplug_set_channel(10, &c));
-	CHECK(get(10).aes_ref == 1);
+	CHECK(get(10).aes_ref == 1 && get(10).aes_alg == 0x25);
+	// ARC4 (algorithm 0x21) is kept; another algorithm reads as no key
+	c.aes_alg = 0x21;
+	c.aes_ref = 0x64;
+	CHECK(codeplug_set_channel(10, &c));
+	CHECK(get(10).aes_ref == 0x64 && get(10).aes_alg == 0x21);
+	c.aes_alg = 0;
+	CHECK(codeplug_set_channel(10, &c));
+	CHECK(get(10).aes_alg == 0x25);
 	c.kind = CODEPLUG_KIND_NONE;
 	CHECK(codeplug_set_channel(10, &c));
 	CHECK(get(10).kind == CODEPLUG_KIND_NONE && !get(10).rx_only);

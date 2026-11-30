@@ -20,6 +20,7 @@
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #endif
+#include "dmr/dmrArc4.h"
 #include "dmr/dmrDataService.h"
 #include "config.h"
 #include "hal_time.h"
@@ -2812,7 +2813,8 @@ static bool ced_changed(uint8_t r)
 		return false;
 #if CONFIG_DMR_AES
 	if (r == CE_AES)
-		return ced_ch.kind != ced_orig.kind || ced_ch.system != ced_orig.system || ced_ch.aes_ref != ced_orig.aes_ref;
+		return ced_ch.kind != ced_orig.kind || ced_ch.system != ced_orig.system || ced_ch.aes_ref != ced_orig.aes_ref ||
+		       ced_ch.aes_alg != ced_orig.aes_alg;
 #endif
 #if CONFIG_P25 || CONFIG_NXDN
 	if (r == CE_CODE || r == CE_RATE)
@@ -3301,6 +3303,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 			sb_chr(&b, '/');
 			if (ch->aes_ref) sb_u32(&b, ch->aes_ref - 1u, 1);
 			else sb_chr(&b, '?');
+			if (ch->aes_alg == DMR_ARC4_ALG) sb_str(&b, " ARC4");
 		} else sb_str(&b, TR(VALUE_NONE, "None"));
 		break;
 #endif

@@ -304,6 +304,11 @@ digits from your browser; use it rather than typing a key, since typed keys tend
 shows the digits. On the channel, choose **DMR AES-256**, select the system and PI key ID, then write the codeplug
 to the radio. Both radios must have the same key bytes and ID. The system and channel must both allow transmit.
 
+For **ARC4** (the "enhanced privacy" of other makes, and the stock firmware's ARC4), add the key in the same table
+with **Algorithm** set to **ARC4**: 10 hexadecimal digits, the key ID being the other radio's key ID (on some radios
+the "Encryption ID"). A channel that names it talks ARC4. Use it only to talk to radios that have nothing better: a
+40-bit key can be found by trying them all, so ARC4 keeps out casual listeners, not a determined one.
+
 On the handset, open the DMR channel editor and press **OK** on **AES key** to cycle through the provisioned
 system number/key ID pairs. **None** removes channel AES. Save the channel to keep the choice across restarts.
 A protected channel without its key refuses PTT ("AES key or TX disabled"). Text messages and packet data aren't
