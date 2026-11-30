@@ -10,7 +10,7 @@ a codeplug ([Installing](../user/02-installing.md)); this page is for people who
 
 ```
 python3 site/build.py                       # build/site/
-python3 site/build.py --serve               # build, then http://localhost:8000 (WebUSB needs localhost or https)
+python3 site/build.py --serve               # http://localhost:8000, rebuilt on changes (WebUSB needs localhost or https)
 python3 site/build.py --firmware build/dist # with release images for the flasher (tools/release.py --out)
 python3 site/build.py --strict              # any warning fails (CI)
 site/tests/run.sh                           # the flasher's and the editor's tests (Node 20+)
@@ -35,6 +35,26 @@ Cloudflare Pages builds and deploys it (see [Hosting](#hosting)):
 
 The pull request's unit tests job also builds the site (`--strict`) and runs the flasher's tests (`tools/ci.sh`'s
 Python step).
+
+## Serving while editing
+
+`python3 site/build.py --serve` builds, serves the site and builds it again when a file in the repository (or in
+`--firmware`'s directory) changes. Reload the page to see the result.
+
+| | |
+|---|---|
+| Not watched | `.git`, `.claude`, `build`, `codecs`, `third_party`, `node_modules`, `__pycache__`, dot files and `~` backups |
+| During a build | The last build stays up. The new one replaces it when it is complete |
+| A failed build | The error is printed and the last good build stays up. A failed first build exits |
+| `--strict` | A warning fails the build |
+
+These builds keep their slow results in `build/site-cache` (safe to delete). Other builds, CI's included, use no
+cache.
+
+| Kept | Computed again when |
+|---|---|
+| `make` queries and the board registry | A file outside `site/` and `docs/` changes, a file under `docs/` appears or goes, the radio survey ([radios.md](../spec/radios.md)) changes, or a `CONFIG_`, `RFOUNDRY_` or `MAKE` environment variable differs |
+| Screenshot copies, link preview image | Their source images or the code that draws them change |
 
 ## Hosting
 
@@ -131,6 +151,8 @@ a copy up a little, smoothly. `site/tests/shots_test.py` checks the scaling.
 | `site/rfoundrysite/docs.py` | `docs/` to HTML: GitHub heading ids, `.md` links to `.html`, links out of `docs/` to the repository |
 | `site/rfoundrysite/device.py` | Radio images: frame, overlay geometry, boot screen composite |
 | `site/rfoundrysite/shots.py` | The gallery screens' scaled copies ([Screenshot copies](#screenshot-copies)) |
+| `site/rfoundrysite/devserver.py` | `--serve`: serving, watching and rebuilding ([Serving while editing](#serving-while-editing)) |
+| `site/rfoundrysite/cache.py` | The slow results `--serve` builds keep |
 | `site/rfoundrysite/toolzip.py` | `downloads/rfoundry-tool.zip`: rfoundry from the site's commit for the flasher's manual install kit, with a launcher; `data/site.json` `tool` gives its path, size and SHA-256 ([web-flasher.md](web-flasher.md#the-manual-install-kit)). `site/tests/toolzip_test.py` runs it unpacked |
 | `site/rfoundrysite/social.py` | The link preview image (`static/img/social.png`, every page's `og:image`): each radio with a different screen, rasterized with resvg |
 | `site/rfoundrysite/tmpl.py`, `site/templates/` | Page markup (below) |
