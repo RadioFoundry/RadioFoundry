@@ -22,9 +22,17 @@ int main(void)
 	}
 	CHECK(MD380_BL_PERIOD - 1u <= 0xFFFFu);
 	CHECK(md380_bl_cv(0) == 0);
-	CHECK(md380_bl_cv(1) == 18);
-	CHECK(md380_bl_cv(50) == MD380_BL_PERIOD / 2u);
+	CHECK(md380_bl_cv(1) == MD380_BL_FIRST_LIGHT);
+	CHECK(md380_bl_cv(10) == 25u);
+	CHECK(md380_bl_cv(50) == 122u);
+	CHECK(md380_bl_cv(90) == 600u);
 	CHECK(md380_bl_cv(99) < MD380_BL_PERIOD);
+	for (uint8_t p = 1; p <= 100; p++) {
+		CHECK(md380_bl_cv(p) >= md380_bl_cv((uint8_t)(p - 1u)));	// never darker for a higher percent
+	}
+	for (uint8_t i = 1; i + 1u < sizeof(md380_bl_level) / sizeof(md380_bl_level[0]) - 1u; i++) {
+		CHECK(md380_bl_level[i + 1u] * 10u <= md380_bl_level[i] * 16u);	// the settings' steps look even: ratio <= 1.6
+	}
 	CHECK(md380_bl_cv(100) == MD380_BL_PERIOD);	// above ARR: on through the whole period
 	CHECK(md380_bl_cv(255) == MD380_BL_PERIOD);
 	if (failures) {
