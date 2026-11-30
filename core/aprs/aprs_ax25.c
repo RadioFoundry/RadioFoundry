@@ -975,11 +975,18 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 	if (!want) {
 		aprs_s.rx_retry_wait = false;	// a refusal's wait is for the try it followed, not a later one
 	}
-	if (aprs_s.rx_running) {
-		uint16_t n = (uint16_t)(sizeof(aprs_s.rxbuf) / sizeof(aprs_s.rxbuf[0]));
+	if (aprs_s.rx_running && own) {
+		int16_t buf[64];	// 8 ms at 8 kHz; the mux's audio is read in place
 		uint16_t k;
-		while ((k = own ? h->rx_read(aprs_s.rxbuf, n) : (uint16_t)audio_mux_aprs_read(aprs_s.rxbuf, n)) != 0) {
-			aprs_rx_audio(aprs_s.rxbuf, k, now_ms);
+		while ((k = h->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
+			aprs_rx_audio(buf, k, now_ms);
+		}
+	} else if (aprs_s.rx_running) {
+		const int16_t *pcm;
+		uint32_t k;
+		while ((k = audio_mux_aprs_peek(&pcm)) != 0) {
+			aprs_rx_audio(pcm, k, now_ms);
+			audio_mux_aprs_consume(k);
 		}
 	}
 }

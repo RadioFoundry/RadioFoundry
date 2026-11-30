@@ -89,7 +89,6 @@ typedef struct {
 	uint16_t rx_peak;
 	uint32_t rx_start_fails, rx_retry_ms;	// starts the board refused; the next try (RX_RETRY_MS later)
 	bool rx_retry_wait;			// the last start was refused: wait for rx_retry_ms
-	int16_t rxbuf[160];
 #endif
 #endif
 } aprs_state_t;
