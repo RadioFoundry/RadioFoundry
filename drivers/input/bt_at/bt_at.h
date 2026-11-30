@@ -29,7 +29,7 @@
 //
 // Links: +CONN= with an address counts one up, +DISC= or the all-zero address one down, +READY clears them. A phone's
 // serial link prints neither: the first payload in a tunnel (+ADATA or +DATA) marks a data link up, and ERR to a send
-// (bt_at_sent) marks it down. The board uses both to know the module serves nobody and may be powered off for a while.
+// (bt_at_send_header) marks it down. The board uses both to know the module serves nobody and may be powered off for a while.
 #ifndef BT_AT_H
 #define BT_AT_H
 
@@ -68,7 +68,7 @@ typedef struct {
 	bool fob_ptt, hf_ptt, mic_ptt;	// the three PTT sources
 	bool monitor;			// the hand mic's Monitor key held (+KEY=03 until +KEY=04)
 	bool data_link;			// a tunnel payload came in since the last restart, and no send was refused
-	bool send_wait;			// a send (bt_at_sent) waits for its OK or ERR
+	bool send_wait;			// a send (bt_at_send_header) waits for its OK or ERR
 	bool mic_hello;			// the hand mic asked whether a radio is there (+BT MIC): the board answers
 	int8_t detents;			// knob steps from +KEY=01 / 02 not taken yet (bt_at_detents)
 	uint8_t key;			// the last +KEY code, 0 for none yet
@@ -80,7 +80,6 @@ typedef struct {
 	char module_ver[BT_AT_MODULE_VER];	// the module's version, "" before +VER
 	uint32_t key_events;		// +KEY lines taken
 	uint32_t lines, errors;		// lines taken; bytes or lines dropped (diagnostics)
-	uint32_t payloads;		// tunnel payloads taken
 	uint32_t aprs_frames, aprs_bad;	// the board's APRS frames: FCS good, and bad or cut short
 } bt_at_t;
 
@@ -222,7 +221,6 @@ static inline void bt_at_payload(bt_at_t *b, bool mic)
 {
 	uint16_t n = b->n < BT_AT_LINE_KEEP ? b->n : (uint16_t)(BT_AT_LINE_KEEP - 1u);
 	b->line[n] = '\0';
-	b->payloads++;
 	b->data_link = true;
 	if (!mic || b->n >= BT_AT_LINE_KEEP) {
 		return;

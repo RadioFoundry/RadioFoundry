@@ -433,9 +433,9 @@ key scan, so the core sees PTT and keys as from any other key. Which radios have
 | A Bluetooth hand mic | its PTT press line until its release line, sent through the module's data tunnel |
 
 Any one held is PTT. A link that ends, or the module restarting, releases all three: a link lost mid-transmission
-doesn't hold the transmitter on, and the core's TX time-out still applies. A hand mic's key events hold their key for
-a short time each, past the core's debounce. The parser also counts the links up (a connection line with an address
-adds one, a disconnection removes one, a restart clears them). A board whose module shares an audio line with a
+doesn't hold the transmitter on, and the core's TX time-out still applies. A hand mic's knob steps and Monitor key
+are under **Keys** below. The parser also counts the links up (a connection line with an address adds one, a
+disconnection removes one, a restart clears them). A board whose module shares an audio line with a
 transmit path may power the module off for a transmission while no link is up, so the module starts clean after it.
 Present, PTT, the last key, the links, those power-offs and the counts are in the debug link's `input.bt_*` keys
 (`hal_input_t.bt_stats`). Pairing and Bluetooth audio aren't part of it.
@@ -443,7 +443,7 @@ Present, PTT, the last key, the links, those power-offs and the counts are in th
 **Reading.** Lines up to 300 bytes are taken; the first 64 are kept for parsing. A data line that gives a payload
 length (the module's classic and LE data tunnels) is followed by that many bytes, read by count, not by line ends,
 so a payload may hold any byte. The hand mic's lines are parsed inside those payloads; other payloads are data for
-the host. An add-on board between the module and the UART may send AX.25 frames it received itself, a fixed prefix
+the host. An add-on board between the module and the UART may send AX.25 frames the board received itself, a fixed prefix
 then the frame between flags: these are read as binary, their FCS checked and counted, and not decoded (the core
 decodes APRS from its own receiver).
 
@@ -454,14 +454,14 @@ board's encoder count), two press and release Monitor (a key of its own, mapped 
 
 | Step | What happens |
 |---|---|
-| Start | The module's supply is on from power-on; it gets 1.1 s to start, or until it reports ready |
+| Start | The module's supply is on from power-on; the module gets 1.1 s to start, or until it reports ready |
 | Probe | A version query every 200 ms, five times. Any line means a module (or a board in front of one) |
 | Restart | No line: the board cuts the module's supply for 400 ms and the probe runs once more after the start time. Still no line: no module, for good |
 | Set-up | With the setting on: a board in front gets its own module-on command first; then queries of the PIN, LE name and connection, the normal role (the module restarts and reports ready), automatic reconnect, mid-range microphone and speaker gains, the headset speaker path off. Each command waits for its reply and goes again a few times; an error reply ends the wait |
 | On | PTT, keys and data. A ready report nobody asked for (the module restarted) runs the set-up again |
 | Off | The setting off: the module's lines are ignored (no PTT, keys or links). Nothing is sent and the supply stays on. On again runs the set-up |
 
-A module on a microphone line loads it, so its supply and state move the transmit level. The board ticks the
+A module on a microphone line loads that line, so its supply and state move the transmit level. The board ticks the
 session only while no audio path is live (not keyed or keying, no receive audio to the speaker), and changes the
 supply only then: a level never moves under a transmission or a call. The user's off leaves the module powered, so
 the levels the radio was calibrated with hold. A board that cuts the supply for a transmission scales that
@@ -471,8 +471,8 @@ transmission's samples for the module being off, and treats a module that is off
 `hal_input_t.bt_enable`. The row is dimmed while no module has answered (`hal_bt_stats_t.present`).
 
 **Data link.** The first payload from the module marks a data link up (a serial link prints no connection line); an
-error reply to a payload sent (the module's data send command, the length then the bytes) marks it down. A restart
-clears it. The link counts for `input.bt_links` and keeps the board from cutting the module's supply for a
+error reply to a payload sent (the module's data send command, the length then the bytes) marks the link down. A
+restart clears the link. The link counts for `input.bt_links` and keeps the board from cutting the module's supply for a
 transmission. The board answers the hand mic's hello through the tunnel. No core service uses the data tunnel yet:
 a KISS bridge would add a decoder, an inbound ring and a send buffer, more RAM than the boards with a module have
 free.

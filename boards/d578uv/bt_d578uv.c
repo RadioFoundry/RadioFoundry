@@ -112,13 +112,14 @@ uint32_t d578uv_bt_scan(void)
 	return (ptt ? 1u << KEY_PTT : 0u) | (monitor ? 1u << KEY_BT_MONITOR : 0u);
 }
 
-// The hand mic's channel knob steps, for the encoder's count (input_d578uv.c)
+// The hand mic's channel knob steps, for the encoder's count (input_d578uv.c). Taken either way, so a step that came in
+// after the key scan cleared them doesn't turn the channel while Bluetooth is off or being set up
 int8_t d578uv_bt_detents(void)
 {
 	NVIC_DisableIRQ(MCU_UART4_IRQn);
 	int8_t d = bt_at_detents(&bt);
 	NVIC_EnableIRQ(MCU_UART4_IRQn);
-	return d;
+	return bt_at_session_on(&ses) ? d : 0;
 }
 
 // Settings > Connections > Bluetooth (hal_input_t.bt_enable), from the UI task: the key scan takes it
@@ -149,7 +150,7 @@ void d578uv_bt_diag(d578uv_bt_diag_t *d)
 	d->board = bt.board_ver;
 	d->aprs = bt.aprs_frames;
 	d->aprs_bad = bt.aprs_bad;
-	d->restarts = ses.restarts;
+	d->restarts = ses.restarted;
 }
 
 // The radio powers the module off for a P25 or NXDN transmission (radio_d578uv.c, tx) only while it serves no link:

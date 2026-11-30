@@ -75,11 +75,10 @@ typedef struct {
 	uint8_t tries;		// sends of this step or probe so far
 	uint8_t mark;		// the parser's reply count at the send
 	uint8_t readies;	// the parser's +READY count already seen
-	bool restarted;		// the probe already restarted the module once
+	bool restarted;		// the probe already restarted the module (once at most; diagnostics too)
 	bool want_on;		// the user's setting
 	bool sent;		// the step's command went out (it waits for the reply)
 	uint32_t t;		// when the state or the last send began
-	uint32_t restarts;	// supply restarts (diagnostics)
 } bt_at_session_t;
 
 // What the board does now: send cmd (NULL: nothing) and switch the supply (-1: leave it)
@@ -176,7 +175,6 @@ static inline bt_at_do_t bt_at_session_tick(bt_at_session_t *s, const bt_at_t *b
 				bt_at_session_go(s, BT_AT_S_ABSENT, 0, now);
 			} else {
 				s->restarted = true;
-				s->restarts++;
 				bt_at_session_go(s, BT_AT_S_CUT, 0, now);
 				d.supply = 0;
 			}

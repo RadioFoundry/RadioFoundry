@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // A Bluetooth module's AT lines (drivers/input/bt_at): presence, the APRS board and both versions, the three PTT
-// sources and the hand mic's keys in the data tunnel, counted payloads read by their length, the data link, the
+// sources and the hand mic's keys in the data tunnel, payloads read by their length, the data link, the
 // board's binary APRS frames, a dropped link or a restarted module releasing PTT, and bad bytes and long lines. Then
 // the session (bt_at_session.h): probe, a restart for a module that doesn't answer, the set-up, on and off
 #include <stdio.h>
@@ -128,7 +128,7 @@ static void test_payloads(void)
 	const uint8_t kiss[] = { 0xC0, 0x00, '+', 'X', '\n', 'O', 'K', '\r', '\n', 0xC0 };
 	feed(&b, "+ADATA:01,10\r\n");
 	feed_n(&b, kiss, sizeof(kiss));
-	CHECK(b.in == BT_AT_IN_LINE && b.payloads == 1 && b.lines == 1 && b.errors == 0);
+	CHECK(b.in == BT_AT_IN_LINE && b.data_link && b.lines == 1 && b.errors == 0);
 	CHECK(b.reply == BT_AT_R_NONE);	// the "OK" inside wasn't a reply
 	// the first payload is a data link (a phone's serial link prints no +CONN)
 	CHECK(b.data_link && bt_at_linked(&b));
@@ -139,7 +139,7 @@ static void test_payloads(void)
 	feed(&b, "+DATA:00,200\r\n");
 	feed_n(&b, (const uint8_t *)big, sizeof(big));
 	feed(&b, "+PTTKEY=1\r\n");
-	CHECK(b.payloads == 1 && b.data_link && b.fob_ptt && b.errors == 0);
+	CHECK(b.data_link && b.fob_ptt && b.errors == 0);
 	// a send: OK keeps the data link, ERR takes it down
 	char head[BT_AT_SEND_HEADER];
 	bt_at_send_header(&b, head, 9);
@@ -157,7 +157,7 @@ static void test_payloads(void)
 	// a length of 0 or past 999 isn't a payload
 	bt_at_init(&b);
 	feed(&b, "+ADATA:01,0\r\n+ADATA:01,1000\r\n+PTTKEY=1\r\n");
-	CHECK(b.in == BT_AT_IN_LINE && b.payloads == 0 && b.fob_ptt);
+	CHECK(b.in == BT_AT_IN_LINE && !b.data_link && b.fob_ptt);
 }
 
 // An AX.25 frame with its FCS, as the board sends it: "+APRS:", the flag, the frame, the FCS low byte first, the flag
@@ -394,7 +394,7 @@ static void test_session_direct(void)
 	CHECK(sim_until(&m, BT_AT_PROBE, 100));
 	feed(&m.b, "+VER:ET12_AQQX_V10043\r\n");
 	sim_setup_answers(&m);
-	CHECK(m.supply == 1 && m.s.restarts == 0);
+	CHECK(m.supply == 1 && !m.s.restarted);
 	// it restarts by itself (its supply was cut for a transmission): set up again
 	feed(&m.b, "+READY\r\n");
 	sim_run(&m, 20);
@@ -421,7 +421,7 @@ static void test_session_restart(void)
 	sim_t m;
 	sim_init(&m, true);
 	sim_run(&m, BT_AT_BOOT_MS + BT_AT_PROBES * BT_AT_PROBE_MS + 100u);
-	CHECK(m.probes == BT_AT_PROBES && m.s.state == BT_AT_S_CUT && m.supply == 0 && m.s.restarts == 1);
+	CHECK(m.probes == BT_AT_PROBES && m.s.state == BT_AT_S_CUT && m.supply == 0 && m.s.restarted);
 	sim_run(&m, BT_AT_CUT_MS - 120u);
 	CHECK(m.supply == 0);
 	sim_run(&m, 100);
@@ -433,7 +433,7 @@ static void test_session_restart(void)
 	CHECK(strcmp(m.last, "AT+BTON\r\n") == 0 && m.s.tries > 1);
 	feed(&m.b, "+BTON\r\n");
 	sim_setup_answers(&m);
-	CHECK(m.s.restarts == 1);
+	CHECK(m.s.restarted);
 	// off on the board: nothing sent, the supply stays on
 	bt_at_session_enable(&m.s, &m.b, false, m.now);
 	unsigned sends = m.sends;
@@ -452,7 +452,7 @@ static void test_session_absent(void)
 	sim_t m;
 	sim_init(&m, true);
 	sim_run(&m, 10000);
-	CHECK(m.s.state == BT_AT_S_ABSENT && m.probes == 2u * BT_AT_PROBES && m.s.restarts == 1 && m.supply == 1);
+	CHECK(m.s.state == BT_AT_S_ABSENT && m.probes == 2u * BT_AT_PROBES && m.s.restarted && m.supply == 1);
 	unsigned sends = m.sends;
 	bt_at_session_enable(&m.s, &m.b, false, m.now);
 	bt_at_session_enable(&m.s, &m.b, true, m.now);
