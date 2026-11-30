@@ -8,7 +8,10 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "config.h"
 #include "codeplug/codeplug.h"
+
+#if CONFIG_M17_CONTACTS
 
 #define M17_CONTACT_KIND	6u
 #define M17_CONTACT_TYPE	(CONTACT_OF_KIND | M17_CONTACT_KIND)
@@ -23,4 +26,5 @@ bool m17_contact_make(contact_t *c, const char *name, uint64_t addr);
 // of flash): the caller caches the answer. name may be NULL
 uint16_t m17_contact_find(uint64_t addr, char name[CODEPLUG_NAME_LEN + 1]);
 
+#endif
 #endif
