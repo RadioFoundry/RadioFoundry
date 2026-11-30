@@ -67,8 +67,6 @@
 #define READ_CHUNK		64
 #define CPS_GAP_MS		3	// a new CPS request starts after this much quiet (open-firmware-cps.md 1.2)
 #define PPP_FLAG		0x7E	// starts every PPP frame (RFC 1662); no other protocol here starts a request with it
-#define MMDVM_PROBE_LEN		3	// start, length and command: enough to tell a frame from a stray 0xE0
-#define MMDVM_PROBE_MS		20	// a frame's first bytes come together; a lone 0xE0 older than this was noise
 #define KISS_FEND_BYTE		0xC0	// a short low pulse reads as this too
 // The platform's host port is a UART (platform.mk): a transmission can disturb its line, so a lone 0xE0 or 0xC0 is
 // checked before it changes the protocol. A USB port carries no such noise and builds without those checks
@@ -101,10 +99,8 @@ static hostlink_side_hold_t side_hold;
 // RAM has no room for it
 static struct {
 	uint32_t last_rx_ms;
-	uint32_t probe_ms;		// mmdvm_probe: when the held bytes started
+	hostlink_probe_t probe;		// mmdvm_probe: a possible frame's first bytes
 	uint32_t fend_ms;		// tnc_probe: when the held FEND came
-	uint8_t probe[MMDVM_PROBE_LEN];	// mmdvm_probe: a possible frame's first bytes
-	uint8_t probe_len;
 	bool fend_held;
 	bool rx_seen;
 } sniff;
@@ -368,42 +364,21 @@ static size_t dispatch_main(const uint8_t *buf, size_t len, uint32_t now, bool n
 #endif
 
 // A transmission can disturb a UART line shared with other signals, and a short low pulse reads as 0xE0: the port
-// changes mode only for what looks like a frame. Holds the first bytes until the length and command are in, across
-// chunks. Not a frame: only the 0xE0 was noise, and the bytes held after it go on as a new request (a CPS request
-// starting within MMDVM_PROBE_MS of the pulse). Returns the bytes taken, 0 when buf is not part of a possible frame
+// changes mode only for what looks like a frame (hostlink_probe_feed decides). A frame enters hotspot mode; noise sends
+// the bytes held after the 0xE0 on as a new request (a CPS request starting within HOSTLINK_PROBE_MS of the pulse).
+// Returns the bytes taken, 0 when buf is not part of a possible frame
 static size_t mmdvm_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_request)
 {
 #if HAL_HOST_PORT_UART
-	size_t taken = 0;
+	size_t taken;
+	hostlink_probe_verdict_t v = hostlink_probe_feed(&sniff.probe, buf, len, now, new_request,
+							 (side != NULL) ? (int)side->start : -1, &taken, &noise_bytes);
 
-	if ((sniff.probe_len > 0) && ((now - sniff.probe_ms) > MMDVM_PROBE_MS)) {
-		noise_bytes += sniff.probe_len;
-		sniff.probe_len = 0;
-	}
-	if ((sniff.probe_len == 0) && (!new_request || (buf[0] != MMDVM_FRAME_START))) {
-		return 0;
-	}
-	if (sniff.probe_len == 0) {
-		sniff.probe_ms = now;
-	}
-	while ((sniff.probe_len < MMDVM_PROBE_LEN) && (taken < len)) {
-		if ((sniff.probe_len > 0) && (side != NULL) && (buf[taken] == side->start)) {
-			noise_bytes += sniff.probe_len;	// a side frame follows: the 0xE0 before it was noise
-			sniff.probe_len = 0;
-			return taken;
-		}
-		sniff.probe[sniff.probe_len++] = buf[taken++];
-	}
-	if (sniff.probe_len < MMDVM_PROBE_LEN) {
-		return taken;
-	}
-	sniff.probe_len = 0;
-	if (!hostlink_mmdvm_first_frame(sniff.probe[1], sniff.probe[2])) {
-		uint8_t rest[MMDVM_PROBE_LEN - 1u];
+	if (v == HOSTLINK_PROBE_NOISE) {
+		uint8_t rest[HOSTLINK_PROBE_LEN - 1u];
 		size_t k = 0;
 
-		noise_bytes++;
-		memcpy(rest, &sniff.probe[1], sizeof(rest));
+		memcpy(rest, &sniff.probe.b[1], sizeof(rest));
 		while (k < sizeof(rest)) {
 			size_t n = dispatch_main(&rest[k], sizeof(rest) - k, now, k == 0);
 
@@ -412,10 +387,10 @@ static size_t mmdvm_probe(const uint8_t *buf, size_t len, uint32_t now, bool new
 			}
 			k += n;
 		}
-		return taken;
+	} else if (v == HOSTLINK_PROBE_FRAME) {
+		hotspot_enter(now);
+		(void)feed_mmdvm(sniff.probe.b, HOSTLINK_PROBE_LEN, now);
 	}
-	hotspot_enter(now);
-	(void)feed_mmdvm(sniff.probe, MMDVM_PROBE_LEN, now);
 	return taken;
 #else
 	(void)len;
@@ -435,7 +410,7 @@ static size_t tnc_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 	const uint8_t fend = KISS_FEND_BYTE;
 
 	if (sniff.fend_held) {
-		bool fresh = (now - sniff.fend_ms) <= MMDVM_PROBE_MS;
+		bool fresh = (now - sniff.fend_ms) <= HOSTLINK_PROBE_MS;
 
 		sniff.fend_held = false;
 		if (!fresh || !hostlink_kiss_second(buf[0])) {

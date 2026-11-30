@@ -1401,6 +1401,42 @@ static void test_hostlink_first_frame(void)
 	CHECK(!hostlink_mmdvm_first_frame(200, MMDVM_SET_CONFIG));
 }
 
+// The MMDVM probe on a UART port: a stray 0xE0 must not swallow a CPS request that starts right after it
+static void test_hostlink_probe(void)
+{
+	hostlink_probe_t p = { 0 };
+	uint32_t noise = 0;
+	size_t taken;
+	const uint8_t e0 = MMDVM_FRAME_START, cps[] = { 'R', 0x00, 0x10, 0x00 };
+	const uint8_t ver[] = { MMDVM_FRAME_START, 3, MMDVM_GET_VERSION };
+
+	// A lone 0xE0 (a PTT pulse), then a CPS read 5 ms later: the 0xE0 is noise and the request's first bytes come
+	// back to go on as a new request, not lost with it
+	CHECK(hostlink_probe_feed(&p, &e0, 1, 1000, true, -1, &taken, &noise) == HOSTLINK_PROBE_HELD && taken == 1);
+	CHECK(hostlink_probe_feed(&p, cps, sizeof(cps), 1005, false, -1, &taken, &noise) == HOSTLINK_PROBE_NOISE);
+	CHECK(taken == 2 && p.b[1] == 'R' && p.b[2] == 0x00 && noise == 1);
+	CHECK(p.n == 0);
+	// The same request after more than HOSTLINK_PROBE_MS: the held 0xE0 was dropped, the request isn't the probe's
+	noise = 0;
+	CHECK(hostlink_probe_feed(&p, &e0, 1, 2000, true, -1, &taken, &noise) == HOSTLINK_PROBE_HELD);
+	CHECK(hostlink_probe_feed(&p, cps, sizeof(cps), 2000 + HOSTLINK_PROBE_MS + 1, true, -1, &taken, &noise) ==
+	      HOSTLINK_PROBE_NONE);
+	CHECK(taken == 0 && noise == 1 && p.n == 0);
+	// A real frame, split across chunks: a frame, its first bytes held for the caller
+	CHECK(hostlink_probe_feed(&p, ver, 1, 3000, true, -1, &taken, &noise) == HOSTLINK_PROBE_HELD);
+	CHECK(hostlink_probe_feed(&p, &ver[1], 2, 3001, false, -1, &taken, &noise) == HOSTLINK_PROBE_FRAME);
+	CHECK(taken == 2 && memcmp(p.b, ver, sizeof(ver)) == 0);
+	// A side protocol frame right after a 0xE0: the 0xE0 was noise, the side frame isn't taken
+	noise = 0;
+	const uint8_t side[] = { 0xA5, 0x01 };
+	CHECK(hostlink_probe_feed(&p, &e0, 1, 4000, true, 0xA5, &taken, &noise) == HOSTLINK_PROBE_HELD);
+	CHECK(hostlink_probe_feed(&p, side, sizeof(side), 4001, false, 0xA5, &taken, &noise) == HOSTLINK_PROBE_NONE);
+	CHECK(taken == 0 && noise == 1 && p.n == 0);
+	// Not at a request boundary, or not a 0xE0: not the probe's
+	CHECK(hostlink_probe_feed(&p, ver, sizeof(ver), 5000, false, -1, &taken, &noise) == HOSTLINK_PROBE_NONE);
+	CHECK(hostlink_probe_feed(&p, cps, sizeof(cps), 5000, true, -1, &taken, &noise) == HOSTLINK_PROBE_NONE);
+}
+
 static void test_hostlink_side_hold(void)
 {
 	hostlink_side_hold_t h = { false, 0 };
@@ -1553,6 +1589,7 @@ int main(void)
 	test_morse();
 	test_ext_space();
 	test_hostlink_first_frame();
+	test_hostlink_probe();
 	test_hostlink_side_hold();
 	test_hostlink_dtr();
 	test_trial();

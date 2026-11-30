@@ -129,6 +129,28 @@ bool hostlink_mmdvm_first_frame(uint8_t len, uint8_t cmd);
 // Whether the byte after a first KISS FEND can be a KISS frame's: another FEND, or a command on port 0
 bool hostlink_kiss_second(uint8_t b);
 
+// The MMDVM probe on a UART host port (hostlink_policy.c): a short low pulse reads as 0xE0, so an idle port holds a
+// 0xE0's first bytes until the length and command are in (across chunks) and changes mode only for a plausible frame.
+// Held bytes older than HOSTLINK_PROBE_MS were noise (a frame's first bytes come together)
+#define HOSTLINK_PROBE_LEN		3	// start, length and command
+#define HOSTLINK_PROBE_MS		20
+typedef struct {
+	uint32_t start_ms;
+	uint8_t b[HOSTLINK_PROBE_LEN];
+	uint8_t n;
+} hostlink_probe_t;
+typedef enum {
+	HOSTLINK_PROBE_NONE,	// buf is not part of a possible frame: nothing taken
+	HOSTLINK_PROBE_HELD,	// bytes taken and held, the frame not decided yet
+	HOSTLINK_PROBE_FRAME,	// b holds a plausible frame's first HOSTLINK_PROBE_LEN bytes
+	HOSTLINK_PROBE_NOISE,	// the 0xE0 was noise: b[1..] are the bytes after it, a new request each (a CPS request
+				// that started within HOSTLINK_PROBE_MS of the pulse)
+} hostlink_probe_verdict_t;
+// side_start: the side protocol's start byte (a side frame after a held 0xE0 ends the probe), or -1. *taken: the bytes
+// of buf used; *noise: dropped bytes are added
+hostlink_probe_verdict_t hostlink_probe_feed(hostlink_probe_t *p, const uint8_t *buf, size_t len, uint32_t now_ms,
+					     bool new_request, int side_start, size_t *taken, uint32_t *noise);
+
 // The side protocol's hold (hostlink_policy.c)
 typedef struct {
 	bool held;

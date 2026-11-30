@@ -26,6 +26,43 @@ bool hostlink_mmdvm_first_frame(uint8_t len, uint8_t cmd)
 	}
 }
 
+hostlink_probe_verdict_t hostlink_probe_feed(hostlink_probe_t *p, const uint8_t *buf, size_t len, uint32_t now_ms,
+					     bool new_request, int side_start, size_t *taken, uint32_t *noise)
+{
+	size_t k = 0;
+
+	*taken = 0;
+	if ((p->n > 0) && ((now_ms - p->start_ms) > HOSTLINK_PROBE_MS)) {
+		*noise += p->n;
+		p->n = 0;
+	}
+	if ((p->n == 0) && (!new_request || (len == 0) || (buf[0] != MMDVM_FRAME_START))) {
+		return HOSTLINK_PROBE_NONE;
+	}
+	if (p->n == 0) {
+		p->start_ms = now_ms;
+	}
+	while ((p->n < HOSTLINK_PROBE_LEN) && (k < len)) {
+		if ((p->n > 0) && (side_start >= 0) && (buf[k] == (uint8_t)side_start)) {
+			*noise += p->n;	// a side frame follows: the 0xE0 before it was noise
+			p->n = 0;
+			*taken = k;
+			return k > 0 ? HOSTLINK_PROBE_HELD : HOSTLINK_PROBE_NONE;
+		}
+		p->b[p->n++] = buf[k++];
+	}
+	*taken = k;
+	if (p->n < HOSTLINK_PROBE_LEN) {
+		return HOSTLINK_PROBE_HELD;
+	}
+	p->n = 0;
+	if (!hostlink_mmdvm_first_frame(p->b[1], p->b[2])) {
+		*noise += 1;
+		return HOSTLINK_PROBE_NOISE;
+	}
+	return HOSTLINK_PROBE_FRAME;
+}
+
 bool hostlink_kiss_second(uint8_t b)
 {
 	return (b == 0xC0) || (b <= 0x06);
