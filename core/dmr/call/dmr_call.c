@@ -567,11 +567,14 @@ static bool group_listened(uint32_t tg, uint32_t now)
 
 // Our own call echoed by the repeater, which trails our terminator by a few bursts, or replays an over it heard while
 // down once a wake-up in the same key-up starts it. Later, with no key-up, our ID as the source is a parrot or test
-// service playing the call back, or a clone of the ID, and plays like any other (#294)
+// service playing the call back, or a clone of the ID, and plays like any other (#294). Only a repeater (or a single
+// frequency repeater) echoes us: on plain simplex only the key-up counts, as a hotspot's parrot can answer within the
+// window. The window closes once the echo's terminator ends it (rx_burst): a call from our ID after that is a new one
 static bool own_echo(const dmr_lc_t *l, uint32_t now)
 {
 	return l->src == s.cfg.own_id &&
-	       (s.tx != TX_NONE || !elapsed(now, s.tx_end_ms, s.tx_end_seen, DMR_CALL_OWN_ECHO_MS));
+	       (s.tx != TX_NONE ||
+		((s.cfg.rmo || sfr_user()) && !elapsed(now, s.tx_end_ms, s.tx_end_seen, DMR_CALL_OWN_ECHO_MS)));
 }
 
 static bool rx_accept(const dmr_lc_t *l, uint32_t now)
@@ -1227,6 +1230,9 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 			// Through a repeater only the call's own terminator ends it (the timeout does the rest)
 			if (s.cfg.rmo && memcmp(lc, s.call_lc, DMR_LC_BYTES) != 0)
 				break;
+			// The echo of our over ended: what our ID sends next is a new call, a parrot's playback (own_echo)
+			if (s.rx == RXC_OTHER && s.rx_echo && s.tx == TX_NONE)
+				s.tx_end_seen = false;
 			memcpy(s.term_lc, s.call_lc, DMR_LC_BYTES);
 			s.term_ms = now;
 			s.term_seen = true;
