@@ -61,7 +61,7 @@ speaker plays is not measured. Skipped without a vocoder in the firmware (dmr.co
 test_nxdn_scan_from_bench[zone|dual] (opt-in: --allow-rf --allow-service-stop --allow-codeplug-write --nxdn-mhz MHz;
 the bench transmits, the radio only receives): the channel on view made a stored NXDN channel on --nxdn-mhz, a zone
 scan or dual watch with the zone's next channel started (nxdn.md 6.4, radio-features.md 2.1), and the bench's calls
-at 4800 bit/s with RAN STORED_RAN to group 1, up to SCAN_CALLS of them, until the scan holds on that channel
+at 4800 bit/s with RAN STORED_RAN to group 1, up to SCAN_CALLS of them (more for a big zone), until the scan holds on that channel
 (`scan_phase=hold`). Skipped without CONFIG_SCAN, in a zone of one channel, or where the air interface can't receive
 4800 bit/s.
 """
@@ -72,7 +72,7 @@ import time
 
 import pytest
 
-from rfoundry_hil import DebugLinkError, as_int, counter_deltas, skip, speech_file
+from rfoundry_hil import DebugLinkError, as_int, counter_deltas, scan_calls, skip, speech_file
 from rfoundry_debug import CHIP_HRC7000, CHIP_STM32F4
 from hil_config import rig
 
@@ -635,7 +635,8 @@ def test_nxdn_rx_speech(radio, sdr_bench, pytestconfig, rate):
 
 
 FIFO_GAPS_MAX = 2      # silent chunks (4 ms each) the speaker FIFO may get in a call: none expected once primed
-SCAN_CALLS = 4          # calls the bench sends while the scan comes round to the NXDN channel
+SCAN_CALLS = 4          # calls the bench sends while the scan comes round to the NXDN channel (a zone scan: more,
+                        # rfoundry_hil.scan_calls)
 SCAN_VOICE_FRAMES = 120 # 2.4 s a call: longer than a scan's round of a short zone
 
 
@@ -690,12 +691,17 @@ def test_nxdn_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
                     data = f.read()
                 n = len(data) * 4
                 assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
-                for _ in range(SCAN_CALLS):
+                calls = scan_calls(kind, as_int(core.get("zone_size"), 0), SCAN_CALLS)
+                for _ in range(calls):
                     tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / baud + 2, symbols=n, hex=data.hex(),
                                             shape="rrc", baud=baud, dev_hz=dev, clip_hz=4064)
                     while held is None and not tx.req.done.is_set():
                         x = radio.link.view(["core", "features", "nxdn"])
-                        if x.get("scan_phase") == "hold" and x.get("channel_number") == str(number):
+                        # Dual watch on a radio with a second receiver (dual.both=1): that one takes the other
+                        # channel and the main receiver stays on the selected one, which hears the call with no hold
+                        both = x.get("dual.both") == "1"
+                        if x.get("channel_number") == str(number) and (
+                                x.get("scan_phase") == "hold" or (both and x.get("nxdn.rx") == "1")):
                             held = x
                     tx.wait(n / baud + 30)
                     if held is not None:
@@ -703,7 +709,7 @@ def test_nxdn_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
         finally:
             radio.link.scan("cancel")
             radio.wait_for(lambda x: x.get("scan") == "off", 3.0, sections=("features",), what="scan off")
-    assert held is not None, f"the {kind} scan never held on channel {number} in {SCAN_CALLS} calls"
+    assert held is not None, f"the {kind} scan never held on channel {number} in {calls} calls"
     print(f"\n{kind} scan held on channel {number}: {held.get('nxdn.src')} -> {held.get('nxdn.dst')}, "
           f"RAN {held.get('nxdn.ran')}")
     assert held.get("nxdn.dst") in ("1", "0"), held        # 0: held before the call's addresses were read

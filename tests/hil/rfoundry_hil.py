@@ -1215,6 +1215,14 @@ def host_network(radio, own_id, timeout=30.0):
         yield link
 
 
+def scan_calls(kind, zone_size, calls=4):
+    """How many bench calls a scan test sends before it gives up: calls for dual watch (two channels); for a zone scan
+    enough more that they span several passes over the zone. With nothing heard a pass takes about 150 ms per
+    channel (RADIO_SCAN_DWELL_MS plus the retune), and a test call is on air about 1.5 s of every 12 s, so one call
+    per four channels."""
+    return calls if kind == "dual" else max(calls, zone_size // 4)
+
+
 def counter_deltas(before, after, keys):
     return {k: after.get(k, 0) - before.get(k, 0) for k in keys}
 

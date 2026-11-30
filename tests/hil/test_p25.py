@@ -104,7 +104,7 @@ import zlib
 
 import pytest
 
-from rfoundry_hil import as_int, skip, speech_file
+from rfoundry_hil import as_int, scan_calls, skip, speech_file
 from hil_config import rig
 
 # Receive work over the signal it covered, P25 running with nothing on the channel. The soft demodulator runs on
@@ -561,7 +561,8 @@ def test_p25_rx_speech(radio, sdr_bench, pytestconfig):
         f"decoded speech peaks at {peak} (silent output: wrong bits into the decoder?)"
 
 
-SCAN_CALLS = 4          # calls the bench sends while the scan comes round to the P25 channel
+SCAN_CALLS = 4          # calls the bench sends while the scan comes round to the P25 channel (a zone scan: more,
+                        # rfoundry_hil.scan_calls)
 
 
 @pytest.mark.feature("p25")
@@ -610,12 +611,17 @@ def test_p25_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
                     n = json.load(f)["total_syms"]
                 with open(path, "rb") as f:
                     data = f.read()
-                for _ in range(SCAN_CALLS):
+                calls = scan_calls(kind, as_int(core.get("zone_size"), 0), SCAN_CALLS)
+                for _ in range(calls):
                     tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / 4800 + 2, symbols=n, hex=data.hex(),
                                             shape="c4fm", clip_hz=4064)
                     while held is None and not tx.req.done.is_set():
                         v = radio.link.view(["core", "features", "p25"])
-                        if v.get("scan_phase") == "hold" and v.get("channel_number") == str(number):
+                        # Dual watch on a radio with a second receiver (dual.both=1): that one takes the other
+                        # channel and the main receiver stays on the selected one, which hears the call with no hold
+                        both = v.get("dual.both") == "1"
+                        if v.get("channel_number") == str(number) and (
+                                v.get("scan_phase") == "hold" or (both and v.get("p25.rx") == "1")):
                             held = v
                     tx.wait(n / 4800 + 30)
                     if held is not None:
@@ -623,7 +629,7 @@ def test_p25_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
         finally:
             radio.link.scan("cancel")
             radio.wait_for(lambda x: x.get("scan") == "off", 3.0, sections=("features",), what="scan off")
-    assert held is not None, f"the {kind} scan never held on channel {number} in {SCAN_CALLS} calls"
+    assert held is not None, f"the {kind} scan never held on channel {number} in {calls} calls"
     print(f"\n{kind} scan held on channel {number}: {held.get('p25.src')} -> {held.get('p25.dst')}")
     assert held.get("p25.dst") in (str(RX_TG), "0"), held     # 0: held before the link control was read
 
