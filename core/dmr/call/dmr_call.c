@@ -1850,6 +1850,18 @@ static void tx_start_data(uint32_t now)
 	tx_data_fill(now);
 }
 
+// The modem's driver found its chip not answering and is restarting it: nothing it is given would go on the air
+static bool modem_fault(void)
+{
+	dmr_modem_health_t h;
+
+	if (s.modem->health == NULL)
+		return false;
+	memset(&h, 0, sizeof h);
+	s.modem->health(&h);
+	return h.fault;
+}
+
 static void tx_ptt_pressed(uint32_t now)
 {
 	if (s.tx != TX_NONE)
@@ -1858,6 +1870,12 @@ static void tx_ptt_pressed(uint32_t now)
 	if (!s.modem || !s.running || !s.configured) {
 		s.tx = TX_DENIED;
 		s.view.tx_error = DMR_TX_ERR_NO_MODEM;
+		s.dirty = true;
+		return;
+	}
+	if (modem_fault()) {
+		s.tx = TX_DENIED;
+		s.view.tx_error = DMR_TX_ERR_MODEM_FAULT;
 		s.dirty = true;
 		return;
 	}
@@ -2535,7 +2553,7 @@ void dmr_call_set_data_rx(dmr_data_rx_fn fn, void *ctx)
 bool dmr_call_data_tx(const dmr_data_source_t *src)
 {
 	if (!s.modem || !s.running || !s.configured || s.tx != TX_NONE || s.ptt || s.data_active || src == NULL ||
-	    src->next == NULL)
+	    src->next == NULL || modem_fault())
 		return false;
 	s.data = *src;
 	s.data_active = true;

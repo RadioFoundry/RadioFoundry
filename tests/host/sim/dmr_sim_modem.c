@@ -116,11 +116,18 @@ static bool tx_listen_split(void)
 static void set_cc_filter(int8_t cc) { sim.cc_filter = cc; }
 static bool is_transmitting(void) { return sim.tx_active; }
 
+static void health(dmr_modem_health_t *h)
+{
+	h->fault = sim.fault;
+	h->recovers = sim.recovers;
+}
+
 const hal_dmr_modem_t sim_modem = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
 	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
+	.health = health,
 };
 
 // The same, its split listening with gaps (tx_listen_gaps)

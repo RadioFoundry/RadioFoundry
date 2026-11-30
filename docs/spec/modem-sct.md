@@ -402,3 +402,33 @@ often (GET_LOG counts the lines lost). A board offers both through the debug lin
     idle).
   Each needs the chip and the SDR bench, through the debug link's raw field access (section 8).
 - Timing of `TX_DONE` against the last burst on air; checked against a fake chip only.
+
+## 11. Health and recovery
+
+A chip that booted can stop answering later. Every request then times out: the radio can't transmit DMR, plays
+nothing, and the boot's result still says the chip runs. The engine tracks the chip's answers (`sct_health.h`) and
+the board restarts the chip when they stop.
+
+| Event | Effect |
+|---|---|
+| Any packet from the chip (an ack, a field answer) | Ends a silent fault; resets the miss count |
+| The DMR start answered | Ends any fault, a mode fault included |
+| A request unanswered in its time (a mode change, a drain, a field read) | One miss |
+| 3 misses in a row (`SCT_HEALTH_MISSES`) | Silent fault |
+| The DMR start unsent, or unanswered for 1 s (`SCT_DMR_START_WAIT_MS`, from the first poll after the start) | Mode fault at once |
+| A restart's boot failed | Boot fault |
+
+While a fault stands:
+
+- A DMR key-up is refused: `dmr.tx_error=modem_fault`, `tx_deny=modem_fault`, and the screen says "DMR modem is
+  restarting". A data send (`dmr_call_data_tx`) is refused too.
+- The board's modem task restarts the chip (its reset line and the boot, section 2) when `sct_dmr_restart_due`
+  says so: never while transmitting. Restarts back off: at once, then after 1 s, 5 s, and every 30 s after that.
+- After the restart the board calls `sct_dmr_restarted`. A transmission begun during the boot is rejected. If the boot
+  went through and the engine was started, the engine starts DMR again with its last configuration and slot lock, and
+  the fault ends when the chip answers. If the engine was stopped (FM), the boot ends the fault: nothing else would be
+  answered.
+
+A fault within 60 s (`SCT_HEALTH_STABLE_MS`) of the last one's end continues that one's back-off, so a chip that
+boots and fails again at once is not restarted in a loop. A restart after which the chip answers counts in
+`dmr.modem_recovers`. `dmr.modem_fault` is 1 while a fault stands.

@@ -101,6 +101,7 @@ once with the deny tone. On a busy channel there is no tone, and the call you ar
 | Restart to apply | A hardware option was changed and applies from the next start | Switch the radio off and on |
 | Radio refused to send | The radio's transmitter refused this transmission | "Release PTT, try again". If it repeats, restart the radio |
 | Modem refused to send | The DMR chip refused the call, or took it and sent nothing for 1.5 s | "Release PTT, try again". If it repeats, restart the radio |
+| DMR modem is restarting | The DMR chip stopped answering, and the radio restarts the chip | "Release PTT, try again" after a few seconds |
 
 The low and critical battery levels also limit transmitting. See [Battery and power](16-battery-and-power.md).
 

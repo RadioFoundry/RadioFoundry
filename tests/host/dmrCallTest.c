@@ -1261,6 +1261,20 @@ static void test_data_slot_verified(void)
 	modem_under_test = &sim_modem;
 }
 
+// The modem's driver reports a fault (hal_dmr_modem_t.health): a burst list is refused as PTT is, nothing keyed
+static void test_data_modem_fault(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	setup(&c);
+	sim.fault = true;
+	CHECK(!dlist_send() && !dmr_call_data_busy() && sim.tx_begins == 0);
+	sim.fault = false;
+	CHECK(dlist_send());
+	run_ms(4000);
+	CHECK(sim.tx_begins == 1 && dlist_err == DMR_TX_OK && !dmr_call_data_busy());
+}
+
 static void test_wake_listen(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -4144,6 +4158,7 @@ int main(void)
 	test_wake_listen();
 	test_slot_verified();
 	test_data_slot_verified();
+	test_data_modem_fault();
 	test_rmo_air_slot_alignment();
 	test_rmo_hang_end();
 	test_rmo_up_from_bursts();

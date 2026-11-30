@@ -231,6 +231,7 @@ typedef enum {
 	DMR_TX_ERR_STALLED,		// the modem took no burst for DMR_CALL_TX_STALL_MS (no slot timing)
 	DMR_TX_ERR_CEASED,		// the system stopped the over with the reverse channel
 	DMR_TX_ERR_CRYPT,		// tx_crypt_required and the over can't be encrypted (no hook, key or MI)
+	DMR_TX_ERR_MODEM_FAULT,		// the modem chip stopped answering; its driver is restarting it (health)
 } dmr_tx_error_t;
 
 typedef struct {

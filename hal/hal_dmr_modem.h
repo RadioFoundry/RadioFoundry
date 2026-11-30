@@ -116,12 +116,17 @@ typedef struct {
 } dmr_tx_burst_t;
 
 // Modem interrupts the driver found lost and recovered from (health). The first one's state is kept for the debug
-// link: the time and four words the driver's source names (its interrupt controller's)
+// link: the time and four words the driver's source names (its interrupt controller's). The caller zeroes the struct:
+// a driver fills only what it keeps
 typedef struct {
 	uint32_t stalls;	// transmissions dropped: no slot interrupt came while sending
 	uint32_t stuck;		// requests found pending with no handler run, dropped
 	uint32_t first_ms;	// hal_millis at the first of either, 0 none yet
 	uint32_t first_regs[4];
+	// A modem chip that runs its own firmware can stop answering: fault while it doesn't and the driver restarts it
+	// (no transmission can start then), recovers the restarts that brought it back
+	bool fault;
+	uint32_t recovers;
 } dmr_modem_health_t;
 
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT

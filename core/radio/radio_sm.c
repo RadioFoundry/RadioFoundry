@@ -2310,6 +2310,7 @@ static uint8_t dmr_deny_reason(uint8_t err)
 	case DMR_TX_ERR_TIMEOUT: return TXDENY_TIMEOUT;
 	case DMR_TX_ERR_CEASED: return TXDENY_CEASED;
 	case DMR_TX_ERR_CRYPT: return TXDENY_AES_KEY;
+	case DMR_TX_ERR_MODEM_FAULT: return TXDENY_MODEM_FAULT;
 	default: return TXDENY_NO_DMR;
 	}
 }

@@ -1408,6 +1408,146 @@ static void test_dmr_health(void)
 	CHECK(h.stalls == 1 && h.stuck == 1 && h.first_ms == 1060 + 10 * SCT_DMR_SLOT_MS);
 }
 
+// The health tracker alone: a run of misses is a fault, restarts back off, an answer after one counts as a recovery
+static void test_health_tracker(void)
+{
+	sct_health_t h;
+
+	sct_health_init(&h);
+	CHECK(!sct_health_due(&h, 0));
+	sct_health_miss(&h, 100);
+	sct_health_miss(&h, 200);
+	sct_health_answer(&h, false, 250);	// an answer between: the run starts over
+	sct_health_miss(&h, 300);
+	sct_health_miss(&h, 400);
+	CHECK(h.fault == SCT_FAULT_NONE);
+	sct_health_miss(&h, 500);
+	CHECK(h.fault == SCT_FAULT_SILENT && h.faults == 1 && sct_health_due(&h, 500));
+	CHECK(strcmp(sct_fault_name(h.fault), "silent") == 0);
+
+	// Restarts: at once, then 1 s, 5 s, then every 30 s
+	sct_health_tried(&h, true, 500);
+	CHECK(!sct_health_due(&h, 1499) && sct_health_due(&h, 1500));
+	sct_health_tried(&h, false, 1500);
+	CHECK(h.fault == SCT_FAULT_BOOT && !sct_health_due(&h, 6499) && sct_health_due(&h, 6500));
+	sct_health_tried(&h, true, 6500);
+	CHECK(!sct_health_due(&h, 36499) && sct_health_due(&h, 36500));
+	sct_health_tried(&h, true, 36500);
+	CHECK(!sct_health_due(&h, 66499) && sct_health_due(&h, 66500));
+	sct_health_answer(&h, false, 40000);
+	CHECK(h.fault == SCT_FAULT_NONE && h.recovers == 1 && !sct_health_due(&h, 70000));
+
+	// Failing again soon after: the back-off goes on, no restart loop
+	sct_health_fail(&h, SCT_FAULT_MODE, 41000);
+	CHECK(h.fault == SCT_FAULT_MODE && h.faults == 2 && !sct_health_due(&h, 41000) && sct_health_due(&h, 71000));
+	sct_health_answer(&h, false, 42000);	// any answer: still a mode the chip didn't take
+	CHECK(h.fault == SCT_FAULT_MODE);
+	sct_health_miss(&h, 42100);
+	sct_health_miss(&h, 42200);
+	sct_health_miss(&h, 42300);	// misses don't make the mode fault one any answer ends
+	sct_health_answer(&h, false, 42400);
+	CHECK(h.fault == SCT_FAULT_MODE);
+	sct_health_answer(&h, true, 43000);	// ended without a restart: no recovery counted
+	CHECK(h.fault == SCT_FAULT_NONE && h.recovers == 1);
+
+	// Healthy long enough: the next fault restarts at once again
+	sct_health_fail(&h, SCT_FAULT_MODE, 43000 + SCT_HEALTH_STABLE_MS);
+	CHECK(sct_health_due(&h, 43000 + SCT_HEALTH_STABLE_MS) && h.tries == 0);
+}
+
+static void answer_start(uint32_t now)
+{
+	static const uint8_t a[] = { SCT_F_DMR_CALL_SLOT, SCT_ACK_OK };
+
+	chip_packet(a, sizeof(a), SCT_TYPE_DMR, now);
+}
+
+// The engine: a start the chip never answers is a fault the core sees; a restart starts DMR again and an answer ends
+// the fault
+static void test_dmr_restart(void)
+{
+	dmr_modem_health_t h;
+	sct_health_t sh;
+
+	start();
+	answer_start(10);
+	sct_dmr_poll(10 + SCT_DMR_START_WAIT_MS);
+	memset(&h, 0, sizeof h);
+	m->health(&h);
+	CHECK(!h.fault && h.recovers == 0 && !sct_dmr_restart_due(2000));
+
+	// The chip goes silent: the next start isn't answered. Its wait is timed from the first poll after it, as the
+	// first start comes after a boot of seconds with no poll
+	start();
+	sct_dmr_poll(0);
+	sct_dmr_poll(SCT_DMR_START_WAIT_MS - 1);
+	m->health(&h);
+	CHECK(!h.fault);
+	sct_dmr_poll(SCT_DMR_START_WAIT_MS);
+	m->health(&h);
+	sct_dmr_get_health(&sh);
+	CHECK(h.fault && sh.fault == SCT_FAULT_MODE && sct_dmr_restart_due(SCT_DMR_START_WAIT_MS));
+
+	// Not while transmitting
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	CHECK(!sct_dmr_restart_due(SCT_DMR_START_WAIT_MS + 10));
+	m->tx_end();
+	for (uint32_t t = SCT_DMR_START_WAIT_MS + 30; t < SCT_DMR_START_WAIT_MS + 1000; t += 30)
+		sct_dmr_poll(t);
+	uint32_t now = 3000;
+	CHECK(sct_dmr_restart_due(now));
+
+	// A failed boot: no start sent, a boot fault, the next try a second later
+	nsent = 0;
+	sct_dmr_restarted(false, now);
+	sct_dmr_get_health(&sh);
+	CHECK(nsent == 0 && sh.fault == SCT_FAULT_BOOT && !sct_dmr_restart_due(now + 999) && sct_dmr_restart_due(now + 1000));
+
+	// The boot goes through: DMR starts again with its configuration, and the chip's answer ends the fault
+	now += 1000;
+	nsent = 0;
+	sct_dmr_restarted(true, now);
+	CHECK(nsent >= 3 && sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL) != NULL);
+	m->health(&h);
+	CHECK(h.fault);
+	answer_start(now + 50);
+	m->health(&h);
+	CHECK(!h.fault && h.recovers == 1 && !sct_dmr_restart_due(now + 100000));
+
+	// A repeater channel with a slot locked: the restart locks the slot again
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	const uint8_t *d;
+
+	sct_dmr_init(&port);
+	CHECK(m->start(&rmo, on_event, NULL));
+	m->rx_lock_slot(2);
+	sct_dmr_poll(10);
+	sct_dmr_poll(10 + SCT_DMR_START_WAIT_MS);
+	CHECK(sct_dmr_restart_due(10 + SCT_DMR_START_WAIT_MS));
+	nsent = 0;
+	sct_dmr_restarted(true, 2000);
+	d = sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL);
+	CHECK(d != NULL && d[0] == 2);
+
+	// Stopped (FM): the boot ends the fault, no restart every 30 s
+	sct_dmr_poll(2000);
+	sct_dmr_poll(2000 + SCT_DMR_START_WAIT_MS);
+	m->stop();
+	CHECK(sct_dmr_restart_due(30000));
+	sct_dmr_restarted(true, 30000);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_NONE && !sct_dmr_restart_due(100000));
+
+	// Refused twice: a fault too
+	start();
+	static const uint8_t nak[] = { SCT_F_DMR_CALL_SLOT, SCT_ACK_FIELD_ERROR };
+	chip_packet(nak, sizeof(nak), SCT_TYPE_DMR, 20);
+	sct_dmr_poll(20 + 1000);	// the engine retries a refused start once, SCT_DMR_RESTART_MS on
+	chip_packet(nak, sizeof(nak), SCT_TYPE_DMR, 40 + 1000);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_MODE);
+}
+
 // A port with rx_ready: after a transmission, no CARRIER_READY until the receiver has settled, whatever the board
 // reads meanwhile, then rx_ready; the board's readings from there as before
 static const sct_dmr_port_t port_settle = {
@@ -2105,6 +2245,8 @@ int main(void)
 	test_dmr_carrier();
 	test_dmr_carrier_ends_call();
 	test_dmr_health();
+	test_health_tracker();
+	test_dmr_restart();
 	test_dmr_carrier_settle();
 	test_dmr_tx_early_end();
 	test_dmr_tx_fields();

@@ -68,6 +68,10 @@ static struct {
 	bool voice_start;	// the frame out is the one that starts a call's voice
 	bool start_wait;	// the start's fields not all answered yet
 	bool start_retried;	// ... and the one retry a refused one gets has gone
+	bool start_timed;	// start_ms set: the first poll after the start (sct_dmr_poll)
+	uint32_t start_ms;	// when the start's wait began
+	bool started;		// started (start called, stop not since): a restart of the chip starts the engine again
+	sct_health_t health;	// whether the chip still answers (sct_health.h)
 	bool restart;		// the chip restarted or refused the start: run it again from the poll
 	uint32_t restart_ms;
 	// A received voice call per slot (a repeater's outbound can carry one in each): while on, a voice burst is
@@ -469,6 +473,7 @@ static void tx_step(void)
 	if (s.mode_wait && (int32_t)(s.now - s.mode_ms) >= SCT_DMR_MODE_WAIT_MS) {
 		s.mode_wait = false;
 		s.st.mode_timeouts++;
+		sct_health_miss(&s.health, s.now);
 	}
 	// A chip may answer only once its frames are on the air (ACK 0x0A, two slots or more after the send) and hold
 	// the next frame meanwhile: unanswered, the next one goes a slot after it anyway
@@ -491,6 +496,7 @@ static void tx_step(void)
 		if (!s.drain_heard && s.tx_sent != 0) {
 			health_mark();
 			s.st.drain_silent++;
+			sct_health_miss(&s.health, s.now);	// a whole transmission with no packet from the chip
 		}
 		tx_finish();
 	}
@@ -748,6 +754,8 @@ static void start_refused(void)
 	if (!s.start_retried) {
 		s.start_retried = true;
 		s.restart = true;
+	} else {
+		sct_health_fail(&s.health, SCT_FAULT_MODE, s.now);	// refused twice: the chip is restarted
 	}
 }
 
@@ -768,6 +776,7 @@ static void rx_ack(uint8_t id, uint8_t code)
 	} else if (id == SCT_F_DMR_CALL_SLOT && s.start_wait) {	// the last of the start
 		s.start_wait = false;
 		s.start_retried = false;
+		sct_health_answer(&s.health, true, s.now);
 	}
 	if (id == SCT_F_WORK_MODE && s.mode_wait) {
 		s.mode_wait = false;
@@ -951,8 +960,12 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 		if (!ack && s.log_id[0] != 0 && log_wanted(id))
 			log_field(it.type, id, d, n);
 #endif
-		if (field_answer(id, d, n, ack))
+		if (field_answer(id, d, n, ack)) {
+			sct_health_answer(&s.health, false, now_ms);
 			continue;
+		}
+		if (ack || id == SCT_F_ACK)
+			sct_health_answer(&s.health, false, now_ms);
 		if (id == SCT_F_ACK) {
 			rx_status(d[0]);
 			continue;
@@ -1076,6 +1089,14 @@ static void add_start_fields(sct_pkt_t *p, bool dmr)
 	}
 }
 
+// The bus refused the start's packets: the chip is restarted (sct_dmr_restart_due), and the engine starts again then
+static bool start_failed(void)
+{
+	s.start_wait = false;
+	sct_health_fail(&s.health, SCT_FAULT_MODE, s.now);
+	return false;
+}
+
 static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 {
 	if (s.port == NULL || (s.port->ready != NULL && !s.port->ready(s.port->ctx)))
@@ -1096,6 +1117,8 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 	s.restart_ms = s.now;
 	s.start_wait = true;
 	s.start_retried = false;
+	s.start_timed = false;	// s.now can be old here (the first start waits out the boot): the poll times it
+	s.started = true;
 	s.sync = DMR_SYNC_NONE;
 	s.slot_verified = false;
 	s.slot_hunt = 0;
@@ -1109,14 +1132,16 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 	sct_pkt_add1(&p, SCT_F_REPORT_FIELD, (uint8_t)(REPORT_FIELD | s.port->report_field));
 	add_start_fields(&p, false);
 	if (!send(&p))
-		return false;
+		return start_failed();
 	sct_pkt_begin(&p, SCT_TYPE_DMR);
 	send_config(&p, cfg);
 	add_start_fields(&p, true);
 	if (!send(&p))
-		return false;
+		return start_failed();
 	s.running = send_rx_mode();
 	audio_rx();	// a start in the middle of a transmission
+	if (!s.running)
+		return start_failed();
 	for (uint8_t i = 0; s.running && i < s.port->codec_start_count; i++)
 		codec_write(&s.port->codec_start[i]);
 	// The tx_fields once now as well: the first transmission after the chip's boot whose own came first went out
@@ -1131,6 +1156,7 @@ static void x_stop(void)
 	sct_pkt_t p;
 
 	s.running = false;
+	s.started = false;
 	rx_voice_clear();
 	s.tx = TX_IDLE;
 	s.q_count = 0;
@@ -1330,6 +1356,15 @@ void sct_dmr_poll(uint32_t now_ms)
 		x_start(&c, s.cb, s.cb_ctx);
 		s.start_retried = retried;
 	}
+	// The start never answered: the chip doesn't take the mode. The engine stays started; a restart of the chip
+	// (sct_dmr_restarted) runs the start again
+	if (s.start_wait && !s.start_timed) {
+		s.start_timed = true;
+		s.start_ms = now_ms;
+	} else if (s.start_wait && (int32_t)(now_ms - s.start_ms) >= SCT_DMR_START_WAIT_MS) {
+		s.start_wait = false;
+		sct_health_fail(&s.health, SCT_FAULT_MODE, now_ms);
+	}
 	tx_step();
 	rx_voice_step();
 	carrier_step();
@@ -1379,6 +1414,8 @@ static void m_health(dmr_modem_health_t *h)
 	memset(h, 0, sizeof(*h));
 	h->stalls = s.st.drain_silent;
 	h->stuck = s.st.rx_late;
+	h->fault = s.health.fault != SCT_FAULT_NONE;
+	h->recovers = s.health.recovers;
 	h->first_ms = s.st.first_ms;
 	for (unsigned i = 0; i < 4u; i++)
 		h->first_regs[i] = s.st.first[i];
@@ -1505,7 +1542,49 @@ int sct_dmr_field_poll(uint8_t *out, uint8_t cap, uint8_t *n)
 void sct_dmr_field_cancel(void)
 {
 	lock();
+	if (s.field.state == FIELD_WAIT)
+		sct_health_miss(&s.health, s.now);	// never answered
 	s.field.state = FIELD_IDLE;
+	unlock();
+}
+
+bool sct_dmr_restart_due(uint32_t now_ms)
+{
+	lock();
+	bool due = s.port != NULL && s.tx == TX_IDLE && sct_health_due(&s.health, now_ms);
+	unlock();
+	return due;
+}
+
+void sct_dmr_restarted(bool booted, uint32_t now_ms)
+{
+	lock();
+	s.now = now_ms;
+	sct_health_tried(&s.health, booted, now_ms);
+	s.field.state = FIELD_IDLE;	// whatever was asked went with the chip's state
+	if (s.tx != TX_IDLE)
+		tx_reject();	// begun during the boot (the lock isn't held then): the chip that took it is gone
+	if (!booted) {
+		s.running = false;	// nothing goes to a chip that didn't boot; started stays, so the next restart starts
+	} else if (s.started) {
+		dmr_config_t c = s.cfg;
+		int8_t slot = s.rx_slot;	// x_start clears the lock
+
+		s.running = false;
+		if (x_start(&c, s.cb, s.cb_ctx) && slot != 0)
+			x_rx_lock_slot(slot);
+	} else {
+		// Not started (FM): nothing is asked that the chip could answer, so the boot is its answer. Kept, the fault
+		// would restart the chip every 30 s
+		sct_health_answer(&s.health, true, now_ms);
+	}
+	unlock();
+}
+
+void sct_dmr_get_health(sct_health_t *out)
+{
+	lock();
+	*out = s.health;
 	unlock();
 }
 

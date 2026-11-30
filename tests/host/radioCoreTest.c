@@ -2127,6 +2127,29 @@ static void test_dmr_tx_end(void)
 	fake_radio.dmr_tx_end = NULL;
 }
 
+// The modem's driver reports its chip not answering: PTT is refused with the reason, nothing keys; once the chip is
+// back, PTT keys again
+static void test_dmr_modem_fault(void)
+{
+	dmr_start(true);
+	sim.fault = true;
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_MODEM_FAULT);
+	CHECK(sim.tx_begins == 0 && hw.tx_off_calls == hw.tx_calls && !hw.led[LED_RED]);	// the TX path off again at once
+	req(RREQ_PTT, 0);
+	run(20);
+	CHECK(sm.view.state == RS_IDLE);
+
+	sim.fault = false;
+	sim.recovers = 1;
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.view.state == RS_TX && sim.tx_begins == 1);
+	req(RREQ_PTT, 0);
+	run(DMR_CALL_TX_STALL_MS + 200);
+}
+
 // A modem with no slot timing takes the transmission and never sends (MD-380, HR_C5000 not answering): the radio must
 // not stay keyed. Released: back to receive with the arming dropped; held: refused until release
 static void test_dmr_stalled(void)
@@ -12229,6 +12252,7 @@ int main(void)
 #endif
 #endif
 	test_dmr_stalled();
+	test_dmr_modem_fault();
 	test_dmr_list_talk_target();
 #if CONFIG_VFO_DMR
 	test_vfo_dmr();

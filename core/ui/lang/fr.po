@@ -4918,6 +4918,11 @@ msgid "Modem refused to send"
 msgstr "Refus émission modem"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_MODEM_RESTARTING"
+msgid "DMR modem is restarting"
+msgstr "Redémarrage modem DMR"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_HOTSPOT_MODE"
 msgid "Hotspot mode: PTT off"
 msgstr "Mode Hotspot: PTT off"

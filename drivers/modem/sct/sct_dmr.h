@@ -25,6 +25,7 @@
 #include <stdbool.h>
 #include "hal_dmr_modem.h"
 #include "sct_pkt.h"
+#include "sct_health.h"
 
 typedef struct {
 	// One built packet to the chip, at task level. False if the bus failed
@@ -118,6 +119,9 @@ typedef struct {
 #define SCT_DMR_HUNT_LONG	12	// DMR_SLOT_FOUND reports without the verified flag before a hunt is started over
 // How long the board's carrier must stay lost before CARRIER_READY 0 goes out: a voice superframe
 #define SCT_DMR_CR_HOLD_MS	360
+// The start's last field unanswered this long: the chip doesn't take the mode (a fault, sct_health.h). It answers in
+// about 120 ms
+#define SCT_DMR_START_WAIT_MS	1000
 
 void sct_dmr_init(const sct_dmr_port_t *port);
 extern const hal_dmr_modem_t sct_dmr_modem;
@@ -162,6 +166,15 @@ bool sct_dmr_report_logged(uint8_t id);
 bool sct_dmr_call_option(uint8_t byte, uint8_t *value, bool write);
 
 void sct_dmr_get_stats(sct_dmr_stats_t *out);
+// The chip's health (sct_health.h): the engine counts its answers and the requests it left unanswered (WORK_MODE, a
+// board's field, a transmission without a packet back) and finds a fault there or in a start the chip didn't take.
+// The board's modem task asks sct_dmr_restart_due on each pass (true: a fault, its back-off over, no transmission
+// under way), then resets and boots the chip without the engine's lock held and calls sct_dmr_restarted with the
+// boot's result. The engine then starts again as it was (its configuration and slot lock), if it was started; the
+// stack's filters are kept in the engine and need nothing. hal_dmr_modem_t.health says fault and recovers to the core
+bool sct_dmr_restart_due(uint32_t now_ms);
+void sct_dmr_restarted(bool booted, uint32_t now_ms);
+void sct_dmr_get_health(sct_health_t *out);
 void sct_dmr_reset_stats(void);
 
 #endif
