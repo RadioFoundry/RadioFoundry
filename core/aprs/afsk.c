@@ -85,6 +85,8 @@ bool afsk_demod_init(afsk_demod_t *d, uint32_t rate, afsk_frame_fn fn, void *ctx
 	d->win = (uint16_t)win;
 	d->inc_mark = phase_inc(AFSK_MARK_HZ, rate);
 	d->inc_space = phase_inc(AFSK_SPACE_HZ, rate);
+	d->back_mark = d->inc_mark * win;
+	d->back_space = d->inc_space * win;
 	d->pll_step = (int32_t)phase_inc(AFSK_BAUD, rate);
 	// The peaks fall by 1/2^shift a sample: to 1/e in about 60 bits (the nearest power of two to 60 x win)
 	uint32_t t = 60u * win;
@@ -134,16 +136,11 @@ static void deliver(afsk_demod_t *d, const hdlc_dec_t *h, size_t n)
 	}
 }
 
-static void path_sample(afsk_demod_t *d, afsk_path_t *p, int32_t x, int32_t cm, int32_t sm, int32_t cs, int32_t ss)
+// osc: cos and sin of mark, then space, now (0-3) and one bit back (4-7); x_old: the path's input one bit back
+static void path_sample(afsk_demod_t *d, afsk_path_t *p, int32_t x, int32_t x_old, const int32_t *osc)
 {
-	int32_t v[4];
-	v[0] = (x * cm) >> MIX_SHIFT;
-	v[1] = (x * sm) >> MIX_SHIFT;
-	v[2] = (x * cs) >> MIX_SHIFT;
-	v[3] = (x * ss) >> MIX_SHIFT;
 	for (int k = 0; k < 4; k++) {	// exact integer sums: no drift to correct
-		p->sum[k] += v[k] - p->ring[k][d->pos];
-		p->ring[k][d->pos] = v[k];
+		p->sum[k] += ((x * osc[k]) >> MIX_SHIFT) - ((x_old * osc[4 + k]) >> MIX_SHIFT);
 	}
 	uint32_t mm = mag(p->sum[0], p->sum[1]), ms = mag(p->sum[2], p->sum[3]);
 	p->peak_mark = peak(p->peak_mark, mm, d->decay_shift);
@@ -178,13 +175,19 @@ static void path_sample(afsk_demod_t *d, afsk_path_t *p, int32_t x, int32_t cm, 
 
 static void sample(afsk_demod_t *d, int16_t s)
 {
-	// the oscillators are shared: cos (sine a quarter turn on) and sin for each tone
-	int32_t cm = sine[((d->ph_mark >> 24) + 64u) & 255u], sm = sine[d->ph_mark >> 24];
-	int32_t cs = sine[((d->ph_space >> 24) + 64u) & 255u], ss = sine[d->ph_space >> 24];
+	// the oscillators are shared: cos (sine a quarter turn on) and sin for each tone, now and one bit back
+	uint32_t ph[4] = { d->ph_mark, d->ph_space, d->ph_mark - d->back_mark, d->ph_space - d->back_space };
+	int32_t osc[8];
+	for (int k = 0; k < 4; k++) {
+		uint32_t i = ph[k] >> 24;
+		osc[(k & 1) * 2 + (k >> 1) * 4] = sine[(i + 64u) & 255u];
+		osc[(k & 1) * 2 + (k >> 1) * 4 + 1] = sine[i];
+	}
 	d->ph_mark += d->inc_mark;
 	d->ph_space += d->inc_space;
 	d->samples++;
-	path_sample(d, &d->path[0], s, cm, sm, cs, ss);
+	path_sample(d, &d->path[0], s, d->hist_rx[d->pos], osc);
+	d->hist_rx[d->pos] = s;
 	afsk_path_t *h = &d->path[1];
 	int32_t x = s;
 	for (int k = 0; k < 2; k++) {
@@ -193,7 +196,8 @@ static void sample(afsk_demod_t *d, int16_t s)
 		h->hp_y[k] = y;
 		x = y;
 	}
-	path_sample(d, h, x, cm, sm, cs, ss);
+	path_sample(d, h, x, d->hist_hp[d->pos], osc);
+	d->hist_hp[d->pos] = x;
 	if (++d->pos >= d->win) {
 		d->pos = 0;
 	}
