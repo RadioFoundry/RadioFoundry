@@ -141,6 +141,14 @@ const uint8_t *ili9341_init_seq(uint8_t variant)
 	}
 }
 
+ili9341_glass_t ili9341_glass(uint8_t variant)
+{
+	if (variant == ILI9341_VARIANT_3) {
+		return (ili9341_glass_t){ 320, 240, 0, 0 };
+	}
+	return (ili9341_glass_t){ 220, 176, 10, variant == ILI9341_VARIANT_REG ? 0 : 72 };
+}
+
 static void reg_index(const ili9341_bus_t *b, uint8_t r)
 {
 	b->cmd(0x00);

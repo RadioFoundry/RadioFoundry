@@ -42,6 +42,14 @@ typedef struct {
 	uint8_t variant;		// ILI9341_VARIANT_*
 } ili9341_t;
 
+// The glass a variant's panel has: its size as drawn and where it starts in the controller's frame memory. Variant 3 is
+// a full 320 x 240 panel. The others are 220 x 176 panels at column 10; the command-style ones (0, 2) also start at
+// row 72
+typedef struct {
+	uint16_t width, height, x_off, y_off;
+} ili9341_glass_t;
+ili9341_glass_t ili9341_glass(uint8_t variant);
+
 // Reset, the variant's init set, sleep out, the frame memory cleared to black, display on
 void ili9341_init(const ili9341_t *p);
 // The panel's ID (command 0xD3, the last two of four bytes read), after a reset pulse. 0 without a read on the bus.

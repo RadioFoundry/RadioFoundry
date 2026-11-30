@@ -17,11 +17,9 @@
 // IO_DIPLEX2 bits cleared: the bus pins to the LCD controller
 #define LCDC_PINS		0x7FFF8u
 
+// The largest glass, until init reads which one is fitted
 #define PANEL_W			320u
 #define PANEL_H			240u
-#define REG_PANEL_W		220u
-#define REG_PANEL_H		176u
-#define REG_PANEL_X		10u
 #define PANEL_RECORD		0x031FD000u
 // The record is four bytes, "lcd" and the type 0..3 (an ASCII digit is taken too)
 #define PANEL_DEFAULT		ILI9341_VARIANT_3
@@ -103,15 +101,13 @@ static void init(void)
 {
 	lcdc_init();
 	panel.bus = &bus;
-	panel.width = PANEL_W;
-	panel.height = PANEL_H;
 	panel.variant = panel_variant();
-	if (panel.variant == ILI9341_VARIANT_REG) {
-		// Before the UI starts (app.c: displays first), so the UI lays out for this size
-		panel.width = gd88_display.width = REG_PANEL_W;
-		panel.height = gd88_display.height = REG_PANEL_H;
-		panel.x_off = REG_PANEL_X;
-	}
+	// Before the UI starts (app.c: displays first), so the UI lays out for the glass this variant has
+	ili9341_glass_t g = ili9341_glass(panel.variant);
+	panel.width = gd88_display.width = g.width;
+	panel.height = gd88_display.height = g.height;
+	panel.x_off = g.x_off;
+	panel.y_off = g.y_off;
 	hrc_pin_out(PIN_KEY_LIGHT, false);
 	ili9341_init(&panel);
 	ready = true;
