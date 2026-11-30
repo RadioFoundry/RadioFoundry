@@ -108,6 +108,10 @@ static void init(void)
 	panel.height = gd88_display.height = g.height;
 	panel.x_off = g.x_off;
 	panel.y_off = g.y_off;
+	if (panel.variant != ILI9341_VARIANT_3) {
+		// The bezel insets were set on the full 320x240 panel; the small glass's window already sits on what shows
+		gd88_display.inset_right = 0;
+	}
 	hrc_pin_out(PIN_KEY_LIGHT, false);
 	ili9341_init(&panel);
 	ready = true;

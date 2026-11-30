@@ -15,7 +15,7 @@ CONFIG_HOTSPOT_SPLIT ?= n
 CONFIG_FONT_XL ?= y
 CONFIG_FONT_AA ?= y
 CONFIG_FONT_BIG ?= $(CONFIG_FONT_AA)
-# The bezel hides the panel's right edge: 5 px still cut the status bar's % sign in half on the radio
+# The bezel hides the 320x240 panel's right edge (the small glass has none, display_gd88.c): 5 px still cut the status bar's % sign in half on the radio
 CONFIG_DISPLAY_INSET_RIGHT ?= 10
 # With DMR: the platform's linker script with the codec window at the top of SRAM and the modem SRAM table window
 # (memory.ld), its codec host (profile ids gd88-<version>), the core's CPU state in .ram_lo and the runtime stub's load
