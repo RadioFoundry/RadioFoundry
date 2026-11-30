@@ -310,7 +310,9 @@ typedef struct {
 	bt_at_t b;
 	uint32_t now;
 	int8_t supply;
-	unsigned sends, probes;
+	bool live;		// an audio path is live (the board's quiet check false)
+	bool live_at_send;	// audio goes live between the session's tick and the send (once)
+	unsigned sends, probes, unsent;
 	char last[24];
 } sim_t;
 
@@ -322,10 +324,19 @@ static void sim_init(sim_t *m, bool on)
 	bt_at_session_init(&m->s, on, 0);
 }
 
-// One 10 ms key scan
+// One 10 ms key scan, as the board runs it
 static void sim_tick(sim_t *m)
 {
-	bt_at_do_t d = bt_at_session_tick(&m->s, &m->b, m->now);
+	bt_at_do_t d = { NULL, -1 };
+	if (bt_at_session_may(&m->s, !m->live, m->now)) {
+		d = bt_at_session_tick(&m->s, &m->b, m->now);
+	}
+	if (d.cmd != NULL && m->live_at_send) {
+		m->live_at_send = false;
+		m->unsent++;
+		bt_at_session_unsent(&m->s);
+		d.cmd = NULL;
+	}
 	if (d.cmd != NULL) {
 		m->sends++;
 		if (strcmp(d.cmd, BT_AT_PROBE) == 0) {
@@ -359,6 +370,24 @@ static bool sim_until(sim_t *m, const char *cmd, uint32_t ms)
 	return false;
 }
 
+// Like sim_until, counting the sends of other on the way
+static bool sim_until_counting(sim_t *m, const char *cmd, uint32_t ms, const char *other, unsigned *n)
+{
+	for (uint32_t end = m->now + ms; m->now < end;) {
+		unsigned before = m->sends;
+		sim_tick(m);
+		if (m->sends != before && strcmp(m->last, other) == 0) {
+			(*n)++;
+		}
+		if (m->sends != before && strcmp(m->last, cmd) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void sim_role(sim_t *m, const char *answer);
+
 // A module that answers every set-up command at once
 static void sim_setup_answers(sim_t *m)
 {
@@ -368,11 +397,25 @@ static void sim_setup_answers(sim_t *m)
 	feed(&m->b, "+LENAME=RADIO\r\n");
 	CHECK(sim_until(m, "AT+CONN?\r\n", 100));
 	feed(&m->b, "+CONN:000000000000,\r\n");
-	CHECK(sim_until(m, "AT+AGHF=0\r\n", 100));
-	sim_run(m, 500);
-	CHECK(m->s.state == BT_AT_S_SETUP);	// waits for the restart
-	feed(&m->b, "OK\r\n+READY\r\n");
-	CHECK(sim_until(m, "AT+AUTOCONN=1\r\n", 100));
+	sim_role(m, "+AGHF:1\r\n");
+}
+
+// From the role query on: a module in another role (or one that doesn't say) gets AGHF=0 and restarts; one in the
+// normal role doesn't
+static void sim_role(sim_t *m, const char *answer)
+{
+	CHECK(sim_until(m, "AT+AGHF?\r\n", 500));
+	feed(&m->b, answer);
+	if (bt_at_aghf(&m->b) != 0) {
+		CHECK(sim_until(m, "AT+AGHF=0\r\n", 100));
+		sim_run(m, 500);
+		CHECK(m->s.state == BT_AT_S_SETUP);	// waits for the restart
+		feed(&m->b, "OK\r\n+READY\r\n");
+	}
+	bool normal = bt_at_aghf(&m->b) == 0;
+	unsigned role_sets = 0;
+	CHECK(sim_until_counting(m, "AT+AUTOCONN=1\r\n", 100, "AT+AGHF=0\r\n", &role_sets));
+	CHECK(!normal || role_sets == 0);
 	feed(&m->b, "OK\r\n");
 	CHECK(sim_until(m, "AT+MICGAIN=230\r\n", 100));
 	feed(&m->b, "OK\r\n");
@@ -382,6 +425,89 @@ static void sim_setup_answers(sim_t *m)
 	feed(&m->b, "OK\r\n");
 	sim_run(m, 50);
 	CHECK(bt_at_session_on(&m->s));
+}
+
+// The radio cut the supply for a P25 or NXDN over and restored it (finding: a full set-up after each over restarted
+// the module again, under a reply). Nothing happens while audio is live or for the hold-off after; then the module's
+// +READY resumes at the role query, and a module in the normal role isn't restarted
+static void test_session_restored(void)
+{
+	sim_t m;
+	sim_init(&m, true);
+	feed(&m.b, "+VER:ET12_AQQX_V10043\r\n+READY\r\n");
+	sim_setup_answers(&m);
+	// the over: the supply goes off and comes back; the module restarts, then a reply comes in
+	m.live = true;
+	sim_run(&m, 2000);
+	feed(&m.b, "+READY\r\n");
+	bt_at_session_restored(&m.s, m.now);
+	unsigned sends = m.sends;
+	sim_run(&m, 4000);		// receiving the reply
+	CHECK(m.sends == sends && m.s.state == BT_AT_S_WAKE);
+	m.live = false;
+	sim_run(&m, BT_AT_HOLDOFF_MS - 50u);
+	CHECK(m.sends == sends);	// the hold-off
+	// no PIN?, LENAME? or CONN? again: the role query, no AGHF=0 for a module already 0, then the rest
+	sim_role(&m, "+AGHF:0\r\n");
+	CHECK(m.sends == sends + 5u);	// AGHF?, AUTOCONN, MICGAIN, SPKGAIN, SPKEN
+	// a module that came back in the other role is set back, once
+	bt_at_session_restored(&m.s, m.now);
+	feed(&m.b, "+READY\r\n");
+	sim_role(&m, "+AGHF=1\r\n");
+}
+
+// After a restore with no +READY (missed, or the APRS board holding the module off): asked BT_AT_WAKE_MS on with a
+// read; an answer resumes the set-up, none restarts the module (supply off and on), all only while quiet
+static void test_session_wake(void)
+{
+	sim_t m;
+	sim_init(&m, true);
+	feed(&m.b, "+VER:ET12_AQQX_V10043\r\n+READY\r\n");
+	sim_setup_answers(&m);
+	bt_at_session_restored(&m.s, m.now);
+	unsigned probes = m.probes;
+	sim_run(&m, BT_AT_WAKE_MS - 50u);
+	CHECK(m.probes == probes && m.s.state == BT_AT_S_WAKE);
+	CHECK(sim_until(&m, BT_AT_PROBE, 100));
+	feed(&m.b, "+VER:ET12_AQQX_V10043\r\n");
+	sim_role(&m, "+AGHF:0\r\n");
+	// again, and nothing answers: the restart path
+	sim_run(&m, 2000);
+	bt_at_session_restored(&m.s, m.now);
+	sim_run(&m, BT_AT_WAKE_MS + 4u * BT_AT_REPLY_MS);
+	CHECK(m.probes == probes + 4u && m.s.state == BT_AT_S_CUT && m.supply == 0);
+	sim_run(&m, BT_AT_CUT_MS + 20u);
+	CHECK(m.supply == 1 && m.s.state == BT_AT_S_BOOT);
+	feed(&m.b, "+READY\r\n");
+	sim_setup_answers(&m);
+	// audio live during the cut: the supply comes back only when quiet, after the hold-off
+	sim_run(&m, 2000);
+	bt_at_session_restored(&m.s, m.now);
+	sim_run(&m, BT_AT_WAKE_MS + 4u * BT_AT_REPLY_MS);
+	CHECK(m.s.state == BT_AT_S_CUT && m.supply == 0);
+	m.live = true;
+	sim_run(&m, 3000);
+	CHECK(m.supply == 0);
+	m.live = false;
+	sim_run(&m, BT_AT_HOLDOFF_MS + 20u);
+	CHECK(m.supply == 1);
+}
+
+// Audio went live between the session's tick and the send: the command isn't lost, it goes after the hold-off
+static void test_session_unsent(void)
+{
+	sim_t m;
+	sim_init(&m, true);
+	feed(&m.b, "+VER:ET12_AQQX_V10043\r\n+READY\r\n");
+	m.live_at_send = true;
+	sim_run(&m, 20);
+	CHECK(m.unsent == 1 && m.sends == 0 && m.s.tries == 0);
+	m.live = true;		// the reply plays
+	sim_run(&m, 500);
+	m.live = false;
+	sim_run(&m, BT_AT_HOLDOFF_MS - 50u);
+	CHECK(m.sends == 0);
+	CHECK(sim_until(&m, "AT+PIN?\r\n", 100));
 }
 
 // A module directly on the UART: boot time, then the probe, then the set-up
@@ -499,6 +625,9 @@ int main(void)
 	test_links();
 	test_errors();
 	test_session_direct();
+	test_session_restored();
+	test_session_wake();
+	test_session_unsent();
 	test_session_restart();
 	test_session_absent();
 	test_session_off_at_start();

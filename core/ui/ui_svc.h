@@ -460,7 +460,7 @@ typedef enum {
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
-	UI_SET_BLUETOOTH,	// the Bluetooth module on (Settings > Connections, CONFIG_BT_PTT; settings_t.bt_off, inverted)
+	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT_PTT; bt_off inverted)
 	UI_SET_COUNT
 } ui_setting_t;
 

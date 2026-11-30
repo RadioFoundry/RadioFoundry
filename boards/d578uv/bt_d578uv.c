@@ -7,9 +7,11 @@
 // both ways and switches the module on itself (AT+BTON). A radio whose probe gets no line has its supply cut for a
 // moment and is probed again once; still nothing is a model without the module. Pairing and audio aren't written:
 // the module keeps the pairings made before (inferred).
-// The module loads the microphone line (radio_d578uv.c, d578uv_air_tx_gain): the session runs, and the supply
-// changes, only while no audio path is live (d578uv_bt_quiet), and the user's off only ignores the module, so the
-// levels the radio was calibrated with (module on) hold
+// The module loads the microphone line (radio_d578uv.c, d578uv_air_tx_gain): the session acts, and the supply
+// changes, only while no audio path is live (d578uv_bt_quiet) and a hold-off after one was (bt_at_session_may), and
+// the user's off only ignores the module, so the levels the radio was calibrated with (module on) hold. The radio's
+// own cut for a P25 or NXDN transmission (d578uv_bt_off) restarts the module when tx_off restores the supply; the
+// session is told (bt_at_session_restored) and checks the module afterwards without restarting it again
 #include "config.h"
 #include "d578uv.h"
 #include "pins.h"
@@ -30,6 +32,7 @@ static uint32_t offs;
 static int8_t supply = 1;		// what d578uv_bt_supply last set: on from power-on
 static int8_t supply_want = -1;		// a supply change the session asked for, not applied yet (-1: none)
 static volatile bool want_on = true;	// the user's setting (d578uv_bt_enable)
+static volatile bool cut;		// the radio cut the supply for a transmission (d578uv_bt_off), not yet told
 
 void MCU_UART4_HANDLER(void)
 {
@@ -69,8 +72,14 @@ uint32_t d578uv_bt_scan(void)
 		supply_want = -1;
 		ses.t = now;
 	}
-	// Nothing changes while audio plays or a transmission runs, nor before a supply change is through
-	bool tick = supply_want < 0 && d578uv_bt_quiet();
+	// Nothing changes while audio plays or a transmission runs, nor for a hold-off after, nor before a supply
+	// change is through
+	bool quiet = d578uv_bt_quiet();
+	if (cut && quiet) {
+		cut = false;		// quiet: no bt_cut, so tx_off has restored the supply
+		bt_at_session_restored(&ses, now);
+	}
+	bool tick = bt_at_session_may(&ses, quiet, now) && supply_want < 0;
 	bt_at_do_t d = { NULL, -1 };
 	NVIC_DisableIRQ(MCU_UART4_IRQn);
 	if (tick) {
@@ -93,7 +102,13 @@ uint32_t d578uv_bt_scan(void)
 	bool monitor = bt.monitor;
 	NVIC_EnableIRQ(MCU_UART4_IRQn);
 	if (d.cmd != NULL) {
-		send(d.cmd, strlen(d.cmd));
+		// Audio may have gone live since the check above (the radio task runs first): then not now. What is left
+		// is a transmission keyed within the send itself, about 1.5 ms
+		if (d578uv_bt_quiet()) {
+			send(d.cmd, strlen(d.cmd));
+		} else {
+			bt_at_session_unsent(&ses);
+		}
 	}
 	if (hello) {
 		send(head, sizeof(head));
@@ -141,7 +156,7 @@ void d578uv_bt_stats(hal_bt_stats_t *st)
 }
 
 // The diagnostics line (diag_d578uv.c)
-static const char *const state_names[] = { "probe", "cut", "boot", "none", "setup", "on", "off" };
+static const char *const state_names[] = { "probe", "cut", "boot", "none", "setup", "on", "off", "wake" };
 
 void d578uv_bt_diag(d578uv_bt_diag_t *d)
 {
@@ -161,9 +176,11 @@ bool d578uv_bt_linked(void)
 	return bt_at_session_on(&ses) && bt_at_linked(&bt);
 }
 
+// From tx(), before the supply goes off: the session hears of the restart once tx_off has restored it
 void d578uv_bt_off(void)
 {
 	offs++;
+	cut = true;
 }
 
 #endif

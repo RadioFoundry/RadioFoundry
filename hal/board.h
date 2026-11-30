@@ -369,7 +369,8 @@ static inline void board_gps_enable(bool on)
 	}
 }
 
-// Settings > Connections > Bluetooth took effect (a board without a module has nothing to switch)
+// Settings > Connections > Bluetooth took effect: use the module or ignore it (hal_input_t.bt_enable; a board
+// without a module has nothing to do)
 static inline void board_bt_enable(bool on)
 {
 	if (board.input != NULL && board.input->bt_enable != NULL) {

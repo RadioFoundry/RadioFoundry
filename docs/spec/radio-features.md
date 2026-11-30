@@ -457,15 +457,23 @@ board's encoder count), two press and release Monitor (a key of its own, mapped 
 | Start | The module's supply is on from power-on; the module gets 1.1 s to start, or until it reports ready |
 | Probe | A version query every 200 ms, five times. Any line means a module (or a board in front of one) |
 | Restart | No line: the board cuts the module's supply for 400 ms and the probe runs once more after the start time. Still no line: no module, for good |
-| Set-up | With the setting on: a board in front gets its own module-on command first; then queries of the PIN, LE name and connection, the normal role (the module restarts and reports ready), automatic reconnect, mid-range microphone and speaker gains, the headset speaker path off. Each command waits for its reply and goes again a few times; an error reply ends the wait |
+| Set-up | With the setting on: a board in front gets its own module-on command first; then queries of the PIN, LE name and connection, a query of the role, the normal role set only when the answer isn't normal or there was none (the module restarts and reports ready), automatic reconnect, mid-range microphone and speaker gains, the headset speaker path off. These last four have no query form the radio uses, so they are sent each time. Each command waits for its reply and goes again a few times; an error reply ends the wait |
 | On | PTT, keys and data. A ready report nobody asked for (the module restarted) runs the set-up again |
+| Wake | The board cut the supply for a transmission and restored the supply after it. The module's ready report, or an answer to a version query 3 s on, resumes the set-up at the role query, so a module back in the normal role isn't restarted again. No answer: the restart above |
 | Off | The setting off: the module's lines are ignored (no PTT, keys or links). Nothing is sent and the supply stays on. On again runs the set-up |
 
-A module on a microphone line loads that line, so its supply and state move the transmit level. The board ticks the
-session only while no audio path is live (not keyed or keying, no receive audio to the speaker), and changes the
-supply only then: a level never moves under a transmission or a call. The user's off leaves the module powered, so
-the levels the radio was calibrated with hold. A board that cuts the supply for a transmission scales that
-transmission's samples for the module being off, and treats a module that is off or not set up as serving no link.
+A module on a microphone line loads that line, so its supply and state move the transmit level. The session acts
+(sends a command, changes the supply) only while no audio path is live (not keyed or keying, no receive audio to the
+speaker) and 3 s after one last was; the board checks again right before each send and holds the command when audio
+went live since. What is left: a transmission keyed during the send itself (about 1.5 ms), and the module's own
+reaction to a command already sent, such as the restart after the role is set. The user's off leaves the module
+powered, so the levels the radio was calibrated with hold.
+
+A board may also cut the module's supply for a transmission of its own and restore the supply when the transmission
+ends, while the module serves no link. That transmission's samples are scaled for the module being off. The module
+then starts again by itself after the transmission, whatever the session does: a reply keyed in its first second
+meets a module starting up. The session only resumes the set-up from the role (Wake) and doesn't restart the module
+a second time when the role is already normal. A module that is off or not set up serves no link.
 
 **Setting.** Settings > Connections > Bluetooth (`UI_SET_BLUETOOTH`, `settings_t.bt_off`, 0 = on) calls
 `hal_input_t.bt_enable`. The row is dimmed while no module has answered (`hal_bt_stats_t.present`).

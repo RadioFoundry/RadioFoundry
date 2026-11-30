@@ -19,6 +19,8 @@
 // PTT has three sources, any one held keys the radio:
 //   +PTTKEY=1 / 0          the PTT button (key fob): pressed, released (the separator may also be ':')
 //   +HFREQ:1 / 0           the hands-free button: 1 toggles a latch, 0 clears it
+//   +AGHF=n                the module's role, the answer to AT+AGHF? (the separator may also be ':'); unknown again
+//                          after +READY
 //   +ADATA:nn,len          a data tunnel: the next len bytes are the payload. The hand microphone's are lines of its
 //                          own: +PTT=P (press), +PTT=R (release), +KEY=NN (a key event, two decimal digits), +BT MIC
 //                          (it asks whether a radio is there)
@@ -29,7 +31,8 @@
 //
 // Links: +CONN= with an address counts one up, +DISC= or the all-zero address one down, +READY clears them. A phone's
 // serial link prints neither: the first payload in a tunnel (+ADATA or +DATA) marks a data link up, and ERR to a send
-// (bt_at_send_header) marks it down. The board uses both to know the module serves nobody and may be powered off for a while.
+// (bt_at_send_header) marks it down. The board uses both to know the module serves nobody and may be powered off for
+// a while.
 #ifndef BT_AT_H
 #define BT_AT_H
 
@@ -49,7 +52,7 @@
 // What the last reply was, for the set-up's waits (bt_at_session.h)
 typedef enum {
 	BT_AT_R_NONE, BT_AT_R_OK, BT_AT_R_ERR, BT_AT_R_READY, BT_AT_R_VER, BT_AT_R_PIN, BT_AT_R_LENAME, BT_AT_R_CONN,
-	BT_AT_R_BTON,
+	BT_AT_R_BTON, BT_AT_R_AGHF,
 } bt_at_reply_t;
 
 // Where the next byte goes
@@ -76,6 +79,7 @@ typedef struct {
 	uint8_t replies;		// replies taken (wraps): a new one since a send
 	uint8_t readies;		// +READY lines (wraps): the module restarted
 	uint8_t links;			// links up (key fob, hand mic, headset, host), BT_AT_LINKS_MAX at most
+	uint8_t aghf;			// the role +AGHF last reported, plus 1; 0 unknown (bt_at_aghf)
 	char board_ver[BT_AT_BOARD_VER];	// the APRS board's version, "" without one
 	char module_ver[BT_AT_MODULE_VER];	// the module's version, "" before +VER
 	uint32_t key_events;		// +KEY lines taken
@@ -86,6 +90,12 @@ typedef struct {
 static inline void bt_at_init(bt_at_t *b)
 {
 	memset(b, 0, sizeof(*b));
+}
+
+// The module's role as last reported (0 normal), -1 not known since its last restart
+static inline int8_t bt_at_aghf(const bt_at_t *b)
+{
+	return (int8_t)(b->aghf - 1);
 }
 
 static inline bool bt_at_ptt(const bt_at_t *b)
@@ -298,7 +308,11 @@ static inline void bt_at_line(bt_at_t *b, const char *s)
 		b->data_link = false;
 		b->send_wait = false;
 		b->readies++;
+		b->aghf = 0;	// restarted: its role is asked again
 		bt_at_reply(b, BT_AT_R_READY);
+	} else if (bt_at_named(s, "+AGHF")) {
+		b->aghf = s[6] >= '0' && s[6] <= '9' && s[7] == '\0' ? (uint8_t)(s[6] - '0' + 1) : 0u;
+		bt_at_reply(b, BT_AT_R_AGHF);
 	} else if (strcmp(s, "+BTON") == 0) {
 		bt_at_reply(b, BT_AT_R_BTON);
 	} else if (bt_at_named(s, "+PIN")) {

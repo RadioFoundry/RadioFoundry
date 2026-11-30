@@ -522,7 +522,7 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		rs.roam_probe = value != 0;
 		break;
 #endif
-	case UI_SET_BLUETOOTH:		// the Bluetooth module on or off, now (not a radio core setting)
+	case UI_SET_BLUETOOTH:		// use the Bluetooth module or ignore it, now (not a radio core setting)
 		board_bt_enable(value != 0);
 		return;
 	case UI_SET_GPS:		// the module's power and the position sources, now (not a radio core setting)

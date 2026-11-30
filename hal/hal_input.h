@@ -118,7 +118,9 @@ typedef struct {
 	void (*hand_mic_stats)(hal_hand_mic_stats_t *st);
 	// The Bluetooth module's state (NULL: no module, or CONFIG_BT_PTT off)
 	void (*bt_stats)(hal_bt_stats_t *st);
-	// The user's Bluetooth setting (Settings > Connections > Bluetooth): the module on or off (NULL: no module, or
+	// The user's Bluetooth setting (Settings > Connections > Bluetooth): use the module (true) or ignore it, no PTT,
+	// keys or links (false). Never a supply switch: the module keeps its power and set-up either way, since its
+	// supply and state move audio levels on a radio whose module loads an audio line (NULL: no module, or
 	// CONFIG_BT_PTT off). Any task; the board applies it from its key scan
 	void (*bt_enable)(bool on);
 	// The channel knob turns between end stops (a 16-position switch), not endlessly: false for a quadrature encoder
