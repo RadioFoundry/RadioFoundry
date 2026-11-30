@@ -31,21 +31,20 @@ uint8_t gd88_cal_mod(uint32_t hz);			// modcal for hrc7000_mod_bias_dc
 #define GD88_CAL_TX_DELAY_MAX_US	2000u			// the longest delay the page can give
 void gd88_cal_tx_delays(uint32_t hz, uint16_t *on_us, uint16_t *off_us);
 uint8_t gd88_cal_tx_center(void);			// 128 without a page
-// The power levels (docs/testing/power-calibration.md), one table per band. The low
-// levels are fixed drives: the bottom of the PA's curve follows the absolute drive. The upper levels lie between the
-// page's two rows, which follow the PA across the band. zero is the drive where the output reaches zero, the key-up's
-// anchor for the dead zone (radio/pa_keyup.h)
+// The power levels (docs/testing/power-calibration.md), one table per band. Each level is a place on the line through
+// the page's two rows, per mille from the low row (0) to the high row (1000), at each calibration point and
+// interpolated between them; below the low row it is negative. The rows follow the PA across the band, and the PA's
+// low end moves with them: a fixed drive for a low level was off by up to 30 dB across UHF. zero is the drive where
+// the output reaches about 20 mW, the key-up's anchor for the dead zone (radio/pa_keyup.h), on the same scale
 #define GD88_POWER_LEVELS	5u
-#define GD88_POWER_FIXED	3u
 typedef struct {
-	uint16_t zero;				// DAC B where the output reaches zero
-	uint16_t fixed[GD88_POWER_FIXED];	// levels 0..2: DAC B
-	uint16_t frac[GD88_POWER_LEVELS - GD88_POWER_FIXED];	// levels 3..4: per mille from the low row to the high row
+	int16_t zero[GD88_CAL_POINTS];
+	int16_t level[GD88_POWER_LEVELS][GD88_CAL_POINTS];
 } gd88_power_band_t;
 extern const gd88_power_band_t gd88_tx_levels[2];	// [VHF, UHF]
-// A level's drive from its band's table and the page's two rows at the TX frequency (pure). 0 for a level past the
-// table or rows that aren't usable (0, or the low row over the high)
-uint16_t gd88_power_drive(const gd88_power_band_t *b, uint8_t level, uint16_t low_row, uint16_t high_row);
+// A drive per mille along the rows (pure): low_row + (high_row - low_row) x permille / 1000, rounded. 0 for rows that
+// aren't usable (0, or the low row over the high) or a drive outside 1..4095
+uint16_t gd88_power_drive(int32_t permille, uint16_t low_row, uint16_t high_row);
 // What a transmission at hz needs: the level's drive and the page's delays. False, with *p untouched: no page, no
 // usable PA rows for hz, or no such level. The delays are 0 where the page has none
 typedef struct {

@@ -213,19 +213,20 @@ static void test_tx_plan(void)
 
 	build(flash_page, 1);
 	gd88_cal_load(flash_page, NULL);
-	// The fixed levels are the band's table, whatever the rows; the delays come with them
+	// Each level is its place along the rows at the frequency: UHF 900 (0x056) and 1500 (0x045) at 403.175 MHz, the
+	// first point; the delays come with them
 	const gd88_power_band_t *u = &gd88_tx_levels[1], *v = &gd88_tx_levels[0];
-	CHECK(gd88_cal_tx_plan(403175000, 0, &p) && p.pa == u->fixed[0] && p.on_us == 100 && p.off_us == 1800);
-	CHECK(gd88_cal_tx_plan(403175000, 2, &p) && p.pa == u->fixed[2]);
-	CHECK(gd88_cal_tx_plan(146125000, 1, &p) && p.pa == v->fixed[1] && p.on_us == 200);
-	// The upper levels lie between the rows at the frequency: UHF 900 (0x056) and 1500 (0x045) at 403.175 MHz
-	CHECK(gd88_cal_tx_plan(403175000, 3, &p) && p.pa == 900 + (600 * u->frac[0] + 500) / 1000);
-	CHECK(gd88_cal_tx_plan(403175000, 4, &p) && p.pa == 900 + (600 * u->frac[1] + 500) / 1000);
+	CHECK(gd88_cal_tx_plan(403175000, 0, &p) && p.pa == gd88_power_drive(u->level[0][0], 900, 1500) &&
+		p.on_us == 100 && p.off_us == 1800);
+	CHECK(gd88_cal_tx_plan(403175000, 2, &p) && p.pa == gd88_power_drive(u->level[2][0], 900, 1500));
+	CHECK(gd88_cal_tx_plan(403175000, 4, &p) && p.pa == gd88_power_drive(u->level[4][0], 900, 1500));
 	// VHF: 1860 and 2700 at 146.125 MHz (point 3)
-	CHECK(gd88_cal_tx_plan(146125000, 4, &p) && p.pa == 1860 + (840 * v->frac[1] + 500) / 1000);
+	CHECK(gd88_cal_tx_plan(146125000, 1, &p) && p.pa == gd88_power_drive(v->level[1][2], 1860, 2700) && p.on_us == 200);
+	CHECK(gd88_cal_tx_plan(146125000, 4, &p) && p.pa == gd88_power_drive(v->level[4][2], 1860, 2700));
+	CHECK(gd88_cal_zero(403175000) == gd88_power_drive(u->zero[0], 900, 1500));
+	CHECK(gd88_cal_zero(146125000) == gd88_power_drive(v->zero[2], 1860, 2700));
 	CHECK(!gd88_cal_tx_plan(403175000, GD88_POWER_LEVELS, &p));
-	CHECK(gd88_cal_zero(403175000) == u->zero && gd88_cal_zero(146125000) == v->zero);
-	// A PA row that isn't one (erased, or beyond the DAC) refuses just that frequency, the fixed levels too
+	// A PA row that isn't one (erased, or beyond the DAC) refuses just that frequency, every level
 	put16(flash_page + 0x045 + 1 + 2 * 3, 0xFFFF);
 	put16(flash_page + 0x056 + 1 + 2 * 0, 0);
 	gd88_cal_load(flash_page, NULL);
@@ -234,27 +235,39 @@ static void test_tx_plan(void)
 	CHECK(gd88_cal_tx_plan(414175000, 4, &p));
 }
 
-// The table itself: every level rises with its number on both bands for rows from the bench radio's page, the zero
-// point sits under the lowest level, and the rule's edges
+// The rule, and the table itself: at every calibration point, on rows from the bench radio's page,
+// every level rises with its number and the zero point sits under the lowest
 static void test_power_drive(void)
 {
-	static const gd88_power_band_t t = { .zero = 300, .fixed = { 400, 600, 800 }, .frac = { 100, 700 } };
-	CHECK(gd88_power_drive(&t, 0, 1177, 3024) == 400);
-	CHECK(gd88_power_drive(&t, 2, 1177, 3024) == 800);
-	CHECK(gd88_power_drive(&t, 3, 1177, 3024) == 1177 + 185);	// 184.7 rounds up
-	CHECK(gd88_power_drive(&t, 4, 1177, 3024) == 1177 + 1293);	// 1292.9
-	CHECK(gd88_power_drive(&t, 4, 1000, 1000) == 1000);
-	CHECK(gd88_power_drive(&t, 5, 1177, 3024) == 0);
-	CHECK(gd88_power_drive(&t, 0, 0, 3024) == 0);
-	CHECK(gd88_power_drive(&t, 3, 2000, 1000) == 0);
+	CHECK(gd88_power_drive(0, 1177, 3024) == 1177);
+	CHECK(gd88_power_drive(1000, 1177, 3024) == 3024);
+	CHECK(gd88_power_drive(100, 1177, 3024) == 1177 + 185);	// 184.7 rounds up
+	CHECK(gd88_power_drive(-300, 1177, 3024) == 1177 - 554);	// -554.1
+	CHECK(gd88_power_drive(-1, 1000, 1500) == 1000);		// -0.5 rounds up
+	CHECK(gd88_power_drive(-3, 1000, 1500) == 999);			// -1.5 rounds up
+	CHECK(gd88_power_drive(500, 1000, 1000) == 1000);
+	CHECK(gd88_power_drive(0, 0, 3024) == 0);
+	CHECK(gd88_power_drive(0, 2000, 1000) == 0);
+	CHECK(gd88_power_drive(-2000, 1000, 1500) == 0);		// at 0: no drive
+	CHECK(gd88_power_drive(2000, 2000, 4000) == 0);			// past the DAC
+	// [VHF, UHF][point]: low row, high row
+	static const uint16_t rows[2][GD88_CAL_POINTS][2] = {
+		{ { 1281, 3019 }, { 1316, 2982 }, { 1373, 2959 }, { 1415, 2929 }, { 1433, 2855 }, { 1456, 2840 },
+			{ 1472, 2825 }, { 1353, 2959 } },
+		{ { 976, 3007 }, { 922, 2989 }, { 988, 3000 }, { 1114, 3028 }, { 1198, 3023 }, { 1250, 2999 },
+			{ 1326, 2993 }, { 1363, 3000 } },
+	};
 	for (int b = 0; b < 2; b++) {
 		const gd88_power_band_t *g = &gd88_tx_levels[b];
-		CHECK(g->zero < g->fixed[0]);
-		uint16_t prev = 0;
-		for (uint8_t lv = 0; lv < GD88_POWER_LEVELS; lv++) {
-			uint16_t d = gd88_power_drive(g, lv, 1177, 3024);
-			CHECK(d > prev && d <= 4095);
-			prev = d;
+		for (uint8_t pt = 0; pt < GD88_CAL_POINTS; pt++) {
+			const uint16_t *r = rows[b][pt];
+			uint16_t prev = gd88_power_drive(g->zero[pt], r[0], r[1]);
+			CHECK(prev > 0);
+			for (uint8_t lv = 0; lv < GD88_POWER_LEVELS; lv++) {
+				uint16_t d = gd88_power_drive(g->level[lv][pt], r[0], r[1]);
+				CHECK(d > prev);
+				prev = d;
+			}
 		}
 	}
 }

@@ -142,26 +142,46 @@ uint16_t gd88_cal_pa(uint32_t hz, bool high)
 	return v > 0 && v <= (int32_t)DAC_MAX ? (uint16_t)v : 0;
 }
 
-// The power levels, [VHF, UHF]. The low three from a drive sweep through fixed pads into an SDR, scaled to a wattmeter
-// read at the top levels (within about 0.5 dB; an inline diode meter reads far low under 1 W, so not from one there).
-// zero: the drive where the output reaches about 20 mW. VHF at 146 MHz: 100 mW 710, 500 mW 959, 1 W 1144; 2.5 W
-// (2.2 W) 1471 and 5 W (4.5 W) 1988 between the rows 1371 and 2960. UHF at 445 MHz: 100 mW 487, 500 mW 748, 1 W 970;
-// 2.5 W (2.2 W) 1375 and 5 W (5.8 W) 2514 between the rows 1177 and 3024
+// The power levels, [VHF, UHF], per mille along the page's rows at each calibration point. From drive sweeps on the SDR
+// bench at every point, through fixed pads, scaled to a wattmeter read at 2.5 and 5 W (within about 0.5 dB; an inline
+// diode meter reads far low under 1 W, so not from one there). Each level is the drive for its power at that point
+// (100 mW, 500 mW, 1 W, 2.5 W, 5 W); zero is the drive for about 20 mW
 const gd88_power_band_t gd88_tx_levels[2] = {
-	{ .zero = 575, .fixed = { 710, 959, 1144 }, .frac = { 63, 388 } },
-	{ .zero = 330, .fixed = { 487, 748, 970 }, .frac = { 107, 724 } },
+	{
+		.zero = { -380, -434, -500, -556, -608, -648, -680, -507 },
+		.level = {
+			{ -317, -360, -420, -472, -517, -554, -585, -433 },
+			{ -188, -221, -266, -300, -326, -354, -381, -265 },
+			{ -93, -117, -152, -170, -179, -194, -221, -143 },
+			{ 131, 112, 103, 111, 131, 131, 117, 128 },
+			{ 418, 422, 437, 431, 486, 489, 481, 419 },
+		},
+	},
+	{
+		.zero = { -380, -371, -435, -447, -435, -416, -433, -442 },
+		.level = {
+			{ -309, -305, -354, -381, -368, -346, -360, -361 },
+			{ -158, -169, -223, -247, -222, -193, -207, -187 },
+			{ -35, -56, -110, -124, -105, -60, -50, -38 },
+			{ 265, 232, 170, 142, 199, 243, 249, 262 },
+			{ 621, 612, 601, 602, 631, 663, 685, 702 },
+		},
+	},
 };
 
-uint16_t gd88_power_drive(const gd88_power_band_t *b, uint8_t level, uint16_t low_row, uint16_t high_row)
+uint16_t gd88_power_drive(int32_t permille, uint16_t low_row, uint16_t high_row)
 {
-	if (level >= GD88_POWER_LEVELS || low_row == 0 || high_row < low_row) {
+	if (low_row == 0 || high_row < low_row) {
 		return 0;
 	}
-	if (level < GD88_POWER_FIXED) {
-		return b->fixed[level];
+	// Rounded half up, below the low row too (a floor, not C's truncation toward zero)
+	int64_t t = (int64_t)(high_row - low_row) * permille * 2 + 1000;
+	int64_t q = t / 2000;
+	if (t < 0 && q * 2000 != t) {
+		q--;
 	}
-	uint32_t span = (uint32_t)(high_row - low_row) * b->frac[level - GD88_POWER_FIXED];
-	return (uint16_t)(low_row + (span + 500u) / 1000u);
+	int32_t d = low_row + (int32_t)q;
+	return d > 0 && d <= (int32_t)DAC_MAX ? (uint16_t)d : 0;
 }
 
 static const gd88_power_band_t *power_band(uint32_t hz)
@@ -169,9 +189,27 @@ static const gd88_power_band_t *power_band(uint32_t hz)
 	return &gd88_tx_levels[is_vhf(hz) ? 0 : 1];
 }
 
+// A row of the table at hz, interpolated between the calibration points
+static int32_t permille_at(uint32_t hz, const int16_t *row)
+{
+	int32_t v[GD88_CAL_POINTS];
+	for (uint8_t p = 0; p < GD88_CAL_POINTS; p++) {
+		v[p] = row[p];
+	}
+	return cal_curve_at(is_vhf(hz) ? points_vhf : points_uhf, v, GD88_CAL_POINTS, hz, CAL_CURVE_ROUND);
+}
+
+static uint16_t drive_at(uint32_t hz, const int16_t *row)
+{
+	return gd88_power_drive(permille_at(hz, row), gd88_cal_pa(hz, false), gd88_cal_pa(hz, true));
+}
+
 bool gd88_cal_tx_plan(uint32_t hz, uint8_t level, gd88_tx_plan_t *p)
 {
-	uint16_t pa = gd88_power_drive(power_band(hz), level, gd88_cal_pa(hz, false), gd88_cal_pa(hz, true));
+	if (level >= GD88_POWER_LEVELS) {
+		return false;
+	}
+	uint16_t pa = drive_at(hz, power_band(hz)->level[level]);
 	if (pa == 0) {
 		return false;
 	}
@@ -182,7 +220,7 @@ bool gd88_cal_tx_plan(uint32_t hz, uint8_t level, gd88_tx_plan_t *p)
 
 uint16_t gd88_cal_zero(uint32_t hz)
 {
-	return valid ? power_band(hz)->zero : 0u;
+	return valid ? drive_at(hz, power_band(hz)->zero) : 0u;
 }
 
 uint16_t gd88_apc_level(uint16_t target, uint16_t step)

@@ -26,8 +26,8 @@ static const band_t bands[] = {
 #endif
 };
 
-// The power levels (common/calibration_gd88.c gd88_tx_levels): the low three fixed drives, the
-// upper two between the page's rows. The radio refuses TX until the page can be read (radio_gd88.c), and altogether
+// The power levels (common/calibration_gd88.c gd88_tx_levels), each a place along the page's two rows. The
+// radio refuses TX until the page can be read (radio_gd88.c), and altogether
 // with GD88_TX=0
 static const char *const power_names[] = { "100mW", "500mW", "1W", "2.5W", "5W" };
 _Static_assert(sizeof(power_names) / sizeof(power_names[0]) == GD88_POWER_LEVELS, "a name per level of gd88_tx_levels");
