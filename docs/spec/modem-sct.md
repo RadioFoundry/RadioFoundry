@@ -212,10 +212,11 @@ modem task can both call in. No RTOS calls and no waits: the host tests run the 
    An aligned start waits for `DMR_SLOT_FOUND` with the verified flag since the last return to receive, as the Packet
    Interface's mobile station procedure says (`slot_verified`, about 200-380 ms after the return to receive). Keyed
    before that, the chip can take the other slot for the whole call. A hunt that reaches 12 reports without the
-   flag is started over, once (`rehunts`): every call that went out on the other slot followed a hunt of 18 or more
+   flag is started over, once (`rehunts`), on a repeater channel only: every call that went out on the other slot followed a hunt of 18 or more
    reports, and calls after 7 or fewer were right. It costs that key-up up to about 0.8 s, most visible right after a
    channel change. With it, 1 call of 180 in a run against a repeater in its hang time still took the other slot,
-   after a hunt that verified at its 5th report (section 10).
+   after a hunt that verified at its 5th report (section 10). On a simplex channel a direct mode sender with base
+   station sync has no CACH, never verifies, and a restart cut its call.
 5. `TX_DONE` comes on the first ACK 0x0A at least a slot after the last frame (an earlier one is another frame's),
    also when it comes before the queue has drained, or `SCT_DMR_DONE_MS` (600 ms) after it. Then WORK_MODE
    receive. `tx_abort` goes back to receive without `TX_DONE`.
@@ -247,7 +248,9 @@ the answer is never taken as a frame's answer or a NAK, OK or not.
 | --- | --- |
 | DMR_CC | the burst's color code |
 | DMR_SLOT_FOUND | sync family and slot: base station sync gives the slot from the TC bit, mobile sync from TDMA slot 1 or 2. Under base station sync it comes only now and then: each frame's slot is its PROP bit 7 Bit 5 is slot verified, bit 6 that earlier reports had the slots swapped: the Packet Interface's table has the two the other way round, its example and the chip have them so. Unverified reports come per CACH, then one verified after DMR_CALL_OPTION's count |
-| DMR_SLOT_FOUND, base station sync | also `DMR_EV_SLOT_TICK` with the slot from the TC bit. A repeater's idle output reports no frames, so these keep it counted as up while a transmission waits for the verified report |
+| Slot numbers, base station sync | from the TC bit and PROP bit 7 on a repeater channel only. On a simplex channel each burst goes up with `ts` 0 ([dmr-modem.md](dmr-modem.md) 2.3). A direct mode sender framed with base station sync (one burst every other slot, no CACH; a simplex hotspot may send this) gives junk in both: numbered from them, its bursts landed on the other slot and the stack dropped them. The verified flag does not tell a CACH is on air: it came once or twice a call from such a sender |
+| Color code of a played call | the one reported at the call's start (its header's slot type, or the LC's that started it), kept for every voice burst the engine reports for that call. The chip reports a junk data burst now and then during a call (an idle or MBC frame, with base station sync about one a call), and its slot type carries a junk color code: taken for the call, every later burst went to the stack as another color code's and was dropped |
+| DMR_SLOT_FOUND, base station sync | also `DMR_EV_SLOT_TICK` with the slot from the TC bit (`ts` 0 with no CACH on air). A repeater's idle output reports no frames, so these keep it counted as up while a transmission waits for the verified report |
 | NEW_EVENT 1 | the next frame is reported with its CRC failed |
 | NEW_EVENT 8 or 13 | `SYNC_LOST`; receive voice stops |
 | NEW_EVENT 14 or 15 | counted (`rx_unsupported`): a call the chip can't play |

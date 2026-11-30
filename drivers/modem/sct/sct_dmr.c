@@ -75,6 +75,7 @@ static struct {
 	struct {
 		bool on;
 		int8_t ts;		// the slot it came in (0: direct mode without a slot)
+		uint8_t cc;		// its color code, from its start: a junk burst's slot type mid-call changes rx_cc
 		uint8_t index;		// the next burst's index, 0..5 (A..F)
 		uint8_t lc[LC_BYTES];	// its LC
 		uint32_t next_ms;
@@ -526,6 +527,15 @@ static uint16_t crc_mask(uint8_t kind)
 	}
 }
 
+// A CACH to number the slots from: a repeater channel only. A direct mode sender with BS sync (a simplex hotspot) keys
+// every other slot with no CACH, so the TC and PROP bit 7 are junk: numbered from them, its bursts landed on the other
+// slot and the stack dropped them (issue 910). The verified flag tells no CACH apart: it came once or twice a call from
+// such a sender. Unnumbered, the bursts go up with ts 0 (dmr-modem.md 2.3)
+static bool cach_on_air(void)
+{
+	return s.cfg.repeater;
+}
+
 static void rx_voice_clear(void)
 {
 	s.rv[0].on = false;
@@ -536,6 +546,7 @@ static void rx_voice_start(uint8_t slot, int8_t ts)
 {
 	s.rv[slot].on = true;
 	s.rv[slot].ts = ts;
+	s.rv[slot].cc = s.rx_cc;
 	s.rv[slot].index = 0;
 	// Burst A is on air a slot after the header, but its count comes half a slot later: the terminator is on air 61
 	// slots after the last header, and counted from a slot after it the 61st burst fell due as it was reported: one
@@ -558,7 +569,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 	b.sync = s.sync;
 	b.cc = s.rx_cc;
 	b.ts = s.ts;
-	if (s.sync == DMR_SYNC_BS)
+	if (s.sync == DMR_SYNC_BS && cach_on_air())
 		b.ts = (int8_t)((prop & SCT_PROP_TS2) ? 2 : 1);	// each frame's own slot: both slots come in turn
 	b.in_step = true;
 	b.crc_ok = !s.fec_err;
@@ -603,6 +614,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			// burst A; a new talker's takes the place of the next burst, and the bursts go on from it
 			if (!s.rv[slot].on)
 				rx_voice_start(slot, b.ts);
+			b.cc = s.rv[slot].cc;	// a burst of the call the chip plays
 			b.kind = DMR_BURST_VOICE;
 			b.voice_index = s.rv[slot].index;
 			b.len = DMR_VOICE_BYTES;
@@ -656,7 +668,7 @@ static void rx_voice_step(void)
 			b.kind = DMR_BURST_VOICE;
 			b.voice_index = s.rv[i].index;
 			b.sync = s.sync;
-			b.cc = s.rx_cc;
+			b.cc = s.rv[i].cc;	// the call's: a junk burst's slot type since then may have changed rx_cc
 			b.ts = s.rv[i].ts;
 			b.crc_ok = true;
 			b.in_step = true;
@@ -684,7 +696,9 @@ static void rx_slot_found(uint8_t v)
 		// land on the slot asked; a report after that without the flag is a CACH that changed, not a new doubt
 		// A hunt this long ends, about one time in three, with a verified slot that is the other one (modem-sct.md 6):
 		// start it over, once
-		if (!s.slot_verified && !(v & SCT_SLOT_VERIFIED) && !s.rehunted && s.tx == TX_IDLE &&
+		// Only on a repeater channel: a direct mode sender with BS sync has no CACH, and the restart cut its call
+		// (issue 910)
+		if (s.cfg.repeater && !s.slot_verified && !(v & SCT_SLOT_VERIFIED) && !s.rehunted && s.tx == TX_IDLE &&
 		    ++s.slot_hunt >= SCT_DMR_HUNT_LONG) {
 			s.rehunted = true;
 			s.slot_hunt = 0;
@@ -695,7 +709,7 @@ static void rx_slot_found(uint8_t v)
 		if (v & SCT_SLOT_VERIFIED)
 			s.slot_verified = true;
 		s.sync = DMR_SYNC_BS;
-		s.ts = (int8_t)((v & 0x04) ? 2 : 1);	// TC: the outbound burst after the CACH
+		s.ts = cach_on_air() ? (int8_t)((v & 0x04) ? 2 : 1) : 0;	// TC: the outbound burst after the CACH
 		// A repeater's idle output reports no frames: the stack sees its CACH this way, or it would wake a
 		// repeater that is up while a key-up waits for the verified report
 		emit(DMR_EV_SLOT_TICK, s.ts, s.counter != 0 ? s.counter : 1u, NULL);

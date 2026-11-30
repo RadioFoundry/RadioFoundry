@@ -946,7 +946,11 @@ static uint16_t ref_crc(const uint8_t *b, int n)
 // a late entry once the TS 1 call ended)
 static void test_dmr_rx_outbound(void)
 {
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+
 	start();
+	m->configure(&rmo);
+	nsent = 0;
 	uint8_t hdr1[16] = { SCT_F_DMR_SLOT_FOUND, 0x80, 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F,
 			     0x52, 0x5C };
 	uint8_t idle2[16] = { 0x43, DMR_BURST_IDLE | SCT_PROP_TS2, 12 };
@@ -985,6 +989,78 @@ static void test_dmr_rx_outbound(void)
 			CHECK(b->voice_index == want[i].index);
 	}
 	CHECK(ev_bursts[2].lc_valid && ev_bursts[2].lc[7] == 0x60);
+}
+
+// A direct mode sender framed with BS sync (a simplex hotspot): one burst every other slot, no CACH, so the chip's
+// DMR_SLOT_FOUND TC and each frame's PROP bit 7 are junk and never verify. On a simplex channel every burst goes up
+// with ts 0, the call's own LC under another junk slot neither starts a second call nor restarts the count, and the
+// long hunt doesn't restart the receiver mid-call (issue 910: a radio on this chip played 82 of 120 voice bursts and
+// dropped 2 as the other slot's). The chip also reports a junk data burst now and then, its slot type with another
+// color code: the call's voice bursts keep the call's (they were all dropped as another CC's from there). The verified
+// flag came on from such a sender too, so only a repeater channel numbers the slots
+static void test_dmr_rx_bs_direct(void)
+{
+	uint8_t hdr[20] = { SCT_F_DMR_SLOT_TYPE, 0x21, SCT_F_DMR_SLOT_FOUND, 0x80, 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0,
+			    0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	uint8_t emb[16] = { SCT_F_DMR_SLOT_FOUND, 0x84, 0x43, SCT_PROP_VOICE | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09, 0x2F,
+			    0x52, 0x5C };
+	static const uint8_t tc0[] = { SCT_F_DMR_SLOT_FOUND, 0x80 };
+	static const uint8_t tc1[] = { SCT_F_DMR_SLOT_FOUND, 0x84 };
+	uint8_t term[16] = { 0x43, DMR_BURST_TERMINATOR_LC | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	uint8_t junk[20] = { SCT_F_DMR_SLOT_TYPE, 0x79, SCT_F_DMR_SLOT_FOUND, 0xAB, 0x43, DMR_BURST_IDLE | SCT_PROP_TS2,
+			     12 };
+	sct_dmr_stats_t st;
+	int voice = 0, numbered = 0, lc_voice = 0, cc_kept = 0;
+
+	start();
+	nsent = 0;
+	chip_packet(hdr, 16, 0x30, 1000);
+	// 60 voice bursts, the chip's junk slot reports between them, the LC of every superframe under the other junk slot
+	for (uint32_t t = 1005; t < 1000 + 61 * SCT_DMR_SLOT_MS; t += 5) {
+		if ((t - 1000) % 120 == 0)
+			chip_packet((t / 120) & 1 ? tc1 : tc0, 2, SCT_TYPE_READ, t);
+		if ((t - 1000) % 360 == 120)
+			chip_packet(emb, 14, 0x30, t);
+		if (t == 1000 + 15 * SCT_DMR_SLOT_MS + 20)
+			chip_packet(junk, 19, 0x30, t);
+		sct_dmr_poll(t);
+	}
+	chip_packet(term, 12, 0x30, 1000 + 61 * SCT_DMR_SLOT_MS);
+	sct_dmr_poll(1000 + 62 * SCT_DMR_SLOT_MS);
+	for (int i = 0; i < nev && i < EV_MAX; i++) {
+		if (evs[i].kind != DMR_EV_BURST_RX)
+			continue;
+		numbered += evs[i].ts != 0;
+		if (evs[i].kind == DMR_EV_BURST_RX && ev_bursts[i].kind == DMR_BURST_VOICE) {
+			voice++;
+			lc_voice += ev_bursts[i].lc_valid;
+			cc_kept += ev_bursts[i].cc == 2;
+		}
+	}
+	CHECK(numbered == 0);
+	CHECK(voice == 60 && lc_voice == 0);	// the call's own LC: nothing new, no restart at A
+	CHECK(cc_kept == 60);
+	CHECK(nev < EV_MAX && ev_bursts[nev - 1].kind == DMR_BURST_TERMINATOR_LC);
+	sct_dmr_get_stats(&st);
+	CHECK(st.rehunts == 0 && frames_sent() == 0 && sent_field(0, SCT_F_WORK_MODE, NULL) == NULL);
+	// The slot ticks carry no number either
+	nev = 0;
+	keep_ticks = true;
+	chip_packet(tc1, 2, SCT_TYPE_READ, 5000);
+	keep_ticks = false;
+	CHECK(nev == 1 && evs[0].kind == DMR_EV_SLOT_TICK && evs[0].ts == 0);
+
+	// A repeater channel: each frame goes up in its own slot
+	uint8_t csbk[16] = { 0x43, DMR_BURST_CSBK | SCT_PROP_TS2, 10, 0xBD, 0x00, 0x80, 0x00, 0x00, 0x01, 0x00, 0x00, 0x02,
+			     0x03 };
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+
+	m->configure(&rmo);
+	nev = 0;
+	chip_packet(tc1, 2, SCT_TYPE_READ, 6000);
+	chip_packet(csbk, 13, 0x30, 6010);
+	CHECK(nev == 1 && ev_bursts[0].kind == DMR_BURST_CSBK && ev_bursts[0].ts == 2 && ev_bursts[0].sync == DMR_SYNC_BS);
+	m->stop();
 }
 
 // A call heard from its headers (every one, or two of the lead-in missed): 60 voice bursts on air, the terminator 61
@@ -1052,7 +1128,10 @@ static void test_dmr_rx(void)
 	CHECK(evs[1].arg != evs[0].arg);
 
 	// A superframe's LC (late entry) reaches the stack as voice burst A with the LC embedded, as from a burst modem.
-	// Under base station sync each frame's PROP bit 7 is its slot (TS 2 here)
+	// On a repeater channel, under base station sync each frame's PROP bit 7 is its slot (TS 2 here)
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+
+	m->configure(&rmo);
 	uint8_t r3[16] = { SCT_F_DMR_SLOT_FOUND, 0xC4, 0x43, SCT_PROP_VOICE | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
 	chip_packet(r3, 14, 0x30, 400);
 	CHECK(nev == 3);
@@ -1719,10 +1798,14 @@ static void test_chip_answers(void)
 	CHECK(nsent == 0);
 	chip_packet(slot_ok, sizeof(slot_ok), SCT_TYPE_DMR, t + 2101);
 
-	// A hunt that goes on: the receive mode is sent again at the limit, once, and a verified report after that counts
+	// A hunt that goes on: the receive mode is sent again at the limit, once, and a verified report after that counts.
+	// A repeater channel only: on a simplex one the hunt never restarts (test_dmr_rx_bs_direct)
 	static const uint8_t hunting[] = { SCT_F_DMR_SLOT_FOUND, 0x8B };
 	static const uint8_t verified[] = { SCT_F_DMR_SLOT_FOUND, 0xAB };
+	dmr_config_t rmo = cfg;
 
+	rmo.repeater = true;
+	m->configure(&rmo);
 	m->rx_restart();
 	nsent = 0;
 	for (int i = 1; i < SCT_DMR_HUNT_LONG; i++)
@@ -2015,6 +2098,7 @@ int main(void)
 	test_dmr_tx_answer_on_air();
 	test_dmr_rx();
 	test_dmr_rx_outbound();
+	test_dmr_rx_bs_direct();
 	test_dmr_rx_voice_count();
 	test_dmr_rx_fec_lc();
 	test_dmr_options();
