@@ -144,7 +144,8 @@ uint16_t gd88_cal_pa(uint32_t hz, bool high)
 
 // The power levels, [VHF, UHF], per mille along the page's rows at each calibration point. From drive sweeps on the SDR
 // bench at every point, through fixed pads, scaled to a wattmeter read at 2.5 and 5 W (within about 0.5 dB; an inline
-// diode meter reads far low under 1 W, so not from one there). Each level is the drive for its power at that point
+// diode meter reads far low under 1 W, so not from one there). UHF 100 mW to 1 W then trimmed against 5 W at each
+// point, all levels measured on one pass through the same pad. Each level is the drive for its power at that point
 // (100 mW, 500 mW, 1 W, 2.5 W, 5 W); zero is the drive for about 20 mW
 const gd88_power_band_t gd88_tx_levels[2] = {
 	{
@@ -160,9 +161,9 @@ const gd88_power_band_t gd88_tx_levels[2] = {
 	{
 		.zero = { -380, -371, -435, -447, -435, -416, -433, -442 },
 		.level = {
-			{ -309, -305, -354, -381, -368, -346, -360, -361 },
-			{ -158, -169, -223, -247, -222, -193, -207, -187 },
-			{ -35, -56, -110, -124, -105, -60, -50, -38 },
+			{ -276, -284, -339, -369, -353, -342, -364, -371 },
+			{ -136, -156, -215, -239, -218, -199, -213, -217 },
+			{ -13, -41, -98, -117, -95, -83, -99, -112 },
 			{ 265, 232, 170, 142, 199, 243, 249, 262 },
 			{ 621, 612, 601, 602, 631, 663, 685, 702 },
 		},
