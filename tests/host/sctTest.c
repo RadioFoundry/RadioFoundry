@@ -1468,6 +1468,28 @@ static void answer_start(uint32_t now)
 
 // The engine: a start the chip never answers is a fault the core sees; a restart starts DMR again and an answer ends
 // the fault
+static void test_board_answer(void)
+{
+	sct_health_t sh;
+
+	sct_dmr_init(&port);
+	sct_dmr_board_answer(false, 100);
+	sct_dmr_board_answer(false, 200);
+	CHECK(!sct_dmr_restart_due(200));
+	sct_dmr_board_answer(false, 300);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_SILENT && sct_dmr_restart_due(300));
+	sct_dmr_restarted(true, 400);		// not started (FM): the boot is the answer
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_NONE && sh.recovers == 1);
+	sct_dmr_board_answer(false, 500);
+	sct_dmr_board_answer(true, 600);	// one answer ends the run of misses
+	sct_dmr_board_answer(false, 700);
+	sct_dmr_board_answer(false, 800);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_NONE);
+}
+
 static void test_dmr_restart(void)
 {
 	dmr_modem_health_t h;
@@ -2263,6 +2285,7 @@ int main(void)
 	test_dmr_carrier_ends_call();
 	test_dmr_health();
 	test_health_tracker();
+	test_board_answer();
 	test_dmr_restart();
 	test_dmr_carrier_settle();
 	test_dmr_tx_early_end();

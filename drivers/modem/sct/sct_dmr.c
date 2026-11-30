@@ -1596,6 +1596,16 @@ void sct_dmr_get_health(sct_health_t *out)
 	unlock();
 }
 
+void sct_dmr_board_answer(bool answered, uint32_t now_ms)
+{
+	lock();
+	if (answered)
+		sct_health_answer(&s.health, false, now_ms);
+	else
+		sct_health_miss(&s.health, now_ms);
+	unlock();
+}
+
 bool sct_dmr_call_option(uint8_t byte, uint8_t *value, bool write)
 {
 	if (byte >= sizeof(s.option))

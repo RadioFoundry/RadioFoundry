@@ -175,6 +175,9 @@ void sct_dmr_get_stats(sct_dmr_stats_t *out);
 bool sct_dmr_restart_due(uint32_t now_ms);
 void sct_dmr_restarted(bool booted, uint32_t now_ms);
 void sct_dmr_get_health(sct_health_t *out);
+// A request the board sent itself and waited on (analog mode, a codec write), answered or not: outside DMR the engine
+// sends nothing, so the board's own requests are what shows a chip gone silent there
+void sct_dmr_board_answer(bool answered, uint32_t now_ms);
 void sct_dmr_reset_stats(void);
 
 #endif
