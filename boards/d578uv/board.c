@@ -93,6 +93,10 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_MIC_PB, ACT_ZONE_UP, ACT_ZONE_UP, false, false, 'B' },
 	{ KEY_MIC_PC, ACT_ZONE_DOWN, ACT_ZONE_DOWN, false, false, 'C' },
 	{ KEY_MIC_PD, ACT_BACK, ACT_BACK, false, false, 'D' },
+#if CONFIG_BT_PTT
+	// The Bluetooth hand mic's Monitor key: held from its press to its release, as P3's default
+	{ KEY_BT_MONITOR, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
+#endif
 };
 
 // Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h), named as printed

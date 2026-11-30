@@ -1,29 +1,31 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// AT-D578UV Bluetooth PTT and keys: the module on UART4 (PC10 TX, PC11 RX), 115200
-// 8N1, its AT lines read by drivers/input/bt_at. The module's supply is the shift register's bit 0x02, on from boot
-// (radio_d578uv.c). Not every model has the module and no pin tells: the radio asks BT_AT_PROBE a few times at start
-// and takes any answer as the module. The APRS add-on board answers on the same UART and is told apart by its answer;
-// it isn't used. Pairing, audio and the module's settings aren't written: the module keeps the pairings made before
-// (inferred)
+// AT-D578UV Bluetooth: the module on UART4 (PC10 TX, PC11 RX), 115200 8N1, its AT lines read by drivers/input/bt_at
+// and its life (probe, restart, set-up, on and off) run by bt_at_session.h from the key scan. The module's supply is
+// the shift register's bit 0x02 (d578uv_bt_supply), on from power-on. Not every model has the module and no pin
+// tells: what answers the probe is the module, directly (PRO) or behind the APRS add-on board (PLUS), which relays
+// both ways and switches the module on and off itself (AT+BTON / AT+BTOFF), so its supply stays on there. A radio
+// whose probe gets no line has its supply cut for a moment and is probed again once; still nothing is a model without
+// the module. Pairing and audio aren't written: the module keeps the pairings made before (inferred)
 #include "config.h"
 #include "d578uv.h"
 #include "pins.h"
 #include "mcu_io.h"
 #include "hal_time.h"
-#include "input/bt_at/bt_at.h"
+#include "input/bt_at/bt_at_session.h"
 
 #if CONFIG_BT_PTT
 
 #define BT_BAUD			115200u
 #define BT_IRQ_PRIORITY		6
-#define BT_PROBES		5u	// 200 ms apart
-#define BT_PROBE_MS		200u
-#define BT_KEY_MS		150u	// a key event holds its key bit this long, past the core's debounce
+// The hand mic asks "+BT MIC" in its tunnel and takes this answer as a radio being there
+#define BT_MIC_ANSWER		"+RADIO OK"
 
 static bt_at_t bt;
-static uint32_t start_ms, key_ms, key_seen, offs;
-static uint8_t probes, key_bit_held = 0xFF;
+static bt_at_session_t ses;
+static uint32_t offs;
+static int8_t supply = 1;		// what d578uv_bt_supply last set: on from power-on
+static volatile bool want_on = true;	// the user's setting (d578uv_bt_enable)
 
 void MCU_UART4_HANDLER(void)
 {
@@ -38,78 +40,106 @@ void MCU_UART4_HANDLER(void)
 void d578uv_bt_init(void)
 {
 	bt_at_init(&bt);
+	bt_at_session_init(&ses, want_on, hal_millis());
 	mcu_pin_rx(PIN_BT_RX, BT_RX_AF, MCU_PULL_UP);
 	mcu_pin_af(PIN_BT_TX, BT_TX_AF, false);
 	mcu_uart_start(MCU_UART4, BT_BAUD, true);
 	NVIC_SetPriority(MCU_UART4_IRQn, BT_IRQ_PRIORITY);
 	NVIC_EnableIRQ(MCU_UART4_IRQn);
-	start_ms = hal_millis();
 }
 
-// The module's key events as the radio's keys: 01 and 02 as the microphone's Up and Down (inferred), 03 and 04
-// (Monitor, inferred) have no key here
-static int8_t key_bit(uint8_t code)
+static void send(const char *s, size_t n)
 {
-	switch (code) {
-	case 1:
-		return KEY_MIC_UP;
-	case 2:
-		return KEY_MIC_DOWN;
-	default:
-		return -1;
+	for (size_t i = 0; i < n; i++) {
+		mcu_uart_put(MCU_UART4, (uint8_t)s[i]);
 	}
 }
 
-// From the key scan: the probe while nothing has answered, then PTT and the key bits
+// From the key scan: the session's next step, then PTT and Monitor while Bluetooth is on
 uint32_t d578uv_bt_scan(void)
 {
 	uint32_t now = hal_millis();
+	char head[BT_AT_SEND_HEADER];
 	NVIC_DisableIRQ(MCU_UART4_IRQn);
-	bool present = bt.present && !bt.aprs_board;
-	bool answered = bt.present;
-	bool ptt = bt_at_ptt(&bt);
-	uint32_t events = bt.key_events;
-	uint8_t key = bt.key;
-	NVIC_EnableIRQ(MCU_UART4_IRQn);
-	if (!answered && probes < BT_PROBES && now - start_ms >= (uint32_t)probes * BT_PROBE_MS) {
-		for (const char *s = BT_AT_PROBE; *s; s++) {
-			mcu_uart_put(MCU_UART4, (uint8_t)*s);
-		}
-		probes++;
+	bt_at_session_enable(&ses, &bt, want_on, now);
+	bt_at_do_t d = bt_at_session_tick(&ses, &bt, now);
+	bool on = bt_at_session_on(&ses);
+	if (!on) {
+		bt_at_release(&bt);	// nothing held over from before it went off
+		bt.links = 0;
+		bt.data_link = false;
+		bt.detents = 0;
 	}
-	if (!present) {
+	bool hello = on && bt.mic_hello;
+	bt.mic_hello = false;
+	if (hello) {
+		bt_at_send_header(&bt, head, (uint16_t)(sizeof(BT_MIC_ANSWER) - 1u));
+	}
+	bool ptt = bt_at_ptt(&bt);
+	bool monitor = bt.monitor;
+	NVIC_EnableIRQ(MCU_UART4_IRQn);
+	if (d.cmd != NULL) {
+		send(d.cmd, strlen(d.cmd));
+	}
+	if (hello) {
+		send(head, sizeof(head));
+		send(BT_MIC_ANSWER, sizeof(BT_MIC_ANSWER) - 1u);
+	}
+	if (d.supply >= 0 && d.supply != supply) {
+		supply = d.supply;
+		d578uv_bt_supply(supply != 0);
+	}
+	if (!on) {
 		return 0;
 	}
-	if (events != key_seen) {
-		key_seen = events;
-		key_ms = now;
-		int8_t b = key_bit(key);
-		key_bit_held = b >= 0 ? (uint8_t)b : 0xFF;
-	}
-	uint32_t m = ptt ? 1u << KEY_PTT : 0u;
-	if (key_bit_held != 0xFF && now - key_ms < BT_KEY_MS) {
-		m |= 1u << key_bit_held;
-	}
-	return m;
+	return (ptt ? 1u << KEY_PTT : 0u) | (monitor ? 1u << KEY_BT_MONITOR : 0u);
+}
+
+// The hand mic's channel knob steps, for the encoder's count (input_d578uv.c)
+int8_t d578uv_bt_detents(void)
+{
+	NVIC_DisableIRQ(MCU_UART4_IRQn);
+	int8_t d = bt_at_detents(&bt);
+	NVIC_EnableIRQ(MCU_UART4_IRQn);
+	return d;
+}
+
+// Settings > Connections > Bluetooth (hal_input_t.bt_enable), from the UI task: the key scan takes it
+void d578uv_bt_enable(bool on)
+{
+	want_on = on;
 }
 
 void d578uv_bt_stats(hal_bt_stats_t *st)
 {
-	st->present = bt.present && !bt.aprs_board;
+	st->present = bt.present;
 	st->ptt = bt_at_ptt(&bt);
 	st->key = bt.key;
 	st->keys = bt.key_events;
 	st->lines = bt.lines;
 	st->errors = bt.errors;
-	st->links = bt.links;
+	st->links = (uint8_t)(bt.links + (bt.data_link ? 1u : 0u));
 	st->offs = offs;
 }
 
+// The diagnostics line (diag_d578uv.c)
+static const char *const state_names[] = { "probe", "cut", "boot", "none", "setup", "on", "off" };
+
+void d578uv_bt_diag(d578uv_bt_diag_t *d)
+{
+	d->state = ses.state < sizeof(state_names) / sizeof(state_names[0]) ? state_names[ses.state] : "?";
+	d->module = bt.module_ver;
+	d->board = bt.board_ver;
+	d->aprs = bt.aprs_frames;
+	d->aprs_bad = bt.aprs_bad;
+	d->restarts = ses.restarts;
+}
+
 // The radio powers the module off for a P25 or NXDN transmission (radio_d578uv.c, tx) only while it serves no link:
-// with one up, the key fob or hand mic holding PTT would drop and end the transmission. A single byte read, no lock
+// with one up, the key fob or hand mic holding PTT would drop and end the transmission. Single byte reads, no lock
 bool d578uv_bt_linked(void)
 {
-	return bt.links != 0;
+	return bt_at_linked(&bt);
 }
 
 void d578uv_bt_off(void)

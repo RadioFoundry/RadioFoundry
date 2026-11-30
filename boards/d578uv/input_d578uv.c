@@ -258,9 +258,14 @@ static uint32_t scan(void)
 	return m | mic_scan();
 }
 
+// The knob's detents, and the Bluetooth hand mic's channel steps as the knob's (CONFIG_BT_PTT)
 static int8_t encoder(void)
 {
-	return quad_take(&enc, &enc_taken);
+	int32_t d = quad_take(&enc, &enc_taken);
+#if CONFIG_BT_PTT
+	d += d578uv_bt_detents();
+#endif
+	return (int8_t)(d > INT8_MAX ? INT8_MAX : d < INT8_MIN ? INT8_MIN : d);
 }
 
 static void encoder_stats(hal_encoder_stats_t *st)
@@ -280,5 +285,6 @@ const hal_input_t d578uv_input = {
 	.hand_mic_stats = d578uv_hand_mic,
 #if CONFIG_BT_PTT
 	.bt_stats = d578uv_bt_stats,
+	.bt_enable = d578uv_bt_enable,
 #endif
 };

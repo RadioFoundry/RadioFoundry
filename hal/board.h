@@ -369,6 +369,25 @@ static inline void board_gps_enable(bool on)
 	}
 }
 
+// Settings > Connections > Bluetooth took effect (a board without a module has nothing to switch)
+static inline void board_bt_enable(bool on)
+{
+	if (board.input != NULL && board.input->bt_enable != NULL) {
+		board.input->bt_enable(on);
+	}
+}
+
+// A Bluetooth module answered at start-up (hal_input_t.bt_stats, with CONFIG_BT_PTT): its setting does something
+static inline bool board_has_bt(void)
+{
+	if (board.input == NULL || board.input->bt_stats == NULL) {
+		return false;
+	}
+	hal_bt_stats_t st;
+	board.input->bt_stats(&st);
+	return st.present;
+}
+
 // The radio has a GPS receiver now: CAP_GPS with the driver built and, where the board detects the module at run time,
 // its answer
 static inline bool board_has_gps(void)

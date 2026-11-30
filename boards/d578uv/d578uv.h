@@ -34,6 +34,7 @@ enum {
 	KEY_PTT, KEY_MIC_UP, KEY_MIC_DOWN,
 	KEY_MIC_0, KEY_MIC_1, KEY_MIC_2, KEY_MIC_3, KEY_MIC_4, KEY_MIC_5, KEY_MIC_6, KEY_MIC_7, KEY_MIC_8, KEY_MIC_9,
 	KEY_MIC_STAR, KEY_MIC_HASH, KEY_MIC_AB, KEY_MIC_PA, KEY_MIC_PB, KEY_MIC_PC, KEY_MIC_PD,
+	KEY_BT_MONITOR,		// the Bluetooth hand mic's Monitor key (bt_d578uv.c)
 	KEY_COUNT
 };
 _Static_assert(KEY_COUNT <= 32, "the key scan is a 32-bit mask");
@@ -194,6 +195,14 @@ void d578uv_bt_stats(hal_bt_stats_t *st);
 bool d578uv_bt_linked(void);		// a link is up (radio task)
 void d578uv_bt_off(void);		// the radio powered the module off: counted for the debug link
 void d578uv_bt_supply(bool on);		// shift register bit 0x02, the module's supply (radio_d578uv.c)
+int8_t d578uv_bt_detents(void);		// the hand mic's channel knob steps (input_d578uv.c encoder)
+void d578uv_bt_enable(bool on);		// the user's Bluetooth setting (hal_input_t.bt_enable)
+// The diagnostics line: the module's state (bt_at_session.h), versions, the APRS board's frames, supply restarts
+typedef struct {
+	const char *state, *module, *board;
+	uint32_t aprs, aprs_bad, restarts;
+} d578uv_bt_diag_t;
+void d578uv_bt_diag(d578uv_bt_diag_t *d);
 #else
 static inline bool d578uv_bt_linked(void)
 {

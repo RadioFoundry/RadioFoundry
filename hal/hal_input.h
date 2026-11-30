@@ -118,6 +118,9 @@ typedef struct {
 	void (*hand_mic_stats)(hal_hand_mic_stats_t *st);
 	// The Bluetooth module's state (NULL: no module, or CONFIG_BT_PTT off)
 	void (*bt_stats)(hal_bt_stats_t *st);
+	// The user's Bluetooth setting (Settings > Connections > Bluetooth): the module on or off (NULL: no module, or
+	// CONFIG_BT_PTT off). Any task; the board applies it from its key scan
+	void (*bt_enable)(bool on);
 	// The channel knob turns between end stops (a 16-position switch), not endlessly: false for a quadrature encoder
 	bool encoder_limited;
 	// A channel switch read as an absolute position (drivers/input/chswitch), on a radio whose knob picks the zone's

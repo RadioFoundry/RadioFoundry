@@ -4,9 +4,9 @@
 // baseband's boot result, the key ladders and microphone lines (to place the keys), the supply and volume pots, the
 // NAND's ID, the baseband's CARRIER_READY and received frames, the DMR PA gate's bursts, the GPS receiver's sentences,
 // whether the KTMicro receiver answered, side A's raw RSSI, the ID database's NAND range, the serial hand
-// microphone's frames and the baseband's own product, versions, customer ID and serial. Each line keeps its
-// number whatever is built. The gps and rssi lines are in the shape the HIL health tests read on every radio
-// (tests/hil/test_health.py)
+// microphone's frames, the baseband's own product, versions, customer ID and serial, and the Bluetooth module's state
+// and versions. Each line keeps its number whatever is built. The gps and rssi lines are in the shape the HIL health
+// tests read on every radio (tests/hil/test_health.py)
 #include <stddef.h>
 #include "d578uv.h"
 #include "pins.h"
@@ -21,7 +21,8 @@
 
 #if CONFIG_DIAG
 
-#define DIAG_LINES	(13u + D578UV_RF_WX)
+#define DIAG_LINES	(14u + D578UV_RF_WX)
+#define DIAG_BT		(13u + D578UV_RF_WX)	// last, so the lines before keep their numbers
 
 typedef struct {
 	char *p, *end;
@@ -302,6 +303,31 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		}
 		break;
 #endif
+	case DIAG_BT: {
+		// The Bluetooth module: its state (probe, cut, boot, none, setup, on, off), its version and the APRS board's,
+		// the board's APRS frames (FCS good / bad) and the supply restarts the probe made
+		put(&o, "bt ");
+#if CONFIG_BT_PTT
+		d578uv_bt_diag_t bt;
+		d578uv_bt_diag(&bt);
+		put(&o, bt.state);
+		put(&o, " ");
+		put(&o, bt.module[0] != '\0' ? bt.module : "-");
+		if (bt.board[0] != '\0') {
+			put(&o, " ");
+			put(&o, bt.board);
+			put(&o, " a");
+			put_u(&o, bt.aprs);
+			put(&o, "/");
+			put_u(&o, bt.aprs_bad);
+		}
+		put(&o, " r");
+		put_u(&o, bt.restarts);
+#else
+		put(&o, "-");
+#endif
+		break;
+	}
 	default:
 		// Its customer ID and serial number
 		put(&o, "sct id ");
