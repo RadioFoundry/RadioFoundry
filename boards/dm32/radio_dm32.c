@@ -515,12 +515,13 @@ static void keyup_plan(uint32_t hz)
 #endif
 
 // PTB14 (the mic route) for a digital transmission (DMR, M17, P25, NXDN: the DMR branch of tx()). The stock firmware
-// writes 0 ("Enter DMR TX", hardware-dm32.md 8.5), and with it this radio's vocoders got the mic about 24 dB under
-// what DMR measured on 19 Nov, on a standing offset. Another board with the same chips and switches found that 0 takes
-// the microphone off the codec ADC there, and keeps it high for DMR as for FM (hardware-dm1801pro.md 3.1). Trial: high,
-// which also leaves PTB14 where DMR receive has it (speaker_source), so key-up moves no switch. Revert with false
+// writes 0 ("Enter DMR TX", hardware-dm32.md 8.5), and with it the vocoders get the mic quiet, on a standing offset
+// (MIC_PCM_DB makes up the level). Another board with the same chips and switches keeps it high for DMR as for FM
+// (hardware-dm1801pro.md 3.1). True was tried on air on 2026-11-29 and is wrong here: it put the mic on the carrier
+// (the FD6818's FM input modulated the 4FSK: M17 eye 0.61 to 0.07, BER 0.6 %, the codec ADC silent; DMR the same).
+// Kept as a switch for the bench, not to be turned on without a new measurement
 #ifndef DIGITAL_TX_MIC_PATH
-#define DIGITAL_TX_MIC_PATH	true
+#define DIGITAL_TX_MIC_PATH	false
 #endif
 
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
