@@ -1197,6 +1197,22 @@ static void test_igate(void)
 	CHECK(!aprs_igate_is_to_rf(&d, cmt, strlen(cmt), &me, &env, 53000, info, sizeof(info), &len), "comment");
 }
 
+// The dedup table across the clock's wraps (32-bit ms, 16-bit ticks of 1,024 ms) and at its window's edge
+static void test_dedup(void)
+{
+	static const uint32_t starts[] = { 0u, 0xFFFFF000u, 65535u * 1024u - 3000u, 1000000u };
+	for (size_t k = 0; k < sizeof(starts) / sizeof(starts[0]); k++) {
+		aprs_dedup_t d;
+		memset(&d, 0, sizeof(d));
+		uint32_t t = starts[k];
+		CHECK(!aprs_dedup_seen(&d, 0x12345678u, t, APRS_DEDUP_MS), "first %zu", k);
+		CHECK(aprs_dedup_seen(&d, 0x12345678u, t + 5000u, APRS_DEDUP_MS), "again %zu", k);
+		CHECK(!aprs_dedup_seen(&d, 0x87654321u, t + 6000u, APRS_DEDUP_MS), "another %zu", k);
+		CHECK(aprs_dedup_seen(&d, 0x12345678u, t + 27000u, APRS_DEDUP_MS), "inside the window %zu", k);
+		CHECK(!aprs_dedup_seen(&d, 0x12345678u, t + 33000u, APRS_DEDUP_MS), "after the window %zu", k);
+	}
+}
+
 static void test_digi(void)
 {
 	aprs_dedup_t d;
@@ -1498,6 +1514,7 @@ int main(int argc, char **argv)
 	test_kiss();
 	test_beacon();
 	test_igate();
+	test_dedup();
 	test_digi();
 
 	printf("# aprsTest %s\n", failures ? "FAILED" : "PASSED");
