@@ -1196,6 +1196,14 @@ static const flow_t flows[] = {
 	{ "S vibrate off", "ok 7 1 down down down down down down down down down down down ok long:back", "msg:9991234,Hi", "vibes=0 beep=2", 0,
 	  false },
 	{ "S low battery warning", "", "battery:14", "banner=Battery_14%", 0, false },
+#if CONFIG_THERMAL
+	// Over-temperature (radio-features.md 5.8): the warning's banner; halted, the overheating screen over everything,
+	// every key ignored, the screen kept lit
+	{ "S overheating warning", "", "heat:warn", "banner=Radio_too_hot screen=home", 0, false },
+	{ "S overheating halt", "ok", "heat:halt", "screen=overheat shows=Overheating banner=none wake=1", 0, false },
+	{ "S overheating halt: keys do nothing", "heat:halt", "back ok long:back", "screen=overheat shows=Overheating", 3,
+	  false },
+#endif
 	// What reaches the user lights the screen; the radio's own traffic doesn't (radio_view_wakes covers the radio side)
 	{ "S a message lights the screen", "", "msg:9991234,Hi", "wake=1", 0, false },
 	{ "S a private call lights the screen", "", "privcall:91", "wake=1", 0, false },

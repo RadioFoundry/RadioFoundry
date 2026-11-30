@@ -3663,6 +3663,42 @@ void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, 
 	ui_draw_hint(s->toast != NULL ? s->toast : TR(EMERG_HINT, "OK acknowledge  Back hide"), s->toast != NULL);
 }
 
+#if CONFIG_THERMAL
+void ui_draw_overheat(const radio_view_t *v, const ui_state_t *s)
+{
+	(void)s;
+	const ui_layout_t *L = &ui_layout;
+	int w = gfx_width(), h = gfx_height();
+	char lines[3][64];
+	gfx_clear(ui_col.bg);
+	// As large as the message fits in at most three lines (a translation may be longer)
+	const char *msg = TR(HEAT_STATE_POWERING_OFF, "Overheating, powering off");
+	const font_t *f = L->large;
+	int n = wrap_lines(f, msg, w - 4, 3, lines, false);
+	if (n * f->h > h * 2 / 3 || gfx_text_width(f, lines[0]) > w - 4) {
+		f = L->medium;
+		n = wrap_lines(f, msg, w - 4, 3, lines, false);
+	}
+	char temp[16];
+	sbuf_t b;
+	sb_init(&b, temp, sizeof temp);
+	if (v->temp_c10 != INT16_MIN) {
+		sb_i32(&b, v->temp_c10 / 10);
+		sb_str(&b, " C");
+	}
+	int block = n * f->h + (temp[0] ? L->medium->h + 4 : 0);
+	int y = (h - block) / 2;
+	color_t c = gfx_bpp() == 1 ? ui_col.fg : ui_col.warn;
+	for (int i = 0; i < n; i++) {
+		gfx_text(f, (w - gfx_text_width(f, lines[i])) / 2, y, lines[i], c);
+		y += f->h;
+	}
+	if (temp[0]) {
+		gfx_text(L->medium, (w - gfx_text_width(L->medium, temp)) / 2, y + 4, temp, ui_col.fg);
+	}
+}
+#endif
+
 // The volume step as RADIO_VOLUME_MAX segments in w px, filled up to step: the volume screen and the knob's bar
 static void volume_segments(int x, int y, int w, int h, int step)
 {

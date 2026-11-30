@@ -282,6 +282,8 @@ void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const cha
 #endif
 // Received emergency: full screen, the caller, how to acknowledge
 void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, const char *name);
+// Halted for heat (CONFIG_THERMAL): the message alone, large, centered, with the temperature under it
+void ui_draw_overheat(const radio_view_t *v, const ui_state_t *s);
 // Volume (the VOL key, a radio without a knob): the step 0 (mute) .. RADIO_VOLUME_MAX as a bar and a number
 void ui_draw_volume(const radio_view_t *v, const ui_state_t *s);
 #if CONFIG_VOLUME_BAR

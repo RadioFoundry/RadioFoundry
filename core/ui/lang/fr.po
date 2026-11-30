@@ -783,6 +783,11 @@ msgid "%: charge soon"
 msgstr "% : recharger vite"
 
 #: core/ui/ui_app.c
+msgctxt "HEAT_BANNER_TOO_HOT"
+msgid "Radio too hot: let it cool"
+msgstr "Radio trop chaude : laissez refroidir"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_BACK_ON"
 msgid "Back on "
 msgstr "De retour sur "
@@ -5621,6 +5626,11 @@ msgstr "URGENCE"
 msgctxt "EMERG_HINT"
 msgid "OK acknowledge  Back hide"
 msgstr "OK acquit. Ret cahe"
+
+#: core/ui/ui_screens.c
+msgctxt "HEAT_STATE_POWERING_OFF"
+msgid "Overheating, powering off"
+msgstr "Surchauffe, extinction"
 
 #: core/ui/ui_screens.c
 msgctxt "VOL_LABEL_SHORT"

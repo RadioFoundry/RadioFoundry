@@ -56,6 +56,7 @@ typedef enum {
 	SCR_M17_CAN,			// Quick settings: the M17 VFO's CAN (CONFIG_M17)
 	SCR_M17_CAN_SQUELCH,		// Quick settings: the M17 VFO's CAN filter (CONFIG_M17)
 	SCR_M17_MESSAGE_TO,		// M17 message destination (Messages; CONFIG_M17_PACKET)
+	SCR_OVERHEAT,			// halted for heat: "Overheating, powering off" until the power goes (CONFIG_THERMAL)
 	SCR_COUNT
 } ui_scr_t;
 
@@ -251,6 +252,10 @@ bool ui_incoming_call_key(const input_event_t *ev);
 #endif
 void ui_emergency_draw(void);
 bool ui_emergency_key(const input_event_t *ev);
+#if CONFIG_THERMAL
+void ui_overheat_draw(void);
+bool ui_overheat_key(const input_event_t *ev);
+#endif
 void ui_diag_draw(void);
 bool ui_diag_key(const input_event_t *ev);
 void ui_home_draw(void);

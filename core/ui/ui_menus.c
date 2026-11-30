@@ -9018,6 +9018,11 @@ static const ui_scr_def_t incoming_call_screen = {
 static const ui_scr_def_t emergency_screen = {
 	.name = "emergency", .flags = SF_FIELD, .key = ui_emergency_key, .draw = ui_emergency_draw,
 };
+#if CONFIG_THERMAL
+static const ui_scr_def_t overheat_screen = {
+	.name = "overheat", .flags = SF_FIELD, .key = ui_overheat_key, .draw = ui_overheat_draw,
+};
+#endif
 
 // ======================= Settings > Display > Language =======================
 // Every language a catalog exists for, each in its own name; one this image was built without is dimmed and says so
@@ -9112,6 +9117,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_INCOMING_CALL] = &incoming_call_screen,
 #endif
 	[SCR_DIAG] = &diag_screen, [SCR_EMERGENCY] = &emergency_screen, [SCR_SCAN] = &scan_screen,
+#if CONFIG_THERMAL
+	[SCR_OVERHEAT] = &overheat_screen,
+#endif
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
 	[SCR_ABOUT] = &about_screen,

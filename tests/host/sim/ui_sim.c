@@ -59,6 +59,8 @@
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
+//   heat:ok|warn|halt   the radio core's over-temperature level (CONFIG_THERMAL): warn counts a warning (its banner),
+//                       halt parks the radio (the overheating screen)
 //   foreign             the codeplug is another firmware's: a channel write asks first (codeplug-foreign)
 //   aeskeys             system 3 is a DMR AES one holding traffic keys 0 and 7 (the channel editor's AES key row)
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
@@ -4284,6 +4286,23 @@ static bool run_token(char *t, char *err, size_t len)
 		view.last_rx_ms = now_ms;
 		changed();
 		advance(200);
+		return true;
+	}
+#endif
+#if CONFIG_THERMAL
+	if (strcmp(t, "heat") == 0 && arg != NULL) {	// the radio core's over-temperature level: ok, warn (a banner), halt
+		bool warn = strcmp(arg, "warn") == 0, halt = strcmp(arg, "halt") == 0;
+		if (!warn && !halt && strcmp(arg, "ok") != 0) {
+			snprintf(err, len, "%s: ok, warn or halt", t);
+			return false;
+		}
+		view.thermal = halt ? RADIO_THERM_HALT : warn ? RADIO_THERM_WARN : RADIO_THERM_OK;
+		view.temp_c10 = halt ? 1012 : warn ? 871 : 450;
+		view.thermal_popups = (uint8_t)(view.thermal_popups + warn);
+		view.thermal_warnings = (uint16_t)(view.thermal_warnings + warn);
+		view.thermal_off = halt;
+		changed();
+		advance(300);
 		return true;
 	}
 #endif
