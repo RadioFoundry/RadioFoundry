@@ -109,7 +109,7 @@ the reason, which starts with the skip's kind (`[bench]`). Every test file, rig 
 
 The USB network tests (`test_usb_network*.py`, `test_tcp_services.py`, `test_net_services.py`, `test_snmp.py`) switch
 the radio to the network personality and back, so they need `--allow-usb-switch`. On macOS a missed NCM carrier can
-leave the radio a network adapter until it is power cycled ([docs/dev/ci-runners.md](../dev/ci-runners.md#hil-runner), "Gotchas").
+leave the radio a network adapter until it is power cycled, so leave `--allow-usb-switch` off for unattended runs.
 
 CPS and settings (`test_cps.py`): the radio-only tests read the codeplug twice over the open-firmware CPS protocol and
 compare, and check a channel change is saved. Two opt-in flags change the radio but don't transmit:

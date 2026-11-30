@@ -4,7 +4,7 @@
 
   Stable   the newest release that is not a pre-release: what the flasher installs by default
   Beta     the newest pre-release (a bN tag) when it is newer than Stable
-  Nightly  the commit of the git tag `nightly`, which the nightly radio tests move when main passes them
+  Nightly  the commit of the git tag `nightly`, which a maintainer moves to a commit that passed the CI nightly and a bench run
 
 Nothing here reaches the network: the caller hands in what the GitHub API returned, so the rules can be tested.
 """

@@ -6,7 +6,8 @@
 A containerized runner for this repository's Linux CI jobs, for a Docker host you own: a fresh container for every
 job, and no way out to the network except HTTPS to GitHub. **Retired:** every workflow now runs on GitHub's hosted
 runners and none reads `RFOUNDRY_CI_RUNNER` ([docs/dev/ci-runners.md](../../docs/dev/ci-runners.md#the-github-self-hosted-runner)).
-Bringing it back means adding the routing to the workflows again; the rest of this page is how it was set up.
+GitHub Actions never runs on self-hosted machines, so the runner is not to be set up again; the rest of this page
+records how the runner was set up, for reference only.
 
 | File | What |
 |---|---|
@@ -51,7 +52,7 @@ request's own workflow file, which can name any label, so it is always refused. 
 A refused job shows `rfoundry job gate: refused ...` in its "Set up runner" step. The gate then kills the runner,
 because a failed hook alone still lets the job's `if: always()` steps run: the container ends, the loop starts a new
 one (which can wait up to ten minutes for GitHub to drop the killed runner's session), and GitHub fails the job. Then check that the workflow sends
-that job to GitHub's runners ([docs/dev/ci-runners.md](../../docs/dev/ci-runners.md#which-jobs-it-takes)).
+that job to GitHub's runners ([docs/dev/ci-runners.md](../../docs/dev/ci-runners.md#the-github-self-hosted-runner)).
 
 ## Set up
 

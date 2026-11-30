@@ -2,8 +2,11 @@
 
 # CI Runners and Images
 
-Where the [CI](ci.md) workflows run: the Gitea runner, the GitHub self-hosted runner, GitHub's hosted runners, the
-csky-elf container image and the hardware-in-the-loop runner.
+Where the [CI](ci.md) workflows run: the Gitea runner, GitHub's hosted runners and the csky-elf container image.
+
+GitHub Actions never runs on lab hardware or on self-hosted machines. The hardware-in-the-loop tests run on the
+bench, started by people under the bench locks ([tests/hil/README.md](../../tests/hil/README.md)); scheduled lab
+runs, when a site has them, are run locally.
 
 ## The Gitea runner
 
@@ -31,7 +34,7 @@ Things to know:
 ## GitHub hosted runners
 
 On GitHub every workflow runs on GitHub's hosted runners (`ubuntu-24.04`, and for `release.yml`'s rfoundry builds
-`ubuntu-22.04`, macOS and Windows), except `hil.yml` ([below](#hil-runner)). The repository is public, so they cost
+`ubuntu-22.04`, macOS and Windows). The repository is public, so they cost
 nothing. Each job starts on a fresh VM: it installs what it needs (`apt-get`, the pinned Arm toolchain) and pulls the
 public csky-elf image for the C-SKY builds. On a private copy they use the account's Actions minutes, so `ci.yml` and
 `nightly.yml` run there only when `RFOUNDRY_CI_GITHUB` is `true`.
@@ -42,14 +45,9 @@ scripts the jobs run.
 
 ## The GitHub self-hosted runner
 
-Retired: no workflow routes a job to it any more, and the repository variable `RFOUNDRY_CI_RUNNER` is unused. The
-image and its job gate stay in `tools/ci-runner/` (its README has the setup).
-
-### Which jobs it takes
-
-None. A self-hosted runner on a public repository runs any `pull_request` job that names its label, from a fork's
-own copy of a workflow, so bringing one back takes `tools/ci-runner/job-gate.sh` (it refuses every workflow that isn't
-`main`'s or a `v*` tag's) and never a job that runs a pull request's code.
+Retired, and not to be brought back: no workflow routes a job to the runner, GitHub Actions doesn't run on self-hosted
+machines, and the repository variable `RFOUNDRY_CI_RUNNER` is unused. `tools/ci-runner/` (the image and its job gate)
+is kept for reference only.
 
 ## The csky-elf image
 
@@ -87,63 +85,3 @@ A new package on ghcr.io is **private**: make it public (the package's settings,
 repository with read access; `ci.yml`, `nightly.yml` and `release.yml` then log in with the job's own token
 (`packages: read`). On the Gitea runner, pull a private image once on the VM, or set the secret
 `RFOUNDRY_CSKY_REGISTRY_TOKEN` (a classic token with only `read:packages`) and the variable `RFOUNDRY_CSKY_REGISTRY_USER`.
-
-## HIL runner
-
-`hil.yml` runs the hardware-in-the-loop suite (`tests/hil/README.md`) on a self-hosted runner labeled `rfoundry-hil`,
-which has to be the machine with the radio on USB and network access to the bench board. To set
-one up on the bench Mac:
-
-- **Gitea** (the primary): download `gitea-runner` (act_runner) for macOS arm64, then
-  `gitea-runner register --instance https://<gitea-host> --token <registration token from the
-  repository's Settings, Actions, Runners> --name bench-mac --labels rfoundry-hil:host` and run
-  `gitea-runner daemon` (a LaunchAgent keeps it up). The `:host` label runs jobs directly on the Mac, not in Docker,
-  so the job sees the USB serial ports; the JavaScript actions need `node` on the PATH (`brew install node`).
-- **GitHub**: only on a private copy of the repository: Settings, Actions, Runners, New self-hosted runner, macOS
-  ARM64; run `./config.sh` with the label `rfoundry-hil`, then `./svc.sh install` and `./svc.sh start`. Never on the
-  public repository: a pull request's own workflow could name the label and run on the machine with the radio and the
-  bench ([above](#the-github-self-hosted-runner)).
-
-The runner's environment (the LaunchAgent's, or a `.env` file next to `gitea-runner`; never the repository) provides:
-
-| Variable | What |
-|---|---|
-| `RFOUNDRY_BENCH_API` | the bench board, `HOST[:PORT]` |
-| `RFOUNDRY_PORT` | the radio's serial port when several are present |
-| `RFOUNDRY_HIL_AMBE` | optional: other AMBE+2 speech for the voice tests, in place of `tests/data/voice` (outside the repository) |
-| `RFOUNDRY_RADIO_LOCK` | the lock file everyone at the bench takes before using the radio, with `{port}` in it replaced by the radio's port (`RFOUNDRY_PORT`, else `usb`); without the variable, `~/.rfoundry-radio-<port>.lock`. The jobs hold it with `lockf` for the whole run, and `tools/bringup.py run` and `tools/hil_batch.sh` take the same file, so a bench with two radios runs a bring-up on each |
-| `RFOUNDRY_HIL_FLASH_CMD` | the nightly job only: the site's flash command (`tools/hil_flash.sh`: it gets `RFOUNDRY_FLASH_BOARD`, `RFOUNDRY_FLASH_IMAGE` and `RFOUNDRY_FLASH_PORT`, and returns once the radio has restarted) |
-| `RFOUNDRY_HIL_RADIOS` | the nightly job only: the bench radios, `board=port` separated by spaces (or `RFOUNDRY_HIL_BOARD` with `RFOUNDRY_PORT` for one) |
-
-Run it from Actions, HIL, Run workflow, with the inputs that map to the pytest flags: `rf` (`--allow-rf
---allow-service-stop`), `usb_switch`, `codeplug_write`, `reboot`, a `-k` selection and extra options. Without any
-it runs the radio-only tests, which never transmit. A full run with RF takes 30 to 40 minutes. The JUnit XML and
-the screenshots are the `hil-results` artifact. The `tier` input picks `--tier` (default `standard`). A scheduled run
-of the firmware already on the radio happens only when the repository variable `RFOUNDRY_HIL_SCHEDULE` is `true`,
-with the flags in `RFOUNDRY_HIL_SCHEDULE_FLAGS`.
-
-Permissions come only from the checkboxes. `tools/hil_flags.py` fails the run when `RFOUNDRY_HIL_SCHEDULE_FLAGS`,
-`RFOUNDRY_HIL_NIGHTLY_FLAGS` or the `extra` input holds an `--allow-*` option, so scheduled and nightly runs never
-transmit, write the codeplug, switch USB or reboot the radio, and free text can't add `--allow-rf` past the `rf`
-checkbox. A run with `rf` ticked takes the `hil-rf` environment: on GitHub it waits for one of the environment's
-required reviewers ([ci.md](ci.md#repository-settings)). Gitea has no such reviewers.
-
-With the repository variable `RFOUNDRY_HIL_NIGHTLY` set to `true`, the schedule runs the `nightly` job instead: the
-commit tagged `nightly-ci` is built for each bench radio, flashed through `RFOUNDRY_HIL_FLASH_CMD` and tested with
-`--tier standard` plus `RFOUNDRY_HIL_NIGHTLY_FLAGS`; when every radio passes, the job moves the tag `nightly` to that
-commit (`contents: write`). A commit that already carries `nightly` is not run again. The runner needs the radios'
-toolchains for the build ([tests/hil/README.md](../../tests/hil/README.md#nightly)).
-
-Gotchas:
-
-- **The `hil` job doesn't flash.** It tests whatever is on the radio and prints its version first: flash the commit
-  to test before starting the run. Only the `nightly` job flashes, through the site's `RFOUNDRY_HIL_FLASH_CMD`.
-- **USB personality tests can strand the radio.** `usb_switch` tests switch the radio to a CDC-NCM network adapter
-  and back. When macOS misses the NCM carrier the radio can stay a network adapter, and only a power cycle brings the
-  serial port back; later tests then skip with "no radio". Leave `usb_switch` off for unattended runs.
-- **Transmitting stays on the approved test frequencies.** The RF tests use the defaults in `tests/hil/conftest.py`
-  (DMR, FM and APRS AFSK at the lowest power; APRS sends the operator's call). Never pass
-  other frequencies in the `extra` input, and run `rf` only with the dummy load or antenna of the bench set-up.
-- **One radio, one run.** The workflow's concurrency group keeps HIL runs one at a time and never cancels a running
-  one (it might be transmitting or restoring a codeplug); the lock keeps people and agents off the radio meanwhile.
-- If the runner is offline a manual run waits in the queue (Gitea) or fails after a day (GitHub).

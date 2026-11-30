@@ -14,7 +14,6 @@ so one set serves the self-hosted Gitea runner and GitHub.
 | `pr-tests.yml` | `ubuntu-24.04` | every pull request (drafts: `checks` only); a fork's after a maintainer approves the run; every merge queue group | `ci.yml`'s jobs, the affected builds and the manual check, for the files the pull request changes; `PR checks` gates the merge. A branch's only CI |
 | `nightly.yml` | `ubuntu-24.04` | 07:17 UTC daily when a file the firmware builds read changed since the last pass; by hand | the feature matrix of every board (a job each), the full host tests, `reuse lint`; the `nightly-ci` tag on a pass, a "Nightly failing" issue on a failure |
 | `site.yml` | `ubuntu-24.04` | a published release; by hand | asks Cloudflare Pages to build `main` again, for the new release's images. Pages itself builds every push ([website.md](website.md)); pull requests also build the site in the unit tests job |
-| `hil.yml` | `rfoundry-hil` (the bench Mac) | by hand; nightly only when `RFOUNDRY_HIL_SCHEDULE=true`, or the `nightly-ci` commit flashed and tested when `RFOUNDRY_HIL_NIGHTLY=true` | `tests/hil` against the radio and the SDR bench |
 | `ui-gallery.yml` | `ubuntu-24.04` | a pull request that changes the UI (`core/ui/`, the simulator, `uiSim`) | renders the screen gallery at the base and at the pull request, and makes the side-by-side artifact |
 | `ui-gallery-comment.yml` | `ubuntu-24.04` | when `ui-gallery.yml` finishes on a pull request | posts the pull request's gallery comment with the changed screens attached |
 | `beep-reel.yml` | `ubuntu-24.04` | a pull request that changes the beeps (`core/radio/beep.c`, `beep.h`, the reel) | makes the beep reel with the base's beeps and with the pull request's, and uploads both videos and the changed beeps |
@@ -26,8 +25,9 @@ so one set serves the self-hosted Gitea runner and GitHub.
 On GitHub, `ci.yml` and `nightly.yml` run only when the repository variable `RFOUNDRY_CI_GITHUB` is `true` (on a
 private copy, hosted runners use paid minutes). On Gitea they always run.
 
-Every job on GitHub runs on GitHub's hosted runners; only `hil.yml` has a runner of its own
-([runners](ci-runners.md)).
+Every job on GitHub runs on GitHub's hosted runners ([runners](ci-runners.md)). GitHub Actions never runs on lab
+hardware or on self-hosted machines: the HIL tests run on the bench, started by people under the bench locks
+([tests/hil/README.md](../../tests/hil/README.md)).
 
 Each change is checked once. A branch is tested through its pull request (`pr-tests.yml`), and `main` again after
 the merge (`ci.yml`). The unit tests run once per check, with the coverage counters and the sanitizers in the same
@@ -105,7 +105,7 @@ gate reports its time before and after.
 | Merge queue | 20 min per group of up to 5 |
 | Host tests | 2 min on a developer machine, 4 min in CI |
 | HIL for a batch of pull requests | 15 min per radio (`tests/hil/README.md`) |
-| Nightly CI and nightly HIL | overnight |
+| Nightly CI | overnight |
 
 ### Merge queue
 
@@ -269,7 +269,7 @@ The job summary lists the changed beeps. A video is about 240 KB; a beep's WAV 2
 | `matrix (<board>)` | one job per board in the registry: `tools/ci.sh --matrix --steps firmware --board <board>`: each switch off alone, fm-minimal, maximal. C-SKY boards in the csky-elf image unless the runner has csky-elf GCC |
 | `host` | `tools/ci.sh --steps host`: the host tests at full length (pull requests run the short form) |
 | `reuse` | `reuse lint`, a warning (the `checks` job fails on it once `RFOUNDRY_CI_REUSE` is `true`) |
-| `mark` | after the matrix and the host tests passed: saves the `nightly-ok-*` entry (below) and moves the `nightly-ci` tag to the commit. The nightly HIL run takes that tag ([tests/hil/README.md](../../tests/hil/README.md)) |
+| `mark` | after the matrix and the host tests passed: saves the `nightly-ok-*` entry (below) and moves the `nightly-ci` tag to the commit, the candidate a maintainer tests on the bench and promotes to `nightly` ([release.md](release.md#nightly)) |
 | `report` | a scheduled run that failed opens one "Nightly failing" issue (or comments on the open one) with the run and the commits since the last pass; the next pass closes the issue |
 
 The maximal build turns on every switch except the board's `BOARD_UNSUPPORTED` (the hardware can't),
@@ -312,7 +312,7 @@ it also runs its online audits (impostor commits, actions with known vulnerabili
 | Rule | How the workflows meet it |
 |---|---|
 | No `${{ }}` in a `run` script | Every value a script reads comes through `env:` |
-| Checkout without credentials | `persist-credentials: false`, except in the two jobs that push a tag (`nightly-ci`, `nightly`), which say so at the line |
+| Checkout without credentials | `persist-credentials: false`, except in the one job that pushes a tag (`nightly.yml`'s `mark`, for `nightly-ci`), which says so at the line |
 | Dangerous triggers | `labeler.yml` and `backport.yml` (`pull_request_target`) and `ui-gallery-comment.yml` (`workflow_run`) never run the pull request's code; each says so at the trigger |
 | Dependabot cooldown | A new release waits 7 days |
 
@@ -329,15 +329,10 @@ is what to check after a fork, a transfer or a settings change.
 | `main` ruleset | Rules, Rulesets | Require a pull request, code owner review (`.github/CODEOWNERS`), the `PR checks` status check, the merge queue (groups of up to 5, all entries must pass); no force-push, no deletion |
 | Release tags | Rules, Rulesets, new tag ruleset | Target `refs/tags/v*`. Restrict creations, restrict updates, restrict deletions. Bypass list: the Maintain and Admin repository roles, the people who serve as release manager ([release.md](release.md)); no App, no GitHub Actions. Nothing in CI creates a `v*` tag; `release.yml` and `manual.yml` only read one |
 | `nightly-ci` tag | Rules, Rulesets, new tag ruleset | Target `refs/tags/nightly-ci`. Restrict creations, updates and deletions. Bypass list: GitHub Actions only (`nightly.yml`'s `mark` job moves the tag with the job's token), no role. Check after saving that the next nightly's `mark` job still pushes; if the bypass list doesn't offer GitHub Actions, add the GitHub App whose token the job is given instead |
-| `nightly` tag | Rules, Rulesets, new tag ruleset | Target `refs/tags/nightly`. Restrict creations, updates and deletions. Bypass list: GitHub Actions (`hil.yml`'s `nightly` job moves the tag) and whoever else may move it by hand (`site.yml`: a person or an App), by name |
-| `hil-rf` environment | Environments | Required reviewers: the people who may let a HIL run transmit. Deployment branches: `main` only. `hil.yml` sends a run with `rf` ticked through it, so the run waits for a reviewer |
+| `nightly` tag | Rules, Rulesets, new tag ruleset | Target `refs/tags/nightly`. Restrict creations, updates and deletions. Bypass list: the Maintain and Admin repository roles, the people who promote a nightly ([release.md](release.md#nightly)); no App, no GitHub Actions |
 | `site` environment | Environments | Secret `CLOUDFLARE_DEPLOY_HOOK`; deployment branches and tags: `main`, `v*`, `nightly` (`site.yml`, [website.md](website.md)) |
 | Fork runs | Actions, General | Approval for running fork pull request workflows: all external contributors |
 | Allowed actions | Actions, General | GitHub's own actions only, full-length commit SHAs required |
-
-On Gitea (the HIL runner's primary, [ci-runners.md](ci-runners.md#hil-runner)) there are no environments with
-reviewers: there the `rf` checkbox and the refusal of `--allow-*` in free-text flags are the gate, and dispatching a
-run takes write access to the repository.
 
 ## Running the pieces locally
 

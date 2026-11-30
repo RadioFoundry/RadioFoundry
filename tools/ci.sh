@@ -66,7 +66,7 @@
 #      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
 #      deepest call chain fits its stack with the margin.
 #   4. tools/license_grep.sh, and `reuse lint` (skipped with a notice when reuse isn't installed: pipx install reuse)
-#   4b. workflows: actionlint (.github/actionlint.yaml) and zizmor (.github/zizmor.yml) over .github/, each skipped with
+#   4b. workflows: actionlint and zizmor (.github/zizmor.yml) over .github/, each skipped with
 #      a notice when not installed. zizmor runs its online audits too when GH_TOKEN is set
 #   5. tools/similarity_scan.py against the trees in $RFOUNDRY_SIMILARITY_REFS (space separated), only when it is set:
 #      the reference trees are never part of this repository or of public CI

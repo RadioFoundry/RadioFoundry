@@ -54,7 +54,7 @@ Each test is in one depth tier. `--tier` picks one:
 | Tier | Marker | Runs | Use |
 |---|---|---|---|
 | `smoke` | `smoke` | the smoke tests only: boot and debug link, `test_health.py`, version and codec, the image hash, task stacks, FM receive and transmit, a DMR call each way with audio, the bursts on air, the Hub and Quick settings, lost modem interrupts | a check of every radio in about 5 minutes each, and part of every `--affected` run |
-| `standard` | none | everything except the bring-up tier | the scheduled and nightly runs |
+| `standard` | none | everything except the bring-up tier | the nightly bench run |
 | `bringup` | `bringup` | every test | bringing up a radio: calibration, sweeps and measurements (`test_audio_probe.py`, `test_mic_gain.py`, `test_dmr_repeater_keyup.py`, the power level and encode option sweeps, the reference trim on air, the roaming discovery visit) |
 
 Without `--tier`, a run of the whole directory (`pytest tests/hil`) is `standard`. A command that names its tests
@@ -124,13 +124,23 @@ worktrees are removed at the end (`--keep` leaves them). The radio is left on th
 
 ### Nightly
 
-The HIL workflow's `nightly` job (`.github/workflows/hil.yml`, on when the repository variable `RFOUNDRY_HIL_NIGHTLY`
-is `true`) takes the commit tagged `nightly-ci`, which the CI nightly moves to each commit that passes it. It builds
-that commit for each bench radio, flashes it with `tools/hil_flash.sh` and runs `--tier standard` plus
-`RFOUNDRY_HIL_NIGHTLY_FLAGS` (which may not hold an `--allow-*` option: the nightly never transmits; `tools/hil_flags.py`
-refuses one). When every radio passes, it moves the tag `nightly` to the commit; a commit already
-tagged `nightly` is not run again. Records and JUnit XML are the `hil-nightly` artifact. The runner's set-up is in
-[ci-runners.md](../../docs/dev/ci-runners.md#hil-runner).
+HIL runs on the bench, started by a person under the bench locks; GitHub Actions never runs on lab hardware or on
+self-hosted machines. Scheduled lab runs, when a site has them, are run locally.
+
+The nightly candidate is the commit tagged `nightly-ci`, which the CI nightly moves to each commit that passes the nightly.
+[release.md](../../docs/dev/release.md#nightly) gives the commit (`$sha`) and the promotion. The bench run builds the
+commit in a tree of its own, since `tools/hil_flash.sh` checks that the radio reports the build tree's commit, then
+flashes and tests each bench radio under its lock (`flock` in place of `lockf -k` on Linux):
+
+```
+tools/worktree.sh add build/nightly -q --detach "$sha" && cd build/nightly
+make BOARD=<board> BUILD=build/<board>
+lockf -k ~/.rfoundry-radio-<port>.lock sh -c 'img=$(tools/hil_flash.sh <board> build/<board> <port>) &&
+  python3 -m pytest tests/hil -v -rs --tier standard --hil-board <board> --radio-port <port> --firmware-image "$img"'
+```
+
+The run takes no `--allow-*` option. The lock file is the one `tools/bringup.py run` takes (`$RFOUNDRY_RADIO_LOCK`,
+[Bring-up mode](#bring-up-mode)). Remove the tree afterwards with `git worktree remove build/nightly`.
 
 ### Opt-in flags
 
@@ -296,7 +306,7 @@ tools/bringup.py status                           # every radio and feature
 tools/bringup.py check                            # host-side consistency (tools/ci.sh)
 ```
 
-`run` takes the lock of the radio it runs on (`$RFOUNDRY_RADIO_LOCK`, the file the HIL workflow locks, with `{port}` in it
+`run` takes the lock of the radio it runs on (`$RFOUNDRY_RADIO_LOCK`, the file `tools/hil_batch.sh` locks too, with `{port}` in it
 replaced by the radio's port; without it `~/.rfoundry-radio-<port>.lock`, the port from `--radio-port`, `$RFOUNDRY_PORT` or
 `usb`), so a bench with two radios runs a bring-up on each. It fails at once when another run holds it (`--lock-wait S`
 waits). It prints the owner actions of the run first; they run with `--manual`. pytest runs with `--bringup FEATURES`,

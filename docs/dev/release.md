@@ -67,6 +67,33 @@ the ones after it.
 Only the newest release branch is maintained. When the next final ships, the older branch gets no more fixes: users
 update to the new release. Delete a branch only after its successor's final; its tags stay.
 
+## Nightly
+
+The Nightly channel is the commit of the `nightly` tag. Two tags mark the way there:
+
+| Tag | Moved by | When |
+|---|---|---|
+| `nightly-ci` | `nightly.yml`'s `mark` job (GitHub Actions, hosted runners) | the CI nightly passed on the commit ([ci.md](ci.md#nightly)) |
+| `nightly` | a maintainer, by hand | `nightly-ci`'s commit also passed a bench run |
+
+To promote, note the candidate's commit first: `nightly.yml` may move `nightly-ci` again during a long bench run.
+
+```
+git fetch origin '+refs/tags/nightly-ci:refs/tags/nightly-ci'
+sha=$(git rev-parse 'nightly-ci^{commit}')
+```
+
+Under the bench locks, build `$sha` for each bench radio, flash the build and run `--tier standard`
+([tests/hil/README.md](../../tests/hil/README.md#nightly)). When every radio passes, move the tag to that commit:
+
+```
+git tag -f nightly "$sha"
+git push origin +refs/tags/nightly
+```
+
+The push starts `site.yml`, so the Nightly channel names the new commit. No workflow moves `nightly`: GitHub Actions
+never runs on lab hardware or on self-hosted machines, so the bench run is always a person's.
+
 ## Backports
 
 A fix that users of the release need goes to main first, as every change does. Then:

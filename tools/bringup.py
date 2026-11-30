@@ -432,8 +432,8 @@ def lock_path(arg, pytest_args):
 
 
 class RadioLock:
-    """The radio lock (lock_path; docs/dev/ci.md): an flock on the file, as the hil workflow's lockf -k / flock takes
-    it, held for the whole run."""
+    """The radio lock (lock_path; tests/hil/README.md): an flock on the file, as the other bench tools (tools/hil_batch.sh)
+    take it, held for the whole run."""
 
     def __init__(self, path, wait):
         self.path, self.wait, self.f = path, wait, None

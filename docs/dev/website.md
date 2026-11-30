@@ -380,7 +380,7 @@ The site offers firmware in three channels. `site/cloudflare-build.sh` picks the
 |---|---|---|---|
 | Stable | The newest release that is not a pre-release, by release name (`tools/release_version.py`) | `--firmware` (its images) and `--docs-release` (its `docs/`, from the tag) | `release` |
 | Beta | The newest pre-release (a `bN` tag), when it is newer than Stable | `--beta` | `beta` |
-| Nightly | The git tag `nightly` (lightweight or annotated), which the nightly radio tests move when main passes them | `--nightly` (the full hash) and `--nightly-date` (the commit's date) | `nightly`: `sha`, `date` |
+| Nightly | The git tag `nightly` (lightweight or annotated), which a maintainer moves to a commit that passed the CI nightly and a bench run | `--nightly` (the full hash) and `--nightly-date` (the commit's date) | `nightly`: `sha`, `date` |
 
 No release and no `nightly` tag is a valid state: the build leaves the channel out.
 

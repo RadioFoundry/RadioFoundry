@@ -834,7 +834,7 @@ The flasher offers three channels (`flasher/channel.js`). The site build names t
 |---|---|---|
 | Stable | The radio's newest release (`releases.json`; before a radio is picked, `site.json` `release`) | The default; `?version=stable` by name |
 | Beta | A pre-release newer than Stable (`site.json` `beta`) | `?version=<beta tag>` |
-| Nightly | The commit of the git tag `nightly` (`site.json` `nightly.sha`), which the nightly radio tests move when main passes them. The build service gets the full hash | `?version=nightly`; the default of a radio with no release |
+| Nightly | The commit of the git tag `nightly` (`site.json` `nightly.sha`), which a maintainer moves to a commit that passed the CI nightly and a bench run. The build service gets the full hash | `?version=nightly`; the default of a radio with no release |
 
 | Behavior | Detail |
 |---|---|
@@ -851,7 +851,7 @@ the links `nightly`, `main` and a beta, the update's channel and the editor's of
 
 To have someone install a version that isn't a release (a commit to try out), send them the flasher with
 `?version=`. These links are for developers and testers, and the page never lists them. `?version=main` builds main
-as it is, without the nightly radio tests:
+as it is, without the nightly's CI and bench checks:
 
 ```
 https://<site>/flash/?version=<full 40-character commit hash>

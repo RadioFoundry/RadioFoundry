@@ -204,7 +204,7 @@ The daily rhythm:
 | Review | Every pull request with new commits. Labels by path come from the labeler (`area:*`, `risk:low`, `needs-hil`) |
 | HIL batch | Approved pull requests labeled `needs-hil` run together on the bench: `tools/hil_batch.sh` ([tests/hil/README.md](../../tests/hil/README.md)). A pass labels each `hil-passed` |
 | Queue | Approved pull requests that are `risk:low` or `hil-passed` go into the merge queue |
-| Next morning | The nightly CI and nightly HIL results. A failure opens the "Nightly failing" issue with the commit range |
+| Next morning | The nightly CI result. A failure opens the "Nightly failing" issue with the commit range. A maintainer promotes a passing `nightly-ci` to `nightly` after a bench run ([release.md](release.md#nightly)) |
 
 Labels a maintainer sets: one `changelog:` label per pull request ([release.md](release.md#release-notes)),
 `backport` for a fix release users need, `regression` on a bug or fix whose cause was an earlier pull request.

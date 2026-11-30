@@ -15,7 +15,8 @@
 #              csky-elf image (platform.toml's image, public on ghcr.io; the repository variable RFOUNDRY_CSKY_IMAGE
 #              overrides it) unless the runner has csky-elf GCC, and are skipped with a notice where that image
 #              isn't available
-# The feature matrix and the other long builds run nightly (nightly.yml), the radio tests by hand (hil.yml).
+# The feature matrix and the other long builds run nightly (nightly.yml). The radio tests run on the bench, never
+# in a workflow (tests/hil/README.md).
 # Runs on Gitea Actions (the self-hosted runner) and GitHub Actions alike, on GitHub's hosted runners there; a newer
 # push to the same branch cancels the run in progress.
 name: CI

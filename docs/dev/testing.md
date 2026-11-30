@@ -16,7 +16,7 @@ what each level is for and where a new test goes.
 
 `tools/ci.sh` must pass before every merge ([Contributing](contributing.md)); what it runs step by step is in
 [docs/testing/README.md](../testing/README.md) section 1. The CI workflows run its pieces per push and nightly
-([CI](ci.md)).
+([CI](ci.md)), on GitHub's hosted runners and never with a radio.
 
 | Also | Command | Details |
 |---|---|---|
@@ -103,6 +103,9 @@ entry in the `gallery[]` table at the top of `tests/host/uiSim.c`.
 
 The HIL tests drive a radio through the [debug link](debug-link.md): they press keys, read the radio's state and take
 screenshots. Each test leaves the radio as it found it. Without a radio they all skip.
+
+People run them on the bench, under the bench locks. GitHub Actions never runs on lab hardware or on self-hosted
+machines, so no workflow flashes or tests a radio ([CI](ci.md)).
 
 Opt-in flags allow what changes the radio or the air around it:
 

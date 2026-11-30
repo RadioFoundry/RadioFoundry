@@ -8,8 +8,9 @@
 #                runner has csky-elf GCC (skipped where the image isn't available)
 #   host         the host tests in full (the long fuzz and audio runs pull requests shorten)
 #   mark         after every job passed: the nightly-ok cache entry (below) and the nightly-ci tag on this commit,
-#                which the nightly HIL run takes (tests/hil/README.md). On a failure, report opens or updates one
-#                "Nightly failing" issue naming the commits since the last pass
+#                the candidate a maintainer tests on the bench and promotes to nightly (docs/dev/release.md).
+#                On a failure, report opens or updates one "Nightly failing" issue naming the commits since the
+#                last pass
 #   reuse        `reuse lint`, reported as a warning until the tree passes it
 # A scheduled run builds only what changed since the last commit that passed: a successful run saves a cache entry
 # named after its commit (nightly-ok-<sha>, holding the sha), and the next scheduled run restores the newest one and
@@ -211,7 +212,7 @@ jobs:
         with:   # zizmor: ignore[artipacked] the next step pushes the tag nightly-ci; the job uploads no artifact
           submodules: false
           fetch-depth: 1
-      - name: Move nightly-ci to this commit (the nightly HIL run takes it)
+      - name: Move nightly-ci to this commit (the candidate for the nightly tag)
         run: |
           git tag -f nightly-ci "$GITHUB_SHA"
           git push -f origin refs/tags/nightly-ci

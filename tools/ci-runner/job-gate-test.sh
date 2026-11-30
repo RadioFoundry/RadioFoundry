@@ -25,7 +25,7 @@ check() {
 }
 check allow push "$W/ci.yml@refs/heads/main"
 check allow schedule "$W/nightly.yml@refs/heads/main"
-check allow workflow_dispatch "$W/hil.yml@refs/heads/main"
+check allow workflow_dispatch "$W/site.yml@refs/heads/main"
 check allow pull_request_target "$W/pr-tests.yml@refs/heads/main"
 check allow workflow_run "$W/ui-gallery-comment.yml@refs/heads/main"
 check allow push "$W/release.yml@refs/tags/v1.2.0"
