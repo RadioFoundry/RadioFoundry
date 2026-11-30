@@ -1577,9 +1577,17 @@ TESTS   += hrc7000CodecSlotTest
 hrc7000CodecSlotTest: hrc7000CodecSlotTest.c $(ROOT)/platform/hrc7000/codec_slot.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ hrc7000CodecSlotTest.c
 
+# STM32F4 clock arithmetic (platform/stm32f4/clock_math.h): the clock profiles, timer clocks and prescalers, the
+# registers read back, cycle counts for a time and the FSMC write timing
+TESTS   += stm32f4ClockTest
+
+stm32f4ClockTest: stm32f4ClockTest.c $(ROOT)/platform/stm32f4/clock_math.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ stm32f4ClockTest.c
+
 run: run-platform
-run-platform: bk4819Test at1141Test fd6818shTest superhetTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
+run-platform: stm32f4ClockTest bk4819Test at1141Test fd6818shTest superhetTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
 		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000RfburstTest
+	./stm32f4ClockTest
 	./bk4819Test
 	./at1141Test
 	./fd6818shTest

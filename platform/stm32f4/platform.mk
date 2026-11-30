@@ -30,6 +30,11 @@ $(if $(HSE_VALUE),,$(error boards/$(BOARD)/board.mk: HSE_VALUE, the crystal in H
 $(if $(APP_BASE),,$(error boards/$(BOARD)/board.mk: APP_BASE, the image address, is missing))
 # The vector table is the image's first word: SystemInit sets VTOR = FLASH_BASE | VECT_TAB_OFFSET (FLASH_BASE is the
 # CMSIS device header's; - binds tighter than |). No parentheses or spaces: the flags file is written by a shell echo
+# The clock profile (clock_math.h, docs/build-config.md): SYSCLK in MHz, 72 or 144. A board whose start-up hasn't been
+# checked at a profile stops the build with an #error
+STM32_SYSCLK_MHZ ?= 72
+$(if $(filter 72 144,$(STM32_SYSCLK_MHZ)),,$(error STM32_SYSCLK_MHZ must be 72 or 144, not "$(STM32_SYSCLK_MHZ)"))
+MCU_DEFS += -DSTM32_SYSCLK_MHZ=$(STM32_SYSCLK_MHZ)
 MCU_DEFS += -DHSE_VALUE=$(HSE_VALUE) -DUSER_VECT_TAB_ADDRESS -DVECT_TAB_OFFSET=$(APP_BASE)u-FLASH_BASE
 # common.ld's CPU-only RAM (CCM: no DMA): zeroed at start-up for RFOUNDRY_CPU_RAM, left alone for _NOINIT
 MCU_DEFS += -DRFOUNDRY_CPU_RAM_SECTION='".ccmbss"' -DRFOUNDRY_CPU_RAM_NOINIT_SECTION='".ccmram"' \

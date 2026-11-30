@@ -181,6 +181,10 @@ const board_t board = {
 
 // hardware-md9600.md 1.2: an 8 MHz HSE; SYSCLK 72 MHz from a 2 MHz PLL input (M 4, N 72, P 2), USB 48 MHz (Q 3),
 // APB1 36 MHz, APB2 72 MHz: the platform's usual plan
+// Its own clock table, at 72 MHz only: its timers, buses and ADC rates are not checked at another profile
+#if STM32_SYSCLK_MHZ != 72
+#error "STM32_SYSCLK_MHZ: this board runs only the 72 MHz profile (docs/build-config.md)"
+#endif
 static const stm32_clock_t clock_crystal = {
 	.hse_hz = 8000000,
 	.hse_bypass = false,

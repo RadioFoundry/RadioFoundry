@@ -151,6 +151,10 @@ const board_t board = {
 };
 
 // hardware-md380.md 1.2: 8 MHz HSE, 72 MHz system clock, APB1 36 MHz, APB2 72 MHz, USB 48 MHz from PLL Q
+// Its own clock table, at 72 MHz only: its timers, buses and ADC rates are not checked at another profile
+#if STM32_SYSCLK_MHZ != 72
+#error "STM32_SYSCLK_MHZ: this board runs only the 72 MHz profile (docs/build-config.md)"
+#endif
 static const stm32_clock_t clock_crystal = {
 	.hse_hz = 8000000,
 	.hse_bypass = false,
