@@ -5,6 +5,10 @@
 // with the parser's state (bt_at.h) and does what it returns, a command line to send and the module's supply to
 // switch. The host tests run it.
 //
+// The module's supply and state may move the radio's audio levels (a module on the microphone line loads it), so the
+// board ticks the session only while no audio path is live, and the user's off leaves both alone: the module stays
+// powered and set up, the board just ignores it.
+//
 //   boot      BT_AT_BOOT_MS for the module to start (its +READY ends the wait early), at power-on and after a
 //             restart
 //   probe     BT_AT_PROBE every BT_AT_PROBE_MS, BT_AT_PROBES times; any line is the module (or the APRS board in
@@ -16,8 +20,8 @@
 //             sent again a few times without one, then the next follows anyway
 //   on        PTT, keys and data. A +READY nobody asked for (the module restarted, e.g. after its supply was cut
 //             for a transmission) runs the set-up again
-//   off       the user's setting off: AT+BTOFF to the APRS board (its supply stays on: the board keeps working),
-//             else the supply off
+//   off       the user's setting off: the module's lines are ignored (no PTT, keys or links); nothing is sent and
+//             the supply stays on. On again runs the set-up
 #ifndef BT_AT_SESSION_H
 #define BT_AT_SESSION_H
 
@@ -61,10 +65,9 @@ static const bt_at_step_t bt_at_setup_steps[BT_AT_SETUP_STEPS] = {
 	{ "AT+SPKGAIN=235\r\n", BT_AT_R_OK, 2, BT_AT_REPLY_MS },
 	{ "AT+SPKEN=0\r\n", BT_AT_R_OK, 2, BT_AT_REPLY_MS },
 };
-// The APRS board's own commands: the module on or off behind it
+// The APRS board's own command: the module on behind it (the board may hold it off from before)
 static const bt_at_step_t bt_at_board_on = { "AT+BTON\r\n", BT_AT_R_BTON, 10, BT_AT_PROBE_MS };
-static const bt_at_step_t bt_at_board_off = { "AT+BTOFF\r\n", BT_AT_R_BTOFF, 10, BT_AT_PROBE_MS };
-#define BT_AT_STEP_BOARD	0xFFu	// step: the board's command before the set-up (or to turn it off)
+#define BT_AT_STEP_BOARD	0xFFu	// step: the board's command before the set-up
 
 typedef struct {
 	uint8_t state;		// bt_at_state_t
@@ -114,7 +117,7 @@ static inline void bt_at_session_found(bt_at_session_t *s, const bt_at_t *b, uin
 	if (s->want_on) {
 		bt_at_session_go(s, BT_AT_S_SETUP, b->aprs_board ? BT_AT_STEP_BOARD : 0, now);
 	} else {
-		bt_at_session_go(s, BT_AT_S_OFF, b->aprs_board ? BT_AT_STEP_BOARD : 0, now);
+		bt_at_session_go(s, BT_AT_S_OFF, 0, now);
 	}
 }
 
@@ -126,13 +129,7 @@ static inline void bt_at_session_enable(bt_at_session_t *s, const bt_at_t *b, bo
 	}
 	s->want_on = on;
 	if (s->state == BT_AT_S_SETUP || s->state == BT_AT_S_ON || s->state == BT_AT_S_OFF) {
-		if (on && !b->aprs_board) {
-			// The supply comes back and the module starts again: probe it as at power-on
-			s->restarted = false;
-			bt_at_session_go(s, BT_AT_S_BOOT, 0, now);
-		} else {
-			bt_at_session_found(s, b, now);
-		}
+		bt_at_session_found(s, b, now);
 	}
 }
 
@@ -192,7 +189,6 @@ static inline bt_at_do_t bt_at_session_tick(bt_at_session_t *s, const bt_at_t *b
 		}
 		break;
 	case BT_AT_S_BOOT:
-		d.supply = 1;		// idempotent: also turns a module the user had off back on
 		if (b->present && b->readies != s->readies) {
 			bt_at_session_found(s, b, now);	// its +READY: no probe needed
 		} else if (now - s->t >= BT_AT_BOOT_MS) {
@@ -221,17 +217,6 @@ static inline bt_at_do_t bt_at_session_tick(bt_at_session_t *s, const bt_at_t *b
 		}
 		break;
 	case BT_AT_S_OFF:
-		if (!b->aprs_board) {
-			d.supply = 0;
-		} else if (s->step == BT_AT_STEP_BOARD) {
-			if (bt_at_session_step(s, b, &bt_at_board_off, now, &d)) {
-				s->step = 0;	// done (or no answer): idle
-			}
-			s->readies = b->readies;
-		} else if (b->readies != s->readies) {
-			// The module started again behind the board (the board restarted and switched it on): off again
-			bt_at_session_go(s, BT_AT_S_OFF, BT_AT_STEP_BOARD, now);
-		}
 		break;
 	}
 	return d;

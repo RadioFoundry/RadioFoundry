@@ -4,9 +4,12 @@
 // and its life (probe, restart, set-up, on and off) run by bt_at_session.h from the key scan. The module's supply is
 // the shift register's bit 0x02 (d578uv_bt_supply), on from power-on. Not every model has the module and no pin
 // tells: what answers the probe is the module, directly (PRO) or behind the APRS add-on board (PLUS), which relays
-// both ways and switches the module on and off itself (AT+BTON / AT+BTOFF), so its supply stays on there. A radio
-// whose probe gets no line has its supply cut for a moment and is probed again once; still nothing is a model without
-// the module. Pairing and audio aren't written: the module keeps the pairings made before (inferred)
+// both ways and switches the module on itself (AT+BTON). A radio whose probe gets no line has its supply cut for a
+// moment and is probed again once; still nothing is a model without the module. Pairing and audio aren't written:
+// the module keeps the pairings made before (inferred).
+// The module loads the microphone line (radio_d578uv.c, d578uv_air_tx_gain): the session runs, and the supply
+// changes, only while no audio path is live (d578uv_bt_quiet), and the user's off only ignores the module, so the
+// levels the radio was calibrated with (module on) hold
 #include "config.h"
 #include "d578uv.h"
 #include "pins.h"
@@ -25,6 +28,7 @@ static bt_at_t bt;
 static bt_at_session_t ses;
 static uint32_t offs;
 static int8_t supply = 1;		// what d578uv_bt_supply last set: on from power-on
+static int8_t supply_want = -1;		// a supply change the session asked for, not applied yet (-1: none)
 static volatile bool want_on = true;	// the user's setting (d578uv_bt_enable)
 
 void MCU_UART4_HANDLER(void)
@@ -60,9 +64,19 @@ uint32_t d578uv_bt_scan(void)
 {
 	uint32_t now = hal_millis();
 	char head[BT_AT_SEND_HEADER];
+	if (supply_want >= 0 && d578uv_bt_supply(supply_want != 0)) {
+		supply = supply_want;	// late: the session's wait counts from now
+		supply_want = -1;
+		ses.t = now;
+	}
+	// Nothing changes while audio plays or a transmission runs, nor before a supply change is through
+	bool tick = supply_want < 0 && d578uv_bt_quiet();
+	bt_at_do_t d = { NULL, -1 };
 	NVIC_DisableIRQ(MCU_UART4_IRQn);
-	bt_at_session_enable(&ses, &bt, want_on, now);
-	bt_at_do_t d = bt_at_session_tick(&ses, &bt, now);
+	if (tick) {
+		bt_at_session_enable(&ses, &bt, want_on, now);
+		d = bt_at_session_tick(&ses, &bt, now);
+	}
 	bool on = bt_at_session_on(&ses);
 	if (!on) {
 		bt_at_release(&bt);	// nothing held over from before it went off
@@ -86,8 +100,11 @@ uint32_t d578uv_bt_scan(void)
 		send(BT_MIC_ANSWER, sizeof(BT_MIC_ANSWER) - 1u);
 	}
 	if (d.supply >= 0 && d.supply != supply) {
-		supply = d.supply;
-		d578uv_bt_supply(supply != 0);
+		if (d578uv_bt_supply(d.supply != 0)) {
+			supply = d.supply;
+		} else {
+			supply_want = d.supply;	// keying or audio began since the check: at the next scan that may
+		}
 	}
 	if (!on) {
 		return 0;
@@ -136,10 +153,11 @@ void d578uv_bt_diag(d578uv_bt_diag_t *d)
 }
 
 // The radio powers the module off for a P25 or NXDN transmission (radio_d578uv.c, tx) only while it serves no link:
-// with one up, the key fob or hand mic holding PTT would drop and end the transmission. Single byte reads, no lock
+// with one up, the key fob or hand mic holding PTT would drop and end the transmission. A module the user turned off
+// or one not set up serves none. Single byte reads, no lock
 bool d578uv_bt_linked(void)
 {
-	return bt_at_linked(&bt);
+	return bt_at_session_on(&ses) && bt_at_linked(&bt);
 }
 
 void d578uv_bt_off(void)

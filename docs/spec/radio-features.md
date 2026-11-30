@@ -459,7 +459,13 @@ board's encoder count), two press and release Monitor (a key of its own, mapped 
 | Restart | No line: the board cuts the module's supply for 400 ms and the probe runs once more after the start time. Still no line: no module, for good |
 | Set-up | With the setting on: a board in front gets its own module-on command first; then queries of the PIN, LE name and connection, the normal role (the module restarts and reports ready), automatic reconnect, mid-range microphone and speaker gains, the headset speaker path off. Each command waits for its reply and goes again a few times; an error reply ends the wait |
 | On | PTT, keys and data. A ready report nobody asked for (the module restarted) runs the set-up again |
-| Off | The setting off: a board in front gets its module-off command (its own supply stays on); otherwise the board cuts the module's supply |
+| Off | The setting off: the module's lines are ignored (no PTT, keys or links). Nothing is sent and the supply stays on. On again runs the set-up |
+
+A module on a microphone line loads it, so its supply and state move the transmit level. The board ticks the
+session only while no audio path is live (not keyed or keying, no receive audio to the speaker), and changes the
+supply only then: a level never moves under a transmission or a call. The user's off leaves the module powered, so
+the levels the radio was calibrated with hold. A board that cuts the supply for a transmission scales that
+transmission's samples for the module being off, and treats a module that is off or not set up as serving no link.
 
 **Setting.** Settings > Connections > Bluetooth (`UI_SET_BLUETOOTH`, `settings_t.bt_off`, 0 = on) calls
 `hal_input_t.bt_enable`. The row is dimmed while no module has answered (`hal_bt_stats_t.present`).

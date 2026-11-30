@@ -791,7 +791,7 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
   written.
 - A Bluetooth PTT button or Bluetooth hand mic paired before installing RadioFoundry keys the radio. The hand
   mic's channel keys step the channel and its Monitor key opens the squelch while held. **Settings > Connections >
-  Bluetooth** turns the module on or off. A module that doesn't answer at power-on is restarted once. The PLUS
+  Bluetooth** off makes the radio ignore the module. A module that doesn't answer at power-on is restarted once. The PLUS
   models' APRS board passes the module through and receives APRS itself; RadioFoundry counts its frames but
   decodes APRS on its own. Pairing and Bluetooth audio aren't written: the microphone and speaker stay the
   radio's own. The built-in GPS works.

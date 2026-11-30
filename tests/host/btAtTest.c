@@ -400,16 +400,18 @@ static void test_session_direct(void)
 	sim_run(&m, 20);
 	CHECK(m.s.state == BT_AT_S_SETUP);
 	sim_setup_answers(&m);
-	// the user turns it off: the supply goes off
+	// the user turns it off: ignored, nothing sent, the supply stays on (the audio levels assume it)
 	bt_at_session_enable(&m.s, &m.b, false, m.now);
-	sim_run(&m, 20);
-	CHECK(m.s.state == BT_AT_S_OFF && m.supply == 0);
-	// and on: the supply, the module's start, the set-up
-	bt_at_session_enable(&m.s, &m.b, true, m.now);
-	sim_run(&m, 20);
-	CHECK(m.supply == 1 && m.s.state == BT_AT_S_BOOT);
+	unsigned sends = m.sends;
+	sim_run(&m, 1000);
+	CHECK(m.s.state == BT_AT_S_OFF && m.supply == 1 && m.sends == sends);
 	feed(&m.b, "+READY\r\n");
+	sim_run(&m, 100);
+	CHECK(m.s.state == BT_AT_S_OFF && m.sends == sends);
+	// and on: the set-up again
+	bt_at_session_enable(&m.s, &m.b, true, m.now);
 	sim_setup_answers(&m);
+	CHECK(m.supply == 1);
 }
 
 // The module behind the APRS board, silent until a restart (the radio in the field): the probe gets nothing, the
@@ -432,20 +434,12 @@ static void test_session_restart(void)
 	feed(&m.b, "+BTON\r\n");
 	sim_setup_answers(&m);
 	CHECK(m.s.restarts == 1);
-	// off on the board: AT+BTOFF, the supply stays on (the board keeps working)
+	// off on the board: nothing sent, the supply stays on
 	bt_at_session_enable(&m.s, &m.b, false, m.now);
-	CHECK(sim_until(&m, "AT+BTOFF\r\n", 100));
-	feed(&m.b, "+BTOFF\r\n");
-	sim_run(&m, 100);
-	CHECK(m.s.state == BT_AT_S_OFF && m.supply == 1);
 	unsigned sends = m.sends;
 	sim_run(&m, 1000);
-	CHECK(m.sends == sends);
-	// the board restarted and switched the module on again: off again
-	feed(&m.b, "+READY\r\n");
-	CHECK(sim_until(&m, "AT+BTOFF\r\n", 100));
+	CHECK(m.s.state == BT_AT_S_OFF && m.supply == 1 && m.sends == sends);
 	// on: AT+BTON and the set-up
-	feed(&m.b, "+BTOFF\r\n");
 	bt_at_session_enable(&m.s, &m.b, true, m.now);
 	CHECK(sim_until(&m, "AT+BTON\r\n", 100));
 	feed(&m.b, "+BTON\r\n");
@@ -474,7 +468,7 @@ static void test_session_off_at_start(void)
 	CHECK(sim_until(&m, BT_AT_PROBE, 2000));
 	feed(&m.b, "+VER:ET12_AQQX_V10043\r\n");
 	sim_run(&m, 20);
-	CHECK(m.s.state == BT_AT_S_OFF && m.supply == 0);
+	CHECK(m.s.state == BT_AT_S_OFF && m.supply == 1);
 	// a module that never answers a set-up command: each goes its tries, then the next, and it ends up on
 	bt_at_session_enable(&m.s, &m.b, true, m.now);
 	sim_run(&m, 20);

@@ -10,10 +10,11 @@
 // kept, which hold every field read here. A longer line is dropped whole (an error). Any line counts as the module
 // answering.
 //
-// An APRS add-on board between the radio and the module relays both ways. It answers AT+BTON and AT+BTOFF itself
-// (+BTON, +BTOFF) and puts its own version after "+VER:": "+VER:APRSV200ET12_..." is the board (V200) and the module
-// (the rest). It also sends each APRS frame it decodes as "+APRS:" and the frame in binary (flag 0x7E, AX.25 with its
-// FCS, flag 0x7E) without a line end: the parser reads that frame as bytes, checks its FCS and counts it.
+// An APRS add-on board between the radio and the module relays both ways. It answers AT+BTON (the module on behind
+// it) itself with +BTON, and puts its own version after "+VER:": "+VER:APRSV200ET12_..." is the board (V200) and
+// the module (the rest). It also sends each APRS frame it decodes as "+APRS:" and the frame in binary (flag 0x7E,
+// AX.25 with its FCS, flag 0x7E) without a line end: the parser reads that frame as bytes, checks its FCS and counts
+// it.
 //
 // PTT has three sources, any one held keys the radio:
 //   +PTTKEY=1 / 0          the PTT button (key fob): pressed, released (the separator may also be ':')
@@ -48,7 +49,7 @@
 // What the last reply was, for the set-up's waits (bt_at_session.h)
 typedef enum {
 	BT_AT_R_NONE, BT_AT_R_OK, BT_AT_R_ERR, BT_AT_R_READY, BT_AT_R_VER, BT_AT_R_PIN, BT_AT_R_LENAME, BT_AT_R_CONN,
-	BT_AT_R_BTON, BT_AT_R_BTOFF,
+	BT_AT_R_BTON,
 } bt_at_reply_t;
 
 // Where the next byte goes
@@ -302,8 +303,6 @@ static inline void bt_at_line(bt_at_t *b, const char *s)
 		bt_at_reply(b, BT_AT_R_READY);
 	} else if (strcmp(s, "+BTON") == 0) {
 		bt_at_reply(b, BT_AT_R_BTON);
-	} else if (strcmp(s, "+BTOFF") == 0) {
-		bt_at_reply(b, BT_AT_R_BTOFF);
 	} else if (bt_at_named(s, "+PIN")) {
 		bt_at_reply(b, BT_AT_R_PIN);
 	} else if (bt_at_named(s, "+LENAME")) {
