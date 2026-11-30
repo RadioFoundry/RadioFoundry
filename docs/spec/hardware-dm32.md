@@ -796,10 +796,14 @@ on the 4FSK, and the SDR bench decoded none of the DMR bursts the radio sent and
 | Each DMR burst | at the modem RF TX interrupt: FD6818 0x30 = 0000 then C1FE. A one-shot timer started when the burst is armed (in the TX timeslot interrupt) fires after the DMR PA delay and then raises the band's PA select and writes DAC B (section 8.6) |
 | After each DMR burst | DAC B = 0; both PA selects low; FD6818 0x43 = the RX bandwidth, 0x30 = 0000, 0x30 = BFF1 |
 
-RadioFoundry departs from "Enter DMR TX" in one place: it leaves the FD6818 in RX (0x30 = BFF1) with the RX band's LNA on, and
-turns the LNA off at each burst's RF TX interrupt and back on after the burst. The hotspot keys the transmitter to
+RadioFoundry departs from "Enter DMR TX" in one place: it leaves the FD6818 in RX (0x30 = BFF1) with the RX band's LNA on
+until the first burst, and turns the LNA off at that burst's RF TX interrupt. The hotspot keys the transmitter to
 listen (`radio_sm.c`, hotspot_arm); with C1FE and the LNAs off at key-up, the radio heard nothing until its first
 burst. Found on a board with the same chips (measured there); DMR TX off air still passes on the DM-32UV with the change (measured).
+After a burst the LNA comes back on only when the transmission listens between its bursts (the modem's `tx_listen`: an
+SFR's inbound slot, a repeater's outbound; `hrc_dmr_tx_listening`). Otherwise it stays off to the transmission's end, as
+in the stock firmware. Until 2026-11-30 it was switched on and off at every burst; that step was a suspect for a
+±400 Hz frequency wobble 2-17 ms into every burst (untested on air).
 
 Split channels (RX and TX frequencies differ: a repeater or a duplex hotspot) have one synthesizer for both. RadioFoundry keeps
 it on the RX frequency from key-up on, so the radio hears the downlink's CACH and sync between bursts and can time its

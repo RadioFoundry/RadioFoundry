@@ -286,13 +286,18 @@ static void burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 	}
 }
 
-// The burst's TX off, after the task's hold to its last symbol: PA off, the FD6818 and the LNA back to RX, so the
-// radio hears the other slot (the hotspot listens while keyed)
+// The burst's TX off, after the task's hold to its last symbol: PA off, the FD6818 back to RX. The LNA comes back on
+// only when the transmission listens between its bursts (an SFR's inbound slot, a repeater's outbound): otherwise the
+// slot engine ignores what it hears, and the LNA stays off to the transmission's end, as the radio's own firmware
+// keeps it (hardware-dm32.md 8.5). Switched per burst, its supply step was suspected of the frequency wobble in the
+// first 17 ms of every burst; rx_tune turns it on again at the end
 static void burst_off(void)
 {
 	pa_off();
 	fd6818_dmr_burst_at(&fd, false, fd.variant->bw_dmr, synth_hz(rx_hz));
-	lna(rx_hz, true);
+	if (!dmr_keyed || hrc_dmr_tx_listening()) {
+		lna(rx_hz, true);
+	}
 }
 
 // The PA drops at once: off at the task's point, the carrier was 5 dB down 0.2 ms before the last symbol's end and
