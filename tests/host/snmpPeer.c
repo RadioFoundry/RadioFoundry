@@ -6,14 +6,14 @@
 //   snmpPeer --trap PORT    send one rfoundryCallStart and one coldStart notification to 127.0.0.1:PORT
 // snmp_peer_check.sh drives it.
 #include <arpa/inet.h>
+#include <errno.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/select.h>
 #include <sys/socket.h>
-#include <time.h>
 #include <unistd.h>
 #include "snmp/snmp.h"
 #include "snmp/snmpMib.h"
@@ -24,9 +24,12 @@ static snmpStats_t stats;
 static snmpMibCtx_t ctx;
 static snmpMib_t mib;
 
+static volatile sig_atomic_t stopping;
+
 static void stop(int sig)
 {
-	(void)sig;	// pselect returns with EINTR
+	(void)sig;
+	stopping = 1;
 }
 
 int main(int argc, char **argv)
@@ -90,23 +93,27 @@ int main(int argc, char **argv)
 	}
 	// snmp_peer_check.sh ends the run with SIGTERM once its managers are done. A loaded machine (make -j) can take
 	// seconds to start each Python manager, so the time between requests is no test; 20 s without one only stops
-	// a peer the script left behind. SIGTERM stays blocked except inside pselect, so one that comes while a request
-	// is answered ends the next wait at once, not 20 s later
-	struct sigaction sa = { .sa_handler = stop };
-	sigset_t term, waiting;
-	sigemptyset(&term);
-	sigaddset(&term, SIGTERM);
-	sigprocmask(SIG_BLOCK, &term, &waiting);
-	sigaction(SIGTERM, &sa, NULL);
-	for (;;) {
-		struct timespec idle = { .tv_sec = 20 };
-		fd_set rd;
+	// a peer the script left behind. Short polls, not pselect: FD_SET and sigaddset don't link on macOS with the host
+	// CFLAGS (always_inline stripped)
+	signal(SIGTERM, stop);
+	int idle_ms = 0;
 
-		FD_ZERO(&rd);
-		FD_SET(s, &rd);
-		if (pselect(s + 1, &rd, NULL, NULL, &idle, &waiting) <= 0) {
+	for (;;) {
+		struct pollfd pfd = { .fd = s, .events = POLLIN };
+		int r = poll(&pfd, 1, 100);	// short polls: a SIGTERM during a request ends the run within 100 ms
+
+		if (stopping || idle_ms >= 20000) {
 			break;	// SIGTERM or idle: done
 		}
+		if ((r < 0) && (errno != EINTR)) {
+			perror("snmpPeer: poll");
+			break;
+		}
+		if (r <= 0) {
+			idle_ms += (r == 0) ? 100 : 0;
+			continue;
+		}
+		idle_ms = 0;
 		struct sockaddr_in from;
 		socklen_t fl = sizeof(from);
 		ssize_t n = recvfrom(s, in, sizeof(in), 0, (struct sockaddr *)&from, &fl);
