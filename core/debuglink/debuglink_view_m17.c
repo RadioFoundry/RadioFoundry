@@ -107,5 +107,8 @@ void debuglink_m17_reset(void)
 {
 #if CONFIG_M17
 	radio_m17_reset_stats();
+#if CONFIG_M17_VOICE
+	m17VoiceFecReset();
+#endif
 #endif
 }

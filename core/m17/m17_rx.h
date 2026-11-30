@@ -62,6 +62,8 @@ typedef struct m17_rx {
 	uint8_t rx_can;
 	bool can_squelch;
 	uint8_t bert_run;		// 8-symbol BERT syncs in a row presented to the head hook
+	// The head hook kept a stream frame of the call in hand whose LICH failed: the frame hook decodes its payload
+	bool lich_bad;
 	// Bits bert_prbs decoded while proving the frame. Counted from here so the frame hook does not decode again.
 	uint8_t bert_bits[M17_BERT_BYTES];
 	bool bert_have;

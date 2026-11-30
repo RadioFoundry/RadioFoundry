@@ -41,8 +41,11 @@ typedef struct {
 	bool (*tx_voice_more)(void *ctx);
 	// One stream frame after CAN squelch, including a failed m17_stream_decode. errs is that
 	// return. voice and frame_num are valid only when errs >= 0; a failure passes NULL and 0.
+	// lich_bad: the frame's LICH failed its Golay check and its payload was decoded anyway (docs/spec/m17.md 5.2).
 	// Dispatched on its own. NULL keeps the legacy rx_voice callback, success only.
-	void (*rx_voice_fec)(const uint8_t *voice, uint16_t frame_num, int errs, void *ctx);
+	void (*rx_voice_fec)(const uint8_t *voice, uint16_t frame_num, int errs, bool lich_bad, void *ctx);
+	// A link setup frame whose CRC passed, after CAN squelch: its Viterbi corrections. NULL: not called
+	void (*rx_lsf_fec)(int errs, void *ctx);
 } m17_engine_hooks_t;
 
 typedef struct {

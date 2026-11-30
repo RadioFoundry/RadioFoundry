@@ -133,7 +133,7 @@ static void feed(uint16_t fn, uint8_t a, uint8_t b)
 
 	voice[0] = a;
 	voice[8] = b;
-	hk->rx_voice_fec(voice, fn, 0, NULL);
+	hk->rx_voice_fec(voice, fn, 0, false, NULL);
 }
 
 // A whole received call: its first codec frame must reach the speaker

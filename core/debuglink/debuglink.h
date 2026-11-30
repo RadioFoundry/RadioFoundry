@@ -60,17 +60,18 @@ enum {
 	DL_VIEW_NXDN,		// NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c)
 	DL_VIEW_M17,		// M17 on the channel: the call, CAN, BERT counters (debuglink_view_m17.c)
 	DL_VIEW_M17_CAL,		// M17 codec bench calibration (debuglink_m17_bench.c)
-#if CONFIG_TASK_CPU
-	DL_VIEW_TASKS_CPU,	// task run-time counters and window shares
-#endif
+	DL_VIEW_TASKS_CPU,	// task run-time counters and window shares; not there without CONFIG_TASK_CPU (debuglink_view_name)
+	DL_VIEW_M17_RX,		// M17 voice receive FEC: Viterbi corrections, LICH failures, LSFs (debuglink_view_m17.c)
 	DL_VIEW_COUNT
 };
 #define DL_VIEW_VERSION		5	// bumped when a key changes meaning or goes away (new keys don't bump it)
 
 // Render one section of v into t. Every section starts with "section=<name>"
 void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t);
-// A section's name ("core", ...), NULL past the last
+// A section's name ("core", ...), NULL past the last and for one this build leaves out
 const char *debuglink_view_name(uint8_t section);
+// The section after this one this build has, DL_VIEW_COUNT past the last
+uint8_t debuglink_view_next(uint8_t section);
 
 // The DMR sections (part 0: DL_VIEW_DMR, 1: DL_VIEW_DMR_CALL, 2: DL_VIEW_DMR_STATS), in their own file so the DMR
 // integration can change them without touching the rest; built without DMR they say "dmr.built=0"
@@ -99,6 +100,8 @@ void debuglink_nxdn_reset(void);
 // The m17 section (debuglink_view_m17.c; "m17.built=0" without CONFIG_M17) and its counter reset
 void debuglink_view_m17(const radio_view_t *v, dl_text_t *t);
 void debuglink_m17_reset(void);
+// The m17_rx section (the same file; nothing but its name without CONFIG_M17_VOICE)
+void debuglink_view_m17_rx(dl_text_t *t);
 void debuglink_view_keys(dl_text_t *t);
 enum {
 	DL_OP_SCAN = 20, DL_OP_SCAN_VFO = 21, DL_OP_BEEP = 22, DL_OP_TONE_BURST = 23, DL_OP_SETTING = 24,

@@ -615,19 +615,27 @@ static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dm
 						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
 						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
 						  "t3_ra", "p25", "p25_trunk", "nxdn", "m17", "m17_cal",
-#if CONFIG_TASK_CPU
-						  "tasks_cpu",
-#endif
-};
+						  "tasks_cpu", "m17_rx" };
 
 const char *debuglink_view_name(uint8_t section)
 {
-	return (section < DL_VIEW_COUNT) ? section_names[section] : NULL;
+	if (section >= DL_VIEW_COUNT || (!CONFIG_TASK_CPU && section == DL_VIEW_TASKS_CPU)) {
+		return NULL;
+	}
+	return section_names[section];
+}
+
+uint8_t debuglink_view_next(uint8_t section)
+{
+	do {
+		section++;
+	} while (section < DL_VIEW_COUNT && debuglink_view_name(section) == NULL);
+	return section < DL_VIEW_COUNT ? section : DL_VIEW_COUNT;
 }
 
 void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t)
 {
-	if (section >= DL_VIEW_COUNT) {
+	if (debuglink_view_name(section) == NULL) {
 		return;
 	}
 	dl_text(t, "section=%s\n", section_names[section]);
@@ -772,6 +780,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		debuglink_view_tasks_cpu(t);
 		break;
 #endif
+	case DL_VIEW_M17_RX:
+		debuglink_view_m17_rx(t);
+		break;
 	case DL_VIEW_USRP:
 #if CONFIG_NET_USRP
 		usrp_net_view(t);

@@ -424,9 +424,10 @@ int m17_stream_decode(const uint8_t payload[M17_PAYLOAD_BYTES], m17_fec_work_t *
 	memset(lich96, 0, sizeof(lich96));
 	for (uint16_t i = 0; i < 96; i++)
 		bit_put(lich96, i, bit_get(plain, i));
+	// The LICH and the payload have their own codes: a LICH Golay failure leaves the payload to its own count
+	// (docs/spec/m17.md 9.2)
+	memset(lich48, 0, sizeof(lich48));
 	*lich_errs = degolay_lich(lich96, lich48);
-	if (*lich_errs < 0)
-		return -1;
 	bytes_from_bits(lich48, 40, lich_chunk);
 	*lich_count = 0;
 	for (uint8_t i = 0; i < 3; i++)
