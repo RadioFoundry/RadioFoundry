@@ -569,9 +569,9 @@ bool codeplug_zone(uint16_t i, zone_t *out)
 // DMR records: the radio's ID, contacts, RX group lists
 static uint32_t own_dmr_id = 9996543;
 static const contact_t contacts[] = {
-	{ "Main Ops", 201, CONTACT_GROUP, 0 },
-	{ "Joe", 9991234, CONTACT_PRIVATE, 0 },
-	{ "Local", 9, CONTACT_GROUP, 0 },
+	{ "Main Ops", 201, CONTACT_GROUP, 0, 0 },
+	{ "Joe", 9991234, CONTACT_PRIVATE, 0, 0 },
+	{ "Local", 9, CONTACT_GROUP, 0, 0 },
 };
 uint32_t codeplug_dmr_id(void) { return own_dmr_id; }
 
@@ -790,7 +790,7 @@ bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 		}
 	}
 	if (group && id == 3100) {
-		*out = (contact_t){ "TG USA", 3100, CONTACT_GROUP, 0 };
+		*out = (contact_t){ "TG USA", 3100, CONTACT_GROUP, 0, 0 };
 		return true;
 	}
 	return false;
@@ -3705,7 +3705,7 @@ static void test_dmr_contact_added(void)
 	req(RREQ_DMR_TARGET, (int32_t)(9996001u | (1u << 24)));
 	run(20);
 	CHECK(d->target_manual && d->target_id == 9996001 && d->target_private && d->target_name[0] == '\0');
-	added_contact = (contact_t){ "Charlie Harper", 9996001, CONTACT_PRIVATE, 0 };
+	added_contact = (contact_t){ "Charlie Harper", 9996001, CONTACT_PRIVATE, 0, 0 };
 	cp_serial++;
 	poll_for(RADIO_POLL_MS);
 	run(20);
