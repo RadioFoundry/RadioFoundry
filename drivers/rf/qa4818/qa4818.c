@@ -77,15 +77,12 @@ uint32_t qa4818_freq_word(uint32_t hz)
 	return (hz + 5u) / 10u;
 }
 
-void qa4818_rx_plan(uint32_t hz, uint32_t if_hz, qa4818_rx_plan_t *p)
+uint8_t qa4818_lo_subband(uint32_t lo_hz, bool above)
 {
-	if (hz >= if_hz && hz - if_hz >= MHZ(300)) {
-		p->lo_hz = hz - if_hz;
-		p->lo_subband = 0;
-	} else {
-		p->lo_hz = hz + if_hz;
-		p->lo_subband = p->lo_hz >= MHZ(160) ? 2 : 3;
+	if (!above) {
+		return 0;
 	}
+	return lo_hz >= MHZ(160) ? 2 : 3;
 }
 
 uint8_t qa4818_tx_subband(uint32_t hz)
@@ -179,6 +176,7 @@ void qa4818_attach(qa4818_t *c, rfbus_t *bus, bool lo)
 	c->subband = QA4818_SUBBAND_NONE;
 	c->gpio = 0;
 	c->page = 0;
+	c->r49 = 0;
 }
 
 static void set_subband(qa4818_t *c, uint8_t idx)
@@ -283,6 +281,7 @@ void qa4818_init_trx(qa4818_t *c, uint16_t gpio, uint16_t r49)
 	wr(c, 0x26, 0x0000);
 	wr(c, 0x27, 0x0000);
 	c->gpio = gpio;
+	c->r49 = r49;
 	wr(c, QA4818_REG_GPIO, gpio);
 	static const rfbus_regval_t p0[] = {
 		{ 0x1F, 0x0EF8 }, { 0x30, 0x5FE0 }, { 0x34, 0x086F }, { 0x35, 0xF208 }, { 0x40, 0x39D0 },
@@ -324,16 +323,16 @@ void qa4818_enable(qa4818_t *c, uint16_t value)
 	wr(c, QA4818_REG_ENABLE, value);
 }
 
-uint16_t qa4818_af_rx(bool digital, uint32_t hz)
+uint16_t qa4818_af_rx(bool digital, bool inverted)
 {
-	return digital ? (hz >= MHZ(300) ? QA4818_AF_DMR : QA4818_AF_DMR | QA4818_AF_INVERT) : QA4818_AF_VOICE;
+	return digital ? (inverted ? QA4818_AF_DMR | QA4818_AF_INVERT : QA4818_AF_DMR) : QA4818_AF_VOICE;
 }
 
-void qa4818_rx_on(qa4818_t *c, bool digital, uint32_t hz)
+void qa4818_rx_on(qa4818_t *c, bool digital, bool inverted)
 {
 	wr(c, 0x34, 0x086F);
 	wr(c, 0x35, 0xF208);
-	wr(c, 0x47, qa4818_af_rx(digital, hz));
+	wr(c, 0x47, qa4818_af_rx(digital, inverted));
 	wr(c, QA4818_REG_ENABLE, QA4818_ENABLE_RX);
 }
 
@@ -686,4 +685,46 @@ void qa4818_carrier(qa4818_t *c, bool *signal, uint16_t *rssi)
 uint16_t qa4818_voice(qa4818_t *c)
 {
 	return rfbus_read(c->bus, QA4818_REG_VOICE);
+}
+
+// ---- Jobs ----
+
+// The two tone enums list the same kinds in the same order
+_Static_assert((int)QA4818_TONE_DCS_INV == (int)SUPERHET_TONE_DCS_INV && (int)QA4818_TONE_CTCSS == (int)SUPERHET_TONE_CTCSS,
+	       "qa4818_tone_t follows superhet_tone_t");
+
+void qa4818_rx_run(qa4818_t *c, const superhet_rx_t *r)
+{
+	qa4818_tune(c, QA4818_SUBBAND_IF, r->if_hz);
+	qa4818_path(c, false, r->digital, r->wide, c->r49);
+	qa4818_rx_setup(c, r->digital);
+	qa4818_tone_gen(c, false);	// no tone left on from a transmission or a beep
+	qa4818_rx_tone(c, r->digital ? QA4818_TONE_NONE : (qa4818_tone_t)r->tone, r->tone_value);
+	qa4818_gain(c, r->gain);
+	qa4818_out(c, QA4818_OUT_RX);
+	qa4818_rx_on(c, r->digital, r->inverted);
+}
+
+void qa4818_lo_run(qa4818_t *c, uint8_t subband, uint32_t hz)
+{
+	qa4818_tune(c, subband, hz);
+	qa4818_out(c, QA4818_OUT_LO);
+	qa4818_lo_on(c);
+}
+
+void qa4818_tx_run(qa4818_t *c, const superhet_tx_t *t)
+{
+	qa4818_tune(c, qa4818_tx_subband(t->hz), t->synth_hz);
+	if (t->digital) {
+		qa4818_path(c, true, true, true, c->r49);
+		qa4818_dmr_tx(c, t->hz);
+	} else {
+		qa4818_path(c, true, false, t->wide, c->r49);
+		qa4818_fm_tx(c, t->hz);
+		qa4818_mic_level(c, t->mic_gain, t->mic_cal);
+		qa4818_tone_gen(c, false);	// no burst left on from a previous key-up
+		qa4818_tx_tone(c, (qa4818_tone_t)t->tone, t->tone_value, t->cal_ctcss, t->cal_dcs);
+		qa4818_tx_drive(c, t->hz, t->wide, t->drive, superhet_tx_level(t));
+	}
+	qa4818_tx_on(c);
 }

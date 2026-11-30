@@ -101,7 +101,7 @@ The transmit sequence, in order:
 | 4 | 0x5C = 1 |
 | 5 | microphone: analog 0x10 = 0xA380 \| level, 0x11 = 0x041A, 0x18 = 0x006E; digital 0x10 = 0xA3E0, 0x11 = 0x0423 |
 | 6 | sub-audio (section 6) |
-| 7 | compander, then the drive: 0x31 = level \| 0x1000 (0 = off) and the sub-audio level 0x2E = level \| 0xC000 |
+| 7 | analog: compander off, then the drive: 0x31 = level \| 0x1000 (0 = off) and the sub-audio level 0x2E = level \| 0xC000. Digital: 0x31 = 0 |
 | 8 | VCO range, 0x2B = 0x708D analog or 0xF08D digital, 0x56 = 2 |
 
 The VCO needs a relock near 409.5 + 13n MHz (n = 0 to 6): within 150.01 kHz of a point, but not on the point itself,
@@ -129,7 +129,7 @@ bits are.
 | 0x0E | bit 14 carrier; bit 0 CTCSS heard; bit 6 DCS heard, normal; bit 7 DCS heard, inverted |
 | 0x01 | bits 15:8 noise; the squelch closes above 0x50 |
 | 0x02 | bits 9:0 RSSI, on the scale of the 0x49 gain code (inferred) |
-| 0x14 | tone generator: Hz × 0x28F5 / 1000. A beep: 0x14, 0x3C = 0x00FC, 0x3F = 0x3232, 0x2A = 0x1085, 0x16 = 0xB000, 0x18 = 0x2868; stop: 0x2A = 0x1081, 0x16 = 0, 0x3F = 0x3232 |
+| 0x14 | tone generator: Hz × 0x28F5 / 1000. A beep: 0x14, 0x3C = 0x00FC, 0x3F = 0x3232, 0x2A = 0x1085, 0x16 = 0xB000, 0x18 = 0x2868; stop: the channel's mode words (0x2A, 0x19), 0x16 = 0, 0x3F = 0x3232, then the receive 0x18 (0x006E analog, 0x026E digital) |
 | 0x52 | one output a write: index << 12 \| 0x40 \| level. The index is the bit number of the same output in the QA4818N class's 0x25 |
 
 The driver keeps a shadow of the outputs and writes an output only when the output changes, each output's first
@@ -137,18 +137,35 @@ write always.
 
 ## 8. Superhet plan
 
-`wx4818n_rx_plan` places the LO for receiving a frequency at an IF: below (frequency - IF) when that is at least
-300 MHz, else above. Each IF has a spur band where the LO below lands on a spur: inside that band the LO goes above,
+`superhet_rx_plan` (shared with the QA4818N class, `drivers/rf/superhet/superhet.h`) places the LO for receiving a
+frequency at an IF: below (frequency - IF) when that is at least 300 MHz, else above. Each IF has a spur band where the LO below lands on a spur: inside that band the LO goes above,
 and the board swaps the digital polarity (section 4). The board gives the IF and the spur band; the IF can depend on
 the revision code (section 3) and on which class holds the transceiver slot.
 
-## 9. Open questions
+## 9. Jobs
+
+A board sets a chip up for its role in one call. The sequences are the driver's; what differs between radios comes
+from the board in `wx4818n_board_t` (the band table, 0x48 by channel, the microphone word).
+
+| Job | Writes |
+|---|---|
+| `wx4818n_rx_run` | 0x56 = 0, the IF, band table, receive path, mode, 0x48 / 0x49 / 0x43, squelch (0x49), sub-audio, compander off, polarity (0x29), receiver on |
+| `wx4818n_lo_run` | 0x56 = 0, VCO range and frequency, LO on |
+| `wx4818n_tx_run` | the frequency, band table, transmit path, mode, channel words, 0x5C = 1, microphone, sub-audio, drive (0x31), keyed |
+
+Analog transmit takes the calibrated drive with the tone's level. Digital transmit writes 0x31 = 0, as the QA4818N
+class does for DMR: the baseband modulates.
+
+Not written yet for this class: the tone generator in FM transmit (1750 Hz, keyed tones), the audio input pin (DTMF,
+APRS, P25 and NXDN transmit), the voice level for VOX and an air band LO. A board refuses those with a WX4818N in the
+slot instead of sending a carrier without its audio.
+
+## 10. Open questions
 
 | Item | Status |
 |---|---|
 | Upper bits of 0x56 | other values with high bits set were seen in use; their meaning is unknown |
 | 0x0E bits 1-5, 0x01 bits 7:0 | unknown |
 | Transmit bandwidth | no register found; 0x48 differs by bandwidth in receive |
-| Digital transmit drive | 0x31 is written for analog only |
 | Noise and RSSI scale | inferred from the squelch comparisons, not measured |
 | Microphone level table | five levels seen; a sixth may exist |

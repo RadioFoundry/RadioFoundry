@@ -277,20 +277,20 @@ static void test_pure(void)
 	CHECK(wx4818n_gpio_word(7, false) == 0x7040);
 
 	// Superhet plans at the three IFs, spur bands moving the LO up
-	static const wx4818n_spur_t spur_4995 = { 449460000u, 449625000u };
-	wx4818n_rx_plan_t p;
-	wx4818n_rx_plan(446000000u, 49950000u, &spur_4995, &p);
+	static const superhet_spur_t spur_4995 = { 449460000u, 449625000u };
+	superhet_rx_plan_t p;
+	superhet_rx_plan(446000000u, 49950000u, WX4818N_PLAN_SPLIT_HZ, &spur_4995, &p);
 	CHECK(p.lo_hz == 396050000u && !p.lo_above && !p.flipped);
-	wx4818n_rx_plan(449500000u, 49950000u, &spur_4995, &p);
+	superhet_rx_plan(449500000u, 49950000u, WX4818N_PLAN_SPLIT_HZ, &spur_4995, &p);
 	CHECK(p.lo_hz == 499450000u && p.lo_above && p.flipped);
-	wx4818n_rx_plan(449700000u, 49950000u, &spur_4995, &p);
+	superhet_rx_plan(449700000u, 49950000u, WX4818N_PLAN_SPLIT_HZ, &spur_4995, &p);
 	CHECK(p.lo_hz == 399750000u && !p.flipped);
-	wx4818n_rx_plan(145000000u, 49950000u, &spur_4995, &p);
+	superhet_rx_plan(145000000u, 49950000u, WX4818N_PLAN_SPLIT_HZ, &spur_4995, &p);
 	CHECK(p.lo_hz == 194950000u && p.lo_above && !p.flipped);
-	wx4818n_rx_plan(146000000u, 46350000u, NULL, &p);
+	superhet_rx_plan(146000000u, 46350000u, WX4818N_PLAN_SPLIT_HZ, NULL, &p);
 	CHECK(p.lo_hz == 192350000u && p.lo_above);
-	static const wx4818n_spur_t none = { 0, 0 };
-	wx4818n_rx_plan(449500000u, 49950000u, &none, &p);
+	static const superhet_spur_t none = { 0, 0 };
+	superhet_rx_plan(449500000u, 49950000u, WX4818N_PLAN_SPLIT_HZ, &none, &p);
 	CHECK(!p.flipped && !p.lo_above);
 }
 
@@ -470,10 +470,15 @@ static void test_tx(void)
 	SEQ(&f, n, { 0x1A, 0x60C1 }, { 0x1B, 0x1258 }, { 0x1A, 0x60C1 }, { 0x1B, 0x125C }, { 0x1A, 0x64C1 },
 	    { 0x1B, 0x1258 });
 	n = f.n;
-	wx4818n_beep(&c, 1000);
-	wx4818n_beep(&c, 0);
+	wx4818n_beep(&c, 1000, false);
+	wx4818n_beep(&c, 0, false);
 	SEQ(&f, n, { 0x14, 10485 }, { 0x3C, 0x00FC }, { 0x3F, 0x3232 }, { 0x2A, 0x1085 }, { 0x16, 0xB000 },
-	    { 0x18, 0x2868 }, { 0x2A, 0x1081 }, { 0x16, 0 }, { 0x3F, 0x3232 });
+	    { 0x18, 0x2868 }, { 0x2A, 0x1081 }, { 0x19, 0x03A1 }, { 0x16, 0 }, { 0x3F, 0x3232 }, { 0x18, 0x006E });
+	// On a digital channel the end puts back the digital receive words: DMR receive works after a beep
+	n = f.n;
+	wx4818n_beep(&c, 1000, true);
+	wx4818n_beep(&c, 0, true);
+	CHECK(f.regs[0x2A] == 0x108C && f.regs[0x18] == 0x026E && f.regs[0x19] == 0x0385 && f.regs[0x16] == 0);
 	n = f.n;
 	wx4818n_squelch(&c, 0x50);
 	SEQ(&f, n, { 0x49, 0x0050 });
@@ -518,6 +523,54 @@ static void test_gpio_status(void)
 	CHECK(f.n == n + 1);
 }
 
+// --- Jobs ---
+
+static const rfbus_regval_t job_band[] = { { 0x53, 0x773F }, { 0x43, 0x1A40 } };
+static const wx4818n_board_t job_board = { job_band, 2, 0x082E, 0x09EE, 0x9826, 0x25 };
+
+static void test_jobs(void)
+{
+	static fake_t f;
+	wx4818n_t c;
+	fake_init(&f);
+	wx4818n_attach(&c, &f.bus, false);
+
+	// Receive, DMR with the IF spectrum reversed: the whole sequence, the inverted polarity at its end
+	superhet_rx_t r = { 49950000u, SUPERHET_TONE_NONE, 0, true, false, true, 0x52 };
+	wx4818n_rx_run(&c, &job_board, &r);
+	CHECK(f.log[0].reg == 0x56 && f.log[0].val == 0);
+	CHECK(f.regs[0x69] == (uint16_t)(49950000u >> 16) && f.regs[0x48] == 0x9826 && f.regs[0x49] == 0x52);
+	CHECK(f.regs[0x2A] == 0x108C && f.regs[0x29] == WX4818N_POL_INVERTED && f.regs[0x56] == WX4818N_RUN_RX);
+	// Analog: the normal polarity whatever the plan, the channel's 0x48 by bandwidth, the gain code as the squelch
+	f.n = 0;
+	superhet_rx_t ra = { 49950000u, SUPERHET_TONE_CTCSS, 1000, false, true, true, 0x60 };
+	wx4818n_rx_run(&c, &job_board, &ra);
+	CHECK(f.regs[0x29] == WX4818N_POL_NORMAL && f.regs[0x48] == 0x09EE && f.regs[0x2A] == 0x1081);
+	bool sq = false;
+	for (int i = 0; i < f.n; i++) {
+		sq |= f.log[i].reg == WX4818N_REG_SQ && f.log[i].val == 0x60;
+	}
+	CHECK(sq);
+
+	// LO
+	f.n = 0;
+	wx4818n_lo_run(&c, 396050000u);
+	SEQ(&f, 0, { 0x56, 0 }, { 0x5E, 0x0569 }, { 0x60, 0x0309 }, { 0x69, 0x179B }, { 0x68, 0x3E50 }, { 0x5C, 0 },
+	    { 0x56, 0 }, { 0x56, 6 });
+
+	// FM transmit: the calibrated drive and the DCS level; DMR: drive 0 every time, keyed digital
+	f.n = 0;
+	superhet_tx_t t = { 446000000u, 446000000u, SUPERHET_TONE_DCS, 0x23, false, false, 0x41, 0x2C, 0x33, 4, 0x1E };
+	wx4818n_tx_run(&c, &job_board, &t);
+	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x41u | 0x1000u) && f.regs[0x48] == 0x082E && f.regs[0x5C] == 1);
+	CHECK(f.regs[WX4818N_REG_MIC] == (0xA380u | 0x25u) && f.regs[0x2B] == 0x708D && f.regs[0x56] == WX4818N_RUN_TX);
+	f.n = 0;
+	superhet_tx_t d = { 446000000u, 446000000u, SUPERHET_TONE_NONE, 0, true, true, 0x41, 0x2C, 0x33, 4, 0x1E };
+	wx4818n_tx_run(&c, &job_board, &d);
+	CHECK(f.regs[WX4818N_REG_DRIVE] == 0 && f.regs[0x48] == 0x9826 && f.regs[0x2B] == 0xF08D);
+	CHECK(f.regs[WX4818N_REG_MIC] == 0xA3E0 && f.regs[0x56] == WX4818N_RUN_TX);
+}
+
 int main(void)
 {
 	test_frames();
@@ -529,6 +582,7 @@ int main(void)
 	test_tones();
 	test_tx();
 	test_gpio_status();
+	test_jobs();
 
 	if (failures) {
 		printf("wx4818nTest: %d failure(s)\n", failures);

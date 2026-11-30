@@ -16,6 +16,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "rf/rfbus/rfbus.h"
+#include "rf/superhet/superhet.h"
 
 typedef enum { WX4818N_TONE_NONE, WX4818N_TONE_CTCSS, WX4818N_TONE_DCS, WX4818N_TONE_DCS_INV } wx4818n_tone_t;
 
@@ -72,21 +73,8 @@ uint16_t wx4818n_tone_word(uint16_t hz);
 // The 0x52 word that sets output idx to on
 uint16_t wx4818n_gpio_word(uint8_t idx, bool on);
 
-// A superhet receive plan: where the LO goes for receiving hz at if_hz. Below (hz - IF) when that is at least 300
-// MHz, else above. Inside spur (a band where the LO below lands on a spur of the IF; from_hz 0 = none) the LO goes
-// above instead (below again if above would be under 300 MHz), and flipped says the IF spectrum is reversed against
-// the usual plan for hz
-typedef struct {
-	uint32_t from_hz, to_hz;
-} wx4818n_spur_t;
-
-typedef struct {
-	uint32_t lo_hz;
-	bool lo_above;		// the LO above the signal: the IF spectrum reversed
-	bool flipped;		// the spur moved the LO off its usual side
-} wx4818n_rx_plan_t;
-
-void wx4818n_rx_plan(uint32_t hz, uint32_t if_hz, const wx4818n_spur_t *spur, wx4818n_rx_plan_t *p);
+// The LOs' plan splits at 300 MHz (superhet_rx_plan, with the IF's spur band)
+#define WX4818N_PLAN_SPLIT_HZ	300000000u
 
 // ---- Probe and init ----
 
@@ -148,14 +136,38 @@ void wx4818n_tx_drive(wx4818n_t *c, uint16_t drive, uint16_t level);
 void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word);
 // Compander (0x1A, 0x1B), receive or transmit
 void wx4818n_compander(wx4818n_t *c, bool on, bool tx);
-// A beep from the tone generator at hz, in receive; hz 0 stops it
-void wx4818n_beep(wx4818n_t *c, uint16_t hz);
+// A beep from the tone generator at hz, in receive; hz 0 stops it and puts back the receive audio words of a digital
+// or analog channel (0x2A, 0x19, 0x18), which the beep changed
+void wx4818n_beep(wx4818n_t *c, uint16_t hz, bool digital);
 // The sub-audio detector restarted (after its tone was lost)
 void wx4818n_tone_reset(wx4818n_t *c);
 // Output idx (0..15) on or off; written when it changes (each output's first write always)
 void wx4818n_gpio(wx4818n_t *c, uint8_t idx, bool on);
 // Several outputs at once: the bits of mask take val's, idx = bit number
 void wx4818n_gpio_mask(wx4818n_t *c, uint16_t mask, uint16_t val);
+
+// ---- Jobs: a role's whole set-up in one call ----
+// What differs between radios in them: the band table written before each path (0x53 steps), the channel's 0x48 by
+// bandwidth (then 0x49 = 0x704F, 0x43 = 0x1A40) and the analog microphone's level word (0x10)
+typedef struct {
+	const rfbus_regval_t *band;
+	size_t n_band;
+	uint16_t r48_narrow, r48_wide, r48_digital;
+	uint16_t mic_word;
+} wx4818n_board_t;
+// DMR's demodulator polarity (0x29); analog takes the normal one
+#define WX4818N_POL_NORMAL	0x1090u
+#define WX4818N_POL_INVERTED	0x10B0u		// the IF spectrum reversed (the LO above the signal)
+// The channel's words alone: 0x48 by bandwidth (b's), 0x49 = 0x704F, 0x43 = 0x1A40
+void wx4818n_chan(wx4818n_t *c, const wx4818n_board_t *b, bool digital, bool wide);
+// A transceiver receiving at its IF: off, IF, band, path, mode, channel words, squelch (the gain code), sub-audio,
+// compander off, polarity, receiver on
+void wx4818n_rx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_rx_t *r);
+// A local oscillator running at hz
+void wx4818n_lo_run(wx4818n_t *c, uint32_t hz);
+// A transceiver keyed on t->synth_hz: band, path, mode, channel words, output stage, microphone, sub-audio, the drive
+// (FM: t->drive with the tone's calibrated level; DMR: 0, the baseband modulates, as the QA4818N class takes it)
+void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t *t);
 
 typedef struct {
 	bool carrier;		// 0x0E bit 14

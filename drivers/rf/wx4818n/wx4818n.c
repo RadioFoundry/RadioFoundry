@@ -5,7 +5,6 @@
 #include "rf/subaudio/subaudio.h"
 
 #define MHZ(x)		((uint32_t)(x) * 1000000u)
-#define PLAN_SPLIT_HZ	MHZ(300)
 
 static void wr(wx4818n_t *c, uint8_t reg, uint16_t val)
 {
@@ -66,18 +65,6 @@ uint16_t wx4818n_tone_word(uint16_t hz)
 uint16_t wx4818n_gpio_word(uint8_t idx, bool on)
 {
 	return (uint16_t)((uint16_t)(idx & 0xFu) << 12 | 0x40u | (on ? 1u : 0u));
-}
-
-void wx4818n_rx_plan(uint32_t hz, uint32_t if_hz, const wx4818n_spur_t *spur, wx4818n_rx_plan_t *p)
-{
-	bool below = hz >= if_hz && hz - if_hz >= PLAN_SPLIT_HZ;
-	p->flipped = false;
-	if (below && spur != NULL && spur->from_hz != 0 && hz >= spur->from_hz && hz <= spur->to_hz) {
-		p->flipped = true;
-		below = hz + if_hz < PLAN_SPLIT_HZ;
-	}
-	p->lo_hz = below ? hz - if_hz : hz + if_hz;
-	p->lo_above = !below;
 }
 
 // ---- Probe and init ----
@@ -175,16 +162,18 @@ static void eq(wx4818n_t *c, uint8_t first, const uint16_t v[4])
 	}
 }
 
+#define R18_RX		0x006Eu		// 0x18 in the receive paths
+#define R18_RX_DIGITAL	0x026Eu
 static const rfbus_regval_t path_rx[] = {
 	{ 0x11, 0x041A }, { 0x2B, 0x708D }, { 0x53, 0x773F }, { 0x26, 0x6468 }, { 0x27, 0x6080 }, { 0x27, 0x199C },
-	{ 0x18, 0x006E }, { 0x24, 0xF4AF }, { 0x25, 0x0B56 }, { 0x32, 0x22A2 },
+	{ 0x18, R18_RX }, { 0x24, 0xF4AF }, { 0x25, 0x0B56 }, { 0x32, 0x22A2 },
 };
 static const rfbus_regval_t path_tx[] = {
 	{ 0x19, 0x0381 }, { 0x24, 0xA192 }, { 0x25, 0x2590 }, { 0x26, 0x0010 }, { 0x27, 0xA300 }, { 0x32, 0x0600 },
 	{ 0x53, 0x7000 }, { 0x18, 0x0068 }, { 0x2B, 0x708D },
 };
 static const rfbus_regval_t path_rx_digital[] = {
-	{ 0x2B, 0x708D }, { 0x18, 0x026E }, { 0x24, 0xF4AF }, { 0x25, 0x0B56 }, { 0x26, 0x6068 }, { 0x32, 0x0622 },
+	{ 0x2B, 0x708D }, { 0x18, R18_RX_DIGITAL }, { 0x24, 0xF4AF }, { 0x25, 0x0B56 }, { 0x26, 0x6068 }, { 0x32, 0x0622 },
 	{ 0x53, 0x773F },
 };
 static const rfbus_regval_t path_tx_digital[] = {
@@ -366,7 +355,7 @@ void wx4818n_compander(wx4818n_t *c, bool on, bool tx)
 	wr(c, 0x1B, on && tx ? 0x125Cu : 0x1258u);
 }
 
-void wx4818n_beep(wx4818n_t *c, uint16_t hz)
+void wx4818n_beep(wx4818n_t *c, uint16_t hz, bool digital)
 {
 	if (hz != 0) {
 		wr(c, WX4818N_REG_TONE_FREQ, wx4818n_tone_word(hz));
@@ -376,9 +365,10 @@ void wx4818n_beep(wx4818n_t *c, uint16_t hz)
 		wr(c, 0x16, 0xB000);
 		wr(c, 0x18, 0x2868);
 	} else {
-		wr(c, 0x2A, 0x1081);
+		wx4818n_mode(c, digital);
 		wr(c, 0x16, 0x0000);
 		wr(c, 0x3F, 0x3232);
+		wr(c, 0x18, digital ? R18_RX_DIGITAL : R18_RX);
 	}
 }
 
@@ -436,4 +426,61 @@ uint16_t wx4818n_reg(wx4818n_t *c, uint8_t reg, uint16_t val, bool write)
 		wr(c, reg, val);
 	}
 	return rfbus_read(c->bus, reg);
+}
+
+// ---- Jobs ----
+
+_Static_assert((int)WX4818N_TONE_DCS_INV == (int)SUPERHET_TONE_DCS_INV && (int)WX4818N_TONE_CTCSS == (int)SUPERHET_TONE_CTCSS,
+	       "wx4818n_tone_t follows superhet_tone_t");
+
+void wx4818n_chan(wx4818n_t *c, const wx4818n_board_t *b, bool digital, bool wide)
+{
+	wr(c, 0x48, digital ? b->r48_digital : wide ? b->r48_wide : b->r48_narrow);
+	wr(c, 0x49, 0x704F);
+	wr(c, 0x43, 0x1A40);
+}
+
+// The band table, the path, the mode and the channel's words: receive and transmit alike
+static void channel(wx4818n_t *c, const wx4818n_board_t *b, bool tx, bool digital, bool wide)
+{
+	rfbus_write_table(c->bus, b->band, b->n_band);
+	wx4818n_path(c, tx, digital);
+	wx4818n_mode(c, digital);
+	wx4818n_chan(c, b, digital, wide);
+}
+
+void wx4818n_rx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_rx_t *r)
+{
+	wx4818n_run(c, WX4818N_RUN_OFF);
+	wx4818n_tune(c, r->if_hz);
+	channel(c, b, false, r->digital, r->wide);
+	wx4818n_squelch(c, r->gain);
+	wx4818n_rx_tone(c, r->digital ? WX4818N_TONE_NONE : (wx4818n_tone_t)r->tone, r->tone_value);
+	wx4818n_compander(c, false, false);
+	wr(c, 0x29, r->digital && r->inverted ? WX4818N_POL_INVERTED : WX4818N_POL_NORMAL);
+	wx4818n_rx_on(c);
+}
+
+void wx4818n_lo_run(wx4818n_t *c, uint32_t hz)
+{
+	wx4818n_run(c, WX4818N_RUN_OFF);
+	wx4818n_tune_lo(c, hz);
+	wx4818n_lo_on(c);
+}
+
+void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t *t)
+{
+	uint8_t level = superhet_tx_level(t);
+	wx4818n_tune(c, t->synth_hz);
+	channel(c, b, true, t->digital, t->wide);
+	wx4818n_out(c, true);
+	wx4818n_mic(c, t->digital, b->mic_word);
+	wx4818n_tx_tone(c, t->digital ? WX4818N_TONE_NONE : (wx4818n_tone_t)t->tone, t->tone_value, level);
+	if (t->digital) {
+		wx4818n_tx_drive(c, 0, 0);
+	} else {
+		wx4818n_compander(c, false, true);
+		wx4818n_tx_drive(c, t->drive, level);
+	}
+	wx4818n_tx_on(c, t->synth_hz, t->digital);
 }

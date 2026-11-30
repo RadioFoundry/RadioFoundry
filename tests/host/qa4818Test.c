@@ -88,17 +88,18 @@ static void test_pure(void)
 	CHECK(qa4818_freq_word(446000004u) == 44600000u);
 	CHECK(qa4818_freq_word(446000005u) == 44600001u);
 
-	qa4818_rx_plan_t p;
-	qa4818_rx_plan(446000000u, 38850000u, &p);	// UHF: low-side LO
-	CHECK(p.lo_hz == 407150000u && p.lo_subband == 0);
-	qa4818_rx_plan(400000000u, 38850000u, &p);	// 361.15 MHz is still at least 300
-	CHECK(p.lo_hz == 361150000u && p.lo_subband == 0);
-	qa4818_rx_plan(146520000u, 38850000u, &p);	// VHF: high-side LO
-	CHECK(p.lo_hz == 185370000u && p.lo_subband == 2);
-	qa4818_rx_plan(120000000u, 38850000u, &p);	// LO below 160 MHz
-	CHECK(p.lo_hz == 158850000u && p.lo_subband == 3);
-	qa4818_rx_plan(338849999u, 38850000u, &p);	// just under the 300 MHz rule
-	CHECK(p.lo_hz == 377699999u && p.lo_subband == 2);
+	// The superhet plan at the 300 MHz split, and the LO's sub-band for it
+	superhet_rx_plan_t p;
+	superhet_rx_plan(446000000u, 38850000u, QA4818_PLAN_SPLIT_HZ, NULL, &p);	// UHF: low-side LO
+	CHECK(p.lo_hz == 407150000u && !p.lo_above && qa4818_lo_subband(p.lo_hz, p.lo_above) == 0);
+	superhet_rx_plan(400000000u, 38850000u, QA4818_PLAN_SPLIT_HZ, NULL, &p);	// 361.15 MHz is still at least 300
+	CHECK(p.lo_hz == 361150000u && qa4818_lo_subband(p.lo_hz, p.lo_above) == 0);
+	superhet_rx_plan(146520000u, 38850000u, QA4818_PLAN_SPLIT_HZ, NULL, &p);	// VHF: high-side LO
+	CHECK(p.lo_hz == 185370000u && p.lo_above && qa4818_lo_subband(p.lo_hz, p.lo_above) == 2);
+	superhet_rx_plan(120000000u, 38850000u, QA4818_PLAN_SPLIT_HZ, NULL, &p);	// LO below 160 MHz
+	CHECK(p.lo_hz == 158850000u && qa4818_lo_subband(p.lo_hz, p.lo_above) == 3);
+	superhet_rx_plan(338849999u, 38850000u, QA4818_PLAN_SPLIT_HZ, NULL, &p);	// just under the 300 MHz rule
+	CHECK(p.lo_hz == 377699999u && qa4818_lo_subband(p.lo_hz, p.lo_above) == 2);
 
 	CHECK(qa4818_tx_subband(446000000u) == 0);
 	CHECK(qa4818_tx_subband(400000000u) == 0);
@@ -251,32 +252,32 @@ static void test_paths(void)
 	SEQ(&f, n, { 0x4F, 0x7E2B }, { 0x78, 0x52FF });
 
 	n = f.n;
-	qa4818_rx_on(&c, false, 446000000u);
+	qa4818_rx_on(&c, false, false);
 	SEQ(&f, n, { 0x34, 0x086F }, { 0x35, 0xF208 }, { 0x47, 0x6140 }, { 0x03, 0xBFF5 });
 	// DMR: the demodulator out, inverted where the LO is above the signal
 	n = f.n;
-	qa4818_rx_on(&c, true, 446000000u);
+	qa4818_rx_on(&c, true, false);
 	SEQ(&f, n, { 0x34, 0x086F }, { 0x35, 0xF208 }, { 0x47, 0x4840 }, { 0x03, 0xBFF5 });
-	qa4818_rx_on(&c, true, 146520000u);
+	qa4818_rx_on(&c, true, true);
 	CHECK(f.regs[0x47] == 0x6840);
 	// A beep in receive: the tone generator to the AF output at half the transmit word (it sounds at twice the word's
 	// frequency with the receiver on), then the receive output back
 	n = f.n;
-	qa4818_beep(&c, 1000, 0x7F, qa4818_af_rx(true, 146520000u));
+	qa4818_beep(&c, 1000, 0x7F, qa4818_af_rx(true, true));
 	// On a digital channel page 1 0x1B takes the analog value for the beep and the digital one back after it
 	SEQ(&f, n, { 0x7F, 1 }, { 0x1B, 0x0004 }, { 0x7F, 0 }, { 0x71, 0x0A14 }, { 0x70, 0xFF00 }, { 0x47, 0x6341 },
 	    { 0x03, 0xBFF7 });
 	n = f.n;
-	qa4818_beep(&c, 0, 0, qa4818_af_rx(true, 146520000u));
+	qa4818_beep(&c, 0, 0, qa4818_af_rx(true, true));
 	SEQ(&f, n, { 0x70, 0 }, { 0x7F, 1 }, { 0x1B, 0x07FF }, { 0x7F, 0 }, { 0x47, 0x6840 }, { 0x03, 0xBFF5 });
 	// On an analog channel nothing but the tone and the output
 	n = f.n;
-	qa4818_beep(&c, 1000, 0x7F, qa4818_af_rx(false, 146520000u));
+	qa4818_beep(&c, 1000, 0x7F, qa4818_af_rx(false, true));
 	SEQ(&f, n, { 0x71, 0x0A14 }, { 0x70, 0xFF00 }, { 0x47, 0x6341 }, { 0x03, 0xBFF7 });
 	n = f.n;
-	qa4818_beep(&c, 0, 0, qa4818_af_rx(false, 146520000u));
+	qa4818_beep(&c, 0, 0, qa4818_af_rx(false, true));
 	SEQ(&f, n, { 0x70, 0 }, { 0x47, 0x6140 }, { 0x03, 0xBFF5 });
-	CHECK(qa4818_af_rx(false, 446000000u) == 0x6140 && qa4818_af_rx(true, 446000000u) == 0x4840);
+	CHECK(qa4818_af_rx(false, false) == 0x6140 && qa4818_af_rx(true, false) == 0x4840);
 	n = f.n;
 	qa4818_tx_on(&c);
 	SEQ(&f, n, { 0x47, 0x6140 }, { 0x03, 0xC1FE });
@@ -489,6 +490,115 @@ static void test_reg(void)
 	CHECK(f.n == n + 1);
 }
 
+// --- Jobs: each writes exactly what the board's step-by-step sequence wrote before the jobs ---
+
+static bool same_log(const fake_t *a, const fake_t *b)
+{
+	if (a->n != b->n) {
+		printf("  job wrote %d frames, the steps %d\n", a->n, b->n);
+		return false;
+	}
+	for (int i = 0; i < a->n; i++) {
+		if (a->log[i].reg != b->log[i].reg || a->log[i].val != b->log[i].val) {
+			printf("  frame %d: job 0x%02X=0x%04X, steps 0x%02X=0x%04X\n", i, a->log[i].reg, a->log[i].val,
+			       b->log[i].reg, b->log[i].val);
+			return false;
+		}
+	}
+	return true;
+}
+
+#define R49_TEST	0x0E3Cu
+
+// Two transceivers set up alike, one for the job, one for the steps
+static void pair(fake_t *fa, qa4818_t *a, fake_t *fb, qa4818_t *b, bool lo)
+{
+	fake_init(fa);
+	fake_init(fb);
+	qa4818_attach(a, &fa->bus, lo);
+	qa4818_attach(b, &fb->bus, lo);
+	if (!lo) {
+		qa4818_init_trx(a, 0x0011, R49_TEST);
+		qa4818_init_trx(b, 0x0011, R49_TEST);
+	}
+	fa->n = fb->n = 0;
+}
+
+static void test_jobs(void)
+{
+	static fake_t fa, fb;
+	qa4818_t a, b;
+
+	// Receive: analog CTCSS narrow, analog DCS wide, DMR below and above the split (the AF polarity)
+	static const struct { uint32_t hz; superhet_tone_t tone; uint16_t value; bool digital, wide; uint8_t gain; } rx[] = {
+		{ 446000000u, SUPERHET_TONE_CTCSS, 1000, false, false, 0x52 },
+		{ 146520000u, SUPERHET_TONE_DCS_INV, 0x13, false, true, 0x60 },
+		{ 146520000u, SUPERHET_TONE_NONE, 0, true, false, 0x48 },
+		{ 461462500u, SUPERHET_TONE_NONE, 0, true, true, 0x70 },
+	};
+	for (size_t i = 0; i < sizeof(rx) / sizeof(rx[0]); i++) {
+		pair(&fa, &a, &fb, &b, false);
+		superhet_rx_plan_t p;
+		superhet_rx_plan(rx[i].hz, 38850000u, QA4818_PLAN_SPLIT_HZ, NULL, &p);
+		superhet_rx_t r = { 38850000u, rx[i].tone, rx[i].value, rx[i].digital, rx[i].wide, p.lo_above, rx[i].gain };
+		qa4818_rx_run(&a, &r);
+		qa4818_tune(&b, QA4818_SUBBAND_IF, 38850000u);
+		qa4818_path(&b, false, rx[i].digital, rx[i].wide, R49_TEST);
+		qa4818_rx_setup(&b, rx[i].digital);
+		qa4818_tone_gen(&b, false);
+		qa4818_rx_tone(&b, rx[i].digital ? QA4818_TONE_NONE : (qa4818_tone_t)rx[i].tone, rx[i].value);
+		qa4818_gain(&b, rx[i].gain);
+		qa4818_out(&b, QA4818_OUT_RX);
+		qa4818_rx_on(&b, rx[i].digital, rx[i].hz < 300000000u);
+		CHECK(same_log(&fa, &fb));
+	}
+
+	// Local oscillator: both sides of the plan
+	static const uint32_t lo_hz[] = { 407150000u, 185370000u };
+	for (size_t i = 0; i < 2; i++) {
+		pair(&fa, &a, &fb, &b, true);
+		uint8_t sb = qa4818_lo_subband(lo_hz[i], i == 1);
+		qa4818_lo_run(&a, sb, lo_hz[i]);
+		qa4818_tune(&b, sb, lo_hz[i]);
+		qa4818_out(&b, QA4818_OUT_LO);
+		qa4818_lo_on(&b);
+		CHECK(same_log(&fa, &fb));
+	}
+
+	// FM transmit with each tone kind and bandwidth, VHF and UHF; then DMR
+	static const struct { uint32_t hz; superhet_tone_t tone; uint16_t value; bool wide; } fm[] = {
+		{ 446000000u, SUPERHET_TONE_NONE, 0, false },
+		{ 146520000u, SUPERHET_TONE_CTCSS, 885, true },
+		{ 461462500u, SUPERHET_TONE_DCS, 0x23, false },
+		{ 223700000u, SUPERHET_TONE_DCS_INV, 0x13, true },
+	};
+	for (size_t i = 0; i < sizeof(fm) / sizeof(fm[0]); i++) {
+		pair(&fa, &a, &fb, &b, false);
+		superhet_tx_t t = { fm[i].hz, fm[i].hz + 37u, fm[i].tone, fm[i].value, false, fm[i].wide, 0x41, 0x2C, 0x33,
+				    QA4818_MIC_GAIN_DEFAULT, 0x1E };
+		qa4818_tx_run(&a, &t);
+		bool dcs = fm[i].tone == SUPERHET_TONE_DCS || fm[i].tone == SUPERHET_TONE_DCS_INV;
+		CHECK(superhet_tx_level(&t) == (dcs ? 0x33 : 0x2C));
+		qa4818_tune(&b, qa4818_tx_subband(fm[i].hz), fm[i].hz + 37u);
+		qa4818_path(&b, true, false, fm[i].wide, R49_TEST);
+		qa4818_fm_tx(&b, fm[i].hz);
+		qa4818_mic_level(&b, QA4818_MIC_GAIN_DEFAULT, 0x1E);
+		qa4818_tone_gen(&b, false);
+		qa4818_tx_tone(&b, (qa4818_tone_t)fm[i].tone, fm[i].value, 0x2C, 0x33);
+		qa4818_tx_drive(&b, fm[i].hz, fm[i].wide, 0x41, dcs ? 0x33 : 0x2C);
+		qa4818_tx_on(&b);
+		CHECK(same_log(&fa, &fb));
+	}
+	pair(&fa, &a, &fb, &b, false);
+	superhet_tx_t d = { 446000000u, 446000037u, SUPERHET_TONE_NONE, 0, true, true, 0, 0, 0, 0, 0 };
+	qa4818_tx_run(&a, &d);
+	qa4818_tune(&b, qa4818_tx_subband(446000000u), 446000037u);
+	qa4818_path(&b, true, true, true, R49_TEST);
+	qa4818_dmr_tx(&b, 446000000u);
+	qa4818_tx_on(&b);
+	CHECK(same_log(&fa, &fb));
+}
+
 int main(void)
 {
 	test_pure();
@@ -500,6 +610,7 @@ int main(void)
 	test_status();
 	test_gpio_page();
 	test_reg();
+	test_jobs();
 
 	if (failures) {
 		printf("qa4818Test: %d failure(s)\n", failures);

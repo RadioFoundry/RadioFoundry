@@ -9,13 +9,15 @@
 //
 // A radio can use the chip in two roles on one 3-wire bus with separate enables: a transceiver (receives at an IF,
 // transmits on the channel) and a local oscillator for it. One qa4818_t per chip; the board gives each its register
-// bus (rf/rfbus/rfbus.h) and composes the superhet: qa4818_rx_plan() says where the LO goes for a receive frequency.
+// bus (rf/rfbus/rfbus.h) and composes the superhet: superhet_rx_plan() says where the LO goes for a receive frequency,
+// and the job sequences (qa4818_rx_run, qa4818_lo_run, qa4818_tx_run) set a chip up for its role in one call.
 #ifndef QA4818_H
 #define QA4818_H
 
 #include <stdint.h>
 #include <stdbool.h>
 #include "rf/rfbus/rfbus.h"
+#include "rf/superhet/superhet.h"
 
 typedef enum { QA4818_TONE_NONE, QA4818_TONE_CTCSS, QA4818_TONE_DCS, QA4818_TONE_DCS_INV } qa4818_tone_t;
 
@@ -25,6 +27,7 @@ typedef struct {
 	uint8_t subband;	// last VCO sub-band written, QA4818_SUBBAND_NONE after attach
 	uint16_t gpio;		// shadow of the output register 0x25 (transceivers)
 	uint8_t page;		// the page page() selected last (the register tables end on page 0)
+	uint16_t r49;		// a transceiver's 0x49 (qa4818_init_trx), for the job sequences' qa4818_path
 } qa4818_t;
 
 // Registers with a known use
@@ -70,17 +73,14 @@ typedef struct {
 
 #define QA4818_RSSI_FLOOR	0x46u		// the lowest gain code used as a threshold
 
-typedef struct {
-	uint32_t lo_hz;
-	uint8_t lo_subband;
-} qa4818_rx_plan_t;
-
 // ---- Pure parts ----
 
 // Frequency word in 10 Hz units, rounded to nearest
 uint32_t qa4818_freq_word(uint32_t hz);
-// Where the LO goes for receiving hz at if_hz: below (hz - IF) when that is at least 300 MHz, else above (hz + IF)
-void qa4818_rx_plan(uint32_t hz, uint32_t if_hz, qa4818_rx_plan_t *p);
+// The LOs' plan splits at 300 MHz (superhet_rx_plan); a local oscillator's VCO sub-band for its plan: 0 below the
+// signal, else 2 from 160 MHz up, 3 under
+#define QA4818_PLAN_SPLIT_HZ	300000000u
+uint8_t qa4818_lo_subband(uint32_t lo_hz, bool above);
 // The transceiver's VCO sub-band for transmitting on hz
 uint8_t qa4818_tx_subband(uint32_t hz);
 // CTCSS detector thresholds (0x52) for a tone in Hz x 10: per tone of the standard set, a catch-all otherwise
@@ -118,18 +118,18 @@ void qa4818_init_trx(qa4818_t *c, uint16_t gpio, uint16_t r49);
 
 void qa4818_enable(qa4818_t *c, uint16_t value);
 // 0x47, the AF output (BK4819 map; inferred): bits 11:8 what goes out, 1 the voice audio, 3 the tone generator (a
-// beep), 8 the demodulator for a DMR baseband; bit 13 inverts it. DMR receive inverts below 300 MHz, where the LO is above the signal and the IF
-// spectrum is reversed, so the baseband hears one polarity on both bands
+// beep), 8 the demodulator for a DMR baseband; bit 13 inverts it. DMR receive inverts where the LO is above the signal
+// and the IF spectrum is reversed (superhet_rx_plan_t lo_above), so the baseband hears one polarity on both bands
 #define QA4818_AF_VOICE		0x6140u
 #define QA4818_AF_DMR		0x4840u
 #define QA4818_AF_INVERT	0x2000u
 #define QA4818_AF_BEEP		0x6341u	// bit 0: the TX audio filters bypassed, so their high-pass leaves low tones
 #define QA4818_AF_SILENT	0x6041u	// QA4818_AF_BEEP with nothing out (bits 11:8 clear): the tone runs unheard
-// A transceiver's receiver on (its front-end constants, the AF output for a digital or analog channel at hz, then
-// QA4818_ENABLE_RX); its transmitter on (QA4818_ENABLE_TX)
-void qa4818_rx_on(qa4818_t *c, bool digital, uint32_t hz);
+// A transceiver's receiver on (its front-end constants, the AF output for a digital or analog channel, inverted with
+// the IF spectrum, then QA4818_ENABLE_RX); its transmitter on (QA4818_ENABLE_TX)
+void qa4818_rx_on(qa4818_t *c, bool digital, bool inverted);
 // The receive AF output word (0x47) qa4818_rx_on writes
-uint16_t qa4818_af_rx(bool digital, uint32_t hz);
+uint16_t qa4818_af_rx(bool digital, bool inverted);
 // In receive: a beep tone of hz from the tone generator to the AF output instead of the receiver, at tone gain 0..127;
 // hz 0 puts back af (qa4818_af_rx) and stops the generator
 void qa4818_beep(qa4818_t *c, uint16_t hz, uint8_t gain, uint16_t af);
@@ -188,6 +188,16 @@ void qa4818_tone_gen(qa4818_t *c, bool on);
 // The microphone again after either: page 1 0x1B = 4, the microphone's level (qa4818_mic_level), the tone generator
 // off, the voice drive r40 and its 0x51 level
 void qa4818_tx_mic(qa4818_t *c, uint16_t r40, uint8_t level, uint8_t gain, uint8_t cal);
+
+// ---- Jobs: a role's whole set-up in one call ----
+// A transceiver receiving: tune to the IF, the path, the receive part, the tone generator off, sub-audio, gain, output
+// stage, receiver on
+void qa4818_rx_run(qa4818_t *c, const superhet_rx_t *r);
+// A local oscillator running at hz on VCO sub-band subband (qa4818_lo_subband for a receive plan)
+void qa4818_lo_run(qa4818_t *c, uint8_t subband, uint32_t hz);
+// A transceiver keyed: FM (the path, TX constants, microphone level, sub-audio, the voice drive by t->drive and the
+// tone's calibrated level) or DMR (the digital path, drive 0: the baseband modulates)
+void qa4818_tx_run(qa4818_t *c, const superhet_tx_t *t);
 
 typedef struct {
 	bool signal;		// 0x0C bit 1

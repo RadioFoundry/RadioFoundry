@@ -827,6 +827,16 @@ for the AT32F435, and the list above is what the build includes. The web install
 warning before writing. The factory update mode is never written, so a radio that doesn't start can still be put back.
 Please report what works and what doesn't.
 
+**Radios with the WX4818N RF chip.** Some AT32 radios have WX4818N RF chips in place of the QA4818N. RadioFoundry
+finds the chip in each of the four slots at start-up (line 13 of the diagnostics screen: `qa`, `wx` or `no` per
+slot). Some functions aren't written for the WX4818N yet, and the radio refuses them instead of sending a carrier
+without audio:
+
+| WX4818N in | Refused |
+|---|---|
+| Side A's transceiver (slot 0) | 1750 Hz and other keyed tones, DTMF, APRS transmit, P25 and NXDN transmit. VOX doesn't key |
+| Side B's receiver or local oscillator (slot 1 or 3) | Air band AM |
+
 An AT32 radio can still get its original firmware back: `rfoundry restore-stock FW.CDD --board d578uva`, where the
 `.CDD` is an AT32 build, or the installer's restore task on the AT-D578UV.
 ## Retevis RT10

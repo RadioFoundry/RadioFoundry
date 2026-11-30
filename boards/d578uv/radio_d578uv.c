@@ -176,6 +176,7 @@ static uint8_t chip_kind[4];
 static wx4818n_t wx[4];
 static uint16_t wx_rev_b;		// chip 1's revision code (0x51) at init, for side B's IF
 #define IS_WX(i)		(chip_kind[i] == D578UV_CHIP_WX)
+#define IS_QA(i)		(!IS_WX(i))
 #define CHIP_GPIO(i, qa, mask, val) (IS_WX(i) ? wx4818n_gpio_mask(&wx[i], mask, val) : qa4818_gpio(qa, mask, val))
 
 uint8_t d578uv_chip_kind(uint8_t chip)
@@ -183,6 +184,7 @@ uint8_t d578uv_chip_kind(uint8_t chip)
 	return chip < 4u ? chip_kind[chip] : D578UV_CHIP_NONE;
 }
 #else
+#define IS_QA(i)		true
 #define CHIP_GPIO(i, qa, mask, val) qa4818_gpio(qa, mask, val)
 #endif
 #if KT_USED
@@ -286,7 +288,9 @@ static uint16_t a_rssi_last;		// side A's raw RSSI at the last poll
 // either side
 #define RX_SETTLE_MS	40u
 static uint32_t rx_setup_ms;		// hal_millis() at side A's last receive set-up, 0 before any
+#if CONFIG_DUAL_WATCH
 static uint32_t b_setup_ms;		// ... side B's
+#endif
 static bool beeping;			// side A's chip sounds a beep instead of its receiver (beep_tone())
 static bool beep_quiet;			// side A's level held at its lowest while a beep starts or stops
 static uint16_t beep_hz;		// the beep sounding: its tone and the chip's gain, for a set-up during it
@@ -397,7 +401,7 @@ static void aux_write(uint8_t addr, uint8_t val)
 #define AUX_BACKLIGHT		0x8u
 
 #if D578UV_RF_WX
-#define PROBE_TRIES		101u	// per class: an answering chip answers at once, the rest are for a slow start
+#define PROBE_TRIES		101u	// rounds of both classes: an answering chip answers at once, the rest for a slow start
 #define WX_GPIO_OUTPUTS		0x00FFu	// the outputs this board uses (bits 0-7 of the QA4818N's 0x25 have the same index)
 #endif
 
@@ -414,15 +418,28 @@ void d578uv_bus_init(void)
 	// lines but not the bus. Every chip off now, before the slow start-up (the baseband's boot, the NAND); the radio's
 	// init sets them up again
 #if D578UV_RF_WX
-	// Which class each slot holds, each probed alone: the QA4818N's id first (one read when it answers), then the
-	// WX4818N's echo (rfbus.h: the two classes differ in the address format only)
-	for (uint8_t i = 0; i < 4; i++) {
+	// Which class each slot holds, once a boot (the start calls this again later), each slot probed alone and the
+	// classes in turn, so either answers at once. The WX4818N's first: its writes (0x40 and up, address << 1) reach a
+	// QA4818N as reads. The QA4818N's 0x7F write reaches a WX4818N as a read of 0x3F, its id reads as writes of 0x40,
+	// which the WX4818N's init writes again
+	static bool probed;
+	for (uint8_t i = 0; i < 4 && !probed; i++) {
 		rfbus_3w_t b, lb;
 		rfbus_3w_attach(&b, &pins_chip[i]);
 		rfbus_3w_attach_lsb(&lb, &pins_chip[i]);
-		chip_kind[i] = qa4818_probe(&b.bus, PROBE_TRIES) ? D578UV_CHIP_QA :
-			       wx4818n_probe(&lb.bus, PROBE_TRIES) ? D578UV_CHIP_WX : D578UV_CHIP_NONE;
+		chip_kind[i] = D578UV_CHIP_NONE;
+		for (unsigned t = 0; t < PROBE_TRIES; t++) {
+			if (wx4818n_probe(&lb.bus, 1)) {
+				chip_kind[i] = D578UV_CHIP_WX;
+				break;
+			}
+			if (qa4818_probe(&b.bus, 1)) {
+				chip_kind[i] = D578UV_CHIP_QA;
+				break;
+			}
+		}
 	}
+	probed = true;
 #endif
 	for (uint8_t i = 0; i < 4; i++) {
 #if D578UV_RF_WX
@@ -1017,17 +1034,17 @@ static void band_bits(uint32_t hz)
 	chip0_gpio(GPIO_BAND_A_MASK, hz >= UHF_FROM_HZ ? GPIO_BAND_A_UHF : GPIO_BAND_A_VHF);
 }
 
-static qa4818_tone_t chip_tone(uint8_t type)
+static superhet_tone_t chip_tone(uint8_t type)
 {
 	switch (type) {
 	case TONE_CTCSS:
-		return QA4818_TONE_CTCSS;
+		return SUPERHET_TONE_CTCSS;
 	case TONE_DCS:
-		return QA4818_TONE_DCS;
+		return SUPERHET_TONE_DCS;
 	case TONE_DCS_INV:
-		return QA4818_TONE_DCS_INV;
+		return SUPERHET_TONE_DCS_INV;
 	default:
-		return QA4818_TONE_NONE;
+		return SUPERHET_TONE_NONE;
 	}
 }
 
@@ -1215,17 +1232,12 @@ void d578uv_pa_counts_reset(void)
 // ---- The WX4818N class (rf/wx4818n): this radio's values and set-ups ----
 
 // The IFs with a WX4818N as the side's transceiver; the LO goes as the QA4818N's plan says, except in each IF's spur
-// band (wx4818n_rx_plan). Side B's IF follows chip 1's revision code
+// band (superhet_rx_plan). Side B's IF follows chip 1's revision code
 #define WX_IF_A_HZ		49950000u
 #define WX_IF_B_REV3_HZ		49650000u	// chip 1's 0x51 read 3
 #define WX_IF_B_HZ		46350000u	// ... anything else
-static const wx4818n_spur_t wx_spur_a = { 449460000u, 449625000u };
-static const wx4818n_spur_t wx_spur_b_rev3 = { 446800000u, 446900000u };
-static const wx4818n_spur_t wx_spur_b = { 417090000u, 417200000u };
 // The analog microphone's level word (0x10), the default gain step's
 #define WX_MIC_WORD		0x25u
-// Where the LOs' reference trim is kept in this radio's calibration is not known: none
-#define WX_LO_TRIM_HZ		0
 
 #define WX_N(t)			(sizeof(t) / sizeof((t)[0]))
 
@@ -1262,37 +1274,12 @@ static const rfbus_regval_t wx_band[] = { WX_BAND_53 };
 #define WX_48_WIDE		0x09EEu
 #define WX_48_DIGITAL		0x9826u
 
-static void wx_chan(wx4818n_t *c, bool digital, bool wide)
-{
-	rfbus_write(c->bus, 0x48, digital ? WX_48_DIGITAL : wide ? WX_48_WIDE : WX_48_NARROW);
-	rfbus_write(c->bus, 0x49, 0x704F);
-	rfbus_write(c->bus, 0x43, 0x1A40);
-}
-
-// DMR's demodulator polarity (0x29): by the band (the usual LO side, wx4818n_rx_plan), the other way where a spur
-// moved the LO; analog takes the second
-#define WX_POL_LOW		0x10B0u		// below 300 MHz
-#define WX_POL_HIGH		0x1090u
 #define WX_INIT_HZ		435125000u
-#define MHZ_300			300000000u
 
-// A slot's qa4818_t on a WX4818N rides this bus: the QA4818N steps no WX4818N counterpart was written for (the tone
-// generator's DTMF and APRS, AM, the audio input, VOX) write nothing and read 0
-static void null_write(rfbus_t *bus, uint8_t reg, uint16_t val)
-{
-	(void)bus;
-	(void)reg;
-	(void)val;
-}
-
-static uint16_t null_read(rfbus_t *bus, uint8_t reg)
-{
-	(void)bus;
-	(void)reg;
-	return 0;
-}
-
-static rfbus_t null_bus = { null_write, null_read, NULL, 0 };
+// The job sequences' radio values (wx4818n_rx_run, wx4818n_tx_run)
+static const wx4818n_board_t wx_board = {
+	wx_band, WX_N(wx_band), WX_48_NARROW, WX_48_WIDE, WX_48_DIGITAL, WX_MIC_WORD,
+};
 
 static void wx_init_lo(uint8_t i)
 {
@@ -1315,22 +1302,21 @@ static void wx_init_trx(uint8_t i, uint16_t gpio)
 	}
 	wx4818n_path(c, false, false);
 	rfbus_write(c->bus, 0x19, WX_19_INIT);
-	wx_chan(c, true, false);
+	wx4818n_chan(c, &wx_board, true, false);
 	wx4818n_tune(c, WX_INIT_HZ);
 	rfbus_write_table(c->bus, wx_trx_end, WX_N(wx_trx_end));
 	wx4818n_gpio_mask(c, WX_GPIO_OUTPUTS, gpio);
 }
 
-// After the attach of every slot: a WX4818N slot's bus to its class's address format, the wx4818n_t on it, and its
-// qa4818_t to the null bus. Then (wx_init) the WX4818Ns' init, in the QA4818Ns' order: the LOs, side B, side A. Chip
-// 3's bus is init()'s own without SIDE_B_CHIPS: nothing drives chip 3 after init() then
-static void wx_attach(rfbus_3w_t *const b[4], qa4818_t *const qa[4])
+// After the attach of every slot: a WX4818N slot's bus to its class's address format and the wx4818n_t on it. Then
+// (wx_init) the WX4818Ns' init, in the QA4818Ns' order: the LOs, side B, side A. Chip 3's bus is init()'s own without
+// SIDE_B_CHIPS: nothing drives chip 3 after init() then
+static void wx_attach(rfbus_3w_t *const b[4])
 {
 	for (uint8_t i = 0; i < 4u; i++) {
 		if (IS_WX(i)) {
 			rfbus_3w_attach_lsb(b[i], &pins_chip[i]);
 			wx4818n_attach(&wx[i], &b[i]->bus, i >= 2u);
-			qa[i]->bus = &null_bus;
 		}
 	}
 }
@@ -1350,97 +1336,141 @@ static void wx_init(void)
 	}
 }
 
-static uint32_t wx_if_hz(uint8_t trx)
-{
-	if (trx == 0) {
-		return IS_WX(0) ? WX_IF_A_HZ : IF_A_HZ;
-	}
-	return !IS_WX(1) ? IF_B_HZ : wx_rev_b == 3u ? WX_IF_B_REV3_HZ : WX_IF_B_HZ;
-}
+static const superhet_spur_t wx_spur_a = { 449460000u, 449625000u };
+static const superhet_spur_t wx_spur_b_rev3 = { 446800000u, 446900000u };
+static const superhet_spur_t wx_spur_b = { 417090000u, 417200000u };
+#endif
 
-static const wx4818n_spur_t *wx_spur(uint32_t if_hz)
-{
-	return if_hz == WX_IF_A_HZ ? &wx_spur_a : if_hz == WX_IF_B_REV3_HZ ? &wx_spur_b_rev3 :
-	       if_hz == WX_IF_B_HZ ? &wx_spur_b : NULL;
-}
+// ---- Each slot's jobs by its chip's class: one switch per job, direct QA4818N calls without D578UV_RF_WX ----
 
-// A side's receive set-up with a WX4818N in either of its slots (trx: 0 side A, 1 side B; its LO is trx + 2): the LO
-// by its class's plan, then the transceiver. A QA4818N in the other slot gets its usual steps. Returns the gain code
-static uint8_t wx_rx(uint8_t trx, qa4818_t *qa_trx, qa4818_t *qa_lo, uint32_t hz, uint32_t synth, bool digital, bool wide,
-		     const subtone_t *tone, bool side_b)
+// A side's IF (trx: 0 side A, 1 side B) and the band where its usual LO side lands on a spur (NULL: none)
+// The IF follows the transceiver's class. The spur band is the WX4818N LO's: a QA4818N LO keeps below the signal
+// there, as before the jobs
+static uint32_t side_if_hz(uint8_t trx, const superhet_spur_t **spur)
 {
-	uint8_t lo = (uint8_t)(trx + 2u);
-	uint32_t if_hz = wx_if_hz(trx);
-	bool flipped = false;
-	if (IS_WX(lo)) {
-		wx4818n_rx_plan_t p;
-		wx4818n_rx_plan(synth, if_hz, wx_spur(if_hz), &p);
-		flipped = p.flipped;
-		wx4818n_run(&wx[lo], WX4818N_RUN_OFF);
-		wx4818n_tune_lo(&wx[lo], (uint32_t)((int32_t)p.lo_hz + WX_LO_TRIM_HZ));
-	} else {
-		qa4818_rx_plan_t plan;
-		qa4818_rx_plan(synth, if_hz, &plan);
-		qa4818_tune(qa_lo, plan.lo_subband, plan.lo_hz);
-	}
-	uint8_t code = rx_gain_code(hz, side_b);
-	qa4818_tone_t qt = digital || tone == NULL ? QA4818_TONE_NONE : chip_tone(tone->type);
-	uint16_t tv = tone != NULL ? tone->value : 0;
+	*spur = NULL;
+#if D578UV_RF_WX
 	if (IS_WX(trx)) {
-		wx4818n_t *c = &wx[trx];
-		wx4818n_run(c, WX4818N_RUN_OFF);
-		wx4818n_tune(c, if_hz);
-		rfbus_write_table(c->bus, wx_band, WX_N(wx_band));
-		wx4818n_path(c, false, digital);
-		wx4818n_mode(c, digital);
-		wx_chan(c, digital, wide);
-		wx4818n_squelch(c, code);
-		wx4818n_rx_tone(c, (wx4818n_tone_t)qt, tv);
-		wx4818n_compander(c, false, false);
-		rfbus_write(c->bus, 0x29, digital && (hz < MHZ_300) != flipped ? WX_POL_LOW : WX_POL_HIGH);
-	} else {
-		qa4818_tune(qa_trx, QA4818_SUBBAND_IF, if_hz);
-		qa4818_path(qa_trx, false, digital, wide, R49);
-		qa4818_rx_setup(qa_trx, digital);
-		qa4818_rx_tone(qa_trx, qt, tv);
-		qa4818_gain(qa_trx, code);
+		bool wx_lo = IS_WX(trx + 2u);
+		if (trx == 0) {
+			*spur = wx_lo ? &wx_spur_a : NULL;
+			return WX_IF_A_HZ;
+		}
+		*spur = !wx_lo ? NULL : wx_rev_b == 3u ? &wx_spur_b_rev3 : &wx_spur_b;
+		return wx_rev_b == 3u ? WX_IF_B_REV3_HZ : WX_IF_B_HZ;
 	}
-	if (IS_WX(lo)) {
-		wx4818n_lo_on(&wx[lo]);
-	} else {
-		qa4818_out(qa_lo, QA4818_OUT_LO);
-		qa4818_lo_on(qa_lo);
-	}
-	if (IS_WX(trx)) {
-		wx4818n_rx_on(&wx[trx]);
-	} else {
-		// The AF word's polarity by the band, the other way where a spur moved the LO (no spur band is below 300 MHz)
-		qa4818_out(qa_trx, QA4818_OUT_RX);
-		qa4818_rx_on(qa_trx, digital, flipped ? 0u : hz);
-	}
-	return code;
+#endif
+	return trx == 0 ? IF_A_HZ : IF_B_HZ;
 }
 
-// Side A's transmitter, a WX4818N: frequency, band table, path, the channel's words, output stage, microphone, tone,
-// drive, keyed
-static void wx_tx(uint32_t hz, bool digital, bool wide, wx4818n_tone_t tone, uint16_t tv, uint8_t drive, uint8_t level)
+// A local oscillator at hz; subband: the QA4818N's VCO sub-band for it
+static void lo_run(uint8_t i, qa4818_t *qa, uint8_t subband, uint32_t hz)
 {
-	wx4818n_t *c = &wx[0];
-	uint32_t synth = synth_hz(hz);
-	wx4818n_tune(c, synth);
-	rfbus_write_table(c->bus, wx_band, WX_N(wx_band));
-	wx4818n_path(c, true, digital);
-	wx4818n_mode(c, digital);
-	wx_chan(c, digital, wide);
-	wx4818n_out(c, true);
-	wx4818n_mic(c, digital, WX_MIC_WORD);
-	wx4818n_tx_tone(c, digital ? WX4818N_TONE_NONE : tone, tv, level);
-	if (!digital) {
-		// The voice drive and tone level by calibration; digital transmit leaves 0x31 as it is (its level unknown)
-		wx4818n_compander(c, false, true);
-		wx4818n_tx_drive(c, drive, level);
+#if D578UV_RF_WX
+	if (IS_WX(i)) {
+		wx4818n_lo_run(&wx[i], hz);
+		return;
 	}
-	wx4818n_tx_on(c, synth, digital);
+#endif
+	qa4818_lo_run(qa, subband, hz);
+}
+
+// A side's receive set-up (trx: 0 side A, 1 side B; its LO is trx + 2): the LO by the plan, then the transceiver.
+// Returns whether the IF spectrum is reversed (the DMR polarity, a beep's AF word)
+static bool side_rx(uint8_t trx, qa4818_t *qa_trx, qa4818_t *qa_lo, uint32_t hz, const superhet_rx_t *job)
+{
+	const superhet_spur_t *spur;
+	superhet_rx_t r = *job;
+	r.if_hz = side_if_hz(trx, &spur);
+	superhet_rx_plan_t p;
+	superhet_rx_plan(synth_hz(hz), r.if_hz, QA4818_PLAN_SPLIT_HZ, spur, &p);
+	r.inverted = p.lo_above;
+	lo_run((uint8_t)(trx + 2u), qa_lo, qa4818_lo_subband(p.lo_hz, p.lo_above), p.lo_hz);
+#if D578UV_RF_WX
+	if (IS_WX(trx)) {
+		wx4818n_rx_run(&wx[trx], &wx_board, &r);
+		return r.inverted;
+	}
+#endif
+	qa4818_rx_run(qa_trx, &r);
+	return r.inverted;
+}
+
+// Side A's transmitter set up and keyed
+static void a_tx_run(const superhet_tx_t *t)
+{
+#if D578UV_RF_WX
+	if (IS_WX(0)) {
+		wx4818n_tx_run(&wx[0], &wx_board, t);
+		return;
+	}
+#endif
+	qa4818_tx_run(&chip_if, t);
+}
+
+// Side A's drive off at the end of a transmission
+static void a_tx_end(void)
+{
+#if D578UV_RF_WX
+	if (IS_WX(0)) {
+		wx4818n_tx_drive(&wx[0], 0, 0);
+		return;
+	}
+#endif
+	qa4818_tx_drive_off(&chip_if);
+}
+
+// Side A's transmit sub-audio (the DCS turn-off), the calibrated level
+#if CONFIG_SUBTONE
+static void a_tx_tone(superhet_tone_t type, uint16_t value, uint8_t level)
+{
+#if D578UV_RF_WX
+	if (IS_WX(0)) {
+		wx4818n_tx_tone(&wx[0], (wx4818n_tone_t)type, value, level);
+		return;
+	}
+#endif
+	qa4818_tx_tone(&chip_if, (qa4818_tone_t)type, value, level, level);
+}
+#endif
+
+// Side A's audio sources written only for the QA4818N class so far: the tone generator in FM TX (1750 Hz, keyed
+// tones), the audio input pin (DTMF, APRS, P25 and NXDN), the microphone's level for VOX. With a WX4818N they are
+// refused, not sent as a carrier without their audio
+#define A_QA_ONLY		IS_QA(0)
+
+// Side A's beep tone at hz (0: off). heard: the speaker's gate is open; before that the QA4818N runs the tone with its
+// AF output silent (beep_tone()), and a WX4818N, with no silent output known, starts the tone only then. The receive
+// words put back are those of chip 0's set-up (a_set), not the mode's: on side B's DMR channel (src_b) chip 0 keeps
+// side A's, and the way back writes nothing to it
+static bool a_inverted;		// side A's IF spectrum is reversed (side_rx()): the receive AF word
+static void a_beep(uint16_t hz, bool heard)
+{
+	bool digital = a_set.digital;
+#if D578UV_RF_WX
+	if (IS_WX(0)) {
+		if (hz == 0 || heard) {
+			wx4818n_beep(&wx[0], hz, digital);
+		}
+		return;
+	}
+#endif
+	qa4818_beep(&chip_if, hz, beep_gain, qa4818_af_rx(digital, a_inverted));
+	if (hz != 0 && !heard) {
+		qa4818_af_out(&chip_if, QA4818_AF_SILENT);	// in its silent lead: the gate still opens on silence
+	}
+}
+
+// A beep cut by a key-up: its tone generator off before the TX set-up
+static void a_beep_cut(void)
+{
+#if D578UV_RF_WX
+	if (IS_WX(0)) {
+		wx4818n_beep(&wx[0], 0, a_set.digital);
+		return;
+	}
+#endif
+	qa4818_tone_gen(&chip_if, false);
 }
 
 // Status in the QA4818N's terms, so the squelch and the thresholds read both classes alike (inferred: both compare
@@ -1448,30 +1478,46 @@ static void wx_tx(uint32_t hz, bool digital, bool wide, wx4818n_tone_t tone, uin
 // and 0x2B there)
 static void chip_status(uint8_t i, qa4818_t *qa, qa4818_status_t *s)
 {
-	if (!IS_WX(i)) {
-		qa4818_status(qa, s);
+#if D578UV_RF_WX
+	if (IS_WX(i)) {
+		wx4818n_status_t w;
+		wx4818n_status(&wx[i], &w);
+		s->signal = w.carrier;
+		s->rssi = w.rssi > 0x1FFu ? 0x1FFu : w.rssi;
+		uint16_t noise = (uint16_t)((uint16_t)w.noise * 0x2Bu / 0x50u);
+		s->noise = (uint8_t)(noise > 0x7Fu ? 0x7Fu : noise);
+		s->tone_flags = (uint16_t)(((w.flags & WX4818N_CTCSS_HEARD) ? QA4818_CTCSS_HEARD : 0u) |
+					   ((w.flags & WX4818N_DCS_HEARD) ? QA4818_DCS_HEARD : 0u) |
+					   ((w.flags & WX4818N_DCS_INV_HEARD) ? QA4818_DCS_INV_HEARD : 0u));
 		return;
 	}
-	wx4818n_status_t w;
-	wx4818n_status(&wx[i], &w);
-	s->signal = w.carrier;
-	s->rssi = w.rssi > 0x1FFu ? 0x1FFu : w.rssi;
-	uint16_t noise = (uint16_t)((uint16_t)w.noise * 0x2Bu / 0x50u);
-	s->noise = (uint8_t)(noise > 0x7Fu ? 0x7Fu : noise);
-	s->tone_flags = (uint16_t)(((w.flags & WX4818N_CTCSS_HEARD) ? QA4818_CTCSS_HEARD : 0u) |
-				   ((w.flags & WX4818N_DCS_HEARD) ? QA4818_DCS_HEARD : 0u) |
-				   ((w.flags & WX4818N_DCS_INV_HEARD) ? QA4818_DCS_INV_HEARD : 0u));
+#else
+	(void)i;
+#endif
+	qa4818_status(qa, s);
 }
 
+// A slot's chip off
 static void chip_off(uint8_t i, qa4818_t *qa)
 {
+#if D578UV_RF_WX
 	if (IS_WX(i)) {
 		wx4818n_run(&wx[i], WX4818N_RUN_OFF);
-	} else {
-		qa4818_enable(qa, QA4818_ENABLE_OFF);
+		return;
 	}
+#else
+	(void)i;
+#endif
+	qa4818_enable(qa, QA4818_ENABLE_OFF);
 }
-#define WX_ANY(a, b)		(IS_WX(a) || IS_WX(b))
+
+#if SIDE_B_CHIPS
+// Side B's pair: its receiver and its LO. The air band takes them too, so outside the dual watch
+static void b_chips_off(void)
+{
+	chip_off(1, &chip_b);
+	chip_off(3, &chip_lo_b);
+}
 #endif
 
 // The RX set-up, side A: LO and IF tuned, path constants, tone, gain, both chips on, band bits, audio paths
@@ -1509,35 +1555,14 @@ static void rx_setup(void)
 		audio_route();
 		return;
 	}
-#if D578UV_RF_WX
-	if (WX_ANY(0, 2)) {
-		uint8_t wcode = wx_rx(0, &chip_if, &chip_lo, rx_hz, synth_hz(rx_hz), digital, rx_bw == RADIO_BW_25K,
-				      digital ? NULL : &rx_tone, false);
-		rx_threshold = wcode < QA4818_RSSI_FLOOR + 3u ? QA4818_RSSI_FLOOR : (uint8_t)(wcode - 3u);
-		dmr_threshold = rx_threshold < QA4818_RSSI_FLOOR + DMR_CARRIER_BELOW ? QA4818_RSSI_FLOOR :
-			(uint8_t)(rx_threshold - DMR_CARRIER_BELOW);
-		goto a_tuned;
-	}
-#endif
-	qa4818_rx_plan_t plan;
-	qa4818_rx_plan(synth_hz(rx_hz), IF_A_HZ, &plan);
-	qa4818_tune(&chip_lo, plan.lo_subband, plan.lo_hz);
-	qa4818_tune(&chip_if, QA4818_SUBBAND_IF, IF_A_HZ);
-	qa4818_path(&chip_if, false, digital, rx_bw == RADIO_BW_25K, R49);
-	qa4818_rx_setup(&chip_if, digital);
-	qa4818_rx_tone(&chip_if, digital ? QA4818_TONE_NONE : chip_tone(rx_tone.type), rx_tone.value);
-	uint8_t code = rx_gain_code(rx_hz, false);
-	qa4818_gain(&chip_if, code);
-	rx_threshold = code < QA4818_RSSI_FLOOR + 3u ? QA4818_RSSI_FLOOR : (uint8_t)(code - 3u);
+	superhet_rx_t r = {
+		.tone = digital ? SUPERHET_TONE_NONE : chip_tone(rx_tone.type), .tone_value = rx_tone.value,
+		.digital = digital, .wide = rx_bw == RADIO_BW_25K, .gain = rx_gain_code(rx_hz, false),
+	};
+	a_inverted = side_rx(0, &chip_if, &chip_lo, rx_hz, &r);
+	rx_threshold = r.gain < QA4818_RSSI_FLOOR + 3u ? QA4818_RSSI_FLOOR : (uint8_t)(r.gain - 3u);
 	dmr_threshold = rx_threshold < QA4818_RSSI_FLOOR + DMR_CARRIER_BELOW ? QA4818_RSSI_FLOOR :
 		(uint8_t)(rx_threshold - DMR_CARRIER_BELOW);
-	qa4818_out(&chip_lo, QA4818_OUT_LO);
-	qa4818_out(&chip_if, QA4818_OUT_RX);
-	qa4818_lo_on(&chip_lo);
-	qa4818_rx_on(&chip_if, digital, rx_hz);
-#if D578UV_RF_WX
-a_tuned:
-#endif
 	band_bits(rx_hz);
 	trims_a(rx_hz);
 	chip0_gpio(GPIO_MIC_MUTE, GPIO_MIC_MUTE);
@@ -1555,25 +1580,17 @@ a_tuned:
 	a_kept = true;
 	// A set-up during a beep (the A/B key's beep, then side A retuned) left the chip in plain receive: the tone again,
 	// else the open gate plays the receiver's noise for the rest of the beep
-#if D578UV_RF_WX
-	if (beep_hz != 0 && IS_WX(0)) {
-		wx4818n_beep(&wx[0], beep_hz);
-	}
-#endif
 	if (beep_hz != 0) {
-		qa4818_beep(&chip_if, beep_hz, beep_gain, qa4818_af_rx(digital, rx_hz));
-		if (!beeping) {
-			qa4818_af_out(&chip_if, QA4818_AF_SILENT);	// in its silent lead: the gate still opens on silence
-		}
+		a_beep(beep_hz, beeping);
 	}
 	// The tone generator's first tone after power-up came out 6 dB low (measured by microphone): one silent tone of
 	// TONE_WARM_MS at the first set-up, the gate shut
 	static bool tone_warmed;
-	if (!tone_warmed && beep_hz == 0 && !main_audio) {
+	if (!tone_warmed && beep_hz == 0 && !main_audio && A_QA_ONLY) {
 		tone_warmed = true;
-		qa4818_beep(&chip_if, 1000, beep_gain, qa4818_af_rx(digital, rx_hz));
+		qa4818_beep(&chip_if, 1000, beep_gain, qa4818_af_rx(digital, a_inverted));
 		vTaskDelay(pdMS_TO_TICKS(TONE_WARM_MS));
-		qa4818_beep(&chip_if, 0, 0, qa4818_af_rx(digital, rx_hz));
+		qa4818_beep(&chip_if, 0, 0, qa4818_af_rx(digital, a_inverted));
 	}
 	rx_setup_ms = hal_millis() | 1u;
 	audio_route();		// side B may need the RF audio with side A on DMR
@@ -1589,51 +1606,18 @@ static void b_band_bits(void)
 	chip0_gpio(GPIO_BAND_B_MASK, v);
 }
 
-static void b_chips_off(void)
-{
-	qa4818_enable(&chip_b, QA4818_ENABLE_OFF);
-	qa4818_enable(&chip_lo_b, QA4818_ENABLE_OFF);
-#if D578UV_RF_WX
-	chip_off(1, &chip_b);
-	chip_off(3, &chip_lo_b);
-#endif
-}
-
 // The side B set-up, FM: side A's receive steps on chips 3 and 1 at side B's IF, the tone generator off, then
 // side B's band pair. Its squelch starts closed
 static void b_setup(void)
 {
-	qa4818_rx_plan_t plan;
 	b_trim = trim_ppb;
-#if D578UV_RF_WX
-	if (WX_ANY(1, 3)) {
-		uint8_t wcode = wx_rx(1, &chip_b, &chip_lo_b, b_hz, synth_hz(b_hz), b_dmr, b_bw == RADIO_BW_25K,
-				      b_dmr ? NULL : &b_tone, true);
-		uint8_t wthr = wcode < QA4818_RSSI_FLOOR + 3u ? QA4818_RSSI_FLOOR : (uint8_t)(wcode - 3u);
-		b_dmr_threshold = wthr < QA4818_RSSI_FLOOR + DMR_CARRIER_BELOW ? QA4818_RSSI_FLOOR :
-			(uint8_t)(wthr - DMR_CARRIER_BELOW);
-		goto b_tuned;
-	}
-#endif
-	qa4818_rx_plan(synth_hz(b_hz), IF_B_HZ, &plan);
-	qa4818_tune(&chip_lo_b, plan.lo_subband, plan.lo_hz);
-	qa4818_tune(&chip_b, QA4818_SUBBAND_IF, IF_B_HZ);
-	qa4818_path(&chip_b, false, b_dmr, b_bw == RADIO_BW_25K, R49);
-	qa4818_rx_setup(&chip_b, b_dmr);
-	qa4818_tone_gen(&chip_b, false);
-	qa4818_rx_tone(&chip_b, b_dmr ? QA4818_TONE_NONE : chip_tone(b_tone.type), b_tone.value);
-	uint8_t code = rx_gain_code(b_hz, true);
-	qa4818_gain(&chip_b, code);
-	uint8_t thr = code < QA4818_RSSI_FLOOR + 3u ? QA4818_RSSI_FLOOR : (uint8_t)(code - 3u);
+	superhet_rx_t r = {
+		.tone = b_dmr ? SUPERHET_TONE_NONE : chip_tone(b_tone.type), .tone_value = b_tone.value,
+		.digital = b_dmr, .wide = b_bw == RADIO_BW_25K, .gain = rx_gain_code(b_hz, true),
+	};
+	(void)side_rx(1, &chip_b, &chip_lo_b, b_hz, &r);
+	uint8_t thr = r.gain < QA4818_RSSI_FLOOR + 3u ? QA4818_RSSI_FLOOR : (uint8_t)(r.gain - 3u);
 	b_dmr_threshold = thr < QA4818_RSSI_FLOOR + DMR_CARRIER_BELOW ? QA4818_RSSI_FLOOR : (uint8_t)(thr - DMR_CARRIER_BELOW);
-	qa4818_out(&chip_lo_b, QA4818_OUT_LO);
-	qa4818_out(&chip_b, QA4818_OUT_RX);
-	qa4818_lo_on(&chip_lo_b);
-	// DMR: the receive AF word chip 0 takes for the band (chip 1's set-up for a digital channel)
-	qa4818_rx_on(&chip_b, b_dmr, b_dmr ? b_hz : 0);
-#if D578UV_RF_WX
-b_tuned:
-#endif
 	b_band_bits();
 	trims_b();
 	b_open = false;
@@ -1747,14 +1731,10 @@ static void b_status(rx2_status_t *st)
 			}
 			b_knob();
 			qa4818_status_t s;
-#if D578UV_RF_WX
 			chip_status(1, &chip_b, &s);
-#else
-			qa4818_status(&chip_b, &s);
-#endif
 			bool was = b_open;
 			uint8_t open_below = radio_sm_squelch_open_below(b_squelch);
-			bool tone = qa4818_tone_heard(chip_tone(b_tone.type), s.tone_flags);
+			bool tone = qa4818_tone_heard((qa4818_tone_t)chip_tone(b_tone.type), s.tone_flags);
 			uint8_t noise = qa4818_noise(s.noise);
 			if (b_dmr) {
 				b_open = false;		// nothing of chip 1's to the speaker: the baseband plays the call
@@ -1968,12 +1948,14 @@ static bool rx_am(uint32_t hz, radio_bw_t bw)
 	if (hz < 108000000u || hz >= 137000000u || !kt_present || cal_base == 0 || transmitting) {
 		return false;	// the squelch needs the calibrated floors
 	}
+	if (!IS_QA(3) || !IS_QA(1)) {
+		return false;	// the air band LO isn't written for a WX4818N
+	}
 	if (!kt_init() || !ktamfm_am(&kt) || !ktamfm_tune_am(&kt, AM_IF_HZ / 1000u)) {
 		return false;
 	}
 	chips_off();
-	qa4818_enable(&chip_b, QA4818_ENABLE_OFF);
-	qa4818_enable(&chip_lo_b, QA4818_ENABLE_OFF);
+	b_chips_off();
 	qa4818_tone_gen(&chip_b, false);
 	am_on = true;
 #if CONFIG_DUAL_WATCH
@@ -2005,8 +1987,8 @@ static bool am_leave(void)
 	am_on = false;
 	trims_b();
 	kt_level();
-	qa4818_enable(&chip_lo_b, QA4818_ENABLE_OFF);
-	qa4818_gpio(&chip_lo_b, GPIO_LO_B_AM, 0);
+	chip_off(3, &chip_lo_b);
+	CHIP_GPIO(3, &chip_lo_b, GPIO_LO_B_AM, 0);
 #if CONFIG_DUAL_WATCH
 	b_band_bits();		// side B's own pair again, or none
 #endif
@@ -2186,13 +2168,20 @@ static void init(void)
 	qa4818_attach(&chip_if, &bus_if.bus, false);
 #if D578UV_RF_WX
 	rfbus_3w_t *const bus_slot[4] = { &bus_if, b1, &bus_lo, b3 };
-	qa4818_t *const qa_slot[4] = { &chip_if, c1, &chip_lo, c3 };
-	wx_attach(bus_slot, qa_slot);
+	wx_attach(bus_slot);
 #endif
-	qa4818_init_lo(&chip_lo);
-	qa4818_init_lo(c3);
-	qa4818_init_trx(c1, GPIO_B_INIT, R49);
-	qa4818_init_trx(&chip_if, GPIO_A_INIT, R49);
+	if (IS_QA(2)) {
+		qa4818_init_lo(&chip_lo);
+	}
+	if (IS_QA(3)) {
+		qa4818_init_lo(c3);
+	}
+	if (IS_QA(1)) {
+		qa4818_init_trx(c1, GPIO_B_INIT, R49);
+	}
+	if (IS_QA(0)) {
+		qa4818_init_trx(&chip_if, GPIO_A_INIT, R49);
+	}
 #if D578UV_RF_WX
 	wx_init();
 #endif
@@ -2204,12 +2193,8 @@ static void init(void)
 #endif
 	CHIP_GPIO(0, &chip_if, GPIO_FAN, fan_hot ? GPIO_FAN : 0);
 	bus_unlock(s);
-	qa4818_enable(c1, QA4818_ENABLE_OFF);
-	qa4818_enable(c3, QA4818_ENABLE_OFF);
-#if D578UV_RF_WX
 	chip_off(1, c1);
 	chip_off(3, c3);
-#endif
 
 	// The PA5 device's start-up writes, in this order. Register 8 (the backlight) keeps the level the start-up
 	// already set, so the screen doesn't go dark while the radio starts
@@ -2265,12 +2250,8 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 static void chips_off(void)
 {
 	a_kept = false;
-	qa4818_enable(&chip_if, QA4818_ENABLE_OFF);
-	qa4818_enable(&chip_lo, QA4818_ENABLE_OFF);
-#if D578UV_RF_WX
 	chip_off(0, &chip_if);
 	chip_off(2, &chip_lo);
-#endif
 }
 
 // Power saving (hal_radio_t.rx_sleep), FM only: side A's two chips off as before a transmission (chip 0's outputs,
@@ -2305,15 +2286,8 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 	mcu_pin_write(PIN_SPK_MUTE, true);	// the speaker is off while transmitting, as audio_route() keeps it
 	chips_off();
 	b_pause();
-	qa4818_tune(&chip_if, qa4818_tx_subband(hz), synth_hz(hz));
-	qa4818_path(&chip_if, true, true, true, R49);
-	qa4818_dmr_tx(&chip_if, hz);
-	qa4818_tx_on(&chip_if);
-#if D578UV_RF_WX
-	if (IS_WX(0)) {
-		wx_tx(hz, true, false, WX4818N_TONE_NONE, 0, 0, 0);
-	}
-#endif
+	superhet_tx_t job = { .hz = hz, .synth_hz = synth_hz(hz), .tone = SUPERHET_TONE_NONE, .digital = true, .wide = true };
+	a_tx_run(&job);
 	band_bits(hz);
 	chip0_gpio(GPIO_TX_UHF | GPIO_FAN | GPIO_MIC_MUTE, (hz > UHF_FROM_HZ ? GPIO_TX_UHF : 0) | GPIO_FAN);
 	chip1_gpio(GPIO_B_RX_TAP, 0);
@@ -2372,6 +2346,16 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	if (drive_next != 0) {
 		dac = drive_next;
 	}
+#if CONFIG_AIR
+	// P25 and NXDN: an air session's transmission goes out in FM, the soft modem's samples on PB9 into chip 0's audio
+	// input (air_line_in, rxtap_d578uv.c), the microphone muted
+	bool air = mode == RADIO_MODE_DMR && air_tap_is_open();
+#else
+	bool air = false;
+#endif
+	if (air && !A_QA_ONLY) {
+		return false;	// the audio input pin isn't written for a WX4818N: no carrier without its audio
+	}
 #if CONFIG_DMR
 	burst_disarm();		// keyed again without tx_off(): no burst switches the PA of the new set-up
 #endif
@@ -2381,7 +2365,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 		// Cut in its silent lead, the beep never comes back to lift side A's level (beep_tone() returns early for
 		// a beep that isn't sounding): the receiver's audio after the transmission takes the level again
 		beep_quiet = false;
-		qa4818_tone_gen(&chip_if, false);
+		a_beep_cut();
 	}
 #if CONFIG_DTMF || CONFIG_APRS || CONFIG_AIR
 	d578uv_tone_stop();
@@ -2389,13 +2373,6 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	aux = AUX_NONE;
 	// The TX start's register 4, by band and level
 	aux_write(AUX_TRIM_TX, trim_tx(hz / 10u, power, cal_uhf[BLK_TRIM_TX], cal_vhf[BLK_TRIM_TX]));
-#if CONFIG_AIR
-	// P25 and NXDN: an air session's transmission goes out in FM, the soft modem's samples on PB9 into chip 0's audio
-	// input (air_line_in, rxtap_d578uv.c), the microphone muted
-	bool air = mode == RADIO_MODE_DMR && air_tap_is_open();
-#else
-	bool air = false;
-#endif
 	if (mode == RADIO_MODE_DMR && !air) {
 #if CONFIG_DMR
 		return dmr_tx(hz, dac);
@@ -2412,34 +2389,23 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	}
 	bool uhf = hz > UHF_FROM_HZ;
 	bool wide = bw == RADIO_BW_25K && !air;
-	qa4818_tone_t tone = t != NULL ? chip_tone(t->type) : QA4818_TONE_NONE;
-	bool dcs = tone == QA4818_TONE_DCS || tone == QA4818_TONE_DCS_INV;
-	uint8_t lvl_ctcss = cal_uhf[BLK_TONE_CTCSS], lvl_dcs = cal_uhf[BLK_TONE_DCS];
-
-	uint8_t drive = (uhf ? cal_uhf : cal_vhf)[BLK_DRIVE];
+	superhet_tx_t job = {
+		.hz = hz, .synth_hz = synth_hz(hz), .tone = t != NULL ? chip_tone(t->type) : SUPERHET_TONE_NONE,
+		.tone_value = t != NULL ? t->value : 0, .wide = wide, .drive = (uhf ? cal_uhf : cal_vhf)[BLK_DRIVE],
+		.cal_ctcss = cal_uhf[BLK_TONE_CTCSS], .cal_dcs = cal_uhf[BLK_TONE_DCS],
+		.mic_gain = QA4818_MIC_GAIN_DEFAULT, .mic_cal = cal_uhf[BLK_MIC],
+	};
 	tx_hz = hz;
 	tx_wide = wide;
-	tx_r40 = qa4818_drive_word(hz, wide, drive);
-	tx_level = dcs ? lvl_dcs : lvl_ctcss;
-	tx_dcs = dcs;
+	tx_r40 = qa4818_drive_word(hz, wide, job.drive);
+	tx_level = superhet_tx_level(&job);
+	tx_dcs = superhet_tone_dcs(job.tone);
 
 	transmitting = true;
 	mcu_pin_write(PIN_SPK_MUTE, true);	// the speaker is off while transmitting, as audio_route() keeps it
 	chips_off();
 	b_pause();
-	qa4818_tune(&chip_if, qa4818_tx_subband(hz), synth_hz(hz));
-	qa4818_path(&chip_if, true, false, wide, R49);
-	qa4818_fm_tx(&chip_if, hz);
-	qa4818_mic_level(&chip_if, QA4818_MIC_GAIN_DEFAULT, cal_uhf[BLK_MIC]);
-	qa4818_tone_gen(&chip_if, false);	// no burst left on from a previous key-up
-	qa4818_tx_tone(&chip_if, tone, t != NULL ? t->value : 0, lvl_ctcss, lvl_dcs);
-	qa4818_tx_drive(&chip_if, hz, wide, drive, tx_level);
-	qa4818_tx_on(&chip_if);
-#if D578UV_RF_WX
-	if (IS_WX(0)) {
-		wx_tx(hz, false, wide, (wx4818n_tone_t)tone, t != NULL ? t->value : 0, drive, tx_level);
-	}
-#endif
+	a_tx_run(&job);
 #if CONFIG_AIR
 	if (air) {
 		air_line_in();
@@ -2470,7 +2436,9 @@ static void mic_again(void)
 		d578uv_tone_stop();
 	}
 #endif
-	qa4818_tx_mic(&chip_if, tx_r40, tx_level, QA4818_MIC_GAIN_DEFAULT, cal_uhf[BLK_MIC]);
+	if (A_QA_ONLY) {	// aux is never set on a WX4818N (A_QA_ONLY)
+		qa4818_tx_mic(&chip_if, tx_r40, tx_level, QA4818_MIC_GAIN_DEFAULT, cal_uhf[BLK_MIC]);
+	}
 	chip0_gpio(GPIO_MIC_MUTE, 0);
 	aux = AUX_NONE;
 }
@@ -2492,6 +2460,9 @@ static bool tx_tone(uint16_t hz)
 			mic_again();
 		}
 		return true;
+	}
+	if (!A_QA_ONLY) {
+		return false;
 	}
 	if (aux != AUX_TONE) {
 		if (aux != AUX_NONE) {
@@ -2517,9 +2488,9 @@ static bool tx_tail(bool on)
 	}
 	if (on) {
 		chip0_gpio(GPIO_MIC_MUTE, GPIO_MIC_MUTE);
-		qa4818_tx_tone(&chip_if, QA4818_TONE_CTCSS, DCS_TURNOFF_DHZ, tx_level, tx_level);
+		a_tx_tone(SUPERHET_TONE_CTCSS, DCS_TURNOFF_DHZ, tx_level);
 	} else {
-		qa4818_tx_tone(&chip_if, QA4818_TONE_NONE, 0, 0, 0);
+		a_tx_tone(SUPERHET_TONE_NONE, 0, 0);
 	}
 	return true;
 }
@@ -2561,7 +2532,7 @@ bool d578uv_line_in(bool on)
 		}
 		return true;
 	}
-	if (!fm_keyed()) {
+	if (!fm_keyed() || !A_QA_ONLY) {
 		return false;
 	}
 	line_in();
@@ -2583,7 +2554,7 @@ static bool tx_dtmf(char digit)
 		return true;
 	}
 	uint16_t lo, hi;
-	if (!dtmf_pair(digit, &lo, &hi)) {
+	if (!A_QA_ONLY || !dtmf_pair(digit, &lo, &hi)) {
 		return false;
 	}
 	line_in();
@@ -2613,12 +2584,7 @@ static void tx_off(void)
 	}
 	sr_set(bt_cut ? SR_BOOT : 0, SR_RX_AUDIO);
 	bt_cut = false;
-	qa4818_tx_drive_off(&chip_if);
-#if D578UV_RF_WX
-	if (IS_WX(0)) {
-		wx4818n_tx_drive(&wx[0], 0, 0);
-	}
-#endif
+	a_tx_end();
 	chip0_gpio(GPIO_TX_UHF | GPIO_FAN | GPIO_MIC_MUTE, GPIO_MIC_MUTE | (fan_hot ? GPIO_FAN : 0));
 	chip1_gpio(GPIO_B_RX_TAP, GPIO_B_RX_TAP);
 	chips_off();
@@ -2682,7 +2648,7 @@ static void mic_poll(void)
 		mic_lvl = 0;
 		return;
 	}
-	uint16_t v = qa4818_voice(&chip_if);
+	uint16_t v = A_QA_ONLY ? qa4818_voice(&chip_if) : 0;	// no voice level known on a WX4818N: VOX never keys
 	mic_lvl = miclevel_log(v > MIC_AMP_MAX ? MIC_AMP_MAX : v, MIC_AMP_BITS);
 }
 #endif
@@ -2758,11 +2724,7 @@ static void status(radio_status_t *st)
 	}
 #endif
 	qa4818_status_t s;
-#if D578UV_RF_WX
 	chip_status(src_b ? 1 : 0, src_b ? &chip_b : &chip_if, &s);
-#else
-	qa4818_status(src_b ? &chip_b : &chip_if, &s);
-#endif
 	diag_rx = (uint32_t)s.rssi | (uint32_t)(s.noise & 0x7FFFu) << 16 | (s.signal ? 1u << 31 : 0u);
 	a_carrier(s.signal, s.rssi);
 	st->rssi_dbm = qa4818_rssi_dbm(s.rssi);
@@ -2777,7 +2739,7 @@ static void status(radio_status_t *st)
 		dmr_heard = d578uv_modem_synced();
 	}
 #endif
-	st->tone_ok = qa4818_tone_heard(chip_tone(rx_tone.type), s.tone_flags);
+	st->tone_ok = qa4818_tone_heard((qa4818_tone_t)chip_tone(rx_tone.type), s.tone_flags);
 }
 
 // Beeps (hal_radio_t.beep_tone): side A's chip plays the tone generator to its AF output, which the speaker takes
@@ -2831,24 +2793,15 @@ static void beep_tone(uint16_t hz, uint8_t level)
 	// The gate opens on silence: a running tone (or the receiver's audio) heard through a gate as it opened clicked, so
 	// the chip's AF output carries nothing for a silent lead and takes the tone only once the gate is open
 	if (chip && !beeping) {
-		qa4818_beep(&chip_if, hz, beep_gain, qa4818_af_rx(mode == RADIO_MODE_DMR, rx_hz));
-		if (hz != 0) {
-			qa4818_af_out(&chip_if, QA4818_AF_SILENT);
-		}
+		a_beep(hz, false);
 	}
 	if (hz != 0) {
 		beep_hz = hz;
 		audio_route();
 	}
 	if (chip && beeping) {
-		qa4818_beep(&chip_if, hz, beep_gain, qa4818_af_rx(mode == RADIO_MODE_DMR, rx_hz));
+		a_beep(hz, true);
 	}
-#if D578UV_RF_WX
-	// The WX4818N's tone generator has no level or silent output known: the tone at the gate's opening, off with it
-	if (chip && IS_WX(0) && (beeping || hz == 0)) {
-		wx4818n_beep(&wx[0], beeping ? hz : 0);
-	}
-#endif
 	if (beep_quiet && (beeping || hz == 0)) {
 		beep_quiet = false;
 		level_fade(level_a_want);	// up to the beep, or back to the receiver's audio after it
