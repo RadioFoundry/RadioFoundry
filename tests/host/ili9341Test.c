@@ -112,14 +112,10 @@ static void test_glass(void)
 	CHECK(g.width == 320 && g.height == 240 && g.x_off == 0 && g.y_off == 0);
 	g = ili9341_glass(ILI9341_VARIANT_REG);
 	CHECK(g.width == 220 && g.height == 176 && g.x_off == 10 && g.y_off == 0);
-	for (uint8_t v = 0; v < ILI9341_VARIANTS; v += 2) {
-		if (v == ILI9341_VARIANT_3) {
-			continue;
-		}
+	for (uint8_t v = ILI9341_VARIANT_0; v <= ILI9341_VARIANT_2; v += 2) {
 		g = ili9341_glass(v);
 		CHECK(g.width == 220 && g.height == 176 && g.x_off == 10 && g.y_off == 72);
 	}
-	CHECK(ili9341_glass(ILI9341_VARIANT_2).y_off == 72);
 	// Every glass fits the controller's 240 x 320 frame memory and the longest line
 	for (uint8_t v = 0; v < ILI9341_VARIANTS; v++) {
 		g = ili9341_glass(v);

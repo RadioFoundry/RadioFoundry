@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-88 display: 320x240 ILI9341-class TFT on the SoC's i8080 LCD controller, backlight PWM0 on PTA15. The
-// register-style panel (ID 0xC505) is 220x176: its glass sits at x 10 of the controller's 240-wide axis, y from 0
-//. Full resolution in 16 colors, as in hardware-dm32.md: the core's frame buffer
-// holds a palette index per pixel (37.5 KB) and each row goes out as RGB565.
+// GD-88 display: an ILI9341-class TFT on the SoC's i8080 LCD controller, backlight PWM0 on PTA15. Panel variant 3 is
+// 320x240; the others are 220x176, at the offsets ili9341_glass() gives. Full resolution in 16 colors, as in
+// hardware-dm32.md: the core's frame buffer holds a palette index per pixel (37.5 KB at 320x240) and each row goes out
+// as RGB565.
 //
 // Which controller is fitted: a panel that answers ID 0xC505 to command 0xD3 is the register-style one (type 1); else
 // the panel record in program flash at 0x031FD000 gives the type ("lcd" and 0..3), else type 3.
