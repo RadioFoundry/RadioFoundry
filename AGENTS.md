@@ -88,6 +88,9 @@ The source tree is in [README.md, Layout](README.md#layout). The layers and the 
   the radio, add one, opt-in as the README describes. Anything a HIL test needs to see goes in a debug link view key
   (`core/debuglink/debuglink_view*.c`). HIL skips use `rfoundry_hil.skip(kind, reason)`, a new feature gets an entry
   in `tests/hil/features.toml`, and its HIL tests a `@pytest.mark.feature("<id>")` marker.
+- Tests and tools never write a protocol command number. Import it by name: debug link commands from
+  `tools/rfoundry_debug.py`, MMDVM from `tools/bench/mmdvm_cmd.py`. A new command goes in the firmware header and in
+  that module. `tools/check_protocol_ids.py` (in ci.sh) checks both.
 - A behavior change updates its spec in `docs/spec/`. If users see it, it also updates `docs/user/`. Run
   `python3 tools/check_doc_links.py` after editing docs.
 - A UI change regenerates the gallery and commits only the PNGs it meant to change.

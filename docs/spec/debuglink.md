@@ -1193,8 +1193,10 @@ it; a test that resets, waits a moment and then starts its traffic is not affect
 ## 6. Adding a command
 
 Add the number to `debuglink_proto.h`, a handler in `core/debuglink/debuglink.c` (short, non-blocking, reply at most
-1024 bytes), a row here, and a method in `tools/rfoundry_debug.py`. New view keys need only the renderer and the table
-in 3.7.
+1024 bytes), a row here, and the number by the same name with a method in `tools/rfoundry_debug.py` (a `CMD_` name in
+`tools/rfoundry/rfoundry` if the installable tool sends it). Tests import the number by name, never write it:
+`tools/check_protocol_ids.py` checks that every copy matches the header. New view keys need only the renderer and the
+table in 3.7.
 
 ## 7. Over the air
 

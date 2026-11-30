@@ -38,8 +38,7 @@ import pytest
 
 from rfoundry_hil import skip
 
-GET_VERSION, GET_STATUS, SET_CONFIG, SET_FREQ = 0x00, 0x01, 0x02, 0x04
-SFR_DEBUG = 0xD5
+from mmdvm_cmd import GET_VERSION, GET_STATUS, SET_CONFIG, SET_FREQ, RFOUNDRY_SFR_DEBUG
 
 
 def config(simplex, cc=1):
@@ -79,9 +78,9 @@ def test_hotspot_sfr_mode(radio):
             assert len(st) == 121, f"SFR status bytes missing: {st.hex()}"
             assert st[7] == st[8] == 16, st.hex()
             assert st[5] & 0x80 == 0, "inbound busy on a quiet channel"
-            kind, f = link.request(SFR_DEBUG, bytes([0, 0]))
+            kind, f = link.request(RFOUNDRY_SFR_DEBUG, bytes([0, 0]))
             assert kind == "ack", f
-            kind, f = link.request(SFR_DEBUG, bytes([0]))
+            kind, f = link.request(RFOUNDRY_SFR_DEBUG, bytes([0]))
             assert kind == "nak" and f[4] == 4, f
         finally:
             link.s.close()

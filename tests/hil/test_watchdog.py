@@ -7,6 +7,7 @@ import time
 import pytest
 
 from rfoundry_hil import DebugLinkError, as_int, skip
+from rfoundry_debug import WATCHDOG, WDT_OP_TEST, WDT_TESTS
 
 
 def _view(radio):
@@ -45,7 +46,7 @@ def test_watchdog_running(radio):
 def test_watchdog_test_refused_without_token(radio):
     _view(radio)
     with pytest.raises(DebugLinkError) as e:
-        radio.link.request(0x1D, bytes([1, 1, 0, 0, 0, 0]))
+        radio.link.request(WATCHDOG, bytes([WDT_OP_TEST, WDT_TESTS["starve"], 0, 0, 0, 0]))
     assert e.value.status == 7     # refused: no starving the watchdog without the token
 
 

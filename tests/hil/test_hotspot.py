@@ -14,7 +14,7 @@ import pytest
 
 from rfoundry_hil import skip
 
-GET_VERSION, GET_STATUS = 0x00, 0x01
+from mmdvm_cmd import GET_VERSION, GET_STATUS, SET_CONFIG, SET_FREQ
 
 
 @pytest.mark.feature("hotspot")
@@ -97,8 +97,6 @@ def test_hotspot_version_status(radio):
     radio.wait_for(lambda x: x.get("hotspot") == "0", 5, what="radio core back from hotspot")
     time.sleep(0.5)
 
-
-SET_CONFIG, SET_FREQ = 0x02, 0x04
 
 
 def _set_freq(radio, hz, rf_level):

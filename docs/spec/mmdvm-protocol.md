@@ -561,6 +561,9 @@ can't trigger either: SFR turns on only when SET_CONFIG has the simplex flag **c
 (both non-zero), evaluated after each of those commands in either order (gotchas 8.12). A host with `Duplex=0`, and
 Pi-Star, never get there.
 
+Command numbers live in `core/hotspot/mmdvm.h`. Host tools and tests take them by name from
+`tools/bench/mmdvm_cmd.py`; `tools/check_protocol_ids.py` checks that the two agree.
+
 ### 6.1 Detecting them
 
 - The GET_VERSION description's ` SFR TS<in>>TS<out> <framing>` suffix (2.3.2) says the firmware has SFR and with

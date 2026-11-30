@@ -8,7 +8,7 @@ import time
 import pytest
 
 from rfoundry_hil import DebugLinkError, as_int, skip
-from rfoundry_debug import LINK_HOLD
+from rfoundry_debug import CRASH, CRASH_OP_TEST, CRASH_TESTS, LINK_HOLD
 
 CRASH_KIND_FAULT, CRASH_KIND_ASSERT, CRASH_KIND_HANG, CRASH_KIND_STALL, CRASH_KIND_LINK = 1, 4, 5, 6, 7
 STALL_MS = 60000        # WATCHDOG_STALL_MS (core/app/watchdog.h)
@@ -54,7 +54,7 @@ def test_crash_view(radio):
 def test_crash_test_refused_without_token(radio):
     _need(radio)
     with pytest.raises(DebugLinkError) as e:
-        radio.link.request(0x1B, bytes([1, 1, 0, 0, 0, 0]))
+        radio.link.request(CRASH, bytes([CRASH_OP_TEST, CRASH_TESTS["trap"], 0, 0, 0, 0]))
     assert e.value.status == 7     # refused: no crash without the token
 
 
