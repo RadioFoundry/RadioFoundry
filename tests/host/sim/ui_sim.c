@@ -1173,6 +1173,7 @@ static bool sim_any_contact(uint16_t index, contact_t *out)
 			return true;
 		}
 	}
+#if CONFIG_M17
 	if (sim_m17_ct && (index == SIM_M17_CT1 || index == SIM_M17_CT1 + 1u)) {
 		memset(out, 0, sizeof *out);
 		strcpy(out->name, index == SIM_M17_CT1 ? "Paddy" : "GB7 hotspot");
@@ -1184,6 +1185,7 @@ static bool sim_any_contact(uint16_t index, contact_t *out)
 		out->id_lo = (uint16_t)addr;
 		return true;
 	}
+#endif
 	if (full_contacts != 0) {
 		// "TG 100001" ... a talkgroup at each number, none at 3, 6, 9 ...; past the built-in ones
 		if (index <= N_CONTACTS || index > full_contacts || index % 3u == 0)
