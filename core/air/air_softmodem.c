@@ -333,7 +333,7 @@ static void adapt_reset(air_softmodem_adapt_t *a, bool tone)
 	a->dcs_w = 0;
 	a->dcs_off = 0;
 	memset(a->dcs_shape, 0, sizeof a->dcs_shape);
-	a->dcs_words = a->dcs_bad = 0;
+	a->dcs_words = a->dcs_bad = a->dcs_seen = 0;
 	a->dcs_lock = false;
 	adapt_view.dcs_code = 0;
 	adapt_view.dcs_amp = 0;
@@ -558,6 +558,7 @@ RFOUNDRY_HOT_CODE static void tone_symbol(air_softmodem_t *m, int32_t v, bool fr
 #define DCS_AVG_SHIFT	4		// each bin's average: x += (in - x) / 16 a visit (7.4 visits a word at 8 kHz)
 #define DCS_WORDS_MIN	4		// words averaged before the first read
 #define DCS_BAD_MAX	3
+#define DCS_AGREE	2		// words that read the same before a lock is reported and kept
 #define DCS_POS_WRAP	((uint32_t)AIR_ADAPT_DCS_BINS << 16)
 
 static bool golay_codeword(uint32_t w, uint32_t g)
@@ -676,17 +677,27 @@ __attribute__((noinline)) static void dcs_word(air_softmodem_adapt_t *a, bool si
 	}
 	// A lock is taken only under a signal the receiver is locked to: on noise alone, the average over a few words
 	// can pass for a codeword now and then (777 and 662 locked so for a moment on a radio, #999)
-	// A lock is taken only under a signal the receiver is locked to: on noise alone, the average over a few words
-	// can pass for a codeword now and then (777 and 662 locked so for a moment on a radio, #999)
+	// Chance makes a codeword of noise once in 1000 reads, some 50 of which are in every call: a lock takes a standard
+	// code's word, and until the same code is read again it isn't reported and ends at the first word that is neither
 	if (dcs_codeword(best_w) && (a->dcs_lock || sig)) {
-		a->dcs_bad = 0;
-		if (!a->dcs_lock) {
+		uint16_t code = a->dcs_lock && a->dcs_seen >= DCS_AGREE ? a->dcs_cand : dcs_code_of(best_w);
+
+		if (!a->dcs_lock && code != 0x7FFF) {
 			a->dcs_lock = true;
-			adapt_view.dcs_code = dcs_code_of(best_w);
-			adapt_view.dcs_locks++;
+			a->dcs_seen = 1;
+			a->dcs_cand = code;
+		} else if (a->dcs_lock && a->dcs_seen < DCS_AGREE) {
+			if (code != a->dcs_cand) {
+				a->dcs_lock = false;
+			} else if (++a->dcs_seen == DCS_AGREE) {
+				adapt_view.dcs_code = code;
+				adapt_view.dcs_locks++;
+			}
 		}
-		dcs_shape(a, best_w, best_off, mean);
-	} else if (a->dcs_lock && ++a->dcs_bad >= DCS_BAD_MAX) {
+		a->dcs_bad = 0;
+		if (a->dcs_lock)
+			dcs_shape(a, best_w, best_off, mean);
+	} else if (a->dcs_lock && (a->dcs_seen < DCS_AGREE || ++a->dcs_bad >= DCS_BAD_MAX)) {
 		a->dcs_lock = false;
 		adapt_view.dcs_code = 0;
 	}

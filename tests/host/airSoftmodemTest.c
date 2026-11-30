@@ -960,6 +960,22 @@ static void testAdapt(void)
 	run_adapt(&tone, true, &ns1);
 	air_softmodem_adapt_get(&v);
 	CHECK(v.tone_dhz == 1000 && v.tone_picks == 1, "the harmonic's half: %u after %u picks", v.tone_dhz, v.tone_picks);
+	// No DCS under the signal: one word in 1000 off noise is a codeword, and none of them is reported
+	{
+		air_profile_t dcs = c4fm_like(AIR_RX_DCS);
+		unsigned locks = 0;
+
+		for (unsigned i = 0; i < 60; i++) {
+			air_stream(&dcs, 0, 11000, 200, 480);
+			modulate(&dcs, 0);
+			sample_tap(8000, 17 + i, 3600, 2000, 300, 200);
+			run_adapt(&dcs, true, &ns1);
+			air_softmodem_adapt_get(&v);
+			locks += v.dcs_locks;
+		}
+		CHECK(locks == 0, "no DCS, 60 calls: %u locks", locks);
+	}
+
 	// No tone: none picked, however long (and the same data again and again, as silence repeats, picks none)
 	sample_tap(8000, 17, 3600, 2000, 300, 300);
 	e1 = run_adapt(&both, true, &ns1);

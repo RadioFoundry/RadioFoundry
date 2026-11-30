@@ -72,6 +72,8 @@ typedef struct {
 	int16_t dcs_shape[8];			// the waveform off a 1 bit, by the place in the bit (a 0 bit's is minus it)
 	uint8_t dcs_off;
 	uint8_t dcs_words, dcs_bad;
+	uint8_t dcs_seen;			// words of the lock that read dcs_cand
+	uint16_t dcs_cand;
 	bool dcs_lock;
 } air_softmodem_adapt_t;
 

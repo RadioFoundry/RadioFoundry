@@ -213,7 +213,7 @@ nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
 |---|---|
 | Average | The input samples averaged by their place in the 23-bit word (184 bins, 8 a bit; each bin x += (in - x) / 16 a visit). The word repeats every 171 ms; the 4FSK doesn't |
 | Read | Once a word, after four: the bins' mean off, each bit summed at the best of 8 offsets, the 23 bits tested as a cyclic Golay(23,12) codeword (either generator, any rotation, not all zeros or ones) |
-| Lock | A codeword locks, only while the receiver is locked to a signal (on noise alone a few words' average can pass for a codeword); three words that are not unlock. Forgotten with the tone after 2 s with no sync |
+| Lock | A standard code's codeword locks, only while the receiver is locked to a signal (on noise alone a few words' average can pass for a codeword); three words that are not unlock. The code is reported once it has been read twice; until then one word that isn't it ends the lock. Forgotten with the tone after 2 s with no sync |
 | Removal | While locked, the word read times one bit's shape (at each of the 8 places in a bit, the mean of the 23 bits' bins, each with its bit's sign), interpolated between bins, off each sample before the CTCSS notch |
 | Code | Read as a standard code (`tones_dcs`) from any rotation; an inverted code reads as its pair (023 inverted is 047) |
 
@@ -226,7 +226,7 @@ nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
 | 127.3 Hz tone, 0.4 of a level, noise (notch) | 0.62 % | 0.27 % |
 | DCS 023, half a level, noise (DCS remover) | 18.7 % | 7.0 % |
 
-Every standard tone is found as itself at 0.2 and at 0.4 of a level. A tone at 0.02 of a level on a clean signal is not picked. With only a CTCSS tone, no DCS code locks; with only a DCS code and no signal under it, none either.
+Every standard tone is found as itself at 0.2 and at 0.4 of a level. A tone at 0.02 of a level on a clean signal is not picked. With only a CTCSS tone, no DCS code is reported; with only a DCS code and no signal under it, none either.
 
 ## 7. The session
 
