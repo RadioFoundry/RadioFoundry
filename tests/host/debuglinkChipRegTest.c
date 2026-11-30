@@ -34,7 +34,7 @@ bool debuglink_transmitting(void)
 	return fake_tx;
 }
 
-void dlog(const char *fmt, ...)
+void (dlog)(const char *fmt, ...)
 {
 	(void)fmt;
 	logs++;

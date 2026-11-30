@@ -22,7 +22,7 @@ static int failures;
 static char trace[16384];
 static size_t trace_len;
 
-void dlog(const char *fmt, ...)
+void (dlog)(const char *fmt, ...)
 {
 	va_list ap;
 	va_start(ap, fmt);

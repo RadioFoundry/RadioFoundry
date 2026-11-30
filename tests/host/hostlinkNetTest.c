@@ -202,7 +202,7 @@ void dmrDataServiceUnlock(void) {}
 static int dlog_lines;
 static char dlog_last[96];
 #if CONFIG_DEBUGLINK
-void dlog(const char *fmt, ...)
+void (dlog)(const char *fmt, ...)
 {
 	va_list ap;
 

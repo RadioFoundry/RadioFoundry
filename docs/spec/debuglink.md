@@ -318,9 +318,24 @@ time-out, hotspot mode). The PTT slot is separate from KEY's, so KEY presses wor
 ### 3.6 GET_LOG
 
 Firmware code logs with `dlog(fmt, ...)` (`core/debuglink/dlog.h`: `%d %i %u %x %X %s %c`, width, `0` flag; no
-floats). Lines go into a 2 KB RAM ring as `<ms> text`; when it is full the oldest lines are dropped and counted.
-GET_LOG takes whole lines, oldest first (the read removes them), and reports the lines dropped since the last read
-and whether more remain. Built without the debug link, `dlog()` compiles to nothing.
+floats). The format must be a string literal. GET_LOG takes whole lines, oldest first (the read removes them), as
+`<ms> text`, a line's text at most 80 characters, and reports the lines dropped since the last read and whether more
+remain. Built without the debug link, `dlog()` compiles to nothing.
+
+A call stores a binary record in a 2 KB RAM ring; the line is formatted when it is read. When the ring is full the
+oldest records are dropped and counted.
+
+| Record field | Bytes |
+|---|---|
+| Length of the record | 1 |
+| ms clock | 4 |
+| Format address | 4 |
+| `%d %i %u %x %X %c` argument | 4 |
+| `%s` argument in the image's read-only data (or `NULL`) | 1 + 4: its address |
+| Any other `%s` argument (RAM, a stack, rewritable flash) | 1 + its length: copied at the call, at most 80 |
+
+A record is at most 128 bytes; past that a string is cut and later arguments are left out. A constant line takes less
+room than its text, a line that copies its whole text (`"%s"` of a RAM buffer) about the same.
 
 The DMR stack's lines (`core/dmr/call/dmr_call.c`): `crx @<slot> ...` the RX trace (on by default;
 `dmr_call_set_rx_trace`), and for each burst list sent without PTT `ctx <tag> n<bursts>` when it starts and

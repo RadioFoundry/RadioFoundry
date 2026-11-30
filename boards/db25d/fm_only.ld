@@ -37,7 +37,10 @@ SECTIONS
 
 	.rodata :
 	{
+		/* __rodata_start .. __rodata_end: strings dlog() keeps by address (core/debuglink/dlog.c) */
+		__rodata_start = .;
 		*(.rodata .rodata.* .srodata .srodata.*)
+		__rodata_end = .;
 		*(.eh_frame*)
 		. = ALIGN(4);
 	} >FLASH

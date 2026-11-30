@@ -498,7 +498,7 @@ void hal_delay_ms(uint32_t ms)
 	if (stall_escape && delays >= 5)
 		longjmp(stall_jmp, 1);
 }
-void dlog(const char *fmt, ...) { (void)fmt; }
+void (dlog)(const char *fmt, ...) { (void)fmt; }
 // The host build has no noreturn (CFLAGS): the fake comes back, so the service's path after it can be checked
 void crash_assert(unsigned line) { asserts++; assert_line = line; }
 

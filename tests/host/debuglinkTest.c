@@ -36,6 +36,14 @@ uint32_t hal_millis(void)
 	return fake_ms;
 }
 
+// dlog() keeps a constant string by address; here the test says which ones are
+static const char *const_str[2];
+bool dlog_str_is_const(const char *s);
+bool dlog_str_is_const(const char *s)
+{
+	return s != NULL && (s == const_str[0] || s == const_str[1]);
+}
+
 static uint8_t written[4096];
 static size_t written_len;
 static int writes;
@@ -253,7 +261,7 @@ static void test_parser(void)
 
 static void test_dlog(void)
 {
-	char buf[4096];
+	static char buf[8u * DLOG_RING_BYTES];	// the ring's lines are longer than its records
 	uint8_t more;
 	uint32_t dropped;
 	size_t n;
@@ -272,7 +280,7 @@ static void test_dlog(void)
 	}
 	n = dlog_read(buf, sizeof(buf), &more, &dropped);
 	buf[n] = '\0';
-	CHECK(dropped > 0 && n <= DLOG_RING_BYTES, "dlog overflow: dropped %u, read %zu", dropped, n);
+	CHECK(dropped > 0 && !more, "dlog overflow: dropped %u, read %zu", dropped, n);
 	CHECK(strstr(buf, "line 199 ") != NULL && strstr(buf, "line 000 ") == NULL, "newest kept, oldest dropped");
 	CHECK(buf[0] == '5' && buf[n - 1] == '\n', "whole lines");
 
@@ -292,6 +300,136 @@ static void test_dlog(void)
 	n = dlog_read(buf, sizeof(buf), &more, &dropped);
 	CHECK(n == 2 + DLOG_LINE_MAX + 1, "long line cut to DLOG_LINE_MAX: %zu", n);
 }
+
+// The line formatted at the call: what dlog_read gives for the same format and arguments
+static size_t eager_line(char *line, const char *fmt, ...)
+{
+	size_t n = dl_fmt(line, 12, "%u ", (unsigned)fake_ms);
+	va_list ap;
+
+	va_start(ap, fmt);
+	n += dl_vfmt(line + n, DLOG_LINE_MAX + 1u, fmt, ap);
+	va_end(ap);
+	for (size_t i = 0; i < n; i++) {
+		if (line[i] == '\n' || line[i] == '\r') {
+			line[i] = ' ';
+		}
+	}
+	line[n++] = '\n';
+	return n;
+}
+
+static void read_is(const char *want, size_t len, int at)
+{
+	char got[256];
+	uint8_t more;
+	uint32_t dropped;
+	size_t n = dlog_read(got, sizeof(got), &more, &dropped);
+
+	CHECK(n == len && memcmp(got, want, len) == 0 && !more && dropped == 0, "line %d: got '%.*s', want '%.*s'", at,
+	      (int)n, got, (int)len, want);
+}
+
+#define SAME(...)                                                                                                  \
+	do {                                                                                                       \
+		char want[DLOG_LINE_MAX + 14];                                                                     \
+		size_t len = eager_line(want, __VA_ARGS__);                                                        \
+		dlog(__VA_ARGS__);                                                                                 \
+		read_is(want, len, __LINE__);                                                                      \
+	} while (0)
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat"	// unknown conversions, a lone '%' and a NULL string on purpose
+#pragma GCC diagnostic ignored "-Wformat-extra-args"
+static void test_dlog_text(void)
+{
+	char long_s[200], ram[16], hex[49];
+	const char *volatile null_s = NULL;
+	char buf[256];
+	uint8_t more;
+	uint32_t dropped;
+	size_t n;
+
+	memset(long_s, 'y', sizeof(long_s) - 1);
+	long_s[sizeof(long_s) - 1] = '\0';
+	memset(hex, 'a', sizeof(hex) - 1);
+	hex[sizeof(hex) - 1] = '\0';
+	fake_ms = 4294967295u;
+
+	SAME("plain");
+	SAME("%d %i %d %d", 0, -1, INT32_MAX, INT32_MIN);
+	SAME("%u %x %X", 4294967295u, 0xdeadbeefu, 0xdeadbeefu);
+	SAME("%5d|%05d|%-5d|%20u|%99u", -42, -42, 7, 1u, 2u);
+	SAME("%02x%02x%02X 0x%08x", 1u, 0xabu, 0xcdu, 0x1234u);
+	SAME("%lu %ld 0x%08lX %lx", 123456UL, -5L, 0xffffffffUL, 0x80000000UL);
+	SAME("%c%c%c|%3c|", 'a', '\n', 0, 'z');
+	SAME("100%% %q %5q %d", 3);
+	SAME("lone %");
+	SAME("lone %05");
+	SAME("%s|%8s|%2s|%s", "abc", "ab", "abcdef", "");
+	SAME("null %s %8s", null_s, null_s);
+	SAME("two\nlines\r%s", "and\nmore");
+	SAME("%s", long_s);
+	SAME("%s %d after a cut", long_s, 5);
+	SAME("%s%s%s", long_s, long_s, long_s);
+	SAME("%u %u %u %u %u %u %u %u %u %u %u %u %u %u", 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u, 13u,
+	     4000000000u);
+	// The firmware's own formats with the most arguments
+	SAME("sct %02x %02x %u+%u %s", 0x41u, 2u, 48u, 24u, hex);
+	SAME("si%u f%02x 51=%02x 42=%02x dt%lu lc %02x%02x%02x %02x%02x%02x %02x%02x%02x", 3u, 1u, 2u, 3u, 100000UL, 4u,
+	     5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u);
+	SAME("tl%03u %c%u f%02x 42=%02x 51=%02x 52=%02x dt%lu", 7u, 'T', 1u, 2u, 3u, 4u, 5u, 6UL);
+	SAME("input: PTT down (%s, keys 0x%08x%s)", "host", 0x20u, ", blocked");
+	SAME("debuglink: watchdog load 0x%x 0x%x 0x%x in %u ms", 1u, 2u, 3u, 200u);
+	SAME("net: to air %s, %u octets to %s%u", "sent", 512u, "TG ", 16777215u);
+
+	// Constant strings give the same text
+	const_str[0] = "free";
+	const_str[1] = long_s;
+	SAME("i2s: ck %s, ws %10s|", const_str[0], const_str[0]);
+	SAME("%s %d", const_str[1], 1);
+
+	// A RAM string is copied at the call; a constant one is kept by address and read later
+	strcpy(ram, "before");
+	fake_ms = 7;
+	dlog("ram %s", ram);
+	const_str[0] = ram;
+	dlog("const %s", ram);
+	strcpy(ram, "after");
+	n = dlog_read(buf, sizeof(buf), &more, &dropped);
+	buf[n] = '\0';
+	CHECK(strcmp(buf, "7 ram before\n7 const after\n") == 0, "copied / kept: '%s'", buf);
+	const_str[0] = const_str[1] = NULL;
+
+	// Literal output, independent of the formatter
+	fake_ms = 12;
+	dlog("%05d 0x%08lX %c %4s|", -3, 0xBEEFUL, '!', "ab");
+	n = dlog_read(buf, sizeof(buf), &more, &dropped);
+	buf[n] = '\0';
+	CHECK(strcmp(buf, "12 -0003 0x0000BEEF !   ab|\n") == 0, "literal: '%s'", buf);
+
+	// Records of mixed sizes wrapping the ring: every line read is whole, in order, and the rest are counted
+	static char all[3 * DLOG_RING_BYTES * 4];
+	size_t total = 0;
+	unsigned lines = 0, lost = 0;
+	for (unsigned i = 0; i < 700; i++) {
+		dlog("w%u %s", i, long_s + sizeof(long_s) - 1 - i % 80);
+	}
+	do {
+		n = dlog_read(all + total, 100, &more, &dropped);
+		total += n;
+		lost += dropped;
+	} while (more && n != 0 && total + 100 < sizeof(all));
+	all[total] = '\0';
+	unsigned next = lost;
+	for (char *line = strtok(all, "\n"); line != NULL; line = strtok(NULL, "\n"), lines++, next++) {
+		char want[DLOG_LINE_MAX + 14];
+		size_t len = eager_line(want, "w%u %s", next, long_s + sizeof(long_s) - 1 - next % 80);
+		CHECK(strlen(line) == len - 1 && memcmp(line, want, len - 1) == 0, "wrap: '%s'", line);
+	}
+	CHECK(!more && lines + lost == 700 && next == 700, "wrap: %u lines, %u lost", lines, lost);
+}
+#pragma GCC diagnostic pop
 
 static uint32_t get32le(const uint8_t *p)
 {
@@ -499,6 +637,7 @@ int main(void)
 	test_crc();
 	test_parser();
 	test_dlog();
+	test_dlog_text();
 	test_chip();
 	test_shot();
 	printf("# debuglinkTest: %d checks, %d failures\n", checks, failures);

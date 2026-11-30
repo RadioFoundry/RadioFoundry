@@ -30,7 +30,8 @@ SECTIONS
 		_etext = .;
 	} >FLASH
 
-	.rodata : { . = ALIGN(4); *(.rodata) *(.rodata*) . = ALIGN(4); } >FLASH
+	/* __rodata_start .. __rodata_end: strings dlog() keeps by address (core/debuglink/dlog.c) */
+	.rodata : { . = ALIGN(4); __rodata_start = .; *(.rodata) *(.rodata*) __rodata_end = .; . = ALIGN(4); } >FLASH
 
 	.ARM.extab : { *(.ARM.extab* .gnu.linkonce.armextab.*) } >FLASH
 	.ARM : { __exidx_start = .; *(.ARM.exidx*) __exidx_end = .; } >FLASH

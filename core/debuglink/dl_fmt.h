@@ -15,6 +15,24 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// One conversion of the subset, read the same way by the formatter and by dlog()'s capture
+typedef struct {
+	char conv;	// the conversion character; '\0': the format ended inside it
+	char pad;
+	uint8_t width;
+	bool is_long;
+} dl_spec_t;
+// Read the conversion after a '%' (f points past it); returns where its conversion character is
+const char *dl_spec_parse(const char *f, dl_spec_t *s);
+// Take the argument of a d i u x X c conversion from a call's list, as the 32-bit word it prints
+uint32_t dl_va_word(va_list *ap, const dl_spec_t *s);
+
+// Stored arguments (dlog()'s records), in format order and unaligned: a d i u x X c word is 4 bytes; a string is a
+// length byte and that many characters (no NUL), or DL_ARG_STR_PTR and the pointer itself
+#define DL_ARG_STR_PTR	0xFFu
+// As dl_vfmt, with the arguments stored that way in len bytes. Arguments past len print as 0 or nothing
+size_t dl_fmt_stored(char *buf, size_t cap, const char *fmt, const uint8_t *args, size_t len);
+
 // Format into buf (cap bytes, always NUL terminated when cap > 0). Returns the characters written (no NUL),
 // truncated to cap - 1
 size_t dl_vfmt(char *buf, size_t cap, const char *fmt, va_list ap);

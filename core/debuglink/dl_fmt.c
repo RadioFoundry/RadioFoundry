@@ -41,7 +41,87 @@ static void put_num(out_t *o, uint32_t v, bool neg, unsigned base, bool upper, c
 	}
 }
 
-size_t dl_vfmt(char *buf, size_t cap, const char *fmt, va_list ap)
+const char *dl_spec_parse(const char *f, dl_spec_t *s)
+{
+	int width = 0;
+
+	s->pad = ' ';
+	s->is_long = false;
+	if (*f == '0') {
+		s->pad = '0';
+		f++;
+	}
+	while (*f >= '0' && *f <= '9') {
+		width = width * 10 + (*f - '0');
+		f++;
+	}
+	s->width = (uint8_t)(width > 20 ? 20 : width);
+	while (*f == 'l') {
+		s->is_long = true;
+		f++;
+	}
+	s->conv = *f;
+	return f;
+}
+
+uint32_t dl_va_word(va_list *ap, const dl_spec_t *s)
+{
+	switch (s->conv) {
+	case 'd':
+	case 'i':
+		return (uint32_t)(s->is_long ? va_arg(*ap, long) : va_arg(*ap, int));
+	case 'c':
+		return (uint32_t)va_arg(*ap, int);
+	default:
+		return s->is_long ? (uint32_t)va_arg(*ap, unsigned long) : va_arg(*ap, unsigned int);
+	}
+}
+
+// Where the formatter takes its arguments: a call's list, or the stored bytes
+typedef struct {
+	va_list *ap;		// NULL: the stored bytes
+	const uint8_t *p, *end;
+} args_t;
+
+static uint32_t arg_word(args_t *a, const dl_spec_t *s)
+{
+	uint32_t v = 0;
+
+	if (a->ap != NULL) {
+		return dl_va_word(a->ap, s);
+	}
+	if ((size_t)(a->end - a->p) >= sizeof(v)) {
+		memcpy(&v, a->p, sizeof(v));
+		a->p += sizeof(v);
+	}
+	return v;
+}
+
+// *max: the most characters to read (a stored copy has no NUL)
+static const char *arg_str(args_t *a, size_t *max)
+{
+	const char *s;
+
+	*max = SIZE_MAX;
+	if (a->ap != NULL) {
+		return va_arg(*a->ap, const char *);
+	}
+	if (a->p >= a->end) {
+		return "";
+	}
+	uint8_t n = *a->p++;
+	if (n == DL_ARG_STR_PTR) {
+		memcpy(&s, a->p, sizeof(s));
+		a->p += sizeof(s);
+		return s;
+	}
+	s = (const char *)a->p;
+	a->p += n;
+	*max = n;
+	return s;
+}
+
+static size_t format(char *buf, size_t cap, const char *fmt, args_t *a)
 {
 	if (cap == 0) {
 		return 0;
@@ -53,59 +133,41 @@ size_t dl_vfmt(char *buf, size_t cap, const char *fmt, va_list ap)
 			put_c(&o, *f);
 			continue;
 		}
-		f++;
-		char pad = ' ';
-		int width = 0;
-		bool is_long = false;
+		dl_spec_t sp;
+		f = dl_spec_parse(f + 1, &sp);
 
-		if (*f == '0') {
-			pad = '0';
-			f++;
-		}
-		while (*f >= '0' && *f <= '9') {
-			width = width * 10 + (*f - '0');
-			f++;
-		}
-		if (width > 20) {
-			width = 20;
-		}
-		while (*f == 'l') {
-			is_long = true;
-			f++;
-		}
-		switch (*f) {
+		switch (sp.conv) {
 		case 'd':
 		case 'i': {
-			long v = is_long ? va_arg(ap, long) : va_arg(ap, int);
+			int32_t v = (int32_t)arg_word(a, &sp);
 			bool neg = v < 0;
 			uint32_t u = neg ? (uint32_t)(-(v + 1)) + 1u : (uint32_t)v;
-			put_num(&o, u, neg, 10, false, pad, width);
+			put_num(&o, u, neg, 10, false, sp.pad, sp.width);
 			break;
 		}
 		case 'u':
 		case 'x':
-		case 'X': {
-			uint32_t v = is_long ? (uint32_t)va_arg(ap, unsigned long) : va_arg(ap, unsigned int);
-			put_num(&o, v, false, *f == 'u' ? 10u : 16u, *f == 'X', pad, width);
+		case 'X':
+			put_num(&o, arg_word(a, &sp), false, sp.conv == 'u' ? 10u : 16u, sp.conv == 'X', sp.pad,
+				sp.width);
 			break;
-		}
 		case 'c':
-			put_c(&o, (char)va_arg(ap, int));
+			put_c(&o, (char)arg_word(a, &sp));
 			break;
 		case 's': {
-			const char *s = va_arg(ap, const char *);
+			size_t max, n = 0;
+			const char *s = arg_str(a, &max);
 			if (s == NULL) {
 				s = "(null)";
 			}
-			int n = 0;
-			for (const char *q = s; *q != '\0'; q++) {
+			while (n < max && s[n] != '\0') {
 				n++;
 			}
-			for (; width > n; width--) {
+			for (size_t w = sp.width; w > n; w--) {
 				put_c(&o, ' ');
 			}
-			while (*s != '\0') {
-				put_c(&o, *s++);
+			for (size_t i = 0; i < n; i++) {
+				put_c(&o, s[i]);
 			}
 			break;
 		}
@@ -117,12 +179,28 @@ size_t dl_vfmt(char *buf, size_t cap, const char *fmt, va_list ap)
 			break;
 		default:	// unknown conversion: shown as is
 			put_c(&o, '%');
-			put_c(&o, *f);
+			put_c(&o, sp.conv);
 			break;
 		}
 	}
 	*o.p = '\0';
 	return (size_t)(o.p - buf);
+}
+
+size_t dl_vfmt(char *buf, size_t cap, const char *fmt, va_list ap)
+{
+	va_list copy;	// a va_list parameter's address isn't a va_list * everywhere
+	va_copy(copy, ap);
+	args_t a = { &copy, NULL, NULL };
+	size_t n = format(buf, cap, fmt, &a);
+	va_end(copy);
+	return n;
+}
+
+size_t dl_fmt_stored(char *buf, size_t cap, const char *fmt, const uint8_t *args, size_t len)
+{
+	args_t a = { NULL, args, args + len };
+	return format(buf, cap, fmt, &a);
 }
 
 size_t dl_fmt(char *buf, size_t cap, const char *fmt, ...)

@@ -40,7 +40,7 @@ radio_state_t radio_get_state(void)
 	return (radio_state_t)fake_state;
 }
 
-void dlog(const char *fmt, ...)
+void (dlog)(const char *fmt, ...)
 {
 	(void)fmt;
 }
