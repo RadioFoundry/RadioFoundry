@@ -87,7 +87,7 @@
 #define GD88_FM_DAC		2u
 #endif
 #ifndef GD88_FM_TOP_DB
-#define GD88_FM_TOP_DB		(-1)
+#define GD88_FM_TOP_DB		0
 #endif
 #define TX_RX_OFF_US		50u		// RX paths off, then this long before the transmitter is tuned
 #define TX_SETTLE_MS		3u		// the chip's VCO calibration, before the PA is selected
