@@ -343,6 +343,11 @@ static uint8_t rq[REV_QUEUE][3];	// kind, ts, the transmission (r_gen) it belong
 // Counts the transmissions begun here. The modem ends an aborted one later, at its next tick, so its TX_DONE or
 // TX_REJECTED can still be queued when the next BEGIN arrives: the tag tells it from the new transmission's end
 static uint8_t r_gen;
+// A BEGIN refused here (the link task), sent from rx2_dmr_recv_poll: the queue has one producer, the modem's event
+// task, so the link task never pushes into it
+static bool r_reject;
+static int8_t r_reject_ts;
+static uint8_t r_reject_gen;
 static uint8_t r_last_state;
 static uint32_t r_beat_ms;
 
@@ -397,6 +402,7 @@ void rx2_dmr_recv_init(const rx2_dmr_recv_cfg_t *cfg)
 	r_last_state = 0;
 	r_beat_ms = 0;
 	r_gen = 0;
+	r_reject = false;
 }
 
 void rx2_dmr_recv(const uint8_t *p, uint8_t len)
@@ -454,7 +460,9 @@ void rx2_dmr_recv(const uint8_t *p, uint8_t len)
 		if (!rs.split || !rs.armed ||
 		    !rcfg.modem->tx_begin((dmr_timing_t)p[1], (int8_t)p[2], (dmr_access_t)p[3])) {
 			rs.refused++;
-			rpush(DMR_EV_TX_REJECTED, (int8_t)p[2]);
+			r_reject = true;
+			r_reject_ts = (int8_t)p[2];
+			r_reject_gen = r_gen;
 			break;
 		}
 		rs.tx = true;
@@ -532,6 +540,13 @@ void rx2_dmr_recv_poll(uint32_t now_ms)
 		}
 		rsend(kind, ts);
 		r_beat_ms = now_ms;
+	}
+	if (r_reject) {
+		r_reject = false;
+		if (r_reject_gen == r_gen) {	// else a later BEGIN replaced it
+			rsend(DMR_EV_TX_REJECTED, (uint8_t)r_reject_ts);
+			r_beat_ms = now_ms;
+		}
 	}
 	if (rs.split || r_last_state != 0) {
 		if (rstate() != r_last_state || (int32_t)(now_ms - r_beat_ms) >= (int32_t)RX2_DMR_BEAT_MS) {
