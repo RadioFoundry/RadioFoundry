@@ -585,6 +585,51 @@ static void test_silent_call_split(void)
 	sim.no_fill = false;
 }
 
+// A split given up while on (the other SoC never ready): the repeat goes out on this modem again, so its own burst
+// reported back as heard is an echo once more and is dropped, not repeated (review of the second-transmitter split)
+static void test_split_lost_echo(void)
+{
+	hotspot_sfr_view_t v;
+
+	reset_world();
+	sim.split_offer = true;
+	host(MMDVM_GET_VERSION, NULL, 0);
+	configure(false, 1);
+	set_freq(438500000, 438500000);
+	slots(2);
+	CHECK(sim.split);
+	sim.split_lost = true;
+	rx_voice(0, 0x80, NULL, 1);
+	rx_then_wait();
+	for (uint8_t i = 1; i < 6; i++) {
+		rx_voice(i, (uint8_t)(0x80 + i), LC1, 1);
+		rx_then_wait();
+	}
+	unsigned last_voice = sim.air_count;
+	for (unsigned i = 0; i < sim.air_count; i++) {
+		if (sim.air[i].kind == DMR_BURST_VOICE) {
+			last_voice = i;
+		}
+	}
+	CHECK(last_voice < sim.air_count);
+	dmr_burst_t b;
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_VOICE;
+	b.voice_index = sim.air[last_voice].voice_index;
+	b.cc = 1;
+	b.len = DMR_VOICE_BYTES;
+	memcpy(b.payload, sim.air[last_voice].payload, DMR_VOICE_BYTES);
+	hotspot_sfr_get_view(&v);
+	uint32_t echo0 = v.stats.rx_echo;
+	sim_rx(&b);
+	slot();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_echo == echo0 + 1);
+	CHECK(!v.stats.tx_split);	// the view no longer shows the split
+	sim.split_offer = false;
+	sim.split_lost = false;
+}
+
 static void test_echo_and_late_entry(void)
 {
 	hotspot_sfr_view_t v;
@@ -784,6 +829,7 @@ int main(void)
 	test_rf_priority();
 	test_silent_call();
 	test_silent_call_split();
+	test_split_lost_echo();
 	test_rx_fec();
 	test_echo_and_late_entry();
 	test_vendor();

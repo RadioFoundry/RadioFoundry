@@ -254,6 +254,37 @@ static void test_repeat(void)
 	CHECK(mod->tx_begin(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE) && fa.begins == 1);
 }
 
+// A transmission aborted and a new one begun while bursts of the old one are still on the link, and the modem's end of
+// the aborted one still queued on B: the new one keeps its queue space and isn't ended by the old one's TX_DONE
+static void test_abort_then_begin(void)
+{
+	const hal_dmr_modem_t *mod = setup(RX2_HELLO_DMR_TX);
+	CHECK(mod->tx_split(true) && rx2_dmr_main_arm(461462500u, 1));
+	run(30);
+	CHECK(mod->tx_begin(DMR_TIMING_ALIGNED, 2, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t v = voice(1);
+	CHECK(mod->tx_queue(&v) && mod->tx_queue(&v));
+	run(20);
+	CHECK(mod->tx_queue(&v) && mod->tx_queue(&v));	// still on the link at the abort
+	mod->tx_abort();
+	CHECK(mod->tx_begin(DMR_TIMING_ALIGNED, 2, DMR_ACCESS_IMPOLITE));
+	dmr_event_t e = { .kind = DMR_EV_TX_DONE, .ts = 2 };
+	rx2_dmr_recv_event(&e);	// the modem ends the aborted transmission at its tick, before B reads the new BEGIN
+	run(30);
+	CHECK(fb.begins == 2 && rx2_dmr_recv_state()->tx);
+	CHECK(ev_done == 0 && mod->is_transmitting());
+	CHECK(mod->tx_queue_space() == 4);
+	CHECK(mod->tx_queue(&v));
+	run(20);
+	CHECK(fb.queued == 5);
+	e.kind = DMR_EV_TX_DONE;
+	mod->tx_end();
+	run(20);
+	rx2_dmr_recv_event(&e);	// the new transmission's own end
+	run(20);
+	CHECK(ev_done == 1 && !mod->is_transmitting());
+}
+
 // B goes quiet mid-transmission: the core gets an end instead of waiting for ever
 static void test_quiet(void)
 {
@@ -390,6 +421,7 @@ int main(void)
 	test_listen();
 	test_repeat();
 	test_quiet();
+	test_abort_then_begin();
 	test_not_offered();
 	test_never_ready();
 	test_arm_refused();

@@ -114,6 +114,13 @@ static bool tx_listen_split(void)
 	return sim.tx_active;
 }
 
+// A split the sim gives up (sim.split_lost): the repeat goes out here again
+static void tx_split_stats(dmr_split_stats_t *s)
+{
+	s->on = sim.split && !sim.split_lost;
+	s->remote = s->on;
+}
+
 static bool tx_split(bool on)
 {
 	if (on) {
@@ -134,7 +141,7 @@ const hal_dmr_modem_t sim_modem = {
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
 	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
-	.tx_split = tx_split,
+	.tx_split = tx_split, .tx_split_stats = tx_split_stats,
 };
 
 // The same, its split listening with gaps (tx_listen_gaps)

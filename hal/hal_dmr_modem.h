@@ -151,6 +151,7 @@ enum { DMR_BS_CACH_NONE, DMR_BS_CACH_OURS, DMR_BS_CACH_CHIP, DMR_BS_CACH_UNKNOWN
 
 // The second transmitter's state (tx_split_stats), for the debug view
 typedef struct {
+	bool on;		// the split is on: tx_split(true) and neither turned off nor given up (fallbacks) since
 	bool ready;		// the other transmitter is armed and in the role: a transmission begun now goes out there
 	bool remote;		// the transmission begun last went out there
 	uint32_t events;	// its events heard back

@@ -44,6 +44,7 @@ typedef struct {
 	unsigned tx_ends, tx_aborts, underflows;
 	bool split_offer;		// tx_split(true) answers true (a second transmitter)
 	bool split;			// on and not off since
+	bool split_lost;		// the split given up while on (tx_split_stats.on false): the repeat goes out here
 	unsigned split_ons, split_offs;	// tx_split calls
 	unsigned configures;	// configure calls (each restarts a real modem's receiver)
 	unsigned rx_restarts;	// rx_restart calls: the receiver drops its slot timing and searches again

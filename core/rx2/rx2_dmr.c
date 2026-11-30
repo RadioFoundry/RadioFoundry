@@ -65,6 +65,7 @@ static bool m_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 
 static void m_tx_split_stats(dmr_split_stats_t *s)
 {
+	s->on = ms.split;
 	s->ready = ms.ready;
 	s->remote = ms.remote;
 	s->events = ms.events;
@@ -158,6 +159,11 @@ static uint8_t m_tx_queue_space(void)
 {
 	if (!ms.remote) {
 		return mcfg.local->tx_queue_space();
+	}
+	// The receiver counts bursts of an earlier, aborted transmission still on the link when tx_begin reset the count:
+	// its report then runs ahead of what was sent since, and none of the new ones is on the link yet
+	if ((int8_t)(ms.sent - ms.taken) < 0) {
+		ms.sent = ms.taken;
 	}
 	uint8_t on_link = (uint8_t)(ms.sent - ms.taken);
 	return ms.space > on_link ? (uint8_t)(ms.space - on_link) : 0u;
@@ -333,7 +339,10 @@ const rx2_dmr_main_state_t *rx2_dmr_main_state(void)
 static rx2_dmr_recv_cfg_t rcfg;
 static rx2_dmr_recv_state_t rs;
 static volatile uint8_t rq_head, rq_tail;
-static uint8_t rq[REV_QUEUE][2];	// kind, ts
+static uint8_t rq[REV_QUEUE][3];	// kind, ts, the transmission (r_gen) it belongs to
+// Counts the transmissions begun here. The modem ends an aborted one later, at its next tick, so its TX_DONE or
+// TX_REJECTED can still be queued when the next BEGIN arrives: the tag tells it from the new transmission's end
+static uint8_t r_gen;
 static uint8_t r_last_state;
 static uint32_t r_beat_ms;
 
@@ -351,6 +360,7 @@ static void rpush(uint8_t kind, int8_t ts)
 	}
 	rq[rq_head][0] = kind;
 	rq[rq_head][1] = (uint8_t)ts;
+	rq[rq_head][2] = r_gen;
 	rq_head = next;
 }
 
@@ -386,6 +396,7 @@ void rx2_dmr_recv_init(const rx2_dmr_recv_cfg_t *cfg)
 	rq_head = rq_tail = 0;
 	r_last_state = 0;
 	r_beat_ms = 0;
+	r_gen = 0;
 }
 
 void rx2_dmr_recv(const uint8_t *p, uint8_t len)
@@ -439,6 +450,7 @@ void rx2_dmr_recv(const uint8_t *p, uint8_t len)
 			rcfg.modem->tx_abort();	// a new transmission: the main side has given up on the last one
 			rs.tx = false;
 		}
+		r_gen++;	// what the modem reports from here on is this transmission's
 		if (!rs.split || !rs.armed ||
 		    !rcfg.modem->tx_begin((dmr_timing_t)p[1], (int8_t)p[2], (dmr_access_t)p[3])) {
 			rs.refused++;
@@ -510,9 +522,12 @@ void rx2_dmr_recv_event(const dmr_event_t *ev)
 void rx2_dmr_recv_poll(uint32_t now_ms)
 {
 	while (rq_tail != rq_head) {
-		uint8_t kind = rq[rq_tail][0], ts = rq[rq_tail][1];
+		uint8_t kind = rq[rq_tail][0], ts = rq[rq_tail][1], gen = rq[rq_tail][2];
 		rq_tail = (uint8_t)((rq_tail + 1u) % REV_QUEUE);
 		if (kind == DMR_EV_TX_DONE || kind == DMR_EV_TX_REJECTED) {
+			if (gen != r_gen) {
+				continue;	// an aborted transmission's end: the main side ended it already
+			}
 			rs.tx = false;
 		}
 		rsend(kind, ts);
