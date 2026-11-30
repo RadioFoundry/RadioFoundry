@@ -157,6 +157,8 @@ static void v_start(const nxdn_call_t *c, void *ctx)
 	(void)ctx;
 	if (radio_nxdn_modem_voice()) {
 		modem_playing = board.dmr->play_begin();
+		if (!modem_playing)
+			stats.modem_refused++;
 		return;
 	}
 	s->begin(NULL, s->ctx);
@@ -168,8 +170,10 @@ static void v_voice(const uint8_t ehr[NXDN_EHR_BYTES], void *ctx)
 
 	(void)ctx;
 	if (radio_nxdn_modem_voice()) {
-		if (modem_playing)
+		if (modem_playing) {
 			board.dmr->play_frame(ehr);
+			stats.modem_frames++;
+		}
 		return;
 	}
 	s->frame(ehr, s->ctx);

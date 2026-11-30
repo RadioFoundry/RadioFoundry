@@ -8962,13 +8962,15 @@ static void test_nxdn_rx(void)
 // begun and ended with the call, and the board's speaker path is open while the call plays
 static hal_dmr_modem_t mv_modem;
 static int mv_begins, mv_ends, mv_frames;
-static bool mv_begin(void) { mv_begins++; return true; }
+static bool mv_refuse;
+static bool mv_begin(void) { mv_begins++; return !mv_refuse; }
 static void mv_frame(const uint8_t ambe72[9]) { (void)ambe72; mv_frames++; }
 static void mv_end(void) { mv_ends++; }
 
 static void test_modem_voice_nxdn(void)
 {
 	const radio_nxdn_view_t *v = &sm.view.nxdn;
+	radio_nxdn_stats_t st;
 
 	mv_modem = sim_modem;
 	mv_modem.play_begin = mv_begin;
@@ -8994,6 +8996,22 @@ static void test_modem_voice_nxdn(void)
 	for (int i = 0; i < 100 && (sm.view.state != RS_IDLE || (v->flags & RADIO_NXDN_RX)); i++)
 		run(5);
 	CHECK(sm.view.state == RS_IDLE && !hw.audio && mv_begins == 1 && mv_ends == 1);
+	// The debug link counts the frames handed to the modem (the voice path's counters never see them)
+	radio_nxdn_stats(&st);
+	CHECK(st.modem_frames == (uint32_t)mv_frames && st.modem_refused == 0);
+
+	// A modem that won't give its vocoder: the call is counted as refused, no frame goes to it
+	mv_refuse = true;
+	mv_frames = 0;
+	nfar_begin(true, 1, 2001, false, 20);
+	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+	run(1000);
+	nxdn_engine_tx_stop(&nfar);
+	for (int i = 0; i < 100 && (sm.view.state != RS_IDLE || (v->flags & RADIO_NXDN_RX)); i++)
+		run(5);
+	radio_nxdn_stats(&st);
+	CHECK(mv_begins == 2 && mv_frames == 0 && st.modem_refused == 1 && mv_ends == 1);
+	mv_refuse = false;
 	board.dmr = &sim_modem;
 	CHECK(!radio_nxdn_modem_voice());	// no play hooks: the DMR side's voice path, as before
 }

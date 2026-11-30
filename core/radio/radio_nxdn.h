@@ -60,6 +60,9 @@ typedef struct {
 	uint32_t frames, lich_fail, sacch_fail, facch_fail, voice, voice_held, fec_bits, ran_rejects;	// the call layer's
 	uint32_t rx_chunks, tx_underruns, tx_syms;	// the session's
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit, no memory)
+	// A modem that plays the voice itself (radio_nxdn_modem_voice): frames handed to it, calls it wouldn't play.
+	// Written by the provider's task
+	uint32_t modem_frames, modem_refused;
 } radio_nxdn_stats_t;
 
 #if CONFIG_NXDN

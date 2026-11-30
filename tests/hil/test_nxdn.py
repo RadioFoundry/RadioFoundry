@@ -605,6 +605,16 @@ def test_nxdn_rx_speech(radio, sdr_bench, pytestconfig, rate):
           f"{v0.get('nxdn.voice')}->{v1.get('nxdn.voice')}, played {v0.get('nxdn.played')}->{v1.get('nxdn.played')}; "
           f"voice path: {d}; peak {stats.get('voice.rx_peak')}, bit errors {stats.get('voice.rx_bit_errors')}")
     assert (as_int(v1.get("nxdn.rx_calls")) or 0) == (as_int(v0.get("nxdn.rx_calls")) or 0) + 1, "no call received"
+    if radio.view(["dmr"]).get("dmr.modem_voice") == "1":
+        # The modem plays the voice itself: the frames go to it, past the voice path's counters and its peak
+        grew = {k: (as_int(v1.get(f"nxdn.{k}")) or 0) - (as_int(v0.get(f"nxdn.{k}")) or 0)
+                for k in ("modem_frames", "modem_refused", "voice")}
+        print(f"modem voice: {grew}")
+        assert grew["modem_refused"] == 0, f"the modem refused to play the call: {grew}"
+        # At most what the engine decoded (a 9600 call is padded past the frames asked for)
+        assert frames - SPEECH_LATE <= grew["modem_frames"] <= grew["voice"], \
+            f"frames to the modem's vocoder {grew['modem_frames']} of {frames}: {grew}"
+        return
     assert frames - SPEECH_LATE <= d["voice.rx_in"] <= frames, \
         f"frames into the voice layer {d['voice.rx_in']} of {frames}: {d}"
     assert d["voice.rx_frames"] >= d["voice.rx_in"] - 3, f"frames played {d['voice.rx_frames']}: {d}"
