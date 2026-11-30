@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The host link task (see hostlink.h)
+#include <string.h>
 #include "config.h"
 #include "hostlink/hostlink.h"
 #include "board.h"
@@ -347,9 +348,12 @@ static size_t side_take(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 }
 
 #if CONFIG_HOTSPOT
+static size_t dispatch_main(const uint8_t *buf, size_t len, uint32_t now, bool new_request);
+
 // A transmission can disturb a UART line shared with other signals, and a short low pulse reads as 0xE0: the port
 // changes mode only for what looks like a frame. Holds the first bytes until the length and command are in, across
-// chunks. Returns the bytes taken, 0 when buf is not part of a possible frame
+// chunks. Not a frame: only the 0xE0 was noise, and the bytes held after it go on as a new request (a CPS request
+// starting within MMDVM_PROBE_MS of the pulse). Returns the bytes taken, 0 when buf is not part of a possible frame
 static size_t mmdvm_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_request)
 {
 	size_t taken = 0;
@@ -377,7 +381,19 @@ static size_t mmdvm_probe(const uint8_t *buf, size_t len, uint32_t now, bool new
 	}
 	sniff.probe_len = 0;
 	if (!hostlink_mmdvm_first_frame(sniff.probe[1], sniff.probe[2])) {
-		noise_bytes += MMDVM_PROBE_LEN;
+		uint8_t rest[MMDVM_PROBE_LEN - 1u];
+		size_t k = 0;
+
+		noise_bytes++;
+		memcpy(rest, &sniff.probe[1], sizeof(rest));
+		while (k < sizeof(rest)) {
+			size_t n = dispatch_main(&rest[k], sizeof(rest) - k, now, k == 0);
+
+			if (n == 0) {
+				break;
+			}
+			k += n;
+		}
 		return taken;
 	}
 	mode = HOSTLINK_HOTSPOT;
