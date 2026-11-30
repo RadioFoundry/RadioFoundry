@@ -593,6 +593,8 @@ class CModel:
 
     @staticmethod
     def decl_end(t, i):
+        """The end of the statement or declaration from i: its semicolon, or the bracket closing one i is inside (a
+        macro call in an if's condition ends there, not at a later semicolon in another function)"""
         depth = 0
         for j in range(i, len(t)):
             c = t[j]
@@ -600,6 +602,8 @@ class CModel:
                 depth += 1
             elif c in ")]}":
                 depth -= 1
+                if depth < 0:
+                    return j
             elif c == ";" and depth == 0:
                 return j
         return len(t)
@@ -1706,6 +1710,10 @@ def self_test():
         check(stored("a == b") == [] and stored("a->x < b->y") == [] and stored("a && b") == [] and stored("!a") == [],
               "a comparison or a logical operator stores a number, not a pointer")
         check(stored("a->go") == ["go"] and stored("(cb_t)a") == ["a"], "a plain chain or a cast is stored as before")
+        # a macro call in an if's condition: the statement ends at the condition's bracket, not at a semicolon after it
+        tc = "if (M(x)) {\n\ta = 1;\n}\nb = 2;"
+        check(CModel.decl_end(tc, tc.index("M(")) == tc.index(") {"),
+              "a macro call in a condition ends at the condition: %d" % CModel.decl_end(tc, tc.index("M(")))
         t = Table()
         t.ptr["go"] = ["leaf"]
         an3 = Analysis(g, model, t, DEFAULT_LIB_BYTES)
