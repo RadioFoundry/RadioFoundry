@@ -1674,10 +1674,8 @@ def _product(opts):
 def site_view(boards, root=ROOT):
     """What the web site and the web flasher read (site/rfoundrysite/repo.py), in the boards' order. The radio entries keep
     the keys the pages' scripts use (site/data/radios.json)."""
-    out = []
+    out, siblings = [], {}
     for bid, b in sorted(boards.items(), key=lambda kv: kv[1].data["order"]):
-        if b.data.get("variant_of"):
-            continue
         d, fl, hw = b.data, b.data["flash"], b.data["hardware"]
         stub = fl.get("stub") or {}
         flash = {"backend": b.family["web"], "board": bid, "family": fl["family"], "link": b.link,
@@ -1697,6 +1695,14 @@ def site_view(boards, root=ROOT):
             flash["notice"] = fl["notice"]
         if stub:
             flash["stub_tested"] = stub["tested"]
+        if d.get("variant_of"):
+            # one radio, one card (the parent's): this board is the image of one of its hardware variants. Only what
+            # differs per board goes with the parent, for the flasher to switch to once the variant is known
+            # (site/static/js/flasher/app.js useVariantBoard)
+            siblings.setdefault(d["variant_of"], []).append({
+                "id": bid, "cpu": b.cpu, "flash": flash, "unsupported": dict(b.unsupported),
+                "not_written": dict(b.not_written), "default_off": dict(b.default_off), "volts": b.volts})
+            continue
         out.append({
             "id": bid, "name": d["name"], "maker": d["maker"], "model": d["model"], "also": list(d["also"]),
             "kind": d["kind"], "order": d["order"], "level": d["status"]["level"], "release": d["status"]["release"],
@@ -1710,6 +1716,9 @@ def site_view(boards, root=ROOT):
             # the hardware variants and how the flasher reads them ([hardware] variants)
             "variants": json.loads(json.dumps(hw.get("variants", []))), "variant_pattern": hw.get("variant_pattern"),
             "variant_check": hw.get("variant_check")})
+    for r in out:
+        if r["id"] in siblings:
+            r["variant_boards"] = siblings[r["id"]]
     # the survey's radios without a board, planned or in progress (docs/spec/radios.md Port cells)
     rows, problems = registry_docs.survey(root, boards)
     if problems:

@@ -163,6 +163,8 @@ class Site:
 					       "power", "gallery", "cpu", "display", "docs", "flash", "backup", "unsupported",
 					       "unsupported_reasons", "not_written", "not_written_reasons", "default_off", "required", "config", "screens", "codeplug", "volts",
 					       "clock", "variants", "variant_pattern", "variant_check")}
+			if b.get("variant_boards"):
+				r["variant_boards"] = b["variant_boards"]
 			r["support"] = docsmod.plain(b["summary"])
 			r["image"] = "static/img/radios/%s.svg" % b["id"]
 			r["frame_image"] = "static/img/radios/%s-frame.svg" % b["id"]
