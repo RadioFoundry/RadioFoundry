@@ -37,8 +37,9 @@ SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)
 HTML_REF = re.compile(r"(<(?:img|a)\b[^>]*?\b(?:src|href)\s*=\s*\")([^\"]+)(\")", re.I)
 
 
+@functools.lru_cache(maxsize=None)
 def _load_glossary():
-	"""tools/glossary.py, which owns the data file and the matching rules."""
+	"""tools/glossary.py, which owns the data file and the matching rules. Loaded once: every docs tree shares it."""
 	spec = importlib.util.spec_from_file_location("rfoundry_glossary", repo.path("tools", "glossary.py"))
 	mod = importlib.util.module_from_spec(spec)
 	spec.loader.exec_module(mod)
@@ -99,10 +100,12 @@ class Docs:
 					# the links depend on prefix and elsewhere
 		self.pages = self._collect()
 		self.glossary = _load_glossary()
-		self.terms = self._terms()
+		data = self.path("docs", "glossary.json")	# this tree's glossary: a release's own terms
+		entries = [e for e in self.glossary.load(data if os.path.isfile(data) else self.glossary.DATA)["entries"]
+			   if e.get("preview", True)]
+		self.terms = self._terms(entries)
 		# matches wherever any term's pattern would, so text with no term skips the per-term loop
-		self.any_term = self.glossary.any_pattern([n for e in self.glossary.load()["entries"] if e.get("preview", True)
-							   for n in self.glossary.names(e)])
+		self.any_term = self.glossary.any_pattern([n for e in entries for n in self.glossary.names(e)])
 
 	def path(self, *parts):
 		return os.path.join(self.root, *parts)
@@ -110,15 +113,13 @@ class Docs:
 	def owns(self, section):
 		return self.sections is None or section in self.sections
 
-	def _terms(self):
+	def _terms(self, entries):
 		"""[(compiled pattern, first word lowercased, entry)], longest names first so "Tier III" wins over "Tier".
 
 		The first word is a cheap substring test: a name can only match text that contains it in some case."""
 		out = []
-		data = self.path("docs", "glossary.json")
-		for e in self.glossary.load(data if os.path.isfile(data) else self.glossary.DATA)["entries"]:
-			if e.get("preview", True):
-				out += [(self.glossary.pattern(n), n, e) for n in self.glossary.names(e)]
+		for e in entries:
+			out += [(self.glossary.pattern(n), n, e) for n in self.glossary.names(e)]
 		out.sort(key=lambda t: -len(t[1]))
 		return [(pat, name.split()[0].lower(), e) for pat, name, e in out]
 

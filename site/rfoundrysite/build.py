@@ -883,7 +883,7 @@ class Site:
 			if c == channel:
 				pick.append('<strong aria-current="page">%s</strong>' % html.escape(labels[c]))
 			else:
-				pick.append('<a href="%s">%s</a>' % (html.escape(posixpath.relpath(other, here)), html.escape(labels[c])))
+				pick.append('<a href="%s">%s</a>' % (html.escape(docsmod.relpath(other, here)), html.escape(labels[c])))
 		return ('<div class="notice info channel-bar" role="note"><p>%s</p><p class="channel-pick">%s: %s</p></div>'
 			% (html.escape(text), html.escape(self.t(lang, "docs.channel.label")), " · ".join(pick)))
 
@@ -946,7 +946,7 @@ class Site:
 					    for cls, q in (("prev", prev), ("next", nxt)) if q)
 			ctx = {"body": body, "side": side, "toc": toc_html, "section": self.t(lang, "docs.section." + sec),
 			       "source": "%s/blob/%s/%s" % (self.repo_url, tree.ref, p["src"]), "prev_next": prev_next,
-			       "docs_index": posixpath.relpath(index, here),
+			       "docs_index": docsmod.relpath(index, here),
 			       "channel": self.channel_bar(lang, channel, here, counterpart(channel, p["out"])),
 			       "fallback": ('<p class="notice">%s</p>' % html.escape(self.t(lang, "docs.fallback")))
 			       if fallback else ""}
@@ -977,10 +977,10 @@ class Site:
 			title = self.t(lang, "docs.channel.new_title")
 			body = '<h1>%s</h1><p>%s</p><p><a href="%s">%s</a></p>' % (
 				html.escape(title), html.escape(self.t(lang, "docs.channel.new_text", version=self.release)),
-				html.escape(posixpath.relpath(p["out"], here)), html.escape(self.t(lang, "docs.channel.new_link")))
+				html.escape(docsmod.relpath(p["out"], here)), html.escape(self.t(lang, "docs.channel.new_link")))
 			ctx = {"body": body, "side": "", "toc": "", "section": self.t(lang, "docs.section." + p["section"]),
 			       "prev_next": "", "source": "%s/blob/%s/%s" % (self.repo_url, self.ref, p["src"]),
-			       "docs_index": posixpath.relpath("docs/index.html", here), "fallback": "",
+			       "docs_index": docsmod.relpath("docs/index.html", here), "fallback": "",
 			       "channel": self.channel_bar(lang, "stable", here, p["out"])}
 			self.page(lang, o, title, self.tpl.render("doc", ctx, lang), "doc", nav="docs")
 

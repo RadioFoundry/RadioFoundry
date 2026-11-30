@@ -25,7 +25,21 @@ from rfoundrysite import repo  # noqa: E402
 DEFAULT_REPO = "https://github.com/radiofoundry/radiofoundry"
 
 
-def main(argv=None):
+def serve_build(args):
+	"""--serve's build command, the same options without --serve, and the directories outside the repository it
+	reads: their changes rebuild too."""
+	command = [sys.executable, os.path.abspath(__file__), "--repo-url", args.repo_url, "--beta", args.beta]
+	command += ["--ref", args.ref] if args.ref else []
+	command += ["--firmware", args.firmware] if args.firmware else []
+	command += ["--nightly", args.nightly, "--nightly-date", args.nightly_date] if args.nightly else []
+	command += ["--docs-release", args.docs_release] if args.docs_release else []
+	command += ["--strict"] if args.strict else []
+	watch = [args.firmware] if args.firmware else []
+	watch += [os.path.join(args.docs_release, "docs")] if args.docs_release else []	# the only part it reads
+	return command, watch
+
+
+def parser():
 	ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 	ap.add_argument("--out", default=repo.path("build", "site"))
 	ap.add_argument("--repo-url", default=os.environ.get("RFOUNDRY_REPO_URL", DEFAULT_REPO),
@@ -41,7 +55,11 @@ def main(argv=None):
 	ap.add_argument("--serve", action="store_true", help="serve the result on localhost and rebuild when a source changes")
 	ap.add_argument("--host", default="localhost", help="address for --serve (default: localhost)")
 	ap.add_argument("--port", type=int, default=8000)
-	args = ap.parse_args(argv)
+	return ap
+
+
+def main(argv=None):
+	args = parser().parse_args(argv)
 	try:
 		import markdown_it, resvg_py  # noqa: F401
 	except ImportError:
@@ -50,13 +68,7 @@ def main(argv=None):
 		return 2
 	if args.serve:
 		from rfoundrysite import devserver
-		command = [sys.executable, os.path.abspath(__file__), "--repo-url", args.repo_url, "--beta", args.beta]
-		command += ["--ref", args.ref] if args.ref else []
-		command += ["--firmware", args.firmware] if args.firmware else []
-		command += ["--nightly", args.nightly, "--nightly-date", args.nightly_date] if args.nightly else []
-		command += ["--docs-release", args.docs_release] if args.docs_release else []
-		command += ["--strict"] if args.strict else []
-		watch = [d for d in (args.firmware, args.docs_release) if d]
+		command, watch = serve_build(args)
 		return devserver.serve(command, args.out, args.host, args.port, watch)
 	from rfoundrysite.build import Site
 	from rfoundrysite.channels import parse_nightly

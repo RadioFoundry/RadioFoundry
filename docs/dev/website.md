@@ -41,8 +41,9 @@ Python step).
 
 ## Serving while editing
 
-`python3 site/build.py --serve` builds, serves the site and builds it again when a file in the repository (or in
-`--firmware`'s directory) changes. Reload the page to see the result.
+`python3 site/build.py --serve` builds, serves the site and builds it again when a file in the repository changes, or
+in `--firmware`'s directory or `--docs-release`'s `docs/`. Every rebuild takes the same options, the channel options
+included. Reload the page to see the result.
 
 | | |
 |---|---|

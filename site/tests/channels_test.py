@@ -7,6 +7,7 @@ and the links of the docs trees per channel (site/rfoundrysite/docs.py). Needs s
 
     python3 site/tests/channels_test.py
 """
+import json
 import os
 import sys
 import tempfile
@@ -118,7 +119,22 @@ class DocTrees(unittest.TestCase):
 		self.assertIn("https://github.com/o/r/blob/v26.12/docs/spec/radios.md", body_s)
 		self.assertIn("../../../docs/spec/radios.html", body_n)
 		self.assertNotIn("github.com", body_n)
-		self.assertEqual(stable.render(page(stable), "en")[0], body_s, "a second render comes from the tree's cache")
+		self.assertEqual(stable.render(page(stable), "en")[0], body_s)
+		self.assertEqual(len(stable.rendered), 1, "a second render comes from the tree's cache")
+		self.assertIsNot(stable.rendered, night.rendered)
+		self.assertIsNot(stable.titles, night.titles)
+
+	def test_release_glossary(self):
+		"""A release's own glossary marks its manual, a term main no longer has included."""
+		entry = {"term": "Zorblink", "aliases": [], "category": "DMR", "scope": "user", "definition": "A test term.",
+			 "link": "", "preview": True}
+		with open(os.path.join(self.root, "docs", "glossary.json"), "w") as f:
+			json.dump({"categories": ["DMR"], "excluded": [], "entries": [entry]}, f)
+		with open(os.path.join(self.root, "docs", "user", "01-a.md"), "w") as f:
+			f.write("# A\n\nA Zorblink here.\n")
+		stable = self.mk("v26.12", root=self.root, sections=["user"], files_prefix="stable/")
+		body = stable.render(stable.pages[0], "en")[0]
+		self.assertRegex(body, r"<abbr[^>]*>Zorblink</abbr>")
 
 
 if __name__ == "__main__":
