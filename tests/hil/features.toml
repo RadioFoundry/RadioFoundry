@@ -122,6 +122,11 @@ switch = "KEY_CHECK"
 spec = "docs/spec/key-check.md"
 source = ["core/support/kcv.c", "core/codeplug/key_store.c"]
 
+[feature.group_key_fill]
+switch = "GROUP_KEY_FILL"
+spec = "docs/spec/group-key-fill.md"
+source = ["core/keyfill/groupkey.c", "core/keyfill/groupkey_svc.c", "core/ui/ui_svc_groupkey.c"]
+
 [feature.key_fill]
 switch = "KEY_FILL"
 spec = "docs/spec/key-fill.md"

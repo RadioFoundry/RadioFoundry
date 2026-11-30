@@ -175,6 +175,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "key_fill_compare", "ok 7 4 down down down down ok 1 kf:full kf:peer" },
 	{ "key_fill_done", "ok 7 4 down down down down ok 1 kf:full kf:peer ok kf:peer" },
 	{ "key_send", "ok 7 4 down down down down ok 2 ok 9 9 9 1 2 3 4" },
+	{ "group_key_listen", "gk:aes ok 7 4 down down down down ok 3" },	// Receive group key (group-key-fill.md 7)
+	{ "group_key_got", "gk:aes ok 7 4 down down down down ok 3 gk:got" },
+	{ "group_key_sent", "gk:aes ok 7 4 down down down down ok 2 ok down ok gk:copy gk:copy gk:copy gk:copy" },
 #endif
 	{ "settings_freq_trim", "trim ok 7 up ok up" },	// on a radio with a reference trim (radio-features.md 6.1)
 	{ "freq_trim", "trim ok 7 up ok up ok ctx 4 5 ok" },

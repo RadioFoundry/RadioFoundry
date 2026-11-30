@@ -4593,6 +4593,11 @@ msgid "No keys stored"
 msgstr "Nessuna chiave"
 
 #: core/ui/ui_menus.c
+msgctxt "GK_LABEL_SEND_GROUP"
+msgid "Send to group"
+msgstr "Invia al gruppo"
+
+#: core/ui/ui_menus.c
 msgctxt "KF_LABEL_TO_ID"
 msgid "To ID"
 msgstr "A ID"
@@ -4626,6 +4631,11 @@ msgstr "Ricevi una chiave"
 msgctxt "KF_ROW_SEND"
 msgid "Send a key"
 msgstr "Invia una chiave"
+
+#: core/ui/ui_menus.c
+msgctxt "GK_ROW_RECEIVE"
+msgid "Receive group key"
+msgstr "Ricevi chiave gruppo"
 
 #: core/ui/ui_menus.c
 msgctxt "KF_WHY_DMR_ONLY"
@@ -4786,6 +4796,81 @@ msgstr "OK sì  Indietro no"
 msgctxt "HINT_BACK_CANCELS"
 msgid "Back cancels"
 msgstr "Indietro annulla"
+
+#: core/ui/ui_menus.c
+msgctxt "GK_WHY_CHANNEL"
+msgid "Group key fill needs an AES channel with its key"
+msgstr "La carica di gruppo richiede un canale AES con la sua chiave"
+
+#: core/ui/ui_menus.c
+msgctxt "GK_WHY_TARGET"
+msgid "Group key fill needs a talkgroup as the target"
+msgstr "La carica di gruppo richiede un gruppo di conversazione come destinazione"
+
+#: core/ui/ui_menus.c
+msgctxt "GK_WHY_KEY"
+msgid "Only AES-256 keys go to a group"
+msgstr "Solo le chiavi AES-256 vanno a un gruppo"
+
+#: core/ui/ui_menus.c
+msgctxt "GK_WHY_TIMEOUT"
+msgid "No key came"
+msgstr "Nessuna chiave arrivata"
+
+#: core/ui/ui_menus.c
+msgctxt "GK_BODY_SENDING"
+msgid "Sending to group "
+msgstr "Invio al gruppo "
+
+#: core/ui/ui_menus.c
+msgctxt "GK_BODY_TALKGROUP"
+msgid "Talkgroup "
+msgstr "Gruppo "
+
+#: core/ui/ui_menus.c
+msgctxt "GK_BODY_SENT"
+msgid "Sent to group"
+msgstr "Inviata al gruppo"
+
+#: core/ui/ui_menus.c
+msgctxt "GK_BODY_LISTEN"
+msgid "Listening for a group key"
+msgstr "In attesa di una chiave di gruppo"
+
+#: core/ui/ui_menus.c
+msgctxt "GK_BODY_LEFT"
+msgid " left"
+msgstr " rimanenti"
+
+#: core/ui/ui_menus.c
+msgctxt "GK_BODY_FROM"
+msgid "Key from "
+msgstr "Chiave da "
+
+#: core/ui/ui_menus.c
+msgctxt "GK_BODY_KEY_ID"
+msgid "Key ID "
+msgstr "ID chiave "
+
+#: core/ui/ui_menus.c
+msgctxt "GK_BODY_SAVE_AS"
+msgid "Save as key: "
+msgstr "Salva come chiave: "
+
+#: core/ui/ui_menus.c
+msgctxt "GK_BODY_SAVED"
+msgid "Saved as key "
+msgstr "Salvata come chiave "
+
+#: core/ui/ui_menus.c
+msgctxt "GK_HINT_SAVE"
+msgid "0-9 ID  OK save  Back drop"
+msgstr "0-9 ID  OK salva  Indietro scarta"
+
+#: core/ui/ui_menus.c
+msgctxt "GK_TITLE"
+msgid "Group key fill"
+msgstr "Carica di gruppo"
 
 #: core/ui/ui_menus.c
 msgctxt "LANG_VALUE_IN_USE"

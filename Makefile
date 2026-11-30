@@ -224,6 +224,10 @@ ifeq ($(CONFIG_KEY_FILL),y)
 CORE_DIRS += core/keyfill
 APP_SRC += $(filter-out $(APP_SRC),core/keyfill/keyfill.c core/keyfill/keyfill_svc.c core/support/entropy.c core/support/x25519.c)
 endif
+# Group key fill: its message and transport (core/keyfill is in CORE_DIRS with key fill)
+ifeq ($(CONFIG_GROUP_KEY_FILL),y)
+APP_SRC += $(filter-out $(APP_SRC),core/keyfill/groupkey.c core/keyfill/groupkey_svc.c core/ui/ui_svc_groupkey.c)
+endif
 # Zone sharing over DMR data: the record, the sender and the offers (its codeplug side is core/codeplug/zone_import.c)
 ifeq ($(CONFIG_ZONE_SHARE),y)
 APP_SRC += core/dmr/zoneShare.c core/dmr/zoneShareSvc.c

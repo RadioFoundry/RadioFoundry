@@ -208,6 +208,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `DMR_AES` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `KEY_CHECK` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `KEY_FILL` | ● | ● | ● | ● | ● | ● | ● | ● |
+| `GROUP_KEY_FILL` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_TALKER_ALIAS` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_GPS` | ● | ● | ● | ● | ● | ● | ● | ○ |
 | `DMR_SMS` | ● | ● | ● | ● | ● | ● | ● | ✕ |
@@ -341,6 +342,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | AES-256 DMR voice, PI header and late-entry signaling | `DMR_AES` | 3,484 | 4,692 | Requires `DMR_PRIVACY`. DM-1701: 480 B RAM. TX to a receiver of another make needs the modem driver's burst F field (`set_burst_f`, [dmr-voice.md](spec/dmr-voice.md) 5.1): only the HR_C7000 driver has it (DM-32UV); on the HR_C6000 and other radios our AES overs reach radios running RadioFoundry only (#864). |
 | Key check values: Settings > Privacy > Key check and Stored keys | `KEY_CHECK` | — | — | 1,676 B flash and no RAM on the DM-32UV default build (2026-11-20); the ARM figures are still to be measured. Untested on a radio |
 | Key fill between radios over DMR data: Settings > Privacy > Key fill (Receive a key, Send a key) | `KEY_FILL` | — | — | 9,760 B flash and 160 B static RAM on the DM-32UV default build (2026-11-21, measured on and off), plus about 1.3 KB of RTOS heap while the key fill screen is open; the ARM figures are still to be measured. Needs `DMR` and `KEY_CHECK`; also builds the TX queue. Untested on a radio |
+| Group key fill: Tools > Key fill (Receive group key; Send a key > Send to group) | `GROUP_KEY_FILL` | — | — | 3,968 B flash and 112 B static RAM on the DM-32UV default build (2026-11-21, measured on and off), plus about 300 B of RTOS heap while its screen is open; the ARM figures are still to be measured. Needs `KEY_FILL` and `DMR_AES`. Untested on a radio |
 | Talker alias receive and send | `DMR_TALKER_ALIAS` | 1,088 | 1,068 |  |
 | ETSI GPS Info in the embedded LC | `DMR_GPS` | 992 | 892 |  |
 | DMR emergency (alarm, emergency call, hot mic) | `DMR_EMERGENCY` | 3,564 | 3,456 |  |

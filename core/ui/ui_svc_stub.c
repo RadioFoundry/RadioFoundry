@@ -50,6 +50,16 @@ WEAK void ui_svc_kf_confirm(bool same) { (void)same; }
 WEAK void ui_svc_kf_end(void) { }
 WEAK bool ui_svc_kf_tick(const radio_view_t *v, uint32_t now) { (void)v; (void)now; return false; }
 #endif
+#if CONFIG_GROUP_KEY_FILL
+WEAK uint8_t ui_svc_gk_start(int32_t key, const radio_view_t *v) { (void)key; (void)v; return UI_GK_WHY_BUSY; }
+WEAK bool ui_svc_gk_view(ui_gk_view_t *out) { (void)out; return false; }
+WEAK void ui_svc_gk_save_id(uint8_t id) { (void)id; }
+WEAK void ui_svc_gk_save(void) {}
+WEAK void ui_svc_gk_drop(void) {}
+WEAK void ui_svc_gk_end(void) {}
+WEAK bool ui_svc_gk_tick(const radio_view_t *v, uint32_t now) { (void)v; (void)now; return false; }
+WEAK void ui_svc_gk_zeroize(void) {}
+#endif
 WEAK bool ui_svc_monitor(bool on) { (void)on; return false; }
 WEAK bool ui_svc_vox(bool on) { (void)on; return false; }
 WEAK bool ui_svc_save_channel(void) { return false; }
