@@ -653,8 +653,10 @@ static bool ct_row(uint16_t index, const contact_t *c, void *p)
 	if (c != NULL && (c->type & CONTACT_OF_KIND)) {
 		// a kind contact is no numeric row (its slot keeps its place in the raw numbering), but an M17 one is a row
 		// of the Contacts list
+#if CONFIG_M17_CONTACTS
 		uint64_t a;
-		if (!(CONFIG_M17_CONTACTS && ct_kinds && m17_contact_addr(c, &a)))
+		if (!(ct_kinds && m17_contact_addr(c, &a)))
+#endif
 			c = NULL;
 	}
 	if (c != NULL)
@@ -9066,6 +9068,7 @@ static bool pk_fixed_shown(uint16_t raw)
 	return raw == PK_ALL || (raw <= PK_UNLINK && pk_mode != M17_PICK_MESSAGE);
 }
 
+#if PK_HAS_SAVE
 // The destination in force was typed: not a fixed row, no contact has it. Save as contact is then offered
 static bool pk_save_ok(void)
 {
@@ -9078,7 +9081,9 @@ static bool pk_save_ok(void)
 			return false;
 	return !ui_m17_contact_name(pk_dst, name);
 }
+#endif
 
+#if CONFIG_M17_CONTACTS
 static bool pk_raw_label(uint16_t raw, char *buf, uint8_t len)
 {
 #if PK_HAS_SAVE
@@ -9158,6 +9163,40 @@ static void pk_raw_each(ui_raw_fn fn, void *ctx, bool labels)
 static uint16_t pk_raw_count(void) { return PK_TYPE + 1u; }
 
 static const ui_filter_def_t pk_filter = { .raw_count = pk_raw_count, .raw_label = pk_raw_label, .raw_each = pk_raw_each };
+#endif
+
+// The raw row of list row i, and how many rows there are. Without contacts the list is only the rows that show
+#if !CONFIG_M17_CONTACTS
+static bool pk_visible(uint16_t raw)
+{
+	return raw == PK_DEFAULT ? pk_mode == M17_PICK_QUICK : raw <= PK_UNLINK ? pk_fixed_shown(raw) : raw == PK_TYPE;
+}
+#endif
+
+static uint16_t m17_talk_count(void)
+{
+#if CONFIG_M17_CONTACTS
+	return ui_filter_count();
+#else
+	uint16_t n = 0;
+	for (uint16_t raw = 0; raw <= PK_TYPE; raw++)
+		n = (uint16_t)(n + (pk_visible(raw) ? 1u : 0u));
+	return n;
+#endif
+}
+
+static uint16_t pk_at(uint16_t i)
+{
+#if CONFIG_M17_CONTACTS
+	return ui_filter_raw(i);
+#else
+	for (uint16_t raw = 0; raw <= PK_TYPE; raw++) {
+		if (pk_visible(raw) && i-- == 0)
+			return raw;
+	}
+	return PK_TYPE;
+#endif
+}
 
 // The raw row of the destination in force: a fixed row, else the first contact with it, else Default's (no row)
 static uint16_t pk_raw_in_force(void)
@@ -9194,19 +9233,17 @@ static void m17_talk_enter(void)
 	// usual case and the first row is where a hand falls. A contact, or the editor's and the message's own rows, focus
 	if (want == PK_DEFAULT || (pk_mode == M17_PICK_QUICK && want < PK_FIRST))
 		return;
-	for (uint16_t i = 0; i < ui_filter_count(); i++) {
-		if (ui_filter_raw(i) == want) {
+	for (uint16_t i = 0; i < m17_talk_count(); i++) {
+		if (pk_at(i) == want) {
 			ui_frame()->focus = i;
 			return;
 		}
 	}
 }
 
-static uint16_t m17_talk_count(void) { return ui_filter_count(); }
-
 static void m17_talk_item(uint16_t i, ui_item_t *it)
 {
-	uint16_t raw = ui_filter_raw(i);
+	uint16_t raw = pk_at(i);
 	uint64_t a = 0;
 	char name[CODEPLUG_NAME_LEN + 1];
 	if (raw == PK_DEFAULT) {
@@ -9346,7 +9383,7 @@ static void m17_talk_select(uint16_t i, bool hold)
 {
 	if (hold)
 		return;
-	uint16_t raw = ui_filter_raw(i);
+	uint16_t raw = pk_at(i);
 	uint64_t a;
 	if (raw == PK_DEFAULT) {
 		pk_choose(0, true);
@@ -9404,10 +9441,12 @@ static const ui_scr_def_t m17_message_to_screen = {
 #endif
 
 static const ui_scr_def_t m17_talk_screen = {
-	.name = "m17-talk-to", .flags = SF_LIST | SF_FIELD | SF_FILTER, .prefix = TRN(M17_LABEL_TALK_TO, "Talk to"),
+	.name = "m17-talk-to", .flags = SF_LIST | SF_FIELD | (CONFIG_M17_CONTACTS ? SF_FILTER : 0), .prefix = TRN(M17_LABEL_TALK_TO, "Talk to"),
 	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
 	.count = m17_talk_count, .item = m17_talk_item, .select = m17_talk_select, .enter = m17_talk_enter,
+#if CONFIG_M17_CONTACTS
 	.filter = &pk_filter,
+#endif
 };
 #endif
 

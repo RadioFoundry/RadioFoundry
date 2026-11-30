@@ -20,6 +20,9 @@ in the channel editor and checks `m17.run.can`. The codeplug is put back after. 
 test_m17_talk_to_on_radio: opt-in `--allow-codeplug-write`. Chooses INFO and Default in Quick on the stored
 receive-only M17 channel. The codeplug is put back after. Nothing is sent.
 
+test_m17_contact_talk_to_on_radio: opt-in `--allow-codeplug-write`. Stores an M17 contact in the last slot and picks it in
+Quick Talk to by its digits (`@pytest.mark.feature("m17_contacts")`). Restored after. Nothing is sent.
+
 test_m17_bert_rx_from_bench, test_m17_bert_tx_off_air, test_m17_lsf_off_air: opt-in `--allow-rf`. The bench
 transmitter and receiver are not wired into this file yet, so the bodies skip rather than transmit.
 """
@@ -189,6 +192,67 @@ def test_m17_talk_to_on_radio(radio, stored_m17):
         assert v.get("m17.run.call") == RADIO_CALL, v
     radio.press("back")
     wait_screen(radio, "home")
+
+
+CONTACT_SLOT = 1024         # the last slot: after every contact the codeplug already has
+CONTACT_NAME = "Paddy"
+CONTACT_CALL = "MM9PDY"
+CONTACT_ADDR = bytes.fromhex("000099434315")   # m17-codeplug.md 5.1: base 40, as the channel's destination
+
+
+def add_m17_contact(img, number):
+    """make_m17, and an M17 contact in the last slot: octets 0-3 at 0x10, type 0x86, octets 4-5 at 0x15, 0x01"""
+    import cps_client
+    make_m17(img, number)
+    a = cps_client.CONTACT_BASE + 24 * (CONTACT_SLOT - 1)
+    img[a:a + 24] = (CONTACT_NAME.encode() + b"\xff" * (16 - len(CONTACT_NAME)) + CONTACT_ADDR[:4] + bytes([0x86]) +
+                     CONTACT_ADDR[4:] + bytes([0x01]))
+
+
+@pytest.mark.feature("m17_contacts")
+@pytest.mark.codeplug_write
+def test_m17_contact_talk_to_on_radio(radio, backup_dir):
+    """Opt-in `--allow-codeplug-write`. Stores one M17 contact, finds it in Quick Talk to by its digits and picks it,
+    then reads the destination (`m17.run.dst`). The codeplug is put back after. Nothing is sent."""
+    from test_ui import wait_screen
+    m17_view(radio)
+    if "M17_CONTACTS" not in radio.features():
+        skip("not_built", "M17_CONTACTS isn't in the radio's feature list")
+    import cps_client
+    from test_cps import codeplug_edited, pick_channel, read_backup
+    regions = cps_client.REGIONS["radio"]
+    probe, _ = read_backup(radio, backup_dir, "m17ct", regions)
+    lo, hi = cps_client.SETTINGS_AREA
+    if cps_client.area_state(probe[lo:hi]) != "valid":
+        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+    a = cps_client.CONTACT_BASE + 24 * (CONTACT_SLOT - 1)
+    if probe[a] != 0xFF:
+        skip("state", "the last contact slot is in use")
+    core = radio.core()
+    number = pick_channel(radio, probe)
+    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
+        skip("state", "the radio isn't on a stored channel")
+    with codeplug_edited(radio, backup_dir, lambda img: add_m17_contact(img, number), "m17ct", regions):
+        radio.wait_for(lambda x: x.get("m17.run.dst") == STORED_DST, 5.0, sections=("m17",), what="the stored channel")
+        radio.go_home()
+        link = radio.view(["link"])
+        key = radio.unlock_key(link)
+        if key == "none":
+            skip("no_hw", "the fixture needs a Quick or Back key")
+        radio.press("quick") if key == "quick" else radio.press("ok", LONG)
+        wait_screen(radio, "quick")
+        radio.press("8")
+        wait_screen(radio, "m17-talk-to")
+        for digit in "723":                  # P A D: the filter keeps the contact's row
+            radio.press(digit)
+        radio.press("ok")
+        wait_screen(radio, "quick")
+        radio.wait_for(lambda x: x.get("m17.run.dst") == CONTACT_CALL, 5.0, sections=("m17",),
+                       what=f"the destination {CONTACT_CALL}")
+        radio.press("back")
+        wait_screen(radio, "home")
+    radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("m17.on") != "1", 5.0,
+                   sections=("core", "channel", "m17"), what="the channel back as it was, M17 stopped")
 
 
 @pytest.mark.feature("m17")

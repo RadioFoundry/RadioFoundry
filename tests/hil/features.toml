@@ -109,6 +109,13 @@ spec = "docs/spec/m17.md"
 source = ["core/m17", "core/radio/radio_m17_msg.c", "core/radio/radio_m17_msg_decode.c", "core/radio/radio_m17_msg_tx.c",
            "core/debuglink/debuglink_view_m17.c", "core/debuglink/debuglink_view_radio.c"]
 
+[feature.m17_contacts]
+switch = "M17_CONTACTS"
+spec = "docs/spec/m17-codeplug.md"
+source = ["core/m17/m17_contact.c", "core/m17/m17_contact.h", "core/codeplug/codeplug.c", "core/ui/ui_menus.c", "core/ui/ui_find.c",
+          "core/ui/ui_screens.c"]
+manual = "Make an M17 contact on the radio (Contacts > New contact > Type M17, or Save as contact in Talk to), then pick it in Quick Talk to and read the destination on Home by its name; a caller who is that contact shows with the name in front"
+
 [feature.m17_voice]
 switch = "M17_VOICE"
 spec = "docs/spec/m17.md"
