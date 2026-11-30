@@ -475,7 +475,8 @@ def test_dmr_tx_permit_before_key(radio, sdr_bench, pytestconfig):
     below it. A board that holds its beeps off the air (CAP_BEEP_NOT_ON_AIR, the HR_C7000 TX gate) plays it before it
     keys (docs/spec/dmr-modem.md): the gate closes once and never finds the beep still sounding or ring play on. A
     board without the gate (no "pg" line) plays it with the voice on air, the mic muted meanwhile (the speaker
-    reaches the mic): voice.tx_mic_muted counts the blocks sent as silence."""
+    reaches the mic): voice.tx_mic_muted counts the blocks sent as silence. Where the modem encodes the voice
+    (dmr.modem_voice=1) that gate isn't in the path, and the mute is not judged."""
     gate = _gate(radio)
     freq, cc, _, d = _dmr_tx_setup(radio, pytestconfig)
     own = int(d["dmr.own_id"])
@@ -490,10 +491,14 @@ def test_dmr_tx_permit_before_key(radio, sdr_bench, pytestconfig):
         assert after["l"] == gate["l"], f"the key-up found the beep still sounding ({gate['l']} -> {after['l']})"
         assert after["ra"] == gate["ra"], f"ring play was on while the gate was closed ({gate['ra']} -> {after['ra']})"
     else:
-        muted = radio.view(["dmr"]).get("voice.tx_mic_muted")
+        dv = radio.view(["dmr"])
+        muted = dv.get("voice.tx_mic_muted")
         print(f"voice.tx_mic_muted {muted}")
         if muted is None:
             warnings.warn("older firmware without voice.tx_mic_muted: the mic gate is not judged")
+        elif dv.get("dmr.modem_voice") == "1":
+            # The modem encodes its own microphone input: the voice path's mic gate never sees those blocks
+            warnings.warn("the modem encodes the voice (dmr.modem_voice=1): the mic gate is not judged")
         else:
             assert int(muted) >= PERMIT_MUTED_BLOCKS, \
                 f"{muted} mic blocks muted for the permit: the speaker's beep reaches the air through the mic"
