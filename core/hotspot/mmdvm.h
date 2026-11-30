@@ -175,8 +175,6 @@ void mmdvm_end(void);
 void mmdvm_trial_begin(void);
 bool mmdvm_in_trial(void);
 
-// hal_millis() of the last frame from the host (0 = none since mmdvm_init / mmdvm_end)
-uint32_t mmdvm_last_frame_ms(void);
 // Send one frame (command + payload) to the host; a hotspot_send_fn: hotspot_init(modem, mmdvm_send)
 void mmdvm_send(uint8_t command, const uint8_t *payload, uint8_t len);
 

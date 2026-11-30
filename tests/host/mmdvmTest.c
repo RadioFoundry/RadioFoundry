@@ -1388,26 +1388,56 @@ static void test_hostlink_dtr(void)
 {
 	hostlink_session_t hs;
 
-	// Windows MMDVMHost: DTR clear all along, polling: stays
+	// Windows MMDVMHost: DTR clear all along: stays
 	hostlink_session_start(&hs, false);
 	for (int i = 0; i < 100; i++) {
-		CHECK(hostlink_session_check(&hs, false, true, false, 250) == HOSTLINK_STAY);
+		CHECK(hostlink_session_check(&hs, false, true, false) == HOSTLINK_STAY);
 	}
-	CHECK(hostlink_session_check(&hs, false, true, false, HOSTLINK_HOTSPOT_IDLE_MS + 1) == HOSTLINK_LEAVE_IDLE);
 	// DTR raised later (a host that sets it after opening): still stays; then dropped: the port was closed
 	hostlink_session_start(&hs, false);
-	CHECK(hostlink_session_check(&hs, true, true, false, 10) == HOSTLINK_STAY);
-	CHECK(hostlink_session_check(&hs, true, true, false, 10) == HOSTLINK_STAY);
-	CHECK(hostlink_session_check(&hs, false, true, false, 10) == HOSTLINK_LEAVE_CLOSED);
+	CHECK(hostlink_session_check(&hs, true, true, false) == HOSTLINK_STAY);
+	CHECK(hostlink_session_check(&hs, true, true, false) == HOSTLINK_STAY);
+	CHECK(hostlink_session_check(&hs, false, true, false) == HOSTLINK_LEAVE_CLOSED);
 	// Linux / macOS: DTR set on open, dropped on close
 	hostlink_session_start(&hs, true);
-	CHECK(hostlink_session_check(&hs, true, true, false, 10) == HOSTLINK_STAY);
-	CHECK(hostlink_session_check(&hs, false, true, false, 10) == HOSTLINK_LEAVE_CLOSED);
+	CHECK(hostlink_session_check(&hs, true, true, false) == HOSTLINK_STAY);
+	CHECK(hostlink_session_check(&hs, false, true, false) == HOSTLINK_LEAVE_CLOSED);
 	// The user's exit, and a port that went away
 	hostlink_session_start(&hs, false);
-	CHECK(hostlink_session_check(&hs, false, true, true, 10) == HOSTLINK_LEAVE_USER);
+	CHECK(hostlink_session_check(&hs, false, true, true) == HOSTLINK_LEAVE_USER);
 	hostlink_session_start(&hs, false);
-	CHECK(hostlink_session_check(&hs, false, false, false, 10) == HOSTLINK_LEAVE_GONE);
+	CHECK(hostlink_session_check(&hs, false, false, false) == HOSTLINK_LEAVE_GONE);
+}
+
+// Issue 1099: BlueDV and DroidStar send nothing between calls. A host that goes quiet for an hour keeps the hotspot,
+// on a port whose DTR never rises (Windows, a UART cable) and on one where it stays set; the session ends only when
+// the port closes, goes away or the user stops it
+static void test_hostlink_quiet_host(void)
+{
+	hostlink_session_t hs;
+
+	for (int dtr = 0; dtr < 2; dtr++) {
+		hostlink_session_start(&hs, dtr != 0);
+		for (int s = 0; s < 3600; s++) {	// one check per second of silence
+			CHECK(hostlink_session_check(&hs, dtr != 0, true, false) == HOSTLINK_STAY);
+		}
+	}
+	// After the hour, the port closing still ends it
+	CHECK(hostlink_session_check(&hs, false, true, false) == HOSTLINK_LEAVE_CLOSED);
+
+	// The modem itself: configured, then an hour without a frame. It keeps the modem and the configuration, and the
+	// next frame (a call from the network) is taken without a new SET_CONFIG
+	reset_world();
+	configure(2);
+	CHECK(ack_for(MMDVM_SET_CONFIG));
+	poll_for(1000);
+	CHECK(hotspot_running());
+	for (int s = 0; s < 3600; s++) {
+		now += 1000;
+		mmdvm_poll(now);
+	}
+	CHECK(hotspot_running());
+	CHECK(status()[4] == MMDVM_MODE_DMR);
 }
 
 static void test_end(void)
@@ -1516,6 +1546,7 @@ int main(void)
 	test_morse();
 	test_ext_space();
 	test_hostlink_dtr();
+	test_hostlink_quiet_host();
 	test_trial();
 	test_end();
 	if (failures == 0) {

@@ -90,8 +90,11 @@ row.
 The radio leaves hotspot mode and returns to its channel when:
 
 - you press **OK** or hold **Back** ("Hotspot stopped");
-- the host closes the port, or the USB cable is unplugged;
-- the host sends nothing for 20 s.
+- the host closes the port, or the USB cable is unplugged.
+
+The radio stays in hotspot mode while the host is quiet. Some hosts, such as BlueDV and DroidStar, send nothing
+between calls. On a programming cable the radio can't tell when the host closes the port: press **OK** when you're
+done.
 
 To stop the radio from entering hotspot mode at all, turn **Settings > Connections > Hotspot allowed** off.
 

@@ -10,10 +10,11 @@
 //             HOSTLINK_HOTSPOT_OPEN_MS without the second frame ends the trial quietly (counted in
 //             hostlink_hotspot_noise). hostlink_mode() reports idle during the trial. After it, the radio is the MMDVM
 //             modem (core/hotspot) and takes the DMR modem from the call stack (through the radio core's
-//             hotspot_radio_ops_t). It leaves after HOSTLINK_HOTSPOT_IDLE_MS without a frame, when the port closes
-//             (the port's connected() going from true to false: a POSIX host closing it drops DTR, or USB unmounted
-//             while open), or when the UI asks (hostlink_hotspot_exit). Never because DTR is clear: MMDVMHost on
-//             Windows opens the port with DTR cleared (docs/spec/mmdvm-protocol.md 5.1)
+//             hotspot_radio_ops_t). It leaves when the port closes (the port's connected() going from true to
+//             false: a POSIX host closing it drops DTR, or USB unmounted while open) or when the UI asks
+//             (hostlink_hotspot_exit). Never because DTR is clear (MMDVMHost on Windows opens the port with DTR
+//             cleared, docs/spec/mmdvm-protocol.md 5.1), and never for silence: hosts such as BlueDV and DroidStar
+//             send nothing between calls
 //   tnc       a request starting with a byte the TNC protocol claims (KISS 0xC0, NMEA '$'; core/aprs/aprs_host.c):
 //             its bytes go to it; back to idle after HOSTLINK_TNC_IDLE_MS without one. Its output (received
 //             packets, iGate lines) also goes out in idle mode when it has some (the user turned KISS on)
@@ -41,7 +42,6 @@
 #include <stddef.h>
 #include "config.h"
 
-#define HOSTLINK_HOTSPOT_IDLE_MS	20000	// a standard host polls GET_STATUS every 250 ms; 20 s of nothing = gone
 #define HOSTLINK_HOTSPOT_OPEN_MS	500	// the trial's two frames come this soon after its 0xE0 (a host sends its
 						// next command about 10 ms after the reply), else it was noise
 #define HOSTLINK_CPS_IDLE_MS		10000
@@ -110,7 +110,6 @@ typedef enum {
 	HOSTLINK_LEAVE_USER,		// hostlink_hotspot_exit, or the hotspot was disallowed
 	HOSTLINK_LEAVE_CLOSED,		// connected() went from true to false (port closed, DTR dropped, USB unmounted)
 	HOSTLINK_LEAVE_GONE,		// the port isn't there any more (unplugged, suspended), whatever DTR said
-	HOSTLINK_LEAVE_IDLE,		// no frame for HOSTLINK_HOTSPOT_IDLE_MS
 } hostlink_leave_t;
 
 typedef struct {
@@ -123,9 +122,8 @@ hostlink_leave_t hostlink_last_leave(void);
 // On entering hotspot mode, with the port's connected() at that moment
 void hostlink_session_start(hostlink_session_t *s, bool connected);
 // connected: the port's connected() now (DTR); present: the port exists (USB configured and not suspended; true when
-// the port can't tell); idle_ms: since the last MMDVM frame
-hostlink_leave_t hostlink_session_check(hostlink_session_t *s, bool connected, bool present, bool exit_requested,
-				       uint32_t idle_ms);
+// the port can't tell)
+hostlink_leave_t hostlink_session_check(hostlink_session_t *s, bool connected, bool present, bool exit_requested);
 // A trial begun by a 0xE0 (see the top of this file) failed: still in it (open = !mmdvm_in_trial()) and mmdvm dropped a
 // frame as noise, the framer threw bytes away (junk), or HOSTLINK_HOTSPOT_OPEN_MS passed since the 0xE0
 bool hostlink_trial_failed(bool open, bool dropped, bool junk, uint32_t since_entry_ms);

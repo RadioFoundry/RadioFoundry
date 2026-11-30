@@ -199,11 +199,6 @@ static bool host_like(uint8_t command, const uint8_t *p, uint8_t plen)
 	}
 }
 
-uint32_t mmdvm_last_frame_ms(void)
-{
-	return last_frame_ms;
-}
-
 static void get_version(void)
 {
 	uint8_t p[1 + DESCRIPTION_MAX];
