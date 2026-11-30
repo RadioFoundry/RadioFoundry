@@ -691,16 +691,18 @@ RFOUNDRY_HOT_CODE static int32_t dcs_sample(air_softmodem_adapt_t *a, int32_t x,
 // half scale. Written as differences from a double zero and a double pole at DC: y = g (x - 2 x1 + x2 + (2 - 2 cos w)
 // x1) + 2 y1 - y2 - (2 + a1) y1 + (1 - a2) y2. The small terms keep 20 bits of their own: plain coefficients x 2^14
 // put the zero of a 69.3 Hz notch 0.7 Hz off the tone, a fifth of its width, and it took the tone down by 14 dB
-// only. The small terms are under 0.06 for the highest tone (x 2^20: 63,000), so with the samples under 2^14 no
-// product passes 2^31
-#define NOTCH_HALF	16383
+// only. The small terms are under 0.06 for the highest tone (x 2^20: 63,000). Only y passes the samples' 2^14, on a
+// tap whose peaks come near full scale: it may reach twice that, and no product passes 2^31. The output's clip is the
+// caller's, outside the loop: one inside it put the tone's line back at every peak (an HR_C6000's FM copy, outer
+// levels at 17,500 counts, lost a third of the frames under a tone)
+#define NOTCH_MAX	32767
 RFOUNDRY_HOT_CODE static int32_t notch(air_softmodem_adapt_t *a, int32_t x)
 {
 	int32_t xs = x / 2, u, y;
 
 	u = xs - 2 * a->x1 + a->x2 + ((a->ndc * a->x1) >> 20);
 	y = ((a->ng * u) >> 14) + 2 * a->y1 - a->y2 - ((a->nda * a->y1) >> 20) + ((a->ne * a->y2) >> 20);
-	y = y > NOTCH_HALF ? NOTCH_HALF : y < -NOTCH_HALF ? -NOTCH_HALF : y;
+	y = y > NOTCH_MAX ? NOTCH_MAX : y < -NOTCH_MAX ? -NOTCH_MAX : y;
 	a->x2 = a->x1;
 	a->x1 = xs;
 	a->y2 = a->y1;

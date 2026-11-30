@@ -925,6 +925,26 @@ static void testAdapt(void)
 		CHECK(v.dcs_code == 0 && v.dcs_locks == 0, "no DCS, a tone: none locked (%03o, %u)", v.dcs_code, v.dcs_locks);
 	}
 
+	// A tap whose peaks come near full scale (an HR_C6000's FM copy: outer levels near 20,000 counts, clipped now and
+	// then, its scale unknown): the notch's clip is outside its loop, so a tone taken out stays out
+	{
+		air_softmodem_t m;
+		uint32_t nerr = 0, ncmp = 1;
+		double rms;
+
+		sample_tap(8000, 17, 3600, 7600, 2500, 300);
+		add_tone(146.2, 4900);
+		air_softmodem_lend(&adapt_mem);
+		air_softmodem_rx_open(&m, &tone, 8000, 0, on_chunk, NULL);
+		out_reset();
+		feed(&m, 8000, 0, tap_n, 256);
+		air_softmodem_lend(NULL);
+		air_softmodem_adapt_get(&v);
+		CHECK(compare(&tone, 200, 480, &nerr, &ncmp, &rms) && ncmp, "full scale: no signal to compare");
+		printf("  146.2 Hz tone near full scale: symbol errors %.2f %% (found %u.%u Hz)\n",
+		       100.0 * nerr / ncmp, v.tone_dhz / 10, v.tone_dhz % 10);
+		CHECK(v.tone_dhz == 1462 && (double)nerr / ncmp < 0.02, "full scale: %u, %u of %u symbols", v.tone_dhz, nerr, ncmp);
+	}
 	// No tone: none picked, however long (and the same data again and again, as silence repeats, picks none)
 	sample_tap(8000, 17, 3600, 2000, 300, 300);
 	e1 = run_adapt(&both, true, &ns1);
