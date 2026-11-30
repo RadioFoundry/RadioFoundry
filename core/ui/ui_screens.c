@@ -3887,10 +3887,12 @@ bool ui_m17_contact_name(uint64_t addr, char out[CODEPLUG_NAME_LEN + 1])
 	for (i = 0; i < m17_names_n && m17_names[i].addr != addr; i++)
 		;
 	if (i == m17_names_n) {
-		i = m17_names_next;
-		m17_names_next = (uint8_t)((i + 1u) % M17_NAME_CACHE);
-		if (m17_names_n < M17_NAME_CACHE)
-			m17_names_n++;
+		if (m17_names_n < M17_NAME_CACHE) {
+			i = m17_names_n++;	// the first fills in order, then the oldest goes
+		} else {
+			i = m17_names_next;
+			m17_names_next = (uint8_t)((i + 1u) % M17_NAME_CACHE);
+		}
 		m17_names[i].addr = addr;
 		m17_contact_find(addr, m17_names[i].name);
 	}

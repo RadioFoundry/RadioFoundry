@@ -991,7 +991,7 @@ static bool sim_zone_builtin(uint16_t index, zone_t *out);
 uint16_t codeplug_zone_count(void) { return sim_zones_edited ? sim_zn : 3; }
 
 // A codeplug written while the radio runs (cpwrite, cpdel:N, zonesize:Z,N): codeplug_serial() moves on
-static uint32_t sim_cp_serial;
+static uint32_t sim_cp_serial, sim_serial_epoch;
 static bool sim_cp_insert;		// cpwrite: zone 0 starts with channel 40, its other channels one position down
 static uint16_t sim_cp_deleted;		// cpdel:N: channel N is in no zone
 static uint8_t sim_zone_size[3];	// zonesize:Z,N: zone Z has its first N channels only (0: all)
@@ -3231,7 +3231,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	n_ct_edits = 0;
 	sim_m17_ct = false;
 	sim_names_reset();
-	sim_cp_serial = 0;
+	sim_cp_serial = (sim_serial_epoch += 1000u);	// never the same twice: the UI caches names by it
 	sim_cp_insert = false;
 	sim_cp_deleted = 0;
 	memset(sim_zone_size, 0, sizeof sim_zone_size);

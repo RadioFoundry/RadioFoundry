@@ -80,7 +80,7 @@ TFTP ([USB network](15-usb-network.md#programming-over-the-network)).
 | Radio | DMR ID, radio name (callsign), boot text, group and private call hang times, ARS server, IP gateway |
 | Channels | Every channel. The pencil button opens the full form: FM, DMR, scan and power, location, single frequency repeater |
 | Zones | Zones and their channels |
-| Contacts | Talkgroups and private-call contacts |
+| Contacts | Talkgroups and private-call contacts, and M17 contacts (a name and a callsign, [M17](24-m17.md#m17-contacts)) |
 | RX Group Lists | The talkgroups each channel listens to |
 | DTMF Contacts, APRS | DTMF contacts and APRS configurations |
 | Systems | Trunked systems and the identity of other digital modes: sites, control channels, channel plans and keys. Shown when the radio reports such a mode, or the codeplug has one ([below](#digital-modes-and-systems)) |

@@ -1790,6 +1790,16 @@ msgid "OK send  Back"
 msgstr "OK 发送  返回"
 
 #: core/ui/ui_menus.c
+msgctxt "M17_TOAST_CONTACT_M17_ONLY"
+msgid "M17 contact: M17 channels only"
+msgstr "M17联系人:仅限M17信道"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_TOAST_TALK_TO_FAILED"
+msgid "Couldn't queue Talk to"
+msgstr "无法设置目标"
+
+#: core/ui/ui_menus.c
 msgctxt "VALUE_NO_NAME"
 msgid "(no name)"
 msgstr "（无名称）"
@@ -2658,6 +2668,16 @@ msgstr "通话组"
 msgctxt "CONTACT_VALUE_CHANNEL_DEFAULT"
 msgid "Channel's"
 msgstr "信道的"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_WHY_CALLSIGN_FIRST"
+msgid "Type its callsign first"
+msgstr "请先输入其呼号"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_WHY_NOT_ALL"
+msgid "ALL can't be a contact"
+msgstr "ALL不能作为联系人"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_WHY_ID_FIRST"
@@ -4618,11 +4638,6 @@ msgstr "{PTT 一次  OK 使用  长按 OK 设定|OK 使用  长按 OK 设定}"
 msgctxt "M17_ROW_TYPE_CALLSIGN"
 msgid "Type a callsign…"
 msgstr "输入呼号……"
-
-#: core/ui/ui_menus.c
-msgctxt "M17_TOAST_TALK_TO_FAILED"
-msgid "Couldn't queue Talk to"
-msgstr "无法设置目标"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_ROW_SKIP_FOR_NOW"

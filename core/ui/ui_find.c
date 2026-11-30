@@ -19,6 +19,8 @@
 #include "font.h"
 #include "i18n.h"
 #include "codeplug/codeplug.h"
+#include "ui_screens.h"
+#include "m17/m17_contact.h"
 #include "config.h"
 #if CONFIG_DMR_TRUNK_GW
 #include "dmr/trunk/t3_pdu.h"
@@ -163,8 +165,21 @@ typedef struct {
 static bool contact_match(uint16_t index, const contact_t *c, void *ctx)
 {
 	contact_scan_t *cs = ctx;
-	if (c == NULL || (c->type & CONTACT_OF_KIND))
+	if (c == NULL)
 		return true;
+	if (c->type & CONTACT_OF_KIND) {
+		// An M17 contact matches by name or callsign (no ID: its octets are an address)
+#if CONFIG_M17_CONTACTS
+		uint64_t a;
+		char call[RADIO_M17_CALL_LEN];
+		if (cs->found < 6 && m17_contact_addr(c, &a) &&
+		    (ui_t9_match(c->name, query) || ui_t9_match(ui_m17_destination(a, call), query))) {
+			add(FR_CONTACT, index);
+			cs->found++;
+		}
+#endif
+		return cs->found < 6 || (cs->number && cs->priv == 0);
+	}
 	if (c->id == cs->num) {
 		cs->known = true;
 		if (c->type == CONTACT_PRIVATE && cs->priv == 0)
@@ -290,7 +305,7 @@ static bool find_target(uint16_t i, ui_target_t *t)
 	case FR_CONTACT: {
 		contact_t c;
 		if (!codeplug_contact((uint16_t)r->ref, &c))
-			return false;
+			return false;	// (an M17 contact is no numeric target: find_m17)
 		t->id = c.id;
 		t->group = c.type != CONTACT_PRIVATE;
 		t->saved = true;
@@ -358,6 +373,20 @@ static void find_item(uint16_t i, ui_item_t *it)
 		sb_str(&vb, TR(FIND_CHIP_ZONE, TEXT_ALT_OPEN "Zone" TEXT_ALT_NEXT TEXT_ALT_CLOSE));
 		break;
 	case FR_CONTACT:
+#if CONFIG_M17_CONTACTS
+		{
+			contact_t mc;
+			uint64_t ma;
+			char call[RADIO_M17_CALL_LEN];
+			if (ui_m17_slot((uint16_t)r->ref, &mc, &ma)) {
+				sb_str(&b, mc.name);
+				sb_chr(&b, ' ');
+				sb_str(&b, ui_m17_destination(ma, call));
+				sb_str(&vb, TR(FIND_CHIP_CONTACT, TEXT_ALT_OPEN "Contact" TEXT_ALT_NEXT TEXT_ALT_CLOSE));
+				break;
+			}
+		}
+#endif
 		if (find_target(i, &t)) {
 			char name[32];
 			if (t.group) {
@@ -447,6 +476,17 @@ static void find_select(uint16_t i, bool hold)
 		break;
 #endif
 	case FR_CONTACT:
+#if CONFIG_M17_CONTACTS
+		{
+			contact_t mc;
+			uint64_t ma;
+			if (ui_m17_slot((uint16_t)r->ref, &mc, &ma)) {
+				ui_m17_contact_talk(ma);
+				break;
+			}
+		}
+#endif
+		// fall through
 	case FR_TG:
 	case FR_PRIVATE:
 		if (find_target(i, &t))

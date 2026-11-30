@@ -346,6 +346,9 @@ opens from:
   talkgroup, 7 and more (a DMR ID) as a person.
 - Actions: Save as contact (item 7 for a person, item 4 for a talkgroup), for a target that isn't a contact. Its ID,
   type and name come with it.
+- The M17 Talk to picker (`m17-talk-to`, [m17.md](m17.md) 10.2): **Save as contact**, shown only while the destination
+  in force is a typed callsign (not a fixed row) that no M17 contact has. The editor opens on Type M17 with that
+  callsign, and the name starts as the callsign. After Save the picker lists the contact and the row is gone.
 
 The name starts as the target's name, else "TG 3100" for a talkgroup or the ID for a person.
 
@@ -353,14 +356,24 @@ The name starts as the target's name, else "TG 3100" for a talkgroup or the ID f
 |---|---|
 | Name | opens Text entry (2.1) |
 | ID | opens an editor that takes digits, as the channel editor's Own ID: the first digit starts a new ID, a digit past 16777214 is refused, BACK takes back a digit and with none typed closes it, OK keeps (nothing typed: unchanged) |
-| Type | Talkgroup / Private, flips |
-| Timeslot | Channel's / TS 1 / TS 2: the contact's timeslot override |
+| Type | Talkgroup / Private / M17, steps (M17 only where the radio runs it, `UI_FEAT_M17`, with `CONFIG_M17_CONTACTS`) |
+| Timeslot | Channel's / TS 1 / TS 2: the contact's timeslot override (not with M17) |
 | Save | saves |
 
+- **With Type M17** the rows are Name, **Callsign**, Type and Save. Callsign opens the destination text entry (nine
+  characters, a space allowed inside, [m17-codeplug.md](m17-codeplug.md) 5.2); changing the type starts the address
+  again. The record is an M17 contact ([m17-codeplug.md](m17-codeplug.md) 5).
 - Long SELECT anywhere saves. BACK opens Unsaved Changes ("Discard this new contact?"), "No, keep editing" first.
 - Save checks first and names the first problem in a toast: an empty name, a private ID past 16776415
   (`CODEPLUG_DMR_ID_MAX`), a contact with the same ID and type ("Already a contact: Q1AAA Joe"), no free contact
-  ("No room for more contacts", 1024).
+  ("No room for more contacts", 1024). For an M17 contact: no callsign ("Type its callsign first"), `ALL`
+  ("ALL can't be a contact"), an address that isn't one ("Not an M17 address"), a callsign another M17 contact has
+  ("Already a contact: Paddy").
+- **Contacts and Find list M17 contacts** (`CONFIG_M17_CONTACTS`): a row is the name, its value the callsign, and a
+  filter matches either. OK, and hold OK, on one sets the temporary Talk to of an M17 channel or VFO and goes Home; on
+  any other channel it says "M17 contact: M17 channels only". Actions (`#`) and one-shot PTT are DMR's and don't apply
+  to them. The DMR pickers (a channel's TX contact and RX group lists, Share To, the crash report's Send To, the talk
+  target picker) list numeric contacts only.
 - Save writes the lowest free contact with `codeplug_set_contact` as a storage job (`ui_svc_write_contact`). A failed
   write raises `UI_EV_SAVE_FAILED`. The radio core's name cache follows `codeplug_serial()`.
 - After a save the editor closes. From actions they show again, "In contacts" and under the new name; from Contacts

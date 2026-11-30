@@ -171,6 +171,15 @@ void ui_new_contact(const ui_target_t *t);
 // The M17 Talk to picker from Quick
 void ui_m17_pick_quick(void);
 #endif
+#if CONFIG_M17_CONTACTS
+// The M17 contact in a slot of the contact table, and its address
+bool ui_m17_slot(uint16_t slot, contact_t *c, uint64_t *addr);
+// OK on an M17 contact (Contacts, Find): the temporary Talk to of an M17 channel or VFO, else a toast
+void ui_m17_contact_talk(uint64_t addr);
+#if CONFIG_CONTACT_EDIT
+void ui_new_m17_contact(uint64_t addr);	// the contact editor on a new M17 contact (Talk to's Save as contact)
+#endif
+#endif
 // Talk to a target: temporary (SELECT) or permanent (long SELECT); goes Home and says what happened
 void ui_talk(const ui_target_t *t, bool permanent);
 // The board has a key for this action (as a short or a long press)

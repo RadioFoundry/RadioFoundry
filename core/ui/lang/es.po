@@ -1788,6 +1788,16 @@ msgid "OK send  Back"
 msgstr "OK enviar  Atrás"
 
 #: core/ui/ui_menus.c
+msgctxt "M17_TOAST_CONTACT_M17_ONLY"
+msgid "M17 contact: M17 channels only"
+msgstr "Contacto M17: solo canales M17"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_TOAST_TALK_TO_FAILED"
+msgid "Couldn't queue Talk to"
+msgstr "No se pudo aplicar el destino"
+
+#: core/ui/ui_menus.c
 msgctxt "VALUE_NO_NAME"
 msgid "(no name)"
 msgstr "(sin nombre)"
@@ -2656,6 +2666,16 @@ msgstr "Grupo"
 msgctxt "CONTACT_VALUE_CHANNEL_DEFAULT"
 msgid "Channel's"
 msgstr "Del canal"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_WHY_CALLSIGN_FIRST"
+msgid "Type its callsign first"
+msgstr "Escribe primero su indicativo"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_WHY_NOT_ALL"
+msgid "ALL can't be a contact"
+msgstr "ALL no puede ser un contacto"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_WHY_ID_FIRST"
@@ -4616,11 +4636,6 @@ msgstr "{PTT una vez  OK usar  Mant OK fijar|OK usar  Mant OK fijar}"
 msgctxt "M17_ROW_TYPE_CALLSIGN"
 msgid "Type a callsign…"
 msgstr "Escribir un indicativo…"
-
-#: core/ui/ui_menus.c
-msgctxt "M17_TOAST_TALK_TO_FAILED"
-msgid "Couldn't queue Talk to"
-msgstr "No se pudo aplicar el destino"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_ROW_SKIP_FOR_NOW"
