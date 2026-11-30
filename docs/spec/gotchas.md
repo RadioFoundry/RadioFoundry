@@ -159,19 +159,48 @@ through the chip: the board reports its chip in FM receive (`stm32_i2s_pcm_fm_ch
 FIFO while its PCM route is on (`audio.fifo_fm`, `test_beep_fm_fifo`). Radios: HR_C6000; the HR_C5000's FIFO is not
 known, so a board turns the path on with `prompt_fifo`.
 
-**1.15 The HR_C5000 hears BS sync only in repeater mode.**
-Symptom: on a direct channel, a call framed with BS sync, one burst every 60 ms and no CACH (as a simplex hotspot
-sends), was not heard at all: 0 of 8 calls, no timeslot interrupt, no report. MS sync calls on the same channel
-played. Cause: with 4:0x10 = 0x6B (ISRepeater clear) the chip finds MS and direct mode sync only; with 0x4F
-(ISRepeater set) the chip finds BS sync only. A test image with 0x4F on the direct channel heard the BS calls and none of
-the MS ones. Rule: on a direct channel the engine hunts both modes while nothing is taken
-([modem-hrc6000.md](modem-hrc6000.md) 5.3). A dwell shorter than a superframe (120 ms) lost whole calls: voice A, the
-only sync after the headers, fell at a switch every time. A call can lose up to about 1 s of its start. A first dwell in the direct mode after
+**1.15 The HR_C5000 hears BS sync only in repeater mode.** Symptom: on a direct channel, a call framed with BS sync, one
+burst every 60 ms and no CACH (as a simplex hotspot sends), was not heard at all: 0 of 8 calls, no timeslot interrupt,
+no report. MS sync calls on the same channel played. Cause: with 4:0x10 = 0x6B (ISRepeater clear) the chip finds MS and
+direct mode sync only; with 0x4F (ISRepeater set) the chip finds BS sync only. A test image with 0x4F on the direct
+channel heard the BS calls and none of the MS ones. Rule: on a direct channel the engine hunts both modes while nothing
+is taken ([modem-hrc6000.md](modem-hrc6000.md) 5.3). A dwell shorter than a superframe (120 ms) lost whole calls: voice
+A, the only sync after the headers, fell at a switch every time. The timed hunt also switched on a quiet channel: an MS
+call that keyed up in a BS dwell lost its headers and first superframe (a call 250 ms after another one lost its start
+in 5 of 10 runs, late entries their first superframe in most). With the board's carrier detector the hunt waits in the
+family last heard while the channel is quiet. The detector reads quiet between a direct-mode sender's bursts (each keyed
+on its own, 60 ms apart): with no hold, a portable's whole over after a BS call was lost. A carrier with gaps (a
+portable, first header at the carrier edge) gets a 60 ms first dwell, then the direct mode (a portable sends MS),
+restarted on a burst on air, for 780 ms (switching every 390 ms, a third to most of a portable's late entries lost a
+superframe across bench runs; back in the family last heard, late entries after a BS call were lost whole). A steady one (a hotspot's key-up, about
+0.55 s before its first header) moves after 80 ms to the family last heard on a steady carrier (BS at the start) for
+1.56 s (780 ms lost late entries and long key-ups): with the family last heard, a hotspot's call after a portable's
+played 19-31 of 36 voice bursts. After a call the chip finds a header's sync but no MS voice sync until the receiver
+restarts with a signal on air (a restart on the quiet channel did not help): a late entry played 13 of 33 voice bursts
+against 25 on the other radio, so the steady carrier also restarts the receiver. A first dwell in the direct mode after
 a transmission left the radio deaf for about 0.85 s to a BS-framed sender's answer; the first dwell is now in the mode
-of the last burst taken, read from the mode that heard the burst (a direct channel's bursts are labeled MS, whatever
-the mode heard). Test direct mode
-receive with both sync families. Radios: HR_C5000 (chip flag `bs_by_mode`); the HR_C6000 hears both families in
-either mode.
+of the last burst taken, read from the mode that heard the burst (a direct channel's bursts are labeled MS, whatever the
+mode heard). Test direct mode receive with both sync families. Radios: HR_C5000 (chip flag `bs_by_mode`); the HR_C6000
+hears both families in either mode.
+
+**1.16 The HR_C5000 keeps a received burst in the voice port for only about 1 ms.** Symptom: voice comes and goes in a
+call at any signal level: 5-10 % of bursts lost at random, mostly reads with no frame that checks (`tr ... bad`), while
+the bit errors of the bursts taken were no higher than another radio's on the same signal. Cause: the port holds the
+burst from the tick for about 1 ms, then the chip overwrites the burst with bytes that don't check. Reads of the same
+port after the tick read (86 ticks):
+
+| After the tick read | 0.5 ms | 1 ms | 2 ms or more |
+|---|---|---|---|
+| Port changed | 0 | 8 | 85 |
+
+Frames that check fell from 233 at the tick read to 2 from 2 ms on. Two things put the read past that window: the tick's
+own register work ahead of the read (the slot status, a system report serviced first), and a system interrupt already
+running when the tick came. The two lines share one priority, and the system interrupt took up to 1.15 ms. Rule: read
+the voice port first, from an interrupt that preempts the system one. The STM32 glue runs the timeslot line one level up
+for such a chip and pends the rest of the tick at the modem level (`hrc6000_dmr_isr_tick_port`); bus transfers still
+mask the port read, so the read never lands inside one. The host test (`test_tick_rx_port_first`) models a port that
+holds the burst only until the tick's first other transfer. On a part with 3 priority bits (13.11) the two levels are
+one: the read stays the tick's first transfer but waits for a system interrupt already running. Radios: HR_C5000.
 
 ## 2. DMR modem timing: HR_C7000
 
@@ -680,7 +709,9 @@ GITVERSION explicitly where there is no .git.
 built-in suffix rules. Build note.
 
 **13.4 Reproducible images.** Pinning the version string and build date made byte-for-byte comparisons of refactors
-possible (build_all --compare). Keep that ability.
+possible (build_all --compare). Keep that ability. A date or time in the image comes from the commit's time
+(`RFOUNDRY_GIT_TIME` and the strings the Makefile makes from it), never `__DATE__` or `__TIME__`: those made two builds
+of one commit differ in size, not just in the date. The firmware builds with `-Werror=date-time`.
 
 **13.5 One hardware version needed main.c unoptimized** in one configuration; one image per board version;
 the wrong build is harmless but deaf.
@@ -881,12 +912,18 @@ since a grounded line receives nothing. RF that holds a released line steadily l
 as held, and the transmit time-out ends it.
 
 **16.3 PTT on an empty mic jack.**
-Symptom: a radio powered on without its hand mic transmitted at once (RadioFoundry, issue #230). Cause: the mic's PTT
-line has no pull-up the firmware can set, and with nothing in the jack it reads low from power-on, which is a press.
-Rule: on a PTT line that comes through a connector, count a low as a press only once the line has read high since
-start-up, something plugged in (`drivers/input/plugptt`). Pulling the plug while armed still reads as a held press;
-the transmit timeout ends it, and with TX timeout Off nothing does until power-off. Radios: one confirmed. Check every
-radio with a mic jack: power on with the jack empty and watch the raw PTT pin (adding-a-radio.md, bring-up order).
+Symptom: a radio powered on without its hand mic transmitted at once (RadioFoundry, issue #230). Cause: the PTT pin's
+pad pull-up was left off, so with nothing in the jack the line floated and read low from power-on, which is a press. A
+floating line also picks up levels from a cable, and a mic without its own pull-up never reads high, so its PTT never
+keys. Rule: turn on the pad pull-up of every PTT input that comes through a connector, in the board's pin set-up.
+Where a board can't, or as a second guard, count a low as a press only once the line has idled high for 100 ms
+(`drivers/input/plugptt`, which `drivers/input/sharedptt` uses for a line shared with the cable's serial data). Highs
+read while the lines settle at start-up don't count: radios that counted them still keyed at power-on with a mic or a
+cable in (issue #716), since a line that reads high on the first scans and then falls to rest low reads as a press
+held from power-on. A press is a fall from idle high, the edge a pin interrupt sees, never a level found at start-up.
+Without a pull-up, pulling the plug while armed reads as a held press, which only the transmit timeout ends. Radios:
+one confirmed. Check every radio with a mic jack: power on with the jack empty and watch the raw PTT pin
+(adding-a-radio.md, bring-up order).
 
 **16.4 Encoder interrupt lost for good.**
 Symptom: the encoder stopped after a while; every key still worked (RadioFoundry, 2026-10-30). Cause: not found. The
@@ -901,17 +938,21 @@ boards with an interrupt-driven encoder; one confirmed.
 Symptom: on a radio whose PTT shares the host's RX line (16.2), PPP died soon after LCP opened and never came back:
 the radio sent and received nothing, the line read low with the cable unplugged, and only a power cycle cleared it.
 The radio kept running (keys, LEDs, its tasks). Cause: electrical, most likely a latch-up at the pad. When the radio
-starts sending while the host is still sending, the line is clamped low: driving the PTT pin high from the SoC
-didn't lift it, and a full SoC reset by the watchdog didn't release it. PPP isn't needed: debug link requests sent
-back to back, without waiting for the answers, did it within 15 ms. Request and answer in turn (the debug link, CPS)
-never did. Rule: on such a radio a host port write waits until the line has been quiet for a few milliseconds
+starts sending while the host is still sending, the line is clamped low: driving the PTT pin high from the SoC didn't
+lift it, and a full SoC reset by the watchdog didn't release it. PPP isn't needed: debug link requests sent back to
+back, without waiting for the answers, did it within 15 ms. Request and answer in turn (the debug link, CPS) never
+did. Rule: on such a radio a host port write waits until the line has been quiet for a few milliseconds
 (`HRC_HOST_TX_IDLE_MS`, `platform/hrc7000/uart_idle.h`), and PPP, whose host sends at any time, stays off. The wait
-can't stop a host that starts sending during the radio's answer; MMDVM and KISS hosts do that too, unchecked. A latched
-line reads as a held PTT, and a chip reset would start a new press, so a press on the shared line needs the pin to have
-read high since start-up and since the last good byte, and not to have gone low within 20 ms of the radio's own serial
-send (`drivers/input/sharedptt`). The start-up key guard can't catch it: the first scan reports nothing during the
-20 ms hold. A line that stays low that way for 2 s flashes the LEDs red and green fast until a power cycle. Don't
-reproduce it more than needed: a latch-up draws current. Radios: one confirmed.
+can't stop a host that starts sending during the radio's answer; MMDVM and KISS hosts do that too, unchecked. A
+latched line reads as a held PTT, and a chip reset would start a new press, so a press on the shared line needs the
+pin to have idled high since start-up (16.3), read high since the last exchange (a good byte and a send of the radio's
+own, both after the last high read), and not to have gone low within 20 ms of the radio's own serial send
+(`drivers/input/sharedptt`). A good byte alone is no latch: a key's bounce as the contact closes can frame one, and so
+can a hand mic as its key goes down. A first version took any good byte since the last high read for a latch, and on
+radios in the field a mic's PTT then never keyed: nothing for 2 s, then the stuck LEDs. The start-up key guard can't
+catch it: the first scan reports nothing during the 20 ms hold. A line that stays low that way for 2 s flashes the
+LEDs red and green fast until a power cycle. Don't reproduce it more than needed: a latch-up draws current. Radios:
+one confirmed.
 
 **16.6 A programming cable whose adapter stopped sending.**
 Symptom: through one K-type PL2303 cable on macOS a radio never took the boot ROM load and answered no debug link
