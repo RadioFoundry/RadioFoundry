@@ -18,6 +18,14 @@ static const uint8_t frame[C2FX_BITS_BYTES] = { 0xc8, 0xa0, 0x61, 0x72, 0x94, 0x
 
 enum { PLAIN_DECODES = 50, PROFILE_DECODES = 10, PROBE_TRIES = 100 };
 
+// The whole run is about 110 codec calls: back to back on the audio task it can outlast the hang check, which needs
+// the idle task (review 111 finding 3). A tick's sleep between calls lets the UI and idle tasks run; it is outside every
+// timed region
+static void bench_yield(void)
+{
+	vTaskDelay(1);
+}
+
 static uint32_t pcm_crc32(const int16_t pcm[C2FX_FRAME_LEN])
 {
 	uint32_t crc = UINT32_MAX;
@@ -97,6 +105,7 @@ bool m17_bench_run(c2fx_dec_t *dec, void *encoder, c2fx_scratch_t *scratch, int1
 			result->dec_cycles = cycles;
 		if (i == 0)
 			result->dec_crc = pcm_crc32(pcm);
+		bench_yield();
 	}
 	m17_bench_count_hal_reads = false;
 	result->dec_mean = (uint32_t)(dec_sum / PLAIN_DECODES);
@@ -111,13 +120,16 @@ bool m17_bench_run(c2fx_dec_t *dec, void *encoder, c2fx_scratch_t *scratch, int1
 
 		c2fx_decode(dec, frame, pcm, scratch);
 		prof_sum += hal_cycles() - start;
+		bench_yield();
 	}
 	c2fx_port_profile = false;
 
 	result->prof_total = (uint32_t)(prof_sum / PROFILE_DECODES);
 	store_hook_means(result);
 
+	bench_yield();
 	result->loop_cycles = measure_loop_cycles();
+	bench_yield();
 
 	// Reset the decoder history before each probe to match the first plain decode.
 	c2fx_dec_init(dec);
@@ -127,6 +139,7 @@ bool m17_bench_run(c2fx_dec_t *dec, void *encoder, c2fx_scratch_t *scratch, int1
 	uint32_t cycles = hal_cycles() - start;
 	xTaskResumeAll();
 	result->dec_nosched = cycles;
+	bench_yield();
 
 	// Mask interrupts for one decode only to bound latency and stay within the audio hang check.
 	c2fx_dec_init(dec);
@@ -136,6 +149,7 @@ bool m17_bench_run(c2fx_dec_t *dec, void *encoder, c2fx_scratch_t *scratch, int1
 	cycles = hal_cycles() - start;
 	taskEXIT_CRITICAL();
 	result->dec_masked = cycles;
+	bench_yield();
 
 #ifndef C2FX_NO_ENCODER
 	if (encoder != NULL) {
@@ -157,9 +171,14 @@ bool m17_bench_run(c2fx_dec_t *dec, void *encoder, c2fx_scratch_t *scratch, int1
 		}
 		c2fx_enc_init(enc);
 		for (unsigned i = 0; i < PLAIN_DECODES; i++) {
+			// The encode alone: the scheduler held, so the modem task (the audio task's priority) does not run
+			// inside the figure. Interrupts still do
+			vTaskSuspendAll();
 			uint32_t enc_start = hal_cycles();
 			c2fx_encode(enc, pcm, bits, scratch);
 			uint32_t enc_cycles = hal_cycles() - enc_start;
+			xTaskResumeAll();
+			bench_yield();
 			enc_sum += enc_cycles;
 			if (enc_cycles > result->enc_cycles)
 				result->enc_cycles = enc_cycles;

@@ -12,7 +12,8 @@
 #include "radio/radio.h"
 #include "radio/mic_gain.h"
 
-#define BENCH_WAIT_MS 2000u
+// The bench sleeps a tick between its codec calls (m17_bench.c): about 120 ms more than its codec time
+#define BENCH_WAIT_MS 6000u
 
 _Static_assert(AUDIO_BLOCK_SAMPLES == C2FX_FRAME_LEN, "one PCM block must hold one decoded frame");
 

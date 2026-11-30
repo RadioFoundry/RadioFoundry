@@ -9,6 +9,7 @@ void xTaskNotifyGive(TaskHandle_t task);
 unsigned uxTaskGetStackHighWaterMark(TaskHandle_t task);
 
 void vTaskSuspendAll(void);
+void vTaskDelay(TickType_t ticks);
 int xTaskResumeAll(void);
 
 void test_enter_critical(void);

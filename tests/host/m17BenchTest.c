@@ -51,6 +51,13 @@ static int16_t pcm[C2FX_FRAME_LEN];
 static int16_t first_frame_pcm[C2FX_FRAME_LEN];
 static bool check_calibration;
 static unsigned suspends, resumes, critical_enters, critical_exits;
+static unsigned yields, yields_suspended;	// vTaskDelay calls, and those made with the scheduler held
+static unsigned held;				// vTaskSuspendAll depth
+#ifndef C2FX_NO_ENCODER
+#define TIMED_ENCODES 50u	// each with the scheduler held
+#else
+#define TIMED_ENCODES 0u
+#endif
 
 void m17VoiceGetCounts(m17_voice_counts_t *out)
 {
@@ -63,22 +70,36 @@ int radio_mic_pcm_db(void)
 	return 18;
 }
 
+// The first suspend is the calibration decode (dec_nosched): its PCM must be the first frame's. The encoder's timed
+// encodes suspend too (review 111 finding 3)
 void vTaskSuspendAll(void)
 {
+	held++;
 	if (check_calibration) {
+		if (suspends == 0)
+			memset(pcm, 0, sizeof pcm);
 		suspends++;
-		memset(pcm, 0, sizeof pcm);
 	}
 }
 
 int xTaskResumeAll(void)
 {
+	held--;
 	if (check_calibration) {
-		if (memcmp(pcm, first_frame_pcm, sizeof pcm) != 0)
+		if (resumes == 0 && memcmp(pcm, first_frame_pcm, sizeof pcm) != 0)
 			abort();
 		resumes++;
 	}
 	return 0;
+}
+
+void vTaskDelay(TickType_t ticks)
+{
+	if (ticks == 0)
+		abort();
+	yields++;
+	if (held != 0)
+		yields_suspended++;
 }
 
 void test_enter_critical(void)
@@ -274,7 +295,7 @@ static bool calibration_checks(void)
 	bool ran = m17_bench_run(&dec, ENC, scratch, pcm, &result);
 	check_calibration = false;
 	if (!ran || result.dec_crc != 0xb012ff9eu ||
-	    suspends != 1 || resumes != 1 || critical_enters != 1 || critical_exits != 1 ||
+	    suspends != 1 + TIMED_ENCODES || resumes != 1 + TIMED_ENCODES || critical_enters != 1 || critical_exits != 1 ||
 	    result.loop_cycles != 1 || result.dec_nosched != 1 || result.dec_masked != 1 ||
 	    m17_bench_loop_sink != 0x3988c820u)
 		return false;
@@ -300,6 +321,23 @@ static bool calibration_checks(void)
 #endif
 }
 
+// The bench sleeps between its codec calls, so the UI and idle tasks run and the hang check is fed (review 111
+// finding 3): at least one yield per timed codec call (50 plain and 10 profile decodes, the two calibration decodes,
+// the timed encodes), none with the scheduler held
+static bool bench_yields(void)
+{
+	m17_bench_result_t result;
+	unsigned want = 50u + 10u + 2u + TIMED_ENCODES;
+
+	yields = yields_suspended = 0;
+	if (!m17_bench_run(&dec, ENC, scratch, pcm, &result) || yields < want || yields_suspended != 0 || held != 0) {
+		fprintf(stderr, "m17BenchTest: %u yields (want %u), %u with the scheduler held\n", yields, want,
+			yields_suspended);
+		return false;
+	}
+	return true;
+}
+
 int main(void)
 {
 	scratch = malloc(sizeof *scratch);
@@ -307,7 +345,7 @@ int main(void)
 		return 1;
 	reads = 0;
 	bool passed = measurements_match() && command_completes() && profile_checks();
-	passed = passed && calibration_checks();
+	passed = passed && calibration_checks() && bench_yields();
 	free(scratch);
 	if (!passed) {
 		fputs("m17BenchTest: bench check failed\n", stderr);
@@ -315,5 +353,6 @@ int main(void)
 	}
 	puts("m17BenchTest: PCM CRC b012ff9e, 50 timed decodes, missing scratch refused, command and view passed");
 	puts("m17BenchTest: bit-exact calibration decodes, balanced RTOS calls, loop result 3988c820, separate view keys passed");
+	puts("m17BenchTest: a yield after every timed codec call, encodes timed with the scheduler held");
 	return 0;
 }

@@ -1461,7 +1461,7 @@ class DebugLink:
         if v.get("m17.voice_mem") != "1":
             raise DebugLinkError("M17 has no codec memory", ST_UNAVAILABLE)
         try:
-            self.request(RADIO, bytes([OP_M17, 5]), timeout=max(self.timeout, 3.0))
+            self.request(RADIO, bytes([OP_M17, 5]), timeout=max(self.timeout, 7.0))	# the radio waits 6 s
         except DebugLinkError as e:
             if e.status == ST_UNAVAILABLE:
                 raise DebugLinkError("M17 has no codec memory", e.status) from e
