@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Josh Noble (KN0BLE)
+// Copyright (c) 2026 The RadioFoundry Authors
 // Host test of the Morse timing (core/radio/morse.c, docs/spec/morse.md): the added punctuation, prosigns, Farnsworth
 // spacing and a longer text buffer (built with MORSE_TEXT_MAX raised, as a message sender would). The CW ID's PARIS
 // timing and keying basics are in mmdvmTest.c. Expected values are worked out by hand from ITU-R M.1677-1 and the ARRL

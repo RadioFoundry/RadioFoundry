@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Josh Noble (KN0BLE)
+// Copyright (c) 2026 The RadioFoundry Authors
 // CW messages (radio_cwmsg.h, docs/spec/morse.md 5)
 #include "config.h"
 #if CONFIG_CW_SEND	// the whole file

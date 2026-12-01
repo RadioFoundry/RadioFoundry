@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Josh Noble (KN0BLE)
+// Copyright (c) 2026 The RadioFoundry Authors
 // CW messages (CONFIG_CW_SEND, docs/spec/morse.md 5): the text the UI hands the radio task, the canned messages'
 // {CALL}, and what became of the last message. No hardware and no RTOS here: the radio core (radio_sm.c) keys it.
 #ifndef RADIO_CWMSG_H

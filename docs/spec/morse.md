@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-<!-- Copyright (c) 2026 Josh Noble (KN0BLE) -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
 
 # Morse timing
 
