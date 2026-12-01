@@ -180,7 +180,7 @@ nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
 | | |
 |---|---|
 | Switch | `CONFIG_AIR_RX_ADAPT`, turned on by a mode that asks; needs an air-framed mode and `CONFIG_SUBTONE` (the tone and code lists, `core/radio/tones.h`) |
-| Boards | HR_C7000 only so far ([feature-matrix.md](../feature-matrix.md)) |
+| Boards | HR_C7000 and HR_C6000 radios; what is tested on each: [feature-matrix.md](../feature-matrix.md) |
 | State | Lent by the mode's engine for its session (`air_softmodem_lend`, about 1.6 KB). The soft modem grows by a pointer |
 | Per-sample path | 32 bits, no divide (section 6). The equalizer divides once a symbol, the DCS search once a word |
 | Coefficients | Worked out in integers at open and at a pick (a series cosine). No floating point |
@@ -217,6 +217,8 @@ nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
 | Lock | A standard code's codeword locks, only while the receiver is locked to a signal (on noise alone a few words' average can pass for a codeword); three words that are not unlock. The code is reported once it has been read twice; until then one word that isn't it ends the lock. Forgotten with the tone after 2 s with no sync |
 | Removal | While locked, the word read times one bit's shape (at each of the 8 places in a bit, the mean of the 23 bits' bins, each with its bit's sign), interpolated between bins, off each sample before the CTCSS notch |
 | Code | Read as a standard code (`tones_dcs`) from any rotation; an inverted code reads as its pair (023 inverted is 047) |
+| Occurrence | Expected to be extremely rare, and may not occur on the air at all: no repeater that sends DCS under C4FM is on record here. Every DCS result is from a model or a bench signal |
+| Limits | With only a DCS code under the signal, the tone search can pick a CTCSS tone that isn't there: 13 of 80 bench calls at 650 Hz deviation, all with 125 or 365 (192.8 or 210.7 Hz, some then 199.5 Hz), 87 to 89 of 89 frames received in each. Left as it is, for how rare the case is |
 
 **Modeled channel** (`airSoftmodemTest`, a C4FM profile at 4800 symbols/s, 8 kHz tap), symbol errors:
 

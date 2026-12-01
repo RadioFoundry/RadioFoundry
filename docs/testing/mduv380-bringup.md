@@ -71,6 +71,13 @@ The overnight build lacked the last fix (the equalizer starting over with the no
 all 50 tones, 10 calls with 127.3 Hz and a repeater's deviation, 17 clean calls each. Nothing was cut short and no tone
 was picked wrongly. The last row is that build. A repeater that sends a tone was received by ear.
 
+The clean calls leave out the 6 of each radio at the weakest level (amplitude 0.25), where no tone was picked.
+
+DCS codes alone (023, 125, 365, 754, each also inverted) at 650 Hz deviation, 40 calls for each radio: 5 calls on the
+HR_C6000 and 8 on the HR_C7000, all with 125 or 365, picked a CTCSS tone that wasn't sent. Each of them received 87 to
+89 of 89 frames, with one FICH failure in the 13 together. DCS under C4FM is expected to be
+extremely rare and may not occur on the air at all (air-interface.md 6.1), so this is left as it is.
+
 Receive path, share of the CPU (`airp.rx_work_us` / `airp.rx_span_us`), during a call:
 
 | Options | HR_C6000 (from flash) | HR_C7000 |
