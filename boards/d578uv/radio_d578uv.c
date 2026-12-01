@@ -2102,9 +2102,12 @@ static bool am_leave(void) { return false; }
 // ---- Broadcast FM: the KTMicro receiver's FM mode (hal_bcast.h, 5.4) ----
 
 
+static void chips_off(void);
+
 // On: taken back from AM first (chip 3 off, side B again), then the broadcast set-up: chip 3's output bit 6 clear, the
-// receiver set up once, FM mode, the last frequency. Muted until audio(true). Off: muted, and the receiver stays
-// powered (no standby write is known); an AM set-up made since is left alone
+// receiver set up once, FM mode, the last frequency, and side A's chips off. Muted until audio(true). Off: muted, and
+// the receiver stays powered (no standby write is known); an AM set-up made since is left alone. Side A tunes again
+// with the next rx()
 static bool bc_power(bool on)
 {
 	if (!on) {
@@ -2137,6 +2140,12 @@ static bool bc_power(bool on)
 		rda_heard = 0;		// powered up muted
 	} else if (!kt_init() || !ktamfm_fm(&kt) || !ktamfm_tune_fm(&kt, bc_khz)) {
 		return false;
+	}
+	// The broadcast receiver plays through the same gate as side A (audio_route(): a_rf), so side A's chips, still
+	// tuned to the last channel, would sound under the station: the open squelch's noise, or that channel's calls. The
+	// air band stops them the same way (rx_am)
+	if (chips_ready && !transmitting) {
+		chips_off();
 	}
 	bc_on = true;
 	bc_audio = false;

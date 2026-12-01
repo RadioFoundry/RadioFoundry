@@ -13,6 +13,8 @@ by its class ([rf-wx4818n.md](rf-wx4818n.md); diagnostics line 13 shows the resu
 probe runs once a boot, the two classes in turn per slot. With a WX4818N as side A's transceiver the radio refuses the
 transmit audio not yet written for that class (1750 Hz and keyed tones, DTMF, APRS, P25 and NXDN transmit), and VOX
 never keys. With a WX4818N in either of side B's slots (chips 1 and 3) the radio refuses the air band.
+The broadcast FM receiver plays through the speaker gate side A uses, so side A's chips are switched off while it plays
+(`bc_power`); `boards/d578uva/hil/test_bcast_side_a.py` reads chip 0's run state around the broadcast band.
 On the AT-D868UV, every bus (the SCT3258 host port, the LCD, the SPI NAND, the AT1846S and I2C) is bit-banged on GPIO: the vendor firmware uses no SPI, I2C or EXMC peripheral. Loading our firmware looks possible: native USB, a documented vendor
 update mode, and SWD pads with no read-out protection on the units documented so far. The cost is the baseband.
 RadioFoundry's burst-level modem and vocoder interfaces don't map onto it directly, and features that need the AMBE bits
