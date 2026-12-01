@@ -28,6 +28,7 @@ static void bit_put(uint8_t *p, uint16_t i, uint8_t b)
 static void call_start(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, bool late)
 {
 	memset(&c->call, 0, sizeof c->call);
+	c->sf_vcall_seen = false;
 	c->call.late = late;
 	c->call.ran = f->sacch_errs >= 0 ? NXDN_SR_RAN(f->sacch[0]) : c->rx.ran;
 	c->call.rssi_dbm = f->rssi_dbm;
@@ -60,8 +61,9 @@ static bool playable(const nxdn_call_rx_t *c)
 	       (mode == NXDN_VOICE_4800_EHR || mode == NXDN_VOICE_9600_EHR);
 }
 
-// A layer 3 message from a FACCH1 or a superframe's SACCH. head: from a call's first frame (non-superframe)
-static void on_msg(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, const uint8_t *msg, bool head)
+// A layer 3 message from a FACCH1 or a superframe's SACCH. head: from a call's first frame (non-superframe); weak:
+// the superframe's SACCH message (sf_vcall)
+static void on_msg(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, const uint8_t *msg, bool head, bool weak)
 {
 	nxdn_vcall_t v;
 
@@ -69,6 +71,14 @@ static void on_msg(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, const uint8_t *m
 	case NXDN_MSG_VCALL:
 		if (!nxdn_vcall_parse(msg, &v))
 			return;
+		if (weak && c->active && c->call.have_vcall) {
+			bool confirmed = c->sf_vcall_seen && !memcmp(&v, &c->sf_vcall, sizeof v);
+			bool same = !memcmp(&v, &c->call.vcall, sizeof v);
+			c->sf_vcall = v;
+			c->sf_vcall_seen = !same && !confirmed;
+			if (!same && !confirmed)
+				return;
+		}
 		// A header after voice: a new call whose start the old one's release was lost before
 		if (c->active && head && c->call.have_vcall && memcmp(&v, &c->call.vcall, sizeof v))
 			call_end(c);
@@ -116,7 +126,7 @@ static void sf_part(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f)
 	c->sf_next = (int8_t)(part + 1);
 	if (part == 3 && c->sf_parts == 0x0F) {
 		c->sf_next = -1;
-		on_msg(c, f, c->sf, false);
+		on_msg(c, f, c->sf, false, true);
 	}
 }
 
@@ -170,7 +180,7 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 		}
 		c->stats.fec_bits += (uint32_t)errs;
 		// (both halves are read: an encrypted call's header carries its VCALL_IV in the second, TS 1-B 4.1.5)
-		on_msg(c, f, msg, !sf);
+		on_msg(c, f, msg, !sf, false);
 	}
 	// Voice in the halves not taken
 	for (uint8_t n = 0; n < NXDN_VOICE_FRAMES; n++) {

@@ -209,6 +209,11 @@ typedef struct {
 	uint8_t sf[NXDN_SACCH_MSG_BYTES];
 	uint8_t sf_parts;		// bit k: part k is in
 	int8_t sf_next;			// the part expected next, -1 none
+	// A superframe's VCALL that differs from the call's, kept until a second one confirms it: the four SACCH parts carry
+	// only a 6-bit CRC each, so one in about 64 corrupted parts passes, where a FACCH1's 12-bit CRC replaces the VCALL
+	// at once
+	nxdn_vcall_t sf_vcall;
+	bool sf_vcall_seen;
 	uint16_t scramble_key;		// zero disables NXDN scramble decryption
 	nxdn_call_stats_t stats;
 } nxdn_call_rx_t;

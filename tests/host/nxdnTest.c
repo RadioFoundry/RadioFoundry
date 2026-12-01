@@ -335,6 +335,31 @@ static void testCalls(void)
 		CHECK(got.voice == 32 && voice_in_order(0, 30), "clear call: %u voice frames", got.voice);
 		CHECK(st.sacch_fail == 0 && st.facch_fail == 0 && st.voice_held == 0, "clear call: fails %u %u", st.sacch_fail, st.facch_fail);
 	}
+	// A superframe's VCALL that differs (another destination) is taken only when the next superframe confirms it: one
+	// alone may be a corrupted SACCH message that passed its 6-bit CRCs. The call's first superframe (frames 1-4) from
+	// the same call to another group, then both (frames 1-8)
+	{
+		nxdn_vcall_t w = v;
+		uint32_t base;
+		uint32_t keep_n = tx_n, sf_at = call_at + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS;
+		static uint8_t orig[8 * NXDN_FRAME_SYMS];
+
+		receive(&nxdn_air_mode, 7, 0, true);
+		base = got.updates;
+		w.dst = 21;
+		make_call(&w, 7, false, 30);
+		memcpy(orig, &tx_air[sf_at], sizeof orig);
+		memcpy(&tx_air[sf_at], &tx_air[keep_n + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS], 4 * NXDN_FRAME_SYMS);
+		tx_n = keep_n;
+		receive(&nxdn_air_mode, 7, 0, true);
+		CHECK(got.starts == 1 && got.updates == base && got.call.vcall.dst == 20,
+		      "one superframe to group 21: %u updates (%u without), the call's %u", got.updates, base, got.call.vcall.dst);
+		memcpy(&tx_air[sf_at], &tx_air[keep_n + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS], 8 * NXDN_FRAME_SYMS);
+		tx_n = keep_n;
+		receive(&nxdn_air_mode, 7, 0, true);
+		CHECK(got.starts == 1 && got.call.vcall.dst == 21, "two superframes to group 21: the call's %u", got.call.vcall.dst);
+		memcpy(&tx_air[sf_at], orig, sizeof orig);
+	}
 	// RAN squelch: another RAN is never heard; RAN 0 hears every one
 	st = receive(&nxdn_air_mode, 8, 0, true);
 	CHECK(got.starts == 0 && got.voice == 0, "RAN 8 heard RAN 7: %u starts", got.starts);
