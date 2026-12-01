@@ -192,13 +192,16 @@ static uint32_t crc32(const uint8_t *p, uint32_t len)
 	return ~crc;
 }
 
-#define CODEC_HPL		3	// the headphone driver's write in codec_writes
+#define CODEC_HPL		0	// the headphone driver's write in codec_writes
+#define CODEC_OUTPUTS		3	// the first writes: the outputs, which rec_mute mutes in the same order
 
+// The levels from calibration first, the outputs leading. The calibration block holds them as LOL, LOR, the right
+// MICPGA, HPL (cal_at)
 static sct_codec_write_t codec_writes[] = {
-	{ 1, 0x12, 0 },			// level from calibration
-	{ 1, 0x13, 0 },			// level from calibration
-	{ 1, 0x3C, 0 },			// level from calibration
-	{ 1, 0x10, 0 },			// level from calibration (CODEC_HPL)
+	{ 1, 0x10, 0 },			// HPL (CODEC_HPL)
+	{ 1, 0x12, 0 },			// LOL
+	{ 1, 0x13, 0 },			// LOR
+	{ 1, 0x3C, 0 },
 	{ 1, 0x34, 0x80 },
 	{ 0, 0x56, 0x80 | MIC_GAIN },
 	{ 0, 0x58, MIC_GAIN },
@@ -297,6 +300,10 @@ static const sct_codec_write_t hpl_mute = { 1, 0x10, 0x40 };
 // The ADC muted once the call is ending, left and right (TLV320AIC3204 page 0 register 82, bits 7 and 3)
 static const sct_codec_write_t mic_off = { 0, 0x52, 0x88 };
 static const sct_codec_write_t mic_on = { 0, 0x52, 0x00 };
+// The codec's outputs muted while the encoder runs for a P25 or NXDN transmission: its loop-back plays the encoded
+// microphone on them, and with the headphone and line drivers on, that audio went out on top of PB9's samples (off air,
+// about 2 dB more FM audio, most below 2 kHz). The first CODEC_OUTPUTS of codec_writes restore them
+static const sct_codec_write_t rec_mute[CODEC_OUTPUTS] = { { 1, 0x10, 0x40 }, { 1, 0x12, 0x40 }, { 1, 0x13, 0x40 } };
 
 // The calibrated values: the four codec levels into the first four writes, the digital mode gains, and DMR_OFFSET
 static void cal_values(void)
@@ -306,8 +313,9 @@ static void cal_values(void)
 
 	if (base == 0 || !d578uv_nand_read_any(base + CAL_AUDIO, v, sizeof(v), NULL))
 		memcpy(v, cal_audio_default, sizeof(v));
+	static const uint8_t cal_at[4] = { 1, 2, 3, 0 };	// codec_writes' index of each calibrated level
 	for (int i = 0; i < 4; i++)
-		codec_writes[i].value = v[i];
+		codec_writes[cal_at[i]].value = v[i];
 	memcpy(spk_gain, &v[CAL_SPK], sizeof(spk_gain));
 	memcpy(mic_gain, &v[CAL_MIC], sizeof(mic_gain));
 	if (base == 0 || !d578uv_nand_read_any(base + CAL_OFFSET, dmr_offset, sizeof(dmr_offset), NULL))
@@ -484,6 +492,9 @@ static const sct_dmr_port_t port = {
 	.codec_rx = &codec_writes[CODEC_HPL],
 	.codec_mic_off = &mic_off,
 	.codec_mic_on = &mic_on,
+	.codec_rec = rec_mute,
+	.codec_rec_end = codec_writes,
+	.codec_rec_count = CODEC_OUTPUTS,
 	.codec_start = codec_start,
 	.codec_start_count = sizeof(codec_start) / sizeof(codec_start[0]),
 	.tx_fields = port_tx_fields,

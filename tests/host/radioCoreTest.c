@@ -8989,6 +8989,11 @@ static bool mv_refuse;
 static bool mv_begin(void) { mv_begins++; return !mv_refuse; }
 static void mv_frame(const uint8_t ambe72[9]) { (void)ambe72; mv_frames++; }
 static void mv_end(void) { mv_ends++; }
+// Its encoder (record hooks): one frame each call, a count in its first byte
+static int mv_rec_begins, mv_rec_ends, mv_rec_frames;
+static bool mv_rec_begin(void) { mv_rec_begins++; return true; }
+static bool mv_rec_frame(uint8_t ambe72[9]) { memset(ambe72, mv_rec_frames++ & 0xFF, 9); return true; }
+static void mv_rec_end(void) { mv_rec_ends++; }
 
 static void test_modem_voice_nxdn(void)
 {
@@ -9035,6 +9040,26 @@ static void test_modem_voice_nxdn(void)
 	radio_nxdn_stats(&st);
 	CHECK(mv_begins == 2 && mv_frames == 0 && st.modem_refused == 1 && mv_ends == 1);
 	mv_refuse = false;
+
+	// Transmit: the modem's encoder runs from the key-up to the end, and every voice frame on air is its
+	mv_modem.rec_begin = mv_rec_begin;
+	mv_modem.rec_frame = mv_rec_frame;
+	mv_modem.rec_end = mv_rec_end;
+	run(300);
+	radio_nxdn_stats(&st);
+	uint32_t filler0 = st.tx_filler;
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(sm.view.state == RS_TX && mv_rec_begins == 1 && mv_rec_ends == 0 && mv_rec_frames >= 30);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 100 && sm.view.state != RS_IDLE; i++)
+		run(5);
+	radio_nxdn_stats(&st);
+	CHECK(sm.view.state == RS_IDLE && mv_rec_ends == 1 && st.modem_tx_frames == (uint32_t)mv_rec_frames &&
+	      st.tx_filler == filler0);
+	mv_modem.rec_begin = NULL;
+	mv_modem.rec_frame = NULL;
+	mv_modem.rec_end = NULL;
 	board.dmr = &sim_modem;
 	CHECK(!radio_nxdn_modem_voice());	// no play hooks: the DMR side's voice path, as before
 }

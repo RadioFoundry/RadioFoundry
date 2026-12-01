@@ -63,6 +63,12 @@ typedef struct {
 	// the return to receive
 	const sct_codec_write_t *codec_mic_off;
 	const sct_codec_write_t *codec_mic_on;
+	// Optional: codec writes sent before the encoder runs for another air mode's transmission (rec_begin), and their
+	// undo after (rec_end), codec_rec_count of each: the work mode's loop-back plays the encoded microphone on the
+	// codec's outputs, and any output that reaches the RF chip's modulation is muted while the RF chip sends that mode
+	const sct_codec_write_t *codec_rec;
+	const sct_codec_write_t *codec_rec_end;
+	uint8_t codec_rec_count;
 	// Optional: codec writes sent at each start, after the start packet: a codec setting the chip's own set-up
 	// doesn't make, such as a filter with less delay (modem-sct.md 5)
 	const sct_codec_write_t *codec_start;
@@ -107,6 +113,8 @@ typedef struct {
 	uint32_t drain_silent;	// transmissions with frames sent, ended by the drain time-out with no packet meanwhile
 	uint32_t rx_late;	// received voice bursts skipped: the poll came five bursts late or more (a stalled task)
 	uint32_t play_blocks;	// voice blocks of frames the MCU gave the vocoder to play (play_frame)
+	uint32_t rec_frames;	// frames the encoder gave the MCU (rec_begin)
+	uint32_t rec_lost;	// ... of them dropped: the MCU took none for REC_FRAMES frames
 	uint32_t first_ms;	// the poll time of the first of either, 0 none yet
 	uint8_t first[4];	// ... then: the transmission's state, its queued frames, the last event and NAK codes
 } sct_dmr_stats_t;

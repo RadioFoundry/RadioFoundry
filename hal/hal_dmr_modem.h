@@ -183,6 +183,12 @@ typedef struct {
 	bool (*play_begin)(void);
 	void (*play_frame)(const uint8_t ambe72[9]);
 	void (*play_end)(void);
+	// Optional (NULL: can't), the reverse for transmit: the modem's vocoder encodes the microphone with its DMR side
+	// stopped and hands the MCU its 72-bit air frames. rec_begin starts the encoder (false: can't now); rec_frame
+	// takes the oldest frame made (false: none yet), one each 20 ms; rec_end stops the encoder
+	bool (*rec_begin)(void);
+	bool (*rec_frame)(uint8_t ambe72[9]);
+	void (*rec_end)(void);
 	void (*set_embedded_lc)(const uint8_t lc[9]);	// spread over B-E from the next superframe
 	// Optional (NULL: the driver can't): voice burst F's 32-bit embedded field from the next tx_begin on, TX(31) first
 	// in field[0] bit 7 (an encrypted over's late-entry ALG / key ID, dmrFecPrivacyField); NULL: the chip's own filler

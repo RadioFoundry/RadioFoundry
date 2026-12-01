@@ -2254,6 +2254,82 @@ static void test_play(void)
 	booted = true;
 }
 
+// The encoder's frames for the MCU with the DMR side stopped (NXDN transmit): the block size, the work mode's
+// loop-back and the output to the MCU; reported blocks come out a frame at a time, oldest first, the oldest dropped
+// when the MCU falls two blocks behind; refused while the DMR side runs or a playback holds the vocoder
+static void test_rec(void)
+{
+	static const uint8_t block[] = { SCT_F_CHAN_D, 0xFF, 0x00 };
+	static const uint8_t setup[] = { SCT_F_CARRIER_READY, 0, SCT_F_WORK_MODE, 0, 0, 0, SCT_F_PROCESS_MODE, 0x02 };
+	static const uint8_t loop[] = { SCT_F_WORK_MODE, 0x03, 0x03, 0x00 };
+	static const uint8_t io_out[] = { SCT_F_VOCODER_IO_SET, 0x10 }, io_off[] = { SCT_F_VOCODER_IO_SET, 0x00 };
+	static const uint8_t idle[] = { SCT_F_WORK_MODE, 0, 0, 0 };
+	uint8_t rep[2 + 36], f[9];
+	sct_dmr_stats_t st;
+
+	sct_dmr_init(&port);
+	nsent = 0;
+	CHECK(m->rec_begin != NULL && m->rec_begin());
+	CHECK(nsent == 4 && pkt_is(0, SCT_TYPE_CONTROL, block, sizeof(block)) &&
+	      pkt_is(1, SCT_TYPE_DMR, setup, sizeof(setup)) && pkt_is(2, SCT_TYPE_DMR, loop, sizeof(loop)) &&
+	      pkt_is(3, SCT_TYPE_CONTROL, io_out, sizeof(io_out)));
+	CHECK(!m->rec_frame(f));	// nothing made yet
+	CHECK(!m->play_begin());	// the vocoder is the encoder's
+
+	rep[0] = SCT_F_CHAN_D;
+	rep[1] = 36;
+	for (uint8_t b = 0; b < 3; b++) {	// three blocks, the MCU taking none: the oldest 6 frames go
+		for (uint8_t i = 0; i < 4; i++)
+			memset(&rep[2 + 9 * i], 0x20 + 4 * b + i, 9);
+		chip_packet(rep, sizeof(rep), SCT_TYPE_READ, 100 + 80u * b);
+	}
+	for (uint8_t i = 0; i < 6; i++) {
+		CHECK(m->rec_frame(f) && f[0] == 0x26 + i && f[8] == 0x26 + i);
+	}
+	CHECK(!m->rec_frame(f));
+	sct_dmr_get_stats(&st);
+	CHECK(st.rec_frames == 12 && st.rec_lost == 6);
+
+	nsent = 0;
+	m->rec_end();
+	CHECK(nsent == 2 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)) && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
+	chip_packet(rep, sizeof(rep), SCT_TYPE_READ, 500);	// a late block after the end
+	CHECK(!m->rec_frame(f));
+	nsent = 0;
+	m->rec_end();
+	CHECK(nsent == 0);
+
+	// Not while the DMR side runs; a start takes the chip back from the encoder
+	start();
+	nsent = 0;
+	CHECK(!m->rec_begin() && nsent == 0);
+	m->stop();
+	CHECK(m->rec_begin());
+	nsent = 0;
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
+	CHECK(m->start(&cfg, on_event, NULL));
+	CHECK(nsent > 2 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)) && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
+	CHECK(!m->rec_frame(f));
+	m->stop();
+
+	// A board's codec write that takes the loop-back off the RF chip's modulation: first, and undone after the end
+	static const sct_codec_write_t lol_mute = { 1, 0x12, 0x40 }, lol_level = { 1, 0x12, 0x05 };
+	sct_dmr_port_t pr = port;
+
+	pr.codec_rec = &lol_mute;
+	pr.codec_rec_end = &lol_level;
+	pr.codec_rec_count = 1;
+	sct_dmr_init(&pr);
+	nsent = 0;
+	CHECK(m->rec_begin());
+	CHECK(nsent == 5 && is_codec(0, &lol_mute) && pkt_is(1, SCT_TYPE_CONTROL, block, sizeof(block)) &&
+	      pkt_is(4, SCT_TYPE_CONTROL, io_out, sizeof(io_out)));
+	nsent = 0;
+	m->rec_end();
+	CHECK(nsent == 3 && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)) && is_codec(2, &lol_level));
+	sct_dmr_init(&port);
+}
+
 static void test_field_raw(void)
 {
 	const uint8_t slot_ok[] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x00, SCT_F_DMR_CALL_SLOT, 0x00 };
@@ -2338,6 +2414,7 @@ int main(void)
 	test_field_access();
 	test_field_raw();
 	test_play();
+	test_rec();
 #if CONFIG_DEBUGLINK
 	test_report_log();
 #endif

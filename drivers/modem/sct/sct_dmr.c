@@ -20,6 +20,10 @@
 #define PLAY_FRAMES	4	// 72-bit frames a CHAN_D block holds for the vocoder (80 ms)
 #define PLAY_FRAME_BYTES	9
 #define VOCODER_IO_MCU_IN	0x08	// VOCODER_IO_SET bit 3: the decoder's frames come from the MCU
+#define VOCODER_IO_MCU_OUT	0x10	// VOCODER_IO_SET bits 5-4 01: the encoder's frames go to the MCU
+#define CHAN_D_CTL_LEN		0xFF	// CHAN_D with this length byte carries one control byte, not frames
+#define CHAN_D_CTL_4FRAMES	0x00	// ... the encoder's block: four 9-byte frames (modem-sct.md 7)
+#define REC_FRAMES		6	// encoder frames held for the MCU: a block (80 ms) and 40 ms of the MCU's lag
 
 // The 72-bit air frame of AMBE+2 silence (a DMR voice burst's, FEC included)
 static const uint8_t play_silence[PLAY_FRAME_BYTES] = { 0xB9, 0xE8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2A, 0x6B };
@@ -97,10 +101,14 @@ static struct {
 
 	uint8_t option[5];	// DMR_CALL_OPTION: the port's, unless a bench poke changed a byte
 
-	// The vocoder playing frames the MCU gives it (play_begin): a block of PLAY_FRAMES being filled
-	bool play;
-	uint8_t play_n;
-	uint8_t play_buf[PLAY_FRAMES * PLAY_FRAME_BYTES];
+	// The vocoder playing frames the MCU gives it (play_begin): a block of PLAY_FRAMES being filled. Or the encoder's
+	// frames for the MCU (rec_begin): a ring of REC_FRAMES, rec_n of them from rec_head. Never both, so one buffer
+	bool play, rec;
+	uint8_t play_n, rec_head, rec_n;
+	union {
+		uint8_t play_buf[PLAY_FRAMES * PLAY_FRAME_BYTES];
+		uint8_t rec_buf[REC_FRAMES * PLAY_FRAME_BYTES];
+	};
 
 	// One field asked from the debug link (sct_dmr_field_begin)
 	struct {
@@ -288,6 +296,13 @@ static void codec_write(const sct_codec_write_t *w)
 		return;
 	sct_pkt_codec(p, w);
 	s.port->send(p, sizeof(p), s.port->ctx);
+}
+
+// A list of the board's codec writes, codec_rec_count long (the record path's)
+static void codec_writes(const sct_codec_write_t *w)
+{
+	for (uint8_t i = 0; w != NULL && i < s.port->codec_rec_count; i++)
+		codec_write(&w[i]);
 }
 
 // The board's codec write for transmit, and its undo once the chip is back in receive
@@ -940,6 +955,21 @@ static __attribute__((noinline)) void log_field(uint8_t type, uint8_t id, const 
 }
 #endif
 
+// The encoder's block (rec_begin): whole frames into the ring; with the ring full the oldest goes
+static void rec_put(const uint8_t *d, uint8_t n)
+{
+	for (uint8_t at = 0; (uint8_t)(n - at) >= PLAY_FRAME_BYTES; at = (uint8_t)(at + PLAY_FRAME_BYTES)) {
+		if (s.rec_n == REC_FRAMES) {
+			s.rec_head = (uint8_t)((s.rec_head + 1u) % REC_FRAMES);
+			s.rec_n--;
+			s.st.rec_lost++;
+		}
+		memcpy(&s.rec_buf[((s.rec_head + s.rec_n) % REC_FRAMES) * PLAY_FRAME_BYTES], d + at, PLAY_FRAME_BYTES);
+		s.rec_n++;
+		s.st.rec_frames++;
+	}
+}
+
 // A raw write (an ID the length table doesn't know) can be a request answered by a report, such as a data memory
 // read (`20 3F <word>`). The walk stops at that ID, since its length can't be told; when it is the ID a raw write
 // waits on, the rest of the packet is the answer. Any other unknown ID stays a bad packet
@@ -992,6 +1022,10 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 		}
 		if (ack) {
 			rx_ack(id, d[0]);
+			continue;
+		}
+		if (id == SCT_F_CHAN_D && s.rec) {
+			rec_put(d, n);
 			continue;
 		}
 		if (!s.running)
@@ -1053,7 +1087,7 @@ static bool x_play_begin(void)
 	static const uint8_t idle[3] = { 0, 0, 0 }, loop[3] = { 0x03, 0x03, 0x00 };
 	sct_pkt_t p;
 
-	if (s.port == NULL || s.running || (s.port->ready != NULL && !s.port->ready(s.port->ctx)))
+	if (s.port == NULL || s.running || s.rec || (s.port->ready != NULL && !s.port->ready(s.port->ctx)))
 		return false;
 	s.play_n = 0;
 	sct_pkt_begin(&p, SCT_TYPE_DMR);
@@ -1103,6 +1137,71 @@ static void x_play_end(void)
 	send(&p);
 }
 
+// The encoder makes frames from the microphone with no call on the air (modem-sct.md 7.2): the block size first,
+// then the work mode's loop-back, which runs the encoder, and its output to the MCU. The chip reports each block of
+// four frames as a CHAN_D (packet()); its modulator stays idle, so nothing reaches the RF chip from here
+static bool x_rec_begin(void)
+{
+	static const uint8_t idle[3] = { 0, 0, 0 }, loop[3] = { 0x03, 0x03, 0x00 };
+	static const uint8_t block[3] = { SCT_F_CHAN_D, CHAN_D_CTL_LEN, CHAN_D_CTL_4FRAMES };
+	sct_pkt_t p;
+
+	if (s.port == NULL || s.running || s.play || (s.port->ready != NULL && !s.port->ready(s.port->ctx)))
+		return false;
+	s.rec_head = s.rec_n = 0;
+	codec_writes(s.port->codec_rec);
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	sct_pkt_add_raw(&p, block, sizeof(block));
+	if (!send(&p))
+		goto refused;
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add1(&p, SCT_F_CARRIER_READY, 0);
+	sct_pkt_add(&p, SCT_F_WORK_MODE, idle, 3);
+	sct_pkt_add1(&p, SCT_F_PROCESS_MODE, 0x02);
+	if (!send(&p))
+		goto refused;
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add(&p, SCT_F_WORK_MODE, loop, 3);
+	if (!send(&p))
+		goto refused;
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, VOCODER_IO_MCU_OUT);
+	s.rec = send(&p);
+	if (s.rec)
+		return true;
+refused:
+	codec_writes(s.port->codec_rec_end);
+	return false;
+}
+
+static bool x_rec_frame(uint8_t ambe72[PLAY_FRAME_BYTES])
+{
+	if (!s.rec || s.rec_n == 0)
+		return false;
+	memcpy(ambe72, &s.rec_buf[s.rec_head * PLAY_FRAME_BYTES], PLAY_FRAME_BYTES);
+	s.rec_head = (uint8_t)((s.rec_head + 1u) % REC_FRAMES);
+	s.rec_n--;
+	return true;
+}
+
+static void x_rec_end(void)
+{
+	static const uint8_t idle[3] = { 0, 0, 0 };
+	sct_pkt_t p;
+
+	if (!s.rec)
+		return;
+	s.rec = false;
+	s.rec_n = 0;
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, 0);
+	send(&p);
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add(&p, SCT_F_WORK_MODE, idle, 3);
+	send(&p);
+	codec_writes(s.port->codec_rec_end);
+}
+
 static void add_start_fields(sct_pkt_t *p, bool dmr)
 {
 	for (uint8_t i = 0; i < s.port->start_count; i++) {
@@ -1137,6 +1236,8 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 
 	if (s.play)
 		x_play_end();	// the DMR side takes the chip back
+	if (s.rec)
+		x_rec_end();
 	s.cfg = *cfg;
 	s.cb = cb;
 	s.cb_ctx = ctx;
@@ -1439,6 +1540,9 @@ LOCKED(bool, is_transmitting, (void), ())
 LOCKED(bool, play_begin, (void), ())
 LOCKED_VOID(play_frame, (const uint8_t ambe72[PLAY_FRAME_BYTES]), (ambe72))
 LOCKED_VOID(play_end, (void), ())
+LOCKED(bool, rec_begin, (void), ())
+LOCKED(bool, rec_frame, (uint8_t ambe72[PLAY_FRAME_BYTES]), (ambe72))
+LOCKED_VOID(rec_end, (void), ())
 
 static void m_health(dmr_modem_health_t *h)
 {
@@ -1479,6 +1583,9 @@ const hal_dmr_modem_t sct_dmr_modem = {
 	.play_begin = m_play_begin,
 	.play_frame = m_play_frame,
 	.play_end = m_play_end,
+	.rec_begin = m_rec_begin,
+	.rec_frame = m_rec_frame,
+	.rec_end = m_rec_end,
 	.clears_crc9 = true,	// modem-sct.md 6
 	.cach_ticks = true,	// DMR_SLOT_FOUND, sent for each CACH heard (rx_slot_found)
 };

@@ -309,14 +309,15 @@ it does for an FM signal, and closes it at the call's end; a call it doesn't pla
 open it. The board routes its speaker to the baseband's voice in DMR. Beeps have no PCM path either; such a board plays
 them through `beep_tone` ([radio-features.md](radio-features.md) 4).
 
-The vocoder's frames can be routed through the MCU. The driver uses this for one case, playback with the DMR side
-stopped (below); the DMR call path keeps the chip's own routing. Transmit through the MCU is open (section 10).
+The vocoder's frames can be routed through the MCU. The driver uses this for two cases with the DMR side stopped:
+playback (7.1) and the encoder's frames for another air mode's transmission (7.2). The DMR call path keeps the chip's
+own routing. Feeding the modulator from the MCU is open (section 10).
 
 | Item | What is known |
 | --- | --- |
 | Routing | `VOCODER_IO_SET` (0x3E, control, one byte): bit 6 the modulator takes frames from the MCU, bits 5-4 the encoder's output to the modem (00), the MCU (01) or both (10), bit 3 the decoder takes frames from the MCU, bit 2 the demodulator's frames also go to the MCU. 0 restores the normal path. Sent at any time, so it can be set per call |
 | Transport | `CHAN_D` (0x01): `01 LEN data`, a whole number of 9-byte frames, one frame per 20 ms. The chip sends its frames as reports and wants no answer: the demodulator's with TYPE 0x30 (far, read bit), and with bit 3 set TYPE 0x20. Frames from the MCU go with TYPE 0 and are answered |
-| Block size | In DMR receive the chip reports 36 bytes (four frames, 80 ms). 27 bytes (three frames, one DMR burst) is also used in DMR mode; what selects it is unknown |
+| Block size | In DMR receive the chip reports 36 bytes (four frames, 80 ms). A control `CHAN_D` with length 0xFF and one control byte sets it: bit 1 set selects 27 bytes (three frames, one DMR burst), clear 36; `01 FF 00` selects 36 |
 | Frame content | The 72 bits of the DMR air interface's AMBE frame, FEC included, in air order: a received call's frames matched the frames sent, byte for byte, but for bit errors on the air. So a DMR or NXDN stack hands the chip the same 9-byte frames it carries, with no bit mapping |
 | Receive, MCU in the loop | 0x0C (bits 3 and 2): the demodulator's frames go to the MCU, and the decoder plays what the MCU sends. Checked on a radio: during a received call of silence frames the speaker played speech fed as `CHAN_D`. With 0x08 alone the chip answers the frames but plays the call's own; with 0x04 alone it plays the call and copies its frames to the MCU |
 | No DMR call | With no call in progress the chip refuses `CHAN_D` under 0x0C, and under 0x08 alone it answers but plays nothing. It plays with the vocoder looped back (below) |
@@ -336,6 +337,27 @@ while its DMR engine is stopped and the chip is booted; a DMR start ends a playb
 Checked on a radio: speech frames from a bench NXDN call played at the speaker, and the same call carrying silence
 frames left the speaker at its noise floor. Blocks go as the frames arrive, at the air rate; the chip's buffering
 and what it does on a late block are not measured. The core opens the speaker path as for a played DMR call.
+
+### 7.2 Encoder to the MCU
+
+A voice mode the baseband doesn't modulate (NXDN, [nxdn.md](nxdn.md) 6) takes its 72-bit frames from the modem's
+optional `rec_begin`, `rec_frame` and `rec_end` hooks (`hal_dmr_modem_t`): the chip encodes the microphone and hands
+the MCU the frames, which the MCU's own modem sends. The driver accepts `rec_begin` only while its DMR engine is
+stopped, no playback is on and the chip is booted; a DMR start ends a recording first, and a playback is refused
+during one.
+
+| Step | Packets |
+| --- | --- |
+| Begin | the board's `codec_rec` writes; control: `CHAN_D` `FF 00` (36-byte blocks); DMR: `CARRIER_READY` 0, `WORK_MODE` 00 00 00, `PROCESS_MODE` 2; DMR: `WORK_MODE` 03 03 00; control: `VOCODER_IO_SET` 0x10 |
+| Frames | the chip reports `CHAN_D` with TYPE 0x20, 36 bytes (four frames) every 80 ms, and wants no answer. The driver keeps the last 8 frames; a full ring drops the oldest (`rec_lost`). `rec_frame` takes the oldest, one per 20 ms of air |
+| End | control: `VOCODER_IO_SET` 0; DMR: `WORK_MODE` 00 00 00; the board's `codec_rec_end` writes |
+
+The encoder reports only in the looped-back work mode (`03 03 00`) with `VOCODER_IO_SET` 0x10; the receive work mode
+never encodes. No call is started, so the chip's modulator stays idle and keys nothing. The loop-back plays the
+encoded microphone on the codec's outputs, so a board whose codec output reaches the RF chip's modulation mutes it
+with `codec_rec` (`sct_dmr_port_t`) while the encoder runs. Checked on a radio with the outputs left on: the over
+carried about 2 dB more FM audio below 2 kHz and the off-air receiver lost sync. With them muted, NXDN at 4800 bit/s
+decoded off air with no CRC failures, every frame the chip's.
 
 ## 8. Board glue
 
@@ -403,7 +425,8 @@ often (GET_LOG counts the lines lost). A board offers both through the debug lin
   - with the modulator fed by the MCU: how many blocks the chip buffers, when it asks for the next, and what it sends
     when a block is late. A hotspot or repeater needs the frames of a burst on air in that burst's slot;
   - whether frames from the MCU are accepted while the encoder isn't running (a network call with the microphone
-    idle).
+    idle);
+  - the encoder's latency from the microphone to the first frame reported (section 7.2).
   Each needs the chip and the SDR bench, through the debug link's raw field access (section 8).
 - Timing of `TX_DONE` against the last burst on air; checked against a fake chip only.
 

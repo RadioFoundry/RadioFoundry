@@ -159,8 +159,10 @@ A board whose baseband plays the voice (`CAP_MODEM_VOICE`) has no `hal_vocoder_t
 (`hal_dmr_modem_t.play_begin`, `play_frame`, `play_end`; [modem-sct.md](modem-sct.md) 7.1), the engine's 72-bit
 frames go to the modem unchanged, from the call's first voice frame to its end, and the core opens the speaker path
 while the call plays. Descrambling happens before the hook (the call layer re-adds the FEC), so the modem gets clear
-frames. Transmit on such a board is not written. Nothing in the tree encodes or decodes NXDN
-speech: the engine, the call layer, the tests and `nxdntool` move made-up patterns.
+frames. To transmit, a modem with the record hooks (`rec_begin`, `rec_frame`, `rec_end`; [modem-sct.md](modem-sct.md)
+7.2) encodes the microphone from the header on, and `tx_voice` takes its frames; a frame not ready yet goes as silence
+(`tx_filler`), and `nxdn.modem_tx_frames` counts the modem's. The engine scrambles them as any other frame. Nothing in
+the tree encodes or decodes NXDN speech: the engine, the call layer, the tests and `nxdntool` move made-up patterns.
 
 With `CONFIG_NXDN_SCRAMBLER` and a key from 1 to 32767, TS 1-D 5.3.1 and 5.4.4.1 apply a key-seeded 15-bit sequence
 to the 49 vocoder bits before FEC. The sequence restarts at each four-frame superframe; the positions of 9600-bit/s
@@ -312,6 +314,7 @@ its CRC and frame whitening against the clauses. The NXDN Scrambler uses the pub
 | A short sync | one wrong symbol in a header's FSW makes the framer miss the header (10 symbols, the fit's limit); the call is joined late at the next superframe | 5.3.1.2 |
 | Unit ID range | 1 to 65519 (the top IDs are special) | TS 1-B |
 | A board's transmit pulse | the provider's shaping at the profile's symbol rate and deviation, as its fit reports (`AIR_FIT_SHAPE_APPROX`, `AIR_FIT_DEV_APPROX`); whether a receiver of another make takes it is untested | 3.4, 3.5 |
+| A line-input transmit path at 9600 bit/s with live voice | on a radio whose soft modem drives the RF chip's line input, encoded speech gave 1-2 SACCH or FACCH1 CRC failures an over off air where silence frames gave none: the symbols' interference depends on the data. Open | 3.4 |
 | Voice on air | the VCH bit order is settled against 7.2.1 (5); [manual on-air scrambler interoperability checked](../feature-matrix.md) | 7.2 |
 
 ## 10. Not written

@@ -86,6 +86,7 @@ PEAK_MIN = 1000         # decoded speech peaks at thousands (test_dmr_voice.py)
 FRAME_MS = 80.0
 MISSING_FRAMES = 4      # the bench receiver's sync takes a frame or two to find the carrier, the release frame ends it
 MAX_CRC_FAIL = 1
+MODEM_LATE = 12         # voice frames of an over a modem's encoder may miss: the header ahead of the voice, its start
 TEST_RAN = 5
 TEST_UNIT = 1234
 TEST_GROUP = 77
@@ -308,7 +309,8 @@ def test_nxdn_tx_off_air(radio, sdr_bench, pytestconfig, rate):
 
 def key_over(radio, sdr_bench, mhz, rate, v0):
     """One over of PTT_S at rate, sliced by the bench's 4FSK receiver on mhz. Returns (the job, its last record, how
-    much the radio's nxdn.tx_calls and nxdn.tx_underruns grew since the view v0)"""
+    much the radio's nxdn.tx_calls, nxdn.tx_underruns, nxdn.modem_tx_frames and nxdn.tx_filler grew since the view v0,
+    and whether its modem encodes the voice: dmr.modem_voice)"""
     baud, dev = RATES[rate]
     with sdr_bench.lease():
         job = sdr_bench.fsk4_rx_start(mhz, PTT_S + 4, baud=baud, shape="rrc", sync=NXDN_SYNC,
@@ -317,10 +319,11 @@ def key_over(radio, sdr_bench, mhz, rate, v0):
         radio.ptt_for(PTT_S)
         radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
         done = job.wait(PTT_S + 20)
-    v = radio.view(["nxdn"])
+    v = radio.view(["nxdn", "dmr"])
     grew = tuple((as_int(v.get(f"nxdn.{k}")) or 0) - (as_int(v0.get(f"nxdn.{k}")) or 0)
-                 for k in ("tx_calls", "tx_underruns"))
-    print(f"\nnxdn tx: calls +{grew[0]}, underruns +{grew[1]}; bench {done.get('summary')}")
+                 for k in ("tx_calls", "tx_underruns", "modem_tx_frames", "tx_filler")) + (v.get("dmr.modem_voice") == "1",)
+    print(f"\nnxdn tx: calls +{grew[0]}, underruns +{grew[1]}, modem frames +{grew[2]}, filler +{grew[3]}; "
+          f"bench {done.get('summary')}")
     return job, done, grew
 
 
@@ -344,6 +347,10 @@ def check_over(over, rate, ran, src, dst):
     assert m["crc_fail"] <= MAX_CRC_FAIL, f"{m['crc_fail']} SACCH / FACCH1 CRC failures"
     assert grew[0] == 1, f"the radio counted {grew[0]} NXDN calls"
     assert grew[1] == 0, "the air ran dry during the call"
+    if grew[4]:
+        # The modem's encoder gives the voice (modem-sct.md 7.2): one frame each 20 ms, silence only before the first
+        assert grew[2] >= PTT_S * 1000 / 20 - MODEM_LATE, f"the modem gave {grew[2]} voice frames in a {PTT_S} s over"
+        assert grew[3] <= MODEM_LATE, f"{grew[3]} silence frames stood in for the modem's"
 
 
 @pytest.mark.feature("nxdn")
