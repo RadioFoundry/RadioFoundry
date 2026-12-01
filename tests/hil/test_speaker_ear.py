@@ -180,9 +180,11 @@ def test_speaker_fm_noise(ready, ear, pytestconfig):
 
 
 def _call_heard(radio, ear, sdr_bench, pytestconfig, what):
-    """A bench call of speech on the DMR test channel (the countdown: 10.8 s) while the person listens."""
+    """A bench call of speech on the DMR test channel (the countdown, cut to what one key-up of the bench holds: 9 s
+    on a 10 s bench) while the person listens."""
     freq, cc, tg = (rig(pytestconfig, o) for o in ("dmr-freq", "dmr-cc", "dmr-tg"))
-    ambe = sdr_bench.upload(speech_file(pytestconfig, "--ambe", 9, long=True), "hil_speech.ambe")
+    ambe = sdr_bench.upload(sdr_bench.fit_speech(speech_file(pytestconfig, "--ambe", 9, long=True))[0],
+                            "hil_speech.ambe")
     res = {}
 
     def call():

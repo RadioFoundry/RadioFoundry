@@ -34,7 +34,7 @@ def test_dmr_voice_speech(radio, sdr_bench, pytestconfig):
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
-    frames = os.path.getsize(ambe) // 9
+    ambe, frames = sdr_bench.fit_speech(ambe)  # the countdown runs past a 10 s key-up
     sent = 18 * -(-frames // 18)        # the bench_tx job pads to whole superframes
     radio.go_home()
     radio.find_channel(round(freq * 1e6), "dmr")
