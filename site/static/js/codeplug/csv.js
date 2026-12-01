@@ -426,7 +426,10 @@ export function importTable(m, text, table = detect(text)) {
 	const problems = [];
 	const keys = new Set(found.map((f) => f.col.key));
 	const hasNumber = keys.has("number");
-	const old = m[table];
+	// M17 contacts have no row in the contacts file (exportTable leaves them out): an import leaves them as they are
+	const keep = (x) => table === "contacts" && x.type === "m17";
+	const kept = m[table].filter(keep);
+	const old = m[table].filter((x) => !keep(x));
 	const taken = new Set();
 	const out = [];
 	let added = 0, updated = 0;
@@ -471,10 +474,10 @@ export function importTable(m, text, table = detect(text)) {
 	}
 	const gone = old.filter((x) => !taken.has(x));
 	remove(m, table, gone);
-	m[table] = out;
-	// rows the file numbered twice keep the first; the rest get free numbers
-	if (table !== "zones") assignNumbers(out, LIMITS[table]);
-	if (out.length > LIMITS[table]) problems.push({ row: 0, column: "", code: "too_many", params: { max: LIMITS[table], count: out.length } });
+	m[table] = [...out, ...kept];
+	// rows the file numbered twice keep the first; the rest get free numbers, never a kept record's
+	if (table !== "zones") assignNumbers(out, LIMITS[table], table === "contacts" ? [...(m.keptContacts ?? []), ...kept.map((x) => x.number)] : null);
+	if (out.length + kept.length > LIMITS[table]) problems.push({ row: 0, column: "", code: "too_many", params: { max: LIMITS[table], count: out.length + kept.length } });
 	return { table, added, updated, removed: gone.length, problems, unknown };
 }
 

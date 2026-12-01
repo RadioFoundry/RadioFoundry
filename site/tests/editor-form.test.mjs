@@ -53,7 +53,7 @@ globalThis.document = { createElement: (t) => new El(t), createElementNS: (ns, t
 	hasFocus: () => false, getElementById: () => null };
 
 const { channelForm, formDialog } = await import("../static/js/editor/views.js");
-const { decode, encode, empty, newChannel, numberAll } = await import("../static/js/codeplug/model.js");
+const { decode, encode, empty, newChannel, newContact, numberAll } = await import("../static/js/codeplug/model.js");
 const { newSystem, syncModes } = await import("../static/js/codeplug/channelmodes.js");
 const { kindName } = await import("../static/js/codeplug/modes.js");
 
@@ -131,4 +131,29 @@ test("channel form: the AES key list follows a change of system and keeps a key 
 	form.save();
 	assert.equal(saved.system, b);
 	assert.equal(saved.params.id, 2);
+});
+
+test("channel form: a DMR channel's TX contact is never an M17 contact", () => {
+	const m = empty();
+	m.contacts.push(newContact({ name: "Main Ops", id: 201 }), newContact({ name: "Paddy", type: "m17", callsign: "MM9PDY", id: 0 }));
+	const c = newChannel({ name: "Local", mode: "dmr", rxHz: 439000000, txHz: 439000000 });
+	m.channels.push(c);
+	numberAll(m);
+	const form = openForm(channelForm(m, t, { features: "FM,DMR,M17" }), c, () => {});
+	assert.deepEqual(form.choices("contact"), ["editor.none", "Main Ops"]);
+});
+
+test("channel form: an M17 channel's Talk to is a list of the fixed rows and the M17 contacts, stored as the callsign", () => {
+	const m = empty();
+	m.contacts.push(newContact({ name: "Main Ops", id: 201 }), newContact({ name: "Paddy", type: "m17", callsign: "MM9PDY", id: 0 }),
+		newContact({ name: "Echo twin", type: "m17", callsign: "ECHO", id: 0 }));
+	numberAll(m);
+	const f = channelForm(m, t, { features: "FM,DMR,M17" }).find((x) => x.key === "k6.dst");
+	assert.ok(f?.combo, "Talk to has a searchable list");
+	const spec = f.combo({});
+	assert.deepEqual(spec.values, ["ECHO", "INFO", "UNLINK", "MM9PDY"], "the fixed rows, then the contacts not already there");
+	assert.equal(spec.label("MM9PDY"), "Paddy MM9PDY");
+	assert.equal(spec.label("INFO"), "INFO");
+	// what it takes: blank and ALL are everyone, a callsign is folded, anything else is no value
+	assert.deepEqual(["", "all", "@ALL", " ", "mm9pdy", "ab 1cd", " A", "A*B", "ABCDEFGHIJ"].map(spec.accept), ["", "", "", "", "MM9PDY", "AB 1CD", null, null, null]);
 });

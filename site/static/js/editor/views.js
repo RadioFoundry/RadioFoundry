@@ -349,7 +349,7 @@ export function channelForm(m, t, { features = null } = {}) {
 		if (mod.fallback) {
 			kindFields.push({ ...sel(`k${k.id}.fallback`, "editor.modes.fallback", (r) => fallbackOptions(m, t, r.fallback, r)), get: (r) => r.fallback, set: (r, v) => on(r) && (r.fallback = v), show: (r) => on(r) && !r.noFallback });
 		}
-		for (const spec of mod.fields()) kindFields.push(specField(spec, t, holder, `k${k.id}`));
+		for (const spec of mod.fields({ contacts: () => m.contacts })) kindFields.push(specField(spec, t, holder, `k${k.id}`));
 	}
 	return [
 		{ group: t("editor.form.basic") },
@@ -383,7 +383,7 @@ export function channelForm(m, t, { features = null } = {}) {
 		dmr({ group: t("editor.form.digital") }),
 		dmr(sel("colorCode", "editor.col.cc", () => [...Array(16).keys()].map((n) => [n, String(n)]))),
 		dmr(sel("timeslot", "editor.col.ts", () => [[1, "1"], [2, "2"]])),
-		dmr(sel("contact", "editor.col.contact", () => refOptions(m.contacts, t))),
+		dmr(sel("contact", "editor.col.contact", () => refOptions(m.contacts.filter((c) => c.type !== "m17"), t))),
 		dmr(sel("rxList", "editor.col.rx_list", () => refOptions(m.rxLists, t))),
 		dmr(txt("dmrId", "editor.col.channel_id", dmrId(t), (v) => (v ? String(v) : ""))),
 		dmr(chk("dmo", "editor.col.dmo")),

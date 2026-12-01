@@ -628,7 +628,7 @@ test("M17: offered with the radio's feature; CAN, Talk to and callsign checks", 
 });
 
 import { decodeContact, encodeContact, contactKept, CONTACTS, CONTACT_SIZE } from "../static/js/codeplug/records.js";
-import { exportTable, leftOut } from "../static/js/codeplug/csv.js";
+import { exportTable, leftOut, importTable } from "../static/js/codeplug/csv.js";
 import { exportQdmr } from "../static/js/codeplug/qdmr.js";
 
 test("vectors: M17 contacts (m17-codeplug.md 5)", () => {
@@ -917,4 +917,42 @@ test("Systems tab: the recommended ham system's button is there for a type that 
 	assert.ok(page);
 	// the type list starts on Tier III, which has one
 	assert.deepEqual(labels.find(([x]) => x === "editor.modes.add_ham"), ["editor.modes.add_ham", false]);
+});
+
+test("M17 contacts: a contacts CSV import keeps them, and gives no row their slot", () => {
+	const m = m17Contacts();
+	m.contacts.push(newContact({ name: "Extra", id: 202 }));
+	numberAll(m);
+	assert.deepEqual(m.contacts.map((c) => c.number), [1, 2, 3]);
+	const text = exportTable(m, "contacts");
+	const r = importTable(m, text, "contacts");
+	assert.equal(r.removed, 0);
+	assert.deepEqual(m.contacts.map((c) => [c.name, c.type, c.number]).sort((a, b) => a[2] - b[2]),
+		[["Main Ops", "group", 1], ["Paddy", "m17", 2], ["Extra", "group", 3]]);
+	assert.equal(m.contacts.find((c) => c.type === "m17").callsign, "MM9PDY");
+	// a file that lacks a DMR contact removes that one only
+	const r2 = importTable(m, text.replace(/^.*Extra.*\r?\n?/m, ""), "contacts");
+	assert.equal(r2.removed, 1);
+	assert.deepEqual(m.contacts.map((c) => c.name).sort(), ["Main Ops", "Paddy"]);
+	assert.equal(m.contacts.find((c) => c.name === "Paddy").type, "m17");
+});
+
+test("M17 contacts: a DMR channel's TX contact being one is an error", () => {
+	const m = m17Contacts();
+	const c = newChannel({ name: "Local", mode: "dmr", rxHz: 439000000, txHz: 439000000 });
+	c.contact = m.contacts[1];
+	m.channels.push(c);
+	numberAll(m);
+	assert.ok(has(validate(m), "contact_m17", c));
+	c.contact = m.contacts[0];
+	assert.ok(!has(validate(m), "contact_m17"));
+});
+
+test("M17 contacts: a radio whose features lack M17_CONTACTS gets a warning", () => {
+	const m = m17Contacts();
+	assert.ok(!has(validate(m), "m17_contacts_not_in_radio"), "no radio: nothing to say");
+	assert.ok(has(validate(m, { features: "FM,DMR,M17" }), "m17_contacts_not_in_radio"));
+	assert.ok(!has(validate(m, { features: "FM,DMR,M17,M17_CONTACTS" }), "m17_contacts_not_in_radio"));
+	const none = empty();
+	assert.ok(!has(validate(none, { features: "FM,DMR" }), "m17_contacts_not_in_radio"), "no M17 contact: nothing to say");
 });

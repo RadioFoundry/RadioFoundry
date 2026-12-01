@@ -91,6 +91,31 @@ function encodeCall(s, prev) {
 	return v;
 }
 
+// What the destination field takes: blank or ALL (everyone) as "", else a valid callsign as upper case text
+function acceptDst(text) {
+	const v = upper(dropTrailingSpaces(String(text ?? "")));
+	if (v === "" || v === "ALL" || v === "@ALL") return "";
+	const addr = addrOf(v);
+	return addr !== null && addr !== ALL ? v : null;
+}
+
+// The destination's searchable list (editor/combo.js): the fixed rows the radio's Talk to picker has, then the M17
+// contacts, each named in the list and stored as its callsign. Any other valid callsign typed is taken
+function dstCombo(contacts, t) {
+	const fixed = ["ECHO", "INFO", "UNLINK"];
+	const names = new Map();
+	for (const c of contacts) {
+		const call = c.type === "m17" ? contactCall(c.callsign) : null;
+		if (call !== null && !names.has(call)) names.set(call, c.name);
+	}
+	return {
+		values: [...fixed, ...[...names.keys()].filter((k) => !fixed.includes(k))],
+		accept: acceptDst, none: "ALL",
+		label: (v) => (names.has(v) ? `${names.get(v)} ${v}` : v),
+		use: (v) => t("editor.m17.dst_use", { call: v || "ALL" }), noMatch: t("editor.m17.dst_no_match"),
+	};
+}
+
 export const m17Kind = {
 	id: 6,
 	feature: "M17",
@@ -103,10 +128,12 @@ export const m17Kind = {
 	newParams: () => ({ can: 0, canSquelch: true, dst: "" }),
 	decode: decodeChan,
 	encode: encodeChan,
-	fields: () => [
+	// ctx.contacts(): the codeplug's contacts, for the destination's list
+	fields: (ctx) => [
 		{ key: "can", label: "editor.m17.can", type: "int", min: 0, max: CAN_MAX, blank: 0, help: "editor.m17.can_help" },
 		{ key: "canSquelch", label: "editor.m17.can_squelch", type: "bool" },
-		{ key: "dst", label: "editor.m17.dst", type: "text", help: "editor.m17.dst_help" },
+		{ key: "dst", label: "editor.m17.dst", type: "text", help: "editor.m17.dst_help",
+			...(ctx?.contacts ? { combo: (t) => dstCombo(ctx.contacts(), t) } : {}) },
 	],
 	validate(c, p, problem) {
 		if (addrOf(p?.dst ?? "") === null) problem.err("dst", "m17_dest");

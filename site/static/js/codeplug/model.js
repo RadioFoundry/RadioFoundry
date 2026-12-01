@@ -19,6 +19,7 @@ import { parseTone, nameBytes } from "./fields.js";
 import { readHeader } from "./iddb.js";
 import { decodeArea, keyValid, recordValid, KEYS, RECORD_KEYS } from "./kv.js";
 import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js";
+import { radioHas } from "./modes.js";
 
 const REFS = ["contact", "rxList", "aprs"];
 
@@ -347,6 +348,8 @@ export function validate(m, { bands = null, features = null } = {}) {
 		for (const f of ["rxTone", "txTone"]) if (parseTone(c[f]) === null) err("channels", c, f, "bad_tone");
 		if (c.colorCode < 0 || c.colorCode > 15) err("channels", c, "colorCode", "range", { min: 0, max: 15 });
 		if (c.mode === "dmr" && !c.kind && !c.contact && !c.rxOnly) warn("channels", c, "contact", "no_contact");
+		// the radio reads an M17 contact's slot as no contact (m17-codeplug.md 5.1)
+		if (c.mode === "dmr" && !c.kind && c.contact?.type === "m17") err("channels", c, "contact", "contact_m17");
 		const band = listenBand(c.rxHz);
 		if (band && c.mode === "dmr") warn("channels", c, "mode", `listen_dmr_${band}`);
 		for (const k of REFS) if (typeof c[k] === "number") warn("channels", c, k, "dangling", { number: c[k] });
@@ -369,6 +372,9 @@ export function validate(m, { bands = null, features = null } = {}) {
 			if (contactCall(c.callsign) === null) err("contacts", c, "callsign", "m17_contact_call");
 		} else if (c.type !== "all" && !(c.id >= 1 && c.id <= 0xFFFFFF)) err("contacts", c, "id", "id_range");
 	}
+	// older firmware reads an M17 contact's slot as empty, and its New contact may overwrite it (m17-codeplug.md 5.3)
+	const m17Contact = m.contacts.find((c) => c.type === "m17");
+	if (m17Contact && !radioHas(features, "M17_CONTACTS")) warn("contacts", m17Contact, "type", "m17_contacts_not_in_radio");
 	for (const l of m.rxLists) {
 		if (!l.name) err("rxLists", l, "name", "no_name");
 		if (l.contacts.length > LIMITS.rxListContacts) err("rxLists", l, "contacts", "too_many", { max: LIMITS.rxListContacts, count: l.contacts.length });
