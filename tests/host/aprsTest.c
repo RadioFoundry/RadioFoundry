@@ -189,6 +189,10 @@ static void on_frame(const uint8_t *f, size_t n, void *ctx)
 // 5.3 dB under 1200 Hz), or a pre-emphasizing transmitter heard flat (2200 Hz 5.3 dB over)
 enum { EMPH_NONE, EMPH_DE, EMPH_PRE };
 
+// Full scale square wave before the frames (afsk_run_emph): the high passed path's largest values (near twice full
+// scale) through its mixer, then the frames decode as usual
+static bool loud_lead;
+
 // Audio below the tones on the channel (afsk_run_emph): a 350 Hz tone this many dB under the AFSK tones, 0 = none.
 // A radio receiving a flat transmitter heard 320-400 Hz there 1-10 dB under the tones (BENCH)
 static float lf_db;
@@ -210,6 +214,13 @@ static int afsk_run_emph(uint32_t mod_rate, uint32_t demod_rate, float snr_db, f
 	afsk_demod_t d;
 	if (!afsk_demod_init(&d, demod_rate, on_frame, NULL)) {
 		return -1;
+	}
+	if (loud_lead) {
+		static int16_t sq[4000];
+		for (size_t i = 0; i < sizeof(sq) / sizeof(sq[0]); i++) {
+			sq[i] = (i / 4u) & 1u ? -32768 : 32767;
+		}
+		afsk_demod(&d, sq, sizeof(sq) / sizeof(sq[0]));
 	}
 	frames_found = 0;
 	want_frame = frame;
@@ -287,6 +298,10 @@ static void test_afsk(void)
 	n = afsk_run_emph(8000, 8000, 20.0f, 0.0f, EMPH_DE, 50);
 	CHECK(n >= 47, "350 Hz 3 dB under, de-emphasized: %d of 50", n);
 	lf_db = 0.0f;
+	loud_lead = true;
+	n = afsk_run(48000, 48000, 20.0f, 0.0f, 20);
+	CHECK(n >= 19, "after a full scale square wave: %d of 20", n);
+	loud_lead = false;
 	afsk_demod_t d;
 	CHECK(!afsk_demod_init(&d, 6000, NULL, NULL), "rate too low");
 	CHECK(!afsk_demod_init(&d, AFSK_RATE_MAX + AFSK_BAUD, NULL, NULL), "rate over AFSK_RATE_MAX");

@@ -70,7 +70,10 @@ size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp
 #ifndef AFSK_PLL_SEARCH
 #define AFSK_PLL_SEARCH		3
 #endif
-#define MIX_SHIFT		8	// sample x sine (Q15) >> 8: one bit's sum of 48 stays within int32
+// sample x sine (Q15) >> 8. The high passed path's two stages pass up to about twice full scale (64,791 at 57.6 kHz
+// for the worst input), a product within 1.2 % of 2^31: multiplied in 64 bits, so a lower AFSK_HPF_HZ can't wrap it.
+// A term stays under 2^23 and one bit's sum of 48 within int32
+#define MIX_SHIFT		8
 
 bool afsk_demod_init(afsk_demod_t *d, uint32_t rate, afsk_frame_fn fn, void *ctx)
 {
@@ -140,7 +143,7 @@ static void deliver(afsk_demod_t *d, const hdlc_dec_t *h, size_t n)
 static void path_sample(afsk_demod_t *d, afsk_path_t *p, int32_t x, int32_t x_old, const int32_t *osc)
 {
 	for (int k = 0; k < 4; k++) {	// exact integer sums: no drift to correct
-		p->sum[k] += ((x * osc[k]) >> MIX_SHIFT) - ((x_old * osc[4 + k]) >> MIX_SHIFT);
+		p->sum[k] += (int32_t)(((int64_t)x * osc[k]) >> MIX_SHIFT) - (int32_t)(((int64_t)x_old * osc[4 + k]) >> MIX_SHIFT);
 	}
 	uint32_t mm = mag(p->sum[0], p->sum[1]), ms = mag(p->sum[2], p->sum[3]);
 	p->peak_mark = peak(p->peak_mark, mm, d->decay_shift);
