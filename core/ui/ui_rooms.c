@@ -372,6 +372,8 @@ void ui_rooms_open(void)
 		ui_toast(TR(WX_TOAST_YSF_ONLY, "Rooms: on a YSF channel"));
 		return;
 	}
+	if (ui_frame()->scr == SCR_ROOMS || ui_frame()->scr == SCR_ROOM_LIST)
+		return;		// open already (its key pressed again)
 	ui_push(SCR_ROOMS, 0);
 }
 #endif	// CONFIG_YSF

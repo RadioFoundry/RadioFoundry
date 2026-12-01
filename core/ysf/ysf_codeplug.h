@@ -11,6 +11,7 @@
 
 #define YSF_CP_DGID_MAX		99u
 #define YSF_CP_CALL_LEN		10u	// the radio-wide record's callsign field
+#define YSF_CP_RADIO_MAX	64u	// the whole record, what a later version keeps past the callsign included
 
 // A channel's parameter block (2)
 #define YSF_CP_CHAN_LEN		2u

@@ -9709,11 +9709,10 @@ static void test_ysf_no_callsign(void)
 	CHECK(hw.tx_calls == keyed0 && sm.view.tx_deny == TXDENY_NO_CALLSIGN && sm.view.state != RS_TX_DENIED);
 	radio_ysf_wx(&w);
 	(void)w;
-	// Set: the same channel keys
+	// Set (a key written: no codeplug reload): the same channel keys at once
 	strcpy(stored_ysf_call, "N0CALL");
-	start();
-	req(RREQ_ZONE_POS, 2);
-	run(200);
+	kv_serial++;
+	run(50);
 	CHECK((sm.view.ysf.flags & RADIO_YSF_NO_CALL) == 0);
 	req(RREQ_PTT, 1);
 	run(100);
@@ -9725,6 +9724,138 @@ static void test_ysf_no_callsign(void)
 	req(RREQ_RELOAD, 0);
 	run(50);
 }
+
+// The far radio answers as a node does: a room list of 60 rooms, no entry on this page
+static void yfar_list(void)
+{
+	uint8_t d[31], sum = 0;
+
+	memset(d, ' ', sizeof d);
+	d[0] = 0x00;
+	memcpy(d + 1, "\x5D\x46\x5F\x26", 4);
+	memcpy(d + 7, "54321N0RPT", 10);
+	memcpy(d + 22, "000060", 6);
+	d[28] = 0x0D;
+	d[29] = 0x03;
+	for (unsigned i = 0; i < 30; i++)
+		sum = (uint8_t)(sum + d[i]);
+	d[30] = sum;
+	CHECK(ysf_engine_tx_prepare_data(&yfar, d, sizeof d) && ysf_engine_tx_go(&yfar));
+	yfar_tx = true;
+	run(1500);
+}
+
+// The DG-IDs for now of a stored channel go with it, whatever the next channel's mode; dual watch's looks at another
+// channel don't take them
+static void test_ysf_temp_dgid(void)
+{
+	radio_ysf_settings_t s;
+
+	setup_codeplug();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+	add(4, "YSF two", 446200000, RADIO_MODE_DMR, false, 2);
+	chans[4].kind = CODEPLUG_KIND_YSF;
+	chans[4].system = 0xFF;
+	stored_ysf[4] = (ysf_chan_t){ .tx_dgid = 7, .rx_dgid = 0 };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	radio_ysf_settings(&s);
+	s.temp_chan = 3;
+	s.temp_tx_dgid = 12;
+	radio_req_ysf_settings(&s);
+	CHECK(sm.view.ysf.tx_dgid == 12);
+	req(RREQ_ZONE_POS, 0);		// FM
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ysf.tx_dgid == 0);
+	// A plain channel in YSF for now, saved: the DG-IDs set on it, as the screen shows them, not the VFO's
+	req(RREQ_ZONE_POS, 0);
+	run(200);
+	req(RREQ_MODE, RADIO_MODE_YSF);
+	run(200);
+	uint16_t n = sm.view.channel_number;
+	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running() && ui_svc_ysf_dgid(12, 34, n));
+	run(50);
+	CHECK(sm.view.ysf.tx_dgid == 12 && sm.view.ysf.rx_dgid == 34);
+	memset(&stored_ysf[n], 0, sizeof stored_ysf[n]);
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	CHECK(stored_ysf[n].tx_dgid == 12 && stored_ysf[n].rx_dgid == 34);
+	setup_codeplug();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	add(4, "YSF two", 446200000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = chans[4].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = chans[4].system = 0xFF;
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	const ui_dual_ref_t a = { false, 0, 2 }, b = { false, 0, 3 }, pair[2] = { a, b };
+	bool other = false, back = false;
+
+	radio_ysf_settings(&s);
+	s.temp_chan = 3;
+	s.temp_tx_dgid = 12;
+	radio_req_ysf_settings(&s);
+	CHECK(ui_svc_dual(pair, 0) && sm.view.scan == SCAN_DUAL);
+	for (int i = 0; i < 4000 / RADIO_POLL_MS; i++) {
+		run(RADIO_POLL_MS);
+		if (sm.view.channel_number == 4) {
+			other = true;
+			CHECK(sm.view.ysf.tx_dgid == 7);
+		} else if (other) {
+			back = true;
+			CHECK(sm.view.ysf.tx_dgid == 12);
+		}
+	}
+	CHECK(other && back);
+	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+#endif
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+// A room command in dual watch goes out on the selected channel, as PTT does, wherever the receiver is at that moment
+static void test_ysf_wx_dual(void)
+{
+	const ui_dual_ref_t a = { false, 0, 2 }, b = { false, 0, 3 }, pair[2] = { a, b };
+
+	setup_codeplug();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	add(4, "YSF two", 446200000, RADIO_MODE_DMR, false, 2);
+	for (int n = 3; n <= 4; n++) {
+		chans[n].kind = CODEPLUG_KIND_YSF;
+		chans[n].system = 0xFF;
+		stored_ysf[n] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+	}
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	CHECK(ui_svc_dual(pair, 0) && sm.view.scan == SCAN_DUAL);
+	for (int i = 0; i < 400 && sm.view.channel_number != 4; i++)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.channel_number == 4);
+	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == 446100000 && sm.view.channel_number == 3);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
+		run(10);
+	CHECK(!hw.keyed && sm.view.scan == SCAN_DUAL && sm.view.channel_number == 3);
+	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif
 
 // Rooms (ysf.md 9): a command keys the radio for a short data transmission the far radio hears as one, and the
 // radio unkeys by itself; refused as PTT is (RX only), without the refusal state PTT's release would clear
@@ -9758,6 +9889,22 @@ static void test_ysf_wx(void)
 	// heard as a data transmission: a call without voice, from our callsign
 	CHECK(yfar.rx.stats.calls == 1 && yfar.rx.call.dt == YSF_DT_DATA && !strcmp(yfar.rx.call.src, "N0CALL"));
 
+	// A page of the room list asked for and not answered: the list held keeps its place, so asking again asks for the
+	// same page. Its first entry is the new one once the answer is here; a list nobody asked for isn't taken
+	radio_req_ysf_wx(YSF_WX_ALL, 21, NULL);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
+		run(10);
+	radio_ysf_wx(&w);
+	CHECK(w.asked == 2 && w.rooms_first != 21);
+	uint32_t serial0 = w.serial;
+	run(300);
+	yfar_list();
+	radio_ysf_wx(&w);
+	CHECK(w.serial == serial0 + 1 && w.kind == YSF_WX_ALL && w.rooms_first == 21 && w.rooms_total == 60);
+	yfar_list();
+	radio_ysf_wx(&w);
+	CHECK(w.serial == serial0 + 1);
+
 	// RX only: refused, a reason given, nothing left to release
 	chans[3].rx_only = true;
 	start();
@@ -9767,7 +9914,7 @@ static void test_ysf_wx(void)
 	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
 	CHECK(hw.tx_calls == keyed0 && sm.view.tx_deny == TXDENY_RX_ONLY && sm.view.state != RS_TX_DENIED);
 	radio_ysf_wx(&w);
-	CHECK(w.asked == 1);
+	CHECK(w.asked == 2);
 	// Refused before the engine took it (an engine that receives only): the command isn't left for the next PTT,
 	// which sends voice once the engine can transmit
 	chans[3].rx_only = false;
@@ -12210,6 +12357,14 @@ static void test_detour(void)
 	nx.rx_ran = 9;
 	nx.tx_ran = 9;
 	radio_req_nxdn_settings(&nx);
+#if CONFIG_YSF
+	radio_ysf_settings_t ysf_home, ysf;
+	radio_ysf_settings(&ysf_home);
+	ysf = ysf_home;
+	ysf.tx_dgid = 33;
+	ysf.rx_dgid = 44;
+	radio_req_ysf_settings(&ysf);
+#endif
 	req(RREQ_ZONE, 1);			// another zone and channel
 	run(50);
 	req(RREQ_VFO, 1);			// the VFO, a frequency, a split, monitor, another mode
@@ -12247,6 +12402,10 @@ static void test_detour(void)
 	CHECK(p25.rx_nac == p25_home.rx_nac && p25.tx_dst == p25_home.tx_dst);
 	radio_nxdn_settings(&nx);
 	CHECK(nx.rx_ran == nx_home.rx_ran && nx.tx_ran == nx_home.tx_ran);
+#if CONFIG_YSF
+	radio_ysf_settings(&ysf);
+	CHECK(ysf.tx_dgid == ysf_home.tx_dgid && ysf.rx_dgid == ysf_home.rx_dgid);
+#endif
 	CHECK(sim.started && sim.cc_filter == 2);	// the DMR receiver runs on the home channel again
 	// Nothing to save afterwards either, and a power cycle finds home
 	settings_stats_t ss;
@@ -12486,6 +12645,10 @@ int main(void)
 #if CONFIG_YSF
 	test_ysf_wx();
 	test_ysf_no_callsign();
+	test_ysf_temp_dgid();
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	test_ysf_wx_dual();
+#endif
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	test_ysf_dual();
 #endif

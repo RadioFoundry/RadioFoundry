@@ -1009,6 +1009,7 @@ static radio_ysf_wx_t sim_wx = { .asked_cmd = YSF_WX_NONE };
 static ysf_wx_room_t sim_wx_rooms[YSF_WX_ROOMS];
 static int sim_wx_cmd = -1;
 static uint32_t sim_wx_arg;
+static uint16_t sim_wx_first = 1;	// the list asked for: the page's first once the answer is here, as radio_ysf.c
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 {
 	(void)text;
@@ -1019,7 +1020,7 @@ bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 	sim_wx.asked++;
 	sim_wx.asked_cmd = cmd;
 	if (cmd == YSF_WX_ALL || cmd == YSF_WX_SEARCH)
-		sim_wx.rooms_first = (uint16_t)(arg ? arg : 1);
+		sim_wx_first = (uint16_t)(arg ? arg : 1);
 	return true;
 }
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out) { *out = sim_wx; }
@@ -2934,6 +2935,7 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "skipkey", ACT_SCAN_SKIP },
 	{ "monkey", ACT_MONITOR_TOGGLE },
 	{ "volkey", ACT_VOLUME },
+	{ "roomskey", ACT_YSF_ROOMS },
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
 };
@@ -2942,7 +2944,7 @@ static bool on_map(uint8_t action, bool lng)
 {
 	if ((action >= ACT_POWER && action <= ACT_VOLUME) || action == ACT_VFO_TOGGLE || action == ACT_DUAL_WATCH ||
 	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL ||
-	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE)
+	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_YSF_ROOMS)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -3656,6 +3658,7 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_wx.serial++;
 		sim_wx.kind = YSF_WX_ALL;
 		sim_wx.search = t[2] == 's';
+		sim_wx.rooms_first = sim_wx_first;
 		sim_wx.rooms = (uint8_t)(n > YSF_WX_ROOMS ? YSF_WX_ROOMS : n);
 		sim_wx.rooms_total = sim_wx.search ? 25 : 40;
 		for (unsigned i = 0; i < sim_wx.rooms; i++) {

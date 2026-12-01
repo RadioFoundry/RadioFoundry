@@ -1154,12 +1154,16 @@ static bool nxdn_save_now(uint16_t number, const channel_t *ch, const nxdn_conv_
 
 #if CONFIG_YSF
 // A plain channel in YSF (the VFO, a mode changed for now) made a stored YSF channel from the radio's YSF settings
-// (ysf-codeplug.md 2.2): the DG-IDs; the block from given instead when given (the channel editor's). Uses job_ch
+// (ysf-codeplug.md 2.1): the DG-IDs in force on it (its own for now, else the VFO's); the block from given instead when given (the channel editor's). Uses job_ch
 static bool ysf_save_now(uint16_t number, const channel_t *ch, const ysf_chan_t *given)
 {
 	radio_ysf_settings_t s;
 	radio_ysf_settings(&s);
 	ysf_chan_t yc = { .tx_dgid = s.tx_dgid, .rx_dgid = s.rx_dgid };
+	if (s.temp_chan == number) {
+		yc.tx_dgid = s.temp_tx_dgid;
+		yc.rx_dgid = s.temp_rx_dgid;
+	}
 	if (given != NULL)
 		yc = *given;
 	if (ch != &job_ch)
@@ -1556,7 +1560,7 @@ void ui_svc_name_get(uint8_t which, char out[17])
 	else if (which == UI_NAME_YSF_CALL) {
 		ysf_radio_t r;
 
-		ysf_radio_load(&r);	// as stored; "" when the radio name gives it
+		ysf_radio_load(&r);	// as stored; "" none
 		memcpy(out, r.callsign, sizeof r.callsign);
 	}
 #endif
@@ -1574,16 +1578,25 @@ static void name_job(void *ctx)
 		ok = codeplug_set_radio_name(job.name);
 #if CONFIG_YSF
 	} else if (job.channel == UI_NAME_YSF_CALL) {
-		// The YSF record (ysf-codeplug.md 1): the callsign, upper case; empty removes it (the radio name gives one)
+		// The YSF record (ysf-codeplug.md 1): the callsign, upper case, over the front of the record: what a later
+		// version keeps past it stays. Empty with nothing past it: removed
 		ysf_radio_t r;
-		uint8_t rec[YSF_CP_CALL_LEN];
+		uint8_t rec[YSF_CP_RADIO_MAX];
 		uint16_t key = (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_YSF);
+		int len = codeplug_kv_get(key, rec, sizeof rec);
 
 		memset(&r, 0, sizeof r);
 		for (uint8_t i = 0; i < YSF_CP_CALL_LEN && job.name[i]; i++)
 			r.callsign[i] = (char)(job.name[i] >= 'a' && job.name[i] <= 'z' ? job.name[i] - 'a' + 'A' : job.name[i]);
 		ysf_radio_encode(&r, rec);
-		ok = r.callsign[0] ? codeplug_kv_set(key, rec, sizeof rec) : (codeplug_kv_remove(key), true);
+		if (len < (int)YSF_CP_CALL_LEN)
+			len = YSF_CP_CALL_LEN;
+		if (len > (int)sizeof rec)
+			ok = false;	// longer than any version's: not cut short
+		else if (r.callsign[0] || len > (int)YSF_CP_CALL_LEN)
+			ok = codeplug_kv_set(key, rec, (uint16_t)len);
+		else
+			ok = codeplug_kv_remove(key);
 #endif
 	} else {
 		codeplug_boot_text(l1, l2);

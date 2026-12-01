@@ -104,6 +104,7 @@ static void call_start(ysf_call_rx_t *c, const ysf_rx_frame_t *f, bool late)
 	c->call.mr = f->fich.mr;
 	c->call.rssi_dbm = f->rssi_dbm;
 	c->ft = f->fich.ft;
+	c->next_fn = 0;		// whatever the last call left, and whether the header's fields decode or not
 	c->active = true;
 	c->stats.calls++;
 	if (c->sink->start)
@@ -273,7 +274,6 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 
 		if (dst || src)
 			changed(c);
-		c->next_fn = 0;
 		break;
 	case YSF_FI_COMMS:
 		if (!c->active)

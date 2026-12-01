@@ -28,7 +28,7 @@ typedef struct {
 	uint8_t tx_dgid;	// 0..99
 	uint8_t rx_dgid;	// 0..99; 0 hears every DG-ID
 	// A stored channel's DG-IDs for now (quick settings, Rooms): on channel temp_chan while it is in use; another
-	// channel taken drops them. 0: none
+	// channel taken drops them (radio_ysf_channel), dual watch's looks don't. 0: none
 	uint16_t temp_chan;
 	uint8_t temp_tx_dgid;
 	uint8_t temp_rx_dgid;
@@ -101,6 +101,7 @@ uint32_t radio_ysf_fit(void);
 bool radio_ysf_take(channel_t *ch);
 void radio_ysf_settings(radio_ysf_settings_t *out);		// any task
 void radio_ysf_set_settings(const radio_ysf_settings_t *s);	// radio task (RREQ_YSF_SET)
+void radio_ysf_channel(uint16_t number);	// radio task: channel number taken (0: the VFO), of any mode
 // This radio's RID, a copy (any task; the radio task works it out at init). weak: it comes from the fallback (no
 // usable MCU unique ID); may be NULL
 void radio_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak);

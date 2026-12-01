@@ -156,7 +156,7 @@ static void test_radio_record(void)
 
 	fresh();
 	ysf_radio_load(&r);
-	CHECK(r.callsign[0] == '\0');		// none: the radio name's
+	CHECK(r.callsign[0] == '\0');		// none
 	strcpy(r.callsign, "N0CALL");
 	ysf_radio_encode(&r, rec);
 	CHECK(memcmp(rec, "N0CALL\0\0\0\0", YSF_CP_CALL_LEN) == 0);

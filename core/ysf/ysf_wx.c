@@ -117,6 +117,7 @@ static unsigned num_of(const uint8_t *src, uint8_t n)
 void ysf_wx_rx_begin(ysf_wx_rx_t *r)
 {
 	memset(r, 0, offsetof(ysf_wx_rx_t, out));
+	r->skip = r->list_keep;
 	r->on = true;
 }
 
@@ -131,7 +132,7 @@ static void take(ysf_wx_rx_t *r, uint8_t b)
 
 	if (p < sizeof r->hdr)
 		r->hdr[p] = b;
-	if (p >= ROOMS_AT && is_list(r->hdr)) {
+	if (p >= ROOMS_AT && !r->skip && is_list(r->hdr)) {
 		unsigned j = (unsigned)(p - ROOMS_AT) / ROOM_LEN, i = (unsigned)(p - ROOMS_AT) % ROOM_LEN;
 
 		r->rec[i] = b;
@@ -140,6 +141,8 @@ static void take(ysf_wx_rx_t *r, uint8_t b)
 			ysf_wx_room_t *room = &r->out.room[j];
 			unsigned u = num_of(r->rec + 22, 3);
 
+			r->list_torn = true;
+			__atomic_thread_fence(__ATOMIC_SEQ_CST);	// seen before the entry changes
 			text_of(r->rec + 1, 5, room->id);
 			text_of(r->rec + 6, 16, room->name);
 			room->users = (uint8_t)(u > 255 ? 255 : u);
@@ -200,6 +203,8 @@ bool ysf_wx_rx_end(ysf_wx_rx_t *r)
 		return false;
 	r->on = false;
 	if (r->broken || !r->end)
+		return false;
+	if (r->skip && is_list(h))
 		return false;
 	end = r->end - 1u;		// the 0x03
 	if (is_list(h) && end >= ROOMS_AT) {

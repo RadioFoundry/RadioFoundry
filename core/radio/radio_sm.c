@@ -1240,6 +1240,17 @@ static void load_channel(radio_sm_t *sm, const channel_t *ch)
 	apply_tot(sm);
 }
 
+#if CONFIG_YSF
+// Channel number (0: the VFO) is the one in use: the last one's DG-IDs for now are dropped. Not by dual watch, which
+// only looks at its other channel
+static bool dual_running(const radio_sm_t *sm);
+static void ysf_channel(const radio_sm_t *sm)
+{
+	if (!dual_running(sm))
+		radio_ysf_channel(sm->view.vfo ? 0u : sm->view.channel_number);
+}
+#endif
+
 // A channel change
 static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 {
@@ -1253,6 +1264,9 @@ static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 	sm->view.vfo = false;
 	sm->view.zone_pos = pos;
 	sm->view.channel_number = sm->zone.channels[pos];
+#if CONFIG_YSF
+	ysf_channel(sm);
+#endif
 	load_channel(sm, ch);
 #if CONFIG_DMR_TRUNK
 	if (kept) {
@@ -1326,6 +1340,9 @@ static void enter_vfo(radio_sm_t *sm, uint32_t now_ms)
 	sm->view.ch = sm->vfo_ch;
 	sm->view.vfo = true;
 	sm->view.channel_number = 0;
+#if CONFIG_YSF
+	ysf_channel(sm);
+#endif
 	clear_temporary(sm);
 	apply_tot(sm);
 	tune(sm, now_ms);
@@ -8407,6 +8424,9 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 #if CONFIG_NXDN
 	radio_nxdn_settings(&h->nxdn);
 #endif
+#if CONFIG_YSF
+	radio_ysf_settings(&h->ysf);
+#endif
 	uint16_t count = d->count;
 	memset(d, 0, sizeof(*d));
 	d->count = count;
@@ -8477,6 +8497,9 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 #if CONFIG_NXDN
 	radio_nxdn_set_settings(&h->nxdn);
 #endif
+#if CONFIG_YSF
+	radio_ysf_set_settings(&h->ysf);
+#endif
 	if ((st->vfo && VFO_AVAILABLE) || !sm->have_channels) {
 		if (VFO_AVAILABLE) {
 			enter_vfo(sm, now_ms);
@@ -8497,6 +8520,12 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 		radio_nxdn_apply(&sm->view.ch, air_number(sm));
 	}
 	radio_nxdn_poll(&sm->view.nxdn);
+#endif
+#if CONFIG_YSF
+	if (radio_ysf_running()) {
+		radio_ysf_apply(&sm->view.ch, air_number(sm));
+	}
+	radio_ysf_poll(&sm->view.ysf);
 #endif
 	persist(sm, now_ms);
 	settings_stats_t ss;
@@ -9437,14 +9466,29 @@ static void ysf_set_request(radio_sm_t *sm)
 	changed(sm);
 }
 
-// A room command (ysf.md 9.1): a short transmission the engine ends by itself, refused as PTT would be. A refusal
-// says why in the view and beeps, without the refusal state PTT's release would clear
+// A room command (ysf.md 9.1): a short transmission the engine ends by itself, refused as PTT would be, and on the
+// channel PTT would talk on (dual watch's selected one; a scan ends as PTT ends it). A refusal says why in the view
+// and beeps, without the refusal state PTT's release would clear
 static void ysf_wx_request(radio_sm_t *sm, uint32_t now_ms)
 {
 	uint8_t reason;
 
-	if (sm->view.ch.mode != RADIO_MODE_YSF || sm->air_tx || sm->ptt || sm->view.state == RS_TX ||
-	    sm->hotspot || BENCH_HELD(sm)) {
+	if (sm->air_tx || sm->ptt || sm->view.state == RS_TX || sm->hotspot || BENCH_HELD(sm)) {
+		radio_ysf_wx_disarm();
+		return;
+	}
+#if CONFIG_SCAN
+#if CONFIG_DUAL_WATCH
+	if (dual_running(sm)) {
+		dual_talk(sm, now_ms);
+	} else
+#endif
+	if (scan_on(&sm->scan)) {
+		bool on_signal = sm->scan.phase == SCAN_PH_HOLD || sm->scan.phase == SCAN_PH_RESUME;
+		scan_stop(sm, !on_signal, now_ms);
+	}
+#endif
+	if (sm->view.ch.mode != RADIO_MODE_YSF) {
 		radio_ysf_wx_disarm();
 		return;
 	}
@@ -10389,6 +10433,10 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 			dmr_configure(sm);
 #endif
 		kv_load(sm, now_ms);	// a key written (menu, debug link): its value only, without a codeplug reload
+#if CONFIG_YSF
+		if (radio_ysf_running())
+			ysf_set_request(sm);	// the YSF callsign is a key: the engine takes it now
+#endif
 #if CONFIG_DMR_TRUNK
 		t3_kv_retry(sm);
 #endif

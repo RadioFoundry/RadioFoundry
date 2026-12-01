@@ -5117,7 +5117,7 @@ static void my_text_kept(void)
 {
 #if CONFIG_YSF
 	if (my_names[my_text_row] == UI_NAME_YSF_CALL) {
-		// A callsign: letters, digits, '-' and '/' (ysf-codeplug.md 1); empty: the radio name's again
+		// A callsign: letters, digits, '-' and '/' (ysf-codeplug.md 1); empty: none
 		for (char *p = my_text; *p; p++) {
 			char c = *p >= 'a' && *p <= 'z' ? (char)(*p - 'a' + 'A') : *p;
 

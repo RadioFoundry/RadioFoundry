@@ -205,6 +205,8 @@ static const flow_t flows[] = {
 	{ "W Rooms: the room list", "dlmode:ysf quick 3", "down down down down down down down down ok wxrooms:3", "screen=room-list wxcmd=3 wxarg=1 shows=ROOM0 shows=ROOM2 shows=Next_page", 9, false },
 	{ "W Rooms: a room picked connects", "dlmode:ysf quick 3 down down down down down down down down ok wxrooms:3", "down ok", "screen=rooms wxcmd=1 wxarg=20001", 2, false },
 	{ "W Rooms: the next page", "dlmode:ysf quick 3 down down down down down down down down ok wxrooms:3", "down down down ok", "wxcmd=3 wxarg=4", 4, false },
+	{ "W Rooms: the next page unanswered is asked for again", "dlmode:ysf quick 3 down down down down down down down down ok wxrooms:3 down down down ok wait:9000", "ok", "wxcmd=3 wxarg=4", 1, false },
+	{ "W Rooms: its key on the page opens no second one", "dlmode:ysf roomskey roomskey roomskey", "back", "screen=home", 1, false },
 #if CONFIG_CHANNEL_EDIT
 	{ "W Rooms: a search's next page", "dlmode:ysf quick 3 down down down down down down down down ok wxsearch:20", "down down down down down down down down down down down down down down down down down down down down ok", "wxcmd=4 wxarg=21", 21, false },
 	{ "W Rooms: a search's page counted", "dlmode:ysf quick 3 down down down down down down down down ok wxsearch:20", "", "screen=room-list shows=1-20_of_25", 0, false },

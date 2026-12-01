@@ -46,7 +46,8 @@ The base record carries:
 
 A YSF channel the radio saves (the VFO in YSF stored as a channel, a mode changed for now made permanent) is written
 as [channel-modes.md](channel-modes.md) 2.4 gives: the base record as the safe stand-in, then a new tag of kind 103
-with no system, transmit allowed from the channel and a block from the YSF settings (the DG-IDs). When the channel
+with no system, transmit allowed from the channel and a block from the YSF settings (the DG-IDs in force: those
+set for now on that channel, else the VFO's). When the channel
 editor changed the DG-ID ([ui.md](ui.md) 2.1) the edited block is written over the front of the tag's, the rest of
 the tag kept. A channel the editor's Mode row made YSF starts with DG-ID 0 both ways.
 

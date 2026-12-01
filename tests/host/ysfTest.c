@@ -620,6 +620,26 @@ static void testLongCycle(void)
 	CHECK(!strcmp(fx_src, "N0CALL") && !strcmp(fx_dst, "*****aB3dE"), "FT 7, FN 6 and 7 without a FICH: src '%s' dst '%s'",
 	      fx_src, fx_dst);
 	CHECK(!strcmp(fx_id, "aB3dE"), "a radio ID with lower case: '%s'", fx_id);
+
+	// The next call: a header whose CSD doesn't decode, its first frame (FN 0) without its FICH. It is FN 0, whatever
+	// FN the last call was at
+	{
+		ysf_rx_frame_t rf = { .fich = { .fi = YSF_FI_HEADER, .cs = 2, .cm = 1, .ft = 6, .dt = YSF_DT_VD2 } };
+
+		c.next_fn = 1;
+		fx_src[0] = fx_dst[0] = '\0';
+		memset(frame, 0x5A, sizeof frame);
+		rf.hard = frame;
+		c.rx.frame(&rf, c.rx.ctx);
+		CHECK(c.stats.csd_fail == 1, "the header's CSD fails: %u", (unsigned)c.stats.csd_fail);
+		memset(frame, 0, sizeof frame);
+		ysf_frame_begin(frame);
+		rf.fich.fi = YSF_FI_COMMS;
+		ysf_dch_put(frame, (const uint8_t *)dch[0]);
+		rf.fich_errs = -1;
+		c.rx.frame(&rf, c.rx.ctx);
+		CHECK(!strcmp(fx_dst, "*****aB3dE") && fx_src[0] == '\0', "FN 0 after a lost CSD: src '%s' dst '%s'", fx_src, fx_dst);
+	}
 }
 
 // ── The radio ID: the same every start, different between radios, every value as likely ──
@@ -840,6 +860,23 @@ static void testRooms(void)
 	wx_n = 0;
 	send_data(&rx, &fr, d, len, 3);
 	CHECK(wx_n == 0, "a lost frame drops the reply");
+	// The list held is the one on the screen (list_keep): another one that comes in is not taken, whole or not
+	rx.wx.list_torn = false;
+	rx.wx.list_keep = true;
+	d[30] = '9';
+	len = reply_end(d, 29 + 20 * 50);
+	send_data(&rx, &fr, d, len, -1);
+	CHECK(wx_n == 0 && !rx.wx.list_torn && !strcmp(rx.wx.out.room[0].id, "10000"), "a list nobody asked for: n %u '%s'",
+	      wx_n, rx.wx.out.room[0].id);
+	// One asked for that loses its end: it was overwriting the one held, which says so
+	rx.wx.list_keep = false;
+	for (unsigned j = 0; j < 20; j++)
+		d[29 + j * 50 + 1] = '1';
+	send_data(&rx, &fr, d, (uint16_t)(len - 2), -1);
+	CHECK(wx_n == 0 && rx.wx.list_torn, "a list without its end: n %u torn %d", wx_n, rx.wx.list_torn);
+	len = reply_end(d, 29 + 20 * 50);
+	send_data(&rx, &fr, d, len, -1);
+	CHECK(wx_n == 1 && !strcmp(wx_got.room[0].id, "10000"), "and whole again: n %u", wx_n);
 	// A status reply after the list: the list stays in the parser for the screens (the reply only sets its own fields)
 	memset(d, ' ', sizeof d);
 	d[0] = 0x00;

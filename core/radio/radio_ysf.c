@@ -26,6 +26,7 @@ static radio_ysf_settings_t set;
 // (ysf_wx_rx_t.out): it goes with the engine, as the page needs the YSF channel anyway
 static uint8_t wx_buf[YSF_WX_CMD_MAX], wx_len, wx_cmd = YSF_WX_NONE;
 static uint32_t wx_arg;
+static uint16_t wx_first = 1;		// the first entry of the list asked for last: rooms_first once its answer is here
 static radio_ysf_wx_t wx_state = { .asked_cmd = YSF_WX_NONE };
 static volatile uint8_t wx_seq;
 // This radio's RID and where it came from: worked out on the radio task only (init, and again at each begin while
@@ -79,6 +80,12 @@ void radio_ysf_set_settings(const radio_ysf_settings_t *s)
 	if (set.rx_dgid > RADIO_YSF_DGID_MAX)
 		set.rx_dgid = 0;
 	if (set.temp_tx_dgid > RADIO_YSF_DGID_MAX || set.temp_rx_dgid > RADIO_YSF_DGID_MAX)
+		set.temp_chan = 0;
+}
+
+void radio_ysf_channel(uint16_t number)
+{
+	if (number != set.temp_chan)
 		set.temp_chan = 0;
 }
 
@@ -140,8 +147,6 @@ static void params(const channel_t *ch, uint16_t number, ysf_engine_cfg_t *c)
 
 	memset(c, 0, sizeof *c);
 	c->silence = dmr_ambe_silence;
-	if (number != set.temp_chan)
-		set.temp_chan = 0;	// another channel (or the VFO): the quick DG-ID was for the one left
 	if (number != 0 && number == set.temp_chan) {
 		c->rx_dgid = set.temp_rx_dgid;
 		c->tx.dgid = set.temp_tx_dgid;
@@ -170,6 +175,10 @@ static void v_wx(const ysf_wx_t *w, void *ctx)
 	(void)ctx;
 	wx_seq++;
 	if (w->kind == YSF_WX_ALL) {
+		// Whole: shown from here on, and kept until another is asked for
+		wx_state.rooms_first = wx_first;
+		eng->rx.wx.list_torn = false;
+		eng->rx.wx.list_keep = true;
 		// A search's result by what was asked: nodes mark it differently ([5] or [22] of the reply)
 		wx_state.search = wx_state.asked_cmd == YSF_WX_SEARCH;
 		wx_state.rooms = w->rooms;
@@ -210,8 +219,12 @@ void radio_ysf_wx(radio_ysf_wx_t *out)
 	uint8_t s;
 
 	do {
+		const ysf_engine_t *e = eng;
+
 		s = wx_seq;
 		*out = wx_state;
+		if (e != NULL && e->rx.wx.list_torn)
+			out->rooms = 0;		// a list is coming in over the one held
 	} while ((s & 1) || s != wx_seq);
 }
 
@@ -227,6 +240,9 @@ bool radio_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
 		ok = e != NULL && i < wx_state.rooms;
 		if (ok)
 			*out = e->rx.wx.out.room[i];
+		__atomic_thread_fence(__ATOMIC_SEQ_CST);
+		if (ok && e->rx.wx.list_torn)
+			ok = false;
 	} while ((s & 1) || s != wx_seq);
 	return ok;
 }
@@ -387,8 +403,11 @@ static bool ysf_tx_prepare(void)
 		wx_seq++;
 		wx_state.asked++;
 		wx_state.asked_cmd = cmd;
-		if (cmd == YSF_WX_ALL || cmd == YSF_WX_SEARCH)
-			wx_state.rooms_first = (uint16_t)(wx_arg >= 1 && wx_arg <= 999 ? wx_arg : 1);
+		// The list held stays as it is until the answer is here: unanswered, asking again asks for the same page
+		if (cmd == YSF_WX_ALL || cmd == YSF_WX_SEARCH) {
+			wx_first = (uint16_t)(wx_arg >= 1 && wx_arg <= 999 ? wx_arg : 1);
+			eng->rx.wx.list_keep = false;
+		}
 		wx_seq++;
 		return true;
 	}

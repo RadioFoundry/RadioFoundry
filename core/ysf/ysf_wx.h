@@ -45,6 +45,7 @@ typedef struct {
 typedef struct {
 	bool on;			// a data transmission is being received
 	bool broken;			// a frame was lost: this reply is dropped
+	bool skip;			// list_keep as this reply began: a list is not taken
 	uint8_t bn, blk;		// the last block number heard, and the blocks counted (BN has two bits)
 	uint16_t pos;			// bytes taken so far
 	uint8_t sum, prev;		// their byte sum, the last one
@@ -52,6 +53,11 @@ typedef struct {
 	uint8_t hdr[YSF_WX_HDR];	// the reply's first bytes
 	uint8_t rec[50];		// the room entry being filled
 	ysf_wx_t out;			// what it is being parsed into; it keeps the last reply taken, the room list too
+	// The owner's, over the replies. list_keep: the list held is on the screen and no other was asked for, so a list
+	// (another station's answer) is not taken. list_torn: a list began to overwrite the one held; whoever shows the
+	// list shows none until a whole one came and the owner clears this
+	bool list_keep;
+	volatile bool list_torn;
 } ysf_wx_rx_t;
 
 void ysf_wx_rx_begin(ysf_wx_rx_t *r);
