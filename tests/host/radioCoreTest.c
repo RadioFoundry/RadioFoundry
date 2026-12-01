@@ -7211,7 +7211,9 @@ static void setup_codeplug_p25(void)
 	setup_codeplug();
 	add(3, "P25 simp", 446100000, RADIO_MODE_P25, false, 2);	// zone Local, position 2
 	radio_p25_reset_stats();
+#if CONFIG_IMBE
 	p25VoiceResetStats();
+#endif
 	air_nofit = false;
 	lend_refuse = false;
 	memset(fair, 0, sizeof(fair));
@@ -8709,6 +8711,26 @@ static void test_p25_conv_wacn_nogo(void)
 	req(RREQ_ZONE_POS, 0);
 }
 
+#endif
+
+#if !CONFIG_IMBE
+// A build without the voice codec (BOARD_NO_PCM): P25 receives, and PTT is refused before anything is queued, since
+// an over would carry only silence
+static void test_p25_no_codec(void)
+{
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	CHECK(radio_p25_running() && fair[0].open);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_AIR_NO_TX && !hw.keyed && fair[0].qn == 0);
+	run(100);
+	CHECK(!hw.keyed && !fair[0].on && fair[0].qn == 0);
+	req(RREQ_PTT, 0);
+	run(50);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+}
 #endif
 
 static void test_p25(void)
@@ -12198,6 +12220,11 @@ int main(void)
 	test_modem_voice_nxdn();
 #endif
 	printf("# radioCoreTestModemVoice: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+	return failures != 0;
+#endif
+#if CONFIG_P25 && !CONFIG_IMBE
+	test_p25_no_codec();
+	printf("# radioCoreTestP25NoCodec: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 #endif
 	test_tx_limit_op();

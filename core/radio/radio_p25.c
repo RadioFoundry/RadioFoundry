@@ -140,11 +140,15 @@ static void conv_keep(void)
 		nogo_add(conv_hz);
 }
 
-// PTT refused: a receive-only provider (opened without AIR_FIT_TX), or a conventional channel on a blocked system
+// PTT refused: a build without the voice codec (BOARD_NO_PCM: no microphone samples to encode, so an over would
+// carry only silence), a receive-only provider (opened without AIR_FIT_TX), or a conventional channel on a blocked
+// system
 static bool p25_no_tx(void)
 {
 	if (mem == NULL)
 		return false;
+	if (!CONFIG_IMBE)
+		return true;
 	if ((mem->eng.session.fit & AIR_FIT_TX) == 0)
 		return true;
 	if (radio_p25_trunked())
@@ -634,8 +638,9 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 			stats.begin_fails++;
 			return false;
 		}
-		// A receive-only provider: listen only (no registration, no voice requests)
-		trunk_params(&mem->trunk, &mem->load, !ch->rx_only && (p25_engine_fit(board.air) & AIR_FIT_TX) != 0,
+		// A receive-only provider, or no voice codec: listen only (no registration, no voice requests)
+		trunk_params(&mem->trunk, &mem->load,
+			     CONFIG_IMBE && !ch->rx_only && (p25_engine_fit(board.air) & AIR_FIT_TX) != 0,
 			     ch->accept_bad_crc, &cfg);
 		ttx = (mem->trunk.cfg.flags & P25_FOLLOW_TX) != 0;
 	} else

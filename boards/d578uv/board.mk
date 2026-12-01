@@ -18,11 +18,11 @@ MCU_DEFS   += -DUI_TASK_STACK_WORDS=538
 # The start task's deepest chain (the satellite channel sync's zone write down to a NAND page move) is 2528 bytes:
 # with the overhead and margin, 716 words
 MCU_DEFS   += -DSTART_TASK_STACK=720
-# The radio task's deepest chain (a scan step's NXDN set-up reading the talk contact, down to a NAND read) is 2224
-# bytes and the host task's (a debug link key store down to a NAND page move) 2104: with the overhead and margin, 642
-# and 612 words, 8 bytes to spare. Sized to the chain, not the core's DMR default, for the RTOS heap's spare
+# The radio task's deepest chain (a scan step's NXDN set-up reading the talk contact, down to a NAND read) is 2240
+# bytes and the host task's (a debug link key store down to a NAND page move) 2104: with the overhead and margin, 646
+# and 612 words, 8 bytes to spare each. Sized to the chain, not the core's DMR default, for the RTOS heap's spare
 # (freertos_board.h)
-MCU_DEFS   += -DRADIO_TASK_STACK=642 -DHOSTLINK_TASK_STACK=612
+MCU_DEFS   += -DRADIO_TASK_STACK=646 -DHOSTLINK_TASK_STACK=612
 BOARD_DIRS := boards/d578uv drivers/display/st7735 drivers/flash/spi_nand drivers/input/quadrature drivers/modem/sct drivers/audio/sample_tap \
               drivers/rf/rfbus drivers/rf/subaudio drivers/rf/qa4818 drivers/gps/nmea_line drivers/gps/gps_rx \
               platform/gd32f30x/gps_uart drivers/bcast/ktamfm drivers/bcast/rda5807m drivers/bus/i2c_gpio

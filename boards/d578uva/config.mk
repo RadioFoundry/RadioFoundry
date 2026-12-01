@@ -15,8 +15,8 @@ CONFIG_DMR_PRIVACY ?= n
 # P25 and NXDN: the SCT3258 gives no symbols, so the MCU samples the RF chip's demodulator on PC0 and the soft
 # modem makes them (boards/d578uv/rxtap_d578uv.c); to transmit, the soft modem's samples go out as PWM on PB9 into the
 # RF chip's line input (boards/d578uv/tone_d578uv.c). No voice: the MCU has no PCM path to the speaker or from the
-# microphone (the baseband plays and takes DMR voice itself), so the P25 voice codec is left out and a P25 key-up
-# sends silence. They
+# microphone (the baseband plays and takes DMR voice itself), so the P25 voice codec is left out and PTT on P25 is
+# refused. They
 # take about 2.2 KB of RAM here (the sample ring is APRS receive's) and 1 KB more of RTOS heap (freertos_board.h)
 BOARD_NO_PCM := y
 # RAM decides what runs on the USB network adapter beside DMR, APRS receive, P25 and NXDN. The IP gateway (about

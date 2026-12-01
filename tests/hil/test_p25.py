@@ -37,6 +37,11 @@ framer and call layer, built for the host) decodes it. Pass criteria:
 - on the radio: p25.tx_calls one more, no p25.tx_underruns.
 The carrier offset the soft modem measures is printed, not judged: it includes the bench board's own error.
 
+test_p25_tx_refused_no_codec (opt-in: --allow-rf --p25-mhz MHz, in case a regression keys): on a build without the
+P25 voice codec (p25v.built=0, a board with no microphone path to the MCU), PTT on the VFO in P25 on --p25-mhz must be
+refused with tx_deny=air_no_tx, the state never tx and no P25 call counted. Elsewhere skipped: test_p25_tx_off_air
+checks the over. The transmit tests skip on such a build.
+
 test_p25_rx_from_bench (opt-in: --allow-rf --allow-service-stop --p25-mhz MHz; the bench transmits, the radio only
 receives; the speaker plays the call's voice frames): the VFO on --p25-mhz in P25, receiving every talk group, while
 the bench's fsk4 transmitter plays a call p25tool.py gen writes: a header, RX_PAIRS LDU pairs from RX_SRC to talk
@@ -122,9 +127,13 @@ def p25_ready(radio):
 
 def p25_can_tx(radio):
     # A receive-only air interface (a board that only samples the receive signal): PTT is refused, nothing to check
-    fit = as_int(radio.view(["p25"]).get("p25.fit"))
+    v = radio.view(["p25"])
+    fit = as_int(v.get("p25.fit"))
     if fit is not None and fit & 0x2 == 0:
         skip("no_hw", "the radio's air interface can't transmit P25")
+    # No microphone path to the voice codec: PTT is refused, test_p25_tx_refused_no_codec checks that
+    if v.get("p25v.built") == "0":
+        skip("no_hw", "no microphone path to the P25 voice codec (p25v.built=0): PTT is refused")
 
 
 def p25_view(radio):
@@ -339,6 +348,41 @@ def test_p25_tx_off_air(radio, sdr_bench, pytestconfig):
         group = v.get("p25.unit_call") != "1"
         job, grew = key_over(radio, sdr_bench, mhz, v)
     check_over(p25_decode(job), nac, tg, src, group, grew)
+
+
+@pytest.mark.feature("p25")
+@pytest.mark.radio_tx
+def test_p25_tx_refused_no_codec(radio, pytestconfig):
+    mhz = rig(pytestconfig, "p25-mhz")
+    hz = round(mhz * 1e6)
+    p25_ready(radio)
+    if p25_view(radio).get("p25v.built") != "0":
+        skip("not_built", "built with the P25 voice codec: PTT transmits (test_p25_tx_off_air)")
+    with radio.vfo_session():
+        L = radio.link
+        L.vfo_set(hz)
+        radio.wait_for(lambda v: v.get("rx_hz") == str(hz), what="VFO tuned")
+        if radio.core().get("mode") != "p25":
+            L.dmr_fields(mode="p25")
+        v = radio.wait_for(lambda x: x.get("mode") == "p25" and x.get("p25.on") == "1", 3.0,
+                           sections=("core", "p25"), what="P25 running on the VFO")
+        # A regression would key: only on the run's P25 frequency, at the lowest power
+        assert v.get("tx_hz") == str(hz), f"the VFO transmits on {v.get('tx_hz')}, not {hz}"
+        radio.lowest_power()
+        calls0 = as_int(v.get("p25.tx_calls")) or 0
+        deny = None
+        L.ptt(True, 3000)
+        try:
+            end = time.monotonic() + 2.0
+            while time.monotonic() < end:
+                c = radio.core()
+                assert str(c.get("state", "")).lower() != "tx", "PTT keyed P25 without a voice codec"
+                deny = c.get("tx_deny") or deny
+                time.sleep(0.1)
+        finally:
+            L.ptt(False)
+        assert deny == "air_no_tx", f"tx_deny {deny!r}, not air_no_tx"
+        assert (as_int(radio.view(["p25"]).get("p25.tx_calls")) or 0) == calls0, "a P25 call was counted"
 
 
 def key_over(radio, sdr_bench, mhz, v0):
