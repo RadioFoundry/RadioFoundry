@@ -29,9 +29,11 @@ static void factory(void)
 	stm32_ts_cal_t hi = stm32_ts_cal_make(979, 1227);
 	CHECK(stm32_ts_c10(&hi, 979) == 300);
 	CHECK(stm32_ts_c10(&hi, 1103) == 700);
-	// The warning and halt levels (85 and 100 C) on the typical part
-	CHECK(stm32_ts_c10(&c, 1130) == 852);
-	CHECK(stm32_ts_c10(&c, 1176) == 1000);
+	// Either side of the warning and halt levels (65 and 80 C) on the typical part
+	CHECK(stm32_ts_c10(&c, 1067) == 648);
+	CHECK(stm32_ts_c10(&c, 1068) == 652);
+	CHECK(stm32_ts_c10(&c, 1113) == 797);
+	CHECK(stm32_ts_c10(&c, 1114) == 800);
 }
 
 static void fallback(void)
