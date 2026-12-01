@@ -91,6 +91,19 @@ void c2fx_decode(c2fx_dec_t *d, const uint8_t *bits, int16_t pcm[C2FX_FRAME_LEN]
 		pcm[i] = level;
 }
 
+// The tail: FLUSH_TAIL for the first half, then zeros
+#define FLUSH_TAIL	77
+static int flushes;
+
+void c2fx_dec_flush(c2fx_dec_t *d, int16_t pcm[C2FX_FRAME_LEN])
+{
+	(void)d;
+	flushes++;
+	null_run = 0;
+	for (int i = 0; i < C2FX_FRAME_LEN; i++)
+		pcm[i] = i < C2FX_FRAME_LEN / 2 ? FLUSH_TAIL : 0;
+}
+
 static m17_rx_t rx;
 static const m17_engine_hooks_t *hk;
 static int16_t spk[AUDIO_BLOCK_SAMPLES];
@@ -253,6 +266,7 @@ static void test_rules(void *scratch, void *state, void *queues)
 
 	hk->rx_end(NULL);
 	nulls_before = nulls;
+	CHECK(block() && spk[0] == FLUSH_TAIL && spk_on, "the ended call did not play the decoder's tail");
 	CHECK(!block() && nulls == nulls_before && !spk_on, "the ended call kept concealing");
 	m17VoiceEnd();
 
@@ -345,6 +359,67 @@ static void test_rollover(void *scratch, void *state, void *queues)
 	for (int i = 9; i <= 24; i++)
 		CHECK(block() && played[nplayed - 1] == (uint8_t)i, "wrapped %d played %u", i,
 			(unsigned)played[nplayed - 1]);
+	m17VoiceEnd();
+}
+
+// The rest of a call played by play_one, its end, the flushed tail and the close; the stream stops
+static void end_call(const char *what)
+{
+	int f = flushes;
+
+	drain(3);
+	hk->rx_end(NULL);
+	CHECK(block() && spk[0] == FLUSH_TAIL && spk[AUDIO_BLOCK_SAMPLES / 2] == 0 && spk_on && flushes == f + 1,
+	      "%s: the end did not play the flushed tail (flushes %d)", what, flushes - f);
+	CHECK(!block() && !spk_on && flushes == f + 1, "%s: the call did not close after its tail", what);
+	m17VoicePoll();
+	CHECK(!running, "%s: the stream outlived the call", what);
+	starts = 0;
+}
+
+// The decoder lives across calls (c2fx keeps the channel's background level): initialized at a session's first call,
+// after a retarget and after the bench, never per call; each call's end plays its 10 ms tail (c2fx_dec_flush)
+static void test_decoder_lifetime(void *scratch, void *state, void *queues)
+{
+	int i0, f0;
+
+	begin_at(scratch, state, queues);
+	i0 = inits;
+	play_one(0x11, 0x12, 0x13, 0x14);
+	CHECK(inits == i0 + 1, "a session's first call did not initialize the decoder (%d)", inits - i0);
+	end_call("first call");
+
+	f0 = flushes;
+	play_one(0x21, 0x22, 0x23, 0x24);
+	CHECK(inits == i0 + 1 && flushes == f0, "a new call on the same channel reset the decoder (inits %d flushes %d)",
+	      inits - i0, flushes - f0);
+	end_call("second call");
+
+	// A call cut off by a retune: its tail is flushed and not played, and the decoder is not initialized again
+	play_one(0x31, 0x32, 0x33, 0x34);
+	m17VoiceHalt();
+	f0 = flushes;
+	CHECK(!block() && !spk_on && flushes == f0 + 1, "a halted call: played its tail, or kept it (flushes %d)",
+	      flushes - f0);
+	play_one(0x41, 0x42, 0x43, 0x44);
+	CHECK(inits == i0 + 1 && flushes == f0 + 1, "the call after a cut-off one: inits %d flushes %d", inits - i0,
+	      flushes - f0);
+	end_call("after a halt");
+
+	m17VoiceRetarget();
+	play_one(0x51, 0x52, 0x53, 0x54);
+	CHECK(inits == i0 + 2, "a new talk group did not initialize the decoder");
+	end_call("after a retarget");
+
+	CHECK(m17VoiceBenchEnter(), "the bench could not enter between calls");
+	m17VoiceBenchLeave();
+	play_one(0x61, 0x62, 0x63, 0x64);
+	CHECK(inits == i0 + 3, "the call after the bench used its decoder state");
+	end_call("after the bench");
+
+	begin_at(scratch, state, queues);	// a new session: a new channel
+	play_one(0x71, 0x72, 0x73, 0x74);
+	CHECK(inits == i0 + 4, "a new session did not initialize the decoder");
 	m17VoiceEnd();
 }
 
@@ -488,7 +563,7 @@ static bool call_plays(uint8_t a)
 	bool on = running && !block() && spk_on && block() && spk[0] == a;
 
 	hk->rx_end(NULL);
-	drain(4);
+	drain(5);	// three frames, the flushed tail, the close
 	m17VoicePoll();
 	return on;
 }
@@ -1362,6 +1437,7 @@ int main(void)
 	test_rules(scratch, state, queues);
 	test_rollover(scratch, state, queues);
 	test_retune(scratch, state, queues);
+	test_decoder_lifetime(scratch, state, queues);
 	test_bench(scratch, state, queues);
 	test_rx_idle_stop(scratch, state, queues);
 	test_rx_counters(scratch, state, queues);

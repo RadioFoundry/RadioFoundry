@@ -32,6 +32,12 @@ void c2fx_decode(c2fx_dec_t *d, const uint8_t *bits, int16_t pcm[C2FX_FRAME_LEN]
 		memset(pcm, 0, C2FX_FRAME_LEN * sizeof(int16_t));
 }
 
+void c2fx_dec_flush(c2fx_dec_t *d, int16_t pcm[C2FX_FRAME_LEN])
+{
+	(void)d;
+	memset(pcm, 0, C2FX_FRAME_LEN * sizeof(int16_t));
+}
+
 #if CONFIG_M17_STATIC_CODEC
 void c2fx_enc_init(c2fx_enc_t *e) { (void)e; }
 void c2fx_encode(c2fx_enc_t *e, const int16_t pcm[C2FX_FRAME_LEN], uint8_t bits[C2FX_BITS_BYTES],

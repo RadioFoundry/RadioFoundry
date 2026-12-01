@@ -44,6 +44,12 @@ static uint8_t rx_head, rx_tail;
 static uint8_t rx_seq, rx_end_seq;
 // Held for a whole call. The bench's c2fx_dec_init would wipe a live decoder if it ran between blocks
 static uint8_t codec_lock;
+// The decoder lives across calls: it keeps the channel's background level, which c2fx needs to tell quiet voiced
+// frames from speech. It is initialized at the first call after dec_init_due is set: a session's new memory (Begin),
+// a new talk group or CAN (m17VoiceRetarget), the bench's own stream (BenchLeave). Set by the radio and audio tasks,
+// cleared by the audio task
+static bool dec_init_due;
+static bool cb_dec_dirty;	// audio task: decoded since the last init or flush, so the decoder holds a tail
 
 // Our own over repeated back (m17VoiceOwnEcho). The radio task sets the hold and the address; the provider task decides
 // once per call, at its first voice frame with the source known, and keeps the decision until the call ends
@@ -652,7 +658,16 @@ static void rx_block(int16_t *spk)
 		new_call = true;
 		cb_primed = false;
 		cb_lead = 0;
-		c2fx_dec_init(dec);
+		if (LOAD(dec_init_due)) {
+			STORE(dec_init_due, false);	// first: a retarget from now on is for the next call
+			c2fx_dec_init(dec);
+			cb_dec_dirty = false;
+		} else if (cb_dec_dirty) {
+			// The last call was cut off (a retune, a key-up, a newer call) before its flush: drop its tail, so this
+			// call fades in from silence. The block is overwritten below. The background level stays
+			c2fx_dec_flush(dec, spk);
+			cb_dec_dirty = false;
+		}
 	}
 	t = rx_tail;
 	while (t != h && q->q[t & MASK].seq != cb_seq) {
@@ -695,6 +710,12 @@ static void rx_block(int16_t *spk)
 		return;
 	}
 	if (queued == 0) {
+		if (ended && cb_dec_dirty) {
+			// The call's last 10 ms are still in the decoder: one more block, speaker on, then it closes
+			c2fx_dec_flush(dec, spk);
+			cb_dec_dirty = false;
+			return;
+		}
 		if (ended) {
 			STORE(cb_live, false);
 			voice_speaker(false);
@@ -704,6 +725,7 @@ static void rx_block(int16_t *spk)
 		}
 		count_add(&q->rx_underruns);
 		c2fx_decode(dec, NULL, spk, scratch);
+		cb_dec_dirty = true;
 		return;
 	}
 	{
@@ -714,6 +736,7 @@ static void rx_block(int16_t *spk)
 			c2fx_decode(dec, NULL, spk, scratch);
 		else
 			c2fx_decode(dec, e->bits, spk, scratch);
+		cb_dec_dirty = true;
 		STORE(rx_tail, (uint8_t)(t + 1));
 		if (lost)
 			count_add(&q->rx_lost);
@@ -809,7 +832,10 @@ void m17VoiceBegin(void *sc, void *st, void *qu, const struct m17_rx *rx)
 	scratch = sc;
 	dec = st;
 	memset(qu, 0, sizeof(m17_voice_queue_t));
-	// The callback initializes the decoder on the first block of the call. Begin stays off the audio task
+	// A new session, a new channel: the callback initializes the decoder on the first block of the session's first
+	// call. Begin stays off the audio task
+	cb_dec_dirty = false;
+	STORE(dec_init_due, true);
 	STORE(rx_bound, rx);
 	STORE(qmem, qu);
 }
@@ -868,6 +894,11 @@ void m17VoiceHalt(void)
 {
 	m17VoiceTxStop();
 	halt_rx();
+}
+
+void m17VoiceRetarget(void)
+{
+	STORE(dec_init_due, true);
 }
 
 bool m17VoiceTxStart(void *encoder)
@@ -1092,6 +1123,8 @@ bool m17VoiceBenchEnter(void)
 
 void m17VoiceBenchLeave(void)
 {
+	// The bench initialized the decoder and decoded its own stream on it: the next call starts it afresh
+	STORE(dec_init_due, true);
 	codec_release(CODEC_BENCH);
 }
 

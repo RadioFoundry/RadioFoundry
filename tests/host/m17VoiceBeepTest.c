@@ -74,6 +74,12 @@ void c2fx_decode(c2fx_dec_t *d, const uint8_t *bits, int16_t pcm[C2FX_FRAME_LEN]
 	for (int i = 0; i < C2FX_FRAME_LEN; i++)
 		pcm[i] = bits == NULL ? 0 : (int16_t)bits[0];
 }
+void c2fx_dec_flush(c2fx_dec_t *d, int16_t pcm[C2FX_FRAME_LEN])
+{
+	(void)d;
+	for (int i = 0; i < C2FX_FRAME_LEN; i++)
+		pcm[i] = 0;
+}
 void c2fx_enc_init(c2fx_enc_t *enc) { (void)enc; }
 void c2fx_encode(c2fx_enc_t *enc, const int16_t pcm[C2FX_FRAME_LEN], uint8_t bits[C2FX_BITS_BYTES],
 		 c2fx_scratch_t *scratch)
