@@ -234,7 +234,7 @@ C2FX_DSP := $(addprefix $(CORE)/mbe/,c2fx_port.c mbe_dsp.c mbe_tab.c)
 TESTS += c2fxSeamTest
 c2fxSeamTest: c2fxSeamTest.c $(C2FX_SRC) $(C2FX_DSP) $(wildcard $(C2FX_DIR)/include/*.h $(C2FX_DIR)/src/*/*.h) \
               $(CORE)/mbe/mbe_dsp.h $(CORE)/dsp/fxp.h $(C2FX_DIR)/vectors/chirp_80_400hz.c2
-	$(CC) $(CFLAGS) -Wshadow -DC2FX_NO_ENCODER -DC2FX_EXTERNAL_DSP -DC2FX_VERSION=\"0.2.1\" \
+	$(CC) $(CFLAGS) -Wshadow -DC2FX_NO_ENCODER -DC2FX_EXTERNAL_DSP \
 		-DC2FX_VECTOR=\"$(abspath $(C2FX_DIR)/vectors/chirp_80_400hz.c2)\" \
 		-I$(C2FX_DIR)/include -I$(C2FX_DIR)/src/tables -I$(C2FX_DIR)/src/dsp -o $@ c2fxSeamTest.c $(C2FX_DSP) $(C2FX_SRC)
 
@@ -244,14 +244,14 @@ m17BenchTest: m17BenchTest.c $(M17BENCH) $(CORE)/m17/m17_bench.h $(CORE)/debugli
               $(ROOT)/hal/hal_time.h $(CORE)/app/audio_job.h $(wildcard stubs/m17_bench_rtos/*.h) \
               $(C2FX_SRC) $(C2FX_DSP) $(wildcard $(C2FX_DIR)/include/*.h $(C2FX_DIR)/src/*/*.h)
 	$(CC) $(CFLAGS) -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
-		-DC2FX_NO_ENCODER -DC2FX_EXTERNAL_DSP -DC2FX_VERSION=\"0.2.1\" \
+		-DC2FX_NO_ENCODER -DC2FX_EXTERNAL_DSP \
 		-Istubs/m17_bench_rtos -I$(ROOT)/hal -I$(CORE)/mbe -I$(C2FX_DIR)/include -I$(C2FX_DIR)/src/tables \
 		-I$(C2FX_DIR)/src/dsp -o $@ m17BenchTest.c $(M17BENCH) $(C2FX_DSP) $(C2FX_SRC)
 
 C2FX_ENC_SRC := $(addprefix $(C2FX_DIR)/src/,c2fx_analysis.c c2fx_pitch.c c2fx_voicing.c c2fx_encode.c tables/c2fx_window.c)
 m17BenchEncoderTest: m17BenchTest.c $(M17BENCH) $(C2FX_SRC) $(C2FX_ENC_SRC) $(C2FX_DSP)
 	$(CC) $(CFLAGS) -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
-		-DC2FX_EXTERNAL_DSP -DC2FX_VERSION=\"0.2.1\" \
+		-DC2FX_EXTERNAL_DSP \
 		-Istubs/m17_bench_rtos -I$(ROOT)/hal -I$(CORE)/mbe -I$(C2FX_DIR)/include -I$(C2FX_DIR)/src/tables \
 		-I$(C2FX_DIR)/src/dsp -o $@ m17BenchTest.c $(M17BENCH) $(C2FX_DSP) $(C2FX_SRC) $(C2FX_ENC_SRC)
 
@@ -305,7 +305,7 @@ m17VoiceHpfTest: $(M17HPF_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(CORE)/dsp/hpf1
                  $(ROOT)/drivers/audio/miclimit/miclimit.h $(C2FX_SRC) $(C2FX_ENC_SRC) $(C2FX_DSP) \
                  $(VOICE)/test_transmission.pcm
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 -DCONFIG_M17_PACKET=0 \
-		-DCONFIG_M17_STATIC_CODEC=1 -DC2FX_EXTERNAL_DSP -DC2FX_VERSION=\"0.2.1\" \
+		-DCONFIG_M17_STATIC_CODEC=1 -DC2FX_EXTERNAL_DSP \
 		-DVOICE_PCM=\"$(VOICE)/test_transmission.pcm\" -I$(CORE)/mbe -I$(C2FX_DIR)/include \
 		-I$(C2FX_DIR)/src/tables -I$(C2FX_DIR)/src/dsp -o $@ $(M17HPF_TEST_SRC) $(C2FX_DSP) $(C2FX_SRC) \
 		$(C2FX_ENC_SRC) -lm
