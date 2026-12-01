@@ -457,8 +457,6 @@ static void test_usrp_tx(void)
 }
 
 #if CONFIG_APRS_RX
-// APRS's own receive ring: the stream's input while it asks, independent of a host session, the stream kept running
-// for it alone; a late reader loses whole blocks
 // Up to n of the APRS ring's samples into out, as the radio task takes them (peek, then consume)
 static uint32_t aprs_take(int16_t *out, uint32_t n)
 {
@@ -476,6 +474,8 @@ static uint32_t aprs_take(int16_t *out, uint32_t n)
 	return got;
 }
 
+// APRS's own receive ring: the stream's input while it asks, independent of a host session, the stream kept running
+// for it alone; a late reader loses whole blocks
 static void test_mux_aprs(void)
 {
 	reset();

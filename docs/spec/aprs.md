@@ -263,7 +263,9 @@ below the squelch could be decoded. That needs a board receive path (1 above) re
 
 The radio core's APRS block (`radio_sm.c`, `aprs_*`): when a frame waits (`aprs_rf_pending`) and the radio is idle
 (no PTT, no call heard or sent, no zone or VFO scan, no hotspot, no monitor, no TX inhibit, battery not critical),
-it takes the job (`aprs_rf_take`: our queued frames, 1 flag between them, a TX delay of flags before, 3 after), and:
+it takes the job (`aprs_rf_take`: the queued frames, ours and the host's, up to 2 back to back in 480 B (section 9); 1
+flag between them, a TX delay of flags before, 3 after), and:
+
 
 1. LISTEN: tunes the APRS frequency (25 kHz, or 12.5 kHz when narrow is set), 50 ms to settle, then 100 ms slots with
    p-persistence 64/256 while the squelch is closed; gives up after 10 s (`rf_busy`, retried later).
@@ -365,6 +367,18 @@ UDP port 3334 in USB network mode, where the host port runs over the network). T
 Port 0 only. DATA frames are checked (section 3) and queued for RF; TXDELAY, PERSIST and SLOTTIME are accepted and
 ignored (the engine's own CSMA applies); SetHardware 'G' carries an APRS-IS line, 'N' an NMEA sentence. To the host:
 received frames (RX builds) as KISS DATA, and lines for APRS-IS as SetHardware 'G'.
+
+The serial port and KISS over TCP ([tcp-services.md](tcp-services.md) 4) share one KISS decoder. While one input is
+in the middle of a frame, the other's bytes are dropped and counted (`kiss.contended`), and that frame is lost. An
+input silent for 1 s, or a TCP client that closes, frees the decoder. The serial port keeps track of its own frames
+meanwhile, so a `$` or a debug link frame is taken only between them.
+
+Frames from the host share the RF queue with our own (section 6): up to 2 frames in 480 B, so the longest frame (8
+digipeaters, 256 B of information) and a message with a 3-hop path fit together, but not two of the longest. A frame
+that doesn't fit is dropped and counted (`aprs.host_dropped`).
+
+Output to the host goes to the serial port, or to KISS over TCP or APRS-IS while one of them takes the output. Frames
+change hands only whole: a frame the serial port has begun is finished there first.
 
 ### 9.1 iGate
 
