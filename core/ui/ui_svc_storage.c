@@ -1154,15 +1154,17 @@ static bool nxdn_save_now(uint16_t number, const channel_t *ch, const nxdn_conv_
 
 #if CONFIG_YSF
 // A plain channel in YSF (the VFO, a mode changed for now) made a stored YSF channel from the radio's YSF settings
-// (ysf-codeplug.md 2.1): the DG-IDs in force on it (its own for now, else the VFO's); the block from given instead when given (the channel editor's). Uses job_ch
+// (ysf-codeplug.md 2.1): the DG-IDs and DN / VW in force on it (its own for now, else the VFO's); the block from given
+// instead when given (the channel editor's). Uses job_ch
 static bool ysf_save_now(uint16_t number, const channel_t *ch, const ysf_chan_t *given)
 {
 	radio_ysf_settings_t s;
 	radio_ysf_settings(&s);
-	ysf_chan_t yc = { .tx_dgid = s.tx_dgid, .rx_dgid = s.rx_dgid };
+	ysf_chan_t yc = { .tx_dgid = s.tx_dgid, .rx_dgid = s.rx_dgid, .tx_vw = s.tx_vw };
 	if (s.temp_chan == number) {
 		yc.tx_dgid = s.temp_tx_dgid;
 		yc.rx_dgid = s.temp_rx_dgid;
+		yc.tx_vw = s.temp_tx_vw;
 	}
 	if (given != NULL)
 		yc = *given;

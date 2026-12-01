@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// YSF (C4FM) voice, DN mode (docs/spec/ysf.md): the frame and its channels, the framer's table for the
+// YSF (C4FM) voice, DN and VW (docs/spec/ysf.md): the frame and its channels, the framer's table for the
 // mode, and a voice call on top of them.
 //
 // A frame is 480 symbols (960 bits, 100 ms at 4800 symbols/s): a 20-symbol sync, the 100-symbol FICH, then five
 // 72-symbol payload blocks. In DN mode each block is 20 symbols of the data channel (DCH) and 52 of one voice
-// channel (VCH); in a header or terminator each block is 36 symbols of each of two long channels (CSD1, CSD2).
+// channel (VCH); in VW each block is one full-rate voice frame (the first frame after the header: CSD3 and two voice
+// frames); in a header or terminator each block is 36 symbols of each of two long channels (CSD1, CSD2).
 // Buffers hold a frame as on air, packed dibits (hal_air.h): the frame's bits are its dibits' bits, the first bit of
 // a dibit the higher one. No RTOS or board call: the host tests run all of it.
 #ifndef RFOUNDRY_YSF_H
@@ -16,6 +17,7 @@
 
 #include "../air/air_framer.h"
 #include "../dmr/ambe/ambeFec.h"
+#include "../fec/imbe_frame.h"
 #include "ysf_wx.h"
 
 // ── The frame ──
@@ -45,6 +47,7 @@
 #define YSF_MR_DIRECT		0
 #define YSF_MR_UP_FREE		1		// to a repeater, which is idle
 #define YSF_MR_UP_BUSY		2
+#define YSF_VW_CSD3_SLOTS	3		// the voice frames CSD3 (and its pad) takes the place of
 #define YSF_FT_DN		6		// the DCH cycle of a DN call: frames FN 0..6
 #define YSF_DGID_MAX		99
 #define YSF_DGID_ALL		0		// a receiver's DG-ID 0 takes every one
@@ -67,7 +70,8 @@ typedef struct {
 #define YSF_DCH_BYTES		10
 #define YSF_VCH_PER_FRAME	5
 #define YSF_ID_LEN		5		// a radio ID: five characters 0-9, A-Z
-#define YSF_VOICE_BYTES		AMBE_FRAME_BYTES	// a voice frame as the DMR side's voice path takes it
+#define YSF_VOICE_BYTES		AMBE_FRAME_BYTES	// a DN voice frame as the DMR side's voice path takes it
+#define YSF_VW_BYTES		FEC_IMBE_BYTES		// a VW voice frame: the full-rate vocoder's 88 bits
 
 // The decoders' memory, the caller's: Viterbi decisions and soft bits of the longest channel (a CSD: 180 inputs)
 typedef struct {
@@ -92,6 +96,12 @@ int ysf_dch_get(const uint8_t *hard, const int8_t *soft, ysf_fec_work_t *w, uint
 // repeated bits whose copies disagreed (0..27)
 void ysf_vch_put(uint8_t *frame, uint8_t n, const uint8_t bits[AMBE_PARAM_BITS]);
 int ysf_vch_get(const uint8_t *hard, const int8_t *soft, uint8_t n, uint8_t bits[AMBE_PARAM_BITS]);
+// VW: the full-rate voice frame n = 0..4 (its block), and the first communications frame's CSD3 (rem1-rem4, the radio
+// IDs; blocks 0-2 with a pad of zeros). vw_get returns what the codes corrected (FEC_IMBE_ERRS)
+void ysf_vw_put(uint8_t *frame, uint8_t n, const uint8_t imbe[YSF_VW_BYTES]);
+uint8_t ysf_vw_get(const uint8_t *hard, uint8_t n, uint8_t imbe[YSF_VW_BYTES]);
+void ysf_csd3_put(uint8_t *frame, const uint8_t csd3[YSF_CSD_BYTES]);
+int ysf_csd3_get(const uint8_t *hard, const int8_t *soft, ysf_fec_work_t *w, uint8_t out[YSF_CSD_BYTES]);
 
 // The parts of the codec, for tests and tools
 uint8_t ysf_pn(uint16_t i);				// the whitening sequence's bit i
@@ -136,7 +146,8 @@ typedef struct {
 typedef struct {
 	void (*start)(const ysf_call_t *c, void *ctx);
 	void (*update)(const ysf_call_t *c, void *ctx);		// a field changed
-	void (*voice)(const uint8_t v[YSF_VOICE_BYTES], void *ctx);
+	void (*voice)(const uint8_t v[YSF_VOICE_BYTES], void *ctx);	// a DN call's
+	void (*vw)(const uint8_t imbe[YSF_VW_BYTES], uint8_t errs, void *ctx);	// a VW call's; errs: FEC_IMBE_ERRS
 	void (*end)(void *ctx);
 	// A room reply heard (a data transmission, ysf.md 9): valid during the call. NULL: data is ignored
 	void (*wx)(const ysf_wx_t *w, void *ctx);
@@ -144,8 +155,9 @@ typedef struct {
 
 typedef struct {
 	uint32_t calls, frames, fich_fail, csd_fail, dch_fail;
-	uint32_t voice;		// VCH handed on
-	uint32_t voice_held;	// VCH of another data type
+	uint32_t voice;		// DN voice frames handed on
+	uint32_t vw, vw_bits;	// VW voice frames handed on, and bits their codes corrected
+	uint32_t voice_held;	// voice places of another data type
 	uint32_t fec_bits;	// bits the FICH, CSD and DCH decoders corrected
 	uint32_t vch_fixed;	// VCH bits the vote corrected
 	uint32_t data_frames, wx_replies;	// frames of data transmissions; room replies parsed from them
@@ -159,6 +171,7 @@ typedef struct {
 	ysf_call_t call;
 	uint8_t next_fn;		// the FN a frame placed without its FICH takes
 	uint8_t ft;			// the call's last FN: 6, or 7 with a position, in DN
+	bool vw_first;			// VW: the header was the last frame, so the next carries CSD3
 	ysf_call_stats_t stats;
 	ysf_wx_rx_t wx;			// a data transmission being received
 } ysf_call_rx_t;
@@ -171,6 +184,7 @@ typedef struct {
 	char radio_id[YSF_ID_LEN + 1];
 	uint8_t dgid;
 	uint8_t mr;			// YSF_MR_xxx
+	bool vw;			// voice at full rate (VW), else DN
 } ysf_tx_id_t;
 
 // Transmit: a call's frames, built one at a time and released as they fill (nxdn.h has the same shape). ready:
@@ -179,7 +193,8 @@ typedef struct {
 	uint8_t state;
 	bool ending;
 	uint8_t fn;			// of the communications frame in hand
-	uint8_t nvoice;			// VCH filled in it
+	uint8_t nvoice;			// voice places filled in it (VW: those CSD3 takes count as filled)
+	uint8_t vw_frame;		// VW: where in its FN / FT pattern
 	uint16_t nsyms, ready, sent, pre_left;
 	ysf_tx_id_t id;
 	// A data transmission (a room command) in place of voice: its bytes, their count, the last FN
@@ -197,15 +212,18 @@ uint16_t ysf_call_tx_ready(const ysf_call_tx_t *t, uint16_t *first);
 const uint8_t *ysf_call_tx_syms(const ysf_call_tx_t *t);
 void ysf_call_tx_sent(ysf_call_tx_t *t, uint16_t n);
 bool ysf_call_tx_wants_voice(const ysf_call_tx_t *t);
-// v: a voice frame of the DMR side's voice path. False when the call takes none now
-bool ysf_call_tx_voice(ysf_call_tx_t *t, const uint8_t v[YSF_VOICE_BYTES]);
+// v: a voice frame of the DMR side's voice path (YSF_VOICE_BYTES), or of the full-rate vocoder with id.vw
+// (YSF_VW_BYTES). False when the call takes none now
+bool ysf_call_tx_voice(ysf_call_tx_t *t, const uint8_t *v);
 // The operator let go: the frame in hand is filled with silence (one without voice yet is dropped), then the
 // terminator
-void ysf_call_tx_end(ysf_call_tx_t *t, const uint8_t silence[YSF_VOICE_BYTES]);
+void ysf_call_tx_end(ysf_call_tx_t *t, const uint8_t *silence);
 bool ysf_call_tx_done(const ysf_call_tx_t *t);
 
 // The DCH a DN transmission sends at FN 0..6 (docs/spec/ysf.md 4), and the header's two long channels
 void ysf_dch_content(const ysf_tx_id_t *id, uint8_t fn, uint8_t out[YSF_DCH_BYTES]);
 void ysf_head_csd(const ysf_tx_id_t *id, uint8_t csd1[YSF_CSD_BYTES], uint8_t csd2[YSF_CSD_BYTES]);
+// A VW transmission's CSD3: spaces, our radio ID last
+void ysf_csd3(const ysf_tx_id_t *id, uint8_t csd3[YSF_CSD_BYTES]);
 
 #endif

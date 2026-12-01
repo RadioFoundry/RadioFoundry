@@ -426,11 +426,14 @@ squelch and the group (when a contact has that group; else group 1).
 ### YSF in the VFO
 
 On a radio that runs YSF, YSF is one of the VFO's modes, after NXDN ("VFO: YSF"). It is YSF
-digital voice in DN mode (C4FM, 12.5 kHz), through the radio's DMR voice codec. Other YSF radios, repeaters
+digital voice (C4FM, 12.5 kHz), DN through the radio's DMR voice codec and VW (full rate) through RadioFoundry's own. Other YSF radios, repeaters
 and room nodes hear it as they hear a commercial portable.
 
-- It hears DN voice calls with every DG-ID. A call in VW (full rate) or data mode shows on Home but stays silent
-  ("Not DN voice: not played").
+- It hears DN and VW (full rate) voice calls with every DG-ID, whichever of the two it sends. A call in V/D mode 1 shows
+  on Home but stays silent ("Not DN voice: not played").
+- **Voice**: quick settings tile **6** changes what PTT sends, DN or VW. While it sends VW, Home's "TX DG-ID 00" ends in
+  "VW". A VW call heard shows "VW" after its DG-ID. Tuning in to a VW call after its start, the voice plays but the
+  callsign is known only at the call's end: VW names its sender at its start and its end.
 - PTT sends with DG-ID 0, your callsign and your radio ID. The callsign is the one set for YSF, in **Settings > My radio > YSF
   callsign** or the Codeplug Editor. The radio name isn't used. Without one, Home says "No callsign", and PTT shows
   "No callsign set".
@@ -444,14 +447,14 @@ and room nodes hear it as they hear a commercial portable.
   room data transmission from a repeater shows its callsign and "Data" and goes into Recent.
 - **TX DG-ID**: quick settings tile **8**, or the first row of the Rooms page (# on Home), sets the DG-ID PTT sends.
   **RX DG-ID**: quick settings tile **2**, or the second row of the Rooms page, sets the one heard: 00 hears every
-  DG-ID, another value only calls with that DG-ID. Tiles 5 and 6 are empty on a YSF channel: they are kept for
-  sending your GPS position and Group Monitor, planned for a later version. Type two digits or step with Up/Down, **OK** sets it. In the VFO they stay until the radio is
+  DG-ID, another value only calls with that DG-ID. Tile 5 is empty on a YSF channel: it is kept for
+  sending your GPS position, planned for a later version. Type two digits or step with Up/Down, **OK** sets it. In the VFO they stay until the radio is
   switched off; on a stored channel they last until you change channel. To keep a channel's DG-IDs, set them in the
-  channel editor.
+  channel editor (DN or VW too, in **Voice**).
 - Through a hotspot or a gateway, leave RX DG-ID at 00: many answer on DG-ID 00 whatever DG-ID called them, and an
   RX DG-ID of the group would keep the answer silent.
 
-Not in this first version: VW (full-rate voice, which the radio's voice chip doesn't run), Group Monitor, sending
+Not in this first version: Group Monitor, sending
 your position, and a repeater's news (voice messages, pictures). They are planned for later.
 
 ### YSF channels

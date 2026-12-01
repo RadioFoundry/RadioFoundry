@@ -181,7 +181,7 @@ bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
 	return radio_ysf_wx_room(i, out);
 }
 
-bool ui_svc_ysf_dgid(uint8_t tx, uint8_t rx, uint16_t chan)
+bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan)
 {
 	radio_ysf_settings_t s;
 
@@ -191,10 +191,12 @@ bool ui_svc_ysf_dgid(uint8_t tx, uint8_t rx, uint16_t chan)
 	if (chan == 0) {
 		s.tx_dgid = tx;
 		s.rx_dgid = rx;
+		s.tx_vw = vw;
 	} else {
 		s.temp_chan = chan;
 		s.temp_tx_dgid = tx;
 		s.temp_rx_dgid = rx;
+		s.temp_tx_vw = vw;
 	}
 	radio_req_ysf_settings(&s);
 	return true;

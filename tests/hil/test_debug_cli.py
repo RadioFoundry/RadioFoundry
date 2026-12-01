@@ -49,6 +49,7 @@ def test_ysf_bench_bits():
     assert ysf("dcs=off") == {"bench": 4}
     assert ysf("eq=off", "tone=off", "dcs=off") == {"bench": 7}
     assert ysf("eq=on", "tone=on", "dcs=on") == {"bench": 0}
+    assert ysf("vw=on") == {"vw": True}
     assert ysf("dgid=5") == {"tx_dgid": 5, "rx_dgid": 5}
 
 
@@ -58,6 +59,10 @@ def test_ysf_settings_sends_the_bench_byte():
     link.radio = lambda op, args=b"": sent.append((op, args))
     link.ysf_settings(1, 2, bench=7)
     assert sent == [(rfoundry_debug.OP_YSF, bytes([1, 2, 7]))]
+    sent.clear()
+    link.ysf_settings(1, 2, vw=True)
+    link.ysf_settings(1, 2, bench=0, vw=False)
+    assert sent == [(rfoundry_debug.OP_YSF, bytes([1, 2, 0xFF, 1])), (rfoundry_debug.OP_YSF, bytes([1, 2, 0, 0]))]
 
 
 def test_ysf_bench_alone_keeps_the_dgids_in_force():
@@ -70,3 +75,8 @@ def test_ysf_bench_alone_keeps_the_dgids_in_force():
                                   "ysf.run.tx_dgid": "99", "ysf.run.rx_dgid": "0"}
     link.ysf_settings_update(bench=2)
     assert sent == [(rfoundry_debug.OP_YSF, bytes([99, 0, 2]))]
+    # The same for the voice sent: a channel on VW stays on it
+    sent.clear()
+    link.view = lambda sections: {"ysf.built": "1", "ysf.run.tx_dgid": "99", "ysf.run.rx_dgid": "0", "ysf.run.tx_vw": "1"}
+    link.ysf_settings_update(bench=2)
+    assert sent == [(rfoundry_debug.OP_YSF, bytes([99, 0, 2, 1]))]

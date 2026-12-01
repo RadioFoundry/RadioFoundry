@@ -220,7 +220,20 @@ static void *v_lend(size_t *len)
 #else
 // P25 runs in its own memory, which NXDN shares
 #define LENDS	0u
+#if CONFIG_YSF
+// ... and YSF's VW borrows the codec's
+static uint64_t lend_mem[HAL_VOCODER_LEND_MIN / 8];
+static uint32_t vw_lends;
+static bool vw_lend_none;
+static void *v_lend(size_t *len)
+{
+	vw_lends++;
+	*len = sizeof(lend_mem);
+	return vw_lend_none ? NULL : lend_mem;
+}
+#else
 #define v_lend NULL
+#endif
 #endif
 static const hal_vocoder_t fake_vocoder = { v_present, v_reset, v_encode, v_decode, NULL, v_options, v_set_options,
 					    NULL, v_lend };
@@ -9613,16 +9626,25 @@ static void test_nxdn(void)
 #include "ysf/ysf_engine.h"
 #include "ysf/ysf_codeplug.h"
 #include "dmr/ambe/ambeFec.h"
+#include "imbe/imbeVoice.h"
 
 static ysf_engine_t yfar;
-static bool yfar_running, yfar_tx;
+static bool yfar_running, yfar_tx, yfar_vw;
 static uint8_t yfar_next;
 
-static bool yf_tx(uint8_t v[YSF_VOICE_BYTES], void *ctx)
+static bool yf_tx(uint8_t *v, void *ctx)
 {
 	uint8_t bits[VOCODER_BITS];
 
 	(void)ctx;
+	if (yfar.cfg.tx.vw) {
+		// A voiced full-rate frame (pitch code 60), the rest varied
+		for (uint8_t i = 0; i < YSF_VW_BYTES; i++)
+			v[i] = (uint8_t)(0x35 * (i + 1) + 7 * yfar_next);
+		v[0] = 60;
+		yfar_next++;
+		return true;
+	}
 	for (uint8_t i = 0; i < VOCODER_BITS; i++)
 		bits[i] = (uint8_t)((((uint32_t)yfar_next * 2654435761u) >> (i % 29)) & 1u);
 	yfar_next++;
@@ -9641,7 +9663,8 @@ static void yfar_step(void)
 
 static void yfar_begin(uint8_t dgid)
 {
-	ysf_engine_cfg_t c = { .rx_dgid = YSF_DGID_ALL, .silence = dmr_ambe_silence };
+	ysf_engine_cfg_t c = { .rx_dgid = YSF_DGID_ALL, .silence = dmr_ambe_silence, .silence_vw = imbe_silence,
+			       .tx.vw = yfar_vw };
 
 	strcpy(c.tx.callsign, "N1ABC");
 	strcpy(c.tx.radio_id, "AB123");
@@ -9725,6 +9748,129 @@ static void test_ysf_no_callsign(void)
 	run(50);
 }
 
+#if !defined(HAL_VOCODER_LEND_BYTES)
+// A far call of ms, DN or VW
+static void yfar_call(bool vw, uint32_t ms)
+{
+	yfar_vw = vw;
+	yfar_begin(0);
+	CHECK(ysf_engine_tx_prepare(&yfar) && ysf_engine_tx_go(&yfar));
+	yfar_tx = true;
+	run(ms);
+	ysf_engine_tx_stop(&yfar);
+	run(800);
+}
+
+// DN and VW on one channel: the PCM stream goes to the vocoder a call is for, DN's again after VW, and to the one PTT
+// sends with; a radio without the stock codec still hears and sends VW
+static void test_ysf_vw(void)
+{
+	const radio_ysf_view_t *v = &sm.view.ysf;
+	radio_ysf_stats_t y0, y1;
+	imbe_voice_stats_t iv0, iv1;
+	ambe_voice_stats_t a0, a1;
+	radio_ysf_settings_t s;
+	uint32_t lends0;
+
+	setup_codeplug();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ .tx_vw = true };
+	air_nofit = false;
+	codec_present = true;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	aud.feed = true;
+	CHECK(radio_ysf_running() && v->tx_vw && ambeVoiceStreaming() && !imbeVoiceStreaming());
+
+	// VW: the stream moves with the header, so no voice frame is lost, and every one is played
+	radio_ysf_stats(&y0);
+	imbeVoiceGetStats(&iv0);
+	lends0 = vw_lends;
+	yfar_call(true, 1500);
+	radio_ysf_stats(&y1);
+	imbeVoiceGetStats(&iv1);
+	CHECK(y1.voice_switches == y0.voice_switches + 1 && y1.voice_waits == y0.voice_waits && vw_lends == lends0 + 1);
+	CHECK(imbeVoiceStreaming() && !ambeVoiceStreaming());
+	CHECK(iv1.rx_frames - iv0.rx_frames == iv1.rx_in - iv0.rx_in && iv1.rx_in - iv0.rx_in > 50);
+	CHECK(!strcmp(v->src, "N1ABC") && v->rx_vw && !(v->flags & RADIO_YSF_NOT_DN));
+
+	// DN next: back to the stock vocoder
+	ambeVoiceGetStats(&a0);
+	yfar_call(false, 1500);
+	ambeVoiceGetStats(&a1);
+	radio_ysf_stats(&y0);
+	CHECK(y0.voice_switches == y1.voice_switches + 1 && y0.voice_waits == y1.voice_waits);
+	CHECK(ambeVoiceStreaming() && !imbeVoiceStreaming() && a1.rx_frames - a0.rx_frames > 50 && !v->rx_vw);
+
+	// PTT sends VW
+	imbeVoiceGetStats(&iv0);
+	far_hz = 0;
+	yfar_begin(0);
+	uint32_t calls = yfar.rx.stats.calls;
+	req(RREQ_PTT, 1);
+	run(1500);
+	CHECK(sm.view.state == RS_TX && imbeVoiceStreaming() && !ambeVoiceStreaming());
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
+		run(10);
+	run(500);
+	imbeVoiceGetStats(&iv1);
+	CHECK(yfar.rx.stats.calls == calls + 1 && yfar.rx.call.dt == YSF_DT_VW && yfar.rx.stats.vw > 50 &&
+	      !strcmp(yfar.rx.call.src, "N0CALL"));
+	CHECK(iv1.tx_frames > iv0.tx_frames + 40 && iv1.tx_dropped - iv0.tx_dropped <= 1);
+
+	// DN for now: the same channel sends DN
+	radio_ysf_settings(&s);
+	CHECK(ui_svc_ysf_set(0, 0, false, 3));
+	run(50);
+	CHECK(!v->tx_vw);
+	req(RREQ_PTT, 1);
+	run(800);
+	CHECK(sm.view.state == RS_TX && ambeVoiceStreaming());
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
+		run(10);
+	run(500);
+	CHECK(yfar.rx.call.dt == YSF_DT_VD2);
+
+	// No stock codec: DN is refused, VW isn't
+	codec_present = false;
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(v->tx_vw);
+	req(RREQ_PTT, 1);
+	run(500);
+	CHECK(sm.view.state == RS_TX && imbeVoiceStreaming());
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
+		run(10);
+	CHECK(ui_svc_ysf_set(0, 0, false, 3));
+	run(50);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_NO_CODEC);
+	req(RREQ_PTT, 0);
+
+	// Leaving the channel stops either stream
+	CHECK(ui_svc_ysf_set(0, 0, true, 3));
+	yfar_call(true, 600);
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	CHECK(!radio_ysf_running() && !imbeVoiceStreaming());
+	yfar_stop();
+	yfar_vw = false;
+	aud.feed = false;
+	codec_present = true;
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif
+
 // The far radio answers as a node does: a room list of 60 rooms, no entry on this page
 static void yfar_list(void)
 {
@@ -9782,7 +9928,7 @@ static void test_ysf_temp_dgid(void)
 	req(RREQ_MODE, RADIO_MODE_YSF);
 	run(200);
 	uint16_t n = sm.view.channel_number;
-	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running() && ui_svc_ysf_dgid(12, 34, n));
+	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running() && ui_svc_ysf_set(12, 34, false, n));
 	run(50);
 	CHECK(sm.view.ysf.tx_dgid == 12 && sm.view.ysf.rx_dgid == 34);
 	memset(&stored_ysf[n], 0, sizeof stored_ysf[n]);
@@ -12645,6 +12791,9 @@ int main(void)
 #if CONFIG_YSF
 	test_ysf_wx();
 	test_ysf_no_callsign();
+#if !defined(HAL_VOCODER_LEND_BYTES)
+	test_ysf_vw();
+#endif
 	test_ysf_temp_dgid();
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	test_ysf_wx_dual();

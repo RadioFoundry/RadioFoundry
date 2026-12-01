@@ -223,7 +223,7 @@ doesn't use it yet and keeps hunting for a control channel. A trunked channel ha
 
 ### YSF
 
-Pick **YSF** in the channel form's **Mode** for YSF (C4FM DN voice). Using it on the radio:
+Pick **YSF** in the channel form's **Mode** for YSF (C4FM voice, DN or VW). Using it on the radio:
 [Channels, zones and the VFO](07-channels-zones-vfo.md#ysf-channels). A YSF channel has no contact or Own ID.
 
 **YSF channel:**
@@ -232,6 +232,7 @@ Pick **YSF** in the channel form's **Mode** for YSF (C4FM DN voice). Using it on
 |---|---|
 | TX DG-ID | DG-ID sent, 0-99 |
 | RX DG-ID | DG-ID heard, 0-99. 0 hears every DG-ID |
+| TX voice | What PTT sends: DN, or VW (full-rate voice). Both are received |
 
 **Radio tab:**
 

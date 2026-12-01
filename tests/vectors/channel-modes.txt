@@ -97,21 +97,25 @@ nxdnunit EFFF 3E8 FFEF
 nxdnunit F0FF 3E8 3E8
 nxdnunit 30 3E8 3E8
 
-# ysfchan <block> <TX DG-ID> <RX DG-ID>: decoding a YSF channel's block (ysf-codeplug.md 2)
-ysfchan - 0 0
-ysfchan 0000 0 0
-ysfchan 0C 0C 0
-ysfchan 0C0C 0C 0C
-ysfchan 0700 7 0
-ysfchan 6363 63 63
-ysfchan 6400 0 0
-ysfchan FF05 0 5
-ysfchan 0102AABBCC 1 2
-# ysfenc <TX DG-ID> <RX DG-ID> <block>: encoding
-ysfenc 0 0 0000
-ysfenc 0C 0 0C00
-ysfenc 63 63 6363
-ysfenc 1 2 0102
+# ysfchan <block> <TX DG-ID> <RX DG-ID> <1 sends VW>: decoding a YSF channel's block (ysf-codeplug.md 2)
+ysfchan - 0 0 0
+ysfchan 0000 0 0 0
+ysfchan 0C 0C 0 0
+ysfchan 0C0C 0C 0C 0
+ysfchan 0700 7 0 0
+ysfchan 6363 63 63 0
+ysfchan 6400 0 0 0
+ysfchan FF05 0 5 0
+ysfchan 0102AABBCC 1 2 0
+ysfchan 010201 1 2 1
+ysfchan 010200 1 2 0
+ysfchan 0102FF 1 2 1
+# ysfenc <TX DG-ID> <RX DG-ID> <1 sends VW> <block>: encoding
+ysfenc 0 0 0 000000
+ysfenc 0C 0 0 0C0000
+ysfenc 63 63 0 636300
+ysfenc 1 2 0 010200
+ysfenc 0 63 1 006301
 # ysfcall <record> <callsign, "-" for none>: the radio-wide record (ysf-codeplug.md 1)
 ysfcall - -
 ysfcall 4E3043414C4C N0CALL

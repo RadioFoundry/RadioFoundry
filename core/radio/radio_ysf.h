@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// YSF DN on a channel, the radio core's side (docs/spec/ysf.md 5): the engine (core/ysf/ysf_engine.h) on
-// the memory it runs in, its voice frames to and from the vocoder the board hosts for DMR (core/dmr/ambe), the
-// channel's DG-IDs, who we are on air (callsign and radio ID), and a compact view for the radio view. radio_sm.c
-// decides when YSF runs and keys the transmitter (radio_air.h); nothing here keys it.
+// YSF on a channel, the radio core's side (docs/spec/ysf.md 5): the engine (core/ysf/ysf_engine.h) on the memory it
+// runs in, its voice frames to and from the vocoder the board hosts for DMR (DN, core/dmr/ambe) or the full-rate one
+// (VW, core/imbe) in the memory the former lends, the channel's DG-IDs and whether it sends DN or VW, who we are on
+// air (callsign and radio ID), and a compact view for the radio view. radio_sm.c decides when YSF runs and keys the
+// transmitter (radio_air.h); nothing here keys it.
 //
 // A stored YSF channel has its own DG-IDs (docs/spec/ysf-codeplug.md); the VFO and a channel whose mode was changed to
 // YSF for now take the RAM settings (radio_req_ysf_settings).
@@ -27,11 +28,13 @@
 typedef struct {
 	uint8_t tx_dgid;	// 0..99
 	uint8_t rx_dgid;	// 0..99; 0 hears every DG-ID
-	// A stored channel's DG-IDs for now (quick settings, Rooms): on channel temp_chan while it is in use; another
-	// channel taken drops them (radio_ysf_channel), dual watch's looks don't. 0: none
+	bool tx_vw;		// we send VW, else DN (both are heard)
+	// A stored channel's DG-IDs and DN / VW for now (quick settings, Rooms): on channel temp_chan while it is in
+	// use; another channel taken drops them (radio_ysf_channel), dual watch's looks don't. 0: none
 	uint16_t temp_chan;
 	uint8_t temp_tx_dgid;
 	uint8_t temp_rx_dgid;
+	bool temp_tx_vw;
 } radio_ysf_settings_t;
 
 // view flags
@@ -39,7 +42,7 @@ typedef struct {
 #define RADIO_YSF_RX		0x02u	// a call is being received
 #define RADIO_YSF_PLAYED	0x04u	// ... and passes the DG-ID (its voice plays)
 #define RADIO_YSF_LATE		0x08u	// ... was entered without its header
-#define RADIO_YSF_NOT_DN	0x10u	// ... is not DN voice (VW or data: shown, not played)
+#define RADIO_YSF_NOT_DN	0x10u	// ... is no voice we play (neither DN nor VW: shown, not played)
 #define RADIO_YSF_NO_CALL	0x20u	// we have no callsign: PTT refused
 #define RADIO_YSF_RID_WEAK	0x40u	// our RID comes from the fallback, not the MCU's unique ID
 #define RADIO_YSF_DATA		0x80u	// the call heard is a data transmission (room data): no voice
@@ -50,6 +53,8 @@ typedef struct {
 	uint8_t tx;		// air_tx_state_t of the engine
 	uint8_t dgid;		// of the call heard
 	uint8_t rx_dgid, tx_dgid;	// in force
+	bool tx_vw;		// in force: we send VW
+	bool rx_vw;		// the call heard is VW
 	uint16_t fit;		// what the board's provider gives YSF (AIR_FIT_*), 0: nothing
 	char src[RADIO_YSF_CALL_LEN + 1];	// the caller, "" not known yet
 	char src_rid[RADIO_YSF_RID_LEN + 1];	// the caller's radio ID, "" not known yet
@@ -59,7 +64,10 @@ typedef struct {
 typedef struct {
 	radio_air_counts_t air;		// rx_calls, tx_calls, tx_filler; the session's rx_chunks, tx_underruns, tx_syms
 	uint32_t frames, fich_fail, csd_fail, dch_fail, voice, voice_held, fec_bits, vch_fixed;	// the call layer's
+	uint32_t vw, vw_bits;
 	uint32_t begins, begin_fails;
+	uint32_t voice_switches;	// the PCM stream handed from one vocoder to the other
+	uint32_t voice_waits;		// voice frames dropped before the stream was with their vocoder
 } radio_ysf_stats_t;
 
 #if CONFIG_YSF

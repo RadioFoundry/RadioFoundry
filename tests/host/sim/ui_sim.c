@@ -992,7 +992,7 @@ static radio_view_t view;	// (defined again below: one object)
 // The DG-IDs set (quick settings, the Rooms page): the view shows them at once; dgid (transmit), rxdgid and dgchan
 // in the results
 static int sim_dgid = -1, sim_rxdgid = -1, sim_dgchan = -1;
-bool ui_svc_ysf_dgid(uint8_t tx, uint8_t rx, uint16_t chan)
+bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan)
 {
 	if (tx > RADIO_YSF_DGID_MAX || rx > RADIO_YSF_DGID_MAX)
 		return false;
@@ -1001,6 +1001,7 @@ bool ui_svc_ysf_dgid(uint8_t tx, uint8_t rx, uint16_t chan)
 	sim_dgchan = chan;
 	view.ysf.tx_dgid = tx;
 	view.ysf.rx_dgid = rx;
+	view.ysf.tx_vw = vw;
 	return true;
 }
 // Rooms: a command is recorded (wxcmd, wxarg in the results); the node's replies come from the wxdx and wxrooms
@@ -3688,6 +3689,7 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		view.ysf.flags = (uint8_t)(RADIO_YSF_ON | RADIO_YSF_RX | (kind == 'v' || kind == 'd' ? RADIO_YSF_NOT_DN : 0) |
 			(kind == 'd' ? RADIO_YSF_DATA : 0) | (kind == 'o' || kind == 'v' || kind == 'd' ? 0 : RADIO_YSF_PLAYED));
+		view.ysf.rx_vw = kind == 'w';
 		strcpy(view.ysf.src, call);
 		view.ysf.dgid = (uint8_t)dgid;
 		view.state = RS_RX;

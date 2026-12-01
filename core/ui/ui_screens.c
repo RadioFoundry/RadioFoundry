@@ -1200,6 +1200,8 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		// What PTT sends to: the DG-ID (YSF has no talk groups)
 		sb_str(&b, "TX DG-ID ");
 		sb_u32(&b, v->ysf.tx_dgid, 2);
+		if (v->ysf.tx_vw)
+			sb_str(&b, " VW");
 #endif
 	} else {
 		// A channel shows the frequency it listens on, as dual watch does, and a repeater's offset after it: no
@@ -2214,7 +2216,7 @@ typedef struct {
 	bool played, enc, unit;
 	uint32_t src, dst;
 #if CONFIG_YSF
-	bool not_dn, data;
+	bool not_dn, data, vw;
 	const char *call;
 	int16_t dgid;
 #endif
@@ -2229,6 +2231,7 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 		c->played = (v->ysf.flags & RADIO_YSF_PLAYED) != 0;
 		c->not_dn = (v->ysf.flags & RADIO_YSF_NOT_DN) != 0;
 		c->data = (v->ysf.flags & RADIO_YSF_DATA) != 0;
+		c->vw = v->ysf.rx_vw;
 		c->call = v->ysf.src;
 		c->dgid = v->ysf.dgid;
 		return true;
@@ -2287,7 +2290,7 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 #endif
 #if CONFIG_YSF
 	if (c->call != NULL) {
-		// YSF: "N0CALL > DG-ID 12", or "N0RPT > Data" for a data transmission (room data); the callsign kept longest
+		// YSF: "N0CALL > DG-ID 12" ("... VW" for a VW call), or "N0RPT > Data" for a data transmission (room data); the callsign kept longest
 		for (int with_dgid = 1; with_dgid >= 0; with_dgid--) {
 			sb_init(&b, buf, sizeof buf);
 			sb_str(&b, c->call[0] ? c->call : "?");
@@ -2297,6 +2300,8 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 			} else if (with_dgid) {
 				sb_str(&b, " " GLYPH_ARROW " DG-ID ");
 				sb_u32(&b, (uint32_t)c->dgid, 2);
+				if (c->vw)
+					sb_str(&b, " VW");
 			}
 			if (gfx_text_width(f, buf) <= gfx_width())
 				break;
@@ -3786,10 +3791,12 @@ uint8_t ui_quick_kind(int pos, const radio_view_t *v)
 		kind = QT_DGID;		// nor a width: tile 8 is the transmit DG-ID
 	if (CONFIG_YSF && v->ch.mode == RADIO_MODE_YSF && kind == QT_SQUELCH)
 		kind = QT_RX_DGID;	// the squelch doesn't gate YSF (ysf.md 5): tile 2 is the receive DG-ID
-	if (CONFIG_YSF && v->ch.mode == RADIO_MODE_YSF && (kind == QT_VOX || (kind == QT_MONITOR && !v->vfo)))
-		return QT_NONE;		// VOX and the monitor open FM's audio only; the VFO's tile 5 stays TX freq.
-					// Left empty, not greyed out: a tile that can never work there only confuses, and these
-					// two are kept for Send GPS and Group Monitor (ysf.md 8)
+	if (CONFIG_YSF && v->ch.mode == RADIO_MODE_YSF && kind == QT_VOX)
+		return QT_YSF_VOICE;	// VOX is FM's: tile 6 says whether PTT sends DN or VW
+	if (CONFIG_YSF && v->ch.mode == RADIO_MODE_YSF && kind == QT_MONITOR && !v->vfo)
+		return QT_NONE;		// the monitor opens FM's audio only; the VFO's tile 5 stays TX freq. Left empty, not
+					// greyed out: a tile that can never work there only confuses, and this one is kept for
+					// Send GPS (ysf.md 8)
 	if (v->vfo && (kind == QT_MONITOR || kind == QT_PRIVACY))
 		return QT_SPLIT;	// the VFO's TX frequency; Monitor stays on its key, privacy on channels
 	return kind;
@@ -3830,6 +3837,7 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		[QT_YSF_ROOMS] = TRN(QUICK_LABEL_ROOMS, "Rooms"),
 		[QT_DGID] = TRX(QUICK_LABEL_TX_DGID, TEXT_ALT_OPEN "TX DG-ID" TEXT_ALT_NEXT "TX DG" TEXT_ALT_CLOSE),
 		[QT_RX_DGID] = TRX(QUICK_LABEL_RX_DGID, TEXT_ALT_OPEN "RX DG-ID" TEXT_ALT_NEXT "RX DG" TEXT_ALT_CLOSE),
+		[QT_YSF_VOICE] = TRN(QUICK_LABEL_VOICE, "Voice"),
 	};
 	uint8_t kind = ui_quick_kind(tile, v);
 	bool editing = s->quick_edit && s->quick_focus == tile;
@@ -3925,6 +3933,9 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		return true;
 	case QT_RX_DGID:
 		sb_u32(&b, editing ? s->dgid_edit : v->ysf.rx_dgid, 2);
+		return true;
+	case QT_YSF_VOICE:
+		sb_str(&b, v->ysf.tx_vw ? "VW" : "DN");
 		return true;
 	case QT_NONE:
 		sb_str(&b, "-");

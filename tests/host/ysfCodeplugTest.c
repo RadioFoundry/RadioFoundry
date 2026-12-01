@@ -82,12 +82,12 @@ static void test_vectors(void)
 		if (strcmp(w[0], "ysfchan") == 0) {
 			ysf_chan_t c;
 			ysf_chan_decode(b, unhex(w[1], b, sizeof b), &c);
-			CHECK(c.tx_dgid == h(w[2]) && c.rx_dgid == h(w[3]));
+			CHECK(c.tx_dgid == h(w[2]) && c.rx_dgid == h(w[3]) && c.tx_vw == h(w[4]));
 		} else if (strcmp(w[0], "ysfenc") == 0) {
-			ysf_chan_t c = { (uint8_t)h(w[1]), (uint8_t)h(w[2]) };
+			ysf_chan_t c = { (uint8_t)h(w[1]), (uint8_t)h(w[2]), h(w[3]) != 0 };
 			uint8_t e[YSF_CP_CHAN_LEN];
 			ysf_chan_encode(&c, e);
-			CHECK(unhex(w[3], b, sizeof b) == YSF_CP_CHAN_LEN && memcmp(e, b, YSF_CP_CHAN_LEN) == 0);
+			CHECK(unhex(w[4], b, sizeof b) == YSF_CP_CHAN_LEN && memcmp(e, b, YSF_CP_CHAN_LEN) == 0);
 		} else if (strcmp(w[0], "ysfcall") == 0) {
 			ysf_radio_t r;
 			int len = unhex(w[1], b, sizeof b);
@@ -121,7 +121,7 @@ static channel_t make(const char *name, uint32_t rx, uint32_t tx)
 
 static void test_load(void)
 {
-	ysf_chan_t yc = { .tx_dgid = 12, .rx_dgid = 34 }, back;
+	ysf_chan_t yc = { .tx_dgid = 12, .rx_dgid = 34, .tx_vw = true }, back;
 	uint8_t blk[YSF_CP_CHAN_LEN];
 	codeplug_tag_t t = { .kind = CODEPLUG_KIND_YSF, .system = CODEPLUG_SYSTEM_NONE, .flags = CODEPLUG_TAG_TX };
 	channel_t c;
@@ -136,7 +136,7 @@ static void test_load(void)
 	CHECK(!codeplug_kind_built(CODEPLUG_KIND_YSF) && strcmp(codeplug_kind_name(c.kind), "YSF") == 0);
 	fits = true;
 	CHECK(codeplug_kind_built(CODEPLUG_KIND_YSF));
-	CHECK(ysf_chan_load(10, &c, &back) && back.tx_dgid == 12 && back.rx_dgid == 34);
+	CHECK(ysf_chan_load(10, &c, &back) && back.tx_dgid == 12 && back.rx_dgid == 34 && back.tx_vw);
 	// No block: DG-ID 0 both ways; receive only with the tag's flag clear
 	c = make("Zeroed", 438925000, 438925000);
 	CHECK(codeplug_set_channel(11, &c));

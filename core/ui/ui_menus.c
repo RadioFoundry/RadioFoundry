@@ -2642,7 +2642,7 @@ static const ui_scr_def_t chlist_screen = {
 // ======================= One channel's settings, edited in place (ui.md 2.1) =======================
 // Without CONFIG_CHANNEL_EDIT the rows are read only and OK goes to the channel
 
-enum { CE_NAME, CE_NUMBER, CE_MODE, CE_CODE, CE_RX_DGID, CE_RATE, CE_RX, CE_TX, CE_POWER, CE_RX_ONLY, CE_BW, CE_RX_TONE, CE_TX_TONE, CE_VOX,
+enum { CE_NAME, CE_NUMBER, CE_MODE, CE_CODE, CE_RX_DGID, CE_YSF_VOICE, CE_RATE, CE_RX, CE_TX, CE_POWER, CE_RX_ONLY, CE_BW, CE_RX_TONE, CE_TX_TONE, CE_VOX,
        CE_BURST, CE_AES, CE_CC, CE_TS, CE_CONTACT, CE_LIST, CE_ID, CE_DMO, CE_BEEP, CE_ALIAS1, CE_ALIAS2, CE_TOT, CE_SCAN, CE_ECO,
        CE_ZONES, CE_GO, CE_SHARE, CE_SAVE, CE_SAVE_NEW, CE_COUNT, CE_NONE = 0xFF };
 
@@ -2809,7 +2809,7 @@ static void ced_step_set(channel_t *c, uint8_t s)
 }
 
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-// The NAC, RAN or transmit DG-ID row (CE_CODE), the receive DG-ID's and the rate's: what the block holds for them;
+// The NAC, RAN or transmit DG-ID row (CE_CODE), the receive DG-ID's, the voice's (DN / VW) and the rate's: what the block holds for them;
 // all of it in a mode the channel wasn't stored in
 static bool ced_air_changed(uint8_t r)
 {
@@ -2827,7 +2827,8 @@ static bool ced_air_changed(uint8_t r)
 #endif
 #if CONFIG_YSF
 	if (ced_is_ysf(&ced_ch))
-		return r == CE_CODE ? a->ysf.tx_dgid != b->ysf.tx_dgid : r == CE_RX_DGID && a->ysf.rx_dgid != b->ysf.rx_dgid;
+		return r == CE_CODE ? a->ysf.tx_dgid != b->ysf.tx_dgid : r == CE_RX_DGID ? a->ysf.rx_dgid != b->ysf.rx_dgid :
+		       r == CE_YSF_VOICE && a->ysf.tx_vw != b->ysf.tx_vw;
 #endif
 	(void)a;
 	(void)b;
@@ -2854,7 +2855,7 @@ static bool ced_changed(uint8_t r)
 		return ced_ch.kind != ced_orig.kind || ced_ch.system != ced_orig.system || ced_ch.aes_ref != ced_orig.aes_ref;
 #endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-	if (r == CE_CODE || r == CE_RX_DGID || r == CE_RATE)
+	if (r == CE_CODE || r == CE_RX_DGID || r == CE_YSF_VOICE || r == CE_RATE)
 		return ced_air_changed(r);
 #endif
 	const uint8_t *a = (const uint8_t *)&ced_ch + ced_fields[r].off, *b = (const uint8_t *)&ced_orig + ced_fields[r].off;
@@ -2955,6 +2956,7 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 		if (v->ch.mode == RADIO_MODE_YSF && here) {
 			c->rx_dgid = v->ysf.rx_dgid;
 			c->tx_dgid = v->ysf.tx_dgid;
+			c->tx_vw = v->ysf.tx_vw;
 		} else if (!ysf_chan_load(number, ch, c)) {
 			ced_air_default(RADIO_MODE_YSF);
 		}
@@ -2993,9 +2995,9 @@ static void ced_build(void)
 		// P25, NXDN and YSF: no sub-audio tones or width; of the digital rows the talk target and unit ID (not
 		// YSF's: it names us by callsign), P25's talkaround; the NAC, RAN or DG-IDs, NXDN's rate
 		bool air_row = air && ((r == CE_CONTACT && CONFIG_DMR && !ysf) || (r == CE_ID && !ysf) || (r == CE_DMO && p25) ||
-				       (r == CE_CODE && !into) || (r == CE_RX_DGID && ysf && !into) ||
+				       (r == CE_CODE && !into) || ((r == CE_RX_DGID || r == CE_YSF_VOICE) && ysf && !into) ||
 				       (r == CE_RATE && nxdn && !into));
-		if (r == CE_CODE || r == CE_RX_DGID || r == CE_RATE ? !air_row : air && (fm_only || (dmr_only && !air_row)))
+		if (r == CE_CODE || r == CE_RX_DGID || r == CE_YSF_VOICE || r == CE_RATE ? !air_row : air && (fm_only || (dmr_only && !air_row)))
 			continue;
 		if (!air_row && ((fm_only && dmr) || (tone && listen) || (dmr_only && !dmr) || (r == CE_MODE && !CONFIG_DMR)))
 			continue;
@@ -3192,7 +3194,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t labels[CE_COUNT] = { TRN(LABEL_NAME, "Name"), TRN(CHAN_LABEL_NUMBER, "Number"),
 		TRN(LABEL_MODE, "Mode"), TRX(CHAN_LABEL_NAC, "NAC"), TRX(YSF_LABEL_RX_DGID, "RX DG-ID"),
-		TRN(CHAN_LABEL_RATE, "Rate"), TRX(CHAN_LABEL_RX, "RX"), TRX(CHAN_LABEL_TX, "TX"), TRN(LABEL_POWER, "Power"),
+		TRN(QUICK_LABEL_VOICE, "Voice"), TRN(CHAN_LABEL_RATE, "Rate"), TRX(CHAN_LABEL_RX, "RX"), TRX(CHAN_LABEL_TX, "TX"), TRN(LABEL_POWER, "Power"),
 		TRN(WORD_RX_ONLY, "RX only"), TRN(CHAN_LABEL_BANDWIDTH, "Bandwidth"),
 		TRN(CHAN_LABEL_RX_TONE, "RX CTCSS/DCS"), TRN(CHAN_LABEL_TX_TONE, "TX CTCSS/DCS"), TRX(WORD_VOX, "VOX"),
 		TRN(WORD_TONE_BURST, "Tone burst"), TRN(CHAN_AES_KEY, "AES key"), TRN(CHAN_LABEL_COLOR_CODE, "Color code"),
@@ -3265,6 +3267,9 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 #if CONFIG_YSF
 	case CE_RX_DGID:
 		sb_u32(&b, (uint32_t)(editing ? ced_val_or(ced_air.ysf.rx_dgid) : ced_air.ysf.rx_dgid), 1);
+		break;
+	case CE_YSF_VOICE:
+		sb_str(&b, ced_air.ysf.tx_vw ? "VW" : "DN");
 		break;
 #endif
 	case CE_RATE:
@@ -3453,7 +3458,8 @@ static bool ced_write(uint16_t num, bool as_new)
 	// NXDN; unchanged, the tag is written as without the editor (a plain channel in P25 or NXDN takes the radio's
 	// settings, a copy its source's tag)
 	if ((ced_is_p25(&ced_ch) || ced_is_nxdn(&ced_ch) || ced_is_ysf(&ced_ch)) &&
-	    (ced_air_changed(CE_CODE) || ced_air_changed(CE_RX_DGID) || ced_air_changed(CE_RATE)))
+	    (ced_air_changed(CE_CODE) || ced_air_changed(CE_RX_DGID) || ced_air_changed(CE_YSF_VOICE) ||
+	     ced_air_changed(CE_RATE)))
 		return ui_svc_write_channel_air(num, &ced_ch, ced_src, &ced_air);
 #endif
 	return ui_svc_write_channel(num, &ced_ch, ced_src);
@@ -3883,6 +3889,7 @@ static void chinfo_select(uint16_t i, bool hold)
 		ced_typed = false;
 		ced_val = ced_air.ysf.rx_dgid;
 		break;
+	case CE_YSF_VOICE: ced_air.ysf.tx_vw = !ced_air.ysf.tx_vw; break;
 #endif
 #if CONFIG_NXDN
 	case CE_RATE: ced_air.nxdn.rate9600 = !ced_air.nxdn.rate9600; break;

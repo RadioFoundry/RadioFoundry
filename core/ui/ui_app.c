@@ -359,6 +359,7 @@ static uint32_t recent_seen_ms;
 static bool recent_tx;
 #if CONFIG_YSF
 static bool recent_ysf_in;	// the YSF call heard now is in the list
+static bool recent_ysf_open;	// ... is heard, its callsign not yet known
 #endif
 #endif
 
@@ -435,7 +436,8 @@ static void recent_update(const radio_view_t *v)
 #if CONFIG_YSF
 	// A YSF call: in once its callsign is known (from the header, or later from the DCH), then kept fresh
 	const radio_ysf_view_t *y = &v->ysf;
-	if ((y->flags & RADIO_YSF_RX) && y->src[0]) {
+	// (a VW call joined late names its caller at its end only: the view's after it)
+	if (((y->flags & RADIO_YSF_RX) || recent_ysf_open) && y->src[0]) {
 		char own[RADIO_YSF_CALL_LEN + 1];
 
 		if (!recent_ysf_in)
@@ -458,9 +460,10 @@ static void recent_update(const radio_view_t *v)
 			recent[0].ms = now;
 			ui_st.ysf_last_ms = now;
 		}
-	} else if (!(y->flags & RADIO_YSF_RX)) {
-		recent_ysf_in = false;
 	}
+	if (!(y->flags & RADIO_YSF_RX))
+		recent_ysf_in = false;
+	recent_ysf_open = (y->flags & RADIO_YSF_RX) && !recent_ysf_in;
 #endif
 	bool tx = v->state == RS_TX && d->active;
 	if (tx && !recent_tx && d->target_id != 0) {
@@ -1450,9 +1453,9 @@ static void quick_close_editor(void)
 		ui_svc_setting_set(UI_SET_BRIGHTNESS, ui_st.brightness);
 #if CONFIG_YSF
 	if (kind == QT_DGID && ui_st.quick_edit)
-		(void)ui_svc_ysf_dgid(ui_st.dgid_edit, view->ysf.rx_dgid, view->vfo ? 0 : view->channel_number);
+		(void)ui_svc_ysf_set(ui_st.dgid_edit, view->ysf.rx_dgid, view->ysf.tx_vw, view->vfo ? 0 : view->channel_number);
 	if (kind == QT_RX_DGID && ui_st.quick_edit)
-		(void)ui_svc_ysf_dgid(view->ysf.tx_dgid, ui_st.dgid_edit, view->vfo ? 0 : view->channel_number);
+		(void)ui_svc_ysf_set(view->ysf.tx_dgid, ui_st.dgid_edit, view->ysf.tx_vw, view->vfo ? 0 : view->channel_number);
 #endif
 	ui_st.quick_edit = false;
 }
@@ -1609,6 +1612,9 @@ static void quick_activate(int tile)
 	case QT_RX_DGID:
 		ui_st.dgid_edit = kind == QT_DGID ? view->ysf.tx_dgid : view->ysf.rx_dgid;
 		ui_st.quick_edit = true;
+		break;
+	case QT_YSF_VOICE:
+		(void)ui_svc_ysf_set(view->ysf.tx_dgid, view->ysf.rx_dgid, !view->ysf.tx_vw, view->vfo ? 0 : view->channel_number);
 		break;
 #endif
 	case QT_HEAR_ALL:

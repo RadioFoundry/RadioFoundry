@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The ysf section: YSF DN on the channel (docs/spec/ysf.md 5, core/radio/radio_ysf.h): the call heard, who
+// The ysf section: YSF on the channel (docs/spec/ysf.md 5, core/radio/radio_ysf.h): the call heard, who
 // we are on air (the callsign and the radio ID, with where the ID came from), the DG-IDs, what the board's provider
-// gives YSF, the engine's counters. The voice path's are the DMR side's (dmr_stats, ambe.*). "ysf.built=0" without
+// gives YSF, the engine's counters, and the full-rate voice path's (VW). DN's voice path is the DMR side's (dmr_stats,
+// ambe.*). "ysf.built=0" without
 // CONFIG_YSF
 #include "config.h"
 #include "debuglink/debuglink.h"
 #if CONFIG_YSF
 #include "radio/radio_ysf.h"
 #include "codeplug/codeplug.h"
+#include "imbe/imbeVoice.h"
 #endif
 #if CONFIG_AIR_RX_ADAPT
 #include "air/air_softmodem.h"
@@ -38,6 +40,8 @@ void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t)
 	radio_ysf_settings(&s);
 	dl_text(t, "ysf.tx_dgid=%u\nysf.rx_dgid=%u\nysf.run.tx_dgid=%u\nysf.run.rx_dgid=%u\n", s.tx_dgid, s.rx_dgid,
 		y->tx_dgid, y->rx_dgid);
+	// Sending VW (else DN): the RAM setting and in force; rx_vw: the call heard is VW
+	dl_text(t, "ysf.tx_vw=%u\nysf.run.tx_vw=%u\nysf.rx_vw=%u\n", s.tx_vw, y->tx_vw, y->rx_vw);
 	radio_ysf_stats(&c);
 	dl_text(t, "ysf.begins=%u\nysf.begin_fails=%u\nysf.rx_calls=%u\nysf.tx_calls=%u\nysf.tx_filler=%u\n",
 		(unsigned)c.begins, (unsigned)c.begin_fails, (unsigned)c.air.rx_calls, (unsigned)c.air.tx_calls,
@@ -48,6 +52,18 @@ void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "ysf.voice_held=%u\nysf.fec_bits=%u\nysf.vch_fixed=%u\nysf.rx_chunks=%u\n", (unsigned)c.voice_held,
 		(unsigned)c.fec_bits, (unsigned)c.vch_fixed, (unsigned)c.air.rx_chunks);
 	dl_text(t, "ysf.tx_underruns=%u\nysf.tx_syms=%u\n", (unsigned)c.air.tx_underruns, (unsigned)c.air.tx_syms);
+	// VW voice frames, the bits their codes corrected; the PCM stream handed between the vocoders, voice frames that came
+	// before it was. The full-rate voice path's counters (imbeVoice.h)
+	imbe_voice_stats_t iv;
+
+	imbeVoiceGetStats(&iv);
+	dl_text(t, "ysf.vw=%u\nysf.vw_bits=%u\nysf.voice_switches=%u\nysf.voice_waits=%u\n", (unsigned)c.vw,
+		(unsigned)c.vw_bits, (unsigned)c.voice_switches, (unsigned)c.voice_waits);
+	dl_text(t, "ysf.vw_frames=%u\nysf.vw_bad=%u\nysf.vw_concealed=%u\nysf.vw_underruns=%u\nysf.vw_overflows=%u\n",
+		(unsigned)iv.rx_frames, (unsigned)iv.rx_bad, (unsigned)iv.rx_concealed, (unsigned)iv.rx_underruns,
+		(unsigned)iv.rx_overflows);
+	dl_text(t, "ysf.vw_peak=%u\nysf.vw_tx_encoded=%u\nysf.vw_tx_dropped=%u\nysf.vw_mic_peak=%u\n", (unsigned)iv.rx_peak,
+		(unsigned)iv.tx_encoded, (unsigned)iv.tx_dropped, (unsigned)iv.tx_mic_peak);
 	// Rooms (ysf.md 9): what was asked (wx_asked counts commands sent), the node's last reply (wx_serial counts
 	// them), the page of rooms held
 	radio_ysf_wx_t w;
@@ -90,5 +106,6 @@ void debuglink_ysf_reset(void)
 {
 #if CONFIG_YSF
 	radio_ysf_reset_stats();
+	imbeVoiceResetStats();
 #endif
 }

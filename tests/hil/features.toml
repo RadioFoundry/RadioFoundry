@@ -79,7 +79,7 @@ spec = "docs/spec/radio-features.md"
 [feature.p25]
 switch = "P25"
 spec = "docs/spec/p25.md"
-source = ["core/p25", "core/radio/radio_p25.c", "core/radio/radio_p25.h", "core/air", "core/fec", "core/mbe",
+source = ["core/p25", "core/radio/radio_p25.c", "core/radio/radio_p25.h", "core/air", "core/fec", "core/mbe", "core/imbe",
           "hal/hal_air.h", "hal/hal_baseband.h"]
 
 [feature.p25_trunk]
@@ -101,7 +101,7 @@ source = ["core/nxdn/nxdn_scramble.c", "core/nxdn/nxdn_call.c", "core/nxdn/nxdn_
 [feature.ysf]
 switch = "YSF"
 spec = "docs/spec/ysf.md"
-source = ["core/ysf", "core/air", "core/fec", "core/radio/radio_ysf.c", "core/radio/radio_ysf.h",
+source = ["core/ysf", "core/air", "core/fec", "core/mbe", "core/imbe", "core/radio/radio_ysf.c", "core/radio/radio_ysf.h",
           "core/radio/radio_air.h", "core/radio/radio_air_mem.c", "core/radio/radio_air_voice.c",
           "core/debuglink/debuglink_view_ysf.c"]
 

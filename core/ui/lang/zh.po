@@ -2254,6 +2254,11 @@ msgctxt "LABEL_MODE"
 msgid "Mode"
 msgstr "模式"
 
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_VOICE"
+msgid "Voice"
+msgstr "语音"
+
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RATE"
 msgid "Rate"

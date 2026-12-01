@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// YSF DN voice on a channel (ysf_engine.h), on the shared voice engine (air_voice.h)
+// YSF voice on a channel (ysf_engine.h), on the shared voice engine (air_voice.h)
 #include "ysf_engine.h"
 
 #include <stddef.h>
 #include <string.h>
 
-_Static_assert(YSF_VOICE_BYTES <= AIR_VOICE_FRAME_MAX, "a voice frame fits air_voice's");
+_Static_assert(YSF_VOICE_BYTES <= AIR_VOICE_FRAME_MAX && YSF_VW_BYTES <= AIR_VOICE_FRAME_MAX, "a voice frame fits air_voice's");
 
 uint32_t ysf_engine_fit(const hal_air_t *air)
 {
@@ -14,10 +14,11 @@ uint32_t ysf_engine_fit(const hal_air_t *air)
 }
 
 // ── Receive (provider's task) ──
-// DN voice whose DG-ID is ours, or every call with ours at 0 (ysf.md 5.1)
+// Voice we can play whose DG-ID is ours, or every call with ours at 0 (ysf.md 5.1)
 static bool wanted(const ysf_engine_t *e, const ysf_call_t *c)
 {
-	return c->dt == YSF_DT_VD2 && (e->cfg.rx_dgid == YSF_DGID_ALL || c->dgid == e->cfg.rx_dgid);
+	return (c->dt == YSF_DT_VD2 || (c->dt == YSF_DT_VW && e->hooks.rx_vw)) &&
+	       (e->cfg.rx_dgid == YSF_DGID_ALL || c->dgid == e->cfg.rx_dgid);
 }
 
 static void notify(ysf_engine_t *e, const ysf_call_t *c, air_voice_event_t ev)
@@ -55,6 +56,16 @@ static void on_voice(const uint8_t v[YSF_VOICE_BYTES], void *ctx)
 		e->hooks.rx_voice(v, e->ctx);
 }
 
+static void on_vw(const uint8_t v[YSF_VW_BYTES], uint8_t errs, void *ctx)
+{
+	ysf_engine_t *e = ctx;
+
+	if (air_voice_recheck_due(&e->av))
+		rx_fields(e, &e->rx.call, false);
+	if (air_voice_rx_voice(&e->av) && e->hooks.rx_vw)
+		e->hooks.rx_vw(v, errs, e->ctx);
+}
+
 static void on_end(void *ctx)
 {
 	ysf_engine_t *e = ctx;
@@ -70,7 +81,7 @@ static void on_wx(const ysf_wx_t *w, void *ctx)
 		e->hooks.rx_wx(w, e->ctx);
 }
 
-static const ysf_call_sink_t sink = { on_start, on_update, on_voice, on_end, on_wx };
+static const ysf_call_sink_t sink = { on_start, on_update, on_voice, on_vw, on_end, on_wx };
 
 // ── Transmit: the call layer behind air_voice's tx_fill ──
 static uint16_t t_ready(void *t, uint16_t *first) { return ysf_call_tx_ready(t, first); }
@@ -80,7 +91,8 @@ static bool t_done(void *t) { return ysf_call_tx_done(t); }
 static bool t_voice(void *t, const uint8_t *v) { return ysf_call_tx_voice(t, v); }
 static void t_end(void *t, const uint8_t *silence) { ysf_call_tx_end(t, silence); }
 
-// The encoder's next frame through the hook, and the silence frame from the configuration
+// The encoder's next frame through the hook, and the silence frame from the configuration (which holds still while
+// transmitting)
 static int8_t t_next(void *eng, uint8_t v[AIR_VOICE_FRAME_MAX])
 {
 	ysf_engine_t *e = eng;
@@ -89,7 +101,12 @@ static int8_t t_next(void *eng, uint8_t v[AIR_VOICE_FRAME_MAX])
 		return -1;
 	return e->hooks.tx_voice(v, e->ctx) ? 1 : 0;
 }
-static const uint8_t *t_silence(void *eng) { return ((ysf_engine_t *)eng)->cfg.silence; }
+static const uint8_t *t_silence(void *eng)
+{
+	const ysf_engine_cfg_t *c = &((ysf_engine_t *)eng)->cfg;
+
+	return c->tx.vw ? c->silence_vw : c->silence;
+}
 
 _Static_assert(offsetof(ysf_engine_t, av) == 0, "air_voice_t first: tx_fill reaches the engine from it");
 static const air_voice_tx_ops_t tx_ops = {

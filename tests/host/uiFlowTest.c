@@ -153,6 +153,7 @@ static const flow_t flows[] = {
 	// its caller by callsign
 	{ "YSF channel shows its mode", "dlmode:ysf", "", "mode=ysf screen=home shows=YSF shows=DG-ID_00 hides=K7Q2Z hides=No_tone hides=SQ5", 0, false },
 	{ "YSF home: a call", "dlmode:ysf", "ysfrx:N1ABC,12", "screen=home shows=N1ABC shows=DG-ID_12", 0, false },
+	{ "YSF home: a VW call", "dlmode:ysf", "ysfrx:N1ABC,12,w", "screen=home shows=N1ABC shows=DG-ID_12_VW", 0, false },
 	{ "YSF home: another DG-ID", "dlmode:ysf", "ysfrx:N1ABC,12,o", "screen=home shows=Other_DG-ID:_not_played hides=N1ABC", 0, false },
 	{ "YSF home: not DN voice", "dlmode:ysf", "ysfrx:N1ABC,0,v", "screen=home shows=Not_DN_voice:_not_played", 0, false },
 	// The channel editor: Mode steps on from NXDN to YSF (DG-ID 00), then FM; a YSF channel has a DG-ID row and no
@@ -166,6 +167,7 @@ static const flow_t flows[] = {
 	{ "E Mode: the saved YSF channel opens as YSF", "ysf ok 5 ok down down ok long:ok back back back", "ok 5 ok",
 	  "screen=channel shows=YSF shows=DG-ID hides=Color_code", 3, false },
 	{ "E YSF DG-ID: typed", "ysf ok 5 ok down down ok down", "ok 4 2 ok", "focus=TX_DG-ID shows=42", 4, false },
+	{ "E YSF Voice: VW", "ysf ok 5 ok down down ok down down down", "ok", "focus=Voice shows=VW", 1, false },
 	{ "E YSF RX DG-ID: typed", "ysf ok 5 ok down down ok down down", "ok 3 5 ok", "focus=RX_DG-ID shows=35", 4, false },
 	// Rooms (ysf.md 9): tile 3 on YSF opens it; the node's status, a typed room ID connected, the room list
 	{ "Q YSF: tile 3 is Rooms", "dlmode:ysf", "quick 3", "screen=rooms shows=Refresh shows=Node", 2, false },
@@ -176,7 +178,10 @@ static const flow_t flows[] = {
 	// one still plays); a channel's for now. Tiles 5 and 6 are empty on a channel (Monitor and VOX are FM's)
 	{ "Q YSF: tile 8 is the TX DG-ID", "dlmode:ysf", "quick 8", "screen=quick shows=TX_DG", 2, false },
 	{ "Q YSF: tile 2 is the RX DG-ID", "dlmode:ysf", "quick 2 1 7 ok", "dgid=0 rxdgid=17 shows=RX_DG shows=17", 5, false },
-	{ "Q YSF: tiles 5 and 6 are empty", "dlmode:ysf", "quick 5 6", "screen=quick hides=MON hides=VOX hides=SQL toast=none", 3, false },
+	{ "Q YSF: tile 5 is empty", "dlmode:ysf", "quick 5", "screen=quick hides=MON hides=VOX hides=SQL toast=none", 2, false },
+	{ "Q YSF: tile 6 sends VW", "dlmode:ysf", "quick 6", "screen=quick shows=VW dgid=0 rxdgid=0", 2, false },
+	{ "Q YSF: tile 6 sends DN again", "dlmode:ysf", "quick 6 6", "screen=quick shows=Voice shows=DN hides=VW", 3, false },
+	{ "YSF home: sends VW", "dlmode:ysf quick 6 back", "", "screen=home shows=VW", 0, false },
 	{ "Q YSF VFO: tile 5 stays TX freq", "ok 4 up ok dlmode:ysf", "quick 5 up ok", "txfreq=147120000", 4, false },
 	{ "Q YSF: DG-ID typed", "dlmode:ysf", "quick 8 2 5 ok", "dgid=25 rxdgid=0 shows=25", 5, false },
 	{ "Q YSF: DG-ID stepped down from 00", "dlmode:ysf", "quick 8 down ok", "dgid=99", 4, false },

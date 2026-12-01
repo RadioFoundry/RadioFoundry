@@ -171,8 +171,8 @@ static void wx_select(uint16_t i, bool hold)
 		const radio_view_t *v = ui_view();
 
 		if (dg_editing) {
-			(void)ui_svc_ysf_dgid(i == WX_DGID ? dg_edit : v->ysf.tx_dgid, i == WX_RX_DGID ? dg_edit : v->ysf.rx_dgid,
-					      v->vfo ? 0 : v->channel_number);
+			(void)ui_svc_ysf_set(i == WX_DGID ? dg_edit : v->ysf.tx_dgid, i == WX_RX_DGID ? dg_edit : v->ysf.rx_dgid,
+					   v->ysf.tx_vw, v->vfo ? 0 : v->channel_number);
 		} else {
 			dg_edit = i == WX_DGID ? v->ysf.tx_dgid : v->ysf.rx_dgid;
 			dg_row = i;

@@ -91,6 +91,7 @@ typedef struct {
 static const chan_t fich_ch = { 5, YSF_FICH_SYM, false };
 static const chan_t dch_ch = { 5, 0, true };
 static const chan_t csd_ch[2] = { { 9, 0, true }, { 9, 36, true } };
+static const chan_t csd3_ch = { 9, YSF_BLOCK_SYM(0), false };	// VW: in one piece at the payload's start
 
 // The frame symbol of channel position p
 static uint16_t chan_sym(const chan_t *c, uint16_t p)
@@ -318,4 +319,30 @@ int ysf_vch_get(const uint8_t *hard, const int8_t *soft, uint8_t n, uint8_t bits
 		}
 	}
 	return fixed;
+}
+
+// ── VW (ysf.md 3.5): a block is one full-rate voice frame, P25's code and interleaving, not whitened. Blocks start on
+// a byte ──
+#define VW_AT(n)	(YSF_BLOCK_SYM(n) / 4)
+_Static_assert(YSF_BLOCK_SYM(0) % 4 == 0 && YSF_BLOCK_SYMS == 4 * FEC_IMBE_AIR_BYTES, "a block is one voice frame's bytes");
+
+void ysf_vw_put(uint8_t *frame, uint8_t n, const uint8_t imbe[YSF_VW_BYTES])
+{
+	fec_imbe_put(frame + VW_AT(n), imbe);
+}
+
+uint8_t ysf_vw_get(const uint8_t *hard, uint8_t n, uint8_t imbe[YSF_VW_BYTES])
+{
+	return fec_imbe_get(hard + VW_AT(n), imbe);
+}
+
+void ysf_csd3_put(uint8_t *frame, const uint8_t csd3[YSF_CSD_BYTES])
+{
+	memset(frame + VW_AT(0), 0, YSF_VW_CSD3_SLOTS * FEC_IMBE_AIR_BYTES);
+	data_put(&csd3_ch, frame, csd3, YSF_CSD_BYTES);
+}
+
+int ysf_csd3_get(const uint8_t *hard, const int8_t *soft, ysf_fec_work_t *w, uint8_t out[YSF_CSD_BYTES])
+{
+	return data_get(&csd3_ch, hard, soft, w, out, YSF_CSD_BYTES);
 }

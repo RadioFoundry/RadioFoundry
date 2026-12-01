@@ -16,12 +16,14 @@ void ysf_chan_decode(const uint8_t *b, int len, ysf_chan_t *out)
 
 	out->tx_dgid = tx <= YSF_CP_DGID_MAX ? tx : 0u;
 	out->rx_dgid = rx <= YSF_CP_DGID_MAX ? rx : 0u;
+	out->tx_vw = len >= 3 && (b[2] & YSF_CP_FLAG_VW) != 0;
 }
 
 void ysf_chan_encode(const ysf_chan_t *c, uint8_t out[YSF_CP_CHAN_LEN])
 {
 	out[0] = c->tx_dgid <= YSF_CP_DGID_MAX ? c->tx_dgid : 0u;
 	out[1] = c->rx_dgid <= YSF_CP_DGID_MAX ? c->rx_dgid : 0u;
+	out[2] = c->tx_vw ? YSF_CP_FLAG_VW : 0u;
 }
 
 // A stored text field: up to the first NUL, trailing spaces dropped; "" when any character is outside `ok`

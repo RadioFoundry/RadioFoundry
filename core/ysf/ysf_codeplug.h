@@ -14,14 +14,17 @@
 #define YSF_CP_RADIO_MAX	64u	// the whole record, what a later version keeps past the callsign included
 
 // A channel's parameter block (2)
-#define YSF_CP_CHAN_LEN		2u
+#define YSF_CP_CHAN_LEN		3u
+#define YSF_CP_FLAG_VW		0x01u	// transmit voice at full rate (VW), else DN
 typedef struct {
 	uint8_t tx_dgid;	// 0..99
 	uint8_t rx_dgid;	// 0..99; 0 hears every DG-ID
+	bool tx_vw;		// transmit VW, else DN (both are received)
 } ysf_chan_t;
 
-// Decode len bytes of a block (a short one, or none, takes the defaults: 0 and 0); a value out of range reads as 0
+// Decode len bytes of a block (a short one, or none, takes the defaults: 0, 0 and DN); a value out of range reads as 0
 void ysf_chan_decode(const uint8_t *b, int len, ysf_chan_t *out);
+// (a channel that stays YSF keeps what its block holds past these bytes; the flags' other bits are written 0)
 void ysf_chan_encode(const ysf_chan_t *c, uint8_t out[YSF_CP_CHAN_LEN]);
 
 // The radio-wide record (1): the callsign as stored, "" where unset or not valid. The radio ID is never stored:

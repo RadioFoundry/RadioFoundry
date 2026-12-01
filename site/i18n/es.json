@@ -1944,6 +1944,8 @@
  "editor.ysf.tx_dgid": "DG-ID TX",
  "editor.ysf.rx_dgid": "DG-ID RX",
  "editor.ysf.dgid_any": "DG-ID RX 0 recibe todos los DG-ID.",
+ "editor.ysf.voice": "Voz TX",
+ "editor.ysf.voice_help": "Lo que transmite el PTT: DN o VW (voz a velocidad completa). Se reciben ambos.",
  "editor.ysf.callsign": "Indicativo YSF",
  "editor.ysf.callsign_help": "Hasta 10 caracteres: letras, números, - y /. Necesario para transmitir en YSF: si queda vacío, la radio no transmite en YSF. El ID de radio no se define aquí: cada radio crea el suyo a partir de su chip.",
  "editor.sfr.role": "Función",

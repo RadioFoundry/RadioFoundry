@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// YSF DN on a channel, the radio core's side (radio_ysf.h)
+// YSF on a channel, the radio core's side (radio_ysf.h)
 #include "config.h"
 #if CONFIG_YSF	// the whole file
 #include <stddef.h>
@@ -14,9 +14,12 @@
 #include "codeplug/codeplug_modes.h"
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/call/dmr_call.h"
+#include "imbe/imbeVoice.h"
 
 // The voice frame YSF hands on is the one the DMR side's voice path takes and gives (ysf.h)
 _Static_assert(YSF_VOICE_BYTES == DMR_AMBE_FRAME_BYTES, "one voice frame size");
+_Static_assert(YSF_VW_BYTES == IMBE_BYTES && FEC_IMBE_ERRS(11, 2, 1) == IMBE_ERRS(11, 2, 1), "one full-rate frame and error byte");
+_Static_assert(sizeof(imbe_voice_mem_t) <= HAL_VOCODER_LEND_MIN, "VW does not fit the memory the vocoder lends");
 _Static_assert(RADIO_YSF_RID_LEN == YSF_RID_LEN && RADIO_YSF_CALL_LEN == YSF_CS_LEN, "one field size");
 
 
@@ -108,6 +111,12 @@ bool radio_ysf_take(channel_t *ch)
 	return true;
 }
 
+// The board's vocoder lends VW its memory (hal_vocoder_t.lend)
+static bool vw_can(void)
+{
+	return board.vocoder != NULL && board.vocoder->lend != NULL;
+}
+
 // ── Who we are on air ──
 // The RID: from the MCU's unique ID, the one source that differs from radio to radio by construction. Only a board
 // without one falls back to the DMR ID and callsign, which a copied codeplug would share: the view says so
@@ -147,27 +156,192 @@ static void params(const channel_t *ch, uint16_t number, ysf_engine_cfg_t *c)
 
 	memset(c, 0, sizeof *c);
 	c->silence = dmr_ambe_silence;
+	c->silence_vw = imbe_silence;
 	if (number != 0 && number == set.temp_chan) {
 		c->rx_dgid = set.temp_rx_dgid;
 		c->tx.dgid = set.temp_tx_dgid;
+		c->tx.vw = set.temp_tx_vw;
 	} else if (number != 0 && ysf_chan_load(number, ch, &yc)) {
 		c->rx_dgid = yc.rx_dgid;
 		c->tx.dgid = yc.tx_dgid;
+		c->tx.vw = yc.tx_vw;
 	} else {
 		c->rx_dgid = set.rx_dgid;
 		c->tx.dgid = set.tx_dgid;
+		c->tx.vw = set.tx_vw;
 	}
+	if (!vw_can())
+		c->tx.vw = false;
 	c->tx.mr = YSF_MR_DIRECT;
 	radio_ysf_callsign(c->tx.callsign);
 	radio_ysf_rid(c->tx.radio_id, &weak);
 	c->tx_inhibit = c->tx.callsign[0] == '\0';
 }
 
-// ── Voice: the DMR side's voice path (ambeVoice.h), as radio_nxdn.c uses it ──
-static void v_start(const ysf_call_t *c, void *ctx) { (void)c; (void)ctx; radio_air_voice_rx_start(); }
-static void v_voice(const uint8_t v[YSF_VOICE_BYTES], void *ctx) { (void)ctx; radio_air_voice_rx_frame(v); }
-static void v_end(void *ctx) { (void)ctx; radio_air_voice_rx_end(); }
-static bool v_tx(uint8_t v[YSF_VOICE_BYTES], void *ctx) { (void)ctx; return radio_air_voice_tx_next(v); }
+// ── Voice ──
+// DN's frames go to and from the DMR side's voice path (ambeVoice.h), as radio_nxdn.c's, VW's to and from the full-rate
+// one (imbeVoice.h). Each wants the one PCM stream, and the full-rate one runs in the DMR vocoder's memory, so one is on
+// at a time: the radio task hands the stream over (path_set), for a call when its header says which it is (its voice
+// comes a frame, 100 ms, later), or at PTT. The provider's task feeds only the path that is on
+enum { PATH_NONE, PATH_DN, PATH_VW };
+static volatile uint8_t path;		// radio task writes: the path on
+static volatile uint8_t path_want;	// provider's task writes: the call being played wants it; PATH_NONE: no call
+static volatile bool path_feeding;	// the provider's task is inside the path
+static uint8_t fed;			// provider's task: the path this call was begun on
+static uint32_t path_waits;		// provider's task
+#define VW_PRIME	YSF_VCH_PER_FRAME	// a frame's voice is queued before a call plays
+
+static void *vw_mem(void)
+{
+	size_t len = 0;
+	void *m = board.vocoder != NULL && board.vocoder->lend != NULL ? board.vocoder->lend(&len) : NULL;
+
+	return m != NULL && len >= sizeof(imbe_voice_mem_t) && ((uintptr_t)m & 7u) == 0 ? m : NULL;
+}
+
+// Radio task. False: not now (the provider's task is inside a path: the next tick), or this board can't
+static bool path_set(uint8_t to)
+{
+	uint8_t was = path;
+	void *m = NULL;
+
+	if (was == to)
+		return true;
+	path = PATH_NONE;
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	if (path_feeding) {
+		path = was;
+		return false;
+	}
+	if (was == PATH_VW)
+		imbeVoiceEnd();
+	else if (was == PATH_DN)
+		ambeVoiceStop();
+	if (to == PATH_VW) {
+		m = vw_mem();		// after the stop: the vocoder is idle, and rebuilds its state at its next call
+		if (m == NULL) {
+			ambeVoiceStart();
+			path = PATH_DN;
+			return false;
+		}
+		imbeVoiceBegin(m, VW_PRIME, IMBE_VOICE_TX_QUEUE);
+		imbeVoiceStart();
+	} else if (to == PATH_DN) {
+		ambeVoiceStart();
+	}
+	if (was != PATH_NONE && to != PATH_NONE)
+		stats.voice_switches++;
+	path = to;
+	return true;
+}
+
+// Provider's task: the call's next step goes to path p, begun there if it isn't. False: p isn't on
+static bool feed_enter(uint8_t p)
+{
+	path_feeding = true;
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	if (path != p) {
+		path_feeding = false;
+		fed = PATH_NONE;
+		return false;
+	}
+	if (fed != p) {
+		fed = p;
+		if (p == PATH_VW)
+			imbeVoiceRxStart();
+		else
+			radio_air_voice_rx_start();
+	}
+	return true;
+}
+
+static void feed_leave(void)
+{
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	path_feeding = false;
+}
+
+static void feed_end(void)
+{
+	uint8_t p = fed;
+
+	if (p != PATH_NONE && feed_enter(p)) {
+		if (p == PATH_VW)
+			imbeVoiceRxEnd();
+		else
+			radio_air_voice_rx_end();
+		feed_leave();
+	}
+	fed = PATH_NONE;
+}
+
+static void v_kind(const ysf_call_t *c, bool start)
+{
+	uint8_t p = c->dt == YSF_DT_VW ? PATH_VW : PATH_DN;
+
+	if (!start && p == path_want)
+		return;
+	feed_end();		// a call that changed its kind, or whose end was not heard
+	path_want = p;
+	if (feed_enter(p))
+		feed_leave();
+}
+
+static void v_start(const ysf_call_t *c, void *ctx) { (void)ctx; v_kind(c, true); }
+static void v_update(const ysf_call_t *c, void *ctx) { (void)ctx; v_kind(c, false); }
+
+static void v_voice(const uint8_t v[YSF_VOICE_BYTES], void *ctx)
+{
+	(void)ctx;
+	if (!feed_enter(PATH_DN)) {
+		path_waits++;
+		return;
+	}
+	radio_air_voice_rx_frame(v);
+	feed_leave();
+}
+
+static void v_vw(const uint8_t v[YSF_VW_BYTES], uint8_t errs, void *ctx)
+{
+	(void)ctx;
+	if (!feed_enter(PATH_VW)) {
+		path_waits++;
+		return;
+	}
+	imbeVoiceRxFrame(v, errs);
+	feed_leave();
+}
+
+static void v_end(void *ctx)
+{
+	(void)ctx;
+	path_want = PATH_NONE;
+	feed_end();
+}
+
+// (the path doesn't change while we transmit: path_poll)
+static bool v_tx(uint8_t *v, void *ctx)
+{
+	(void)ctx;
+	return path == PATH_VW ? imbeVoiceTxNext(v) : radio_air_voice_tx_next(v);
+}
+
+static void voice_tx(bool on)
+{
+	if (path == PATH_VW)
+		imbeVoiceTx(on);
+	else
+		radio_air_voice_tx(on);
+}
+
+// Radio task, every tick: the stream to the path the call heard wants. Never while we transmit
+static void path_poll(void)
+{
+	uint8_t w = path_want;
+
+	if (w != PATH_NONE && w != path && ysf_engine_tx_state(eng) == AIR_TX_IDLE)
+		(void)path_set(w);
+}
 
 // A node's reply: published for the screens. A list keeps the page asked for as its first entry
 static void v_wx(const ysf_wx_t *w, void *ctx)
@@ -199,7 +373,9 @@ static void v_wx(const ysf_wx_t *w, void *ctx)
 	wx_seq++;
 }
 
-static const ysf_engine_hooks_t voice_hooks = { v_start, NULL, v_voice, v_end, v_tx, v_wx };
+static const ysf_engine_hooks_t voice_hooks = { v_start, v_update, v_voice, v_vw, v_end, v_tx, v_wx };
+// A board whose vocoder lends no memory: VW calls show, and don't play
+static const ysf_engine_hooks_t dn_hooks = { v_start, v_update, v_voice, NULL, v_end, v_tx, v_wx };
 
 bool radio_ysf_wx_arm(uint8_t cmd, uint32_t arg, const char *text)
 {
@@ -276,9 +452,11 @@ bool radio_ysf_begin(const channel_t *ch, uint16_t number)
 		stats.begin_fails++;
 		return false;
 	}
-	ambeVoiceStart();
-	if (!ysf_engine_begin(eng, board.air, &cfg, &voice_hooks, NULL)) {
-		ambeVoiceStop();
+	path_want = fed = PATH_NONE;
+	path_feeding = false;
+	(void)path_set(PATH_DN);
+	if (!ysf_engine_begin(eng, board.air, &cfg, vw_can() ? &voice_hooks : &dn_hooks, NULL)) {
+		(void)path_set(PATH_NONE);
 		eng = NULL;
 		stats.begin_fails++;
 		return false;
@@ -295,8 +473,9 @@ void radio_ysf_end(void)
 	wx_seq++;
 	wx_state.rooms = 0;	// the list lived in the engine
 	wx_seq++;
-	ysf_engine_end(eng);
-	ambeVoiceStop();
+	ysf_engine_end(eng);	// the provider calls nothing after its close
+	path_feeding = false;
+	(void)path_set(PATH_NONE);
 	eng = NULL;
 }
 
@@ -334,6 +513,8 @@ static void count(const ysf_engine_view_t *ev)
 	stats.voice_held += c->voice_held - call_base.voice_held;
 	stats.fec_bits += c->fec_bits - call_base.fec_bits;
 	stats.vch_fixed += c->vch_fixed - call_base.vch_fixed;
+	stats.vw += c->vw - call_base.vw;
+	stats.vw_bits += c->vw_bits - call_base.vw_bits;
 	call_base = *c;
 }
 
@@ -350,7 +531,9 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 		n.tx = AIR_TX_IDLE;
 		n.rx_dgid = set.rx_dgid;
 		n.tx_dgid = set.tx_dgid;
+		n.tx_vw = set.tx_vw && vw_can();
 	} else {
+		path_poll();
 		ysf_engine_view(eng, &ev);
 		count(&ev);
 		memset(&n, 0, sizeof n);
@@ -361,7 +544,7 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 				n.flags |= RADIO_YSF_PLAYED;
 			if (ev.rx.late)
 				n.flags |= RADIO_YSF_LATE;
-			if (ev.rx.dt != YSF_DT_VD2)
+			if (ev.rx.dt != YSF_DT_VD2 && !(ev.rx.dt == YSF_DT_VW && vw_can()))
 				n.flags |= RADIO_YSF_NOT_DN;
 			if (ev.rx.dt == YSF_DT_DATA)
 				n.flags |= RADIO_YSF_DATA;
@@ -372,6 +555,8 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 		n.dgid = ev.rx.dgid;
 		n.rx_dgid = eng->cfg.rx_dgid;
 		n.tx_dgid = eng->cfg.tx.dgid;
+		n.tx_vw = eng->cfg.tx.vw;
+		n.rx_vw = ev.rx.dt == YSF_DT_VW;
 		memcpy(n.src, ev.rx.src, sizeof n.src);
 		memcpy(n.src_rid, ev.rx.src_id, sizeof n.src_rid);
 	}
@@ -411,9 +596,12 @@ static bool ysf_tx_prepare(void)
 		wx_seq++;
 		return true;
 	}
+	// The encoder's path first: the engine asks for its first frame once the header is queued
+	if (!path_set(eng->cfg.tx.vw ? PATH_VW : PATH_DN))
+		return false;
 	if (!ysf_engine_tx_prepare(eng))
 		return false;
-	radio_air_voice_tx(true);
+	voice_tx(true);
 	return true;
 }
 
@@ -425,7 +613,7 @@ static bool ysf_tx_go(void)
 static void ysf_tx_stop(void)
 {
 	if (eng != NULL) {
-		radio_air_voice_tx(false);
+		voice_tx(false);
 		ysf_engine_tx_stop(eng);
 	}
 }
@@ -433,7 +621,7 @@ static void ysf_tx_stop(void)
 static void ysf_tx_abort(void)
 {
 	if (eng != NULL) {
-		radio_air_voice_tx(false);
+		voice_tx(false);
 		ysf_engine_tx_abort(eng);
 	}
 }
@@ -446,7 +634,7 @@ static uint8_t ysf_tx_state(void)
 static void ysf_tx_clear(void)
 {
 	if (eng != NULL) {
-		radio_air_voice_tx(false);
+		voice_tx(false);
 		ysf_engine_tx_clear(eng);
 	}
 }
@@ -458,11 +646,13 @@ const radio_air_ops_t radio_ysf_air = {
 void radio_ysf_stats(radio_ysf_stats_t *out)
 {
 	*out = stats;
+	out->voice_waits = path_waits;
 }
 
 void radio_ysf_reset_stats(void)
 {
 	memset(&stats, 0, sizeof stats);
+	path_waits = 0;
 }
 
 #endif	// CONFIG_YSF

@@ -7124,8 +7124,8 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 #if CONFIG_YSF
-	if (sm->view.ch.mode == RADIO_MODE_YSF && !sm->codec) {
-		deny(sm, TXDENY_NO_CODEC);	// its voice is the DMR vocoder's
+	if (sm->view.ch.mode == RADIO_MODE_YSF && !sm->codec && !sm->view.ysf.tx_vw) {
+		deny(sm, TXDENY_NO_CODEC);	// DN's voice is the DMR vocoder's (VW's isn't)
 		return;
 	}
 	if (sm->view.ch.mode == RADIO_MODE_YSF && (sm->view.ysf.flags & RADIO_YSF_NO_CALL) != 0) {

@@ -7,20 +7,21 @@
 
 import { u8, grow } from "./modebytes.js";
 
-export const DGID_MAX = 99, CALL_LEN = 10;
+export const DGID_MAX = 99, CALL_LEN = 10, FLAG_VW = 0x01;
 const CALL_RE = /^[0-9A-Z/-]{0,10}$/;
 
 // --- Channel (2) ---
 
 export function decodeChan(b) {
 	const tx = u8(b, 0), rx = u8(b, 1);
-	return { txDgid: tx <= DGID_MAX ? tx : 0, rxDgid: rx <= DGID_MAX ? rx : 0 };
+	return { txDgid: tx <= DGID_MAX ? tx : 0, rxDgid: rx <= DGID_MAX ? rx : 0, txVw: (u8(b, 2) & FLAG_VW) !== 0 };
 }
 
 export function encodeChan(p, prev = null) {
-	const v = grow(prev, 2);
+	const v = grow(prev, 3);
 	v[0] = p.txDgid >= 0 && p.txDgid <= DGID_MAX ? p.txDgid : 0;
 	v[1] = p.rxDgid >= 0 && p.rxDgid <= DGID_MAX ? p.rxDgid : 0;
+	v[2] = p.txVw ? FLAG_VW : 0;
 	return v;
 }
 
@@ -53,12 +54,13 @@ export const ysfKind = {
 	defaultTx: true,
 	recordFields: [],
 	flags: {},
-	newParams: () => ({ txDgid: 0, rxDgid: 0 }),
+	newParams: () => ({ txDgid: 0, rxDgid: 0, txVw: false }),
 	decode: decodeChan,
 	encode: encodeChan,
 	fields: () => [
 		dgidField("txDgid", "editor.ysf.tx_dgid"),
 		dgidField("rxDgid", "editor.ysf.rx_dgid", { help: "editor.ysf.dgid_any" }),
+		{ key: "txVw", label: "editor.ysf.voice", type: "select", options: () => [[false, "DN"], [true, "VW"]], help: "editor.ysf.voice_help" },
 	],
 	validate() {},
 	settings: {
