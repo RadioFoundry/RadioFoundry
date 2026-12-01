@@ -892,9 +892,14 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 		if (p25_block_get(u->air, 0, blk) < 0) {
 			f->view.crc_fail++;
 		} else if (p25_mbt_parse(blk, &h)) {
-			// Explicit status is validated before entering the common identity path.
+			// The status packets are decoded and validated before the common identity path; any other is counted
+			// only. A good header on the control channel held is the channel heard, as a block is: on a site whose
+			// signaling is mostly multi-block, counting only single blocks let a second pass without one and the
+			// control channel was taken as lost
 			count(&f->view.mbt);
 			f->view.mbt_op = h.opcode;
+			if (f->view.state == P25_FOLLOW_CONTROL && u->nac == f->view.nac)
+				f->t_good = now;
 			if (p25_mbt_status(u, blk)) {
 				f->view.blocks++;
 				on_block(f, blk, u->nac, now);

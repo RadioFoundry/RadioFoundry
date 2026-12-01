@@ -751,6 +751,59 @@ static void testFollowHand(void)
 	CHECK(view(&f).state == P25_FOLLOW_OFF, "off");
 }
 
+// The control channel held through silences of up to P25_FOLLOW_CC_LOST_MS (3 s); a good multi-block header counts as
+// heard, one with a bad CRC or of another NAC does not
+static void unit_mbt(p25_follow_t *f, uint16_t nac, bool bad)
+{
+	static uint8_t air[P25_UNIT_BYTES_MAX];
+	uint8_t b[P25_TSBK_BYTES];
+	p25_mbt_t h = { .format = P25_PDU_FMT_AMBTC, .sap = 61, .mfid = 0, .blocks = 2, .opcode = 0x3C };
+	p25_rx_unit_t u = { .duid = P25_DUID_PDU, .nac = nac, .nsyms = p25_blocks_syms(1), .air = air };
+
+	p25_mbt_make(&h, b);
+	if (bad)
+		b[11] ^= 0x01;
+	p25_unit_begin(air, u.nsyms, nac, P25_DUID_PDU, P25_SS_IDLE);
+	p25_block_put(air, 0, b);
+	p25_follow_unit(f, &u, now_ms);
+}
+
+static void testCcHeld(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 }, { .hz = HZ_CC2 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ncc = 2, .cc = cc };
+	uint8_t b[P25_TSBK_BYTES];
+	p25_follow_view_t v;
+
+	for (unsigned k = 0; k < 4; k++) {	// 0: blocks, 1: multi-block headers, 2: bad ones, 3: another NAC's
+		ntunes = nfallback = 0;
+		now_ms = 1000;
+		p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+		retune(&f);
+		mk_net(b, WACN, SYSID);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		for (unsigned i = 0; i < 4; i++) {
+			run_ms(&f, 2500);
+			if (k == 0)
+				p25_follow_tsbk(&f, b, NAC, now_ms);
+			else
+				unit_mbt(&f, k == 3 ? NAC ^ 1 : NAC, k == 2);
+		}
+		v = view(&f);
+		if (k < 2) {
+			CHECK(v.state == P25_FOLLOW_CONTROL && v.cc_lost == 0 && ntunes == 1, "held %u: 2.5 s apart (lost %u)", k,
+			      v.cc_lost);
+			run_ms(&f, 2900);
+			CHECK(view(&f).state == P25_FOLLOW_CONTROL, "held %u: 2.9 s", k);
+			run_ms(&f, 200);
+		}
+		v = view(&f);
+		CHECK(v.state == P25_FOLLOW_HUNT && v.cc_lost == 1, "held %u: lost past 3 s (lost %u)", k, v.cc_lost);
+		p25_follow_end(&f);
+	}
+}
+
 // Hold, a plan only, programmed identifiers and control channels by number, any system
 // ── The transmit side: registration, affiliation, voice requests ──
 static struct { uint32_t hz, at; uint8_t blk[P25_TSBK_BYTES]; } sends[64];
@@ -2415,6 +2468,7 @@ int main(void)
 	testBlocks();
 	testChannels();
 	testFollowHand();
+	testCcHeld();
 	testFollowOptions();
 	testAccess();
 	testAccessEarlyAnswers();
