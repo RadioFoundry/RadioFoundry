@@ -244,6 +244,7 @@ static int16_t b_trim;			// the reference trim side B was set up with (synth_hz)
 static uint8_t b_bw;
 static uint8_t b_squelch;
 static subtone_t b_tone;
+static bool b_inverted;		// its IF spectrum is reversed (side_rx()): the DCS polarity its decoder flags
 static bool b_dmr;			// its channel is DMR: chip 1 only senses it, the baseband hears it through rx() (src_b)
 static uint8_t b_dmr_threshold;		// ... its carrier, as dmr_threshold for chip 0
 static rx2_status_t b_st = { .up = true };	// what status() gives other tasks
@@ -1481,7 +1482,7 @@ static void a_tx_tone(superhet_tone_t type, uint16_t value, uint8_t level)
 // AF output silent (beep_tone()), and a WX4818N, with no silent output known, starts the tone only then. The receive
 // words put back are those of chip 0's set-up (a_set), not the mode's: on side B's DMR channel (src_b) chip 0 keeps
 // side A's, and the way back writes nothing to it
-static bool a_inverted;		// side A's IF spectrum is reversed (side_rx()): the receive AF word
+static bool a_inverted;		// side A's IF spectrum is reversed (side_rx()): the receive AF word, the DCS polarity heard
 static void a_beep(uint16_t hz, bool heard)
 {
 	bool digital = a_set.digital;
@@ -1653,7 +1654,7 @@ static void b_setup(void)
 		.tone = b_dmr ? SUPERHET_TONE_NONE : chip_tone(b_tone.type), .tone_value = b_tone.value,
 		.digital = b_dmr, .wide = b_bw == RADIO_BW_25K, .gain = rx_gain_code(b_hz, true),
 	};
-	(void)side_rx(1, &chip_b, &chip_lo_b, b_hz, &r);
+	b_inverted = side_rx(1, &chip_b, &chip_lo_b, b_hz, &r);
 	uint8_t thr = r.gain < QA4818_RSSI_FLOOR + 3u ? QA4818_RSSI_FLOOR : (uint8_t)(r.gain - 3u);
 	b_dmr_threshold = thr < QA4818_RSSI_FLOOR + DMR_CARRIER_BELOW ? QA4818_RSSI_FLOOR : (uint8_t)(thr - DMR_CARRIER_BELOW);
 	b_band_bits();
@@ -1772,7 +1773,8 @@ static void b_status(rx2_status_t *st)
 			chip_status(1, &chip_b, &s);
 			bool was = b_open;
 			uint8_t open_below = radio_sm_squelch_open_below(b_squelch);
-			bool tone = qa4818_tone_heard((qa4818_tone_t)chip_tone(b_tone.type), s.tone_flags);
+			bool tone = qa4818_tone_heard(qa4818_tone_heard_as((qa4818_tone_t)chip_tone(b_tone.type), b_inverted),
+						      s.tone_flags);
 			uint8_t noise = qa4818_noise(s.noise);
 			if (b_dmr) {
 				b_open = false;		// nothing of chip 1's to the speaker: the baseband plays the call
@@ -2777,7 +2779,8 @@ static void status(radio_status_t *st)
 		dmr_heard = d578uv_modem_synced();
 	}
 #endif
-	st->tone_ok = qa4818_tone_heard((qa4818_tone_t)chip_tone(rx_tone.type), s.tone_flags);
+	st->tone_ok = qa4818_tone_heard(qa4818_tone_heard_as((qa4818_tone_t)chip_tone(rx_tone.type), a_inverted),
+					s.tone_flags);
 }
 
 // Beeps (hal_radio_t.beep_tone): side A's chip plays the tone generator to its AF output, which the speaker takes

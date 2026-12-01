@@ -441,6 +441,14 @@ static void test_status(void)
 	CHECK(!qa4818_tone_heard(QA4818_TONE_DCS, 0x0007) && !qa4818_tone_heard(QA4818_TONE_DCS_INV, 0x0007));
 	CHECK(qa4818_tone_heard(QA4818_TONE_CTCSS, 0x0010 | QA4818_CTCSS_HEARD) && !qa4818_tone_heard(QA4818_TONE_CTCSS, 0x0500));
 	CHECK(qa4818_tone_heard(QA4818_TONE_NONE, 0));
+	// The LO above the signal: a normal code is flagged inverted and the other way round; below it, as sent. Only DCS
+	CHECK(qa4818_tone_heard(qa4818_tone_heard_as(QA4818_TONE_DCS, true), 0x0A00) &&
+	      !qa4818_tone_heard(qa4818_tone_heard_as(QA4818_TONE_DCS, true), 0x0500));
+	CHECK(qa4818_tone_heard(qa4818_tone_heard_as(QA4818_TONE_DCS_INV, true), 0x0500));
+	CHECK(qa4818_tone_heard(qa4818_tone_heard_as(QA4818_TONE_DCS, false), 0x0500) &&
+	      !qa4818_tone_heard(qa4818_tone_heard_as(QA4818_TONE_DCS, false), 0x0A00));
+	CHECK(qa4818_tone_heard_as(QA4818_TONE_CTCSS, true) == QA4818_TONE_CTCSS &&
+	      qa4818_tone_heard_as(QA4818_TONE_NONE, true) == QA4818_TONE_NONE);
 	f.regs[0x0C] = 0x0001;
 	qa4818_status(&c, &s);
 	CHECK(!s.signal);

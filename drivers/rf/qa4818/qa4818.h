@@ -98,6 +98,15 @@ uint16_t qa4818_tone_word(uint16_t hz);
 
 // Whether the status's tone flags show the receive tone set (true for none)
 bool qa4818_tone_heard(qa4818_tone_t type, uint16_t flags);
+// The DCS polarity this decoder flags for a code sent as type. An LO above the signal (inverted) reverses the IF
+// spectrum, so the decoder flags every code with the other polarity (measured: 023N flagged as 023I at VHF, where the
+// LO is above; as 023N at UHF)
+static inline qa4818_tone_t qa4818_tone_heard_as(qa4818_tone_t type, bool inverted)
+{
+	if (!inverted)
+		return type;
+	return type == QA4818_TONE_DCS ? QA4818_TONE_DCS_INV : type == QA4818_TONE_DCS_INV ? QA4818_TONE_DCS : type;
+}
 // The drive (0x40) while the tone generator sends on hz: fixed levels by band
 uint16_t qa4818_tone_drive_word(uint32_t hz, bool wide);
 // The drive (0x40) while the audio input pin sends on hz (DTMF): the band's base and a calibrated level
