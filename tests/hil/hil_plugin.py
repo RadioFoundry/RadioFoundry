@@ -8,6 +8,7 @@ import os
 import pytest
 
 import bringup_plugin
+from hil_run import RigError
 from rfoundry_hil import (DebugLinkError, Radio, SdrBench, board_id, find_network_radios, find_ports, need_radio_tx,
                           skip, skip_kind, skip_mark)
 
@@ -71,6 +72,9 @@ def radio(pytestconfig):
         bringup_plugin.no_radio(pytestconfig, f"the radio doesn't answer the debug link (firmware without "
                                               f"CONFIG_DEBUGLINK?): {e}")
     bringup_plugin.remember_firmware(pytestconfig, r)
+    run = pytestconfig.pluginmanager.get_plugin("rfoundry-hil-run")
+    if run is not None:
+        run.firmware_seen(dict(r.version()))
     if r.auto_lock_off():
         print("rfoundry-hil: auto lock was on (a run cut short in test_auto_lock?): set back to Off")
     lang = r.language_english()
@@ -154,8 +158,9 @@ def sdr_bench(pytestconfig):
     if not b.api:
         skip("bench", "no bench board: give --bench-api HOST[:PORT] (no bench test runs, the DMR audio smoke neither)")
     if not b.reachable():
-        skip("bench", f"bench board {b.api} (receive {b.api_rx}) not answering on the line protocol, with a TX "
-                      "frequency and its receiver running")
+        # Given and not there: the rig is broken, and every bench test would skip; the run stops (hil_run.py)
+        raise RigError(f"bench board {b.api} (receive {b.api_rx}) not answering on the line protocol, with a TX "
+                       "frequency and its receiver running")
     yield b
     b.remove_run_dirs()
 
