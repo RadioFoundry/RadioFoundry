@@ -467,6 +467,12 @@ void air_framer_rx_reset(air_framer_t *fr)
 	fr->relock = false;
 }
 
+void air_framer_rx_end(air_framer_t *fr)
+{
+	drop(fr);
+	air_framer_rx_reset(fr);
+}
+
 void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
 {
 	if (c->flags & (AIR_CHUNK_GAP | AIR_CHUNK_NO_SIGNAL)) {

@@ -101,6 +101,8 @@ void air_framer_init(air_framer_t *fr, const air_mode_t *mode, void *ctx, uint8_
 		     uint16_t buf_syms);
 // Back to searching with nothing remembered (a retune, the start of a session). Never calls rx_lost
 void air_framer_rx_reset(air_framer_t *fr);
+// The same, and a signal in hand ends: rx_lost (from the task that calls air_framer_rx)
+void air_framer_rx_end(air_framer_t *fr);
 // A received chunk (the provider's AIR_EV_RX). Calls the mode's hooks from inside
 void air_framer_rx(air_framer_t *fr, const air_chunk_t *c);
 // True while frames are being cut (a sync was found and the signal is not lost)

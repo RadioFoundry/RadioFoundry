@@ -339,6 +339,28 @@ static void testGap(void)
 	CHECK(fr.stats.locks == 2, "locks %u", fr.stats.locks);
 }
 
+// The owner ends the reception (a transmission starts): the mode hears of it once, and only with a signal in hand
+static void testRxEnd(void)
+{
+	uint32_t at;
+
+	mode_p25ish();
+	st_reset();
+	st_random(30);
+	at = st_frames(12, 200);
+	begin(200, true);
+	air_framer_rx_end(&fr);
+	CHECK(nlost == 0, "lost %u with nothing received", nlost);
+	feed(0, at + 5 * 200 + 60, 144, &CLEAN);
+	CHECK(nseen == 5 && nlost == 0, "%u frames, lost %u", nseen, nlost);
+	air_framer_rx_end(&fr);
+	CHECK(nlost == 1 && !air_framer_locked(&fr), "lost %u", nlost);
+	air_framer_rx_end(&fr);
+	CHECK(nlost == 1, "lost %u, said twice", nlost);
+	feed(at + 7 * 200 - 10, st_n, 144, &CLEAN);
+	CHECK(nseen == 5 + 5, "%u frames after it", nseen);
+}
+
 // Units of several lengths, the length in a field behind the sync
 static void testVariableUnits(void)
 {
@@ -664,6 +686,7 @@ int main(void)
 	testLowLevel();
 	testMissedSyncAndLoss();
 	testGap();
+	testRxEnd();
 	testVariableUnits();
 	testPieces();
 	testSyncInside();

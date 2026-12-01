@@ -444,6 +444,42 @@ static void testRouteTakeover(void)
 	imbeVoiceEnd();
 }
 
+// PTT over a call: the voice queued before is not heard after it, whether the call ended meanwhile or goes on
+static void testTxFlushesRx(void)
+{
+	for (int k = 0; k < 2; k++) {
+		bool heard = false;
+
+		begin();
+		imbeVoiceRxStart();
+		imbeVoicePoll();
+		ldu(0);
+		ldu(0);
+		for (int i = 0; i < IMBE_VOICE_LEAD + 4; i++)
+			heard |= block();
+		CHECK(heard && spk_on, "the call does not play");
+		imbeVoiceTx(true);
+		CHECK(!block() && !spk_on, "the speaker route stayed on into the transmission");
+		ldu(0);			// in hand when the transmission started
+		for (int i = 0; i < 5; i++)
+			CHECK(!block(), "sound while transmitting");
+		if (k == 0)
+			imbeVoiceRxEnd();
+		imbeVoiceTx(false);
+		for (int i = 0; i < 3 * LDU; i++)
+			CHECK(!block() && !spk_on, "block %d after PTT: the old call's voice", i);
+		// The call that goes on, or a new one
+		if (k == 0)
+			imbeVoiceRxStart();
+		ldu(0);
+		heard = false;
+		for (int i = 0; i < IMBE_VOICE_LEAD + LDU; i++)
+			heard |= block();
+		CHECK(heard && spk_on, "what came after PTT did not play");
+		imbeVoiceEnd();
+	}
+}
+
 int main(void)
 {
 	imbeVoiceInit(&audio);
@@ -454,6 +490,7 @@ int main(void)
 	testTransmit();
 	testMicGainLimiter();
 	testRouteTakeover();
+	testTxFlushesRx();
 	printf("imbeVoiceTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

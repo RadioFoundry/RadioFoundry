@@ -43,6 +43,8 @@ static void on_event(const air_event_t *ev, void *ctx)
 	case AIR_EV_TX_STARTED:
 		s->stats.tx_chunks_started++;
 		s->stats.tx_started_us = ev->t_us;
+		// Half duplex: what was being received ends here. Its end would not be heard, and it would stay open after us
+		air_framer_rx_end(&s->fr);
 		break;
 	case AIR_EV_TX_UNDERRUN:
 		s->stats.tx_underruns++;
@@ -57,8 +59,9 @@ static void on_event(const air_event_t *ev, void *ctx)
 		if (s->tx == AIR_TX_IDLE)
 			break;
 		s->tx = AIR_TX_DONE;
-		// What was on the channel while we sent is not a continuation of what was there before
-		air_framer_rx_reset(&s->fr);
+		// What was on the channel while we sent is not a continuation of what was there before (and for a transmission
+		// that never got on air, or a chunk received after its start, the end is here)
+		air_framer_rx_end(&s->fr);
 		if (s->ops.tx_done)
 			s->ops.tx_done(s->ctx);
 		break;

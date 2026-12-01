@@ -7359,6 +7359,34 @@ static void test_p25_tx(void)
 	far_stop();
 }
 
+// PTT over a call that ends meanwhile: nothing of it stays, the radio is idle after it
+static void test_p25_tx_over_rx(void)
+{
+	const radio_p25_view_t *v = &sm.view.p25;
+
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	far_begin(P25_NAC_DEFAULT, 1001, false, 77);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(1000);
+	CHECK(sm.view.state == RS_RX && (v->flags & RADIO_P25_PLAYED));
+	req(RREQ_PTT, 1);
+	run(500);
+	CHECK(sm.view.state == RS_TX && !(v->flags & RADIO_P25_RX));
+	p25_engine_tx_stop(&far_eng);
+	run(600);
+	CHECK(!far_tx);
+	req(RREQ_PTT, 0);
+	run(1000);
+	CHECK(sm.view.state == RS_IDLE && !(v->flags & RADIO_P25_RX) && !hw.led[LED_GREEN]);
+	far_stop();
+	aud.feed = false;
+}
+
 static void test_p25_denied(void)
 {
 	radio_p25_stats_t st;
@@ -8636,6 +8664,7 @@ static void test_p25(void)
 #endif
 #endif
 	test_p25_tx();
+	test_p25_tx_over_rx();
 	test_p25_denied();
 	test_p25_leave();
 	test_p25_vfo();

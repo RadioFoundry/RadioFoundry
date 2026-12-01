@@ -271,7 +271,13 @@ void imbeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
 			stats.tx_mic_low_q8 = cb_limit.low_q8;
 			imbe_enc_init(&enc);
+			cb_primed = cb_playing = false;
+			if (!cb_mixing) {
+				speaker(false);
+			}
 		}
+		// Voice received before is not played after: what is queued goes, and a call that goes on primes again
+		STORE(rx_tail, LOAD(rx_head));
 		imbe_voice_mic_gate_t gate = LOAD(mic_gate);
 		if (gate != NULL && gate()) {
 			mic = NULL;	// a beep on the speaker is in the mic too: silence (tx_block)
