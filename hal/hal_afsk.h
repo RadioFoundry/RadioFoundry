@@ -29,6 +29,18 @@ typedef struct {
 	bool (*tx_busy)(void);
 	// Stop (early or after the end) and give the transmitter its microphone back; the core unkeys after this
 	void (*tx_stop)(void);
+	// Optional (NULL: none): a keyed tone through the same path, for CW messages (docs/spec/morse.md 5.2). Starts
+	// silent; tone_key(true) sounds hz, false silences it, each edge ramped so the keying makes no clicks. level as
+	// tx_start's. The channel's subtone stays on, as it does for the microphone. tx_stop ends it. False when it can't
+	bool (*tone_start)(uint16_t hz, uint8_t level);
+	void (*tone_key)(bool down);
+	// Optional (NULL: tone_key at the time it is called): the key went down or up at ms on hal_millis(), now_ms now;
+	// it plays lat_ms after ms, so an element keeps its length to the sample (afsk_tone_key_at, morse.md 8.2). False
+	// when its queue is full
+	bool (*tone_key_at)(bool down, uint32_t ms, uint32_t now_ms, uint32_t lat_ms);
+	// Optional (NULL: none): the radio's own speaker plays the keyed tone while it is on the air, a sidetone
+	// (morse.md 5.2). Only after tone_start; tx_stop turns it off
+	void (*tone_side)(bool on);
 
 	// Optional receive path (NULL / 0 when there is none)
 	uint32_t rx_rate_hz;

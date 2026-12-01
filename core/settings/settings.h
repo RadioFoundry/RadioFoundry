@@ -120,7 +120,7 @@ typedef struct {
 	uint8_t em_alarm_tries;
 	uint8_t em_hot_mic_s;
 	uint8_t em_stored;		// 1 = the em_ fields hold the emergency settings
-	// The hotspot's CW ID (docs/spec/mmdvm-protocol.md 2.11): 0 = the default
+	// The CW keyer (docs/spec/morse.md): the hotspot's and repeater's CW IDs and CW messages. 0 = the default
 	uint8_t cw_wpm;			// Morse speed, words per minute (PARIS)
 	uint16_t cw_tone_hz;		// keyer tone
 	// DMR repeater roaming (docs/spec/dmr-roaming.md 5.1): the radio core's roam_* settings, taken only when
@@ -256,11 +256,31 @@ typedef struct {
 	// copy 60 bytes
 	uint8_t sig_dmr[3];
 	uint8_t sig_fm[3];
-	uint8_t reserved11[2];		// 0
+	// CW messages' lead-in in 100 ms steps (morse.md 5.2), 0 = MORSE_LEAD_MS_DEFAULT. Was reserved11[0]: an older
+	// record reads the default
+	uint8_t cw_lead;
+	// A straight key's hang in 100 ms steps (morse.md 8), 0 = MORSE_HANG_MS_DEFAULT. Was reserved11's last byte: an older
+	// record reads the default
+	uint8_t cw_hang;
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
+	// A straight key's and the bug's delay in 100 ms steps (morse.md 8): each press and release goes on air this much
+	// later. Appended: an older record reads 0, live keying
+	uint8_t cw_key_delay;
+	// The paddles (morse.md 10): the keyer's mode, cw_keyer_mode_t (0 iambic B, 1 iambic A, 2 ultimatic, 3 bug), and
+	// SETTINGS_CW_* flags: the dit and dah paddles changed places, the sidetone off. Were reserved12[0..1]: an older
+	// record reads iambic B, not swapped, sidetone on
+	uint8_t cw_paddle;
+	uint8_t cw_flags;
+	// CW messages' Farnsworth speed (docs/spec/morse.md 5): the overall wpm, 0 = off (standard spacing). Was
+	// reserved12's last byte: an older record reads off
+	uint8_t cw_eff_wpm;
 } settings_t;
+
+// settings_t.cw_flags (morse.md 5.2, 10; bits 2..7 reserved, 0)
+#define SETTINGS_CW_PADDLE_SWAP		0x01u	// OK the dah paddle, Back the dit one
+#define SETTINGS_CW_SIDETONE_OFF	0x02u	// no sidetone on the speaker (where the board has one)
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
 // needs are written, each with its own length, so settings_t grows by appending fields; the record's page field

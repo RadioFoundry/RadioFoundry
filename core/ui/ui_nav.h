@@ -46,6 +46,21 @@ typedef enum {
 	SCR_SATELLITE,			// selected satellite: live pass details and tracking controls
 	SCR_SATELLITE_TEXT,		// one 69-character TLE line
 	SCR_SIG_CHAIN,			// Settings > Signaling tones: one event's five steps (arg = sig_event_t)
+#if CONFIG_CW_SEND
+	SCR_CW_COMPOSE,			// Messages > Send CW: canned CW messages and Write... (docs/spec/morse.md 5)
+	SCR_CW_SEND,			// a CW message keying, or what became of it; Back stops it
+#endif
+#if CONFIG_CW_PADDLES
+	SCR_CW_KEY,			// Send CW > Key by hand: OK and Back a bug's paddles while open (morse.md 10)
+#endif
+#if CONFIG_CW_DECODE
+	SCR_CW_DECODE,			// Morse decoded from the FM channel while it is open (morse.md 7; on with APRS_RX)
+#endif
+#if CONFIG_CW_QSO
+	SCR_QSO_CALLS,			// Decode CW > OK: the callsigns heard, then Enter call (morse.md 9)
+	SCR_QSO_CALL,			// ... the callsign editor: a doubtful call finished, or one entered
+	SCR_QSO,			// the exchange with the call picked: lines sent as CW messages
+#endif
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
@@ -117,7 +132,7 @@ typedef struct {
 	bool (*key)(const input_event_t *ev);		// screen keys before the list's own (true: used)
 	void (*draw)(void);				// own drawing instead of the list
 	void (*enter)(void);				// on push
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_CW_DECODE
 	void (*leave)(void);				// on leaving the stack (BACK, Home, replaced)
 #endif
 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)

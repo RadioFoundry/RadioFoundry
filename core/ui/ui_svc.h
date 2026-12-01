@@ -54,6 +54,7 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_REF_TRIM	(1u << 20)	// a reference trim (hal_radio_t.ref_trim, radio/ref_trim.h): Freq trim setting
 #define UI_FEAT_P25		(1u << 22)	// P25 on this board (CONFIG_P25, radio_p25_fits): the VFO's mode tile offers it
 #define UI_FEAT_NXDN		(1u << 23)	// NXDN on this board (CONFIG_NXDN, radio_nxdn_fits): the same
+#define UI_FEAT_CW_SIDETONE	(1u << 24)	// a CW sidetone (radio_cw_sidetone_capable): Settings > CW > Sidetone
 uint32_t ui_svc_features(void);
 // The parts of it each package reports (ui_svc_features ORs them): dmr-voice / radio core, dmr-data, storage-cps,
 // radio-features
@@ -218,6 +219,33 @@ bool ui_svc_msg_send(uint32_t dst, bool group, const char *text);
 bool ui_svc_msg_reply(uint16_t i, const char *text);
 bool ui_svc_radio_check(uint32_t id);
 bool ui_svc_call_alert(uint32_t id);
+// --- CW messages (CONFIG_CW_SEND, docs/spec/morse.md 5) ---
+// What became of the last message, as the radio core's cwmsg_result_t
+enum { UI_CW_NONE, UI_CW_SENT, UI_CW_CUT, UI_CW_NOT_FM, UI_CW_BUSY, UI_CW_NO_TX, UI_CW_TOO_LONG, UI_CW_EMPTY };
+typedef struct {
+	bool active;		// handed over and not ended (queued or keying)
+	uint8_t last;		// UI_CW_* of the last message that ended
+	uint8_t serial;		// moves on when a message ends
+} ui_cw_t;
+bool ui_svc_cw_send(const char *text);		// key text as Morse on the FM channel; false: refused at once (ui_svc_cw_get)
+void ui_svc_cw_stop(void);			// stop the message being keyed
+void ui_svc_cw_paddles(bool on);		// OK and Back as the bug's paddles (CONFIG_CW_PADDLES, morse.md 10)
+void ui_svc_cw_get(ui_cw_t *out);
+// A canned message with {CALL} as the callsign in the radio name; 0 when it needs one and there is none
+uint8_t ui_svc_cw_expand(const char *tmpl, char *out, uint8_t cap);
+// --- The CW decoder (CONFIG_CW_DECODE, docs/spec/morse.md 7) ---
+// Its state, as the radio core's cwdec_state_t
+#define UI_CWDEC_TEXT_MAX	160u	// the decoded text kept, with its terminator (radio_cwdec.h)
+enum { UI_CWDEC_OFF, UI_CWDEC_LISTENING, UI_CWDEC_HEARING, UI_CWDEC_NOT_FM, UI_CWDEC_BUSY, UI_CWDEC_NO_PATH };
+typedef struct {
+	uint8_t state;		// UI_CWDEC_*
+	uint16_t hz;		// the tone locked on, 0 none yet
+	uint8_t wpm;		// the speed learned
+	uint32_t serial;	// moves on with the text
+} ui_cwdec_t;
+void ui_svc_cw_decode(bool on);			// the screen opened (true, the text starts afresh) or closed
+void ui_svc_cw_decode_clear(void);
+void ui_svc_cw_decode_get(ui_cwdec_t *out, char *text, size_t max);	// the newest text that fits, terminated
 // ARS registration with the presence server (Settings > Connections > Data services), as dmrArsState_t
 enum { UI_ARS_OFF, UI_ARS_REGISTERING, UI_ARS_REGISTERED, UI_ARS_REFUSED, UI_ARS_NO_ANSWER };
 uint8_t ui_svc_ars_state(void);
@@ -459,6 +487,15 @@ typedef enum {
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
+	// The CW keyer (Settings > CW, CONFIG_CW_SEND, docs/spec/morse.md): speed in wpm 5..40, the CW messages' Farnsworth
+	// speed in wpm (0 off), the tone in Hz (settings_t.cw_wpm / cw_eff_wpm / cw_tone_hz; stored 0 reads as the default)
+	UI_SET_CW_WPM, UI_SET_CW_EFF_WPM, UI_SET_CW_TONE_HZ,
+	UI_SET_CW_LEAD_MS,	// CW messages' lead-in in ms, MORSE_LEAD_MS_STEP steps (settings_t.cw_lead; stored 0 reads 600)
+	UI_SET_CW_HANG_MS,	// a straight key's hang in ms, MORSE_HANG_MS_STEP steps (settings_t.cw_hang; stored 0 reads 1000)
+	UI_SET_CW_PADDLE,	// the paddles' keyer, cw_keyer_mode_t (settings_t.cw_paddle; 0 iambic B)
+	UI_SET_CW_PADDLE_SWAP,	// OK the dah paddle, Back the dit one (settings_t.cw_flags SETTINGS_CW_PADDLE_SWAP)
+	UI_SET_CW_SIDETONE,	// the speaker plays the CW sent (cw_flags SETTINGS_CW_SIDETONE_OFF clear)
+	UI_SET_CW_KEY_DELAY_MS,	// a straight key's and the bug's delay in ms, 0..MORSE_KEY_DELAY_MS_MAX (settings_t.cw_key_delay)
 	UI_SET_COUNT
 } ui_setting_t;
 

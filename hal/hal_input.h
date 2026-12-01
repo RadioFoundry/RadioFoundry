@@ -31,6 +31,8 @@ typedef enum {
 	// A home key with a function set (board.home_keys, keyassign.h): the UI turns it into that function on Home and
 	// back into the key's own action elsewhere. The gesture says press or long press
 	ACT_HOME_KEY_1, ACT_HOME_KEY_2, ACT_HOME_KEY_3, ACT_HOME_KEY_4,
+	ACT_CW_KEY,		// a straight key on a side key: raw down / up edges (CONFIG_CW_SEND, morse.md 8)
+	ACT_CW_DIT, ACT_CW_DAH,	// the bug's paddles: OK and Back on the Key CW screen, raw edges (CONFIG_CW_PADDLES, morse.md 10)
 	ACT_COUNT
 } input_action_t;
 
@@ -38,7 +40,7 @@ typedef enum {
 	GESTURE_PRESS,		// short, on release before the long-press threshold
 	GESTURE_LONG,		// once, at the threshold
 	GESTURE_REPEAT,		// navigation keys only, while held after LONG
-	GESTURE_DOWN,		// raw edges, for PTT and MONITOR (and ENC_STEP uses DOWN)
+	GESTURE_DOWN,		// raw edges, for PTT, MONITOR, TONE_BURST and CW_KEY (and ENC_STEP uses DOWN)
 	GESTURE_UP,
 } input_gesture_t;
 
@@ -101,6 +103,10 @@ typedef struct {
 	// The PTT line is stuck low and only a power cycle can release it (docs/spec/gotchas.md 16.5). The core flashes the
 	// LEDs to ask for one. NULL: the board can't tell
 	bool (*ptt_line_stuck)(void);
+	// The radio core starts (true) or ends (false) a transmission that a PTT press only stops, never keys or holds (a
+	// CW message, docs/spec/morse.md 5). A board that trusts no new press while it transmits (a PTT line the RF can pull
+	// low) trusts one while this is on: a false press can only end the transmission. NULL: presses always count
+	void (*ptt_stops_tx)(bool on);
 } hal_input_t;
 
 #endif

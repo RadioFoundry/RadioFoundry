@@ -89,6 +89,117 @@ The APRS destination is a callsign, not a DMR ID. A new outgoing message replace
 Sending is refused if the callsign or text is invalid or the APRS RF path is unavailable. **Tools > APRS** shows the
 configured frequency and any blocking reason. Received APRS messages appear in Messages; replies go over APRS.
 
+### Sending in CW
+
+**Messages > Send CW** (the last row) keys a message in Morse code as a tone on the FM channel you are on (MCW). Any FM
+radio hears it. Only on radios built with `CONFIG_CW_SEND` ([which radios](../feature-matrix.md)).
+
+1. Pick a canned message or **Write...**. The canned messages are `CQ CQ CQ DE {CALL} {CALL} K`, `QRZ? DE {CALL} K`,
+   `TU 73 DE {CALL} <SK>` and `DE {CALL}`. `{CALL}` is your callsign, taken from the radio name (**Settings > My
+   radio**). A canned message is dimmed when the radio name isn't a callsign. **Write...** types capitals only: Morse
+   has no case, so the letter keys skip lower case and **#** goes between ABC and 123.
+2. Press **OK**. The radio keys the message at once and shows **Sending CW...**, then how it ended.
+3. **PTT** or **Back** stops it at once. The PTT press only stops it: press PTT again to talk. The monitor key or a
+   channel change stops it too.
+4. **Back** returns to the list of CW messages, to send another.
+
+| Rule | What it means |
+|---|---|
+| FM channels only | On a DMR, P25 or NXDN channel it refuses: an FM tone would land on a digital repeater's input |
+| The channel's settings | Its TX frequency, bandwidth, power and TX tone (CTCSS or DCS), so a tone-access repeater opens |
+| Only when idle | Refused while the radio receives, scans or transmits |
+| Time limit | Refused before any carrier if the message would run past the channel's TX time limit at your speed |
+| Text | Up to 143 characters. Letters, digits and `. , ? ' ! / ( ) : = + - " @`. Letters between `<` and `>` are sent run together as one prosign (`<AR>`, `<SK>`, `<BT>`, `<KN>`). Other characters are left out |
+
+Speed, Farnsworth spacing and tone are in **Settings > CW** ([Settings](17-settings.md#cw)). The details are in
+[morse.md](../spec/morse.md) 5.
+
+<img src="../ux/screens/160x120i5/cw_compose.png" width="200" alt="Messages > Send CW">
+
+### Keying with OK and Back
+
+**Send CW > Key by hand** turns the radio's **OK** and **Back** keys into paddles: **OK** for dits, **Back** for dahs.
+How they key is **Settings > CW > Paddle**:
+
+| Paddle | What it does |
+|---|---|
+| **Iambic B** (default) | Hold a paddle and its element repeats at your **Speed**. Squeeze both and they alternate. Let go of a squeeze and the keyer sends one more element |
+| **Iambic A** | The same, but it stops at the end of the element when you let go |
+| **Ultimatic** | Squeeze both and the paddle you pressed last repeats |
+| **Bug** | OK sends dits by itself; Back is a hand-timed dah, as long as you hold it, as on a real bug |
+
+**Swap paddles** (Settings > CW) makes Back the dit paddle and OK the dah one, for a left-handed operator.
+
+The first press turns the transmitter on. Your keying goes out as you key it, and the transmitter goes off once you
+have let go for **Key hang**, as with a straight key (below). The screen shows **Ready**, or **On air** while it
+transmits. Because Back is a paddle here, close the screen with **Up** or **Down**. PTT stops the keying at once. It
+works only on an FM channel. The details are in [morse.md](../spec/morse.md) 10.
+
+The screen decodes as well, so you can key and read on one screen. What the other station sends appears above the
+status row, as on **Decode CW**, and your own keying appears on its own line after **>**, so you can check your fist.
+The decoder pauses while you transmit and listens again once you let go. **#** clears the text.
+
+### Sending CW with a key
+
+A side key can be a straight key: hold it and the tone goes out on the FM channel, let go and it stops.
+
+1. In **Settings > Keys**, set a side key's press to **Straight key**.
+2. Pick an FM channel and key Morse with the side key. The transmitter comes on with your first press.
+3. Your keying goes on the air as you key it. A radio whose squelch or battery save is slow to open may miss your very
+   first dot, so many operators start with a V. If you'd rather it waited, set **Key delay**: your keying then goes out
+   that much later, and you hear it that much late on the other radio.
+4. The transmitter goes off once you have let go of the key for **Key hang** (1 s by default). Press PTT to stop at
+   once.
+
+It works only on an FM channel, like CW messages, and keys the channel's TX subtone too.
+
+**Sidetone.** On a radio that has it, the speaker plays the CW you send, keyed by hand or sent as a message, so you
+hear your own keying at once instead of on a second radio. It is on by default; turn it off in **Settings > CW >
+Sidetone**. The setting is there only on radios that have it ([feature-matrix.md](../feature-matrix.md)). Key delay and Key hang are in **Settings > CW** ([Settings](17-settings.md#cw)). The
+details are in [morse.md](../spec/morse.md) 8.
+
+## Decoding CW
+
+**Messages > Decode CW** shows Morse heard on the FM channel as text. It decodes MCW, a keyed tone in FM, the way
+**Send CW** sends it. It can't decode HF CW: the radio receives FM only. Which radios have it:
+[feature-matrix.md](../feature-matrix.md).
+
+1. Pick the FM channel, then open **Messages > Decode CW**. The radio listens while the screen is open.
+2. When a station keys, the status row says **Hearing**, with the tone and speed it found ("800 Hz 18 wpm"). The text
+   fills in above it, the newest at the bottom. It finds the tone (400 to 1000 Hz) and the speed (5 to 40 wpm) by
+   itself, and learns them again after each over.
+3. **#** clears the text. **Back** closes the screen and stops the decoder.
+
+| Status | What it means |
+|---|---|
+| Listening | Waiting for a signal: it decodes only while the squelch is open |
+| Hearing | Decoding |
+| Needs an FM channel | The channel is DMR, P25 or NXDN |
+| Paused: transmitting or APRS | You are transmitting, or the channel is the APRS frequency, where APRS listens |
+| This radio can't decode | The radio can't sample received audio |
+
+A character it can't read shows as `*`. With Farnsworth spacing the first word may come out spaced oddly; the words
+after are whole. Battery saving is off while the screen is open, so the first letters aren't lost. The details are in
+[morse.md](../spec/morse.md) 7.
+
+<img src="../ux/screens/160x120i5/cw_decode.png" width="200" alt="Messages > Decode CW">
+
+### Replying to a station
+
+On **Decode CW**, press **OK** to answer a station you heard:
+
+1. **Reply to** lists up to five callsigns from the decoded text: calls heard more than once first, then the newest.
+   "3x" means the call came through three times. Your own call isn't listed.
+2. Pick the station's call. A call shown in warning color has a letter the decoder couldn't read (`*`): picking it
+   opens the callsign editor so you can fix it. **Enter call** types one in when the right call isn't listed.
+3. The exchange lines appear with the call filled in, for example `W1AW DE KN0BLE UR 599 599 BK`. Press **OK** on a
+   line to send it. **Back** after it returns to the lines, for the next one.
+4. **Back** from the lines returns to **Decode CW**. **OK** there gives a fresh list.
+
+The lines are fixed for now: a call, a 599 report, a request to repeat, and a sign-off. They need your callsign in the
+radio name, like CW messages. The decoder keeps listening the whole time, so the other station's answer is there when
+you come back. The details are in [morse.md](../spec/morse.md) 9.
+
 ## Message formats
 
 **Settings > Connections > Message format** picks the encoding of new DMR messages. The setting does not affect

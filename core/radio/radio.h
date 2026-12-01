@@ -489,6 +489,9 @@ typedef struct {
 	bool tx_auto;		// that TX is the radio's own, not the user's: a data list (ARS, an ACK), a roaming probe, an
 				// APRS beacon. It doesn't light the screen (radio_view_wakes)
 	bool aprs_tx;		// APRS has keyed the FM transmitter; the channel in ch is not the one on air
+	bool cw_tx;		// a CW message is being keyed on the channel (CONFIG_CW_SEND)
+	uint16_t cw_key_late;	// the last hand-keyed session's paddle edges that came after the keyer passed their time
+	uint16_t cw_key_drop;	// hand-keyed edges the timed tone had no room for, since start (morse.md 8.2)
 	uint32_t last_tx_ms;	// hal_millis() when the last transmission began, 0 = none yet
 	uint16_t tot_s;		// TX time-out, 0 = none
 	uint32_t last_rx_ms;	// hal_millis() at the end of the last reception, 0 = none yet
@@ -654,6 +657,14 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void);
 // 8.33 kHz air band grid (radio/radio_am.h); 0 = auto, the width's: 12.5 kHz, 25 kHz wide or in the air band
 void radio_req_vfo_step_size(uint32_t hz);
 void radio_req_ptt(bool down);
+// CW messages (CONFIG_CW_SEND, docs/spec/morse.md 5): key text as Morse on the FM channel. False when another message
+// is active, nothing in the text can be keyed or the request was lost; the outcome is in radio_cwmsg_get()
+bool radio_req_cw_send(const char *text);
+void radio_req_cw_stop(void);			// stop the message being keyed
+// A straight key on a side key (morse.md 8): its press or release, stamped with the time it happened here
+void radio_req_cw_key(bool down);
+// The bug's paddles (morse.md 10): the dit or dah paddle's press or release, stamped as above
+void radio_req_cw_paddle(bool dah, bool down);
 // PTT for a host audio session (USRP, docs/spec/usb-audio.md): the host's samples go on air instead of the microphone
 // (FM: through the board's audio tap, refused without one; DMR: into the encoder, core/usbaudio/audio_mux.c). Up is
 // radio_req_ptt(false)
@@ -794,6 +805,8 @@ void radio_req_volume_hold(bool hold);
 // Whether the level follows a volume knob the MCU reads: Settings > Key lock > Knob when locked is shown only then
 bool radio_volume_follows_knob(void);
 bool radio_volume_soft(void);
+// Whether sent CW can play on the radio's own speaker (hal_afsk_t.tone_side): Settings > CW > Sidetone is shown only then
+bool radio_cw_sidetone_capable(void);
 // Whether the MCU can set the speaker level at all (the board has the hook): knob radios accept an override
 bool radio_volume_settable(void);
 uint8_t radio_volume_percent(uint8_t step);

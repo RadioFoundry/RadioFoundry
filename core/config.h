@@ -270,6 +270,9 @@
 #ifndef CONFIG_DTMF
 #define CONFIG_DTMF			CONFIG_FM
 #endif
+#ifndef CONFIG_CW_SEND
+#define CONFIG_CW_SEND			CONFIG_FM_TX_TONES
+#endif
 #ifndef CONFIG_VOX
 #define CONFIG_VOX			CONFIG_FM
 #endif
@@ -334,6 +337,17 @@
 #endif
 #ifndef CONFIG_APRS_RX
 #define CONFIG_APRS_RX			CONFIG_APRS_AFSK
+#endif
+#ifndef CONFIG_CW_DECODE
+#define CONFIG_CW_DECODE		CONFIG_APRS_RX
+#endif
+// A bug on the OK and Back keys (docs/spec/morse.md 10): auto dits, a hand-timed dah
+#ifndef CONFIG_CW_PADDLES
+#define CONFIG_CW_PADDLES			CONFIG_CW_SEND
+#endif
+// The CW QSO helper (docs/spec/morse.md 9): the decoder's callsigns into exchange lines sent as CW messages
+#ifndef CONFIG_CW_QSO
+#define CONFIG_CW_QSO			(CONFIG_CW_SEND && CONFIG_CW_DECODE)
 #endif
 #ifndef CONFIG_APRS_IGATE
 #define CONFIG_APRS_IGATE		(CONFIG_APRS_RX && CONFIG_HOSTLINK)
@@ -560,7 +574,7 @@
 #if (CONFIG_VFO_FM && !(CONFIG_VFO && CONFIG_FM)) || (CONFIG_VFO_DMR && !(CONFIG_VFO && CONFIG_DMR))
 #error "a VFO kind is on without CONFIG_VFO or its mode"
 #endif
-#if (CONFIG_FM_TX_TONES || CONFIG_DTMF || CONFIG_VOX || CONFIG_BATTERY_SAVE || CONFIG_AM_RX) && !CONFIG_FM
+#if (CONFIG_FM_TX_TONES || CONFIG_DTMF || CONFIG_CW_SEND || CONFIG_VOX || CONFIG_BATTERY_SAVE || CONFIG_AM_RX) && !CONFIG_FM
 #error "an FM feature is on without CONFIG_FM"
 #endif
 #if CONFIG_AUDIO_PROBE && !(CONFIG_DEBUGLINK && CONFIG_DMR)

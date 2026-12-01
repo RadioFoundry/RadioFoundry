@@ -42,6 +42,20 @@ typedef struct {
 } flow_t;
 
 #define CALLER	"call:9991234,91,g wait:11000 "
+// Settings > CW (CONFIG_CW_SEND) is a group above Signaling tones: a flow counting groups up from the bottom past it
+#if CONFIG_CW_SEND
+#define FLOW_CW_GROUP_UP	"up "
+#else
+#define FLOW_CW_GROUP_UP	""
+#endif
+// Messages' last rows: Send CW, then Decode CW where it is built; up from the top reaches Send CW in this many
+#if CONFIG_CW_DECODE
+#define TO_SEND_CW	"up up"
+#define SEND_CW_UPS	2
+#else
+#define TO_SEND_CW	"up"
+#define SEND_CW_UPS	1
+#endif
 // 143 characters (UI_MSG_TEXT_MAX), the last word LAST
 #define LONG_TEXT	"Your_Special_Configuration_is:_Active_SMS:_LONG_SMS_Delay:_2.5_s_Retries:_3_Language:_English_" \
 	"Time_zone:_UTC_Units:_metric_Echo:_off_End_LAST"
@@ -1122,6 +1136,69 @@ static const flow_t flows[] = {
 	{ "A station opens its Message action", "ok 6 8 up up up ok", "ok", "screen=aprs-station shows=Message", 1, false },
 	{ "A station Message fills its callsign", "ok 6 8 up up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
 	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
+#if CONFIG_CW_SEND
+	// CW messages (docs/spec/morse.md 5): Messages > Send CW (the last row), canned messages with {CALL}, the status
+	{ "C Messages offers Send CW", "", "ok 2", "shows=Send_CW", 2, false },
+#if CONFIG_CW_DECODE
+	// The CW decoder (morse.md 7): Messages > Decode CW, the last row; the sim hears a station at 800 Hz, 18 wpm
+	{ "C Messages offers Decode CW", "", "ok 2", "shows=Decode_CW", 2, false },
+	{ "C Decode CW shows what it hears", "ok 2", "up ok", "screen=cw-decode shows=Hearing shows=800_Hz shows=NEWINGTON", 2,
+	  false },
+	{ "C # clears the decoded text", "ok 2 up ok", "ctx", "screen=cw-decode shows=Hearing", 1, false },
+	{ "C Back from Decode CW returns to Messages", "ok 2 up ok", "back", "screen=messages", 1, false },
+#if CONFIG_CW_QSO
+	// The QSO helper (morse.md 9): OK lists the calls heard, W1AW (heard 3 times) before KN0BLE; our own N0CALL never
+	{ "C Decode CW OK lists the calls heard", "ok 2 up ok", "ok",
+	  "screen=qso-calls shows=W1AW shows=3x shows=KN0BLE shows=Enter_call", 1, false },
+	{ "C a call opens the exchange with it filled in", "ok 2 up ok ok", "ok",
+	  "screen=qso shows=W1AW shows=W1AW_DE_N0CALL", 1, false },
+	{ "C an exchange line sends as CW", "ok 2 up ok ok ok", "down ok",
+	  "screen=cw-send sent=1 text=W1AW_DE_N0CALL_UR_599_599_BK", 2, false },
+	{ "C Back from a sent line returns to the exchange", "ok 2 up ok ok ok ok", "back", "screen=qso", 1, false },
+	// The exchange took the list's place: Back goes to Decode CW, where OK makes a fresh list
+	{ "C Back from the exchange returns to Decode CW", "ok 2 up ok ok ok", "back", "screen=cw-decode", 1, false },
+	{ "C Enter call opens the callsign editor", "ok 2 up ok ok", "down down ok", "screen=qso-call", 3, false },
+	// K (5 twice), # to 123, 1, # back to ABC (capitals only), A (2), OK
+	{ "C an entered call opens its exchange", "ok 2 up ok ok down down ok", "5 5 ctx 1 ctx 2 ok",
+	  "screen=qso shows=K1A_DE_N0CALL", 7, false },
+	{ "C an entry that isn't a call stays on the calls", "ok 2 up ok ok down down ok", "2 ok",
+	  "screen=qso-calls", 2, false },
+#endif
+#endif
+	{ "C Send CW opens the CW composer", "ok 2", TO_SEND_CW " ok", "screen=cw-compose shows=QRZ?_DE_N0CALL_K", 1 + SEND_CW_UPS, false },
+	{ "C a canned CW message sends", "ok 2 " TO_SEND_CW " ok", "ok",
+	  "screen=cw-send sent=1 text=CQ_CQ_CQ_DE_N0CALL_N0CALL_K shows=Sending_CW...", 1, false },
+	{ "C Back stops a CW message and returns to the CW list", "ok 2 " TO_SEND_CW " ok ok", "back", "screen=cw-compose", 1, false },
+	{ "C Back from a written CW message returns to the CW list", "ok 2 " TO_SEND_CW " ok up ok 2 ok", "back",
+	  "screen=cw-compose", 1, false },
+	{ "C Back from the CW list returns to Messages", "ok 2 " TO_SEND_CW " ok", "back", "screen=messages", 1, false },
+#if CONFIG_CW_PADDLES
+	// Key by hand (morse.md 10): before Write..., the paddles while open; Back is the dah paddle there, so Up and Down
+	// close it (in the sim OK and Back stay unmapped and do nothing). The sim's channel is DMR
+#if CONFIG_CW_DECODE
+	// It decodes too (morse.md 10.5): the sim's decoder text above the row, # clears it and leaves the paddles' hint
+	{ "C Key by hand opens the paddles", "ok 2 " TO_SEND_CW " ok", "up up ok",
+	  "screen=cw-key shows=W1AW shows=Needs_an_FM_channel", 3, false },
+	{ "C # clears Key by hand's text", "ok 2 " TO_SEND_CW " ok up up ok", "ctx", "screen=cw-key shows=OK:_dits", 1, false },
+#else
+	{ "C Key by hand opens the paddles", "ok 2 " TO_SEND_CW " ok", "up up ok",
+	  "screen=cw-key shows=OK:_dits shows=Needs_an_FM_channel", 3, false },
+	{ "C # closes Key by hand", "ok 2 " TO_SEND_CW " ok up up ok", "ctx", "screen=cw-compose", 1, false },
+#endif
+	{ "C Back doesn't leave Key by hand", "ok 2 " TO_SEND_CW " ok up up ok", "back ok", "screen=cw-key", 2, false },
+	{ "C Up closes Key by hand", "ok 2 " TO_SEND_CW " ok up up ok", "up", "screen=cw-compose", 1, false },
+	{ "C Down closes Key by hand", "ok 2 " TO_SEND_CW " ok up up ok", "down", "screen=cw-compose", 1, false },
+#endif
+	{ "C Write... opens the message editor", "ok 2 " TO_SEND_CW " ok", "up ok", "screen=message-text", 2, false },
+	// Morse has no case: the CW editor's letter keys skip lower case (2: A B C 2, then A again) and # skips abc
+	{ "C CW editor types capitals only", "ok 2 " TO_SEND_CW " ok up ok", "2 2 2 2 2 ok", "screen=cw-send text=A", 6, false },
+	{ "C CW editor # skips abc", "ok 2 " TO_SEND_CW " ok up ok", "ctx ctx 2 ok", "screen=cw-send text=A", 4, false },
+	{ "C the text editor keeps lower case elsewhere", "5 6 3 ctx 3 down down down down ok", "ctx ctx 2",
+	  "screen=message-text shows=abc", 3, false },
+	{ "C Settings > CW before Signaling tones", "ok 7", "up up up ok", "screen=group shows=Farnsworth shows=800_Hz", 4, false },
+	{ "C Settings > CW has the lead-in", "ok 7 up up up ok", "", "shows=Lead-in shows=600_ms", 0, false },
+	{ "C Settings > CW has the sidetone", "ok 7 up up up ok", "", "shows=Sidetone", 0, false },
+#endif
 	{ "A new APRS message opens its composer", "ok 2", "ok", "screen=compose shows=To_callsign", 1, false },
 	{ "A new APRS message needs our callsign", "aprs:nocall ok 2", "", "hides=New_APRS_message", 0, false },
 	{ "A received APRS message opens in Messages", "aprs:message ok 2", "ok", "screen=message shows=Hello_APRS", 1, false },
@@ -1558,7 +1635,9 @@ static const flow_t flows_f[] = {
 	  "writes=1 toast=Saved_channel_3", 1, true },
 #endif
 	// No programmable keys: the Keys group ends at its three general rows (ui.md 3.1)
-	{ "F no key rows without keys", "ok up ok up up up up up ok", "down down down", "focus=Long hides=Key_1", 3, false },
+	// (Settings > CW sits between My radio and Signaling tones: one more Up from the bottom)
+	{ "F no key rows without keys", "ok up ok up up up up up " FLOW_CW_GROUP_UP "ok", "down down down",
+	  "focus=Long hides=Key_1", 3, false },
 #if CONFIG_ZONE_EDIT
 	// No CONTEXT: long OK opens a zone's list in Zones and Channel actions in the list (information-architecture 7.5)
 	{ "F 23 move the channel in use down", "", "ok down down down down ok long:ok long:ok down ok",

@@ -1753,6 +1753,136 @@ msgid "OK send  Back"
 msgstr "OK envoi  Retour"
 
 #: core/ui/ui_menus.c
+msgctxt "CW_WHY_ACTIVE"
+msgid "A CW message is already sending"
+msgstr "Un message CW est déjà en cours"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_WHY_EMPTY"
+msgid "Not sent: nothing to key"
+msgstr "Non envoyé : rien à manipuler"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_ROW_KEY_BY_HAND"
+msgid "Key by hand"
+msgstr "Manipuler à la main"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_WHY_NO_CALLSIGN"
+msgid "No callsign: set the radio name to it"
+msgstr "Pas d'indicatif : mettez-le en nom radio"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_TITLE"
+msgid "Send CW"
+msgstr "Envoyer CW"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_STATE_SENDING"
+msgid "Sending CW..."
+msgstr "Envoi CW..."
+
+#: core/ui/ui_menus.c
+msgctxt "CW_STATE_SENT"
+msgid "Sent"
+msgstr "Envoyé"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_STATE_STOPPED"
+msgid "Stopped"
+msgstr "Arrêté"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_WHY_NOT_FM"
+msgid "Not sent: CW needs an FM channel"
+msgstr "Non envoyé : CW demande un canal FM"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_WHY_BUSY"
+msgid "Not sent: the channel is busy"
+msgstr "Non envoyé : canal occupé"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_WHY_NO_TX"
+msgid "Not sent: can't transmit here"
+msgstr "Non envoyé : émission impossible ici"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_WHY_TOO_LONG"
+msgid "Not sent: longer than the TX time limit"
+msgstr "Non envoyé : dépasse la limite TX"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_HINT_SENDING"
+msgid "Back stop"
+msgstr "Retour arrêter"
+
+#: core/ui/ui_menus.c
+msgctxt "CWDEC_WHY_NOT_FM"
+msgid "Needs an FM channel"
+msgstr "Demande un canal FM"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_KEY_STATE_ON_AIR"
+msgid "On air"
+msgstr "En émission"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_KEY_STATE_READY"
+msgid "Ready"
+msgstr "Prêt"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_KEY_BODY"
+msgid "OK: dits  Back: dah"
+msgstr "OK : points  Retour : trait"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_KEY_HINT_DECODE"
+msgid "Up/Down close  # clear"
+msgstr "Haut/Bas fermer  # effacer"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_KEY_HINT"
+msgid "Up/Down close"
+msgstr "Haut/Bas fermer"
+
+#: core/ui/ui_menus.c
+msgctxt "CWDEC_STATE_HEARING"
+msgid "Hearing"
+msgstr "Réception"
+
+#: core/ui/ui_menus.c
+msgctxt "CWDEC_WHY_BUSY"
+msgid "Paused: transmitting or APRS"
+msgstr "En pause : TX ou APRS"
+
+#: core/ui/ui_menus.c
+msgctxt "CWDEC_WHY_NO_PATH"
+msgid "This radio can't decode"
+msgstr "Cette radio ne décode pas"
+
+#: core/ui/ui_menus.c
+msgctxt "CWDEC_STATE_LISTENING"
+msgid "Listening"
+msgstr "Écoute"
+
+#: core/ui/ui_menus.c
+msgctxt "CWDEC_TITLE"
+msgid "Decode CW"
+msgstr "Décoder CW"
+
+#: core/ui/ui_menus.c
+msgctxt "CWDEC_HINT_QSO"
+msgid "OK reply  # clear"
+msgstr "OK répondre  # effacer"
+
+#: core/ui/ui_menus.c
+msgctxt "CWDEC_HINT"
+msgid "# clear  Back"
+msgstr "# effacer  Retour"
+
+#: core/ui/ui_menus.c
 msgctxt "VALUE_NO_NAME"
 msgid "(no name)"
 msgstr "(sans nom)"
@@ -1781,6 +1911,16 @@ msgstr "Pas contact: qdmr"
 msgctxt "WHY_CONTACTS_NOT_IN_BUILD"
 msgid "Contacts: not in this build"
 msgstr "Contacts indispo."
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_ROW_SEND_CW"
+msgid "Send CW"
+msgstr "Envoyer CW"
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_ROW_DECODE_CW"
+msgid "Decode CW"
+msgstr "Décoder CW"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_NEW_APRS"
@@ -2186,6 +2326,31 @@ msgstr "{Ret eff  # mode  OK|Ret eff  # mode  OK}"
 msgctxt "TEXT_HINT_SEND"
 msgid "{Back delete  # ABC/123/abc  OK send|Back del  # mode  OK}"
 msgstr "{Retour effacer  # ABC/123/abc  OK envoyer|Retour eff  # mode  OK}"
+
+#: core/ui/ui_menus.c
+msgctxt "QSO_ROW_ENTER_CALL"
+msgid "Enter call"
+msgstr "Saisir l'indicatif"
+
+#: core/ui/ui_menus.c
+msgctxt "QSO_WHY_NOT_A_CALL"
+msgid "Not a callsign"
+msgstr "Pas un indicatif"
+
+#: core/ui/ui_menus.c
+msgctxt "QSO_TITLE_REPLY"
+msgid "Reply to"
+msgstr "Répondre à"
+
+#: core/ui/ui_menus.c
+msgctxt "QSO_HINT_CALLS"
+msgid "OK pick  Back"
+msgstr "OK choisir  Retour"
+
+#: core/ui/ui_menus.c
+msgctxt "QSO_TITLE"
+msgid "QSO"
+msgstr "QSO"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_ROW_NEW_FROM_CURRENT"
@@ -3748,6 +3913,11 @@ msgid "Home zone"
 msgstr "Zone d'accueil"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_STRAIGHT_KEY"
+msgid "Straight key"
+msgstr "Pioche"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_COPY_TO_VFO"
 msgid "Copy to VFO"
 msgstr "Copier vers VFO"
@@ -3801,6 +3971,11 @@ msgstr "Première copie"
 msgctxt "SET_VALUE_SFR_RX_DUAL_PATH"
 msgid "Dual-path RX"
 msgstr "RX double voie"
+
+#: core/ui/ui_menus.c
+msgctxt "CW_VALUE_BUG"
+msgid "Bug"
+msgstr "Semi-automatique"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_KEY_TYPE_8_BIT"
@@ -4048,6 +4223,51 @@ msgid "SFR CW ID"
 msgstr "ID CW SFR"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CW_SPEED"
+msgid "Speed"
+msgstr "Vitesse"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CW_FARNSWORTH"
+msgid "Farnsworth"
+msgstr "Farnsworth"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CW_TONE"
+msgid "Tone"
+msgstr "Tonalité"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CW_SIDETONE"
+msgid "Sidetone"
+msgstr "Écoute locale"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CW_LEAD_IN"
+msgid "Lead-in"
+msgstr "Délai initial"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CW_KEY_DELAY"
+msgid "Key delay"
+msgstr "Délai manipulateur"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CW_KEY_HANG"
+msgid "Key hang"
+msgstr "Délai final"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CW_PADDLE"
+msgid "Paddle"
+msgstr "Manipulateur"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CW_PADDLE_SWAP"
+msgid "Swap paddles"
+msgstr "Inverser les palettes"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"
 msgid "Key type"
 msgstr "Type de clé"
@@ -4271,6 +4491,11 @@ msgstr "Touches"
 msgctxt "SET_ROW_MY_RADIO"
 msgid "My radio"
 msgstr "Ma radio"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_ROW_CW"
+msgid "CW"
+msgstr "CW"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_SIGNALING_TONES"

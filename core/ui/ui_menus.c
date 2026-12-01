@@ -29,6 +29,9 @@
 #include "radio/ref_trim.h"
 #include "radio/radio_am.h"
 #include "radio/radio_bands.h"
+#if CONFIG_CW_QSO
+#include "radio/cw_qso.h"
+#endif
 #include "input/keyassign.h"
 #if CONFIG_HOTSPOT || CONFIG_USB_NETWORK
 #include "hostlink/hostlink.h"
@@ -414,10 +417,13 @@ static char aprs_to[AX25_CALL_LEN + 4];
 static char aprs_compose_to[AX25_CALL_LEN + 4];
 static uint8_t aprs_message_flags;
 static bool aprs_composing;
+#if CONFIG_CW_SEND
+static bool cw_writing;			// the message editor's text goes out as CW (Send CW's Write...)
+#endif
 #if CONFIG_APRS_AFSK
 static void ui_text_open_to(char *target, uint8_t max);
 #endif
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_CW_SEND
 static void ui_text_open_message(bool aprs);
 #endif
 static bool compose_aprs(void) { return aprs_composing; }
@@ -511,7 +517,7 @@ static void compose_select(uint16_t i, bool hold)
 		send_text(tr(canned[i]), aprs, -1);
 	}
 	else if (i == CANNED_N) {
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_CW_SEND
 		ui_text_open_message(compose_aprs());
 	#endif
 	} else if (compose_aprs()) {
@@ -531,6 +537,9 @@ static const char *compose_title(void)
 
 static void compose_enter(void)
 {
+#if CONFIG_CW_SEND
+	cw_writing = false;	// Write... here sends a text message, not CW
+#endif
 	aprs_composing = ui_frame()->arg == 1u;
 	str_copy(aprs_to, sizeof aprs_to, compose_aprs() ? aprs_compose_to : "");
 	aprs_compose_to[0] = 0;
@@ -542,6 +551,332 @@ static const ui_scr_def_t compose_screen = {
 	.hint = TRN(MSG_HINT_COMPOSE, "OK send  Back"),
 	.count = compose_count, .item = compose_item, .select = compose_select, .title = compose_title, .enter = compose_enter,
 };
+
+#if CONFIG_CW_DECODE
+// The newest text that fits above the rows: whole words dropped from its start until it does (the decode screen's
+// and Key by hand's)
+static const char *cw_text_fit(const char *text, const char *prefix)
+{
+	ui_list_t l;
+	memset(&l, 0, sizeof l);
+	l.prefix = prefix;
+	l.count = 1;
+	const char *t = text;
+	for (int tries = 0; *t && tries < 40; tries++) {
+		l.body = t;
+		if (ui_list_body_fits(&ui_st, &l))
+			break;
+		const char *sp = strpbrk(t, " \n");
+		t = sp != NULL ? sp + 1 : t + strlen(t) / 2;
+	}
+	return t;
+}
+#endif
+
+#if CONFIG_CW_SEND
+// ======================= CW messages (docs/spec/morse.md 5) =======================
+// The composer in CW mode (cw_compose): canned messages with {CALL} filled in, then Write..., which opens the message
+// editor. Sending hands the text to the radio core, which keys it on the FM channel; cw-send shows how it goes, and
+// Back there stops a message still keying. The canned texts are what goes on air: Morse, never translated
+
+static const char *const cw_canned[] = { "CQ CQ CQ DE {CALL} {CALL} K", "QRZ? DE {CALL} K", "TU 73 DE {CALL} <SK>",
+	"DE {CALL}" };
+#define CW_CANNED_N	(sizeof cw_canned / sizeof cw_canned[0])
+static char cw_shown[UI_MSG_TEXT_MAX + 1];	// the message cw-send shows
+
+static void cw_send(const char *text)
+{
+	str_copy(cw_shown, sizeof cw_shown, text);
+	if (!ui_svc_cw_send(text)) {
+		ui_cw_t c;
+		ui_svc_cw_get(&c);
+		ui_toast(c.active ? TR(CW_WHY_ACTIVE, "A CW message is already sending") :
+			 c.last == UI_CW_EMPTY ? TR(CW_WHY_EMPTY, "Not sent: nothing to key") :
+			 TR(MSG_TOAST_SEND_FAILED, "Couldn't send: try again"));
+		return;
+	}
+	// Over the CW list or the QSO exchange, so Back from cw-send goes back to it to send another (the editor has
+	// already closed)
+	while (ui_depth() > 0 && ui_frame()->scr != SCR_CW_COMPOSE
+#if CONFIG_CW_QSO
+	       && ui_frame()->scr != SCR_QSO
+#endif
+	       )
+		ui_pop();
+	ui_push(SCR_CW_SEND, 0);
+}
+
+// Key by hand (the bug, CONFIG_CW_PADDLES) sits before Write..., which stays the last row
+#define CW_ROW_BUG	(CONFIG_CW_PADDLES ? CW_CANNED_N : 0xFFFFu)
+#define CW_ROW_WRITE	(CW_CANNED_N + (CONFIG_CW_PADDLES ? 1u : 0u))
+
+static uint16_t cw_compose_count(void) { return CW_ROW_WRITE + 1u; }
+
+static void cw_compose_item(uint16_t i, ui_item_t *it)
+{
+	if (i == CW_ROW_WRITE) {
+		str_copy(it->label, sizeof it->label, TR(MSG_ROW_WRITE, "Write..."));
+		return;
+	}
+#if CONFIG_CW_PADDLES
+	if (i == CW_ROW_BUG) {
+		str_copy(it->label, sizeof it->label, TR(CW_ROW_KEY_BY_HAND, "Key by hand"));
+		return;
+	}
+#endif
+	char text[48];
+	sbuf_t b;
+	sb_init(&b, it->label, sizeof it->label);
+	it->flags |= UI_ITEM_PREVIEW;	// the start of the message: cut at its end where it doesn't fit
+	sb_chr(&b, '"');
+	if (ui_svc_cw_expand(cw_canned[i], text, sizeof text) != 0) {
+		sb_str(&b, text);
+	} else {
+		sb_str(&b, cw_canned[i]);	// no callsign in the radio name: the template, dimmed
+		it->flags |= UI_ITEM_DIM;
+	}
+	sb_chr(&b, '"');
+}
+
+static void cw_compose_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (i == CW_ROW_WRITE) {
+		cw_writing = true;
+		ui_text_open_message(false);
+		return;
+	}
+#if CONFIG_CW_PADDLES
+	if (i == CW_ROW_BUG) {
+		ui_push(SCR_CW_KEY, 0);
+		return;
+	}
+#endif
+	char text[48];
+	if (ui_svc_cw_expand(cw_canned[i], text, sizeof text) == 0) {
+		ui_toast(TR(CW_WHY_NO_CALLSIGN, "No callsign: set the radio name to it"));
+		return;
+	}
+	cw_send(text);
+}
+
+static void cw_compose_enter(void)
+{
+	cw_writing = false;
+}
+
+static const ui_scr_def_t cw_compose_screen = {
+	.name = "cw-compose", .flags = SF_LIST | SF_FIELD, .prefix = TRN(CW_TITLE, "Send CW"),
+	.hint = TRN(MSG_HINT_COMPOSE, "OK send  Back"),
+	.count = cw_compose_count, .item = cw_compose_item, .select = cw_compose_select, .enter = cw_compose_enter,
+};
+
+// How the message goes: keying, or what became of it
+static uint16_t cw_send_count(void) { return 1; }
+
+static void cw_send_item(uint16_t i, ui_item_t *it)
+{
+	(void)i;
+	ui_cw_t c;
+	ui_svc_cw_get(&c);
+	tr_id_t s = c.active ? TRN(CW_STATE_SENDING, "Sending CW...") :
+		c.last == UI_CW_SENT ? TRN(CW_STATE_SENT, "Sent") :
+		c.last == UI_CW_CUT ? TRN(CW_STATE_STOPPED, "Stopped") :
+		c.last == UI_CW_NOT_FM ? TRN(CW_WHY_NOT_FM, "Not sent: CW needs an FM channel") :
+		c.last == UI_CW_BUSY ? TRN(CW_WHY_BUSY, "Not sent: the channel is busy") :
+		c.last == UI_CW_NO_TX ? TRN(CW_WHY_NO_TX, "Not sent: can't transmit here") :
+		c.last == UI_CW_TOO_LONG ? TRN(CW_WHY_TOO_LONG, "Not sent: longer than the TX time limit") :
+		TRN(CW_WHY_EMPTY, "Not sent: nothing to key");
+	str_copy(it->label, sizeof it->label, tr(s));
+	if (!c.active && c.last != UI_CW_SENT)
+		it->flags |= UI_ITEM_WARN;
+}
+
+static const char *cw_send_body(void) { return cw_shown; }
+
+// Back stops a message still keying, then leaves as usual
+static bool cw_send_key(const input_event_t *ev)
+{
+	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+		ui_cw_t c;
+		ui_svc_cw_get(&c);
+		if (c.active)
+			ui_svc_cw_stop();
+	}
+	return false;
+}
+
+static const ui_scr_def_t cw_send_screen = {
+	.name = "cw-send", .flags = SF_LIST | SF_FIELD, .prefix = TRN(CW_TITLE, "Send CW"),
+	.hint = TRN(CW_HINT_SENDING, "Back stop"),
+	.count = cw_send_count, .item = cw_send_item, .body = cw_send_body, .key = cw_send_key,
+};
+
+
+#if CONFIG_CW_PADDLES
+// Key by hand (morse.md 10): while open, OK and Back are a bug's paddles. OK sends dits at Settings > CW > Speed for
+// as long as it is held, Back a dah as long as it is held; the keying goes on air as the straight key's does. Back is a
+// paddle here, so Up and Down (and a turn of the knob) close it; # clears the decoded text (10.5), or closes it without
+// the decoder; * is still Quick settings. PTT stops the keying
+static uint16_t cw_key_count(void) { return 1; }
+
+static void cw_key_item(uint16_t i, ui_item_t *it)
+{
+	(void)i;
+	const radio_view_t *v = ui_view();
+	bool fm = v->ch.mode == RADIO_MODE_FM;
+	str_copy(it->label, sizeof it->label, !fm ? TR(CWDEC_WHY_NOT_FM, "Needs an FM channel") :
+		 v->cw_tx ? TR(CW_KEY_STATE_ON_AIR, "On air") : TR(CW_KEY_STATE_READY, "Ready"));
+	if (!fm)
+		it->flags |= UI_ITEM_WARN;
+#if CONFIG_CW_DECODE
+	ui_cwdec_t c;	// the decoder's lock, as on the decode screen: the tone and speed it hears
+	ui_svc_cw_decode_get(&c, NULL, 0);
+	if (fm && !v->cw_tx && c.hz != 0 && (c.state == UI_CWDEC_HEARING || c.state == UI_CWDEC_LISTENING)) {
+		sbuf_t b;
+		sb_init(&b, it->value, sizeof it->value);
+		sb_u32(&b, c.hz, 1);
+		sb_str(&b, " Hz ");
+		sb_u32(&b, c.wpm, 1);
+		sb_str(&b, " wpm");
+	}
+#endif
+}
+
+#if CONFIG_CW_DECODE
+// Key by hand decodes as well (morse.md 10.5): the other station's Morse as the decode screen shows it, and the
+// operator's own keying after "> ", a line for each turn. The paddles' hint until there is any
+static const char *cw_key_body(void)
+{
+	static char text[UI_CWDEC_TEXT_MAX];
+	ui_cwdec_t c;
+	ui_svc_cw_decode_get(&c, text, sizeof text);
+	if (text[0] == 0)
+		return TR(CW_KEY_BODY, "OK: dits  Back: dah");
+	return cw_text_fit(text, TR(CW_ROW_KEY_BY_HAND, "Key by hand"));
+}
+#else
+static const char *cw_key_body(void) { return TR(CW_KEY_BODY, "OK: dits  Back: dah"); }
+#endif
+
+static bool cw_key_key(const input_event_t *ev)
+{
+#if CONFIG_CW_DECODE
+	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS) {	// # clears the text, as on the decode screen
+		ui_svc_cw_decode_clear();
+		ui_dirty();
+		return true;
+	}
+#endif
+	bool close = ((ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN || ev->action == ACT_CONTEXT) &&
+		      ev->gesture == GESTURE_PRESS) || ev->action == ACT_ENC_STEP;
+	if (close)
+		ui_pop();
+	return close || ev->action == ACT_SELECT || ev->action == ACT_BACK;	// a press left from before the paddles
+}
+
+static void cw_key_enter(void)
+{
+	ui_svc_cw_paddles(true);
+#if CONFIG_CW_DECODE
+	ui_svc_cw_decode(true);
+#endif
+}
+
+static void cw_key_leave(void)
+{
+	ui_svc_cw_paddles(false);
+#if CONFIG_CW_DECODE
+	ui_svc_cw_decode(false);
+#endif
+}
+
+static const ui_scr_def_t cw_key_screen = {
+	.name = "cw-key", .flags = SF_LIST | SF_FIELD, .prefix = TRN(CW_ROW_KEY_BY_HAND, "Key by hand"),
+#if CONFIG_CW_DECODE
+	.hint = TRN(CW_KEY_HINT_DECODE, "Up/Down close  # clear"),
+#else
+	.hint = TRN(CW_KEY_HINT, "Up/Down close"),
+#endif
+	.count = cw_key_count, .item = cw_key_item, .body = cw_key_body, .key = cw_key_key,
+	.enter = cw_key_enter, .leave = cw_key_leave,
+};
+#endif
+#endif
+
+#if CONFIG_CW_DECODE
+// ======================= The CW decoder (docs/spec/morse.md 7) =======================
+// Open, the radio core decodes Morse from the FM channel while the squelch is open; the status row says how it goes and
+// the newest text fills the space above it. # clears the text. Decoded text is shown as received, never translated
+
+static uint16_t cw_decode_count(void) { return 1; }
+
+static void cw_decode_item(uint16_t i, ui_item_t *it)
+{
+	(void)i;
+	ui_cwdec_t c;
+	ui_svc_cw_decode_get(&c, NULL, 0);
+	tr_id_t s = c.state == UI_CWDEC_HEARING ? TRN(CWDEC_STATE_HEARING, "Hearing") :
+		c.state == UI_CWDEC_NOT_FM ? TRN(CWDEC_WHY_NOT_FM, "Needs an FM channel") :
+		c.state == UI_CWDEC_BUSY ? TRN(CWDEC_WHY_BUSY, "Paused: transmitting or APRS") :
+		c.state == UI_CWDEC_NO_PATH ? TRN(CWDEC_WHY_NO_PATH, "This radio can't decode") :
+		TRN(CWDEC_STATE_LISTENING, "Listening");
+	str_copy(it->label, sizeof it->label, tr(s));
+	if (c.hz != 0 && (c.state == UI_CWDEC_HEARING || c.state == UI_CWDEC_LISTENING)) {
+		sbuf_t b;
+		sb_init(&b, it->value, sizeof it->value);
+		sb_u32(&b, c.hz, 1);
+		sb_str(&b, " Hz ");
+		sb_u32(&b, c.wpm, 1);
+		sb_str(&b, " wpm");
+	}
+	if (c.state == UI_CWDEC_NOT_FM || c.state == UI_CWDEC_NO_PATH || c.state == UI_CWDEC_BUSY)
+		it->flags |= UI_ITEM_WARN;
+}
+
+// The newest text that fits above the status row: whole words dropped from its start until it does
+static const char *cw_decode_body(void)
+{
+	static char text[UI_CWDEC_TEXT_MAX];
+	ui_cwdec_t c;
+	ui_svc_cw_decode_get(&c, text, sizeof text);
+	return cw_text_fit(text, TR(CWDEC_TITLE, "Decode CW"));
+}
+
+static bool cw_decode_key(const input_event_t *ev)
+{
+	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS) {
+		ui_svc_cw_decode_clear();
+		ui_dirty();
+		return true;
+	}
+	return false;
+}
+
+static void cw_decode_enter(void) { ui_svc_cw_decode(true); }
+static void cw_decode_leave(void) { ui_svc_cw_decode(false); }
+
+#if CONFIG_CW_QSO
+// OK: reply to a station heard (morse.md 9). The decoder runs on under the QSO screens: it closes with this one
+static void cw_decode_select(uint16_t i, bool hold)
+{
+	(void)i;
+	(void)hold;
+	ui_push(SCR_QSO_CALLS, 0);
+}
+#endif
+
+static const ui_scr_def_t cw_decode_screen = {
+	.name = "cw-decode", .flags = SF_LIST | SF_FIELD, .prefix = TRN(CWDEC_TITLE, "Decode CW"),
+#if CONFIG_CW_QSO
+	.hint = TRN(CWDEC_HINT_QSO, "OK reply  # clear"), .select = cw_decode_select,
+#else
+	.hint = TRN(CWDEC_HINT, "# clear  Back"),
+#endif
+	.count = cw_decode_count, .item = cw_decode_item, .body = cw_decode_body, .key = cw_decode_key,
+	.enter = cw_decode_enter, .leave = cw_decode_leave,
+};
+#endif
 
 // ======================= Contacts (type to find) =======================
 
@@ -768,9 +1103,15 @@ static bool aprs_new_available(void)
 #endif
 }
 
-static uint16_t msgs_count(void)
+// The rows after the inboxes: New APRS message, then Send CW and Decode CW
+static uint16_t msgs_inbox_rows(void)
 {
 	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
+}
+
+static uint16_t msgs_count(void)
+{
+	return msgs_inbox_rows() + (CONFIG_CW_SEND ? 1u : 0u) + (CONFIG_CW_DECODE ? 1u : 0u);
 }
 
 // Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
@@ -804,6 +1145,14 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
 
 static void msgs_item(uint16_t i, ui_item_t *it)
 {
+	if (CONFIG_CW_SEND && i == msgs_inbox_rows()) {
+		str_copy(it->label, sizeof it->label, TR(MSG_ROW_SEND_CW, "Send CW"));
+		return;
+	}
+	if (CONFIG_CW_DECODE && i == msgs_inbox_rows() + (CONFIG_CW_SEND ? 1u : 0u)) {
+		str_copy(it->label, sizeof it->label, TR(MSG_ROW_DECODE_CW, "Decode CW"));
+		return;
+	}
 	uint16_t dmr_count = ui_svc_msg_count();
 	uint16_t aprs_count = ui_svc_aprs_msg_count();
 	if (aprs_new_available() && i == dmr_count + aprs_count) {
@@ -851,6 +1200,18 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 static void msgs_select(uint16_t i, bool hold)
 {
 	(void)hold;
+#if CONFIG_CW_SEND
+	if (i == msgs_inbox_rows()) {
+		ui_push(SCR_CW_COMPOSE, 0);
+		return;
+	}
+#endif
+#if CONFIG_CW_DECODE
+	if (i == msgs_inbox_rows() + (CONFIG_CW_SEND ? 1u : 0u)) {
+		ui_push(SCR_CW_DECODE, 0);
+		return;
+	}
+#endif
 	if (aprs_new_available() && i == ui_svc_msg_count() + ui_svc_aprs_msg_count())
 		ui_aprs_compose("");
 	else {
@@ -2122,7 +2483,7 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 }
 #endif
 
-#if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE
+#if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE || CONFIG_CW_SEND
 // ======================= Text entry: keypad letters (ui.md 2.1) =======================
 // Phone keypad: in ABC / abc, 2-9 cycle their letters, the digit, then the letters in the other case (ABC: A B C 2 a b
 // c); 1 cycles punctuation and 0 a space, 0 and a few signs. The same key within 1 s takes the next one, another key
@@ -2144,6 +2505,7 @@ static uint8_t text_idx;
 static uint32_t text_ms;
 enum { TEXT_UPPER, TEXT_DIGITS, TEXT_LOWER, TEXT_MODES };	// the order # cycles through
 static uint8_t text_mode;
+static bool text_upper_only;		// a CW message: Morse has no case, so the keys skip lower case and # skips abc
 #if CONFIG_SATELLITE_TLE
 static uint8_t satellite_text_line;
 #endif
@@ -2170,6 +2532,10 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
 #endif
 	text_prefix = screen == SCR_MESSAGE_TEXT ? TEXT_MESSAGE :
 		screen == SCR_APRS_TO ? TEXT_CALLSIGN : TEXT_NAME;
+#if CONFIG_CW_QSO
+	if (screen == SCR_QSO_CALL)
+		text_prefix = TEXT_CALLSIGN;
+#endif
 #if CONFIG_SATELLITE_TLE
 	if (screen == SCR_SATELLITE_TEXT)
 		text_prefix = TEXT_SATELLITE;
@@ -2177,9 +2543,17 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
 	ui_push(screen, 0);
 }
 
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_CW_SEND
 static void message_text_kept(void)
 {
+#if CONFIG_CW_SEND
+	if (cw_writing) {
+		cw_writing = false;
+		if (message_buffer[0] != '\0')
+			cw_send(message_buffer);
+		return;
+	}
+#endif
 	if (message_buffer[0] != '\0')
 		send_text(message_buffer, compose_aprs(), -1);
 }
@@ -2215,6 +2589,14 @@ static void text_enter(void)
 	text_len = (uint8_t)strlen(text_buf);
 	text_key = -1;
 	text_mode = TEXT_UPPER;
+#if CONFIG_CW_SEND
+	text_upper_only = cw_writing;
+#if CONFIG_CW_QSO
+	text_upper_only = text_upper_only || ui_frame()->scr == SCR_QSO_CALL;	// a call for Morse: no case either
+#endif
+#else
+	text_upper_only = false;
+#endif
 }
 
 static char text_case(char c)
@@ -2226,7 +2608,7 @@ static char text_case(char c)
 static uint8_t text_cycle_len(const char *set)
 {
 	uint8_t n = (uint8_t)strlen(set);
-	return set[0] >= 'A' && set[0] <= 'Z' ? (uint8_t)(2u * n - 1u) : n;
+	return set[0] >= 'A' && set[0] <= 'Z' && !text_upper_only ? (uint8_t)(2u * n - 1u) : n;
 }
 
 static char text_char(const char *set, uint8_t idx)
@@ -2369,6 +2751,8 @@ static bool text_key_fn(const input_event_t *ev)
 	}
 	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS) {
 		text_mode = (uint8_t)((text_mode + 1u) % TEXT_MODES);
+		if (text_upper_only && text_mode == TEXT_LOWER)
+			text_mode = TEXT_UPPER;	// ABC and 123 only
 		text_key = -1;	// the next key starts a new character
 		ui_dirty();
 		return true;
@@ -2422,9 +2806,149 @@ static const ui_scr_def_t aprs_to_screen = {
 };
 #endif
 
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_CW_SEND
 static const ui_scr_def_t message_text_screen = {
 	.name = "message-text", .flags = 0, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
+};
+#endif
+
+#if CONFIG_CW_QSO
+// ======================= The CW QSO helper (docs/spec/morse.md 9) =======================
+// Decode CW > OK lists the callsigns heard (qso-calls): the most trusted and newest first, up to five, then Enter
+// call. A clean one opens the exchange (qso): fixed lines with the call in {THEM} and ours in {CALL}, sent as CW
+// messages from there and nowhere else, so one more press stands between a misread call and the air. A doubtful one
+// (a '*' the decoder couldn't read) and Enter call open the callsign editor first. The lines are what goes on air:
+// Morse, never translated
+
+static const char *const qso_lines[] = { "{THEM} DE {CALL} {CALL} K", "{THEM} DE {CALL} UR 599 599 BK",
+	"{THEM} AGN? K", "{THEM} TU 73 DE {CALL} EE" };
+#define QSO_LINES_N	(sizeof qso_lines / sizeof qso_lines[0])
+static cw_qso_call_t qso_calls[CW_QSO_CALLS];
+static uint8_t qso_ncalls;
+static char qso_them[CW_QSO_CALL_MAX + 1];	// the call the exchange is with
+
+// The calls as they were when the list opened: the list doesn't move under the user while the decoder runs on
+static void qso_calls_enter(void)
+{
+	static char text[UI_CWDEC_TEXT_MAX];
+	char own[CW_QSO_CALL_MAX + 1];
+	ui_cwdec_t c;
+	ui_svc_cw_decode_get(&c, text, sizeof text);
+	if (ui_svc_cw_expand("{CALL}", own, sizeof own) == 0)
+		own[0] = 0;
+	qso_ncalls = cw_qso_calls(text, own, qso_calls);
+}
+
+static uint16_t qso_calls_count(void) { return (uint16_t)(qso_ncalls + 1u); }
+
+static void qso_calls_item(uint16_t i, ui_item_t *it)
+{
+	if (i == qso_ncalls) {
+		str_copy(it->label, sizeof it->label, TR(QSO_ROW_ENTER_CALL, "Enter call"));
+		return;
+	}
+	const cw_qso_call_t *c = &qso_calls[i];
+	str_copy(it->label, sizeof it->label, c->call);
+	if (c->heard > 1) {
+		sbuf_t b;
+		sb_init(&b, it->value, sizeof it->value);
+		sb_u32(&b, c->heard, 1);
+		sb_chr(&b, 'x');	// heard so many times
+	}
+	if (c->doubtful)
+		it->flags |= UI_ITEM_WARN;
+}
+
+// The exchange takes the call list's place: the list is a one-time pick (OK on Decode CW makes a fresh one), and the
+// stack stays shallow enough for cw-send on top (Home, Messages, Decode CW, the exchange, cw-send)
+static void qso_open(const char *call)
+{
+	str_copy(qso_them, sizeof qso_them, call);
+	if (ui_depth() > 0 && ui_frame()->scr == SCR_QSO_CALLS)
+		ui_pop();
+	ui_push(SCR_QSO, 0);
+}
+
+static char qso_edit[CW_QSO_CALL_MAX + 1];
+
+// The callsign editor kept: a call shape with nothing left to guess opens the exchange
+static void qso_call_kept(void)
+{
+	bool doubtful;
+	if (!cw_qso_is_call(qso_edit, strlen(qso_edit), &doubtful) || doubtful) {
+		ui_toast(TR(QSO_WHY_NOT_A_CALL, "Not a callsign"));
+		return;
+	}
+	qso_open(qso_edit);
+}
+
+static void qso_calls_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (i < qso_ncalls && !qso_calls[i].doubtful) {
+		qso_open(qso_calls[i].call);
+		return;
+	}
+	// Enter call, or a doubtful one to finish: the editor, the '*' left for the user to replace
+	str_copy(qso_edit, sizeof qso_edit, i < qso_ncalls ? qso_calls[i].call : "");
+	text_open(qso_edit, CW_QSO_CALL_MAX, SCR_QSO_CALL);
+	text_done = qso_call_kept;
+}
+
+static const ui_scr_def_t qso_calls_screen = {
+	.name = "qso-calls", .flags = SF_LIST | SF_FIELD, .prefix = TRN(QSO_TITLE_REPLY, "Reply to"),
+	.hint = TRN(QSO_HINT_CALLS, "OK pick  Back"),
+	.count = qso_calls_count, .item = qso_calls_item, .select = qso_calls_select, .enter = qso_calls_enter,
+};
+
+static const ui_scr_def_t qso_call_screen = {
+	.name = "qso-call", .flags = 0, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
+};
+
+// The exchange with qso_them: each line with the calls filled in; OK sends it as a CW message
+static uint16_t qso_count(void) { return QSO_LINES_N; }
+
+static uint8_t qso_line(uint16_t i, char *out, uint8_t cap)
+{
+	char t[48];
+	if (cw_qso_fill(qso_lines[i], qso_them, t, sizeof t) == 0)
+		return 0;
+	return ui_svc_cw_expand(t, out, cap);
+}
+
+static void qso_item(uint16_t i, ui_item_t *it)
+{
+	char text[48];
+	sbuf_t b;
+	sb_init(&b, it->label, sizeof it->label);
+	it->flags |= UI_ITEM_PREVIEW;
+	sb_chr(&b, '"');
+	if (qso_line(i, text, sizeof text) != 0) {
+		sb_str(&b, text);
+	} else {
+		sb_str(&b, qso_lines[i]);	// no callsign in the radio name: the template, dimmed
+		it->flags |= UI_ITEM_DIM;
+	}
+	sb_chr(&b, '"');
+}
+
+static void qso_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	char text[48];
+	if (qso_line(i, text, sizeof text) == 0) {
+		ui_toast(TR(CW_WHY_NO_CALLSIGN, "No callsign: set the radio name to it"));
+		return;
+	}
+	cw_send(text);
+}
+
+static const char *qso_title(void) { return qso_them; }
+
+static const ui_scr_def_t qso_screen = {
+	.name = "qso", .flags = SF_LIST | SF_FIELD, .prefix = TRN(QSO_TITLE, "QSO"),
+	.hint = TRN(MSG_HINT_COMPOSE, "OK send  Back"),
+	.count = qso_count, .item = qso_item, .select = qso_select, .title = qso_title,
 };
 #endif
 
@@ -6642,7 +7166,8 @@ static const tr_id_t n_possrc[] = { TRN(VALUE_AUTO, "Auto"), TRX(WORD_GPS, "GPS"
 static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1 min"), TRN(VALUE_5_MIN, "5 min"),
 	TRN(VALUE_15_MIN, "15 min") };
 #if CONFIG_KEY_ASSIGN
-// Side keys (core/input/keyassign.h, KEYFN_* values): monitor needs the key held, so it is a press only;
+// Side keys (core/input/keyassign.h, KEYFN_* values): monitor, tone burst and straight key need the key held, so they
+// are a press only;
 // emergency is hold to activate, so a long press only
 static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITOR, KEYFN_TALK_TARGET, KEYFN_POWER,
 					 KEYFN_ZONE_UP, KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -6650,6 +7175,9 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 					 KEYFN_HOME_ZONE,
 #if CONFIG_FM_TX_TONES
 					 KEYFN_TONE_BURST,
+#endif
+#if CONFIG_CW_SEND
+					 KEYFN_CW_KEY,
 #endif
 #if CONFIG_VFO_FM || CONFIG_VFO_DMR
 					 KEYFN_COPY_VFO, KEYFN_VFO_TOGGLE,
@@ -6670,6 +7198,9 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 					     TRN(WORD_KEY_LOCK, "Key lock"), TRN(KEYFN_VALUE_HOME_ZONE, "Home zone"),
 #if CONFIG_FM_TX_TONES
 					     TRN(WORD_TONE_BURST, "Tone burst"),
+#endif
+#if CONFIG_CW_SEND
+					     TRN(KEYFN_VALUE_STRAIGHT_KEY, "Straight key"),
 #endif
 #if CONFIG_VFO_FM || CONFIG_VFO_DMR
 					     TRN(KEYFN_VALUE_COPY_TO_VFO, "Copy to VFO"),
@@ -6785,6 +7316,23 @@ static const tr_id_t n_sfrrx[] = { TRN(SFR_VALUE_REPEATER, "Repeater"), TRN(SET_
 static const int16_t v_sfrcwid[] = { 0, 1, 2, 3, 4 };	// radio_cwid_interval_ms codes
 static const tr_id_t n_sfrcwid[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_5_MIN, "5 min"), TRN(VALUE_10_MIN, "10 min"),
 	TRN(VALUE_15_MIN, "15 min"), TRN(VALUE_30_MIN, "30 min") };
+#endif
+#if CONFIG_CW_SEND
+// Settings > CW: the Farnsworth speeds offered (0 off) and the tones; the speed is a number (5..40 wpm, morse.h)
+static const int16_t v_cweff[] = { 0, 5, 8, 10, 12, 15, 18 };
+static const tr_id_t n_cweff[] = { TRN(VALUE_OFF, "Off"), TRX(CW_VALUE_5_WPM, "5 wpm"), TRX(CW_VALUE_8_WPM, "8 wpm"),
+	TRX(CW_VALUE_10_WPM, "10 wpm"), TRX(CW_VALUE_12_WPM, "12 wpm"), TRX(CW_VALUE_15_WPM, "15 wpm"),
+	TRX(CW_VALUE_18_WPM, "18 wpm") };
+static const int16_t v_cwtone[] = { 400, 500, 600, 700, 800, 900, 1000 };
+static const tr_id_t n_cwtone[] = { TRX(CW_VALUE_400_HZ, "400 Hz"), TRX(CW_VALUE_500_HZ, "500 Hz"),
+	TRX(CW_VALUE_600_HZ, "600 Hz"), TRX(CW_VALUE_700_HZ, "700 Hz"), TRX(CW_VALUE_800_HZ, "800 Hz"),
+	TRX(CW_VALUE_900_HZ, "900 Hz"), TRX(CW_VALUE_1000_HZ, "1000 Hz") };
+#if CONFIG_CW_PADDLES
+// The paddles' keyer (cw_keyer_mode_t, morse.md 10): the mode names are the same in every language, a bug isn't
+static const int16_t v_cwpaddle[] = { 0, 1, 2, 3 };
+static const tr_id_t n_cwpaddle[] = { TRX(CW_VALUE_IAMBIC_B, "Iambic B"), TRX(CW_VALUE_IAMBIC_A, "Iambic A"),
+	TRX(CW_VALUE_ULTIMATIC, "Ultimatic"), TRN(CW_VALUE_BUG, "Bug") };
+#endif
 #endif
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
 static const int16_t v_ptype[] = { 0, 1, 2 };	// dmrPrivacyType_t
@@ -6902,6 +7450,33 @@ static const set_item_t s_talk[] = {
 		UI_SET_SFR_CWID, v_sfrcwid, n_sfrcwid),
 #endif
 };
+#if CONFIG_CW_SEND
+// Settings > CW (docs/spec/morse.md): the keyer's speed and tone (the CW IDs' too), CW messages' Farnsworth speed
+// and lead-in, a straight key's delay and hang, the paddles' keyer
+static const set_item_t s_cw[] = {
+	NUMBER(TRN(SET_LABEL_CW_SPEED, "Speed"), "morse wpm words per minute keyer", UI_SET_CW_WPM, 5, 40, 1, " wpm"),
+	LIST(TRN(SET_LABEL_CW_FARNSWORTH, "Farnsworth"), "morse spacing overall speed learning", UI_SET_CW_EFF_WPM,
+		v_cweff, n_cweff),
+	LIST(TRN(SET_LABEL_CW_TONE, "Tone"), "morse pitch sidetone frequency", UI_SET_CW_TONE_HZ, v_cwtone, n_cwtone),
+	// Sent CW on the radio's own speaker as well (morse.md 5.2): shown where the board has it
+	TOGGLE(TRN(SET_LABEL_CW_SIDETONE, "Sidetone"), "morse monitor hear own keying speaker", UI_SET_CW_SIDETONE),
+	// Carrier before a message's first letter: longer for receivers with battery save on
+	NUMBER(TRN(SET_LABEL_CW_LEAD_IN, "Lead-in"), "morse delay carrier first letter battery save", UI_SET_CW_LEAD_MS,
+	       300, 2000, 100, " ms"),
+	// A straight key's and the bug's delay on air: 0, live, unless set (morse.md 8)
+	NUMBER(TRN(SET_LABEL_CW_KEY_DELAY, "Key delay"), "morse straight key bug delay latency lead", UI_SET_CW_KEY_DELAY_MS,
+	       0, 2000, 100, " ms"),
+	// How long a straight key's carrier stays up after the last release (morse.md 8)
+	NUMBER(TRN(SET_LABEL_CW_KEY_HANG, "Key hang"), "morse straight key break-in delay carrier side key", UI_SET_CW_HANG_MS,
+	       300, 3000, 100, " ms"),
+#if CONFIG_CW_PADDLES
+	// Key by hand's keyer and which paddle is which (morse.md 10)
+	LIST(TRN(SET_LABEL_CW_PADDLE, "Paddle"), "morse keyer iambic ultimatic bug squeeze mode", UI_SET_CW_PADDLE,
+	     v_cwpaddle, n_cwpaddle),
+	TOGGLE(TRN(SET_LABEL_CW_PADDLE_SWAP, "Swap paddles"), "morse keyer left handed reverse dit dah", UI_SET_CW_PADDLE_SWAP),
+#endif
+};
+#endif
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
 static const set_item_t s_privacy[] = {
 	LIST(TRN(SET_LABEL_PRIVACY_KEY_TYPE, "Key type"), "privacy encryption", UI_SET_PRIVACY_TYPE, v_ptype, n_ptype),
@@ -7061,6 +7636,9 @@ static const set_group_t groups[] = {
 	GROUP_T(TRN(SET_ROW_POWER_SAVING, "Power saving"), TRN(SET_TITLE_POWER_SAVING, "Power Saving"), s_power),
 	GROUP(TRN(SET_ROW_KEYS, "Keys"), s_keys), GROUP(TRN(WORD_KEY_LOCK, "Key lock"), s_lock),
 	GROUP_T(TRN(SET_ROW_MY_RADIO, "My radio"), TRN(SET_TITLE_MY_RADIO, "My Radio"), s_my_radio),
+#if CONFIG_CW_SEND
+	GROUP(TRN(SET_ROW_CW, "CW"), s_cw),	// past the digit keys' groups, so those keep their keys in every build
+#endif
 #if CONFIG_SIG_TONES
 	GROUP_T(TRN(SET_ROW_SIGNALING_TONES, "Signaling tones"), TRN(SET_TITLE_SIGNALING_TONES, "Signaling Tones"),
 		s_sigtones),
@@ -7113,6 +7691,8 @@ static bool set_hidden(const set_item_t *s)
 #endif
 	if (s->type != ST_ACTION && s->id == UI_SET_REF_TRIM)
 		return !(feats() & UI_FEAT_REF_TRIM);	// only a radio whose board has the trim
+	if (s->type != ST_ACTION && s->id == UI_SET_CW_SIDETONE)
+		return !(feats() & UI_FEAT_CW_SIDETONE);	// only where sent CW reaches the speaker
 	return !board_has_battery() && s->type != ST_ACTION &&
 	       (s->id == UI_SET_BATTERY_SAVER || s->id == UI_SET_LOW_BATTERY);
 }
@@ -8232,6 +8812,18 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_HOME] = &home_screen, [SCR_QUICK] = &quick_screen, [SCR_HUB] = &hub_screen,
 	[SCR_FIND] = &ui_find_screen, [SCR_ACTIONS] = &actions_screen, [SCR_CONTACTS] = &contacts_screen,
 	[SCR_MESSAGES] = &messages_screen, [SCR_MESSAGE] = &message_screen, [SCR_COMPOSE] = &compose_screen,
+#if CONFIG_CW_SEND
+	[SCR_CW_COMPOSE] = &cw_compose_screen, [SCR_CW_SEND] = &cw_send_screen,
+#endif
+#if CONFIG_CW_PADDLES
+	[SCR_CW_KEY] = &cw_key_screen,
+#endif
+#if CONFIG_CW_DECODE
+	[SCR_CW_DECODE] = &cw_decode_screen,
+#endif
+#if CONFIG_CW_QSO
+	[SCR_QSO_CALLS] = &qso_calls_screen, [SCR_QSO_CALL] = &qso_call_screen, [SCR_QSO] = &qso_screen,
+#endif
 	[SCR_MESSAGE_READ] = &message_read_screen,
 	[SCR_RECENT] = &recent_screen, [SCR_ZONES] = &channels_screen, [SCR_ZONE] = &zone_screen,
 	[SCR_TOOLS] = &tools_screen, [SCR_SETTINGS] = &settings_screen, [SCR_GROUP] = &group_screen,
@@ -8264,7 +8856,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_APRS_AFSK
 	[SCR_APRS_TO] = &aprs_to_screen,
 #endif
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_CW_SEND
 	[SCR_MESSAGE_TEXT] = &message_text_screen,
 #endif
 #if CONFIG_CHANNEL_LIST

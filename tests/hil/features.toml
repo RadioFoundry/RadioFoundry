@@ -52,6 +52,28 @@ source = ["core/input", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c", "core/
 switch = "DTMF"
 spec = "docs/spec/radio-features.md"
 
+[feature.cw_send]
+switch = "CW_SEND"
+spec = "docs/spec/morse.md"
+
+[feature.cw_decode]
+switch = "CW_DECODE"
+spec = "docs/spec/morse.md"
+
+[feature.cw_qso]
+switch = "CW_QSO"
+spec = "docs/spec/morse.md"
+
+[feature.cw_paddles]
+switch = "CW_PADDLES"
+spec = "docs/spec/morse.md"
+
+[feature.cw_sidetone]
+requires = "CW_SEND"
+spec = "docs/spec/morse.md"
+source = ["core/radio/radio_sm.c", "core/aprs/afsk.c", "platform/hrc7000/hrc_afsk.c"]
+manual = "listen: the speaker plays the keying as it goes out, at a comfortable level with the volume knob"
+
 [feature.vox]
 switch = "VOX"
 spec = "docs/spec/radio-features.md"

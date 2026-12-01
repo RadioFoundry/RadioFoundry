@@ -290,6 +290,42 @@
     "DMR_SMS"
    ]
   },
+  "cw_compose": {
+   "group": "messages",
+   "needs": [
+    "CW_SEND"
+   ]
+  },
+  "cw_send": {
+   "group": "messages",
+   "needs": [
+    "CW_SEND"
+   ]
+  },
+  "cw_key": {
+   "group": "messages",
+   "needs": [
+    "CW_PADDLES"
+   ]
+  },
+  "cw_decode": {
+   "group": "messages",
+   "needs": [
+    "CW_DECODE"
+   ]
+  },
+  "qso_calls": {
+   "group": "messages",
+   "needs": [
+    "CW_QSO"
+   ]
+  },
+  "qso": {
+   "group": "messages",
+   "needs": [
+    "CW_QSO"
+   ]
+  },
   "message_view": {
    "group": "messages",
    "needs": [
@@ -919,6 +955,13 @@
    "group": "settings",
    "needs": [
     "UI_SETTINGS"
+   ]
+  },
+  "settings_cw": {
+   "group": "settings",
+   "needs": [
+    "UI_SETTINGS",
+    "CW_SEND"
    ]
   },
   "signaling_steps": {

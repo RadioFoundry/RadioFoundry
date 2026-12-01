@@ -19,6 +19,8 @@
 #include "dmr/ambe/ambeVoice.h"
 #include "sim/dmr_sim_modem.h"
 #include "radio/radio_hotspot.h"
+#include "radio/radio_cwmsg.h"
+#include "radio/radio_cwdec.h"
 #include "hotspot/hotspot.h"
 #include "hotspot/mmdvm.h"
 #include "settings/settings.h"
@@ -155,6 +157,13 @@ static bool r_tx_tone_key(bool down)
 	tone.changes++;
 	return true;
 }
+// The board's keyed audio tone (hal_afsk_t.tone_start, CW messages): recorded as tx_tone is, with audio set while it
+// plays; NULL tone_start (afsk_tone_off) leaves a board with tx_tone only
+static bool tone_audio;
+static bool a_tone_start(uint16_t hz, uint8_t level) { (void)level; tone_audio = true; return r_tx_tone(hz); }
+static void a_tone_key(bool down) { (void)r_tx_tone_key(down); }
+static void a_tx_stop(void) { tone_audio = false; (void)r_tx_tone(0); }
+static hal_afsk_t fake_afsk = { .tx_stop = a_tx_stop, .tone_start = a_tone_start, .tone_key = a_tone_key };
 static char dtmf_on;		// tx_dtmf: the digit sounding
 static bool r_tx_dtmf(char digit) { dtmf_on = digit; return true; }
 static int16_t ref_trim_ppb = 1;	// ref_trim: the last trim (1: never called)
@@ -172,7 +181,9 @@ static void p_led(uint8_t which, bool on) { hw.led[which] = on; }
 
 static bool ptt_stuck;
 static bool p_ptt_stuck(void) { return ptt_stuck; }
-static const hal_input_t fake_input = { .ptt_line_stuck = p_ptt_stuck };
+static bool ptt_stop_only;	// hal_input_t.ptt_stops_tx as last set
+static void p_ptt_stops_tx(bool on) { ptt_stop_only = on; }
+static const hal_input_t fake_input = { .ptt_line_stuck = p_ptt_stuck, .ptt_stops_tx = p_ptt_stops_tx };
 
 // ---- fake PCM audio and vocoder (core/dmr/ambe runs on them) ----
 static struct {
@@ -506,6 +517,7 @@ const board_t board = {
 	.radio = &fake_radio,
 	.power = &fake_power,
 	.input = &fake_input,
+	.afsk = &fake_afsk,
 	.dmr = &sim_modem,
 	.audio = &fake_audio,
 	.vocoder = &fake_vocoder,
@@ -723,7 +735,8 @@ bool codeplug_set_dmr_id(uint32_t id)
 	return true;
 }
 void codeplug_boot_text(char line1[CODEPLUG_NAME_LEN + 1], char line2[CODEPLUG_NAME_LEN + 1]) { line1[0] = line2[0] = 0; }
-void codeplug_radio_name(char out[CODEPLUG_NAME_LEN + 1]) { out[0] = 0; }
+static char fake_radio_name[CODEPLUG_NAME_LEN + 1];	// the codeplug's radio name ("" = none)
+void codeplug_radio_name(char out[CODEPLUG_NAME_LEN + 1]) { memcpy(out, fake_radio_name, sizeof(fake_radio_name)); }
 #if CONFIG_APRS_AFSK
 // APRS (radioCoreTestAprs): no APRS channel in the codeplug
 bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out) { memset(out, 0, sizeof(*out)); return false; }
@@ -4031,6 +4044,641 @@ static void test_hotspot_cwid(void)
 	CHECK(hw_mode == RADIO_MODE_DMR && sm.view.dmr.active);
 }
 
+#if CONFIG_CW_SEND
+// ---- CW messages (docs/spec/morse.md 5): keyed from idle on the FM channel's TX frequency, bandwidth, power and TX
+// subtone after a 150 ms lead, then back to the channel; PTT, a stop or a retune cut it; refused before any carrier
+// when the channel isn't FM, the radio isn't idle, may not transmit, or the message outlasts the time-out ----
+
+static void cw_send(const char *text)
+{
+	CHECK(radio_cwmsg_put(text));
+	req(RREQ_CW_SEND, 0);
+}
+
+static cwmsg_result_t cw_last(void)
+{
+	radio_cwmsg_view_t v;
+	radio_cwmsg_get(&v);
+	return (cwmsg_result_t)v.last;
+}
+
+static void test_cw_message(void)
+{
+	setup_codeplug();
+	start();
+	run(50);
+	radio_cwmsg_view_t v0, v;
+	radio_cwmsg_get(&v0);
+	memset(&tone, 0, sizeof(tone));
+	int tx0 = hw.tx_calls, off0 = hw.tx_off_calls;
+	uint32_t t0 = now;
+
+	// "ab" keyed as "AB" at the default 20 wpm on Simplex: A .- (5 units), the character gap (3), B -... (9): 17 units,
+	// 1020 ms after the 600 ms lead (a message's: the first letter reaches a handheld whose squelch opens late); key
+	// down 10 units, 600 ms; carrier down after the 150 ms tail. A PTT press during it counts on a shared PTT line
+	cw_send("ab");
+	CHECK(sm.view.state == RS_TX && sm.view.cw_tx && sm.view.tx_auto && hw.led[LED_RED] && !hw.audio);
+	CHECK(ptt_stop_only);
+	CHECK(hw.tx_calls == tx0 + 1 && hw.tx_hz == 146520000 && hw.tx_tone.type == TONE_NONE && tone.hz == 800);
+	radio_cwmsg_get(&v);
+	CHECK(v.active && !radio_cwmsg_put("again"));	// one message at a time
+	run(2000);
+	CHECK(tone.changes == 12);		// six elements
+	CHECK(tone.first_down_ms >= t0 + 600 && tone.first_down_ms <= t0 + 610);
+	CHECK(tone.last_up_ms - tone.first_down_ms >= 1010 && tone.last_up_ms - tone.first_down_ms <= 1030);
+	CHECK(tone.down_ms >= 590 && tone.down_ms <= 610);
+	radio_cwmsg_get(&v);
+	CHECK(!v.active && v.sent == v0.sent + 1 && v.last == CWMSG_SENT && v.last_ms >= 1760 && v.last_ms <= 1790);
+	CHECK(sm.view.state == RS_IDLE && !sm.view.cw_tx && !sm.cw_msg && sm.cw_phase == 0 && tone.hz == 0);
+	CHECK(hw.tx_off_calls == off0 + 1 && !hw.led[LED_RED] && hw.rx_hz == 146520000 && !ptt_stop_only);
+
+	// PTT cuts it: carrier off at once, and the press doesn't key the microphone. The next press does
+	cw_send("PARIS PARIS");
+	run(500);
+	CHECK(sm.view.cw_tx && tone.hz == 800);
+	tx0 = hw.tx_calls;
+	off0 = hw.tx_off_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_IDLE && !sm.view.cw_tx && tone.hz == 0 && hw.tx_off_calls == off0 + 1 &&
+	      hw.tx_calls == tx0);
+	CHECK(cw_last() == CWMSG_CUT && !ptt_stop_only);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state == RS_IDLE && hw.tx_off_calls == off0 + 1);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && !sm.view.cw_tx && hw.tx_calls == tx0 + 1 && !ptt_stop_only);
+	req(RREQ_PTT, 0);
+	run(50);
+
+	// RREQ_CW_STOP cuts it too; so does a channel change, which then happens
+	cw_send("PARIS");
+	run(300);
+	req(RREQ_CW_STOP, 0);
+	CHECK(sm.view.state == RS_IDLE && tone.hz == 0 && cw_last() == CWMSG_CUT && !ptt_stop_only);
+	cw_send("PARIS");
+	run(300);
+	req(RREQ_CH_STEP, 1);
+	CHECK(sm.view.state == RS_IDLE && tone.hz == 0 && cw_last() == CWMSG_CUT && sm.view.channel_number == 2);
+
+	// Refused before any carrier. Weather is receive only
+	tx0 = hw.tx_calls;
+	cw_send("E");
+	CHECK(cw_last() == CWMSG_NO_TX && hw.tx_calls == tx0 && sm.view.state == RS_IDLE);
+	req(RREQ_CH_STEP, -1);
+	// A reception in progress
+	rx_signal(10, true);
+	poll_for(50);
+	CHECK(sm.view.state == RS_RX);
+	cw_send("E");
+	CHECK(cw_last() == CWMSG_BUSY && hw.tx_calls == tx0);
+	rx_signal(120, true);
+	run(1000);
+	CHECK(sm.view.state == RS_IDLE);
+	// TX inhibit
+	radio_settings_t set = sm.set;
+	set.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &set, now);
+	cw_send("E");
+	CHECK(cw_last() == CWMSG_NO_TX && hw.tx_calls == tx0);
+	set.tx_inhibit = false;
+	// Longer than the time-out: "PARIS PARIS PARIS" at 20 wpm is 8.88 s with the lead and tail
+	set.tot_s = 5;
+	radio_sm_set_settings(&sm, &set, now);
+	CHECK(sm.view.tot_s == 5);
+	cw_send("PARIS PARIS PARIS");
+	CHECK(cw_last() == CWMSG_TOO_LONG && hw.tx_calls == tx0);
+	set.tot_s = 180;
+	radio_sm_set_settings(&sm, &set, now);
+	// Nothing to key
+	radio_cwmsg_get(&v0);
+	CHECK(!radio_cwmsg_put("### $$$"));
+	radio_cwmsg_get(&v);
+	CHECK(v.last == CWMSG_EMPTY && v.refused == v0.refused + 1 && !v.active);
+	// Not an FM channel: the DMR repeater channel, and the VFO in DMR
+	req(RREQ_ZONE_POS, 3);
+	run(100);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.channel_number == 4);
+	cw_send("E");
+	CHECK(cw_last() == CWMSG_NOT_FM && hw.tx_calls == tx0);
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	CHECK(sm.view.channel_number == 1);
+#if CONFIG_VFO_DMR
+	req(RREQ_VFO, 1);
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR);
+	cw_send("E");
+	CHECK(cw_last() == CWMSG_NOT_FM && hw.tx_calls == tx0);
+	req(RREQ_MODE, RADIO_MODE_FM);
+	req(RREQ_VFO, 0);
+	run(100);
+#endif
+
+	// The channel's bandwidth and TX subtone go out with it: Rptr wide, 25 kHz, CTCSS 100.0 Hz, split TX
+	req(RREQ_ZONE, 2);
+	run(100);
+	CHECK(sm.view.ch.tx_hz == 146340000);
+	// The tone plays through the board's audio path (hal_afsk_t.tone_start), which leaves the subtone alone: the
+	// HR_C7000's tone generator would garble it (a tone squelch receiver stayed shut on the air)
+	cw_send("E");
+	CHECK(hw.tx_hz == 146340000 && hw.tx_bw == RADIO_BW_25K && hw.tx_tone.type == TONE_CTCSS &&
+	      hw.tx_tone.value == 1000);
+	CHECK(tone_audio && sm.cw_audio && tone.hz == 800);
+	run(1000);
+	CHECK(cw_last() == CWMSG_SENT && sm.view.state == RS_IDLE && hw.rx_hz == 146940000);
+	CHECK(!tone_audio && !sm.cw_audio && tone.hz == 0);
+	// A board without the audio path keys the radio's tone generator, as the CW IDs do
+	fake_afsk.tone_start = NULL;
+	memset(&tone, 0, sizeof(tone));
+	cw_send("E");
+	CHECK(!tone_audio && !sm.cw_audio && tone.hz == 800);
+	run(1000);
+	CHECK(cw_last() == CWMSG_SENT && tone.changes == 2 && tone.hz == 0);
+	fake_afsk.tone_start = a_tone_start;
+
+	// Farnsworth spacing from the settings: "E E" at 20 wpm characters, 10 wpm overall: dot, a 1525 ms word gap, dot
+	settings_t *st = settings_begin();
+	st->cw_wpm = 20;
+	st->cw_eff_wpm = 10;
+	st->cw_tone_hz = 600;
+	settings_end(now);
+	memset(&tone, 0, sizeof(tone));
+	cw_send("E E");
+	CHECK(tone.hz == 600);
+	run(3000);
+	CHECK(tone.changes == 4 && tone.down_ms >= 110 && tone.down_ms <= 130);
+	CHECK(tone.last_up_ms - tone.first_down_ms >= 1635 && tone.last_up_ms - tone.first_down_ms <= 1655);
+	CHECK(cw_last() == CWMSG_SENT);
+	// The lead-in from the settings: 1.5 s of carrier before the first dot. Out of range reads the default
+	st = settings_begin();
+	st->cw_lead = 15;
+	settings_end(now);
+	memset(&tone, 0, sizeof(tone));
+	t0 = now;
+	cw_send("E");
+	run(2000);
+	CHECK(tone.first_down_ms >= t0 + 1500 && tone.first_down_ms <= t0 + 1510 && cw_last() == CWMSG_SENT);
+	CHECK(ui_svc_setting_get(UI_SET_CW_LEAD_MS) == 1500);
+	st = settings_begin();
+	st->cw_lead = 200;
+	settings_end(now);
+	memset(&tone, 0, sizeof(tone));
+	t0 = now;
+	cw_send("E");
+	run(1000);
+	CHECK(tone.first_down_ms >= t0 + 600 && tone.first_down_ms <= t0 + 610 && cw_last() == CWMSG_SENT);
+	CHECK(ui_svc_setting_get(UI_SET_CW_LEAD_MS) == 600);
+	CHECK(ui_svc_setting_set(UI_SET_CW_LEAD_MS, 2000) && ui_svc_setting_get(UI_SET_CW_LEAD_MS) == 2000);
+	CHECK(!ui_svc_setting_set(UI_SET_CW_LEAD_MS, 2100) && !ui_svc_setting_set(UI_SET_CW_LEAD_MS, 200) &&
+	      !ui_svc_setting_set(UI_SET_CW_LEAD_MS, 650));
+	st = settings_begin();
+	st->cw_lead = 0;
+	settings_end(now);
+	st = settings_begin();
+	st->cw_wpm = 0;
+	st->cw_eff_wpm = 0;
+	st->cw_tone_hz = 0;
+	settings_end(now);
+
+	// Through the UI's services (ui_svc_radio.c, ui_svc_storage.c): the settings read the defaults when stored 0,
+	// refuse what is out of range, and {CALL} comes from the radio name only when it is a callsign
+	CHECK(ui_svc_setting_get(UI_SET_CW_WPM) == 20 && ui_svc_setting_get(UI_SET_CW_EFF_WPM) == 0 &&
+	      ui_svc_setting_get(UI_SET_CW_TONE_HZ) == 800);
+	CHECK(ui_svc_setting_set(UI_SET_CW_WPM, 25) && ui_svc_setting_get(UI_SET_CW_WPM) == 25);
+	CHECK(!ui_svc_setting_set(UI_SET_CW_WPM, 4) && !ui_svc_setting_set(UI_SET_CW_WPM, 41));
+	CHECK(ui_svc_setting_set(UI_SET_CW_EFF_WPM, 10) && ui_svc_setting_get(UI_SET_CW_EFF_WPM) == 10);
+	CHECK(ui_svc_setting_set(UI_SET_CW_EFF_WPM, 0) && !ui_svc_setting_set(UI_SET_CW_EFF_WPM, 3));
+	CHECK(ui_svc_setting_set(UI_SET_CW_TONE_HZ, 700) && ui_svc_setting_get(UI_SET_CW_TONE_HZ) == 700);
+	CHECK(!ui_svc_setting_set(UI_SET_CW_TONE_HZ, 200));
+	char out[48];
+	strcpy(fake_radio_name, "Josh");			// a name, not a callsign
+	CHECK(ui_svc_cw_expand("DE {CALL}", out, sizeof out) == 0);
+	strcpy(fake_radio_name, "kn0ble-7 Josh");		// the callsign, before an SSID
+	CHECK(ui_svc_cw_expand("CQ DE {CALL} {CALL} K", out, sizeof out) == 21 && strcmp(out, "CQ DE KN0BLE KN0BLE K") == 0);
+	CHECK(ui_svc_cw_expand("QRZ?", out, sizeof out) == 4);	// no {CALL}: no callsign needed
+	ui_cw_t c;
+	CHECK(ui_svc_cw_send("de kn0ble"));
+	ui_svc_cw_get(&c);
+	CHECK(c.active && sm.view.cw_tx);
+	ui_svc_cw_stop();
+	ui_svc_cw_get(&c);
+	CHECK(!c.active && c.last == UI_CW_CUT && !sm.view.cw_tx);
+	fake_radio_name[0] = '\0';
+	st = settings_begin();
+	st->cw_wpm = 0;
+	st->cw_eff_wpm = 0;
+	st->cw_tone_hz = 0;
+	settings_end(now);
+}
+
+// ---- A straight key on a side key (morse.md 8): the first press keys the FM channel as a CW message does, the side
+// key's edges go on the air a lead-in later with their own timing, the carrier hangs after the last release ----
+
+static void cw_key_edge(bool down, uint32_t at)
+{
+	radio_req_t r = { RREQ_CW_KEY, down, at };
+	radio_sm_request(&sm, &r, now);
+}
+
+static void test_cw_straight_key(void)
+{
+	setup_codeplug();
+	start();
+	run(50);
+	// Live by default: the tone follows the key at once, the carrier hangs after it
+	memset(&tone, 0, sizeof(tone));
+	uint32_t tl = now;
+	cw_key_edge(true, now);
+	run(10);					// on air at the radio's next tick
+	CHECK(sm.view.state == RS_TX && sm.cw_hand && tone.changes == 1 && tone.first_down_ms <= tl + 10);
+	run(50);
+	cw_key_edge(false, now);
+	run(10);
+	CHECK(tone.changes == 2 && tone.down_ms >= 55 && tone.down_ms <= 65);
+	run(1100);
+	CHECK(sm.view.state == RS_IDLE && !sm.cw_hand);
+	// The rest of these tests with Settings > CW > Key delay at 600 ms: each edge on air that much later
+	settings_t *sd = settings_begin();
+	sd->cw_key_delay = 6;
+	settings_end(now);
+	radio_cwmsg_view_t v0, v;
+	radio_cwmsg_get(&v0);
+	memset(&tone, 0, sizeof(tone));
+	int tx0 = hw.tx_calls, off0 = hw.tx_off_calls;
+
+	// A dot (60 ms) and a dash (180 ms) on Simplex. The carrier comes up at the press, the tone 600 ms later (the
+	// lead-in), and the user's screen wakes: the user keyed it
+	uint32_t t0 = now;
+	cw_key_edge(true, now);
+	CHECK(sm.view.state == RS_TX && sm.view.cw_tx && !sm.view.tx_auto && sm.cw_hand && ptt_stop_only);
+	CHECK(hw.tx_calls == tx0 + 1 && hw.tx_hz == 146520000 && tone.hz == 800 && tone.changes == 0);
+	run(60);
+	cw_key_edge(false, now);
+	run(120);
+	cw_key_edge(true, now);
+	run(180);
+	cw_key_edge(false, now);
+	run(500);
+	CHECK(tone.changes == 3);			// the dot played, the dash down
+	run(300);
+	CHECK(tone.changes == 4 && tone.first_down_ms >= t0 + 600 && tone.first_down_ms <= t0 + 610);
+	CHECK(tone.down_ms >= 235 && tone.down_ms <= 245);	// 60 + 180: the operator's timing kept
+	CHECK(tone.last_up_ms - tone.first_down_ms >= 355 && tone.last_up_ms - tone.first_down_ms <= 365);
+	// The carrier hangs a second past the last release on the air, then the channel again. No message outcome
+	run(700);
+	CHECK(sm.view.state == RS_TX && hw.tx_off_calls == off0);
+	run(300);
+	CHECK(sm.view.state == RS_IDLE && !sm.view.cw_tx && !sm.cw_hand && !sm.cw_msg && sm.cw_phase == 0);
+	CHECK(hw.tx_off_calls == off0 + 1 && hw.rx_hz == 146520000 && !ptt_stop_only && tone.hz == 0);
+	radio_cwmsg_get(&v);
+	CHECK(v.sent == v0.sent && v.last == v0.last);
+
+	// The edges keep the time they happened, not when the radio task took them: a late request plays on time
+	memset(&tone, 0, sizeof(tone));
+	t0 = now;
+	cw_key_edge(true, now);
+	run(100);
+	run(40);
+	cw_key_edge(false, now - 40);			// released at 100 ms, taken at 140
+	run(1000);
+	CHECK(tone.changes == 2 && tone.down_ms >= 95 && tone.down_ms <= 105);
+	run(1000);
+	CHECK(sm.view.state == RS_IDLE);
+
+	// A press during the hang keeps the carrier: one transmission
+	tx0 = hw.tx_calls;
+	cw_key_edge(true, now);
+	run(50);
+	cw_key_edge(false, now);
+	run(1200);					// 600 lead + 50 + 550 into the hang
+	cw_key_edge(true, now);
+	run(50);
+	cw_key_edge(false, now);
+	run(1500);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == tx0 + 1);
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && hw.tx_calls == tx0 + 1);
+
+	// The hang from the settings: 500 ms
+	settings_t *st = settings_begin();
+	st->cw_hang = 5;
+	settings_end(now);
+	cw_key_edge(true, now);
+	run(50);
+	cw_key_edge(false, now);
+	run(600 + 480);					// the release on the air 600 ms later, then 500 ms of hang
+	CHECK(sm.view.state == RS_TX);
+	run(40);
+	CHECK(sm.view.state == RS_IDLE);
+	st = settings_begin();
+	st->cw_hang = 0;
+	settings_end(now);
+
+	// PTT cuts it at once and keys nothing; so does a channel change
+	off0 = hw.tx_off_calls;
+	cw_key_edge(true, now);
+	run(300);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_IDLE && tone.hz == 0 && hw.tx_off_calls == off0 + 1 && !sm.cw_hand);
+	req(RREQ_PTT, 0);
+	cw_key_edge(false, now);			// the release after the cut: nothing
+	CHECK(sm.view.state == RS_IDLE);
+	cw_key_edge(true, now);
+	run(100);
+	req(RREQ_CH_STEP, 1);
+	CHECK(sm.view.state == RS_IDLE && !sm.cw_hand && sm.view.channel_number == 2);
+	cw_key_edge(false, now);
+	req(RREQ_CH_STEP, -1);
+	run(100);
+
+	// A CW message can't start over it, and the key does nothing while a message is keyed
+	cw_key_edge(true, now);
+	cw_send("E");
+	CHECK(cw_last() == CWMSG_BUSY && sm.cw_hand);
+	cw_key_edge(false, now);
+	run(2000);
+	CHECK(sm.view.state == RS_IDLE);
+	cw_send("PARIS");
+	run(100);
+	cw_key_edge(true, now);
+	CHECK(!sm.cw_hand && sm.cw_msg);
+	cw_key_edge(false, now);
+	run(5000);
+	CHECK(cw_last() == CWMSG_SENT && sm.view.state == RS_IDLE);
+
+	// Refused on a channel that may not transmit or isn't FM: no carrier
+	tx0 = hw.tx_calls;
+	req(RREQ_ZONE_POS, 3);
+	run(100);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR);
+	cw_key_edge(true, now);
+	CHECK(hw.tx_calls == tx0 && !sm.cw_hand && sm.view.state != RS_TX);
+	cw_key_edge(false, now);
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	radio_settings_t set = sm.set;
+	set.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &set, now);
+	cw_key_edge(true, now);
+	CHECK(hw.tx_calls == tx0 && !sm.cw_hand);
+	cw_key_edge(false, now);
+	set.tx_inhibit = false;
+
+	// Held down: the time-out ends it, as it ends PTT
+	set.tot_s = 2;
+	radio_sm_set_settings(&sm, &set, now);
+	cw_key_edge(true, now);
+	run(1900);
+	CHECK(sm.view.state == RS_TX && sm.cw_hand);
+	run(200);
+	CHECK(sm.view.state == RS_IDLE && !sm.cw_hand && tone.hz == 0);
+	cw_key_edge(false, now);
+	CHECK(sm.view.state == RS_IDLE);
+	set.tot_s = 180;
+	radio_sm_set_settings(&sm, &set, now);
+	sd = settings_begin();
+	sd->cw_key_delay = 0;
+	settings_end(now);
+}
+
+#if CONFIG_CW_PADDLES
+// ---- The bug (morse.md 10): the dit paddle's dits at the keyer's speed, the dah by hand, on the air a lead-in late as
+// the straight key's keying ----
+
+static void paddle(bool dah, bool down, uint32_t at)
+{
+	radio_req_t r = { RREQ_CW_PADDLE, (down ? 1 : 0) | (dah ? 2 : 0), at };
+	radio_sm_request(&sm, &r, now);
+}
+
+static void test_cw_paddles(void)
+{
+	setup_codeplug();
+	start();
+	run(50);
+	settings_t *sd = settings_begin();
+	sd->cw_key_delay = 6;	// 600 ms on air after the paddles (live, the dits start at the press, 50 ms behind: the
+	sd->cw_paddle = 3;	// keyer runs that far behind now). The bug: the dah as long as it is held
+	settings_end(now);
+	memset(&tone, 0, sizeof(tone));
+	int tx0 = hw.tx_calls, off0 = hw.tx_off_calls;
+
+	// 20 wpm (60 ms dots): the dit paddle held 250 ms makes three dits; then a 200 ms dah
+	uint32_t t0 = now;
+	paddle(false, true, now);
+	CHECK(sm.view.state == RS_TX && sm.cw_paddles && sm.cw_hand && hw.tx_calls == tx0 + 1 && tone.changes == 0);
+	run(250);
+	paddle(false, false, now);
+	run(250);
+	paddle(true, true, now);
+	run(200);
+	paddle(true, false, now);
+	run(1000);
+	CHECK(tone.changes == 8 && tone.first_down_ms >= t0 + 600 && tone.first_down_ms <= t0 + 610);
+	CHECK(tone.down_ms >= 375 && tone.down_ms <= 385);	// 3 x 60 + 200
+	CHECK(tone.last_up_ms - tone.first_down_ms >= 695 && tone.last_up_ms - tone.first_down_ms <= 705);
+	// The hang, then the channel again
+	run(1000);
+	CHECK(sm.view.state == RS_IDLE && !sm.cw_paddles && !sm.cw_hand && hw.tx_off_calls == off0 + 1 && tone.hz == 0);
+
+	// A held dit paddle keeps the carrier past the hang; PTT cuts it
+	paddle(false, true, now);
+	run(3000);
+	CHECK(sm.view.state == RS_TX && sm.cw_paddles);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_IDLE && !sm.cw_paddles && tone.hz == 0);
+	req(RREQ_PTT, 0);
+	paddle(false, false, now);
+	run(100);
+	CHECK(sm.view.state == RS_IDLE);
+
+	// The straight key does nothing while the bug keys, and the paddles nothing while a message does
+	paddle(true, true, now);
+	cw_key_edge(true, now);
+	CHECK(sm.cw_paddles && !sm.view.monitor);
+	cw_key_edge(false, now);
+	paddle(true, false, now);
+	run(3000);
+	CHECK(sm.view.state == RS_IDLE);
+	cw_send("E");
+	run(100);
+	paddle(false, true, now);
+	CHECK(!sm.cw_paddles && sm.cw_msg);
+	paddle(false, false, now);
+	run(3000);
+	CHECK(sm.view.state == RS_IDLE);
+
+	// Refused on a DMR channel
+	tx0 = hw.tx_calls;
+	req(RREQ_ZONE_POS, 3);
+	run(100);
+	paddle(false, true, now);
+	CHECK(hw.tx_calls == tx0 && !sm.cw_paddles);
+	paddle(false, false, now);
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	// Live (no delay): the first dit is on air CW_KEYER_SLACK_MS (20) after the press, on the next tick, as the keyer
+	// runs behind now
+	sd = settings_begin();
+	sd->cw_key_delay = 0;
+	settings_end(now);
+	memset(&tone, 0, sizeof(tone));
+	uint32_t tb = now;
+	paddle(false, true, now);
+	run(30);
+	paddle(false, false, now);
+	run(200);
+	CHECK(tone.changes == 2 && tone.first_down_ms >= tb + 20 && tone.first_down_ms <= tb + 35);
+	CHECK(tone.down_ms >= 55 && tone.down_ms <= 65);
+	run(1500);
+	CHECK(sm.view.state == RS_IDLE);
+	// Iambic B, the default: the dah paddle held 200 ms makes one 180 ms dah, not a 200 ms one
+	sd = settings_begin();
+	sd->cw_paddle = 0;
+	settings_end(now);
+	memset(&tone, 0, sizeof(tone));
+	paddle(true, true, now);
+	run(200);
+	paddle(true, false, now);
+	run(400);
+	CHECK(tone.changes == 2 && tone.down_ms >= 175 && tone.down_ms <= 185);
+	run(1500);
+	CHECK(sm.view.state == RS_IDLE);
+	// Swap paddles: the dah paddle (Back) makes dits
+	sd = settings_begin();
+	sd->cw_flags = SETTINGS_CW_PADDLE_SWAP;
+	settings_end(now);
+	memset(&tone, 0, sizeof(tone));
+	paddle(true, true, now);
+	run(30);
+	paddle(true, false, now);
+	run(300);
+	CHECK(tone.changes == 2 && tone.down_ms >= 55 && tone.down_ms <= 65 && sm.paddle_swap);
+	run(1500);
+	CHECK(sm.view.state == RS_IDLE);
+	sd = settings_begin();
+	sd->cw_flags = 0;
+	settings_end(now);
+}
+#endif
+#endif
+
+#if CONFIG_CW_PADDLES
+// ---- Timed keying and the sidetone (morse.md 5.2, 8.2): on a board whose tone keys at a time, each hand-keyed edge
+// goes over with its own time and a fixed latency, so an element keeps its length however the ticks fall; the
+// sidetone comes on with the tone unless Settings > CW > Sidetone is off ----
+
+static struct {
+	int n;
+	bool down[32];
+	uint32_t at[32], lat[32];
+	int side_on, side_off;
+} timed;
+static bool a_tone_key_at(bool down, uint32_t ms, uint32_t now_ms, uint32_t lat_ms)
+{
+	(void)now_ms;
+	if (timed.n < 32) {
+		timed.down[timed.n] = down;
+		timed.at[timed.n] = ms;
+		timed.lat[timed.n] = lat_ms;
+		timed.n++;
+	}
+	return true;
+}
+static void a_tone_side(bool on) { if (on) timed.side_on++; else timed.side_off++; }
+
+static void test_cw_timed(void)
+{
+	setup_codeplug();
+	start();
+	run(50);
+	fake_afsk.tone_key_at = a_tone_key_at;
+	fake_afsk.tone_side = a_tone_side;
+	CHECK(radio_cw_sidetone_capable());
+	settings_t *sd = settings_begin();
+	sd->cw_key_delay = 0;
+	sd->cw_paddle = 0;	// iambic B
+	sd->cw_wpm = 18;	// 66 ms dots: off the 10 ms tick
+	sd->cw_flags = 0;
+	settings_end(now);
+	memset(&timed, 0, sizeof(timed));
+
+	// The straight key: each edge at its own time (3 ms off the tick), CW_HAND_LAT_MS (18) later; the sidetone on
+	uint32_t t0 = now + 3;
+	cw_key_edge(true, t0);
+	run(10);
+	cw_key_edge(false, t0 + 47);
+	run(60);
+	CHECK(timed.n == 2 && timed.down[0] && !timed.down[1]);
+	CHECK(timed.at[0] == t0 && timed.at[1] == t0 + 47 && timed.lat[0] == 18 && timed.lat[1] == 18);
+	CHECK(timed.side_on == 1);
+	run(2000);
+	CHECK(sm.view.state == RS_IDLE);
+
+	// The paddles: the dit paddle held for two dits, the keyer's edges 66 ms apart exactly, at the slack's latency too
+	memset(&timed, 0, sizeof(timed));
+	uint32_t t1 = now + 7;
+	paddle(false, true, t1);
+	run(150);
+	paddle(false, false, t1 + 150);	// held at the end of the first dit's space (132 ms): a second dit
+	run(400);
+	CHECK(timed.n == 4);
+	CHECK(timed.at[0] == t1 && timed.at[1] == t1 + 66 && timed.at[2] == t1 + 132 && timed.at[3] == t1 + 198);
+	CHECK(timed.lat[0] == 38);
+	CHECK(sm.view.cw_key_late == 0 && sm.view.cw_key_drop == 0);
+	run(2000);
+	CHECK(sm.view.state == RS_IDLE);
+
+	// Sidetone off: none
+	sd = settings_begin();
+	sd->cw_flags = SETTINGS_CW_SIDETONE_OFF;
+	settings_end(now);
+	memset(&timed, 0, sizeof(timed));
+	cw_key_edge(true, now);
+	run(30);
+	cw_key_edge(false, now);
+	run(2000);
+	CHECK(timed.n == 2 && timed.side_on == 0);
+
+	// A paddle edge older than the slack counts as late
+	sd = settings_begin();
+	sd->cw_flags = 0;
+	sd->cw_wpm = 0;
+	settings_end(now);
+	paddle(false, true, now);
+	run(100);
+	paddle(false, false, now - 60);
+	run(2000);
+	CHECK(sm.view.cw_key_late == 1);
+#if CONFIG_CW_DECODE
+	// Key by hand decodes as well (morse.md 10.5): with the decoder wanted, the straight key's dit and dah come back
+	// as "> A " in its text, a line of the operator's own
+	sd = settings_begin();
+	sd->cw_wpm = 20;
+	settings_end(now);
+	radio_cwdec_want(true);
+	run(30);
+	cw_key_edge(true, now);
+	run(60);
+	cw_key_edge(false, now);
+	run(60);
+	cw_key_edge(true, now);
+	run(180);
+	cw_key_edge(false, now);
+	run(2000);
+	radio_cwdec_view_t dv;
+	char dt[64];
+	radio_cwdec_get(&dv, dt, sizeof dt);
+	CHECK(strcmp(dt, "> A ") == 0);	// and the word space once the gap reached five dots
+	CHECK(!radio_cwdec_running());
+	radio_cwdec_want(false);
+	run(30);
+#endif
+	fake_afsk.tone_key_at = NULL;
+	fake_afsk.tone_side = NULL;
+	CHECK(!radio_cw_sidetone_capable());
+}
+#endif
+
 // The UI's on-the-fly DMR changes (temporary timeslot, color code and mode), hear all latched, the one-shot talk
 // target of a focused row and the reply window setting (docs/spec/ui.md 4)
 static void test_ui_requests(void)
@@ -4190,6 +4838,18 @@ void radio_req_volume_override(int8_t step) { req(RREQ_VOLUME_OVERRIDE, step); }
 void radio_req_volume_hold(bool hold) { req(RREQ_VOLUME_HOLD, hold); }
 void radio_req_clear_temporary(void) { req(RREQ_CLEAR_TEMP, 0); }
 void radio_req_retune(void) { req(RREQ_RETUNE, 0); }
+#if CONFIG_CW_SEND
+// As radio_task.c does it: the text to the handover, the request to the state machine
+bool radio_req_cw_send(const char *text)
+{
+	if (!radio_cwmsg_put(text)) {
+		return false;
+	}
+	req(RREQ_CW_SEND, 0);
+	return true;
+}
+void radio_req_cw_stop(void) { req(RREQ_CW_STOP, 0); }
+#endif
 #if CONFIG_NXDN
 // As radio_task.c does it: the settings to the module, the request to the state machine
 void radio_req_nxdn_settings(const radio_nxdn_settings_t *s)
@@ -4277,6 +4937,8 @@ static bool ptt_blocked;
 void input_set_ptt_block(bool b) { ptt_blocked = b; }
 static bool dtmf_blocked;
 void input_set_dtmf_block(bool b) { dtmf_blocked = b; }
+static bool paddles_on;
+void input_set_paddles(bool on) { paddles_on = on; }
 static keymap_entry_t got_keymap[4];
 static int keymap_sets;
 void input_set_keymap(const keymap_entry_t *map) { memcpy(got_keymap, map, sizeof(got_keymap)); keymap_sets++; }
@@ -6519,7 +7181,7 @@ static void test_factory_reset(void)
 	CHECK(settings_flush());
 	n_ev = 0;
 	CHECK(ui_svc_factory_reset());
-	sim_flash_cut_after(452);	// the settings records (page 1: 192 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
+	sim_flash_cut_after(456);	// the settings records (page 1: 196 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
 	storage_job_poll();
 	sim_flash_power_on();
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
@@ -12089,6 +12751,14 @@ int main(void)
 	test_hotspot();
 	test_hotspot_session();
 	test_hotspot_cwid();
+#if CONFIG_CW_SEND
+	test_cw_message();
+	test_cw_straight_key();
+#if CONFIG_CW_PADDLES
+	test_cw_paddles();
+	test_cw_timed();
+#endif
+#endif
 #if CONFIG_SFR
 	test_sfr_roles();
 #if CONFIG_VFO_DMR
