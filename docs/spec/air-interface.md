@@ -194,7 +194,7 @@ nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
 | Filter | 7 taps a symbol apart, on the soft values: the symbols before from its own memory, those after from the line |
 | Adaptation | Decision-directed normalized LMS towards the level decided, step 2^-6, only within the sync spacing of the last sync |
 | Limits | Center tap held within 0.7-1.2. A side tap past 0.5 resets all taps to a pass-through |
-| Reset | Each new lock starts from a pass-through |
+| Reset | Each new lock starts from a pass-through, and so does a notch just set: what the taps learned under a strong tone is wrong without it |
 
 **`AIR_RX_TONE`: CTCSS notch**
 
@@ -202,10 +202,11 @@ nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
 |---|---|
 | Input | Each symbol's slicing error, before the equalizer, counted only where its neighborhood (the symbol and the two decided around it) differs from the same place a frame (the sync spacing) earlier. The errors' slow mean comes off first; coasting gives zeros |
 | Search | A second-order CIC keeping one sample in four, then a Goertzel filter per standard CTCSS tone (`tones_ctcss`, 67.0-254.1 Hz) over blocks of six frames: 1.7 Hz bins, neighbors 2.9 Hz apart. 50 updates every 4 symbols. The CIC's droop is weighed into each tone's gain |
-| Pick | Power 10 times the mean of the others (neighbors left out) in two blocks; a block where none passes leaves the count. The first pick may take one block at 30 times, if also 4 times each neighbor. Never switches to a neighbor of the tone notched. A block votes only if its tone's amplitude in the slicing error is at least 2 soft units (a level is 32): on a clean signal the error is so small that a line costing no symbol can still stand 10 times over the rest |
-| Notch | On the input samples: zeros at the tone's exact frequency, poles inside at Q 20, unity gain at DC. Run as differences from a double zero and pole at DC, 20 bits each: 49 dB off a 69.3 Hz tone |
+| Pick | Power 10 times the mean of the others (neighbors left out) in two blocks; a block where none passes leaves the count. The first pick may take one block at 30 times, if also 4 times every other tone. A tone at half the winner's frequency with a sixteenth of its power or more is taken instead, and its harmonic counts neither in the mean nor among the other tones (a 100 Hz tone shows its second harmonic as strong as itself). A pick is confirmed, and stays until the reset, once a block's mean square error is at most 0.7 of the block's that picked it; until then only another tone, not a neighbor, replaces it, and only a stronger one if the error fell at all by 3 % (the half of the picked tone's frequency is held to no such rule). A block votes only if its tone's amplitude in the slicing error is at least 2 soft units (a level is 32): on a clean signal the error is so small that a line costing no symbol can still stand 10 times over the rest |
+| Notch | On the input samples: zeros at the tone's exact frequency, poles inside at Q 20, unity gain at DC. Run as differences from a double zero and pole at DC, 20 bits each: 49 dB off a 69.3 Hz tone. The output may reach twice the samples' range inside the loop and is clipped after it, so peaks near full scale don't put the tone back |
+| Sync | A sync is taken up to a fit error of 160 (256 x the mean square distance from the fitted line, in levels) where the profile asks for the notch, 92 otherwise: a tone is part of that distance until it is taken out |
 | Reset | The search and the notch start over when the session opens and after 2 s with no sync (the signal gone: a repeater's tone goes with its carrier); locks and resets keep them |
-| Limits | On a radio's recordings without a tone, no block passed 9. What a notch leaves of a tone sent through a receiver is more than of the same tone added after it |
+| Limits | On a radio's recordings without a tone, no block passed 9. What a notch leaves of a tone sent through a receiver is more than of the same tone added after it. At 800 Hz tone deviation, 100 Hz can be found seconds late, the call in pieces until then; at 300 Hz, 189.9 and 206.5 Hz can move to 199.5 Hz |
 
 **`AIR_RX_DCS`: DCS remover**
 
@@ -213,7 +214,7 @@ nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
 |---|---|
 | Average | The input samples averaged by their place in the 23-bit word (184 bins, 8 a bit; each bin x += (in - x) / 16 a visit). The word repeats every 171 ms; the 4FSK doesn't |
 | Read | Once a word, after four: the bins' mean off, each bit summed at the best of 8 offsets, the 23 bits tested as a cyclic Golay(23,12) codeword (either generator, any rotation, not all zeros or ones) |
-| Lock | A codeword locks, only while the receiver is locked to a signal (on noise alone a few words' average can pass for a codeword); three words that are not unlock. Forgotten with the tone after 2 s with no sync |
+| Lock | A standard code's codeword locks, only while the receiver is locked to a signal (on noise alone a few words' average can pass for a codeword); three words that are not unlock. The code is reported once it has been read twice; until then one word that isn't it ends the lock. Forgotten with the tone after 2 s with no sync |
 | Removal | While locked, the word read times one bit's shape (at each of the 8 places in a bit, the mean of the 23 bits' bins, each with its bit's sign), interpolated between bins, off each sample before the CTCSS notch |
 | Code | Read as a standard code (`tones_dcs`) from any rotation; an inverted code reads as its pair (023 inverted is 047) |
 
@@ -226,7 +227,7 @@ nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
 | 127.3 Hz tone, 0.4 of a level, noise (notch) | 0.62 % | 0.27 % |
 | DCS 023, half a level, noise (DCS remover) | 18.7 % | 7.0 % |
 
-Every standard tone is found as itself at 0.2 and at 0.4 of a level. A tone at 0.02 of a level on a clean signal is not picked. With only a CTCSS tone, no DCS code locks; with only a DCS code and no signal under it, none either.
+Every standard tone is found as itself at 0.2 and at 0.4 of a level. A tone at 0.02 of a level on a clean signal is not picked. With only a CTCSS tone, no DCS code is reported; with only a DCS code and no signal under it, none either.
 
 ## 7. The session
 

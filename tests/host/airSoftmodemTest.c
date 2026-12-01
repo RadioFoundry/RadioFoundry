@@ -925,6 +925,80 @@ static void testAdapt(void)
 		CHECK(v.dcs_code == 0 && v.dcs_locks == 0, "no DCS, a tone: none locked (%03o, %u)", v.dcs_code, v.dcs_locks);
 	}
 
+	// A tap whose peaks come near full scale (an HR_C6000's FM copy: outer levels near 20,000 counts, clipped now and
+	// then, its scale unknown): the notch's clip is outside its loop, so a tone taken out stays out
+	{
+		air_softmodem_t m;
+		uint32_t nerr = 0, ncmp = 1;
+		double rms;
+
+		sample_tap(8000, 17, 3600, 7600, 2500, 300);
+		add_tone(146.2, 4900);
+		air_softmodem_lend(&adapt_mem);
+		air_softmodem_rx_open(&m, &tone, 8000, 0, on_chunk, NULL);
+		out_reset();
+		feed(&m, 8000, 0, tap_n, 256);
+		air_softmodem_lend(NULL);
+		air_softmodem_adapt_get(&v);
+		CHECK(compare(&tone, 200, 480, &nerr, &ncmp, &rms) && ncmp, "full scale: no signal to compare");
+		printf("  146.2 Hz tone near full scale: symbol errors %.2f %% (found %u.%u Hz)\n",
+		       100.0 * nerr / ncmp, v.tone_dhz / 10, v.tone_dhz % 10);
+		CHECK(v.tone_dhz == 1462 && (double)nerr / ncmp < 0.02, "full scale: %u, %u of %u symbols", v.tone_dhz, nerr, ncmp);
+	}
+	// A pick that took the error down stays: the line C4FM itself leaves near 200 Hz stands far over the rest once the
+	// tone is out, and took the notch off it, the tone coming back every other second
+	sample_tap(8000, 17, 3600, 2000, 300, 150);
+	add_tone(210.7, 0.4 * 1800);
+	add_tone(199.5, 0.1 * 1800);
+	run_adapt(&tone, true, &ns1);
+	air_softmodem_adapt_get(&v);
+	CHECK(v.tone_dhz == 2107 && v.tone_picks == 1, "the pick stays: %u after %u picks", v.tone_dhz, v.tone_picks);
+	// A 100 Hz tone and its second harmonic, as strong in the error: the tone is 100 Hz
+	sample_tap(8000, 17, 3600, 2000, 300, 150);
+	add_tone(100.0, 0.3 * 1800);
+	add_tone(200.0, 0.4 * 1800);
+	run_adapt(&tone, true, &ns1);
+	air_softmodem_adapt_get(&v);
+	CHECK(v.tone_dhz == 1000 && v.tone_picks == 1, "the harmonic's half: %u after %u picks", v.tone_dhz, v.tone_picks);
+	// The same with the tone at a tenth of its harmonic's power, where it's still the tone
+	sample_tap(8000, 17, 3600, 2000, 300, 150);
+	add_tone(100.0, 0.13 * 1800);
+	add_tone(200.0, 0.4 * 1800);
+	run_adapt(&tone, true, &ns1);
+	air_softmodem_adapt_get(&v);
+	CHECK(v.tone_dhz == 1000, "a weak half of a harmonic: %u", v.tone_dhz);
+	// A tone by more than a level makes the equalizer learn from wrong decisions until it is picked: the taps start
+	// over with the notch, or the symbols stay wrong without the tone (30 % of them)
+	sample_tap(8000, 17, 3600, 2000, 300, 200);
+	add_tone(100.0, 1.1 * 1800);
+	e1 = run_adapt(&both, true, &ns1);
+	air_softmodem_adapt_get(&v);
+	printf("  100 Hz tone, 1.1 of a level, equalizer: symbol errors %.2f %%\n", 100 * e1);
+	CHECK(v.tone_dhz == 1000 && e1 < 0.2, "equalizer under a strong tone: %u, %.4f", v.tone_dhz, e1);
+	// A strong high tone is part of a sync's distance from its line: the profile that asks for the notch still takes
+	// the syncs that come before the tone is picked
+	sample_tap(8000, 17, 3600, 2000, 300, 150);
+	add_tone(250.3, 0.75 * 1800);
+	run_adapt(&plain, true, &ns0);
+	run_adapt(&tone, true, &ns1);
+	printf("  250.3 Hz tone, 0.75 of a level: %u syncs without the notch, %u with it\n", ns0, ns1);
+	CHECK(ns1 >= 22 && ns1 > ns0, "syncs under a tone: %u, %u without the notch", ns1, ns0);
+	// No DCS under the signal: one word in 1000 off noise is a codeword, and none of them is reported
+	{
+		air_profile_t dcs = c4fm_like(AIR_RX_DCS);
+		unsigned locks = 0;
+
+		for (unsigned i = 0; i < 60; i++) {
+			air_stream(&dcs, 0, 11000, 200, 480);
+			modulate(&dcs, 0);
+			sample_tap(8000, 17 + i, 3600, 2000, 300, 200);
+			run_adapt(&dcs, true, &ns1);
+			air_softmodem_adapt_get(&v);
+			locks += v.dcs_locks;
+		}
+		CHECK(locks == 0, "no DCS, 60 calls: %u locks", locks);
+	}
+
 	// No tone: none picked, however long (and the same data again and again, as silence repeats, picks none)
 	sample_tap(8000, 17, 3600, 2000, 300, 300);
 	e1 = run_adapt(&both, true, &ns1);

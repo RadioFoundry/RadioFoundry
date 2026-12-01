@@ -57,6 +57,9 @@ typedef struct {
 	uint16_t gain[AIR_ADAPT_TONES];		// the CIC's power gain at the tone, x 4096
 	uint8_t cand;				// the last block's winner, waiting for a second block (0xFF none)
 	uint8_t sel;				// the tone notched (0xFF none)
+	bool sel_ok;				// the notch took the error down: the pick stays
+	int64_t sel_p;				// its power in the block that picked it
+	uint32_t e2, e2_n, e2_pick;		// the error's squares and their count this block; their mean at the pick
 	// The notch on the input samples: its gain x 2^14; 2 - 2 cos w, 2 + a1 and 1 - a2 x 2^20 (each a small
 	// difference from the double zero and double pole at DC, so they keep their precision at the low tones); its state
 	int32_t ng, ndc, nda, ne;
@@ -69,6 +72,8 @@ typedef struct {
 	int16_t dcs_shape[8];			// the waveform off a 1 bit, by the place in the bit (a 0 bit's is minus it)
 	uint8_t dcs_off;
 	uint8_t dcs_words, dcs_bad;
+	uint8_t dcs_seen;			// words of the lock that read dcs_cand
+	uint16_t dcs_cand;
 	bool dcs_lock;
 } air_softmodem_adapt_t;
 
