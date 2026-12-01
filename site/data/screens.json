@@ -76,6 +76,12 @@
     "M17"
    ]
   },
+  "m17_home_name": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
   "m17_tx_denied": {
    "group": "home",
    "needs": [
@@ -83,6 +89,12 @@
    ]
   },
   "m17_rx": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_rx_name": {
    "group": "home",
    "needs": [
     "M17"
