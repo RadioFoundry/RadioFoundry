@@ -9354,7 +9354,9 @@ static void m17_talk_other_kept(void)
 // A destination chosen: Quick queues it, the editor and the message take it
 static void pk_choose(uint64_t dst, bool channel_default)
 {
+#if CONFIG_CHANNEL_EDIT || CONFIG_M17_PACKET
 	char tmp[RADIO_M17_CALL_LEN];
+#endif
 	if (pk_mode == M17_PICK_QUICK) {
 		if (!m17_talk_queue(channel_default ? 0 : dst))
 			return;
