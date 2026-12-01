@@ -46,7 +46,8 @@
 #define GAIN_MAX	(1u << 20)		// 16 line units per summed count
 // The gate (filtered, below): the steps of four levels or more between a pattern's neighboring symbols, as bits.
 // A fit with two of them missing (a step the wrong way, or none) is over Q_MAX whatever the rest does: the two cost
-// 10.7 levels squared at least, 256 x 10.7 / 24 symbols = 113. So a pattern is fitted only with one missing at most
+// 10.7 levels squared at least, 256 x 10.7 / 24 symbols = 113. So a pattern is fitted only with one missing at most.
+// Under Q_MAX_TONE such a fit could pass: there the gate is the stricter of the two
 // (of the 16 newest steps: what the state has room for; random samples pass a pattern with 8 large steps one time
 // in 28, one with 11 one time in 170)
 
@@ -290,11 +291,18 @@ static uint32_t turn_of(uint32_t dhz, uint32_t rate, uint32_t times)
 void air_softmodem_lend(air_softmodem_adapt_t *a)
 {
 	lent = a;
+	if (!a)
+		adapt_view.opts = 0;	// the session closed: nothing runs
 }
 
 void air_softmodem_adapt_get(air_softmodem_adapt_view_t *out)
 {
 	*out = adapt_view;
+	// What an option found last isn't in use while the option doesn't run
+	if (!(out->opts & AIR_RX_TONE))
+		out->tone_dhz = 0;
+	if (!(out->opts & AIR_RX_DCS))
+		out->dcs_code = out->dcs_amp = 0;
 }
 
 // No sync for this long: the tone and the DCS code the last signal had are forgotten. A repeater's tone goes with its

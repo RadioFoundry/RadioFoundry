@@ -43,7 +43,7 @@ typedef struct {
 	int16_t eq_past[AIR_ADAPT_EQ_TAPS / 2];
 	// The tone search: the slicing error of the symbols whose neighborhood differs from the same place a frame
 	// before (what repeats every frame is a comb at the frame rate, not a tone), less its slow mean, through a
-	// second-order CIC that keeps one in AIR_ADAPT_DECIM, into a Goertzel filter per tone over blocks of four frames
+	// second-order CIC that keeps one in AIR_ADAPT_DECIM, into a Goertzel filter per tone over blocks of six frames
 	uint16_t period, at, n;
 	uint8_t hist[AIR_ADAPT_PERIOD_MAX];	// each place's neighborhood a frame before: 3 decided symbols | 0x40
 	uint8_t ctx;				// the last 3 decided symbols, 2 bits each
@@ -79,7 +79,7 @@ typedef struct {
 
 // What they do now, for the debug link (any task reads it; the modem writes it)
 typedef struct {
-	uint8_t opts;				// running: AIR_RX_* of the session less the bench's
+	uint8_t opts;				// running: AIR_RX_* of the session less the bench's, 0 without a session
 	uint16_t tone_dhz;			// the tone notched, Hz x 10, 0 none
 	int16_t eq_center;			// the equalizer's center tap x 16384
 	uint16_t eq_resets, tone_blocks, tone_picks;

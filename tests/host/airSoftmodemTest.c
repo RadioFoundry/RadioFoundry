@@ -721,8 +721,7 @@ static double run_adapt(const air_profile_t *p, bool lend, uint32_t *nsync)
 	air_softmodem_rx_open(&m, p, 8000, 2000, on_chunk, NULL);
 	out_reset();
 	feed(&m, 8000, 0, tap_n, 256);
-	air_softmodem_lend(NULL);
-	*nsync = out_nsync;
+	*nsync = out_nsync;	// (the session stays open: what it found is read after)
 	if (!compare(p, 200, 480, &nerr, &ncmp, &rms) || !ncmp)
 		return 1;
 	return (double)nerr / ncmp;
@@ -767,7 +766,6 @@ static void run_adapt_resets(const air_profile_t *p, uint32_t every)
 		feed(&m, 8000, at, at + every < tap_n ? at + every : tap_n, 256);
 		air_softmodem_rx_reset(&m);
 	}
-	air_softmodem_lend(NULL);
 }
 
 // A tone of amplitude a (counts) at f Hz added to the tap
@@ -938,7 +936,6 @@ static void testAdapt(void)
 		air_softmodem_rx_open(&m, &tone, 8000, 0, on_chunk, NULL);
 		out_reset();
 		feed(&m, 8000, 0, tap_n, 256);
-		air_softmodem_lend(NULL);
 		air_softmodem_adapt_get(&v);
 		CHECK(compare(&tone, 200, 480, &nerr, &ncmp, &rms) && ncmp, "full scale: no signal to compare");
 		printf("  146.2 Hz tone near full scale: symbol errors %.2f %% (found %u.%u Hz)\n",
@@ -1053,7 +1050,6 @@ static void testAdapt(void)
 		air_softmodem_adapt_get(&v);
 		CHECK(v.tone_dhz == 1273 && v.dcs_code == 023, "before the signal goes: %u, %03o", v.tone_dhz, v.dcs_code);
 		feed(&m, 8000, half, tap_n, 256);
-		air_softmodem_lend(NULL);
 		air_softmodem_adapt_get(&v);
 		CHECK(v.tone_dhz == 0 && v.dcs_code == 0, "forgotten after the signal: %u, %03o", v.tone_dhz, v.dcs_code);
 	}
@@ -1081,6 +1077,30 @@ static void testAdapt(void)
 	air_softmodem_adapt_get(&v);
 	air_softmodem_adapt_off = 0;
 	CHECK(v.opts == AIR_RX_EQ && v.tone_dhz == 0, "bench off: opts %u tone %u", v.opts, v.tone_dhz);
+	// A tone notched isn't reported once the bench turns the notch off, nor anything once the session closed
+	{
+		air_softmodem_t m;
+
+		air_stream(&both, 0, 11000, 200, 480);
+		modulate(&both, 0);
+		sample_tap(8000, 17, 3600, 2000, 300, 250);
+		add_tone(127.3, 0.4 * 1800);
+		air_softmodem_lend(&adapt_mem);
+		air_softmodem_rx_open(&m, &both, 8000, 2000, on_chunk, NULL);
+		out_reset();
+		feed(&m, 8000, 0, tap_n - 2000, 256);
+		air_softmodem_adapt_get(&v);
+		CHECK(v.opts == (AIR_RX_EQ | AIR_RX_TONE) && v.tone_dhz == 1273, "notched: opts %u tone %u", v.opts, v.tone_dhz);
+		air_softmodem_adapt_off = AIR_RX_TONE;
+		feed(&m, 8000, tap_n - 2000, tap_n, 256);
+		air_softmodem_adapt_get(&v);
+		air_softmodem_adapt_off = 0;
+		CHECK(v.opts == AIR_RX_EQ && v.tone_dhz == 0, "turned off: opts %u tone %u", v.opts, v.tone_dhz);
+		feed(&m, 8000, tap_n - 1000, tap_n, 256);
+		air_softmodem_lend(NULL);
+		air_softmodem_adapt_get(&v);
+		CHECK(v.opts == 0 && v.tone_dhz == 0 && v.dcs_code == 0, "closed: opts %u tone %u", v.opts, v.tone_dhz);
+	}
 }
 #endif
 
