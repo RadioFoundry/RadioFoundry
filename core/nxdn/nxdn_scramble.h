@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// NXDN TS 1-D: keyed scrambling for EHR voice and a conventional data fragment.
+// NXDN TS 1-D 5.3.1, 5.4.4.1, and 5.4.5.1: scrambler for EHR voice and conventional data
 #ifndef RFOUNDRY_NXDN_SCRAMBLE_H
 #define RFOUNDRY_NXDN_SCRAMBLE_H
 
