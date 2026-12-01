@@ -63,6 +63,7 @@ static void k_peer_closed(int c)
 	tcp_close(c);
 	if (c == client) {
 		client = -1;
+		aprs_host_kiss_end(APRS_KISS_TCP);	// a half frame no longer holds the serial port off
 	}
 }
 
@@ -71,6 +72,7 @@ static void k_closed(int c, bool error)
 	(void)error;
 	if (c == client) {
 		client = -1;
+		aprs_host_kiss_end(APRS_KISS_TCP);
 	}
 }
 

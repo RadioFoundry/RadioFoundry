@@ -62,9 +62,12 @@ size_t aprs_host_kiss_bytes(aprs_kiss_src_t src, const uint8_t *buf, size_t len,
 	return frames;
 }
 
+static int kiss_ends;
+
 void aprs_host_kiss_end(aprs_kiss_src_t src)
 {
-	(void)src;
+	CHECK(src == APRS_KISS_TCP);
+	kiss_ends++;
 	kiss_dec_init(&fake_kiss);
 }
 
@@ -172,9 +175,11 @@ static void test_kiss(void)
 	kiss_on = true;
 	ring_n = 0;
 
-	// The client closes: the port is free, the host link has the output again
+	// The client closes: the port is free, the host link has the output again, and a half frame of the client's no
+	// longer holds the shared decoder
+	int ends = kiss_ends;
 	peer_close(&b);
-	CHECK(b.fin && !net_tnc_taken());
+	CHECK(b.fin && !net_tnc_taken() && kiss_ends > ends);
 	run_for(3000);
 }
 

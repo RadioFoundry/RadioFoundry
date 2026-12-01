@@ -121,7 +121,7 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
 	for (size_t i = 0; i < len; i++) {
 		uint8_t b = buf[i];
 #if CONFIG_APRS_AFSK
-		bool idle = kiss_owner != APRS_KISS_SERIAL || (kiss.len == 0 && !kiss.esc);
+		bool idle = !serial_mid_frame();
 #else
 		bool idle = true;
 #endif
