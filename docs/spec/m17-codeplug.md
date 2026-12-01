@@ -182,7 +182,7 @@ unlisted and never reused.
 |---|---|
 | This firmware with `CONFIG_M17_CONTACTS` | A contact: listed, found, picked as Talk to |
 | This firmware without it | Kept, never listed, never reused |
-| Firmware before this change | An empty slot: New contact may reuse it |
+| RadioFoundry firmware with no kind contacts at all (its VERSION lists no `M17_CONTACTS`) | An empty slot: New contact may reuse it |
 | The Codeplug Editor on the site | A contact of kind 6, in its table; a record of another kind with bit 7 is kept byte for byte |
 | Other CPS tools | Not specified. A tool that writes the whole contact table replaces them, as it replaces a contact made on the radio ([ui.md](ui.md) 2.4) |
 

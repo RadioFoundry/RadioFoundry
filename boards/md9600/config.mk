@@ -59,8 +59,8 @@ BOARD_REQUIRED := FM
 # (docs/spec/ppp.md), and this one has the adapter. The all-feature image exceeds app FLASH with satellite tracking
 # enabled, so only the maximal build turns it off; the default build keeps it on.
 MAXIMAL_SKIP := NET_PPP LANG_ES LANG_IT LANG_FR LANG_ZH
-# The all-feature image was already 84 B over RAM before M17 contacts (2026-12-01, 01884860): the maximal build leaves the
-# static Codec 2 workspace out (the default build has no encoder either)
+# The all-feature image is 84 B over RAM with the static Codec 2 workspace: the maximal build leaves it out (the default
+# build has no encoder either)
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_M17_STATIC_CODEC=n
 # English only (the owner's choice, 2026-11-03)
 CONFIG_LANG_ES ?= n
