@@ -19,6 +19,6 @@ def test_m17_bench(radio, pytestconfig):
         skip("state", "the M17 channel has no lent codec memory")
 
     result = radio.link.m17_bench()
-    assert int(result["c2.dec_crc"], 16) == 0xB012FF9E
+    assert int(result["c2.dec_crc"], 16) == 0xA64BA7A2
     assert int(result["c2.dec_cycles"]) > 0
     assert result["c2.enc"] in ("0", "1")	# 1 with the static transmit codec

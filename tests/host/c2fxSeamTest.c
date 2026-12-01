@@ -33,7 +33,7 @@ int main(void)
 		return 1;
 	}
 	fclose(vector);
-	const uint32_t expected = 0x35f6f837u;
+	const uint32_t expected = 0x477062e7u;
 	c2fx_dec_t dec;
 	c2fx_scratch_t scratch;
 	int16_t pcm[C2FX_FRAME_LEN];

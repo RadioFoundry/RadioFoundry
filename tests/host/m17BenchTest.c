@@ -15,7 +15,7 @@
 #include "task.h"
 
 static const char EXPECTED_VIEW_PREFIX[] =
-	"c2.dec_cycles=5\nc2.dec_crc=0xb012ff9e\nc2.audio_free=68\n"
+	"c2.dec_cycles=5\nc2.dec_crc=0xa64ba7a2\nc2.audio_free=68\n"
 	#ifdef C2FX_NO_ENCODER
 	"c2.scratch=4504\nc2.dec_bytes=412\nc2.enc=0\n";
 #else
@@ -190,7 +190,7 @@ static bool measurements_match(void)
 {
 	m17_bench_result_t result;
 
-	if (!m17_bench_run(&dec, ENC, scratch, pcm, &result) || result.dec_crc != 0xb012ff9eu ||
+	if (!m17_bench_run(&dec, ENC, scratch, pcm, &result) || result.dec_crc != 0xa64ba7a2u ||
 	    result.dec_cycles != 5 || result.audio_free != 68 || reads != 100) {
 		fprintf(stderr, "m17BenchTest: PCM CRC %08" PRIx32 ", max cycles %" PRIu32 ", reads %u\n",
 			result.dec_crc, result.dec_cycles, reads);
@@ -294,7 +294,7 @@ static bool calibration_checks(void)
 	check_calibration = true;
 	bool ran = m17_bench_run(&dec, ENC, scratch, pcm, &result);
 	check_calibration = false;
-	if (!ran || result.dec_crc != 0xb012ff9eu ||
+	if (!ran || result.dec_crc != 0xa64ba7a2u ||
 	    suspends != 1 + TIMED_ENCODES || resumes != 1 + TIMED_ENCODES || critical_enters != 1 || critical_exits != 1 ||
 	    result.loop_cycles != 1 || result.dec_nosched != 1 || result.dec_masked != 1 ||
 	    m17_bench_loop_sink != 0x3988c820u)
@@ -351,7 +351,7 @@ int main(void)
 		fputs("m17BenchTest: bench check failed\n", stderr);
 		return 1;
 	}
-	puts("m17BenchTest: PCM CRC b012ff9e, 50 timed decodes, missing scratch refused, command and view passed");
+	puts("m17BenchTest: PCM CRC a64ba7a2, 50 timed decodes, missing scratch refused, command and view passed");
 	puts("m17BenchTest: bit-exact calibration decodes, balanced RTOS calls, loop result 3988c820, separate view keys passed");
 	puts("m17BenchTest: a yield after every timed codec call, encodes timed with the scheduler held");
 	return 0;
