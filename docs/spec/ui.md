@@ -95,10 +95,12 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
   "Priv" in blue, and a private call is not encrypted.
 - NXDN Home shows an ENC marker with the caller and destination when a scrambled call plays. It shows "Encrypted: not played" when
   the radio receives an encrypted call and holds its audio.
-- YSF Home names the caller by callsign: "N1ABC > DG-ID 12", a VW call "N1ABC > DG-ID 12 VW", the DG-ID dropped first when the line is short (the callsign is kept longest). A call of
+- YSF Home names the call and its caller: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (room data), at the right the distance and
+  direction when its position and ours are known ("12.3 km NE", "12km" where short); no DG-ID. Idle, the last
+  caller the same way, its age below (a one-line display has no distance). A call of
   another DG-ID shows "Other DG-ID: not played", one whose voice the radio doesn't play (V/D mode 1) "Not DN voice: not played". The talk line
-  shows the DG-ID PTT sends ("TX DG-ID 00", with " VW" after it when it sends VW), or "No callsign" in the warning color while PTT is refused for want of one;
-  the chips show the power and the DG-ID heard ("RX DG-ID 00"). The radio ID is not on Home ([ysf.md](ysf.md) 6.5).
+  shows the DG-ID PTT sends and what goes out ("TX DG 00 DN", "DN+GPS" with our position, "VW"), or "No callsign" in the warning color while PTT is refused for want of one;
+  the chips show the power and the DG-ID heard ("RX DG 00"). The radio ID is not on Home ([ysf.md](ysf.md) 6.5).
 
 `uiSim --ellipsis` (section 7) lists what is still shortened; `uiSim --layout` fails the build on a middle ellipsis
 with ordinary content.
@@ -234,13 +236,13 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
 - A YSF channel: Mode "YSF", then TX DG-ID, RX DG-ID (00 hears every one) and Voice (what PTT sends: DN or VW, OK changes it) in place of NAC; no TX contact,
   Own ID or Talkaround (YSF names the radio by callsign and radio ID). OK opens a row, digits type 0-99, Up and Down
   step through 0-99, and OK sets it.
-- On YSF the quick settings are: 2 RX DG-ID (the squelch doesn't gate YSF), 3 Rooms (no tones), 5 empty on a
-  channel (`QT_NONE`: Monitor opens FM's audio only; kept for Send GPS, ysf.md 8; the VFO's 5 stays TX freq), 6 Voice
+- On YSF the quick settings are: 2 RX DG-ID (the squelch doesn't gate YSF), 3 Rooms (no tones), 5 Send GPS on a
+  channel (Monitor opens FM's audio only; On / Off, the radio-wide setting of Settings > Location, [ysf.md](ysf.md) 5.6; the VFO's 5 stays TX freq), 6 Voice
   (OK changes what PTT sends, DN or VW), 8 TX DG-ID (no width). A
   DG-ID tile: Up/Down step 0-99, digits type two, OK sets it, the other one stays (`ui_svc_ysf_set`). The Rooms
   page's TX DG-ID and RX DG-ID rows do the same. In the VFO they stay; on a stored channel they last until another channel is taken
   (`radio_ysf_settings_t.temp_chan`). # on Home opens Rooms (a YSF call has no
-  caller's actions). Recent lists a YSF call by callsign and DG-ID (`ui_recent_t.ysf`); Hub > last caller, call back
+  caller's actions). Recent lists a YSF call the same way ("VW: N1ABC") with, when known, the last distance (`ui_recent_t.ysf`); a dual watch pane names the caller the same way, the distance on its third row where the second has no room; Hub > last caller, call back
   and # skip it, its actions toast "No actions here".
 - Settings > My radio adds, with `CONFIG_YSF`, two rows. YSF callsign: OK opens text entry (up to 10 characters); OK
   there writes the YSF record ([ysf-codeplug.md](ysf-codeplug.md) 1), refusing anything but letters, digits, `-` and

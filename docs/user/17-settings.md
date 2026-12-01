@@ -99,14 +99,15 @@ If the firmware was built without privacy, the Privacy row is dimmed and OK on i
 | Position format | Degrees, Deg min sec, Grid | Degrees | How positions are shown | Dimmed without GPS |
 | Send position | Off, 1 min, 5 min, 15 min | Off | Send your position at this interval | Dimmed without GPS |
 | Answer GPS requests | On, Off | On | Answer LRRP location requests (Find also finds it as "position"). With no position the answer is "no fix" | Works |
-| Position source | Auto, GPS, Computer, Fixed | Auto | Where your position comes from, for DMR calls, location requests and APRS. See Position below | Works |
+| Position source | Auto, GPS, Computer, Fixed | Auto | Where your position comes from, for DMR and YSF calls, location requests and APRS. See Position below | Works |
 | Fixed position | Latitude, Longitude | Not set | A position you type in, for a radio without GPS or one that stays in place ([how to type it](13-aprs.md#position)) | Works |
 | Save GPS position | Action | | Save the current GPS fix as the fixed-position fallback. Requires a fresh fix | GPS builds |
 | Send in DMR calls | On, Off | Off | Put your position into your DMR voice calls ([DMR](09-dmr.md#position-in-calls)) | Works |
+| Send in YSF calls | On, Off | Off | Put your position into your YSF DN calls ([YSF](07-channels-zones-vfo.md#ysf-in-the-vfo)). Also quick settings tile 5 on a YSF channel | Builds with YSF |
 
 #### Position
 
-Your position is used by DMR calls (Send in DMR calls), by location requests from a dispatcher (Answer GPS requests)
+Your position is used by DMR and YSF calls (Send in DMR calls, Send in YSF calls), by location requests from a dispatcher (Answer GPS requests)
 and by APRS. None of them needs the others: a radio without APRS still reports its position over DMR.
 
 - **Auto** takes a fresh GPS position, else the computer's, else the fixed one. Use **Save GPS position** while you

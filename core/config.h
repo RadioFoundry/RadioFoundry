@@ -452,9 +452,9 @@
 					 CONFIG_APRS_DMR)
 #endif
 // The position service (core/position): the board GPS, a host's NMEA, the fixed position. Built for the GPS and for
-// everything that reports our position (DMR GPS Info, LRRP, APRS), so each works without the others
+// everything that reports our position (DMR GPS Info, LRRP, APRS, YSF), so each works without the others
 #ifndef CONFIG_POSITION
-#define CONFIG_POSITION			(CONFIG_GPS || CONFIG_APRS || CONFIG_DMR_LRRP || CONFIG_DMR_GPS)
+#define CONFIG_POSITION			(CONFIG_GPS || CONFIG_APRS || CONFIG_DMR_LRRP || CONFIG_DMR_GPS || CONFIG_YSF)
 #endif
 // ... and its host source: NMEA from a computer comes in through APRS's host link and debug link command only
 #define CONFIG_POSITION_HOST		CONFIG_APRS

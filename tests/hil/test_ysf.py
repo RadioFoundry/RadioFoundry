@@ -60,7 +60,7 @@ def ysf_view(radio):
 
 
 def settings_of(v):
-    return {"tx_dgid": int(v["ysf.tx_dgid"]), "rx_dgid": int(v["ysf.rx_dgid"])}
+    return {"tx_dgid": int(v["ysf.tx_dgid"]), "rx_dgid": int(v["ysf.rx_dgid"]), "vw": v.get("ysf.tx_vw") == "1"}
 
 
 @pytest.mark.feature("ysf")

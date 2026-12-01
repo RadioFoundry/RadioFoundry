@@ -47,7 +47,8 @@ typedef struct {
 	// one, uses it then). Returns it (8-byte aligned) and its size in *len, HAL_VOCODER_LEND_MIN at least; the codec's
 	// next call rebuilds its own state, so the borrower must be done with it before DMR voice starts again. It works
 	// without a codec in flash. A platform whose block takes all of P25 defines HAL_VOCODER_LEND_BYTES (the size it
-	// always lends) for every core file, so P25 links no copy of its own
+	// always lends) for every core file, so P25 links no copy of its own.
+	// NULL where the platform has nothing to lend: YSF then plays and sends DN only. A lend that is there always lends
 	void *(*lend)(size_t *len);
 } hal_vocoder_t;
 

@@ -59,13 +59,15 @@ enum {
 	DL_VIEW_P25_TRUNK,	// a trunked P25 channel's follower: system, channels, call followed, counters (the same file)
 	DL_VIEW_NXDN,		// NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c)
 	DL_VIEW_YSF,		// YSF on the channel: the call, our callsign and radio ID, DG-IDs, engine counters (debuglink_view_ysf.c)
+	DL_VIEW_YSF_RX,		// ... its voice paths (VW) and the soft modem's receive options (the same file)
+	DL_VIEW_YSF_ROOMS,	// ... its rooms: what was asked, the node's reply (the same file)
 	// New sections go above: dmrip, only in builds with the switch, stays last so no other section's number moves
 #if CONFIG_DEBUGLINK_DMRIP
 	DL_VIEW_DMRIP,		// the debug link over the air: its counters and the detour (debuglink_dmrip.c)
 #endif
 	DL_VIEW_COUNT
 };
-#define DL_VIEW_VERSION		5	// bumped when a key changes meaning or goes away (new keys don't bump it)
+#define DL_VIEW_VERSION		6	// bumped when a key changes meaning or goes away (new keys don't bump it)
 
 // Render one section of v into t. Every section starts with "section=<name>"
 void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t);
@@ -95,8 +97,10 @@ void debuglink_p25_reset(void);
 // The nxdn section (debuglink_view_nxdn.c; "nxdn.built=0" without CONFIG_NXDN) and its counter reset
 void debuglink_view_nxdn(const radio_view_t *v, dl_text_t *t);
 void debuglink_nxdn_reset(void);
-// The ysf section (debuglink_view_ysf.c; "ysf.built=0" without CONFIG_YSF) and its counter reset
+// The ysf sections (debuglink_view_ysf.c; "ysf.built=0" without CONFIG_YSF) and their counter reset
 void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t);
+void debuglink_view_ysf_rx(dl_text_t *t);
+void debuglink_view_ysf_rooms(dl_text_t *t);
 void debuglink_ysf_reset(void);
 void debuglink_view_keys(dl_text_t *t);
 // RADIO operations (DL_CMD_RADIO, first payload byte; docs/spec/debuglink.md 3.6): 1-19, 25, 27, 28 in debuglink.c,

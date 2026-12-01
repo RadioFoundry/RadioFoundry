@@ -66,7 +66,8 @@ static uint32_t g_voice_out, g_vw_out;
 static void call_json(const char *ev, const ysf_call_t *c)
 {
 	printf("{\"ev\":\"%s\",\"src\":\"%s\",\"dst\":\"%s\",\"src_id\":\"%s\",\"dgid\":%u,\"dt\":%u,\"mr\":%u,"
-	       "\"late\":%s}\n", ev, c->src, c->dst, c->src_id, c->dgid, c->dt, c->mr, c->late ? "true" : "false");
+	       "\"late\":%s,\"pos\":%s,\"lat\":%.7f,\"lon\":%.7f}\n", ev, c->src, c->dst, c->src_id, c->dgid, c->dt, c->mr,
+	       c->late ? "true" : "false", c->has_pos ? "true" : "false", c->lat / 1e7, c->lon / 1e7);
 }
 
 static void on_start(const ysf_call_t *c, void *ctx) { (void)ctx; call_json("call_start", c); }

@@ -49,6 +49,8 @@
 #define YSF_MR_UP_BUSY		2
 #define YSF_VW_CSD3_SLOTS	3		// the voice frames CSD3 (and its pad) takes the place of
 #define YSF_FT_DN		6		// the DCH cycle of a DN call: frames FN 0..6
+#define YSF_FT_DN_POS		7		// ... with a position, which fills FN 6 and 7
+#define YSF_POS_BYTES		20
 #define YSF_DGID_MAX		99
 #define YSF_DGID_ALL		0		// a receiver's DG-ID 0 takes every one
 
@@ -140,6 +142,8 @@ typedef struct {
 	char src[YSF_CS_LEN + 1];	// trimmed, "" until heard
 	char dst[YSF_CS_LEN + 1];
 	char src_id[YSF_ID_LEN + 1];	// the caller's radio ID, "" until heard
+	bool has_pos;			// the caller sent its position (DN): the last one
+	int32_t lat, lon;		// 1e-7 degree
 	int16_t rssi_dbm;
 } ysf_call_t;
 
@@ -172,6 +176,10 @@ typedef struct {
 	uint8_t next_fn;		// the FN a frame placed without its FICH takes
 	uint8_t ft;			// the call's last FN: 6, or 7 with a position, in DN
 	bool vw_first;			// VW: the header was the last frame, so the next carries CSD3
+	uint8_t dch_fn;			// the last DCH read
+	bool pos_src;			// ... and this cycle's FN 1 named the caller: its position is that caller's
+	bool pos_half;			// FN 6 of a position message is in pos, its FN 7 to come
+	uint8_t pos[YSF_POS_BYTES];
 	ysf_call_stats_t stats;
 	ysf_wx_rx_t wx;			// a data transmission being received
 } ysf_call_rx_t;
@@ -185,6 +193,8 @@ typedef struct {
 	uint8_t dgid;
 	uint8_t mr;			// YSF_MR_xxx
 	bool vw;			// voice at full rate (VW), else DN
+	bool has_pos;			// DN: our position goes with the call (VW has no place for it)
+	int32_t lat, lon;		// 1e-7 degree
 } ysf_tx_id_t;
 
 // Transmit: a call's frames, built one at a time and released as they fill (nxdn.h has the same shape). ready:
@@ -195,6 +205,8 @@ typedef struct {
 	uint8_t fn;			// of the communications frame in hand
 	uint8_t nvoice;			// voice places filled in it (VW: those CSD3 takes count as filled)
 	uint8_t vw_frame;		// VW: where in its FN / FT pattern
+	uint8_t pos_seq;		// position messages sent, over the calls of this engine
+	uint8_t pos[YSF_POS_BYTES];	// the one in hand
 	uint16_t nsyms, ready, sent, pre_left;
 	ysf_tx_id_t id;
 	// A data transmission (a room command) in place of voice: its bytes, their count, the last FN
@@ -225,5 +237,10 @@ void ysf_dch_content(const ysf_tx_id_t *id, uint8_t fn, uint8_t out[YSF_DCH_BYTE
 void ysf_head_csd(const ysf_tx_id_t *id, uint8_t csd1[YSF_CSD_BYTES], uint8_t csd2[YSF_CSD_BYTES]);
 // A VW transmission's CSD3: spaces, our radio ID last
 void ysf_csd3(const ysf_tx_id_t *id, uint8_t csd3[YSF_CSD_BYTES]);
+
+// The position message of a DN call (ysf_pos.c, docs/spec/ysf-app.md 3): FN 6's ten bytes, then FN 7's. 1e-7 degree,
+// carried to 0.01 minute. get: false when it isn't one, or not whole
+void ysf_pos_put(int32_t lat, int32_t lon, uint8_t seq, uint8_t out[YSF_POS_BYTES]);
+bool ysf_pos_get(const uint8_t m[YSF_POS_BYTES], int32_t *lat, int32_t *lon);
 
 #endif

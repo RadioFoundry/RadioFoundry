@@ -112,6 +112,8 @@ static void call_start(ysf_call_rx_t *c, const ysf_rx_frame_t *f, bool late)
 	c->ft = f->fich.ft;
 	c->next_fn = 0;		// whatever the last call left, and whether the header's fields decode or not
 	c->vw_first = false;
+	c->dch_fn = 0;
+	c->pos_src = c->pos_half = false;
 	c->active = true;
 	c->stats.calls++;
 	if (c->sink->start)
@@ -131,6 +133,19 @@ static void changed(ysf_call_rx_t *c)
 {
 	if (c->sink->update)
 		c->sink->update(&c->call, c->ctx);
+}
+
+// The caller's callsign. Another than the one known is another caller, whose call followed with the end of the last one
+// lost: the position heard was the last one's (the radio ID doesn't count: a node may send its own in some fields)
+static bool take_src(ysf_call_rx_t *c, const uint8_t f[YSF_CS_LEN])
+{
+	bool known = c->call.src[0] != '\0', ch = field_get(c->call.src, f);
+
+	if (ch && known) {
+		c->call.has_pos = false;
+		c->pos_src = c->pos_half = false;
+	}
+	return ch;
 }
 
 // Destination and source, from the header's CSD1 or DCH FN 0 / 1. The destination of "*****" and a radio ID
@@ -155,25 +170,56 @@ static void take_csd1(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 		return;
 	}
 	c->stats.fec_bits += (uint32_t)errs;
-	bool dst = take_dst(c, b), src = field_get(c->call.src, b + YSF_CS_LEN);
+	bool dst = take_dst(c, b), src = take_src(c, b + YSF_CS_LEN);
 
 	if (dst || src)
 		changed(c);
+}
+
+// DCH FN 6 and 7, with a position its message (ysf_pos.c). Half of it lost, or its cycle's FN 1 (whose it is), leaves the
+// message out: the next cycle brings it again
+static bool take_pos(ysf_call_rx_t *c, uint8_t fn, const uint8_t d[YSF_DCH_BYTES])
+{
+	int32_t lat, lon;
+
+	if (fn == 6) {
+		memcpy(c->pos, d, YSF_DCH_BYTES);
+		c->pos_half = c->pos_src && c->ft >= YSF_FT_DN_POS;
+		return false;
+	}
+	if (!c->pos_half)
+		return false;
+	c->pos_half = false;
+	memcpy(c->pos + YSF_DCH_BYTES, d, YSF_DCH_BYTES);
+	if (!ysf_pos_get(c->pos, &lat, &lon) || (c->call.has_pos && c->call.lat == lat && c->call.lon == lon))
+		return false;
+	c->call.has_pos = true;
+	c->call.lat = lat;
+	c->call.lon = lon;
+	return true;
 }
 
 static void on_dch(ysf_call_rx_t *c, uint8_t fn, const uint8_t d[YSF_DCH_BYTES])
 {
 	bool ch = false;
 
+	if (fn <= c->dch_fn)
+		c->pos_src = c->pos_half = false;	// a new cycle
+	c->dch_fn = fn;
 	switch (fn) {
 	case 0:
 		ch = take_dst(c, d);
 		break;
 	case 1:
-		ch = field_get(c->call.src, d);
+		ch = take_src(c, d);
+		c->pos_src = c->call.src[0] != '\0';
 		break;
 	case 5:
 		ch = id_get(c->call.src_id, d);	// remarks 3-4: the radio ID last
+		break;
+	case 6:
+	case 7:
+		ch = take_pos(c, fn, d);
 		break;
 	default:
 		break;
@@ -375,6 +421,12 @@ static uint8_t vw_ft(const ysf_call_tx_t *t, uint8_t fi)
 	return fi == YSF_FI_COMMS && t->vw_frame != VW_REST;
 }
 
+// A DN call's last FN: 7 when our position goes with it
+static uint8_t dn_ft(const ysf_call_tx_t *t)
+{
+	return t->id.has_pos ? YSF_FT_DN_POS : YSF_FT_DN;
+}
+
 static void fich_for(const ysf_call_tx_t *t, uint8_t fi, ysf_fich_t *f)
 {
 	memset(f, 0, sizeof *f);
@@ -390,7 +442,7 @@ static void fich_for(const ysf_call_tx_t *t, uint8_t fi, ysf_fich_t *f)
 	else if (t->id.vw)
 		f->ft = vw_ft(t, fi);
 	else
-		f->ft = YSF_FT_DN;
+		f->ft = dn_ft(t);
 }
 
 // A data frame's two 20-byte channels: header, FN 0 and terminator carry the callsigns as a DN header does; FN 1 the
@@ -469,7 +521,13 @@ static void tx_frame(ysf_call_tx_t *t, uint8_t state)
 			}
 			break;
 		}
-		ysf_dch_content(&t->id, t->fn, a);
+		if (t->id.has_pos && t->fn >= 6) {
+			if (t->fn == 6)
+				ysf_pos_put(t->id.lat, t->id.lon, ++t->pos_seq, t->pos);
+			memcpy(a, t->pos + (t->fn - 6) * YSF_DCH_BYTES, YSF_DCH_BYTES);
+		} else {
+			ysf_dch_content(&t->id, t->fn, a);
+		}
 		ysf_dch_put(t->frame, a);
 		break;
 	default:
@@ -480,7 +538,10 @@ static void tx_frame(ysf_call_tx_t *t, uint8_t state)
 
 void ysf_call_tx_begin(ysf_call_tx_t *t, const ysf_tx_id_t *id)
 {
+	uint8_t seq = t->pos_seq;
+
 	memset(t, 0, sizeof *t);
+	t->pos_seq = seq;
 	t->id = *id;
 	tx_frame(t, TX_PRE);
 }
@@ -524,7 +585,7 @@ void ysf_call_tx_sent(ysf_call_tx_t *t, uint16_t n)
 			t->vw_frame = t->vw_frame == VW_CSD3 ? VW_SECOND : VW_REST;
 			t->fn = t->vw_frame == VW_SECOND;
 		} else {
-			t->fn = (uint8_t)(t->fn >= YSF_FT_DN ? 0 : t->fn + 1);
+			t->fn = (uint8_t)(t->fn >= dn_ft(t) ? 0 : t->fn + 1);
 		}
 		tx_frame(t, t->ending ? TX_TERM : TX_COMMS);
 		break;
@@ -536,7 +597,10 @@ void ysf_call_tx_sent(ysf_call_tx_t *t, uint16_t n)
 
 void ysf_call_tx_begin_data(ysf_call_tx_t *t, const ysf_tx_id_t *id, const uint8_t *data, uint8_t len)
 {
+	uint8_t seq = t->pos_seq;
+
 	memset(t, 0, sizeof *t);
+	t->pos_seq = seq;
 	t->id = *id;
 	t->data = true;
 	t->data_len = len < YSF_WX_CMD_MAX ? len : YSF_WX_CMD_MAX;

@@ -1375,6 +1375,17 @@ static void test_dmr_position(void)
 	CHECK(aprs_station(1, &st) && strcmp(st.call, "9990001") == 0);
 	CHECK(aprs_station(2, &st) && strcmp(st.call, "QD9XYZ") == 0 && st.count == 1 && st.lat == 337490000 &&
 	      st.pos_ms == now);	// the position's time, as for RF stations
+	// A YSF caller's: what is before the sign, the same station as DMR's; no callsign, no station
+	aprs_ysf_heard("QD9XYZ/P", 337500000, -843880000, now);
+	aprs_ysf_heard("QD9XYZ-7", 337500000, -843880000, now);
+	aprs_ysf_heard("LONGNAME1", 337500000, -843880000, now);
+	aprs_ysf_heard("ROOM", 337500000, -843880000, now);
+	// A 4 letter suffix: 7 characters, which AX.25 can't carry and a list can
+	aprs_ysf_heard("QD9WXYZ/M", 337600000, -843880000, now);
+	CHECK(!aprs_callsign_ok("QD9WXYZ") && aprs_callsign_ok("QD9XYZ"));
+	CHECK(aprs_station_count() == n0 + 4 && aprs_station(0, &st) && strcmp(st.call, "QD9WXYZ") == 0 && st.lat == 337600000);
+	CHECK(aprs_station(1, &st) && strcmp(st.call, "QD9XYZ") == 0 && st.count == 2 &&
+	      st.lat == 337500000 && strcmp(st.text, "YSF") == 0);
 #endif
 }
 

@@ -24,9 +24,10 @@ Support:
 | Function | RadioFoundry ([ysf.md](ysf.md)) | PR #833 |
 |---|---|---|
 | DN voice | receive and transmit, the board's vocoder | receive and transmit, the board's vocoder |
-| VW voice | receive and transmit with `core/mbe`, not yet checked on a radio (on a computer it decoded recorded VW, and encoded a VW call that other radios received) | receive and transmit with `core/mbe`, its own on-air pass pending |
+| VW voice | receive and transmit with `core/mbe`, checked direct between two radios with this firmware (on a computer it decoded recorded VW, and encoded a VW call that other radios received) | receive and transmit with `core/mbe`, its own on-air pass pending |
 | V/D mode 1 voice | no | receive, untested on air |
-| Positions, Group Monitor, text messages | no. A fixed message without a position is sent | no |
+| Positions in DN calls | receive and transmit ([ysf.md](ysf.md) 5.6); received from a commercial radio, sending not yet checked on a radio. Without one a fixed message is sent | no |
+| Group Monitor, text messages | no | no |
 | Rooms | status, connect, disconnect, list, search | no |
 
 ## 2. The data message

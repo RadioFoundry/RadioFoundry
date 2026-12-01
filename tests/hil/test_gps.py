@@ -35,7 +35,7 @@ def _pos(radio):
     assert v.get("truncated") != "1" and s.get("truncated") != "1", "aprs or aprs_set outgrew a reply"
     v.update(s)
     if v.get("pos.built") != "1":
-        skip("not_built", "no position service (needs CONFIG_GPS, CONFIG_APRS, CONFIG_DMR_LRRP or CONFIG_DMR_GPS)")
+        skip("not_built", "no position service (needs CONFIG_GPS, CONFIG_APRS, CONFIG_DMR_LRRP, CONFIG_DMR_GPS or CONFIG_YSF)")
     return v
 
 

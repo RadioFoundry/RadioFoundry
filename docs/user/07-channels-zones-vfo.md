@@ -431,31 +431,34 @@ and room nodes hear it as they hear a commercial portable.
 
 - It hears DN and VW (full rate) voice calls with every DG-ID, whichever of the two it sends. A call in V/D mode 1 shows
   on Home but stays silent ("Not DN voice: not played").
-- **Voice**: quick settings tile **6** changes what PTT sends, DN or VW. While it sends VW, Home's "TX DG-ID 00" ends in
-  "VW". A VW call heard shows "VW" after its DG-ID. Tuning in to a VW call after its start, the voice plays but the
+- **Voice**: quick settings tile **6** changes what PTT sends, DN or VW. Home's "TX DG 00" line ends in
+  what goes out: "DN", "DN+GPS" (with your position) or "VW". A call heard shows what it is before its callsign: "DN: N1ABC", "VW: N1ABC", or "DATA: N0RPT" for room data. Tuning in to a VW call after its start, the voice plays but the
   callsign is known only at the call's end: VW names its sender at its start and its end.
 - PTT sends with DG-ID 0, your callsign and your radio ID. The callsign is the one set for YSF, in **Settings > My radio > YSF
   callsign** or the Codeplug Editor. The radio name isn't used. Without one, Home says "No callsign", and PTT shows
   "No callsign set".
-- Home shows "YSF", the DG-ID PTT sends ("TX DG-ID 00") and the DG-ID heard ("RX DG-ID 00"). During a
-  call it shows the caller's callsign and the call's DG-ID, or why the call isn't played. Calls heard go into
-  **Recent** with the callsign and DG-ID, and while idle Home shows the last one ("N1ABC", "DG-ID 12 11s ago"). Your
+- Home shows "YSF", the DG-ID PTT sends ("TX DG 00 DN") and the DG-ID heard ("RX DG 00"). During a
+  call it shows the caller's callsign, or why the call isn't played. Calls heard go into
+  **Recent**, and while idle Home shows the last one ("N1ABC", "11s ago"). Your
   own callsign coming back from a hotspot is left out.
 - **Squelch**: YSF doesn't need it. The radio decodes a YSF signal whatever the squelch level and never plays noise;
   the DG-ID decides what plays. The squelch level only tells scan and dual watch when to stop on the channel, so it
   isn't in the quick settings on YSF (the radio-wide level is **Settings > Talk & listen > Default squelch**). A
-  room data transmission from a repeater shows its callsign and "Data" and goes into Recent.
+  room data transmission from a repeater shows as "DATA:" and its callsign, and goes into Recent.
 - **TX DG-ID**: quick settings tile **8**, or the first row of the Rooms page (# on Home), sets the DG-ID PTT sends.
   **RX DG-ID**: quick settings tile **2**, or the second row of the Rooms page, sets the one heard: 00 hears every
-  DG-ID, another value only calls with that DG-ID. Tile 5 is empty on a YSF channel: it is kept for
-  sending your GPS position, planned for a later version. Type two digits or step with Up/Down, **OK** sets it. In the VFO they stay until the radio is
+  DG-ID, another value only calls with that DG-ID. Type two digits or step with Up/Down, **OK** sets it. In the VFO they stay until the radio is
   switched off; on a stored channel they last until you change channel. To keep a channel's DG-IDs, set them in the
   channel editor (DN or VW too, in **Voice**).
+- **Position**: a DN caller that sends its position is shown with its distance and direction from you, when your
+  position is known too ([Position](17-settings.md#position)); without yours nothing is shown. Recent keeps the last
+  distance. To send yours in DN calls, turn on quick settings tile **5** (Send GPS) on a YSF channel, or **Settings >
+  Location > Send in YSF calls**: it is one setting for the whole radio, kept when the radio is off, and off by default.
+  In the VFO tile 5 is the TX frequency, so use Settings there. VW has no place for a position.
 - Through a hotspot or a gateway, leave RX DG-ID at 00: many answer on DG-ID 00 whatever DG-ID called them, and an
   RX DG-ID of the group would keep the answer silent.
 
-Not in this first version: Group Monitor, sending
-your position, and a repeater's news (voice messages, pictures). They are planned for later.
+Not in this first version: Group Monitor and a repeater's news (voice messages, pictures). They are planned for later.
 
 ### YSF channels
 

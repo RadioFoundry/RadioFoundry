@@ -231,8 +231,8 @@ typedef struct {
 	uint16_t gps_bearing;
 	uint32_t gps_dist_m;
 #if CONFIG_YSF
-	bool ysf;		// a YSF call heard: name is the caller's callsign, dgid its DG-ID; no IDs, no DMR actions
-	uint8_t dgid;
+	bool ysf;		// a YSF call heard: name is the caller's callsign; no IDs, no DMR actions
+	uint8_t ysf_sub;	// ... what it was (RADIO_YSF_SUB_*)
 #endif
 } ui_recent_t;
 #if CONFIG_YSF

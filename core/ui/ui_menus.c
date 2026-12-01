@@ -1130,10 +1130,14 @@ static void recent_item(uint16_t i, ui_item_t *it)
 	sb_init(&vb, it->value, sizeof it->value);
 #if CONFIG_YSF
 	if (r->ysf) {
-		sb_str(&b, r->name);	// the callsign, then the DG-ID it came with
-		sb_str(&vb, "DG-ID ");
-		sb_u32(&vb, r->dgid, 2);
-		sb_chr(&vb, ' ');
+		sb_ysf_caller(&b, r->ysf_sub, r->name);
+		if (r->gps_range) {	// how far: also beside the age's second form, then left out
+			sb_str(&vb, TEXT_ALT_OPEN);
+			sb_u32(&vb, (r->gps_dist_m + 500u) / 1000u, 1);
+			sb_str(&vb, "km " TEXT_ALT_NEXT);
+			sb_u32(&vb, (r->gps_dist_m + 500u) / 1000u, 1);
+			sb_str(&vb, "km " TEXT_ALT_NEXT TEXT_ALT_CLOSE);
+		}
 	} else
 #endif
 	if (r->out) {
@@ -7130,6 +7134,9 @@ static const set_item_t s_location[] = {
 	ACTION(TRN(SET_LABEL_FIXED_POSITION, "Fixed position"), "latitude longitude coordinates", SA_FIXED_POS),
 	TOGGLE(TRN(SET_LABEL_SEND_IN_DMR_CALLS, "Send in DMR calls"), "GPS info position location talker",
 		UI_SET_POS_DMR_CALLS),
+#if CONFIG_YSF
+	TOGGLE(TRN(SET_LABEL_SEND_IN_YSF_CALLS, "Send in YSF calls"), "GPS position DN", UI_SET_POS_YSF_CALLS),
+#endif
 #if CONFIG_GPS && CONFIG_SATELLITE_TLE
 	ACTION(TRN(SAVE_GPS_POSITION, "Save GPS position"), "save current GPS fix as fixed fallback", SA_SAVE_GPS_POS),
 #endif

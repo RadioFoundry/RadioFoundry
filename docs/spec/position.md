@@ -15,13 +15,14 @@ the UI in `core/ui/ui_position.c` and Settings > Location, the debug link in `co
 | User | Switch | What it takes |
 |---|---|---|
 | DMR GPS Info in voice calls ([dmr-voice.md](dmr-voice.md) 3.1) | `CONFIG_DMR_GPS` | `position_now`: the position, its error, the "Send in DMR calls" setting. A channel's codeplug setting turns it on for that channel too |
+| YSF DN calls ([ysf.md](ysf.md) 5.6) | `CONFIG_YSF` | `position_now`: the position for what is sent and for the caller's distance; the "Send in YSF calls" setting (`position_cfg_t.ysf_gps`) |
 | LRRP answers and triggered reports ([dmr-data.md](dmr-data.md) 6) | `CONFIG_DMR_LRRP` | `position_report` through the data service's `ownPosition` hook |
 | APRS beacons ([aprs.md](aprs.md) 7) | `CONFIG_APRS` | `position_fix` (exact; the AX.25 packet formats its own ambiguity, the DMR report gets `position_blur`) |
 | Tools > Position ([ui.md](ui.md) 2.3) | `CONFIG_GPS` | `position_gps`, `position_gps_sat` |
 
 | Switch | Set by | Builds |
 |---|---|---|
-| `CONFIG_POSITION` | derived: `GPS`, `APRS`, `DMR_LRRP` or `DMR_GPS` | the service, its settings, the Settings > Location rows, the debug link keys |
+| `CONFIG_POSITION` | derived: `GPS`, `APRS`, `DMR_LRRP`, `DMR_GPS` or `YSF` | the service, its settings, the Settings > Location rows, the debug link keys |
 | `CONFIG_GPS` | the build | the board GPS half: the board fix, `position_gps_enable`, the Position screen's data |
 | `CONFIG_POSITION_HOST` | derived: `APRS` | the host half: a fix from NMEA sent by a computer. Its feeders are APRS's host port and the debug link's NMEA command |
 | `CONFIG_GPS_SKY` | the build (needs `GPS`) | the satellite table (section 4) |
@@ -109,6 +110,7 @@ The service owns its settings (`position_cfg_t`): `position_load` at start-up an
 | Fixed position | `aprs_lat`, `aprs_lon` (1e-7 degree), `aprs_alt_m` | none |
 | Ambiguity | `aprs_misc` bits 4-6 | 0 |
 | Send in DMR calls | `aprs_flags2` `SETTINGS_APRS2_DMR_GPS` | off |
+| Send in YSF calls | `aprs_flags2` `SETTINGS_APRS2_YSF_GPS` | off |
 | Stored marker | `aprs_misc` bit 7 (`SETTINGS_APRS_MISC_POSITION`) | |
 
 - The fields keep the names and places they had when APRS owned them, so a stored record reads the same.
@@ -130,6 +132,7 @@ Settings > Location, with `CONFIG_POSITION`:
 | Fixed position | opens the page below |
 | Save GPS position | copies the current fresh board fix to the fixed position (`CONFIG_GPS` only) |
 | Send in DMR calls | on: our position goes into every DMR voice call. Off: only on channels whose codeplug setting asks for it ([dmr-voice.md](dmr-voice.md) 3.1). "DMR position: not in this build" without `CONFIG_DMR_GPS` |
+| Send in YSF calls | on: our position goes into every YSF DN call (`CONFIG_YSF`; quick settings tile 5 on a YSF channel is the same setting) |
 
 Fixed position (`fixed-pos`, `ui_position.c`). Rows: Latitude and Longitude ("Not set" while both are 0). OK opens an
 editor in decimal degrees to 4 places (about 11 m): the digits fill `DD.DDDD` or `DDD.DDDD` from the left (a
@@ -151,11 +154,11 @@ APRS or not:
 | `pos.src` | none, gps, host, fixed |
 | `pos.lat`, `pos.lon`, `pos.err_m`, `pos.age_s` | the position a DMR report would carry now |
 | `pos.gps_heard`, `pos.gps_fix`, `pos.gps_sats` | the board GPS (`CONFIG_GPS`) |
-| `set.aprs_pos_src`, `set.aprs_dmr_gps`, `set.pos_ambiguity`, `set.pos_lat`, `set.pos_lon` | the settings (the settings part of the view, `aprs_set`) |
+| `set.aprs_pos_src`, `set.aprs_dmr_gps`, `set.ysf_gps`, `set.pos_ambiguity`, `set.pos_lat`, `set.pos_lon` | the settings (the settings part of the view, `aprs_set`) |
 | `pos.gps_present`, `pos.gps_on` | in `aprs_set`, after the settings (the `aprs` part is full on radios with APRS receive): the module was heard; it is powered and listened to now (`board_t.gps`, `CONFIG_GPS`) |
 | `pos.gps_nmea`, `pos.gps_baud` | in `aprs_set`: valid / bad sentences / bytes received; the rate listened at; 0 while off, once given up, or unknown |
 
-The APRS command's SET fields for the fixed latitude and longitude, the source, "Send in DMR calls" and the
+The APRS command's SET fields for the fixed latitude and longitude, the source, "Send in DMR calls", "Send in YSF calls" and the
 ambiguity, and its NMEA operation (host half), are answered by the position service, so they work without APRS.
 
 ## 8. Tests

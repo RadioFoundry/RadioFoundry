@@ -55,10 +55,25 @@ typedef struct {
 	uint8_t rx_dgid, tx_dgid;	// in force
 	bool tx_vw;		// in force: we send VW
 	bool rx_vw;		// the call heard is VW
+	bool own;		// it is our own coming back (a hotspot's echo): our callsign, and our radio ID or none heard yet
 	uint16_t fit;		// what the board's provider gives YSF (AIR_FIT_*), 0: nothing
 	char src[RADIO_YSF_CALL_LEN + 1];	// the caller, "" not known yet
 	char src_rid[RADIO_YSF_RID_LEN + 1];	// the caller's radio ID, "" not known yet
+	bool gps_valid;		// the caller sent its position (DN)
+	bool gps_range;		// ... and ours is known: how far, which way
+	bool tx_gps;		// our next DN call carries our position: the setting is on and there is one
+	uint16_t gps_bearing;
+	uint32_t gps_dist_m;
+	int32_t gps_lat, gps_lon;	// 1e-7 degree, with gps_valid
 } radio_ysf_view_t;
+
+// What the call heard is: a submode, data (room data), or no voice we play
+typedef enum { RADIO_YSF_SUB_OTHER, RADIO_YSF_SUB_DN, RADIO_YSF_SUB_VW, RADIO_YSF_SUB_DATA } radio_ysf_sub_t;
+static inline uint8_t radio_ysf_sub(const radio_ysf_view_t *v)
+{
+	return v->flags & RADIO_YSF_DATA ? RADIO_YSF_SUB_DATA : v->flags & RADIO_YSF_NOT_DN ? RADIO_YSF_SUB_OTHER :
+	       v->rx_vw ? RADIO_YSF_SUB_VW : RADIO_YSF_SUB_DN;
+}
 
 // Counters for the debug link
 typedef struct {

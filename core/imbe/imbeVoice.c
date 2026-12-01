@@ -56,7 +56,9 @@ static imbe_voice_mic_gate_t mic_gate;
 
 void imbeVoiceRxStart(void)
 {
-	STORE(rx_seq, (uint8_t)(rx_seq + 1));
+	uint8_t n = (uint8_t)(rx_seq + 1);
+
+	STORE(rx_seq, n != 0 ? n : 1);	// 0: no call yet (imbeVoicePoll)
 }
 
 void imbeVoiceRxFrame(const uint8_t imbe[IMBE_BYTES], uint8_t errs)

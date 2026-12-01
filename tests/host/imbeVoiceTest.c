@@ -20,14 +20,15 @@ static int failures, checks;
 
 // ── The board's PCM stream ──
 static bool running, spk_on;
+static bool start_fails;
 static int starts, stops;
 static bool fake_start(audio_block_cb_t cb, void *ctx)
 {
 	(void)cb;
 	(void)ctx;
-	running = true;
 	starts++;
-	return true;
+	running = !start_fails;
+	return running;
 }
 static void fake_stop(void) { running = false; stops++; }
 static void fake_speaker(bool on) { spk_on = on; }
@@ -444,6 +445,21 @@ static void testRouteTakeover(void)
 	imbeVoiceEnd();
 }
 
+// A stream that did not start is started again by the poll, whatever the number of calls before
+static void testPollAfterManyCalls(void)
+{
+	begin();
+	start_fails = true;
+	for (int i = 1; i <= 600; i++) {
+		imbeVoiceRxStart();
+		imbeVoicePoll();
+		CHECK(starts == i, "call %d: the poll did not try to start the stream", i);
+		imbeVoiceRxEnd();
+	}
+	start_fails = false;
+	imbeVoiceEnd();
+}
+
 // PTT over a call: the voice queued before is not heard after it, whether the call ended meanwhile or goes on
 static void testTxFlushesRx(void)
 {
@@ -491,6 +507,7 @@ int main(void)
 	testMicGainLimiter();
 	testRouteTakeover();
 	testTxFlushesRx();
+	testPollAfterManyCalls();
 	printf("imbeVoiceTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

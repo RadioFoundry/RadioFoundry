@@ -61,8 +61,8 @@ def test_view_sections(radio):
     v = radio.view()
     for k in ("view", "state", "rx_hz", "ch.name", "dmr.built", "hostlink", "ui.screen", "input.idle_ms"):
         assert k in v, k
-    # View 5: the CPS counters moved from the storage section to cps (debuglink.md 3.7)
-    assert v["view"] == "5"
+    # View 6: YSF's voice, receive option and room keys moved from the ysf section (debuglink.md 3.7)
+    assert v["view"] == "6"
 
 
 @pytest.mark.feature("debuglink")

@@ -101,6 +101,7 @@ static void cfg_from_settings(const settings_t *s, position_cfg_t *c)
 	uint8_t amb = (uint8_t)((s->aprs_misc >> 4) & 7u);
 	c->ambiguity = amb <= 4 ? amb : 0;
 	c->dmr_gps = (s->aprs_flags2 & SETTINGS_APRS2_DMR_GPS) != 0;
+	c->ysf_gps = (s->aprs_flags2 & SETTINGS_APRS2_YSF_GPS) != 0;
 }
 
 static void cfg_to_settings(const position_cfg_t *c, settings_t *s)
@@ -110,7 +111,8 @@ static void cfg_to_settings(const position_cfg_t *c, settings_t *s)
 	s->aprs_lon = c->fix_lon;
 	s->aprs_alt_m = c->fix_alt_m;
 	s->aprs_misc = (uint8_t)((s->aprs_misc & 0x0Fu) | ((c->ambiguity & 7u) << 4) | SETTINGS_APRS_MISC_POSITION);
-	s->aprs_flags2 = (uint8_t)((s->aprs_flags2 & ~SETTINGS_APRS2_DMR_GPS) | (c->dmr_gps ? SETTINGS_APRS2_DMR_GPS : 0));
+	s->aprs_flags2 = (uint8_t)((s->aprs_flags2 & ~(SETTINGS_APRS2_DMR_GPS | SETTINGS_APRS2_YSF_GPS)) |
+				   (c->dmr_gps ? SETTINGS_APRS2_DMR_GPS : 0) | (c->ysf_gps ? SETTINGS_APRS2_YSF_GPS : 0));
 }
 
 void position_load(const settings_t *s)

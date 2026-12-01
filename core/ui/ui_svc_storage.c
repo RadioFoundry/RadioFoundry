@@ -404,11 +404,13 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_POS_SOURCE:
 	case UI_SET_POS_FIXED_LAT:
 	case UI_SET_POS_FIXED_LON:
-	case UI_SET_POS_DMR_CALLS: {
+	case UI_SET_POS_DMR_CALLS:
+	case UI_SET_POS_YSF_CALLS: {
 		position_cfg_t pc;
 		position_get_cfg(&pc);
 		return id == UI_SET_POS_SOURCE ? pc.pref : id == UI_SET_POS_FIXED_LAT ? pc.fix_lat :
-		       id == UI_SET_POS_FIXED_LON ? pc.fix_lon : pc.dmr_gps;
+		       id == UI_SET_POS_FIXED_LON ? pc.fix_lon :
+		       id == UI_SET_POS_DMR_CALLS ? pc.dmr_gps : pc.ysf_gps;
 	}
 #endif
 	default:
@@ -725,7 +727,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_POS_SOURCE:
 	case UI_SET_POS_FIXED_LAT:
 	case UI_SET_POS_FIXED_LON:
-	case UI_SET_POS_DMR_CALLS: {
+	case UI_SET_POS_DMR_CALLS:
+	case UI_SET_POS_YSF_CALLS: {
 		position_cfg_t pc;
 		position_get_cfg(&pc);
 		if (id == UI_SET_POS_SOURCE) {
@@ -740,8 +743,10 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 			if (value < -1800000000 || value > 1800000000)
 				return false;
 			pc.fix_lon = value;
-		} else {
+		} else if (id == UI_SET_POS_DMR_CALLS) {
 			pc.dmr_gps = value != 0;
+		} else {
+			pc.ysf_gps = value != 0;
 		}
 		position_set_cfg(&pc, hal_millis());	// in use at once, and saved
 		return true;

@@ -35,6 +35,7 @@ typedef struct {
 	int16_t fix_alt_m;		// INT16_MIN = none
 	uint8_t ambiguity;		// 0-4: the blur DMR reports get (APRS101 ch. 8; APRS encodes its own)
 	bool dmr_gps;			// our position in DMR voice calls (ETSI GPS Info LC, CONFIG_DMR_GPS)
+	bool ysf_gps;			// ... in YSF DN calls (CONFIG_YSF)
 } position_cfg_t;
 
 typedef struct {

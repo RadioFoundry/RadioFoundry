@@ -358,8 +358,9 @@ static uint8_t recent_n;
 static uint32_t recent_seen_ms;
 static bool recent_tx;
 #if CONFIG_YSF
-static bool recent_ysf_in;	// the YSF call heard now is in the list
-static bool recent_ysf_open;	// ... is heard, its callsign not yet known
+static char recent_ysf_src[RADIO_YSF_CALL_LEN + 1];	// the caller heard now, in the list (or our own, left out)
+static bool recent_ysf_own;	// ... it is our own
+static bool recent_ysf_open;	// a YSF call is heard, its callsign not yet known
 #endif
 #endif
 
@@ -375,12 +376,20 @@ static void recent_add(const ui_recent_t *r)
 		if (recent[i].src == r->src && recent[i].dst == r->dst && recent[i].out == r->out &&
 		    ui_recent_ysf(&recent[i]) == ui_recent_ysf(r) && (!ui_recent_ysf(r) || strcmp(recent[i].name, r->name) == 0))
 			break;
+	ui_recent_t was = { 0 };	// a YSF caller's last position stays with its entry
+	if (i < recent_n && ui_recent_ysf(r))
+		was = recent[i];
 	if (i == recent_n && recent_n < UI_RECENT_MAX)
 		recent_n++;
 	if (i >= recent_n)
 		i = recent_n - 1;
 	memmove(&recent[1], &recent[0], i * sizeof recent[0]);
 	recent[0] = *r;
+	if (was.gps_range) {
+		recent[0].gps_range = true;
+		recent[0].gps_dist_m = was.gps_dist_m;
+		recent[0].gps_bearing = was.gps_bearing;
+	}
 	dirty = true;
 }
 #endif
@@ -438,32 +447,46 @@ static void recent_update(const radio_view_t *v)
 	const radio_ysf_view_t *y = &v->ysf;
 	// (a VW call joined late names its caller at its end only: the view's after it)
 	if (((y->flags & RADIO_YSF_RX) || recent_ysf_open) && y->src[0]) {
-		char own[RADIO_YSF_CALL_LEN + 1];
-
-		if (!recent_ysf_in)
-			ui_svc_ysf_callsign(own);	// our own call coming back (a hotspot's echo) stays out, as DMR's own ID
-		if (!recent_ysf_in && strcmp(own, y->src) == 0) {
-			recent_ysf_in = true;
-		} else if (!recent_ysf_in) {
-			ui_recent_t r;
-			memset(&r, 0, sizeof r);
-			r.ysf = true;
-			r.dgid = y->dgid;
-			r.ms = now;
-			str_copy(r.name, sizeof r.name, y->src);
-			recent_add(&r);
-			recent_ysf_in = true;
-			str_copy(ui_st.ysf_last, sizeof ui_st.ysf_last, y->src);
-			ui_st.ysf_last_dgid = y->dgid;
-			ui_st.ysf_last_ms = now;
-		} else if (recent_n && recent[0].ysf && strcmp(recent[0].name, y->src) == 0) {
+		// Another caller is another entry, also when the reception goes on from one to the next
+		if (strcmp(recent_ysf_src, y->src) != 0) {
+			// Our own call coming back (a hotspot's echo) stays out, as DMR's own ID; another radio with our
+			// callsign doesn't, once its radio ID is in
+			if (!y->own || y->src_rid[0]) {
+				str_copy(recent_ysf_src, sizeof recent_ysf_src, y->src);
+				recent_ysf_own = y->own;
+			}
+			if (!y->own) {
+				ui_recent_t r;
+				memset(&r, 0, sizeof r);
+				r.ysf = true;
+				r.ysf_sub = radio_ysf_sub(y);
+				r.ms = now;
+				str_copy(r.name, sizeof r.name, y->src);
+				recent_add(&r);
+				str_copy(ui_st.ysf_last, sizeof ui_st.ysf_last, y->src);
+				ui_st.ysf_last_ms = now;
+				ui_st.ysf_last_sub = r.ysf_sub;
+			}
+		} else if (!recent_ysf_own && recent_n && recent[0].ysf && strcmp(recent[0].name, y->src) == 0) {
 			recent[0].ms = now;
 			ui_st.ysf_last_ms = now;
 		}
 	}
+	// Its distance: a call without a position clears the one Home shows, Recent keeps its last
+	if ((y->flags & RADIO_YSF_RX) && !y->own && recent_n && recent[0].ysf && strcmp(recent[0].name, y->src) == 0) {
+		ui_st.ysf_last_sub = recent[0].ysf_sub = radio_ysf_sub(y);
+		ui_st.ysf_last_range = y->gps_range;
+		ui_st.ysf_last_m = y->gps_dist_m;
+		ui_st.ysf_last_bearing = y->gps_bearing;
+		if (y->gps_range) {
+			recent[0].gps_range = true;
+			recent[0].gps_dist_m = y->gps_dist_m;
+			recent[0].gps_bearing = y->gps_bearing;
+		}
+	}
 	if (!(y->flags & RADIO_YSF_RX))
-		recent_ysf_in = false;
-	recent_ysf_open = (y->flags & RADIO_YSF_RX) && !recent_ysf_in;
+		recent_ysf_src[0] = 0;
+	recent_ysf_open = (y->flags & RADIO_YSF_RX) && !y->src[0];
 #endif
 	bool tx = v->state == RS_TX && d->active;
 	if (tx && !recent_tx && d->target_id != 0) {
@@ -1477,7 +1500,6 @@ static void quick_unavailable(uint8_t kind)
 	case QT_MODE: ui_toast(TR(WHY_VFO_ONE_MODE_IN_BUILD, "VFO: one mode in this build")); break;
 	case QT_TO_VFO: ui_toast(TR(WHY_VFO_NOT_IN_BUILD, "VFO: not in this build")); break;
 	case QT_VOX: ui_toast(TR(WHY_VOX_NOT_ON_RADIO_YET, "VOX: not on this radio yet")); break;
-	case QT_NONE: break;	// an empty tile: nothing to say
 	default: ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build")); break;
 	}
 }
@@ -1613,6 +1635,13 @@ static void quick_activate(int tile)
 		ui_st.dgid_edit = kind == QT_DGID ? view->ysf.tx_dgid : view->ysf.rx_dgid;
 		ui_st.quick_edit = true;
 		break;
+	case QT_YSF_GPS: {
+		bool on = !ui_svc_setting_get(UI_SET_POS_YSF_CALLS);
+		(void)ui_svc_setting_set(UI_SET_POS_YSF_CALLS, on);
+		ui_toast(on ? TR(QUICK_TOAST_YSF_GPS_ON, "GPS in YSF calls on") :
+			TR(QUICK_TOAST_YSF_GPS_OFF, "GPS in YSF calls off"));
+		break;
+	}
 	case QT_YSF_VOICE:
 		(void)ui_svc_ysf_set(view->ysf.tx_dgid, view->ysf.rx_dgid, !view->ysf.tx_vw, view->vfo ? 0 : view->channel_number);
 		break;

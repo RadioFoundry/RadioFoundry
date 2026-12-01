@@ -206,6 +206,9 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
 // A DMR caller's position (ETSI GPS Info) for the station list: named by its alias's callsign, else its DMR ID.
 // Any task. Not gated or sent anywhere: the list only
 void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, uint32_t now_ms);
+// The same for a YSF caller's position, by its callsign ("N1ABC/P", "N1ABC-7": what is before the sign). One that is
+// no callsign is left out
+void aprs_ysf_heard(const char *src, int32_t lat, int32_t lon, uint32_t now_ms);
 #endif
 
 // --- Any task ---

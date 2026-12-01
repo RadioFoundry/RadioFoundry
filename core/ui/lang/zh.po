@@ -575,6 +575,16 @@ msgid "Timeslot 2 for now"
 msgstr "暂时时隙 2"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_ON"
+msgid "GPS in YSF calls on"
+msgstr "YSF 通话带位置：开"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_OFF"
+msgid "GPS in YSF calls off"
+msgstr "YSF 通话带位置：关"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_PRIVACY_ON_FOR_NOW"
 msgid "Privacy on for now"
 msgstr "暂时开启加密"
@@ -4150,6 +4160,11 @@ msgid "Send in DMR calls"
 msgstr "DMR 通话带位置"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SEND_IN_YSF_CALLS"
+msgid "Send in YSF calls"
+msgstr "YSF 通话带位置"
+
+#: core/ui/ui_menus.c
 msgctxt "SAVE_GPS_POSITION"
 msgid "Save GPS position"
 msgstr "保存 GPS 位置"
@@ -5500,11 +5515,6 @@ msgid "Other DG-ID: not played"
 msgstr "其他 DG-ID：不播放"
 
 #: core/ui/ui_screens.c
-msgctxt "CALL_VALUE_DATA"
-msgid "Data"
-msgstr "数据"
-
-#: core/ui/ui_screens.c
 msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
 msgid "Squelch open"
 msgstr "静噪打开"
@@ -5808,6 +5818,11 @@ msgstr "{发射频率|发频}"
 msgctxt "QUICK_LABEL_ROOMS"
 msgid "Rooms"
 msgstr "房间"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_SEND_GPS"
+msgid "{Send GPS|GPS TX}"
+msgstr "{发送 GPS|GPS TX}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"

@@ -181,6 +181,11 @@ typedef struct {
 	int16_t rssi_dbm;
 	uint32_t src, dst;
 	char src_name[24];
+	bool ysf;		// src_name is a YSF callsign
+	uint8_t ysf_sub;	// ... what the call is (RADIO_YSF_SUB_*)
+	bool gps_range;
+	uint32_t gps_dist_m;
+	uint16_t gps_bearing;
 } ui_dual_rx_t;
 bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out);
 // VFO `index`'s settings (0 or 1) while something else is on view (a dual watch pane). False: not known
@@ -483,6 +488,9 @@ typedef enum {
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
+	// Our position sent in YSF DN calls 0 / 1 (Settings > Location and quick settings, CONFIG_YSF; the position
+	// service's, as UI_SET_POS_DMR_CALLS)
+	UI_SET_POS_YSF_CALLS,
 	UI_SET_COUNT
 } ui_setting_t;
 

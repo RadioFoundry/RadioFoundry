@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "board.h"
+#include "hal_time.h"
 #include "radio/radio_ysf.h"
 #include "radio/radio_bands.h"
 #include "ysf/ysf_engine.h"
@@ -14,7 +15,12 @@
 #include "codeplug/codeplug_modes.h"
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/call/dmr_call.h"
+#include "dmr/call/dmr_lc.h"
 #include "imbe/imbeVoice.h"
+#include "position/position.h"
+#if CONFIG_APRS_RX
+#include "aprs/aprs.h"
+#endif
 
 // The voice frame YSF hands on is the one the DMR side's voice path takes and gives (ysf.h)
 _Static_assert(YSF_VOICE_BYTES == DMR_AMBE_FRAME_BYTES, "one voice frame size");
@@ -189,6 +195,7 @@ static volatile uint8_t path_want;	// provider's task writes: the call being pla
 static volatile bool path_feeding;	// the provider's task is inside the path
 static uint8_t fed;			// provider's task: the path this call was begun on
 static uint32_t path_waits;		// provider's task
+#define PATH_PTT_MS	200u		// PTT: far longer than the provider's task is ever in a path. Only a stuck one gets there
 #define VW_PRIME	YSF_VCH_PER_FRAME	// a frame's voice is queued before a call plays
 
 static void *vw_mem(void)
@@ -199,8 +206,9 @@ static void *vw_mem(void)
 	return m != NULL && len >= sizeof(imbe_voice_mem_t) && ((uintptr_t)m & 7u) == 0 ? m : NULL;
 }
 
-// Radio task. False: not now (the provider's task is inside a path: the next tick), or this board can't
-static bool path_set(uint8_t to)
+// Radio task. What is received is kept out from here on; the provider's task may still be inside a path: up to wait_ms
+// for it to be out. False: it isn't (the next tick), or this board can't
+static bool path_set(uint8_t to, uint8_t wait_ms)
 {
 	uint8_t was = path;
 	void *m = NULL;
@@ -209,9 +217,12 @@ static bool path_set(uint8_t to)
 		return true;
 	path = PATH_NONE;
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
-	if (path_feeding) {
-		path = was;
-		return false;
+	while (path_feeding) {
+		if (wait_ms-- == 0) {
+			path = was;
+			return false;
+		}
+		hal_delay_ms(1);
 	}
 	if (was == PATH_VW)
 		imbeVoiceEnd();
@@ -340,7 +351,9 @@ static void path_poll(void)
 	uint8_t w = path_want;
 
 	if (w != PATH_NONE && w != path && ysf_engine_tx_state(eng) == AIR_TX_IDLE)
-		(void)path_set(w);
+		(void)path_set(w, 0);
+	if (path == PATH_VW)
+		imbeVoicePoll();	// a stream that did not start is started again
 }
 
 // A node's reply: published for the screens. A list keeps the page asked for as its first entry
@@ -454,9 +467,9 @@ bool radio_ysf_begin(const channel_t *ch, uint16_t number)
 	}
 	path_want = fed = PATH_NONE;
 	path_feeding = false;
-	(void)path_set(PATH_DN);
+	(void)path_set(PATH_DN, 0);
 	if (!ysf_engine_begin(eng, board.air, &cfg, vw_can() ? &voice_hooks : &dn_hooks, NULL)) {
-		(void)path_set(PATH_NONE);
+		(void)path_set(PATH_NONE, 0);
 		eng = NULL;
 		stats.begin_fails++;
 		return false;
@@ -475,7 +488,7 @@ void radio_ysf_end(void)
 	wx_seq++;
 	ysf_engine_end(eng);	// the provider calls nothing after its close
 	path_feeding = false;
-	(void)path_set(PATH_NONE);
+	(void)path_set(PATH_NONE, 0);
 	eng = NULL;
 }
 
@@ -518,6 +531,57 @@ static void count(const ysf_engine_view_t *ev)
 	call_base = *c;
 }
 
+// ── Position (DN) ──
+// Ours, from the position service (the ambiguity setting applied), for the caller's distance and for what goes out
+// (send: the setting). Read again every OWN_POS_MS: a fix that comes in during a call shows its distance
+#define OWN_POS_MS	500u
+static struct {
+	uint32_t ms;
+	bool read, have, send;
+	int32_t lat, lon;
+} own;
+
+static void own_read(void)
+{
+	position_cfg_t c;
+	uint32_t err_m;
+	bool dmr;
+
+	own.ms = hal_millis();
+	own.read = true;
+	own.have = position_now(&own.lat, &own.lon, &err_m, &dmr, own.ms);
+	position_get_cfg(&c);
+	own.send = c.ysf_gps;
+}
+
+static bool own_goes_out(bool vw)
+{
+	if (!own.read || hal_millis() - own.ms >= OWN_POS_MS)
+		own_read();
+	return own.have && own.send && !vw;
+}
+
+// was: the view before. The distance follows both positions during the call and stands still after it
+static void pos_view(const ysf_call_t *c, bool active, const radio_ysf_view_t *was, radio_ysf_view_t *n)
+{
+	n->tx_gps = own_goes_out(n->tx_vw);
+	n->gps_valid = c->has_pos;
+	if (!c->has_pos)
+		return;
+	n->gps_lat = c->lat;
+	n->gps_lon = c->lon;
+	if (!active) {
+		n->gps_range = was->gps_range;
+		n->gps_dist_m = was->gps_dist_m;
+		n->gps_bearing = was->gps_bearing;
+		return;
+	}
+	if (!own.have || !(n->flags & RADIO_YSF_PLAYED))
+		return;
+	n->gps_range = true;
+	dmr_gps_range(own.lat, own.lon, c->lat, c->lon, &n->gps_dist_m, &n->gps_bearing);
+}
+
 bool radio_ysf_poll(radio_ysf_view_t *v)
 {
 	ysf_engine_view_t ev;
@@ -532,6 +596,7 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 		n.rx_dgid = set.rx_dgid;
 		n.tx_dgid = set.tx_dgid;
 		n.tx_vw = set.tx_vw && vw_can();
+		n.tx_gps = own_goes_out(n.tx_vw);
 	} else {
 		path_poll();
 		ysf_engine_view(eng, &ev);
@@ -559,12 +624,21 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 		n.rx_vw = ev.rx.dt == YSF_DT_VW;
 		memcpy(n.src, ev.rx.src, sizeof n.src);
 		memcpy(n.src_rid, ev.rx.src_id, sizeof n.src_rid);
+		pos_view(&ev.rx, ev.rx_active, v, &n);
 	}
 	radio_ysf_rid(me, &weak);
+	// Another of the owner's radios has the same callsign and another radio ID: not our own call
+	if (eng != NULL)
+		n.own = n.src[0] && strcmp(n.src, eng->cfg.tx.callsign) == 0 && (!n.src_rid[0] || strcmp(n.src_rid, me) == 0);
 	if (weak)
 		n.flags |= RADIO_YSF_RID_WEAK;
 	n.fit = (uint16_t)radio_ysf_fit();
 	bool changed = memcmp(&n, v, sizeof n) != 0;
+#if CONFIG_APRS_RX
+	// A caller's position into the APRS station list, as DMR's; not our own call coming back
+	if (changed && (n.flags & RADIO_YSF_RX) && n.gps_valid && n.src[0] && eng != NULL && !n.own)
+		aprs_ysf_heard(n.src, n.gps_lat, n.gps_lon, hal_millis());
+#endif
 	*v = n;
 	return changed;
 }
@@ -596,9 +670,15 @@ static bool ysf_tx_prepare(void)
 		wx_seq++;
 		return true;
 	}
-	// The encoder's path first: the engine asks for its first frame once the header is queued
-	if (!path_set(eng->cfg.tx.vw ? PATH_VW : PATH_DN))
+	// The encoder's path first: the engine asks for its first frame once the header is queued. What is set is sent,
+	// whatever is being received, which gives way
+	if (!path_set(eng->cfg.tx.vw ? PATH_VW : PATH_DN, PATH_PTT_MS))
 		return false;
+	// Our position as it is at PTT (the configuration holds still while transmitting; params() clears it)
+	own_read();
+	eng->cfg.tx.has_pos = own.have && own.send && !eng->cfg.tx.vw;
+	eng->cfg.tx.lat = own.lat;
+	eng->cfg.tx.lon = own.lon;
 	if (!ysf_engine_tx_prepare(eng))
 		return false;
 	voice_tx(true);

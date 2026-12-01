@@ -66,6 +66,11 @@ typedef struct {
 				// played; the watch comes here when the wait ends)
 	int16_t rssi_dbm;
 	char caller[48];	// the call coming in: "Joe Smith TG 91" (with a shorter alternate, font.h)
+#if CONFIG_YSF
+	bool range;		// a YSF caller's distance and direction are known (its short form is in caller)
+	uint16_t bearing;
+	uint32_t dist_m;
+#endif
 } ui_dual_pane_t;
 
 typedef struct {
@@ -109,9 +114,12 @@ typedef struct {
 	uint8_t cc_edit;		// Color code editor: the value picked
 #if CONFIG_YSF
 	uint8_t dgid_edit;		// DG-ID editor (YSF): the value picked
-	char ysf_last[11];		// the last YSF call heard (Home's activity when idle): callsign, DG-ID, when
-	uint8_t ysf_last_dgid;
+	char ysf_last[11];		// the last YSF call heard (Home's activity when idle): callsign, when
 	uint32_t ysf_last_ms;		// 0: none yet
+	uint8_t ysf_last_sub;		// what it was (RADIO_YSF_SUB_*)
+	bool ysf_last_range;		// ... its distance and bearing are known
+	uint16_t ysf_last_bearing;
+	uint32_t ysf_last_m;
 #endif
 	uint8_t diag_first;	// first board line on the diagnostics page
 	bool locked;		// keys locked (long QUICK)
@@ -155,9 +163,7 @@ enum {
 	QT_DGID,		// YSF, in place of FM's Width: the transmit DG-ID
 	QT_RX_DGID,		// YSF, in place of the squelch (it doesn't gate YSF): the receive DG-ID
 	QT_YSF_VOICE,		// YSF, in place of VOX: whether PTT sends DN or VW
-	QT_NONE,		// an empty tile: YSF's 5 on a channel (the monitor is FM's), kept for Send GPS
-				// and Group Monitor (ysf.md 8)
-
+	QT_YSF_GPS,		// YSF, in place of the monitor: our position in DN calls
 };
 // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO
 uint8_t ui_quick_kind(int pos, const radio_view_t *v);
@@ -317,5 +323,11 @@ const char *ui_power_name(uint8_t level, uint32_t tx_hz);
 // A call from a dialing gateway on the trunked system in use (CONFIG_DMR_TRUNK_GW): the caller's number it gave
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source
 bool ui_sb_gw_caller(sbuf_t *b, uint32_t src);
+
+#if CONFIG_YSF
+// A YSF caller with what the call is: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (RADIO_YSF_SUB_*; a voice we don't play
+// has the callsign alone)
+void sb_ysf_caller(sbuf_t *b, uint8_t sub, const char *call);
+#endif
 
 #endif
