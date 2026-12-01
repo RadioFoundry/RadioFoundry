@@ -154,6 +154,8 @@
 #define BLK_DTMF_UHF		0x17u		// the 0x40 level for DTMF above 200 MHz (the UHF block's, as both below)
 #define BLK_DTMF_VHF		0x18u
 #define BLK_MIC			0x19u		// the analog microphone's level (the UHF block's, on both bands)
+#define BLK_DRIVE_220		0x17u		// the VHF block's 0x40 drive level for 200-300 MHz (BLK_DRIVE elsewhere)
+#define HZ_200			200000000u	// 200-300 MHz (the 1.25 m band): the VHF path with its own cells
 // Without calibration: the receive gain code (no default known, INF)
 #define GAIN_DEFAULT		0x50u
 
@@ -822,6 +824,15 @@ static bool cal_current(uint32_t base)
 	return written && !superseded;
 }
 
+static uint8_t cal_byte(uint32_t off, bool *ok)
+{
+	uint8_t b = 0;
+	if (!cal_read(off, &b, 1)) {
+		*ok = false;
+	}
+	return b;
+}
+
 static void cal_load(void)
 {
 	cal_base = 0;
@@ -835,7 +846,17 @@ static void cal_load(void)
 	cal_base = base;
 	if (!cal_read(CAL_UHF, cal_uhf, CAL_BLOCK_LEN) || !cal_read(CAL_VHF, cal_vhf, CAL_BLOCK_LEN)) {
 		cal_base = 0;
+		return;
 	}
+	// 1.25 m transmits only where the factory calibrated the PA for it: a radio built without the band receives
+	// there through filters made for 2 m, and its PA isn't matched for 220
+	uint8_t low[6], mid[6];
+	bool ok = true;
+	for (uint32_t i = 0; i < 6u; i++) {
+		low[i] = cal_byte(CAL_PWR_VHF + 39u + i, &ok);
+		mid[i] = cal_byte(CAL_PWR_VHF + 0x40u + 39u + i, &ok);
+	}
+	d578uv_band_220_tx(ok && pa_220_calibrated(low, mid));
 }
 
 uint32_t d578uv_tx_hz(void)
@@ -847,15 +868,6 @@ char d578uv_cal_copy(uint8_t *fqca)
 {
 	*fqca = cal_base != 0 ? cal_uhf[0] : 0;	// BLK_FQCA
 	return cal_base == CAL_A ? 'A' : cal_base == CAL_B ? 'B' : 0;
-}
-
-static uint8_t cal_byte(uint32_t off, bool *ok)
-{
-	uint8_t b = 0;
-	if (!cal_read(off, &b, 1)) {
-		*ok = false;
-	}
-	return b;
 }
 
 // ---- The PA5 device's trims from the calibration (5.5, rf_plan.h) ----
@@ -907,8 +919,11 @@ static uint8_t rx_gain_code(uint32_t hz, bool side_b)
 		code = (uint8_t)(cal_uhf[blk] + cal_byte(t + CAL_AGC_UHF_REF, &ok) - cal_byte(t + (idx < 25 ? idx : 24), &ok));
 	} else {
 		uint32_t t = side_b ? CAL_AGC_VHF_B : CAL_AGC_VHF_A;
-		uint32_t idx = hz >= 136000000u ? (hz - 136000000u) / 2000000u : 0;
-		code = (uint8_t)(cal_vhf[blk] + cal_byte(t + CAL_AGC_VHF_REF, &ok) - cal_byte(t + (idx < 20 ? idx : 19), &ok));
+		// 2 MHz cells: 0-19 from 136 MHz, 20-24 from 220 MHz
+		uint32_t idx = hz >= HZ_200 ? (hz >= 220000000u ? 20u + (hz - 220000000u) / 2000000u : 20u) :
+			       hz >= 136000000u ? (hz - 136000000u) / 2000000u : 0;
+		uint32_t top = hz >= HZ_200 ? 24u : 19u;
+		code = (uint8_t)(cal_vhf[blk] + cal_byte(t + CAL_AGC_VHF_REF, &ok) - cal_byte(t + (idx < top ? idx : top), &ok));
 	}
 	return ok ? code : GAIN_DEFAULT;
 }
@@ -930,6 +945,14 @@ static uint8_t tx_dac(uint32_t hz, uint8_t p)
 		table = CAL_PWR_UHF + 0x80u * p;
 		idx = (hz - 400000000u) / 1000000u;
 		ref = CAL_PWR_UHF_REF;
+	} else if (hz >= HZ_200) {
+		if (hz < 220000000u || hz >= 226000000u) {
+			return 0;
+		}
+		table = CAL_PWR_VHF + 0x40u * p;
+		idx = 39u + (hz - 220000000u) / 1000000u;	// cells 39-44
+		idx = idx > 44u ? 44u : idx;
+		ref = CAL_PWR_VHF_REF;
 	} else {
 		if (hz < 136000000u || hz >= 176000000u) {
 			return 0;
@@ -947,9 +970,16 @@ static uint8_t tx_dac(uint32_t hz, uint8_t p)
 // its level's, 0 = the level's. tx() takes it, tx_off() clears it
 static volatile uint16_t drive_next;
 
+// The level transmitted for level on hz: 200-300 MHz has only the two lowest, so the higher ones give the second
+static uint8_t band_level(uint32_t hz, uint8_t level)
+{
+	return hz >= HZ_200 && hz <= UHF_FROM_HZ && level > 1u ? 1u : level;
+}
+
 // hal_radio_t.tx_drive_level: the DAC word (12 bits) for a level at hz (pa_drive); 0 without calibration there
 static uint16_t tx_drive_level(uint32_t hz, uint8_t level)
 {
+	level = band_level(hz, level);
 	bool uhf = hz > UHF_FROM_HZ;
 	return pa_drive(uhf, level, tx_dac(hz, level), level <= 3u ? (uhf ? cal_uhf : cal_vhf)[BLK_PWR + level] : 0);
 }
@@ -2412,7 +2442,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 #endif
 	aux = AUX_NONE;
 	// The TX start's register 4, by band and level
-	aux_write(AUX_TRIM_TX, trim_tx(hz / 10u, power, cal_uhf[BLK_TRIM_TX], cal_vhf[BLK_TRIM_TX]));
+	aux_write(AUX_TRIM_TX, trim_tx(hz / 10u, band_level(hz, power), cal_uhf[BLK_TRIM_TX], cal_vhf[BLK_TRIM_TX]));
 	if (mode == RADIO_MODE_DMR && !air) {
 #if CONFIG_DMR
 		return dmr_tx(hz, dac);
@@ -2431,7 +2461,8 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	bool wide = bw == RADIO_BW_25K && !air;
 	superhet_tx_t job = {
 		.hz = hz, .synth_hz = synth_hz(hz), .tone = t != NULL ? chip_tone(t->type) : SUPERHET_TONE_NONE,
-		.tone_value = t != NULL ? t->value : 0, .wide = wide, .drive = (uhf ? cal_uhf : cal_vhf)[BLK_DRIVE],
+		.tone_value = t != NULL ? t->value : 0, .wide = wide,
+		.drive = uhf ? cal_uhf[BLK_DRIVE] : cal_vhf[hz >= HZ_200 ? BLK_DRIVE_220 : BLK_DRIVE],
 		.cal_ctcss = cal_uhf[BLK_TONE_CTCSS], .cal_dcs = cal_uhf[BLK_TONE_DCS],
 		.mic_gain = QA4818_MIC_GAIN_DEFAULT, .mic_cal = cal_uhf[BLK_MIC],
 	};

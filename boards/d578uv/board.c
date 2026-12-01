@@ -30,9 +30,12 @@
 #error "set BOARD_PACKET_MODEM, BOARD_SLOPE_TAP, BOARD_VOLUME_B and BOARD_TEMP in board.mk, BOARD_NO_PCM in config.mk"
 #endif
 
-static const band_t bands[] = {
+// Not const: the 1.25 m entry transmits only on a radio calibrated for it (d578uv_band_220_tx)
+static band_t bands[] = {
 	{ 136000000, 174000000, true },
 	{ 400000000, 480000000, true },
+#define BAND_220	2
+	{ 220000000, 225000000, false },	// 1.25 m: the VHF path, Low and Mid only (radio_d578uv.c, band_level)
 #if CONFIG_AM_RX
 	{ 108000000, 136000000, false },	// the air band, AM receive only
 #endif
@@ -45,10 +48,18 @@ static const band_t bands[] = {
 // differs: 45 W on UHF, 50 W on VHF
 static const char *const power_names[] = { "1W", "10W", "25W", "45W" };
 static const char *const power_names_vhf[] = { "1W", "10W", "25W", "50W" };
+// 1.25 m: the two lowest only, the higher levels send the second (not measured on a 220 radio yet)
+static const char *const power_names_220[] = { "1W", "10W", "10W", "10W" };
 static const board_power_band_t power_bands[] = {
 	{ 136000000u, 174000000u, power_names_vhf },
 	{ 400000000u, 480000000u, power_names },
+	{ 220000000u, 225000000u, power_names_220 },
 };
+
+void d578uv_band_220_tx(bool on)
+{
+	bands[BAND_220].tx = on;
+}
 
 // The front keys (docs/user/23-radios.md, "AT-D578UV keys"). Up and down are the knob and the microphone's Up and Down,
 // so P1 and P2 take the jobs of * and # (QUICK, held: the next zone; CONTEXT, held: the talk target). MENU confirms

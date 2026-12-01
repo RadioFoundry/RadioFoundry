@@ -144,6 +144,9 @@ void d578uv_side_b_state(bool *busy, bool *audio);
 bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len);
 // The band split: the UHF path from here up
 #define D578UV_UHF_FROM_HZ	300000000u
+
+// The 1.25 m band transmits (board.c): set from the calibration at start-up, before the core reads the bands
+void d578uv_band_220_tx(bool on);
 // The frequency the RF chips were last keyed on, FM or DMR (radio_d578uv.c)
 uint32_t d578uv_tx_hz(void);
 // The calibration copy in use: 'A', 'B' or 0 for none; *fqca the UHF block's byte 0 (radio_d578uv.c)

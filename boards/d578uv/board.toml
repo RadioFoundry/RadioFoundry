@@ -18,7 +18,7 @@ aprs_tocall = "D"
 # One-line summaries for the site and the generated tables
 [hardware]
 cpu = "GD32F303"
-bands = "136-174 / 400-480 MHz"
+bands = "136-174 / 220-225 / 400-480 MHz"
 power = "up to 50 W"
 display = "1.77\" color, 160 × 128"
 gallery = "160x128"

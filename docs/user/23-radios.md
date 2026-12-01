@@ -707,6 +707,9 @@ The radio vibrates for messages, call alerts and emergencies (**Settings > Sound
 ## AnyTone AT-D578UV
 
 A mobile radio for 136-174 and 400-480 MHz with a color screen, a front knob, front keys and a hand microphone.
+The 220-225 MHz band receives on every AT-D578UV. Transmitting there works only on radios built and calibrated for
+220 MHz, at the two lowest power levels; other radios refuse to transmit on 220 MHz. Receive on a radio without the
+220 MHz filters is weak.
 This section is the radios with a GigaDevice GD32F303 processor; the radios with an AT32 processor take their own
 image ([AT-D578UV (AT32)](#anytone-at-d578uv-at32)). It runs on the radio.
 

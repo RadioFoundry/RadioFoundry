@@ -135,8 +135,20 @@ static void test_mod_gain(void)
 	CHECK(mod_gain_at(0x0DACu, uhf, true, 130000000u) == 3623u);	// below the first point
 }
 
+static void test_pa_220(void)
+{
+	static const uint8_t low_flat[6] = { 0x2A, 0x2A, 0x2A, 0x2A, 0x2A, 0x2A }, mid_flat[6] = { 0x48, 0x48, 0x48, 0x48, 0x48, 0x48 };
+	static const uint8_t low_cal[6] = { 0x26, 0x27, 0x27, 0x28, 0x29, 0x29 }, zero[6] = { 0 };
+	CHECK(!pa_220_calibrated(low_flat, mid_flat));	// a radio without the 220 band (the bench unit's rows)
+	CHECK(pa_220_calibrated(low_cal, mid_flat));
+	CHECK(pa_220_calibrated(low_flat, low_cal));
+	CHECK(!pa_220_calibrated(low_cal, zero));
+	CHECK(!pa_220_calibrated(zero, zero));
+}
+
 int main(void)
 {
+	test_pa_220();
 	test_am_lo();
 	test_mod_gain();
 	test_trim_tables();

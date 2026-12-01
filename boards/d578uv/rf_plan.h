@@ -101,6 +101,22 @@ static inline uint8_t trim_tx(uint32_t f, uint8_t level, uint8_t uhf_16, uint8_t
 	return level <= 2u ? 0x78u : vhf_16;
 }
 
+// Whether the factory calibrated the PA for 220-225 MHz: the power table's six 220 cells (cells 39-44) of the Low and Mid
+// rows (the only levels used there). A radio built without the 220 band leaves them all one value per row (measured on
+// one: 2A and 48 throughout, beside 2 m rows that change every MHz), or 0; a calibrated row changes over the band
+static inline bool pa_220_calibrated(const uint8_t low[6], const uint8_t mid[6])
+{
+	bool low_flat = true, mid_flat = true;
+	for (int i = 0; i < 6; i++) {
+		if (low[i] == 0 || mid[i] == 0) {
+			return false;
+		}
+		low_flat = low_flat && low[i] == low[0];
+		mid_flat = mid_flat && mid[i] == mid[0];
+	}
+	return !low_flat || !mid_flat;
+}
+
 // The PA DAC word (12 bits) for power level 0-3 from the factory value for that level and frequency (8 bits, 0 = none),
 // as measured with a wattmeter: the factory rows put out 1.5-2 times their ratings. The lowest level follows the
 // absolute drive at the bottom of the PA's curve, so it is a measured word at the band's reference frequency (the
