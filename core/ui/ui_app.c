@@ -98,6 +98,8 @@ static char emerg_name[CODEPLUG_NAME_LEN + 1];
 const radio_view_t *ui_view(void) { return view; }
 ui_frame_t *ui_frame(void) { return &stack[sp]; }
 uint8_t ui_depth(void) { return sp; }
+// n more screens fit above the one on top without the stack replacing its newest
+bool ui_stack_room(uint8_t n) { return sp + n < UI_STACK_MAX; }
 void ui_dirty(void) { dirty = true; }
 static void update_focus_target(void);
 void ui_focus_changed(void) { update_focus_target(); }

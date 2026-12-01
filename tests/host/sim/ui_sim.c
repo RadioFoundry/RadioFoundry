@@ -91,6 +91,7 @@
 #undef board
 #include "hal_time.h"
 #include "ui/gfx.h"
+#include "ui/font.h"
 #include "ui/fmt.h"
 #include "ui/ui_screens.h"
 #include "ui/ui_app.h"
@@ -138,7 +139,8 @@ void gfx_fit_trace(const char *src, const char *out)
 // them read as one word. Marks of 6 px or less (scroll marks, ellipsis dots) and lines (one pixel thick) are left out.
 
 static bool worst;	// sim_worst: worst-case codeplug content
-static bool sim_m17_ct;		// m17contacts: kind-6 contacts at slots SIM_M17_CT1 and +1
+static bool sim_m17_ct;		// m17contacts: kind-6 contacts at slots SIM_M17_CT1 and +1 (m17contacts:low: the first free ones)
+static uint16_t sim_m17_ct1;
 static uint16_t full_contacts;	// contacts:full / :<n>: every contact number up to it used, but every third
 static bool full_channels;	// channels:full: every channel number used, but every third past 40
 
@@ -1164,6 +1166,7 @@ bool ui_svc_write_contact(uint16_t index, const contact_t *c)
 #endif
 
 #define SIM_M17_CT1	200u
+#define SIM_M17_CT_LOW	(N_CONTACTS + 1u)	// the first slots no numeric contact holds
 // Any contact at a slot, kind contacts too (the codeplug's own readers split them: codeplug_contact, codeplug_kind_contact)
 static bool sim_any_contact(uint16_t index, contact_t *out)
 {
@@ -1174,13 +1177,13 @@ static bool sim_any_contact(uint16_t index, contact_t *out)
 		}
 	}
 #if CONFIG_M17
-	if (sim_m17_ct && (index == SIM_M17_CT1 || index == SIM_M17_CT1 + 1u)) {
+	if (sim_m17_ct && (index == sim_m17_ct1 || index == sim_m17_ct1 + 1u)) {
 		memset(out, 0, sizeof *out);
-		strcpy(out->name, index == SIM_M17_CT1 ? "Paddy" : "GB7 hotspot");
+		strcpy(out->name, index == sim_m17_ct1 ? "Paddy" : "GB7 hotspot");
 		out->type = CONTACT_OF_KIND | 6u;
 		// The sim's M17 addresses are slots of its own callsign table (m17_dst_parse): a contact is the slot's number
 		uint64_t addr = 0;
-		m17_dst_parse(index == SIM_M17_CT1 ? "MM9PDY" : "M17-M17 A", &addr);
+		m17_dst_parse(index == sim_m17_ct1 ? "MM9PDY" : "M17-M17 A", &addr);
 		out->id = (uint32_t)(addr >> 16);
 		out->id_lo = (uint16_t)addr;
 		return true;
@@ -3477,6 +3480,23 @@ static bool check(const char *kv, char *err, size_t len)
 			def->item(s.focus, &it);
 		snprintf(got, sizeof got, "%s", it.value);
 	}
+	else if (strcmp(key, "ctslot") == 0)	// the slot of the last contact written
+		snprintf(got, sizeof got, "%u", n_ct_edits > 0 ? (unsigned)sim_ct_edits[n_ct_edits - 1u].index : 0u);
+	else if (strcmp(key, "marked") == 0) {	// the labels of the rows that carry the in-force dot as their key, comma apart
+		const ui_scr_def_t *def = ui_scr[ui_frame()->scr];
+		got[0] = '\0';
+		for (uint16_t i = 0; def->item != NULL && i < s.count; i++) {
+			ui_item_t it = { 0 };
+			def->item(i, &it);
+			if (it.num != GLYPH_DOT[0])
+				continue;
+			if (got[0] != '\0')
+				strncat(got, ",", sizeof got - strlen(got) - 1);
+			strncat(got, it.label, sizeof got - strlen(got) - 1);
+		}
+		if (got[0] == '\0')
+			snprintf(got, sizeof got, "none");
+	}
 	else if (strcmp(key, "quick8") == 0) {
 		char label[24];
 		if (!ui_quick_tile(7, ui_view(), &ui_st, label, sizeof label, got, sizeof got))
@@ -4683,8 +4703,9 @@ static bool run_token(char *t, char *err, size_t len)
 		board.hwopt_count = 2;
 		return true;
 	}
-	if (strcmp(t, "m17contacts") == 0) {	// M17 contacts in the contact table
+	if (strcmp(t, "m17contacts") == 0) {	// M17 contacts in the contact table; m17contacts:low puts them in the first free slots
 		sim_m17_ct = true;
+		sim_m17_ct1 = arg != NULL && strcmp(arg, "low") == 0 ? SIM_M17_CT_LOW : SIM_M17_CT1;
 		sim_cp_serial++;
 		changed();
 		advance(200);

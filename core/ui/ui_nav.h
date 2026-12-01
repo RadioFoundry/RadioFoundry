@@ -141,6 +141,7 @@ extern ui_target_t ui_target;		// the target of SCR_ACTIONS / SCR_COMPOSE
 const radio_view_t *ui_view(void);
 ui_frame_t *ui_frame(void);
 uint8_t ui_depth(void);
+bool ui_stack_room(uint8_t n);
 void ui_push(uint8_t scr, uint16_t arg);
 #if CONFIG_M17_PACKET
 extern ui_msg_t ui_message_scratch;

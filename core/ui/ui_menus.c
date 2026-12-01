@@ -733,6 +733,17 @@ static void contacts_item(uint16_t i, ui_item_t *it)
 static bool contacts_is_new(uint16_t i) { return CONFIG_CONTACT_EDIT && i < ui_filter_count() && ui_filter_raw(i) == 0; }
 static uint16_t contacts_list_raw_count(void) { return (uint16_t)(contacts_raw_count() + CONTACTS_NEW); }
 
+// The Contacts list opened from the DMR talk target picker's "Select contact" (this arg) lists numeric contacts only: it
+// picks a DMR target, which an M17 contact is not
+#define CONTACTS_NUMERIC	1u
+
+#if CONFIG_M17_CONTACTS
+static bool contacts_with_kinds(void)
+{
+	return !(ui_frame()->scr == SCR_CONTACTS && ui_frame()->arg == CONTACTS_NUMERIC);
+}
+#endif
+
 static bool contacts_list_raw_label(uint16_t raw, char *buf, uint8_t len)
 {
 #if CONFIG_CONTACT_EDIT
@@ -742,7 +753,7 @@ static bool contacts_list_raw_label(uint16_t raw, char *buf, uint8_t len)
 	}
 #endif
 #if CONFIG_M17_CONTACTS
-	ct_kinds = true;
+	ct_kinds = contacts_with_kinds();
 	bool ok = contacts_raw_label((uint16_t)(raw - CONTACTS_NEW), buf, len);
 	ct_kinds = false;
 	return ok;
@@ -759,7 +770,7 @@ static void contacts_list_raw_each(ui_raw_fn fn, void *ctx, bool labels)
 		return;
 #endif
 #if CONFIG_M17_CONTACTS
-	ct_kinds = true;
+	ct_kinds = contacts_with_kinds();
 #endif
 	contacts_rows(CONTACTS_NEW, fn, ctx, true);
 #if CONFIG_M17_CONTACTS
@@ -3950,8 +3961,16 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		sb_onoff(&b, ced_air.m17.can_squelch);
 		break;
 	case CE_M17_DST:
-		sb_str(&b, ced_m17_text[0] != '\0' ? ced_m17_text : "ALL");
+	{
+		uint64_t dst;
+		char who[CODEPLUG_NAME_LEN + 1];
+		// a contact's name, else the callsign as typed; blank is broadcast
+		if (ced_m17_text[0] != '\0' && m17_dst_parse(ced_m17_text, &dst) && dst != M17_ADDR_BROADCAST)
+			sb_str(&b, ui_m17_who(dst, who));
+		else
+			sb_str(&b, ced_m17_text[0] != '\0' ? ced_m17_text : "ALL");
 		break;
+	}
 #endif
 	case CE_RX:
 		sb_freq(&b, ch->rx_hz);
@@ -8976,7 +8995,7 @@ static bool picker_target(uint16_t i, ui_target_t *t)
 static void picker_select(uint16_t i, bool hold)
 {
 	if (i > n_picks) {
-		ui_push(SCR_CONTACTS, 0);	// PTT, OK, hold OK and # work there as here
+		ui_push(SCR_CONTACTS, CONTACTS_NUMERIC);	// PTT, OK, hold OK and # work there as here
 		return;
 	}
 	if (i == n_picks) {
@@ -9021,9 +9040,13 @@ static uint64_t pk_dst;		// the destination in force: the row with it is marked 
 static uint8_t pk_mode;
 static char m17_talk_text[M17_ADDR_CHARS_MAX + 1];
 
+static void m17_talk_prepare(void);
+
+// The picker's state is set before the push: the list is built then, and Save as contact depends on it
 static void m17_pick_open(uint8_t mode)
 {
 	pk_mode = mode;
+	m17_talk_prepare();
 	ui_push(SCR_M17_TALK_TO, 0);
 }
 
@@ -9070,6 +9093,10 @@ static bool pk_save_ok(void)
 	char name[CODEPLUG_NAME_LEN + 1];
 	uint64_t a;
 	if (pk_mode == M17_PICK_MESSAGE || pk_dst == M17_ADDR_BROADCAST || pk_dst == 0)
+		return false;
+	// The contact editor and, over it, a text entry must fit above the picker: a full stack replaces its newest screen,
+	// which would drop the editor under the picker (and, from the channel editor, its Discard question)
+	if (!ui_stack_room(2))
 		return false;
 	for (uint16_t raw = PK_ECHO; raw <= PK_UNLINK; raw++)
 		if (m17_dst_parse(m17_presets[raw - 1u], &a) && a == pk_dst)
@@ -9193,23 +9220,11 @@ static uint16_t pk_at(uint16_t i)
 #endif
 }
 
-// The raw row of the destination in force: a fixed row, else the first contact with it, else Default's (no row)
-static uint16_t pk_raw_in_force(void)
-{
-	for (uint16_t raw = PK_ALL; raw <= PK_UNLINK; raw++) {
-		uint64_t a;
-		if (pk_fixed_shown(raw) && m17_dst_parse(m17_presets[raw - 1u], &a) && a == pk_dst)
-			return raw;
-	}
-#if CONFIG_M17_CONTACTS
-	uint16_t slot = m17_contact_find(pk_dst, NULL);
-	if (slot != 0)
-		return (uint16_t)(PK_FIRST + slot - 1u);
-#endif
-	return PK_DEFAULT;
-}
+// The dot before the row of the destination in force. It is the row's key mark, so it shows on a row with no value
+// and on a 1-bit display, where a color change would not
+#define PK_MARK		GLYPH_DOT[0]
 
-static void m17_talk_enter(void)
+static void m17_talk_prepare(void)
 {
 	const radio_m17_selected_t *sel = ui_m17_selected(ui_view());
 	m17_talk_generation = sel != NULL ? sel->generation : 0;
@@ -9223,11 +9238,46 @@ static void m17_talk_enter(void)
 	if (pk_mode == M17_PICK_EDITOR && !m17_dst_parse(ced_m17_text, &pk_dst))
 		pk_dst = M17_ADDR_BROADCAST;
 #endif
+}
+
+// A fixed row that holds the destination in force
+static bool pk_fixed_in_force(uint16_t raw)
+{
+	uint64_t a;
+	return pk_fixed_shown(raw) && m17_dst_parse(m17_presets[raw - 1u], &a) && a == pk_dst;
+}
+
+// Default is the row in force when Quick talks to the channel's own destination and no other row holds it
+static bool pk_default_in_force(void)
+{
+	char name[CODEPLUG_NAME_LEN + 1];
+	if (pk_mode != M17_PICK_QUICK || pk_dst != m17_talk_base)
+		return false;
+	for (uint16_t raw = PK_ALL; raw <= PK_UNLINK; raw++)
+		if (pk_fixed_in_force(raw))
+			return false;
+	return !ui_m17_contact_name(pk_dst, name);
+}
+
+// The row of the destination in force: a fixed row, a contact, Default, else Type a callsign (the destination was typed)
+static uint16_t pk_raw_in_force(void)
+{
+	for (uint16_t raw = PK_ALL; raw <= PK_UNLINK; raw++) {
+		if (pk_fixed_in_force(raw))
+			return raw;
+	}
+#if CONFIG_M17_CONTACTS
+	uint16_t slot = m17_contact_find(pk_dst, NULL);
+	if (slot != 0)
+		return (uint16_t)(PK_FIRST + slot - 1u);
+#endif
+	return pk_default_in_force() ? PK_DEFAULT : PK_TYPE;
+}
+
+// Opens on the row of the destination in force, whichever row it is
+static void m17_talk_enter(void)
+{
 	uint16_t want = pk_raw_in_force();
-	// Quick opens on Default while the destination is a fixed row (its marker shows it): the programmed one is the
-	// usual case and the first row is where a hand falls. A contact, or the editor's and the message's own rows, focus
-	if (want == PK_DEFAULT || (pk_mode == M17_PICK_QUICK && want < PK_FIRST))
-		return;
 	for (uint16_t i = 0; i < m17_talk_count(); i++) {
 		if (pk_at(i) == want) {
 			ui_frame()->focus = i;
@@ -9244,6 +9294,8 @@ static void m17_talk_item(uint16_t i, ui_item_t *it)
 	if (raw == PK_DEFAULT) {
 		str_copy(it->label, sizeof it->label, TR(VALUE_DEFAULT, "Default"));
 		str_copy(it->value, sizeof it->value, ui_m17_who(m17_talk_base, name));
+		if (pk_default_in_force())
+			it->num = PK_MARK;
 	} else if (raw == PK_TYPE) {
 		str_copy(it->label, sizeof it->label, TR(M17_ROW_TYPE_CALLSIGN, "Type a callsign" GLYPH_ELLIPSIS));
 #if PK_HAS_SAVE
@@ -9254,8 +9306,8 @@ static void m17_talk_item(uint16_t i, ui_item_t *it)
 #endif
 	} else if (raw <= PK_UNLINK) {
 		str_copy(it->label, sizeof it->label, m17_presets[raw - 1u]);
-		if (m17_dst_parse(m17_presets[raw - 1u], &a) && a == pk_dst)
-			it->flags |= UI_ITEM_TEMP;
+		if (pk_fixed_in_force(raw))
+			it->num = PK_MARK;
 	}
 #if CONFIG_M17_CONTACTS
 	else {
@@ -9265,7 +9317,7 @@ static void m17_talk_item(uint16_t i, ui_item_t *it)
 			str_copy(it->label, sizeof it->label, c.name);
 			str_copy(it->value, sizeof it->value, pk_text(a, call));
 			if (a == pk_dst)
-				it->flags |= UI_ITEM_TEMP;
+				it->num = PK_MARK;
 		}
 	}
 #endif
@@ -9367,7 +9419,8 @@ static void pk_choose(uint64_t dst, bool channel_default)
 #endif
 #if CONFIG_M17_PACKET
 	} else {
-		str_copy(m17_dest_edit, sizeof m17_dest_edit, pk_text(dst, tmp));
+		// broadcast is a blank To: the composer shows it as "All", as after a blank typed entry
+		str_copy(m17_dest_edit, sizeof m17_dest_edit, dst == M17_ADDR_BROADCAST ? "" : pk_text(dst, tmp));
 		ui_pop();
 		m17_dest_kept();
 		return;
