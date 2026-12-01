@@ -967,6 +967,14 @@ static void testAdapt(void)
 	run_adapt(&tone, true, &ns1);
 	air_softmodem_adapt_get(&v);
 	CHECK(v.tone_dhz == 1000, "a weak half of a harmonic: %u", v.tone_dhz);
+	// A tone by more than a level makes the equalizer learn from wrong decisions until it is picked: the taps start
+	// over with the notch, or the symbols stay wrong without the tone (30 % of them)
+	sample_tap(8000, 17, 3600, 2000, 300, 200);
+	add_tone(100.0, 1.1 * 1800);
+	e1 = run_adapt(&both, true, &ns1);
+	air_softmodem_adapt_get(&v);
+	printf("  100 Hz tone, 1.1 of a level, equalizer: symbol errors %.2f %%\n", 100 * e1);
+	CHECK(v.tone_dhz == 1000 && e1 < 0.2, "equalizer under a strong tone: %u, %.4f", v.tone_dhz, e1);
 	// A strong high tone is part of a sync's distance from its line: the profile that asks for the notch still takes
 	// the syncs that come before the tone is picked
 	sample_tap(8000, 17, 3600, 2000, 300, 150);

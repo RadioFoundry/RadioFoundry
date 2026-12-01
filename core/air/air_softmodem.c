@@ -302,16 +302,21 @@ void air_softmodem_adapt_get(air_softmodem_adapt_view_t *out)
 // channel; a search over again costs the next call its first second or so. Longer than a lost sync or two in a call
 #define ADAPT_FORGET_S	2
 
+static void eq_reset(air_softmodem_adapt_t *a)
+{
+	memset(a->eq_w, 0, sizeof a->eq_w);
+	a->eq_w[EQ_MID] = EQ_ONE;
+	memset(a->eq_past, 0, sizeof a->eq_past);
+	adapt_view.eq_center = EQ_ONE;
+}
+
 // The equalizer a pass-through: a new lock owes nothing to the last signal's channel. The tone search and the notch
 // (tone) only when the session opens: the tone a repeater sends belongs to the channel and outlasts every lock, and
 // a strong one costs locks itself, so a search that started over at each never reached its second block, and the
 // notch that would have kept the lock went with it
 static void adapt_reset(air_softmodem_adapt_t *a, bool tone)
 {
-	memset(a->eq_w, 0, sizeof a->eq_w);
-	a->eq_w[EQ_MID] = EQ_ONE;
-	memset(a->eq_past, 0, sizeof a->eq_past);
-	adapt_view.eq_center = EQ_ONE;
+	eq_reset(a);
 	// The frame before is lost either way (the place in the frame may have moved): nothing is compared against it
 	// until a frame has passed again. What the tone filters summed and the notch stay
 	memset(a->hist, 0xFF, sizeof a->hist);
@@ -500,6 +505,9 @@ static void tone_block(air_softmodem_t *m)
 	a->sel_p = p[best];
 	adapt_view.tone_dhz = tones_ctcss[best];
 	adapt_view.tone_picks++;
+	// The equalizer learned under the tone (one of 800 Hz deviation makes runs of decisions wrong): its taps are wrong
+	// without it, and it doesn't come back from them by itself
+	eq_reset(a);
 }
 
 // One symbol into the search. Its slicing error counts only where the neighborhood (this symbol and the two before)

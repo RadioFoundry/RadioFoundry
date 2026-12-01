@@ -194,7 +194,7 @@ nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
 | Filter | 7 taps a symbol apart, on the soft values: the symbols before from its own memory, those after from the line |
 | Adaptation | Decision-directed normalized LMS towards the level decided, step 2^-6, only within the sync spacing of the last sync |
 | Limits | Center tap held within 0.7-1.2. A side tap past 0.5 resets all taps to a pass-through |
-| Reset | Each new lock starts from a pass-through |
+| Reset | Each new lock starts from a pass-through, and so does a notch just set: what the taps learned under a strong tone is wrong without it |
 
 **`AIR_RX_TONE`: CTCSS notch**
 
@@ -206,7 +206,7 @@ nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
 | Notch | On the input samples: zeros at the tone's exact frequency, poles inside at Q 20, unity gain at DC. Run as differences from a double zero and pole at DC, 20 bits each: 49 dB off a 69.3 Hz tone. The output may reach twice the samples' range inside the loop and is clipped after it, so peaks near full scale don't put the tone back |
 | Sync | A sync is taken up to a fit error of 160 (256 x the mean square distance from the fitted line, in levels) where the profile asks for the notch, 92 otherwise: a tone is part of that distance until it is taken out |
 | Reset | The search and the notch start over when the session opens and after 2 s with no sync (the signal gone: a repeater's tone goes with its carrier); locks and resets keep them |
-| Limits | On a radio's recordings without a tone, no block passed 9. What a notch leaves of a tone sent through a receiver is more than of the same tone added after it |
+| Limits | On a radio's recordings without a tone, no block passed 9. What a notch leaves of a tone sent through a receiver is more than of the same tone added after it. At 800 Hz tone deviation, 100 Hz can be found seconds late, the call in pieces until then; at 300 Hz, 189.9 and 206.5 Hz can move to 199.5 Hz |
 
 **`AIR_RX_DCS`: DCS remover**
 
