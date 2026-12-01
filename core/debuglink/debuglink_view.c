@@ -17,6 +17,12 @@
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
 #include "storage/storage.h"
+#if CONFIG_CW_SEND
+#include "radio/radio_cwmsg.h"
+#endif
+#if CONFIG_CW_DECODE
+#include "radio/radio_cwdec.h"
+#endif
 #if CONFIG_VOICE_CAPTURE
 #include "dmr/ambe/ambeVoice.h"
 #endif
@@ -405,6 +411,9 @@ static void link_section(dl_text_t *t)
 		(unsigned)input_injected_keys());
 	dl_text(t, "input.encoder_total=%d\n", (int)input_encoder_total());
 	dl_text(t, "input.switch_pos=%d\n", (int)input_switch_pos());
+	uint32_t scan_max, scan_slow;
+	input_scan_stats(&scan_max, &scan_slow);
+	dl_text(t, "input.scan_max_ms=%u\ninput.scan_slow=%u\n", (unsigned)scan_max, (unsigned)scan_slow);
 	hal_encoder_stats_t es;
 	uint32_t deferred;
 	bool stats = input_encoder_stats(&es, &deferred);
@@ -570,6 +579,44 @@ static void board_section(dl_text_t *t)
 	}
 }
 
+// CW messages (docs/spec/morse.md 5): keying now, the last outcome, the counters, the keyer's settings
+static void cw_section(const radio_view_t *v, dl_text_t *t)
+{
+#if CONFIG_CW_SEND
+	static const char *const results[] = { "none", "sent", "cut", "not_fm", "busy", "no_tx", "too_long", "empty" };
+	radio_cwmsg_view_t c;
+	radio_cwmsg_get(&c);
+	dl_text(t, "cw.built=1\ncw.tx=%u\ncw.active=%u\ncw.last=%s\ncw.serial=%u\n", v->cw_tx, c.active,
+		c.last < sizeof(results) / sizeof(results[0]) ? results[c.last] : "?", c.serial);
+	dl_text(t, "cw.requests=%u\ncw.sent=%u\ncw.cut=%u\ncw.refused=%u\ncw.last_ms=%u\n", c.requests, c.sent, c.cut,
+		c.refused, (unsigned)c.last_ms);
+	// Hand keying's timing (morse.md 8.2, 10.3): both stay 0
+	dl_text(t, "cw.key_late=%u\ncw.key_drop=%u\ncw.side_hw=%u\ncw.sidetone=%u\n", v->cw_key_late, v->cw_key_drop,
+		radio_cw_sidetone_capable(), (SETTINGS_FIELD(cw_flags) & SETTINGS_CW_SIDETONE_OFF) == 0);
+	// The settings as stored (0 = the default: 20 wpm, standard spacing, 800 Hz); one field at a time, no copy on the stack
+	dl_text(t, "cw.wpm=%u\ncw.eff_wpm=%u\ncw.tone_hz=%u\ncw.lead=%u\ncw.hang=%u\ncw.key_delay=%u\n", SETTINGS_FIELD(cw_wpm),
+		SETTINGS_FIELD(cw_eff_wpm), SETTINGS_FIELD(cw_tone_hz), SETTINGS_FIELD(cw_lead), SETTINGS_FIELD(cw_hang),
+		SETTINGS_FIELD(cw_key_delay));
+#else
+	(void)v;
+	dl_text(t, "cw.built=0\n");
+#endif
+#if CONFIG_CW_DECODE
+	// The decoder (morse.md 7): its state, the tone and speed it learned, the text (spaces as '_')
+	static const char *const states[] = { "off", "listening", "hearing", "not_fm", "busy", "no_path" };
+	radio_cwdec_view_t d;
+	static char text[CWDEC_TEXT_MAX];
+	radio_cwdec_get(&d, text, sizeof text);
+	for (char *p = text; *p; p++) {
+		*p = *p == ' ' ? '_' : *p;
+	}
+	dl_text(t, "cw.dec_state=%s\ncw.dec_hz=%u\ncw.dec_wpm=%u\ncw.dec_chars=%u\ncw.dec_text=%s\n",
+		d.state < sizeof(states) / sizeof(states[0]) ? states[d.state] : "?", d.hz, d.wpm, (unsigned)d.chars, text);
+#else
+	dl_text(t, "cw.dec_state=none\n");
+#endif
+}
+
 // The voice frames captured, in order: 18 hex digits a frame, L a lost one
 static void voice_cap_section(dl_text_t *t)
 {
@@ -601,7 +648,7 @@ static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dm
 						  "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
 						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
 						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
-						  "t3_ra", "p25", "p25_trunk", "nxdn",
+						  "t3_ra", "p25", "p25_trunk", "nxdn", "cw",
 #if CONFIG_DEBUGLINK_DMRIP
 						  "dmrip",
 #endif
@@ -742,6 +789,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_NXDN:
 		debuglink_view_nxdn(v, t);
+		break;
+	case DL_VIEW_CW:
+		cw_section(v, t);
 		break;
 #if CONFIG_DEBUGLINK_DMRIP
 	case DL_VIEW_DMRIP:

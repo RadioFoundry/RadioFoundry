@@ -112,11 +112,18 @@ static inline uint32_t input_inj_scan(input_inj_state_t *s, uint32_t now)
 }
 
 void input_engine_init(input_engine_t *e, const keymap_entry_t *keymap, uint8_t keymap_len, uint32_t now_ms);
+// The keys whose press counts on its first scan, not after two agreeing ones: a straight key and the paddles
+// (ACT_CW_KEY, ACT_CW_DIT, ACT_CW_DAH; morse.md 8.2)
+uint32_t input_engine_fast_mask(const input_engine_t *e);
 // One scan: raw key mask and encoder detents since the last call
 // Gesture timing in ms (0 = the defaults); keys held now keep their LONG / REPEAT state
 void input_engine_set_timing(input_engine_t *e, uint16_t long_ms, uint16_t repeat_ms);
 // The DTMF keys' callback (NULL: none)
 void input_engine_set_dtmf(input_engine_t *e, input_dtmf_t cb, void *ctx);
 void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now_ms, input_emit_t emit, void *ctx);
+
+// The bug's paddles (docs/spec/morse.md 10): the keys whose press is OK and BACK become the dit and dah paddles,
+// raw edges with no long press or repeat. Applied to the map in use while the Key CW screen is open
+void input_paddle_map(keymap_entry_t *map, uint8_t n);
 
 #endif

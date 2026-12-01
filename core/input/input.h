@@ -27,6 +27,9 @@ int8_t input_switch_pos(void);
 void input_switch_hold(uint16_t zone);
 // PTT presses the key engine produced since start, the blocked ones included (each is also in the debug log)
 uint32_t input_ptt_downs(void);
+// The longest key scan since start in ms (a wait for a bus the keys share) and how many took 5 ms or more (debug
+// link input.scan_max_ms, input.scan_slow)
+void input_scan_stats(uint32_t *max_ms, uint32_t *slow);
 // The board's encoder decoder counts (false: none) and how often the UI's queue was full and detents waited for the
 // next scan (debug link: input.enc_*)
 bool input_encoder_stats(hal_encoder_stats_t *st, uint32_t *deferred);
@@ -42,6 +45,8 @@ void input_set_dtmf_block(bool blocked);
 // The key map in use (core/input/keyassign.c builds it): board.keymap_len entries, the board's keys in the board's
 // order with other actions. Copied; in effect once no key is held
 void input_set_keymap(const keymap_entry_t *map);
+// The bug's paddles on or off (input_paddle_map, docs/spec/morse.md 10): in effect once no key is held, as a new map
+void input_set_paddles(bool on);
 
 // --- Injection (the debug link, core/debuglink): host-driven keys processed by the input task exactly like real ones.
 // Injected physical key bits are ORed into the scan mask, so they go through the same debounce and gesture engine

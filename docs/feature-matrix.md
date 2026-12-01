@@ -46,6 +46,11 @@ is `tools/bringup.py list --radio <id>`.
 | `fm_tx_tones` | not recorded | pass (seed) | not recorded | not recorded | not written | not recorded | pass, needs re-run | partial, needs re-run |
 | `tone_burst_key` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run |
 | `dtmf` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | pass, needs re-run | ✕ |
+| `cw_send` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded |
+| `cw_decode` | not recorded | not recorded | not recorded | off | off | not recorded | not recorded | not recorded |
+| `cw_qso` | not recorded | not recorded | not recorded | off | off | not recorded | not recorded | not recorded |
+| `cw_paddles` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded |
+| `cw_sidetone` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded |
 | `vox` | not written | not recorded | not recorded | not written | not recorded | not recorded | pass, needs re-run | not written |
 | `battery_save` | pass (seed) | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run |
 | `am_rx` | not recorded | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ |
@@ -274,6 +279,10 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `SIG_TONES` | ● | ● | ● | ● | ○ | ● | ● | ● |
 | `FM_TX_TONES` | ● | ● | ● | ● | … | ● | ● | ● |
 | `DTMF` | ● | ● | ● | ● | … | ● | ● | ✕ |
+| `CW_SEND` | ● | ● | ● | ● | ○ | ● | ● | ● |
+| `CW_DECODE` | ● | ● | ● | ○ | ○ | ● | ● | ● |
+| `CW_QSO` | ● | ● | ● | ○ | ○ | ● | ● | ● |
+| `CW_PADDLES` | ● | ● | ● | ● | ○ | ● | ● | ● |
 | `RX_EXT` | ● | ● | ● | ● | … | ● | … | ● |
 | `VOX` | … | ● | ● | … | ● | ● | ● | … |
 | `REF_TRIM` | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -322,6 +331,10 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | CTCSS / DCS encode and decode | `SUBTONE` | 1,104 | 3,724 | MD-380: software decode (ADC) and PWM encode; CTCSS 100.0 Hz works on air both ways, DCS not yet checked |
 | FM TX tones: roger beep, 1750 Hz burst | `FM_TX_TONES` | 1,616 | — | MD-380: TX tone path not written |
 | DTMF transmit from the keys | `DTMF` | 916 | — | MD-380: TX tone path not written |
+| CW messages: canned or typed text keyed as Morse on an FM channel, Settings > CW | `CW_SEND` | 2,864 | — | MD-380: TX tone path not written. DM-1701 figure (2026-11-24). On the air with a DM-32UV (2026-11-24, [its bring-up](testing/dm32-bringup.md#14-cw-messages)) |
+| CW paddles: Send CW > Key by hand, OK and Back a paddle keyer (iambic B or A, ultimatic, bug) | `CW_PADDLES` | 1630 | — | Needs CW_SEND. DM-1701 figure (2026-11-25), untested on air |
+| CW QSO helper: Decode CW > OK lists the calls heard; exchange lines with the call filled in, sent as CW | `CW_QSO` | 2,000 | — | Needs CW_SEND and CW_DECODE. DM-1701 figure (2026-11-24), untested on air |
+| CW decoder: Morse from the FM channel shown as text, Messages > Decode CW | `CW_DECODE` | 3,476 | — | Needs APRS_RX's received-audio path. DM-1701 figure (2026-11-24). On the air with a DM-32UV (2026-11-24, [its bring-up](testing/dm32-bringup.md#cw-decoder)) |
 | FM VOX | `VOX` | 352 | 356 |  |
 | Receiver battery saver | `BATTERY_SAVE` | 272 | 228 |  |
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |

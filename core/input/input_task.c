@@ -27,11 +27,21 @@ static input_engine_t engine;
 // until no key is held, so a key never changes meaning between its press and its release
 static keymap_entry_t keymap_live[INPUT_KEYS_MAX], keymap_next[INPUT_KEYS_MAX];
 static volatile bool keymap_pending;
+#if CONFIG_CW_PADDLES
+// The bug's paddles (input_set_paddles): the map in use is keymap_base with OK and BACK made paddles
+static keymap_entry_t keymap_base[INPUT_KEYS_MAX];
+static volatile bool paddles_want;
+static bool paddles_on;
+#endif
 static QueueHandle_t events;
 static volatile uint32_t raw_keys;
 static volatile int32_t enc_total;
 static int16_t enc_carry;		// detents the full queue couldn't take: sent with the next scan (input task only)
 static volatile uint32_t enc_deferred;	// how often that happened
+// How long board.input->scan() took: it waits for a bus the keys share (key rows that are LCD data lines, held for
+// a redraw), and a key's edge is that much late (debug link input.scan_*; morse.md 8.2)
+static volatile uint16_t scan_max_ms;
+static volatile uint32_t scan_slow;	// scans that took 5 ms or more
 
 // Injection state, shared with the callers of input_inject_* (any task): every access in a critical section
 static input_inj_state_t inj = { .idle = INPUT_INJECT_MIN_SCANS };	// generic injected keys
@@ -140,6 +150,13 @@ static void input_task(void *arg)
 		int8_t ienc;
 		uint32_t inj_keys = take_injected(now, &ienc);
 		uint32_t keys = board.input->scan();
+		uint32_t took = hal_millis() - now;
+		if (took > scan_max_ms) {
+			scan_max_ms = (uint16_t)(took > UINT16_MAX ? UINT16_MAX : took);
+		}
+		if (took >= 5u) {
+			scan_slow++;
+		}
 		int8_t enc = board.input->encoder != NULL ? board.input->encoder() : 0;	// keypad-only radios have none
 		if (board.input->position != NULL) {
 			switch_poll(now);
@@ -159,12 +176,28 @@ static void input_task(void *arg)
 			enc_carry = (int16_t)(steps > 0 ? steps - 127 : steps + 127);
 			steps = steps > 0 ? 127 : -127;
 		}
+#if CONFIG_CW_PADDLES
+		if ((keymap_pending || paddles_want != paddles_on) && engine.held == 0) {
+			taskENTER_CRITICAL();
+			if (keymap_pending) {
+				memcpy(keymap_base, keymap_next, sizeof(keymap_base));
+				keymap_pending = false;
+			}
+			memcpy(keymap_live, keymap_base, sizeof(keymap_live));
+			paddles_on = paddles_want;
+			if (paddles_on) {
+				input_paddle_map(keymap_live, engine.keymap_len);
+			}
+			taskEXIT_CRITICAL();
+		}
+#else
 		if (keymap_pending && engine.held == 0) {
 			taskENTER_CRITICAL();
 			memcpy(keymap_live, keymap_next, sizeof(keymap_live));
 			keymap_pending = false;
 			taskEXIT_CRITICAL();
 		}
+#endif
 		input_engine_step(&engine, keys | inj_keys, (int8_t)steps, now, emit, NULL);
 		vTaskDelayUntil(&wake, pdMS_TO_TICKS(INPUT_SCAN_MS));
 	}
@@ -176,6 +209,9 @@ void input_start(void)
 	configASSERT(events != NULL);
 	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
 	memcpy(keymap_live, board.keymap, n * sizeof(keymap_live[0]));
+#if CONFIG_CW_PADDLES
+	memcpy(keymap_base, board.keymap, n * sizeof(keymap_base[0]));
+#endif
 	input_engine_init(&engine, keymap_live, n, hal_millis());
 	switch_follow_init(&sw_follow);
 #if CONFIG_DTMF
@@ -235,6 +271,13 @@ void input_set_keymap(const keymap_entry_t *map)
 	taskEXIT_CRITICAL();
 }
 
+#if CONFIG_CW_PADDLES
+void input_set_paddles(bool on)
+{
+	paddles_want = on;
+}
+#endif
+
 void input_set_ptt_block(bool blocked)
 {
 	ptt_blocked = blocked;
@@ -273,6 +316,12 @@ void input_switch_hold(uint16_t zone)
 int8_t input_switch_pos(void)
 {
 	return switch_pos;
+}
+
+void input_scan_stats(uint32_t *max_ms, uint32_t *slow)
+{
+	*max_ms = scan_max_ms;
+	*slow = scan_slow;
 }
 
 bool input_encoder_stats(hal_encoder_stats_t *st, uint32_t *deferred)

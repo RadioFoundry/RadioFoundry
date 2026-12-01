@@ -65,6 +65,12 @@
 #if CONFIG_HOTSPOT
 #include "radio/radio_hotspot.h"	// the CW ID handover
 #endif
+#if CONFIG_CW_SEND
+#include "radio/radio_cwmsg.h"	// the CW message handover (docs/spec/morse.md 5)
+#endif
+#if CONFIG_CW_DECODE
+#include "radio/radio_cwdec.h"	// the CW decoder (docs/spec/morse.md 7): on with APRS_RX, CW_SEND or not
+#endif
 #if CONFIG_SFR_CWID
 static void cw_cancel(radio_sm_t *sm);
 #endif
@@ -658,6 +664,17 @@ static bool bcast_listening(const radio_sm_t *sm)
 #endif
 }
 
+#if CONFIG_CW_SEND
+// A transmission a PTT press can only stop (a CW message) is on the air: a board whose PTT line trusts no press while
+// it transmits trusts one now (hal_input.h)
+static void ptt_stops_tx(bool on)
+{
+	if (board.input != NULL && board.input->ptt_stops_tx != NULL) {
+		board.input->ptt_stops_tx(on);
+	}
+}
+#endif
+
 static bool ptt_line_stuck(void)
 {
 	return board.input != NULL && board.input->ptt_line_stuck != NULL && board.input->ptt_line_stuck();
@@ -968,6 +985,11 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	// the next tune: the channel was left with no engine, and PTT refused ("NO TX") until a retune or power cycle
 	if (aprs_rx_listening() && !(sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == aprs_rx_freq())) {
 		aprs_rx_release();
+	}
+#endif
+#if CONFIG_CW_DECODE
+	if (sm->view.ch.mode != RADIO_MODE_FM || sm->view.ch.rx_hz == aprs_rx_freq()) {
+		radio_cwdec_release();	// the same audio, for the same reason; APRS has it first on its frequency
 	}
 #endif
 	if (radio_listen_band(sm->view.ch.rx_hz)) {
@@ -5960,11 +5982,11 @@ static bool aprs_can_start(const radio_sm_t *sm)
 	if ((sm->dmr_running && sm->view.dmr.state != RDMR_IDLE) || sm->dmr_keyed) {
 		return false;
 	}
+#endif
 #if RADIO_SM_CW
 	if (sm->cw_phase != 0) {
 		return false;
 	}
-#endif
 #endif
 #if CONFIG_DMR_DATA_CORE
 	if (dmrDataServiceIsBusy()) {
@@ -7240,31 +7262,108 @@ static void hotspot_follow_power(radio_sm_t *sm)
 	}
 }
 
-#if RADIO_SM_CW
-// --- CW IDs: the hotspot's (SEND_CWID, docs/spec/mmdvm-protocol.md 2.11; the hotspot is idle, mmdvm.c accepts it only
-// then) and the standalone SFR repeater's (CONFIG_SFR_CWID, docs/spec/sfr.md 4, CW ID). The DMR keying is released, the
-// board goes to FM and keys a carrier on the TX frequency, the board's TX tone is keyed in Morse (core/radio/morse.c)
-// at the settings' speed, then FM is left: set_mode(DMR) sets up the modem again (gotcha 8.13), the receiver goes
-// back to the RX frequency and the hotspot's keying is armed again, or the repeater role starts again ---
+#endif	// CONFIG_DMR: the CW keyer below also serves FM-only builds (CW messages); the DMR block goes on after it
 
-#define CW_LEAD_MS		150	// carrier up before the first element
+#if RADIO_SM_CW
+// --- The CW keyer (docs/spec/morse.md). The CW IDs: the hotspot's (SEND_CWID, docs/spec/mmdvm-protocol.md 2.11; the
+// hotspot is idle, mmdvm.c accepts it only then) and the standalone SFR repeater's (CONFIG_SFR_CWID, docs/spec/sfr.md
+// 4, CW ID). The DMR keying is released, the board goes to FM and keys a carrier on the TX frequency, the board's TX
+// tone is keyed in Morse (core/radio/morse.c) at the settings' speed, then FM is left: set_mode(DMR) sets up the modem
+// again (gotcha 8.13), the receiver goes back to the RX frequency and the hotspot's keying is armed again, or the
+// repeater role starts again. CW messages (CONFIG_CW_SEND, morse.md 5): keyed from idle on the FM channel's TX
+// frequency, bandwidth, power and TX subtone, with the settings' Farnsworth spacing, then tune() back to the channel ---
+
+#define CW_LEAD_MS		150	// carrier up before the first element (an ID: a hotspot or repeater input listens)
+// A message's lead-in is longer and set in Settings > CW (cw_msg_lead): the receivers are handhelds whose squelch,
+// battery save and subtone decoder open on the carrier. 150 ms lost a message's first letter on the air, and 600 ms
+// still did with a receiver's battery save on (morse.md 5.2)
 #define CW_TAIL_MS		150	// and after the last
-#define CW_TONE_MIN_HZ		300
-#define CW_TONE_MAX_HZ		3000
-enum { CW_OFF = 0, CW_KEYING, CW_TAIL };
+enum { CW_OFF = 0, CW_KEYING, CW_TAIL, CW_HAND };	// CW_HAND: a straight key or the bug (morse.md 8, 10)
+// The keyer runs this far behind now, so a paddle's edge is in the queue before the keyer passes its time. The edge
+// is stamped after its scan (input_task.c) and the radio task wakes for it; was 50 ms before the stamp moved there.
+// The debug link's cw.key_late counts the edges that came later than this (morse.md 10.3)
+#define CW_KEYER_SLACK_MS		20
+// A hand-keyed edge plays this long after its time on a tone keyed at a time (hal_afsk_t.tone_key_at): the radio
+// tick that hands it over (10 ms), the 4 ms chunk the mapping is read in, and 4 ms to spare (morse.md 8.2). The
+// keyer's edges are CW_KEYER_SLACK_MS older still when handed over
+#define CW_HAND_LAT_MS			18
+#if CONFIG_CW_SEND
+// A message's tone level through the audio path (hal_afsk_t level, 50 = about 3 kHz peak): near the HR_C7000 tone
+// generator's 1.1 kHz at 12.5 kHz and 1.5 kHz at 25 kHz that the CW IDs use. Unmeasured on the air
+#define CW_AUDIO_LEVEL		18
+#define CW_AUDIO_LEVEL_WIDE	26
+
+static bool cw_audio_path(void)
+{
+	return board.afsk != NULL && board.afsk->tone_start != NULL && board.afsk->tone_key != NULL &&
+	       board.afsk->tx_stop != NULL;
+}
+#endif
+enum { CW_END_SENT, CW_END_CUT, CW_END_REFUSED };	// how a keying ended (cw_ended)
 
 static void cw_key(radio_sm_t *sm, bool down)
 {
 	sm->cw_key = down;
+#if CONFIG_CW_SEND
+	if (sm->cw_audio) {
+		board.afsk->tone_key(down);
+		return;
+	}
+#endif
 	if (board.radio->tx_tone_key != NULL && board.radio->tx_tone_key(down)) {
 		return;
 	}
 	board.radio->tx_tone(down ? sm->cw_tone_hz : 0);
 }
 
-static void cw_ended(radio_sm_t *sm, bool sent, uint32_t ms)
+#if CONFIG_CW_SEND
+// A hand-keyed edge (morse.md 8.2): at its own time on a tone keyed at a time, so the element keeps its length to the
+// sample; else at once, on the tick that got to it
+static void cw_key_at(radio_sm_t *sm, bool down, uint32_t at_ms, uint32_t now_ms, uint32_t lat_ms)
+{
+#if CONFIG_CW_DECODE
+	char t[CW_ECHO_OUT_MAX];
+	radio_cwdec_sent(t, cw_echo_edge(&sm->echo, down, at_ms, t, sizeof t));
+#endif
+	if (sm->cw_audio && board.afsk->tone_key_at != NULL) {
+		sm->cw_key = down;
+		if (!board.afsk->tone_key_at(down, at_ms, now_ms, lat_ms)) {
+			sm->cw_key_dropped++;
+			sm->view.cw_key_drop = sm->cw_key_dropped;
+		}
+		return;
+	}
+	cw_key(sm, down);
+}
+#endif
+
+static void cw_ended(radio_sm_t *sm, uint8_t why, uint32_t ms)
 {
 	(void)ms;
+	bool sent = why == CW_END_SENT;
+	(void)sent;
+#if CONFIG_CW_SEND
+	if (sm->cw_hand) {
+#if CONFIG_CW_DECODE
+		char t[CW_ECHO_OUT_MAX];
+		radio_cwdec_sent(t, cw_echo_flush(&sm->echo, t, sizeof t));
+#endif
+#if CONFIG_CW_PADDLES
+		sm->cw_paddles = false;
+#endif
+		sm->cw_hand = sm->cw_msg = false;	// no message outcome: nothing was handed over
+		sm->view.cw_tx = false;
+		changed(sm);
+		return;
+	}
+	if (sm->cw_msg) {
+		sm->cw_msg = false;
+		sm->view.cw_tx = false;
+		radio_cwmsg_ended(sent ? CWMSG_SENT : why == CW_END_CUT ? CWMSG_CUT : CWMSG_NO_TX, ms);
+		changed(sm);
+		return;
+	}
+#endif
 #if CONFIG_SFR_CWID
 	if (sm->cw_sfr) {
 		if (sent) {
@@ -7283,7 +7382,8 @@ static void cw_ended(radio_sm_t *sm, bool sent, uint32_t ms)
 #endif
 }
 
-// FM off again, the hotspot's or the repeater's DMR set-up back
+#if CONFIG_DMR
+// A CW ID's end: FM off again, the hotspot's or the repeater's DMR set-up back
 static void cw_restore(radio_sm_t *sm)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
@@ -7308,11 +7408,44 @@ static void cw_restore(radio_sm_t *sm)
 	hotspot_arm(sm);
 	outputs(sm);
 }
+#endif
 
-// The carrier up in FM on hz and the text queued after the lead-in: the keying speed, 0 if the board refused
-static uint8_t cw_begin(radio_sm_t *sm, uint32_t hz, uint8_t power, const char *text, uint8_t n, uint32_t now_ms)
+// A keying's end, whatever it keyed: the board set up for what follows, then how it ended for its owner
+static void cw_finish(radio_sm_t *sm, uint8_t why, uint32_t ms, uint32_t now_ms)
 {
-	static const subtone_t none = { TONE_NONE, 0 };
+	(void)now_ms;
+#if CONFIG_CW_SEND
+	if (sm->cw_msg) {
+		if (sm->cw_audio) {
+			board.afsk->tx_stop();
+			sm->cw_audio = false;
+		} else {
+			board.radio->tx_tone(0);
+		}
+		board.radio->tx_off();
+		ptt_stops_tx(false);
+		sm->tx_end_ms = now_ms;
+		sm->cw_phase = CW_OFF;
+		sm->cw_key = false;
+		sm->view.state = RS_IDLE;
+		sm->view.tot_warning = false;
+		cw_ended(sm, why, ms);
+		tune(sm, now_ms);	// the channel again, as an APRS transmission ends
+		outputs(sm);
+		changed(sm);
+		return;
+	}
+#endif
+#if CONFIG_DMR
+	cw_restore(sm);
+	cw_ended(sm, why, ms);
+	changed(sm);
+#endif
+}
+
+// The keyer's speed and tone from the settings (0 or out of range: the defaults); eff: the Farnsworth speed, 0 = off
+static uint8_t cw_speed(radio_sm_t *sm, uint8_t *eff)
+{
 	settings_t *st = &st_copy;
 	settings_read(st);
 	uint8_t wpm = st->cw_wpm != 0 ? st->cw_wpm : MORSE_WPM_DEFAULT;
@@ -7320,26 +7453,96 @@ static uint8_t cw_begin(radio_sm_t *sm, uint32_t hz, uint8_t power, const char *
 		wpm = MORSE_WPM_DEFAULT;
 	}
 	uint16_t tone_hz = st->cw_tone_hz;
-	sm->cw_tone_hz = (tone_hz >= CW_TONE_MIN_HZ && tone_hz <= CW_TONE_MAX_HZ) ? tone_hz : MORSE_TONE_HZ_DEFAULT;
+	sm->cw_tone_hz = (tone_hz >= MORSE_TONE_MIN_HZ && tone_hz <= MORSE_TONE_MAX_HZ) ? tone_hz : MORSE_TONE_HZ_DEFAULT;
+	if (eff != NULL) {
+		*eff = (st->cw_eff_wpm >= MORSE_WPM_MIN && st->cw_eff_wpm < wpm) ? st->cw_eff_wpm : 0;
+	}
+	return wpm;
+}
 
+#if CONFIG_CW_SEND
+// A message's lead-in from the settings (0 or out of range: the default)
+static uint32_t cw_msg_lead(void)
+{
+	settings_t *st = &st_copy;
+	settings_read(st);
+	uint32_t ms = (uint32_t)st->cw_lead * MORSE_LEAD_MS_STEP;
+	return ms >= MORSE_LEAD_MS_MIN && ms <= MORSE_LEAD_MS_MAX ? ms : MORSE_LEAD_MS_DEFAULT;
+}
+
+// A straight key's delay from the settings: 0 (live) unless set, at most MORSE_KEY_DELAY_MS_MAX
+static uint32_t cw_key_delay(void)
+{
+	settings_t *st = &st_copy;
+	settings_read(st);
+	uint32_t ms = (uint32_t)st->cw_key_delay * MORSE_KEY_DELAY_MS_STEP;
+	return ms <= MORSE_KEY_DELAY_MS_MAX ? ms : 0;
+}
+
+// A straight key's hang from the settings (0 or out of range: the default)
+static uint32_t cw_hand_hang(void)
+{
+	settings_t *st = &st_copy;
+	settings_read(st);
+	uint32_t ms = (uint32_t)st->cw_hang * MORSE_HANG_MS_STEP;
+	return ms >= MORSE_HANG_MS_MIN && ms <= MORSE_HANG_MS_MAX ? ms : MORSE_HANG_MS_DEFAULT;
+}
+#endif
+
+// The carrier up in FM on hz and the text queued after the lead-in at wpm (eff: Farnsworth, 0 = off): false if the
+// board refused, the keying already ended (cw_finish)
+static bool cw_begin(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone, const char *text,
+		     uint8_t n, uint8_t wpm, uint8_t eff, uint32_t lead_ms, uint32_t now_ms)
+{
+#if CONFIG_DMR
 	if (sm->dmr_keyed) {
 		sm->dmr_keyed = false;
 		board.radio->tx_off();
 	}
-	sm->board_mode = RADIO_MODE_FM;
-	board.radio->set_mode(RADIO_MODE_FM);
-	sm->cw_phase = CW_KEYING;	// before tx(): cw_restore and outputs see it
-	if (!key_tx(sm, hz, RADIO_BW_12K5, power, &none) || !board.radio->tx_tone(sm->cw_tone_hz)) {
-		cw_restore(sm);
-		cw_ended(sm, false, 0);
-		return 0;
+#endif
+	if (sm->board_mode != RADIO_MODE_FM) {
+		sm->board_mode = RADIO_MODE_FM;
+		board.radio->set_mode(RADIO_MODE_FM);
+	}
+	sm->cw_phase = CW_KEYING;	// before tx(): cw_finish and outputs see it
+	bool tone_on;
+#if CONFIG_CW_SEND
+	// A message on a board with a keyed audio tone goes that way: the channel's subtone stays as it is for the
+	// microphone (hal_afsk.h). On the HR_C7000 the tone generator's deviation is the subtone's too
+	sm->cw_audio = sm->cw_msg && cw_audio_path();
+#if CONFIG_CW_DECODE
+	if (sm->cw_audio) {
+		radio_cwdec_release();	// the decoder's receive audio and the tone share the path; it starts again after
+	}
+#endif
+	if (sm->cw_audio) {
+		tone_on = key_tx(sm, hz, bw, power, tone) &&
+			  board.afsk->tone_start(sm->cw_tone_hz, bw == RADIO_BW_25K ? CW_AUDIO_LEVEL_WIDE : CW_AUDIO_LEVEL);
+		if (!tone_on) {
+			sm->cw_audio = false;	// nothing to stop: cw_finish unkeys
+		} else if (board.afsk->tone_side != NULL) {
+			// The sidetone (Settings > CW > Sidetone, on unless turned off): the speaker plays what goes on the
+			// air, so a hand-keying operator hears it at once. tx_stop turns it off (morse.md 5.2)
+			settings_read(&st_copy);
+			if ((st_copy.cw_flags & SETTINGS_CW_SIDETONE_OFF) == 0) {
+				board.afsk->tone_side(true);
+			}
+		}
+	} else
+#endif
+	{
+		tone_on = key_tx(sm, hz, bw, power, tone) && board.radio->tx_tone(sm->cw_tone_hz);
+	}
+	if (!tone_on) {
+		cw_finish(sm, CW_END_REFUSED, 0, now_ms);
+		return false;
 	}
 	cw_key(sm, false);		// a silent carrier for the lead-in
-	morse_start(&sm->cw, text, n, wpm, now_ms + CW_LEAD_MS);
+	morse_start_farnsworth(&sm->cw, text, n, wpm, eff, now_ms + lead_ms);
 	sm->cw_start_ms = now_ms;
 	outputs(sm);
 	changed(sm);
-	return wpm;
+	return true;
 }
 
 #if CONFIG_HOTSPOT
@@ -7348,13 +7551,14 @@ static void cw_abort(radio_sm_t *sm)
 {
 	if (sm->cw_phase != CW_OFF) {
 		cw_restore(sm);
-		cw_ended(sm, false, 0);
+		cw_ended(sm, CW_END_CUT, 0);
 	}
 }
 
 static void cw_start(radio_sm_t *sm, uint32_t now_ms)
 {
-	char text[MORSE_TEXT_MAX];
+	static const subtone_t none = { TONE_NONE, 0 };
+	char text[MORSE_ID_MAX];
 	uint8_t n = radio_hs_cw_take(text, sizeof(text));
 	if (n == 0) {
 		return;
@@ -7364,8 +7568,8 @@ static void cw_start(radio_sm_t *sm, uint32_t now_ms)
 		radio_hs_cw_ended(false, 0);
 		return;
 	}
-	uint8_t wpm = cw_begin(sm, sm->hs_tx_hz, sm->hs_power, text, n, now_ms);
-	if (wpm != 0) {
+	uint8_t wpm = cw_speed(sm, NULL);
+	if (cw_begin(sm, sm->hs_tx_hz, RADIO_BW_12K5, sm->hs_power, &none, text, n, wpm, 0, CW_LEAD_MS, now_ms)) {
 		radio_hs_cw_started(wpm);
 	}
 }
@@ -7376,7 +7580,8 @@ static void cw_start(radio_sm_t *sm, uint32_t now_ms)
 // refused, the poll leaves the state alone) and the callsign is keyed on the channel's frequency
 static void cw_start_sfr(radio_sm_t *sm, uint32_t now_ms)
 {
-	char text[MORSE_TEXT_MAX];
+	static const subtone_t none = { TONE_NONE, 0 };
+	char text[MORSE_ID_MAX];
 	uint8_t n = radio_cwid_callsign(sm->radio_name, text, sizeof(text));
 	radio_cwid_sent(&sm->cwid, now_ms);
 	if (n == 0 || board.radio->tx_tone == NULL) {
@@ -7388,7 +7593,8 @@ static void cw_start_sfr(radio_sm_t *sm, uint32_t now_ms)
 	sm->view.dmr.sfr_busy = false;
 	sm->cw_sfr = true;
 	sm->view.dmr.sfr_cw = true;
-	(void)cw_begin(sm, sm->view.ch.tx_hz, sm->view.power, text, n, now_ms);
+	(void)cw_begin(sm, sm->view.ch.tx_hz, RADIO_BW_12K5, sm->view.power, &none, text, n, cw_speed(sm, NULL), 0, CW_LEAD_MS,
+		       now_ms);
 }
 
 // A retune or hotspot mode in the middle of the repeater's ID: cut; the caller sets the board up for what follows
@@ -7401,9 +7607,215 @@ static void cw_cancel(radio_sm_t *sm)
 	board.radio->tx_off();
 	sm->cw_phase = CW_OFF;
 	sm->cw_key = false;
-	cw_ended(sm, false, 0);
+	cw_ended(sm, CW_END_CUT, 0);
 	sfr_rpt_end(sm);
 }
+#endif
+
+#if CONFIG_CW_SEND
+// A CW message may start: the radio idle on its channel, nothing else keyed or about to key, the same rules as an
+// APRS transmission (aprs_can_start) but without APRS's own
+static bool cwmsg_idle(const radio_sm_t *sm)
+{
+	if (sm->cw_phase != CW_OFF || sm->ptt || sm->hotspot || sm->view.state != RS_IDLE || sm->view.monitor ||
+	    sm->power_off_req) {
+		return false;
+	}
+#if CONFIG_APRS_AFSK
+	if (sm->aprs_phase != APRS_RF_OFF) {
+		return false;
+	}
+#endif
+#if CONFIG_SCAN
+	if (scan_on(&sm->scan)) {
+		return false;	// the receiver isn't on the channel the message would go out on
+	}
+#endif
+#if CONFIG_FM_TX_TONES
+	if (sm->roger_ms != 0 || sm->burst_keyed) {
+		return false;
+	}
+#if CONFIG_SATELLITE_TLE
+	if (sm->satellite_arm_active) {
+		return false;
+	}
+#endif
+#endif
+#if CONFIG_VOX
+	if (sm->vox_keyed) {
+		return false;
+	}
+#endif
+#if CONFIG_DMR
+	if ((sm->dmr_running && sm->view.dmr.state != RDMR_IDLE) || sm->dmr_keyed) {
+		return false;
+	}
+#if CONFIG_SFR
+	if (sm->sfr_rpt) {
+		return false;
+	}
+#endif
+#endif
+#if CONFIG_DMR_DATA_CORE
+	if (dmrDataServiceIsBusy()) {
+		return false;
+	}
+#endif
+#if CONFIG_DMR_ROAMING
+	if (sm->roam_probing) {
+		return false;
+	}
+#endif
+#if CONFIG_DMR_EMERGENCY
+	if (sm->em_keyed) {
+		return false;
+	}
+#endif
+#if CONFIG_AIR_RAW
+	if (sm->air_bench) {
+		return false;
+	}
+#endif
+	return true;
+}
+
+// RREQ_CW_SEND: the message handed over (radio_cwmsg_put) keyed on the channel, or refused with the reason
+static void cwmsg_start(radio_sm_t *sm, uint32_t now_ms)
+{
+	char text[MORSE_TEXT_MAX];
+	uint8_t n = radio_cwmsg_take(text, sizeof(text));
+	if (n == 0) {
+		return;
+	}
+	const channel_t *ch = &sm->view.ch;
+	if (ch->mode != RADIO_MODE_FM) {
+		radio_cwmsg_ended(CWMSG_NOT_FM, 0);	// MCW on a digital channel would put FM on a digital repeater's input
+		return;
+	}
+	if (!cwmsg_idle(sm)) {
+		radio_cwmsg_ended(CWMSG_BUSY, 0);
+		return;
+	}
+	if (tx_check(sm) != TXDENY_NONE || tx_held(sm) || ch->rx_only || (board.radio->tx_tone == NULL && !cw_audio_path())) {
+		radio_cwmsg_ended(CWMSG_NO_TX, 0);
+		return;
+	}
+	uint8_t eff;
+	uint8_t wpm = cw_speed(sm, &eff);
+	uint32_t lead = cw_msg_lead();
+	uint32_t ms = lead + morse_ms(text, n, wpm, eff) + CW_TAIL_MS;
+	if (sm->view.tot_s != 0 && ms >= (uint32_t)sm->view.tot_s * 1000u) {
+		radio_cwmsg_ended(CWMSG_TOO_LONG, 0);	// the time-out never cuts a message: refused before any carrier
+		return;
+	}
+	sm->cw_msg = true;
+	sm->view.cw_tx = true;
+	sm->view.state = RS_TX;		// speaker off, red LED on, before keying
+	sm->view.tx_auto = true;
+	sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
+	sm->view.tx_deny = TXDENY_NONE;
+	sm->view.tx_elapsed_ms = 0;
+	sm->tx_start_ms = now_ms;
+	sm->tot_warned = false;
+	sm->view.tot_warning = false;
+	ptt_stops_tx(true);		// a PTT press on a line the transmission keeps from trusting presses cuts it
+	(void)cw_begin(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone, text, n, wpm, eff,
+		       lead, now_ms);
+}
+
+// RREQ_CW_STOP, PTT, a retune: the message being keyed is cut at once (key up, carrier off, back to the channel)
+static void cwmsg_cut(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->cw_msg && sm->cw_phase != CW_OFF) {
+		cw_finish(sm, CW_END_CUT, 0, now_ms);
+	}
+}
+
+// A hand-keyed session (morse.md 8): keys the FM channel as a CW message does, with the same checks; the keying then
+// follows the edges a lead-in late (cw_hand.c). False, with a beep, when refused
+static bool cwhand_begin(radio_sm_t *sm, uint32_t now_ms)
+{
+	const channel_t *ch = &sm->view.ch;
+	if (ch->mode != RADIO_MODE_FM || !cwmsg_idle(sm) || tx_check(sm) != TXDENY_NONE || tx_held(sm) || ch->rx_only ||
+	    (board.radio->tx_tone == NULL && !cw_audio_path())) {
+		beep(sm, BEEP_ERROR);
+		return false;
+	}
+	uint8_t wpm = cw_speed(sm, NULL);	// the tone, and the bug's dots
+#if CONFIG_CW_PADDLES
+	sm->keyer_dot_ms = (uint16_t)(1200u / wpm);
+#else
+	(void)wpm;
+#endif
+	sm->hand_lead_ms = (uint16_t)cw_key_delay();	// live by default: the operator hears the keying as sent
+	sm->hand_hang_ms = (uint16_t)cw_hand_hang();
+	sm->cw_msg = sm->cw_hand = true;
+	sm->view.cw_tx = true;
+	sm->view.state = RS_TX;
+	sm->view.tx_auto = false;	// the user keys it, as with PTT
+	sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
+	sm->view.tx_deny = TXDENY_NONE;
+	sm->view.tx_elapsed_ms = 0;
+	sm->tx_start_ms = now_ms;
+	sm->tot_warned = false;
+	sm->view.tot_warning = false;
+	ptt_stops_tx(true);
+	if (!cw_begin(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone, "", 0, MORSE_WPM_DEFAULT, 0, 0,
+		      now_ms)) {
+		return false;
+	}
+	sm->cw_phase = CW_HAND;
+	cw_hand_start(&sm->hand, now_ms);
+#if CONFIG_CW_DECODE
+	cw_echo_start(&sm->echo, (uint16_t)(1200u / wpm));
+#endif
+	return true;
+}
+
+// RREQ_CW_KEY: a straight key's edge. The first press starts a session; a refused press beeps; its release and
+// anything while a message (or the bug) keys are ignored
+static void cwhand_key(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+	bool down = req->arg != 0;
+#if CONFIG_CW_PADDLES
+	if (sm->cw_paddles) {
+		return;
+	}
+#endif
+	if (sm->cw_hand) {
+		if (!cw_hand_edge(&sm->hand, down, req->arg2)) {
+			cwmsg_cut(sm, now_ms);	// keyed faster than the lead-in can hold: stop rather than garble
+		}
+		return;
+	}
+	if (down && !sm->cw_msg && cwhand_begin(sm, now_ms)) {
+		(void)cw_hand_edge(&sm->hand, true, req->arg2);
+	}
+}
+
+#if CONFIG_CW_PADDLES
+// RREQ_CW_PADDLE: a paddle's edge (morse.md 10). The first press starts a session as the straight key's does, with
+// Settings > CW > Paddle's mode; the edges go to the keyer, which makes the key's edges as the radio core runs it
+// (cw_service). Swap paddles: the dit and dah paddles change places (a left-handed operator)
+static void cwpaddle_edge(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+	bool down = (req->arg & 1) != 0, dah = (req->arg & 2) != 0;
+	settings_t *st = &st_copy;
+	if (!sm->cw_paddles) {
+		if (!down || sm->cw_msg || !cwhand_begin(sm, now_ms)) {
+			return;
+		}
+		sm->cw_paddles = true;
+		settings_read(st);
+		sm->paddle_swap = (st->cw_flags & SETTINGS_CW_PADDLE_SWAP) != 0;
+		cw_keyer_start(&sm->keyer, st->cw_paddle, req->arg2);
+	}
+	dah = dah != sm->paddle_swap;
+	if (!cw_keyer_edge(&sm->keyer, dah, down, req->arg2)) {
+		cwmsg_cut(sm, now_ms);
+	}
+}
+#endif
 #endif
 
 // Every RADIO_TICK_MS
@@ -7418,14 +7830,50 @@ static void cw_service(radio_sm_t *sm, uint32_t now_ms)
 			sm->cw_phase = CW_TAIL;
 			sm->cw_ms = now_ms;
 		}
+#if CONFIG_CW_SEND
+	} else if (sm->cw_phase == CW_HAND) {
+#if CONFIG_CW_PADDLES
+		// The bug runs a little behind: a paddle's edge reaches the radio task after it happened, and it must be in
+		// the queue before the bug passes its time. The lead-in is far longer
+		if (sm->cw_paddles && !cw_keyer_run(&sm->keyer, now_ms - CW_KEYER_SLACK_MS, sm->keyer_dot_ms, &sm->hand)) {
+			cwmsg_cut(sm, now_ms);
+			return;
+		}
+#endif
+		uint32_t lat = CW_HAND_LAT_MS;
+#if CONFIG_CW_PADDLES
+		lat += sm->cw_paddles ? CW_KEYER_SLACK_MS : 0u;
+		if (sm->cw_paddles && sm->view.cw_key_late != sm->keyer.late) {
+			sm->view.cw_key_late = sm->keyer.late;
+		}
+#endif
+		bool down;
+		uint32_t at;
+		while (cw_hand_next(&sm->hand, now_ms, sm->hand_lead_ms, &down, &at)) {
+			if (down != sm->cw_key) {
+				cw_key_at(sm, down, at, now_ms, lat);
+			}
+		}
+#if CONFIG_CW_DECODE
+		char t[CW_ECHO_OUT_MAX];
+		radio_cwdec_sent(t, cw_echo_poll(&sm->echo, now_ms, t, sizeof t));
+#endif
+		bool done;
+		(void)cw_hand_poll(&sm->hand, now_ms, sm->hand_lead_ms, sm->hand_hang_ms, &done);
+#if CONFIG_CW_PADDLES
+		done = done && (!sm->cw_paddles || cw_keyer_idle(&sm->keyer));
+#endif
+		if (done) {
+			cw_finish(sm, CW_END_SENT, now_ms - sm->cw_start_ms, now_ms);
+		}
+#endif
 	} else if (sm->cw_phase == CW_TAIL && (now_ms - sm->cw_ms) >= CW_TAIL_MS) {
-		uint32_t ms = now_ms - sm->cw_start_ms;
-		cw_restore(sm);
-		cw_ended(sm, true, ms);
-		changed(sm);
+		cw_finish(sm, CW_END_SENT, now_ms - sm->cw_start_ms, now_ms);
 	}
 }
-#endif
+#endif	// RADIO_SM_CW
+
+#if CONFIG_DMR
 
 static void hotspot_enter(radio_sm_t *sm, uint32_t rx_hz, uint32_t now_ms)
 {
@@ -8514,6 +8962,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 	memset(sm, 0, sizeof(*sm));
+#if CONFIG_CW_SEND
+	radio_cwmsg_reset();	// nothing keying: a message handed over before is gone
+#endif
 #if CONFIG_DMR_AES
 	radio_aes_start(st.aes_mi_res);
 #endif
@@ -9337,6 +9788,21 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	if ((flags & (RQ_ALERT | RQ_KEEP_APRS)) == 0) {
 		aprs_rf_abort(sm, now_ms);	// the user does something: an APRS transmission gives way
 	}
+#if CONFIG_CW_SEND
+	// A CW message being keyed: PTT (either edge) stops it and does nothing else, so the press neither keys the
+	// microphone nor its release ends the keyer's transmission. A retune, the monitor or hotspot mode cut it first
+	if (sm->cw_msg) {
+		if (req->type == RREQ_PTT) {
+			if (req->arg != 0) {
+				cwmsg_cut(sm, now_ms);
+			}
+			return;
+		}
+		if (req->type == RREQ_MONITOR || req->type == RREQ_HS_ENTER || (flags & (RQ_RETUNES | RQ_SELECTED)) != 0) {
+			cwmsg_cut(sm, now_ms);
+		}
+	}
+#endif
 	bool busy = sm->view.state == RS_TX || sm->hotspot;	// no retuning while transmitting or a hotspot
 #if CONFIG_AIR_RAW
 	busy = busy || sm->air_bench;				// ... or while the air interface bench has the modem
@@ -9383,6 +9849,14 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_VFO_TX: vfo_tx_request(sm, req, busy); break;
 	case RREQ_VFO_STEP_SIZE: vfo_step_size_request(sm, req, now_ms); break;
 	case RREQ_PTT: ptt_request(sm, req, now_ms); break;
+#if CONFIG_CW_SEND
+	case RREQ_CW_SEND: cwmsg_start(sm, now_ms); break;
+	case RREQ_CW_STOP: cwmsg_cut(sm, now_ms); break;
+	case RREQ_CW_KEY: cwhand_key(sm, req, now_ms); break;
+#if CONFIG_CW_PADDLES
+	case RREQ_CW_PADDLE: cwpaddle_edge(sm, req, now_ms); break;
+#endif
+#endif
 	case RREQ_MONITOR: monitor_request(sm, req, now_ms); break;
 	case RREQ_POWER: power_request(sm, req); break;
 	case RREQ_VOLUME:
@@ -9495,6 +9969,15 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		break;
 	}
 	persist(sm, now_ms);
+}
+
+bool radio_cw_sidetone_capable(void)
+{
+#if CONFIG_CW_SEND
+	return cw_audio_path() && board.afsk->tone_side != NULL;
+#else
+	return false;
+#endif
 }
 
 bool radio_volume_soft(void)
@@ -9683,6 +10166,11 @@ static bool save_allowed(const radio_sm_t *sm, uint32_t now_ms)
 		return false;	// a sleeping receiver misses packets
 	}
 #endif
+#if CONFIG_CW_DECODE
+	if (radio_cwdec_running()) {
+		return false;	// ... and the first letters
+	}
+#endif
 #if CONFIG_SCAN
 	if (scan_on(&sm->scan)) {
 		return false;
@@ -9740,6 +10228,25 @@ static bool save_poll(radio_sm_t *sm, uint32_t now_ms)
 		return true;
 	}
 	return false;
+}
+#endif
+
+#if CONFIG_CW_DECODE
+// The CW decoder (radio_cwdec.c, morse.md 7): the received FM audio while the Decode CW screen is open, decoded while
+// the squelch is open. APRS listening on this frequency has the same audio first
+static void cwdec_poll(radio_sm_t *sm, uint32_t now_ms)
+{
+	radio_cwdec_in_t in = {
+		.fm = sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot,
+		.tx = sm->view.state == RS_TX,
+		.rx_open = sm->view.state == RS_RX,
+	};
+#if CONFIG_APRS_RX
+	in.busy = aprs_rx_listening() || (aprs_rx_freq() != 0 && aprs_rx_freq() == sm->view.ch.rx_hz);
+#endif
+	if (radio_cwdec_service(&in, now_ms)) {
+		changed(sm);
+	}
 }
 #endif
 
@@ -9925,6 +10432,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_APRS
 	aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
 #endif
+#if CONFIG_CW_DECODE
+	cwdec_poll(sm, now_ms);	// before battery saving: the decoder keeps the receiver awake
+#endif
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
 	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
 	if (sm->retune_due && (int32_t)(now_ms - sm->retune_due_ms) >= 0) {
@@ -10049,6 +10559,21 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 	if (sm->view.state == RS_TX) {
+#if CONFIG_CW_SEND
+		if (sm->cw_msg) {
+			// The keyer runs the message (cw_service). Its length was checked against the time-out before the
+			// carrier came up; the time-out here is only a backstop
+			tx_timer(sm, now_ms);
+			if (sm->view.tot_s != 0 && sm->view.tx_elapsed_ms >= (uint32_t)sm->view.tot_s * 1000) {
+				if (sm->cw_hand) {
+					beep(sm, BEEP_ERROR);	// a straight key has no length to check first: the time-out is
+								// its limit, as for PTT
+				}
+				cwmsg_cut(sm, now_ms);
+			}
+			return;
+		}
+#endif
 #if CONFIG_SATELLITE_TLE && CONFIG_FM_TX_TONES
 		if (sm->satellite_arm_active && (int32_t)(now_ms - sm->satellite_arm_end_ms) >= 0) {
 			sm->satellite_arm_active = false;

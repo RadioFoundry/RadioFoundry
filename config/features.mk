@@ -236,6 +236,9 @@ CONFIG_SIG_TONES ?= $(CONFIG_BEEP)
 CONFIG_FM_TX_TONES ?= $(CONFIG_FM)
 # DTMF transmit: keypad digits send touch tones while PTT is held on FM (needs FM; docs/spec/radio-features.md 3.7)
 CONFIG_DTMF ?= $(CONFIG_FM)
+# CW messages: the message composer keys a canned or typed message as Morse (MCW) on an FM channel, with Farnsworth
+# spacing (core/radio/morse.c, docs/spec/morse.md 5). Needs FM; follows FM_TX_TONES (the board's TX tone path)
+CONFIG_CW_SEND ?= $(CONFIG_FM_TX_TONES)
 # FM VOX: voice-operated transmit from the microphone level (needs FM; unverified on the bench)
 CONFIG_VOX ?= $(CONFIG_FM)
 # reference oscillator trim: Settings > Advanced > Freq trim moves receive and transmit together (needs the board's
@@ -315,6 +318,15 @@ CONFIG_APRS_DMR ?= $(if $(and $(filter y,$(CONFIG_APRS)),$(filter y,$(CONFIG_DMR
 CONFIG_APRS_RX ?= $(CONFIG_APRS_AFSK)
 # APRS iGate rules, RF <-> APRS-IS through the host helper tools/aprs_gate.py (needs APRS_RX and HOSTLINK)
 CONFIG_APRS_IGATE ?= $(if $(and $(filter y,$(CONFIG_APRS_RX)),$(filter y,$(CONFIG_HOSTLINK))),y,n)
+# CW decoder: Messages > Decode CW shows Morse decoded from received FM audio (MCW; core/radio/morse_decode.c,
+# docs/spec/morse.md 7). Needs APRS_RX, whose board path samples the received audio
+CONFIG_CW_DECODE ?= $(CONFIG_APRS_RX)
+# CW bug: a Key CW screen where OK sends dits at the keyer's speed while held and Back a hand-timed dah, a semi-
+# automatic key (docs/spec/morse.md 10). Needs CW_SEND
+CONFIG_CW_PADDLES ?= $(CONFIG_CW_SEND)
+# CW QSO helper: Decode CW > OK lists the callsigns heard; picking one opens exchange lines with it filled in, sent as
+# CW messages (docs/spec/morse.md 9). Needs CW_SEND and CW_DECODE
+CONFIG_CW_QSO ?= $(if $(and $(filter y,$(CONFIG_CW_SEND)),$(filter y,$(CONFIG_CW_DECODE))),y,n)
 # P25 Phase 1 conventional (core/p25, docs/spec/p25.md): the one switch for everything P25 needs. It brings the air
 # interface (core/air: the framer, the soft modem, the shared FEC, and the board's provider behind board.air), the
 # engine and the P25 channel mode, the full-rate voice decoder and the MBE core it sits on (core/mbe). A board without
@@ -354,7 +366,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
 
 
 FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
-	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF CW_SEND CW_DECODE CW_QSO CW_PADDLES \
 	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW MBE2400
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
@@ -522,7 +534,7 @@ ifneq ($(call feature_on,SIG_TONES),)
     $(error CONFIG_SIG_TONES=y needs CONFIG_BEEP=y)
   endif
 endif
-$(foreach f,FM_TX_TONES DTMF VOX BATTERY_SAVE AM_RX APRS_AFSK,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,FM),,x)),$(error CONFIG_$(f)=y needs CONFIG_FM=y)))
+$(foreach f,FM_TX_TONES DTMF CW_SEND VOX BATTERY_SAVE AM_RX APRS_AFSK,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,FM),,x)),$(error CONFIG_$(f)=y needs CONFIG_FM=y)))
 ifneq ($(call feature_on,AUDIO_PROBE),)
   ifeq ($(call feature_on,DEBUGLINK)$(call feature_on,DMR),yy)
   else
@@ -554,6 +566,21 @@ endif
 ifneq ($(call feature_on,APRS_RX),)
   ifeq ($(call feature_on,APRS_AFSK),)
     $(error CONFIG_APRS_RX=y needs CONFIG_APRS_AFSK=y)
+  endif
+endif
+ifneq ($(call feature_on,CW_DECODE),)
+  ifeq ($(call feature_on,APRS_RX),)
+    $(error CONFIG_CW_DECODE=y needs CONFIG_APRS_RX=y)
+  endif
+endif
+ifneq ($(call feature_on,CW_PADDLES),)
+  ifeq ($(call feature_on,CW_SEND),)
+    $(error CONFIG_CW_PADDLES=y needs CONFIG_CW_SEND=y)
+  endif
+endif
+ifneq ($(call feature_on,CW_QSO),)
+  ifeq ($(and $(call feature_on,CW_SEND),$(call feature_on,CW_DECODE)),)
+    $(error CONFIG_CW_QSO=y needs CONFIG_CW_SEND=y and CONFIG_CW_DECODE=y)
   endif
 endif
 ifneq ($(call feature_on,APRS_IGATE),)

@@ -12,6 +12,12 @@
 #include "radio/mic_gain.h"
 #include "radio/ref_trim.h"
 #include "radio/radio_cwid.h"
+#if CONFIG_CW_SEND
+#include "radio/radio_cwmsg.h"
+#endif
+#if CONFIG_CW_DECODE
+#include "radio/radio_cwdec.h"
+#endif
 #include "radio/radio_bcast.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds: a trunked one is never watched
 #include "input/input.h"
@@ -218,6 +224,7 @@ uint32_t ui_svc_feat_radio(void)
 	       (knob ? UI_FEAT_VOLUME_KNOB : 0) |
 	       (radio_bcast_capable() ? UI_FEAT_BCAST : 0) | (CONFIG_POSITION && board_has_gps() ? UI_FEAT_GPS : 0) |
 	       (ref_trim_available() ? UI_FEAT_REF_TRIM : 0) |
+	       (radio_cw_sidetone_capable() ? UI_FEAT_CW_SIDETONE : 0) |
 #if CONFIG_P25
 	       (radio_p25_fits() ? UI_FEAT_P25 : 0) |
 #endif
@@ -547,3 +554,75 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	}
 	rs_send(&was);
 }
+
+#if CONFIG_CW_SEND
+// CW messages (docs/spec/morse.md 5): the radio core keys them (radio_req_cw_send, radio_cwmsg.h)
+_Static_assert((int)UI_CW_SENT == (int)CWMSG_SENT && (int)UI_CW_CUT == (int)CWMSG_CUT &&
+	       (int)UI_CW_NOT_FM == (int)CWMSG_NOT_FM && (int)UI_CW_BUSY == (int)CWMSG_BUSY &&
+	       (int)UI_CW_NO_TX == (int)CWMSG_NO_TX && (int)UI_CW_TOO_LONG == (int)CWMSG_TOO_LONG &&
+	       (int)UI_CW_EMPTY == (int)CWMSG_EMPTY, "ui_cw_t.last is a cwmsg_result_t");
+
+bool ui_svc_cw_send(const char *text)
+{
+	return radio_req_cw_send(text);
+}
+
+void ui_svc_cw_stop(void)
+{
+	radio_req_cw_stop();
+}
+
+#if CONFIG_CW_PADDLES
+void ui_svc_cw_paddles(bool on)
+{
+	input_set_paddles(on);
+}
+#endif
+
+void ui_svc_cw_get(ui_cw_t *out)
+{
+	radio_cwmsg_view_t v;
+	radio_cwmsg_get(&v);
+	out->active = v.active;
+	out->last = v.last;
+	out->serial = v.serial;
+}
+
+uint8_t ui_svc_cw_expand(const char *tmpl, char *out, uint8_t cap)
+{
+	char name[17];
+	char call[RADIO_CWID_CALL_MAX + 1];
+	ui_svc_name_get(UI_NAME_RADIO, name);
+	radio_cwid_callsign(name, call, sizeof(call));	// the SFR CW ID's rule: empty when the name isn't a callsign
+	return radio_cwmsg_expand(tmpl, call, out, cap);
+}
+#endif
+
+#if CONFIG_CW_DECODE
+// The CW decoder (docs/spec/morse.md 7): the radio task decodes, the text waits in radio_cwdec.c
+_Static_assert((int)UI_CWDEC_OFF == (int)CWDEC_OFF && (int)UI_CWDEC_LISTENING == (int)CWDEC_LISTENING &&
+	       (int)UI_CWDEC_HEARING == (int)CWDEC_HEARING && (int)UI_CWDEC_NOT_FM == (int)CWDEC_NOT_FM &&
+	       (int)UI_CWDEC_BUSY == (int)CWDEC_BUSY && (int)UI_CWDEC_NO_PATH == (int)CWDEC_NO_PATH,
+	       "ui_cwdec_t.state is a cwdec_state_t");
+_Static_assert(UI_CWDEC_TEXT_MAX == CWDEC_TEXT_MAX, "the UI's copy of the decoded text holds it all");
+
+void ui_svc_cw_decode(bool on)
+{
+	radio_cwdec_want(on);
+}
+
+void ui_svc_cw_decode_clear(void)
+{
+	radio_cwdec_clear();
+}
+
+void ui_svc_cw_decode_get(ui_cwdec_t *out, char *text, size_t max)
+{
+	radio_cwdec_view_t v;
+	radio_cwdec_get(&v, text, max);
+	out->state = v.state;
+	out->hz = v.hz;
+	out->wpm = v.wpm;
+	out->serial = v.serial;
+}
+#endif

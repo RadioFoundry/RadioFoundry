@@ -19,6 +19,8 @@
 #include "radio/radio.h"
 #include "settings/settings.h"
 #include "radio/ref_trim.h"
+#include "radio/morse.h"	// the CW keyer's limits (Settings > CW)
+#include "radio/cw_keyer.h"	// the paddles' keyer modes (Settings > CW > Paddle)
 #include "storage/storage.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_kv.h"
@@ -299,6 +301,36 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	}
 	case UI_SET_POS_SEND_S:
 		return SETTINGS_FIELD(pos_send_s);
+#if CONFIG_CW_SEND
+	case UI_SET_CW_WPM: {		// stored 0, or out of range: the keyer's default (radio_sm.c cw_speed)
+		uint8_t w = SETTINGS_FIELD(cw_wpm);
+		return w >= MORSE_WPM_MIN && w <= MORSE_WPM_MAX ? w : MORSE_WPM_DEFAULT;
+	}
+	case UI_SET_CW_EFF_WPM:
+		return SETTINGS_FIELD(cw_eff_wpm);
+	case UI_SET_CW_TONE_HZ: {
+		uint16_t hz = SETTINGS_FIELD(cw_tone_hz);
+		return hz >= MORSE_TONE_MIN_HZ && hz <= MORSE_TONE_MAX_HZ ? hz : MORSE_TONE_HZ_DEFAULT;
+	}
+	case UI_SET_CW_LEAD_MS: {	// stored 0, or out of range: the default (radio_sm.c cw_msg_lead)
+		int32_t ms = (int32_t)SETTINGS_FIELD(cw_lead) * MORSE_LEAD_MS_STEP;
+		return ms >= MORSE_LEAD_MS_MIN && ms <= MORSE_LEAD_MS_MAX ? ms : MORSE_LEAD_MS_DEFAULT;
+	}
+	case UI_SET_CW_PADDLE:		// out of range: iambic B, as the keyer takes it
+		return SETTINGS_FIELD(cw_paddle) < CW_KEYER_MODES ? SETTINGS_FIELD(cw_paddle) : 0;
+	case UI_SET_CW_PADDLE_SWAP:
+		return (SETTINGS_FIELD(cw_flags) & SETTINGS_CW_PADDLE_SWAP) != 0;
+	case UI_SET_CW_SIDETONE:
+		return (SETTINGS_FIELD(cw_flags) & SETTINGS_CW_SIDETONE_OFF) == 0;
+	case UI_SET_CW_KEY_DELAY_MS: {	// out of range: 0 (radio_sm.c cw_key_delay)
+		int32_t ms = (int32_t)SETTINGS_FIELD(cw_key_delay) * MORSE_KEY_DELAY_MS_STEP;
+		return ms <= MORSE_KEY_DELAY_MS_MAX ? ms : 0;
+	}
+	case UI_SET_CW_HANG_MS: {	// stored 0, or out of range: the default (radio_sm.c cw_hand_hang)
+		int32_t ms = (int32_t)SETTINGS_FIELD(cw_hang) * MORSE_HANG_MS_STEP;
+		return ms >= MORSE_HANG_MS_MIN && ms <= MORSE_HANG_MS_MAX ? ms : MORSE_HANG_MS_DEFAULT;
+	}
+#endif
 	case UI_SET_LANGUAGE:
 		return (int32_t)((uint8_t)SETTINGS_FIELD(lang[0]) << 8 | (uint8_t)SETTINGS_FIELD(lang[1]));
 	case UI_SET_LARGE_TEXT:
@@ -617,6 +649,66 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		tftp_codeplug_allow_write(value != 0);
 #endif
 		return true;
+#if CONFIG_CW_SEND
+	case UI_SET_CW_WPM:
+		if (value < MORSE_WPM_MIN || value > MORSE_WPM_MAX)
+			return false;
+		st = settings_begin();
+		st->cw_wpm = (uint8_t)value;
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_CW_EFF_WPM:		// 0 off; a speed not below the character speed keys standard spacing
+		if (value != 0 && (value < MORSE_WPM_MIN || value > MORSE_WPM_MAX))
+			return false;
+		st = settings_begin();
+		st->cw_eff_wpm = (uint8_t)value;
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_CW_TONE_HZ:
+		if (value < MORSE_TONE_MIN_HZ || value > MORSE_TONE_MAX_HZ)
+			return false;
+		st = settings_begin();
+		st->cw_tone_hz = (uint16_t)value;
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_CW_LEAD_MS:
+		if (value < MORSE_LEAD_MS_MIN || value > MORSE_LEAD_MS_MAX || value % MORSE_LEAD_MS_STEP != 0)
+			return false;
+		st = settings_begin();
+		st->cw_lead = (uint8_t)(value / MORSE_LEAD_MS_STEP);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_CW_PADDLE:
+		if (value < 0 || value >= CW_KEYER_MODES)
+			return false;
+		st = settings_begin();
+		st->cw_paddle = (uint8_t)value;
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_CW_PADDLE_SWAP:
+	case UI_SET_CW_SIDETONE: {
+		uint8_t bit = id == UI_SET_CW_PADDLE_SWAP ? SETTINGS_CW_PADDLE_SWAP : SETTINGS_CW_SIDETONE_OFF;
+		bool set = id == UI_SET_CW_PADDLE_SWAP ? value != 0 : value == 0;	// the sidetone's bit is "off"
+		st = settings_begin();
+		st->cw_flags = (uint8_t)(set ? (st->cw_flags | bit) : (st->cw_flags & ~bit));
+		settings_end(hal_millis());
+		return true;
+	}
+	case UI_SET_CW_KEY_DELAY_MS:
+		if (value < 0 || value > MORSE_KEY_DELAY_MS_MAX || value % MORSE_KEY_DELAY_MS_STEP != 0)
+			return false;
+		st = settings_begin();
+		st->cw_key_delay = (uint8_t)(value / MORSE_KEY_DELAY_MS_STEP);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_CW_HANG_MS:
+		if (value < MORSE_HANG_MS_MIN || value > MORSE_HANG_MS_MAX || value % MORSE_HANG_MS_STEP != 0)
+			return false;
+		st = settings_begin();
+		st->cw_hang = (uint8_t)(value / MORSE_HANG_MS_STEP);
+		settings_end(hal_millis());
+		return true;
+#endif
 #if CONFIG_ZONE_SHARE
 	case UI_SET_ZONE_OFFERS:
 		if (value != 0 && value != 1)
