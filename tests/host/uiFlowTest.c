@@ -1661,13 +1661,14 @@ static const flow_t flows[] = {
 	  "screen=m17-talk-to count=8 focus=Paddy marked=Paddy hides=Save_as_contact", 9, false },
 	{ "M17 contacts: Save as contact on the first opening", "m17 m17stored:3,AB1CD m17contacts", "quick 8",
 	  "screen=m17-talk-to count=9", 2, false },
-	// The contact editor and its text entry need two levels above the picker: from the channel editor reached through
-	// Zones (Hub, Zones, zone, channel, Talk to) there is no room, so the row is not offered and BACK returns to the editor
-	{ "M17 contacts: no Save as contact where the stack has no room", "m17 m17stored:3,AB1CD m17contacts ok 4 ctx ctx 4 "
-	  "down down down down down ok back ok",
-	  "expect:screen=m17-talk-to expect:depth=5 expect:count=7 expect:focus=Type_a_callsign" GLYPH_ELLIPSIS " back "
-	  "expect:screen=channel expect:depth=4",
-	  "screen=channel depth=4 focus=Talk_to hides=Save_as_contact writes=0", 2, false },
+	// From the channel editor reached through Zones (Hub, Zones, zone, channel, Talk to: the picker is the fifth level) the
+	// contact editor and its text entry still fit above it (the stack has 8). Save, back on the picker; BACK, and the
+	// channel editor is open with its edit (the name's extra A) kept
+	{ "M17 contacts: Save as contact from the channel editor through Zones, back to the editor with its edits",
+	  "m17 m17stored:3,AB1CD m17contacts ok 4 ctx ctx 4 ok 2 ok down down down down down ok",
+	  "expect:screen=m17-talk-to expect:depth=5 expect:count=8 up ok expect:screen=contactedit expect:depth=6 long:ok "
+	  "expect:screen=m17-talk-to expect:depth=5 expect:toast=Saved_contact_AB1CD back",
+	  "screen=channel depth=4 focus=Talk_to shows=COUNTY_DMRA writes=1", 5, true },
 	{ "M17 contacts: Save as contact, its name edited, back on the picker",
 	  "m17 m17stored:3,AB1CD m17contacts quick 8 down down down down down down down ok",
 	  "ok 2 ok expect:screen=contactedit expect:depth=3 expect:shows=AB1CDA long:ok",

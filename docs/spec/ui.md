@@ -348,8 +348,8 @@ opens from:
   type and name come with it.
 - The M17 Talk to picker (`m17-talk-to`, [m17.md](m17.md) 10.2): **Save as contact**, shown only while the destination
   in force is a typed callsign (not a fixed row) that no M17 contact has, and only where the stack has room for the
-  contact editor and its text entry above the picker (`ui_stack_room(2)`: from Quick, not from the channel editor,
-  which sits four or five levels down). The editor opens on Type M17 with that callsign, and the name starts as the
+  contact editor and its text entry above the picker (`ui_stack_room(2)`; the stack holds 8 screens, so that is every
+  route today, the channel editor reached through Zones included). The editor opens on Type M17 with that callsign, and the name starts as the
   callsign. After Save the picker lists the contact and the row is gone.
 
 The name starts as the target's name, else "TG 3100" for a talkgroup or the ID for a person.
