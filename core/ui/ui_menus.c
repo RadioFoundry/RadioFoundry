@@ -3962,13 +3962,16 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		break;
 	case CE_M17_DST:
 	{
+#if CONFIG_M17_CONTACTS
 		uint64_t dst;
 		char who[CODEPLUG_NAME_LEN + 1];
 		// a contact's name, else the callsign as typed; blank is broadcast
-		if (ced_m17_text[0] != '\0' && m17_dst_parse(ced_m17_text, &dst) && dst != M17_ADDR_BROADCAST)
+		if (ced_m17_text[0] != '\0' && m17_dst_parse(ced_m17_text, &dst) && dst != M17_ADDR_BROADCAST) {
 			sb_str(&b, ui_m17_who(dst, who));
-		else
-			sb_str(&b, ced_m17_text[0] != '\0' ? ced_m17_text : "ALL");
+			break;
+		}
+#endif
+		sb_str(&b, ced_m17_text[0] != '\0' ? ced_m17_text : "ALL");
 		break;
 	}
 #endif
@@ -9220,9 +9223,28 @@ static uint16_t pk_at(uint16_t i)
 #endif
 }
 
+// The raw row of the destination in force, set when the picker opens: a fixed row, a contact, Default (Quick, the
+// channel's own destination), else Type a callsign (the destination was typed). Marked, and where the picker opens
+static uint16_t pk_force;
+
 // The dot before the row of the destination in force. It is the row's key mark, so it shows on a row with no value
 // and on a 1-bit display, where a color change would not
 #define PK_MARK		GLYPH_DOT[0]
+
+static uint16_t pk_raw_in_force(void)
+{
+	for (uint16_t raw = PK_ALL; raw <= PK_UNLINK; raw++) {
+		uint64_t a;
+		if (pk_fixed_shown(raw) && m17_dst_parse(m17_presets[raw - 1u], &a) && a == pk_dst)
+			return raw;
+	}
+#if CONFIG_M17_CONTACTS
+	uint16_t slot = m17_contact_find(pk_dst, NULL);
+	if (slot != 0)
+		return (uint16_t)(PK_FIRST + slot - 1u);
+#endif
+	return pk_mode == M17_PICK_QUICK && pk_dst == m17_talk_base ? PK_DEFAULT : PK_TYPE;
+}
 
 static void m17_talk_prepare(void)
 {
@@ -9238,48 +9260,14 @@ static void m17_talk_prepare(void)
 	if (pk_mode == M17_PICK_EDITOR && !m17_dst_parse(ced_m17_text, &pk_dst))
 		pk_dst = M17_ADDR_BROADCAST;
 #endif
-}
-
-// A fixed row that holds the destination in force
-static bool pk_fixed_in_force(uint16_t raw)
-{
-	uint64_t a;
-	return pk_fixed_shown(raw) && m17_dst_parse(m17_presets[raw - 1u], &a) && a == pk_dst;
-}
-
-// Default is the row in force when Quick talks to the channel's own destination and no other row holds it
-static bool pk_default_in_force(void)
-{
-	char name[CODEPLUG_NAME_LEN + 1];
-	if (pk_mode != M17_PICK_QUICK || pk_dst != m17_talk_base)
-		return false;
-	for (uint16_t raw = PK_ALL; raw <= PK_UNLINK; raw++)
-		if (pk_fixed_in_force(raw))
-			return false;
-	return !ui_m17_contact_name(pk_dst, name);
-}
-
-// The row of the destination in force: a fixed row, a contact, Default, else Type a callsign (the destination was typed)
-static uint16_t pk_raw_in_force(void)
-{
-	for (uint16_t raw = PK_ALL; raw <= PK_UNLINK; raw++) {
-		if (pk_fixed_in_force(raw))
-			return raw;
-	}
-#if CONFIG_M17_CONTACTS
-	uint16_t slot = m17_contact_find(pk_dst, NULL);
-	if (slot != 0)
-		return (uint16_t)(PK_FIRST + slot - 1u);
-#endif
-	return pk_default_in_force() ? PK_DEFAULT : PK_TYPE;
+	pk_force = pk_raw_in_force();
 }
 
 // Opens on the row of the destination in force, whichever row it is
 static void m17_talk_enter(void)
 {
-	uint16_t want = pk_raw_in_force();
 	for (uint16_t i = 0; i < m17_talk_count(); i++) {
-		if (pk_at(i) == want) {
+		if (pk_at(i) == pk_force) {
 			ui_frame()->focus = i;
 			return;
 		}
@@ -9289,12 +9277,11 @@ static void m17_talk_enter(void)
 static void m17_talk_item(uint16_t i, ui_item_t *it)
 {
 	uint16_t raw = pk_at(i);
-	uint64_t a = 0;
 	char name[CODEPLUG_NAME_LEN + 1];
 	if (raw == PK_DEFAULT) {
 		str_copy(it->label, sizeof it->label, TR(VALUE_DEFAULT, "Default"));
 		str_copy(it->value, sizeof it->value, ui_m17_who(m17_talk_base, name));
-		if (pk_default_in_force())
+		if (pk_force == PK_DEFAULT)
 			it->num = PK_MARK;
 	} else if (raw == PK_TYPE) {
 		str_copy(it->label, sizeof it->label, TR(M17_ROW_TYPE_CALLSIGN, "Type a callsign" GLYPH_ELLIPSIS));
@@ -9306,12 +9293,13 @@ static void m17_talk_item(uint16_t i, ui_item_t *it)
 #endif
 	} else if (raw <= PK_UNLINK) {
 		str_copy(it->label, sizeof it->label, m17_presets[raw - 1u]);
-		if (pk_fixed_in_force(raw))
+		if (pk_force == raw)
 			it->num = PK_MARK;
 	}
 #if CONFIG_M17_CONTACTS
 	else {
 		contact_t c;
+		uint64_t a;
 		if (codeplug_kind_contact((uint16_t)(raw - PK_FIRST + 1u), M17_CONTACT_KIND, &c) && pk_contact(&c, &a)) {
 			char call[RADIO_M17_CALL_LEN];
 			str_copy(it->label, sizeof it->label, c.name);
