@@ -5,9 +5,10 @@
 // PTB12 reads high while the power key is pressed; the latch (PTB13) keeps the radio on. The radio is switched on with
 // the volume knob, so PTB12 is most likely the knob's switch contact; it is handled as a key all the same: once seen
 // low, a high reading switches the radio off. A knob that holds the line high while on never does that. ADC channel 1
-// is the knob's position and channel 2 the battery (2S Li-ion): V = (raw + 5.7818) / 7.29 / 10. The slope is set so
-// that the lowest of three full packs reads 8.4 V (7.8551 read them 75-82 % when full). A battery reading below 50
-// means the supply is going: the radio switches off. The LEDs are on SoC B (gd88_rx2_led).
+// is the knob's position and channel 2 the battery (2S Li-ion): V = (raw + 9) / 7.7 / 10, from two points on a bench
+// supply (453 = 6.00 V, 607 = 8.00 V). A full pack rests at 8.0-8.2 V in this radio (three radios), so 8.0 V reads
+// 100 %. A battery reading below 50 means the supply is going: the radio switches off. The LEDs are on SoC B
+// (gd88_rx2_led).
 #include "gd88.h"
 #include "pins.h"
 #include "platform.h"
@@ -20,7 +21,7 @@
 #define KEY_OFF_POLLS		3u	// pressed this many polls in a row (100 ms each) before believing it
 #define BAT_GONE_RAW		50u
 #define BAT_GONE_SAMPLES	10u	// a second of readings below it
-#define BAT_FULL_MV		8400u
+#define BAT_FULL_MV		8000u
 #define BAT_EMPTY_MV		6000u
 // The knob: 21 positions (5 % each) over its turn, with a little hysteresis so a knob resting on a boundary doesn't
 // flicker between two. It is an audio taper pot: the readings at its quarters, linear between
@@ -53,7 +54,7 @@ void gd88_power_watch(gd88_power_watch_t *w)
 
 static uint32_t raw_to_mv(uint16_t raw)
 {
-	return ((uint32_t)raw * 10000u + 57818u) * 10u / 7290u;	// (raw + 5.7818) / 7.29 x 100
+	return ((uint32_t)raw + 9u) * 1000u / 77u;	// (raw + 9) / 7.7 x 100
 }
 
 static uint32_t read_mv(void)
