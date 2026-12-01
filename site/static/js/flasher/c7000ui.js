@@ -114,6 +114,8 @@ export const ledFor = (c, board) => c.boards[board]?.stub_board?.led || c.led;
 // How the stub's status blink looks on this radio (board.toml [flash.stub] led_look): yellow, or green where one LED
 // outshines the other
 const ledLook = () => ledFor(C(), boardId())?.look || "yellow";
+// A text that names the blink's color, in this radio's look (the key's _green twin)
+const ledSaid = (key) => (ledLook() === "green" ? `${key}_green` : key);
 // The stub image sent to a board's radio: its LED pins in the parameter block, so the stub never drives another pin,
 // not even before CONFIG
 export const stubFor = (c, board, image) => univForBoard(image, ledFor(c, board));
@@ -467,7 +469,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			h("ol", { class: "steps c7-big" },
 				on ? h("li", {}, t("flash.c7.connect.step_off")) : null,
 				h("li", {}, t("flash.c7.connect.step_on"))),
-			h("p", {}, t(noScreen() ? "flash.c7.connect.no_keys_dark" : "flash.c7.connect.no_keys")), simPower(), h("p", { class: "small" }, clock), hints, slowNote());
+			h("p", {}, t(noScreen() ? "flash.c7.connect.no_keys_dark" : ledSaid("flash.c7.connect.no_keys"))), simPower(), h("p", { class: "small" }, clock), hints, slowNote());
 		act(button(t("flash.c7.connect.cancel"), () => { ac.abort(); clearInterval(tick); cableStep(); }, { quiet: true }));
 		const stub = mkStub();
 		try {
@@ -580,7 +582,8 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			show({ led: "wait", screen }, h("p", { class: "c7-big" }, h("b", {}, how)),
 				h("dl", { class: "kv-list" },
 					h("dt", {}, t("flash.c7.radio")), h("dd", {}, c.model ? S().radio.name : t("flash.c7.radio_unconfirmed"))),
-				h("p", {}, t(noScreen() && c.how !== "usmart" ? "flash.c7.connect.led_rom_noscreen" : { rfoundry: "flash.c7.connect.led_rfoundry", usmart: "flash.usmart.led" }[c.how] || "flash.c7.connect.led_rom")));
+				h("p", {}, t(noScreen() && c.how !== "usmart" ? ledSaid("flash.c7.connect.led_rom_noscreen")
+					: { rfoundry: ledSaid("flash.c7.connect.led_rfoundry"), usmart: "flash.usmart.led" }[c.how] || ledSaid("flash.c7.connect.led_rom"))));
 			if (restart) {
 				await sleep(S().fakeC7 ? 400 : 1500);
 				if (gone()) return;

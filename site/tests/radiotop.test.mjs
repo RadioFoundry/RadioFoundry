@@ -74,7 +74,7 @@ test("a radio without a display gets no screen line", async () => {
 	assert.match(ui, /const noScreen = \(\) => hasNoScreen\(S\(\)\.radio\);/);
 	const app = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	assert.match(app, /const noScreen = \(\) => hasNoScreen\(S\.radio\);/);
-	assert.match(ui, /noScreen\(\) \? "flash\.c7\.connect\.no_keys_dark" : "flash\.c7\.connect\.no_keys"/);
+	assert.match(ui, /noScreen\(\) \? "flash\.c7\.connect\.no_keys_dark" : ledSaid\("flash\.c7\.connect\.no_keys"\)/);
 	for (const [k, v] of Object.entries(en)) if (k.includes("_noscreen")) assert.ok(!/screen|display/i.test(v), `${k} names a screen`);
 	assert.ok(en["flash.c7.connect.no_keys_dark"] && !/screen/i.test(en["flash.c7.connect.no_keys_dark"]));
 });
@@ -89,7 +89,20 @@ test("a radio whose status blink looks green is told so, in every language and o
 		assert.match(en[`flash.c7.visual.${k}_green`], /green/i);
 		assert.doesNotMatch(en[`flash.c7.visual.${k}_green`], /yellow/i);
 	}
+	// the connect step's text that names the blink's color has a green twin, and the page says it through ledSaid
+	const said = Object.keys(en).filter((k) => k.startsWith("flash.c7.connect.") && !k.endsWith("_green") && /yellow/i.test(en[k]));
+	assert.ok(said.length > 0);
+	for (const lang of ["en", "es", "it", "zh"]) {
+		const cat = JSON.parse(readFileSync(new URL(`../i18n/${lang}.json`, import.meta.url), "utf8"));
+		for (const k of said) assert.ok(cat[`${k}_green`], `${lang} has ${k}_green`);
+	}
 	const ui = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
+	for (const k of said) {
+		assert.match(en[`${k}_green`], /green/i);
+		assert.doesNotMatch(en[`${k}_green`], /yellow/i);
+		const uses = ui.match(new RegExp(`[^\\n]{0,8}"${k.replace(/\./g, "\\.")}"`, "g")) || [];
+		assert.ok(uses.length > 0 && uses.every((u) => u.endsWith(`ledSaid("${k}"`)), `${k} is said through ledSaid: ${uses}`);
+	}
 	const calls = ui.match(/radioTop\([^\n]*\);/g) || [];
 	assert.ok(calls.length > 0 && calls.every((c) => c.includes("ledLook()")), "every radio picture gets the board's LED look");
 	const css = readFileSync(new URL("../static/css/site.css", import.meta.url), "utf8");
