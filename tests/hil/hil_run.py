@@ -8,7 +8,7 @@ answering. Every test after one would fail or skip for the same reason, so going
 
 Each run keeps its progress in pytest's cache: the tests that ended (passed, failed or skipped) and the firmware they
 ran on. --resume leaves those out and runs the rest, so a run stopped by the rig carries on where it stopped once the
-rig is fixed. A test the rig stopped counts as not run.
+rig is fixed. A test that failed on a rig error, or in a --same-failure stop, counts as not run.
 
 No serial or bench imports here: the plugin's own tests (test_hil_run.py) run without a radio."""
 import re
@@ -35,22 +35,34 @@ def add_options(group):
                     help=f"end the run when N tests in a row fail with the same error (default {SAME_FAILURE}, 0 off)")
 
 
+# Fixtures that take the radio's serial debug link away for their module (hil_plugin.restore_radio): its link closed
+# (the radio on the network) or carrying PPP, which a debug link frame would end (ppp.md 4)
+SERIAL_OFF = ("net", "ws", "ppp")
+
+
+def _first_line(excinfo):
+    return (str(excinfo.value).strip().splitlines() or [""])[0]
+
+
 def signature(excinfo):
     """An error's type and first line, numbers masked: what N failures in a row have in common when one set-up
     problem caused them"""
     if excinfo is None:
         return None
-    first = re.sub(r"[0-9]+(\.[0-9]+)?", "#", (str(excinfo.value).strip().splitlines() or [""])[0])
+    first = re.sub(r"[0-9]+(\.[0-9]+)?", "#", _first_line(excinfo))
     return f"{excinfo.type.__name__}: {first[:200]}"
 
 
 def _radio_gone(item, excinfo):
-    """True when the test failed on the debug link (or its serial port) and the radio no longer answers a ping"""
-    if excinfo is None or not any(t.__name__ in ("DebugLinkError", "SerialException", "OSError", "TimeoutError")
-                                  for t in excinfo.type.__mro__):
+    """True when the test failed on the debug link (or its serial port, an OSError) and the radio no longer answers a
+    ping. Not asked when the test has the link away (SERIAL_OFF) or over the air, where a ping is a burst on the
+    channel."""
+    if excinfo is None or not any(t.__name__ in ("DebugLinkError", "OSError") for t in excinfo.type.__mro__):
+        return False
+    if any(f in getattr(item, "fixturenames", ()) for f in SERIAL_OFF):
         return False
     radio = item.funcargs.get("radio") if hasattr(item, "funcargs") else None
-    if radio is None or not hasattr(radio, "ping"):
+    if radio is None or not hasattr(radio, "ping") or getattr(getattr(radio, "link", None), "air", False):
         return False
     try:
         radio.ping()
@@ -71,7 +83,7 @@ class Plugin:
         self.firmware = self.prev.get("firmware") if self.resume else None
         self.left_out = 0
         self.stopped = None         # (nodeid, reason): the run's stop
-        self.same = (None, 0)       # the last failure's signature and how many in a row
+        self.same = (None, [])      # the last failure's signature and the nodeids that failed with it in a row
         self.rigged = set()         # nodeids a rig error ended: not done
         if self.resume and self.cache is None:
             raise pytest.UsageError("--resume needs pytest's cache (not -p no:cacheprovider)")
@@ -117,19 +129,24 @@ class Plugin:
         if report.failed:
             ex = call.excinfo
             rig = ex is not None and isinstance(ex.value, RigError)
+            if rig:
+                self.rigged.add(item.nodeid)        # not done: --resume runs it again once the rig is fixed
             if self.rig_stop and (rig or _radio_gone(item, ex)):
-                self.rigged.add(item.nodeid)
+                self.rigged.add(item.nodeid)        # the radio gone: not done either
                 what = "the rig" if rig else "the radio stopped answering"
-                self._stop(item, f"{what} ({report.when} of {item.nodeid}): {str(ex.value).splitlines()[0][:300]}")
+                self._stop(item, f"{what} ({report.when} of {item.nodeid}): {_first_line(ex)[:300]}")
             elif report.when == "call" or report.when == "setup":
                 sig = signature(ex)
-                n = self.same[1] + 1 if sig is not None and sig == self.same[0] else 1
-                self.same = (sig, n)
-                if self.same_max and n >= self.same_max:
-                    self._stop(item, f"{n} tests in a row failed with the same error ({sig}): a set-up problem? "
-                                     f"--same-failure 0 runs on")
+                run = self.same[1] + [item.nodeid] if sig is not None and sig == self.same[0] else [item.nodeid]
+                self.same = (sig, run)
+                if self.same_max and len(run) >= self.same_max:
+                    # The set-up problem failed them all: not done, --resume runs them again once it is fixed
+                    self.rigged.update(run)
+                    self.done = {k: v for k, v in self.done.items() if k not in self.rigged}
+                    self._stop(item, f"{len(run)} tests in a row failed with the same error ({sig}): a set-up "
+                                     f"problem? --same-failure 0 runs on")
         elif report.when == "call" and report.passed:
-            self.same = (None, 0)
+            self.same = (None, [])
         if report.when == "teardown":
             if item.nodeid not in self.rigged:
                 self.done[item.nodeid] = "ended"

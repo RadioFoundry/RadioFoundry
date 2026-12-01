@@ -22,7 +22,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.join(ROOT, "tools", "bench"))
 
-from hil_run import RigError  # noqa: E402,F401 (the tests import it from here)
+from hil_run import RigError  # noqa: E402 (the tests import it from here too)
 from rfoundry_debug import (DebugLink, DebugLinkError, as_int, find_network_radios, find_ports,  # noqa: E402
                        parse_counters,
                        to_rgb, write_png, ACTIONS, PRESS, LONG, UP, APRS, APRS_OP_MESSAGE, APRS_OP_SEND_NOW,
@@ -1022,9 +1022,9 @@ class _LineTx:
         while not self.over.wait(0.2) and not self.req.done.is_set() and time.monotonic() < end:
             pass
         if self.req.error is not None:
-            # no_signal: the board heard nothing, which may be the radio's fault; any other error is the rig's
-            err = RuntimeError if getattr(self.req.error, "code", None) == "no_signal" else RigError
-            raise err(f"bench board {self.req_op} failed: {self.req.error}")
+            SdrBench._api_fail(self.req.error, self.req_op)
+        if self.done is None and not self.over.is_set() and not self.req.done.is_set():
+            raise subprocess.TimeoutExpired(f"bench board {self.req_op}", timeout)    # the caller's time ran out
         if self.done is None:
             raise RigError(f"bench board {self.req_op}: no done record ({self.req.replies[-3:]})")
         return self.done
@@ -1290,10 +1290,12 @@ class SdrBench:
         jobs (a half-duplex board says why it can't in info.jobs.bench_repeater)"""
         return self.api_rx != self.api or not (self._api_info().get("jobs") or {}).get("bench_repeater")
 
-    def _api_fail(self, e, what):
-        """A BenchLineError from the board: a wait that ran out or a request the board can't serve is a skip."""
+    @staticmethod
+    def _api_fail(e, what):
+        """A BenchLineError from the board: a request the board can't serve is a skip, no_signal the test's failure
+        (the radio may not have sent), anything else (a wait that ran out, the board gone) a RigError."""
         if e.code in ("timeout", "busy", "deadlock"):
-            self._busy(f"{what}: {e}")
+            SdrBench._busy(f"{what}: {e}")
         if e.code in ("unsupported", "refused"):
             skip("bench", f"the bench board can't do {what}: {e}")
         if e.code in ("unavailable", "lost"):    # the board is gone: every bench test after this one would fail too

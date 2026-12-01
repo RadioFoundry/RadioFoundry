@@ -43,8 +43,9 @@ A bench board that heard nothing (`no_signal`) is the test's failure, not the ri
 `--rig-errors continue` reports a rig error as the test's failure and goes on; `--same-failure 0` turns that check off.
 
 Each run keeps its progress in `.pytest_cache`: the tests that ended (passed, failed or skipped) and the radio's
-firmware. `--resume` leaves those out and runs the rest; a test that a rig error stopped counts as not run. A resume on
-other firmware (the radio reflashed since) stops at once: run without `--resume`. A run without it starts over.
+firmware. `--resume` leaves those out and runs the rest; a test that failed on a rig error, or one of the tests a
+`--same-failure` stop counted, counts as not run. A resume on other firmware (the radio reflashed since) stops at
+once: run without `--resume`. A run without it starts over.
 
 ```
 python3 -m pytest tests/hil -v -rs -s --allow-rf --dmr-freq MHZ             # stops: "the rig ... fix it, then --resume"

@@ -81,6 +81,41 @@ def test_same_failure_stops(tmp_path):
     assert "6 failed" in out, out
 
 
+SAME_FIXED = """
+import os
+import pytest
+
+def test_ok():
+    pass
+
+@pytest.mark.parametrize("n", range(4))
+def test_same(n):
+    if not os.path.exists("rig_ok"):
+        raise AssertionError(f"bench frequency {440 + n}.100 MHz not in tx_mhz")
+"""
+
+
+def test_same_failure_resume_runs_them_again(tmp_path):
+    rc, out = run(tmp_path, SAME_FIXED)
+    assert "1 passed" in out and "3 failed" in out and "same error" in out, out
+    (tmp_path / "rig_ok").write_text("")
+    rc, out = run(tmp_path, SAME_FIXED, "--resume")
+    assert "PASSED test_x.py::test_same[0]" in out and "PASSED test_x.py::test_same[3]" in out, out
+    assert "test_ok" not in out and "1 deselected" in out, out
+
+
+def test_rig_error_continue_not_done(tmp_path):
+    run(tmp_path, RIG, "--rig-errors", "continue")
+    (tmp_path / "rig_ok").write_text("")
+    rc, out = run(tmp_path, RIG, "--resume")
+    assert rc == 0 and "PASSED test_x.py::test_b" in out and "2 deselected" in out, out
+
+
+def test_rig_error_without_text(tmp_path):
+    rc, out = run(tmp_path, "from hil_run import RigError\n\ndef test_e():\n    raise RigError()\n")
+    assert "INTERNALERROR" not in out and "1 failed" in out and "run stopped" in out, out
+
+
 def test_without_resume_starts_over(tmp_path):
     run(tmp_path, RIG)
     (tmp_path / "rig_ok").write_text("")

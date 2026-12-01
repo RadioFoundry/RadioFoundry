@@ -8,7 +8,7 @@ import os
 import pytest
 
 import bringup_plugin
-from hil_run import RigError
+from hil_run import SERIAL_OFF, RigError
 from rfoundry_hil import (DebugLinkError, Radio, SdrBench, board_id, find_network_radios, find_ports, need_radio_tx,
                           skip, skip_kind, skip_mark)
 
@@ -121,7 +121,7 @@ def restore_radio(request):
     # module and puts it back on serial itself: nothing to snapshot over serial then; so does test_webctl_ctl.py's
     # "ws", whose test puts the radio back where it was. test_ppp_link.py's "ppp" has PPP on the serial port, which
     # a debug link frame there would end (ppp.md 4); its tests change nothing
-    if "radio" not in request.fixturenames or any(f in request.fixturenames for f in ("net", "ws", "ppp")):
+    if "radio" not in request.fixturenames or any(f in request.fixturenames for f in SERIAL_OFF):
         yield
         return
     r = request.getfixturevalue("radio")
