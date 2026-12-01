@@ -91,8 +91,8 @@ The radio leaves hotspot mode and returns to its channel when:
 
 - you press **OK** or hold **Back** ("Hotspot stopped");
 - the host closes the port, or the USB cable is unplugged;
-- the host sends nothing for 20 s. Some hosts, such as BlueDV and DroidStar, send nothing between calls: with
-  those, the radio waits 30 minutes.
+- the host sends nothing for 20 s. BlueDV and older DroidStar versions don't send the status polls the MMDVM
+  protocol expects as keepalives: with those, the radio waits 30 minutes.
 
 To stop the radio from entering hotspot mode at all, turn **Settings > Connections > Hotspot allowed** off.
 
