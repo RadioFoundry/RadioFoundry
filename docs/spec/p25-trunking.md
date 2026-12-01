@@ -157,7 +157,7 @@ one lock).
 | State | What it does | Leaves |
 |---|---|---|
 | HUNT | tunes the control channel candidates in turn: the programmed ones (`cfg.cc`, first the primary), then the ones learned off air (adjacent sites, secondary channels of this system), from the last one that answered | a candidate decodes and is the system: CONTROL |
-| CONTROL | reads every block; learns identifiers and control channels; follows grants it wants | a grant followed: VOICE. Nothing decoded for 1 s, or the network status names another system: HUNT |
+| CONTROL | reads every block; learns identifiers and control channels; follows grants it wants | a grant followed: VOICE. Nothing decoded for 3 s, or the network status names another system: HUNT |
 | VOICE | the conventional call layer plays the call | a terminator, no voice for 1 s, the longest call, another call on the channel, an encrypted call skipped: CONTROL |
 
 Hunting:
@@ -192,7 +192,7 @@ it back (the channel was given to another call), an ALGID other than clear marks
 `P25_FOLLOW_SKIP_ENC`, sends it back and skips that call's grants and updates as above. The engine never plays
 encrypted voice in any case.
 
-Timers (`p25_follow.h`): dwell 600 ms, identity 4 s, control channel lost 1 s, backoff 2 s to 30 s, rejoin 1.5 s,
+Timers (`p25_follow.h`): dwell 600 ms, identity 4 s, control channel lost 3 s, backoff 2 s to 30 s, rejoin 1.5 s,
 voice lost 1 s (`cfg.voice_lost_ms`), longest call 120 s (`cfg.call_max_ms`).
 
 **A bad CRC.** A TSDU block whose CRC fails is dropped and counted. With `P25_FOLLOW_BAD_CRC` (the channel's Accept

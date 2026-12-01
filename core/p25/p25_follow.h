@@ -26,7 +26,8 @@
 // Timers, ms
 #define P25_FOLLOW_DWELL_MS	600	// a control channel candidate with nothing decoded: the next
 #define P25_FOLLOW_ID_MS	4000	// ... with signaling but not yet the system's identity
-#define P25_FOLLOW_CC_LOST_MS	1000	// nothing decoded on the control channel held: hunt again
+#define P25_FOLLOW_CC_LOST_MS	3000	// nothing decoded on the control channel held: hunt again (a weak one still
+					// decoding most blocks can go a second without one)
 #define P25_FOLLOW_BACKOFF_MS	2000	// after a pass with no control channel, the wait on the first, doubled each pass
 #define P25_FOLLOW_BACKOFF_MAX	30000
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
