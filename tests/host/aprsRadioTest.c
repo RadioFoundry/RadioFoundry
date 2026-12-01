@@ -2391,6 +2391,16 @@ static void test_kiss_shared_decoder(void)
 	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, head, sizeof(head), t + 3000u) == 0);
 	aprs_host_kiss_end(APRS_KISS_TCP);
 	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, whole, sizeof(whole), t + 3010u) == 1);
+	// The serial port mid-frame while TCP holds the decoder: still in its frame for the host link, and a '$' inside
+	// starts no NMEA line (which would hold the port past the closing FEND)
+	static const uint8_t ser_head[] = { KISS_FEND, KISS_CMD_DATA, '$', 'G' };
+	static const uint8_t ser_tail[] = { 'P', KISS_FEND };
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, head, sizeof(head), t + 4000u) == 0);
+	aprs_host_feed(ser_head, sizeof(ser_head), t + 4010u);
+	CHECK(aprs_host_in_frame());
+	aprs_host_feed(ser_tail, sizeof(ser_tail), t + 4020u);
+	CHECK(!aprs_host_in_frame());
+	aprs_host_kiss_end(APRS_KISS_TCP);
 }
 
 int main(void)

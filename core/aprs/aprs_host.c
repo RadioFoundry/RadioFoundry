@@ -21,6 +21,9 @@ static kiss_dec_t kiss;
 static aprs_kiss_src_t kiss_owner;
 static uint32_t kiss_ms;		// the owner's last byte
 static uint32_t kiss_contended;
+// The serial stream's own framing, apart from the shared decoder (another source may hold that): a FEND seen, and
+// bytes since. Between frames the port may go to NMEA or the debug link
+static bool ser_open, ser_data;
 #endif
 static char nmea[NMEA_LINE_MAX + 1];
 static uint8_t nmea_len;
@@ -36,10 +39,20 @@ bool aprs_host_claims(uint8_t b)
 }
 
 #if CONFIG_APRS_AFSK
-// The serial port in the middle of a KISS frame (its bytes so far are in the decoder)
+// The serial port in the middle of a KISS frame, whichever source holds the decoder
 static bool serial_mid_frame(void)
 {
-	return kiss_owner == APRS_KISS_SERIAL && !kiss_dec_idle(&kiss);
+	return ser_open && ser_data;
+}
+
+static void serial_track(uint8_t b)
+{
+	if (b == KISS_FEND) {
+		ser_open = true;	// a FEND both ends a frame and may start the next
+		ser_data = false;
+	} else if (ser_open) {
+		ser_data = true;	// an escape's first byte too: part of a frame
+	}
 }
 #endif
 
@@ -77,6 +90,9 @@ void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t now_ms)
 
 static bool kiss_byte(aprs_kiss_src_t src, uint8_t b, uint32_t now_ms)
 {
+	if (src == APRS_KISS_SERIAL) {
+		serial_track(b);
+	}
 	if (src != kiss_owner) {
 		if (!kiss_dec_idle(&kiss) && now_ms - kiss_ms < APRS_KISS_STALE_MS) {
 			kiss_contended++;
@@ -158,6 +174,7 @@ void aprs_host_start(void)
 {
 #if CONFIG_APRS_AFSK
 	kiss_dec_init(&kiss);
+	ser_open = ser_data = false;
 #endif
 	hostlink_set_tnc(&tnc);
 }
@@ -166,6 +183,7 @@ void aprs_host_start(void)
 {
 #if CONFIG_APRS_AFSK
 	kiss_dec_init(&kiss);
+	ser_open = ser_data = false;
 #endif
 }
 #endif
