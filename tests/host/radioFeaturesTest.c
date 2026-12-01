@@ -350,7 +350,7 @@ bool codeplug_zone(uint16_t i, zone_t *out)
 	*out = i == 0 ? zone : zone2;
 	return true;
 }
-static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 } };
+static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0, 0 } };
 uint32_t codeplug_dmr_id(void) { return 9996543; }
 // The settings area holds only the Settings > Sound tone keys here: one-byte bools, -1 absent (kv_tone_set)
 static int16_t kv_tone[CODEPLUG_KEY_TX_DENY_TONE - CODEPLUG_KEY_CALL_END_TONE + 1] = { -1, -1, -1, -1 };
