@@ -1085,8 +1085,12 @@ void ui_scan_toggle(void)
 		return;
 	}
 	ui_st.scanning = on;
-	ui_toast(!on ? TR(SCAN_TOAST_STOPPED, "Scan stopped") : view->vfo ?
-		TR(SCAN_TOAST_SCANNING_BAND, "Scanning the band") : TR(SCAN_TOAST_SCANNING_ZONE, "Scanning this zone"));
+	// The kind follows the Scan all zones setting, and the scan has not published its kind yet
+	const char *started = view->vfo ? TR(SCAN_TOAST_SCANNING_BAND, "Scanning the band") :
+		CONFIG_SCAN_ALL_ZONES && ui_svc_setting_get(UI_SET_SCAN_ALL_ZONES) != 0 ?
+		TR(SCAN_TOAST_SCANNING_ALL_ZONES, "Scanning all zones") :
+		TR(SCAN_TOAST_SCANNING_ZONE, "Scanning this zone");
+	ui_toast(!on ? TR(SCAN_TOAST_STOPPED, "Scan stopped") : started);
 }
 
 // A side key set to Scan skip: what the scan action's "Skip channel for now" does, without the menu. Nothing happens

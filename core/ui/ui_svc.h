@@ -459,6 +459,9 @@ typedef enum {
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
+	// A channel scan sweeps every zone in turn, 1 on (Settings > Talk; radio_settings_t.scan_all_zones,
+	// CONFIG_SCAN_ALL_ZONES). New ids go here, at the end: the UI tests name a setting by its number (set<N>)
+	UI_SET_SCAN_ALL_ZONES,
 	UI_SET_COUNT
 } ui_setting_t;
 

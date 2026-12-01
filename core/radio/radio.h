@@ -91,6 +91,7 @@ typedef struct {
 	uint16_t scan_delay_ms;	// after the signal ends, move on after this long
 	uint16_t scan_dwell_ms;	// listen time per channel with nothing heard
 	bool scan_priority;	// zone scan: revisit the start channel between the others
+	bool scan_all_zones;	// a channel scan sweeps every zone in turn, not the current one (CONFIG_SCAN_ALL_ZONES)
 	bool scan_beep;		// a short beep when the scan stops on a signal
 	uint16_t dual_delay_ms;	// dual watch on one receiver: after a signal ends, stay on its channel this long (the
 				// reply), looking at the other one in between

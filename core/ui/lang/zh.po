@@ -415,19 +415,24 @@ msgid "Scan: not in this build"
 msgstr "扫描：本版本无"
 
 #: core/ui/ui_app.c
-msgctxt "SCAN_TOAST_STOPPED"
-msgid "Scan stopped"
-msgstr "扫描已停止"
-
-#: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_SCANNING_BAND"
 msgid "Scanning the band"
 msgstr "正在扫描频段"
 
 #: core/ui/ui_app.c
+msgctxt "SCAN_TOAST_SCANNING_ALL_ZONES"
+msgid "Scanning all zones"
+msgstr "正在扫描所有区域"
+
+#: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_SCANNING_ZONE"
 msgid "Scanning this zone"
 msgstr "正在扫描区域"
+
+#: core/ui/ui_app.c
+msgctxt "SCAN_TOAST_STOPPED"
+msgid "Scan stopped"
+msgstr "扫描已停止"
 
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_NOT_SCANNING"
@@ -4048,6 +4053,11 @@ msgstr "单频中继接收"
 msgctxt "SET_LABEL_SFR_CW_ID"
 msgid "SFR CW ID"
 msgstr "单频中继 CW ID"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_ALL_ZONES"
+msgid "Scan all zones"
+msgstr "扫描所有区域"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"

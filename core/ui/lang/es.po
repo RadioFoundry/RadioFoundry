@@ -413,19 +413,24 @@ msgid "Scan: not in this build"
 msgstr "Escaneo: no disponible"
 
 #: core/ui/ui_app.c
-msgctxt "SCAN_TOAST_STOPPED"
-msgid "Scan stopped"
-msgstr "Escaneo detenido"
-
-#: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_SCANNING_BAND"
 msgid "Scanning the band"
 msgstr "Escaneando la banda"
 
 #: core/ui/ui_app.c
+msgctxt "SCAN_TOAST_SCANNING_ALL_ZONES"
+msgid "Scanning all zones"
+msgstr "Escaneando todas las zonas"
+
+#: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_SCANNING_ZONE"
 msgid "Scanning this zone"
 msgstr "Escaneando esta zona"
+
+#: core/ui/ui_app.c
+msgctxt "SCAN_TOAST_STOPPED"
+msgid "Scan stopped"
+msgstr "Escaneo detenido"
 
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_NOT_SCANNING"
@@ -4046,6 +4051,11 @@ msgstr "Recepción SFR"
 msgctxt "SET_LABEL_SFR_CW_ID"
 msgid "SFR CW ID"
 msgstr "ID CW SFR"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_ALL_ZONES"
+msgid "Scan all zones"
+msgstr "Escanear todas las zonas"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"

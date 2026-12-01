@@ -33,6 +33,7 @@ quick changes therefore never reads back a value from before its own last change
 | `scan_delay_ms` | 2000 | wait after a signal ends before moving on (a pause between overs) |
 | `scan_dwell_ms` | 150 | listen time per channel with nothing heard (at least 50) |
 | `scan_priority` | off | zone scan: the start channel again after every 2 others |
+| `scan_all_zones` | off | a channel scan sweeps every zone in turn instead of the current one (`CONFIG_SCAN_ALL_ZONES`; section 2) |
 | `scan_beep` | off | a short beep when the scan stops on a signal |
 | `dual_delay_ms` | 1000 | dual watch on one receiver: its wait after a signal ends, in place of `scan_delay_ms` (0-10000; section 2.1) |
 | `beep_level` | 50 | 0 (silent) to 100: the loudest a beep gets (section 4) |
@@ -55,13 +56,22 @@ codeplugs that wrote 0 for "no time-out" now get the radio's.
 ## 2. Scan (CONFIG_SCAN)
 
 Requests: `radio_req_scan(cmd)` with stop, zone, VFO, dual, cancel, nuisance or toggle; `radio_req_scan_vfo(lo, hi)`;
-`radio_req_scan_dual(pos)`; `radio_req_dual(ref, sel)` (2.1). The view shows `scan` (off / zone / vfo / dual), `scan_phase` and `scan_skipped`; the
-tuned channel or frequency is the core view's as usual.
+`radio_req_scan_dual(pos)`; `radio_req_dual(ref, sel)` (2.1). The view shows `scan` (off / zone / all / vfo / dual),
+`scan_phase` and `scan_skipped`; the tuned channel or frequency is the core view's as usual.
 
 - **Zone scan** visits the current zone's channels in order, from the one it started on, skipping empty positions and
   channels marked "zone skip" in the codeplug. FM, DMR, P25 and NXDN channels mix freely: each stop tunes the
   channel as a channel change would (P25, NXDN: the engine starts there). Left out: parked channels, P25 trunked
   channels, and NXDN channels at a rate the board can't receive ([p25.md](p25.md) 7.1, [nxdn.md](nxdn.md) 6.4).
+- **All-zones scan** (`CONFIG_SCAN_ALL_ZONES`, the `scan_all_zones` setting) is a zone scan over the whole codeplug:
+  it finishes the zone it started in, then takes each zone after it in turn, wrapping round to the one it started in.
+  A channel scan asked for with the setting on is this kind; off, it is a zone scan. The same channels are left out
+  as in a zone scan. Entering a zone reads it and makes it the radio's own, so the stop's zone is the one the screens
+  show and the channel keeps the zone it belongs to; **CANCEL** goes back to the zone the scan started in as well as
+  the channel. The engine walks one zone (`scan_next_in_zone`) and the radio core enters the next, since reading a
+  zone is a flash read. Nuisance delete names a zone and a position, so skipping a stop leaves the same position of
+  other zones in the sweep; up to `SCAN_ALL_NUISANCE_MAX` stops. Priority revisits are a zone scan's only. A codeplug
+  reload ends an all-zones sweep, because it covers zones the zone scan's content check doesn't hash.
 - **VFO scan** steps the VFO frequency by its step from `lo` to `hi` and wraps. Without a range it sweeps the board
   band the VFO frequency is in. Both ends must be in one band, at least one step apart.
 - **Dual watch** alternates between two channels, skip flags ignored (2.1). `radio_req_scan_dual(pos)` (the debug

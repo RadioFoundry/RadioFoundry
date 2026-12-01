@@ -341,6 +341,39 @@ def test_zone_scan_nuisance(radio):
         scan_off(radio)
 
 
+@pytest.mark.feature("scan_all_zones")
+def test_scan_all_zones(radio):
+    """Scan all zones on: the sweep leaves the zone it started in, and CANCEL brings it back."""
+    need_scan(radio)
+    if "SCAN_ALL_ZONES" not in radio.features():
+        skip("not_built", "built without CONFIG_SCAN_ALL_ZONES")
+    on_channel(radio, 2)
+    if as_int(radio.core().get("zone_count"), 0) < 2:
+        skip("state", "the codeplug has one zone: the sweep has nowhere to cross to")
+    start = radio.core()
+    start_zone, start_pos = start["zone_index"], start["zone_pos"]
+    # The setting has no view key of its own (the features section is at its reply size budget), so it is put back
+    # by hand rather than with the settings() helper, which reads the old value from that section
+    radio.link.setting("scan_all_zones", 1)
+    time.sleep(0.06)
+    try:
+        radio.link.scan("zone")
+        try:
+            wait_features(radio, lambda v: v.get("scan") == "all", 1.0, "scan=all")
+            seen, f = collect(radio, "zone_index", 8.0)
+            print("zones:", seen, "phase:", f.get("scan_phase"))
+            # A zone of few channels is crossed in a second; one long zone may still be in its first lap, and a
+            # signal can hold the sweep anywhere
+            assert len(set(seen)) >= 2 or f.get("scan_phase") in ("probe", "hold", "resume"), (seen, f)
+        finally:
+            scan_off(radio)
+        radio.wait_for(lambda v: v.get("zone_index") == start_zone and v.get("zone_pos") == start_pos, 2.0,
+                       what="back in the zone and on the channel the scan started from")
+    finally:
+        radio.link.setting("scan_all_zones", 0)
+        time.sleep(0.06)
+
+
 @pytest.mark.feature("scan")
 @pytest.mark.needs_switch("VFO_FM")
 def test_vfo_scan(radio):

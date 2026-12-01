@@ -214,6 +214,10 @@ spec = "docs/spec/radio-features.md"
 switch = "DUAL_WATCH"
 spec = "docs/spec/radio-features.md"
 
+[feature.scan_all_zones]
+switch = "SCAN_ALL_ZONES"
+spec = "docs/spec/radio-features.md"
+
 [feature.beep]
 switch = "BEEP"
 spec = "docs/spec/radio-features.md"

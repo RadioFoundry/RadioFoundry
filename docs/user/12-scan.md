@@ -11,7 +11,8 @@ Which radios have scan and dual watch verified is in the [Radio reference](23-ra
 | **OK**, **6** (Tools), **1** (Scan) | **Back** on Home |
 | A side key set to **Scan** (Settings > Keys) | The same key again |
 
-On a channel the radio scans the current zone ("Scanning this zone"). In the VFO it sweeps the band the VFO frequency
+On a channel the radio scans the current zone ("Scanning this zone"). With **Settings > Talk > Scan all zones** on it
+scans every zone instead ("Scanning all zones", below). In the VFO it sweeps the band the VFO frequency
 is in ("Scanning the band"). The status line shows SCAN, and the channel name changes as the scan moves.
 
 A scan needs at least one other channel to go to. It doesn't run in hotspot mode or while you transmit.
@@ -30,6 +31,22 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
   **Monitor** on a DMR channel during the scan turns it off or on for the rest of the scan.
 - On a signal the scan holds. It moves on 2 s after the signal ends, and stays if the signal comes back.
 - Holding **Monitor** pauses the scan.
+
+## Scan all zones
+
+Turn on **Settings > Talk > Scan all zones** and a scan from a channel takes the whole codeplug instead of one zone.
+It finishes the zone you started in, then each zone after it in turn, and comes back round to where it began.
+
+- The zone changes with the channel, so Home always shows the channel in the zone it belongs to.
+- A channel in two zones is two stops. Channels marked to skip are left out as in a zone scan.
+- **Skip channel for now** skips that channel *in that zone*: the same channel in another zone stays in the scan.
+  Up to eight stops can be skipped this way.
+- **Back** stops the scan where it is. **PTT** while it is still searching goes back to the channel you started on,
+  in the zone you started in.
+- Writing the codeplug (from qdmr, the editor or a shared zone) stops an all-zones scan, because the zones it has
+  not reached yet may have changed.
+- The scan still uses one zone's order: it is not a scan list. Scan lists are a separate feature that does not exist
+  yet (the **Always skip** action says so).
 
 ## While scanning
 

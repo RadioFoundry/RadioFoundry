@@ -4904,6 +4904,10 @@ static void scan_publish(radio_sm_t *sm)
 	}
 }
 
+#if CONFIG_SCAN_ALL_ZONES
+static void scan_all_origin(radio_sm_t *sm, uint32_t now_ms);
+#endif
+
 // End the scan: stay where it is, or (cancel) go back to where it started
 static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 {
@@ -4930,6 +4934,10 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 				vfo_set_hz(sm, sc->origin_hz);
 				tune(sm, now_ms);
 			}
+#if CONFIG_SCAN_ALL_ZONES
+		} else if (kind == SCAN_ALL) {
+			scan_all_origin(sm, now_ms);	// the sweep may have left the radio in another zone
+#endif
 		} else if (sm->view.zone_pos != sc->origin_pos) {
 			channel_t ch;
 			if (channel_read(sm->zone.channels[sc->origin_pos], &ch)) {
@@ -4963,13 +4971,24 @@ static bool scan_tune_pos(radio_sm_t *sm, uint16_t pos, uint32_t now_ms)
 	return true;
 }
 
+// Whether the sweep left this stop of the current zone out (nuisance delete), whichever kind it is
+static bool scan_stop_skipped(const radio_sm_t *sm, uint16_t pos)
+{
+#if CONFIG_SCAN_ALL_ZONES
+	if (sm->scan.kind == SCAN_ALL) {
+		return scan_zpos_skipped(&sm->scan, sm->view.zone_index, pos);
+	}
+#endif
+	return scan_pos_skipped(&sm->scan, pos);
+}
+
 // The first scannable digital channel (DMR, P25, NXDN) of the zone from position from on, on the receive frequency of
 // the FM stop at position fm, -1 if none
 static int scan_twin_pos(const radio_sm_t *sm, uint16_t fm, uint16_t from)
 {
 	for (uint16_t pos = from; pos < sm->zone.count; pos++) {
 		channel_t ch;
-		if (pos == fm || scan_pos_skipped(&sm->scan, pos) || !channel_read(sm->zone.channels[pos], &ch) ||
+		if (pos == fm || scan_stop_skipped(sm, pos) || !channel_read(sm->zone.channels[pos], &ch) ||
 		    ch.scan_skip || ch.rx_hz != sm->view.ch.rx_hz || !scan_listens(&ch, sm->zone.channels[pos])) {
 			continue;
 		}
@@ -4990,7 +5009,7 @@ static int scan_twin_pos(const radio_sm_t *sm, uint16_t fm, uint16_t from)
 static bool scan_mixed(radio_sm_t *sm, uint8_t was, scan_act_t act, bool heard, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
-	if (sc->kind != SCAN_ZONE) {
+	if (sc->kind != SCAN_ZONE && !(CONFIG_SCAN_ALL_ZONES && sc->kind == SCAN_ALL)) {
 		return false;
 	}
 	if (sm->scan_twin_fm != SCAN_NO_POS) {
@@ -5026,6 +5045,62 @@ static bool scan_mixed(radio_sm_t *sm, uint8_t was, scan_act_t act, bool heard, 
 	return true;
 }
 
+// The kind a channel scan takes: every zone in turn with Scan all zones on, else the current zone
+static uint8_t scan_kind_channels(const radio_sm_t *sm)
+{
+#if CONFIG_SCAN_ALL_ZONES
+	return sm->set.scan_all_zones ? SCAN_ALL : SCAN_ZONE;
+#else
+	(void)sm;
+	return SCAN_ZONE;
+#endif
+}
+
+#if CONFIG_SCAN_ALL_ZONES
+// Put the radio back on the channel the scan started from. For the failure path below and for CANCEL, which both
+// have to undo the zone the sweep left the radio in
+static void scan_all_origin(radio_sm_t *sm, uint32_t now_ms)
+{
+	const scan_t *sc = &sm->scan;
+	channel_t ch;
+	// Always read it: a zone the sweep failed to read leaves sm->zone holding part of one, and view.zone_index
+	// does not say what is in there
+	if (!read_zone(sc->origin_zone, &sm->zone)) {
+		return;		// the zone is gone: the radio stays where the sweep left it
+	}
+	set_zone(sm, sc->origin_zone, &sm->zone);
+	if (sc->origin_pos < sm->zone.count && channel_read(sm->zone.channels[sc->origin_pos], &ch)) {
+		set_channel(sm, sc->origin_pos, &ch);
+		tune(sm, now_ms);
+	}
+}
+
+// SCAN_ALL's next stop: the rest of the zone the sweep is in, then each zone after it in turn, wrapping round to the
+// one it started in. Entering a zone reads it and makes it the radio's own, so the stop's zone is the one Home
+// shows and a channel keeps the zone it belongs to. -1 when no zone holds a channel this scan can use; the radio is
+// then back where the scan started
+static int scan_step_all(radio_sm_t *sm, uint32_t now_ms)
+{
+	scan_t *sc = &sm->scan;
+	int pos = scan_next_in_zone(sc, sm->zone.count, scan_usable, sm);
+	uint16_t zones = codeplug_zone_count();
+	// Every zone once, so a sweep that finds nothing ends instead of circling the codeplug forever
+	for (uint16_t n = 0; pos < 0 && n < zones; n++) {
+		uint16_t z = (uint16_t)((sc->zone_at + 1u) % zones);
+		scan_enter_zone(sc, z);
+		if (!read_zone(z, &sm->zone)) {
+			continue;	// empty or unreadable: read_zone left nothing this sweep uses
+		}
+		set_zone(sm, z, &sm->zone);
+		pos = scan_next_in_zone(sc, sm->zone.count, scan_usable, sm);
+	}
+	if (pos < 0) {
+		scan_all_origin(sm, now_ms);
+	}
+	return pos;
+}
+#endif
+
 // Move to the next stop. False (and the scan ends) when there is none
 static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -5046,7 +5121,15 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 		vfo_set_hz(sm, hz);
 		tune(sm, now_ms);
 	} else {
-		int pos = scan_next_pos(sc, sm->zone.count, scan_usable, sm);
+		int pos;
+#if CONFIG_SCAN_ALL_ZONES
+		if (sc->kind == SCAN_ALL) {
+			pos = scan_step_all(sm, now_ms);
+		} else
+#endif
+		{
+			pos = scan_next_pos(sc, sm->zone.count, scan_usable, sm);
+		}
 		channel_t ch;
 		if (pos < 0 || !channel_read(sm->zone.channels[pos], &ch)) {
 			scan_stop(sm, false, now_ms);
@@ -5119,6 +5202,9 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;
 	sc->origin_vfo = sm->view.vfo;
 	sc->origin_pos = sm->view.zone_pos;
+#if CONFIG_SCAN_ALL_ZONES
+	sc->origin_zone = sm->view.zone_index;
+#endif
 	sc->origin_hz = sm->view.ch.rx_hz;
 	sc->lo_hz = lo_hz;
 	sc->hi_hz = hi_hz;
@@ -5127,7 +5213,15 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 		// Nothing to scan when no other channel qualifies
 		scan_t probe = *sc;
 		int next = scan_next_pos(&probe, sm->zone.count, scan_usable, sm);
-		if (next < 0 || next == sm->view.zone_pos) {
+		bool alone = next < 0 || next == sm->view.zone_pos;
+#if CONFIG_SCAN_ALL_ZONES
+		// All zones: another zone may hold one. Reading every zone to find out would be a flash read each, so
+		// the scan starts and its first step ends it when no zone has one
+		if (alone && kind == SCAN_ALL && codeplug_zone_count() > 1) {
+			alone = false;
+		}
+#endif
+		if (alone) {
 			scan_end(sc);
 			return;
 		}
@@ -5447,7 +5541,7 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		scan_stop_asked(sm, true, now_ms);
 		break;
 	case RSCAN_ZONE:
-		scan_start(sm, SCAN_ZONE, 0, 0, now_ms);
+		scan_start(sm, scan_kind_channels(sm), 0, 0, now_ms);
 		break;
 	case RSCAN_VFO:
 		scan_start(sm, SCAN_VFO, 0, 0, now_ms);
@@ -5465,13 +5559,21 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		if (scan_on(&sm->scan)) {
 			scan_stop_asked(sm, false, now_ms);
 		} else {
-			scan_start(sm, sm->view.vfo ? SCAN_VFO : SCAN_ZONE, 0, 0, now_ms);
+			scan_start(sm, sm->view.vfo ? SCAN_VFO : scan_kind_channels(sm), 0, 0, now_ms);
 		}
 		break;
 	case RSCAN_NUISANCE:
 		if (scan_on(&sm->scan) && !dual_running(sm)) {	// dual watch: both channels were picked
-			bool ok = sm->scan.kind == SCAN_VFO ? scan_nuisance_hz(&sm->scan, sm->view.ch.rx_hz)
-				: scan_nuisance_pos(&sm->scan, sm->view.zone_pos);
+			bool ok;
+			if (sm->scan.kind == SCAN_VFO) {
+				ok = scan_nuisance_hz(&sm->scan, sm->view.ch.rx_hz);
+#if CONFIG_SCAN_ALL_ZONES
+			} else if (sm->scan.kind == SCAN_ALL) {
+				ok = scan_nuisance_zpos(&sm->scan, sm->view.zone_index, sm->view.zone_pos);
+#endif
+			} else {
+				ok = scan_nuisance_pos(&sm->scan, sm->view.zone_pos);
+			}
 			if (ok) {
 				scan_step(sm, now_ms);
 			}
@@ -8028,6 +8130,7 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 	s->roger_beep = (st->rs_flags & SETTINGS_RS_ROGER_BEEP) != 0;
 	s->tx_inhibit = (st->rs_flags & SETTINGS_RS_TX_INHIBIT) != 0;
 	s->scan_priority = (st->rs_flags & SETTINGS_RS_SCAN_PRIORITY) != 0;
+	s->scan_all_zones = (st->rs_flags & SETTINGS_RS_SCAN_ALL_ZONES) != 0;
 	s->scan_beep = (st->rs_flags & SETTINGS_RS_SCAN_BEEP) != 0;
 	s->key_beep = (st->rs_flags & SETTINGS_RS_KEY_BEEP) != 0;
 	s->talk_permit = (st->rs_flags & SETTINGS_RS_NO_TALK_PERMIT) == 0;
@@ -8056,6 +8159,7 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_bcl = s->bcl;
 	st->rs_flags = (uint8_t)((s->roger_beep ? SETTINGS_RS_ROGER_BEEP : 0) | (s->tx_inhibit ? SETTINGS_RS_TX_INHIBIT : 0) |
 				 (s->scan_priority ? SETTINGS_RS_SCAN_PRIORITY : 0) |
+				 (s->scan_all_zones ? SETTINGS_RS_SCAN_ALL_ZONES : 0) |
 				 (s->scan_beep ? SETTINGS_RS_SCAN_BEEP : 0) | (s->key_beep ? SETTINGS_RS_KEY_BEEP : 0) |
 				 (s->talk_permit ? 0 : SETTINGS_RS_NO_TALK_PERMIT));
 	st->rs_scan_resume = s->scan_resume;
@@ -8225,8 +8329,14 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	load_own_id(sm);
 	select_position(sm, zi, number, pos);
-#if CONFIG_ZONE_WRITE && CONFIG_SCAN
-	if (sm->scan.kind == SCAN_ZONE && zone_sum(sm) != sum) {
+#if CONFIG_SCAN
+	// An all-zones sweep covers zones zone_sum doesn't hash, so any reload ends it rather than let it sweep a
+	// codeplug that moved under it. A zone scan ends only when its own zone changed
+	bool moved = CONFIG_SCAN_ALL_ZONES && sm->scan.kind == SCAN_ALL;
+#if CONFIG_ZONE_WRITE
+	moved = moved || (sm->scan.kind == SCAN_ZONE && zone_sum(sm) != sum);
+#endif
+	if (moved) {
 		scan_stop(sm, false, now_ms);
 	}
 #endif

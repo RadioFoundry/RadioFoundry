@@ -3,6 +3,9 @@
 // The scan engine (docs/spec/radio-features.md 2): when to move on, where to go next, nuisance delete. No hardware and
 // no channel reading here: the radio core (radio_sm.c) tunes, reads the codeplug and tells the engine what it hears.
 //
+// Kinds: ZONE (the current zone's channels), ALL (every zone in turn, CONFIG_SCAN_ALL_ZONES), VFO (a frequency
+// range) and DUAL (dual watch's two channels).
+//
 // Phases on each stop: LISTEN (settle, then listen for the dwell time) -> PROBE (a carrier but nothing to stop for
 // yet: waiting for the RX tone on FM or a call on DMR; longer while the signal is of the channel's own kind, "sync":
 // DMR bursts with its color code) -> HOLD (stopped on a signal) -> RESUME (the signal ended: waiting the resume delay
@@ -14,8 +17,10 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
+#include "config.h"
 
-typedef enum { SCAN_OFF, SCAN_ZONE, SCAN_VFO, SCAN_DUAL } scan_kind_t;
+// SCAN_ALL is last: the debug link's scan kind names and a history entry's scan_kind go by this order
+typedef enum { SCAN_OFF, SCAN_ZONE, SCAN_VFO, SCAN_DUAL, SCAN_ALL } scan_kind_t;
 typedef enum { SCAN_PH_LISTEN, SCAN_PH_PROBE, SCAN_PH_HOLD, SCAN_PH_RESUME, SCAN_PH_PAUSED } scan_phase_t;
 typedef enum { SCAN_RESUME_TIME, SCAN_RESUME_CARRIER, SCAN_RESUME_STOP } scan_resume_t;
 typedef enum { SCAN_ACT_NONE, SCAN_ACT_NEXT, SCAN_ACT_STOP } scan_act_t;
@@ -23,6 +28,13 @@ typedef enum { SCAN_ACT_NONE, SCAN_ACT_NEXT, SCAN_ACT_STOP } scan_act_t;
 #define SCAN_SETTLE_MS		50	// readings right after a retune belong to the last stop
 #define SCAN_PRIORITY_EVERY	2	// with priority on: the start channel again after this many others
 #define SCAN_VFO_NUISANCE_MAX	8	// frequencies a VFO scan can skip
+#if CONFIG_SCAN_ALL_ZONES
+#define SCAN_ALL_NUISANCE_MAX	8	// stops an all-zones scan can skip, each a zone and a position
+// A skipped stop, packed: the zone in the high byte, the position in the low one. 0xFFFF is a free slot, so it is
+// not a stop (zone 255 is past CODEPLUG_ZONES_MAX)
+#define SCAN_ALL_SKIP(zone, pos)	((uint16_t)(((uint16_t)(zone) << 8) | ((pos) & 0xFFu)))
+#define SCAN_ALL_SKIP_FREE		0xFFFFu
+#endif
 #define SCAN_FLOOR_STOPS	8	// the signal strength floor: the lowest reading of the last this many stops
 
 typedef struct {
@@ -52,10 +64,17 @@ typedef struct {
 	uint32_t origin_hz;
 	bool origin_vfo;
 	uint16_t sweep_pos;	// the zone sweep's last position (priority revisits don't move it)
+#if CONFIG_SCAN_ALL_ZONES
+	uint16_t zone_at;	// SCAN_ALL: the zone the sweep is in
+	uint16_t origin_zone;	// ... and the zone the scan started in (CANCEL goes back to it)
+#endif
 	uint8_t since_priority;	// stops since the start channel
 	// Nuisance delete: zone positions, or VFO frequencies, left out until the scan stops
 	uint8_t skip[(CODEPLUG_ZONE_MAX + 7) / 8];
 	uint32_t skip_hz[SCAN_VFO_NUISANCE_MAX];
+#if CONFIG_SCAN_ALL_ZONES
+	uint16_t skip_zpos[SCAN_ALL_NUISANCE_MAX];	// SCAN_ALL: SCAN_ALL_SKIP entries, SCAN_ALL_SKIP_FREE when free
+#endif
 	uint8_t skipped;
 	// VFO range (inclusive)
 	uint32_t lo_hz, hi_hz;
@@ -105,5 +124,20 @@ uint32_t scan_next_hz(const scan_t *s, uint32_t hz, uint32_t step);
 bool scan_nuisance_pos(scan_t *s, uint16_t pos);
 bool scan_nuisance_hz(scan_t *s, uint32_t hz);
 bool scan_pos_skipped(const scan_t *s, uint16_t pos);
+
+#if CONFIG_SCAN_ALL_ZONES
+// --- SCAN_ALL: the sweep crosses zones, so a position alone does not name a stop. The engine walks one zone at a
+// time and the radio core enters the next, since reading a zone is a flash read (radio_sm.c) ---
+
+// The next usable position of the zone the sweep is in, after the one it is on, without wrapping. -1 at the end of
+// the zone: the caller then enters the next zone and asks again. count is this zone's channel count. Priority
+// revisits are a zone scan's only (cfg.priority is ignored here)
+int scan_next_in_zone(scan_t *s, uint16_t count, scan_usable_fn usable, void *ctx);
+// The sweep enters zone z, before its first position
+void scan_enter_zone(scan_t *s, uint16_t z);
+// Nuisance delete by zone and position. False if the stop was already left out or the list is full
+bool scan_nuisance_zpos(scan_t *s, uint16_t zone, uint16_t pos);
+bool scan_zpos_skipped(const scan_t *s, uint16_t zone, uint16_t pos);
+#endif
 
 #endif
