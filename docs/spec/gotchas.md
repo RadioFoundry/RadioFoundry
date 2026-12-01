@@ -742,7 +742,7 @@ product is a `__muldi3` call at any `-O`. With `-mdsp`, GCC 14 makes them inline
 (`muls`, `mulu`, `mulsa` and friends, read back with `mfhi` and `mflo`), 64 x 64 products too. The `hrc7000` port's
 context switch and interrupt entry save r0-r13, r15, PSR and PC, not HI and LO (`platform/hrc7000/freertos/portasm.S`),
 so two users of the unit corrupt each other's products silently. Rule: `-mdsp` goes only on objects whose code runs
-in one task, with no interrupt handler among their callers: today the c2fx objects (`C2FX_PLATFORM_FLAGS` in
+in one task, with no interrupt handler among their callers: today the c2fx objects (`M17_CODEC_PLATFORM_FLAGS` in
 `platform/hrc7000/platform.mk`), which run in the audio task alone, as does the stock AMBE codec, which uses the unit
 too but is not part of the image. Never as a platform-wide flag. After every link `tools/csky_hilo_check.py` (the
 platform's `ELF_CHECK`) fails the build if any other input section holds a HI/LO instruction. Trap for anyone reading

@@ -7,7 +7,7 @@
 #include <string.h>
 #include "FreeRTOS.h"
 #include "task.h"
-#include "mbe/c2fx_port.h"
+#include "mbe/m17_codec_port.h"
 #include "hal_time.h"
 
 volatile bool m17_bench_count_hal_reads;
@@ -70,16 +70,16 @@ static __attribute__((noinline)) uint32_t measure_loop_cycles(void)
 
 static void store_hook_means(m17_bench_result_t *result)
 {
-	result->cos_cycles = c2fx_port_cycles[C2FX_HOOK_COS] / PROFILE_DECODES;
-	result->cos_calls = c2fx_port_calls[C2FX_HOOK_COS] / PROFILE_DECODES;
-	result->exp2_cycles = c2fx_port_cycles[C2FX_HOOK_EXP2] / PROFILE_DECODES;
-	result->exp2_calls = c2fx_port_calls[C2FX_HOOK_EXP2] / PROFILE_DECODES;
-	result->log2_cycles = c2fx_port_cycles[C2FX_HOOK_LOG2] / PROFILE_DECODES;
-	result->log2_calls = c2fx_port_calls[C2FX_HOOK_LOG2] / PROFILE_DECODES;
-	result->rfft_cycles = c2fx_port_cycles[C2FX_HOOK_RFFT] / PROFILE_DECODES;
-	result->rfft_calls = c2fx_port_calls[C2FX_HOOK_RFFT] / PROFILE_DECODES;
-	result->irfft_cycles = c2fx_port_cycles[C2FX_HOOK_IRFFT] / PROFILE_DECODES;
-	result->irfft_calls = c2fx_port_calls[C2FX_HOOK_IRFFT] / PROFILE_DECODES;
+	result->cos_cycles = m17_codec_port_cycles[M17_CODEC_HOOK_COS] / PROFILE_DECODES;
+	result->cos_calls = m17_codec_port_calls[M17_CODEC_HOOK_COS] / PROFILE_DECODES;
+	result->exp2_cycles = m17_codec_port_cycles[M17_CODEC_HOOK_EXP2] / PROFILE_DECODES;
+	result->exp2_calls = m17_codec_port_calls[M17_CODEC_HOOK_EXP2] / PROFILE_DECODES;
+	result->log2_cycles = m17_codec_port_cycles[M17_CODEC_HOOK_LOG2] / PROFILE_DECODES;
+	result->log2_calls = m17_codec_port_calls[M17_CODEC_HOOK_LOG2] / PROFILE_DECODES;
+	result->rfft_cycles = m17_codec_port_cycles[M17_CODEC_HOOK_RFFT] / PROFILE_DECODES;
+	result->rfft_calls = m17_codec_port_calls[M17_CODEC_HOOK_RFFT] / PROFILE_DECODES;
+	result->irfft_cycles = m17_codec_port_cycles[M17_CODEC_HOOK_IRFFT] / PROFILE_DECODES;
+	result->irfft_calls = m17_codec_port_calls[M17_CODEC_HOOK_IRFFT] / PROFILE_DECODES;
 }
 
 bool m17_bench_run(c2fx_dec_t *dec, void *encoder, c2fx_scratch_t *scratch, int16_t pcm[C2FX_FRAME_LEN],
@@ -90,7 +90,7 @@ bool m17_bench_run(c2fx_dec_t *dec, void *encoder, c2fx_scratch_t *scratch, int1
 		return false;
 
 	c2fx_dec_init(dec);
-	c2fx_port_profile = false;
+	m17_codec_port_profile = false;
 
 	uint64_t dec_sum = 0;
 
@@ -112,8 +112,8 @@ bool m17_bench_run(c2fx_dec_t *dec, void *encoder, c2fx_scratch_t *scratch, int1
 
 	result->probe_cycles = measure_probe_cost();
 
-	c2fx_port_profile_reset();
-	c2fx_port_profile = true;
+	m17_codec_port_profile_reset();
+	m17_codec_port_profile = true;
 	uint64_t prof_sum = 0;
 	for (unsigned i = 0; i < PROFILE_DECODES; i++) {
 		uint32_t start = hal_cycles();
@@ -122,7 +122,7 @@ bool m17_bench_run(c2fx_dec_t *dec, void *encoder, c2fx_scratch_t *scratch, int1
 		prof_sum += hal_cycles() - start;
 		bench_yield();
 	}
-	c2fx_port_profile = false;
+	m17_codec_port_profile = false;
 
 	result->prof_total = (uint32_t)(prof_sum / PROFILE_DECODES);
 	store_hook_means(result);

@@ -21,14 +21,14 @@ static uint32_t pcm_crc32(uint32_t crc, const int16_t pcm[C2FX_FRAME_LEN])
 
 int main(void)
 {
-	FILE *vector = fopen(C2FX_VECTOR, "rb");
+	FILE *vector = fopen(SEAM_VECTOR, "rb");
 	if (vector == NULL) {
-		fprintf(stderr, "c2fxSeamTest: cannot read %s\n", C2FX_VECTOR);
+		fprintf(stderr, "c2fxSeamTest: cannot read %s\n", SEAM_VECTOR);
 		return 1;
 	}
 	uint8_t bits[100][C2FX_BITS_BYTES];
 	if (fread(bits, 1, sizeof(bits), vector) != sizeof(bits) || fgetc(vector) != EOF) {
-		fprintf(stderr, "c2fxSeamTest: %s must be exactly 100 frames\n", C2FX_VECTOR);
+		fprintf(stderr, "c2fxSeamTest: %s must be exactly 100 frames\n", SEAM_VECTOR);
 		fclose(vector);
 		return 1;
 	}

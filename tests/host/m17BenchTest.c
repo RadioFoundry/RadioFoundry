@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "app/audio_job.h"
-#include "c2fx_port.h"
+#include "m17_codec_port.h"
 #include "debuglink/debuglink_m17_bench.h"
 #include "debuglink/dl_frame.h"
 #include "hal_time.h"
@@ -240,7 +240,7 @@ static bool profile_checks(void)
 	char buf[512];
 	dl_text_t text;
 	m17_bench_result_t result;
-	uint32_t calls[C2FX_HOOK_COUNT];
+	uint32_t calls[M17_CODEC_HOOK_COUNT];
 	uint32_t hook_sum;
 
 	dl_text_init(&text, buf, sizeof buf);
@@ -256,18 +256,18 @@ static bool profile_checks(void)
 		   result.irfft_cycles;
 	if (hook_sum > result.prof_total)
 		return false;
-	if (c2fx_port_profile)
+	if (m17_codec_port_profile)
 		return false;
 
-	uint32_t hook_cycles[C2FX_HOOK_COUNT];
+	uint32_t hook_cycles[M17_CODEC_HOOK_COUNT];
 
-	for (unsigned i = 0; i < C2FX_HOOK_COUNT; i++) {
-		calls[i] = c2fx_port_calls[i];
-		hook_cycles[i] = c2fx_port_cycles[i];
+	for (unsigned i = 0; i < M17_CODEC_HOOK_COUNT; i++) {
+		calls[i] = m17_codec_port_calls[i];
+		hook_cycles[i] = m17_codec_port_cycles[i];
 	}
 	c2fx_decode(&dec, (const uint8_t[]){ 0xc8, 0xa0, 0x61, 0x72, 0x94, 0xac, 0xe7, 0x19 }, pcm, scratch);
-	for (unsigned i = 0; i < C2FX_HOOK_COUNT; i++) {
-		if (c2fx_port_calls[i] != calls[i] || c2fx_port_cycles[i] != hook_cycles[i])
+	for (unsigned i = 0; i < M17_CODEC_HOOK_COUNT; i++) {
+		if (m17_codec_port_calls[i] != calls[i] || m17_codec_port_cycles[i] != hook_cycles[i])
 			return false;
 	}
 	const char *rfft_calls = view_line(buf, "c2.rfft_calls=");
