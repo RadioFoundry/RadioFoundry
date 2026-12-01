@@ -322,10 +322,11 @@ static bool tx_dcs;		// the FM transmission's tone is DCS: tx_tail() sends the t
 typedef enum { AUX_NONE, AUX_TONE, AUX_LINE } aux_t;	// AUX_LINE: PB9's audio (DTMF, APRS) on the input pin
 static aux_t aux;			// what replaces the microphone now
 static uint8_t rx_threshold;		// RSSI below which a signal counts as lost
-// DMR's carrier (the status's carrier, a hint for scan; CARRIER_READY is always ready): the RSSI alone, this many raw steps (0.5 dB each) under rx_threshold. The chip's
-// signal flag (its analog squelch: the RSSI over register 0x78 and the noise at most 0x4F's limit) stayed off for a
-// bench call at -102 to -106 dBm that the baseband decodes, so no DMR call below about -104 dBm was heard. At
-// 446.125 MHz this is raw 92 (about -114 dBm); with no signal the RSSI read 82-87
+// DMR's carrier for CARRIER_READY: on the QA4818 the RSSI alone, this many raw steps (0.5 dB each) under
+// rx_threshold. Its noise reading moved too little near the decode limit to serve. The chip's signal flag (its analog
+// squelch: the RSSI over register 0x78 and the noise at most 0x4F's limit) stayed off for a bench call at -102 to -106
+// dBm that the baseband decodes, so no DMR call below about -104 dBm was heard. At 446.125 MHz this is raw 92 (about
+// -114 dBm); with no signal the RSSI read 82-87
 #define DMR_CARRIER_BELOW	10u
 static uint8_t dmr_threshold;
 static volatile uint8_t backlight_reg = 0xFFu;	// the PA5 device's register 8 as last asked (full until the UI sets it)
@@ -2821,11 +2822,9 @@ static void status(radio_status_t *st)
 	dmr_heard = false;
 #if CONFIG_DMR
 	if (mode == RADIO_MODE_DMR) {
-		// Ready at every poll, whatever the RF chip reads: no level tells a weak DMR call from noise on either chip
-		// (on the QA4818 the baseband decodes calls the RSSI and noise readings barely show, and the WX4818N's RSSI
-		// scale is not known), and a reading that stayed above its threshold left the chip set up on noise, deaf until
-		// a transmission (modem-sct.md 3). The engine restarts the sync search when the chip hears nothing for a while
-		d578uv_modem_carrier(true);
+		// The level reading starts the chip's sync search; one stuck above its threshold no longer leaves the chip
+		// deaf, the engine re-arms it (modem-sct.md 3)
+		d578uv_modem_carrier(st->carrier);
 		// By the baseband's sync, not the carrier: the carrier threshold sits near the noise, and on a quiet channel
 		// it flickered on and dropped beeps (heard as only the amplifier's pop)
 		dmr_heard = d578uv_modem_synced();

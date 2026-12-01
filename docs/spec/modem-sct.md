@@ -132,9 +132,9 @@ has lasted `SCT_DMR_CR_HOLD_MS` (360 ms): a direct-mode station is silent betwee
 transmitting counts as lost. Once ready has stood for `SCT_DMR_CR_REARM_MS` (2 s) with nothing from the chip (no
 slot found, frame or color code) and no call playing, the engine sends lost and then ready again: the chip seems to
 set itself up on what it hears when ready goes out (below), and a ready sent on noise left it deaf to a later call
-until a transmission. A board may then report ready at every poll whatever its level reads, as one whose readings
-can't tell a weak DMR call from noise does. A board that never calls it gets no CARRIER_READY and sets bit 6. The chip's squelch
-then works with SQ_LEVEL's thresholds, its defaults unless the board sends its own.
+until a transmission. The chip says nothing during a call it plays, so only the board's loss ends one, and a board
+still reports its carrier. A board that never calls it gets no CARRIER_READY and sets bit 6. The chip's squelch then
+works with SQ_LEVEL's thresholds, its defaults unless the board sends its own.
 
 After a transmission the chip looks for sync only once CARRIER_READY says ready, and a direct-mode reply (a link ACK,
 a response header) can start 30 ms after this radio's last burst, before the board's first carrier reading. A port
