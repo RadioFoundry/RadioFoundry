@@ -224,8 +224,8 @@ nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
 |---|---|---|
 | Upper band cut to 2.4 kHz, noise (equalizer) | 3.07 % | 0.02 % |
 | Upper band cut to 2.2 kHz, noise (equalizer) | 8.6 % | 1.2 % |
-| 127.3 Hz tone, 0.4 of a level, noise (notch) | 0.62 % | 0.27 % |
-| DCS 023, half a level, noise (DCS remover) | 18.7 % | 7.0 % |
+| 127.3 Hz tone, 0.4 of a level, noise (notch) | 0.62 % | 0.29 % |
+| DCS 023, half a level, noise (DCS remover) | 18.7 % | 8.3 % |
 
 Every standard tone is found as itself at 0.2 and at 0.4 of a level. A tone at 0.02 of a level on a clean signal is not picked. With only a CTCSS tone, no DCS code is reported; with only a DCS code and no signal under it, none either.
 
