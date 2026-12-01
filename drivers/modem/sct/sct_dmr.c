@@ -93,6 +93,7 @@ static struct {
 	uint8_t cr_sent;	// ... the chip's, CR_UNSENT after each WORK_MODE receive
 	bool cr_settling;	// back from a transmission: the port's rx_ready goes out at cr_due
 	uint32_t cr_due;
+	uint32_t cr_heard;	// the chip last reported a sync, a slot or a frame, or CARRIER_READY last said ready
 
 	uint8_t option[5];	// DMR_CALL_OPTION: the port's, unless a bench poke changed a byte
 
@@ -213,6 +214,23 @@ static void carrier_step(void)
 		s.cr_want = s.port->rx_ready;
 		s.cr_seen = s.now;
 		s.cr_sent = CR_UNSENT;
+	} else if (s.cr_used && s.cr_want != 0 && s.cr_sent == s.cr_want && !s.rv[0].on && !s.rv[1].on &&
+		   (int32_t)(s.now - s.cr_heard) >= SCT_DMR_CR_REARM_MS) {
+		// Ready this long and the chip heard nothing: it may have set itself up on what it heard when ready went out
+		// (modem-sct.md 3) and miss a call that came later. Lost, then ready at the next step, starts it over
+		sct_pkt_t p;
+
+		sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+		sct_pkt_add1(&p, SCT_F_CARRIER_READY, 0);
+		if (send(&p)) {
+			s.cr_sent = 0;
+			s.cr_heard = s.now;
+			s.slot_verified = false;
+			s.slot_hunt = 0;
+			s.rehunted = false;
+			s.st.carrier_rearms++;
+		}
+		return;
 	} else if (!s.cr_used || s.cr_want == s.cr_sent) {
 		return;
 	}
@@ -227,6 +245,8 @@ static void carrier_step(void)
 	sct_pkt_add1(&p, SCT_F_CARRIER_READY, s.cr_want);
 	if (send(&p)) {
 		s.cr_sent = s.cr_want;
+		if (s.cr_want != 0)
+			s.cr_heard = s.now;
 		if (s.cr_want == 0) {
 			s.slot_verified = false;
 			s.slot_hunt = 0;
@@ -979,17 +999,21 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 		switch (id) {
 		case SCT_F_DMR_CC:
 			s.rx_cc = d[0] & 0x0F;
+			s.cr_heard = now_ms;
 			break;
 		case SCT_F_DMR_SLOT_TYPE:
 			s.rx_cc = d[0] >> 4;
+			s.cr_heard = now_ms;
 			break;
 		case SCT_F_DMR_SLOT_FOUND:
+			s.cr_heard = now_ms;
 			rx_slot_found(d[0]);
 			break;
 		case SCT_F_NEW_EVENT:
 			rx_event(d[0]);
 			break;
 		case SCT_F_DATA_FRAME:
+			s.cr_heard = now_ms;
 			if (s.tx == TX_IDLE)
 				rx_frame(d, n);
 			break;

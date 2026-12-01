@@ -322,7 +322,7 @@ static bool tx_dcs;		// the FM transmission's tone is DCS: tx_tail() sends the t
 typedef enum { AUX_NONE, AUX_TONE, AUX_LINE } aux_t;	// AUX_LINE: PB9's audio (DTMF, APRS) on the input pin
 static aux_t aux;			// what replaces the microphone now
 static uint8_t rx_threshold;		// RSSI below which a signal counts as lost
-// DMR's carrier for CARRIER_READY: the RSSI alone, this many raw steps (0.5 dB each) under rx_threshold. The chip's
+// DMR's carrier (the status's carrier, a hint for scan; CARRIER_READY is always ready): the RSSI alone, this many raw steps (0.5 dB each) under rx_threshold. The chip's
 // signal flag (its analog squelch: the RSSI over register 0x78 and the noise at most 0x4F's limit) stayed off for a
 // bench call at -102 to -106 dBm that the baseband decodes, so no DMR call below about -104 dBm was heard. At
 // 446.125 MHz this is raw 92 (about -114 dBm); with no signal the RSSI read 82-87
@@ -2821,7 +2821,11 @@ static void status(radio_status_t *st)
 	dmr_heard = false;
 #if CONFIG_DMR
 	if (mode == RADIO_MODE_DMR) {
-		d578uv_modem_carrier(st->carrier);
+		// Ready at every poll, whatever the RF chip reads: no level tells a weak DMR call from noise on either chip
+		// (on the QA4818 the baseband decodes calls the RSSI and noise readings barely show, and the WX4818N's RSSI
+		// scale is not known), and a reading that stayed above its threshold left the chip set up on noise, deaf until
+		// a transmission (modem-sct.md 3). The engine restarts the sync search when the chip hears nothing for a while
+		d578uv_modem_carrier(true);
 		// By the baseband's sync, not the carrier: the carrier threshold sits near the noise, and on a quiet channel
 		// it flickered on and dropped beeps (heard as only the amplifier's pop)
 		dmr_heard = d578uv_modem_synced();

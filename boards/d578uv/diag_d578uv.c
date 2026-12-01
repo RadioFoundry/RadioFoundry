@@ -107,13 +107,15 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 #if CONFIG_DMR
 		put(&o, boot_name(d578uv_modem_boot_result()));
 		{
-			// The last CARRIER_READY and how many went, the frames reported and those after an FEC error
+			// The last CARRIER_READY, how many went and the re-arms, the frames reported and those after an FEC error
 			sct_dmr_stats_t st;
 			sct_dmr_get_stats(&st);
 			put(&o, " cr ");
 			put_u(&o, st.carrier);
 			put(&o, "/");
 			put_u(&o, st.carrier_sent);
+			put(&o, "/");
+			put_u(&o, st.carrier_rearms);
 			put(&o, " rx ");
 			put_u(&o, st.rx_frames);
 			put(&o, " fec ");

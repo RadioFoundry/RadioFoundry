@@ -1333,6 +1333,48 @@ static void test_dmr_carrier(void)
 	CHECK(nsent == n);
 }
 
+// Ready held SCT_DMR_CR_REARM_MS with nothing heard from the chip: lost, then ready again. A slot report (the chip
+// synced) pushes the next one back; a steady "ready" from the board never stops it
+static void test_dmr_carrier_rearm(void)
+{
+	static const uint8_t slot[2] = { SCT_F_DMR_SLOT_FOUND, 0x80 };
+	const uint8_t *d;
+	sct_dmr_stats_t st;
+
+	start();
+	sct_dmr_poll(1000);
+	sct_dmr_carrier(2);
+	int n = nsent;
+	sct_dmr_poll(1000 + SCT_DMR_CR_REARM_MS - 10);
+	sct_dmr_carrier(2);
+	CHECK(nsent == n);
+	sct_dmr_poll(1000 + SCT_DMR_CR_REARM_MS);
+	sct_dmr_carrier(2);
+	CHECK(nsent == n + 2);
+	d = sent_field(n, SCT_F_CARRIER_READY, NULL);
+	CHECK(d != NULL && d[0] == 0);
+	d = sent_field(n + 1, SCT_F_CARRIER_READY, NULL);
+	CHECK(d != NULL && d[0] == 2);
+	// The chip found a slot just before the next one was due: none
+	n = nsent;
+	chip_packet(slot, sizeof slot, SCT_TYPE_READ, 1000 + 2 * SCT_DMR_CR_REARM_MS - 100);
+	sct_dmr_poll(1000 + 2 * SCT_DMR_CR_REARM_MS);
+	CHECK(nsent == n);
+	sct_dmr_poll(1000 + 3 * SCT_DMR_CR_REARM_MS - 100);
+	CHECK(nsent == n + 1);			// lost; ready again at the board's next reading
+	sct_dmr_carrier(2);
+	CHECK(nsent == n + 2);
+	sct_dmr_get_stats(&st);
+	CHECK(st.carrier_rearms == 2 && st.carrier == 2);
+	// No carrier from the board: nothing to re-arm
+	sct_dmr_carrier(0);
+	sct_dmr_poll(1000 + 3 * SCT_DMR_CR_REARM_MS + SCT_DMR_CR_HOLD_MS);
+	n = nsent;
+	sct_dmr_poll(1000 + 6 * SCT_DMR_CR_REARM_MS);
+	CHECK(nsent == n);
+	m->stop();
+}
+
 // The board's carrier gone for the hold ends a call the chip plays (its terminators missed on a weak signal): the
 // paced voice stops with SYNC_LOST, no seconds-long wait for the chip's own
 static void test_dmr_carrier_ends_call(void)
@@ -2282,6 +2324,7 @@ int main(void)
 	test_dmr_rx_fec_lc();
 	test_dmr_options();
 	test_dmr_carrier();
+	test_dmr_carrier_rearm();
 	test_dmr_carrier_ends_call();
 	test_dmr_health();
 	test_health_tracker();

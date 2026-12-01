@@ -129,7 +129,11 @@ carrier is there. A board that detects the carrier itself gives the engine its v
 (`sct_dmr_carrier`: 0 lost, 1 ready, 2 ready with the phase reversed). The engine sends a change while it receives,
 the current value again after each `WORK_MODE` receive, and nothing while it transmits. A loss goes out only once it
 has lasted `SCT_DMR_CR_HOLD_MS` (360 ms): a direct-mode station is silent between its bursts; a reading taken while
-transmitting counts as lost. A board that never calls it gets no CARRIER_READY and sets bit 6. The chip's squelch
+transmitting counts as lost. Once ready has stood for `SCT_DMR_CR_REARM_MS` (2 s) with nothing from the chip (no
+slot found, frame or color code) and no call playing, the engine sends lost and then ready again: the chip seems to
+set itself up on what it hears when ready goes out (below), and a ready sent on noise left it deaf to a later call
+until a transmission. A board may then report ready at every poll whatever its level reads, as one whose readings
+can't tell a weak DMR call from noise does. A board that never calls it gets no CARRIER_READY and sets bit 6. The chip's squelch
 then works with SQ_LEVEL's thresholds, its defaults unless the board sends its own.
 
 After a transmission the chip looks for sync only once CARRIER_READY says ready, and a direct-mode reply (a link ACK,
