@@ -141,7 +141,8 @@ void gfx_fit_trace(const char *src, const char *out)
 static bool worst;	// sim_worst: worst-case codeplug content
 static bool sim_m17_ct;		// m17contacts: kind-6 contacts at slots SIM_M17_CT1 and +1 (m17contacts:low: the first free ones)
 static uint16_t sim_m17_ct1;
-static uint16_t full_contacts;	// contacts:full / :<n>: every contact number up to it used, but every third
+static uint16_t full_contacts;	// contacts:full / :<n>: every contact number up to it used, but every third (contacts:solid: every one)
+static bool full_solid;
 static bool full_channels;	// channels:full: every channel number used, but every third past 40
 
 #define LIVE_MAX	160
@@ -1191,7 +1192,7 @@ static bool sim_any_contact(uint16_t index, contact_t *out)
 #endif
 	if (full_contacts != 0) {
 		// "TG 100001" ... a talkgroup at each number, none at 3, 6, 9 ...; past the built-in ones
-		if (index <= N_CONTACTS || index > full_contacts || index % 3u == 0)
+		if (index <= N_CONTACTS || index > full_contacts || (index % 3u == 0 && !full_solid))
 			goto builtin;
 		memset(out, 0, sizeof *out);
 		out->id = 100000u + index;
@@ -3159,6 +3160,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	font_big_on = g->big;
 	worst = false;
 	full_contacts = 0;
+	full_solid = false;
 	full_channels = false;
 	layout_reset();
 	board.keymap = maps[map].m;
@@ -4715,8 +4717,9 @@ static bool run_token(char *t, char *err, size_t len)
 		ref_trim = true;
 		return true;
 	}
-	if (strcmp(t, "contacts") == 0 && arg != NULL) {	// contacts:full, contacts:<n>
-		unsigned long n = strcmp(arg, "full") == 0 ? CODEPLUG_CONTACTS_MAX : strtoul(arg, NULL, 10);
+	if (strcmp(t, "contacts") == 0 && arg != NULL) {	// contacts:full, contacts:solid (no free slot at all), contacts:<n>
+		full_solid = strcmp(arg, "solid") == 0;
+		unsigned long n = strcmp(arg, "full") == 0 || full_solid ? CODEPLUG_CONTACTS_MAX : strtoul(arg, NULL, 10);
 		if (n == 0 || n > CODEPLUG_CONTACTS_MAX) {
 			snprintf(err, len, "contacts: full or 1..%u", (unsigned)CODEPLUG_CONTACTS_MAX);
 			return false;
