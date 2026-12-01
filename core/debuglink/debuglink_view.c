@@ -14,6 +14,7 @@
 #include "codeplug/zone_edit.h"
 #include "settings/settings.h"
 #include "radio/ref_trim.h"
+#include "radio/scan.h"
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
 #include "storage/storage.h"
@@ -195,6 +196,19 @@ static void channel_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "ch.tone_burst=%u\n", c->tone_burst);
 	// The SFR bytes A and B as stored (sfr.h; 0,0 = none); dmr.sfr_role is the role in force
 	dl_text(t, "ch.sfr=%u,%u\n", c->sfr_flag1 ? c->sfr_a : 0u, c->sfr_flag1 ? c->sfr_b : 0u);
+#if CONFIG_SCAN_BENCH
+	// The scan bench (docs/dev/scan-timing.md), in this short section so a bench can poll it fast: stops tuned;
+	// holds, probes, the phase, its start, the radio's clock and the stop; when the radio last began to hear a signal;
+	// the times set live (0: the board's)
+	uint32_t b[5];
+	radio_scan_bench(b);
+	dl_text(t, "scan.steps=%u\n", (unsigned)b[0]);
+	dl_text(t, "scan.bench=%u,%u,%u,%u,%u,%u\n", (unsigned)b[1], (unsigned)b[2], (unsigned)b[3], (unsigned)b[4],
+		(unsigned)hal_millis(), v->zone_pos);
+	dl_text(t, "bench.rx_ms=%u\n", (unsigned)radio_bench_rx_ms());
+	const uint16_t *k = scan_bench_ms;
+	dl_text(t, "scan.timing=%u,%u,%u,%u,%u\n", k[0], k[1], k[2], k[3], k[4]);
+#endif
 }
 
 // mtu_lines and ppp_lines are not inlined: net_link_section is, into debuglink_view_section, which is on the host

@@ -5063,7 +5063,10 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 {
 	memset(cfg, 0, sizeof(*cfg));
-	cfg->dwell_ms = sm->set.scan_dwell_ms < SCAN_SETTLE_MS ? SCAN_SETTLE_MS : sm->set.scan_dwell_ms;
+	// The board's dwell (radio_sm.h), not the stored setting: a board's measured value reaches a radio whose
+	// settings were saved before it (set.scan_dwell_ms stays for the layout and the debug link view only)
+	uint16_t dwell = SCAN_TIME(SCAN_T_DWELL, RADIO_SCAN_DWELL_MS);
+	cfg->dwell_ms = dwell < SCAN_SETTLE_NOW_MS ? SCAN_SETTLE_NOW_MS : dwell;
 	cfg->hold_ms = (uint16_t)(sm->set.scan_hold_s * 1000u);
 	cfg->delay_ms = sm->set.scan_delay_ms;
 	cfg->resume = sm->set.scan_resume;
@@ -5274,7 +5277,7 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 	sc->cfg.delay_ms = sm->set.dual_delay_ms;	// a new setting applies at once
 	if (sm->dual_peek) {
 		uint32_t since = now_ms - sc->tuned_ms;
-		if (since >= SCAN_SETTLE_MS && carrier_heard(sm, st->noise)) {
+		if (since >= SCAN_SETTLE_NOW_MS && carrier_heard(sm, st->noise)) {
 			sm->dual_peek_heard = true;
 		}
 		if (since < dwell) {
@@ -5358,11 +5361,11 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		// The strength scale also sits above the floor read on the stops before: some receivers' strength
 		// reading isn't calibrated, and reads far up the scale on an empty channel (gotchas 17.4)
 		scan_level(sc, now_ms, st->rssi_dbm);
-		carrier = carrier || (now_ms - sc->tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm));
+		carrier = carrier || (now_ms - sc->tuned_ms >= SCAN_SETTLE_NOW_MS && dmr_strength_heard(sm, st->rssi_dbm));
 		// Sync: bursts with the channel's color code since this stop's settle, a call or a late entry still
 		// waiting for its LC. A call known not to be for us (another group, a private call) holds nothing
 		uint32_t heard_ms;
-		sync = dmr_call_last_activity(&heard_ms) && (int32_t)(heard_ms - sc->tuned_ms) >= SCAN_SETTLE_MS &&
+		sync = dmr_call_last_activity(&heard_ms) && (int32_t)(heard_ms - sc->tuned_ms) >= SCAN_SETTLE_NOW_MS &&
 		       now_ms - heard_ms <= RADIO_SCAN_DMR_SYNC_AGE_MS;
 		digital = sync || active || sm->view.dmr.state == RDMR_RX_OTHER;
 		if (sm->view.dmr.state == RDMR_RX_OTHER) {
@@ -5381,7 +5384,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		// plays. A call decided against (another talk group, encrypted) holds nothing
 		uint8_t h = air_heard(sm);
 		scan_level(sc, now_ms, st->rssi_dbm);
-		carrier = carrier || (now_ms - sc->tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm));
+		carrier = carrier || (now_ms - sc->tuned_ms >= SCAN_SETTLE_NOW_MS && dmr_strength_heard(sm, st->rssi_dbm));
 		active = h == AIR_HEARD_PLAYED;
 		sync = h == AIR_HEARD_PENDING;
 		digital = h != AIR_HEARD_NONE;
@@ -5393,8 +5396,9 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	{
 		active = sm->view.state == RS_RX && (sm->view.squelch != 0 || carrier);
 	}
-	sc->cfg.probe_ms = dmr ? RADIO_SCAN_DMR_PROBE_MS : air ? RADIO_SCAN_AIR_PROBE_MS :
-			   tone_needed(sm) ? RADIO_SCAN_FM_PROBE_MS : 0;
+	sc->cfg.probe_ms = dmr ? SCAN_TIME(SCAN_T_DMR_PROBE, RADIO_SCAN_DMR_PROBE_MS) :
+			   air ? SCAN_TIME(SCAN_T_AIR_PROBE, RADIO_SCAN_AIR_PROBE_MS) :
+			   tone_needed(sm) ? SCAN_TIME(SCAN_T_FM_PROBE, RADIO_SCAN_FM_PROBE_MS) : 0;
 	sc->cfg.sync_ms = dmr ? RADIO_SCAN_DMR_SYNC_MS : air ? RADIO_SCAN_AIR_SYNC_MS : 0;
 	sc->cfg.carrier_hold_ms = dmr || air ? RADIO_SCAN_DMR_CARRIER_MS : 0;
 	uint8_t was = sc->phase;
