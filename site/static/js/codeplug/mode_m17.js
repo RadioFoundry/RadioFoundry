@@ -101,6 +101,8 @@ function acceptDst(text) {
 
 // The destination's searchable list (editor/combo.js): the fixed rows the radio's Talk to picker has, then the M17
 // contacts, each named in the list and stored as its callsign. Any other valid callsign typed is taken
+// Strings the codeplug page has; named here, not in the call, since the Tools page links this module without them
+const DST_USE = "editor.m17.dst_use", DST_NO_MATCH = "editor.m17.dst_no_match";
 function dstCombo(contacts, t) {
 	const fixed = ["ECHO", "INFO", "UNLINK"];
 	const names = new Map();
@@ -112,7 +114,7 @@ function dstCombo(contacts, t) {
 		values: [...fixed, ...[...names.keys()].filter((k) => !fixed.includes(k))],
 		accept: acceptDst, none: "ALL",
 		label: (v) => (names.has(v) ? `${names.get(v)} ${v}` : v),
-		use: (v) => t("editor.m17.dst_use", { call: v || "ALL" }), noMatch: t("editor.m17.dst_no_match"),
+		use: (v) => t(DST_USE, { call: v || "ALL" }), noMatch: t(DST_NO_MATCH),
 	};
 }
 

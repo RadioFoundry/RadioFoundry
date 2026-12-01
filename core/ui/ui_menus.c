@@ -576,6 +576,10 @@ static const ui_scr_def_t compose_screen = {
 
 // ======================= Contacts (type to find) =======================
 
+// The Contacts list opened from the DMR talk target picker's "Select contact" (this arg) lists numeric contacts only: it
+// picks a DMR target, which an M17 contact is not
+#define CONTACTS_NUMERIC	1u
+
 #if CONFIG_DMR
 static uint16_t contacts_raw_count(void) { return CODEPLUG_CONTACTS_MAX; }
 
@@ -732,10 +736,6 @@ static void contacts_item(uint16_t i, ui_item_t *it)
 
 static bool contacts_is_new(uint16_t i) { return CONFIG_CONTACT_EDIT && i < ui_filter_count() && ui_filter_raw(i) == 0; }
 static uint16_t contacts_list_raw_count(void) { return (uint16_t)(contacts_raw_count() + CONTACTS_NEW); }
-
-// The Contacts list opened from the DMR talk target picker's "Select contact" (this arg) lists numeric contacts only: it
-// picks a DMR target, which an M17 contact is not
-#define CONTACTS_NUMERIC	1u
 
 #if CONFIG_M17_CONTACTS
 static bool contacts_with_kinds(void)
