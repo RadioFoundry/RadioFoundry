@@ -32,6 +32,7 @@ number shows how close legitimate work comes to the timeout.
 | `main()`, before the scheduler | `main()` after the start, after `board_early_init()` and after `app_start()`; `hal_delay_ms()` once a millisecond while it busy-waits before the scheduler runs |
 | Scheduler running | the idle task |
 | A long busy operation that keeps the idle task out on purpose | the operation, once per block or step, by `watchdog_kick()`, so the hang check counts from that feed too (4) |
+| The host link's work, as long as the host asks for it | not fed by it: once the idle task has been out for 250 ms the host link's task sleeps between requests, the longer the longer idle has been out (`watchdog_rest_ms()`, at most 50 ms) |
 | A CPU fault with the fault trace | `hrc_fault` once, before the 3 s trace ([crash-log.md](crash-log.md) 2.3) |
 
 ## 2. Timeout
