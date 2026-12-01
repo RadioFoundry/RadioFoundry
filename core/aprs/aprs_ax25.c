@@ -1435,14 +1435,11 @@ size_t aprs_host_output(uint8_t *out, size_t max)
 size_t aprs_host_frame_take(uint8_t *out, size_t max)
 {
 	LOCK();
-	if (aprs_s.o_left > 0) {	// aprs_host_output's frame: the rest of it can't make a frame
-		ring_skip(aprs_s.o_left);
-	}
-	aprs_s.o_left = 0;
-	aprs_s.o_esc = 0;
-	aprs_s.o_mid = false;
 	size_t n = 0;
-	while (n == 0 && aprs_s.r_len >= 2u) {
+	// A frame aprs_host_output has begun is the serial host's to finish: cut there, the host would take the next
+	// FEND as the end of a short frame
+	bool begun = aprs_s.o_left > 0 || aprs_s.o_esc != 0 || aprs_s.o_mid;
+	while (!begun && n == 0 && aprs_s.r_len >= 2u) {
 		size_t len = ring_get();
 		len |= (size_t)ring_get() << 8;
 		if (len > max) {

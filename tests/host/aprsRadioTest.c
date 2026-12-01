@@ -1266,13 +1266,20 @@ static void test_host_output_framing(void)
 	rx_line(line);
 	CHECK(aprs_host_frame_take(got, sizeof(got)) == wn && memcmp(got, want, wn) == 0);
 	CHECK(aprs_host_frame_take(got, sizeof(got)) == wn && aprs_host_frame_take(got, sizeof(got)) == 0);
-	// The serial port begins one, then net.c takes: that frame goes, the next comes whole
+	// The serial port begins one, then net.c takes: the serial host gets that frame whole, net.c the next. Up to the
+	// closing FEND, and on an escape's second byte, net.c waits
 	rx_line(line);
 	rx_line(line);
-	uint8_t head[5];
-	CHECK(aprs_host_output(head, sizeof(head)) == sizeof(head));
+	kiss_dec_init(&k);
+	n = 0;
+	bool waited = true;
+	while (n == 0 && aprs_host_output(&b, 1) == 1) {
+		n = kiss_dec_byte(&k, b);
+		waited = waited && (n != 0 || aprs_host_frame_take(got, sizeof(got)) == 0);
+	}
+	CHECK(waited && n == wn && memcmp(k.buf, want, wn) == 0);
 	CHECK(aprs_host_frame_take(got, sizeof(got)) == wn && memcmp(got, want, wn) == 0);
-	CHECK(aprs_host_frame_take(got, sizeof(got)) == 0 && aprs_host_output(head, sizeof(head)) == 0);
+	CHECK(aprs_host_frame_take(got, sizeof(got)) == 0 && aprs_host_output(&b, 1) == 0);
 	// A frame longer than the caller's buffer is dropped and counted
 	aprs_view_t v0, v1;
 	aprs_get_view(&v0);
