@@ -1200,7 +1200,7 @@ static void test_igate(void)
 // The dedup table across the clock's wraps (32-bit ms, 16-bit ticks of 1,024 ms) and at its window's edge
 static void test_dedup(void)
 {
-	static const uint32_t starts[] = { 0u, 0xFFFFF000u, 65535u * 1024u - 3000u, 1000000u };
+	static const uint32_t starts[] = { 0u, 0xFFFFF000u, 65535u * 256u - 3000u, 1000000u };
 	for (size_t k = 0; k < sizeof(starts) / sizeof(starts[0]); k++) {
 		aprs_dedup_t d;
 		memset(&d, 0, sizeof(d));
@@ -1210,6 +1210,18 @@ static void test_dedup(void)
 		CHECK(!aprs_dedup_seen(&d, 0x87654321u, t + 6000u, APRS_DEDUP_MS), "another %zu", k);
 		CHECK(aprs_dedup_seen(&d, 0x12345678u, t + 27000u, APRS_DEDUP_MS), "inside the window %zu", k);
 		CHECK(!aprs_dedup_seen(&d, 0x12345678u, t + 33000u, APRS_DEDUP_MS), "after the window %zu", k);
+		// Never under 30 s, wherever the tick boundaries fall
+		for (uint32_t off = 0; off < 256u; off += 23u) {
+			memset(&d, 0, sizeof(d));
+			CHECK(!aprs_dedup_seen(&d, 0x5555AAAAu, t + off, APRS_DEDUP_MS), "first %zu/%u", k, (unsigned)off);
+			CHECK(aprs_dedup_seen(&d, 0x5555AAAAu, t + off + APRS_DEDUP_MS - 1u, APRS_DEDUP_MS), "29.999 s %zu/%u", k,
+			      (unsigned)off);
+		}
+		// 16-bit ticks wrap after 65,536 of them: expired first, an old slot doesn't read as new
+		memset(&d, 0, sizeof(d));
+		CHECK(!aprs_dedup_seen(&d, 0x0F0F0F0Fu, t, APRS_DEDUP_MS), "wrap first %zu", k);
+		aprs_dedup_expire(&d, t + 60000u, APRS_DEDUP_MS);
+		CHECK(!aprs_dedup_seen(&d, 0x0F0F0F0Fu, t + 65536u * 256u + 2000u, APRS_DEDUP_MS), "wrap %zu", k);
 	}
 }
 

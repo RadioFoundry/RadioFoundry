@@ -18,7 +18,8 @@
 
 #define QUEUE_LEN	2		// frames waiting for the air
 #define QUEUE_HDR	4u		// each frame in the pool: length (16 bits), kind, tries, then the frame
-#define QUEUE_POOL	448u		// the longest frame and a beacon; our own frames are 60-120 B
+#define QUEUE_POOL	(2u * QUEUE_HDR + AX25_FRAME_MAX + 144u)	// the longest frame, then one of ours: a message
+					// with a 3-hop path is 121 B
 #define TONES_BYTES	512		// one transmission: preamble, frames, tail (4096 symbols, 3.4 s)
 #if CONFIG_APRS_RX
 #define OUT_RING	512		// frames for the host: received frames, iGate lines

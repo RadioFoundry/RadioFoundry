@@ -947,7 +947,7 @@ static void test_host_kiss_nmea(void)
 	CHECK(host_out_has("GQ1TST-7>" APRS_TOCALL ",TCPIP*:!/"));	// compressed, no messaging (no receive path)
 }
 
-// The transmit queue is one pool: a frame of near the longest kind and a short one fit, two such long ones don't
+// The transmit queue is one pool: a frame of near the longest kind and the longest of ours fit, two long ones don't
 static void test_queue_pool(void)
 {
 	reset();
@@ -969,10 +969,13 @@ static void test_queue_pool(void)
 	CHECK(n == AX25_FRAME_MAX - 1u);
 	CHECK(aprs_host_frame(frame, n, now));
 	CHECK(!aprs_host_frame(frame, n, now));
-	const char *small = "Q1TST>APRS:>small";
+	// Behind it, the longest of ours: a message (67 characters and an ID) with a 3-hop path
+	const char *small = "Q1TST>APRS,WIDE1-1,WIDE2-2,WIDE3-3::Q1ABC-15 :"
+			    "0123456789012345678901234567890123456789012345678901234567890123456{12345";
 	CHECK(ax25_from_tnc2(small, strlen(small), &f));
 	f.dst.h = true;
 	size_t m = ax25_encode(&f, frame, sizeof(frame));
+	CHECK(m == 121u);
 	CHECK(aprs_host_frame(frame, m, now));
 	nframes = 0;
 	for (int i = 0; i < 3 && nframes < 2; i++) {
@@ -2281,6 +2284,19 @@ static void test_rx_board_only(void)
 	aprs_set_cfg(&c, now);
 	run(200);
 	CHECK(aprs_rx_listening() && brx.starts == 5);
+	// A receive rate over the build's AFSK_RATE_MAX: the demodulator refuses, counted and tried again a second later
+	c.rx_on = false;
+	aprs_set_cfg(&c, now);
+	run(200);
+	fake_afsk.rx_rate_hz = AFSK_RATE_MAX + AFSK_BAUD;
+	brx.starts = 0;
+	aprs_rx_stats(&rs);
+	uint32_t fails = rs.start_fails;
+	c.rx_on = true;
+	aprs_set_cfg(&c, now);
+	run(2500);
+	aprs_rx_stats(&rs);
+	CHECK(!aprs_rx_listening() && brx.starts == 0 && rs.start_fails >= fails + 2u && rs.start_fails <= fails + 4u);
 	fake_afsk = saved;
 }
 #endif

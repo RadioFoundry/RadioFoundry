@@ -18,6 +18,7 @@
 
 #define TAIL_FLAGS	3
 #define MIN_FLAGS	8
+#define RX_SPAN		160u		// mux samples demodulated before they are released (20 ms at 8 kHz)
 #define RF_TRIES	3		// a frame given up after this many failed transmissions
 #define RF_RETRY_MS	15000u		// after a failed transmission
 // A heard station's position older than this is dropped: other packets keep the entry, and its age would wrap at
@@ -611,6 +612,9 @@ void aprs_ax25_tick(uint32_t now_ms)
 		aprs_s.host_refill_ms = now_ms;
 	}
 #if CONFIG_APRS_RX
+	aprs_dedup_expire(&aprs_s.dedup_gate, now_ms, APRS_DEDUP_MS);
+	aprs_dedup_expire(&aprs_s.dedup_digi, now_ms, APRS_DEDUP_MS);
+	aprs_dedup_expire(&aprs_s.dedup_is, now_ms, APRS_DEDUP_MS);
 	bool expired = false;
 	for (uint8_t i = 0; i < aprs_s.nst; i++) {
 		if (aprs_s.st[i].has_pos && now_ms - aprs_s.st[i].pos_ms >= STATION_POS_MS) {
@@ -993,16 +997,18 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 	// The wait only after a refusal: an old rx_retry_ms compared 24.8 days later would read as in the future
 	if (want && !aprs_s.rx_running && (!aprs_s.rx_retry_wait || (int32_t)(now_ms - aprs_s.rx_retry_ms) >= 0)) {
 		aprs_s.rx_peak = 0;
-		aprs_s.rx_running = afsk_demod_init(&aprs_s.demod, own ? h->rx_rate_hz : 8000u, demod_frame, NULL);
-		if (aprs_s.rx_running && own) {
-			aprs_s.rx_running = h->rx_start();
-			aprs_s.rx_retry_wait = !aprs_s.rx_running;
-			if (!aprs_s.rx_running) {
-				aprs_s.rx_start_fails++;
-				aprs_s.rx_retry_ms = now_ms + RX_RETRY_MS;
-			}
-		} else if (aprs_s.rx_running) {
+		// A rate over AFSK_RATE_MAX fails the init: counted and retried later, as a refused start
+		bool ok = afsk_demod_init(&aprs_s.demod, own ? h->rx_rate_hz : 8000u, demod_frame, NULL);
+		if (ok && own) {
+			ok = h->rx_start();
+		} else if (ok) {
 			audio_mux_aprs_rx(true);
+		}
+		aprs_s.rx_running = ok;
+		aprs_s.rx_retry_wait = !ok;
+		if (!ok) {
+			aprs_s.rx_start_fails++;
+			aprs_s.rx_retry_ms = now_ms + RX_RETRY_MS;
 		}
 	} else if (!want && aprs_s.rx_running) {
 		aprs_rx_release();
@@ -1020,6 +1026,7 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 		const int16_t *pcm;
 		uint32_t k;
 		while ((k = audio_mux_aprs_peek(&pcm)) != 0) {
+			k = k < RX_SPAN ? k : RX_SPAN;	// the writer gets the space back a span at a time, as before
 			aprs_rx_audio(pcm, k, now_ms);
 			audio_mux_aprs_consume(k);
 		}
