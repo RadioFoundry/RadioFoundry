@@ -714,21 +714,22 @@ static void testFollowHand(void)
 	p25_follow_tsbk(&f, b, NAC, now_ms);	// once only
 	CHECK(view(&f).learned == 2, "learned: %u", view(&f).learned);
 	cc_alive = false;
-	// The control channel goes: hunt from it, then the second, then the learned ones; a whole pass, then a wait
+	// The control channel goes: hunt from it, then the second and a learned one, the first again (two others since),
+	// the other learned one; a whole pass, then a wait
 	n = ntunes;
 	run_ms(&f, P25_FOLLOW_CC_LOST_MS + 20);
 	v = view(&f);
 	CHECK(v.state == P25_FOLLOW_HUNT && v.cc_lost == 1 && ntunes == n + 1 && tunes[n].hz == HZ_CC1, "lost: hunting");
-	run_ms(&f, 3 * P25_FOLLOW_DWELL_MS + 50);
-	CHECK(ntunes == n + 4 && tunes[n + 1].hz == HZ_CC2 && tunes[n + 2].hz == 851006250u + 16 * 6250 &&
-	      tunes[n + 3].hz == 851006250u + 18 * 6250, "hunt order: %u %u %u", tunes[n + 1].hz, tunes[n + 2].hz,
-	      tunes[n + 3].hz);
+	run_ms(&f, 4 * P25_FOLLOW_DWELL_MS + 70);
+	CHECK(ntunes == n + 5 && tunes[n + 1].hz == HZ_CC2 && tunes[n + 2].hz == 851006250u + 16 * 6250 &&
+	      tunes[n + 3].hz == HZ_CC1 && tunes[n + 4].hz == 851006250u + 18 * 6250, "hunt order: %u %u %u %u",
+	      tunes[n + 1].hz, tunes[n + 2].hz, tunes[n + 3].hz, tunes[n + 4].hz);
 	run_ms(&f, P25_FOLLOW_DWELL_MS);
-	CHECK(ntunes == n + 5 && tunes[n + 4].hz == HZ_CC1, "after a pass: wait on the last good one");
+	CHECK(ntunes == n + 6 && tunes[n + 5].hz == HZ_CC1, "after a pass: wait on the last good one");
 	run_ms(&f, P25_FOLLOW_BACKOFF_MS - 100);
-	CHECK(ntunes == n + 5 && nfallback == 0, "waiting");
+	CHECK(ntunes == n + 6 && nfallback == 0, "waiting");
 	run_ms(&f, 200);
-	CHECK(ntunes == n + 6, "the next pass");
+	CHECK(ntunes == n + 7, "the next pass");
 	run_ms(&f, 3000);
 	CHECK(nfallback == 1, "fallback after %u ms: %u", cfg.fallback_ms, nfallback);
 	// The waits double: count the tunes over a minute
@@ -749,6 +750,69 @@ static void testFollowHand(void)
 	}
 	p25_follow_end(&f);
 	CHECK(view(&f).state == P25_FOLLOW_OFF, "off");
+}
+
+// The control channel on the air or off: a block every 200 ms while the follower is tuned to it
+static void run_cc(p25_follow_t *f, uint32_t ms, bool on)
+{
+	for (uint32_t end = now_ms + ms; now_ms < end;) {
+		now_ms += 10;
+		if (on && now_ms % 200 == 0 && !f->tuning && f->view.state != P25_FOLLOW_VOICE && f->view.cc_hz == HZ_CC1) {
+			uint8_t b[P25_TSBK_BYTES];
+
+			mk_net(b, WACN, SYSID);
+			p25_follow_tsbk(f, b, NAC, now_ms);
+		}
+		p25_follow_tick(f, now_ms);
+		if (tune_pending)
+			retune(f);
+	}
+}
+
+// A fade that outlasts the one look a hunt starts with: the last good control channel is looked at again after every
+// two others, not once a pass. Later passes are plain: every candidate once
+static void testHuntBack(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 }, { .hz = 852000000 }, { .hz = 852100000 }, { .hz = 852200000 },
+					      { .hz = 852300000 }, { .hz = 852400000 }, { .hz = 852500000 },
+					      { .hz = 852600000 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ncc = 8, .cc = cc };
+	static const uint8_t first[] = { 0, 1, 2, 0, 3, 4, 0, 5, 6, 0, 7 };
+	uint32_t t0;
+	unsigned n;
+
+	ntunes = nfallback = 0;
+	now_ms = 1000;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	run_cc(&f, 2000, true);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 0, "back: on the control channel");
+	// Gone for good: the first pass's order
+	n = ntunes;
+	run_cc(&f, P25_FOLLOW_CC_LOST_MS + 300, false);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT, "back: hunting");
+	run_cc(&f, sizeof(first) * (P25_FOLLOW_DWELL_MS + 20), false);
+	for (unsigned i = 0; i < sizeof(first); i++)
+		CHECK(tunes[n + i].hz == cc[first[i]].hz, "back: tune %u: %u", i, tunes[n + i].hz);
+	// ... and the second pass, after the wait on the last good one: each once
+	CHECK(tunes[n + sizeof(first)].hz == HZ_CC1, "back: the wait");
+	run_cc(&f, P25_FOLLOW_BACKOFF_MS + 8 * (P25_FOLLOW_DWELL_MS + 20), false);
+	for (unsigned i = 0; i < 8; i++)
+		CHECK(tunes[n + sizeof(first) + 1 + i].hz == cc[i].hz, "back: second pass %u: %u", i,
+		      tunes[n + sizeof(first) + 1 + i].hz);
+	run_cc(&f, 30000, true);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 0, "back: taken again");
+	// A fade just past the first look: back within two others and a look
+	n = view(&f).hunts;
+	while (view(&f).hunts == n)
+		run_cc(&f, 10, false);
+	run_cc(&f, P25_FOLLOW_DWELL_MS + 100, false);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT && view(&f).cc != 0, "back: past the first look");
+	for (t0 = now_ms; view(&f).state != P25_FOLLOW_CONTROL && now_ms - t0 < 10000;)
+		run_cc(&f, 10, true);
+	CHECK(view(&f).cc == 0 && now_ms - t0 < 2 * P25_FOLLOW_DWELL_MS + 400, "back: in %u ms", now_ms - t0);
+	p25_follow_end(&f);
 }
 
 // The control channel held through silences of up to P25_FOLLOW_CC_LOST_MS (3 s); a good multi-block header counts as
@@ -2468,6 +2532,7 @@ int main(void)
 	testBlocks();
 	testChannels();
 	testFollowHand();
+	testHuntBack();
 	testCcHeld();
 	testFollowOptions();
 	testAccess();

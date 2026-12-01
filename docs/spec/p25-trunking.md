@@ -164,7 +164,7 @@ Hunting:
 
 | Step | Time | Then |
 |---|---|---|
-| A candidate with nothing decoded | 600 ms | the next |
+| A candidate with nothing decoded | 600 ms | the next; in a hunt's first pass, the last good one again after every two others |
 | A candidate with signaling but not yet the system's identity (WACN and system ID, when configured) | 4 s | the next |
 | A block of another NAC or another system | at once | the next |
 | A whole pass without an answer | wait on the last good candidate 2 s, doubled each pass up to 30 s | a new pass |

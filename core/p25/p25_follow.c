@@ -7,8 +7,9 @@
 
 #include <string.h>
 
-// It sits in memory the caller places, with the engine; the tightest radio lends both from its vocoder
-_Static_assert(sizeof(p25_follow_t) <= 480, "the trunking follower grew past its budget");
+// It sits in memory the caller places, with the engine; the tightest radio lends both from its vocoder. The budget is
+// the 32-bit radios': a host build's three pointers take 4 bytes more each
+_Static_assert(sizeof(p25_follow_t) <= 480 + 3 * (sizeof(void *) - 4), "the trunking follower grew past its budget");
 
 #define IDEN_VALID	0x01
 #define IDEN_PROG	0x02	// programmed: never replaced off air
@@ -154,14 +155,36 @@ static void cc_learn(p25_follow_t *f, uint16_t ch)
 // ── Hunt ──
 static void hunt_try(p25_follow_t *f, uint32_t now);
 
+// In a hunt's first pass the last good control channel is looked at again every P25_FOLLOW_BACK_EVERY others: one look
+// at it is easily missed (a fade, a key-up nearby), and the rest of the list can take ten seconds. Later passes are
+// plain, so a radio that left its site searches the others at full speed
+static bool look_back(const p25_follow_t *f)
+{
+	return f->backoff == P25_FOLLOW_BACKOFF_MS && f->others >= P25_FOLLOW_BACK_EVERY && f->good < cc_count(f) &&
+	       f->tried < cc_count(f) && f->view.cc != f->good && cc_hz(f, f->good) != 0;
+}
+
 static void hunt_next(p25_follow_t *f, uint32_t now)
 {
 	uint8_t n = cc_count(f);
 
+	if (f->resume != 0xFF && n) {
+		// The last good one did not answer this time either: on with the pass
+		f->view.cc = f->resume < n ? f->resume : 0;
+		f->resume = 0xFF;
+		f->others = 0;
+		hunt_try(f, now);
+		return;
+	}
 	f->tried++;
 	if (!n)
 		return;
+	f->others = f->view.cc == f->good ? 0 : f->others + 1;
 	f->view.cc = (uint8_t)(f->view.cc + 1 >= n ? 0 : f->view.cc + 1);
+	if (look_back(f)) {
+		f->resume = f->view.cc;
+		f->view.cc = f->good;
+	}
 	hunt_try(f, now);
 }
 
@@ -198,6 +221,8 @@ static void acc_lost(p25_follow_t *f);
 static void hunt_start(p25_follow_t *f, uint32_t now)
 {
 	acc_lost(f);
+	f->resume = 0xFF;
+	f->others = 0;
 	f->view.state = P25_FOLLOW_HUNT;
 	count(&f->view.hunts);
 	f->t_nocc = now;
@@ -209,6 +234,7 @@ static void hunt_start(p25_follow_t *f, uint32_t now)
 
 static void accept(p25_follow_t *f, uint16_t nac, uint32_t now)
 {
+	f->resume = 0xFF;
 	f->view.state = P25_FOLLOW_CONTROL;
 	f->view.nac = nac;
 	f->view.fallback = false;
@@ -777,7 +803,7 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 	f->cfg = cfg;
 	f->hooks = hooks;
 	f->ctx = ctx;
-	f->good = 0xFF;
+	f->good = f->resume = 0xFF;
 	f->view.wacn = UINT32_MAX;
 	f->view.sysid = UINT16_MAX;
 	f->view.rfss = f->view.site = 0xFF;

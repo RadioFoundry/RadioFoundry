@@ -28,6 +28,7 @@
 #define P25_FOLLOW_ID_MS	4000	// ... with signaling but not yet the system's identity
 #define P25_FOLLOW_CC_LOST_MS	3000	// nothing decoded on the control channel held: hunt again (a weak one still
 					// decoding most blocks can go a second without one)
+#define P25_FOLLOW_BACK_EVERY	2	// in a hunt's first pass, the last good one is looked at again after this many others
 #define P25_FOLLOW_BACKOFF_MS	2000	// after a pass with no control channel, the wait on the first, doubled each pass
 #define P25_FOLLOW_BACKOFF_MAX	30000
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
@@ -222,6 +223,8 @@ typedef struct {
 	uint8_t good;		// the last control channel that answered, 0xFF none
 	uint8_t tried;		// candidates tried in this pass
 	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
+	uint8_t resume;		// looking at the last good one again in a pass: the candidate to go on with, 0xFF not
+	uint8_t others;		// candidates tried since the last good one was
 	bool left_enc;		// left_ch / left_tg is an encrypted call skipped
 	bool tuning;		// a tune was asked: units are of the old channel until p25_follow_retuned
 	bool have_id;		// the candidate's system identity matched
