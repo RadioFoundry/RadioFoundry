@@ -2245,6 +2245,8 @@ void ui_app_key(const input_event_t *ev)
 #endif
 #if CONFIG_DMR_TRUNK
 	if (stack[sp].scr == SCR_INCOMING_CALL) {
+		if (ab)
+			ui_svc_beep(UI_BEEP_KEY);	// no switch from here either
 		(void)ui_scr[SCR_INCOMING_CALL]->key(ev);
 		return;
 	}

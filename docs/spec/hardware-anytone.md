@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Anytone AT-D868UV / AT-D878UV / AT-D578UV hardware
 
-Status: facts only. RadioFoundry has no Anytone board. This page collects what is known about the family, what a RadioFoundry port would need, and what is
-still missing. The survey entry is in [radios.md](radios.md). The AT-D868UV pin map in section 4 is not confirmed on a radio (unverified).
+Status: the AT-D578UV runs RadioFoundry (boards `d578uv` for the GD32F303 and `d578uva` for the AT32F43x; what works
+is in [docs/feature-matrix.md](../feature-matrix.md)). The AT-D868UV and AT-D878UV have no board yet. This page
+collects what is known about the family and what a port to the other models would need. The survey entry is in [radios.md](radios.md). The AT-D868UV pin map in section 4 is not confirmed on a radio (unverified).
 
 **Summary.** These radios are a GD32F303 (or, on late D578UVs, an AT32F43x) MCU driving a Sicomm SCT3258 DMR
 baseband over an 8-bit parallel host port. The SCT3258 runs DMR layers 1 and 2 and the AMBE+2 vocoder itself, and
@@ -13,10 +14,11 @@ by its class ([rf-wx4818n.md](rf-wx4818n.md); diagnostics line 13 shows the resu
 probe runs once a boot, the two classes in turn per slot. With a WX4818N as side A's transceiver the radio refuses the
 transmit audio not yet written for that class (1750 Hz and keyed tones, DTMF, APRS, P25 and NXDN transmit), and VOX
 never keys. With a WX4818N in either of side B's slots (chips 1 and 3) the radio refuses the air band.
-On the AT-D868UV, every bus (the SCT3258 host port, the LCD, the SPI NAND, the AT1846S and I2C) is bit-banged on GPIO: the vendor firmware uses no SPI, I2C or EXMC peripheral. Loading our firmware looks possible: native USB, a documented vendor
-update mode, and SWD pads with no read-out protection on the units documented so far. The cost is the baseband.
-RadioFoundry's burst-level modem and vocoder interfaces don't map onto it directly, and features that need the AMBE bits
-(privacy, the hotspot voice bridge) aren't possible unless a vocoder bypass is found.
+On the AT-D868UV, every bus (the SCT3258 host port, the LCD, the SPI NAND, the AT1846S and I2C) is bit-banged on GPIO; no bus uses an SPI, I2C or EXMC peripheral. Loading our firmware looks possible: native USB, a documented vendor
+update mode, and SWD pads with no read-out protection on the units documented so far. The cost is the baseband:
+it runs the DMR voice itself, so the boards drive it as a packet modem with its own vocoder (`CAP_MODEM_VOICE`,
+[modem-sct.md](modem-sct.md)), and features that need the AMBE bits on the MCU (privacy, the hotspot voice bridge) are
+left out.
 
 A value marked `(datasheet)` is from the Sicomm CT3258 / SCT3258 datasheet and "Packet Interface of CT3258" v1.0 (2015), copies of which are mirrored on hackaday.io; their license is unclear, so cite them, don't copy them into this repository. `(unverified)` is not confirmed on a radio or in a datasheet.
 

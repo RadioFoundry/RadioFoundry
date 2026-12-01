@@ -214,6 +214,7 @@ typedef struct {
 	// at once
 	nxdn_vcall_t sf_vcall;
 	bool sf_vcall_seen;
+	uint8_t ran_next;		// a SACCH's RAN other than the call's, + 1, until the next SACCH confirms it (0: none)
 	uint16_t scramble_key;		// zero disables NXDN scramble decryption
 	nxdn_call_stats_t stats;
 } nxdn_call_rx_t;
