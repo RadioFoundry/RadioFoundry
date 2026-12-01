@@ -21,8 +21,9 @@ MAXIMAL_VARS := LTO=1
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by
 # default, so that the maximal build keeps satellite tracking and still fits the app region, and Italian, off by
 # default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal builds keep Italian);
+# SNMP for YSF's VW and positions (about 6 KB; the default image keeps it);
 # Chinese stays out too (its glyph table does not fit beside the rest)
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_ZH LANG_DEFAULT_ZH
+MAXIMAL_SKIP := NET_PPP APRS_IGATE SNMP LANG_FR LANG_IT LANG_ZH LANG_DEFAULT_ZH
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off
@@ -44,8 +45,8 @@ BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, and 
 # panel (docs/spec/ui.md 2.5). Off by default like on every radio. Its glyph table (about 27 KB, docs/feature-matrix.md)
 # is far smaller than the old GB2312 one: the `chinese` CI extra builds it beside the default build
 #
-#	make BOARD=dm1701 CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y CONFIG_SATELLITE_TLE=n CONFIG_NXDN=n
+#	make BOARD=dm1701 CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y CONFIG_SATELLITE_TLE=n CONFIG_NXDN=n CONFIG_SNMP=n
 #
 # board.toml's "chinese" ci extra builds exactly that. The web flasher offers Chinese to a browser that asks for it
-# (docs/user/02-installing.md); the build keeps Spanish, and leaves out satellite tracking and NXDN to make room for
+# (docs/user/02-installing.md); the build keeps Spanish, and leaves out satellite tracking, NXDN and SNMP to make room for
 # the glyph table beside YSF (docs/user/23-radios.md)
