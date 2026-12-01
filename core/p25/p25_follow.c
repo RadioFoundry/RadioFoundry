@@ -21,7 +21,7 @@ _Static_assert(sizeof(p25_follow_t) <= 480 + 3 * (sizeof(void *) - 4), "the trun
 
 enum { PH_DWELL, PH_IDENT, PH_BACKOFF };
 // Why a voice channel is left
-enum { LEAVE_TERM, LEAVE_ENC, LEAVE_OTHER };
+enum { LEAVE_TERM, LEAVE_ENC, LEAVE_DEAD, LEAVE_OTHER };
 
 static bool elapsed(uint32_t now, uint32_t since, uint32_t ms)
 {
@@ -291,6 +291,12 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 		// we don't hold (its answer to our request is acc_grant's), or another unit with our identity
 		return false;
 	}
+	// A channel granted that was silent when followed (the site keeps granting or updating a call we can't hear: a
+	// stale grant, or a transmitter out of reach): not again for a while, then one more look
+	if (f->left_dead && ch == f->left_ch && tg == f->left_tg && !elapsed(now, f->t_left, P25_FOLLOW_DEAD_MS)) {
+		refuse(f, P25_REFUSE_DEAD, tg);
+		return false;
+	}
 	// The call just left on its terminator: its updates go on a little while, and so do the grants of our own call
 	// (we talked, the site repeats them). An encrypted call skipped: its grants repeated and its updates (which carry
 	// no service options) are skipped for as long as they come
@@ -336,15 +342,16 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 // not joined again on its updates
 static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
 {
-	bool keep = why == LEAVE_TERM || why == LEAVE_ENC;
+	bool keep = why == LEAVE_TERM || why == LEAVE_ENC || why == LEAVE_DEAD;
 
-	if (!f->view.unit_call && f->cfg->hold_ms && why != LEAVE_ENC) {
+	if (!f->view.unit_call && f->cfg->hold_ms && why != LEAVE_ENC && why != LEAVE_DEAD) {
 		f->hold_tg = f->view.tg;
 		f->t_hold = now;
 	}
 	f->left_tg = keep ? f->view.tg : 0;
 	f->left_ch = keep ? f->left_ch : 0;
 	f->left_enc = why == LEAVE_ENC;
+	f->left_dead = why == LEAVE_DEAD;
 	f->t_left = now;
 	f->view.cc = f->good;
 	f->view.cc_hz = cc_hz(f, f->good);
@@ -1015,8 +1022,9 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
 				leave(f, LEAVE_OTHER, now);
 			}
 		} else if (elapsed(now, f->t_good, c->voice_lost_ms ? c->voice_lost_ms : P25_FOLLOW_VOICE_LOST_MS)) {
+			// Nothing at all since the receiver got there (t_good moves only with a voice unit): a silent channel
 			count(&f->view.voice_lost);
-			leave(f, LEAVE_OTHER, now);
+			leave(f, f->t_good == f->t_call ? LEAVE_DEAD : LEAVE_OTHER, now);
 		} else if (elapsed(now, f->t_call, c->call_max_ms ? c->call_max_ms : P25_FOLLOW_CALL_MAX_MS)) {
 			leave(f, LEAVE_OTHER, now);
 		}

@@ -752,6 +752,62 @@ static void testFollowHand(void)
 	CHECK(view(&f).state == P25_FOLLOW_OFF, "off");
 }
 
+// A granted channel that stays silent (the site keeps granting a call we can't hear): held off P25_FOLLOW_DEAD_MS,
+// then one more look; a channel that had voice before it went is not held off
+static void testDeadChannel(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ncc = 1, .cc = cc };
+	uint8_t b[P25_TSBK_BYTES];
+	p25_follow_view_t v;
+	unsigned n;
+
+	ntunes = nfallback = 0;
+	now_ms = 1000;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "dead: on the control channel");
+	cc_alive = true;
+	n = ntunes;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 5555);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 100);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.voice_lost == 1 && ntunes == n + 2, "dead: silent, back");
+	// Its updates and grants keep coming: held off
+	mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x100A, 100, 0);
+	for (unsigned k = 0; k < 20; k++) {
+		run_ms(&f, 400);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+	}
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 5555);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.refused == P25_REFUSE_DEAD && v.follows == 1 && ntunes == n + 2,
+	      "dead: held off (follows %u, tunes %u)", v.follows, ntunes - n);
+	// Past the hold: one more look, and this time voice comes; it goes without a terminator: not held off after
+	run_ms(&f, P25_FOLLOW_DEAD_MS);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).follows == 2, "dead: after the hold, followed again");
+	retune(&f);
+	run_ms(&f, 200);
+	unit_duid(&f, P25_DUID_LDU1);
+	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 100);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).voice_lost == 2, "dead: voice, then lost");
+	retune(&f);
+	run_ms(&f, P25_FOLLOW_REJOIN_MS + 100);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).follows == 3, "dead: a channel that had voice is followed again");
+	cc_alive = false;
+	p25_follow_end(&f);
+}
+
 // The control channel on the air or off: a block every 200 ms while the follower is tuned to it
 static void run_cc(p25_follow_t *f, uint32_t ms, bool on)
 {
@@ -866,6 +922,36 @@ static void testCcHeld(void)
 		CHECK(v.state == P25_FOLLOW_HUNT && v.cc_lost == 1, "held %u: lost past 3 s (lost %u)", k, v.cc_lost);
 		p25_follow_end(&f);
 	}
+}
+
+// The group of a channel that was silent is not held: another's call is followed at once
+static void testDeadHold(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ncc = 1, .cc = cc,
+				 .flags = P25_FOLLOW_ALL_GROUPS, .hold_ms = 5000 };
+	uint8_t b[P25_TSBK_BYTES];
+
+	ntunes = nfallback = 0;
+	now_ms = 1000;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	cc_alive = true;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 5555);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 100);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).voice_lost == 1, "dead hold: silent, back");
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100C, 200, 5556);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 200, "dead hold: another group followed");
+	cc_alive = false;
+	p25_follow_end(&f);
 }
 
 // Hold, a plan only, programmed identifiers and control channels by number, any system
@@ -2532,8 +2618,10 @@ int main(void)
 	testBlocks();
 	testChannels();
 	testFollowHand();
+	testDeadChannel();
 	testHuntBack();
 	testCcHeld();
+	testDeadHold();
 	testFollowOptions();
 	testAccess();
 	testAccessEarlyAnswers();
