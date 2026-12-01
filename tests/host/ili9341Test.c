@@ -79,16 +79,21 @@ static void test_command_variants(void)
 	for (unsigned k = 0; k < sizeof(vs); k++) {
 		const uint8_t *s = ili9341_init_seq(vs[k]);
 		CHECK(s != NULL);
-		unsigned n = 0, madctl = 0;
+		unsigned n = 0, madctl = 0, inv_on = 0, inv_off = 0;
 		for (; s[0] != 0; s += 2 + s[1]) {
 			CHECK(s[1] <= 15);
 			if (s[0] == 0x36) {
 				madctl = s[2];
 			}
+			inv_on += s[0] == 0x21;
+			inv_off += s[0] == 0x20;
 			n++;
 		}
 		CHECK(n > 10);
 		CHECK(madctl == (vs[k] == ILI9341_VARIANT_0 ? 0x48u : 0xC8u));
+		// Variant 0's panel is the one that needs inversion off
+		CHECK(inv_on == (vs[k] == ILI9341_VARIANT_0 ? 0u : 1u));
+		CHECK(inv_off == (vs[k] == ILI9341_VARIANT_0 ? 1u : 0u));
 		ili9341_t p = { .bus = &bus, .width = 320, .height = 240, .variant = vs[k] };
 		clear();
 		ili9341_init(&p);
