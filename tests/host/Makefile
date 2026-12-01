@@ -225,18 +225,22 @@ run-mbe-fft: mbeFftTest mbeFftTestSplit16
 	./mbeFftTestSplit16
 .PHONY: run-mbe-fft
 
-# c2fx 0.2.1 decoder-only external-DSP sources, as in the firmware build.
+# c2fx, the M17 codec, with our DSP kernels (-DC2FX_EXTERNAL_DSP) as in the firmware build. The source lists and the
+# include directories c2fx's own files need come from the pin's c2fx.mk
 M17_CODEC_H := $(firstword $(wildcard $(ROOT)/third_party/c2fx/include/c2fx.h) $(RFOUNDRY_THIRD_PARTY)/c2fx/include/c2fx.h)
 M17_CODEC_DIR := $(patsubst %/include/c2fx.h,%,$(M17_CODEC_H))
-M17_CODEC_SRC := $(addprefix $(M17_CODEC_DIR)/src/,c2fx_version.c tables/c2_3200_tab.c dsp/c2fx_exp2_tab.c \
-	c2fx_frame.c c2fx_quant.c c2fx_lpc.c c2fx_envelope.c c2fx_phase.c c2fx_synth.c c2fx_lost.c c2fx_decode.c)
+-include $(M17_CODEC_DIR)/c2fx.mk
+M17_CODEC_SRC := $(addprefix $(M17_CODEC_DIR)/,$(C2FX_SRCS_DECODER))
+M17_CODEC_ENC_SRC := $(addprefix $(M17_CODEC_DIR)/,$(C2FX_SRCS_ENCODER))
+M17_CODEC_INC := $(addprefix -I$(M17_CODEC_DIR)/,$(C2FX_INCLUDE_DIRS))
 M17_CODEC_DSP := $(addprefix $(CORE)/mbe/,m17_codec_port.c mbe_dsp.c mbe_tab.c)
+# The pin's own checks through our kernels: a decoded vector and an encoded speech file against the CRCs it ships
 TESTS += c2fxSeamTest
-c2fxSeamTest: c2fxSeamTest.c $(M17_CODEC_SRC) $(M17_CODEC_DSP) $(wildcard $(M17_CODEC_DIR)/include/*.h $(M17_CODEC_DIR)/src/*/*.h) \
-              $(CORE)/mbe/mbe_dsp.h $(CORE)/dsp/fxp.h $(M17_CODEC_DIR)/vectors/chirp_80_400hz.c2
-	$(CC) $(CFLAGS) -Wshadow -DC2FX_NO_ENCODER -DC2FX_EXTERNAL_DSP \
-		-DSEAM_VECTOR=\"$(abspath $(M17_CODEC_DIR)/vectors/chirp_80_400hz.c2)\" \
-		-I$(M17_CODEC_DIR)/include -I$(M17_CODEC_DIR)/src/tables -I$(M17_CODEC_DIR)/src/dsp -o $@ c2fxSeamTest.c $(M17_CODEC_DSP) $(M17_CODEC_SRC)
+c2fxSeamTest: c2fxSeamTest.c $(M17_CODEC_SRC) $(M17_CODEC_ENC_SRC) $(M17_CODEC_DSP) \
+              $(wildcard $(M17_CODEC_DIR)/include/*.h $(M17_CODEC_DIR)/src/*.h $(M17_CODEC_DIR)/src/*/*.h) \
+              $(CORE)/mbe/mbe_dsp.h $(CORE)/dsp/fxp.h $(wildcard $(M17_CODEC_DIR)/vectors/*.txt)
+	$(CC) $(CFLAGS) -Wshadow -DC2FX_EXTERNAL_DSP -DSEAM_DIR=\"$(abspath $(M17_CODEC_DIR))\" $(M17_CODEC_INC) \
+		-o $@ c2fxSeamTest.c $(M17_CODEC_DSP) $(M17_CODEC_SRC) $(M17_CODEC_ENC_SRC)
 
 TESTS += m17BenchTest m17BenchEncoderTest
 M17BENCH := $(CORE)/app/audio_job.c $(CORE)/m17/m17_bench.c $(CORE)/debuglink/debuglink_m17_bench.c $(CORE)/debuglink/dl_fmt.c
@@ -245,15 +249,14 @@ m17BenchTest: m17BenchTest.c $(M17BENCH) $(CORE)/m17/m17_bench.h $(CORE)/debugli
               $(M17_CODEC_SRC) $(M17_CODEC_DSP) $(wildcard $(M17_CODEC_DIR)/include/*.h $(M17_CODEC_DIR)/src/*/*.h)
 	$(CC) $(CFLAGS) -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
 		-DC2FX_NO_ENCODER -DC2FX_EXTERNAL_DSP \
-		-Istubs/m17_bench_rtos -I$(ROOT)/hal -I$(CORE)/mbe -I$(M17_CODEC_DIR)/include -I$(M17_CODEC_DIR)/src/tables \
-		-I$(M17_CODEC_DIR)/src/dsp -o $@ m17BenchTest.c $(M17BENCH) $(M17_CODEC_DSP) $(M17_CODEC_SRC)
+		-Istubs/m17_bench_rtos -I$(ROOT)/hal -I$(CORE)/mbe $(M17_CODEC_INC) \
+		-o $@ m17BenchTest.c $(M17BENCH) $(M17_CODEC_DSP) $(M17_CODEC_SRC)
 
-M17_CODEC_ENC_SRC := $(addprefix $(M17_CODEC_DIR)/src/,c2fx_analysis.c c2fx_pitch.c c2fx_voicing.c c2fx_encode.c tables/c2fx_window.c)
 m17BenchEncoderTest: m17BenchTest.c $(M17BENCH) $(M17_CODEC_SRC) $(M17_CODEC_ENC_SRC) $(M17_CODEC_DSP)
 	$(CC) $(CFLAGS) -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
 		-DC2FX_EXTERNAL_DSP \
-		-Istubs/m17_bench_rtos -I$(ROOT)/hal -I$(CORE)/mbe -I$(M17_CODEC_DIR)/include -I$(M17_CODEC_DIR)/src/tables \
-		-I$(M17_CODEC_DIR)/src/dsp -o $@ m17BenchTest.c $(M17BENCH) $(M17_CODEC_DSP) $(M17_CODEC_SRC) $(M17_CODEC_ENC_SRC)
+		-Istubs/m17_bench_rtos -I$(ROOT)/hal -I$(CORE)/mbe $(M17_CODEC_INC) \
+		-o $@ m17BenchTest.c $(M17BENCH) $(M17_CODEC_DSP) $(M17_CODEC_SRC) $(M17_CODEC_ENC_SRC)
 
 # The full-rate voice encoder (core/mbe): the quantizer against the dequantizer
 TESTS   += imbeEncTest
@@ -306,9 +309,8 @@ m17VoiceHpfTest: $(M17HPF_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(CORE)/dsp/hpf1
                  $(VOICE)/test_transmission.pcm
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 -DCONFIG_M17_PACKET=0 \
 		-DCONFIG_M17_STATIC_CODEC=1 -DC2FX_EXTERNAL_DSP \
-		-DVOICE_PCM=\"$(VOICE)/test_transmission.pcm\" -I$(CORE)/mbe -I$(M17_CODEC_DIR)/include \
-		-I$(M17_CODEC_DIR)/src/tables -I$(M17_CODEC_DIR)/src/dsp -o $@ $(M17HPF_TEST_SRC) $(M17_CODEC_DSP) $(M17_CODEC_SRC) \
-		$(M17_CODEC_ENC_SRC) -lm
+		-DVOICE_PCM=\"$(VOICE)/test_transmission.pcm\" -I$(CORE)/mbe $(M17_CODEC_INC) \
+		-o $@ $(M17HPF_TEST_SRC) $(M17_CODEC_DSP) $(M17_CODEC_SRC) $(M17_CODEC_ENC_SRC) -lm
 
 # A beep while M17 voice owns the PCM stream: mixed in, and the stream stays M17's (core/radio/beep.c)
 TESTS   += m17VoiceBeepTest

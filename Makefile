@@ -340,14 +340,14 @@ endif
 BIN_SECTIONS ?= .isr_vector .text .rodata .ARM.extab .ARM .preinit_array .init_array .fini_array .data .ccmdata
 
 APP_OBJ := $(APP_SRC:%.c=$(BUILD)/%.o) $(APP_ASM:%.S=$(BUILD)/%.o)
-# c2fx 0.2.1 decoder external-DSP archive (the pin's Makefile defines this list).
+# c2fx, the M17 codec: its source lists come from the pin's c2fx.mk (names stable across 1.x). The decoder always, the
+# encoder with the static codec, never its DSP kernels: core/mbe supplies them (-DC2FX_EXTERNAL_DSP, m17_codec_port.c).
+# A query goal without submodules finds no c2fx.mk; a build stops at TP_CHECK first
 ifeq ($(CONFIG_M17_VOICE),y)
+-include $(if $(filter c2fx,$(TP_FROM_SHARED)),$(TP_SHARED),third_party)/c2fx/c2fx.mk
 M17_CODEC_FLAGS := $(if $(filter y,$(CONFIG_M17_STATIC_CODEC)),,-DC2FX_NO_ENCODER) $(call TP_INCLUDES,-Ithird_party/c2fx/include)
-M17_CODEC_SRC := $(addprefix third_party/c2fx/src/,c2fx_version.c tables/c2_3200_tab.c dsp/c2fx_exp2_tab.c \
-	c2fx_frame.c c2fx_quant.c c2fx_lpc.c c2fx_envelope.c c2fx_phase.c c2fx_synth.c c2fx_lost.c c2fx_decode.c)
-ifeq ($(CONFIG_M17_STATIC_CODEC),y)
-M17_CODEC_SRC += $(addprefix third_party/c2fx/src/,c2fx_analysis.c c2fx_pitch.c c2fx_voicing.c c2fx_encode.c tables/c2fx_window.c)
-endif
+M17_CODEC_SRC := $(addprefix third_party/c2fx/,$(C2FX_SRCS_DECODER) \
+	$(if $(filter y,$(CONFIG_M17_STATIC_CODEC)),$(C2FX_SRCS_ENCODER)))
 M17_CODEC_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(M17_CODEC_SRC))
 endif
 TP_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(filter %.c,$(PLATFORM_3P_SRC))) $(patsubst %.s,$(BUILD)/%.o,$(filter %.s,$(PLATFORM_3P_SRC))) $(M17_CODEC_OBJ)
@@ -427,10 +427,11 @@ $(shell python3 tools/gen_http_assets.py $(if $(filter y,$(CONFIG_NET_HTTP_GZIP)
 endif
 endif
 $(APP_OBJ) $(TP_OBJ): $(BUILD)/flags
-# Unlike the other third-party code, c2fx builds with firmware warnings enabled. M17_CODEC_PLATFORM_FLAGS is the platform's
-# code generation for these objects alone (platform/<platform>/platform.mk); C2FX_OPT, a bench experiment, comes last
+# Unlike the other third-party code, c2fx builds with firmware warnings enabled. M17_CODEC_PLATFORM_FLAGS is the
+# platform's code generation for these objects alone (platform/<platform>/platform.mk); C2FX_OPT, a bench experiment,
+# comes last. C2FX_INCLUDE_DIRS (c2fx.mk) are the directories c2fx's own files need
 $(M17_CODEC_OBJ): CFLAGS_3P = $(CFLAGS_APP) $(M17_CODEC_FLAGS) -DC2FX_EXTERNAL_DSP \
-	$(call TP_INCLUDES,-Ithird_party/c2fx/src/tables -Ithird_party/c2fx/src/dsp) $(M17_CODEC_PLATFORM_FLAGS) $(C2FX_OPT)
+	$(call TP_INCLUDES,$(addprefix -Ithird_party/c2fx/,$(C2FX_INCLUDE_DIRS))) $(M17_CODEC_PLATFORM_FLAGS) $(C2FX_OPT)
 $(BUILD)/core/mbe/m17_codec_port.o $(BUILD)/core/mbe/mbe_dsp.o $(BUILD)/core/mbe/mbe_tab.o: CFLAGS_APP += $(C2FX_OPT)
 $(BUILD)/core/radio/radio_m17.o $(BUILD)/core/m17/m17_bench.o $(BUILD)/core/m17/m17Voice.o $(BUILD)/core/debuglink/debuglink_m17_bench.o $(BUILD)/core/debuglink/debuglink_view_m17.o $(BUILD)/core/debuglink/debuglink_view_m17_rx.o: CFLAGS_APP += $(M17_CODEC_FLAGS)
 $(BUILD)/core/hostlink/build_info.o: CFLAGS_APP += -DRFOUNDRY_FEATURES_OFF=\"$(RFOUNDRY_OFF)\" -DRFOUNDRY_PRESET=\"$(RFOUNDRY_PRESET)\"
