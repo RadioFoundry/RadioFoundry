@@ -1137,6 +1137,7 @@
  "radio.c7_step1": "Connect the programming cable to the radio and to the computer.",
  "radio.c7_step2": "Open the radio programming utility and choose the cable. A radio that already runs RadioFoundry is detected without holding keys or turning it off.",
  "radio.c7_step3": "Otherwise, turn the radio off and on again when prompted. Do not hold any keys. The screen stays dark and the LED on top blinks yellow while the radio is in update mode.",
+ "radio.c7_step3_green": "Otherwise, turn the radio off and on again when prompted. Do not hold any keys. The screen stays dark and the LED on top blinks green while the radio is in update mode.",
  "flash.c7.radio": "Radio",
  "flash.c7.radio_unconfirmed": "not confirmed",
  "flash.c7.chips": "Memory chips",

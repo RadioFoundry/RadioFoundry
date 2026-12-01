@@ -1137,6 +1137,7 @@
  "radio.c7_step1": "Collega il cavo di programmazione alla radio e al computer.",
  "radio.c7_step2": "Apri l'utility di programmazione e scegli il cavo. Una radio che esegue già RadioFoundry viene rilevata senza tenere premuti tasti né spegnerla.",
  "radio.c7_step3": "Altrimenti, spegni e riaccendi la radio quando richiesto. Non tenere premuti tasti. Lo schermo resta buio e il LED in alto lampeggia di giallo mentre la radio è in modalità aggiornamento.",
+ "radio.c7_step3_green": "Altrimenti, spegni e riaccendi la radio quando richiesto. Non tenere premuti tasti. Lo schermo resta buio e il LED in alto lampeggia in verde mentre la radio è in modalità aggiornamento.",
  "flash.c7.radio": "Radio",
  "flash.c7.radio_unconfirmed": "non confermata",
  "flash.c7.chips": "Chip di memoria",

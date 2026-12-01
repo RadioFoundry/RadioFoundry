@@ -6,6 +6,7 @@ Needs site/requirements.txt (tools/ci.sh runs it with the site build's Python).
 
     python3 site/tests/i18n_test.py
 """
+import html
 import json
 import os
 import re
@@ -140,8 +141,8 @@ class SecondLanguage(unittest.TestCase):
 		cats = catalogs(os.path.join(cls.tmp, "i18n"),
 				{"nav.radios": "Radios (es)", "home.title": "Inicio", "flash.title": "Instalar (es)",
 				 "screens.count.one": "una captura · {display}", "screens.count.other": "{n} capturas · {display}"})
-		site = build.Site(cls.out, "https://github.com/o/r", "main", log=lambda *a: None, i18n_dir=cats)
-		cls.warnings = site.build()
+		cls.site = build.Site(cls.out, "https://github.com/o/r", "main", log=lambda *a: None, i18n_dir=cats)
+		cls.warnings = cls.site.build()
 
 	@classmethod
 	def tearDownClass(cls):
@@ -150,6 +151,23 @@ class SecondLanguage(unittest.TestCase):
 	def read(self, rel):
 		with open(os.path.join(self.out, rel), encoding="utf-8") as f:
 			return f.read()
+
+	def test_radio_page_names_the_blink_in_the_boards_look(self):
+		# board.toml [flash.stub] led_look: a radio whose status blink looks green is told so in its update-mode step
+		with open(EN, encoding="utf-8") as f:
+			en = json.load(f)
+		c7 = repo.flash_boards()["c7000"]["boards"]
+		looks = []
+		for b in self.site.boards:
+			if b["flash"]["backend"] != "c7000-stub" or b["flash"]["board"] not in c7:
+				continue
+			look = c7[b["flash"]["board"]]["stub_board"]["led"]["look"]
+			looks.append(look)
+			page = self.read("radios/%s.html" % b["id"])
+			key = "radio.c7_step3_green" if look == "green" else "radio.c7_step3"
+			self.assertIn(html.escape(en[key]), page, b["id"])
+		self.assertIn("green", looks)
+		self.assertIn("yellow", looks)
 
 	def test_builds_clean(self):
 		# the build's other checks (a feature without a feature-matrix row) are the main build's, not this test's

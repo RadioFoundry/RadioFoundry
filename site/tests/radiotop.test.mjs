@@ -80,26 +80,26 @@ test("a radio without a display gets no screen line", async () => {
 });
 
 test("a radio whose status blink looks green is told so, in every language and on the picture", () => {
+	// the connect step's and the radio page's text that names the blink's color, with the picture's: each has a green
+	// twin, translated (not the yellow text copied). The radio page's choice is checked in site/tests/i18n_test.py
+	const said = Object.keys(en).filter((k) => (k.startsWith("flash.c7.connect.") || k.startsWith("radio.c7_step"))
+		&& !k.endsWith("_green") && /yellow/i.test(en[k]));
+	assert.ok(said.some((k) => k.startsWith("flash.c7.connect.")) && said.includes("radio.c7_step3"), said.join(", "));
+	const twins = [...said, ...["tag_wait", "tag_busy", "led_wait", "led_busy"].map((k) => `flash.c7.visual.${k}`)];
 	for (const lang of ["en", "es", "it", "zh"]) {
 		const cat = JSON.parse(readFileSync(new URL(`../i18n/${lang}.json`, import.meta.url), "utf8"));
-		for (const k of ["tag_wait", "tag_busy", "led_wait", "led_busy"])
-			assert.ok(cat[`flash.c7.visual.${k}_green`], `${lang} has flash.c7.visual.${k}_green`);
+		for (const k of twins) {
+			assert.ok(cat[`${k}_green`], `${lang} has ${k}_green`);
+			assert.notEqual(cat[`${k}_green`], cat[k], `${lang} ${k}_green differs from ${k}`);
+		}
 	}
-	for (const k of ["tag_wait", "tag_busy", "led_wait", "led_busy"]) {
-		assert.match(en[`flash.c7.visual.${k}_green`], /green/i);
-		assert.doesNotMatch(en[`flash.c7.visual.${k}_green`], /yellow/i);
-	}
-	// the connect step's text that names the blink's color has a green twin, and the page says it through ledSaid
-	const said = Object.keys(en).filter((k) => k.startsWith("flash.c7.connect.") && !k.endsWith("_green") && /yellow/i.test(en[k]));
-	assert.ok(said.length > 0);
-	for (const lang of ["en", "es", "it", "zh"]) {
-		const cat = JSON.parse(readFileSync(new URL(`../i18n/${lang}.json`, import.meta.url), "utf8"));
-		for (const k of said) assert.ok(cat[`${k}_green`], `${lang} has ${k}_green`);
-	}
-	const ui = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
-	for (const k of said) {
+	for (const k of twins) {
 		assert.match(en[`${k}_green`], /green/i);
 		assert.doesNotMatch(en[`${k}_green`], /yellow/i);
+	}
+	// the flasher says the connect step's text through ledSaid
+	const ui = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
+	for (const k of said.filter((k) => k.startsWith("flash.c7.connect."))) {
 		const uses = ui.match(new RegExp(`[^\\n]{0,8}"${k.replace(/\./g, "\\.")}"`, "g")) || [];
 		assert.ok(uses.length > 0 && uses.every((u) => u.endsWith(`ledSaid("${k}"`)), `${k} is said through ledSaid: ${uses}`);
 	}

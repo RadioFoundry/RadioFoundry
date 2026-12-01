@@ -1137,6 +1137,7 @@
  "radio.c7_step1": "Conecta el cable de programación a la radio y a la computadora.",
  "radio.c7_step2": "Abre la utilidad de programación de radios y elige el cable. Una radio que ya ejecuta RadioFoundry se detecta sin pulsar teclas ni apagarla.",
  "radio.c7_step3": "De lo contrario, apaga y vuelve a encender la radio cuando se te indique. No mantengas pulsada ninguna tecla. La pantalla sigue apagada y el LED superior parpadea en amarillo mientras la radio está en modo de actualización.",
+ "radio.c7_step3_green": "De lo contrario, apaga y vuelve a encender la radio cuando se te indique. No mantengas pulsada ninguna tecla. La pantalla sigue apagada y el LED superior parpadea en verde mientras la radio está en modo de actualización.",
  "flash.c7.radio": "Radio",
  "flash.c7.radio_unconfirmed": "sin confirmar",
  "flash.c7.chips": "Chips de memoria",

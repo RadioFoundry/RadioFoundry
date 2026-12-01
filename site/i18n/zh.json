@@ -1137,6 +1137,7 @@
  "radio.c7_step1": "将编程线连接到电台和电脑。",
  "radio.c7_step2": "打开电台编程工具并选择线缆。已运行 RadioFoundry 的电台无需按键或关机即可被检测到。",
  "radio.c7_step3": "否则，在提示时关闭电台再开机。请勿按任何按键。更新模式下屏幕保持黑屏，顶部 LED 闪黄灯。",
+ "radio.c7_step3_green": "否则，在提示时关闭电台再开机。请勿按任何按键。更新模式下屏幕保持黑屏，顶部 LED 闪绿灯。",
  "flash.c7.radio": "电台",
  "flash.c7.radio_unconfirmed": "未确认",
  "flash.c7.chips": "存储芯片",
