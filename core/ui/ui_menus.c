@@ -9037,12 +9037,7 @@ static const char *pk_text(uint64_t dst, char out[RADIO_M17_CALL_LEN])
 {
 	if (dst == M17_ADDR_BROADCAST)
 		return "ALL";
-	uint8_t raw[M17_ADDR_BYTES];
-	for (int i = M17_ADDR_BYTES - 1; i >= 0; i--) {
-		raw[i] = (uint8_t)dst;
-		dst >>= 8;
-	}
-	return m17_addr_decode(raw, out, RADIO_M17_CALL_LEN) ? out : "";
+	return ui_m17_destination(dst, out);
 }
 
 #if CONFIG_M17_CONTACTS
