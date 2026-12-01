@@ -285,6 +285,7 @@ static uint32_t encode_flags(void)
 #if HAL_VOCODER_LEND_BYTES != STATE_BYTES
 #error "platform.mk's HAL_VOCODER_LEND_BYTES must be STATE_BYTES"
 #endif
+_Static_assert(STATE_BYTES >= HAL_VOCODER_LEND_MIN, "the block lent is smaller than the HAL says");
 static void *lend(size_t *len)
 {
 	held = HELD_NONE;

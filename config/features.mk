@@ -326,20 +326,21 @@ CONFIG_P25 ?= $(CONFIG_DMR)
 # DMR, through the DMR voice path; nothing of the vocoder is in it. Needs DMR
 CONFIG_NXDN ?= $(CONFIG_DMR)
 CONFIG_NXDN_SCRAMBLER ?= $(CONFIG_NXDN)
-# YSF (C4FM) DN voice (core/ysf, docs/spec/ysf.md): frames, the call layer and its engine on the air
-# interface, and the YSF channel mode. Voice frames go to and from the vocoder the board already hosts for DMR, through
-# the DMR voice path, as NXDN's do. Needs DMR
+# YSF (C4FM) voice, DN and VW (core/ysf, docs/spec/ysf.md): frames, the call layer and its engine on the air
+# interface, and the YSF channel mode. DN's voice goes to and from the vocoder the board already hosts for DMR, through
+# the DMR voice path, as NXDN's does; VW's through the full-rate codec (core/mbe, core/imbe), P25's too and on with
+# either. Needs DMR
 CONFIG_YSF ?= $(CONFIG_DMR)
 # The 2400 bit/s MBE voice codec (core/mbe/mbe2400*, docs/spec/mbe-2400.md), compatible with D-STAR's voice frames:
 # the encoder, the decoder and the frame's FEC on the MBE core. No mode uses the codec yet; the first one turns this on
 CONFIG_MBE2400 ?= n
 # Derived, never set by hand (a command line or a board's config.mk that sets one stops the build): AIR the air
-# interface, on with any air-framed mode (P25, NXDN, YSF); IMBE the full-rate voice decoder, with P25; MBE the MBE
-# core, with IMBE or MBE2400
+# interface, on with any air-framed mode (P25, NXDN, YSF); IMBE the full-rate voice codec and its voice path,
+# with P25 or YSF (VW); MBE the MBE core, with IMBE or MBE2400
 $(foreach f,AIR IMBE MBE,$(if $(filter-out undefined,$(origin CONFIG_$(f))),$(error CONFIG_$(f) is derived from CONFIG_P25, \
 	CONFIG_NXDN, CONFIG_YSF and CONFIG_MBE2400 ($(origin CONFIG_$(f))): set those instead)))
 CONFIG_AIR := $(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN) $(CONFIG_YSF)),y,n)
-CONFIG_IMBE := $(CONFIG_P25)
+CONFIG_IMBE := $(if $(filter y,$(CONFIG_P25) $(CONFIG_YSF)),y,n)
 CONFIG_MBE := $(if $(filter y,$(CONFIG_IMBE) $(CONFIG_MBE2400)),y,n)
 # diagnostics: debug link commands that open an air interface session and move raw symbols, for bench tests (needs an
 # air-framed mode such as P25, NXDN or YSF, and DEBUGLINK; docs/spec/debuglink.md)

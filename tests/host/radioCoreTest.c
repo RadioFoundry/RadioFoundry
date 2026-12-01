@@ -7047,7 +7047,7 @@ static bool scan_holds_on(uint16_t number, uint32_t ms, uint16_t *visits)
 #if CONFIG_P25
 // ---- P25 conventional in the radio core (docs/spec/p25.md 7): the far radio is a P25 engine on the other fake
 // provider; it transmits calls the radio under test hears, and hears what the radio sends ----
-#include "p25/p25Voice.h"
+#include "imbe/imbeVoice.h"
 
 static p25_engine_t far_eng;
 static bool far_running, far_tx;
@@ -7126,7 +7126,7 @@ static void setup_codeplug_p25(void)
 	setup_codeplug();
 	add(3, "P25 simp", 446100000, RADIO_MODE_P25, false, 2);	// zone Local, position 2
 	radio_p25_reset_stats();
-	p25VoiceResetStats();
+	imbeVoiceResetStats();
 	air_nofit = false;
 	lend_refuse = false;
 	memset(fair, 0, sizeof(fair));
@@ -7144,7 +7144,7 @@ static void test_p25_rx(void)
 {
 	static char buf[4096];
 	radio_p25_stats_t st;
-	p25_voice_stats_t vs;
+	imbe_voice_stats_t vs;
 	const radio_p25_view_t *v = &sm.view.p25;
 
 	setup_codeplug_p25();
@@ -7186,7 +7186,7 @@ static void test_p25_rx(void)
 	CHECK(v->flags == RADIO_P25_ON && v->src == 1001 && v->dst == 77);	// the last call heard stays
 	CHECK(sm.view.last_rx_ms != 0);
 	radio_p25_stats(&st);
-	p25VoiceGetStats(&vs);
+	imbeVoiceGetStats(&vs);
 	CHECK(st.rx_calls == 1 && st.voice >= 9 && st.voice_bad == 0 && st.rx_chunks > 0);
 	CHECK(vs.rx_in == st.voice && vs.rx_frames > 0 && vs.rx_calls == 1);
 
@@ -7249,7 +7249,7 @@ static void test_p25_rx(void)
 	// The counter reset clears the engine's and the voice path's counters
 	debuglink_p25_reset();
 	radio_p25_stats(&st);
-	p25VoiceGetStats(&vs);
+	imbeVoiceGetStats(&vs);
 	CHECK(st.rx_calls == 0 && st.begins == 0 && vs.rx_in == 0);
 	p25_defaults();
 	far_stop();
@@ -8179,7 +8179,7 @@ static void test_p25_trunk(void)
 	static char buf[2048];
 	const radio_p25_view_t *v = &sm.view.p25;
 	radio_p25_stats_t st;
-	p25_voice_stats_t vs;
+	imbe_voice_stats_t vs;
 
 	setup_codeplug_p25();
 	// The record as the codeplug reads it: the safe stand-in (DMR, receive only) on the primary control channel
@@ -8239,7 +8239,7 @@ static void test_p25_trunk(void)
 
 	// A grant for our talk group: the receiver goes to the voice channel, the call plays, then back
 	radio_p25_reset_stats();
-	p25VoiceResetStats();
+	imbeVoiceResetStats();
 	far_begin(TS_NAC, 1001, false, 201);
 	site.grant_tg = 201;
 	site.grant_ch = 0x100A;
@@ -8253,7 +8253,7 @@ static void test_p25_trunk(void)
 	site.grant_tg = 0;
 	run(600);
 	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
-	p25VoiceGetStats(&vs);
+	imbeVoiceGetStats(&vs);
 	radio_p25_stats(&st);
 	CHECK(vs.rx_calls == 1 && vs.rx_in > 0 && st.trunk_retunes >= 2 && st.trunk_untuned == 0 && st.tx_calls == 0);
 	p25t_view_text(buf, sizeof buf);

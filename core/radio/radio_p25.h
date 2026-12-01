@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // P25 conventional on a channel, the radio core's side (docs/spec/p25.md 7): the engine (core/p25/p25_engine.h) and
-// the voice path (core/p25/p25Voice.h) on the memory they run in, the channel's P25 parameters, and a compact view
+// the voice path (core/imbe/imbeVoice.h) on the memory they run in, the channel's P25 parameters, and a compact view
 // for the radio view. radio_sm.c decides when P25 runs and keys the transmitter; nothing here keys it.
 //
 // The parameters come from radio_p25_params alone: a stored P25 channel's own (core/p25/p25_codeplug.h), else the RAM
@@ -14,7 +14,6 @@
 #include <stdint.h>
 #include "config.h"
 #include "codeplug/codeplug.h"
-#include "hal_audio.h"
 
 // The P25 settings (RAM only, reset at start-up). On a stored P25 channel only unit_id counts (a session override)
 #define RADIO_P25_TA_AUTO	0	// talkaround: on a simplex channel (TX = RX), else off (a repeater)
@@ -124,7 +123,7 @@ bool radio_p25_trunk_burst_start(void);
 void radio_p25_trunk_burst_drop(void);
 #endif
 
-void radio_p25_init(const hal_audio_t *audio);	// the PCM stream the voice plays on
+void radio_p25_init(void);
 // The board's air interface can receive P25 (any task): what the UI offers P25 on
 bool radio_p25_fits(void);
 // A channel read from the codeplug, as the radio runs it: a live P25 conventional channel (kind 2), and with

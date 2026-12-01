@@ -42,9 +42,9 @@
 #endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"	// P25 conventional (docs/spec/p25.md 7)
-#if CONFIG_IMBE
-#include "p25/p25Voice.h"
 #endif
+#if CONFIG_IMBE
+#include "imbe/imbeVoice.h"	// full-rate voice (P25, YSF's VW)
 #endif
 #if CONFIG_NET_USRP || CONFIG_APRS_RX
 #include "usbaudio/audio_mux.h"	// the PCM stream shared with a host audio session and APRS
@@ -232,15 +232,15 @@ static void activity(radio_sm_t *sm, uint32_t now_ms)
 #endif
 }
 
-// Whether a voice stream (DMR or P25) owns the PCM audio: beeps are mixed into it
+// Whether a voice stream (DMR or full rate) owns the PCM audio: beeps are mixed into it
 static inline bool voice_streaming(void)
 {
 	bool on = false;
 #if CONFIG_DMR
 	on = ambeVoiceStreaming();
 #endif
-#if CONFIG_P25 && CONFIG_IMBE
-	on = on || p25VoiceStreaming();
+#if CONFIG_IMBE
+	on = on || imbeVoiceStreaming();
 #endif
 	return on;
 }
@@ -8754,10 +8754,13 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	radio_ysf_init();
 #endif
 #if CONFIG_P25
-	radio_p25_init(pcm_audio());
-#if CONFIG_IMBE && CONFIG_BEEP
-	p25VoiceSetMixer(beep_mix);
-	p25VoiceSetMicGate(beep_mic_echo);
+	radio_p25_init();
+#endif
+#if CONFIG_IMBE
+	imbeVoiceInit(pcm_audio());
+#if CONFIG_BEEP
+	imbeVoiceSetMixer(beep_mix);
+	imbeVoiceSetMicGate(beep_mic_echo);
 #endif
 #endif
 

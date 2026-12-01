@@ -340,7 +340,7 @@
 #endif
 // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
 // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
-// board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+// board's provider behind board.air), IMBE the full-rate voice codec, MBE the MBE core it sits on (core/mbe).
 // AIR_RAW: bench access to raw symbols over the debug link
 #ifndef CONFIG_P25
 #define CONFIG_P25			0
@@ -352,7 +352,7 @@
 #ifndef CONFIG_NXDN_SCRAMBLER
 #define CONFIG_NXDN_SCRAMBLER		0
 #endif
-// YSF (C4FM) DN voice (core/ysf, docs/spec/ysf.md)
+// YSF (C4FM) voice, DN and VW (core/ysf, docs/spec/ysf.md)
 #ifndef CONFIG_YSF
 #define CONFIG_YSF			0
 #endif
@@ -372,7 +372,7 @@
 #define CONFIG_AIR_RX_ADAPT		0
 #endif
 #ifndef CONFIG_IMBE
-#define CONFIG_IMBE			CONFIG_P25
+#define CONFIG_IMBE			(CONFIG_P25 || CONFIG_YSF)
 #endif
 // The 2400 bit/s MBE voice codec (core/mbe/mbe2400.h), compatible with D-STAR's voice frames; MBE is on with it too
 #ifndef CONFIG_MBE2400
