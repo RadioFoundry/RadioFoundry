@@ -5,8 +5,9 @@
 // PTB12 reads high while the power key is pressed; the latch (PTB13) keeps the radio on. The radio is switched on with
 // the volume knob, so PTB12 is most likely the knob's switch contact; it is handled as a key all the same: once seen
 // low, a high reading switches the radio off. A knob that holds the line high while on never does that. ADC channel 1
-// is the knob's position and channel 2 the battery (2S Li-ion): V = (raw + 5.7818) / 7.8551 / 10. A battery reading
-// below 50 means the supply is going: the radio switches off. The LEDs are on SoC B (gd88_rx2_led).
+// is the knob's position and channel 2 the battery (2S Li-ion): V = (raw + 5.7818) / 7.36 / 10. The slope is set so
+// that a full pack reads 8.3-8.4 V (7.8551 read three radios 6 % low: 75-82 % when full). A battery reading below 50
+// means the supply is going: the radio switches off. The LEDs are on SoC B (gd88_rx2_led).
 #include "gd88.h"
 #include "pins.h"
 #include "platform.h"
@@ -52,7 +53,7 @@ void gd88_power_watch(gd88_power_watch_t *w)
 
 static uint32_t raw_to_mv(uint16_t raw)
 {
-	return ((uint32_t)raw * 10000u + 57818u) * 100u / 78551u;	// (raw + 5.7818) / 7.8551 x 100
+	return ((uint32_t)raw * 10000u + 57818u) * 10u / 7360u;	// (raw + 5.7818) / 7.36 x 100
 }
 
 static uint32_t read_mv(void)
