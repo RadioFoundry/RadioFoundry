@@ -1539,7 +1539,10 @@ bool codeplug_set_dmr_id(uint32_t id)
 // as an empty slot, the way every numeric reader sees it
 static bool contact_decode(const uint8_t *r, contact_t *out, bool kinds)
 {
-	if (r[0] == 0xFF || (r[0x14] > CONTACT_ALL_CALL && !(kinds && (r[0x14] & CONTACT_OF_KIND)))) {
+	// The kind is bits 0-6, 1 to 0x7E (codeplug.h): 0x80 and 0xFF are no kind, so an empty slot like any other type
+	// above the numeric ones
+	bool kind = (r[0x14] & CONTACT_OF_KIND) && (r[0x14] & 0x7Fu) != 0 && (r[0x14] & 0x7Fu) != 0x7Fu;
+	if (r[0] == 0xFF || (r[0x14] > CONTACT_ALL_CALL && !(kinds && kind))) {
 		return false;
 	}
 	memset(out, 0, sizeof(*out));

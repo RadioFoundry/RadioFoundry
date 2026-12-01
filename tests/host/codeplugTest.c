@@ -1175,6 +1175,14 @@ static void test_kind_contacts(void)
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
 	ks = (kind_scan_t){ 0 };
 	CHECK(codeplug_contacts_each(kind_fn, &ks) && ks.kinds == 3 && ks.free_slot == 5);
+	// The kind is 1 to 0x7E: a named record with the bare kind bit (0x80) or all bits (0xFF) is no kind contact, so an
+	// empty slot that can be reused
+	put_kind_contact(7, "Kind zero", 0x80, paddy);
+	put_kind_contact(8, "Kind 7F", 0xFF, paddy);
+	CHECK(codeplug_init() == CODEPLUG_OPENFW);
+	ks = (kind_scan_t){ 0 };
+	CHECK(codeplug_contacts_each(kind_fn, &ks) && ks.kinds == 3 && ks.empties == CODEPLUG_CONTACTS_MAX - 4);
+	CHECK(!codeplug_kind_contact(7, 0, &c) && !codeplug_kind_contact(8, 0x7F, &c));
 }
 
 int main(void)
