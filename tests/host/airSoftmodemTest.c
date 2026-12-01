@@ -960,6 +960,21 @@ static void testAdapt(void)
 	run_adapt(&tone, true, &ns1);
 	air_softmodem_adapt_get(&v);
 	CHECK(v.tone_dhz == 1000 && v.tone_picks == 1, "the harmonic's half: %u after %u picks", v.tone_dhz, v.tone_picks);
+	// The same with the tone at a tenth of its harmonic's power, where it's still the tone
+	sample_tap(8000, 17, 3600, 2000, 300, 150);
+	add_tone(100.0, 0.13 * 1800);
+	add_tone(200.0, 0.4 * 1800);
+	run_adapt(&tone, true, &ns1);
+	air_softmodem_adapt_get(&v);
+	CHECK(v.tone_dhz == 1000, "a weak half of a harmonic: %u", v.tone_dhz);
+	// A strong high tone is part of a sync's distance from its line: the profile that asks for the notch still takes
+	// the syncs that come before the tone is picked
+	sample_tap(8000, 17, 3600, 2000, 300, 150);
+	add_tone(250.3, 0.75 * 1800);
+	run_adapt(&plain, true, &ns0);
+	run_adapt(&tone, true, &ns1);
+	printf("  250.3 Hz tone, 0.75 of a level: %u syncs without the notch, %u with it\n", ns0, ns1);
+	CHECK(ns1 >= 22 && ns1 > ns0, "syncs under a tone: %u, %u without the notch", ns1, ns0);
 	// No DCS under the signal: one word in 1000 off noise is a codeword, and none of them is reported
 	{
 		air_profile_t dcs = c4fm_like(AIR_RX_DCS);
