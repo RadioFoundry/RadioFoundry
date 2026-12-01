@@ -1566,6 +1566,22 @@ static void chip_status(uint8_t i, qa4818_t *qa, qa4818_status_t *s)
 	qa4818_status(qa, s);
 }
 
+// DMR's carrier on slot i. A WX4818N's RSSI has its own scale (an empty channel reads far over every QA4818N gain
+// code), so there the noise decides: about 0x6E with nothing on the channel, under 0x0A with a signal (raw, measured on
+// a WX4818N radio); WX_DMR_NOISE is raw 0x3C in the QA4818N's range above
+#define WX_DMR_NOISE		(0x3Cu * 0x2Bu / 0x50u)
+static bool dmr_carrier(uint8_t i, const qa4818_status_t *s, uint8_t threshold)
+{
+#if D578UV_RF_WX
+	if (IS_WX(i)) {
+		return s->noise < WX_DMR_NOISE;
+	}
+#else
+	(void)i;
+#endif
+	return s->rssi >= threshold;
+}
+
 // A slot's chip off
 static void chip_off(uint8_t i, qa4818_t *qa)
 {
@@ -1823,7 +1839,7 @@ static void b_status(rx2_status_t *st)
 			}
 			n.rssi_dbm = qa4818_rssi_dbm(s.rssi);
 			n.noise = noise;
-			n.active = b_dmr ? s.rssi >= b_dmr_threshold : b_open;
+			n.active = b_dmr ? dmr_carrier(1, &s, b_dmr_threshold) : b_open;
 			n.sense = b_dmr;
 			n.heard = b_heard();
 		}
@@ -2800,7 +2816,8 @@ static void status(radio_status_t *st)
 	a_carrier(s.signal, s.rssi);
 	st->rssi_dbm = qa4818_rssi_dbm(s.rssi);
 	st->noise = qa4818_noise(s.noise);
-	st->carrier = mode == RADIO_MODE_DMR ? s.rssi >= dmr_threshold : s.signal && s.rssi >= rx_threshold;
+	st->carrier = mode == RADIO_MODE_DMR ? dmr_carrier(src_b ? 1 : 0, &s, dmr_threshold) :
+		s.signal && s.rssi >= rx_threshold;
 	dmr_heard = false;
 #if CONFIG_DMR
 	if (mode == RADIO_MODE_DMR) {
