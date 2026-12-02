@@ -31,28 +31,35 @@ def definition(lines, head):
         start -= 1
     if head.startswith("function"):
         end = lines.index("}", end)
+    else:
+        while not lines[end].endswith(";"):
+            end += 1
     return lines[start:end + 1]
 
 
 def main():
-    src = SRC.read_text().split("\n")
+    args = sys.argv[1:]
+    if args not in ([], ["--check"]):
+        sys.exit(__doc__)
+    src = SRC.read_text(encoding="utf-8").split("\n")
     block = []
     for head in NAMES:
         block += definition(src, head) + [""]
-    demo = DEMO.read_text().split("\n")
+    demo = DEMO.read_text(encoding="utf-8").split("\n")
     try:
-        b, e = demo.index(BEGIN), demo.index(END)
+        b = demo.index(BEGIN)
+        e = demo.index(END, b)
     except ValueError:
-        sys.exit(f"{DEMO.relative_to(ROOT)}: the marker lines are missing:\n{BEGIN}\n{END}")
+        sys.exit(f"{DEMO.relative_to(ROOT)}: the marker lines are missing or out of order:\n{BEGIN}\n{END}")
     new = demo[:b + 1] + block[:-1] + demo[e:]
     if new == demo:
         return 0
-    if "--check" in sys.argv[1:]:
+    if args:
         sys.stdout.writelines(difflib.unified_diff([l + "\n" for l in demo], [l + "\n" for l in new],
             str(DEMO.relative_to(ROOT)), "after make ws-demo"))
         print(f"{DEMO.relative_to(ROOT)}: its decoders differ from the radio's page; run make ws-demo")
         return 1
-    DEMO.write_text("\n".join(new))
+    DEMO.write_text("\n".join(new), encoding="utf-8")
     print(f"{DEMO.relative_to(ROOT)}: decoders updated from {SRC.relative_to(ROOT)}")
     return 0
 

@@ -441,7 +441,7 @@ function keys() {
 		if (bit === hi.ptt) continue;
 		const b = Object.assign(document.createElement('button'), {textContent: 'key ' + bit, disabled: !hi.control});
 		b.dataset.ctl = '';
-		b.onpointerdown = () => { b.setPointerCapture?.(0); send('d' + bit); };
+		b.onpointerdown = ev => { b.setPointerCapture?.(ev.pointerId); send('d' + bit); };
 		b.onpointerup = b.onpointercancel = () => send('u' + bit);
 		k.append(b);
 	}
@@ -463,6 +463,7 @@ $('ptt').onpointerup = $('ptt').onpointerleave = $('ptt').onpointercancel = () =
 // A new connection may be another radio: nothing of the last one stays on the page. The log and the toggles stay
 function clearRadio() {
 	about = {}; nstat = 0; img = null;
+	cancelAnimationFrame(raf); raf = 0;	// a draw still queued would find no img
 	['status', 'fix', 'info', 'keys'].forEach(id => $(id).replaceChildren());
 	['where', 'err', 'gpsst', 'map', 'audnote'].forEach(id => $(id).textContent = '');
 	$('nstat').textContent = '0 status frames';

@@ -16,13 +16,18 @@ const root = fileURLToPath(new URL("../..", import.meta.url));
 const radio = readFileSync(root + "core/net/webctl_assets/index.html", "utf8");
 const demo = readFileSync(root + "tools/ws_rig_control.html", "utf8");
 
-// A top-level definition's source: the line that starts with head, to the closing brace at the start of a line
+// A top-level definition's source: the line that starts with head, to the closing brace at the start of a line (a
+// const: to the line ending in ;, as tools/sync_ws_demo.py copies it)
 function def(src, head) {
 	const i = src.indexOf("\n" + head);
 	assert.ok(i >= 0, "no " + head);
-	const end = head.startsWith("const ") ? src.indexOf("\n", i + 1) : src.indexOf("\n}\n", i) + 2;
+	const end = head.startsWith("const ") ? src.indexOf(";\n", i + 1) + 1 : src.indexOf("\n}\n", i) + 2;
 	return src.slice(i + 1, end + 1);
 }
+
+// The page state the decoders read: stubbed below, and each one the demo must declare itself (an undeclared scr would
+// be the Screen toggle, by its element id)
+const STATE = ["hi", "img", "raf", "cv", "scr", "au", "gn", "next"];
 
 // The page's rgb, frame and play, run with the page state they read stubbed
 function decoders(src) {
@@ -61,6 +66,10 @@ test("the demo's decoders are the radio page's (make ws-demo updates them)", () 
 	execFileSync("python3", ["-I", root + "tools/sync_ws_demo.py", "--check"], { stdio: "inherit" });
 });
 
+test("the demo declares the page state its copy reads", () => {
+	for (const n of STATE) assert.match(demo, new RegExp(`\\n(let|const) ${n}\\b`), n);
+});
+
 test("both pages draw the same pixels", () => {
 	const a = decoders(radio), b = decoders(demo);
 	for (const [name, W, bpp, d] of SAMPLES) assert.deepEqual(draw(b, W, bpp, d), draw(a, W, bpp, d), name);
@@ -95,7 +104,9 @@ test("both pages play the same samples at the same times", () => {
 
 test("the demo's hello keymap becomes key buttons, PTT left out", () => {
 	const made = [], sent = [];
-	const el = () => ({ dataset: {}, children: [], append(c) { this.children.push(c); }, replaceChildren() { this.children = []; } });
+	const captured = [];
+	const el = () => ({ dataset: {}, children: [], append(c) { this.children.push(c); },
+		replaceChildren() { this.children = []; }, setPointerCapture(id) { captured.push(id); } });
 	const keys = el();
 	const ctx = vm.createContext({
 		$: (id) => (id === "keys" ? keys : null),
@@ -106,9 +117,11 @@ test("the demo's hello keymap becomes key buttons, PTT left out", () => {
 	vm.runInContext(def(demo, "function keys(") + "keys();", ctx);
 	assert.deepEqual(keys.children.map((b) => b.textContent), ["key 0", "key 1", "key 7"]);
 	assert.ok(keys.children.every((b) => !b.disabled));
-	keys.children[2].onpointerdown();
-	keys.children[2].onpointerup();
+	keys.children[2].onpointerdown({ pointerId: 1 });
+	keys.children[2].onpointerup({ pointerId: 1 });
 	assert.deepEqual(sent, ["d7", "u7"]);
+	// It captures the pointer that pressed it (a mouse is 1 in some browsers): any other id throws before the press goes
+	assert.deepEqual(captured, [1]);
 	// View only (the radio gives control to the computer it is plugged into): the buttons show but are off
 	ctx.hi = { keys: [3], ptt: -1, control: 0 };
 	vm.runInContext("keys();", ctx);
