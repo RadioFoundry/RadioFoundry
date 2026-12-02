@@ -22,6 +22,8 @@
 #include "input/input.h"
 #include "net/webctl.h"
 #include "aprs/aprs.h"
+#include "aprs/aprs_host.h"
+#include "aprs/kiss.h"
 #include "net/aprsis.h"
 #include "position/position.h"
 #include "net/http_assets.h"
@@ -43,12 +45,52 @@ void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t t)
 	got_frames++;
 }
 
-size_t aprs_host_output(uint8_t *out, size_t max)
+// The shared decoder's TCP side, as aprs_host.c (one source here)
+static kiss_dec_t fake_kiss;
+
+size_t aprs_host_kiss_bytes(aprs_kiss_src_t src, const uint8_t *buf, size_t len, uint32_t t)
 {
-	size_t n = ring_n < max ? ring_n : max;
-	memcpy(out, ring, n);
-	memmove(ring, ring + n, ring_n - n);
-	ring_n -= n;
+	(void)src;
+	size_t frames = 0;
+	for (size_t i = 0; i < len; i++) {
+		size_t m = kiss_dec_byte(&fake_kiss, buf[i]);
+		if (m != 0) {
+			aprs_host_kiss_frame(fake_kiss.buf, m, t);
+			frames++;
+		}
+	}
+	return frames;
+}
+
+static int kiss_ends;
+
+void aprs_host_kiss_end(aprs_kiss_src_t src)
+{
+	CHECK(src == APRS_KISS_TCP);
+	kiss_ends++;
+	kiss_dec_init(&fake_kiss);
+}
+
+uint32_t aprs_host_kiss_contended(void)
+{
+	return 0;
+}
+
+// The engine's output a frame at a time; the tests queue it KISS-encoded, as the serial port sees it
+static kiss_dec_t fake_out;
+
+size_t aprs_host_frame_take(uint8_t *out, size_t max)
+{
+	size_t used = 0, n = 0;
+	while (n == 0 && used < ring_n) {
+		n = kiss_dec_byte(&fake_out, ring[used++]);
+	}
+	memmove(ring, ring + used, ring_n - used);
+	ring_n -= used;
+	if (n > max) {
+		return 0;
+	}
+	memcpy(out, fake_out.buf, n);
 	return n;
 }
 
@@ -133,9 +175,11 @@ static void test_kiss(void)
 	kiss_on = true;
 	ring_n = 0;
 
-	// The client closes: the port is free, the host link has the output again
+	// The client closes: the port is free, the host link has the output again, and a half frame of the client's no
+	// longer holds the shared decoder
+	int ends = kiss_ends;
 	peer_close(&b);
-	CHECK(b.fin && !net_tnc_taken());
+	CHECK(b.fin && !net_tnc_taken() && kiss_ends > ends);
 	run_for(3000);
 }
 
