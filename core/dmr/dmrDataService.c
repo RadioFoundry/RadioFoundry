@@ -3021,10 +3021,14 @@ int sms_inbox_total(bool unread_only)
 
 int sms_inbox_count(void)
 {
+#if CONFIG_NXDN_TEXT
 	lock();
 	int count = dmrDataServiceMessageCount();
 	unlock();
 	return count;
+#else
+	return inboxUsed;
+#endif
 }
 
 int sms_inbox_unread(void)
@@ -3035,7 +3039,11 @@ int sms_inbox_unread(void)
 	for (int i = 0; i < inboxUsed; i++)
 	{
 		const dmrDataMessage_t *m = inbox_at(i);
+#if CONFIG_NXDN_TEXT
 		n += m->format != SMS_INBOX_NXDN_FORMAT && m->unread;
+#else
+		n += m->unread;
+#endif
 	}
 	unlock();
 	return n;

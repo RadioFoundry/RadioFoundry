@@ -98,14 +98,12 @@ static void nxdn_poll(void)
 }
 #endif
 
+#if CONFIG_NXDN_TEXT
 uint16_t ui_svc_msg_handle(uint16_t row)
 {
-#if CONFIG_NXDN_TEXT
 	return sms_inbox_handle(row);
-#else
-	return row;
-#endif
 }
+#endif
 
 uint16_t ui_svc_msg_count(void)
 {
@@ -133,7 +131,9 @@ bool ui_svc_msg_get(uint16_t i, ui_msg_t *out)
 	out->src = inbox_message.src;
 	out->group = inbox_message.group;
 	out->unread = inbox_message.unread;
+#if CONFIG_NXDN_TEXT
 	out->nxdn = inbox_message.format == SMS_INBOX_NXDN_FORMAT;
+#endif
 	out->age_ms = hal_millis() - inbox_message.receivedAt;
 	contact_name(inbox_message.src, false, out->name, sizeof out->name);
 	strncpy(out->text, inbox_message.text, UI_MSG_TEXT_MAX);

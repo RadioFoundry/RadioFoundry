@@ -2553,7 +2553,11 @@ static void add_message(uint32_t src, const char *text, bool nxdn)
 	n_inbox++;
 	memset(&inbox[0], 0, sizeof inbox[0]);
 	inbox[0].m.src = src;
+#if CONFIG_NXDN_TEXT
 	inbox[0].m.nxdn = nxdn;
+#else
+	(void)nxdn;
+#endif
 	inbox[0].m.unread = true;
 	inbox[0].at = now_ms;
 	strcpy(inbox[0].m.name, contact_name(src, false));

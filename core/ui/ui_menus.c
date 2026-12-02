@@ -277,8 +277,7 @@ static void act_item(uint16_t i, ui_item_t *it)
 	}
 }
 
-// The channel can send DMR data now (packet: text, else signaling); otherwise the reason is shown, as PTT shows it, and
-// nothing is sent: never a "No answer" for a send that didn't go. buf: the caller's toast buffer (static)
+#if CONFIG_NXDN_TEXT
 static bool nxdn_sms_target_valid(const ui_target_t *target)
 {
 	if (target->id && target->id <= (target->group ? UINT16_MAX : RADIO_NXDN_UNIT_MAX))
@@ -299,6 +298,9 @@ static bool nxdn_sms_reply_valid(const ui_target_t *target, bool nxdn)
 	return false;
 }
 
+#endif
+// The channel can send DMR data now (packet: text, else signaling); otherwise the reason is shown, as PTT shows it, and
+// nothing is sent: never a "No answer" for a send that didn't go. buf: the caller's toast buffer (static)
 static bool data_ready(bool packet, char *buf, size_t len)
 {
 	const radio_view_t *v = ui_view();
@@ -335,12 +337,16 @@ static void act_select(uint16_t i, bool hold)
 		ui_talk(&ui_target, true);
 		break;
 	case A_MESSAGE:
-		if (CONFIG_NXDN_TEXT && ui_view()->ch.mode == RADIO_MODE_NXDN) {
+#if CONFIG_NXDN_TEXT
+		if (ui_view()->ch.mode == RADIO_MODE_NXDN) {
 			if (ui_target.group && ui_target.id == 0xFFFFFFu)
 				ui_target.id = UINT16_MAX;	// codeplug AllCall uses the DMR ID width
 			if (nxdn_sms_target_valid(&ui_target))
 				ui_push(SCR_COMPOSE, 2);
-		} else if (!(feats() & UI_FEAT_SMS))
+			break;
+		}
+#endif
+		if (!(feats() & UI_FEAT_SMS))
 			ui_toast(TR(WHY_MESSAGES_NOT_IN_BUILD, "Messages: not in this build"));
 		else if (data_ready(true, msg, sizeof msg))
 			ui_push(SCR_COMPOSE, 0);
@@ -446,7 +452,18 @@ static void ui_text_open_to(char *target, uint8_t max);
 #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_NXDN_TEXT
 static void ui_text_open_message(bool aprs);
 #endif
+#if CONFIG_NXDN_TEXT
 static bool nxdn_composing;
+#endif
+
+static bool compose_nxdn(void)
+{
+#if CONFIG_NXDN_TEXT
+	return nxdn_composing;
+#else
+	return false;
+#endif
+}
 static bool compose_aprs(void) { return aprs_composing; }
 
 void ui_aprs_compose(const char *call)
@@ -504,16 +521,23 @@ static void send_text(const char *text, bool aprs, bool nxdn, int reply_index)
 	} else {
 		ui_sb_target(name, sizeof name, &ui_target);
 	}
+#if CONFIG_NXDN_TEXT
 	bool nxdn_channel = ui_view()->ch.mode == RADIO_MODE_NXDN;
-	if (CONFIG_NXDN_TEXT && !aprs && nxdn_channel &&
+	if (!aprs && nxdn_channel &&
 	    (reply_index >= 0 ? !nxdn_sms_reply_valid(&ui_target, nxdn) :
 	     nxdn && !nxdn_sms_target_valid(&ui_target)))
 		return;
 	if (!aprs && (nxdn ? !nxdn_channel : !data_ready(true, msg, sizeof msg)))
+#else
+	(void)nxdn;
+	if (!aprs && !data_ready(true, msg, sizeof msg))
+#endif
 		return;	// the channel changed since the message was opened
 	bool sent = aprs ? ui_svc_aprs_send_message(aprs_to, text, aprs_message_flags) :
 		reply_index >= 0 ? ui_svc_msg_reply((uint16_t)reply_index, text) :
+#if CONFIG_NXDN_TEXT
 		nxdn ? ui_svc_nxdn_send(ui_target.id, ui_target.group, text) :
+#endif
 		ui_svc_msg_send(ui_target.id, ui_target.group, text);
 	if (!sent) {
 		ui_toast(TR(MSG_TOAST_SEND_FAILED, "Couldn't send: try again"));
@@ -541,7 +565,7 @@ static void compose_select(uint16_t i, bool hold)
 	}
 	if (i < CANNED_N) {
 		bool aprs = compose_aprs();
-		send_text(tr(canned[i]), aprs, nxdn_composing, -1);
+		send_text(tr(canned[i]), aprs, compose_nxdn(), -1);
 	}
 	else if (i == CANNED_N) {
 #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_NXDN_TEXT
@@ -565,7 +589,9 @@ static const char *compose_title(void)
 static void compose_enter(void)
 {
 	aprs_composing = ui_frame()->arg == 1u;
+#if CONFIG_NXDN_TEXT
 	nxdn_composing = ui_frame()->arg == 2u;
+#endif
 	str_copy(aprs_to, sizeof aprs_to, compose_aprs() ? aprs_compose_to : "");
 	aprs_compose_to[0] = 0;
 	aprs_message_flags = APRS_MSG_ACK;
@@ -804,11 +830,15 @@ static bool aprs_new_available(void)
 
 static uint16_t msgs_count(void)
 {
+	uint16_t n = ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
+#if CONFIG_NXDN_TEXT
 	uint16_t dst;
 	bool group;
 
-	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u) +
-		(ui_view()->ch.mode == RADIO_MODE_NXDN && ui_svc_nxdn_target(&dst, &group) ? 1u : 0u);
+	if (ui_view()->ch.mode == RADIO_MODE_NXDN && ui_svc_nxdn_target(&dst, &group))
+		n++;
+#endif
+	return n;
 }
 
 // Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
@@ -837,17 +867,21 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
 		*aprs = take_aprs;
 		*index = take_aprs ? a++ : d++;
 	}
+#if CONFIG_NXDN_TEXT
 	if (!*aprs)
 		*index = ui_svc_msg_handle(*index);
+#endif
 	return true;
 }
 
 static void msgs_item(uint16_t i, ui_item_t *it)
 {
+#if CONFIG_NXDN_TEXT
 	if (i == ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u)) {
 		str_copy(it->label, sizeof it->label, TR(MSG_ROW_WRITE, "Write..."));
 		return;
 	}
+#endif
 	uint16_t dmr_count = ui_svc_msg_count();
 	uint16_t aprs_count = ui_svc_aprs_msg_count();
 	if (aprs_new_available() && i == dmr_count + aprs_count) {
@@ -895,6 +929,7 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 static void msgs_select(uint16_t i, bool hold)
 {
 	(void)hold;
+#if CONFIG_NXDN_TEXT
 	uint16_t dst;
 	bool group;
 
@@ -904,7 +939,10 @@ static void msgs_select(uint16_t i, bool hold)
 		ui_target.id = dst;
 		ui_target.group = group;
 		ui_push(SCR_COMPOSE, 2);
-	} else if (aprs_new_available() && i == ui_svc_msg_count() + ui_svc_aprs_msg_count())
+		return;
+	}
+#endif
+	if (aprs_new_available() && i == ui_svc_msg_count() + ui_svc_aprs_msg_count())
 		ui_aprs_compose("");
 	else {
 		bool aprs;
@@ -922,7 +960,9 @@ static bool msg_target_of(uint16_t i, ui_target_t *t)
 		t->id = m.src;
 		strcpy(t->name, m.name);
 		t->saved = m.name[0] != 0;
+#if CONFIG_NXDN_TEXT
 		return m.nxdn;
+#endif
 	}
 	return false;
 }
@@ -932,16 +972,19 @@ static void msg_reply_context(uint16_t index)
 	ui_target_t target;
 	bool nxdn = msg_target_of(index, &target);
 
+#if CONFIG_NXDN_TEXT
 	if (!target.id)
 		return;
-	if (CONFIG_NXDN_TEXT && ui_view()->ch.mode == RADIO_MODE_NXDN) {
+	if (ui_view()->ch.mode == RADIO_MODE_NXDN) {
 		if (nxdn_sms_reply_valid(&target, nxdn)) {
 			ui_target = target;
 			ui_push(SCR_COMPOSE, 2);
 		}
-	} else if (!nxdn) {
-		ui_open_actions(&target);
+		return;
 	}
+#endif
+	if (!nxdn)
+		ui_open_actions(&target);
 }
 
 static void msgs_context(uint16_t i)
@@ -1012,8 +1055,11 @@ static void msg_item(uint16_t i, ui_item_t *it)
 		TRN(MSG_ROW_CALL, "Call"), TRN(MSG_ROW_DELETE, "Delete") };
 	uint8_t a = msg_action(i);
 	str_copy(it->label, sizeof it->label, tr(names[a]));
+	bool nxdn = false;
+#if CONFIG_NXDN_TEXT
 	static ui_msg_t message;
-	bool nxdn = !message_aprs() && ui_svc_msg_get(message_index(), &message) && message.nxdn;
+	nxdn = !message_aprs() && ui_svc_msg_get(message_index(), &message) && message.nxdn;
+#endif
 	if ((a == MV_REPLY_OK || a == MV_REPLY_WAY) && !message_aprs() &&
 	    (nxdn ? ui_view()->ch.mode != RADIO_MODE_NXDN : !(feats() & UI_FEAT_SMS)))
 		it->flags |= UI_ITEM_DIM;
@@ -1041,7 +1087,7 @@ static void msg_select(uint16_t i, bool hold)
 				aprs_message_flags = APRS_MSG_ACK;
 				send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), true, false, -1);
 			}
-		} else if (ui_target.id && (!nxdn || ui_view()->ch.mode == RADIO_MODE_NXDN)) {
+		} else if (!CONFIG_NXDN_TEXT || (ui_target.id && (!nxdn || ui_view()->ch.mode == RADIO_MODE_NXDN))) {
 			send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), false, nxdn, message_index());
 		}
 		break;
@@ -2250,14 +2296,14 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
 static void message_text_kept(void)
 {
 	if (message_buffer[0] != '\0')
-		send_text(message_buffer, compose_aprs(), nxdn_composing, -1);
+		send_text(message_buffer, compose_aprs(), compose_nxdn(), -1);
 }
 
 static void ui_text_open_message(bool aprs)
 {
 	message_buffer[0] = '\0';
 	text_open(message_buffer, aprs ? APRS_MSG_TEXT_MAX :
-		  nxdn_composing ? UI_MSG_NXDN_MAX : UI_MSG_TEXT_MAX, SCR_MESSAGE_TEXT);
+		  compose_nxdn() ? UI_MSG_NXDN_MAX : UI_MSG_TEXT_MAX, SCR_MESSAGE_TEXT);
 	text_done = message_text_kept;
 }
 #endif
