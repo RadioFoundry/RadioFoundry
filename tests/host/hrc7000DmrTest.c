@@ -1347,8 +1347,10 @@ static void test_tx_sync_and_listen(void)
 	CHECK(REG(C7_SEND_DATA_SYNC_H) == 0xD5D7F7 && REG(C7_SEND_DATA_SYNC_L) == 0x7FD757);
 
 	CHECK(REG(C7_LAYER2_CONTROL) == 0xC3);	// aligned with nothing received: our own timing
+	CHECK(!hrc7000_dmr_tx_listening(&eng));	// a board keeps its receiver off between bursts
 	hrc7000_dmr_tx_listen(&eng);
 	CHECK(REG(C7_LAYER2_CONTROL) == 0xCB);	// the receiver follows the other station's slot edges
+	CHECK(hrc7000_dmr_tx_listening(&eng));
 	tick(true);
 	CHECK(REG(C7_LAYER2_TXRX_CTRL) == 0x40);
 	deframe(rti(0, DMR_BURST_VOICE_LC_HEADER, 1, 2, 0, 0));
@@ -1381,8 +1383,9 @@ static void test_tx_sync_and_listen(void)
 	CHECK(REG(C7_LAYER2_CONTROL) == 0xCB);	// own timing: the receiver follows the other station's slot edges
 	hrc7000_dmr_tx_abort(&eng);
 	tick(true);
+	CHECK(!hrc7000_dmr_tx_listening(&eng));	// per transmission
 	hrc7000_dmr_tx_listen(&eng);	// not sending: ignored
-	CHECK(!eng.tx_listen);
+	CHECK(!eng.tx_listen && !hrc7000_dmr_tx_listening(&eng));
 	count_kind(0xFF, NULL);
 }
 

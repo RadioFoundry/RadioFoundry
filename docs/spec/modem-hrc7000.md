@@ -547,6 +547,9 @@ task's (`dmr_rfburst_timing.h`): a sequence's `at` waits count from the RF TX in
 and PA times are `hrc_rfburst_switch_at_us` and `hrc_rfburst_pa_at_us`), and the task holds the TX off until the
 burst's last symbol from the modem's `rf_tx_lead`. So a board whose switch must come late (to keep receiving the inbound burst before ours) sets a lead
 about 0.5 ms longer than that point and waits: the task can wake up to 0.42 ms after the interrupt.
+A TX-off sequence that puts the receiver back on can ask whether the transmission listens between its bursts
+(`hrc_dmr_tx_listening`, the slot engine's `tx_listen`); when it doesn't, the engine ignores what the radio hears
+while it sends, and the board may keep its receive path off to the transmission's end.
 
 A split duplex hotspot's base-station outbound (`hrc7000_bs.c`) is continuous: the task runs the TX-on sequence at its
 first RF TX interrupt and the TX-off sequence at once when it stops, with no hold and no RF RX interrupt ending it.

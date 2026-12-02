@@ -1297,6 +1297,12 @@ void hrc7000_dmr_tx_listen(hrc7000_dmr_t *e)
 	unlock(e);
 }
 
+// One byte the engine sets and clears under its lock: read without it
+bool hrc7000_dmr_tx_listening(const hrc7000_dmr_t *e)
+{
+	return e->tx_listen;
+}
+
 bool hrc7000_dmr_tx_queue(hrc7000_dmr_t *e, const dmr_tx_burst_t *b)
 {
 	lock(e);
