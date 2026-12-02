@@ -122,18 +122,7 @@ bool md9600_cal_row_near(md9600_cal_row_t row, uint32_t hz, int32_t *value)
 		return false;
 	}
 	calblock_row_t r = row_desc(row, hz);
-	// The segment the value is read from: below the first point, its first two; past the last, its last two
-	uint32_t i = hz <= r.first_hz ? 0u : (hz - r.first_hz) / r.step_hz;
-	if (i + 1u >= r.points) {
-		i = r.points - 2u;
-	}
-	for (uint32_t k = i; k < i + 2u; k++) {
-		uint8_t b = calblock_byte(&cal, (uint16_t)(r.offset + k));
-		if (b == 0xFFu || b == 0x00u) {
-			return false;
-		}
-	}
-	return calblock_row_at(&cal, &r, hz, value);
+	return calblock_row_near(&cal, &r, hz, value);
 }
 
 uint16_t md9600_cal_rx_tune(uint32_t hz)
