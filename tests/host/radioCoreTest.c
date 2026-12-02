@@ -7133,6 +7133,14 @@ static bool scan_holds_on(uint16_t number, uint32_t ms, uint16_t *visits)
 // ---- P25 conventional in the radio core (docs/spec/p25.md 7): the far radio is a P25 engine on the other fake
 // provider; it transmits calls the radio under test hears, and hears what the radio sends ----
 #include "p25/p25Voice.h"
+#if !CONFIG_IMBE
+// The build without the voice codec (radioCoreTestP25NoCodec) runs only test_p25_no_codec, but the other P25 tests
+// still link, unoptimized too: no voice stats there
+void p25VoiceGetStats(p25_voice_stats_t *out)
+{
+	memset(out, 0, sizeof *out);
+}
+#endif
 
 static p25_engine_t far_eng;
 static bool far_running, far_tx;
