@@ -198,7 +198,7 @@ export function cableBanner(a = S().adapter) {
 const fill = (el, ...parts) => el.replaceChildren(...parts.filter(Boolean));
 
 // the chips a programming cable has: the boot ROM errors name the cable by it (never "radio USB")
-const USB_SERIAL = new Set(["FTDI", "CH340", "CP210x", "PL2303"]);
+const USB_SERIAL = new Set(["FTDI", "CH340", "CP210x", "PL2303", "AIOC"]);
 
 // A loader for the next way in. The session holds it only once it answered (connectPanel ready()): a stub made for a
 // boot ROM load that failed was taken for a running one, and the backup step then asked it seven times for every
@@ -1395,7 +1395,7 @@ async function bringChannels(c, status, left) {
 		return;
 	}
 	const counts = (x) => t("flash.channels.counts", x);
-	const notes = conv.notes.length ? h("ul", { class: "small" }, conv.notes.map((x) => h("li", {}, t(`editor.qdmr.note.${x.code}`, { n: x.n })))) : null;
+	const notes = conv.notes.length ? h("ul", { class: "small" }, conv.notes.map((x) => h("li", {}, t(`editor.qdmr.note.${x.code}`, { n: x.n })))) : "";
 	// the user decides when the radio's own codeplug would be replaced
 	const ask = (now) => new Promise((done) => {
 		box.append(h("p", {}, t("flash.c7.channels.replace", { have: counts(now), want: counts(conv.counts) })));
