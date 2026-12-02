@@ -264,6 +264,17 @@ static void test_http(void)
 	CHECK(strstr(j, "\"power\":\"High\"") && strstr(j, "\"mode\":\"fm\"") && strstr(j, "\"radio\":\"fake\""));
 	// The services read the host link task's one view copy (hostlink_view.h), refreshed from the radio
 	CHECK(net_radio_view() == &hostlink_view && hostlink_view.ch.rx_hz == 145500000 && hostlink_view.rssi_dbm == -97);
+	// The channel's tones, as the tone picker writes them: "none", CTCSS in Hz, DCS with N / I
+	CHECK(strstr(j, "\"rx_tone\":\"none\"") && strstr(j, "\"tx_tone\":\"none\""));
+	fake_view.ch.rx_tone = (subtone_t){ TONE_DCS_INV, 0754 };
+	fake_view.ch.tx_tone = (subtone_t){ TONE_CTCSS, 1000 };
+	CHECK(http_get(&a, 51016, "GET /status HTTP/1.0\r\n\r\n") > 0);
+	j = body_of(&a);
+	CHECK(strstr(j, "\"rx_tone\":\"D754I\"") && strstr(j, "\"tx_tone\":\"100.0\""));
+	fake_view.ch.tx_tone = (subtone_t){ TONE_DCS, 023 };
+	CHECK(http_get(&a, 51019, "GET /status HTTP/1.0\r\n\r\n") > 0);
+	CHECK(strstr(body_of(&a), "\"tx_tone\":\"D023N\"") != NULL);
+	fake_view.ch.rx_tone = fake_view.ch.tx_tone = (subtone_t){ TONE_NONE, 0 };
 
 	// A view section as JSON: numbers stay numbers, the rest strings
 	CHECK(http_get(&a, 51003, "GET /api/view?section=core HTTP/1.0\r\n\r\n") > 0);
