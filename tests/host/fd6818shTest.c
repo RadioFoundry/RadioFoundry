@@ -227,6 +227,45 @@ static void test_rx_and_modes(void)
 	CHECK(regs[0][0x51] == 0x0000);
 }
 
+// The receive tone gate (gotchas 3.20): the compare line holds a match past the carrier, so a match counts only with
+// the squelch line open, and one held with the squelch closed is cleared by writing the sub-audio set again
+static void test_rx_tone_gate(void)
+{
+	fd6818sh_t c;
+	reset();
+	fd6818sh_attach(&c, &bus, FD6818SH_MAIN);
+	c.rx_inverted = true;
+
+	// No receive tone: always open, nothing written
+	unsigned from = nlog;
+	CHECK(fd6818sh_rx_tone_gate(&c, false, false, true));
+	CHECK(fd6818sh_rx_tone_gate(&c, false, true, true));
+	CHECK(nlog == from);
+
+	fd6818sh_set_rx_tone(&c, FD6818SH_TONE_CTCSS, 885);
+	from = nlog;
+	CHECK(fd6818sh_rx_tone_gate(&c, true, true, true));		// carrier with the tone
+	CHECK(!fd6818sh_rx_tone_gate(&c, true, false, true));		// carrier, another tone or none
+	CHECK(!fd6818sh_rx_tone_gate(&c, false, false, true));		// no carrier
+	CHECK(nlog == from);
+
+	// The carrier gone with the match held: closed, and the same set written again, which clears it
+	CHECK(!fd6818sh_rx_tone_gate(&c, false, true, true));
+	CHECK(LOGGED(from, 0x51, 0x0000, 0x07, 0x0723, 0x07, 0x2470, 0x51, 0x90C5, 0x52, 0x028F));
+
+	// Keyed or in DMR (may_clear false): closed, nothing written, as 0x51 holds the TX sub-audio
+	from = nlog;
+	CHECK(!fd6818sh_rx_tone_gate(&c, false, true, false));
+	CHECK(nlog == from);
+
+	// DCS: written again as the board asked for it, so the high-side LO's swap is applied once
+	fd6818sh_set_rx_tone(&c, FD6818SH_TONE_DCS, 023);
+	from = nlog;
+	CHECK(!fd6818sh_rx_tone_gate(&c, false, true, true));
+	CHECK(regs[0][0x51] == 0xA0B8);
+	CHECK(fd6818sh_rx_tone_gate(&c, true, true, true));
+}
+
 static void test_fm_tx(void)
 {
 	fd6818sh_t c;
@@ -470,6 +509,7 @@ int main(void)
 	test_words();
 	test_init_main();
 	test_rx_and_modes();
+	test_rx_tone_gate();
 	test_fm_tx();
 	test_board_set();
 	test_dmr_burst();

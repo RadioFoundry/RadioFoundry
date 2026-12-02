@@ -189,7 +189,8 @@ section 1).
 
 Received FM audio comes from one of two places (`aprs.c`, `rx_service`):
 
-1. The board's own AFSK receive path: `hal_afsk_t.rx_start`, `rx_read`, `rx_stop` at `rx_rate_hz`. The HR_C7000 boards
+1. The board's own AFSK receive path: `hal_afsk_t.rx_start`, `rx_read`, `rx_stop` at `rx_rate_hz`, set with
+   `HAL_AFSK_RX_RATE()`: a rate over the build's `AFSK_RATE_MAX` ([build-config.md](../build-config.md)) fails the build. The HR_C7000 boards
    have one (shared `hrc_afsk`): the modem's FM receive audio at 8 kHz, not squelch gated
    ([modem-hrc7000.md](modem-hrc7000.md) 8.5). While it runs the
    speaker plays FM through the HR_C7000 instead of straight from the RF chip.
@@ -243,6 +244,11 @@ the frames with one path; with both, 12 of 12 (measured). The high pass alone co
 shift between the tones moves the tone edges), which is why the received path stays. Both paths together take about
 6 % of that CPU at 8 kHz.
 
+The mixers multiply in 32 bits; a 64-bit multiply is a library call on some cores. The high passed path swings to
+about twice full scale, and further as the filter's coefficient nears 1 (a faster rate or a lower corner). A build
+whose `AFSK_HPF_HZ` is too low for its `AFSK_RATE_MAX` fails to compile, rather than letting the product wrap: with
+the firmware's 9,600 Hz limit the corner must be at least 115 Hz.
+
 Host sweep (`aprsTest --sweep`, frames decoded of 100, noise over the full band):
 
 | Audio | 10 dB SNR | 12 dB | 14 dB | 20 dB, 350 Hz 3 dB under the tones |
@@ -262,7 +268,8 @@ below the squelch could be decoded. That needs a board receive path (1 above) re
 
 The radio core's APRS block (`radio_sm.c`, `aprs_*`): when a frame waits (`aprs_rf_pending`) and the radio is idle
 (no PTT, no call heard or sent, no zone or VFO scan, no hotspot, no monitor, no TX inhibit, battery not critical),
-it takes the job (`aprs_rf_take`: our queued frames, 1 flag between them, a TX delay of flags before, 3 after), and:
+it takes the job (`aprs_rf_take`: the queued frames, ours and the host's, up to 2 back to back in 480 B (section 9); 1
+flag between them, a TX delay of flags before, 3 after), and:
 
 1. LISTEN: tunes the APRS frequency (25 kHz, or 12.5 kHz when narrow is set), 50 ms to settle, then 100 ms slots with
    p-persistence 64/256 while the squelch is closed; gives up after 10 s (`rf_busy`, retried later).
@@ -285,6 +292,13 @@ they stop.
 PTT, a channel change or any request other than beeps, DMR focus and settings aborts it (`rf_failed`, the frame
 retried after 15 s, 3 tries). A failure counts in `rf_failed` and names its step in `rf_fail`: `aborted`, `no_key`
 (the transmitter didn't key), `no_afsk` (`tx_start` refused), `timeout` (the tones didn't finish in 6 s). The settings save waits while a job is pending.
+
+A frame the queue has no room for is dropped and counted in `aprs.txq_dropped`, whatever its source: our beacon,
+status or ack, a digipeated frame, a message from APRS-IS or a host frame. Our own message is the exception: the
+message stays pending and is offered again on the next tick, so a full queue only delays it and isn't counted. The
+digipeater and the IS -> RF gate mark a frame seen (section 9.1) before the queue takes it, so a refused frame's
+repeat within the 30 s window is dropped as a duplicate, without another try. The dedup design keeps that: a
+digipeater sends a packet once, and a repeat heard over another path is not a second chance.
 
 ## 7. Position and triggers
 
@@ -364,6 +378,18 @@ UDP port 3334 in USB network mode, where the host port runs over the network). T
 Port 0 only. DATA frames are checked (section 3) and queued for RF; TXDELAY, PERSIST and SLOTTIME are accepted and
 ignored (the engine's own CSMA applies); SetHardware 'G' carries an APRS-IS line, 'N' an NMEA sentence. To the host:
 received frames (RX builds) as KISS DATA, and lines for APRS-IS as SetHardware 'G'.
+
+The serial port and KISS over TCP ([tcp-services.md](tcp-services.md) 4) share one KISS decoder. While one input is
+in the middle of a frame, the other's bytes are dropped and counted (`kiss.contended`), and that frame is lost. An
+input silent for 1 s, or a TCP client that closes, frees the decoder. The serial port keeps track of its own frames
+meanwhile, so a `$` or a debug link frame is taken only between them.
+
+Frames from the host share the RF queue with our own (section 6): up to 2 frames in 480 B, so the longest frame (8
+digipeaters, 256 B of information) and a message with a 3-hop path fit together, but not two of the longest. A frame
+that doesn't fit is dropped and counted (`aprs.host_dropped` and `aprs.txq_dropped`).
+
+Output to the host goes to the serial port, or to KISS over TCP or APRS-IS while one of them takes the output. Frames
+change hands only whole: a frame the serial port has begun is finished there first.
 
 ### 9.1 iGate
 
