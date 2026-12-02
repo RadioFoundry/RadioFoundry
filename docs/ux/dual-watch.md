@@ -63,9 +63,15 @@ Two panes of the same size, A over B: neither channel is second class. Each pane
 |---|---|
 | Tag | The letter in a box as tall as the pane; under the letter, an arrow (▶) on the selected pane only |
 | 1 | Channel number and name (the VFO: its frequency); at the right, the PTT pill (selected pane) or TX |
-| 2 | What PTT talks to (DMR: "TG 3100 USA"), or the frequency (FM); while a call comes in, the caller, and the RX pill at the right |
-| 3 | Frequency, timeslot and color code, or tone and width (where there is room) |
+| 2 | What PTT talks to (DMR: "TG 3100 USA"), or the frequency (FM); the VFO: "VFO" and its mode ("VFO FM", "VFO P25"). While a call comes in, the caller (without one: "FM signal", "AM signal", "P25 call", "NXDN call"), and the RX pill at the right |
+| 3 | Frequency, timeslot and color code, or tone and width; in AM "Air Band AM" (where there is room) |
 | 4 | The zone (where there is room: B may be in another zone than A). Where row 3 has room, the zone sits at its right instead |
+
+While a frequency is typed for the selected VFO pane, row 1 shows the digits so far and blanks for the remaining places
+in amber. The other pane keeps its frequency. Large text shows the same entry on the selected line. Back removes a
+digit; OK or # tunes it.
+
+<img src="screens/160x120i5/home_dual_vfo_entry.png" width="200" alt="Frequency entry on the selected B VFO pane">
 
 **Which channel PTT uses** (asked for: "easy to tell which one transmits"): the selected pane's tag is filled and has
 the arrow, and its row 1 always has the **PTT** pill. The other pane has neither. While transmitting, the tag and pill
@@ -92,7 +98,7 @@ whole wait, and with a conversation on one channel it was seldom checked at all.
 
 <img src="screens/240x320/home_dual_busy.png" width="200" alt="Busy on A during the wait after a call on B">
 
-The status strip shows **DUAL** (amber) and the selected channel's mode (the radio's own mode alternates). It says RX while a call comes in on either pane. Every color comes with a word (P5).
+The status strip shows **DUAL** (amber) and the selected channel's mode (the radio's own mode alternates). The mode is the one the pane's channel is received in: AM for an FM channel or VFO in the air band on a radio that receives AM there ([airband-and-broadcast.md](../spec/airband-and-broadcast.md) 3), on the pane, in the strip and in the picker. It says RX while a call comes in on either pane. Every color comes with a word (P5).
 
 **Large text** (Settings › Display): one line per channel, "A COUNTY DMR" / "B Metro DMR", as large as fits, the
 selected one marked with an arrow at its left, green while a call comes in on it. The line receiving a call has its letter in a filled box.
@@ -130,6 +136,7 @@ Every screen in every class is in the gallery (`docs/ux/screens/*/home_dual*.png
 | **Left / Right** (DM-1801 Pro, DM-32UV) | Selects A / B (a press; hold is the radio's user function) |
 | **A/B** key | Selects the other channel |
 | Zone keys (Next / Previous zone, the DM-1701's P1 / P2; Up / Down set to Zone in Settings › Keys) | The selected channel goes to the next / previous zone, on its first channel that isn't the other one ("A zone: Simplex"). A zone with no such channel is passed over. From the VFO: the zone the radio was last on. The knob still steps the channel |
+| Up / Down set to Talk target (Settings › Keys) | On a selected DMR channel, the next talk target as on the single Home: its default talkgroup, then its listen list ("Talking to ..."). Nothing to step through, the VFO or another mode: the channel steps as above. The knob still steps the channel |
 | Home zone key | The selected channel goes to the first zone, the same way |
 | **Monitor** (held) | Opens the squelch on the selected channel: the receiver goes there and the watch waits while the key is held. On a DMR channel a press is digital monitor, as without dual watch |
 | **#** | Dual watch actions: **1** Talk on B (or A), **2** Change A, **3** Change B, **4** Caller (the last caller and how long ago; OK opens their actions; dim until a call was heard), **5** Stop, stay on A (or B). Change A and B open the picker |

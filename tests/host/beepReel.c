@@ -61,7 +61,7 @@ static const struct {
 // The UI's beep codes and the beeps they play. This has to match ui_svc_beep() in core/ui/ui_svc_radio.c
 static const char *const ui_beeps[] = {
 	[UI_BEEP_KEY] = "KEY", [UI_BEEP_ERROR] = "ERROR", [UI_BEEP_MESSAGE] = "MESSAGE",
-	[UI_BEEP_BATTERY_LOW] = "BATTERY_LOW",
+	[UI_BEEP_BATTERY_LOW] = "BATTERY_LOW", [UI_BEEP_CALL_ALERT] = "CALL_ALERT",
 };
 
 // One step of a scene. A step waits out the gap unless it's quiet, plays its radio core beep if it has one, runs its
@@ -80,7 +80,7 @@ typedef struct {
 //
 // Nothing ties these steps to the radio core. If you change when core/radio/radio_sm.c plays a beep, update the
 // matching step here. The calls are in dmr_follow() (TX_PERMIT, TX_PERMIT_SHORT, CALL_END), tx_timer() (TOT_WARN), deny() (TX_DENY),
-// battery_poll() (BATTERY_CRIT), scan_service() (SCAN_HOLD) and emergency_tick() (EMERGENCY).
+// battery_poll() (BATTERY_CRIT), scan_service() (SCAN_HOLD), emergency_tick() (EMERGENCY) and t3_tick() (SYSTEM_BACK).
 static const step_t steps[] = {
 	{ "Browse the menu", "ok down down back", NULL, true, false, 0 },
 	{ "Group call heard", "rx:9991234,91,g,Q1AAA_Joe", NULL, false, true, 700 },
@@ -93,6 +93,8 @@ static const step_t steps[] = {
 	{ NULL, "pttup", NULL, false, true, 300 },
 	{ "Text message", "msg:9991234,Net_starts_in_5_min", NULL, false, false, 0 },
 	{ NULL, "back", NULL, false, false, 0 },
+	{ "Call alert", "alert:9991234", NULL, false, false, 0 },
+	{ NULL, "back", NULL, false, false, 0 },
 	{ "Battery runs down", "battery:14", NULL, false, false, 0 },
 	{ NULL, "battery:3", "BATTERY_CRIT", false, false, 0 },
 	{ NULL, "back", NULL, false, false, 0 },	// close the battery warning, or it covers the scan
@@ -104,6 +106,7 @@ static const step_t steps[] = {
 	{ NULL, "long:quick", NULL, false, false, 0 },
 	{ NULL, "ptt:500", NULL, false, false, 0 },
 	{ NULL, "long:quick", NULL, false, false, 0 },
+	{ "Back on the trunked system after its fallback channel", NULL, "SYSTEM_BACK", false, false, 0 },
 	{ "Emergency heard", "emergency:3105678", "EMERGENCY", false, false, 0 },
 	{ NULL, "back", NULL, false, false, 500 },
 };

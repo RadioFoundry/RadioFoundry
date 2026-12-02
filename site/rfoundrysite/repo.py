@@ -4,12 +4,15 @@
 switches, variants, the UI gallery, the flash layouts rfoundry uses. Nothing here is hand-copied into the site; when
 a source changes, the next build shows it (docs/dev/website.md "Sources").
 """
+import concurrent.futures
 import glob
 import json
 import os
 import re
 import subprocess
 import sys
+
+from . import cache
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -39,11 +42,15 @@ def make(board, target, variant=None):
 	cmd = ["make", "-s", "--no-print-directory", "BOARD=" + board, target]
 	if variant:
 		cmd.insert(3, "VARIANT=" + variant)
-	r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
-	if r.returncode:
-		raise SourceError("make %s for %s%s failed: %s" % (target, board, " " + variant if variant else "",
-								   r.stderr.strip()[-400:]))
-	return r.stdout
+
+	def run():
+		r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+		if r.returncode:
+			raise SourceError("make %s for %s%s failed: %s" % (target, board, " " + variant if variant else "",
+									   r.stderr.strip()[-400:]))
+		return r.stdout.encode()
+	inputs = [cache.tree_state(), cmd] if cache.directory() else []
+	return cache.memo("make", inputs, run).decode()
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -132,7 +139,7 @@ def dependencies(text):
 	"""{feature: {"all": [...], "any": [...]}} from the "$(error CONFIG_X=y needs ...)" checks in features.mk."""
 	deps = {}
 	for line in text.splitlines():
-		for m in re.finditer(r"\$\(error CONFIG_(\$\(f\)|\w+)=y needs ([^)]*)\)", line):
+		for m in re.finditer(r"\$\(error CONFIG_(\$\(f\)|\w+)=y needs ((?:[^()]|\([^()]*\))*)\)", line):
 			subject, need = m.group(1), m.group(2)
 			if subject == "$(f)":
 				fm = re.search(r"\$\(foreach f,([\w ]+),", line)
@@ -213,11 +220,15 @@ def registry(view="site"):
 	py = subprocess.run(["sh", path("tools", "rfoundry_python.sh")], cwd=ROOT, capture_output=True, text=True)
 	if py.returncode:
 		raise SourceError(py.stderr.strip())
-	r = subprocess.run([py.stdout.strip(), path("tools", "boards.py"), "json", "--for", view], cwd=ROOT,
-			   capture_output=True, text=True)
-	if r.returncode:
-		raise SourceError("tools/boards.py json --for %s failed: %s" % (view, r.stderr.strip()[-400:]))
-	return json.loads(r.stdout)
+
+	def run():
+		r = subprocess.run([py.stdout.strip(), path("tools", "boards.py"), "json", "--for", view], cwd=ROOT,
+				   capture_output=True, text=True)
+		if r.returncode:
+			raise SourceError("tools/boards.py json --for %s failed: %s" % (view, r.stderr.strip()[-400:]))
+		return r.stdout.encode()
+	inputs = [cache.tree_state(), view] if cache.directory() else []
+	return json.loads(cache.memo("registry", inputs, run))
 
 
 BOARD_STATUSES = ("supported", "testing", "in_progress", "planned")
@@ -227,6 +238,11 @@ def boards(feature_names, variant_ids):
 	"""The registry's boards with their status badge and the resolved switches per variant, and the survey's radios
 	without a board."""
 	out, reg = [], registry("site")
+	# the make queries take most of the load: all of them run side by side, each its own process
+	with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+		required = {r["id"]: pool.submit(make, r["id"], "print-required") for r in reg["boards"]}
+		configs = {(r["id"], v): pool.submit(make, r["id"], "print-config", None if v == "full" else v)
+			   for r in reg["boards"] for v in variant_ids}
 	for r in reg["boards"]:
 		bid = r["id"]
 		r["status"] = LEVEL_STATUS[r["level"]]
@@ -240,10 +256,10 @@ def boards(feature_names, variant_ids):
 		# the hardware can, the board's code doesn't yet (config.mk BOARD_NOT_WRITTEN): never shown as unavailable
 		r["not_written_reasons"] = r["not_written"]
 		r["not_written"] = list(r["not_written"])
-		r["required"] = make(bid, "print-required").split()
+		r["required"] = required[bid].result().split()
 		r["config"] = {}
 		for v in variant_ids:
-			cfg = dict(l.split("=", 1) for l in make(bid, "print-config", None if v == "full" else v).split())
+			cfg = dict(l.split("=", 1) for l in configs[bid, v].result().split())
 			unknown = set(cfg) - set(feature_names)
 			if unknown:
 				raise SourceError("make print-config for %s lists unknown switches %s" % (bid, sorted(unknown)))
@@ -278,9 +294,13 @@ def flash_boards():
 			"id": b.id, "name": b.name, "family": b.family, "app_base": b.app_base, "flash_end": b.flash_end,
 			"sectors": [{"index": s.index, "addr": s.addr, "size": s.size} for s in b.sectors],
 			"codec": {"id": b.codec.id, "windows": [list(w) for w in b.codec.windows],
-				  "installed": list(b.codec.installed), "sources": list(b.codec.sources)},
+				  "installed": list(b.codec.installed), "sources": list(b.codec.sources),
+				  # the ids earlier releases reported for this codec where they put it: the radio's codec moves
+				  "former": list(b.codec_former)},
 			"debuglink_names": list(b.debuglink_names), "releasable": b.releasable,
 			"keep_codec_supported": b.keep_codec_supported, "key_sha256": b.key_sha256,
+			# a codec slot's board reports its codec as "<board>-<build>" (decide.js codecPresent)
+			"codec_tagged": b.codec_tool == "hrc7000_codec",
 			"dfu_ids": list(b.dfu_ids) if b.dfu_ids else None, "dfu_string1": b.dfu_string1,
 			"dfu_product": b.dfu_product, "dfu_layout": b.dfu_layout,
 			# a hardware option the original firmware's version settles before an install (origversion.js), or null
@@ -330,11 +350,15 @@ def c7000_flash():
 			       # the read rate are in radios.json flash
 			       "progmem_size": lay.get("progmem_size", dc.PROGMEM_SIZE), "data_flash": lay.get("data_flash", True),
 			       "calibration": lay.get("calibration"),
-			       "stub_board": {k: st.C7_BOARDS[bid][k] for k in ("id", "latch", "key", "nand")} if bid in st.C7_BOARDS
-			       else {k: st.GENERIC[k] for k in ("id", "latch", "key", "nand")},
+			       # (with its status LED pins, which also go into the stub's parameter block before it is sent)
+			       "stub_board": {k: st.C7_BOARDS[bid][k] for k in ("id", "latch", "key", "nand", "led")} if bid in st.C7_BOARDS
+			       else {k: st.GENERIC[k] for k in ("id", "latch", "key", "nand", "led")},
 			       # the board's [[flash.protect]] (progmem offsets are the stub's: from the program flash's base),
 			       # which every write and restore here checks first (protect.js)
-			       "protect": st.C7_BOARDS[bid]["protect"] if bid in st.C7_BOARDS else []}
+			       "protect": st.C7_BOARDS[bid]["protect"] if bid in st.C7_BOARDS else [],
+			       # a board the boot ROM starts directly: the entry its flag sector at flash 0 must name after an
+			       # install (stubtool write_rom_flag), else None
+			       "rom_entry": st.C7_BOARDS[bid]["rom_entry"] if bid in st.C7_BOARDS else None}
 	profiles = []
 	for p in dc.PROFILES.values():
 		# a stock file known only by its whole-file hash (e.g. a 2024-05-09 build) has no codec hashes: it can be
@@ -350,7 +374,7 @@ def c7000_flash():
 				 "stock_file": None if p.get("kind") == "progmem" else {"sha256": next(h for h, q in dc.PROFILES.items() if q is p),
 										"size": p["size"], "code": p["code"][0], "tables": p["tables"][0]}})
 	return {"progmem_base": dc.PROGMEM_BASE, "progmem_size": dc.PROGMEM_SIZE, "data_size": st.MEM["q128"][3],
-		"app_start": st.APP_START, "app_end": st.APP_END, "sector": st.SECTOR,
+		"app_start": st.APP_START, "app_end": st.APP_END, "sector": st.SECTOR, "rom_flag": st.ROM_FLAG.hex(),
 		"app_base": dc.APP_BASE, "stock_header": dc.STOCK_HEADER, "stock_magic": dc.MAGIC.decode(),
 		"led": {"red": st.LED_RED, "green": st.LED_GREEN},
 		"slot_magic": dc.SLOT_MAGIC, "slot_version": dc.SLOT_VERSION,

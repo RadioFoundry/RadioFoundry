@@ -9,6 +9,7 @@
 #include "modem/hrc5000/hrc5000.h"
 #include "modem/hrc_common/hrc6000_dmr.h"
 #include "dmr/ambe/ambeFec.h"
+#include "dmr/fec/dmrFec.h"
 
 static int failures;
 
@@ -24,10 +25,21 @@ static xfer_t xlog[8192];
 static int nx;
 static uint8_t rd[8][256];
 
+static int fail_reads, fail_writes;	// this many transfers of each kind fail next (logged all the same)
+
 static bool fake_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const uint8_t *tx, uint8_t *rx, uint16_t len)
 {
 	uint8_t page = hdr[0] & 7u, reg = hdr[1];
 	bool read = (hdr[0] & 0x80u) != 0;
+	int *fail = read ? &fail_reads : &fail_writes;
+	if (*fail > 0) {
+		(*fail)--;
+		if (nx < (int)(sizeof(xlog) / sizeof(xlog[0]))) {
+			xlog[nx] = (xfer_t){ page, reg, (uint8_t)len, read, { 0 } };
+		}
+		nx++;
+		return false;
+	}
 	if (nx < (int)(sizeof(xlog) / sizeof(xlog[0]))) {
 		xfer_t *x = &xlog[nx];
 		x->page = page;
@@ -47,14 +59,25 @@ static bool fake_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const 
 	return true;
 }
 
-// What a voice port read returns (the tick-read test sets it); zeros otherwise
+// What a voice port read returns (the tick-read tests set it); zeros otherwise. With voice_brief the port holds it
+// only until the first other bus transfer of the tick (nx counts them; the tests zero it before each tick): the chip
+// overwrites a burst about 1 ms after the tick, with bytes that don't check
 static uint8_t voice_port[27];
+static bool voice_brief;
 
 static bool fake_voice(void *ctx, bool write, uint8_t *buf, uint8_t len)
 {
 	if (!write) {
 		memset(buf, 0, len);
 		memcpy(buf, voice_port, len < sizeof(voice_port) ? len : sizeof(voice_port));
+		if (voice_brief && nx > 0) {
+			for (uint8_t i = 0; i < len; i += 9) {
+				buf[i] ^= 0x88;		// C0 bits S0, S1, S2, S3 of each frame: four errors
+				if (i + 1u < len) {
+					buf[i + 1u] ^= 0x88;
+				}
+			}
+		}
 	}
 	return true;
 }
@@ -152,6 +175,59 @@ static void test_chip(void)
 	CHECK(last_write(0, 0x14) == 0x56 && last_write(0, 0x15) == 0x34 && last_write(0, 0x16) == 0x12);
 }
 
+// --- The TX lead for listening between bursts (4:0x12) ---
+
+static void test_tx_lead(void)
+{
+	hrc5000_t c5;
+	hrc5000_attach(&c5, &bus, false);
+	hrc5000_lead_t l = { 0 };
+	rd[0][0x12] = 0xC5;	// bits 7-6 kept; the configuration page is 0 on the wire
+
+	nx = 0;
+	CHECK(hrc5000_tx_lead_us(&l) == 0u);	// off
+	// Half symbols over the value read (0x05 here), not 100 us from 0: 15 steps = 1563 us (issue 609)
+	CHECK(hrc5000_tx_lead_on(&c5, &l, 15));
+	CHECK(count_reads(0, 0x12) == 1 && last_write(0, 0x12) == (0xC0 | 20));
+	CHECK(hrc5000_tx_lead_us(&l) == 1563u);
+	CHECK(hrc5000_tx_lead_on(&c5, &l, 15) && nx == 2);	// already on: no traffic
+	CHECK(hrc5000_tx_lead_off(&c5, &l) && last_write(0, 0x12) == 0xC5 && !l.on && !l.kept);
+	CHECK(hrc5000_tx_lead_us(&l) == 0u);	// off again
+	nx = 0;
+	CHECK(hrc5000_tx_lead_off(&c5, &l) && nx == 0);	// nothing to put back
+
+	// A lead past what bits 5-0 hold over the value read stops at 63
+	rd[0][0x12] = 0xCA;
+	CHECK(hrc5000_tx_lead_on(&c5, &l, 60) && last_write(0, 0x12) == 0xFF);
+	CHECK(hrc5000_tx_lead_us(&l) == 5521u);	// 53 steps
+	CHECK(hrc5000_tx_lead_off(&c5, &l) && last_write(0, 0x12) == 0xCA);
+	rd[0][0x12] = 0xC5;
+
+	// The read fails: nothing written then, and nothing at the end (it once wrote 0 back there)
+	nx = 0;
+	fail_reads = 1;
+	CHECK(!hrc5000_tx_lead_on(&c5, &l, 15) && !l.on && !l.kept);
+	CHECK(count_writes(0, 0x12) == 0);
+	CHECK(hrc5000_tx_lead_off(&c5, &l) && count_writes(0, 0x12) == 0);
+
+	// The write fails: not on, the value read kept; the next call writes again without reading, the end puts it back
+	nx = 0;
+	fail_writes = 1;
+	CHECK(!hrc5000_tx_lead_on(&c5, &l, 15) && !l.on && l.kept);
+	CHECK(hrc5000_tx_lead_on(&c5, &l, 15) && l.on);
+	CHECK(count_reads(0, 0x12) == 1 && count_writes(0, 0x12) == 2);
+	CHECK(hrc5000_tx_lead_off(&c5, &l) && last_write(0, 0x12) == 0xC5);
+
+	// The lead's write fails and so does the first restore: the end tries again
+	nx = 0;
+	fail_writes = 1;
+	CHECK(!hrc5000_tx_lead_on(&c5, &l, 15) && l.kept);
+	fail_writes = 1;
+	CHECK(!hrc5000_tx_lead_off(&c5, &l) && l.kept && !l.on);
+	CHECK(hrc5000_tx_lead_off(&c5, &l) && !l.kept && last_write(0, 0x12) == 0xC5);
+	rd[0][0x12] = 0;
+}
+
 // --- Register traffic ---
 
 static void test_modes(void)
@@ -192,7 +268,7 @@ static void test_modes(void)
 	CHECK(hrc5000_set_mode_fm_tx(&c5, true, 0x41, 0x42));
 	CHECK(last_write(0, 0x45) == 0x41 && last_write(0, 0x46) == 0x42 && last_write(0, 0x35) == 0x3C);
 	CHECK(last_write(0, 0x3F) == 0x04 && last_write(0, 0x34) == 0x3C && last_write(0, 0x3E) == 0x08);
-	CHECK(last_write(0, 0x37) == 0xC2 && last_write(0, 0x26) == 0xFE && last_write(0, 0x0F) == 0xC8);
+	CHECK(last_write(0, 0x37) == 0x93 && last_write(0, 0x26) == 0xFE && last_write(0, 0x0F) == 0xC8);
 	CHECK(last_write(1, 0x50) == 0x00 && last_write(1, 0x51) == 0x00 && last_write(0, 0x60) == 0x80);
 	CHECK(count_writes(0, 0x00) == 0);	// no reset
 	nx = 0;
@@ -224,7 +300,7 @@ static void test_modes(void)
 	CHECK(last_write(0, 0x39) == 0x02 && last_write(0, 0x3D) == 0x0A && last_write(0, 0x65) == 0x0A);
 	CHECK(last_write(0, 0x1D) == 0xFF && last_write(0, 0x1E) == 0xF1 && last_write(0, 0x64) == 0x00);
 	CHECK(last_write(0, 0x0D) == 0x8C && last_write(0, 0x0E) == 0x44 && last_write(0, 0x0F) == 0xC8);
-	CHECK(last_write(0, 0x37) == 0xC2 && last_write(0, 0x25) == 0x0E && last_write(0, 0x26) == 0xFD);
+	CHECK(last_write(0, 0x37) == 0x93 && last_write(0, 0x25) == 0x0E && last_write(0, 0x26) == 0xFD);
 	CHECK(last_write(0, 0x45) == 0x41 && last_write(0, 0x46) == 0x42);
 	CHECK(last_write(0, 0x81) == 0x19 && last_write(0, 0x85) == 0x00);
 	CHECK(last_write(0, 0x47) == 0x0F && last_write(0, 0x04) == 0x0F);	// the reference set again
@@ -244,7 +320,7 @@ static void test_modes(void)
 	// A received call that plays: LINEOUT on while the route is open, idle values back at the end, DMR only
 	nx = 0;
 	CHECK(hrc5000_speaker_voice(&c5, true));
-	CHECK(last_write(0, 0x0D) == 0x9C && last_write(0, 0x0E) == 0x4C && last_write(0, 0x37) == 0xC2);
+	CHECK(last_write(0, 0x0D) == 0x9C && last_write(0, 0x0E) == 0x4C && last_write(0, 0x37) == 0x93);
 	nx = 0;
 	CHECK(hrc5000_dmr_path(&c5, false, 0x41, 0x42, 0xC8));	// a RX/TX switch mid-call keeps them
 	CHECK(last_write(0, 0x0D) == 0x9C && last_write(0, 0x0E) == 0x4C);
@@ -288,7 +364,7 @@ static uint32_t t_us;
 static bool fake_rf(void *ctx, bool tx) { return true; }
 static uint32_t fake_now(void *ctx) { return t_us; }
 static void fake_nop(void *ctx) { }
-static const hrc6000_dmr_ops_t ops = { fake_rf, fake_now, fake_nop, fake_nop, fake_nop, NULL, NULL, NULL };
+static const hrc6000_dmr_ops_t ops = { fake_rf, fake_now, fake_nop, fake_nop, fake_nop, NULL, NULL, NULL, NULL };
 static hrc6000_dmr_t eng;
 static hrc5000_t c5;
 
@@ -306,11 +382,17 @@ static dmr_tx_burst_t mk(uint8_t kind, uint8_t idx, bool host_crc)
 	return b;
 }
 
+static dmr_event_t evs[256];
+static int nev;
+
 static void drain(void)
 {
 	dmr_event_t ev;
 	dmr_burst_t b;
 	while (hrc6000_dmr_pop(&eng, &ev, &b)) {
+		if (nev < 256) {
+			evs[nev++] = ev;
+		}
 	}
 }
 
@@ -400,6 +482,59 @@ static void test_engine(void)
 	CHECK(count_page(4) == 0);
 }
 
+
+// A BS's outbound RC burst heard between our bursts: the HR_C5000 leaves its 48-bit field (EMB + RC) at page 2 0x30,
+// with bytes after it that change per burst. One DMR_EV_RC per new field, the same RC twice counted twice, another
+// color code's not at all
+static void test_tx_listen_rc_field(void)
+{
+	static const uint8_t cease[6] = { 0x28, 0x70, 0xD0, 0x4F, 0x1F, 0x7E };	// CC 2, cease, as sent on air
+	memset(rd, 0, sizeof(rd));
+	hrc5000_attach(&c5, &bus, false);
+	hrc_t *h = hrc5000_hrc(&c5);
+	CHECK(hrc6000_dmr_enter(h, 0x40, 0x40, 0xC8));
+	t_us = 1000000;
+	hrc6000_dmr_init(&eng, h, &ops);
+	hrc6000_dmr_run(&eng);
+	dmr_config_t cfg = { .own_id = 0x0A0B0C, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	hrc6000_dmr_configure(&eng, &cfg);
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	drain();
+	nev = 0;
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
+	hrc6000_dmr_tx_listen(&eng);
+	for (int i = 0; i < 8; i++) {
+		dmr_tx_burst_t b = mk(DMR_BURST_IDLE, 0, false);
+		CHECK(hrc6000_dmr_tx_queue(&eng, &b));
+	}
+	hrc6000_dmr_tx_end(&eng);
+	t_us = 6000000;
+	for (int k = 0; k < 30; k++) {
+		if (k == 3 || k == 7 || k == 11) {
+			memcpy(&rd[2][0x30], cease, sizeof cease);
+			rd[2][0x36] = (uint8_t)k;	// the bytes after the field change per burst
+			if (k == 11) {
+				dmrFecRcField(3, DMR_RC_CEASE, &rd[2][0x30]);	// another color code's
+			}
+		}
+		hrc6000_dmr_isr_timeslot(&eng);
+		t_us += 1500;
+		hrc6000_dmr_isr_rftx(&eng);
+		t_us += 28500;
+		drain();
+	}
+	int rc = 0;
+	for (int i = 0; i < nev; i++) {
+		if (evs[i].kind == DMR_EV_RC) {
+			rc++;
+			CHECK(evs[i].arg == dmrFecRcInfo(DMR_RC_CEASE));
+		}
+	}
+	hrc6000_dmr_stats_t st;
+	hrc6000_dmr_stats(&eng, &st);
+	CHECK(rc == 2 && st.rc_tap == 2);
+	CHECK(st.rc_tap_changed == 4);	// the empty area first, then each field
+}
 
 // Received voice on the HR_C5000 (hardware-md380.md 4.8): no report per burst. A call's header starts the decoder
 // (0x22 DecodeStart); the voice port is read at every tick, the slot whose reads carry valid AMBE+2 frames is locked,
@@ -639,6 +774,93 @@ static void test_tick_rx_same_bursts(void)
 	CHECK(!eng.tr_active);
 }
 
+// The HR_C5000 holds a burst in the port only about 1 ms after the tick. Read after the tick's register work (the
+// slot status, a system report serviced first), it had been overwritten: a burst lost at random, the voice coming and
+// going (gotchas 1.16). The port is read before anything else
+static void test_tick_rx_port_first(void)
+{
+	tr_setup();
+	memcpy(rd[2], "\x00\x00\x00\x00\x00\x09\x98\x71\x5E", 9);
+	tr_report(0x08, 0x12);		// the header starts the decoder
+	drain();
+	voice_brief = true;
+	int voice = 0, in_order = 0;
+	uint8_t want = 0;
+	for (int k = 0; k < 72; k++) {
+		burst((uint8_t)k, (k & 1) == 0);	// the call on even ticks; the other slot's: nothing that checks
+		t_us += 5000;
+		nx = 0;
+		hrc6000_dmr_isr_timeslot(&eng);
+		t_us += 25000;
+		dmr_event_t ev;
+		dmr_burst_t b;
+		while (hrc6000_dmr_pop(&eng, &ev, &b)) {
+			if (ev.kind == DMR_EV_BURST_RX && b.kind == DMR_BURST_VOICE) {
+				voice++;
+				in_order += b.voice_index == want;
+				want = (uint8_t)((want + 1u) % 6u);
+			}
+		}
+	}
+	voice_brief = false;
+	hrc6000_dmr_stats_t st;
+	hrc6000_dmr_stats(&eng, &st);
+	printf("  port held 1 ms: %d of 36 bursts, misses same %u bad %u\n", voice, (unsigned)st.tr_miss_same,
+	       (unsigned)st.tr_miss_bad);
+	CHECK(voice == 36);
+	CHECK(in_order == 36);
+	CHECK(st.tr_miss_bad == 0);
+}
+
+// The board's split tick (the STM32 glue for a chip that reads the port): the port read alone at the elevated level, the rest of the tick after
+// it, by when the chip has overwritten the port. The tick's own read is skipped then, and only for that tick: a tick
+// with no read ahead of it (every third here) reads the port itself, never the bytes the last split read left
+static void test_tick_rx_port_split(void)
+{
+	tr_setup();
+	memcpy(rd[2], "\x00\x00\x00\x00\x00\x09\x98\x71\x5E", 9);
+	tr_report(0x08, 0x12);		// the header starts the decoder
+	drain();
+	int voice = 0, in_order = 0;
+	uint8_t want = 0;
+	for (int k = 0; k < 72; k++) {
+		burst((uint8_t)k, (k & 1) == 0);	// the call on even ticks; the other slot's: nothing that checks
+		t_us += 5000;
+		nx = 0;
+		bool split = k % 3 != 0;
+		if (split) {
+			hrc6000_dmr_isr_tick_port(&eng);
+			memset(voice_port, 0x5A, sizeof(voice_port));	// overwritten before the rest of the tick runs
+		}
+		hrc6000_dmr_isr_timeslot(&eng);
+		CHECK(!eng.tr_port_read);
+		t_us += 25000;
+		dmr_event_t ev;
+		dmr_burst_t b;
+		while (hrc6000_dmr_pop(&eng, &ev, &b)) {
+			if (ev.kind == DMR_EV_BURST_RX && b.kind == DMR_BURST_VOICE) {
+				voice++;
+				in_order += b.voice_index == want;
+				want = (uint8_t)((want + 1u) % 6u);
+			}
+		}
+	}
+	hrc6000_dmr_stats_t st;
+	hrc6000_dmr_stats(&eng, &st);
+	printf("  split tick: %d of 36 bursts, misses same %u bad %u\n", voice, (unsigned)st.tr_miss_same,
+	       (unsigned)st.tr_miss_bad);
+	CHECK(voice == 36);
+	CHECK(in_order == 36);
+	CHECK(st.tr_miss_bad == 0 && st.tr_miss_same == 0);
+
+	// A split read with the engine not running: nothing read, nothing left for the next tick
+	eng.running = false;
+	hrc6000_dmr_isr_tick_port(&eng);
+	CHECK(!eng.tr_port_ok);
+	hrc6000_dmr_isr_timeslot(&eng);
+	CHECK(!eng.tr_port_read);
+}
+
 // A call in a dropout, then the chip's late entry reports (one per superframe) with the voice back at the same time
 typedef struct {
 	bool terminator;	// the call ended by its terminator before the gap
@@ -733,10 +955,10 @@ static void test_tick_rx_resume(void)
 	hrc6000_dmr_stats(&eng, &st);
 	CHECK(st.lc_resumed == 1);
 
-	// One report only: nothing proves it, the voice count decides (the second F)
+	// One report only: nothing proves it, the sticky rule decides (the A after the first whole superframe)
 	resume_opts_t one = { .gap = 26, .reports = 1 };
 	r = resume_run(&one);
-	CHECK(r.lc_at >= 12);
+	CHECK(r.lc_at >= 7 && r.lc_at <= 8);
 
 	// Someone else came on in the gap: their LC at the first report, handed over at once (never the old one)
 	resume_opts_t other = { .gap = 26, .reports = 2, .lc2 = res_other };
@@ -751,12 +973,13 @@ static void test_tick_rx_resume(void)
 	// The call ended by its terminator: the same LC after it is a new call, by the sticky LC rule
 	resume_opts_t term = { .terminator = true, .gap = 26, .reports = 2 };
 	r = resume_run(&term);
-	CHECK(r.lc_at >= 12);
+	CHECK(r.lc_at >= 7 && r.lc_at <= 8);
+	CHECK(memcmp(r.lc, res_lc, 9) == 0);
 
 	// Too long after the call: a new one
 	resume_opts_t late = { .gap = 70, .reports = 2 };
 	r = resume_run(&late);
-	CHECK(r.lc_at >= 12);
+	CHECK(r.lc_at >= 7 && r.lc_at <= 8);
 }
 
 // A post-access read's LC with no reception after it stays out of later receptions: the flag that keeps it for the
@@ -820,7 +1043,7 @@ static int slot_found_calls;
 static uint32_t slot_found_tick;
 static void fake_slot_found(void *ctx) { slot_found_calls++; slot_found_tick = eng.tick; }
 static const hrc6000_dmr_ops_t ops_found = { fake_rf, fake_now, fake_nop, fake_nop, fake_nop, NULL,
-	fake_slot_found, NULL };
+	fake_slot_found, NULL, NULL };
 
 static int8_t rep_ts_starting(uint32_t tick) { return (tick & 1u) ? 2 : 1; }
 
@@ -1339,18 +1562,85 @@ static void test_two_slots(void)
 	TWO_CHECK("headers, a mix that stays", r, r.lc_mix[1] == 0 && r.heard[1] == r.sent[1]);
 }
 
+// A BS-framed direct call (a simplex hotspot), heard in the hunt's BS dwell: the chip reports the header, the voice
+// comes from the port. Neither carries its sync family (no 0x5F), and both stay labeled MS; the family is the one
+// 0x10 finds. Our answer keys in direct mode; the first dwell after it is in BS mode, where the chip finds the
+// sender's answer. Taken by the label, the call left the radio in direct mode for a whole dwell after the answer,
+// deaf to the hotspot for about 0.85 s (SDR bench)
+static void test_bs_direct_answer_dwell(void)
+{
+	tr_setup();
+	nx = 0;
+	for (int k = 0; k < 200 && last_write(0, 0x10) != 0x4F; k++) {	// into the BS dwell
+		t_us += 5000;
+		hrc6000_dmr_poll(&eng);
+	}
+	CHECK(last_write(0, 0x10) == 0x4F);
+	int ms = 0, voice = 0;
+	for (int k = 0; k < 42; k++) {		// three headers, then 18 voice bursts from the port (the other slot noise)
+		if (k >= 6) {
+			burst((uint8_t)k, (k & 1) == 1);
+		}
+		t_us += 30000;
+		hrc6000_dmr_isr_timeslot(&eng);
+		hrc6000_dmr_poll(&eng);
+		if (k < 6 && (k & 1) == 0) {
+			tr_report(0x08, 0x12);	// the voice LC header
+		}
+		dmr_event_t ev;
+		dmr_burst_t bu;
+		while (hrc6000_dmr_pop(&eng, &ev, &bu)) {
+			if (ev.kind == DMR_EV_BURST_RX) {
+				ms += bu.sync == DMR_SYNC_MS;
+				voice += bu.kind == DMR_BURST_VOICE;
+			}
+		}
+	}
+	CHECK(voice >= 12 && ms >= voice);	// the slot numbers stay direct mode's (no CACH, no slot filter)
+	CHECK(eng.bs_last);
+
+	t_us += 2000000;			// the call over, the hunt running
+	for (int k = 0; k < 20; k++) {
+		t_us += 5000;
+		hrc6000_dmr_poll(&eng);
+	}
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	CHECK(last_write(0, 0x10) == 0x6B);	// keyed in the channel's mode
+	hrc6000_dmr_tx_abort(&eng);
+	for (int k = 0; k < 100 && hrc6000_dmr_is_transmitting(&eng); k++) {	// no ticks: ended by the stall check
+		t_us += 5000;
+		hrc6000_dmr_poll(&eng);
+	}
+	CHECK(!hrc6000_dmr_is_transmitting(&eng));
+	nx = 0;
+	t_us += 5000;
+	hrc6000_dmr_poll(&eng);
+	CHECK(last_write(0, 0x10) == 0x4F);	// BS mode at once
+	nx = 0;
+	for (int k = 0; k < 74; k++) {		// and for a whole dwell (370 ms)
+		t_us += 5000;
+		hrc6000_dmr_poll(&eng);
+	}
+	CHECK(count_writes(0, 0x10) == 0);
+}
+
 int main(void)
 {
 	test_chip();
+	test_tx_lead();
 	test_modes();
 	test_engine();
 	test_tick_rx();
+	test_bs_direct_answer_dwell();
 	test_tick_rx_stale_headers();
 	test_tick_rx_same_bursts();
+	test_tick_rx_port_first();
+	test_tick_rx_port_split();
 	test_tick_rx_resume();
 	test_tick_rx_stale_post_access();
 	test_repeater_slot();
 	test_two_slots();
+	test_tx_listen_rc_field();
 	printf("hrc5000Test: %s (%d failures)\n", failures ? "FAILED" : "passed", failures);
 	return failures ? 1 : 0;
 }

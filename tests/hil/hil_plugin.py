@@ -8,8 +8,9 @@ import os
 import pytest
 
 import bringup_plugin
-from rfoundry_hil import (DebugLinkError, Radio, SdrBench, board_id, find_ports, need_radio_tx, skip, skip_kind,
-                          skip_mark)
+from hil_run import SERIAL_OFF, RigError
+from rfoundry_hil import (DebugLinkError, Radio, SdrBench, board_id, find_network_radios, find_ports, need_radio_tx,
+                          skip, skip_kind, skip_mark)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
@@ -25,7 +26,7 @@ def pytest_collection_modifyitems(config, items):
         if ("rf" in item.keywords or "radio_tx" in item.keywords) and not config.getoption("--allow-rf"):
             if "audio_smoke" in item.keywords:
                 item.add_marker(skip_mark("opt_in", "DMR AUDIO NOT CHECKED: transmits; run the bench pass with "
-                                                    "--allow-rf --ambe FILE (README.md, Default bench pass)"))
+                                                    "--allow-rf (README.md, Default bench pass)"))
             else:
                 item.add_marker(skip_mark("opt_in", "transmits: run with --allow-rf"))
         elif "usb_switch" in item.keywords and not config.getoption("--allow-usb-switch"):
@@ -56,8 +57,9 @@ def pytest_runtest_makereport(item, call):
 @pytest.fixture(scope="session")
 def radio(pytestconfig):
     port = pytestconfig.getoption("--radio-port")
-    if not port and not find_ports():
-        bringup_plugin.no_radio(pytestconfig, "no radio on USB (1FC9:0094): plug it in or give --radio-port "
+    if not port and not find_ports() and not find_network_radios():
+        bringup_plugin.no_radio(pytestconfig, "no radio on USB (1FC9:0094, or one in USB network mode answering on "
+                                            "UDP): plug it in or give --radio-port "
                                             "(DMR audio not checked either)")
     try:
         r = Radio(port)
@@ -70,6 +72,9 @@ def radio(pytestconfig):
         bringup_plugin.no_radio(pytestconfig, f"the radio doesn't answer the debug link (firmware without "
                                               f"CONFIG_DEBUGLINK?): {e}")
     bringup_plugin.remember_firmware(pytestconfig, r)
+    run = pytestconfig.pluginmanager.get_plugin("rfoundry-hil-run")
+    if run is not None:
+        run.firmware_seen(dict(r.version()))
     if r.auto_lock_off():
         print("rfoundry-hil: auto lock was on (a run cut short in test_auto_lock?): set back to Off")
     lang = r.language_english()
@@ -113,12 +118,19 @@ def restore_radio(request):
     with every transmission blocked unless marked radio_tx (Radio.tx_gate). A radio_tx test is blocked again after it,
     so nothing between tests (module fixtures, a module without the radio's serial link) can transmit."""
     # test_tcp_services.py's module fixture "net" has the radio on the network (its serial link closed) for the whole
-    # module and puts it back on serial itself: nothing to snapshot over serial then. test_ppp_link.py's "ppp" has PPP
-    # on the serial port, which a debug link frame there would end (ppp.md 4); its tests change nothing
-    if "radio" not in request.fixturenames or "net" in request.fixturenames or "ppp" in request.fixturenames:
+    # module and puts it back on serial itself: nothing to snapshot over serial then; so does test_webctl_ctl.py's
+    # "ws", whose test puts the radio back where it was. test_ppp_link.py's "ppp" has PPP on the serial port, which
+    # a debug link frame there would end (ppp.md 4); its tests change nothing
+    if "radio" not in request.fixturenames or any(f in request.fixturenames for f in SERIAL_OFF):
         yield
         return
     r = request.getfixturevalue("radio")
+    if getattr(r.link, "air", False):
+        # Over the air the radio refuses every write (debuglink.md 7.3), so a test can only change it in a detour,
+        # which the radio puts back itself: nothing to snapshot, and each read would be a burst on the channel
+        r.tx_gate(False)
+        yield
+        return
     may_transmit = "radio_tx" in request.keywords
     r.tx_gate(may_transmit)
     snap = r.snapshot()
@@ -146,8 +158,24 @@ def sdr_bench(pytestconfig):
     if not b.api:
         skip("bench", "no bench board: give --bench-api HOST[:PORT] (no bench test runs, the DMR audio smoke neither)")
     if not b.reachable():
-        skip("bench", f"bench board {b.api} (receive {b.api_rx}) not answering on the line protocol, with a TX "
-                      "frequency and its receiver running")
+        # Given and not there: the rig is broken, and every bench test would skip; the run stops (hil_run.py)
+        raise RigError(f"bench board {b.api} (receive {b.api_rx}) not answering on the line protocol, with a TX "
+                       "frequency and its receiver running")
+    yield b
+    b.remove_run_dirs()
+
+
+@pytest.fixture(scope="session")
+def sdr_bench_2(pytestconfig):
+    """A second bench transmitter (--bench-api-2), for a test that needs two signals at once"""
+    api = pytestconfig.getoption("--bench-api-2")
+    if not api:
+        skip("bench", "no second bench transmitter: give --bench-api-2 HOST[:PORT]")
+    b = SdrBench(allow_rf=pytestconfig.getoption("--allow-rf"), wait_max=pytestconfig.getoption("--bench-wait-max"),
+                 api=api, api_level=pytestconfig.getoption("--bench-api-level"))
+    if not b.reachable():
+        skip("bench", f"the second bench board {b.api} not answering on the line protocol, with a TX frequency and "
+                      "its receiver running")
     yield b
     b.remove_run_dirs()
 

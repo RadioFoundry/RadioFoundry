@@ -5,7 +5,13 @@ the rig may transmit on (README.md, "The rig's configuration"). None of them has
 comes from the command line, else $RFOUNDRY_HIL_<NAME>, else the rig's TOML file (--hil-config, else
 $RFOUNDRY_HIL_CONFIG, else ~/.config/rfoundry/hil.toml), whose keys are the option names with _ for -. A test that
 needs a value no one gave skips (kind opt_in). With --allow-rf, every transmit frequency given must be in tx_mhz,
-and the bench client refuses to key anywhere else."""
+and the bench client refuses to key anywhere else.
+
+The file's [board.<id>] table (the id in boards/) holds one radio's run: with --hil-board <id> (tools/bringup.py run
+passes its --radio) its values come before the file's top level, and it may also give any other option that takes a
+value (--bench-api, --split-tx-mhz, --sfr-freq ...), so every run of that radio gets the same ones. The command line
+and the environment still come first. A flag (the --allow-* ones) stays on the command line: a file never grants a
+transmission."""
 import os
 
 import pytest
@@ -19,6 +25,17 @@ RIG = {
     "dmr-cc": (int, "the DMR test channel's color code", False),
     "dmr-tg": (int, "the talkgroup the bench transmitter calls (in the radio channel's RX group list)", False),
     "fm-mhz": (float, "MHz: the FM test frequency (the radio's VFO)", True),
+    "p25-mhz": (float, "MHz: the P25 test frequency (the radio's VFO; test_p25_tx_off_air)", True),
+    "p25-trunk-channel": (str, "the name of a stored P25 trunked channel (kind 3) whose system's control channel is "
+                               "heard at the rig (test_p25_trunk_follow; receive only)", False),
+    "p25-cc-mhz": (float, "MHz: where the bench plays a P25 control channel for test_p25_trunk_tx", True),
+    "p25-cc-in-mhz": (float, "MHz: that control channel's inbound frequency, where the radio sends its requests "
+                             "(test_p25_trunk_tx)", True),
+    "p25-voice-mhz": (float, "MHz: where the radio transmits on the voice channel the bench's control channel grants "
+                             "(its inbound side; test_p25_trunk_tx)", True),
+    "p25-voice-out-mhz": (float, "MHz: where a second bench transmitter plays the call the bench's control channel "
+                                 "grants (the voice channel's outbound side; test_p25_trunk_rx)", True),
+    "nxdn-mhz": (float, "MHz: the NXDN test frequency (the radio's VFO; test_nxdn_tx_off_air)", True),
     "noaa-mhz": (float, "MHz: a NOAA weather radio station heard at the rig (test_fm; receive only)", False),
     "vhf-fm-mhz": (float, "MHz: a VHF FM frequency the bench transmits on (test_fm: receive in the VHF band)", True),
     "aprs-test-mhz": (float, "MHz: test_aprs's AFSK frequency, an amateur simplex frequency that is not an APRS "
@@ -34,17 +51,44 @@ RIG = {
     "wattmeter-mhz": (str, "MHz, comma separated: where the wattmeter check keys every power level (test_fm_tx "
                            "--manual; default 445,146, the middle of where hams transmit on 70 cm and 2 m); each "
                            "must be in tx_mhz", True),
+    "t3-rx-mhz": (float, "MHz: a Tier III site's control channel as the radio receives it (test_t3_site; the site is "
+                         "the rig's own, always on the air)", False),
+    "t3-tx-mhz": (float, "MHz: that control channel's inbound frequency, where the radio transmits (test_t3_site)",
+                  True),
+    "t3-payload-tx-mhz": (str, "MHz, comma separated: the Tier III site's payload channels' inbound frequencies, "
+                                "where the radio transmits once granted, when they aren't the control channel's "
+                                "(test_t3_site); each must be in tx_mhz", True),
+    "t3-lcn": (int, "the Tier III control channel's logical channel number", False),
+    "t3-system": (str, "the Tier III site's identity MODEL,NET,SITE (model 0 tiny, 1 small, 2 large, 3 huge)", False),
+    "t3-cc": (int, "the Tier III site's color code", False),
+    "t3-tg": (int, "the talkgroup test_t3_site registers with and calls", False),
+    "t3-own-id": (int, "the DMR ID the radio uses on the Tier III site (test_t3_site; default: its codeplug ID)",
+                  False),
+    "t3-peer": (int, "a second radio ID the Tier III site grants individual calls to (test_t3_private_call)", False),
+    "t3-broadcast-tg": (int, "a talkgroup the Tier III site takes broadcast calls to (test_t3_broadcast)",
+                        False),
+    "t3-tg-list": (str, "talkgroups, comma separated, the radio subscribes to after --t3-tg as a list "
+                        "(test_t3_reg_list)", False),
+    "t3-call-cmd": (str, "a shell command that has another radio on the Tier III site make one group call to --t3-tg "
+                         "carrying speech (test_t3_follow_speech); it returns once the call is asked for", False),
+    "t3-cease-cmd": (str, "a shell command that has the Tier III site end the radio's over on --t3-tg with a reverse "
+                          "channel cease, e.g. another radio's transmit interrupt (test_t3_cease); it returns once "
+                          "that is asked for", False),
     "tx-mhz": (str, "MHz, comma separated: the frequencies this rig may transmit on (the radio and the bench); "
                     "--allow-rf needs it", False),
 }
 # the transmit frequencies among the other options (None when not given)
-TX_OPTIONS = ("dmr-freq", "fm-mhz", "aprs-test-mhz", "sfr-freq", "roam-rx", "roam-tx", "split-out-mhz",
-              "split-tx-mhz", "outbound-mhz", "am-mhz", "vhf-fm-mhz")
+TX_OPTIONS = ("dmr-freq", "fm-mhz", "p25-mhz", "aprs-test-mhz", "sfr-freq", "roam-rx", "roam-tx", "split-out-mhz",
+              "split-tx-mhz", "outbound-mhz", "am-mhz", "vhf-fm-mhz", "repeater-in-mhz", "t3-tx-mhz", "p25-cc-mhz",
+              "p25-cc-in-mhz", "p25-voice-mhz", "p25-voice-out-mhz", "nxdn-mhz")
 
 
 def add_options(g):
     g.addoption("--hil-config", default=None, metavar="TOML",
                 help=f"the rig's values (default $RFOUNDRY_HIL_CONFIG, else {DEFAULT_FILE} when it exists)")
+    g.addoption("--hil-board", default=os.environ.get("RFOUNDRY_HIL_BOARD"), metavar="ID",
+                help="the board whose [board.<id>] table in the rig's file applies (default $RFOUNDRY_HIL_BOARD; "
+                     "tools/bringup.py run passes its --radio)")
     for name, (_, text, _) in RIG.items():
         g.addoption(f"--{name}", default=None, help=f"{text} (or ${env_name(name)}, or {key(name)} in the rig's file)")
 
@@ -59,6 +103,8 @@ def key(name):
 
 def _file(config):
     path = config.getoption("--hil-config") or os.environ.get("RFOUNDRY_HIL_CONFIG")
+    if path == "none":          # no rig file (tools/ci.sh: the checks don't depend on the rig)
+        return {}, None
     explicit = path is not None
     path = os.path.expanduser(path or DEFAULT_FILE)
     if not os.path.exists(path):
@@ -97,11 +143,27 @@ def configure(config):
     global CONFIG
     CONFIG = config
     data, path = _file(config)
+    boards = data.pop("board", {})
     for k in data:
         # exactly key(name): a hyphenated key would pass a looser test and then never be read
         if k not in {key(n) for n in RIG} | {key(n) for n in TX_OPTIONS}:
             raise pytest.UsageError(f"{path}: unknown key {k!r} (keys: {', '.join(key(n) for n in RIG)}, "
-                                    f"{', '.join(key(n) for n in TX_OPTIONS if n not in RIG)})")
+                                    f"{', '.join(key(n) for n in TX_OPTIONS if n not in RIG)}, [board.<id>])")
+    board = config.getoption("--hil-board")
+    own = dict(boards.get(board, {})) if board else {}
+    for k, v in list(own.items()):
+        if k in {key(n) for n in RIG} | {key(n) for n in TX_OPTIONS}:
+            data[k] = v         # the board's value before the file's top level
+            continue
+        if k == "radio_port":
+            raise pytest.UsageError(f"{path} [board.{board}]: radio_port: ports move when cables do, give it on the "
+                                    "command line")
+        cur = getattr(config.option, k, None) if hasattr(config.option, k) else KeyError
+        if cur is KeyError or isinstance(cur, bool) or isinstance(v, bool):
+            why = "a flag stays on the command line" if cur is not KeyError else "no such option"
+            raise pytest.UsageError(f"{path} [board.{board}]: {k!r}: {why}")
+        if cur is None:         # not given on the command line or by its environment variable
+            setattr(config.option, k, v)
     for name in list(RIG) + [n for n in TX_OPTIONS if n not in RIG]:
         dest = key(name)
         typ = RIG[name][0] if name in RIG else float
@@ -120,10 +182,11 @@ def configure(config):
         if given and not allowed:
             raise pytest.UsageError("--allow-rf: give the frequencies this rig may transmit on (--tx-mhz, "
                                     f"${env_name('tx-mhz')} or tx_mhz in the rig's file)")
+        given.update({f"t3-payload-tx-mhz {f:g}": f for f in t3_payload_tx_mhz(config)})
         bad = {n: f for n, f in given.items() if not tx_allowed(config, f)}
         if bad:
             raise pytest.UsageError("transmit frequencies not in tx_mhz: "
-                                    + ", ".join(f"--{n} {f:g}" for n, f in bad.items()))
+                                    + ", ".join(f"--{n}" if " " in n else f"--{n} {f:g}" for n, f in bad.items()))
 
 
 def tx_allowed(config, mhz):
@@ -142,14 +205,25 @@ def wattmeter_mhz(config=None):
     return [float(x) for x in str(v).replace(",", " ").split()] if v else list(WATTMETER_MHZ)
 
 
+def t3_payload_tx_mhz(config=None):
+    """The Tier III payload channels' transmit frequencies (MHz): --t3-payload-tx-mhz, else none"""
+    config = config or CONFIG
+    v = getattr(config.option, key("t3-payload-tx-mhz"), None) if config is not None else None
+    try:
+        return [float(x) for x in str(v).replace(",", " ").split()] if v else []
+    except ValueError:
+        raise pytest.UsageError(f"--t3-payload-tx-mhz {v!r}: MHz, comma separated")
+
+
 def run_tx_mhz(config=None):
     """The run's own transmit frequencies (MHz, sorted, each once): the TX_OPTIONS given, with --allow-rf (they are
-    in tx_mhz, configure() checked), and with --manual the wattmeter check's that are in tx_mhz; none without
+    in tx_mhz, configure() checked), the Tier III payload channels', and with --manual the wattmeter check's that are in tx_mhz; none without
     --allow-rf. The firmware's test TX limit allows only these (Radio.tx_gate)"""
     config = config or CONFIG
     if config is None or not config.getoption("--allow-rf"):
         return []
     out = {round(float(f), 6) for f in (getattr(config.option, key(n), None) for n in TX_OPTIONS) if f is not None}
+    out |= {round(f, 6) for f in t3_payload_tx_mhz(config)}
     if config.getoption("--manual"):
         out |= {round(f, 6) for f in wattmeter_mhz(config) if tx_allowed(config, f)}
     return sorted(out)

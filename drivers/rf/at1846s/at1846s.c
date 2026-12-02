@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // AT1846S RF transceiver driver (docs/spec/hardware-dm1701.md section 5; AT1846S datasheet and programming guide)
 #include "at1846s.h"
+#include <stddef.h>
 #include "rf/subaudio/subaudio.h"
 
 #define REG_PAGE	0x7F
@@ -45,7 +46,7 @@ static const reg_val_t init_regs[] = {
 	{ 0x5A, 0x06DB },
 	{ 0x63, 0x16AD },	// pre-emphasis bypass threshold
 	{ 0x0F, 0x8A24 },
-	{ 0x05, 0x8763 },
+	{ 0x05, AT1846S_R05_NORMAL },
 	{ 0x30, 0x40A4 },	// prepare calibration
 	{ 0x30, 0x40A6 },	// calibration enable
 };
@@ -92,7 +93,9 @@ static const reg_val_t fm_regs[] = {
 static const reg_val_t dmr_regs[] = {
 	{ 0x40, 0x0031 },	// bit 0 set: low-frequency baseband for 4FSK
 	{ 0x15, 0x1100 },
-	{ 0x32, 0x4495 },
+	// AGC target 18 (bits 11:6) with bits 2:0 clear: at 2 or more the AGC overloads the start of every simplex burst
+	// (30 ms on, 30 off), about a bit a frame from -85 to -40 dBm (hardware-dm1701.md 5.5)
+	{ 0x32, 0x4490 },
 	{ 0x3A, 0x00C3 },
 	{ 0x3C, 0x1B34 },
 	{ 0x3F, 0x29D1 },
@@ -101,7 +104,10 @@ static const reg_val_t dmr_regs[] = {
 	{ 0x43, 0x0100 },
 	{ 0x48, 0x19B1 },
 	{ 0x58, 0x9CDD },	// audio filters off
-	{ 0x44, 0x07FF },	// AF gain 100 %
+	// Receive audio 1 dB under full (dac_vgain 0xE): the 4FSK level the modem decodes best between transmitters
+	// 15 % under and over the standard's deviation; full gain corrects a bit a frame from one that over-deviates,
+	// and 2 dB under loses sync to one that under-deviates (hardware-dm1701.md 5.5)
+	{ 0x44, 0x07EF },
 };
 
 // 5.3: [state][bw]
@@ -182,9 +188,31 @@ void at1846s_cache_clear(at1846s_t *dev)
 	dev->page = -1;
 }
 
+uint16_t at1846s_r05(const at1846s_spur_cfg_t *cfg, uint32_t hz)
+{
+	if (cfg == NULL) {
+		return AT1846S_R05_NORMAL;
+	}
+	for (uint8_t i = 0; i < cfg->spurs_n; i++) {
+		if (cfg->spurs[i].hz == hz) {
+			return cfg->spurs[i].r05;
+		}
+	}
+	if (cfg->step_hz != 0u && hz % cfg->step_hz == 0u) {
+		return cfg->step_r05;
+	}
+	return AT1846S_R05_NORMAL;
+}
+
+void at1846s_set_spurs(at1846s_t *dev, const at1846s_spur_cfg_t *cfg)
+{
+	dev->spur = cfg;
+}
+
 void at1846s_attach(at1846s_t *dev, const at1846s_bus_t *bus)
 {
 	dev->bus = bus;
+	dev->spur = NULL;
 	at1846s_cache_clear(dev);
 	dev->bw = -1;
 	dev->mode = -1;
@@ -319,12 +347,12 @@ static at1846s_bw_t cur_bw(const at1846s_t *dev)
 	return dev->bw == AT1846S_BW_25K ? AT1846S_BW_25K : AT1846S_BW_12K5;
 }
 
-bool at1846s_set_freq(at1846s_t *dev, uint32_t hz)
+bool at1846s_set_freq(at1846s_t *dev, uint32_t hz, uint32_t ch_hz)
 {
 	uint32_t word = at1846s_freq_word(hz);
 	bool ok = at1846s_write_force(dev, 0, REG_CTRL, at1846s_state_value(cur_bw(dev), AT1846S_STATE_IDLE));
 	dev->state = AT1846S_STATE_IDLE;
-	ok &= at1846s_write_force(dev, 0, 0x05, 0x8763);
+	ok &= at1846s_write_force(dev, 0, 0x05, at1846s_r05(dev->spur, ch_hz));
 	ok &= at1846s_write_force(dev, 0, 0x29, (uint16_t)((word >> 16) & 0x3FFFu));
 	ok &= at1846s_write_force(dev, 0, 0x2A, (uint16_t)(word & 0xFFFFu));
 	ok &= at1846s_write(dev, 0, 0x49, 0x0C15);	// squelch open / shut thresholds

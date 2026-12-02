@@ -13,7 +13,8 @@ import time
 
 import pytest
 
-from rfoundry_hil import LONG, as_int, skip, skip_if
+from hil_config import rig
+from rfoundry_hil import HIL_SMS_PREFIX, LONG, as_int, bench_sms, skip, skip_if
 from rfoundry_debug import DOWN, UP
 
 
@@ -76,12 +77,17 @@ def test_hub_and_back(home):
     assert s["ui.depth"] == "2"
     r.press("back")
     wait_screen(r, "hub", "BACK goes up to the Hub")
-    r.press("7")
-    wait_screen(r, "settings", "Settings on 7")
-    r.press("2")
-    wait_screen(r, "group", "a settings group on 2")
+    if "UI_SETTINGS" in r.features():
+        r.press("7")
+        wait_screen(r, "settings", "Settings on 7")
+        r.press("2")
+        wait_screen(r, "group", "a settings group on 2")
+    else:
+        # Built without the Settings menu: depth 2 through Contacts again
+        r.press("1")
+        wait_screen(r, "contacts", "Contacts on 1")
     r.press("back", LONG)
-    s = wait_screen(r, "home", "long BACK goes Home from depth 3")
+    s = wait_screen(r, "home", "long BACK goes Home")
     assert s["ui.depth"] == "0"
 
 
@@ -162,9 +168,12 @@ def test_recent_from_the_hub(home):
 
 
 @pytest.mark.feature("channel_list")
+@pytest.mark.needs_switch("CHANNEL_LIST")
 def test_zones_and_channels_lists(home):
     """Hub 4 lists the VFO and the zones, hub 5 every channel by number; OK on a channel opens its settings page."""
     r = home
+    if "CHANNEL_LIST" not in r.features():
+        skip("not_built", "built without CONFIG_CHANNEL_LIST: no Zones or Channels list")
     r.press("ok")
     wait_screen(r, "hub")
     r.press("4")
@@ -305,6 +314,28 @@ VFO_KEYS = ("mode", "rx_hz", "ch.bw", "ch.rx_tone", "ch.tx_tone", "dmr.cc", "dmr
 def vfo_state(r):
     v = r.view(["core", "channel", "dmr"])
     return {k: v.get(k) for k in VFO_KEYS}
+
+
+@pytest.mark.feature("vfo")
+def test_vfo_toggle_key(home):
+    """VFO/Channel (a side key function, or a VFO/MR key): a press opens the VFO, the next one goes back to the channel
+    it left. Only a press: on a radio with a VFO/MR key an injected long press holds that key, whose long press is Copy
+    to VFO (the host flows check the long press). Nothing is transmitted or written."""
+    r = home
+    feats = r.features()
+    if "VFO_FM" not in feats and "VFO_DMR" not in feats:
+        skip("not_built", "built without a VFO")
+    chan = r.leave_vfo()    # a session that found the radio in the VFO puts it back there before each test
+    try:
+        r.press("vfo_toggle")
+        r.wait_for(lambda x: x.get("vfo") == "1", what="the VFO")
+        r.press("vfo_toggle")
+        v = r.wait_for(lambda x: x.get("vfo") == "0", what="the channel again")
+        assert v["zone_pos"] == chan["zone_pos"], v
+    finally:
+        if r.core().get("vfo") == "1":
+            r.link.vfo(False)
+            r.wait_for(lambda x: x.get("vfo") == "0", what="VFO off")
 
 
 @pytest.mark.feature("vfo")
@@ -463,15 +494,37 @@ def test_long_press_time_reaches_input(home):
     r.wait_for(lambda x: as_int(x.get("input.long_ms")) == before, sections=("link",), what="long press time back")
 
 
+@pytest.mark.feature("vfo")
+@pytest.mark.needs_switch("UI_SETTINGS")
+def test_vfo_step_setting(home):
+    """Settings > Talk & listen > VFO step: the radio core takes the new step (core.vfo_step_hz). OK steps through the
+    list, so going the rest of the way round puts back the step the radio had."""
+    r = home
+    if "VFO" not in r.features():
+        skip("not_built", "built without the VFO")
+    core = r.view(["core"])
+    if core.get("bcast") == "1":
+        skip("state", "in the broadcast band the step is the FM broadcast step's")
+    before = core["vfo_step_hz"]
+    row = "ok 7 3 down down down"
+    values = 11 if "AM_RX" in r.features() else 10     # 8.33 kHz is listed with air band receive
+    settings_keys(r, row + " ok")
+    try:
+        r.wait_for(lambda x: x.get("vfo_step_hz") != before, sections=("core",), what="another VFO step")
+    finally:
+        settings_keys(r, row + " ok" * (values - 1))
+    r.wait_for(lambda x: x.get("vfo_step_hz") == before, sections=("core",), what="the VFO step back")
+
+
 @pytest.mark.feature("key_lock")
 def test_auto_lock(home):
-    """Settings > Privacy > Auto lock 30 s locks the keys after 30 s without a key; set back to Off after."""
+    """Settings > Key lock > Auto lock 30 s locks the keys after 30 s without a key; set back to Off after."""
     r = home
     if r.unlock_key() == "none":
         skip("no_hw", "no key on the radio unlocks: auto lock never locks it")
     if as_int(r.view(["storage"]).get("settings.auto_lock_s"), 0) != 0:
         skip("state", "auto lock is already on")
-    settings_keys(r, "ok 7 4 down down ok")
+    settings_keys(r, "ok 7 9 ok")
     try:
         r.wait_for(lambda x: x.get("settings.auto_lock_s") == "30", sections=("storage",), what="auto lock 30 s")
         assert ui(r)["ui.locked"] == "0"
@@ -538,7 +591,7 @@ def test_updown_changes_the_zone(home):
 @pytest.mark.feature("dmr_privacy")
 @pytest.mark.needs_switch("UI_SETTINGS")
 def test_privacy_key_entry(home):
-    """Settings > Privacy: key type Motorola, key typed 123 (slot 1); type Off again removes it."""
+    """Settings > Privacy: key type 8-bit, key typed 123 (slot 1); type Off again removes it."""
     r = home
     if "DMR_PRIVACY" not in r.features():
         skip("not_built", "built without CONFIG_DMR_PRIVACY")
@@ -551,7 +604,7 @@ def test_privacy_key_entry(home):
         skip("state", "a privacy key is set already: not overwriting it")
     settings_keys(r, "ok 7 4 ok down ok 1 2 3 ok")
     try:
-        r.wait_for(lambda x: x.get("settings.privacy_type") == "1", sections=("storage",), what="key type Motorola")
+        r.wait_for(lambda x: x.get("settings.privacy_type") == "1", sections=("storage",), what="key type 8-bit")
         if r.core().get("mode") == "dmr":
             r.press("quick")
             wait_screen(r, "quick")
@@ -560,16 +613,20 @@ def test_privacy_key_entry(home):
             leave_quick(r)
             r.press("back")
     finally:
-        settings_keys(r, "ok 7 4 ok ok")	# Motorola -> Anytone -> Off
+        settings_keys(r, "ok 7 4 ok ok")	# 8-bit -> 16-bit -> Off
     r.wait_for(lambda x: x.get("settings.privacy_type") == "0", sections=("storage",), what="the key removed")
 
 
 @pytest.mark.feature("key_lock")
 @pytest.mark.radio_tx
-def test_ptt_when_locked_off(home):
-    """Settings > Privacy > PTT when locked Off: with the keys locked an injected PTT doesn't transmit and the UI
-    says how to unlock. Marked radio_tx: if the block failed the radio would key up (lowest power)."""
+def test_ptt_when_locked_off(home, pytestconfig):
+    """Settings > Key lock > PTT when locked Off: with the keys locked an injected PTT doesn't transmit and the UI
+    says how to unlock. Marked radio_tx: if the block failed the radio would key up (lowest power), so it does that
+    on the DMR test channel (--dmr-freq), not on whatever channel the radio was left on (a receive-only one is refused
+    by the TX guard before the radio sees the PTT)."""
     r = home
+    r.find_channel(round(rig(pytestconfig, "dmr-freq") * 1e6), "dmr")
+    r.go_home()
     flags = ui_flags(r)
     if flags is None:
         skip("not_built", "firmware without settings.ui_flags")
@@ -578,7 +635,7 @@ def test_ptt_when_locked_off(home):
     if r.unlock_key() != "quick":
         skip("no_hw", "the radio has no QUICK key to lock and unlock it with")
     r.lowest_power()
-    settings_keys(r, "ok 7 4 down down down ok")
+    settings_keys(r, "ok 7 9 down ok")
     try:
         r.wait_for(lambda x: not as_int(x.get("settings.ui_flags"), 0x10) & 0x10, sections=("storage",),
                    what="PTT when locked off")
@@ -597,7 +654,7 @@ def test_ptt_when_locked_off(home):
     finally:
         if ui(r).get("ui.locked") == "1":
             r.press("quick", LONG)
-        settings_keys(r, "ok 7 4 down down down ok")
+        settings_keys(r, "ok 7 9 down ok")
     r.wait_for(lambda x: as_int(x.get("settings.ui_flags"), 0) & 0x10, sections=("storage",),
                what="PTT when locked on again")
 
@@ -686,25 +743,63 @@ def test_zone_editor_moves_a_channel(home):
 
 
 @pytest.mark.feature("dmr_sms")
-@skip_if(os.environ.get("RFOUNDRY_HIL_DELETE_MESSAGE") != "1", "opt_in",
-         "deletes the newest inbox message: set RFOUNDRY_HIL_DELETE_MESSAGE=1")
-def test_delete_message(home):
-    """Hub 2 (Messages), OK on the newest, Delete (the fourth action): the inbox has one message less."""
+@pytest.mark.rf_fallback
+@pytest.mark.delete_message
+# The firmware deletes by row number. An arrival after the final read can take row zero.
+@skip_if(os.environ.get("RFOUNDRY_HIL_DELETE_MESSAGE") not in ("hil", "1"), "opt_in",
+         "isolate the receiver from other message sources and set RFOUNDRY_HIL_DELETE_MESSAGE=hil, "
+         "or authorize deletion from a disposable inbox with RFOUNDRY_HIL_DELETE_MESSAGE=1")
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_delete_message(home, request, pytestconfig):
+    """Hub 2 (Messages), OK on the newest, Delete (the last action): the inbox has one message less. Only a message
+    from an isolated bench (RFOUNDRY_HIL_DELETE_MESSAGE=hil) or a disposable inbox
+    (RFOUNDRY_HIL_DELETE_MESSAGE=1) can be deleted. On the isolated bench the selected text must start with
+    HIL_SMS_PREFIX. With --allow-rf the bench can supply that message."""
     r = home
+    if r.data_view().get("data.built") != 1:
+        skip("not_built", "built without the DMR data features")
+
+    def require_dmr_rows():
+        # The Messages screen merges DMR and APRS by age. inbox(0) identifies only the newest DMR message.
+        aprs = r.view(["aprs"])
+        if aprs.get("aprs.built") != "0" and aprs.get("aprs.messages") != "0":
+            skip("state", "cannot identify the first Messages row as DMR with this APRS inbox")
+
+    require_dmr_rows()
     n = as_int(r.view(["dmr_data"]).get("data.inbox_count"))
-    if not n:
-        skip("state", "the inbox is empty (or no data core)")
+    newest = (r.link.inbox(0) or {}) if n else {}
+    if not newest.get("text", "").startswith(HIL_SMS_PREFIX) and os.environ.get("RFOUNDRY_HIL_DELETE_MESSAGE") != "1":
+        if not pytestconfig.getoption("--allow-rf"):
+            skip("opt_in", "the newest inbox message isn't a HIL test's: give --allow-rf (the bench sends one) or set "
+                           "RFOUNDRY_HIL_DELETE_MESSAGE=1 to delete it")
+        n = bench_sms(r, request.getfixturevalue("sdr_bench"), rig(pytestconfig, "dmr-freq"),
+                      rig(pytestconfig, "dmr-cc"))
+        newest = r.link.inbox(0) or {}
+        if not newest.get("text", "").startswith(HIL_SMS_PREFIX):
+            skip("state", "the bench message is no longer first in the DMR inbox")
+    if not n or not newest:
+        skip("state", "the inbox is empty")
     r.press("ok")
     wait_screen(r, "hub")
     r.press("2")
-    wait_screen(r, "messages")
+    if as_int(wait_screen(r, "messages").get("ui.focus")) != 0:
+        skip("state", "the first Messages row is not selected")
     r.press("ok")
-    wait_screen(r, "message")
-    for _ in range(3):
+    s = wait_screen(r, "message")
+    last = as_int(s.get("ui.count")) - 1     # Delete is the last row: a long message has Full message first
+    for _ in range(last):
         r.press("down")
+    r.wait_for(lambda v: as_int(v.get("ui.focus")) == last, sections=("link",), what="Delete (the last row)")
+    require_dmr_rows()
+    current = r.link.inbox(0)
+    # Opening the message marks it read. Its addresses, format and text must still match before Delete.
+    if not current or any(current.get(k) != newest.get(k) for k in ("src", "dst", "group", "format", "text")):
+        skip("state", "the selected DMR message changed before Delete")
     r.press("ok")
     r.wait_for(lambda x: as_int(x.get("data.inbox_count")) == n - 1, sections=("dmr_data",), what="one message less")
-    assert "deleted" in ui(r).get("ui.toast", "")
+    # The toast shows a UI tick after the inbox changes
+    r.wait_for(lambda v: "deleted" in v.get("ui.toast", ""), sections=("link",), what="the Message deleted toast")
 
 
 @pytest.mark.feature("ui_settings")

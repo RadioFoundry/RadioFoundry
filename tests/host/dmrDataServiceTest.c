@@ -16,6 +16,7 @@
 #include <string.h>
 #define DMR_DATA_SERVICE_TEST
 #include "../../core/dmr/dmrDataService.c"
+#include "../../core/position/nmea.h"
 
 static int failures = 0;
 
@@ -31,7 +32,7 @@ static dmrDataChannel_t ch = { .ownId = OUR_ID, .talkGroup = 9, .rmo = false, .c
 static bool channelClear = true;
 static bool txAccept = true;
 static bool txAutoDone = true;		// the fake stack finishes each list at once
-static int events[16];
+static int events[32];
 
 // Zone sharing's receive hook (zoneShareSvc.c in the firmware): what the service handed it
 static int zsRxCalls;
@@ -50,9 +51,10 @@ void dmrDataServiceZoneShareRx(uint32_t src, bool group, const uint8_t *payload,
 
 static bool haveLocation = false;
 static int positionLatMinutes = 0;// the test moves the radio north by this many 1/10000 minutes
-bool dmrDataServiceGetPosition(lrrpPosition_t *position)
+static bool fakeOwnPosition(lrrpPosition_t *position, uint32_t nowMs, void *ctx)
 {
-	memset(position, 0, sizeof(*position));
+	(void)nowMs;
+	(void)ctx;
 	if (!haveLocation)
 	{
 		return false;
@@ -184,13 +186,29 @@ static bool fakeTxStart(const dmrBurst_t *bursts, int count, void *ctx)
 
 static bool fakeClear(uint32_t nowMs, void *ctx) { return channelClear; }
 static bool fakeInRxGroup(uint32_t tg, void *ctx) { return tg == 91; }
-static void fakeNotify(const dmrDataEvent_t *e, void *ctx) { if (e->kind < 16) events[e->kind]++; }
+static void fakeNotify(const dmrDataEvent_t *e, void *ctx) { if (e->kind < 32) events[e->kind]++; }
 
 static int packetsHeard;
 static void fakePacket(const dmrDataPacket_t *p, void *ctx) { packetsHeard++; }
 
+static int positionsHeard;
+static uint32_t positionSrc;
+static uint8_t positionText[96];
+static int positionLength;
+static nmea_fix_t positionFix;
+static bool positionParsed;
+static void fakePosition(uint32_t src, const uint8_t *nmea, int length, uint32_t nowMs, void *ctx)
+{
+	positionsHeard++;
+	positionSrc = src;
+	positionParsed = nmea_parse_unchecked(nmea, length, &positionFix);// as radio_sm's hook parses it
+	positionLength = (length < (int)sizeof(positionText)) ? length : (int)sizeof(positionText);
+	memcpy(positionText, nmea, positionLength);
+}
+
 static const dmrDataEnv_t fakeEnv = { .txStart = fakeTxStart, .channelClear = fakeClear, .inRxGroup = fakeInRxGroup,
-									  .notify = fakeNotify, .packet = fakePacket };
+									  .notify = fakeNotify, .packet = fakePacket, .position = fakePosition,
+									  .ownPosition = fakeOwnPosition };
 
 // The radio task: ticks every 10 ms for a while, everything queued goes out
 static void runMainTask(int ms)
@@ -562,6 +580,32 @@ static void testLrrp(void)
 	CHECK(countLrrp(0x0D) == 0);
 	CHECK(dmrDataServiceLrrpTriggerCount() == 0);
 
+	// A period under 30 s (1 s asked): reports 30 s apart, the first after 5 s
+	sentCount = 0;
+	receiveLrrp("0909220411223344343101");
+	runMainTask(8000);
+	CHECK(countLrrp(0x0B) == 1);
+	CHECK(countLrrp(0x0D) == 1);
+	runMainTask(25000);
+	CHECK(countLrrp(0x0D) == 1);
+	runMainTask(5000);
+	CHECK(countLrrp(0x0D) == 2);
+	receiveLrrp("0f06220411223344");
+	runMainTask(3000);
+	CHECK(dmrDataServiceLrrpTriggerCount() == 0);
+
+	// A period past what milliseconds hold in 32 bits (4294968 s): capped at a day, not a period of a few hundred ms
+	sentCount = 0;
+	receiveLrrp("090c220411223344343182869238");
+	runMainTask(8000);
+	CHECK(countLrrp(0x0B) == 1);
+	CHECK(countLrrp(0x0D) == 1);
+	runMainTask(120000);
+	CHECK(countLrrp(0x0D) == 1);
+	receiveLrrp("0f06220411223344");
+	runMainTask(3000);
+	CHECK(dmrDataServiceLrrpTriggerCount() == 0);
+
 	// Distance 500 m checked every 30 s: the first report, then only once it has moved 500 m
 	sentCount = 0;
 	receiveLrrp("090922015534311e788374");
@@ -649,21 +693,22 @@ static void testSignaling(void)
 	runMainTask(500);
 	CHECK(sentCount == 2);
 
-	// A radio check with the reply off: counted, not answered; on: answered (the request echoed, octet 3 cleared)
-	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0x80, OUR_ID, RADIO_B);
+	// A radio check in the FID 0x10 form (octet 3 0x00, the checker in octets 4-6, us in 7-9) with the reply off:
+	// counted, not answered; on: answered (the request echoed, octet 3 0x80)
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0x00, RADIO_B, OUR_ID);
 	runMainTask(500);
 	CHECK(sentCount == 2);
 	CHECK(stats.radioChecksReceived == 1);
 	settings.radioCheckReply = true;
-	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0x80, OUR_ID, RADIO_B);
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0x00, RADIO_B, OUR_ID);
 	runMainTask(500);
 	CHECK(sentCount == 3);
-	CHECK((sent[2].kind == 'C') && (sent[2].seq == DMR_CSBKO_RADIO_CHECK) && (sent[2].extra == 0x00) &&
-		  (sent[2].dst == OUR_ID));
+	CHECK((sent[2].kind == 'C') && (sent[2].seq == DMR_CSBKO_RADIO_CHECK) && (sent[2].extra == 0x80) &&
+		  (sent[2].dst == RADIO_B));
 	CHECK(events[DMR_DATA_EV_RADIO_CHECK_ANSWERED] == 1);
 	// A bad CRC: dropped
 	{
-		uint8_t c[10] = { 0x80 | DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0, 0x80, 0, 0x03, 0xE8, 0, 0x07, 0xD2 };
+		uint8_t c[10] = { 0x80 | DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0, 0x00, 0, 0x07, 0xD2, 0, 0x03, 0xE8 };
 		dmrBurst_t b;
 		uint32_t errors = stats.rxCrcErrors;
 
@@ -676,15 +721,16 @@ static void testSignaling(void)
 		CHECK(stats.rxCrcFlagMismatch >= 1);// the modem said it was fine
 	}
 
-	// Our radio check: one CSBK, answered by the radio checked
+	// Our radio check: one CSBK in the FID 0x10 form (octet 3 0x00, us in octets 4-6, the radio checked in 7-9),
+	// answered by the radio checked (octet 3 0x80, same IDs)
 	reset();
 	CHECK(dmr_signal_radio_check(RADIO_A));
 	CHECK(!dmr_signal_call_alert(RADIO_B));// one at a time
 	runMainTask(100);
-	CHECK(countCsbk(DMR_CSBKO_RADIO_CHECK, RADIO_A) == 1);
-	CHECK(sent[0].extra == 0x80);
+	CHECK(countCsbk(DMR_CSBKO_RADIO_CHECK, OUR_ID) == 1);
+	CHECK(sent[0].extra == 0x00 && lastTx[0].payload[1] == DMR_FID_MOTOROLA && getId(&lastTx[0].payload[7]) == RADIO_A);
 	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING);
-	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0x00, RADIO_A, OUR_ID);
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0x80, OUR_ID, RADIO_A);
 	runMainTask(100);
 	uint8_t kind;
 	uint32_t dst;
@@ -692,6 +738,7 @@ static void testSignaling(void)
 	CHECK((kind == DMR_DATA_EV_RADIO_CHECK_OK) && (dst == RADIO_A));
 	CHECK(events[DMR_DATA_EV_RADIO_CHECK_OK] == 1);
 	CHECK(dmr_data_last_event().kind == DMR_DATA_EV_RADIO_CHECK_OK);
+	CHECK(sentCount == 1);// the answer isn't answered
 
 	// Our call alert with no answer: three tries, then failed
 	reset();
@@ -711,6 +758,113 @@ static void testSignaling(void)
 	CHECK(countCsbk(DMR_CSBKO_CALL_ALERT, RADIO_B) == 2);
 	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK);
 	CHECK(events[DMR_DATA_EV_CALL_ALERT_ACKED] == 1);
+}
+
+// Radio check CSBKs as heard on air (12 octets with the CRC) between radios 3229842 and 3229279. FID 0x10 form,
+// between two commercial portables: 3229842 checks 3229279, which answers
+static const uint8_t rcMotoRequest[12] = { 0xA4, 0x10, 0x00, 0x00, 0x31, 0x48, 0x92, 0x31, 0x46, 0x5F, 0xD5, 0xD3 };
+static const uint8_t rcMotoAnswer[12] = { 0xA4, 0x10, 0x00, 0x80, 0x31, 0x48, 0x92, 0x31, 0x46, 0x5F, 0x7E, 0x2A };
+#define RC_CHECKER	3229842
+#define RC_CHECKED	3229279
+
+static void receiveRaw(const uint8_t csbk12[12])
+{
+	dmrBurst_t b;
+
+	dmrDataBuildCSBK(csbk12, &b);
+	memcpy(b.payload, csbk12, 12);// the CRC as heard
+	b.flags = 0;
+	millis += 60;
+	dmrDataServiceRxBurst(&b, millis);
+}
+
+// The one CSBK sent since reset() is these 12 octets
+static bool sentExactly(const uint8_t csbk12[12])
+{
+	return (sentCount == 1) && (lastTxCount == 1) && (memcmp(lastTx[0].payload, csbk12, 12) == 0);
+}
+
+// Radio check with a commercial portable, from the CSBKs heard on air: the check and the answer both ways, our own
+// CSBKs repeated back, and late answers (docs/spec/dmr-data.md 4)
+static void testRadioCheckForms(void)
+{
+	uint32_t answered;
+
+	reset();
+	settings.radioCheckReply = true;
+	settings.radioCheckEtsi = false;
+
+	// The portable checks us: answered as the portable answers, and its retry too
+	ch.ownId = RC_CHECKED;
+	reset();
+	receiveRaw(rcMotoRequest);
+	runMainTask(500);
+	CHECK(sentExactly(rcMotoAnswer));
+	CHECK(events[DMR_DATA_EV_RADIO_CHECK_ANSWERED] == 1 && dmr_data_last_event().id == RC_CHECKER);
+	runMainTask(4000);
+	receiveRaw(rcMotoRequest);
+	runMainTask(500);
+	CHECK(sentCount == 2 && memcmp(lastTx[0].payload, rcMotoAnswer, 12) == 0);
+	// Our answer repeated back (a repeater): nothing
+	receiveRaw(rcMotoAnswer);
+	runMainTask(500);
+	CHECK(sentCount == 2 && events[DMR_DATA_EV_RADIO_CHECK_ANSWERED] == 2);
+
+	// We check the portable: the portable's request on air; its answer finishes the check
+	ch.ownId = RC_CHECKER;
+	reset();
+	answered = stats.radioChecksAnswered;
+	CHECK(dmr_signal_radio_check(RC_CHECKED));
+	runMainTask(100);
+	CHECK(sentExactly(rcMotoRequest));
+	// Our own request repeated back (a repeater): neither the answer nor a request to us
+	receiveRaw(rcMotoRequest);
+	runMainTask(100);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING && sentCount == 1);
+	receiveRaw(rcMotoAnswer);
+	runMainTask(100);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && events[DMR_DATA_EV_RADIO_CHECK_OK] == 1);
+	CHECK(stats.radioChecksAnswered == answered + 1);
+	// A second answer (to a try the first answer crossed), and one long after: dropped, never answered
+	runMainTask(1500);
+	receiveRaw(rcMotoAnswer);
+	runMainTask(10000);
+	receiveRaw(rcMotoAnswer);
+	runMainTask(500);
+	CHECK(sentCount == 1 && events[DMR_DATA_EV_RADIO_CHECK_ANSWERED] == 0);
+	CHECK(stats.radioChecksAnswered == answered + 1);
+
+	// The answer to the first try while the retry is held back: it still finishes the check, and the retry stays
+	reset();
+	CHECK(dmr_signal_radio_check(RC_CHECKED));
+	runMainTask(100);
+	CHECK(sentCount == 1);
+	ch.canTransmit = false;
+	runMainTask(2000);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_QUEUED);
+	receiveRaw(rcMotoAnswer);
+	ch.canTransmit = true;
+	runMainTask(2000);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && events[DMR_DATA_EV_RADIO_CHECK_OK] == 1 && sentCount == 1);
+
+	// The ETSI form: our request (octet 3 0x80, the checked radio in octets 4-6), our own request repeated back, then
+	// the answer with the IDs swapped
+	settings.radioCheckEtsi = true;
+	reset();
+	CHECK(dmr_signal_radio_check(RC_CHECKED));
+	runMainTask(100);
+	CHECK(sentCount == 1 && lastTx[0].payload[1] == DMR_FID_ETSI && lastTx[0].payload[3] == 0x80 &&
+		  getId(&lastTx[0].payload[4]) == RC_CHECKED && getId(&lastTx[0].payload[7]) == RC_CHECKER);
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_ETSI, 0x80, RC_CHECKED, RC_CHECKER);
+	runMainTask(100);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING && sentCount == 1);
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_ETSI, 0x00, RC_CHECKER, RC_CHECKED);
+	runMainTask(100);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && events[DMR_DATA_EV_RADIO_CHECK_OK] == 1 && sentCount == 1);
+	settings.radioCheckEtsi = false;
+
+	ch.ownId = OUR_ID;
+	reset();
 }
 
 static void ipSettings(uint8_t compress, uint8_t mode, uint8_t tries, uint32_t rule0, uint32_t rule1);
@@ -1121,6 +1275,20 @@ static void testIpTx(void)
 	respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(ns), NULL);
 	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
 
+	// The bench's rate override: the same packet confirmed at rate 1/2 (10 octets a block: 8), then back to 3/4
+	CHECK(dmrDataServiceIpConfirmedRate() == DMR_TYPE_RATE_3_4);
+	dmrDataServiceSetIpConfirmedRate(DMR_TYPE_RATE_1_2);
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(SEND_MS);
+	h = txHeader();
+	CHECK(h != NULL && (h->payload[0] & 0x4F) == (0x40 | DMR_DPF_CONFIRMED) && (h->payload[8] & 0x7F) == 8 &&
+	      lastTxCount == DMR_DATA_TX_PREAMBLES + 1 + 8 + 1 && h[1].dataType == DMR_TYPE_RATE_1_2 &&
+	      h[8].dataType == DMR_TYPE_RATE_1_2);
+	ns = (h->payload[9] >> 4) & 7;
+	respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(ns), NULL);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+	dmrDataServiceSetIpConfirmedRate(DMR_TYPE_RATE_3_4);
+
 	// The ACK before the stack reports our list done (BrandMeister answers that fast): taken, the late report ignored
 	txAutoDone = false;
 	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
@@ -1213,8 +1381,8 @@ static void testIpTx(void)
 	ch.canTransmit = true;
 
 	dmrDataServiceGetStats(&st);
-	CHECK(st.ipPackets - st0.ipPackets == 10 && st.ipSent - st0.ipSent == 7 && st.ipFailed - st0.ipFailed == 3);
-	CHECK(st.ipConfirmed - st0.ipConfirmed == 7 && st.ipCnfAcks - st0.ipCnfAcks == 5 && st.ipCnfSacks - st0.ipCnfSacks == 1);
+	CHECK(st.ipPackets - st0.ipPackets == 11 && st.ipSent - st0.ipSent == 8 && st.ipFailed - st0.ipFailed == 3);
+	CHECK(st.ipConfirmed - st0.ipConfirmed == 8 && st.ipCnfAcks - st0.ipCnfAcks == 6 && st.ipCnfSacks - st0.ipCnfSacks == 1);
 	CHECK(st.ipCnfNacks - st0.ipCnfNacks == 1 && st.ipCnfResyncs - st0.ipCnfResyncs == 1 && st.ipCnfTooLong - st0.ipCnfTooLong == 0);
 	CHECK(st.ipCnfTimeouts - st0.ipCnfTimeouts == DMR_IPC_TRIES_DEFAULT + 3 && st.ipCnfFailed - st0.ipCnfFailed == 3);
 	CHECK(st.ipCnfRetries - st0.ipCnfRetries == 2 + (DMR_IPC_TRIES_DEFAULT - 1) + 1);
@@ -1416,6 +1584,16 @@ static void testIpAddresses(void)
 	p = txPacket();
 	CHECK(p != NULL && p->sap == DMR_SAP_UDPIP_COMPRESSION);
 	CHECK(p != NULL && dmrDataGetUDP(p, &udp) && udp.dstIp == dmrDataIdAddress(false, RADIO_A));
+	// From the host behind us (usb-network.md 3.1): our peripheral network address, SAID 1, under the ID the packet
+	// goes from, also when the channel's ID changed after it was queued
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OUR_PERIPHERAL, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+							   DMR_IP_PROTO_UDP, ipL4, 8 + 20));
+	ch.ownId = OUR_ID + 1;
+	runMainTask(SEND_MS);
+	p = txPacket();
+	CHECK(p != NULL && p->sap == DMR_SAP_UDPIP_COMPRESSION && p->src == OUR_ID + 1 && p->data[2] == 0x10);
+	CHECK(p != NULL && dmrDataGetUDP(p, &udp) && udp.srcIp == dmrDataPeripheralAddress(OUR_ID + 1));
+	ch.ownId = OUR_ID;
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
 	decodeTx = true;
 
@@ -1581,7 +1759,7 @@ static void testIpText(void)
 	dmrDataUDP_t udp;
 
 	// The default (docs/spec/dmr-data.md 8)
-	CHECK(settings.smsFormat == DMR_SMS_FORMAT_ETSI_IP);
+	CHECK(settings.smsFormat == DMR_SMS_FORMAT_DEFAULT);
 
 	// The builder: UTF-16BE, UDP 5016 to 5016, full IPv4 header (SAP 4), unconfirmed
 	int count = dmrDataBuildIPText(false, RADIO_A, OUR_ID, "Hi\xE9", DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
@@ -1607,6 +1785,40 @@ static void testIpText(void)
 	CHECK(dmrDataDecodeIPText(bomLe, sizeof(bomLe), text, sizeof(text)) && (strcmp(text, "le") == 0));
 	CHECK(dmrDataDecodeIPText(bomBe, sizeof(bomBe), text, sizeof(text)) && (strcmp(text, "b?") == 0));
 	CHECK(!dmrDataDecodeIPText(be, 1, text, sizeof(text)));
+	// Control characters are dropped, the C1 ones and DEL too: the UI's text takes 0x80-0x86 as its own glyphs and
+	// icons (core/ui/font.h), so a sender's U+0082 would have drawn an arrow. Latin-1 letters stay
+	static const uint8_t c1[] = { 0x00, 'a', 0x00, 0x82, 0x00, 0x85, 0x00, 0x7F, 0x00, 0x9F, 0x00, 0x0A, 0x00, 0xE9, 0x00, 0xA0 };
+	CHECK(dmrDataDecodeIPText(c1, sizeof(c1), text, sizeof(text)) && (strcmp(text, "a\xE9\xA0") == 0));
+	// The same in ISO 8859-1 defined short data, where the bytes are the characters
+	count = dmrDataBuildEtsiText(false, OUR_ID, RADIO_A, "x\x82y\x9Fz\xF1", false, 0, bursts, DMR_DATA_MAX_BURSTS);
+	r = DMR_DATA_RX_NONE;
+	dmrDataRxReset();
+	for (int i = 0; (i < count) && (r != DMR_DATA_RX_PACKET); i++)
+	{
+		r = dmrDataRxBurst(&bursts[i]);
+	}
+	CHECK((count > 0) && (r == DMR_DATA_RX_PACKET));
+	CHECK(dmrDataDecodeEtsiText(&dmrDataRxPacket, text, sizeof(text)) && (strcmp(text, "xyz\xF1") == 0));
+	dmrDataRxReset();
+
+#if CONFIG_DMR_TMS
+	// The same in a Motorola-format TMS message (UTF-16), decoded by dmrDataDecodeTMS: the controls drop, the
+	// Latin-1 letters stay. The string literals are kept separate so a \xNN escape never swallows the next letter.
+	// TMS-only: dmrDataBuildTMS/dmrDataDecodeTMS are compiled out of a CONFIG_DMR_TMS=0 firmware (dmrDataServiceTestNoTms).
+	dmrDataTMS_t tms;
+	count = dmrDataBuildTMS(false, OUR_ID, RADIO_A, "a" "\x82" "\x85" "\x7F" "\x9F" "\xE9" "z", 1, false,
+						   DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
+	r = DMR_DATA_RX_NONE;
+	dmrDataRxReset();
+	for (int i = 0; (i < count) && (r != DMR_DATA_RX_PACKET); i++)
+	{
+		r = dmrDataRxBurst(&bursts[i]);
+	}
+	CHECK((count > 0) && (r == DMR_DATA_RX_PACKET));
+	CHECK(dmrDataGetUDP(&dmrDataRxPacket, &udp) && dmrDataDecodeTMS(udp.payload, udp.length, &tms) &&
+		  (strcmp(tms.text, "a\xE9z") == 0));
+	dmrDataRxReset();
+#endif	// CONFIG_DMR_TMS
 
 	// Ours, individual, in the default format: confirmed data (no ACK of its own), done when the ETSI response ACKs it
 	reset();
@@ -1780,6 +1992,266 @@ static void testUdpSend(void)
 	reset();
 }
 #endif
+
+// DMR APRS as a stock radio sends it (#401, heard on air): 4 preambles, an unconfirmed SAP 3 header, 7 rate 1/2
+// blocks, pad 5. User data: the compressed UDP/IP header (UDP 10110 to 10110) and an NMEA RMC sentence. Built here
+// with placeholder IDs; the blocks and their CRC-32 match the ones heard (the IDs are only in the header)
+static const char nmeaSentence[] = "$GPRMC,062544.000,A,3000.0000,N,8700.0000\0,W,0.00,0.00,051126,,,A\0";
+
+// The compressed UDP/IP header (IPID 1, SPID / DPID 0: both ports follow) and the first length octets of the sentence
+static int nmeaPacket(uint8_t *data, uint16_t srcPort, uint16_t dstPort, int length)
+{
+	static const uint8_t head[5] = { 0x00, 0x01, 0x00, 0x00, 0x00 };
+
+	memcpy(data, head, 5);
+	data[5] = srcPort >> 8;
+	data[6] = srcPort & 0xFF;
+	data[7] = dstPort >> 8;
+	data[8] = dstPort & 0xFF;
+	memcpy(&data[9], nmeaSentence, length);
+	return 9 + length;
+}
+
+static void testNmeaPosition(void)
+{
+	static const uint8_t heardCrc[4] = { 0x05, 0x8a, 0x05, 0xd6 };
+	const int full = (int)sizeof(nmeaSentence) - 1;
+	uint8_t data[9 + sizeof(nmeaSentence)];
+	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+
+	// Report 4 as heard (bytes in the comment above): the same header fields, blocks and CRC-32
+	int n = nmeaPacket(data, 10110, 10110, full);
+	CHECK((n == 75) && (data[5] == 0x27) && (data[6] == 0x7e));
+	int count = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_UDPIP_COMPRESSION, false, OUR_ID, RADIO_A, data, n,
+								   DMR_TYPE_RATE_1_2, 4, bursts, DMR_DATA_MAX_BURSTS);
+	const uint8_t *h = bursts[4].payload;
+	CHECK((count == 4 + 1 + 7) && (bursts[4].dataType == DMR_TYPE_DATA_HEADER));
+	CHECK((h[0] == 0x02) && (h[1] == 0x35) && (h[8] == 0x87) && (h[9] == 0x00));// as heard: pad 5, FMF, 7 blocks
+	CHECK(memcmp(&bursts[count - 1].payload[8], heardCrc, 4) == 0);
+	positionsHeard = 0;
+	rxBursts(bursts, count);
+	CHECK((positionsHeard == 1) && (positionSrc == RADIO_A) && (positionLength == full) &&
+		  (memcmp(positionText, nmeaSentence, positionLength) == 0));
+	CHECK(positionParsed && positionFix.fix && (positionFix.lat == 300000000) && (positionFix.lon == -870000000));
+
+	// EP: who it is for, passthrough, the ports. BVA: the ports either side of 10110
+	enum { U = DMR_DPF_UNCONFIRMED, C = DMR_DPF_CONFIRMED, PT = !CONFIG_DMR_CONTROL_STATION };
+	static const struct
+	{
+		bool group;
+		uint32_t dst;
+		uint16_t srcPort, dstPort;
+		bool passthrough;
+		bool heard;
+		uint32_t src;
+		uint8_t dpf;
+	} ep[] = {
+		{ false, OUR_ID, 10110, 10110, false, true, RADIO_A, U },	// to us
+		{ true, 91, 10110, 10110, false, true, RADIO_A, U },		// to a talkgroup we listen to
+		{ true, 9, 10110, 10110, false, true, RADIO_A, U },			// to the channel's talkgroup
+		// Whoever it is addressed to, as FM APRS hears every station: the stock setting sends it to the APRS gateway
+		{ false, 310999, 10110, 10110, false, true, RADIO_A, U },	// BrandMeister's APRS gateway (<MCC>999)
+		{ true, 92, 10110, 10110, false, true, RADIO_A, U },		// a talkgroup we don't listen to
+		{ false, RADIO_B, 10110, 10110, false, true, RADIO_A, U },	// another radio
+		{ false, RADIO_B, 10110, 10110, false, true, RADIO_A, C },	// confirmed, not ours: no ACK
+		{ false, OUR_ID, 10110, 10110, false, true, RADIO_A, C },	// confirmed to us: ACKed (below)
+		{ false, 310999, 10110, 10110, false, false, OUR_ID, U },	// our own, repeated back
+		{ false, OUR_ID, 10110, 10110, true, PT, RADIO_A, U },		// passthrough: the PC's
+		{ false, 310999, 10110, 10110, true, PT, RADIO_A, U },
+		{ false, OUR_ID, 10110, 5016, false, false, RADIO_A, U },	// another service's port
+		{ false, OUR_ID, 10110, 10109, false, false, RADIO_A, U },
+		{ false, OUR_ID, 10110, 10111, false, false, RADIO_A, U },
+		{ false, OUR_ID, 10109, 10110, false, false, RADIO_A, U },
+		{ false, OUR_ID, 10111, 10110, false, false, RADIO_A, U },
+		{ false, 310999, 10110, 4001, false, false, RADIO_A, U },	// LRRP to the gateway: not ours to answer
+	};
+	reset();
+	for (unsigned i = 0; i < sizeof(ep) / sizeof(ep[0]); i++)
+	{
+		bool forUs = !ep[i].group ? (ep[i].dst == OUR_ID) : ((ep[i].dst == 91) || (ep[i].dst == 9));
+		dmrDataStats_t st0, st1;
+
+		n = nmeaPacket(data, ep[i].srcPort, ep[i].dstPort, full);
+		count = (ep[i].dpf == DMR_DPF_CONFIRMED) ?
+				dmrDataBuildConfirmed(DMR_SAP_UDPIP_COMPRESSION, ep[i].dst, ep[i].src, data, n, DMR_TYPE_RATE_1_2, 3, true,
+									  0, 1, bursts, DMR_DATA_MAX_BURSTS) :
+				dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_UDPIP_COMPRESSION, ep[i].group, ep[i].dst, ep[i].src,
+								   data, n, DMR_TYPE_RATE_1_2, 1, bursts, DMR_DATA_MAX_BURSTS);
+		CHECK(count > 0);
+		dmrDataServiceSetPassthrough(ep[i].passthrough);
+		dmrDataServiceGetStats(&st0);
+		int inbox = dmrDataServiceMessageCount(), heardBefore = packetsHeard, sentBefore = sentCount;
+		positionsHeard = 0;
+		rxBursts(bursts, count);
+		runMainTask(3000);// a reply, if one were queued, goes out here
+		dmrDataServiceGetStats(&st1);
+		dmrDataServiceSetPassthrough(false);
+		if (positionsHeard != (ep[i].heard ? 1 : 0))
+		{
+			printf("FAIL %s:%d: packet class %u: heard %d\n", __FILE__, __LINE__, i, positionsHeard);
+			failures++;
+		}
+		// The IP gateway hook gets every packet, as before; a packet not for us gets nothing else: not counted for us,
+		// no reply or ACK, no message, no LRRP request
+		CHECK(packetsHeard == heardBefore + 1);
+		CHECK(!forUs || (ep[i].dpf != C) || (sentCount > sentBefore));// ours confirmed: still ACKed
+		if (!forUs && ((st1.rxForUs != st0.rxForUs) || (sentCount != sentBefore) || (st1.txLists != st0.txLists) ||
+				(dmrDataServiceMessageCount() != inbox) || (st1.lrrpRequests != st0.lrrpRequests)))
+		{
+			printf("FAIL %s:%d: packet class %u not for us got a reaction\n", __FILE__, __LINE__, i);
+			failures++;
+		}
+	}
+
+	// EP: the compressed header's destination network (DAID, TS 102 361-3 7.2.4.2). The stock radio sends 0 (its
+	// octet 3 is 00: SAID 0, DAID 0); 2 is a group's; 1 (USB network) is a host behind the radio, not a position for us
+	static const struct
+	{
+		uint8_t daid;
+		bool group;
+		uint32_t dst;
+		bool heard;
+	} daids[] = {
+		{ 0, false, OUR_ID, true }, { 0, false, 310999, true }, { 2, true, 91, true }, { 2, true, 92, true },
+		{ 1, false, OUR_ID, false }, { 1, false, 310999, false }, { 1, true, 91, false },
+	};
+	for (unsigned i = 0; i < sizeof(daids) / sizeof(daids[0]); i++)
+	{
+		n = nmeaPacket(data, 10110, 10110, full);
+		data[2] = daids[i].daid;
+		count = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_UDPIP_COMPRESSION, daids[i].group, daids[i].dst,
+								   RADIO_A, data, n, DMR_TYPE_RATE_1_2, 1, bursts, DMR_DATA_MAX_BURSTS);
+		positionsHeard = 0;
+		rxBursts(bursts, count);
+		if (positionsHeard != (daids[i].heard ? 1 : 0))
+		{
+			printf("FAIL %s:%d: DAID class %u: heard %d\n", __FILE__, __LINE__, i, positionsHeard);
+			failures++;
+		}
+	}
+
+	// BVA: the UDP payload length. Every one is handed on; the hook's parse decides (the RMC's last field, the mode,
+	// may be cut: 1 short still gives the position)
+	static const struct
+	{
+		int length;
+		bool parsed;
+	} bva[] = { { 0, false }, { 1, false }, { 64, true }, { 65, true }, { 66, true } };
+	for (unsigned i = 0; i < sizeof(bva) / sizeof(bva[0]); i++)
+	{
+		n = nmeaPacket(data, 10110, 10110, bva[i].length);
+		count = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_UDPIP_COMPRESSION, false, OUR_ID, RADIO_A, data, n,
+								   DMR_TYPE_RATE_1_2, 1, bursts, DMR_DATA_MAX_BURSTS);
+		positionsHeard = 0;
+		rxBursts(bursts, count);
+		if ((positionsHeard != 1) || (positionLength != bva[i].length) || (positionParsed != bva[i].parsed) ||
+				(bva[i].parsed && (positionFix.lat != 300000000)))
+		{
+			printf("FAIL %s:%d: payload %d: heard %d length %d parsed %d\n", __FILE__, __LINE__, bva[i].length,
+				   positionsHeard, positionLength, positionParsed);
+			failures++;
+		}
+	}
+}
+
+// A packet heard but not for us (what the position hook lets through) gets nothing else (#401): no selective ACK for a
+// damaged block or missing blocks, no NACK for a CRC-32 failure, no ACK when whole; no LRRP answer, no ARS, no zone
+static void testNotForUsIsolation(void)
+{
+	static const uint32_t dsts[] = { RADIO_B, 310999 };
+	uint8_t data[9 + sizeof(nmeaSentence)];
+	dmrBurst_t b[DMR_DATA_MAX_BURSTS];
+	dmrDataStats_t st0, st;
+	int n = nmeaPacket(data, 10110, 10110, (int)sizeof(nmeaSentence) - 1);
+	int c;
+
+	(void)n;			// only the confirmed cases use it
+	reset();
+	decodeTx = false;
+	for (unsigned d = 0; d < sizeof(dsts) / sizeof(dsts[0]); d++)
+	{
+		dmrDataServiceGetStats(&st0);
+		int sent = sentCount;
+		positionsHeard = 0;
+#if CONFIG_DMR_CONFIRMED
+		// A damaged block
+		c = dmrDataBuildConfirmed(DMR_SAP_UDPIP_COMPRESSION, dsts[d], RADIO_A, data, n, DMR_TYPE_RATE_1_2, 6, true, 0,
+									  1, b, DMR_DATA_MAX_BURSTS);
+		b[4].payload[7] ^= 0x04;
+		rxBursts(b, c);
+		runMainTask(200);
+		// The last two blocks lost: the stall
+		c = dmrDataBuildConfirmed(DMR_SAP_UDPIP_COMPRESSION, dsts[d], RADIO_A, data, n, DMR_TYPE_RATE_1_2, 7, true, 0, 0, b,
+								  DMR_DATA_MAX_BURSTS);
+		rxBursts(b, c - 2);
+		runMainTask(CNF_RX_STALL_MS + 200);
+		// Every block good, the CRC-32 not
+		c = dmrDataBuildConfirmed(DMR_SAP_UDPIP_COMPRESSION, dsts[d], RADIO_A, data, n, DMR_TYPE_RATE_1_2, 0, true, 0, 0, b,
+								  DMR_DATA_MAX_BURSTS);
+		b[3].payload[4] ^= 0x80;
+		uint16_t c9 = dmrDataCRC9(&b[3].payload[2], 10, 2) ^ DMR_CRC9_MASK_RATE_12;
+		b[3].payload[0] = (2 << 1) | (c9 >> 8);
+		b[3].payload[1] = c9 & 0xFF;
+		rxBursts(b, c);
+		runMainTask(200);
+		dmrDataServiceGetStats(&st);
+		CHECK((positionsHeard == 0) && (st.rxCrcErrors > st0.rxCrcErrors));// none of the three passed on
+		// Whole: the position, still no ACK
+		c = dmrDataBuildConfirmed(DMR_SAP_UDPIP_COMPRESSION, dsts[d], RADIO_A, data, n, DMR_TYPE_RATE_1_2, 1, true, 0, 1, b,
+								  DMR_DATA_MAX_BURSTS);
+		rxBursts(b, c);
+		runMainTask(3000);
+		CHECK(positionsHeard == 1);
+#endif
+		dmrDataServiceGetStats(&st);
+		CHECK((sentCount == sent) && (st.txLists == st0.txLists) && (st.rxSacksSent == st0.rxSacksSent) &&
+			  (st.rxNacksSent == st0.rxNacksSent) && (st.rxForUs == st0.rxForUs) && (replyReadIdx == replyWriteIdx));
+
+		// A real LRRP request (immediate, as testLrrp's) to that ID: not ours to answer
+		static const uint8_t lrrp[] = { 0x05, 0x09, 0x22, 0x04, 0x0a, 0x0b, 0x0c, 0x0d, 0x51, 0x62, 0x57 };
+		lrrpPendingRequest_t probe;
+		CHECK(lrrpDecodeRequest(lrrp, sizeof(lrrp), &probe.request));
+		c = dmrDataBuildUDP(false, dsts[d], LRRP_SERVER, DMR_UDP_PORT_LRRP, DMR_UDP_PORT_LRRP, lrrp, sizeof(lrrp),
+							DMR_TYPE_RATE_1_2, 1, b, DMR_DATA_MAX_BURSTS);
+		rxBursts(b, c);
+		runMainTask(3000);
+		dmrDataServiceGetStats(&st);
+		CHECK((st.lrrpRequests == st0.lrrpRequests) && (sentCount == sent) && (lrrpWriteIdx == lrrpReadIdx));
+
+		// ARS from our server to that ID: neither its ACK nor its query is ours
+		static const uint8_t arsAck[] = { 0x00, 0x01, 0x3F }, arsQuery[] = { 0x00, 0x01, 0x34 };
+		uint32_t server = ars.server;
+		ars.server = ARS_SERVER;
+		c = dmrDataBuildUDP(false, dsts[d], ARS_SERVER, DMR_UDP_PORT_ARS, DMR_UDP_PORT_ARS, arsAck, sizeof(arsAck),
+							DMR_TYPE_RATE_1_2, 1, b, DMR_DATA_MAX_BURSTS);
+		rxBursts(b, c);
+		c = dmrDataBuildUDP(false, dsts[d], ARS_SERVER, DMR_UDP_PORT_ARS, DMR_UDP_PORT_ARS, arsQuery, sizeof(arsQuery),
+							DMR_TYPE_RATE_1_2, 1, b, DMR_DATA_MAX_BURSTS);
+		rxBursts(b, c);
+		dmrDataServiceGetStats(&st);
+		CHECK(!arsAckReceived && !arsNakReceived && !arsQueryReceived && (st.arsAcks == st0.arsAcks));
+		// ... the same query to us is (the check above can fail)
+		c = dmrDataBuildUDP(false, OUR_ID, ARS_SERVER, DMR_UDP_PORT_ARS, DMR_UDP_PORT_ARS, arsQuery, sizeof(arsQuery),
+							DMR_TYPE_RATE_1_2, 1, b, DMR_DATA_MAX_BURSTS);
+		rxBursts(b, c);
+		CHECK(arsQueryReceived);
+		arsQueryReceived = false;
+		ars.server = server;
+#if CONFIG_ZONE_SHARE
+		static const uint8_t zs[] = { 1, 2, 7, 1, 0 };
+		int calls = zsRxCalls;
+		c = dmrDataBuildUDP(false, dsts[d], RADIO_A, ZS_PORT, ZS_PORT, zs, sizeof(zs), DMR_TYPE_RATE_1_2, 1, b,
+							DMR_DATA_MAX_BURSTS);
+		rxBursts(b, c);
+		CHECK(zsRxCalls == calls);
+#endif
+		runMainTask(3000);
+		dmrDataServiceGetStats(&st);
+		CHECK((sentCount == sent) && (st.txLists == st0.txLists) && (st.rxForUs == st0.rxForUs + 1));// the query
+	}
+	decodeTx = true;
+	reset();
+}
 
 // Control station passthrough (docs/spec/usb-network.md 5): IP based packets to us are the PC's; the link layer stays
 static void testPassthrough(void)
@@ -2173,8 +2645,124 @@ static void testTmsOff(void)
 }
 #endif
 
+// A modem whose rate 3/4 blocks receivers can't decode: confirmed IP at rate 1/2 from the start; others at rate 3/4
+static void testNoRate34(void)
+{
+	dmrDataEnv_t e = fakeEnv;
+	e.noRate34 = true;
+	dmrDataServiceInit(&e);
+	CHECK(dmrDataServiceIpConfirmedRate() == DMR_TYPE_RATE_1_2);
+	dmrDataServiceInit(&fakeEnv);
+	CHECK(dmrDataServiceIpConfirmedRate() == DMR_TYPE_RATE_3_4);
+}
+
+#if CONFIG_DMR_TMS && CONFIG_DMR_PRIVACY
+// A 16-bit XOR keystream over the user data, as a static key scheme gives (core/dmr/dmrPrivacy.c has the real ones)
+static bool serviceCrypt(const void *ctx, uint8_t alg, uint32_t mi, uint8_t *data, int length)
+{
+	uint16_t k = *(const uint16_t *)ctx;
+
+	if (alg != DMR_DATA_ALG_BASIC)
+	{
+		return false;
+	}
+	for (int i = 0; i < length; i++)
+	{
+		data[i] ^= (i & 1) ? (k & 0xFF) : (k >> 8);
+	}
+	return true;
+}
+
+// The channel's privacy reaches every data list (docs/spec/dmr-data.md 13)
+static void testPrivacy(void)
+{
+	static const uint16_t key = 0x2503;
+	static const dmrDataPrivacy_t clear = { DMR_DATA_PRIVACY_CLEAR, 0, NULL, NULL };
+	const dmrDataPrivacy_t encrypt = { DMR_DATA_PRIVACY_ENCRYPT, DMR_DATA_ALG_BASIC, serviceCrypt, &key };
+	const dmrDataPrivacy_t block = { DMR_DATA_PRIVACY_BLOCK, 0, NULL, NULL };
+	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+	int count, heard;
+
+	// A scheme with no data form: the text never goes out, and fails as blocked, not as unanswered
+	reset();
+	ch.privacy = block;
+	CHECK(sms_send(RADIO_A, false, "secret", true, DMR_SMS_FORMAT_TMS));
+	runMainTask(SMS_TRIES * SMS_ACK_MS + 1000);
+	CHECK(sentCount == 0);
+	CHECK(stats.txPrivacyBlocked >= 1);
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+	CHECK((events[DMR_DATA_EV_SMS_BLOCKED] == 1) && (events[DMR_DATA_EV_SMS_FAILED] == 0));
+
+	// ... but signaling carries no content: radio check and call alert still go (#1109)
+	reset();
+	ch.privacy = block;
+	CHECK(dmr_signal_radio_check(RADIO_A));
+	runMainTask(100);
+	CHECK(countCsbk(DMR_CSBKO_RADIO_CHECK, OUR_ID) == 1);
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0x80, OUR_ID, RADIO_A);
+	runMainTask(100);
+	CHECK(events[DMR_DATA_EV_RADIO_CHECK_OK] == 1);
+	reset();
+	ch.privacy = block;
+	uint32_t blocked = stats.txPrivacyBlocked;
+	CHECK(dmr_signal_call_alert(RADIO_B));
+	runMainTask(100);
+	CHECK(countCsbk(DMR_CSBKO_CALL_ALERT, RADIO_B) == 1);
+	CHECK(stats.txPrivacyBlocked == blocked);
+
+	// ARS has nothing to register there: no registration is built and refused every tick
+	reset();
+	ch.privacy = block;
+	settings.arsServer = ARS_SERVER;
+	blocked = stats.txPrivacyBlocked;
+	uint32_t arsSent = stats.arsSent;
+	runMainTask(20000);
+	CHECK((stats.txPrivacyBlocked == blocked) && (stats.arsSent == arsSent));
+	settings.arsServer = 0;
+
+	// Encrypted: the privacy header follows the data header, and the receiver with the key reads the text
+	reset();
+	ch.privacy = encrypt;
+	uint32_t before = stats.txPrivacy;
+	CHECK(sms_send(RADIO_A, false, "secret", false, DMR_SMS_FORMAT_TMS));
+	runMainTask(200);
+	CHECK((sentCount == 1) && (sent[0].kind == 'S') && (sent[0].dst == RADIO_A));
+	CHECK(stats.txPrivacy == before + 1);
+	const dmrBurst_t *h = txHeader();
+	CHECK((h != NULL) && (h < &lastTx[lastTxCount - 1]) && (h[1].dataType == DMR_TYPE_DATA_HEADER) &&
+		  ((h[1].payload[0] & 0x0F) == 15) && (h[1].payload[1] == DMR_DATA_PRIVACY_MFID));
+	CHECK(dmrDataPrivacyAllows(lastTx, lastTxCount));
+
+	// Received encrypted, with the key: passed on
+	heard = packetsHeard;
+	before = stats.rxPrivacy;
+	dmrDataSetPrivacy(&encrypt);
+	count = dmrDataBuildTMS(false, OUR_ID, RADIO_B, "for us", 1, true, DMR_TYPE_RATE_1_2, 1, bursts, DMR_DATA_MAX_BURSTS);
+	CHECK(count > 0);
+	rxBursts(bursts, count);
+	CHECK(packetsHeard == heard + 1);
+	CHECK(stats.rxPrivacy == before + 1);
+
+	// Received encrypted, without a key: dropped, nothing of it passed on
+	heard = packetsHeard;
+	uint32_t dropped = stats.rxPrivacyDropped;
+	ch.privacy = clear;
+	runMainTask(100);
+	dmrDataSetPrivacy(&encrypt);
+	count = dmrDataBuildTMS(false, OUR_ID, RADIO_B, "not for you", 2, true, DMR_TYPE_RATE_1_2, 1, bursts, DMR_DATA_MAX_BURSTS);
+	dmrDataSetPrivacy(&clear);
+	rxBursts(bursts, count);
+	CHECK(packetsHeard == heard);
+	CHECK(stats.rxPrivacyDropped == dropped + 1);
+
+	ch.privacy = clear;
+	reset();
+}
+#endif
+
 int main(void)
 {
+	testNoRate34();
 	dmrDataServiceInit(&fakeEnv);
 
 #if CONFIG_DMR_TMS
@@ -2186,6 +2774,7 @@ int main(void)
 	testArsPowerOff();
 	testLrrp();
 	testSignaling();
+	testRadioCheckForms();
 #if CONFIG_DMR_TMS
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);
 	testOurSms();
@@ -2201,6 +2790,8 @@ int main(void)
 	testIpAddresses();
 	testConfirmedRx();
 	testIpText();
+	testNmeaPosition();
+	testNotForUsIsolation();
 	testPassthrough();
 	testTxGuard();
 	testChain();
@@ -2210,6 +2801,11 @@ int main(void)
 #endif
 #if DMR_DATA_UDP_API
 	testUdpSend();
+#endif
+#if CONFIG_DMR_TMS && CONFIG_DMR_PRIVACY
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);
+	testPrivacy();
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
 #endif
 #if !CONFIG_DMR_TMS
 	testTmsOff();
