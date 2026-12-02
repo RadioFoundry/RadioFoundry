@@ -94,8 +94,12 @@ bool md9600_cal_valid(void)
 	return calblock_ok(&cal);
 }
 
-static calblock_row_t row_desc(md9600_cal_row_t row, uint32_t hz)
+// The row's value at hz; with near, only from measured points (calblock_row_near)
+static bool row_read(md9600_cal_row_t row, uint32_t hz, int32_t *value, bool near)
 {
+	if ((unsigned)row >= MD9600_CAL_ROW_COUNT) {
+		return false;
+	}
 	bool vhf = hz < MD9600_BAND_SPLIT_HZ;
 	calblock_row_t r = {
 		.offset = row_offset[row][vhf ? 1 : 0],
@@ -104,25 +108,17 @@ static calblock_row_t row_desc(md9600_cal_row_t row, uint32_t hz)
 		.first_hz = vhf ? VHF_FIRST_HZ : UHF_FIRST_HZ,
 		.step_hz = vhf ? VHF_STEP_HZ : UHF_STEP_HZ,
 	};
-	return r;
+	return near ? calblock_row_near(&cal, &r, hz, value) : calblock_row_at(&cal, &r, hz, value);
 }
 
 bool md9600_cal_row(md9600_cal_row_t row, uint32_t hz, int32_t *value)
 {
-	if ((unsigned)row >= MD9600_CAL_ROW_COUNT) {
-		return false;
-	}
-	calblock_row_t r = row_desc(row, hz);
-	return calblock_row_at(&cal, &r, hz, value);
+	return row_read(row, hz, value, false);
 }
 
 bool md9600_cal_row_near(md9600_cal_row_t row, uint32_t hz, int32_t *value)
 {
-	if ((unsigned)row >= MD9600_CAL_ROW_COUNT) {
-		return false;
-	}
-	calblock_row_t r = row_desc(row, hz);
-	return calblock_row_near(&cal, &r, hz, value);
+	return row_read(row, hz, value, true);
 }
 
 uint16_t md9600_cal_rx_tune(uint32_t hz)

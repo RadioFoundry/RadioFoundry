@@ -89,6 +89,7 @@ static void test_calblock(void)
 	CHECK(!calblock_row_near(&b, &r, 115, &v) && v == 1234);	// read between 20 and the erased point
 	CHECK(!calblock_row_near(&b, &r, 130, &v));			// extended from it
 	CHECK(calblock_row_near(&b, &r, 105, &v) && v == 15);		// the first segment is whole
+	CHECK(calblock_row_near(&b, &r, 110, &v) && v == 20);		// on a point: that point alone
 	CHECK(calblock_row_at(&b, &r, 115, &v));			// the plain read still interpolates
 	buf[6] = 40;
 	buf[5] = 0x00;	// middle point zeroed

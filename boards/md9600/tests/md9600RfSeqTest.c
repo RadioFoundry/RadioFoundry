@@ -1074,14 +1074,28 @@ static void test_cal(void)
 		CHECK(md9600_cal_apc(446000000u, l, &dac));
 	}
 
-	// A top row so low the top level would drive no harder than 25 W: only the top level is refused
+	// The lowest PA row erased at 400-410 MHz: the band was not set up for transmit there, so no level goes, not even
+	// the fixed low drives; the rest of the band still transmits
+	for (int l = 0; l < 4; l++) {
+		cal_put(pa_u[l], row_u[l], 9);
+	}
+	cal_put(0x20, 0xFF, 2);
+	md9600_cal_load();
+	for (uint8_t l = 0; l < 5; l++) {
+		CHECK(!md9600_cal_apc(400000000u, l, &dac));
+		CHECK(md9600_cal_apc(446000000u, l, &dac));
+	}
+	cal_put(0x20, row_u[0], 9);
+
+	// A top row under the row below it: the top level and 25 W (read between those two rows) are refused, the fixed
+	// low levels still transmit
 	cal_put(0x10, 30, 9);
 	md9600_cal_load();
-	CHECK(!(md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA) && !md9600_cal_apc(400000000u, 4, &dac));
-	for (uint8_t l = 0; l < 4; l++) {
-		CHECK(md9600_cal_apc(400000000u, l, &dac));
+	CHECK(!(md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA));
+	CHECK(!md9600_cal_apc(400000000u, 4, &dac) && !md9600_cal_apc(400000000u, 3, &dac));
+	for (uint8_t l = 0; l < 3; l++) {
+		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == lv_u[l]);
 	}
-	CHECK(md9600_cal_apc(400000000u, 3, &dac) && dac == 1232 + (480 - 1232) * 8 / 152);
 	// Rows so low that 25 W falls under 5 W's fixed drive: 25 W is refused, the top level still drives harder than
 	// 5 W and transmits
 	cal_put(0x10, 110, 9);

@@ -136,11 +136,14 @@ static void test_grid_points(void)
 	CHECK(cal_curve_grid_points(100, 10, 3, 50, 0, &lo) == 1 && lo == 0);			// below
 	CHECK(cal_curve_grid_points(100, 10, 3, 100, 0, &lo) == 1 && lo == 0);			// on the first
 	CHECK(cal_curve_grid_points(100, 10, 3, 105, 0, &lo) == 2 && lo == 0);
-	CHECK(cal_curve_grid_points(100, 10, 3, 110, 0, &lo) == 2 && lo == 1);			// on a point: the segment after it
+	CHECK(cal_curve_grid_points(100, 10, 3, 110, 0, &lo) == 1 && lo == 1);			// on a point: that point alone
 	CHECK(cal_curve_grid_points(100, 10, 3, 115, 0, &lo) == 2 && lo == 1);
 	CHECK(cal_curve_grid_points(100, 10, 3, 120, 0, &lo) == 1 && lo == 2);			// the last, held
 	CHECK(cal_curve_grid_points(100, 10, 3, 130, 0, &lo) == 1 && lo == 2);
-	CHECK(cal_curve_grid_points(100, 10, 3, 130, CAL_CURVE_EXTEND, &lo) == 2 && lo == 1);	// extended
+	CHECK(cal_curve_grid_points(100, 10, 3, 120, CAL_CURVE_EXTEND, &lo) == 1 && lo == 2);	// on the last, extended
+	CHECK(cal_curve_grid_points(100, 10, 3, 130, CAL_CURVE_EXTEND, &lo) == 2 && lo == 1);	// extended past it
+	CHECK(cal_curve_grid_at(100, 10, (const int32_t[]){ 5, 9, 20 }, 3, 110, CAL_CURVE_ROUND) == 9);
+	CHECK(cal_curve_grid_at(100, 10, (const int32_t[]){ 5, 9, 20 }, 3, 120, CAL_CURVE_EXTEND) == 20);
 	CHECK(cal_curve_grid_points(100, 10, 1, 130, CAL_CURVE_EXTEND, &lo) == 1 && lo == 0);
 	CHECK(cal_curve_grid_points(100, 0, 3, 130, CAL_CURVE_EXTEND, &lo) == 1 && lo == 0);
 }

@@ -387,11 +387,11 @@ The rows are judged where they are used, level by level:
 
 | Level | Refused when |
 |---|---|
-| 0-2 (fixed drives) | the band has no front-end tuning row (no factory calibration for the band) |
-| 3 (25 W) | either row it lies between has no value at one of the two points around the frequency, or it comes out at or under level 2's drive |
-| 4 (top) | the top row has no value at one of the two points around the frequency, or it comes out at or under the highest level below it that transmits |
+| 0-2 (fixed drives) | the band has no front-end tuning row, or the lowest PA row (5 W) has no value at the points the frequency is read from (the factory set up no transmit there) |
+| 3 (25 W) | level 0-2 is refused, either row it lies between has no value at the points the frequency is read from, the upper of the two is not above the lower, or it comes out at or under level 2's drive |
+| 4 (top) | level 0-2 is refused, the top row has no value at the points the frequency is read from, it is not above the row below it, or it comes out at or under the highest level below it that transmits |
 
-A bad point elsewhere in the band, or rows that don't rise with the level, refuse nothing by themselves. The debug
+A bad point elsewhere in the band refuses nothing. On a calibration point, only that point counts. When the top level is refused, DMR key-up uses the stepped ramp without the key-up plan (the plan needs the top drive). The debug
 link's `tx_drive` view key shows each level's drive (0 where refused). RADIO op 36 sets one transmission's drive
 ([debuglink.md](debuglink.md)) to any value the DAC can give, up to its full scale (4095), past the top level's bound.
 

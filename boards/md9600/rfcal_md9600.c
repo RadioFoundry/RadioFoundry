@@ -114,19 +114,26 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 	if (power >= MD9600_POWER_LEVELS || !md9600_cal_row(MD9600_CAL_RX_TUNE, hz, &v)) {
 		return false;	// no factory block for this band: nothing says the radio was calibrated here
 	}
-	// The low levels are fixed drives (the output follows the absolute drive there): no PA row is read
-	uint16_t lv = b->low[power < 3u ? power : 2u];
+	// The low levels are fixed drives (the output follows the absolute drive there), measured on one radio: they go
+	// only to a band whose lowest PA row is calibrated at this frequency, so a band the factory never set up for
+	// transmit stays refused
+	uint16_t row0;
+	if (!md9600_cal_pa_row(hz, 0, &row0)) {
+		return false;
+	}
 	if (power < 3u) {
-		*dac = lv;
+		*dac = b->low[power];
 		return true;
 	}
+	uint16_t lv = b->low[2];	// the highest level under 25 W that transmits, until 25 W does
 	// 25 W between the two rows around it (row 0 below it on every radio measured)
 	uint8_t r = 0;
 	while (r + 2u < MD9600_FACTORY_PA_ROWS && b->row_dw[r + 1u] < b->mid_dw) {
 		r++;
 	}
 	uint16_t lo, hi;
-	bool mid_ok = md9600_cal_pa_row(hz, r, &lo) && md9600_cal_pa_row(hz, (uint8_t)(r + 1u), &hi);
+	// The two rows must rise: 25 W never comes from a row the radio's own shape rejects
+	bool mid_ok = md9600_cal_pa_row(hz, r, &lo) && md9600_cal_pa_row(hz, (uint8_t)(r + 1u), &hi) && hi > lo;
 	if (mid_ok) {
 		int32_t span = (int32_t)b->row_dw[r + 1u] - (int32_t)b->row_dw[r];
 		uint16_t mid = (uint16_t)(lo + ((int32_t)hi - lo) * ((int32_t)b->mid_dw - b->row_dw[r]) / span);
@@ -145,9 +152,12 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 	// The top level follows the radio's own top row (the rows differ between radios), up to the most drive we give the
 	// PA: the output is flat well before it (2250 gave 47.1 W), so a row past it gets the most and still transmits. It
 	// must drive harder than the highest level under it that transmits
-	uint16_t top;
+	uint16_t top, below;
 	if (!md9600_cal_pa_row(hz, MD9600_FACTORY_PA_ROWS - 1u, &top)) {
 		return false;
+	}
+	if (md9600_cal_pa_row(hz, MD9600_FACTORY_PA_ROWS - 2u, &below) && top <= below) {
+		return false;	// the top row under the row below it: not the measured shape
 	}
 	uint32_t t = (uint32_t)top + b->top_step;
 	top = (uint16_t)(t > MD9600_APC_MAX ? MD9600_APC_MAX : t);
