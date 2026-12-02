@@ -230,6 +230,7 @@ let au = null;		// Web Audio context while Listen is on
 let gn = null;		// its volume
 let next = 0;		// when the next audio frame is due to play
 let pttTimer = 0;	// repeats PTT while the button is held
+const scr = null;	// the radio's page also mirrors the screen into its panel drawing; this page has none
 
 /* ---- Small helpers ----------------------------------------------------------------------------------- */
 
@@ -376,16 +377,21 @@ function fix(j) {
 	gpsTimer = setTimeout(gpsAsk, 60000);
 }
 
-/* ---- Screen ------------------------------------------------------------------------------------------ */
+/* ---- Screen and audio -------------------------------------------------------------------------------- */
 
-// An RGB565 color as [r, g, b]
-const rgb = c => [(c >> 11) * 255 / 31, (c >> 5 & 63) * 255 / 63, (c & 31) * 255 / 31];
-
-// A screen frame, as the radio's own page draws it (core/net/webctl_assets/index.html):
+// A screen frame, as the radio sends it (docs/spec/tcp-services.md 5.1):
 //   'S', n, n palette colors (RGB565 little-endian), then rows: y (u16 little-endian) and either
 //   bit 15 set:   the row raw, as the frame buffer holds it (1, 4 or 16 bits a pixel)
 //   bit 15 clear: runs, each a byte c<<4 | color index: c+1 pixels, or for c = 15, 16 + the next byte
-// Only changed rows come after the first frame, so img keeps the whole screen between frames
+// Only changed rows come after the first frame, so img keeps the whole screen between frames.
+// The screen and audio decoders are the radio's own page's, copied so this page stays one file. site/tests/
+// wsdemo.test.mjs fails when the copy drifts from the original; make ws-demo brings it up to date
+
+// ---- Copied from core/net/webctl_assets/index.html by make ws-demo: change it there, not here ----
+// The screen over /ws: frames of the rows that changed (palette, then each row raw or as runs of one color) drawn
+// into a copy of the panel; its visible part shown at most once a display frame
+const rgb = c => [(c >> 11) * 255 / 31, (c >> 5 & 63) * 255 / 63, (c & 31) * 255 / 31];
+
 function frame(d) {
 	const [W, , bpp, l, t] = hi.screen, px = img.data, pal = [], put = (o, c) => { px.set(c, o); px[o + 3] = 255; };
 	for (let i = 0; i < d[1]; i++) pal.push(rgb(d[2 + 2 * i] | d[3 + 2 * i] << 8));
@@ -403,14 +409,14 @@ function frame(d) {
 			i += c < 15 ? 1 : 2;
 		}
 	}
-	// Draw at most once a display frame, the visible part only (the hello's left/top insets)
-	raf = raf || requestAnimationFrame(() => { raf = 0; cv.getContext('2d').putImageData(img, -l, -t); });
+	raf = raf || requestAnimationFrame(() => {
+		raf = 0;
+		cv.getContext('2d').putImageData(img, -l, -t);
+		if (scr) scr.setAttribute(scr.tagName === 'IMG' ? 'src' : 'href', cv.toDataURL());
+	});
 }
 
-/* ---- Audio ------------------------------------------------------------------------------------------- */
-
-// Receive audio: 20 ms frames of 8 kHz PCM16 little-endian, queued back to back. If playback falls behind or
-// runs too far ahead, it restarts 80 ms from now
+// Receive audio: 20 ms frames of 8 kHz PCM16 little-endian, queued back to back
 function play(buf) {
 	if (!au) return;
 	const p = new Int16Array(buf), b = au.createBuffer(1, p.length, 8000), s = au.createBufferSource();
@@ -421,6 +427,7 @@ function play(buf) {
 	s.start(next);
 	next += b.duration;
 }
+// ---- End of the copied code ----
 
 /* ---- Keys, knob and PTT ------------------------------------------------------------------------------ */
 
