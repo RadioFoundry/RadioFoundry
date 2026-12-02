@@ -34,6 +34,11 @@
 #define P25_VOICE_PRIME		P25_VOICE_FRAMES	// frames queued before playback starts: one LDU
 #define P25_VOICE_LEAD		2	// blocks of silence after that, the margin for the next LDU
 #define P25_VOICE_TX_QUEUE	8	// encoded frames waiting for the engine (160 ms), power of two
+// The full-rate codec's input gain, on top of the board's mic gain (p25VoiceSetMicGainQ8) and under the same limiter
+// (docs/spec/radio-features.md 3.6, "Level per mode"). The board's gain is set for DMR, whose AMBE+2 codec decodes
+// about 14 dB over its input; the full-rate codec decodes about 1 dB under its input on speech, so without this an
+// over decodes 15 dB under DMR's for the same mic
+#define P25_VOICE_CODEC_DB	15
 
 typedef struct {
 	uint8_t seq;		// the call it belongs to
@@ -79,7 +84,7 @@ typedef struct {
 	uint32_t tx_mic_peak;	// largest mic sample (absolute, after the gain and its limiter) in the latest transmission
 	uint32_t tx_mic_muted;	// blocks of it sent as silence: the mic gate was on (a beep, p25VoiceSetMicGate)
 	// The mic gain's limiter in the latest transmission (core/dsp/miclimit.h): the lowest gain it used, Q8 (the set
-	// gain when it never cut; 256 at unity, which skips it)
+	// gain, the board's raised by P25_VOICE_CODEC_DB, when it never cut)
 	uint32_t tx_mic_low_q8;
 } p25_voice_stats_t;
 
@@ -89,11 +94,14 @@ void p25VoiceInit(const hal_audio_t *audio);
 void p25VoiceBegin(p25_voice_mem_t *mem);
 // Radio task, every tick while P25 runs: starts the audio stream once a call is heard
 void p25VoicePoll(void);
-// A transmission starts (the stream starts if it was not running; from the next block the mic is encoded) or ends.
-// Radio task, around the engine's transmit calls
+// A transmission starts (the stream starts if it was not running, and the encoder runs on silence) or ends. Radio
+// task, around the engine's transmit calls
 void p25VoiceTx(bool on);
+// Radio task, once the board has keyed for the transmission on (hal_radio_t.tx() returned): its mic route is set, so
+// the mic goes live MICLIMIT_KEYUP_BLOCKS blocks later. Until then the encoder gets silence
+void p25VoiceTxKeyed(void);
 // Microphone gain for P25 transmissions, Q8 (256 = as the board delivers it), through the same peak limiter as DMR's
-// (core/dsp/miclimit.h). Any task; a transmission starts at the gain set then and follows a change from its next
+// (core/dsp/miclimit.h), raised by P25_VOICE_CODEC_DB. Any task; a transmission starts at the gain set then and follows a change from its next
 // block. Set through radio_set_mic_gain (radio/mic_gain.h), with the same gain DMR gets: the Mic gain step where the
 // board doesn't take it, plus the board's hal_radio_t.mic_pcm_db
 void p25VoiceSetMicGainQ8(uint16_t q8);
