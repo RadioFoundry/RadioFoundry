@@ -140,11 +140,20 @@ void wx4818n_tx_on(wx4818n_t *c, uint32_t hz, bool digital);
 // levels as the QA4818N class's 0x40 and 0x51 take
 void wx4818n_tx_drive(wx4818n_t *c, uint16_t drive, uint16_t level);
 // The audio input pin as the transmit source (DTMF, APRS, keyed tones), the microphone muted by the board. line
-// selects the source (0x10, 0x11, 0x18); then the transmit drive (0x31 = drive | 0x1000, 0 off). drive is the
-// board's calibrated line level: a WX4818N takes the raw level on 0x31 (the band base does not apply), where the
-// QA4818N class forms a 0x40 deviation word. The transmit path (tone vs voice) is set by the mode words (0x19),
-// not here.
+// selects the source (0x10, 0x11, 0x18) and the tone / line-in transmit path (0x19); then the transmit drive (0x31 =
+// drive | 0x1000, 0 off). drive is the board's calibrated line level: a WX4818N takes the raw level on 0x31 (the band
+// base does not apply), where the QA4818N class forms a 0x40 deviation word. On a WX4818N the chip's transmit audio
+// source is the same (0x10 / 0x11 / 0x18) for the microphone and the input pin; the board picks between them with the
+// microphone-mute line, and the chip's tone-vs-voice path is the 0x19 bit this sets.
 void wx4818n_tx_aux(wx4818n_t *c, bool line, uint16_t drive);
+// Back to the microphone / voice after the input pin (wx4818n_tx_aux), mid-transmission: the transmit audio source
+// (0x10 / 0x11 / 0x18, the same the input pin uses), the voice transmit drive (0x31), and the voice path (0x19). The
+// board unmutes the microphone; the chip source does not change.
+void wx4818n_tx_mic(wx4818n_t *c, uint16_t drive);
+// The transmit path on 0x19: the tone / line-in path (true) or the microphone / voice path (false). Set after
+// wx4818n_mode, which writes 0x19 with its receive meaning. Keyed tones and the input pin take the tone path; voice
+// transmit the voice path
+void wx4818n_tx_path(wx4818n_t *c, bool tone);
 // The analog microphone level (0x10 = 0xA380 | word, 0x11, 0x18); digital transmit has fixed values
 void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word);
 // Compander (0x1A, 0x1B), receive or transmit
@@ -188,6 +197,9 @@ void wx4818n_lo_run(wx4818n_t *c, uint32_t hz);
 // A transceiver keyed on t->synth_hz: band, path, mode, channel words, output stage, microphone, sub-audio, the drive
 // (FM: t->drive with the tone's calibrated level; DMR: 0, the baseband modulates, as the QA4818N class takes it)
 void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t *t);
+// The transmit drive word for hz: the calibration block by band when valid (WX4818N_CAL_VALID), else the fallback. A
+// board uses it to hold the deviation across a mid-transmission source change (wx4818n_tx_aux, wx4818n_tx_mic)
+uint16_t wx4818n_tx_drive_word(const wx4818n_board_t *b, uint32_t hz, uint16_t fallback);
 
 typedef struct {
 	bool carrier;		// 0x0E bit 14

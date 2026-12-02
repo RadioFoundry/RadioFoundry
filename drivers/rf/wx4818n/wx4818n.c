@@ -205,11 +205,23 @@ void wx4818n_path(wx4818n_t *c, bool tx, bool digital)
 #define R19_ANALOG	0x0020u
 #define R19_DIGITAL	0x0004u
 
+// The transmit path on 0x19, over R19_BASE. Bit 0x20 (R19_ANALOG at receive, R19_TX_TONE here) selects the tone /
+// line-in path over the microphone / voice; bit 0x04 (R19_DIGITAL at receive, R19_TX_ACTIVE here) marks the
+// transmitter keyed. Voice transmit = base | active = 0x0385; tone / line-in transmit = base | active | tone = 0x03A5.
+// The receive mode (wx4818n_mode) uses the same two bits with their receive meanings, so the path is set after it.
+#define R19_TX_ACTIVE	0x0004u
+#define R19_TX_TONE	0x0020u
+
 void wx4818n_mode(wx4818n_t *c, bool digital)
 {
 	wr(c, 0x2A, (uint16_t)(0x1080u | (digital ? 0x0Cu : 0x01u)));
 	wr(c, 0x19, digital ? (uint16_t)((R19_BASE & ~R19_ANALOG) | R19_DIGITAL) :
 			      (uint16_t)((R19_BASE | R19_ANALOG) & ~R19_DIGITAL));
+}
+
+void wx4818n_tx_path(wx4818n_t *c, bool tone)
+{
+	wr(c, 0x19, (uint16_t)(R19_BASE | R19_TX_ACTIVE | (tone ? R19_TX_TONE : 0u)));
 }
 
 void wx4818n_squelch(wx4818n_t *c, uint16_t code)
@@ -331,6 +343,18 @@ void wx4818n_tx_on(wx4818n_t *c, uint32_t hz, bool digital)
 	}
 }
 
+// The transmit drive word for a frequency: the chip's own calibration block by band when it is valid (the QA4818N's
+// calibration bytes are too small for this chip), otherwise the caller's fallback. A board uses it to keep the
+// deviation the same across a mid-transmission source change (a DTMF digit, an APRS or line-in burst) as the key-up
+// drive, since the chip's block holds one drive per band for the microphone and the audio input pin alike.
+uint16_t wx4818n_tx_drive_word(const wx4818n_board_t *b, uint32_t hz, uint16_t fallback)
+{
+	if (b->tx_cal != NULL && b->tx_cal[WX4818N_CAL_VALID] != 0) {
+		return hz > 300000000u ? b->tx_cal[0] : hz < 200000000u ? b->tx_cal[1] : b->tx_cal[2];
+	}
+	return fallback;
+}
+
 void wx4818n_tx_drive(wx4818n_t *c, uint16_t drive, uint16_t level)
 {
 	wr(c, WX4818N_REG_DRIVE, drive == 0 ? 0u : (uint16_t)(drive | 0x1000u));
@@ -345,6 +369,18 @@ void wx4818n_tx_aux(wx4818n_t *c, bool line, uint16_t drive)
 		wr(c, 0x18, WX4818N_TX_AUDIO_IN);
 	}
 	wr(c, WX4818N_REG_DRIVE, drive == 0 ? 0u : (uint16_t)(drive | 0x1000u));
+	if (line) {
+		wx4818n_tx_path(c, true);	// 0x19: the tone / line-in path
+	}
+}
+
+void wx4818n_tx_mic(wx4818n_t *c, uint16_t drive)
+{
+	wr(c, 0x10, WX4818N_TX_AUDIO_SEL);
+	wr(c, 0x11, WX4818N_TX_AUDIO_R11);
+	wr(c, 0x18, WX4818N_TX_AUDIO_IN);
+	wr(c, WX4818N_REG_DRIVE, drive == 0 ? 0u : (uint16_t)(drive | 0x1000u));
+	wx4818n_tx_path(c, false);	// 0x19: back to the voice path
 }
 
 void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word)
@@ -480,10 +516,9 @@ void wx4818n_lo_run(wx4818n_t *c, uint32_t hz)
 
 void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t *t)
 {
+	uint16_t drive = wx4818n_tx_drive_word(b, t->hz, t->drive);
 	uint16_t level = superhet_tx_level(t);
-	uint16_t drive = t->drive;
 	if (b->tx_cal != NULL && b->tx_cal[WX4818N_CAL_VALID] != 0) {
-		drive = t->hz > 300000000u ? b->tx_cal[0] : t->hz < 200000000u ? b->tx_cal[1] : b->tx_cal[2];
 		level = superhet_tone_dcs(t->tone) ? b->tx_cal[4] : b->tx_cal[3];
 	}
 	wx4818n_tune(c, t->synth_hz);
@@ -496,6 +531,13 @@ void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t 
 	} else {
 		wx4818n_compander(c, false, true);
 		wx4818n_tx_drive(c, drive, level);
+		// Analog voice modulates through the transmit audio source select and the voice path, as the stock
+		// does: it overrides the microphone words written above (0x10, 0x18) with the source (0x10 = 0x41,
+		// 0x11 = 0x0A, 0x18 = 0x2068) and sets the 0x19 voice path. The microphone and the audio input pin
+		// share this source; the board picks between them with the microphone-mute line. The deviation is the
+		// 0x31 drive (the chip's own calibration word when the block is valid, as wx4818n_tx_drive took it
+		// above), not a 0x10 microphone gain.
+		wx4818n_tx_mic(c, drive);
 	}
 	wx4818n_tx_on(c, t->synth_hz, t->digital);
 }
