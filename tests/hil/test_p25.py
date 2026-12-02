@@ -131,9 +131,10 @@ def p25_can_tx(radio):
     fit = as_int(v.get("p25.fit"))
     if fit is not None and fit & 0x2 == 0:
         skip("no_hw", "the radio's air interface can't transmit P25")
-    # No microphone path to the voice codec: PTT is refused, test_p25_tx_refused_no_codec checks that
+    # Built without the voice codec (no PCM path on the board): PTT is refused, test_p25_tx_refused_no_codec checks
+    # that. The callers carry needs_switch("IMBE"), so bring-up excuses the skip on such a board
     if v.get("p25v.built") == "0":
-        skip("no_hw", "no microphone path to the P25 voice codec (p25v.built=0): PTT is refused")
+        skip("not_built", "built without CONFIG_IMBE (p25v.built=0): PTT is refused")
 
 
 def p25_view(radio):
@@ -325,6 +326,7 @@ def p25_decode(job, *extra):
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
 @pytest.mark.needs_switch("VFO")
+@pytest.mark.needs_switch("IMBE")
 def test_p25_tx_off_air(radio, sdr_bench, pytestconfig):
     mhz = rig(pytestconfig, "p25-mhz")
     hz = round(mhz * 1e6)
@@ -458,6 +460,7 @@ def check_over(lines, nac, tg, src, group, grew):
 @pytest.mark.codeplug_write
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
+@pytest.mark.needs_switch("IMBE")
 def test_p25_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
     mhz = rig(pytestconfig, "p25-mhz")
     hz = round(mhz * 1e6)
@@ -575,6 +578,7 @@ PEAK_MIN = 1000         # decoded speech peaks at thousands (test_dmr_voice.py);
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.needs_switch("VFO")
+@pytest.mark.needs_switch("IMBE")
 def test_p25_rx_speech(radio, sdr_bench, pytestconfig):
     imbe = speech_file(pytestconfig, "--imbe", 11)
     p25_ready(radio)
@@ -933,6 +937,7 @@ def inbound_blocks(job):
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.sdr_rx
+@pytest.mark.needs_switch("IMBE")
 def test_p25_trunk_tx(radio, sdr_bench, backup_dir, pytestconfig):
     cc_mhz, in_mhz, voice_mhz = (rig(pytestconfig, k) for k in ("p25-cc-mhz", "p25-cc-in-mhz", "p25-voice-mhz"))
     if "P25_TRUNK" not in radio.features():

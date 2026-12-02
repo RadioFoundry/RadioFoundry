@@ -248,8 +248,9 @@ excuse it:
 - `opt_in`: excused when the test needs something the run didn't allow (`--allow-rf` for `rf`, `--manual` for a
   `manual` test and so on). With every need allowed, a missing option such as `--dmr-freq` fails.
 - `not_built`: excused when the test carries `@pytest.mark.needs_switch("X")` and the board leaves switch `X` out
-  (`n/a`, `not written` or `off`; `run` passes them as `--bringup-absent`). A test of a built feature that also
-  needs another switch says so with this marker. Never excused otherwise.
+  (`n/a`, `not written` or `off`; `run` passes them as `--bringup-absent`). A switch the build derives counts too:
+  `IMBE` is off on a board without a PCM path, so P25 transmit and speech tests skip there excused. A test of a built
+  feature that also needs another switch says so with this marker. Never excused otherwise.
 - `no_hw`, `state`: never excused.
 
 An excused skip is recorded but doesn't verify the feature, and an optional test never fails the run. A feature that
