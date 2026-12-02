@@ -279,6 +279,26 @@ static void act_item(uint16_t i, ui_item_t *it)
 
 // The channel can send DMR data now (packet: text, else signaling); otherwise the reason is shown, as PTT shows it, and
 // nothing is sent: never a "No answer" for a send that didn't go. buf: the caller's toast buffer (static)
+static bool nxdn_sms_target_valid(const ui_target_t *target)
+{
+	if (target->id && target->id <= (target->group ? UINT16_MAX : RADIO_NXDN_UNIT_MAX))
+		return true;
+	ui_toast(TR(MSG_TOAST_INVALID_NXDN_ID, "Invalid NXDN target ID"));
+	return false;
+}
+
+static bool nxdn_sms_reply_valid(const ui_target_t *target, bool nxdn)
+{
+	if (!nxdn_sms_target_valid(target))
+		return false;
+	if (nxdn)
+		return true;
+	static char why[40];
+
+	ui_toast(ui_deny_text(ui_view(), TXDENY_NOT_DMR, why, sizeof why));
+	return false;
+}
+
 static bool data_ready(bool packet, char *buf, size_t len)
 {
 	const radio_view_t *v = ui_view();
@@ -318,7 +338,8 @@ static void act_select(uint16_t i, bool hold)
 		if (CONFIG_NXDN_TEXT && ui_view()->ch.mode == RADIO_MODE_NXDN) {
 			if (ui_target.group && ui_target.id == 0xFFFFFFu)
 				ui_target.id = UINT16_MAX;	// codeplug AllCall uses the DMR ID width
-			ui_push(SCR_COMPOSE, 2);
+			if (nxdn_sms_target_valid(&ui_target))
+				ui_push(SCR_COMPOSE, 2);
 		} else if (!(feats() & UI_FEAT_SMS))
 			ui_toast(TR(WHY_MESSAGES_NOT_IN_BUILD, "Messages: not in this build"));
 		else if (data_ready(true, msg, sizeof msg))
@@ -483,7 +504,12 @@ static void send_text(const char *text, bool aprs, bool nxdn, int reply_index)
 	} else {
 		ui_sb_target(name, sizeof name, &ui_target);
 	}
-	if (!aprs && (nxdn ? ui_view()->ch.mode != RADIO_MODE_NXDN : !data_ready(true, msg, sizeof msg)))
+	bool nxdn_channel = ui_view()->ch.mode == RADIO_MODE_NXDN;
+	if (CONFIG_NXDN_TEXT && !aprs && nxdn_channel &&
+	    (reply_index >= 0 ? !nxdn_sms_reply_valid(&ui_target, nxdn) :
+	     nxdn && !nxdn_sms_target_valid(&ui_target)))
+		return;
+	if (!aprs && (nxdn ? !nxdn_channel : !data_ready(true, msg, sizeof msg)))
 		return;	// the channel changed since the message was opened
 	bool sent = aprs ? ui_svc_aprs_send_message(aprs_to, text, aprs_message_flags) :
 		reply_index >= 0 ? ui_svc_msg_reply((uint16_t)reply_index, text) :
@@ -901,6 +927,23 @@ static bool msg_target_of(uint16_t i, ui_target_t *t)
 	return false;
 }
 
+static void msg_reply_context(uint16_t index)
+{
+	ui_target_t target;
+	bool nxdn = msg_target_of(index, &target);
+
+	if (!target.id)
+		return;
+	if (CONFIG_NXDN_TEXT && ui_view()->ch.mode == RADIO_MODE_NXDN) {
+		if (nxdn_sms_reply_valid(&target, nxdn)) {
+			ui_target = target;
+			ui_push(SCR_COMPOSE, 2);
+		}
+	} else if (!nxdn) {
+		ui_open_actions(&target);
+	}
+}
+
 static void msgs_context(uint16_t i)
 {
 	bool aprs;
@@ -913,14 +956,7 @@ static void msgs_context(uint16_t i)
 			ui_aprs_compose(m.from);
 		return;
 	}
-	ui_target_t t;
-	bool nxdn = msg_target_of(index, &t);
-	if (nxdn && ui_view()->ch.mode == RADIO_MODE_NXDN) {
-		ui_target = t;
-		ui_push(SCR_COMPOSE, 2);
-	} else if (!nxdn && t.id) {
-		ui_open_actions(&t);
-	}
+	msg_reply_context(index);
 }
 
 static const ui_scr_def_t messages_screen = {
@@ -1043,14 +1079,7 @@ static void msg_context(uint16_t i)
 		if (ui_svc_aprs_msg(message_aprs_index(), &m, false))
 			ui_aprs_compose(m.from);
 	} else {
-		ui_target_t t;
-		bool nxdn = msg_target_of(message_index(), &t);
-		if (nxdn && ui_view()->ch.mode == RADIO_MODE_NXDN) {
-			ui_target = t;
-			ui_push(SCR_COMPOSE, 2);
-		} else if (!nxdn && t.id) {
-			ui_open_actions(&t);
-		}
+		msg_reply_context(message_index());
 	}
 }
 

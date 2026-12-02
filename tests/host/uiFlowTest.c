@@ -320,7 +320,14 @@ static const flow_t flows[] = {
 	  "screen=text shows=Nombre", 4, false },
 #endif
 #if CONFIG_NXDN_TEXT
-	{ "NXDN sends a canned text to a contact", "dlmode:nxdn", "5 6 3 ctx 3 ok", "sent=1 text=OK screen=home", 6, false },
+	{ "NXDN refuses a new text to an out-of-range contact", "dlmode:nxdn", "5 6 3 ctx 3",
+	  "sent=0 screen=actions toast=Invalid_NXDN_target_ID", 5, false },
+	{ "NXDN refuses a reply to an out-of-range DMR sender", "dlmode:nxdn datadeny:not_dmr msg:9991234,Hello ctx ctx", "ok",
+	  "screen=message sent=0 toast=Invalid_NXDN_target_ID", 1, false },
+	{ "NXDN refuses the reply shortcut for an out-of-range DMR sender", "dlmode:nxdn msg:65520,Hello ctx", "ctx",
+	  "screen=message sent=0 toast=Invalid_NXDN_target_ID", 1, false },
+	{ "NXDN refuses the reply shortcut for a DMR message with an in-range sender", "dlmode:nxdn msg:309,Hello ctx", "ctx",
+	  "screen=message sent=0 toast=Try_again_on_a_DMR_channel", 1, false },
 	{ "NXDN Messages opens the shared composer", "dlmode:nxdn ok 2", "down ok", "screen=compose shows=TG_77", 2, false },
 	{ "NXDN sends a canned text to the channel group", "dlmode:nxdn ok 2 down ok", "ok", "screen=home sent=1 text=OK txid=77", 1, false },
 	{ "NXDN writes and sends typed text", "dlmode:nxdn datadeny:not_dmr ok 2 down ok down down down down ok",

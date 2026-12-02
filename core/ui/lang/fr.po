@@ -162,6 +162,11 @@ msgctxt "MSG_BANNER_DELIVERED_TO"
 msgid "Delivered to "
 msgstr "Délivré à "
 
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "MSG_TOAST_SEND_FAILED"
+msgid "Couldn't send: try again"
+msgstr "Erreur d'envoi"
+
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_NOT_SENT_TO"
 msgid "Not sent to "
@@ -1633,6 +1638,11 @@ msgid "Poll short data"
 msgstr "Demander données courtes"
 
 #: core/ui/ui_menus.c
+msgctxt "MSG_TOAST_INVALID_NXDN_ID"
+msgid "Invalid NXDN target ID"
+msgstr "ID NXDN de destination invalide"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_MESSAGES_NOT_IN_BUILD"
 msgid "Messages: not in this build"
 msgstr "Messages indispo."
@@ -1646,11 +1656,6 @@ msgstr "Test radio indispo."
 msgctxt "ACT_TOAST_CHECKING"
 msgid "Checking "
 msgstr "Vérification de "
-
-#: core/ui/ui_menus.c
-msgctxt "MSG_TOAST_SEND_FAILED"
-msgid "Couldn't send: try again"
-msgstr "Erreur d'envoi"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_CALL_ALERT_NOT_IN_BUILD"
