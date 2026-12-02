@@ -109,6 +109,9 @@ static rfbus_3w_t fd_bus;
 static hrc7000_t modem;
 static bool rf_b;		// the newer RF section: FD6818 set-up B (rf_detect)
 static bool rf_unlocked;	// neither set-up locked the synthesizer: no transmitting
+// A DMR transmission's FD6818 0x40 TX word (fd6818_dmr_tx_cal; 0: none, 0x40 holds its band word). The next rx_tune
+// retunes in full, which puts the band word back
+static uint16_t dmr_r40;
 
 static radio_mode_t mode = RADIO_MODE_FM;
 static uint32_t rx_hz;
@@ -280,6 +283,9 @@ static void burst_switch(void)
 {
 	lna(tx_hz, false);
 	fd6818_dmr_burst_at(&fd, true, fd.variant->bw_dmr, synth_hz(tx_hz));
+	if (dmr_r40 != 0u && tx_hz != rx_hz) {
+		fd6818_write(&fd, FD6818_REG_BAND_B, dmr_r40);	// the retune to the TX frequency wrote the band word
+	}
 	fd6818_tx_audio(&fd, true);
 }
 
@@ -490,7 +496,8 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 		return false;
 	}
 	dmr_disarm();	// a retune ends DMR TX (the hotspot's rx() disarms too)
-	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep;
+	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep && dmr_r40 == 0u;
+	dmr_r40 = 0u;
 	wake();
 	fm_key_down();
 	pa_off();
@@ -614,6 +621,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		lna(have_rx ? rx_hz : hz, true);
 		fd6818_set_bandwidth(&fd, fd.variant->bw_dmr);
 		fd6818_set_state(&fd, FD6818_STATE_RX);
+		// 0x40's TX word, as the radio's own firmware writes it at digital PTT (hardware-dm32.md 8.3); without it
+		// DMR transmitted on the band word. Without calibration 0x40 keeps its band word
+		dmr_r40 = bf_cal_valid() ? fd6818_dmr_tx_cal(&fd, bf_cal_tx_byte(hz, BF_ROW_REG40)) : 0u;
 		dmr_keyed = true;
 #if CONFIG_DMR
 		hrc_rfburst_arm();
