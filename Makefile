@@ -27,13 +27,18 @@ registry: $(REGISTRY_JSON)
 # the rule above is the first in the file: plain make still means all
 .DEFAULT_GOAL := all
 
+# The USRP bridge for an AllStarLink node as a Debian package (tools/usrp-bridge/README.md): no radio needed
+usrp-bridge:
+	@tools/usrp-bridge/build-deb.sh build
+.PHONY: usrp-bridge
+
 # No default radio: an image for the wrong one is easy to miss. Without BOARD, only the host tests run; anything else
 # lists the boards
 ifeq ($(BOARD),)
 test: $(REGISTRY_JSON)
 	$(MAKE) -C tests/host
 .PHONY: test
-ifneq ($(filter-out test registry,$(or $(MAKECMDGOALS),all)),)
+ifneq ($(filter-out test registry usrp-bridge,$(or $(MAKECMDGOALS),all)),)
 $(error say which radio: make BOARD=<board>, one of: $(sort $(patsubst boards/%/board.mk,%,$(wildcard boards/*/board.mk))))
 endif
 else
