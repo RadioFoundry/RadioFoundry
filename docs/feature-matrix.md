@@ -326,7 +326,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | DTMF transmit from the keys | `DTMF` | 916 | — | MD-380: TX tone path not written |
 | FM VOX | `VOX` | 352 | 356 |  |
 | Receiver battery saver | `BATTERY_SAVE` | 272 | 228 |  |
-| The radio's own clock (UTC in an RTC, set by a fix) | `RTC` | 1,420 | 1,408 | The STM32F4 radios keep it in the RTC of the backup domain, on the LSE crystal; the HR_C7000 ones build the switch and answer `false` (no RTC driver there), which costs about 50 B. Off: nothing keeps a time, `hal_time_*` answers false and no page or packet sees one (`docs/spec/position.md` 8) |
+| The radio's own clock and its Date & time page | `RTC` | 3,052 | 2,972 | The STM32F4 radios keep UTC in the RTC of the backup domain, on the LSE crystal (about 1,470 B), and Settings > Date & time is four rows of the settings table (about 1,600 B, the catalogs included); the HR_C7000 ones build the switch and answer `false` (no RTC driver there), about 50 B. Off: nothing keeps a time, `hal_time_*` answers false and no page or packet sees one (`docs/spec/position.md` 8) |
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |
 | Air band AM receive (108-137 MHz) | `AM_RX` | 408* | — | Needs a receiver that does AM |
 | Broadcast FM receiver | `BCAST_FM` | ~0* | — | Needs a second receiver chip (DM-32's RDA5807M); glue not written yet |
