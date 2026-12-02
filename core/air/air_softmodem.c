@@ -48,12 +48,18 @@
 // and doubles every 256 samples, so a signal from the first sample is not lost to a 1 s settling), the baseline's
 // time constant (2^BASE_SHIFT symbols: fast against the leak's, about 30 symbols at 4800 a second and 20 Hz, and
 // against the slow wander noise leaves after the integrator; 4 slices better than 8 in tests/host/airTapTest.c) and
-// its limit (a level and a half)
+// its limit (a level and a half). A symbol past the outer level by half a level or more moves the baseline by half
+// its distance (BASE_OVER_SHIFT): nothing is sent there, so the distance is the baseline's, where an inner symbol's
+// may be a wrong decision. A baseline a whole level off slices every inner symbol one level wrong with no distance to
+// pull it back; only the outer symbols' overshoot does, and at a quarter of it the inner ones held it there for
+// dozens of symbols on a slope tap's recordings
 #define LEAK_MIN	3
 #define LEAK_MAX	14
 #define SLOPE_DC_SHIFT	10
 #define SLOPE_DC_SHIFT_MIN 4
 #define BASE_SHIFT	2
+#define BASE_OVER_SHIFT	1
+#define BASE_OVER	(AIR_SOFT_OUTER * 7 / 6)
 #define BASE_MAX	((AIR_SOFT_OUTER / 2) * 16)
 // A slope tap's symbols are sliced mostly (TWO_MIX sixteenths) from both halves of the integral: the sum up to the
 // symbol (its leak's corner moved up to a 64th of the symbol rate) and, less, the sum from it to TWO_K symbols ahead
@@ -363,14 +369,15 @@ SM_HOT static void emit(air_softmodem_t *m, uint32_t t_us)
 	}
 	if (RFOUNDRY_SLOPE_TAP && m->leak) {
 		// A slope tap: the baseline the last symbols left (each symbol's distance from the level it is nearest,
-		// averaged) comes off, so a run of one level that the leak lets sag still slices right
+		// averaged; an overshoot past the outer level counts more, BASE_OVER) comes off, so a run of one level that
+		// the leak lets sag still slices right
 		int32_t d, e;
 
 		v -= m->base / 16;
 		d = m->p->levels == 2 ? (v >= 0 ? AIR_SOFT_OUTER : -AIR_SOFT_OUTER)
 		    : v >= 2 * AIR_SOFT_OUTER / 3 ? AIR_SOFT_OUTER : v >= 0 ? AIR_SOFT_OUTER / 3
 		    : v >= -2 * AIR_SOFT_OUTER / 3 ? -AIR_SOFT_OUTER / 3 : -AIR_SOFT_OUTER;
-		e = m->base + (((v - d) * 16) >> BASE_SHIFT);
+		e = m->base + (((v - d) * 16) >> (v > BASE_OVER || v < -BASE_OVER ? BASE_OVER_SHIFT : BASE_SHIFT));
 		m->base = (int16_t)fxp_clamp(e, -BASE_MAX, BASE_MAX);
 	}
 	if (v > 127)

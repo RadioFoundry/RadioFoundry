@@ -479,7 +479,7 @@ static void testP25Ser(void)
 static void testP25Wander(void)
 {
 	static const double wander[] = { 0.2, 0.3 };
-	static const double max_ser[] = { 0.008, 0.06 };
+	static const double max_ser[] = { 0.008, 0.035 };	// without BASE_OVER: 0.047
 	static const uint32_t min_syncs[] = { 15, 10 };	// (the sync fit sees the one-sided sum: the wander costs it syncs)
 	const air_profile_t *p = &p25_air_mode.profile;
 
