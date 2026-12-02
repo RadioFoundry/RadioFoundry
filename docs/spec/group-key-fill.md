@@ -106,7 +106,7 @@ A receiver takes a message only when all of these hold. Otherwise it is dropped,
 - **What a listener without the key sees:** that the sender sent a data packet to the talkgroup four times. Not the
   port, not the key, not its ID.
 - **Wiping.** The received key, the derived keys and the channel key copy are wiped when the screen closes, saved or
-  not; the emergency wipe ([zeroize.md](zeroize.md)) wipes a running session too.
+  not; the emergency wipe, in a build that has it, wipes a running session too.
 
 ## 7. Radio UI
 
