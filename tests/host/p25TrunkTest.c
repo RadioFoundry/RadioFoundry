@@ -550,6 +550,96 @@ static void testInbound(void)
 	CHECK(p25_tsbk_parse(b, &q) && q.kind == P25_TSBK_QUEUED && q.opcode == 0x21 && q.u.rsp.reason == 0x59, "queued response");
 }
 
+// Extended functions (TIA-102.AABC-D 2.3.15, 6.2.6, 6.1.7, 6.2.1): the command, its acknowledgment by the unit and the
+// FNE's acknowledgment of that, laid out by hand; the extended (multi-block) command normalized to the abbreviated one
+static void testExtFunction(void)
+{
+	static uint8_t unit[P25_UNIT_BYTES_MAX];
+	uint8_t b[P25_TSBK_BYTES], c[P25_TSBK_BYTES], hdr[P25_TSBK_BYTES], data[P25_TSBK_BYTES];
+	p25_tsbk_t q, r;
+	p25_isp_t m, g;
+	uint32_t crc;
+
+	// The command: class, operand, arguments (the source), target. Radio Inhibit from the FNE's dispatch address
+	blk_hand(b, P25_TSBK_LB | 0x24, 0);
+	put(b, 16, 8, P25_XFN_CLASS_UNIT);
+	put(b, 24, 8, P25_XFN_INHIBIT);
+	put(b, 32, 24, P25_WUID_FNE_DISPATCH);
+	put(b, 56, 24, OUR_UNIT);
+	p25_tsbk_seal(b);
+	CHECK(p25_tsbk_parse(b, &q) && q.kind == P25_TSBK_EXT_FNCT && q.opcode == 0x24 && q.u.xfn.cls == 0 &&
+	      q.u.xfn.op == 0x7F && q.u.xfn.arg == 0xFFFFFC && q.u.xfn.dst == OUR_UNIT, "extended function command");
+	p25_tsbk_make(&q, c);
+	CHECK(memcmp(b, c, P25_TSBK_BYTES) == 0, "extended function command made back");
+	r = (p25_tsbk_t){ .kind = P25_TSBK_EXT_FNCT, .last = true,
+			  .u.xfn = { .cls = 0, .op = P25_XFN_UNINHIBIT, .arg = 0x000123, .dst = 0xABCDEF } };
+	p25_tsbk_make(&r, c);
+	CHECK(c[0] == 0xA4 && c[2] == 0 && c[3] == 0x7E && c[4] == 0 && c[5] == 0x01 && c[6] == 0x23 && c[7] == 0xAB &&
+	      c[9] == 0xEF, "radio uninhibit layout");
+	CHECK(P25_XFN_CHECK == 0x00 && P25_XFN_DETACH == 0x7D && P25_XFN_ACK == 0x80, "extended function operands");
+
+	// The FNE's acknowledgment: AIV, EX, the service answered (6 bits), additional information (octets 3-6), target
+	blk_hand(b, P25_TSBK_LB | 0x20, 0);
+	put(b, 16, 1, 1);
+	put(b, 18, 6, 0x24);
+	put(b, 24, 32, P25_WUID_SYSTEM);
+	put(b, 56, 24, OUR_UNIT);
+	p25_tsbk_seal(b);
+	CHECK(p25_tsbk_parse(b, &q) && q.kind == P25_TSBK_ACK_FNE && q.opcode == 0x20 && q.u.rsp.aiv && !q.u.rsp.ex &&
+	      q.u.rsp.svc == 0x24 && q.u.rsp.info == 0xFFFFFD && q.u.rsp.dst == OUR_UNIT, "FNE acknowledgment");
+	p25_tsbk_make(&q, c);
+	CHECK(memcmp(b, c, P25_TSBK_BYTES) == 0, "FNE acknowledgment made back");
+
+	// The unit's response: the command's class, operand with the ACK bit, the requester as argument; our ID as source
+	m = (p25_isp_t){ .opcode = P25_ISP_EXT_FNCT_RSP, .xcls = 0, .xop = P25_XFN_INHIBIT | P25_XFN_ACK,
+			 .xarg = P25_WUID_FNE_DISPATCH, .src = OUR_UNIT };
+	p25_isp_make(&m, b);
+	CHECK(b[0] == (P25_TSBK_LB | 0x24) && b[1] == 0 && b[2] == 0 && b[3] == 0xFF && b[4] == 0xFF && b[5] == 0xFF &&
+	      b[6] == 0xFC && b[7] == (uint8_t)(OUR_UNIT >> 16) && b[8] == (uint8_t)(OUR_UNIT >> 8) &&
+	      b[9] == (uint8_t)OUR_UNIT && p25_tsbk_crc(b) == (uint16_t)(b[10] << 8 | b[11]), "extended function response layout");
+	CHECK(p25_isp_parse(b, &g) && g.known && g.xcls == 0 && g.xop == 0xFF && g.xarg == 0xFFFFFC && g.src == OUR_UNIT,
+	      "extended function response back");
+
+	// The extended format: target in the header, the source's WACN and system around the header and data block, the
+	// extended function in data octets 2-6, the packet CRC last
+	memset(hdr, 0, sizeof hdr);
+	hdr[0] = 0x37;
+	hdr[1] = 0xFD;
+	hdr[3] = (uint8_t)(OUR_UNIT >> 16);
+	hdr[4] = (uint8_t)(OUR_UNIT >> 8);
+	hdr[5] = (uint8_t)OUR_UNIT;
+	hdr[6] = 0x81;
+	hdr[7] = 0x24;
+	hdr[8] = 0xBE;
+	hdr[9] = 0xE0;
+	p25_tsbk_seal(hdr);
+	memset(data, 0, sizeof data);
+	data[0] = 0x12;
+	data[1] = 0x34;
+	data[2] = P25_XFN_CLASS_UNIT;
+	data[3] = P25_XFN_INHIBIT;
+	data[4] = 0xFF;
+	data[5] = 0xFF;
+	data[6] = 0xFC;
+	crc = pkt_crc_hand(data, 8);
+	data[8] = (uint8_t)(crc >> 24);
+	data[9] = (uint8_t)(crc >> 16);
+	data[10] = (uint8_t)(crc >> 8);
+	data[11] = (uint8_t)crc;
+	{
+		p25_rx_unit_t u = { .duid = P25_DUID_PDU, .nac = NAC, .nsyms = p25_blocks_syms(2), .air = unit };
+
+		p25_unit_begin(unit, u.nsyms, u.nac, u.duid, P25_SS_UNKNOWN);
+		p25_block_put(unit, 0, hdr);
+		p25_block_put(unit, 1, data);
+		CHECK(p25_mbt_status(&u, c) && p25_tsbk_parse(c, &q) && q.kind == P25_TSBK_EXT_FNCT && q.u.xfn.cls == 0 &&
+		      q.u.xfn.op == 0x7F && q.u.xfn.arg == 0xFFFFFC && q.u.xfn.dst == OUR_UNIT, "extended format command");
+		data[4] ^= 1;
+		p25_block_put(unit, 1, data);
+		CHECK(!p25_mbt_status(&u, c), "extended format command, bad packet CRC");
+	}
+}
+
 static void testFollowHand(void)
 {
 	static const uint16_t groups[] = { 200 };
@@ -2412,6 +2502,7 @@ int main(void)
 	testExplicitStatus();
 	testLayouts();
 	testInbound();
+	testExtFunction();
 	testBlocks();
 	testChannels();
 	testFollowHand();

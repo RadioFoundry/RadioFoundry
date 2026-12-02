@@ -44,7 +44,9 @@ void p25_tsbk_seal(uint8_t blk[P25_TSBK_BYTES]);
 #define P25_OP_GRP_V_UPDT_EXP	0x03
 #define P25_OP_UU_V_GRANT	0x04
 #define P25_OP_UU_V_UPDT	0x06
+#define P25_OP_ACK_RSP_FNE	0x20
 #define P25_OP_QUE_RSP		0x21
+#define P25_OP_EXT_FNCT_CMD	0x24
 #define P25_OP_DENY_RSP		0x27
 #define P25_OP_GRP_AFF_RSP	0x28
 #define P25_OP_U_REG_RSP	0x2C
@@ -63,6 +65,19 @@ void p25_tsbk_seal(uint8_t blk[P25_TSBK_BYTES]);
 #define P25_SVC_EMERGENCY	0x80
 #define P25_SVC_PROTECTED	0x40	// encrypted
 
+// Extended functions (TIA-102.AABC-D 2.3.15): class $00 controls one unit. A unit's acknowledgment is the command's
+// operand with P25_XFN_ACK set
+#define P25_XFN_CLASS_UNIT	0x00
+#define P25_XFN_CHECK		0x00	// radio check
+#define P25_XFN_DETACH		0x7D
+#define P25_XFN_UNINHIBIT	0x7E
+#define P25_XFN_INHIBIT		0x7F
+#define P25_XFN_ACK		0x80
+
+// Reserved unit IDs (TIA-102.AABD-B A.5.2.2)
+#define P25_WUID_FNE_DISPATCH	0xFFFFFCu	// radio control and dispatch: radio check, inhibit
+#define P25_WUID_SYSTEM		0xFFFFFDu	// call processing: registration, the FNE's acknowledgments
+
 // What a parse made of a block
 enum {
 	P25_TSBK_OTHER,		// a standard opcode not decoded here: counted and skipped
@@ -78,6 +93,8 @@ enum {
 	P25_TSBK_AFF_RSP,	// group affiliation response: aff
 	P25_TSBK_DENY,		// deny response: rsp
 	P25_TSBK_QUEUED,	// queued response: rsp
+	P25_TSBK_EXT_FNCT,	// extended function command: xfn
+	P25_TSBK_ACK_FNE,	// the FNE's acknowledgment: rsp (reason 0, info the 32 bits of octets 3-6)
 };
 
 // The answer values of a registration and an affiliation response
@@ -153,6 +170,11 @@ typedef struct {
 			uint8_t reason;
 			uint32_t info, dst;
 		} rsp;
+		struct {
+			uint8_t cls, op;	// P25_XFN_CLASS_*, P25_XFN_*
+			uint32_t arg;		// the arguments: for class $00 the source's ID
+			uint32_t dst;
+		} xfn;
 	} u;
 } p25_tsbk_t;
 
@@ -166,17 +188,20 @@ void p25_tsbk_make(const p25_tsbk_t *m, uint8_t blk[P25_TSBK_BYTES]);
 // Inbound opcodes share numbers with outbound ones of another meaning: they have their own parse
 #define P25_ISP_GRP_V_REQ	0x00	// group voice service request
 #define P25_ISP_GRP_AFF_REQ	0x28	// group affiliation request
+#define P25_ISP_EXT_FNCT_RSP	0x24	// extended function response
 #define P25_ISP_U_REG_REQ	0x2C	// unit registration request
 typedef struct {
 	uint8_t opcode, mfid;
-	bool known;		// a layout decoded here (the three above, MFID 0)
+	bool known;		// a layout decoded here (the four above, MFID 0)
 	uint8_t svc;		// voice request: service options
 	uint32_t wacn;		// registration request
 	uint16_t sysid;		// registration and affiliation requests
 	uint16_t tg;		// voice and affiliation requests
+	uint8_t xcls, xop;	// extended function response: class, operand (P25_XFN_ACK set)
+	uint32_t xarg;		// ... and its argument, the command's source
 	uint32_t src;
 } p25_isp_t;
-// m to a sealed last block; a block back to m (false: not one of the three, or another MFID)
+// m to a sealed last block; a block back to m (false: not one of the four, or another MFID)
 void p25_isp_make(const p25_isp_t *m, uint8_t blk[P25_TSBK_BYTES]);
 bool p25_isp_parse(const uint8_t blk[P25_TSBK_BYTES], p25_isp_t *m);
 // The one-block inbound TSDU of blk in unit (status symbols "unknown", as a subscriber sends): its length in symbols
@@ -189,8 +214,8 @@ uint16_t p25_isp_unit(uint8_t *unit, uint16_t nac, const uint8_t blk[P25_TSBK_BY
 typedef struct {
 	uint8_t format, sap, mfid, blocks, opcode;
 } p25_mbt_t;
-// Validate a one-block AMBTC status body and normalize its receive fields to a sealed TSBK.
-// False for unsupported, truncated, or CRC-invalid packets.
+// Validate a one-block AMBTC body (network or RFSS status, extended function command) and normalize its receive
+// fields to a sealed TSBK. False for unsupported, truncated, or CRC-invalid packets.
 bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES]);
 bool p25_mbt_parse(const uint8_t hdr[P25_TSBK_BYTES], p25_mbt_t *h);
 void p25_mbt_make(const p25_mbt_t *h, uint8_t hdr[P25_TSBK_BYTES]);
