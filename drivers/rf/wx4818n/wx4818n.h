@@ -154,7 +154,14 @@ typedef struct {
 	size_t n_band;
 	uint16_t r48_narrow, r48_wide, r48_digital;
 	uint16_t mic_word;
+	// The factory's own transmit words (the chip's calibration block): drive above 300 MHz, below 200 MHz, 200 to 300
+	// MHz, the CTCSS (and no-tone) level, the DCS level, then a flag, nonzero when the block was read and valid. They
+	// are 16-bit: the QA4818N's calibration bytes are too small for this chip (a tone that never decoded at them).
+	// NULL, or a zero flag: t->drive and the tone's calibrated byte
+	const uint16_t *tx_cal;
 } wx4818n_board_t;
+#define WX4818N_CAL_WORDS	6u
+#define WX4818N_CAL_VALID	5u
 // DMR's demodulator polarity (0x29); analog takes the normal one
 #define WX4818N_POL_NORMAL	0x1090u
 #define WX4818N_POL_INVERTED	0x10B0u		// the IF spectrum reversed (the LO above the signal)
