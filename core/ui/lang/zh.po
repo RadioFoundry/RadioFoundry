@@ -4430,6 +4430,11 @@ msgid "No GPS on this radio"
 msgstr "本机无 GPS"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
+msgid "No Bluetooth module found"
+msgstr "未找到 Bluetooth"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_DMR_POSITION_NOT_IN_BUILD"
 msgid "DMR position: not in this build"
 msgstr "DMR 定位：本版本无"
@@ -4913,6 +4918,11 @@ msgstr "中继台无应答"
 msgctxt "DENY_WHY_MODEM_REFUSED"
 msgid "Modem refused to send"
 msgstr "调制解调器拒绝发送"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_MODEM_RESTARTING"
+msgid "DMR modem is restarting"
+msgstr "DMR调制解调器重启中"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_HOTSPOT_MODE"

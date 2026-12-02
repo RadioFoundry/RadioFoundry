@@ -37,6 +37,11 @@ framer and call layer, built for the host) decodes it. Pass criteria:
 - on the radio: p25.tx_calls one more, no p25.tx_underruns.
 The carrier offset the soft modem measures is printed, not judged: it includes the bench board's own error.
 
+test_p25_tx_refused_no_codec (opt-in: --allow-rf --p25-mhz MHz, in case a regression keys): on a build without the
+P25 voice codec (p25v.built=0, a board with no microphone path to the MCU), PTT on the VFO in P25 on --p25-mhz must be
+refused with tx_deny=air_no_tx, the state never tx and no P25 call counted. Elsewhere skipped: test_p25_tx_off_air
+checks the over. The transmit tests skip on such a build.
+
 test_p25_rx_from_bench (opt-in: --allow-rf --allow-service-stop --p25-mhz MHz; the bench transmits, the radio only
 receives; the speaker plays the call's voice frames): the VFO on --p25-mhz in P25, receiving every talk group, while
 the bench's fsk4 transmitter plays a call p25tool.py gen writes: a header, RX_PAIRS LDU pairs from RX_SRC to talk
@@ -104,7 +109,7 @@ import zlib
 
 import pytest
 
-from rfoundry_hil import as_int, skip, speech_file
+from rfoundry_hil import as_int, scan_calls, skip, speech_file
 from hil_config import rig
 
 # Receive work over the signal it covered, P25 running with nothing on the channel. The soft demodulator runs on
@@ -118,6 +123,17 @@ def p25_ready(radio):
     radio.go_home()
     if radio.core().get("hotspot") == "1":
         skip("state", "the radio is in hotspot mode")
+
+
+def p25_can_tx(radio):
+    # A receive-only air interface (a board that only samples the receive signal): PTT is refused, nothing to check
+    v = radio.view(["p25"])
+    fit = as_int(v.get("p25.fit"))
+    if fit is not None and fit & 0x2 == 0:
+        skip("no_hw", "the radio's air interface can't transmit P25")
+    # No microphone path to the voice codec: PTT is refused, test_p25_tx_refused_no_codec checks that
+    if v.get("p25v.built") == "0":
+        skip("no_hw", "no microphone path to the P25 voice codec (p25v.built=0): PTT is refused")
 
 
 def p25_view(radio):
@@ -250,16 +266,14 @@ def make_p25(img, number, tx_hz=None):
 def test_p25_stored_channel(radio, backup_dir):
     p25_ready(radio)
     import cps_client
-    from test_cps import codeplug_edited, pick_channel, read_backup
+    from test_cps import codeplug_edited, read_backup, stored_channel
     regions = cps_client.REGIONS["radio"]      # with the settings area, where the tag goes
     probe, _ = read_backup(radio, backup_dir, "p25probe", regions)
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
         skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
     if core.get("am") == "1" or core.get("bcast") == "1":
         skip("state", "the channel is in a listen-only band: no P25 there")
     ch = cps_client.decode_channel(probe, number)
@@ -315,6 +329,7 @@ def test_p25_tx_off_air(radio, sdr_bench, pytestconfig):
     mhz = rig(pytestconfig, "p25-mhz")
     hz = round(mhz * 1e6)
     p25_ready(radio)
+    p25_can_tx(radio)
     if not sdr_bench.can_fm_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no FM receive")
     with radio.vfo_session():
@@ -333,6 +348,41 @@ def test_p25_tx_off_air(radio, sdr_bench, pytestconfig):
         group = v.get("p25.unit_call") != "1"
         job, grew = key_over(radio, sdr_bench, mhz, v)
     check_over(p25_decode(job), nac, tg, src, group, grew)
+
+
+@pytest.mark.feature("p25")
+@pytest.mark.radio_tx
+def test_p25_tx_refused_no_codec(radio, pytestconfig):
+    mhz = rig(pytestconfig, "p25-mhz")
+    hz = round(mhz * 1e6)
+    p25_ready(radio)
+    if p25_view(radio).get("p25v.built") != "0":
+        skip("not_built", "built with the P25 voice codec: PTT transmits (test_p25_tx_off_air)")
+    with radio.vfo_session():
+        L = radio.link
+        L.vfo_set(hz)
+        radio.wait_for(lambda v: v.get("rx_hz") == str(hz), what="VFO tuned")
+        if radio.core().get("mode") != "p25":
+            L.dmr_fields(mode="p25")
+        v = radio.wait_for(lambda x: x.get("mode") == "p25" and x.get("p25.on") == "1", 3.0,
+                           sections=("core", "p25"), what="P25 running on the VFO")
+        # A regression would key: only on the run's P25 frequency, at the lowest power
+        assert v.get("tx_hz") == str(hz), f"the VFO transmits on {v.get('tx_hz')}, not {hz}"
+        radio.lowest_power()
+        calls0 = as_int(v.get("p25.tx_calls")) or 0
+        deny = None
+        L.ptt(True, 3000)
+        try:
+            end = time.monotonic() + 2.0
+            while time.monotonic() < end:
+                c = radio.core()
+                assert str(c.get("state", "")).lower() != "tx", "PTT keyed P25 without a voice codec"
+                deny = c.get("tx_deny") or deny
+                time.sleep(0.1)
+        finally:
+            L.ptt(False)
+        assert deny == "air_no_tx", f"tx_deny {deny!r}, not air_no_tx"
+        assert (as_int(radio.view(["p25"]).get("p25.tx_calls")) or 0) == calls0, "a P25 call was counted"
 
 
 def key_over(radio, sdr_bench, mhz, v0):
@@ -412,19 +462,18 @@ def test_p25_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
     mhz = rig(pytestconfig, "p25-mhz")
     hz = round(mhz * 1e6)
     p25_ready(radio)
+    p25_can_tx(radio)
     if not sdr_bench.can_fm_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no FM receive")
     import cps_client
-    from test_cps import codeplug_edited, pick_channel, read_backup
+    from test_cps import codeplug_edited, read_backup, stored_channel
     regions = cps_client.REGIONS["radio"]      # with the settings area, where the tag goes
     probe, _ = read_backup(radio, backup_dir, "p25txprobe", regions)
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
         skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
     with codeplug_edited(radio, backup_dir, lambda img: make_p25(img, number, hz), "p25tx", regions):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25) and x.get("p25.on") == "1", 5.0,
                            sections=("core", "channel", "p25"), what="the stored P25 channel running")
@@ -556,11 +605,13 @@ def test_p25_rx_speech(radio, sdr_bench, pytestconfig):
         f"decoded speech peaks at {peak} (silent output: wrong bits into the decoder?)"
 
 
-SCAN_CALLS = 4          # calls the bench sends while the scan comes round to the P25 channel
+SCAN_CALLS = 4          # calls the bench sends while the scan comes round to the P25 channel (a zone scan: more,
+                        # rfoundry_hil.scan_calls)
 
 
 @pytest.mark.feature("p25")
 @pytest.mark.feature("scan")
+@pytest.mark.needs_switch("P25")   # "scan" is required on a radio without P25: its skip there is excused
 @pytest.mark.rf
 @pytest.mark.codeplug_write
 @pytest.mark.bench_service
@@ -572,7 +623,7 @@ def test_p25_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
     started, the bench's calls to RX_TG until it holds there"""
     import p25tool
     import cps_client
-    from test_cps import codeplug_edited, pick_channel, read_backup
+    from test_cps import codeplug_edited, read_backup, stored_channel
     mhz = rig(pytestconfig, "p25-mhz")
     p25_ready(radio)
     if as_int(radio.link.view(["features"]).get("scan.built"), 0) != 1:
@@ -582,10 +633,8 @@ def test_p25_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
         skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
     if as_int(core.get("zone_size"), 0) < 2:
         skip("state", "the current zone needs two channels or more to scan")
     with codeplug_edited(radio, backup_dir, lambda img: make_p25(img, number, round(mhz * 1e6)), "p25scan", regions):
@@ -606,12 +655,17 @@ def test_p25_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
                     n = json.load(f)["total_syms"]
                 with open(path, "rb") as f:
                     data = f.read()
-                for _ in range(SCAN_CALLS):
+                calls = scan_calls(kind, as_int(core.get("zone_size"), 0), SCAN_CALLS)
+                for _ in range(calls):
                     tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / 4800 + 2, symbols=n, hex=data.hex(),
                                             shape="c4fm", clip_hz=4064)
                     while held is None and not tx.req.done.is_set():
                         v = radio.link.view(["core", "features", "p25"])
-                        if v.get("scan_phase") == "hold" and v.get("channel_number") == str(number):
+                        # Dual watch on a radio with a second receiver (dual.both=1): that one takes the other
+                        # channel and the main receiver stays on the selected one, which hears the call with no hold
+                        both = v.get("dual.both") == "1"
+                        if v.get("channel_number") == str(number) and (
+                                v.get("scan_phase") == "hold" or (both and v.get("p25.rx") == "1")):
                             held = v
                     tx.wait(n / 4800 + 30)
                     if held is not None:
@@ -619,7 +673,7 @@ def test_p25_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
         finally:
             radio.link.scan("cancel")
             radio.wait_for(lambda x: x.get("scan") == "off", 3.0, sections=("features",), what="scan off")
-    assert held is not None, f"the {kind} scan never held on channel {number} in {SCAN_CALLS} calls"
+    assert held is not None, f"the {kind} scan never held on channel {number} in {calls} calls"
     print(f"\n{kind} scan held on channel {number}: {held.get('p25.src')} -> {held.get('p25.dst')}")
     assert held.get("p25.dst") in (str(RX_TG), "0"), held     # 0: held before the link control was read
 
@@ -809,19 +863,17 @@ def play_cc(sdr_bench, mhz, path, nsyms, seconds):
 
 def trunk_slot(radio, backup_dir):
     """Where a test writes its trunked channel: (the stored channel on view, the CPS regions with the settings area,
-    where the system and the tag go). Skip where the area isn't valid, the radio isn't on a stored channel, or the
+    where the system and the tag go). Skip where the area isn't valid, or the
     codeplug holds system 0 or the channel's tag already"""
     import cps_client
-    from test_cps import pick_channel, read_backup
+    from test_cps import read_backup, stored_channel
     regions = cps_client.REGIONS["radio"]
     probe, _ = read_backup(radio, backup_dir, "p25tprobe", regions)
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
         skip("state", "the codeplug settings area isn't valid: the restore couldn't take the system back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
     used = {KEY_SYSTEM, KEY_SYS_ENTRY, KEY_SYS_ENTRY + 1, KEY_CH_TAG + number - 1} & set(area_keys(probe[lo:hi]))
     if used:
         skip("state", f"the codeplug holds a system or this channel's tag already (keys {sorted(used)})")
@@ -886,6 +938,7 @@ def test_p25_trunk_tx(radio, sdr_bench, backup_dir, pytestconfig):
     if "P25_TRUNK" not in radio.features():
         skip("not_built", "built without CONFIG_P25_TRUNK")
     p25_ready(radio)
+    p25_can_tx(radio)
     if not sdr_bench.can_fm_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no FM receive")
     from test_cps import codeplug_edited

@@ -2128,7 +2128,8 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 // c); 1 cycles punctuation and 0 a space, 0 and a few signs. The same key within 1 s takes the next one, another key
 // or the pause moves on. In 123 a digit types itself, as a held digit does
 // in any mode. # cycles ABC -> 123 -> abc. BACK deletes the last character and leaves once the field is empty, without
-// a change (the phone convention; the one exception to P4, principles 4); * or Left delete too. OK keeps. Without a
+// a change (the phone convention; the one exception to P4, principles 4); * or Left delete too (* types a space where
+// board.text_star_space says so; held, it still deletes). OK keeps. Without a
 // keypad Up / Down step the last character (down past the space deletes it), OK adds one and long OK keeps
 
 #define TEXT_MULTI_MS	1000u
@@ -2375,6 +2376,12 @@ static bool text_key_fn(const input_event_t *ev)
 	}
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && text_len == 0) {
 		ui_pop();	// an empty field: BACK leaves, the name as it was
+		return true;
+	}
+	if (board.text_star_space && ev->action == ACT_QUICK && ev->gesture == GESTURE_PRESS) {
+		text_append(' ');	// * is the space bar on this radio (board.text_star_space)
+		text_key = -1;
+		ui_dirty();
 		return true;
 	}
 	if (((ev->action == ACT_BACK || ev->action == ACT_NAV_LEFT) && ev->gesture == GESTURE_PRESS) ||
@@ -6958,6 +6965,9 @@ static const set_item_t s_connections[] = {
 	LIST(TRN(SET_LABEL_USB_ADDRESS, "USB address"), "dispatch IP link", UI_SET_USB_FIXED_LINK, v_netlink,
 		n_netlink),
 #endif
+#if CONFIG_BT_PTT
+	TOGGLE(TRX(WORD_BLUETOOTH, "Bluetooth"), "PTT hand mic key fob", UI_SET_BLUETOOTH),
+#endif
 #if DATA_IDS	// last, so the rows above keep their places
 	ACTION(TRN(SET_ROW_DATA_SERVICES, "Data services"), "ARS registration presence server IP gateway off-net",
 		SA_DATA_SERVICES),
@@ -7566,6 +7576,8 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_POS_FORMAT:
 	case UI_SET_POS_SEND_S:
 		return board_has_gps() ? NULL : TR(SET_WHY_NO_GPS_ON_RADIO, "No GPS on this radio");
+	case UI_SET_BLUETOOTH:
+		return board_has_bt() ? NULL : TR(SET_WHY_NO_BLUETOOTH_MODULE, "No Bluetooth module found");
 	case UI_SET_POS_DMR_CALLS:
 		return CONFIG_DMR_GPS ? NULL : TR(WHY_DMR_POSITION_NOT_IN_BUILD, "DMR position: not in this build");
 	default:

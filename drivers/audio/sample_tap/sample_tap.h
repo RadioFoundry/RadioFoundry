@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// Audio sampled and sent by the MCU at a fixed rate, one sample a timer tick: the receive audio on an ADC pin for a
+// task to read as PCM (APRS receive, hal_afsk.h rx_read; the air tap's receive, hal_baseband_t), and samples written
+// to an output register (a DAC's data register or a PWM channel's duty) for the transmitter (the air tap's transmit,
+// APRS's tones). For the radios whose RF chip's audio reaches an ADC pin, and whose transmitter takes a DAC or PWM
+// output.
+//
+// One timer, one direction at a time (the users are half duplex): a start in one direction fails while the other runs.
+// The timer is mcu_io.h's MCU_TIM6 at SAMPLE_IRQ priority 3, above the syscall level so no critical section delays a
+// sample (jitter on the tones); its handler makes no RTOS call.
+//
+// Receive: the handler reads the conversion it started on the last tick and starts the next on the ADC's sampling
+// channel (mcu_io.h: its own trigger and data register, so the key ladders' and knobs' reads go on beside it), and
+// puts the reading in a ring (drivers/audio/adc_pcm) that a task reads as PCM with the bias removed. A DMA scan isn't
+// used: the regular group the DMA would take is the one mcu_adc_read shares between tasks. At SAMPLE_TAP_OVER_MIN_HZ
+// and up, SAMPLE_TAP_OVER_N readings are averaged into each sample: the pin carries noise past the sample rate, and a
+// single reading folds it into the band. Below it, single readings.
+//
+// Transmit: each tick writes a code to the output register, from a ring the board's task fills ahead (the soft
+// modem's samples) or from a source called in the handler (tones made per sample, tone_synth.h). A code is
+// center + s x gain / 2^24 for a sample s, within the output's min..max; a ring of codes that fit a byte takes a byte
+// each. An empty ring holds the last code; the end of a source holds the center.
+//
+// The board owns the rings' memory (a power of two of entries), so it can share it with other users of the same RAM
+// while the tap is stopped. A board adds drivers/audio/sample_tap and drivers/audio/adc_pcm to BOARD_DIRS.
+#ifndef SAMPLE_TAP_H
+#define SAMPLE_TAP_H
+
+#include <stdint.h>
+#include <stdbool.h>
+
+#define SAMPLE_TAP_OVER_N	4u
+#define SAMPLE_TAP_OVER_MIN_HZ	16000u
+
+// --- Receive ---
+// Start sampling ADC channel ch (the board has set its pin analog) at hz into ring (len readings). False when either
+// direction runs
+bool sample_tap_rx_start(uint8_t ch, uint32_t hz, uint16_t *ring, uint16_t len);
+// Up to max samples since the last read; 0 when none. Readings lost to a full ring drop what is held, and the next
+// read starts after the hole (sample_tap_rx_time_us says where)
+uint16_t sample_tap_rx_read(int16_t *buf, uint16_t max);
+// Forget what is held (the reader's side: while the board doesn't receive what the reader wants)
+void sample_tap_rx_flush(void);
+// When the oldest sample held was taken, on hal_micros
+uint32_t sample_tap_rx_time_us(void);
+// Levels of the samples read since the last call, for a view: peak and RMS in PCM units, the count read and lost
+void sample_tap_rx_levels(uint16_t *peak, uint16_t *rms, uint32_t *read, uint32_t *dropped);
+void sample_tap_rx_stop(void);
+bool sample_tap_rx_running(void);
+
+// --- Transmit ---
+typedef struct {
+	volatile uint32_t *reg;		// written each tick: a DAC's data register, a PWM channel's compare register
+	uint16_t min, max;		// the codes it takes
+	uint16_t center;		// the code for silence: written at the end and the stop
+	int32_t gain;			// Q24: codes a sample unit
+} sample_tap_out_t;
+
+#define SAMPLE_TAP_END		INT32_MIN	// a source's end
+
+// The code for sample s (pure: the host tests check it)
+static inline uint16_t sample_tap_code(const sample_tap_out_t *o, int32_t s)
+{
+	int32_t c = (int32_t)o->center + (int32_t)(((int64_t)s * o->gain + (1 << 23)) >> 24);
+
+	return (uint16_t)(c < (int32_t)o->min ? o->min : c > (int32_t)o->max ? o->max : c);
+}
+
+// Set the output and the ring (bytes of memory, the board's), the clock stopped. The ring takes the largest power of
+// two of codes that fits
+void sample_tap_tx_ring(const sample_tap_out_t *out, void *mem, uint16_t bytes);
+// Queue up to n samples; returns how many fit
+uint16_t sample_tap_tx_put(const int16_t *s, uint16_t n);
+// Start clocking the queued codes out at hz. False while receiving, without a ring, or already running
+bool sample_tap_tx_start(uint32_t hz);
+// Or each tick's sample from next(), called in the handler (no RTOS call, no division), until it returns
+// SAMPLE_TAP_END; then the center, until sample_tap_tx_stop. False while either direction runs
+bool sample_tap_tx_play(const sample_tap_out_t *out, uint32_t hz, int32_t (*next)(void));
+// The clock stopped, the output at its center, the ring forgotten. Plain register writes: safe from any context,
+// and nothing when the tap isn't transmitting (the receive side keeps running)
+void sample_tap_tx_stop(void);
+bool sample_tap_tx_running(void);
+// A source plays and has not yet returned its end
+bool sample_tap_tx_playing(void);
+
+// APRS's tones (hal_afsk.h tx_start's arguments; CONFIG_APRS) played at hz from tone_synth.h's AFSK, peak amp (at
+// most 127) in sample units of 256: the output's gain sets the deviation. sample_tap_tx_playing() until the last symbol
+bool sample_tap_afsk(const sample_tap_out_t *out, uint32_t hz, const uint8_t *tones, uint16_t nbits, uint16_t baud,
+		     uint16_t mark_hz, uint16_t space_hz, uint8_t amp);
+
+#endif

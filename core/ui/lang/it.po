@@ -4428,6 +4428,11 @@ msgid "No GPS on this radio"
 msgstr "Niente GPS su questa radio"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
+msgid "No Bluetooth module found"
+msgstr "Nessun modulo Bluetooth"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_DMR_POSITION_NOT_IN_BUILD"
 msgid "DMR position: not in this build"
 msgstr "Posizione DMR: non in questa build"
@@ -4911,6 +4916,11 @@ msgstr "Nessun ripetitore ha risposto"
 msgctxt "DENY_WHY_MODEM_REFUSED"
 msgid "Modem refused to send"
 msgstr "Il modem non ha inviato"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_MODEM_RESTARTING"
+msgid "DMR modem is restarting"
+msgstr "Modem DMR in riavvio"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_HOTSPOT_MODE"

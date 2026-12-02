@@ -41,7 +41,7 @@ typedef struct {
 	dmr_timing_t last_timing;
 	int8_t last_ts;
 	dmr_access_t last_access;
-	unsigned tx_ends, tx_aborts, underflows;
+	unsigned tx_ends, tx_aborts, tx_releases, underflows;
 	unsigned configures;	// configure calls (each restarts a real modem's receiver)
 	unsigned rx_restarts;	// rx_restart calls: the receiver drops its slot timing and searches again
 	uint8_t emb_lc[9];
@@ -56,6 +56,8 @@ typedef struct {
 	uint8_t at_busy;	// repeater ticks: bit 0 / 1 = the CACH naming slot 1 / 2 has AT busy (flags known)
 	bool wake_repeater_on_csbk;	// a BS_Dwn_Act on air starts the repeater (repeater = true)
 	bool stalled;		// no slot timing: no ticks, nothing sent, no tx_done (a modem chip that doesn't answer)
+	bool fault;		// the health hook reports a modem fault (a chip its driver is restarting)
+	uint32_t recovers;
 	bool held_slot_numbers;	// while transmitting, ticks carry slot numbers from the modem's own timing, repeater or
 				// not (the HR_C6000 engine keeps the timing it last had)
 	bool align_needs_repeater;	// an aligned start waits for repeater ticks; DMR_EV_TX_REJECTED, then
