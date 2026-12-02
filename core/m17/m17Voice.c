@@ -13,7 +13,7 @@
 #include "c2fx.h"
 #include "m17_rx.h"
 #if CONFIG_M17_STATIC_CODEC
-#include "audio/miclimit/miclimit.h"
+#include "dsp/miclimit.h"
 #include "../dsp/hpf1.h"
 #include "radio/mic_gain.h"
 #endif

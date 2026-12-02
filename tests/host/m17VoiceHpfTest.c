@@ -12,7 +12,7 @@
 #include "c2fx.h"
 #include "m17/m17Voice.h"
 #include "m17/m17_rx.h"
-#include "audio/miclimit/miclimit.h"
+#include "dsp/miclimit.h"
 #include "radio/mic_gain.h"
 
 static int failures, checks;

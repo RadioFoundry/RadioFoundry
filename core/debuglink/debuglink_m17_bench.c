@@ -5,7 +5,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "debuglink/dl_frame.h"
-#include "audio/miclimit/miclimit.h"
+#include "dsp/miclimit.h"
 #include "hal_time.h"
 #include "m17/m17_bench.h"
 #include "m17/m17Voice.h"
