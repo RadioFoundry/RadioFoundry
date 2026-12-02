@@ -164,8 +164,8 @@ only. `tools/rfoundry_ws.py --radio <radio address> "select?zone=1"` tries it fr
 
 ### The radio's GPS on your computer
 
-On a radio with a GPS, a program on the computer the radio is plugged into can have its position once a second, with
-altitude, speed, course, satellites and the time: it sends `gps` over the web page's connection (`gps?off` stops it).
+On a radio with a GPS, a program on the computer the radio is plugged into can have its position once a second (every 3 seconds on
+the programming cable while audio linking carries voice), with altitude, speed, course, satellites and the time: it sends `gps` over the web page's connection (`gps?off` stops it).
 `tools/rfoundry_gps.py` does this for you. It prints the positions, or turns them into NMEA sentences for gpsd or a
 mapping program:
 

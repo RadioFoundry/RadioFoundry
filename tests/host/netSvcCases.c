@@ -207,6 +207,10 @@ void gfx_rows_mark_all(void) { memset(rows_new, 1, sizeof rows_new); }
 // The audio linking and PPP the web control asks about: built in, PPP not running unless a case says so
 void usrp_net_start(void) {}
 void usrp_net_poll(uint32_t t, bool link_up) { (void)t; (void)link_up; }
+#if USRP_ADPCM
+static bool fake_usrp_voice;
+bool usrp_net_voice(void) { return fake_usrp_voice; }
+#endif
 static bool fake_ppp;
 bool ppp_running(void) { return fake_ppp; }
 extern hal_display_t fake_display;
@@ -1559,6 +1563,23 @@ static void test_webctl_ctl(void)
 	run_for(30);
 	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"gps\":1,\"lat\":-0.0000001,\"lon\":-180.0000000,\"sats\":9,"
 		     "\"utc\":123520}") == 0);
+#if USRP_ADPCM
+	// USRP voice on a UART link: a fix every 3 GPS seconds, every second again once the voice stops
+	fake_usrp_voice = true;
+	for (int s = 0; s < 3; s++) {
+		fake_gps.utc_hms++;
+		run_for(1000);
+		CHECK(strcmp(ws_last(&a, &at, m, sizeof m), s < 2 ? "" : "{\"gps\":1,\"lat\":-0.0000001,\"lon\":-180.0000000,"
+			     "\"sats\":9,\"utc\":123523}") == 0);
+	}
+	fake_gps.utc_hms++;
+	run_for(1000);
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "") == 0);
+	fake_usrp_voice = false;
+	fake_gps.utc_hms++;
+	run_for(30);
+	CHECK(strstr(ws_last(&a, &at, m, sizeof m), "\"utc\":123525}") != NULL);
+#endif
 	// no fix or the GPS not heard: nothing
 	fake_gps.fix = false;
 	fake_gps.utc_hms++;

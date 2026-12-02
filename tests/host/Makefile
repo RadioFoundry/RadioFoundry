@@ -1831,9 +1831,15 @@ TESTS   += netSvcTest
 netSvcTest: $(NETSVC) netSvcFakes.h $(wildcard $(CORE)/net/*.h) $(CORE)/dmr/ipGateway.h gen/gz/http_assets_gen.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Igen/gz -Wshadow -DCONFIG_MDNS=0 -DCONFIG_TFTP=0 -DCONFIG_NET_USRP=1 -DCONFIG_NET_PPP=1 -DGFX_INDEXED=1 -o $@ $(NETSVC)
 
+# The same as a radio without USB networking builds it (USRP_ADPCM 1): GPS fixes slow down while USRP voice is on
+TESTS   += netSvcAdpcmTest
+netSvcAdpcmTest: $(NETSVC) netSvcFakes.h $(wildcard $(CORE)/net/*.h) $(CORE)/dmr/ipGateway.h gen/gz/http_assets_gen.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Igen/gz -Wshadow -DCONFIG_MDNS=0 -DCONFIG_TFTP=0 -DCONFIG_NET_USRP=1 -DCONFIG_NET_PPP=1 -DUSRP_ADPCM=1 -DGFX_INDEXED=1 -o $@ $(NETSVC)
+
 run: run-netsvc
-run-netsvc: netSvcTest
+run-netsvc: netSvcTest netSvcAdpcmTest
 	./netSvcTest
+	./netSvcAdpcmTest
 ifneq ($(TSHARK),)
 	@"$(TSHARK)" -r netSvcTest.pcap -o ip.check_checksum:TRUE -o tcp.check_checksum:TRUE -T fields -e _ws.malformed -e _ws.expert.message 2>&1 \
 		| grep -i -E "malformed|bad checksum|checksum.*incorrect" > netSvcTest.expert || true
