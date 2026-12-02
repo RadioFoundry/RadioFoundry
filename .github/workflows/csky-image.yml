@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+#
+# Publishes the C-SKY image for amd64 and arm64 hosts under one tag (docs/dev/ci-runners.md "The csky-elf image"). By
+# hand only (Actions, C-SKY image, Run workflow), when the toolchain changes: the pin carries the image's digest, so a
+# rebuild changes nothing until platform/hrc7000/platform.toml names it. Each architecture builds on a runner of its
+# own (tools/docker/csky-toolchain/publish.sh, the script a maintainer runs by hand), checked against the pinned
+# image's firmware, then tools/docker/multiarch.sh joins the two. The run's summary has the line to pin; pinning it is
+# a pull request like any other. GitHub only: Gitea has no arm64 runner.
+name: C-SKY image
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The new tag (empty for today's date, yyyymmdd)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: csky-image
+  cancel-in-progress: false
+
+jobs:
+  # The tag, the repository and the pinned image's firmware sums, once for both architectures: the arm64 runner
+  # would otherwise build with the amd64-only pin under emulation
+  pinned:
+    if: github.server_url == 'https://github.com' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    outputs:
+      repo: ${{ steps.name.outputs.repo }}
+      tag: ${{ steps.name.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          submodules: false   # tools/checkout-submodules.sh
+      - name: third_party submodules
+        run: tools/checkout-submodules.sh
+      - name: Tag and repository
+        id: name
+        env:
+          TAG: ${{ inputs.tag }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -eu
+          tag=${TAG:-$(date -u +%Y%m%d)}
+          printf '%s' "$tag" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9._-]{0,100}' || { echo "::error::$tag isn't a tag"; exit 1; }
+          # ghcr.io names are lower case
+          repo=ghcr.io/$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')/rfoundry-csky-gcc14
+          echo "$repo:$tag"
+          { echo "repo=$repo"; echo "tag=$tag"; } >> "$GITHUB_OUTPUT"
+      - name: The pinned image's firmware
+        run: tools/docker/csky-toolchain/firmware-sums.sh "$(tools/platform_toolchain.sh hrc7000 image)" | tee csky-sums.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: csky-sums
+          path: csky-sums.txt
+          if-no-files-found: error
+
+  image:
+    needs: pinned
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}   # a write token: GitHub's runners only (docs/dev/ci-runners.md)
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          submodules: false
+      - name: third_party submodules
+        run: tools/checkout-submodules.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: csky-sums
+      - name: Build, check and push
+        env:
+          REPO: ${{ needs.pinned.outputs.repo }}
+          TAG: ${{ needs.pinned.outputs.tag }}
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -u
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          rc=0
+          EXPECT=csky-sums.txt tools/docker/csky-toolchain/publish.sh "$REPO" "$TAG" || rc=$?
+          docker logout ghcr.io
+          exit "$rc"
+
+  join:
+    needs: [pinned, image]
+    runs-on: ubuntu-24.04   # a write token: GitHub's runners only (docs/dev/ci-runners.md)
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          submodules: false   # multiarch.sh needs none
+      - name: One tag for both
+        env:
+          REPO: ${{ needs.pinned.outputs.repo }}
+          TAG: ${{ needs.pinned.outputs.tag }}
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -u
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          rc=0
+          out=$(tools/docker/multiarch.sh "$REPO:$TAG" "$REPO:$TAG-amd64" "$REPO:$TAG-arm64") || rc=$?
+          docker logout ghcr.io
+          echo "$out"
+          [ "$rc" = 0 ] || exit "$rc"
+          pin=$(echo "$out" | tail -1)
+          {
+            echo "### C-SKY image $TAG"
+            echo
+            echo "For \`platform/hrc7000/platform.toml\` \`[toolchain]\`, in a pull request:"
+            echo
+            echo '```'
+            echo "image = \"$pin\""
+            echo '```'
+            echo
+            echo "A new package on ghcr.io is private: make it public (docs/dev/ci-runners.md) before pinning it."
+          } >> "$GITHUB_STEP_SUMMARY"
