@@ -270,6 +270,9 @@ static bool beep_shared_now(void)
 // A beep at the settings' level: mixed into the voice stream when one runs, else on its own stream
 static void beep(radio_sm_t *sm, uint8_t b)
 {
+	if (sm->remote_inhibit) {
+		return;		// the radio looks off (p25-trunking.md 5.6)
+	}
 #if CONFIG_BEEP
 	if (radio_tone_off(sm->set.tones_off, b)) {
 		return;		// Settings > Sound turned it off (the codeplug's settings area)
@@ -302,7 +305,7 @@ static uint8_t sig_out(const radio_sm_t *sm, sig_event_t ev)
 // allows beeps
 static bool sig_local_on(const radio_sm_t *sm, sig_event_t ev)
 {
-	return CONFIG_BEEP && !sm->view.ch.no_beep && sig_out_local(sig_out(sm, ev));
+	return CONFIG_BEEP && !sm->view.ch.no_beep && !sm->remote_inhibit && sig_out_local(sig_out(sm, ev));
 }
 
 // The event's tone on the speaker
@@ -749,6 +752,7 @@ static void outputs(radio_sm_t *sm)
 	bool fm = sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && !parked(&sm->view.ch);
 	bool open = !tx && fm && (sm->view.monitor || sm->view.state == RS_RX || (sm->view.state == RS_TX_DENIED && sm->deny_rx));
 	bool green = open;
+	bool dark = sm->remote_inhibit;	// a radio inhibit: no sound, no light (p25-trunking.md 5.6)
 #if CONFIG_P25
 	if (sm->view.ch.mode == RADIO_MODE_P25 && !tx && sm->view.state == RS_RX &&
 	    (sm->view.p25.flags & RADIO_P25_PLAYED) != 0) {
@@ -790,12 +794,13 @@ static void outputs(radio_sm_t *sm)
 	// A refused PTT silences the station as it closes an FM channel's open squelch (open above), unless a call goes on
 	// playing through it (deny_rx); Monitor still plays it (#1130)
 	bool bcast_play = bcast && !tx && bcast_listening(sm) && (sm->view.state != RS_TX_DENIED || sm->deny_rx);
-	if (sm->bcast_on && sm->bcast_audio_out != (int8_t)((open || bcast_play) && bcast)) {
-		sm->bcast_audio_out = (int8_t)((open || bcast_play) && bcast);
-		board.bcast->audio((open || bcast_play) && bcast);
+	bool bcast_audio = (open || bcast_play) && bcast && !dark;
+	if (sm->bcast_on && sm->bcast_audio_out != (int8_t)bcast_audio) {
+		sm->bcast_audio_out = (int8_t)bcast_audio;
+		board.bcast->audio(bcast_audio);
 	}
 #endif
-	bool spk = open && !bcast;
+	bool spk = open && !bcast && !dark;
 	bool muted = false;
 #if CONFIG_APRS_RX
 	// APRS > Mute APRS audio: on the APRS frequency the speaker stays silent, the LED and the decoder go on. Monitor
@@ -825,7 +830,7 @@ static void outputs(radio_sm_t *sm)
 #if CONFIG_DUAL_WATCH
 	// The second receiver has the speaker while the selected channel is quiet: that one's calls always win
 	if (board.rx2 != NULL) {
-		int8_t on = (int8_t)(sm->rx2_on && !tx && !(green && !muted));	// a muted APRS carrier doesn't hold it
+		int8_t on = (int8_t)(sm->rx2_on && !tx && !dark && !(green && !muted));	// a muted APRS carrier doesn't hold it
 		if (sm->rx2_audio_out != on) {
 			sm->rx2_audio_out = on;
 			board.rx2->audio(on != 0);
@@ -837,6 +842,9 @@ static void outputs(radio_sm_t *sm)
 		green = false;	// a broadcast station playing isn't a call: the LED stays dark (after dual watch's use above)
 	}
 	led_signals(sm, &red, &green);
+	if (dark) {
+		red = green = false;	// not even the acknowledgment's transmission
+	}
 	if (sm->green_out != (int8_t)green) {
 		sm->green_out = (int8_t)green;
 		board.power->led(LED_GREEN, green);
@@ -9496,7 +9504,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_BEEP: beep_request(sm, req, now_ms); break;
 #if CONFIG_VIBRATE
 	case RREQ_VIBRATE:
-		vibe_play((vibe_t)req->arg);	// dropped at the next poll on a radio without a motor
+		if (!sm->remote_inhibit) {
+			vibe_play((vibe_t)req->arg);	// dropped at the next poll on a radio without a motor
+		}
 		break;
 #endif
 #if CONFIG_FM_TX_TONES

@@ -929,6 +929,41 @@ static void start(void)
 	radio_sm_init(&sm, now);
 }
 
+// A saved radio inhibit (settings p25_inhibit; p25-trunking.md 5.6), in any build: at power-up the radio looks off.
+// No speaker, no LED, no vibration and no transmission, until cleared
+static void test_remote_inhibit_dark(void)
+{
+	start();
+	settings_t *st = settings_begin();
+	st->p25_inhibit = SETTINGS_P25_INHIBITED;
+	settings_end(now);
+	boot();
+	CHECK(sm.view.remote_inhibit);
+	req(RREQ_MONITOR, 1);
+	poll_for(500);
+	CHECK(!hw.audio && !hw.led[LED_GREEN] && !hw.led[LED_RED] && sm.view.leds == 0);
+	req(RREQ_PTT, 1);
+	poll_for(500);
+	CHECK(sm.view.state != RS_TX && sm.view.tx_deny == TXDENY_REMOTE_INHIBIT && hw.tx_calls == 0 &&
+	      !hw.led[LED_RED] && sm.view.leds == 0);
+	req(RREQ_PTT, 0);
+	poll_for(500);
+#if CONFIG_VIBRATE
+	fake_power.vibrate = p_vibrate;
+	vibrations = 0;
+	req(RREQ_VIBRATE, VIBE_MESSAGE);
+	poll_for(1000);
+	CHECK(vibrations == 0);
+	fake_power.vibrate = NULL;
+#endif
+	// Cleared (the debug link's request): the monitor plays again
+	req(RREQ_REMOTE_UNINHIBIT, 0);
+	poll_for(500);
+	CHECK(!sm.view.remote_inhibit && hw.audio && hw.led[LED_GREEN]);
+	req(RREQ_MONITOR, 0);
+	poll_for(500);
+}
+
 static void test_startup(void)
 {
 	setup_codeplug();
@@ -12109,6 +12144,7 @@ int main(void)
 {
 	test_tx_limit_op();
 	test_startup();
+	test_remote_inhibit_dark();
 #if CONFIG_SATELLITE_TLE
 	test_satellite_override();
 #if CONFIG_FM_TX_TONES
