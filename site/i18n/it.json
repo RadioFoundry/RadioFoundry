@@ -423,6 +423,7 @@
  "screen.tx_aprs": "Invio di un beacon APRS",
  "screen.tx_private": "Trasmissione di una chiamata privata",
  "screen.tx_dtmf": "Invio di toni DTMF su FM",
+ "screen.rx_dtmf": "Toni DTMF ricevuti su FM",
  "screen.zone_channels": "Canali di una zona",
  "screen.zone_actions": "Azioni di un canale in una zona",
  "screen.zone_add": "Aggiunta di un canale a una zona",
