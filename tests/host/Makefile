@@ -547,7 +547,7 @@ adcPcmTest: $(ADCPCM) $(ROOT)/drivers/audio/adc_pcm/adc_pcm.h $(CORE)/aprs/afsk.
 	$(CC) $(CFLAGS) -Wshadow -o $@ $(ADCPCM) -lm
 # The sample tap's codes (drivers/audio/sample_tap): the same levels as the boards' own formulas before it was shared
 TESTS   += sampleTapTest
-sampleTapTest: sampleTapTest.c $(ROOT)/drivers/audio/sample_tap/sample_tap.h $(ROOT)/drivers/audio/adc_pcm/adc_pcm.h
+sampleTapTest: sampleTapTest.c $(ROOT)/drivers/audio/sample_tap/sample_tap.h $(ROOT)/drivers/audio/tone_synth/tone_synth.h $(ROOT)/drivers/audio/adc_pcm/adc_pcm.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ sampleTapTest.c
 # The ring-to-block rate converter for ADC audio on the PCM stream (drivers/audio/resample)
 TESTS   += resampleTest

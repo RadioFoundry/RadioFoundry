@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include "audio/sample_tap/sample_tap.h"
+#include "audio/tone_synth/tone_synth.h"
 
 static int failures, checks;
 
@@ -51,6 +52,20 @@ int main(void)
 			int got = sample_tap_code(&o, s), want = dac_old(s, 0x763, dac_gains[g]);
 			check(got == want, "dac", s, dac_gains[g], got, want);
 		}
+	}
+	// The tones (sample_tap_tones): DTMF's pair at peaks 39 and 63 through the same output gives the duty the board's
+	// own handler wrote (128 plus the two sines), and the board's rate (core clock / 4592) gives back its period of 4592
+	// clocks at 120 MHz, so the tone steps are the same
+	{
+		sample_tap_out_t t = {.reg = NULL, .min = 1, .max = 255, .center = 128, .gain = 1 << 16};
+		for (uint32_t p = 0; p < 65536u; p += 7u) {
+			uint16_t lo = (uint16_t)p, hi = (uint16_t)(p * 3u + 11u);
+			int32_t sum = tone_sine(lo, 39) + tone_sine(hi, 63);
+			int got = sample_tap_code(&t, sum * 256), want = 128 + sum;
+			check(got == want, "dtmf", (int32_t)p, 1 << 16, got, want);
+		}
+		uint32_t clk = 120000000u, hz = clk / 4592u;
+		check(clk / hz == 4592u, "dtmf period", (int32_t)hz, 0, (int)(clk / hz), 4592);
 	}
 	// AFSK: a sample unit of 256 a duty step (Q24 gain 2^16) puts tone_synth's duty back as it was
 	sample_tap_out_t o = {.reg = NULL, .min = 1, .max = 255, .center = 128, .gain = 1 << 16};

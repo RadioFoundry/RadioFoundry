@@ -2,11 +2,13 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Audio sampled by DMA and sent at a fixed rate on one timer (sample_tap.h).
 #include "config.h"
-#if CONFIG_APRS || CONFIG_AIR	// its interrupt handler only where a feature samples or sends
+// Its interrupt handlers only where a feature samples or sends
+#define TAP_TONES		(CONFIG_DTMF || CONFIG_FM_TX_TONES)
+#if CONFIG_APRS || CONFIG_AIR || TAP_TONES
 #include "sample_tap.h"
 #include "mcu_io.h"
 #include "hal_time.h"
-#if CONFIG_APRS
+#if CONFIG_APRS || TAP_TONES
 #include "audio/tone_synth/tone_synth.h"
 #endif
 
@@ -306,6 +308,46 @@ bool sample_tap_tx_playing(void)
 {
 	return tx_on && tx_next != NULL;
 }
+
+#if TAP_TONES
+// The tones' state: written by a task while the handler plays them, a value at a time. A sample made between two of
+// the writes mixes the old tone and the new for one sample
+static volatile uint16_t tone_ph1, tone_ph2, tone_step1, tone_step2;
+static volatile uint8_t tone_a1, tone_a2;
+
+static int32_t tones_next(void)
+{
+	uint16_t p1 = (uint16_t)(tone_ph1 + tone_step1), p2 = (uint16_t)(tone_ph2 + tone_step2);
+
+	tone_ph1 = p1;
+	tone_ph2 = p2;
+	return (tone_sine(p1, tone_a1) + tone_sine(p2, tone_a2)) * 256;
+}
+
+bool sample_tap_tones_playing(void)
+{
+	return tx_on && tx_next == tones_next;
+}
+
+bool sample_tap_tones(const sample_tap_out_t *o, uint32_t hz, uint16_t f1, uint8_t a1, uint16_t f2, uint8_t a2)
+{
+	if (hz == 0u || o->reg == NULL || (tx_on && tx_next != tones_next)) {
+		return false;
+	}
+	uint32_t clocks = SAMPLE_TAP_TIMER_HZ / hz;
+	tone_step1 = tone_step(f1, clocks, SAMPLE_TAP_TIMER_HZ);
+	tone_step2 = tone_step(f2, clocks, SAMPLE_TAP_TIMER_HZ);
+	tone_a1 = a1;
+	tone_a2 = f2 != 0u ? a2 : 0u;
+	if (tx_on) {
+		return true;	// the tones playing: phase continuous
+	}
+	tone_ph1 = tone_ph2 = 0;
+	sample_tap_tx_ring(o, NULL, 0);
+	tx_next = tones_next;
+	return tx_go(hz);
+}
+#endif
 
 #if CONFIG_APRS
 static afsk_tx_t afsk;

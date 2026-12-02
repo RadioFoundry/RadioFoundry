@@ -108,6 +108,16 @@ bool sample_tap_tx_running(void);
 // A source plays and has not yet returned its end
 bool sample_tap_tx_playing(void);
 
+// Up to two sines summed, played at hz from tone_synth.h: f1 at peak a1 and f2 at peak a2 (a1 + a2 at most 127), in
+// sample units of 256 (the output's gain sets the deviation). FM transmit's tones: DTMF's pair, a single tone (f2 or
+// a2 0: the 1750 Hz burst, a roger beep; CONFIG_DTMF or CONFIG_FM_TX_TONES) and a keyed tone (the same frequencies with both peaks 0: a silent carrier,
+// the phases kept). Called while its tones play, the new ones follow on phase continuous; otherwise they start at
+// phase 0. Needs no ring, so it plays while the receive side runs (its own ADC and timer). False while a ring or
+// another source transmits. Plays until sample_tap_tx_stop
+bool sample_tap_tones(const sample_tap_out_t *out, uint32_t hz, uint16_t f1, uint8_t a1, uint16_t f2, uint8_t a2);
+// sample_tap_tones() is what plays now
+bool sample_tap_tones_playing(void);
+
 // APRS's tones (hal_afsk.h tx_start's arguments; CONFIG_APRS) played at hz from tone_synth.h's AFSK, peak amp (at
 // most 127) in sample units of 256: the output's gain sets the deviation. sample_tap_tx_playing() until the last symbol
 bool sample_tap_afsk(const sample_tap_out_t *out, uint32_t hz, const uint8_t *tones, uint16_t nbits, uint16_t baud,
