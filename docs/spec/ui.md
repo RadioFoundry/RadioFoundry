@@ -644,7 +644,15 @@ make -C tests/host run-ui                                      # gfxTest, uiFlow
 make -C tests/host ui-gallery                                  # docs/ux/screens/<class>/<screen>.png, sheets/<class>.png
 make -C tests/host ui-sheets GEOM=128x64                       # contact sheet only, tests/host/out/sheets/
 tests/host/uiSim --geom 160x120i5 --script "ok 4 down ok expect:zone=1" --out zone.png --scale 3
+tests/host/uiSim --geom 240x320i10x5 --script "ok 4 down ok" --texts --out home.png   # and the texts on the screen
 ```
+
+`--texts` prints, after the script, every text still visible on the final frame (what the layout check holds,
+`sim_live_texts`), one JSON object a line after the `presses` line:
+`{"x0":0,"y0":50,"x1":12,"y1":74,"text":"1"}`. The box is the text's cells in safe-area pixels at scale 1 (the
+coordinates of `--out` at `--scale 1`), `x1` and `y1` exclusive, clipped to what is still visible; the text is at most
+39 bytes, UTF-8, with quotes, backslashes and control characters escaped. `tools/ui_before_after.py` places its
+boxes by it ([refining.md](../ux/refining.md) 7).
 
 The gallery draws a color page (Home with its filled status bar, the Channels list) once more in each highlight color
 `UI_GALLERY_COLORS` names, as `<screen>__<color>.png` right after the page, on color displays only; screens that only
@@ -695,6 +703,44 @@ overlapping texts, words with no space between them, a box over part of a text, 
 invisible text (its cells one color after it is drawn), and a middle ellipsis with ordinary content
 (`docs/ux/wireframes/README.md`). On color displays it runs in every theme. `RFOUNDRY_LAYOUT_SHOTS=DIR` saves every screen
 checked.
+
+`uiSim --glare G` (with `--out`, `--sheets` or `--gallery`) draws the PNGs as a transmissive panel looks in daylight.
+The glass reflects ambient light that adds to every pixel: per channel, in linear light, `v' = (v + G) / (1 + G)`. `G`
+is the reflected luminance as a fraction of the panel's white. It leaves 1 bpp panels as they are: a reflective mono LCD
+is lit by the same daylight that falls on it and doesn't wash out like a backlit TFT. Without `--glare`, or with `G` 0,
+the PNGs are byte for byte what they were. `--strip` and `--specimen` take it too.
+
+| `G` | Light on the screen |
+|---|---|
+| 0 | indoors (the default) |
+| 0.25 | shade, overcast |
+| 0.5 | daylight, no sun on the screen (`--readability`'s default) |
+| 1 and up | sun on the glass |
+
+`uiSim --readability [GEOM]` rates every text still visible on the final frame of each gallery screen, every display
+class or one, every theme on color displays or the one `--theme` names. In a text's cells the commonest color is the
+background; the ink is the color, of those on at least 3% of the cells, with the most contrast to it (anti-aliased
+fonts add shades). The ink height runs from the first row to the last with a pixel nearer the ink than the background.
+1 bpp panels count as black on white. Each listed text gets one line, then one summary line per display class and
+theme, and a total. `--all` lists every text, not only flagged ones.
+
+| Flag | Rule | Threshold |
+|---|---|---|
+| `low` | contrast indoors, WCAG 2: `(L1 + 0.05) / (L2 + 0.05)` | < 4.5:1 |
+| `day` | contrast in daylight: `(L1 + G) / (L2 + G)`, `G` from `--glare` (0.5) | < 2.0:1 |
+| `small` | ink height `atan(px * pitch / distance)`, with `--pitch MM` only; `--distance MM`, 400 when not given | < 16 arc minutes (ISO 9241-303; 20 and up to read at a glance) |
+
+The thresholds (`READ_*` in `tests/host/uiSim.c`) are a model, to calibrate against the radio outdoors. The report is
+a review aid: it exits 0 and no CI step runs it.
+
+| Command | Writes |
+|---|---|
+| `uiSim --strip F.png --script "..." [--geom G] [--map M] [--scale N]` | a journey in one image: the screen before the first token and after every counted press (keys, long presses, PTT) and every `shot:`, left to right and wrapped (6 a row at 240 px, more on narrower classes), each under its step number and token. Prints the press count; exit status 1 when the script fails |
+| `uiSim --specimen DIR [GEOM] [--theme T]` | `DIR/<geom>_<theme>.png` per display class and theme (1 bpp classes once, `_mono`), drawn on the panel with its own fonts and palette: every `ui_col` token as a swatch with its sample text on its ground, its value, and the sample's contrast indoors and at `G` 0.5; every type role (`tiny`, `small`, `medium`, `large`) with its cell size; Home with every status mark (the layout check's `w_status_marks`), filled and plain strip. Prints the token values per theme as the Markdown table of `docs/ux/visual-language.md` 2 |
+
+`tools/check_ui_tokens.py` (CI) fails on `RGB565(` in `core/ui` outside the places that define colors: the bodies of
+`ui_theme_set` and `accent_apply`, the `NIGHT_R*` defines and the boot splash section's declarations in
+`ui_screens.c`, `sys_color` in `ui_gps.c`, and `RGB565`, `GFX_PAPER` and `GFX_INK` in `gfx.h`. Draw code names a token.
 
 HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences on the radio over the debug link.
 

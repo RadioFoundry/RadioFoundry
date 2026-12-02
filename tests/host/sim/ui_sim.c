@@ -201,6 +201,19 @@ bool sim_text_bounds(const char *text, int *x, int *y, int *w, int *h)
 	return false;
 }
 
+int sim_live_texts(sim_text_t *out, int max)
+{
+	int n = live_n < max ? live_n : max;
+	for (int i = 0; i < n; i++) {
+		out[i].x0 = live[i].x0;
+		out[i].y0 = live[i].y0;
+		out[i].x1 = live[i].x1;
+		out[i].y1 = live[i].y1;
+		memcpy(out[i].s, live[i].s, sizeof out[0].s);
+	}
+	return n;
+}
+
 void gfx_draw_trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const int clip[4], const char *s)
 {
 	int vw = gfx_width(), vh = gfx_height();

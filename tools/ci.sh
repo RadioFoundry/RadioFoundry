@@ -37,6 +37,7 @@
 #      (tools/rfoundry/tests) and every tool's --self-test (the tools under tools/ and stub/ that have one); the stack
 #      check's self-test
 #      (tools/stack_check.py); every relative link, image and anchor in the Markdown resolves (tools/check_doc_links.py);
+#      the UI's draw code names color tokens, RGB565() only in the theme, splash and sky view (tools/check_ui_tokens.py);
 #      the codeplug settings area's keys agree in the spec, the firmware and the Codeplug Editor (tools/check_keys.py);
 #      the channel-mode kinds and system types agree in the spec, the firmware and the Codeplug Editor
 #      (tools/check_modes.py);
@@ -349,6 +350,12 @@ for f in sys.argv[1:]:
 	else
 		head -20 "$OUT/doc-links.log"
 		bad "doc links (see $OUT/doc-links.log)"
+	fi
+	if python3 tools/check_ui_tokens.py > "$OUT/ui-tokens.log" 2>&1; then
+		ok "UI color tokens: $(tail -1 "$OUT/ui-tokens.log" | sed 's/^check_ui_tokens: //')"
+	else
+		head -20 "$OUT/ui-tokens.log"
+		bad "UI color tokens (see $OUT/ui-tokens.log)"
 	fi
 	if python3 tools/check_keys.py > "$OUT/keys.log" 2>&1; then
 		ok "settings area keys: $(tail -1 "$OUT/keys.log" | sed 's/^check_keys: //')"

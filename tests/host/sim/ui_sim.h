@@ -47,9 +47,14 @@ int sim_presses(void);
 void sim_count_reset(void);
 // Save the frame buffer as a PNG (scale 1..4)
 bool sim_save_png(const char *path, int scale);
+// A tone map for every color channel of the screen's pixels in the PNGs and contact sheets saved from now on (uiSim
+// --glare washes them out as daylight would); NULL: none. Color panels only. The table must outlive the saves
+void sim_set_wash(const uint8_t lut[256]);
 // Contact sheet: begin with the number of screens, add the frame buffer under a label after each, save as one
 // palette PNG (all cells must be the same display class)
 void sim_sheet_begin(int count, int scale);
+// Cells across, after sim_sheet_begin (0 or not called: 5 for landscape panels, 8 for portrait)
+void sim_sheet_cols(int cols);
 bool sim_sheet_add(const char *label);
 bool sim_sheet_save(const char *path);
 // The out directory for "shot:" in scripts (NULL: shots are skipped)
@@ -73,6 +78,10 @@ void sim_worst(bool on);
 int sim_layout_issues(char out[][160], int max);
 bool sim_text_has_color(const char *text, uint16_t color);
 bool sim_text_bounds(const char *text, int *x, int *y, int *w, int *h);
+// The texts still visible on the screen as last drawn (what the layout check holds): each one's cells, clipped to its
+// box (x1, y1 exclusive), and its text. Returns how many were copied
+typedef struct { int x0, y0, x1, y1; char s[40]; } sim_text_t;
+int sim_live_texts(sim_text_t *out, int max);
 
 // State for checks
 typedef struct {

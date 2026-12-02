@@ -91,6 +91,13 @@ The source tree is in [README.md, Layout](README.md#layout). The layers and the 
 - A behavior change updates its spec in `docs/spec/`. If users see it, it also updates `docs/user/`. Run
   `python3 tools/check_doc_links.py` after editing docs.
 - A UI change regenerates the gallery and commits only the PNGs it meant to change.
+- A UI pull request's description carries annotated before/after figures (`## UI before/after`): made with
+  `tools/ui_before_after.py`, a numbered box on each change and one numbered note per box saying what and why
+  ([refining.md 7](docs/ux/refining.md#7-making-and-checking-the-change)). Run `tools/check_pr_ui_evidence.py --body
+  FILE` on the description before `gh pr create`; CI runs it too.
+- Refining the UI or UX (layout, wording, color, flow): follow [docs/ux/refining.md](docs/ux/refining.md), the
+  `ui-taste` skill and the `design-critic` sub-agent (`.claude/`), and record what you found or rejected in
+  [docs/ux/findings.md](docs/ux/findings.md).
 - A new screen gets a `uiFlowTest` flow that opens it and checks `screen=<name>`. The crawl doesn't reach every
   screen, and one never drawn in a test can crash the radio. A screen without its own `draw` is drawn as a list and
   needs `count` and `item`.

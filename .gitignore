@@ -39,4 +39,7 @@ personal_notes.md
 
 # Local agent notes and settings (machine-specific; may name private hosts)
 *.local.md
-.claude/
+.claude/*
+# ...except the shared agent definitions and skills (docs/ux/refining.md)
+!.claude/agents/
+!.claude/skills/

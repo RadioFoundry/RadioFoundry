@@ -34,6 +34,26 @@ static void chunk(FILE *f, const char *type, const unsigned char *data, uint32_t
 	fwrite(c, 1, 4, f);
 }
 
+// uiSim --glare: a tone map for a color panel's pixels (not a contact sheet's labels and frames). NULL draws them as
+// they are, so the gallery's PNGs stay byte for byte the same. A 1 bpp panel is a reflective LCD: daylight lights its
+// paper as much as it veils it, so it is never washed
+static const uint8_t *wash;
+
+void sim_set_wash(const uint8_t lut[256])
+{
+	wash = lut;
+}
+
+static unsigned char washed(unsigned v)
+{
+	return (unsigned char)(wash != NULL ? wash[v] : v);
+}
+
+static uint32_t washed_rgb(uint32_t rgb)
+{
+	return (uint32_t)washed(rgb >> 16 & 0xFF) << 16 | (uint32_t)washed(rgb >> 8 & 0xFF) << 8 | washed(rgb & 0xFF);
+}
+
 // The safe area (what is seen through the lens: the board's insets left out), scaled by an integer
 bool sim_save_png(const char *path, int scale)
 {
@@ -55,9 +75,9 @@ bool sim_save_png(const char *path, int scale)
 				if (c)
 					r[1 + x / 8] |= (unsigned char)(0x80u >> (x & 7));
 			} else {
-				r[1 + x * 3] = (unsigned char)(((c >> 11) & 31) * 255 / 31);
-				r[2 + x * 3] = (unsigned char)(((c >> 5) & 63) * 255 / 63);
-				r[3 + x * 3] = (unsigned char)((c & 31) * 255 / 31);
+				r[1 + x * 3] = washed(((c >> 11) & 31) * 255 / 31);
+				r[2 + x * 3] = washed(((c >> 5) & 63) * 255 / 63);
+				r[3 + x * 3] = washed((c & 31) * 255 / 31);
 			}
 		}
 	}
@@ -109,6 +129,7 @@ bool sim_save_png(const char *path, int scale)
 static struct {
 	uint32_t *px;		// RGB888 canvas
 	int w, h, cols, scale, cw, ch, n, max;
+	int want_cols;		// sim_sheet_cols, 0: by the panel's shape
 } sheet;
 
 static void sheet_put(int x, int y, uint32_t rgb)
@@ -141,6 +162,11 @@ void sim_sheet_begin(int count, int scale)
 	sheet.scale = scale < 1 ? 1 : scale;
 }
 
+void sim_sheet_cols(int cols)
+{
+	sheet.want_cols = cols;
+}
+
 bool sim_sheet_add(const char *label)
 {
 	int vw = gfx_width(), vh = gfx_height(), s = sheet.scale;
@@ -148,7 +174,7 @@ bool sim_sheet_add(const char *label)
 		// Five across for landscape panels, eight for portrait, so a sheet stays roughly page shaped
 		sheet.cw = vw * s;
 		sheet.ch = vh * s;
-		sheet.cols = vh > vw ? 8 : 5;
+		sheet.cols = sheet.want_cols > 0 ? sheet.want_cols : vh > vw ? 8 : 5;
 		if (sheet.cols > sheet.max)
 			sheet.cols = sheet.max > 0 ? sheet.max : 1;
 		int rows = (sheet.max + sheet.cols - 1) / sheet.cols;
@@ -181,7 +207,7 @@ bool sim_sheet_add(const char *label)
 			uint32_t rgb = mono ? (c ? 0x141810u : 0xC8D0B8u) :	// the paper and ink of sim_save_png
 				(uint32_t)(((c >> 11) & 31) * 255 / 31) << 16 | (uint32_t)(((c >> 5) & 63) * 255 / 63) << 8 |
 				(uint32_t)((c & 31) * 255 / 31);
-			sheet_put(x0 + x, y0 + y, rgb);
+			sheet_put(x0 + x, y0 + y, mono ? rgb : washed_rgb(rgb));
 		}
 	}
 	sheet.n++;

@@ -59,6 +59,7 @@ The top 20 tasks (`task-flows.md`) each show their first useful result within tw
 - Home is readable at arm's length in one glance: the channel name and talk target are the two largest text items. Secondary items are smaller and in fixed places.
 - Each screen region has one job and always the same position (status strip at top, hint row at bottom, content in between).
 - Easy to read beats one more item: fonts are never made smaller and line spacing never squeezed to fit more; a fit problem is fixed with shorter text first (an alternate, a dropped name, an abbreviation). `uiSim --layout` fails a display class whose list or strip spacing drops below its normal pitch.
+- Readable where the radio is used: outdoors in daylight, at arm's length, on a panel whose pixels may be 0.13 mm. Text size is judged by visual angle and contrast under reflected daylight, not by a PNG on a monitor (`uiSim --readability`, [context-of-use.md](context-of-use.md)).
 - No scrolling text on Home. Long names are shortened from the middle with an ellipsis, not marquee-scrolled.
 - Color carries meaning only (TX red, RX green, warning amber, privacy blue); every color cue also has a word or icon, so monochrome and color-blind users get the same information.
 - Glance budget follows vehicle HMI guidance: no screen requires a look longer than 2 s to understand, and no common task requires more than 12 s of eyes-on-screen.
