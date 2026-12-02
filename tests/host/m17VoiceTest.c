@@ -729,6 +729,12 @@ static int16_t sine_1k(int16_t amplitude, int i)
 
 // The encoder got the 1 kHz sine of this amplitude times this gain (and the high-pass's 0.993): within 1 %, which is
 // tighter than 3 % and covers the filter's start (0.6 % on the first block) and the rounding
+// A gain as the encoder gets it: raised by Codec 2's input gain (m17Voice.h)
+static double codec(double gain)
+{
+	return gain * miclimit_db_q8(M17_VOICE_CODEC_DB) / 256.0;
+}
+
 static bool got_gain(int16_t amplitude, double gain)
 {
 	double want = amplitude / sqrt(2.0) * gain * TX_HPF_1K;
@@ -933,7 +939,7 @@ static void test_tx_gain(void *scratch, void *state, void *queues)
 	CHECK(m17VoiceTxStart(&encoder), "TX could not start for software gain");
 	key_up(1000);
 	tx_block(1000);
-	CHECK(got_gain(1000, 1996 / 1000.0), "software gain was not applied once: %.1f", encoded_rms);
+	CHECK(got_gain(1000, codec(1996 / 1000.0)), "software gain was not applied once: %.1f", encoded_rms);
 	m17VoiceTxStop();
 
 	mock_radio.mic_gain = fake_mic_gain;
@@ -941,14 +947,14 @@ static void test_tx_gain(void *scratch, void *state, void *queues)
 	CHECK(m17VoiceTxStart(&encoder), "TX could not start for hardware gain");
 	key_up(1000);
 	tx_block(1000);
-	CHECK(board_gain == 6 && got_gain(1000, 1.0), "hardware gain was also applied to PCM: %.1f", encoded_rms);
+	CHECK(board_gain == 6 && got_gain(1000, codec(1.0)), "hardware gain was also applied to PCM: %.1f", encoded_rms);
 	m17VoiceTxStop();
 
 	mock_radio.mic_pcm_db = 4;
 	CHECK(m17VoiceTxStart(&encoder), "TX could not start for the board PCM trim");
 	key_up(1000);
 	tx_block(1000);
-	CHECK(got_gain(1000, 1585 / 1000.0), "the board PCM trim was not applied once: %.1f", encoded_rms);
+	CHECK(got_gain(1000, codec(1585 / 1000.0)), "the board PCM trim was not applied once: %.1f", encoded_rms);
 	m17VoiceEnd();
 }
 
@@ -973,7 +979,7 @@ static void test_tx_mic_gate(void *scratch, void *state, void *queues)
 	key_up(1000);
 	gate_on = false;
 	tx_block(1000);
-	CHECK(got_gain(1000, 1996 / 1000.0), "before the gate: %.1f", encoded_rms);
+	CHECK(got_gain(1000, codec(1996 / 1000.0)), "before the gate: %.1f", encoded_rms);
 	gate_on = true;
 	for (int i = 0; i < 3; i++) {
 		tx_block(1000);
@@ -981,9 +987,9 @@ static void test_tx_mic_gate(void *scratch, void *state, void *queues)
 	}
 	gate_on = false;
 	tx_block(1000);
-	CHECK(got_gain(1000, 1996 / 1000.0), "after the gate: %.1f", encoded_rms);
+	CHECK(got_gain(1000, codec(1996 / 1000.0)), "after the gate: %.1f", encoded_rms);
 	session_counts(&c);
-	CHECK(c.tx_mic_muted == 3 && c.tx_mic_held == MICLIMIT_KEYUP_BLOCKS && miclimit_q8_db(c.tx_mic_low_q8) == 6,
+	CHECK(c.tx_mic_muted == 3 && c.tx_mic_held == MICLIMIT_KEYUP_BLOCKS && miclimit_q8_db(c.tx_mic_low_q8) == 6 + M17_VOICE_CODEC_DB,
 	      "muted %u held %u low %u", c.tx_mic_muted, c.tx_mic_held, c.tx_mic_low_q8);
 	m17VoiceSetMicGate(NULL);
 	m17VoiceEnd();
@@ -991,7 +997,7 @@ static void test_tx_mic_gate(void *scratch, void *state, void *queues)
 }
 
 // The high-pass sits before the limiter, so a quiet, clean mic still gets the whole +12 dB, and the m17_cal figures
-// show it: raw peak, the encoder's peak, and a lowest gain of +12 dB (no limiting)
+// show it: raw peak, the encoder's peak, and a lowest gain of +12 dB and Codec 2's input gain (no limiting)
 static void test_tx_quiet_gain(void *scratch, void *state, void *queues)
 {
 	m17_voice_counts_t c;
@@ -1004,10 +1010,11 @@ static void test_tx_quiet_gain(void *scratch, void *state, void *queues)
 	m17VoiceTxKeyed();
 	for (int i = 0; i < 30; i++)
 		tx_block(500);
-	CHECK(got_gain(500, 1019 / 256.0), "a quiet mic did not get +12 dB: %.1f", encoded_rms);
+	CHECK(got_gain(500, codec(1019 / 256.0)), "a quiet mic did not get +12 dB: %.1f", encoded_rms);
 	session_counts(&c);
-	CHECK(c.tx_mic_peak == 500 && miclimit_q8_db(c.tx_mic_low_q8) == 12 && c.tx_enc_peak > 1900 &&
-	      c.tx_enc_peak < 2100, "mic figures peak %u enc %u low %u", c.tx_mic_peak, c.tx_enc_peak, c.tx_mic_low_q8);
+	double enc = 500 * codec(1019 / 256.0);	// the filter's start on a sine adds about 5 % to the peak
+	CHECK(c.tx_mic_peak == 500 && miclimit_q8_db(c.tx_mic_low_q8) == 12 + M17_VOICE_CODEC_DB &&
+	      c.tx_enc_peak > 0.95 * enc && c.tx_enc_peak < 1.08 * enc, "mic figures peak %u enc %u low %u", c.tx_mic_peak, c.tx_enc_peak, c.tx_mic_low_q8);
 	m17VoiceEnd();
 	mock_radio.mic_pcm_db = 0;
 }
@@ -1034,7 +1041,7 @@ static void tx_route_block(int from, int16_t offset, int16_t amplitude)
 // block: no burst, and the limiter never leaves its set gain (so its recovery time is nil)
 static void test_tx_keyup_step(void *scratch, void *state, void *queues)
 {
-	const uint16_t set = miclimit_db_q8(18);
+	const uint16_t set = miclimit_db_q8(18), enc_set = miclimit_add_db(set, M17_VOICE_CODEC_DB);
 	m17_voice_counts_t c;
 
 	for (int late = 0; late < 2; late++) {
@@ -1055,15 +1062,15 @@ static void test_tx_keyup_step(void *scratch, void *state, void *queues)
 			tx_route_block(0, 20000, 600);
 		CHECK(encoded_peak == 0, "late %d: the key-up reached the encoder: peak %d", late, encoded_peak);
 		tx_route_block(0, 20000, 600);			// the first live block
-		CHECK(got_gain(600, set / 256.0), "late %d: the first live block got %.1f, not the full +18 dB", late,
+		CHECK(got_gain(600, enc_set / 256.0), "late %d: the first live block got %.1f, not the full +18 dB", late,
 		      encoded_rms);
 		for (int i = 0; i < 49; i++)
 			tx_route_block(0, 20000, 600);
 		session_counts(&c);
 		// Within 10 % of the sine's own peak at the full gain: the filter's start on a sine adds about 5 %
-		CHECK(encoded_peak <= (int)(600 * set / 256.0 * 1.1), "late %d: a burst at the encoder: peak %d", late,
+		CHECK(encoded_peak <= (int)(600 * enc_set / 256.0 * 1.1), "late %d: a burst at the encoder: peak %d", late,
 		      encoded_peak);
-		CHECK(c.tx_mic_low_q8 == set, "late %d: the limiter left its set gain: lowest %u", late, c.tx_mic_low_q8);
+		CHECK(c.tx_mic_low_q8 == enc_set, "late %d: the limiter left its set gain: lowest %u", late, c.tx_mic_low_q8);
 		CHECK(c.tx_mic_held == 4u + MICLIMIT_KEYUP_BLOCKS && c.tx_mic_hold_peak == 20600,
 		      "late %d: held %u blocks, their peak %u", late, c.tx_mic_held, c.tx_mic_hold_peak);
 		CHECK(c.tx_mic_peak == 20600 && c.tx_mic_dc == 20000, "late %d: live peak %u, offset %d", late,
@@ -1081,7 +1088,8 @@ static void test_tx_keyup_step(void *scratch, void *state, void *queues)
 // (hold_peak 32768) and speech a few hundred LSB on the offset, which read tx_mic_low_db 12 with tx_enc_peak 955. The
 // high-pass is seeded on the first live sample, so the offset makes no step at release, and the held step never
 // reaches the limiter: at both set gains the lowest gain is the set one. A cut needs a block the limiter takes to its
-// ceiling (28000), which tx_enc_peak would show, so 12 with a peak of 955 is a set gain of +12 dB, not a cut from +18
+// ceiling (28000), which tx_enc_peak would show, so 12 with a peak of 955 is a set gain of +12 dB, not a cut from +18.
+// (That build had no codec input gain: here both gains, and so the encoder's peak, carry M17_VOICE_CODEC_DB on top)
 static void test_tx_offset_keyup(void *scratch, void *state, void *queues)
 {
 	static const uint8_t steps[2] = { 8, MIC_GAIN_UNITY };	// +18 dB and +12 dB with mic_pcm_db 12
@@ -1107,8 +1115,10 @@ static void test_tx_offset_keyup(void *scratch, void *state, void *queues)
 		for (int i = 0; i < 100; i++)
 			tx_route_block(0, 2749, amp);
 		session_counts(&c);
-		CHECK(c.tx_mic_low_q8 == set, "set %u: the limiter cut to %d dB", set, miclimit_q8_db(c.tx_mic_low_q8));
-		CHECK(c.tx_enc_peak <= (unsigned)(amp * set / 256.0 * 1.1) && c.tx_enc_peak > 900 && c.tx_enc_peak < 1010,
+		CHECK(c.tx_mic_low_q8 == miclimit_add_db(set, M17_VOICE_CODEC_DB), "set %u: the limiter cut to %d dB", set,
+		      miclimit_q8_db(c.tx_mic_low_q8));
+		CHECK(c.tx_enc_peak <= (unsigned)(amp * codec(set / 256.0) * 1.1) && c.tx_enc_peak > codec(900) &&
+		      c.tx_enc_peak < codec(1010),
 		      "set %u: encoder peak %u", set, c.tx_enc_peak);
 		CHECK(c.tx_mic_hold_peak == 32700 && c.tx_mic_peak == (uint16_t)(2749 + amp) && c.tx_mic_dc == 2749,
 		      "set %u: hold peak %u, live peak %u, offset %d", set, c.tx_mic_hold_peak, c.tx_mic_peak, c.tx_mic_dc);

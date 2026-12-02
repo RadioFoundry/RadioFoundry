@@ -511,7 +511,7 @@ static void release_block(m17_voice_queue_t *q, c2fx_enc_t *enc, uint8_t h, bool
 
 static void tx_block(m17_voice_queue_t *q, c2fx_enc_t *enc, const int16_t *mic, int16_t *spk)
 {
-	uint16_t gain = radio_mic_pcm_q8();
+	uint16_t gain = miclimit_add_db(radio_mic_pcm_q8(), M17_VOICE_CODEC_DB);
 	voice_speaker(false);
 	if (voice_codec()) {
 		uint8_t h = tx_head;

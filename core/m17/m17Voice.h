@@ -45,6 +45,11 @@
 // join needs up to a superframe (6 frames, 240 ms) of LICH for the source, after a turnaround of a few hundred ms;
 // an ECHO reply is a new stream with its own LSF and plays whenever it comes
 #define M17_VOICE_OWN_ECHO_MS	1000u
+// Codec 2's input gain, on top of the board's mic gain (radio_mic_pcm_q8) and under the same limiter
+// (docs/spec/radio-features.md 3.6, "Level per mode"). The board's gain is set for DMR, whose AMBE+2 codec decodes
+// about 14 dB over its input; Codec 2 decodes at its input level (within about 1 dB on speech at -30 to -60 dBFS), so
+// without this an over decodes 13 dB under DMR's for the same mic
+#define M17_VOICE_CODEC_DB	13
 
 struct m17_rx;
 

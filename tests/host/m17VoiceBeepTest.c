@@ -13,6 +13,7 @@
 #include "m17/m17_rx.h"
 #include "radio/beep.h"
 #include "radio/mic_gain.h"
+#include "dsp/miclimit.h"
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -59,9 +60,10 @@ static int16_t sine_1k(int16_t amplitude, int i)
 }
 
 // The encoder got the microphone's 1 kHz sine of this amplitude at unity gain: within 1 %
+// The mic as the encoder gets it: through the high-pass (0.993 at 1 kHz) and Codec 2's input gain (m17Voice.h)
 static bool encoded_mic(int16_t amplitude)
 {
-	double want = amplitude / sqrt(2.0) * 0.993;
+	double want = amplitude / sqrt(2.0) * 0.993 * miclimit_db_q8(M17_VOICE_CODEC_DB) / 256.0;
 
 	return fabs(encoded_rms - want) <= 0.01 * want;
 }

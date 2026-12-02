@@ -192,7 +192,7 @@ static double level_lift(double in_db, int board_db, int *peak, unsigned *enc_pe
 static void test_level(void)
 {
 	static const struct { double in_db; int board_db; bool held; } cases[] = {
-		{ -47, 0, false }, { -45, 12, false }, { -55, 24, false }, { -35, 24, true },
+		{ -47, 0, false }, { -45, 12, false }, { -58, 24, false }, { -35, 24, true },
 	};
 
 	for (unsigned k = 0; k < sizeof cases / sizeof cases[0]; k++) {
@@ -229,9 +229,11 @@ int main(void)
 	radio_set_mic_gain(MIC_GAIN_UNITY);
 	CHECK(radio_mic_pcm_db() == 12, "the mic gain is %d dB, not 12", radio_mic_pcm_db());
 
-	// The speech at 0.15 of its level (about -35 dBFS), as report 115 fitted the radio's stream
-	run_tx(0.15, 0, &clean);
-	run_tx(0.15, 16000, &offset);
+	// The speech at 0.15 of its level (about -35 dBFS), as report 115 fitted the radio's stream, under Codec 2's input
+	// gain (m17Voice.h): the encoder gets what it got before that gain
+	const double quiet = 0.15 / (miclimit_db_q8(M17_VOICE_CODEC_DB) / 256.0);
+	run_tx(quiet, 0, &clean);
+	run_tx(quiet, 16000, &offset);
 	decode(&clean, &rms_clean, &low_clean);
 	decode(&offset, &rms_offset, &low_offset);
 	printf("# clean: d1 median %u, rms %.0f, %.0f %% under 300 Hz, lowest gain %d dB\n", median_d1(&clean),
@@ -246,7 +248,8 @@ int main(void)
 	CHECK(fabs(20 * log10(rms_offset / rms_clean)) <= 1.5, "decoded level %.0f against %.0f without the offset",
 	      rms_offset, rms_clean);
 	// The limiter measures the filtered PCM: the offset does not take the +12 dB
-	CHECK(miclimit_q8_db(offset.counts.tx_mic_low_q8) == 12 && miclimit_q8_db(clean.counts.tx_mic_low_q8) == 12,
+	CHECK(miclimit_q8_db(offset.counts.tx_mic_low_q8) == 12 + M17_VOICE_CODEC_DB &&
+	      miclimit_q8_db(clean.counts.tx_mic_low_q8) == 12 + M17_VOICE_CODEC_DB,
 	      "the limiter cut a quiet mic: %u and %u (Q8)", offset.counts.tx_mic_low_q8, clean.counts.tx_mic_low_q8);
 
 	// Key-up: the route's 20k step arrives with the speech, after four blocks of the dead route and at +18 dB. Held,
@@ -254,14 +257,14 @@ int main(void)
 	// out as a loud first 0.2 s), and the limiter keeps the full gain
 	static run_t stepped, settled;
 	radio_set_mic_gain(8);
-	run_tx_step(0.15, 20000, 4, &stepped);
-	run_tx(0.15, 20000, &settled);
+	run_tx_step(quiet, 20000, 4, &stepped);
+	run_tx(quiet, 20000, &settled);
 	double start_stepped = decode_start(&stepped, 20), start_settled = decode_start(&settled, 20);
 	printf("# key-up step: the first 0.4 s decodes at rms %.0f, %.0f keyed on a settled route; lowest gain %d dB\n",
 	       start_stepped, start_settled, miclimit_q8_db(stepped.counts.tx_mic_low_q8));
 	CHECK(start_stepped <= start_settled * 1.4 + 50, "a loud key-up: rms %.0f against %.0f", start_stepped,
 	      start_settled);
-	CHECK(miclimit_q8_db(stepped.counts.tx_mic_low_q8) == 18, "the key-up cut the limiter to %d dB",
+	CHECK(miclimit_q8_db(stepped.counts.tx_mic_low_q8) == 18 + M17_VOICE_CODEC_DB, "the key-up cut the limiter to %d dB",
 	      miclimit_q8_db(stepped.counts.tx_mic_low_q8));
 	radio_set_mic_gain(MIC_GAIN_UNITY);
 
