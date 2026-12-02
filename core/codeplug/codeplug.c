@@ -1551,11 +1551,19 @@ static bool contact_decode(const uint8_t *r, contact_t *out)
 	return true;
 }
 
+// The contacts are read on the built-in set too: the first contact saved from the keypad (a new or a sanitized radio)
+// needs its free slot and duplicate check, and a contact the CPS stored beside no channels is still there. Not
+// another firmware's: codeplug_start_new clears them before the first edit
+static bool contacts_shown(void)
+{
+	return source == CODEPLUG_OPENFW || (source == CODEPLUG_BUILTIN && !codeplug_foreign());
+}
+
 bool codeplug_contact(uint16_t index, contact_t *out)
 {
 	uint8_t r[CONTACT_SIZE];
 	storage_lock();
-	bool ok = source == CODEPLUG_OPENFW && index >= 1 && index <= CODEPLUG_CONTACTS_MAX &&
+	bool ok = contacts_shown() && index >= 1 && index <= CODEPLUG_CONTACTS_MAX &&
 		  flash_read(CONTACT_BASE + (index - 1u) * CONTACT_SIZE, r, sizeof(r));
 	storage_unlock();
 	return ok && contact_decode(r, out);
@@ -1564,7 +1572,13 @@ bool codeplug_contact(uint16_t index, contact_t *out)
 
 bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 {
-	if (source != CODEPLUG_OPENFW) {
+	if (source == CODEPLUG_BUILTIN && codeplug_foreign()) {
+		// Another firmware's contacts: none shown, every slot free (the first edit clears them)
+		for (uint16_t index = 1; index <= CODEPLUG_CONTACTS_MAX && fn(index, NULL, ctx); index++) {
+		}
+		return true;
+	}
+	if (!contacts_shown()) {
 		return false;
 	}
 	contact_t c;

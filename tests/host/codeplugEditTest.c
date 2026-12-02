@@ -206,6 +206,42 @@ static void test_materialize(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+#if CONFIG_DMR
+// codeplug_contacts_each's callback for New Contact's check: the first free slot (0: none)
+static bool first_free(uint16_t index, const contact_t *c, void *ctx)
+{
+	uint16_t *slot = ctx;
+	if (c == NULL && *slot == 0)
+		*slot = index;
+	return true;
+}
+
+// A new radio (blank flash: the built-in set) saves its first contact from the keypad. New Contact reads every contact
+// first (the free slot, a duplicate: ui_menus.c ct_problem); that scan refused the built-in set, so the save stopped
+// at "Couldn't save now: try again" before anything was written, and with no contact there was no DMR channel either
+static void test_first_contact(void)
+{
+	fresh();
+	CHECK(codeplug_source() == CODEPLUG_BUILTIN && !codeplug_foreign());
+	uint16_t free_slot = 0;
+	CHECK(codeplug_contacts_each(first_free, &free_slot) && free_slot == 1);
+	contact_t k, back;
+	CHECK(!codeplug_contact(1, &back));	// none stored
+	memset(&k, 0, sizeof(k));
+	strcpy(k.name, "TG 91");
+	k.id = 91;
+	k.type = CONTACT_GROUP;
+	CHECK(codeplug_set_contact(free_slot, &k));
+	CHECK(codeplug_source() == CODEPLUG_OPENFW);	// the first edit made a stored codeplug
+	CHECK(codeplug_contact(1, &back) && back.id == 91 && strcmp(back.name, "TG 91") == 0);
+	free_slot = 0;
+	CHECK(codeplug_contacts_each(first_free, &free_slot) && free_slot == 2);
+	// The same after a reboot
+	CHECK(codeplug_init() == CODEPLUG_OPENFW && codeplug_contact(1, &back) && back.id == 91);
+	CHECK(sim_flash_violations() == 0);
+}
+#endif
+
 // A read that fails at the index (and works again after it) is no free slot (codeplug-native.md 2). Bank 0: in-use
 // bitmap EE+0x3780, records from EE+0x3790; bank 1: bitmap FL+0x7B1B0. Records are 56 bytes
 static void test_unread(void)
@@ -841,6 +877,9 @@ int main(void)
 	test_aprs_path();
 #endif
 	test_quick_keys();
+#if CONFIG_DMR
+	test_first_contact();
+#endif
 	test_foreign();
 	test_name_round_trip();
 	test_round_trip();
