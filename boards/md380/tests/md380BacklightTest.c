@@ -23,8 +23,9 @@ int main(void)
 	CHECK(MD380_BL_PERIOD - 1u <= 0xFFFFu);
 	CHECK(md380_bl_cv(0) == 0);
 	CHECK(md380_bl_cv(1) == MD380_BL_FIRST_LIGHT);
-	CHECK(md380_bl_cv(10) == 25u);
-	CHECK(md380_bl_cv(50) == 122u);
+	CHECK(md380_bl_cv(9) == MD380_BL_FIRST_LIGHT);
+	CHECK(md380_bl_cv(10) == MD380_BL_FIRST_LIGHT);
+	CHECK(md380_bl_cv(50) == 104u);
 	CHECK(md380_bl_cv(90) == 600u);
 	CHECK(md380_bl_cv(99) < MD380_BL_PERIOD);
 	for (uint8_t p = 1; p <= 100; p++) {
