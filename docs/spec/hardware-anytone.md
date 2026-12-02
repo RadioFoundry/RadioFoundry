@@ -289,3 +289,9 @@ With the QA4818N's bytes instead (drive `0x69`, level `0x48`) the transmitted CT
 any level or microphone word tried; with these words a second radio's tone squelch opened on 15 of 15 polls, three
 keys in a row, and not at all without the tone (simplex, 1 W, CTCSS 103.5 Hz); the repeater a channel names answered, and
 the same worked on 2 m. Deviation is not measured.
+
+With the calibrated drive, the microphone word `0x25` made the voice too loud: listeners on a repeater reported it loud
+and harsh. The drive word is not a level to turn down: at `0x360` the voice was gone while the tone still opened the
+second radio. The microphone word is: on simplex at 1 W, heard on the second radio, `0x25`, `0x18`, `0x10` and `0x08`
+got quieter in turn, and `0x10` sounded clear without feedback at close range. The firmware uses `0x10`. This was judged
+by ear on one radio; an on-air report with it is still to come.
