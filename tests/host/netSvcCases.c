@@ -1579,6 +1579,17 @@ static void test_webctl_ctl(void)
 	fake_gps.utc_hms++;
 	run_for(30);
 	CHECK(strstr(ws_last(&a, &at, m, sizeof m), "\"utc\":123525}") != NULL);
+	// the seconds counted across the minute: 59, then 00 and 01 held back, 02 sent
+	fake_gps.utc_hms = 123559;
+	run_for(30);
+	CHECK(strstr(ws_last(&a, &at, m, sizeof m), "\"utc\":123559}") != NULL);
+	fake_usrp_voice = true;
+	for (int s = 0; s < 3; s++) {
+		fake_gps.utc_hms = 123600u + (uint32_t)s;
+		run_for(1000);
+		CHECK((strstr(ws_last(&a, &at, m, sizeof m), "\"utc\":123602}") != NULL) == (s == 2));
+	}
+	fake_usrp_voice = false;
 #endif
 	// no fix or the GPS not heard: nothing
 	fake_gps.fix = false;

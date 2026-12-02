@@ -553,8 +553,8 @@ void webctl_closed(int c)
 }
 
 #if CONFIG_GPS
-// The board GPS's fix, once per GPS second (every GPS_VOICE_S while USRP voice fills a UART link). Never a host-fed or fixed position (position_gps is the board GPS alone),
-// and exact: the ambiguity setting is for reports on the air
+// The board GPS's fix, once per GPS second (every GPS_VOICE_S while USRP voice fills a UART link). Never a host-fed
+// or fixed position (position_gps is the board GPS alone), and exact: the ambiguity setting is for reports on the air
 static void fix_poll(uint32_t now)
 {
 	position_gps_t g;

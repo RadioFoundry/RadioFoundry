@@ -1822,28 +1822,32 @@ endif
 .PHONY: run-tcp
 
 # The TCP services (core/net) through the real gateway and TCP, against a scripted TCP peer and fakes of the APRS
-# engine and the radio core; tshark checks netSvcTest.pcap
+# engine and the radio core; tshark checks netSvcTest.pcap and netSvcAdpcmTest.pcap
 NETSVC  := netSvcTest.c netSvcCases.c $(CORE)/net/net.c $(CORE)/hostlink/hostlink_view.c $(CORE)/net/tcp.c $(CORE)/net/kiss_tcp.c $(CORE)/aprs/kiss.c \
            $(CORE)/net/http.c $(CORE)/net/radio_ctl.c $(CORE)/net/rigctld.c $(CORE)/net/aprsis.c $(CORE)/net/webctl.c $(CORE)/net/ws.c \
            $(CORE)/dmr/ipGateway.c $(CORE)/debuglink/dl_fmt.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(DATA)
+NETSVC_DEPS  := $(NETSVC) netSvcFakes.h $(wildcard $(CORE)/net/*.h) $(CORE)/dmr/ipGateway.h gen/gz/http_assets_gen.h
+NETSVC_FLAGS := -I$(ROOT)/hal -Igen/gz -Wshadow -DCONFIG_MDNS=0 -DCONFIG_TFTP=0 -DCONFIG_NET_USRP=1 -DCONFIG_NET_PPP=1 -DGFX_INDEXED=1
 TESTS   += netSvcTest
 
-netSvcTest: $(NETSVC) netSvcFakes.h $(wildcard $(CORE)/net/*.h) $(CORE)/dmr/ipGateway.h gen/gz/http_assets_gen.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Igen/gz -Wshadow -DCONFIG_MDNS=0 -DCONFIG_TFTP=0 -DCONFIG_NET_USRP=1 -DCONFIG_NET_PPP=1 -DGFX_INDEXED=1 -o $@ $(NETSVC)
+netSvcTest: $(NETSVC_DEPS)
+	$(CC) $(CFLAGS) $(NETSVC_FLAGS) -o $@ $(NETSVC)
 
 # The same as a radio without USB networking builds it (USRP_ADPCM 1): GPS fixes slow down while USRP voice is on
 TESTS   += netSvcAdpcmTest
-netSvcAdpcmTest: $(NETSVC) netSvcFakes.h $(wildcard $(CORE)/net/*.h) $(CORE)/dmr/ipGateway.h gen/gz/http_assets_gen.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Igen/gz -Wshadow -DCONFIG_MDNS=0 -DCONFIG_TFTP=0 -DCONFIG_NET_USRP=1 -DCONFIG_NET_PPP=1 -DUSRP_ADPCM=1 -DGFX_INDEXED=1 -o $@ $(NETSVC)
+netSvcAdpcmTest: $(NETSVC_DEPS)
+	$(CC) $(CFLAGS) $(NETSVC_FLAGS) -DUSRP_ADPCM=1 -o $@ $(NETSVC)
 
 run: run-netsvc
 run-netsvc: netSvcTest netSvcAdpcmTest
 	./netSvcTest
 	./netSvcAdpcmTest
 ifneq ($(TSHARK),)
-	@"$(TSHARK)" -r netSvcTest.pcap -o ip.check_checksum:TRUE -o tcp.check_checksum:TRUE -T fields -e _ws.malformed -e _ws.expert.message 2>&1 \
-		| grep -i -E "malformed|bad checksum|checksum.*incorrect" > netSvcTest.expert || true
-	@if [ -s netSvcTest.expert ]; then echo "# tshark found problems in netSvcTest.pcap"; cat netSvcTest.expert; exit 1; else echo "# tshark: netSvcTest.pcap has no malformed segments or bad checksums"; fi
+	@for t in netSvcTest netSvcAdpcmTest; do \
+		"$(TSHARK)" -r $$t.pcap -o ip.check_checksum:TRUE -o tcp.check_checksum:TRUE -T fields -e _ws.malformed -e _ws.expert.message 2>&1 \
+			| grep -i -E "malformed|bad checksum|checksum.*incorrect" > $$t.expert || true; \
+		if [ -s $$t.expert ]; then echo "# tshark found problems in $$t.pcap"; cat $$t.expert; exit 1; else echo "# tshark: $$t.pcap has no malformed segments or bad checksums"; fi; \
+	done
 endif
 .PHONY: run-netsvc
 

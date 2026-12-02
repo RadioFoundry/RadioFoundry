@@ -28,8 +28,9 @@ void usrp_net_poll(uint32_t now_ms, bool up);
 // usrp.* and the mux's counters, key=value lines (the debug link's net view)
 void usrp_net_view(dl_text_t *t);
 #if USRP_ADPCM
-// Voice is crossing the link: the radio sending its receive audio, or a peer keying it. On the UART link ADPCM takes
-// about two thirds of it, so other traffic backs off (webctl's GPS fixes)
+// The radio is sending voice to the peer (its receiver open). On the UART link ADPCM takes about two thirds of the
+// radio-to-host direction, so other traffic that way backs off (webctl's GPS fixes). A peer keying the radio uses the
+// other direction: not counted
 bool usrp_net_voice(void);
 #endif
 

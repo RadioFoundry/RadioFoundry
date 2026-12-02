@@ -205,7 +205,7 @@ void usrp_net_poll(uint32_t now_ms, bool up)
 #if USRP_ADPCM
 bool usrp_net_voice(void)
 {
-	return cos_sent || link.keyed;
+	return cos_sent;
 }
 #endif
 
