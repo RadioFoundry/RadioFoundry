@@ -92,6 +92,8 @@ static bool trunk;			// the engine runs a trunked channel
 static radio_p25_trunk_view_t tview;	// the radio task's copy, for any task
 static uint8_t twhy;			// RADIO_TRUNK_WHY_* of the last PTT refused or request failed
 static bool ttx;			// the follower's transmit side is on
+static bool inhibited;			// the radio's inhibit (radio_p25_set_inhibited, or the follower's)
+static bool inhibit_owed;		// ... set by the radio core: the follower told at its next turn
 #endif
 
 // Frequencies of systems heard naming a blocked WACN or system ID since power on (RAM only, cleared by
@@ -155,6 +157,9 @@ void radio_p25_init(const hal_audio_t *audio)
 	mem = NULL;
 	nogo_n = 0;
 	nogo_full = false;
+#if CONFIG_P25_TRUNK
+	inhibited = inhibit_owed = false;	// (the radio core gives the kept state next)
+#endif
 #if CONFIG_IMBE
 	p25VoiceInit(audio);
 #else
@@ -343,7 +348,7 @@ static bool trunk_send(uint32_t hz, const uint8_t blk[P25_TSBK_BYTES], void *ctx
 	return true;
 }
 
-static const p25_follow_hooks_t follow_hooks = { trunk_tune, NULL, trunk_send, NULL };	// no fallback yet (p25-trunking.md 7)
+static const p25_follow_hooks_t follow_hooks = { trunk_tune, NULL, trunk_send };	// no fallback yet (p25-trunking.md 7)
 
 // The follower's configuration from the codeplug's (p25-trunking.md 6), and the engine's: the system's NAC, our unit
 // ID, trunking signaling on, what PTT calls. tx: the channel allows transmitting (its tag); the system's listen only
@@ -382,6 +387,8 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 						  .tdma = l->iden[i].type == P25_IDEN_TDMA };
 	c->iden = t->iden;
 	c->hold_ms = (uint32_t)l->sys.hold_s * 1000u;	// 0: no hold
+	c->inhibited = inhibited;
+	inhibit_owed = false;
 	t->nogo_kept = false;
 	if (nogo_full)
 		c->flags |= P25_FOLLOW_BLOCKED;
@@ -439,6 +446,10 @@ static void trunk_service(p25_mem_t *m)
 		t->ptt_done = t->ptt_seq;
 		p25_follow_ptt(&t->f, t->ptt, now);
 	}
+	if (inhibit_owed) {
+		inhibit_owed = false;
+		p25_follow_set_inhibited(&t->f, inhibited, now);
+	}
 	p25_follow_tick(&t->f, now);
 	leave(&t->in_radio);
 	// The copy other tasks read (radio_p25_trunk_view); the provider's task may be writing the follower's view, which
@@ -450,6 +461,20 @@ static void trunk_service(p25_mem_t *m)
 	tview.seq++;
 	if (tview.v.reg == P25_REG_BLOCKED && !t->nogo_kept)
 		nogo_keep(t);
+	// The system's inhibit or uninhibit (a change the radio core asked waits until the follower has it)
+	if (!inhibit_owed)
+		inhibited = tview.v.inhibited;
+}
+
+void radio_p25_set_inhibited(bool on)
+{
+	inhibited = on;
+	inhibit_owed = trunk;
+}
+
+bool radio_p25_inhibited(void)
+{
+	return inhibited;
 }
 
 void radio_p25_trunk_view(radio_p25_trunk_view_t *out)

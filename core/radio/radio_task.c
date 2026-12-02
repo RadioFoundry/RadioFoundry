@@ -856,6 +856,7 @@ bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at)
 void radio_req_beep(uint8_t b) { post(RREQ_BEEP, b, 0); }
 void radio_req_beep_after(uint8_t b, uint32_t delay_ms) { post_pair(RREQ_BEEP, b, delay_ms, 0); }
 void radio_req_vibrate(uint8_t pattern) { post(RREQ_VIBRATE, pattern, 0); }
+void radio_req_remote_uninhibit(void) { post(RREQ_REMOTE_UNINHIBIT, 0, 0); }
 void radio_req_roam(uint8_t cmd) { post(RREQ_ROAM, cmd, 0); }
 void radio_req_t3(uint8_t cmd) { post(RREQ_T3, cmd, 0); }
 void radio_req_t3_poll(uint32_t dst) { post_pair(RREQ_T3_POLL, 0, dst, 0); }

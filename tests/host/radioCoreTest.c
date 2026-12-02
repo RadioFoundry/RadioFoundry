@@ -328,6 +328,9 @@ static struct {
 	uint32_t wacn;			// the WACN its network status names, 0: TS_WACN
 	uint32_t lc_wacn;		// not 0: a conventional repeater instead, its terminators' link control naming it
 	uint16_t lc_sysid;		// ... and this system ID (0: TS_SYSID)
+	uint8_t ans_xfn;		// how an extended function response is answered: SITE_ANS_ACCEPT the FNE's ACK, else none
+	uint16_t xfn_rx;		// extended function responses heard
+	uint8_t xfn_op;			// ... the last one's operand
 } site;
 enum { SITE_ANS_ACCEPT, SITE_ANS_DENY, SITE_ANS_NONE, SITE_ANS_QUEUE };
 static void site_chunk(uint8_t *syms);
@@ -4244,6 +4247,7 @@ void radio_req_beep_after(uint8_t b, uint32_t delay_ms)
 	radio_sm_request(&sm, &r, now);
 }
 void radio_req_vibrate(uint8_t v) { req(RREQ_VIBRATE, v); }
+void radio_req_remote_uninhibit(void) { req(RREQ_REMOTE_UNINHIBIT, 0); }
 void radio_req_dmr_target(uint32_t id, bool p) { req(RREQ_DMR_TARGET, (int32_t)((id & 0xFFFFFFu) | (p ? 1u << 24 : 0))); }
 void radio_req_dmr_target_clear(void) { req(RREQ_DMR_TARGET_CLEAR, 0); }
 void radio_req_dmr_timeslot(uint8_t ts) { req(RREQ_DMR_TS, ts); }
@@ -8105,6 +8109,14 @@ static void site_inbound(const uint8_t *syms, uint16_t n, bool last)
 		m.kind = P25_TSBK_AFF_RSP;
 		m.u.aff = (typeof(m.u.aff)){ .gav = site.ans_aff == SITE_ANS_DENY ? P25_RV_DENY : P25_RV_ACCEPT, .ann = q.tg,
 					     .tg = q.tg, .dst = q.src };
+	} else if (q.opcode == P25_ISP_EXT_FNCT_RSP) {
+		site.xfn_rx++;
+		site.xfn_op = q.xop;
+		if (site.ans_xfn != SITE_ANS_ACCEPT) {
+			return;
+		}
+		m.kind = P25_TSBK_ACK_FNE;
+		m.u.rsp = (typeof(m.u.rsp)){ .aiv = true, .svc = q.opcode, .info = P25_WUID_SYSTEM, .dst = q.src };
 	} else {
 		site.req_rx++;
 		if (site.ans_req == SITE_ANS_NONE) {
@@ -8456,6 +8468,117 @@ static void test_p25_trunk_tx(void)
 	site.on = false;
 }
 
+// The system's extended function command to our unit ID, sent as the next units' first block
+static void site_xfn(uint8_t op, uint32_t dst)
+{
+	p25_tsbk_t m = { .kind = P25_TSBK_EXT_FNCT, .last = true,
+			 .u.xfn = { .cls = P25_XFN_CLASS_UNIT, .op = op, .arg = P25_WUID_FNE_DISPATCH, .dst = dst } };
+	site_answer(&m);
+}
+
+static bool inhibit_saved(void)
+{
+	settings_t st;
+	settings_read(&st);
+	return (st.p25_inhibit & SETTINGS_P25_INHIBITED) != 0;
+}
+
+// Radio inhibit (TIA-102.AABD-B 13.3, 13.4) on a trunked channel: the system's command inhibits the whole radio,
+// acknowledged on the control channel, kept across a restart, until the system's uninhibit, a debug link request or
+// a codeplug written clears it. Another unit's command does nothing
+static void test_p25_trunk_inhibit(void)
+{
+	const radio_p25_view_t *v = &sm.view.p25;
+	radio_p25_trunk_view_t tv;
+
+	setup_codeplug_p25();
+	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+	chans[3].system = 0;
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.unit_id = 4321;
+	stored_trunk.ctl_count = 1;
+	stored_trunk.ctl[0] = (p25_ctl_t){ .chan = 0x1001, .rx_hz = TS_CC1 };
+	stored_trunk.ctl_site[0] = 7;
+	stored_trunk.iden_set = 1u << 1;
+	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .tx_offset_hz = TS_OFFSET,
+					     .type = P25_IDEN_FDMA };
+	stored_trunk.talk_group = 201;
+	memset(&site, 0, sizeof site);
+	site.cc_hz = TS_CC1;
+	site.cc_in_hz = TS_CC1 + TS_OFFSET;
+	site.voice_hz = TS_VOICE;
+	site.on = true;
+	start();
+	p25_defaults();
+	CHECK(!sm.view.remote_inhibit && !inhibit_saved());
+	req(RREQ_ZONE_POS, 2);
+	run(3000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->treg == P25_REG_READY);
+
+	// Another unit's command: nothing
+	site_xfn(P25_XFN_INHIBIT, 1234);
+	run(1500);
+	CHECK(!sm.view.remote_inhibit && site.xfn_rx == 0 && !inhibit_saved());
+
+	// Ours: inhibited, acknowledged on the inbound frequency, saved; PTT refused with nothing keyed
+	site_xfn(P25_XFN_INHIBIT, 4321);
+	run(1500);
+	CHECK(sm.view.remote_inhibit && inhibit_saved() && site.xfn_rx >= 1 && site.xfn_op == (P25_XFN_INHIBIT | P25_XFN_ACK) &&
+	      site.bad_rx == 0 && hw.tx_hz == TS_CC1 + TS_OFFSET);
+	int keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REMOTE_INHIBIT && hw.tx_calls == keyed);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(!hw.keyed && site.req_rx == 0);
+
+	// A restart: still inhibited, the follower begins inhibited on the same channel
+	boot();
+	run(3000);
+	radio_p25_trunk_view(&tv);
+	CHECK(sm.view.remote_inhibit && inhibit_saved() && sm.view.channel_number == 3 && tv.on && tv.v.inhibited);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_REMOTE_INHIBIT);
+	req(RREQ_PTT, 0);
+
+	// The system's uninhibit: acknowledged, cleared, saved; PTT asks for a channel again
+	uint16_t acks = site.xfn_rx;
+	site_xfn(P25_XFN_UNINHIBIT, 4321);
+	run(1500);
+	CHECK(!sm.view.remote_inhibit && !inhibit_saved() && site.xfn_rx > acks &&
+	      site.xfn_op == (P25_XFN_UNINHIBIT | P25_XFN_ACK));
+	run(2000);
+	CHECK(v->treg == P25_REG_READY);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state != RS_TX_DENIED);
+	req(RREQ_PTT, 0);
+	run(1500);
+
+	// Inhibited again, then cleared by the debug link's request: the follower too, and it stays cleared
+	site_xfn(P25_XFN_INHIBIT, 4321);
+	run(1500);
+	CHECK(sm.view.remote_inhibit && inhibit_saved());
+	acks = site.xfn_rx;
+	CHECK(debuglink_radio_feature_op(DL_OP_REMOTE_UNINHIBIT, NULL, 0) == DL_ST_OK);
+	run(1500);
+	radio_p25_trunk_view(&tv);
+	CHECK(!sm.view.remote_inhibit && !inhibit_saved() && !tv.v.inhibited && site.xfn_rx == acks);
+
+	// Inhibited again, then a codeplug written clears it
+	site_xfn(P25_XFN_INHIBIT, 4321);
+	run(1500);
+	CHECK(sm.view.remote_inhibit && inhibit_saved());
+	cp_serial++;
+	run(1500);
+	radio_p25_trunk_view(&tv);
+	CHECK(!sm.view.remote_inhibit && !inhibit_saved() && !tv.v.inhibited);
+
+	site.on = false;
+	req(RREQ_ZONE_POS, 0);
+}
+
 // A system heard naming WACN $BEEFF (blocked as $BEE00 is) gets nothing from the radio until power off: not on this visit, not when the
 // channel is left and taken again, not when the site later names another WACN. Power on again forgets it
 static void test_p25_trunk_wacn_nogo(void)
@@ -8592,6 +8715,7 @@ static void test_p25(void)
 #if CONFIG_P25_TRUNK
 	test_p25_trunk();
 	test_p25_trunk_tx();
+	test_p25_trunk_inhibit();
 	test_p25_trunk_wacn_nogo();
 	test_p25_conv_wacn_nogo();
 #endif

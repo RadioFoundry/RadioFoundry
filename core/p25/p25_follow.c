@@ -601,8 +601,6 @@ static void inhibit_set(p25_follow_t *f, bool on, uint32_t now)
 	} else if (f->view.reg == P25_REG_READY && c->talk_group && tx_on(f) && !(c->flags & P25_FOLLOW_NO_REG)) {
 		aff_start(f, now);	// back to the talk group (TIA-102.AABD-B 13.4.2)
 	}
-	if (f->hooks->inhibit)
-		f->hooks->inhibit(on, f->ctx);
 }
 
 // A command of class $00 to us. Inhibit and uninhibit change the state whether or not the response can go: the
@@ -1175,6 +1173,15 @@ void p25_follow_ptt(p25_follow_t *f, bool down, uint32_t now)
 		if (f->view.state == P25_FOLLOW_VOICE)
 			leave(f, LEAVE_TERM, now);
 	}
+	view_end(f);
+}
+
+void p25_follow_set_inhibited(p25_follow_t *f, bool on, uint32_t now)
+{
+	if (f->view.state == P25_FOLLOW_OFF || f->view.inhibited == on)
+		return;
+	view_begin(f);
+	inhibit_set(f, on, now);
 	view_end(f);
 }
 

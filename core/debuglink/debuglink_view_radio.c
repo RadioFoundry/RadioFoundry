@@ -350,6 +350,9 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			radio_req_beep(a[0]);
 		}
 		return DL_ST_OK;
+	case DL_OP_REMOTE_UNINHIBIT:
+		radio_req_remote_uninhibit();	// field reprogramming (TIA-102.AABD-B 13.3.2); not inhibited: nothing
+		return DL_ST_OK;
 	case DL_OP_VIBRATE:
 		if (len < 1 || a[0] == VIBE_NONE || a[0] >= VIBE_COUNT) {
 			return DL_ST_BAD_ARG;

@@ -90,7 +90,9 @@ typedef struct {
 	uint32_t voice_lost_ms;	// no voice for this long on a voice channel: back; 0 default
 	uint32_t call_max_ms;	// on a voice channel at most; 0 default
 	uint32_t fallback_ms;	// no control channel for this long: the fallback hook; 0 never
-	bool inhibited;		// the radio was inhibited (TIA-102.AABD-B 13.3) and kept it: begin inhibited
+	bool inhibited;		// the radio was inhibited (TIA-102.AABD-B 13.3) and kept it: begin inhibited. A radio
+				// inhibit or uninhibit addressed to unit_id changes view.inhibited; the caller keeps it
+				// through power cycles and gives it back here
 } p25_follow_cfg_t;
 
 // Tune: a control channel (id 0), a group call (id = talk group), a unit to unit call (id = the called unit), or the
@@ -107,9 +109,6 @@ typedef struct {
 	// Send blk (a sealed inbound block) on hz, the control channel's inbound frequency, as soon as it can, then
 	// receive on the control channel again. False: it can't transmit now (counted; the request is sent again later)
 	bool (*send)(uint32_t hz, const uint8_t blk[P25_TSBK_BYTES], void *ctx);
-	// A radio inhibit (on) or uninhibit (off) addressed to unit_id changed view.inhibited (TIA-102.AABD-B 13.3, 13.4).
-	// The caller keeps it through power cycles and gives it back in cfg.inhibited
-	void (*inhibit)(bool on, void *ctx);
 } p25_follow_hooks_t;
 
 enum { P25_FOLLOW_OFF, P25_FOLLOW_HUNT, P25_FOLLOW_CONTROL, P25_FOLLOW_VOICE };
@@ -269,6 +268,9 @@ uint8_t p25_follow_can_talk(const p25_follow_view_t *v, uint8_t flags);
 // a voice channel the follower goes back first); its grant to us tunes P25_FOLLOW_TUNE_TALK and sets view.req to
 // P25_REQ_TALK. Released before the grant: the request is dropped
 void p25_follow_ptt(p25_follow_t *f, bool down, uint32_t now);
+// The radio's own inhibit changed (cleared by reprogramming, TIA-102.AABD-B 13.3.2): view.inhibited follows, with
+// nothing sent. Uninhibited, the talk group is affiliated again
+void p25_follow_set_inhibited(p25_follow_t *f, bool on, uint32_t now);
 // Our transmission on the granted channel ended (its terminator went out, or it was cut): back to the control channel
 void p25_follow_talk_end(p25_follow_t *f, uint32_t now);
 
