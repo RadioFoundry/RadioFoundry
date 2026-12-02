@@ -839,7 +839,7 @@ static const hal_vocoder_t lvl_vocoder = { fake_present, fake_reset, lvl_encode,
 
 static void testLevel(void)
 {
-	static const struct { double in_db; int board_db; } cases[] = { { -47, 0 }, { -45, 12 }, { -55, 24 } };
+	static const struct { double in_db; int board_db; } cases[] = { { -47, 0 }, { -45, 12 }, { -58, 24 } };
 	const dmr_voice_source_t *src = ambeVoiceSource();
 	uint8_t out[9];
 	int n = voice_load(VOICE_PCM, 1.0, lvl_in, LEVEL_FRAMES);
