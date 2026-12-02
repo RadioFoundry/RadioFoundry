@@ -48,8 +48,9 @@ and the transmitter off, and keys do nothing. Turn it off, let it cool, and turn
 
 ## Transmit power
 
-Each radio has its own set of power levels. Each channel's power comes from the codeplug. A channel without one uses
-the radio's default level.
+Each radio has its own set of power levels. Each channel's power comes from the codeplug. A channel without one
+("Radio's" in the channel editor) uses **Settings > Talk & listen > Default power**, which starts at the radio's default
+level.
 
 | Way to change it | Levels |
 |---|---|

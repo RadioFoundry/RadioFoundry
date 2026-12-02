@@ -5,7 +5,7 @@
 #include "dmr/ambe/ambeFec.h"
 #include "config.h"
 #include "radio/sigtone.h"
-#include "audio/miclimit/miclimit.h"
+#include "dsp/miclimit.h"
 #include "dsp/hpf1.h"
 
 #include <stddef.h>
@@ -61,6 +61,7 @@ static bool have_last;
 
 static ambe_voice_stats_t stats;
 static ambe_voice_mixer_t mixer;
+static ambe_voice_mic_gate_t mic_gate;
 static bool cb_mixing;
 // Simplex: nothing is decoded while a transmission runs. A platform may keep the encoder's and the decoder's state in
 // one block (hal_vocoder_t), so a decode then would cost the transmission its encoder. A call heard meanwhile plays as
@@ -529,6 +530,7 @@ static void tx_block(const int16_t *mic)
 		}
 		stats.tx_mic_peak = 0;
 		stats.tx_enc_peak = 0;
+		stats.tx_mic_muted = 0;
 		miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
 		stats.tx_mic_low_q8 = cb_limit.low_q8;
 		cb_keyup = MICLIMIT_KEYUP_BLOCKS;
@@ -584,6 +586,19 @@ static void tx_block(const int16_t *mic)
 	if (keyup) {
 		cb_keyup--;
 	}
+	// A beep on the speaker is in the mic's samples too: the block goes out as silence. Not a block the test signal or
+	// a signaling tone replaces (below): that one isn't the mic's, so it isn't counted either
+	bool replaced = test;
+#if CONFIG_SIG_TONES
+	replaced = replaced || tone_active || tone_mute;
+#endif
+	ambe_voice_mic_gate_t gate = LOAD(mic_gate);
+	bool muted = !replaced && gate != NULL && gate();
+	if (muted) {
+		memset(scaled, 0, sizeof(scaled));
+		mic = scaled;
+		stats.tx_mic_muted++;
+	}
 	if (test) {
 		test_block(scaled);
 		mic = scaled;
@@ -593,9 +608,11 @@ static void tx_block(const int16_t *mic)
 		mic = scaled;
 	}
 	// The gain with its limiter; skipped at unity, so a board at its own level encodes the samples as delivered. Not
-	// in the key-up: the limiter's first block is the first live one. The live mic goes through the high-pass first
+	// in the key-up: the limiter's first block is the first live one. Nor in a block the mic gate muted: its silence
+	// would seed or step the high-pass, which keeps its state for the next live block. The live mic goes through the
+	// high-pass first
 	uint16_t g = LOAD(mic_gain_q8);
-	if (g != MICLIMIT_UNITY && !keyup) {
+	if (g != MICLIMIT_UNITY && !keyup && !muted) {
 		if (!test) {
 			if (!cb_hpf_live) {
 				int32_t sum = 0;
@@ -761,6 +778,16 @@ bool ambeVoiceStreaming(void)
 void ambeVoiceSetMixer(ambe_voice_mixer_t m)
 {
 	STORE(mixer, m);
+}
+
+void ambeVoiceSetMicGate(ambe_voice_mic_gate_t g)
+{
+	STORE(mic_gate, g);
+}
+
+ambe_voice_mic_gate_t ambeVoiceMicGate(void)
+{
+	return LOAD(mic_gate);
 }
 
 #if CONFIG_SIG_TONES

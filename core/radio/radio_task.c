@@ -89,6 +89,9 @@ static const debuglink_air_core_t bench_core;	// below
 #if CONFIG_DMR_TRUNK
 static radio_t3_view_t shared_t3;	// ... and the whole trunking view (radio_get_t3_view)
 #endif
+#if CONFIG_DMR_ROAMING
+static radio_roam_detail_t shared_roamd;	// ... and roaming's detail (radio_with_roam_detail)
+#endif
 static volatile bool dtmf_ready;	// shared_view.dtmf_ready, read without the lock (radio_dtmf_ready)
 #if CONFIG_DUAL_WATCH
 static channel_t shared_vfo[2];		// the VFOs' settings (radio_get_vfo), under view_lock
@@ -168,6 +171,9 @@ static void publish(void)
 #if CONFIG_DMR_TRUNK
 	radio_sm_t3_brief(&sm);
 	shared_t3 = radio_t3v;
+#endif
+#if CONFIG_DMR_ROAMING
+	shared_roamd = radio_roamd;
 #endif
 	shared_view = sm.view;
 #if CONFIG_SATELLITE_TLE
@@ -449,6 +455,9 @@ void radio_core_start(void)
 	radio_sm_t3_brief(&sm);
 	shared_t3 = radio_t3v;
 #endif
+#if CONFIG_DMR_ROAMING
+	shared_roamd = radio_roamd;
+#endif
 	shared_view = sm.view;
 	shared_serial = sm.serial;
 	shared_settings = sm.set;
@@ -603,6 +612,19 @@ uint32_t radio_get_satellite_generation(void)
 }
 #endif
 
+#if CONFIG_DMR_ROAMING
+void radio_with_roam_detail(void (*fn)(const radio_roam_detail_t *d, void *ctx), void *ctx)
+{
+	if (view_lock == NULL) {
+		fn(&shared_roamd, ctx);	// all zero: the radio task hasn't started
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	fn(&shared_roamd, ctx);
+	xSemaphoreGive(view_lock);
+}
+#endif
+
 #if CONFIG_DMR_TRUNK
 void radio_with_t3_view(void (*fn)(const radio_t3_view_t *x, void *ctx), void *ctx)
 {
@@ -748,6 +770,42 @@ static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait)
 
 #if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN
 void radio_req_mode(uint8_t mode) { post(RREQ_MODE, mode, 0); }
+#endif
+#if CONFIG_RADIO_DETOUR
+bool radio_req_detour(uint8_t op, uint32_t backstop_ms)
+{
+	if (requests == NULL) {
+		return false;
+	}
+	radio_req_t req = { .type = RREQ_DETOUR, .arg = op, .arg2 = backstop_ms };
+	if (xQueueSend(requests, &req, pdMS_TO_TICKS(50)) != pdTRUE) {
+		req_dropped++;
+		return false;	// the caller tries again
+	}
+	return true;
+}
+
+bool radio_detour_armed(void)
+{
+	if (view_lock == NULL) {
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	bool armed = shared_view.detour.armed;
+	xSemaphoreGive(view_lock);
+	return armed;
+}
+
+void radio_get_detour(radio_detour_view_t *d)
+{
+	if (view_lock == NULL) {
+		memset(d, 0, sizeof(*d));
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	*d = shared_view.detour;
+	xSemaphoreGive(view_lock);
+}
 #endif
 #if CONFIG_P25
 void radio_req_p25_settings(const radio_p25_settings_t *s)

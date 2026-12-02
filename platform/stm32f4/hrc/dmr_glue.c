@@ -9,6 +9,8 @@
 //   EXTI1 (pin 1, system, priority 5)    copy out a received burst (status, page 2 payload or the 27-byte voice frame
 //                                        over the voice port), send rejected, voice lost; clears the chip's flags
 //   EXTI2 (pin 2, RF TX, priority 5)     key the PA for our burst (the board's RF switch)
+//   With a chip whose voice is read at the ticks (HR_C5000), EXTI0 runs at priority 4 and only reads the voice port,
+//   ahead of a system interrupt in progress; the rest of the tick runs from a pended vector at priority 5 (ts_split)
 //   "dmr" task (priority 5, 512 words)   drains the engine's events and calls the stack's callback; every 10 ms the
 //                                        watchdog (timing stall, PA left on) and a system line left low
 // Priority 5 is no more urgent than the syscall level (4), so the ISRs may notify the task. Task-level calls into the engine
@@ -39,10 +41,16 @@
 #define INT_SYS		GPIO_PIN_1
 #define INT_RFTX	GPIO_PIN_2
 #define MODEM_IRQ_PRIORITY	5	// the chips' three lines, one level; must stay >= configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY
+#define TS_PORT_IRQ_PRIORITY	4	// the voice port read at the tick (ts_split): above the modem level, still under the bus mask
+				// (on a part with 3 priority bits 4 and 5 are one level: the read is still the tick's first
+				// access, but waits for a system interrupt already running; gotchas.md 13.11)
+#define TS_BODY_IRQn		RCC_IRQn	// a vector with no peripheral source here, pended by EXTI0: the tick's rest
+#define TS_BODY_IRQHandler	RCC_IRQHandler
 #define R_INT_FLAGS		0x82	// the chip's system interrupt flags (modem-hrc6000.md 4.2)
 #define SYS_EDGE_US		5	// a system line seen low gets this long for its handler to run before it counts as lost
 
 static hrc6000_dmr_t eng RFOUNDRY_CPU_RAM;	// the slot ISRs' state: CCM, off the DMA bus
+static bool ts_split;	// the timeslot line split: the voice port read at level 4, the rest at the modem level
 static TaskHandle_t task;
 static const stm32_hrc_dmr_board_t *hooks;
 static volatile bool active;
@@ -265,9 +273,16 @@ static void exti_setup(void)
 		.Pin = MODEM_INT_PINS, .Mode = GPIO_MODE_IT_FALLING, .Pull = GPIO_PULLUP, .Speed = GPIO_SPEED_FREQ_LOW,
 	};
 	HAL_GPIO_Init(hooks->int_port, &g);
-	HAL_NVIC_SetPriority(EXTI0_IRQn, MODEM_IRQ_PRIORITY, 0);
+	// A chip whose voice is read at the ticks: the timeslot line one level up, so the port read comes before a system
+	// interrupt already running (hrc6000_dmr_isr_tick_port), still masked by every bus transfer; the rest of the tick at
+	// the modem level (TS_BODY_IRQn)
+	ts_split = hrc6000_dmr_reads_voice(&eng);
+	HAL_NVIC_SetPriority(EXTI0_IRQn, ts_split ? TS_PORT_IRQ_PRIORITY : MODEM_IRQ_PRIORITY, 0);
 	HAL_NVIC_SetPriority(EXTI1_IRQn, MODEM_IRQ_PRIORITY, 0);
 	HAL_NVIC_SetPriority(EXTI2_IRQn, MODEM_IRQ_PRIORITY, 0);
+	if (ts_split) {
+		HAL_NVIC_SetPriority(TS_BODY_IRQn, MODEM_IRQ_PRIORITY, 0);
+	}
 }
 
 static void exti_enable(bool on)
@@ -277,6 +292,11 @@ static void exti_enable(bool on)
 		NVIC_ClearPendingIRQ(EXTI0_IRQn);
 		NVIC_ClearPendingIRQ(EXTI1_IRQn);
 		NVIC_ClearPendingIRQ(EXTI2_IRQn);
+		if (ts_split) {
+			// Before EXTI0: a tick right after its enable pends the body, which a clear here would lose
+			NVIC_ClearPendingIRQ(TS_BODY_IRQn);
+			HAL_NVIC_EnableIRQ(TS_BODY_IRQn);
+		}
 		HAL_NVIC_EnableIRQ(EXTI0_IRQn);
 		HAL_NVIC_EnableIRQ(EXTI1_IRQn);
 		HAL_NVIC_EnableIRQ(EXTI2_IRQn);
@@ -284,12 +304,37 @@ static void exti_enable(bool on)
 		HAL_NVIC_DisableIRQ(EXTI0_IRQn);
 		HAL_NVIC_DisableIRQ(EXTI1_IRQn);
 		HAL_NVIC_DisableIRQ(EXTI2_IRQn);
+		HAL_NVIC_DisableIRQ(TS_BODY_IRQn);
 	}
 }
+
+static void ts_body(void);
 
 void EXTI0_IRQHandler(void)
 {
 	__HAL_GPIO_EXTI_CLEAR_IT(INT_TS);
+	if (!ts_split) {
+		ts_body();
+		return;
+	}
+#if CONFIG_AIR
+	if (!air_on)
+#endif
+	{
+		hrc6000_dmr_isr_tick_port(&eng);
+	}
+	NVIC_SetPendingIRQ(TS_BODY_IRQn);
+}
+
+// Tail-chained after EXTI0 at the modem level, or after the system interrupt the port read preempted. Numbered
+// below EXTI1, so with both pending the tick still comes first, as with one line
+void TS_BODY_IRQHandler(void)
+{
+	ts_body();
+}
+
+static void ts_body(void)
+{
 	// A system line low with no edge pending: its interrupt was lost (the engine services it below). With an edge
 	// pending, the system ISR is simply next (both lines fell together)
 	if (!sys_line_low(NULL)) {
@@ -581,10 +626,17 @@ static void dmr_task(void *arg)
 
 // --- The board's radio code ---
 
+static bool carrier(void *ctx)
+{
+	(void)ctx;
+	return hooks->carrier();
+}
+
 void stm32_hrc_dmr_init(hrc_t *modem, const stm32_hrc_dmr_board_t *b)
 {
 	hooks = b;
 	ops.tx_slot_found = b->tx_prepare != NULL ? tx_slot_found : NULL;
+	ops.carrier = b->carrier != NULL ? carrier : NULL;
 	hrc6000_dmr_init(&eng, modem, &ops);
 	exti_setup();
 	exti_enable(false);
