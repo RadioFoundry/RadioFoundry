@@ -1212,7 +1212,7 @@ static void test_igate(void)
 	CHECK(!aprs_igate_is_to_rf(&d, cmt, strlen(cmt), &me, &env, 53000, info, sizeof(info), &len), "comment");
 }
 
-// The dedup table across the clock's wraps (32-bit ms, 16-bit ticks of 1,024 ms) and at its window's edge
+// The dedup table across the clock's wraps (32-bit ms, 16-bit ticks of 256 ms) and at its window's edge
 static void test_dedup(void)
 {
 	static const uint32_t starts[] = { 0u, 0xFFFFF000u, 65535u * 256u - 3000u, 1000000u };

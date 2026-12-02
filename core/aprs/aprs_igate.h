@@ -23,8 +23,9 @@
 #define APRS_DEDUP_SLOTS	16
 #define APRS_DEDUP_MS		30000u
 
-// A slot keeps 16 bits of the hash and the time in 256 ms ticks (0: empty). Another packet in the window matches
-// a slot's 16 bits about once in 65,536: that one is taken for a duplicate (not gated or digipeated)
+// A slot keeps 16 bits of the hash and the time in 256 ms ticks (0: empty). Another packet in the window matches one
+// slot's 16 bits about once in 65,536, so with all APRS_DEDUP_SLOTS in use about once in 4,096: that one is taken for
+// a duplicate (not gated or digipeated)
 typedef struct {
 	uint16_t hash[APRS_DEDUP_SLOTS];
 	uint16_t tick[APRS_DEDUP_SLOTS];
