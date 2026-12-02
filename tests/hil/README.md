@@ -28,6 +28,31 @@ as the one radio in USB network mode that answers the debug link over UDP (`docs
 `--radio-port` or `$RFOUNDRY_PORT` picks one when there are several. The port can also be a pyserial URL, such as
 `rfc2217://host:7001` for a radio on another machine's RFC 2217 server.
 
+### Fail fast and resume
+
+A run stops at the first rig error, and `--resume` carries on from there once the rig is fixed (`hil_run.py`). Use
+both in every run, not only long ones: a set-up problem costs one test, not dozens.
+
+| Stops the run | Why |
+|---|---|
+| A rig error (`RigError`): the bench board gone, busy past `--bench-wait-max`, refusing a job, or not answering when `--bench-api` named it; a missing `--allow-rf`, lease or `tx_mhz` frequency; a key-up longer than the bench's `max_key_s` | every bench test after it would fail or skip the same way |
+| The radio no longer answers a ping after a debug link error (mid-run; with no radio at all every test skips at once) | nothing after it can run |
+| `--same-failure N` tests in a row (default 3) fail with the same error, numbers aside | one set-up problem nobody named yet |
+
+A bench board that heard nothing (`no_signal`) is the test's failure, not the rig's: the radio may not have sent.
+`--rig-errors continue` reports a rig error as the test's failure and goes on; `--same-failure 0` turns that check off.
+
+Each run keeps its progress in `.pytest_cache`: the tests that ended (passed, failed or skipped) and the radio's
+firmware. `--resume` leaves those out and runs the rest; a test that failed on a rig error, or one of the tests a
+`--same-failure` stop counted, counts as not run. A resume on other firmware (the radio reflashed since) stops at
+once: run without `--resume`. A run without it starts over.
+
+```
+python3 -m pytest tests/hil -v -rs -s --allow-rf --dmr-freq MHZ             # stops: "the rig ... fix it, then --resume"
+python3 -m pytest tests/hil -v -rs -s --allow-rf --dmr-freq MHZ --resume    # the same command, plus --resume
+python3 -m pytest tests/hil -v -rs --lf                                     # pytest's own: only the last failures
+```
+
 ### Default bench pass
 
 Run this on every radio with DMR before a release, after a modem, vocoder, audio or board change, and after bringing
@@ -369,7 +394,7 @@ There are two phrases: `test_transmission` (104 frames, 2.08 s) and `ten_second_
 | `test_net_services.py` | the services in USB network mode: mDNS (`rfoundry-<ID>.local` resolves to the radio, `dns-sd -B` / `-L` or python zeroconf find `_rfoundry-debug._udp` on port 3334 with its TXT record), TFTP (`info.txt`, two reads of `codeplug.bin` identical, the current channel's record matches the view); opt-in: a channel renamed over TFTP, read back, the backup written again and verified, a wrong file refused (`docs/spec/mdns.md`, `docs/spec/tftp.md`) | `--allow-usb-switch`, firmware with `CONFIG_MDNS` / `CONFIG_TFTP`; `--allow-codeplug-write` for the write |
 | `test_control_station.py` | Control station mode (`docs/spec/usb-network.md` 5): the USB network settings stored (radio op 27) and their view keys; the fixed link (DHCP gives 192.168.10.2, ping and the debug link at 192.168.10.1); booting as the adapter (`usb_mode`); passthrough: an ETSI IP text and a TMS from the bench reach the PC's sockets and not the inbox, no TMS ACK, the PC's datagram goes out from the radio's ID, confirmed data still gets the radio's response. The board needs `data --ip-text` in its `bench_tx` job. Manual follow-up with a dispatch application: usb-network.md 5.6 | radio only for the settings test; `--allow-usb-switch` (and `--allow-reboot` for the boot test, `--allow-rf --allow-service-stop` for the passthrough tests); firmware with `CONFIG_DMR_CONTROL_STATION` |
 | `test_snmp.py` | the SNMP agent over the USB network: walks the whole MIB at the radio's link address with `tools/rfoundry_snmp.py`, compares values with the debug link, the SET rules with a temporary write community (restored), a wrong community dropped, the test notification received on UDP 16162; back to serial. Nothing transmitted. Not run yet | `--allow-usb-switch`, firmware with `CONFIG_SNMP` |
-| `test_debuglink_dmrip.py` | the debug link over the air ([debuglink.md](../../docs/spec/debuglink.md) 7): the `dmrip` section and DMRIP STATUS, a key set and back to the UID's; a 3 s detour that changes the power and squelch, back at its deadline with `restored` set, and RETURN before one (radio only, nothing transmitted); over the air through an IP gateway on the DMR channel, at the lowest power: PING, VERSION, a paged view, CHIP_REG refused (status 7), a datagram under another key unanswered, the radio's counters. Not run yet | firmware with `CONFIG_DEBUGLINK_DMRIP`; the air test `--allow-rf --dmrip-relay route\|HOST[:PORT]` and `--dmr-freq` the gateway's channel |
+| `test_debuglink_dmrip.py` | the debug link over the air ([debuglink.md](../../docs/spec/debuglink.md) 7): the `dmrip` section and DMRIP STATUS, a key set and back to the UID's; a 3 s detour that changes the power and squelch, back at its deadline with `restored` set, and RETURN before one (radio only, nothing transmitted); over the air through an IP gateway on the DMR channel, at the lowest power: PING, VERSION, a paged view, the test TX limit refused (status 7), a datagram under another key unanswered, the radio's counters. Not run yet | firmware with `CONFIG_DEBUGLINK_DMRIP`; the air test `--allow-rf --dmrip-relay route\|HOST[:PORT]` and `--dmr-freq` the gateway's channel |
 | `test_dmr_rx.py` | bench sends 2 group calls (10 superframes, 8 headers, 3 terminators each); counter deltas; the same with BS sync (direct mode, no CACH) | `--allow-rf --allow-service-stop` |
 | `test_dmr_voice.py` | bench sends a speech recording; every frame reaches the speaker path. `test_vocoder_encode_options` (radio only): the encode options in force follow Mic noise reduction and Mic AGC (`voice.enc_options`, `settings.audio_flags`), and the codec word (`voice.enc_flags`) is 0x800 plus option bits, never 0x100 / 0x4000; it is the word the codec was last given, so one that still belongs to the previous options (no transmission since a change) is only printed | the same; radio only for the options test |
 | `test_dmr_audio_smoke.py` | DMR audio both ways (marker `audio_smoke`, part of the default bench pass). RX: the bench sends the speech recording to the call the radio's channel listens to (its talk target, or a private call to its ID, on the channel's color code); the decoded audio peaks high and the frames aren't one frame repeated; near -100 dBm at the radio, the call from a transmitter 15 % under and over deviation and 2.5 kHz below and above the channel decodes (the receive level window, `docs/spec/dmr-voice.md` 7.1). TX: the radio keys 3 s with the voice layer's test signal in place of the mic (RADIO op 33); the bench modem records the call, the frames on air must be distinct and not silence, and the recording played back to the radio must decode to audio. Prints the mic level of the over (`voice.tx_mic_peak`) | `--allow-rf`; skips only without the radio, the bench, DMR or `--allow-rf`, and the deviation and wide offset checks on a bench board without `dev_scale` or `power_dbm` |
