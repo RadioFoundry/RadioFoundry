@@ -4165,6 +4165,26 @@ msgid "Data services"
 msgstr "数据服务"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_TIME_ZONE"
+msgid "Time zone"
+msgstr "时区"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_YEAR"
+msgid "Year"
+msgstr "YYYY"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_DATE"
+msgid "Date"
+msgstr "日期"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_TIME"
+msgid "Time"
+msgstr "时间"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_AUTO_POWER_OFF"
 msgid "Auto power off"
 msgstr "自动关机"
@@ -4290,6 +4310,11 @@ msgid "Signaling Tones"
 msgstr "信令音"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_ROW_CLOCK"
+msgid "Date & time"
+msgstr "日期和时间"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_ROW_ADVANCED"
 msgid "Advanced"
 msgstr "高级"
@@ -4363,6 +4388,11 @@ msgstr " 步"
 msgctxt "SIG_UNIT_STEPS"
 msgid " steps"
 msgstr " 步"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_CLOCK"
+msgid "No clock: a fix or this page sets one"
+msgstr "无时钟：由定位或本页设置"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"

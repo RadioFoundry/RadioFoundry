@@ -26,6 +26,9 @@
 #include "dmr/dmr_emergency.h"	// the emergency tone (Settings > Sound); stubs without CONFIG_DMR_EMERGENCY
 #include "hal_time.h"
 #include "config.h"
+#if CONFIG_RTC
+#include "app/civil_time.h"
+#endif
 #if CONFIG_HOSTLINK
 #include "hostlink/hostlink.h"
 #endif
@@ -240,6 +243,69 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 
 // A setting kept in settings_t. Each case reads just its field (SETTINGS_FIELD): a whole settings_t on this frame once
 // made it one of the deepest on the radio, UI and host tasks' paths (docs/dev/stack-check.md)
+#if CONFIG_RTC
+// The clock's page (docs/spec/position.md 8): the stored zone in quarter hours, and the local date and time the page
+// shows, read from the clock itself. The clock keeps UTC; the zone is only how the page shows and sets it
+static int32_t clock_tz_q(void)
+{
+	int8_t q = SETTINGS_FIELD(tz_q);
+
+	return (q >= -48 && q <= 56) ? q : 0;
+}
+
+static bool clock_local(uint16_t *y, uint8_t *mo, uint8_t *d, uint8_t *h, uint8_t *mi, uint8_t *s)
+{
+	uint32_t utc = hal_time_utc();
+	int32_t local = (int32_t)utc + clock_tz_q() * 900;
+
+	if (utc == 0 || local <= 0) {
+		return false;		// no clock, or nothing before 1970 to show
+	}
+	unix_to_civil((uint32_t)local, y, mo, d, h, mi, s);
+	return true;
+}
+
+// The page's date or time written to the clock: the rest of the calendar comes from what the clock holds now
+// (2000-01-01 00:00:00 when it has nothing), the seconds go to 0, and the result goes back as UTC through the stored zone
+static bool clock_set(uint8_t id, int32_t v)
+{
+	uint16_t y = 2000;
+	uint8_t mo = 1, d = 1, h = 0, mi = 0, s = 0;
+	uint32_t local;
+	int32_t utc;
+
+	(void)clock_local(&y, &mo, &d, &h, &mi, &s);
+	switch (id) {
+	case UI_SET_CLOCK_YEAR:
+		if (v < 2000 || v > 2099) {
+			return false;
+		}
+		y = (uint16_t)v;
+		break;
+	case UI_SET_CLOCK_MD:
+		if (v < 101 || v > 1231) {
+			return false;
+		}
+		mo = (uint8_t)(v / 100);
+		d = (uint8_t)(v % 100);
+		break;
+	default:	// UI_SET_CLOCK_HM
+		if (v < 0 || v > 2359) {
+			return false;
+		}
+		h = (uint8_t)(v / 100);
+		mi = (uint8_t)(v % 100);
+		s = 0;
+		break;
+	}
+	if (!civil_to_unix(y, mo, d, h, mi, s, &local)) {
+		return false;		// February 30th, a 25th hour
+	}
+	utc = (int32_t)local - clock_tz_q() * 900;
+	return utc > 0 && hal_time_set((uint32_t)utc);
+}
+#endif
+
 static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 {
 	switch (id) {
@@ -411,6 +477,25 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		       id == UI_SET_POS_FIXED_LON ? pc.fix_lon : pc.dmr_gps;
 	}
 #endif
+#if CONFIG_RTC
+	case UI_SET_TZ:
+		return clock_tz_q();
+	case UI_SET_CLOCK_YEAR: {
+		uint16_t y;
+
+		return clock_local(&y, NULL, NULL, NULL, NULL, NULL) ? y : 0;
+	}
+	case UI_SET_CLOCK_MD: {
+		uint8_t mo, d;
+
+		return clock_local(NULL, &mo, &d, NULL, NULL, NULL) ? mo * 100 + d : 0;
+	}
+	case UI_SET_CLOCK_HM: {
+		uint8_t h, mi;
+
+		return clock_local(NULL, NULL, NULL, &h, &mi, NULL) ? h * 100 + mi : 0;
+	}
+#endif
 	default:
 		return ui_svc_ram_get(id);
 	}
@@ -433,6 +518,20 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #if CONFIG_KEY_ASSIGN
 	if (id >= UI_SET_KEY_FIRST && id <= UI_SET_KEY_LAST) {
 		return key_set(id, value);
+	}
+#endif
+#if CONFIG_RTC
+	if (id == UI_SET_TZ) {
+		if (value < -48 || value > 56) {
+			return false;
+		}
+		st = settings_begin();
+		st->tz_q = (int8_t)value;
+		settings_end(hal_millis());
+		return true;
+	}
+	if (id == UI_SET_CLOCK_YEAR || id == UI_SET_CLOCK_MD || id == UI_SET_CLOCK_HM) {
+		return clock_set(id, value);
 	}
 #endif
 	switch (id) {

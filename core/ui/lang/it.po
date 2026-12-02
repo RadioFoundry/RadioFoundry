@@ -4163,6 +4163,26 @@ msgid "Data services"
 msgstr "Servizi dati"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_TIME_ZONE"
+msgid "Time zone"
+msgstr "Fuso orario"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_YEAR"
+msgid "Year"
+msgstr "Anno"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_DATE"
+msgid "Date"
+msgstr "Data"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_TIME"
+msgid "Time"
+msgstr "Ora"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_AUTO_POWER_OFF"
 msgid "Auto power off"
 msgstr "Spegnim. auto"
@@ -4288,6 +4308,11 @@ msgid "Signaling Tones"
 msgstr "Toni di Segnalazione"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_ROW_CLOCK"
+msgid "Date & time"
+msgstr "Data e ora"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_ROW_ADVANCED"
 msgid "Advanced"
 msgstr "Avanzate"
@@ -4361,6 +4386,11 @@ msgstr " passo"
 msgctxt "SIG_UNIT_STEPS"
 msgid " steps"
 msgstr " passi"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_CLOCK"
+msgid "No clock: a fix or this page sets one"
+msgstr "Senza orologio: lo imposta una posizione o questa pagina"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"

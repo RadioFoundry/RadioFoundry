@@ -462,6 +462,10 @@ typedef enum {
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
+	// The clock's page (hal_time.h, docs/spec/position.md 8): the stored time zone in quarter hours (0 = UTC) and the
+	// local date and time it shows, which are read from and written to the clock itself: the year, the month and day as
+	// MMDD, and the hour and minute as HHMM (the seconds go to 0 when the page sets a time)
+	UI_SET_TZ, UI_SET_CLOCK_YEAR, UI_SET_CLOCK_MD, UI_SET_CLOCK_HM,
 	UI_SET_COUNT
 } ui_setting_t;
 

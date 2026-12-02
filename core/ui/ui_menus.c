@@ -6966,6 +6966,17 @@ static const set_item_t s_connections[] = {
 		SA_DATA_SERVICES),
 #endif
 };
+#if CONFIG_RTC
+// Date & time (docs/spec/position.md 8): the stored zone in quarter hours (0 = UTC), and the local date and time the
+// clock keeps, as the year, the month and day (MMDD) and the hour and minute (HHMM). Typed digits set one row whole
+// (the framework's number editor) and the clock takes it at once, the seconds going to 0 with a time
+static const set_item_t s_clock[] = {
+	NUMBER(TRN(SET_LABEL_TIME_ZONE, "Time zone"), "utc offset clock zone", UI_SET_TZ, -48, 56, 1, NULL),
+	NUMBER(TRN(SET_LABEL_YEAR, "Year"), "clock calendar date year", UI_SET_CLOCK_YEAR, 2000, 2099, 1, NULL),
+	NUMBER(TRN(SET_LABEL_DATE, "Date"), "clock calendar month day", UI_SET_CLOCK_MD, 101, 1231, 1, NULL),
+	NUMBER(TRN(SET_LABEL_TIME, "Time"), "clock hour minute", UI_SET_CLOCK_HM, 0, 2359, 1, NULL),
+};
+#endif
 static const set_item_t s_power[] = {
 	TOGGLE(TRN(LABEL_BATTERY_SAVER, "Battery saver"), NULL, UI_SET_BATTERY_SAVER),
 	LIST(TRN(SET_LABEL_AUTO_POWER_OFF, "Auto power off"), NULL, UI_SET_AUTO_OFF_MIN, v_autooff, n_autooff),
@@ -7067,6 +7078,9 @@ static const set_group_t groups[] = {
 #if CONFIG_SIG_TONES
 	GROUP_T(TRN(SET_ROW_SIGNALING_TONES, "Signaling tones"), TRN(SET_TITLE_SIGNALING_TONES, "Signaling Tones"),
 		s_sigtones),
+#endif
+#if CONFIG_RTC
+	GROUP(TRN(SET_ROW_CLOCK, "Date & time"), s_clock),	// before Advanced, which stays the last group
 #endif
 	GROUP(TRN(SET_ROW_ADVANCED, "Advanced"), s_advanced),
 };
@@ -7465,6 +7479,45 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 		sb_i32(&b, v);
 		break;
 	case ST_NUMBER:
+#if CONFIG_RTC
+		if (s->id == UI_SET_TZ) {	// UTC+HH:MM, whole quarter hours
+			int32_t q = v;
+
+			if (q < 0) {
+				sb_str(&b, "UTC-");
+				q = -q;
+			} else {
+				sb_str(&b, "UTC+");
+			}
+			sb_u32(&b, (uint32_t)(q / 4), 2);
+			sb_chr(&b, ':');
+			sb_u32(&b, (uint32_t)((q % 4) * 15), 2);
+			break;
+		}
+		if (s->id == UI_SET_CLOCK_YEAR || s->id == UI_SET_CLOCK_MD || s->id == UI_SET_CLOCK_HM) {
+			// While a field is typed, the digits as typed; without a clock there is nothing to show
+			if (set_editing) {
+				sb_i32(&b, v);
+				break;
+			}
+			if (!hal_time_valid()) {
+				sb_str(&b, "-");
+				break;
+			}
+			if (s->id == UI_SET_CLOCK_YEAR) {
+				sb_u32(&b, (uint32_t)v, 4);
+			} else if (s->id == UI_SET_CLOCK_MD) {
+				sb_u32(&b, (uint32_t)(v / 100), 2);
+				sb_chr(&b, '-');
+				sb_u32(&b, (uint32_t)(v % 100), 2);
+			} else {
+				sb_u32(&b, (uint32_t)(v / 100), 2);
+				sb_chr(&b, ':');
+				sb_u32(&b, (uint32_t)(v % 100), 2);
+			}
+			break;
+		}
+#endif
 		if (s->id == UI_SET_MASTER_POWER) {	// the level's name on the current channel's band
 			sb_str(&b, ui_power_name((uint8_t)v, ui_view()->ch.tx_hz));
 			break;
@@ -7506,6 +7559,14 @@ static const char *set_why_not(const set_item_t *s)
 		return s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE && !(CONFIG_BEEP && CONFIG_SIG_TONES) ?
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build") : NULL;
 	switch (s->id) {
+#if CONFIG_RTC
+	case UI_SET_CLOCK_YEAR:
+	case UI_SET_CLOCK_MD:
+	case UI_SET_CLOCK_HM:
+		return hal_time_valid() ? NULL : TR(SET_WHY_NO_CLOCK, "No clock: a fix or this page sets one");
+	case UI_SET_TZ:
+		return NULL;
+#endif
 	case UI_SET_VOICE_PROMPTS:
 		return TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build");
 	case UI_SET_TALK_PERMIT:

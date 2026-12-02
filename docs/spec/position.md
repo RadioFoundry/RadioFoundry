@@ -162,12 +162,11 @@ ambiguity, and its NMEA operation (host half), are answered by the position serv
 
 The radio keeps UTC in an RTC of its own (`hal_time.h`, `hal_time_valid` / `hal_time_utc` / `hal_time_set`), so a time
 outlives the power switch where the board's backup domain does. It sits behind `CONFIG_RTC` (default on,
-[build-config.md](../build-config.md)); off, `hal_time_*` answers false and nothing keeps a time. Nothing sets it but a
-fix yet; the radio's own page for it is a later step.
+[build-config.md](../build-config.md)); off, `hal_time_*` answers false and nothing keeps a time.
 
 | Piece | Rule |
 |---|---|
-| Who sets it | A GPS or host NMEA fix that carries both the date (RMC) and UTC |
+| Who sets it | A GPS or host NMEA fix that carries both the date (RMC) and UTC, and Settings > Date & time ([ui.md](ui.md), the settings page): the page writes local time through its stored zone, the fix writes UTC |
 | When a fix sets it | Only when the clock was never set, or is more than `CLOCK_SYNC_S` (5 s) away: an LSE RTC drifts a few seconds a day, so it is corrected now and then rather than on every sentence. Outside the position lock, as it writes the RTC, and it writes no flash |
 | Invalid | This radio has no clock (the platform's answer is `false`: the HR_C7000 build today), the LSE crystal is missing or never started, or the backup domain lost its content (a board that does not keep it supplied, a battery taken out). The time is unknown then, not 1970: `hal_time_utc` is 0 and the debug link's `time.valid` is 0 |
 | Range | 2000-2099, the RTC's year field: a fix with a 20th century date is a broken receiver and sets nothing |

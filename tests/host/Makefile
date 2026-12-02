@@ -522,6 +522,12 @@ TESTS   += boardBandTest
 boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
+# The calendar behind the radio's clock (core/app/civil_time.c, hal_time.h): a date and time into Unix seconds and back,
+# the leap years it really has and the dates it refuses (docs/spec/position.md 8)
+TESTS   += clockTest
+clockTest: clockTest.c $(CORE)/app/civil_time.c $(CORE)/app/civil_time.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ clockTest.c $(CORE)/app/civil_time.c
+
 # The STM32 RTC's calendar registers (platform/stm32f4/rtc_cal.h): the packing, the ends of the range it holds and
 # the weekdays whose bit used to land on the day's (docs/spec/position.md 8)
 TESTS   += rtcCalTest
@@ -530,7 +536,7 @@ rtcCalTest: rtcCalTest.c $(ROOT)/platform/stm32f4/rtc_cal.h
 
 run: run-core
 run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
-          rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest rtcCalTest batteryTest
+          rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest clockTest rtcCalTest batteryTest
 	./aprsRadioTest
 	./radioCoreTest
 	./radioCoreTestNoVfoDmr
@@ -557,6 +563,7 @@ run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25
 	./powerSwitchTest
 	./powerKeyTest
 	./boardBandTest
+	./clockTest
 	./rtcCalTest
 	./batteryTest
 .PHONY: run-core
@@ -752,6 +759,7 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
 # docs/ux/screens/sheets/). Built without the __attribute__ override above so the weak service stubs
 # (ui_svc_stub.c) give way to the simulator's.
 UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
+           sim/hal_time_stub.c \
            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c sim/ui_sim.c sim/ui_png.c
