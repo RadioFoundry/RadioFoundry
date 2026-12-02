@@ -68,12 +68,13 @@ static uint8_t enq_lc[LC_LEN];
 static uint8_t enq_index;		// last voice burst index queued
 static uint8_t cur_lc[LC_LEN];		// the call on air
 // Not in CCM RAM with the other big buffers: the data service's bursts (one transmission's worth) took the room there.
-// Hotspot MS mode borrows this buffer for its host queue while the standard data path is idle: hotspot_poll() skips
-// the list below while an alt mode is active, and the MS queue is idle otherwise, so one buffer serves both.
+// Hotspot MS mode borrows this buffer for its host queue while the standard data path is idle (40 MS items fit):
+// hotspot_poll() skips the list below while an alt mode is active, and the MS queue is idle otherwise, so one buffer
+// serves both.
 #if CONFIG_HOTSPOT_MS
 static union {
 	dmrBurst_t data[DMR_DATA_MAX_BURSTS];
-	hotspotMsItem_t ms[DMR_DATA_MAX_BURSTS];
+	hotspotMsItem_t ms[HOTSPOT_MS_SW_DEPTH];
 } store;
 #else
 static struct {

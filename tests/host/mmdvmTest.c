@@ -1600,7 +1600,7 @@ static void test_ms_data_long(void)
 	poll_for(5);
 }
 
-// The software host queue is one pool for both slots: the two spaces fall together and a full pool is NAK 5
+// The software host queue is one 40-frame pool for both slots: the two spaces fall together and a full pool is NAK 5
 static void test_ms_shared_space(void)
 {
 	uint8_t f[33];
@@ -1624,7 +1624,7 @@ static void test_ms_shared_space(void)
 		CHECK(nak == 0);
 		accepted++;
 	}
-	CHECK(accepted >= 60 && accepted < 64);
+	CHECK(accepted >= 38 && accepted < 40);
 	CHECK(hotspot_space_slot(1) == 0 && hotspot_space_slot(2) == 0);
 
 	for (int i = 0; i < 70; i++) {

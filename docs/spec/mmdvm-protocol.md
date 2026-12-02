@@ -485,8 +485,9 @@ The mode is opt-in (`CONFIG_HOTSPOT_MS=y`); a build without it NAKs the request 
   times, and sends no host frame until sync is heard. Frames sent meanwhile are ACKed and held. An MS outbound path
   must also wait for BS sync before keying.
 - The modem keys itself. Boards with an MS outbound path use its per-slot queues. Otherwise the software path keeps
-  both slots' order in one host queue (one data list may fill it); each burst uses the standard one-slot TX path (one
-  key-up per burst), and the other slot's frames follow in order. A full queue is NAK 5.
+  both slots' order in one 40-frame host queue; a longer data list is paced by the space report, and each burst uses
+  the standard one-slot TX path (one key-up per burst), the other slot's frames following in order. A full queue is
+  NAK 5.
 - DMR_START and DMR_ABORT do not apply; ACK or ignore them. DMR_SHORTLC is accepted and ignored.
 - Split duplex roles take priority: when one is active hotspot MS mode is off until it ends. SFR never runs in
   hotspot MS mode.

@@ -23,8 +23,11 @@
 #define MS_DATA_HOLD_MS	180U	// collect a host data list (header and blocks) before keying
 #define MS_DATA_GAP_MS	180U	// no more data frames for this long: end the data transmission
 #define MS_SPACE_MARGIN	2
-#define MS_SW_DEPTH	DMR_DATA_MAX_BURSTS	// one host data list can fill it
+#define MS_SW_DEPTH	HOTSPOT_MS_SW_DEPTH
 _Static_assert(MS_SW_DEPTH < 128, "the 8-bit sequence wraps only beyond the queue");
+// The pool must not make the union in hotspot.c larger than the standard data buffer it shares
+_Static_assert(MS_SW_DEPTH * sizeof(hotspotMsItem_t) <= DMR_DATA_MAX_BURSTS * sizeof(dmrBurst_t),
+	       "the MS pool must fit the hotspot data buffer it shares, or it adds RAM");
 
 typedef struct {
 	dmr_emb_rx_t emb_rx;

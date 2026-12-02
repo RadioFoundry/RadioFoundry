@@ -16,9 +16,13 @@
 #include "hal_dmr_modem.h"
 
 #define HOTSPOT_MS_LC_BYTES	9
+// Host frames the software outbound path may hold: enough that the 43-byte items still fit the 64-burst hotspot data
+// buffer they share (40 x 43 = 1,720 <= 64 x 27 = 1,728), so the union adds no RAM. The host sees the real space in
+// GET_STATUS and paces a longer data list; one key-up can still carry it.
+#define HOTSPOT_MS_SW_DEPTH	40
 
 // One host frame waiting for its slot, in the pool hotspot.c lends the MS outbound path (hotspot_ms_storage). The
-// 8-bit seq orders the two slots' queues; the pool is 64 deep, far below the 128 where the wrap would matter.
+// 8-bit seq orders the two slots' queues; the pool is far below the 128 where the wrap would matter.
 typedef struct {
 	dmr_tx_burst_t b;
 	uint8_t lc[HOTSPOT_MS_LC_BYTES];
