@@ -297,6 +297,7 @@ typedef struct {
 	uint8_t dual_sel;
 	uint32_t scan_lo_hz, scan_hi_hz;	// SCAN_VFO: its range
 	radio_dual_ref_t dual[2];	// SCAN_DUAL: its pair
+	bool dual_full;			// ... started as the full watch (dual_start's full: M17 scopes it to a pane)
 #endif
 #if CONFIG_P25
 	radio_p25_settings_t p25;

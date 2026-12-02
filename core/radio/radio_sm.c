@@ -8906,6 +8906,9 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 		h->dual[0] = sm->dual[0];
 		h->dual[1] = sm->dual[1];
 		h->dual_sel = sm->dual_sel;
+#if CONFIG_M17 && CONFIG_DUAL_WATCH
+		h->dual_full = sm->m17_dual_scoped;
+#endif
 	}
 #endif
 #if CONFIG_P25
@@ -9014,7 +9017,7 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 #if CONFIG_SCAN
 	// The scan or dual watch the detour stopped, started again from home once the check above saw home
 	if (h->scan_kind == SCAN_DUAL) {
-		dual_start(sm, h->dual, h->dual_sel, now_ms);
+		dual_start(sm, h->dual, h->dual_sel, h->dual_full, now_ms);
 	} else if (h->scan_kind != SCAN_OFF) {
 		scan_start(sm, h->scan_kind, h->scan_lo_hz, h->scan_hi_hz, now_ms);
 	}
