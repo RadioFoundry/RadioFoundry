@@ -643,10 +643,13 @@ writes 0x3C, 0x3D, 0x40, 0x1A, 0x2A:
 FD6818 and 0x7813 LOs end their init with 0x40 = 0, 0x51 = 0x1050, 0x73 = 0x4E52, 0x28 = 0x003F, GPIO3 and GPIO4 low.
 The AT1141's GPIO3 is the same RX band flag. The 2022 builds use 0xC1FE for an LO's output and 0xC3FE for a tone.
 
-**Sub-audio detect.** The FD6818 has no found bits in 0x0C. The vendor firmware routes the code stream to GPIO0 (output
-select 5), which reaches PTB27, and decodes it in software. RadioFoundry selects the chip's own compare result instead
-(output select 4) and reads PTB27 as the tone-heard flag (`PIN_RF_CSS`): high = the tone or code set for receive is
-heard (untested).
+**Sub-audio detect.** The FD6818 has no found bits in 0x0C. GPIO0 reaches PTB27 and GPIO6 PTB26. RadioFoundry sets
+GPIO0 to the chip's compare result (output select 4, `PIN_RF_CSS`: high = the tone or code set for receive is heard)
+and GPIO6 to the chip's squelch (output select 2, `PIN_RF_SQ`: high = open). The compare holds a match after the
+carrier and through the next one, whatever its tone, until the sub-audio set is written again. A match therefore
+counts only with PTB26 high, and the driver writes the set again when it finds PTB26 low with PTB27 high
+(`fd6818sh_rx_tone_gate`, [gotchas](gotchas.md) 3.20). Without that, one match left the tone squelch open on every
+later carrier and on noise. Untested on an FD6818 DB25-D.
 
 **PA gain.** 0x09B (6.3) holds the FD6818's PA gain per point. The value for a frequency is the entry of the last
 calibration point at or below it (point 1's below the first), not interpolated, capped at 15. The BK4819 batch doesn't

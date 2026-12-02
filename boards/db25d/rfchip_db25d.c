@@ -129,6 +129,7 @@ bool db25d_rf_init(void)
 		fd_main.rx_inverted = true;
 		fd6818sh_init_main(&fd_main);
 		hrc_pin_in(PIN_RF_CSS);
+		hrc_pin_in(PIN_RF_SQ);
 		sh_main = (superhet_main_t){ &fd6818sh_superhet_main, &fd_main };
 	}
 	switch (lo_chip) {
@@ -231,11 +232,13 @@ void db25d_main_to_if(void) { sh_main.ops->to_if(sh_main.chip, IF_HZ); }
 void db25d_main_bandwidth(radio_bw_t bw) { sh_main.ops->bandwidth(sh_main.chip, bw == RADIO_BW_25K); }
 void db25d_main_rx_tone(uint8_t type, uint16_t value) { sh_main.ops->rx_tone(sh_main.chip, sh_tone(type), value); }
 
-bool db25d_main_tone_heard(uint16_t r0c, uint8_t type)
+bool db25d_main_tone_heard(uint16_t r0c, uint8_t type, bool may_clear)
 {
 	if (main_chip == CHIP_FD6818) {
-		// The FD6818 has no status bit for it: its GPIO0 carries the compare result to PTB27
-		return type == TONE_NONE || hrc_pin_read(PIN_RF_CSS);
+		// No status bit read here: the chip's compare (GPIO0) and squelch (GPIO6) lines, and the driver clears a held
+		// match (4.8)
+		bool gate = fd6818sh_rx_tone_gate(&fd_main, hrc_pin_read(PIN_RF_SQ), hrc_pin_read(PIN_RF_CSS), may_clear);
+		return type == TONE_NONE || gate;
 	}
 	return bk4819_heard(&bk_main, r0c, bk_tone(type));
 }
