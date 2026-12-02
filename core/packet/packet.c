@@ -36,8 +36,12 @@
 
 #define TAIL_FLAGS	3
 #define MIN_FLAGS	8
+// The duty cycle, the stale frame drop and the extra tail are the TNC's only (packet.md 5): APRS sets none of them, so
+// a build without the TNC leaves them out
+#if CONFIG_PACKET_TNC
 #define DUTY_SLOTS	16		// transmissions remembered for a duty cycle
 #define DUTY_RECHECK_MS	1000u		// a job a duty cycle held is looked at again this much later
+#endif
 
 typedef struct {
 	uint16_t len;
@@ -50,12 +54,14 @@ typedef struct {
 typedef struct {
 	packet_src_cfg_t cfg;
 	uint32_t next_ms;	// nothing of the source before (after a failed transmission)
+#if CONFIG_PACKET_TNC
 	// The duty cycle: each transmission's start and keyed ms, and the time before which nothing more fits
 	uint32_t duty_at[DUTY_SLOTS];
 	uint16_t duty_ms[DUTY_SLOTS];
 	uint8_t duty_next;
 	bool duty_waiting;
 	uint32_t duty_wait_ms;
+#endif
 	// Receive
 	uint32_t listen_hz;
 	packet_rx_fn sink;
@@ -222,6 +228,7 @@ static void queue_drop(uint8_t count)
 	pk.qn = (uint8_t)(pk.qn - count);
 }
 
+#if CONFIG_PACKET_TNC
 // A source's frames not on the air its stale_ms after they came are dropped (counted busy): the TNC's host retries
 // them on its own timer (lock held)
 static bool fresh(const qframe_t *q, const void *ctx)
@@ -254,6 +261,7 @@ static void duty_note(source_t *s, uint32_t now_ms, uint16_t ms)
 	s->duty_ms[s->duty_next] = ms;
 	s->duty_next = (uint8_t)((s->duty_next + 1u) % DUTY_SLOTS);
 }
+#endif
 
 // --- The host's KISS output (lock held) ---
 
@@ -353,8 +361,12 @@ static bool head_ready(uint32_t now_ms)
 		return false;
 	}
 	const source_t *s = &pk.src[pk.q[0].src];
-	return s->cfg.block == PACKET_OK && (int32_t)(now_ms - s->next_ms) >= 0 &&
-	       !(s->duty_waiting && (int32_t)(now_ms - s->duty_wait_ms) < 0);
+#if CONFIG_PACKET_TNC
+	if (s->duty_waiting && (int32_t)(now_ms - s->duty_wait_ms) < 0) {
+		return false;
+	}
+#endif
+	return s->cfg.block == PACKET_OK && (int32_t)(now_ms - s->next_ms) >= 0;
 }
 
 bool packet_tx_pending(uint32_t now_ms)
@@ -375,7 +387,11 @@ bool packet_tx_take(packet_job_t *job, uint32_t now_ms)
 	uint8_t si = pk.q[0].src;
 	source_t *s = &pk.src[si];
 	const packet_src_cfg_t *c = &s->cfg;
+#if CONFIG_PACKET_TNC
 	uint16_t tail = (uint16_t)(TAIL_FLAGS + (c->txtail != 0 ? hdlc_flags_for_ms((uint16_t)(c->txtail * 10u), AFSK_BAUD, 0) : 0u));
+#else
+	uint16_t tail = TAIL_FLAGS;
+#endif
 	uint16_t flags = hdlc_flags_for_ms((uint16_t)(c->txdelay * 10u), AFSK_BAUD, MIN_FLAGS);
 	hdlc_enc_t e;
 	uint8_t n = 0;
@@ -408,6 +424,7 @@ bool packet_tx_take(packet_job_t *job, uint32_t now_ms)
 	}
 	hdlc_enc_flags(&e, (uint16_t)(tail - 1u));	// room checked above
 	uint16_t ms = (uint16_t)((e.nbits * 1000u + AFSK_BAUD - 1u) / AFSK_BAUD);
+#if CONFIG_PACKET_TNC
 	if (c->duty_ms != 0) {
 		// The duty cycle: a transmission that would pass it waits, checked again a second later
 		if (duty_used(s, now_ms) + ms > c->duty_ms) {
@@ -422,6 +439,7 @@ bool packet_tx_take(packet_job_t *job, uint32_t now_ms)
 		}
 		s->duty_waiting = false;
 	}
+#endif
 	job->hz = c->hz;
 	job->narrow = c->narrow;
 	job->level = c->level;
@@ -449,10 +467,12 @@ void packet_tx_done(packet_tx_result_t r, uint32_t now_ms)
 		return;
 	}
 	source_t *s = &pk.src[pk.job_src];
+#if CONFIG_PACKET_TNC
 	// Keyed time counts toward a duty cycle, also when the transmission was cut short
 	if (s->cfg.duty_ms != 0 && (r == PACKET_TX_SENT || r == PACKET_TX_ABORTED || r == PACKET_TX_TIMEOUT)) {
 		duty_note(s, now_ms, pk.job_ms);
 	}
+#endif
 	if (r == PACKET_TX_SENT) {
 		pk.v.rf_sent++;
 	} else if (r == PACKET_TX_BUSY) {
@@ -699,10 +719,10 @@ static void rx_service(const packet_radio_t *r, uint32_t now_ms)
 
 void packet_poll(const packet_radio_t *r, uint32_t now_ms)
 {
+#if CONFIG_PACKET_TNC
 	LOCK();
 	queue_keep(pk.taken, fresh, &now_ms);
 	UNLOCK();
-#if CONFIG_PACKET_TNC
 	packet_tnc_poll(r, now_ms);
 #endif
 #if CONFIG_PACKET_RX

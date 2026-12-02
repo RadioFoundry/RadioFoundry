@@ -22,9 +22,10 @@ TXTAIL, FULLDUPLEX and the p-persistent CSMA algorithm; Bell 202.
 |---|---|---|
 | `CONFIG_PACKET` | derived: on with `APRS_AFSK` or `PACKET_TNC` | the codecs, the queue, the job, the host output |
 | `CONFIG_PACKET_RX` | derived: on with `APRS_RX` | the receive path (section 6) |
-| `CONFIG_PACKET_TNC` | the user (default `= APRS_AFSK`, needs `APRS_AFSK`) | the KISS TNC (section 5) and the larger buffers (section 3) |
+| `CONFIG_PACKET_TNC` | the user (default `= APRS_AFSK`, needs `APRS_AFSK`) | the KISS TNC (section 5), the larger buffers (section 3) and the layer's parts only the TNC uses: the duty cycle, the stale frame drop and TXTAIL (section 3), on-channel CSMA (section 4) |
 
-A derived switch set by hand stops the build. `CONFIG_PACKET_TNC=n` builds clean and leaves APRS as it was. The TNC
+A derived switch set by hand stops the build. `CONFIG_PACKET_TNC=n` builds clean and leaves APRS as it was: APRS sets
+none of the TNC-only fields, so without the TNC they stay zero and their code is left out. The TNC
 needs `APRS_AFSK`: its setting is on the APRS page and the callsign comes from APRS's identity (section 5).
 
 ## 2. Sources

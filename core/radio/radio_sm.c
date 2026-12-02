@@ -638,12 +638,19 @@ static void reset_tone(radio_sm_t *sm)
 enum { PK_OFF = 0, PK_LISTEN, PK_KEYUP, PK_SEND };
 
 #if CONFIG_PACKET
+// The job transmits on the user's channel as it is tuned (only the TNC's do, packet.md 4): constant false without the
+// TNC, so a build without it leaves the on-channel paths out
+static inline bool pk_job_on_channel(const radio_sm_t *sm)
+{
+	return CONFIG_PACKET_TNC && sm->pk_job.on_channel;
+}
+
 // The radio is on the user's channel with its receive running as always: no packet job, or an on-channel one (the
 // TNC's, docs/spec/packet.md 4) waiting for a clear slot there, which needs the squelch, the speaker and the
 // demodulator as they are
 static bool pk_on_channel(const radio_sm_t *sm)
 {
-	return sm->pk_phase == PK_OFF || (sm->pk_job.on_channel && sm->pk_phase == PK_LISTEN);
+	return sm->pk_phase == PK_OFF || (pk_job_on_channel(sm) && sm->pk_phase == PK_LISTEN);
 }
 #endif
 
@@ -6008,7 +6015,7 @@ static void pk_end(radio_sm_t *sm, packet_tx_result_t r, uint32_t now_ms)
 		sm->tx_end_ms = now_ms;
 	}
 	// An on-channel job that never keyed is still on the user's channel with its receive running: nothing to put back
-	bool stayed = sm->pk_job.on_channel && phase == PK_LISTEN;
+	bool stayed = pk_job_on_channel(sm) && phase == PK_LISTEN;
 	sm->pk_phase = PK_OFF;
 	sm->view.aprs_tx = false;
 	packet_tx_done(r, now_ms);
@@ -6042,7 +6049,7 @@ static void pk_start(radio_sm_t *sm, uint32_t now_ms)
 	if (!packet_tx_take(&sm->pk_job, now_ms)) {
 		return;
 	}
-	if (sm->pk_job.on_channel) {
+	if (pk_job_on_channel(sm)) {
 		// The job is on the user's FM channel, so nothing is retuned; it waits there for a clear slot with the
 		// channel's receive running (pk_on_channel)
 		sm->pk_phase = PK_LISTEN;
@@ -6083,7 +6090,7 @@ static void pk_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms
 			pk_end(sm, PACKET_TX_BUSY, now_ms);
 			return;
 		}
-		if (sm->pk_job.on_channel) {
+		if (pk_job_on_channel(sm)) {
 			// p-persistent CSMA (KISS, Chepponis and Karn 1987): each slot, a clear channel is taken with
 			// p = (persist + 1) / 256. Busy: the channel's squelch is open (its receive runs, pk_on_channel) or the
 			// demodulator is inside a transmission (data carrier detect)
@@ -6126,7 +6133,7 @@ static void pk_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms
 		// on-channel job keys the user's channel as PTT would: its transmit subtone
 		if (!key_tx(sm, sm->pk_job.hz, sm->pk_job.narrow ? RADIO_BW_12K5 : RADIO_BW_25K,
 			    packet_job_power(&sm->pk_job, sm->view.power),
-			    sm->pk_job.on_channel ? &sm->view.ch.tx_tone : &none)) {
+			    pk_job_on_channel(sm) ? &sm->view.ch.tx_tone : &none)) {
 			pk_end(sm, PACKET_TX_NO_KEY, now_ms);
 		}
 		break;
