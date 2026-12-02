@@ -69,6 +69,8 @@ def check_no_codec(board, image):
     the stock address, where merges from before the codec moved put it (the stock code, by its SHA-256: the image's
     own code reaches past those addresses now, and the codec's first word, a push, is common there), an HR_C7000
     radio's codec slot (the build's _codec.bin)."""
+    if not board.codec.windows:
+        return			# no codec route (a board in bring-up without DMR): no codec placement to look at
     off = board.codec.windows[0][0] - board.app_base
     if board.codec_slot is None:	# a codec merged from a stock file at the stock placement
         stock = {(p["code"][0] - board.app_base, p["code"][1], p["code"][2]) for p in stockfw.PROFILES.values() if p["board"] == board.id}

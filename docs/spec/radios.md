@@ -345,7 +345,7 @@ The Retevis RT73 is reported as the same radio (unverified) ([kydera-ham forum](
 | Radio | Chips | Reuse | Notes |
 |---|---|---|---|
 | TYT MD-2017 / Retevis RT82 | STM32 + HR_C6000, two RF transceiver ICs (unverified) | stm32f4, hrc6000, at1846s (if that's what the RF ICs are, ?) | True dual receive possible in hardware (unverified) ([radioreference](https://forums.radioreference.com/threads/is-the-md2017-true-dual-receive.414074/)) |
-| Baofeng DM-1702 / DM-X | STM32 or MK22 + HR_C6000 (unverified) | hrc6000; platform ? | USB update protocol unknown |
+| Baofeng DM-1702 / DM-X / DM-1702B, Retevis RT72 | STM32F405VGT6 (ST and ARM logos on an LQFP100 in the FCC photos; part number from owners, unverified), 1 MB flash; HR_C6000 (owner report, unverified); AT1846S (unverified); 160x128 color, controller ?; 16 MB SPI NOR, part ?; DM-X: ATGM336H GPS ([MD1702-tools #7](https://github.com/OK2MOP/MD1702-tools/issues/7), [FCC 2AJGM-DM1702](https://fccid.io/2AJGM-DM1702)) | stm32f4 platform (with its hrc and spi_flash glue), hrc6000, at1846s (?), nmea_line for the GPS | USB 0483:5780 (binds as a USB printer), a vendor command protocol, not DFU; update mode (# at power-on) takes plain images at 0x08008000 over a YMODEM-like transfer; sectors 0-1 (bootloader, anti-cloning block) must survive. Several bootloaders: writes on an MD1706-V2 bootloader (L05 firmware) are unsupported and have bricked a radio. Details: [hardware-dm1702.md](hardware-dm1702.md) |
 | Ailunce HD1 (v1) | MK22FN512, HR_C6000, AT1846S, 160x128 color, GPS (unverified) | GD-77 port + 160x128 class | Out of production, so used units only. Encrypted vendor firmware (unverified) |
 | Connect Systems CS7000-M17 | STM32F405VG, HR_C6000, SKY72310, HX8302A, 25Q128FV (unverified) | stm32f4, hrc6000, SKY72310 driver from the MD-9600 / MD-380 | Free once the SKY72310 driver exists. The Plus model has an STM32H743 |
 | TYT MD-9800 | HR_C7000 (unverified) | hrc7000 platform and modem | Relation to the Kydera platform unverified. The RT73 / CDR-300UV / DB25-D and the DB40-D have their own sections above. The GD-73 is a handheld, not part of that family |
@@ -399,6 +399,6 @@ By effort, then by how many radios a port unlocks and how popular they are:
    chip and SPI NAND), then the GD-88, then the DB40-D (two SoCs, reusing the GD-88's A/B work). All four are wish
    list items until hardware is on the bench. Start by reading the FCC internal photos, since the GD-88's chip list is
    mostly unknown.
-6. **Opportunistic:** CS7000-M17 (nearly free after step 3), MD-2017 (dual receive) and DM-1702. The Anytone family
+6. **Opportunistic:** CS7000-M17 (nearly free after step 3), MD-2017 (dual receive) and DM-1702 (STM32F405 + HR_C6000 like step 1, but a new board, a vendor USB update protocol and bootloader variants to check first). The Anytone family
    is the biggest prize by popularity, but it needs a new MCU platform and a new DMR chip driver for the SCT3258, so
    it comes last.

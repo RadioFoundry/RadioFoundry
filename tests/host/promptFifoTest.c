@@ -164,7 +164,8 @@ int main(void)
 
 	// --- which chip ---
 	int copy_chip, fm_chip;
-	CHECK(pcm_fifo_chip(&copy_chip, NULL, false) == &copy_chip);	// the copy: every block, route or not
+	CHECK(pcm_fifo_chip(&copy_chip, NULL, true) == &copy_chip);	// the copy: while the route is on (a call)
+	CHECK(pcm_fifo_chip(&copy_chip, NULL, false) == NULL);		// nothing to play: no bus traffic
 	CHECK(pcm_fifo_chip(&copy_chip, &fm_chip, true) == &copy_chip);
 	CHECK(pcm_fifo_chip(NULL, &fm_chip, true) == &fm_chip);		// FM receive: a beep
 	CHECK(pcm_fifo_chip(NULL, &fm_chip, false) == NULL);		// FM audio alone: the FIFO stays off

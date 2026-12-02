@@ -717,11 +717,6 @@ msgctxt "HOME_TOAST_VOLUME_USE_KNOB"
 msgid "Volume: use the knob"
 msgstr "Volumen: usa la perilla"
 
-#: core/ui/ui_app.c core/ui/ui_menus.c
-msgctxt "WHY_VOICE_PROMPTS_NOT_IN_BUILD"
-msgid "Voice prompts: not in this build"
-msgstr "Voz: no disponible"
-
 #: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KEY_NOT_USED"
 msgid "Not used here"
@@ -5676,6 +5671,21 @@ msgstr "Este firmware puede ser para otra versión de esta radio"
 msgctxt "DIAG_HINT"
 msgid "* more  Back"
 msgstr "* más  Atrás"
+
+#: core/ui/ui_speak.c
+msgctxt "WHY_VOICE_PROMPTS_NOT_IN_BUILD"
+msgid "Voice prompts: not in this build"
+msgstr "Voz: no disponible"
+
+#: core/ui/ui_speak.c
+msgctxt "WHY_VOICE_PROMPTS_NO_PACK"
+msgid "Voice prompts: no phrase pack loaded"
+msgstr "Voz: sin paquete de frases"
+
+#: core/ui/ui_speak.c
+msgctxt "WHY_VOICE_PROMPTS_OFF"
+msgid "Voice prompts are off"
+msgstr "Avisos de voz desactivados"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"

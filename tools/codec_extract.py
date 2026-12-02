@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "rfo
 from rfoundry.stockfw import (APP_BASE, CODEC_SIG, DESC_ADDR, FLASH_BASE, FLASH_END, HEADER_LEN,  # noqa: E402,F401
                               KEY_LEN, MAGIC, PROFILES, SYN_BL, SYN_SELF_REF, SYN_TABLE_REF, StockError as ExtractError,
                               app_file_offset, build_synthetic_stock, decrypt, derive_key, descriptor, extract,
-                              find_profile, from_flash, is_container, layout, layout_name, merge, no_codec,
+                              find_profile, from_flash, from_plain, is_container, layout, layout_name, merge, no_codec,
                               parse_container, profile_for_board, profile_key, sha256, windows)
 from rfoundry.codecmap import bl_target  # noqa: E402
 from rfoundry import boards  # noqa: E402  (the board registry: the boards this tool serves)
@@ -366,10 +366,11 @@ def main():
             stock = f.read()
         if no_codec(stock):
             raise ExtractError(no_codec(stock))
-        readout = None if is_container(stock) else from_flash(stock)
+        # A plain readout from a board's own application base (profile "plain_base") is found as rfoundry finds it
+        readout = None if is_container(stock) else (from_plain(stock) or from_flash(stock))
         if not is_container(stock) and readout is None:
-            raise ExtractError("%s is neither a supported stock file nor a flash readout (from 0x%08X) holding a "
-                               "supported codec" % (args.stock, FLASH_BASE))
+            raise ExtractError("%s is neither a supported stock file nor a flash readout (from 0x%08X, or a board's "
+                               "plain application readout) holding a supported codec" % (args.stock, FLASH_BASE))
         prof = readout[0] if readout else find_profile(stock, board=args.board)
         board = prof["board"]
         if args.board and args.board != board:

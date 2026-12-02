@@ -91,7 +91,7 @@ static bool rd(uint32_t addr, void *buf, uint32_t len)
 
 static bool wr(uint32_t addr, const void *buf, uint32_t len)
 {
-	if (!in_range(addr, len)) {
+	if (!in_range(addr, len) || addr < cfg->write_floor) {
 		return false;
 	}
 	take();
@@ -102,7 +102,7 @@ static bool wr(uint32_t addr, const void *buf, uint32_t len)
 
 static bool er(uint32_t addr)
 {
-	if (!in_range(addr, 1)) {
+	if (!in_range(addr, 1) || addr < cfg->write_floor) {
 		return false;
 	}
 	take();

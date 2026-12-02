@@ -184,6 +184,11 @@ bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len);
 // --- Beeps (radio-features): the radio sounds key beeps only when its key_beep setting is on ---
 typedef enum { UI_BEEP_KEY, UI_BEEP_ERROR, UI_BEEP_MESSAGE, UI_BEEP_BATTERY_LOW, UI_BEEP_CALL_ALERT } ui_beep_t;
 void ui_svc_beep(uint8_t beep);
+// --- Voice prompts (docs/spec/voice-prompts.md): a sentence of phrase IDs (radio/vprompt_phrases.h) for the radio to
+// say, when the setting is on and a phrase pack is loaded; ui_svc_voice_ready: a pack is loaded (the setting can be
+// used). No-ops without CONFIG_VOICE_PROMPTS ---
+void ui_svc_say(const uint8_t *ids, uint8_t n);
+bool ui_svc_voice_ready(void);
 // --- Vibration (radio-features 4.1): a pattern on the board's motor; the UI asks only when Settings > Sound >
 // Vibrate is on. Weak no-op without CONFIG_VIBRATE ---
 typedef enum { UI_VIBE_MESSAGE, UI_VIBE_CALL, UI_VIBE_EMERGENCY } ui_vibe_t;

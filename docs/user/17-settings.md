@@ -45,7 +45,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | TX denied tone | On, Off | On | The low tone when the radio refuses PTT or the time-out cuts a transmission | Works |
 | Scan stop tone | On, Off | Off | A short beep when a scan stops on a signal | Works |
 | Emergency tone | On, Off | On | The warble when the radio hears someone's emergency. Dimmed in a build without DMR emergency | Works |
-| Voice prompts | On, Off | Off | Spoken prompts. There is no recorded speech yet | Dimmed |
+| Voice prompts | On, Off | Off | The radio says the channel, the zone or the VFO frequency when you change it, and the status when you ask. Needs a phrase pack ([Voice prompts](#voice-prompts)); dimmed without one. Only on radios with room for the pack ([feature matrix](../feature-matrix.md)) | Built, host-tested |
 | Message tone | On, Off | On | A three-note tone when a text message arrives | Works |
 | Vibrate | On, Off | On | The radio vibrates for a text message, a call alert, a private call to you and an emergency it hears. Only on radios with a vibration motor ([Radio reference](23-radios.md)) | Works |
 
@@ -200,6 +200,33 @@ When the keys lock by themselves and what still works while they are locked ([Ke
 <img src="../ux/screens/160x120i5/about.png" width="200" alt="Settings > Advanced > About">
 
 <img src="../ux/screens/160x120i5/settings_advanced.png" width="200" alt="Settings, Advanced">
+
+## Voice prompts
+
+With **Sound > Voice prompts** on, the radio speaks through its speaker:
+
+| When | It says |
+|---|---|
+| You change the channel | "channel 12" |
+| You change the zone | "zone 2, channel 1" |
+| You change the VFO frequency | "one four five point five megahertz" |
+| Speak status (the Actions on a person, or the key with that job) | the channel or the VFO frequency, the mode, on DMR the talk target, the power and the battery |
+
+It never speaks a channel the radio moved to by itself (a scan, dual watch), and keying PTT stops it. It plays at the
+**Tone volume**.
+
+The speech isn't in the firmware: it is a **phrase pack** you load into the radio once. `tools/voice_pack.py` makes
+one from a speech engine on your computer, or from your own recordings, and writes it over USB:
+
+```
+python3 tools/voice_pack.py build my.rfvp --engine sapi        # Windows' own voice (Windows or WSL)
+python3 tools/voice_pack.py build my.rfvp --engine espeak      # espeak-ng (Linux: sudo apt install espeak-ng)
+python3 tools/voice_pack.py build my.rfvp --wav recordings/    # your own WAV files, named as `voice_pack.py list` prints
+python3 tools/voice_pack.py write my.rfvp
+```
+
+Piper (`--engine piper --voice MODEL.onnx`) gives the most natural voices. A phrase missing from the pack is skipped.
+The format and the phrase list are in [voice-prompts.md](../spec/voice-prompts.md).
 
 ## Signaling tones
 

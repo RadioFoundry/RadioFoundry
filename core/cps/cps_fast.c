@@ -147,8 +147,18 @@ static bool protected_area(const hal_flash_map_t *m, uint32_t a, uint32_t n)
 	       overlaps(a, n, m->calibration_addr, m->calibration_size);
 }
 
-// An image block the protocol may read and write: inside the EEPROM image or the flash image, on the flash, clear of
-// the radio's own areas
+// A block of the voice prompts' area (voice-prompts.md 5), addressed at its offset from openfw_eeprom
+static bool voice_block(const hal_flash_map_t *m, uint32_t off)
+{
+	if (m->voice_size < CPSF_BLOCK || m->voice_addr < m->openfw_eeprom) {
+		return false;
+	}
+	uint32_t v = m->voice_addr - m->openfw_eeprom;
+	return off >= v && off - v <= m->voice_size - CPSF_BLOCK;
+}
+
+// An image block the protocol may read and write: inside the EEPROM image or the flash image (or the voice area), on
+// the flash, clear of the radio's own areas
 static bool block_ok(uint32_t off)
 {
 	const hal_flash_map_t *m = map();
@@ -156,7 +166,7 @@ static bool block_ok(uint32_t off)
 		return false;
 	}
 	uint32_t fl = m->openfw_flash - m->openfw_eeprom, end = m->openfw_end - m->openfw_eeprom;
-	if (!(off < CPSF_EE_SIZE || (off >= fl && off < end && end - off >= CPSF_BLOCK))) {
+	if (!(off < CPSF_EE_SIZE || (off >= fl && off < end && end - off >= CPSF_BLOCK) || voice_block(m, off))) {
 		return false;
 	}
 	uint32_t p = m->openfw_eeprom + off;
@@ -315,7 +325,11 @@ static size_t op_info(uint8_t *out)
 	put32(&out[17], m->openfw_end - m->openfw_eeprom);
 	put32(&out[21], m->openfw_eeprom);
 	put16(&out[25], cap);
-	return 27;
+	// The voice prompts' area (voice-prompts.md 5): its offset from openfw_eeprom and its size, 0 0 for none
+	bool voice = m->voice_size >= CPSF_BLOCK && m->voice_addr >= m->openfw_eeprom;
+	put32(&out[27], voice ? m->voice_addr - m->openfw_eeprom : 0u);
+	put32(&out[31], voice ? m->voice_size : 0u);
+	return 35;
 }
 
 static size_t op_sums(const uint8_t *a, uint16_t len, uint8_t *out)

@@ -12,7 +12,9 @@ ENTRY(Reset_Handler)
 /* The initial stack pointer: the top of the board's RAM region. One stock bootloader rejects SP = top of RAM
  * (hardware-dm1701.md 18 (1)), so the regions end 4 bytes short */
 _estack = ORIGIN(RAM) + LENGTH(RAM);
-_Min_Heap_Size = 0x1000;
+/* Nothing uses the C library's heap (no _sbrk): this is more room the main stack may grow into. A board short of RAM
+ * sets its own before INCLUDEing this file, the stack check (tools/stack_check.py) proving the interrupt stack as linked */
+_Min_Heap_Size = DEFINED(_Min_Heap_Size) ? _Min_Heap_Size : 0x1000;
 _Min_Stack_Size = 0x800;	/* main stack: start-up and interrupts (at least this much RAM stays free for it) */
 _Min_Task_Heap = 24K;		/* the RTOS heap: every task stack (about 20 KB with DMR), queues */
 _Ccm_Spare = 256;		/* CCM the heap leaves free, so the build's memory report shows what the statics use */

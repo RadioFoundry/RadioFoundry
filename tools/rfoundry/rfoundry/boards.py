@@ -68,7 +68,11 @@ class Board:
         self.codec_layouts = {}
         self.codec_former = []
         self.codec_codes = [self.codec_code] if self.codec_code is not None else []
-        if c["id"] is None:
+        if c["id"] is None and not self.codec_stock:
+            # no codec route yet (a bring-up board that builds no DMR, tools/boards.py codec_unrouted): no windows, and
+            # nothing to merge or keep
+            c.update(windows=[], sources=c["sources"] or [])
+        elif c["id"] is None:
             # a stock-file placement (STM32): each listed stock file puts its codec where its own layout says. The board's
             # windows are the union of them all: what the image must stay out of and what keeping the codec protects. A
             # merge plans against the layout of the file it merges (merge_windows)

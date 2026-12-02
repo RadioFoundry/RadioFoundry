@@ -802,6 +802,45 @@ uint32_t codeplug_channel_errors(void)
 	return ch_errors;
 }
 
+static void overlay_bytes(uint32_t addr, uint8_t *buf, uint32_t len, uint32_t at, const uint8_t *src, uint32_t n)
+{
+	for (uint32_t k = 0; k < n; k++) {
+		if (at + k >= addr && at + k < addr + len) {
+			buf[at + k - addr] = src[k];
+		}
+	}
+}
+
+// A codeplug edited on the radio from an erased image keeps 0xFF in the bitmaps around what it set, and 0xFF says every
+// slot is in use: a tool that trusts the bitmaps alone (qdmr) decodes erased records and gives up. The radio reads a
+// slot only where the bit is set and the record checks out (index_channels, index_zones), so that is what a tool sees
+void codeplug_bitmap_overlay(uint32_t addr, uint8_t *buf, uint32_t len)
+{
+	storage_lock();
+	if (source == CODEPLUG_OPENFW) {
+		for (unsigned bank = 0; bank < CH_BANKS; bank++) {
+			if ((banks_unread & (1u << bank)) == 0) {
+				overlay_bytes(addr, buf, len, bank_bitmap(bank), &used[bank * (CH_PER_BANK / 8u)],
+					      CH_PER_BANK / 8u);
+			}
+		}
+		uint8_t zb[(ZONE_SLOTS + 7u) / 8u];
+		memset(zb, 0, sizeof(zb));
+		for (unsigned k = 0; k < zone_count; k++) {
+			zb[zone_slot[k] / 8u] |= (uint8_t)(1u << (zone_slot[k] % 8u));
+		}
+		overlay_bytes(addr, buf, len, ZONE_BITMAP, zb, sizeof(zb));
+		// The RX group lists' counts: an erased one (0xFF) or one past 32 members is unused here (index_evidence)
+		for (uint32_t k = 0; k < LIST_COUNT; k++) {
+			uint32_t a = LIST_COUNTS + k;
+			if (a >= addr && a < addr + len && buf[a - addr] > 33u) {
+				buf[a - addr] = 0;
+			}
+		}
+	}
+	storage_unlock();
+}
+
 bool codeplug_channel(uint16_t number, channel_t *out)
 {
 	bool ok;

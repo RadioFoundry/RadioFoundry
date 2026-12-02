@@ -9,6 +9,7 @@
 #include "ui_nav.h"
 #include "ui_svc.h"
 #include "ui_svc_aprs.h"
+#include "ui_speak.h"
 #include "ui_screens.h"
 #include "aprs/aprs_fmt.h"
 #include "font.h"
@@ -256,7 +257,8 @@ static void act_item(uint16_t i, ui_item_t *it)
 		break;
 	case A_SPEAK:
 		sb_str(&b, TR(ACT_ROW_SPEAK_STATUS, "Speak status"));
-		it->flags |= UI_ITEM_DIM;
+		if (ui_speak_why_not(true) != NULL)
+			it->flags |= UI_ITEM_DIM;
 		break;
 	case A_SAVE_CHANNEL:
 		sb_str(&b, TR(ACT_ROW_SAVE_TO_CHANNEL, "Save to channel"));
@@ -365,9 +367,14 @@ static void act_select(uint16_t i, bool hold)
 		ui_toast(ui_target.saved ? TR(ACT_TOAST_ALREADY_IN_CONTACTS, "Already in your contacts") :
 			TR(ACT_TOAST_ADD_CONTACTS_IN_QDMR, "Add contacts in qdmr"));
 		break;
-	case A_SPEAK:
-		ui_toast(TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build"));
+	case A_SPEAK: {
+		const char *why = ui_speak_why_not(true);
+		if (why != NULL)
+			ui_toast(why);
+		else
+			ui_speak_status(ui_view());
 		break;
+	}
 	case A_SAVE_CHANNEL:
 		if (ui_try_save_channel())
 			ui_go_home();
@@ -6797,9 +6804,11 @@ static const tr_id_t n_ptype[] = { TRN(VALUE_OFF, "Off"), TRN(SET_VALUE_KEY_TYPE
 
 #if CONFIG_SIG_TONES
 // Signaling tones (core/radio/sigtone.h): where each sounds (sig_out_t). The reception's end and FM's start have no on
-// air copy: nothing is sent then
+// air copy: nothing is sent then. The on air choices only where some row offers them (DMR, or FM's transmit tones)
+#if CONFIG_DMR || CONFIG_FM_TX_TONES
 static const int16_t v_sigout[] = { 0, 1, 2, 3, 4 };
 static const tr_id_t n_sigout[] = { TRN(VALUE_DEFAULT, "Default"), TRN(VALUE_OFF, "Off"), TRN(SIG_VALUE_SPEAKER, "Speaker"), TRN(SIG_VALUE_ON_AIR, "On air"), TRN(SIG_VALUE_SPEAKER_AIR, "Speaker + air") };
+#endif
 static const int16_t v_sigout_local[] = { 0, 1, 2 };
 static const tr_id_t n_sigout_local[] = { TRN(VALUE_DEFAULT, "Default"), TRN(VALUE_OFF, "Off"), TRN(SIG_VALUE_SPEAKER, "Speaker") };
 #endif
@@ -7500,7 +7509,7 @@ static const char *set_why_not(const set_item_t *s)
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build") : NULL;
 	switch (s->id) {
 	case UI_SET_VOICE_PROMPTS:
-		return TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build");
+		return ui_speak_why_not(false);
 	case UI_SET_TALK_PERMIT:
 		return CONFIG_DMR && CONFIG_BEEP ? NULL :
 			TR(WHY_PERMIT_TONE_NOT_IN_BUILD, "Talk permit tone: not in this build");

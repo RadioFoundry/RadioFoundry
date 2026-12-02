@@ -200,7 +200,10 @@ burst's soft values better than the chip's right decode (the chip decodes with s
 `crc_ok` stays false: the receivers check the CRC of what they take, and a channel set to accept an invalid CRC takes
 a payload only on a repeat. A wrong decode doesn't repeat, since the sets keep changing.
 
-The sums live in about 2 KB that the modem glue allocates when DMR starts and frees when DMR stops.
+The sums live in about 2 KB that the modem glue allocates when DMR starts and frees when DMR stops. The STM32F4 glue
+takes them only from a free block that holds them and 1 KB more, else runs without combining and tries again at its next
+poll: on a small heap the room can still be another mode's for a moment (the prompt FIFO's ring, [modem-hrc6000.md](modem-hrc6000.md)
+10.6), and a failed allocation would go through the malloc-failed hook, which restarts the radio.
 Counters: `soft` in the modem's diag line (taken, combined, changed, stale).
 
 ### 2.3 Repeater mode vs direct mode timing

@@ -126,9 +126,12 @@
 #define RADIO_SUBTONE_TAIL_MS	300
 
 // VOX: the mic level counts as voice at or above 100 - 8 x sensitivity; keyed after RADIO_VOX_ATTACK_POLLS polls of
-// voice, never while received audio plays or for RADIO_VOX_RX_GUARD_MS after (the speaker would key it)
+// voice, never while received audio plays or for RADIO_VOX_RX_GUARD_MS after (the speaker would key it), nor while a
+// beep or a sentence plays or within RADIO_VOX_SOUND_GUARD_MS of one, of a key press or of a key going down or up
+// (the speaker, or the key's click next to the microphone)
 #define RADIO_VOX_ATTACK_POLLS	2
 #define RADIO_VOX_RX_GUARD_MS	500
+#define RADIO_VOX_SOUND_GUARD_MS	1000
 
 // Receiver battery saving: awake RADIO_SAVE_WAKE_MS (the first RADIO_SAVE_SETTLE_MS of it ignored), asleep
 // RADIO_SAVE_SLEEP_MS x 1, 2 or 4
@@ -199,6 +202,7 @@ typedef enum {
 	RREQ_AIR_BENCH,		// the air interface bench (CONFIG_AIR_RAW): arg 1 take the modem, 0 give it back
 	RREQ_AIR_TX,		// ... arg 1 key (arg2: the longest time in ms), 0 unkey
 	RREQ_NXDN_SET,		// radio_task.c: the pending NXDN settings were copied (radio_nxdn_set_settings); applied here
+	RREQ_SAY,		// a sentence waits in the voice prompts' mailbox (vprompt_say): speak it (CONFIG_VOICE_PROMPTS)
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
@@ -448,6 +452,7 @@ typedef struct {
 	bool vox_keyed;
 	uint8_t vox_count;		// polls in a row above (or below, while keyed) the threshold
 	uint32_t vox_quiet_ms;		// keyed: when the voice stopped, 0 = still talking
+	uint32_t vox_sound_ms;		// the last key edge, key press, beep or sentence (VOX waits after it), 0 = none
 #endif
 #if CONFIG_BATTERY_SAVE
 	bool save_on;			// duty cycling now
@@ -645,6 +650,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
 // Every RADIO_POLL_MS: status, squelch, audio, LEDs, TX time-out
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms);
+// A key went down or up at at_ms (radio_task.c, from the input task's radio_note_key): VOX doesn't key up for
+// RADIO_VOX_SOUND_GUARD_MS, the key's click being next to the microphone
+void radio_sm_vox_sound(radio_sm_t *sm, uint32_t at_ms);
 
 // Every RADIO_TICK_MS: the DMR call stack (poll, PTT keying, TX done, the DMR view). Nothing without CONFIG_DMR
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms);
