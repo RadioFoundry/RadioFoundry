@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "voiceLevel.h"
 #include "dsp/miclimit.h"
 
 #include "dmr/ambe/ambeVoice.h"
@@ -820,6 +821,57 @@ static void testMicGain(void)
 	ambeVoiceSetMicGainQ8(MICLIMIT_UNITY);
 }
 
+// The DMR yardstick (voiceLevel.h): the test speech through the transmit path at a board's gain reaches the codec at
+// its input level plus that gain, less the about 1 dB of this speech's low end the high-pass takes when there is a gain
+// (the codec's own lift is VOICE_LEVEL_AMBE2_DB, measured on air). The level M17 and
+// P25 are held to, in m17VoiceHpfTest and p25VoiceTest
+#define LEVEL_FRAMES	128
+static int16_t lvl_in[LEVEL_FRAMES * 160], lvl_enc[LEVEL_FRAMES * 160];
+static int lvl_n;
+static void lvl_encode(const int16_t pcm[VOCODER_FRAME_SAMPLES], uint8_t bits[VOCODER_BITS])
+{
+	if (lvl_n < LEVEL_FRAMES)
+		memcpy(lvl_enc + lvl_n * 160, pcm, 160 * sizeof(int16_t));
+	lvl_n++;
+	fake_encode(pcm, bits);
+}
+static const hal_vocoder_t lvl_vocoder = { fake_present, fake_reset, lvl_encode, fake_decode, NULL, NULL, NULL, NULL, NULL };
+
+static void testLevel(void)
+{
+	static const struct { double in_db; int board_db; } cases[] = { { -47, 0 }, { -45, 12 }, { -55, 24 } };
+	const dmr_voice_source_t *src = ambeVoiceSource();
+	uint8_t out[9];
+	int n = voice_load(VOICE_PCM, 1.0, lvl_in, LEVEL_FRAMES);
+	double base = voice_speech_dbfs(lvl_in, (long)n * 160);
+
+	CHECK(n >= 100, "test speech: %d frames", n);
+	ambeVoiceInit(&audio, &lvl_vocoder);
+	for (unsigned k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+		double scale = pow(10, (cases[k].in_db - base) / 20);
+
+		voice_load(VOICE_PCM, scale, lvl_in, LEVEL_FRAMES);
+		ambeVoiceSetMicGainQ8(miclimit_db_q8(cases[k].board_db));
+		src->begin(src->ctx);
+		keyup();
+		lvl_n = 0;
+		for (int f = 0; f < n; f++) {
+			memcpy(mic, lvl_in + f * 160, sizeof mic);
+			block();
+			while (src->next(out, src->ctx))
+				;
+		}
+		src->end(src->ctx);
+		block();
+		double lift = voice_speech_dbfs(lvl_enc, (long)lvl_n * 160) - cases[k].in_db - cases[k].board_db;
+		printf("# level: speech %.0f dBFS, board %+d dB: DMR's codec gets %+.1f dB over input and board gain, then "
+		       "AMBE+2 adds %+.1f\n", cases[k].in_db, cases[k].board_db, lift, VOICE_LEVEL_AMBE2_DB);
+		CHECK(lvl_n == n && fabs(lift) <= 1.5, "case %u: DMR's codec input %+.1f dB off (%d blocks)", k, lift, lvl_n);
+	}
+	ambeVoiceSetMicGainQ8(MICLIMIT_UNITY);
+	ambeVoiceInit(&audio, &vocoder);
+}
+
 // Key-up with the stream already running: the board moved its mic route just before the call task began the
 // transmission, so the first block the encoder sees carries the switching step (20k on one radio's ADC, a transient
 // here). At +18 dB it would cut the limiter to about +3 dB for half a second. Held: no burst at the encoder, and the
@@ -943,6 +995,7 @@ int main(void)
 	testTxTone();
 	testRepeats();
 	testMicGain();
+	testLevel();
 	testKeyupStep();
 	testMicOffset();
 	testMicGate();

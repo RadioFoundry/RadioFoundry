@@ -11,6 +11,8 @@
 
 #include "p25/p25Voice.h"
 #include "dsp/miclimit.h"
+#include "mbe/mbe_est.h"
+#include "voiceLevel.h"
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -442,6 +444,78 @@ static void testRouteTakeover(void)
 	p25VoiceEnd();
 }
 
+// ── The level against DMR's (voiceLevel.h) ──
+#define LEVEL_FRAMES	128
+static int16_t speech[LEVEL_FRAMES * AUDIO_BLOCK_SAMPLES];
+static uint8_t level_frames[LEVEL_FRAMES][P25_IMBE_BYTES];
+
+// The test speech at in_db dBFS through the transmit path with the board's gain (as radio_set_mic_gain sets it) and
+// the frames through the full-rate decoder: the decoded level less the input and the board's gain. The peaks out
+static double level_lift(double in_db, int board_db, int *peak, uint32_t *enc_peak)
+{
+	static int16_t pcm[LEVEL_FRAMES * AUDIO_BLOCK_SAMPLES];
+	static imbe_dec_state_t ds;
+	static mbe_params_t dp;
+	static mbe_state_t ms;
+	static mbe_frame_t prev, cur;
+	static int32_t dbuf[MBE_BUF_WORDS];
+	imbe_mem_t d = { &ds, &dp, { &ms, &prev, &cur, dbuf } };
+	int n = voice_load(VOICE_PCM, 1.0, speech, LEVEL_FRAMES), got = 0;
+	double scale = pow(10, (in_db - voice_speech_dbfs(speech, (long)n * AUDIO_BLOCK_SAMPLES)) / 20);
+	p25_voice_stats_t s;
+
+	CHECK(n >= 100, "test speech: %d frames", n);
+	voice_load(VOICE_PCM, scale, speech, LEVEL_FRAMES);
+	begin();
+	p25VoiceSetMicGainQ8(miclimit_db_q8(board_db));
+	p25VoiceTx(true);
+	for (int f = 0; f < n; f++) {
+		int16_t spk[AUDIO_BLOCK_SAMPLES];
+
+		p25VoiceAudioBlock(speech + f * AUDIO_BLOCK_SAMPLES, spk, NULL);
+		while (got < LEVEL_FRAMES && hk->tx_voice(level_frames[got], NULL))
+			got++;
+	}
+	p25VoiceGetStats(&s);
+	*enc_peak = s.tx_mic_peak;
+	p25VoiceTx(false);
+	p25VoiceSetMicGainQ8(MICLIMIT_UNITY);
+	p25VoiceEnd();
+	CHECK(got == n, "frames taken %d of %d", got, n);
+	imbe_dec_init(&d);
+	for (int f = 0; f < got; f++)
+		imbe_dec_frame(&d, level_frames[f], 0, pcm + f * AUDIO_BLOCK_SAMPLES);
+	*peak = voice_peak(pcm, (long)got * AUDIO_BLOCK_SAMPLES);
+	return voice_speech_dbfs(pcm, (long)got * AUDIO_BLOCK_SAMPLES) - in_db - board_db;
+}
+
+// P25 against DMR, as M17's (m17VoiceHpfTest): a quiet mic on a board without gain, one lifted 12 and 24 dB, and a
+// loud one the limiter holds at its ceiling. The lift is the codec's input gain (p25Voice.h) plus what the full-rate
+// codec adds, and lands on AMBE+2's
+static void testLevel(void)
+{
+	static const struct { double in_db; int board_db; bool held; } cases[] = {
+		{ -47, 0, false }, { -45, 12, false }, { -55, 24, false }, { -35, 24, true },
+	};
+
+	for (unsigned k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+		int peak;
+		uint32_t enc_peak;
+		double lift = level_lift(cases[k].in_db, cases[k].board_db, &peak, &enc_peak);
+
+		printf("# level: speech %.0f dBFS, board %+d dB: decoded %+.1f dB over input and board gain (DMR %+.1f), "
+		       "peak %d, encoder's peak %u\n", cases[k].in_db, cases[k].board_db, lift, VOICE_LEVEL_AMBE2_DB, peak,
+		       (unsigned)enc_peak);
+		CHECK(enc_peak <= MICLIMIT_CEILING, "case %u: the encoder got %u, over the ceiling", k, (unsigned)enc_peak);
+		if (!cases[k].held) {
+			CHECK(peak <= VOICE_LEVEL_PEAK_MAX, "case %u: decoded peak %d is over -1 dBFS", k, peak);
+			CHECK(fabs(lift - VOICE_LEVEL_AMBE2_DB) <= VOICE_LEVEL_TOL_DB,
+			      "case %u: P25 decodes %+.1f dB over its input and gain, DMR %+.1f", k, lift,
+			      VOICE_LEVEL_AMBE2_DB);
+		}
+	}
+}
+
 int main(void)
 {
 	p25VoiceInit(&audio);
@@ -453,6 +527,7 @@ int main(void)
 	testTransmit();
 	testMicGainLimiter();
 	testRouteTakeover();
+	testLevel();
 	printf("p25VoiceTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

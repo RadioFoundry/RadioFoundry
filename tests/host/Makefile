@@ -296,8 +296,10 @@ p25TrunkTest: p25TrunkTest.c $(P25TRUNK) $(wildcard $(CORE)/p25/*.h) $(wildcard 
 
 # The P25 voice path: engine frames through the full-rate decoder to PCM blocks (core/p25/p25Voice.c)
 TESTS   += p25VoiceTest
-p25VoiceTest: p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(MBE) $(wildcard $(CORE)/mbe/*.h) $(CORE)/dsp/miclimit.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
+p25VoiceTest: p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(MBE) $(wildcard $(CORE)/mbe/*.h) $(CORE)/dsp/miclimit.h \
+              voiceLevel.h $(VOICE)/test_transmission.pcm
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DVOICE_PCM=\"$(VOICE)/test_transmission.pcm\" -o $@ \
+		p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
 
 # M17 voice through the RX and TX PCM callbacks, with fake codecs
 TESTS   += m17VoiceTest m17VoiceTxTest
@@ -319,7 +321,7 @@ TESTS   += m17VoiceHpfTest
 M17HPF_TEST_SRC := m17VoiceHpfTest.c $(CORE)/m17/m17Voice.c $(CORE)/m17/m17_rx.c $(M17FEC) $(CORE)/radio/mic_gain.c
 m17VoiceHpfTest: $(M17HPF_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(CORE)/dsp/hpf1.h $(CORE)/radio/mic_gain.h \
                  $(CORE)/dsp/miclimit.h $(M17_CODEC_SRC) $(M17_CODEC_ENC_SRC) $(M17_CODEC_DSP) \
-                 $(VOICE)/test_transmission.pcm
+                 $(VOICE)/test_transmission.pcm voiceLevel.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 -DCONFIG_M17_PACKET=0 \
 		-DCONFIG_M17_STATIC_CODEC=1 -DC2FX_EXTERNAL_DSP \
 		-DVOICE_PCM=\"$(VOICE)/test_transmission.pcm\" -I$(CORE)/mbe $(M17_CODEC_INC) \
@@ -1065,12 +1067,14 @@ ambeFecTest: ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/dmr/ambe/ambeFec.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c
 
 ambeVoiceTest: ambeVoiceTest.c $(CORE)/dsp/hpf1.h $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dmr/ambe/ambeFec.c \
-	       $(ROOT)/drivers/vocoder/ambe2_flags.h $(ROOT)/hal/hal_vocoder.h $(CORE)/dsp/miclimit.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c -lm
+	       $(ROOT)/drivers/vocoder/ambe2_flags.h $(ROOT)/hal/hal_vocoder.h $(CORE)/dsp/miclimit.h voiceLevel.h \
+	       $(VOICE)/test_transmission.pcm
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DVOICE_PCM=\"$(VOICE)/test_transmission.pcm\" -o $@ ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c -lm
 # The same with the voice capture built (CONFIG_VOICE_CAPTURE)
 ambeVoiceCaptureTest: ambeVoiceTest.c $(CORE)/dsp/hpf1.h $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dmr/ambe/ambeFec.c \
-	       $(ROOT)/drivers/vocoder/ambe2_flags.h $(ROOT)/hal/hal_vocoder.h $(CORE)/dsp/miclimit.h
-	$(CC) $(CFLAGS) -DCONFIG_VOICE_CAPTURE=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c \
+	       $(ROOT)/drivers/vocoder/ambe2_flags.h $(ROOT)/hal/hal_vocoder.h $(CORE)/dsp/miclimit.h voiceLevel.h \
+	       $(VOICE)/test_transmission.pcm
+	$(CC) $(CFLAGS) -DCONFIG_VOICE_CAPTURE=1 -I$(ROOT)/hal -Wshadow -DVOICE_PCM=\"$(VOICE)/test_transmission.pcm\" -o $@ ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c \
 	      $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c -lm
 
 # DMR AES-256 voice decryption (core/dmr/dmrAes.c): FIPS-197, the MI words, a captured test call, the hook

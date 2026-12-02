@@ -14,6 +14,7 @@
 #include "m17/m17_rx.h"
 #include "dsp/miclimit.h"
 #include "radio/mic_gain.h"
+#include "voiceLevel.h"
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -161,6 +162,57 @@ static double decode_start(const run_t *r, int frames)
 	return sqrt(sum / (frames * C2FX_FRAME_LEN));
 }
 
+// The level the over decodes at, against DMR's for the same mic (voiceLevel.h): the speech at `in_db` dBFS through a
+// board that lifts its PCM by board_db, at the unity step. Returns the decoded level less the input and the board's gain
+static double level_lift(double in_db, int board_db, int *peak, unsigned *enc_peak)
+{
+	static run_t r;
+	static int16_t pcm[MAX_FRAMES * C2FX_FRAME_LEN];
+	static uint64_t d[(C2FX_DEC_BYTES + 7) / 8];
+	double scale = pow(10, (in_db - voice_speech_dbfs(speech, (long)nframes * C2FX_FRAME_LEN)) / 20);
+	int8_t was = mock_radio.mic_pcm_db;
+
+	mock_radio.mic_pcm_db = (int8_t)board_db;
+	radio_set_mic_gain(MIC_GAIN_UNITY);
+	run_tx(scale, 0, &r);
+	mock_radio.mic_pcm_db = was;
+	radio_set_mic_gain(MIC_GAIN_UNITY);
+	c2fx_dec_init((c2fx_dec_t *)d);
+	for (int f = 0; f < r.n; f++)
+		c2fx_decode((c2fx_dec_t *)d, r.bits[f], pcm + f * C2FX_FRAME_LEN, (c2fx_scratch_t *)scratch);
+	*peak = voice_peak(pcm, (long)r.n * C2FX_FRAME_LEN);
+	*enc_peak = r.counts.tx_enc_peak;
+	return voice_speech_dbfs(pcm, (long)r.n * C2FX_FRAME_LEN) - in_db - board_db;
+}
+
+// M17 against DMR: a quiet mic on a board without gain, one lifted 12 and 24 dB, none of them near the ceiling, and a
+// loud one at 24 dB that the limiter holds at its ceiling (Codec 2 rebuilds the phases, so a decoded peak can pass the
+// encoder's input peak: the limiter is checked there). The lift is the codec's input gain (m17Voice.h) plus what
+// Codec 2 adds, and lands on AMBE+2's
+static void test_level(void)
+{
+	static const struct { double in_db; int board_db; bool held; } cases[] = {
+		{ -47, 0, false }, { -45, 12, false }, { -55, 24, false }, { -35, 24, true },
+	};
+
+	for (unsigned k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+		int peak;
+		unsigned enc_peak;
+		double lift = level_lift(cases[k].in_db, cases[k].board_db, &peak, &enc_peak);
+
+		printf("# level: speech %.0f dBFS, board %+d dB: decoded %+.1f dB over input and board gain (DMR %+.1f), "
+		       "peak %d, encoder's peak %u\n", cases[k].in_db, cases[k].board_db, lift, VOICE_LEVEL_AMBE2_DB, peak,
+		       enc_peak);
+		CHECK(enc_peak <= MICLIMIT_CEILING, "case %u: the encoder got %u, over the ceiling", k, enc_peak);
+		if (!cases[k].held)
+			CHECK(peak <= VOICE_LEVEL_PEAK_MAX, "case %u: decoded peak %d is over -1 dBFS", k, peak);
+		if (!cases[k].held)
+			CHECK(fabs(lift - VOICE_LEVEL_AMBE2_DB) <= VOICE_LEVEL_TOL_DB,
+			      "case %u: M17 decodes %+.1f dB over its input and gain, DMR %+.1f", k, lift,
+			      VOICE_LEVEL_AMBE2_DB);
+	}
+}
+
 int main(void)
 {
 	static run_t clean, offset;
@@ -212,6 +264,8 @@ int main(void)
 	CHECK(miclimit_q8_db(stepped.counts.tx_mic_low_q8) == 18, "the key-up cut the limiter to %d dB",
 	      miclimit_q8_db(stepped.counts.tx_mic_low_q8));
 	radio_set_mic_gain(MIC_GAIN_UNITY);
+
+	test_level();
 
 	printf("# m17VoiceHpfTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;
