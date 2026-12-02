@@ -444,6 +444,13 @@ half a second, and a high-pass turns it into a click on air. Rule: an encoder ig
 keyed (`MICLIMIT_KEYUP_BLOCKS`, [radio-features.md](radio-features.md) 3.6) and seeds its filters and limiter after
 them.
 
+**4.9 DMR's codec is louder than ours.** The radio's AMBE+2 encoder decodes about 14 dB over its PCM input; Codec 2
+and the full-rate codec decode at theirs. A board's `mic_pcm_db` is set against DMR, so the same PCM fed to M17 or P25
+decoded 8 to 20 dB under DMR off air until each got its codec input gain (`M17_VOICE_CODEC_DB`,
+`P25_VOICE_CODEC_DB`). Rule: a new digital mode on a codec of ours gets its own input gain, held to DMR's level by a
+host test (`tests/host/voiceLevel.h`); `mic_pcm_db` is never the fix, and a level test with our own decoder alone
+can't show it, since both ends of our codec agree.
+
 ## 5. Data bursts, CRCs and rates
 
 **5.1 Send data with CRC_MCU_Control (HR_C6000 reg 0x40 bit 3).** With the bit set the chip sends the 96 info bits as

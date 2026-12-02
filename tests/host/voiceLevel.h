@@ -17,9 +17,9 @@
 #include <stdint.h>
 #include <stdio.h>
 
-// The AMBE+2 codec's lift: speech RMS decoded off air minus speech RMS at its PCM input. Six overs of 2026-12-02
-// (two DM-1701s and a DM-32UV, each in DMR, M17 and P25 with one mic and gain): DMR's off-air level less the encoder
-// input the M17 and P25 decodes give (their codecs are flat, minus the few tenths of a dB to 4 dB each adds at that
+// The AMBE+2 codec's lift: speech RMS decoded off air minus speech RMS at its PCM input. Overs of 2026-12-02 (three
+// radios, each in DMR, M17 and P25 with one mic and gain): DMR's off-air level less the encoder input the same radio's
+// M17 and P25 decodes give (their codecs are flat, minus the few tenths of a dB to 4 dB each adds at that
 // level): 23.5, 15.5, 11.8, 11.3, 15.1 and 7.5 dB. Mean 14.1, one over to the next about 5 dB apart (different speech)
 #define VOICE_LEVEL_AMBE2_DB	14.0
 #define VOICE_LEVEL_TOL_DB	2.0
