@@ -304,8 +304,11 @@ at power-up in any build: the radio comes back looking off on the channel it was
 (`p25_follow_cfg_t.inhibited`). It clears on the system's uninhibit, a codeplug written, the debug link's RADIO op 44
 ([debuglink.md](debuglink.md)) or a factory reset. A codeplug written is a CPS or TFTP session that wrote the image
 (`codeplug_rewrites`), even with the same bytes; a change that isn't one (an edit on the radio, a zone shared over
-the air) leaves the inhibit. A clear on the radio tells a running follower (`p25_follow_set_inhibited`), which sends
-nothing for it. The null group affiliation the standard allows on an inhibit is not sent.
+the air) leaves the inhibit. The Codeplug Editor reads `remote_inhibit` from the debug link's core view: after a read
+it warns, and before a write it asks whether to rewrite the radio and clear the inhibit (No by default). Yes rewrites
+the whole codeplug over the CPS, so the inhibit clears even when nothing changed. A clear on the radio tells a running
+follower (`p25_follow_set_inhibited`), which sends nothing for it. The null group affiliation the standard allows on an
+inhibit is not sent.
 
 View: `inhibited`, and counters of commands for this unit (`xfn_rx`), acknowledgments sent (`xfn_tx`) and confirmed
 (`xfn_acked`). The debug link shows them in section `p25_trunk_svc`, the radio's state in `core` (`remote_inhibit`).

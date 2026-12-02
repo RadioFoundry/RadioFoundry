@@ -63,6 +63,12 @@ can't store a codeplug or keep its settings when turned off. The [web installer]
 after the backup it takes when it installs RadioFoundry. The backup holds a copy of that data. The calibration isn't
 touched.
 
+A radio a P25 trunking system has inhibited ([radio inhibit](07-channels-zones-vfo.md#radio-inhibit)) brings up a
+warning when you read it or write it. After a read you acknowledge it with **I understand**. Before a write it asks
+whether to rewrite the radio and clear the inhibit: **No** is the default (Enter chooses it) and writes nothing;
+**Yes** rewrites the whole codeplug, even when nothing changed, and the rewrite clears the inhibit. It takes longer
+than a write of the changes alone.
+
 A radio whose memory chip is too small for RadioFoundry's settings area can't store a codeplug at all. The editor
 says so instead of reading it ([radios](23-radios.md) lists the models where this can happen).
 

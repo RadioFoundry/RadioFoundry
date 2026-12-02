@@ -518,6 +518,12 @@ dialog.confirm { max-width: 36rem; width: calc(100% - 2 * var(--space-4)); borde
 	background: var(--surface); color: var(--text); padding: var(--space-5); }
 dialog.confirm::backdrop { background: rgb(0 0 0 / 0.45); }
 dialog.confirm h2 { margin-top: 0; }
+/* a P25 trunking system's radio inhibit (editor inhibitWarning): yellow and black hazard stripes round the window */
+dialog.hazard { border: 14px solid #f5c400; border-image: repeating-linear-gradient(-45deg, #f5c400 0 12px, #111 12px 24px) 14;
+	border-radius: 0; }
+dialog.hazard h2 { color: var(--bad); }
+dialog.hazard h2::before { content: "\26A0\FE0E  "; }
+dialog.hazard .hazard-ask { font-weight: 700; }
 /* the flasher's beta notice: a long read, so it scrolls inside the window and keeps its sections apart */
 dialog.beta-notice { max-width: 40rem; max-height: calc(100dvh - 2 * var(--space-4)); overflow-y: auto; }
 dialog.beta-notice h2:focus { outline: none; }
