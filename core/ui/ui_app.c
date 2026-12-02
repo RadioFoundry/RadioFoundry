@@ -237,7 +237,7 @@ void ui_pop(void)
 	dirty = true;
 }
 
-// A trunking system's radio inhibit (view.remote_inhibit; p25-trunking.md 5.6): the radio looks off. Nothing drawn,
+// A trunking system's radio inhibit (view.remote_inhibit; p25-trunking.md 5.1): the radio looks off. Nothing drawn,
 // no light, every key dropped (PTT the radio core refuses), until the inhibit is cleared; then Home
 static bool inhibited;
 
@@ -2541,6 +2541,8 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 #endif
 	if (v->remote_inhibit != inhibited) {
 		inhibited = v->remote_inhibit;
+		last_use_ms = now;	// auto power-off counts from here, not from before the inhibit
+		off_warned = false;
 		ui_go_home();	// on: nothing left open behind the blank screen; off: Home
 		ui_st.toast = NULL;
 		return true;

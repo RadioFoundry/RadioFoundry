@@ -598,26 +598,31 @@ static void inhibit_set(p25_follow_t *f, bool on, uint32_t now)
 			f->view.req = P25_REQ_IDLE;
 		if (f->acc.pend == P25_ISP_GRP_V_REQ)
 			acc_drop(f);
+		if (f->view.reg == P25_REG_AFF)
+			aff_start(f, now);	// an affiliation in flight ends: inhibited, it affiliates to none
 	} else if (f->view.reg == P25_REG_READY && c->talk_group && tx_on(f) && !(c->flags & P25_FOLLOW_NO_REG)) {
 		aff_start(f, now);	// back to the talk group (TIA-102.AABD-B 13.4.2)
 	}
 }
 
-// A command of class $00 to us. Inhibit and uninhibit change the state whether or not the response can go: the
-// system takes the unit as inhibited with or without it (TIA-102.AABD-B 13.3)
+// A command of class $00 to our current WUID: the unit ID this system accepted in registration. A WUID means
+// something only within the system that assigned it (TIA-102.AABD-B 2.3, 6.2, 13.3.2), so a system the radio only
+// listens to (receive only, blocked: sys_block) or hasn't registered with can't inhibit it. Inhibit and uninhibit
+// change the state even if the response can't go yet: the system takes the unit as inhibited with or without it (13.3)
 static void xfn_cmd(p25_follow_t *f, uint8_t cls, uint8_t op, uint32_t arg, uint32_t dst, uint32_t now)
 {
 	const p25_follow_cfg_t *c = f->cfg;
 
-	if (!c->unit_id || dst != c->unit_id || cls != P25_XFN_CLASS_UNIT)
+	// (tx_on: also never from a block that failed its CRC, taken with P25_FOLLOW_BAD_CRC)
+	if (!tx_on(f) || f->acc.blocked || (f->view.reg != P25_REG_AFF && f->view.reg != P25_REG_READY) ||
+	    dst != c->unit_id || cls != P25_XFN_CLASS_UNIT)
 		return;
 	count8(&f->view.xfn_rx);
 	if (op != P25_XFN_INHIBIT && op != P25_XFN_UNINHIBIT && op != P25_XFN_CHECK)
 		return;	// (detach and the reserved operands: not answered)
 	if ((op == P25_XFN_INHIBIT) != f->view.inhibited && op != P25_XFN_CHECK)
 		inhibit_set(f, op == P25_XFN_INHIBIT, now);
-	if (tx_on(f) && !f->acc.blocked)
-		rsp_queue(f, (uint8_t)(op | P25_XFN_ACK), arg, now);
+	rsp_queue(f, (uint8_t)(op | P25_XFN_ACK), arg, now);
 }
 
 // On the control channel held, every tick: registration when due, the block in hand sent, resent or given up
@@ -884,8 +889,8 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 		break;
 	case P25_TSBK_ACK_FNE:
 		// The FNE took our extended function response: no more sends of it
-		if (rsp_went(&f->acc) && m.u.rsp.svc == P25_ISP_EXT_FNCT_RSP && c->unit_id &&
-		    m.u.rsp.dst == c->unit_id) {
+		// (a response is queued only with a unit ID)
+		if (rsp_went(&f->acc) && m.u.rsp.svc == P25_ISP_EXT_FNCT_RSP && m.u.rsp.dst == c->unit_id) {
 			f->acc.rsp = false;
 			count8(&f->view.xfn_acked);
 		}

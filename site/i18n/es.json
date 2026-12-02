@@ -338,6 +338,7 @@
  "screen.home_locked": "Inicio, teclas bloqueadas",
  "screen.home_usb_ip": "Inicio con USB como adaptador de red, esperando a la computadora (IP)",
  "screen.home_usb_ip_up": "Inicio con la computadora conectada por red USB (IP y las flechas de enlace)",
+ "screen.inhibited": "Inhibida por un sistema troncalizado P25: en blanco, como apagada",
  "screen.home_reply": "Inicio, responder a quien llama",
  "screen.home_temporary": "Inicio, destino de habla temporal",
  "screen.home_vfo_entry": "VFO, escribir una frecuencia",

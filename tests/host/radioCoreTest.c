@@ -541,6 +541,8 @@ bool codeplug_set_quick_keys(const uint16_t in[CODEPLUG_QUICK_KEYS])
 	return true;
 }
 uint32_t codeplug_serial(void) { return cp_serial; }
+static uint32_t cp_rewrites;
+uint32_t codeplug_rewrites(void) { return cp_rewrites; }
 uint16_t codeplug_channel_count(void) { return NCH; }
 bool codeplug_channel(uint16_t n, channel_t *out)
 {
@@ -929,7 +931,7 @@ static void start(void)
 	radio_sm_init(&sm, now);
 }
 
-// A saved radio inhibit (settings p25_inhibit; p25-trunking.md 5.6), in any build: at power-up the radio looks off.
+// A saved radio inhibit (settings p25_inhibit; p25-trunking.md 5.1), in any build: at power-up the radio looks off.
 // No speaker, no LED, no vibration and no transmission, until cleared
 static void test_remote_inhibit_dark(void)
 {
@@ -4056,6 +4058,17 @@ static void test_hotspot_cwid(void)
 	radio_sm_set_settings(&sm, &set, now);
 	hs_run(100);
 	CHECK(sm.dmr_keyed && hw_mode == RADIO_MODE_DMR);
+
+	// A system's radio inhibit holds the ID's carrier as TX inhibit does (tx_held: whatever keys); the hotspot's
+	// keying is not armed again meanwhile
+	sm.view.remote_inhibit = true;
+	tx0 = hw.tx_calls;
+	radio_hs_cw_get_stats(&cs0);
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"AB", 2);
+	hs_run(1500);
+	radio_hs_cw_get_stats(&cs);
+	CHECK(hw.tx_calls == tx0 && tone.hz == 0 && sm.cw_phase == 0 && cs.sent == cs0.sent && !cs.active && !sm.dmr_keyed);
+	sm.view.remote_inhibit = false;
 	radio_hs_cw_get_stats(&cs0);
 
 	// Hotspot mode left in the middle of an ID: cut, counted as not sent
@@ -8562,6 +8575,13 @@ static void test_p25_trunk_inhibit(void)
 	run(1500);
 	CHECK(sm.view.remote_inhibit && inhibit_saved() && site.xfn_rx >= 1 && site.xfn_op == (P25_XFN_INHIBIT | P25_XFN_ACK) &&
 	      site.bad_rx == 0 && hw.tx_hz == TS_CC1 + TS_OFFSET);
+	{
+		static char buf[2048];
+		dl_text_t t;
+		dl_text_init(&t, buf, sizeof buf);
+		debuglink_view_p25_trunk_svc(&t);
+		CHECK(strstr(buf, "p25t.inhibit=1\np25t.xfn_rx=1\np25t.xfn_tx=") != NULL);
+	}
 	int keyed = hw.tx_calls;
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REMOTE_INHIBIT && hw.tx_calls == keyed);
@@ -8601,11 +8621,15 @@ static void test_p25_trunk_inhibit(void)
 	radio_p25_trunk_view(&tv);
 	CHECK(!sm.view.remote_inhibit && !inhibit_saved() && !tv.v.inhibited && site.xfn_rx == acks);
 
-	// Inhibited again, then a codeplug written clears it
+	// Inhibited again. A change to the codeplug that isn't a rewrite (a zone shared over the air, an edit) leaves it;
+	// a codeplug written whole clears it, even the same codeplug
 	site_xfn(P25_XFN_INHIBIT, 4321);
 	run(1500);
 	CHECK(sm.view.remote_inhibit && inhibit_saved());
 	cp_serial++;
+	run(1500);
+	CHECK(sm.view.remote_inhibit && inhibit_saved());
+	cp_rewrites++;
 	run(1500);
 	radio_p25_trunk_view(&tv);
 	CHECK(!sm.view.remote_inhibit && !inhibit_saved() && !tv.v.inhibited);

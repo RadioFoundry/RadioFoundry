@@ -92,6 +92,16 @@ Answers to one unit, read when the transmit side is on (5):
 RV and GAV: 0 accepted, 1 failed (try again), 2 denied, 3 refused. The service type of a deny or queued response is the
 opcode of the request it answers.
 
+Commands to one unit (5.1):
+
+| Opcode | Message | Fields read (bit offsets in the arguments) |
+|---|---|---|
+| `0x24` | extended function command | class 8 @0, operand 8 @8, arguments 24 @16 (the source ID), target 24 @40 |
+| `0x20` | acknowledge response, FNE | AIV 1 @0, EX 1 @1, service type 6 @2, additional information 32 @8, target 24 @40 |
+
+The extended function command's extended form (AMBTC `0x17`, opcode `0x24`: target in header octets 3-5, the class,
+operand and arguments in data octets 2-6) is read into the same message. Its source WACN and system are not checked.
+
 Not decoded, counted by opcode in the view and skipped: every other opcode of the standard table; any block with a
 MFID other than `0x00` or `0x01` (a manufacturer's own message, whatever its opcode); any protected block (its
 arguments are encrypted). A multi-block trunking packet's header is recognized (format `0x15` or `0x17`, service
@@ -112,6 +122,7 @@ MFID `0x00`, LB set.
 | `0x2C` | unit registration request | reserved 8, WACN 20 @8, system 12 @28, unit ID 24 @40 |
 | `0x28` | group affiliation request | reserved 12, system 12 @12, group 16 @24, unit ID 24 @40 |
 | `0x00` | group voice service request | service options 8 @0, reserved 16, group 16 @24, unit ID 24 @40 |
+| `0x24` | extended function response | class 8 @0, operand 8 @8, arguments 24 @16 (the command's source ID), unit ID 24 @40 |
 
 The registration request carries the WACN and system ID the control channel names (or the configured ones). Service
 options are 0 (no emergency, clear, half duplex, priority 0). The affiliation request's reserved bits are 0; it
@@ -257,6 +268,48 @@ View additions: `reg`, `req`, `deny_svc`, `deny_reason`, `aff_tg`, `talk_hz`, an
 accepted, affiliations sent and accepted, requests sent and granted, denials, queued responses, timeouts, sends the
 caller refused, and waits on a busy inbound channel.
 
+### 5.1 Radio inhibit
+
+A system disables a radio, and enables it again, with extended function commands of class `$00` (TIA-102.AABC-D
+6.2.6, TIA-102.AABD-B 13.2-13.4). Taken on a trunked system that accepted the radio's registration, always: no setting turns it off
+and the source is not checked. The command is addressed to the unit's current WUID, which means something only within
+the system that assigned it in registration (TIA-102.AABD-B 2.3, 6.2, 13.3.2). So it is not taken before the
+registration is accepted, nor on a system the radio only listens to (receive only, or blocked, 5): there the same
+number names another radio. Never taken in another mode.
+
+| Operand | Command | The follower |
+|---|---|---|
+| `$7F` | radio inhibit | `view.inhibited` set; a voice request or an affiliation in hand dropped; acknowledged `$FF` |
+| `$7E` | radio uninhibit | `view.inhibited` cleared; affiliates again when registered with a talk group; acknowledged `$FE`, also when not inhibited |
+| `$00` | radio check | acknowledged `$80`, sent once |
+| `$7D`, others | radio detach, reserved | counted, not answered |
+
+A command counts only with class `$00`, the target our `unit_id`, the registration accepted (`view.reg` `P25_REG_AFF` or `P25_REG_READY`) and a block that passed its CRC (one taken with accept invalid CRC never changes the state). Inhibit and uninhibit change the state whether or
+not the acknowledgment can go yet. The
+acknowledgment is the inbound extended function response (2.1): the operand with bit 7 set, the arguments the command's
+source. It has its own slot ahead of the request in hand, which waits and goes on after it. It is sent again like a
+request (three sends) until an acknowledge response, FNE (`0x20`), names service type `0x24` and our unit. The reply
+is always the one-block form, also to an extended command: there is no multi-block inbound packet.
+
+While inhibited:
+
+| | |
+|---|---|
+| Follower | registration as usual; no affiliation; grants not followed; `p25_follow_can_talk` returns `P25_TALK_INHIBITED` (PTT reason `RADIO_TRUNK_WHY_INHIBITED`) |
+| Radio core | PTT refused first of all (`TXDENY_REMOTE_INHIBIT`), and every other keying held where all of them are checked (`tx_held`: a beacon, the hotspot, a CW ID); speaker, broadcast receiver, second receiver, beeps, signaling tones, LEDs and vibration off. The follower's own blocks (its registration and the acknowledgment) still key (`p25t_burst`), its red LED dark |
+| UI | the screen cleared (black, or paper on a 1 bpp panel), the backlight off (not lifted to the dim level), every key dropped, no low battery or auto power-off warning (auto power-off would stop the radio hearing the uninhibit; its idle time counts again from the clear); the debug link's `ui.screen` reads `inhibited`. Cleared: Home |
+
+The state is kept in the settings store (`p25_inhibit`, [settings-store.md](settings-store.md)) as it changes, and read
+at power-up in any build: the radio comes back looking off on the channel it was on, and its follower begins inhibited
+(`p25_follow_cfg_t.inhibited`). It clears on the system's uninhibit, a codeplug written, the debug link's RADIO op 44
+([debuglink.md](debuglink.md)) or a factory reset. A codeplug written is a CPS or TFTP session that wrote the image
+(`codeplug_rewrites`), even with the same bytes; a change that isn't one (an edit on the radio, a zone shared over
+the air) leaves the inhibit. A clear on the radio tells a running follower (`p25_follow_set_inhibited`), which sends
+nothing for it. The null group affiliation the standard allows on an inhibit is not sent.
+
+View: `inhibited`, and counters of commands for this unit (`xfn_rx`), acknowledgments sent (`xfn_tx`) and confirmed
+(`xfn_acked`). The debug link shows them in section `p25_trunk_svc`, the radio's state in `core` (`remote_inhibit`).
+
 ## 6. Configuration
 
 `p25_follow_cfg_t`, from a trunked channel's codeplug record:
@@ -328,12 +381,15 @@ outside the radio's bands, finds the system on a second control channel programm
 and hunts again on return. With transmit on, the fake site reads the radio's inbound bursts and answers: registration
 and affiliation, PTT refused before them, a request granted (the radio keys on the voice channel's inbound frequency
 with its unit and group, then comes back), a denied and a queued request, no answer (three sends, then a timeout), a
-grant to a channel outside the bands. `p25TrunkTest` checks the inbound layouts and the follower's access timers.
+grant to a channel outside the bands; a radio inhibit and uninhibit, acknowledged, kept across a restart and cleared by
+the system, the debug link and a codeplug write (5.1). `p25TrunkTest` checks the inbound layouts, the follower's access
+timers and its extended function commands.
 `tests/hil/test_p25.py`: `test_p25_trunk_follow` (opt-in, receive only) on a live system; `test_p25_trunk_tx` (opt-in,
 the bench and the radio transmit) against a control channel the bench plays (8); and `test_p25_trunk_rx` (opt-in, two
 bench transmitters, the radio only receives on a listen-only system): the control channel grants another unit's call
 while a second transmitter plays that call on the voice channel. The last two have run on a radio; the first needs a
-live system.
+live system. `test_p25_trunk_inhibit` (opt-in, the bench and the radio transmit) has the bench's control channel
+inhibit the radio and enable it again, and reads its acknowledgments on the inbound frequency; not yet run on a radio.
 
 ## 8. Bench tools
 
@@ -348,6 +404,7 @@ captures come from its FM discriminator (`fsk4_bench.py disc`).
 | `... --aff 1234567:201 --aff-at 0` | an affiliation response for group 201 |
 | `... --grant 201:100a:1234567 --grant-at 0` | a group voice grant of channel `0x100A` to that unit and group |
 | `... --deny 1234567 --deny-at 5:3`, `--queue 1234567:0x2f --queue-at 5:3` | a deny or queued response to the voice request, in units 5 to 7 |
+| `... --xfn 1234567:7f --xfn-at 2:0:3` | a radio inhibit to that unit from `$FFFFFC` (the FNE's dispatch) in every third unit from 2 (`7e` uninhibit, `0` radio check; `:SRC` another source) (5.1) |
 | `p25tool.py decode in.dibits --inbound`, `p25tool.py disc in.raw --meta in.json --inbound` | the radio's inbound bursts: each request and its fields |
 | `p25tool.py disc voice.raw --meta voice.json` | the radio's call on the granted channel (a conventional call) |
 | `p25tool.py inbound in.dibits --expect in.json --src 1234567 --tg 201` | the three requests a radio sends, for checking the decode side |
@@ -373,6 +430,7 @@ of a live control channel settles them.
 | The sense of the transmit offset's sign bit (1: above) | as stated |
 | The inbound request layouts (2.1): field order and reserved bits of `0x2C`, `0x28`, `0x00` | as stated; a capture of another radio, or the site's answers, settles them |
 | The answer layouts (2): registration, affiliation, deny and queued responses | as stated; an answer that doesn't name our unit is ignored, so a wrong guess shows as no answer (`timeouts`) |
+| The extended function layouts (2, 2.1) and the acknowledge response's: command, response, `0x20` | from TIA-102.AABC-D 6.1.7, 6.2.1, 6.2.6, not yet checked against a live system; a command not naming our unit is ignored |
 | A grant answering our request is `0x00` with our unit as the source | as stated; the explicit form or another source is not taken as ours |
 | When a subscriber may send on the inbound channel: after an idle status symbol, how long after it, and the random wait | after a block heard since the tune, not while the last status symbol says busy; waits as in 5 |
 | The response timer, resend count and registration backoff a site expects | 1 s, three sends, 10 s to 60 s |

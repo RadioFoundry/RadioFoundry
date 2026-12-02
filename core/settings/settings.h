@@ -256,7 +256,7 @@ typedef struct {
 	// copy 60 bytes
 	uint8_t sig_dmr[3];
 	uint8_t sig_fm[3];
-	// A P25 radio inhibit kept across a restart (p25-trunking.md 5.6; was reserved11[0]: an older record reads none):
+	// A P25 radio inhibit kept across a restart (p25-trunking.md 5.1; was reserved11[0]: an older record reads none):
 	// SETTINGS_P25_INHIBITED set, the radio looks off until the system's uninhibit, a codeplug written, the debug link's
 	// request or a factory reset clears it
 	uint8_t p25_inhibit;

@@ -338,6 +338,7 @@
  "screen.home_locked": "Home, tasti bloccati",
  "screen.home_usb_ip": "Home con USB come scheda di rete, in attesa del computer (IP)",
  "screen.home_usb_ip_up": "Home con il computer collegato via rete USB (IP e frecce del collegamento)",
+ "screen.inhibited": "Inibita da un sistema trunking P25: vuota, come spenta",
  "screen.home_reply": "Home, risposta al chiamante",
  "screen.home_temporary": "Home, destinazione temporanea",
  "screen.home_vfo_entry": "VFO, digitazione di una frequenza",

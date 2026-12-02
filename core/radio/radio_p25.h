@@ -108,7 +108,7 @@ typedef struct {
 } radio_p25_trunk_view_t;
 void radio_p25_trunk_view(radio_p25_trunk_view_t *out);
 
-// The radio's inhibit (radio task; docs/spec/p25-trunking.md 5.6): the radio core gives the kept state at start and
+// The radio's inhibit (radio task; docs/spec/p25-trunking.md 5.1): the radio core gives the kept state at start and
 // when it clears it; a trunked channel's follower begins with it, and is told of a change. radio_p25_inhibited is that
 // state, or the follower's once the system's command changed it
 void radio_p25_set_inhibited(bool on);

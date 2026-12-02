@@ -988,17 +988,23 @@ static void testAccessEarlyAnswers(void)
 
 // Accept invalid CRC (P25_FOLLOW_BAD_CRC): a block that fails its CRC is taken when the same block failed lately, and
 // the transmit side waits while the last block taken failed
-static void cc_unit_bad(p25_follow_t *f)
+static void cc_block_bad(p25_follow_t *f, uint8_t b[P25_TSBK_BYTES])
 {
 	static uint8_t air[P25_UNIT_BYTES_MAX];
-	uint8_t b[P25_TSBK_BYTES];
 	p25_rx_unit_t u = { .duid = P25_DUID_TSDU, .nac = NAC, .nsyms = 180, .air = air };
 
-	mk_net(b, WACN, SYSID);
 	b[11] ^= 0x01;	// the CRC itself: the content stays right
 	p25_unit_begin(air, 180, NAC, P25_DUID_TSDU, 0);
 	p25_block_put(air, 0, b);
 	p25_follow_unit(f, &u, now_ms);
+}
+
+static void cc_unit_bad(p25_follow_t *f)
+{
+	uint8_t b[P25_TSBK_BYTES];
+
+	mk_net(b, WACN, SYSID);
+	cc_block_bad(f, b);
 }
 
 static void testAcceptBadCrc(void)
@@ -1035,6 +1041,18 @@ static void testAcceptBadCrc(void)
 			run_ms(&f, 300);
 			CHECK(!view(&f).unverified && nsends == 1 && last_isp().opcode == P25_ISP_U_REG_REQ,
 			      "a good block: registers (%u)", nsends);
+			// Registered: a radio inhibit in a block that failed its CRC, taken the second time, is never
+			// obeyed; a state kept across power-off needs a verified block
+			answer_reg(&f, P25_RV_ACCEPT);
+			p25_tsbk_t x = { .kind = P25_TSBK_EXT_FNCT, .last = true, .u.xfn = { .cls = P25_XFN_CLASS_UNIT,
+					 .op = P25_XFN_INHIBIT, .arg = P25_WUID_FNE_DISPATCH, .dst = OUR_UNIT } };
+			uint8_t b[P25_TSBK_BYTES];
+			for (int i = 0; i < 2; i++) {
+				p25_tsbk_make(&x, b);
+				cc_block_bad(&f, b);
+			}
+			v = view(&f);
+			CHECK(v.unverified && !v.inhibited && v.xfn_rx == 0, "an unverified inhibit: ignored");
 		}
 		p25_follow_end(&f);
 	}
@@ -1456,8 +1474,8 @@ static void testInhibit(void)
 	      "uninhibit when not inhibited: acknowledged only");
 	ack_fne(&f, P25_ISP_EXT_FNCT_RSP, OUR_UNIT);
 
-	// The acknowledgment goes ahead of a registration waiting for its answer, which still stands after it
-	cfg.talk_group = 0;
+	// Before the system accepted our registration the unit ID is not our WUID there: an inhibit is ignored. Then the
+	// acknowledgment of a radio check goes ahead of an affiliation waiting for its answer, which still stands after it
 	ntunes = nsends = ninhibit = 0;
 	inhibit_on = false;
 	now_ms = 5000;
@@ -1468,11 +1486,16 @@ static void testInhibit(void)
 	CHECK(nsends == 1 && last_isp().opcode == P25_ISP_U_REG_REQ && view(&f).reg == P25_REG_WAIT, "registering");
 	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_INHIBIT, OUR_UNIT);
 	run_ms(&f, 300);
-	CHECK(nsends == 2 && last_isp().opcode == P25_ISP_EXT_FNCT_RSP && view(&f).reg == P25_REG_WAIT,
-	      "acknowledgment ahead of the registration's answer");
-	ack_fne(&f, P25_ISP_EXT_FNCT_RSP, OUR_UNIT);
+	CHECK(nsends == 1 && !view(&f).inhibited && view(&f).xfn_rx == 0, "not registered: inhibit ignored");
 	answer_reg(&f, P25_RV_ACCEPT);
-	CHECK(view(&f).reg == P25_REG_READY && view(&f).inhibited, "registration answered after the acknowledgment");
+	run_ms(&f, 500);
+	CHECK(nsends == 2 && last_isp().opcode == P25_ISP_GRP_AFF_REQ && view(&f).reg == P25_REG_AFF, "affiliating");
+	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_CHECK, OUR_UNIT);
+	run_ms(&f, 300);
+	CHECK(nsends == 3 && last_isp().opcode == P25_ISP_EXT_FNCT_RSP && view(&f).reg == P25_REG_AFF,
+	      "acknowledgment ahead of the affiliation's answer");
+	answer_aff(&f, P25_RV_ACCEPT, 100);
+	CHECK(view(&f).reg == P25_REG_READY && !view(&f).inhibited, "affiliation answered after the acknowledgment");
 
 	// Begun inhibited (the radio kept it): registers, does not affiliate, cannot talk
 	cfg.talk_group = 100;
@@ -1494,19 +1517,33 @@ static void testInhibit(void)
 	run_ms(&f, 500);
 	CHECK(!view(&f).inhibited && nsends == 2 && last_isp().opcode == P25_ISP_GRP_AFF_REQ && view(&f).xfn_tx == 0,
 	      "cleared by the radio: affiliation, nothing else");
-
-	// A blocked system: the command is obeyed, nothing is sent
-	cfg.inhibited = false;
-	cfg.flags = P25_FOLLOW_TX | P25_FOLLOW_BLOCKED;
-	ntunes = nsends = ninhibit = 0;
-	inhibit_on = false;
-	now_ms = 5000;
-	p25_follow_begin(&f, &cfg, &ihooks, NULL, now_ms);
-	retune(&f);
-	site_ident(&f, 3);
+	// Inhibited with that affiliation waiting for its answer: it ends, and only the acknowledgment goes
+	n = nsends;
 	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_INHIBIT, OUR_UNIT);
-	run_ms(&f, 5000);
-	CHECK(view(&f).inhibited && ninhibit == 1 && nsends == 0, "blocked system: inhibited, nothing sent");
+	run_ms(&f, P25_ACC_TRIES * (P25_ACC_ANSWER_MS + 4 * P25_ACC_GAP_MS));
+	v = view(&f);
+	CHECK(v.inhibited && v.reg == P25_REG_READY && nsends > n &&
+	      xfn_sends(n, P25_XFN_INHIBIT | P25_XFN_ACK) == nsends - n, "inhibited mid-affiliation: it ends (%u sends)",
+	      nsends - n);
+
+	// A system the radio only listens to, blocked or receive only: its unit IDs aren't ours, the command is ignored
+	static const uint8_t listen[] = { P25_FOLLOW_TX | P25_FOLLOW_BLOCKED, 0 };
+	for (unsigned i = 0; i < sizeof listen; i++) {
+		cfg.inhibited = false;
+		cfg.flags = listen[i];
+		ntunes = nsends = ninhibit = 0;
+		inhibit_on = false;
+		now_ms = 5000;
+		p25_follow_begin(&f, &cfg, &ihooks, NULL, now_ms);
+		retune(&f);
+		site_ident(&f, 3);
+		xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_INHIBIT, OUR_UNIT);
+		run_ms(&f, 5000);
+		v = view(&f);
+		CHECK(!v.inhibited && ninhibit == 0 && nsends == 0 && v.xfn_rx == 0, "%s: ignored",
+		      i == 0 ? "blocked system" : "receive only");
+		p25_follow_end(&f);
+	}
 }
 
 static void site_ident_w(p25_follow_t *f, uint32_t wacn, uint8_t site)

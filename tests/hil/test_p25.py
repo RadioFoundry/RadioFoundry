@@ -943,6 +943,93 @@ def test_p25_trunk_tx(radio, sdr_bench, backup_dir, pytestconfig):
         assert lc.get("src") == unit and lc.get("tgid") == tg, f"LDU1 link control {lc}"
 
 
+# --- The radio inhibit (p25-trunking.md 5.1), against the bench's control channel ---
+
+XFN_INHIBIT, XFN_UNINHIBIT, XFN_ACK, WUID_FNE_DISPATCH = 0x7F, 0x7E, 0x80, 0xFFFFFC
+
+
+def inhibit_play(radio, sdr_bench, cc_mhz, cc, in_mhz, want):
+    """One play of the control channel cc (path, symbols) with the inbound frequency recorded, until the radio's
+    inhibit reads want ("1" or "0") in the core view and the follower's. Returns (the capture's job, that view)"""
+    job = sdr_bench.fm_rx_start(in_mhz, KEY_WAIT_S + PLAY_S, bw=16000, streams="disc")
+    t0 = time.monotonic()
+    tx = play_cc(sdr_bench, cc_mhz, cc[0], cc[1], PLAY_S)
+    if time.monotonic() - t0 > KEY_WAIT_S:
+        tx.wait(PLAY_S + 20)
+        skip("bench", f"the bench board keyed {time.monotonic() - t0:.0f} s after the request: past the recording")
+    try:
+        v = radio.wait_for(lambda x: x.get("remote_inhibit") == want and x.get("p25t.inhibit") == want, PLAY_S,
+                           sections=("core", "p25_trunk_svc"),
+                           what=f"the radio {'inhibited' if want == '1' else 'enabled again'}")
+    finally:
+        tx.wait(PLAY_S + 20)
+        done = job.wait(KEY_WAIT_S + PLAY_S + 20)
+    if done.get("gap_samples"):
+        skip("bench", f"the bench board lost samples (gap_samples {done['gap_samples']})")
+    return job, v
+
+
+@pytest.mark.feature("p25_inhibit")
+@pytest.mark.radio_tx
+@pytest.mark.codeplug_write
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.sdr_rx
+def test_p25_trunk_inhibit(radio, sdr_bench, backup_dir, pytestconfig):
+    """The bench's control channel inhibits the radio, then enables it again (extended function commands from the
+    FNE's dispatch ID): the radio takes each, acknowledges it on the inbound frequency (radio_tx), and looks off while
+    inhibited. The debug link's RADIO op 44 clears the inhibit at the end whatever happened, and the codeplug's restore
+    would too"""
+    cc_mhz, in_mhz, voice_mhz = (rig(pytestconfig, k) for k in ("p25-cc-mhz", "p25-cc-in-mhz", "p25-voice-mhz"))
+    if "P25_TRUNK" not in radio.features():
+        skip("not_built", "built without CONFIG_P25_TRUNK")
+    p25_ready(radio)
+    if not sdr_bench.can_fm_rx():
+        skip("bench", f"the bench board {sdr_bench.api_rx} has no FM receive")
+    if radio.view(["p25_trunk_svc"]).get("p25t.inhibit") is None:
+        skip("not_built", "firmware without the radio inhibit (no p25_trunk_svc view)")
+    from test_cps import codeplug_edited
+    cc_hz, in_hz, voice_in_hz = (round(m * 1e6) for m in (cc_mhz, in_mhz, voice_mhz))
+    plan = site_plan(cc_hz, in_hz, voice_in_hz)
+    number, regions = trunk_slot(radio, backup_dir)
+    with codeplug_edited(radio, backup_dir, lambda img: make_p25_trunk(img, number, plan, cc_hz, in_hz), "p25tinh",
+                         regions):
+        v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25_TRUNK) and x.get("p25t.on") == "1", 6.0,
+                           sections=("core", "channel", "p25", "p25_trunk"), what="the trunked channel running")
+        if v.get("mode") != "p25":
+            skip("no_hw", "the channel is parked: the board's air interface can't carry P25")
+        if v.get("p25t.tx") != "1":
+            skip("state", "the follower's transmit side is off (no unit ID or no talk group)")
+        unit = as_int(v.get("p25.run.unit_id")) or as_int(v.get("p25.unit_id")) or 0
+        tg = as_int(v.get("p25.run.tx_dst")) or 0
+        if not unit or not tg:
+            skip("state", f"no unit ID or talk group to answer (unit {unit}, talk group {tg})")
+        radio.lowest_power()
+        try:
+            with tempfile.TemporaryDirectory() as tmp, sdr_bench.lease():
+                def site(op):
+                    return cc_file(tmp, plan, "--reg", unit, "--reg-at", "0:0:3", "--aff", f"{unit}:{tg}",
+                                   "--aff-at", "1:0:3", "--xfn", f"{unit}:{op:x}", "--xfn-at", "2:0:3")
+                inh, v1 = inhibit_play(radio, sdr_bench, cc_mhz, site(XFN_INHIBIT), in_mhz, "1")
+                ui = radio.view(["core", "link"])
+                print(f"\ninhibited: screen {ui.get('ui.screen')}, commands {v1.get('p25t.xfn_rx')}, acknowledged "
+                      f"{v1.get('p25t.xfn_tx')}")
+                assert ui.get("ui.screen") == "inhibited", f"the screen while inhibited: {ui.get('ui.screen')}"
+                assert v1.get("p25t.inhibit") == "1" and (as_int(v1.get("p25t.xfn_tx")) or 0) >= 1, v1
+                uninh, v2 = inhibit_play(radio, sdr_bench, cc_mhz, site(XFN_UNINHIBIT), in_mhz, "0")
+        finally:
+            radio.link.uninhibit()
+            radio.wait_for(lambda x: x.get("remote_inhibit") == "0", 3.0, sections=("core",),
+                           what="the inhibit cleared over the debug link")
+
+    for name, job, op in (("inhibit", inh, XFN_INHIBIT), ("uninhibit", uninh, XFN_UNINHIBIT)):
+        acks = inbound_blocks(job).get("ext_fnct_rsp", [])
+        print(f"{name}: acknowledgments {acks}")
+        assert acks, f"{name}: no acknowledgment heard on the inbound frequency"
+        assert all(m["cls"] == 0 and m["op"] == op | XFN_ACK and m["src"] == unit and m["arg"] == WUID_FNE_DISPATCH
+                   for m in acks), f"{name}: acknowledgments {acks}"
+
+
 P25T_REG_BLOCKED = 8
 
 

@@ -974,6 +974,7 @@ static bool sim_cp_insert;		// cpwrite: zone 0 starts with channel 40, its other
 static uint16_t sim_cp_deleted;		// cpdel:N: channel N is in no zone
 static uint8_t sim_zone_size[3];	// zonesize:Z,N: zone Z has its first N channels only (0: all)
 uint32_t codeplug_serial(void) { return sim_cp_serial; }
+uint32_t codeplug_rewrites(void) { return 0; }
 
 bool codeplug_zone(uint16_t index, zone_t *out)
 {

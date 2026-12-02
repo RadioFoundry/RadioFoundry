@@ -111,6 +111,7 @@ static uint32_t fl_base = DEFAULT_FLASH_BASE;
 
 static codeplug_source_t source = CODEPLUG_NONE;
 static uint32_t serial;
+static uint32_t rewrites;	// codeplug_written calls: the image written whole, the same bytes or not
 // Open-firmware evidence (codeplug-stock-tyt.md 2, step 1), which codeplug_foreign() decides from (no flag of its own:
 // RAM is tight on some radios)
 static uint16_t ev_good, ev_bad;
@@ -617,7 +618,13 @@ bool codeplug_accept_take(codeplug_accept_t *store)
 codeplug_source_t codeplug_written(void)
 {
 	accept = CODEPLUG_ACCEPT_DROPPED | ACCEPT_UNSTORED;
+	rewrites++;
 	return codeplug_reload();
+}
+
+uint32_t codeplug_rewrites(void)
+{
+	return rewrites;
 }
 
 void codeplug_evidence(uint16_t *good, uint16_t *bad)

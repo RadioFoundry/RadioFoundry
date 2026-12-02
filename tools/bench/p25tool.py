@@ -16,7 +16,7 @@ than its sources).
                [--units N] [--ch 1004] [--base HZ] [--spacing HZ] [--tx-offset HZ]
                [--grant TG:CH[:SRC[:SVC]] [--grant-at FIRST[:COUNT[:EVERY]]]] [--reg UNIT[:RV] [--reg-at FIRST[:COUNT[:EVERY]]]]
                [--aff UNIT:TG[:GAV] [--aff-at ...]] [--deny UNIT[:REASON[:SVC]] [--deny-at ...]]
-               [--queue UNIT[:REASON[:SVC]] [--queue-at ...]]
+               [--queue UNIT[:REASON[:SVC]] [--queue-at ...]] [--xfn UNIT:OP[:SRC] [--xfn-at ...]]
     p25tool.py inbound OUT.dibits --expect EXP.json [--nac 293] [--src N] [--tg N] [--wacn A4C21] [--sysid 2F3]
                [--svc N] [--gap SYMS] [--reps N]
     p25tool.py mod IN.dibits OUT.raw [--rate HZ] [--full HZ] [--dev-scale PCT] [--offset HZ] [--noise HZ] [--ppm P]
@@ -51,7 +51,8 @@ numbers from 0; COUNT 0 or left out: to the end; EVERY: each EVERYth of them, wh
 through room for its broadcasts; the expect file gives each unit's symbol position): --grant a group voice grant
 (CH in hex: identifier in the top four bits; default from unit 10), --reg a registration response (RV 0 accept, 1
 fail, 2 deny, 3 refused; from unit 5), --aff an affiliation response (from unit 8), --deny and --queue a deny or
-queued response to a group voice request (REASON 0x10 and 0x2F unless given; from unit 12). Play the file in a loop
+queued response to a group voice request (REASON 0x10 and 0x2F unless given; from unit 12), --xfn an extended
+function command to the unit from SRC (FFFFFC, the FNE's dispatch, unless given; from unit 6). Play the file in a loop
 for a site that keeps answering. decode and disc with --trunk take trunking units too and print each block's message;
 with a cc expect file they compare blocks.
 
@@ -422,7 +423,8 @@ def cmd_disc(a):
 def cmd_cc(a):
     d = run(["cc", a.out, a.expect] + pass_opts(a, ["nac", "wacn", "sysid", "rfss", "site", "units", "ch", "base",
                                                     "spacing", "tx-offset", "grant", "grant-at", "reg", "reg-at", "aff",
-                                                    "aff-at", "deny", "deny-at", "queue", "queue-at", "unpacked"]))[-1]
+                                                    "aff-at", "deny", "deny-at", "queue", "queue-at", "xfn", "xfn-at",
+                                                    "unpacked"]))[-1]
     print(f"{a.out}: {d['syms']} symbols ({d['syms'] / 4800:.3f} s at 4800/s), {d['units']} units; expect: {a.expect}")
     return 0
 
@@ -547,6 +549,15 @@ def cmd_selftest(a):
         print(f"{'ok  ' if ok else 'FAIL'} cc with answers: blocks {r['blocks_found']} of {r['blocks_expected']}, {got}")
         if not ok:
             fails.append("cc with answers")
+        # The radio inhibit: an extended function command to unit 1234567 from the FNE's dispatch (p25-trunking.md 5.1)
+        run(["cc", p("xfn.dibits"), p("xfn.json"), "--units", 20, "--xfn", "1234567:7f", "--xfn-at", "4:3"])
+        msgs = [b["msg"] for d in run(["decode", p("xfn.dibits"), "--trunk"]) if d["ev"] == "unit"
+                for b in d.get("blocks", []) if b["msg"].get("kind") == "ext_fnct"]
+        ok = len(msgs) == 3 and all(m["cls"] == 0 and m["op"] == 0x7F and m["arg"] == 0xFFFFFC and m["dst"] == 1234567
+                                    for m in msgs)
+        print(f"{'ok  ' if ok else 'FAIL'} cc with an inhibit: {len(msgs)} extended function commands")
+        if not ok:
+            fails.append("cc with an inhibit")
         # A site that answers all through its file, one answer a unit: the broadcasts keep their turn
         run(["cc", p("loop.dibits"), p("loop.json"), "--units", 27, "--reg", 1234567, "--reg-at", "0:0:3", "--aff",
              "1234567:201", "--aff-at", "1:0:3", "--grant", "201:100a:1234567", "--grant-at", "2:0:3"])
@@ -652,6 +663,10 @@ def main(argv=None):
     c.add_argument("--deny-at", default=None, metavar="FIRST[:COUNT[:EVERY]]", help="(12)")
     c.add_argument("--queue", default=None, metavar="UNIT[:REASON[:SVC]]", help="a queued response")
     c.add_argument("--queue-at", default=None, metavar="FIRST[:COUNT[:EVERY]]", help="(12)")
+    c.add_argument("--xfn", default=None, metavar="UNIT:OP[:SRC]",
+                   help="an extended function command, class 0 (OP hex: 7f inhibit, 7e uninhibit, 0 radio check; "
+                        "SRC FFFFFC)")
+    c.add_argument("--xfn-at", default=None, metavar="FIRST[:COUNT[:EVERY]]", help="(6)")
     c.add_argument("--unpacked", action="store_true", help="one symbol a byte")
     c.set_defaults(fn=cmd_cc)
 
