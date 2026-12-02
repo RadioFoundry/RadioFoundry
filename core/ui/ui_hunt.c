@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Tools > Fox hunt (docs/spec/radio-features.md, "Fox hunt"; docs/spec/ui.md 2.3): the receiver as a direction finder's
-// meter. The page starts the hunt and leaving it ends it. It shows the strength large (dBm, or dB from the zero), a bar over a 30 dB window that follows the signal, the peak, the last 30 s as a
-// trace, and the attenuator, harmonic and sound. Up / Down step the attenuator, Left / Right the harmonic, OK zeroes;
+// meter. The page starts the hunt and leaving it ends it. It shows the strength large (dBm, or relative: dB from
+// the reference), a bar over a 30 dB window that follows the signal, the peak, the last 30 s as a trace, and the
+// detune, harmonic and sound. Up / Down step the detune, Left / Right the harmonic, OK toggles the relative reading;
 // # (long OK without it) opens the options, where every other action is; on a keypad 1 changes the sound (ticks, the
 // fox's own audio, silent), 0 resets the peak. * keeps its quick settings
 #include "config.h"
@@ -213,10 +214,22 @@ static void hunt_draw(void)
 	if (th >= 12)
 		draw_trace(v, x0, y, bw, th);
 
+	// OK toggles the reference, so the hint names what the next press does: relative from dBm, dBm from relative
 	bool ctx = ui_has_action(ACT_CONTEXT);
-	const char *hint = ctx ? TR(HUNT_HINT, "Up Down att  OK zero  # more") : TR(HUNT_HINT_HOLD, "Up Down att  OK zero  Hold OK more");
-	if (gfx_text_width(sf, hint) > w - 2)
-		hint = ctx ? TR(HUNT_HINT_SHORT, "OK zero  # more") : TR(HUNT_HINT_HOLD_SHORT, "OK zero  Hold OK more");
+	const char *hint;
+	if (!v->hunt_zeroed)
+		hint = ctx ? TR(HUNT_HINT_RELATIVE, "Up Down detune  OK relative  # more")
+			   : TR(HUNT_HINT_HOLD_RELATIVE, "Up Down detune  OK relative  Hold OK more");
+	else
+		hint = ctx ? TR(HUNT_HINT_DBM, "Up Down detune  OK dBm  # more")
+			   : TR(HUNT_HINT_HOLD_DBM, "Up Down detune  OK dBm  Hold OK more");
+	if (gfx_text_width(sf, hint) > w - 2) {
+		if (!v->hunt_zeroed)
+			hint = ctx ? TR(HUNT_HINT_SHORT_RELATIVE, "OK relative  # more")
+				   : TR(HUNT_HINT_HOLD_SHORT_RELATIVE, "OK relative  Hold OK more");
+		else
+			hint = ctx ? TR(HUNT_HINT_SHORT_DBM, "OK dBm  # more") : TR(HUNT_HINT_HOLD_SHORT_DBM, "OK dBm  Hold OK more");
+	}
 	ui_draw_bottom(&ui_st, hint);
 }
 
@@ -325,7 +338,7 @@ static uint16_t opt_count(void) { return HO_COUNT; }
 static void opt_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[HO_COUNT] = { TRN(HUNT_ROW_HARMONIC, "Harmonic"), TRN(SET_ROW_SOUND, "Sound"),
-		TRN(HUNT_ROW_ZERO, "Zero here"), TRN(HUNT_ROW_PEAK, "Reset peak") };
+		TRN(HUNT_ROW_RELATIVE, "Relative"), TRN(HUNT_ROW_PEAK, "Reset peak") };
 	const radio_view_t *v = ui_view();
 	str_copy(it->label, sizeof it->label, tr(names[i]));
 	sbuf_t b;

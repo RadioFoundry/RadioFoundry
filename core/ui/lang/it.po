@@ -1603,24 +1603,44 @@ msgid "Peak "
 msgstr "Picco "
 
 #: core/ui/ui_hunt.c
-msgctxt "HUNT_HINT"
-msgid "Up Down att  OK zero  # more"
-msgstr "Su Giù att  OK zero  # altro"
+msgctxt "HUNT_HINT_RELATIVE"
+msgid "Up Down detune  OK relative  # more"
+msgstr "Su Giù scosta  OK relativo  # altro"
 
 #: core/ui/ui_hunt.c
-msgctxt "HUNT_HINT_HOLD"
-msgid "Up Down att  OK zero  Hold OK more"
-msgstr "Su Giù att  OK zero  Tieni OK altro"
+msgctxt "HUNT_HINT_HOLD_RELATIVE"
+msgid "Up Down detune  OK relative  Hold OK more"
+msgstr "Su Giù scosta  OK relativo  Tieni OK altro"
 
 #: core/ui/ui_hunt.c
-msgctxt "HUNT_HINT_SHORT"
-msgid "OK zero  # more"
-msgstr "OK zero  # altro"
+msgctxt "HUNT_HINT_DBM"
+msgid "Up Down detune  OK dBm  # more"
+msgstr "Su Giù scosta  OK dBm  # altro"
 
 #: core/ui/ui_hunt.c
-msgctxt "HUNT_HINT_HOLD_SHORT"
-msgid "OK zero  Hold OK more"
-msgstr "OK zero  Tieni OK altro"
+msgctxt "HUNT_HINT_HOLD_DBM"
+msgid "Up Down detune  OK dBm  Hold OK more"
+msgstr "Su Giù scosta  OK dBm  Tieni OK altro"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_SHORT_RELATIVE"
+msgid "OK relative  # more"
+msgstr "OK relativo  # altro"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_HOLD_SHORT_RELATIVE"
+msgid "OK relative  Hold OK more"
+msgstr "OK relativo  Tieni OK altro"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_SHORT_DBM"
+msgid "OK dBm  # more"
+msgstr "OK dBm  # altro"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_HOLD_SHORT_DBM"
+msgid "OK dBm  Hold OK more"
+msgstr "OK dBm  Tieni OK altro"
 
 #: core/ui/ui_hunt.c
 msgctxt "HUNT_TOAST_NO_HARMONIC"
@@ -1643,9 +1663,9 @@ msgid "Sound"
 msgstr "Suono"
 
 #: core/ui/ui_hunt.c
-msgctxt "HUNT_ROW_ZERO"
-msgid "Zero here"
-msgstr "Zero qui"
+msgctxt "HUNT_ROW_RELATIVE"
+msgid "Relative"
+msgstr "Relativo"
 
 #: core/ui/ui_hunt.c
 msgctxt "HUNT_ROW_PEAK"

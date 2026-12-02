@@ -158,7 +158,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Add to zone | `zone_offer_zone` | Import of a one-channel offer: the zone it goes in |
 | Roaming | `roaming` | Tools 8 (7 without diagnostics): roaming on for this zone, roam now, lock to this site ([dmr-roaming.md](dmr-roaming.md) 6.2) |
 | Fox Hunt | `hunt` | Tools > Fox hunt, the eleventh tool (no digit: Up from the first row; `CONFIG_FOX_HUNT`): the fox hunt (2.6) |
-| Hunt Options | `hunt-options` | CONTEXT (long OK without CONTEXT) on the fox hunt: Harmonic, Sound, Zero here, Reset peak; OK changes the row (2.6) |
+| Hunt Options | `hunt-options` | CONTEXT (long OK without CONTEXT) on the fox hunt: Harmonic, Sound, Relative (On/Off), Reset peak; OK changes the row (2.6) |
 | Freq Trim | `freq-trim` | Settings > Advanced > Freq trim (radio-features.md 6.1): the trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at 440 MHz and at 144 MHz, in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
 (radio-features.md 6.1), so a counter or a hotspot shows each step without a reception dropped at every press. # flips the sign; on 0 it starts a negative entry (a radio without CONTEXT gets a minus by stepping below 0, and typed digits keep it). Digits type the size in tenths as a calculator does (4 5 = 4.5 ppm), keeping the sign; a digit past 10.0 is refused ("Up to 10.0 ppm"); BACK takes the last digit back and with none left drops the entry; OK sets it. OK with nothing typed leaves the page |
 | My Radio | `dmr-id` | Settings > My radio > DMR ID and name: the radio model above the rows DMR ID (`CONFIG_DMR`), Radio name, Boot 1 and Boot 2, from the codeplug. On DMR ID, digits type an ID as the channel editor's Own ID (2.1): the first digit replaces the shown one, a digit that would take it past `CODEPLUG_DMR_ID_MAX` (16776415) is refused, BACK takes the last digit back and with none typed leaves the ID as it was, OK writes it into the codeplug (with nothing typed, leaves it; 0 is refused: "IDs start at 1"). OK on a name row opens Text entry (2.1, `CONFIG_CHANNEL_EDIT`; without it "Typing: not in this build"); OK there writes the radio name (`codeplug_set_radio_name`) or the boot line (`codeplug_set_boot_text`) as a storage job (`ui_svc_name_set`), "Saved" |
@@ -421,9 +421,9 @@ level, the bar and both status lines. A longer translation of the attenuator is 
 
 | Key | Does |
 |---|---|
-| Up / Down, the knob | the attenuator's step, clamped to the last |
+| Up / Down, the knob | the detune step, clamped to the last |
 | Left / Right | the next / previous harmonic the radio can receive now (a toast when it has none) |
-| OK | zero at the level now (and the peak starts over), or back to the meter |
+| OK | relative: the level now becomes the reference and the peak starts over; relative again, back to dBm. The hint names what the next press does: "OK relative" in dBm, "OK dBm" while relative |
 | CONTEXT (`#`), long OK | the options (`hunt-options`), every action as a row, for a radio without the keys |
 | 1, 0 | the sound (Ticks, Listen, Silent, in turn), the peak |
 | QUICK (`*`) | quick settings, as everywhere |

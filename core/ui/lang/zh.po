@@ -1605,24 +1605,44 @@ msgid "Peak "
 msgstr "峰值 "
 
 #: core/ui/ui_hunt.c
-msgctxt "HUNT_HINT"
-msgid "Up Down att  OK zero  # more"
-msgstr "上下 增益  OK 基准  # 更多"
+msgctxt "HUNT_HINT_RELATIVE"
+msgid "Up Down detune  OK relative  # more"
+msgstr "上下 偏调  OK 基准  # 更多"
 
 #: core/ui/ui_hunt.c
-msgctxt "HUNT_HINT_HOLD"
-msgid "Up Down att  OK zero  Hold OK more"
-msgstr "上下 增益  OK 基准  长按OK 更多"
+msgctxt "HUNT_HINT_HOLD_RELATIVE"
+msgid "Up Down detune  OK relative  Hold OK more"
+msgstr "上下 偏调  OK 基准  长按OK 更多"
 
 #: core/ui/ui_hunt.c
-msgctxt "HUNT_HINT_SHORT"
-msgid "OK zero  # more"
+msgctxt "HUNT_HINT_DBM"
+msgid "Up Down detune  OK dBm  # more"
+msgstr "上下 偏调  OK dBm  # 更多"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_HOLD_DBM"
+msgid "Up Down detune  OK dBm  Hold OK more"
+msgstr "上下 偏调  OK dBm  长按OK 更多"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_SHORT_RELATIVE"
+msgid "OK relative  # more"
 msgstr "OK 基准  # 更多"
 
 #: core/ui/ui_hunt.c
-msgctxt "HUNT_HINT_HOLD_SHORT"
-msgid "OK zero  Hold OK more"
+msgctxt "HUNT_HINT_HOLD_SHORT_RELATIVE"
+msgid "OK relative  Hold OK more"
 msgstr "OK 基准  长按OK 更多"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_SHORT_DBM"
+msgid "OK dBm  # more"
+msgstr "OK dBm  # 更多"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_HOLD_SHORT_DBM"
+msgid "OK dBm  Hold OK more"
+msgstr "OK dBm  长按OK 更多"
 
 #: core/ui/ui_hunt.c
 msgctxt "HUNT_TOAST_NO_HARMONIC"
@@ -1645,9 +1665,9 @@ msgid "Sound"
 msgstr "声音"
 
 #: core/ui/ui_hunt.c
-msgctxt "HUNT_ROW_ZERO"
-msgid "Zero here"
-msgstr "此处设基准"
+msgctxt "HUNT_ROW_RELATIVE"
+msgid "Relative"
+msgstr "基准读数"
 
 #: core/ui/ui_hunt.c
 msgctxt "HUNT_ROW_PEAK"
