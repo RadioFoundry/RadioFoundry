@@ -70,10 +70,22 @@ size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp
 #ifndef AFSK_PLL_SEARCH
 #define AFSK_PLL_SEARCH		3
 #endif
-// sample x sine (Q15) >> 8. The high passed path's two stages pass up to about twice full scale (64,791 at 57.6 kHz
-// for the worst input), a product within 1.2 % of 2^31: multiplied in 64 bits, so a lower AFSK_HPF_HZ can't wrap it.
-// A term stays under 2^23 and one bit's sum of 48 within int32
+// sample x sine (Q15) >> 8, in 32 bits: a 64-bit multiply is a library call on some cores, 16 a sample. A term stays
+// under 2^23 and one bit's sum of 48 within int32. The high passed path's two stages pass up to about twice full
+// scale, more as their coefficient a nears 1 (a higher rate or a lower AFSK_HPF_HZ): the sum of the cascade's
+// impulse response magnitudes is 2 + 2/e^2 in the limit. With a at most HP_A_MIX_MAX, that sum times 32,768 plus the
+// stages' rounding (under (1 + 2a) / (1 - a)) stays within 65,538, so sample x 32,767 fits int32. The check takes
+// the fastest rate AFSK_RATE_MAX lets in. The firmware's 9,600 fails the build with a corner under 115 Hz; at
+// afsk.h's 57.6 kHz (rates to 58,199 Hz, the host tests) 700 Hz has a = 30,465, worst sample about 64,900, and a
+// corner under 652 Hz fails
 #define MIX_SHIFT		8
+#define HP_A_MIX_MAX		30615
+
+// a = 1 / (1 + 2 pi fc / rate) in Q15; 205887 = 2 pi in Q15
+#define HP_A(rate)	((int32_t)(((uint64_t)(rate) << 15) / \
+			 ((rate) + (uint32_t)(((uint64_t)AFSK_HPF_HZ * 205887u) >> 15))))
+_Static_assert(HP_A(AFSK_WIN_MAX * AFSK_BAUD + AFSK_BAUD / 2u - 1u) <= HP_A_MIX_MAX,
+	       "AFSK_HPF_HZ too low for AFSK_RATE_MAX: the high passed path's mix would overflow 32 bits");
 
 bool afsk_demod_init(afsk_demod_t *d, uint32_t rate, afsk_frame_fn fn, void *ctx)
 {
@@ -83,8 +95,7 @@ bool afsk_demod_init(afsk_demod_t *d, uint32_t rate, afsk_frame_fn fn, void *ctx
 		return false;
 	}
 	d->rate = rate;
-	// a = 1 / (1 + 2 pi fc / rate); 205887 = 2 pi in Q15
-	d->hp_a = (int32_t)(((uint64_t)rate << 15) / (rate + (uint32_t)(((uint64_t)AFSK_HPF_HZ * 205887u) >> 15)));
+	d->hp_a = HP_A(rate);
 	d->win = (uint16_t)win;
 	d->inc_mark = phase_inc(AFSK_MARK_HZ, rate);
 	d->inc_space = phase_inc(AFSK_SPACE_HZ, rate);
@@ -143,7 +154,7 @@ static void deliver(afsk_demod_t *d, const hdlc_dec_t *h, size_t n)
 static void path_sample(afsk_demod_t *d, afsk_path_t *p, int32_t x, int32_t x_old, const int32_t *osc)
 {
 	for (int k = 0; k < 4; k++) {	// exact integer sums: no drift to correct
-		p->sum[k] += (int32_t)(((int64_t)x * osc[k]) >> MIX_SHIFT) - (int32_t)(((int64_t)x_old * osc[4 + k]) >> MIX_SHIFT);
+		p->sum[k] += ((x * osc[k]) >> MIX_SHIFT) - ((x_old * osc[4 + k]) >> MIX_SHIFT);
 	}
 	uint32_t mm = mag(p->sum[0], p->sum[1]), ms = mag(p->sum[2], p->sum[3]);
 	p->peak_mark = peak(p->peak_mark, mm, d->decay_shift);

@@ -244,6 +244,11 @@ the frames with one path; with both, 12 of 12 (measured). The high pass alone co
 shift between the tones moves the tone edges), which is why the received path stays. Both paths together take about
 6 % of that CPU at 8 kHz.
 
+The mixers multiply in 32 bits; a 64-bit multiply is a library call on some cores. The high passed path swings to
+about twice full scale, and further as the filter's coefficient nears 1 (a faster rate or a lower corner). A build
+whose `AFSK_HPF_HZ` is too low for its `AFSK_RATE_MAX` fails to compile, rather than letting the product wrap: with
+the firmware's 9,600 Hz limit the corner must be at least 115 Hz.
+
 Host sweep (`aprsTest --sweep`, frames decoded of 100, noise over the full band):
 
 | Audio | 10 dB SNR | 12 dB | 14 dB | 20 dB, 350 Hz 3 dB under the tones |
