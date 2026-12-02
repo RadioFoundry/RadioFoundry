@@ -43,8 +43,8 @@ typedef struct {
 } ili9341_t;
 
 // The glass a variant's panel has: its size as drawn and where it starts in the controller's frame memory. Variant 3 is
-// a full 320 x 240 panel. The others are 220 x 176 panels at column 10; the command-style ones (0, 2) also start at
-// row 72
+// a full 320 x 240 panel. The others are 220 x 176 panels at column 10 (variant 0: column 6, centered on its glass);
+// the command-style ones (0, 2) also start at row 72
 typedef struct {
 	uint16_t width, height, x_off, y_off;
 } ili9341_glass_t;
