@@ -241,9 +241,6 @@ layout.
   and powers it only while **Settings > Location > GPS** is on.
 - APRS receive needs the squelch open: the radio hears packets strong enough to open the squelch, not weaker ones.
 - No APRS iGate (passing heard packets to APRS-IS) in the default image: `CONFIG_APRS_IGATE` is off by default.
-- No split duplex repeater and no P25 trunking in the default image: both are left out to make room for M17.
-  Conventional P25 stays. To have them, pick **Custom** in the
-  [web installer](02-installing.md#install-with-the-web-installer) and turn them on.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
 
 ### Verified on the DM-1701

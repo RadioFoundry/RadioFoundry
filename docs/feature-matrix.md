@@ -52,12 +52,12 @@ is `tools/bringup.py list --radio <id>`.
 | `bcast_fm` | not recorded | ✕ | not recorded | not written | ✕ | ✕ | ✕ | ✕ |
 | `rx_ext` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not written | not recorded |
 | `p25` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | partial, needs re-run |
-| `p25_trunk` | not recorded | off | not recorded | not recorded | not written | not recorded | not recorded | not recorded |
+| `p25_trunk` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded |
 | `nxdn` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | partial, needs re-run |
 | `nxdn_scrambler` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded |
-| `m17` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded |
-| `m17_packet` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded |
-| `m17_contacts` | not recorded | not recorded | not recorded | not recorded | not written | off | not recorded | not recorded |
+| `m17` | off | off | off | off | not written | off | off | off |
+| `m17_packet` | off | off | off | off | not written | off | off | off |
+| `m17_contacts` | off | off | off | off | not written | off | off | off |
 | `m17_voice` | off | off | off | off | not written | off | off | off |
 | `m17_static_codec` | off | off | off | off | off | off | off | off |
 | `mbe2400` | off | off | off | off | off | off | off | off |
@@ -114,7 +114,7 @@ is `tools/bringup.py list --radio <id>`.
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `hotspot` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | not recorded | pass, needs re-run | off |
-| `split_duplex` | pass (seed) | off | pass (seed) | not written | not written | not recorded | partial, needs re-run | not written |
+| `split_duplex` | pass (seed) | pass (seed) | pass (seed) | not written | not written | not recorded | partial, needs re-run | not written |
 | `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run |
 | `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass |
 | `task_cpu` | off | off | off | off | off | off | off | off |
@@ -252,7 +252,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `USB_NETWORK` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ |
 | `NET_PPP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ |
 | `HOTSPOT` | ● | ● | ● | ● | ● | ● | ● | ○ |
-| `HOTSPOT_SPLIT` | ● | ○ | ● | … | … | ● | ● | … |
+| `HOTSPOT_SPLIT` | ● | ● | ● | … | … | ● | ● | … |
 | `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `CPS_OPENFW` | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -314,13 +314,13 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `CONTACT_EDIT` | ● | ● | ● | ● | ● | ● | ● | ✕ |
 | `VOLUME_BAR` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `P25` | ● | ● | ● | ● | … | ● | ● | ● |
-| `P25_TRUNK` | ● | ○ | ● | ● | … | ● | ● | ● |
+| `P25_TRUNK` | ● | ● | ● | ● | … | ● | ● | ● |
 | `NXDN` | ● | ● | ● | ● | … | ● | ● | ● |
 | `NXDN_SCRAMBLER` | ● | ● | ● | ● | … | ● | ● | ● |
-| `M17` | ● | ● | ● | ● | … | ● | ● | ● |
-| `M17_PACKET` | ● | ● | ● | ● | … | ● | ● | ● |
+| `M17` | ○ | ○ | ○ | ○ | … | ○ | ○ | ○ |
+| `M17_PACKET` | ○ | ○ | ○ | ○ | … | ○ | ○ | ○ |
 | `M17_VOICE` | ○ | ○ | ○ | ○ | … | ○ | ○ | ○ |
-| `M17_CONTACTS` | ● | ● | ● | ● | … | ○ | ● | ● |
+| `M17_CONTACTS` | ○ | ○ | ○ | ○ | … | ○ | ○ | ○ |
 | `M17_STATIC_CODEC` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `AIR_RAW` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `MBE2400` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
@@ -347,9 +347,9 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | NXDN conventional voice, 4800 and 9600 bit/s: the frame codec, receive, the call layer, the engine and the NXDN mode in the radio core | `NXDN` | 10,512 | — | Needs `DMR` (its voice goes through the DMR vocoder path) and a board with an air interface provider (`board.air`); where the provider only receives a rate, PTT is refused at that rate. The VFO's mode tile, the debug link or a stored NXDN channel sets it ([nxdn.md](spec/nxdn.md) 6, [nxdn-codeplug.md](spec/nxdn-codeplug.md)). On the DM-1701 and the DM-32UV transmit is checked off air at both rates and receive with a bench transmitter, speech frames through the vocoder included (DM-1701); on the HR_C6000 radios the speaker plays NXDN speech through the chip's prompt tone FIFO, checked by ear on the DM-1701 and the MD-9600 ([modem-hrc6000.md](spec/modem-hrc6000.md) 10.6). RAM: 2,184 B on the DM-1701; with `P25` also on it shares P25's engine memory (9,464 B flash, 256 B RAM on top of P25) |
 | NXDN Scrambler (15-bit) | `NXDN_SCRAMBLER` | 448 | — | Needs `NXDN`; supports conventional voice calls. The NXDN air interface must support the requested direction. Checked on air against another radio running RadioFoundry and a commercial portable ([bring-up record](testing/dm32-bringup.md#nxdn-scrambler-interoperability)). |
 | The 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames | `MBE2400` | ~0* | ~0* | No mode uses the codec yet, so the link leaves the codec out; the code is about 6 KB, more without P25 (the MBE core) ([mbe-2400.md](spec/mbe-2400.md)) |
-| M17 conventional (stream, packet, BERT): air-interface framing, CAN filtering, VFO and stored channels, own callsign, temporary Talk to, incoming call details on Home, and the shared messages inbox (compose, reply). Host tests cover protocol and simulated UI. Screens, CAN and voice checked on air on the DM-32UV; other radios await hardware verification. | `M17` | — | — | Needs `DMR`. On with `DMR` ([spec](spec/m17.md), [codeplug spec](spec/m17-codeplug.md), [manual](user/24-m17.md)) |
+| M17 conventional (stream, packet, BERT): air-interface framing, CAN filtering, VFO and stored channels, own callsign, temporary Talk to, incoming call details on Home, and the shared messages inbox (compose, reply). Host tests cover protocol and simulated UI. Screens, CAN and voice checked on air on the DM-32UV; other radios await hardware verification. | `M17` | — | — | Needs `DMR`. Off by default on every radio: build with `CONFIG_M17=y` (the sub-switches below follow it). Where the image doesn't fit with M17 beside the default features, a board's `MAXIMAL_M17_VARS` names what its M17 build leaves out ([spec](spec/m17.md), [codeplug spec](spec/m17-codeplug.md), [manual](user/24-m17.md)) |
 | M17 packet mode: text messages received into the shared inbox and sent from it, with CSMA channel access. Host tests cover protocol and simulated UI; on-radio and over-the-air testing await hardware verification. | `M17_PACKET` | — | — | Needs `M17`. Off: M17 stays built without packet text messaging (sending or receiving) |
-| M17 contacts: a contact that is an M17 station (a name and a callsign) in the contact list, the Talk to picker built on them and names for callsigns on Home ([spec](spec/m17-codeplug.md), [manual](user/24-m17.md#m17-contacts)) | `M17_CONTACTS` | 2,092 | — | Needs `M17`. Off by default on the MD-UV380 for lack of flash and RAM (its default image has 36 B of flash and 60 B of RAM left); its maximal build keeps it. Off, the picker is the fixed rows and Type a callsign, and M17 contacts in the codeplug are kept and never listed. RAM: 128 B on the DM-1701. Measured on the DM-1701 default build, host tested in the simulator, not checked on a radio |
+| M17 contacts: a contact that is an M17 station (a name and a callsign) in the contact list, the Talk to picker built on them and names for callsigns on Home ([spec](spec/m17-codeplug.md), [manual](user/24-m17.md#m17-contacts)) | `M17_CONTACTS` | 2,092 | — | Needs `M17`, so off unless M17 is on. With M17 on, it is still off by default on the MD-UV380 for lack of flash and RAM (its image with M17 has little of either left); its maximal build keeps it. Off, the picker is the fixed rows and Type a callsign, and M17 contacts in the codeplug are kept and never listed. RAM: 128 B on the DM-1701. Measured on a DM-1701 build with M17 on, host tested in the simulator, not checked on a radio |
 | M17 voice (Codec 2 3200) | `M17_VOICE` | — | — | Needs `M17`. Receive and transmit checked on air on the DM-32UV through a hotspot and on simplex ([bring-up record](testing/dm32-bringup.md)) |
 | Static Codec 2 workspace | `M17_STATIC_CODEC` | — | — | Needs `M17_VOICE`. Reserves encoder and decoder workspace and queues in static RAM |
 | Basic privacy, 8-bit and 16-bit keys | `DMR_PRIVACY` | 6,260 | 7,340 |  |
@@ -364,7 +364,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Trunked supplementary data and the short data poll | `DMR_TRUNK_SUPL` | 708 | 808 | Needs `DMR_TRUNK_TX` |
 | Trunked calls through a system's telephone, line and dispatcher gateways: dialed digits sent with the call | `DMR_TRUNK_GW` | 1,400 | 720 | Needs `DMR_TRUNK_TX` |
 | P25 channels in the codeplug: the conventional codec | `P25` | 56 | — | The codec only: a P25 channel is shown as a mode not in this build ([p25-codeplug.md](spec/p25-codeplug.md)). A stored P25 channel runs on its own parameters ([p25.md](spec/p25.md) 7) |
-| P25 trunked systems in the codeplug: the codec | `P25_TRUNK` | 13,888 | — | Needs `P25`; on top of it. Off on the MD-380 with `P25`. A trunked channel hunts its system's control channel and follows voice grants for its talk group; where the system allows transmit it registers, affiliates, asks for a voice channel on PTT and transmits on the grant ([p25-trunking.md](spec/p25-trunking.md)). Run on the DM-1701 and the DM-32UV against a control channel the SDR bench plays, not on a live system. RAM: 1,232 B on the DM-1701. Off by default on the DM-1701 to make room for M17; with LTO it costs 14,124 B there (2273e30e) |
+| P25 trunked systems in the codeplug: the codec | `P25_TRUNK` | 13,888 | — | Needs `P25`; on top of it. Off on the MD-380 with `P25`. A trunked channel hunts its system's control channel and follows voice grants for its talk group; where the system allows transmit it registers, affiliates, asks for a voice channel on PTT and transmits on the grant ([p25-trunking.md](spec/p25-trunking.md)). Run on the DM-1701 and the DM-32UV against a control channel the SDR bench plays, not on a live system. RAM: 1,232 B on the DM-1701. On by default on the DM-1701; its M17 build leaves it out to make room (with LTO it costs 14,124 B there, 2273e30e) |
 | VFO (hand-tuned frequency) | `VFO` | 2,424 | 1,344 | Includes the DMR VFO and Copy to VFO ([dmr-voice.md](spec/dmr-voice.md) 2.2), which is about 750 B on the C-SKY radios |
 | FM VFO | `VFO_FM` | 0 | -28 |  |
 | DMR VFO (color code, slot, talk target typed in; mode change FM / DMR) | `VFO_DMR` | 1,072 | 276 | The VFO's mode, color code, slot and talk target are settings of the VFO, kept across power cycles ([dmr-voice.md](spec/dmr-voice.md) 2.1) |
@@ -409,7 +409,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | USB device | `USB` | 212,740 | 182,860 | DM-32 has no USB (host link on the programming cable's UART). Includes everything on USB |
 | Host link: hotspot, CPS, debug link on the host port | `HOSTLINK` | 199,640 | 171,960 | Includes its children |
 | MMDVM hotspot | `HOTSPOT` | 33,868 | 12,700 | Includes split duplex and MMDVM SFR where built. MD-380: size estimated |
-| Split duplex repeater (two radios, one duplex modem) | `HOTSPOT_SPLIT` | 18,356 | — | MD-380: HR_C6000-only glue. DM-1701, DM-32UV, DM-1801 Pro: each half checked alone on the SDR bench; one pair (DM-1801 Pro TX, DM-32UV RX) with a subscriber: 29 of 31 calls on the right slot. Off by default on the DM-1701 to make room for M17; with LTO it costs 19,424 B there (2273e30e) |
+| Split duplex repeater (two radios, one duplex modem) | `HOTSPOT_SPLIT` | 18,356 | — | MD-380: HR_C6000-only glue. DM-1701, DM-32UV, DM-1801 Pro: each half checked alone on the SDR bench; one pair (DM-1801 Pro TX, DM-32UV RX) with a subscriber: 29 of 31 calls on the right slot. On by default on the DM-1701; its M17 build leaves it out to make room (with LTO it costs 19,424 B there, 2273e30e) |
 | Debug link | `DEBUGLINK` | 88,944 | 80,128 |  |
 | Task stacks in the debug link view | `TASK_STACKS` | 976 | 944 | Each task's least free stack, the `tasks` view section ([debuglink](spec/debuglink.md) 3.7) |
 | Open-firmware CPS protocol (qdmr) | `CPS_OPENFW` | 6,696 | 6,840 |  |

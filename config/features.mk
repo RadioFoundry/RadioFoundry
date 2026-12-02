@@ -333,9 +333,9 @@ CONFIG_P25 ?= $(CONFIG_DMR)
 CONFIG_NXDN ?= $(CONFIG_DMR)
 CONFIG_NXDN_SCRAMBLER ?= $(CONFIG_NXDN)
 # M17 conventional (core/m17, docs/spec/m17.md): stream, packet and BERT on the air interface, the engine and the M17
-# channel mode. Needs DMR (the vocoder path and the pool). A board whose receive path is not written lists it in
-# BOARD_NOT_WRITTEN
-CONFIG_M17 ?= $(CONFIG_DMR)
+# channel mode. Off by default on every board (opt-in: CONFIG_M17=y); the sub-switches below follow it. Needs DMR (the
+# vocoder path and the pool). A board whose receive path is not written lists it in BOARD_NOT_WRITTEN
+CONFIG_M17 ?= n
 CONFIG_M17_PACKET ?= $(CONFIG_M17)
 CONFIG_M17_VOICE ?= n
 # M17 contacts: a contact that is an M17 station (a name and a callsign) in the contact list, and the Talk to picker

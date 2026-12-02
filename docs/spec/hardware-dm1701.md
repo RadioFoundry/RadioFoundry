@@ -130,9 +130,9 @@ The image is one `.bin` from 0x0800C000, and an update erases and writes only th
 the codec in sectors 10 and 11 are 0xFF after a merge and are never executed. The DM-1701's settings and codeplug live
 in the external SPI flash, so nothing else writes internal flash.
 
-The default image is 678,008 bytes (59,272 free, link time optimization, 2273e30e). To leave room for M17 voice,
-`boards/dm1701/config.mk` builds it without the split duplex repeater (`HOTSPOT_SPLIT`, 19,424 B) and P25 trunking
-(`P25_TRUNK`, 14,124 B); both build when switched on.
+The default image is 678,008 bytes (59,272 free, link time optimization, 2273e30e). M17 is off by default. To leave room
+for M17 voice, the M17 build (`MAXIMAL_M17_VARS` in `boards/dm1701/config.mk`) leaves out the split duplex repeater
+(`HOTSPOT_SPLIT`, 19,424 B) and P25 trunking (`P25_TRUNK`, 14,124 B); both are on in the default image.
 
 The manufacturer's firmware, and RadioFoundry builds from before the codec moved, keep the codec code in sectors 7 and 8, which the
 application now covers. A release or manifest with two ranges (the application and a sector 9 data part) is from

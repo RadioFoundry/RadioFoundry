@@ -199,10 +199,10 @@ The HR_C7000 copies its FM receive audio to the CPU (`modem-hrc7000.md` 8.5). AP
 Build the selected two-way voice profile.
 
 ```sh
-make BOARD=dm32 CONFIG_M17_VOICE=y CONFIG_M17_STATIC_CODEC=y CONFIG_DMR_TRUNK=n
+make BOARD=dm32 CONFIG_M17=y CONFIG_M17_VOICE=y CONFIG_M17_STATIC_CODEC=y CONFIG_DMR_TRUNK=n
 ```
 
-This profile retains conventional DMR, P25, NXDN, and M17 packets. The static codec switch links the
+This profile turns M17 on (it is off by default) and retains conventional DMR, P25, NXDN and M17 packets. The static codec switch links the
 microphone encoder and reserves its workspace. On-air speech in both directions is recorded below (2026-11-30).
 
 The first M9 receive check on November 28, 2026 used a Pi-Star MMDVM hotspot connected to reflector module T.
