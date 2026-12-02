@@ -4279,6 +4279,9 @@ static bool ptt_blocked;
 void input_set_ptt_block(bool b) { ptt_blocked = b; }
 static bool dtmf_blocked;
 void input_set_dtmf_block(bool b) { dtmf_blocked = b; }
+static int host_hold_zone = -1;
+void input_switch_hold(uint16_t zone) { host_hold_zone = zone; }
+
 void input_switch_menu(bool active) { (void)active; }
 static keymap_entry_t got_keymap[4];
 static int keymap_sets;
@@ -6338,6 +6341,29 @@ static void test_rx_ext(void)
 
 // ---- Error paths: the radio refuses to key, a channel without a TX frequency, retuning or scanning while
 // transmitting, the stack's own refusals, targets that end with their channel, stored emergency settings ----
+static void test_host_zone_position_hold(void)
+{
+	setup_codeplug();
+	start();
+	host_hold_zone = -1;
+
+	// An ordinary position request does not claim the selector hold.
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.zone_pos == 1 && host_hold_zone == -1);
+
+	// An invalid host position does not claim the hold either.
+	radio_sm_request(&sm, &(radio_req_t){
+		.type = RREQ_ZONE_POS, .arg = sm.zone.count, .arg2 = 2
+	}, now);
+	CHECK(sm.view.zone_pos == 1 && host_hold_zone == -1);
+
+	// An accepted host position holds the zone the radio actually uses.
+	radio_sm_request(&sm, &(radio_req_t){
+		.type = RREQ_ZONE_POS, .arg = 0, .arg2 = 2
+	}, now);
+	CHECK(sm.view.zone_pos == 0 && host_hold_zone == sm.view.zone_index);
+}
+
 static void test_channel_selector(void)
 {
 	setup_codeplug();
@@ -12130,6 +12156,7 @@ int main(void)
 	test_side_keys();
 	test_rx_ext();
 	test_channel_selector();
+	test_host_zone_position_hold();
 	test_error_paths();
 	test_ptt_line_stuck();
 	test_hotspot();

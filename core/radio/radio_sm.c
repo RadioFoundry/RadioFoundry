@@ -7,6 +7,9 @@
 #include <string.h>
 #include "board.h"
 #include "radio/radio_sm.h"
+#if RFOUNDRY_CHANNEL_SWITCH
+#include "input/input.h"
+#endif
 #include "radio/tones.h"
 #include "settings/settings.h"
 #include "config.h"
@@ -8823,7 +8826,7 @@ static void zone_pos_request(radio_sm_t *sm, const radio_req_t *req, bool busy, 
 	if (busy || !sm->have_channels || req->arg < 0) {
 		return;
 	}
-	if (RFOUNDRY_CHANNEL_SWITCH && req->arg2 != 0) {
+	if (RFOUNDRY_CHANNEL_SWITCH && req->arg2 == 1) {
 		select_switch_position(sm, (uint16_t)req->arg, now_ms);
 		return;
 	}
@@ -8833,6 +8836,10 @@ static void zone_pos_request(radio_sm_t *sm, const radio_req_t *req, bool busy, 
 	uint16_t pos = (uint16_t)req->arg;
 	if (channel_read(sm->zone.channels[pos], &ch)) {
 		set_channel(sm, pos, &ch);
+#if RFOUNDRY_CHANNEL_SWITCH
+		if (req->arg2 == 2)
+			input_switch_hold(sm->view.zone_index);
+#endif
 		tune(sm, now_ms);
 	}
 }
@@ -9366,7 +9373,7 @@ static void bench_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_m
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	// Dual Watch handles knob detents through the selected pane, even as the receiver looks at the other pane.
-	if (RFOUNDRY_CHANNEL_SWITCH && req->type == RREQ_ZONE_POS && req->arg2 != 0 &&
+	if (RFOUNDRY_CHANNEL_SWITCH && req->type == RREQ_ZONE_POS && req->arg2 == 1 &&
 	    (dual_running(sm) || sm->view.vfo || sm->ptt || sm->view.state == RS_TX || sm->hotspot || !sm->have_channels))
 		return;
 	sm->led_now = now_ms;

@@ -627,6 +627,7 @@ void radio_get_detour(radio_detour_view_t *d);	// just the view's detour, for a 
 // Requests (queued, handled by the radio task)
 void radio_req_channel_step(int8_t dir);	// next / previous channel in the zone, wraps
 void radio_req_switch_pos(uint16_t pos);
+void radio_req_host_zone_pos(uint16_t pos);
 void radio_req_zone_pos(uint16_t pos);		// jump to a position in the zone
 void radio_req_zone(uint16_t index);
 void radio_req_vfo(bool on);
