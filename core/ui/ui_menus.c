@@ -7559,14 +7559,6 @@ static const char *set_why_not(const set_item_t *s)
 		return s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE && !(CONFIG_BEEP && CONFIG_SIG_TONES) ?
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build") : NULL;
 	switch (s->id) {
-#if CONFIG_RTC
-	case UI_SET_CLOCK_YEAR:
-	case UI_SET_CLOCK_MD:
-	case UI_SET_CLOCK_HM:
-		return hal_time_valid() ? NULL : TR(SET_WHY_NO_CLOCK, "No clock: a fix or this page sets one");
-	case UI_SET_TZ:
-		return NULL;
-#endif
 	case UI_SET_VOICE_PROMPTS:
 		return TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build");
 	case UI_SET_TALK_PERMIT:

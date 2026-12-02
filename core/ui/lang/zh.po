@@ -4390,11 +4390,6 @@ msgid " steps"
 msgstr " 步"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_WHY_NO_CLOCK"
-msgid "No clock: a fix or this page sets one"
-msgstr "无时钟：由定位或本页设置"
-
-#: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"
 msgid "Talk permit tone: not in this build"
 msgstr "通话许可音：本版本无"

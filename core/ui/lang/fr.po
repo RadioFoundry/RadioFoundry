@@ -4388,11 +4388,6 @@ msgid " steps"
 msgstr " étapes"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_WHY_NO_CLOCK"
-msgid "No clock: a fix or this page sets one"
-msgstr "Pas d'horloge : une position ou cette page le règle"
-
-#: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"
 msgid "Talk permit tone: not in this build"
 msgstr "Bip TX non supporté"

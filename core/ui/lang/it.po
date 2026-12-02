@@ -4388,11 +4388,6 @@ msgid " steps"
 msgstr " passi"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_WHY_NO_CLOCK"
-msgid "No clock: a fix or this page sets one"
-msgstr "Senza orologio: lo imposta una posizione o questa pagina"
-
-#: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"
 msgid "Talk permit tone: not in this build"
 msgstr "Tono via libera: non in questa build"
