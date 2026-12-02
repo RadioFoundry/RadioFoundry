@@ -649,9 +649,8 @@ test("every switch a board leaves off by default is offered, off, with a reason"
 			assert.ok(selection.on.has(name), `${label} can be turned on`);
 		}
 	}
-	const dm1701 = radios.find((r) => r.id === "dm1701");
-	assert.ok(Object.hasOwn(dm1701.default_off, "HOTSPOT_SPLIT"));
-	assert.ok(Object.hasOwn(dm1701.default_off, "P25_TRUNK"));
+	const mduv380 = radios.find((r) => r.id === "mduv380");
+	assert.ok(Object.hasOwn(mduv380.default_off, "M17_CONTACTS"));
 });
 
 // A codec slot's board reports the stock build its slot came from (rfoundry Board.codec_present): any build counts, an
