@@ -6,6 +6,14 @@
 #include "position/position.h"
 #include "position/nmea.h"
 #include "board.h"
+#if CONFIG_RTC
+#include "app/civil_time.h"
+#include "hal_time.h"
+
+// How far the radio's own clock may be from a fix before it is set again (hal_time.h): an LSE RTC drifts a few seconds a
+// day, and a correction is a register write, not a flash one
+#define CLOCK_SYNC_S	5u
+#endif
 
 typedef struct {
 	bool valid;
@@ -272,6 +280,24 @@ bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_
 	}
 #endif
 	UNLOCK();
+	// No fix's own UTC: the radio's clock is the UTC it keeps across a power-off (hal_time.h). A fix sets it, so the
+	// pages that ask for a date and time have one with no receiver at all - a satellite pass is a few minutes of
+	// arithmetic, and the RTC is good for that when it was set within the month (docs/spec/satellite.md)
+#if CONFIG_RTC
+	{
+		uint32_t utc = hal_time_utc();
+
+		if (utc != 0) {
+			uint16_t y = 1970;
+			uint8_t mo = 1, d = 1, h = 0, mi = 0, se = 0;
+
+			unix_to_civil(utc, &y, &mo, &d, &h, &mi, &se);
+			*date_ddmmyy = (uint32_t)d * 10000u + (uint32_t)mo * 100u + (uint32_t)(y % 100u);	// DDMMYY
+			*utc_hms = (uint32_t)h * 10000u + (uint32_t)mi * 100u + (uint32_t)se;	// HHMMSS
+			return true;
+		}
+	}
+#endif
 	return false;
 }
 #endif
@@ -337,6 +363,24 @@ bool position_now(int32_t *lat, int32_t *lon, uint32_t *err_m, bool *dmr_gps, ui
 }
 
 #if CONFIG_GPS || CONFIG_POSITION_HOST
+#if CONFIG_RTC
+// "UTC seconds since 1970" from an NMEA date (ddmmyy) and time (hhmmss), the two things a fix carries that the radio's
+// own clock needs (hal_time.h). NMEA 0183's two-digit year is 1980-2079: 80 and up is the 20th century
+static uint32_t unix_from_fix(uint32_t date, uint32_t hms)
+{
+	int mm = (int)(date / 100u % 100u), dd = (int)(date / 10000u % 100u);
+	int year = 2000 + (int)(date % 100u);
+	year -= date % 100u >= 80u ? 100 : 0;
+	int y = year - (mm <= 2 ? 1 : 0);	// March is where the algorithm's year starts
+	int era = (y >= 0 ? y : y - 399) / 400;
+	unsigned yoe = (unsigned)(y - era * 400);
+	unsigned doy = (153u * (unsigned)(mm + (mm > 2 ? -3 : 9)) + 2u) / 5u + (unsigned)dd - 1u;
+	unsigned doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
+	int32_t days = (int32_t)era * 146097 + (int32_t)doe - 719468;	// days_from_civil: 1970-01-01 is 0
+	return (uint32_t)((int64_t)days * 86400 + (hms / 10000u) * 3600u + (hms / 100u % 100u) * 60u + hms % 100u);
+}
+#endif	// CONFIG_RTC
+
 void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms)
 {
 	nmea_fix_t x;
@@ -414,6 +458,19 @@ void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms)
 		}
 	}
 	UNLOCK();
+#if CONFIG_RTC
+	// The radio's own clock (hal_time.h): a fix knows UTC, so the clock keeps time across a power-off with no computer in
+	// reach. Set when it was never set or is away by more than CLOCK_SYNC_S; outside the lock, as it writes the RTC. A
+	// 20th century date is a broken receiver (the RTC's calendar is 2000-2099) and is left alone
+	if (x.kind == NMEA_RMC && x.fix && x.date_valid && x.utc_valid && x.date % 100u < 80u) {
+		uint32_t fix = unix_from_fix(x.date, x.utc_hms);
+		uint32_t had = hal_time_utc();
+		if (had == 0 || (int32_t)(fix - had) > (int32_t)CLOCK_SYNC_S ||
+		    (int32_t)(had - fix) > (int32_t)CLOCK_SYNC_S) {
+			(void)hal_time_set(fix);
+		}
+	}
+#endif
 }
 #endif
 

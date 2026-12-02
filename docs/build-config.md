@@ -34,8 +34,8 @@ A feature that needs a part only some radios have (a vibration motor, a GPS rece
 `tools/boards.py check` enforces that.
 The accelerometer is the next one: today its driver (`drivers/sensor/lis3dh`) only feeds a board's
 diagnostics page under `CONFIG_DIAG`, so it has no switch. The first feature that uses motion brings a hardware
-switch with it. A real-time clock driver is the same: none exists yet, and it arrives as `CONFIG_RTC`, a hardware
-switch ([radio-features.md](spec/radio-features.md) 5.6).
+switch with it. The real-time clock arrived as `CONFIG_RTC` without one: every board builds it, and a platform
+whose driver isn't written answers false ([radio-features.md](spec/radio-features.md) 5.6, `docs/spec/position.md` 8).
 
 ### Unsupported, not written, unconfirmed
 
@@ -99,6 +99,7 @@ below are for an STM32F4 radio.
 | `CONFIG_BATTERY_SAVE` | = FM | receiver duty cycling on an idle FM channel (`docs/spec/radio-features.md` 5.4) |
 | `CONFIG_VIBRATE` | n (radios with a vibration motor: y) | vibration alerts on the board's motor (`hal_power_t.vibrate`) for messages, call alerts, private calls and emergencies, and Settings > Sound > Vibrate (`docs/spec/radio-features.md` 4.1). No radio on main has a motor yet; a board without one shows the row dimmed |
 | `CONFIG_GPS` | y (radios without a GPS receiver: n) | the GPS receiver: the board's module driver and its NMEA input (`drivers/gps`, `platform/*/gps*`, `CAP_GPS`). Off, the radio has no GPS; DMR GPS Info, LRRP and APRS send the fixed position when one is set (`docs/spec/position.md`) |
+| `CONFIG_RTC` | y | the radio's own clock: UTC kept in an RTC of the backup domain, on the board's 32.768 kHz crystal, and set by a fix that carries the date and time, so it outlives the power switch where the board keeps that domain supplied (`hal_time.h`, `docs/spec/position.md` 8). The STM32F4 radios keep it in the RTC (`platform/stm32f4/rtc.c`); the HR_C7000 radios build the switch and answer false, since no RTC driver is written for that SoC. About 1.5 KB for the clock and 1.6 KB for its Date & time page on the STM32 radios (3 KB together), about 50 B on the others; no RAM. Off: nothing keeps a time, `hal_time_*` answers false and no page or packet sees one |
 | `CONFIG_APRS` | = FM | APRS (`core/aprs`, `docs/spec/aprs.md`): the engine: our position sent by the beacon triggers, its settings and its page. It needs at least one of the two backends below. Transmit stays off until the user turns it on. About 2.8 KB RAM with both |
 | `CONFIG_APRS_AFSK` | = APRS and FM | APRS on FM: position, status and message packets as AX.25 / Bell 202 AFSK through `board.afsk`, a KISS TNC on the host port. Off, APRS goes over DMR only and nothing of AX.25 is built |
 | `CONFIG_APRS_DMR` | = APRS and DMR | APRS over DMR: positions as LRRP or UDT reports to a gateway ID. It builds the DMR data core. Off, APRS is FM only |

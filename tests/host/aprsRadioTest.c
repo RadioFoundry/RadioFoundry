@@ -57,6 +57,20 @@ static struct {
 
 static uint32_t now;
 uint32_t hal_millis(void) { return now; }	// ui_svc_aprs.c
+// The radio's own clock (hal_time.h): a fake, kept from the fix's UTC the way the radio keeps it
+static uint32_t clock_utc;
+static bool clock_valid;
+bool hal_time_valid(void) { return clock_valid; }
+uint32_t hal_time_utc(void) { return clock_valid ? clock_utc : 0; }
+bool hal_time_set(uint32_t unix_utc)
+{
+	if (unix_utc == 0) {
+		return false;
+	}
+	clock_utc = unix_utc;
+	clock_valid = true;
+	return true;
+}
 
 static ui_event_t last_ev;
 static int n_ev;
@@ -1466,6 +1480,31 @@ static void test_station_range(void)
 
 // The position DMR GPS Info takes (position_now): the fixed position, the setting, ambiguity; and DMR callers'
 // positions in the station list
+// The radio's own clock (hal_time.h): a fix sets it (no computer in reach), and a fix that is only seconds away leaves
+// it alone, so a drifting RTC is corrected now and then rather than on every sentence. A 20th century date is a broken
+// receiver and sets nothing
+static void test_clock_from_fix(void)
+{
+	// 2026-03-23 12:35:19 UTC, then 2 s later, then a minute later
+	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230326,003.1,W*63";
+	const char *close = "$GPRMC,123521,A,4807.038,N,01131.000,E,022.4,084.4,230326,003.1,W*68";
+	const char *late = "$GPRMC,123619,A,4807.038,N,01131.000,E,022.4,084.4,230326,003.1,W*60";
+	const char *old = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";	// 1994
+
+	reset();
+	configure(0, false);
+	clock_valid = false;					// this radio's clock was never set
+	CHECK(!hal_time_valid());
+	position_nmea(old, strlen(old), true, now);
+	CHECK(!hal_time_valid());				// the RTC can't hold 1994: nothing is set
+	position_nmea(rmc, strlen(rmc), true, now);
+	CHECK(hal_time_valid() && hal_time_utc() == 1774269319u);
+	position_nmea(close, strlen(close), true, now);		// 2 s ahead: inside CLOCK_SYNC_S
+	CHECK(hal_time_utc() == 1774269319u);
+	position_nmea(late, strlen(late), true, now);		// 60 s ahead: the clock follows the fix
+	CHECK(hal_time_utc() == 1774269379u);
+}
+
 static void test_dmr_position(void)
 {
 	aprs_cfg_t c;
@@ -2481,6 +2520,7 @@ int main(void)
 	test_msg_poll();
 #endif
 	test_dmr_position();
+	test_clock_from_fix();
 	test_gps_setting();
 	test_gps_status();
 	test_cfg_store();

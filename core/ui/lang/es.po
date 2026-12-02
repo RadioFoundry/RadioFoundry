@@ -4163,6 +4163,26 @@ msgid "Data services"
 msgstr "Servicios de datos"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_TIME_ZONE"
+msgid "Time zone"
+msgstr "Zona horaria"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_YEAR"
+msgid "Year"
+msgstr "Año"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_DATE"
+msgid "Date"
+msgstr "Fecha"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_TIME"
+msgid "Time"
+msgstr "Hora"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_AUTO_POWER_OFF"
 msgid "Auto power off"
 msgstr "Apagado automático"
@@ -4286,6 +4306,11 @@ msgstr "Tonos de señalización"
 msgctxt "SET_TITLE_SIGNALING_TONES"
 msgid "Signaling Tones"
 msgstr "Tonos de Señalización"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_ROW_CLOCK"
+msgid "Date & time"
+msgstr "Fecha y hora"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_ADVANCED"

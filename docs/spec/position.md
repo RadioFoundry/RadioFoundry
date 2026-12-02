@@ -158,11 +158,29 @@ APRS or not:
 The APRS command's SET fields for the fixed latitude and longitude, the source, "Send in DMR calls" and the
 ambiguity, and its NMEA operation (host half), are answered by the position service, so they work without APRS.
 
-## 8. Tests
+## 8. The radio's clock
+
+The radio keeps UTC in an RTC of its own (`hal_time.h`, `hal_time_valid` / `hal_time_utc` / `hal_time_set`), so a time
+outlives the power switch where the board's backup domain does. It sits behind `CONFIG_RTC` (default on,
+[build-config.md](../build-config.md)); off, `hal_time_*` answers false and nothing keeps a time.
+
+| Piece | Rule |
+|---|---|
+| Who sets it | A GPS or host NMEA fix that carries both the date (RMC) and UTC, and Settings > Date & time ([ui.md](ui.md), the settings page): the page writes local time through its stored zone, the fix writes UTC |
+| When a fix sets it | Only when the clock was never set, or is more than `CLOCK_SYNC_S` (5 s) away: an LSE RTC drifts a few seconds a day, so it is corrected now and then rather than on every sentence. Outside the position lock, as it writes the RTC, and it writes no flash |
+| Invalid | This radio has no clock (the platform's answer is `false`: the HR_C7000 build today), the LSE crystal is missing or never started, or the backup domain lost its content (a board that does not keep it supplied, a battery taken out). The time is unknown then, not 1970: `hal_time_utc` is 0 and the debug link's `time.valid` is 0 |
+| Range | 2000-2099, the RTC's year field: a fix with a 20th century date is a broken receiver and sets nothing |
+| Read by | The position service answers the UTC date and time from the clock when no fix has one (`position_utc_fields`), and the debug link's `time.valid` / `time.utc` keys say what it holds ([debuglink.md](debuglink.md) 3) |
+
+Whether the backup domain survives the power switch is the board's business (its hardware page says what it has, and
+none has been measured yet): where it does not, the clock is the last time a fix set it until the radio has a fix again.
+
+## 9. Tests
 
 | Test | Checks |
 |---|---|
 | `tests/host/radioCoreTest.c` `test_position` (a build without APRS) | GPS fix to LRRP and the Position screen; UTC date retained from void RMC through a valid GGA, independent UTC when Fixed is selected; saving a current GPS fix to persistent fixed fallback and using it after the live fix ages out; "Send in DMR calls" saved with its own marker and back after a restart; GPS Info sent with it on, not with it off; the fixed position on a radio without a GPS answers LRRP and goes out in calls after a restart; source GPS excludes the fixed position; a record APRS stored before; defaults |
-| `tests/host/aprsRadioTest.c` | APRS saves its settings without changing the position's; the host NMEA path |
+| `tests/host/aprsRadioTest.c` | APRS saves its settings without changing the position's; the host NMEA path; `test_clock_from_fix`, a fix setting the radio's clock, a fix seconds away leaving it, a 20th century date setting nothing |
+| `tests/host/rtcCalTest.c` | the STM32 RTC's calendar packing and unpacking (`platform/stm32f4/rtc_cal.h`): both ends of its range, every weekday, a date the counters can't hold |
 | `tests/host/uiFlowTest.c` | the Settings > Location rows, the Fixed position page and its editor |
 | `tests/hil/test_gps.py` (opt-in) | the position keys and settings on the radio, with and without APRS |

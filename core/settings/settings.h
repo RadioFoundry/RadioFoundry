@@ -260,6 +260,10 @@ typedef struct {
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
+	// The clock's time zone (hal_time.h, docs/spec/position.md 8): quarter hours from UTC, so that the page shows and
+	// sets local time while the clock itself keeps UTC. 0 = UTC, which an older record reads
+	int8_t tz_q;
+	uint8_t reserved12[3];		// 0
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
