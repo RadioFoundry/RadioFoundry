@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include "dsp/miclimit.h"
 
 static int failures;
@@ -171,7 +172,7 @@ static void test_top_gain(void)
 {
 	miclimit_t l;
 	uint16_t g = miclimit_db_q8(34);
-	CHECK(g == miclimit_db_q8(MICLIMIT_DB_MAX) && g > miclimit_db_q8(24) * 3, "+34 dB is %u, not clamped", g);
+	CHECK(g == 12830 && g > miclimit_db_q8(24) * 3, "+34 dB is %u, not clamped", g);
 	miclimit_reset(&l, g);
 	phase = 0;
 	int16_t in[N], out[N];
@@ -194,6 +195,36 @@ static void test_top_gain(void)
 	CHECK(l.peak_out <= MICLIMIT_CEILING && l.limited == 20, "peak out %u, %u limited", l.peak_out, (unsigned)l.limited);
 }
 
+// A codec's input gain on top of the board's (miclimit_add_db): the product of the two, rounded, held to the table's
+// top, +48 dB; and at that top a full-scale block is held under the ceiling (within the gain's rounding: 128 LSB at full
+// scale) with no overflow in its product
+static void test_add_db(void)
+{
+	CHECK(miclimit_db_q8(MICLIMIT_DB_MAX) == 64304 && miclimit_db_q8(MICLIMIT_DB_MAX + 5) == 64304, "top %u",
+	      miclimit_db_q8(MICLIMIT_DB_MAX));
+	CHECK(miclimit_add_db(MICLIMIT_UNITY, 13) == miclimit_db_q8(13), "unity +13: %u", miclimit_add_db(256, 13));
+	CHECK(miclimit_add_db(miclimit_db_q8(12), 13) == 4554, "+12 +13: %u", miclimit_add_db(miclimit_db_q8(12), 13));
+	CHECK(abs((int)miclimit_add_db(miclimit_db_q8(12), 13) - (int)miclimit_db_q8(25)) < 3, "+12 +13 is not +25");
+	CHECK(miclimit_add_db(miclimit_db_q8(34), 15) == 64304 && miclimit_add_db(miclimit_db_q8(24), 0) == 4057,
+	      "held at the top: %u", miclimit_add_db(miclimit_db_q8(34), 15));
+	miclimit_t l;
+	uint16_t g = miclimit_db_q8(MICLIMIT_DB_MAX);
+	int16_t in[N], out[N];
+	miclimit_reset(&l, g);
+	for (int i = 0; i < N; i++) {
+		in[i] = (int16_t)(i & 1 ? -32768 : 32767);
+	}
+	miclimit_block(&l, g, in, out, N);
+	CHECK(peak(out) <= MICLIMIT_CEILING && peak(out) > MICLIMIT_CEILING - 128, "full scale at +48 dB: %d", peak(out));
+	for (int i = 0; i < N; i++) {
+		in[i] = (int16_t)(i & 1 ? -3 : 3);
+	}
+	for (int b = 0; b < 200; b++) {
+		miclimit_block(&l, g, in, out, N);	// recovers to the top over the blocks
+	}
+	CHECK(l.gain_q8 == g && peak(out) == 3 * 64304 / 256, "recovered to %u, peak %d", l.gain_q8, peak(out));
+}
+
 int main(void)
 {
 	test_table();
@@ -203,6 +234,7 @@ int main(void)
 	test_unity();
 	test_set_lowered();
 	test_top_gain();
+	test_add_db();
 	if (failures) {
 		printf("miclimitTest: %d failures\n", failures);
 		return 1;

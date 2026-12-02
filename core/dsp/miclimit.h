@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Microphone gain with a peak limiter, for the PCM a vocoder's encoder is given (DMR's AMBE+2 today; the gain is
-// radio_mic_pcm_q8(), core/radio/mic_gain.h; docs/spec/radio-features.md 3.6).
+// Microphone gain with a peak limiter, for the PCM a vocoder's encoder is given (DMR's AMBE+2, M17's Codec 2 and P25's
+// full rate; the gain is radio_mic_pcm_q8(), core/radio/mic_gain.h, raised by each codec's own input gain where it has
+// one; docs/spec/radio-features.md 3.6).
 //
 // Why a limiter and not plain saturation: the gain exists because a board's microphone can reach the encoder about
 // 13 dB under a commercial radio's level (one radio: -31 dBFS of loud speech against another maker's handheld's -18),
@@ -31,9 +32,11 @@
 // moved during its capture or before), the next (it moved after that block's interrupt, before its callback ran), and
 // one for the ADC and the analogue path to settle. 60 ms of key-up, silent on air
 #define MICLIMIT_KEYUP_BLOCKS	3u
-// dB range of miclimit_db_q8: wide enough for a board's trim (up to 24) plus the setting's -10..+10
+// dB range of miclimit_db_q8: wide enough for a board's trim (up to 24) plus the setting's -10..+10, plus a codec's
+// input gain (m17Voice.h, p25Voice.h). 48 dB is the most a Q8 gain in 16 bits holds, and full scale times it still
+// fits the block's 32-bit product
 #define MICLIMIT_DB_MIN		(-12)
-#define MICLIMIT_DB_MAX		34
+#define MICLIMIT_DB_MAX		48
 
 typedef struct {
 	uint16_t gain_q8;	// the gain at the end of the last block
@@ -51,14 +54,26 @@ static inline uint16_t miclimit_db_q8(int db)
 		256, 287, 322, 362, 406, 455, 511, 573, 643, 722, 810, 908,		// 0..11
 		1019, 1144, 1283, 1440, 1615, 1812, 2033, 2282, 2560, 2872, 3223, 3616,	// 12..23
 		4057, 4552, 5108, 5731, 6430, 7215, 8095, 9083, 10192, 11435,		// 24..33
-		12830,									// 34
+		12830, 14396, 16153, 18123, 20335, 22816, 25600, 28724, 32228,		// 34..42
+		36161, 40573, 45524, 51079, 57311, 64304,				// 43..48
 	};
+	_Static_assert(sizeof q8 / sizeof q8[0] == MICLIMIT_DB_MAX - MICLIMIT_DB_MIN + 1, "one entry a dB");
 	if (db < MICLIMIT_DB_MIN) {
 		db = MICLIMIT_DB_MIN;
 	} else if (db > MICLIMIT_DB_MAX) {
 		db = MICLIMIT_DB_MAX;
 	}
 	return q8[db - MICLIMIT_DB_MIN];
+}
+
+// A Q8 gain raised by db (the board's gain, then a codec's input gain): q8 times the gain of db, rounded, held to the
+// table's top
+static inline uint16_t miclimit_add_db(uint16_t q8, int db)
+{
+	uint32_t g = ((uint32_t)q8 * miclimit_db_q8(db) + 128u) / 256u;
+	uint32_t top = miclimit_db_q8(MICLIMIT_DB_MAX);
+
+	return (uint16_t)(g > top ? top : g);
 }
 
 // The nearest whole dB to a Q8 gain within the table's range (for the debug link: the limiter's lowest gain)
