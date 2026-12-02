@@ -1340,8 +1340,10 @@ void d578uv_pa_counts_reset(void)
 #define WX_IF_A_HZ		49950000u
 #define WX_IF_B_REV3_HZ		49650000u	// chip 1's 0x51 read 3
 #define WX_IF_B_HZ		46350000u	// ... anything else
-// The analog microphone's level word (0x10), the default gain step's
-#define WX_MIC_WORD		0x25u
+// The analog microphone's level word (0x10). 0x25, the default gain step's, was too loud with the calibrated drive
+// (tx_cal): reported too loud and harsh on a repeater. 0x10 chosen by ear from 0x25, 0x18, 0x10 and 0x08
+// (hardware-anytone.md)
+#define WX_MIC_WORD		0x10u
 
 #define WX_N(t)			(sizeof(t) / sizeof((t)[0]))
 
