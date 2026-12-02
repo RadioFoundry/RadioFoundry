@@ -415,6 +415,8 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 | digits | Find on Home, numbered rows in lists, T9 letters in filters; nothing while PTT keys the radio; on FM the input task gives them, \* and # to the radio core as DTMF and the UI never sees them (`radio-features.md` 3.7) | speed dial (a toast for now); nothing while PTT keys the radio |
 | PTT | talk to the focused person or talkgroup once (one-shot), else the channel's target | |
 
+On boards with `BOARD_CHANNEL_SWITCH`, Up / Down on Home defaults to Zone. The first load of older settings converts a saved Channel choice to Zone, preserving the other Home settings. Subsequent loads honor the saved choice.
+
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
 channel (Settings > Keys > Up/Down on Home: or the zone, or on a DMR channel the talk target, stepping through the
 channel's contact and its listen list; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
