@@ -61,7 +61,7 @@ export const aesSystem = {
 		labels: { title: "editor.aes.keys", add: "editor.aes.add", show: "editor.aes.show_keys" },
 		columns: [
 			{ key: "id", label: "editor.aes.id", type: "int", min: 0, max: 255 },
-			{ key: "alg", label: "editor.aes.alg", type: "select", options: () => [[AES_ALG, "AES-256"], [AES128_ALG, "AES-128"], [ARC4_ALG, "ARC4"]] },
+			{ key: "alg", label: "editor.aes.alg", type: "select", options: () => [[AES_ALG, "AES-256"], [AES128_ALG, "AES-128"], [ARC4_ALG, "ARC4 (Enhanced Privacy)"]] },
 			{ key: "key", label: "editor.aes.key", type: "hexbytes", bytes: (r) => keyBytes(r?.alg), secret: true,
 				generate: (r) => randomAesKey(globalThis.crypto, keyBytes(r?.alg)) },
 		],
