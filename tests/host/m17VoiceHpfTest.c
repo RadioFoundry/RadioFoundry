@@ -200,16 +200,17 @@ static void test_level(void)
 		unsigned enc_peak;
 		double lift = level_lift(cases[k].in_db, cases[k].board_db, &peak, &enc_peak);
 
-		printf("# level: speech %.0f dBFS, board %+d dB: decoded %+.1f dB over input and board gain (DMR %+.1f), "
-		       "peak %d, encoder's peak %u\n", cases[k].in_db, cases[k].board_db, lift, VOICE_LEVEL_AMBE2_DB, peak,
+		printf("# level: speech %.0f dBFS, board %+d dB: decoded %+.1f dB over input and board gain (target %+.1f), "
+		       "peak %d, encoder's peak %u\n", cases[k].in_db, cases[k].board_db, lift,
+		       VOICE_LEVEL_AMBE2_DB + VOICE_LEVEL_M17_OVER_DMR_DB, peak,
 		       enc_peak);
 		CHECK(enc_peak <= MICLIMIT_CEILING, "case %u: the encoder got %u, over the ceiling", k, enc_peak);
 		if (!cases[k].held)
 			CHECK(peak <= VOICE_LEVEL_PEAK_MAX, "case %u: decoded peak %d is over -1 dBFS", k, peak);
 		if (!cases[k].held)
-			CHECK(fabs(lift - VOICE_LEVEL_AMBE2_DB) <= VOICE_LEVEL_TOL_DB,
-			      "case %u: M17 decodes %+.1f dB over its input and gain, DMR %+.1f", k, lift,
-			      VOICE_LEVEL_AMBE2_DB);
+			CHECK(fabs(lift - VOICE_LEVEL_AMBE2_DB - VOICE_LEVEL_M17_OVER_DMR_DB) <= VOICE_LEVEL_TOL_DB,
+			      "case %u: M17 decodes %+.1f dB over its input and gain, target %+.1f", k, lift,
+			      VOICE_LEVEL_AMBE2_DB + VOICE_LEVEL_M17_OVER_DMR_DB);
 	}
 }
 

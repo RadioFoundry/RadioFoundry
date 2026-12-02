@@ -361,11 +361,13 @@ encoders gets its own input gain on top of the board's, under the same limiter:
 | Mode | Codec input gain | Decoded over input and board gain (host, test speech) |
 |---|---|---|
 | DMR, NXDN | none (the codec's own lift, about +14 dB, measured on air) | 0 to -1 dB at the codec's input (the high-pass) |
-| M17 | `M17_VOICE_CODEC_DB` 13 (`core/m17/m17Voice.h`) | +13.2 to +13.3 dB |
-| P25 | `P25_VOICE_CODEC_DB` 15 (`core/p25/p25Voice.h`) | +12.8 to +13.2 dB |
+| M17 | `M17_VOICE_CODEC_DB` 15 (`core/m17/m17Voice.h`) | +15.3 to +15.4 dB |
+| P25 | `P25_VOICE_CODEC_DB` 11 (`core/p25/p25Voice.h`) | +8.9 to +9.1 dB |
 
 Before these gains M17 and P25 decoded 8 to 20 dB under DMR off air on every radio. `tests/host/voiceLevel.h` holds
-the yardstick: `m17VoiceHpfTest` and `p25VoiceTest` hold their mode within 2 dB of input + board gain + 14 dB, with no
+the yardstick: `m17VoiceHpfTest` and `p25VoiceTest` hold their mode within 2 dB of input + board gain + 14 dB plus the
+mode's offset (M17 +1.5 dB: as loud as Codec 2 goes before its decoded peaks clip, still under other M17 radios, which
+decode about 10 dB over DMR; P25 -4 dB: single overs put it 8 to 16 dB under DMR by radio, so the middle), with no
 decoded peak over -1 dBFS below the limiter, and `ambeVoiceTest` holds DMR's codec input to input + board gain. The
 14 dB is an estimate from single overs: a closer figure needs several overs a mode of the same speech, or the AMBE+2
 codec's level transfer measured directly. Receiving adds nothing: each mode's decoder writes the speaker block

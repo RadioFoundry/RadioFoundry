@@ -1057,26 +1057,27 @@ static void test_tx_keyup_step(void *scratch, void *state, void *queues)
 		m17VoiceTxKeyed();
 		if (late)
 			tx_route_block(AUDIO_BLOCK_SAMPLES, 0, 0);	// the switch moved after this block's interrupt
-		tx_route_block(97, 20000, 600);			// the step, mid-block
+		tx_route_block(97, 20000, 300);			// the step, mid-block
 		for (int i = late + 1; i < (int)MICLIMIT_KEYUP_BLOCKS; i++)
-			tx_route_block(0, 20000, 600);
+			tx_route_block(0, 20000, 300);
 		CHECK(encoded_peak == 0, "late %d: the key-up reached the encoder: peak %d", late, encoded_peak);
-		tx_route_block(0, 20000, 600);			// the first live block
-		CHECK(got_gain(600, enc_set / 256.0), "late %d: the first live block got %.1f, not the full +18 dB", late,
+		tx_route_block(0, 20000, 300);			// the first live block
+		CHECK(got_gain(300, enc_set / 256.0), "late %d: the first live block got %.1f, not the full +18 dB", late,
 		      encoded_rms);
 		for (int i = 0; i < 49; i++)
-			tx_route_block(0, 20000, 600);
+			tx_route_block(0, 20000, 300);
 		session_counts(&c);
 		// Within 10 % of the sine's own peak at the full gain: the filter's start on a sine adds about 5 %
-		CHECK(encoded_peak <= (int)(600 * enc_set / 256.0 * 1.1), "late %d: a burst at the encoder: peak %d", late,
+		CHECK(encoded_peak <= (int)(300 * enc_set / 256.0 * 1.1), "late %d: a burst at the encoder: peak %d", late,
 		      encoded_peak);
 		CHECK(c.tx_mic_low_q8 == enc_set, "late %d: the limiter left its set gain: lowest %u", late, c.tx_mic_low_q8);
-		CHECK(c.tx_mic_held == 4u + MICLIMIT_KEYUP_BLOCKS && c.tx_mic_hold_peak == 20600,
+		CHECK(c.tx_mic_held == 4u + MICLIMIT_KEYUP_BLOCKS && c.tx_mic_hold_peak == 20300,
 		      "late %d: held %u blocks, their peak %u", late, c.tx_mic_held, c.tx_mic_hold_peak);
-		CHECK(c.tx_mic_peak == 20600 && c.tx_mic_dc == 20000, "late %d: live peak %u, offset %d", late,
+		CHECK(c.tx_mic_peak == 20300 && c.tx_mic_dc == 20000, "late %d: live peak %u, offset %d", late,
 		      c.tx_mic_peak, c.tx_mic_dc);
-		// AC only: the sine's 424 RMS, -37.7 dBFS, without the offset
-		CHECK(c.tx_mic_windows == 10 && c.tx_mic_rms_db >= -39 && c.tx_mic_rms_db <= -37,
+		// AC only: the sine's 212 RMS, -43.8 dBFS, without the offset (300, not 600: at +18 dB and M17's codec gain
+		// a 600 sine on the step's decaying offset would reach the limiter)
+		CHECK(c.tx_mic_windows == 10 && c.tx_mic_rms_db >= -45 && c.tx_mic_rms_db <= -43,
 		      "late %d: %u windows at %d dBFS", late, c.tx_mic_windows, c.tx_mic_rms_db);
 		m17VoiceEnd();
 	}

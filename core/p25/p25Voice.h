@@ -37,8 +37,10 @@
 // The full-rate codec's input gain, on top of the board's mic gain (p25VoiceSetMicGainQ8) and under the same limiter
 // (docs/spec/radio-features.md 3.6, "Level per mode"). The board's gain is set for DMR, whose AMBE+2 codec decodes
 // about 14 dB over its input; the full-rate codec decodes about 1 dB under its input on speech, so without this an
-// over decodes 15 dB under DMR's for the same mic
-#define P25_VOICE_CODEC_DB	15
+// over decodes 15 dB under DMR's for the same mic. 11, not 15: single overs put P25 8 to 16 dB under DMR depending on
+// the radio, so the middle keeps the radio with the smallest gap out of the limiter (2026-12-02; to be settled by
+// overs of the same recorded speech)
+#define P25_VOICE_CODEC_DB	11
 
 typedef struct {
 	uint8_t seq;		// the call it belongs to

@@ -48,8 +48,10 @@
 // Codec 2's input gain, on top of the board's mic gain (radio_mic_pcm_q8) and under the same limiter
 // (docs/spec/radio-features.md 3.6, "Level per mode"). The board's gain is set for DMR, whose AMBE+2 codec decodes
 // about 14 dB over its input; Codec 2 decodes at its input level (within about 1 dB on speech at -30 to -60 dBFS), so
-// without this an over decodes 13 dB under DMR's for the same mic
-#define M17_VOICE_CODEC_DB	13
+// without this an over decodes 13 dB under DMR's for the same mic. 15, DMR's level + 2 dB: other M17 radios decode
+// about 10 dB over DMR's level, but from 16 dB Codec 2's decoded peaks reach full scale at the levels seen on air, so
+// this is as loud as M17 goes unclipped (2026-12-02)
+#define M17_VOICE_CODEC_DB	15
 
 struct m17_rx;
 
