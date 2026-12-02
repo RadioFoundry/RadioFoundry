@@ -202,6 +202,13 @@ void usrp_net_poll(uint32_t now_ms, bool up)
 	send_rx(now_ms);
 }
 
+#if USRP_ADPCM
+bool usrp_net_voice(void)
+{
+	return cos_sent || link.keyed;
+}
+#endif
+
 void usrp_net_view(dl_text_t *t)
 {
 	const usrp_link_stats_t *l = &link.stats;

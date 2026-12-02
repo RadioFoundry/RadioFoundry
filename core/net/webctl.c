@@ -25,6 +25,11 @@
 #if CONFIG_GPS
 #include "position/position.h"
 #endif
+#if CONFIG_GPS && USRP_ADPCM
+#include "usbaudio/usrp_net.h"
+
+#define GPS_VOICE_S	3u	// GPS seconds between fixes while USRP voice fills the UART link
+#endif
 
 #define JSON_MAX	640	// the status (http.c's, about 450 bytes on a DMR channel), the hello and a screen frame
 #define PAYLOAD_MAX	WS_CTRL_MAX	// client frames: commands and control frames only
@@ -548,7 +553,7 @@ void webctl_closed(int c)
 }
 
 #if CONFIG_GPS
-// The board GPS's fix, once per GPS second. Never a host-fed or fixed position (position_gps is the board GPS alone),
+// The board GPS's fix, once per GPS second (every GPS_VOICE_S while USRP voice fills a UART link). Never a host-fed or fixed position (position_gps is the board GPS alone),
 // and exact: the ambiguity setting is for reports on the air
 static void fix_poll(uint32_t now)
 {
@@ -560,6 +565,12 @@ static void fix_poll(uint32_t now)
 	    ((uint8_t)(g.utc_hms % 100u) == w.gps_sec)) {
 		return;
 	}
+#if USRP_ADPCM
+	// a fix every GPS_VOICE_S seconds while voice is on the link, so the fixes don't crowd the ADPCM frames out
+	if (usrp_net_voice() && (w.gps_sec != 0xFFu) && ((g.utc_hms % 100u + 60u - w.gps_sec) % 60u < GPS_VOICE_S)) {
+		return;
+	}
+#endif
 	dl_text_init(&t, json, sizeof(json));
 	dl_text(&t, "{\"gps\":1,\"lat\":%s,\"lon\":%s", dl_deg(la, g.lat), dl_deg(lo, g.lon));
 	// the optional fields each in their own piece, then the ones every fix has in one

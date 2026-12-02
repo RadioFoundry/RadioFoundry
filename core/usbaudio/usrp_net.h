@@ -15,6 +15,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "config.h"
 #include "debuglink/dl_fmt.h"
 
 #define USRP_PORT		34001
@@ -26,5 +27,10 @@ void usrp_net_start(void);
 void usrp_net_poll(uint32_t now_ms, bool up);
 // usrp.* and the mux's counters, key=value lines (the debug link's net view)
 void usrp_net_view(dl_text_t *t);
+#if USRP_ADPCM
+// Voice is crossing the link: the radio sending its receive audio, or a peer keying it. On the UART link ADPCM takes
+// about two thirds of it, so other traffic backs off (webctl's GPS fixes)
+bool usrp_net_voice(void);
+#endif
 
 #endif

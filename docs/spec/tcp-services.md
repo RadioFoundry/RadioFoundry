@@ -243,7 +243,9 @@ A fix, after `gps`:
 | `utc` | the fix's UTC time, hhmmss as a number (`5` is 00:00:05). The date isn't sent |
 
 - A field the module didn't send is left out (`alt_m kmh course hdop`). The keys' order isn't fixed: read it as JSON.
-- Sent once per GPS second while the board GPS has a fix under a minute old (`position_gps`); a frame that doesn't fit
+- Sent once per GPS second while the board GPS has a fix under a minute old (`position_gps`). On a radio without USB
+  networking, every third GPS second while USRP voice crosses the UART link (`usrp_net_voice`: ADPCM takes about two
+  thirds of it, [usrp-adpcm.md](usrp-adpcm.md) 5), once a second again when it stops; a frame that doesn't fit
   TCP's buffer is tried again at the next poll while that second lasts.
 - **Host only.** As keys and PTT: `gps` from beyond the host is 403. `/status` never has a position.
 - **Board GPS only.** Never a position the host fed the radio (`POSITION_SRC_HOST`) or the fixed position, so a phone
