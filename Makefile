@@ -80,6 +80,10 @@ ifeq ($(filter $(APRS_TOCALL_ID),1 2 3 4 5 6 7 8 9 A B C D E F G H I J K L M N O
 $(error boards/$(BOARD)/board.toml: aprs_tocall "$(APRS_TOCALL_ID)" is not one character 1-9 or A-Z (docs/dev/board-registry.md))
 endif
 MCU_DEFS += -DAPRS_TOCALL_ID='"$(APRS_TOCALL_ID)"'
+# The fastest APRS receive audio the board gives (board.afsk rx_rate_hz; the audio mux's copy is 8 kHz): sizes the
+# demodulator's bit of input (core/aprs/afsk.h). A board with a faster receive path sets it in its board.mk
+AFSK_RATE_MAX ?= 9600
+MCU_DEFS += -DAFSK_RATE_MAX=$(AFSK_RATE_MAX)u
 
 BUILD := build/$(BOARD)$(if $(VARIANT),-$(VARIANT))$(OPTION_SUFFIX)
 TARGET := $(BUILD)/rfoundry_$(BOARD)$(OPTION_SUFFIX)

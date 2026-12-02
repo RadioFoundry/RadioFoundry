@@ -628,7 +628,8 @@ static void hostlink_task(void *arg)
 		if ((tnc != NULL) && tnc_out && ((mode == HOSTLINK_IDLE) || (mode == HOSTLINK_TNC))) {
 			size_t n;
 
-			while ((n = tnc->output(buf, sizeof(buf))) > 0) {	// received packets, iGate lines
+			// received packets, iGate lines; to the end of every frame begun, which aprs_host_frame_take waits for
+			while ((n = tnc->output(buf, sizeof(buf))) > 0) {
 				hostlink_write(buf, n);
 			}
 		}
