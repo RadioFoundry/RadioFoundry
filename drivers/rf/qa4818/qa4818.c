@@ -647,6 +647,7 @@ void qa4818_tx_line_digital(qa4818_t *c, uint16_t r40)
 
 void qa4818_tone_start(qa4818_t *c, uint16_t hz)
 {
+	wr(c, QA4818_REG_TONE_GEN, 0);	// a running generator keeps its tone: off first, so the new one takes
 	wr(c, QA4818_REG_TONE_FREQ, qa4818_tone_word(hz));
 	wr(c, QA4818_REG_TONE_GEN, TONE_GEN_ON);
 }
