@@ -527,8 +527,9 @@ Columns: **Standard host** (Linux / Pi-Star / WPSD class hosts) and **bench** (o
 - Replies whose length is a multiple of 64 must be ended with a zero-length packet so the host sees them at once.
 - Linux ModemManager probes new ACM ports with AT commands: the parser must skip those bytes (they aren't 0xE0) and
   answer the next real frame.
-- The port may be shared with the programming protocol: the first byte 0xE0 selects MMDVM (`open-firmware-cps.md`
-  section 6). Once in hotspot mode, programming commands aren't answered.
+- The port may be shared with the programming protocol: a request starting with 0xE0 and a plausible length and
+  command selects MMDVM (`open-firmware-cps.md` section 6). On a UART host port a lone 0xE0 is line noise and is dropped. Once in hotspot
+  mode, programming commands aren't answered.
 
 ### 5.2 UART
 
@@ -559,6 +560,9 @@ Both exist only for our single frequency repeater (SFR) in hotspot mode and for 
 can't trigger either: SFR turns on only when SET_CONFIG has the simplex flag **clear** and SET_FREQ has **RX = TX**
 (both non-zero), evaluated after each of those commands in either order (gotchas 8.12). A host with `Duplex=0`, and
 Pi-Star, never get there.
+
+Command numbers live in `core/hotspot/mmdvm.h`. Host tools and tests take them by name from
+`tools/bench/mmdvm_cmd.py`; `tools/check_protocol_ids.py` checks that the two agree.
 
 ### 6.1 Detecting them
 

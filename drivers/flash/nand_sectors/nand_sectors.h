@@ -11,6 +11,7 @@
 #include <stdbool.h>
 
 #define NAND_SECTORS_SECTOR	4096u
+#define NAND_SECTORS_CHUNK	128u		// bytes per read when the layer checks a page
 #define NAND_SECTORS_PAGE	2048u		// the NAND page this layer works with: a sector is two of them
 #define NAND_SECTORS_NO_PAGE	0xFFFFFFFFu
 #define NAND_SECTORS_EXCLUDE	8u		// torn pages a mount can set aside
@@ -98,6 +99,9 @@ typedef struct {
 	uint8_t excluded_count;
 	uint16_t excluded[NAND_SECTORS_EXCLUDE];
 	nand_sectors_stats_t stats;
+	// Read buffer for page checks and CRCs. Callers already serialize the layer, and no user of it nests in another,
+	// so one buffer here keeps it off the stack of every caller (a write reaches here from deep in the radio task)
+	uint8_t chunk[NAND_SECTORS_CHUNK];
 } nand_sectors_t;
 
 // Scan the region and rebuild the map: every block's spare areas, then the data of each sector's current record

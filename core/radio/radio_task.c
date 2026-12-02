@@ -48,7 +48,7 @@
 #if CONFIG_DMR
 #define RADIO_TASK_STACK	776	// words: the DMR call stack and the AMBE FEC run here (the deepest maximal build: 2744 B + margin)
 #else
-#define RADIO_TASK_STACK	512	// words
+#define RADIO_TASK_STACK	528	// words: a scan step that reads a channel from a NAND codeplug (1912 B + margin)
 #endif
 #define RADIO_QUEUE_LEN		16
 
