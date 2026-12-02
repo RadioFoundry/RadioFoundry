@@ -4,7 +4,7 @@
 # USRP bridge for AllStarLink
 
 **Only for serial radios**: radios without USB networking, which reach the computer over the programming cable
-(the DM-32UV, for one; `USB_NETWORK` off in [feature-matrix.md](../../docs/feature-matrix.md)). A radio with USB
+(`USB_NETWORK` off in [feature-matrix.md](../../docs/feature-matrix.md)). A radio with USB
 networking sends plain 16-bit PCM: point the node straight at it (`rxchannel = USRP/<radio address>:34001:32001`) and
 skip this package.
 
@@ -51,8 +51,7 @@ systemctl enable --now rfoundry-ppp@ttyUSB0 usrp-adpcm-bridge
 The bridge runs as `asterisk`, the node's own account. The PPP service runs as root: pppd makes the network interface
 and the script adds the routes. The ports are in `/etc/default/usrp-adpcm-bridge`.
 
-`ttyUSB0` is the programming cable's serial port. A radio with USB in network mode needs no PPP: enable the bridge
-only.
+`ttyUSB0` is the programming cable's serial port.
 
 In the node's section of `/etc/asterisk/rpt.conf`, point its channel at the bridge, then restart Asterisk:
 
@@ -68,7 +67,7 @@ use those on the same computer.
 | Command | Shows |
 |---|---|
 | `systemctl status rfoundry-ppp@ttyUSB0` | the link: the radio's address in the log (12.x.x.x) |
-| `journalctl -u usrp-adpcm-bridge -f` | `radio at ...` once the radio is heard, keyup from each side, counters every 5 minutes |
+| `journalctl -u usrp-adpcm-bridge -f` | `radio at ...` once the radio is heard or the node first sends with the PPP link up, keyup from each side, counters every 5 minutes |
 
 A call the radio receives keys the node. A node transmission keys the radio on its current channel; DMR goes to the
 channel's contact.

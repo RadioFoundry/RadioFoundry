@@ -176,6 +176,12 @@ static void test_adpcm_frames(void)
 	CHECK(usrp_link_tx(&l, f1, sizeof f1, pcm, true, USRP_TYPE_VOICE_ADPCM) == USRP_ADPCM_LEN);
 	CHECK(f1[32] == 0 && f1[34] == 0 && f1[36] == 0x77);
 
+	// A frame of silence within a transmission (all zeros, keyup 1) is coded from rest too, as the bridge codes it
+	int16_t zeros[USRP_FRAME_SAMPLES] = { 0 };
+	CHECK(usrp_link_tx(&l, f1, sizeof f1, zeros, true, USRP_TYPE_VOICE_ADPCM) == USRP_ADPCM_LEN);
+	CHECK(f1[15] == 1 && f1[32] == 0 && f1[33] == 0 && f1[34] == 0);
+	CHECK(usrp_parse(f1, USRP_ADPCM_LEN, &h, back, &samples) == USRP_PARSE_OK && back[0] == 0 && back[159] == 0);
+
 	// A peer's ADPCM frames key the link and carry voice like PCM ones
 	usrp_link_t rx;
 	usrp_link_init(&rx, NULL);

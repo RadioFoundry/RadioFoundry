@@ -11,7 +11,8 @@ node carries PCM easily. The bridge runs on the radio's host:
     radio  --ADPCM-->  this host :32001  --PCM-->  node :<its rx port>
     radio  <--ADPCM--  radio :34001      <--PCM--  this host :<--pcm-listen>
 
-    usrp_adpcm_bridge.py --pcm 127.0.0.1:32001 [--pcm-listen 34001] [--radio 12.47.131.140] [--listen 32001]
+    usrp_adpcm_bridge.py --pcm 127.0.0.1:32001 [--pcm-listen 34001] [--radio 12.47.131.140 | --radio-if ppp7]
+                         [--listen 32001]
 
 With the node on the same host as the radio's listener, give the bridge other ports than 32001 / 34001 and point the
 node there: rxchannel = USRP/<this host>:<--pcm-listen>:<--pcm port>.
@@ -26,6 +27,7 @@ runs on), no packages.
     usrp_adpcm_bridge.py --self-test     codec against the spec's vectors, then both directions over loopback
 """
 import argparse
+import fcntl
 import math
 import select
 import socket
@@ -122,11 +124,23 @@ def adpcm_samples(payload):
     return Coder(predictor, index).decode(payload[ADPCM_STATE:ADPCM_STATE + SAMPLES // 2])
 
 
+def if_peer(ifname):
+    """The peer address of a point-to-point interface (the radio's end of PPP), None while it is down. Linux only"""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            ifr = fcntl.ioctl(s.fileno(), 0x8917, struct.pack("16s24x", ifname.encode()))	# SIOCGIFDSTADDR
+        return socket.inet_ntoa(ifr[20:24])
+    except OSError:
+        return None
+
+
 class Bridge:
-    def __init__(self, radio_sock, pcm_sock, pcm_addr, radio_addr=None, radio_port=34001, log=print):
+    def __init__(self, radio_sock, pcm_sock, pcm_addr, radio_addr=None, radio_port=34001, log=print, radio_if=None):
         self.rs, self.ps = radio_sock, pcm_sock
         self.pcm_addr = pcm_addr
-        self.radio_addr = radio_addr	# None: learned from the radio's frames
+        self.radio_addr = radio_addr	# None: learned from the radio's frames, or radio_if's peer
+        self.radio_fixed = radio_addr is not None	# --radio: frames from anyone else are dropped
+        self.radio_if = radio_if
         self.radio_port = radio_port
         self.log = log
         self.to_pcm_seq = 0
@@ -134,12 +148,12 @@ class Bridge:
         self.coder = Coder()
         self.key_from_radio = None
         self.key_from_pcm = None
-        self.stats = {"from_radio": 0, "to_pcm": 0, "from_pcm": 0, "to_radio": 0, "bad": 0}
+        self.stats = {"from_radio": 0, "to_pcm": 0, "from_pcm": 0, "to_radio": 0, "bad": 0, "send_err": 0}
 
     def radio_in(self, d, addr):
         f = parse(d)
-        if f is None:
-            self.stats["bad"] += 1
+        if f is None or (self.radio_fixed and addr[0] != self.radio_addr[0]):
+            self.stats["bad"] += 1	# not USRP, or not the radio given: it must not key the node
             return
         self.stats["from_radio"] += 1
         if self.radio_addr is None or self.radio_addr[0] != addr[0]:
@@ -160,7 +174,8 @@ class Bridge:
             return
         else:
             out = header(self.to_pcm_seq, keyup, typ, rest) + payload	# PCM and the rest pass through
-        self.ps.sendto(out, self.pcm_addr)
+        if not self.send(self.ps, out, self.pcm_addr):
+            return
         self.to_pcm_seq += 1
         self.stats["to_pcm"] += 1
 
@@ -176,6 +191,11 @@ class Bridge:
             if keyup:
                 self.coder = Coder()	# a transmission starts from rest
             self.key_from_pcm = keyup
+        if self.radio_addr is None and self.radio_if is not None:
+            ip = if_peer(self.radio_if)	# the radio sends only while it receives: don't wait to hear it
+            if ip is not None:
+                self.radio_addr = (ip, self.radio_port)
+                self.log(f"radio at {ip} ({self.radio_if}), sending to port {self.radio_port}")
         if self.radio_addr is None:
             return	# nowhere to send until the radio has been heard
         if typ == TYPE_PCM and len(d) == PCM_LEN:
@@ -190,9 +210,21 @@ class Bridge:
             out = header(self.to_radio_seq, keyup, typ, rest) + payload
         if not keyup:
             self.coder = Coder()
-        self.rs.sendto(out, self.radio_addr)
+        if not self.send(self.rs, out, self.radio_addr):
+            return
         self.to_radio_seq += 1
         self.stats["to_radio"] += 1
+
+    def send(self, sock, data, addr):
+        """False when the send failed (the PPP link down, its route gone): counted, not fatal"""
+        try:
+            sock.sendto(data, addr)
+            return True
+        except OSError as e:
+            self.stats["send_err"] += 1
+            if self.stats["send_err"] == 1:
+                self.log(f"send to {addr[0]}:{addr[1]}: {e}")
+            return False
 
     def poll(self, timeout):
         r, _, _ = select.select([self.rs, self.ps], [], [], timeout)
@@ -269,6 +301,13 @@ def self_test():
     peer.sendto(header(103, True, TYPE_PCM) + struct.pack(f"<{SAMPLES}h", *pcm[SAMPLES:]), b_pcm.getsockname())
     b.poll(1.0)
     assert radio.recvfrom(2048)[0][HEADER:HEADER + 4] == bytes(4)
+    # With --radio, a frame from any other address keys nothing; a failed send is counted, not fatal
+    b = Bridge(b_radio, b_pcm, peer.getsockname(), ("127.0.0.2", radio.getsockname()[1]), log=logs.append)
+    radio.sendto(adpcm_frame(0, True, pcm[:SAMPLES], Coder()), b_radio.getsockname())
+    b.poll(1.0)
+    assert b.stats["bad"] == 1 and b.stats["to_pcm"] == 0, b.stats
+    assert not b.send(b_pcm, b"x", ("127.0.0.1", 0)) and b.stats["send_err"] == 1, b.stats
+    assert if_peer("rfoundry-none0") is None
     for s in (radio, peer, b_radio, b_pcm):
         s.close()
     print("usrp_adpcm_bridge: self-test passed")
@@ -280,7 +319,10 @@ def main():
     ap.add_argument("--pcm", type=hostport, help="host:port the PCM peer listens on (the node's rx port)")
     ap.add_argument("--pcm-listen", type=int, default=34001, help="port the PCM peer sends to (default 34001)")
     ap.add_argument("--listen", type=int, default=32001, help="port the radio sends to (default 32001)")
-    ap.add_argument("--radio", help="the radio's address (default: learned from its first frame)")
+    ap.add_argument("--radio", help="the radio's address; frames from any other are dropped (default: learned from its "
+                    "frames, or --radio-if)")
+    ap.add_argument("--radio-if", help="the PPP interface to the radio (ppp7 for rfoundry_ppp.sh): its peer address "
+                    "is the radio's until the radio is heard")
     ap.add_argument("--radio-port", type=int, default=34001, help="the radio's USRP port (default 34001)")
     ap.add_argument("--stats", type=float, default=0, help="print counters every this many seconds")
     a = ap.parse_args()
@@ -294,7 +336,7 @@ def main():
     ps = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     ps.bind(("0.0.0.0", a.pcm_listen))
     log = lambda m: print(time.strftime("%H:%M:%S"), m, flush=True)	# noqa: E731
-    b = Bridge(rs, ps, a.pcm, (a.radio, a.radio_port) if a.radio else None, a.radio_port, log)
+    b = Bridge(rs, ps, a.pcm, (a.radio, a.radio_port) if a.radio else None, a.radio_port, log, a.radio_if)
     log(f"radio side :{a.listen}, PCM side :{a.pcm_listen} -> {a.pcm[0]}:{a.pcm[1]}")
     last = time.monotonic()
     try:

@@ -83,7 +83,8 @@ void usrp_adpcm_decode(usrp_adpcm_t *st, const uint8_t *in, size_t n, int16_t *p
 // One datagram into out. VOICE, VOICE_ULAW and (with USRP_ADPCM) VOICE_ADPCM take USRP_FRAME_SAMPLES samples
 // of pcm (NULL = silence); other types carry no payload. Returns the length, 0 if cap is too small
 size_t usrp_pack(uint8_t *out, size_t cap, const usrp_header_t *h, const int16_t *pcm);
-// The same with the ADPCM coder state carried from the frame before (NULL = start from rest, as usrp_pack does)
+// The same with the ADPCM coder state carried from the frame before (NULL = start from rest, as usrp_pack does); a
+// frame of silence (pcm NULL or all zeros) is coded from rest
 size_t usrp_pack_adpcm(uint8_t *out, size_t cap, const usrp_header_t *h, const int16_t *pcm, usrp_adpcm_t *st);
 
 typedef enum {
