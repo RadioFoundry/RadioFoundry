@@ -59,6 +59,14 @@ typedef struct {
 static gk_ctx_t *gk;	// the UI task's; cleared before the block is freed
 static volatile bool gk_wiped;	// an emergency wipe ran: a store job still to run stores nothing
 
+// The received key's octets. A function, not gk->got.key in place: in builds without CONFIG_GROUP_KEY_FILL the stack check
+// (tools/stack_check.py) still reads this file but not groupkey.h, so it can't type got and would take key for every
+// field of that name, screens' key handlers included
+static const uint8_t *got_key(const gk_ctx_t *c)
+{
+	return c->got.key;
+}
+
 static void finish(void)
 {
 	gk_ctx_t *c = gk;
@@ -195,7 +203,7 @@ void ui_svc_gk_save(void)
 	}
 	k->id_len = (uint8_t)n;
 	k->key_len = GK_KEY_LEN;
-	k->key = gk->got.key;
+	k->key = got_key(gk);
 	gk->state = UI_GK_SAVING;
 	gk->job = JOB_RUNNING;
 	if (!storage_job_post(store_job, gk))
@@ -344,7 +352,8 @@ static void send_tick(uint32_t now)
 	}
 }
 
-bool ui_svc_gk_tick(const radio_view_t *v, uint32_t now)
+// Never inlined: it runs from ui_app_tick, whose frame is on every screen's deepest stack (ui_task)
+__attribute__((noinline)) bool ui_svc_gk_tick(const radio_view_t *v, uint32_t now)
 {
 	(void)v;
 	if (gk == NULL)
