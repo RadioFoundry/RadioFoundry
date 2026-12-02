@@ -401,6 +401,18 @@ As on the DM-1701: the switch is on the volume knob, and RadioFoundry sees it tu
 
 A 160 x 128 color screen, every row visible.
 
+### MD-UV380 flash
+
+The default image has APRS, the KISS TNC and satellite tracking. A custom build that turns on every feature doesn't
+fit the app region: if you choose APRS and the KISS TNC (`CONFIG_PACKET_TNC`), leave out satellite tracking
+(`CONFIG_SATELLITE_TLE=n`, about 28 KB):
+
+```
+make BOARD=mduv380 CONFIG_SATELLITE_TLE=n ...
+```
+
+The CI's every-feature build does the same ([the feature matrix](../feature-matrix.md)).
+
 ### What the MD-UV380 lacks
 
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
