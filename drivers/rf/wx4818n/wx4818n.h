@@ -48,6 +48,13 @@ typedef struct {
 #define WX4818N_REG_FREQ_LO	0x68	// Hz, low 16 bits
 #define WX4818N_REG_FREQ_HI	0x69	// Hz, high 16 bits
 
+// The audio input pin as the transmit source carries the microcontroller's synthesized audio (DTMF, APRS, keyed
+// tones) with the microphone muted by the board. A WX4818N selects it on 0x10 / 0x11 / 0x18 (no register page),
+// where the QA4818N class uses a page-1 0x17 source word.
+#define WX4818N_TX_AUDIO_SEL	0x0041u	// 0x10: transmit audio source select
+#define WX4818N_TX_AUDIO_R11	0x000Au	// 0x11
+#define WX4818N_TX_AUDIO_IN	0x2068u	// 0x18: transmit audio input routing
+
 // 0x56 values
 #define WX4818N_RUN_OFF		0u
 #define WX4818N_RUN_RX		1u	// a transceiver receiving
@@ -132,6 +139,12 @@ void wx4818n_tx_on(wx4818n_t *c, uint32_t hz, bool digital);
 // TX drive (0x31, drive 0 turns it off) and the sub-audio level (0x2E tag 0xC000): the same calibrated drive and tone
 // levels as the QA4818N class's 0x40 and 0x51 take
 void wx4818n_tx_drive(wx4818n_t *c, uint16_t drive, uint16_t level);
+// The audio input pin as the transmit source (DTMF, APRS, keyed tones), the microphone muted by the board. line
+// selects the source (0x10, 0x11, 0x18); then the transmit drive (0x31 = drive | 0x1000, 0 off). drive is the
+// board's calibrated line level: a WX4818N takes the raw level on 0x31 (the band base does not apply), where the
+// QA4818N class forms a 0x40 deviation word. The transmit path (tone vs voice) is set by the mode words (0x19),
+// not here.
+void wx4818n_tx_aux(wx4818n_t *c, bool line, uint16_t drive);
 // The analog microphone level (0x10 = 0xA380 | word, 0x11, 0x18); digital transmit has fixed values
 void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word);
 // Compander (0x1A, 0x1B), receive or transmit

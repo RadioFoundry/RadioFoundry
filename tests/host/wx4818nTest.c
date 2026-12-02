@@ -482,6 +482,17 @@ static void test_tx(void)
 	n = f.n;
 	wx4818n_squelch(&c, 0x50);
 	SEQ(&f, n, { 0x49, 0x0050 });
+
+	// The audio input pin (DTMF, APRS, keyed tones): the source select (0x10, 0x11, 0x18), then the 0x31 drive.
+	// No register page and no 0x1B here (that is the QA4818N class's path); the WX4818N takes the raw drive on 0x31.
+	n = f.n;
+	wx4818n_tx_aux(&c, true, 0x55);
+	SEQ(&f, n, { 0x10, WX4818N_TX_AUDIO_SEL }, { 0x11, WX4818N_TX_AUDIO_R11 }, { 0x18, WX4818N_TX_AUDIO_IN },
+	    { WX4818N_REG_DRIVE, 0x55 | 0x1000 });
+	// Without a source change, and drive 0 turns the drive off (not 0x1000)
+	n = f.n;
+	wx4818n_tx_aux(&c, false, 0);
+	SEQ(&f, n, { WX4818N_REG_DRIVE, 0 });
 }
 
 static void test_gpio_status(void)
