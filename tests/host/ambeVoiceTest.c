@@ -899,6 +899,11 @@ static void testMicGate(void)
 
 	ambeVoiceSetMicGate(gateOn);
 	src->begin(src->ctx);
+	// The key-up's blocks go out silent whatever the gate (testKeyupStep): past them first, on the same mic
+	gate = false;
+	for (int i = 0; i < 160; i++)
+		mic[i] = (int16_t)(i & 1 ? 301 : 300);
+	keyup();
 	for (int n = 0; n < 2; n++) {
 		gate = n == 0;
 		for (int i = 0; i < 160; i++)

@@ -19,6 +19,7 @@
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
 #include "dmr/ambe/ambeVoice.h"
+#include "dsp/miclimit.h"	// MICLIMIT_KEYUP_BLOCKS
 #include "sim/dmr_sim_modem.h"
 #include "settings/settings.h"
 #include "radio/tx_limit.h"
@@ -3893,8 +3894,11 @@ static void test_dmr_beeps(void)
 	// The permit is 7 blocks (BEEP_TX_PERMIT, 140 ms): muted from the block after the first to BEEP_ECHO_BLOCKS
 	// after the last
 	CHECK(vs.tx_mic_muted == 6 + BEEP_ECHO_BLOCKS);
-	CHECK(v_enc_blocks - v_enc_tone == vs.tx_mic_muted && v_enc_blocks > vs.tx_mic_muted + 10);
-	CHECK(v_enc_first == 1 && v_enc_last == v_enc_blocks);
+	// The key-up holds the first MICLIMIT_KEYUP_BLOCKS silent too (ambeVoice.c); the gate covers all but the first
+	// of them, so one silent block more than the muted ones, and the voice starts after the gate
+	CHECK(MICLIMIT_KEYUP_BLOCKS <= 1u + 6u + BEEP_ECHO_BLOCKS);
+	CHECK(v_enc_blocks - v_enc_tone == vs.tx_mic_muted + 1u && v_enc_blocks > vs.tx_mic_muted + 10);
+	CHECK(v_enc_first == vs.tx_mic_muted + 2u && v_enc_last == v_enc_blocks);
 	req(RREQ_PTT, 0);
 	run(1000);
 	// A host audio session's samples in place of the mic never hear the speaker: nothing is muted
