@@ -83,6 +83,9 @@ static const debuglink_air_core_t bench_core;	// below
 #if CONFIG_DMR_TRUNK
 static radio_t3_view_t shared_t3;	// ... and the whole trunking view (radio_get_t3_view)
 #endif
+#if CONFIG_DMR_ROAMING
+static radio_roam_detail_t shared_roamd;	// ... and roaming's detail (radio_with_roam_detail)
+#endif
 static volatile bool dtmf_ready;	// shared_view.dtmf_ready, read without the lock (radio_dtmf_ready)
 #if CONFIG_DUAL_WATCH
 static channel_t shared_vfo[2];		// the VFOs' settings (radio_get_vfo), under view_lock
@@ -149,6 +152,9 @@ static void publish(void)
 #if CONFIG_DMR_TRUNK
 	radio_sm_t3_brief(&sm);
 	shared_t3 = radio_t3v;
+#endif
+#if CONFIG_DMR_ROAMING
+	shared_roamd = radio_roamd;
 #endif
 	shared_view = sm.view;
 #if CONFIG_SATELLITE_TLE
@@ -397,6 +403,9 @@ void radio_core_start(void)
 	radio_sm_t3_brief(&sm);
 	shared_t3 = radio_t3v;
 #endif
+#if CONFIG_DMR_ROAMING
+	shared_roamd = radio_roamd;
+#endif
 	shared_view = sm.view;
 	shared_serial = sm.serial;
 	shared_settings = sm.set;
@@ -548,6 +557,19 @@ uint32_t radio_get_satellite_generation(void)
 	uint32_t generation = satellite_service->store_generation;
 	xSemaphoreGive(satellite_lock);
 	return generation;
+}
+#endif
+
+#if CONFIG_DMR_ROAMING
+void radio_with_roam_detail(void (*fn)(const radio_roam_detail_t *d, void *ctx), void *ctx)
+{
+	if (view_lock == NULL) {
+		fn(&shared_roamd, ctx);	// all zero: the radio task hasn't started
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	fn(&shared_roamd, ctx);
+	xSemaphoreGive(view_lock);
 }
 #endif
 
