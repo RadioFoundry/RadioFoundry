@@ -12,9 +12,11 @@ CONFIG_NAND_STORAGE ?= y
 # it the hotspot (the MMDVM host port on UART1) is on: simplex whole calls through the same per-burst TX path as a call
 # (hardware-db25d.md 9). CONFIG_VFO_DMR follows the default (the core's DMR VFO, checked on this radio)
 CONFIG_DMR ?= y
-# USRP voice over UDP needs 8 kHz 16-bit PCM both ways (128 kbit/s plus headers): more than the 115200 baud host port carries.
-# On the radio it filled the link whenever a call was heard and the host link task stopped answering (core/usbaudio/usrp_net.c)
+# USRP voice over UDP as 16-bit PCM is 352 B every 20 ms (about 19.4 KB/s with PPP, IP and UDP headers), more than
+# the 115200 baud host link carries (about 11.5 KB/s each way); ADPCM is about 7.6 KB/s. USRP only with ADPCM here
+ifeq ($(CONFIG_USRP_ADPCM),n)
 CONFIG_NET_USRP ?= n
+endif
 # The split-duplex roles need a continuous base-station outbound that the per-burst TX path doesn't have: the core
 # would refuse the role, so the 1.8 KB of RAM stays free
 CONFIG_HOTSPOT_SPLIT ?= n
@@ -77,7 +79,6 @@ BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (owner, 2026-10-22)
 BOARD_UNSUPPORTED += AM_RX	# no air band receive (owner, 2026-10-22)
 # What the hardware can do but this radio's driver or glue doesn't yet, the same way: off by default, and off in ci's
 # maximal configuration too
-BOARD_NOT_WRITTEN += NET_USRP	# USRP's 8 kHz PCM both ways needs more than the host link's 115200 baud; it stalled the link here
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the per-burst TX path has no continuous base-station outbound yet (above)
 BOARD_NOT_WRITTEN += APRS_RX	# FM receive audio isn't taken from the modem's AF ADC as PCM yet (above)
 BOARD_NOT_WRITTEN += APRS_IGATE	# needs APRS receive (above)

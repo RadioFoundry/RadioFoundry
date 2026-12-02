@@ -23,6 +23,13 @@ typedef struct {
 	uint32_t ptt_downs;	// transmissions started for the peer
 } usrp_net_stats_t;
 
+// ADPCM by default: a quarter of PCM's payload, so a 115200 baud host link carries it (docs/spec/usrp-adpcm.md)
+#if CONFIG_USRP_ADPCM
+#define TX_TYPE		USRP_TYPE_VOICE_ADPCM
+#else
+#define TX_TYPE		USRP_TYPE_VOICE
+#endif
+
 static usrp_link_t link;
 static usrp_net_stats_t st;
 static uint32_t view_ms;
@@ -160,7 +167,7 @@ static void send_rx(uint32_t now_ms)
 			continue;
 		}
 		uint8_t *out = ipGatewayUdpPayload();
-		size_t n = usrp_link_tx(&link, out, IPGW_UDP_PAYLOAD_MAX, cos ? pcm : NULL, cos, false);
+		size_t n = usrp_link_tx(&link, out, IPGW_UDP_PAYLOAD_MAX, cos ? pcm : NULL, cos, TX_TYPE);
 		if (n != 0 && ipGatewayUdpSend(ip, USRP_PORT, USRP_PEER_PORT, out, (int)n)) {
 			st.sent++;
 			cos_sent = cos;

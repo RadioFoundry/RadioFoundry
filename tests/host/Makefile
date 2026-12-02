@@ -1785,15 +1785,24 @@ usrpTest: $(UAUDIO) $(wildcard $(CORE)/usbaudio/*.h)
 # gateway, radio core and board
 UNET    := usrpNetTest.c $(CORE)/usbaudio/usrp_net.c $(CORE)/hostlink/hostlink_view.c $(CORE)/usbaudio/usrp.c $(CORE)/usbaudio/pcm_slip.c \
            $(CORE)/usbaudio/audio_mux.c $(CORE)/debuglink/dl_fmt.c
-TESTS   += usrpNetTest
+TESTS   += usrpNetTest usrpPcmTest usrpNetPcmTest
 
 usrpNetTest: $(UNET) $(wildcard $(CORE)/usbaudio/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -o $@ $(UNET) -lm
 
+# The same two built without ADPCM (CONFIG_USRP_ADPCM=0): USRP sends 16-bit PCM as it did before ADPCM
+usrpPcmTest: $(UAUDIO) $(wildcard $(CORE)/usbaudio/*.h)
+	$(CC) $(CFLAGS) -Wshadow -DCONFIG_USRP_ADPCM=0 -o $@ $(UAUDIO) -lm
+
+usrpNetPcmTest: $(UNET) $(wildcard $(CORE)/usbaudio/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -DCONFIG_USRP_ADPCM=0 -o $@ $(UNET) -lm
+
 run: run-usbaudio
-run-usbaudio: usrpTest usrpNetTest
+run-usbaudio: usrpTest usrpNetTest usrpPcmTest usrpNetPcmTest
 	./usrpTest
 	./usrpNetTest
+	./usrpPcmTest
+	./usrpNetPcmTest
 .PHONY: run-usbaudio
 
 # The minimal TCP (core/net/tcp.c) against a scripted peer; tshark checks the segments it wrote to tcpTest.pcap

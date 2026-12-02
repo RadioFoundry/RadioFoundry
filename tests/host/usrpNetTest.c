@@ -3,6 +3,7 @@
 // The PCM stream shared with a host audio session (core/usbaudio/audio_mux.c) and USRP on the radio's network address
 // (core/usbaudio/usrp_net.c), against a fake board stream, IP gateway and radio core (docs/spec/usb-audio.md)
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "board.h"
 #include "hal_time.h"
@@ -306,7 +307,13 @@ static void test_usrp_rx(void)
 	int16_t pcm[USRP_FRAME_SAMPLES];
 	size_t ns;
 	CHECK(usrp_parse(sent[1].data, (size_t)sent[1].len, &h, pcm, &ns) == USRP_PARSE_OK);
+#if CONFIG_USRP_ADPCM
+	// ADPCM by default; the coder starts from rest, so the frame's end, not its start, holds the level
+	CHECK(h.keyup && h.type == USRP_TYPE_VOICE_ADPCM && sent[1].len == USRP_ADPCM_LEN && ns == USRP_FRAME_SAMPLES);
+	CHECK(abs(pcm[USRP_FRAME_SAMPLES - 1] - 321) <= 16);
+#else
 	CHECK(h.keyup && h.type == USRP_TYPE_VOICE && ns == USRP_FRAME_SAMPLES && pcm[0] == 321);
+#endif
 	usrp_parse(sent[0].data, (size_t)sent[0].len, &h, pcm, &ns);
 	uint32_t seq0 = h.seq;
 	usrp_parse(sent[1].data, (size_t)sent[1].len, &h, pcm, &ns);
@@ -336,7 +343,11 @@ static void test_usrp_rx(void)
 	tick();
 	tick();
 	usrp_parse(sent[nsent - 1].data, (size_t)sent[nsent - 1].len, &h, pcm, &ns);
+#if CONFIG_USRP_ADPCM
+	CHECK(h.keyup && abs(pcm[USRP_FRAME_SAMPLES - 1]) <= 8);	// the coder settles from the voice before it
+#else
 	CHECK(h.keyup && pcm[0] == 0);
+#endif
 	tap.caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX | AUDIO_TAP_DMR;
 	// Hotspot mode: no audio to the host
 	view.hotspot = true;
