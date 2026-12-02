@@ -705,6 +705,30 @@
    "group": "tools",
    "needs": []
   },
+  "fox_hunt": {
+   "group": "tools",
+   "needs": [
+    "FOX_HUNT"
+   ]
+  },
+  "fox_hunt_zeroed": {
+   "group": "tools",
+   "needs": [
+    "FOX_HUNT"
+   ]
+  },
+  "fox_hunt_not_fm": {
+   "group": "tools",
+   "needs": [
+    "FOX_HUNT"
+   ]
+  },
+  "fox_hunt_options": {
+   "group": "tools",
+   "needs": [
+    "FOX_HUNT"
+   ]
+  },
   "hotspot": {
    "group": "tools",
    "needs": [
