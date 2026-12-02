@@ -41,7 +41,7 @@ The USRP service already does goals 2 to 4 with PCM ([usb-audio.md](usb-audio.md
 
 | Topic | Question | Leaning |
 |---|---|---|
-| ADPCM variant | Which ADPCM USRP type 5 means: IMA / DVI (4 bits a sample, step table and index), Dialogic VOX, G.726 32 kbit/s. Block layout: predictor and step index in each frame, or carried from frame to frame | Settle from public documentation and a packet capture against ASL3 and Analog_Bridge. IMA is a public standard; no GPL source is read ([CLEANROOM.md](../CLEANROOM.md)) |
+| ADPCM variant | Which ADPCM USRP type 5 means: IMA / DVI (4 bits a sample, step table and index), Dialogic VOX, G.726 32 kbit/s. Block layout: predictor and step index in each frame, or carried from frame to frame | **Decided:** the most mainstream variant that still fits a 115200 baud serial host link one direction at a time. ASL3 interop comes first: if ASL3's USRP channel driver accepts an ADPCM variant, that one; otherwise IMA / DVI, the most widely used. Other clients adopt it. Settled from public documentation and packet captures against ASL3 and Analog_Bridge; no GPL source is read ([CLEANROOM.md](../CLEANROOM.md)) |
 | Frame size | 160 samples (20 ms) = 80 bytes of ADPCM, plus the 32-byte header | 20 ms frames, as PCM: DMR voice is 20 ms blocks (three per 60 ms burst) |
 | Format choice | Per radio default, per peer, or negotiated by what the peer sends | Answer in the format the peer last sent; ADPCM before the first frame where built in (goal 1); a setting to force PCM |
 | Subscribers | One peer today. takRF and an AllStar node at once? | One active peer for transmit; receive to more than one only if RAM allows. Decide with takRF's needs |
