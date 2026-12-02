@@ -74,7 +74,8 @@ linked. One second of a 1 kHz tone in each format, keyup 1, then keyup 0:
 | mu-law, type 6 | yes | type 0 PCM | none (near silence) |
 | IMA ADPCM, type 5: 80 bytes with state carried, 80 bytes reset each frame, nibbles high first, 84-byte DVI block | yes | type 0 PCM | none (silence) |
 
-ASL3's USRP driver keys on any frame's keyup flag but plays only type 0 audio, and sends only type 0. It has no
+ASL3's USRP driver plays only 320-byte payloads, as type 0 PCM, and sends only type 0; it keys on those payloads, not
+on the keyup flag, which it never reads ([usrp-asl3.md](usrp-asl3.md)). It has no
 setting beyond the `rxchannel` line: no `usrp.conf`, nothing in `modules.conf`, `codecs.conf` or the package's
 documentation. A peer that sends ADPCM or mu-law to ASL3 keys it with dead air.
 

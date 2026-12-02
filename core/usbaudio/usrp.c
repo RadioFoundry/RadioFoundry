@@ -195,6 +195,13 @@ size_t usrp_pack_adpcm(uint8_t *out, size_t cap, const usrp_header_t *h, const i
 		if (st == NULL) {
 			st = &rest;
 		}
+		bool silent = true;
+		for (int i = 0; pcm != NULL && silent && i < USRP_FRAME_SAMPLES; i++) {
+			silent = pcm[i] == 0;
+		}
+		if (silent) {
+			*st = rest;	// a frame of silence is coded from rest, so it decodes to exact zeros
+		}
 		p[0] = (uint8_t)(uint16_t)st->predictor;
 		p[1] = (uint8_t)((uint16_t)st->predictor >> 8);
 		p[2] = st->index;
@@ -376,9 +383,6 @@ size_t usrp_link_tx(usrp_link_t *l, uint8_t *out, size_t cap, const int16_t *pcm
 		.type = (uint32_t)type,
 	};
 #if USRP_ADPCM
-	if (pcm == NULL) {
-		memset(&l->tx_adpcm, 0, sizeof l->tx_adpcm);	// silence from rest decodes as exact zeros
-	}
 	size_t n = usrp_pack_adpcm(out, cap, &h, pcm, &l->tx_adpcm);
 	if (n != 0 && !cos) {
 		memset(&l->tx_adpcm, 0, sizeof l->tx_adpcm);	// the next transmission starts from rest

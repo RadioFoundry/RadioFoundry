@@ -3,5 +3,6 @@
 #
 # usrp-adpcm-bridge's ports (usrp_adpcm_bridge.py --help). The node's rpt.conf takes the PCM side:
 #   rxchannel = USRP/127.0.0.1:34101:32101     (the node sends to 34101, listens on 32101)
-# The radio side is the radio's own pair: it sends to this computer's 32001 and listens on 34001.
-BRIDGE_ARGS="--pcm 127.0.0.1:32101 --pcm-listen 34101 --listen 32001 --radio-port 34001 --stats 300"
+# The radio side is the radio's own pair: it sends to this computer's 32001 and listens on 34001. Its address is the
+# peer of ppp7 (rfoundry-ppp@.service), so the node reaches it before the radio has sent anything.
+BRIDGE_ARGS="--pcm 127.0.0.1:32101 --pcm-listen 34101 --listen 32001 --radio-port 34001 --radio-if ppp7 --stats 300"

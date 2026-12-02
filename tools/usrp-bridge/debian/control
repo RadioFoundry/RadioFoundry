@@ -8,9 +8,9 @@ Section: hamradio
 Priority: optional
 Homepage: https://github.com/RadioFoundry/RadioFoundry
 Description: USRP bridge for serial RadioFoundry radios and AllStarLink (experimental)
- Only for RadioFoundry radios without USB networking (serial radios such as
- the DM-32UV, on their programming cable); a radio with USB networking sends
- 16-bit PCM and links to the node directly, without this package.
+ Only for RadioFoundry radios without USB networking (serial radios, on their
+ programming cable); a radio with USB networking sends 16-bit PCM and links
+ to the node directly, without this package.
  .
  Links a serial radio to an AllStarLink 3 node as the node's radio. The
  radio sends USRP voice as IMA ADPCM, which fits its programming cable at

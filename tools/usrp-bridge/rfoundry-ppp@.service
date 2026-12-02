@@ -19,4 +19,5 @@ Restart=always
 RestartSec=5
 
 [Install]
-WantedBy=multi-user.target
+# The device: started when the cable is plugged in after boot (BindsTo alone only stops it when the cable goes)
+WantedBy=multi-user.target dev-%i.device
