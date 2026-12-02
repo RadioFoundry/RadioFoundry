@@ -139,7 +139,7 @@ void ui_theme_set(uint8_t theme)
 	} else {
 		ui_col.bg = RGB565(0, 0, 0);
 		ui_col.fg = RGB565(255, 255, 255);
-		ui_col.dim = RGB565(168, 168, 168);
+		ui_col.dim = RGB565(200, 200, 200);
 		ui_col.line = RGB565(72, 72, 72);
 		ui_col.tx = RGB565(224, 32, 32);
 		ui_col.rx = RGB565(40, 184, 72);
@@ -233,22 +233,30 @@ void ui_layout_init(void)
 	}
 #endif
 
+	// The status strip and the hint row are read at a glance. On the 240 px class (a 2.0" panel, 0.127 mm pixels)
+	// small is under the 16 arc minute reading minimum at arm's length, so they take the medium font; lists and labels
+	// keep small (docs/ux/visual-language.md 4)
+	L->strip_f = L->hint_f = w >= 220 ? L->medium : L->small;
+	// Home's talk target is its second glance item. At 12x24 it is 15' there too; the large font (about 22') fits in
+	// the room an idle Home leaves empty, and the regions keep their places when a call comes
+	L->talk_f = w >= 220 ? L->large : L->medium;
+
 	// A pixel between the status strip and what is below it, and a pixel between list rows on displays 100 px and
 	// higher (3 on tall ones, 6 in the 240 px class): easy to read comes before one more row
 	bool tall = h >= UI_TALL_PX;
-	L->strip_h = L->small->h + 1;
-	L->hint_y = h - L->small->h;
+	L->strip_h = L->strip_f->h + 1;
+	L->hint_y = h - L->hint_f->h;
 	int y = L->strip_h;
 	// Rows that are dropped when the display is short: the zone line, then the separator
-	int need = L->small->h + L->large->h + L->medium->h + L->small->h + 2 + L->small->h;
-	bool zone = L->strip_h + need + L->small->h <= h;
+	int need = L->small->h + L->large->h + L->talk_f->h + L->small->h + 2 + L->small->h;
+	bool zone = L->strip_h + need + L->hint_f->h <= h;
 	L->zone_y = zone ? y : -1;
 	if (zone)
 		y += L->small->h;
 	L->channel_y = y;
 	y += L->large->h;
 	L->talk_y = y;
-	y += L->medium->h;
+	y += L->talk_f->h;
 	L->chips_y = y;
 	y += L->small->h;
 	if (L->hint_y - y >= L->small->h + 2) {
@@ -372,8 +380,9 @@ static const gps_glyph_t *gps_glyph(int h)
 	return g;
 }
 
-// Hollow: only the bowl's edge, the pixels with a side open
-static void gps_icon(int x, int y, const gps_glyph_t *g, uint8_t state, color_t fg)
+// Hollow: only the bowl's edge, the pixels with a side open. k: each pixel drawn k x k, for a strip too tall for the
+// largest dish (its lines then 2 px, as on the other marks)
+static void gps_icon(int x, int y, const gps_glyph_t *g, int k, uint8_t state, color_t fg)
 {
 	const uint32_t *bowl = &gps_rows[g->at], *feed = bowl + g->h, *waves = feed + g->feed;
 	for (int r = 0; r < g->h; r++) {
@@ -384,12 +393,27 @@ static void gps_icon(int x, int y, const gps_glyph_t *g, uint8_t state, color_t 
 		}
 		if (state == UI_GPS_FIX)
 			row |= (r < g->feed ? feed[r] : 0) | (r < g->waves ? waves[r] : 0);
-		for (int c = 0; c < g->w; c++)
-			if (row & (1u << c))
+		for (int c = 0; c < g->w; c++) {
+			if (!(row & (1u << c)))
+				continue;
+			if (k == 1)
 				gfx_pixel(x + c, y + r, fg);
+			else
+				gfx_fill(x + c * k, y + r * k, k, k, fg);
+		}
 	}
 }
 #endif
+
+// A status mark's height: the capitals' (the strip's words and marks stand on one baseline and are as tall), at most
+// two rows under the font's ascent, at least 5 rows
+static int strip_mark_h(const font_t *f)
+{
+	int top = 0, rows = 0, h = f->ascent - 2;
+	if (font_glyph(f, 'H', &top, &rows) != NULL && rows > 0 && rows < h)
+		h = rows;
+	return h < 5 ? 5 : h;
+}
 
 // A word after the mode, with a space either side, where the strip has room for it: measured, since a translation may
 // be longer than the English
@@ -398,13 +422,46 @@ static bool strip_fits(const font_t *f, int lx, int rx, const char *word)
 	return lx + gfx_text_width(f, word) + 2 * f->w <= rx;
 }
 
+// The status strip's word after the mode: the first of DUAL (dual watch), SCAN, ROAM (searching the zone's sites), MON
+// and IP (USB as a network adapter, Tools > USB network: the serial tools are off) that is on and fits between lx and
+// rx with a space either side; NULL for none. Once the PC has the network link up, IP has an up and a down arrow after
+// it, as a phone shows its data link, standing close, each head beside the other's shaft: *aw gets their 3 * hw + 3
+// columns (the glyph cell's own margin before them)
+static const char *strip_word(const radio_view_t *v, const ui_state_t *s, const font_t *f, int lx, int rx, int *aw)
+{
+	*aw = 0;
+#if CONFIG_DUAL_WATCH
+	if (s->dual.on && !v->aprs_tx && strip_fits(f, lx, rx, TR(TOP_CHIP_DUAL, "DUAL")))
+		return TR(TOP_CHIP_DUAL, "DUAL");
+#endif
+	if (s->scanning && strip_fits(f, lx, rx, TR(TOP_CHIP_SCAN, "SCAN")))
+		return TR(TOP_CHIP_SCAN, "SCAN");
+#if CONFIG_DMR_ROAMING
+	if (v->roam.state == RROAM_STATE_SEARCH && strip_fits(f, lx, rx, TR(TOP_CHIP_ROAM, "ROAM")))
+		return TR(TOP_CHIP_ROAM, "ROAM");
+#endif
+	if (v->monitor && !v->aprs_tx && strip_fits(f, lx, rx, "MON"))
+		return "MON";
+#if CONFIG_USB_NETWORK && CONFIG_HOSTLINK
+	if (s->usb_net != UI_USB_NET_OFF) {
+		int hw = f->w >= 8 ? f->w / 4 : 1;	// a barb's width
+		int a = s->usb_net == UI_USB_NET_UP ? 3 * hw + 3 : 0;
+		if (lx + gfx_text_width(f, "IP") + a + 2 * f->w <= rx) {
+			*aw = a;
+			return "IP";
+		}
+	}
+#endif
+	return NULL;
+}
+
 // The pill shows st instead of v->state: the hotspot screen shows what the hotspot does without a copy of the whole
 // view on the UI task's stack (the UI task's deepest path, stack check)
 static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t *s, const char *prefix, const char *name)
 {
 	ui_strip_draws++;
 	const ui_layout_t *L = &ui_layout;
-	const font_t *f = L->small;
+	const font_t *f = L->strip_f;
 	int w = gfx_width();
 	int ph = f->h;		// the pill: one text cell high
 	bool titled = prefix != NULL || name != NULL;
@@ -465,61 +522,124 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		}
 	}
 	int ty = (ph - f->h + 1) / 2;
+	// The mode at the left (in dual watch the selected channel's: the tuned one alternates)
+	const char *mw = mode_word(v);
+#if CONFIG_DUAL_WATCH
+	if (s->dual.on && !v->aprs_tx)
+		mw = dual_mode_word(&s->dual.pane[s->dual.sel]);
+#endif
+	if (v->aprs_tx)
+		mw = "FM";
 
-	// Right side, right to left: battery %, battery icon, signal bars, unread messages, lock
+	// Right side, right to left: battery %, battery icon, signal bars, GPS, unread messages, lock. The marks are as
+	// high as the capitals and stand on their baseline; on a strip 14 px and taller their lines are 2 px, as a 1 px
+	// line washes out at that pitch (docs/ux/visual-language.md 5)
+	int mh = strip_mark_h(f), sk = mh >= 14 ? 2 : 1;
+	int bh = mh, bw = bh * 2, sw = bh + 4;
+	int ih = mh, iy = ty + f->ascent - ih;
+	int ew = ih * 3 / 2, lw = ih - ih / 4;
+	char pct[6], m[4];
 	sbuf_t b;
+	sb_init(&b, pct, sizeof pct);
+	sb_u32(&b, s->battery_pct, 1);
+	sb_chr(&b, '%');
+	sb_init(&b, m, sizeof m);
+	sb_u32(&b, s->unread > 9 ? 9 : s->unread, 1);
+	// What doesn't fit beside the pill, the mode and its word goes, least needed first: the battery's percent (the icon
+	// still shows the level; a low battery keeps it), the GPS, the signal bars, the mode's word, the unread count. The
+	// pill, the lock and the battery icon stay (docs/ux/visual-language.md 5)
+	uint8_t low = s->low_batt_pct ? s->low_batt_pct : 15;	// Settings > Power saving > Low battery warning
+	bool batt_low = !s->no_battery && s->battery_pct <= low;
+	bool pct_on = !s->no_battery, bars = !merged, unread = s->unread != 0;
+	bool gps = false;
+#if CONFIG_GPS
+	gps = !merged && s->gps != UI_GPS_NONE;
+	int gk = sk;		// with 2 px lines, the dish drawn at twice the size
+	const gps_glyph_t *g = gps_glyph((bh + 1) / gk);
+#endif
+	const char *sword = NULL;
+	int aw = 0;		// the IP word's arrows
+	if (!merged) {
+		int lx = x + gfx_text_width(f, mw);
+		int wp = gfx_text_width(f, pct), wi = s->no_battery ? 0 : bw + 2, wl = s->locked ? lw + f->w / 2 : 0;
+		int wb = sw + f->w / 2, wu = gfx_text_width(f, m) + f->w / 2 + ew + 1, wg = 0;
+#if CONFIG_GPS
+		wg = g->w * gk + f->w / 2;
+#endif
+		int used = wi + wl + (pct_on ? wp : 0) + wb + (unread ? wu : 0) + (gps ? wg : 0);
+		// The word that is on, room or not; once marks have gone for it and it still doesn't fit, any that does. A
+		// strip in small takes the first word that fits beside every mark, as it always has
+		const char *want = strip_word(v, s, f, lx, INT16_MAX, &aw);
+		bool any = want == NULL || f == L->small;
+		for (int step = 0; step < 5; step++) {
+			sword = want != NULL ? strip_word(v, s, f, lx, w - used, &aw) : NULL;
+			if (used <= w - lx - f->w / 2 && (any || sword == want))
+				break;
+			if (step == 0 && pct_on && !batt_low) {
+				pct_on = false;
+				used -= wp;
+			} else if (step == 1 && gps) {
+				gps = false;
+				used -= wg;
+			} else if (step == 2) {
+				bars = false;
+				used -= wb;
+			} else if (step == 3) {
+				any = true;
+			} else if (step == 4 && unread) {
+				unread = false;
+				used -= wu;
+			}
+		}
+	}
 	int rx = w;
 	if (!merged) {
-		color_t bc = sfg;
+		color_t bc = batt_low ? swarn : sfg;
 		if (!s->no_battery) {
-			char pct[6];
-			sb_init(&b, pct, sizeof pct);
-			sb_u32(&b, s->battery_pct, 1);
-			sb_chr(&b, '%');
-			rx -= gfx_text_width(f, pct);
-			// Settings > Power saving > Low battery warning
-			uint8_t low = s->low_batt_pct ? s->low_batt_pct : 15;
-			bc = s->battery_pct <= low ? swarn : sfg;
-			gfx_text(f, rx, ty, pct, bc);
-		}
-		int bh = f->ascent - 2 < 5 ? 5 : f->ascent - 2;
-		int bw = bh * 2;
-		if (!s->no_battery) {
+			if (pct_on) {
+				rx -= gfx_text_width(f, pct);
+				gfx_text(f, rx, ty, pct, bc);
+			}
 			rx -= bw + 2;
-			gfx_icon_battery(rx, ty + f->ascent - bh, bw, bh, s->battery_pct, sfg, bc);
+			gfx_icon_battery(rx, ty + f->ascent - bh, bw, bh, sk, s->battery_pct, sfg, bc);
 		}
-		int sw = bh + 4;
-		rx -= sw + f->w / 2;
-		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), sfg, filled ? ui_col.idle : ui_col.line);
+		if (bars) {
+			rx -= sw + f->w / 2;
+			gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), sfg,
+				      filled ? ui_col.idle : ui_col.line);
+		}
 #if CONFIG_GPS
-		if (s->gps != UI_GPS_NONE) {
-			const gps_glyph_t *g = gps_glyph(bh + 1);
-			rx -= g->w + f->w / 2;
-			gps_icon(rx, ty + f->ascent - g->h, g, s->gps, sfg);
+		if (gps) {
+			rx -= g->w * gk + f->w / 2;
+			gps_icon(rx, ty + f->ascent - g->h * gk, g, gk, s->gps, sfg);
 		}
 #endif
 	}
-	// Icons one cell high, drawn from lines: an envelope with the unread count, a padlock while the keys are locked
-	int ih = f->ascent - 2 < 5 ? 5 : f->ascent - 2, iy = ty + f->ascent - ih;
-	if (s->unread) {
-		char m[4];
-		sb_init(&b, m, sizeof m);
-		sb_u32(&b, s->unread > 9 ? 9 : s->unread, 1);
+	// Icons drawn from lines: an envelope with the unread count, a padlock while the keys are locked
+	if (unread) {
 		rx -= gfx_text_width(f, m) + f->w / 2;
 		gfx_text(f, rx, ty, m, swarn);
-		int ew = ih * 3 / 2;
 		rx -= ew + 1;
 		gfx_rect(rx, iy, ew, ih, swarn);
+		if (sk > 1)
+			gfx_rect(rx + 1, iy + 1, ew - 2, ih - 2, swarn);
 		for (int i = 1; i <= ew / 2; i++) {	// the flap: two diagonals meeting in the middle
-			gfx_pixel(rx + i, iy + i * (ih - 2) / (ew / 2), swarn);
-			gfx_pixel(rx + ew - 1 - i, iy + i * (ih - 2) / (ew / 2), swarn);
+			int fy = iy + i * (ih - 2) / (ew / 2);
+			if (sk == 1) {
+				gfx_pixel(rx + i, fy, swarn);
+				gfx_pixel(rx + ew - 1 - i, fy, swarn);
+			} else {
+				gfx_fill(rx + i, fy, sk, sk, swarn);
+				gfx_fill(rx + ew - i - sk, fy, sk, sk, swarn);
+			}
 		}
 	}
 	if (s->locked) {
-		int lw = ih - ih / 4;
 		rx -= lw + f->w / 2;
 		gfx_fill(rx, iy + ih / 2, lw, ih - ih / 2, swarn);		// body
 		gfx_rect(rx + 1, iy, lw - 2, ih / 2 + 1, swarn);		// shackle
+		if (sk > 1)
+			gfx_rect(rx + 2, iy + 1, lw - 4, ih / 2, swarn);
 	}
 
 	if (merged) {
@@ -530,63 +650,37 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		ui_col.dim = dim;
 		return L->strip_h;
 	}
-	// Left side: the mode, and one mode word when there is room for it with a space either side. In dual watch the
-	// mode is the selected channel's (the tuned one alternates) and the word is DUAL
-	const char *mw = mode_word(v);
-#if CONFIG_DUAL_WATCH
-	if (s->dual.on && !v->aprs_tx)
-		mw = dual_mode_word(&s->dual.pane[s->dual.sel]);
-#endif
-	if (v->aprs_tx)
-		mw = "FM";
+	// Left side: the mode, and its word (strip_word) with a space either side
 	int lx = gfx_text(f, x, ty, mw, sfg);
-#if CONFIG_DUAL_WATCH
-	if (s->dual.on && !v->aprs_tx && strip_fits(f, lx, rx, TR(TOP_CHIP_DUAL, "DUAL")))
-		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_DUAL, "DUAL"), swarn);
-	else
-#endif
-	if (s->scanning && strip_fits(f, lx, rx, TR(TOP_CHIP_SCAN, "SCAN")))
-		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_SCAN, "SCAN"), swarn);
-#if CONFIG_DMR_ROAMING
-	else if (v->roam.state == RROAM_STATE_SEARCH && strip_fits(f, lx, rx, TR(TOP_CHIP_ROAM, "ROAM")))
-		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_ROAM, "ROAM"), swarn);	// searching the zone's sites
-#endif
-	else if (v->monitor && !v->aprs_tx && strip_fits(f, lx, rx, "MON"))
-		lx = gfx_text(f, lx + f->w, ty, "MON", swarn);
+	if (sword != NULL) {
+		lx = gfx_text(f, lx + f->w, ty, sword, swarn);
 #if CONFIG_USB_NETWORK && CONFIG_HOSTLINK
-	// USB as a network adapter (Tools > USB network): the serial tools are off. IP, and once the PC has the link up an
-	// up and a down arrow right after it, as a phone shows its data link. The arrows stand close, each head beside the
-	// other's shaft, so the shafts stop short of the other arrow's head: 3 * hw + 3 columns, at least 6 rows (on the
-	// smallest font a shorter shaft reads as a cross). Room as for the other words, a space either side
-	else if (s->usb_net != UI_USB_NET_OFF) {
-		int hw = f->w >= 8 ? f->w / 4 : 1;	// a barb's width
-		int aw = s->usb_net == UI_USB_NET_UP ? 3 * hw + 3 : 0;	// the arrows; the glyph cell's own margin before them
-		if (lx + gfx_text_width(f, "IP") + aw + 2 * f->w <= rx) {
-			lx = gfx_text(f, lx + f->w, ty, "IP", swarn);
-			if (aw) {
-				int ah = ih < 6 ? 6 : ih, ay = iy + ih - ah;	// the arrows' height and top, on the icons' baseline
-				int ax = lx + hw, bx = ax + hw + 2, sh = ah - hw - 1;	// the shafts, up and down; shaft length
-				gfx_vline(ax, ay, sh, swarn);
-				gfx_vline(bx, ay + ah - sh, sh, swarn);
-				for (int i = 1; i <= hw; i++) {
-					gfx_pixel(ax - i, ay + i, swarn);
-					gfx_pixel(ax + i, ay + i, swarn);
-					gfx_pixel(bx - i, ay + ah - 1 - i, swarn);
-					gfx_pixel(bx + i, ay + ah - 1 - i, swarn);
-				}
-				lx += aw;
+		// IP's arrows: the shafts stop short of the other arrow's head, at least 6 rows (on the smallest font a
+		// shorter shaft reads as a cross), on the icons' baseline
+		if (aw) {
+			int hw = f->w >= 8 ? f->w / 4 : 1;	// a barb's width
+			int ah = ih < 6 ? 6 : ih, ay = iy + ih - ah;	// the arrows' height and top
+			int ax = lx + hw, bx = ax + hw + 2, sh = ah - hw - 1;	// the shafts, up and down; shaft length
+			gfx_vline(ax, ay, sh, swarn);
+			gfx_vline(bx, ay + ah - sh, sh, swarn);
+			for (int i = 1; i <= hw; i++) {
+				gfx_pixel(ax - i, ay + i, swarn);
+				gfx_pixel(ax + i, ay + i, swarn);
+				gfx_pixel(bx - i, ay + ah - 1 - i, swarn);
+				gfx_pixel(bx + i, ay + ah - 1 - i, swarn);
 			}
 		}
-	}
 #endif
+	}
 	if (!titled)
 		return L->strip_h;
-	// Tall display: the title on its own row, underlined
+	// Tall display: the title on its own row, underlined, in the font of the page under it
+	const font_t *tf = L->small;
 	int y = L->strip_h;
-	gfx_fill(0, y, w, f->h + 2, ui_col.bg);
-	ui_draw_title(f, 0, y + 1, w, prefix, name, ui_col.fg);
-	gfx_hline(0, y + f->h + 1, w, ui_col.line);
-	return y + f->h + 2;
+	gfx_fill(0, y, w, tf->h + 2, ui_col.bg);
+	ui_draw_title(tf, 0, y + 1, w, prefix, name, ui_col.fg);
+	gfx_hline(0, y + tf->h + 1, w, ui_col.line);
+	return y + tf->h + 2;
 }
 
 int ui_draw_top(const radio_view_t *v, const ui_state_t *s, const char *prefix, const char *name)
@@ -729,7 +823,37 @@ static const char *key_names(const char *text, char *out, size_t cap, bool hint)
 // The hint row. Hints are groups separated by two spaces ("OK open  # more  Back"); the group for the Back key
 // ("Back", "Back keeps", ...) is pinned to the right edge, under the key, and the others run from the left. A hint may
 // hold text alternates (font.h): the longest form that fits is used. A toast is centered; one too long for the row
-// takes a second line above it, so it is never shortened
+// takes a second line above it, so it is never shortened. A hint row font larger than small (the 240 px class) is used
+// only where it fits the same alternate small would show, whole and on one line; the rest are drawn in small, as on the
+// other classes, so the larger font never costs a word of the hint or a line of the screen
+
+// The first alternate of a toast that fits one line in f, -1 for none. a and b: the caller's buffers
+static int toast_level(const font_t *f, const char *text, char *a, char *b, size_t cap)
+{
+	bool more = true;
+	for (int level = 0; more; level++) {
+		gfx_text_alt(text, level, b, cap, &more);
+		if (gfx_text_width(f, key_names(b, a, cap, false)) <= gfx_width() - 2)
+			return level;
+	}
+	return -1;
+}
+
+// The first alternate of a hint whose groups fit side by side in f, -1 for none. The rest: the caller's buffers
+static int hint_level(const font_t *f, const char *text, char *form, char *fit, size_t cap, char *left, size_t lcap,
+		      char *right, size_t rcap)
+{
+	bool more = true;
+	for (int level = 0; more; level++) {
+		gfx_text_alt(text, level, form, cap, &more);
+		hint_split(key_names(form, fit, cap, true), left, lcap, right, rcap);
+		int lw = gfx_text_width(f, left), rw = gfx_text_width(f, right);
+		if (lw + (rw && lw ? f->w : 0) + rw <= gfx_width())
+			return level;
+	}
+	return -1;
+}
+
 void ui_draw_hint(const char *text, bool toast)
 {
 #if CONFIG_VOLUME_BAR
@@ -738,7 +862,7 @@ void ui_draw_hint(const char *text, bool toast)
 	// The key names go into each alternate once it is picked, in buffers this function has anyway: no static (RAM is
 	// tight on some radios) and no more stack (the UI task's deepest chain runs through here, docs/dev/stack-check.md)
 	const ui_layout_t *L = &ui_layout;
-	const font_t *f = L->small;
+	const font_t *f = L->hint_f;
 	int w = gfx_width();
 	char fit[64];
 	color_t bg = toast ? ui_col.fg : ui_col.hint_bg;
@@ -749,6 +873,11 @@ void ui_draw_hint(const char *text, bool toast)
 		char first[64], second[64];	// second holds the raw alternate until the key names are in first
 		const char *line = first;	// the alternate with the key names: first, or second when there were none
 		bool more = true;
+		if (f != L->small) {
+			int lv = toast_level(L->small, text, first, second, sizeof first);
+			if (lv < 0 || toast_level(f, text, first, second, sizeof first) != lv)
+				f = L->small;
+		}
 		// One line in the longest alternate that fits it, else two lines of the first
 		for (int level = 0; more; level++) {
 			gfx_text_alt(text, level, second, sizeof second, &more);
@@ -764,7 +893,7 @@ void ui_draw_hint(const char *text, bool toast)
 			memcpy(first, second, sizeof first);	// the rest below may point into it, and second is reused
 		}
 		const char *rest = wrap_line(f, first, w - 2, fit, sizeof fit);
-		int y = L->hint_y, top = y;
+		int y = L->hint_y + (gfx_height() - L->hint_y - f->h) / 2, top = L->hint_y;
 		second[0] = 0;
 		if (*rest) {
 			// Two lines: the first ends at a word, the rest goes below it
@@ -788,8 +917,13 @@ void ui_draw_hint(const char *text, bool toast)
 		gfx_hline(0, L->hint_y, w, ui_col.line);
 	// The longest alternate whose groups fit side by side (or the shortest there is)
 	char form[64], left[64], right[24];
-	bool more = true;
 	int lw = 0, rw = 0;
+	if (f != L->small) {
+		int lv = hint_level(L->small, text, form, fit, sizeof fit, left, sizeof left, right, sizeof right);
+		if (lv < 0 || hint_level(f, text, form, fit, sizeof fit, left, sizeof left, right, sizeof right) != lv)
+			f = L->small;
+	}
+	bool more = true;
 	for (int level = 0; more; level++) {
 		gfx_text_alt(text, level, form, sizeof form, &more);
 		hint_split(key_names(form, fit, sizeof fit, true), left, sizeof left, right, sizeof right);
@@ -808,16 +942,17 @@ void ui_draw_hint(const char *text, bool toast)
 		*cut = 0;
 		lw = gfx_text_width(f, left);
 	}
+	int ty = L->hint_y + (gfx_height() - L->hint_y - f->h) / 2;
 	int margin = lw + (rw && lw ? f->w : 0) + rw <= w - 2 ? 1 : 0;
 	if (rw > w - 2 * margin)
 		rw = w - 2 * margin;
 	if (right[0]) {
 		gfx_text_fit(f, right, rw, fit, sizeof fit);
-		gfx_text(f, w - margin - gfx_text_width(f, fit), L->hint_y, fit, fg);
+		gfx_text(f, w - margin - gfx_text_width(f, fit), ty, fit, fg);
 	}
 	if (left[0]) {
 		gfx_text_fit(f, left, w - 2 * margin - (right[0] ? rw + f->w : 0), fit, sizeof fit);
-		gfx_text(f, margin, L->hint_y, fit, fg);
+		gfx_text(f, margin, ty, fit, fg);
 	}
 }
 
@@ -1089,9 +1224,11 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 	}
 
 	// Channel number (medium, dim) and name, baselines aligned. The name uses the largest font it fits in; only a name
-	// too long even for the small font is shortened from the middle
+	// too long even for the small font is shortened from the middle. The number is the position in the zone, the one
+	// the zone line ("1/12") and the zone's list show and Find takes back to it; the codeplug's own number is the
+	// editor's, shown here only without a zone
 	sb_init(&b, buf, sizeof buf);
-	sb_u32(&b, v->channel_number, 1);
+	sb_u32(&b, v->zone_pos < v->zone_size ? v->zone_pos + 1u : v->channel_number, 1);
 	int x = gfx_text(L->medium, 0, base - L->medium->ascent, buf, gfx_bpp() == 1 ? ui_col.dim : ui_col.chnum) +
 		L->medium->w / 2;
 	int avail = w - x;
@@ -1108,6 +1245,25 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
 }
 
+// The talk target line's font: talk_f when one of text's alternates (font.h) fits it after the icon, else medium (the
+// same on most classes), where the shortest form is cut if it must. As large-text Home does, the short form comes
+// before a smaller font, and the line never goes below medium. tmp: scratch for the alternates
+static const font_t *talk_font(const char *text, const char *icon, char *tmp, size_t cap)
+{
+	const ui_layout_t *L = &ui_layout;
+	const font_t *f = L->talk_f;
+	if (f == L->medium)
+		return f;
+	int room = gfx_width() - gfx_text_width(f, icon);
+	bool more = true;
+	for (int level = 0; more; level++) {
+		gfx_text_alt(text, level, tmp, cap, &more);
+		if (gfx_text_width(f, tmp) <= room)
+			return f;
+	}
+	return L->medium;
+}
+
 static void draw_talk(const radio_view_t *v, bool label_first)
 {
 #if CONFIG_DMR
@@ -1119,7 +1275,6 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 	(void)label_first;
 #endif
 	const ui_layout_t *L = &ui_layout;
-	const font_t *f = L->medium;
 	char buf[60];	// a channel's three forms: up to 57 bytes ("1296.94375 MHz +300.125M" ...)
 	sbuf_t b;
 	sb_init(&b, buf, sizeof buf);
@@ -1214,11 +1369,13 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		sb_freq(&b, hz);
 		sb_str(&b, TEXT_ALT_CLOSE);
 	}
-	// Too wide: shorter text, never a smaller font
-	int x = arrow ? gfx_text(f, 0, L->talk_y, GLYPH_ARROW, ui_col.dim) : 0;	// no space, on purpose: as on DMR's talk line
+	// Too wide: shorter text (talk_font), never a font smaller than medium
 	char fit[40];
+	const font_t *f = talk_font(buf, arrow ? GLYPH_ARROW : "", fit, sizeof fit);
+	int y = L->talk_y + (L->talk_f->h - f->h) / 2;
+	int x = arrow ? gfx_text(f, 0, y, GLYPH_ARROW, ui_col.dim) : 0;	// no space, on purpose: as on DMR's talk line
 	gfx_text_fit(f, buf, gfx_width() - x, fit, sizeof fit);
-	gfx_text(f, x, L->talk_y, fit, c);
+	gfx_text(f, x, y, fit, c);
 }
 
 // Chips: tone, bandwidth, power, squelch. A dot marks a temporary change
@@ -1698,9 +1855,8 @@ static bool ui_st_dmr_off;		// ui_state_t.dmr_off of the frame being drawn
 static void draw_talk_dmr(const radio_view_t *v, bool label_first)
 {
 	const ui_layout_t *L = &ui_layout;
-	const font_t *f = L->medium;
 	const radio_dmr_view_t *d = &v->dmr;
-	char buf[88], fit[48];
+	char buf[88], fit[64];
 	sbuf_t b;
 	color_t c = ui_col.fg;
 
@@ -1708,41 +1864,54 @@ static void draw_talk_dmr(const radio_view_t *v, bool label_first)
 	// the reply window's icon inverted, so it stands out on a monochrome display as well. No space after either icon,
 	// on purpose: the glyph's own blank column (or the inverted cell) sets it apart, and the space is one more
 	// character of the label on a small display
-	int x = d->reply_active ? gfx_text_bg(f, 0, L->talk_y, GLYPH_REPLY, ui_col.bg, ui_col.warn)
-		: gfx_text(f, 0, L->talk_y, GLYPH_ARROW, ui_col.dim);
-	size_t room = x < w ? (size_t)((w - x) / f->w) : 0;
-	sb_init(&b, buf, sizeof buf);
-	if (v->ch.kind != CODEPLUG_KIND_NONE && !codeplug_kind_built(v->ch.kind)) {
-		// a mode this build doesn't run: its record's DMR fields are only a safe stand-in
-		sb_str(&b, TR(WHY_MODE_NOT_IN_BUILD, "Mode: not in this build"));
-		c = ui_col.warn;
-	} else if (v->ch.rx_only) {
-		sb_str(&b, TR(WORD_RX_ONLY, "RX only"));
-		c = ui_col.warn;
-	} else if (d->sfr_rpt) {
-		// the channel's repeater role has the modem
-		sb_str(&b, d->sfr_cw ? TR(HOME_STATE_SFR_SENDING_ID, "Sending ID") : d->sfr_busy ?
-			TR(HOME_STATE_SFR_REPEATING, "Repeating") : TR(HOME_STATE_SFR_REPEATER, "SFR repeater"));
-	} else if (!d->active && ui_st_dmr_off) {
-		sb_str(&b, TR(HOME_STATE_DMR_MODEM_OFF, "DMR modem off"));
-		c = ui_col.warn;
-	} else {
-		// The target and its shorter forms: "TG 91 World (9s)", "TG 91 World", "TG 91 Wo…", "TG 91"; "Joe 3101234", "Joe"
-		char secs[8] = "";
-		if (d->reply_active) {
-			sbuf_t sb;
-			sb_init(&sb, secs, sizeof secs);
-			sb_str(&sb, " (");
-			sb_u32(&sb, d->reply_s, 1);
-			sb_str(&sb, "s)");
+	const char *icon = d->reply_active ? GLYPH_REPLY : GLYPH_ARROW;
+	// The text in the talk font (talk_font), its cut label measured in that font's cells; again in medium when no
+	// form fits the talk font
+	const font_t *f = L->talk_f;
+	for (;;) {
+		int iw = gfx_text_width(f, icon);
+		size_t room = iw < w ? (size_t)((w - iw) / f->w) : 0;
+		sb_init(&b, buf, sizeof buf);
+		c = ui_col.fg;
+		if (v->ch.kind != CODEPLUG_KIND_NONE && !codeplug_kind_built(v->ch.kind)) {
+			// a mode this build doesn't run: its record's DMR fields are only a safe stand-in
+			sb_str(&b, TR(WHY_MODE_NOT_IN_BUILD, "Mode: not in this build"));
 			c = ui_col.warn;
+		} else if (v->ch.rx_only) {
+			sb_str(&b, TR(WORD_RX_ONLY, "RX only"));
+			c = ui_col.warn;
+		} else if (d->sfr_rpt) {
+			// the channel's repeater role has the modem
+			sb_str(&b, d->sfr_cw ? TR(HOME_STATE_SFR_SENDING_ID, "Sending ID") : d->sfr_busy ?
+				TR(HOME_STATE_SFR_REPEATING, "Repeating") : TR(HOME_STATE_SFR_REPEATER, "SFR repeater"));
+		} else if (!d->active && ui_st_dmr_off) {
+			sb_str(&b, TR(HOME_STATE_DMR_MODEM_OFF, "DMR modem off"));
+			c = ui_col.warn;
+		} else {
+			// The target and its shorter forms: "TG 91 World (9s)", "TG 91 World", "TG 91 Wo…", "TG 91"; "Joe 3101234", "Joe"
+			char secs[8] = "";
+			if (d->reply_active) {
+				sbuf_t sb;
+				sb_init(&sb, secs, sizeof secs);
+				sb_str(&sb, " (");
+				sb_u32(&sb, d->reply_s, 1);
+				sb_str(&sb, "s)");
+				c = ui_col.warn;
+			}
+			// and last without the reply seconds (the hint still says the reply is on)
+			sb_talk_alts(&b, d->target_id, d->target_private, d->target_name, secs, room, label_first);
 		}
-		// and last without the reply seconds (the hint still says the reply is on)
-		sb_talk_alts(&b, d->target_id, d->target_private, d->target_name, secs, room, label_first);
+		if (f == L->medium || talk_font(buf, icon, fit, sizeof fit) == f)
+			break;
+		f = L->medium;
 	}
-	// Too wide: the shorter alternate (a talkgroup's label cut, then dropped; a contact its ID), never a smaller font
+	int y = L->talk_y + (L->talk_f->h - f->h) / 2;
+	int x = d->reply_active ? gfx_text_bg(f, 0, y, GLYPH_REPLY, ui_col.bg, ui_col.warn)
+		: gfx_text(f, 0, y, GLYPH_ARROW, ui_col.dim);
+	// Too wide: the shorter alternate (a talkgroup's label cut, then dropped; a contact its ID), never a font smaller
+	// than medium
 	gfx_text_fit(f, buf, w - x, fit, sizeof fit);
-	gfx_text(f, x, L->talk_y, fit, c);
+	gfx_text(f, x, y, fit, c);
 }
 
 #if CONFIG_DMR_TRUNK
@@ -2580,7 +2749,7 @@ static const font_t *dual_name_font(const ui_state_t *s, int i, const font_t *nf
 	char buf[40], num[8];
 	sbuf_t nb;
 	sb_init(&nb, num, sizeof num);
-	sb_u32(&nb, p->number, 1);
+	sb_u32(&nb, p->pos, 1);
 	dual_name(s, i, buf, sizeof buf);
 	int room = gfx_width() - dual_x0(nf) - dual_pill_w("PTT") - L->small->w / 2 - 1;
 	for (unsigned k = 0; k < 3; k++) {
@@ -2699,7 +2868,7 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		int need = gfx_text_width(f, buf);
 		if (!p->vfo) {
 			sb_init(&b, fit, sizeof fit);
-			sb_u32(&b, p->number, 1);
+			sb_u32(&b, p->pos, 1);
 			need += gfx_text_width(dual_num_font(f), fit) + dual_num_font(f)->w / 2;
 		}
 		// Row 3 has room for it after the frequency and chips
@@ -2722,7 +2891,7 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		char num[8];
 		sbuf_t nb;
 		sb_init(&nb, num, sizeof num);
-		sb_u32(&nb, p->number, 1);
+		sb_u32(&nb, p->pos, 1);
 		const font_t *mf = dual_num_font(f);
 		x = gfx_text(mf, x, base - mf->ascent, num, quiet || gfx_bpp() == 1 ? ui_col.dim : ui_col.chnum) +
 			mf->w / 2;
@@ -3548,7 +3717,7 @@ static void volume_segments(int x, int y, int w, int h, int step)
 __attribute__((noinline)) void ui_draw_volume_bar(const ui_state_t *s, bool top)
 {
 	const ui_layout_t *L = &ui_layout;
-	const font_t *f = L->small;
+	const font_t *f = top ? L->strip_f : L->hint_f;
 	int w = gfx_width();
 	// Rows no screen lays its content in, so nothing is cut on any display class: the hint row (its keys and toasts
 	// come back with it), or on a screen that fills the bottom (Quick's tiles, a list with hints off) the status strip
@@ -3782,6 +3951,10 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		sb_str(&b, v->ch.bw == RADIO_BW_25K ? "25k" : "12.5k");
 		return v->ch.mode == RADIO_MODE_FM;
 	case QT_BRIGHTNESS:
+		if (s->sun) {
+			sb_str(&b, TR(QUICK_VALUE_SUN, "Sun"));
+			return true;
+		}
 		sb_u32(&b, s->brightness, 1);
 		sb_chr(&b, '%');
 		return true;

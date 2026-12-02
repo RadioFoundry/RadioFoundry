@@ -478,6 +478,16 @@ msgid "Color code: not in this build"
 msgstr "Código color: no disponible"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_SUN_OFF"
+msgid "Sun off"
+msgstr "Sol off"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_SUN"
+msgid "{Sun: high contrast, full light|Sun: high contrast}"
+msgstr "{Sol: alto contraste, luz máxima|Sol: alto contraste}"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_WHY_FM_ONLY_DMR_CHANNEL"
 msgid "FM only: this is a DMR channel"
 msgstr "Solo FM: es un canal DMR"
@@ -4763,16 +4773,6 @@ msgid "Tracking stopped"
 msgstr "Seguimiento detenido"
 
 #: core/ui/ui_screens.c
-msgctxt "TOP_STATE_IDLE"
-msgid "IDLE"
-msgstr "LIBRE"
-
-#: core/ui/ui_screens.c
-msgctxt "TOP_STATE_NO_TX"
-msgid "NO TX"
-msgstr "NO TX"
-
-#: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_DUAL"
 msgid "DUAL"
 msgstr "DUAL"
@@ -4786,6 +4786,16 @@ msgstr "ESC"
 msgctxt "TOP_CHIP_ROAM"
 msgid "ROAM"
 msgstr "ROAM"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_STATE_IDLE"
+msgid "IDLE"
+msgstr "LIBRE"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_STATE_NO_TX"
+msgid "NO TX"
+msgstr "NO TX"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_HUNT"
@@ -5646,6 +5656,11 @@ msgstr "Tono RX"
 msgctxt "QUICK_VALUE_COPY"
 msgid "Copy"
 msgstr "Copiar"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_SUN"
+msgid "Sun"
+msgstr "Sol"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_VALUE_ALL"

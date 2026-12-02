@@ -138,6 +138,7 @@ static void render_set(const char *cls)
 	base_view(&v);
 	strcpy(v.zone_name, "Local repeaters");
 	strcpy(v.ch.name, "COUNTY DMR");
+	v.zone_pos = 2;
 	v.channel_number = 3;
 	v.ch.mode = RADIO_MODE_DMR;
 	v.ch.rx_hz = 453625000; v.ch.tx_hz = 453625000;
@@ -235,9 +236,11 @@ static void render_set(const char *cls)
 	CHECK(L->talk_y >= L->channel_y + L->large->h);
 	CHECK(L->activity_y >= L->chips_y + L->small->h);
 	CHECK(L->activity_h >= L->small->h);
-	CHECK(L->hint_y + L->small->h == gfx_height());
+	CHECK(L->hint_y + L->hint_f->h == gfx_height());
+	CHECK(L->strip_h > L->strip_f->h && L->strip_f->h >= L->small->h && L->hint_f->h >= L->small->h);
 	// P5: the channel name and the talk target are the two largest text items
 	CHECK(L->large->h >= L->medium->h && L->medium->h >= L->small->h);
+	CHECK(L->talk_f->h >= L->medium->h && L->talk_f->h <= L->large->h && L->talk_y + L->talk_f->h <= L->chips_y);
 }
 
 #define C(i)	RGB565((i) * 15, 255 - (i) * 15, (i) * 7)	// 17 distinct colors

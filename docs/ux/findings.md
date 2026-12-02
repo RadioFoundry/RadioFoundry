@@ -23,10 +23,11 @@ dual watch screens, APRS, satellite, the 160x128 class, the light and night them
 
 | Severity | Open findings |
 |---|---|
-| S1 | UX-018 (Home's channel number vs Find) |
-| S2 | UX-001 (reply hint), UX-002 (hint row in daylight), UX-003 (small type, owner), UX-004 (idle Home, owner), UX-005 (empty inbox), UX-015 (dark theme in daylight, owner), UX-019 (OK/# swap), UX-020 (banner hides the target) |
-| S3 | UX-006, UX-007, UX-008, UX-009, UX-010, UX-011, UX-012, UX-013, UX-016, UX-021, UX-022, UX-023, UX-024, UX-025, UX-026 |
+| S1 | none (UX-018 done) |
+| S2 | UX-001 (reply hint), UX-005 (empty inbox), UX-019 (OK/# swap), UX-020 (banner hides the target) |
+| S3 | UX-006, UX-007, UX-008, UX-009, UX-010, UX-011, UX-012, UX-013, UX-016, UX-021, UX-022, UX-023, UX-024, UX-025, UX-026, UX-028 |
 | S4 | UX-014, UX-017, UX-027 |
+| Done | UX-002, UX-003, UX-004, UX-015, UX-018, UX-029 (2026-12-02) |
 
 Keep (the critic's and the review's): Back from Zones returns to the Hub with Zones focused; caller actions open from a
 message banner with the list intact; "PTT replies" on RX; the reply window on Home ("↲TG 91 World (10s)",
@@ -60,7 +61,7 @@ message banner with the list intact; "PTT replies" on RX; the reply window on Ho
   the window ends, beside "OK Menu".
 
 ### UX-002 Hint row washes out in daylight
-- Status: open
+- Status: done (this PR: dark `dim` 168 → 200 gray; day flags 1091 → 140)
 - Screens: every screen with a hint row; classes: color; themes: dark
 - Rubric: 2, 3  Severity: S2  Found: 2026-12-02, review
 - Observed: The hint row is the screen's built-in manual, drawn in `dim` (168 gray) on `hint_bg` (32 gray). Indoors
@@ -70,7 +71,7 @@ message banner with the list intact; "PTT replies" on RX; the reply window on Ho
 - Proposal: hint text in `fg` on `hint_bg`, or `dim` on `bg` without the band; check both with `--glare 0.5`.
 
 ### UX-003 The small type role is under the reading minimum on the 2.0" panel
-- Status: owner
+- Status: done, option C (this PR: strip and hint row in 12x24 at 240 px; strip capitals 13.1' → 15.3'; see UX-028)
 - Screens: lists, settings, status strip, hints, Home's detail line; classes: 240x320i10x5
 - Rubric: 2  Severity: S2  Found: 2026-12-02, review
 - Observed: `small` is 9x18 on the 240 px class. At 0.127 mm a pixel that is a 2.3 mm cell and about 14 arc
@@ -83,7 +84,7 @@ message banner with the list intact; "PTT replies" on RX; the reply window on Ho
   rows for legibility, which P5 already prefers; costs no new font. Needs the owner: every list changes.
 
 ### UX-004 Idle Home leaves half the screen empty while its glance items stay mid-size
-- Status: owner
+- Status: done, option A (this PR: talk target in `large` at 240 px, 15.3' → 21.8', regions fixed)
 - Screens: `home_dmr`, `home_fm`; classes: 240x320i10x5 (also 160 px)
 - Rubric: 2, 7, 8  Severity: S2  Found: 2026-12-02, review
 - Observed: With no call heard, everything above the separator is in the top 40% and "No calls heard yet" floats
@@ -181,14 +182,14 @@ message banner with the list intact; "PTT replies" on RX; the reply window on Ho
 - Proposal: drop the body line when it repeats the title, or give the line to the talker alias.
 
 ### UX-015 The default (dark) theme is the weakest in daylight
-- Status: owner
+- Status: done, options A and B (UX-002; this PR: Sun on Quick tile 9; see UX-029)
 - Screens: all; classes: color; themes: dark, light, high_contrast
 - Rubric: 2  Severity: S2  Found: 2026-12-02, review
 - Observed: Under the daylight model the dark theme's `dim`, `idle` and hint text drop to about 1.8:1; white on black
   keeps 3.0:1. The light and high-contrast themes keep far more. A published review of a 2.0" model of this class
   found the stock screen hard to read outdoors at full backlight.
-- Evidence: `uiSim --readability 240x320i10x5 --pitch 0.127`, texts flagged "day" (G 0.5, under 2.0:1): dark 1143,
-  light 204, high contrast 25 of 2881. The 160x120i5 class, dark: 934 of 2255.
+- Evidence: `uiSim --readability 240x320i10x5 --pitch 0.127`, texts flagged "day" (G 0.5, under 2.0:1): dark 1091,
+  light 196, high contrast 25 of 2739. The 160x120i5 class, dark: 934 of 2255.
 - Proposal: (a) raise the dark theme's `dim` and `hint_bg` contrast (UX-002) so the default holds up; (b) make
   high contrast or light easy to reach in the field (a Quick tile or the brightness tile cycling into it); (c) a
   different default. (b) and (c) need the owner. Calibrate the model outdoors first (context-of-use.md 2).
@@ -214,7 +215,7 @@ message banner with the list intact; "PTT replies" on RX; the reply window on Ho
 - Proposal: use the tokens the other hint rows and entries use.
 
 ### UX-018 Home's channel number is not the number Find takes
-- Status: open
+- Status: done, option A (this PR: Home and dual watch number by zone position; Find already ranks it first)
 - Screens: Home after a zone change, Find; classes: all
 - Rubric: 1, 3, 6, 12  Severity: S1  Found: 2026-12-02, design critic (verified)
 - Observed: In zone Simplex, Home shows "17 2M CALLING" (the codeplug's channel number) with "Simplex 1/12" (its
@@ -298,6 +299,24 @@ message banner with the list intact; "PTT replies" on RX; the reply window on Ho
   text starts at x 1 to 3 and other rows at x 5, so text jumps sideways as focus moves. "Create New Zone" is in Title
   Case among sentence-case rows.
 - Proposal: one inner margin on every row, focused or not; "Create new zone".
+
+### UX-028 Hint row font size varies between screens at 240 px
+- Status: open
+- Screens: 44 of 82 distinct hints and toasts at 240x320i10x5 (three-group hints, dual watch, reply); classes: 240 px
+- Rubric: 10, 12  Severity: S3  Found: 2026-12-02, UX-003 implementation
+- Observed: The hint row is 12x24 where the hint fits in 18 characters, else it stays 9x18 (dropping groups lost
+  needed keys such as "OK set" and "0-9", which the flow tests caught). The row's size changes from screen to screen.
+- Proposal: shorter alternates for the long hints so all fit 12x24 (each needs translations), or accept 9x18 for the
+  hint row and keep 12x24 for the strip only.
+
+### UX-029 Quick tile 9 now cycles presets instead of opening the brightness editor
+- Status: done (owner accepted 2026-12-02: keep the presets and Sun; fine steps in Settings)
+- Screens: `quick_dmr`, `quick_fm`, `quick_sun`; classes: color
+- Rubric: 4  Severity: S3  Found: 2026-12-02, UX-015 implementation
+- Observed: To add Sun (UX-015 B), tile 9 changed from a 10-step editor (Up/Down, digits) to cycling 20 %, 50 %,
+  100 %, Sun, like the Power tile. Fine steps stay in Settings > Display > Brightness. A change of muscle memory
+  (refining.md 8).
+- Proposal: keep (consistent with Power, one press to Sun), or restore the editor with Sun as the step above 100 %.
 
 ## Done
 

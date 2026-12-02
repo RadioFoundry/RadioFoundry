@@ -28,7 +28,7 @@ a smaller font.
 
 | Screen type | Large | Medium | Small lines of content (besides strip and hint row) | Marks in the strip |
 |---|---|---|---|---|
-| Glance (Home, RX, TX, emergency) | 1 | at most 1 | 240 px: 4, 160 px: 3, 128 px: 2 | pill + at most 5 |
+| Glance (Home, RX, TX, emergency) | 1 (2 on Home at 240 px: channel and talk target) | at most 1 | 240 px: 4, 160 px: 3, 128 px: 2 | pill + at most 5 |
 | Banner, toast | 0 | 0 | 2 (title, text), toast 1 | unchanged |
 | List | 0 | 0 | rows only: one label, at most one value, at most one mark per row | unchanged |
 | Page (detail, info, editor field) | 0 or 1 (the value being edited) | 0 or 1 | what fits without scrolling, one idea per page | unchanged |
@@ -80,7 +80,8 @@ Feedback rules (P8):
 
 What a generic UI review misses on a two-way radio:
 
-1. **PTT is never ambiguous.** The talk target is on Home in the second-largest type, always; a temporary target
+1. **PTT is never ambiguous.** The talk target is on Home in large type (the 240 px class) or the second-largest,
+   always; a temporary target
    says so in words and says how to go back (P2).
 2. **TX and RX are words and colors and the LED,** never color alone, and readable in sun at a glance.
 3. **The screen is not read during TX** (the radio is at the mouth): everything about a transmission is shown before

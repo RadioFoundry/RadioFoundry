@@ -92,7 +92,7 @@ If you stop dual watch with B selected, the radio stays on B. The next start wat
 Select B (**A/B** key, or **#**, **1**) and change its channel the way you do on Home: **Up**, **Down**, the
 knob, digits, Find, Zones, or the **VFO** key. The same goes for A.
 
-Or press **#**, **3** (Change B) for the picker. The list shows the channels of the zone you are in, with their frequency and mode. Press a channel's number, type part
+Or press **#**, **3** (Change B) for the picker. The list shows the channels of the zone you are in, with their frequency and mode. Press a channel's number (its place in the zone, as Home shows it), type part
 of its name, or move to it and press **OK**. The channel you are on is dimmed with "A": it can't be B.
 
 <img src="../ux/screens/160x120i5/dual_pick.png" width="200" alt="Pick B: the channels of a zone">

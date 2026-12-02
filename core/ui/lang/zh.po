@@ -480,6 +480,16 @@ msgid "Color code: not in this build"
 msgstr "色码：本版本无"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_SUN_OFF"
+msgid "Sun off"
+msgstr "阳光关"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_SUN"
+msgid "{Sun: high contrast, full light|Sun: high contrast}"
+msgstr "{阳光：高对比度，最亮|阳光：高对比度}"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_WHY_FM_ONLY_DMR_CHANNEL"
 msgid "FM only: this is a DMR channel"
 msgstr "仅 FM：这是 DMR 信道"
@@ -4765,16 +4775,6 @@ msgid "Tracking stopped"
 msgstr "跟踪已停止"
 
 #: core/ui/ui_screens.c
-msgctxt "TOP_STATE_IDLE"
-msgid "IDLE"
-msgstr "空闲"
-
-#: core/ui/ui_screens.c
-msgctxt "TOP_STATE_NO_TX"
-msgid "NO TX"
-msgstr "禁发"
-
-#: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_DUAL"
 msgid "DUAL"
 msgstr "双守"
@@ -4788,6 +4788,16 @@ msgstr "扫描"
 msgctxt "TOP_CHIP_ROAM"
 msgid "ROAM"
 msgstr "漫游"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_STATE_IDLE"
+msgid "IDLE"
+msgstr "空闲"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_STATE_NO_TX"
+msgid "NO TX"
+msgstr "禁发"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_HUNT"
@@ -5648,6 +5658,11 @@ msgstr "接收亚音"
 msgctxt "QUICK_VALUE_COPY"
 msgid "Copy"
 msgstr "复制"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_SUN"
+msgid "Sun"
+msgstr "阳光"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_VALUE_ALL"

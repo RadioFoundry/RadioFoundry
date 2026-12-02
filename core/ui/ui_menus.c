@@ -5714,8 +5714,8 @@ static void bt_end(void)
 		if (bt_pct == 0)
 			bt_pct = 10;
 		ui_backlight_hold(bt_pct);
-		ui_st.brightness = bt_pct;
 		ui_svc_setting_set(UI_SET_BRIGHTNESS, bt_pct);
+		ui_apply_setting(UI_SET_BRIGHTNESS, bt_pct);	// as Settings sets it (it ends Sun)
 	} else if (bt_rate != bt_std()) {
 		bt_set_rate(bt_std());
 	}

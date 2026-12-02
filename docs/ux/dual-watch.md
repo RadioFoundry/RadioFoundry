@@ -47,8 +47,8 @@ A zone scan is in Tools › Scan only (and on a side key set to Scan): tile 7 an
 <img src="screens/160x120i5/dual_zones.png" width="200" alt="Zone for B">
 
 The **B picker** (**#** **3**; **#** **2** for A) lists the channels of a zone, with their frequency and mode. The first row is the zone: OK on it
-lists the VFO (with its frequency) and the zones; a zone goes back to the picker on that zone. The other pane's channel is shown dimmed with its letter ("A" when you pick B) and can't be picked. When the pane has a channel in this zone, it is focused and marked as the current one. Digits find a channel by number
-or name, as in the zone's channel list.
+lists the VFO (with its frequency) and the zones; a zone goes back to the picker on that zone. The other pane's channel is shown dimmed with its letter ("A" when you pick B) and can't be picked. When the pane has a channel in this zone, it is focused and marked as the current one. Rows are numbered by position in
+the zone, as the panes and the zone's channel list number them; digits find a channel by that number or by name.
 
 ## 3. Home
 
@@ -62,7 +62,7 @@ Two panes of the same size, A over B: neither channel is second class. Each pane
 | Row | Shows |
 |---|---|
 | Tag | The letter in a box as tall as the pane; under the letter, an arrow (▶) on the selected pane only |
-| 1 | Channel number and name (the VFO: its frequency); at the right, the PTT pill (selected pane) or TX |
+| 1 | The channel's position in its zone and its name, as Home numbers it (the VFO: its frequency); at the right, the PTT pill (selected pane) or TX |
 | 2 | What PTT talks to (DMR: "TG 3100 USA"), or the frequency (FM); the VFO: "VFO" and its mode ("VFO FM", "VFO P25"). While a call comes in, the caller (without one: "FM signal", "AM signal", "P25 call", "NXDN call"), and the RX pill at the right |
 | 3 | Frequency, timeslot and color code, or tone and width; in AM "Air Band AM" (where there is room) |
 | 4 | The zone (where there is room: B may be in another zone than A). Where row 3 has room, the zone sits at its right instead |

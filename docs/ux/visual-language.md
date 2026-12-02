@@ -62,7 +62,7 @@ Values today (RGB, before RGB565 rounding):
 |---|---|---|---|---|
 | `bg` | 0,0,0 | 255,255,255 | 0,0,0 | 0,0,0 |
 | `fg` | 255,255,255 | 0,0,0 | 255,255,255 | 255,0,0 |
-| `dim` | 168,168,168 | 88,88,88 | 255,255,255 | 176,0,0 |
+| `dim` | 200,200,200 | 88,88,88 | 255,255,255 | 176,0,0 |
 | `line` | 72,72,72 | 176,176,176 | 255,255,255 | 112,0,0 |
 | `tx` | 224,32,32 | 200,0,0 | 255,0,0 | 255,0,0 |
 | `rx` | 40,184,72 | 0,136,40 | 0,255,0 | 176,0,0 |
@@ -73,7 +73,8 @@ Values today (RGB, before RGB565 rounding):
 | `hint_bg` | 32,32,32 | 224,224,224 | 0,0,0 | 56,0,0 |
 
 The code is the source of truth; this table is regenerated from it with `uiSim --specimen` (section 7) when a value
-changes. On 1 bpp panels every token is ink or paper and pills are inverse video.
+changes. On 1 bpp panels every token is ink or paper and pills are inverse video. Sun (Quick tile 9, ui.md 8) draws
+the high-contrast column at full backlight over whatever theme is stored, for daylight, until the user leaves it.
 
 Rules:
 
@@ -85,7 +86,9 @@ Rules:
 3. **Every color cue has a word or a known mark** (P5). Test: the screen still works in the 1 bpp render and in night.
 4. **Contrast targets**, measured with `uiSim --readability` (ui.md 7): text at least 4.5:1 indoors and 2.0:1 under
    the daylight model (G 0.5); `dim` is still text and meets them. A theme value change shows its effect on every
-   screen in that report.
+   screen in that report. The dark theme's `dim` is 200 gray for this: 2.2:1 on `bg` and 2.1:1 on the hint row's
+   `hint_bg` in daylight (168 gray gave 1.8:1), and still a clear step below `fg` (12.9:1 against 21:1 indoors).
+   Night is exempt: it keeps dark adaptation.
 5. **Daylight order.** Under glare, `dim`, `idle`, `line`, `priv` and `focus` on the dark theme lose first. Check them
    with `--glare 0.5` before choosing a darker value.
 
@@ -107,8 +110,8 @@ surface can't give (a tile grid is one).
 
 ## 4. Type roles
 
-`ui_layout` (`ui_layout_init`) picks four roles per display class. Screens use roles, never a font by name, so a
-class's fonts can change in one place.
+`ui_layout` (`ui_layout_init`) picks four roles per display class, and for the regions read at a glance, the role
+each is drawn in. Screens use roles, never a font by name, so a class's fonts can change in one place.
 
 | Role | 240 px class (`CONFIG_FONT_BIG`) | 240 px class | 160 px class | 128 px class |
 |---|---|---|---|---|
@@ -116,14 +119,20 @@ class's fonts can change in one place.
 | `small` | 9x18 | 8x16 | 6x12 | 5x8 |
 | `medium` | 12x24 | 12x24 | 8x16 | 6x12 |
 | `large` | largest | largest | 12x24 | 8x16 |
+| `strip_f`: the status strip | `medium` | `medium` | `small` | `small` |
+| `hint_f`: the hint row, its toasts | `medium` | `medium` | `small` | `small` |
+| `talk_f`: Home's talk target | `large` | `large` | `medium` | `medium` |
+
+A hint or toast that doesn't fit `hint_f` in the same alternate as `small`, whole and on one line, is drawn in `small`
+(ui.md 1): the larger font never costs a word of the hint.
 
 Color panels draw the anti-aliased versions (`CONFIG_FONT_AA`). Large text Home picks per line (ui.md 1).
 
 | Role | For |
 |---|---|
 | `large` | the one thing a screen is about: Home's channel name, the caller on RX, the target on TX |
-| `medium` | the second thing: the talk target on Home, a value being edited |
-| `small` | lists, labels, the status strip, hints, titles |
+| `medium` | the second thing: the talk target on Home (`talk_f`; `large` where the class has the room), a value being edited |
+| `small` | lists, labels, titles; the status strip and hints where `strip_f` and `hint_f` are `small` |
 | `tiny` | only where `small` can't fit and the text is not needed at a glance (a unit beside a number) |
 
 Rules:
@@ -131,8 +140,10 @@ Rules:
 1. **At most three roles on a screen**, usually two. The eye should land on one item first (the squint test,
    [refining.md](refining.md)).
 2. **Fit with words, not with smaller type** (P5, ui.md 1): alternates, short forms, then an ellipsis.
-3. **Size by visual angle.** On the fine-pitch 2.0" class `small` is about 14 arc minutes at 400 mm, under the
-   16' reading minimum ([context-of-use.md](context-of-use.md) 2). Prefer larger roles for anything read in the field.
+3. **Size by visual angle.** On the fine-pitch 2.0" class `small` is about 13 arc minutes at 400 mm, under the
+   16' reading minimum ([context-of-use.md](context-of-use.md) 2). Prefer larger roles for anything read in the field:
+   there the status strip and the hint row, read at a glance on every screen, are in `medium` (12x24, capitals about
+   15'); lists keep `small` and their rows.
 4. Numbers that are compared (frequencies, IDs, ages) line up: same role, right-aligned or on the same column.
 5. Title Case for page titles, sentence case elsewhere (ui.md 1).
 
@@ -147,12 +158,17 @@ Marks in use: signal bars, battery, lock, envelope with count, GPS dish (hollow,
 temporary-change dot, scroll marks. Each is drawn in code in `ui_screens.c`.
 
 1. **Drawn for the mono class first.** A mark that only reads in color doesn't read in daylight either.
-2. **One cell high**: the `small` role's height in the status strip, so marks and words share a baseline.
+2. **As high as the words**: in the status strip a mark is as tall as the strip font's capitals (at most two rows
+   under its ascent) and stands on their baseline, so it grows with the strip.
 3. **Stroke**: 1 px on the 128 px and 160 px classes; 2 px on the 240 px classes, where a 1 px line is 0.13 mm and
-   washes out in daylight.
-4. **A mark has a word somewhere one press away**, or is a convention everyone knows (battery, bars). Status the user
+   washes out in daylight. In the strip that is every mark from 14 px high: the battery, envelope and lock outlines
+   are doubled, the GPS dish is drawn at twice its size.
+4. **Strip priority** (a strip larger than `small`): what doesn't fit beside the pill, the mode and its word goes,
+   in this order: the battery's percent (not while the battery is low; the icon still shows the level), the GPS dish,
+   the signal bars, the mode's word (SCAN, MON, ...), the unread count. The pill, the lock and the battery icon stay.
+5. **A mark has a word somewhere one press away**, or is a convention everyone knows (battery, bars). Status the user
    must act on (low battery, unread, lock) is also in words where there is room.
-5. **New mark:** add it to the wireframes legend ([wireframes/README.md](wireframes/README.md)), a gallery screen
+6. **New mark:** add it to the wireframes legend ([wireframes/README.md](wireframes/README.md)), a gallery screen
    that shows it, and the specimen sheet.
 
 ## 6. Spacing and alignment

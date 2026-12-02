@@ -913,17 +913,19 @@ void gfx_text_fit(const font_t *f, const char *src, int max_w, char *out, size_t
 #endif
 }
 
-void gfx_icon_battery(int x, int y, int w, int h, uint8_t pct, color_t outline, color_t fill)
+void gfx_icon_battery(int x, int y, int w, int h, int stroke, uint8_t pct, color_t outline, color_t fill)
 {
 	int nub = h >= 8 ? 2 : 1;
 	int body = w - nub;
-	gfx_rect(x, y, body, h, outline);
+	for (int i = 0; i < stroke; i++)
+		gfx_rect(x + i, y + i, body - 2 * i, h - 2 * i, outline);
 	gfx_fill(x + body, y + h / 4, nub, h - 2 * (h / 4), outline);
-	int inner = body - 4;
+	int in = stroke + 1;		// the outline, then a pixel's gap
+	int inner = body - 2 * in;
 	int lit = pct >= 100 ? inner : (inner * pct + 50) / 100;
 	if (pct > 0 && lit == 0)
 		lit = 1;
-	gfx_fill(x + 2, y + 2, lit, h - 4, fill);
+	gfx_fill(x + in, y + in, lit, h - 2 * in, fill);
 }
 
 void gfx_icon_bars(int x, int y, int w, int h, uint8_t count, uint8_t lit, color_t on, color_t off)

@@ -68,7 +68,7 @@ The top 20 tasks (`task-flows.md`) each show their first useful result within tw
 
 ## 6. Find by typing, configure by intent
 
-- On Home, digits start **Find**: one list that matches channels (by number and name), contacts and talkgroups (by ID and name via T9), recent callers, and settings. Typing `3100` offers TG 3100, contact 3100xxx and channel 31; typing `7476` offers "PIRATE" style T9 name matches.
+- On Home, digits start **Find**: one list that matches channels (by number and name), contacts and talkgroups (by ID and name via T9), recent callers, and settings. Typing `12` offers channel 12 of the zone first (the number Home shows beside the channel's name), then TG 12 and a private call to 12; typing `3100` offers TG 3100 and contact 3100xxx; typing `7476` offers "PIRATE" style T9 name matches.
 - A number that isn't in the codeplug is still usable: typing a TG or ID and pressing PTT (or `SELECT`) talks to it temporarily.
 - Settings are grouped by what the user wants (Sound, Display, Talk & listen, Privacy, Location, Connections, Power, Keys, My radio), never by chip or protocol layer. Settings are also searchable from Find.
 - Quick settings hold the handful of settings people change in the field, in fixed positions that map to the keypad (1-9 as a 3x3 grid).

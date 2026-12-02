@@ -52,7 +52,8 @@ typedef struct {
 #define UI_DUAL_NONE	0xFFu
 typedef struct {
 	bool vfo;		// the VFO, not a channel
-	uint16_t number;	// codeplug channel number (0: the VFO)
+	uint16_t number;	// codeplug channel number (0: the VFO): finds the channel again after a codeplug change
+	uint16_t pos;		// its position in its zone, 1-based (0: the VFO): the number the pane shows, as Home does
 	uint8_t mode;		// radio_mode_t
 	bool am;		// an FM channel (or the VFO) received in AM: the air band (radio_am_channel)
 	uint32_t rx_hz;
@@ -119,6 +120,8 @@ typedef struct {
 	// Here, in the byte before auto_lock_s that was padding: the radio with the least RAM has none to spare in its
 	// maximal build
 	bool label_first;	// Home's talk line: the talkgroup's name before its number (Settings > Display, a side key)
+	bool sun;		// Sun (quick tile 9): the high-contrast theme at full light, for now only; in the last
+				// padding byte before auto_lock_s
 	uint16_t auto_lock_s;	// lock the keys after this long without a key press, 0 = never (Settings > Keys)
 	bool alias_show;	// show received talker aliases (Settings > Talk & listen)
 	bool ptt_locked;	// PTT works while the keys are locked (Settings > Privacy)
@@ -155,6 +158,12 @@ bool ui_name_is_id(const char *name, uint32_t id, bool private_call);
 // Fonts and region positions for the current display, from gfx_width() / gfx_height()
 typedef struct {
 	const font_t *tiny, *small, *medium, *large;
+	// The status strip (and a title merged into it) and the hint row (its toasts, the volume bar drawn in it): small,
+	// except on the 240 px class, whose fine pixels make small too small for what is read at a glance
+	// (docs/ux/visual-language.md 4)
+	const font_t *strip_f, *hint_f;
+	// Home's talk target line: medium, large on the 240 px class, whose idle Home has the room
+	const font_t *talk_f;
 	int strip_h;
 	int zone_y;		// < 0: no zone line on this display
 	int channel_y, talk_y, chips_y;

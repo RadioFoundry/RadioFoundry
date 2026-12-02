@@ -134,6 +134,14 @@ static const flow_t flows[] = {
 	{ "GPS icon: setting off hollows it", "gps:fix ok 7 5", "ok wait:1100", "gps=1 focus=GPS", 1, false },
 	{ "1 next channel", "", "up", "pos=4", 1, false },
 	{ "1 channel 12 by number", "", "1 2 ok", "pos=12 screen=home", 3, false },
+	// In a zone whose first channel isn't the codeplug's first, Home numbers the channel by its place in the zone (as
+	// the zone line's "1/12" does where there is one), and Find takes that number back to it. Simplex's first channel
+	// is the codeplug's 17
+	{ "1 Home numbers the channel by its place in the zone", "ok 4 down ok", "",
+	  "zone=1 pos=1 screen=home drawn=1 shows=2M_CALLING hides=17", 0, false },
+	{ "1 the number Home shows comes first in Find", "ok 4 down ok", "1", "screen=find focus=Ch_1_2M_CALLING", 1, false },
+	{ "1 the number Home shows goes back to the channel", "ok 4 down ok up up", "3 ok",
+	  "zone=1 pos=3 screen=home drawn=3", 2, false },
 	// A P25 channel (the debug link's mode): named P25 in the strip; FM's tiles say why they are off
 	{ "P25 channel shows its mode", "dlmode:p25", "", "mode=p25 screen=home shows=P25 hides=No_tone hides=12.5k hides=25k hides=SQ5", 0, false },
 #if CONFIG_NXDN
@@ -557,6 +565,9 @@ static const flow_t flows[] = {
 	  "dual=1 sel=B apos=3 bpos=7", 0, false },
 	{ "11 dual watch: Zones menu sets the selected", "quick 7 ctx 3 5 ok", "ok 4 down ok wait:1000",
 	  "dual=1 sel=A azone=1 apos=1 bzone=0 bpos=5", 4, false },
+	// Each pane numbers its channel by its place in its zone, as Home does (A: Simplex's first, codeplug 17)
+	{ "11 dual watch: the panes number by place in the zone", "quick 7 ctx 3 5 ok ok 4 down ok wait:1000", "",
+	  "dual=1 azone=1 apos=1 bzone=0 bpos=5 drawn=1 drawn=5 hides=17", 0, false },
 	{ "11 dual watch: after hotspot mode", "quick 7 ctx 3 5 ok", "hotspot:on wait:1000 hotspot:off wait:1000",
 	  "dual=1 sel=A apos=3 bpos=5", 0, false },
 	{ "11 dual watch: a codeplug write", "quick 7 ctx 3 5 ok", "cpwrite wait:1000", "dual=1 sel=A apos=4 bpos=6 pos=4", 0,
@@ -1342,6 +1353,8 @@ static const flow_t flows_mono[] = {
 	  "shows=Main_Ops hides=TG_201_Main toast=Talkgroup_name_first", 1, false },
 	{ "4 kept, and pressed again: the number first", "call:3101234,201,g", "labelkey",
 	  "shows=TG_201_Main toast=Talkgroup_number_first", 1, false },
+	// Quick tile 9 on a monochrome screen: no Sun step, the highest level goes round to the lowest
+	{ "Q bright: no Sun on a monochrome screen", "", "quick 9", "theme=dark brightness=20 set5=20 hides=Sun", 2, false },
 #if CONFIG_UI_COLOR
 	{ "S theme on a monochrome screen: dimmed", "", "ok 7 2 down down ok", "toast=Colors_are_for set7=0", 6, false },
 	{ "S highlight color on a monochrome screen: dimmed", "", "ok 7 2 down down down ok",
@@ -1374,6 +1387,21 @@ static const flow_t flows_k[] = {
 	// Night shows red only: its highlight is its own red, so the row is dimmed and says why
 	{ "S night: the highlight color is red only", "theme:night ok 7 2 down down down", "ok",
 	  "toast=Night_theme set61=0", 1, false },
+	// Sun (quick tile 9, ui.md 8): after the highest brightness, the high-contrast theme at full light, for now only.
+	// set5 is the stored brightness, set7 the stored theme; brightness and theme are the ones in effect
+	{ "Q bright: after the highest, Sun", "", "quick 9",
+	  "theme=high_contrast brightness=100 set7=0 set5=100 shows=Sun toast=Sun:", 2, false },
+	{ "Q bright: the tile says Sun", "quick 9 wait:5000", "", "screen=quick toast=none shows=Sun", 0, false },
+	{ "Q bright: Sun again, the lowest level and the theme before", "theme:night quick 9", "9",
+	  "theme=night brightness=20 set7=3 set5=20 shows=20% toast=Sun_off", 1, false },
+	{ "Q bright: the levels go up from the lowest", "quick 9 9", "9 9", "theme=dark brightness=100 set5=100", 2, false },
+	{ "Q bright: Settings still shows the stored theme in Sun", "quick 9 back", "ok 7 2 down down",
+	  "theme=high_contrast focus=Theme shows=Dark set7=0", 5, false },
+	{ "Q bright: a theme set in Settings ends Sun", "quick 9 back", "ok 7 2 down down ok",
+	  "theme=light set7=1 brightness=100", 6, false },
+	{ "Q bright: a brightness set in Settings ends Sun", "quick 9 back", "ok 7 2 ok down ok",
+	  "theme=dark brightness=90 set5=90", 6, false },
+	{ "Q bright: a restart ends Sun", "quick 9", "reboot", "theme=dark brightness=100", 0, false },
 #else
 	// Built without CONFIG_UI_COLOR: Display has no color rows; the third row is Large text
 	{ "S no color rows in this build", "", "ok 7 2", "hides=Theme hides=Highlight hides=Filled", 3, false },
@@ -2064,9 +2092,10 @@ static void fm_duplex_home_checks(void)
 				  "fmrx expect:shows=147.060 expect:hides=147.660 fmrxend "
 				  "pttdown expect:shows=147.660 expect:hides=147.060 "
 				  "timeout expect:shows=147.660 expect:hides=147.060 pttup", err, sizeof err);
-		// The offset where the row has room for it
+		// The offset where the row has room for it; in the 240 px class's large talk font " MHz" goes first
 		if (ok && sim_geoms[g].w >= 160)
-			ok = sim_run("expect:shows=147.060_MHz_+600k", err, sizeof err);
+			ok = sim_run(ui_layout.talk_f == ui_layout.medium ? "expect:shows=147.060_MHz_+600k" :
+				     "expect:shows=147.060_+600k", err, sizeof err);
 		if (!ok) {
 			printf("FAIL FM duplex channel on Home [%s]: %s\n", sim_geoms[g].name, err);
 			fails++;

@@ -101,6 +101,8 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "quick_fm", "down quick" },
 	{ "quick_fm_squelch", "down quick 2 up" },
 	{ "quick_cc_editor", "quick 3 7" },
+	{ "quick_sun", "quick 9 wait:3000" },		// tile 9 after the highest brightness: Sun (color displays)
+	{ "home_sun", "quick 9 quick wait:3000" },	// Home in Sun: the high-contrast theme at full light
 	{ "quick_vfo_fm", "ok 4 up ok quick" },
 	{ "home_copy_to_vfo", "down quick 4" },
 	{ "quick_vfo_split", "ok 4 up ok quick 5 1 4 6 1" },
@@ -386,10 +388,14 @@ static int run_layout(const char *only)
 		// line on displays 100 px and higher, never squeezed to the font's bare cell to fit one more row
 		sim_reset(&sim_geoms[g], SIM_MAP_K);
 		const ui_layout_t *L = &ui_layout;
+		// The status strip and the hint row are in their own font (larger than small on the 240 px class,
+		// visual-language.md 4): the strip a pixel taller than it, the hint row its full height
 		int pitch = L->small->h + (gfx_width() >= 220 ? 6 : gfx_height() >= UI_TALL_PX ? 3 : gfx_height() >= 100 ? 1 : 0);
-		if (L->row_h < pitch || (gfx_height() >= 100 && L->strip_h < L->small->h + 1)) {
-			printf("%-10s rows squeezed: row pitch %d, strip %d (small font %d px high)\n", sim_geoms[g].name,
-				L->row_h, L->strip_h, L->small->h);
+		if (L->row_h < pitch || (gfx_height() >= 100 && L->strip_h < L->strip_f->h + 1) ||
+		    L->strip_f->h < L->small->h || L->hint_f->h < L->small->h || gfx_height() - L->hint_y < L->hint_f->h) {
+			printf("%-10s rows squeezed: row pitch %d (small font %d px high), strip %d (font %d), hint row %d (font %d)\n",
+				sim_geoms[g].name, L->row_h, L->small->h, L->strip_h, L->strip_f->h, gfx_height() - L->hint_y,
+				L->hint_f->h);
 			problems++;
 		}
 		// Every theme on color displays (Settings > Display): a text in its background's color shows up only in one
@@ -554,6 +560,8 @@ static const struct { const char *name; unsigned flags; } gallery_color[] = {
 #endif
 	{ "channels", G_COLORS | G_THEMES },	// the focus row in the color
 	{ "settings_display", G_THEMES },
+	{ "quick_sun", G_COLOR },	// no Sun on a monochrome screen: tile 9 goes round to the lowest level
+	{ "home_sun", G_COLOR },
 };
 
 static unsigned gallery_flags(size_t i)
@@ -1071,7 +1079,7 @@ static void spec_role(const char *name, const font_t *f)
 {
 	const ui_layout_t *L = &ui_layout;
 	int m = 2, per = (gfx_width() - 2 * m) / f->w;
-	char lines[4][32], head[48];
+	char lines[4][32], head[64];
 	int n = 0;
 	const char *p = SPEC_SAMPLE;
 	while (*p && n < 4) {
@@ -1112,10 +1120,15 @@ static int spec_cells(const sim_geom_t *g, int th, bool draw)
 		for (size_t i = 0; i < SPEC_TOKENS; i++)
 			spec_swatch(i);
 	const ui_layout_t *L = &ui_layout;
-	spec_role("tiny", L->tiny);
-	spec_role("small", L->small);
-	spec_role("medium", L->medium);
-	spec_role("large", L->large);
+	// Each type role, with the regions drawn in it (visual-language.md 4): "medium/strip/hint"
+	const char *roles[] = { "tiny", "small", "medium", "large" };
+	const font_t *fonts[] = { L->tiny, L->small, L->medium, L->large };
+	for (int r = 0; r < 4; r++) {
+		char name[48];
+		snprintf(name, sizeof name, "%s%s%s%s", roles[r], L->strip_f == fonts[r] ? "/strip" : "",
+			 L->hint_f == fonts[r] ? "/hint" : "", L->talk_f == fonts[r] ? "/talk" : "");
+		spec_role(name, fonts[r]);
+	}
 	spec_flush();
 	const char *marks = NULL;
 	for (size_t i = 0; i < sizeof worst_screens / sizeof worst_screens[0]; i++)

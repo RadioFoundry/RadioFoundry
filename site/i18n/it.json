@@ -370,6 +370,8 @@
  "screen.quick_dmr": "Impostazioni rapide, DMR",
  "screen.quick_fm_squelch": "Squelch",
  "screen.quick_fm": "Impostazioni rapide, FM",
+ "screen.quick_sun": "Impostazioni rapide, Sole: alto contrasto, luce massima",
+ "screen.home_sun": "Home in modalità Sole",
  "screen.recent": "Chiamate recenti",
  "screen.roaming": "Roaming tra ripetitori",
  "screen.rx_group": "Ricezione di una chiamata di gruppo",
