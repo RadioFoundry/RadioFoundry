@@ -23,10 +23,7 @@ extern uint32_t SystemCoreClock;
 #else
 #define configMINIMAL_STACK_SIZE		128
 #endif
-#define configAPPLICATION_ALLOCATED_HEAP	1		// ucHeap in the CCM (board.c): every task stack is there
-#ifndef configTOTAL_HEAP_SIZE
-#define configTOTAL_HEAP_SIZE			(28 * 1024)	// task stacks (about 20 KB with DMR: audio 5 KB, radio 3 KB), queues
-#endif
+// No configTOTAL_HEAP_SIZE: the heap (heap_5) is the rest of the CCM, from the linker (ccm.c, common.ld)
 #define configMAX_TASK_NAME_LEN			12
 #define configUSE_16_BIT_TICKS			0
 #define configIDLE_SHOULD_YIELD			1
@@ -68,8 +65,8 @@ extern uint32_t SystemCoreClock;
 #define configPRIO_BITS				4
 #define configLIBRARY_LOWEST_INTERRUPT_PRIORITY		15
 // Even, so it survives a part with 3 priority bits: the APM32F405/407 clones keep only the top 3 bits of each priority,
-// and the kernel's start-up check fails on a level they can't hold (an odd one), every boot (gotchas.md 13.11). No
-// interrupt is at 4, so on an STM32 this masks exactly what 5 did
+// and the kernel's start-up check fails on a level they can't hold (an odd one), every boot (gotchas.md 13.11). Only
+// the HR_C5000's voice port read is at 4 (platform/stm32f4/hrc/dmr_glue.c), and every bus transfer must mask it
 #define configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY	4
 #define configKERNEL_INTERRUPT_PRIORITY		(configLIBRARY_LOWEST_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY	(configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))

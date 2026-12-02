@@ -22,8 +22,10 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "config.h"
 #include "hrc.h"
 #include "hal_dmr_modem.h"
+#include "dmr/fec/dmrSoftComb.h"
 
 // --- Chip-level helpers (any context that owns the bus; each register write is one atomic transaction) ---
 
@@ -80,6 +82,10 @@ typedef struct {
 	// A board whose receiver can't stay on during the wait (one synthesizer for both) switches to TX here
 	void (*tx_slot_found)(void *ctx);
 	void *ctx;
+	// Optional (task level): a carrier on the channel now (the board's noise detector). A bs_by_mode chip on a
+	// direct channel hunts its two sync families only while there is one; without it the hunt runs on a quiet
+	// channel too
+	bool (*carrier)(void *ctx);
 } hrc6000_dmr_ops_t;
 
 // Why the engine restarted the receiver (hrc6000_dmr_stats_t.rs_why)
@@ -127,7 +133,7 @@ typedef struct {
 	uint32_t rx_csbk;	// CSBK, MBC
 	uint32_t rx_data;	// PI header, data headers and rate 1/2, 3/4, 1, USBD blocks
 	uint32_t rx_idle;
-	uint32_t rx_crc_err;	// delivered with a CRC error (data blocks and voice) or dropped for one (headers, CSBK)
+	uint32_t rx_crc_err;	// delivered with a CRC error flagged: the receivers check headers and CSBKs themselves
 	uint32_t rx_dup;	// second report for one burst (the EMB report, extra reports), dropped
 	uint32_t rx_dup_slot;	// ... of those: a second report in the same tick
 	uint32_t rx_dup_extra;	// ... the same voice number again in the next slot (beyond the 45 ms window)
@@ -162,6 +168,7 @@ typedef struct {
 	uint32_t stalls;	// timing stopped while busy (200 ms without a timeslot interrupt)
 	uint32_t rx_holds;	// direct transmissions ended without the restart, held for an answer (modem-hrc6000.md)
 	uint32_t tx_stalls;	// ... of those: while sending, the transmission dropped (a lost timeslot interrupt)
+	uint32_t hunt_flips;	// direct channel, bs_by_mode chip: 0x10 switched between direct and BS receive
 	uint32_t rs_why[HRC6000_RS_COUNT];	// receiver restarts by reason
 	uint32_t by_class[4];	// every received-data report by 0x51 bits 1-0, before any filtering
 	uint32_t by_type[16];	// ... by 0x51 bits 7-4
@@ -213,6 +220,7 @@ typedef struct {
 	dmr_event_t ev;
 	dmr_burst_t burst;
 	uint8_t dms;		// DMR_EV_BURST_RX: ms after the timeslot interrupt the report came, 255 = unknown / at the tick
+	uint8_t soft_tag;	// DMR_EV_BURST_RX: its soft values staged in soft (dmrSoftCombStage), 0 none
 } hrc6000_dmr_evslot_t;
 
 // A report taken but not yet delivered: a lone voice sync (burst A with nothing before it on its slot) waits for the
@@ -240,6 +248,19 @@ typedef struct {
 	uint32_t tick;
 	uint32_t t_tick;	// now_us at the last timeslot interrupt
 	bool timing;		// timeslot interrupts are coming
+	bool hunt_bs;		// bs_by_mode chip on a direct channel: 0x10 now has ISRepeater set to hear BS sync
+	uint32_t t_hunt;	// now_us of the last hunt switch, or of the last burst taken
+	bool hunt_ext;		// this dwell was restarted once by a timeslot interrupt
+	bool hunt_first;	// the first dwell since a carrier came, in the family last heard
+	bool carrier_gaps;	// the carrier since the quiet came and went (a direct-mode sender keys each burst)
+	uint32_t t_carrier;	// the last poll the board's carrier detector saw a signal (ops.carrier)
+	bool bs_last;		// the last burst taken had BS sync: the first dwell after a transmission hears BS sync
+	bool bs_steady;		// the last burst taken on a steady carrier had BS sync (at the start: a simplex hotspot's)
+	bool hunt_other;	// a carrier with gaps after an MS call: the HUNT_OTHER_US dwell in BS (one burst) after the first one
+	bool hunt_ms;		// a carrier with gaps (a portable's): the HUNT_MS_US dwell in the direct mode after the first one
+	bool hunt_steady;	// this carrier has been steady long enough to be a sender keying up ahead of its header
+	uint32_t t_quiet;	// the last poll the carrier detector read a quiet channel (the carrier came after it)
+	bool hunt_tx;		// a transmission began: the first dwell after it and its answer slot is still to choose
 	int8_t phase_ts[2];	// slot number of each phase (tick & 1), 0 unknown
 	uint8_t ctl_next;	// 0x41 written for the slot after the current one
 	uint8_t ctl_now;	// ... and the one for the slot now starting
@@ -252,6 +273,11 @@ typedef struct {
 	uint8_t slc_last[5];	// the short LC bytes last read (a new one is reported when they change)
 	uint32_t bs_tick;	// tick of the last BS-sync burst heard
 	bool rmo_seen;
+	uint32_t bs_slot;	// slot of the last BS-sync burst taken (bs_slot_valid)
+	bool bs_slot_valid;
+	uint8_t bs_tc;		// its CACH TC bit
+	uint8_t bs_run;		// BS-sync bursts in slots in a row with the TC alternating, up to CACH_RUN
+	bool cach_seen;		// a run of CACH_RUN since the timing was acquired: a CACH is on air
 
 	// Receive
 	uint32_t rx_tick;	// tick of the last burst taken
@@ -321,6 +347,7 @@ typedef struct {
 	int8_t tx_ts;
 	uint8_t tx_access;
 	bool tx_listen;		// receive in the slots between our bursts (hrc6000_dmr_tx_listen)
+	bool tx_master;		// this transmission's bursts keep the timing it started with (0x40 MasterMode)
 	uint32_t tap_sum[2];	// a checksum of each receive tap area at its last read: only a changed one is decoded
 	uint32_t tap_reports;	// st.rc_reports at that read: one since means the chip reported this burst's RC already
 	uint8_t tx_phase;	// phase (tick & 1) of our slots
@@ -357,12 +384,21 @@ typedef struct {
 	uint8_t tr_miss;
 	uint8_t tr_wait;
 	uint8_t tr_last[27];
+	uint8_t tr_port[DMR_VOICE_BYTES];	// the port as read on entry to this tick's interrupt (tr_tick takes it)
+	bool tr_port_ok;	// read, without a bus error
+	volatile bool tr_port_read;	// hrc6000_dmr_isr_tick_port read it for the coming timeslot interrupt
 	// The tick phase of the header that started this read (-1: none yet): the call to lock to. While searching, the
 	// phase whose frames still count A-F (-1 none): every frame after a lock was dropped, else each burst skipped
 	int8_t tr_hdr_ph;
 	int8_t tr_skip_ph;
 	bool tr_skip_all;
 
+#if CONFIG_DMR
+	// Soft combining of control bursts whose CRC failed (dmr-modem.md 2.2.1): the glue's task sets it while DMR runs,
+	// NULL otherwise. The report stages (soft_pending until the burst is queued), hrc6000_dmr_pop combines
+	dmrSoftComb_t *volatile soft;
+	uint8_t soft_pending;
+#endif
 	hrc6000_dmr_stats_t st;
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
 	struct hrc6000_bs *bs;	// split duplex BS outbound in charge of the chip (hrc6000_bs.c), NULL otherwise
@@ -376,8 +412,16 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e);
 // Leaving DMR: any transmission dropped at once (PA off), engine off. Task level
 void hrc6000_dmr_halt(hrc6000_dmr_t *e);
 
-// ISR entry points (the three interrupt lines, one priority, never nested in each other)
+// ISR entry points: the three interrupt lines at one priority, never nested in each other. hrc6000_dmr_isr_tick_port
+// alone may preempt them: it reads running, tr_active and tx_state, writes only tr_port, tr_port_ok and tr_port_read,
+// and uses only the chip's voice bus
 void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e);
+// The tick's voice port read alone (chips with rx_voice_read; else nothing): a board may call it at the timeslot line
+// from an interrupt that preempts the system one but never lands inside a bus transfer, then run
+// hrc6000_dmr_isr_timeslot at the modem level, which takes that read. The port holds a burst for only about 1 ms after
+// the tick (hardware-md380.md 4.9), less than the longest system interrupt
+void hrc6000_dmr_isr_tick_port(hrc6000_dmr_t *e);
+bool hrc6000_dmr_reads_voice(const hrc6000_dmr_t *e);	// the chip's voice is read at the ticks
 void hrc6000_dmr_isr_sys(hrc6000_dmr_t *e);
 void hrc6000_dmr_isr_rftx(hrc6000_dmr_t *e);
 

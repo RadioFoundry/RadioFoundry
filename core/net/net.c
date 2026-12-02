@@ -15,13 +15,11 @@
 #include "usbaudio/usrp_net.h"
 #endif
 
-static bool was_up;
-
 #if CONFIG_NET_TCP
-#include "net/tcp.h"
 #include "net/net_svc.h"
+#endif
 
-#define IP_PROTO_TCP	6
+static bool was_up;
 
 #if CONFIG_NET_HTTP || CONFIG_NET_RIGCTL
 #include "hostlink/hostlink_view.h"
@@ -32,6 +30,11 @@ const radio_view_t *net_radio_view(void)
 	return &hostlink_view;
 }
 #endif
+
+#if CONFIG_NET_TCP
+#include "net/tcp.h"
+
+#define IP_PROTO_TCP	6
 
 #if CONFIG_NET_KISS || CONFIG_NET_APRSIS
 #include "aprs/aprs.h"
@@ -50,20 +53,16 @@ const radio_view_t *net_radio_view(void)
 #endif
 
 #define KISS_WIRE_MAX	(2u * KISS_FRAME_MAX + 2u)	// the longest frame, every byte escaped
-#define PUMP_CHUNK	32
-
-static kiss_dec_t tnc_out;	// the APRS engine's KISS output, decoded again to route it frame by frame
 
 bool net_tnc_taken(void)
 {
 	return kiss_tcp_active() || aprsis_online();
 }
 
-// Room for any frame that may complete in the next chunk
+// Room for the longest frame
 static bool tnc_room(void)
 {
-	return (!kiss_tcp_active() || kiss_tcp_room(KISS_WIRE_MAX + PUMP_CHUNK)) &&
-	       (!aprsis_online() || aprsis_room(KISS_FRAME_MAX + 2u + PUMP_CHUNK));
+	return (!kiss_tcp_active() || kiss_tcp_room(KISS_WIRE_MAX)) && (!aprsis_online() || aprsis_room(KISS_FRAME_MAX + 2u));
 }
 
 // SetHardware 'G' lines to APRS-IS while it is logged in, everything else to the KISS client
@@ -80,24 +79,14 @@ static void tnc_route(const uint8_t *f, size_t n)
 // port (hostlink.c leaves the output alone then)
 static void tnc_pump(void)
 {
-	uint8_t chunk[PUMP_CHUNK];
+	uint8_t f[KISS_FRAME_MAX];	// on the host task's stack while a frame is routed, not static
+	size_t n;
 
 	if (!net_tnc_taken()) {
 		return;
 	}
-	while (tnc_room()) {
-		size_t n = aprs_host_output(chunk, sizeof(chunk));
-
-		if (n == 0) {
-			break;
-		}
-		for (size_t i = 0; i < n; i++) {
-			size_t m = kiss_dec_byte(&tnc_out, chunk[i]);
-
-			if (m != 0) {
-				tnc_route(tnc_out.buf, m);
-			}
-		}
+	while (tnc_room() && ((n = aprs_host_frame_take(f, sizeof(f))) != 0)) {
+		tnc_route(f, n);
 	}
 }
 #else
@@ -161,9 +150,6 @@ void net_start(uint32_t salt)
 #if CONFIG_NET_TCP
 	tcp_init(&io, salt);
 	ipGatewaySetTCP(tcp_in);
-#if CONFIG_NET_KISS || CONFIG_NET_APRSIS
-	kiss_dec_init(&tnc_out);
-#endif
 #if CONFIG_NET_KISS
 	kiss_tcp_start();
 #endif
@@ -199,6 +185,9 @@ void net_poll(uint32_t now_ms, bool link_up)
 		return;
 	}
 	was_up = true;
+#if CONFIG_NET_WEBCTL
+	radio_ctl_poll(now_ms);	// zone and channel requests held back by the rate limit
+#endif
 #if CONFIG_NET_APRSIS
 	aprsis_poll(now_ms);
 #endif

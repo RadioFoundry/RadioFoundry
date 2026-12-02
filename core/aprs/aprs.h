@@ -75,6 +75,7 @@ typedef struct {
 	bool igate;		// RF -> APRS-IS
 	bool igate_tx;		// APRS-IS -> RF
 	uint8_t digi;		// aprs_digi_mode_t
+	bool mute;		// the speaker stays off on the APRS frequency in FM; decoding goes on, Monitor plays it
 } aprs_cfg_t;	// where our position comes from and its ambiguity: the position service's settings (position.h)
 
 void aprs_cfg_default(aprs_cfg_t *c);
@@ -116,6 +117,7 @@ typedef struct {
 	uint32_t dmr_sent, dmr_failed;
 	uint32_t rx_frames, rx_bad;	// frames decoded, rejected (RX builds)
 	uint32_t host_in, host_out, host_dropped;	// KISS frames from / to the host, host frames refused
+	uint32_t txq_dropped;	// frames the full RF transmit queue refused (any source; a message waits instead)
 	uint32_t igated, is_to_rf, digi_sent;
 	uint8_t stations, messages, unread;
 	bool rf_active;		// the radio is on the APRS frequency for us now
@@ -124,19 +126,25 @@ typedef struct {
 	bool msg_acked;
 	char last_info[48];	// the information field of our last beacon (truncated)
 	uint32_t serial;	// bumped on every change worth a redraw
+#if CONFIG_APRS_RX
+	uint32_t msg_serial;		// bumped on each new (non-dup) inbound message addressed to us
+	uint32_t last_msg_ms;		// hal_millis() when the newest such message arrived (0 = none yet)
+	char last_msg_from[AX25_CALL_LEN + 4];	// who sent it
+#endif
 } aprs_view_t;
 
+// Widest members first and the flags in bits: no padding (APRS_STATIONS of them live in aprs_s)
 typedef struct {
-	char call[AX25_CALL_LEN + 4];	// with SSID
 	uint32_t heard_ms;
-	bool direct;		// heard without a digipeater
-	bool has_pos;
 	int32_t lat, lon;
 	uint32_t pos_ms;	// when the position was heard (heard_ms moves on with every packet; the position only with one)
-	char sym_table, sym_code;
 	uint16_t course, speed_kn;
-	uint8_t type;		// aprs_type_t of the last packet
 	uint16_t count;
+	char call[AX25_CALL_LEN + 4];	// with SSID
+	char sym_table, sym_code;
+	uint8_t type;		// aprs_type_t of the last packet
+	bool direct : 1;	// heard without a digipeater
+	bool has_pos : 1;
 	char text[24];		// comment / status (truncated)
 } aprs_station_t;
 
@@ -233,8 +241,8 @@ bool aprs_host_enabled(void);
 // answer "nothing there", so a caller needs no switch of its own ---
 #if CONFIG_APRS_AFSK
 const char *aprs_path_text(uint8_t path);
-// A storage job (it writes flash; not the radio or UI task): our path and SSID into the codeplug's APRS record 1, so
-// the CPS reads what the radio uses. False when there is no such record or the write failed
+// A storage job (it writes flash; not the radio or UI task): our path, SSID and frequency into the codeplug's APRS
+// record 1, so the CPS reads what the radio uses. False when there is no such record or the write failed
 bool aprs_to_codeplug(void);
 // The level an RF transmission keys at: APRS's own setting (aprs_cfg_t.power: n = the board's level n - 1, capped at
 // its highest) or, with none (0), the radio's current level
@@ -246,6 +254,12 @@ bool aprs_rf_pending(void);
 bool aprs_can_receive(void);
 // The receive path is running (the receiver must stay awake: no battery saving)
 bool aprs_rx_listening(void);
+// The frequency the receive path decodes on, 0 when receiving is off or the radio can't (radio task)
+uint32_t aprs_rx_freq(void);
+// Stop the receive path at once (radio task): before tuning away from the APRS frequency (aprs_ax25.c)
+void aprs_rx_release(void);
+// The APRS frequency while its audio is muted (aprs_cfg_t mute), else 0 (radio task)
+uint32_t aprs_mute_hz(void);
 // A status packet (">text")
 bool aprs_send_status(const char *text);
 // A message with acks and retries; false when one is still waiting or the text is unusable
@@ -259,6 +273,10 @@ bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
 void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms);
 // KISS-encoded bytes for the host: copies up to max, returns the count (0 = nothing waiting)
 size_t aprs_host_output(uint8_t *out, size_t max);
+// Or the same output a frame at a time, not KISS-encoded (type byte first): the next frame into out, its length (0
+// = none waiting). Waits while a frame aprs_host_output has begun is still under way (0); one longer than max is
+// dropped and counted
+size_t aprs_host_frame_take(uint8_t *out, size_t max);
 #else
 static inline bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
 {
@@ -269,12 +287,16 @@ static inline bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_
 }
 static inline void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms) { (void)line; (void)n; (void)now_ms; }
 static inline size_t aprs_host_output(uint8_t *out, size_t max) { (void)out; (void)max; return 0; }
+static inline size_t aprs_host_frame_take(uint8_t *out, size_t max) { (void)out; (void)max; return 0; }
 static inline const char *aprs_path_text(uint8_t path) { (void)path; return ""; }
 static inline bool aprs_to_codeplug(void) { return false; }
 static inline uint8_t aprs_tx_power(uint8_t current) { return current; }
 static inline bool aprs_rf_pending(void) { return false; }
 static inline bool aprs_can_receive(void) { return false; }
 static inline bool aprs_rx_listening(void) { return false; }
+static inline uint32_t aprs_rx_freq(void) { return 0u; }
+static inline void aprs_rx_release(void) {}
+static inline uint32_t aprs_mute_hz(void) { return 0u; }
 static inline bool aprs_send_status(const char *text) { (void)text; return false; }
 static inline bool aprs_send_message(const char *to, const char *text) { (void)to; (void)text; return false; }
 static inline bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags)

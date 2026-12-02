@@ -10,15 +10,19 @@ a codeplug ([Installing](../user/02-installing.md)); this page is for people who
 
 ```
 python3 site/build.py                       # build/site/
-python3 site/build.py --serve               # build, then http://localhost:8000 (WebUSB needs localhost or https)
+python3 site/build.py --serve               # http://localhost:8000, rebuilt on changes (WebUSB needs localhost or https)
 python3 site/build.py --firmware build/dist # with release images for the flasher (tools/release.py --out)
 python3 site/build.py --strict              # any warning fails (CI)
 site/tests/run.sh                           # the flasher's and the editor's tests (Node 20+)
 ```
 
+Use `--serve` to test the Satellite TLE Update page locally. A plain static server cannot provide its `/api/amsat-tle` proxy.
+
 The generator needs two Python packages, markdown-it-py and resvg_py (`pip install -r site/requirements.txt`, or prefix the
 command with `uv run --no-project --with-requirements site/requirements.txt`). The pages need no build step and no
-npm packages: plain HTML, CSS and ES modules. `tools/ci.sh` builds the site and runs the tests (Python step).
+npm packages: plain HTML, CSS and ES modules. The one outside library, Tom Select (the editor's searchable lists), is
+copied into `site/static/vendor/tom-select/`, whose README gives its version and how to update it.
+`tools/ci.sh` builds the site and runs the tests (Python step).
 
 Cloudflare Pages builds and deploys it (see [Hosting](#hosting)):
 
@@ -31,6 +35,26 @@ Cloudflare Pages builds and deploys it (see [Hosting](#hosting)):
 
 The pull request's unit tests job also builds the site (`--strict`) and runs the flasher's tests (`tools/ci.sh`'s
 Python step).
+
+## Serving while editing
+
+`python3 site/build.py --serve` builds, serves the site and builds it again when a file in the repository (or in
+`--firmware`'s directory) changes. Reload the page to see the result.
+
+| | |
+|---|---|
+| Not watched | `.git`, `.claude`, `build`, `codecs`, `third_party`, `node_modules`, `__pycache__`, dot files and `~` backups |
+| During a build | The last build stays up. The new one replaces it when it is complete |
+| A failed build | The error is printed and the last good build stays up. A failed first build exits |
+| `--strict` | A warning fails the build |
+
+These builds keep their slow results in `build/site-cache` (safe to delete). Other builds, CI's included, use no
+cache.
+
+| Kept | Computed again when |
+|---|---|
+| `make` queries and the board registry | A file outside `site/` and `docs/` changes, a file under `docs/` appears or goes, the radio survey ([radios.md](../spec/radios.md)) changes, or a `CONFIG_`, `RFOUNDRY_` or `MAKE` environment variable differs |
+| Screenshot copies, link preview image | Their source images or the code that draws them change |
 
 ## Hosting
 
@@ -68,6 +92,7 @@ Nothing on the site is copied by hand. Each page reads its source at build time:
 | Screenshots | `docs/ux/screens/<gallery>/` (`make -C tests/host ui-gallery`), six per radio page in two rows of three: the first of `featured` in `site/data/screens.json` the radio has. The Screenshots page (`/screenshots/`) shows every screen each radio's build has, a section per board, under the `groups` headings of `screens.json`, in its order. The home page's carousel lists its screens in `site/templates/home.html`, from every gallery, one height. Every page shows the scaled copies ([Screenshot copies](#screenshot-copies)) |
 | Flash layout, codec profiles, stock files, key hashes | The board registry (`tools/rfoundry/rfoundry/registry.json`, read through `boards.py`) and `stockfw.py`, exported to `data/flash-boards.json` |
 | Documentation | Every Markdown file under `docs/` |
+| Support FAQ (`/support/faq.html`) | `site/faq/<code>.md`: each `## ` line a question, the Markdown under it the answer; a language without its file shows `en.md`. The Support page itself is `site/templates/support.html`, its download `static/js/supportpage.js` ([support-info.md](../spec/support-info.md)) |
 | Firmware images | Release manifests and images (`--firmware`; the workflow downloads the newest release) |
 
 The build fails when a source doesn't parse, and warns (an error with `--strict`) when a feature has no row in the
@@ -126,6 +151,8 @@ a copy up a little, smoothly. `site/tests/shots_test.py` checks the scaling.
 | `site/rfoundrysite/docs.py` | `docs/` to HTML: GitHub heading ids, `.md` links to `.html`, links out of `docs/` to the repository |
 | `site/rfoundrysite/device.py` | Radio images: frame, overlay geometry, boot screen composite |
 | `site/rfoundrysite/shots.py` | The gallery screens' scaled copies ([Screenshot copies](#screenshot-copies)) |
+| `site/rfoundrysite/devserver.py` | `--serve`: serving, watching and rebuilding ([Serving while editing](#serving-while-editing)) |
+| `site/rfoundrysite/cache.py` | The slow results `--serve` builds keep |
 | `site/rfoundrysite/toolzip.py` | `downloads/rfoundry-tool.zip`: rfoundry from the site's commit for the flasher's manual install kit, with a launcher; `data/site.json` `tool` gives its path, size and SHA-256 ([web-flasher.md](web-flasher.md#the-manual-install-kit)). `site/tests/toolzip_test.py` runs it unpacked |
 | `site/rfoundrysite/social.py` | The link preview image (`static/img/social.png`, every page's `og:image`): each radio with a different screen, rasterized with resvg |
 | `site/rfoundrysite/tmpl.py`, `site/templates/` | Page markup (below) |
@@ -201,6 +228,11 @@ flasher, the Codeplug Editor and the Tools page get their strings from the same 
 (`<script id="i18n">`, read by `static/js/i18n.js`). Text that comes from the repository (feature help, variant
 reasons) is English at its source; a catalog can override it with `feature.<SWITCH>.title`, `feature.<SWITCH>.help`,
 `variant.<id>.title`, `variant.<id>.summary` or `group.<slug>`.
+
+A page embeds only the keys under the prefixes its builder gives `subset()` in `site/rfoundrysite/build.py`. A module
+several pages import (`flasher/dom.js`, `flasher/link.js`) asks for its own keys, so a page that imports one needs
+those prefixes too, or the visitor sees the key itself (#938). `site/tests/i18n_test.py` follows each page's imports
+and fails when a key written out in a `t()` call is not embedded; a key built from a variable is not checked.
 
 | `languages.json` field | Meaning |
 |---|---|
