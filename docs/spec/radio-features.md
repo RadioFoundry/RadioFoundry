@@ -184,6 +184,11 @@ busy refusal is quiet so the call being received is heard in full: no deny beep 
 that was playing plays on while PTT is held (`deny_rx`), until the squelch would have closed. After the release it is
 an ordinary reception again, its RX tone still counted as heard.
 
+The squelch is asked as PTT goes down, before the reception is ended for the key-up: it holds open above the line it
+opens at and through a voice peak, so the last noise reading alone would miss a call that is playing. Squelch level 0
+is always open and is no sign of a carrier: there the noise reading decides alone, against the default level's
+threshold.
+
 TX inhibit, a critical battery and a hardware option still to be set or applied hold for every transmission, not only
 PTT: `key_tx`, which every keying goes through (the list below), refuses them too. What the radio sends by itself
 (DMR replies, trunking signaling, hotspot bursts, the CW ID, APRS beacons) is then not sent. The hotspot's keying,
