@@ -68,6 +68,7 @@ static uint8_t cb_lead;
 // The speaker route the voice path wants, and whether the mixer (beeps) sounds: the route is on for either
 static bool cb_voice_spk, cb_mixing;
 static m17_voice_mixer_t mixer;
+static m17_voice_mic_gate_t mic_gate;
 
 #if CONFIG_M17_STATIC_CODEC
 static c2fx_enc_t *tx_enc;	// published by the radio task after resetting the idle TX queue
@@ -97,6 +98,7 @@ static bool tx_keyed;			// radio task: set after the board keyed; the callback r
 static bool cb_mic_live;		// the mic reaches the high-pass and the encoder
 static uint8_t cb_settle;		// blocks still to hold once tx_keyed is seen
 static uint16_t cb_held, cb_hold_peak;	// blocks held at key-up, and their largest raw sample (the step)
+static uint16_t cb_muted;		// live blocks the mic gate sent as silence
 static int16_t cb_mic_dc;		// the latest block's mean, raw
 // The speech level, as the off-air measure: the RMS (AC only, raw: before the high-pass and the gain) of 100 ms
 // windows, in a histogram of half-octave bins of the mean square (1.5 dB a bin), from which m17VoiceGetCounts takes
@@ -528,6 +530,7 @@ static void tx_block(m17_voice_queue_t *q, c2fx_enc_t *enc, const int16_t *mic, 
 			mic_reset_stats();
 			STORE(cb_held, 0);
 			STORE(cb_hold_peak, 0);
+			STORE(cb_muted, 0);
 			cb_mic_live = false;
 			cb_settle = M17_TX_MIC_SETTLE;
 			cb_tx_ready = true;
@@ -548,7 +551,16 @@ static void tx_block(m17_voice_queue_t *q, c2fx_enc_t *enc, const int16_t *mic, 
 			miclimit_reset(&cb_limit, gain);
 			mic_reset_stats();
 		}
-		if (cb_mic_live) {
+		m17_voice_mic_gate_t gate = LOAD(mic_gate);
+		if (cb_mic_live && gate != NULL && gate()) {
+			// A beep on the speaker is in the mic too: silence, and the high-pass and limiter keep their state for
+			// the next live block. The mic's figures still count it (they are the board's samples)
+			if (peak > cb_mic_peak)
+				STORE(cb_mic_peak, peak);
+			mic_level(mic, mean);
+			STORE(cb_muted, (uint16_t)(cb_muted + 1u));
+			silence(spk);
+		} else if (cb_mic_live) {
 			if (peak > cb_mic_peak)
 				STORE(cb_mic_peak, peak);
 			mic_level(mic, mean);
@@ -986,6 +998,11 @@ void m17VoiceSetMixer(m17_voice_mixer_t m)
 	STORE(mixer, m);
 }
 
+void m17VoiceSetMicGate(m17_voice_mic_gate_t g)
+{
+	STORE(mic_gate, g);
+}
+
 const m17_engine_hooks_t *m17VoiceHooks(void)
 {
 	return &hooks;
@@ -1103,11 +1120,12 @@ void m17VoiceGetCounts(m17_voice_counts_t *out)
 	out->tx_mic_dc = LOAD(cb_mic_dc);
 	out->tx_mic_held = LOAD(cb_held);
 	out->tx_mic_hold_peak = LOAD(cb_hold_peak);
+	out->tx_mic_muted = LOAD(cb_muted);
 #else
 	out->tx_encoded = out->tx_dropped = out->tx_underruns = 0;
 	out->tx_mic_peak = out->tx_enc_peak = out->tx_mic_low_q8 = 0;
 	out->tx_mic_rms_db = INT16_MIN;
-	out->tx_mic_windows = out->tx_mic_held = out->tx_mic_hold_peak = 0;
+	out->tx_mic_windows = out->tx_mic_held = out->tx_mic_hold_peak = out->tx_mic_muted = 0;
 	out->tx_mic_dc = 0;
 #endif
 }

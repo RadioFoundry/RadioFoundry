@@ -9135,6 +9135,15 @@ static bool dmr_mic_gate(void)
 }
 #endif
 
+#if CONFIG_M17_VOICE && CONFIG_BEEP
+// The mic gate of M17 voice (m17VoiceSetMicGate): a beep's echo or a sound on the speaker's second output, as DMR's.
+// The M17 stream mixes beeps into the speaker in transmit too, and no board's path holds the speaker for M17. Audio task
+static bool m17_mic_gate(void)
+{
+	return beep_mic_echo() || spk_aux_busy(board.audio);
+}
+#endif
+
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 {
 	settings_t st;
@@ -9249,6 +9258,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	radio_m17_init();
 #if CONFIG_M17_VOICE && CONFIG_BEEP
 	m17VoiceSetMixer(beep_mix);
+	m17VoiceSetMicGate(m17_mic_gate);	// ... and kept off the air: the mic hears the speaker
 #endif
 #endif
 #if CONFIG_P25

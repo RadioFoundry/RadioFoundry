@@ -99,6 +99,7 @@ typedef struct {
 	int16_t tx_mic_dc;		// the latest block's mean, raw: the offset under the speech
 	// Key-up: the blocks held silent until the board's mic route settled, and their largest raw sample (the step)
 	uint16_t tx_mic_held, tx_mic_hold_peak;
+	uint16_t tx_mic_muted;		// live blocks sent as silence: the mic gate was on (m17VoiceSetMicGate)
 } m17_voice_counts_t;
 
 // The receive FEC of plain stream frames that passed CAN squelch, per call and since boot (m17v.fec_*, docs/spec/m17.md
@@ -150,6 +151,10 @@ bool m17VoiceStreaming(void);
 // TX, and true while it sounds (the speaker route stays on for it). NULL = none
 typedef bool (*m17_voice_mixer_t)(int16_t *spk);
 void m17VoiceSetMixer(m17_voice_mixer_t mixer);
+// While transmitting, asked before each live mic block is encoded: true sends the block as silence (a beep on the
+// speaker is in the mic too), as ambeVoiceSetMicGate. NULL = none
+typedef bool (*m17_voice_mic_gate_t)(void);
+void m17VoiceSetMicGate(m17_voice_mic_gate_t gate);
 const m17_engine_hooks_t *m17VoiceHooks(void);
 void m17VoiceGetCounts(m17_voice_counts_t *out);
 // The latest call's receive FEC (zero before one) and the totals since boot or the last m17VoiceFecReset. Any task

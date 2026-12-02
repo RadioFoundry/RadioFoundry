@@ -952,6 +952,44 @@ static void test_tx_gain(void *scratch, void *state, void *queues)
 	m17VoiceEnd();
 }
 
+static bool gate_on;
+static bool test_gate(void)
+{
+	return gate_on;
+}
+
+// The mic gate (m17VoiceSetMicGate, a beep's echo on the radio): a live block while it is on goes to the encoder as
+// silence and is counted; the next live block gets the full gain, the high-pass and limiter untouched by the silence.
+// The key-up's held blocks are silent anyway and aren't counted
+static void test_tx_mic_gate(void *scratch, void *state, void *queues)
+{
+	m17_voice_counts_t c;
+
+	begin_at(scratch, state, queues);
+	m17VoiceSetMicGate(test_gate);
+	radio_set_mic_gain(8);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not start for the mic gate");
+	gate_on = true;
+	key_up(1000);
+	gate_on = false;
+	tx_block(1000);
+	CHECK(got_gain(1000, 1996 / 1000.0), "before the gate: %.1f", encoded_rms);
+	gate_on = true;
+	for (int i = 0; i < 3; i++) {
+		tx_block(1000);
+		CHECK(encoded_rms == 0, "gated block %d reached the encoder: %.1f", i, encoded_rms);
+	}
+	gate_on = false;
+	tx_block(1000);
+	CHECK(got_gain(1000, 1996 / 1000.0), "after the gate: %.1f", encoded_rms);
+	session_counts(&c);
+	CHECK(c.tx_mic_muted == 3 && c.tx_mic_held == MICLIMIT_KEYUP_BLOCKS && miclimit_q8_db(c.tx_mic_low_q8) == 6,
+	      "muted %u held %u low %u", c.tx_mic_muted, c.tx_mic_held, c.tx_mic_low_q8);
+	m17VoiceSetMicGate(NULL);
+	m17VoiceEnd();
+	radio_set_mic_gain(MIC_GAIN_UNITY);
+}
+
 // The high-pass sits before the limiter, so a quiet, clean mic still gets the whole +12 dB, and the m17_cal figures
 // show it: raw peak, the encoder's peak, and a lowest gain of +12 dB (no limiting)
 static void test_tx_quiet_gain(void *scratch, void *state, void *queues)
@@ -1453,6 +1491,7 @@ int main(void)
 	test_tx_gain(scratch, state, queues);
 	test_tx_quiet_gain(scratch, state, queues);
 	test_tx_keyup_step(scratch, state, queues);
+	test_tx_mic_gate(scratch, state, queues);
 	test_tx_offset_keyup(scratch, state, queues);
 	test_tx_mic_level(scratch, state, queues);
 	test_tx_priming(scratch, state, queues);

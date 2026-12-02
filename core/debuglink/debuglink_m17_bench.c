@@ -154,8 +154,8 @@ void debuglink_m17_cal_view(dl_text_t *t)
 		dl_text(t, "m17v.tx_mic_rms_db=%d\n", (int)counts.tx_mic_rms_db);
 	else
 		dl_text(t, "m17v.tx_mic_rms_db=-\n");
-	dl_text(t, "m17v.tx_mic_windows=%u\nm17v.tx_mic_dc=%d\nm17v.tx_mic_held=%u\nm17v.tx_mic_hold_peak=%u\n",
-		(unsigned)counts.tx_mic_windows, (int)counts.tx_mic_dc, (unsigned)counts.tx_mic_held,
-		(unsigned)counts.tx_mic_hold_peak);
+	dl_text(t, "m17v.tx_mic_windows=%u\nm17v.tx_mic_dc=%d\nm17v.tx_mic_held=%u\nm17v.tx_mic_hold_peak=%u\n"
+		"m17v.tx_mic_muted=%u\n", (unsigned)counts.tx_mic_windows, (int)counts.tx_mic_dc, (unsigned)counts.tx_mic_held,
+		(unsigned)counts.tx_mic_hold_peak, (unsigned)counts.tx_mic_muted);
 }
 #endif
