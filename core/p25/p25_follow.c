@@ -8,7 +8,8 @@
 #include <string.h>
 
 // It sits in memory the caller places, with the engine; the tightest radio lends both from its vocoder
-_Static_assert(sizeof(p25_follow_t) <= 480, "the trunking follower grew past its budget");
+// (the size of a 64-bit host build, the largest; 16 of it the extended function response and inhibit state)
+_Static_assert(sizeof(p25_follow_t) <= 496, "the trunking follower grew past its budget");
 
 #define IDEN_VALID	0x01
 #define IDEN_PROG	0x02	// programmed: never replaced off air
@@ -374,6 +375,7 @@ static void sys_block(p25_follow_t *f)
 	if (f->view.req == P25_REQ_WAIT || f->view.req == P25_REQ_QUEUED)
 		f->view.req = P25_REQ_IDLE;
 	acc_drop(f);
+	f->acc.rsp = false;
 }
 
 static void denied(p25_follow_t *f, uint8_t svc, uint8_t reason)
@@ -399,7 +401,8 @@ static void reg_start(p25_follow_t *f, uint32_t now)
 
 static void aff_start(p25_follow_t *f, uint32_t now)
 {
-	if (!f->cfg->talk_group) {
+	// (an inhibited unit may affiliate to the null group, TIA-102.AABD-B 13.3.2: it affiliates to none)
+	if (!f->cfg->talk_group || f->view.inhibited) {
 		f->view.reg = P25_REG_READY;	// nothing to affiliate to
 		acc_drop(f);
 		return;
@@ -423,6 +426,7 @@ static void acc_lost(p25_follow_t *f)
 	if (f->view.reg == P25_REG_WAIT || f->view.reg == P25_REG_AFF)
 		f->view.reg = P25_REG_IDLE;
 	acc_drop(f);
+	a->rsp = false;	// (the system repeats its command)
 }
 
 // The site's identity heard: registered elsewhere, register here
@@ -504,12 +508,128 @@ static void acc_no_answer(p25_follow_t *f, uint32_t now)
 	}
 }
 
+// ── Extended function responses (TIA-102.AABD-B 13): a slot of their own, ahead of the block in hand ──
+// A radio check is answered once (13.2.2); the others until the FNE acknowledges them
+static uint8_t rsp_sends(uint8_t op)
+{
+	return op == (P25_XFN_CHECK | P25_XFN_ACK) ? 1 : P25_ACC_TRIES;
+}
+
+// Sent at least once: an acknowledgment heard now is for it
+static bool rsp_went(const p25_follow_acc_t *a)
+{
+	return a->rsp && a->rsp_tries < rsp_sends(a->rsp_op);
+}
+
+static void rsp_queue(p25_follow_t *f, uint8_t op, uint32_t arg, uint32_t now)
+{
+	p25_follow_acc_t *a = &f->acc;
+
+	a->rsp = true;
+	a->rsp_sent = false;
+	a->rsp_op = op;
+	a->rsp_arg = arg;
+	a->rsp_tries = rsp_sends(op);
+	a->rsp_t = now + acc_rand(f, P25_ACC_GAP_MS);
+}
+
+static void rsp_send(p25_follow_t *f, uint32_t now)
+{
+	p25_follow_acc_t *a = &f->acc;
+	uint32_t hz = cc_tx_hz(f, f->view.cc);
+	uint8_t blk[P25_TSBK_BYTES];
+	p25_isp_t m;
+
+	if (!hz) {
+		a->rsp = false;
+		return;
+	}
+	memset(&m, 0, sizeof m);
+	m.opcode = P25_ISP_EXT_FNCT_RSP;
+	m.xcls = P25_XFN_CLASS_UNIT;
+	m.xop = a->rsp_op;
+	m.xarg = a->rsp_arg;
+	m.src = f->cfg->unit_id;
+	p25_isp_make(&m, blk);
+	if (!f->hooks->send || !f->hooks->send(hz, blk, f->ctx))
+		count8(&f->view.send_fail);
+	else
+		count8(&f->view.xfn_tx);
+	a->rsp_tries--;
+	a->rsp_sent = true;
+	a->rsp_t = now;
+}
+
+// True while the response holds the inbound side (waiting for its turn): the block in hand waits behind it
+static bool rsp_tick(p25_follow_t *f, uint32_t now)
+{
+	p25_follow_acc_t *a = &f->acc;
+
+	if (a->rsp_sent) {
+		// Unanswered: sent again until its tries run out; the system repeats its command anyway
+		if (elapsed(now, a->rsp_t, P25_ACC_ANSWER_MS)) {
+			a->rsp_sent = false;
+			if (!a->rsp_tries)
+				a->rsp = false;
+			else
+				a->rsp_t = now + P25_ACC_GAP_MS + acc_rand(f, 3 * P25_ACC_GAP_MS);
+		}
+		return false;
+	}
+	if ((int32_t)(now - a->rsp_t) < 0 || !a->heard || !f->view.sys_ok)
+		return true;
+	if (a->busy) {
+		count8(&f->view.inb_busy);
+		a->rsp_t = now + P25_ACC_BUSY_MS + acc_rand(f, 3 * P25_ACC_BUSY_MS);
+		return true;
+	}
+	rsp_send(f, now);
+	return true;
+}
+
+static void inhibit_set(p25_follow_t *f, bool on, uint32_t now)
+{
+	const p25_follow_cfg_t *c = f->cfg;
+
+	f->view.inhibited = on;
+	if (on) {
+		// No service for the user: a voice request in hand ends
+		if (f->view.req == P25_REQ_WAIT || f->view.req == P25_REQ_QUEUED)
+			f->view.req = P25_REQ_IDLE;
+		if (f->acc.pend == P25_ISP_GRP_V_REQ)
+			acc_drop(f);
+	} else if (f->view.reg == P25_REG_READY && c->talk_group && tx_on(f) && !(c->flags & P25_FOLLOW_NO_REG)) {
+		aff_start(f, now);	// back to the talk group (TIA-102.AABD-B 13.4.2)
+	}
+	if (f->hooks->inhibit)
+		f->hooks->inhibit(on, f->ctx);
+}
+
+// A command of class $00 to us. Inhibit and uninhibit change the state whether or not the response can go: the
+// system takes the unit as inhibited with or without it (TIA-102.AABD-B 13.3)
+static void xfn_cmd(p25_follow_t *f, uint8_t cls, uint8_t op, uint32_t arg, uint32_t dst, uint32_t now)
+{
+	const p25_follow_cfg_t *c = f->cfg;
+
+	if (!c->unit_id || dst != c->unit_id || cls != P25_XFN_CLASS_UNIT)
+		return;
+	count8(&f->view.xfn_rx);
+	if (op != P25_XFN_INHIBIT && op != P25_XFN_UNINHIBIT && op != P25_XFN_CHECK)
+		return;	// (detach and the reserved operands: not answered)
+	if ((op == P25_XFN_INHIBIT) != f->view.inhibited && op != P25_XFN_CHECK)
+		inhibit_set(f, op == P25_XFN_INHIBIT, now);
+	if (tx_on(f) && !f->acc.blocked)
+		rsp_queue(f, (uint8_t)(op | P25_XFN_ACK), arg, now);
+}
+
 // On the control channel held, every tick: registration when due, the block in hand sent, resent or given up
 static void acc_tick(p25_follow_t *f, uint32_t now)
 {
 	p25_follow_acc_t *a = &f->acc;
 
 	if (!tx_on(f) || f->acc.blocked)
+		return;
+	if (a->rsp && rsp_tick(f, now))
 		return;
 	if (!(f->cfg->flags & P25_FOLLOW_NO_REG)) {
 		if (f->view.reg == P25_REG_IDLE && f->view.sys_ok && (a->site_heard || elapsed(now, a->t_cc, P25_ACC_SITE_MS))) {
@@ -746,8 +866,8 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 		const p25_grant_t *g = &m.u.grant;
 
 		count(&f->view.grants);
-		// While we ask for a channel, nothing else is followed
-		if (acc_grant(f, m.opcode, g, now) || f->view.req == P25_REQ_WAIT || f->view.req == P25_REQ_QUEUED)
+		// Inhibited: no service at all (TIA-102.AABD-B 13.3.2). While we ask for a channel, nothing else is followed
+		if (f->view.inhibited || acc_grant(f, m.opcode, g, now) || f->view.req == P25_REQ_WAIT || f->view.req == P25_REQ_QUEUED)
 			break;
 		if (!consider(f, m.opcode, g->unit, g->ch, g->tg, g->dst, g->src, g->has_svc, g->svc, now) && g->ch2 &&
 		    m.opcode == P25_OP_GRP_V_UPDT)
@@ -760,6 +880,17 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	case P25_TSBK_QUEUED:
 		if (tx_on(f))
 			acc_block(f, &m, now);
+		break;
+	case P25_TSBK_EXT_FNCT:
+		xfn_cmd(f, m.u.xfn.cls, m.u.xfn.op, m.u.xfn.arg, m.u.xfn.dst, now);
+		break;
+	case P25_TSBK_ACK_FNE:
+		// The FNE took our extended function response: no more sends of it
+		if (rsp_went(&f->acc) && m.u.rsp.svc == P25_ISP_EXT_FNCT_RSP && c->unit_id &&
+		    m.u.rsp.dst == c->unit_id) {
+			f->acc.rsp = false;
+			count8(&f->view.xfn_acked);
+		}
 		break;
 	default:
 		break;
@@ -815,6 +946,7 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 		f->view.reg = P25_REG_BLOCKED;
 	}
 	f->view.deny_svc = 0xFF;
+	f->view.inhibited = cfg->inhibited;
 	f->seq = 1;
 	hunt_start(f, now);
 	f->seq = 2;
@@ -1008,6 +1140,8 @@ void p25_follow_view(const p25_follow_t *f, p25_follow_view_t *out)
 
 uint8_t p25_follow_can_talk(const p25_follow_view_t *v, uint8_t flags)
 {
+	if (v->inhibited)
+		return P25_TALK_INHIBITED;
 	if (!(flags & P25_FOLLOW_TX) || v->reg == P25_REG_NO_TX || v->unverified)
 		return P25_TALK_OFF;
 	if (v->reg == P25_REG_BLOCKED)

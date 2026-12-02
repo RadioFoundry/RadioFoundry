@@ -343,7 +343,7 @@ static bool trunk_send(uint32_t hz, const uint8_t blk[P25_TSBK_BYTES], void *ctx
 	return true;
 }
 
-static const p25_follow_hooks_t follow_hooks = { trunk_tune, NULL, trunk_send };	// no fallback yet (p25-trunking.md 7)
+static const p25_follow_hooks_t follow_hooks = { trunk_tune, NULL, trunk_send, NULL };	// no fallback yet (p25-trunking.md 7)
 
 // The follower's configuration from the codeplug's (p25-trunking.md 6), and the engine's: the system's NAC, our unit
 // ID, trunking signaling on, what PTT calls. tx: the channel allows transmitting (its tag); the system's listen only
@@ -481,7 +481,8 @@ uint8_t radio_p25_trunk_ptt(bool down)
 {
 	// By P25_TALK_*
 	static const uint8_t WHY[] = { RADIO_TRUNK_WHY_NONE, RADIO_TRUNK_WHY_OFF, RADIO_TRUNK_WHY_NO_CC, RADIO_TRUNK_WHY_NOT_REG,
-				       RADIO_TRUNK_WHY_BLOCKED };
+				       RADIO_TRUNK_WHY_BLOCKED, RADIO_TRUNK_WHY_INHIBITED };
+	_Static_assert(sizeof WHY == P25_TALK_INHIBITED + 1, "a reason for every P25_TALK_*");
 	p25_trunk_t *t;
 	uint8_t why = RADIO_TRUNK_WHY_OFF;
 

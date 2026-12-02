@@ -407,7 +407,7 @@ static void h_tune(uint32_t hz, uint8_t what, uint32_t id, void *ctx)
 	tune_pending = true;
 }
 static void h_fallback(void *ctx) { (void)ctx; nfallback++; }
-static const p25_follow_hooks_t fhooks = { h_tune, h_fallback, NULL };
+static const p25_follow_hooks_t fhooks = { h_tune, h_fallback, NULL, NULL };
 
 static void mk_net(uint8_t b[P25_TSBK_BYTES], uint32_t wacn, uint16_t sysid)
 {
@@ -859,7 +859,7 @@ static bool h_send(uint32_t hz, const uint8_t blk[P25_TSBK_BYTES], void *ctx)
 	}
 	return true;
 }
-static const p25_follow_hooks_t ahooks = { h_tune, NULL, h_send };
+static const p25_follow_hooks_t ahooks = { h_tune, NULL, h_send, NULL };
 
 static p25_isp_t last_isp(void)
 {
@@ -1301,6 +1301,198 @@ static void testAccess(void)
 // Nothing goes out on a control channel before its network status broadcast verified the WACN and system ID
 // (TIA-102.AABD-B 5), and nothing at all on a system whose WACN is $BEE00: not registration, not a request, and no
 // answer or later broadcast lifts it until the follower restarts
+// ── Extended functions: radio inhibit, uninhibit and check (TIA-102.AABD-B 13) ──
+static unsigned ninhibit;
+static bool inhibit_on;
+static void h_inhibit(bool on, void *ctx) { (void)ctx; ninhibit++; inhibit_on = on; }
+static const p25_follow_hooks_t ihooks = { h_tune, NULL, h_send, h_inhibit };
+
+static void xfn_cmd(p25_follow_t *f, uint8_t cls, uint8_t op, uint32_t dst)
+{
+	p25_tsbk_t m = { .kind = P25_TSBK_EXT_FNCT, .last = true,
+			 .u.xfn = { .cls = cls, .op = op, .arg = P25_WUID_FNE_DISPATCH, .dst = dst } };
+
+	answer(f, &m);
+}
+static void ack_fne(p25_follow_t *f, uint8_t svc, uint32_t dst)
+{
+	p25_tsbk_t m = { .kind = P25_TSBK_ACK_FNE, .last = true,
+			 .u.rsp = { .aiv = true, .svc = svc, .info = P25_WUID_SYSTEM, .dst = dst } };
+
+	answer(f, &m);
+}
+// The sends since n that are extended function responses
+static unsigned xfn_sends(unsigned n, uint8_t op)
+{
+	unsigned k = 0;
+
+	for (; n < nsends; n++) {
+		p25_isp_t m;
+
+		if (p25_isp_parse(sends[n].blk, &m) && m.opcode == P25_ISP_EXT_FNCT_RSP && m.xop == op)
+			k++;
+	}
+	return k;
+}
+// Registered and affiliated to talk group 100 on control channel 1
+static void inhibit_ready(p25_follow_t *f, const p25_follow_cfg_t *cfg)
+{
+	ntunes = nsends = ninhibit = 0;
+	inhibit_on = false;
+	now_ms = 5000;
+	cc_alive = true;
+	p25_follow_begin(f, cfg, &ihooks, NULL, now_ms);
+	retune(f);
+	site_ident(f, 3);
+	run_ms(f, 300);
+	answer_reg(f, P25_RV_ACCEPT);
+	run_ms(f, 300);
+	answer_aff(f, P25_RV_ACCEPT, 100);
+}
+
+static void testInhibit(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
+		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_TX, .unit_id = OUR_UNIT,
+				 .talk_group = 100, .ncc = 1, .cc = cc, .iden_set = 1u << 1, .iden = iden };
+	uint8_t b[P25_TSBK_BYTES];
+	p25_follow_view_t v;
+	p25_isp_t m;
+	unsigned n, t;
+
+	inhibit_ready(&f, &cfg);
+	CHECK(view(&f).reg == P25_REG_READY && !view(&f).inhibited, "inhibit: ready");
+
+	// Another unit's command, and a class that is not the unit controls: nothing
+	n = nsends;
+	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_INHIBIT, OUR_UNIT + 1);
+	xfn_cmd(&f, 0x02, P25_XFN_INHIBIT, OUR_UNIT);
+	run_ms(&f, 2000);
+	CHECK(nsends == n && ninhibit == 0 && !view(&f).inhibited, "another unit's or another class's command ignored");
+
+	// Inhibit: the state at once, the acknowledgment from the control channel's inbound frequency
+	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_INHIBIT, OUR_UNIT);
+	v = view(&f);
+	CHECK(v.inhibited && ninhibit == 1 && inhibit_on && v.xfn_rx == 1, "inhibited");
+	CHECK(p25_follow_can_talk(&v, cfg.flags) == P25_TALK_INHIBITED, "inhibited: no talk");
+	run_ms(&f, 300);
+	m = last_isp();
+	CHECK(nsends == n + 1 && sends[n].hz == HZ_CC1_IN && m.opcode == P25_ISP_EXT_FNCT_RSP && m.xcls == 0 &&
+	      m.xop == (P25_XFN_INHIBIT | P25_XFN_ACK) && m.xarg == P25_WUID_FNE_DISPATCH && m.src == OUR_UNIT &&
+	      view(&f).xfn_tx == 1, "inhibit acknowledged");
+	// Without the FNE's acknowledgment: sent P25_ACC_TRIES times in all, then quiet
+	run_ms(&f, P25_ACC_TRIES * (P25_ACC_ANSWER_MS + 4 * P25_ACC_GAP_MS));
+	CHECK(xfn_sends(n, P25_XFN_INHIBIT | P25_XFN_ACK) == P25_ACC_TRIES && view(&f).inhibited, "resent %u times",
+	      xfn_sends(n, P25_XFN_INHIBIT | P25_XFN_ACK));
+	run_ms(&f, 5000);
+	CHECK(xfn_sends(n, P25_XFN_INHIBIT | P25_XFN_ACK) == P25_ACC_TRIES && view(&f).inhibited, "then quiet, still inhibited");
+
+	// Inhibited: PTT asks nothing, a grant for our group is not followed, the registration's answers still count
+	n = nsends;
+	p25_follow_ptt(&f, true, now_ms);
+	run_ms(&f, 500);
+	p25_follow_ptt(&f, false, now_ms);
+	CHECK(nsends == n && view(&f).req == P25_REQ_IDLE, "inhibited: PTT asks nothing");
+	t = ntunes;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 4444);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(ntunes == t && view(&f).state == P25_FOLLOW_CONTROL, "inhibited: grant not followed");
+
+	// The command repeated: acknowledged again; the FNE's acknowledgment of it ends the resends
+	n = nsends;
+	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_INHIBIT, OUR_UNIT);
+	run_ms(&f, 300);
+	CHECK(xfn_sends(n, P25_XFN_INHIBIT | P25_XFN_ACK) == 1 && ninhibit == 1, "repeat acknowledged, no new state");
+	ack_fne(&f, P25_ISP_U_REG_REQ, OUR_UNIT);	// another request's acknowledgment
+	ack_fne(&f, P25_ISP_EXT_FNCT_RSP, OUR_UNIT + 1);	// another unit's
+	CHECK(view(&f).xfn_acked == 0, "another acknowledgment not taken");
+	ack_fne(&f, P25_ISP_EXT_FNCT_RSP, OUR_UNIT);
+	CHECK(view(&f).xfn_acked == 1, "the FNE acknowledged");
+	run_ms(&f, 5000);
+	CHECK(xfn_sends(n, P25_XFN_INHIBIT | P25_XFN_ACK) == 1, "no resend after the FNE's acknowledgment");
+
+	// Radio check while inhibited: answered once, with no resend
+	n = nsends;
+	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_CHECK, OUR_UNIT);
+	run_ms(&f, 5000);
+	CHECK(xfn_sends(n, P25_XFN_CHECK | P25_XFN_ACK) == 1 && nsends == n + 1 && view(&f).inhibited,
+	      "radio check answered once: %u", nsends - n);
+
+	// Detach: not a feature here; counted, not answered
+	n = nsends;
+	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_DETACH, OUR_UNIT);
+	run_ms(&f, 2000);
+	CHECK(nsends == n && view(&f).inhibited, "detach not answered");
+
+	// Uninhibit: acknowledged, the state cleared, the talk group affiliated again
+	n = nsends;
+	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_UNINHIBIT, OUR_UNIT);
+	v = view(&f);
+	CHECK(!v.inhibited && ninhibit == 2 && !inhibit_on, "uninhibited");
+	run_ms(&f, 300);
+	ack_fne(&f, P25_ISP_EXT_FNCT_RSP, OUR_UNIT);
+	run_ms(&f, 500);
+	CHECK(xfn_sends(n, P25_XFN_UNINHIBIT | P25_XFN_ACK) == 1 && nsends == n + 2 && last_isp().opcode == P25_ISP_GRP_AFF_REQ &&
+	      view(&f).reg == P25_REG_AFF, "uninhibit acknowledged, then affiliation (%u sends)", nsends - n);
+	answer_aff(&f, P25_RV_ACCEPT, 100);
+	CHECK(p25_follow_can_talk(&f.view, cfg.flags) == P25_TALK_OK, "uninhibited: talk");
+
+	// Uninhibit when not inhibited: acknowledged, nothing else
+	n = nsends;
+	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_UNINHIBIT, OUR_UNIT);
+	run_ms(&f, 300);
+	CHECK(xfn_sends(n, P25_XFN_UNINHIBIT | P25_XFN_ACK) == 1 && ninhibit == 2 && view(&f).reg == P25_REG_READY,
+	      "uninhibit when not inhibited: acknowledged only");
+	ack_fne(&f, P25_ISP_EXT_FNCT_RSP, OUR_UNIT);
+
+	// The acknowledgment goes ahead of a registration waiting for its answer, which still stands after it
+	cfg.talk_group = 0;
+	ntunes = nsends = ninhibit = 0;
+	now_ms = 5000;
+	p25_follow_begin(&f, &cfg, &ihooks, NULL, now_ms);
+	retune(&f);
+	site_ident(&f, 3);
+	run_ms(&f, 300);
+	CHECK(nsends == 1 && last_isp().opcode == P25_ISP_U_REG_REQ && view(&f).reg == P25_REG_WAIT, "registering");
+	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_INHIBIT, OUR_UNIT);
+	run_ms(&f, 300);
+	CHECK(nsends == 2 && last_isp().opcode == P25_ISP_EXT_FNCT_RSP && view(&f).reg == P25_REG_WAIT,
+	      "acknowledgment ahead of the registration's answer");
+	ack_fne(&f, P25_ISP_EXT_FNCT_RSP, OUR_UNIT);
+	answer_reg(&f, P25_RV_ACCEPT);
+	CHECK(view(&f).reg == P25_REG_READY && view(&f).inhibited, "registration answered after the acknowledgment");
+
+	// Begun inhibited (the radio kept it): registers, does not affiliate, cannot talk
+	cfg.talk_group = 100;
+	cfg.inhibited = true;
+	ntunes = nsends = ninhibit = 0;
+	now_ms = 5000;
+	p25_follow_begin(&f, &cfg, &ihooks, NULL, now_ms);
+	retune(&f);
+	site_ident(&f, 3);
+	run_ms(&f, 300);
+	answer_reg(&f, P25_RV_ACCEPT);
+	run_ms(&f, 2000);
+	v = view(&f);
+	CHECK(v.inhibited && v.reg == P25_REG_READY && v.aff_tg == 0 && nsends == 1 && ninhibit == 0 &&
+	      p25_follow_can_talk(&v, cfg.flags) == P25_TALK_INHIBITED, "begun inhibited: registered, no affiliation");
+
+	// A blocked system: the command is obeyed, nothing is sent
+	cfg.inhibited = false;
+	cfg.flags = P25_FOLLOW_TX | P25_FOLLOW_BLOCKED;
+	ntunes = nsends = ninhibit = 0;
+	now_ms = 5000;
+	p25_follow_begin(&f, &cfg, &ihooks, NULL, now_ms);
+	retune(&f);
+	site_ident(&f, 3);
+	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_INHIBIT, OUR_UNIT);
+	run_ms(&f, 5000);
+	CHECK(view(&f).inhibited && ninhibit == 1 && nsends == 0, "blocked system: inhibited, nothing sent");
+}
+
 static void site_ident_w(p25_follow_t *f, uint32_t wacn, uint8_t site)
 {
 	uint8_t b[P25_TSBK_BYTES];
@@ -2510,6 +2702,7 @@ int main(void)
 	testAccess();
 	testAccessEarlyAnswers();
 	testAcceptBadCrc();
+	testInhibit();
 	testWacnBlocked();
 	testWacnExtended();
 	testWacnLinkControl();

@@ -61,6 +61,7 @@ enum {
 	RADIO_TRUNK_WHY_UNMAPPED,	// granted on a channel the codeplug doesn't list (Tier III: radio_t3_brief_t.unmapped)
 	RADIO_TRUNK_WHY_OTHER_KIND,	// no control channel held; a trunking system of another kind heard (Tier III: its FID)
 	RADIO_TRUNK_WHY_BLOCKED,	// P25: the system's WACN or system ID is blocked, never transmitted on
+	RADIO_TRUNK_WHY_INHIBITED,	// P25: the system inhibited this radio (TIA-102.AABD-B 13.3)
 };
 
 // The radio view's part (radio_view_t.p25): the call heard now, or the last one
