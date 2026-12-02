@@ -42,6 +42,7 @@ is `tools/bringup.py list --radio <id>`.
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | `fm` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | partial, needs re-run |
 | `ref_trim` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run |
+| `rtc` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `subtone` | pass (seed) | pass (seed) | pass (seed) | not recorded | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run |
 | `fm_tx_tones` | not recorded | pass (seed) | not recorded | not recorded | not written | not recorded | pass, needs re-run | partial, needs re-run |
 | `tone_burst_key` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run |
@@ -280,6 +281,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `BATTERY_SAVE` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `VIBRATE` | ? | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ |
 | `GPS` | ● | ● | ✕ | ● | ● | ● | ● | ✕ |
+| `RTC` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `AUDIO_PROBE` | … | ○ | … | … | … | ○ | ○ | … |
 | `STUB_ENTRY` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `NAND_STORAGE` | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ✕ | ✕ |
@@ -324,6 +326,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | DTMF transmit from the keys | `DTMF` | 916 | — | MD-380: TX tone path not written |
 | FM VOX | `VOX` | 352 | 356 |  |
 | Receiver battery saver | `BATTERY_SAVE` | 272 | 228 |  |
+| The radio's own clock (UTC in an RTC, set by a fix) | `RTC` | 1,420 | 1,408 | The STM32F4 radios keep it in the RTC of the backup domain, on the LSE crystal; the HR_C7000 ones build the switch and answer `false` (no RTC driver there), which costs about 50 B. Off: nothing keeps a time, `hal_time_*` answers false and no page or packet sees one (`docs/spec/position.md` 8) |
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |
 | Air band AM receive (108-137 MHz) | `AM_RX` | 408* | — | Needs a receiver that does AM |
 | Broadcast FM receiver | `BCAST_FM` | ~0* | — | Needs a second receiver chip (DM-32's RDA5807M); glue not written yet |

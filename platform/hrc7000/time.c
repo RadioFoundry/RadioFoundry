@@ -70,6 +70,24 @@ uint32_t hal_micros(void)
 	return now_us;
 }
 
+// The radio's own clock (hal_time.h): this SoC has no RTC driver here and no battery-backed domain this build uses, so
+// there is no time to keep: a fix tries to set it and is told there is none, and nothing shows a time
+bool hal_time_valid(void)
+{
+	return false;
+}
+
+uint32_t hal_time_utc(void)
+{
+	return 0;
+}
+
+bool hal_time_set(uint32_t unix_utc)
+{
+	(void)unix_utc;
+	return false;
+}
+
 void hal_delay_us(uint32_t n)
 {
 	while (n > 0) {

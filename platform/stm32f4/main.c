@@ -28,6 +28,7 @@ int main(void)
 	stm32_time_init();
 	board_early_init();	// its busy waits feed (hal_delay_ms before the scheduler)
 	stm32_time_init();		// the clock changed; restart the count from the new rate
+	stm32_rtc_init();		// the radio's own clock (rtc.c): the LSE is up from board_early_init's clock set-up
 #if CONFIG_WATCHDOG
 	hal_watchdog_feed();
 #endif

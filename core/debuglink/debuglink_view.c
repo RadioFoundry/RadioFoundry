@@ -100,6 +100,11 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	}
 	dl_text(t, "mode=%s\n", mode_key(v->ch.mode));
 	dl_text(t, "am=%u\nbcast=%u\nbcast_fault=%u\nbcast_khz=%u\n", v->am, v->bcast, v->bcast_fault, (unsigned)v->bcast_khz);
+	// The radio's own clock (hal_time.h): 0/1 and Unix seconds UTC. valid=0: this radio keeps no time, or nothing has
+	// set it since the backup domain lost its power, so the seconds are 0 too
+	uint32_t time_utc = hal_time_utc();
+
+	dl_text(t, "time.valid=%u\ntime.utc=%u\n", time_utc != 0, (unsigned)time_utc);
 	dl_text(t, "vfo=%u\nvfo_index=%u\n", v->vfo, v->vfo_index);
 #if CONFIG_SATELLITE_TLE
 	radio_satellite_view_t satellite;
