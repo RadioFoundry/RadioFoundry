@@ -293,6 +293,13 @@ PTT, a channel change or any request other than beeps, DMR focus and settings ab
 retried after 15 s, 3 tries). A failure counts in `rf_failed` and names its step in `rf_fail`: `aborted`, `no_key`
 (the transmitter didn't key), `no_afsk` (`tx_start` refused), `timeout` (the tones didn't finish in 6 s). The settings save waits while a job is pending.
 
+A frame the queue has no room for is dropped and counted in `aprs.txq_dropped`, whatever its source: our beacon,
+status or ack, a digipeated frame, a message from APRS-IS or a host frame. Our own message is the exception: the
+message stays pending and is offered again on the next tick, so a full queue only delays it and isn't counted. The
+digipeater and the IS -> RF gate mark a frame seen (section 9.1) before the queue takes it, so a refused frame's
+repeat within the 30 s window is dropped as a duplicate, without another try. The dedup design keeps that: a
+digipeater sends a packet once, and a repeat heard over another path is not a second chance.
+
 ## 7. Position and triggers
 
 The position is the position service's ([position.md](position.md)): its source setting and the fixed position
@@ -379,7 +386,7 @@ meanwhile, so a `$` or a debug link frame is taken only between them.
 
 Frames from the host share the RF queue with our own (section 6): up to 2 frames in 480 B, so the longest frame (8
 digipeaters, 256 B of information) and a message with a 3-hop path fit together, but not two of the longest. A frame
-that doesn't fit is dropped and counted (`aprs.host_dropped`).
+that doesn't fit is dropped and counted (`aprs.host_dropped` and `aprs.txq_dropped`).
 
 Output to the host goes to the serial port, or to KISS over TCP or APRS-IS while one of them takes the output. Frames
 change hands only whole: a frame the serial port has begun is finished there first.

@@ -117,6 +117,7 @@ typedef struct {
 	uint32_t dmr_sent, dmr_failed;
 	uint32_t rx_frames, rx_bad;	// frames decoded, rejected (RX builds)
 	uint32_t host_in, host_out, host_dropped;	// KISS frames from / to the host, host frames refused
+	uint32_t txq_dropped;	// frames the full RF transmit queue refused (any source; a message waits instead)
 	uint32_t igated, is_to_rf, digi_sent;
 	uint8_t stations, messages, unread;
 	bool rf_active;		// the radio is on the APRS frequency for us now

@@ -1230,6 +1230,45 @@ static void test_stations_digi_igate(void)
 #endif
 
 #if CONFIG_APRS_RX
+// A frame the transmit queue has no room for is counted (aprs.txq_dropped): here a digipeat behind a host frame of
+// near the longest kind. Dedup has marked it seen, so its repeat in the window is dropped without a try (aprs.md 6)
+static void test_queue_refused_counted(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.digi = 1;		// fill-in
+	c.kiss = true;
+	aprs_set_cfg(&c, now);
+	char big[400], info[AX25_INFO_MAX + 1];
+	memset(info, 'x', AX25_INFO_MAX);
+	info[AX25_INFO_MAX] = 0;
+	snprintf(big, sizeof(big), "Q1TST>APRS,D1,D2,D3,D4,D5,D6,D7,D8:>%s", info + 2);
+	ax25_frame_t f;
+	uint8_t frame[AX25_FRAME_MAX];
+	CHECK(ax25_from_tnc2(big, strlen(big), &f));
+	f.dst.h = true;
+	size_t n = ax25_encode(&f, frame, sizeof(frame));
+	CHECK(aprs_host_frame(frame, n, now));
+	aprs_view_t v0, v1;
+	aprs_get_view(&v0);
+	char heard[300];
+	snprintf(heard, sizeof(heard), "Q1ABC-9>APZTST,WIDE1-1:=4903.50N/07201.75W>%.130s", info);	// 187 B digipeated
+	rx_line(heard);
+	aprs_get_view(&v1);
+	CHECK(v1.txq_dropped == v0.txq_dropped + 1u && v1.digi_sent == v0.digi_sent);
+	rx_line(heard);
+	aprs_get_view(&v1);
+	CHECK(v1.txq_dropped == v0.txq_dropped + 1u && v1.digi_sent == v0.digi_sent);
+	CHECK(wait_start(1, 15000));
+	wait_idle();
+	CHECK(nframes == 1 && strcmp(frames[0], big) == 0);
+	aprs_get_view(&v1);
+	CHECK(v1.txq_dropped == v0.txq_dropped + 1u);
+}
+
 // The output ring holds plain frames: the serial port gets them KISS-escaped a byte at a time, net.c whole; a frame
 // the serial port had begun is lost to the other, never passed on in part
 static void test_host_output_framing(void)
@@ -2456,6 +2495,7 @@ int main(void)
 	test_rf_failures();
 #if CONFIG_APRS_RX
 	test_stations_digi_igate();
+	test_queue_refused_counted();
 	test_host_output_framing();
 	test_rx_stream();
 	test_rx_release_on_retune();

@@ -382,11 +382,25 @@ static size_t q_room(void)
 	return (aprs_s.qn >= QUEUE_LEN || left <= QUEUE_HDR) ? 0u : left - QUEUE_HDR;
 }
 
+// A frame the queue had no room for is lost, except our message: aprs_ax25_service offers it again on the next
+// tick, so counting each try would count one message many times. Dedup has already marked a digipeated or IS -> RF
+// frame seen, so a repeat in its window is dropped too (aprs.md 6)
+static bool q_refused(uint8_t kind)
+{
+	if (kind != K_MSG) {
+		aprs_s.v.txq_dropped++;
+	}
+	return false;
+}
+
 // Queue an AX.25 UI frame from us (lock held); path: a comma list or "" / NULL
 static bool queue_frame(uint8_t kind, const char *path, const char *info, size_t n)
 {
-	if (q_room() == 0u || !aprs_s.me_ok) {
+	if (!aprs_s.me_ok) {
 		return false;
+	}
+	if (q_room() == 0u) {
+		return q_refused(kind);
 	}
 	ax25_frame_t f;
 	memset(&f, 0, sizeof(f));
@@ -409,7 +423,7 @@ static bool queue_frame(uint8_t kind, const char *path, const char *info, size_t
 	f.info_len = (uint16_t)n;
 	size_t len = ax25_encode(&f, &aprs_s.q[aprs_s.q_used + QUEUE_HDR], q_room());
 	if (len == 0) {
-		return false;	// or no room for it
+		return q_refused(kind);	// no room for it
 	}
 	q_commit(len, kind);
 	return true;
@@ -418,8 +432,11 @@ static bool queue_frame(uint8_t kind, const char *path, const char *info, size_t
 // Raw frame (digipeated, from the host) into the queue (lock held)
 static bool queue_raw(uint8_t kind, const uint8_t *frame, size_t n)
 {
-	if (n == 0 || n > AX25_FRAME_MAX || n > q_room()) {
+	if (n == 0 || n > AX25_FRAME_MAX) {
 		return false;
+	}
+	if (n > q_room()) {
+		return q_refused(kind);
 	}
 	memcpy(&aprs_s.q[aprs_s.q_used + QUEUE_HDR], frame, n);
 	q_commit(n, kind);
