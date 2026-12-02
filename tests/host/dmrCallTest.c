@@ -1917,6 +1917,88 @@ static void test_rx_resumed_call(void)
 	CHECK(st.rx_calls == 1 && st.rx_calls_played == 1 && st.rx_calls_resumed == 1 && st.rx_late_entries == 0);
 	CHECK(sink_log.begins == 2 && V()->state != DMR_CALL_STATE_IDLE && V()->call_start_ms == started);
 
+	// A receiver resynchronizing at a call's start: its first header came out of step with no slot number and
+	// opened the call, the restart ended it, and the call's next headers come numbered. One call
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	for (int i = 0; i < 6; i++) {
+		rx_voice((uint8_t)i, 1, 1, DMR_SYNC_MS, &frame, i == 5 ? lc : NULL, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_sync == 1 && st.rx_calls == 1 && st.rx_calls_resumed == 1 && st.rx_calls_played == 1);
+
+	// The same, the other way: a call heard numbered, the restart's resync numbers no slot on its headers
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 1 && st.rx_calls_resumed == 1);
+
+	// A second restart before the headers come back (no call open): still one call
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_sync == 1 && st.rx_calls == 1 && st.rx_calls_resumed == 1);
+
+	// A call with voice whose sync the modem lost (its terminator missed: the stall check), then the same talker's
+	// next over with headers inside the resume window: a new call, with its own start. Only a loss before any voice
+	// is a restart at the call's start
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+	run_ms(60);
+	for (int i = 0; i < 6; i++) {
+		rx_voice((uint8_t)i, 1, 1, DMR_SYNC_MS, &frame, i == 5 ? lc : NULL, false);
+		run_ms(60);
+	}
+	uint32_t first_start = V()->call_start_ms;
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(300);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_sync == 1 && st.rx_calls == 2 && st.rx_calls_resumed == 0);
+	CHECK(V()->call_start_ms != first_start);
+
+	// A call that faded (its terminator lost), then the same talker's next over with headers inside the resume
+	// window: a new call, with its own start. Only a late entry resumes a faded call
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_call(lc, 1, true, 0, 1, false, &frame);
+	run_ms(DMR_CALL_FADE_MS + 100);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+	rx_call(lc, 1, true, 0, 1, true, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_fade == 1 && st.rx_calls == 2 && st.rx_calls_resumed == 0);
+
 	// Someone else in the gap: a new call
 	setup(&c);
 	dmr_call_reset_stats();
@@ -1932,6 +2014,23 @@ static void test_rx_resumed_call(void)
 	rx_call(lc, 1, true, 0, 1, true, &frame);
 	run_ms(DMR_CALL_FADE_MS + 200);
 	rx_call(lc, 1, false, 0, 1, false, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 2 && st.rx_calls_resumed == 0);
+
+	// A reply after our own over: a new call, though our over's end opens the resume window and the call before
+	// ended long ago (its terminator past the window). With headers allowed to resume, a quick reply in an exchange
+	// was booked as the call before coming back
+	setup(&c);
+	dmr_call_reset_stats();
+	src.busy = false;
+	rx_call(lc, 1, true, 0, 1, true, &frame);
+	run_ms(DMR_CALL_RESUME_MS + 200);
+	dmr_call_ptt(true);
+	run_ms(1000);
+	dmr_call_ptt(false);
+	run_ms(600);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+	rx_call(lc, 1, true, 0, 1, false, &frame);
 	dmr_call_get_stats(&st);
 	CHECK(st.rx_calls == 2 && st.rx_calls_resumed == 0);
 
@@ -1981,6 +2080,20 @@ static void test_rx_recheck_on_configure(void)
 	dmr_call_configure(&c);
 	dmr_call_poll(now);
 	CHECK(V()->phase != DMR_CALL_PHASE_RX_VOICE && sink_log.begins == 0);
+}
+
+// A repeater channel with the repeater up, so a key-up goes on air and ends as an over does (the echo window). The
+// caller's config stays as it was: a later setup() with it is the simplex channel it describes
+static void setup_repeater(const dmr_call_config_t *c)
+{
+	dmr_call_config_t r = *c;
+
+	r.rmo = true;
+	setup(&r);
+	sim.repeater = true;
+	sim.wake_repeater_on_csbk = true;
+	run_ms(180);
+	CHECK(V()->repeater_up);
 }
 
 static void test_rx_filters(void)
@@ -2051,7 +2164,7 @@ static void test_rx_filters(void)
 	CHECK(sink_log.begins == 0);
 
 	// Our own call echoed by a repeater right behind our terminator: not played (a parrot's later answer is, below)
-	setup(&c);
+	setup_repeater(&c);
 	dmr_call_ptt(true);
 	run_ms(300);
 	dmr_call_ptt(false);
@@ -2129,21 +2242,49 @@ static void test_rx_own_id_parrot(void)
 	rx_call(lc, 1, true, 0, 1, true, &frame);
 	CHECK(sink_log.begins == 1 && sink_log.ends == 1);
 
-	// The repeater's echo right behind our terminator is still dropped; just after the window it plays
+	// Simplex (a hotspot): no repeater echoes us, so a parrot that answers at once plays. A hotspot turns around in a
+	// few hundred ms, inside the repeater's echo window
 	setup(&c);
 	own_call_then_idle();
-	run_ms(DMR_CALL_OWN_ECHO_MS - 100);
+	run_ms(200);
 	mk_lc(lc, 0, TG_TALK, OWN_ID);
 	rx_call(lc, 1, true, 0, 1, true, &frame);
+	CHECK(sink_log.begins == 1 && sink_log.ends == 1);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+
+	// Through a repeater, its echo right behind our terminator is still dropped; just after the window it plays
+	setup_repeater(&c);
+	own_call_then_idle();
+	run_ms(DMR_CALL_OWN_ECHO_MS - 100);
+	rx_call(lc, 1, true, 0, 1, true, &frame);
 	CHECK(sink_log.begins == 0);
-	setup(&c);
+	setup_repeater(&c);
 	own_call_then_idle();
 	run_ms(DMR_CALL_OWN_ECHO_MS + 50);
 	rx_call(lc, 1, true, 0, 1, true, &frame);
 	CHECK(sink_log.begins == 1);
 
+	// The echo's terminator closes the window: a parrot answering right after it, inside the window, plays
+	setup_repeater(&c);
+	own_call_then_idle();
+	run_ms(100);
+	rx_call(lc, 1, true, 0, 0, true, &frame);	// the echo: our headers and terminator, 240 ms
+	CHECK(sink_log.begins == 0 && V()->state == DMR_CALL_STATE_IDLE);
+	run_ms(100);
+	rx_call(lc, 1, true, 0, 1, true, &frame);	// the parrot, 440 ms after our call ended
+	CHECK(sink_log.begins == 1 && sink_log.ends == 1);
+	// ... but an echo that only fades (its terminator lost) keeps the window open. The parrot comes once the echo has
+	// faded (DMR_CALL_FADE_MS), so its headers start a new call rather than join the echo, still inside the window
+	setup_repeater(&c);
+	own_call_then_idle();
+	rx_call(lc, 1, true, 0, 0, false, &frame);
+	run_ms(370);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+	rx_call(lc, 1, true, 0, 1, true, &frame);	// the parrot, 550 ms after our call ended
+	CHECK(sink_log.begins == 0);
+
 	// A call cut short (the modem refused a burst) is echoed as well: dropped
-	setup(&c);
+	setup_repeater(&c);
 	dmr_call_ptt(true);
 	run_ms(300);
 	sim.reject_next = true;
@@ -3457,6 +3598,22 @@ static void test_sfr_user(void)
 	CHECK(sim.air_count > 4);
 	for (unsigned i = 0; i < sim.air_count; i++)
 		CHECK(sim.air[i].sync == DMR_SYNC_TS1);
+
+	// The SFR repeats our own over on the outbound slot right after our terminator: our echo, not played. Without
+	// the SFR role the repeat's slot is dropped anyway (the first case above)
+	{
+		uint8_t own[9];
+
+		mk_lc(own, DMR_FLCO_GROUP_VOICE, TG_LIST, OWN_ID);
+		setup(&c);
+		own_call_then_idle();
+		run_ms(100);
+		sfr_rx_call(own, 0, 0);	// the repeat: headers and terminator, 330 ms
+		CHECK(sink_log.begins == 0);
+		// ... a parrot right after the repeat's terminator, inside the window, plays
+		sfr_rx_call(own, 1, 0);
+		CHECK(sink_log.begins == 1 && sink_log.ends == 1);
+	}
 
 	// The repeater's hang heard just now (idle bursts with TS2 sync): keyed in step with its slots, on TS1
 	setup(&c);

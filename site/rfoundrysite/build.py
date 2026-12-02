@@ -860,7 +860,7 @@ class Site:
 				body, toc, fallback = self.docs.render(p, lang)
 				here = posixpath.dirname(p["out"])
 				side = "".join('<li><a href="%s"%s>%s</a></li>' % (
-					posixpath.relpath(q["out"], here), ' aria-current="page"' if q is p else "",
+					docsmod.relpath(q["out"], here), ' aria-current="page"' if q is p else "",
 					html.escape(self.docs.title_for(q, lang))) for q in pages)
 				toc_html = "".join('<li class="l%d"><a href="#%s">%s</a></li>' % (lvl, hid, html.escape(text))
 						   for lvl, hid, text in toc)
@@ -868,7 +868,7 @@ class Site:
 				if sec == "user":
 					prev = pages[i - 1] if i > 0 else None
 					nxt = pages[i + 1] if i + 1 < len(pages) else None
-					prev_next = "".join('<a class="%s" href="%s">%s</a>' % (cls, posixpath.relpath(q["out"], here),
+					prev_next = "".join('<a class="%s" href="%s">%s</a>' % (cls, docsmod.relpath(q["out"], here),
 										 html.escape(self.docs.title_for(q, lang)))
 						    for cls, q in (("prev", prev), ("next", nxt)) if q)
 				ctx = {"body": body, "side": side, "toc": toc_html, "section": self.t(lang, "docs.section." + sec),

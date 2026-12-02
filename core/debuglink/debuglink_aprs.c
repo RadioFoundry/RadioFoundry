@@ -20,21 +20,6 @@ static const char *word(uint8_t v, const char *const *names, uint8_t n)
 	return v < n ? names[v] : "?";
 }
 
-static unsigned deg_int(int32_t e7)
-{
-	return (unsigned)((e7 < 0 ? -(int64_t)e7 : e7) / 10000000);
-}
-
-static unsigned deg_frac(int32_t e7)
-{
-	return (unsigned)((e7 < 0 ? -(int64_t)e7 : e7) % 10000000);
-}
-
-static void deg(dl_text_t *t, const char *key, int32_t e7)
-{
-	dl_text(t, "%s=%s%u.%07u\n", key, e7 < 0 ? "-" : "", deg_int(e7), deg_frac(e7));
-}
-
 static void view_settings(dl_text_t *t)
 {
 	static const char *const vias[] = { "rf", "dmr", "both" };
@@ -74,8 +59,8 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
 		(unsigned)v.freq_hz);
 	dl_text(t, "aprs.pos_src=%s\naprs.pos_valid=%u\n", word(v.pos_src, srcs, 4), v.pos_valid);
 	if (v.pos_valid) {
-		deg(t, "aprs.lat", v.lat);
-		deg(t, "aprs.lon", v.lon);
+		dl_text_deg(t, "aprs.lat", v.lat);
+		dl_text_deg(t, "aprs.lon", v.lon);
 		dl_text(t, "aprs.pos_age_s=%u\n", (unsigned)v.pos_age_s);
 	}
 	dl_text(t, "aprs.next_s=%d\naprs.last_why=%s\naprs.last_ms=%u\naprs.rf_active=%u\n",
@@ -84,9 +69,9 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
 	dl_text(t, "aprs.rf_sent=%u\naprs.rf_failed=%u\naprs.rf_fail=%s\naprs.rf_busy=%u\naprs.dmr_sent=%u\n"
 		"aprs.dmr_failed=%u\n", (unsigned)v.rf_sent, (unsigned)v.rf_failed, word(v.rf_fail, fails, 6),
 		(unsigned)v.rf_busy, (unsigned)v.dmr_sent, (unsigned)v.dmr_failed);
-	dl_text(t, "aprs.rx_frames=%u\naprs.rx_bad=%u\naprs.host_in=%u\naprs.host_out=%u\naprs.host_dropped=%u\n",
-		(unsigned)v.rx_frames, (unsigned)v.rx_bad, (unsigned)v.host_in, (unsigned)v.host_out,
-		(unsigned)v.host_dropped);
+	dl_text(t, "aprs.rx_frames=%u\naprs.rx_bad=%u\naprs.host_in=%u\naprs.host_out=%u\naprs.host_dropped=%u\n"
+		"aprs.txq_dropped=%u\n", (unsigned)v.rx_frames, (unsigned)v.rx_bad, (unsigned)v.host_in,
+		(unsigned)v.host_out, (unsigned)v.host_dropped, (unsigned)v.txq_dropped);
 	dl_text(t, "aprs.igated=%u\naprs.is_to_rf=%u\naprs.digi_sent=%u\naprs.stations=%u\naprs.messages=%u\n",
 		(unsigned)v.igated, (unsigned)v.is_to_rf, (unsigned)v.digi_sent, v.stations, v.messages);
 	dl_text(t, "aprs.msg_pending=%u\naprs.msg_tries=%u\naprs.msg_acked=%u\naprs.rx_listening=%u\n", v.msg_pending,
