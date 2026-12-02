@@ -186,10 +186,21 @@ exact, whatever the position ambiguity setting. Nothing comes while Settings > L
 ## Linking audio: AllStarLink and DVSwitch
 
 The radio speaks the USRP voice protocol on UDP port 34001, the protocol AllStarLink's USRP channel driver and DVSwitch
-Analog_Bridge use. A node on your computer hears what the radio receives and talks through it, as an RF link:
+Analog_Bridge use. A node on your computer hears what the radio receives and talks through it, as an RF link.
 
-- AllStarLink: `rxchannel = usrp/<radio address>:34001:32001` in the node's `rpt.conf` section.
+A radio with USB links directly:
+
+- AllStarLink: `rxchannel = USRP/<radio address>:34001:32001` in the node's `rpt.conf` section.
 - Analog_Bridge: `txPort = 34001`, `rxPort = 32001`, the radio's address as the destination.
+
+A radio without USB links over its programming cable ([PPP](#network-over-the-programming-cable-ppp)). The cable is
+too slow for plain audio, so these radios send ADPCM, a quarter of the bytes. AllStarLink and Analog_Bridge take plain
+audio only, so a small bridge program converts between them on the node's computer. Only these radios need it, and it
+is an experimental example, not yet run on a node. It is a Debian package for AllStarLink 3 (`make usrp-bridge`); its setup is in
+`tools/usrp-bridge/README.md`:
+
+- AllStarLink: `rxchannel = USRP/127.0.0.1:34101:32101` in the node's `rpt.conf` section, with the bridge running.
+- Analog_Bridge: `txPort = 34101`, `rxPort = 32101`, `127.0.0.1` as the destination, with the bridge running.
 
 While the radio receives a signal (the squelch open, or a DMR call playing), it sends the audio to your computer's
 UDP port 32001, with the squelch as the keyup flag. When the program keys up, the radio transmits its audio on the
