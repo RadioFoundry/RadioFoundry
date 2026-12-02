@@ -32,7 +32,8 @@
 #      under ASan and UBSan
 #   1b. bench: each bench tool under tools/bench/*/ (its Makefile builds it from core/ sources, e.g. the P25 and NXDN
 #      tools), with zero warnings, so a core change that breaks a bench tool fails here and not on the bench
-#   2. Python: every tool and HIL test parses; pytest collects tests/hil (when pytest is installed); rfoundry's tests
+#   2. Python: every tool and HIL test parses; pytest collects tests/hil and runs the HIL fail-fast plugin's tests
+#      (when pytest is installed); rfoundry's tests
 #      (tools/rfoundry/tests) and every tool's --self-test (the tools under tools/ and stub/ that have one); the stack
 #      check's self-test
 #      (tools/stack_check.py); every relative link, image and anchor in the Markdown resolves (tools/check_doc_links.py);
@@ -246,6 +247,17 @@ for f in sys.argv[1:]:
 	else
 		head -20 "$OUT/hil-skips.log"
 		bad "HIL skips without a kind (see $OUT/hil-skips.log)"
+	fi
+	# a HIL run stops at a rig error and resumes where it stopped (hil_run.py; no radio)
+	if python3 -c 'import pytest' 2>/dev/null; then
+		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_hil_run.py > "$OUT/hil-run.log" 2>&1; then
+			ok "HIL fail fast and resume ($(grep -oE '[0-9]+ passed' "$OUT/hil-run.log"))"
+		else
+			tail -20 "$OUT/hil-run.log"
+			bad "HIL fail fast and resume (see $OUT/hil-run.log)"
+		fi
+	else
+		skip "HIL fail fast and resume: pytest not installed"
 	fi
 	# the speaker tests' and the carrier floor analysis on synthetic data, the bench board's APRS and FM records
 	# parsed, the ID database encoders against iddb_read.py (no radio, needs numpy)
