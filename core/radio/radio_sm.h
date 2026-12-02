@@ -305,6 +305,9 @@ typedef struct {
 #if CONFIG_NXDN
 	radio_nxdn_settings_t nxdn;
 #endif
+#if CONFIG_M17
+	radio_m17_settings_t m17;
+#endif
 } radio_detour_home_t;
 #endif
 

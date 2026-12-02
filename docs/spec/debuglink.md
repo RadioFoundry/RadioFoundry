@@ -1266,7 +1266,7 @@ item that fails ends the detour at once.
 
 Back means, as marked: the zone and channel position, or the VFO with both VFOs as stored; the channel's changes for
 now (power, squelch, bandwidth, mode, color code, timeslot, sub-audio tones); the talk target and hear all; monitor;
-the radio settings (`radio_settings_t`, TX inhibit among them); the P25 and NXDN settings; and so the receive and
+the radio settings (`radio_settings_t`, TX inhibit among them); the P25, NXDN and M17 settings; and so the receive and
 transmit frequencies, the mode, the DMR ID and IP address the channel gives. The settings store saves nothing from mark
 to return (`settings_hold`), and the return drops what changed in RAM (`settings_release`), so a change can't outlive
 the detour through a save. `restored` says the position, frequencies and settings came back. A save that must reach

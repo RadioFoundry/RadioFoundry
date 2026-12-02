@@ -8878,7 +8878,7 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_RADIO_DETOUR
 // A detour (docs/spec/debuglink.md 7.4): the debug link takes the radio off its home channel, mode or settings for a
 // while and a deadline brings it back. Mark keeps what the settings don't (the changes for now, the talk target, the
-// RAM-only P25 and NXDN settings) and holds the settings saves, so a power cut meanwhile finds the home state stored
+// RAM-only P25, NXDN and M17 settings) and holds the settings saves, so a power cut meanwhile finds the home state stored
 static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 {
 	radio_detour_view_t *d = &sm->view.detour;
@@ -8916,6 +8916,9 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 #endif
 #if CONFIG_NXDN
 	radio_nxdn_settings(&h->nxdn);
+#endif
+#if CONFIG_M17
+	radio_m17_settings(&h->m17);
 #endif
 	uint16_t count = d->count;
 	memset(d, 0, sizeof(*d));
@@ -8987,6 +8990,9 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 #if CONFIG_NXDN
 	radio_nxdn_set_settings(&h->nxdn);
 #endif
+#if CONFIG_M17
+	radio_m17_set_settings(&h->m17);
+#endif
 	if ((st->vfo && VFO_AVAILABLE) || !sm->have_channels) {
 		if (VFO_AVAILABLE) {
 			enter_vfo(sm, now_ms);
@@ -9007,6 +9013,11 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 		radio_nxdn_apply(&sm->view.ch, air_number(sm));
 	}
 	radio_nxdn_poll(&sm->view.nxdn);
+#endif
+#if CONFIG_M17
+	if (radio_m17_running()) {
+		m17_configure_loaded(sm, false);
+	}
 #endif
 	persist(sm, now_ms);
 	settings_stats_t ss;

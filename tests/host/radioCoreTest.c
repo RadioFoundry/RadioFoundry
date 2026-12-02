@@ -12420,10 +12420,40 @@ static void test_m17_talk_to_context(void)
 #if CONFIG_RADIO_DETOUR
 static void detour_req(uint8_t op, uint32_t backstop_ms)
 {
-	radio_req_t r = { RREQ_DETOUR, op, backstop_ms };
+	radio_req_t r = { .type = RREQ_DETOUR, .arg = op, .arg2 = backstop_ms };
 	radio_sm_request(&sm, &r, now);
 }
 
+#if CONFIG_M17
+// The return puts the RAM-only M17 settings back too, as P25's and NXDN's (debuglink.md 7.4): the debug link's M17 op
+// changes them during a detour
+static void test_detour_m17(void)
+{
+	sim_flash_create(0x40000u, &reset_map);
+	CHECK(storage_init());
+	settings_init();
+	dmr_start(true);
+	settings_poll(now + SETTINGS_SAVE_DELAY_MS);	// nothing waits for its save: the mark holds them
+	radio_m17_settings_t home, s;
+	radio_m17_settings(&home);
+	detour_req(RADIO_DETOUR_MARK, 3000);
+	CHECK(sm.view.detour.armed);
+	s = home;
+	s.can = (uint8_t)((home.can + 5u) % (RADIO_M17_CAN_MAX + 1u));
+	s.can_squelch = !home.can_squelch;
+	strcpy(s.callsign, "DETOUR");
+	radio_req_m17_settings(&s);
+	radio_m17_settings(&s);
+	CHECK(s.can != home.can && strcmp(s.callsign, "DETOUR") == 0);
+	run(3200);				// the backstop
+	CHECK(!sm.view.detour.armed && sm.view.detour.why == RADIO_DETOUR_WHY_BACKSTOP);
+	radio_m17_settings(&s);
+	CHECK(s.can == home.can && s.can_squelch == home.can_squelch && s.dst == home.dst &&
+	      strcmp(s.callsign, home.callsign) == 0);
+}
+#endif
+
+#if CONFIG_P25 && CONFIG_NXDN
 // A detour (docs/spec/debuglink.md 7.4): every setting the debug link can change while one runs is back after the
 // deadline, and nothing of it was stored, not by the save timer, not by a power-off's flush
 static void test_detour(void)
@@ -12607,6 +12637,7 @@ static void test_detour(void)
 	sim_flash_free();
 }
 #endif
+#endif
 
 int main(void)
 {
@@ -12756,8 +12787,11 @@ int main(void)
 #endif
 	test_dmr_data_glue();	// (last: the data service's state carries over)
 	test_factory_reset();
-#if CONFIG_RADIO_DETOUR
+#if CONFIG_RADIO_DETOUR && CONFIG_P25 && CONFIG_NXDN
 	test_detour();
+#endif
+#if CONFIG_RADIO_DETOUR && CONFIG_M17
+	test_detour_m17();
 #endif
 	test_volume_step_of();
 	CHECK(rekeys == 0);	// every keying in every test above was ended before the next
