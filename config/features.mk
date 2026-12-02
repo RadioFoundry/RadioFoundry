@@ -315,6 +315,10 @@ CONFIG_APRS_DMR ?= $(if $(and $(filter y,$(CONFIG_APRS)),$(filter y,$(CONFIG_DMR
 CONFIG_APRS_RX ?= $(CONFIG_APRS_AFSK)
 # APRS iGate rules, RF <-> APRS-IS through the host helper tools/aprs_gate.py (needs APRS_RX and HOSTLINK)
 CONFIG_APRS_IGATE ?= $(if $(and $(filter y,$(CONFIG_APRS_RX)),$(filter y,$(CONFIG_HOSTLINK))),y,n)
+# KISS packet mode (core/packet/packet_tnc.c, docs/spec/packet.md 5): the KISS TNC takes any AX.25 frame and sends it on
+# the selected channel, for hosts that run connected mode (PAT / Winlink, BBS, kissattach). A client of the packet layer
+# beside APRS; its setting is on the APRS page and off by default (needs APRS_AFSK)
+CONFIG_PACKET_TNC ?= $(CONFIG_APRS_AFSK)
 # P25 Phase 1 conventional (core/p25, docs/spec/p25.md): the one switch for everything P25 needs. It brings the air
 # interface (core/air: the framer, the soft modem, the shared FEC, and the board's provider behind board.air), the
 # engine and the P25 channel mode, the full-rate voice decoder and the MBE core it sits on (core/mbe). A board without
@@ -355,7 +359,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
 
 FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW MBE2400
+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE PACKET_TNC GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW MBE2400
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -561,6 +565,11 @@ ifneq ($(call feature_on,APRS_IGATE),)
     $(error CONFIG_APRS_IGATE=y needs CONFIG_APRS_RX=y and CONFIG_HOSTLINK=y)
   endif
 endif
+ifneq ($(call feature_on,PACKET_TNC),)
+  ifeq ($(call feature_on,APRS_AFSK),)
+    $(error CONFIG_PACKET_TNC=y needs CONFIG_APRS_AFSK=y)
+  endif
+endif
 ifneq ($(call feature_on,GPS_SKY),)
   ifeq ($(call feature_on,GPS),)
     $(error CONFIG_GPS_SKY=y needs CONFIG_GPS=y)
@@ -573,10 +582,18 @@ endif
 # Derived: the shared packet data / CSBK code is built when any data feature is on (the emergency alarm is a CSBK)
 CONFIG_DMR_DATA_CORE := $(if $(strip $(foreach f,DMR_SMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_IP_GATEWAY ZONE_SHARE CRASH_REPORT APRS_DMR,$(call feature_on,$(f)))),y,n)
 
+# Derived, never set by hand: the packet layer (core/packet, docs/spec/packet.md: AX.25, HDLC, AFSK, KISS, the frame
+# queue, the transmit job, receive and the host's KISS output) is built for its clients, APRS on FM and the KISS TNC;
+# PACKET_RX its receive path, with APRS receive
+$(foreach f,PACKET PACKET_RX,$(if $(filter-out undefined,$(origin CONFIG_$(f))),$(error CONFIG_$(f) is derived from \
+	CONFIG_APRS_AFSK and CONFIG_APRS_RX ($(origin CONFIG_$(f))): set those instead)))
+CONFIG_PACKET := $(if $(strip $(call feature_on,APRS_AFSK)$(call feature_on,PACKET_TNC)),y,n)
+CONFIG_PACKET_RX := $(if $(call feature_on,APRS_RX),y,n)
+
 # Derived: the position service (core/position) is built for the GPS and for everything that reports our position
 CONFIG_POSITION := $(if $(strip $(foreach f,GPS APRS DMR_LRRP DMR_GPS,$(call feature_on,$(f)))),y,n)
 
-FEATURE_DEFS := $(foreach f,$(FEATURES) DMR_DATA_CORE POSITION AIR IMBE MBE,-DCONFIG_$(f)=$(if $(call feature_on,$(f)),1,0))
+FEATURE_DEFS := $(foreach f,$(FEATURES) DMR_DATA_CORE POSITION AIR IMBE MBE PACKET PACKET_RX,-DCONFIG_$(f)=$(if $(call feature_on,$(f)),1,0))
 
 ## Numeric build values (board config.mk sets the defaults; the command line overrides)
 # Display safe area in pixels: edges hidden by the bezel or lens. CONFIG_DISPLAY_INSET sets all four

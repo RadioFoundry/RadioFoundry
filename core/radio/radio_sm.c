@@ -86,8 +86,8 @@ static void cw_cancel(radio_sm_t *sm);
 #include "radio/radio_bcast.h"	// broadcast FM receive (docs/spec/airband-and-broadcast.md 4)
 #endif
 #include "radio/radio_bands.h"	// the listen bands, never DMR
-#if CONFIG_APRS_AFSK
-#include "aprs/afsk.h"			// AFSK_BAUD, the tones
+#if CONFIG_PACKET
+#include "packet/afsk.h"			// AFSK_BAUD, the tones
 #endif
 #if CONFIG_POSITION
 #include "position/position.h"		// our position for DMR GPS Info and LRRP (docs/spec/position.md)
@@ -634,17 +634,34 @@ static void reset_tone(radio_sm_t *sm)
 	sm->tone_count = 0;
 }
 
-// The APRS job's phases (aprs_phase)
-enum { APRS_RF_OFF = 0, APRS_RF_LISTEN, APRS_RF_KEYUP, APRS_RF_SEND };
+// The packet job's phases (pk_phase)
+enum { PK_OFF = 0, PK_LISTEN, PK_KEYUP, PK_SEND };
+
+#if CONFIG_PACKET
+// The job transmits on the user's channel as it is tuned (only the TNC's do, packet.md 4): constant false without the
+// TNC, so a build without it leaves the on-channel paths out
+static inline bool pk_job_on_channel(const radio_sm_t *sm)
+{
+	return CONFIG_PACKET_TNC && sm->pk_job.on_channel;
+}
+
+// The radio is on the user's channel with its receive running as always: no packet job, or an on-channel one (the
+// TNC's, docs/spec/packet.md 4) waiting for a clear slot there, which needs the squelch, the speaker and the
+// demodulator as they are
+static bool pk_on_channel(const radio_sm_t *sm)
+{
+	return sm->pk_phase == PK_OFF || (pk_job_on_channel(sm) && sm->pk_phase == PK_LISTEN);
+}
+#endif
 
 // A broadcast station is listened to, not squelched: the state stays RX (so the screen shows the level; the LED stays
 // off, outputs()) whatever the signal, and the audio plays. A scan keeps the squelch to stop on stations
 static bool bcast_listening(const radio_sm_t *sm)
 {
 #if CONFIG_BCAST_FM
-	bool own_rx = true;	// an APRS job has the channel receiver on its own frequency
-#if CONFIG_APRS_AFSK
-	own_rx = sm->aprs_phase == APRS_RF_OFF;
+	bool own_rx = true;	// a packet job has the channel receiver on its own frequency
+#if CONFIG_PACKET
+	own_rx = sm->pk_phase == PK_OFF;
 #endif
 #if CONFIG_SCAN
 	if (scan_on(&sm->scan)) {
@@ -962,12 +979,13 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	cw_cancel(sm);		// the repeater's ID: the board is set up for the channel below
 #endif
 	end_reception(sm, now_ms);
-#if CONFIG_APRS_RX
-	// Off the APRS frequency (or out of FM): APRS lets go of the FM receive audio before the board changes mode. A
+#if CONFIG_PACKET_RX
+	// Off the packet receive frequency (or out of FM): the layer lets go of the FM receive audio before the board
+	// changes mode. A
 	// P25, NXDN or YSF engine can't start while it holds it (HR_C7000: air_take), and nothing retries the start until
 	// the next tune: the channel was left with no engine, and PTT refused ("NO TX") until a retune or power cycle
-	if (aprs_rx_listening() && !(sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == aprs_rx_freq())) {
-		aprs_rx_release();
+	if (packet_rx_listening() && !(sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == packet_rx_freq())) {
+		packet_rx_release();
 	}
 #endif
 	if (radio_listen_band(sm->view.ch.rx_hz)) {
@@ -5909,22 +5927,20 @@ static inline void roam_cancel(radio_sm_t *sm, uint32_t now_ms) { (void)sm; (voi
 void radio_sm_shown_view(const radio_sm_t *sm, radio_view_t *v) { (void)sm; (void)v; }
 #endif
 
-#if CONFIG_APRS_AFSK
-// --- APRS transmissions (core/aprs, docs/spec/aprs.md 6) ---
-// The engine (aprs_tick) decides what to send; here the radio leaves the user's channel for the APRS frequency (FM,
-// no subtone), waits for a clear channel (p-persistent CSMA on the noise reading), keys up, lets board.afsk send the
-// tones, and tunes back. Only from idle: no PTT, no reception, no scan, no hotspot, no DMR call or data, TX allowed.
-// Any user action (PTT, a request) cuts it short and the engine tries again later.
+#if CONFIG_PACKET
+// --- Packet transmissions (core/packet, docs/spec/packet.md 4) ---
+// The layer's sources (APRS, the KISS TNC) decide what to send; here the radio runs the layer's job: off the user's
+// channel to the job's frequency (FM, no subtone) or, for an on-channel job, on the channel as it is; waits for a
+// clear channel (p-persistent CSMA with the job's persistence and slot), keys up, lets board.afsk send the tones, and
+// tunes back. Only from idle: no PTT, no reception, no scan, no hotspot, no DMR call or data, TX allowed. Any user
+// action (PTT, a request) cuts it short and the source tries again later, or its host does.
 
-#define APRS_SETTLE_MS		50	// the receiver settles on the APRS frequency before the first carrier check
-#define APRS_SLOT_MS		100	// CSMA slot time
-#define APRS_PERSIST		63	// p = (63 + 1) / 256 per clear slot
-#define APRS_KEYUP_MS		25	// carrier up before the tones (the preamble flags follow)
-#define APRS_SEND_MAX_MS	6000u	// longer than any tone buffer (4096 symbols = 3.4 s)
+#define PK_KEYUP_MS		25	// carrier up before the tones (the preamble flags follow)
+#define PK_SEND_MAX_MS	6000u	// longer than any tone buffer (6144 symbols = 5.1 s with the TNC)
 
-static bool aprs_can_start(const radio_sm_t *sm)
+static bool pk_can_start(const radio_sm_t *sm)
 {
-	if (sm->aprs_phase != APRS_RF_OFF || sm->ptt || sm->hotspot || (sm->view.state != RS_IDLE && !(sm->view.state == RS_RX && bcast_listening(sm))) ||
+	if (sm->pk_phase != PK_OFF || sm->ptt || sm->hotspot || (sm->view.state != RS_IDLE && !(sm->view.state == RS_RX && bcast_listening(sm))) ||
 	    sm->view.monitor || sm->power_off_req || sm->set.tx_inhibit || sm->batt.level == BATT_CRITICAL || board.afsk == NULL ||
 	    board.afsk->tx_start == NULL) {
 		return false;
@@ -5984,24 +6000,30 @@ static bool aprs_can_start(const radio_sm_t *sm)
 	return true;
 }
 
-// Back to the user's channel; how it ended for the engine
-static void aprs_rf_end(radio_sm_t *sm, aprs_rf_result_t r, uint32_t now_ms)
+// Back to the user's channel; how it ended for the layer
+static void pk_end(radio_sm_t *sm, packet_tx_result_t r, uint32_t now_ms)
 {
-	uint8_t phase = sm->aprs_phase;
-	if (phase == APRS_RF_OFF) {
+	uint8_t phase = sm->pk_phase;
+	if (phase == PK_OFF) {
 		return;
 	}
-	if (phase == APRS_RF_SEND) {
+	if (phase == PK_SEND) {
 		board.afsk->tx_stop();
 	}
-	if (phase >= APRS_RF_KEYUP) {
+	if (phase >= PK_KEYUP) {
 		board.radio->tx_off();
 		sm->tx_end_ms = now_ms;
 	}
-	sm->aprs_phase = APRS_RF_OFF;
-	sm->view.state = RS_IDLE;
+	// An on-channel job that never keyed is still on the user's channel with its receive running: nothing to put back
+	bool stayed = pk_job_on_channel(sm) && phase == PK_LISTEN;
+	sm->pk_phase = PK_OFF;
 	sm->view.aprs_tx = false;
-	aprs_rf_done(r, now_ms);
+	packet_tx_done(r, now_ms);
+	if (stayed) {
+		changed(sm);
+		return;
+	}
+	sm->view.state = RS_IDLE;
 	tune(sm, now_ms);	// the channel again (DMR set up again if it was DMR)
 #if CONFIG_SCAN
 	if (dual_running(sm)) {
@@ -6016,20 +6038,30 @@ static void aprs_rf_end(radio_sm_t *sm, aprs_rf_result_t r, uint32_t now_ms)
 #endif
 }
 
-static void aprs_rf_abort(radio_sm_t *sm, uint32_t now_ms)
+static void pk_abort(radio_sm_t *sm, uint32_t now_ms)
 {
-	aprs_rf_end(sm, APRS_RF_ABORTED, now_ms);
+	pk_end(sm, PACKET_TX_ABORTED, now_ms);
 }
 
-static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
+static void pk_start(radio_sm_t *sm, uint32_t now_ms)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
-	if (!aprs_rf_take(&sm->aprs_job, now_ms)) {
+	if (!packet_tx_take(&sm->pk_job, now_ms)) {
+		return;
+	}
+	if (pk_job_on_channel(sm)) {
+		// The job is on the user's FM channel, so nothing is retuned; it waits there for a clear slot with the
+		// channel's receive running (pk_on_channel)
+		sm->pk_phase = PK_LISTEN;
+		sm->pk_ms = now_ms;
+		sm->pk_listen_ms = now_ms;
+		sm->pk_rand ^= now_ms;
+		changed(sm);
 		return;
 	}
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	if (dual_running(sm)) {
-		rx2_release(sm);	// the other receiver must be quiet while APRS has the transmitter
+		rx2_release(sm);	// the other receiver must be quiet while a job has the transmitter
 	}
 #endif
 	if (sm->board_mode == RADIO_MODE_DMR) {
@@ -6039,38 +6071,56 @@ static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
 		sm->board_mode = RADIO_MODE_FM;
 		board.radio->set_mode(RADIO_MODE_FM);
 	}
-	sm->aprs_phase = APRS_RF_LISTEN;
-	sm->aprs_ms = now_ms;
-	sm->aprs_listen_ms = now_ms;
-	sm->aprs_rand ^= now_ms;
-	board.radio->rx(sm->aprs_job.hz, sm->aprs_job.narrow ? RADIO_BW_12K5 : RADIO_BW_25K, &none);
+	sm->pk_phase = PK_LISTEN;
+	sm->pk_ms = now_ms;
+	sm->pk_listen_ms = now_ms;
+	sm->pk_rand ^= now_ms;
+	board.radio->rx(sm->pk_job.hz, sm->pk_job.narrow ? RADIO_BW_12K5 : RADIO_BW_25K, &none);
 	outputs(sm);
 	changed(sm);
 }
 
-// Every poll while on the APRS frequency
-static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
+// Every poll while a job runs
+static void pk_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
-	switch (sm->aprs_phase) {
-	case APRS_RF_LISTEN:
-		if (now_ms - sm->aprs_listen_ms >= APRS_CSMA_GIVE_UP_MS) {
-			aprs_rf_end(sm, APRS_RF_BUSY, now_ms);
+	switch (sm->pk_phase) {
+	case PK_LISTEN:
+		if (now_ms - sm->pk_listen_ms >= PACKET_CSMA_GIVE_UP_MS) {
+			pk_end(sm, PACKET_TX_BUSY, now_ms);
 			return;
 		}
-		if (now_ms - sm->aprs_ms < APRS_SETTLE_MS + APRS_SLOT_MS) {
-			return;
+		if (pk_job_on_channel(sm)) {
+			// p-persistent CSMA (KISS, Chepponis and Karn 1987): each slot, a clear channel is taken with
+			// p = (persist + 1) / 256. Busy: the channel's squelch is open (its receive runs, pk_on_channel) or the
+			// demodulator is inside a transmission (data carrier detect)
+			if (now_ms - sm->pk_ms < sm->pk_job.slot_ms) {
+				return;
+			}
+			sm->pk_ms = now_ms;
+			if (sm->view.state != RS_IDLE || packet_rx_dcd()) {
+				return;
+			}
+			sm->pk_rand = sm->pk_rand * 1103515245u + 12345u;
+			if ((sm->pk_rand >> 24) > sm->pk_job.persist) {
+				return;
+			}
+		} else {
+			// Retuned: the receiver settles, then the same CSMA on the noise reading
+			if (now_ms - sm->pk_ms < (uint32_t)sm->pk_job.settle_ms + sm->pk_job.slot_ms) {
+				return;
+			}
+			sm->pk_ms = now_ms - sm->pk_job.settle_ms;	// the next check a slot later
+			if (st->noise < radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT)) {
+				return;		// a carrier: wait
+			}
+			sm->pk_rand = sm->pk_rand * 1103515245u + 12345u;
+			if ((sm->pk_rand >> 24) > sm->pk_job.persist) {
+				return;		// clear, but not our turn this slot
+			}
 		}
-		sm->aprs_ms = now_ms - APRS_SETTLE_MS;	// the next check a slot later
-		if (st->noise < radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT)) {
-			return;		// a carrier: wait
-		}
-		sm->aprs_rand = sm->aprs_rand * 1103515245u + 12345u;
-		if ((sm->aprs_rand >> 24) > APRS_PERSIST) {
-			return;		// clear, but not our turn this slot
-		}
-		sm->aprs_phase = APRS_RF_KEYUP;		// before tx(): aprs_rf_end unkeys from here on
-		sm->aprs_ms = now_ms;
+		sm->pk_phase = PK_KEYUP;		// before tx(): pk_end unkeys from here on
+		sm->pk_ms = now_ms;
 		sm->view.state = RS_TX;			// speaker off, red LED on, before keying
 		sm->view.tx_auto = true;
 		sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
@@ -6078,30 +6128,32 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
 		sm->view.aprs_tx = true;
 		outputs(sm);
 		changed(sm);
-		// APRS's own power level when it has one, else the radio's current one (a temporary change included), as for
-		// PTT. The settings' default (the board's default power) ignored a lowered level
-		if (!key_tx(sm, sm->aprs_job.hz, sm->aprs_job.narrow ? RADIO_BW_12K5 : RADIO_BW_25K,
-				     aprs_tx_power(sm->view.power), &none)) {
-			aprs_rf_end(sm, APRS_RF_NO_KEY, now_ms);
+		// The job's own power level when it has one (APRS's setting), else the radio's current one (a temporary change
+		// included), as for PTT. The settings' default (the board's default power) ignored a lowered level. An
+		// on-channel job keys the user's channel as PTT would: its transmit subtone
+		if (!key_tx(sm, sm->pk_job.hz, sm->pk_job.narrow ? RADIO_BW_12K5 : RADIO_BW_25K,
+			    packet_job_power(&sm->pk_job, sm->view.power),
+			    pk_job_on_channel(sm) ? &sm->view.ch.tx_tone : &none)) {
+			pk_end(sm, PACKET_TX_NO_KEY, now_ms);
 		}
 		break;
-	case APRS_RF_KEYUP:
-		if (now_ms - sm->aprs_ms < APRS_KEYUP_MS) {
+	case PK_KEYUP:
+		if (now_ms - sm->pk_ms < PK_KEYUP_MS) {
 			return;
 		}
-		if (!board.afsk->tx_start(sm->aprs_job.tones, sm->aprs_job.nbits, AFSK_BAUD, AFSK_MARK_HZ, AFSK_SPACE_HZ,
-					  sm->aprs_job.level)) {
-			aprs_rf_end(sm, APRS_RF_NO_AFSK, now_ms);
+		if (!board.afsk->tx_start(sm->pk_job.tones, sm->pk_job.nbits, AFSK_BAUD, AFSK_MARK_HZ, AFSK_SPACE_HZ,
+					  sm->pk_job.level)) {
+			pk_end(sm, PACKET_TX_NO_AFSK, now_ms);
 			return;
 		}
-		sm->aprs_phase = APRS_RF_SEND;
-		sm->aprs_ms = now_ms;
+		sm->pk_phase = PK_SEND;
+		sm->pk_ms = now_ms;
 		break;
-	case APRS_RF_SEND:
+	case PK_SEND:
 		if (!board.afsk->tx_busy()) {
-			aprs_rf_end(sm, APRS_RF_SENT, now_ms);
-		} else if (now_ms - sm->aprs_ms > APRS_SEND_MAX_MS) {
-			aprs_rf_end(sm, APRS_RF_TIMEOUT, now_ms);
+			pk_end(sm, PACKET_TX_SENT, now_ms);
+		} else if (now_ms - sm->pk_ms > PK_SEND_MAX_MS) {
+			pk_end(sm, PACKET_TX_TIMEOUT, now_ms);
 		}
 		break;
 	default:
@@ -6110,16 +6162,18 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
 }
 
 #else
-static inline void aprs_rf_abort(radio_sm_t *sm, uint32_t now_ms) { (void)sm; (void)now_ms; }
+static inline void pk_abort(radio_sm_t *sm, uint32_t now_ms) { (void)sm; (void)now_ms; }
 #endif
 
-#if CONFIG_APRS
-// Every poll, before anything else: the engine, the "after PTT" trigger, a transmission to start
+#if CONFIG_APRS || CONFIG_PACKET
+// Every poll, before anything else: the APRS engine and its "after PTT" trigger, the packet layer, a transmission to
+// start
 static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_APRS
 	bool tx_now = sm->view.state == RS_TX && !sm->tx_no_ptt;
-#if CONFIG_APRS_AFSK
-	tx_now = tx_now && sm->aprs_phase == APRS_RF_OFF;
+#if CONFIG_PACKET
+	tx_now = tx_now && sm->pk_phase == PK_OFF;
 #endif
 	if (sm->aprs_was_tx && !tx_now) {
 		aprs_ptt_end(now_ms);
@@ -6127,20 +6181,27 @@ static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
 	sm->aprs_was_tx = tx_now;
 	aprs_radio_t r;
 	memset(&r, 0, sizeof(r));
-#if CONFIG_APRS_AFSK
-	r.can_rf = aprs_can_start(sm);
-	r.fm_rx = sm->aprs_phase == APRS_RF_OFF && sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot &&
-		  sm->view.state != RS_TX;
-	r.rx_hz = sm->view.ch.rx_hz;
-#endif
 #if CONFIG_DMR
 	r.on_dmr = sm->dmr_running && !sm->hotspot;
 	r.own_dmr_id = sm->own_id;
 #endif
 	aprs_tick(&r, now_ms);
-#if CONFIG_APRS_AFSK
-	if (r.can_rf && aprs_rf_pending()) {
-		aprs_rf_start(sm, now_ms);
+#endif
+#if CONFIG_PACKET
+	packet_radio_t pr;
+	memset(&pr, 0, sizeof(pr));
+	bool can = pk_can_start(sm);
+	pr.fm_rx = pk_on_channel(sm) && sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && sm->view.state != RS_TX;
+	pr.rx_hz = sm->view.ch.rx_hz;
+	pr.ch_fm = sm->view.ch.mode == RADIO_MODE_FM;
+	pr.ch_tx_hz = sm->view.ch.rx_only ? 0u : sm->view.ch.tx_hz;
+	pr.ch_narrow = sm->view.ch.bw == RADIO_BW_12K5;
+#if CONFIG_SCAN
+	pr.scanning = scan_on(&sm->scan) || dual_running(sm);
+#endif
+	packet_poll(&pr, now_ms);
+	if (can && packet_tx_pending(now_ms)) {
+		pk_start(sm, now_ms);
 	}
 #endif
 }
@@ -6929,7 +6990,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		t3_to_fallback(sm, now_ms);	// looking for the TSCC from the fallback channel: PTT talks on the fallback
 	}
 #endif
-	aprs_rf_abort(sm, now_ms);	// back on the channel first: PTT talks there
+	pk_abort(sm, now_ms);	// back on the channel first: PTT talks there
 	activity(sm, now_ms);
 	roam_cancel(sm, now_ms);	// PTT transmits on the site the user saw before a roaming search
 #if CONFIG_FM_TX_TONES
@@ -8639,6 +8700,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 		tune(sm, now_ms);
 	}
 	sm->rssi_published = sm->view.rssi_dbm;
+#if CONFIG_PACKET
+	packet_init(now_ms);	// before its sources
+#endif
 #if CONFIG_APRS
 	aprs_init(now_ms);
 #endif
@@ -9335,7 +9399,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
 	if ((flags & (RQ_ALERT | RQ_KEEP_APRS)) == 0) {
-		aprs_rf_abort(sm, now_ms);	// the user does something: an APRS transmission gives way
+		pk_abort(sm, now_ms);	// the user does something: an APRS transmission gives way
 	}
 	bool busy = sm->view.state == RS_TX || sm->hotspot;	// no retuning while transmitting or a hotspot
 #if CONFIG_AIR_RAW
@@ -9678,8 +9742,8 @@ static bool save_allowed(const radio_sm_t *sm, uint32_t now_ms)
 			sm->view.state != RS_IDLE || sm->view.monitor || sm->ptt || sm->view.ch.no_eco || sm->view.bcast) {
 		return false;
 	}
-#if CONFIG_APRS_AFSK
-	if (sm->aprs_phase != APRS_RF_OFF || aprs_rf_pending() || aprs_rx_listening()) {
+#if CONFIG_PACKET
+	if (sm->pk_phase != PK_OFF || packet_tx_pending(now_ms) || packet_rx_listening()) {
 		return false;	// a sleeping receiver misses packets
 	}
 #endif
@@ -9747,7 +9811,7 @@ static bool save_poll(radio_sm_t *sm, uint32_t now_ms)
 static uint8_t close_polls(void)
 {
 #if CONFIG_APRS_RX
-	if (aprs_rx_listening()) {
+	if (packet_rx_listening()) {
 		return RADIO_SQL_CLOSE_POLLS_APRS;
 	}
 #endif
@@ -9922,15 +9986,15 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_NET_USRP
 	host_audio_watch(sm, now_ms);
 #endif
-#if CONFIG_APRS
+#if CONFIG_APRS || CONFIG_PACKET
 	aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
 #endif
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
 	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
 	if (sm->retune_due && (int32_t)(now_ms - sm->retune_due_ms) >= 0) {
 		bool aprs = false;
-#if CONFIG_APRS_AFSK
-		aprs = sm->aprs_phase != APRS_RF_OFF;
+#if CONFIG_PACKET
+		aprs = sm->pk_phase != PK_OFF;
 #endif
 		if (sm->view.state == RS_TX || sm->hotspot || BENCH_HELD(sm)) {
 			sm->retune_due = false;
@@ -9947,8 +10011,8 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	// An APRS job has the channel receiver on its own frequency in FM: its carrier sense reads that receiver as is
 	bool own_rx = true;
-#if CONFIG_APRS_AFSK
-	own_rx = sm->aprs_phase == APRS_RF_OFF;
+#if CONFIG_PACKET
+	own_rx = pk_on_channel(sm);
 #endif
 	(void)own_rx;
 #if CONFIG_AIR_RAW
@@ -9988,11 +10052,14 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		sm->rssi_published = sm->view.rssi_dbm;
 		changed(sm);
 	}
-#if CONFIG_APRS_AFSK
-	if (sm->aprs_phase != APRS_RF_OFF) {
-		aprs_rf_service(sm, &st, now_ms);	// on the APRS frequency: no squelch, scan or time-out here
-		outputs(sm);
-		return;
+#if CONFIG_PACKET
+	if (sm->pk_phase != PK_OFF) {
+		pk_service(sm, &st, now_ms);	// on the APRS frequency: no squelch, scan or time-out here
+		if (!pk_on_channel(sm)) {
+			outputs(sm);
+			return;
+		}
+		// A packet job waiting for a slot on the user's channel: the channel's receive goes on below
 	}
 #endif
 #if CONFIG_SCAN

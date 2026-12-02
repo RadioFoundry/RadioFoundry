@@ -356,6 +356,7 @@
  "screen.aprs_station": "Dettagli di una stazione ascoltata",
  "screen.aprs_station_evicted": "Stazione ascoltata non più in elenco",
  "screen.aprs_station_text": "Stazione ascoltata con il suo testo di stato",
+ "screen.aprs_packet": "Pagina APRS con la modalità KISS su Pacchetti",
  "screen.gps_sky": "Grafico del cielo GPS",
  "screen.gps_signal": "Barre del segnale GPS",
  "screen.gps_grid": "Localizzatore a griglia",

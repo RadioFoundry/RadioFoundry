@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The APRS engine (docs/spec/aprs.md): who we are, where we are, when to beacon, what to send, and what was heard.
-// It runs in the radio task (aprs_tick from radio_sm_poll); the radio core does the RF part of a transmission
-// (aprs_rf_*: CSMA on the APRS frequency, keying, back to the user's channel). The UI, the debug link and the host
+// It runs in the radio task (aprs_tick from radio_sm_poll). On FM it is a source of the packet layer (core/packet):
+// its frames go into the layer's queue, the radio core keys the layer's job (CSMA on the APRS frequency, back to the
+// user's channel), and frames received come to it from the layer's receive path. The UI, the debug link and the host
 // link reach it through the calls marked "any task", which take the lock set with aprs_set_lock.
 //
 // CONFIG_APRS is the engine: the settings, the beacon triggers, the view. It sends through two backends, each built
@@ -18,7 +19,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "config.h"
-#include "aprs/ax25.h"
+#include "packet/ax25.h"
 #include "position/position.h"
 
 // Destination: our registered tocall APRDF?, the sixth character the board's (board.toml aprs_tocall, passed in by the
@@ -76,6 +77,7 @@ typedef struct {
 	bool igate_tx;		// APRS-IS -> RF
 	uint8_t digi;		// aprs_digi_mode_t
 	bool mute;		// the speaker stays off on the APRS frequency in FM; decoding goes on, Monitor plays it
+	bool packet;		// KISS mode Packet (with kiss, CONFIG_PACKET_TNC; aprs.md 9.2): any frame on the selected channel
 } aprs_cfg_t;	// where our position comes from and its ambiguity: the position service's settings (position.h)
 
 void aprs_cfg_default(aprs_cfg_t *c);
@@ -92,12 +94,10 @@ bool aprs_callsign_ok(const char *call);
 // Why nothing can be sent now (aprs_view_t.block)
 typedef enum {
 	APRS_OK, APRS_NO_CALL, APRS_NO_FREQ, APRS_NOT_AMATEUR, APRS_NO_POSITION, APRS_NO_AFSK, APRS_BUSY,
+	// Packet mode (aprs.md 9.2): the selected channel isn't FM, a scan or dual watch runs (the host's frames,
+	// aprs_view_t.pk_block), and APRS's own packets held while packet mode is on (block)
+	APRS_NOT_FM, APRS_SCANNING, APRS_PACKET,
 } aprs_block_t;
-
-// How an RF transmission ended (aprs_rf_done). The failures name the step that stopped it
-typedef enum {
-	APRS_RF_SENT, APRS_RF_BUSY, APRS_RF_ABORTED, APRS_RF_NO_KEY, APRS_RF_NO_AFSK, APRS_RF_TIMEOUT,
-} aprs_rf_result_t;
 
 typedef struct {
 	char call[AX25_CALL_LEN + 4];	// "Q0TST-7", "" = none
@@ -112,17 +112,22 @@ typedef struct {
 	uint16_t next_s;	// to the next time based beacon, 0xFFFF none
 	uint8_t last_why;	// aprs_why_t of the last beacon
 	uint32_t last_ms;	// when (0 = none yet)
+	// From the packet layer (packet_view_t), APRS's and the TNC's together
 	uint32_t rf_sent, rf_failed, rf_busy;	// RF transmissions done, failed, given up on a busy channel
-	uint8_t rf_fail;	// aprs_rf_result_t of the last failed one (APRS_RF_SENT: none yet)
+	uint8_t rf_fail;	// packet_tx_result_t of the last failed one (PACKET_TX_SENT: none yet)
 	uint32_t dmr_sent, dmr_failed;
 	uint32_t rx_frames, rx_bad;	// frames decoded, rejected (RX builds)
 	uint32_t host_in, host_out, host_dropped;	// KISS frames from / to the host, host frames refused
 	uint32_t igated, is_to_rf, digi_sent;
 	uint8_t stations, messages, unread;
-	bool rf_active;		// the radio is on the APRS frequency for us now
+	bool rf_active;		// a transmission is under way (on the APRS frequency, or the channel in packet mode)
 	bool msg_pending;	// our message waiting for its ack / its next try
 	uint8_t msg_tries;
 	bool msg_acked;
+	bool packet;		// packet mode is on (packet.md 5): KISS on with the Packet mode, CONFIG_PACKET_TNC
+	uint8_t pk_block;	// aprs_block_t for the host's frames in packet mode (the selected channel)
+	uint32_t pk_hz;		// packet mode: the selected channel's frequency, where packets go (not the APRS frequency)
+	uint32_t duty_holds;	// packet transmissions held back by the duty cycle
 	char last_info[48];	// the information field of our last beacon (truncated)
 	uint32_t serial;	// bumped on every change worth a redraw
 #if CONFIG_APRS_RX
@@ -157,9 +162,6 @@ typedef struct {
 // --- The radio task ---
 
 typedef struct {
-	bool can_rf;		// an FM APRS transmission could start now (nothing else on the air, no PTT, no scan ...)
-	bool fm_rx;		// receiving FM (the receive path's audio is worth demodulating)
-	uint32_t rx_hz;		// on this frequency: APRS receive runs only on the APRS frequency
 	bool on_dmr;		// the channel is DMR with the call stack running (digital positions can go out)
 	uint32_t own_dmr_id;
 } aprs_radio_t;
@@ -174,35 +176,7 @@ void aprs_ptt_end(uint32_t now_ms);
 void aprs_reload(void);
 
 
-// RF job for the radio core
-typedef struct {
-	uint32_t hz;
-	bool narrow;
-	uint8_t level;
-	const uint8_t *tones;
-	uint16_t nbits;
-} aprs_rf_job_t;
-// The radio core starts it: fills job (tones stay valid until aprs_rf_done). False: nothing after all
-bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms);
-// It went out, or not: a busy channel, or a failure (aprs_rf_result_t)
-void aprs_rf_done(aprs_rf_result_t r, uint32_t now_ms);
-// Seconds a pending job may wait for a clear channel before it is dropped
-#define APRS_CSMA_GIVE_UP_MS	10000u
-
-
 #if CONFIG_APRS_RX
-// The receive path's diagnostics (debug link): the largest sample since it started (0: only silence, the squelch never
-// opened or no audio arrives), tone decisions, the HDLC decoder's good frames, FCS errors and aborts, and the starts
-// the board's receive path refused
-typedef struct {
-	uint16_t peak;
-	uint32_t bits, frames, fcs_errors, aborts, start_fails;
-} aprs_rx_stats_t;
-void aprs_rx_stats(aprs_rx_stats_t *out);
-// Received audio (the radio task reads it from the board's receive path or the PCM stream while receiving FM)
-void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms);
-// A decoded AX.25 frame (without the FCS): from the demodulator, or the tests
-void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
 // A DMR caller's position (ETSI GPS Info) for the station list: named by its alias's callsign, else its DMR ID.
 // Any task. Not gated or sent anywhere: the list only
 void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, uint32_t now_ms);
@@ -245,17 +219,6 @@ bool aprs_to_codeplug(void);
 // The level an RF transmission keys at: APRS's own setting (aprs_cfg_t.power: n = the board's level n - 1, capped at
 // its highest) or, with none (0), the radio's current level
 uint8_t aprs_tx_power(uint8_t current);
-// A transmission is waiting (the radio core then checks it can start)
-bool aprs_rf_pending(void);
-// The radio can receive APRS: a build with CONFIG_APRS_RX on a board with an AFSK receive path (board.afsk->rx_*) or
-// FM receive audio on its PCM stream (AUDIO_TAP_FM_RX)
-bool aprs_can_receive(void);
-// The receive path is running (the receiver must stay awake: no battery saving)
-bool aprs_rx_listening(void);
-// The frequency the receive path decodes on, 0 when receiving is off or the radio can't (radio task)
-uint32_t aprs_rx_freq(void);
-// Stop the receive path at once (radio task): before tuning away from the APRS frequency (aprs_ax25.c)
-void aprs_rx_release(void);
 // The APRS frequency while its audio is muted (aprs_cfg_t mute), else 0 (radio task)
 uint32_t aprs_mute_hz(void);
 // A status packet (">text")
@@ -265,12 +228,11 @@ bool aprs_send_message(const char *to, const char *text);
 bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags);
 // RAM-only override for bench tests (debug link): the callsign ("" = back to the settings / codeplug)
 void aprs_set_test_call(const char *call);
-// A KISS data frame (AX.25 without FCS) from the host for RF: checked (our callsign as the source, rate limit)
+// A KISS data frame (AX.25 without FCS) from the host in APRS mode: checked (a UI frame, our callsign as the source,
+// the rate limit, APRS's own checks) and sent on the APRS frequency. Packet mode's go to packet_tnc_frame
 bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
 // An APRS-IS line from the host helper (KISS SetHardware 'G')
 void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms);
-// KISS-encoded bytes for the host: copies up to max, returns the count (0 = nothing waiting)
-size_t aprs_host_output(uint8_t *out, size_t max);
 #else
 static inline bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
 {
@@ -280,15 +242,9 @@ static inline bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_
 	return false;
 }
 static inline void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms) { (void)line; (void)n; (void)now_ms; }
-static inline size_t aprs_host_output(uint8_t *out, size_t max) { (void)out; (void)max; return 0; }
 static inline const char *aprs_path_text(uint8_t path) { (void)path; return ""; }
 static inline bool aprs_to_codeplug(void) { return false; }
 static inline uint8_t aprs_tx_power(uint8_t current) { return current; }
-static inline bool aprs_rf_pending(void) { return false; }
-static inline bool aprs_can_receive(void) { return false; }
-static inline bool aprs_rx_listening(void) { return false; }
-static inline uint32_t aprs_rx_freq(void) { return 0u; }
-static inline void aprs_rx_release(void) {}
 static inline uint32_t aprs_mute_hz(void) { return 0u; }
 static inline bool aprs_send_status(const char *text) { (void)text; return false; }
 static inline bool aprs_send_message(const char *to, const char *text) { (void)to; (void)text; return false; }

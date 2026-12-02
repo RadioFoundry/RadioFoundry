@@ -27,7 +27,7 @@
 #include "net/http_assets.h"
 #include "http_assets_gen.h"	// generated here by the Makefile (gzip, as the firmware's default)
 
-// ---- fake APRS engine (aprs.h / aprs_host.h) ----
+// ---- fake APRS engine and packet layer output (aprs.h / aprs_host.h / packet.h) ----
 static bool kiss_on = true;
 static uint8_t got[1024];
 static size_t got_n;
@@ -43,7 +43,7 @@ void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t t)
 	got_frames++;
 }
 
-size_t aprs_host_output(uint8_t *out, size_t max)
+size_t packet_host_output(uint8_t *out, size_t max)
 {
 	size_t n = ring_n < max ? ring_n : max;
 	memcpy(out, ring, n);

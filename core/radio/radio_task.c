@@ -25,6 +25,7 @@
 #endif
 #if CONFIG_APRS
 #include "aprs/aprs.h"
+#include "packet/packet.h"
 #endif
 #if CONFIG_POSITION
 #include "position/position.h"
@@ -347,7 +348,8 @@ static void data_unlock(void) { (void)xTaskResumeAll(); }
 #endif
 
 #if CONFIG_POSITION
-// The position service's and the APRS engine's any-task calls (position.h, aprs.h): short copies, the same way
+// The position service's, the APRS engine's and the packet layer's any-task calls (position.h, aprs.h, packet.h):
+// short copies, the same way
 static void copy_lock(void) { vTaskSuspendAll(); }
 static void copy_unlock(void) { (void)xTaskResumeAll(); }
 #endif
@@ -364,6 +366,9 @@ static void satellite_set_locked(bool locked)
 
 void radio_core_start(void)
 {
+#if CONFIG_PACKET
+	packet_set_lock(copy_lock, copy_unlock);
+#endif
 #if CONFIG_APRS
 	aprs_set_lock(copy_lock, copy_unlock);
 #endif

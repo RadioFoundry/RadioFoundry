@@ -18,7 +18,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include "aprs/ax25.h"
+#include "packet/ax25.h"
 
 #define APRS_DEDUP_SLOTS	16
 #define APRS_DEDUP_MS		30000u

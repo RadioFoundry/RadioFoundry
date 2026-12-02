@@ -747,6 +747,12 @@
     "APRS_RX"
    ]
   },
+  "aprs_packet": {
+   "group": "tools",
+   "needs": [
+    "PACKET_TNC"
+   ]
+  },
     "satellite": {
      "group": "tools",
      "needs": [
