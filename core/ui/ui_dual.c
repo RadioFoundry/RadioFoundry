@@ -713,7 +713,15 @@ bool ui_dual_home_key(const input_event_t *ev)
 			int dir = ev->action == ACT_NAV_UP ? 1 : -1;
 			// With the knob selecting slots, Down moves forward through the zone list.
 			ui_dual_zone_step(board_channel_switch() ? -dir : dir);
-		} else {
+		}
+#if CONFIG_DMR
+		// Talk target, as on the single Home: the selected DMR channel's talk targets (#1116); the knob still steps
+		// the channel
+		else if (ui_st.updown == 2 && !ui_view()->vfo && ui_view()->ch.mode == RADIO_MODE_DMR &&
+			 ui_talk_step(ev->action == ACT_NAV_UP ? 1 : -1))
+			;
+#endif
+		else {
 			step_selected(ev->action == ACT_NAV_UP ? 1 : -1);
 		}
 		return true;
