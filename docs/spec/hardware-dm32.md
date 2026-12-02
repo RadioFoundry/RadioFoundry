@@ -285,6 +285,13 @@ channel), DATA_A 0x08, DATA_B 0x0C, DATA_C 0x10. Output pins DAC_VOUT_MCUA/B/C o
 At init RadioFoundry writes PD_CTRL = 0x01 (A off, B and C on), PD_MODE_EN = 0x01, clears IO_DIPLEX2 bit 28 (channel B
 pin to DAC). FM receive sets PD_CTRL bit 1 (B off); DMR and FM transmit must clear it again.
 
+The HR_C7000's own baseband DACs are a separate pair, set by its DAC_CONTROL (`hrc7000_t.dac_control`,
+[modem-hrc7000.md](modem-hrc7000.md) 4, step 14). RadioFoundry writes 0x80000000, both on at full power, as the radio's
+own firmware does at start-up; it never writes the register again, at PTT or on a channel change. The driver's default
+0x8000001B powers the modem's DAC B down, sets its low-power bit and the undocumented b3 / b0. Which signal that DAC
+drives on this board is not known; the radio's own firmware runs every mode with it on. Part of the DMR burst-start
+changes (8.5).
+
 ### 3.9 GPIO banks and the pin index scheme
 
 Pin index 0–95: 0–31 GPIO A (PTA0–31), 32–63 GPIO B (bit = index − 32), 64–95 GPIO C (bit = index − 64). All tables
