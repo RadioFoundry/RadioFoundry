@@ -457,6 +457,23 @@ static void test_usrp_tx(void)
 }
 
 #if CONFIG_APRS_RX
+// Up to n of the APRS ring's samples into out, as the radio task takes them (peek, then consume)
+static uint32_t aprs_take(int16_t *out, uint32_t n)
+{
+	uint32_t got = 0;
+	const int16_t *pcm;
+	uint32_t k;
+	while (got < n && (k = audio_mux_aprs_peek(&pcm)) != 0) {
+		if (k > n - got) {
+			k = n - got;
+		}
+		memcpy(out + got, pcm, k * sizeof *pcm);
+		audio_mux_aprs_consume(k);
+		got += k;
+	}
+	return got;
+}
+
 // APRS's own receive ring: the stream's input while it asks, independent of a host session, the stream kept running
 // for it alone; a late reader loses whole blocks
 static void test_mux_aprs(void)
@@ -470,13 +487,13 @@ static void test_mux_aprs(void)
 	}
 	block();
 	int16_t got[AUDIO_MUX_APRS_CAP];
-	CHECK(audio_mux_aprs_read(got, 50) == 50 && got[0] == 300 && got[49] == 349);
-	CHECK(audio_mux_aprs_read(got, AUDIO_MUX_APRS_CAP) == AUDIO_BLOCK_SAMPLES - 50 && got[0] == 350);
+	CHECK(aprs_take(got, 50) == 50 && got[0] == 300 && got[49] == 349);
+	CHECK(aprs_take(got, AUDIO_MUX_APRS_CAP) == AUDIO_BLOCK_SAMPLES - 50 && got[0] == 350);
 	CHECK(audio_mux_host_avail() == 0);	// the host's ring isn't filled for APRS
 	// A host session too: both get the block
 	audio_mux_host_rx(AUDIO_MUX_RX_INPUT);
 	block();
-	CHECK(audio_mux_host_avail() == AUDIO_BLOCK_SAMPLES && audio_mux_aprs_read(got, 1) == 1);
+	CHECK(audio_mux_host_avail() == AUDIO_BLOCK_SAMPLES && aprs_take(got, 1) == 1);
 	audio_mux_host_rx(AUDIO_MUX_RX_OFF);
 	audio_mux_service(now);
 	CHECK(hw.streaming);			// APRS still wants it
@@ -485,18 +502,32 @@ static void test_mux_aprs(void)
 	radio_audio->stop();
 	CHECK(hw.streaming);
 	// Full: whole blocks dropped (1024 samples hold 6 blocks)
-	audio_mux_aprs_read(got, AUDIO_MUX_APRS_CAP);
+	aprs_take(got, AUDIO_MUX_APRS_CAP);
 	for (int i = 0; i < 10; i++) {
 		block();
 	}
-	CHECK(audio_mux_aprs_read(got, AUDIO_MUX_APRS_CAP) == 6u * AUDIO_BLOCK_SAMPLES);
+	CHECK(aprs_take(got, AUDIO_MUX_APRS_CAP) == 6u * AUDIO_BLOCK_SAMPLES);
+	// Read in place across the ring's wrap: every sample once, in order (1024 is no multiple of a block)
+	int16_t next = 0;
+	bool ordered = true;
+	for (int b = 0; b < 40; b++) {
+		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			mic[i] = (int16_t)(b * AUDIO_BLOCK_SAMPLES + i);
+		}
+		block();
+		uint32_t k = aprs_take(got, AUDIO_MUX_APRS_CAP);
+		for (uint32_t i = 0; i < k; i++) {
+			ordered = ordered && got[i] == next++;
+		}
+	}
+	CHECK(ordered && next == 40 * AUDIO_BLOCK_SAMPLES);
 	// Off: the stream stops, and on again nothing stale is read
 	block();
 	audio_mux_aprs_rx(false);
 	audio_mux_service(now);
 	CHECK(!hw.streaming);
 	audio_mux_aprs_rx(true);
-	CHECK(audio_mux_aprs_read(got, AUDIO_MUX_APRS_CAP) == 0);
+	CHECK(aprs_take(got, AUDIO_MUX_APRS_CAP) == 0);
 	audio_mux_aprs_rx(false);
 }
 #endif

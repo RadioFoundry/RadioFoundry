@@ -234,19 +234,23 @@ void audio_mux_aprs_rx(bool on)
 	aprs_on = on;
 }
 
-uint32_t audio_mux_aprs_read(int16_t *pcm, uint32_t n)
+uint32_t audio_mux_aprs_peek(const int16_t **pcm)
 {
 	uint32_t avail = aprs_wr - aprs_rd;
 	__atomic_signal_fence(__ATOMIC_ACQUIRE);
-	if (n > avail) {
-		n = avail;
+	uint32_t at = aprs_rd & (AUDIO_MUX_APRS_CAP - 1u);
+	if (avail > AUDIO_MUX_APRS_CAP - at) {
+		avail = AUDIO_MUX_APRS_CAP - at;	// the rest after the wrap: the next peek
 	}
-	uint32_t r = aprs_rd;
-	for (uint32_t i = 0; i < n; i++) {
-		pcm[i] = aprs_ring[(r + i) & (AUDIO_MUX_APRS_CAP - 1u)];
-	}
-	aprs_rd = r + n;
-	return n;
+	*pcm = &aprs_ring[at];
+	return avail;
+}
+
+void audio_mux_aprs_consume(uint32_t n)
+{
+	// after the reads: the writer may refill these samples once aprs_rd moves past them
+	__atomic_signal_fence(__ATOMIC_RELEASE);
+	aprs_rd += n;
 }
 #endif
 
