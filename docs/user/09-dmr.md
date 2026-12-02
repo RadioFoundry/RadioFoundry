@@ -298,16 +298,19 @@ Most countries don't allow encrypted or scrambled messages on amateur frequencie
 [Encryption on amateur frequencies](04-programming.md#encryption-on-amateur-frequencies) before using basic privacy or AES
 there.
 
-For **AES-256 voice**, open **Systems** in the Codeplug Editor, add a **DMR AES-256** system, and name it.
-Add each traffic key with its on-air PI key ID (0–255). **Generate** fills the key with 64 random hexadecimal
-digits from your browser; use it rather than typing a key, since typed keys tend to be weak. **Show AES keys**
-shows the digits. On the channel, choose **DMR AES-256**, select the system and PI key ID, then write the codeplug
-to the radio. Both radios must have the same key bytes and ID. The system and channel must both allow transmit.
+DMR encryption lives in the Codeplug Editor's **Systems** tab: add a **DMR encryption (AES, ARC4)** system and name it.
+Each of its traffic keys has an **Algorithm** (AES-256 or ARC4) and an on-air PI key ID (0–255). On the channel, choose
+**DMR encryption (AES, ARC4)**, select the system and the key ID, then write the codeplug to the radio. Both radios must
+have the same key bytes and ID. The system and channel must both allow transmit.
 
-For **ARC4** (the "enhanced privacy" of other makes, and the stock firmware's ARC4), add the key in the same table
-with **Algorithm** set to **ARC4**: 10 hexadecimal digits, the key ID being the other radio's key ID (on some radios
-the "Encryption ID"). A channel that names it talks ARC4. Use it only to talk to radios that have nothing better: a
-40-bit key can be found by trying them all, so ARC4 keeps out casual listeners, not a determined one.
+For **AES-256 voice**, add a key with **Algorithm** set to **AES-256**. **Generate** fills it with 64 random hexadecimal
+digits from your browser; use it rather than typing a key, since typed keys tend to be weak. **Show keys** shows the
+digits.
+
+For **ARC4**, add a key with **Algorithm** set to **ARC4 (Enhanced Privacy)**: 10 hexadecimal digits, the key ID being
+the other radio's key ID (on some radios the "Encryption ID"). Other makes call it "Enhanced Privacy" (EP) or RC4. A
+channel that names it talks ARC4. Use it only to talk to radios that have nothing
+better: a 40-bit key can be found by trying them all, so ARC4 keeps out casual listeners, not a determined one.
 
 On the handset, open the DMR channel editor and press **OK** on **AES key** to cycle through the provisioned
 system number/key ID pairs. **None** removes channel AES. Save the channel to keep the choice across restarts.
