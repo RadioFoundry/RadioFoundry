@@ -307,7 +307,7 @@ static void test_usrp_rx(void)
 	int16_t pcm[USRP_FRAME_SAMPLES];
 	size_t ns;
 	CHECK(usrp_parse(sent[1].data, (size_t)sent[1].len, &h, pcm, &ns) == USRP_PARSE_OK);
-#if CONFIG_USRP_ADPCM
+#if USRP_ADPCM
 	// ADPCM by default; the coder starts from rest, so the frame's end, not its start, holds the level
 	CHECK(h.keyup && h.type == USRP_TYPE_VOICE_ADPCM && sent[1].len == USRP_ADPCM_LEN && ns == USRP_FRAME_SAMPLES);
 	CHECK(abs(pcm[USRP_FRAME_SAMPLES - 1] - 321) <= 16);
@@ -343,7 +343,7 @@ static void test_usrp_rx(void)
 	tick();
 	tick();
 	usrp_parse(sent[nsent - 1].data, (size_t)sent[nsent - 1].len, &h, pcm, &ns);
-#if CONFIG_USRP_ADPCM
+#if USRP_ADPCM
 	CHECK(h.keyup && abs(pcm[USRP_FRAME_SAMPLES - 1]) <= 8);	// the coder settles from the voice before it
 #else
 	CHECK(h.keyup && pcm[0] == 0);

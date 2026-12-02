@@ -70,7 +70,7 @@ typedef struct {
 uint8_t usrp_ulaw_encode(int16_t pcm);
 int16_t usrp_ulaw_decode(uint8_t code);
 
-// IMA / DVI ADPCM (CONFIG_USRP_ADPCM): the coder state, which encoder and decoder keep in step
+// IMA / DVI ADPCM (USRP_ADPCM, config.h): the coder state, which encoder and decoder keep in step
 typedef struct {
 	int16_t predictor;
 	uint8_t index;		// 0..88
@@ -80,7 +80,7 @@ typedef struct {
 void usrp_adpcm_encode(usrp_adpcm_t *st, const int16_t *pcm, size_t n, uint8_t *out);
 void usrp_adpcm_decode(usrp_adpcm_t *st, const uint8_t *in, size_t n, int16_t *pcm);
 
-// One datagram into out. VOICE, VOICE_ULAW and (with CONFIG_USRP_ADPCM) VOICE_ADPCM take USRP_FRAME_SAMPLES samples
+// One datagram into out. VOICE, VOICE_ULAW and (with USRP_ADPCM) VOICE_ADPCM take USRP_FRAME_SAMPLES samples
 // of pcm (NULL = silence); other types carry no payload. Returns the length, 0 if cap is too small
 size_t usrp_pack(uint8_t *out, size_t cap, const usrp_header_t *h, const int16_t *pcm);
 // The same with the ADPCM coder state carried from the frame before (NULL = start from rest, as usrp_pack does)
@@ -93,7 +93,7 @@ typedef enum {
 	USRP_PARSE_LENGTH,	// a voice type with the wrong payload length
 } usrp_parse_t;
 
-// A datagram from a peer. pcm (USRP_FRAME_SAMPLES) gets the samples of VOICE, VOICE_ULAW and (with CONFIG_USRP_ADPCM)
+// A datagram from a peer. pcm (USRP_FRAME_SAMPLES) gets the samples of VOICE, VOICE_ULAW and (with USRP_ADPCM)
 // VOICE_ADPCM; may be NULL
 usrp_parse_t usrp_parse(const uint8_t *buf, size_t len, usrp_header_t *h, int16_t *pcm, size_t *samples);
 
@@ -141,7 +141,7 @@ typedef struct {
 	uint32_t last_rx_ms;	// last valid frame
 	uint32_t key_ms;	// when the current transmission started
 	uint32_t tx_seq;	// our own sequence number toward the peer
-#if CONFIG_USRP_ADPCM
+#if USRP_ADPCM
 	usrp_adpcm_t tx_adpcm;	// our ADPCM coder, from rest at the start of each transmission
 #endif
 	usrp_link_stats_t stats;

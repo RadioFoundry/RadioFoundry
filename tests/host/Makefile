@@ -1779,7 +1779,7 @@ UAUDIO  := usrpTest.c $(CORE)/usbaudio/usrp.c $(CORE)/usbaudio/pcm_slip.c
 TESTS   += usrpTest
 
 usrpTest: $(UAUDIO) $(wildcard $(CORE)/usbaudio/*.h)
-	$(CC) $(CFLAGS) -Wshadow -o $@ $(UAUDIO) -lm
+	$(CC) $(CFLAGS) -Wshadow -DUSRP_ADPCM=1 -o $@ $(UAUDIO) -lm
 
 # The shared PCM stream and USRP on the network address (core/usbaudio/audio_mux.c, usrp_net.c) against fake
 # gateway, radio core and board
@@ -1788,14 +1788,14 @@ UNET    := usrpNetTest.c $(CORE)/usbaudio/usrp_net.c $(CORE)/hostlink/hostlink_v
 TESTS   += usrpNetTest usrpPcmTest usrpNetPcmTest
 
 usrpNetTest: $(UNET) $(wildcard $(CORE)/usbaudio/*.h)
-	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -o $@ $(UNET) -lm
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -DUSRP_ADPCM=1 -o $@ $(UNET) -lm
 
-# The same two built without ADPCM (CONFIG_USRP_ADPCM=0): USRP sends 16-bit PCM as it did before ADPCM
+# The same two as a radio with USB networking builds them (USRP_ADPCM 0, config.h): USRP in 16-bit PCM
 usrpPcmTest: $(UAUDIO) $(wildcard $(CORE)/usbaudio/*.h)
-	$(CC) $(CFLAGS) -Wshadow -DCONFIG_USRP_ADPCM=0 -o $@ $(UAUDIO) -lm
+	$(CC) $(CFLAGS) -Wshadow -DUSRP_ADPCM=0 -o $@ $(UAUDIO) -lm
 
 usrpNetPcmTest: $(UNET) $(wildcard $(CORE)/usbaudio/*.h)
-	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -DCONFIG_USRP_ADPCM=0 -o $@ $(UNET) -lm
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -DUSRP_ADPCM=0 -o $@ $(UNET) -lm
 
 run: run-usbaudio
 run-usbaudio: usrpTest usrpNetTest usrpPcmTest usrpNetPcmTest

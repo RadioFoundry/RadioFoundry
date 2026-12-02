@@ -50,7 +50,7 @@ int16_t usrp_ulaw_decode(uint8_t code)
 
 // --- IMA / DVI ADPCM ---
 
-#if CONFIG_USRP_ADPCM
+#if USRP_ADPCM
 static const int16_t ima_step[89] = {
 	7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107,
 	118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963,
@@ -103,6 +103,9 @@ static uint8_t adpcm_code(usrp_adpcm_t *st, int16_t s)
 
 void usrp_adpcm_encode(usrp_adpcm_t *st, const int16_t *pcm, size_t n, uint8_t *out)
 {
+	if (st->index > 88) {
+		st->index = 88;	// a caller's state: keep the table read in bounds, as the decoder clamps it
+	}
 	for (size_t i = 0; i + 1 < n; i += 2) {
 		uint8_t lo = adpcm_code(st, pcm != NULL ? pcm[i] : 0);
 		out[i / 2] = (uint8_t)(lo | (adpcm_code(st, pcm != NULL ? pcm[i + 1] : 0) << 4));
@@ -169,7 +172,7 @@ size_t usrp_pack_adpcm(uint8_t *out, size_t cap, const usrp_header_t *h, const i
 		len = USRP_VOICE_LEN;
 	} else if (h->type == USRP_TYPE_VOICE_ULAW) {
 		len = USRP_ULAW_LEN;
-#if CONFIG_USRP_ADPCM
+#if USRP_ADPCM
 	} else if (h->type == USRP_TYPE_VOICE_ADPCM) {
 		len = USRP_ADPCM_LEN;
 #endif
@@ -186,7 +189,7 @@ size_t usrp_pack_adpcm(uint8_t *out, size_t cap, const usrp_header_t *h, const i
 	put32be(out + 24, h->mpxid);
 	put32be(out + 28, 0);
 	uint8_t *p = out + USRP_HEADER_LEN;
-#if CONFIG_USRP_ADPCM
+#if USRP_ADPCM
 	if (h->type == USRP_TYPE_VOICE_ADPCM) {
 		usrp_adpcm_t rest = { 0, 0 };
 		if (st == NULL) {
@@ -252,7 +255,7 @@ usrp_parse_t usrp_parse(const uint8_t *buf, size_t len, usrp_header_t *h, int16_
 			pcm[i] = usrp_ulaw_decode(p[i]);
 		}
 		*samples = USRP_FRAME_SAMPLES;
-#if CONFIG_USRP_ADPCM
+#if USRP_ADPCM
 	} else if (h->type == USRP_TYPE_VOICE_ADPCM) {
 		if (len == USRP_HEADER_LEN) {
 			return USRP_PARSE_OK;
@@ -372,7 +375,7 @@ size_t usrp_link_tx(usrp_link_t *l, uint8_t *out, size_t cap, const int16_t *pcm
 		.keyup = cos,
 		.type = (uint32_t)type,
 	};
-#if CONFIG_USRP_ADPCM
+#if USRP_ADPCM
 	if (pcm == NULL) {
 		memset(&l->tx_adpcm, 0, sizeof l->tx_adpcm);	// silence from rest decodes as exact zeros
 	}

@@ -19,11 +19,6 @@ BOARD_UNSUPPORTED += FONT_BIG	# the 9x18 font is drawn only on panels 220 px and
 BOARD_UNSUPPORTED += UI_COLOR	# the 128x64 panel is monochrome: no colors to set
 BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR: 4 KB erase (docs/spec/hardware-dm1801pro.md 6.1)
 CONFIG_GPS ?= n
-# USRP voice over UDP as 16-bit PCM is 352 B every 20 ms (about 19.4 KB/s with PPP, IP and UDP headers), more than
-# the 115200 baud host link carries (about 11.5 KB/s each way); ADPCM is about 7.6 KB/s. USRP only with ADPCM here
-ifeq ($(CONFIG_USRP_ADPCM),n)
-CONFIG_NET_USRP ?= n
-endif
 BOARD_UNSUPPORTED += GPS	# no GPS receiver, and no room inside for one (owner, 2026-10-22)
 BOARD_UNSUPPORTED += GPS_SKY	# needs the GPS receiver (above)
 # What the hardware can do but this radio's driver or glue doesn't yet, the same way: off by default, and off in ci's

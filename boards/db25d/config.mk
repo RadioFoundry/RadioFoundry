@@ -12,11 +12,6 @@ CONFIG_NAND_STORAGE ?= y
 # it the hotspot (the MMDVM host port on UART1) is on: simplex whole calls through the same per-burst TX path as a call
 # (hardware-db25d.md 9). CONFIG_VFO_DMR follows the default (the core's DMR VFO, checked on this radio)
 CONFIG_DMR ?= y
-# USRP voice over UDP as 16-bit PCM is 352 B every 20 ms (about 19.4 KB/s with PPP, IP and UDP headers), more than
-# the 115200 baud host link carries (about 11.5 KB/s each way); ADPCM is about 7.6 KB/s. USRP only with ADPCM here
-ifeq ($(CONFIG_USRP_ADPCM),n)
-CONFIG_NET_USRP ?= n
-endif
 # The split-duplex roles need a continuous base-station outbound that the per-burst TX path doesn't have: the core
 # would refuse the role, so the 1.8 KB of RAM stays free
 CONFIG_HOTSPOT_SPLIT ?= n

@@ -89,9 +89,6 @@
 #ifndef CONFIG_NET_USRP
 #define CONFIG_NET_USRP			CONFIG_DMR_IP_GATEWAY
 #endif
-#ifndef CONFIG_USRP_ADPCM
-#define CONFIG_USRP_ADPCM		CONFIG_NET_USRP
-#endif
 #ifndef CONFIG_MDNS
 #define CONFIG_MDNS			CONFIG_DMR_IP_GATEWAY
 #endif
@@ -130,6 +127,11 @@
 #endif
 #ifndef CONFIG_USB_NETWORK
 #define CONFIG_USB_NETWORK		1
+#endif
+// USRP voice as IMA ADPCM where the radio's IP link is its UART (PPP at 115200 baud, about 11.5 KB/s each way: PCM
+// needs about 19.4), 16-bit PCM over USB networking (docs/spec/usrp-adpcm.md 5). Not a switch: the host link decides
+#ifndef USRP_ADPCM
+#define USRP_ADPCM			(CONFIG_NET_USRP && !CONFIG_USB_NETWORK)
 #endif
 #ifndef CONFIG_NET_PPP
 #define CONFIG_NET_PPP			0

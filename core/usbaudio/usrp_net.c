@@ -23,8 +23,8 @@ typedef struct {
 	uint32_t ptt_downs;	// transmissions started for the peer
 } usrp_net_stats_t;
 
-// ADPCM by default: a quarter of PCM's payload, so a 115200 baud host link carries it (docs/spec/usrp-adpcm.md)
-#if CONFIG_USRP_ADPCM
+// ADPCM where the IP link is the UART: a quarter of PCM's payload, so 115200 baud carries it (docs/spec/usrp-adpcm.md)
+#if USRP_ADPCM
 #define TX_TYPE		USRP_TYPE_VOICE_ADPCM
 #else
 #define TX_TYPE		USRP_TYPE_VOICE

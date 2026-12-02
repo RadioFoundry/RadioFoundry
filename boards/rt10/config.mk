@@ -14,11 +14,6 @@ BOARD_DEFAULT_OFF += NET_PPP	# Off by default on this radio due to a hardware fl
 # resolved. It builds, for the check
 CONFIG_HOTSPOT ?= n
 BOARD_DEFAULT_OFF += HOTSPOT	# Off by default on this radio due to a hardware flaw: if the computer and the radio send at the same time, the cable's PTT and serial line may lock up until the radio is switched off and on.
-# USRP voice over UDP as 16-bit PCM is 352 B every 20 ms (about 19.4 KB/s with PPP, IP and UDP headers), more than
-# the 115200 baud host link carries (about 11.5 KB/s each way); ADPCM is about 7.6 KB/s. USRP only with ADPCM here
-ifeq ($(CONFIG_USRP_ADPCM),n)
-CONFIG_NET_USRP ?= n
-endif
 CONFIG_VOX ?= n
 CONFIG_FONT_XL ?= n
 CONFIG_UI_COLOR ?= n

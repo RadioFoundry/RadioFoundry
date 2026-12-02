@@ -59,7 +59,7 @@ static void test_ulaw(void)
 
 // --- IMA / DVI ADPCM ---
 
-#if CONFIG_USRP_ADPCM
+#if USRP_ADPCM
 static void hex_bytes(const char *hex, uint8_t *out, size_t n)
 {
 	for (size_t i = 0; i < n; i++) {
@@ -109,6 +109,9 @@ static void test_adpcm(void)
 	// Out-of-range input from the wire stays in the table, and full-scale swings clamp without wrapping
 	usrp_adpcm_t bad = { 0, 200 };
 	usrp_adpcm_decode(&bad, ref1, USRP_FRAME_SAMPLES, back);
+	CHECK(bad.index <= 88);
+	bad = (usrp_adpcm_t){ 0, 200 };
+	usrp_adpcm_encode(&bad, pcm, USRP_FRAME_SAMPLES, code);
 	CHECK(bad.index <= 88);
 	int16_t square[USRP_FRAME_SAMPLES];
 	for (int i = 0; i < USRP_FRAME_SAMPLES; i++) {
@@ -454,7 +457,7 @@ static void test_slip(void)
 int main(void)
 {
 	test_ulaw();
-#if CONFIG_USRP_ADPCM
+#if USRP_ADPCM
 	test_adpcm();
 	test_adpcm_frames();
 #endif

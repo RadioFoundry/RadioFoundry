@@ -3,7 +3,8 @@
 
 # USRP ADPCM voice: design
 
-Status: the radio side of section 5 is built (`CONFIG_USRP_ADPCM`, on by default); the rest is design. Issue: #1023.
+Status: the radio side of section 5 is built: ADPCM on radios whose IP link is their UART, PCM over USB networking. The
+rest is design. Issue: #1023.
 
 USRP voice is 16-bit PCM at 8 kHz today, about 19.5 KB/s with headers. That is more than a 115200 baud PPP link
 carries, so USRP is off on radios whose host link is a UART (#912). 4-bit ADPCM is a quarter of the samples' bytes,
@@ -43,13 +44,13 @@ The USRP service already does goals 2 to 4 with PCM ([usb-audio.md](usb-audio.md
 |---|---|---|
 | ADPCM variant | Which ADPCM USRP type 5 means: IMA / DVI (4 bits a sample, step table and index), Dialogic VOX, G.726 32 kbit/s. Block layout: predictor and step index in each frame, or carried from frame to frame | **Decided:** the most mainstream variant that still fits a 115200 baud serial host link one direction at a time. ASL3 interop comes first: if ASL3's USRP channel driver accepts an ADPCM variant, that one; otherwise IMA / DVI, the most widely used. Other clients adopt it. Settled from public documentation and packet captures against ASL3 and Analog_Bridge; no GPL source is read ([CLEANROOM.md](../CLEANROOM.md)) |
 | Frame size | 160 samples (20 ms) = 80 bytes of ADPCM, plus the 32-byte header | 20 ms frames, as PCM: DMR voice is 20 ms blocks (three per 60 ms burst) |
-| Format choice | Per radio default, per peer, or negotiated by what the peer sends | **Decided:** ADPCM always where built in (goal 1), PCM with `CONFIG_USRP_ADPCM=n`; clients follow section 5. ASL3 interop is sorted out later |
+| Format choice | Per radio default, per peer, or negotiated by what the peer sends | **Decided:** by the radio's host link, no setting or switch: ADPCM where the IP link is the UART (115200 baud PPP), 16-bit PCM over USB networking (12 Mbit/s: PCM is about 2 % of it). A client answers in the form the radio sends (section 5) |
 | Subscribers | One peer today. takRF and an AllStar node at once? | **Decided:** one subscriber at a time to start, an AllStar node or takRF, as the USRP service's single peer works now. More than one later if a need comes up |
 | Metadata | Source ID, talkgroup, talker alias to the subscriber | USRP TEXT (type 2) or TLV (type 4) frames at call start, as Analog_Bridge uses them; check what ASL3 ignores safely |
 | Talk target | Transmit to the channel's talk target, or let the subscriber set it | Channel's talk target first; the USRP header's talkgroup field later if peers fill it |
 | Modes (goal 8) | P25 and NXDN have the same decoded-voice path as DMR; FM has the I2S tap and the transmit inject | The service is mode-blind past the audio router: whatever the radio plays, it sends. Transmit per mode as the router allows |
 | UART links | ADPCM fits one direction at a time on 115200 baud PPP | Half duplex: the radio never sends while the subscriber keys, and the reverse |
-| Cost | Encoder and decoder tables and state | **Decided:** `CONFIG_USRP_ADPCM`, needs `CONFIG_NET_USRP`, on by default; off gives PCM as before |
+| Cost | Encoder and decoder tables and state | **Decided:** built only on radios without USB networking (`USRP_ADPCM` in `core/config.h`, from `CONFIG_NET_USRP` and `CONFIG_USB_NETWORK`); radios with USB networking are unchanged |
 
 ## 4. Research: ADPCM in the AllStarLink world (2026-12-02)
 
@@ -84,8 +85,8 @@ Conclusions:
   **IMA / DVI ADPCM**.
 - ASL3 interop then needs no change on the node: the radio's PPP host (needed anyway on a serial host link) runs a
   small bridge that turns the radio's ADPCM frames into PCM USRP frames for ASL3 and back. The serial link is the
-  bottleneck; the LAN between the host and the node carries PCM easily. A radio on a fast link (USB network) can
-  send PCM to ASL3 directly, as today.
+  bottleneck; the LAN between the host and the node carries PCM easily. A radio with USB networking sends PCM
+  (section 3) and links to ASL3 directly.
 - Still to capture: the DMR bridge's USRP traffic (Analog_Bridge to ASL3), for the header fields and the metadata
   frames at a call's start.
 
@@ -97,9 +98,15 @@ Conclusions:
 
 ## 5. The ADPCM frame
 
-The radio sends USRP voice as IMA / DVI ADPCM by default. `CONFIG_USRP_ADPCM=n` builds the radio as before: 16-bit
-PCM (type 0). Either build takes PCM, mu-law and (with the switch on) ADPCM frames from the peer. On a radio whose host
-link is a 115200 baud UART, USRP is on only with ADPCM: PCM doesn't fit the link.
+The form follows the radio's host link (section 3); there is no setting or switch:
+
+| Radio | Sends | Takes |
+|---|---|---|
+| No USB networking: the IP link is PPP on the UART at 115200 baud ([feature-matrix.md](../feature-matrix.md), `USB_NETWORK` off) | IMA / DVI ADPCM, type 5, this section | ADPCM, PCM, mu-law |
+| USB networking (CDC-NCM, 12 Mbit/s) | 16-bit PCM, type 0, as before this page | PCM, mu-law |
+
+A client answers in the form the radio sends: the type of the radio's frames says which. PCM does not fit the UART
+link (the budget below), so ADPCM is what makes USRP possible there.
 
 | Item | Value |
 |---|---|
