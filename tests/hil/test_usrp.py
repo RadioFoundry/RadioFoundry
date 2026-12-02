@@ -10,7 +10,14 @@ tools/usrp_client.py from the host's side of the link, and switches it back to s
   test_usrp_fm_rx_bench  the same with the bench board's FM transmitter (--allow-rf) on --fm-mhz, a 1 kHz tone: keyup
                      frames with audio while it sends, a keyup 0 frame when its carrier ends and the squelch closes
   test_usrp_dmr_rx   with the SDR bench (--allow-rf: the bench transmits): a bench voice call on the --dmr-freq
-                     channel reaches the host as keyup frames of decoded audio for the call's length
+                     channel reaches the host as keyup frames of decoded audio for the call's length, in the radio's
+                     form (ADPCM type 5, 116 bytes, where the IP link is the UART: no USB_NETWORK; PCM type 0 over
+                     USB), the link keeping up (few sequence gaps, few frames the radio couldn't send)
+  test_usrp_adpcm_frames  a radio without USB networking, nothing on air: ADPCM and PCM frames from the host with keyup 0 are taken as voice and key
+                     nothing; an ADPCM frame one byte short is refused (docs/spec/usrp-adpcm.md 5)
+  test_usrp_adpcm_dmr_tx  radio_tx, a radio without USB networking: a 1 kHz tone from the host as ADPCM keys a DMR call on the --dmr-freq channel,
+                     lowest power; the bench modem hears one call from the radio's ID, ended by a terminator, with
+                     voice in it (not AMBE silence): the audio crossed the ADPCM decoder into the encoder
   test_usrp_fm_tx    radio_tx: the FM VFO on --fm-mhz, lowest power; a 1 kHz tone from the host keys the radio and
                      goes on air (the SDR bench measures it); the radio unkeys on keyup 0, and on its own when the
                      host stops sending (the keyup watchdog)"""
@@ -156,6 +163,7 @@ def test_usrp_fm_rx_bench(radio, sdr_bench, pytestconfig):
 def test_usrp_dmr_rx(radio, sdr_bench, pytestconfig):
     if not pytestconfig.getoption("--allow-usb-switch"):
         skip("opt_in", "needs --allow-usb-switch")
+    adpcm = "USB_NETWORK" not in radio.features()      # the host link decides (config.h USRP_ADPCM)
     mhz = rig(pytestconfig, "dmr-freq")
     tg = rig(pytestconfig, "dmr-tg")
     ambe = pytestconfig.getoption("--ambe")
@@ -164,6 +172,7 @@ def test_usrp_dmr_rx(radio, sdr_bench, pytestconfig):
         cc = rig(pytestconfig, "dmr-cc")
         remote = sdr_bench.upload(ambe, "hil_speech.ambe") if ambe else None
         peer.hello()
+        v0 = usrp_view(link)
         with sdr_bench.lease():
             import threading
             got = []
@@ -180,6 +189,16 @@ def test_usrp_dmr_rx(radio, sdr_bench, pytestconfig):
         levels = sorted(usrp_client.rms(r[3]) for r in k)
         assert levels[len(levels) // 2] > 50 if ambe else True, "keyup frames but no decoded audio"
         assert got[-1][2] is False, "no keyup 0 frame after the call"
+        # The radio's form, every frame (usrp-adpcm.md 5): ADPCM over its UART, PCM over USB
+        want = (usrp_client.adpcm.TYPE_ADPCM, usrp_client.adpcm.ADPCM_LEN) if adpcm \
+            else (usrp_client.TYPE_VOICE, usrp_client.adpcm.PCM_LEN)
+        forms = {(r[4], r[5]) for r in got}
+        assert forms == {want}, f"frames as (type, length) {sorted(forms)}, expected {want}"
+        # The link keeps up: on a 115200 baud PPP link ADPCM fits, PCM didn't (#912)
+        seqs = [r[1] for r in got]
+        gaps = sum(1 for a, b in zip(seqs, seqs[1:]) if b != a + 1)
+        busy = int(v["usrp.send_busy"]) - int(v0["usrp.send_busy"])
+        assert gaps <= 3 and busy <= 5, f"{gaps} sequence gaps, {busy} frames the radio couldn't send"
 
 
 @pytest.mark.feature("net_usrp")
@@ -223,3 +242,74 @@ def test_usrp_fm_tx(radio, sdr_bench, pytestconfig):
         assert any(abs(f - 1000) < 15 for f in tones), f"no 1 kHz tone on air: {tones}"
         rms = r["voice"][0].get("rms") if r["voice"] else None
         assert rms is not None and 500 <= rms <= 2500, f"voice band rms deviation out of range: {r['voice']}"
+
+
+def need_adpcm(radio, pytestconfig):
+    if not pytestconfig.getoption("--allow-usb-switch"):
+        skip("opt_in", "needs --allow-usb-switch")
+    if "USB_NETWORK" in radio.features():
+        skip("not_built", "a radio with USB networking sends and takes PCM, not ADPCM (usrp-adpcm.md 5)")
+
+
+@pytest.mark.feature("net_usrp")
+@pytest.mark.usb_switch
+def test_usrp_adpcm_frames(radio, pytestconfig):
+    need_adpcm(radio, pytestconfig)
+    tone = usrp_client.tone_frames(1000, 0.5)       # 25 frames
+    with usrp_session(radio) as (link, peer):
+        before = usrp_view(link)
+        peer.adpcm = True
+        for f in tone:
+            peer.send(False, f)
+            time.sleep(0.02)
+        peer.adpcm = False
+        for f in tone[:5]:
+            peer.send(False, f)
+            time.sleep(0.02)
+        short = usrp_client.pack(peer.seq, False, tone[0], usrp_client.adpcm.Coder())[:-1]
+        peer.send_raw(short)
+        peer.seq += 1
+        time.sleep(0.5)
+        after = usrp_view(link)
+        state = link.view(["core"]).get("state")
+    d = {k: int(after[k]) - int(before[k]) for k in ("usrp.frames", "usrp.voice", "usrp.bad", "usrp.keys")}
+    print("\nusrp:", d)
+    assert d["usrp.voice"] == 30, f"30 voice frames sent (25 ADPCM, 5 PCM), the radio took {d['usrp.voice']}"
+    assert d["usrp.bad"] == 1, f"the short ADPCM frame: usrp.bad +{d['usrp.bad']}, expected +1"
+    assert d["usrp.keys"] == 0 and state != "tx", f"keyup 0 frames keyed the radio: {d}, state {state}"
+
+
+@pytest.mark.feature("net_usrp")
+@pytest.mark.usb_switch
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_usrp_adpcm_dmr_tx(radio, sdr_bench, pytestconfig):
+    need_adpcm(radio, pytestconfig)
+    mhz, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
+    with usrp_session(radio) as (link, peer):
+        radio.find_channel(round(mhz * 1e6), "dmr")
+        radio.lowest_power()
+        own = int(link.view(["dmr"])["dmr.own_id"])
+        if own == 0:
+            skip("state", "the radio has no DMR ID (dmr.own_id=0)")
+        peer.adpcm = True
+        peer.hello()
+        before = usrp_view(link)
+        with sdr_bench.lease():
+            lis = sdr_bench.listen_start(mhz, cc, seconds=8)
+            time.sleep(1.0)
+            peer.transmit(usrp_client.tone_frames(1000, 3.0, peak=8000))    # then keyup 0
+            radio.wait_for(lambda v: v.get("state") != "tx", 3, what="unkeyed by keyup 0")
+            heard = sdr_bench.listen_result(lis)
+        after = usrp_view(link)
+    calls = [r for r in heard if "call" in r]
+    print("\nbench heard:", calls)
+    print("usrp:", " ".join(f"{k}={before.get(k)}->{after[k]}" for k in sorted(after)))
+    assert int(after["usrp.ptt_downs"]) - int(before["usrp.ptt_downs"]) == 1, after
+    assert int(after["mux.tx_blocks"]) > int(before["mux.tx_blocks"]), "no DMR block took the host's audio"
+    assert len(calls) == 1, f"the bench heard {len(calls)} calls, expected 1"
+    k = calls[0]
+    assert k.get("src") == own and k.get("ended") == "terminator", k
+    voiced = k.get("ambe_frames", 0) - k.get("ambe_silence_frames", 0)
+    assert voiced > 50, f"{voiced} AMBE frames with voice in them: the host's audio didn't reach the encoder ({k})"
