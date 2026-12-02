@@ -51,18 +51,50 @@ The USRP service already does goals 2 to 4 with PCM ([usb-audio.md](usb-audio.md
 | UART links | ADPCM fits one direction at a time on 115200 baud PPP | Half duplex: the radio never sends while the subscriber keys, and the reverse |
 | Cost | Encoder and decoder tables and state | Behind a switch (`CONFIG_USRP_ADPCM`, needs `CONFIG_NET_USRP`); measure flash and RAM per radio |
 
-## 4. Plan
+## 4. Research: ADPCM in the AllStarLink world (2026-12-02)
 
-1. Settle the ADPCM variant and frame layout from public documentation and captures (ASL3, Analog_Bridge).
-2. Codec and framing in `core/usbaudio/usrp.c` with host tests (`tests/host/usrpTest.c`): encode and decode against
+From public documentation and forum pages only; no GPL source read.
+
+| Source | What it says |
+|---|---|
+| ASL3 USRP channel driver (`chan_usrp`) | No public page documents any voice format but PCM, and no format setting. Configured only by `rxchannel = usrp/<ip>:<rx port>:<tx port>`. Forum threads cover setup and a receive-queue warning (threshold 320), nothing on ADPCM or mu-law |
+| Analog_Bridge.ini (DVSwitch) | "This interface uses PCM to transfer audio information." Its `[USRP]` section (the ASL side) has gain and AGC keys only, no codec key |
+| DVSwitch `dvswitch.sh` (as quoted in search results) | "Set the USRP audio codec to {SLIN\|ULAW\|ADPCM}": the leg from Analog_Bridge to DVSwitch Mobile and other USRP clients, not to ASL |
+| ASL VOTER protocol 1.0 | ASL's own ADPCM is **IMA ADPCM, Intel/DVI block format**: 320 samples (40 ms) in 163 octets, payload type 3, chosen by the host; mu-law 160 samples (20 ms) otherwise |
+| ASL3 IAX2 (node to node, DVSwitch Mobile) | `adpcm`, `ulaw`, `slin` are IAX2 codecs; with ADPCM or SLIN a DVSwitch Mobile connection completes, with ulaw "server selected" ASL3 logs a backlog warning (app_rpt issue #420) |
+
+Conclusions:
+
+- Nothing public shows ASL3's USRP driver taking ADPCM (type 5). Treat its USRP side as 16-bit PCM until a capture
+  against a live ASL3 node says otherwise.
+- Where ADPCM is used around ASL (VOTER, DVSwitch clients, IAX2), it is IMA / DVI. By the rule in 3, the radio uses
+  **IMA / DVI ADPCM**.
+- ASL3 interop then needs no change on the node: the radio's PPP host (needed anyway on a serial host link) runs a
+  small bridge that turns the radio's ADPCM frames into PCM USRP frames for ASL3 and back. The serial link is the
+  bottleneck; the LAN between the host and the node carries PCM easily. A radio on a fast link (USB network) can
+  send PCM to ASL3 directly, as today.
+- To confirm on the bench: a capture of ASL3's USRP driver receiving and sending (does it ever send or accept type 5
+  or 6), and whether VOTER's IMA block header (163 octets for 320 samples) is the layout DVSwitch clients use.
+
+| Choice | Leaning |
+|---|---|
+| Variant | IMA / DVI ADPCM, 4 bits a sample |
+| Frame | 160 samples (20 ms), as USRP PCM and DMR's voice blocks; the step index and predictor in each frame so a lost frame doesn't spoil the next |
+| Format to the peer | PCM to a peer that sends PCM (ASL3 direct); ADPCM to a peer that sends ADPCM (the host bridge, takRF); ADPCM before the first frame when the link is slow |
+
+## 5. Plan
+
+1. Confirm on the bench with captures (ASL3, Analog_Bridge): ASL3's USRP formats, the frame layout.
+2. The host bridge: ADPCM from the radio to PCM USRP for ASL3, and back (`tools/`).
+3. Codec and framing in `core/usbaudio/usrp.c` with host tests (`tests/host/usrpTest.c`): encode and decode against
    reference vectors, round trip within a stated error, frame parsing.
-3. Format selection (goal 1) and the switch; the build clean with it off.
-4. DMR receive and transmit as ADPCM on the radio: HIL test against a reference subscriber, then ASL3 on the bench.
-5. Metadata frames, then takRF.
-6. Turn USRP back on for UART-linked radios with ADPCM; measure the link.
-7. P25, NXDN, FM: test each where the radio has the mode.
+4. Format selection (goal 1) and the switch; the build clean with it off.
+5. DMR receive and transmit as ADPCM on the radio: HIL test against a reference subscriber, then ASL3 on the bench.
+6. Metadata frames, then takRF.
+7. Turn USRP back on for UART-linked radios with ADPCM; measure the link.
+8. P25, NXDN, FM: test each where the radio has the mode.
 
-## 5. Tests
+## 6. Tests
 
 - Host: ADPCM encode / decode vectors, frame build and parse, format choice, keyup and watchdogs with ADPCM frames.
 - HIL: a DMR call received reaches a reference subscriber as ADPCM with keyup; an ADPCM stream with keyup transmits
