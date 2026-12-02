@@ -278,7 +278,7 @@ static bool ref_trim(int16_t ppb)
 #endif
 
 // The LNA off and the FD6818 idle then TX, on the TX frequency (a split channel's one synthesizer moves for the burst
-// and back)
+// and back). Set-up B unmutes 0x50's TX audio at every burst; set-up A keeps it muted through the transmission (tx)
 static void burst_switch(void)
 {
 	lna(tx_hz, false);
@@ -286,7 +286,9 @@ static void burst_switch(void)
 	if (dmr_r40 != 0u && tx_hz != rx_hz) {
 		fd6818_write(&fd, FD6818_REG_BAND_B, dmr_r40);	// the retune to the TX frequency wrote the band word
 	}
-	fd6818_tx_audio(&fd, true);
+	if (rf_b) {
+		fd6818_tx_audio(&fd, true);
+	}
 }
 
 // One burst's TX on, from the RF task (dmr_rfburst.h): the key-up's points in time order (the boost, the PA on, the
@@ -624,6 +626,10 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		// 0x40's TX word, as the radio's own firmware writes it at digital PTT (hardware-dm32.md 8.3); without it
 		// DMR transmitted on the band word. Without calibration 0x40 keeps its band word
 		dmr_r40 = bf_cal_valid() ? fd6818_dmr_tx_cal(&fd, bf_cal_tx_byte(hz, BF_ROW_REG40)) : 0u;
+		if (!rf_b) {
+			// Set-up A: 0x50's TX audio muted for the whole transmission, as that firmware's digital PTT writes it
+			fd6818_tx_audio(&fd, false);
+		}
 		dmr_keyed = true;
 #if CONFIG_DMR
 		hrc_rfburst_arm();

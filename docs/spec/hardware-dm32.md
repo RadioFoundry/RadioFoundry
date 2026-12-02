@@ -748,7 +748,7 @@ like an AGC/gain table).
 | State register 0x30 | 0x0000 idle; 0xBFF1 RX on; 0xC1FE TX on. Always go through idle between RX and TX |
 | Bandwidth 0x43 | 0x3028 = 25 kHz FM; 0x4008 = 12.5 kHz FM; **0x4048 = DMR** (12.5 kHz with bit 6 set) |
 | FM TX extra writes | 0x3F = 0000, 0x40 = 34EA, 0x37 = 1D0F before switching to TX (analog only); then 0x24 = 0000 (its receive value back at the next switch to RX) and, with a valid calibration, 0x40 = 0x3400 \| the band's TX deviation byte (calibration +0x1C UHF / +0xAB VHF, the `BF_ROW_REG40` row). 0x50 = 3B18 after the switch to TX, BB18 when the transmission ends |
-| DMR TX extra writes (set-up A) | at key-up, as the radio's own firmware writes it at digital PTT: 0x40 = 0x3480 + the band's calibration byte (the `BF_ROW_REG40` row; `fd6818_dmr_tx_cal`). Without calibration 0x40 keeps its band word. Before, DMR transmitted on the RX band word (39F0 at 438 MHz). On a split channel the burst's retune writes the band word, so the burst switch writes the TX word again after it. The next receive set-up retunes in full, which puts the band word back. The base differs from FM's 0x3400; both add the same byte |
+| DMR TX extra writes (set-up A) | at key-up, as the radio's own firmware writes them at digital PTT: 0x50 = BB18 (TX audio muted; no burst unmutes it, 8.10), 0x40 = 0x3480 + the band's calibration byte (the `BF_ROW_REG40` row; `fd6818_dmr_tx_cal`). Without calibration 0x40 keeps its band word. Before, DMR transmitted on the RX band word (39F0 at 438 MHz). On a split channel the burst's retune writes the band word, so the burst switch writes the TX word again after it. The next receive set-up retunes in full, which puts the band word back. The base differs from FM's 0x3400; both add the same byte |
 
 Band select by frequency (f in 10 Hz units; first matching row wins):
 
@@ -1196,7 +1196,7 @@ and 0x0C read back by hand, and air band AM.
 | 0x30 into RX / TX | idle, then 0xBFF1 / 0xC1FE | idle, 0x0200, then 0xBFF1 / 0xC1FE |
 | 0x1A, 0x40 | band words (8.3) | 0x1A not written; 0x40 = 0x34F0, on FM transmit 0x3480 + the calibration byte |
 | DMR 0x47 / 0x48 | 0x0140 / 0xBBBF | 0x6943 / 0xB2FD; the DM-1801 Pro's 0x0140 / 0xB2F5 gave no DMR sync (user); 0x6943 / 0xB2FD works both ways (user, 2) |
-| 0x50 around TX | 0x3B18 after each switch to TX (FM, and each DMR burst), 0xBB18 when the transmission ends (b15 = TX audio mute, b9:0 the limit) | same |
+| 0x50 around TX | FM: 0x3B18 after the switch to TX. DMR: 0xBB18 at key-up and through the whole transmission, as the radio's own firmware writes it at digital PTT. 0xBB18 when the transmission ends (b15 = TX audio mute, b9:0 the limit) | 0x3B18 after each switch to TX (FM, and each DMR burst), 0xBB18 when the transmission ends |
 | 0x40 on FM transmit | 0x3400 \| the calibration byte | 0x3480 + the calibration byte |
 | 0x40 on DMR transmit | 0x3480 + the calibration byte (8.3) | not written: the band word |
 | 0x24 (tone decoder input selects) | 0 on FM transmit, the value before it back at the next switch to RX | same |

@@ -212,7 +212,8 @@ void fd6818_fm_tx_cal(fd6818_t *dev, uint8_t cal);
 // when the variant has none (0x40 keeps its band word). A retune writes the band word: a burst's retune to the TX
 // frequency writes this word again after it, and the next receive tune puts the band word back
 uint16_t fd6818_dmr_tx_cal(fd6818_t *dev, uint8_t cal);
-// 0x50 TX audio: unmuted after each switch to TX (FM and every DMR burst), muted when the transmission ends
+// 0x50 TX audio: unmuted after each switch to TX in FM (and every DMR burst where the set-up wants it), muted when the
+// transmission ends
 void fd6818_tx_audio(fd6818_t *dev, bool on);
 // TX CTCSS from the FD6818 (hz_x10 = 0: sub-audio off)
 void fd6818_set_tx_ctcss(fd6818_t *dev, uint16_t hz_x10);
