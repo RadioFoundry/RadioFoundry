@@ -58,6 +58,25 @@ int main(void)
 		int got = sample_tap_code(&o, (d - 128) * 256);
 		check(got == d, "afsk", (d - 128) * 256, 1 << 16, got, d);
 	}
+	// The DMA's readings averaged into the ring: four to a sample, rounded, across the buffer's wrap, a part of four
+	// left for the next call, and a late call that takes both halves
+	{
+		uint16_t dma[16], pcm_buf[64], at = 0, n;
+		adc_pcm_t ring;
+		adc_pcm_init(&ring, pcm_buf, 64, 12, 2048);
+		for (int i = 0; i < 16; i++) {
+			dma[i] = (uint16_t)(100 * i);
+		}
+		n = sample_tap_average(dma, 16, &at, 10, 4, &ring);	// readings 0..9: two samples, 8 and 9 wait
+		check(n == 2 && at == 8, "average count", 10, 4, n, 2);
+		check(pcm_buf[0] == 150 && pcm_buf[1] == 550, "average value", 0, 4, pcm_buf[1], 550);
+		dma[15] = 1501;					// 1200 + 1300 + 1400 + 1501 = 5401: rounds to 1350
+		n = sample_tap_average(dma, 16, &at, 2, 4, &ring);	// 10 more, through the wrap: 8..15, then 0..1 wait
+		check(n == 2 && at == 0, "average wrap", 2, 4, n, 2);
+		check(pcm_buf[2] == 950 && pcm_buf[3] == 1350, "average round", 1501, 4, pcm_buf[3], 1350);
+		n = sample_tap_average(dma, 16, &at, 0, 1, &ring);	// at == to: nothing
+		check(n == 0, "average none", 0, 1, n, 0);
+	}
 	printf("sampleTapTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

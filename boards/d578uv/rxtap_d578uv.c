@@ -6,10 +6,9 @@
 // gets their symbols: the SCT3258 baseband gives no symbols of its own. One user at a time. The same file has the
 // air tap's transmit side (below): the soft modem's samples go out on PB9, as DTMF and APRS do.
 //
-// The sampling is the shared sample tap's (drivers/audio/sample_tap): TIM6 at the rate, four readings averaged into
-// each sample at the air tap's 16 kHz (PC0 carries noise up to and past the sample rate, and a single reading folds it
-// into the band: a hump at 19-24 kHz; with four, NXDN at both rates and most P25 voice frames decode on the radio),
-// single readings for APRS at 9600 Hz.
+// The sampling is the shared sample tap's (drivers/audio/sample_tap): the platform's ADC stream (its own ADC, a timer's
+// trigger, DMA), four readings averaged into each sample at the air tap's 16 kHz (PC0 carries noise up to and past the
+// sample rate, and a single reading folds it into the band: a hump at 19-24 kHz), single readings for APRS at 9600 Hz.
 //
 // Readings reach the reader only while side A receives in the reader's mode (d578uv_rx_a): while it transmits, or
 // side B has the AM receiver or the baseband, the ring is emptied instead. PC0 carries side A's signal while chip 1's
@@ -32,7 +31,8 @@
 #include "air/air_tap.h"
 #endif
 
-// 1024 readings: 64 ms at 16 kHz, 107 ms at 9600 Hz; the readers come every 2 ms (the air tap) or 25 ms (APRS)
+// 1024 readings: the DMA's buffer and the ring of samples, 512 each (sample_tap.h); the ring holds 32 ms at 16 kHz, 53 ms
+// at 9600 Hz, and the readers come every 2 ms (the air tap) or 25 ms (APRS)
 #define RING_LEN		1024u
 
 #if CONFIG_AIR

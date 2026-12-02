@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Audio sampled and sent by the MCU at a fixed rate, one sample a timer tick: the receive audio on an ADC pin for a
-// task to read as PCM (APRS receive, hal_afsk.h rx_read; the air tap's receive, hal_baseband_t), and samples written
-// to an output register (a DAC's data register or a PWM channel's duty) for the transmitter (the air tap's transmit,
-// APRS's tones). For the radios whose RF chip's audio reaches an ADC pin, and whose transmitter takes a DAC or PWM
-// output.
+// Audio sampled and sent by the MCU at a fixed rate: the receive audio on an ADC pin for a task to read as PCM (APRS
+// receive, hal_afsk.h rx_read; the air tap's receive, hal_baseband_t), and samples written to an output register (a
+// DAC's data register or a PWM channel's duty) for the transmitter (the air tap's transmit, APRS's tones). For the
+// radios whose RF chip's audio reaches an ADC pin, and whose transmitter takes a DAC or PWM output.
 //
-// One timer, one direction at a time (the users are half duplex): a start in one direction fails while the other runs.
-// The timer is mcu_io.h's MCU_TIM6 at SAMPLE_IRQ priority 3, above the syscall level so no critical section delays a
-// sample (jitter on the tones); its handler makes no RTOS call.
+// One direction at a time (the users are half duplex): a start in one direction fails while the other runs.
 //
-// Receive: the handler reads the conversion it started on the last tick and starts the next on the ADC's sampling
-// channel (mcu_io.h: its own trigger and data register, so the key ladders' and knobs' reads go on beside it), and
-// puts the reading in a ring (drivers/audio/adc_pcm) that a task reads as PCM with the bias removed. A DMA scan isn't
-// used: the regular group the DMA would take is the one mcu_adc_read shares between tasks. At SAMPLE_TAP_OVER_MIN_HZ
-// and up, SAMPLE_TAP_OVER_N readings are averaged into each sample: the pin carries noise past the sample rate, and a
-// single reading folds it into the band. Below it, single readings.
+// Receive: the platform's ADC stream (mcu_io.h: its own ADC, a hardware trigger, DMA into a circular buffer), so the
+// sample times carry no interrupt latency and the key ladders' and knobs' reads never cost a sample. The DMA's half
+// and full interrupts (SAMPLE_IRQ priority 3, no RTOS call) put the readings in a ring (drivers/audio/adc_pcm) that a
+// task reads as PCM with the bias removed. At SAMPLE_TAP_OVER_MIN_HZ and up, SAMPLE_TAP_OVER_N readings are averaged
+// into each sample: the pin carries noise past the sample rate, and a single reading folds it into the band. Below
+// it, single readings. The board's receive memory holds both: the DMA's buffer in its first half, the ring in the
+// second.
 //
+// Transmit: the timer mcu_io.h calls MCU_TIM6 at SAMPLE_IRQ priority 3, above the syscall level so no critical section
+// delays a sample (jitter on the tones); its handler makes no RTOS call.
 // Transmit: each tick writes a code to the output register, from a ring the board's task fills ahead (the soft
 // modem's samples) or from a source called in the handler (tones made per sample, tone_synth.h). A code is
 // center + s x gain / 2^24 for a sample s, within the output's min..max; a ring of codes that fit a byte takes a byte
@@ -29,13 +29,14 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "../adc_pcm/adc_pcm.h"
 
 #define SAMPLE_TAP_OVER_N	4u
 #define SAMPLE_TAP_OVER_MIN_HZ	16000u
 
 // --- Receive ---
-// Start sampling ADC channel ch (the board has set its pin analog) at hz into ring (len readings). False when either
-// direction runs
+// Start sampling ADC channel ch (the board has set its pin analog) at hz into ring (len readings: the DMA's buffer and
+// the ring, len / 2 each, len a power of two). False when either direction runs
 bool sample_tap_rx_start(uint8_t ch, uint32_t hz, uint16_t *ring, uint16_t len);
 // Up to max samples since the last read; 0 when none. Readings lost to a full ring drop what is held, and the next
 // read starts after the hole (sample_tap_rx_time_us says where)
@@ -48,6 +49,29 @@ uint32_t sample_tap_rx_time_us(void);
 void sample_tap_rx_levels(uint16_t *peak, uint16_t *rms, uint32_t *read, uint32_t *dropped);
 void sample_tap_rx_stop(void);
 bool sample_tap_rx_running(void);
+
+// The DMA's readings from *at up to to (a circular buffer of len, len a multiple of n), n averaged (rounded) into each
+// sample put in ring; returns the samples put. A part of n left over waits for the next call (pure: the host tests
+// check it)
+static inline uint16_t sample_tap_average(const volatile uint16_t *buf, uint16_t len, uint16_t *at, uint16_t to, uint8_t n,
+					  adc_pcm_t *ring)
+{
+	uint16_t a = *at, put = 0;
+
+	while ((uint16_t)((to + len - a) % len) >= n) {
+		uint32_t acc = 0;
+		for (uint8_t k = 0; k < n; k++) {
+			acc += buf[a];
+			if (++a == len) {
+				a = 0;
+			}
+		}
+		adc_pcm_put(ring, (uint16_t)((acc + n / 2u) / n));
+		put++;
+	}
+	*at = a;
+	return put;
+}
 
 // --- Transmit ---
 typedef struct {

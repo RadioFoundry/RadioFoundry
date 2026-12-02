@@ -7,24 +7,15 @@
 #include "platform.h"
 
 // USART1's receive DMA: DMA1 channel 1 with the flexible mapping table, request 24 (USART1_RX) (AT32F435/437
-// reference manual, "DMA controller" and "DMAMUX"). The channel registers are 0x14 apart from 0x08; the flags and their
-// clear bits are 4 per channel
-#define RX_DMA_BASE		0x40026400u	// DMA1
-#define RX_DMA_CLR		AT32_REG(RX_DMA_BASE + 0x04u)
-#define RX_DMA_CCTRL		AT32_REG(RX_DMA_BASE + 0x08u)
-#define RX_DMA_CDTCNT		AT32_REG(RX_DMA_BASE + 0x0Cu)
-#define RX_DMA_CPADDR		AT32_REG(RX_DMA_BASE + 0x10u)
-#define RX_DMA_CMADDR		AT32_REG(RX_DMA_BASE + 0x14u)
-#define RX_DMA_MUXSEL		AT32_REG(RX_DMA_BASE + 0x100u)
-#define RX_DMA_MUXC1CTRL	AT32_REG(RX_DMA_BASE + 0x104u)
-#define DMA_MUXSEL_TBL_SEL	(1u << 0)	// the flexible mapping table
-#define DMA_REQ_USART1_RX	24u
-#define DMA_CCTRL_CHEN		(1u << 0)
-#define DMA_CCTRL_FDTIEN	(1u << 1)
-#define DMA_CCTRL_HDTIEN	(1u << 2)
-#define DMA_CCTRL_LM		(1u << 5)	// circular
-#define DMA_CCTRL_MINCM		(1u << 7)	// memory address increments
-#define DMA_CCTRL_CHPL_HIGH	(2u << 12)
+// reference manual, "DMA controller" and "DMAMUX")
+#define RX_DMA_BASE		DMA1_BASE
+#define RX_DMA_CLR		DMA_CLR(RX_DMA_BASE)
+#define RX_DMA_CCTRL		DMA_CCTRL(RX_DMA_BASE, 1u)
+#define RX_DMA_CDTCNT		DMA_CDTCNT(RX_DMA_BASE, 1u)
+#define RX_DMA_CPADDR		DMA_CPADDR(RX_DMA_BASE, 1u)
+#define RX_DMA_CMADDR		DMA_CMADDR(RX_DMA_BASE, 1u)
+#define RX_DMA_MUXSEL		DMA_MUXSEL(RX_DMA_BASE)
+#define RX_DMA_MUXC1CTRL	DMA_MUXCCTRL(RX_DMA_BASE, 1u)
 #define USART_RX_ERRORS		(USART_STS_ROERR | USART_STS_FERR | USART_STS_NERR)
 
 // USART1 is on APB2, the others on APB1

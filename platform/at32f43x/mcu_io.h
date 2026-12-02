@@ -121,17 +121,18 @@ static inline void mcu_dac0_put(uint16_t v) { DAC_D1DTH12R = v; }
 static inline bool mcu_dac_clocked(void) { return (CRM_APB1EN & CRM_APB1EN_DACEN) != 0; }
 static inline void mcu_adc_init(void) { at32_adc_init(); }
 static inline uint16_t mcu_adc_read(uint8_t ch) { return at32_adc_read(ch); }
-// The sampling channel: ch converted on its own trigger and data register (the preempted group, adc.c), so a timer
-// interrupt can sample audio while tasks go on with mcu_adc_read. The interrupt starts a conversion each tick and reads
-// the one it started the tick before (done well within a tick at audio rates); neither waits. Always started (true): a
-// refused start (gd32f30x) is for an ADC too slow to share at the sampling rate
-static inline void mcu_adc_sample_init(uint8_t ch) { at32_adc_sample_init(ch); }
-static inline bool mcu_adc_sample_start(void)
+// The stream: ch converted at hz, each reading stored by DMA into buf (len readings, circular), on its own ADC and
+// trigger, so tasks go on with mcu_adc_read (adc.c). MCU_ADC_STREAM_HANDLER runs at each half of buf; it calls
+// mcu_adc_stream_ack. mcu_adc_stream_pos is where the next reading goes
+static inline void mcu_adc_stream_start(uint8_t ch, uint32_t hz, uint16_t *buf, uint16_t len)
 {
-	ADC_CTRL2(ADC1_BASE) |= ADC_CTRL2_PCSWTRG;
-	return true;
+	at32_adc_stream_start(ch, hz, buf, len);
 }
-static inline uint16_t mcu_adc_sample_value(void) { return (uint16_t)(ADC_PDT1(ADC1_BASE) & 0xFFFu); }
+static inline void mcu_adc_stream_stop(void) { at32_adc_stream_stop(); }
+static inline uint16_t mcu_adc_stream_pos(uint16_t len) { return (uint16_t)(len - at32_adc_stream_left()); }
+static inline void mcu_adc_stream_ack(void) { at32_adc_stream_ack(); }
+#define MCU_ADC_STREAM_IRQn	DMA1_Channel2_IRQn
+#define MCU_ADC_STREAM_HANDLER	DMA1_Channel2_IRQHandler
 
 // --- Clocks, system services, USB identity ---
 // The core clock sys_hz from the crystal hxtal_hz through the PLL
