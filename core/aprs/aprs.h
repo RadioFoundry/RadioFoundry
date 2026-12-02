@@ -117,6 +117,7 @@ typedef struct {
 	uint32_t dmr_sent, dmr_failed;
 	uint32_t rx_frames, rx_bad;	// frames decoded, rejected (RX builds)
 	uint32_t host_in, host_out, host_dropped;	// KISS frames from / to the host, host frames refused
+	uint32_t txq_dropped;	// frames the full RF transmit queue refused (any source; a message waits instead)
 	uint32_t igated, is_to_rf, digi_sent;
 	uint8_t stations, messages, unread;
 	bool rf_active;		// the radio is on the APRS frequency for us now
@@ -132,17 +133,18 @@ typedef struct {
 #endif
 } aprs_view_t;
 
+// Widest members first and the flags in bits: no padding (APRS_STATIONS of them live in aprs_s)
 typedef struct {
-	char call[AX25_CALL_LEN + 4];	// with SSID
 	uint32_t heard_ms;
-	bool direct;		// heard without a digipeater
-	bool has_pos;
 	int32_t lat, lon;
 	uint32_t pos_ms;	// when the position was heard (heard_ms moves on with every packet; the position only with one)
-	char sym_table, sym_code;
 	uint16_t course, speed_kn;
-	uint8_t type;		// aprs_type_t of the last packet
 	uint16_t count;
+	char call[AX25_CALL_LEN + 4];	// with SSID
+	char sym_table, sym_code;
+	uint8_t type;		// aprs_type_t of the last packet
+	bool direct : 1;	// heard without a digipeater
+	bool has_pos : 1;
 	char text[24];		// comment / status (truncated)
 } aprs_station_t;
 
@@ -271,6 +273,10 @@ bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
 void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms);
 // KISS-encoded bytes for the host: copies up to max, returns the count (0 = nothing waiting)
 size_t aprs_host_output(uint8_t *out, size_t max);
+// Or the same output a frame at a time, not KISS-encoded (type byte first): the next frame into out, its length (0
+// = none waiting). Waits while a frame aprs_host_output has begun is still under way (0); one longer than max is
+// dropped and counted
+size_t aprs_host_frame_take(uint8_t *out, size_t max);
 #else
 static inline bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
 {
@@ -281,6 +287,7 @@ static inline bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_
 }
 static inline void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms) { (void)line; (void)n; (void)now_ms; }
 static inline size_t aprs_host_output(uint8_t *out, size_t max) { (void)out; (void)max; return 0; }
+static inline size_t aprs_host_frame_take(uint8_t *out, size_t max) { (void)out; (void)max; return 0; }
 static inline const char *aprs_path_text(uint8_t path) { (void)path; return ""; }
 static inline bool aprs_to_codeplug(void) { return false; }
 static inline uint8_t aprs_tx_power(uint8_t current) { return current; }

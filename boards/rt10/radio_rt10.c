@@ -636,14 +636,10 @@ static void status(radio_status_t *st)
 		st->noise = 0xFF;	// back in receive the chip reads as a carrier for a moment: no burst of noise at the unkey
 	}
 	st->carrier = false;
-	// The chip compares the sub-audio set by set_rx_tone and puts the result on its GPIO0 (fd6818sh.h). A match stays
-	// up after the carrier and through the next one, whatever its tone, until the sub-audio set is written again
-	// (hardware-rt10.md 7): with the chip's squelch (GPIO6) closed and the match up, write it again, which clears it
-	bool sq = hrc_pin_read(PIN_RF_SQ), css = hrc_pin_read(PIN_RF_CSS);
-	if (mode != RADIO_MODE_DMR && rx_tone.type != TONE_NONE && !sq && css && !transmitting) {	// 0x51 holds the TX sub-audio while keyed
-		fd6818sh_set_rx_tone(&fd, fd_tone(&rx_tone), rx_tone.value);
-	}
-	st->tone_ok = rx_tone.type == TONE_NONE || mode == RADIO_MODE_DMR || (sq && css);
+	// The chip's compare (GPIO0) and squelch (GPIO6) lines; the driver clears a held match (hardware-rt10.md 7)
+	bool analog = mode != RADIO_MODE_DMR;
+	bool gate = fd6818sh_rx_tone_gate(&fd, hrc_pin_read(PIN_RF_SQ), hrc_pin_read(PIN_RF_CSS), analog && !transmitting);
+	st->tone_ok = rx_tone.type == TONE_NONE || !analog || gate;
 }
 
 // may_wait: the radio task's call (hal_radio_t.audio) may take the speaker's 10 ms steps; tx_stop(), on the burst

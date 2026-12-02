@@ -641,7 +641,9 @@ typedef struct {
 extern radio_t3_view_t radio_t3v;
 void radio_sm_t3_brief(radio_sm_t *sm);
 #endif
-
+#if CONFIG_DMR_ROAMING
+extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its brief
+#endif
 #if CONFIG_NXDN_DATA
 // Radio task only. True means the unconfirmed binary burst was started locally.
 // A non-NULL ticket is written only on success. Consume its result before the next send.

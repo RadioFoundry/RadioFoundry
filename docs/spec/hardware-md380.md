@@ -939,7 +939,9 @@ sine at the same swing (`subaudio_tx_tail`, with the interrupt held off for the 
 chip select PD6, reset PD13: the DM-1701's wiring (unverified). The controller differs between radios and is detected (below). RadioFoundry drives it with `drivers/display/st7735` with
 safe-area insets of 1 px at the top and 2 px on the left (the case edge crowds them; right and bottom are close but usable; seen on the radio, 2026-10-16). Backlight: LAMP (PC6), TIM8 CH1
 PWM (unverified for the pin; PWM ours): 1800 counts a period from the 72 MHz timer clock, 40 kHz, the core's percent
-times 18 as the compare value (1800 is full). The backlight test pages (`CONFIG_BACKLIGHT_TEST`) set the compare value
+through a table as the compare value: the first light shows at 18, 10 % is 20 (for night use), and each setting's step
+grows from about 1.35 times the last to about 2 times (90 % to full, 1800), which looked more even than equal ratios;
+below 10 % stays at the first light. The backlight test pages (`CONFIG_BACKLIGHT_TEST`) set the compare value
 straight and pick the prescaler from 16 rates, 40 kHz down to 100 Hz (`backlight_md380.h`). The
 slower rates slow the BEEP output's samples (6.1) too, until the rate page puts 40 kHz back.
 
