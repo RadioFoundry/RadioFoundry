@@ -372,7 +372,7 @@ void wx4818n_beep(wx4818n_t *c, uint16_t hz, bool digital)
 		wr(c, 0x3C, 0x00FC);
 		wr(c, 0x3F, 0x3232);
 		wr(c, 0x2A, 0x1085);
-		wr(c, 0x16, 0xB000);
+		wr(c, 0x16, 0xC800);	// tone generator enable (stock writes 0xC800; was 0xB000, a guess)
 		wr(c, 0x18, 0x2868);
 	} else {
 		wx4818n_mode(c, digital);
