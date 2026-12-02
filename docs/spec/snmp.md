@@ -157,7 +157,9 @@ and the air-side check).
 - Host, against independent peers (`snmp_peer_check.sh`): the agent with the real MIB on a loopback UDP socket,
   walked, read and written with `tools/rfoundry_snmp.py`, and with the system's SNMP command line tools when installed
   (get, walk, bulkwalk, set must agree); the MIB file must name every enterprise instance the agent has; two traps
-  decoded by `rfoundry_snmp.py traps`.
+  decoded by `rfoundry_snmp.py -t 10 traps`. Nothing in it is timed against a loaded machine: the agent answers
+  until the script's SIGTERM, and the traps go once the listener reports `listening on UDP port N` on stderr (its
+  port is bound). `-t` on `traps` is the most to wait for each notification; without it, no limit.
 - HIL (the lead runs it): `python3 -m pytest tests/hil/test_snmp.py -v --allow-usb-switch` with a radio on USB and
   firmware with CONFIG_SNMP. It switches USB to network mode (as `test_usb_network.py`), walks the MIB at the
   radio's link address, compares values with the debug link over UDP 3334, checks the SET rules with a temporary

@@ -733,7 +733,8 @@ static void status(radio_status_t *st)
 	st->rssi_dbm = bk4819_rssi_dbm(last_rssi_raw);
 	st->noise = sql_noise(st->rssi_dbm);
 	st->carrier = false;
-	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type);
+	// may_clear: the FD6818 batches write the receive sub-audio set again to clear a held match, in analog receive only
+	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type, mode != RADIO_MODE_DMR && !transmitting);
 }
 
 // The stock audio-on and audio-off steps (hardware-db25d.md 3.3) with the body speaker only. The mic speaker stays off:
