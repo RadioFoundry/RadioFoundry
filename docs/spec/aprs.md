@@ -266,7 +266,6 @@ The radio core's APRS block (`radio_sm.c`, `aprs_*`): when a frame waits (`aprs_
 it takes the job (`aprs_rf_take`: the queued frames, ours and the host's, up to 2 back to back in 480 B (section 9); 1
 flag between them, a TX delay of flags before, 3 after), and:
 
-
 1. LISTEN: tunes the APRS frequency (25 kHz, or 12.5 kHz when narrow is set), 50 ms to settle, then 100 ms slots with
    p-persistence 64/256 while the squelch is closed; gives up after 10 s (`rf_busy`, retried later).
 2. KEYUP: keys the FM transmitter on the APRS frequency at APRS's own power level when one is set (`aprs_power`:
