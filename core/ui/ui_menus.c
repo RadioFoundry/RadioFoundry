@@ -514,7 +514,7 @@ static void send_text(const char *text, bool aprs, int reply_index)
 	} else {
 		ui_sb_target(name, sizeof name, &ui_target);
 	}
-	if (!aprs && !data_ready(true, msg, sizeof msg))
+	if (!aprs && !data_ready(true, sending_toast, sizeof sending_toast))
 		return;	// the channel changed since the message was opened
 	bool sent = aprs ? ui_svc_aprs_send_message(aprs_to, text, aprs_message_flags) :
 		reply_index >= 0 ? ui_svc_msg_reply((uint16_t)reply_index, text) :
