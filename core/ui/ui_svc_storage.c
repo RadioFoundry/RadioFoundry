@@ -794,7 +794,9 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 			m = (uint8_t)clamp16(value, 0, 59);
 		if (!board.rtc->set(h, m, 0, day))
 			return false;
+#if CONFIG_RTC
 		ui_clock_reset();
+#endif
 		return true;
 	}
 	default:

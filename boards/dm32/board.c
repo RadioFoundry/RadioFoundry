@@ -150,8 +150,10 @@ const board_t board = {
 #if CONFIG_NET_PPP
 	.netif = &hostlink_ppp_netif,	// IPv4 over PPP on the programming cable's UART (docs/spec/ppp.md)
 #endif
-#if CONFIG_GPS
+#if CONFIG_RTC
 	.rtc = &hrc_rtc,	// the RTC on I2C2 (docs/spec/hardware-dm32.md 3.3)
+#endif
+#if CONFIG_GPS
 	.gps = &hrc_gps,	// CAP_GPS: the module is fitted, but say so only once it has been heard
 #endif
 	.system = &hrc_system,
