@@ -569,9 +569,9 @@ bool codeplug_zone(uint16_t i, zone_t *out)
 // DMR records: the radio's ID, contacts, RX group lists
 static uint32_t own_dmr_id = 9996543;
 static const contact_t contacts[] = {
-	{ "Main Ops", 201, CONTACT_GROUP, 0 },
-	{ "Joe", 9991234, CONTACT_PRIVATE, 0 },
-	{ "Local", 9, CONTACT_GROUP, 0 },
+	{ "Main Ops", 201, CONTACT_GROUP, 0, 0 },
+	{ "Joe", 9991234, CONTACT_PRIVATE, 0, 0 },
+	{ "Local", 9, CONTACT_GROUP, 0, 0 },
 };
 uint32_t codeplug_dmr_id(void) { return own_dmr_id; }
 
@@ -790,7 +790,7 @@ bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 		}
 	}
 	if (group && id == 3100) {
-		*out = (contact_t){ "TG USA", 3100, CONTACT_GROUP, 0 };
+		*out = (contact_t){ "TG USA", 3100, CONTACT_GROUP, 0, 0 };
 		return true;
 	}
 	return false;
@@ -3705,7 +3705,7 @@ static void test_dmr_contact_added(void)
 	req(RREQ_DMR_TARGET, (int32_t)(9996001u | (1u << 24)));
 	run(20);
 	CHECK(d->target_manual && d->target_id == 9996001 && d->target_private && d->target_name[0] == '\0');
-	added_contact = (contact_t){ "Charlie Harper", 9996001, CONTACT_PRIVATE, 0 };
+	added_contact = (contact_t){ "Charlie Harper", 9996001, CONTACT_PRIVATE, 0, 0 };
 	cp_serial++;
 	poll_for(RADIO_POLL_MS);
 	run(20);
@@ -4269,6 +4269,7 @@ void radio_req_beep_after(uint8_t b, uint32_t delay_ms)
 	radio_sm_request(&sm, &r, now);
 }
 void radio_req_vibrate(uint8_t v) { req(RREQ_VIBRATE, v); }
+void radio_req_thermal_test(int16_t c10) { req(RREQ_THERMAL_TEST, c10); }
 void radio_req_dmr_target(uint32_t id, bool p) { req(RREQ_DMR_TARGET, (int32_t)((id & 0xFFFFFFu) | (p ? 1u << 24 : 0))); }
 void radio_req_dmr_target_clear(void) { req(RREQ_DMR_TARGET_CLEAR, 0); }
 void radio_req_dmr_timeslot(uint8_t ts) { req(RREQ_DMR_TS, ts); }
@@ -6989,6 +6990,26 @@ static void test_tx_limit_op(void)
 	CHECK(debuglink_radio_feature_op(DL_OP_TX_LIMIT, (const uint8_t[]){ 0, 0 }, 2) == DL_ST_OK);
 	tx_limit_get(&l, NULL, 0);
 	CHECK(!l.on && tx_limit_allows(461475000u));
+}
+
+// RADIO op 45, the over-temperature test hook: a value in place of the sensor (here the board has none) until cleared,
+// (radio-features.md 5.8)
+static void test_thermal_op(void)
+{
+	setup_codeplug();
+	start();
+	CHECK(debuglink_is_feature_op(DL_OP_THERMAL_TEST));
+	CHECK(debuglink_radio_feature_op(DL_OP_THERMAL_TEST, (const uint8_t[]){ 1 }, 1) == DL_ST_BAD_ARG);
+	run(1100);
+	CHECK(sm.view.temp_c10 == INT16_MIN && sm.view.thermal == RADIO_THERM_OK);	// no sensor: no reading
+	CHECK(debuglink_radio_feature_op(DL_OP_THERMAL_TEST, (const uint8_t[]){ 0x8A, 0x02 }, 2) == DL_ST_OK);	// 65.0 C
+	run(1100);
+	CHECK(sm.view.thermal_test && sm.view.temp_c10 == 650);
+	run(3000);
+	CHECK(sm.view.thermal == RADIO_THERM_WARN && sm.view.thermal_warnings == 1);
+	CHECK(debuglink_radio_feature_op(DL_OP_THERMAL_TEST, NULL, 0) == DL_ST_OK);	// the sensor again
+	run(1100);
+	CHECK(!sm.view.thermal_test && sm.view.thermal == RADIO_THERM_WARN);	// no sensor: nothing reads it back down
 }
 
 // The knob's percent as a step of the volume scale (the bar the UI shows when the knob turns): 0 only when silent,
@@ -12354,6 +12375,7 @@ static void test_m17_talk_to_context(void)
 int main(void)
 {
 	test_tx_limit_op();
+	test_thermal_op();
 	test_startup();
 #if CONFIG_SATELLITE_TLE
 	test_satellite_override();

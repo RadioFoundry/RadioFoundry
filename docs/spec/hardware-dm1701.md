@@ -53,6 +53,48 @@ Boot gotcha: the bootloader leaves the system running from HSE/PLL. The HSE conf
 while it is the system clock, so the application first switches SYSCLK to HSI, then reprograms HSE/PLL, then switches
 back to the PLL.
 
+#### 1.2.1 RadioFoundry's clock profiles
+
+RadioFoundry builds the table above (72 MHz, the default) or a 144 MHz profile, chosen at build time with
+`STM32_SYSCLK_MHZ` ([build-config.md](../build-config.md#board-build-variables); `platform/stm32f4/clock_math.h`). The
+board keeps its HSE order (bypass first on the DM-1701, crystal first on the MD-UV380, `boards/uv380_family/system_uvf.c`).
+The 144 MHz profile is untested on the radio.
+
+| Item | 72 MHz | 144 MHz |
+|---|---|---|
+| PLL M / N / P / Q | 4 / 72 / 2 / 3 (VCO 144 MHz) | 4 / 144 / 2 / 6 (VCO 288 MHz) |
+| AHB / APB1 / APB2 | /1, /2, /1 | /1, /4, /2 |
+| HCLK, PCLK1, PCLK2 | 72, 36, 72 MHz | 144, 36, 72 MHz |
+| APB1 / APB2 timer clock | 72 / 72 MHz | 72 / 144 MHz |
+| 48 MHz domain | 144 / 3 | 288 / 6 |
+| Flash wait states | 3 | 4 |
+| Voltage scale | 1 | 1 |
+
+Both APB clocks stay where they were, so SPI1 (flash, /16 = 4.5 MHz), SPI2 (HR_C6000 voice, /8 = 4.5 MHz), I2C3
+(AT1846S, 400 kHz from PCLK1), USART1 (GPS, BRR from PCLK2), ADC1 (PCLK2 / 8 = 9 MHz) and the APB1 timers (TIM6
+AFSK, TIM7 DMR key-up points) are unchanged. What follows the clock:
+
+| Site | At 144 MHz |
+|---|---|
+| TIM1 (backlight PWM, 9.4), TIM8 (PC8 PWM audio and probe tones) | APB2 timer clock 144 MHz: the prescaler is derived from it (`stm32_timer_psc`), so both still count at 72 MHz (PSC 1) and the probe tone at 1 MHz (PSC 143). Periods, duty tables and DMA cadence unchanged |
+| FSMC (LCD) | fields from nanosecond targets and HCLK, rounded up: address setup 4, NWE low 8, turnaround 2 HCLK (2 / 4 / 1 at 72 MHz, the same times). The FSMC's own NWE-high cycle at the end of a write is one HCLK at any clock: 6.9 ns at 144 MHz, 13.9 ns at 72 |
+| LCD posted-write settle | the spin is scaled with the profile (8 turns at 72 MHz, 16 at 144) |
+| HR_C6000 configuration port (4.2) | each phase of a bit is at least as long as at 72 MHz: the NOPs cover the fixed GPIO, loop and call cycles too (8 at 72 MHz, 46 at 144), and one more delay at each chip-select edge keeps CS setup and the CS-high gap. A bit is about 0.94 µs at 144 MHz against 0.83 µs at 72 |
+| SysTick, DWT time base, µs delays | from `SystemCoreClock`; the cycle counter wraps every 29.8 s (the tick folds it every 1 ms) |
+| Raw cycle counts (M17 bench `c2.*_cycles`, task CPU) | in CPU cycles: convert with `board.sysclk_hz`, not 72 MHz |
+
+The application's debug link `board` section ([debuglink.md](debuglink.md) 3.7) reads the clocks back from the RCC and
+flash registers:
+
+| Key | Value |
+|---|---|
+| `board.clock` | `bypass` or `crystal` (PLL from the HSE in that mode), `hse`, `hsi_pll`, `hsi` (both HSE modes failed: no USB) |
+| `board.clock.build_mhz` | the profile the image was built for (72 or 144) |
+| `board.sysclk_hz`, `board.hclk_hz`, `board.pclk1_hz`, `board.pclk2_hz` | the clocks in Hz |
+| `board.tim_apb1_hz`, `board.tim_apb2_hz` | what the timers on each APB count at |
+| `board.pllq_hz` | the 48 MHz domain (0 with the PLL off) |
+| `board.flash_ws` | FLASH_ACR latency |
+
 ### 1.3 Reduced-power ("eco") clock
 
 | Item | Value |
@@ -1386,8 +1428,23 @@ reading over the ADC's 72 dB, from the shared scale in `drivers/audio/miclevel/m
 
 ### 11.4 Temperature
 
-Internal sensor: 943 counts at 25 C, 3.1 counts per C (datasheet nominal 0.76 V and 2.5 mV/C at
-3.3 V reference). Uncalibrated, coarse.
+Internal sensor on ADC1_IN16, sampled with the other channels (480 cycles, more than the 10 µs it needs). The
+STM32F405 stores two factory readings of it in system memory, taken at VDDA = 3.3 V (DS8626, temperature sensor
+calibration values):
+
+| Word | Address | Meaning |
+|---|---|---|
+| TS_CAL1 | 0x1FFF7A2C | sensor reading at 30 C |
+| TS_CAL2 | 0x1FFF7A2E | sensor reading at 110 C |
+| VREFINT_CAL | 0x1FFF7A2A | internal reference at 30 C (not used) |
+
+RadioFoundry reads the temperature linearly between the two points (`platform/stm32f4/temp_math.h`). The ADC's reference
+is VDDA, 3.3 V on this radio, as at calibration, so VREFINT isn't needed. A part whose words are missing or implausible
+(0xFFFF, 0, TS_CAL2 not above TS_CAL1, TS_CAL1 outside 0.6-0.95 V or a slope outside 1.5-5 mV/C: a clone, 14.1) falls
+back to the data sheet's typical slope: 943 counts at 25 C, 3.1 counts per C (0.76 V and 2.5 mV/C at 3.3 V), coarse.
+The debug link says which (`board.mcu_temp_cal=factory` or `typical`, `board.mcu_temp_cal_raw`) and gives the reading
+(`board.mcu_temp_c10`); the diagnostics page shows it in whole degrees. The sensor reads the die, which runs warmer than
+the case. The over-temperature monitor acts on it ([radio-features.md](radio-features.md) 5.8).
 
 
 ---
@@ -1613,7 +1670,7 @@ can't tell the two apart that way. The differences that matter here:
 | Difference | APM32F407 | Effect on RadioFoundry |
 |---|---|---|
 | NVIC priority bits | 3 (8 levels; Geehy datasheet V1.1, 4.3.1) | Each priority keeps its top 3 bits: 4 and 5, 6 and 7 share a level. The RTOS syscall level must be even, or the kernel's start-up check fails every boot ([gotchas.md](gotchas.md) 13.11) |
-| ADC and temperature calibration in system memory | missing (user reports) | none: nothing reads them |
+| ADC and temperature calibration in system memory | missing (user reports) | the temperature reading checks the words and falls back to the typical slope (11.4, `board.mcu_temp_cal=typical`) |
 | Internal flash programming | differs (user reports) | the application never writes internal flash; the vendor bootloader programs it |
 | ST-LINK | doesn't recognize the part (user reports) | debug probes only |
 

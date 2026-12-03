@@ -14,6 +14,7 @@
 #include "hal_time.h"
 #include "display/st7735/st7735.h"
 #include "backlight_uvf.h"
+#include "timing_uvf.h"
 
 
 #define LCD_AF		12	// GPIO_AF12_FSMC
@@ -28,13 +29,22 @@
 
 // ---- FSMC bus ----
 
-// Bank 1 SRAM, 16-bit bus (so HADDR bit 18 drives A17 = RS), byte writes on D0-D7. HCLK is 72 MHz (13.9 ns):
-// address setup 2 + data phase 4 + turnaround 1 cycles, about 100-125 ns per byte, inside an 8080 write cycle
+// Bank 1 SRAM, 16-bit bus (so HADDR bit 18 drives A17 = RS), byte writes on D0-D7. The phases as times (timing_uvf.h),
+// the fields from the real HCLK (clock_math.h stm32_fsmc_btr, rounded up): address setup 2, NWE low 4 and turnaround
+// 1 cycles at 72 MHz (13.9 ns), about 100-125 ns per byte, inside an 8080 write cycle; 4, 8 and 2 at 144 MHz. The
+// hardware's own cycle of NWE high at the end of a write is one HCLK at any clock (13.9 ns at 72, 6.9 ns at 144)
+static const stm32_fsmc_ns_t lcd_timing = {
+	.addset_ns = UVF_LCD_ADDSET_NS, .datast_ns = UVF_LCD_DATAST_NS, .busturn_ns = UVF_LCD_BUSTURN_NS,
+};
+
 static void fsmc_init(void)
 {
+	uint32_t btr;
+
+	(void)stm32_fsmc_btr(&lcd_timing, SystemCoreClock, &btr);	// every profile fits the fields (host test)
 	__HAL_RCC_FSMC_CLK_ENABLE();
 	FSMC_Bank1->BTCR[0] &= ~FSMC_BCR1_MBKEN;
-	FSMC_Bank1->BTCR[1] = (2u << FSMC_BTR1_ADDSET_Pos) | (4u << FSMC_BTR1_DATAST_Pos) | (1u << FSMC_BTR1_BUSTURN_Pos);
+	FSMC_Bank1->BTCR[1] = btr;
 	// SRAM type, 16-bit width, writes enabled; bit 7 is reserved and kept at its reset value of 1
 	FSMC_Bank1->BTCR[0] = FSMC_BCR1_MWID_0 | FSMC_BCR1_WREN | (1u << 7) | FSMC_BCR1_MBKEN;
 }
@@ -65,11 +75,14 @@ void uvf_lcd_pins_fsmc(void)
 	__set_PRIMASK(primask);
 }
 
-// FSMC writes are posted: give the last one time to finish on the pins before CS moves
+// FSMC writes are posted: give the last one time to finish on the pins before CS moves. Eight turns of the loop at 72
+// MHz, as many more as the clock is faster, so the wait is the same time at any profile (one write is about 110 ns)
+#define SETTLE_SPINS	(8u * STM32_SYSCLK_MHZ / 72u)
+
 static void bus_settle(void)
 {
 	__DSB();
-	for (volatile uint32_t i = 0; i < 8; i++) {
+	for (volatile uint32_t i = 0; i < SETTLE_SPINS; i++) {
 	}
 }
 
@@ -201,7 +214,7 @@ static void bl_init(void)
 	bl_dma_stop();
 
 	TIM1->CR1 = 0;
-	TIM1->PSC = 0;
+	TIM1->PSC = stm32_timer_psc(stm32_tim_apb2_hz(), UVF_BL_TIMER_HZ);	// 72 MHz counts at any profile
 	TIM1->ARR = UVF_BL_PERIOD - 1;
 	TIM1->CCR1 = 1;
 	TIM1->CCMR1 = TIM_CCMR1_OC1PE;	// CC1 output compare, frozen, preloaded: a new duty starts at the next cycle

@@ -633,6 +633,10 @@ key, and fast typing kept the idle task out for 1.8 s. Scans read blocks (`codep
 `codeplug_channel_names_each`), a search by name reads the name alone (`codeplug_channel_name`, `codeplug_zone_name`),
 and a scan per drawn row is a scan per frame ([ui.md](ui.md) 2, [watchdog.md](watchdog.md) 4).
 
+**10.6 A contact slot with a type above 2 is not empty.** An M17 contact (type `0x86`, [m17-codeplug.md](m17-codeplug.md) 5)
+reads as no contact through `codeplug_contact`, but a scan passes it, and a callback that takes `NULL` for "free" must
+take it as used, or New contact overwrites it. A callback that reads `id` must skip it: the field holds address octets.
+
 ## 11. Calibration
 
 **11.1 Reference oscillator sign (HR_C5000 board).** regs 0x47 / 0x48 / 0x04 = 0x7F minus the calibration value, DAC2 =

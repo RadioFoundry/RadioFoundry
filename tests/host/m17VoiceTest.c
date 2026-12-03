@@ -9,6 +9,9 @@
 #include <string.h>
 
 #include "c2fx.h"
+#include "air/air_framer.h"
+#include "air/air_syms.h"
+#include "debuglink/debuglink_view_m17_rx.h"
 #include "m17/m17Voice.h"
 #include "m17/m17_rx.h"
 #if CONFIG_M17_STATIC_CODEC
@@ -145,9 +148,19 @@ static void feed(uint16_t fn, int errs, uint8_t a, uint8_t b)
 	voice[0] = a;
 	voice[8] = b;
 	if (errs < 0)
-		hk->rx_voice_fec(NULL, 0, errs, NULL);
+		hk->rx_voice_fec(NULL, 0, errs, false, NULL);
 	else
-		hk->rx_voice_fec(voice, fn, errs, NULL);
+		hk->rx_voice_fec(voice, fn, errs, false, NULL);
+}
+
+static void feed_lich_bad(uint16_t fn, int errs, uint8_t a, uint8_t b)
+{
+	uint8_t voice[16];
+
+	memset(voice, 0, sizeof voice);
+	voice[0] = a;
+	voice[8] = b;
+	hk->rx_voice_fec(voice, fn, errs, true, NULL);
 }
 
 // Two stream frames, the silent lead block, then the first sample. Returns the played byte
@@ -1132,6 +1145,206 @@ static void test_tx_mic_level(void *scratch, void *state, void *queues)
 }
 #endif
 
+// The receive FEC figures (m17v.fec_*): sum, peak, the histogram's edges, frames over the limit, a LICH failure
+// played or not, and the LSF; a new call zeroes the call's and keeps the totals, a BERT lock keeps both
+static void test_fec_counters(void *scratch, void *state, void *queues)
+{
+	m17_voice_fec_t call, tot, tot0;
+	static const int errs[] = { 0, 1, 2, 3, 5, 6, 11, 12, 13 };
+
+	begin_at(scratch, state, queues);
+	m17VoiceFecReset();
+	m17VoiceGetFec(&call, &tot);
+	CHECK(call.frames == 0 && tot.frames == 0 && tot.lsf == 0, "reset left frames %u", (unsigned)tot.frames);
+	rx.link = true;
+	hk->rx_start(&rx, NULL);
+	hk->rx_lsf_fec(7, NULL);
+	for (unsigned i = 0; i < sizeof errs / sizeof errs[0]; i++)
+		feed((uint16_t)(i + 1), errs[i], 1, 2);
+	feed_lich_bad(20, 4, 3, 4);
+	feed_lich_bad(21, 30, 5, 6);
+	feed(22, -1, 0, 0);	// a failed decode: nothing to count
+	m17VoiceGetFec(&call, &tot);
+	CHECK(call.frames == 11 && call.sum == 0 + 1 + 2 + 3 + 5 + 6 + 11 + 12 + 13 + 4 + 30 && call.peak == 30,
+	      "frames %u sum %u peak %u", (unsigned)call.frames, (unsigned)call.sum, (unsigned)call.peak);
+	CHECK(call.hist[0] == 1 && call.hist[1] == 2 && call.hist[2] == 3 && call.hist[3] == 2 && call.hist[4] == 3,
+	      "hist %u,%u,%u,%u,%u", (unsigned)call.hist[0], (unsigned)call.hist[1], (unsigned)call.hist[2],
+	      (unsigned)call.hist[3], (unsigned)call.hist[4]);
+	CHECK(call.over == 2 && call.lich_bad == 2 && call.lich_played == 1, "over %u lich %u played %u",
+	      (unsigned)call.over, (unsigned)call.lich_bad, (unsigned)call.lich_played);
+	CHECK(call.lsf == 1 && call.lsf_sum == 7 && call.lsf_peak == 7, "lsf %u", (unsigned)call.lsf);
+	CHECK(memcmp(&call, &tot, sizeof call) == 0, "the totals differ from the only call's");
+	tot0 = tot;
+
+	rx.link = false;	// a BERT lock: not a call of ours
+	hk->rx_start(&rx, NULL);
+	m17VoiceGetFec(&call, &tot);
+	CHECK(call.frames == 11, "a BERT lock cleared the call's figures");
+	rx.link = true;
+	hk->rx_start(&rx, NULL);
+	feed(30, 9, 7, 8);
+	m17VoiceGetFec(&call, &tot);
+	CHECK(call.frames == 1 && call.sum == 9 && call.peak == 9 && call.hist[3] == 1 && call.lsf == 0,
+	      "new call: frames %u sum %u", (unsigned)call.frames, (unsigned)call.sum);
+	CHECK(tot.frames == tot0.frames + 1 && tot.sum == tot0.sum + 9 && tot.peak == 30 && tot.lsf == 1,
+	      "totals: frames %u sum %u peak %u", (unsigned)tot.frames, (unsigned)tot.sum, (unsigned)tot.peak);
+	m17VoiceFecReset();
+	m17VoiceGetFec(&call, &tot);
+	CHECK(call.frames == 0 && tot.frames == 0 && tot.peak == 0 && tot.hist[3] == 0, "reset");
+	m17VoiceEnd();
+}
+
+// The m17_rx view at its widest values fits a debug link reply with the truncation mark's room to spare
+static void test_fec_view_size(void)
+{
+	m17_voice_fec_t wide;
+	char buf[1024];
+	dl_text_t t;
+
+	memset(&wide, 0xff, sizeof wide);
+	dl_text_init(&t, buf, 1024 - 6 - 16);	// a reply's payload less its header and the truncation mark (debuglink.c)
+	dl_text(&t, "section=m17_rx\n");
+	debuglink_m17_fec_text(&t, &wide, &wide);
+	CHECK(!t.full, "the m17_rx view at its widest values was cut at %u bytes", (unsigned)t.len);
+	CHECK(strstr(buf, "m17v.last_fec_hist=4294967295,4294967295,4294967295,4294967295,4294967295\n") != NULL &&
+	      strstr(buf, "\nm17v.lsf_peak=4294967295\n") != NULL && strstr(buf, "m17v.fec_limit=12\n") != NULL,
+	      "keys:\n%s", buf);
+	printf("# m17_rx view at its widest: %u bytes\n", (unsigned)t.len);
+}
+
+// One stream call on air through the framer, the M17 mode and the voice path: a frame whose LICH fails (three
+// bits in one Golay word, which the head hook refuses, and four in another, which the decoder can't correct) still
+// plays from its own payload, and the call goes on (report 134, fix 4)
+static const air_sync_t *sync_of(uint8_t id)
+{
+	for (uint8_t i = 0; i < m17_air_mode.profile.nsyncs; i++)
+		if (m17_air_mode.profile.sync[i].id == id)
+			return &m17_air_mode.profile.sync[i];
+	return NULL;
+}
+
+static uint8_t air_syms[8 * M17_FRAME_SYMS + M17_PREAMBLE_SYMS];
+static uint32_t air_n;
+
+static void emit_dibits(const uint8_t *bytes, uint16_t from, uint16_t n)
+{
+	for (uint16_t i = 0; i < n; i++)
+		air_syms[air_n++] = air_sym_get(bytes, (uint16_t)(from + i));
+}
+
+static void emit_air(uint8_t id, const uint8_t pay[M17_PAYLOAD_BYTES])
+{
+	const air_sync_t *s = sync_of(id);
+
+	if (s->flags & AIR_SYNC_START_ONLY) {
+		uint8_t pre = s->syms[0];
+
+		for (uint16_t i = 0; i < M17_PREAMBLE_SYMS - s->frame_at; i++)
+			air_syms[air_n++] = air_sym_get(&pre, (uint16_t)(i & 3));
+	}
+	emit_dibits(s->syms, 0, s->nsyms);
+	emit_dibits(pay, 0, M17_PAYLOAD_BITS / 2);
+}
+
+// Plain bit p sits at air bit qpp(p) after the interleaver; the randomizer does not move it
+static void flip_plain(uint8_t pay[M17_PAYLOAD_BYTES], uint16_t plain)
+{
+	uint16_t a = m17_interleave_qpp(plain);
+
+	pay[a >> 3] ^= (uint8_t)(0x80u >> (a & 7));
+}
+
+static void air_feed(air_framer_t *fr)
+{
+	uint32_t t_us = 1000000;
+
+	for (uint32_t at = 0; at < air_n;) {
+		uint8_t hard[48 / 4];
+		int8_t soft[48];
+		uint16_t n = (uint16_t)(air_n - at > 48 ? 48 : air_n - at);
+		air_chunk_t c;
+
+		memset(hard, 0, sizeof hard);
+		memset(&c, 0, sizeof c);
+		c.t_us = t_us;
+		c.nsyms = n;
+		c.sync_at = -1;
+		c.hard = hard;
+		c.soft = soft;
+		for (uint16_t i = 0; i < n; i++) {
+			air_sym_put(hard, i, air_syms[at + i]);
+			soft[i] = (int8_t)(air_sym_level(air_syms[at + i]) * 32);
+		}
+		air_framer_rx(fr, &c);
+		t_us += n * 208u;
+		at += n;
+	}
+	air_n = 0;
+}
+
+static void test_lich_bad_plays(void *scratch, void *state, void *queues)
+{
+	static uint8_t fbuf[M17_FRAME_SYMS / 4];
+	static int8_t fsoft[M17_FRAME_SYMS];
+	static air_framer_t fr;
+	uint8_t lsf[M17_LSF_BYTES], pay[M17_PAYLOAD_BYTES], pl[16];
+	uint16_t type = M17_TYPE_STREAM | M17_TYPE_VOICE;
+	m17_voice_fec_t call;
+	int inits0;
+	enum { FRAMES = 6 };
+
+	begin_at(scratch, state, queues);
+	m17_rx_init(&rx, hk, NULL);
+	air_framer_init(&fr, &m17_air_mode, &rx, fbuf, fsoft, M17_FRAME_SYMS);
+	memset(lsf, 0, sizeof lsf);
+	memset(lsf, 0xff, M17_ADDR_BYTES);
+	CHECK(m17_addr_encode("AB1CD", lsf + M17_ADDR_BYTES), "address");
+	lsf[M17_LSF_TYPE_OFFSET] = (uint8_t)(type >> 8);
+	lsf[M17_LSF_TYPE_OFFSET + 1] = (uint8_t)type;
+	m17_lsf_encode(lsf, pay);
+	emit_air(M17_SYNC_ID_LSF, pay);
+	for (uint8_t k = 0; k < FRAMES; k++) {
+		memset(pl, 0, sizeof pl);
+		pl[0] = (uint8_t)(0x10 + 2 * k);
+		pl[8] = (uint8_t)(0x11 + 2 * k);
+		m17_stream_encode(lsf, k, k, pl, pay);
+		if (k == 2) {
+			for (uint16_t b = 0; b < 3; b++)	// LICH word 0: three bits, beyond the head hook's two
+				flip_plain(pay, b);
+		} else if (k == 3) {
+			for (uint16_t b = 24; b < 28; b++)	// LICH word 1: four bits, beyond the code's three
+				flip_plain(pay, b);
+		}
+		if (k == 3) {
+			m17_fec_work_t w;
+			uint8_t cnt, chunk[5], out[16];
+			uint16_t fn;
+			int lich_errs;
+			int e = m17_stream_decode(pay, &w, &cnt, chunk, &fn, out, &lich_errs);
+
+			CHECK(lich_errs < 0 && e == 0 && fn == 3 && memcmp(out, pl, sizeof pl) == 0,
+			      "a frame with a failed LICH: lich %d errs %d frame %u", lich_errs, e, fn);
+		}
+		emit_air(M17_SYNC_ID_STREAM, pay);
+	}
+	inits0 = inits;
+	air_feed(&fr);
+	CHECK(rx.in_call && fr.stats.rejects == 0, "the call was not kept: in call %d rejects %u", rx.in_call,
+	      (unsigned)fr.stats.rejects);
+	m17VoicePoll();
+	for (int i = 0; i < 2 * FRAMES + 1; i++)
+		block();
+	CHECK(inits == inits0 + 1, "the call restarted: %d decoder inits", inits - inits0);
+	CHECK(nplayed == 2 * FRAMES, "played %d codec frames of %d", nplayed, 2 * FRAMES);
+	for (int i = 0; i < nplayed && i < 2 * FRAMES; i++)
+		CHECK(played[i] == 0x10 + i, "codec frame %d played %02x", i, played[i]);
+	m17VoiceGetFec(&call, NULL);
+	CHECK(call.frames == FRAMES && call.sum == 0 && call.lich_bad == 2 && call.lich_played == 2 && call.lsf == 1,
+	      "fec: frames %u lich %u played %u lsf %u", (unsigned)call.frames, (unsigned)call.lich_bad,
+	      (unsigned)call.lich_played, (unsigned)call.lsf);
+	m17VoiceEnd();
+}
+
 int main(void)
 {
 	static uint64_t scratch[8];
@@ -1155,6 +1368,9 @@ int main(void)
 	test_rx_counts_survive(scratch, state, queues);
 	test_own_echo(scratch, state, queues);
 	test_transitions(scratch, state, queues);
+	test_fec_counters(scratch, state, queues);
+	test_fec_view_size();
+	test_lich_bad_plays(scratch, state, queues);
 #if CONFIG_M17_STATIC_CODEC
 	test_tx_queue(scratch, state, queues);
 	test_tx_transitions(scratch, state, queues);

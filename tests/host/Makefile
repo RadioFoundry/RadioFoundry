@@ -285,14 +285,16 @@ p25VoiceTest: p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(MBE
 
 # M17 voice through the RX and TX PCM callbacks, with fake codecs
 TESTS   += m17VoiceTest m17VoiceTxTest
-M17VOICE_TEST_SRC := m17VoiceTest.c $(CORE)/m17/m17Voice.c $(CORE)/m17/m17_rx.c $(M17FEC)
+M17VOICE_TEST_SRC := m17VoiceTest.c $(CORE)/m17/m17Voice.c $(CORE)/m17/m17_rx.c $(M17FEC) $(CORE)/m17/m17_air.c \
+                     $(CORE)/m17/m17_bert.c $(CORE)/air/air_framer.c $(CORE)/debuglink/debuglink_view_m17_rx.c \
+                     $(CORE)/debuglink/dl_fmt.c
 m17VoiceTest: M17VOICE_TEST_FLAGS = -DC2FX_NO_ENCODER
 m17VoiceTxTest: M17VOICE_TEST_FLAGS = -DCONFIG_M17_STATIC_CODEC=1
-m17VoiceTxTest: M17VOICE_TEST_GAIN = $(CORE)/radio/mic_gain.c $(CORE)/m17/m17_engine.c $(CORE)/m17/m17_air.c \
-                $(CORE)/m17/m17_bert.c
+m17VoiceTxTest: M17VOICE_TEST_GAIN = $(CORE)/radio/mic_gain.c $(CORE)/m17/m17_engine.c
 m17VoiceTxTest: $(CORE)/radio/mic_gain.c $(CORE)/m17/m17_engine.c $(CORE)/radio/mic_gain.h $(ROOT)/drivers/audio/miclimit/miclimit.h \
                 $(CORE)/dsp/hpf1.h
-m17VoiceTest m17VoiceTxTest: $(M17VOICE_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(C2FX_DIR)/include/c2fx.h
+m17VoiceTest m17VoiceTxTest: $(M17VOICE_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(C2FX_DIR)/include/c2fx.h \
+                            $(CORE)/air/air_framer.h $(CORE)/debuglink/debuglink_view_m17_rx.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(C2FX_DIR)/include -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
 		-DCONFIG_M17_PACKET=0 $(M17VOICE_TEST_FLAGS) -o $@ $(M17VOICE_TEST_SRC) $(M17VOICE_TEST_GAIN) -lm
 
@@ -465,7 +467,7 @@ T3RADIO := $(CORE)/radio/radio_trunk.c $(CORE)/radio/radio_trunk_cp.c $(CORE)/co
            $(CORE)/dmr/trunk/t3_ms.c $(CORE)/dmr/trunk/t3_pdu.c $(CORE)/dmr/trunk/t3_sys.c \
            $(CORE)/dmr/trunk/t3_plan.c sim/codeplug_copy_stub.c $(RXSEEN)
 # With the DMR call stack, the AMBE voice glue and the simulated modem behind board.dmr
-RFEAT   := $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/sigtone.c $(CORE)/radio/battery.c $(CORE)/radio/roam.c $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c \
+RFEAT   := $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/sigtone.c $(CORE)/radio/battery.c $(CORE)/radio/thermal.c $(CORE)/radio/roam.c $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c \
            $(CORE)/radio/vibe.c $(CORE)/radio/mic_gain.c $(CORE)/radio/ref_trim.c $(CORE)/radio/pa_keyup.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c \
            $(CORE)/codeplug/zone_settle.c \
            $(CORE)/radio/radio_sfr.c $(CORE)/radio/radio_cwid.c $(CORE)/radio/tx_limit.c $(T3RADIO)
@@ -595,7 +597,7 @@ RFTEST  := radioFeaturesTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplu
 
 # CONFIG_NET_USRP without the gateway: only the radio core's half (host audio PTT, the shared stream) is tested here;
 # the network half is usrpNetTest
-radioFeaturesTest: $(RFTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(wildcard $(CORE)/usbaudio/*.h)
+radioFeaturesTest: $(RFTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(wildcard $(CORE)/usbaudio/*.h) $(wildcard $(CORE)/codeplug/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 \
 		-DCONFIG_NET_USRP=1 -o $@ $(RFTEST) -lm
 
@@ -619,7 +621,7 @@ powerKeyTest: powerKeyTest.c $(CORE)/radio/power_key.c $(CORE)/radio/power_key.h
 TESTS   += roamTest
 ROAMT   := roamTest.c $(filter-out radioFeaturesTest.c,$(RFTEST))
 
-roamTest: $(ROAMT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h)
+roamTest: $(ROAMT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(wildcard $(CORE)/codeplug/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 -o $@ \
 		$(ROAMT) -lm
 
@@ -629,8 +631,8 @@ FMONLY  := -DCONFIG_DMR=0 -DCONFIG_DMR_PRIVACY=0 -DCONFIG_DMR_TALKER_ALIAS=0 -DC
            -DCONFIG_DMR_LRRP=0 -DCONFIG_DMR_SIGNALING=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=0 -DCONFIG_HOTSPOT=0
 APRSRT  := aprsRadioTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(CORE)/radio/tx_limit.c $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/sigtone.c \
            $(CORE)/radio/vibe.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c $(CORE)/codeplug/zone_settle.c \
-           $(CORE)/radio/battery.c $(CORE)/radio/morse.c $(CORE)/settings/settings.c $(CORE)/storage/storage.c \
-           $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c $(CORE)/aprs/aprs.c $(CORE)/aprs/aprs_ax25.c $(CORE)/aprs/aprs_dmr.c $(CORE)/aprs/aprs_host.c $(APRSLIB) \
+           $(CORE)/radio/battery.c $(CORE)/radio/thermal.c $(CORE)/radio/morse.c $(CORE)/settings/settings.c \
+           $(CORE)/storage/storage.c $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c $(CORE)/aprs/aprs.c $(CORE)/aprs/aprs_ax25.c $(CORE)/aprs/aprs_dmr.c $(CORE)/aprs/aprs_host.c $(APRSLIB) \
            $(CORE)/usbaudio/audio_mux.c $(CORE)/usbaudio/pcm_slip.c $(CORE)/ui/ui_svc_aprs.c \
            $(POSLIB) $(CORE)/ui/ui_svc_position.c
 
@@ -688,6 +690,10 @@ miclimitTest: miclimitTest.c $(ROOT)/drivers/audio/miclimit/miclimit.h
 TESTS   += batteryTest
 batteryTest: batteryTest.c $(ROOT)/drivers/power/battery/battery.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ batteryTest.c
+# The over-temperature monitor's decisions (core/radio/thermal.c): levels, the 3 s hold, hysteresis, the start-up halt
+TESTS   += thermalTest
+thermalTest: thermalTest.c $(CORE)/radio/thermal.c $(CORE)/radio/thermal.h
+	$(CC) $(CFLAGS) -I$(CORE) -Wshadow -o $@ thermalTest.c $(CORE)/radio/thermal.c
 # The band check of hal/board.h, which the core and the radios share
 TESTS   += boardBandTest
 boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
@@ -702,7 +708,7 @@ run-m17-lend: m17LendTestDecoder4504 m17LendTestEncoder5392 m17LendTestStatic
 	./m17LendTestStatic
 
 run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestM17 m17MessageRadioTest m17MessageDebugTest m17MessageDebugTestNoPacket radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
-          rx2LinkTest keyassignTest powerSwitchTest powerKeyTest boardBandTest batteryTest
+          rx2LinkTest keyassignTest powerSwitchTest powerKeyTest boardBandTest batteryTest thermalTest
 	./aprsRadioTest
 	./radioCoreTest
 	./radioCoreTestNoVfoDmr
@@ -732,6 +738,7 @@ run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestP25 radioCoreTestP25T
 	./powerKeyTest
 	./boardBandTest
 	./batteryTest
+	./thermalTest
 .PHONY: run-core
 
 # The read-only codeplug (open-firmware layout and built-in channels), on fake flash images
@@ -930,7 +937,7 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
 UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
-           $(CORE)/support/support_info.c sim/ui_sim.c sim/ui_png.c
+           $(CORE)/support/support_info.c $(CORE)/m17/m17_contact.c sim/ui_sim.c sim/ui_png.c
 # The About page's data header, as the firmware build makes it (tools/gen_about.py; the STM32F4 list stands in)
 ABOUT_H := out/gen/rfoundry_about.h
 $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/AUTHORS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
@@ -1577,9 +1584,24 @@ TESTS   += hrc7000CodecSlotTest
 hrc7000CodecSlotTest: hrc7000CodecSlotTest.c $(ROOT)/platform/hrc7000/codec_slot.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ hrc7000CodecSlotTest.c
 
+# STM32F4 clock arithmetic (platform/stm32f4/clock_math.h): the clock profiles, timer clocks and prescalers, the
+# registers read back, cycle counts for a time and the FSMC write timing
+TESTS   += stm32f4ClockTest
+
+stm32f4ClockTest: stm32f4ClockTest.c $(ROOT)/platform/stm32f4/clock_math.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ stm32f4ClockTest.c
+
+# STM32F4 temperature sensor (platform/stm32f4/temp_math.h): the factory calibration and the typical-slope fallback
+TESTS   += stm32f4TempTest
+
+stm32f4TempTest: stm32f4TempTest.c $(ROOT)/platform/stm32f4/temp_math.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ stm32f4TempTest.c
+
 run: run-platform
-run-platform: bk4819Test at1141Test fd6818shTest superhetTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
+run-platform: stm32f4ClockTest stm32f4TempTest bk4819Test at1141Test fd6818shTest superhetTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
 		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000RfburstTest
+	./stm32f4ClockTest
+	./stm32f4TempTest
 	./bk4819Test
 	./at1141Test
 	./fd6818shTest
@@ -1828,6 +1850,18 @@ run: run-m17cp
 run-m17cp: m17CodeplugTest
 	./m17CodeplugTest
 .PHONY: run-m17cp
+
+# M17 contacts (core/m17/m17_contact.c): the shared vectors, a contact stored, found by address and deleted
+M17CT   := $(CPEDIT) $(CORE)/m17/m17_contact.c $(CORE)/m17/m17_codeplug.c $(CORE)/codeplug/codeplug_records.c $(M17FEC)
+TESTS   += m17ContactTest
+
+m17ContactTest: m17ContactTest.c $(M17CT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/m17/*.h $(CORE)/storage/*.h sim/sim_flash.h) ../vectors/channel-modes.txt
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_M17=1 -o $@ m17ContactTest.c $(M17CT)
+
+run: run-m17ct
+run-m17ct: m17ContactTest
+	./m17ContactTest
+.PHONY: run-m17ct
 
 # Zone editing (core/codeplug/zone_edit.c) on the real codeplug over a simulated flash: add, move, remove, copy,
 # rename, delete, a new channel added in one step, the limits

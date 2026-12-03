@@ -783,6 +783,11 @@ msgid "%: charge soon"
 msgstr "% : recharger vite"
 
 #: core/ui/ui_app.c
+msgctxt "HEAT_BANNER_TOO_HOT"
+msgid "Radio too hot: let it cool"
+msgstr "Radio trop chaude : laissez refroidir"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_BACK_ON"
 msgid "Back on "
 msgstr "De retour sur "
@@ -1783,6 +1788,16 @@ msgid "OK send  Back"
 msgstr "OK envoi  Retour"
 
 #: core/ui/ui_menus.c
+msgctxt "M17_TOAST_CONTACT_M17_ONLY"
+msgid "M17 contact: M17 channels only"
+msgstr "Contact M17 : canaux M17 seulement"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_TOAST_TALK_TO_FAILED"
+msgid "Couldn't queue Talk to"
+msgstr "Impossible de définir la destination"
+
+#: core/ui/ui_menus.c
 msgctxt "VALUE_NO_NAME"
 msgid "(no name)"
 msgstr "(sans nom)"
@@ -2651,6 +2666,16 @@ msgstr "Groupe (TG)"
 msgctxt "CONTACT_VALUE_CHANNEL_DEFAULT"
 msgid "Channel's"
 msgstr "Du canal"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_WHY_CALLSIGN_FIRST"
+msgid "Type its callsign first"
+msgstr "Saisissez d'abord son indicatif"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_WHY_NOT_ALL"
+msgid "ALL can't be a contact"
+msgstr "ALL ne peut pas être un contact"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_WHY_ID_FIRST"
@@ -4608,14 +4633,9 @@ msgid "{PTT once  OK use  Hold OK set|OK use  Hold OK set}"
 msgstr "{PTT 1x OK val mtnOK|OK val mtnOK}"
 
 #: core/ui/ui_menus.c
-msgctxt "M17_ROW_TALK_OTHER"
-msgid "Other…"
-msgstr "Autre…"
-
-#: core/ui/ui_menus.c
-msgctxt "M17_TOAST_TALK_TO_FAILED"
-msgid "Couldn't queue Talk to"
-msgstr "Impossible de définir la destination"
+msgctxt "M17_ROW_TYPE_CALLSIGN"
+msgid "Type a callsign…"
+msgstr "Saisir un indicatif…"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_ROW_SKIP_FOR_NOW"
@@ -5621,6 +5641,11 @@ msgstr "URGENCE"
 msgctxt "EMERG_HINT"
 msgid "OK acknowledge  Back hide"
 msgstr "OK acquit. Ret cahe"
+
+#: core/ui/ui_screens.c
+msgctxt "HEAT_STATE_POWERING_OFF"
+msgid "Overheating, powering off"
+msgstr "Surchauffe, extinction"
 
 #: core/ui/ui_screens.c
 msgctxt "VOL_LABEL_SHORT"

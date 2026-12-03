@@ -59,11 +59,14 @@
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
+//   heat:ok|warn|halt   the radio core's over-temperature level (CONFIG_THERMAL): warn counts a warning (its banner),
+//                       halt parks the radio (the overheating screen)
 //   foreign             the codeplug is another firmware's: a channel write asks first (codeplug-foreign)
 //   aeskeys             system 3 is a DMR AES one holding traffic keys 0 and 7 (the channel editor's AES key row)
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
 //   variant             the board suspects the image is for another hardware version, until the next reset
 //   supply:<mv>         no battery, and the board measures its DC input, which reads mv (hal_power_t.supply_mv)
+//   m17contacts         two M17 contacts in the contact table: Paddy (MM9PDY) at slot 200, GB7 hotspot (M17-M17 A) at 201
 //   contacts:full       every contact number holds a talkgroup ("Long 31" ...), but every third: a list past 128
 //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
 //   channels:full       every channel number past the 40 holds one ("Far 41" ...), but every third: a list past 128
@@ -88,6 +91,7 @@
 #undef board
 #include "hal_time.h"
 #include "ui/gfx.h"
+#include "ui/font.h"
 #include "ui/fmt.h"
 #include "ui/ui_screens.h"
 #include "ui/ui_app.h"
@@ -135,7 +139,10 @@ void gfx_fit_trace(const char *src, const char *out)
 // them read as one word. Marks of 6 px or less (scroll marks, ellipsis dots) and lines (one pixel thick) are left out.
 
 static bool worst;	// sim_worst: worst-case codeplug content
-static uint16_t full_contacts;	// contacts:full / :<n>: every contact number up to it used, but every third
+static bool sim_m17_ct;		// m17contacts: kind-6 contacts at slots SIM_M17_CT1 and +1 (m17contacts:low: the first free ones)
+static uint16_t sim_m17_ct1;
+static uint16_t full_contacts;	// contacts:full / :<n>: every contact number up to it used, but every third (contacts:solid: every one)
+static bool full_solid;
 static bool full_channels;	// channels:full: every channel number used, but every third past 40
 
 #define LIVE_MAX	160
@@ -987,7 +994,7 @@ static bool sim_zone_builtin(uint16_t index, zone_t *out);
 uint16_t codeplug_zone_count(void) { return sim_zones_edited ? sim_zn : 3; }
 
 // A codeplug written while the radio runs (cpwrite, cpdel:N, zonesize:Z,N): codeplug_serial() moves on
-static uint32_t sim_cp_serial;
+static uint32_t sim_cp_serial, sim_serial_epoch;
 static bool sim_cp_insert;		// cpwrite: zone 0 starts with channel 40, its other channels one position down
 static uint16_t sim_cp_deleted;		// cpdel:N: channel N is in no zone
 static uint8_t sim_zone_size[3];	// zonesize:Z,N: zone Z has its first N channels only (0: all)
@@ -1153,12 +1160,16 @@ bool ui_svc_write_contact(uint16_t index, const contact_t *c)
 	sim_ct_edits[n_ct_edits].index = index;
 	sim_ct_edits[n_ct_edits].c = *c;
 	n_ct_edits++;
+	sim_cp_serial++;
 	sim_rec.codeplug_writes++;
 	return true;
 }
 #endif
 
-bool codeplug_contact(uint16_t index, contact_t *out)
+#define SIM_M17_CT1	200u
+#define SIM_M17_CT_LOW	(N_CONTACTS + 1u)	// the first slots no numeric contact holds
+// Any contact at a slot, kind contacts too (the codeplug's own readers split them: codeplug_contact, codeplug_kind_contact)
+static bool sim_any_contact(uint16_t index, contact_t *out)
 {
 	for (uint8_t i = 0; i < n_ct_edits; i++) {
 		if (sim_ct_edits[i].index == index) {
@@ -1166,9 +1177,22 @@ bool codeplug_contact(uint16_t index, contact_t *out)
 			return true;
 		}
 	}
+#if CONFIG_M17
+	if (sim_m17_ct && (index == sim_m17_ct1 || index == sim_m17_ct1 + 1u)) {
+		memset(out, 0, sizeof *out);
+		strcpy(out->name, index == sim_m17_ct1 ? "Paddy" : "GB7 hotspot");
+		out->type = CONTACT_OF_KIND | 6u;
+		// The sim's M17 addresses are slots of its own callsign table (m17_dst_parse): a contact is the slot's number
+		uint64_t addr = 0;
+		m17_dst_parse(index == sim_m17_ct1 ? "MM9PDY" : "M17-M17 A", &addr);
+		out->id = (uint32_t)(addr >> 16);
+		out->id_lo = (uint16_t)addr;
+		return true;
+	}
+#endif
 	if (full_contacts != 0) {
 		// "TG 100001" ... a talkgroup at each number, none at 3, 6, 9 ...; past the built-in ones
-		if (index <= N_CONTACTS || index > full_contacts || index % 3u == 0)
+		if (index <= N_CONTACTS || index > full_contacts || (index % 3u == 0 && !full_solid))
 			goto builtin;
 		memset(out, 0, sizeof *out);
 		out->id = 100000u + index;
@@ -1195,11 +1219,21 @@ builtin:
 	return true;
 }
 
+bool codeplug_contact(uint16_t index, contact_t *out)
+{
+	return sim_any_contact(index, out) && !(out->type & CONTACT_OF_KIND);
+}
+
+bool codeplug_kind_contact(uint16_t index, uint8_t kind, contact_t *out)
+{
+	return sim_any_contact(index, out) && out->type == (CONTACT_OF_KIND | kind);
+}
+
 bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 {
 	contact_t c;
 	for (uint16_t i = 1; i <= CODEPLUG_CONTACTS_MAX; i++) {
-		if (!fn(i, codeplug_contact(i, &c) ? &c : NULL, ctx))
+		if (!fn(i, sim_any_contact(i, &c) ? &c : NULL, ctx))
 			break;
 	}
 	return true;
@@ -3126,6 +3160,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	font_big_on = g->big;
 	worst = false;
 	full_contacts = 0;
+	full_solid = false;
 	full_channels = false;
 	layout_reset();
 	board.keymap = maps[map].m;
@@ -3201,8 +3236,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 	n_edits = 0;
 	n_ct_edits = 0;
+	sim_m17_ct = false;
 	sim_names_reset();
-	sim_cp_serial = 0;
+	sim_cp_serial = (sim_serial_epoch += 1000u);	// never the same twice: the UI caches names by it
 	sim_cp_insert = false;
 	sim_cp_deleted = 0;
 	memset(sim_zone_size, 0, sizeof sim_zone_size);
@@ -3445,6 +3481,23 @@ static bool check(const char *kv, char *err, size_t len)
 		if (def->item != NULL && s.focus < s.count)
 			def->item(s.focus, &it);
 		snprintf(got, sizeof got, "%s", it.value);
+	}
+	else if (strcmp(key, "ctslot") == 0)	// the slot of the last contact written
+		snprintf(got, sizeof got, "%u", n_ct_edits > 0 ? (unsigned)sim_ct_edits[n_ct_edits - 1u].index : 0u);
+	else if (strcmp(key, "marked") == 0) {	// the labels of the rows that carry the in-force dot as their key, comma apart
+		const ui_scr_def_t *def = ui_scr[ui_frame()->scr];
+		got[0] = '\0';
+		for (uint16_t i = 0; def->item != NULL && i < s.count; i++) {
+			ui_item_t it = { 0 };
+			def->item(i, &it);
+			if (it.num != GLYPH_DOT[0])
+				continue;
+			if (got[0] != '\0')
+				strncat(got, ",", sizeof got - strlen(got) - 1);
+			strncat(got, it.label, sizeof got - strlen(got) - 1);
+		}
+		if (got[0] == '\0')
+			snprintf(got, sizeof got, "none");
 	}
 	else if (strcmp(key, "quick8") == 0) {
 		char label[24];
@@ -4287,6 +4340,23 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #endif
+#if CONFIG_THERMAL
+	if (strcmp(t, "heat") == 0 && arg != NULL) {	// the radio core's over-temperature level: ok, warn (a banner), halt
+		bool warn = strcmp(arg, "warn") == 0, halt = strcmp(arg, "halt") == 0;
+		if (!warn && !halt && strcmp(arg, "ok") != 0) {
+			snprintf(err, len, "%s: ok, warn or halt", t);
+			return false;
+		}
+		view.thermal = halt ? RADIO_THERM_HALT : warn ? RADIO_THERM_WARN : RADIO_THERM_OK;
+		view.temp_c10 = halt ? 1012 : warn ? 871 : 450;
+		view.thermal_popups = (uint8_t)(view.thermal_popups + warn);
+		view.thermal_warnings = (uint16_t)(view.thermal_warnings + warn);
+		view.thermal_off = halt;
+		changed();
+		advance(300);
+		return true;
+	}
+#endif
 	if (strcmp(t, "fmrx") == 0) {		// an FM signal opens the squelch; fmrxend closes it
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
@@ -4635,12 +4705,21 @@ static bool run_token(char *t, char *err, size_t len)
 		board.hwopt_count = 2;
 		return true;
 	}
+	if (strcmp(t, "m17contacts") == 0) {	// M17 contacts in the contact table; m17contacts:low puts them in the first free slots
+		sim_m17_ct = true;
+		sim_m17_ct1 = arg != NULL && strcmp(arg, "low") == 0 ? SIM_M17_CT_LOW : SIM_M17_CT1;
+		sim_cp_serial++;
+		changed();
+		advance(200);
+		return true;
+	}
 	if (strcmp(t, "trim") == 0) {		// this radio has a reference trim (hal_radio_t.ref_trim)
 		ref_trim = true;
 		return true;
 	}
-	if (strcmp(t, "contacts") == 0 && arg != NULL) {	// contacts:full, contacts:<n>
-		unsigned long n = strcmp(arg, "full") == 0 ? CODEPLUG_CONTACTS_MAX : strtoul(arg, NULL, 10);
+	if (strcmp(t, "contacts") == 0 && arg != NULL) {	// contacts:full, contacts:solid (no free slot at all), contacts:<n>
+		full_solid = strcmp(arg, "solid") == 0;
+		unsigned long n = strcmp(arg, "full") == 0 || full_solid ? CODEPLUG_CONTACTS_MAX : strtoul(arg, NULL, 10);
 		if (n == 0 || n > CODEPLUG_CONTACTS_MAX) {
 			snprintf(err, len, "contacts: full or 1..%u", (unsigned)CODEPLUG_CONTACTS_MAX);
 			return false;

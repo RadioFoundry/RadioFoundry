@@ -32,7 +32,7 @@
 #include "hotspot/hotspot.h"
 #endif
 
-#define UI_STACK_MAX		6
+#define UI_STACK_MAX		8
 #define TOAST_MS		1800
 #define VOLUME_MS		3000	// the volume screen closes this long after the last key, the knob's bar after its last turn
 #define ENTRY_TIMEOUT_MS	10000
@@ -85,6 +85,9 @@ static bool ptt_held;			// the PTT key is down (its DOWN came, its UP not yet)
 static bool power_off_due;		// auto power off: the housekeeping task switches off (ui_app_power_off_due)
 static bool batt_warned;		// the low battery banner was shown at this level (cleared 3 % above it)
 static uint32_t batt_warned_ms;
+#if CONFIG_THERMAL
+static uint8_t heat_popups_seen;	// view.thermal_popups when the overheating banner was last shown
+#endif
 #if CONFIG_DMR
 static uint32_t hear_all_key;		// the channel hear all by default last latched on (vfo, zone, position, mode)
 #endif
@@ -95,6 +98,8 @@ static char emerg_name[CODEPLUG_NAME_LEN + 1];
 const radio_view_t *ui_view(void) { return view; }
 ui_frame_t *ui_frame(void) { return &stack[sp]; }
 uint8_t ui_depth(void) { return sp; }
+// n more screens fit above the one on top without the stack replacing its newest
+bool ui_stack_room(uint8_t n) { return sp + n < UI_STACK_MAX; }
 void ui_dirty(void) { dirty = true; }
 static void update_focus_target(void);
 void ui_focus_changed(void) { update_focus_target(); }
@@ -1637,7 +1642,7 @@ static void quick_activate(int tile)
 	case QT_TALK_TO:
 #if CONFIG_M17
 		if (view->ch.mode == RADIO_MODE_M17)
-			ui_push(SCR_M17_TALK_TO, 0);
+			ui_m17_pick_quick();
 		else
 #endif
 			ui_push(SCR_PICKER, 0);
@@ -1873,6 +1878,20 @@ bool ui_emergency_key(const input_event_t *ev)
 	return false;
 }
 
+#if CONFIG_THERMAL
+void ui_overheat_draw(void)
+{
+	ui_draw_overheat(view, &ui_st);
+}
+
+// Every key does nothing: the radio is switching off (or parked until a reset)
+bool ui_overheat_key(const input_event_t *ev)
+{
+	(void)ev;
+	return true;
+}
+#endif
+
 // --- hotspot mode (the host link drives the radio; a screen of its own replaces the others) ---
 #if CONFIG_HOTSPOT
 static hotspot_view_t hs_view;
@@ -2089,6 +2108,9 @@ void ui_app_init(void)
 	knob_last = -1;
 	ptt_held = false;
 	off_warned = power_off_due = batt_warned = false;
+#if CONFIG_THERMAL
+	heat_popups_seen = 0;
+#endif
 #if CONFIG_DMR
 	hear_all_key = 0;
 #endif
@@ -2255,6 +2277,10 @@ void ui_app_key(const input_event_t *ev)
 	last_key_ms = now;
 	last_use_ms = now;
 	off_warned = false;
+#if CONFIG_THERMAL
+	if (stack[sp].scr == SCR_OVERHEAT)
+		return;		// halted for heat: no key does anything, the hotspot's included
+#endif
 	if (ev->action == ACT_PTT && ev->gesture == GESTURE_DOWN && ui_st.locked && !ui_st.ptt_locked) {
 		// The input layer kept this press from the radio (Settings > Key lock > PTT when locked)
 		ui_svc_beep(UI_BEEP_ERROR);
@@ -2515,6 +2541,27 @@ static void battery_tick(const radio_view_t *v)
 	if (v->battery == RADIO_BATT_OK)
 		ui_svc_beep(UI_BEEP_BATTERY_LOW);
 }
+
+#if CONFIG_THERMAL
+// Over-temperature (radio-features.md 5.8): the radio core's warning and each reminder as a banner (the core sounds
+// the tone); halted, the overheating screen over everything until the power goes, the backlight kept on
+static void thermal_tick(const radio_view_t *v)
+{
+	if (v->thermal_popups != heat_popups_seen) {
+		heat_popups_seen = v->thermal_popups;
+		if (v->thermal == RADIO_THERM_WARN)
+			banner(UI_BANNER_INFO, true, 0, TR(HEAT_BANNER_TOO_HOT, "Radio too hot: let it cool"), NULL);
+	}
+	if (v->thermal != RADIO_THERM_HALT)
+		return;
+	if (stack[sp].scr != SCR_OVERHEAT) {
+		ui_st.banner.kind = UI_BANNER_NONE;
+		ui_push(SCR_OVERHEAT, 0);
+		dirty = true;
+	}
+	wake_req = true;
+}
+#endif
 
 #if CONFIG_DMR
 // Hear all by default (Settings > Talk & listen): latched on each time a DMR channel is selected (not by a scan
@@ -2875,6 +2922,9 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 	}
 	ui_st.battery_pct = bat;
 	battery_tick(v);
+#if CONFIG_THERMAL
+	thermal_tick(v);
+#endif
 	// A banner's countdown ticks; one that waits for the user has none
 	bool fast = v->state == RS_TX || stack[sp].scr == SCR_DIAG || (ui_st.banner.kind != UI_BANNER_NONE && !ui_st.banner.hold);
 #if CONFIG_SUPPORT_INFO
@@ -2916,6 +2966,12 @@ void ui_app_draw(void)
 
 static void draw_screen(void)
 {
+#if CONFIG_THERMAL
+	if (stack[sp].scr == SCR_OVERHEAT) {
+		ui_overheat_draw();	// over the hotspot's screen too
+		return;
+	}
+#endif
 #if CONFIG_HOTSPOT
 	if (in_hotspot() && !(CONFIG_DIAG && hs_diag)) {
 		hotspot_get_view(&hs_view);

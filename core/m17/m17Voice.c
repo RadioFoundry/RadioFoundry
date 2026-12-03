@@ -113,6 +113,64 @@ static void count_add(uint32_t *field)
 	__atomic_store_n(field, __atomic_load_n(field, __ATOMIC_RELAXED) + 1, __ATOMIC_RELAXED);
 }
 
+// Receive FEC (m17_voice_fec_t): the provider task writes both, the debug link reads them
+static m17_voice_fec_t fec_call, fec_tot;
+
+static void fec_put(uint32_t *field, uint32_t v)
+{
+	__atomic_store_n(field, v, __ATOMIC_RELAXED);
+}
+
+static uint32_t fec_get(const uint32_t *field)
+{
+	return __atomic_load_n(field, __ATOMIC_RELAXED);
+}
+
+static void fec_add(uint32_t *field, uint32_t v)
+{
+	fec_put(field, fec_get(field) + v);
+}
+
+static void fec_max(uint32_t *field, uint32_t v)
+{
+	if (v > fec_get(field))
+		fec_put(field, v);
+}
+
+static void fec_zero(m17_voice_fec_t *f)
+{
+	uint32_t *w = (uint32_t *)f;
+
+	for (size_t i = 0; i < sizeof *f / sizeof(uint32_t); i++)
+		fec_put(&w[i], 0);
+}
+
+static unsigned fec_bin(uint32_t errs)
+{
+	return errs == 0 ? 0u : errs <= 2u ? 1u : errs <= 5u ? 2u : errs <= 11u ? 3u : 4u;
+}
+
+// Provider task: one decoded stream frame into the call's figures and the totals
+static void fec_frame(uint32_t errs, bool lich_bad)
+{
+	m17_voice_fec_t *f[2] = { &fec_call, &fec_tot };
+	bool over = errs > M17_VOICE_ERR_MAX;
+
+	for (unsigned i = 0; i < 2; i++) {
+		fec_add(&f[i]->frames, 1);
+		fec_add(&f[i]->sum, errs);
+		fec_max(&f[i]->peak, errs);
+		fec_add(&f[i]->hist[fec_bin(errs)], 1);
+		if (over)
+			fec_add(&f[i]->over, 1);
+		if (lich_bad) {
+			fec_add(&f[i]->lich_bad, 1);
+			if (!over)
+				fec_add(&f[i]->lich_played, 1);
+		}
+	}
+}
+
 // Load and store only. C-SKY has no libatomic, and the bench and the callback share the audio task,
 // so they never run at once. The radio task only releases.
 static bool codec_claim(uint8_t who)
@@ -228,8 +286,10 @@ static void open_call_if_idle(void)
 
 static void rx_start(const struct m17_rx *rx, void *ctx)
 {
-	(void)rx;
 	(void)ctx;
+	// A BERT lock is no call of ours: the latest call's figures stay
+	if (rx != NULL && rx->link)
+		fec_zero(&fec_call);
 	own_call = OWN_UNDECIDED;
 	if (LOAD(qmem) == NULL)
 		return;
@@ -260,7 +320,7 @@ static void rx_lost(void *ctx)
 	queue_one(seq, true, NULL);
 }
 
-static void rx_voice_fec(const uint8_t *voice, uint16_t fn, int errs, void *ctx)
+static void rx_voice_fec(const uint8_t *voice, uint16_t fn, int errs, bool lich_bad, void *ctx)
 {
 	uint8_t seq;
 	bool lost;
@@ -271,6 +331,7 @@ static void rx_voice_fec(const uint8_t *voice, uint16_t fn, int errs, void *ctx)
 	// A failed decode has no frame number and no payload
 	if (errs < 0)
 		return;
+	fec_frame((uint32_t)errs, lich_bad);
 	if (signature_fn(LOAD(rx_bound), fn))
 		return;
 	if (own_echo(LOAD(rx_bound))) {
@@ -320,11 +381,27 @@ static bool tx_voice_more(void *ctx)
 }
 #endif
 
+// Provider task: the call's link setup frame (rx_start has run for it)
+static void rx_lsf_fec(int errs, void *ctx)
+{
+	m17_voice_fec_t *f[2] = { &fec_call, &fec_tot };
+
+	(void)ctx;
+	if (errs < 0)
+		return;
+	for (unsigned i = 0; i < 2; i++) {
+		fec_add(&f[i]->lsf, 1);
+		fec_add(&f[i]->lsf_sum, (uint32_t)errs);
+		fec_max(&f[i]->lsf_peak, (uint32_t)errs);
+	}
+}
+
 static const m17_engine_hooks_t hooks = {
 	.rx_start = rx_start,
 	.rx_end = rx_end,
 	.rx_lost = rx_lost,
 	.rx_voice_fec = rx_voice_fec,
+	.rx_lsf_fec = rx_lsf_fec,
 #if CONFIG_M17_STATIC_CODEC
 	.tx_voice = tx_voice,
 	.tx_voice_more = tx_voice_more,
@@ -933,6 +1010,29 @@ static int16_t mic_loud30_db(void)
 	return (int16_t)(db_x1000 >= 0 ? (db_x1000 + 500) / 1000 : -((-db_x1000 + 500) / 1000));
 }
 #endif
+
+static void fec_copy(m17_voice_fec_t *out, const m17_voice_fec_t *in)
+{
+	const uint32_t *r = (const uint32_t *)in;
+	uint32_t *w = (uint32_t *)out;
+
+	for (size_t i = 0; i < sizeof *out / sizeof(uint32_t); i++)
+		w[i] = fec_get(&r[i]);
+}
+
+void m17VoiceGetFec(m17_voice_fec_t *call, m17_voice_fec_t *total)
+{
+	if (call != NULL)
+		fec_copy(call, &fec_call);
+	if (total != NULL)
+		fec_copy(total, &fec_tot);
+}
+
+void m17VoiceFecReset(void)
+{
+	fec_zero(&fec_call);
+	fec_zero(&fec_tot);
+}
 
 void m17VoiceGetCounts(m17_voice_counts_t *out)
 {

@@ -31,6 +31,21 @@ Most radios also have two voltage thresholds. Whichever warning comes first appl
 Three readings in a row below a threshold change the level. The level goes back up when the battery is 0.2 V above
 the threshold. A radio without voltage thresholds has the percentage warning only.
 
+## Overheating
+
+Radios that read their processor's temperature watch it once a second (the [Feature matrix](../feature-matrix.md) lists
+which, as `THERMAL`). The sensor is inside the processor, so it reads warmer than the case.
+
+| Temperature | For | What the radio does |
+|---|---|---|
+| 65 °C or more | 3 s | The banner "Radio too hot: let it cool" and the overheat tone (three falling notes, twice). The banner comes back every 3 minutes while it stays hot, without the tone. The radio keeps working: transmit less, give it air, keep it out of the sun |
+| Under 60 °C | | The warning ends |
+| 80 °C or more | 3 s | Any transmission ends, the speaker goes quiet and the screen shows "Overheating, powering off". After 4 s the radio switches off |
+
+A radio that is already at 80 °C when it starts stops at once. A radio that can't switch itself off (on some the
+volume knob still holds the power: see the [Radio reference](23-radios.md)) stays on with the message on the screen
+and the transmitter off, and keys do nothing. Turn it off, let it cool, and turn it on again.
+
 ## Transmit power
 
 Each radio has its own set of power levels. Each channel's power comes from the codeplug. A channel without one uses

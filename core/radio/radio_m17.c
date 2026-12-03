@@ -282,6 +282,7 @@ static const m17_engine_hooks_t *session_hooks(m17_block_t *b, bool voice)
 		b->hooks.rx_end = vh->rx_end;
 		b->hooks.rx_lost = vh->rx_lost;
 		b->hooks.rx_voice_fec = vh->rx_voice_fec;
+		b->hooks.rx_lsf_fec = vh->rx_lsf_fec;
 		return &b->hooks;
 	}
 #if CONFIG_M17_PACKET

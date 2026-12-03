@@ -133,9 +133,65 @@ delivery. See [M17 CAN behavior](m17.md#83-channel-access-number-can).
 Zone sharing carries the tag with its 7-byte parameter block intact, within the 64-byte block limit
 ([zone-share.md](zone-share.md) 4.2). The radio-wide record stays local.
 
-## 5. Tests
+## 5. Contacts
 
-The firmware test `tests/host/m17CodeplugTest.c` and the Codeplug Editor test `site/tests/modes.test.mjs` use
+An M17 contact is a name and a callsign in the contact list (`CONFIG_M17_CONTACTS`, `core/m17/m17_contact.c`). It is a
+record of the existing contact table, so it shares the 1,024 slots with DMR, P25 and NXDN contacts and shows in the
+same Contacts list. No channel points at one: a channel keeps the callsign itself (2), so a codeplug tool that
+renumbers the table can't break a channel.
+
+### 5.1 The record
+
+The record is the contact record of [open-firmware-cps.md](open-firmware-cps.md) 7.3.5, 24 bytes at flash image
+`0x87620 + 24 x (n-1)`. The type byte marks it, and the six address octets sit in the six bytes the record has beside
+the name and the type.
+
+| Offset | Size | Field | M17 contact |
+|---|---|---|---|
+| 0x00 | 16 | Name | The display name, 0xFF padded. A first byte of 0xFF is an empty slot |
+| 0x10 | 4 | (numeric contacts: the ID in BCD) | Address octets 0-3: the top four bytes of the 48-bit address, big endian as on air |
+| 0x14 | 1 | Type | **0x86**: bit 7 is a mode's contact, bits 0-6 are the kind (6 is M17, [channel-modes.md](channel-modes.md) 4) |
+| 0x15 | 2 | (numeric contacts: tone, ring) | Address octets 4-5: the low two bytes |
+| 0x17 | 1 | (numeric contacts: timeslot override) | 0x01 in a new record (bit 0 set reads as "no override" in the plain layout); bits 1-7 are 0 and are kept as found |
+
+- **Why 0x86.** The generic layer stores a contact of kind k with six address octets and never decodes them; the
+  kind's module does (`contact_t.id` holds octets 0-3 and `id_lo` octets 4-5). Bit 7 keeps clear of the numeric types
+  0-2 and of any small type code another reader may assign.
+- **Numeric readers see an empty slot.** `codeplug_contact` answers false for a kind contact, so DMR, P25 and NXDN
+  never take one for a talk group, and a find by ID never matches one. A scan (`codeplug_contacts_each`) passes it
+  typed (`type & CONTACT_OF_KIND`), so a slot holding one is never offered as free, in any build.
+- **A kind the firmware doesn't know** (any type with bit 7 and a name) is kept as found, and its slot is used.
+- **Examples** (bytes 0x10-0x17):
+
+  | Contact | Bytes |
+  |---|---|
+  | `Paddy`, callsign `MM9PDY` (`0x000099434315`) | `00 00 99 43` `86` `43 15` `01` |
+  | `M17 reflector`, `M17-M17 A` (`0x0616FACECAED`) | `06 16 FA CE` `86` `CA ED` `01` |
+
+### 5.2 The address
+
+The address is base 40, the first character the least significant digit, exactly as a channel's destination (2.1).
+Valid: 1 to `0xEE6B27FFFFFF`, which is 1 to 9 characters of `A-Z 0-9 - / .`, a space allowed inside and none first. Not
+valid in a contact: 0, the broadcast address (`0xFFFFFFFFFFFF`, `ALL`: it is a fixed row of the Talk to picker, not a
+contact) and the reserved range from `0xEE6B28000000`. A kind-6 record with such an address stays in the codeplug,
+unlisted and never reused.
+
+### 5.3 Who can read and write it
+
+| Reader | Sees an M17 contact as |
+|---|---|
+| This firmware with `CONFIG_M17_CONTACTS` | A contact: listed, found, picked as Talk to |
+| This firmware without it | Kept, never listed, never reused |
+| RadioFoundry firmware with no kind contacts at all (its VERSION lists no `M17_CONTACTS`) | An empty slot: New contact may reuse it |
+| The Codeplug Editor on the site | A contact of kind 6, in its table; a record of another kind with bit 7 is kept byte for byte |
+| Other CPS tools | Not specified. A tool that writes the whole contact table replaces them, as it replaces a contact made on the radio ([ui.md](ui.md) 2.4) |
+
+A tool writes M17 contact records only to a radio whose VERSION `features=` lists `M17_CONTACTS`
+([debuglink.md](debuglink.md) 3.1).
+
+## 6. Tests
+
+The firmware tests `tests/host/m17CodeplugTest.c` and `tests/host/m17ContactTest.c` and the Codeplug Editor test `site/tests/modes.test.mjs` use
 the shared vectors in [tests/vectors/channel-modes.txt](../../tests/vectors/channel-modes.txt).
 
 | Vector | Covers |
@@ -145,3 +201,4 @@ the shared vectors in [tests/vectors/channel-modes.txt](../../tests/vectors/chan
 | `m17dstbad` | Reject invalid destination text |
 | `m17rec` | Decode the radio-wide callsign record |
 | `m17call` | Resolve the callsign from the record or radio name |
+| `m17contact` | Decode a contact record's bytes to its address and back (5.1), and reject addresses (5.2) |

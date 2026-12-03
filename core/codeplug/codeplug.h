@@ -209,11 +209,18 @@ void codeplug_openfw_encode(const channel_t *ch, uint8_t *rec);
 
 typedef enum { CONTACT_GROUP, CONTACT_PRIVATE, CONTACT_ALL_CALL } contact_type_t;
 
+// A kind's contact (docs/spec/channel-modes.md 5.2): type CONTACT_OF_KIND | kind, the kind (a mode's number, M17 is 6)
+// in bits 0-6, and an address of up to six octets that only that mode's code decodes. The numeric contacts above are
+// types 0-2. A type with bit 7 and a name is a kind contact, whatever its kind: this layer keeps what it doesn't know
+#define CONTACT_OF_KIND		0x80u
+#define CODEPLUG_CONTACT_ADDR	6u
+
 typedef struct {
 	char name[CODEPLUG_NAME_LEN + 1];
-	uint32_t id;		// talkgroup or DMR ID (24 bits)
-	uint8_t type;		// contact_type_t
-	uint8_t timeslot;	// 1 or 2 overrides the channel's, 0 = the channel's
+	uint32_t id;		// talkgroup or DMR ID (24 bits); a kind contact: address octets 0-3, big endian
+	uint8_t type;		// contact_type_t, or CONTACT_OF_KIND | kind
+	uint8_t timeslot;	// 1 or 2 overrides the channel's, 0 = the channel's; numeric contacts only
+	uint16_t id_lo;		// a kind contact: address octets 4-5, big endian; 0 for a numeric contact
 } contact_t;
 
 typedef struct {
@@ -224,11 +231,15 @@ typedef struct {
 
 // The radio's own DMR ID from the general settings, 0 if none is stored
 uint32_t codeplug_dmr_id(void);
-// Contacts 1..CODEPLUG_CONTACTS_MAX; false if empty or unreadable
+// Contacts 1..CODEPLUG_CONTACTS_MAX; false if empty or unreadable. A numeric contact only: a kind contact reads as an
+// empty slot here, so the DMR, P25 and NXDN readers never see one
 bool codeplug_contact(uint16_t index, contact_t *out);
+// The kind contact at a slot (type CONTACT_OF_KIND | kind); false for anything else
+bool codeplug_kind_contact(uint16_t index, uint8_t kind, contact_t *out);
 // Every contact slot in order, many records per flash read: a scan with codeplug_contact (one read per slot) took
 // about 0.7 s for 1024 slots on an HR_C7000 radio and kept the idle task out. fn gets the slot (1-based) and the contact,
-// or NULL for an empty slot, under the storage lock, and returns false to stop. It may call codeplug functions, a
+// or NULL for an empty slot (a kind contact comes typed, type & CONTACT_OF_KIND: a callback that wants numeric contacts
+// only skips it, and one looking for a free slot must not take it), under the storage lock, and returns false to stop. It may call codeplug functions, a
 // nested scan included (that one reads slot by slot). False when the codeplug can't be read
 typedef bool (*codeplug_contact_fn)(uint16_t index, const contact_t *c, void *ctx);
 bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx);
@@ -239,11 +250,13 @@ bool codeplug_listen_list(uint16_t index, listen_list_t *out);
 uint16_t codeplug_channel_talk_contact(const channel_t *ch);
 
 bool codeplug_set_dmr_id(uint32_t id);		// 1..CODEPLUG_DMR_ID_MAX, 0 = none
+// A numeric contact, or a kind contact: a name, type CONTACT_OF_KIND | kind with the kind 1-0x7E, and the address in
+// id and id_lo
 bool codeplug_set_contact(uint16_t index, const contact_t *c);
 bool codeplug_delete_contact(uint16_t index);
 bool codeplug_set_listen_list(uint16_t index, const listen_list_t *l);
 bool codeplug_delete_listen_list(uint16_t index);
-// The first contact with this ID: group true finds a talkgroup (or all call for 0xFFFFFF), false a private contact.
+// The first numeric contact with this ID (a kind contact never matches): group true finds a talkgroup (or all call for 0xFFFFFF), false a private contact.
 // Reads every contact record (24 KB of flash) in the worst case: cache the answer
 bool codeplug_contact_find(uint32_t id, bool group, contact_t *out);
 // The same, its index (0: none, or a contact record that couldn't be read); out may be NULL

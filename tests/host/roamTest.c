@@ -746,7 +746,7 @@ bool codeplug_zone(uint16_t i, zone_t *out)
 	*out = zone;
 	return true;
 }
-static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 }, { "World", 91, CONTACT_GROUP, 0 } };
+static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0, 0 }, { "World", 91, CONTACT_GROUP, 0, 0 } };
 uint32_t codeplug_dmr_id(void) { return 9996543; }
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max) { (void)key; (void)buf; (void)max; return -1; }	// no settings area
 bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n) { (void)ops; (void)n; return false; }

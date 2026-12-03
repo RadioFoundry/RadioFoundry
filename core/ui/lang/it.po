@@ -783,6 +783,11 @@ msgid "%: charge soon"
 msgstr "%: ricarica presto"
 
 #: core/ui/ui_app.c
+msgctxt "HEAT_BANNER_TOO_HOT"
+msgid "Radio too hot: let it cool"
+msgstr "Radio troppo calda: lasciala raffreddare"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_BACK_ON"
 msgid "Back on "
 msgstr "Di nuovo su "
@@ -1783,6 +1788,16 @@ msgid "OK send  Back"
 msgstr "OK invia  Indietro"
 
 #: core/ui/ui_menus.c
+msgctxt "M17_TOAST_CONTACT_M17_ONLY"
+msgid "M17 contact: M17 channels only"
+msgstr "Contatto M17: solo canali M17"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_TOAST_TALK_TO_FAILED"
+msgid "Couldn't queue Talk to"
+msgstr "Impossibile impostare la destinazione"
+
+#: core/ui/ui_menus.c
 msgctxt "VALUE_NO_NAME"
 msgid "(no name)"
 msgstr "(senza nome)"
@@ -2651,6 +2666,16 @@ msgstr "Gruppo"
 msgctxt "CONTACT_VALUE_CHANNEL_DEFAULT"
 msgid "Channel's"
 msgstr "Del canale"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_WHY_CALLSIGN_FIRST"
+msgid "Type its callsign first"
+msgstr "Digita prima il suo nominativo"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_WHY_NOT_ALL"
+msgid "ALL can't be a contact"
+msgstr "ALL non può essere un contatto"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_WHY_ID_FIRST"
@@ -4608,14 +4633,9 @@ msgid "{PTT once  OK use  Hold OK set|OK use  Hold OK set}"
 msgstr "{PTT una volta  OK usa  Tieni OK imposta|OK usa  Tieni OK imposta}"
 
 #: core/ui/ui_menus.c
-msgctxt "M17_ROW_TALK_OTHER"
-msgid "Other…"
-msgstr "Altro…"
-
-#: core/ui/ui_menus.c
-msgctxt "M17_TOAST_TALK_TO_FAILED"
-msgid "Couldn't queue Talk to"
-msgstr "Impossibile impostare la destinazione"
+msgctxt "M17_ROW_TYPE_CALLSIGN"
+msgid "Type a callsign…"
+msgstr "Digita un nominativo…"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_ROW_SKIP_FOR_NOW"
@@ -5621,6 +5641,11 @@ msgstr "EMERGENZA"
 msgctxt "EMERG_HINT"
 msgid "OK acknowledge  Back hide"
 msgstr "OK conferma  Indietro nascondi"
+
+#: core/ui/ui_screens.c
+msgctxt "HEAT_STATE_POWERING_OFF"
+msgid "Overheating, powering off"
+msgstr "Surriscaldata, spegnimento"
 
 #: core/ui/ui_screens.c
 msgctxt "VOL_LABEL_SHORT"

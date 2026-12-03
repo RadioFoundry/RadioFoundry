@@ -205,7 +205,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "storage", "dmr_ext", "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "m17", "m17_cal",
-                 "tasks_cpu"]
+                 "tasks_cpu", "m17_rx"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -231,6 +231,7 @@ OP_VFO_SFR = 38
 OP_P25 = 42
 OP_NXDN = 43
 OP_M17 = 44
+OP_THERMAL_TEST = 45
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
 CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "m17": 4}
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
@@ -1337,6 +1338,11 @@ class DebugLink:
         """A vibration pattern on the board's motor (CONFIG_VIBRATE): message | call | emergency."""
         self.radio(OP_VIBRATE, bytes([VIBES[which] if isinstance(which, str) else which]))
 
+    def thermal_test(self, c10=None):
+        """TEST HOOK: a die temperature in 0.1 C in place of the sensor's for the over-temperature monitor (RAM only, a
+        reset clears it); None gives the sensor back. A halt it causes holds until a reset (radio-features.md 5.8)."""
+        self.radio(OP_THERMAL_TEST, b"" if c10 is None else struct.pack("<h", int(c10)))
+
     def volume(self, step):
         """The speaker volume: a step 0 (mute) .. volume.max, or "knob" to give a knob radio's knob back (a radio with
         no knob goes back to its default step). Raises DebugLinkError "unavailable" on a radio whose MCU can't set it."""
@@ -1451,9 +1457,20 @@ class DebugLink:
         payload += raw
         self.radio(OP_M17, bytes(payload))
 
+    def m17_bench_views(self):
+        """The m17 and m17_cal views merged: the bench keys moved to m17_cal, older firmware has them in m17 and may
+        lack m17_cal"""
+        v = self.view(["m17"])
+        try:
+            v.update(self.view(["m17_cal"]))
+        except DebugLinkError as e:
+            if e.status not in (ST_BAD_ARG, ST_UNAVAILABLE):
+                raise
+        return v
+
     def m17_bench(self):
         """Run the receive codec bench (RADIO op 44 cmd 5) and read its result."""
-        v = self.view(["m17"])
+        v = self.m17_bench_views()
         if "c2.scratch" not in v:
             raise DebugLinkError("M17 codec bench is unavailable", ST_UNAVAILABLE)
         if v.get("m17.on") != "1":
@@ -1468,21 +1485,15 @@ class DebugLink:
             if e.status == ST_REFUSED:
                 raise DebugLinkError("M17 codec bench did not complete on the audio task", e.status) from e
             raise
-        v = self.view(["m17"])
+        v = self.m17_bench_views()
         keys = ("c2.dec_cycles", "c2.dec_crc", "c2.audio_free", "c2.scratch", "c2.dec_bytes", "c2.enc",
                 "c2.dec_mean", "c2.prof_total", "c2.probe_cycles", "c2.cos_cycles", "c2.cos_calls",
                 "c2.exp2_cycles", "c2.exp2_calls", "c2.log2_cycles", "c2.log2_calls", "c2.rfft_cycles",
                 "c2.rfft_calls", "c2.irfft_cycles", "c2.irfft_calls", "m17.voice_mem")
         result = {key: v[key] for key in keys}
-        try:
-            calibration = self.view(["m17_cal"])
-        except DebugLinkError as e:
-            if e.status not in (ST_BAD_ARG, ST_UNAVAILABLE):
-                raise
-            return result
         for key in ("c2.loop_cycles", "c2.dec_nosched", "c2.dec_masked", "c2.enc_cycles", "c2.enc_mean", "c2.enc_frame"):
-            if key in calibration:
-                result[key] = calibration[key]
+            if key in v:
+                result[key] = v[key]
         return result
 
     def vfo_sfr(self, role, inbound_ts=1, framing=0, hang=0):
@@ -2098,6 +2109,10 @@ def cmd_radio(link, a):
         link.beep(args[0] if args else "key", num(1) if len(args) > 1 else 0)
     elif op == "vibrate":             # vibrate message|call|emergency
         link.vibrate(args[0] if args else "message")
+    elif op == "thermal-test":        # thermal-test C10|clear: the over-temperature test hook (a reset clears it)
+        if not args:
+            raise SystemExit("thermal-test C10|clear (0.1 C: 860 is 86 C)")
+        link.thermal_test(None if args[0] == "clear" else num(0))
     elif op == "copy-vfo":            # the channel's settings into the VFO, and open it
         link.vfo_copy()
     elif op == "mode":                # mode fm|dmr|p25|nxdn|m17 (the VFO's own in the VFO, else temporary)
@@ -3040,23 +3055,26 @@ def self_test():
     class BenchRadio(DebugLink):
         timeout = 1.0
 
-        def __init__(self, calibration):
+        def __init__(self, calibration, bench_in_cal=False):
             self.calibration = calibration
+            self.bench_in_cal = bench_in_cal
 
         def request(self, cmd, payload=b"", timeout=None):
             if cmd == RADIO and payload == bytes([OP_M17, 5]):
                 return ST_OK, b""
             assert cmd == GET_VIEW
+            keys = ("dec_cycles dec_crc audio_free scratch dec_bytes enc dec_mean prof_total probe_cycles "
+                    "cos_cycles cos_calls exp2_cycles exp2_calls log2_cycles log2_calls rfft_cycles rfft_calls "
+                    "irfft_cycles irfft_calls").split()
+            bench = "".join(f"c2.{key}=1\n" for key in keys)
             if payload == bytes([39]):
-                keys = ("dec_cycles dec_crc audio_free scratch dec_bytes enc dec_mean prof_total probe_cycles "
-                        "cos_cycles cos_calls exp2_cycles exp2_calls log2_cycles log2_calls rfft_cycles rfft_calls "
-                        "irfft_cycles irfft_calls").split()
-                text = "m17.on=1\nm17.voice_mem=1\n" + "".join(f"c2.{key}=1\n" for key in keys)
+                text = "m17.on=1\nm17.voice_mem=1\n" + ("truncated=1\n" if self.bench_in_cal else bench)
                 return ST_OK, struct.pack("<IB", 0, 40) + text.encode("ascii")
             assert payload == bytes([40])
             if self.calibration is None:
                 raise DebugLinkError("unknown view", ST_BAD_ARG)
-            return ST_OK, struct.pack("<IB", 0, 0xFF) + self.calibration
+            text = self.calibration + (bench.encode("ascii") if self.bench_in_cal else b"")
+            return ST_OK, struct.pack("<IB", 0, 0xFF) + text
 
     legacy = BenchRadio(None).m17_bench()
     check(len(legacy) == 20 and legacy["c2.dec_mean"] == "1", "M17 bench accepts firmware without m17_cal")
@@ -3066,6 +3084,9 @@ def self_test():
     check(BenchRadio(b"c2.loop_cycles=5\nc2.dec_nosched=3\nc2.dec_masked=2\n").m17_bench() ==
           dict(legacy, **{"c2.loop_cycles": "5", "c2.dec_nosched": "3", "c2.dec_masked": "2"}),
           "M17 bench reads calibration from view 40")
+    check(BenchRadio(b"c2.loop_cycles=5\nc2.dec_nosched=3\nc2.dec_masked=2\n", bench_in_cal=True).m17_bench() ==
+          dict(legacy, **{"c2.loop_cycles": "5", "c2.dec_nosched": "3", "c2.dec_masked": "2"}),
+          "M17 bench reads its result from view 40 when the m17 view lacks it")
     print("rfoundry_debug self-test:", "ok" if ok else "FAILED")
     return 0 if ok else 1
 
@@ -3125,7 +3146,8 @@ def main(argv=None):
                                   "monitor", "clear", "reply-cancel", "hotspot-exit", "target", "contact", "call-back",
                                   "target-clear", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
-                                  "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "m17"])
+                                  "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "m17",
+                                  "thermal-test"])
     p.add_argument("args", nargs="*")
     p = sub.add_parser("m17", help="M17 codec bench (selected M17 channel, receive only)")
     p.add_argument("op", choices=["bench"])

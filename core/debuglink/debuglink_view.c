@@ -555,12 +555,26 @@ static void cps_section(dl_text_t *t)
 
 // The board's name and its own keys, each prefixed "board." (bring-up readings a HIL test checks; docs/spec/debuglink.md
 // 3.7)
-static void board_section(dl_text_t *t)
+static void board_section(const radio_view_t *v, dl_text_t *t)
 {
 	char line[80];
 
 	dl_text_kv_str(t, "board.name", board.name);
 	dl_text(t, "board.variant_mismatch=%u\n", board_variant_mismatch() ? 1u : 0u);
+	if (board.power != NULL && board.power->temp_c10 != NULL) {
+		dl_text(t, "board.mcu_temp_c10=%d\n", board.power->temp_c10());	// -32768 until the first reading settles
+	}
+#if CONFIG_THERMAL
+	// The over-temperature monitor (radio-features.md 5.8): its level, the reading it last acted on (the test value
+	// while one is set), warnings entered, banners shown (warnings and reminders), halts, parked, test value in force
+	static const char *const levels[] = { "ok", "warn", "halt" };
+	dl_text(t, "thermal=%s\nthermal.c10=%d\nthermal.warnings=%u\nthermal.popups=%u\n",
+		v->thermal < 3 ? levels[v->thermal] : "?", v->temp_c10, v->thermal_warnings, v->thermal_popups);
+	dl_text(t, "thermal.halts=%u\nthermal.off=%u\nthermal.test=%u\n", v->thermal == RADIO_THERM_HALT ? 1u : 0u,
+		v->thermal_off, v->thermal_test);
+#else
+	(void)v;
+#endif
 	for (uint8_t i = 0; board.view_line != NULL && i < 0xFFu && !t->full; i++) {
 		if (!board.view_line(i, line, sizeof(line))) {
 			break;
@@ -601,19 +615,27 @@ static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dm
 						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
 						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
 						  "t3_ra", "p25", "p25_trunk", "nxdn", "m17", "m17_cal",
-#if CONFIG_TASK_CPU
-						  "tasks_cpu",
-#endif
-};
+						  "tasks_cpu", "m17_rx" };
 
 const char *debuglink_view_name(uint8_t section)
 {
-	return (section < DL_VIEW_COUNT) ? section_names[section] : NULL;
+	if (section >= DL_VIEW_COUNT || (!CONFIG_TASK_CPU && section == DL_VIEW_TASKS_CPU)) {
+		return NULL;
+	}
+	return section_names[section];
+}
+
+uint8_t debuglink_view_next(uint8_t section)
+{
+	do {
+		section++;
+	} while (section < DL_VIEW_COUNT && debuglink_view_name(section) == NULL);
+	return section < DL_VIEW_COUNT ? section : DL_VIEW_COUNT;
 }
 
 void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t)
 {
-	if (section >= DL_VIEW_COUNT) {
+	if (debuglink_view_name(section) == NULL) {
 		return;
 	}
 	dl_text(t, "section=%s\n", section_names[section]);
@@ -692,7 +714,7 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		debuglink_view_watchdog(t);
 		break;
 	case DL_VIEW_BOARD:
-		board_section(t);
+		board_section(v, t);
 		break;
 	case DL_VIEW_RESET:
 		debuglink_view_reset(t);
@@ -747,7 +769,10 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_M17_CAL:
 #if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
+		// The bench result lives here, not in the m17 view: with the packet keys that one outgrew a reply and cut
+		// them off (truncated=1). Both together are under 1,000 bytes at their widest values.
 		debuglink_m17_cal_view(t);
+		debuglink_m17_bench_view(t);
 #endif
 		break;
 #if CONFIG_TASK_CPU
@@ -755,6 +780,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		debuglink_view_tasks_cpu(t);
 		break;
 #endif
+	case DL_VIEW_M17_RX:
+		debuglink_view_m17_rx(t);
+		break;
 	case DL_VIEW_USRP:
 #if CONFIG_NET_USRP
 		usrp_net_view(t);

@@ -79,6 +79,24 @@ static void power_off(bool knob)
 	ui_notify(&ev);			// "Couldn't switch off"; the UI waits a whole period again
 }
 
+#if CONFIG_THERMAL
+#define THERMAL_SHOW_MS		4000	// "Overheating, powering off" on the screen this long before the latch drops
+
+// The radio core halted for heat and parked: the transmitter off, the audio muted (radio-features.md 5.8). The UI shows
+// its overheating screen; after THERMAL_SHOW_MS the settings are saved and the latch drops. A radio still running then
+// (no software power off, or the knob holds the supply) stays parked with the screen up and the watchdog fed (by the
+// idle task): no transmission until a reset
+static void thermal_off(void)
+{
+	hal_delay_ms(THERMAL_SHOW_MS);
+	settings_flush();
+	board.power->latch(false);
+	for (;;) {
+		hal_delay_ms(1000);
+	}
+}
+#endif
+
 // The stored "Use anyway" (settings_t.cp_flags) mirrors the codeplug's: set when the owner chose it, cleared when a
 // codeplug was written since (codeplug_written) or a factory reset (docs/spec/codeplug-native.md 2)
 static void accept_sync(void)
@@ -145,6 +163,11 @@ static void startup_task(void *arg)
 		settings_poll(hal_millis());	// saves here, so no other task waits for the flash
 		storage_job_poll();		// and the codeplug writes the UI asks for (save to channel, factory reset)
 		accept_sync();
+#if CONFIG_THERMAL
+		if (radio_thermal_off_wanted()) {
+			thermal_off();		// does not return
+		}
+#endif
 		if (!board.power->switch_on() || radio_power_off_wanted()) {
 			power_off(true);	// the knob, or the radio core after a long critical battery (battery_off_s)
 		} else if (ui_app_power_off_due()) {

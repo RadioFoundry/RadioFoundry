@@ -138,6 +138,9 @@ static bool map_one(uint16_t index, const contact_t *have, void *ctx)
 		}
 		return true;
 	}
+	if (have->type & CONTACT_OF_KIND) {
+		return true;	// a kind contact (M17): its slot is taken, and no zone-share contact is one
+	}
 	for (int k = 0; k < rec.contacts; k++) {
 		if (needed[k] && (contact_index[k] == 0) && zsContactAt(&rec, k, &c) && (c.id == have->id) && (c.type == have->type)) {
 			contact_index[k] = index;

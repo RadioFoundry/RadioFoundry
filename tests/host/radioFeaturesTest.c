@@ -64,6 +64,7 @@ static struct {
 	int status_asleep;	// status() calls while the receiver sleeps (must stay 0)
 	sig_t sig[MAX_SIG];
 	uint16_t battery_mv;
+	int16_t temp_c10;	// the die temperature (hal_power_t.temp_c10)
 	uint8_t mic;
 	bool has_tx_tone;
 	bool has_tail;		// tx_tail starts one (the board's TX tone is DCS)
@@ -201,6 +202,7 @@ static void p_led(uint8_t which, bool on) { hw.led[which] = on; }
 static uint16_t p_battery_mv(void) { return hw.battery_mv; }
 static uint8_t p_battery_pct(void) { return hw.battery_mv >= 7400 ? 50 : 5; }
 static uint8_t p_mic(void) { return hw.mic; }
+static int16_t p_temp(void) { return hw.temp_c10; }
 static void p_vibrate(uint16_t ms)
 {
 	if (hw.vibes < 8) {
@@ -211,7 +213,7 @@ static void p_vibrate(uint16_t ms)
 }
 static const hal_power_t fake_power = {
 	.led = p_led, .battery_mv = p_battery_mv, .battery_pct = p_battery_pct, .mic_level = p_mic,
-	.vibrate = p_vibrate,
+	.vibrate = p_vibrate, .temp_c10 = p_temp,
 };
 // A mobile that measures its DC input (supply_mv) and has no battery; the battery hooks stay to show they aren't read
 static uint16_t p_supply_mv(void) { return hw.battery_mv; }
@@ -348,7 +350,7 @@ bool codeplug_zone(uint16_t i, zone_t *out)
 	*out = i == 0 ? zone : zone2;
 	return true;
 }
-static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 } };
+static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0, 0 } };
 uint32_t codeplug_dmr_id(void) { return 9996543; }
 // The settings area holds only the Settings > Sound tone keys here: one-byte bools, -1 absent (kv_tone_set)
 static int16_t kv_tone[CODEPLUG_KEY_TX_DENY_TONE - CODEPLUG_KEY_CALL_END_TONE + 1] = { -1, -1, -1, -1 };
@@ -511,6 +513,8 @@ static void signal_on(int i, uint32_t hz, uint8_t noise, subtone_t tone)
 
 static const subtone_t no_tone = { TONE_NONE, 0 };
 
+static int16_t start_temp = 250;	// the die temperature at start-up
+
 static void start(void)
 {
 	memset(&air, 0, sizeof(air));
@@ -519,6 +523,7 @@ static void start(void)
 	sim_reset();
 	memset(&hw, 0, sizeof(hw));
 	hw.battery_mv = 8000;
+	hw.temp_c10 = start_temp;
 	hw.has_tx_tone = true;
 	v_enc_blocks = v_enc_tone = v_enc_first = v_enc_last = 0;
 	beep_reset_stats();
@@ -3623,6 +3628,106 @@ static void test_battery(void)
 	CHECK(!sm.view.power_off && sm.view.battery == RADIO_BATT_OK);
 }
 
+// The over-temperature monitor in the radio core (radio-features.md 5.8): a reading a second, the warning after 3 s at
+// 65 C with its tone once and a banner count, a reminder without the tone, back to ok under 60 C; at 80 C for 3 s the
+// transmission ends first, then the radio parks (transmitter off, audio off) and asks the housekeeping task to switch
+// off; nothing keys after that, whatever the temperature does
+static void test_thermal(void)
+{
+	start();
+	run(1500);
+	CHECK(sm.view.thermal == RADIO_THERM_OK && sm.view.temp_c10 == 250 && !sm.view.thermal_off);
+	beep_stats_t b0, b1;
+	beep_get_stats(&b0);
+	hw.temp_c10 = 660;
+	run(2500);
+	CHECK(sm.view.thermal == RADIO_THERM_OK && sm.view.temp_c10 == 660);	// not 3 s yet
+	run(1500);
+	beep_get_stats(&b1);
+	CHECK(sm.view.thermal == RADIO_THERM_WARN && sm.view.thermal_popups == 1 && sm.view.thermal_warnings == 1);
+	CHECK(b1.played == b0.played + 1);	// the tone once
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);		// a warning only: still transmits
+	req(RREQ_PTT, 0);
+	run(500);
+	// The reminder: the banner again, no tone
+	beep_get_stats(&b0);
+	run(THERM_REMIND_MS);
+	beep_get_stats(&b1);
+	CHECK(sm.view.thermal == RADIO_THERM_WARN && sm.view.thermal_popups == 2 && sm.view.thermal_warnings == 1);
+	CHECK(b1.played == b0.played);
+	// Hysteresis: 62 C keeps it, 59 C clears it at once; back at 65 C it takes 3 s again
+	hw.temp_c10 = 620;
+	run(2000);
+	CHECK(sm.view.thermal == RADIO_THERM_WARN);
+	hw.temp_c10 = 590;
+	run(1100);
+	CHECK(sm.view.thermal == RADIO_THERM_OK);
+	hw.temp_c10 = 650;
+	run(2000);
+	CHECK(sm.view.thermal == RADIO_THERM_OK);
+	run(2000);
+	CHECK(sm.view.thermal == RADIO_THERM_WARN && sm.view.thermal_warnings == 2);
+
+	// The halt while transmitting: unkeyed first (tx_off), and only then parked and off wanted
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
+	int off0 = hw.tx_off_calls, tx0 = hw.tx_calls;
+	hw.temp_c10 = 810;
+	run(2500);
+	CHECK(sm.view.thermal == RADIO_THERM_WARN && sm.view.state == RS_TX);	// not 3 s yet
+	bool unkeyed_first = true;
+	for (int i = 0; i < 400 && !sm.view.thermal_off; i++) {
+		run(5);
+		if (sm.view.thermal == RADIO_THERM_HALT && sm.view.thermal_off && hw.tx_off_calls == off0) {
+			unkeyed_first = false;
+		}
+	}
+	CHECK(sm.view.thermal == RADIO_THERM_HALT && sm.view.thermal_off && unkeyed_first);
+	CHECK(sm.view.state == RS_IDLE && hw.tx_off_calls > off0 && !hw.audio);
+	// PTT is still held: nothing keys, nor does a new press or a cooler reading
+	req(RREQ_PTT, 0);
+	req(RREQ_PTT, 1);
+	hw.temp_c10 = 300;
+	run(5000);
+	CHECK(hw.tx_calls == tx0 && sm.view.state == RS_IDLE && sm.view.thermal == RADIO_THERM_HALT);
+	req(RREQ_PTT, 0);
+	hw.temp_c10 = 250;
+}
+
+// At start-up a first reading already at the halt level halts at once (a reset loop can't keep cooking the radio);
+// below it, the 3 s apply
+static void test_thermal_boot(void)
+{
+	thermal_t t;
+	thermal_init(&t);
+	CHECK(thermal_update(&t, 850, 10) == THERM_EV_HALT);	// the module: the first reading
+	start_temp = 850;	// through the radio core: a start whose first reading is hot
+	start();
+	CHECK(sm.view.thermal == RADIO_THERM_HALT && sm.view.thermal_off && sm.view.temp_c10 == 850);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_IDLE && hw.tx_calls == 0);
+	req(RREQ_PTT, 0);
+	start_temp = 790;	// just under: no halt until 3 s of 80 C
+	start();
+	CHECK(sm.view.thermal == RADIO_THERM_OK);
+	start_temp = 250;
+}
+
+// The debug link's test hook (RREQ_THERMAL_TEST): its value in place of the sensor's, until cleared
+static void test_thermal_test_value(void)
+{
+	start();
+	req(RREQ_THERMAL_TEST, 700);
+	run(1100);
+	CHECK(sm.view.thermal_test && sm.view.temp_c10 == 700 && sm.view.thermal == RADIO_THERM_OK);
+	run(3000);
+	CHECK(sm.view.thermal == RADIO_THERM_WARN);
+	req(RREQ_THERMAL_TEST, INT16_MIN);
+	run(1100);
+	CHECK(!sm.view.thermal_test && sm.view.temp_c10 == 250 && sm.view.thermal == RADIO_THERM_OK);
+}
+
 // CAP_NO_BATTERY: the monitor never reads the board, never warns, never refuses a transmission and never asks for
 // power off, whatever the (here absurdly low) reading says
 static void test_no_battery(void)
@@ -4816,6 +4921,9 @@ int main(void)
 	test_vox();
 	test_vox_burst();
 	test_battery();
+	test_thermal();
+	test_thermal_boot();
+	test_thermal_test_value();
 	test_no_battery();
 	test_supply_voltage();
 	test_battery_save();

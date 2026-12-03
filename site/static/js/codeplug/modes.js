@@ -55,5 +55,8 @@ export function offeredTypes(m, features) {
 		(m.systems ?? []).some((x) => x.type === s.id));
 }
 
+// Whether a radio's features name a token (null features: no radio to ask)
+export const radioHas = (features, token) => features == null || featureList(features).includes(token);
+
 // Whether a radio with these features runs a kind (null features: no radio to ask)
 export const radioRuns = (features, id) => features == null || featureList(features).includes(kindRow(id)?.feature);

@@ -57,6 +57,7 @@ is `tools/bringup.py list --radio <id>`.
 | `nxdn_scrambler` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded |
 | `m17` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded |
 | `m17_packet` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded |
+| `m17_contacts` | not recorded | not recorded | not recorded | not recorded | not written | off | not recorded | not recorded |
 | `m17_voice` | off | off | off | off | not written | off | off | off |
 | `m17_static_codec` | off | off | off | off | off | off | off | off |
 | `dmr_voice` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | partial, needs re-run |
@@ -123,6 +124,7 @@ is `tools/bringup.py list --radio <id>`.
 | `crash_screen` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ |
 | `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ |
 | `watchdog` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass |
+| `thermal` | not written | not recorded | not written | not written | not recorded | not recorded | not written | not written |
 | `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded |
 | `usb_network` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | pass, needs re-run | ✕ |
@@ -284,6 +286,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `REF_TRIM` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `BATTERY_SAVE` | ● | ● | ● | ● | ● | ● | ● | ● |
 | `VIBRATE` | ? | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ |
+| `THERMAL` | … | ● | … | … | ● | ● | … | … |
 | `GPS` | ● | ● | ✕ | ● | ● | ● | ● | ✕ |
 | `AUDIO_PROBE` | … | ○ | … | … | … | ○ | ○ | … |
 | `STUB_ENTRY` | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -316,6 +319,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `M17` | ● | ● | ● | ● | … | ● | ● | ● |
 | `M17_PACKET` | ● | ● | ● | ● | … | ● | ● | ● |
 | `M17_VOICE` | ○ | ○ | ○ | ○ | … | ○ | ○ | ○ |
+| `M17_CONTACTS` | ● | ● | ● | ● | … | ○ | ● | ● |
 | `M17_STATIC_CODEC` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `AIR_RAW` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery |
@@ -342,6 +346,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | NXDN Scrambler (15-bit) | `NXDN_SCRAMBLER` | 468 | — | Needs `NXDN`; supports conventional voice calls. The NXDN air interface must support the requested direction. Checked on air against another radio running RadioFoundry and a commercial portable ([bring-up record](testing/dm32-bringup.md#nxdn-scrambler-interoperability)). |
 | M17 conventional (stream, packet, BERT): air-interface framing, CAN filtering, VFO and stored channels, own callsign, temporary Talk to, incoming call details on Home, and the shared messages inbox (compose, reply). Host tests cover protocol and simulated UI. Screens, CAN and voice checked on air on the DM-32UV; other radios await hardware verification. | `M17` | — | — | Needs `DMR`. On with `DMR` ([spec](spec/m17.md), [codeplug spec](spec/m17-codeplug.md), [manual](user/24-m17.md)) |
 | M17 packet mode: text messages received into the shared inbox and sent from it, with CSMA channel access. Host tests cover protocol and simulated UI; on-radio and over-the-air testing await hardware verification. | `M17_PACKET` | — | — | Needs `M17`. Off: M17 stays built without packet text messaging (sending or receiving) |
+| M17 contacts: a contact that is an M17 station (a name and a callsign) in the contact list, the Talk to picker built on them and names for callsigns on Home ([spec](spec/m17-codeplug.md), [manual](user/24-m17.md#m17-contacts)) | `M17_CONTACTS` | 2,092 | — | Needs `M17`. Off by default on the MD-UV380 for lack of flash and RAM (its default image has 36 B of flash and 60 B of RAM left); its maximal build keeps it. Off, the picker is the fixed rows and Type a callsign, and M17 contacts in the codeplug are kept and never listed. RAM: 128 B on the DM-1701. Measured on the DM-1701 default build, host tested in the simulator, not checked on a radio |
 | M17 voice (Codec 2 3200) | `M17_VOICE` | — | — | Needs `M17`. Receive and transmit checked on air on the DM-32UV through a hotspot and on simplex ([bring-up record](testing/dm32-bringup.md)) |
 | Static Codec 2 workspace | `M17_STATIC_CODEC` | — | — | Needs `M17_VOICE`. Reserves encoder and decoder workspace and queues in static RAM |
 | Basic privacy (Motorola / Anytone BP) | `DMR_PRIVACY` | 1,936 | 1,992 |  |
@@ -371,6 +376,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Beeps and alert tones | `BEEP` | 1,552 | 1,800 |  |
 | Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | — | — | Needs `BEEP`. Not measured yet: no C-SKY or ARM compiler in the session that wrote it |
 | Vibration alerts (Settings > Sound > Vibrate) | `VIBRATE` | 520* | — | Needs a vibration motor (`hal_power_t.vibrate`): none of these radios has one RadioFoundry drives. On for the DM-1801 Pro. Measured 2026-10-16 with `CONFIG_SNMP=n`; 236 B with LTO |
+| Over-temperature monitor: a warning at 65 C, a halt and switch-off at 80 C ([radio-features.md](spec/radio-features.md) 5.8) | `THERMAL` | 2,136 | 1,560 | Needs the MCU's die temperature reading (`hal_power_t.temp_c10`); not written for the MD-9600 and the HR_C7000 radios. Measured 2026-11-30 on the default builds |
 | GPS receiver: the module driver and its NMEA input (Settings > Location > GPS) | `GPS` | — | 1,196 | Needs a GPS receiver. Off, DMR GPS Info, LRRP and APRS send the fixed position when one is set ([position](spec/position.md)). MD-380 measured 2026-10-22 (LTO, 58f2cebe). The DM-1701 has none from the factory but listens for an owner-fitted one (1,308 B, LTO) |
 
 ## DMR data

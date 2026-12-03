@@ -103,6 +103,10 @@ static void cw_cancel(radio_sm_t *sm);
 #endif
 
 static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
+#if CONFIG_THERMAL
+static void thermal_test(radio_sm_t *sm, int32_t c10);
+static void thermal_start(radio_sm_t *sm);
+#endif
 #if CONFIG_M17_PACKET
 enum { M17_MSG_IDLE, M17_MSG_WAIT, M17_MSG_READY, M17_MSG_SENDING };
 
@@ -1550,11 +1554,15 @@ static bool sfr_repeats_now(void)
 
 // Every keying of the transmitter goes through here. What holds for the whole radio, whatever keys it (PTT, a reply,
 // trunking, the hotspot, a CW ID, a beacon), is checked here and not only by each path: TX inhibit, a hardware option
-// still pending, a critical battery. The test TX limit (tx_limit.h) refuses what it doesn't allow, as a board that
-// can't key there would
+// still pending, a critical battery, an over-temperature halt. The test TX limit (tx_limit.h) refuses what it doesn't
+// allow, as a board that can't key there would
 static bool tx_held(const radio_sm_t *sm)
 {
-	return sm->set.tx_inhibit || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
+	bool hot = false;
+#if CONFIG_THERMAL
+	hot = sm->thermal.level == THERM_HALT;	// for good, until a reset
+#endif
+	return sm->set.tx_inhibit || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL) || hot;
 }
 
 static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
@@ -8902,6 +8910,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	sm->view.tot_s = sm->set.tot_s;
 	sm->activity_ms = now_ms;
 	batt_init(&sm->batt);
+#if CONFIG_THERMAL
+	thermal_start(sm);
+#endif
 #if CONFIG_BEEP
 	beep_init(pcm_audio());
 #endif
@@ -9061,6 +9072,7 @@ enum {
 
 static const uint8_t req_flags[RREQ_COUNT] = {
 	[RREQ_BEEP] = RQ_ALERT,
+	[RREQ_THERMAL_TEST] = RQ_ALERT,
 	[RREQ_VIBRATE] = RQ_ALERT,
 	[RREQ_VOLUME] = RQ_ALERT,
 	[RREQ_VOLUME_OVERRIDE] = RQ_ALERT,
@@ -9757,6 +9769,12 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		return;
 	}
 #endif
+#if CONFIG_THERMAL
+	// Halted for heat: no new transmission; parked: nothing at all until a reset
+	if (sm->thermal.level == THERM_HALT && (sm->view.thermal_off || (req->type == RREQ_PTT && req->arg != 0))) {
+		return;
+	}
+#endif
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
 	if ((flags & (RQ_ALERT | RQ_KEEP_APRS)) == 0) {
@@ -9870,6 +9888,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		break;
 #endif
 	case RREQ_POWER_OFF: power_off_request(sm, req, now_ms); break;
+#if CONFIG_THERMAL
+	case RREQ_THERMAL_TEST: thermal_test(sm, req->arg); break;
+#endif
 	case RREQ_RELOAD: reload_request(sm, busy, now_ms); break;
 #if CONFIG_SCAN
 	case RREQ_SCAN: scan_request(sm, req, now_ms); break;
@@ -10089,6 +10110,138 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 }
 
+#if CONFIG_THERMAL
+// --- Over-temperature monitor (thermal.h, radio-features.md 5.8) ---
+
+_Static_assert((int)RADIO_THERM_WARN == (int)THERM_WARN && (int)RADIO_THERM_HALT == (int)THERM_HALT, "view.thermal");
+
+#define THERM_UNKEY_MS	2000	// after the halt, how long a transmission has to end on its own before tx_off ends it
+
+static bool thermal_halted(const radio_sm_t *sm)
+{
+	return sm->thermal.level == THERM_HALT;
+}
+
+static bool on_air(const radio_sm_t *sm)
+{
+	bool tx = sm->view.state == RS_TX;
+#if CONFIG_DMR
+	tx = tx || sm->dmr_keyed;
+#endif
+#if RADIO_SM_CW
+	tx = tx || sm->cw_phase != 0;
+#endif
+	return tx;
+}
+
+// The halt: from here every keying is refused (tx_held). What is on the air ends through its own unkey path: PTT and
+// VOX as at a release, without the roger beep; a hotspot's keying drops at once (hotspot_arm under the hold)
+static void thermal_halt(radio_sm_t *sm, uint32_t now_ms)
+{
+	sm->thermal_halt_ms = now_ms;
+#if CONFIG_VOX
+	sm->vox_keyed = sm->view.vox_keyed = false;
+#endif
+#if CONFIG_DMR_EMERGENCY
+	sm->em_keyed = false;
+#endif
+#if CONFIG_FM_TX_TONES
+	sm->burst_keyed = false;
+#endif
+	ptt_release(sm, false, now_ms);
+#if CONFIG_DMR
+	if (sm->hotspot) {
+		hotspot_arm(sm);
+	}
+#endif
+	changed(sm);
+}
+
+// Halted and the transmission over (or THERM_UNKEY_MS gone): the transmitter off whatever is left, the speaker off and
+// the LEDs dark, and the housekeeping task told to switch off (view.thermal_off). The radio core does nothing more
+static void thermal_park(radio_sm_t *sm)
+{
+	if (on_air(sm)) {
+		board.radio->tx_off();
+#if CONFIG_DMR
+		sm->dmr_keyed = false;
+#endif
+	}
+	sm->ptt = false;
+	sm->view.state = RS_IDLE;
+	sm->view.monitor = false;
+	board.radio->audio(false);
+	if (board.power != NULL && board.power->led != NULL) {
+		board.power->led(LED_GREEN, false);
+		board.power->led(LED_RED, false);
+	}
+	sm->view.thermal_off = true;
+	changed(sm);
+}
+
+// A reading a second (the test value in its place while there is one). True once parked: the rest of the poll is
+// skipped, and from the next poll on all of it (radio_sm_poll)
+static bool thermal_poll(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (thermal_halted(sm)) {
+		if (on_air(sm) && now_ms - sm->thermal_halt_ms < THERM_UNKEY_MS) {
+			return false;	// the poll goes on, so the transmission can end
+		}
+		thermal_park(sm);
+		return true;
+	}
+	if (sm->thermal.seen && now_ms - sm->thermal_ms < THERM_PERIOD_MS) {
+		return false;
+	}
+	int16_t c10 = sm->thermal_fake;
+	if (c10 == THERM_NONE && board.power != NULL && board.power->temp_c10 != NULL) {
+		c10 = board.power->temp_c10();
+	}
+	if (c10 == THERM_NONE) {
+		return false;	// no sensor, or no reading yet: the first one is taken as soon as there is one
+	}
+	sm->thermal_ms = now_ms;
+	therm_event_t ev = thermal_update(&sm->thermal, c10, now_ms);
+	if (c10 / 10 != sm->view.temp_c10 / 10 || sm->thermal.level != sm->view.thermal) {
+		changed(sm);	// published in whole degrees (the view's own field stays exact)
+	}
+	sm->view.temp_c10 = c10;
+	sm->view.thermal = sm->thermal.level;
+	sm->view.thermal_warnings = sm->thermal.warnings;
+	switch (ev) {
+	case THERM_EV_WARN:
+		beep(sm, BEEP_OVERHEAT);
+		/* fall through */
+	case THERM_EV_REMIND:
+		sm->view.thermal_popups++;
+		changed(sm);
+		break;
+	case THERM_EV_HALT:
+		thermal_halt(sm, now_ms);
+		break;
+	default:
+		break;
+	}
+	return false;
+}
+
+// Out of line: radio_sm_init's frame is on the start task's deepest path (stack-check.md)
+static void __attribute__((noinline)) thermal_start(radio_sm_t *sm)
+{
+	thermal_init(&sm->thermal);
+	sm->thermal_fake = THERM_NONE;
+	sm->view.temp_c10 = INT16_MIN;
+}
+
+static void thermal_test(radio_sm_t *sm, int32_t c10)
+{
+	sm->thermal_fake = c10 >= INT16_MIN && c10 <= INT16_MAX ? (int16_t)c10 : THERM_NONE;
+	sm->view.thermal_test = sm->thermal_fake != THERM_NONE;
+	sm->thermal_ms = sm->led_now - THERM_PERIOD_MS;	// read at the next poll
+	changed(sm);
+}
+#endif
+
 #if CONFIG_BATTERY_SAVE
 static bool save_allowed(const radio_sm_t *sm, uint32_t now_ms)
 {
@@ -10303,6 +10456,11 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
 	radio_status_t st;
+#if CONFIG_THERMAL
+	if (sm->view.thermal_off) {
+		return;		// parked for heat (thermal_park): nothing more until a reset, no beep included
+	}
+#endif
 	sm->led_now = now_ms;
 	if (sm->led_timed || sm->deny_led || ptt_line_stuck()) {
 		outputs(sm);	// as in radio_sm_tick: some paths below return before their outputs()
@@ -10315,6 +10473,11 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 	follow_volume(sm);
 	battery_poll(sm, now_ms);
+#if CONFIG_THERMAL
+	if (thermal_poll(sm, now_ms)) {
+		return;		// parked for heat: nothing more until a reset
+	}
+#endif
 #if CONFIG_DMR_AES
 	if (!sm->ptt && sm->view.state != RS_TX && !dmr_tx_phase(dmr_call_view()->phase))
 		radio_aes_poll(&sm->view.ch, sm->own_id, now_ms);
@@ -10637,6 +10800,11 @@ static void t3_kv_retry(radio_sm_t *sm)
 
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_THERMAL
+	if (sm->view.thermal_off) {
+		return;		// parked for heat: no call stack, no outputs (the speaker stays off) until a reset
+	}
+#endif
 	sm->led_now = now_ms;
 	if (codeplug_kv_serial() != kv_seen) {
 #if CONFIG_DMR_AES

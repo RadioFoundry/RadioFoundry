@@ -785,6 +785,11 @@ msgid "%: charge soon"
 msgstr "%：请尽快充电"
 
 #: core/ui/ui_app.c
+msgctxt "HEAT_BANNER_TOO_HOT"
+msgid "Radio too hot: let it cool"
+msgstr "电台过热：请降温"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_BACK_ON"
 msgid "Back on "
 msgstr "已回到 "
@@ -1785,6 +1790,16 @@ msgid "OK send  Back"
 msgstr "OK 发送  返回"
 
 #: core/ui/ui_menus.c
+msgctxt "M17_TOAST_CONTACT_M17_ONLY"
+msgid "M17 contact: M17 channels only"
+msgstr "M17联系人:仅限M17信道"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_TOAST_TALK_TO_FAILED"
+msgid "Couldn't queue Talk to"
+msgstr "无法设置目标"
+
+#: core/ui/ui_menus.c
 msgctxt "VALUE_NO_NAME"
 msgid "(no name)"
 msgstr "（无名称）"
@@ -2653,6 +2668,16 @@ msgstr "通话组"
 msgctxt "CONTACT_VALUE_CHANNEL_DEFAULT"
 msgid "Channel's"
 msgstr "信道的"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_WHY_CALLSIGN_FIRST"
+msgid "Type its callsign first"
+msgstr "请先输入其呼号"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_WHY_NOT_ALL"
+msgid "ALL can't be a contact"
+msgstr "ALL不能作为联系人"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_WHY_ID_FIRST"
@@ -4610,14 +4635,9 @@ msgid "{PTT once  OK use  Hold OK set|OK use  Hold OK set}"
 msgstr "{PTT 一次  OK 使用  长按 OK 设定|OK 使用  长按 OK 设定}"
 
 #: core/ui/ui_menus.c
-msgctxt "M17_ROW_TALK_OTHER"
-msgid "Other…"
-msgstr "其他……"
-
-#: core/ui/ui_menus.c
-msgctxt "M17_TOAST_TALK_TO_FAILED"
-msgid "Couldn't queue Talk to"
-msgstr "无法设置目标"
+msgctxt "M17_ROW_TYPE_CALLSIGN"
+msgid "Type a callsign…"
+msgstr "输入呼号……"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_ROW_SKIP_FOR_NOW"
@@ -5623,6 +5643,11 @@ msgstr "紧急呼叫"
 msgctxt "EMERG_HINT"
 msgid "OK acknowledge  Back hide"
 msgstr "OK 确认  返回 隐藏"
+
+#: core/ui/ui_screens.c
+msgctxt "HEAT_STATE_POWERING_OFF"
+msgid "Overheating, powering off"
+msgstr "过热，正在关机"
 
 #: core/ui/ui_screens.c
 msgctxt "VOL_LABEL_SHORT"

@@ -130,6 +130,9 @@ int m17_lsf_decode(const uint8_t payload[M17_PAYLOAD_BYTES], m17_fec_work_t *w, 
 
 void m17_stream_encode(const uint8_t lsf[M17_LSF_BYTES], uint8_t lich_count, uint16_t frame_num,
 		       const uint8_t stream_pl[M17_STREAM_VOICE_BITS / 8], uint8_t payload[M17_PAYLOAD_BYTES]);
+// The payload's Viterbi corrections (never negative), with the frame number and payload decoded whatever the LICH
+// gave. *lich_errs: the LICH's Golay corrections, or -1 when a word failed; lich_count and lich_chunk are then not
+// meaningful
 int m17_stream_decode(const uint8_t payload[M17_PAYLOAD_BYTES], m17_fec_work_t *w, uint8_t *lich_count,
 		      uint8_t lich_chunk[5], uint16_t *frame_num, uint8_t stream_pl[M17_STREAM_VOICE_BITS / 8],
 		      int *lich_errs);

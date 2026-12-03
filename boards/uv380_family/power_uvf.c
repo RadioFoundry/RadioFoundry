@@ -200,11 +200,16 @@ uint16_t uvf_mic_level_raw(void)
 	return adc_read(CH_MIC);
 }
 
-// Internal temperature in 0.1 C, coarse and uncalibrated (spec 11.4: 943 counts at 25 C, 3.1 counts per C)
+// Internal temperature in 0.1 C (spec 11.4): the factory calibration, or the typical slope on a part without one
 int16_t uvf_temperature_c10(void)
 {
-	int32_t raw = adc_read(CH_TEMP);
-	return (int16_t)(250 + (raw - 943) * 100 / 31);
+	return stm32_ts_read_c10(adc_read(CH_TEMP));
+}
+
+// The same for the core (hal_power_t.temp_c10), once the readings have settled
+static int16_t temp_c10(void)
+{
+	return settled() ? uvf_temperature_c10() : HAL_TEMP_NONE;
 }
 
 // Mic level 0..100 for VOX (hal_power_t.mic_level): the raw reading on the 12-bit ADC's 72 dB log scale.
@@ -223,6 +228,7 @@ const hal_power_t uvf_power = {
 	.switch_on = switch_on,
 	.led = led,
 	.mic_level = mic_level,
+	.temp_c10 = temp_c10,
 };
 
 uint16_t uvf_adc_raw(uint8_t ch)

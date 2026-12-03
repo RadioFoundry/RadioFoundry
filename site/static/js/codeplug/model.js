@@ -8,9 +8,10 @@
 // byte.
 
 import { CodeplugImage } from "./image.js";
+import { contactCall } from "./mode_m17.js";
 import {
 	LIMITS, CH_SIZE, bankBitmap, channelAddr, decodeChannel, encodeChannel, zoneLayout, decodeZone, encodeZone,
-	ZONE_BITMAP, ZONE_DATA, ZONE_RECORD, CONTACTS, CONTACT_SIZE, decodeContact, encodeContact, LIST_COUNTS, LISTS,
+	ZONE_BITMAP, ZONE_DATA, ZONE_RECORD, CONTACTS, CONTACT_SIZE, decodeContact, encodeContact, contactKept, LIST_COUNTS, LISTS,
 	LIST_SIZE, decodeList, encodeList, DTMF_CONTACTS, decodeDtmf, encodeDtmf, validDtmf, APRS_BASE, APRS_SIZE,
 	decodeAprs, encodeAprs, decodeGeneral, encodeGeneral, VFO, LUCZ,
 } from "./records.js";
@@ -18,6 +19,7 @@ import { parseTone, nameBytes } from "./fields.js";
 import { readHeader } from "./iddb.js";
 import { decodeArea, keyValid, recordValid, KEYS, RECORD_KEYS } from "./kv.js";
 import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js";
+import { radioHas } from "./modes.js";
 
 const REFS = ["contact", "rxList", "aprs"];
 
@@ -29,15 +31,18 @@ export function decode(image) {
 		iddb: readHeader(b),
 		base: image,
 	};
+	m.keptContacts = new Set();	// slots of a kind this editor doesn't know: kept, and no new contact takes one
 	for (let n = 1; n <= LIMITS.contacts; n++) {
-		const c = decodeContact(b.subarray(CONTACTS + (n - 1) * CONTACT_SIZE, CONTACTS + n * CONTACT_SIZE));
+		const rec = b.subarray(CONTACTS + (n - 1) * CONTACT_SIZE, CONTACTS + n * CONTACT_SIZE);
+		const c = decodeContact(rec);
 		if (c) m.contacts.push({ number: n, ...c });
+		else if (contactKept(rec)) m.keptContacts.add(n);
 	}
 	for (let n = 1; n <= LIMITS.rxLists; n++) {
 		const count = b[LIST_COUNTS + n - 1];
 		if (count === 0 || count === 0xFF) continue;
 		const l = decodeList(b.subarray(LISTS + (n - 1) * LIST_SIZE, LISTS + n * LIST_SIZE), count);
-		m.rxLists.push({ number: n, name: l.name, contacts: l.contacts.map((x) => find(m.contacts, x)) });
+		m.rxLists.push({ number: n, name: l.name, contacts: l.contacts.map((x) => find(m.contacts, x)).filter((c) => c?.type !== "m17") });
 	}
 	for (let n = 1; n <= LIMITS.aprs; n++) {
 		const a = decodeAprs(b.subarray(APRS_BASE + (n - 1) * APRS_SIZE, APRS_BASE + n * APRS_SIZE));
@@ -106,8 +111,8 @@ export function refNumber(x) {
 }
 
 // Every record of a table without a number, or with one another record already has, gets the lowest free number
-export function assignNumbers(list, max) {
-	const taken = new Set();
+export function assignNumbers(list, max, reserved = null) {
+	const taken = new Set(reserved ?? []);
 	const todo = [];
 	for (const x of list) {
 		if (Number.isInteger(x.number) && x.number >= 1 && x.number <= max && !taken.has(x.number)) taken.add(x.number);
@@ -123,7 +128,7 @@ export function assignNumbers(list, max) {
 
 export function numberAll(m) {
 	assignNumbers(m.channels, LIMITS.channels);
-	assignNumbers(m.contacts, LIMITS.contacts);
+	assignNumbers(m.contacts, LIMITS.contacts, m.keptContacts);
 	assignNumbers(m.rxLists, LIMITS.rxLists);
 	assignNumbers(m.dtmfContacts, LIMITS.dtmfContacts);
 	assignNumbers(m.aprs, LIMITS.aprs);
@@ -191,7 +196,7 @@ export function encode(m) {
 	for (let n = 1; n <= LIMITS.contacts; n++) {
 		const r = b.subarray(CONTACTS + (n - 1) * CONTACT_SIZE, CONTACTS + n * CONTACT_SIZE);
 		const c = contacts.get(n), have = decodeContact(r);
-		if (c && !same(have, c, ["name", "id", "type", "timeslot"])) encodeContact(c, r);
+		if (c && !same(have, c, ["name", "id", "type", "timeslot", "callsign"])) encodeContact(c, r);
 		else if (!c && have) r.fill(0xFF);
 	}
 
@@ -343,6 +348,8 @@ export function validate(m, { bands = null, features = null } = {}) {
 		for (const f of ["rxTone", "txTone"]) if (parseTone(c[f]) === null) err("channels", c, f, "bad_tone");
 		if (c.colorCode < 0 || c.colorCode > 15) err("channels", c, "colorCode", "range", { min: 0, max: 15 });
 		if (c.mode === "dmr" && !c.kind && !c.contact && !c.rxOnly) warn("channels", c, "contact", "no_contact");
+		// the radio reads an M17 contact's slot as no contact (m17-codeplug.md 5.1)
+		if (c.mode === "dmr" && !c.kind && c.contact?.type === "m17") err("channels", c, "contact", "contact_m17");
 		const band = listenBand(c.rxHz);
 		if (band && c.mode === "dmr") warn("channels", c, "mode", `listen_dmr_${band}`);
 		for (const k of REFS) if (typeof c[k] === "number") warn("channels", c, k, "dangling", { number: c[k] });
@@ -361,8 +368,13 @@ export function validate(m, { bands = null, features = null } = {}) {
 	for (const c of m.contacts) {
 		if (!c.name) err("contacts", c, "name", "no_name");
 		if (nameBytes(c.name) > LIMITS.name) err("contacts", c, "name", "too_long", { max: LIMITS.name });
-		if (c.type !== "all" && !(c.id >= 1 && c.id <= 0xFFFFFF)) err("contacts", c, "id", "id_range");
+		if (c.type === "m17") {
+			if (contactCall(c.callsign) === null) err("contacts", c, "callsign", "m17_contact_call");
+		} else if (c.type !== "all" && !(c.id >= 1 && c.id <= 0xFFFFFF)) err("contacts", c, "id", "id_range");
 	}
+	// older firmware reads an M17 contact's slot as empty, and its New contact may overwrite it (m17-codeplug.md 5.3)
+	const m17Contact = m.contacts.find((c) => c.type === "m17");
+	if (m17Contact && !radioHas(features, "M17_CONTACTS")) warn("contacts", m17Contact, "type", "m17_contacts_not_in_radio");
 	for (const l of m.rxLists) {
 		if (!l.name) err("rxLists", l, "name", "no_name");
 		if (l.contacts.length > LIMITS.rxListContacts) err("rxLists", l, "contacts", "too_many", { max: LIMITS.rxListContacts, count: l.contacts.length });

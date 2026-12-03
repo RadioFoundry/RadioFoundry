@@ -583,7 +583,7 @@ for bm in boards/*/board.mk boards/*/; do
 		# Put the M17 feature family in the companion build. Keep the other features in maximal.
 		# shellcheck disable=SC2086
 		build "$b" maximal $all_on $maximal_vars \
-			CONFIG_M17=n CONFIG_M17_PACKET=n CONFIG_M17_VOICE=n CONFIG_M17_STATIC_CODEC=n
+			CONFIG_M17=n CONFIG_M17_PACKET=n CONFIG_M17_VOICE=n CONFIG_M17_CONTACTS=n CONFIG_M17_STATIC_CODEC=n
 		# shellcheck disable=SC2086
 		build "$b" maximal-m17 $all_on $maximal_vars $maximal_m17_vars
 	else

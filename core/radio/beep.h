@@ -33,6 +33,7 @@ typedef enum {
 	BEEP_TX_PERMIT_SHORT,	// DMR: talk now, played before keying (CAP_BEEP_NOT_ON_AIR): one short tone
 	BEEP_SWEEP,		// speaker test (debug link only): a 4 s sweep, BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ
 	BEEP_SYSTEM_BACK,	// a trunked system found again, the radio back on it from its fallback channel
+	BEEP_OVERHEAT,		// the radio is too hot (radio/thermal.h): the warning, once as it starts
 	BEEP_COUNT
 } beep_t;
 

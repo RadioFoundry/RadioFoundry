@@ -16,7 +16,13 @@ TESTS   += backlightTest
 backlightTest: $(HERE)backlightTest.c $(HERE)../backlight_uvf.h $(ROOT)/tests/host/fuzz.h
 	$(CC) $(CFLAGS) -I$(dir $<).. -I$(ROOT)/tests/host -Wshadow -o $@ $(filter %.c,$^)
 
-run-boards:: calibrationTest calibrationTestMduv380 backlightTest
+# The timers' count clocks and the LCD bus phases at each clock profile (timing_uvf.h)
+TESTS   += uvfTimingTest
+uvfTimingTest: $(HERE)uvfTimingTest.c $(HERE)../timing_uvf.h $(HERE)../backlight_uvf.h $(ROOT)/platform/stm32f4/clock_math.h
+	$(CC) $(CFLAGS) -I$(dir $<).. -I$(ROOT)/platform/stm32f4 -Wshadow -o $@ $(filter %.c,$^)
+
+run-boards:: calibrationTest calibrationTestMduv380 backlightTest uvfTimingTest
 	./calibrationTest
 	./calibrationTestMduv380
 	./backlightTest
+	./uvfTimingTest

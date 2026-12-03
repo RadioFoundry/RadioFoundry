@@ -60,17 +60,18 @@ enum {
 	DL_VIEW_NXDN,		// NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c)
 	DL_VIEW_M17,		// M17 on the channel: the call, CAN, BERT counters (debuglink_view_m17.c)
 	DL_VIEW_M17_CAL,		// M17 codec bench calibration (debuglink_m17_bench.c)
-#if CONFIG_TASK_CPU
-	DL_VIEW_TASKS_CPU,	// task run-time counters and window shares
-#endif
+	DL_VIEW_TASKS_CPU,	// task run-time counters and window shares; not there without CONFIG_TASK_CPU (debuglink_view_name)
+	DL_VIEW_M17_RX,		// M17 voice receive FEC: Viterbi corrections, LICH failures, LSFs (debuglink_view_m17.c)
 	DL_VIEW_COUNT
 };
 #define DL_VIEW_VERSION		5	// bumped when a key changes meaning or goes away (new keys don't bump it)
 
 // Render one section of v into t. Every section starts with "section=<name>"
 void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t);
-// A section's name ("core", ...), NULL past the last
+// A section's name ("core", ...), NULL past the last and for one this build leaves out
 const char *debuglink_view_name(uint8_t section);
+// The section after this one this build has, DL_VIEW_COUNT past the last
+uint8_t debuglink_view_next(uint8_t section);
 
 // The DMR sections (part 0: DL_VIEW_DMR, 1: DL_VIEW_DMR_CALL, 2: DL_VIEW_DMR_STATS), in their own file so the DMR
 // integration can change them without touching the rest; built without DMR they say "dmr.built=0"
@@ -83,7 +84,8 @@ void debuglink_dmr_reset(void);
 
 // The radio features (debuglink_view_radio.c): the "features" section, and the RADIO operations for scan, beeps, the
 // tone burst, one setting, roaming, vibration, volume, the DMR voice test signal, DTMF keys, the test TX limit, the PA
-// drive, the DMR PA key-up constants, the VFO's SFR role, the P25 and the NXDN settings (DL_OP_*;
+// drive, the DMR PA key-up constants, the VFO's SFR role, the P25 and the NXDN settings, the over-temperature test value
+// (DL_OP_*;
 // returns a DL_ST_* status)
 void debuglink_view_radio(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_audio(dl_text_t *t);
@@ -98,6 +100,8 @@ void debuglink_nxdn_reset(void);
 // The m17 section (debuglink_view_m17.c; "m17.built=0" without CONFIG_M17) and its counter reset
 void debuglink_view_m17(const radio_view_t *v, dl_text_t *t);
 void debuglink_m17_reset(void);
+// The m17_rx section (the same file; nothing but its name without CONFIG_M17_VOICE)
+void debuglink_view_m17_rx(dl_text_t *t);
 void debuglink_view_keys(dl_text_t *t);
 enum {
 	DL_OP_SCAN = 20, DL_OP_SCAN_VFO = 21, DL_OP_BEEP = 22, DL_OP_TONE_BURST = 23, DL_OP_SETTING = 24,
@@ -114,6 +118,7 @@ enum {
 	DL_OP_P25 = 42,
 	DL_OP_NXDN = 43,
 	DL_OP_M17 = 44,
+	DL_OP_THERMAL_TEST = 45,
 };
 uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *args, uint16_t len);
 // After a reply: the host port's reattach a PA key run asked for (PA_KEYRUN_FLAG_REATTACH); else a no-op
@@ -125,7 +130,7 @@ static inline bool debuglink_is_feature_op(uint8_t op)
 	       op == DL_OP_DMR_FIELDS || op == DL_OP_VFO_COPY || op == DL_OP_VOICE_TEST || op == DL_OP_DTMF ||
 	       op == DL_OP_TX_LIMIT || op == DL_OP_TX_DRIVE || op == DL_OP_PA_KEYUP || op == DL_OP_VFO_SFR ||
 	       op == DL_OP_PA_SWEEP || op == DL_OP_PA_KEYRUN || op == DL_OP_VOICE_CAPTURE ||
-	       op == DL_OP_P25 || op == DL_OP_NXDN || op == DL_OP_M17;
+	       op == DL_OP_P25 || op == DL_OP_NXDN || op == DL_OP_M17 || op == DL_OP_THERMAL_TEST;
 }
 // VERSION's codec= (hal_vocoder_id; the name the host tests use)
 static inline const char *debuglink_codec_id(const hal_vocoder_t *v)

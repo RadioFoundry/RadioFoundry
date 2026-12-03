@@ -221,6 +221,19 @@ static bool end_word_at(const air_frame_t *f, uint16_t at)
 	return errs <= 1;
 }
 
+// A stream sync in a stream call the head hook has kept is where the framer expects one: the call in hand is ended
+// only by a missed sync, a lost signal or an end marker (the framer calls rx_lost and this mode finishes the call
+// first, so a new lock never sees in_call). Its LICH is then not the proof the sync is real; the payload's own
+// count says whether the frame plays (docs/spec/m17.md 5.2)
+static bool stream_call(const m17_rx_t *rx)
+{
+#if CONFIG_M17_PACKET
+	if (rx->pkt_phase != M17_PKT_NONE)
+		return false;
+#endif
+	return rx->in_call && rx->link && rx->bert_run == 0;
+}
+
 static uint16_t rx_head(const air_frame_t *f, void *ctx)
 {
 	m17_rx_t *rx = ctx;
@@ -252,9 +265,15 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 	case M17_SYNC_ID_LSF: {
 		uint8_t lsf[M17_LSF_BYTES];
 
-		if (m17_lsf_decode(pay, &rx->work, lsf) < 0)
+		int errs = m17_lsf_decode(pay, &rx->work, lsf);
+
+		if (errs < 0)
 			return 0;
 		m17_rx_on_lsf(rx, lsf);
+#if CONFIG_M17_VOICE
+		if (rx->hooks != NULL && rx->hooks->rx_lsf_fec != NULL && m17_rx_can_passes(rx))
+			rx->hooks->rx_lsf_fec(errs, rx->ctx);
+#endif
 #if CONFIG_M17_PACKET
 		if (!(m17_rx_type(rx) & M17_TYPE_STREAM)) {
 			rx->pkt_phase = M17_PKT_LSF;
@@ -268,8 +287,15 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 	case M17_SYNC_ID_STREAM: {
 		uint8_t counter, chunk[5];
 
-		if (lich_ok(pay, &counter, chunk) < 0)
-			return 0;
+		if (lich_ok(pay, &counter, chunk) < 0) {
+			// Within a call the frame stays, without its chunk: the superframe's assembly starts again
+			if (!stream_call(rx))
+				return 0;
+			rx->lich_bad = true;
+			m17_rx_on_gap(rx);
+			return M17_FRAME_SYMS;
+		}
+		rx->lich_bad = false;
 #if CONFIG_M17_PACKET
 		// Stream takeover invalidates packet provenance without ending the current call.
 		rx->pkt_phase = M17_PKT_NONE;
@@ -338,10 +364,12 @@ static void rx_frame(const air_frame_t *f, void *ctx)
 		errs = m17_stream_decode(payload_of(f), &rx->work, &lich, chunk, &fn, pl, &lich_errs);
 		// A failed decode's frame number and payload are not meaningful
 		if (hk->rx_voice_fec != NULL) {
+			bool lich_bad = rx->lich_bad || lich_errs < 0;
+
 			if (errs < 0)
-				hk->rx_voice_fec(NULL, 0, errs, rx->ctx);
+				hk->rx_voice_fec(NULL, 0, errs, lich_bad, rx->ctx);
 			else
-				hk->rx_voice_fec(pl, fn, errs, rx->ctx);
+				hk->rx_voice_fec(pl, fn, errs, lich_bad, rx->ctx);
 		}
 		if (errs >= 0 && hk->rx_voice != NULL)
 			hk->rx_voice(pl, fn, rx->ctx);

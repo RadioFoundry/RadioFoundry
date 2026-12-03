@@ -56,6 +56,7 @@ typedef enum {
 	SCR_M17_CAN,			// Quick settings: the M17 VFO's CAN (CONFIG_M17)
 	SCR_M17_CAN_SQUELCH,		// Quick settings: the M17 VFO's CAN filter (CONFIG_M17)
 	SCR_M17_MESSAGE_TO,		// M17 message destination (Messages; CONFIG_M17_PACKET)
+	SCR_OVERHEAT,			// halted for heat: "Overheating, powering off" until the power goes (CONFIG_THERMAL)
 	SCR_COUNT
 } ui_scr_t;
 
@@ -140,6 +141,7 @@ extern ui_target_t ui_target;		// the target of SCR_ACTIONS / SCR_COMPOSE
 const radio_view_t *ui_view(void);
 ui_frame_t *ui_frame(void);
 uint8_t ui_depth(void);
+bool ui_stack_room(uint8_t n);
 void ui_push(uint8_t scr, uint16_t arg);
 #if CONFIG_M17_PACKET
 extern ui_msg_t ui_message_scratch;
@@ -165,6 +167,19 @@ void ui_aprs_compose(const char *call);
 #if CONFIG_CONTACT_EDIT
 // The contact editor on a new contact for t: its ID, type and name (a talkgroup or ID as its name when it has none)
 void ui_new_contact(const ui_target_t *t);
+#endif
+#if CONFIG_M17
+// The M17 Talk to picker from Quick
+void ui_m17_pick_quick(void);
+#endif
+#if CONFIG_M17_CONTACTS
+// The M17 contact in a slot of the contact table, and its address
+bool ui_m17_slot(uint16_t slot, contact_t *c, uint64_t *addr);
+// OK on an M17 contact (Contacts, Find): the temporary Talk to of an M17 channel or VFO, else a toast
+void ui_m17_contact_talk(uint64_t addr);
+#if CONFIG_CONTACT_EDIT
+void ui_new_m17_contact(uint64_t addr);	// the contact editor on a new M17 contact (Talk to's Save as contact)
+#endif
 #endif
 // Talk to a target: temporary (SELECT) or permanent (long SELECT); goes Home and says what happened
 void ui_talk(const ui_target_t *t, bool permanent);
@@ -251,6 +266,10 @@ bool ui_incoming_call_key(const input_event_t *ev);
 #endif
 void ui_emergency_draw(void);
 bool ui_emergency_key(const input_event_t *ev);
+#if CONFIG_THERMAL
+void ui_overheat_draw(void);
+bool ui_overheat_key(const input_event_t *ev);
+#endif
 void ui_diag_draw(void);
 bool ui_diag_key(const input_event_t *ev);
 void ui_home_draw(void);

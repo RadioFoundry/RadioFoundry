@@ -98,6 +98,21 @@ typedef struct {
 	uint16_t tx_mic_held, tx_mic_hold_peak;
 } m17_voice_counts_t;
 
+// The receive FEC of plain stream frames that passed CAN squelch, per call and since boot (m17v.fec_*, docs/spec/m17.md
+// 9.2). The provider task counts; a new call heard from its LSF or its LICH zeroes the call's
+#define M17_VOICE_FEC_BINS	5	// Viterbi corrections per frame: 0, 1-2, 3-5, 6-11, 12 and over
+typedef struct {
+	uint32_t frames;		// stream frames decoded
+	uint32_t sum;			// their Viterbi corrections
+	uint32_t peak;			// the most in one frame
+	uint32_t hist[M17_VOICE_FEC_BINS];
+	uint32_t over;			// frames over M17_VOICE_ERR_MAX, given to the decoder as lost
+	uint32_t lich_bad;		// frames whose LICH failed its Golay check, payload decoded anyway
+	uint32_t lich_played;		// ... of them, at or under M17_VOICE_ERR_MAX: played
+	uint32_t lsf;			// link setup frames whose CRC passed
+	uint32_t lsf_sum, lsf_peak;	// their Viterbi corrections
+} m17_voice_fec_t;
+
 // Set the board's PCM audio interface once at startup
 void m17VoiceInit(const hal_audio_t *audio);
 // Radio task, every tick: our callsign as an M17 address (0: none) and whether a transmission is under way (keyed up
@@ -131,6 +146,10 @@ typedef bool (*m17_voice_mixer_t)(int16_t *spk);
 void m17VoiceSetMixer(m17_voice_mixer_t mixer);
 const m17_engine_hooks_t *m17VoiceHooks(void);
 void m17VoiceGetCounts(m17_voice_counts_t *out);
+// The latest call's receive FEC (zero before one) and the totals since boot or the last m17VoiceFecReset. Any task
+void m17VoiceGetFec(m17_voice_fec_t *call, m17_voice_fec_t *total);
+// Both to zero (the debug link's RESET_COUNTERS). A frame counted while it runs may be kept or lost
+void m17VoiceFecReset(void);
 
 // The codec bench and a live call share decoder state. False: a call holds it, so the bench must not enter
 bool m17VoiceBenchEnter(void);

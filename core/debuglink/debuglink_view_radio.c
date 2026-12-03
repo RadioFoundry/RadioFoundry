@@ -466,6 +466,17 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			radio_req_beep(a[0]);
 		}
 		return DL_ST_OK;
+	case DL_OP_THERMAL_TEST:
+		// A TEST HOOK: c10 i16 in place of the die temperature for the over-temperature monitor, RAM only (a reset
+		// clears it); no argument gives the sensor back. A halt it causes holds until a reset all the same
+		if (len != 0 && len != 2) {
+			return DL_ST_BAD_ARG;
+		}
+		if (!CONFIG_THERMAL) {
+			return DL_ST_UNAVAILABLE;
+		}
+		radio_req_thermal_test(len == 2 ? (int16_t)(uint16_t)(a[0] | (a[1] << 8)) : INT16_MIN);
+		return DL_ST_OK;
 	case DL_OP_VIBRATE:
 		if (len < 1 || a[0] == VIBE_NONE || a[0] >= VIBE_COUNT) {
 			return DL_ST_BAD_ARG;

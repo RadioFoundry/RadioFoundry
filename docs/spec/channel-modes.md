@@ -196,8 +196,11 @@ address, an ID wider than 24 bits.
 
 **Where a target lives.** A mode whose targets fit the contact record (a numeric group or individual ID up to 24 bits
 with a call type) uses the contact list as DMR does, and its channels point at contacts. A mode with other addresses
-uses this family. A target that belongs to one channel only and is never picked from a list (a repeater's own call
-sign on that channel) lives in the channel's parameter block. A mode spec says which of the three each of its
+uses this family. A mode whose address is up to six octets may instead keep it as a **kind contact**: a record of the
+contact list whose type is `0x80 | kind`, with the six octets around the type byte (M17 contacts,
+[m17-codeplug.md](m17-codeplug.md) 5). The list keeps one entry per station and the room of the contact table; this
+family stays for addresses that don't fit. A target that belongs to one channel only and is never picked from a list (a repeater's own call
+sign on that channel) lives in the channel's parameter block. A mode spec says which of these each of its
 addresses uses.
 
 **Editor.** The contact picker of a channel asks the kind's module which list it offers: contacts, its targets, or

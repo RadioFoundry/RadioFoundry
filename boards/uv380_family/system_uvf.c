@@ -17,19 +17,10 @@
 #ifndef UVF_HSE_XTAL_FIRST
 #define UVF_HSE_XTAL_FIRST	0
 #endif
-static const stm32_clock_t clock = {
-	.hse_hz = 8000000,
-	.hse_bypass = !UVF_HSE_XTAL_FIRST,
-	.pll_m = 4,
-	.pll_n = 72,
-	.pll_p = RCC_PLLP_DIV2,
-	.pll_q = 3,
-	.ahb_div = RCC_SYSCLK_DIV1,
-	.apb1_div = RCC_HCLK_DIV2,
-	.apb2_div = RCC_HCLK_DIV1,
-	.flash_latency = FLASH_LATENCY_3,
-	.lse = true,
-};
+// The PLL, bus dividers and wait states are the build's profile (STM32_SYSCLK_MHZ, 72 or 144; platform.h): the timers,
+// the LCD bus and the HR_C6000 bus scale from the clock (stm32_tim_apb*_hz, display_uvf.c, hrc_bus.c), and SPI, I2C,
+// USART and ADC keep their rates since both APB clocks stay put
+static const stm32_clock_t clock = STM32_CLOCK_INIT(8000000, !UVF_HSE_XTAL_FIRST, true);
 
 static SemaphoreHandle_t lcdbus;
 

@@ -12,7 +12,9 @@ Set `RFOUNDRY_HIL_M17_VOICE_DIBITS` to such a file (the same packed dibit format
 `test_m17_message.py`). Until the repository ships one, the test skips with kind `opt_in` and the owner can tune the selected image to a compatible M17 source, confirm speech, and compare the same counters manually.
 
 Pass (automated): `m17v.rx_frames` increases by at least `MIN_RX_FRAMES` with `m17v.rx_lost=0`; `m17.voice_mem` stays
-1 before and after; lost and underrun counters are printed. Pass (owner): intelligible speech from the speaker (counters
+1 before and after; lost and underrun counters are printed. On firmware with the `m17_rx` view, the call's receive FEC
+(`m17v.last_fec_*`, docs/spec/m17.md 9.2) is printed, and the bench's clean signal must have no frame over the limit
+and no failed LICH. Pass (owner): intelligible speech from the speaker (counters
 alone prove receive-path activity, not audio quality).
 
 Transmit: RFOUNDRY_HIL_M17_SPEAK=1 python3 -m pytest tests/hil/test_m17_voice.py::test_m17_voice_tx_off_air -v -s --allow-rf --allow-service-stop --m17-mhz MHz
@@ -28,6 +30,7 @@ import time
 import pytest
 
 from hil_config import rig
+from rfoundry_debug import DebugLinkError, ST_BAD_ARG
 from rfoundry_hil import as_int, skip
 from test_m17 import m17_view
 
@@ -100,6 +103,22 @@ def test_m17_voice_rx(radio, sdr_bench, pytestconfig):
         print(f"\nm17 voice rx from {path}: symbols {n}, m17v {c0} -> {c1}")
         assert v1.get("m17.voice_mem") == "1", v1
         assert c1["m17v.rx_lost"] == c0["m17v.rx_lost"], f"M17 lost frames changed: {c0} -> {c1}"
+        fec = m17_rx_fec(radio)
+        if fec is not None:
+            print("m17 voice rx fec: " + " ".join(f"{k.removeprefix('m17v.last_')}={x}" for k, x in fec.items()))
+            assert (as_int(fec.get("m17v.last_fec_frames")) or 0) >= MIN_RX_FRAMES // 2, fec
+            assert fec.get("m17v.last_fec_over") == "0" and fec.get("m17v.last_lich_bad") == "0", fec
+
+
+def m17_rx_fec(radio):
+    """The latest call's receive FEC keys from the m17_rx view, None on firmware without it"""
+    try:
+        v = radio.link.view(["m17_rx"])
+    except DebugLinkError as e:
+        if e.status == ST_BAD_ARG:
+            return None
+        raise
+    return {k: x for k, x in v.items() if k.startswith("m17v.last_")}
 
 
 @pytest.mark.feature("m17_voice", owner="speak a known phrase and confirm intelligibility on a compatible receiver")
