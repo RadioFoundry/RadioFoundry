@@ -173,6 +173,86 @@ so (the debug link's `dual.both`).
 `ui_svc_receivers()` is 2 on such a radio, and `ui_svc_dual_rx(pane)` reports each pane's own receiver while the
 second one has its channel: the dual watch screens then show a call on each pane at once.
 
+### 2.3 Frequency search (CONFIG_FREQ_SEARCH)
+
+Finds the frequency of a strong transmitter near the radio, such as a handheld held next to it or a device causing
+interference, and its CTCSS tone or DCS code, and offers them to the VFO (#459; asked again in #650 and #1404).
+Receive only. Some radios' stock firmware has this as "frequency copy" or "frequency search". Which radios have it:
+[feature-matrix.md](../feature-matrix.md); a board without it lists `FREQ_SEARCH` as not written.
+
+**What a board provides.** `board.freq_search` (`hal/hal_freq_search.h`, NULL where the board has none), called from
+the radio task in FM receive:
+
+| Call | What it does |
+|---|---|
+| `available()` | Whether this unit's chip has the counter and readout (a board whose parts vary by batch checks at start-up). False: the Tools row is greyed out and START does nothing |
+| `count_start()` | Starts one count of the strongest carrier at the antenna (about 0.24 s); the receiver stays tuned where it is |
+| `count_poll(*hz)` | 0 still counting, 1 done (the frequency in Hz, corrected for the board's reference trim as its tuning is: the chip counts on its own reference, so the carrier is the count moved by -trim), -1 none running. It answers with a frequency even with nothing on air, so a count alone proves nothing (below) |
+| `count_stop()` | Ends a count and puts back what it changed |
+| `attenuate(on)` | Optional: the receiver's gain some 20 dB down while the tone is read and probed, and back after. A carrier a few cm away overloads the receiver and the high CTCSS tones are lost (measured below) |
+| `tone(*out)` | Both tone readouts on the tuned carrier, with no tone set (`fs_tone_read_t`): the frequency the CTCSS readout has locked on (Hz x 10, 0 none) and the DCS readout's bits (24 as received: the 23-bit word in any rotation). Both, because a DCS signal can lock the CTCSS readout on a low frequency |
+
+**The search.** The engine (`core/radio/freq_search.c`) has no hardware access; the radio core (`radio_sm.c`) runs the
+counter, tunes and reads, as it does for the scan engine. Request `radio_req_freq_search(cmd)`; the view's `fs_state`,
+`fs_hz`, `fs_rssi`, `fs_tone` and `fs_counts` show it (the debug link's `fs.*`, [debuglink.md](debuglink.md)).
+
+| Step | What happens |
+|---|---|
+| START | A scan stops. The radio goes to the VFO, FM with no tone, where it is (`enter_vfo`); where it was is kept |
+| Count | Counts one after another. Two in a row within 1 kHz (`FS_AGREE_HZ`), in a band the radio receives, are a candidate: the VFO tunes to their middle, rounded to 100 Hz. Otherwise count again |
+| Check | 150 ms after the tune, the RSSI there. Under -80 dBm (`FS_RSSI_MIN`) the count was no carrier: back to Count, and the next two must agree again |
+| Tone | `tone()` every 100 ms for 2 s (`FS_TONE_MS`, at most 16 readings of a kind). DCS: each reading's 23 rotations, and those of its complement, against the Golay(23,12) words; of the codes that match, a standard one (`tones_dcs`) wins over one that isn't, normal over inverted, then the lowest. A code decoded the same way twice or more is the result: a word passing the Golay check by chance is rare. Else CTCSS, from 3 readings or more between 60.0 and 260.0 Hz (`FS_CTCSS_MIN` / `_MAX`; a DCS signal locked the readout on 46.7 Hz): the median, then the nearest standard tone within 0.5 % (the readout wanders 0.1-0.3 %; 150.0 is 0.9 % from 151.4), else the value read. Else none |
+| Gain cut | From the Tone step to the result, `attenuate(true)` where the board has it (the RSSI at the result is read before); off at the result, at STOP and at a new START |
+| Probe | When the readouts found no tone: the VFO's receive tone set to each standard CTCSS tone above 183.5 Hz (`FS_PROBE_FROM`; 15 tones) in turn, 0.7 s each (`FS_PROBE_MS`; the tone squelch locked 0.37-0.52 s after a tone change on the first board), until the receiver's own tone squelch hears one (`tone_ok`, counted from 200 ms after the tone is set). While the RSSI is under `FS_RSSI_MIN` (the other radio let go) the tone being tried waits and its time starts again. Then that tone; after the last, none and the receive tone off again. Up to 10.5 s more for a carrier with no tone |
+| Found | The frequency, the tone (or none) and the RSSI, held until the next command |
+| KEEP | The VFO stays on the frequency, the tone as its receive and transmit tone (the UI's Use in VFO). Without a result, as STOP |
+| STOP | The VFO as it was before START, and back on the channel when the search started on one |
+
+The search pauses while the radio transmits and keeps the receiver awake (battery save). A DCS code comes back in its
+normal form: every standard inverted code is the same bits on air as another standard code's normal word (D023I is
+D047N, D025I D244N, D754I D116N), so the two can't be told apart and either answers that radio. Checked on air: a
+radio sending D743I was found as D654N (the same bits), and the radio set to D654N opened the sender's D743I squelch.
+
+**UI.** Tools > **Frequency search** (tool 0, the tenth: OK 6 0; a zone offer waiting moves after it, with no key, since its banner opens it): opening it starts the search. Rows: Frequency
+("Searching", then the frequency), Tone ("Reading" while it reads or probes, then the tone, the code or "None"), Signal (dBm),
+**Use in VFO** (KEEP, then Home with "VFO set"; greyed out until found), **Search again** (START). **Back** stops it.
+
+**Without a counter** (not written). A board whose chip has no counter could sweep instead, on levels ahead of the
+channel filter: watch a broadband level for a carrier near (`FS_WIDE_DB` over the quiet level), then across the band in
+`FS_COARSE_HZ` steps on an IF level that sees a carrier some hundreds of kHz away (the middle of the steps within 6 dB
+of the highest), ±1.5 coarse steps in 12.5 kHz steps on the RSSI, and ±15 kHz in 1 kHz steps: the middle of the two
+points 20 dB under the highest, since close in the RSSI saturates into a flat, uneven top many kHz wide. Only readings
+from the same carrier compare: a strong carrier makes the AGC take the gain down across the whole band. Measured on the
+first board (its hardware page): `FS_WIDE_DB` 4, `FS_COARSE_HZ` 500 kHz, within 1-1.5 kHz in about 6 s a band.
+
+Measured with the counter on the first board: the carrier 160 Hz under nominal in 0.24 s, the CTCSS readout 99.8-100.2
+Hz for 100.0, the DCS readings all decoding to the code sent (the host test `freqSearchTest` uses them).
+The whole search on that board (its hardware page): a second radio at 1 W a meter away on 446.100 MHz was found in
+2.7-3.2 s as 446.0998-446.0999 MHz, with no tone, CTCSS 100.0 and D023N as sent, and Use in VFO kept the frequency and
+D023N both ways. HIL: `tests/hil/test_freq_search.py` (no transmission).
+
+**Every standard tone on the first board** (another radio at 1 W, a meter away, 2 s each; its hardware page): all 104
+DCS codes decoded, to the code or a twin, in 4 or more of 16 readings, and none locked the CTCSS readout inside 60-260
+Hz. CTCSS 67.0-183.5 Hz were read right; above that the readout seldom reports a tone (189.9 and 203.5 at times, the
+others not). The chip's own tone squelch, set to 254.1, did open on it, so the radio hears the tone; only the readout
+misses it, and its lock threshold in percentage mode (0x52 bit 12) changed nothing: hence the Probe step. The readings
+are the host test's (`freqSearchTest`).
+
+**Close range.** With the other radio a few cm away the first board read -3 dBm, and its tone squelch never locked on
+254.1 Hz (nor its readout above 183.5 Hz); at -19 dBm, a few cm further, it locked within 0.27 s every time. Hence the
+gain cut: with it, at the close spacing (+20 dBm read before the cut, -1 dBm during it), the probe found 254.1 Hz, the
+tone squelch locking 0.27 s after the tone was set.
+
+**Open points, for the bench.**
+
+- The Probe step on the radio: whether 1 s a tone is enough at a distance, and whether another set-up makes the readout
+  lock above 183.5 Hz so it isn't needed.
+
+- How far away a carrier is still found: the counter needs a strong signal (its chip's documents give over -40 dBm at
+  the input).
+- Carriers at the band edges and on 12.5 kHz channels; a handheld keyed briefly; DMR and other digital carriers.
+- Each other board: whether its chip has a counter and a tone readout, or only the sweep levels.
+
 ## 3. FM transmit extras
 
 ### 3.1 Busy channel lockout and TX inhibit
