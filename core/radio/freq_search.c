@@ -55,12 +55,27 @@ fs_act_t freq_search_checked(freq_search_t *fs, int16_t rssi_dbm, uint32_t now_m
 	if (fs->state != FS_CHECK) {
 		return FS_ACT_NONE;
 	}
-	if (rssi_dbm < FS_RSSI_MIN) {
-		fs->checks++;
-		fs->last_hz = 0;	// the next two counts must agree again
-		enter(fs, FS_COUNT, now_ms);
-		return FS_ACT_COUNT;
+	if (fs->div == 0) {
+		if (rssi_dbm < FS_RSSI_MIN) {
+			fs->checks++;
+			fs->last_hz = 0;	// the next two counts must agree again
+			enter(fs, FS_COUNT, now_ms);
+			return FS_ACT_COUNT;
+		}
+		fs->count_hz = fs->best_hz = fs->hz;
+		fs->best_rssi = rssi_dbm;
+		fs->div = 1;
+	} else if (fs->div <= FS_HARM_MAX && rssi_dbm != INT16_MIN && rssi_dbm >= fs->best_rssi + FS_HARM_DB) {
+		fs->best_hz = fs->hz;	// a fraction of the count heard far stronger: the count was its harmonic
+		fs->best_rssi = rssi_dbm;
 	}
+	if (fs->div < FS_HARM_MAX + 1u) {
+		fs->div++;
+		fs->hz = fs->div <= FS_HARM_MAX ? round_hz(fs->count_hz / fs->div) : fs->best_hz;
+		fs->state_ms = now_ms;
+		return FS_ACT_TUNE;
+	}
+	fs->div = 0;
 	fs->rssi = rssi_dbm;
 	fs->n_ctcss = fs->n_dcs = 0;
 	enter(fs, FS_TONE, now_ms);

@@ -22,6 +22,11 @@ typedef enum { FS_ACT_NONE, FS_ACT_COUNT, FS_ACT_TUNE, FS_ACT_TONE } fs_act_t;
 #define FS_AGREE_HZ	1000u	// two counts this close are the same carrier
 #define FS_SETTLE_MS	150u	// after the tune, before the RSSI and tone are read
 #define FS_RSSI_MIN	(-80)	// dBm at the counted frequency: below this the count was not a carrier
+// A harmonic: through the other band's input the counter can count a nearby radio's 2nd or 3rd harmonic (151.82 MHz
+// counted as 303.64 and 455.46 on a UHF input). Half and a third of the count are tried too, and one heard this much
+// stronger than the count is the carrier (on the bench: +19 dBm at the carrier, -45 dBm at its 3rd harmonic)
+#define FS_HARM_DB	10
+#define FS_HARM_MAX	3u	// the highest harmonic tried
 #define FS_TONE_MS	2000u	// how long the tone is read
 #define FS_TONE_READS	16	// readings kept
 #define FS_ROUND_HZ	100u	// the frequency shown
@@ -45,6 +50,10 @@ typedef struct {
 	subtone_t dcs[FS_TONE_READS];	// decoded DCS readings
 	uint8_t n_dcs;
 	uint8_t probe;		// PROBE: the tones_ctcss index being tried
+	uint8_t div;		// CHECK: 0 the count, 2..FS_HARM_MAX fs->hz is count / div, FS_HARM_MAX + 1 back on the best
+	uint32_t count_hz;	// CHECK: the count
+	uint32_t best_hz;	// ... the strongest of the count and its fractions so far
+	int16_t best_rssi;
 } freq_search_t;
 
 void freq_search_start(freq_search_t *fs, uint32_t now_ms);
@@ -54,7 +63,9 @@ void freq_search_stop(freq_search_t *fs);
 // TUNE: tune to fs->hz and call freq_search_checked after FS_SETTLE_MS; COUNT: count again
 fs_act_t freq_search_counted(freq_search_t *fs, uint32_t hz, bool in_band, uint32_t now_ms);
 
-// The RSSI at fs->hz once settled. COUNT: not a carrier, count again; NONE: read the tone (freq_search_tone)
+// The RSSI at fs->hz once settled (INT16_MIN: fs->hz is not in a band the receiver tunes). COUNT: not a carrier,
+// count again; TUNE: tune to fs->hz (half or a third of the count, then the strongest) and call again after
+// FS_SETTLE_MS; NONE: read the tone (freq_search_tone)
 fs_act_t freq_search_checked(freq_search_t *fs, int16_t rssi_dbm, uint32_t now_ms);
 
 // A reading of the tone readouts while in FS_TONE. A CTCSS frequency outside FS_CTCSS_MIN..FS_CTCSS_MAX is no tone

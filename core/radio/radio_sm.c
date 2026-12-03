@@ -10033,9 +10033,17 @@ static void fsearch_service(radio_sm_t *sm, uint32_t now_ms)
 		break;
 	}
 	case FS_CHECK:
-		if (now_ms - sm->fs_tuned_ms >= FS_SETTLE_MS &&
-		    freq_search_checked(fs, sm->view.rssi_dbm, now_ms) == FS_ACT_COUNT) {
-			fsearch_count(sm);
+		if (now_ms - sm->fs_tuned_ms >= FS_SETTLE_MS) {
+			fs_act_t a = freq_search_checked(fs, sm->view.rssi_dbm, now_ms);
+			while (a == FS_ACT_TUNE && !board_in_band(fs->hz, false)) {
+				a = freq_search_checked(fs, INT16_MIN, now_ms);	// a fraction the receiver can't tune
+			}
+			if (a == FS_ACT_COUNT) {
+				fsearch_count(sm);
+			} else if (a == FS_ACT_TUNE) {
+				fsearch_vfo(sm, fs->hz, &none, now_ms);
+				sm->fs_tuned_ms = now_ms;
+			}
 		}
 		break;
 	case FS_TONE:

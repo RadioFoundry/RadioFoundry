@@ -160,6 +160,17 @@ static void test_ctcss(void)
 	CHECK(is_tone(freq_search_ctcss(1499), TONE_CTCSS, 1499));	// 150.0 sent, 149.9 read: 0.9 % from 151.4, kept
 }
 
+// The check at the count with rssi there, its fractions (half, a third) heard weak or out of band, then back on the
+// count: the result of that last call
+static fs_act_t checked(freq_search_t *fs, int16_t rssi, uint32_t *t)
+{
+	fs_act_t a = freq_search_checked(fs, rssi, *t += FS_SETTLE_MS);
+	while (a == FS_ACT_TUNE) {
+		a = freq_search_checked(fs, fs->hz == fs->count_hz ? rssi : -110, *t += FS_SETTLE_MS);
+	}
+	return a;
+}
+
 static void test_flow(void)
 {
 	freq_search_t fs;
@@ -182,7 +193,7 @@ static void test_flow(void)
 	CHECK(freq_search_counted(&fs, 446099840u, true, t += 240) == FS_ACT_COUNT);
 	CHECK(freq_search_counted(&fs, 446099860u, true, t += 240) == FS_ACT_TUNE);
 	// Strong: read the tone
-	CHECK(freq_search_checked(&fs, -3, t += FS_SETTLE_MS) == FS_ACT_NONE);
+	CHECK(checked(&fs, -3, &t) == FS_ACT_NONE);
 	CHECK(fs.state == FS_TONE && fs.rssi == -3);
 	static const uint16_t reads[] = { 1000, 1002, 1000, 1001, 998, 1000, 1002, 1000 };
 	bool done = false;
@@ -197,7 +208,7 @@ static void test_flow(void)
 	freq_search_start(&fs, t);
 	freq_search_counted(&fs, 446100000u, true, t += 240);
 	freq_search_counted(&fs, 446100010u, true, t += 240);
-	freq_search_checked(&fs, -20, t += FS_SETTLE_MS);
+	checked(&fs, -20, &t);
 	dcs(&fs, 0, (0x0F63u << 12) | 0x0813u, t += 100);
 	dcs(&fs, 0, (0x0381u << 12) | 0x03ECu, t += 100);
 	CHECK(nothing(&fs, t += FS_TONE_MS));
@@ -207,7 +218,7 @@ static void test_flow(void)
 	freq_search_start(&fs, t);
 	freq_search_counted(&fs, 146550000u, true, t += 240);
 	freq_search_counted(&fs, 146550200u, true, t += 240);
-	freq_search_checked(&fs, -40, t += FS_SETTLE_MS);
+	checked(&fs, -40, &t);
 	CHECK(!nothing(&fs, t += FS_TONE_MS));	// no tone read: the high tones are tried
 	CHECK(fs.state == FS_PROBE && is_tone(freq_search_probe_tone(&fs), TONE_CTCSS, 1862));
 	unsigned tried = 1;
@@ -224,7 +235,7 @@ static void test_flow(void)
 	freq_search_start(&fs, t);
 	freq_search_counted(&fs, 446099800u, true, t += 240);
 	freq_search_counted(&fs, 446099810u, true, t += 240);
-	freq_search_checked(&fs, -3, t += FS_SETTLE_MS);
+	checked(&fs, -3, &t);
 	nothing(&fs, t += FS_TONE_MS);
 	CHECK(freq_search_probed(&fs, true, true, t += 50) == FS_ACT_NONE && fs.state == FS_PROBE);	// too soon: ignored
 	while (fs.state == FS_PROBE && freq_search_probe_tone(&fs).value != 2541)
@@ -238,7 +249,7 @@ static void test_flow(void)
 	freq_search_start(&fs, t);
 	freq_search_counted(&fs, 446099800u, true, t += 240);
 	freq_search_counted(&fs, 446099810u, true, t += 240);
-	freq_search_checked(&fs, -3, t += FS_SETTLE_MS);
+	checked(&fs, -3, &t);
 	nothing(&fs, t += FS_TONE_MS);
 	CHECK(fs.state == FS_PROBE && freq_search_probe_tone(&fs).value == 1862);
 	for (unsigned i = 0; i < 10; i++)
@@ -253,7 +264,7 @@ static void test_flow(void)
 	freq_search_start(&fs, t);
 	freq_search_counted(&fs, 446099800u, true, t += 240);
 	freq_search_counted(&fs, 446099810u, true, t += 240);
-	freq_search_checked(&fs, -3, t += FS_SETTLE_MS);
+	checked(&fs, -3, &t);
 	uint32_t w = subaudio_dcs_word(0332);
 	for (unsigned i = 0; i < 6; i++) {
 		uint32_t rot = i == 0 ? w : ((w << (i * 4u)) | (w >> (23u - i * 4u))) & 0x7FFFFFu;
@@ -265,7 +276,7 @@ static void test_flow(void)
 	freq_search_start(&fs, t);
 	freq_search_counted(&fs, 446099800u, true, t += 240);
 	freq_search_counted(&fs, 446099810u, true, t += 240);
-	freq_search_checked(&fs, -3, t += FS_SETTLE_MS);
+	checked(&fs, -3, &t);
 	for (unsigned i = 0; i < 6; i++)
 		ctcss(&fs, 467, t += 100);
 	CHECK(!nothing(&fs, t += FS_TONE_MS));
@@ -274,7 +285,7 @@ static void test_flow(void)
 	freq_search_start(&fs, t);
 	freq_search_counted(&fs, 446099800u, true, t += 240);
 	freq_search_counted(&fs, 446099810u, true, t += 240);
-	freq_search_checked(&fs, -3, t += FS_SETTLE_MS);
+	checked(&fs, -3, &t);
 	for (unsigned i = 0; i < 6; i++)
 		dcs(&fs, 1000, 0xAAAAAAu, t += 100);
 	CHECK(nothing(&fs, t += FS_TONE_MS));
@@ -312,7 +323,7 @@ static void test_radio_readings(void)
 		freq_search_start(&fs, t);
 		freq_search_counted(&fs, 446099800u, true, t += 240);
 		freq_search_counted(&fs, 446099810u, true, t += 240);
-		freq_search_checked(&fs, -3, t += FS_SETTLE_MS);
+		checked(&fs, -3, &t);
 		for (unsigned k = 0; k < ctcss_reads[i].n; k++) {
 			// the driver's conversion: Hz x 10 = word / 2.064888
 			uint16_t hz = (uint16_t)(((uint64_t)ctcss_reads[i].w[k] * 125000u + 129055u) / 258111u);
@@ -328,12 +339,38 @@ static void test_radio_readings(void)
 	}
 }
 
+// A VHF radio counted through the UHF input (on the radio: a UV-5R class radio on 151.82 MHz counted as 455.46, its
+// 3rd harmonic): a third of the count is far stronger, and the result moves there; a weaker fraction is ignored
+static void test_harmonic(void)
+{
+	freq_search_t fs;
+	uint32_t t = 1000;
+	freq_search_start(&fs, t);
+	freq_search_counted(&fs, 455459900u, true, t += 240);
+	CHECK(freq_search_counted(&fs, 455460000u, true, t += 240) == FS_ACT_TUNE);
+	CHECK(freq_search_checked(&fs, -45, t += FS_SETTLE_MS) == FS_ACT_TUNE && fs.hz == 227730000u);	// half
+	CHECK(freq_search_checked(&fs, -60, t += FS_SETTLE_MS) == FS_ACT_TUNE && fs.hz == 151820000u);	// a third
+	CHECK(freq_search_checked(&fs, 19, t += FS_SETTLE_MS) == FS_ACT_TUNE && fs.hz == 151820000u);	// back on it
+	CHECK(freq_search_checked(&fs, 19, t += FS_SETTLE_MS) == FS_ACT_NONE);
+	CHECK(fs.state == FS_TONE && fs.hz == 151820000u && fs.rssi == 19);
+
+	// The count is the carrier: its fractions weaker, or not much stronger, or out of band
+	freq_search_start(&fs, t);
+	freq_search_counted(&fs, 446100000u, true, t += 240);
+	freq_search_counted(&fs, 446100000u, true, t += 240);
+	CHECK(freq_search_checked(&fs, -20, t += FS_SETTLE_MS) == FS_ACT_TUNE && fs.hz == 223050000u);
+	CHECK(freq_search_checked(&fs, -12, t += FS_SETTLE_MS) == FS_ACT_TUNE);	// 8 dB: not enough
+	CHECK(freq_search_checked(&fs, INT16_MIN, t += FS_SETTLE_MS) == FS_ACT_TUNE && fs.hz == 446100000u);
+	CHECK(freq_search_checked(&fs, -20, t += FS_SETTLE_MS) == FS_ACT_NONE && fs.hz == 446100000u);
+}
+
 int main(void)
 {
 	test_words();
 	test_dcs_readings();
 	test_ctcss();
 	test_flow();
+	test_harmonic();
 	test_radio_readings();
 	printf("freqSearchTest: %s\n", failures ? "FAILED" : "ok");
 	return failures != 0;

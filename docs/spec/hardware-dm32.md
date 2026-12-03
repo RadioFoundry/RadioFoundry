@@ -820,6 +820,7 @@ Measured with a second radio (FM, 1 W, about a meter away) on 446.100 MHz, this 
 | The probe on 254.1, logged, the second radio at about -19 dBm here | the tone squelch locked 0.26-0.27 s after the probe set 254.1, in each of 4 runs |
 | The same with this radio a few cm closer, at -3 dBm | never locked on 254.1: the search ended with None. The receiver overloads; the search now takes 0x13 to 0x0BF (about 20 dB under 0x037E, the gain loop's table) while it reads and probes the tone (`fd6818_gain_cut`) |
 | The same spacing with the gain cut (image 210fd2e3) | the RSSI +20 dBm before the cut, -1 dBm during it; the tone squelch locked on 254.1 0.27 s after it was set, and the search found CTCSS 254.1 |
+| A VHF radio (151.82 MHz, D265N) next to this one, the VFO on UHF | the search reported 455.46 MHz (its 3rd harmonic) with the right DCS code. Tuned to 151.82 the RSSI read +7 to +19 dBm and the counter 151.820000; tuned to 455.46, -35 to -52 dBm and the counter 303.64 MHz (its 2nd harmonic). The counter counts what the band input in use passes; the search now also tries half and a third of a count |
 
 **The sweep's levels.** For a board without a counter, measured the same way, both levels read after each tune with the VFO at 25 kHz:
 
