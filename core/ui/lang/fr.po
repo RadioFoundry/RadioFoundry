@@ -1563,9 +1563,9 @@ msgid "Listen"
 msgstr "Écouter"
 
 #: core/ui/ui_hunt.c
-msgctxt "HUNT_STATUS_ATT_OFF"
-msgid "Att off"
-msgstr "Att. non"
+msgctxt "HUNT_STATUS_DETUNE_OFF"
+msgid "Detune off"
+msgstr "Décalage non"
 
 #: core/ui/ui_hunt.c
 msgctxt "HUNT_STATUS_DETUNE"

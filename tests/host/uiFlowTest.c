@@ -322,13 +322,13 @@ static const flow_t flows[] = {
 #if CONFIG_FOX_HUNT
 	// Tools > Fox hunt (the last tool, no digit: Up from the first row). Position 1 is an FM channel, the radio starts on
 	// a DMR one. huntrssi feeds the meter as the radio core's polls do
-	{ "6 Fox hunt opens and starts", "dlpos:1", "ok 6 up ok", "screen=hunt hunt=1 shows=Att_off shows=Ticks", 4, false },
+	{ "6 Fox hunt opens and starts", "dlpos:1", "ok 6 up ok", "screen=hunt hunt=1 shows=Detune_off shows=Ticks", 4, false },
 	{ "6 Fox hunt refused off FM", "", "ok 6 up ok", "screen=hunt hunt=0 huntwhy=2 shows=Not_an_FM_channel", 4, false },
 	{ "6 Fox hunt: OK starts it once on FM", "ok 6 up ok dlpos:1", "ok", "hunt=1", 1, false },
 	{ "6 Fox hunt: no reading yet", "dlpos:1 ok 6 up ok", "", "shows=-- shows=dBm shows=Peak_--", 0, false },
 	{ "6 Fox hunt: the meter reads", "dlpos:1 ok 6 up ok", "huntrssi:-87", "shows=-87 shows=dBm shows=Peak_-87 shows=OK_relative", 0, false },
 	{ "6 Fox hunt: Up steps the attenuator", "dlpos:1 ok 6 up ok", "up up", "huntstep=2 shows=Detune_2_kHz", 2, false },
-	{ "6 Fox hunt: Down stops at none", "dlpos:1 ok 6 up ok up", "down down", "huntstep=0 shows=Att_off", 2, false },
+	{ "6 Fox hunt: Down stops at none", "dlpos:1 ok 6 up ok up", "down down", "huntstep=0 shows=Detune_off", 2, false },
 	{ "6 Fox hunt: Up stops at the last step", "dlpos:1 ok 6 up ok up up up up up up up up up up", "up",
 	  "huntstep=10 shows=Detune_10_kHz", 1, false },
 	{ "6 Fox hunt: 30 s of trace spans the width", "dlpos:1 ok 6 up ok", "huntrssi:-100,600 huntrssi:-80,600",

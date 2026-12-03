@@ -28,11 +28,11 @@ static uint8_t harm_count(const radio_view_t *v)
 	return n;
 }
 
-// "Detune 10 kHz", "Att off"
+// "Detune 10 kHz", "Detune off"
 static void sb_att(sbuf_t *b, const radio_view_t *v)
 {
 	if (v->hunt_step == 0) {
-		sb_str(b, TR(HUNT_STATUS_ATT_OFF, "Att off"));
+		sb_str(b, TR(HUNT_STATUS_DETUNE_OFF, "Detune off"));
 	} else {
 		sb_str(b, TR(HUNT_STATUS_DETUNE, "Detune "));
 		sb_u32(b, v->hunt_offset_khz, 1);
