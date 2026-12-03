@@ -16,12 +16,12 @@ CONFIG_APRS_IGATE ?= n
 # options the image has less free than that: CONFIG_NET_HTTP_GZIP=n ran 7.2 KB over the app region. So web control
 # goes with the compression: without it the plain status page is built instead
 CONFIG_NET_WEBCTL ?= $(CONFIG_NET_HTTP_GZIP)
-MAXIMAL_VARS := LTO=1
+MAXIMAL_VARS := LTO=1 CONFIG_SNMP=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by
-# default, so that the maximal build keeps satellite tracking and still fits the app region, and Italian, off by
-# default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal builds keep Italian);
-# Chinese stays out too (its glyph table does not fit beside the rest)
+# default, and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios'
+# maximal builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest). SNMP (about
+# 6 KB) follows the IP gateway, so MAXIMAL_VARS above turns it off, for YSF (the default image keeps it)
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_ZH LANG_DEFAULT_ZH
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
