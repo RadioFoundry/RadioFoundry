@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The CJK face (CONFIG_LANG_ZH): a 16x16 one-bit glyph for every character core/ui/lang/zh.po uses, which
-// tools/cjkfont.py rasterizes from an outline font into cjk_font_data.c. The Latin fonts have no glyph for Chinese, so
-// text is UTF-8 and the text layer (gfx.c) looks each character up here. The cell is 16 pixels square, the height of
-// the 8x16 font, so a line with Chinese keeps that height (docs/spec/ui.md 2.5).
+// tools/cjkfont.py rasterizes from an outline font into cjk_font_data.c. Channel and zone name characters the
+// catalogs don't use are in cjk_font_names.c, which only a build without the data flash face compiles
+// (CONFIG_CJK_FONT_FLASH, below); a board with the face reads them there instead. The Latin fonts have no glyph for
+// Chinese, so text is UTF-8 and the text layer (gfx.c) looks each character up here. The cell is 16 pixels square, the
+// height of the 8x16 font, so a line with Chinese keeps that height (docs/spec/ui.md 2.5).
 //
 // With CONFIG_CJK_FONT_FLASH the lookup also reads a wider face from the data flash (hal_flash_map_t.cjk_font_*):
 // the image tools/cjkfont.py --out-bin writes, delivered by TFTP cjkfont.bin (core/net/tftp_cjkfont.c,

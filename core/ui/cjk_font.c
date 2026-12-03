@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Lookup in the generated CJK face: a sorted array of the code points it has, and a glyph per entry, so a character
 // costs a binary search and no RAM. cjk_font_data.c is built by tools/cjkfont.py from the catalogs themselves; this
-// file is the search, and stays small on purpose.
+// file is the search, and stays small on purpose. cjk_font_names.c holds the channel and zone name characters the
+// catalogs lack, and is only built without the data flash face below.
 //
 // With CONFIG_CJK_FONT_FLASH a character the built-in table lacks is looked up in the flash face (cjk_font.h): the
 // area's image indexes a glyph by code point directly, so a character costs one CJK_FONT_BYTES read and no RAM
@@ -117,26 +118,50 @@ void cjk_font_flash_reset(void)
 }
 #endif
 
-const uint8_t *cjk_font_glyph(uint32_t cp)
-{
 #if CONFIG_CJK_GLYPHS
+// core/ui/cjk_font_data.c (the catalogs' characters) and cjk_font_names.c (channel and zone names, only without the
+// data flash face), both built by tools/cjkfont.py
+extern const uint16_t cjk_font_cp[];
+extern const uint8_t cjk_font_bits[];
+extern const uint16_t cjk_font_count;
+#if !CONFIG_CJK_FONT_FLASH
+extern const uint16_t cjk_font_names_cp[];
+extern const uint8_t cjk_font_names_bits[];
+extern const uint16_t cjk_font_names_count;
+#endif
+
+static const uint8_t *table_glyph(const uint16_t *cps, const uint8_t *bits, uint16_t count, uint32_t cp)
+{
 	if (cp > 0xFFFF)
-		return NULL;			// the table holds the BMP only: every CJK block is below it
-	// core/ui/cjk_font_data.c, built by tools/cjkfont.py
-	extern const uint16_t cjk_font_cp[];
-	extern const uint8_t cjk_font_bits[];
-	extern const uint16_t cjk_font_count;
-	uint16_t lo = 0, hi = cjk_font_count;
+		return NULL;			// the tables hold the BMP only: every CJK block is below it
+	uint16_t lo = 0, hi = count;
 	while (lo < hi) {
 		uint16_t mid = (uint16_t)((lo + hi) / 2u);
-		uint16_t at = cjk_font_cp[mid];
+		uint16_t at = cps[mid];
 		if (at == (uint16_t)cp)
-			return cjk_font_bits + (size_t)mid * CJK_FONT_BYTES;
+			return bits + (size_t)mid * CJK_FONT_BYTES;
 		if (at < (uint16_t)cp)
 			lo = (uint16_t)(mid + 1u);
 		else
 			hi = mid;
 	}
+	return NULL;
+}
+#endif
+
+const uint8_t *cjk_font_glyph(uint32_t cp)
+{
+#if CONFIG_CJK_GLYPHS
+	const uint8_t *g = table_glyph(cjk_font_cp, cjk_font_bits, cjk_font_count, cp);
+	if (g != NULL)
+		return g;
+#if !CONFIG_CJK_FONT_FLASH
+	// A board without the data flash face carries the channel and zone name characters as a second, small table.
+	// The catalog's characters answer first, so the names table only sees a miss
+	g = table_glyph(cjk_font_names_cp, cjk_font_names_bits, cjk_font_names_count, cp);
+	if (g != NULL)
+		return g;
+#endif
 #endif
 #if CONFIG_CJK_FONT_FLASH
 	return flash_glyph(cp);			// the built-in table's miss (or no table): try the flash face

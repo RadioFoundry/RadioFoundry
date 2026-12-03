@@ -552,7 +552,7 @@ spec = "docs/spec/ui.md"
 [feature.cjk_glyphs]
 switch = "CJK_GLYPHS"
 spec = "docs/spec/ui.md"
-source = ["core/ui/cjk_font.c", "core/ui/cjk_font_data.c"]
+source = ["core/ui/cjk_font.c", "core/ui/cjk_font_data.c", "core/ui/cjk_font_names.c"]
 
 [feature.cjk_font_flash]
 switch = "CJK_FONT_FLASH"

@@ -187,18 +187,22 @@ CONFIG_LANG_IT ?= n
 CONFIG_LANG_FR ?= n
 # Chinese on the radio (core/ui/lang/zh.po): the Latin fonts have no glyph for it, so it brings a 16x16 CJK font of the
 # characters its catalog uses (core/ui/cjk_font_data.c, built by tools/cjkfont.py) and text the text layer decodes.
-# Off by default: about 27 KB of glyphs and 17 KB of text. Each radio with another display font needs its glyphs checked
-# against that font's height (docs/dev/translating.md)
+# Off by default: about 17 KB of glyphs and 17 KB of text. A build without the data flash face also carries the
+# channel and zone name characters (core/ui/cjk_font_names.c, about 10 KB; CONFIG_CJK_FONT_FLASH below reads them
+# from the face instead). Each radio with another display font needs its glyphs checked against that font's height
+# (docs/dev/translating.md)
 CONFIG_LANG_ZH ?= n
-# the CJK glyph table for Chinese channel names and text: built with CONFIG_LANG_ZH, but a board too small to show
-# Chinese (docs/build-config.md) turns it off and keeps the translated menus (it draws boxes for any Chinese). Needs
-# CONFIG_LANG_ZH (the radio's font has no glyph for the characters otherwise)
+# the CJK glyph tables for Chinese menus and text and, without the data flash face, channel and zone names: built with
+# CONFIG_LANG_ZH, but a board too small to show Chinese (docs/build-config.md) turns it off and keeps the translated
+# menus (it draws boxes for any Chinese). Needs CONFIG_LANG_ZH (the radio's font has no glyph for the characters
+# otherwise)
 CONFIG_CJK_GLYPHS ?= $(CONFIG_LANG_ZH)
 # the wider CJK face in the data flash (core/ui/cjk_font.c, docs/spec/ui.md 2.5): the built-in table keeps drawing the
 # catalog's characters, and the flash image (tools/cjkfont.py --out-bin --gb2312-level1, about 656 KB, the 3,755
-# common ideographs) draws the user's channel names too. Needs a board with the area in its flash map
-# (hal_flash_map_t.cjk_font_*); without a stored image the lookup falls back to the built-in table. Needs
-# CONFIG_LANG_ZH. The face itself is data in the data flash, not code; the lookup path adds a little to the image
+# common ideographs) draws the user's channel and zone names too, so the firmware leaves cjk_font_names.c out. Needs
+# a board with the area in its flash map (hal_flash_map_t.cjk_font_*); without a stored image the lookup falls back to
+# the built-in table. Needs CONFIG_LANG_ZH. The face itself is data in the data flash, not code; the lookup path adds
+# a little to the image
 CONFIG_CJK_FONT_FLASH ?= n
 # TFTP put/get cjkfont.bin (docs/spec/tftp.md 5.3): the way the flash face gets onto the radio. Needs CONFIG_TFTP
 # and CONFIG_CJK_FONT_FLASH
