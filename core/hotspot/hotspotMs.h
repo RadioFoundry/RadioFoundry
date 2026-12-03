@@ -3,9 +3,9 @@
 /*
  * Hotspot MS mode: an MS on a repeater, both timeslots (MMDVM_CONFIG_MS). Every DMR burst heard on either slot goes
  * up as DMR_DATA1/2, gaps as DMR_LOST1/2; host frames go out on their slot, in order, through the modem's MS
- * outbound path where it has one, otherwise one key-up per burst, or per data list. No host frame is keyed until a
- * BS-synced burst has been heard recently; without one, BS_Dwn_Act wakes the repeater first. Nothing here calls the
- * RTOS or the board.
+ * outbound path (hal_dmr_modem_t.ms_begin ...), which keeps the key-up for the whole session. A modem without that
+ * path does not support the mode: SET_CONFIG NAKs it with reason 2. Without a recent BS-synced burst, BS_Dwn_Act
+ * wakes the repeater first. Nothing here calls the RTOS or the board.
  */
 
 #ifndef RFOUNDRY_HOTSPOTMS_H
@@ -16,13 +16,11 @@
 #include "hal_dmr_modem.h"
 
 #define HOTSPOT_MS_LC_BYTES	9
-// Host frames the software outbound path may hold: enough that the 43-byte items still fit the 64-burst hotspot data
-// buffer they share (40 x 43 = 1,720 <= 64 x 27 = 1,728), so the union adds no RAM. The host sees the real space in
-// GET_STATUS and paces a longer data list; one key-up can still carry it.
+// Host frames held while the repeater wakes or the modem is out of sync. The pool shares the standard data list's
+// buffer in hotspot.c, so it adds no RAM; 40 frames cover the wake retries and one voice superframe.
 #define HOTSPOT_MS_SW_DEPTH	40
 
-// One host frame waiting for its slot, in the pool hotspot.c lends the MS outbound path (hotspot_ms_storage). The
-// 8-bit seq orders the two slots' queues; the pool is far below the 128 where the wrap would matter.
+// One host frame waiting for its slot. The 8-bit seq orders the two slots' queues; the pool is far below 128.
 typedef struct {
 	dmr_tx_burst_t b;
 	uint8_t lc[HOTSPOT_MS_LC_BYTES];

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Hotspot MS mode: a mobile station on a repeater, both timeslots (see hotspotMs.h). Without BS sync, BS_Dwn_Act
-// wakes the repeater; no host frame is keyed until it answers.
+// Hotspot MS mode: a mobile station on a repeater, both timeslots. Host frames are queued while the repeater is
+// asleep or the modem is out of sync; a recent BS-synced burst lets the modem's MS outbound path (hal_dmr_modem_t.ms_*)
+// key them. Without one, BS_Dwn_Act wakes the repeater first. A modem without the MS path does not support the mode.
 #include "config.h"
 #if CONFIG_HOTSPOT_MS	// the whole file
 
@@ -16,17 +17,15 @@
 #include "dmr/call/dmr_lc.h"
 
 #define MS_LC_BYTES	HOTSPOT_MS_LC_BYTES
-#define MS_GAP_MS	200U	// no host frame for this long: unkey once the queues drain
-#define MS_SYNC_MS	300U	// a BS-synced burst this recently: TX may key (within the modem's slot timing)
+#define MS_GAP_MS	500U	// no host frame for this long: end the session once the modem's queues drain
+#define MS_SYNC_MS	300U	// a BS-synced burst this recently: the MS path may key
 #define MS_WAKE_ATTEMPTS	3U	// BS_Dwn_Act tries before the frames wait for a new call
 #define MS_WAKE_LISTEN_MS	600U	// after each BS_Dwn_Act, before the next
-#define MS_DATA_HOLD_MS	180U	// collect a host data list (header and blocks) before keying
-#define MS_DATA_GAP_MS	180U	// no more data frames for this long: end the data transmission
 #define MS_SPACE_MARGIN	2
-#define MS_SW_DEPTH	HOTSPOT_MS_SW_DEPTH
-_Static_assert(MS_SW_DEPTH < 128, "the 8-bit sequence wraps only beyond the queue");
+#define MSQ_DEPTH	HOTSPOT_MS_SW_DEPTH
+_Static_assert(MSQ_DEPTH < 128, "the 8-bit sequence wraps only beyond the queue");
 // The pool must not make the union in hotspot.c larger than the standard data buffer it shares
-_Static_assert(MS_SW_DEPTH * sizeof(hotspotMsItem_t) <= DMR_DATA_MAX_BURSTS * sizeof(dmrBurst_t),
+_Static_assert(MSQ_DEPTH * sizeof(hotspotMsItem_t) <= DMR_DATA_MAX_BURSTS * sizeof(dmrBurst_t),
 	       "the MS pool must fit the hotspot data buffer it shares, or it adds RAM");
 
 typedef struct {
@@ -40,24 +39,20 @@ typedef struct {
 static struct {
 	bool enabled;
 	uint8_t cc;		// the color code the state belongs to
-	bool keyed;
+	bool keyed;		// the modem's MS path (or the wake burst) is keyed
 	bool end_req;
 	bool bs_seen;		// a BS-synced burst has been heard in this mode
 	uint32_t bs_ms;		// ... and when
 	bool waking;		// a BS_Dwn_Act is on air / queued
 	uint32_t wake_ms;	// when the last BS_Dwn_Act went out
 	uint8_t wake_tries;
-	uint32_t last_data_ms[2];	// the last data frame queued on each slot
-	bool data_open;		// a data transmission is keyed and still being fed
-	uint8_t data_slot;	// 0 TS1, 1 TS2
 	uint32_t last_frame_ms;
 	hotspotSlot_t rx[2];
 	ms_slot_t tx[2];
-	hotspotMsItem_t *sw;		// the pool hotspot.c lends (hotspot_ms_storage())
-	uint8_t sw_next[MS_SW_DEPTH];	// each slot's chain, then the free list
-	uint8_t sw_head[2], sw_tail[2], sw_count[2];
-	uint8_t sw_free_head, sw_free_count;
-	uint8_t sw_seq;
+	hotspotMsItem_t *q;	// the pool hotspot.c lends (hotspot_ms_storage())
+	uint8_t q_next[MSQ_DEPTH];	// each slot's chain, then the free list
+	uint8_t q_head[2], q_tail[2], q_count[2];
+	uint8_t q_free_head, q_free_count, q_seq;
 } ms;
 
 static const hal_dmr_modem_t *modem(void)
@@ -70,119 +65,132 @@ static bool supported(void)
 	return hotspot_ms_supported();
 }
 
-static bool use_hw(void)
-{
-	const hal_dmr_modem_t *m = modem();
-
-	return (m != NULL) && (m->ms_begin != NULL) && (m->ms_queue != NULL) && (m->ms_space != NULL) &&
-	       (m->ms_end != NULL) && (m->ms_abort != NULL);
-}
-
 static bool bs_synced(uint32_t now_ms)
 {
 	return ms.bs_seen && ((uint32_t)(now_ms - ms.bs_ms) <= MS_SYNC_MS);
 }
 
-static bool is_data(uint8_t kind)
+static uint8_t q_total(void)
 {
-	return (kind == DMR_BURST_CSBK) || (kind == DMR_BURST_MBC_HEADER) || (kind == DMR_BURST_MBC_CONT) ||
-	       (kind == DMR_BURST_DATA_HEADER) || (kind == DMR_BURST_RATE_12_DATA) ||
-	       (kind == DMR_BURST_RATE_34_DATA) || (kind == DMR_BURST_RATE_1_DATA);
+	return (uint8_t)(ms.q_count[0] + ms.q_count[1]);
 }
 
-// Both slots keep their own order in one pool, so a data list on one slot stays one key-up while the other slot
-// waits. The pool is shared: a host that fills both slots gets NAK 5 at 64 frames in all.
-static uint8_t sw_space(void)
+static void q_clear(void)
 {
-	return ms.sw_free_count;
+	for (int i = 0; i < MSQ_DEPTH; i++) {
+		ms.q_next[i] = (uint8_t)((i + 1 < MSQ_DEPTH) ? (i + 1) : 0xFF);
+	}
+	ms.q_free_head = 0;
+	ms.q_free_count = MSQ_DEPTH;
+	for (int k = 0; k < 2; k++) {
+		ms.q_head[k] = ms.q_tail[k] = 0xFF;
+		ms.q_count[k] = 0;
+	}
+	ms.q_seq = 0;
 }
 
-static bool sw_push(int k, const dmr_tx_burst_t *b, const uint8_t *lc)
+static bool q_push(int k, const dmr_tx_burst_t *b, const uint8_t *lc)
 {
 	hotspotMsItem_t *it;
 	uint8_t i;
 
-	if ((ms.sw == NULL) || (ms.sw_free_count == 0)) {
+	if ((ms.q == NULL) || (ms.q_free_count == 0)) {
 		return false;
 	}
-	i = ms.sw_free_head;
-	ms.sw_free_head = ms.sw_next[i];
-	ms.sw_free_count--;
-	it = &ms.sw[i];
+	i = ms.q_free_head;
+	ms.q_free_head = ms.q_next[i];
+	ms.q_free_count--;
+	it = &ms.q[i];
 	it->b = *b;
 	it->has_lc = (lc != NULL);
 	if (lc != NULL) {
 		memcpy(it->lc, lc, MS_LC_BYTES);
 	}
-	it->seq = ms.sw_seq++;
-	ms.sw_next[i] = 0xFF;
-	if (ms.sw_tail[k] == 0xFF) {
-		ms.sw_head[k] = i;
+	it->seq = ms.q_seq++;
+	ms.q_next[i] = 0xFF;
+	if (ms.q_tail[k] == 0xFF) {
+		ms.q_head[k] = i;
 	} else {
-		ms.sw_next[ms.sw_tail[k]] = i;
+		ms.q_next[ms.q_tail[k]] = i;
 	}
-	ms.sw_tail[k] = i;
-	ms.sw_count[k]++;
+	ms.q_tail[k] = i;
+	ms.q_count[k]++;
 	return true;
 }
 
-static bool sw_pick(int *k_out)
+static int q_pick(void)
 {
-	bool found = false;
-	int k_best = 0;
-	uint8_t seq_best = 0;
+	int best = -1;
+	uint8_t best_seq = 0;
 
 	for (int k = 0; k < 2; k++) {
-		if (ms.sw_count[k] == 0) {
+		if (ms.q_count[k] == 0) {
 			continue;
 		}
-		uint8_t seq = ms.sw[ms.sw_head[k]].seq;
-		if (!found || ((int8_t)(seq - seq_best) < 0)) {
-			found = true;
-			k_best = k;
-			seq_best = seq;
+		uint8_t seq = ms.q[ms.q_head[k]].seq;
+
+		if ((best < 0) || (int8_t)(seq - best_seq) < 0) {
+			best = k;
+			best_seq = seq;
 		}
 	}
-	*k_out = k_best;
-	return found;
+	return best;
 }
 
-static void sw_pop(int k)
+static void q_pop(int k)
 {
 	uint8_t i;
 
-	if (ms.sw_head[k] == 0xFF) {
+	if (ms.q_head[k] == 0xFF) {
 		return;
 	}
-	i = ms.sw_head[k];
-	ms.sw_head[k] = ms.sw_next[i];
-	if (ms.sw_head[k] == 0xFF) {
-		ms.sw_tail[k] = 0xFF;
+	i = ms.q_head[k];
+	ms.q_head[k] = ms.q_next[i];
+	if (ms.q_head[k] == 0xFF) {
+		ms.q_tail[k] = 0xFF;
 	}
-	ms.sw_next[i] = ms.sw_free_head;
-	ms.sw_free_head = i;
-	ms.sw_free_count++;
-	ms.sw_count[k]--;
+	ms.q_next[i] = ms.q_free_head;
+	ms.q_free_head = i;
+	ms.q_free_count++;
+	ms.q_count[k]--;
 }
 
-static void sw_clear(void)
+// The repeater's BS answer lets the host frames go out through the MS path; before that BS_Dwn_Act wakes it.
+static void hw_feed(uint32_t now_ms)
 {
-	for (int i = 0; i < MS_SW_DEPTH; i++) {
-		ms.sw_next[i] = (uint8_t)((i + 1 < MS_SW_DEPTH) ? (i + 1) : 0xFF);
+	const hal_dmr_modem_t *m = modem();
+
+	if (!ms.enabled || (m == NULL) || (m->ms_begin == NULL) || (m->ms_queue == NULL) ||
+	    (m->ms_space == NULL) || ms.waking) {
+		return;
 	}
-	ms.sw_free_head = 0;
-	ms.sw_free_count = MS_SW_DEPTH;
+	if (!ms.keyed) {
+		if ((q_total() == 0) || !bs_synced(now_ms)) {
+			return;
+		}
+		if (!m->ms_begin(DMR_ACCESS_IMPOLITE)) {
+			return;
+		}
+		ms.keyed = true;
+		ms.end_req = false;
+	}
 	for (int k = 0; k < 2; k++) {
-		ms.sw_head[k] = ms.sw_tail[k] = 0xFF;
-		ms.sw_count[k] = 0;
+		while ((ms.q_count[k] > 0) && (m->ms_space((int8_t)(k + 1)) > MS_SPACE_MARGIN)) {
+			hotspotMsItem_t *it = &ms.q[ms.q_head[k]];
+
+			if (!m->ms_queue((int8_t)(k + 1), &it->b, it->has_lc ? it->lc : NULL)) {
+				if (m->ms_abort != NULL) {
+					m->ms_abort();
+				}
+				ms.keyed = false;
+				return;
+			}
+			q_pop(k);
+		}
 	}
-	ms.sw_seq = 0;
 }
 
-// The standard TX path can send one burst per key-up. Start the oldest queued burst; the rest follow on TX_DONE.
-// Nothing keys before a BS-synced burst says the repeater is there (an MS on a repeater aligns to it).
-// Wake the repeater with BS_Dwn_Act on our own timing: there is no BS sync to align to yet. The host frames wait
-// until it answers.
+// Send BS_Dwn_Act through the modem's normal TX path before the MS session: the repeater answers with BS sync.
 static void wake_poll(uint32_t now_ms)
 {
 	const hal_dmr_modem_t *m = modem();
@@ -191,7 +199,8 @@ static void wake_poll(uint32_t now_ms)
 	uint32_t id;
 	int k;
 
-	if (!ms.enabled || use_hw() || (m == NULL) || (m->tx_begin == NULL)) {
+	if (!ms.enabled || (m == NULL) || (m->tx_begin == NULL) || (m->tx_queue == NULL) ||
+	    (m->tx_end == NULL)) {
 		return;
 	}
 	if (bs_synced(now_ms)) {
@@ -201,11 +210,16 @@ static void wake_poll(uint32_t now_ms)
 	if (ms.waking || ms.keyed) {
 		return;
 	}
-	if ((ms.sw_count[0] + ms.sw_count[1]) == 0) {
+	if (q_total() == 0) {
 		ms.wake_tries = 0;
 		return;
 	}
 	if (ms.wake_tries >= MS_WAKE_ATTEMPTS) {
+		// The repeater did not answer: drop this start so a later host call can try again from a fresh count.
+		if ((uint32_t)(now_ms - ms.wake_ms) >= MS_WAKE_LISTEN_MS) {
+			q_clear();
+			ms.wake_tries = 0;
+		}
 		return;
 	}
 	if ((ms.wake_tries > 0) && ((uint32_t)(now_ms - ms.wake_ms) < MS_WAKE_LISTEN_MS)) {
@@ -215,7 +229,8 @@ static void wake_poll(uint32_t now_ms)
 	if (id == 0) {
 		return;
 	}
-	if (!sw_pick(&k)) {
+	k = q_pick();
+	if (k < 0) {
 		return;
 	}
 	dmr_csbk_bs_activation(id, csbk);
@@ -227,89 +242,18 @@ static void wake_poll(uint32_t now_ms)
 	if (!m->tx_begin(DMR_TIMING_OWN, (int8_t)(k + 1), DMR_ACCESS_IMPOLITE)) {
 		return;
 	}
-	if (!m->tx_queue(&b)) {
-		m->tx_abort();
-		return;
+	// The repeater expects the activation in the next two slots.
+	for (int i = 0; i < 2; i++) {
+		if (!m->tx_queue(&b)) {
+			m->tx_abort();
+			return;
+		}
 	}
 	m->tx_end();
 	ms.keyed = true;
 	ms.waking = true;
 	ms.wake_ms = now_ms;
 	ms.wake_tries++;
-}
-
-// Keep a data list's transmission open and feed the driver as its queue drains: a long SMS is one key-up
-static void data_feed(uint32_t now_ms)
-{
-	const hal_dmr_modem_t *m = modem();
-	uint8_t k = ms.data_slot;
-
-	if (!ms.data_open || !ms.keyed || !ms.enabled || (m == NULL)) {
-		return;
-	}
-	while ((ms.sw_count[k] > 0) && (m->tx_queue_space() > 0) &&
-	       is_data(ms.sw[ms.sw_head[k]].b.kind)) {
-		hotspotMsItem_t *it = &ms.sw[ms.sw_head[k]];
-
-		if (!m->tx_queue(&it->b)) {
-			return;
-		}
-		sw_pop(k);
-	}
-	if ((ms.sw_count[k] > 0) && !is_data(ms.sw[ms.sw_head[k]].b.kind)) {
-		m->tx_end();		// a terminator or a voice frame follows: end the data transmission first
-		ms.data_open = false;
-		ms.end_req = true;
-		ms.wake_tries = 0;
-	} else if ((ms.sw_count[k] == 0) && ((uint32_t)(now_ms - ms.last_data_ms[k]) >= MS_DATA_GAP_MS)) {
-		m->tx_end();
-		ms.data_open = false;
-		ms.end_req = true;
-		ms.wake_tries = 0;	// the next message wakes from a fresh count
-	}
-}
-
-static void sw_kick(uint32_t now_ms)
-{
-	const hal_dmr_modem_t *m = modem();
-	int k;
-	hotspotMsItem_t *it;
-
-	if (ms.keyed || !ms.enabled || use_hw() || (m == NULL) || !bs_synced(now_ms)) {
-		return;
-	}
-	if (!sw_pick(&k)) {
-		return;
-	}
-	it = &ms.sw[ms.sw_head[k]];
-	if (is_data(it->b.kind)) {
-		if ((uint32_t)(now_ms - ms.last_data_ms[k]) < MS_DATA_HOLD_MS) {
-			return;	// the rest of the host's data list may still follow
-		}
-		if (!m->tx_begin(DMR_TIMING_ALIGNED, (int8_t)(k + 1), DMR_ACCESS_IMPOLITE)) {
-			return;
-		}
-		ms.keyed = true;
-		ms.end_req = false;
-		ms.data_open = true;
-		ms.data_slot = (uint8_t)k;
-		data_feed(now_ms);
-		return;
-	}
-	if (!m->tx_begin(DMR_TIMING_ALIGNED, (int8_t)(k + 1), DMR_ACCESS_IMPOLITE)) {
-		return;
-	}
-	if (it->has_lc && (m->set_embedded_lc != NULL)) {
-		m->set_embedded_lc(it->lc);
-	}
-	if (!m->tx_queue(&it->b)) {
-		m->tx_abort();
-		return;
-	}
-	m->tx_end();
-	ms.keyed = true;
-	ms.end_req = false;
-	sw_pop(k);
 }
 
 static void rx_end(void)
@@ -327,18 +271,21 @@ static void tx_end(void)
 	const hal_dmr_modem_t *m = modem();
 
 	if (ms.keyed && (m != NULL)) {
-		if (m->ms_abort != NULL) {
+		if (ms.waking) {
+			if (m->tx_abort != NULL) {
+				m->tx_abort();
+			}
+		} else if (m->ms_abort != NULL) {
 			m->ms_abort();
 		} else if (m->tx_abort != NULL) {
 			m->tx_abort();
 		}
 	}
-	sw_clear();
+	q_clear();
 	ms.keyed = false;
 	ms.end_req = false;
 	ms.waking = false;
 	ms.wake_tries = 0;
-	ms.data_open = false;
 	for (int k = 0; k < 2; k++) {
 		dmr_emb_rx_reset(&ms.tx[k].emb_rx);
 		ms.tx[k].emb_valid = false;
@@ -352,9 +299,6 @@ static void stop_state(void)
 	tx_end();
 	hotspot_alt_data_reset();
 	ms.bs_seen = false;
-	ms.waking = false;
-	ms.wake_tries = 0;
-	ms.data_open = false;
 	memset(&ms.rx, 0, sizeof(ms.rx));
 	memset(&ms.tx, 0, sizeof(ms.tx));
 }
@@ -396,13 +340,10 @@ static void alt_poll(uint32_t now_ms)
 	for (int k = 0; k < 2; k++) {
 		hotspotSlotPoll(&ms.rx[k], k, now_ms);
 	}
-	if (!use_hw()) {
-		data_feed(now_ms);
-		wake_poll(now_ms);
-		sw_kick(now_ms);
-		return;
-	}
-	if (ms.keyed && !ms.end_req && ((uint32_t)(now_ms - ms.last_frame_ms) >= MS_GAP_MS)) {
+	hw_feed(now_ms);
+	wake_poll(now_ms);
+	if (ms.keyed && !ms.end_req && (q_total() == 0) &&
+	    ((uint32_t)(now_ms - ms.last_frame_ms) >= MS_GAP_MS)) {
 		const hal_dmr_modem_t *m = modem();
 
 		if ((m != NULL) && (m->ms_end != NULL)) {
@@ -428,23 +369,24 @@ static void alt_event(uint8_t kind, const dmr_burst_t *burst, uint32_t now_ms)
 				ms.bs_ms = now_ms;
 			}
 			hotspotSlotBurst(&ms.rx[k], k, burst, now_ms);
+			hw_feed(now_ms);
+			wake_poll(now_ms);
 		}
 		break;
 	case DMR_EV_TX_DONE:
 		ms.keyed = false;
 		ms.end_req = false;
 		ms.waking = false;
-		ms.data_open = false;
+		hw_feed(now_ms);
 		wake_poll(now_ms);
-		sw_kick(now_ms);
 		break;
 	case DMR_EV_TX_REJECTED:
 		ms.keyed = false;
 		ms.end_req = false;
 		ms.waking = false;
-		ms.data_open = false;
+		ms.bs_seen = false;	// the modem lost it: wake again
+		hw_feed(now_ms);
 		wake_poll(now_ms);
-		sw_kick(now_ms);
 		break;
 	case DMR_EV_SYNC_LOST:
 		ms.bs_seen = false;
@@ -552,7 +494,7 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 	uint8_t r;
 
 	follow_config();
-	if (!ms.enabled || (m == NULL) || (m->tx_begin == NULL)) {
+	if (!ms.enabled || (m == NULL) || (m->ms_begin == NULL)) {
 		return MMDVM_NAK_WRONG_MODE;
 	}
 	r = net_burst(ts, control, frame, &b, &lc);
@@ -562,44 +504,18 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 	if (r != 0) {
 		return r;
 	}
-	if (use_hw()) {
-		// ms_begin owns the BS-sync wait, then keys (hal_dmr_modem.h); the fallback below is held here
-		if (m->ms_space(ts) <= MS_SPACE_MARGIN) {
-			return MMDVM_NAK_FULL;
-		}
-		if (!ms.keyed) {
-			if (!m->ms_begin(DMR_ACCESS_IMPOLITE)) {
-				return MMDVM_NAK_WRONG_MODE;
-			}
-			ms.keyed = true;
-		}
-		ms.end_req = false;
-		if (!m->ms_queue(ts, &b, lc)) {
-			if (m->ms_abort != NULL) {
-				m->ms_abort();
-			}
-			ms.keyed = false;
-			return MMDVM_NAK_FULL;
-		}
-	} else {
-		bool first = (ms.sw_count[0] + ms.sw_count[1]) == 0;
-
-		if (sw_space() <= MS_SPACE_MARGIN) {
-			return MMDVM_NAK_FULL;
-		}
-		if (!sw_push((int8_t)(ts - 1), &b, lc)) {
-			return MMDVM_NAK_FULL;
-		}
-		if (first || (b.kind == DMR_BURST_DATA_HEADER)) {
-			ms.wake_tries = 0;	// a new call (or a new data list) wakes again
-		}
-		if (is_data(b.kind)) {
-			ms.last_data_ms[ts - 1] = now_ms;
-		}
-		data_feed(now_ms);
-		wake_poll(now_ms);
-		sw_kick(now_ms);
+	if (ms.q_free_count <= MS_SPACE_MARGIN) {
+		return MMDVM_NAK_FULL;
 	}
+	bool first = (q_total() == 0);
+	if (!q_push((int8_t)(ts - 1), &b, lc)) {
+		return MMDVM_NAK_FULL;
+	}
+	if (first || (b.kind == DMR_BURST_DATA_HEADER)) {
+		ms.wake_tries = 0;	// a new call (or a new data list) wakes again
+	}
+	hw_feed(now_ms);
+	wake_poll(now_ms);
 	ms.last_frame_ms = now_ms;
 	return 0;
 }
@@ -625,8 +541,8 @@ static void alt_stopped(void)
 
 static uint8_t alt_space(int8_t ts)
 {
-	const hal_dmr_modem_t *m = modem();
-	int s = use_hw() ? m->ms_space(ts) : sw_space();
+	(void)ts;
+	int s = ms.q_free_count;
 
 	s -= MS_SPACE_MARGIN;
 	return (uint8_t)((s < 0) ? 0 : ((s > 255) ? 255 : s));
@@ -641,8 +557,8 @@ static const hotspot_alt_t alt = {
 void hotspot_ms_init(hotspotMsItem_t *storage)
 {
 	memset(&ms, 0, sizeof(ms));
-	ms.sw = storage;
-	sw_clear();
+	ms.q = storage;
+	q_clear();
 	for (int k = 0; k < 2; k++) {
 		hotspotSlotReset(&ms.rx[k]);
 		dmr_emb_rx_reset(&ms.tx[k].emb_rx);

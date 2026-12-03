@@ -86,7 +86,7 @@ bool hotspot_running(void);
 void hotspot_config(uint8_t cc, bool simplex, bool is_ms_mode, uint16_t tx_delay_ms);
 // The last SET_CONFIG asked for hotspot MS mode (a mobile station on a repeater, both slots)
 bool hotspot_ms_mode(void);
-// The modem can send MS bursts: the MS outbound path (hal_dmr_modem_t.ms_begin ...), or the standard one-burst TX
+// The modem can send MS bursts through the MS outbound path (hal_dmr_modem_t.ms_begin ...); false: no MS support
 bool hotspot_ms_supported(void);
 // SET_FREQ: drops anything in flight (the host should wait for idle first, docs/spec/gotchas.md 8.6); an uplink call
 // that was open gets its DMR_LOST2 first, and nothing heard before the retune goes up after it. False: refused

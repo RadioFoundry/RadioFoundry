@@ -68,8 +68,8 @@ static uint8_t enq_lc[LC_LEN];
 static uint8_t enq_index;		// last voice burst index queued
 static uint8_t cur_lc[LC_LEN];		// the call on air
 // Not in CCM RAM with the other big buffers: the data service's bursts (one transmission's worth) took the room there.
-// Hotspot MS mode borrows this buffer for its host queue while the standard data path is idle (40 MS items fit):
-// hotspot_poll() skips the list below while an alt mode is active, and the MS queue is idle otherwise, so one buffer
+// Hotspot MS mode borrows this buffer for its host queue while the standard data list is idle (40 MS items fit):
+// hotspot_poll() skips the list while an alt mode is active, and the MS queue is idle otherwise, so one buffer
 // serves both.
 #if CONFIG_HOTSPOT_MS
 static union {
@@ -648,9 +648,9 @@ bool hotspot_ms_mode(void)
 bool hotspot_ms_supported(void)
 {
 #if CONFIG_HOTSPOT_MS
-	// The MS engine can also serialize bursts through the standard TX path, one key-up per burst
-	return (modem != NULL) && (modem->tx_begin != NULL) && (modem->tx_queue != NULL) &&
-	       (modem->tx_end != NULL) && (modem->tx_abort != NULL);
+	// Only a modem with the MS outbound path supports the mode; without it SET_CONFIG NAKs reason 2
+	return (modem != NULL) && (modem->ms_begin != NULL) && (modem->ms_queue != NULL) &&
+	       (modem->ms_space != NULL) && (modem->ms_end != NULL) && (modem->ms_abort != NULL);
 #else
 	return false;
 #endif

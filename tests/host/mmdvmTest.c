@@ -59,6 +59,10 @@ static struct {
 	char ops[LOG_MAX];	// B begin, Q queue, E end, A abort
 	int op_count;
 	uint8_t elc[9];
+	// The optional hardware MS outbound path (the fake modem below); the software tests don't use it
+	int ms_begins, ms_ends, ms_aborts;
+	uint8_t ms_queued[2];
+	bool ms_keyed;
 } m;
 
 static void op(char c)
@@ -107,11 +111,39 @@ static void f_set_embedded_lc(const uint8_t lc[9]) { memcpy(m.elc, lc, 9); }
 static void f_set_cc_filter(int8_t cc) { m.cc_filter = cc; }
 static bool f_is_transmitting(void) { return false; }
 
+static bool f_ms_begin(dmr_access_t a)
+{
+	(void)a;
+	m.ms_begins++;
+	m.ms_keyed = true;
+	op('b');
+	return m.begin_ok;
+}
+static bool f_ms_queue(int8_t ts, const dmr_tx_burst_t *b, const uint8_t lc[9])
+{
+	(void)lc;
+	if (ts < 1 || ts > 2 || m.ms_queued[ts - 1] >= 8) {
+		return false;
+	}
+	m.ms_queued[ts - 1]++;
+	if (m.log_count < LOG_MAX) {
+		m.log[m.log_count++] = *b;
+	}
+	op('q');
+	return true;
+}
+static uint8_t f_ms_space(int8_t ts) { return (ts < 1 || ts > 2) ? 0 : (uint8_t)(8 - m.ms_queued[ts - 1]); }
+static void f_ms_end(void) { m.ms_ends++; op('e'); }
+static void f_ms_abort(void) { m.ms_aborts++; m.ms_keyed = false; op('a'); }
+static bool f_ms_keyed(void) { return m.ms_keyed; }
+
 static const hal_dmr_modem_t fake_modem = {
 	.start = f_start, .stop = f_stop, .configure = f_configure, .rx_restart = f_rx_restart,
 	.rx_lock_slot = f_rx_lock_slot, .tx_begin = f_tx_begin, .tx_queue = f_tx_queue,
 	.tx_queue_space = f_tx_queue_space, .tx_end = f_tx_end, .tx_abort = f_tx_abort,
 	.set_embedded_lc = f_set_embedded_lc, .set_cc_filter = f_set_cc_filter, .is_transmitting = f_is_transmitting,
+	.ms_begin = f_ms_begin, .ms_queue = f_ms_queue, .ms_space = f_ms_space,
+	.ms_end = f_ms_end, .ms_abort = f_ms_abort, .ms_keyed = f_ms_keyed,
 };
 
 static void air(void)
@@ -123,6 +155,7 @@ static void tx_done(void)
 {
 	dmr_event_t ev = { .kind = DMR_EV_TX_DONE };
 
+	m.ms_keyed = false;
 	hotspot_modem_event(&ev, NULL);
 }
 
@@ -1502,7 +1535,7 @@ static void test_ms_rx(void)
 	CHECK(count_out(MMDVM_DMR_LOST2) >= 1);
 }
 
-static void test_ms_tx(void)
+static void test_ms_tx_hw(void)
 {
 	uint8_t f[33];
 
@@ -1510,27 +1543,85 @@ static void test_ms_tx(void)
 	configure_ms(7);
 	set_freq(438800000, 438800000, 128);
 	CHECK(ack_for(MMDVM_SET_FREQ));
-	CHECK(hotspot_ms_mode());
 	bs_sync_on(1);
+
 	voice_frame(0, 3, f);
 	CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
-	CHECK(m.begins == 1 && m.last_ts == 1 && m.last_timing == DMR_TIMING_ALIGNED);
-	CHECK(m.log_count == 1 && m.log[0].kind == DMR_BURST_VOICE);
+	CHECK(m.ms_begins == 1 && m.ms_queued[0] == 1 && m.ms_ends == 0);
 
-	// The second slot waits in the queue until the first burst's TX_DONE; it then keys on its own slot
-	voice_frame(0, 4, f);
+	voice_frame(1, 4, f);
+	CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
+	CHECK(m.ms_begins == 1 && m.ms_queued[0] == 2 && m.ms_ends == 0);	// same key-up
+
+	voice_frame(0, 5, f);
 	CHECK(net_on(MMDVM_DMR_DATA2, f) == 0);
-	CHECK(m.begins == 1);
-	air();
+	CHECK(m.ms_queued[1] == 1 && m.ms_ends == 0);
+
+	lc_frame(DMR_TYPE_TERMINATOR_LC, LC1, f);
+	CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
+	CHECK(m.ms_ends == 0);		// the terminator goes out; the session ends on the host gap, so TS2 can continue
+	poll_for(550);
+	CHECK(m.ms_ends == 1);
 	tx_done();
 	poll_for(5);
-	CHECK(m.begins == 2 && m.last_ts == 2);
-	CHECK(m.log_count == 2 && m.log[1].kind == DMR_BURST_VOICE);
+	CHECK(!m.ms_keyed);
+}
+
+// No BS sync yet: the first host frame wakes the repeater with BS_Dwn_Act, and only its BS answer keys the frame
+static void test_ms_tx_waits_sync(void)
+{
+	uint8_t f[33];
+
+	reset_world();
+	configure_ms(1);
+	set_freq(438800000, 438800000, 128);
+	CHECK(ack_for(MMDVM_SET_FREQ));
+	voice_frame(0, 3, f);
+	CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
+	CHECK(m.begins == 1 && m.log_count == 2 && m.ms_begins == 0);
+	CHECK(m.last_ts == 1 && m.last_timing == DMR_TIMING_OWN);
+	CHECK(m.log[0].kind == DMR_BURST_CSBK && m.log[1].kind == DMR_BURST_CSBK);
 
 	air();
 	tx_done();
 	poll_for(5);
-	CHECK(!hotspot_ms_mode() || m.begins == 2);
+	CHECK(m.ms_begins == 0 && m.log_count == 2);	// no host burst before the BS answer
+
+	// No answer: the wake-up is sent again after 600 ms
+	now += 600;
+	hotspot_poll(now);
+	CHECK(m.begins == 2 && m.log_count == 4 && m.ms_begins == 0);
+	CHECK(m.log[2].kind == DMR_BURST_CSBK && m.log[3].kind == DMR_BURST_CSBK);
+	air();
+	tx_done();
+	poll_for(5);
+
+	bs_sync_on(1);
+	CHECK(m.ms_begins == 1 && m.ms_queued[0] == 1 && m.log_count == 5);
+	CHECK(m.log[4].kind == DMR_BURST_VOICE);
+}
+
+// A start-of-call burst that arrives before the repeater answers stays queued: the wake delay does not drop it
+static void test_ms_wake_holds_frames(void)
+{
+	uint8_t f[33];
+
+	reset_world();
+	configure_ms(1);
+	set_freq(438800000, 438800000, 128);
+	CHECK(ack_for(MMDVM_SET_FREQ));
+
+	for (uint8_t i = 0; i < 6; i++) {
+		voice_frame((uint8_t)(i % 6), (uint8_t)(0x20 + i), f);
+		CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
+	}
+	CHECK(m.begins == 1 && m.log_count == 2 && m.ms_begins == 0);	// one wake, no MS key-up yet
+
+	air();
+	tx_done();
+	bs_sync_on(1);
+	CHECK(m.ms_begins == 1 && m.ms_queued[0] == 6);
+	CHECK(m.log_count == 8);	// two wake CSBKs, then the six queued voice bursts
 }
 
 // A host data list (an SMS: header and five rate 1/2 blocks) keeps every payload and its order in MS mode
@@ -1553,9 +1644,8 @@ static void test_ms_data(void)
 		CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
 		sent++;
 	}
-	poll_for(200);		// the data list is collected, then sent in one key-up
-	CHECK(m.begins == 1 && m.ends == 1 && m.log_count == sent);
-	air();
+	poll_for(550);		// the host gap ends the session after the list
+	CHECK(m.ms_begins == 1 && m.ms_ends == 1 && m.log_count == sent);
 	tx_done();
 	poll_for(5);
 	for (int i = 0; i < sent && i < m.log_count; i++) {
@@ -1570,261 +1660,6 @@ static void test_ms_data(void)
 
 // A longer data list (more than the modem's burst queue) keeps one key-up: the driver queue drains while the rest
 // stays in the host queue
-static void test_ms_data_long(void)
-{
-	uint8_t f[33], info[12];
-	const int sent = 16;
-
-	reset_world();
-	configure_ms(1);
-	set_freq(438800000, 438800000, 128);
-	CHECK(ack_for(MMDVM_SET_FREQ));
-	bs_sync_on(1);
-
-	for (int i = 0; i < sent; i++) {
-		memset(info, 0, sizeof(info));
-		info[0] = (uint8_t)(0x20 + i);
-		info[1] = (uint8_t)(0xB0 + i);
-		data_frame(i == 0 ? DMR_TYPE_DATA_HEADER : DMR_TYPE_RATE_1_2, info, 1, f);
-		CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
-	}
-	poll_for(200);
-	CHECK(m.begins == 1 && m.ends == 0);
-	air();
-	poll_for(5);
-	CHECK(m.begins == 1 && m.ends == 1 && m.log_count == sent);
-	for (int i = 0; i < sent && i < m.log_count; i++) {
-		CHECK(m.log[i].kind == (i == 0 ? DMR_BURST_DATA_HEADER : DMR_BURST_RATE_12_DATA));
-	}
-	tx_done();
-	poll_for(5);
-}
-
-// The software host queue is one 40-frame pool for both slots: the two spaces fall together and a full pool is NAK 5
-static void test_ms_shared_space(void)
-{
-	uint8_t f[33];
-	int accepted = 0;
-
-	reset_world();
-	configure_ms(1);
-	set_freq(438800000, 438800000, 128);
-	CHECK(ack_for(MMDVM_SET_FREQ));
-	bs_sync_on(1);
-	CHECK(hotspot_space_slot(1) == hotspot_space_slot(2));
-
-	// The first frame keys; the rest fill the shared pool up to its margin
-	for (int i = 0; i < 70; i++) {
-		voice_frame(0, (uint8_t)i, f);
-		uint8_t nak = net_on((i & 1) ? MMDVM_DMR_DATA2 : MMDVM_DMR_DATA1, f);
-
-		if (nak == MMDVM_NAK_FULL) {
-			break;
-		}
-		CHECK(nak == 0);
-		accepted++;
-	}
-	CHECK(accepted >= 38 && accepted < 40);
-	CHECK(hotspot_space_slot(1) == 0 && hotspot_space_slot(2) == 0);
-
-	for (int i = 0; i < 70; i++) {
-		air();
-		tx_done();
-		poll_for(5);
-	}
-	CHECK(hotspot_space_slot(1) > 0 && hotspot_space_slot(1) == hotspot_space_slot(2));
-}
-
-// Arrival order across the slots: TS1, TS2, TS1 keys in that order, one burst per TX_DONE
-static void test_ms_slot_order(void)
-{
-	uint8_t f[33], a[27], b[27], c[27];
-
-	reset_world();
-	configure_ms(1);
-	set_freq(438800000, 438800000, 128);
-	CHECK(ack_for(MMDVM_SET_FREQ));
-	bs_sync_on(1);
-
-	voice_frame(0, 0x11, f);
-	hotspot_frame_voice(f, a);
-	CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
-	CHECK(m.begins == 1 && m.last_ts == 1 && m.log_count == 1);
-	CHECK(memcmp(m.log[0].payload, a, 27) == 0);
-
-	voice_frame(0, 0x22, f);
-	hotspot_frame_voice(f, b);
-	CHECK(net_on(MMDVM_DMR_DATA2, f) == 0);
-	voice_frame(0, 0x33, f);
-	hotspot_frame_voice(f, c);
-	CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
-	CHECK(m.begins == 1 && m.log_count == 1);
-
-	air();
-	tx_done();
-	poll_for(5);
-	CHECK(m.begins == 2 && m.last_ts == 2 && m.log_count == 2);
-	CHECK(memcmp(m.log[1].payload, b, 27) == 0);
-
-	air();
-	tx_done();
-	poll_for(5);
-	CHECK(m.begins == 3 && m.last_ts == 1 && m.log_count == 3);
-	CHECK(memcmp(m.log[2].payload, c, 27) == 0);
-}
-
-// A data list on one slot stays one key-up when the other slot's frame is queued between its frames
-static void test_ms_data_interleaved(void)
-{
-	uint8_t f[33], info[12], voice[27];
-
-	reset_world();
-	configure_ms(1);
-	set_freq(438800000, 438800000, 128);
-	CHECK(ack_for(MMDVM_SET_FREQ));
-	bs_sync_on(1);
-
-	for (int i = 0; i < 6; i++) {
-		memset(info, 0, sizeof(info));
-		info[0] = (uint8_t)(0x50 + i);
-		info[1] = (uint8_t)(0xC0 + i);
-		data_frame(i == 0 ? DMR_TYPE_DATA_HEADER : DMR_TYPE_RATE_1_2, info, 1, f);
-		CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
-	}
-	voice_frame(0, 0x5A, f);
-	hotspot_frame_voice(f, voice);
-	CHECK(net_on(MMDVM_DMR_DATA2, f) == 0);
-	CHECK(m.begins == 0);		// the data list is still being collected
-
-	poll_for(200);
-	CHECK(m.begins == 1 && m.last_ts == 1 && m.log_count == 6 && m.ends == 1);
-	for (int i = 0; i < 6; i++) {
-		memset(info, 0, sizeof(info));
-		info[0] = (uint8_t)(0x50 + i);
-		info[1] = (uint8_t)(0xC0 + i);
-		CHECK(m.log[i].kind == (i == 0 ? DMR_BURST_DATA_HEADER : DMR_BURST_RATE_12_DATA));
-		CHECK(memcmp(m.log[i].payload, info, 12) == 0);
-	}
-
-	air();
-	tx_done();
-	poll_for(5);
-	CHECK(m.begins == 2 && m.last_ts == 2 && m.log_count == 7);
-	CHECK(memcmp(m.log[6].payload, voice, 27) == 0);
-}
-
-// No BS sync yet: the first host frame wakes the repeater with BS_Dwn_Act, and only its BS answer keys the frame
-static void test_ms_tx_waits_sync(void)
-{
-	uint8_t f[33];
-
-	reset_world();
-	configure_ms(1);
-	set_freq(438800000, 438800000, 128);
-	CHECK(ack_for(MMDVM_SET_FREQ));
-	voice_frame(0, 3, f);
-	CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
-	CHECK(m.begins == 1 && m.log_count == 1);
-	CHECK(m.last_ts == 1 && m.last_timing == DMR_TIMING_OWN);
-	CHECK(m.log[0].kind == DMR_BURST_CSBK && m.log[0].len == 12);
-	CHECK(m.log[0].payload[7] == (uint8_t)(r.own_id >> 16) &&
-	      m.log[0].payload[8] == (uint8_t)(r.own_id >> 8) &&
-	      m.log[0].payload[9] == (uint8_t)r.own_id);
-
-	air();
-	tx_done();
-	poll_for(5);
-	CHECK(m.begins == 1 && m.log_count == 1);	// no host burst before the BS answer
-
-	// No answer: the wake-up is sent again after 600 ms
-	now += 600;
-	hotspot_poll(now);
-	CHECK(m.begins == 2 && m.log_count == 2 && m.log[1].kind == DMR_BURST_CSBK);
-	air();
-	tx_done();
-	poll_for(5);
-
-	bs_sync_on(1);
-	CHECK(m.begins == 3 && m.last_ts == 1 && m.last_timing == DMR_TIMING_ALIGNED);
-	CHECK(m.log_count == 3 && m.log[2].kind == DMR_BURST_VOICE);
-
-	// The sync ages out: another frame wakes again, waits, then goes out after the answer
-	air();
-	tx_done();
-	poll_for(5);
-	now += 600;
-	hotspot_poll(now);
-	voice_frame(0, 4, f);
-	CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
-	CHECK(m.begins == 4 && m.log_count == 4 && m.log[3].kind == DMR_BURST_CSBK);
-	air();
-	tx_done();
-	poll_for(5);
-	CHECK(m.begins == 4 && m.log_count == 4);
-	bs_sync_on(1);
-	CHECK(m.begins == 5 && m.log_count == 5 && m.log[4].kind == DMR_BURST_VOICE);
-
-	// A lost receiver sync also wakes and waits again
-	air();
-	tx_done();
-	poll_for(5);
-	dmr_event_t lost = { .kind = DMR_EV_SYNC_LOST };
-	hotspot_modem_event(&lost, NULL);
-	hotspot_poll(++now);
-	voice_frame(0, 5, f);
-	CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
-	CHECK(m.begins == 6 && m.log_count == 6 && m.log[5].kind == DMR_BURST_CSBK);
-	air();
-	tx_done();
-	poll_for(5);
-	bs_sync_on(1);
-	CHECK(m.begins == 7 && m.log_count == 7 && m.log[6].kind == DMR_BURST_VOICE);
-}
-
-// The repeater sleeps between data messages: the next message must wake it again
-static void test_ms_wake_after_data(void)
-{
-	uint8_t f[33], info[12];
-
-	reset_world();
-	configure_ms(1);
-	set_freq(438800000, 438800000, 128);
-	CHECK(ack_for(MMDVM_SET_FREQ));
-
-	for (int i = 0; i < 6; i++) {
-		memset(info, 0, sizeof(info));
-		info[0] = (uint8_t)(0x30 + i);
-		data_frame(i == 0 ? DMR_TYPE_DATA_HEADER : DMR_TYPE_RATE_1_2, info, 1, f);
-		CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
-	}
-	CHECK(m.begins == 1 && m.log_count == 1 && m.log[0].kind == DMR_BURST_CSBK);
-	air();
-	tx_done();
-	poll_for(5);
-	bs_sync_on(1);
-	poll_for(200);	// the first data list goes out
-	CHECK(m.begins == 2 && m.ends == 2 && m.log_count == 7);
-	air();
-	tx_done();
-	poll_for(5);
-
-	now += 600;		// the repeater sleeps; the sync ages out
-	hotspot_poll(now);
-	for (int i = 0; i < 6; i++) {
-		memset(info, 0, sizeof(info));
-		info[0] = (uint8_t)(0x40 + i);
-		data_frame(i == 0 ? DMR_TYPE_DATA_HEADER : DMR_TYPE_RATE_1_2, info, 1, f);
-		CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
-	}
-	CHECK(m.begins == 3 && m.log_count == 8 && m.log[7].kind == DMR_BURST_CSBK);
-	air();
-	tx_done();
-	poll_for(5);
-	bs_sync_on(1);
-	poll_for(200);
-	CHECK(m.begins == 4 && m.ends == 4 && m.log_count == 14);
-}
-
 static void test_ms_config_unsupported(void)
 {
 	reset_world();
@@ -1921,14 +1756,10 @@ int main(void)
 	test_slow_enter();
 	test_config();
 	test_ms_rx();
-	test_ms_tx();
-	test_ms_data();
-	test_ms_data_long();
-	test_ms_shared_space();
-	test_ms_slot_order();
-	test_ms_data_interleaved();
+	test_ms_tx_hw();
 	test_ms_tx_waits_sync();
-	test_ms_wake_after_data();
+	test_ms_wake_holds_frames();
+	test_ms_data();
 	test_ms_config_unsupported();
 	test_extension();
 	test_net_call();

@@ -2476,6 +2476,71 @@ static void test_rx_late_entry_stale_number(void)
 	CHECK(k == 0 && eng.st.rx_no_call == 1);
 }
 
+// Hotspot MS outbound path: one key-up, each slot's queue in its own slot, no TX_DONE between the bursts
+static void test_ms_tx(void)
+{
+	fresh_engine();
+	pending_burst = false;
+	CHECK(hrc6000_dmr_ms_begin(&eng, DMR_ACCESS_IMPOLITE));
+	CHECK(hrc6000_dmr_ms_keyed(&eng));
+	// The repeater's slot mapping (normally from the CACH/TC): TS1 on phase 0, TS2 on phase 1
+	eng.timing = true;
+	eng.rmo_seen = true;
+	eng.bs_tick = eng.tick;
+	eng.phase_ts[0] = 1;
+	eng.phase_ts[1] = 2;
+
+	dmr_tx_burst_t a = mk(DMR_BURST_VOICE, 0, false);
+	dmr_tx_burst_t b = mk(DMR_BURST_VOICE, 1, false);
+	CHECK(hrc6000_dmr_ms_queue(&eng, 1, &a, NULL));
+	CHECK(hrc6000_dmr_ms_queue(&eng, 2, &b, NULL));
+	CHECK(hrc6000_dmr_ms_space(&eng, 1) == HRC6000_DMR_MSQ_DEPTH - 1);
+	CHECK(hrc6000_dmr_ms_space(&eng, 2) == HRC6000_DMR_MSQ_DEPTH - 1);
+	hrc6000_dmr_ms_end(&eng);
+
+	uint8_t got[4];
+	int n = 0, setups = 0, done = 0;
+	uint32_t t = 5000000;
+
+	for (int i = 0; i < 12 && done == 0; i++) {
+		int r50, r41;
+
+		tx_tick(t, &r50, &r41);
+		if (r41 == 0x80 && n < 4) {
+			got[n++] = (uint8_t)r50;
+		}
+		if (r41 == 0x80) {
+			setups++;
+		}
+		drain();
+		if (count_ev(DMR_EV_TX_DONE) > 0) {
+			done = 1;
+		}
+		CHECK(!(done && setups < 2));	// the session ends only after both slots' bursts
+		t += 30000;
+	}
+	CHECK(setups == 2 && done);
+	CHECK(n == 2 && got[0] == 0x08 && got[1] == 0x18);	// voice A on TS1, B on TS2
+	CHECK(eng.st.tx_bursts == 2 && eng.st.tx_underrun == 0);
+	CHECK(!hrc6000_dmr_ms_keyed(&eng));
+	CHECK(!hrc6000_dmr_is_transmitting(&eng));
+}
+
+// A host frame with no repeater timing: the task poll ends the wait instead of leaving the UI transmitting forever
+static void test_ms_no_timing(void)
+{
+	fresh_engine();
+	CHECK(hrc6000_dmr_ms_begin(&eng, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t a = mk(DMR_BURST_VOICE, 0, false);
+	CHECK(hrc6000_dmr_ms_queue(&eng, 1, &a, NULL));
+	CHECK(hrc6000_dmr_ms_keyed(&eng));
+	t_us += 250000;		// no timeslot interrupt: only the task poll runs
+	hrc6000_dmr_poll(&eng);
+	drain();
+	CHECK(count_ev(DMR_EV_TX_DONE) == 1);
+	CHECK(!hrc6000_dmr_ms_keyed(&eng) && !hrc6000_dmr_is_transmitting(&eng));
+}
+
 static void test_halt(void)
 {
 	fresh_engine();
@@ -2503,6 +2568,8 @@ int main(void)
 	test_tx_fill();
 	test_tx_crc_and_underrun();
 	test_tx_end_hold();
+	test_ms_tx();
+	test_ms_no_timing();
 	test_tx_aligned_rmo();
 	test_tx_aligned_listen_holds_timing();
 	test_tx_aligned_deaf();

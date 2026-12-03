@@ -2024,6 +2024,59 @@ static void test_bs_mode_cleared(void)
 	CHECK(REG(C7_BS_CACH) == 0);
 }
 
+// Hotspot MS outbound path: one transmission, each slot's queue in its own slot, no TX_DONE between
+static void test_ms_tx(void)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	hrc7000_dmr_configure(&eng, &cfg);
+	// The TC lock a repeater gives the aligned start, with the chip slots mapped to TS1/TS2
+	eng.tc_slot[0] = 1;
+	eng.tc_slot[1] = 2;
+	eng.tc_agree = 10;
+	eng.tc_tick = eng.tick;
+	eng.rx_bs = true;
+
+	CHECK(hrc7000_dmr_ms_begin(&eng, DMR_ACCESS_IMPOLITE));
+	CHECK(hrc7000_dmr_ms_keyed(&eng));
+	dmr_tx_burst_t a = voice(0, 0x11), b = voice(1, 0x22);
+	CHECK(hrc7000_dmr_ms_queue(&eng, 1, &a, NULL));
+	CHECK(hrc7000_dmr_ms_queue(&eng, 2, &b, NULL));
+	CHECK(hrc7000_dmr_ms_space(&eng, 1) == HRC7000_DMR_MSQ_DEPTH - 1);
+	CHECK(hrc7000_dmr_ms_space(&eng, 2) == HRC7000_DMR_MSQ_DEPTH - 1);
+	hrc7000_dmr_ms_end(&eng);
+
+	tick(false);		// the TC lock arms the aligned start
+	uint32_t t = eng.tick;
+	tick(false);
+	CHECK(eng.tick == t);	// aligned starts tick on the TX vector from here
+	for (int i = 0; i < 8 && eng.st.tx_done == 0; i++) {
+		tick(true);
+	}
+	CHECK(eng.st.tx_bursts == 2 && eng.st.tx_underrun == 0);
+	CHECK(count_kind(DMR_EV_TX_DONE, NULL) == 1);
+	CHECK(!hrc7000_dmr_ms_keyed(&eng));
+	CHECK(!hrc7000_dmr_is_transmitting(&eng));
+}
+
+// A host frame with no repeater ticks: the task poll ends the wait instead of leaving the UI transmitting forever
+static void test_ms_no_timing(void)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	hrc7000_dmr_configure(&eng, &cfg);
+	CHECK(hrc7000_dmr_ms_begin(&eng, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t a = voice(0, 0x11);
+	CHECK(hrc7000_dmr_ms_queue(&eng, 1, &a, NULL));
+	CHECK(hrc7000_dmr_ms_keyed(&eng));
+	now += 250000;
+	hrc7000_dmr_poll(&eng);
+	CHECK(count_kind(DMR_EV_TX_DONE, NULL) == 1);
+	CHECK(!hrc7000_dmr_ms_keyed(&eng) && !hrc7000_dmr_is_transmitting(&eng));
+}
+
 int main(void)
 {
 	test_pure();
@@ -2038,6 +2091,8 @@ int main(void)
 	test_tx_color_code();
 	test_cc_restore();
 	test_tx();
+	test_ms_tx();
+	test_ms_no_timing();
 	test_tx_end_hold();
 	test_tx_edges();
 	test_lost_requests();

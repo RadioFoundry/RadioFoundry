@@ -145,6 +145,11 @@
 #ifndef CONFIG_HOTSPOT_MS
 #define CONFIG_HOTSPOT_MS		0
 #endif
+// The modem engine implements the MS outbound path (hal_dmr_modem_t.ms_*): a board's config.mk defines this to compile
+// its driver's ms_* functions and glue. A board without it does not support hotspot MS mode. Internal, not a feature.
+#ifndef HOTSPOT_MS_HW
+#define HOTSPOT_MS_HW			0
+#endif
 #ifndef CONFIG_DEBUGLINK
 #define CONFIG_DEBUGLINK		CONFIG_HOSTLINK
 #endif

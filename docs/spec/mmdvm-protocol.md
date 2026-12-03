@@ -469,30 +469,30 @@ headers, as far as space allows) and then at the network rate, about one frame p
 ### 3.6.1 Hotspot MS mode (MMDVM_CONFIG_MS)
 
 SET_CONFIG flag 40 sets hotspot MS mode: a mobile station on a repeater, not a hotspot. It wins over 80 and changes
-both slots. The wake-up CSBK's source is the radio's configured DMR ID (codeplug); SET_CONFIG has no DMR ID field.
-The mode is opt-in (`CONFIG_HOTSPOT_MS=y`); a build without it NAKs the request with reason 2.
+both slots. SET_CONFIG has no DMR ID field; the engine uses the radio's configured DMR ID where it needs one.
+The mode is opt-in (`CONFIG_HOTSPOT_MS=y`) and needs a modem engine with the MS outbound path (`hal_dmr_modem_t.ms_*`);
+a build without it, or a modem without that path, NAKs the request with reason 2.
 
 - RX is BS-sourced, on TS1 and TS2. The modem filters the configured color code and passes every supported burst up:
   headers, voice A-F (late entry included), terminators, CSBKs, data headers and blocks. `DMR_DATA1`/`DMR_DATA2` carry
   the slot the burst was heard on; `DMR_LOST1`/`DMR_LOST2` follow the same 500 ms call watchdog as simplex.
 - TX accepts every DMR frame type on both slots. Per slot the host's order is kept; a frame goes out in its own slot
   and with the configured color code. Idle bursts are ACKed and dropped; repeated terminators are ACKed and dropped.
-- A data list (a header and its blocks) is collected for up to 180 ms and sent in one key-up, so the receiver keeps the
-  call's slot timing. Its bursts are streamed from the host queue as the modem's queue drains, and the transmission
-  ends 180 ms after the last data frame; the host still gets each frame's space and ACK as it arrives.
-- Without BS sync, the first queued host frame sends a `BS_Dwn_Act` CSBK on own timing (`DMR_TIMING_OWN`), using the
-  radio's configured DMR ID as its source. It then waits up to 600 ms for a BS-synced burst, retries up to three
-  times, and sends no host frame until sync is heard. Frames sent meanwhile are ACKed and held. An MS outbound path
-  must also wait for BS sync before keying.
-- The modem keys itself. Boards with an MS outbound path use its per-slot queues. Otherwise the software path keeps
-  both slots' order in one 40-frame host queue; a longer data list is paced by the space report, and each burst uses
-  the standard one-slot TX path (one key-up per burst), the other slot's frames following in order. A full queue is
+- A data list (a header and its blocks) is streamed in order from its slot's queue; the receiver keeps the call's slot
+  timing, and the host gets each frame's space and ACK as it arrives. The session ends after 500 ms without a host
+  frame, once the modem's queues drain.
+- Without a recent BS-synced burst, the engine holds host frames in a 40-frame pool and sends `BS_Dwn_Act` through
+  the modem's normal TX path, up to three tries 600 ms apart. The repeater's answer lets the MS outbound path key;
+  if none comes, the frames wait for a new call. Frames that arrive while the repeater wakes, or while the modem is
+  out of sync, stay in the pool; the host is paced by the pool's space (`GET_STATUS`), so a delayed wake does not
+  drop the start of a voice call. A modem without the MS outbound path does not support the mode.
+- The modem keys itself and keeps its per-slot queues in order; each burst goes out in its own slot. The modem's
+  queues are six bursts per slot; the core's 40-frame pool shares the standard data list's buffer. A full pool is
   NAK 5.
 - DMR_START and DMR_ABORT do not apply; ACK or ignore them. DMR_SHORTLC is accepted and ignored.
 - Split duplex roles take priority: when one is active hotspot MS mode is off until it ends. SFR never runs in
   hotspot MS mode.
-- GET_STATUS reports the real space of both slots (slot 1 is not the simplex constant 10); the software path reports
-  its one shared queue's free space on both.
+- GET_STATUS reports the real space of both slots (slot 1 is not the simplex constant 10).
 
 ### 3.7 Calls and "space" around back-to-back traffic
 
