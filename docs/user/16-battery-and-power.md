@@ -69,8 +69,8 @@ The backlight also comes on for what needs you:
 ## Battery saver
 
 **Settings > Power saving > Battery saver** puts the receiver to sleep on an idle FM channel. After 10 s without activity the
-receiver sleeps and wakes for 100 ms at a time to listen. Any signal in a listening window wakes it fully. It is off
-by default.
+receiver sleeps and wakes for 100 ms at a time to listen. Any signal in a listening window wakes it fully, also on a
+channel with a receive tone, where the radio stays awake while it checks the tone. It is off by default.
 
 These stop the battery saver:
 
