@@ -399,7 +399,11 @@ void hrc7000_tx_pair(hrc7000_t *d, uint16_t low_hz, uint16_t high_hz, uint8_t de
 	if (low_hz != 0) {
 		if (!d->tone_on) {
 			d->subvoice = hrc7000_rd(d, C7_SUBVOICE_COEF);
+			d->tone_dcs = (hrc7000_rd(d, C7_FM_MOD) & FM_MOD_CDCSS) != 0;
 		}
+		// With DCS on, the chip reads the field as signed (8.2) for the tone too: 0xFF sent no tone. The sub-audio
+		// pauses during a tone anyway (CTCSS measured at 2 Hz), so DCS goes off for the tone and back on after
+		hrc7000_wr(d, C7_FM_MOD, hrc7000_rd(d, C7_FM_MOD) & ~FM_MOD_CDCSS);
 		hrc7000_wr(d, C7_SUBVOICE_COEF, (d->subvoice & ~0xFF00u) | ((uint32_t)dev << 8));
 		hrc7000_wr(d, C7_FM_TONE1, (tone_step(low_hz) << 16) | (FM_TONE1_DEFAULT & 0xFFFFu));
 		hrc7000_wr(d, C7_FM_TONE3, (tone_step(high_hz) << 16) | (FM_TONE3_DEFAULT & 0xFFFFu));
@@ -408,7 +412,7 @@ void hrc7000_tx_pair(hrc7000_t *d, uint16_t low_hz, uint16_t high_hz, uint8_t de
 		d->tone_on = true;
 	} else if (d->tone_on) {
 		hrc7000_wr(d, C7_TONE_SEND_CTRL, 0);	// the reset value
-		hrc7000_wr(d, C7_FM_MOD, hrc7000_rd(d, C7_FM_MOD) & ~FM_MOD_DTMF);
+		hrc7000_wr(d, C7_FM_MOD, (hrc7000_rd(d, C7_FM_MOD) & ~FM_MOD_DTMF) | (d->tone_dcs ? FM_MOD_CDCSS : 0u));
 		hrc7000_wr(d, C7_FM_TONE1, FM_TONE1_DEFAULT);
 		hrc7000_wr(d, C7_FM_TONE3, FM_TONE3_DEFAULT);
 		hrc7000_wr(d, C7_SUBVOICE_COEF, d->subvoice);
