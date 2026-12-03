@@ -48,7 +48,15 @@ Power levels use the radio's factory calibration. Use the lowest power that reac
 
 ## Backlight
 
-**Settings > Display > Brightness** sets the backlight level. Quick settings has it too (**\***, **9**).
+**Settings > Display > Brightness** sets the backlight level in steps of 10 %. Quick settings has it too: in quick
+settings (**\***), each press of **9** steps to the next of 20, 50 and 100 % and keeps it.
+
+**Sun** is for reading the screen in daylight, on radios with a color screen. Press **9** in quick settings once more
+after 100 %: the tile says "Sun", the screen takes the high-contrast theme and the backlight goes to full. The theme and
+brightness in Settings stay as they were. Press **9** again to leave Sun: the brightness goes to 20 % and the screen
+back to your theme. Choosing a theme or a brightness in **Settings > Display** also leaves Sun, and turning the radio
+off and on leaves it too. The backlight still dims and goes off after its times in Sun.
+
 On some radios a dimmed screen goes to full brightness while transmitting or receiving a signal, to keep the
 backlight out of the audio, and returns to its set level when idle. Key beeps leave the brightness as set.
 

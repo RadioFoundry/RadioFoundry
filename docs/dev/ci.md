@@ -17,6 +17,7 @@ so one set serves the self-hosted Gitea runner and GitHub.
 | `hil.yml` | `rfoundry-hil` (the bench Mac) | by hand; nightly only when `RFOUNDRY_HIL_SCHEDULE=true` | `tests/hil` against the radio and the SDR bench |
 | `ui-gallery.yml` | `ubuntu-24.04` | a pull request that changes the UI (`core/ui/`, the simulator, `uiSim`) | renders the screen gallery at the base and at the pull request, and makes the side-by-side artifact |
 | `ui-gallery-comment.yml` | `ubuntu-24.04` | when `ui-gallery.yml` finishes on a pull request | posts the pull request's gallery comment with the changed screens attached |
+| `ui-pr-evidence.yml` | `ubuntu-24.04` | every pull request opened, edited, pushed to, reopened or marked ready (not a draft) | fails a UI change whose description has no annotated before/after figures |
 | `beep-reel.yml` | `ubuntu-24.04` | a pull request that changes the beeps (`core/radio/beep.c`, `beep.h`, the reel) | makes the beep reel with the base's beeps and with the pull request's, and uploads both videos and the changed beeps |
 | `manual.yml` | `ubuntu-24.04` | docs changes pushed to `main`, `v*` tags | the user manual PDF ([manual-pdf.md](manual-pdf.md)) |
 | `release.yml` | `ubuntu-24.04`, and for rfoundry the hosted macOS / Windows runners | `v*` tags; pull requests that change rfoundry or this workflow (no release gate; `pr-tests.yml` runs the firmware packaging) | release images and rfoundry ([release.md](release.md)) |
@@ -157,6 +158,29 @@ Nothing else is needed: no branch, no host. Attachments on a private repository 
 see the pull request; the first run on a UI pull request confirms that and that `gh` accepts the attachments with the
 job's token. `workflow_run` runs only from the default branch's copy of the workflow, and Gitea Actions may not
 support it, so check the first run on the Gitea runner before relying on the comment there.
+
+## UI before and after: `ui-pr-evidence.yml`
+
+A pull request that changes the UI must show the change in its description: a `## UI before/after` section with
+annotated figures, made by `tools/ui_before_after.py` ([refining.md 7](../ux/refining.md#7-making-and-checking-the-change)).
+The gallery comment above shows every changed screen; this check asks for the author's figures, with numbered boxes
+and a note per box saying what changed and why.
+
+| Step | What |
+|---|---|
+| Trigger | `pull_request`: opened, edited (the description changed), synchronize, reopened, ready for review. Drafts are skipped. On a private copy on GitHub, only when `RFOUNDRY_CI_GITHUB` is `true` |
+| Changed files | `gh api --paginate repos/R/pulls/N/files`, new and old names of renamed files, into a file |
+| Check | `tools/check_pr_ui_evidence.py --event "$GITHUB_EVENT_PATH" --files FILE` |
+| A UI change | a file under `ui-gallery.yml`'s `pull_request` paths, or under `docs/ux/screens/`. The list is `UI_PATHS` in the checker; its self-test fails when it drifts from the workflow |
+| Passes | not a UI change; or the section has an image, a numbered note and no template placeholder; or it says `No visible change: <why>` and no gallery PNG changed |
+
+The job has a read-only token (`contents: read`, `pull-requests: read`). The checker reads the description from the
+event file, as data: the workflow never puts the pull request's title, body or branch name in a run step. Run the same
+check locally with `tools/check_pr_ui_evidence.py --body FILE --base origin/main`.
+
+The figures live on the `ui-annotations` branch, one directory per branch, pushed by `tools/ui_before_after.py
+--publish REMOTE` from the author's machine (git plumbing, no checkout; never a force push). The description links
+them with `blob/ui-annotations/...?raw=true` URLs, like the gallery comment.
 
 ## Beep reel: `beep-reel.yml`
 

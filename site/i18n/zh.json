@@ -370,6 +370,8 @@
  "screen.quick_dmr": "快捷设置，DMR",
  "screen.quick_fm_squelch": "静噪",
  "screen.quick_fm": "快捷设置，FM",
+ "screen.quick_sun": "快捷设置，阳光：高对比度，最亮背光",
+ "screen.home_sun": "阳光模式下的主页",
  "screen.recent": "最近通话",
  "screen.roaming": "中继台漫游",
  "screen.rx_group": "正在接收组呼",

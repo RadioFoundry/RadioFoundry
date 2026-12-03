@@ -72,7 +72,7 @@ Home answers four questions at a glance (P2, P5): **Where am I** (zone, channel)
 Regions, top to bottom, the same on every display class (sizes differ):
 
 1. **Status strip**: state pill (TX red / RX green / scan / hotspot / idle), USB network word (IP, with link arrows once the computer has it up), RSSI, battery %, GPS fix, unread messages, lock, privacy. Drawn on every screen; on small displays a page's title takes the strip's place and the battery is left to Home.
-2. **Place**: zone name (small) and channel number + name (large). In VFO: the frequency (large) and "VFO".
+2. **Place**: zone name (small) and the channel's position in the zone + name (large). The position is the number Find takes ("12" then `SELECT` goes back to it); the codeplug's channel number stays in the channel editor and Channels. In VFO: the frequency (large) and "VFO".
 3. **Talk target**: "PTT →" + TG or contact name and number (large); on an FM channel, the RX frequency and a repeater's offset, without the arrow, until PTT (the VFO: → the TX frequency), with chips: mode, TS, CC (DMR) or tone and bandwidth (FM), power. Temporary fields have a dot; reply window shows a countdown.
 4. **Activity**: idle = the last heard station (name, callsign, TG, time ago). RX = the current caller big (name, callsign, ID, TG, talker alias, RSSI bar, distance if a position is known). TX = timer and target.
 5. **Hint row**: what the nearest keys do here, for example `OK Menu · * Quick · # Last caller`. Hidden in large-text mode and after the user turns hints off.
@@ -138,10 +138,11 @@ Contacts, Recent and Messages are the "people" side, Zones, Channels and Tools t
 | 6 | Privacy on/off (TX freq in the VFO) | VOX on/off |
 | 7 | Dual watch (On / Off; a zone scan is in Tools > Scan) | Dual watch (On / Off; a zone scan is in Tools > Scan) |
 | 8 | Talk target | Bandwidth 12.5/25 kHz |
-| 9 | Brightness | Brightness |
+| 9 | Brightness (20, 50, 100 %, then Sun on a color screen) | Brightness |
 | 0 | All settings | All settings |
 
-- Toggle tiles change on one press; cycle tiles (power, timeslot, bandwidth) advance one value per press; value tiles (CC, squelch, tone, brightness) open an inline editor (`NAV_UP`/`NAV_DOWN` or digits, `SELECT` or `QUICK` to close).
+- Toggle tiles change on one press; cycle tiles (power, timeslot, bandwidth, brightness) advance one value per press; value tiles (CC, squelch, tone) open an inline editor (`NAV_UP`/`NAV_DOWN` or digits, `SELECT` or `QUICK` to close).
+- Brightness cycles 20, 50 and 100 %; on a color screen the press after 100 % is Sun, the high-contrast theme at full light for daylight, for now only (the stored theme and brightness stay); the next press leaves it for 20 % and the theme before ([ui.md](../spec/ui.md) 8).
 - Every change is temporary on a channel (dot on Home). Long `SELECT` on a tile makes it permanent. In VFO, changes apply to the VFO directly.
 - Tile 4 depends on where you are. On a channel it is "To VFO": the channel's settings in effect now (temporary changes included) become the VFO's own and the VFO opens ("Copied to VFO"); the channel is unchanged, and a channel the VFO can't hold is refused with a toast. In the VFO, tile 4 is Mode (FM / DMR), kept like the VFO's other settings. A channel has no temporary mode change.
 - In the VFO, the tile that is Monitor on FM (5) and Privacy on DMR (6) is TX freq ("TXFreq" on a tile): the VFO's split, its TX frequency against RX ("Off", "+600k", "-5M"). Up / Down walk a line out from Off at once, Up +, Down -, through the band's usual offsets most common first and stopping at the ends (2 m 600 kHz, then 1 MHz; 1.25 m 1.6 MHz; 70 cm 5, 7.6, then 1.6 MHz, from the ARRL, IARU Region 1, RSGB and WIA band plans), skipping a TX outside RX's transmit band; a typed split goes to the first offset its way. While it edits, the hint row says what Up / Down and the digits do, and while digits are typed shows the whole TX frequency so far ("TX 147.02___"; the tile says "TX"). Any other split is typed: digits type a TX frequency, OK sets it (refused outside the transmit bands: "Can't transmit there"), BACK takes a digit back. Monitor stays on its key; privacy is for channels.

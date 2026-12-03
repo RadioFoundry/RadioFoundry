@@ -3,7 +3,10 @@
 // The UI host simulator's command line (docs/spec/ui.md 7):
 //
 //   uiSim [--geom 160x120i5|160x128|128x64|240x320|WxH[iN|m]] [--map K|M|V|F|P] [--scale N] [--out FILE.png]
-//         [--script "ok 4 down ok expect:zone=1"]
+//         [--script "ok 4 down ok expect:zone=1"] [--texts]
+//                            --texts: after the script, every text still visible on the final frame, one JSON object
+//                            a line, {"x0":..,"y0":..,"x1":..,"y1":..,"text":".."}: its cells in safe-area pixels at
+//                            scale 1 (x1, y1 exclusive), as sim_live_texts holds them (tools/ui_before_after.py)
 //   uiSim --gallery DIR      every screen at every display class: DIR/<geom>/<screen>.png, plus the contact sheets
 //                            in DIR/sheets. A color page is drawn again in each highlight color UI_GALLERY_COLORS
 //                            names (space separated, sim_color_find: "red yellow light_blue"), as
@@ -18,9 +21,28 @@
 //                            the worst-case screens (longest names, IDs, aliases, messages, every status mark),
 //                            normal and worst-case content, every display class, every theme on color ones: exit
 //                            status 1 on any problem
+//   uiSim --readability [GEOM] [--pitch MM] [--distance MM] [--glare G] [--theme NAME] [--all]
+//                            contrast and size of every text on the final frame of each gallery screen, every display
+//                            class or one, every theme on color ones or one: the texts below a threshold (READ_*), or
+//                            all of them with --all. --pitch (pixel pitch, mm) adds each text's height in mm and arc
+//                            minutes at --distance (mm, 400 when not given). A review aid: exit status 0
+//   uiSim --strip FILE.png [--geom G] [--map M] [--scale N] --script "..."
+//                            a journey in one image: the screen before the first token and after every counted press
+//                            (keys, long presses, PTT) and every shot:, left to right, each under its step and token
+//   uiSim --specimen DIR [GEOM] [--theme NAME]
+//                            the tokens and type as the code draws them, DIR/<geom>_<theme>.png (1 bpp classes once,
+//                            _mono): every ui_col token as a swatch with its value and its sample's contrast indoors and
+//                            in daylight (G 0.5), every type role with its cell size, Home with every status mark. Prints
+//                            the token values per theme as a Markdown table (docs/ux/visual-language.md 2)
+//   --glare G                (with any of the above) daylight on the screen, as reflected luminance over the panel's
+//                            white: 0 indoors (the default), 0.25 shade, 0.5 daylight, 1 sun on the glass. Washes out
+//                            the PNGs --out, --sheets, --gallery, --strip and --specimen write, on color panels only (a
+//                            reflective 1 bpp LCD doesn't wash out); --readability rates daylight contrast at it (0.5
+//                            when not given)
 //
 // The script runs from Home after a reset (see tests/host/sim/ui_sim.c for the tokens); the screen at the end is
-// written to --out. Exit status 1 if a key isn't on the key map or an expect: fails.
+// written to --out. Exit status 1 if a key isn't on the key map or an expect: fails, 2 on a bad argument.
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +52,15 @@
 #include "config.h"
 #include "ui/ui_screens.h"
 #include "ui/gfx.h"
+
+// uiSim --readability. A model to calibrate against the radio outdoors, not measured limits
+#define READ_MIN_INDOOR	4.5	// WCAG 2 AA contrast for text, (L1 + 0.05) / (L2 + 0.05)
+#define READ_MIN_DAY	2.0	// daylight contrast (L1 + G) / (L2 + G): below it a text washes out at a glance
+#define READ_MIN_ARCMIN	16.0	// ISO 9241-303's minimum character height; 20 and up to read it at a glance
+#define READ_GLARE	0.5	// the report's daylight: no sun on the screen
+#define READ_DISTANCE	400.0	// mm, a radio held at chest height
+#define READ_INK_SHARE	0.03	// the ink is a color on at least this share of a text's cells, not an anti-aliased shade
+#define READ_TEXTS	160	// texts per screen (the layout check's own limit)
 
 // A message as long as a DMR message can be (143 characters): the message screen shortens it
 #define LONG_SMS "Your_Special_Configuration_is:_Active_SMS:_LONG_SMS_Delay:_2.5_s_Retries:_3_Language:_English_" \
@@ -70,6 +101,8 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "quick_fm", "down quick" },
 	{ "quick_fm_squelch", "down quick 2 up" },
 	{ "quick_cc_editor", "quick 3 7" },
+	{ "quick_sun", "quick 9 wait:3000" },		// tile 9 after the highest brightness: Sun (color displays)
+	{ "home_sun", "quick 9 quick wait:3000" },	// Home in Sun: the high-contrast theme at full light
 	{ "quick_vfo_fm", "ok 4 up ok quick" },
 	{ "home_copy_to_vfo", "down quick 4" },
 	{ "quick_vfo_split", "ok 4 up ok quick 5 1 4 6 1" },
@@ -355,10 +388,14 @@ static int run_layout(const char *only)
 		// line on displays 100 px and higher, never squeezed to the font's bare cell to fit one more row
 		sim_reset(&sim_geoms[g], SIM_MAP_K);
 		const ui_layout_t *L = &ui_layout;
+		// The status strip and the hint row are in their own font (larger than small on the 240 px class,
+		// visual-language.md 4): the strip a pixel taller than it, the hint row its full height
 		int pitch = L->small->h + (gfx_width() >= 220 ? 6 : gfx_height() >= UI_TALL_PX ? 3 : gfx_height() >= 100 ? 1 : 0);
-		if (L->row_h < pitch || (gfx_height() >= 100 && L->strip_h < L->small->h + 1)) {
-			printf("%-10s rows squeezed: row pitch %d, strip %d (small font %d px high)\n", sim_geoms[g].name,
-				L->row_h, L->strip_h, L->small->h);
+		if (L->row_h < pitch || (gfx_height() >= 100 && L->strip_h < L->strip_f->h + 1) ||
+		    L->strip_f->h < L->small->h || L->hint_f->h < L->small->h || gfx_height() - L->hint_y < L->hint_f->h) {
+			printf("%-10s rows squeezed: row pitch %d (small font %d px high), strip %d (font %d), hint row %d (font %d)\n",
+				sim_geoms[g].name, L->row_h, L->small->h, L->strip_h, L->strip_f->h, gfx_height() - L->hint_y,
+				L->hint_f->h);
 			problems++;
 		}
 		// Every theme on color displays (Settings > Display): a text in its background's color shows up only in one
@@ -523,6 +560,8 @@ static const struct { const char *name; unsigned flags; } gallery_color[] = {
 #endif
 	{ "channels", G_COLORS | G_THEMES },	// the focus row in the color
 	{ "settings_display", G_THEMES },
+	{ "quick_sun", G_COLOR },	// no Sun on a monochrome screen: tile 9 goes round to the lowest level
+	{ "home_sun", G_COLOR },
 };
 
 static unsigned gallery_flags(size_t i)
@@ -660,15 +699,608 @@ static int run_sheets(const char *dir, const char *geom)
 	return fails != 0;
 }
 
+// --- daylight and readability ---
+
+// An 8-bit sRGB channel in linear light (0..1), and back
+static double srgb_linear(unsigned v)
+{
+	double c = v / 255.0;
+	return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+
+static unsigned linear_srgb(double l)
+{
+	double c = l <= 0.0031308 ? 12.92 * l : 1.055 * pow(l, 1 / 2.4) - 0.055;
+	long v = lround(c * 255);
+	return (unsigned)(v < 0 ? 0 : v > 255 ? 255 : v);
+}
+
+// Veiling reflection: a transmissive panel adds the ambient light its glass reflects to every pixel, G in units of
+// its own white, so in linear light v' = (v + G) / (1 + G). Blacks rise toward the white, the white stays
+static void set_glare(double g)
+{
+	static uint8_t lut[256];
+	if (g <= 0) {
+		sim_set_wash(NULL);	// no table: the PNGs stay byte for byte what they were
+		return;
+	}
+	for (unsigned v = 0; v < 256; v++)
+		lut[v] = (uint8_t)linear_srgb((srgb_linear(v) + g) / (1 + g));
+	sim_set_wash(lut);
+}
+
+// A pixel as 8-bit RGB, widened from RGB565 the way ui_png.c does; a 1 bpp panel's ink black, its paper white
+static void pixel_rgb(color_t c, bool mono, unsigned rgb[3])
+{
+	if (mono) {
+		rgb[0] = rgb[1] = rgb[2] = c ? 0u : 255u;
+		return;
+	}
+	rgb[0] = ((c >> 11) & 31) * 255u / 31;
+	rgb[1] = ((c >> 5) & 63) * 255u / 63;
+	rgb[2] = (c & 31) * 255u / 31;
+}
+
+// Relative luminance (WCAG 2): linear light weighted by the eye's response
+static double luminance(color_t c, bool mono)
+{
+	unsigned rgb[3];
+	pixel_rgb(c, mono, rgb);
+	return 0.2126 * srgb_linear(rgb[0]) + 0.7152 * srgb_linear(rgb[1]) + 0.0722 * srgb_linear(rgb[2]);
+}
+
+// Contrast between two luminances with a veil v added to both: 0.05 is WCAG's flare indoors, G daylight's
+static double contrast(double a, double b, double veil)
+{
+	return a > b ? (a + veil) / (b + veil) : (b + veil) / (a + veil);
+}
+
+static unsigned rgb_dist(color_t a, color_t b, bool mono)
+{
+	unsigned p[3], q[3], d = 0;
+	pixel_rgb(a, mono, p);
+	pixel_rgb(b, mono, q);
+	for (int k = 0; k < 3; k++)
+		d += (p[k] - q[k]) * (p[k] - q[k]);
+	return d;
+}
+
+// One text's colors and size from its cells on the screen. The background is the commonest color; the ink the color,
+// among those covering READ_INK_SHARE of the cells, that stands out most from it (anti-aliased fonts draw shades in
+// between). The ink height runs from the first row to the last with a pixel nearer the ink than the background.
+// False when the cells hold one color (the layout check reports an invisible text)
+static bool read_text(const sim_text_t *t, bool mono, double glare, double *in, double *day, int *ink)
+{
+	int x0 = t->x0 > 0 ? t->x0 : 0, y0 = t->y0 > 0 ? t->y0 : 0;
+	int x1 = t->x1 < gfx_width() ? t->x1 : gfx_width(), y1 = t->y1 < gfx_height() ? t->y1 : gfx_height();
+	if (x0 >= x1 || y0 >= y1)
+		return false;
+	color_t col[64];
+	int cnt[64], nc = 0, total = 0;
+	for (int y = y0; y < y1; y++) {
+		for (int x = x0; x < x1; x++) {
+			color_t c = gfx_get_pixel(x, y);
+			int k = 0;
+			while (k < nc && col[k] != c)
+				k++;
+			if (k == nc) {
+				if (nc == (int)(sizeof col / sizeof col[0]))
+					continue;	// a rare shade past the table: too few pixels to be the ink
+				col[nc] = c;
+				cnt[nc++] = 0;
+			}
+			cnt[k]++;
+			total++;
+		}
+	}
+	int bg = 0, fg = -1;
+	for (int k = 1; k < nc; k++)
+		if (cnt[k] > cnt[bg])
+			bg = k;
+	double lb = luminance(col[bg], mono), best = 0;
+	for (int k = 0; k < nc; k++) {
+		if (k == bg || cnt[k] < READ_INK_SHARE * total)
+			continue;
+		double r = contrast(luminance(col[k], mono), lb, 0.05);
+		if (fg < 0 || r > best) {
+			fg = k;
+			best = r;
+		}
+	}
+	if (fg < 0)
+		return false;
+	double lf = luminance(col[fg], mono);
+	*in = contrast(lf, lb, 0.05);
+	*day = contrast(lf, lb, glare);
+	int first = -1, last = -1;
+	for (int y = y0; y < y1; y++) {
+		for (int x = x0; x < x1; x++) {
+			color_t c = gfx_get_pixel(x, y);
+			if (rgb_dist(c, col[fg], mono) < rgb_dist(c, col[bg], mono)) {
+				if (first < 0)
+					first = y;
+				last = y;
+				break;
+			}
+		}
+	}
+	*ink = first < 0 ? 0 : last - first + 1;
+	return true;
+}
+
+typedef struct {
+	const char *geom;	// NULL: every display class
+	int theme;		// -1: every theme
+	double pitch, distance, glare;
+	bool all;
+} read_opts_t;
+
+static int run_readability(const read_opts_t *o)
+{
+	char err[256], script[1024], text[48], quoted[52];
+	static sim_text_t t[READ_TEXTS];
+	int all_texts = 0, all_screens = 0, all_low = 0, all_day = 0, all_small = 0;
+	const sim_geom_t *only = NULL;
+	if (o->geom != NULL && (only = sim_geom_find(o->geom)) == NULL) {
+		fprintf(stderr, "unknown geometry %s\n", o->geom);
+		return 2;
+	}
+	for (int gi = 0; gi < (only != NULL ? 1 : sim_geom_count); gi++) {
+		const sim_geom_t *g = only != NULL ? only : &sim_geoms[gi];
+		bool mono = g->bpp == 1;
+		for (int th = 0; th < (mono ? 1 : SIM_THEME_COUNT); th++) {
+			if (!mono && o->theme >= 0 && th != o->theme)
+				continue;
+			const char *tname = mono ? "mono" : sim_themes[th];
+			int texts = 0, screens = 0, low = 0, day = 0, small = 0;
+			for (size_t i = 0; i < sizeof gallery / sizeof gallery[0]; i++) {
+				if (mono && (gallery_flags(i) & G_COLOR))
+					continue;	// the same screen as another one there
+				snprintf(script, sizeof script, "%s%s%s%s", th ? "theme:" : "", th ? sim_themes[th] : "",
+					 th ? " " : "", gallery[i].script);
+				sim_reset(g, SIM_MAP_K);
+				if (!sim_run(script, err, sizeof err)) {
+					printf("FAIL %s %s %s: %s\n", g->name, tname, gallery[i].name, err);
+					continue;
+				}
+				screens++;
+				int n = sim_live_texts(t, READ_TEXTS);
+				for (int k = 0; k < n; k++) {
+					double in, dayc;
+					int ink;
+					if (!read_text(&t[k], mono, o->glare, &in, &dayc, &ink))
+						continue;
+					texts++;
+					double mm = ink * o->pitch;
+					double arcmin = atan(mm / o->distance) * 180.0 / M_PI * 60.0;
+					bool f_low = in < READ_MIN_INDOOR, f_day = dayc < READ_MIN_DAY;
+					bool f_small = o->pitch > 0 && arcmin < READ_MIN_ARCMIN;
+					low += f_low;
+					day += f_day;
+					small += f_small;
+					if (!o->all && !f_low && !f_day && !f_small)
+						continue;
+					// Printable as the layout check prints it: bytes outside ASCII as ~
+					snprintf(text, sizeof text, "%s", t[k].s);
+					for (char *p = text; *p; p++)
+						if ((unsigned char)*p >= 0x80 || (unsigned char)*p < 0x20 || *p == '"')
+							*p = '~';
+					snprintf(quoted, sizeof quoted, "\"%s\"", text);
+					printf("%-12s %-13s %-28s %-26s ink %2dpx", g->name, tname, gallery[i].name, quoted, ink);
+					if (o->pitch > 0)
+						printf(" %5.2fmm %4.1f'", mm, arcmin);
+					printf("  in %4.1f:1  day %4.1f:1%s%s%s\n", in, dayc, f_low ? "  low" : "",
+					       f_day ? (f_low ? " day" : "  day") : "",
+					       f_small ? (f_low || f_day ? " small" : "  small") : "");
+				}
+			}
+			printf("# readability %s %s: %d texts on %d screens; %d low, %d day", g->name, tname, texts, screens, low,
+			       day);
+			if (o->pitch > 0)
+				printf(", %d small", small);
+			printf("\n");
+			all_texts += texts;
+			all_screens += screens;
+			all_low += low;
+			all_day += day;
+			all_small += small;
+		}
+	}
+	printf("# readability: %d texts on %d screens; %d low (indoor < %.1f:1), %d day (glare %.2f, < %.1f:1)",
+	       all_texts, all_screens, all_low, READ_MIN_INDOOR, all_day, o->glare, READ_MIN_DAY);
+	if (o->pitch > 0)
+		printf(", %d small (< %.0f' at %.0f mm)", all_small, READ_MIN_ARCMIN, o->distance);
+	printf("\n");
+	return 0;
+}
+
+// --- the journey strip ---
+
+// A frame of the strip, labeled with its step and the token that led to it, cut to the cell's width (6 px a character)
+static bool strip_add(int step, const char *token, int scale)
+{
+	char label[64];
+	int max = gfx_width() * scale / 6;
+	snprintf(label, sizeof label, "%d %s", step, token);
+	if (max >= 0 && max < (int)sizeof label)
+		label[max] = 0;
+	return sim_sheet_add(label);
+}
+
+// The script from Home, one frame before the first token and one after every counted press (keys, long presses, PTT)
+// and every shot:, left to right in one image: a whole task at a glance (docs/ux/refining.md 3). The first pass counts
+// the frames the sheet needs; the simulation is deterministic, so the second draws the same ones
+static int run_strip(const char *path, const sim_geom_t *g, sim_map_t map, const char *script, int scale)
+{
+	char buf[1024], tok[256], err[256];
+	int frames = 0, fails = 0;
+	bool ok = true;
+	for (int pass = 0; pass < 2; pass++) {
+		if (pass == 1)
+			sim_sheet_begin(frames, scale);
+		sim_reset(g, map);
+		// About six 240 px screens a row, more of the narrower classes
+		if (pass == 1)
+			sim_sheet_cols(1440 / gfx_width() > 0 ? 1440 / gfx_width() : 1);
+		int n = 0;
+		if (pass == 1 && !strip_add(n, "start", scale))
+			fails++;
+		n++;
+		snprintf(buf, sizeof buf, "%s", script);
+		char *save = NULL;
+		for (char *t = strtok_r(buf, " \t\n", &save); t != NULL; t = strtok_r(NULL, " \t\n", &save)) {
+			int before = sim_presses();
+			snprintf(tok, sizeof tok, "%s", t);
+			if (!sim_run(tok, err, sizeof err)) {
+				if (pass == 1)
+					printf("FAIL %s\n", err);
+				ok = false;
+				break;
+			}
+			if (sim_presses() == before && strncmp(t, "shot:", 5) != 0)
+				continue;
+			if (pass == 1 && !strip_add(n, t, scale))
+				fails++;
+			n++;
+		}
+		frames = n;
+	}
+	printf("presses %d\n", sim_presses());
+	if (!sim_sheet_save(path) || fails) {
+		fprintf(stderr, "can't write %s\n", path);
+		return 2;
+	}
+	return ok ? 0 : 1;
+}
+
+// --- the specimen sheet ---
+
+// Every color token: text tokens are drawn in their color on the ground they go on (on), ground tokens filled with the
+// text that goes on them (ink). Names as in ui_colors_t
+static const struct { const char *name; const color_t *c, *on, *ink; const char *sample; } spec_tokens[] = {
+	{ "bg", &ui_col.bg, NULL, &ui_col.fg, "Q1ABC Joe" },
+	{ "fg", &ui_col.fg, &ui_col.bg, NULL, "Q1ABC Joe" },
+	{ "dim", &ui_col.dim, &ui_col.hint_bg, NULL, "OK Menu" },
+	{ "line", &ui_col.line, &ui_col.bg, NULL, "Disabled" },
+	{ "tx", &ui_col.tx, NULL, &ui_col.pill_fg, "TX" },
+	{ "rx", &ui_col.rx, NULL, &ui_col.pill_fg, "RX" },
+	{ "warn", &ui_col.warn, &ui_col.bg, NULL, "SCAN" },
+	{ "idle", &ui_col.idle, NULL, &ui_col.idle_fg, "IDLE" },
+	{ "pill_fg", &ui_col.pill_fg, &ui_col.tx, NULL, "TX" },
+	{ "pill_dark_fg", &ui_col.pill_dark_fg, &ui_col.strip_bg, NULL, "DMR 84%" },
+	{ "focus", &ui_col.focus, NULL, &ui_col.focus_fg, "Channels" },
+	{ "hint_bg", &ui_col.hint_bg, NULL, &ui_col.dim, "OK Menu" },
+	{ "priv", &ui_col.priv, &ui_col.bg, NULL, "Priv" },
+	{ "idle_fg", &ui_col.idle_fg, &ui_col.idle, NULL, "IDLE" },
+	{ "focus_fg", &ui_col.focus_fg, &ui_col.focus, NULL, "Channels" },
+	{ "chnum", &ui_col.chnum, &ui_col.bg, NULL, "3" },
+	{ "strip_bg", &ui_col.strip_bg, NULL, &ui_col.pill_dark_fg, "DMR 84%" },
+	{ "strip_warn", &ui_col.strip_warn, &ui_col.strip_bg, NULL, "SCAN" },
+};
+#define SPEC_TOKENS	(sizeof spec_tokens / sizeof spec_tokens[0])
+#define SPEC_SAMPLE	"Q1ABC Joe TG 3100 147.060"
+#define SPEC_BLOCKS	4	// blocks a frame: a 16-color panel's palette holds all they draw
+#define SPEC_GAP	4
+
+// A token's value as the RGB565 code keeps it, low bits zero and full scale 255: the values ui_theme_set is written in
+static void token_rgb(color_t c, unsigned rgb[3])
+{
+	unsigned r = (c >> 11) & 31, gr = (c >> 5) & 63, b = c & 31;
+	rgb[0] = r == 31 ? 255 : r << 3;
+	rgb[1] = gr == 63 ? 255 : gr << 2;
+	rgb[2] = b == 31 ? 255 : b << 3;
+}
+
+// Frames drawn on the panel itself, so the fonts and the palette are the radio's; each full frame is a sheet cell
+static struct {
+	bool draw;		// the second pass: frames go to the sheet (the first only counts them)
+	int cells, fails, y, blocks;
+	const char *label;
+} spec;
+
+static void spec_flush(void)
+{
+	if (spec.blocks == 0)
+		return;
+	if (spec.draw && !sim_sheet_add(spec.label))
+		spec.fails++;
+	spec.cells++;
+	spec.blocks = 0;
+}
+
+// The y for a block h px high: on the frame being drawn if it has room, else on a new one
+static int spec_place(int h, const char *label)
+{
+	if (spec.blocks > 0 && (spec.y + h > gfx_height() || spec.blocks == SPEC_BLOCKS || strcmp(label, spec.label) != 0))
+		spec_flush();
+	if (spec.blocks == 0) {
+		gfx_clip_off();
+		gfx_clear(ui_col.bg);
+		spec.y = SPEC_GAP;
+		spec.label = label;
+	}
+	int y = spec.y;
+	spec.y += h + SPEC_GAP;
+	spec.blocks++;
+	return y;
+}
+
+static void spec_text(const font_t *f, int x, int y, const char *s, color_t c)
+{
+	char fit[64];
+	gfx_text_fit(f, s, gfx_width() - x - 2, fit, sizeof fit);
+	gfx_text(f, x, y, fit, c);
+}
+
+// A token's swatch: its sample in a box, its name and value, and the sample's contrast (its text on its ground)
+// indoors and in daylight
+static void spec_swatch(size_t i)
+{
+	const ui_layout_t *L = &ui_layout;
+	int m = 2, w = gfx_width(), box_h = L->medium->h + 4;
+	int y = spec_place(box_h + 2 * L->small->h, "colors");
+	color_t ground = spec_tokens[i].on != NULL ? *spec_tokens[i].on : *spec_tokens[i].c;
+	color_t ink = spec_tokens[i].on != NULL ? *spec_tokens[i].c : *spec_tokens[i].ink;
+	gfx_fill(m, y, w - 2 * m, box_h, ground);
+	gfx_rect(m, y, w - 2 * m, box_h, ui_col.line);
+	spec_text(L->medium, m + 4, y + 2, spec_tokens[i].sample, ink);
+	unsigned rgb[3];
+	char line[64];
+	token_rgb(*spec_tokens[i].c, rgb);
+	snprintf(line, sizeof line, "%s %02X%02X%02X", spec_tokens[i].name, rgb[0], rgb[1], rgb[2]);
+	spec_text(L->small, m, y + box_h, line, ui_col.fg);
+	double li = luminance(ink, false), lg = luminance(ground, false);
+	snprintf(line, sizeof line, "in %.1f:1 day %.1f:1", contrast(li, lg, 0.05), contrast(li, lg, READ_GLARE));
+	spec_text(L->small, m, y + box_h + L->small->h, line, ui_col.fg);
+}
+
+// A type role: its name and cell size, then the sample in it, wrapped at words
+static void spec_role(const char *name, const font_t *f)
+{
+	const ui_layout_t *L = &ui_layout;
+	int m = 2, per = (gfx_width() - 2 * m) / f->w;
+	char lines[4][32], head[64];
+	int n = 0;
+	const char *p = SPEC_SAMPLE;
+	while (*p && n < 4) {
+		int len = (int)strlen(p);
+		if (len > per) {
+			len = per;
+			while (len > 0 && p[len] != ' ')
+				len--;
+			if (len == 0)
+				len = per;
+		}
+		snprintf(lines[n++], sizeof lines[0], "%.*s", len, p);
+		p += len;
+		while (*p == ' ')
+			p++;
+	}
+	int y = spec_place(L->small->h + n * f->h, "type");
+	snprintf(head, sizeof head, "%s %dx%d", name, f->w, f->h);
+	spec_text(L->small, m, y, head, ui_col.dim);
+	for (int k = 0; k < n; k++)
+		gfx_text(f, m, y + L->small->h + k * f->h, lines[k], ui_col.fg);
+}
+
+// One display class in one theme: the swatches (color panels), the type roles, then Home with every status mark
+// (the layout check's w_status_marks), filled strip and plain. Returns the cells
+static int spec_cells(const sim_geom_t *g, int th, bool draw)
+{
+	char script[1024], err[256];
+	memset(&spec, 0, sizeof spec);
+	spec.draw = draw;
+	snprintf(script, sizeof script, "theme:%s", sim_themes[th]);
+	sim_reset(g, SIM_MAP_K);
+	if (!sim_run(script, err, sizeof err)) {
+		printf("FAIL %s %s: %s\n", g->name, sim_themes[th], err);
+		spec.fails++;
+	}
+	if (g->bpp != 1)	// ink or paper on a 1 bpp panel: no swatches to show
+		for (size_t i = 0; i < SPEC_TOKENS; i++)
+			spec_swatch(i);
+	const ui_layout_t *L = &ui_layout;
+	// Each type role, with the regions drawn in it (visual-language.md 4): "medium/strip/hint"
+	const char *roles[] = { "tiny", "small", "medium", "large" };
+	const font_t *fonts[] = { L->tiny, L->small, L->medium, L->large };
+	for (int r = 0; r < 4; r++) {
+		char name[48];
+		snprintf(name, sizeof name, "%s%s%s%s", roles[r], L->strip_f == fonts[r] ? "/strip" : "",
+			 L->hint_f == fonts[r] ? "/hint" : "", L->talk_f == fonts[r] ? "/talk" : "");
+		spec_role(name, fonts[r]);
+	}
+	spec_flush();
+	const char *marks = NULL;
+	for (size_t i = 0; i < sizeof worst_screens / sizeof worst_screens[0]; i++)
+		if (strcmp(worst_screens[i].name, "w_status_marks") == 0)
+			marks = worst_screens[i].script;
+	for (int plain = 0; plain < 2 && marks != NULL; plain++) {
+		if (plain && g->bpp == 1)
+			break;		// the same strip there
+		snprintf(script, sizeof script, "theme:%s%s %s", sim_themes[th], plain ? " strip:off" : "", marks);
+		sim_reset(g, SIM_MAP_K);
+		sim_worst(true);
+		if (!sim_run(script, err, sizeof err)) {
+			printf("FAIL %s %s status marks: %s\n", g->name, sim_themes[th], err);
+			spec.fails++;
+			continue;
+		}
+		if (draw && !sim_sheet_add(plain ? "marks, plain strip" : "status marks"))
+			spec.fails++;
+		spec.cells++;
+	}
+	return spec.cells;
+}
+
+// uiSim --specimen: the tokens and type of every display class and theme as sheets, and the token values per theme as
+// the Markdown table of docs/ux/visual-language.md 2
+static int run_specimen(const char *dir, const char *geom, int theme)
+{
+	char path[512];
+	unsigned vals[SIM_THEME_COUNT][SPEC_TOKENS][3];
+	bool have[SIM_THEME_COUNT] = { false };
+	int fails = 0, sheets = 0;
+	const sim_geom_t *only = NULL;
+	if (geom != NULL && (only = sim_geom_find(geom)) == NULL) {
+		fprintf(stderr, "unknown geometry %s\n", geom);
+		return 2;
+	}
+	mkdir(dir, 0755);
+	for (int gi = 0; gi < (only != NULL ? 1 : sim_geom_count); gi++) {
+		const sim_geom_t *g = only != NULL ? only : &sim_geoms[gi];
+		bool mono = g->bpp == 1;
+		for (int th = 0; th < (mono ? 1 : SIM_THEME_COUNT); th++) {
+			if (!mono && theme >= 0 && th != theme)
+				continue;
+			int n = spec_cells(g, th, false);
+			sim_sheet_begin(n, 2);
+			spec_cells(g, th, true);
+			fails += spec.fails;
+			snprintf(path, sizeof path, "%s/%s_%s.png", dir, g->name, mono ? "mono" : sim_themes[th]);
+			if (!sim_sheet_save(path)) {
+				printf("FAIL can't write %s\n", path);
+				fails++;
+			}
+			sheets++;
+			if (!mono && !have[th]) {	// the values are the same at every color class
+				sim_reset(g, SIM_MAP_K);
+				char script[64], err[256];
+				snprintf(script, sizeof script, "theme:%s", sim_themes[th]);
+				if (sim_run(script, err, sizeof err)) {
+					for (size_t i = 0; i < SPEC_TOKENS; i++)
+						token_rgb(*spec_tokens[i].c, vals[th][i]);
+					have[th] = true;
+				}
+			}
+		}
+	}
+	// The table: themes as columns, named as Settings > Display names them in English
+	static const char *const titles[SIM_THEME_COUNT] = { "Dark", "Light", "High contrast", "Night" };
+	bool any = false;
+	for (int th = 0; th < SIM_THEME_COUNT; th++)
+		any |= have[th];
+	if (any) {
+		printf("| Token |");
+		for (int th = 0; th < SIM_THEME_COUNT; th++)
+			if (have[th])
+				printf(" %s |", titles[th]);
+		printf("\n|---|");
+		for (int th = 0; th < SIM_THEME_COUNT; th++)
+			if (have[th])
+				printf("---|");
+		printf("\n");
+		for (size_t i = 0; i < SPEC_TOKENS; i++) {
+			printf("| `%s` |", spec_tokens[i].name);
+			for (int th = 0; th < SIM_THEME_COUNT; th++)
+				if (have[th])
+					printf(" %u,%u,%u |", vals[th][i][0], vals[th][i][1], vals[th][i][2]);
+			printf("\n");
+		}
+	}
+	printf("# specimen: %d sheets in %s\n", sheets, dir);
+	return fails != 0;
+}
+
+// A number for an option: false when it isn't one or is below min (or not above it, when open)
+static bool opt_number(const char *v, double min, bool open, double *out)
+{
+	char *end;
+	double d = v != NULL ? strtod(v, &end) : 0;
+	if (v == NULL || end == v || *end != 0 || !isfinite(d) || d < min || (open && d == min))
+		return false;
+	*out = d;
+	return true;
+}
+
+// uiSim --texts: the final frame's texts as JSON lines (control characters, quotes and backslashes escaped; UTF-8 as is)
+static void print_texts(void)
+{
+	static sim_text_t t[READ_TEXTS];
+	int n = sim_live_texts(t, READ_TEXTS);
+	for (int i = 0; i < n; i++) {
+		printf("{\"x0\":%d,\"y0\":%d,\"x1\":%d,\"y1\":%d,\"text\":\"", t[i].x0, t[i].y0, t[i].x1, t[i].y1);
+		const unsigned char *p = (const unsigned char *)t[i].s, *end = p + sizeof t[i].s;
+		for (; p < end && *p; p++) {
+			if (*p == '"' || *p == '\\')
+				printf("\\%c", *p);
+			else if (*p < 0x20)
+				printf("\\u%04x", *p);
+			else
+				putchar(*p);
+		}
+		printf("\"}\n");
+	}
+}
+
 int main(int argc, char **argv)
 {
 	const sim_geom_t *g = &sim_geoms[0];
 	sim_map_t map = SIM_MAP_K;
-	const char *script = "", *out = NULL;
+	const char *script = "", *out = NULL, *strip = NULL;
 	int scale = 2;
+	bool texts = false;
+	// The options that may come anywhere go first, out of argv, so the modes below see their own arguments only
+	read_opts_t ro = { NULL, -1, 0, READ_DISTANCE, -1, false };
+	int kept = 1;
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i];
 		const char *v = i + 1 < argc ? argv[i + 1] : NULL;
+		bool bad = false;
+		if (strcmp(a, "--glare") == 0)
+			bad = !opt_number(v, 0, false, &ro.glare);
+		else if (strcmp(a, "--pitch") == 0)
+			bad = !opt_number(v, 0, true, &ro.pitch);
+		else if (strcmp(a, "--distance") == 0)
+			bad = !opt_number(v, 0, true, &ro.distance);
+		else if (strcmp(a, "--theme") == 0)
+			bad = v == NULL || (ro.theme = sim_theme_find(v)) < 0;
+		else if (strcmp(a, "--all") == 0)
+			ro.all = true;
+		else {
+			argv[kept++] = argv[i];
+			continue;
+		}
+		if (bad) {
+			fprintf(stderr, "%s takes %s\n", a, strcmp(a, "--theme") == 0 ? "dark, light, high_contrast or night" :
+				strcmp(a, "--glare") == 0 ? "a number, 0 or more" : "a number above 0");
+			return 2;
+		}
+		if (strcmp(a, "--all") != 0)
+			i++;
+	}
+	argc = kept;
+	set_glare(ro.glare);
+	for (int i = 1; i < argc; i++) {
+		const char *a = argv[i];
+		const char *v = i + 1 < argc ? argv[i + 1] : NULL;
+		if (strcmp(a, "--readability") == 0) {
+			ro.geom = v;
+			if (ro.glare < 0)
+				ro.glare = READ_GLARE;
+			return run_readability(&ro);
+		}
+		if (strcmp(a, "--specimen") == 0 && v != NULL)
+			return run_specimen(v, i + 2 < argc ? argv[i + 2] : NULL, ro.theme);
 		if (strcmp(a, "--gallery") == 0 && v != NULL)
 			return run_gallery(v);
 		if (strcmp(a, "--sheets") == 0 && v != NULL)
@@ -699,21 +1331,33 @@ int main(int argc, char **argv)
 		} else if (strcmp(a, "--out") == 0 && v != NULL) {
 			out = v;
 			i++;
+		} else if (strcmp(a, "--strip") == 0 && v != NULL) {
+			strip = v;
+			i++;
 		} else if (strcmp(a, "--scale") == 0 && v != NULL) {
 			scale = atoi(v);
 			i++;
+		} else if (strcmp(a, "--texts") == 0) {
+			texts = true;
 		} else {
-			fprintf(stderr, "usage: uiSim [--geom G] [--map K|M|V|F] [--script S] [--out F.png] [--scale N] | "
-				"--gallery DIR | --sheets DIR [GEOM]\n");
+			fprintf(stderr, "usage: uiSim [--geom G] [--map K|M|V|F] [--script S] [--out F.png] [--scale N] "
+				"[--texts] | --gallery DIR | --sheets DIR [GEOM] | --ellipsis [GEOM] | --layout [GEOM] | "
+				"--readability [GEOM] "
+				"[--pitch MM] [--distance MM] [--theme T] [--all] | --strip F.png [--geom G] [--map M] [--script S] "
+				"[--scale N] | --specimen DIR [GEOM] [--theme T]; any of them [--glare G]\n");
 			return 2;
 		}
 	}
+	if (strip != NULL)
+		return run_strip(strip, g, map, script, scale);
 	char err[256];
 	sim_reset(g, map);
 	bool ok = sim_run(script, err, sizeof err);
 	if (!ok)
 		printf("FAIL %s\n", err);
 	printf("presses %d\n", sim_presses());
+	if (texts)
+		print_texts();
 	if (out != NULL && !sim_save_png(out, scale)) {
 		fprintf(stderr, "can't write %s\n", out);
 		return 2;

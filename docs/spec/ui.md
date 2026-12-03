@@ -35,10 +35,21 @@ The board's safe-area insets (`hal_display_t.inset_*`) are outside the drawing a
 for panel edges hidden by the case (for example 5 px left and right under a lens). They show the last `gfx_clear`
 color. A 16-color board may keep only the safe area in RAM (`hal_display_t.fb_safe_area`): the drawing is the same
 to the pixel, the board paints the insets when that color changes, and captures (`gfx_read_rgb565`,
-`gfx_read_packed`, the debug link's screenshot) give the whole panel. At 160x120i5 a list shows 7 rows, at 160x128 7, at
-240x320i10x5 11, at 128x64 5; the 160 px class shows 5 of them while a wide language is in use, whose lines are 16 px
-high (2.5). The 240 px class keeps 6 px between rows and a separate title row;
-`uiSim --layout` fails a class whose row pitch drops below these. A narrow portrait panel (120x160) keeps the 128 px
+`gfx_read_packed`, the debug link's screenshot) give the whole panel. At 160x120i5 a titled list shows 7 rows, at
+160x128 7, at 240x320i10x5 10, at 240x320 11, at 128x64 5; the 160 px class shows 5 of them while a wide language is in
+use, whose lines are 16 px high (2.5). The 240 px class keeps 6 px between rows and a separate title row.
+
+Fonts come from roles (`ui_layout_t`, [visual-language.md](../ux/visual-language.md) 4): `tiny`, `small`, `medium` and
+`large`, and the font of each region read at a glance: `strip_f` for the status strip (and a title merged into it),
+`hint_f` for the hint row, its toasts and the volume bar drawn in it. Both are `small` except on the 240 px class,
+whose 0.127 mm pixels put `small` under the reading minimum at arm's length: there the strip and the hint row are in
+`medium` (12x24; a hint too long for it stays in `small`, below) and lists, labels and page titles stay in `small`.
+`talk_f` is Home's talk target line: `medium`, `large` on the 240 px class. The strip is a pixel taller than its font, the hint
+row as tall as its font; `uiSim --layout` fails a class whose row pitch or strip drops below these. The status marks are
+as tall as the strip font's capitals, with 2 px lines from 14 px. In a strip larger than `small`, what doesn't fit
+beside the pill, the mode and its word (DUAL, SCAN, ROAM, MON, IP) goes in the order of visual-language.md 5: the
+battery's percent, GPS, signal bars, the word, the unread count. A strip in `small` keeps every mark and shows the
+first word that fits beside them. A narrow portrait panel (120x160) keeps the 128 px
 class's small font (24 characters a line) and takes the 160 px class's channel and talk target fonts. Home's Activity region shows the last caller on two lines
 (name, then "TG 91 11s ago") where it has the rows for them, else one line where the name gives way first; a single
 line ("No calls heard yet") is centered in the region. While a hardware option is pending (`board_hwopt_pending`: one
@@ -47,6 +58,12 @@ revision", or "Restart to apply"), with "Transmit waits for it" under it where t
 row gives the place to set it ("Settings>Advanced>Hardware") or "Turn the radio off and on". PTT then shows the same
 reason (`TXDENY_HWOPT`). Text that doesn't fit is shortened (an alternate, the name
 dropped, then an ellipsis), never drawn in a smaller font.
+
+Home's place line is the channel's number and name. The number is the channel's position in the current zone,
+counted from 1: the zone line's "1/12" and the zone's channel list ("01") give the same number, and typing it on Home
+opens Find with that channel first. Dual watch's panes and their channel picker number a channel by its position in
+its own zone the same way. The codeplug's channel number is the CPS's: it shows in the channel editor (Number) and in
+Channels, and on Home only without a zone (`radio_view_t.zone_size` 0). The VFO shows its frequency and no number.
 
 A page title is in Title Case: every word capitalized except a, an, the, and, or, to, of, in, on, for and by
 inside the title; acronyms and units as written ("Unsaved Changes", "RX Group List", "Single-Freq Repeater", "Send To").
@@ -58,7 +75,10 @@ row (the state pill, the lock, the unread count).
 
 The hint row is groups separated by two spaces (`"OK open  # more  Back"`). The group for the Back key (it starts with
 "Back") is drawn against the right edge, under the key; the other groups run from the left, and those that don't fit
-are left out whole from the right. A toast is one centered line instead. A banner or a two-line toast starts in a gap
+are left out whole from the right. A `hint_f` larger than `small` (the 240 px class) draws a hint or toast only where
+it fits the same alternate `small` would show, whole and on one line; any other is drawn in `small`, centered in the
+row, by the rules above, so the larger font never costs a word of the hint or another line over the screen. Hints of
+three groups usually stay in `small` there; shorter alternates would let them grow. A toast is one centered line instead. A banner or a two-line toast starts in a gap
 between lines of the screen under it (a row all one color), never through a line of text.
 
 Hints and toasts call the QUICK and CONTEXT keys `*` and `#`. A radio without those keys gives its own names
@@ -74,9 +94,12 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
 - Hints and toasts take the longest alternate that fits; a toast that still doesn't fit takes a second line above the
   hint row. Banners give the title and the text two lines each ("Call alert from" / "Jodi Ruiz"), and a message
   banner shows two lines of the message from the inbox.
-- Home's talk target line (DMR target or FM frequency) drops to the small font as a whole, then takes the target's
-  short form; a frequency is never shortened. An FM channel's line is its RX frequency and a repeater's offset
-  ("147.060 MHz +600k", no arrow), which drops " MHz", then the offset. While PTT is held (transmitting or refused),
+- Home's talk target line (DMR target or FM frequency) is in `talk_f`: `medium`, and `large` on the 240 px class,
+  where an idle Home has the room (its row is as tall on every Home, so no region moves when a call comes). Too wide,
+  it takes the target's short form; where no form fits a `talk_f` larger than `medium`, the line is drawn in `medium`,
+  centered in its row, as large-text Home does: never below `medium`. A frequency is never shortened. An FM
+  channel's line is its RX frequency and a repeater's offset ("147.060 MHz +600k", no arrow), which drops " MHz",
+  then the offset (on the 240 px class "147.060 +600k"). While PTT is held (transmitting or refused),
   and in the VFO, the line is the arrow and the TX frequency. A trunked P25 channel's line is the follower's state
   ([p25-trunking.md](p25-trunking.md) 7); idle on the control channel of a system that can't transmit (listen only,
   or blocked) it is `WORD_RX_ONLY` in the warning color, as an RX-only channel's is. Large-text Home picks the
@@ -133,7 +156,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Home | `home` | start, long BACK from anywhere |
 | Quick settings | `quick` | QUICK (`*`), or long SELECT on a radio without a QUICK key |
 | Hub | `hub` | SELECT on Home: 1 Contacts, 2 Messages, 3 Recent, 4 Zones, 5 Channels, 6 Tools, 7 Settings (0 Last caller on a radio without CONTEXT) |
-| Find | `find` | a digit on Home |
+| Find | `find` | a digit on Home. Rows in this order: the channel at that position in the zone (up to 3 digits, the number Home shows), the digits as a frequency ("Tune VFO to"), names that match the keys as T9 letters (channels of the zone, contacts and talkgroups, zones, places, settings) and contacts whose ID starts with the digits (3 and more), then the number itself: "Talk to TG", "Private call", "Create contact" (`ui_find.c`) |
 | Actions | `actions` | CONTEXT (`#`) on a person, a talkgroup, the last caller, a message |
 | Recent | `recent` | Hub 3 |
 | Zones | `zones` | Hub 4: the VFO, then every zone with its channel count, then "Create New Zone" with `CONFIG_ZONE_EDIT` (2.2). OK goes to the zone, CONTEXT opens its channels (`zone`; long OK on a radio without CONTEXT) |
@@ -600,7 +623,7 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
 | `CONFIG_DIAG` | y | no diagnostics page (Tools has no Diagnostics row; Roaming moves up to 7) |
 | `CONFIG_FONT_XL` | n | the 16x32 font for 240 px and wider displays |
 | `CONFIG_FONT_AA` | n | the bitmap fonts (Spleen) on color panels; on, the sizes from 6x12 up are anti-aliased (JetBrains Mono Bold, coverage 0..3 a pixel, blended with what is under them; `gfx.c`). Mono radios leave it off. On a 4 bpp panel (every color board) the edge grays share the 16 palette entries with the screen's own colors; a screen that already uses many colors loses some of them, and some font sizes or colors can then be slightly harder to read |
-| `CONFIG_FONT_BIG` | n | on (needs `FONT_AA`), the 240 px class draws lists, labels, the status strip and hints in a 9x18 font instead of 8x16, and its small print in 8x16 instead of 6x12 |
+| `CONFIG_FONT_BIG` | n | on (needs `FONT_AA`), the 240 px class draws lists and labels in a 9x18 font instead of 8x16, and its small print in 8x16 instead of 6x12 (its status strip and hints are 12x24 either way) |
 | `CONFIG_ZONE_EDIT` | = `CHANNEL_EDIT` | a zone's list only goes to its channels: no Add channel, Channel actions or Zone options (2.2). Needs `CONFIG_CHANNEL_EDIT` |
 | `CONFIG_CONTACT_EDIT` | = `CHANNEL_EDIT` and `DMR` | no contact editor (2.4): Contacts has no New contact row, Find has no Create contact row and Save as contact stays dimmed. Needs `CONFIG_CHANNEL_EDIT` and `CONFIG_DMR` |
 | `CONFIG_GPS_SKY` | = GPS and APRS | Tools > Position is a page of text instead of the GPS screen (2.3) and the satellite sentences aren't read (about 5.2 KB, 176 B of RAM) |
@@ -644,7 +667,15 @@ make -C tests/host run-ui                                      # gfxTest, uiFlow
 make -C tests/host ui-gallery                                  # docs/ux/screens/<class>/<screen>.png, sheets/<class>.png
 make -C tests/host ui-sheets GEOM=128x64                       # contact sheet only, tests/host/out/sheets/
 tests/host/uiSim --geom 160x120i5 --script "ok 4 down ok expect:zone=1" --out zone.png --scale 3
+tests/host/uiSim --geom 240x320i10x5 --script "ok 4 down ok" --texts --out home.png   # and the texts on the screen
 ```
+
+`--texts` prints, after the script, every text still visible on the final frame (what the layout check holds,
+`sim_live_texts`), one JSON object a line after the `presses` line:
+`{"x0":0,"y0":50,"x1":12,"y1":74,"text":"1"}`. The box is the text's cells in safe-area pixels at scale 1 (the
+coordinates of `--out` at `--scale 1`), `x1` and `y1` exclusive, clipped to what is still visible; the text is at most
+39 bytes, UTF-8, with quotes, backslashes and control characters escaped. `tools/ui_before_after.py` places its
+boxes by it ([refining.md](../ux/refining.md) 7).
 
 The gallery draws a color page (Home with its filled status bar, the Channels list) once more in each highlight color
 `UI_GALLERY_COLORS` names, as `<screen>__<color>.png` right after the page, on color displays only; screens that only
@@ -674,7 +705,7 @@ draw the anti-aliased fonts (`CONFIG_FONT_AA`), and `240x320i10x5` the larger te
 | `offfailed` | the auto power off didn't cut the power (`UI_EV_POWER_OFF_FAILED`) |
 | `worst` | worst-case codeplug content from here on (`sim_worst`: 16-character names, 8-digit talkgroups, 7-digit IDs, channels 985-1024, 80-channel zones) |
 | `power:<n>` | the radio's power level index |
-| `expect:<key>=<value>` | check: `screen focus depth count zone pos vfo freq mode tx txid txpriv talk locked query banner toast power sq ts cc temporary writes checks sent text scanning privacy hearall monitor hotspot beeps radio_tot radio_backlight beep pttblock poweroff wake usbnet set<id>` (`wake` 1 when a banner or the emergency screen asked for the backlight since the last check, `beep` the last beep kind, `set<id>` a setting's stored value; `_` = space, `*` = anything) |
+| `expect:<key>=<value>` | check: `screen focus depth count zone pos vfo freq mode tx txid txpriv talk locked query banner toast power sq ts cc temporary writes checks sent text scanning privacy hearall monitor hotspot beeps radio_tot radio_backlight brightness theme beep pttblock poweroff wake usbnet txp_on txp_margin txp_floor txp_top set<id>` (`brightness` and `theme` the ones in effect, which Sun overrides, `wake` 1 when a banner or the emergency screen asked for the backlight since the last check, `beep` the last beep kind, `set<id>` a setting's stored value; `_` = space, `*` = anything) |
 
 `uiFlowTest` runs every task flow of `task-flows.md` with the press budgets of `usability-tests.md` on four display
 and key map pairs (K at 160x120i5, M at 128x64, V at 128x64, K at 240x320) plus the few-key fallbacks and the
@@ -696,6 +727,44 @@ invisible text (its cells one color after it is drawn), and a middle ellipsis wi
 (`docs/ux/wireframes/README.md`). On color displays it runs in every theme. `RFOUNDRY_LAYOUT_SHOTS=DIR` saves every screen
 checked.
 
+`uiSim --glare G` (with `--out`, `--sheets` or `--gallery`) draws the PNGs as a transmissive panel looks in daylight.
+The glass reflects ambient light that adds to every pixel: per channel, in linear light, `v' = (v + G) / (1 + G)`. `G`
+is the reflected luminance as a fraction of the panel's white. It leaves 1 bpp panels as they are: a reflective mono LCD
+is lit by the same daylight that falls on it and doesn't wash out like a backlit TFT. Without `--glare`, or with `G` 0,
+the PNGs are byte for byte what they were. `--strip` and `--specimen` take it too.
+
+| `G` | Light on the screen |
+|---|---|
+| 0 | indoors (the default) |
+| 0.25 | shade, overcast |
+| 0.5 | daylight, no sun on the screen (`--readability`'s default) |
+| 1 and up | sun on the glass |
+
+`uiSim --readability [GEOM]` rates every text still visible on the final frame of each gallery screen, every display
+class or one, every theme on color displays or the one `--theme` names. In a text's cells the commonest color is the
+background; the ink is the color, of those on at least 3% of the cells, with the most contrast to it (anti-aliased
+fonts add shades). The ink height runs from the first row to the last with a pixel nearer the ink than the background.
+1 bpp panels count as black on white. Each listed text gets one line, then one summary line per display class and
+theme, and a total. `--all` lists every text, not only flagged ones.
+
+| Flag | Rule | Threshold |
+|---|---|---|
+| `low` | contrast indoors, WCAG 2: `(L1 + 0.05) / (L2 + 0.05)` | < 4.5:1 |
+| `day` | contrast in daylight: `(L1 + G) / (L2 + G)`, `G` from `--glare` (0.5) | < 2.0:1 |
+| `small` | ink height `atan(px * pitch / distance)`, with `--pitch MM` only; `--distance MM`, 400 when not given | < 16 arc minutes (ISO 9241-303; 20 and up to read at a glance) |
+
+The thresholds (`READ_*` in `tests/host/uiSim.c`) are a model, to calibrate against the radio outdoors. The report is
+a review aid: it exits 0 and no CI step runs it.
+
+| Command | Writes |
+|---|---|
+| `uiSim --strip F.png --script "..." [--geom G] [--map M] [--scale N]` | a journey in one image: the screen before the first token and after every counted press (keys, long presses, PTT) and every `shot:`, left to right and wrapped (6 a row at 240 px, more on narrower classes), each under its step number and token. Prints the press count; exit status 1 when the script fails |
+| `uiSim --specimen DIR [GEOM] [--theme T]` | `DIR/<geom>_<theme>.png` per display class and theme (1 bpp classes once, `_mono`), drawn on the panel with its own fonts and palette: every `ui_col` token as a swatch with its sample text on its ground, its value, and the sample's contrast indoors and at `G` 0.5; every type role (`tiny`, `small`, `medium`, `large`) with its cell size and the regions drawn in it (`small/strip/hint`, `large/talk`); Home with every status mark (the layout check's `w_status_marks`), filled and plain strip. Prints the token values per theme as the Markdown table of `docs/ux/visual-language.md` 2 |
+
+`tools/check_ui_tokens.py` (CI) fails on `RGB565(` in `core/ui` outside the places that define colors: the bodies of
+`ui_theme_set` and `accent_apply`, the `NIGHT_R*` defines and the boot splash section's declarations in
+`ui_screens.c`, `sys_color` in `ui_gps.c`, and `RGB565`, `GFX_PAPER` and `GFX_INK` in `gfx.h`. Draw code names a token.
+
 HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences on the radio over the debug link.
 
 ## 8. Decisions and open points
@@ -704,6 +773,16 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   2 presses); the VFO row is first, so entering it takes 4 (OK 4 Up OK). The test uses 4; the owner decides.
 - Power on radios with many levels: the Quick tile cycles three presets (low, the board's default, highest); the full
   list is in Settings.
+- Brightness (Quick tile 9, "Bright") cycles three levels the same way, 20, 50 and 100 %, each press the next one up
+  from the level set (`ui_app.c` `bright_steps`); the 10 % steps are in Settings > Display > Brightness. Each press
+  stores the level. On a color screen one more press after 100 % is **Sun**, for daylight: the high-contrast theme at
+  full light, the tile's value "Sun" and a toast ("Sun: high contrast, full light"). Sun is a run-time override
+  (`ui_state_t.sun`): the stored theme and brightness don't change, so Settings > Display still shows them; it lasts
+  until the next press of the tile or a restart. The next press leaves it ("Sun off") for the lowest level, 20 %, and
+  the theme in use before. Setting Theme or Brightness in Settings while Sun is on also ends it, and what Settings then
+  says is in effect: the theme chosen with the stored brightness, or the brightness chosen with the stored theme. The
+  backlight's dim and off times still apply in Sun. A 1 bpp panel and a build without `CONFIG_UI_COLOR` have no Sun
+  step: after 100 % the tile goes round to 20 %.
 - Long BACK on Home no longer opens diagnostics (P3: one meaning per key); they are in Tools 7. The firmware boots
   into Home.
 - The long-press and key-repeat times are stored in `settings_t` and handed to the input layer (`input_set_timing`,
@@ -720,7 +799,10 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
 - Freq trim (Advanced, the last row: Up from the top) is shown only on a radio whose board has `hal_radio_t.ref_trim`
   (`UI_FEAT_REF_TRIM`). The row shows the trim in ppm and opens the Freq Trim page (`freq-trim`, section 2).
 - Voice prompts are dimmed ("Voice prompts aren't built yet: no recorded speech").
-- Theme switches the color palette (dark, light, high contrast, night). Night is four shades of pure red on black
+- Theme switches the color palette (dark, light, high contrast, night). Dark is the default. Its secondary text
+  (`dim`, also the hint row's text and Home's channel number with Default) is 200 gray: at least 2.1:1 under the
+  daylight model on black and on the hint row's 32 gray band (the floor is 2.0:1), and still a clear step below the
+  white text ([visual-language.md](../ux/visual-language.md) 2). Night is four shades of pure red on black
   (red 255, 176, 112, 56; green and blue 0), for eyes adapted to the dark: the meanings other themes give hues take
   brightness and their word instead (P5). Text, TX, warnings, the focus and the filled strip are the brightest red,
   with black text on them; RX, privacy and secondary text the next; separators and dimmed rows the third; the darkest

@@ -117,8 +117,8 @@ void gfx_draw_trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const int
 #endif
 
 // Icons drawn from primitives
-// Battery outline w x h with a fill proportional to pct (0..100)
-void gfx_icon_battery(int x, int y, int w, int h, uint8_t pct, color_t outline, color_t fill);
+// Battery outline w x h, its lines stroke px, with a fill proportional to pct (0..100)
+void gfx_icon_battery(int x, int y, int w, int h, int stroke, uint8_t pct, color_t outline, color_t fill);
 // Signal bars: count bars of rising height in a w x h box, lit = how many are on
 void gfx_icon_bars(int x, int y, int w, int h, uint8_t count, uint8_t lit, color_t on, color_t off);
 // A filled pill with text, padded; returns its width

@@ -156,6 +156,18 @@
     "DMR"
    ]
   },
+  "quick_sun": {
+   "group": "home",
+   "needs": [
+    "DMR"
+   ]
+  },
+  "home_sun": {
+   "group": "home",
+   "needs": [
+    "DMR"
+   ]
+  },
   "quick_vfo_fm": {
    "group": "home",
    "needs": [

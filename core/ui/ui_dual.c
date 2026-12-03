@@ -208,6 +208,7 @@ static void pane_fill(uint8_t i)
 		if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= z.count || !codeplug_channel(z.channels[ref[i].pos], &ch))
 			return;
 		p->number = z.channels[ref[i].pos];
+		p->pos = (uint16_t)(ref[i].pos + 1u);
 		strcpy(p->zone, z.name);
 		strcpy(p->name, ch.name);
 	}
@@ -1208,7 +1209,7 @@ static void pane_value(sbuf_t *b, uint8_t i)
 		sb_freq(b, p->rx_hz);
 	} else {
 		sb_str(b, TEXT_ALT_OPEN);
-		sb_u32(b, p->number, 1);
+		sb_u32(b, p->pos, 1);
 		sb_chr(b, ' ');
 		sb_str(b, p->name);
 		sb_str(b, TEXT_ALT_NEXT);
@@ -1283,7 +1284,8 @@ const ui_scr_def_t ui_dual_screen = {
 };
 
 // ======================= The channel picker for A or B (arg: the pane) =======================
-// Raw row 0 is the zone (OK: another zone or the VFO), then the zone's channels. Digits filter by number and name
+// Raw row 0 is the zone (OK: another zone or the VFO), then the zone's channels. Digits filter by position in the zone
+// and name
 
 // The zone as pick_raw_count read it. The list asks for the count before every pass of labels, so a pass reads the
 // zone once, not once a row
@@ -1308,7 +1310,7 @@ static bool pick_raw_label(uint16_t raw, char *buf, uint8_t len)
 	}
 	if (!pick_z_ok || raw - 1u >= z->count || !codeplug_channel_name(z->channels[raw - 1u], name))
 		return false;
-	sb_u32(&b, z->channels[raw - 1u], 1);
+	sb_u32(&b, raw, 1);	// the position in the zone, as the panes, Home and the zone's list number it
 	sb_chr(&b, ' ');
 	sb_str(&b, name);
 	return true;

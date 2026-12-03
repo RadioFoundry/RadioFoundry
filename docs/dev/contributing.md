@@ -124,6 +124,10 @@ the project lead, never in public CI).
 
 - Host tests ([What a pull request must have](#what-a-pull-request-must-have)): new behavior gets one, a bug fix gets the test that would have caught it.
 - A UI change updates the gallery (`make -C tests/host ui-gallery`) and commits the PNGs it meant to change.
+- A UI change's pull request shows it: annotated before/after figures under `## UI before/after` in the description,
+  made with `tools/ui_before_after.py`, each numbered box with a numbered note saying what changed and why. CI checks
+  the description (`tools/check_pr_ui_evidence.py`); run it yourself first
+  ([refining.md 7](../ux/refining.md#7-making-and-checking-the-change)).
 - A parser of outside input gets a fuzz loop (`tests/host/fuzz.h`); run it under `SANITIZE=1` ([Testing](testing.md)).
 - A change that touches hardware gets a HIL test when it can be scripted ([Testing](testing.md)).
 - A HIL test skips with `rfoundry_hil.skip(kind, reason)`, never `pytest.skip`. The kind says why (`not_built`, `no_hw`,

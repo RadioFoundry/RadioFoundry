@@ -1382,11 +1382,6 @@ static void quick_change(uint8_t kind, int8_t dir)
 		ui_st.cc_edit = (uint8_t)(c < 0 ? 15 : c > 15 ? 0 : c);
 		break;
 	}
-	case QT_BRIGHTNESS: {
-		int b = ui_st.brightness + dir * 10;
-		ui_st.brightness = (uint8_t)(b < 10 ? 10 : b > 100 ? 100 : b);
-		break;
-	}
 	default:
 		break;
 	}
@@ -1400,9 +1395,55 @@ static void quick_close_editor(void)
 		return;		// the editor stays open on what was typed
 	if (kind == QT_CC && ui_st.quick_edit && !ui_svc_dmr_color_code(ui_st.cc_edit))
 		ui_toast(TR(WHY_COLOR_CODE_NOT_IN_BUILD, "Color code: not in this build"));
-	if (kind == QT_BRIGHTNESS)
-		ui_svc_setting_set(UI_SET_BRIGHTNESS, ui_st.brightness);
 	ui_st.quick_edit = false;
+}
+
+// Quick tile 9 (Bright) cycles three brightness levels, each press the next one up, as Power cycles three presets
+// (ui.md 8); the full range is Settings > Display > Brightness. On a color screen one more press after the highest is
+// Sun: the high-contrast theme at full light, for daylight. Sun is for now only: the stored theme and brightness stay
+// as they were (Settings still shows them), and a restart ends it. The next press leaves it for the lowest level and the
+// theme in use before. A theme or brightness set in Settings ends it too, and what Settings says is then in effect
+static const uint8_t bright_steps[] = { 20, 50, 100 };
+static uint8_t sun_theme;	// the theme in use before Sun
+
+static bool sun_available(void)
+{
+	return CONFIG_UI_COLOR && gfx_bpp() != 1;	// a 1 bpp panel is ink on paper in every theme
+}
+
+static void sun_leave(void)
+{
+	if (!ui_st.sun)
+		return;
+	ui_st.sun = false;
+	ui_theme_set(sun_theme);
+	dirty = true;
+}
+
+static void quick_brightness(void)
+{
+	uint8_t n = (uint8_t)(sizeof bright_steps / sizeof bright_steps[0]);
+	uint8_t next = bright_steps[0];
+	if (ui_st.sun) {
+		sun_leave();
+		ui_toast(TR(QUICK_TOAST_SUN_OFF, "Sun off"));	// over Sun's own toast, if it is still up
+	} else if (ui_st.brightness >= bright_steps[n - 1] && sun_available()) {
+		sun_theme = ui_theme_get();
+		ui_st.sun = true;
+		ui_theme_set(UI_THEME_HIGH_CONTRAST);
+		ui_toast(TR(QUICK_TOAST_SUN, TEXT_ALT_OPEN "Sun: high contrast, full light"
+			TEXT_ALT_NEXT "Sun: high contrast" TEXT_ALT_CLOSE));
+		return;
+	} else {
+		for (uint8_t i = 0; i < n; i++) {
+			if (bright_steps[i] > ui_st.brightness) {
+				next = bright_steps[i];
+				break;
+			}
+		}
+	}
+	ui_st.brightness = next;
+	ui_svc_setting_set(UI_SET_BRIGHTNESS, next);
 }
 
 static void quick_unavailable(uint8_t kind)
@@ -1574,7 +1615,10 @@ static void quick_activate(int tile)
 		ui_toast(msg);
 		break;
 	}
-	default:	// value tiles: squelch, brightness
+	case QT_BRIGHTNESS:
+		quick_brightness();
+		break;
+	default:	// value tiles: squelch
 		ui_st.quick_edit = true;
 		break;
 	}
@@ -1609,9 +1653,6 @@ bool ui_quick_key(const input_event_t *ev)
 		} else if (ui_st.quick_edit && kind == QT_CC) {
 			int c = ui_st.cc_edit * 10 + d;
 			ui_st.cc_edit = (uint8_t)(ui_st.cc_edit < 2 && c <= 15 && ui_st.cc_edit != 0 ? c : d);
-		} else if (ui_st.quick_edit && kind == QT_BRIGHTNESS) {
-			ui_st.brightness = (uint8_t)(d == 0 ? 100 : d * 10);
-			quick_close_editor();
 		} else if (d == 0) {
 			ui_st.quick_edit = false;
 			ui_push(SCR_SETTINGS, 0);
@@ -2013,7 +2054,7 @@ void ui_app_init(void)
 	dirty = true;
 }
 
-uint8_t ui_app_brightness(void) { return ui_st.brightness; }
+uint8_t ui_app_brightness(void) { return ui_st.sun ? 100 : ui_st.brightness; }	// Sun is full light
 
 #if CONFIG_BACKLIGHT_TEST
 // The backlight tests hold the light: the UI task's dim and off times and key wake-ups leave it alone while held
@@ -2050,7 +2091,10 @@ void ui_apply_setting(uint8_t id, int32_t v)
 			ui_toast(TR(SET_TOAST_RX_PAST_BANDS, "Receive only. Sensitivity not rated"));
 		break;
 #endif
-	case UI_SET_BRIGHTNESS: ui_st.brightness = (uint8_t)(v >= 10 && v <= 100 ? v : 100); break;
+	case UI_SET_BRIGHTNESS:
+		ui_st.brightness = (uint8_t)(v >= 10 && v <= 100 ? v : 100);
+		sun_leave();	// set in Settings: what Settings says is in effect
+		break;
 	case UI_SET_HINTS: ui_st.hints = v != 0; break;
 	case UI_SET_LARGE_TEXT: ui_st.large_text = v != 0; break;
 	case UI_SET_AUTO_LOCK_S: ui_st.auto_lock_s = clamp_u16(v); break;
@@ -2080,6 +2124,7 @@ void ui_apply_setting(uint8_t id, int32_t v)
 		ui_svc_ptt_block(ui_st.locked && !ui_st.ptt_locked);
 		break;
 	case UI_SET_THEME:
+		ui_st.sun = false;	// set in Settings: Sun ends, the theme chosen is in effect
 		ui_theme_set((uint8_t)v);
 		break;
 	case UI_SET_ACCENT:

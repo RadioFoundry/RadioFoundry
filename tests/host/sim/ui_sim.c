@@ -68,7 +68,8 @@
 //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
 //   shot:<name>         save the screen (sim_set_shot_dir)
 //   expect:<key>=<value>   check (see check()); value "*" = anything; shows=<text> / hides=<text>: a drawn
-//                          text contains it / none does; markafter=<text> / nomarkafter=<text>: a mark is drawn just right of it / none is;
+//                          text contains it / none does; drawn=<text>: a drawn text is it, whole;
+//                          markafter=<text> / nomarkafter=<text>: a mark is drawn just right of it / none is;
 //                          centered=<text>: a text that contains it is centered on the screen, to a character cell
 #include <stdio.h>
 #include <stdlib.h>
@@ -199,6 +200,19 @@ bool sim_text_bounds(const char *text, int *x, int *y, int *w, int *h)
 		return true;
 	}
 	return false;
+}
+
+int sim_live_texts(sim_text_t *out, int max)
+{
+	int n = live_n < max ? live_n : max;
+	for (int i = 0; i < n; i++) {
+		out[i].x0 = live[i].x0;
+		out[i].y0 = live[i].y0;
+		out[i].x1 = live[i].x1;
+		out[i].y1 = live[i].y1;
+		memcpy(out[i].s, live[i].s, sizeof out[0].s);
+	}
+	return n;
 }
 
 void gfx_draw_trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const int clip[4], const char *s)
@@ -3055,6 +3069,12 @@ static bool check(const char *kv, char *err, size_t len)
 			snprintf(got, sizeof got, "%d px off center", off);
 		}
 	}
+	else if (strcmp(key, "drawn") == 0) {	// a text on the screen is the value, whole ("1", not the "1/12" beside it)
+		snprintf(got, sizeof got, "not drawn alone");
+		for (int i = 0; i < live_n; i++)
+			if (strcmp(live[i].s, want) == 0)
+				snprintf(got, sizeof got, "%s", want);
+	}
 	else if (strcmp(key, "hides") == 0) {	// no text on the screen contains the value
 		snprintf(got, sizeof got, "%s", want);
 		for (int i = 0; i < live_n; i++)
@@ -3069,6 +3089,13 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strncmp(key, "set", 3) == 0 && key[3] >= '0' && key[3] <= '9')	// set<N>: ui_setting_t N's value
 		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)atoi(key + 3)));
 	else if (strcmp(key, "radio_tot") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tot_s);
+	else if (strcmp(key, "brightness") == 0) snprintf(got, sizeof got, "%u", ui_app_brightness());	// in effect (Sun: 100)
+	else if (strcmp(key, "theme") == 0) {	// the theme in effect (Sun: high_contrast), not the stored one (set<N>)
+		snprintf(got, sizeof got, "%s", ui_theme_get() < SIM_THEME_COUNT ? sim_themes[ui_theme_get()] : "?");
+		for (char *p = got; *p; p++)
+			if (*p == '_')
+				*p = ' ';	// as want reads "high_contrast"
+	}
 	else if (strcmp(key, "radio_backlight") == 0) snprintf(got, sizeof got, "%ld", (long)sim_rec.backlight_s);
 	else if (strcmp(key, "count") == 0) snprintf(got, sizeof got, "%u", s.count);
 	else if (strcmp(key, "depth") == 0) snprintf(got, sizeof got, "%u", s.depth);

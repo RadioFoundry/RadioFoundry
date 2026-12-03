@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+#
+# A pull request that changes the UI must show what changed: annotated before/after figures in its description, the
+# "## UI before/after" section tools/ui_before_after.py makes (docs/ux/refining.md 7, docs/dev/ci.md "UI before/after
+# figures"). This job lists the pull request's changed files and runs tools/check_pr_ui_evidence.py, which decides
+# whether it is a UI change and, if so, checks the section. It runs again when the description is edited.
+#
+# A plain pull_request run: a read-only token, no secrets, no cache, GitHub's runners. The description is read by the
+# checker from the event file ($GITHUB_EVENT_PATH), as data. Never put the pull request's title, body or branch name in
+# a run step (no ${{ github.event.pull_request.body }} or the like): only its number and repository go through env.
+name: UI before/after
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read   # the changed files
+
+concurrency:
+  group: ui-pr-evidence-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # a public repository always (a fork's run may not get repository variables); a private copy when it opts in.
+    # A draft is checked once it is marked ready for review
+    if: >-
+      (github.server_url != 'https://github.com' || !github.event.repository.private || vars.RFOUNDRY_CI_GITHUB == 'true') &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Changed files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          # a renamed file counts under its old name too
+          gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/files.txt"
+          echo "$(wc -l < "$RUNNER_TEMP/files.txt") changed files"
+
+      - name: Annotated before/after in the description
+        run: python3 tools/check_pr_ui_evidence.py --event "$GITHUB_EVENT_PATH" --files "$RUNNER_TEMP/files.txt"

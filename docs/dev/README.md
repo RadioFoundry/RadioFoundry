@@ -46,6 +46,7 @@ tooling and link the specs for behavior; they don't repeat them. Users read [doc
 | Add a host test | [Testing, "Host tests"](testing.md#host-tests) |
 | Add a HIL test | [tests/hil/README.md](../../tests/hil/README.md), "Writing a test" |
 | Change the UI | [docs/ux](../ux/), [ui.md](../spec/ui.md), then `make -C tests/host ui-gallery` ([Testing](testing.md#the-ui-simulator-and-the-gallery)) |
+| Refine the UI or UX | [Refining the UI](../ux/refining.md): seeing a screen, journeys, states, critique; the backlog in [findings.md](../ux/findings.md) |
 | Add a radio | [Adding a radio](adding-a-radio.md) |
 | Move a radio from stock firmware | The migration tools and specs are listed in the [spec index](../spec/README.md#migrating-from-stock) |
 | Cut a release | [Releases, "Checklist"](release.md#checklist) |
@@ -57,7 +58,7 @@ tooling and link the specs for behavior; they don't repeat them. Users read [doc
 | Directory | Contents |
 |---|---|
 | [docs/spec](../spec/README.md) | Behavior, protocols, the DMR modems, each radio's hardware |
-| [docs/ux](../ux/) | The UI design: principles, information architecture, task flows, wireframes, screens |
+| [docs/ux](../ux/) | The UI design: principles, context of use, visual language, information architecture, task flows, wireframes, screens, the refinement method and findings |
 | [docs/testing](../testing/README.md) | How to run every test tier, on-air coverage, bench procedures, bring-up records |
 | [docs/build-config.md](../build-config.md) | Every build switch and value |
 | [docs/feature-matrix.md](../feature-matrix.md) | Every feature's flash cost and which radios build it |

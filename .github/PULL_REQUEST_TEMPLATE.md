@@ -22,7 +22,16 @@ end generated
 | HIL (`tests/hil`) | <!-- tests run and radio, or "not run" --> |
 | On the radio, on air | <!-- radio, firmware commit, what you tried; or "not tried" --> |
 
-<!-- A UI change: attach the gallery PNGs it changed (make -C tests/host ui-gallery), before and after. -->
+## UI before/after
+
+<!-- Required when the pull request changes what the radio draws (CI checks it: ui-pr-evidence.yml). Delete this
+section otherwise.
+Make it with tools/ui_before_after.py (docs/ux/refining.md 7): each figure is one uiSim script drawn twice, before |
+after, with numbered boxes on what changed, and one numbered line per box saying what changed and why. Publish the
+figures (--publish REMOTE) or attach them, and paste the pr.md the tool writes in place of the line below.
+A UI file change that draws nothing differently: replace the line below with "No visible change: <why>". -->
+
+_Paste the pr.md that tools/ui_before_after.py wrote here._
 
 ## Checklist
 
@@ -41,4 +50,6 @@ end generated
 - [ ] Zero warnings in every configuration `tools/ci.sh` builds.
 - [ ] A behavior change updates its spec in `docs/spec/`; if users see it, `docs/user/` too.
 - [ ] A UI change regenerates the gallery and commits only the PNGs it meant to change.
+- [ ] A UI change has annotated before/after figures under "UI before/after" (`tools/ui_before_after.py`), checked
+      with `tools/check_pr_ui_evidence.py --body FILE` before the pull request is opened.
 - [ ] US English in code, comments, docs and commit messages.

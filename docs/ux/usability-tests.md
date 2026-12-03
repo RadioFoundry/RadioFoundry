@@ -16,7 +16,7 @@ How we check that the UI meets `principles.md` and the budgets in `task-flows.md
 The host build of the UI (core UI + a simulated `hal/` display and input) runs in an SDL window. Requirements for testing:
 
 - A **skin per reference radio** (DM-1701, DM-32, GD-77, MD-9600) drawing the real key layout and display size, with keyboard and mouse bindings, so testers press "the radio" and not a PC keyboard map they have to learn. The skin's key map is the board's real key map file.
-- **Display class switch** (240x320 portrait/landscape, 160x128, 128x64) and a "glare" filter (reduced contrast) and "mono" filter.
+- **Display class switch** (240x320 portrait/landscape, 160x128, 128x64) and a "glare" filter (`uiSim --glare`: reflected daylight, [context-of-use.md](context-of-use.md) 2) and "mono" filter.
 - **Event log**: every logical action with gesture and timestamp, every screen enter/leave, every banner, every codeplug write, every TX start/stop, as JSON lines. This is the source of all metrics.
 - **Scripted traffic**: a scenario file injects RX events (group call from ID 9991234 on TG 91 with talker alias, private call, text message, radio check request, emergency, GPS position) at set times, so every session sees the same radio world.
 - **Script runner** (headless): replays a list of logical actions and asserts on screen state (named fields exposed by the UI model, not pixels). Used for the press-budget tests below.
