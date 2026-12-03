@@ -123,6 +123,9 @@ const board_t board = {
 	.home_key_names = home_key_names,
 	.home_key_count = sizeof(home_keys),
 	.radio = &dm32_radio,
+#if CONFIG_FREQ_SEARCH
+	.freq_search = &dm32_freq_search,
+#endif
 	.power = &dm32_power,
 	.flash = &hrc_flash_spi0,
 #if CONFIG_DIAG

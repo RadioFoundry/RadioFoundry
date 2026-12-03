@@ -105,6 +105,9 @@ static fd6818_t fd;
 static rfbus_3w_t fd_bus;
 static hrc7000_t modem;
 static bool rf_b;		// the newer RF section: FD6818 set-up B (rf_detect)
+#if CONFIG_FREQ_SEARCH
+static bool fs_chip;		// the frequency counter and tone readout: the classic section's chip answers 0x4819 (rf_detect)
+#endif
 static bool rf_unlocked;	// neither set-up locked the synthesizer: no transmitting
 
 static radio_mode_t mode = RADIO_MODE_FM;
@@ -271,6 +274,62 @@ static bool ref_trim(int16_t ppb)
 }
 #endif
 
+#if CONFIG_FREQ_SEARCH
+// The frequency search (hal_freq_search.h, hardware-dm32.md 8.4): the chip's counter and tone readout, on the classic
+// RF section only (the newer section's chip is not known to have them). The radio task calls these in FM receive
+static bool fs_available(void)
+{
+	return fs_chip;
+}
+
+static bool fs_count_start(void)
+{
+	if (!fs_chip || mode != RADIO_MODE_FM) {
+		return false;
+	}
+	fd6818_count_start(&fd);
+	return true;
+}
+
+// The chip counts on its own reference, which the trim corrects by programming f x (1 + trim): a count c is the
+// carrier x (1 + trim), so the carrier is c moved by -trim
+static int8_t fs_count_poll(uint32_t *hz)
+{
+	uint32_t c = 0;
+	int8_t r = fd6818_count_poll(&fd, &c);
+	if (r > 0) {
+		*hz = ref_trim_tune_hz(c, -trim_ppb);
+	}
+	return r;
+}
+
+static void fs_count_stop(void)
+{
+	fd6818_count_stop(&fd);
+}
+
+static bool fs_tone(fs_tone_read_t *out)
+{
+	if (!fs_chip || mode != RADIO_MODE_FM) {
+		return false;
+	}
+	fd6818_tone_read(&fd, &out->ctcss_x10, &out->dcs, &out->dcs_bits);
+	return true;
+}
+
+static void fs_attenuate(bool on)
+{
+	if (fs_chip && (mode == RADIO_MODE_FM || !on)) {
+		fd6818_gain_cut(&fd, on);
+	}
+}
+
+const hal_freq_search_t dm32_freq_search = {
+	.available = fs_available, .count_start = fs_count_start, .count_poll = fs_count_poll,
+	.count_stop = fs_count_stop, .tone = fs_tone, .attenuate = fs_attenuate,
+};
+#endif
+
 // The LNA off and the FD6818 idle then TX, on the TX frequency (a split channel's one synthesizer moves for the burst
 // and back)
 static void burst_switch(void)
@@ -393,6 +452,9 @@ static void rf_detect(void)
 	uint8_t i = fd6818_detect(&fd, &fd_bus.bus, v, 2, RF_PROBE_HZ, RF_LOCK_MS);
 	rf_b = i == 1;
 	rf_unlocked = i == 2;
+#if CONFIG_FREQ_SEARCH
+	fs_chip = !rf_b && !rf_unlocked && fd6818_count_available(&fd);
+#endif
 	fd6818_set_state(&fd, FD6818_STATE_IDLE);
 	if (rf_b) {
 		fd6818_write(&fd, FD_REG_7D, FD_7D_B);
