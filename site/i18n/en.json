@@ -415,6 +415,8 @@
  "screen.talk_target_picker": "Talk target",
  "screen.talk_target_picker_vfo": "Talk target, DMR VFO",
  "screen.tools": "Tools",
+ "screen.freq_search": "Frequency search",
+ "screen.freq_search_found": "Frequency search result",
  "screen.satellite": "Satellite tracking",
  "screen.satellite_passes": "Upcoming satellite passes",
  "screen.satellite_passes_predicting": "Calculating satellite passes",

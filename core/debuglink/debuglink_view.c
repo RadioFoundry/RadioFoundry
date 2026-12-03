@@ -198,6 +198,18 @@ static void channel_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "ch.color_code=%u\nch.timeslot=%u\n", c->color_code, c->timeslot);
 	dl_text(t, "ch.contact=%u\nch.listen_list=%u\n", c->contact, c->listen_list);
 	dl_text(t, "ch.dmr_id=%u\nch.dmo=%u\n", (unsigned)c->dmr_id, c->dmo);
+	// The frequency search (radio-features.md 2.3): built, whether this unit has it, its state, what it found
+	dl_text(t, "fs.built=%u\n", CONFIG_FREQ_SEARCH);
+#if CONFIG_FREQ_SEARCH
+	{
+		static const char *const states[] = { "off", "count", "check", "tone", "found", "probe" };
+		bool have = board.freq_search != NULL && board.freq_search->available();
+		dl_text(t, "fs.have=%u\nfs.state=%s\nfs.hz=%u\nfs.rssi=%d\n", have,
+			v->fs_state < 6 ? states[v->fs_state] : "?", (unsigned)v->fs_hz, v->fs_rssi);
+		tone(t, "fs.tone", &v->fs_tone);
+		dl_text(t, "fs.counts=%u\n", v->fs_counts);
+	}
+#endif
 	dl_text(t, "ch.tone_burst=%u\n", c->tone_burst);
 	// The SFR bytes A and B as stored (sfr.h; 0,0 = none); dmr.sfr_role is the role in force
 	dl_text(t, "ch.sfr=%u,%u\n", c->sfr_flag1 ? c->sfr_a : 0u, c->sfr_flag1 ? c->sfr_b : 0u);

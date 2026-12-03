@@ -59,6 +59,17 @@ typedef struct {
 #define TALK_BACK	"ok 7 3 down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
 static const flow_t flows[] = {
+#if CONFIG_FREQ_SEARCH
+	// Tools > Frequency search (radio-features.md 2.3): tool 0, a zone offer waiting comes after it
+	{ "Frequency search opens from Tools and searches", "", "ok 6 0", "screen=fsearch fsearch=1 shows=Searching", 3, false },
+	{ "Frequency search: Use in VFO is off while nothing is found", "", "ok 6 0 down down down ok",
+	  "screen=fsearch fsearch=1 vfo=0", 7, false },
+	{ "Frequency search: Use in VFO keeps the frequency and tone", "", "ok 6 0 fsfound:446099800,d023,-3 down down down ok",
+	  "screen=home vfo=1 freq=446099800 mode=fm rxtone=D023N fsearch=0 toast=VFO_set", 7, false },
+	{ "Frequency search: a CTCSS tone shows", "", "ok 6 0 fsfound:146550000,c1000,-42",
+	  "screen=fsearch shows=146.550 shows=100.0 shows=-42_dBm", 3, false },
+	{ "Frequency search: Back stops it", "", "ok 6 0 back", "screen=tools fsearch=0 vfo=0", 4, false },
+#endif
 #if CONFIG_SATELLITE_TLE
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",
 	  "screen=satellite-passes shows=No_TLEs:_load_from_site", 4, false },
@@ -330,7 +341,7 @@ static const flow_t flows[] = {
 	{ "zone offer banner hidden with Back", "zoneoffer:9991234", "back", "banner=none screen=home", 1, false },
 	{ "zone offer banner goes with the offer", "zoneoffer:9991234 wait:5000", "zoneexpire", "banner=none", 0, false },
 	{ "zone offer banner hidden with Back on a menu", "zoneoffer:9991234 ok", "back", "banner=none screen=hub", 1, false },
-	{ "zone offer banner goes when Tools opens the offer", "zoneoffer:9991234", "ok 6 0", "banner=none shows=Import", 3,
+	{ "zone offer banner goes when Tools opens the offer", "zoneoffer:9991234", "ok 6 up ok", "banner=none shows=Import", 4,
 	  false },
 	// Trunked channels whose system isn't set up here: dimmed in the preview, said after the import (and in the offer's
 	// text, where the screen has room for it)

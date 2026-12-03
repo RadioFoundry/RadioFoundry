@@ -484,6 +484,37 @@ static void air_step(void);	// with the far radio's engine, below
 static bool far_on_air(void) { return false; }
 #endif
 
+#if CONFIG_FREQ_SEARCH
+// The frequency search's counter and tone readout (hal_freq_search.h): a count takes 200 ms and gives the carrier
+// (when one is set) or a number that moves 7.7 MHz each time, as a counter does with nothing on air
+static struct {
+	uint32_t carrier, junk, end;
+	bool running;
+	uint16_t ctcss;
+	bool cut;		// the gain cut (attenuate)
+	int starts, stops, cuts;
+} fsfake;
+static bool ffs_start(void) { fsfake.running = true; fsfake.end = now + 200; fsfake.starts++; return true; }
+static int8_t ffs_poll(uint32_t *hz)
+{
+	if (!fsfake.running)
+		return -1;
+	if ((int32_t)(now - fsfake.end) < 0)
+		return 0;
+	fsfake.running = false;
+	*hz = fsfake.carrier != 0 ? fsfake.carrier + (uint32_t)(fsfake.starts & 1) * 10u : (fsfake.junk += 7700000u);
+	return 1;
+}
+static void ffs_stop(void) { fsfake.running = false; fsfake.stops++; }
+static bool ffs_tone(fs_tone_read_t *out) { out->ctcss_x10 = fsfake.ctcss; out->dcs = false; return true; }
+static bool ffs_available(void) { return true; }
+static void ffs_attenuate(bool on) { fsfake.cut = on; fsfake.cuts += on; }
+static const hal_freq_search_t fake_fsearch = {
+	.available = ffs_available, .count_start = ffs_start, .count_poll = ffs_poll, .count_stop = ffs_stop, .tone = ffs_tone,
+	.attenuate = ffs_attenuate,
+};
+#endif
+
 const board_t board = {
 	.name = "fake",
 	.hwopts = fake_hwopts,
@@ -513,6 +544,9 @@ const board_t board = {
 	.air = &fake_air0,
 #endif
 	.flash = &sim_flash,		// no map until test_factory_reset: RAM only, as on a radio without one
+#if CONFIG_FREQ_SEARCH
+	.freq_search = &fake_fsearch,
+#endif
 };
 
 // ---- fake codeplug ----
@@ -1525,6 +1559,7 @@ static void test_power(void)
 	CHECK(sm.view.power == 1 && !sm.view.temporary);
 }
 
+
 static void test_vfo(void)
 {
 	setup_codeplug();
@@ -2190,6 +2225,91 @@ static void test_dmr_list_talk_target(void)
 
 // The VFO keeps quick-settings changes (#486, #525): power is the VFO's own, squelch the radio's default (as a
 // channel save writes it); neither is left temporary, so Home offers no save and leaving the VFO doesn't undo them
+#if CONFIG_FREQ_SEARCH
+// The frequency search (radio-features.md 2.3): from a channel it takes the VFO, FM with no tone; counts that don't
+// agree are not tuned to; two that do are, and with the RSSI up there the tone is read. KEEP leaves the VFO there
+// with the tone; STOP goes back to where the search started
+static void test_freq_search(void)
+{
+	setup_codeplug();
+	start();
+	memset(&fsfake, 0, sizeof(fsfake));
+	fsfake.junk = 400000000u;
+	uint32_t ch_hz = hw.rx_hz;
+	CHECK(!sm.view.vfo);
+
+	req(RREQ_FREQ_SEARCH, RFS_START);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_FM && sm.view.ch.rx_tone.type == TONE_NONE);
+	CHECK(sm.view.fs_state == FS_COUNT && fsfake.starts == 1);
+	run(2000);
+	CHECK(sm.view.fs_state == FS_COUNT && sm.view.fs_counts >= 8);	// nothing on air: never tuned
+	// STOP: back on the channel
+	req(RREQ_FREQ_SEARCH, RFS_STOP);
+	CHECK(!sm.view.vfo && sm.view.fs_state == FS_OFF && hw.rx_hz == ch_hz && !fsfake.running);
+
+	// A carrier with CTCSS 100.0: found, tuned, its tone read
+	req(RREQ_FREQ_SEARCH, RFS_START);
+	fsfake.carrier = 446099840u;
+	fsfake.ctcss = 1001;
+	hw.st.rssi_dbm = -20;
+	run(1500);
+	CHECK(sm.view.fs_state == FS_TONE || sm.view.fs_state == FS_FOUND);
+	CHECK(hw.rx_hz == 446099800u);
+	CHECK(fsfake.cut == (sm.view.fs_state == FS_TONE) && fsfake.cuts == 1);	// the gain cut while the tone is read
+	CHECK(sm.view.fs_rssi == -20);						// ... the RSSI read before it
+	run(2500);
+	CHECK(sm.view.fs_state == FS_FOUND && sm.view.fs_hz == 446099800u);
+	CHECK(sm.view.fs_tone.type == TONE_CTCSS && sm.view.fs_tone.value == 1000);
+	CHECK(!fsfake.cut);	// found: the gain back
+	// KEEP: the VFO stays there, the tone both ways
+	req(RREQ_FREQ_SEARCH, RFS_KEEP);
+	CHECK(sm.view.vfo && sm.view.fs_state == FS_OFF && sm.view.ch.rx_hz == 446099800u);
+	CHECK(sm.view.ch.rx_tone.type == TONE_CTCSS && sm.view.ch.rx_tone.value == 1000);
+	CHECK(sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 1000);
+
+	// From the VFO, a carrier that isn't one there (the RSSI stays down): never found; STOP: the VFO as it was
+	fsfake.carrier = 146550000u;
+	hw.st.rssi_dbm = -125;
+	req(RREQ_FREQ_SEARCH, RFS_START);
+	run(3000);
+	CHECK(sm.view.fs_state == FS_COUNT || sm.view.fs_state == FS_CHECK);
+	CHECK(sm.fsearch.checks >= 1);
+	req(RREQ_FREQ_SEARCH, RFS_KEEP);	// nothing found: as STOP
+	CHECK(sm.view.vfo && sm.view.ch.rx_hz == 446099800u && sm.view.ch.rx_tone.value == 1000 && hw.rx_hz == 446099800u);
+
+	// A high tone the readout misses: the receiver's tone squelch tries 186.2 ... and hears 254.1
+	req(RREQ_VFO, 0);
+	req(RREQ_FREQ_SEARCH, RFS_START);
+	fsfake.carrier = 446099840u;
+	fsfake.ctcss = 0;
+	hw.st.rssi_dbm = -20;
+	hw.st.tone_ok = false;
+	run(4000);
+	CHECK(sm.view.fs_state == FS_PROBE && fsfake.cut);	// probing with the gain cut
+	CHECK(hw.rx_tone.type == TONE_CTCSS && hw.rx_tone.value >= 1862);	// a probe tone on the receiver
+	req(RREQ_FREQ_SEARCH, RFS_STOP);
+	CHECK(!fsfake.cut && sm.view.fs_state == FS_OFF);	// Back: the gain back too
+	req(RREQ_FREQ_SEARCH, RFS_START);
+	run(4000);
+	CHECK(sm.view.fs_state == FS_PROBE && fsfake.cut);
+	for (unsigned i = 0; i < 40 && !(hw.rx_tone.type == TONE_CTCSS && hw.rx_tone.value == 2541); i++)
+		run(500);
+	CHECK(sm.view.fs_state == FS_PROBE && hw.rx_tone.value == 2541);
+	hw.st.tone_ok = true;
+	run(600);
+	CHECK(sm.view.fs_state == FS_FOUND && sm.view.fs_tone.type == TONE_CTCSS && sm.view.fs_tone.value == 2541);
+	req(RREQ_FREQ_SEARCH, RFS_KEEP);
+	CHECK(sm.view.ch.rx_tone.value == 2541 && sm.view.ch.tx_tone.value == 2541);
+	// None heard: after the last tone the receiver has no tone again
+	req(RREQ_FREQ_SEARCH, RFS_START);
+	hw.st.tone_ok = false;
+	run(4000 + 16 * 1000);
+	CHECK(sm.view.fs_state == FS_FOUND && sm.view.fs_tone.type == TONE_NONE && hw.rx_tone.type == TONE_NONE);
+	req(RREQ_FREQ_SEARCH, RFS_STOP);
+	hw.st.tone_ok = true;
+}
+#endif
+
 static void test_vfo_quick_settings_kept(void)
 {
 	setup_codeplug();
@@ -4209,6 +4329,9 @@ bool radio_dtmf_ready(void) { return sm.view.dtmf_ready; }
 radio_state_t radio_get_state(void) { return (radio_state_t)sm.view.state; }
 input_inject_t input_inject_ptt(bool down, uint32_t max_ms) { (void)down; (void)max_ms; return INPUT_INJ_OK; }
 void radio_req_scan(uint8_t cmd) { req(RREQ_SCAN, cmd); }
+#if CONFIG_FREQ_SEARCH
+void radio_req_freq_search(uint8_t cmd) { req(RREQ_FREQ_SEARCH, cmd); }
+#endif
 void radio_req_vfo_step_size(uint32_t hz) { req(RREQ_VFO_STEP_SIZE, (int32_t)hz); }
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 {
@@ -12009,6 +12132,9 @@ int main(void)
 	test_timeout();
 	test_power();
 	test_vfo();
+#if CONFIG_FREQ_SEARCH
+	test_freq_search();
+#endif
 	test_vfo_quick_settings_kept();
 	test_no_codeplug();
 	test_codeplug_tones();

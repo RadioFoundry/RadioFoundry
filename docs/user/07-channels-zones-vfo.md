@@ -428,6 +428,26 @@ squelch and the group (when a contact has that group; else group 1).
 Press **OK**, **4**, then **OK** on the VFO row again ("Back to channels"). Or pick a zone or channel. A **VFO/MR** key
 or a side key set to "VFO/Channel" goes back to the channel you came from.
 
+### Frequency search
+
+**Tools > Frequency search** finds the frequency of a transmitter close to the radio, and its CTCSS tone or DCS
+code, and puts them in the VFO. Use it to learn another radio's channel without a cable, or to find what a nearby
+device transmits on. It needs a radio whose RF chip has a frequency counter ([which radios](../feature-matrix.md));
+elsewhere the row is greyed out.
+
+1. Open **Tools > Frequency search** (**OK**, **6**, **0**). The radio goes to the VFO and shows **Searching**.
+2. Key the other radio within a few meters, on low power, and hold it until the screen shows a frequency. About a
+   meter away works best.
+3. **Tone** shows **Reading** for up to 2 seconds, then the tone (for example 100.0), the code (D023N), or **None**.
+   CTCSS tones above 183.5 Hz and a carrier with no tone take longer, up to about 11 more seconds: the radio tries
+   those tones one at a time. Keep the other radio keyed until the tone shows; if it lets go, the search waits for it.
+4. **Use in VFO** keeps the frequency and the tone, for receive and transmit. **Search again** starts over.
+   **Back** puts the radio back on the channel or VFO frequency it was on.
+
+The frequency is rounded to 100 Hz. A weak or distant signal isn't found: the counter needs a strong one. A DCS code
+is always shown as its normal form: an inverted code sends the same bits as another normal code (D023I is D047N on
+the air), so either works to talk to that radio.
+
 ## Air band and FM broadcast
 
 Some radios also receive the aircraft band in AM and FM broadcast stations ([Radio reference](23-radios.md)). There is
