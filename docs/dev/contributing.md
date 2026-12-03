@@ -108,6 +108,11 @@ the project lead, never in public CI).
 - `core/` stays radio independent. Radio differences go through `board_t` and the `hal_*` interfaces
   ([Architecture](architecture.md)).
 - Anything that costs flash goes behind a `CONFIG_` switch ([Building](building.md)).
+- RAM is scarce. Write a feature to use as little as it can: size buffers, tables and task stacks to what the feature
+  needs, keep fixed data `const`, and reuse a buffer that is already there before adding one. When you review a
+  change, look at what it adds in static data, stack and heap, and point out where it could be less. Don't give up
+  speed or usability to save a few bytes: a buffer or cache that makes the radio faster or easier to use is worth its
+  RAM.
 - A fact about a radio that the build doesn't need goes in its `board.toml`, once ([The board registry](board-registry.md)).
   Tools, tests and docs read the boards from the registry; none keeps a list of radios.
 - C11 (gnu11) with `-Wall -Wextra -Wshadow -Wdouble-promotion`. Zero warnings in every configuration.
