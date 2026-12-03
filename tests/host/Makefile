@@ -2390,6 +2390,15 @@ run-t3replay: t3ReplayTest
 	./t3ReplayTest
 .PHONY: run-t3replay
 
+# SLIP framing for USRP on the serial port (core/usbaudio/slip.c)
+TESTS   += slipTest
+slipTest: slipTest.c $(CORE)/usbaudio/slip.c $(CORE)/usbaudio/slip.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ slipTest.c $(CORE)/usbaudio/slip.c
+run: run-slip
+run-slip: slipTest
+	./slipTest
+.PHONY: run-slip
+
 # USB / network audio building blocks (docs/spec/usb-audio.md): USRP framing, G.711 mu-law, the link's PTT watchdogs,
 # the PCM jitter buffer between drifting clocks (core/usbaudio, not in the firmware yet)
 UAUDIO  := usrpTest.c $(CORE)/usbaudio/usrp.c $(CORE)/usbaudio/pcm_slip.c
