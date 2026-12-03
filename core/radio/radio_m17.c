@@ -876,6 +876,11 @@ bool radio_m17_apply(const radio_m17_settings_t *base, uint64_t dst)
 #endif
 	params(base, dst, &cfg);
 	cfg.tx_kind = blk->tx.cfg.tx_kind;
+#if CONFIG_M17_VOICE
+	// Another talk group or CAN on the same channel: the decoder's background level belongs to the old one
+	if (cfg.dst != blk->tx.cfg.dst || cfg.rx_can != blk->tx.cfg.rx_can)
+		m17VoiceRetarget();
+#endif
 #if CONFIG_M17_PACKET
 	inbox_lock();
 #endif

@@ -4,22 +4,22 @@
 #include "mbe_dsp.h"
 #include "config.h"
 #if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
-#include "c2fx_port.h"
+#include "m17_codec_port.h"
 #include "hal_time.h"
 #endif
 
 _Static_assert(2 * MBE_FFT_N == 512, "c2fx requires a 512-point real FFT");
 
 #if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
-volatile bool c2fx_port_profile;
-uint32_t c2fx_port_cycles[C2FX_HOOK_COUNT];
-uint32_t c2fx_port_calls[C2FX_HOOK_COUNT];
+volatile bool m17_codec_port_profile;
+uint32_t m17_codec_port_cycles[M17_CODEC_HOOK_COUNT];
+uint32_t m17_codec_port_calls[M17_CODEC_HOOK_COUNT];
 
-void c2fx_port_profile_reset(void)
+void m17_codec_port_profile_reset(void)
 {
-	for (unsigned i = 0; i < C2FX_HOOK_COUNT; i++) {
-		c2fx_port_cycles[i] = 0;
-		c2fx_port_calls[i] = 0;
+	for (unsigned i = 0; i < M17_CODEC_HOOK_COUNT; i++) {
+		m17_codec_port_cycles[i] = 0;
+		m17_codec_port_calls[i] = 0;
 	}
 }
 #endif
@@ -27,12 +27,12 @@ void c2fx_port_profile_reset(void)
 int32_t c2fx_cos(uint32_t phase)
 {
 #if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
-	if (c2fx_port_profile) {
+	if (m17_codec_port_profile) {
 		uint32_t start = hal_cycles();
 		int32_t ret = mbe_cos_i(phase);
 
-		c2fx_port_cycles[C2FX_HOOK_COS] += hal_cycles() - start;
-		c2fx_port_calls[C2FX_HOOK_COS]++;
+		m17_codec_port_cycles[M17_CODEC_HOOK_COS] += hal_cycles() - start;
+		m17_codec_port_calls[M17_CODEC_HOOK_COS]++;
 		return ret;
 	}
 #endif
@@ -42,12 +42,12 @@ int32_t c2fx_cos(uint32_t phase)
 int32_t c2fx_exp2_q11(int32_t x)
 {
 #if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
-	if (c2fx_port_profile) {
+	if (m17_codec_port_profile) {
 		uint32_t start = hal_cycles();
 		int32_t ret = mbe_exp2_q11(x);
 
-		c2fx_port_cycles[C2FX_HOOK_EXP2] += hal_cycles() - start;
-		c2fx_port_calls[C2FX_HOOK_EXP2]++;
+		m17_codec_port_cycles[M17_CODEC_HOOK_EXP2] += hal_cycles() - start;
+		m17_codec_port_calls[M17_CODEC_HOOK_EXP2]++;
 		return ret;
 	}
 #endif
@@ -57,12 +57,12 @@ int32_t c2fx_exp2_q11(int32_t x)
 int32_t c2fx_log2_q11(uint32_t x)
 {
 #if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
-	if (c2fx_port_profile) {
+	if (m17_codec_port_profile) {
 		uint32_t start = hal_cycles();
 		int32_t ret = mbe_log2_q11(x);
 
-		c2fx_port_cycles[C2FX_HOOK_LOG2] += hal_cycles() - start;
-		c2fx_port_calls[C2FX_HOOK_LOG2]++;
+		m17_codec_port_cycles[M17_CODEC_HOOK_LOG2] += hal_cycles() - start;
+		m17_codec_port_calls[M17_CODEC_HOOK_LOG2]++;
 		return ret;
 	}
 #endif
@@ -72,12 +72,12 @@ int32_t c2fx_log2_q11(uint32_t x)
 void c2fx_rfft512(int32_t *buf)
 {
 #if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
-	if (c2fx_port_profile) {
+	if (m17_codec_port_profile) {
 		uint32_t start = hal_cycles();
 
 		mbe_rfft(buf);
-		c2fx_port_cycles[C2FX_HOOK_RFFT] += hal_cycles() - start;
-		c2fx_port_calls[C2FX_HOOK_RFFT]++;
+		m17_codec_port_cycles[M17_CODEC_HOOK_RFFT] += hal_cycles() - start;
+		m17_codec_port_calls[M17_CODEC_HOOK_RFFT]++;
 		return;
 	}
 #endif
@@ -87,12 +87,12 @@ void c2fx_rfft512(int32_t *buf)
 void c2fx_irfft512(int32_t *buf)
 {
 #if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
-	if (c2fx_port_profile) {
+	if (m17_codec_port_profile) {
 		uint32_t start = hal_cycles();
 
 		mbe_irfft(buf);
-		c2fx_port_cycles[C2FX_HOOK_IRFFT] += hal_cycles() - start;
-		c2fx_port_calls[C2FX_HOOK_IRFFT]++;
+		m17_codec_port_cycles[M17_CODEC_HOOK_IRFFT] += hal_cycles() - start;
+		m17_codec_port_calls[M17_CODEC_HOOK_IRFFT]++;
 		return;
 	}
 #endif

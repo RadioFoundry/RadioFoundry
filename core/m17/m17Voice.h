@@ -8,7 +8,10 @@
  *      per 20 ms and decodes it. Playback starts once four codec frames are queued (two stream frames)
  *      and one more block has passed. A frame whose Viterbi count is over 12, a frame placed by
  *      counting, and a block with nothing queued during a call go to c2fx as lost (NULL bitstream).
- *      The codec repeats, fades, then mutes. This file does not fade again.
+ *      The codec repeats, fades, then mutes. This file does not fade again. When a call ends, one more block plays
+ *      what c2fx_dec_flush returns, the last 10 ms still inside the decoder. The decoder is initialized at the first
+ *      call of a session (a new channel), after a retarget (m17VoiceRetarget) and after the bench, never per call:
+ *      it keeps the background level it learned from the channel (c2fx docs/integration.md).
  *
  *  TX: the audio callback encodes each 20 ms microphone block. The engine takes two packed
  *      codec frames per stream frame, or supplies its own fallback when a pair is unavailable.
@@ -125,6 +128,9 @@ void m17VoiceBegin(void *scratch, void *state, void *queues, const struct m17_rx
 void m17VoicePoll(void);
 // Radio task. End the old call on a retune; the consumer discards frames from the old channel
 void m17VoiceHalt(void);
+// Radio task: what the session listens for changed without a new session (talk group, CAN). The next call starts the
+// decoder afresh: the background level learned on the old one means nothing there
+void m17VoiceRetarget(void);
 // Radio task, after the air session is closed: the stream stops, then the caller's memory is unused
 void m17VoiceEnd(void);
 // Radio task. The aligned encoder state must remain valid until TxStop, Halt or End returns.

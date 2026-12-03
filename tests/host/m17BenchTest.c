@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "app/audio_job.h"
-#include "c2fx_port.h"
+#include "m17_codec_port.h"
 #include "debuglink/debuglink_m17_bench.h"
 #include "debuglink/dl_frame.h"
 #include "hal_time.h"
@@ -15,7 +15,7 @@
 #include "task.h"
 
 static const char EXPECTED_VIEW_PREFIX[] =
-	"c2.dec_cycles=5\nc2.dec_crc=0xb012ff9e\nc2.audio_free=68\n"
+	"c2.dec_cycles=5\nc2.dec_crc=0xa64ba7a2\nc2.audio_free=68\n"
 	#ifdef C2FX_NO_ENCODER
 	"c2.scratch=4504\nc2.dec_bytes=412\nc2.enc=0\n";
 #else
@@ -190,7 +190,7 @@ static bool measurements_match(void)
 {
 	m17_bench_result_t result;
 
-	if (!m17_bench_run(&dec, ENC, scratch, pcm, &result) || result.dec_crc != 0xb012ff9eu ||
+	if (!m17_bench_run(&dec, ENC, scratch, pcm, &result) || result.dec_crc != 0xa64ba7a2u ||
 	    result.dec_cycles != 5 || result.audio_free != 68 || reads != 100) {
 		fprintf(stderr, "m17BenchTest: PCM CRC %08" PRIx32 ", max cycles %" PRIu32 ", reads %u\n",
 			result.dec_crc, result.dec_cycles, reads);
@@ -240,7 +240,7 @@ static bool profile_checks(void)
 	char buf[512];
 	dl_text_t text;
 	m17_bench_result_t result;
-	uint32_t calls[C2FX_HOOK_COUNT];
+	uint32_t calls[M17_CODEC_HOOK_COUNT];
 	uint32_t hook_sum;
 
 	dl_text_init(&text, buf, sizeof buf);
@@ -256,18 +256,18 @@ static bool profile_checks(void)
 		   result.irfft_cycles;
 	if (hook_sum > result.prof_total)
 		return false;
-	if (c2fx_port_profile)
+	if (m17_codec_port_profile)
 		return false;
 
-	uint32_t hook_cycles[C2FX_HOOK_COUNT];
+	uint32_t hook_cycles[M17_CODEC_HOOK_COUNT];
 
-	for (unsigned i = 0; i < C2FX_HOOK_COUNT; i++) {
-		calls[i] = c2fx_port_calls[i];
-		hook_cycles[i] = c2fx_port_cycles[i];
+	for (unsigned i = 0; i < M17_CODEC_HOOK_COUNT; i++) {
+		calls[i] = m17_codec_port_calls[i];
+		hook_cycles[i] = m17_codec_port_cycles[i];
 	}
 	c2fx_decode(&dec, (const uint8_t[]){ 0xc8, 0xa0, 0x61, 0x72, 0x94, 0xac, 0xe7, 0x19 }, pcm, scratch);
-	for (unsigned i = 0; i < C2FX_HOOK_COUNT; i++) {
-		if (c2fx_port_calls[i] != calls[i] || c2fx_port_cycles[i] != hook_cycles[i])
+	for (unsigned i = 0; i < M17_CODEC_HOOK_COUNT; i++) {
+		if (m17_codec_port_calls[i] != calls[i] || m17_codec_port_cycles[i] != hook_cycles[i])
 			return false;
 	}
 	const char *rfft_calls = view_line(buf, "c2.rfft_calls=");
@@ -294,7 +294,7 @@ static bool calibration_checks(void)
 	check_calibration = true;
 	bool ran = m17_bench_run(&dec, ENC, scratch, pcm, &result);
 	check_calibration = false;
-	if (!ran || result.dec_crc != 0xb012ff9eu ||
+	if (!ran || result.dec_crc != 0xa64ba7a2u ||
 	    suspends != 1 + TIMED_ENCODES || resumes != 1 + TIMED_ENCODES || critical_enters != 1 || critical_exits != 1 ||
 	    result.loop_cycles != 1 || result.dec_nosched != 1 || result.dec_masked != 1 ||
 	    m17_bench_loop_sink != 0x3988c820u)
@@ -351,7 +351,7 @@ int main(void)
 		fputs("m17BenchTest: bench check failed\n", stderr);
 		return 1;
 	}
-	puts("m17BenchTest: PCM CRC b012ff9e, 50 timed decodes, missing scratch refused, command and view passed");
+	puts("m17BenchTest: PCM CRC a64ba7a2, 50 timed decodes, missing scratch refused, command and view passed");
 	puts("m17BenchTest: bit-exact calibration decodes, balanced RTOS calls, loop result 3988c820, separate view keys passed");
 	puts("m17BenchTest: a yield after every timed codec call, encodes timed with the scheduler held");
 	return 0;

@@ -19,9 +19,9 @@ CPUFLAGS := -mcpu=ck803s -mlittle-endian -mno-high-registers -msoft-float
 # in one task with no handler using it: c2fx runs in the audio task alone (the M17 voice block callback and the bench
 # deferred to it). Not the MBE glue (core/mbe): it has no 64-bit products, so -mdsp changes none of its code, and P25
 # shares it. ELF_CHECK fails a link with a HI/LO instruction anywhere else (tools/csky_hilo_check.py, gotchas.md 13.13)
-C2FX_PLATFORM_FLAGS := -mdsp -O2
+M17_CODEC_PLATFORM_FLAGS := -mdsp -O2
 ELF_CHECK = python3 tools/csky_hilo_check.py --objdump $(CROSS)objdump --objcopy $(OBJCOPY) --map $(TARGET).map \
-	$(addprefix --allow ,$(C2FX_OBJ)) $(TARGET).elf
+	$(addprefix --allow ,$(M17_CODEC_OBJ)) $(TARGET).elf
 # Bytes a task's stack holds beyond its call chain (make stack-check): an interrupt or a yield saves 17 words there
 # (freertos/portasm.S), then a handler runs on the interrupt stack with interrupts off, so frames never nest
 STACK_OVERHEAD := 68
