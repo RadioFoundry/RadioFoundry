@@ -245,11 +245,22 @@ static void test_framing(void)
 	}
 	CHECK(worst <= 1024);	// top segment step 1024
 #else
-	// an ADPCM build has no mu-law: the frame is a type it doesn't know, valid and without audio
+	// an ADPCM build has no mu-law: the frame is refused, so it can't key the radio without audio
 	h.type = USRP_TYPE_VOICE_ULAW;
 	CHECK(usrp_pack(buf, sizeof buf, &h, pcm) == USRP_HEADER_LEN);
 	memset(buf + USRP_HEADER_LEN, 0x55, USRP_ULAW_LEN - USRP_HEADER_LEN);
-	CHECK(usrp_parse(buf, USRP_ULAW_LEN, &g, back, &samples) == USRP_PARSE_OK && samples == 0);
+	CHECK(usrp_parse(buf, USRP_ULAW_LEN, &g, back, &samples) == USRP_PARSE_FORM && samples == 0);
+	{
+		// keyup 1 doesn't key the link: no dead carrier, and the link counts it bad
+		usrp_link_t ul;
+		bool v = true;
+		usrp_link_init(&ul, NULL);
+		h.keyup = true;
+		CHECK(usrp_pack(buf, sizeof buf, &h, pcm) == USRP_HEADER_LEN);
+		CHECK(usrp_link_rx(&ul, buf, USRP_ULAW_LEN, 0, back, &v) == USRP_EV_NONE);
+		CHECK(!v && !ul.keyed && ul.stats.bad == 1);
+		h.keyup = false;
+	}
 #endif
 
 	// Ping: header only
@@ -364,8 +375,13 @@ static void test_link(void)
 	usrp_header_t g;
 	size_t samples;
 	CHECK(usrp_link_tx(&l, buf, sizeof buf, NULL, true, USRP_TYPE_VOICE) == USRP_VOICE_LEN);
+#if USRP_ULAW
+	CHECK(usrp_link_tx(&l, buf, sizeof buf, NULL, false, USRP_TYPE_VOICE_ULAW) == USRP_ULAW_LEN);
+	CHECK(usrp_parse(buf, USRP_ULAW_LEN, &g, pcm, &samples) == USRP_PARSE_OK && g.seq == 1 && !g.keyup);
+#else
 	CHECK(usrp_link_tx(&l, buf, sizeof buf, NULL, false, USRP_TYPE_VOICE) == USRP_VOICE_LEN);
 	CHECK(usrp_parse(buf, USRP_VOICE_LEN, &g, pcm, &samples) == USRP_PARSE_OK && g.seq == 1 && !g.keyup);
+#endif
 }
 
 // --- jitter buffer between drifting clocks ---

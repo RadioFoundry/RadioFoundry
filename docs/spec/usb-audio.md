@@ -395,7 +395,7 @@ over USB.
 
 | Item | Files | Tested |
 |---|---|---|
-| USRP framing, G.711 mu-law, the link state (keyup PTT, keyup watchdog, TX limit with lockout, sequence accounting) | `core/usbaudio/usrp.h`, `usrp.c` | `tests/host/usrpTest.c` |
+| USRP framing, G.711 mu-law (radios with USB networking), the link state (keyup PTT, keyup watchdog, TX limit with lockout, sequence accounting) | `core/usbaudio/usrp.h`, `usrp.c` | `tests/host/usrpTest.c` |
 | jitter buffer with sample slipping | `core/usbaudio/pcm_slip.h`, `pcm_slip.c` | `tests/host/usrpTest.c` (±200 ppm and 15 ms jitter for 10 minutes) |
 | the shared stream (receive ring, transmit jitter buffer, DMR microphone replacement) | `core/usbaudio/audio_mux.h`, `audio_mux.c`; `radio_sm.c` hands the radio's users the wrapped stream | `tests/host/usrpNetTest.c`, `radioFeaturesTest.c` |
 | USRP on the network address | `core/usbaudio/usrp_net.h`, `usrp_net.c`; `tools/usrp_client.py` (reference peer) | `tests/host/usrpNetTest.c`, `tests/hil/test_usrp.py` |
@@ -415,7 +415,7 @@ What the radio does with the switch on, in the USB network personality (or PPP):
 | Peer | the address of the last valid frame received; before one (or 60 s after the last), the host's address on the link. No setting yet |
 | Receive (radio to peer) | a voice frame every 20 ms: VOICE (16-bit PCM) on a radio with USB networking, VOICE_ADPCM (IMA / DVI ADPCM, 116 bytes, [usrp-adpcm.md](usrp-adpcm.md) 5) on one whose IP link is its UART, while the radio's receiver is active (`state` rx: FM squelch and tone open, or a DMR call playing), keyup 1; one keyup 0 frame of silence when it closes; nothing in between. Not while transmitting or in hotspot mode |
 | Receive audio | FM: the I2S stream's input (the HR_C6000's FM receive audio, squelch gated, after its de-emphasis and filters). DMR: the decoded voice the speaker gets (beeps mixed in) |
-| Transmit | VOICE, VOICE_ULAW and (on a radio without USB networking) VOICE_ADPCM frames are taken. A frame with keyup 1 after keyup 0 (or none) keys the radio (`radio_req_ptt_host`); its audio and the following frames' go through a 60 ms jitter buffer. FM: the board's `fm_tx_inject` (refused on a board without `AUDIO_TAP_FM_TX`). DMR: the samples replace the microphone's on the way to the encoder; the call goes to the channel's talk target |
+| Transmit | VOICE frames are taken, and VOICE_ULAW on a radio with USB networking or VOICE_ADPCM on one without (a VOICE_ULAW frame there is refused and counted in `usrp.bad`: it never keys the radio). A frame with keyup 1 after keyup 0 (or none) keys the radio (`radio_req_ptt_host`); its audio and the following frames' go through a 60 ms jitter buffer. FM: the board's `fm_tx_inject` (refused on a board without `AUDIO_TAP_FM_TX`). DMR: the samples replace the microphone's on the way to the encoder; the call goes to the channel's talk target |
 | Unkey | keyup 0; no keyup frame for 300 ms; 180 s in one transmission (then locked out until keyup 0 or a quiet gap); the radio's TOT; the link going down; and, in the radio task, no host audio for 1 s (`AUDIO_MUX_HOST_STALE_MS`: the network service doesn't run while the USB link is in the serial personality). No roger beep. A transmission keeps the source it started with: local PTT pressed meanwhile doesn't switch to the microphone |
 | Refused | in hotspot mode, and FM on a board without the transmit tap (counted in `usrp.refused`) |
 | Debug link | view section `usrp` ([debuglink.md](debuglink.md) 3.7) |

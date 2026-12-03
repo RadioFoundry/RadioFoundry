@@ -68,7 +68,7 @@ typedef struct {
 
 // G.711 mu-law (ITU-T G.711), 16-bit linear in and out (the 14-bit code range scaled by 4). Not in an ADPCM build
 // (USRP_ADPCM, config.h): a UART radio's peers send ADPCM or PCM, and the flash goes to the ADPCM codec. A VOICE_ULAW
-// frame is then a type it doesn't know: taken as valid, no audio
+// frame is then refused (USRP_PARSE_FORM, counted bad), so it can't key the radio without audio
 #define USRP_ULAW		(!USRP_ADPCM)
 #if USRP_ULAW
 uint8_t usrp_ulaw_encode(int16_t pcm);
@@ -85,8 +85,9 @@ typedef struct {
 void usrp_adpcm_encode(usrp_adpcm_t *st, const int16_t *pcm, size_t n, uint8_t *out);
 void usrp_adpcm_decode(usrp_adpcm_t *st, const uint8_t *in, size_t n, int16_t *pcm);
 
-// One datagram into out. VOICE, VOICE_ULAW and (with USRP_ADPCM) VOICE_ADPCM take USRP_FRAME_SAMPLES samples
-// of pcm (NULL = silence); other types carry no payload. Returns the length, 0 if cap is too small
+// One datagram into out. VOICE, VOICE_ULAW (with USRP_ULAW) and VOICE_ADPCM (with USRP_ADPCM) take
+// USRP_FRAME_SAMPLES samples of pcm (NULL = silence); other types carry no payload. Returns the length, 0 if cap is
+// too small
 size_t usrp_pack(uint8_t *out, size_t cap, const usrp_header_t *h, const int16_t *pcm);
 // The same with the ADPCM coder state carried from the frame before (NULL = start from rest, as usrp_pack does); a
 // frame of silence (pcm NULL or all zeros) is coded from rest
@@ -97,10 +98,11 @@ typedef enum {
 	USRP_PARSE_SHORT,	// shorter than a header
 	USRP_PARSE_MAGIC,	// not "USRP"
 	USRP_PARSE_LENGTH,	// a voice type with the wrong payload length
+	USRP_PARSE_FORM,	// a voice form this build can't decode (VOICE_ULAW without USRP_ULAW): refused, never keys
 } usrp_parse_t;
 
-// A datagram from a peer. pcm (USRP_FRAME_SAMPLES) gets the samples of VOICE, VOICE_ULAW and (with USRP_ADPCM)
-// VOICE_ADPCM; may be NULL
+// A datagram from a peer. pcm (USRP_FRAME_SAMPLES) gets the samples of VOICE, VOICE_ULAW (with USRP_ULAW) and
+// VOICE_ADPCM (with USRP_ADPCM); may be NULL
 usrp_parse_t usrp_parse(const uint8_t *buf, size_t len, usrp_header_t *h, int16_t *pcm, size_t *samples);
 
 // --- the radio's side of a USRP link: host PTT with its watchdog, sequence accounting ---
@@ -163,7 +165,8 @@ usrp_event_t usrp_link_tick(usrp_link_t *l, uint32_t now_ms);
 // Milliseconds from then_ms to now_ms, 0 when then_ms is the later one
 uint32_t usrp_since(uint32_t now_ms, uint32_t then_ms);
 // Our own frame toward the peer: received audio (pcm, NULL = silence) with keyup = cos (the squelch / call state).
-// type is the voice form: USRP_TYPE_VOICE, USRP_TYPE_VOICE_ULAW or USRP_TYPE_VOICE_ADPCM. Returns the length
+// type is the voice form: USRP_TYPE_VOICE, USRP_TYPE_VOICE_ULAW (with USRP_ULAW) or USRP_TYPE_VOICE_ADPCM (with
+// USRP_ADPCM); a form the build lacks goes out as a header only. Returns the length
 size_t usrp_link_tx(usrp_link_t *l, uint8_t *out, size_t cap, const int16_t *pcm, bool cos, usrp_type_t type);
 
 #endif
