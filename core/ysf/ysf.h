@@ -5,8 +5,9 @@
 //
 // A frame is 480 symbols (960 bits, 100 ms at 4800 symbols/s): a 20-symbol sync, the 100-symbol FICH, then five
 // 72-symbol payload blocks. In DN mode each block is 20 symbols of the data channel (DCH) and 52 of one voice
-// channel (VCH); in VW each block is one full-rate voice frame (the first frame after the header: CSD3 and two voice
-// frames); in a header or terminator each block is 36 symbols of each of two long channels (CSD1, CSD2).
+// channel (VCH), in V/D mode 1 36 of each; in VW each block is one full-rate voice frame (the first frame after the
+// header: CSD3 and two voice frames); in a header or terminator each block is 36 symbols of each of two long channels
+// (CSD1, CSD2).
 // Buffers hold a frame as on air, packed dibits (hal_air.h): the frame's bits are its dibits' bits, the first bit of
 // a dibit the higher one. No RTOS or board call: the host tests run all of it.
 #ifndef RFOUNDRY_YSF_H
@@ -104,6 +105,19 @@ void ysf_vw_put(uint8_t *frame, uint8_t n, const uint8_t imbe[YSF_VW_BYTES]);
 uint8_t ysf_vw_get(const uint8_t *hard, uint8_t n, uint8_t imbe[YSF_VW_BYTES]);
 void ysf_csd3_put(uint8_t *frame, const uint8_t csd3[YSF_CSD_BYTES]);
 int ysf_csd3_get(const uint8_t *hard, const int8_t *soft, ysf_fec_work_t *w, uint8_t out[YSF_CSD_BYTES]);
+// V/D mode 1 (DT 0, ysf.md 3.6), received only: each block is 36 symbols of the DCH (20 bytes a frame, coded and placed
+// as CSD1) and 36 of one voice frame, the 72-bit frame the DMR side's voice path takes, as it is
+#define YSF_VD1_DCH_BYTES	YSF_CSD_BYTES
+void ysf_vd1_dch_put(uint8_t *frame, const uint8_t in[YSF_VD1_DCH_BYTES]);
+int ysf_vd1_dch_get(const uint8_t *hard, const int8_t *soft, ysf_fec_work_t *w, uint8_t out[YSF_VD1_DCH_BYTES]);
+void ysf_vd1_put(uint8_t *frame, uint8_t n, const uint8_t v[YSF_VOICE_BYTES]);
+void ysf_vd1_get(const uint8_t *hard, uint8_t n, uint8_t v[YSF_VOICE_BYTES]);
+
+// The two V/D modes carry the same half-rate voice: either is DN to the user
+static inline bool ysf_dt_dn(uint8_t dt)
+{
+	return dt == YSF_DT_VD1 || dt == YSF_DT_VD2;
+}
 
 // The parts of the codec, for tests and tools
 uint8_t ysf_pn(uint16_t i);				// the whitening sequence's bit i
@@ -159,7 +173,8 @@ typedef struct {
 
 typedef struct {
 	uint32_t calls, frames, fich_fail, csd_fail, dch_fail;
-	uint32_t voice;		// DN voice frames handed on
+	uint32_t voice;		// DN voice frames handed on (V/D mode 1's among them)
+	uint32_t vd1, vd1_bits, vd1_bad;	// V/D mode 1 voice frames; bits their codes corrected; first word lost
 	uint32_t vw, vw_bits;	// VW voice frames handed on, and bits their codes corrected
 	uint32_t voice_held;	// voice places of another data type
 	uint32_t fec_bits;	// bits the FICH, CSD and DCH decoders corrected

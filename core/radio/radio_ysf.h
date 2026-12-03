@@ -80,6 +80,7 @@ typedef struct {
 	radio_air_counts_t air;		// rx_calls, tx_calls, tx_filler; the session's rx_chunks, tx_underruns, tx_syms
 	uint32_t frames, fich_fail, csd_fail, dch_fail, voice, voice_held, fec_bits, vch_fixed;	// the call layer's
 	uint32_t vw, vw_bits;
+	uint32_t vd1, vd1_bits, vd1_bad;
 	uint32_t begins, begin_fails;
 	uint32_t voice_switches;	// the PCM stream handed from one vocoder to the other
 	uint32_t voice_waits;		// voice frames dropped before the stream was with their vocoder

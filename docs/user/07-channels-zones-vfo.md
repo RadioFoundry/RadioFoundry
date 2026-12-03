@@ -429,8 +429,8 @@ On a radio that runs YSF, YSF is one of the VFO's modes, after NXDN ("VFO: YSF")
 digital voice (C4FM, 12.5 kHz), DN through the radio's DMR voice codec and VW (full rate) through RadioFoundry's own. Other YSF radios, repeaters
 and room nodes hear it as they hear a commercial portable.
 
-- It hears DN and VW (full rate) voice calls with every DG-ID, whichever of the two it sends. A call in V/D mode 1 shows
-  on Home but stays silent ("Not DN voice: not played").
+- It hears DN and VW (full rate) voice calls with every DG-ID, whichever of the two it sends. A call in V/D mode 1, the
+  other voice and data mode, which a radio may switch to within a call, plays and shows as DN.
 - **Voice**: quick settings tile **6** changes what PTT sends, DN or VW. Home's "TX DG 00" line ends in
   what goes out: "DN", "DN+GPS" (with your position) or "VW". A call heard shows what it is before its callsign: "DN: N1ABC", "VW: N1ABC", or "DATA: N0RPT" for room data. Tuning in to a VW call after its start, the voice plays but the
   callsign is known only at the call's end: VW names its sender at its start and its end.

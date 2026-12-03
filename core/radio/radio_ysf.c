@@ -536,6 +536,9 @@ static void count(const ysf_engine_view_t *ev)
 	stats.vch_fixed += c->vch_fixed - call_base.vch_fixed;
 	stats.vw += c->vw - call_base.vw;
 	stats.vw_bits += c->vw_bits - call_base.vw_bits;
+	stats.vd1 += c->vd1 - call_base.vd1;
+	stats.vd1_bits += c->vd1_bits - call_base.vd1_bits;
+	stats.vd1_bad += c->vd1_bad - call_base.vd1_bad;
 	call_base = *c;
 }
 
@@ -617,7 +620,7 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 				n.flags |= RADIO_YSF_PLAYED;
 			if (ev.rx.late)
 				n.flags |= RADIO_YSF_LATE;
-			if (ev.rx.dt != YSF_DT_VD2 && !(ev.rx.dt == YSF_DT_VW && vw_can()))
+			if (!ysf_dt_dn(ev.rx.dt) && !(ev.rx.dt == YSF_DT_VW && vw_can()))
 				n.flags |= RADIO_YSF_NOT_DN;
 			if (ev.rx.dt == YSF_DT_DATA)
 				n.flags |= RADIO_YSF_DATA;

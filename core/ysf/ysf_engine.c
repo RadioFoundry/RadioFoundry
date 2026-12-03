@@ -17,7 +17,7 @@ uint32_t ysf_engine_fit(const hal_air_t *air)
 // Voice we can play whose DG-ID is ours, or every call with ours at 0 (ysf.md 5.1)
 static bool wanted(const ysf_engine_t *e, const ysf_call_t *c)
 {
-	return (c->dt == YSF_DT_VD2 || (c->dt == YSF_DT_VW && e->hooks.rx_vw)) &&
+	return (ysf_dt_dn(c->dt) || (c->dt == YSF_DT_VW && e->hooks.rx_vw)) &&
 	       (e->cfg.rx_dgid == YSF_DGID_ALL || c->dgid == e->cfg.rx_dgid);
 }
 

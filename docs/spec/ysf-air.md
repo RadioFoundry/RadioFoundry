@@ -317,7 +317,11 @@ The header carries CSD1 and CSD2 too. The room commands and the replies: [ysf.md
 ### 9.4 V/D mode 1 (DT 0)
 
 S 4.2.1: one 160-bit DCH unit a frame (FN 0 CSD1, 1 CSD2, 2 CSD3, then up to five 20-byte data units; FT 2-7) and five
-72-bit voice frames, AMBE+2 half rate, 49 bits and 23 of FEC. Taken to be DMR's 72-bit frame (?). Not captured by us.
+72-bit voice frames, AMBE+2 half rate, 49 bits and 23 of FEC, "as the codec's Enhanced Half-Rate (3600 bit/s)
+standard" (S 4.2.1 (7), the Japanese edition the same). S gives the frame no layout of its own and whitens only V/D mode
+2's voice (S 4.5 (3)), so it is taken to be DMR's 72-bit frame, not whitened (?). Not captured by us. The DCH units are
+coded as the header's CSD1 (S figure 4-30). S 4.2.3: a sender may switch between V/D mode 1 and 2 within a call, by
+how much data it has to send.
 
 ## 10. Repeaters and tones
 

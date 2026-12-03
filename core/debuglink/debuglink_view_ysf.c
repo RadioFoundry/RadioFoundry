@@ -84,6 +84,10 @@ void debuglink_view_ysf_rx(dl_text_t *t)
 		(unsigned)iv.rx_overflows);
 	dl_text(t, "ysf.vw_peak=%u\nysf.vw_tx_encoded=%u\nysf.vw_tx_dropped=%u\nysf.vw_mic_peak=%u\n", (unsigned)iv.rx_peak,
 		(unsigned)iv.tx_encoded, (unsigned)iv.tx_dropped, (unsigned)iv.tx_mic_peak);
+	// V/D mode 1: its voice frames, the bits their codes corrected, and those whose first word failed. Many with a
+	// strong signal would say its frame is not the DMR side's (ysf.md 3.6)
+	dl_text(t, "ysf.vd1=%u\nysf.vd1_bits=%u\nysf.vd1_bad=%u\n", (unsigned)c.vd1, (unsigned)c.vd1_bits,
+		(unsigned)c.vd1_bad);
 #if CONFIG_AIR_RX_ADAPT
 	// The soft modem's equalizer and tone notch (ysf.md 5.4): running now (rx_eq, rx_tone_on), the tone notched in
 	// Hz (0.0 none), the center tap, and what the bench turned off (op 44's third byte)

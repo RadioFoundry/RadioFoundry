@@ -1427,6 +1427,116 @@ static void testRooms(void)
 	      "repeater search: rooms %u of %u", wx_got.rooms, wx_got.rooms_total);
 }
 
+// ── V/D mode 1 (DT 0), received: its DCH by FN (CSD1, CSD2, CSD3, data) and its voice frames as sent ──
+// One frame into c: FN fn of a cycle ending at ft with the DCH d and voice frames v[5], or a header or terminator with
+// CSD1 d. fich_errs -1: its FICH lost, placed by the call's order
+static void vd1_frame(ysf_call_rx_t *c, uint8_t fi, uint8_t fn, uint8_t ft, const uint8_t *d,
+		      uint8_t v[YSF_VCH_PER_FRAME][YSF_VOICE_BYTES], int8_t fich_errs)
+{
+	static uint8_t frame[YSF_FRAME_BYTES];
+	uint8_t sp[YSF_CSD_BYTES];
+	ysf_rx_frame_t rf = { .fich = { .fi = fi, .cs = 2, .fn = fn, .ft = ft, .dt = YSF_DT_VD1, .dgid = 7 },
+			      .fich_errs = fich_errs, .hard = frame };
+
+	memset(frame, 0, sizeof frame);
+	memset(sp, ' ', sizeof sp);
+	ysf_frame_begin(frame);
+	ysf_fich_put(frame, &rf.fich);
+	if (fi != YSF_FI_COMMS) {
+		ysf_csd_put(frame, d, sp);
+	} else {
+		for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++)
+			ysf_vd1_put(frame, n, v[n]);
+		ysf_vd1_dch_put(frame, d);
+	}
+	c->rx.frame(&rf, c->rx.ctx);
+}
+
+static void testVd1(void)
+{
+	static ysf_call_rx_t rx;
+	static sink_t s;
+	static uint8_t frame[YSF_FRAME_BYTES], v[YSF_VCH_PER_FRAME][YSF_VOICE_BYTES], got[YSF_VOICE_BYTES];
+	static ysf_fec_work_t w;
+	uint8_t cyc[3][YSF_VD1_DCH_BYTES], d[YSF_VD1_DCH_BYTES], back[YSF_VD1_DCH_BYTES];
+	uint16_t sent = 0, ok = 0;
+
+	// The channels: the voice frames and the DCH share each block, and neither touches the other
+	for (uint8_t i = 0; i < YSF_VD1_DCH_BYTES; i++)
+		d[i] = (uint8_t)rng();
+	memset(frame, 0, sizeof frame);
+	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++) {
+		voice_frame(v[n]);
+		ysf_vd1_put(frame, n, v[n]);
+	}
+	ysf_vd1_dch_put(frame, d);
+	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++) {
+		ysf_vd1_get(frame, n, got);
+		ok += !memcmp(got, v[n], YSF_VOICE_BYTES);
+	}
+	CHECK(ok == 5 && ysf_vd1_dch_get(frame, NULL, &w, back) == 0 && !memcmp(back, d, sizeof d),
+	      "V/D mode 1 channels: voice %u of 5, DCH back", ok);
+
+	memcpy(cyc[0], "*****K7Q2ZN1ABC     ", YSF_VD1_DCH_BYTES);
+	memset(cyc[1], ' ', YSF_VD1_DCH_BYTES);
+	memcpy(cyc[2], "               K7Q2Z", YSF_VD1_DCH_BYTES);
+
+	// A call from its header: the callsigns from CSD1 and the DCH, the radio ID from CSD3, every voice frame as sent
+	memset(&s, 0, sizeof s);
+	ysf_call_rx_init(&rx, &call_sink, &s);
+	vd1_frame(&rx, YSF_FI_HEADER, 0, 0, (const uint8_t *)"ALL       N1ABC     ", NULL, 0);
+	ok = 0;
+	for (uint8_t k = 0; k < 6; k++) {
+		for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++)
+			voice_frame(v[n]);
+		vd1_frame(&rx, YSF_FI_COMMS, k % 3, 2, cyc[k % 3], v, 0);
+		for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++, sent++)
+			ok += sent < s.nvoice && !memcmp(s.voice[sent], v[n], YSF_VOICE_BYTES);
+	}
+	CHECK(s.starts == 1 && !s.call.late && s.call.dt == YSF_DT_VD1 && s.call.dgid == 7 &&
+	      !strcmp(s.call.src, "N1ABC") && !strcmp(s.call.src_id, "K7Q2Z"), "V/D mode 1 call: '%s' '%s' DG-ID %u",
+	      s.call.src, s.call.src_id, s.call.dgid);
+	CHECK(ok == 30 && s.nvoice == 30 && rx.stats.vd1 == 30 && rx.stats.vd1_bits == 0 && rx.stats.vd1_bad == 0 &&
+	      rx.stats.voice_held == 0 && rx.stats.dch_fail == 0, "V/D mode 1 voice: %u as sent of %u, held %u", ok,
+	      s.nvoice, rx.stats.voice_held);
+
+	// A frame whose FICH is lost: the next FN's DCH, its voice played
+	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++)
+		voice_frame(v[n]);
+	vd1_frame(&rx, YSF_FI_COMMS, 0, 2, cyc[0], v, -1);
+	CHECK(s.nvoice == 35 && !memcmp(s.voice[34], v[4], YSF_VOICE_BYTES), "V/D mode 1, FICH lost: voice %u",
+	      s.nvoice);
+
+	// A voice frame's bits hit: counted, and handed on as heard (the vocoder corrects it)
+	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++)
+		voice_frame(v[n]);
+	v[0][0] ^= 0xC0;	// two bits of the first Golay word (ambeFec.h: air bits 0 and 1)
+	vd1_frame(&rx, YSF_FI_COMMS, 1, 2, cyc[1], v, 0);
+	CHECK(rx.stats.vd1_bits == 2 && rx.stats.vd1_bad == 0 && !memcmp(s.voice[35], v[0], YSF_VOICE_BYTES),
+	      "V/D mode 1, two bits hit: %u corrected", rx.stats.vd1_bits);
+
+	// The sender turns to V/D mode 2 and back in one call (ysf.md 4.3): one call, the voice goes on
+	pos_frames(&rx, "N1ABC", false, 0, 6, -1);
+	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++)
+		voice_frame(v[n]);
+	vd1_frame(&rx, YSF_FI_COMMS, 0, 2, cyc[0], v, 0);
+	CHECK(s.starts == 1 && s.ends == 0 && s.nvoice == 80 && s.call.dt == YSF_DT_VD1 && rx.stats.voice_held == 0,
+	      "V/D mode 1 and 2 in one call: starts %u voice %u held %u", s.starts, s.nvoice, rx.stats.voice_held);
+	vd1_frame(&rx, YSF_FI_TERM, 0, 0, (const uint8_t *)"ALL       N1ABC     ", NULL, 0);
+	CHECK(s.ends == 1, "V/D mode 1: the terminator ends the call");
+
+	// Joined late, without a header: the callsign at FN 0, the radio ID at FN 2
+	memset(&s, 0, sizeof s);
+	ysf_call_rx_init(&rx, &call_sink, &s);
+	for (uint8_t fn = 1; fn <= 2; fn++)
+		vd1_frame(&rx, YSF_FI_COMMS, fn, 2, cyc[fn], v, 0);
+	CHECK(s.starts == 1 && s.call.late && !s.call.src[0] && !strcmp(s.call.src_id, "K7Q2Z") && s.nvoice == 10,
+	      "V/D mode 1 late: the radio ID '%s' first, voice %u", s.call.src_id, s.nvoice);
+	vd1_frame(&rx, YSF_FI_COMMS, 0, 2, cyc[0], v, 0);
+	CHECK(!strcmp(s.call.src, "N1ABC") && !strcmp(s.call.dst, "*****K7Q2Z"), "V/D mode 1 late: then '%s'",
+	      s.call.src);
+}
+
 int main(void)
 {
 	testRid();
@@ -1434,6 +1544,7 @@ int main(void)
 	testFec();
 	testCallThroughFramer();
 	testPos();
+	testVd1();
 	testLongCycle();
 	testEngines();
 	testVwChannels();

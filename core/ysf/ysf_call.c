@@ -228,6 +228,44 @@ static void on_dch(ysf_call_rx_t *c, uint8_t fn, const uint8_t d[YSF_DCH_BYTES])
 		changed(c);
 }
 
+// V/D mode 1's DCH (ysf.md 4.3): 20 bytes, FN 0 CSD1 (destination and source), 1 CSD2, 2 CSD3 (the radio ID last),
+// then data. No positions: they come only in DN's cycle
+static void on_dch1(ysf_call_rx_t *c, uint8_t fn, const uint8_t d[YSF_VD1_DCH_BYTES])
+{
+	bool ch = false;
+
+	c->dch_fn = fn;
+	c->pos_src = c->pos_half = false;
+	if (fn == 0) {
+		ch = take_dst(c, d);
+		ch |= take_src(c, d + YSF_CS_LEN);
+	} else if (fn == 2) {
+		ch = id_get(c->call.src_id, d + YSF_CS_LEN);
+	}
+	if (ch)
+		changed(c);
+}
+
+// The DCH of a communications frame, DN or V/D mode 1, read as FN fn. false: its code or CRC failed
+static bool dch_frame(ysf_call_rx_t *c, const ysf_rx_frame_t *f, uint8_t fn)
+{
+	uint8_t buf[YSF_VD1_DCH_BYTES];
+	int errs;
+
+	if (c->call.dt == YSF_DT_VD1) {
+		errs = ysf_vd1_dch_get(f->hard, f->soft, &c->rx.work, buf);
+		if (errs >= 0)
+			on_dch1(c, fn, buf);
+	} else {
+		errs = ysf_dch_get(f->hard, f->soft, &c->rx.work, buf);
+		if (errs >= 0)
+			on_dch(c, fn, buf);
+	}
+	if (errs >= 0)
+		c->stats.fec_bits += (uint32_t)errs;
+	return errs >= 0;
+}
+
 // A VW frame: five voice frames, or CSD3 and two in the first one after the header (first). Its FN and FT don't count
 // on: a VW call has no cycle
 static void vw_frame(ysf_call_rx_t *c, const ysf_rx_frame_t *f, bool first)
@@ -268,6 +306,22 @@ static void voice(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++) {
 		uint8_t bits[AMBE_PARAM_BITS], v[YSF_VOICE_BYTES];
 
+		if (c->call.dt == YSF_DT_VD1) {
+			// The frame goes on as sent; its code is decoded only to count (the vocoder corrects it itself)
+			ambe_fec_result_t r;
+
+			ysf_vd1_get(f->hard, n, v);
+			ambeFecDecode(v, bits, &r);
+			if (r.c0_failed)
+				c->stats.vd1_bad++;
+			else
+				c->stats.vd1_bits += r.errors;
+			c->stats.vd1++;
+			c->stats.voice++;
+			if (c->sink->voice)
+				c->sink->voice(v, c->ctx);
+			continue;
+		}
 		if (c->call.dt != YSF_DT_VD2) {
 			c->stats.voice_held++;
 			continue;
@@ -325,9 +379,6 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 {
 	ysf_call_rx_t *c = ctx;
-	ysf_fec_work_t *w = &c->rx.work;
-	uint8_t buf[YSF_CSD_BYTES];
-	int errs;
 
 	c->stats.frames++;
 	if (f->rssi_dbm)
@@ -339,8 +390,8 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 		c->wx.broken = true;
 		if (!c->active || c->call.dt == YSF_DT_DATA)
 			return;		// a data transmission has no voice to hold (the reply is dropped as broken)
-		if (c->call.dt == YSF_DT_VD2 && ysf_dch_get(f->hard, f->soft, w, buf) >= 0)
-			on_dch(c, c->next_fn, buf);
+		if (ysf_dt_dn(c->call.dt))
+			dch_frame(c, f, c->next_fn);
 		c->next_fn = (uint8_t)(c->next_fn >= c->ft ? 0 : c->next_fn + 1);
 		voice(c, f);
 		return;
@@ -371,15 +422,8 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 		}
 		c->ft = f->fich.ft;
 		c->next_fn = (uint8_t)(f->fich.fn >= c->ft ? 0 : f->fich.fn + 1);
-		if (f->fich.dt == YSF_DT_VD2) {
-			errs = ysf_dch_get(f->hard, f->soft, w, buf);
-			if (errs < 0) {
-				c->stats.dch_fail++;
-			} else {
-				c->stats.fec_bits += (uint32_t)errs;
-				on_dch(c, f->fich.fn, buf);
-			}
-		}
+		if (ysf_dt_dn(f->fich.dt) && !dch_frame(c, f, f->fich.fn))
+			c->stats.dch_fail++;
 		voice(c, f);
 		break;
 	case YSF_FI_TERM:

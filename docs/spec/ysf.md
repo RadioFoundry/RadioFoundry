@@ -25,7 +25,8 @@ State:
 | On air | not checked with this code; see the radio's bring-up record |
 | Rooms: status, connect, disconnect, room list, search (9) | written, host tested |
 | Positions in DN calls (4.2, 5.6) | written, host tested, not checked on a radio |
-| Group Monitor, news, V/D mode 1 | not supported in this first version (8) |
+| V/D mode 1 (3.6) | received, host tested, not heard on air; never sent |
+| Group Monitor, news | not supported in this first version (8) |
 
 ## 1. On air
 
@@ -57,6 +58,7 @@ What a payload block holds depends on the FICH:
 |---|---|
 | Header, terminator | 36 symbols of CSD1, then 36 of CSD2 (3.2) |
 | Communications, DN (DT 2) | 20 symbols of the DCH (3.2), then 52 of one VCH (3.4) |
+| Communications, V/D mode 1 (DT 0) | 36 symbols of the DCH (3.6), then 36 of one voice frame |
 | Communications, VW (DT 3) | one full-rate voice frame (3.5); in the first one, CSD3 over blocks 0-2 and voice in 3 and 4 |
 
 ## 3. Channels
@@ -146,6 +148,19 @@ and the decoder repeats the last good frame where that is too many ([p25.md](p25
 CSD3 (the four remarks, 20 bytes: spaces, the radio ID last) is coded as a CSD (3.2), in one piece over symbols 0-179
 of the payload; the next 36 symbols are zero bits.
 
+### 3.6 V/D mode 1
+
+Received only: RadioFoundry sends DN (V/D mode 2). The standard ([ysf-air.md](ysf-air.md) 9.4) gives each block 72 bits
+of the DCH and one 72-bit voice frame.
+
+| Channel | Rule |
+|---|---|
+| DCH | 20 bytes a frame, coded and placed as a header's CSD1 (3.2): symbols 0-35 of each block. By FN: 0 CSD1 (destination, source), 1 CSD2 (downlink, uplink), 2 CSD3 (the remarks, the radio ID last), 3 to 7 data in 20-byte units; FT 2 without data |
+| Voice | Symbols 36-71 of each block: the AMBE+2 half-rate frame with the codec's own code (49 bits and 23), taken to be the DMR side's 72-bit frame as it is (`core/dmr/ambe/ambeFec.h`), not whitened: the standard whitens only DN's voice (3.4). It goes to the DMR side's voice path unchanged; its code is decoded only to count |
+
+The standard says no more on the voice frame's layout, and no capture has it yet. `ysf.vd1_bits` and `ysf.vd1_bad`
+tell on air: a strong V/D mode 1 signal with many would say the layout differs.
+
 ## 4. A DN or VW call
 
 ### 4.1 The transmission
@@ -212,7 +227,7 @@ Commercial radios have lower case letters in theirs; ours never does (6.3).
 |---|---|
 | Header | A new call (one already running ends: its terminator was lost); the callsigns from CSD1 |
 | Communications frame, no call | A late entry: the call starts, its fields come from the DCH as the FNs pass |
-| Communications frame | The DG-ID, DT and MR from the FICH; the DCH by FN; five voice frames if DT is 2 or 3, else none (shown as not DN voice). A VW frame with FN 0 and FT 1 is the first: CSD3 and two voice frames |
+| Communications frame | The DG-ID, DT and MR from the FICH; the DCH by FN (DN's or V/D mode 1's: 3.6); five voice frames if DT is 0, 2 or 3, else none (shown as not DN voice). A sender may switch between V/D mode 1 and 2 in a call: the call goes on, each frame read by its own DT. A VW frame with FN 0 and FT 1 is the first: CSD3 and two voice frames |
 | A frame whose FICH fails | Taken as the communications frame due, for up to three in a row: its DCH as the next FN, its voice played. In VW it holds CSD3 only straight after the header: its place must not be taken by DN's count |
 | Terminator | The callsigns from its CSD1 if none are known (a VW call joined late: nothing between the first frame and the terminator names the caller), then the call ends |
 | 400 ms without a sync | The call ends |
@@ -416,7 +431,7 @@ repeaters with callsign, radio ID and DG-ID, and the room basics (9). Not suppor
 |---|---|
 | Group Monitor (GM) | Not written |
 | News, voice messages and pictures from a repeater or node | Not written |
-| V/D mode 1, data at full rate other than the room commands | Not written |
+| Sending V/D mode 1; data at full rate other than the room commands | Not written. V/D mode 1 is received (3.6) |
 
 Planned next, once this is in the main line:
 

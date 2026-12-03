@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The YSF frame's channels (ysf.h, docs/spec/ysf.md 2-3): the FICH, the long channels (CSD), the DCH and
-// the VCH, with their CRC, Golay and convolutional codes, whitening and interleaving.
+// the VCH (and V/D mode 1's), with their CRC, Golay and convolutional codes, whitening and interleaving.
 #include "ysf.h"
 
 #include <string.h>
@@ -345,4 +345,30 @@ void ysf_csd3_put(uint8_t *frame, const uint8_t csd3[YSF_CSD_BYTES])
 int ysf_csd3_get(const uint8_t *hard, const int8_t *soft, ysf_fec_work_t *w, uint8_t out[YSF_CSD_BYTES])
 {
 	return data_get(&csd3_ch, hard, soft, w, out, YSF_CSD_BYTES);
+}
+
+// ── V/D mode 1 (ysf.md 3.6): the DCH where a header's CSD1 is, and a voice frame in the last 36 symbols of each block,
+// not whitened (the standard whitens only DN's voice). Those start on a byte ──
+#define VD1_AT(n)	((YSF_BLOCK_SYM(n) + 36) / 4)
+_Static_assert((YSF_BLOCK_SYM(0) + 36) % 4 == 0 && 36 == 4 * AMBE_FRAME_BYTES,
+	       "a block's second half is one voice frame");
+
+void ysf_vd1_dch_put(uint8_t *frame, const uint8_t in[YSF_VD1_DCH_BYTES])
+{
+	data_put(&csd_ch[0], frame, in, YSF_VD1_DCH_BYTES);
+}
+
+int ysf_vd1_dch_get(const uint8_t *hard, const int8_t *soft, ysf_fec_work_t *w, uint8_t out[YSF_VD1_DCH_BYTES])
+{
+	return data_get(&csd_ch[0], hard, soft, w, out, YSF_VD1_DCH_BYTES);
+}
+
+void ysf_vd1_put(uint8_t *frame, uint8_t n, const uint8_t v[YSF_VOICE_BYTES])
+{
+	memcpy(frame + VD1_AT(n), v, YSF_VOICE_BYTES);
+}
+
+void ysf_vd1_get(const uint8_t *hard, uint8_t n, uint8_t v[YSF_VOICE_BYTES])
+{
+	memcpy(v, hard + VD1_AT(n), YSF_VOICE_BYTES);
 }

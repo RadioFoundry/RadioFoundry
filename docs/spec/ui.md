@@ -98,7 +98,7 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
 - YSF Home names the call and its caller: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (room data), at the right the distance and
   direction when its position and ours are known ("12.3 km NE", "12km" where short); no DG-ID. Idle, the last
   caller the same way, its age below (a one-line display has no distance). A call of
-  another DG-ID shows "Other DG-ID: not played", one whose voice the radio doesn't play (V/D mode 1) "Not DN voice: not played". The talk line
+  another DG-ID shows "Other DG-ID: not played", one whose voice the radio doesn't play (VW without the full-rate vocoder) "Not DN voice: not played". The talk line
   shows the DG-ID PTT sends and what goes out ("TX DG 00 DN", "DN+GPS" with our position, "VW"), or "No callsign" in the warning color while PTT is refused for want of one;
   the chips show the power and the DG-ID heard ("RX DG 00"). The radio ID is not on Home ([ysf.md](ysf.md) 6.5).
 

@@ -12,7 +12,7 @@ describes none of sections 2 to 5: they come from captures.
 | Data type | Codec | Bits each 20 ms | Protection | Frames |
 |---|---|---|---|---|
 | DN (DT 2) | AMBE+2 half rate, 2450 bit/s | 49 | three copies of bits 0-26, none for 27-48 ([ysf-air.md](ysf-air.md) 7.1) | 5 a frame |
-| V/D mode 1 (DT 0) | the same | 49 | 23 bits of the codec's own FEC, 72 in all | 5 a frame (?) |
+| V/D mode 1 (DT 0) | the same | 49 | 23 bits of the codec's own FEC, 72 in all ([ysf.md](ysf.md) 3.6) | 5 a frame |
 | VW (DT 3) | full rate, 4400 bit/s (S: AMBE+2 Enhanced Full-Rate) | 88 | 56 bits of P25's FEC, 144 in all ([ysf-air.md](ysf-air.md) 8.1) | 5 a frame, 2 in the CSD3 frame |
 | Data (DT 1) | none | | | |
 
@@ -25,7 +25,7 @@ Support:
 |---|---|---|
 | DN voice | receive and transmit, the board's vocoder | receive and transmit, the board's vocoder |
 | VW voice | receive and transmit with `core/mbe`, checked direct between two radios with this firmware (on a computer it decoded recorded VW, and encoded a VW call that other radios received) | receive and transmit with `core/mbe`, its own on-air pass pending |
-| V/D mode 1 voice | no | receive, untested on air |
+| V/D mode 1 voice | receive ([ysf.md](ysf.md) 3.6), not heard on air yet | receive, untested on air |
 | Positions in DN calls | receive and transmit ([ysf.md](ysf.md) 5.6); received from a commercial radio, sending not yet checked on a radio. Without one a fixed message is sent | no |
 | Group Monitor, text messages | no | no |
 | Rooms | status, connect, disconnect, list, search | no |
