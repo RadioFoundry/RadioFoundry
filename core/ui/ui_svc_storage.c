@@ -411,6 +411,19 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		       id == UI_SET_POS_FIXED_LON ? pc.fix_lon : pc.dmr_gps;
 	}
 #endif
+	case UI_SET_CLOCK:
+		settings_read(&st);
+		return st.clock_on != 0;
+	case UI_SET_CLOCK_24H:
+		settings_read(&st);
+		return st.clock_12h == 0;	// the row says "24-hour clock": on unless the record chose the 12-hour form
+	case UI_SET_CLOCK_HOUR:
+	case UI_SET_CLOCK_MIN: {
+		uint8_t h = 0, m = 0, sec = 0;
+		if (board.rtc == NULL || board.rtc->get == NULL || !board.rtc->get(&h, &m, &sec, NULL))
+			return 0;
+		return id == UI_SET_CLOCK_HOUR ? h : m;
+	}
 	default:
 		return ui_svc_ram_get(id);
 	}
@@ -755,6 +768,35 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		return true;
 	}
 #endif
+	case UI_SET_CLOCK:
+		st = settings_begin();
+		st->clock_on = value != 0;
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_CLOCK_24H:
+		st = settings_begin();
+		st->clock_12h = value == 0;
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_CLOCK_HOUR:
+	case UI_SET_CLOCK_MIN: {
+		if (board.rtc == NULL || board.rtc->set == NULL)
+			return false;
+		uint8_t h = 0, m = 0, sec = 0;
+		uint16_t day = 0;
+		// The chip keeps the day counter: only a time it did not keep validly starts from day 0
+		if (board.rtc->get == NULL || !board.rtc->get(&h, &m, &sec, &day) ||
+		    (board.rtc->valid != NULL && !board.rtc->valid()))
+			h = m = 0, day = 0;
+		if (id == UI_SET_CLOCK_HOUR)
+			h = (uint8_t)clamp16(value, 0, 23);
+		else
+			m = (uint8_t)clamp16(value, 0, 59);
+		if (!board.rtc->set(h, m, 0, day))
+			return false;
+		ui_clock_reset();
+		return true;
+	}
 	default:
 		return ui_svc_ram_set(id, value);
 	}

@@ -491,6 +491,29 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		int sw = bh + 4;
 		rx -= sw + f->w / 2;
 		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), sfg, filled ? ui_col.idle : ui_col.line);
+		#if CONFIG_RTC
+		// The time from the RTC (docs/spec/hardware-dm32.md 3.3), to the left of the bars so no cell moves
+		// Narrow strips keep their cells: the clock needs the room the mode and the indicators may want
+		if (s->clock_on && s->clock_valid && w >= 200) {
+			char hh[8];
+			unsigned h = s->clock_h;
+			bool pm = false;
+			if (!s->clock_24h) {
+				pm = h >= 12;
+				h %= 12;
+				if (h == 0)
+					h = 12;
+			}
+			sb_init(&b, hh, sizeof hh);
+			sb_u32(&b, h, s->clock_24h ? 2 : 1);
+			sb_chr(&b, ':');
+			sb_u32(&b, s->clock_m, 2);
+			if (!s->clock_24h)
+				sb_chr(&b, pm ? 'P' : 'A');
+			rx -= gfx_text_width(f, hh) + f->w / 2;
+			gfx_text(f, rx, ty, hh, sfg);
+		}
+		#endif
 #if CONFIG_GPS
 		if (s->gps != UI_GPS_NONE) {
 			const gps_glyph_t *g = gps_glyph(bh + 1);

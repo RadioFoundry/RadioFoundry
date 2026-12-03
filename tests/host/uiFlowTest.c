@@ -58,6 +58,34 @@ typedef struct {
 	  "txid=9991234 txpriv=1", 1, false },
 #define TALK_BACK	"ok 7 3 down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
+// Settings > Display ends with the clock's rows (ui_menus.c) and "up" from the first row wraps to the last, so
+// Language is five presses away from the top instead of one
+#if CONFIG_RTC
+#define LANG_UPS	"up up up up up"
+#else
+#define LANG_UPS	"up"
+#endif
+
+// The RTC's clock needs the room a wide strip has: the narrow ones keep their cells
+#if CONFIG_UI_COLOR && CONFIG_P25 && CONFIG_RTC
+static const flow_t flows_rtc[] = {
+	{ "Home shows the time from the RTC", "clock:12:34", "ok 7 2 up up up up ok long:back wait:1100",
+	  "screen=home shows=12:34", 9, false },
+	{ "A chip that does not answer shows no time", "clockbad", "ok 7 2 up up up up ok long:back wait:1100",
+	  "screen=home hides=12:34", 9, false },
+};
+
+// The clock's rows sit at the end of Settings > Display: the strip's switch, its form, and the two that write the RTC
+static const flow_t flows_clock[] = {
+	{ "S the Clock row shows the RTC's time", "clock:12:34", "ok 7 2 up up up up ok long:back wait:1100",
+	  "screen=home shows=12:34", 9, false },
+	{ "S the 24-hour row turns the time 12-hour", "clock:09:05", "ok 7 2 up up up up ok down ok long:back wait:1100",
+	  "screen=home shows=9:05A", 11, false },
+	{ "S the Clock row off keeps the strip clear", "clock:12:34", "ok 7 2 up up up up ok ok long:back wait:1100",
+	  "screen=home hides=12:34", 10, false },
+};
+#endif
+
 static const flow_t flows[] = {
 #if CONFIG_SATELLITE_TLE
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",
@@ -314,9 +342,9 @@ static const flow_t flows[] = {
 	{ "6 custom message sends typed text", "", "5 6 3 ctx 3 down down down down ok 4 4 wait:1100 4 4 4 ok",
 	  "sent=1 text=HI screen=home", 16, false },
 #if CONFIG_LANG_ES
-	{ "6 preset sends in selected language", "ok 7 2 up ok down ok long:back", "5 6 3 ctx 3 down ok",
+	{ "6 preset sends in selected language", "ok 7 2 " LANG_UPS " ok down ok long:back", "5 6 3 ctx 3 down ok",
 	  "sent=1 text=En_camino", 7, false },
-	{ "21 text entry in the selected language", "ok 7 2 up ok down ok long:back", "ok 5 ok ok",
+	{ "21 text entry in the selected language", "ok 7 2 " LANG_UPS " ok down ok long:back", "ok 5 ok ok",
 	  "screen=text shows=Nombre", 4, false },
 #endif
 	{ "7 read message, banner up", "msg:9991234,Meet_at_the_north_lot", "ctx", "screen=message", 1, false },
@@ -457,18 +485,18 @@ static const flow_t flows[] = {
 	{ "S backlight tests: OK to the rate", "ok 7 up ok down down down ok", "ok ok", "shows=PWM_rate", 2, false },
 	{ "S backlight tests: BACK leaves", "ok 7 up ok down down down ok", "back", "screen=group", 1, false },
 #endif
-	// Settings > Display > Language, the last row (i18n.h; set78 = UI_SET_LANGUAGE, 'e' << 8 | 's' = 25971 Spanish,
-	// 'e' << 8 | 'n' = 25966 English picked; 0 never picked)
-	{ "S language list", "", "ok 7 2 up ok", "screen=language shows=English", 5, false },
+	// Settings > Display > Language, just before the clock's rows (i18n.h; set78 = UI_SET_LANGUAGE,
+	// 'e' << 8 | 's' = 25971 Spanish, 'e' << 8 | 'n' = 25966 English picked; 0 never picked)
+	{ "S language list", "", "ok 7 2 " LANG_UPS " ok", "screen=language shows=English", 9, false },
 #if CONFIG_LANG_ES
-	{ "S language: Spanish", "", "ok 7 2 up ok down ok", "set78=25971 screen=group shows=Idioma", 7, false },
+	{ "S language: Spanish", "", "ok 7 2 " LANG_UPS " ok down ok", "set78=25971 screen=group shows=Idioma", 11, false },
 	// A long banner title breaks before the station's name, also at a name that holds the word (" de ")
-	{ "S language: a banner keeps the name whole", "ok 7 2 up ok down ok back back back", "privcall:9991500,Maria_de_la_Cruz",
+	{ "S language: a banner keeps the name whole", "ok 7 2 " LANG_UPS " ok down ok back back back", "privcall:9991500,Maria_de_la_Cruz",
 	  "shows=Llamada_privada shows=Maria_de_la_Cruz", 0, false },
-	{ "S language: back to English", "ok 7 2 up ok down ok", "ok up ok", "set78=25966 shows=Language", 3, false },
+	{ "S language: back to English", "ok 7 2 " LANG_UPS " ok down ok", "ok up ok", "set78=25966 shows=Language", 3, false },
 #else
-	{ "S language not in this build: dimmed", "", "ok 7 2 up ok down ok",
-	  "set78=0 toast=Not_in_this_build screen=language", 7, false },
+	{ "S language not in this build: dimmed", "", "ok 7 2 " LANG_UPS " ok down ok",
+	  "set78=0 toast=Not_in_this_build screen=language", 11, false },
 #endif
 	{ "S FM broadcast step on a radio with the receiver", "bcast", "ok 7 3 down down down down down", "shows=FM_broadcast_step",
 	  8, false },
@@ -2458,6 +2486,14 @@ int main(void)
 		run_flow(&flows_f[i], gf, SIM_MAP_F, "F few keys");
 	for (size_t i = 0; i < sizeof flows_s / sizeof flows_s[0]; i++)
 		run_flow(&flows_s[i], sim_geom_find("128x64"), SIM_MAP_S, "S side keys");
+#if CONFIG_UI_COLOR && CONFIG_P25 && CONFIG_RTC
+	for (size_t i = 0; i < sizeof flows_rtc / sizeof flows_rtc[0]; i++) {
+		run_flow(&flows_rtc[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
+	}
+	for (size_t i = 0; i < sizeof flows_clock / sizeof flows_clock[0]; i++) {
+		run_flow(&flows_clock[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
+	}
+#endif
 	printf("# %d flows run\n", flows_run);
 	about_checks();
 	call_screen_checks();

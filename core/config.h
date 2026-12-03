@@ -285,6 +285,9 @@
 #ifndef CONFIG_GPS
 #define CONFIG_GPS			1
 #endif
+#ifndef CONFIG_RTC
+#define CONFIG_RTC			1
+#endif
 #ifndef CONFIG_AUDIO_PROBE
 #define CONFIG_AUDIO_PROBE		(CONFIG_DEBUGLINK && CONFIG_DMR)
 #endif
