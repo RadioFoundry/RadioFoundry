@@ -135,7 +135,7 @@ bits are.
 |---|---|
 | 0x0E | bit 14 carrier; bit 0 CTCSS heard; bit 6 DCS heard, normal; bit 7 DCS heard, inverted |
 | 0x01 | bits 15:8 noise; the squelch closes above 0x50. With no signal in FM it wanders around a level 1 squelch (measured), so a board takes it as full in FM unless 0x0E has the carrier |
-| 0x02 | bits 9:0 RSSI, on the scale of the 0x49 gain code (inferred) |
+| 0x02 | bits 9:0 RSSI, on the scale of the 0x49 gain code (inferred); the factory's calibration block holds the reference (the squelch and meter base) — section 10 |
 | 0x14 | tone generator: Hz × 0x28F5 / 1000. A beep: 0x14, 0x3C = 0x00FC, 0x3F = 0x3232, 0x2A = 0x1085, 0x16 = 0xB000, 0x18 = 0x2868; stop: the channel's mode words (0x2A, 0x19), 0x16 = 0, 0x3F = 0x3232, then the receive 0x18 (0x006E analog, 0x026E digital) |
 | 0x52 | one output a write: index << 12 \| 0x40 \| level. The index is the bit number of the same output in the QA4818N class's 0x25 |
 
@@ -174,5 +174,5 @@ slot instead of sending a carrier without its audio.
 | Upper bits of 0x56 | other values with high bits set were seen in use; their meaning is unknown |
 | 0x0E bits 1-5, 0x01 bits 7:0 | unknown |
 | Transmit bandwidth | no register found; 0x48 differs by bandwidth in receive |
-| Noise and RSSI scale | inferred from the squelch comparisons, not measured |
+| Noise and RSSI scale | **Resolved** from the stock: the RSSI (0x02) is on the chip's own scale, not the QA4818N class's shared gain-code scale (an empty channel reads far over the QA4818N class's gain codes). The factory's calibration block holds the receive-level reference (the "base") — one word for wide band, one for narrow — which is the squelch and meter reference. The geometry, from the stock: the squelch opens 16 raw steps below the base; the signal-present point is 8 raw steps below the base, with the carrier flag (0x0E bit 14); the S-meter's four bars are at the base and 20 raw steps above it, each (base, base + 20, base + 40, base + 60); the band selects which base word. The driver maps it to dBm (`wx4818n_rssi_dbm`) by taking the base as the first meter bar (−118 dBm on the core's S-meter scale) and 20 raw steps as 10 dB (0.5 dB per step), clamped to −160 to −40 dBm. The raw geometry is from the stock; the absolute dBm anchor is inferred from aligning the stock's meter with the core's S-meter scale, not measured (bench-confirmable) |
 | Microphone level table | five levels seen; a sixth may exist |

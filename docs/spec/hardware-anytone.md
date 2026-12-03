@@ -278,6 +278,9 @@ discussion on #291, and the values below were read back on one AT-D578UVIII PLUS
 `046C 046C 046C 02AD 0253`, valid. The firmware writes them at key-up (`0x31 = drive | 0x1000`, `0x2E = level | 0xC000`,
 [rf-wx4818n.md](rf-wx4818n.md) section 5); the diagnostics `nand` line shows the first five.
 
+Words 15 and 17 are the receive-level base, wide and narrow band; the firmware anchors the RSSI, the squelch and the
+S-meter to it ([rf-wx4818n.md](rf-wx4818n.md) section 10).
+
 With the QA4818N's bytes instead (drive `0x69`, level `0x48`) the transmitted CTCSS tone never decoded on a second radio, at
 any level or microphone word tried; with these words a second radio's tone squelch opened on 15 of 15 polls, three
 keys in a row, and not at all without the tone (simplex, 1 W, CTCSS 103.5 Hz); the repeater a channel names answered, and

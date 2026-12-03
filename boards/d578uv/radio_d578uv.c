@@ -839,9 +839,16 @@ static uint8_t cal_byte(uint32_t off, bool *ok)
 // 16-bit little-endian words (the chip's transmit drive by band, the tone levels), the byte at 0x2E 'U' when valid.
 // Kept as wx_tx_cal (wx4818n_board_t.tx_cal) and shown on the diagnostics line
 #define CAL_WX			0x680u
+#define CAL_WX_LEN		0x30u	// the block: 24 little-endian words
 #define CAL_WX_VALID		0x2Eu
+// The factory's receive-level base (the squelch and meter reference, wx4818n_rssi_dbm's anchor): word 15 wide,
+// word 17 narrow, in the same block as the transmit words
+#define CAL_WX_RSSI_WIDE	0x1eu
+#define CAL_WX_RSSI_NARROW	0x22u
 #if D578UV_RF_WX
 static uint16_t wx_tx_cal[WX4818N_CAL_WORDS];
+static uint16_t wx_rssi_base_wide;	// the factory's wide-band receive-level base
+static uint16_t wx_rssi_base_narrow;	// ... narrow-band
 #endif
 
 static void cal_load(void)
@@ -861,12 +868,15 @@ static void cal_load(void)
 	}
 #if D578UV_RF_WX
 	{
-		uint8_t w[2u * (WX4818N_CAL_WORDS - 1u)], mark = 0;
-		bool got = cal_read(CAL_WX, w, sizeof(w)) && cal_read(CAL_WX + CAL_WX_VALID, &mark, 1);
+		uint8_t w[CAL_WX_LEN];
+		bool got = cal_read(CAL_WX, w, sizeof(w));
 		for (uint32_t i = 0; i < WX4818N_CAL_WORDS - 1u; i++) {
 			wx_tx_cal[i] = (uint16_t)(w[2u * i] | (w[2u * i + 1u] << 8));
 		}
-		wx_tx_cal[WX4818N_CAL_VALID] = got && mark == 'U' ? 1u : 0u;
+		// the 'U' mark is the block's last word, low byte; the receive-level base is words 15 and 17
+		wx_tx_cal[WX4818N_CAL_VALID] = got && w[CAL_WX_VALID] == 'U' ? 1u : 0u;
+		wx_rssi_base_wide = (uint16_t)(w[CAL_WX_RSSI_WIDE] | (w[CAL_WX_RSSI_WIDE + 1u] << 8));
+		wx_rssi_base_narrow = (uint16_t)(w[CAL_WX_RSSI_NARROW] | (w[CAL_WX_RSSI_NARROW + 1u] << 8));
 	}
 #endif
 	// 1.25 m transmits only where the factory calibrated the PA for it: a radio built without the band receives
@@ -1621,6 +1631,22 @@ static bool dmr_carrier(uint8_t i, const qa4818_status_t *s, uint8_t threshold)
 	return s->rssi >= threshold;
 }
 
+// The slot's receive level in dBm. A WX4818N's RSSI is on its own scale, anchored on the factory's base (the squelch
+// and meter reference in the calibration block); the QA4818N class takes the raw value on the shared scale. wide picks
+// the base's band; with no valid block a WX4818N falls back to the shared scale (the level is wrong but present)
+static int16_t slot_rssi_dbm(uint8_t i, uint16_t raw, bool wide)
+{
+#if D578UV_RF_WX
+	if (IS_WX(i) && wx_tx_cal[WX4818N_CAL_VALID] != 0) {
+		return wx4818n_rssi_dbm(wide ? wx_rssi_base_wide : wx_rssi_base_narrow, raw);
+	}
+#else
+	(void)i;
+	(void)wide;
+#endif
+	return qa4818_rssi_dbm(raw);
+}
+
 // A slot's chip off
 static void chip_off(uint8_t i, qa4818_t *qa)
 {
@@ -1876,7 +1902,7 @@ static void b_status(rx2_status_t *st)
 			if (b_open != was) {
 				audio_route();
 			}
-			n.rssi_dbm = qa4818_rssi_dbm(s.rssi);
+			n.rssi_dbm = slot_rssi_dbm(1, s.rssi, b_bw == RADIO_BW_25K);
 			n.noise = noise;
 			n.active = b_dmr ? dmr_carrier(1, &s, b_dmr_threshold) : b_open;
 			n.sense = b_dmr;
@@ -2859,7 +2885,7 @@ static void status(radio_status_t *st)
 	chip_status(src_b ? 1 : 0, src_b ? &chip_b : &chip_if, &s);
 	diag_rx = (uint32_t)s.rssi | (uint32_t)(s.noise & 0x7FFFu) << 16 | (s.signal ? 1u << 31 : 0u);
 	a_carrier(s.signal, s.rssi);
-	st->rssi_dbm = qa4818_rssi_dbm(s.rssi);
+	st->rssi_dbm = slot_rssi_dbm(src_b ? 1 : 0, s.rssi, rx_bw == RADIO_BW_25K);
 	st->noise = qa4818_noise(s.noise);
 	st->carrier = mode == RADIO_MODE_DMR ? dmr_carrier(src_b ? 1 : 0, &s, dmr_threshold) :
 		s.signal && s.rssi >= rx_threshold;
