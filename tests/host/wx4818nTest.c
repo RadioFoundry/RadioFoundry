@@ -276,6 +276,18 @@ static void test_pure(void)
 	CHECK(wx4818n_gpio_word(6, true) == 0x6041);
 	CHECK(wx4818n_gpio_word(7, false) == 0x7040);
 
+	// The receive level in dBm, anchored on the factory's base (the first meter bar, 0.5 dB per raw step): the
+	// S-meter's four bars land at -118, -108, -98, -88 dBm, and the squelch and signal-present points sit below it
+	CHECK(wx4818n_rssi_dbm(237, 237) == -118);		// the base: the first bar
+	CHECK(wx4818n_rssi_dbm(237, 257) == -108);		// +20 raw = +10 dB
+	CHECK(wx4818n_rssi_dbm(237, 277) == -98);
+	CHECK(wx4818n_rssi_dbm(237, 297) == -88);		// the fourth bar
+	CHECK(wx4818n_rssi_dbm(248, 248) == -118);		// the wide base anchors the same
+	CHECK(wx4818n_rssi_dbm(237, 221) == -126);		// the squelch point (base - 16)
+	CHECK(wx4818n_rssi_dbm(237, 229) == -122);		// the signal-present point (base - 8)
+	CHECK(wx4818n_rssi_dbm(237, 0) == -160);		// clamped at the floor
+	CHECK(wx4818n_rssi_dbm(237, 1023) == -40);		// clamped at the ceiling
+
 	// Superhet plans at the three IFs, spur bands moving the LO up
 	static const superhet_spur_t spur_4995 = { 449460000u, 449625000u };
 	superhet_rx_plan_t p;

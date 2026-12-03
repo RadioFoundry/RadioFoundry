@@ -72,6 +72,10 @@ uint16_t wx4818n_ctcss_mode(uint16_t w);
 uint16_t wx4818n_tone_word(uint16_t hz);
 // The 0x52 word that sets output idx to on
 uint16_t wx4818n_gpio_word(uint8_t idx, bool on);
+// The receive level in dBm from the chip's raw RSSI, anchored on the factory's base (the squelch and meter reference
+// in the calibration block): the base is the first meter bar, the bars 20 raw steps (10 dB) apart. The QA4818N class
+// has no such base (its RSSI is on the shared scale, qa4818_rssi_dbm)
+int16_t wx4818n_rssi_dbm(uint16_t base, uint16_t raw);
 
 // The LOs' plan splits at 300 MHz (superhet_rx_plan, with the IF's spur band)
 #define WX4818N_PLAN_SPLIT_HZ	300000000u
