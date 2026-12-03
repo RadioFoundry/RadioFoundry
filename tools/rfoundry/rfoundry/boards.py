@@ -144,9 +144,14 @@ class Board:
         with a stock-file placement (STM32) has the one id of its profile. A board with a codec slot (codec_tool
         hrc7000_codec) reports "<board>-<tag>", the tag being the build number of the stock file the slot was made from
         (<board>-049, <board>-050): every build's slot holds a working codec, so any tag counts, and
-        "<board>-unknown" (no valid slot) does not."""
-        if reported == self.codec.id:
+        "<board>-unknown" (no valid slot) does not. A board with no codec in flash, whose modem plays the voice, reports
+        the modem's version, "<chip>-<version>"; "<chip>-unknown" (no answer yet) does not count."""
+        if reported is not None and reported == self.codec.id:
             return True
+        if self.codec_tool is None and isinstance(reported, str):
+            # no codec in flash: a modem that plays the voice reports its own version, "<chip>-<version>"
+            # ("<chip>-unknown" until it answers)
+            return bool(re.fullmatch(r"[a-z0-9]+-[\w.]+", reported)) and not reported.endswith("-unknown")
         return bool(self.codec_tool == "hrc7000_codec" and isinstance(reported, str)
                     and re.fullmatch(re.escape(self.id) + r"-\d{3,5}", reported))
 

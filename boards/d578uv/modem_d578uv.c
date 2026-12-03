@@ -342,18 +342,22 @@ static const sct_host_t host = {
 // the identity queries below
 static SemaphoreHandle_t field_mutex;
 
-// The baseband's answers to the Packet Interface's identity queries (Q_PRO_STR, Q_HW_VER, Q_SW_VER, Q_CID_SN),
+// The baseband's answers to the Packet Interface's identity queries (Q_SW_VER, Q_PRO_STR, Q_HW_VER, Q_CID_SN),
 // in a TYPE 3 packet, asked by the modem task without waiting on the answer: one query at a
-// time, a poll looks for its answer. Asked only once d578uv_modem_identity has been called (the diagnostics page), so
-// the engine's field slot stays idle in normal use, and only while the engine has nothing of its own out
-// (sct_dmr_field_begin refuses then). One left unanswered IDENT_TRIES times waits for the next pass.
-// d578uv_modem_identity reads them
+// time, a poll looks for its answer. The software version is asked once the engine runs (VERSION's codec=); the rest
+// only once d578uv_modem_identity has been called (the diagnostics page), so the engine's field slot stays idle in
+// normal use. Asked only while the engine has nothing of its own out (sct_dmr_field_begin refuses then). One left
+// unanswered IDENT_TRIES times waits for the next pass. d578uv_modem_identity reads them
 #define IDENT_TRIES	3
+#define CODEC_PREFIX	"sct3258-"
+#define CODEC_PRE_LEN	(sizeof(CODEC_PREFIX) - 1)
 static const uint8_t ident_id[D578UV_SCT_IDENTITY] = {
-	[D578UV_SCT_PRO] = 0x30, [D578UV_SCT_HW] = 0x31, [D578UV_SCT_SW] = 0x32, [D578UV_SCT_CID] = 0x33,
+	[D578UV_SCT_SW] = 0x32, [D578UV_SCT_PRO] = 0x30, [D578UV_SCT_HW] = 0x31, [D578UV_SCT_CID] = 0x33,
 };
 static struct {
-	uint8_t d[D578UV_SCT_IDENTITY][SCT_DMR_FIELD_MAX];
+	// VERSION's codec=: the prefix, then the Q_SW_VER answer in place, made printable and ended by a NUL
+	char codec[CODEC_PRE_LEN + SCT_DMR_FIELD_MAX + 1];
+	uint8_t d[D578UV_SCT_IDENTITY - 1][SCT_DMR_FIELD_MAX];	// the others, by q - 1
 	volatile int8_t n[D578UV_SCT_IDENTITY];	// bytes answered; -1 not yet
 	volatile bool wanted;	// d578uv_modem_identity was called
 	uint8_t q;		// the query asked now or next
@@ -363,18 +367,45 @@ static struct {
 	uint32_t next_ms;	// none goes before this
 } ident = { .n = { -1, -1, -1, -1 } };
 
+static uint8_t *ident_buf(uint8_t q)
+{
+	return q == D578UV_SCT_SW ? (uint8_t *)ident.codec + CODEC_PRE_LEN : ident.d[q - 1];
+}
+
+// The software version answer as codec= text: printable, no spaces or NULs at the end; unknown for none
+static void codec_text(uint8_t n)
+{
+	char *v = ident.codec + CODEC_PRE_LEN;
+	uint8_t k = 0;
+
+	while (k < n && v[k] != 0) {
+		char c = v[k];
+		v[k++] = (c > 0x20 && c < 0x7F) ? c : '.';
+	}
+	while (k > 0 && v[k - 1] == '.')
+		k--;	// trailing spaces or padding
+	memcpy(ident.codec, CODEC_PREFIX, CODEC_PRE_LEN);
+	if (k == 0)
+		memcpy(v, "unknown", sizeof("unknown"));
+	else
+		v[k] = 0;
+}
+
 static void ident_step(uint32_t now)
 {
-	if (!ident.wanted || field_mutex == NULL)
+	// Without the diagnostics page only the software version (q 0) is wanted
+	uint8_t last = ident.wanted ? D578UV_SCT_IDENTITY : D578UV_SCT_SW + 1;
+
+	if (field_mutex == NULL)
 		return;
 	if (!ident.asked) {
-		while (ident.q < D578UV_SCT_IDENTITY && ident.n[ident.q] >= 0)
+		while (ident.q < last && ident.n[ident.q] >= 0)
 			ident.q++;	// answered in an earlier pass
-		if (ident.q >= D578UV_SCT_IDENTITY) {
+		if (ident.q >= last) {
 			uint8_t q = 0;
-			while (q < D578UV_SCT_IDENTITY && ident.n[q] >= 0)
+			while (q < last && ident.n[q] >= 0)
 				q++;
-			if (q >= D578UV_SCT_IDENTITY || (int32_t)(now - ident.next_ms) < 0)
+			if (q >= last || (int32_t)(now - ident.next_ms) < 0)
 				return;	// all answered, or the next pass not due
 			ident.q = q;
 		}
@@ -390,7 +421,7 @@ static void ident_step(uint32_t now)
 		return;
 	}
 	uint8_t got = 0;
-	int r = sct_dmr_field_poll(ident.d[ident.q], SCT_DMR_FIELD_MAX, &got);
+	int r = sct_dmr_field_poll(ident_buf(ident.q), SCT_DMR_FIELD_MAX, &got);
 
 	if (r == 0 && (int32_t)(now - ident.at) < FIELD_WAIT_MS)
 		return;
@@ -399,6 +430,8 @@ static void ident_step(uint32_t now)
 	xSemaphoreGive(field_mutex);
 	ident.asked = false;
 	if (r > 0) {
+		if (ident.q == D578UV_SCT_SW)
+			codec_text(got);
 		ident.n[ident.q] = (int8_t)got;
 	} else if (++ident.tries < IDENT_TRIES) {
 		ident.next_ms = now + IDENT_RETRY_MS;
@@ -406,7 +439,7 @@ static void ident_step(uint32_t now)
 	}
 	ident.q++;
 	ident.tries = 0;
-	ident.next_ms = now + (ident.q < D578UV_SCT_IDENTITY ? IDENT_GAP_MS : IDENT_AGAIN_MS);
+	ident.next_ms = now + (ident.q < last ? IDENT_GAP_MS : IDENT_AGAIN_MS);
 }
 
 int d578uv_modem_identity(uint8_t q, const uint8_t **d)
@@ -414,8 +447,13 @@ int d578uv_modem_identity(uint8_t q, const uint8_t **d)
 	ident.wanted = true;
 	if (q >= D578UV_SCT_IDENTITY || ident.n[q] < 0)
 		return -1;
-	*d = ident.d[q];
+	*d = ident_buf(q);
 	return ident.n[q];
+}
+
+const char *d578uv_modem_codec(void)
+{
+	return ident.n[D578UV_SCT_SW] >= 0 ? ident.codec : CODEC_PREFIX "unknown";
 }
 
 static bool port_send(const uint8_t *buf, uint16_t len, void *ctx)
