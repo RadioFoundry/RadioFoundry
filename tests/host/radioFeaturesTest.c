@@ -79,6 +79,9 @@ static struct {
 	uint32_t dtmf_off[32];	// and ended (tx_dtmf(0))
 	int dtmf_n;
 	int mixed;		// a DTMF digit and the sub-audio tail on the air together
+	uint32_t prev_hz;	// the frequency before the last rx()
+	uint32_t lag_ms;	// status() reads prev_hz's signal this long after rx() (a receiver whose readings trail a retune)
+	int tuned_open;		// rx() to another frequency with the speaker open
 } hw;
 
 static bool same_tone(subtone_t a, subtone_t b)
@@ -99,6 +102,8 @@ static void r_set_mode(radio_mode_t m) { (void)m; }
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 {
 	(void)bw;
+	hw.tuned_open += hw.audio && hz != hw.rx_hz;
+	hw.prev_hz = hw.rx_hz;
 	hw.rx_hz = hz;
 	hw.rx_ms = now;
 	hw.rx_tone = *t;
@@ -135,8 +140,9 @@ static void r_status(radio_status_t *st)
 	st->rssi_dbm = hw.floor_dbm != 0 ? hw.floor_dbm : -125;
 	st->carrier = false;
 	st->tone_ok = hw.rx_tone.type == TONE_NONE;
+	uint32_t hz = now - hw.rx_ms < hw.lag_ms ? hw.prev_hz : hw.rx_hz;
 	for (int i = 0; i < MAX_SIG; i++) {
-		if (hw.sig[i].hz != 0 && hw.sig[i].hz == hw.rx_hz && !(hw.sig[i].tdma && (now / 30u) % 2u != 0)) {
+		if (hw.sig[i].hz != 0 && hw.sig[i].hz == hz && !(hw.sig[i].tdma && (now / 30u) % 2u != 0)) {
 			st->noise = hw.sig[i].noise;
 			st->rssi_dbm = hw.sig[i].dbm != 0 ? hw.sig[i].dbm : -80;
 			st->tone_ok = hw.rx_tone.type == TONE_NONE || same_tone(hw.rx_tone, hw.sig[i].tone);
@@ -1994,6 +2000,69 @@ static bool wait_on(radio_dual_ref_t r, uint32_t ms)
 		run(25);
 	}
 	return on_ref(r);
+}
+
+
+// Dual watch, A on a strong station that never stops, B quiet: the speaker never plays B's noise. A receiver's readings
+// may trail a retune (scan.h SCAN_SETTLE_MS); lag_ms models that: the first reading on the new channel is the old one's
+static int open_on(uint32_t hz, uint32_t ms)
+{
+	int n = 0;
+	for (uint32_t t = 0; t < ms; t += 5) {
+		run(5);
+		n += hw.rx_hz == hz && (hw.audio || sm.view.state == RS_RX);
+	}
+	return n;
+}
+
+static void test_dual_hop_quiet(void)
+{
+	const radio_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 4 };
+	for (uint32_t lag = 0; lag <= 50; lag += 50) {
+		int got[4], tuned_open[4];
+		for (int k = 0; k < 4; k++) {
+			start();
+			hw.lag_ms = lag;
+			req(RREQ_ZONE_POS, 0);
+			signal_on(0, 146520000, 20, no_tone);	// A: a strong station that never stops
+			if (k < 3) {
+				dual(a, b, 0);
+			}
+			run(500);
+			CHECK(on_ref(a) && sm.view.state == RS_RX && hw.audio);
+			hw.tuned_open = 0;
+			int rx = hw.rx_calls;
+			switch (k) {
+			case 0:		// the A/B key: B selected, the receiver stays on A's station
+				dual(a, b, 1);
+				got[k] = open_on(145500000, 600);
+				CHECK(hw.rx_calls == rx && on_ref(a));
+				break;
+			case 1:		// a request for the selected B (squelch): it tunes B under A's open squelch
+				dual(a, b, 1);
+				req(RREQ_SQUELCH, 1);
+				got[k] = open_on(145500000, 200);
+				break;
+			case 2:		// A's station goes: the watch goes to B after the delay
+				hw.sig[0].hz = 0;
+				got[k] = open_on(145500000, 3000);
+				break;
+			default:	// no watch: the channel changed from the open station to a quiet one
+				req(RREQ_ZONE_POS, 4);
+				got[k] = open_on(145500000, 500);
+				break;
+			}
+			tuned_open[k] = hw.tuned_open;
+			dual_stop();
+		}
+		printf("lag %u ms, 5 ms steps open on B [tuned under open speaker]: A/B key %d [%d], selected request %d [%d], "
+		       "A's station gone %d [%d], channel change %d [%d]\n", (unsigned)lag, got[0], tuned_open[0], got[1],
+		       tuned_open[1], got[2], tuned_open[2], got[3], tuned_open[3]);
+		for (int k = 0; k < 4; k++) {
+			CHECK(tuned_open[k] == 0);	// got[k] is printed only: a trailing squelch reading can still open B
+
+		}
+	}
 }
 
 static void test_dual_watch(void)
@@ -4963,6 +5032,7 @@ int main(void)
 	test_scan_dmr_high_floor();
 	test_dual_watch();
 #if CONFIG_DUAL_WATCH
+	test_dual_hop_quiet();
 	test_dual_wait();
 	test_dual_requests();
 	test_dual_rx2();
