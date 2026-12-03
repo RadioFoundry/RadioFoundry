@@ -13,6 +13,7 @@
 
 static const uint8_t magic[4] = { 'U', 'S', 'R', 'P' };
 
+#if USRP_ULAW
 // --- G.711 mu-law ---
 
 #define ULAW_BIAS	132
@@ -47,6 +48,7 @@ int16_t usrp_ulaw_decode(uint8_t code)
 	mag -= ULAW_BIAS;
 	return (int16_t)((code & 0x80) ? -mag : mag);
 }
+#endif
 
 // --- IMA / DVI ADPCM ---
 
@@ -170,8 +172,10 @@ size_t usrp_pack_adpcm(uint8_t *out, size_t cap, const usrp_header_t *h, const i
 	size_t len = USRP_HEADER_LEN;
 	if (h->type == USRP_TYPE_VOICE) {
 		len = USRP_VOICE_LEN;
+#if USRP_ULAW
 	} else if (h->type == USRP_TYPE_VOICE_ULAW) {
 		len = USRP_ULAW_LEN;
+#endif
 #if USRP_ADPCM
 	} else if (h->type == USRP_TYPE_VOICE_ADPCM) {
 		len = USRP_ADPCM_LEN;
@@ -214,11 +218,15 @@ size_t usrp_pack_adpcm(uint8_t *out, size_t cap, const usrp_header_t *h, const i
 #endif
 	for (int i = 0; len > USRP_HEADER_LEN && i < USRP_FRAME_SAMPLES; i++) {
 		int16_t s = pcm != NULL ? pcm[i] : 0;
+#if USRP_ULAW
 		if (h->type == USRP_TYPE_VOICE) {
 			put_sample(p + 2 * i, s);
 		} else {
 			p[i] = usrp_ulaw_encode(s);
 		}
+#else
+		put_sample(p + 2 * i, s);
+#endif
 	}
 	return len;
 }
@@ -251,6 +259,7 @@ usrp_parse_t usrp_parse(const uint8_t *buf, size_t len, usrp_header_t *h, int16_
 			pcm[i] = get_sample(p + 2 * i);
 		}
 		*samples = USRP_FRAME_SAMPLES;
+#if USRP_ULAW
 	} else if (h->type == USRP_TYPE_VOICE_ULAW) {
 		if (len == USRP_HEADER_LEN) {
 			return USRP_PARSE_OK;
@@ -262,6 +271,7 @@ usrp_parse_t usrp_parse(const uint8_t *buf, size_t len, usrp_header_t *h, int16_
 			pcm[i] = usrp_ulaw_decode(p[i]);
 		}
 		*samples = USRP_FRAME_SAMPLES;
+#endif
 #if USRP_ADPCM
 	} else if (h->type == USRP_TYPE_VOICE_ADPCM) {
 		if (len == USRP_HEADER_LEN) {

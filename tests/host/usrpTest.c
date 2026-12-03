@@ -16,6 +16,7 @@ static int checks;
 
 // --- G.711 ---
 
+#if USRP_ULAW
 static void test_ulaw(void)
 {
 	// Known points of the G.711 mu-law table: 0 -> 0xFF, the largest positive -> 0x80, the largest negative -> 0x00
@@ -56,6 +57,7 @@ static void test_ulaw(void)
 	CHECK(bad == 0);
 	CHECK(worst_pct <= 3);
 }
+#endif
 
 // --- IMA / DVI ADPCM ---
 
@@ -230,6 +232,7 @@ static void test_framing(void)
 	n = usrp_pack(buf, sizeof buf, &h, NULL);
 	CHECK(usrp_parse(buf, USRP_HEADER_LEN, &g, back, &samples) == USRP_PARSE_OK && samples == 0 && !g.keyup);
 
+#if USRP_ULAW
 	// mu-law form
 	h.type = USRP_TYPE_VOICE_ULAW;
 	n = usrp_pack(buf, sizeof buf, &h, pcm);
@@ -241,6 +244,13 @@ static void test_framing(void)
 		worst = e > worst ? e : worst;
 	}
 	CHECK(worst <= 1024);	// top segment step 1024
+#else
+	// an ADPCM build has no mu-law: the frame is a type it doesn't know, valid and without audio
+	h.type = USRP_TYPE_VOICE_ULAW;
+	CHECK(usrp_pack(buf, sizeof buf, &h, pcm) == USRP_HEADER_LEN);
+	memset(buf + USRP_HEADER_LEN, 0x55, USRP_ULAW_LEN - USRP_HEADER_LEN);
+	CHECK(usrp_parse(buf, USRP_ULAW_LEN, &g, back, &samples) == USRP_PARSE_OK && samples == 0);
+#endif
 
 	// Ping: header only
 	h.type = USRP_TYPE_PING;
@@ -354,8 +364,8 @@ static void test_link(void)
 	usrp_header_t g;
 	size_t samples;
 	CHECK(usrp_link_tx(&l, buf, sizeof buf, NULL, true, USRP_TYPE_VOICE) == USRP_VOICE_LEN);
-	CHECK(usrp_link_tx(&l, buf, sizeof buf, NULL, false, USRP_TYPE_VOICE_ULAW) == USRP_ULAW_LEN);
-	CHECK(usrp_parse(buf, USRP_ULAW_LEN, &g, pcm, &samples) == USRP_PARSE_OK && g.seq == 1 && !g.keyup);
+	CHECK(usrp_link_tx(&l, buf, sizeof buf, NULL, false, USRP_TYPE_VOICE) == USRP_VOICE_LEN);
+	CHECK(usrp_parse(buf, USRP_VOICE_LEN, &g, pcm, &samples) == USRP_PARSE_OK && g.seq == 1 && !g.keyup);
 }
 
 // --- jitter buffer between drifting clocks ---
@@ -462,7 +472,9 @@ static void test_slip(void)
 
 int main(void)
 {
+#if USRP_ULAW
 	test_ulaw();
+#endif
 #if USRP_ADPCM
 	test_adpcm();
 	test_adpcm_frames();
