@@ -43,8 +43,10 @@ typedef struct {
 	uint16_t glyph_bytes;	// CJK_FONT_BYTES
 	uint16_t version;
 	uint32_t crc;		// CRC-32 of the glyph bytes: the writer checks it, the radio does not read the face at boot
-	uint32_t reserved;
+	uint32_t reserved[4];
 } cjk_font_flash_hdr_t;
+
+_Static_assert(sizeof(cjk_font_flash_hdr_t) == CJK_FONT_FLASH_HEADER, "the flash face header is 32 bytes");
 
 // With CONFIG_CJK_FONT_FLASH: read the stored header. True when the area holds a valid image; its start and slot
 // count come out (either may be NULL). The result is cached: cheap to call, and cjk_font_flash_reset() re-reads it.

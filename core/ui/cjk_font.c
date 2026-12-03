@@ -57,7 +57,7 @@ bool cjk_font_flash_load(uint32_t *start_cp, uint32_t *count)
 		fh.checked = true;
 		fh.valid = m != NULL && m->cjk_font_size >= CJK_FONT_FLASH_HEADER &&
 			flash_rd(m->cjk_font_addr, h, sizeof(h)) &&
-			get32(h) == CJK_FONT_FLASH_MAGIC && get16(h + 10) == CJK_FONT_FLASH_VERSION &&
+			get32(h) == CJK_FONT_FLASH_MAGIC && (uint32_t)get16(h + 10) == CJK_FONT_FLASH_VERSION &&
 			get16(h + 8) == CJK_FONT_BYTES;
 		if (fh.valid) {
 			fh.start = get16(h + 4);

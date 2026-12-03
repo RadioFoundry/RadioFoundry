@@ -80,7 +80,7 @@ static bool header_ok(const uint8_t *h, uint32_t area_size, const char **msg)
 		*msg = "not a CJK glyph face";
 		return false;
 	}
-	if (version != CJK_FONT_FLASH_VERSION) {
+	if (version != (uint16_t)CJK_FONT_FLASH_VERSION) {
 		*msg = "the face's version isn't taken";
 		return false;
 	}
@@ -254,7 +254,7 @@ static int write_file(uint32_t off, const uint8_t *buf, uint16_t len, const char
 		return TFTP_FAIL(TFTP_ERR_OTHER);
 	}
 	if (off < CJK_FONT_FLASH_HEADER) {
-		uint32_t n = CJK_FONT_FLASH_HEADER - off < len ? CJK_FONT_FLASH_HEADER - off : len;
+		uint32_t n = CJK_FONT_FLASH_HEADER - off < (uint32_t)len ? CJK_FONT_FLASH_HEADER - off : len;
 		memcpy(f.h + off, buf, n);
 		off += n;
 		buf += n;
