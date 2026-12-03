@@ -214,21 +214,35 @@ static void hunt_draw(void)
 	if (th >= 12)
 		draw_trace(v, x0, y, bw, th);
 
-	// OK toggles the reference, so the hint names what the next press does: relative from dBm, dBm from relative
-	bool ctx = ui_has_action(ACT_CONTEXT);
-	const char *hint;
-	if (!v->hunt_zeroed)
-		hint = ctx ? TR(HUNT_HINT_RELATIVE, "Up Down detune  OK relative  # more")
-			   : TR(HUNT_HINT_HOLD_RELATIVE, "Up Down detune  OK relative  Hold OK more");
-	else
-		hint = ctx ? TR(HUNT_HINT_DBM, "Up Down detune  OK dBm  # more")
-			   : TR(HUNT_HINT_HOLD_DBM, "Up Down detune  OK dBm  Hold OK more");
-	if (gfx_text_width(sf, hint) > w - 2) {
-		if (!v->hunt_zeroed)
-			hint = ctx ? TR(HUNT_HINT_SHORT_RELATIVE, "OK relative  # more")
-				   : TR(HUNT_HINT_HOLD_SHORT_RELATIVE, "OK relative  Hold OK more");
-		else
-			hint = ctx ? TR(HUNT_HINT_SHORT_DBM, "OK dBm  # more") : TR(HUNT_HINT_HOLD_SHORT_DBM, "OK dBm  Hold OK more");
+	// OK toggles the reference, so the hint names what the next press does: relative from dBm, dBm from relative. On
+	// a keypad the sound's key comes next (changed as often as the reference), before the detune; the first that fits
+	bool ctx = ui_has_action(ACT_CONTEXT), rel = !v->hunt_zeroed;
+	const char *hints[5];
+	int n = 0;
+	if (ctx && ui_has_action(ACT_DIGIT_1)) {
+		if (rel) {
+			hints[n++] = TR(HUNT_HINT_SOUND_RELATIVE, "OK relative  1 sound  # more");
+			hints[n++] = TR(HUNT_HINT_SOUND_REL, "OK rel  1 sound  # more");
+		} else {
+			hints[n++] = TR(HUNT_HINT_SOUND_DBM, "OK dBm  1 sound  # more");
+		}
+	}
+	if (rel) {
+		hints[n++] = ctx ? TR(HUNT_HINT_RELATIVE, "Up Down detune  OK relative  # more")
+				 : TR(HUNT_HINT_HOLD_RELATIVE, "Up Down detune  OK relative  Hold OK more");
+		hints[n++] = ctx ? TR(HUNT_HINT_SHORT_RELATIVE, "OK relative  # more")
+				 : TR(HUNT_HINT_HOLD_SHORT_RELATIVE, "OK relative  Hold OK more");
+	} else {
+		hints[n++] = ctx ? TR(HUNT_HINT_DBM, "Up Down detune  OK dBm  # more")
+				 : TR(HUNT_HINT_HOLD_DBM, "Up Down detune  OK dBm  Hold OK more");
+		hints[n++] = ctx ? TR(HUNT_HINT_SHORT_DBM, "OK dBm  # more") : TR(HUNT_HINT_HOLD_SHORT_DBM, "OK dBm  Hold OK more");
+	}
+	const char *hint = hints[n - 1];	// the shortest, cut if even it doesn't fit
+	for (int i = 0; i < n - 1; i++) {
+		if (gfx_text_width(sf, hints[i]) <= w - 2) {
+			hint = hints[i];
+			break;
+		}
 	}
 	ui_draw_bottom(&ui_st, hint);
 }

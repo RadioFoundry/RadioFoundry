@@ -423,7 +423,7 @@ level, the bar and both status lines. A longer translation of the attenuator is 
 |---|---|
 | Up / Down, the knob | the detune step, clamped to the last |
 | Left / Right | the next / previous harmonic the radio can receive now (a toast when it has none) |
-| OK | relative: the level now becomes the reference and the peak starts over; relative again, back to dBm. The hint names what the next press does: "OK relative" in dBm, "OK dBm" while relative |
+| OK | relative: the level now becomes the reference and the peak starts over; relative again, back to dBm. The hint names what the next press does: "OK relative" in dBm, "OK dBm" while relative. On a keypad with `#` it adds "1 sound" before the detune ("OK relative  1 sound  # more", "OK rel" where that doesn't fit) |
 | CONTEXT (`#`), long OK | the options (`hunt-options`), every action as a row, for a radio without the keys |
 | 1, 0 | the sound (Ticks, Listen, Silent, in turn), the peak |
 | QUICK (`*`) | quick settings, as everywhere |
