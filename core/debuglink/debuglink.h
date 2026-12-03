@@ -58,6 +58,7 @@ enum {
 	DL_VIEW_P25,		// P25 on the channel: the call, settings, engine and voice counters (debuglink_view_p25.c)
 	DL_VIEW_P25_TRUNK,	// a trunked P25 channel's follower: system, channels, call followed, counters (the same file)
 	DL_VIEW_NXDN,		// NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c)
+	DL_VIEW_POWER,		// the power levels' drives and the DMR PA key-up (were in DL_VIEW_CORE until view version 6)
 	DL_VIEW_YSF,		// YSF on the channel: the call, our callsign and radio ID, DG-IDs, engine counters (debuglink_view_ysf.c)
 	DL_VIEW_YSF_RX,		// ... its voice paths (VW) and the soft modem's receive options (the same file)
 	DL_VIEW_YSF_ROOMS,	// ... its rooms: what was asked, the node's reply (the same file)
@@ -67,7 +68,7 @@ enum {
 #endif
 	DL_VIEW_COUNT
 };
-#define DL_VIEW_VERSION		6	// bumped when a key changes meaning or goes away (new keys don't bump it)
+#define DL_VIEW_VERSION		7	// bumped when a key changes meaning or goes away (new keys don't bump it)
 
 // Render one section of v into t. Every section starts with "section=<name>"
 void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t);

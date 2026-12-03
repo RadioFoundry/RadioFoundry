@@ -61,8 +61,12 @@ def test_view_sections(radio):
     v = radio.view()
     for k in ("view", "state", "rx_hz", "ch.name", "dmr.built", "hostlink", "ui.screen", "input.idle_ms"):
         assert k in v, k
-    # View 6: YSF's voice, receive option and room keys moved from the ysf section (debuglink.md 3.7)
-    assert v["view"] == "6"
+    # View 6: the power keys moved from the core section to power; view 7: YSF's voice, receive option and room keys
+    # moved from the ysf section (debuglink.md 3.7)
+    assert v["view"] == "7"
+    # The core section fits one reply: a cut one drops its last keys (hotspot, hs_power, serial) without an error
+    core = radio.core()
+    assert core.get("truncated") != "1" and "serial" in core, core
 
 
 @pytest.mark.feature("debuglink")
