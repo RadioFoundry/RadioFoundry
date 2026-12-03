@@ -245,6 +245,14 @@ curl tftp://rfoundry-9991234.local/cjkfont.bin -o cjkfont.bin         # read it 
 the stored face as a new one starts arriving and draws from it once the whole file is in; until then, and without a
 face, the built-in table draws the menus and the punctuation. A transfer that stops leaves no face, never a half one.
 
+`tools/cjkfont_upload.py` in the source tree does the write with one command and needs nothing installed: it checks
+the image, shows the radio's board and firmware, writes `cjkfont.bin`, and reads it back to compare. `--check` only
+checks the image; `--backup PATH` saves the stored face first:
+
+```
+python3 tools/cjkfont_upload.py --host rfoundry-9991234.local build/cjkfont.bin
+```
+
 To stop writes over the network (`codeplug.bin`, `iddb.bin` and `cjkfont.bin`), turn off **Settings > Connections >
 TFTP codeplug write**. Reading stays possible.
 
