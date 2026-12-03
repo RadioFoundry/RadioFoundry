@@ -57,9 +57,11 @@ make BOARD=dm32 CONFIG_LANG_ZH=y CONFIG_CJK_FONT_FLASH=y CONFIG_TFTP_CJKFONT=y
 
 ## 3. 第二步：生成字库镜像
 
-需要一个允许位图嵌入的开源字体（SIL OFL），例如 Noto Sans SC。生成脚本需要 Python 3 和 Pillow（仅生成时需要；上传脚本不需要任何第三方库）。
+需要一个允许位图嵌入的开源字体（SIL OFL），例如 Noto Sans SC。Windows 自带的微软雅黑不允许位图嵌入，不要用它。
+若系统里没有 NotoSansSC-VF.ttf，可从 Google Fonts 下载 Noto Sans SC 的变量字体，或直接使用发布页提供的 `cjkfont.bin`，跳过本步。
+生成脚本需要 Python 3 和 Pillow（仅生成时需要；上传脚本不需要任何第三方库）。
 
-Windows（字体通常已随系统安装）：
+Windows（按字体实际位置修改路径）：
 
 ```powershell
 python tools/cjkfont.py --font C:\Windows\Fonts\NotoSansSC-VF.ttf --weight 500 `
@@ -182,6 +184,7 @@ Get-FileHash build/cjkfont.bin, readback.bin
 | `error 0` / busy | 已有另一个 TFTP 传输在进行，关掉网页/工具后重试 |
 | 传输中断、屏幕又变回方框 | 正常：头最后写，中断等于没有字库；重新执行一次即可 |
 | 已刷字库，仍有个别字是方框 | 该字不在 GB2312 一级 3755 常用字内（生僻字、繁体等） |
+| 启用字库后 DMR 名字消失 | 旧 IDDB 的记录越过 14 MB 的新上限；重新上传能放下的 `iddb.bin`（约 44.8 万条以内） |
 | 只有英文界面 | 默认语言是英文：Settings > Display > Language 选中文，或固件加 `CONFIG_LANG_DEFAULT_ZH=y` |
 | 上传成功但没变化 | 确认固件编译时带了 `CONFIG_CJK_FONT_FLASH=y` 和 `CONFIG_TFTP_CJKFONT=y` |
 
@@ -210,6 +213,7 @@ Get-FileHash build/cjkfont.bin, readback.bin
 
 ## 9. 注意事项
 
+- 字库区只在启用 `CONFIG_CJK_FONT_FLASH` 的固件里保留；刷回未启用字库的固件后，若 IDDB 超过约 44.8 万条而写到 14 MB 以上，会覆盖字库区，需要重新上传。
 - 字库是数据，刷写固件通常不会擦除数据 flash，但若刷机工具同时格式化数据 flash，需要重新写入字库。
 - 传输时不要断电；中断后重跑上传即可。
 - 字库镜像由 OFL 字体生成，随字体许可证分发；不要用禁止位图嵌入的商用字体重生成。
