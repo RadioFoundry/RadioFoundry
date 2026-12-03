@@ -11,6 +11,7 @@
 #include "modem/sct/sct_pkt.h"
 #include "modem/sct/sct_host.h"
 #include "modem/sct/sct_dmr.h"
+#include "modem/sct/sct3258_boot.h"
 
 static int failures;
 static int checks;
@@ -154,6 +155,20 @@ static void test_parse(void)
 	len = feed_all(&rx, big, sizeof(big), pkt);
 	CHECK(len == 0 && rx.overruns == 1);
 	CHECK(feed_all(&rx, boot, sizeof(boot), pkt) == sizeof(boot));
+}
+
+// The SCT3258 block's host PCM switch: a data memory write (0x3F, address and word MSB first, an ID the length
+// table leaves to the caller), as the debug link's raw field access sends it
+static void test_pcm_switch(void)
+{
+	sct_pkt_t p;
+	const uint8_t w[] = { 0x3F, SCT3258_PCM_CTL >> 8, SCT3258_PCM_CTL & 0xFF, 0, SCT3258_PCM_MIC | SCT3258_PCM_SPK };
+	static const uint8_t want[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4, 0x00, 0x03, 0x00 };
+
+	CHECK(sct_field_len(0x3F) == SCT_LEN_UNKNOWN);
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	sct_pkt_add_raw(&p, w, sizeof(w));
+	CHECK(sct_pkt_end(&p, false) == sizeof(want) && memcmp(p.buf, want, sizeof(want)) == 0);
 }
 
 // --- Boot, on a fake bus ---
@@ -2383,6 +2398,7 @@ int main(void)
 {
 	test_build();
 	test_parse();
+	test_pcm_switch();
 	test_boot();
 	test_boot_rom_self();
 	test_voice();
