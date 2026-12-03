@@ -9,6 +9,7 @@ import os
 import bringup_plugin
 import hil_config
 import hil_plugin
+import hil_run
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -142,6 +143,7 @@ def pytest_addoption(parser):
                 help="test_debuglink_dmrip over the air: the IP gateway's way to the radio (route: this host's route "
                      "to 12.0.0.0/8; HOST[:PORT]: a relay)")
     hil_config.add_options(g)
+    hil_run.add_options(g)
     bringup_plugin.add_options(parser)
 
 
@@ -152,6 +154,7 @@ def pytest_configure(config):
     # The hooks and fixtures are a plugin, not this conftest, so they also reach the boards' own tests
     # (boards/<id>/hil), which lie outside this directory
     config.pluginmanager.register(hil_plugin, "rfoundry-hil")
+    config.pluginmanager.register(hil_run.Plugin(config), "rfoundry-hil-run")
     config.pluginmanager.register(bringup_plugin.Plugin(config), "rfoundry-bringup")
     # A run of this whole directory also runs every board's own HIL tests; each skips other_board on other radios
     if any(os.path.abspath(str(a).split("::")[0]) == HERE for a in config.args):

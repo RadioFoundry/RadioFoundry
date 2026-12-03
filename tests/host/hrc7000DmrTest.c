@@ -1168,7 +1168,7 @@ static void test_tx_tone(void)
 	hrc7000_tx_tone(&dev, 1750, hrc7000_dtmf_dev(453625000u, false));
 	CHECK(REG(C7_FM_TONE1) >> 16 == 3584u && REG(C7_FM_TONE3) >> 16 == 3584u);	// round(1750 x 2.048)
 	CHECK((REG(C7_FM_TONE1) & 0xFFFFu) == 0x0629u && (REG(C7_FM_TONE3) & 0xFFFFu) == 0x0AB0u);
-	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0C030u);
+	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0FF30u);
 	CHECK(REG(C7_FM_MOD) & 0x2u);
 	CHECK(REG(C7_TONE_SEND_CTRL) == 0x81u);	// digit 1 on, voice muted
 	hrc7000_tx_tone(&dev, 1200, 0xC0);	// a new tone keeps the saved deviation
@@ -1182,7 +1182,8 @@ static void test_tx_tone(void)
 	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D00930u && !dev.tone_on);
 	hrc7000_tx_tone_key(&dev, true);	// no tone: nothing
 	CHECK(REG(C7_TONE_SEND_CTRL) == 0);
-	CHECK(hrc7000_dtmf_dev(446000000u, false) == 0xC0u && hrc7000_dtmf_dev(446000000u, true) == 0xFFu);
+	CHECK(hrc7000_dtmf_dev(446000000u, false) == 0xFFu && hrc7000_dtmf_dev(446000000u, true) == 0xFFu);
+	CHECK(hrc7000_dtmf_dev(146000000u, false) == 0xFFu && hrc7000_dtmf_dev(146000000u, true) == 0xFFu);
 
 	// DTMF (radio-features.md 3.7): the low tone's step in FM_TONE1, the high one's in FM_TONE3, digit 1 sent with
 	// the voice muted (b6 = 0) while it sounds; another digit retunes; 0 ends it with the microphone back and the
@@ -1199,6 +1200,20 @@ static void test_tx_tone(void)
 	CHECK(REG(C7_TONE_SEND_CTRL) == 0 && (REG(C7_FM_MOD) & 0x2u) == 0 && !dev.tone_on);
 	CHECK(REG(C7_FM_TONE1) == 0x05930629u && REG(C7_FM_TONE3) == 0x09AC0AB0u && REG(C7_SUBVOICE_COEF) == 0x07D00930u);
 	CHECK(hrc7000_tx_dtmf(&dev, 0, 0) && REG(C7_TONE_SEND_CTRL) == 0);	// no tone: nothing
+
+	// DCS goes off for a tone (the chip reads the deviation as signed with DCS on) and back on after; CTCSS stays
+	setup();
+	hrc7000_set_subtone(&dev, true, HRC7000_TONE_DCS, 0023);
+	hrc7000_tx_tone(&dev, 1750, 0xFF);
+	CHECK((REG(C7_FM_MOD) & 0x4u) == 0 && (REG(C7_FM_MOD) & 0x2u));
+	hrc7000_tx_tone(&dev, 1200, 0xFF);	// a second tone keeps the saved state
+	hrc7000_tx_tone(&dev, 0, 0);
+	CHECK((REG(C7_FM_MOD) & 0x4u) && (REG(C7_FM_MOD) & 0x2u) == 0);
+	hrc7000_set_subtone(&dev, true, HRC7000_TONE_CTCSS, 1000);
+	hrc7000_tx_tone(&dev, 1750, 0xFF);
+	CHECK((REG(C7_FM_MOD) & 0x8u) && (REG(C7_FM_MOD) & 0x4u) == 0);
+	hrc7000_tx_tone(&dev, 0, 0);
+	CHECK((REG(C7_FM_MOD) & 0x8u) && (REG(C7_FM_MOD) & 0x4u) == 0);
 }
 
 // Sub-audio: DCS TX code in CDCSS_ADDR b8:0 and RX in b24:16 (the guide); the sub-audio deviation doubles at 25 kHz
@@ -1235,11 +1250,13 @@ static void test_subtone(void)
 	dev.subaudio_dev = 0x90;
 	hrc7000_fm_tx(&dev, true);	// capped at the field's top
 	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0FF10u);
-	// A warm restart finds the last 25 kHz value in the register: the init sets the reset value, not that
+	// A warm restart finds the last 25 kHz value in the register: the init sets 375 Hz (0x32), not that
 	hrc7000_power_on_init(&dev, 128, 20);
-	CHECK(dev.subaudio_dev == 0x28 && REG(C7_SUBVOICE_COEF) == 0x07D02810u);
+	CHECK(dev.subaudio_dev == 0x32 && REG(C7_SUBVOICE_COEF) == 0x07D03210u);
 	hrc7000_fm_tx(&dev, false);
-	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D02810u);
+	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D03210u);
+	hrc7000_fm_tx(&dev, true);
+	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D06410u);
 }
 
 // FM receive audio (8.5): the half FM_ADDR_SW names, high byte first; the interrupt bit in the mask; the engine's

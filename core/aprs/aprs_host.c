@@ -18,6 +18,12 @@
 // reports over DMR
 #if CONFIG_APRS_AFSK
 static kiss_dec_t kiss;
+static aprs_kiss_src_t kiss_owner;
+static uint32_t kiss_ms;		// the owner's last byte
+static uint32_t kiss_contended;
+// The serial stream's own framing, apart from the shared decoder (another source may hold that): a FEND seen, and
+// bytes since. Between frames the port may go to NMEA or the debug link
+static bool ser_open, ser_data;
 #endif
 static char nmea[NMEA_LINE_MAX + 1];
 static uint8_t nmea_len;
@@ -32,10 +38,28 @@ bool aprs_host_claims(uint8_t b)
 #endif
 }
 
+#if CONFIG_APRS_AFSK
+// The serial port in the middle of a KISS frame, whichever source holds the decoder
+static bool serial_mid_frame(void)
+{
+	return ser_open && ser_data;
+}
+
+static void serial_track(uint8_t b)
+{
+	if (b == KISS_FEND) {
+		ser_open = true;	// a FEND both ends a frame and may start the next
+		ser_data = false;
+	} else if (ser_open) {
+		ser_data = true;	// an escape's first byte too: part of a frame
+	}
+}
+#endif
+
 bool aprs_host_in_frame(void)
 {
 #if CONFIG_APRS_AFSK
-	return nmea_on || !kiss_dec_idle(&kiss);
+	return nmea_on || serial_mid_frame();
 #else
 	return nmea_on;
 #endif
@@ -64,6 +88,48 @@ void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t now_ms)
 	}
 }
 
+static bool kiss_byte(aprs_kiss_src_t src, uint8_t b, uint32_t now_ms)
+{
+	if (src == APRS_KISS_SERIAL) {
+		serial_track(b);
+	}
+	if (src != kiss_owner) {
+		if (!kiss_dec_idle(&kiss) && now_ms - kiss_ms < APRS_KISS_STALE_MS) {
+			kiss_contended++;
+			return false;
+		}
+		kiss_dec_init(&kiss);	// the other's half frame goes; this source starts at its next FEND
+		kiss_owner = src;
+	}
+	kiss_ms = now_ms;
+	size_t n = kiss_dec_byte(&kiss, b);
+	if (n == 0) {
+		return false;
+	}
+	aprs_host_kiss_frame(kiss.buf, n, now_ms);
+	return true;
+}
+
+size_t aprs_host_kiss_bytes(aprs_kiss_src_t src, const uint8_t *buf, size_t len, uint32_t now_ms)
+{
+	size_t frames = 0;
+	for (size_t i = 0; i < len; i++) {
+		frames += kiss_byte(src, buf[i], now_ms) ? 1u : 0u;
+	}
+	return frames;
+}
+
+void aprs_host_kiss_end(aprs_kiss_src_t src)
+{
+	if (src == kiss_owner) {
+		kiss_dec_init(&kiss);
+	}
+}
+
+uint32_t aprs_host_kiss_contended(void)
+{
+	return kiss_contended;
+}
 #endif
 
 void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
@@ -71,7 +137,7 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
 	for (size_t i = 0; i < len; i++) {
 		uint8_t b = buf[i];
 #if CONFIG_APRS_AFSK
-		bool idle = kiss.len == 0 && !kiss.esc;
+		bool idle = !serial_mid_frame();
 #else
 		bool idle = true;
 #endif
@@ -91,10 +157,7 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
 			continue;
 		}
 #if CONFIG_APRS_AFSK
-		size_t n = kiss_dec_byte(&kiss, b);
-		if (n != 0) {
-			aprs_host_kiss_frame(kiss.buf, n, now_ms);
-		}
+		(void)kiss_byte(APRS_KISS_SERIAL, b, now_ms);
 #endif
 	}
 }
@@ -111,6 +174,7 @@ void aprs_host_start(void)
 {
 #if CONFIG_APRS_AFSK
 	kiss_dec_init(&kiss);
+	ser_open = ser_data = false;
 #endif
 	hostlink_set_tnc(&tnc);
 }
@@ -119,6 +183,7 @@ void aprs_host_start(void)
 {
 #if CONFIG_APRS_AFSK
 	kiss_dec_init(&kiss);
+	ser_open = ser_data = false;
 #endif
 }
 #endif
