@@ -59,7 +59,7 @@ static void put_x(out_t *o, uint32_t v, int digits)
 // sct_boot_result_t in order (drivers/modem/sct/sct_host.h)
 static const char *boot_name(uint8_t r)
 {
-	static const char *const names[] = { "ok", "no block", "bus", "no app", "silent", "no voice" };
+	static const char *const names[] = { "ok", "bus", "no app", "silent", "no voice" };
 	return r < sizeof(names) / sizeof(names[0]) ? names[r] : "?";
 }
 // The baseband's identity answers (d578uv_modem_identity): product, hardware and software versions as text, then a

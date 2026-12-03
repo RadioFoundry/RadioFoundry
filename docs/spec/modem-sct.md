@@ -50,13 +50,13 @@ The waits are the Packet Interface document's field timeouts; the document gives
 codec write. A field of the wrong length is not sent and fails the set-up.
 An `ACK_MESSAGE` with an error code answers any step and fails it.
 
-Results (`sct_boot_result_t`): `OK`, `NO_BLOCK` (no block given), `BUS` (a write failed), `NO_APP` (the chip
+Results (`sct_boot_result_t`): `OK`, `BUS` (a write failed), `NO_APP` (the chip
 answered, but its application didn't start), `SILENT` (no answer in time), `NO_VOICE` (the application runs, but a
 voice set-up step was refused or not answered).
 
-The boot block is the chip vendor's code. RadioFoundry never ships it: the flashing tool takes it from the user's
-own original firmware file and writes it to the board's modem boot slot ([codec-placement.md](codec-placement.md)
-describes the slot mechanism). The board checks the slot's CRC before it boots; without a valid block the radio runs without DMR.
+RadioFoundry boots the SCT3258 with its own boot block, `sct3258_dmr_boot` (`drivers/modem/sct/sct3258_boot.c`),
+built into the image. The board passes the block in `sct_host_t.boot_block`; the install needs nothing from the
+original firmware file.
 
 ## 3. Packets
 
@@ -365,7 +365,7 @@ decoded off air with no CRC failures, every frame the chip's.
 | --- | --- |
 | Bus | the parallel port is bit-banged on GPIO where the board wires it to plain GPIO: data direction per transfer, strobes with a short settle, reads while HOBIB says data waits |
 | Reset | supply on, strobes idle, boot strap, RSTN pulse, then the chip's start-up time (about 0.7 s) |
-| Boot block | from the modem boot slot, checked by CRC-32 before use |
+| Boot block | RadioFoundry's own, built into the image (section 2) |
 | Modem task | polls the chip every 2 ms under the lock, feeds each packet to `sct_dmr_packet`, then calls `sct_dmr_poll` |
 | Health | the host port is polled, so no interrupt can be lost; `hal_dmr_modem_t.health` counts the same harm seen from the driver. `stalls`: transmissions with frames sent that ended on the drain time-out with no packet from the chip meanwhile. `stuck`: received voice bursts skipped because a poll came too late for the four bursts one poll catches up (a stalled task). The first one's four words: the transmission state, its queued frames, the last event and NAK codes |
 | `call_option` | DMR_CALL_OPTION, all five bytes but the traffic mode: how the chip is wired (who keys the RF, baseband or IQ, squelch by the chip), CACH count and LC header repeats, which repeats are reported (every LC header and terminator, section 3) |

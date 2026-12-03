@@ -269,9 +269,6 @@ static void test_boot(void)
 	CHECK(sct_host_boot(&h, &rx, 500) == SCT_BOOT_SILENT);
 	CHECK(bus.now >= 500 && bus.now < 510);
 
-	h.boot_block = NULL;
-	CHECK(sct_host_boot(&h, &rx, 500) == SCT_BOOT_NO_BLOCK);
-
 	// Boot ROM chip: greeting, start command, ready
 	h.boot = SCT_BOOT_ROM;
 	bus.greet = true;

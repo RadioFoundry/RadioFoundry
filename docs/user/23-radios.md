@@ -733,10 +733,11 @@ install from them.
 | Task | Web installer | rfoundry |
 |---|---|---|
 | Check the radio, write nothing | **Connect**: the page asks the radio its model | `rfoundry detect --board d578uv` |
-| Install | **Install**, **Connect**, pick your original firmware's `.CDD` (for the DMR chip's boot block), **Install** | `rfoundry flash IMAGE --board d578uv --stock FW.CDD` |
+| Install | **Install**, **Connect**, **Install** | `rfoundry flash IMAGE --board d578uv` |
 | Back to the original firmware | **Help**, restore, pick the original firmware's `.CDD`, `.CDI` and `.spi` | `rfoundry restore-stock FW.CDD --board d578uv` |
 
-The installer refuses a radio whose model doesn't match, and an AT32 radio (`AT_Ver`) given this image: it names
+The install needs no original firmware file: the image runs DMR as released. The installer refuses a radio whose
+model doesn't match, and an AT32 radio (`AT_Ver`) given this image: it names
 the `d578uva` image instead. The `rfoundry` route has installed on a radio; the web installer hasn't yet.
 
 ### AT-D578UV keys

@@ -83,8 +83,7 @@ tested = true
 # The SPI NAND the stub reads as its external memory (pins from pins.h): 2 Gbit, dual SPI reads
 spi_nand = { mb = 256, dual = true }
 
-# What no tool erases or writes, as offsets in the program flash. Not the modem boot slot (0xFF000-0x100000): every
-# install through the update mode writes it, and the stub writes it only from an image that carries the boot block
+# What no tool erases or writes, as offsets in the program flash
 [[flash.protect]]
 mem = "progmem"
 start = 0x0
@@ -111,13 +110,6 @@ shape = "mobile"
 body = "#1d1e21"
 accent = "#d0a020"
 lens = [20, 20]
-
-# The DMR baseband's boot block, merged from the user's stock file into the modem boot slot
-# (boards/d578uv/memory.ld __codec_slot)
-[codec]
-tool = "modem_boot"
-profile = "d578uv-boot"
-sources = ["AT-D578UV stock firmware (.CDD), any build", "a program flash read of the radio"]
 
 [hil.limits]
 beep_lead_pops = { value = 1, reason = "the speaker amplifier pops as PA7 turns it on, in the beep's silent lead, 20-25 dB over the room; the level device's setting and the gate's order don't change it" }

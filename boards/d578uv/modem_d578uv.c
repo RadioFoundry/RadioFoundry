@@ -607,14 +607,13 @@ bool d578uv_modem_field(uint8_t type, uint8_t id, uint32_t *val, bool write)
 	return true;
 }
 
-bool d578uv_modem_init(void)
+void d578uv_modem_init(void)
 {
 	sct_dmr_init(&port);
 	cal_values();
 	lock = xSemaphoreCreateRecursiveMutex();
 	field_mutex = xSemaphoreCreateMutex();
 	xTaskCreate(modem_task, "modem", MODEM_TASK_STACK, NULL, MODEM_TASK_PRIORITY, NULL);
-	return true;
 }
 
 // 2, ready with the phase reversed: with the RF chip's DMR AF output (inverted where the LO is above the signal,

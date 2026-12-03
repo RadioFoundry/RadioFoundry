@@ -82,8 +82,7 @@ backup = { stock = "none", rfoundry = "none", spi_size = 0 }
 id = 7
 tested = true
 
-# What no tool erases or writes, as offsets in the program flash. Not the modem boot slot (0xFF000-0x100000): every
-# install through the update mode writes it, and the stub writes it only from an image that carries the boot block
+# What no tool erases or writes, as offsets in the program flash
 [[flash.protect]]
 mem = "progmem"
 start = 0x0
@@ -107,10 +106,3 @@ shape = "mobile"
 body = "#1d1e21"
 accent = "#d0a020"
 lens = [20, 20]
-
-# The DMR baseband's boot block, merged from the user's stock file into the modem boot slot
-# (boards/d578uva/memory.ld __codec_slot). Every stock build carries the same block
-[codec]
-tool = "modem_boot"
-profile = "d578uva-boot"
-sources = ["AT-D578UV stock firmware (.CDD), any build", "a program flash read of the radio"]

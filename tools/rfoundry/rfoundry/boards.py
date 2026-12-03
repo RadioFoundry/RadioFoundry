@@ -68,7 +68,7 @@ class Board:
         self.codec_layouts = {}
         self.codec_former = []
         self.codec_codes = [self.codec_code] if self.codec_code is not None else []
-        if c["id"] is None:
+        if self.codec_stock:
             # a stock-file placement (STM32): each listed stock file puts its codec where its own layout says. The board's
             # windows are the union of them all: what the image must stay out of and what keeping the codec protects. A
             # merge plans against the layout of the file it merges (merge_windows)
@@ -89,6 +89,7 @@ class Board:
             # where each file's codec code starts (its first word is the codec signature), first file first
             self.codec_codes = [self.codec_layouts[h][0][0] for h in self.codec_stock]
             self.codec_code = self.codec_codes[0]
+        # codec_tool None: the radio needs no codec in flash; the profile has no id and no windows
         self.codec = CodecProfile(c["id"], [tuple(w) for w in c["windows"]], c["installed"], c["sources"] or [])
 
     @property

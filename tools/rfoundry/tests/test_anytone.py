@@ -7,7 +7,6 @@ install and restore against the simulated radio, NAKs and a radio that stops ans
     python3 -m unittest discover -s tools/rfoundry/tests -v        (tools/ci.sh runs this)
 """
 import contextlib
-import hashlib
 import io
 import os
 import random
@@ -20,7 +19,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from rfoundry import anytone as at, boards, cli, modemboot  # noqa: E402
+from rfoundry import anytone as at, boards, cli  # noqa: E402
 
 FAMILY = boards.by(family="anytone-update")
 B = FAMILY[0] if FAMILY else None
@@ -46,12 +45,6 @@ def other_board():
 def app_image(n=5000, seed=1):
     rng = random.Random(seed)
     return struct.pack("<II", 0x20010000, B.app_base | 1) + bytes(rng.getrandbits(8) for _ in range(n - 8))
-
-
-def fake_block():
-    """A boot block that passes the hash check, without the vendor's bytes: the check's constants patched"""
-    blk = modemboot.BOOT_PREFIX + bytes(random.Random(5).getrandbits(8) for _ in range(modemboot.BOOT_LEN - 8))
-    return blk, mock.patch.multiple(modemboot, BOOT_SHA256=hashlib.sha256(blk).hexdigest())
 
 
 def vendor_set(d, models, data, addr=None, name="FW"):
@@ -176,15 +169,6 @@ class Protocol(unittest.TestCase):
         with self.assertRaisesRegex(at.UpdateError, "entries"):
             at.stock_set(b"", bytes(at.CDI_ENTRY * 2), b"")
 
-    def test_install_image(self):
-        blk, patch = fake_block()
-        app = app_image()
-        with patch:
-            img = at.install_image(B, app, blk)
-            self.assertEqual(len(img), B.codec_slot[0] - B.app_base + len(blk))
-            self.assertEqual(at.split_image(B, img), (app, blk))
-            self.assertEqual(at.split_image(B, app), (app, None))
-
     def test_write_nak_retries_and_silence(self):
         fake = at.FakeRadio(model=model_of(runs_here()[0]), nak_every=5)
         r = at.Radio(fake, log=lambda m: None, timeout=0.01)
@@ -299,31 +283,29 @@ class Commands(unittest.TestCase):
         return rc, out.getvalue()
 
     def test_flash_install_and_refusals(self):
-        blk, patch = fake_block()
-        with tempfile.TemporaryDirectory() as d, patch:
+        with tempfile.TemporaryDirectory() as d:
             img = os.path.join(d, "rfoundry.bin")
             with open(img, "wb") as f:
                 f.write(app_image())
-            stock = os.path.join(d, "stock.CDD")
-            with open(stock, "wb") as f:
-                f.write(b"\x00" * 100 + blk + b"\x00" * 100)
             base = ["flash", img, "--board", B.id, "--yes", "--no-reporting"]
-            # no boot block: refused before the radio is asked
-            rc, out = self.run_cli(base, at.FakeRadio(model=model_of(runs_here()[0])))
-            self.assertEqual(rc, 2, out)
-            self.assertIn("--stock", out)
+            # the image as it is: nothing from a stock file
             fake = at.FakeRadio(model=model_of(runs_here()[0]), nak_every=11)
-            rc, out = self.run_cli(base + ["--stock", stock], fake)
+            rc, out = self.run_cli(base, fake)
             self.assertEqual(rc, 0, out)
             self.assertTrue(fake.finished)
-            want = at.install_image(B, app_image(), blk)
-            self.assertEqual(fake.image(), want)
+            self.assertEqual(fake.image()[:len(app_image())], app_image())
+            self.assertEqual(min(fake.mem), B.app_base)
+            # --stock is not needed: said, and ignored
+            fake = at.FakeRadio(model=model_of(runs_here()[0]))
+            rc, out = self.run_cli(base + ["--stock", img], fake)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("ignored", out)
             for code in no_image():
                 fake = at.FakeRadio(model=model_of(code))
-                rc, out = self.run_cli(base + ["--stock", stock], fake)
+                rc, out = self.run_cli(base, fake)
                 self.assertEqual(rc, 2, out)
                 self.assertEqual((fake.mem, fake.finished), ({}, False))
-                rc, out = self.run_cli(base + ["--stock", stock, "--variant", code],
+                rc, out = self.run_cli(base + ["--variant", code],
                                        at.FakeRadio(model=model_of(runs_here()[0])))
                 self.assertEqual(rc, 2, out)
                 self.assertIn("you said", out)

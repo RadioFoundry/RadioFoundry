@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The AnyTone update mode (anytone.js, backend anytoneui.js): frames and the host's bytes against rfoundry's anytone.py
 // (fixtures from site/tests/fixtures.py), the identity answer, the variant checks (a picked variant that isn't the
-// radio's, a variant without an image, a firmware set for another model), the vendor set and the boot block, a whole
+// radio's, a variant without an image, a firmware set for another model), the vendor set, a whole
 // install and restore against the simulated radio (fakeanytone.js), NAKs and a radio that stops answering. The radio
 // is found by its data, never by name (AGENTS.md rule 4). Run with site/tests/run.sh.
 
@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { webcrypto } from "node:crypto";
 
-import { concat, equal, fromHex, toHex, sha256 } from "../static/js/flasher/bytes.js";
+import { concat, equal, fromHex, toHex } from "../static/js/flasher/bytes.js";
 import * as at from "../static/js/flasher/anytone.js";
 import { FakeAnytone } from "../static/js/flasher/fakeanytone.js";
 import { backendOf } from "../static/js/flasher/backends.js";
@@ -146,25 +146,8 @@ test("anytone: the vendor set gives the address, the image and the models; a bad
 	assert.throws(() => at.stockSet({ cdd: img, cdi: new Uint8Array(278 * 2), spi: new Uint8Array(51) }), /2 entries/);
 });
 
-test("anytone: the boot block is found by its hash, merged at the slot and split from a merged file", async () => {
-	const blk = concat(fromHex(FB.modem_boot.prefix), rand(FB.modem_boot.len - 8, 5));
-	const mb = { ...FB.modem_boot, sha256: await sha256(blk) };	// a stand-in: the real block is the manufacturer's
-	const stock = concat(rand(100, 2), blk, rand(100, 3));
-	assert.ok(equal(await at.findBootBlock(stock, mb), blk));
-	assert.equal(await at.findBootBlock(stock, FB.modem_boot), null);
-	const app = rand(5000, 4);
-	const img = at.installImage(BOARD, app, blk);
-	assert.equal(img.length, BOARD.codec_slot[0] - BOARD.app_base + blk.length);
-	const back = await at.splitImage(BOARD, img, mb);
-	assert.ok(equal(back.block, blk));
-	assert.ok(equal(back.image, app.subarray(0, back.image.length)) && back.image.length <= app.length);
-	assert.equal((await at.splitImage(BOARD, app, mb)).block, null);
-	assert.throws(() => at.installImage(BOARD, new Uint8Array(BOARD.codec_slot[0] - BOARD.app_base + 1), blk), /runs into/);
-});
-
 test("anytone: a whole install and restore against the simulated radio, NAKs sent again", async () => {
-	const blk = concat(fromHex(FB.modem_boot.prefix), rand(FB.modem_boot.len - 8, 5));
-	const data = at.installImage(BOARD, rand(4000, 7), blk);
+	const data = rand(4000, 7);
 	const { fake, u } = on({ model: models[runs[0]][0], nakEvery: 9 });
 	await u.hello();
 	const id = await u.identify();
@@ -262,10 +245,10 @@ test("anytone backend: install and restore steps, no backup, Web Serial for the 
 	assert.equal(b.id, "anytone-update");
 	assert.ok(b.available(RADIO, FB, "install"));
 	assert.ok(!b.available(RADIO, FB, "backup"));
-	assert.deepEqual(b.steps("install", { recovering: false }), ["radio", "build", "at_channels", "connect", "at_boot", "write", "done"]);
-	assert.deepEqual(b.steps("install", { recovering: true }), ["build", "connect", "at_boot", "write", "done"]);
+	assert.deepEqual(b.steps("install", { recovering: false }), ["radio", "build", "at_channels", "connect", "write", "done"]);
+	assert.deepEqual(b.steps("install", { recovering: true }), ["build", "connect", "write", "done"]);
 	assert.deepEqual(b.steps("restore", { recovering: false }), ["at_files", "connect", "restore"]);
-	for (const s of ["at_channels", "connect", "at_boot", "write", "done", "at_files", "restore"]) assert.equal(typeof b.views[s], "function", s);
+	for (const s of ["at_channels", "connect", "write", "done", "at_files", "restore"]) assert.equal(typeof b.views[s], "function", s);
 	assert.equal(missingApi(RADIO, "install", "connect", { usb: true, serial: false }), "serial");
 	assert.equal(missingApi(RADIO, "install", "at_channels", { usb: true, serial: false }), "serial");
 	assert.equal(missingApi(RADIO, "install", "connect", { usb: true, serial: true }), null);
@@ -276,6 +259,6 @@ test("anytone backend: every string its pages use exists", () => {
 	const src = readFileSync(new URL("../static/js/flasher/anytoneui.js", import.meta.url), "utf8");
 	const keys = new Set([...src.matchAll(/"(flash\.[\w.]+)"/g)].map((m) => m[1]));
 	for (const why of ["unknown", "mismatch", "no_image", "other_board", "wrong_set"]) keys.add(`flash.at.refuse_${why}`);
-	for (const s of ["at_boot", "at_files", "at_done"]) keys.add(`flash.step.${s}`);
+	for (const s of ["at_files", "at_done"]) keys.add(`flash.step.${s}`);
 	for (const k of keys) assert.ok(en[k], k);
 });
