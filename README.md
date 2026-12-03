@@ -212,7 +212,9 @@ public standards, independent of earlier radio firmwares. No GPL code, no non-co
 rules and checks: [docs/CLEANROOM.md](docs/CLEANROOM.md). Third-party code in `third_party/` (FreeRTOS, TinyUSB, ST's
 HAL and CMSIS) keeps its own permissive license ([LICENSES/](LICENSES/)). So do the few files in the tree ported from
 permissively licensed code, each under its original notice: the full-rate voice decoder's dequantizer and tables come
-from mbelib (ISC). To build on RadioFoundry in
+from mbelib (ISC). One file is under a stricter license: the SCT3258 boot block
+([drivers/modem/sct/sct3258_boot.c](drivers/modem/sct/sct3258_boot.c), BSD-3-Clause-Attribution): every copy, source
+or binary, carries its notice and acknowledgment. To build on RadioFoundry in
 another project: [using RadioFoundry in your project](FORKING.md).
 
 ## Acknowledgements

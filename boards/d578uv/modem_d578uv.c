@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // AT-D578UV DMR baseband: the SCT3258 on its 8-bit host port, bit-banged on GPIO, and
-// the SCT driver (drivers/modem/sct) on top. The boot block comes from the codec slot the flashing tool fills from the
-// user's own stock file; without it the radio runs FM only.
+// the SCT driver (drivers/modem/sct) on top, booted with RadioFoundry's own boot block (sct3258_boot.c).
 #include <stddef.h>
 #include <string.h>
 #include "d578uv.h"
@@ -12,6 +11,7 @@
 #include "hal_time.h"
 #include "modem/sct/sct_host.h"
 #include "modem/sct/sct_dmr.h"
+#include "modem/sct/sct3258_boot.h"
 #include "rf_plan.h"
 #if CONFIG_AIR
 #include "air/air_tap.h"
@@ -35,11 +35,6 @@
 // The chip answers about 2.15 s after the boot block (measured at HOBIB on a radio): 2 s gave up just before it
 #define BOOT_TIMEOUT_MS		5000
 #define BOOT_POLL_MS		10
-// CRC-32 (zlib) of the 2048-byte boot block every stock image holds (SHA-256 743515b9...): the slot holds it, not an
-// erased page or something else
-#define BOOT_BLOCK_CRC32	0x024F600Au
-
-extern const uint8_t __codec_slot[];
 
 // The voice set-up, sent after the boot. The codec is a TLV320AIC3204, the vocoder AMBE+2
 #define VOICE_CODEC		1
@@ -178,18 +173,6 @@ static void hpi_reset(void *ctx)
 	mcu_pin_in(PIN_SCT_PIO1, MCU_PULL_DOWN);
 	// The chip's ROM gets time to start before the boot block
 	hal_delay_ms(RESET_RUN_MS);
-}
-
-static uint32_t crc32(const uint8_t *p, uint32_t len)
-{
-	uint32_t crc = 0xFFFFFFFFu;
-
-	while (len-- != 0) {
-		crc ^= *p++;
-		for (int b = 0; b < 8; b++)
-			crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-	}
-	return ~crc;
 }
 
 #define CODEC_HPL		0	// the headphone driver's write in codec_writes
@@ -345,7 +328,7 @@ static const sct_host_t host = {
 	.delay_ms = hal_delay_ms,
 	.now_ms = hal_millis,
 	.boot = SCT_BOOT_BLOCK,
-	.boot_block = __codec_slot,
+	.boot_block = sct3258_dmr_boot,
 	.voice = &voice,
 };
 
@@ -521,25 +504,19 @@ void d578uv_modem_unlock(void)
 }
 #endif
 
-// Without the boot block the task runs only for the air tap (P25 and NXDN receive need no baseband)
 static void modem_task(void *arg)
 {
-	bool block = arg != NULL;
-
-	if (block) {
-		boot_result = sct_host_boot(&host, &rx, BOOT_TIMEOUT_MS);
-		booted = boot_result == SCT_BOOT_OK;
-		boot_done = true;
-		if (!booted)
-			sct_dmr_restarted(false, hal_millis());	// a fault of its own: restarted like a chip that went silent
-	}
-	while (!block && !CONFIG_AIR)
-		vTaskDelay(portMAX_DELAY);	// FM only: nothing to poll
+	(void)arg;
+	boot_result = sct_host_boot(&host, &rx, BOOT_TIMEOUT_MS);
+	booted = boot_result == SCT_BOOT_OK;
+	boot_done = true;
+	if (!booted)
+		sct_dmr_restarted(false, hal_millis());	// a fault of its own: restarted like a chip that went silent
 	for (;;) {
 		// A chip that stopped answering, or whose boot failed, is reset and booted again (docs/spec/modem-sct.md 11).
 		// Asked on every pass, booted or not, so a failed restart gets the next one. The engine's lock isn't held:
 		// the boot takes seconds, and a call to the engine meanwhile finds booted false
-		if (block && sct_dmr_restart_due(hal_millis())) {
+		if (sct_dmr_restart_due(hal_millis())) {
 			// Cleared under the lock the engine sends under, so no send is halfway when the boot takes the bus. Only
 			// this task reads the bus, so no other task can take the boot's answers
 			port_lock(NULL);
@@ -632,21 +609,12 @@ bool d578uv_modem_field(uint8_t type, uint8_t id, uint32_t *val, bool write)
 
 bool d578uv_modem_init(void)
 {
-	bool block = crc32(__codec_slot, SCT_BOOT_BLOCK_BYTES) == BOOT_BLOCK_CRC32;
-
 	sct_dmr_init(&port);
-	if (!block) {
-		boot_result = SCT_BOOT_NO_BLOCK;
-		boot_done = true;
-		if (!CONFIG_AIR)
-			return false;
-	} else {
-		cal_values();
-	}
+	cal_values();
 	lock = xSemaphoreCreateRecursiveMutex();
 	field_mutex = xSemaphoreCreateMutex();
-	xTaskCreate(modem_task, "modem", MODEM_TASK_STACK, block ? (void *)1 : NULL, MODEM_TASK_PRIORITY, NULL);
-	return block;
+	xTaskCreate(modem_task, "modem", MODEM_TASK_STACK, NULL, MODEM_TASK_PRIORITY, NULL);
+	return true;
 }
 
 // 2, ready with the phase reversed: with the RF chip's DMR AF output (inverted where the LO is above the signal,
@@ -660,12 +628,6 @@ void d578uv_modem_carrier(bool carrier)
 bool d578uv_modem_synced(void)
 {
 	return booted && sct_dmr_synced();
-}
-
-// board_t.modem_codec: the boot block the codec slot holds, the same check as the start's
-const char *d578uv_modem_codec(void)
-{
-	return crc32(__codec_slot, SCT_BOOT_BLOCK_BYTES) == BOOT_BLOCK_CRC32 ? "d578uv-boot" : NULL;
 }
 
 bool d578uv_modem_booting(void)
