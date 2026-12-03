@@ -59,6 +59,14 @@ static void write_image_at(uint32_t start, uint32_t count, uint8_t pat)
 	h[10] = CJK_FONT_FLASH_VERSION & 0xFF;
 	h[11] = (CJK_FONT_FLASH_VERSION >> 8) & 0xFF;
 	sim_flash.write(CJK_ADDR, h, sizeof(h));
+	// The image's empty slots are zeros (tools/cjkfont.py --out-bin), and the flash starts erased: program them, or a
+	// read would see 0xFF and take it for ink
+	uint32_t body = count * CJK_FONT_BYTES;
+	uint8_t zero[256] = { 0 };
+	for (uint32_t off = 0; off < body; off += sizeof(zero)) {
+		uint32_t n = body - off < sizeof(zero) ? body - off : sizeof(zero);
+		sim_flash.write(CJK_ADDR + CJK_FONT_FLASH_HEADER + off, zero, n);
+	}
 	// A glyph at slot 0 (start): a single bit of ink so it isn't blank
 	uint8_t g[CJK_FONT_BYTES];
 	memset(g, 0, sizeof(g));
