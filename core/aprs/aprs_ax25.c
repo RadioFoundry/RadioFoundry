@@ -18,6 +18,7 @@
 
 #define TAIL_FLAGS	3
 #define MIN_FLAGS	8
+#define RX_SPAN		160u		// mux samples demodulated before they are released (20 ms at 8 kHz)
 #define RF_TRIES	3		// a frame given up after this many failed transmissions
 #define RF_RETRY_MS	15000u		// after a failed transmission
 // A heard station's position older than this is dropped: other packets keep the entry, and its age would wrap at
@@ -345,11 +346,61 @@ static uint8_t rf_block(void)
 }
 
 
+// --- The queue: frames packed in one pool, so a short frame takes only its own size (lock held) ---
+
+static uint16_t q_len(size_t at)
+{
+	return (uint16_t)(aprs_s.q[at] | (aprs_s.q[at + 1u] << 8));
+}
+
+// Offset of frame i (i == qn: the end)
+static size_t q_at(uint8_t i)
+{
+	size_t at = 0;
+	while (i-- > 0u) {
+		at += QUEUE_HDR + q_len(at);
+	}
+	return at;
+}
+
+static void q_commit(size_t len, uint8_t kind)
+{
+	uint8_t *h = &aprs_s.q[aprs_s.q_used];
+	h[0] = (uint8_t)(len & 0xFFu);
+	h[1] = (uint8_t)(len >> 8);
+	h[2] = kind;
+	h[3] = 0;		// tries
+	aprs_s.q_used = (uint16_t)(aprs_s.q_used + QUEUE_HDR + len);
+	aprs_s.qn++;
+	aprs_changed();
+}
+
+// Room for the next frame's data, after its header: 0 when the queue is full
+static size_t q_room(void)
+{
+	size_t left = QUEUE_POOL - aprs_s.q_used;
+	return (aprs_s.qn >= QUEUE_LEN || left <= QUEUE_HDR) ? 0u : left - QUEUE_HDR;
+}
+
+// A frame the queue had no room for is lost, except our message: aprs_ax25_service offers it again on the next
+// tick, so counting each try would count one message many times. Dedup has already marked a digipeated or IS -> RF
+// frame seen, so a repeat in its window is dropped too (aprs.md 6)
+static bool q_refused(uint8_t kind)
+{
+	if (kind != K_MSG) {
+		aprs_s.v.txq_dropped++;
+	}
+	return false;
+}
+
 // Queue an AX.25 UI frame from us (lock held); path: a comma list or "" / NULL
 static bool queue_frame(uint8_t kind, const char *path, const char *info, size_t n)
 {
-	if (aprs_s.qn >= QUEUE_LEN || !aprs_s.me_ok) {
+	if (!aprs_s.me_ok) {
 		return false;
+	}
+	if (q_room() == 0u) {
+		return q_refused(kind);
 	}
 	ax25_frame_t f;
 	memset(&f, 0, sizeof(f));
@@ -370,30 +421,25 @@ static bool queue_frame(uint8_t kind, const char *path, const char *info, size_t
 	f.pid = AX25_PID_NONE;
 	f.info = (const uint8_t *)info;
 	f.info_len = (uint16_t)n;
-	qframe_t *q = &aprs_s.q[aprs_s.qn];
-	q->len = (uint16_t)ax25_encode(&f, q->data, sizeof(q->data));
-	if (q->len == 0) {
-		return false;
+	size_t len = ax25_encode(&f, &aprs_s.q[aprs_s.q_used + QUEUE_HDR], q_room());
+	if (len == 0) {
+		return q_refused(kind);	// no room for it
 	}
-	q->kind = kind;
-	q->tries = 0;
-	aprs_s.qn++;
-	aprs_changed();
+	q_commit(len, kind);
 	return true;
 }
 
 // Raw frame (digipeated, from the host) into the queue (lock held)
 static bool queue_raw(uint8_t kind, const uint8_t *frame, size_t n)
 {
-	if (aprs_s.qn >= QUEUE_LEN || n > AX25_FRAME_MAX) {
+	if (n == 0 || n > AX25_FRAME_MAX) {
 		return false;
 	}
-	qframe_t *q = &aprs_s.q[aprs_s.qn++];
-	memcpy(q->data, frame, n);
-	q->len = (uint16_t)n;
-	q->kind = kind;
-	q->tries = 0;
-	aprs_changed();
+	if (n > q_room()) {
+		return q_refused(kind);
+	}
+	memcpy(&aprs_s.q[aprs_s.q_used + QUEUE_HDR], frame, n);
+	q_commit(n, kind);
 	return true;
 }
 
@@ -402,7 +448,9 @@ static void queue_drop(uint8_t count)
 	if (count > aprs_s.qn) {
 		count = aprs_s.qn;
 	}
-	memmove(&aprs_s.q[0], &aprs_s.q[count], (size_t)(aprs_s.qn - count) * sizeof(qframe_t));
+	size_t at = q_at(count);
+	memmove(&aprs_s.q[0], &aprs_s.q[at], aprs_s.q_used - at);
+	aprs_s.q_used = (uint16_t)(aprs_s.q_used - at);
 	aprs_s.qn = (uint8_t)(aprs_s.qn - count);
 }
 
@@ -418,34 +466,37 @@ static bool ring_put(uint8_t b)
 	return true;
 }
 
-// One KISS frame into the ring, whole or not at all
+static uint8_t ring_get(void)
+{
+	uint8_t b = aprs_s.ring[aprs_s.r_head];
+	aprs_s.r_head = (uint16_t)((aprs_s.r_head + 1u) % OUT_RING);
+	aprs_s.r_len--;
+	return b;
+}
+
+static void ring_skip(size_t n)
+{
+	aprs_s.r_head = (uint16_t)((aprs_s.r_head + n) % OUT_RING);
+	aprs_s.r_len = (uint16_t)(aprs_s.r_len - n);
+}
+
+// One frame into the ring, whole or not at all: its length (type and data), the type, the data. KISS escaping is
+// done on the way out, so a frame takes its own size here, not up to twice that
 static void host_emit(uint8_t type, const uint8_t *data, size_t n)
 {
 	if (!aprs_s.cfg.kiss) {
 		return;
 	}
-	size_t need = 3u;
-	for (size_t i = 0; i < n; i++) {
-		need += (data[i] == KISS_FEND || data[i] == KISS_FESC) ? 2u : 1u;
-	}
-	if (need + (type == KISS_FEND || type == KISS_FESC ? 1u : 0u) > (size_t)(OUT_RING - aprs_s.r_len)) {
+	if (3u + n > (size_t)(OUT_RING - aprs_s.r_len)) {
 		aprs_s.v.host_dropped++;
 		return;
 	}
-	ring_put(KISS_FEND);
+	ring_put((uint8_t)((n + 1u) & 0xFFu));
+	ring_put((uint8_t)((n + 1u) >> 8));
 	ring_put(type);
 	for (size_t i = 0; i < n; i++) {
-		if (data[i] == KISS_FEND) {
-			ring_put(KISS_FESC);
-			ring_put(KISS_TFEND);
-		} else if (data[i] == KISS_FESC) {
-			ring_put(KISS_FESC);
-			ring_put(KISS_TFESC);
-		} else {
-			ring_put(data[i]);
-		}
+		ring_put(data[i]);
 	}
-	ring_put(KISS_FEND);
 	aprs_s.v.host_out++;
 }
 
@@ -578,6 +629,9 @@ void aprs_ax25_tick(uint32_t now_ms)
 		aprs_s.host_refill_ms = now_ms;
 	}
 #if CONFIG_APRS_RX
+	aprs_dedup_expire(&aprs_s.dedup_gate, now_ms, APRS_DEDUP_MS);
+	aprs_dedup_expire(&aprs_s.dedup_digi, now_ms, APRS_DEDUP_MS);
+	aprs_dedup_expire(&aprs_s.dedup_is, now_ms, APRS_DEDUP_MS);
 	bool expired = false;
 	for (uint8_t i = 0; i < aprs_s.nst; i++) {
 		if (aprs_s.st[i].has_pos && now_ms - aprs_s.st[i].pos_ms >= STATION_POS_MS) {
@@ -633,6 +687,8 @@ static void addr_text(const ax25_addr_t *x, char *out)
 {
 	ax25_addr_format(x, false, out);
 }
+
+_Static_assert(sizeof(aprs_station_t) <= 60u, "aprs_station_t has padding again");
 
 static aprs_station_t *station_find(const char *call)
 {
@@ -958,16 +1014,18 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 	// The wait only after a refusal: an old rx_retry_ms compared 24.8 days later would read as in the future
 	if (want && !aprs_s.rx_running && (!aprs_s.rx_retry_wait || (int32_t)(now_ms - aprs_s.rx_retry_ms) >= 0)) {
 		aprs_s.rx_peak = 0;
-		aprs_s.rx_running = afsk_demod_init(&aprs_s.demod, own ? h->rx_rate_hz : 8000u, demod_frame, NULL);
-		if (aprs_s.rx_running && own) {
-			aprs_s.rx_running = h->rx_start();
-			aprs_s.rx_retry_wait = !aprs_s.rx_running;
-			if (!aprs_s.rx_running) {
-				aprs_s.rx_start_fails++;
-				aprs_s.rx_retry_ms = now_ms + RX_RETRY_MS;
-			}
-		} else if (aprs_s.rx_running) {
+		// A rate over AFSK_RATE_MAX fails the init: counted and retried later, as a refused start
+		bool ok = afsk_demod_init(&aprs_s.demod, own ? h->rx_rate_hz : 8000u, demod_frame, NULL);
+		if (ok && own) {
+			ok = h->rx_start();
+		} else if (ok) {
 			audio_mux_aprs_rx(true);
+		}
+		aprs_s.rx_running = ok;
+		aprs_s.rx_retry_wait = !ok;
+		if (!ok) {
+			aprs_s.rx_start_fails++;
+			aprs_s.rx_retry_ms = now_ms + RX_RETRY_MS;
 		}
 	} else if (!want && aprs_s.rx_running) {
 		aprs_rx_release();
@@ -975,11 +1033,19 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 	if (!want) {
 		aprs_s.rx_retry_wait = false;	// a refusal's wait is for the try it followed, not a later one
 	}
-	if (aprs_s.rx_running) {
-		uint16_t n = (uint16_t)(sizeof(aprs_s.rxbuf) / sizeof(aprs_s.rxbuf[0]));
+	if (aprs_s.rx_running && own) {
+		int16_t buf[64];	// 8 ms at 8 kHz; the mux's audio is read in place
 		uint16_t k;
-		while ((k = own ? h->rx_read(aprs_s.rxbuf, n) : (uint16_t)audio_mux_aprs_read(aprs_s.rxbuf, n)) != 0) {
-			aprs_rx_audio(aprs_s.rxbuf, k, now_ms);
+		while ((k = h->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
+			aprs_rx_audio(buf, k, now_ms);
+		}
+	} else if (aprs_s.rx_running) {
+		const int16_t *pcm;
+		uint32_t k;
+		while ((k = audio_mux_aprs_peek(&pcm)) != 0) {
+			k = k < RX_SPAN ? k : RX_SPAN;	// the writer gets the space back a span at a time, as before
+			aprs_rx_audio(pcm, k, now_ms);
+			audio_mux_aprs_consume(k);
 		}
 	}
 }
@@ -1040,13 +1106,16 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
 		n = 0;
 		// Frames back to back, one flag between them, as many as fit with the tail. A flag leaves the NRZI level as
 		// it found it and resets the stuffing count, so taking the tail's extra flags back off is exact
+		size_t at = 0;
 		while (ok && n < aprs_s.qn) {
 			hdlc_enc_t keep = e;
-			if (!hdlc_enc_frame(&e, aprs_s.q[n].data, aprs_s.q[n].len) || !hdlc_enc_flags(&e, TAIL_FLAGS)) {
+			uint16_t len = q_len(at);
+			if (!hdlc_enc_frame(&e, &aprs_s.q[at + QUEUE_HDR], len) || !hdlc_enc_flags(&e, TAIL_FLAGS)) {
 				e = keep;
 				break;
 			}
 			e.nbits -= 8u * (TAIL_FLAGS - 1u);
+			at += QUEUE_HDR + len;
 			n++;
 		}
 		if (n > 0 || flags <= MIN_FLAGS) {
@@ -1088,14 +1157,21 @@ void aprs_rf_done(aprs_rf_result_t r, uint32_t now_ms)
 			aprs_s.v.rf_failed++;
 			aprs_s.v.rf_fail = (uint8_t)r;
 		}
-		uint8_t keep = 0;
-		for (uint8_t i = 0; i < aprs_s.taken && i < aprs_s.qn; i++) {
-			if (++aprs_s.q[i].tries < RF_TRIES) {
-				aprs_s.q[keep++] = aprs_s.q[i];
+		// The frames sent keep their places unless out of tries; the rest move up behind them
+		uint8_t keep = 0, i = 0;
+		size_t rd = 0, wr = 0;
+		for (; i < aprs_s.qn; i++) {
+			size_t sz = QUEUE_HDR + q_len(rd);
+			bool stay = i >= aprs_s.taken || ++aprs_s.q[rd + 3u] < RF_TRIES;
+			if (stay) {
+				memmove(&aprs_s.q[wr], &aprs_s.q[rd], sz);
+				wr += sz;
+				keep++;
 			}
+			rd += sz;
 		}
-		memmove(&aprs_s.q[keep], &aprs_s.q[aprs_s.taken], (size_t)(aprs_s.qn - aprs_s.taken) * sizeof(qframe_t));
-		aprs_s.qn = (uint8_t)(aprs_s.qn - aprs_s.taken + keep);
+		aprs_s.q_used = (uint16_t)wr;
+		aprs_s.qn = keep;
 		aprs_s.rf_next_ms = now_ms + RF_RETRY_MS;
 	}
 	aprs_s.taken = 0;
@@ -1344,10 +1420,54 @@ size_t aprs_host_output(uint8_t *out, size_t max)
 {
 	LOCK();
 	size_t n = 0;
-	while (n < max && aprs_s.r_len > 0) {
-		out[n++] = aprs_s.ring[aprs_s.r_head];
-		aprs_s.r_head = (uint16_t)((aprs_s.r_head + 1u) % OUT_RING);
-		aprs_s.r_len--;
+	while (n < max) {
+		if (aprs_s.o_esc != 0) {
+			out[n++] = aprs_s.o_esc;
+			aprs_s.o_esc = 0;
+		} else if (aprs_s.o_left > 0) {
+			uint8_t b = ring_get();
+			aprs_s.o_left--;
+			if (b == KISS_FEND || b == KISS_FESC) {
+				out[n++] = KISS_FESC;
+				aprs_s.o_esc = b == KISS_FEND ? KISS_TFEND : KISS_TFESC;
+			} else {
+				out[n++] = b;
+			}
+		} else if (aprs_s.o_mid) {
+			out[n++] = KISS_FEND;
+			aprs_s.o_mid = false;
+		} else if (aprs_s.r_len >= 2u) {
+			aprs_s.o_left = ring_get();
+			aprs_s.o_left = (uint16_t)(aprs_s.o_left | (ring_get() << 8));
+			aprs_s.o_mid = true;
+			out[n++] = KISS_FEND;
+		} else {
+			break;
+		}
+	}
+	UNLOCK();
+	return n;
+}
+
+size_t aprs_host_frame_take(uint8_t *out, size_t max)
+{
+	LOCK();
+	size_t n = 0;
+	// A frame aprs_host_output has begun is the serial host's to finish: cut there, the host would take the next
+	// FEND as the end of a short frame
+	bool begun = aprs_s.o_left > 0 || aprs_s.o_esc != 0 || aprs_s.o_mid;
+	while (!begun && n == 0 && aprs_s.r_len >= 2u) {
+		size_t len = ring_get();
+		len |= (size_t)ring_get() << 8;
+		if (len > max) {
+			ring_skip(len);
+			aprs_s.v.host_dropped++;
+			continue;
+		}
+		for (size_t i = 0; i < len; i++) {
+			out[i] = ring_get();
+		}
+		n = len;
 	}
 	UNLOCK();
 	return n;

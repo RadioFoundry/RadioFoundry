@@ -506,7 +506,7 @@ def test_vfo_step_setting(home):
     if core.get("bcast") == "1":
         skip("state", "in the broadcast band the step is the FM broadcast step's")
     before = core["vfo_step_hz"]
-    row = "ok 7 3 down down down"
+    row = "ok 7 3 down down down down"
     values = 11 if "AM_RX" in r.features() else 10     # 8.33 kHz is listed with air band receive
     settings_keys(r, row + " ok")
     try:
