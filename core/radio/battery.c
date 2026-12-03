@@ -66,9 +66,6 @@ uint32_t batt_critical_for(const batt_t *b, uint32_t now_ms)
 uint8_t batt_backlight_pct(uint8_t brightness, uint16_t dim_s, uint16_t off_s, uint32_t idle_ms, uint8_t level)
 {
 	uint8_t pct = brightness > 100 ? 100 : brightness;
-	if (pct == 0) {
-		return 0;	// off asked for (a radio inhibit, p25-trunking.md 5.1): not lifted to the dim floor
-	}
 	if (off_s != 0 && idle_ms >= (uint32_t)off_s * 1000u) {
 		return 0;
 	}

@@ -338,7 +338,7 @@
  "screen.home_locked": "主页，按键已锁定",
  "screen.home_usb_ip": "主页，USB 作为网络适配器，等待电脑（IP）",
  "screen.home_usb_ip_up": "主页，电脑已通过 USB 网络连接（IP 和链路箭头）",
- "screen.inhibited": "被 P25 集群系统遥毙：黑屏，如同关机",
+ "screen.inhibited": "被 P25 集群系统遥毙：仅显示提示，按键时点亮",
  "screen.home_reply": "主页，回复来电方",
  "screen.home_temporary": "主页，临时通话目标",
  "screen.home_vfo_entry": "VFO，输入频率",

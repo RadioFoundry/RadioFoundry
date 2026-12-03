@@ -564,7 +564,7 @@ typedef struct {
 #if CONFIG_RADIO_DETOUR
 	radio_detour_view_t detour;
 #endif
-	// A trunking system inhibited the radio (p25-trunking.md 5.1; settings p25_inhibit): it looks off, takes no input
+	// A trunking system inhibited the radio (p25-trunking.md 5.1; settings p25_inhibit): it goes dark, takes no input
 	// and doesn't transmit for the user, until the system's uninhibit, a codeplug written or
 	// radio_req_remote_uninhibit
 	bool remote_inhibit;

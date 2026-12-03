@@ -977,8 +977,8 @@ def inhibit_play(radio, sdr_bench, cc_mhz, cc, in_mhz, want):
 @pytest.mark.sdr_rx
 def test_p25_trunk_inhibit(radio, sdr_bench, backup_dir, pytestconfig):
     """The bench's control channel inhibits the radio, then enables it again (extended function commands from the
-    FNE's dispatch ID): the radio takes each, acknowledges it on the inbound frequency (radio_tx), and looks off while
-    inhibited. The debug link's RADIO op 44 clears the inhibit at the end whatever happened, and the codeplug's restore
+    FNE's dispatch ID): the radio takes each, acknowledges it on the inbound frequency (radio_tx), and shows only its
+    notice while inhibited. The debug link's RADIO op 44 clears the inhibit at the end whatever happened, and the codeplug's restore
     would too"""
     cc_mhz, in_mhz, voice_mhz = (rig(pytestconfig, k) for k in ("p25-cc-mhz", "p25-cc-in-mhz", "p25-voice-mhz"))
     if "P25_TRUNK" not in radio.features():

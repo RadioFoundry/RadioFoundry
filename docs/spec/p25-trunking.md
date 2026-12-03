@@ -297,10 +297,10 @@ While inhibited:
 |---|---|
 | Follower | registration as usual; no affiliation; grants not followed; `p25_follow_can_talk` returns `P25_TALK_INHIBITED` (PTT reason `RADIO_TRUNK_WHY_INHIBITED`) |
 | Radio core | PTT refused first of all (`TXDENY_REMOTE_INHIBIT`), and every other keying held where all of them are checked (`tx_held`: a beacon, the hotspot, a CW ID); speaker, broadcast receiver, second receiver, beeps, signaling tones, LEDs and vibration off. The follower's own blocks (its registration and the acknowledgment) still key (`p25t_burst`), its red LED dark |
-| UI | the screen cleared (black, or paper on a 1 bpp panel), the backlight off (not lifted to the dim level), every key dropped, no low battery or auto power-off warning (auto power-off would stop the radio hearing the uninhibit; its idle time counts again from the clear); the debug link's `ui.screen` reads `inhibited`. Cleared: Home |
+| UI | only the notice `INHIBITED BY SYSTEM` (`TRUNK_STATE_INHIBITED`), wrapped and centered in the large font (the medium one where it doesn't fit); every key dropped, but a key or a knob turn lights the backlight as usual, with the usual dim and off times; nothing the radio does lights it (`radio_view_wakes`). This departs from TIA-102.AABD-B 13.3.2, which has an inhibited unit show nothing: a user who picks up the radio is told why it does nothing. Also no low battery or auto power-off warning (auto power-off would stop the radio hearing the uninhibit; its idle time counts again from the clear); the debug link's `ui.screen` reads `inhibited`. Cleared: Home |
 
 The state is kept in the settings store (`p25_inhibit`, [settings-store.md](settings-store.md)) as it changes, and read
-at power-up in any build: the radio comes back looking off on the channel it was on, and its follower begins inhibited
+at power-up in any build: the radio comes back dark on the channel it was on, and its follower begins inhibited
 (`p25_follow_cfg_t.inhibited`). It clears on the system's uninhibit, a codeplug written, the debug link's RADIO op 44
 ([debuglink.md](debuglink.md)) or a factory reset. A codeplug written is a CPS or TFTP session that wrote the image
 (`codeplug_rewrites`), even with the same bytes; a change that isn't one (an edit on the radio, a zone shared over

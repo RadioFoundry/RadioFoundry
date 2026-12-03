@@ -237,8 +237,8 @@ void ui_pop(void)
 	dirty = true;
 }
 
-// A trunking system's radio inhibit (view.remote_inhibit; p25-trunking.md 5.1): the radio looks off. Nothing drawn,
-// no light, every key dropped (PTT the radio core refuses), until the inhibit is cleared; then Home
+// A trunking system's radio inhibit (view.remote_inhibit; p25-trunking.md 5.1): only its notice drawn, lit by a key as
+// usual, every key dropped (PTT the radio core refuses), until the inhibit is cleared; then Home
 static bool inhibited;
 
 void ui_go_home(void)
@@ -2017,7 +2017,8 @@ void ui_app_init(void)
 	dirty = true;
 }
 
-uint8_t ui_app_brightness(void) { return inhibited ? 0 : ui_st.brightness; }
+// The user's brightness, inhibited too: a key lights the inhibit's notice as usual (p25-trunking.md 5.1)
+uint8_t ui_app_brightness(void) { return ui_st.brightness; }
 
 #if CONFIG_BACKLIGHT_TEST
 // The backlight tests hold the light: the UI task's dim and off times and key wake-ups leave it alone while held
@@ -2543,7 +2544,7 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 		inhibited = v->remote_inhibit;
 		last_use_ms = now;	// auto power-off counts from here, not from before the inhibit
 		off_warned = false;
-		ui_go_home();	// on: nothing left open behind the blank screen; off: Home
+		ui_go_home();	// on: nothing left open behind the notice; off: Home
 		ui_st.toast = NULL;
 		return true;
 	}
@@ -2827,7 +2828,7 @@ void ui_app_draw(void)
 static void draw_screen(void)
 {
 	if (inhibited) {
-		gfx_clear(0);	// black, or paper on a 1 bpp panel: as when off
+		ui_draw_inhibited();
 		return;
 	}
 #if CONFIG_HOTSPOT

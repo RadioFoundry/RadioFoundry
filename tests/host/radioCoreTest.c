@@ -948,6 +948,7 @@ static void test_remote_inhibit_dark(void)
 	poll_for(500);
 	CHECK(sm.view.state != RS_TX && sm.view.tx_deny == TXDENY_REMOTE_INHIBIT && hw.tx_calls == 0 &&
 	      !hw.led[LED_RED] && sm.view.leds == 0);
+	CHECK(!radio_view_wakes(&sm.view));	// the refusal doesn't light the screen: only the key does
 	req(RREQ_PTT, 0);
 	poll_for(500);
 #if CONFIG_VIBRATE

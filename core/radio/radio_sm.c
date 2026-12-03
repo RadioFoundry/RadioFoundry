@@ -436,6 +436,9 @@ uint8_t radio_sm_squelch_open_below(uint8_t level)
 
 bool radio_view_wakes(const radio_view_t *v)
 {
+	if (v->remote_inhibit) {
+		return false;		// only a key lights an inhibited radio (p25-trunking.md 5.1)
+	}
 	if (v->hotspot) {
 		return false;		// the host's traffic
 	}
