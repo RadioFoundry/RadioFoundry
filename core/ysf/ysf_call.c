@@ -397,6 +397,17 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 		return;
 	}
 	c->stats.fec_bits += (uint32_t)f->fich_errs;
+	// A test frame (FI 3) is no part of a call, whatever its DT: it starts none and carries no voice or data. A call
+	// that turns into test frames ends as one whose signal went, after as many as the framer's loss takes
+	// (ysf.md 4.3)
+	if (f->fich.fi == YSF_FI_TEST) {
+		if (c->tests < ysf_air_mode.lost_frames)
+			c->tests++;
+		if (c->tests >= ysf_air_mode.lost_frames)
+			call_end(c);
+		return;
+	}
+	c->tests = 0;
 	// A data transmission (room data, ysf.md 9.3): no call, its frames to the reply being parsed
 	if (f->fich.dt == YSF_DT_DATA) {
 		on_data(c, f);

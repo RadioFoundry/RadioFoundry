@@ -192,6 +192,7 @@ typedef struct {
 	uint8_t ft;			// the call's last FN: 6, or 7 with a position, in DN
 	bool vw_first;			// VW: the header was the last frame, so the next carries CSD3
 	uint8_t dch_fn;			// the last DCH read
+	uint8_t tests;			// test frames (FI 3) in a row
 	bool pos_src;			// ... and this cycle's FN 1 named the caller: its position is that caller's
 	bool pos_half;			// FN 6 of a position message is in pos, its FN 7 to come
 	uint8_t pos[YSF_POS_BYTES];

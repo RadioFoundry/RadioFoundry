@@ -230,6 +230,7 @@ Commercial radios have lower case letters in theirs; ours never does (6.3).
 | Communications frame | The DG-ID, DT and MR from the FICH; the DCH by FN (DN's or V/D mode 1's: 3.6); five voice frames if DT is 0, 2 or 3, else none (shown as not DN voice). A sender may switch between V/D mode 1 and 2 in a call: the call goes on, each frame read by its own DT. A VW frame with FN 0 and FT 1 is the first: CSD3 and two voice frames |
 | A frame whose FICH fails | Taken as the communications frame due, for up to three in a row: its DCH as the next FN, its voice played. In VW it holds CSD3 only straight after the header: its place must not be taken by DN's count |
 | Terminator | The callsigns from its CSD1 if none are known (a VW call joined late: nothing between the first frame and the terminator names the caller), then the call ends |
+| Test frame (FI 3), any DT | Ignored: no call starts and its payload is not read; whether a frame whose FICH fails is placed stays as before it. Four in a row (400 ms) end a call, as a lost signal does |
 | 400 ms without a sync | The call ends |
 
 ## 5. The radio core

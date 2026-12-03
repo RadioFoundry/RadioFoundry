@@ -1537,6 +1537,52 @@ static void testVd1(void)
 	      s.call.src);
 }
 
+// ── Test frames (FI 3): no call, no voice, no data; a call that turns into them ends after four (ysf.md 4.3) ──
+static void test_frame(ysf_call_rx_t *c, uint8_t dt)
+{
+	static uint8_t frame[YSF_FRAME_BYTES];
+	uint8_t v[YSF_VOICE_BYTES];
+	ysf_rx_frame_t rf = { .fich = { .fi = YSF_FI_TEST, .cs = 2, .ft = 6, .dt = dt }, .hard = frame };
+
+	memset(frame, 0, sizeof frame);
+	ysf_frame_begin(frame);
+	ysf_fich_put(frame, &rf.fich);
+	voice_frame(v);
+	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++)
+		ysf_vd1_put(frame, n, v);
+	c->rx.frame(&rf, c->rx.ctx);
+}
+
+static void testTestFrames(void)
+{
+	static ysf_call_rx_t rx;
+	static sink_t s;
+
+	// Alone, of any DT: nothing starts
+	memset(&s, 0, sizeof s);
+	ysf_call_rx_init(&rx, &call_sink, &s);
+	for (uint8_t dt = 0; dt < 4; dt++)
+		test_frame(&rx, dt);
+	CHECK(s.starts == 0 && s.nvoice == 0 && !rx.active && rx.stats.data_frames == 0,
+	      "test frames alone: starts %u voice %u data %u", s.starts, s.nvoice, rx.stats.data_frames);
+
+	// Inside a DN call: three leave it running, its voice going on after them
+	pos_frames(&rx, "N1ABC", false, 0, 3, -1);
+	for (uint8_t k = 0; k < 3; k++)
+		test_frame(&rx, k == 1 ? YSF_DT_DATA : YSF_DT_VD1);
+	pos_frames(&rx, "N1ABC", false, 4, 6, -1);
+	CHECK(s.starts == 1 && s.ends == 0 && rx.active && s.nvoice == 35 && rx.stats.vd1 == 0,
+	      "three test frames in a call: starts %u ends %u voice %u", s.starts, s.ends, s.nvoice);
+
+	// Four in a row end it, and a call after them is a new one
+	for (uint8_t k = 0; k < 4; k++)
+		test_frame(&rx, YSF_DT_VD2);
+	CHECK(s.ends == 1 && !rx.active && s.nvoice == 35, "four test frames end the call: ends %u voice %u", s.ends,
+	      s.nvoice);
+	pos_frames(&rx, "N1ABC", false, 0, 1, -1);
+	CHECK(s.starts == 2 && rx.active && s.call.late, "a call after the test frames: starts %u", s.starts);
+}
+
 int main(void)
 {
 	testRid();
@@ -1545,6 +1591,7 @@ int main(void)
 	testCallThroughFramer();
 	testPos();
 	testVd1();
+	testTestFrames();
 	testLongCycle();
 	testEngines();
 	testVwChannels();
