@@ -271,6 +271,9 @@ usrp_parse_t usrp_parse(const uint8_t *buf, size_t len, usrp_header_t *h, int16_
 			pcm[i] = usrp_ulaw_decode(p[i]);
 		}
 		*samples = USRP_FRAME_SAMPLES;
+#else
+	} else if (h->type == USRP_TYPE_VOICE_ULAW) {
+		return USRP_PARSE_FORM;
 #endif
 #if USRP_ADPCM
 	} else if (h->type == USRP_TYPE_VOICE_ADPCM) {

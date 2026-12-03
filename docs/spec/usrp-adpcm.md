@@ -103,7 +103,7 @@ The form follows the radio's host link (section 3); there is no setting or switc
 
 | Radio | Sends | Takes |
 |---|---|---|
-| No USB networking: the IP link is PPP on the UART at 115200 baud ([feature-matrix.md](../feature-matrix.md), `USB_NETWORK` off) | IMA / DVI ADPCM, type 5, this section | ADPCM, PCM, mu-law |
+| No USB networking: the IP link is PPP on the UART at 115200 baud ([feature-matrix.md](../feature-matrix.md), `USB_NETWORK` off) | IMA / DVI ADPCM, type 5, this section | ADPCM, PCM (a mu-law frame is refused and never keys the radio) |
 | USB networking (CDC-NCM, 12 Mbit/s) | 16-bit PCM, type 0, as before this page | PCM, mu-law |
 
 A client answers in the form the radio sends: the type of the radio's frames says which. PCM does not fit the UART
