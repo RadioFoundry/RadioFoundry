@@ -66,9 +66,14 @@ typedef struct {
 	uint32_t mpxid;
 } usrp_header_t;
 
-// G.711 mu-law (ITU-T G.711), 16-bit linear in and out (the 14-bit code range scaled by 4)
+// G.711 mu-law (ITU-T G.711), 16-bit linear in and out (the 14-bit code range scaled by 4). Not in an ADPCM build
+// (USRP_ADPCM, config.h): a UART radio's peers send ADPCM or PCM, and the flash goes to the ADPCM codec. A VOICE_ULAW
+// frame is then a type it doesn't know: taken as valid, no audio
+#define USRP_ULAW		(!USRP_ADPCM)
+#if USRP_ULAW
 uint8_t usrp_ulaw_encode(int16_t pcm);
 int16_t usrp_ulaw_decode(uint8_t code);
+#endif
 
 // IMA / DVI ADPCM (USRP_ADPCM, config.h): the coder state, which encoder and decoder keep in step
 typedef struct {
