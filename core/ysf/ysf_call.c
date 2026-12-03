@@ -337,8 +337,8 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 		// reply lost a frame)
 		c->stats.fich_fail++;
 		c->wx.broken = true;
-		if (!c->active)
-			return;
+		if (!c->active || c->call.dt == YSF_DT_DATA)
+			return;		// a data transmission has no voice to hold (the reply is dropped as broken)
 		if (c->call.dt == YSF_DT_VD2 && ysf_dch_get(f->hard, f->soft, w, buf) >= 0)
 			on_dch(c, c->next_fn, buf);
 		c->next_fn = (uint8_t)(c->next_fn >= c->ft ? 0 : c->next_fn + 1);

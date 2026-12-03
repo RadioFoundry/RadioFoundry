@@ -177,12 +177,12 @@ static const flow_t flows[] = {
 	{ "E YSF Voice: VW", "ysf ok 5 ok down down ok down down down", "ok", "focus=Voice shows=VW", 1, false },
 	{ "E YSF RX DG-ID: typed", "ysf ok 5 ok down down ok down down", "ok 3 5 ok", "focus=RX_DG-ID shows=35", 4, false },
 	// Rooms (ysf.md 9): tile 3 on YSF opens it; the node's status, a typed room ID connected, the room list
-	{ "Q YSF: tile 3 is Rooms", "dlmode:ysf", "quick 3", "screen=rooms shows=Refresh shows=Node", 2, false },
+	{ "Q YSF: tile 3 is Rooms", "dlmode:ysf", "quick 3", "screen=rooms shows=Refresh shows=Node hides=DG-ID", 2, false },
 	{ "T YSF: 0 in Tools is Rooms", "dlmode:ysf", "ok 6 0", "screen=rooms shows=Node", 3, false },
 	{ "H YSF: # on Home is Rooms", "dlmode:ysf", "ctx", "screen=rooms shows=Node", 1, false },
-	// The DG-IDs: quick settings tile 8 (Width's place) and the Rooms page's first row send; tile 2 (the squelch's,
-	// which doesn't gate YSF) and the Rooms page's second row hear (00: every DG-ID, so a gateway's answer on another
-	// one still plays); a channel's for now. Tiles 5 and 6 are empty on a channel (Monitor and VOX are FM's)
+	// The DG-IDs: quick settings tile 8 (Width's place) sends; tile 2 (the squelch's, which doesn't gate YSF) hears
+	// (00: every DG-ID, so a gateway's answer on another one still plays); a channel's for now. Tiles 5 and 6 are
+	// empty on a channel (Monitor and VOX are FM's)
 	{ "Q YSF: tile 8 is the TX DG-ID", "dlmode:ysf", "quick 8", "screen=quick shows=TX_DG", 2, false },
 	{ "Q YSF: tile 2 is the RX DG-ID", "dlmode:ysf", "quick 2 1 7 ok", "dgid=0 rxdgid=17 shows=RX_DG shows=17", 5, false },
 	{ "Q YSF: tile 5 sends GPS", "dlmode:ysf", "quick 5", "screen=quick shows=GPS hides=MON toast=GPS_in_YSF_calls_on pos_ysfgps=1", 2, false },
@@ -193,9 +193,6 @@ static const flow_t flows[] = {
 	{ "Q YSF VFO: tile 5 stays TX freq", "ok 4 up ok dlmode:ysf", "quick 5 up ok", "txfreq=147120000", 4, false },
 	{ "Q YSF: DG-ID typed", "dlmode:ysf", "quick 8 2 5 ok", "dgid=25 rxdgid=0 shows=25", 5, false },
 	{ "Q YSF: DG-ID stepped down from 00", "dlmode:ysf", "quick 8 down ok", "dgid=99", 4, false },
-	{ "W Rooms: DG-ID row typed", "dlmode:ysf quick 3", "ok 1 2 ok", "screen=rooms dgid=12 rxdgid=0 shows=12", 4, false },
-	{ "W Rooms: DG-ID row, BACK leaves it", "dlmode:ysf quick 3", "ok 1 2 back", "screen=rooms dgid=-1", 4, false },
-	{ "W Rooms: RX DG-ID row typed", "dlmode:ysf quick 3", "down ok 1 2 ok", "screen=rooms rxdgid=12 dgid=0 shows=12", 5, false },
 	// Recent: a YSF call by its callsign and DG-ID; no DMR actions for it
 	{ "R YSF call in Recent", "dlmode:ysf ysfrx:N1ABC,12", "ok 3", "screen=recent shows=N1ABC hides=DG-ID", 2, false },
 	{ "R YSF call in Recent: the distance", "dlmode:ysf ysfrx:N1ABC,12 ysfgps:12300,45 ysfend", "ok 3", "screen=recent shows=N1ABC shows=12km", 2, false },
@@ -217,21 +214,21 @@ static const flow_t flows[] = {
 	{ "H YSF idle: the second caller", "dlmode:ysf ysfrx:N1ABC,12 ysfrx:N2ABC,12 ysfend", "", "screen=home shows=N2ABC", 0, false },
 	{ "R YSF: a caller right after our own echo", "dlmode:ysf ysfrx:N0CALL,0,e ysfrx:N2ABC,12 ysfend", "ok 3", "screen=recent shows=N2ABC hides=N0CALL", 2, false },
 	{ "R YSF call in Recent: no actions", "dlmode:ysf ysfrx:N1ABC,12", "ok 3 ctx", "screen=recent toast=No_actions_here", 3, false },
-	{ "W Rooms: Refresh asks the node", "dlmode:ysf quick 3", "down down ok", "screen=rooms wxcmd=0 shows=Waiting...", 3, false },
-	{ "W Rooms: OK on Room ID asks too", "dlmode:ysf quick 3", "down down down down down ok", "screen=rooms wxcmd=0", 6, false },
-	{ "W Rooms: the node's answer", "dlmode:ysf quick 3 down down ok", "wxdx", "screen=rooms shows=NODE", 0, false },
-	{ "W Rooms: the node's room and its ID", "dlmode:ysf quick 3 down down ok wxdx", "down down down", "screen=rooms shows=TEST shows=27299", 3, false },
+	{ "W Rooms: Refresh asks the node", "dlmode:ysf quick 3", "ok", "screen=rooms wxcmd=0 shows=Waiting...", 1, false },
+	{ "W Rooms: OK on Room ID asks too", "dlmode:ysf quick 3", "down down down ok", "screen=rooms wxcmd=0", 4, false },
+	{ "W Rooms: the node's answer", "dlmode:ysf quick 3 ok", "wxdx", "screen=rooms shows=NODE", 0, false },
+	{ "W Rooms: the node's room and its ID", "dlmode:ysf quick 3 ok wxdx", "down down down", "screen=rooms shows=TEST shows=27299", 3, false },
 	{ "W Rooms: a typed room connected", "dlmode:ysf quick 3", "2 7 2 9 9 ok", "wxcmd=1 wxarg=27299", 6, false },
 	{ "W Rooms: connect without a room ID", "dlmode:ysf quick 3", "2 back back ok", "wxcmd=-1 toast=Type_a_room_ID_first", 4, false },
-	{ "W Rooms: disconnect", "dlmode:ysf quick 3", "down down down down down down down ok", "wxcmd=2", 8, false },
-	{ "W Rooms: the room list", "dlmode:ysf quick 3", "down down down down down down down down ok wxrooms:3", "screen=room-list wxcmd=3 wxarg=1 shows=ROOM0 shows=ROOM2 shows=Next_page", 9, false },
-	{ "W Rooms: a room picked connects", "dlmode:ysf quick 3 down down down down down down down down ok wxrooms:3", "down ok", "screen=rooms wxcmd=1 wxarg=20001", 2, false },
-	{ "W Rooms: the next page", "dlmode:ysf quick 3 down down down down down down down down ok wxrooms:3", "down down down ok", "wxcmd=3 wxarg=4", 4, false },
-	{ "W Rooms: the next page unanswered is asked for again", "dlmode:ysf quick 3 down down down down down down down down ok wxrooms:3 down down down ok wait:9000", "ok", "wxcmd=3 wxarg=4", 1, false },
+	{ "W Rooms: disconnect", "dlmode:ysf quick 3", "down down down down down ok", "wxcmd=2", 6, false },
+	{ "W Rooms: the room list", "dlmode:ysf quick 3", "down down down down down down ok wxrooms:3", "screen=room-list wxcmd=3 wxarg=1 shows=ROOM0 shows=ROOM2 shows=Next_page", 7, false },
+	{ "W Rooms: a room picked connects", "dlmode:ysf quick 3 down down down down down down ok wxrooms:3", "down ok", "screen=rooms wxcmd=1 wxarg=20001", 2, false },
+	{ "W Rooms: the next page", "dlmode:ysf quick 3 down down down down down down ok wxrooms:3", "down down down ok", "wxcmd=3 wxarg=4", 4, false },
+	{ "W Rooms: the next page unanswered is asked for again", "dlmode:ysf quick 3 down down down down down down ok wxrooms:3 down down down ok wait:9000", "ok", "wxcmd=3 wxarg=4", 1, false },
 	{ "W Rooms: its key on the page opens no second one", "dlmode:ysf roomskey roomskey roomskey", "back", "screen=home", 1, false },
 #if CONFIG_CHANNEL_EDIT
-	{ "W Rooms: a search's next page", "dlmode:ysf quick 3 down down down down down down down down ok wxsearch:20", "down down down down down down down down down down down down down down down down down down down down ok", "wxcmd=4 wxarg=21", 21, false },
-	{ "W Rooms: a search's page counted", "dlmode:ysf quick 3 down down down down down down down down ok wxsearch:20", "", "screen=room-list shows=1-20_of_25", 0, false },
+	{ "W Rooms: a search's next page", "dlmode:ysf quick 3 down down down down down down ok wxsearch:20", "down down down down down down down down down down down down down down down down down down down down ok", "wxcmd=4 wxarg=21", 21, false },
+	{ "W Rooms: a search's page counted", "dlmode:ysf quick 3 down down down down down down ok wxsearch:20", "", "screen=room-list shows=1-20_of_25", 0, false },
 #endif
 	{ "E YSF DG-ID: saved with the channel", "ysf ok 5 ok down down ok down ok 4 2 ok", "long:ok",
 	  "screen=channel writes=1 shows=42", 1, true },

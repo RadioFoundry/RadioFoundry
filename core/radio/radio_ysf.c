@@ -436,18 +436,26 @@ bool radio_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
 	return ok;
 }
 
+// The parser's bytes as they come in (the provider's task appends them): read again until pos and end held still
+// across the copy, so the length, the bytes and the end marker are of one moment. A few tries, then the last one
 uint16_t radio_ysf_wx_raw(uint8_t out[YSF_WX_HDR], uint16_t *end)
 {
 	const ysf_engine_t *e = eng;
-	uint16_t n;
+	uint16_t pos = 0;
 
 	*end = 0;
 	if (e == NULL)
 		return 0;
-	n = e->rx.wx.pos < YSF_WX_HDR ? e->rx.wx.pos : YSF_WX_HDR;
-	memcpy(out, e->rx.wx.hdr, n);
-	*end = e->rx.wx.end;
-	return e->rx.wx.pos;
+	for (int tries = 0; tries < 4; tries++) {
+		pos = __atomic_load_n(&e->rx.wx.pos, __ATOMIC_ACQUIRE);
+		*end = __atomic_load_n(&e->rx.wx.end, __ATOMIC_ACQUIRE);
+		memcpy(out, e->rx.wx.hdr, pos < YSF_WX_HDR ? pos : YSF_WX_HDR);
+		__atomic_thread_fence(__ATOMIC_ACQUIRE);
+		if (__atomic_load_n(&e->rx.wx.pos, __ATOMIC_RELAXED) == pos &&
+		    __atomic_load_n(&e->rx.wx.end, __ATOMIC_RELAXED) == *end)
+			break;
+	}
+	return pos;
 }
 
 bool radio_ysf_begin(const channel_t *ch, uint16_t number)

@@ -1497,7 +1497,7 @@ class DebugLink:
 
     def ysf_settings_update(self, **kw):
         """ysf_settings with the DG-IDs in force (the ysf view section) changed only where kw says. In force means
-        ysf.run.*, not the RAM ones (ysf.tx_dgid): the keypad, the Rooms page and a channel set the DG-IDs without op
+        ysf.run.*, not the RAM ones (ysf.tx_dgid): the keypad and a channel set the DG-IDs without op
         44, and a bench switch alone (tone=off) reset them to the RAM's 0/0 (#999)."""
         v = self.view(["ysf"])
         if v.get("ysf.built") != "1":

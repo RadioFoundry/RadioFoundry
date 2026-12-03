@@ -1166,6 +1166,7 @@ static void testRooms(void)
 	uint8_t cmd[YSF_WX_CMD_MAX];
 	uint8_t n;
 	uint16_t len;
+	uint32_t held, fails;
 
 	// Commands, byte for byte
 	// As a commercial portable sends them (an off-air recording; its sequence byte counts, ours stays 0)
@@ -1241,10 +1242,14 @@ static void testRooms(void)
 	      "list: n %u kind %u rooms %u total %u", wx_n, wx_got.kind, wx_got.rooms, wx_got.rooms_total);
 	CHECK(!strcmp(wx_got.room[0].id, "10000") && !strcmp(wx_got.room[19].name, "ROOM-19") && wx_got.room[19].users == 19,
 	      "list: rooms read");
-	// A frame lost: the reply is dropped, not taken half
+	// A frame lost: the reply is dropped, not taken half; the lost frame is not held as voice
 	wx_n = 0;
+	held = rx.stats.voice_held;
+	fails = rx.stats.fich_fail;
 	send_data(&rx, &fr, d, len, 3);
 	CHECK(wx_n == 0, "a lost frame drops the reply");
+	CHECK(rx.stats.fich_fail != fails && rx.stats.voice_held == held, "a lost data frame held no voice: %u",
+	      (unsigned)(rx.stats.voice_held - held));
 	// The list held is the one on the screen (list_keep): another one that comes in is not taken, whole or not
 	rx.wx.list_torn = false;
 	rx.wx.list_keep = true;

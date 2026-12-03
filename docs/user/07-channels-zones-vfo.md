@@ -445,9 +445,8 @@ and room nodes hear it as they hear a commercial portable.
   the DG-ID decides what plays. The squelch level only tells scan and dual watch when to stop on the channel, so it
   isn't in the quick settings on YSF (the radio-wide level is **Settings > Talk & listen > Default squelch**). A
   room data transmission from a repeater shows as "DATA:" and its callsign, and goes into Recent.
-- **TX DG-ID**: quick settings tile **8**, or the first row of the Rooms page (# on Home), sets the DG-ID PTT sends.
-  **RX DG-ID**: quick settings tile **2**, or the second row of the Rooms page, sets the one heard: 00 hears every
-  DG-ID, another value only calls with that DG-ID. Type two digits or step with Up/Down, **OK** sets it. In the VFO they stay until the radio is
+- **TX DG-ID**: quick settings tile **8** sets the DG-ID PTT sends. **RX DG-ID**: quick settings tile **2** sets the
+  one heard: 00 hears every DG-ID, another value only calls with that DG-ID. Type two digits or step with Up/Down, **OK** sets it. In the VFO they stay until the radio is
   switched off; on a stored channel they last until you change channel. To keep a channel's DG-IDs, set them in the
   channel editor (DN or VW too, in **Voice**).
 - **Position**: a DN caller that sends its position is shown with its distance and direction from you, when your
@@ -484,7 +483,6 @@ network): it asks the node where it is, connects it to a room, disconnects it, a
 
 | Row | What it does |
 |---|---|
-| TX DG-ID, RX DG-ID | The DG-IDs sent and heard (as quick settings tiles 8 and 2) |
 | Refresh | Asks the node where it is. **OK** on Node, Room or Room ID does the same |
 | Node | The node's name; until it answers the row says "Waiting...", and "No answer" after 8 s |
 | Room | The room the node is in, or None |

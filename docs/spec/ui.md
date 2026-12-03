@@ -239,9 +239,8 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
 - On YSF the quick settings are: 2 RX DG-ID (the squelch doesn't gate YSF), 3 Rooms (no tones), 5 Send GPS on a
   channel (Monitor opens FM's audio only; On / Off, the radio-wide setting of Settings > Location, [ysf.md](ysf.md) 5.6; the VFO's 5 stays TX freq), 6 Voice
   (OK changes what PTT sends, DN or VW), 8 TX DG-ID (no width). A
-  DG-ID tile: Up/Down step 0-99, digits type two, OK sets it, the other one stays (`ui_svc_ysf_set`). The Rooms
-  page's TX DG-ID and RX DG-ID rows do the same. In the VFO they stay; on a stored channel they last until another channel is taken
-  (`radio_ysf_settings_t.temp_chan`). # on Home opens Rooms (a YSF call has no
+  DG-ID tile: Up/Down step 0-99, digits type two, OK sets it, the other one stays (`ui_svc_ysf_set`). In the VFO they stay; on a
+  stored channel they last until another channel is taken (`radio_ysf_settings_t.temp_chan`). # on Home opens Rooms (a YSF call has no
   caller's actions). Recent lists a YSF call the same way ("VW: N1ABC") with, when known, the last distance (`ui_recent_t.ysf`); a dual watch pane names the caller the same way, the distance on its third row where the second has no room; Hub > last caller, call back
   and # skip it, its actions toast "No actions here".
 - Settings > My radio adds, with `CONFIG_YSF`, two rows. YSF callsign: OK opens text entry (up to 10 characters); OK

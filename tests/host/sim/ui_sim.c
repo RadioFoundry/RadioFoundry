@@ -991,7 +991,7 @@ void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
 	strcpy(out, sim_names[UI_NAME_YSF_CALL][0] ? sim_names[UI_NAME_YSF_CALL] : sim_no_ysf_call ? "" : "N0CALL");
 }
 static radio_view_t view;	// (defined again below: one object)
-// The DG-IDs set (quick settings, the Rooms page): the view shows them at once; dgid (transmit), rxdgid and dgchan
+// The DG-IDs set (quick settings): the view shows them at once; dgid (transmit), rxdgid and dgchan
 // in the results
 static int sim_dgid = -1, sim_rxdgid = -1, sim_dgchan = -1;
 bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan)

@@ -66,7 +66,7 @@ def test_ysf_settings_sends_the_bench_byte():
 
 
 def test_ysf_bench_alone_keeps_the_dgids_in_force():
-    # The DG-IDs set from the keypad or the Rooms page are ysf.run.*; the RAM ones stay 0/0. A bench switch alone
+    # The DG-IDs set from the keypad are ysf.run.*; the RAM ones stay 0/0. A bench switch alone
     # sent those 0/0 and moved the radio off its DG-ID (#999)
     sent = []
     link = rfoundry_debug.DebugLink.__new__(rfoundry_debug.DebugLink)

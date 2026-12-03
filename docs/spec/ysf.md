@@ -234,7 +234,7 @@ Commercial radios have lower case letters in theirs; ours never does (6.3).
 | 0 | every DN and VW call, whatever its DG-ID |
 | 1-99 | DN and VW calls with that DG-ID only; the rest show as "Other DG-ID: not played" |
 
-PTT sends the transmit DG-ID. A channel stores both, and the channel editor, quick settings and the Rooms page set
+PTT sends the transmit DG-ID. A channel stores both, and the channel editor and quick settings set
 them apart: a gateway or a parrot may answer on another DG-ID (often 00) than the one it was called on, so the usual
 setting sends a group's DG-ID and hears 00. Quick settings tile 8 sets the one sent, tile 2 the one heard. On a stored
 channel they hold for now: another channel taken (of any mode, the VFO too) drops them, dual watch's looks don't.
@@ -476,7 +476,7 @@ reply up to a few seconds later:
 | Item | Rule |
 |---|---|
 | Where | Tools > Rooms (key 0 there, while no zone offer waits), # on Home and quick settings tile 3 on a YSF channel (Tone's place: YSF has no tones), a key set to Rooms (`KEYFN_YSF_ROOMS`). Off a YSF channel: "Rooms: on a YSF channel" |
-| The page | TX DG-ID (as quick settings tile 8: OK, two digits, OK sets it; BACK leaves it), RX DG-ID (as tile 2), Refresh (asks for the status, as OK on the next three rows does), Node, Room, Room ID (the room the node is in, as it said), Connect (the room ID to go to: digits type it anywhere on the page, kept while the radio runs; OK connects), Disconnect, Rooms (the list, 20 a page), Search (text entry; its result pages like the list) |
+| The page | Refresh (asks for the status, as OK on the next three rows does), Node, Room, Room ID (the room the node is in, as it said), Connect (the room ID to go to: digits type it anywhere on the page, kept while the radio runs; OK connects), Disconnect, Rooms (the list, 20 a page), Search (text entry; its result pages like the list) |
 | Transmitting | As PTT: in dual watch on the selected channel, and a scan ends as PTT ends it |
 | Waiting | Until the node answers what was asked: "Waiting..."; "No answer" after 8 s |
 | State | `radio_ysf_wx`: the last reply's fields, what was asked; `radio_ysf_wx_room`: the page of rooms. The provider's task writes them, the screens read them under a sequence count. A list shows once it is whole and its end checked: while one comes in over the list held, and after one that broke off, there is none. The list on the screen stays until another is asked for (another station's answer isn't taken); a page asked for and not answered leaves it, so Next page asks for the same page again |
