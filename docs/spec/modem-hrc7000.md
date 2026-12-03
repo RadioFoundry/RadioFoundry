@@ -901,9 +901,10 @@ Standard CTCSS addresses (datasheet table 59; RX uses the same addresses in CTCS
 
 The address order is not ascending; map from frequency, not from a list index. Other tones: USER_DEFINE_CTC. TX
 sub-audio deviation via SUBVOICE_COEF b15:8 (typical 350 Hz narrow, 600 Hz wide). The FM_BANDWIDTH bits don't scale
-it: the reset value 0x28 gives 300 Hz CTCSS at both bandwidths, on both bands (measured). RadioFoundry writes 0x32 at 12.5 kHz
-(375 Hz, 15 % of 2.5 kHz; measured 374-392 Hz on two boards, UHF and VHF) and 0x64 at 25 kHz. DCS gets a third of the deviation from the same value (0x28: 100 Hz), and reads the field as signed:
-0xF0 sent the code inverted at about 40 Hz. RadioFoundry writes three times the CTCSS value for DCS, capped at 0x7F: 0x7F at
+the sub-audio deviation: the reset value 0x28 gives 300 Hz CTCSS at both bandwidths, on both bands (measured).
+RadioFoundry writes 0x32 at 12.5 kHz (375 Hz, 15 % of 2.5 kHz; measured 374-392 Hz on two boards, UHF and VHF) and 0x64
+at 25 kHz (750 Hz expected, unmeasured; 0x50 gave 600 Hz, UHF). DCS gets a third of the deviation from the same value
+(0x28: 100 Hz), and reads the field as signed: 0xF0 sent the code inverted at about 40 Hz. RadioFoundry writes three times the CTCSS value for DCS, capped at 0x7F: 0x7F at
 both bandwidths (323 Hz, measured, UHF; 0x78 gave 305 Hz). The boot stub's restart doesn't reset the modem, so the field
 keeps the last transmission's value; RadioFoundry's init writes 0x32 rather than reading it back (one board read 0xFF there
 after a 25 kHz transmission and sent CTCSS at 1.9 kHz deviation, measured). When FM_PTT drops, the chip sends
