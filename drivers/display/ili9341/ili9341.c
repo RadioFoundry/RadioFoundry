@@ -146,11 +146,6 @@ ili9341_glass_t ili9341_glass(uint8_t variant)
 	if (variant == ILI9341_VARIANT_3) {
 		return (ili9341_glass_t){ 320, 240, 0, 0 };
 	}
-	if (variant == ILI9341_VARIANT_0) {
-		// About 230 columns of this glass show, and at column 10 the picture sat 4 columns right of center (seen on
-		// a radio): a dark strip on the left, the last column against the bezel
-		return (ili9341_glass_t){ 220, 176, 6, 72 };
-	}
 	return (ili9341_glass_t){ 220, 176, 10, variant == ILI9341_VARIANT_REG ? 0 : 72 };
 }
 

@@ -110,18 +110,17 @@ static void test_command_variants(void)
 	CHECK(ili9341_init_seq(7) == NULL);
 }
 
-// Variant 3 is the full panel; the 220 x 176 panels sit at column 10 (variant 0 at 6), the command-style ones (0, 2) at
-// row 72 too
+// Variant 3 is the full panel; the 220 x 176 panels sit at column 10, the command-style ones (0, 2) at row 72 too
 static void test_glass(void)
 {
 	ili9341_glass_t g = ili9341_glass(ILI9341_VARIANT_3);
 	CHECK(g.width == 320 && g.height == 240 && g.x_off == 0 && g.y_off == 0);
 	g = ili9341_glass(ILI9341_VARIANT_REG);
 	CHECK(g.width == 220 && g.height == 176 && g.x_off == 10 && g.y_off == 0);
-	g = ili9341_glass(ILI9341_VARIANT_0);
-	CHECK(g.width == 220 && g.height == 176 && g.x_off == 6 && g.y_off == 72);
-	g = ili9341_glass(ILI9341_VARIANT_2);
-	CHECK(g.width == 220 && g.height == 176 && g.x_off == 10 && g.y_off == 72);
+	for (uint8_t v = ILI9341_VARIANT_0; v <= ILI9341_VARIANT_2; v += 2) {
+		g = ili9341_glass(v);
+		CHECK(g.width == 220 && g.height == 176 && g.x_off == 10 && g.y_off == 72);
+	}
 	// Every glass fits the controller's 240 x 320 frame memory and the longest line
 	for (uint8_t v = 0; v < ILI9341_VARIANTS; v++) {
 		g = ili9341_glass(v);
