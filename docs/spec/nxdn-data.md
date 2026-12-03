@@ -18,8 +18,8 @@ conventional.
 
 ## Wire profile
 
-NXDN TS 1-A v1.3 §§4.5.2.3, 4.5.5, 4.6, 5.2, 6.3, 6.4.1.3–6, 6.4.1.8, 6.5.19–21 and 9.3 define the
-frame, messages and CRC. TS 1-B v1.3 §§4.2, 5 and 8.1.4 define the conventional sequence.
+NXDN TS 1-A v2.0 §§4.5.2.3, 4.5.5, 4.6, 5.2, 6.3, 6.4.1.3–6, 6.4.1.8, 6.5.19–21 and 9.3 define the
+frame, messages and CRC. TS 1-B v2.0 §§4.2, 5, 8.1.4 and 8.2 define the conventional sequence.
 Support unconfirmed, single-fragment Data Calls at either configured NXDN rate.
 Clear calls are always supported. Keyed data uses the 15-bit NXDN Scrambler when
 `CONFIG_NXDN_SCRAMBLER` is enabled.

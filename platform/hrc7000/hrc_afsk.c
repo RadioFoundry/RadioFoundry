@@ -172,7 +172,7 @@ const hal_afsk_t hrc_afsk = {
 	.tx_busy = tx_busy,
 	.tx_stop = tx_stop,
 #if CONFIG_APRS_RX && CONFIG_DMR
-	.rx_rate_hz = HRC7000_FM_RX_RATE,
+	.rx_rate_hz = HAL_AFSK_RX_RATE(HRC7000_FM_RX_RATE),
 	.rx_start = rx_start,
 	.rx_read = hrc_fm_rx_read,
 	.rx_stop = rx_stop,
