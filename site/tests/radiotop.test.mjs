@@ -74,7 +74,42 @@ test("a radio without a display gets no screen line", async () => {
 	assert.match(ui, /const noScreen = \(\) => hasNoScreen\(S\(\)\.radio\);/);
 	const app = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	assert.match(app, /const noScreen = \(\) => hasNoScreen\(S\.radio\);/);
-	assert.match(ui, /noScreen\(\) \? "flash\.c7\.connect\.no_keys_dark" : "flash\.c7\.connect\.no_keys"/);
+	assert.match(ui, /noScreen\(\) \? "flash\.c7\.connect\.no_keys_dark" : ledSaid\("flash\.c7\.connect\.no_keys"\)/);
 	for (const [k, v] of Object.entries(en)) if (k.includes("_noscreen")) assert.ok(!/screen|display/i.test(v), `${k} names a screen`);
 	assert.ok(en["flash.c7.connect.no_keys_dark"] && !/screen/i.test(en["flash.c7.connect.no_keys_dark"]));
+});
+
+test("a radio whose status blink looks green is told so, in every language and on the picture", () => {
+	// the connect step's and the radio page's text that names the blink's color, with the picture's: each has a green
+	// twin, translated (not the yellow text copied). The radio page's choice is checked in site/tests/i18n_test.py
+	const said = Object.keys(en).filter((k) => (k.startsWith("flash.c7.connect.") || k.startsWith("radio.c7_step"))
+		&& !k.endsWith("_green") && /yellow/i.test(en[k]));
+	assert.ok(said.some((k) => k.startsWith("flash.c7.connect.")) && said.includes("radio.c7_step3"), said.join(", "));
+	const twins = [...said, ...["tag_wait", "tag_busy", "led_wait", "led_busy"].map((k) => `flash.c7.visual.${k}`)];
+	for (const lang of ["en", "es", "it", "zh"]) {
+		const cat = JSON.parse(readFileSync(new URL(`../i18n/${lang}.json`, import.meta.url), "utf8"));
+		for (const k of twins) {
+			assert.ok(cat[`${k}_green`], `${lang} has ${k}_green`);
+			assert.notEqual(cat[`${k}_green`], cat[k], `${lang} ${k}_green differs from ${k}`);
+		}
+	}
+	for (const k of twins) {
+		assert.match(en[`${k}_green`], /green/i);
+		assert.doesNotMatch(en[`${k}_green`], /yellow/i);
+	}
+	// the flasher says the connect step's text through ledSaid
+	const ui = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
+	for (const k of said.filter((k) => k.startsWith("flash.c7.connect."))) {
+		const uses = ui.match(new RegExp(`[^\\n]{0,8}"${k.replace(/\./g, "\\.")}"`, "g")) || [];
+		assert.ok(uses.length > 0 && uses.every((u) => u.endsWith(`ledSaid("${k}"`)), `${k} is said through ledSaid: ${uses}`);
+	}
+	const calls = ui.match(/radioTop\([^\n]*\);/g) || [];
+	assert.ok(calls.length > 0 && calls.every((c) => c.includes("ledLook()")), "every radio picture gets the board's LED look");
+	const css = readFileSync(new URL("../static/css/site.css", import.meta.url), "utf8");
+	assert.match(css, /\[data-look="green"\]\[data-led="busy"\] \.rt-led[^{]*\{ animation-name: rt-green; \}/);
+	const reg = JSON.parse(readFileSync(new URL("../../tools/rfoundry/rfoundry/registry.json", import.meta.url), "utf8"));
+	// every board's look is one the page knows, and at least one board's blink looks green (board.toml led_look)
+	const looks = JSON.stringify(reg).match(/"look": ?"[^"]*"/g) || [];
+	assert.ok(looks.length > 0 && looks.every((l) => /"(yellow|green)"$/.test(l)), looks.join(", "));
+	assert.ok(looks.some((l) => l.endsWith('"green"')), "a board whose blink looks green");
 });
