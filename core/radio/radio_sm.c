@@ -8856,9 +8856,11 @@ static void hunt_start(radio_sm_t *sm, uint32_t now_ms)
 		changed(sm);
 		return;
 	}
+#if CONFIG_SCAN
 	if (hunt_scanning(sm)) {
 		scan_stop_asked(sm, false, now_ms);	// the hunt stays on the channel it started on
 	}
+#endif
 	hunt_reset(&sm->hunt);
 	sm->hunt_on = true;
 	sm->hunt_step = 0;
