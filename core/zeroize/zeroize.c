@@ -26,25 +26,22 @@ static void wipe(void *p, size_t n)
 	}
 }
 
-void zeroize_hash(uint32_t salt, const char code[ZEROIZE_CODE_LEN], uint8_t out[ZEROIZE_HASH_LEN])
+void zeroize_hash(uint8_t salt, const char code[ZEROIZE_CODE_LEN], uint8_t out[ZEROIZE_HASH_LEN])
 {
 	static const char label[5] = { 'R', 'F', 'Z', 'Z', '1' };
-	uint8_t uid[12] = { 0 }, s[4];
+	uint8_t uid[12] = { 0 };
 	hal_chip_t c;
 	if (board.system != NULL && board.system->chip != NULL && board.system->chip(&c)) {
 		for (unsigned i = 0; i < 12u; i++) {
 			uid[i] = (uint8_t)(c.uid[i / 4u] >> (8u * (i % 4u)));
 		}
 	}
-	for (unsigned i = 0; i < 4u; i++) {
-		s[i] = (uint8_t)(salt >> (8u * i));
-	}
 	sha256_t h;
 	uint8_t d[SHA256_LEN];
 	sha256_init(&h);
 	sha256_update(&h, label, sizeof(label));
 	sha256_update(&h, uid, sizeof(uid));
-	sha256_update(&h, s, sizeof(s));
+	sha256_update(&h, &salt, 1);
 	sha256_update(&h, code, ZEROIZE_CODE_LEN);
 	sha256_final(&h, d);
 	memcpy(out, d, ZEROIZE_HASH_LEN);
@@ -69,8 +66,11 @@ bool zeroize_code_set(const char code[ZEROIZE_CODE_LEN])
 	}
 	uint8_t h[ZEROIZE_HASH_LEN];
 	settings_t *st = settings_begin();
-	// Not random (the HAL has none): the uptime mixed into the last salt, so each setting differs (spec 2)
-	uint32_t salt = (st->zz_salt ^ hal_millis()) * 2654435761u + 0x9E3779B9u;
+	// Not random (the HAL has none): the uptime mixed into the last salt, never the last one again (spec 2)
+	uint8_t salt = (uint8_t)(((st->zz_salt ^ hal_millis()) * 2654435761u + 0x9E3779B9u) >> 24);
+	if (salt == st->zz_salt) {
+		salt++;
+	}
 	zeroize_hash(salt, code, h);
 	st->zz_salt = salt;
 	memcpy(st->zz_hash, h, sizeof(h));

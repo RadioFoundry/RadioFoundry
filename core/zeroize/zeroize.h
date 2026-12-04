@@ -13,7 +13,7 @@
 #include "config.h"
 
 #define ZEROIZE_CODE_LEN	4
-#define ZEROIZE_HASH_LEN	16u
+#define ZEROIZE_HASH_LEN	6u
 #define ZEROIZE_TRIES_MAX	15u	// settings_t.zz_flags bits 4-7
 
 // --- The key sequence (3): digits typed one by one, then # ---
@@ -51,7 +51,7 @@ static inline bool zeroize_seq_end(zeroize_seq_t *s, char out[ZEROIZE_CODE_LEN])
 #if CONFIG_ZEROIZE
 // --- The code (2) ---
 // The hash of code under salt: the first ZEROIZE_HASH_LEN octets of SHA-256("RFZZ1" | UID | salt | code)
-void zeroize_hash(uint32_t salt, const char code[ZEROIZE_CODE_LEN], uint8_t out[ZEROIZE_HASH_LEN]);
+void zeroize_hash(uint8_t salt, const char code[ZEROIZE_CODE_LEN], uint8_t out[ZEROIZE_HASH_LEN]);
 // Set (a new salt, its hash) or clear the code in the settings store; false when code isn't four digits
 bool zeroize_code_set(const char code[ZEROIZE_CODE_LEN]);
 void zeroize_code_clear(void);

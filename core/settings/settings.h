@@ -262,11 +262,11 @@ typedef struct {
 	uint32_t aes_mi_res;
 	// The emergency wipe (docs/spec/zeroize.md 5), appended: an older record reads no code and the defaults.
 	// zz_flags: SETTINGS_ZZ_*, bits 4-7 the wrong codes typed while locked before a wipe (0 off). The code itself is
-	// never stored: zz_hash is the first 16 octets of SHA-256("RFZZ1" | UID | zz_salt | code)
+	// never stored: zz_hash is the first 6 octets of SHA-256("RFZZ1" | UID | zz_salt | code). 8 bytes in all: every
+	// copy of settings_t (the live one, the save buffers, the stack copies) carries them
 	uint8_t zz_flags;
-	uint8_t zz_reserved[3];		// 0
-	uint32_t zz_salt;
-	uint8_t zz_hash[16];
+	uint8_t zz_salt;
+	uint8_t zz_hash[6];
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size

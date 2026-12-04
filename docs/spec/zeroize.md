@@ -31,23 +31,25 @@ Four digits, set in Settings > Privacy > Wipe code: typed twice, the same both t
 never the code:
 
 ```
-hash = first 16 octets of SHA-256( "RFZZ1" | UID | salt | code )
+hash = first 6 octets of SHA-256( "RFZZ1" | UID | salt | code )
 ```
 
 | Field | Octets | Value |
 |---|---|---|
 | Label | 5 | ASCII `RFZZ1` |
 | UID | 12 | The MCU's 96-bit unique ID (`hal_system_t.chip`, `uid[0]` first, each word little endian); 12 zero octets on a board without one |
-| Salt | 4 | Little endian, chosen when the code is set (below) |
+| Salt | 1 | Chosen when the code is set (below) |
 | Code | 4 | The four digits in ASCII |
 
-The salt is the uptime in ms mixed with the previous salt when the code is set. It is not random: the HAL has no
-random source. The UID and the salt make the hash differ from radio to radio and from one setting to the next, so a
+The salt is the uptime in ms mixed with the previous salt when the code is set, never the previous salt again. It is
+not random: the HAL has no random source. The UID and the salt make the hash differ from radio to radio and from one setting to the next, so a
 table of hashes made in advance doesn't help.
 
 **What the hash protects, and what not.** There are 10,000 codes. Anyone who reads the flash (a flash reader, the
 debug link's read window, the CPS shim's area 1 reads) and knows the format above tries them all in a moment: the hash
-keeps the code from being read at a glance, nothing more. The keys the wipe protects sit in the same flash in plain
+keeps the code from being read at a glance, nothing more. For the same reason the hash and salt are short: with 6
+octets a wrong code matches by chance once in 2^48, and a longer hash or salt would cost RAM (every copy of
+`settings_t` carries them) without making 10,000 codes any harder to try. The keys the wipe protects sit in the same flash in plain
 text (settings-store.md 3.1), so the code is no weaker than what it guards.
 
 **Where.** In the settings store (settings-store.md 3, `zz_*` fields), not the codeplug. A codeplug is a file people
@@ -195,9 +197,8 @@ Page 1, appended after `reserved11` (an older record reads no code and the defau
 | Field | Size | Meaning |
 |---|---|---|
 | `zz_flags` | 1 | Bit 0 a code is set; bit 1 keys only; bit 2 no confirmation; bit 3 reserved (0); bits 4-7 wrong codes before a wipe, 0 off |
-| `zz_reserved` | 3 | 0 |
-| `zz_salt` | 4 | The salt (2) |
-| `zz_hash` | 16 | The hash (2) |
+| `zz_salt` | 1 | The salt (2) |
+| `zz_hash` | 6 | The hash (2) |
 
 ## 6. What a wipe does not do
 
