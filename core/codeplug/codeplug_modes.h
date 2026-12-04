@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "config.h"
+#include "codeplug/codeplug.h"
 
 // What runs P25 conventional: the build (CONFIG_P25) and a board whose air interface can receive it
 // (core/radio/radio_p25.c; it asks the board's provider, no state)
@@ -103,6 +104,24 @@ static inline const char *codeplug_kind_name(uint8_t kind)
 	default: return "?";
 	}
 }
+
+// The short name a channel shows for its kind: an AES channel on an ARC4 key says ARC4 (dmr-voice.md 5.2)
+static inline const char *codeplug_channel_kind_name(const channel_t *ch)
+{
+#if CONFIG_DMR_AES
+	if (ch->kind == CODEPLUG_KIND_DMR_AES && ch->aes_alg == 0x21)
+		return "ARC4";
+#endif
+	return codeplug_kind_name(ch->kind);
+}
+
+#if CONFIG_DMR_AES
+// The cipher an AES channel names, for a badge: AES256, AES128 or ARC4 (by its PI algorithm ID, not translated)
+static inline const char *codeplug_channel_cipher_name(const channel_t *ch)
+{
+	return ch->aes_alg == 0x24 ? "AES128" : ch->aes_alg == 0x21 ? "ARC4" : "AES256";
+}
+#endif
 
 static inline const char *codeplug_systype_name(uint8_t type)
 {

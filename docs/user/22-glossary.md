@@ -60,8 +60,9 @@ Terms the user guide uses. In the web version, hover over, focus or tap a dotted
 
 | Term | Meaning |
 |---|---|
+| <a id="t-arc4"></a>ARC4 (RC4, Enhanced privacy, Enhanced Privacy, EP) | A 40-bit stream cipher some DMR radios use for voice, sold as Enhanced Privacy. Weak: use it only with radios that have nothing better. |
 | <a id="t-ars"></a>ARS | Automatic Registration Service: a radio tells a presence server it is on the air. |
-| <a id="t-basic-privacy"></a>Basic privacy (Basic Privacy, Enhanced privacy, Enhanced Privacy) | A fixed voice scrambling from Motorola and Anytone radios. Not encryption. |
+| <a id="t-basic-privacy"></a>Basic privacy (Basic Privacy) | A fixed voice scrambling from Motorola and Anytone radios. Not encryption. |
 | <a id="t-control-station"></a>Control station | A radio a dispatch program on a computer uses to reach the fleet over the air. |
 | <a id="t-cps"></a>CPS | Customer programming software: the program that writes the codeplug. RadioFoundry uses qdmr. [More](04-programming.md) |
 | <a id="t-lrrp"></a>LRRP (LIP) | Location Request and Response Protocol: a dispatcher asks a radio for its position. Motorola's position format; the standard has LIP. |
