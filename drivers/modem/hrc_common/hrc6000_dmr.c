@@ -1528,7 +1528,10 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		}
 	}
 	if (s->kind == DMR_BURST_TERMINATOR_LC) {
-		tr_end(e);
+		// A terminator on the other slot must not stop the shared voice decoder.
+		if (b->ts == 0 || e->tr_ph < 0 || e->phase_ts[e->tr_ph] == 0 || ph == (uint8_t)e->tr_ph) {
+			tr_end(e);
+		}
 	}
 	slot->ev.kind = DMR_EV_BURST_RX;
 	slot->ev.ts = b->ts;
