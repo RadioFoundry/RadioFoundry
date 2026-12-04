@@ -191,10 +191,15 @@ the serial link dropped frames. The radio now treats a host transmission as the 
 What keeps running: the USRP stream and its watchdogs (keyup time-out, 180 s limit, link down), PPP, the DMR call
 stack and the burst timing, the radio's transmit housekeeping (battery, TOT, beeps), the watchdog and the crash log.
 
-The audio itself: a DMR frame from the host goes to the encoder as sent (`ambeVoiceHostAudio`): no mic gain and no
-encoder options (noise reduction, tone frames). The mic gain was raising line-level audio into the limiter, and the
-options cost 1.8 ms a frame. A host that wants level control applies it before it sends; peaks near -6 dBFS are a
-good level.
+**The level in is the level out.** A DMR frame from the host goes to the encoder exactly as sent
+(`ambeVoiceHostAudio`): the mic gain is not applied (before, it raised host audio by the mic step plus the board's
+`mic_pcm_db`, +12 dB on some radios, into the limiter), and the encoder options (noise reduction, tone frames, AGC) are
+off (1.8 ms a frame saved). Mic gain, Mic AGC and noise reduction stay set and apply to the next microphone
+transmission. A host that wants level control applies it before it sends (takRF does its own AGC); peaks near
+-6 dBFS are a good level.
+
+Checked on the radio: on an HR_C7000 radio over PPP (ADPCM) and on a USB-network radio (PCM), on the bench and with
+takRF, both through a hotspot's parrot.
 
 Measured on an HR_C7000 radio through a hotspot's parrot, 175 s of ADPCM speech (the idle task's longest gap; the hang check is at 3.0 s):
 
