@@ -166,6 +166,10 @@ name and bit, from the board's `KEY_*` enum), `/radio.svg` and `/mic.svg`. A rad
 buttons and the screen as an image. The screen comes over `/ws` as the rows that changed (below); a page that has
 only the status (another client holds `/ws`) fetches `/api/screen.bmp` when `draws` changes.
 
+`tools/ws_rig_control.html`, the standalone demo page, carries a copy of this page's screen and audio decoders (`rgb`,
+`frame`, `play`). After changing them, run `make ws-demo` to update the copy; `site/tests/wsdemo.test.mjs` fails
+until it matches.
+
 The keyboard presses the same keys (the first of a row's names the radio has; a key held is held on the radio):
 
 | Keyboard | Radio key |
