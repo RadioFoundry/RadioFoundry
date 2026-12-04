@@ -1538,7 +1538,8 @@ class SdrBench:
     def fsk4_rx_start(self, freq, seconds, **fields):
         """The receive board's 4FSK receiver on freq (MHz) for `seconds` from now, in the background (as
         fm_rx_start): its records are the syncs it found and the sliced symbols (fsk4_bench.py rx). fields: sync (hex),
-        sync_len (symbols), baud, nominal_dev_hz, shape, max_symbols (None left out). Receives only."""
+        sync_len (symbols), frame (the sync's period in symbols), baud, nominal_dev_hz, shape, max_symbols (None left
+        out). Receives only."""
         if not self.can_fsk4_rx():
             skip("bench", f"the bench board {self.api_rx} has no 4FSK receive (signal modes)")
         self._need_lease()
