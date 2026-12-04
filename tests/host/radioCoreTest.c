@@ -1754,6 +1754,79 @@ static void test_tone_squelch(void)
 	CHECK(sm.view.state == RS_RX);
 }
 
+// Receiver battery save on an FM channel with an RX tone (#1237). The fake chip's tone detector reports a tone only
+// once the receiver has been awake this long, and a sleep starts it over, as on the radio (0.26-0.52 s measured)
+#define SAVE_TONE_LOCK_MS	300u
+static bool save_asleep_hw;
+static uint32_t save_awake_ms;
+static int save_sleeps;
+static void save_rx_sleep(bool sleep)
+{
+	if (sleep && !save_asleep_hw) {
+		save_sleeps++;
+	}
+	if (!sleep && save_asleep_hw) {
+		save_awake_ms = now;
+	}
+	save_asleep_hw = sleep;
+}
+
+// Polls with a carrier (noise) whose tone the detector reports once locked (coded); the receiver hears nothing asleep
+static void save_air(uint32_t ms, uint8_t noise, bool coded)
+{
+	for (uint32_t t = 0; t < ms; t += RADIO_POLL_MS) {
+		bool locked = !save_asleep_hw && now - save_awake_ms >= SAVE_TONE_LOCK_MS;
+		rx_signal(save_asleep_hw ? 120 : noise, coded && locked && noise < 100);
+		poll_for(RADIO_POLL_MS);
+	}
+}
+
+static void test_rx_save_tone(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 2);
+	req(RREQ_CH_STEP, 1);			// RX DCS 754
+	uint8_t thr = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);
+	fake_radio.rx_sleep = save_rx_sleep;
+	save_asleep_hw = false;
+	save_awake_ms = now;
+	save_sleeps = 0;
+	radio_settings_t rs;
+	radio_get_settings(&rs);
+	rs.rx_save = 1;
+	rs.rx_save_idle_s = 2;
+	radio_set_settings(&rs);
+
+	save_air(4000, 120, false);		// idle: the saver duty-cycles the receiver
+	CHECK(save_sleeps >= 3 && sm.view.state == RS_IDLE);
+	// A carrier with the channel's code: a listen window hears the carrier, and the receiver stays awake long
+	// enough for the detector to report the code
+	save_air(1500, thr - 20, true);
+	CHECK(sm.view.state == RS_RX && sm.view.tone_ok && !save_asleep_hw);
+	// Gone: the saver takes over again after the idle time
+	save_air(4000, 120, false);
+	CHECK(sm.view.state == RS_IDLE && save_asleep_hw);
+	// A carrier with another code: awake while it is there (the code may still come), never opens
+	int sleeps = save_sleeps;
+	save_air(1500, thr - 20, false);
+	CHECK(sm.view.state == RS_IDLE && !save_asleep_hw);
+	save_air(4000, 120, false);
+	CHECK(save_sleeps > sleeps);
+	// A channel without an RX tone opens on the carrier from a listen window
+	req(RREQ_CH_STEP, 1);
+	save_air(4000, 120, false);
+	CHECK(save_asleep_hw);
+	save_air(500, thr - 20, false);
+	CHECK(sm.view.state == RS_RX);
+
+	rs.rx_save = 0;
+	radio_set_settings(&rs);
+	fake_radio.rx_sleep = NULL;
+	rx_signal(120, false);
+	poll_for(200);
+}
+
 static void test_temp_bw_tone(void)
 {
 	setup_codeplug();
@@ -12177,6 +12250,7 @@ int main(void)
 	test_no_codeplug();
 	test_codeplug_tones();
 	test_tone_squelch();
+	test_rx_save_tone();
 	test_temp_bw_tone();
 	test_split();
 	test_tone_lists();
