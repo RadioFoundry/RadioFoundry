@@ -4,8 +4,9 @@
 # A preview of this branch's web site on the repository's GitHub Pages site:
 #   https://icivon.github.io/RadioFoundry/
 # The site is built from site/ (docs/dev/website.md) and published at the site root, Chinese by default (English under
-# /en/): the build's languages.json is edited here, not in the tree. Fork only: the job is skipped in any other
-# repository, so a pull request to the project runs nothing here.
+# /en/): the build's languages.json is edited here, not in the tree. The firmware job builds the DM-32UV with the CJK
+# face for flashing, and once more with the face off for the zero-warning check. Fork only: the jobs are skipped in any
+# other repository, so a pull request to the project runs nothing here.
 # The repository's Settings > Pages must use "GitHub Actions" as the source.
 name: Site preview
 
@@ -79,3 +80,48 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  firmware:
+    if: github.repository == 'icivon/RadioFoundry'
+    name: firmware (DM-32UV, CJK face)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: false   # tools/checkout-submodules.sh: the runner image's copies, then the network
+
+      - name: third_party submodules
+        run: tools/checkout-submodules.sh
+
+      - name: Toolchain
+        id: tc
+        uses: ./.github/actions/toolchain
+        with:
+          toolchain: arm
+
+      - name: Build (CJK face on)
+        env:
+          RUN: ${{ steps.tc.outputs.run }}
+        run: |
+          $RUN make BOARD=dm32 \
+            CONFIG_LANG_ZH=y \
+            CONFIG_CJK_FONT_FLASH=y \
+            CONFIG_TFTP=y \
+            CONFIG_TFTP_CJKFONT=y \
+            CONFIG_LANG_DEFAULT_ZH=y \
+            BUILD=build/dm32-cjk
+
+      - name: Build (CJK face off, zero warnings)
+        env:
+          RUN: ${{ steps.tc.outputs.run }}
+        run: |
+          $RUN make BOARD=dm32 CONFIG_LANG_ZH=y CONFIG_CJK_FONT_FLASH=n BUILD=build/dm32-noface
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dm32-cjk-firmware
+          path: |
+            build/dm32-cjk/rfoundry_dm32.bin
+            build/dm32-noface/rfoundry_dm32.bin
+          if-no-files-found: error
