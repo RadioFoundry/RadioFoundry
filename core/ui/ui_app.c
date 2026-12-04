@@ -1988,6 +1988,9 @@ void ui_app_init(void)
 					  UI_SET_UPDOWN_HOME, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
 					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
 					  UI_SET_KNOB_WHEN_LOCKED,
+#if CONFIG_RTC
+					  UI_SET_CLOCK, UI_SET_CLOCK_24H, UI_SET_CLOCK_HOUR, UI_SET_CLOCK_MIN,
+#endif
 #if CONFIG_DUAL_WATCH
 					  UI_SET_DUAL_TALK_BACK,
 #endif
@@ -2039,6 +2042,18 @@ bool ui_app_take_backlight_reapply(void)
 bool ui_app_power_off_due(void) { return power_off_due; }
 
 static uint16_t clamp_u16(int32_t v) { return (uint16_t)(v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : v); }
+
+#if CONFIG_RTC
+// When the strip's clock next reads the chip, in hal_millis() (ui_app_tick).
+static uint32_t ui_clock_next_ms;
+#endif
+
+#if CONFIG_RTC
+void ui_clock_reset(void)
+{
+	ui_clock_next_ms = 0u;
+}
+#endif
 
 // The settings the UI acts on itself (at start-up and on each change in Settings)
 void ui_apply_setting(uint8_t id, int32_t v)
@@ -2095,6 +2110,10 @@ void ui_apply_setting(uint8_t id, int32_t v)
 		ui_layout_init();		// a line of Chinese needs the 16 px font (ui_screens.c)
 #endif
 		break;
+#if CONFIG_RTC
+	case UI_SET_CLOCK: ui_st.clock_on = v != 0; ui_clock_next_ms = 0u; break;
+	case UI_SET_CLOCK_24H: ui_st.clock_24h = v != 0; ui_clock_next_ms = 0u; break;
+#endif
 	default:
 		return;
 	}
@@ -2521,6 +2540,31 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 #endif
 	ui_svc_poll();
 	ui_svc_keys_poll();
+#if CONFIG_RTC
+	// The strip shows hh:mm, so once a minute is enough: after a read the next
+	// one lands just past the minute the chip is about to enter, which keeps the
+	// display within a fifth of a second of the chip without polling every
+	// second (docs/spec/hardware-dm32.md 3.3). A settings row clears the
+	// schedule so its effect shows at once.
+	if (ui_st.clock_on && board.rtc != NULL &&
+		(ui_clock_next_ms == 0u || (int32_t)(now_ms - ui_clock_next_ms) >= 0)) {
+		uint8_t h = 0, m = 0, sec = 0;
+		bool held = board.rtc->get(&h, &m, &sec, NULL) &&
+			(board.rtc->valid == NULL || board.rtc->valid());
+		ui_clock_next_ms = now_ms + (held && sec < 59u ? (uint32_t)(60u - sec) : 1u) * 1000u + 200u;
+		if (held) {
+			if (!ui_st.clock_valid || h != ui_st.clock_h || m != ui_st.clock_m) {
+				ui_st.clock_h = h;
+				ui_st.clock_m = m;
+				ui_st.clock_valid = true;
+				ui_dirty();
+			}
+		} else if (ui_st.clock_valid) {
+			ui_st.clock_valid = false;
+			ui_dirty();
+		}
+	}
+#endif
 #if CONFIG_ZONE_EDIT
 	ui_svc_zone_poll();
 #endif

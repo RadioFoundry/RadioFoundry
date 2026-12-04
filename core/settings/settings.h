@@ -260,6 +260,9 @@ typedef struct {
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
+	uint8_t clock_on;	// 1: the status strip shows the RTC's time; on in the defaults, as it showed before the option
+	uint8_t clock_12h;	// 1: h:mm with A or P; 0, and an older record, is 24-hour hh:mm
+	uint8_t reserved_clock[2];	// keeps settings_t a multiple of 4 bytes
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size

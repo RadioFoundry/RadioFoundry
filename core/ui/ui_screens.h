@@ -95,6 +95,12 @@ typedef struct {
 typedef struct {
 	uint32_t now_ms;
 	uint8_t battery_pct;
+#if CONFIG_RTC
+	bool clock_valid;	// the RTC answered and holds a valid time
+	uint8_t clock_h, clock_m;	// what the strip shows
+	bool clock_on;		// the settings' switch for the strip's clock
+	bool clock_24h;		// 1: hh:mm; 0: the 12-hour h:mm with A or P
+#endif
 	bool no_battery;		// the radio has no battery: no icon, percentage or battery pages (board_has_battery)
 	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
 	bool entry;			// VFO frequency entry in progress

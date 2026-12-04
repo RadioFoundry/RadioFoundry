@@ -3978,6 +3978,26 @@ msgid "Language"
 msgstr "Langue / Language"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CLOCK"
+msgid "Clock"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CLOCK_24H"
+msgid "24-hour clock"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CLOCK_HOUR"
+msgid "Clock hour"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CLOCK_MINUTE"
+msgid "Clock minute"
+msgstr ""
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_REPLY_WINDOW"
 msgid "Reply window"
 msgstr "Fenêtre de réponse"

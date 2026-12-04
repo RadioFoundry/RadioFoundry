@@ -71,6 +71,9 @@ typedef enum {
 	UI_TALK_PERMANENT,	// written to the channel (the codeplug)
 	UI_TALK_DEFAULT,	// back to the channel's default (clears a temporary target)
 } ui_talk_life_t;
+// The chip was just written: the strip reads it now rather than at the next minute.
+void ui_clock_reset(void);
+
 bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life);
 // The target focused in a list now (0 = none): a PTT press while it is focused transmits to it once (one-shot) and
 // keeps it for the reply window. The radio reads this at PTT down; the UI calls it on every focus change
@@ -462,6 +465,8 @@ typedef enum {
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
+	UI_SET_CLOCK, UI_SET_CLOCK_24H,	// the status strip's clock from the RTC (CONFIG_RTC): on, 24-hour form
+	UI_SET_CLOCK_HOUR, UI_SET_CLOCK_MIN,	// the RTC's own time, written through board.rtc
 	UI_SET_COUNT
 } ui_setting_t;
 
