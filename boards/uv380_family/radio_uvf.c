@@ -34,8 +34,6 @@
 #define UVF_TX_OFFSET_HZ_12K5	0
 #define UVF_TX_OFFSET_HZ_25K		0
 
-// APC DAC value when no calibration is loaded: deliberately very low, never an uncalibrated high drive
-#define UVF_DAC_UNCALIBRATED		300u
 #define UVF_POWER_TOP			0xFFu	// power_to_dac: any level past the last is the top one
 #define DAC_MAX				4095u
 
@@ -325,6 +323,8 @@ static int32_t lerp(int32_t a, int32_t b, uint16_t per_mille)
 // The PA drive set over the debug link for the next transmission (power calibration; hal_radio_t.tx_drive), 0 = the
 // level's. Any task sets it; tx_off clears it
 static volatile uint16_t drive_override;
+// An FM transmission's top level drive at its frequency (hal_radio_t.tx_drive_top), 0 otherwise
+static volatile uint16_t fm_top;
 
 static uint32_t power_to_dac(const uvf_cal_point_t *cal, uint8_t level, bool uhf)
 {
@@ -1027,9 +1027,12 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		power = (uint8_t)(board.power_count - 1);
 	}
 
+	// Without calibration at the TX frequency there is no drive that gives a known power: no TX, as on every board
 	uvf_cal_point_t cal;
-	bool calibrated = uvf_cal_at(hz, &cal) && cal.valid;
-	uint32_t drive = calibrated ? power_to_dac(&cal, power, uhf) : UVF_DAC_UNCALIBRATED;
+	if (!uvf_cal_at(hz, &cal) || !cal.valid) {
+		return false;
+	}
+	uint32_t drive = power_to_dac(&cal, power, uhf);
 	if (drive_override != 0u) {
 		drive = drive_override;
 	}
@@ -1045,10 +1048,10 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		r.dmr_drive = drive;
 		r.dmr_uhf = uhf;
 		// The burst's key-up points from the cal table at the TX frequency (radio/pa_keyup.h)
-		uint16_t top = calibrated ? (uint16_t)power_to_dac(&cal, UVF_POWER_TOP, uhf) : (uint16_t)drive;
+		uint16_t top = (uint16_t)power_to_dac(&cal, UVF_POWER_TOP, uhf);
 		const pa_keyup_cfg_t *kb = uvf_variant.keyup != NULL ? &uvf_variant.keyup[uhf ? 1 : 0] : &keyup_cfg;
 		// The dead zone's anchor: the calibration's low row
-		uint16_t ref = calibrated ? cal.power_dac[1] : (uint16_t)drive;
+		uint16_t ref = cal.power_dac[1];
 #if CONFIG_DMR
 		pa_keyup_select(kb);
 		r.ku = pa_keyup_plan((uint16_t)drive, top, ref);
@@ -1089,6 +1092,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	count(at1846s_set_state(&r.rf, AT1846S_STATE_FM_TX));
 
 	uvf_backlight_tx(true);	// the TX rate before the PA comes on
+	fm_top = (uint16_t)power_to_dac(&cal, UVF_POWER_TOP, uhf);
 	apc_set(drive);
 	PIN_WRITE(PIN_PA_EN1, true);
 	PIN_WRITE(PIN_PA_BAND, uhf);
@@ -1105,6 +1109,7 @@ static void tx_end(bool keep)
 		r.rf_isr_dirty = !r.rx_valid;	// rx() below retunes with forced writes; without it, resync here
 		rf_resync();
 	}
+	fm_top = 0u;
 	pa_off();
 	inject_stop();
 	if (r.rx_valid) {
@@ -1138,6 +1143,22 @@ static bool tx_drive(uint16_t drive)
 		return false;
 	}
 	drive_override = drive;
+	return true;
+}
+
+// The PA drive sweep (radio/pa_sweep.h): the APC DAC at once during an FM transmission; the drive stays where the
+// sweep leaves it until the transmission ends
+static uint16_t tx_drive_top(void)
+{
+	return fm_top;
+}
+
+static bool tx_drive_now(uint16_t drive)
+{
+	if (fm_top == 0u || drive > DAC_MAX) {
+		return false;
+	}
+	apc_set(drive);
 	return true;
 }
 
@@ -1401,6 +1422,8 @@ const hal_radio_t uvf_radio = {
 	.dmr_keying = dmr_keying,
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
+	.tx_drive_top = tx_drive_top,
+	.tx_drive_now = tx_drive_now,
 	.mic_gain = mic_gain,
 };
 
