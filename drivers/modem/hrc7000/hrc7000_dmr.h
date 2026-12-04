@@ -255,6 +255,9 @@ void hrc7000_dmr_rx_lock_slot(hrc7000_dmr_t *e, int8_t ts);
 bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_access_t access);
 // After tx_begin: receive the other slot between our bursts until the transmission ends
 void hrc7000_dmr_tx_listen(hrc7000_dmr_t *e);
+// The transmission receives between its bursts (hrc7000_dmr_tx_listen, until it ends). A board reads it after each
+// burst (the RF task): without it the engine ignores what the radio hears while it sends
+bool hrc7000_dmr_tx_listening(const hrc7000_dmr_t *e);
 bool hrc7000_dmr_tx_queue(hrc7000_dmr_t *e, const dmr_tx_burst_t *b);
 uint8_t hrc7000_dmr_tx_queue_space(const hrc7000_dmr_t *e);
 // b in place of the oldest queued DMR_BURST_EMPTY; the number of entries queued after it, -1 when there is none

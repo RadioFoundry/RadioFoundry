@@ -385,6 +385,11 @@ void hrc_dmr_rx_restart(void)
 	hrc7000_dmr_rx_restart(&eng);
 }
 
+bool hrc_dmr_tx_listening(void)
+{
+	return !AIR_ON() && hrc7000_dmr_tx_listening(&eng);
+}
+
 bool hrc_dmr_tx_active(void)
 {
 #if CONFIG_AIR

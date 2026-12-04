@@ -547,6 +547,9 @@ task's (`dmr_rfburst_timing.h`): a sequence's `at` waits count from the RF TX in
 and PA times are `hrc_rfburst_switch_at_us` and `hrc_rfburst_pa_at_us`), and the task holds the TX off until the
 burst's last symbol from the modem's `rf_tx_lead`. So a board whose switch must come late (to keep receiving the inbound burst before ours) sets a lead
 about 0.5 ms longer than that point and waits: the task can wake up to 0.42 ms after the interrupt.
+A TX-off sequence that puts the receiver back on can ask whether the transmission listens between its bursts
+(`hrc_dmr_tx_listening`, the slot engine's `tx_listen`); when it doesn't, the engine ignores what the radio hears
+while it sends, and the board may keep its receive path off to the transmission's end.
 
 A split duplex hotspot's base-station outbound (`hrc7000_bs.c`) is continuous: the task runs the TX-on sequence at its
 first RF TX interrupt and the TX-off sequence at once when it stops, with no hold and no RF RX interrupt ending it.
@@ -623,7 +626,7 @@ Ordered; (register, value, why). The whole DMR block is written once here and no
 | 11 | RF_MODE | 0x03269860 | two-point TX, AF RX, b11 set (2.1a) |
 | 12 | DEV_LIMITER | 0x0000FF00 | |
 | 13 | SYS_SOFT_RSTN | 0x190 | see the board's reset-bit notes |
-| 14 | DAC_CONTROL (0x070) | 0x8000001B | baseband DAC set-up: b31 offset code; b5 / b4 power down DAC A / B; b2 / b1 low power DAC A / B (1 = off or low power per the datasheet). So DAC A on at full power, DAC B powered down and low power |
+| 14 | DAC_CONTROL (0x070) | 0x8000001B, or the board's (`hrc7000_t.dac_control`) | baseband DAC set-up: b31 offset code; b5 / b4 power down DAC A / B; b2 / b1 low power DAC A / B (1 = off or low power per the datasheet); b3 / b0 not documented. So DAC A on at full power, DAC B powered down and low power. A board may set both on at full power (0x80000000), as one stock firmware does (the board's hardware page). Nothing else writes the register, so the value holds in every mode |
 | 15 | ADC_CONTROL (0x074) | |= 0x41C3 | baseband ADC set-up |
 | 16 | AUDIO_CONTROL (0x080) | 0x02 | I2S slave (reset default), all audio paths off |
 | 17 | AUDIO_BUFFER_CLR (0x084) | 0x03 | clear vocoder encode and decode buffers |
