@@ -15,6 +15,7 @@ SIZE := $(CROSS)size
 CPUFLAGS := -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard
 # Bytes a task's stack holds beyond its call chain (make stack-check): as on the STM32F4 (platform/stm32f4/platform.mk)
 STACK_OVERHEAD := 208
+STACK_OVERHEAD_NOFPU := 72
 
 CMSIS_CORE := third_party/cmsis-core
 RTOS := third_party/FreeRTOS-Kernel

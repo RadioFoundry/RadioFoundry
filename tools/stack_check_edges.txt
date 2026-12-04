@@ -10,7 +10,10 @@
 #   file PATH TARGET...          indirect calls in PATH that the sources don't resolve
 #   lib FUNCTION BYTES           the stack of a function without call graph (assembly, the C library)
 #   extern NAME BYTES            code outside the build, a target written @NAME
-#   recursion FUNCTION...        recursion known to be bounded (not reported)
+#   recursion FUNCTION...        recursion reviewed: at most one more trip, within the margin's spare (not reported)
+#   recursion-charged FUNCTION... recursion reviewed: at most one more trip, whose frames the check adds to the tasks
+#   fpu FUNCTION...              runs floating point instructions the disassembly doesn't show (code it calls by address)
+#   nofpu @NAME...               code outside the build that runs none, or never returns to the task
 #
 # A TARGET is a function name, or path/file.c:name for a static one.
 
@@ -21,6 +24,8 @@ task prvIdleTask configMINIMAL_STACK_SIZE
 # measured (docs/spec/codec-md380.md), plus the veneer's 20 bytes of registers, up to 8 stack arguments
 # and 4 for alignment (platform/cortexm/hrc/codec_call.c, assembly)
 lib stm32_codec_call 4104
+# and may use the FPU: the task that calls it is charged the FPU's share of the port overhead
+fpu stm32_codec_call
 # HR_C7000: the same codec library on C-SKY, called by address (platform/hrc7000/vocoder.c). Not measured on this core:
 # the STM32 figure, rounded up
 extern hrc_codec 4096
@@ -33,6 +38,34 @@ call enter_stub @flash_stub
 # A board's second SoC enters its BL2 the same way for an update through the main one (RX2_STUB)
 extern boot_stage 0
 call enter_stage @boot_stage
+nofpu @flash_stub
+
+# Recursion the check counts once (docs/dev/stack-check.md). Each cycle here is reviewed: it runs at most once more, and
+# that trip adds no more than the margin's spare 64 bytes (of the 128, 64 stay free on the radio:
+# tests/hil/test_task_stacks.py), so a build with its own task stacks may size the tasks that reach it. A cycle not
+# named keeps those tasks' fixed sizes. Check the reason when changing the code.
+# An assertion inside the crash capture: the second capture restarts at once (soft_busy); 32 bytes at most
+recursion crash_assert
+# ced_changed(CE_COUNT) asks each row once: one more 24-byte frame
+recursion core/ui/ui_menus.c:ced_changed
+# materialize writes the built-in channels with codeplug_set_channel, whose own materialize returns at once (the
+# codeplug is ours by then): an 88-byte frame beside codeplug_set_channel's 1 KB writes
+recursion core/codeplug/codeplug.c:materialize
+# A collection's copies ask room() again, never collecting: about 40 bytes more (measured on one NAND radio)
+recursion drivers/flash/nand_sectors/nand_sectors.c:room
+# TinyUSB's NCM receive returns at once when re-entered (its own guard): its 32-byte frame
+recursion tud_network_recv_renew
+# The framer searches the buffer again after a false lock: rx_sym > lock > progress (replay inlined) > rx_sym. replay
+# returns at once while fr->relock is set, which it holds for the whole loop, so it runs once more. Over 100 bytes:
+# charged
+recursion-charged core/air/air_framer.c:rx_sym
+# Not recursion: the USB audio and network muxes call the board's driver through the interface they implement
+# themselves, never their own functions
+recursion core/usbaudio/audio_mux.c:block core/usbaudio/audio_mux.c:w_start core/usbaudio/audio_mux.c:w_stop
+recursion core/usbaudio/audio_mux.c:w_speaker_pcm
+recursion core/hostlink/hostlink_ppp.c:n_macs core/hostlink/hostlink_ppp.c:n_receive core/hostlink/hostlink_ppp.c:n_select
+recursion core/hostlink/hostlink_ppp.c:n_selected core/hostlink/hostlink_ppp.c:n_send core/hostlink/hostlink_ppp.c:n_tick
+recursion core/hostlink/hostlink_ppp.c:n_up
 
 # The C library, where its worst path needs arguments RadioFoundry never passes. Each cuts that function out of the disassembly
 # walk: check the reason still holds when adding a call.

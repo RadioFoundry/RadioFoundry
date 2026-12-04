@@ -3,8 +3,10 @@
 # Stack Check
 
 `make BOARD=<b> stack-check` computes the worst-case stack depth of every FreeRTOS task in a build and fails when a
-task's deepest call chain doesn't fit its stack. `tools/ci.sh` runs it on each board's default and maximal
-configuration, `--quick` too, so every pull request's firmware jobs check both. It exists because an overflow is
+task's deepest call chain doesn't fit its stack. `make BOARD=<b> STACK_SIZES=1` gives each task the stack its build
+needs ([below](#each-builds-own-sizes)). `tools/ci.sh` runs the check on each board's default and maximal
+configuration with the fixed sizes, then builds the default again with `STACK_SIZES=1`, `--quick` too, so every pull
+request's firmware jobs check all three. It exists because an overflow is
 invisible elsewhere: the host tests run the same code on large pthread stacks, and on the radio FreeRTOS' overflow
 hook spins without a word. A 768-byte buffer in `codeplug_contact_find` once overflowed the start task at boot; the
 check reported that chain 424 bytes over.
@@ -32,7 +34,53 @@ free = stack - (deepest chain + port overhead + margin)
 | Term | Value |
 |---|---|
 | Port overhead | What the RTOS port keeps on a task's stack besides the chain (`STACK_OVERHEAD` in `platform.mk`). STM32F4: 208 bytes, the exception frame with the FPU's lazy space and alignment (27 words) plus the context switch's r4-r11, lr and s16-s31 (25 words); interrupts then run on the main stack. HR_C7000: 68 bytes, the 17-word frame of an interrupt or a yield; handlers run on the interrupt stack and don't nest |
+| Port overhead without the FPU | `STACK_OVERHEAD_NOFPU`, where the port saves the FPU's registers only for a task that has run a floating point instruction ([below](#the-fpu)). STM32F4: 72 bytes, the 8-word frame and alignment plus r4-r11 and lr. Unset: every task has `STACK_OVERHEAD` |
 | Margin | `STACK_MARGIN`, 128 bytes by default |
+
+### The FPU
+
+On a Cortex-M4F the FPU's context is part of a task's frame from its first floating point instruction on, at every
+switch after it. So a task is charged `STACK_OVERHEAD` when anything it may call runs one, and `STACK_OVERHEAD_NOFPU`
+otherwise. The tool looks at every function a task reaches, not only the deepest chain, in the disassembly: a
+function's own instructions (`v...` on ARM) and the functions it calls directly there, through the table's `lib` cuts.
+A task counts as using the FPU, too, when it reaches:
+
+* a function the table names with `fpu` (code it calls by address, the codec),
+* code outside the build (`@NAME`) that the table doesn't name with `nofpu`,
+* an unresolved pointer call.
+
+A function the ELF has no code for under its name or base name doesn't run (dead code, or only inlined into callers,
+whose code is looked at). The ELF doesn't say which file a static function came from, so where two files have one of
+the same name, the FPU counts if either copy runs it. The report prints the reason under each task charged the FPU (`FPU:`, with `-v` the task's
+whole way to it).
+
+### Each build's own sizes
+
+The stack sizes at the creation sites are fixed, made for the maximal build. `make BOARD=<b> STACK_SIZES=1` links the
+image with them, writes each task's need into `$(BUILD)/gen/stack_sizes.h`, rebuilds the objects that use it and links
+again, until no size changes, then makes the images and checks them against their own sizes. Release images
+(`tools/release_build.sh`) and the build service's (`BUILD_SOURCE=service`) are made this way:
+
+```
+stack words = (deepest chain + port overhead + margin), rounded up to 8 bytes, / 4
+```
+
+| Part | What |
+|---|---|
+| The header | `#define STACK_WORDS_<TASK> n` per task, `<TASK>` its name in the report in capitals (`ui` is `STACK_WORDS_UI`). Rewritten only when a size changed |
+| A creation site | Includes it after its fixed size and takes `STACK_WORDS_<TASK>` when it is defined. The idle and timer tasks take theirs in the platform's `FreeRTOSConfig.h` |
+| Without `STACK_SIZES=1` | The header holds no sizes and every task has its fixed size; an image made with sizes before is rebuilt |
+| The margin | At least 64 bytes: on the radio every task keeps that much free (`tests/hil/test_task_stacks.py`) |
+| A chain that may be short | A task that reaches an unresolved pointer call, a guessed frame (a function in the image with neither call graph nor disassembly) or recursion the table doesn't bound gets at least its fixed size: `*` and the reason in the `stack sizes` lines. If that size doesn't evaluate, the build fails |
+| Another link | New sizes can move code and deepen a chain by a few bytes, so the header is written again after each link. Those passes only grow a size, and the sizes settle in one or two; after `STACK_SIZES_LINKS` links (4) still changing, the build fails |
+| Nothing changed | `$(BUILD)/gen/stack_sizes.stamp` and `stack_check.stamp` skip the sizing and the check while the image, `tools/stack_check.py` and the table are unchanged. `make stack-check` checks again anyway |
+| A creation site that doesn't take the header's size | Keeps its fixed size, listed under the `stack sizes` line and left out of its totals |
+
+A plain build keeps the fixed sizes, and `tools/ci.sh` checks them on each board's default and maximal build. Other
+configurations (a switch off, a build option) aren't checked: one can reach code neither of those does, a floating
+point path under an `#else` say. A build with its own sizes fits only the code it was made from: a change needs a new
+`STACK_SIZES=1` build, which `make` and `make stack-check` do whenever they are given `STACK_SIZES=1`. Other goals use
+the header the last one wrote.
 
 A task over its stack prints `OVER` and its whole chain with each frame.
 
@@ -43,7 +91,7 @@ what the pointer can hold:
 
 | Call | Targets |
 |---|---|
-| Through a struct field, `board.radio->tx(...)`, `s->cb(...)` | The struct's type is followed from the variable's declaration (a parameter, a local, a file-scope or `extern` variable) through the members. Every function stored into that field of that type: designated or positional initializers, assignments, compound literals |
+| Through a struct field, `board.radio->tx(...)`, `s->cb(...)`, `tab[s[i].n]->op()` | The struct's type is followed from the variable's declaration (a parameter, a local, a file-scope or `extern` variable) through the members. Every function stored into that field of that type: designated or positional initializers, assignments, compound literals |
 | Through a variable or parameter | What is assigned to the variable; for a parameter, what callers pass in that position. A call through a struct field passes to the functions stored in that field, and two files' static functions of one name keep their own parameters. Stores of one pointer into another are followed. A conditional `c ? a : b` stores `a` and `b`, not what `c` tests; a comparison or `&&`, `||`, `!` stores a number, no pointer. A store into a member of a number type (`uint8_t`, `bool`, ...) is not followed. A type named by a macro (`#define mcu_gps_cfg_t at32_gps_cfg_t`) is that type |
 | Inside a macro, `LOCK()` | The macro is expanded first |
 | In an argument, `f(x, p->g())` | GCC files it at the outer call's position; the tool looks inside the arguments |
@@ -65,7 +113,13 @@ hide a deeper chain: add it to the table.
 | `file PATH TARGET...` | Pointer calls in PATH the sources don't resolve |
 | `lib FUNCTION BYTES` | A fixed stack for a function without call graph; also cuts the disassembly walk there |
 | `extern NAME BYTES` | Code outside the build, a target written `@NAME` (the codec) |
-| `recursion FUNCTION...` | Recursion known to be bounded |
+| `recursion FUNCTION...` | Recursion reviewed: the cycle runs at most once more, adding no more than the margin's spare 64 bytes (not reported) |
+| `recursion-charged FUNCTION...` | Recursion reviewed: the cycle runs at most once more. Its deepest way round, each frame once, is added to the tasks that reach it (`recursion:` under the task); the build fails if more than 12 functions lie on its cycles |
+| `fpu FUNCTION...` | Runs floating point instructions the disassembly doesn't show (code it calls by address) |
+| `nofpu @NAME...` | Code outside the build that runs none, or never returns to the task |
+
+An `fpu` name that no `lib` or `extern` line, function of the build or source has fails the check (a name misspelled
+or renamed would drop a task's FPU charge); a `nofpu` name must be an `extern` line's.
 
 The AMBE+2 codec runs on the audio task's stack: 4046 bytes measured on an STM32F4 radio (`codec-<id>.md`), so
 `stm32_codec_call` counts 4104 with the veneer. The HR_C7000 builds call the same library by address with 4096 bytes
@@ -77,21 +131,24 @@ One C library path needs arguments RadioFoundry never passes and is cut with a `
 ## Reading the report
 
 ```
-stack check <b>: port overhead 68 bytes, margin 128 bytes, 10 tasks (bytes)
-  start    ok   stack  2560  deepest  1892  free   472  (startup_task, core/app/app.c:118)
-      startup_task > radio_core_start > radio_sm_init > aprs_init > reload_cfg > load_identity > codeplug_aprs > flas...
+stack check <b>: port overhead 208 bytes with the FPU, 72 without, margin 128 bytes, 10 tasks (bytes)
+  start    ok   stack  2880  deepest  2520  port  72  free   160  (startup_task, core/app/app.c:172)
+      startup_task > satellite_channels_sync_job > satellite_channels_sync > zone_edit_new > create_locked > write...
+  radio    ok   stack  3104  deepest  2308  port 208  free   460  (radio_task, core/radio/radio_task.c:455)
+      FPU: radio_task > dmr_follow.constprop.0 > copy_call.constprop.0
+      radio_task > radio_sm_request > scan_start > scan_step > scan_stop > dual_tune > enter_vfo > tune > m_start > ...
   ...
-  prvIdleTask ok   stack   512  deepest   140  free   176  (prvIdleTask, table)
-      prvIdleTask > prvCheckTasksWaitingTermination > vPortFree > xTaskResumeAll > xTaskIncrementTick > vApplicationT...
-  recursion (each cycle counted once): materialize, n_macs, n_receive, n_select, n_selected, n_send, n_tick, n_up, room
+  prvIdleTask ok   stack   576  deepest   224  port  72  free   152  (prvIdleTask, table)
+      prvIdleTask > prvCheckTasksWaitingTermination > vPortFree > xTaskResumeAll > xTaskIncrementTick > crash_assert...
   21 functions without a call graph counted as 64 bytes each (-v lists them)
-stack check <b>: every task fits, the least free: prvIdleTask 176 bytes
+stack check <b>: every task fits, the least free: prvIdleTask 152 bytes
 ```
 
 | Option | Shows |
 |---|---|
 | `make ... stack-check STACK_CHECK_ARGS=-v` | Every task's chain with frames and files, the calls resolved by the field name alone (type unknown at the call site), the pointers never set, the library functions taken from the disassembly |
 | `STACK_MARGIN=256` | A different margin |
+| `STACK_SIZES=1` | The build with its own task stacks, ending with the check of that image (`stack-check` too) |
 | `STACK_CHECK_REPORT_ONLY=1` | Reports without failing (a board's `config.mk` may set it while its graph is incomplete; none does) |
 
 ## Stack guard
@@ -114,8 +171,10 @@ HR_C7000 has no guard.
 
 ## Limits
 
-* Recursion is counted once and listed. RadioFoundry has no deep recursion; the cycles found are mutual calls through callbacks
-  (the network stack's `n_*`, the audio mixer).
+* Recursion is counted once. The table's `recursion` lines name the cycles reviewed (a guard that stops a second
+  entry, a wrapper that only seems to call itself); a `recursion-charged` line counts one more trip as well. The
+  report lists the others, `-v` with each cycle's way round.
+  RadioFoundry has no deep recursion.
 * Interrupt handlers on the main stack (STM32) aren't checked: they nest, and the stack has no size of its own (it may
   grow down to the end of `.bss`). Its canary and `tasks.irq_free` watch it on the radio instead. Where they have a stack of their own and run one at a
   time (HR_C7000), the platform's `STACK_IRQ` names that stack (its size, or the two linker symbols at its ends so the
@@ -128,4 +187,8 @@ HR_C7000 has no guard.
 * A pointer call whose target is computed at run time (an address from a table the sources don't spell) needs a table
   line.
 * The disassembly walk adds every stack adjustment of a function, so a library function with several exit paths
-  counts more than it uses. It doesn't see calls through registers in library code.
+  counts more than it uses. It doesn't see calls through registers in library code, neither for the depth nor for the
+  FPU.
+* A function the call graph and the image both lack is counted at 64 bytes (`--lib-default`): a pointer store the
+  sources show in code the build leaves out (an `#if` the scan doesn't evaluate). It can't run. One the image has but
+  neither the graph nor the disassembly measures is a guess.

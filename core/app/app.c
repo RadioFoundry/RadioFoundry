@@ -60,6 +60,13 @@
 #ifndef START_TASK_STACK
 #define START_TASK_STACK	640
 #endif
+#if __has_include("stack_sizes.h")
+#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
+#endif
+#ifdef STACK_WORDS_START
+#undef START_TASK_STACK
+#define START_TASK_STACK	STACK_WORDS_START
+#endif
 #define HOUSEKEEPING_MS		PWRSW_POLL_MS
 #define POWER_OFF_TX_MS		200	// after the PTT release, before the latch drops
 #define POWER_OFF_DEREG_MS	3000	// at most this long for the ARS deregistration (gotcha 7.4)

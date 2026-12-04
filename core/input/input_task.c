@@ -24,6 +24,13 @@
 #ifndef INPUT_TASK_STACK
 #define INPUT_TASK_STACK	256	// words; a board short of RAM sizes it to its chain (board.mk)
 #endif
+#if __has_include("stack_sizes.h")
+#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
+#endif
+#ifdef STACK_WORDS_INPUT
+#undef INPUT_TASK_STACK
+#define INPUT_TASK_STACK	STACK_WORDS_INPUT
+#endif
 #define INPUT_QUEUE_LEN		16
 
 static input_engine_t engine;

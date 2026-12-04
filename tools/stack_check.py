@@ -47,7 +47,8 @@ SCALAR_TYPES = {"bool", "char", "int", "unsigned", "short", "long", "float", "do
 TASK_RE = re.compile(r'\b(?:xTaskCreate(?:Static)?|RTOS_TASK)\s*\(\s*&?\s*(' + IDENT + r')\s*,\s*("(?:[^"\\]|\\.)*"|[^,]+?)\s*,\s*'
                      r'([^,]+?)\s*,')
 # The callee of a call expression: a name, then members and subscripts, maybe as (*p)
-CHAIN = IDENT + r'(?:\s*(?:\.|->)\s*' + IDENT + r'|\s*\[[^\]]*\])*'
+SUBSCRIPT = r'\[(?:[^\[\]]|\[[^\[\]]*\])*\]'		# [i], and one subscript inside: tab[st[i].scr]
+CHAIN = IDENT + r'(?:\s*(?:\.|->)\s*' + IDENT + r'|\s*' + SUBSCRIPT + r')*'
 CALLEE_RE = re.compile(r'\(?\s*\*?\s*(' + CHAIN + r')\s*\)?\s*\(')
 CALLBASE_RE = re.compile(r'\(?\s*(' + IDENT + r')\s*\(\s*\)\s*\)?\s*(?:\.|->)\s*(' + CHAIN + r')\s*\(')
 ASSIGN_RE = re.compile(r'(?<![\w.>\]])(' + CHAIN + r')\s*=(?!=)\s*([^;{}]+?)\s*;')
@@ -214,7 +215,10 @@ class Table:
         self.extern = {}	# code outside the build (@name in a call or ptr line) -> bytes
         self.task = []		# (entry function, stack expression)
         self.notask = set()
-        self.recursion = set()	# functions whose recursion is known and bounded (not reported)
+        self.recursion = set()	# functions (name or path/file.c:name) whose recursion is reviewed (not reported)
+        self.charged = set()	# the same, one more trip around the cycle added to the tasks that reach them
+        self.fpu = set()	# functions that run floating point instructions the disassembly doesn't show
+        self.nofpu = set()	# code outside the build (@name) that doesn't, or never returns to the task
 
     def load(self, path):
         with open(path, encoding="utf-8") as fh:
@@ -236,12 +240,40 @@ class Table:
                         self.task.append((words[1], " ".join(words[2:])))
                     elif kind == "notask":
                         self.notask.add(words[1])
-                    elif kind == "recursion":
+                    elif kind in ("recursion", "recursion-charged"):
+                        if len(words) < 2:
+                            raise ValueError(kind)
                         self.recursion.update(words[1:])
+                        if kind == "recursion-charged":
+                            self.charged.update(words[1:])
+                    elif kind in ("fpu", "nofpu"):
+                        if len(words) < 2:
+                            raise ValueError(kind)
+                        getattr(self, kind).update(words[1:])
                     else:
                         raise ValueError(kind)
                 except (IndexError, ValueError):
                     raise SystemExit("%s:%d: can't read '%s'" % (path, no, line))
+        bad = sorted(n for n in self.nofpu if not n.startswith("@") or n[1:] not in self.extern)
+        if bad:
+            raise SystemExit("%s: nofpu %s: not an extern line's @NAME" % (path, " ".join(bad)))
+
+    def unknown_fpu(self, graph, disasm, root):
+        """The table's fpu names that are none of its lib or extern lines, no function of this build and in no source
+        (a name misspelled or renamed would drop a task's FPU charge without a word; the table serves every board)"""
+        out = [n for n in self.fpu if n not in self.lib and n.lstrip("@") not in self.extern and
+               not graph.by_name.get(n) and n not in graph.funcs and not (disasm and disasm.lookup(n))]
+        if out:
+            pat = re.compile(r"\b(%s)\b" % "|".join(re.escape(n.rsplit(":", 1)[-1]) for n in out))
+            seen = set()
+            for d, dirs, files in os.walk(root):
+                dirs[:] = [x for x in dirs if x not in ("build", ".git")]
+                for fn in files:
+                    if fn.endswith((".c", ".h", ".S", ".s")):
+                        with open(os.path.join(d, fn), encoding="utf-8", errors="replace") as fh:
+                            seen.update(pat.findall(fh.read()))
+            out = [n for n in out if n.rsplit(":", 1)[-1] not in seen]
+        return sorted(out)
 
 
 # ── C source scanning ────────────────────────────────────────────────────────
@@ -814,7 +846,7 @@ class CModel:
     def chain_key(self, ft, off, chain, base_type=None):
         """("m", type, field) / ("f", field) for a member, ("p", function, index) for a parameter, ("v", file, name)
         for a variable. base_type: the type of the chain's first part when it is a call's result"""
-        chain = re.sub(r"\[[^\]]*\]", "", chain)
+        chain = re.sub(SUBSCRIPT, "", chain)
         parts = re.split(r"\s*(?:\.|->)\s*", chain.strip())
         if base_type is not None:
             parts = ["-"] + parts
@@ -1129,6 +1161,9 @@ def find_irqs(graph, root, files, registers):
 # ── code without a call graph: the disassembly ───────────────────────────────
 
 REGLIST_RE = re.compile(r"([a-z]+)(\d+)\s*-\s*[a-z]*(\d+)")
+# A floating point instruction on ARM: every VFP mnemonic starts with v (vmov, vldr, vpush, vmrs...), no integer one
+# does. Only read where the platform's port charges less to a task without the FPU (--overhead-nofpu)
+FP_INS_RE = re.compile(r"^v[a-z]")
 
 
 def reg_count(text):
@@ -1159,22 +1194,25 @@ class Disasm:
         return cls(dis.stdout, sym.stdout, fixed)
 
     def __init__(self, dis, sym, fixed=None):
-        self.funcs = {}		# address -> [name, frame, set of called addresses]
-        self.addr = {}		# symbol name -> address
+        self.funcs = {}		# address -> [name, frame, set of called addresses, runs a floating point instruction]
         self.syms = {}		# every symbol's address, functions or not (a linker script's stack bounds)
         self.memo = {}
         self.fixed = fixed or {}	# symbol -> bytes, not followed (the table's lib lines)
+        self.fp_next = None	# address -> the next step towards a floating point instruction (fpu_path)
         cur = None
         for line in dis.splitlines():
             m = re.match(r"^([0-9a-f]+) <([^>]+)>:$", line)
             if m:
-                cur = [m.group(2), 0, set()]
+                cur = [m.group(2), 0, set(), False]
                 self.funcs[int(m.group(1), 16)] = cur
                 continue
             if cur is None or ":\t" not in line:
                 continue
             ins = re.sub(r"\s+", " ", line.split(":\t", 1)[1].split("//")[0].split(";")[0]).strip()
             ins_full = re.sub(r"\s+", " ", line.split(":\t", 1)[1]).strip()
+            if FP_INS_RE.match(ins):
+                cur[3] = True
+            # no continue: a vpush is a frame too
             m = re.match(r"^(?:push(?:\.w)?|stmdb(?:\.w)? sp!,) \{([^}]*)\}", ins)
             if m:
                 cur[1] += 4 * reg_count(m.group(1))
@@ -1198,19 +1236,66 @@ class Disasm:
             m = self.CALL_RE.match(ins_full)
             if m:
                 cur[2].add(int(m.group(1), 16))
+        # Every copy of a name: two files' static functions of one name are two local symbols
+        self.named = {}		# function symbol or disassembly label -> addresses
         for line in sym.splitlines():
             m = re.match(r"^([0-9a-f]+)\s.*\s(\S+)$", line)
             if m:
                 self.syms.setdefault(m.group(2), int(m.group(1), 16))
             if m and " F " in line:
-                self.addr.setdefault(m.group(2), int(m.group(1), 16) & ~1)
+                self.named.setdefault(m.group(2), set()).add(int(m.group(1), 16) & ~1)
+        self.by_base = {}	# base name (no .constprop.0, .lto_priv.0) -> addresses
+        for a, f in self.funcs.items():
+            self.named.setdefault(f[0], set()).add(a)
+            self.by_base.setdefault(base_name(f[0]), []).append(a)
+
+    def lookup(self, name):
+        """Addresses of a function: every symbol of that name (each file's static one), else every function of that
+        base name (a clone or an LTO private copy); [] when the ELF has no code of that name. The ELF doesn't say
+        which file a copy came from (LTO leaves its file symbols empty), so a caller takes them all"""
+        named = sorted(a for a in self.named.get(name, ()) if a in self.funcs)
+        return named or sorted(self.by_base.get(base_name(name), []))
+
+    def fpu_path(self, name):
+        """[names] from a function down its direct calls to one that runs a floating point instruction (the function
+        itself, when it does; of several copies of the name, the first that does); [] when none does, None when the
+        ELF has no code of that name. The table's lib lines fix a depth, not what the code does, so this walk goes
+        through them"""
+        if self.fp_next is None:
+            # Backwards from every function with a floating point instruction: each caller gets its step towards one
+            rev = {}
+            for a, f in self.funcs.items():
+                for c in f[2]:
+                    rev.setdefault(c, set()).add(a)
+            nxt = {a: None for a, f in sorted(self.funcs.items()) if f[3]}
+            todo = list(nxt)
+            while todo:
+                more = []
+                for c in todo:
+                    for a in sorted(rev.get(c, ())):
+                        if a not in nxt:
+                            nxt[a] = c
+                            more.append(a)
+                todo = more
+            self.fp_next = nxt
+        addrs = self.lookup(name)
+        if not addrs:
+            return None
+        for a in addrs:
+            if a in self.fp_next:
+                path = []
+                while a is not None:
+                    path.append(self.funcs[a][0])
+                    a = self.fp_next[a]
+                return path
+        return []
 
     def depth(self, name):
-        """(bytes, [names]) of the deepest chain from a symbol, or None when the ELF hasn't it"""
-        a = self.addr.get(name)
-        if a is None or a not in self.funcs:
+        """(bytes, [names]) of the deepest chain from a symbol (its deepest copy), or None when the ELF hasn't it"""
+        named = sorted(a for a in self.named.get(name, ()) if a in self.funcs)
+        if not named:
             return None
-        return self._depth(a, ())
+        return max((self._depth(a, ()) for a in named), key=lambda d: d[0])
 
     def _depth(self, a, stack):
         if a in self.memo:
@@ -1246,7 +1331,9 @@ class Analysis:
         self.never = {}			# (caller title, call site) -> expression: a field nothing stores into
         self.recursion = set()		# titles closing a cycle
         self.assumed = {}		# functions without call graph -> bytes counted
+        self.guessed = set()		# titles of those that are in the image: their bytes are a guess
         self.cache = {}
+        self.reach = {}			# root -> {title: the caller it was reached from}
 
     def frame(self, title):
         f = self.g.funcs.get(title)
@@ -1266,6 +1353,10 @@ class Analysis:
                 self.lib_path[title] = d[1]
                 return d[0]
         self.assumed[name] = self.lib_default
+        # A guess about code that runs, unless the image has no code of that name (a pointer store the sources show
+        # in code this build leaves out) or the graph has the copy it does have (another file's static of that name)
+        if self.disasm is None or (self.disasm.lookup(name) and not self.g.by_name.get(base_name(name))):
+            self.guessed.add(title)
         return self.lib_default
 
     def indirect_targets(self, caller, loc):
@@ -1368,15 +1459,223 @@ class Analysis:
         return self.memo[root]
 
     def reachable(self, root):
-        seen = {root}
+        """Every function a root may call, each with the caller it was first reached from (the root's is None)"""
+        if root in self.reach:
+            return self.reach[root]
+        seen = {root: None}
         todo = [root]
         while todo:
-            t = todo.pop()
-            for dst, _loc in self.calls(t):
-                if dst not in seen:
-                    seen.add(dst)
-                    todo.append(dst)
+            more = []
+            for t in todo:
+                for dst, _loc in self.calls(t):
+                    if dst not in seen:
+                        seen[dst] = t
+                        more.append(dst)
+            todo = more
+        self.reach[root] = seen
         return seen
+
+    def fpu_of(self, title):
+        """Why one function may run a floating point instruction ([steps], the last the reason), or None"""
+        f = self.g.funcs.get(title)
+        name = f.name if f else title
+        if title.startswith("@"):
+            return None if title in self.table.nofpu else ["%s (code outside the build)" % title]
+        if name in self.table.fpu or title in self.table.fpu:
+            return ["%s (the table)" % name]
+        if self.disasm is None:
+            return ["%s (no disassembly to look in)" % name]
+        # The symbol: the title without its partition or file ("core/x.c:handle", "/tmp/x.ltrans0.o:put")
+        sym = LTRANS_RE.sub("", title).rsplit(":", 1)[-1]
+        p = self.disasm.fpu_path(sym)
+        if p is None and name != sym:
+            p = self.disasm.fpu_path(name)
+        # None: the ELF has no code of that name (dead, or only inlined into callers, which are looked at themselves)
+        return p or None
+
+    def fpu_use(self, root):
+        """Why a task may run a floating point instruction somewhere in its life, the FPU's context then on its stack at
+        every switch: the call chain to the first function that does ([titles], [disassembly steps or a reason]), or
+        None. A call no target is known for counts as one that does"""
+        reach = self.reachable(root)
+        for t in sorted(reach):
+            why = self.fpu_of(t)
+            if why:
+                chain = [t]
+                while reach[chain[-1]] is not None:
+                    chain.append(reach[chain[-1]])
+                return chain[::-1], why
+        for (c, loc), e in sorted(self.unresolved.items()):
+            if c in reach:
+                chain = [c]
+                while reach[chain[-1]] is not None:
+                    chain.append(reach[chain[-1]])
+                return chain[::-1], ["%s at %s (unresolved pointer call)" % (e, loc)]
+        return None
+
+    def cycle(self, title):
+        """[titles] of a shortest way from a function back to itself, or None"""
+        seen = {title: None}
+        todo = [title]
+        while todo:
+            more = []
+            for t in todo:
+                for dst, _loc in self.calls(t):
+                    if dst == title:
+                        path = [t]
+                        while seen[path[-1]] is not None:
+                            path.append(seen[path[-1]])
+                        return path[::-1] + [title]
+                    if dst not in seen:
+                        seen[dst] = t
+                        more.append(dst)
+            todo = more
+        return None
+
+    def bounded(self, title):
+        """A cycle through this function is one the table's recursion lines name"""
+        if self.g.display(title) in self.table.recursion:
+            return True
+        return any(title in self.g.lookup_spec(r) for r in self.table.recursion if ":" in r)
+
+    CYCLE_NODES = 12	# the most functions a charged cycle may span: the search tries every way around
+
+    def charged(self, title):
+        """A cycle through this function is one the table's recursion-charged lines name"""
+        if self.g.display(title) in self.table.charged:
+            return True
+        return any(title in self.g.lookup_spec(r) for r in self.table.charged if ":" in r)
+
+    def cycle_cost(self, title):
+        """Bytes of the deepest way from a function back to itself, each frame once: one more trip around its cycle.
+        ValueError when the functions on its cycles are more than CYCLE_NODES"""
+        if title in self.cache.setdefault("cycle_cost", {}):
+            return self.cache["cycle_cost"][title]
+        # The functions on a cycle through it: reached from it, and reaching it
+        fwd = set(self.reachable(title))
+        back, todo = {title}, [title]
+        callers = {}
+        for t in fwd:
+            for dst, _loc in self.calls(t):
+                callers.setdefault(dst, set()).add(t)
+        while todo:
+            t = todo.pop()
+            for c in callers.get(t, ()):
+                if c in fwd and c not in back:
+                    back.add(c)
+                    todo.append(c)
+        if len(back) > self.CYCLE_NODES:
+            raise ValueError("%s: %d functions on its cycles, more than %d" %
+                             (self.g.display(title), len(back), self.CYCLE_NODES))
+        best = 0
+        stack = [(title, self.frame(title), {title}, iter(list(self.calls(title))))]
+        while stack:
+            t, cost, on, it = stack[-1]
+            for dst, _loc in it:
+                if dst == title:
+                    best = max(best, cost)
+                elif dst in back and dst not in on:
+                    stack.append((dst, cost + self.frame(dst), on | {dst}, iter(list(self.calls(dst)))))
+                    break
+            else:
+                stack.pop()
+        self.cache["cycle_cost"][title] = best
+        return best
+
+    def charge(self, root):
+        """Bytes a root's deepest chain leaves out (after depth(root)): one more trip around each charged cycle it
+        reaches, as [(function, bytes)]"""
+        reach = self.reachable(root)
+        return [(self.g.display(t), self.cycle_cost(t)) for t in sorted(self.recursion, key=self.g.display)
+                if t in reach and self.charged(t)]
+
+    def incomplete(self, root):
+        """Why a root's deepest chain may be short (after depth(root)): the first unresolved pointer call, function
+        whose frame is a guess and recursion the table doesn't bound that it reaches, each as text; [] when none"""
+        reach = self.reachable(root)
+        why = []
+        unres = sorted(loc for c, loc in self.unresolved if c in reach)
+        if unres:
+            why.append("an unresolved pointer call at %s" % unres[0])
+        guessed = sorted(self.g.display(t) for t in self.guessed if t in reach)
+        if guessed:
+            why.append("%s's frame guessed" % guessed[0])
+        rec = sorted({self.g.display(t) for t in self.recursion if t in reach and not self.bounded(t)})
+        if rec:
+            why.append("recursion through %s" % rec[0])
+        return why
+
+
+HIL_FREE = 64		# bytes every task keeps free on the radio (tests/hil/test_task_stacks.py)
+SIZES_HEAD = """\
+// Generated by tools/stack_check.py --write-sizes (make STACK_SIZES=1, docs/dev/stack-check.md). Each task's stack
+// in words for this build: its deepest chain, the port overhead and the margin, rounded up to 8 bytes
+#pragma once
+"""
+
+
+def stack_words(need, word):
+    """A stack of `need` bytes in words, rounded up to 8 bytes (the AAPCS stack alignment)"""
+    return -(-need // 8) * 8 // word
+
+
+def size_macro(name):
+    """The generated header's macro for a task: STACK_WORDS_<its name>, "ui" -> STACK_WORDS_UI"""
+    return "STACK_WORDS_" + re.sub(r"[^A-Za-z0-9]", "_", name).upper()
+
+
+def written_sizes(path):
+    """{macro: words} of a sizes header, {} when there is none"""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return {m.group(1): int(m.group(2)) for m in re.finditer(r"^#define (STACK_WORDS_\w+)\t(\d+)$", fh.read(), re.M)}
+    except OSError:
+        return {}
+
+
+def write_sizes(path, label, sizes, word, grow=False):
+    """The header of this build's own stack sizes, rewritten only when it changed (the objects that include it are
+    rebuilt then); prints each task's stack now and its own size. sizes: (task name, bytes it needs, its stack now,
+    bytes it keeps at least or None, why it keeps them, its creation site reads the header). A task with a size to
+    keep (its fixed one, when its chain may be short) gets no less; one whose site doesn't read the header is left
+    out of it and of the totals. grow: no size less than the header has (a relink with new sizes can deepen a chain;
+    sizes that only grow settle)"""
+    lines, seen, own = [], set(), []
+    floor = written_sizes(path) if grow else {}
+    for name, need, _limit, keep, _why, reads in sizes:
+        m = size_macro(name)
+        if m in seen:
+            print("stack_check: two tasks named %s: --write-sizes needs one size per name" % name, file=sys.stderr)
+            return 2
+        seen.add(m)
+        words = max(stack_words(need, word), (keep or 0) // word, floor.get(m, 0) if reads else 0)
+        own.append(words * word)
+        if reads:
+            lines.append("#define %s\t%d\n" % (m, words))
+    text = SIZES_HEAD + "".join(lines)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            changed = fh.read() != text
+    except OSError:
+        changed = True
+    if changed:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    sized = [(s, b) for s, b in zip(sizes, own) if s[5]]
+    rest = [s for s in sizes if not s[5]]
+    print("stack sizes %s: %s %s, %d tasks: %d bytes (%d before)%s" %
+          (label, path, "written" if changed else "unchanged", len(sized), sum(b for _s, b in sized),
+           sum(s[2] for s, _b in sized if s[2] is not None),
+           ", %d more with fixed sizes" % len(rest) if rest else ""))
+    print("      " + ", ".join("%s %s>%d%s" % (s[0], s[2] if s[2] is not None else "?", b, "*" if s[3] is not None
+                                                else "") for s, b in sized))
+    for s, _b in sized:
+        if s[3] is not None:
+            print("      * %s keeps at least its fixed size: %s" % (s[0], s[4]))
+    for s in rest:
+        print("      %s %s: its creation site doesn't read %s" % (s[0], s[2], size_macro(s[0])))
+    return 0
 
 
 def run(args):
@@ -1397,6 +1696,11 @@ def run(args):
     disasm = None
     if args.objdump and args.elf:
         disasm = Disasm.from_elf(args.objdump, args.elf, table.lib)
+    bad = table.unknown_fpu(graph, disasm, root)
+    if bad:
+        print("stack_check: %s: fpu %s: no lib or extern line names it, and no source" % (args.edges, " ".join(bad)),
+              file=sys.stderr)
+        return 2
     if args.irq_stack_symbols:
         # The interrupt stack's size as linked: no number to keep in step with the linker script
         names = args.irq_stack_symbols.split(",")
@@ -1416,15 +1720,55 @@ def run(args):
         startup = disasm.syms[names[1]] - disasm.syms[names[0]]
     an = Analysis(graph, model, table, args.lib_default, disasm)
     label = args.label or os.path.basename(os.path.normpath(args.build))
+    if args.write_sizes and args.margin < HIL_FREE:
+        print("stack_check: --write-sizes with a margin of %d bytes: every task keeps %d free on the radio "
+              "(tests/hil/test_task_stacks.py)" % (args.margin, HIL_FREE), file=sys.stderr)
+        return 2
+    if args.write_sizes and (disasm is None or not args.cc):
+        print("stack_check: --write-sizes needs --cc, --objdump and --elf", file=sys.stderr)
+        return 2
+    # Each task's fixed size, from its creation site without the generated header (an empty one found first): what
+    # a task keeps when its call graph is incomplete. Then with a header of sizes no site has, to see which sites
+    # take theirs from it
+    fixed, reads = {}, set()
+    if args.write_sizes:
+        probe = {size_macro(t[1]): 0x10000 + i * 8 for i, t in enumerate(tasks)}
+        with tempfile.TemporaryDirectory() as tmp:
+            hdr = os.path.join(tmp, "stack_sizes.h")
+            inc = "-I%s %s" % (shlex.quote(tmp), args.cflags or "")
+            open(hdr, "w").close()
+            for t in find_tasks(graph, root, files, table, args.cc, inc, args.word):
+                fixed[t[0]] = t[2]
+            with open(hdr, "w") as fh:
+                fh.write("".join("#define %s %d\n" % mw for mw in probe.items()))
+            for t in find_tasks(graph, root, files, table, args.cc, inc, args.word):
+                if t[2] == probe.get(size_macro(t[1]), -1) * args.word:
+                    reads.add(t[0])
+    # A port that saves the FPU's registers only for a task that has run a floating point instruction: the others
+    # are charged the smaller figure
+    split = args.overhead_nofpu is not None and args.overhead_nofpu != args.overhead
     fails = 0
-    print("stack check %s: port overhead %d bytes, margin %d bytes, %d tasks (bytes)" %
-          (label, args.overhead, args.margin, len(tasks)))
+    print("stack check %s: port overhead %s, margin %d bytes, %d tasks (bytes)" %
+          (label, ("%d bytes with the FPU, %d without" % (args.overhead, args.overhead_nofpu)) if split else
+           "%d bytes" % args.overhead, args.margin, len(tasks)))
     reach = set()
     least = None
+    needs = []		# (title, task name, bytes this build needs, its stack now)
+    try:
+        for t in [t for t in an.recursion if an.charged(t)]:
+            an.cycle_cost(t)
+    except ValueError as e:
+        print("stack_check: recursion-charged %s" % e, file=sys.stderr)
+        return 2
     for title, name, limit, where, expr in tasks:
         worst, path = an.depth(title)
-        reach |= an.reachable(title)
-        need = worst + args.overhead + args.margin
+        more = an.charge(title)
+        worst += sum(b for _n, b in more)
+        reach.update(an.reachable(title))
+        fp = an.fpu_use(title) if split else None
+        overhead = args.overhead if fp or not split else args.overhead_nofpu
+        need = worst + overhead + args.margin
+        needs.append((title, name, need, limit))
         if limit is None:
             print("  %-8s ?    stack size '%s' at %s not evaluated" % (name, expr, where))
             fails += 1
@@ -1434,8 +1778,14 @@ def run(args):
             least = (free, name)
         status = "ok" if free >= 0 else "OVER"
         fails += free < 0
-        print("  %-8s %-4s stack %5d  deepest %5d  free %5d  (%s, %s)" %
-              (name, status, limit, worst, free, graph.display(title), where))
+        print("  %-8s %-4s stack %5d  deepest %5d  port %3d  free %5d  (%s, %s)" %
+              (name, status, limit, worst, overhead, free, graph.display(title), where))
+        for n, b in more:
+            print("      recursion: %s once more, %d bytes counted" % (n, b))
+        if fp:
+            chain, why = fp
+            print("      FPU: " + (" > ".join(graph.display(t) for t in chain) + " > " if args.verbose else "") +
+                  " > ".join(why))
         if free < 0 or args.verbose:
             prev = None
             for t, loc in path[:args.path_len]:
@@ -1460,7 +1810,8 @@ def run(args):
             fails += 1
         else:
             worst, path = an.depth(entry[0])
-            reach |= an.reachable(entry[0])
+            worst += sum(b for _n, b in an.charge(entry[0]))
+            reach.update(an.reachable(entry[0]))
             free = startup - (worst + args.overhead + args.margin)
             status = "ok" if free >= 0 else "OVER"
             fails += free < 0
@@ -1480,7 +1831,8 @@ def run(args):
             deep = None
             for title, where in irqs:
                 worst, path = an.depth(title)
-                reach |= an.reachable(title)
+                worst += sum(b for _n, b in an.charge(title))
+                reach.update(an.reachable(title))
                 if deep is None or worst > deep[0]:
                     deep = (worst, title, where, path)
             worst, title, where, path = deep
@@ -1515,9 +1867,13 @@ def run(args):
         print("  fields no function is stored into in this build (calls skipped, %d):" % len(nv))
         for c, loc, e in nv:
             print("      %-28s %-44s %s" % (c, loc, e))
-    rec = sorted({graph.display(t) for t in an.recursion if t in reach} - table.recursion)
+    rec = sorted({graph.display(t) for t in an.recursion if t in reach and not an.bounded(t)})
     if rec:
         print("  recursion (each cycle counted once): " + ", ".join(rec))
+        if args.verbose:
+            for t in sorted({t for t in an.recursion if t in reach and not an.bounded(t)}, key=graph.display):
+                c = an.cycle(t)
+                print("      " + (" > ".join(graph.display(x) for x in c) if c else graph.display(t)))
     dyn = sorted({graph.display(t) for t in reach if graph.funcs.get(t) and graph.funcs[t].qual and
                   graph.funcs[t].qual != "static"})
     if dyn:
@@ -1527,6 +1883,18 @@ def run(args):
         print("  no call graph, %d bytes assumed each: %s" % (args.lib_default, ", ".join(lib)))
     elif lib:
         print("  %d functions without a call graph counted as %d bytes each (-v lists them)" % (len(lib), args.lib_default))
+    if args.write_sizes:
+        # A task whose chain may be short (an unresolved call, a guessed frame, recursion) keeps its fixed size; one
+        # whose creation site doesn't read the header keeps it anyway
+        sizes = []
+        for title, name, need, limit in needs:
+            why = an.incomplete(title)
+            if why and fixed.get(title) is None:
+                print("stack_check: %s needs its fixed size (%s), which doesn't evaluate" % (name, "; ".join(why)),
+                      file=sys.stderr)
+                return 2
+            sizes.append((name, need, limit, fixed.get(title) if why else None, "; ".join(why), title in reads))
+        return write_sizes(args.write_sizes, label, sizes, args.word, args.grow)
     if fails:
         print("stack check %s: %d task(s) over%s" % (label, fails, " (report only)" if args.report_only else ""))
         return 0 if args.report_only else 1
@@ -1570,6 +1938,9 @@ static void task_c(void *p) { add(1, dev.ops->go(2)); }
 static void isr_x(void) { leaf(); }
 void irq_install(int n, cb_t fn);
 static void wire(void) { irq_install(3, isr_x); irq_install(4, &deep_isr); }
+static const ops_t *const tab[2] = { &ops, &ops2 };
+static struct { int scr; } st[2];
+static void task_d(void *p) { int i = 0; tab[st[i].scr]->go(1); }
 """
 
 SELF_CI = """\
@@ -1659,6 +2030,9 @@ def self_test():
         check(keys == [("m", model.resolve_type("ops_t"), "go")], "a call through board-style members: %s" % keys)
         keys, _e = model.call_site("t.c:23:31")
         check(keys == [("m", model.resolve_type("ops_t"), "go")], "a pointer call in an argument, at the outer call")
+        ln = SELF_C.splitlines().index("static void task_d(void *p) { int i = 0; tab[st[i].scr]->go(1); }")
+        keys, _e = model.call_site("t.c:%d:%d" % (ln + 1, SELF_C.splitlines()[ln].index("tab[") + 1))
+        check(keys == [("m", model.resolve_type("ops_t"), "go")], "a subscript inside a subscript: %s" % keys)
         keys, _e = model.call_site("t.c:13:31")
         check(keys == [("p", "t.c:run_cb", 0)] and model.targets(keys[0]) == {"t.c:leaf"}, "a parameter bound by a call")
         keys, _e = model.call_site("t.c:15:45")
@@ -1728,11 +2102,166 @@ def self_test():
     dis = Disasm(SELF_ARM, SELF_SYM, {"_svfiprintf_r": 10})
     check(dis.depth("snprintf")[0] == 8 + 8 + 136 + 10, "a lib line fixes a function inside the disassembly")
     dis = Disasm(SELF_CSKY, "")
-    check(dis.depth("sinf") is None and dis.funcs[0x304b504][1] == 16 and dis.funcs[0x304b504][2] == {0x304ed8c},
+    check(dis.depth("sinf") == (16, ["sinf"]) and dis.funcs[0x304b504][1] == 16 and
+          dis.funcs[0x304b504][2] == {0x304ed8c},
           "C-SKY disassembly: push, subi, bsr")
+    self_test_fpu(check)
     print("stack_check self-test: %s" % ("passed" if ok else "FAILED"))
     return 0 if ok else 1
 
+
+SELF_FP = """\
+00001000 <deep>:
+ 1000:\tvmul.f32\ts0, s0, s1
+ 1004:\tbx\tlr
+
+00001010 <leaf>:
+ 1010:\tpush\t{r4, lr}
+ 1012:\tpop\t{r4, pc}
+
+00001020 <cut>:
+ 1020:\tpush\t{r4, lr}
+ 1022:\tbl\t1000 <deep>
+
+00001030 <handle>:
+ 1030:\tpush\t{r4, lr}
+ 1032:\tpop\t{r4, pc}
+
+00001040 <handle>:
+ 1040:\tvadd.f32\ts0, s0, s1
+ 1044:\tbx\tlr
+
+00001050 <ghost.constprop.0>:
+ 1050:\tbx\tlr
+"""
+
+# Two files' static handle(): the symbol table lists the one without floating point first
+SELF_FP_SYM = """\
+00000000 l    df *ABS*\t00000000 
+00001030 l     F .text\t00000004 handle
+00001040 l     F .text\t00000006 handle
+00001050 l     F .text\t00000002 ghost.constprop.0
+"""
+
+
+def self_test_fpu(check):
+    """The FPU's share of the port overhead and the generated sizes"""
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "build"))
+        for name, text in (("t.c", SELF_C), ("t.h", SELF_H)):
+            with open(os.path.join(d, name), "w") as fh:
+                fh.write(text)
+        with open(os.path.join(d, "build", "t.ci"), "w") as fh:
+            fh.write(SELF_CI)
+        with open(os.path.join(d, "build", "t.d"), "w") as fh:
+            fh.write("build/t.o: t.c t.h\n")
+        g = Graph()
+        g.load_dir(os.path.join(d, "build"))
+        files, headers = compiled_sources(os.path.join(d, "build"), d)
+        model = CModel(g, d, files, headers)
+        dis = Disasm(SELF_FP, SELF_FP_SYM, {"cut": 8})
+        an = Analysis(g, model, Table(), DEFAULT_LIB_BYTES, dis)
+        fp = an.fpu_use("t.c:task_a")
+        check(fp is not None and fp[0] == ["t.c:task_a", "t.c:deep"] and fp[1] == ["deep"],
+              "a task reaching a floating point instruction through a pointer: %s" % (fp,))
+        check(an.fpu_use("t.c:task_b") is None, "a task whose functions have none: %s" % (an.fpu_use("t.c:task_b"),))
+        check(dis.fpu_path("cut") == ["cut", "deep"], "the walk goes through a lib line's cut: %s" % dis.fpu_path("cut"))
+        check(dis.fpu_path("nowhere") is None and dis.fpu_path("leaf") == [], "no code, and code without one")
+        g2 = Graph()
+        g2.funcs["b.c:handle"] = Func("b.c:handle", "handle", "b.c", 1, 8, "static")
+        g2.index()
+        check(Analysis(g2, model, Table(), DEFAULT_LIB_BYTES, dis).fpu_of("b.c:handle") == ["handle"],
+              "a static function of a name two files use: either copy's floating point counts")
+        check(dis.depth("handle") == (8, ["handle"]), "the deeper copy of a name: %s" % (dis.depth("handle"),))
+        an.frame("ghost")
+        an.frame("phantom")
+        check(an.guessed == {"ghost"}, "a frame guessed for code in the image, not for a name it hasn't: %s" %
+              an.guessed)
+        t = Table()
+        t.fpu.add("leaf")
+        check(Analysis(g, model, t, DEFAULT_LIB_BYTES, dis).fpu_use("t.c:task_b")[1] == ["leaf (the table)"],
+              "a table fpu line")
+        t.fpu.update(("cut", "fpu_name_in_no_source"))
+        check(t.unknown_fpu(g, dis, d) == ["fpu_name_in_no_source"], "an fpu name nothing has: %s" %
+              t.unknown_fpu(g, dis, d))
+        tf = os.path.join(d, "edges.txt")
+        with open(tf, "w") as fh:
+            fh.write("extern a 0\nnofpu @a @b\n")
+        try:
+            Table().load(tf)
+            check(False, "a nofpu name without its extern line refused")
+        except SystemExit as e:
+            check("@b" in str(e) and "@a" not in str(e), "a nofpu name without its extern line refused: %s" % e)
+        an.depth("t.c:task_a")
+        an.depth("t.c:task_b")
+        check(not an.incomplete("t.c:task_b") and an.incomplete("t.c:task_a") == ["recursion through rec"],
+              "a chain that may be short: recursion: %s" % an.incomplete("t.c:task_a"))
+        t = Table()
+        t.recursion.add("rec")
+        an4 = Analysis(g, model, t, DEFAULT_LIB_BYTES, dis)
+        an4.depth("t.c:task_a")
+        t2 = Table()
+        t2.recursion.add("t.c:rec")
+        an5 = Analysis(g, model, t2, DEFAULT_LIB_BYTES, dis)
+        an5.depth("t.c:task_a")
+        check(an4.incomplete("t.c:task_a") == [] and an5.incomplete("t.c:task_a") == [],
+              "recursion the table bounds, by name or by file and name")
+        check(an4.charge("t.c:task_a") == [], "a plain recursion line adds nothing")
+        t3 = Table()
+        t3.recursion.add("t.c:rec")
+        t3.charged.add("t.c:rec")
+        an6 = Analysis(g, model, t3, DEFAULT_LIB_BYTES, dis)
+        an6.depth("t.c:task_a")
+        check(an6.incomplete("t.c:task_a") == [] and an6.charge("t.c:task_a") == [("rec", 8)] and
+              an6.charge("t.c:task_b") == [], "a charged cycle adds its frames: %s" % an6.charge("t.c:task_a"))
+        an6.cache.pop("cycle_cost")
+        an6.CYCLE_NODES = 0
+        try:
+            an6.cycle_cost("t.c:rec")
+            check(False, "a charged cycle over the size cap refused")
+        except ValueError as e:
+            check("more than 0" in str(e), "a charged cycle over the size cap refused: %s" % e)
+        with open(tf, "w") as fh:
+            fh.write("recursion-charged t.c:rec\n")
+        t4 = Table()
+        t4.load(tf)
+        check(t4.charged == {"t.c:rec"} and t4.recursion == {"t.c:rec"}, "a recursion-charged line read")
+        model.binds.clear()
+        an2 = Analysis(g, model, Table(), DEFAULT_LIB_BYTES, dis)
+        an2.depth("t.c:task_b")
+        fp = an2.fpu_use("t.c:task_b")
+        check(fp is not None and "unresolved" in fp[1][0], "an unresolved pointer call counts as the FPU: %s" % (fp,))
+        check(an2.incomplete("t.c:task_b") == ["an unresolved pointer call at t.c:13:31"],
+              "a chain that may be short: an unresolved call: %s" % an2.incomplete("t.c:task_b"))
+        check(Analysis(g, model, Table(), DEFAULT_LIB_BYTES).fpu_of("t.c:leaf") is not None,
+              "without a disassembly every function counts as the FPU")
+        check(stack_words(1624 + 72 + 128, 4) == 456 and stack_words(1625 + 72 + 128, 4) == 458,
+              "sizes in words, rounded up to 8 bytes")
+        check(size_macro("ui") == "STACK_WORDS_UI" and size_macro("prvIdleTask") == "STACK_WORDS_PRVIDLETASK",
+              "size macro names")
+        h = os.path.join(d, "gen", "stack_sizes.h")
+        rows = [("ui", 1824, 2064, None, "", True), ("radio", 2509, 3104, None, "", True)]
+        r1 = write_sizes(h, "t", rows, 4)
+        with open(h) as fh:
+            text = fh.read()
+        mtime = os.stat(h).st_mtime_ns
+        r2 = write_sizes(h, "t", rows, 4)
+        check(r1 == 0 and r2 == 0 and "#define STACK_WORDS_UI\t456\n" in text and
+              "#define STACK_WORDS_RADIO\t628\n" in text and os.stat(h).st_mtime_ns == mtime,
+              "the sizes header, rewritten only when it changes")
+        check(write_sizes(h, "t", [("a", 8, 8, None, "", True), ("A", 8, 8, None, "", True)], 4) == 2,
+              "two tasks of one macro name refused")
+        write_sizes(h, "t", [("ui", 1824, 1824, 2104, "x", True), ("radio", 2509, 2512, 2000, "y", True),
+                             ("i2sp", 300, 1024, None, "", False)], 4)
+        with open(h) as fh:
+            text = fh.read()
+        check("#define STACK_WORDS_UI\t526\n" in text and "#define STACK_WORDS_RADIO\t628\n" in text,
+              "a task with an incomplete graph keeps its fixed size, or its need when that is more")
+        check("I2SP" not in text, "a task whose creation site doesn't read the header is left out of it")
+        check(written_sizes(h) == {"STACK_WORDS_UI": 526, "STACK_WORDS_RADIO": 628}, "a sizes header read back")
+        write_sizes(h, "t", [("ui", 1000, 1824, None, "", True), ("radio", 2600, 2512, None, "", True)], 4, grow=True)
+        check(written_sizes(h) == {"STACK_WORDS_UI": 526, "STACK_WORDS_RADIO": 650},
+              "growing sizes: none less than the header had: %s" % written_sizes(h))
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -1745,6 +2274,13 @@ def main():
     ap.add_argument("--edges", default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                                      "stack_check_edges.txt"))
     ap.add_argument("--overhead", type=int, default=0, help="bytes the RTOS port saves on a task stack")
+    ap.add_argument("--overhead-nofpu", type=int,
+                    help="bytes it saves on the stack of a task that never runs a floating point instruction "
+                    "(default: --overhead for every task)")
+    ap.add_argument("--write-sizes", metavar="HEADER",
+                    help="write each task's own stack size into HEADER (STACK_WORDS_<task>) instead of checking")
+    ap.add_argument("--grow", action="store_true",
+                    help="with --write-sizes: no size less than HEADER has (the passes after a relink)")
     ap.add_argument("--margin", type=int, default=128, help="bytes that must stay free (default 128)")
     ap.add_argument("--word", type=int, default=4, help="bytes per stack word (default 4)")
     ap.add_argument("--lib-default", type=int, default=DEFAULT_LIB_BYTES,

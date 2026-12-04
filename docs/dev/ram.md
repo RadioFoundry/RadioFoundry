@@ -50,9 +50,10 @@ Remove `build/t-ram` afterwards.
 ## Ratchet
 
 Each board records the most static RAM its default build may use: `ram_static` in `[ci]` of `boards/<b>/board.toml`
-([The board registry](board-registry.md)). The figure is for the default build, rounded up to a 512 B step, so a change
-of a few bytes needs no new figure. `tools/ci.sh`'s firmware step checks
-every default build, `--quick` too (not `--matrix`, which builds no default):
+([The board registry](board-registry.md)). The figure is for the default built with its own task stacks
+(`make BOARD=<b> STACK_SIZES=1`, [Each build's own sizes](stack-check.md#each-builds-own-sizes)), as release and build
+service images are, rounded up to a 512 B step, so a change of a few bytes needs no new figure. `tools/ci.sh`'s firmware step checks every default build that way, `--quick` too (not `--matrix`,
+which builds no default); after an earlier failure on the board it has no such build and skips the check:
 
 | Build's static RAM | Result |
 |---|---|
@@ -67,6 +68,6 @@ differ by a few bytes. With a compiler of another major.minor version, or withou
 skipped and prints the build's figure.
 
 ```
-make BOARD=<b>
+make BOARD=<b> STACK_SIZES=1
 tools/ram_report.py --check <bytes> build/<b>/rfoundry_<b>.map
 ```

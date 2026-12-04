@@ -15,6 +15,13 @@
 
 #define GPS_TASK_STACK		224	// words: the APRS NMEA parser runs on it (make stack-check: 552 bytes deep with the FPU,
 				// against 868 on the GD32's soft float)
+#if __has_include("stack_sizes.h")
+#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
+#endif
+#ifdef STACK_WORDS_GPS
+#undef GPS_TASK_STACK
+#define GPS_TASK_STACK	STACK_WORDS_GPS
+#endif
 #define GPS_TASK_PRIORITY	1
 #define GPS_POLL_MS		20
 #define GPS_IRQ_PRIORITY	7	// numerically >= 4: may call FreeRTOS, doesn't need to

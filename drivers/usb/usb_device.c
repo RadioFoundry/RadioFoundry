@@ -18,6 +18,13 @@
 #ifndef USB_TASK_STACK
 #define USB_TASK_STACK		256	// words; a board short of RAM sizes it to its chain (board.mk)
 #endif
+#if __has_include("stack_sizes.h")
+#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
+#endif
+#ifdef STACK_WORDS_USB
+#undef USB_TASK_STACK
+#define USB_TASK_STACK		STACK_WORDS_USB
+#endif
 #define WRITE_TIMEOUT_MS	500	// give up on a host that stopped reading (a browser page can pause that long)
 #define POWER_MA		100	// self powered (battery); what it may draw from the bus
 

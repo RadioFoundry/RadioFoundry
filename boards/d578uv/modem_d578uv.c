@@ -27,18 +27,25 @@
 #if CONFIG_DMR
 
 // With P25 or NXDN the task also runs the air tap's poll, and the framer and the mode's receive hooks under it: an
-// NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, 1656 bytes at worst (make
-// stack-check, the AT32 build). With the overhead and margin, 500 words, 8 bytes to spare. With YSF the check finds a
-// deeper chain: a DN voice frame through voice_play_frame's vocoder sink, whose stream start reaches the baseband's PCM
-// path (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1820 bytes at worst with VW. This board plays
-// the frames on the baseband instead (voice_play_modem), but the check can't rule the sink out: 542 words, 12 bytes to
-// spare
+// NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, and the framer may search
+// its buffer once more inside that: 1712 bytes at worst (make stack-check). With the margin and AT32F43x's FPU port
+// overhead (the larger of the two this file builds on), 514 words, 8 bytes to spare. With YSF the check finds a deeper
+// chain: a DN voice frame through voice_play_frame's vocoder sink, whose stream start reaches the baseband's PCM path
+// (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch). This board plays the frames on the baseband
+// instead (voice_play_modem), but the check can't rule the sink out: 562 words
 #if CONFIG_YSF
-#define MODEM_TASK_STACK	542
+#define MODEM_TASK_STACK	562
 #elif CONFIG_AIR
-#define MODEM_TASK_STACK	500
+#define MODEM_TASK_STACK	514
 #else
 #define MODEM_TASK_STACK	352
+#endif
+#if __has_include("stack_sizes.h")
+#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
+#endif
+#ifdef STACK_WORDS_MODEM
+#undef MODEM_TASK_STACK
+#define MODEM_TASK_STACK	STACK_WORDS_MODEM
 #endif
 // The top one (these platforms run no RTOS timer task): the bus and the modulator's feed can't wait. At the
 // vocoder's priority the two shared the CPU a tick at a time, and the start task's storage jobs ran there too, so a

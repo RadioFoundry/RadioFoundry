@@ -25,6 +25,13 @@
 #define GPS_BAUD		9600u
 #define LISTEN_MS		5000u	// the module sends a sentence a second from about 1 s after power-up, fix or not
 #define GPS_TASK_STACK		384	// words: the position service's NMEA parser runs on it
+#if __has_include("stack_sizes.h")
+#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
+#endif
+#ifdef STACK_WORDS_GPS
+#undef GPS_TASK_STACK
+#define GPS_TASK_STACK	STACK_WORDS_GPS
+#endif
 #define GPS_TASK_PRIORITY	1
 #define GPS_POLL_MS		20
 

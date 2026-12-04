@@ -35,6 +35,13 @@
 
 #define DMR_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
 #define DMR_TASK_STACK		512	// words: the stack's callback runs on it
+#if __has_include("stack_sizes.h")
+#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
+#endif
+#ifdef STACK_WORDS_DMR
+#undef DMR_TASK_STACK
+#define DMR_TASK_STACK	STACK_WORDS_DMR
+#endif
 #define DMR_POLL_MS		10
 
 static hrc7000_dmr_t eng;

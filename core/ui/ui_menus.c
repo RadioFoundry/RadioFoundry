@@ -3362,7 +3362,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		const subtone_t *t = r == CE_RX_TONE ? &ch->rx_tone : &ch->tx_tone;
 #if CONFIG_CHANNEL_EDIT
 		if (editing) {
-			static subtone_t typed;	// static: the UI task's stack has 8 bytes to spare
+			static subtone_t typed;	// static: off the UI task's stack, sized close to its deepest chain
 			t = &ced_tone;
 			if (ced_typed_tone(&typed)) {
 				t = &typed;

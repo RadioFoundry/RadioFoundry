@@ -494,7 +494,40 @@ TR_USED := $(if $(strip $(foreach f,$(filter LANG_%,$(FEATURES)),$(call feature_
 # No built-in suffix rules (the .S -> .s rule deletes sources on case-insensitive file systems, gotchas 13.3)
 .SUFFIXES:
 .PHONY: all codec clean size ram-report stack-check test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars
+# STACK_SIZES=1: the build's own task stacks (docs/dev/stack-check.md). The image is linked with the stacks it has, the
+# stack check writes each task's deepest chain, port overhead and margin into $(STACK_SIZES_H), the objects that use
+# it are rebuilt and the image linked again, until no size changes: the passes after the first only grow a size, as
+# a new link can deepen a chain by a few bytes, and STACK_SIZES_LINKS links at most. Then the images are made and
+# checked against those sizes. The stamps skip both while the image and the check are unchanged. Without it every
+# task has the fixed size at its creation site, made for the maximal build. Release and build service images are
+# made with it (tools/release_build.sh, BUILD_SOURCE=service)
+STACK_SIZES ?= $(if $(filter service,$(BUILD_SOURCE)),1,0)
+STACK_SIZES_H := $(BUILD)/gen/stack_sizes.h
+STACK_SIZES_LINKS ?= 4
+STACK_SIZES_STAMP := $(BUILD)/gen/stack_sizes.stamp
+STACK_CHECK_STAMP := $(BUILD)/gen/stack_check.stamp
+STACK_CHECK_DEPS := tools/stack_check.py tools/stack_check_edges.txt
+ifeq ($(STACK_SIZES)$(STACK_SIZES_PASS),1)
+all: $(REGISTRY_JSON) $(STACK_SIZES_STAMP)
+	@$(MAKE) --no-print-directory STACK_SIZES_PASS=2 all $(STACK_CHECK_STAMP)
+else
 all: $(REGISTRY_JSON) $(TARGET).bin $(if $(BOOT_STAGE),$(TARGET)_install.bin) codec
+endif
+# The header before each pass is kept beside it ($(STACK_SIZES_H).prev): a pass that leaves it as it was ends the loop
+$(STACK_SIZES_STAMP): $(TARGET).elf $(STACK_CHECK_DEPS)
+	@n=1; grow=; while :; do \
+		cp $(STACK_SIZES_H) $(STACK_SIZES_H).prev || exit 1; \
+		$(STACK_CHECK) --write-sizes $(STACK_SIZES_H) $$grow || exit $$?; \
+		cmp -s $(STACK_SIZES_H) $(STACK_SIZES_H).prev && break; \
+		if [ $$n -ge $(STACK_SIZES_LINKS) ]; then \
+			echo "stack sizes $(BOARD): still changing after $$n links (STACK_SIZES_LINKS)" >&2; exit 1; fi; \
+		n=$$((n + 1)); grow=--grow; \
+		$(MAKE) --no-print-directory STACK_SIZES_PASS=2 $(TARGET).elf || exit $$?; \
+	done
+	@touch $@
+$(STACK_CHECK_STAMP): $(TARGET).elf $(STACK_CHECK_DEPS)
+	@$(STACK_CHECK)
+	@touch $@
 
 # The codec: merged into $(TARGET)_codec.bin when the radio's stock firmware is in codecs/ (codecs/README.md)
 # A board with a BL2 (BOOT_STAGE) merges the codec into the install image, so the merged file starts with the stage
@@ -533,6 +566,14 @@ $(shell echo '$(VERSION_STAMP)' | cmp -s - $(BUILD)/version || { echo '$(VERSION
 	rm -f $(VERSION_OBJ) $(VERSION_TR); })
 $(shell echo '$(RFOUNDRY_PRESET) $(RFOUNDRY_OFF)' | cmp -s - $(BUILD)/build_info || { echo '$(RFOUNDRY_PRESET) $(RFOUNDRY_OFF)' > $(BUILD)/build_info; \
 	rm -f $(BUILD)/core/hostlink/build_info.o $(BUILD_INFO_TR); })
+# The stack sizes header (STACK_SIZES above), there from the first compile so the dependency files list it. Without
+# STACK_SIZES=1 it holds no sizes, and an image made with them is rebuilt with the fixed ones
+STACK_SIZES_NONE := // No generated stack sizes: each task has its fixed size (make STACK_SIZES=1, docs/dev/stack-check.md)
+ifeq ($(STACK_SIZES),1)
+$(shell mkdir -p $(BUILD)/gen; test -f $(STACK_SIZES_H) || echo '$(STACK_SIZES_NONE)' > $(STACK_SIZES_H))
+else
+$(shell mkdir -p $(BUILD)/gen; echo '$(STACK_SIZES_NONE)' | cmp -s - $(STACK_SIZES_H) || echo '$(STACK_SIZES_NONE)' > $(STACK_SIZES_H))
+endif
 # The About page's authors and third-party list (tools/gen_about.py), and the objects that include it when it changed
 ABOUT_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(shell grep -l rfoundry_about.h $(APP_SRC) 2>/dev/null))
 # A feature built from third-party code adds its own list
@@ -649,11 +690,21 @@ ram-report:
 # call graph may set STACK_CHECK_REPORT_ONLY=1 in its config.mk
 STACK_MARGIN ?= 128
 STACK_CHECK_REPORT_ONLY ?= 0
+STACK_CHECK = python3 tools/stack_check.py --build $(BUILD) --label $(BOARD) --cc '$(CC)' --cflags '$(CFLAGS_APP)' \
+	--objdump $(CROSS)objdump --elf $(TARGET).elf --overhead $(STACK_OVERHEAD) \
+	$(if $(STACK_OVERHEAD_NOFPU),--overhead-nofpu $(STACK_OVERHEAD_NOFPU)) --margin $(STACK_MARGIN) $(STACK_IRQ) \
+	$(if $(filter 1,$(STACK_CHECK_REPORT_ONLY)),--report-only) $(STACK_CHECK_ARGS)
+# With STACK_SIZES=1 the build (all, above) writes the sizes and ends with the check of the image made with them;
+# stack-check runs that check even when the image is unchanged
+ifeq ($(STACK_SIZES)$(STACK_SIZES_PASS),1)
+stack-check: $(REGISTRY_JSON) $(STACK_SIZES_STAMP)
+	@$(MAKE) --no-print-directory STACK_SIZES_PASS=2 all
+	@$(STACK_CHECK)
+	@touch $(STACK_CHECK_STAMP)
+else
 stack-check: $(TARGET).elf
-	@python3 tools/stack_check.py --build $(BUILD) --label $(BOARD) --cc '$(CC)' --cflags '$(CFLAGS_APP)' \
-		--objdump $(CROSS)objdump --elf $(TARGET).elf \
-		--overhead $(STACK_OVERHEAD) --margin $(STACK_MARGIN) $(STACK_IRQ) $(if $(filter 1,$(STACK_CHECK_REPORT_ONLY)),--report-only) \
-		$(STACK_CHECK_ARGS)
+	@$(STACK_CHECK)
+endif
 
 # For tools/ci.sh: the resolved feature switches (NAME=y|n, one per line) and the compiler this board uses
 print-config:
