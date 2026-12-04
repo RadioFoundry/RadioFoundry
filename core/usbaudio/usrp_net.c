@@ -8,6 +8,7 @@
 #include "usbaudio/usrp.h"
 #include "usbaudio/audio_mux.h"
 #include "dmr/ipGateway.h"
+#include "dmr/ambe/ambeVoice.h"
 #include "radio/radio.h"
 #include "hostlink/hostlink_view.h"
 #include "board.h"
@@ -65,6 +66,7 @@ static void unkey(void)
 		tx_on = false;
 		audio_mux_host_tx(false, false);
 		radio_req_ptt(false);
+		ambeVoiceHostAudio(false);
 	}
 }
 
@@ -81,6 +83,7 @@ static void key(void)
 	}
 	tx_on = true;
 	st.ptt_downs++;
+	ambeVoiceHostAudio(dmr_mode());
 	audio_mux_host_tx(true, dmr_mode());
 	radio_req_ptt_host(true);
 }
