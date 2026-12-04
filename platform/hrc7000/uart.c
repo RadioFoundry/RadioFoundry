@@ -17,6 +17,7 @@
 #define UART_FMT_WR(base, off, v)	(REG32((base) + (off)) = (v))
 #include "uart_format.h"
 #include "uart_idle.h"
+#include "uart_batch.h"
 
 #define UART_RBR	0x00u	// RBR / THR / DLL
 #define UART_IER	0x04u	// IER / DLH
@@ -267,10 +268,11 @@ static bool wait_rx(uint32_t timeout_ms)
 		return false;
 	}
 	if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
-		for (uint32_t t = 0, n = rx_held(); t < RX_BATCH_TICKS && n < RX_BATCH; t++) {
+		uint32_t n = rx_held();
+		for (uint32_t t = 0;; t++) {
 			vTaskDelay(1);
 			uint32_t now = rx_held();
-			if (now == n) {
+			if (!hrc_uart_batch_more(n, now, t + 1, RX_BATCH_TICKS, RX_BATCH)) {
 				break;
 			}
 			n = now;
