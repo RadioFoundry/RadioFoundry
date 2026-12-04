@@ -48,8 +48,9 @@ jobs:
           set -eu
           tag=${TAG:-$(date -u +%Y%m%d)}
           printf '%s' "$tag" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9._-]{0,100}' || { echo "::error::$tag isn't a tag"; exit 1; }
+          gv=$(tools/platform_toolchain.sh hrc7000 version)
           # ghcr.io names are lower case
-          repo=ghcr.io/$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')/rfoundry-csky-gcc14
+          repo=ghcr.io/$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')/rfoundry-csky-gcc${gv%%.*}
           echo "$repo:$tag"
           { echo "repo=$repo"; echo "tag=$tag"; } >> "$GITHUB_OUTPUT"
       - name: The pinned image's firmware

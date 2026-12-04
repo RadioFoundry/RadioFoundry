@@ -54,12 +54,13 @@ own copy of a workflow, so bringing one back takes `tools/ci-runner/job-gate.sh`
 ## The csky-elf image
 
 The C-SKY jobs use the image `platform/hrc7000/platform.toml` `[toolchain] image` names,
-`ghcr.io/radiofoundry/rfoundry-csky-gcc14:<date>@sha256:<digest>`, a public package: anyone can pull it, with no login.
+`ghcr.io/radiofoundry/rfoundry-csky-gcc<major>:<tag>@sha256:<digest>`, a public package: anyone can pull it, with no login.
 The tag is multi-platform: an amd64 host (the CI runners) pulls the amd64 image, an arm64 host (an Apple silicon Mac)
 the arm64 one, so neither runs the other's under emulation. The repository
 variable `RFOUNDRY_CSKY_IMAGE` overrides it in `ci.yml`, `nightly.yml` and `release.yml` (`pr-tests.yml` reads no
-variable). `tools/docker/csky-toolchain/build.sh` builds the image (local tag `rfoundry/csky-gcc14:<date>` and
-`:latest`; `<date>-arm64` and `:latest-arm64` on an arm64 host) and `publish.sh` checks and publishes it (below). `run.sh` uses an image
+variable). `tools/docker/toolchains/build-csky-gcc.sh` (`tools/docker/toolchains/README.md`) builds the image for
+`[toolchain] version` (`rfoundry/csky-gcc<major>:<version>-<date>`, with `-arm64` on an arm64 host) and
+`tools/docker/csky-toolchain/publish.sh` checks and publishes it (below). `tools/docker/csky-toolchain/run.sh` uses an image
 already on the Docker host, and pulls one only when the name starts with a registry host (`ghcr.io/...`,
 `docker.io/...`), never a bare name from Docker Hub. When the image
 can't be had, a CI or nightly job ends with a notice instead of failing; the release job fails.
@@ -73,23 +74,27 @@ and then the two are joined under one tag:
 
 | Step | Script | Does |
 |---|---|---|
-| 1, on an x86_64 host | `tools/docker/csky-toolchain/publish.sh REPO TAG` | `build.sh`, then `firmware-sums.sh` in the new image and in the pinned one: every csky board's `.bin` files must be the same byte for byte. Pushes `REPO:TAG-amd64` |
+| 1, on an x86_64 host | `tools/docker/csky-toolchain/publish.sh [--no-check] REPO TAG` | `build-csky-gcc.sh`, then `firmware-sums.sh` in the new image and in the pinned one: every csky board's `.bin` files must be the same byte for byte. Pushes `REPO:TAG-amd64` |
 | 2, on an arm64 host | the same | the same, `REPO:TAG-arm64` |
 | 3, anywhere | `tools/docker/multiarch.sh REPO:TAG REPO:TAG-amd64 REPO:TAG-arm64` | one multi-platform tag; prints `REPO:TAG@sha256:<digest>` to pin |
 
-`publish.sh` refuses a `REPO:TAG-<arch>` that is already in the registry. `SRC=<local image>` publishes an image
-already built instead of building one; `EXPECT=<file>` takes the pinned image's sums from `firmware-sums.sh` output
+`publish.sh` refuses a `REPO:TAG-<arch>` that is already in the registry. `--no-check` skips comparing with the pinned
+image and prints the new image's sums instead, for a compiler bump (`[toolchain] version`), when the sums change: run
+the first host with `--no-check`, put those sums in the pin pull request, and pass them as `EXPECT=<file>` on the
+second host so the two architectures are still checked against each other. `SRC=<local image>` publishes an image
+already built instead of building one; `EXPECT=<file>` takes the expected sums from `firmware-sums.sh` output
 (same commit) instead of building with the pinned image, which on the other architecture runs under emulation.
 `multiarch.sh` refuses a source that is more than one platform or two sources of the same one. The digest it prints is
 the index's, so it pins both images; each host pulls exactly the manifest its source tag named. A new pin
 therefore gives the CI runners a new amd64 image too: `publish.sh`'s firmware check is what keeps their output the
 same.
 
-**On GitHub**, the `csky-image.yml` workflow runs the three steps (Actions, C-SKY image, Run workflow, on `main`; the
-tag defaults to the day's date): one job sums the pinned image's firmware, `publish.sh` runs on `ubuntu-24.04` and
-`ubuntu-24.04-arm` with `EXPECT` set to those sums, and `multiarch.sh` joins them. The run's summary has the line to
-pin. It pushes with the job's own token, so the package needs the repository once in its "Manage Actions access"
-with the **Write** role (a package a person pushed first doesn't list it).
+**On GitHub**, the `csky-image.yml` workflow runs the three steps within one compiler version (Actions, C-SKY image,
+Run workflow, on `main`; the package is `rfoundry-csky-gcc<major>` from `[toolchain] version`, and the tag defaults to
+the day's date): one job sums the pinned image's firmware, `publish.sh` runs on `ubuntu-24.04` and `ubuntu-24.04-arm`
+with `EXPECT` set to those sums, and `multiarch.sh` joins them. The run's summary has the line to pin. It pushes with
+the job's own token, so the package needs the repository once in its "Manage Actions access" with the **Write** role (a
+package a person pushed first doesn't list it).
 
 **By hand**, log Docker in with a token through stdin (it never appears in a command line, a file in the repository or
 a log), run the steps, and log out again:
@@ -97,17 +102,17 @@ a log), run the steps, and log out again:
 ```
 gh auth refresh -h github.com -s write:packages
 gh auth token | docker login ghcr.io -u <github-user> --password-stdin
-tools/docker/csky-toolchain/publish.sh ghcr.io/<owner>/rfoundry-csky-gcc14 <tag>   # on each architecture
-tools/docker/multiarch.sh ghcr.io/<owner>/rfoundry-csky-gcc14:<tag> \
-	ghcr.io/<owner>/rfoundry-csky-gcc14:<tag>-amd64 ghcr.io/<owner>/rfoundry-csky-gcc14:<tag>-arm64
+tools/docker/csky-toolchain/publish.sh ghcr.io/<owner>/rfoundry-csky-gcc<major> <tag>   # on each architecture
+tools/docker/multiarch.sh ghcr.io/<owner>/rfoundry-csky-gcc<major>:<tag> \
+	ghcr.io/<owner>/rfoundry-csky-gcc<major>:<tag>-amd64 ghcr.io/<owner>/rfoundry-csky-gcc<major>:<tag>-arm64
 docker logout ghcr.io
 gh auth refresh -h github.com -r write:packages          # optional: drop the scope again
 ```
 
-`push.sh REPO [TAG...]`, which `publish.sh` calls, tags the local image (`SRC`, default `rfoundry/csky-gcc14:latest`)
-as the TAGs given, or as `REPO:<its dated tag>` and `REPO:latest` (`REPO:latest-arm64` for an `-arm64` image), pushes
-them and prints the digest. It never handles a credential: log in before and out after. The same script pushes to
-Docker Hub (`push.sh docker.io/<user>/rfoundry-csky-gcc14` after `docker login`).
+`push.sh REPO [TAG...]`, which `publish.sh` calls, tags `SRC` as the TAGs given (or `rfoundry/csky-gcc14:latest` as
+`REPO:<its dated tag>` and `REPO:latest`, `REPO:latest-arm64` for an `-arm64` image), pushes them and prints the
+digest. It never handles a credential: log in before and out after. The same script pushes to Docker Hub (`push.sh
+docker.io/<user>/rfoundry-csky-gcc<major>` after `docker login`).
 
 A new package on ghcr.io is **private**: make it public (the package's settings, "Change visibility"), then set
 `[toolchain] image` in `platform/hrc7000/platform.toml` to what `multiarch.sh` printed, the tag and its digest (a fixed tag and digest keep

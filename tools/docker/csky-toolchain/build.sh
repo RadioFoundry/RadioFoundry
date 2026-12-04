@@ -5,8 +5,7 @@
 # WORK on the host as its work directory, then the CI image (Dockerfile) is made from the installed tree.
 # Docker's own storage only grows by the base image, the build tools and the final image (about 0.6 GB); the build
 # tree (peak about 4 GB) stays in WORK. Linux x86_64 or arm64, or a Mac, with Docker; the image is for the host's
-# architecture, so the one CI pulls (x86_64 runners) is built on an x86_64 host, and an arm64 one natively on an arm64
-# host; ../multiarch.sh joins them under the tag platform.toml pins.
+# architecture, so the one CI pulls (x86_64 runners) is built on an x86_64 host.
 #   tools/docker/csky-toolchain/build.sh [WORK] [TAG]
 # Defaults: /scratch/rfoundry-csky ($TMPDIR/rfoundry-csky without /scratch, as on a Mac), rfoundry/csky-gcc14:<date>,
 # with -arm64 on an arm64 host. The image is also tagged :latest in TAG's repository (:latest-arm64 on an arm64 host),
