@@ -161,7 +161,7 @@ void md9600_rf_set_dmr(md9600_rf_t *rf, bool dmr);
 // Receivers and synthesizers powered down (no receive until the next rx)
 void md9600_rf_sleep(md9600_rf_t *rf);
 
-// Transmit on hz at a board power level (0 = 5 W .. 3 = 40 W, labels unverified). Refused unless built, confirmed and
+// Transmit on hz at a board power level (md9600_cal_apc: 1 W .. the top row). Refused unless built, confirmed and
 // calibrated; on any refusal or failure the PA stays off and the receiver returns
 md9600_rf_err_t md9600_rf_tx(md9600_rf_t *rf, uint32_t hz, bool wide, uint8_t power);
 // The transmit side tuned with the PA off (DMR, ahead of the first burst): the same checks as md9600_rf_tx, the

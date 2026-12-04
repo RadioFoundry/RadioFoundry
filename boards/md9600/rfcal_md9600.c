@@ -7,6 +7,7 @@
 // the frequency, or it would drive no harder than the level below. A bad point elsewhere in the band refuses nothing
 // there (hardware-md9600.md 5.6).
 #include "md9600.h"
+#include "radio/pa_level.h"
 
 // The factory PA rows, lowest first
 static const md9600_cal_row_t pa_row[MD9600_FACTORY_PA_ROWS] = {
@@ -15,6 +16,15 @@ static const md9600_cal_row_t pa_row[MD9600_FACTORY_PA_ROWS] = {
 
 // The ramp's ends: the drive where the PA's output reaches the exciter's leak, from one radio's sweep
 static const uint16_t pa_floor[2] = { [MD9600_UHF] = 440, [MD9600_VHF] = 870 };
+
+// The levels under the lowest row (1, 2.5 and 5 W): a part of that row's drive, per mille, the part closest to the
+// power at every point swept (hardware-md9600.md 5.6). The rows carry each radio's PA, so the parts follow it
+static const uint16_t low_part[2][MD9600_LOW_LEVELS] = {
+	[MD9600_UHF] = { 645, 765, 890 },
+	[MD9600_VHF] = { 875, 910, 945 },
+};
+// A low level drives at least this far over the ramp floor, where the PA's output turns on: one stored count
+#define LOW_FLOOR_MARGIN	16u
 
 static bool pa_ok(uint8_t band)
 {
@@ -86,13 +96,24 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 	if (power >= MD9600_POWER_LEVELS || !md9600_cal_row(MD9600_CAL_RX_TUNE, hz, &v)) {
 		return false;	// no factory block for this band: nothing says the radio was calibrated here
 	}
-	// Each level is its factory row: the rows carry each radio's own PA, which a fixed drive or step can't
-	// (hardware-md9600.md 5.6). A level must drive harder than the row below it
+	// Each level from 10 W up is its factory row: the rows carry each radio's own PA, which a fixed drive or step
+	// can't (hardware-md9600.md 5.6). A row level must drive harder than the row below it; a low level, less than the
+	// lowest row
 	uint16_t below;
-	if (!md9600_cal_pa_row(hz, power, dac)) {
+	if (power < MD9600_LOW_LEVELS) {
+		uint8_t b = band_of_hz(hz);
+		if (!md9600_cal_pa_row(hz, 0, &below)) {
+			return false;
+		}
+		uint16_t d = pa_level_part(below, low_part[b][power]), min = (uint16_t)(pa_floor[b] + LOW_FLOOR_MARGIN);
+		*dac = d > min ? d : min;
+		return *dac < below;
+	}
+	uint8_t row = (uint8_t)(power - MD9600_LOW_LEVELS);
+	if (!md9600_cal_pa_row(hz, row, dac)) {
 		return false;
 	}
-	return power == 0u || (md9600_cal_pa_row(hz, (uint8_t)(power - 1u), &below) && *dac > below);
+	return row == 0u || (md9600_cal_pa_row(hz, (uint8_t)(row - 1u), &below) && *dac > below);
 }
 
 uint16_t md9600_cal_apc_floor(uint8_t band)

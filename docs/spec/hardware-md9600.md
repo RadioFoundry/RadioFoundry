@@ -333,6 +333,21 @@ frequency point, labeled 5 W, 10 W, 25 W and 40 W. Each row is one power level: 
 frequency (11.3). The labels don't hold, so the levels are named by what the rows put out mid-band on one radio: UHF
 10, 15, 25 and 35 W, VHF 10, 20, 25 and 40 W.
 
+Under the lowest row are three levels, 1, 2.5 and 5 W. Each is a part of the lowest row's drive at the frequency, so
+the level follows the radio's own PA:
+
+| Level | UHF part | VHF part |
+|---|---|---|
+| 1 W | 0.645 | 0.875 |
+| 2.5 W | 0.765 | 0.910 |
+| 5 W | 0.890 | 0.945 |
+
+The parts came from a drive sweep on one radio at five points on UHF (420-450 MHz) and four on VHF (150-160 MHz): each
+is the part with the smallest worst-case error over the points. A low level is never under the ramp floor plus 16
+counts (one stored step), where the PA's output turns on; there it puts out 0.3 to 0.8 W. A low level that would not
+drive under the lowest row is refused. The lowest row's output varies by about 3 dB over a band, and the low levels
+carry that error: in the sweep, 1 W read within 2.1 dB on UHF and 2.9 dB on VHF, and 5 W within 1.7 and 0.4 dB.
+
 Measured on one radio, FM carrier into a dummy load, at the bottom, middle and top of the radio's rated range, watts:
 
 | Level | UHF bottom | UHF middle | UHF top | VHF bottom | VHF middle | VHF top |
@@ -343,9 +358,9 @@ Measured on one radio, FM carrier into a dummy load, at the bottom, middle and t
 | 3 | 35.9 | 34.2 | 32.6 | 42.0 | 39.7 | 39.7 |
 
 - **Under the lowest row** the output falls smoothly with the drive to the exciter's leak (about 240 counts on UHF and
-  760 on VHF at mid-band), with no jump. The drive for a given low power moves strongly with frequency: 1 W took 289 to
-  646 counts from the bottom to the top of UHF, and 875 to 1094 on VHF. A fixed drive can't hold a low level across a
-  band, so no level sits under the lowest row.
+  760 on VHF at mid-band), with no jump. The lowest row's drive moves strongly with frequency (UHF 656 to 832 counts
+  from 420 to 450 MHz on one radio), so a fixed drive can't hold a low level across a band. The low levels are parts
+  of the row instead.
 - **Ramp.** The ramp starts and ends at the band's floor (UHF 440, VHF 870), and the drive goes to 0 only with the
   loop open. Ramping from 0 gave a carrier at key-up and a splash at key-down.
 - **DAC1** (the UHF front-end tune) is at 0 during transmit and set again on receive. The DAC1 setting moves the
@@ -773,7 +788,7 @@ last (unidentified synthesizer, needs its power-on quirk).
 | 3 | Lock detect pin (none mapped; V26.45 reads none) | Scope / board photos; otherwise lock is inferred from RX |
 | 4 | LMX2571 delays after reset and calibration. V26.45 waits 10 ticks after the reset and 12 from the transmit words to the PA; the relock time itself is not measured | Scope the PLL on retune; measure the relock time (also [gotchas.md](gotchas.md) 14.6, SFR / DMR burst switching) |
 | 5 | RF TX interrupt usefulness and the 20 ms burst-off workaround | Settled (2026-11-03): keyed from the RF TX interrupt, the burst reaches full power ahead of its payload and every burst decodes; no workaround (19.8) |
-| 6 | Power level labels (5/10/25/40 W) and the low-level fractions | Power meter into a dummy load, both bands, edges and center |
+| 6 | Power level labels (5/10/25/40 W) and the low-level parts on more radios | Power meter into a dummy load, both bands, edges and center |
 | 7 | RSSI / noise curves per revision | Signal generator steps |
 | 8 | Mic keypad thresholds | Settled (2026-11-02): with the current thresholds all 19 hand mic keys and the mic PTT read as the right key |
 | 9 | Front panel LEDs, key backlight | Look at the radio |

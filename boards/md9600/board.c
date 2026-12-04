@@ -28,9 +28,13 @@ static const band_t bands[] = {
 	{ 400000000, 480000000, true },
 };
 
-// The power levels, per band: the factory PA rows, named by what they put out mid-band (hardware-md9600.md 5.6)
-static const char *const power_names[] = { "10W", "15W", "25W", "35W" };
-static const char *const power_names_vhf[] = { "10W", "20W", "25W", "40W" };
+// The power levels, per band: three parts of the lowest factory PA row, then the rows, named by what they put out
+// mid-band (hardware-md9600.md 5.6)
+static const char *const power_names[] = { "1W", "2.5W", "5W", "10W", "15W", "25W", "35W" };
+static const char *const power_names_vhf[] = { "1W", "2.5W", "5W", "10W", "20W", "25W", "40W" };
+_Static_assert(sizeof(power_names) / sizeof(power_names[0]) == MD9600_POWER_LEVELS &&
+	       sizeof(power_names_vhf) / sizeof(power_names_vhf[0]) == MD9600_POWER_LEVELS,
+	       "a name for each level of rfcal_md9600.c");
 static const board_power_band_t power_bands[] = {
 	{ 136000000u, 174000000u, power_names_vhf },
 	{ 400000000u, 480000000u, power_names },
@@ -122,7 +126,7 @@ const board_t board = {
 	.power_names = power_names,
 	.power_bands = power_bands,
 	.power_band_count = sizeof(power_bands) / sizeof(power_bands[0]),
-	.power_default = 0,	// 10 W, the lowest level
+	.power_default = 2,	// 5 W
 	.display = &md9600_display,
 	.input = &md9600_input,
 	.keymap = keymap,

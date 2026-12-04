@@ -992,6 +992,9 @@ static void cal_put(uint32_t off, uint8_t v, uint32_t n)
 	}
 }
 
+// The power level of a factory PA row (the low levels come first)
+#define R(row) ((uint8_t)(MD9600_LOW_LEVELS + (row)))
+
 static void test_cal(void)
 {
 	memset(sec, 0xFF, sizeof(sec));
@@ -1033,33 +1036,50 @@ static void test_cal(void)
 	CHECK(md9600_cal_pa_row(410000000u, 3, &dac) && dac == (110 + 1) * 16);
 	CHECK(md9600_cal_pa_row(136000000u, 1, &dac) && dac == 67 * 16 && !md9600_cal_pa_row(136000000u, 4, &dac));
 	// The power levels: one factory row each, as stored at the frequency
-	for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
-		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == row_u[l] * 16);
-		CHECK(md9600_cal_apc(410000000u, l, &dac) && dac == (row_u[l] + 1) * 16);
-		CHECK(md9600_cal_apc(136000000u, l, &dac) && dac == row_v[l] * 16);
+	for (uint8_t l = 0; l < MD9600_FACTORY_PA_ROWS; l++) {
+		CHECK(md9600_cal_apc(400000000u, R(l), &dac) && dac == row_u[l] * 16);
+		CHECK(md9600_cal_apc(410000000u, R(l), &dac) && dac == (row_u[l] + 1) * 16);
+		CHECK(md9600_cal_apc(136000000u, R(l), &dac) && dac == row_v[l] * 16);
 	}
 	CHECK(!md9600_cal_apc(446000000u, MD9600_POWER_LEVELS, &dac));
+	// The levels under the lowest row: parts of its drive, in order, never under the ramp floor + one stored count
+	// (VHF 1 W: 0.875 x 992 = 868 is lifted to 886)
+	const uint16_t low_u[MD9600_LOW_LEVELS] = { 526, 624, 726 }, low_v[MD9600_LOW_LEVELS] = { 886, 903, 937 };
+	for (uint8_t l = 0; l < MD9600_LOW_LEVELS; l++) {
+		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == low_u[l]);
+		CHECK(md9600_cal_apc(136000000u, l, &dac) && dac == low_v[l]);
+	}
 	CHECK(md9600_cal_apc_floor(MD9600_UHF) == 440 && md9600_cal_apc_floor(MD9600_VHF) == 870);
 	CHECK(md9600_cal_apc_floor(2) == 0);
 	CHECK(md9600_cal_squelch(400000000u, &l1, &l9) && l1 == 140 * 16 && l9 == 60 * 16);
 
+	// A lowest row at the floor: the low levels would drive at or over it and are refused; the rows transmit
+	cal_put(pa_u[0], 28, 9);
+	md9600_cal_load();
+	for (uint8_t l = 0; l < MD9600_LOW_LEVELS; l++) {
+		CHECK(!md9600_cal_apc(400000000u, l, &dac));
+	}
+	CHECK(md9600_cal_apc(400000000u, R(0), &dac) && dac == 28 * 16);
+	cal_put(pa_u[0], row_u[0], 9);
+	md9600_cal_load();
+
 	// A radio whose PA needs more drive at the top: the top level follows its row to the DAC's full scale
 	cal_put(0x10, 250, 3);
 	md9600_cal_load();
-	CHECK(md9600_cal_apc(400000000u, 3, &dac) && dac == 4000);
-	CHECK(md9600_cal_apc(400000000u, 2, &dac) && dac == row_u[2] * 16);
+	CHECK(md9600_cal_apc(400000000u, R(3), &dac) && dac == 4000);
+	CHECK(md9600_cal_apc(400000000u, R(2), &dac) && dac == row_u[2] * 16);
 	// An erased top row (0xFF, 0x00 at 400-410 MHz) is no value: there, only the top level is refused; every level
 	// transmits where the row holds values
 	cal_put(0x10, 0xFF, 3);
 	md9600_cal_load();
 	CHECK(!(md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA));
 	CHECK(!md9600_cal_pa_row(400000000u, 3, &dac) && !md9600_cal_pa_row(410000000u, 3, &dac));
-	CHECK(!md9600_cal_apc(400000000u, 3, &dac));
+	CHECK(!md9600_cal_apc(400000000u, R(3), &dac));
 	for (uint8_t l = 0; l < 3; l++) {
-		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == row_u[l] * 16);
+		CHECK(md9600_cal_apc(400000000u, R(l), &dac) && dac == row_u[l] * 16);
 	}
-	for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
-		CHECK(md9600_cal_apc(446000000u, l, &dac));
+	for (uint8_t l = 0; l < MD9600_FACTORY_PA_ROWS; l++) {
+		CHECK(md9600_cal_apc(446000000u, R(l), &dac));
 	}
 	for (int l = 0; l < 4; l++) {
 		cal_put(pa_u[l], row_u[l], 9);
@@ -1069,9 +1089,9 @@ static void test_cal(void)
 	cal_put(0x10, 30, 9);
 	md9600_cal_load();
 	CHECK(!(md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA));
-	CHECK(!md9600_cal_apc(400000000u, 3, &dac));
+	CHECK(!md9600_cal_apc(400000000u, R(3), &dac));
 	for (uint8_t l = 0; l < 3; l++) {
-		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == row_u[l] * 16);
+		CHECK(md9600_cal_apc(400000000u, R(l), &dac) && dac == row_u[l] * 16);
 	}
 	cal_put(0x10, row_u[3], 9);
 	// Two rows equal at one point (the second row at 440 MHz down to the first row's value): the band no longer looks
@@ -1080,10 +1100,10 @@ static void test_cal(void)
 	md9600_cal_load();
 	CHECK(!(md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA));
 	CHECK((md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_RX) && (md9600_cal_rf_rows(MD9600_VHF) & MD9600_CALOK_PA));
-	CHECK(!md9600_cal_apc(440000000u, 1, &dac) && md9600_cal_apc(440000000u, 2, &dac));
-	CHECK(md9600_cal_apc(400000000u, 1, &dac));
-	for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
-		CHECK(md9600_cal_apc(136000000u, l, &dac) && dac == row_v[l] * 16);
+	CHECK(!md9600_cal_apc(440000000u, R(1), &dac) && md9600_cal_apc(440000000u, R(2), &dac));
+	CHECK(md9600_cal_apc(400000000u, R(1), &dac));
+	for (uint8_t l = 0; l < MD9600_FACTORY_PA_ROWS; l++) {
+		CHECK(md9600_cal_apc(136000000u, R(l), &dac) && dac == row_v[l] * 16);
 	}
 	cal_put(0x1A0, row_u[1], 9);
 
@@ -1093,17 +1113,17 @@ static void test_cal(void)
 	cal_put(0x1A9 + 4, 70, 1);
 	md9600_cal_load();
 	CHECK(!(md9600_cal_rf_rows(MD9600_VHF) & MD9600_CALOK_PA));
-	for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
-		CHECK(md9600_cal_apc(146520000u, l, &dac));
+	for (uint8_t l = 0; l < MD9600_FACTORY_PA_ROWS; l++) {
+		CHECK(md9600_cal_apc(146520000u, R(l), &dac));
 	}
 	// An erased point (0xFF) in a row near the frequency: that row's level and the one above it (which must drive
 	// harder) are refused there, the others transmit
 	cal_put(0x199 + 2, 0xFF, 1);	// the third VHF row at 155 MHz
 	md9600_cal_load();
-	CHECK(!md9600_cal_pa_row(146520000u, 2, &dac) && !md9600_cal_apc(146520000u, 2, &dac));
-	CHECK(!md9600_cal_apc(146520000u, 3, &dac));
-	CHECK(md9600_cal_apc(146520000u, 0, &dac) && md9600_cal_apc(146520000u, 1, &dac));
-	CHECK(md9600_cal_apc(136000000u, 2, &dac) && dac == row_v[2] * 16);
+	CHECK(!md9600_cal_pa_row(146520000u, 2, &dac) && !md9600_cal_apc(146520000u, R(2), &dac));
+	CHECK(!md9600_cal_apc(146520000u, R(3), &dac));
+	CHECK(md9600_cal_apc(146520000u, R(0), &dac) && md9600_cal_apc(146520000u, R(1), &dac));
+	CHECK(md9600_cal_apc(136000000u, R(2), &dac) && dac == row_v[2] * 16);
 	for (int l = 0; l < 4; l++) {
 		cal_put(pa_v[l], row_v[l], 5);
 	}
