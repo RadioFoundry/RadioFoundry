@@ -260,18 +260,18 @@ for f in sys.argv[1:]:
 		skip "HIL fail fast and resume: pytest not installed"
 	fi
 	# the speaker tests' and the carrier floor analysis on synthetic data, the bench board's APRS and FM records
-	# parsed, the ID database encoders against iddb_read.py (no radio, needs numpy)
+	# parsed, the ID database encoders against iddb_read.py, rfoundry_debug's radio ops (no radio, needs numpy)
 	if python3 -c 'import pytest, numpy' 2>/dev/null; then
 		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_audio_check.py tests/hil/test_sdrmon_floor.py \
-			tests/hil/test_aprs_board.py tests/hil/test_fm_measure.py tests/hil/test_iddb_write.py \
+			tests/hil/test_aprs_board.py tests/hil/test_fm_measure.py tests/hil/test_iddb_write.py tests/hil/test_debug_cli.py \
 			> "$OUT/hil-audio-check.log" 2>&1; then
-			ok "HIL speaker, SDR floor, APRS, FM record and ID database tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-audio-check.log"))"
+			ok "HIL speaker, SDR floor, APRS, FM record, ID database and debug CLI tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-audio-check.log"))"
 		else
 			tail -20 "$OUT/hil-audio-check.log"
-			bad "HIL speaker, SDR floor, APRS, FM record and ID database tests (see $OUT/hil-audio-check.log)"
+			bad "HIL speaker, SDR floor, APRS, FM record, ID database and debug CLI tests (see $OUT/hil-audio-check.log)"
 		fi
 	else
-		skip "HIL speaker, SDR floor, APRS, FM record and ID database tests: pytest or numpy not installed"
+		skip "HIL speaker, SDR floor, APRS, FM record, ID database and debug CLI tests: pytest or numpy not installed"
 	fi
 	if python3 -c 'import pytest' 2>/dev/null; then
 		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_skip_kinds.py tests/hil/test_radio_reconnect.py tests/hil/test_bench_line.py \

@@ -14,6 +14,9 @@
 #include "radio/radio_cwid.h"
 #include "radio/beep.h"	// beep_seg_t
 #include "radio/sigtone.h"	// SIG_STEPS
+#if CONFIG_FOX_HUNT
+#include "radio/radio_hunt.h"
+#endif
 #if CONFIG_APRS
 #include "aprs/aprs.h"
 #endif
@@ -199,6 +202,9 @@ typedef enum {
 	RREQ_AIR_BENCH,		// the air interface bench (CONFIG_AIR_RAW): arg 1 take the modem, 0 give it back
 	RREQ_AIR_TX,		// ... arg 1 key (arg2: the longest time in ms), 0 unkey
 	RREQ_NXDN_SET,		// radio_task.c: the pending NXDN settings were copied (radio_nxdn_set_settings); applied here
+#if CONFIG_FOX_HUNT
+	RREQ_HUNT,		// fox hunt: arg the command (RHUNT_*), arg2 its value
+#endif
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
@@ -420,6 +426,13 @@ typedef struct {
 #if CONFIG_BEEP
 	uint8_t beep_due;		// a beep asked for later (RREQ_BEEP arg2), BEEP_NONE = none
 	uint32_t beep_due_ms;		// when it plays
+#endif
+#if CONFIG_FOX_HUNT
+	// Fox hunt (radio_sm.c, radio_hunt.h): the meter, and how the receiver listens for the fox
+	hunt_t hunt;
+	bool hunt_on;
+	uint8_t hunt_step;		// the attenuator's step
+	uint8_t hunt_harm;		// the harmonic listened on, 1 = the fox's frequency
 #endif
 #if CONFIG_FM_TX_TONES
 	bool burst_timed, burst_held;

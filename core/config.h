@@ -321,6 +321,9 @@
 #ifndef CONFIG_RX_EXT
 #define CONFIG_RX_EXT			1
 #endif
+#ifndef CONFIG_FOX_HUNT
+#define CONFIG_FOX_HUNT			(CONFIG_FM && CONFIG_SIG_TONES)
+#endif
 #ifndef CONFIG_APRS
 #define CONFIG_APRS			CONFIG_FM
 #endif
@@ -559,6 +562,9 @@
 #endif
 #if (CONFIG_VFO_FM && !(CONFIG_VFO && CONFIG_FM)) || (CONFIG_VFO_DMR && !(CONFIG_VFO && CONFIG_DMR))
 #error "a VFO kind is on without CONFIG_VFO or its mode"
+#endif
+#if CONFIG_FOX_HUNT && !(CONFIG_FM && CONFIG_SIG_TONES)
+#error "CONFIG_FOX_HUNT needs CONFIG_FM and CONFIG_SIG_TONES"
 #endif
 #if (CONFIG_FM_TX_TONES || CONFIG_DTMF || CONFIG_VOX || CONFIG_BATTERY_SAVE || CONFIG_AM_RX) && !CONFIG_FM
 #error "an FM feature is on without CONFIG_FM"

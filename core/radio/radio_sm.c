@@ -816,6 +816,11 @@ static void outputs(radio_sm_t *sm)
 		spk = false;
 	}
 #endif
+#if CONFIG_FOX_HUNT
+	if (sm->hunt_on && sm->view.hunt_audio != HUNT_AUDIO_LISTEN) {
+		spk = false;	// the hunt's sound only: a beep would cut the receive audio on most radios anyway
+	}
+#endif
 	(void)muted;	// read only by APRS receive and dual watch
 	if (sm->audio_out != (int8_t)spk) {
 		sm->audio_out = (int8_t)spk;
@@ -948,6 +953,57 @@ static bool satellite_tx_active(const radio_sm_t *sm)
 static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms);
 #endif
 
+#if CONFIG_FOX_HUNT
+// --- Fox hunt's tuning (radio-features.md, "Fox hunt"; the rest is with the requests) ---
+
+// A frequency the radio can receive now: the band table in force, the RX past bands range only while it is on
+static bool hunt_rx_ok(uint32_t hz)
+{
+	return board_in_band(hz, false);
+}
+
+// The harmonics of the channel's frequency the radio can receive now, as view.hunt_harms' bits
+static uint8_t hunt_harms_now(const radio_sm_t *sm)
+{
+	uint8_t n[HUNT_HARM_MAX];
+	uint8_t k = hunt_harmonics(sm->view.ch.rx_hz, hunt_rx_ok, n);
+	uint8_t bits = 0;
+	for (uint8_t i = 0; i < k; i++) {
+		bits = (uint8_t)(bits | (1u << n[i]));
+	}
+	return bits;
+}
+
+// Where tune() points the receiver while a hunt runs: the harmonic, and the off-frequency step on a radio without a
+// gain attenuator. A harmonic is wider by its order (deviation and all) and carries the fox's sub-audio tone at its
+// order too: the wide filter and no tone there. A harmonic no longer receivable (RX past bands turned off, another
+// channel) falls back to the fox's frequency; an offset past the band's edge to none
+static void hunt_tune(radio_sm_t *sm, uint32_t *hz, radio_bw_t *bw, const subtone_t **tone)
+{
+	static const subtone_t none = { TONE_NONE, 0 };
+	if (!sm->hunt_on) {
+		return;
+	}
+	sm->view.hunt_harms = hunt_harms_now(sm);
+	if ((sm->view.hunt_harms & (1u << sm->hunt_harm)) == 0) {
+		sm->hunt_harm = 1;
+		sm->view.hunt_harm_drops++;
+	}
+	uint32_t off = hunt_offset_hz(sm->hunt_step);
+	uint32_t at = hunt_rx_hz(sm->view.ch.rx_hz, sm->hunt_harm, off);
+	if (at == 0 || !hunt_rx_ok(at)) {
+		at = hunt_rx_hz(sm->view.ch.rx_hz, sm->hunt_harm, 0);
+	}
+	*hz = at;
+	if (sm->hunt_harm > 1) {
+		*bw = RADIO_BW_25K;
+		*tone = &none;
+	}
+	sm->view.hunt_harm = sm->hunt_harm;
+	sm->view.hunt_rx_hz = at;
+}
+#endif
+
 static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
 	#if CONFIG_SATELLITE_TLE
@@ -1021,9 +1077,15 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_BCAST_FM
 	bcast_tune(sm);		// the channel receiver keeps its last frequency, muted, while the broadcast one plays
 #endif
-	if (!sm->view.am && !sm->view.bcast)
-		board.radio->rx(sm->view.ch.rx_hz, air ? RADIO_BW_12K5 : (radio_bw_t)sm->view.ch.bw,
-				mode != RADIO_MODE_FM ? &no_tone : &sm->view.ch.rx_tone);
+	if (!sm->view.am && !sm->view.bcast) {
+		uint32_t rx_hz = sm->view.ch.rx_hz;
+		radio_bw_t rx_bw = air ? RADIO_BW_12K5 : (radio_bw_t)sm->view.ch.bw;
+		const subtone_t *rx_tone = mode != RADIO_MODE_FM ? &no_tone : &sm->view.ch.rx_tone;
+#if CONFIG_FOX_HUNT
+		hunt_tune(sm, &rx_hz, &rx_bw, &rx_tone);
+#endif
+		board.radio->rx(rx_hz, rx_bw, rx_tone);
+	}
 	if (mode == RADIO_MODE_DMR) {
 		dmr_begin(sm);		// after set_mode(DMR): the modem only starts in DMR mode
 	}
@@ -8714,6 +8776,215 @@ static void channel_burst(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+#if CONFIG_FOX_HUNT
+// --- Fox hunt (radio-features.md, "Fox hunt"; radio_hunt.h) ---
+
+// Another mode has the radio
+static bool hunt_busy(const radio_sm_t *sm)
+{
+	bool busy = sm->hotspot || sm->host_audio;
+#if CONFIG_DMR && CONFIG_SFR
+	busy = busy || sm->sfr_rpt;
+#endif
+#if CONFIG_AIR_RAW
+	busy = busy || sm->air_bench;
+#endif
+	return busy;
+}
+
+// The channel is one the hunt reads: FM with a frequency, not the air band's AM or a broadcast station
+static bool hunt_channel_ok(const radio_sm_t *sm)
+{
+	return sm->view.ch.mode == RADIO_MODE_FM && !sm->view.am && !sm->view.bcast && !parked(&sm->view.ch);
+}
+
+static bool hunt_scanning(const radio_sm_t *sm)
+{
+#if CONFIG_SCAN
+	return scan_on(&sm->scan);
+#else
+	(void)sm;
+	return false;
+#endif
+}
+
+static void hunt_publish(radio_sm_t *sm)
+{
+	const hunt_t *h = &sm->hunt;
+	radio_view_t *v = &sm->view;
+	v->hunt_level = h->level;
+	v->hunt_peak = h->peak;
+	v->hunt_ref = h->ref;
+	v->hunt_lo = h->lo;
+	v->hunt_zeroed = h->zeroed;
+	v->hunt_reading = h->have;
+	v->hunt_strength = hunt_strength(h);
+	v->hunt_step = sm->hunt_step;
+	v->hunt_offset_khz = (uint16_t)(hunt_offset_hz(sm->hunt_step) / 1000u);
+}
+
+static void hunt_stop(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
+{
+	if (!sm->hunt_on) {
+		return;
+	}
+	bool moved = sm->hunt_harm != 1 || sm->hunt_step != 0;
+	sm->hunt_on = false;
+	sm->view.hunt = false;
+	sm->view.hunt_why = why;
+	sm->view.hunt_harm = 1;
+	sm->view.hunt_rx_hz = 0;
+	if (moved && sm->view.state != RS_TX) {
+		tune(sm, now_ms);	// back on the channel as it is (a transmission's end goes back to it too)
+	}
+	changed(sm);
+}
+
+static void hunt_start(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->hunt_on) {
+		return;
+	}
+	uint8_t why = RHUNT_WHY_NONE;
+	if (hunt_busy(sm) || sm->ptt || sm->view.state == RS_TX || sm->view.state == RS_TX_DENIED) {
+		why = RHUNT_WHY_BUSY;
+	} else if (!hunt_channel_ok(sm)) {
+		why = RHUNT_WHY_NOT_FM;
+	}
+	sm->view.hunt_why = why;
+	if (why != RHUNT_WHY_NONE) {
+		changed(sm);
+		return;
+	}
+#if CONFIG_SCAN
+	if (hunt_scanning(sm)) {
+		scan_stop_asked(sm, false, now_ms);	// the hunt stays on the channel it started on
+	}
+#endif
+	hunt_reset(&sm->hunt);
+	sm->hunt_on = true;
+	sm->hunt_step = 0;
+	sm->hunt_harm = 1;
+	sm->view.hunt = true;
+	sm->view.hunt_audio = HUNT_AUDIO_TICKS;
+	tune(sm, now_ms);	// awake (battery save), and the harmonics and where the receiver listens worked out
+	hunt_publish(sm);
+	changed(sm);
+}
+
+// The next (dir 1) or previous (-1) harmonic the radio can receive, wrapping
+static uint8_t hunt_harm_step(const radio_sm_t *sm, int8_t dir)
+{
+	uint8_t n = sm->hunt_harm;
+	for (uint8_t i = 0; i < HUNT_HARM_MAX; i++) {
+		n = (uint8_t)(dir > 0 ? (n % HUNT_HARM_MAX) + 1u : (n == 1 ? HUNT_HARM_MAX : n - 1u));
+		if ((sm->view.hunt_harms & (1u << n)) != 0) {
+			return n;
+		}
+	}
+	return 1;
+}
+
+static void hunt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+	uint8_t value = (uint8_t)req->arg2;
+	switch (req->arg) {
+	case RHUNT_ON:
+		hunt_start(sm, now_ms);
+		return;
+	case RHUNT_OFF:
+		hunt_stop(sm, RHUNT_WHY_STOPPED, now_ms);
+		return;
+	default:
+		break;
+	}
+	if (!sm->hunt_on) {
+		return;
+	}
+	switch (req->arg) {
+	case RHUNT_STEP: {
+		uint8_t step = value < HUNT_OFFSET_STEPS ? value : (uint8_t)(HUNT_OFFSET_STEPS - 1u);
+		if (step != sm->hunt_step) {
+			sm->hunt_step = step;
+			if (sm->view.state != RS_TX) {
+				tune(sm, now_ms);	// the receiver off the fox's frequency by the step's offset
+			}
+		}
+		break;
+	}
+	case RHUNT_HARM: {
+		sm->view.hunt_harms = hunt_harms_now(sm);
+		uint8_t n = value == 0 ? hunt_harm_step(sm, 1) : value == RHUNT_HARM_PREV ? hunt_harm_step(sm, -1) : value;
+		if (n <= HUNT_HARM_MAX && (sm->view.hunt_harms & (1u << n)) != 0 && n != sm->hunt_harm) {
+			sm->hunt_harm = n;
+			hunt_reset(&sm->hunt);	// another signal: the meter starts over
+			if (sm->view.state != RS_TX) {
+				tune(sm, now_ms);
+			}
+		}
+		break;
+	}
+	case RHUNT_AUDIO:
+		sm->view.hunt_audio = value < HUNT_AUDIO_COUNT ? value : HUNT_AUDIO_OFF;
+		break;
+	case RHUNT_ZERO:
+		hunt_zero(&sm->hunt, value != 0);
+		break;
+	case RHUNT_PEAK:
+		hunt_peak_reset(&sm->hunt);
+		break;
+	default:
+		return;
+	}
+	hunt_publish(sm);
+	changed(sm);
+}
+
+// Each poll, with its reading: the hunt ends when another mode takes the radio, follows the harmonics the radio can
+// receive (RX past bands turned off: back to the fox's frequency), feeds the meter outside a transmission and sounds
+// the strength (the ticks only: Listen plays the fox's own audio instead)
+static void hunt_poll(radio_sm_t *sm, int16_t rssi_dbm, uint32_t now_ms)
+{
+	if (!sm->hunt_on) {
+		return;
+	}
+	if (hunt_busy(sm) || !hunt_channel_ok(sm)) {
+		hunt_stop(sm, hunt_busy(sm) ? RHUNT_WHY_BUSY : RHUNT_WHY_NOT_FM, now_ms);
+		return;
+	}
+	if (hunt_scanning(sm)) {
+		hunt_stop(sm, RHUNT_WHY_STOPPED, now_ms);
+		return;
+	}
+	bool tx = sm->view.state == RS_TX || sm->ptt;
+	uint8_t harms = hunt_harms_now(sm);
+	if (harms != sm->view.hunt_harms || (harms & (1u << sm->hunt_harm)) == 0) {
+		sm->view.hunt_harms = harms;
+		if ((harms & (1u << sm->hunt_harm)) == 0 && !tx) {
+			hunt_reset(&sm->hunt);
+			tune(sm, now_ms);	// hunt_tune falls back to the fox's frequency and counts it
+		}
+		changed(sm);
+	}
+	if (tx) {
+		return;
+	}
+	int16_t was_level = sm->hunt.level, was_peak = sm->hunt.peak;
+	uint8_t was_strength = sm->view.hunt_strength;
+	sm->view.hunt_raw = rssi_dbm;
+	hunt_sample(&sm->hunt, rssi_dbm, now_ms);
+	hunt_publish(sm);
+	if (sm->hunt.level != was_level || sm->hunt.peak != was_peak || sm->view.hunt_strength != was_strength) {
+		changed(sm);
+	}
+	uint16_t hz, ms;
+	if (hunt_sound_due(&sm->hunt, sm->view.hunt_audio, sm->view.hunt_strength, now_ms, &hz, &ms)) {
+		beep_seg_t seg = { .hz = hz, .ms = ms };
+		beep_play_custom(&seg, 1, beep_level_now(sm), beep_shared_now());
+	}
+}
+#endif
+
 // What radio_sm_request does around a request's own work. A request is the user doing something unless it says
 // otherwise: it counts as activity, an APRS transmission gives way and a roaming search goes back where it started
 enum {
@@ -9460,6 +9731,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		break;
 #endif
 	case RREQ_BEEP: beep_request(sm, req, now_ms); break;
+#if CONFIG_FOX_HUNT
+	case RREQ_HUNT: hunt_request(sm, req, now_ms); break;
+#endif
 #if CONFIG_VIBRATE
 	case RREQ_VIBRATE:
 		vibe_play((vibe_t)req->arg);	// dropped at the next poll on a radio without a motor
@@ -9690,6 +9964,11 @@ static bool save_allowed(const radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_SCAN
 	if (scan_on(&sm->scan)) {
 		return false;
+	}
+#endif
+#if CONFIG_FOX_HUNT
+	if (sm->hunt_on) {
+		return false;	// the meter reads the receiver every poll
 	}
 #endif
 #if CONFIG_VOX
@@ -9974,6 +10253,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
 	sm->view.noise = st.noise;
+#if CONFIG_FOX_HUNT
+	hunt_poll(sm, st.rssi_dbm, now_ms);
+#endif
 #if CONFIG_DMR
 	// The modem may not report a level per burst: then the call's level is the held one while a call is heard. A
 	// finished call keeps its last value (dmr_publish leaves it alone once the stack's own is 0 and the state is idle).

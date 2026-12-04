@@ -263,6 +263,16 @@ bool ui_svc_scan_skip(void)
 }
 #endif
 
+#if CONFIG_FOX_HUNT
+bool ui_svc_hunt(uint8_t cmd, uint8_t value)
+{
+	radio_req_hunt(cmd, value);
+	return true;
+}
+
+uint8_t ui_svc_hunt_history(int8_t *out, uint8_t n) { return radio_get_hunt_history(out, n); }
+#endif
+
 #if CONFIG_DUAL_WATCH
 // The radio core alternates the one receiver between the two channels (radio-features.md 2.1). The same pair again
 // only changes the selection there, so this is cheap to call on every change. Refused here, where the answer is

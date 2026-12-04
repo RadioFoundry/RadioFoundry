@@ -1128,6 +1128,22 @@ where #545 reports AM audio distorted.
 
 ---
 
+#### 0x13 and the FM RSSI (measured)
+
+0x13 doesn't move the FM RSSI (0x67): the fox hunt's attenuator ([radio-features.md](radio-features.md) 2.3) detunes
+for that reason. Measured on 2026-11-29 on a 144.285 MHz FM channel against a steady carrier from another radio. Each
+word of the AM gain loop's table was written in turn and 0x67 read back four times:
+
+| Carrier at the radio | 0x67 from 0x03FF down to 0x013 (the table's 0 to -70 dB) |
+|---|---|
+| about -45 dBm (3 m) | -40.5 to -48.5 dBm, no trend |
+| about -17 dBm (nearly touching) | -15.0 to -19.4 dBm, no trend |
+
+The rows under 0x013 aren't counted: the carrier dropped during them in both runs. An earlier run that held each word
+for 2 s showed 0x000D and 0x000B reading 24 and 34 dB low, which the sweeps didn't repeat. The chip appears to take
+the gain out of its RSSI in FM (the programming guide says so for 0x2C's external LNA gain). In AM the gain loop's
+0x67 does follow the word (8.7). Close in, 0x67 kept rising to about -15 dBm, so it doesn't top out near a fox.
+
 ### 8.8 Receiver power saving
 
 The radio's own battery save, in order. RadioFoundry uses it in FM receive (the core only sleeps there).

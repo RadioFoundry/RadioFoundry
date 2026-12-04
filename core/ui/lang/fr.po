@@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
 msgstr "non défini"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_hunt.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "Désactivé"
@@ -977,7 +977,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "NMEA sur USB"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_hunt.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ON"
 msgid "On"
 msgstr "Activé"
@@ -1546,6 +1546,156 @@ msgstr "Param. > Position"
 msgctxt "GPS_HINT"
 msgid "Up Down page  Back"
 msgstr "Haut/Bas page  Ret."
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_VALUE_SILENT"
+msgid "Silent"
+msgstr "Silencieux"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_VALUE_TICKS"
+msgid "Ticks"
+msgstr "Tics"
+
+#: core/ui/ui_hunt.c core/ui/ui_menus.c
+msgctxt "PICKER_CHIP_LISTEN"
+msgid "Listen"
+msgstr "Écouter"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_STATUS_DETUNE_OFF"
+msgid "Detune off"
+msgstr "Décalage non"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_STATUS_DETUNE"
+msgid "Detune "
+msgstr "Décalage "
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_WHY_NOT_FM"
+msgid "Not an FM channel"
+msgstr "Pas un canal FM"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_WHY_BUSY"
+msgid "The radio is busy"
+msgstr "Radio occupée"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_WHY_STOPPED"
+msgid "Stopped"
+msgstr "Arrêté"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_TITLE"
+msgid "Fox Hunt"
+msgstr "Chasse au renard"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_START"
+msgid "OK start  Back"
+msgstr "OK démarrer  Retour"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_STATUS_PEAK"
+msgid "Peak "
+msgstr "Crête "
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_SOUND_RELATIVE"
+msgid "OK relative  1 sound  # more"
+msgstr "OK relatif  1 son  # plus"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_SOUND_REL"
+msgid "OK rel  1 sound  # more"
+msgstr "OK rel  1 son  # plus"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_SOUND_DBM"
+msgid "OK dBm  1 sound  # more"
+msgstr "OK dBm  1 son  # plus"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_RELATIVE"
+msgid "Up Down detune  OK relative  # more"
+msgstr "Haut/Bas décal  OK relatif  # plus"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_HOLD_RELATIVE"
+msgid "Up Down detune  OK relative  Hold OK more"
+msgstr "Haut/Bas décal  OK relatif  Main.OK plus"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_SHORT_RELATIVE"
+msgid "OK relative  # more"
+msgstr "OK relatif  # plus"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_HOLD_SHORT_RELATIVE"
+msgid "OK relative  Hold OK more"
+msgstr "OK relatif  Main.OK plus"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_DBM"
+msgid "Up Down detune  OK dBm  # more"
+msgstr "Haut/Bas décal  OK dBm  # plus"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_HOLD_DBM"
+msgid "Up Down detune  OK dBm  Hold OK more"
+msgstr "Haut/Bas décal  OK dBm  Main.OK plus"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_SHORT_DBM"
+msgid "OK dBm  # more"
+msgstr "OK dBm  # plus"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_HOLD_SHORT_DBM"
+msgid "OK dBm  Hold OK more"
+msgstr "OK dBm  Main.OK plus"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_TOAST_NO_HARMONIC"
+msgid "No harmonic this radio can hear"
+msgstr "Aucun harmonique audible ici"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_TOAST_HARM_DROPPED"
+msgid "Harmonic out of band: back on the fox"
+msgstr "Harmonique hors bande, retour au renard"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_ROW_HARMONIC"
+msgid "Harmonic"
+msgstr "Harmonique"
+
+#: core/ui/ui_hunt.c core/ui/ui_menus.c
+msgctxt "SET_ROW_SOUND"
+msgid "Sound"
+msgstr "Son"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_ROW_RELATIVE"
+msgid "Relative"
+msgstr "Relatif"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_ROW_PEAK"
+msgid "Reset peak"
+msgstr "Effacer la crête"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_TITLE_OPTIONS"
+msgid "Hunt Options"
+msgstr "Options de chasse"
+
+#: core/ui/ui_hunt.c
+msgctxt "HUNT_HINT_OPTIONS"
+msgid "OK change  Back"
+msgstr "OK changer  Retour"
 
 #: core/ui/ui_menus.c
 msgctxt "HUB_ROW_LAST_CALLER"
@@ -3578,6 +3728,11 @@ msgid "Zones/Chs Received"
 msgstr "Zones/Canaux reçus"
 
 #: core/ui/ui_menus.c
+msgctxt "TOOLS_ROW_FOX_HUNT"
+msgid "Fox hunt"
+msgstr "Chasse au renard"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
 msgstr "Double écoute"
@@ -4223,11 +4378,6 @@ msgid "Freq trim"
 msgstr "Ajustement fréq."
 
 #: core/ui/ui_menus.c
-msgctxt "SET_ROW_SOUND"
-msgid "Sound"
-msgstr "Son"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_ROW_DISPLAY"
 msgid "Display"
 msgstr "Affichage"
@@ -4511,11 +4661,6 @@ msgstr "Actuel"
 msgctxt "PICKER_CHIP_REPLY"
 msgid "Reply"
 msgstr "Répondre"
-
-#: core/ui/ui_menus.c
-msgctxt "PICKER_CHIP_LISTEN"
-msgid "Listen"
-msgstr "Écouter"
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_ROW_TYPE_NUMBER"

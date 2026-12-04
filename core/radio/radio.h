@@ -521,6 +521,26 @@ typedef struct {
 	bool tot_warning;	// TX: the time-out is near (tot_warn_s)
 	bool tone_burst;	// TX: the 1750 Hz burst is on
 	bool roger;		// TX: the roger beep is being sent after the PTT release
+#if CONFIG_FOX_HUNT
+	// Fox hunt (radio-features.md, "Fox hunt"; radio_req_hunt, radio/radio_hunt.h)
+	bool hunt;		// on: the receiver is the hunt's meter
+	uint8_t hunt_why;	// radio_hunt_why_t: why it last stopped or was refused
+	int16_t hunt_level;	// the smoothed strength, dBm, the attenuator's cut added back
+	int16_t hunt_raw;	// the last reading as the receiver gave it (at the reduced gain)
+	int16_t hunt_peak;	// the strongest level since the start or the last peak reset
+	int16_t hunt_ref;	// the zero, with hunt_zeroed
+	int16_t hunt_lo;	// the meter's window: hunt_lo .. hunt_lo + HUNT_SPAN_DB
+	bool hunt_zeroed;
+	bool hunt_reading;	// a reading came in since the start or the last retune (else the levels mean nothing yet)
+	uint8_t hunt_strength;	// 0..100, what the sound follows (hunt_strength)
+	uint8_t hunt_step;	// the attenuator's step, 0 = off
+	uint16_t hunt_offset_khz;	// its offset off the fox's frequency, kHz
+	uint8_t hunt_harm;	// the harmonic the receiver listens on, 1 = the fox's own frequency
+	uint8_t hunt_harms;	// bit n: harmonic n can be received now (board_in_band; bit 1 always)
+	uint8_t hunt_harm_drops;	// counts falls back to the fox's frequency (the UI says so on a change)
+	uint8_t hunt_audio;	// hunt_audio_t
+	uint32_t hunt_rx_hz;	// where the receiver listens now
+#endif
 	// DTMF (CONFIG_DTMF; radio-features.md 3.7)
 	bool dtmf_ready;	// a digit key would send its tone now (FM TX with PTT held, nothing else on the air)
 	char dtmf;		// the digit sounding, 0 = none
@@ -774,6 +794,29 @@ void radio_req_vibrate(uint8_t pattern);
 void radio_req_tone_burst(bool on, uint32_t max_ms);
 // Side-key edges: send for at least RADIO_BURST_MIN_MS, then until released.
 void radio_req_tone_burst_key(bool down);
+// Fox hunt (CONFIG_FOX_HUNT; radio-features.md, "Fox hunt"): on starts it on the channel in use (FM), off stops it
+// and gives the receiver back as the channel has it. Never saved. The view's hunt* fields say how it reads
+typedef enum {
+	RHUNT_WHY_NONE,		// running, or never started
+	RHUNT_WHY_STOPPED,	// stopped: the request, a scan or another mode taking the radio
+	RHUNT_WHY_NOT_FM,	// the channel isn't an FM one (DMR, the air band, broadcast)
+	RHUNT_WHY_BUSY,		// the radio is busy: transmitting, a hotspot, the SFR role, a host audio session
+} radio_hunt_why_t;
+// radio_req_hunt's commands, with its value
+enum {
+	RHUNT_OFF,
+	RHUNT_ON,
+	RHUNT_STEP,		// the attenuator's step (clamped to this radio's last)
+	RHUNT_HARM,		// the harmonic: n, 0 the next the radio can receive, RHUNT_HARM_PREV the one before
+	RHUNT_AUDIO,		// hunt_audio_t: off, ticks or the fox's own audio
+	RHUNT_ZERO,		// 1 zero at the level now, 0 back to the meter
+	RHUNT_PEAK,		// the peak from the level now
+};
+#define RHUNT_HARM_PREV	0xFFu
+void radio_req_hunt(uint8_t cmd, uint8_t value);
+// The hunt's history, oldest first, a level each HUNT_HIST_MS (dBm, int8): the count copied into out (up to n), 0
+// while no hunt runs
+uint8_t radio_get_hunt_history(int8_t *out, uint8_t n);
 // A DTMF key down / up (CONFIG_DTMF; radio-features.md 3.7): digit '0'-'9', '*', '#', 'A'-'D'. Ignored unless the
 // view's dtmf_ready; the tone lasts at least RADIO_DTMF_MIN_MS. The input task sends the keypad's edges (any task)
 void radio_req_dtmf(char digit, bool down);
