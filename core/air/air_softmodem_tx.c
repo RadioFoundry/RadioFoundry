@@ -210,36 +210,52 @@ bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const 
 // newest, a pair of taps a symbol at half the filter's rate), x16
 static int16_t lf_level(air_softmodem_tx_t *m, int8_t level)
 {
-	uint8_t at = (uint8_t)((m->lv_at + 1) & (AIR_SOFTMODEM_TX_LF - 1));
-	int32_t acc = 0;
+	uint32_t at = (m->lv_at + 1u) & (AIR_SOFTMODEM_TX_LF - 1);
+	const int16_t *lf = m->lf;
+	const int8_t *lv = m->lv, *q = lv + at;
+	int32_t n = m->lf_n, acc = 0;
 
-	m->lv_at = at;
+	m->lv_at = (uint8_t)at;
 	m->lv[at] = level;
-	if (!m->lf)
+	if (!lf)
 		return (int16_t)(level * LEVEL_ONE);
-	for (uint8_t i = 0, j = 0; i < m->lf_n; i = (uint8_t)(i + m->lf_step), j++) {
-		int32_t k = m->lf[i];
+	// The ring walked down from the newest, wrapping at most once (the taps span at most the ring). Word-sized
+	// counters and a pointer, not a masked index: this runs every symbol
+	if (m->lf_step == 1) {
+		for (int32_t i = 0; i < n; i++) {
+			acc += lf[i] * *q;
+			q = q == lv ? lv + AIR_SOFTMODEM_TX_LF - 1 : q - 1;
+		}
+	} else {
+		for (int32_t i = 0; i < n; i += 2) {
+			int32_t k = lf[i] + (i + 1 < n ? lf[i + 1] : 0);
 
-		if (m->lf_step == 2 && i + 1 < m->lf_n)
-			k += m->lf[i + 1];
-		acc += k * m->lv[(uint8_t)(at - j) & (AIR_SOFTMODEM_TX_LF - 1)];
+			acc += k * *q;
+			q = q == lv ? lv + AIR_SOFTMODEM_TX_LF - 1 : q - 1;
+		}
 	}
 	acc = shr_round(acc, 10);		// Q14 to x16
 	return (int16_t)(acc > LEVEL_MAX ? LEVEL_MAX : acc < -LEVEL_MAX ? -LEVEL_MAX : acc);
 }
 
-uint8_t air_softmodem_tx_sym(air_softmodem_tx_t *m, uint8_t dibit, int16_t *out)
+// hot: per symbol at the tap's rate, so on a part whose flash runs without wait states only at the start, it goes there
+__attribute__((hot)) uint8_t air_softmodem_tx_sym(air_softmodem_tx_t *m, uint8_t dibit, int16_t *out)
 {
-	uint8_t mask = (uint8_t)(m->span - 1), at = (uint8_t)((m->hist_at + 1) & mask);
-	const int16_t *c = m->coef;
+	int32_t span = m->span, sps = m->sps, at = (m->hist_at + 1) & (span - 1);
+	const int16_t *c = m->coef, *h = m->hist;
 
-	m->hist_at = at;
+	m->hist_at = (uint8_t)at;
 	m->hist[at] = lf_level(m, (int8_t)(dibit == AIR_SOFTMODEM_TX_NONE ? 0 : air_sym_level(dibit)));
-	for (uint8_t ph = 0; ph < m->sps; ph++, c += m->span) {
-		int32_t acc = 0;
+	// Tap i weighs hist[(at - i) mod span]: the ring as two runs, at down to 0, then span - 1 down to at + 1, so the
+	// inner loops index without a mask (24 kHz of output on a GD32F303 spent half the core in the masked form)
+	for (int32_t ph = 0; ph < sps; ph++, c += span) {
+		const int16_t *hp = h + at;
+		int32_t acc = 0, i = 0;
 
-		for (uint8_t i = 0; i < m->span; i++)
-			acc += (int32_t)m->hist[(at - i) & mask] * c[i];
+		for (; i <= at; i++)
+			acc += *hp-- * c[i];
+		for (hp = h + span - 1; i < span; i++)
+			acc += *hp-- * c[i];
 		acc = shr_round(acc, 4);	// x16 to counts
 		out[ph] = (int16_t)(acc > 32767 ? 32767 : acc < -32768 ? -32768 : acc);
 	}
