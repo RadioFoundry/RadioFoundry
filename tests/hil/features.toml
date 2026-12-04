@@ -521,6 +521,13 @@ switch = "UI_COLOR"
 hardware = "a color display"
 spec = "docs/spec/ui.md"
 
+[feature.theme_packs]
+switch = "THEME_PACKS"
+spec = "docs/spec/theme-packs.md"
+source = ["core/ui/theme_pack.c", "core/ui/ui_screens.c", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c",
+          "core/debuglink/debuglink_theme_pack.c", "core/storage/storage.c"]
+manual = "On a board that maps a theme-pack area, install a pack, select one of its themes, replace the pack, and remove it; confirm built-in themes and other radio settings remain intact."
+
 [feature.font_xl]
 switch = "FONT_XL"
 spec = "docs/spec/ui.md"

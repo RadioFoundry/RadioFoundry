@@ -280,6 +280,12 @@ checks them before it backs up a radio that runs another open firmware. The regi
 
 How the site draws the radio: `shape`, `body` and `accent` colors, `lens` size.
 
+### [theme_preview]
+
+Optional theme-builder image and screen placement. `image` is relative to `site/`; `geometry.aspect` is image width /
+height, and `geometry.screen_pct` gives the screen's `left`, `top`, `width` and `height` as percentages. When absent,
+the builder uses the generated board frame and its display geometry.
+
 ## platform.toml
 
 | Key | Meaning |
