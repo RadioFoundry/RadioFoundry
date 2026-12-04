@@ -228,6 +228,7 @@ BOARD_SCHEMA = {
         "family": _req(tuple(FAMILIES)),
         "keep_codec": _req(bool),
         "sectors": _opt(str),
+        "restore_end": _opt(int),
         "stock_download": _opt(str),
         # a warning the web flasher shows on every step once the radio is picked: a choice the radio can't check itself
         "notice": _opt(str),
@@ -918,6 +919,11 @@ class Board:
         s = self.sectors()
         return s[-1][1] + s[-1][2]
 
+    def restore_end(self):
+        """Where a restored original firmware may end: [flash] restore_end, else flash_end. The original firmware can be
+        larger than an image and its modem boot slot (flash_end), so a restore is checked against the part's own flash."""
+        return self.data["flash"].get("restore_end", self.flash_end())
+
     def codec(self):
         """{"profile", "windows": [(addr, length)], "sources", "installed", "code"} for a codec in a linker slot, or
         None for a stock-file placement ([codec] stock, the SHA-256 of each stock file the codec merges from: rfoundry
@@ -1568,7 +1574,8 @@ def rfoundry_view(boards):
             # rom_base: the MCU flash's first byte (the platform's flash_base), where the open-firmware CPS's area 5
             # offsets start (docs/spec/open-firmware-cps.md 3)
             "rom_base": b.platform.data["flash_base"],
-            "app_base": b.app_base, "flash_end": b.flash_end(), "app_region": list(b.app_region),
+            "app_base": b.app_base, "flash_end": b.flash_end(), "restore_end": b.restore_end(),
+            "app_region": list(b.app_region),
             "sectors": [list(s) for s in b.sectors()], "protected": [list(p) for p in b.protected],
             # [[flash.protect]]: what no tool erases or writes, by memory, offsets from the memory's start (rfoundry/protect.py)
             "protect": b.protect,
@@ -1678,10 +1685,8 @@ def _product(opts):
 def site_view(boards, root=ROOT):
     """What the web site and the web flasher read (site/rfoundrysite/repo.py), in the boards' order. The radio entries keep
     the keys the pages' scripts use (site/data/radios.json)."""
-    out = []
+    out, siblings = [], {}
     for bid, b in sorted(boards.items(), key=lambda kv: kv[1].data["order"]):
-        if b.data.get("variant_of"):
-            continue
         d, fl, hw = b.data, b.data["flash"], b.data["hardware"]
         stub = fl.get("stub") or {}
         flash = {"backend": b.family["web"], "board": bid, "family": fl["family"], "link": b.link,
@@ -1701,6 +1706,14 @@ def site_view(boards, root=ROOT):
             flash["notice"] = fl["notice"]
         if stub:
             flash["stub_tested"] = stub["tested"]
+        if d.get("variant_of"):
+            # one radio, one card (the parent's): this board is the image of one of its hardware variants. Only what
+            # differs per board goes with the parent, for the flasher to switch to once the variant is known
+            # (site/static/js/flasher/app.js useVariantBoard)
+            siblings.setdefault(d["variant_of"], []).append({
+                "id": bid, "cpu": b.cpu, "flash": flash, "unsupported": dict(b.unsupported),
+                "not_written": dict(b.not_written), "default_off": dict(b.default_off), "volts": b.volts})
+            continue
         out.append({
             "id": bid, "name": d["name"], "maker": d["maker"], "model": d["model"], "also": list(d["also"]),
             "kind": d["kind"], "order": d["order"], "level": d["status"]["level"], "release": d["status"]["release"],
@@ -1714,6 +1727,9 @@ def site_view(boards, root=ROOT):
             # the hardware variants and how the flasher reads them ([hardware] variants)
             "variants": json.loads(json.dumps(hw.get("variants", []))), "variant_pattern": hw.get("variant_pattern"),
             "variant_check": hw.get("variant_check")})
+    for r in out:
+        if r["id"] in siblings:
+            r["variant_boards"] = siblings[r["id"]]
     # the survey's radios without a board, planned or in progress (docs/spec/radios.md Port cells)
     rows, problems = registry_docs.survey(root, boards)
     if problems:

@@ -234,6 +234,27 @@ def registry(view="site"):
 BOARD_STATUSES = ("supported", "testing", "in_progress", "planned")
 # a board's [status] level as the site's badge: a radio still being brought up reads "in development"
 LEVEL_STATUS = {"supported": "supported", "testing": "testing", "bring-up": "testing"}
+def resolve(r, feature_names, variant_ids, required, configs):
+	"""A board's switches as the pages read them: the reasons kept, the names listed, the required ones and the resolved
+	switches per variant. required and configs: the make queries already running (boards()), by board id and by board
+	id and variant; a board they don't hold is asked here."""
+	bid = r["id"]
+	r["unsupported_reasons"] = r["unsupported"]
+	r["unsupported"] = list(r["unsupported"])
+	# the hardware can, the board's code doesn't yet (config.mk BOARD_NOT_WRITTEN): never shown as unavailable
+	r["not_written_reasons"] = r["not_written"]
+	r["not_written"] = list(r["not_written"])
+	r["required"] = (required[bid].result() if bid in required else make(bid, "print-required")).split()
+	r["config"] = {}
+	for v in variant_ids:
+		out = configs[bid, v].result() if (bid, v) in configs else make(bid, "print-config", None if v == "full" else v)
+		cfg = dict(l.split("=", 1) for l in out.split())
+		unknown = set(cfg) - set(feature_names)
+		if unknown:
+			raise SourceError("make print-config for %s lists unknown switches %s" % (bid, sorted(unknown)))
+		r["config"][v] = sorted(k for k, val in cfg.items() if val == "y")
+
+
 def boards(feature_names, variant_ids):
 	"""The registry's boards with their status badge and the resolved switches per variant, and the survey's radios
 	without a board."""
@@ -251,19 +272,11 @@ def boards(feature_names, variant_ids):
 		gal = path("docs", "ux", "screens", r["gallery"])
 		if not os.path.isdir(gal):
 			raise SourceError("boards/%s/board.toml: gallery %s isn't in docs/ux/screens" % (bid, r["gallery"]))
-		r["unsupported_reasons"] = r["unsupported"]
-		r["unsupported"] = list(r["unsupported"])
-		# the hardware can, the board's code doesn't yet (config.mk BOARD_NOT_WRITTEN): never shown as unavailable
-		r["not_written_reasons"] = r["not_written"]
-		r["not_written"] = list(r["not_written"])
-		r["required"] = required[bid].result().split()
-		r["config"] = {}
-		for v in variant_ids:
-			cfg = dict(l.split("=", 1) for l in configs[bid, v].result().split())
-			unknown = set(cfg) - set(feature_names)
-			if unknown:
-				raise SourceError("make print-config for %s lists unknown switches %s" % (bid, sorted(unknown)))
-			r["config"][v] = sorted(k for k, val in cfg.items() if val == "y")
+		resolve(r, feature_names, variant_ids, required, configs)
+		# the boards that are images of this radio's other hardware variants (board.toml variant_of): no card of their
+		# own, but the flasher builds for them once the variant is known, so each has what differs per board
+		for vb in r.get("variant_boards", []):
+			resolve(vb, feature_names, variant_ids, required, configs)
 		out.append(r)
 	# the radio survey's radios without a board (docs/spec/radios.md Port cells, read by the registry)
 	return out, [dict(p, support=p["note"]) for p in reg["planned"]]
@@ -291,7 +304,7 @@ def flash_boards():
 			      "version": stockfw.DESC_VERSION, "windows": stockfw.DESC_WINDOWS}}
 	for b in ob.BOARDS.values():
 		out["boards"][b.id] = {
-			"id": b.id, "name": b.name, "family": b.family, "app_base": b.app_base, "flash_end": b.flash_end,
+			"id": b.id, "name": b.name, "family": b.family, "app_base": b.app_base, "flash_end": b.flash_end, "restore_end": b.restore_end,
 			"sectors": [{"index": s.index, "addr": s.addr, "size": s.size} for s in b.sectors],
 			"codec": {"id": b.codec.id, "windows": [list(w) for w in b.codec.windows],
 				  "installed": list(b.codec.installed), "sources": list(b.codec.sources),

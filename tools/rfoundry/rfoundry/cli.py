@@ -1253,7 +1253,7 @@ def cmd_restore_stock(args):
                          "stock with the manufacturer's tool or a backup" % ", ".join(
                              b.name for b in boards.by(family="anytone-update")))
     addr, data, models = atmod.read_stock(os.path.expanduser(args.cdd))
-    atmod.check_fits(board, addr, data)
+    atmod.check_fits(board, addr, data, board.restore_end)
     say("stock    %s: %d bytes at 0x%08X, for model %s" % (os.path.basename(args.cdd), len(data), addr,
                                                          " or ".join(sorted(models))))
     if args.dry_run:

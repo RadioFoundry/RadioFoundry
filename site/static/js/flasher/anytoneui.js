@@ -17,7 +17,7 @@ import { serialSupported, SerialStream } from "./link.js";
 import { radioPicture, holdKeys } from "./radiotop.js";
 import { errorNotice } from "../report.js";
 import * as diag from "../diag.js";
-import { AnytoneUpdate, AnytoneProgram, AnytoneError, BAUD, judge, variantOf, variantLabel, stockSet, sortSet, checkFits,
+import { AnytoneUpdate, AnytoneProgram, AnytoneError, BAUD, judge, variantOf, variantLabel, stockSet, sortSet, setVariant, checkFits,
 	framesNeeded } from "./anytone.js";
 import { FakeAnytone, stockAnytone, SAMPLE_ANYTONE } from "./fakeanytone.js";
 import { confirmVariant, portFilters } from "./detect.js";
@@ -71,7 +71,8 @@ function verdictNow() {
 // The radios a practice run simulates: the first model of a variant with an image (or any, for a restore)
 function fakeModel() {
 	const r = S().radio, models = board().anytone_models || {};
-	const code = (r.variants || []).find((v) => v.runs?.board === r.flash.board && models[v.code])?.code || Object.keys(models)[0];
+	const want = S().sim?.board || r.flash.board;	// the practice mode can ask for a variant's board (#sim=<board>)
+	const code = (r.variants || []).find((v) => v.runs?.board === want && models[v.code])?.code || Object.keys(models)[0];
 	return models[code]?.[0] || "RADIO";
 }
 
@@ -133,8 +134,9 @@ export function buildGate(redraw) {
 		log: (l) => session().log.add(l), onFound: async (f) => {
 			S().atChosen = f.code;
 			S().variant = { version: f.version, code: f.code, via: f.via };
+			const swapped = ctx.useVariantBoard?.(f.code);
 			if (f.keep) try { await f.stream.close(); } catch (e) { /* gone */ }
-			redraw();
+			if (swapped) ctx.render(); else redraw();
 		} });
 	// a pick left over from another radio doesn't count
 	const known = () => !!r.variants?.some((v) => v.code === S().atChosen);
@@ -148,7 +150,7 @@ export function buildGate(redraw) {
 	};
 	const refused = () => { const vd = judged(); return !!vd && !writable(vd); };
 	return { refused, need: () => (known() || !r.variants?.length ? null : t("flash.at.variant")),
-		view: () => h("div", {}, variantChooser(() => { S().variant = null; redraw(); }, detector),
+		view: () => h("div", {}, variantChooser(() => { S().variant = null; if (ctx.useVariantBoard?.(S().atChosen)) ctx.render(); else redraw(); }, detector),
 			refused() ? notice(refusal(judged()), "bad") : null) };
 }
 
@@ -370,7 +372,11 @@ export function filesView() {
 			const files = await Promise.all([...(picker.files || [])].map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
 			const set = sortSet(files);
 			const st = stockSet(set);
-			checkFits(board(), st.addr, st.image);
+			// the set's model names say which hardware it is for, and a variant that runs another board's image (the one with
+			// a larger original firmware) is that board's: its fit limit, and the board the rest of the restore works with
+			const code = setVariant(board(), st.models);
+			if (code) ctx.useVariantBoard?.(code);
+			checkFits(board(), st.addr, st.image, board().restore_end ?? board().flash_end);
 			a.set = { ...st, names: set.names };
 			diag.note("anytone set", { models: st.models, size: st.image.length });
 			draw();

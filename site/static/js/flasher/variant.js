@@ -53,3 +53,16 @@ export function groups(radio) {
 		none: vs.filter((v) => !v.runs || v.blocked),
 	};
 }
+
+// The record the page works with once the hardware variant `code` of the radio card is known. A variant can run
+// another board's image (board.toml variant_of: a board with no card of its own): its
+// record is the card's with what differs per board (id, flash entry, switches) from the board's, listed on the card as
+// variant_boards. The card itself for a variant that runs the card's board. null: a variant that runs no board, or a
+// board the card doesn't list
+export function recordFor(card, code) {
+	const id = (card?.variants || []).find((v) => v.code === code)?.runs?.board;
+	if (!id) return null;
+	if (id === card.flash.board) return card;
+	const vb = (card.variant_boards || []).find((x) => x.id === id);
+	return vb ? { ...card, ...vb } : null;
+}

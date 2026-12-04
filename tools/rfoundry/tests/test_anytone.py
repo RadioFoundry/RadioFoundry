@@ -169,6 +169,21 @@ class Protocol(unittest.TestCase):
         with self.assertRaisesRegex(at.UpdateError, "entries"):
             at.stock_set(b"", bytes(at.CDI_ENTRY * 2), b"")
 
+    def test_check_fits_restore_end(self):
+        """An install ends at flash_end, a restore at restore_end: the original firmware can be larger than an image
+        and its modem boot slot, and the check that refused such a set is gone"""
+        for b in FAMILY:
+            self.assertGreaterEqual(b.restore_end, b.flash_end, b.id)
+            room = b.flash_end - b.app_base
+            at.check_fits(b, b.app_base, bytes(room))
+            with self.assertRaises(at.UpdateError):
+                at.check_fits(b, b.app_base, bytes(room + 1))
+            most = b.restore_end - b.app_base
+            at.check_fits(b, b.app_base, bytes(most), b.restore_end)
+            with self.assertRaises(at.UpdateError):
+                at.check_fits(b, b.app_base, bytes(most + 1), b.restore_end)
+        self.assertTrue(any(b.restore_end > b.flash_end for b in FAMILY))
+
     def test_write_nak_retries_and_silence(self):
         fake = at.FakeRadio(model=model_of(runs_here()[0]), nak_every=5)
         r = at.Radio(fake, log=lambda m: None, timeout=0.01)

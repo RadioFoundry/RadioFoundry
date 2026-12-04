@@ -1080,6 +1080,7 @@
  "flash.nav.building": "Building…",
  "flash.nav.to_now": "Next",
  "flash.nav.to_connect": "Next",
+ "flash.nav.to_at_channels": "Next",
  "flash.nav.skip_backup": "Skip Backup",
  "flash.nav.to_codec": "Next",
  "flash.nav.to_write": "Next",

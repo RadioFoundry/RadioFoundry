@@ -85,7 +85,7 @@ def main(argv=None):
         elif not a.probe:
             ap.error("give an image, --restore or --probe")
         if not a.probe:
-            at.check_fits(board, addr, data)
+            at.check_fits(board, addr, data, board.restore_end if a.restore else None)
             print("plan     %d bytes to 0x%08X in %d frames, %s" % (len(data), addr, at.frames_needed(len(data)),
                   "stock firmware for %s" % " or ".join(sorted(spi)) if spi else "RadioFoundry"))
             if a.dry_run:
