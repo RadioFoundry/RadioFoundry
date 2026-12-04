@@ -343,10 +343,11 @@ the level follows the radio's own PA:
 | 5 W | 0.890 | 0.945 |
 
 The parts came from a drive sweep on one radio at five points on UHF (420-450 MHz) and four on VHF (150-160 MHz): each
-is the part with the smallest worst-case error over the points. A low level is never under the ramp floor plus 16
-counts (one stored step), where the PA's output turns on; there it puts out 0.3 to 0.8 W. A low level that would not
-drive under the lowest row is refused. The lowest row's output varies by about 3 dB over a band, and the low levels
-carry that error: in the sweep, 1 W read within 2.1 dB on UHF and 2.9 dB on VHF, and 5 W within 1.7 and 0.4 dB.
+is the part with the smallest worst-case error over the points. A low level never drives under the ramp floor, where the
+PA's output turns on, plus one stored step (16 counts) per level: one step for 1 W, two for 2.5 W, three for 5 W. One
+step over the floor gives 0.3 to 0.8 W. A low level that would not drive under the lowest row is refused. The lowest
+row's output varies by about 3 dB over a band, and the low levels carry that error: in the sweep, 1 W read within 2.1 dB
+on UHF and 2.9 dB on VHF, and 5 W within 1.7 and 0.4 dB.
 
 Measured on one radio, FM carrier into a dummy load, at the bottom, middle and top of the radio's rated range, watts:
 

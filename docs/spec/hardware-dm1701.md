@@ -996,8 +996,8 @@ drive counts × ms):
 Keyed at the level's drive 1 ms after the interrupt, as before the rule, the lowest level's first symbol was 13 dB low
 at UHF and 24 dB low at VHF.
 
-Without a loaded calibration RadioFoundry drives a fixed DAC value of 300 (`DM1701_DAC_UNCALIBRATED` in
-`boards/dm1701/radio_dm1701.c`), a very low drive.
+Without a valid calibration at the TX frequency RadioFoundry doesn't transmit there (`tx` in
+`boards/uv380_family/radio_uvf.c`).
 
 ---
 

@@ -23,8 +23,9 @@ static const uint16_t low_part[2][MD9600_LOW_LEVELS] = {
 	[MD9600_UHF] = { 645, 765, 890 },
 	[MD9600_VHF] = { 875, 910, 945 },
 };
-// A low level drives at least this far over the ramp floor, where the PA's output turns on: one stored count
-#define LOW_FLOOR_MARGIN	16u
+// The low levels drive at least one stored count (16) per level over the ramp floor, where the PA's output turns on,
+// so they stay apart and in order on a radio whose lowest row is low
+#define LOW_FLOOR_STEP	16u
 
 static bool pa_ok(uint8_t band)
 {
@@ -105,7 +106,7 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 		if (!md9600_cal_pa_row(hz, 0, &below)) {
 			return false;
 		}
-		uint16_t d = pa_level_part(below, low_part[b][power]), min = (uint16_t)(pa_floor[b] + LOW_FLOOR_MARGIN);
+		uint16_t d = pa_level_part(below, low_part[b][power]), min = (uint16_t)(pa_floor[b] + LOW_FLOOR_STEP * (power + 1u));
 		*dac = d > min ? d : min;
 		return *dac < below;
 	}

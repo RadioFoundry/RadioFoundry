@@ -59,8 +59,8 @@ bool md9600_flash_rev_store(md9600_rev_t rev);
 // Factory calibration and the hardware option block: cal_md9600.h (docs/spec/hardware-md9600.md 11)
 #include "cal_md9600.h"
 // What the RF code takes from it (rfcal_md9600.c): PA drive per power level, a part of the lowest factory row under
-// it and one factory row each from 10 W up, refused level by level where its row holds no value at the frequency, and the squelch thresholds, used only when their rows look
-// plausible (hardware-md9600.md 5.6)
+// it and one factory row each from 10 W up, refused level by level where its row holds no value at the frequency,
+// and the squelch thresholds, used only when their rows look plausible (hardware-md9600.md 5.6)
 #define MD9600_FACTORY_PA_ROWS	4u		// the calibration's PA rows, lowest first
 #define MD9600_LOW_LEVELS	3u		// levels under the lowest row, from its drive: 1, 2.5 and 5 W
 #define MD9600_POWER_LEVELS	(MD9600_LOW_LEVELS + MD9600_FACTORY_PA_ROWS)

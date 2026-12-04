@@ -182,9 +182,9 @@ bool md9600_view_line(uint8_t i, char *buf, uint8_t len)
 		dl_fmt(buf, len, "rev.ak2365=%s", r.if_chip < 3 ? if_chips[r.if_chip] : "?");
 		return true;
 	case 28: {	// the calibration grid per band, first-last in Hz (the record's, else the standard one)
-		uint32_t uf = 0, ul = 0, vf = 0, vl = 0;
-		(void)md9600_cal_grid(false, &uf, &ul);
-		(void)md9600_cal_grid(true, &vf, &vl);
+		uint32_t uf, ul, vf, vl;
+		md9600_cal_grid(false, &uf, &ul);
+		md9600_cal_grid(true, &vf, &vl);
 		dl_fmt(buf, len, "cal.grid=%u-%u,%u-%u", (unsigned)vf, (unsigned)vl, (unsigned)uf, (unsigned)ul);
 		return true;
 	}

@@ -996,7 +996,6 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		return false;
 	}
 	bool uhf = hz >= UHF_MIN_HZ;
-	fifo_fm(false);		// keyed: no beep from the speaker into the microphone
 	if (board.power_count > 0 && power >= board.power_count) {
 		power = (uint8_t)(board.power_count - 1);
 	}
@@ -1004,6 +1003,10 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	if (drive_override != 0u) {
 		drive = drive_override;
 	}
+	if (drive == 0u) {
+		return false;	// rows too far apart for this level here: no drive gives a known power
+	}
+	fifo_fm(false);		// keyed: no beep from the speaker into the microphone
 
 	if (r.mode == RADIO_MODE_DMR) {
 		// Arm only: the receiver stays on the RX frequency (a repeater's slot timing is followed until our first
@@ -1127,6 +1130,10 @@ static bool tx_drive_now(uint16_t drive)
 		return false;
 	}
 	apc_set(drive);
+	if (fm_top == 0u) {	// tx_end ran between the check and the write: the PA is off, so is the drive
+		apc_set(0);
+		return false;
+	}
 	return true;
 }
 

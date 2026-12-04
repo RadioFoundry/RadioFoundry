@@ -811,8 +811,9 @@ Both bands on every radio: VHF (136-174 MHz) and UHF (400-480 MHz). Seven power 
 calibration: UHF 1 W, 2.5 W, 5 W, 10 W, 15 W, 25 W and 35 W; VHF 1 W, 2.5 W, 5 W, 10 W, 20 W, 25 W and 40 W. The
 default is 5 W. The names give the power mid-band on one radio. The actual power varies across the band and between
 radios: on UHF the 10 W level gave 5.5 W at 420 MHz and 12 W at 450 MHz, and the levels under 10 W vary the same way.
-The screen shows the level for the channel's band. The radio
-runs from a vehicle's 13.8 V supply, so the radio shows the supply voltage instead of a battery level and never warns about a low battery. The voltage's scale isn't checked on a radio yet.
+The screen shows the level for the channel's band. The radio runs
+from a vehicle's 13.8 V supply, so the radio shows the supply voltage instead of a battery level and never warns
+about a low battery. The voltage's scale isn't checked on a radio yet.
 
 ### MD-9600 display
 

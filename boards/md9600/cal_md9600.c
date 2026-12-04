@@ -96,7 +96,7 @@ bool md9600_cal_valid(void)
 	return calblock_ok(&cal);
 }
 
-bool md9600_cal_grid(bool vhf, uint32_t *first_hz, uint32_t *last_hz)
+void md9600_cal_grid(bool vhf, uint32_t *first_hz, uint32_t *last_hz)
 {
 	uint32_t a, b;
 	uint32_t lo = vhf ? 1300u : 3800u, hi = vhf ? 1800u : 5200u;	// a band's widest plausible range, MHz x 10
@@ -108,7 +108,6 @@ bool md9600_cal_grid(bool vhf, uint32_t *first_hz, uint32_t *last_hz)
 	}
 	*first_hz = a * 100000u;
 	*last_hz = b * 100000u;
-	return true;
 }
 
 uint8_t md9600_cal_points(uint8_t band)
@@ -120,9 +119,10 @@ uint32_t md9600_cal_point_hz(uint8_t band, uint8_t i)
 {
 	uint32_t first, last;
 	uint8_t n = md9600_cal_points(band);
-	if (i >= n || !md9600_cal_grid(band == MD9600_VHF, &first, &last)) {
+	if (i >= n) {
 		return 0;
 	}
+	md9600_cal_grid(band == MD9600_VHF, &first, &last);
 	return first + (uint32_t)(((uint64_t)(last - first) * i) / (n - 1u));
 }
 
@@ -131,9 +131,10 @@ static bool row_read(md9600_cal_row_t row, uint32_t hz, int32_t *value, bool nea
 {
 	uint32_t first, last;
 	bool vhf = hz < MD9600_BAND_SPLIT_HZ;
-	if ((unsigned)row >= MD9600_CAL_ROW_COUNT || !md9600_cal_grid(vhf, &first, &last)) {
+	if ((unsigned)row >= MD9600_CAL_ROW_COUNT) {
 		return false;
 	}
+	md9600_cal_grid(vhf, &first, &last);
 	uint8_t n = vhf ? VHF_POINTS : UHF_POINTS;
 	calblock_row_t r = {
 		.offset = row_offset[row][vhf ? 1 : 0],

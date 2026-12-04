@@ -45,8 +45,8 @@ typedef enum {
 } md9600_cal_row_t;
 
 // A band's calibration grid: the first and last frequency the record holds when they are in order and in the band, else
-// 400-470 MHz (UHF) and 136-174 MHz (VHF); point i of n at first + i (last - first) / (n - 1). Always true
-bool md9600_cal_grid(bool vhf, uint32_t *first_hz, uint32_t *last_hz);
+// 400-470 MHz (UHF) and 136-174 MHz (VHF); point i of n at first + i (last - first) / (n - 1)
+void md9600_cal_grid(bool vhf, uint32_t *first_hz, uint32_t *last_hz);
 // Point i of a band's rows (MD9600_UHF / MD9600_VHF), 0 past the last
 uint32_t md9600_cal_point_hz(uint8_t band, uint8_t i);
 uint8_t md9600_cal_points(uint8_t band);

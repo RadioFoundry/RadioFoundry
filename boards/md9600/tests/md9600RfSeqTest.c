@@ -1062,6 +1062,15 @@ static void test_cal(void)
 	CHECK(md9600_cal_apc(400000000u, R(0), &dac) && dac == 28 * 16);
 	cal_put(pa_u[0], row_u[0], 9);
 	md9600_cal_load();
+	// A low VHF lowest row (57 x 16 = 912): the parts fall under the floor and are lifted one step apart per level;
+	// 5 W would reach the row and is refused
+	cal_put(pa_v[0], 57, 5);
+	md9600_cal_load();
+	CHECK(md9600_cal_apc(136000000u, 0, &dac) && dac == 886);
+	CHECK(md9600_cal_apc(136000000u, 1, &dac) && dac == 902);
+	CHECK(!md9600_cal_apc(136000000u, 2, &dac) && md9600_cal_apc(136000000u, R(0), &dac));
+	cal_put(pa_v[0], row_v[0], 5);
+	md9600_cal_load();
 
 	// A radio whose PA needs more drive at the top: the top level follows its row to the DAC's full scale
 	cal_put(0x10, 250, 3);
