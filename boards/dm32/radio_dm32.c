@@ -118,6 +118,7 @@ static bool tx_wide;
 static volatile bool dmr_keyed;		// DMR transmission on: the burst sequence may key the PA
 static volatile bool tx_uhf;
 static volatile uint16_t tx_drive;	// DAC B value for the transmission
+static volatile uint16_t fm_top;	// an FM transmission's top level drive (hal_radio_t.tx_drive_top), else 0
 static pa_keyup_t ku;			// the transmission's DMR key-up, set before the RF task is armed
 static uint16_t last_rssi_raw, last_noise_raw;
 static bool pcm_on;		// a beep or DMR voice plays through the codec
@@ -635,6 +636,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		pa_select();
 		DAC_DATA_B = dm32_ramp_start(tx_drive, ramp_floor, DM32_UP_START_PCT);
 		pa_ramp(true, DM32_UP_START_PCT, DM32_UP_CRAWL_STEPS, DM32_UP_CRAWL_US, DM32_UP_RISE_STEPS, DM32_UP_RISE_US);
+		fm_top = level_drive(hz, DM32_POWER_LEVELS - 1u);	// after the ramp: a drive sweep may start now
 	}
 	ring_play();
 	return true;
@@ -643,6 +645,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 static void tx_end(bool keep)
 {
 	dmr_disarm();
+	fm_top = 0u;	// before the ramp down: a drive sweep's next write is refused
 	fm_key_down();
 	pa_off();
 	fd6818_tx_audio(&fd, false);
@@ -679,6 +682,23 @@ static bool drive_set(uint16_t drive)
 		return false;
 	}
 	drive_override = drive;
+	return true;
+}
+
+// The PA drive sweep (radio/pa_sweep.h): the drive at once during an FM transmission, which stays until the transmission
+// ends; the key-down ramps down from it. No timing marker
+static uint16_t tx_drive_top(void)
+{
+	return fm_top;
+}
+
+static bool tx_drive_now(uint16_t drive)
+{
+	if (fm_top == 0u || drive > 4095u) {	// DAC B is 12 bits
+		return false;
+	}
+	DAC_DATA_B = drive;
+	tx_drive = drive;
 	return true;
 }
 
@@ -983,6 +1003,8 @@ const hal_radio_t dm32_radio = {
 #endif
 	.tx_drive_level = drive_level,
 	.tx_drive = drive_set,
+	.tx_drive_top = tx_drive_top,
+	.tx_drive_now = tx_drive_now,
 };
 
 // The shared PTT line's gate trusts no new press while this is set (drivers/input/sharedptt)
