@@ -3,8 +3,9 @@
 #
 # A preview of this branch's web site on the repository's GitHub Pages site:
 #   https://icivon.github.io/RadioFoundry/
-# The site is built from site/ (docs/dev/website.md) and published at the site root. Fork only: the job is skipped in
-# any other repository, so a pull request to the project runs nothing here.
+# The site is built from site/ (docs/dev/website.md) and published at the site root, Chinese by default (English under
+# /en/): the build's languages.json is edited here, not in the tree. Fork only: the job is skipped in any other
+# repository, so a pull request to the project runs nothing here.
 # The repository's Settings > Pages must use "GitHub Actions" as the source.
 name: Site preview
 
@@ -34,6 +35,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Default the preview to Chinese
+        run: |
+          python - <<'EOF'
+          import json
+          p = "site/i18n/languages.json"
+          with open(p, encoding="utf-8") as f:
+              d = json.load(f)
+          d["default"] = "zh"
+          with open(p, "w", encoding="utf-8", newline="\n") as f:
+              json.dump(d, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+          EOF
 
       - name: Build the site
         run: |
