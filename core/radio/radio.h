@@ -483,6 +483,9 @@ typedef struct {
 	uint8_t power;		// effective board power level index
 	bool temporary;		// a temporary change (P7) is in effect on this channel
 	uint8_t temp;		// which settings are temporary changes: RADIO_TEMP_* bits (temporary == (temp != 0))
+	uint8_t split;		// talkaround or reverse for now (RADIO_SPLIT_*, radio-features.md 6.3): ch has the
+				// frequencies and tones in effect, the channel keeps its own; temporary is set with it
+	bool split_ok;		// a duplex channel: radio_req_split can change split
 	uint8_t squelch;	// 0 = open .. 9 = tight
 	bool monitor;		// squelch held open by the user
 	bool tone_ok;		// the RX tone or code is heard (debounced; true when the channel has no RX tone)
@@ -580,6 +583,12 @@ typedef struct {
 #define RADIO_TEMP_CC		0x40u	// DMR color code (radio_req_dmr_color_code)
 #define RADIO_TEMP_MODE		0x80u	// FM <-> DMR <-> P25 <-> NXDN (radio_req_mode)
 
+// view.split: on a duplex channel, a transmit and receive frequency other than the channel's, for now
+#define RADIO_SPLIT_OFF		0u	// the channel's own: through the repeater
+#define RADIO_SPLIT_TALKAROUND	1u	// transmit on the receive frequency, the FM TX tone the RX tone
+#define RADIO_SPLIT_REVERSE	2u	// the two frequencies and FM tones swapped
+#define RADIO_SPLIT_COUNT	3u
+
 // Which tone radio_req_tone sets
 #define RADIO_TONE_TX		0x01u
 #define RADIO_TONE_RX		0x02u
@@ -675,6 +684,9 @@ void radio_req_monitor_held_up(void);
 void radio_req_power(int8_t dir);		// temporary change of power level, wraps
 void radio_req_squelch(int8_t dir);
 void radio_req_clear_temporary(void);		// BACK on Home: revert temporary changes
+// Talkaround, reverse or the channel's own frequencies (RADIO_SPLIT_*), a temporary change on a duplex channel
+// (view.split_ok). Refused while transmitting
+void radio_req_split(uint8_t split);
 void radio_req_retune(void);			// tune again now, or after the transmission (the reference trim changed)
 void radio_req_reload(void);			// the settings' preferences changed (squelch, master power, DMR ID)
 // FM bandwidth and sub-audio. On a channel these are temporary changes (P7); in the VFO they change the VFO itself.
