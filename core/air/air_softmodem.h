@@ -27,6 +27,12 @@
 #define AIR_SOFTMODEM_CHUNK	48			// symbols per chunk handed out, at most
 #define AIR_SOFTMODEM_LINE	((AIR_SYNC_SYMS_MAX + 4) * AIR_SOFTMODEM_SPS)	// the delay line: a sync and some
 #define AIR_SOFTMODEM_TAPS	8			// interpolator taps per phase (input samples of history)
+// NXDN's receive filter (TS 1-A 3.5) in place of the short integrate and dump, for its profile (air_profile_t.shaper). A
+// board turns it on with -DAIR_SOFTMODEM_NXDN_RX=1 in its board.mk, until every soft modem radio has been checked with it
+#ifndef AIR_SOFTMODEM_NXDN_RX
+#define AIR_SOFTMODEM_NXDN_RX	0
+#endif
+#define AIR_SOFTMODEM_NXDN_TAPS	31			// its taps: three symbols each side at five samples a symbol
 
 typedef void (*air_softmodem_out_t)(const air_chunk_t *c, void *ctx);
 
@@ -60,12 +66,19 @@ typedef struct {
 	uint16_t ph_r;				// pos x phases / den, kept without a divide: its remainder ...
 	uint8_t ph;				// ... and its whole part, the interpolator phase
 	uint8_t slope_n;			// ... which doubles each time this wraps (256 samples), to 2^10
-	// The receive filter (an integrate and dump over box samples) and its output, the line
+	// The receive filter (an integrate and dump over box samples, or NXDN's, fir) and its output, the line
+#if AIR_SOFTMODEM_NXDN_RX
+	int16_t sum[AIR_SOFTMODEM_NXDN_TAPS];	// the box's samples, or the filter's: the newest at sum_at - 1
+#else
 	int16_t sum[AIR_SOFTMODEM_SPS];
+#endif
 	int16_t two_past;			// a slope tap's two-sided sum (TWO_K, air_softmodem.c): the next symbol's past half
 						// less its line value, x8 line units
 	int32_t acc;
-	uint8_t sum_at, box;
+	uint8_t sum_at, box;		// box: the samples summed, 1 with the filter (its output is the level)
+#if AIR_SOFTMODEM_NXDN_RX
+	bool fir;
+#endif
 	int8_t line[AIR_SOFTMODEM_LINE];	// line units (16 per symbol level at nominal), a ring: the newest at line_at - 1
 	uint8_t line_at;
 	uint8_t line_n;				// valid samples in it (saturates)
@@ -144,7 +157,8 @@ typedef struct {
 	int8_t lv[AIR_SOFTMODEM_TX_LF];		// the levels into it, a ring: the newest at lv_at
 	const int16_t *lf;			// the tap's tx_lf (NULL: levels go straight to hist)
 	uint8_t lf_n;				// its taps
-	uint8_t lf_step;			// taps a symbol: 1, or 2 at half its rate (each pair summed)
+	uint8_t lf_step;			// taps a symbol: 1, or 2 at half its rate (lf_level)
+	uint8_t lf_odd;				// at half its rate: the symbols' taps are centered on the odd ones (tx_lf_at)
 	uint8_t lv_at;
 	uint8_t hist_at;
 	uint8_t sps;				// samples a symbol

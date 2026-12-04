@@ -20,6 +20,23 @@
 #define PLAY_FRAMES	4	// 72-bit frames a CHAN_D block holds for the vocoder (80 ms)
 #define PLAY_FRAME_BYTES	9
 #define VOCODER_IO_MCU_IN	0x08	// VOCODER_IO_SET bit 3: the decoder's frames come from the MCU
+#define VOCODER_IO_MCU_OUT	0x10	// VOCODER_IO_SET bits 5-4 01: the encoder's frames go to the MCU
+#define CHAN_D_CTL_LEN		0xFF	// CHAN_D with this length byte carries one control byte, not frames
+#define CHAN_D_CTL_4FRAMES	0x00	// ... the encoder's block: four 9-byte frames (modem-sct.md 7)
+#define REC_FRAMES		6	// encoder frames held for the MCU: a block (80 ms) and 40 ms of the MCU's lag
+// The host PCM stream (pcm_start, modem-sct.md 7.3). A block is field 0x00: `00 A0` (160 words) and the samples. The
+// chip sends the microphone's in a report (TYPE 0x20), samples LSB first; the MCU sends the speaker's as a control
+// write (TYPE 0), samples MSB first. The chip asks for each speaker block with a report of field 0x00 and one byte
+#define PCM_FIELD		0x00
+#define PCM_COUNT_HI		0x00
+#define PCM_COUNT_LO		0xA0
+#define PCM_HDR			(SCT_HDR_BYTES + 3)	// header, field ID and count: 9 bytes before the samples
+#define PCM_BYTES		(AUDIO_BLOCK_SAMPLES * 2)
+#define PCM_AT			5	// the block's first word in the caller's buffer: the header's 9 bytes fit before it
+#define PCM_CTL_MIC		0x01	// the switch's bits (sct_dmr_port_t.pcm_ctl)
+#define PCM_CTL_SPK		0x02
+_Static_assert(PCM_AT * 2 >= PCM_HDR && (PCM_AT + AUDIO_BLOCK_SAMPLES) * 2 + 1 <= HAL_DMR_PCM_WORDS * 2,
+	       "the PCM packet fits the caller's buffer");
 
 // The 72-bit air frame of AMBE+2 silence (a DMR voice burst's, FEC included)
 static const uint8_t play_silence[PLAY_FRAME_BYTES] = { 0xB9, 0xE8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2A, 0x6B };
@@ -97,10 +114,25 @@ static struct {
 
 	uint8_t option[5];	// DMR_CALL_OPTION: the port's, unless a bench poke changed a byte
 
-	// The vocoder playing frames the MCU gives it (play_begin): a block of PLAY_FRAMES being filled
-	bool play;
-	uint8_t play_n;
-	uint8_t play_buf[PLAY_FRAMES * PLAY_FRAME_BYTES];
+	// The vocoder playing frames the MCU gives it (play_begin): a block of PLAY_FRAMES being filled. Or the encoder's
+	// frames for the MCU (rec_begin): a ring of REC_FRAMES, rec_n of them from rec_head. Never both, so one buffer
+	bool play, rec;
+	uint8_t play_n, rec_head, rec_n;
+	union {
+		uint8_t play_buf[PLAY_FRAMES * PLAY_FRAME_BYTES];
+		uint8_t rec_buf[REC_FRAMES * PLAY_FRAME_BYTES];
+	};
+
+	// The host PCM stream (pcm_start): the caller's buffer, a speaker block made and not sent yet, a request from the
+	// chip not answered yet
+	bool pcm, pcm_ready, pcm_want;
+	// A transmission uses the stream's microphone (pcm_tx), and the board's codec outputs are muted for it now
+	bool pcm_tx, pcm_muted;
+	// With the board's task (pcm_wake): a microphone block waiting for it or in its callback, and the callback running
+	volatile bool pcm_mic, pcm_busy;
+	int16_t *pcm_buf;
+	audio_block_cb_t pcm_cb;
+	void *pcm_ctx;
 
 	// One field asked from the debug link (sct_dmr_field_begin)
 	struct {
@@ -288,6 +320,13 @@ static void codec_write(const sct_codec_write_t *w)
 		return;
 	sct_pkt_codec(p, w);
 	s.port->send(p, sizeof(p), s.port->ctx);
+}
+
+// A list of the board's codec writes, codec_rec_count long (the record path's)
+static void codec_writes(const sct_codec_write_t *w)
+{
+	for (uint8_t i = 0; w != NULL && i < s.port->codec_rec_count; i++)
+		codec_write(&w[i]);
 }
 
 // The board's codec write for transmit, and its undo once the chip is back in receive
@@ -940,6 +979,21 @@ static __attribute__((noinline)) void log_field(uint8_t type, uint8_t id, const 
 }
 #endif
 
+// The encoder's block (rec_begin): whole frames into the ring; with the ring full the oldest goes
+static void rec_put(const uint8_t *d, uint8_t n)
+{
+	for (uint8_t at = 0; (uint8_t)(n - at) >= PLAY_FRAME_BYTES; at = (uint8_t)(at + PLAY_FRAME_BYTES)) {
+		if (s.rec_n == REC_FRAMES) {
+			s.rec_head = (uint8_t)((s.rec_head + 1u) % REC_FRAMES);
+			s.rec_n--;
+			s.st.rec_lost++;
+		}
+		memcpy(&s.rec_buf[((s.rec_head + s.rec_n) % REC_FRAMES) * PLAY_FRAME_BYTES], d + at, PLAY_FRAME_BYTES);
+		s.rec_n++;
+		s.st.rec_frames++;
+	}
+}
+
 // A raw write (an ID the length table doesn't know) can be a request answered by a report, such as a data memory
 // read (`20 3F <word>`). The walk stops at that ID, since its length can't be told; when it is the ID a raw write
 // waits on, the rest of the packet is the answer. Any other unknown ID stays a bad packet
@@ -961,6 +1015,106 @@ static bool raw_answer(const sct_fields_t *it)
 	return true;
 }
 
+// The speaker block the callback left in the caller's buffer, framed in place as the control write that plays it:
+// the samples MSB first, the header in the words before them, the pad after
+static void pcm_frame(void)
+{
+	int16_t *blk = s.pcm_buf + PCM_AT;
+	uint8_t *b = (uint8_t *)blk;
+
+	for (uint16_t i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		uint16_t v = (uint16_t)blk[i];
+
+		b[2 * i] = (uint8_t)(v >> 8);
+		b[2 * i + 1] = (uint8_t)v;
+	}
+	static const uint8_t hdr[PCM_HDR] = { SCT_SYNC0, SCT_SYNC1, SCT_SYNC2, (3 + PCM_BYTES) >> 8,
+					      (uint8_t)(3 + PCM_BYTES), SCT_TYPE_CONTROL, PCM_FIELD, PCM_COUNT_HI,
+					      PCM_COUNT_LO };
+	memcpy(b - PCM_HDR, hdr, PCM_HDR);
+	b[PCM_BYTES] = 0;	// the pad: the packet is odd
+	s.pcm_ready = true;
+}
+
+// One speaker block per request: a second write before the chip has taken the first replaces it, and both are lost
+static void pcm_send(void)
+{
+	const uint8_t *b = (const uint8_t *)(s.pcm_buf + PCM_AT) - PCM_HDR;
+
+	s.pcm_ready = s.pcm_want = false;
+	if (s.port->send(b, PCM_HDR + PCM_BYTES + 1, s.port->ctx))
+		s.st.pcm_spk++;
+}
+
+// A report of the PCM stream: a microphone block (to the callback, whose speaker block goes on the chip's next
+// request) or a request. False: not one
+static bool pcm_report(const sct_fields_t *it)
+{
+	if (!s.pcm || (it->type & SCT_TYPE_READ) == 0 || it->left < 2 || it->p[0] != PCM_FIELD)
+		return false;
+	if (it->left == 2) {
+		if (s.pcm_ready) {
+			pcm_send();
+		} else {
+			s.pcm_want = true;	// answered by the next block made
+			s.st.pcm_spk_wait++;
+		}
+		return true;
+	}
+	if (it->left < 3 + PCM_BYTES || it->p[1] != PCM_COUNT_HI || it->p[2] != PCM_COUNT_LO)
+		return false;
+	int16_t *blk = s.pcm_buf + PCM_AT;
+	const uint8_t *d = it->p + 3;
+
+	if (s.pcm_mic) {
+		s.st.pcm_mic_lost++;	// the board's task still has the previous one: the buffer is its
+		return true;
+	}
+	if (s.pcm_ready)
+		s.st.pcm_spk_lost++;	// overwritten below: the chip never asked for it
+	for (uint16_t i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
+		blk[i] = (int16_t)(d[2 * i] | (d[2 * i + 1] << 8));
+	s.st.pcm_mic++;
+	s.pcm_mic = true;
+	s.port->pcm_wake(s.port->ctx);
+	return true;
+}
+
+static void lock(void);
+static void unlock(void);
+
+// The callback outside the lock: the packets keep flowing meanwhile, and a microphone block that comes before it
+// ends is dropped (pcm_report), so the buffer is the callback's alone. A stop meanwhile (x_pcm_stop) leaves the block
+// unsent, and pcm_stop waits for the end (pcm_wait)
+void sct_dmr_pcm_run(void)
+{
+	lock();
+	if (!s.pcm || !s.pcm_mic) {
+		s.pcm_mic = false;
+		unlock();
+		return;
+	}
+	int16_t *blk = s.pcm_buf + PCM_AT;
+
+	s.pcm_busy = true;	// pcm_start refuses until the end, so the callback and its buffer stay as they are
+	unlock();
+	s.pcm_cb(blk, blk, s.pcm_ctx);
+	lock();
+	s.pcm_busy = false;
+	if (s.pcm) {
+		pcm_frame();
+		if (s.pcm_want)
+			pcm_send();
+	}
+	s.pcm_mic = false;
+	unlock();
+}
+
+bool sct_dmr_pcm_busy(void)
+{
+	return s.pcm_busy;
+}
+
 static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 {
 	sct_fields_t it;
@@ -975,6 +1129,10 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 	}
 	if (it.type & SCT_TYPE_CODEC)
 		return;		// a codec register answer: not the DMR side's
+	if (pcm_report(&it)) {
+		sct_health_answer(&s.health, false, now_ms);
+		return;
+	}
 	while (sct_fields_next(&it, &id, &d, &n, &ack)) {
 #if CONFIG_DEBUGLINK
 		if (!ack && s.log_id[0] != 0 && log_wanted(id))
@@ -992,6 +1150,10 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 		}
 		if (ack) {
 			rx_ack(id, d[0]);
+			continue;
+		}
+		if (id == SCT_F_CHAN_D && s.rec) {
+			rec_put(d, n);
 			continue;
 		}
 		if (!s.running)
@@ -1053,7 +1215,7 @@ static bool x_play_begin(void)
 	static const uint8_t idle[3] = { 0, 0, 0 }, loop[3] = { 0x03, 0x03, 0x00 };
 	sct_pkt_t p;
 
-	if (s.port == NULL || s.running || (s.port->ready != NULL && !s.port->ready(s.port->ctx)))
+	if (s.port == NULL || s.running || s.rec || s.pcm || (s.port->ready != NULL && !s.port->ready(s.port->ctx)))
 		return false;
 	s.play_n = 0;
 	sct_pkt_begin(&p, SCT_TYPE_DMR);
@@ -1103,6 +1265,162 @@ static void x_play_end(void)
 	send(&p);
 }
 
+// The encoder makes frames from the microphone with no call on the air (modem-sct.md 7.2): the block size first,
+// then the work mode's loop-back, which runs the encoder, and its output to the MCU. The chip reports each block of
+// four frames as a CHAN_D (packet()); its modulator stays idle, so nothing reaches the RF chip from here
+static bool x_rec_begin(void)
+{
+	static const uint8_t idle[3] = { 0, 0, 0 }, loop[3] = { 0x03, 0x03, 0x00 };
+	static const uint8_t block[3] = { SCT_F_CHAN_D, CHAN_D_CTL_LEN, CHAN_D_CTL_4FRAMES };
+	sct_pkt_t p;
+
+	if (s.port == NULL || s.running || s.play || s.pcm || (s.port->ready != NULL && !s.port->ready(s.port->ctx)))
+		return false;
+	s.rec_head = s.rec_n = 0;
+	codec_writes(s.port->codec_rec);
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	sct_pkt_add_raw(&p, block, sizeof(block));
+	if (!send(&p))
+		goto refused;
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add1(&p, SCT_F_CARRIER_READY, 0);
+	sct_pkt_add(&p, SCT_F_WORK_MODE, idle, 3);
+	sct_pkt_add1(&p, SCT_F_PROCESS_MODE, 0x02);
+	if (!send(&p))
+		goto refused;
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add(&p, SCT_F_WORK_MODE, loop, 3);
+	if (!send(&p))
+		goto refused;
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, VOCODER_IO_MCU_OUT);
+	s.rec = send(&p);
+	if (s.rec)
+		return true;
+refused:
+	codec_writes(s.port->codec_rec_end);
+	return false;
+}
+
+static bool x_rec_frame(uint8_t ambe72[PLAY_FRAME_BYTES])
+{
+	if (!s.rec || s.rec_n == 0)
+		return false;
+	memcpy(ambe72, &s.rec_buf[s.rec_head * PLAY_FRAME_BYTES], PLAY_FRAME_BYTES);
+	s.rec_head = (uint8_t)((s.rec_head + 1u) % REC_FRAMES);
+	s.rec_n--;
+	return true;
+}
+
+static void x_rec_end(void)
+{
+	static const uint8_t idle[3] = { 0, 0, 0 };
+	sct_pkt_t p;
+
+	if (!s.rec)
+		return;
+	s.rec = false;
+	s.rec_n = 0;
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, 0);
+	send(&p);
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add(&p, SCT_F_WORK_MODE, idle, 3);
+	send(&p);
+	codec_writes(s.port->codec_rec_end);
+}
+
+// The switch's word in the chip's data memory: MEMORY_RW (0x3F), TYPE 0, the address and the word MSB first. An ID
+// the length table doesn't know: raw bytes
+static bool pcm_switch(uint8_t bits)
+{
+	const uint8_t w[5] = { 0x3F, (uint8_t)(s.port->pcm_ctl >> 8), (uint8_t)s.port->pcm_ctl, 0x00, bits };
+	sct_pkt_t p;
+
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	sct_pkt_add_raw(&p, w, sizeof(w));
+	return send(&p);
+}
+
+// The record path's codec writes (codec_rec, codec_rec_end) for a transmission on the stream's microphone. In the
+// stream's work mode the codec's outputs carry more than the MCU's speaker blocks (the room's sound went out at about
+// three times the deviation with silence written), and they reach the RF chip's modulation, so they are muted from
+// before key-up to after release, as the record path does
+static void pcm_mute(bool on)
+{
+	if (on == s.pcm_muted)
+		return;
+	s.pcm_muted = on;
+	codec_writes(on ? s.port->codec_rec : s.port->codec_rec_end);
+}
+
+// Full duplex with no call on the air (modem-sct.md 7.3): the work mode that runs both the microphone's and the
+// speaker's task with the modulator idle and no loop-back, the vocoder's frames off the PCM path (VOCODER_IO_SET 0:
+// the speaker block shares its index with the encoder's PCM input), then the switch. The chip asks for the first
+// speaker block on its own
+static bool pcm_setup(void)
+{
+	static const uint8_t idle[3] = { 0, 0, 0 }, duplex[3] = { 0x03, 0x00, 0x00 };
+	sct_pkt_t p;
+
+	s.pcm_ready = s.pcm_want = false;
+	s.pcm_muted = false;	// after a chip reset the codec's state is unknown: written again
+	pcm_mute(s.pcm_tx);
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add1(&p, SCT_F_CARRIER_READY, 0);
+	sct_pkt_add(&p, SCT_F_WORK_MODE, idle, 3);
+	sct_pkt_add1(&p, SCT_F_PROCESS_MODE, 0x02);
+	if (!send(&p))
+		return false;
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add(&p, SCT_F_WORK_MODE, duplex, 3);
+	if (!send(&p))
+		return false;
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, 0);
+	return send(&p) && pcm_switch(PCM_CTL_MIC | PCM_CTL_SPK);
+}
+
+// The callback runs with the lock held (sct_dmr_packet), so once the entry has it (m_pcm_stop) none runs
+static void x_pcm_stop(void)
+{
+	static const uint8_t idle[3] = { 0, 0, 0 };
+	sct_pkt_t p;
+
+	s.pcm = s.pcm_ready = s.pcm_want = false;
+	if (!s.pcm_busy)
+		s.pcm_mic = false;	// else the run that has it clears it
+	pcm_switch(0);
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add(&p, SCT_F_WORK_MODE, idle, 3);
+	send(&p);
+	s.pcm_tx = false;
+	pcm_mute(false);
+}
+
+static void x_pcm_tx(bool on)
+{
+	s.pcm_tx = on;
+	if (s.pcm)
+		pcm_mute(on);
+}
+
+static bool x_pcm_start(int16_t *buf, audio_block_cb_t cb, void *ctx)
+{
+	if (s.port == NULL || s.port->pcm_ctl == 0 || s.port->pcm_wake == NULL || s.port->pcm_wait == NULL || buf == NULL ||
+	    cb == NULL || s.running || s.play || s.rec ||
+	    s.pcm || s.pcm_busy || (s.port->ready != NULL && !s.port->ready(s.port->ctx)))
+		return false;
+	s.pcm_mic = false;
+	s.pcm_buf = buf;
+	s.pcm_cb = cb;
+	s.pcm_ctx = ctx;
+	s.pcm = pcm_setup();
+	if (!s.pcm)
+		x_pcm_stop();	// whatever went is undone
+	return s.pcm;
+}
+
 static void add_start_fields(sct_pkt_t *p, bool dmr)
 {
 	for (uint8_t i = 0; i < s.port->start_count; i++) {
@@ -1137,6 +1455,11 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 
 	if (s.play)
 		x_play_end();	// the DMR side takes the chip back
+	if (s.rec)
+		x_rec_end();
+	if (s.pcm)
+		x_pcm_stop();
+	s.pcm_tx = false;
 	s.cfg = *cfg;
 	s.cb = cb;
 	s.cb_ctx = ctx;
@@ -1439,6 +1762,20 @@ LOCKED(bool, is_transmitting, (void), ())
 LOCKED(bool, play_begin, (void), ())
 LOCKED_VOID(play_frame, (const uint8_t ambe72[PLAY_FRAME_BYTES]), (ambe72))
 LOCKED_VOID(play_end, (void), ())
+LOCKED(bool, rec_begin, (void), ())
+LOCKED(bool, rec_frame, (uint8_t ambe72[PLAY_FRAME_BYTES]), (ambe72))
+LOCKED_VOID(rec_end, (void), ())
+LOCKED(bool, pcm_start, (int16_t *buf, audio_block_cb_t cb, void *ctx), (buf, cb, ctx))
+LOCKED_VOID(pcm_tx, (bool on), (on))
+static void m_pcm_stop(void)
+{
+	lock();
+	if (s.pcm)
+		x_pcm_stop();
+	unlock();
+	if (s.pcm_busy)
+		s.port->pcm_wait(s.port->ctx);
+}
 
 static void m_health(dmr_modem_health_t *h)
 {
@@ -1479,6 +1816,12 @@ const hal_dmr_modem_t sct_dmr_modem = {
 	.play_begin = m_play_begin,
 	.play_frame = m_play_frame,
 	.play_end = m_play_end,
+	.rec_begin = m_rec_begin,
+	.rec_frame = m_rec_frame,
+	.rec_end = m_rec_end,
+	.pcm_start = m_pcm_start,
+	.pcm_stop = m_pcm_stop,
+	.pcm_tx = m_pcm_tx,
 	.clears_crc9 = true,	// modem-sct.md 6
 	.cach_ticks = true,	// DMR_SLOT_FOUND, sent for each CACH heard (rx_slot_found)
 };
@@ -1610,6 +1953,9 @@ void sct_dmr_restarted(bool booted, uint32_t now_ms)
 		// would restart the chip every 30 s
 		sct_health_answer(&s.health, true, now_ms);
 	}
+	// The PCM stream again: the switch clears at every chip reset
+	if (booted && s.pcm)
+		pcm_setup();
 	unlock();
 }
 

@@ -48,8 +48,8 @@ void debuglink_view_nxdn(const radio_view_t *v, dl_text_t *t)
 		(unsigned)c.voice_held, (unsigned)c.fec_bits, (unsigned)c.ran_rejects, (unsigned)c.rx_chunks);
 	dl_text(t, "nxdn.tx_underruns=%u\nnxdn.tx_syms=%u\n", (unsigned)c.tx_underruns, (unsigned)c.tx_syms);
 	// A radio whose modem plays the voice (dmr.modem_voice=1): its frames bypass the voice path's voice.rx_* counters
-	dl_text(t, "nxdn.modem_frames=%u\nnxdn.modem_refused=%u\n", (unsigned)c.modem_frames,
-		(unsigned)c.modem_refused);
+	dl_text(t, "nxdn.modem_frames=%u\nnxdn.modem_refused=%u\nnxdn.modem_tx_frames=%u\n", (unsigned)c.modem_frames,
+		(unsigned)c.modem_refused, (unsigned)c.modem_tx_frames);
 #else
 	(void)v;
 	dl_text(t, "nxdn.built=0\n");

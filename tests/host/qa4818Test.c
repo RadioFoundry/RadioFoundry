@@ -377,13 +377,18 @@ static void test_tx_tones(void)
 	fake_init(&f);
 	qa4818_attach(&c, &f.bus, false);
 
-	// The burst: page 1 0x19, the tone drive, page 1 0x1B = 5, then the tone word and the generator on
+	// The burst: page 1 0x19, the tone drive, page 1 0x1B = 5, then the generator off, the tone word and on
 	qa4818_tx_aux(&c, false, 0x3964);
 	qa4818_tone_start(&c, 1750);
 	SEQ(&f, 0,
 	    { 0x7F, 1 }, { 0x19, 0x7800 }, { 0x7F, 0 }, { 0x40, 0x3964 }, { 0x7F, 1 }, { 0x1B, 0x0005 }, { 0x7F, 0 },
-	    { 0x71, 0x2346 }, { 0x70, 0xA000 });
+	    { 0x70, 0 }, { 0x71, 0x2346 }, { 0x70, 0xA000 });
+	// A new tone while one sounds (the roger beep's second step): a running generator keeps its tone until it goes
+	// off, so the new word goes in with the generator off
 	int n = f.n;
+	qa4818_tone_start(&c, 900);
+	SEQ(&f, n, { 0x70, 0 }, { 0x71, 0x1224 }, { 0x70, 0xA000 });
+	n = f.n;
 	qa4818_tone_gen(&c, false);
 	qa4818_tone_gen(&c, true);
 	SEQ(&f, n, { 0x70, 0 }, { 0x70, 0xA000 });

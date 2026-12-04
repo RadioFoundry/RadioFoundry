@@ -77,7 +77,8 @@ typedef struct {
 	// (beep_lead_ms). The core times each tone to the millisecond. Ignored while the radio transmits. Used only where
 	// config.mk says BOARD_NO_PCM := y (hal_traits.h)
 	void (*beep_tone)(uint16_t hz, uint8_t level);
-	// With beep_tone: ms each tone runs silent before it sounds, for a tone that takes time to settle; 0 = none
+	// With beep_tone: ms each tone runs silent before it sounds, for a tone that takes time to settle (a pattern's
+	// shorter gap before a tone is stretched to it); 0 = none
 	uint8_t beep_lead_ms;
 	// Optional, with volume_pcm: the gain volume(percent) gives the PCM path at the speaker, in tenths of a dB from
 	// any fixed point (percent 1..100). Without volume, on a radio whose analog knob the MCU reads

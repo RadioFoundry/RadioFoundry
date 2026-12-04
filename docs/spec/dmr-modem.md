@@ -291,7 +291,8 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   receive after each burst and go back to the transmit set-up before the next one.
 - A modem that must settle the outbound's slot numbering before an aligned start gives `slot_verified`. Through a
   repeater the stack keys only once it returns true, with the receiver still on, and denies the call with
-  `DMR_TX_ERR_NO_REPEATER` if it hasn't after `DMR_CALL_SLOT_VERIFY_MS` (1 s).
+  `DMR_TX_ERR_NO_REPEATER` if it hasn't after `DMR_CALL_SLOT_VERIFY_MS` (1 s). A data list waits the same way, shown
+  as its transmission (`DMR_CALL_PHASE_TX_DATA`); a repeater that drops meanwhile is woken again, as for voice.
 - While a key-up waits for its first slot (the wake-up queued, or the aligned voice start not yet on the air), the
   modem's slot numbers don't count as the repeater heard: the modem labels slots from the timing it last had, which
   kept a repeater that had dropped "up". A repeater that dropped as the hang ended then got no wake-up.

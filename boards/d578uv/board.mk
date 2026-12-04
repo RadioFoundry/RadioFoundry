@@ -12,17 +12,17 @@ APP_BASE   := 0x08006000
 BOARD_T_NAME := AT-D578UV
 D578UV_DEFS ?=
 MCU_DEFS   += $(D578UV_DEFS)
-# The UI task's deepest chain (a quick key that opens the satellite pass screen, down to a NAND read) is 1808 bytes
-# here: with make stack-check's overhead and margin, 538 words, 8 bytes to spare
-MCU_DEFS   += -DUI_TASK_STACK_WORDS=538
-# The start task's deepest chain (the satellite channel sync's zone write down to a NAND page move) is 2528 bytes:
-# with the overhead and margin, 716 words
-MCU_DEFS   += -DSTART_TASK_STACK=720
-# The radio task's deepest chain (a scan step's NXDN set-up reading the talk contact, down to a NAND read) is 2224
-# bytes and the host task's (a debug link key store down to a NAND page move) 2104: with the overhead and margin, 642
-# and 612 words, 8 bytes to spare. Sized to the chain, not the core's DMR default, for the RTOS heap's spare
-# (freertos_board.h)
-MCU_DEFS   += -DRADIO_TASK_STACK=642 -DHOSTLINK_TASK_STACK=612
+# Task stacks sized to their deepest chains (make stack-check, the default and maximal builds alike), not the core's
+# defaults, for the RTOS heap's spare (freertos_board.h). Radio: a scan step's NXDN set-up reading the talk contact,
+# down to a NAND read, 2244 bytes. Host: a debug link key store down to a NAND page move, 2100. UI: 1588. Input 364,
+# USB 520. With make stack-check's overhead and margin (336 bytes): 646, 612, 484, 180 and 216 words, 4 to 16 bytes to
+# spare. The start task (2180) fits the core's 640
+MCU_DEFS   += -DRADIO_TASK_STACK=646 -DHOSTLINK_TASK_STACK=612 -DUI_TASK_STACK_WORDS=484
+MCU_DEFS   += -DINPUT_TASK_STACK=180 -DUSB_TASK_STACK=216
+# The debug log ring (core/debuglink/dlog.h): 1 KB, about 15 lines, for RAM
+MCU_DEFS   += -DDLOG_RING_BYTES=1024
+# NXDN's receive filter in the soft modem (core/air/air_softmodem.h), on here first
+MCU_DEFS   += -DAIR_SOFTMODEM_NXDN_RX=1
 BOARD_DIRS := boards/d578uv drivers/display/st7735 drivers/flash/spi_nand drivers/input/quadrature drivers/modem/sct drivers/audio/sample_tap \
               drivers/rf/rfbus drivers/rf/subaudio drivers/rf/qa4818 drivers/gps/nmea_line drivers/gps/gps_rx \
               platform/gd32f30x/gps_uart drivers/bcast/ktamfm drivers/bcast/rda5807m drivers/bus/i2c_gpio

@@ -142,7 +142,10 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 // audio stream is started and stopped by the radio task (begin, end) ──
 // A modem that plays the voice itself (CAP_MODEM_VOICE) takes the frames as they are, when its DMR side can give its
 // vocoder to the MCU (play_begin); the radio core opens the speaker path for the call (radio_nxdn_modem_voice)
+// On transmit the modem's encoder gives the frames (rec_begin), started with the transmission and ended once it is off
+// the air (voice_tx)
 static bool modem_playing;	// the provider's task only
+static volatile bool modem_recording;	// set by the radio task, read by the provider's
 
 bool radio_nxdn_modem_voice(void)
 {
@@ -198,6 +201,12 @@ static bool v_tx(uint8_t ehr[NXDN_EHR_BYTES], void *ctx)
 	const dmr_voice_source_t *s = ambeVoiceSource();
 
 	(void)ctx;
+	if (radio_nxdn_modem_voice()) {
+		if (!modem_recording || !board.dmr->rec_frame(ehr))
+			return false;
+		stats.modem_tx_frames++;
+		return true;
+	}
 	return s->next(ehr, s->ctx);
 }
 
@@ -221,6 +230,17 @@ static void voice_tx(bool on)
 {
 	const dmr_voice_source_t *s = ambeVoiceSource();
 
+	if (radio_nxdn_modem_voice()) {
+		if (on && board.dmr->rec_begin != NULL) {
+			modem_recording = board.dmr->rec_begin();
+			if (!modem_recording)
+				stats.modem_refused++;
+		} else if (!on && modem_recording) {
+			modem_recording = false;
+			board.dmr->rec_end();
+		}
+		return;
+	}
 	if (on)
 		s->begin(s->ctx);
 	else
@@ -425,10 +445,14 @@ static bool nxdn_tx_go(void)
 	return eng != NULL && nxdn_engine_tx_go(eng);
 }
 
+// The engine fills the frame on air with silence and asks for no more voice. The modem's encoder ends at tx_clear,
+// with the transmitter off: ending it may restore codec outputs that share the modulator with the samples still
+// queued (on one radio that corrupted the last two frames before the release at 9600 bit/s)
 static void nxdn_tx_stop(void)
 {
 	if (eng != NULL) {
-		voice_tx(false);	// the engine fills the frame on air with silence
+		if (!radio_nxdn_modem_voice())
+			voice_tx(false);
 		nxdn_engine_tx_stop(eng);
 	}
 }

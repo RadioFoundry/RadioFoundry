@@ -16,7 +16,7 @@ and what has been checked on it.
 | [TYT MD-380](#tyt-md-380) | TYT MD-390, Retevis RT3 | FM with CTCSS both ways, DMR voice and SMS in simplex and through a repeater or hotspot on either slot, and codeplug and ID database programming work on a UHF radio. Open: DCS, the tone deviation and the untested VHF image. |
 | [TYT MD-UV380](#tyt-md-uv380) | TYT MD-UV390, Retevis RT3S, TYT MD-UV390 Plus 10 W | Built on the UV380 family code, with the MD-UV380's keys, display, power tables and GPS. Run on radios by community testers. |
 | [TYT MD-9600](#tyt-md-9600) | Retevis RT90 | One image serves every board revision. On a V1-V3 radio, FM and DMR on both bands, DMR voice and data, text messages, roaming, scan, dual watch, APRS, the hotspot, each split duplex half and the USB network services work on air, with every power level checked on a wattmeter on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision once. Open: V4 boards have not run on a radio, one V4A/V5 report has DMR transmit dropping out (#750), and SFR loses inbound voice frames. |
-| [AnyTone AT-D578UV](#anytone-at-d578uv) | AnyTone AT-D578UV PRO, AnyTone AT-D578UV PLUS | FM, DMR voice, text messages and positions, dual watch, GPS and the flash stub work on the GD32F303 radios. Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build. |
+| [AnyTone AT-D578UV](#anytone-at-d578uv) | AnyTone AT-D578UV PRO, AnyTone AT-D578UV PLUS | FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS and the flash stub work on the GD32F303 radios. Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build. |
 | [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio. |
 <!-- end generated -->
 
@@ -733,10 +733,11 @@ install from them.
 | Task | Web installer | rfoundry |
 |---|---|---|
 | Check the radio, write nothing | **Connect**: the page asks the radio its model | `rfoundry detect --board d578uv` |
-| Install | **Install**, **Connect**, pick your original firmware's `.CDD` (for the DMR chip's boot block), **Install** | `rfoundry flash IMAGE --board d578uv --stock FW.CDD` |
+| Install | **Install**, **Connect**, **Install** | `rfoundry flash IMAGE --board d578uv` |
 | Back to the original firmware | **Help**, restore, pick the original firmware's `.CDD`, `.CDI` and `.spi` | `rfoundry restore-stock FW.CDD --board d578uv` |
 
-The installer refuses a radio whose model doesn't match, and an AT32 radio (`AT_Ver`) given this image: it names
+The install needs no original firmware file: the image runs DMR as released. The installer refuses a radio whose
+model doesn't match, and an AT32 radio (`AT_Ver`) given this image: it names
 the `d578uva` image instead. The `rfoundry` route has installed on a radio; the web installer hasn't yet.
 
 ### AT-D578UV keys
@@ -809,11 +810,11 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
   90-100 % the brightest). By default it dims after 30 s and never goes off (**Backlight Dim/Off** 30s/dim). RadioFoundry doesn't control the status light yet, so its colors don't follow the radio's manual.
 - The hotspot, single frequency repeating, privacy, the USB network and zone sharing are left out: the
   radio's memory is too small for all of them, and the vocoder runs in the DMR chip, out of the processor's reach.
-- P25 and NXDN ([P25 channels](07-channels-zones-vfo.md#p25-channels), [NXDN
-  channels](07-channels-zones-vfo.md#nxdn-channels)) receive only, with no voice: a call shows on the screen but
-  stays silent, and PTT on a P25 or NXDN channel is refused ("This mode: receive only"). The DMR chip has no P25 or
-  NXDN of its own, so the processor decodes the receive signal itself. Untested on the radio. P25 trunking is left
-  out: it doesn't fit the memory.
+- NXDN ([NXDN channels](07-channels-zones-vfo.md#nxdn-channels)) receives and transmits voice: the DMR chip
+  plays and encodes the speech, and the processor handles the rest of the signal.
+- P25 ([P25 channels](07-channels-zones-vfo.md#p25-channels)) receives and transmits voice: the DMR chip passes
+  the microphone and speaker samples to the processor, which runs P25's voice codec. P25 trunking is left out: it
+  doesn't fit the memory.
 
 ## AnyTone AT-D578UV (AT32)
 

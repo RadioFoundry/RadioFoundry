@@ -7,19 +7,18 @@
 // back). docs/dev/web-flasher.md "Radio access backends".
 //
 //   install   radio, build, at_channels (optional: the original firmware's codeplug, read in its PC mode and converted),
-//             connect, at_boot (the DMR baseband's boot block from the user's stock file), write, done (the channels
+//             connect, write (the image as built or released: nothing from the stock file), done (the channels
 //             written through RadioFoundry's CPS once it runs: app.js bringChannels)
 //   restore   at_files (the .CDD, .CDI and .spi), connect, restore (reached from the help task, the radio known)
 
 import { h, t, notice, button, panel, progressBar, logBox } from "./dom.js";
 import { register } from "./backends.js";
 import { serialSupported, SerialStream } from "./link.js";
-import { putBlob, getBlob } from "./codecsave.js";
 import { radioPicture, holdKeys } from "./radiotop.js";
 import { errorNotice } from "../report.js";
 import * as diag from "../diag.js";
-import { AnytoneUpdate, AnytoneProgram, AnytoneError, BAUD, judge, variantOf, variantLabel, stockSet, sortSet, checkFits, findBootBlock,
-	installImage, splitImage, framesNeeded } from "./anytone.js";
+import { AnytoneUpdate, AnytoneProgram, AnytoneError, BAUD, judge, variantOf, variantLabel, stockSet, sortSet, setVariant, checkFits,
+	framesNeeded } from "./anytone.js";
 import { FakeAnytone, stockAnytone, SAMPLE_ANYTONE } from "./fakeanytone.js";
 import { confirmVariant, portFilters } from "./detect.js";
 import { acceptVariant, identifyLink } from "./variantdialogs.js";
@@ -28,14 +27,13 @@ import { verdict, writable } from "./variant.js";
 import { PROBES as VARIANT_PROBES } from "./anytonedetect.js";
 
 export const BACKEND = "anytone-update";
-export const INSTALL = ["radio", "build", "at_channels", "connect", "at_boot", "write", "done"];
-export const RECOVER = ["build", "connect", "at_boot", "write", "done"];
+export const INSTALL = ["radio", "build", "at_channels", "connect", "write", "done"];
+export const RECOVER = ["build", "connect", "write", "done"];
 export const RESTORE = ["at_files", "connect", "restore"];
 
 let ctx = null;		// from app.js: {S, next, render, fb, flashStarted, flashFinished, flashMark, errorText}
 const S = () => ctx.S;
 const board = () => ctx.fb().boards[S().radio.flash.board];
-const blobId = () => `anytone-boot-${S().radio.flash.board}`;
 const errText = (e) => (ctx.errorText ? ctx.errorText(e) : String(e?.message || e));
 const fill = (el, ...parts) => el.replaceChildren(...parts.filter(Boolean));
 // the update mode's key steps beside the radio's picture, with the keys to hold marked (radiotop.js)
@@ -48,10 +46,9 @@ export function init(context) {
 	ctx = context;
 }
 
-// This backend's state for the visit: the port, what the radio answered, the boot block, the vendor set
+// This backend's state for the visit: the port, what the radio answered, the vendor set
 function session() {
-	return (S().at ||= { stream: null, radio: null, ident: null, verdict: null, block: null, blockFrom: null, set: null, channels: null,
-		log: logBox() });
+	return (S().at ||= { stream: null, radio: null, ident: null, verdict: null, set: null, channels: null, log: logBox() });
 }
 
 export async function release() {
@@ -74,7 +71,8 @@ function verdictNow() {
 // The radios a practice run simulates: the first model of a variant with an image (or any, for a restore)
 function fakeModel() {
 	const r = S().radio, models = board().anytone_models || {};
-	const code = (r.variants || []).find((v) => v.runs?.board === r.flash.board && models[v.code])?.code || Object.keys(models)[0];
+	const want = S().sim?.board || r.flash.board;	// the practice mode can ask for a variant's board (#sim=<board>)
+	const code = (r.variants || []).find((v) => v.runs?.board === want && models[v.code])?.code || Object.keys(models)[0];
 	return models[code]?.[0] || "RADIO";
 }
 
@@ -136,8 +134,9 @@ export function buildGate(redraw) {
 		log: (l) => session().log.add(l), onFound: async (f) => {
 			S().atChosen = f.code;
 			S().variant = { version: f.version, code: f.code, via: f.via };
+			const swapped = ctx.useVariantBoard?.(f.code);
 			if (f.keep) try { await f.stream.close(); } catch (e) { /* gone */ }
-			redraw();
+			if (swapped) ctx.render(); else redraw();
 		} });
 	// a pick left over from another radio doesn't count
 	const known = () => !!r.variants?.some((v) => v.code === S().atChosen);
@@ -151,7 +150,7 @@ export function buildGate(redraw) {
 	};
 	const refused = () => { const vd = judged(); return !!vd && !writable(vd); };
 	return { refused, need: () => (known() || !r.variants?.length ? null : t("flash.at.variant")),
-		view: () => h("div", {}, variantChooser(() => { S().variant = null; redraw(); }, detector),
+		view: () => h("div", {}, variantChooser(() => { S().variant = null; if (ctx.useVariantBoard?.(S().atChosen)) ctx.render(); else redraw(); }, detector),
 			refused() ? notice(refusal(judged()), "bad") : null) };
 }
 
@@ -266,41 +265,7 @@ export function channelsView() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// install: the boot block, the write, the end
-
-export function bootView() {
-	const a = session();
-	const box = h("div", { class: "flasher" });
-	const status = h("div");
-	const fbd = ctx.fb();
-	async function take(name, data) {
-		const blk = await findBootBlock(data, fbd.modem_boot);
-		if (!blk) return fill(status, notice(t("flash.at.boot_none", { name }), "bad"));
-		a.block = blk;
-		a.blockFrom = name;
-		await putBlob(blobId(), blk);
-		draw();
-	}
-	const draw = () => {
-		const picker = h("input", { type: "file", accept: ".cdd,.CDD,.bin" });
-		picker.addEventListener("change", async () => {
-			const f = picker.files?.[0];
-			if (f) await take(f.name, new Uint8Array(await f.arrayBuffer()));
-		});
-		fill(box, panel(t("flash.at.boot_title"), h("p", {}, t("flash.at.boot_lead", { files: board().codec.sources.join(", ") })),
-			a.block ? notice(t("flash.at.boot_have", { name: a.blockFrom }), "ok") : null,
-			h("label", { class: "file-pick" }, h("span", {}, t(a.block ? "flash.at.boot_other" : "flash.at.boot_pick")), picker),
-			h("p", { class: "small muted" }, t("flash.at.boot_private")), status));
-		S().forward(button(t("flash.at.continue"), () => ctx.next(), { primary: true, disabled: !a.block }));
-	};
-	if (!a.block) {
-		getBlob(blobId()).then((b) => {
-			if (b && !a.block) { a.block = b; a.blockFrom = t("flash.at.boot_saved"); draw(); }
-		});
-	}
-	draw();
-	return box;
-}
+// install: the write, the end
 
 // The write itself, for the install and the restore: what is written, Install/Stop, progress, the outcome
 function writePanel({ title, rows, addr, data, report, okText, onDone }) {
@@ -362,16 +327,14 @@ function writePanel({ title, rows, addr, data, report, okText, onDone }) {
 export function writeView() {
 	const a = session();
 	const fw = S().firmware;
-	let data;
+	const data = fw.image;
 	try {
-		data = installImage(board(), fw.image, a.block);
 		checkFits(board(), board().app_base, data);
 	} catch (e) {
 		return panel(t("flash.c7.write.title"), errorNotice(errText(e)));
 	}
 	return writePanel({ title: t("flash.c7.write.title"), addr: board().app_base, data,
 		rows: [[t("flash.c7.write.firmware"), `${fw.source} (${Math.round(fw.image.length / 1024)} KB)`],
-			[t("flash.at.boot_row"), a.blockFrom || ""],
 			[t("flash.at.variant"), variantLabel(S().radio, a.verdict?.code)]],
 		report: { task: "install", source: fw.origin || "", radio: S().radio.flash.board, firmware: String(fw.manifest?.version || ""),
 			features: fw.manifest?.features || "", build: fw.build || null },
@@ -409,7 +372,11 @@ export function filesView() {
 			const files = await Promise.all([...(picker.files || [])].map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
 			const set = sortSet(files);
 			const st = stockSet(set);
-			checkFits(board(), st.addr, st.image);
+			// the set's model names say which hardware it is for, and a variant that runs another board's image (the one with
+			// a larger original firmware) is that board's: its fit limit, and the board the rest of the restore works with
+			const code = setVariant(board(), st.models);
+			if (code) ctx.useVariantBoard?.(code);
+			checkFits(board(), st.addr, st.image, board().restore_end ?? board().flash_end);
 			a.set = { ...st, names: set.names };
 			diag.note("anytone set", { models: st.models, size: st.image.length });
 			draw();
@@ -442,23 +409,15 @@ export function restoreView() {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-// A merged image file (tools/modem_boot.py output) keeps its boot block for the boot step
-async function ownImage(fbd, boardId, data) {
-	const { image, block } = await splitImage(fbd.boards[boardId], data, fbd.modem_boot);
-	if (block) Object.assign(session(), { block, blockFrom: t("flash.at.boot_from_image") });
-	return image;
-}
-
-const LABELS = { at_channels: "at_channels", at_boot: "at_boot", at_files: "at_files", done: "at_done" };
+const LABELS = { at_channels: "at_channels", at_files: "at_files", done: "at_done" };
 register({
 	id: BACKEND,
 	// install where the board's models are known; nothing is read back, so no backup
 	available: (radio, fbd, tk) => tk === "install" && !!Object.keys(fbd.boards[radio.flash.board]?.anytone_models || {}).length,
 	steps: (tk, { recovering }) => (tk === "install" ? (recovering ? RECOVER : INSTALL) : tk === "restore" ? RESTORE : null),
 	stepLabel: (step) => LABELS[step] || step,
-	views: { at_channels: channelsView, connect: connectView, at_boot: bootView, write: writeView, done: doneView, at_files: filesView, restore: restoreView },
+	views: { at_channels: channelsView, connect: connectView, write: writeView, done: doneView, at_files: filesView, restore: restoreView },
 	recovery: { first: "fix", stock: "restore", reach: "flash.help.at_reach", stockText: "flash.help.fix.stock_at" },
-	ownImage,
 	release,
 	buildGate,
 });

@@ -7,6 +7,10 @@
 
 #include <stdint.h>
 
+// The per-frame path of the codecs (estimate, quantize, synthesize): about half the CPU in a call, so on a part whose
+// flash runs without wait states only at the start, it goes there (.text.hot links first)
+#define MBE_HOT		__attribute__((hot))
+
 extern const int16_t mbe_sin_tab[257];		// sin(pi/2 * i / 256), Q15, one quarter wave
 extern const uint16_t mbe_exp2_tab[65];		// 2^(14 + i/64)
 extern const uint16_t mbe_log2_tab[65];		// 32768 * log2(1 + i/64)
