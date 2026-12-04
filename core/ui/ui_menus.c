@@ -6502,8 +6502,10 @@ static const ui_scr_def_t fs_screen = {
 
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9; the
-// frequency search is 0 (the tenth). A zone offer waiting comes after it, with no key: its banner opens it (#)
-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_FREQ_SEARCH, T_ZONE_OFFER,
+// tenth row is 0. A zone offer waiting is 0 and comes first, as before the frequency search: it is there only for a
+// while, and its banner and the gallery's tools_zone_offer open it. The frequency search is 0 otherwise, and after the
+// offer, with no key, while one waits (tools_num)
+enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_FREQ_SEARCH,
        T_COUNT };
 
 // A tool this build doesn't have is left out of the list
@@ -6515,6 +6517,14 @@ static bool tool_shown(uint16_t i)
 #endif
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
 	       (i != T_FREQ_SEARCH || CONFIG_FREQ_SEARCH);
+}
+
+// The tool's number key (item_num: 10 is 0, past 10 none)
+static uint16_t tools_num(uint16_t i)
+{
+	if (i == T_FREQ_SEARCH)
+		return tool_shown(T_ZONE_OFFER) ? 0u : 10u;
+	return (uint16_t)(i + 1u);
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -6557,16 +6567,16 @@ static uint16_t tools_row(uint16_t row)
 
 static void tools_item(uint16_t row, ui_item_t *it)
 {
-	static const tr_id_t names[] = { TRN(WORD_SCAN, "Scan"), TRN(TITLE_POSITION, "Position"), TRN(TITLE_HOTSPOT, "Hotspot"),
+	static const tr_id_t names[T_COUNT] = { TRN(WORD_SCAN, "Scan"), TRN(TITLE_POSITION, "Position"), TRN(TITLE_HOTSPOT, "Hotspot"),
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
-					 TRN(SATELLITE_2, "Satellite"), TRN(TITLE_FREQ_SEARCH, "Frequency search"),
-					 TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received") };
+					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
+					 TRN(TITLE_FREQ_SEARCH, "Frequency search") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
 	str_copy(it->label, sizeof it->label, tr(names[i]));
-	item_num(it, (uint16_t)(i + 1u));	// the tool's own number, not its row (see the enum)
+	item_num(it, tools_num(i));	// the tool's own number, not its row (see the enum)
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 	switch (i) {

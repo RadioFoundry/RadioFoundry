@@ -60,7 +60,9 @@ typedef struct {
 
 static const flow_t flows[] = {
 #if CONFIG_FREQ_SEARCH
-	// Tools > Frequency search (radio-features.md 2.3): tool 0, a zone offer waiting comes after it
+	// Tools > Frequency search (radio-features.md 2.3): tool 0, unless a zone offer waits: then the offer is 0
+	{ "Tools: 0 opens a waiting zone offer, not the frequency search", "zoneoffer:9991234 back", "ok 6 0", "shows=Import", 3, false },
+	{ "Tools: the frequency search is 0 again once the offer goes", "zoneoffer:9991234 back zoneexpire", "ok 6 0", "screen=fsearch", 3, false },
 	{ "Frequency search opens from Tools and searches", "", "ok 6 0", "screen=fsearch fsearch=1 shows=Searching", 3, false },
 	{ "Frequency search: Use in VFO is off while nothing is found", "", "ok 6 0 down down down ok",
 	  "screen=fsearch fsearch=1 vfo=0", 7, false },
@@ -344,7 +346,7 @@ static const flow_t flows[] = {
 	{ "zone offer banner hidden with Back", "zoneoffer:9991234", "back", "banner=none screen=home", 1, false },
 	{ "zone offer banner goes with the offer", "zoneoffer:9991234 wait:5000", "zoneexpire", "banner=none", 0, false },
 	{ "zone offer banner hidden with Back on a menu", "zoneoffer:9991234 ok", "back", "banner=none screen=hub", 1, false },
-	{ "zone offer banner goes when Tools opens the offer", "zoneoffer:9991234", "ok 6 up ok", "banner=none shows=Import", 4,
+	{ "zone offer banner goes when Tools opens the offer", "zoneoffer:9991234", "ok 6 0", "banner=none shows=Import", 3,
 	  false },
 	// Trunked channels whose system isn't set up here: dimmed in the preview, said after the import (and in the offer's
 	// text, where the screen has room for it)

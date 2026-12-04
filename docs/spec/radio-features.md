@@ -215,7 +215,7 @@ normal form: every standard inverted code is the same bits on air as another sta
 D047N, D025I D244N, D754I D116N), so the two can't be told apart and either answers that radio. Checked on air: a
 radio sending D743I was found as D654N (the same bits), and the radio set to D654N opened the sender's D743I squelch.
 
-**UI.** Tools > **Frequency search** (tool 0, the tenth: OK 6 0; a zone offer waiting moves after it, with no key, since its banner opens it): opening it starts the search. Rows: Frequency
+**UI.** Tools > **Frequency search** (tool 0, the tenth: OK 6 0; while a zone offer waits, the offer is 0 and the search comes after it, with no key): opening it starts the search. Rows: Frequency
 ("Searching", then the frequency), Tone ("Reading" while it reads or probes, then the tone, the code or "None"), Signal (dBm),
 **Use in VFO** (KEEP, then Home with "VFO set"; greyed out until found), **Search again** (START). **Back** stops it.
 
