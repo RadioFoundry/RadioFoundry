@@ -277,6 +277,11 @@ static bool wait_rx(uint32_t timeout_ms)
 			}
 			n = now;
 		}
+		// The interrupt gave the semaphore for each character of the batch: clear it, or the next wait returns at once
+		// into an empty pass
+		if (rx_sem != NULL) {
+			xSemaphoreTake(rx_sem, 0);
+		}
 	}
 	return true;
 }
