@@ -333,9 +333,9 @@ frequency point, labeled 5 W, 10 W, 25 W and 40 W. Each row is one power level: 
 frequency (11.3). The labels don't hold, so the levels are named by what the rows put out mid-band on one radio: UHF
 10, 15, 25 and 35 W, VHF 10, 20, 25 and 40 W.
 
-Measured on one radio, FM carrier into a 60 dB pad, inside the radio's rated range (UHF 420-450, VHF 150-160), watts:
+Measured on one radio, FM carrier into a dummy load, at the bottom, middle and top of the radio's rated range, watts:
 
-| Level | 420.500 | 440.000 | 449.500 | 150.500 | 155.000 | 159.500 |
+| Level | UHF bottom | UHF middle | UHF top | VHF bottom | VHF middle | VHF top |
 |---|---|---|---|---|---|---|
 | 0 | 5.5 | 8.8 | 12.0 | 9.7 | 8.9 | 9.4 |
 | 1 | 9.2 | 12.5 | 17.1 | 19.3 | 19.0 | 16.1 |
@@ -343,13 +343,13 @@ Measured on one radio, FM carrier into a 60 dB pad, inside the radio's rated ran
 | 3 | 35.9 | 34.2 | 32.6 | 42.0 | 39.7 | 39.7 |
 
 - **Under the lowest row** the output falls smoothly with the drive to the exciter's leak (about 240 counts on UHF and
-  760 on VHF at mid-band), with no jump. The drive for a given low power moves strongly with frequency: 1 W took 289,
-  501 and 646 counts at 400, 440 and 480 MHz, and 875, 896 and 1094 at 137, 155 and 174 MHz. A fixed drive can't hold
-  a low level across a band, so no level sits under the lowest row.
+  760 on VHF at mid-band), with no jump. The drive for a given low power moves strongly with frequency: 1 W took 289 to
+  646 counts from the bottom to the top of UHF, and 875 to 1094 on VHF. A fixed drive can't hold a low level across a
+  band, so no level sits under the lowest row.
 - **Ramp.** The ramp starts and ends at the band's floor (UHF 440, VHF 870), and the drive goes to 0 only with the
   loop open. Ramping from 0 gave a carrier at key-up and a splash at key-down.
-- **DAC1** (the UHF front-end tune) is at 0 during transmit and set again on receive. It moves the output by under
-  0.5 dB.
+- **DAC1** (the UHF front-end tune) is at 0 during transmit and set again on receive. The DAC1 setting moves the
+  output by under 0.5 dB.
 - A key-up plan's drives stop at 3500 counts. The output is flat well before that.
 
 A row byte of 0xFF or 0x00 is no value. A level is refused at a frequency when the band has no front-end tuning row,

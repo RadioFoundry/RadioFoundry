@@ -99,14 +99,16 @@ bool md9600_cal_valid(void)
 bool md9600_cal_grid(bool vhf, uint32_t *first_hz, uint32_t *last_hz)
 {
 	uint32_t a, b;
+	uint32_t lo = vhf ? 1300u : 3800u, hi = vhf ? 1800u : 5200u;	// a band's widest plausible range, MHz x 10
 	if (!calblock_bcd(calblock_u16le(&cal, vhf ? OFF_GRID_VHF_FIRST : OFF_GRID_UHF_FIRST), 4, &a) ||
-	    !calblock_bcd(calblock_u16le(&cal, vhf ? OFF_GRID_VHF_LAST : OFF_GRID_UHF_LAST), 4, &b)) {
-		a = vhf ? 1360u : 4000u;	// the record holds no grid: the band's standard one
+	    !calblock_bcd(calblock_u16le(&cal, vhf ? OFF_GRID_VHF_LAST : OFF_GRID_UHF_LAST), 4, &b) ||
+	    a < lo || b > hi || b <= a) {
+		a = vhf ? 1360u : 4000u;	// the record holds no usable grid: the band's standard one
 		b = vhf ? 1740u : 4700u;
 	}
 	*first_hz = a * 100000u;
 	*last_hz = b * 100000u;
-	return b > a;
+	return true;
 }
 
 uint8_t md9600_cal_points(uint8_t band)

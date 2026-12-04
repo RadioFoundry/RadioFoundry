@@ -14,9 +14,7 @@ typedef struct {
 	uint16_t frac[2];	// per mille: 1 W from the very low row to the low row, 2.5 W from the low row to the mid row
 } uvf_power_band_t;
 
-// 250 mW as a part of 1 W's drive. Swept on a DM-1701 top-down at six frequencies over both bands, the output doesn't follow the
-// rows under about 0.5 W: 0.1 W lay at 0.33-0.65 of 1 W's drive. 0.66 of it read 0.11-0.58 W, lit everywhere; no
-// rule on the rows put 100 mW within 6 dB
+// 250 mW as a part of 1 W's drive: under about 0.5 W the output no longer follows the rows (hardware-dm1701.md 7.1)
 #define UVF_250MW_PM	660u
 #define UVF_DAC_MAX	4095
 

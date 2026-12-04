@@ -123,7 +123,6 @@ calling through a small assembly shim with an explicit frame avoids this.
 
 Main RAM and CCM are both nearly full in a full build (frame buffers, flash sector buffer, calibration copy, USB buffers, data-service buffers); plan buffers explicitly.
 
-
 ---
 
 ## 2. Pin assignments
@@ -239,7 +238,6 @@ Transmitter safe state (`board_rf_safe`, [crash-log.md](crash-log.md) 8), at eve
 in `main()`: PA_EN1 (PC5) and PA_EN2 (PC4) low, PA band select (PC6) low, the APC DAC (PA4, DAC1 channel 1) 0 when its
 clock is on. The AT1846S and HR_C6000 keep their state until the next start.
 
-
 ---
 
 ## 3. Interrupts, DMA, timers
@@ -291,7 +289,6 @@ Memory-to-memory transfers on the F4 are only possible on DMA2. The frame buffer
 | TIM4 | 72 MHz | prescaler 7200, period 1000 | configured, no use found (unverified) |
 | TIM6 | 72 MHz | prescaler 1, period 30000 -> 1200 Hz; prescaler 7 -> 300 Hz | AFSK (APRS) bit clock |
 | TIM14 | 72 MHz | 1 MHz count, period 1000 | 1 kHz time base |
-
 
 ---
 
@@ -357,7 +354,6 @@ in practice the chip drives CK and WS on this board (unverified which register b
 
 Power down: PWD high. The microphone power (PA13) is usually switched with the receiver; some external speaker-mics
 generate false PTT events when their bias is removed, so keep PA13 high during receive power saving.
-
 
 ---
 
@@ -680,7 +676,6 @@ Roaming reads this RSSI as the site signal ([dmr-roaming.md](dmr-roaming.md) sec
 AT1846S RSSI and the HR_C6000's sync acquisition needing well under 100 ms on a continuous BS outbound (a burst every
 30 ms); four 25 ms readings follow.
 
-
 ### 5.10 APRS AFSK transmit
 
 RadioFoundry's `hal_afsk_t` (`boards/dm1701/afsk_dm1701.c`, `aprs.md` 5) uses the AT1846S tone generator as the voice source,
@@ -809,7 +804,6 @@ Ordering:
 
 Powering both receivers together and powering only the band in use both work; RadioFoundry powers only the band in use.
 
-
 ---
 
 ## 7. TX power control (DAC)
@@ -858,21 +852,20 @@ The DM-1701 uses five levels in place of the eight above ([power-calibration.md]
 
 The PA has no hard cliff: swept top-down in 10-count steps, the output falls smoothly to zero, and √P is close to a
 straight line in the drive above about 0.1 W. Where the output falls under 20 mW moves widely, with no link to the
-rows: 150-425 counts over the six frequencies, so the drive for 0.1 W lies at 0.33-0.65 of the 1 W drive. No rule on
+rows: 150-425 counts over the six points, so the drive for 0.1 W lies at 0.33-0.65 of the 1 W drive. No rule on
 the rows put 100 mW within 6 dB at every frequency, so the lowest level is 250 mW.
 
 Measured on one radio, FM, W:
 
-| MHz | 250 mW | 500 mW | 1 W | 2.5 W | 5 W |
+| Band, point | 250 mW | 500 mW | 1 W | 2.5 W | 5 W |
 |---|---|---|---|---|---|
-| 137 | 0.52 | 0.74 | 1.08 | 2.27 | 4.58 |
-| 155 | 0.49 | 0.79 | 1.19 | 3.06 | 4.99 |
-| 173.975 | 0.11 | 0.32 | 0.97 | 3.42 | 5.94 |
-| 400.025 | 0.58 | 0.77 | 1.41 | 3.31 | 5.74 |
-| 440 | 0.52 | 0.75 | 1.21 | 3.06 | 5.51 |
-| 479.975 | 0.28 | 0.64 | 1.10 | 2.91 | 5.13 |
+| VHF bottom | 0.52 | 0.74 | 1.08 | 2.27 | 4.58 |
+| VHF middle | 0.49 | 0.79 | 1.19 | 3.06 | 4.99 |
+| VHF top | 0.11 | 0.32 | 0.97 | 3.42 | 5.94 |
+| UHF bottom | 0.58 | 0.77 | 1.41 | 3.31 | 5.74 |
+| UHF middle | 0.52 | 0.75 | 1.21 | 3.06 | 5.51 |
+| UHF top | 0.28 | 0.64 | 1.10 | 2.91 | 5.13 |
 
-The 250 mW and 500 mW columns are the sweep read at the new drives; the other columns were keyed at the level.
 
 Relative output against the DAC value, same radio and frequencies (dB below the high row):
 
@@ -1006,7 +999,6 @@ at UHF and 24 dB low at VHF.
 Without a loaded calibration RadioFoundry drives a fixed DAC value of 300 (`DM1701_DAC_UNCALIBRATED` in
 `boards/dm1701/radio_dm1701.c`), a very low drive.
 
-
 ---
 
 ## 8. Audio paths
@@ -1029,7 +1021,6 @@ the HR_C6000 puts its FM receive audio on I2S (21). The audio tap says so (`AUDI
 through the shared stream (`aprs.md` 5.3). The stream is gated by the FM feed-through (4:0x36), so it stays on
 at volume zero (11.2). The HR_C6000's RX RAM carries the same audio ungated, for a later receive
 path of the board's own.
-
 
 ---
 
@@ -1257,7 +1248,6 @@ is read from it. The tail was measured on one DM-1701, at room temperature; the 
 display connector in the FCC photos, so a switch, not a boost driver). For sampling over the debug link, avoid rates on
 whole kHz: its USB frames are 1 ms apart, so the samples lock to the PWM phase and the average is biased.
 
-
 ---
 
 ## 10. Keypad, side keys, encoder, PTT
@@ -1337,7 +1327,6 @@ When the battery reading drops below 5.5 V (11.1) the switch is treated as off: 
 drives PA7 low, which removes power. This also means a deeply discharged battery looks like "switch off" (unverified
 whether there is a second sense path).
 
-
 ---
 
 ## 11. Analog inputs
@@ -1413,7 +1402,6 @@ reading over the ADC's 72 dB, from the shared scale in `drivers/audio/miclevel/m
 
 Internal sensor: 943 counts at 25 C, 3.1 counts per C (datasheet nominal 0.76 V and 2.5 mV/C at
 3.3 V reference). Uncalibrated, coarse.
-
 
 ---
 
@@ -1574,7 +1562,6 @@ HR_C6000 FM TX deviation coefficients used instead of the table rows:
 | VHF 25 kHz | 0x73 (0x68 noted as the start of distortion) | 0x18 | 0x06 |
 | VHF 12.5 kHz | 0x37 | 0x10 | 0x04 |
 
-
 ---
 
 ## 13. SPI flash
@@ -1615,7 +1602,6 @@ records are in `open-firmware-cps.md`.
 | 0xF40000 - 0xFFFFFF | | 768 KB | unused |
 | security register 1-2 | | 512 B | factory calibration (read only) |
 | security register 3 | | 256 B | factory flags: 0x1C (0xF4 = MD-UV390 Plus 10 W), 0x1D (LCD type) |
-
 
 ---
 
@@ -1762,7 +1748,6 @@ Other loader facts:
 - A manufacturer's firmware file is recognized by its first 16 bytes "OutSecurityBin" followed by two zero bytes; it must
   never be flashed as an application image.
 
-
 ### 15.4 Software entry to a bootloader
 
 Goal: re-flash over USB without someone holding PTT + side key 1 at power-on (15.1). There are two possible routes,
@@ -1835,7 +1820,6 @@ debug link and the stub writes the application sectors itself ([stub-stm32f4.md]
 check above as its safety net: it erases sector 3 first and programs the word at 0x0800C000 last, so an interrupted
 update leaves the radio in DFU at the next power-on with no keys held.
 
-
 ---
 
 ## 16. USB
@@ -1864,7 +1848,6 @@ USB gotchas found on the DM-1701:
   re-arm the OUT endpoint only after the NTB has been consumed (natural flow control).
 - The reduced-power clock must not be entered while USB is configured (1.3).
 
-
 ---
 
 ## 17. Variants
@@ -1890,7 +1873,6 @@ Build variants: DM1701, RT84, MDUV380, MDUV380_10W_PLUS. The MD-2017 is not buil
 
 Everything else (MCU pins for RF, HR_C6000, AT1846S, SPI flash, USB, clocks, flash layout, codec address) is the same
 across the family.
-
 
 ---
 
@@ -1986,7 +1968,6 @@ HR_C6000 registers, runs the PCM stream with a test tone and reports both I2S ch
 | FM receive audio to the MCU | **Yes, two ways** (bench, 2026-10-12, 21.3.1). The I2S stream carries it with the default settings, squelch gated. The HR_C6000's RX RAM carries it ungated, 8 kHz big endian 16-bit, one 256-sample half per 32 ms, with de-emphasis switchable (0x34 bit 5): the voice and flat modes of [usb-audio.md](usb-audio.md) 5.5, flat from about 300 Hz up |
 | MCU audio into the FM modulator | **Yes: PWM on PC8 into the mic input (candidate E, to be built), or the modulator's offset register** (bench, 2026-10-12, 21.3.1): the firmware writes 0x04 (two-point MOD1 offset) about 37,000 times a second, about 57-75 Hz deviation a step, so about 6 bits of resolution at normal deviation, and none of the chip's FM processing (pre-emphasis, limiter, CTCSS: the MCU does them). No path makes the chip's own FM chain take MCU samples: the TX RAM is a tap the codec writes, external-codec mode reads pins 16-20, which don't reach the MCU. The chip's selcall tone generator takes phase steps from the MCU: clean AFSK |
 | An MCU ADC on the RX audio line, or a free DAC on the mic line | **No.** ADC1 sees only the volume pot, the battery and a mic level tap; DAC1 drives the PA power, the DAC2 pin is a GPIO (21.1) |
-
 
 ### 21.1 What the board has
 
@@ -2150,7 +2131,6 @@ Expected readings: in FM receive with the defaults, both channels near silence (
 works for receive if, with NOAA audible and the squelch open, one channel's RMS rises well above (4x or more) its value
 on a quiet frequency. For transmit, the SDR bench's voice band RMS deviation with the tone and the candidate setting
 is well above the "mic muted, no tone" row.
-
 
 ## 22. Facts moved from the shared specs
 

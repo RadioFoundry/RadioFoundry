@@ -767,6 +767,7 @@ static bool tx_dtmf(char digit)
 // frequency; only the front-end tune, at 0 in transmit, is set again
 static void tx_end(bool keep)
 {
+	fm_top = 0u;	// first: a drive sweep's next write is refused before the PA goes off
 #if CONFIG_SUBTONE && CONFIG_MD9600_TX
 	md9600_subtone_tx_stop();
 #endif
@@ -780,7 +781,6 @@ static void tx_end(bool keep)
 	}
 	md9600_c6000_fm_tx_end();
 	drive_override = 0;	// one transmission only
-	fm_top = 0u;
 }
 
 static void tx_off(void)

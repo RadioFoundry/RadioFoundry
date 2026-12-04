@@ -218,10 +218,14 @@ static void test_md9600_rows(void)
 	md9600_cal_set(cal, opt);
 	CHECK(md9600_cal_point_hz(MD9600_UHF, 8) == 470000000u && md9600_cal_point_hz(MD9600_VHF, 4) == 160000000u);
 	CHECK(md9600_cal_rx_tune(470000000u) == 2880 && md9600_cal_rx_tune(400000000u) == 1600);
-	// Ends out of order: no row has a value
-	put_grid(0x4500, 0x4200, 0x1360, 0x1740);
-	md9600_cal_set(cal, opt);
-	CHECK(!md9600_cal_row(MD9600_CAL_RX_TUNE, 440000000u, &v) && md9600_cal_point_hz(MD9600_UHF, 0) == 0u);
+	// Ends out of order, zeroed or out of the band: the standard grid
+	static const uint16_t bad[3][2] = { { 0x4500, 0x4200 }, { 0x0000, 0x0000 }, { 0x0000, 0x4700 } };
+	for (int i = 0; i < 3; i++) {
+		put_grid(bad[i][0], bad[i][1], 0x1360, 0x1740);
+		md9600_cal_set(cal, opt);
+		CHECK(md9600_cal_point_hz(MD9600_UHF, 0) == 400000000u && md9600_cal_point_hz(MD9600_UHF, 8) == 470000000u);
+		CHECK(md9600_cal_row(MD9600_CAL_RX_TUNE, 440000000u, &v));
+	}
 	put_grid(0x4000, 0x4800, 0x1360, 0x1740);
 	// No front-end row: mid scale
 	memset(&cal[0x30], 0xFF, 9);

@@ -989,16 +989,16 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	if (band == NULL || !band->tx) {
 		return false;
 	}
+	// Without calibration at the TX frequency there is no drive that gives a known power: no TX, as on every board.
+	// Before fifo_fm: a refusal leaves the receiver's beep path, so the deny tone plays
+	uvf_cal_point_t cal;
+	if (!uvf_cal_at(hz, &cal) || !cal.valid) {
+		return false;
+	}
 	bool uhf = hz >= UHF_MIN_HZ;
 	fifo_fm(false);		// keyed: no beep from the speaker into the microphone
 	if (board.power_count > 0 && power >= board.power_count) {
 		power = (uint8_t)(board.power_count - 1);
-	}
-
-	// Without calibration at the TX frequency there is no drive that gives a known power: no TX, as on every board
-	uvf_cal_point_t cal;
-	if (!uvf_cal_at(hz, &cal) || !cal.valid) {
-		return false;
 	}
 	uint32_t drive = power_to_dac(&cal, power, uhf);
 	if (drive_override != 0u) {
