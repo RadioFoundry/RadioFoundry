@@ -436,6 +436,9 @@ In the Codeplug Editor ([Programming](04-programming.md#digital-modes-and-system
    call destination and **RX Group List** to the talkgroups you want to follow.
 3. Put the channel in a zone, with any other channels.
 
+For receive-only use, set the system's transmit setting to **Never (listen only)** or tick **RX Only** on the channel.
+You can leave the DMR radio ID blank and still follow talkgroups.
+
 When a Tier III private call rings, you can release **PTT** while the other person answers. If the system grants
 the call while **PTT** is released, press it again to speak. The screen shows **Calling** while the
 other radio rings. Press **Back** to cancel the pending call.
