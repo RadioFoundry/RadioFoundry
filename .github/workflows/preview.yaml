@@ -2,9 +2,9 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 #
 # A preview of this branch's web site on the repository's GitHub Pages site:
-#   https://icivon.github.io/RadioFoundry/feat/dm32-cjk-face/
-# The site is built from site/ (docs/dev/website.md) and published under feat/dm32-cjk-face/, with an index page at the
-# site root. Fork only: the job is skipped in any other repository, so a pull request to the project runs nothing here.
+#   https://icivon.github.io/RadioFoundry/
+# The site is built from site/ (docs/dev/website.md) and published at the site root. Fork only: the job is skipped in
+# any other repository, so a pull request to the project runs nothing here.
 # The repository's Settings > Pages must use "GitHub Actions" as the source.
 name: Site preview
 
@@ -43,18 +43,12 @@ jobs:
             --ref "$GITHUB_REF_NAME"
           test -f "$RUNNER_TEMP/site/index.html"
 
-      - name: Lay it out under feat/dm32-cjk-face/
+      - name: Lay out the site at the root
         run: |
-          mkdir -p public/feat/dm32-cjk-face
-          cp -r "$RUNNER_TEMP/site/." public/feat/dm32-cjk-face/
-          test -f public/feat/dm32-cjk-face/index.html
-          cat > public/index.html <<'EOF'
-          <!doctype html>
-          <meta charset="utf-8">
-          <title>RadioFoundry previews</title>
-          <ul><li><a href="feat/dm32-cjk-face/">Site preview (feat/dm32-cjk-face)</a></li></ul>
-          EOF
-          find public -maxdepth 3 -type f | head -20
+          mkdir -p public
+          cp -r "$RUNNER_TEMP/site/." public/
+          test -f public/index.html
+          find public -maxdepth 2 -type f | head -20
 
       - uses: actions/configure-pages@v5
 
