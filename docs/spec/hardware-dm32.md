@@ -817,7 +817,7 @@ window is 1.5 ms on both bands. The constants are fitted over the air on the SDR
 boosts to slope / (window − settle) of its own drive, 1.6 × on UHF (slope 1760 µs) and 1.5 × on VHF (1650 µs), at
 most 1.2 × the top level's, from 1.5 ms to 0.4 ms before the first symbol; the PA at 0.9 ms (UHF) and 0.5 ms (VHF).
 A boost is at least the lift, 2.15 × the 500 mW level's drive (`lift_pm` 2150 on `ref` = `dm32_floor_drive`, a drive
-just over the PA's turn-on, so the lift follows the turn-on over the band). Only the 500 mW and 1 W levels are lifted.
+a little over the PA's turn-on, so the lift follows the turn-on over the band and from radio to radio). Only the 500 mW and 1 W levels are lifted.
 Without the lift, 1.6 × the 500 mW drive left the PA dark for the first 8-11 symbols of every burst (−42 to −45 dB at the
 first symbol, −1 dB point 1.8-2.3 ms after the first symbol; the first 2 ms from the first symbol −7 to −8 dB), and a repeater that
 heard the radio weakly lost the wake-up CSBK: 0 of 10 decoded, against 30 of 45 with the lift and 6 of 10 with the
@@ -1375,7 +1375,7 @@ levels at 479.975 MHz at 639 and 790, where the PA gives nothing.
 
 | Level | UHF drive | VHF drive |
 |---|---|---|
-| 500 mW | 1085 at 400 MHz, 2.6 less per MHz over 400 (877 at 480) | 925 |
+| 500 mW | 1 W's drive less a third of the step from 1 W to 2.5 W (0.370 · H) | the same (about place 696) |
 | 1 W | 0.418 · H | place 782 (0.782 · L) |
 | 2.5 W | 0.563 · H | place 1122 (L + 12.2 % of M − L) |
 | 5 W | 0.754 · H | place 1985 (L + 98.5 % of M − L) |
@@ -1383,22 +1383,32 @@ levels at 479.975 MHz at 639 and 790, where the PA gives nothing.
 
 A place is in thousandths of a row (`bf_cal_drive_pos`): 0 to 1000 is L · p / 1000, 1000 to 2000 from L to M, 2000
 to 3000 from M to H. Rounded to the nearest count, clamped 0..4095. A radio whose PA needs more drive gets more at
-every level but the lowest, because the factory calibration puts each radio's rows at the same powers.
+every level, because the factory calibration puts each radio's rows at the same powers.
 
-- **The lowest level is a fixed drive over the PA's turn-on.** Under a drive of about 805-905 the PA gives nothing;
-  for the next 25-50 counts the PA comes on and creeps (a key-up there reads 0.3-2 dB under its final power for
-  130 ms); over that the output is stable. The lowest stable output is 0.30-0.46 W on UHF and 0.22-0.60 W on VHF, so 100, 200 and
-  250 mW are not stable everywhere and the lowest level is 500 mW. The turn-on is at a nearly fixed drive (840-955
-  on both bands, 2-3 counts per MHz), while L moves by hundreds of counts over the UHF band (1712 at 400 MHz, 1312 at
-  435, 1584 at 452.5): as a place on L the turn-on lands anywhere from 0.55 to 0.70 · L, and the earlier lowest level
-  at 0.65 · L was dark from 470 MHz up and creeping elsewhere. The floor sits 35-130 counts over the stable edge on UHF
-  and 20-60 on VHF.
+- **The lowest level is extended down from 1 W and 2.5 W** (`dm32_floor_drive`). Over the PA's turn-on the output
+  rises in a straight line with the drive, P = k · (D − D0), up to about 5 W: at 445 MHz the measured points from
+  0.28 W to 4.67 W are within 0.03 W of the line through L and M, 4.2-4.7 mW per count all the way. So the drive for
+  0.5 W is 1 W's drive less a third of the step from 1 W to 2.5 W ((1 − 0.5) / (2.5 − 1)), on each radio's own rows.
+  Fitted over 500 mW to 2.5 W at each frequency of the table below, the turn-on D0 is 810-988 on UHF and 848-860 on
+  VHF; on UHF it is 0.316-0.332 · H at every frequency, so it follows the rows. The extended 500 mW drive sits 90-165
+  counts over D0 on that radio, and the line puts it at 0.42-0.68 W.
+- **Why not a fixed drive.** Under the turn-on the PA gives nothing; for the next 25-50 counts it comes on and creeps
+  (a key-up there reads 0.3-2 dB under its final power for 130 ms). The lowest stable output is 0.30-0.46 W on UHF and
+  0.22-0.60 W on VHF, so 100, 200 and 250 mW are not stable everywhere and the lowest level is 500 mW. An earlier
+  lowest level was a fixed drive (1085 at 400 MHz falling to 877 at 480; 925 on VHF), 20-130 counts over one radio's
+  stable edge. The turn-on moves from radio to radio with the PA's gain, and the rows move with it: another radio's
+  factory rows are 500-900 counts higher than those of the radio measured here (L 2160-2304 on UHF against
+  1200-1712). A fixed drive that is over one radio's turn-on can be in another's creep or under its turn-on, and in
+  DMR the PA turns on again for every burst.
+- **Not from L and M on UHF.** The low row doesn't follow the PA there: fitted at each frequency, L reads 1.5-2.6 W
+  and M 4.2-5.0 W, and the line through them put 0.5 W at −0.8 to +1.3 W. 1 W and 2.5 W as parts of H read within
+  0.6 dB, so the line through them is the one extended.
 - **UHF on H, VHF on L and M.** On UHF the low row doesn't follow the PA: as places on the rows, 1 W and 2.5 W were
   1.0-1.6 dB off over the band at best; as parts of H, 0.6 dB. On VHF the places are within 0.5 dB.
-- **Without calibration** the 500 mW level keeps its fixed drive, which doesn't depend on the rows. The levels
-  over 500 mW take the rows the levels were measured on (H 2912 on UHF; L 1360, M 1840 on VHF) and are capped at the
-  fallback drive (1408, about 2 W, 11.3), the most an uncalibrated radio was given before (`dm32_level_drive_at`):
-  1 W is 1217 at 440 MHz and 1064 at 155 MHz, and 2.5 W, 5 W and the top level are 1408.
+- **Without calibration** the levels take the rows the levels were measured on (H 2912 on UHF; L 1360, M 1840 on
+  VHF) and are capped at the fallback drive (1408, about 2 W, 11.3), the most an uncalibrated radio was given before
+  (`dm32_level_drive_at`): 500 mW is 1076 at 440 MHz and 946 at 155 MHz, 1 W 1217 and 1064, and 2.5 W, 5 W and the
+  top level are 1408.
 
 Measured on one radio, FM, into a dummy load: a receiver through a 60 dB pad, its readings set by the top level's
 wattmeter reading at each frequency (the path is flat within 0.3 dB against the wattmeter), watts:

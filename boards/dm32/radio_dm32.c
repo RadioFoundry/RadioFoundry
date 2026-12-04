@@ -43,7 +43,7 @@
 // 1.5 ms to 0.4 ms before the first symbol. The dead zone anchored on the low row put the levels under it on one boost,
 // about twice their drive: the two lowest came up 1-3 dB over. The top level is at the cap and creeps its last
 // 0.3-0.9 dB over a few ms whatever the boost (a longer one moved it 0.2 dB and put the lower levels 0.5 dB over).
-// A boost is at least the lift, a part of the 500 mW level's drive (ref: dm32_floor_drive, just over the PA's
+// A boost is at least the lift, a part of the 500 mW level's drive (ref: dm32_floor_drive, a little over the PA's
 // turn-on): 1.6 x that drive left the PA dark for the first 8-11 symbols of every burst, and a repeater missed the
 // wake-up. The lift brings it up by the first symbol, with the loop's overshoot from the turn-on (8.5)
 #define KEYUP_BOOST_US		1500u
@@ -550,8 +550,8 @@ static void retune(bool keep)
 // level's. Any task sets it; tx_off clears it
 static volatile uint16_t drive_override;
 
-// A power level's PA drive at the TX frequency: a fixed drive for the lowest, this radio's own calibration rows for
-// the others (power_levels.h, hardware-dm32.md 11.4)
+// A power level's PA drive at the TX frequency from this radio's own calibration rows (power_levels.h,
+// hardware-dm32.md 11.4)
 static uint16_t level_drive(uint32_t hz, uint8_t level)
 {
 	return dm32_level_drive_at(hz, level);
@@ -567,8 +567,8 @@ static void keyup_plan(uint32_t hz)
 		top = v > top ? v : top;
 	}
 	pa_keyup_select(&keyup_cfg[hz >= UHF_FROM_HZ ? 1 : 0]);
-	// The anchor: the 500 mW level's fixed drive, just over the PA's turn-on, which the lift is a part of
-	ku = pa_keyup_plan(tx_drive, top, dm32_floor_drive(hz));
+	// The anchor: the 500 mW level's drive, a little over the PA's turn-on, which the lift is a part of
+	ku = pa_keyup_plan(tx_drive, top, level_drive(hz, 0u));
 }
 #endif
 
@@ -580,8 +580,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 	wake();
 	tx_uhf = hz >= UHF_FROM_HZ;
 	tx_drive = level_drive(hz, power);
-	// The floor is a fixed drive, so the ramps take the same shape without calibration too
-	ramp_floor = dm32_floor_drive(hz);
+	ramp_floor = level_drive(hz, 0u);
 	if (drive_override != 0u) {
 		tx_drive = drive_override;
 	}
