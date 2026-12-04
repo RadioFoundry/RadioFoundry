@@ -352,10 +352,17 @@ Measured on one radio, FM carrier into a dummy load, at the bottom, middle and t
 
 | Level | UHF bottom | UHF middle | UHF top | VHF bottom | VHF middle | VHF top |
 |---|---|---|---|---|---|---|
-| 0 | 5.5 | 8.8 | 12.0 | 9.7 | 8.9 | 9.4 |
-| 1 | 9.2 | 12.5 | 17.1 | 19.3 | 19.0 | 16.1 |
-| 2 | 19.7 | 22.9 | 24.6 | 25.6 | 25.5 | 27.4 |
-| 3 | 35.9 | 34.2 | 32.6 | 42.0 | 39.7 | 39.7 |
+| 1 W | 1.2 | 0.9 | 1.8 | 1.1 | 0.8 | 1.7 |
+| 2.5 W | 1.9 | 2.4 | 4.0 | 2.1 | 1.5 | 3.2 |
+| 5 W | 3.6 | 4.8 | 7.7 | 4.5 | 3.8 | 5.2 |
+| 10 W (row 0) | 5.5 | 8.8 | 12.0 | 9.7 | 8.9 | 9.4 |
+| UHF 15 W, VHF 20 W (row 1) | 9.2 | 12.5 | 17.1 | 19.3 | 19.0 | 16.1 |
+| 25 W (row 2) | 19.7 | 22.9 | 24.6 | 25.6 | 25.5 | 27.4 |
+| UHF 35 W, VHF 40 W (row 3) | 35.9 | 34.2 | 32.6 | 42.0 | 39.7 | 39.7 |
+
+The levels under 10 W were measured at 420.5, 435 and 449.5 MHz and 150.5, 155 and 159.5 MHz; the rows at the
+edges of the rated range and mid-band. On DMR at the bottom of each band, every 1 W and 5 W burst is within 1.8 dB of
+its level in its first 2 ms, with no overshoot at key-up.
 
 - **Under the lowest row** the output falls smoothly with the drive to the exciter's leak (about 240 counts on UHF and
   760 on VHF at mid-band), with no jump. The lowest row's drive moves strongly with frequency (UHF 656 to 832 counts
