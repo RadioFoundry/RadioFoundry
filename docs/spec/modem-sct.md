@@ -359,6 +359,44 @@ with `codec_rec` (`sct_dmr_port_t`) while the encoder runs. Checked on a radio w
 carried about 2 dB more FM audio below 2 kHz and the off-air receiver lost sync. With them muted, NXDN at 4800 bit/s
 decoded off air with no CRC failures, every frame the chip's.
 
+### 7.3 PCM stream to the MCU
+
+A board with no PCM path of its own (`BOARD_NO_PCM`) whose baseband can carry the microphone and the speaker as PCM
+sets `BOARD_MODEM_PCM` ([build-config.md](../build-config.md)). A voice codec on the MCU (P25's,
+[p25.md](p25.md)) then runs on the modem's optional `pcm_start` and `pcm_stop` hooks (`hal_dmr_modem_t`): the chip
+sends each 20 ms microphone block, the callback turns it into a speaker block, and the chip plays that. The driver
+accepts `pcm_start` only while its DMR engine is stopped, no playback or recording is on, and the chip is booted; a
+DMR start ends the stream first. A board gives the data memory word of the chip's PCM switch in `pcm_ctl`
+(`sct_dmr_port_t`); 0 means no stream.
+
+| Step | Packets |
+| --- | --- |
+| Begin | DMR: `CARRIER_READY` 0, `WORK_MODE` 00 00 00, `PROCESS_MODE` 2; DMR: `WORK_MODE` 03 00 00 (full duplex, modulator idle, no loop-back); control: `VOCODER_IO_SET` 0; control: `MEMORY_RW` (0x3F) of `pcm_ctl` to 3 (bit 0 the microphone to the MCU, bit 1 the MCU's blocks to the speaker) |
+| Microphone | a report (TYPE 0x20) of field 0x00: `00 A0` (160 words) and the samples, LSB first |
+| Speaker | the chip asks for each block with a report of field 0x00 and one byte. The MCU answers with a control write (TYPE 0) of field 0x00: `00 A0` and the samples, MSB first, and one pad byte. One block per request: a second write before the chip took the first replaces it, and both are lost |
+| Transmit | `pcm_tx(true)`, from before key-up to after release: the board's `codec_rec` writes (7.2), once |
+| Release | `pcm_tx(false)`: the board's `codec_rec_end` writes |
+| End | control: `MEMORY_RW` of `pcm_ctl` to 0; DMR: `WORK_MODE` 00 00 00; during a transmission, then `codec_rec_end` |
+| Chip restart | the switch clears: the driver sends Begin again, after `codec_rec` during a transmission |
+
+In this work mode the codec's outputs carry more than the MCU's speaker blocks. Where those outputs also feed the RF
+chip's modulation, the room's sound went out with a transmission at about three times the normal deviation while the
+callback wrote silence. The P25 voice path therefore calls the optional `pcm_tx` hook (`hal_dmr_modem_t`) for each
+transmission on the stream's microphone, and the driver mutes the outputs with the record path's codec writes.
+Receive keeps the outputs, since the speaker plays the stream. A DMR start clears the transmission with the stream.
+
+A speaker block made before its request waits for it; a request before the block is answered by the next block
+made. The counters are `pcm_mic`, `pcm_spk`, `pcm_spk_lost` (made, replaced before a request) and `pcm_spk_wait`
+(`sct_dmr_stats_t`).
+
+The callback runs on a task of the board's own (`pcm_wake` and `pcm_wait`, `sct_dmr_port_t`; without them
+`pcm_start` fails): an IMBE block takes about 8.5 ms on a GD32F303, too long for the 2 ms packet poll. The driver
+wakes the task for each microphone block, and the task calls `sct_dmr_pcm_run`, which runs the callback without the
+driver's lock, so packets keep flowing. The task runs below the one that polls the packets and feeds the modulator:
+at the same priority the two take turns a tick at a time, and a poll held off past the modulator's look-ahead would
+leave the modulator without symbols. A microphone block that arrives while the callback still runs is dropped
+(`pcm_mic_lost`). `pcm_stop` waits for a running callback to end, so the caller's buffer is free when it returns.
+
 ## 8. Board glue
 
 | Board part | Notes |
