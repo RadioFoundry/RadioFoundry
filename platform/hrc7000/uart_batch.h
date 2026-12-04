@@ -3,8 +3,8 @@
 // Whether the host port's wait keeps collecting a stream's characters before the host link task runs a pass (uart.c).
 // A wait that returned with characters pending looks again after each tick while new ones arrived in that tick, the
 // batch is under max_chars and fewer than max_ticks ticks have passed. A 116-byte USRP frame at 115200 baud arrives over
-// 10 ms, so one pass handles a frame where the FIFO's 4-character trigger ran a pass 29 times for it (36 % of a DM-32UV's
-// CPU for the stream alone); a lone command (a few characters, then silence) is handed over after one quiet tick.
+// 10 ms, so one pass handles a frame where the FIFO's 4-character trigger ran a pass 29 times for it (36 % of the CPU
+// for the stream alone, measured); a lone command (a few characters, then silence) is handed over after one quiet tick.
 #ifndef HRC7000_UART_BATCH_H
 #define HRC7000_UART_BATCH_H
 #include <stdbool.h>
