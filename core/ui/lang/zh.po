@@ -719,11 +719,6 @@ msgctxt "HOME_TOAST_VOLUME_USE_KNOB"
 msgid "Volume: use the knob"
 msgstr "音量：请用旋钮"
 
-#: core/ui/ui_app.c core/ui/ui_menus.c
-msgctxt "WHY_VOICE_PROMPTS_NOT_IN_BUILD"
-msgid "Voice prompts: not in this build"
-msgstr "语音提示：本版本无"
-
 #: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KEY_NOT_USED"
 msgid "Not used here"
@@ -5688,6 +5683,21 @@ msgstr "此固件可能用于本电台的其他版本"
 msgctxt "DIAG_HINT"
 msgid "* more  Back"
 msgstr "* 更多  返回"
+
+#: core/ui/ui_speak.c
+msgctxt "WHY_VOICE_PROMPTS_NOT_IN_BUILD"
+msgid "Voice prompts: not in this build"
+msgstr "语音提示：本版本无"
+
+#: core/ui/ui_speak.c
+msgctxt "WHY_VOICE_PROMPTS_NO_PACK"
+msgid "Voice prompts: no phrase pack loaded"
+msgstr "语音提示：未载入语音包"
+
+#: core/ui/ui_speak.c
+msgctxt "WHY_VOICE_PROMPTS_OFF"
+msgid "Voice prompts are off"
+msgstr "语音提示已关闭"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"

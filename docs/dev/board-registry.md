@@ -18,7 +18,7 @@ Each fact is in one file. A value another file already holds is derived from it,
 |---|---|
 | `boards/<id>/board.toml` | Identity, status, build option text, CI extras, flashing family, bootloader and stub data, codec route, the site's data |
 | `platform/<p>/platform.toml` | ISA, CPU, toolchain, platform stubs, flash base, sector geometries, codec symbols |
-| `boards/<id>/board.mk` | `PLATFORM`, `APP_BASE` (the image address), `HSE_VALUE` (the crystal, for the STM32F4 stub), `BOOT_*`, `BOARD_DIRS`, `BUILD_OPTIONS` and each option's `<NAME>_VALUES`, read with `make print-vars` so the board's and the platform's `config.mk` and their conditionals count. `LDSCRIPT` defaults to `memory.ld`. `BOARD_HWOPTS := y` on a board with hardware options (`board_t.hwopts`, `hal/hal_hwopt.h`: the others build none of that code) is for the build alone: the registry doesn't read it |
+| `boards/<id>/board.mk` | `PLATFORM`, `APP_BASE` (the image address), `HSE_VALUE` (the crystal, for the STM32F4 stub; `measured` gives the stub none), `BOOT_*`, `BOARD_DIRS`, `BUILD_OPTIONS` and each option's `<NAME>_VALUES`, read with `make print-vars` so the board's and the platform's `config.mk` and their conditionals count. `LDSCRIPT` defaults to `memory.ld`. `BOARD_HWOPTS := y` on a board with hardware options (`board_t.hwopts`, `hal/hal_hwopt.h`: the others build none of that code) is for the build alone: the registry doesn't read it |
 | `boards/<id>/memory.ld` | The application region (`MEMORY FLASH`, from `__app_start`) and the codec symbols (`__codec_*`). Every `*.ld` in the board directory is read for the codec symbols |
 | `boards/<id>/*.c` | The `board_t` `.name` values: the names the debug link reports |
 | `boards/<id>/pins.h` | The pins the stub uses: the power latch and key (HR_C7000), the SPI flash's `PIN_FLASH_SCK`, `_MISO`, `_MOSI`, `_CS` and the `idle_cs` pins (STM32F4), each as `GPIOx, GPIO_PIN_n` on STM32F4 |
@@ -38,6 +38,8 @@ Derived values:
 | Debug link names | The `board_t` names, each build option value's `board_name`, `debuglink_aliases`, the id |
 | Codec windows of a linker slot | The `__codec_slot` symbols |
 | Codec windows of a stock file | The stock file's profile in `tools/rfoundry/rfoundry/stockfw.py` |
+
+The board's `hal_flash_map_t` (where the firmware stores data, read from its `*.c`) is required, except at level `bring-up`: a board may leave it out until the radio's data flash map is confirmed, and the site and the codeplug editor then offer it no codeplug.
 
 ## board.toml
 
@@ -133,7 +135,7 @@ to the build directory and the image: `make BOARD=<id> BAND=vhf` writes `build/<
 
 | Key | Meaning |
 |---|---|
-| `family` | The flashing route, by protocol: `usb-dfu`, `serial-loader` or `serial-iap` |
+| `family` | The flashing route, by protocol: `usb-dfu`, `serial-loader`, `serial-iap`, `boot-rom` or `usb-ymodem`; `none` while no tool speaks the radio's update path (level `bring-up` only, never a stable release: rfoundry and the web flasher offer the radio nothing) |
 | `keep_codec` | True when an update leaves the codec in place |
 | `sectors` | Optional: a geometry of the platform other than its `default_sectors` |
 | `stock_download` | Optional: where the stock firmware can be downloaded |
@@ -156,6 +158,35 @@ per-model XOR key's hash and first bytes, never the key). Optional `layout`: the
 added only once it was read on a radio in its bootloader. The flashers then accept no other device. Without it they
 refuse a layout that shows only the bootloader's sectors (from 0x08000000, at most 48 KB): that is the radio's own
 firmware switched on normally, which has the bootloader's IDs and strings but whose erase can reach the bootloader.
+
+`[flash.ymodem]` (`usb-ymodem`; also allowed on `none`, where rfoundry uses it only to read): a vendor protocol on
+two USB bulk endpoints, the stock firmware's command session in normal mode and the bootloader's YMODEM-like update
+(`tools/rfoundry/rfoundry/usbymodem.py`; the protocol is described in the radio's hardware page). Every write gate
+reads this table, so a radio's known-bad bootloaders and firmware go here, each with its reason.
+
+| Key | Meaning |
+|---|---|
+| `vid`, `pid` | The USB ids (the same in normal mode and in the update mode) |
+| `read_base` | Where the stock firmware's program flash reads start (offset 0 of its read command) |
+| `load_base` | Where the bootloader writes the image. Must be the board's `APP_BASE`: everything below it is never erased or written |
+| `image` | `[smallest, largest]` image in bytes the bootloader takes. rfoundry pads with 0xFF up to the smallest (the length in the update's header), then to whole 4 KB units (the blocks sent); `stock-restore` cuts a readout's trailing 0xFF to at most the largest |
+| `sp` | `[lowest, past the highest]` initial stack pointer the bootloader takes (the image's first word) |
+| `models` | One table per model string the stock firmware reports: `name`, `length_bytes` (1 or 2: the frame's length field) and `chunk` (bytes per read); optional `skip_items`, the info items that model's firmware doesn't know (rfoundry doesn't ask for them) |
+| `loaders` | The bootloader names rfoundry installs through. Any other name is refused before the erase |
+| `refuse_loaders` | `{ "<name>" = "<why>" }`: bootloaders known to break, refused with that reason |
+| `firmware` | The stock firmware version prefixes rfoundry recognizes. An install from stock firmware needs the radio to report one |
+| `refuse_firmware` | Optional, `{ "<prefix>" = "<why>" }`: stock firmware versions refused with that reason |
+
+`tools/boards.py check` refuses the table on another family, a `load_base` other than `APP_BASE`, a `read_base`
+outside the flash below the image, image sizes out of order or past the flash, a name both accepted and refused, an
+accepted firmware prefix that overlaps a refused one, and a refusal without a reason.
+
+What rfoundry does with it: the install through the update mode refuses an image whose vector table or size the
+bootloader wouldn't take, and refuses when any `[[flash.protect]]` region lies anywhere from `load_base` to the end
+of flash (which sectors the bootloader erases is not known, so the whole area counts). Before the bootloader is
+touched, the radio must identify as a model and firmware the table accepts, or as RadioFoundry for this board on the
+debug link; then the bootloader must name an accepted loader before the erase is sent. The normal mode session
+frames only read and information commands: no SPI flash write, no time setting.
 
 #### Original firmware version
 
@@ -263,7 +294,7 @@ firmware keeps its own rules for what it writes (the CPS shim refuses its areas,
 | `sources` | Where a slot codec comes from, for messages |
 | `installed` | Stock versions that leave exactly this codec in place |
 
-A board has either `stock`, or `profile` with a linker codec slot. With `stock`, the profile and sources come from the
+A board has either `stock`, or `profile` with a linker codec slot. A board that doesn't build DMR (`DMR` in `BOARD_NOT_WRITTEN` or `BOARD_UNSUPPORTED`) may have neither until its codec is located, but not on a stable release. With `stock`, the profile and sources come from the
 stock files' profiles. The files must hold the same codec; each may put its tables at other addresses. The board's
 codec windows are the union of every file's layout. The image must stay out of all of them, and keeping the codec keeps
 all of them. A merge writes and checks the layout of the file it merges

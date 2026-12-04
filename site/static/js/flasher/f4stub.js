@@ -3,22 +3,24 @@
 // The STM32F4 stub over WebSerial: updating an STM32F4 radio that already runs RadioFoundry without its
 // bootloader, ported from stub/f4stub.py (its protocol, its write order, its checks; docs/spec/stub-stm32f4.md). A
 // running RadioFoundry built with CONFIG_STUB_ENTRY=y takes the stub over its debug link and jumps to it; the stub then reads
-// and writes the internal flash from the application base (0x0800C000) up and the SPI flash. The bootloader's sectors
-// 0 to 2 are never written, so the bootloader route (dfu.js) always works afterwards, and a stock radio still needs it
-// first.
+// and writes the internal flash from the board's application base (its record's bootloader end) up and the SPI flash.
+// The bootloader's sectors are never written, so the bootloader route always works afterwards, and a stock radio still
+// needs it first.
 //
 // One stub image serves every radio (protocol 4). The radio's wiring (SPI flash bus, pins, chip select, crystal, the
 // bootloader's end) goes to it as a 24-byte board record (CONFIG) made by stub/f4stub.py config_record() and carried in
 // data/flash-boards.json (f4stub.boards.<id>.record), so the page and the Python tool send the same bytes. The stub
 // writes nothing until it has accepted a record (status 0x11), and the page checks the echo in the next HELLO first.
 //
-// An install erases sector 3 first: from then until its first word is written at the very end, the bootloader stays
-// in DFU at power-on, so an update cut short leaves a radio the bootloader route finishes.
+// An install erases the commit sector (the one the application base starts) first: from then until its first word is
+// written at the very end, the bootloader no longer starts the application, so an update cut short leaves a radio the
+// bootloader route finishes.
 
 import { be32, concat, crc32, equal, fromHex, sleep, toHex, u32le } from "./bytes.js";
 import { FrameError, OK, Stub, StubError, unpack } from "./stub.js";
 import * as protect from "./protect.js";
 
+// APP_BASE: the application base built into a stub before protocol 4, and the default for a board entry without its own
 export const BLOCK = 4096, FLASH_BASE = 0x08000000, APP_BASE = 0x0800C000, STUB_RUN = 0x20000000;
 export const F4_MAGIC = 0x46345342;	// 'F4SB': ERASE, XERASE and RESET carry it
 export const MEM_INTERNAL = 0, MEM_SPI = 1;
@@ -62,6 +64,13 @@ export function f405Sectors(flashKb = 1024) {
 	return out;
 }
 
+// The sector an application base starts (above sector 0): its first word is the commit, erased first and written last
+export function commitSector(appBase, flashKb = 1024) {
+	const sec = f405Sectors(flashKb).find((x) => x.index > 0 && x.addr === appBase);
+	if (!sec) throw new StubError(`${hex8(appBase)} is not the start of a sector above sector 0`);
+	return sec;
+}
+
 // Whether the chip's flash size register (the loader's HELLO, the debug link's INFO_CHIP: the same register) reads less
 // than the flash the firmware owns. Some radios' chips read 512 KB while the board's flash reaches 1 MB (the codec sits
 // in the top sectors): the loader refuses everything past the register's size, so their install goes through the
@@ -85,14 +94,19 @@ export const registerShort = (flashKb, owned) => !!flashKb && owned.some(([, hi]
 
 export class F4Stub extends Stub {
 	// reopen: async () => a new stream, for a stub that enumerated again (the old port is gone), or null.
-	// board: the radio's entry of data/flash-boards.json f4stub.boards ({name, stub_id, record, v2_wiring, owned, codec}),
+	// board: the radio's entry of data/flash-boards.json f4stub.boards ({name, stub_id, record, v2_wiring, owned, codec, app_base}),
 	// what configure() sends; without one the stub stays unconfigured and only the internal flash can be read
 	constructor(stream, { log = () => {}, retries = 3, reopen = null, board = null } = {}) {
 		super(stream, { log, retries });
 		this.reopen = reopen;
 		this.board = board;
 		this.configured = false;	// the stub confirmed this.board's record (or, protocol 2, has its wiring built in)
-		this.erased = false;		// writeImage erased sector 3: a restart now starts the bootloader
+		this.erased = false;		// writeImage erased the commit sector: a restart now starts the bootloader
+	}
+
+	// Where this radio's bootloader starts the application (its record's bootloader end)
+	appBase() {
+		return this.board?.app_base ?? APP_BASE;
 	}
 
 	async enterFromRFoundry(image, progress = () => {}, opts = {}) {
@@ -139,7 +153,7 @@ export class F4Stub extends Stub {
 	// The last HELLO echoes exactly this radio's record, with the application base the page writes from
 	echoes() {
 		const b = this.board, i = this.info;
-		return !!(b && i && i.version >= CONFIG_VERSION && i.boardId === b.stub_id && i.appBase === APP_BASE && equal(i.record, fromHex(b.record)));
+		return !!(b && i && i.version >= CONFIG_VERSION && i.boardId === b.stub_id && i.appBase === this.appBase() && equal(i.record, fromHex(b.record)));
 	}
 
 	// Send the radio's board record (CONFIG) and check the echo in the next HELLO; the stub writes nothing before. A stub
@@ -304,7 +318,7 @@ export class F4Stub extends Stub {
 		}
 	}
 
-	// System reset: the bootloader runs, then the application (or stays in DFU if sector 3 holds none)
+	// System reset: the bootloader runs, then the application (or stays in DFU if the commit word is blank)
 	resetChip() {
 		return this.request(OP.RESET, be32(F4_MAGIC), { retries: 0 });
 	}
@@ -329,7 +343,8 @@ export class F4Stub extends Stub {
 			if (!owned.some(([lo, hi]) => lo <= addr && addr + data.length <= hi))
 				throw new StubError(`image data at ${hex8(addr)} is outside the flash the firmware owns: a codec-merged image or the wrong radio?`);
 		}
-		if (!segs.length || segs[0][0] !== APP_BASE || segs[0][1].length < 8) throw new StubError(`the image must start at ${hex8(APP_BASE)} with the vector table`);
+		const base = this.appBase();
+		if (!segs.length || segs[0][0] !== base || segs[0][1].length < 8) throw new StubError(`the image must start at ${hex8(base)} with the vector table`);
 		const sp = (segs[0][1][0] | (segs[0][1][1] << 8) | (segs[0][1][2] << 16) | (segs[0][1][3] << 24)) >>> 0;
 		if ((sp & 0x2FFE0000) >>> 0 !== 0x20000000) throw new StubError(`the image's first word ${hex8(sp)} is not a RAM stack pointer: the bootloader would not start it`);
 		const sectors = [], changed = [];
@@ -366,8 +381,9 @@ export class F4Stub extends Stub {
 		if (hit.length) throw Object.assign(new StubError(`sector(s) ${hit.join(", ")} hold the radio's codec (its descriptor at ${hex8(codec[1] - DESC_LEN)} says so), which this build would erase: nothing was written. Install with the codec read back from the radio or taken from the stock file, which moves it`), { codecGuard: true });
 	}
 
-	// Install a build, in the order the stub's interlock enforces: erase sector 3 (the bootloader stays in DFU from
-	// here to the end), erase and program every other changed sector, program sector 3 but its first word, verify all
+	// Install a build, in the order the stub's interlock enforces: erase the commit sector (the bootloader no longer
+	// starts the application from here to the end), erase and program every other changed sector, program the commit
+	// sector but its first word, verify all
 	// by CRC, program the first word (the commit), verify it. onKept(sector) runs before anything is erased, for each
 	// sector to be rewritten that holds bytes that are not the firmware's (keep a copy). progress(done, total, what).
 	// Returns {written, same}.
@@ -379,25 +395,26 @@ export class F4Stub extends Stub {
 		const by = new Map(p.sectors.map((s) => [s.index, s]));
 		for (const i of p.changed) this.guard("progmem", by.get(i).addr - FLASH_BASE, by.get(i).addr + by.get(i).size - FLASH_BASE, "erase");	// before the first erase
 		for (const i of p.changed) if (by.get(i).kept) await onKept(by.get(i));
-		const order = [3, ...p.changed.filter((i) => i !== 3)];
-		const s3 = by.get(3);
-		this.erased = true;	// from here a restart starts the bootloader (sector 3 blank) until the commit word
-		await this.erase(3);
+		const base = this.appBase(), c = commitSector(base, this.info.flashKb).index;
+		const order = [c, ...p.changed.filter((i) => i !== c)];
+		const cs = by.get(c);
+		this.erased = true;	// from here a restart starts the bootloader (commit word blank) until the commit word
+		await this.erase(c);
 		for (const [n, i] of order.slice(1).entries()) {
 			progress(n + 1, order.length, i);
 			await this.erase(i);
 			await this.program(by.get(i).addr, by.get(i).data);
 		}
-		progress(order.length, order.length, 3);
-		await this.program(APP_BASE + 4, s3.data.subarray(4));
+		progress(order.length, order.length, c);
+		await this.program(base + 4, cs.data.subarray(4));
 		const bad = [];
 		for (const i of order) {
-			const want = i === 3 ? concat(new Uint8Array([0xFF, 0xFF, 0xFF, 0xFF]), s3.data.subarray(4)) : by.get(i).data;
+			const want = i === c ? concat(new Uint8Array([0xFF, 0xFF, 0xFF, 0xFF]), cs.data.subarray(4)) : by.get(i).data;
 			if ((await this.diff(want, by.get(i).addr)).length) bad.push(i);
 		}
 		if (bad.length) throw new StubError(`verify before the commit: sector(s) ${bad.join(", ")} differ. Nothing is committed: the radio starts in its bootloader until an install finishes`);
-		await this.program(APP_BASE, s3.data.subarray(0, 4));
-		if ((await this.diff(s3.data.subarray(0, BLOCK), APP_BASE)).length) throw new StubError("the commit word did not verify");
+		await this.program(base, cs.data.subarray(0, 4));
+		if ((await this.diff(cs.data.subarray(0, BLOCK), base)).length) throw new StubError("the commit word did not verify");
 		return { written: order.length, same: p.sectors.length - order.length };
 	}
 

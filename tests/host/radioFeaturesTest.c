@@ -3658,6 +3658,61 @@ static void test_vox(void)
 	chans[7].vox = false;
 }
 
+static void set_key_beep_off(radio_settings_t *s) { s->key_beep = false; }
+
+// A key press, a key's edge or a beep: VOX waits RADIO_VOX_SOUND_GUARD_MS (a key's click next to the microphone, the
+// speaker), then keys on the voice as usual
+static void test_vox_sound_guard(void)
+{
+	start();
+	settings(set_vox_all);
+	hw.mic = 0;
+	run(200);
+	// A key press: its beep asked for (the UI asks on every press). Voice right after it doesn't key
+	req(RREQ_BEEP, BEEP_KEY);
+	hw.mic = 90;
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && !sm.view.vox_keyed);
+	run(RADIO_VOX_SOUND_GUARD_MS);
+	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed);
+	hw.mic = 0;
+	run(sm.set.vox_tail_ms + 200);
+	CHECK(sm.view.state == RS_IDLE);
+	// The same with key beeps off: the press still counts
+	settings(set_key_beep_off);
+	req(RREQ_BEEP, BEEP_KEY);
+	hw.mic = 90;
+	run(RADIO_VOX_SOUND_GUARD_MS - 100);
+	CHECK(sm.view.state == RS_IDLE);
+	run(300);
+	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed);
+	hw.mic = 0;
+	run(sm.set.vox_tail_ms + 200);
+	CHECK(sm.view.state == RS_IDLE);
+	// A key going down (the input task, before any press event)
+	radio_sm_vox_sound(&sm, now);
+	hw.mic = 90;
+	run(RADIO_VOX_SOUND_GUARD_MS - 100);
+	CHECK(sm.view.state == RS_IDLE);
+	run(300);
+	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed);
+	// While keyed a press doesn't unkey: the voice goes on
+	req(RREQ_BEEP, BEEP_KEY);
+	run(500);
+	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed);
+	// Touch tones are PTT's only: a VOX transmission sends none, and the keys stay the UI's
+	CHECK(!sm.view.dtmf_ready);
+	int dtmf_calls = hw.dtmf_calls;
+	req(RREQ_DTMF, '5' | 0x100);
+	run(200);
+	req(RREQ_DTMF, '5');
+	run(100);
+	CHECK(hw.dtmf_calls == dtmf_calls && hw.dtmf == 0 && sm.view.state == RS_TX);
+	hw.mic = 0;
+	run(sm.set.vox_tail_ms + 200);
+	CHECK(sm.view.state == RS_IDLE);
+}
+
 static void set_batt_off(radio_settings_t *s) { s->battery_off_s = 60; }
 
 static void test_battery(void)
@@ -4942,6 +4997,7 @@ int main(void)
 	test_dtmf_tail();
 	test_tot_tones_and_clamps();
 	test_vox();
+	test_vox_sound_guard();
 	test_vox_burst();
 	test_battery();
 	test_no_battery();

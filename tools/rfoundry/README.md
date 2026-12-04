@@ -133,12 +133,61 @@ The serial route loads `tools/serial_loader.py`, `tools/hrc7000_codec.py` and `s
 rfoundry executable carries them. A `pipx` install from the subdirectory doesn't, and says so. Neither route of rfoundry
 has flashed a radio yet; the tools it wraps have.
 
+### Radios on the vendor USB protocol (`usb-ymodem`)
+
+Some radios speak a vendor protocol on two USB bulk endpoints (`rfoundry/usbymodem.py`; a board with a
+`[flash.ymodem]` table in its `board.toml`, [board-registry.md](../../docs/dev/board-registry.md)). Its stock firmware
+answers a command session in normal mode; its bootloader takes images through a YMODEM-like update. These commands
+only read, and work on a board that has the table even while its `[flash] family` is still `none`:
+
+```
+rfoundry detect --board BOARD --no-probe      USB descriptors (nothing is sent to the firmware); usblp check on Linux
+rfoundry stock-info --board BOARD             radio on normally: model, firmware version, memory map, the verdict
+rfoundry loader-info --board BOARD            radio in update mode: the bootloader's name from its handshake only
+rfoundry stock-read --board BOARD --config -o ~/private/config.bin
+                                              the configuration block below the application
+rfoundry stock-read --board BOARD --mem progmem --addr 0x08008000 --length 0xF8000 -o ~/private/app.bin
+rfoundry stock-read --board BOARD --mem spi --addr 0 --length 0x1000000 -o ~/private/spi.bin
+```
+
+The radio has the same USB ids in both modes, so rfoundry asks you to confirm the mode before it sends anything
+(`--yes` skips the question). `stock-read` writes only a new file you name, and refuses one inside a git work tree
+unless git ignores it there: a readout of a radio is never committed. The device ID (info item 2) is never read.
+
+`rfoundry flash IMAGE --board BOARD` on the `usb-ymodem` family (`--dry-run` prints what would be sent and sends
+nothing) refuses, before the bootloader erases anything:
+
+| Gate | Refused when |
+|---|---|
+| Image | the vector table or the size isn't one the bootloader takes, or it doesn't fit from `load_base` |
+| Protected flash | a `[[flash.protect]]` region lies anywhere from `load_base` to the end of flash, or `load_base` isn't the image's base (what lies below it, the bootloader and its data, is never erased or written) |
+| Firmware | the radio, switched on normally, reports a model or firmware version the table doesn't accept, or one it refuses, or a programming password; or nothing answers (unless RadioFoundry for this board answers on the debug link) |
+| Bootloader | its name is one the table refuses, or isn't one it accepts |
+| Codec | the board has a codec route: this update mode's erase extent is unknown, so the codec can't be kept or written yet |
+
+The image goes as the vendor's tool sends a firmware file: a file of at least the table's smallest size (the image
+padded with 0xFF to it), whose length is in the header, sent in 1 KB blocks padded with 0xFF to whole 4 KB units.
+`--simulate stock` runs the whole install against the fake radio (`rfoundry/fakeymodem.py`).
+
+An image whose USB doesn't come up leaves the radio's normal mode silent, so the firmware gate has nothing to ask:
+`--skip-firmware-check` skips it (the bootloader gate still runs before the erase), to install the next image.
+
+The way back to stock is the application area read before the first install (`stock-read --mem progmem` from
+`load_base` to the end of flash) written back the same way:
+
+```
+rfoundry stock-restore ~/private/app.bin --board BOARD [--dry-run] [--skip-firmware-check]
+```
+
+It cuts the trailing 0xFF (erased flash, which the update writes again) and refuses a readout with data past the
+table's largest image, or larger than the area from `load_base`. Every gate of `flash` applies.
+
 ### USB access
 
 | System | Once |
 |---|---|
 | macOS | nothing |
-| Linux | a udev rule for the bootloader (0483:DF11), which rfoundry prints when access is denied; for the radio's serial port, membership of the `dialout` group (`sudo usermod -aG dialout $USER`, then log in again) |
+| Linux | a udev rule for the bootloader (0483:DF11), which rfoundry prints when access is denied; on the vendor USB protocol, the printer driver usblp may hold the radio's interface: `rfoundry detect --board BOARD` says how to release it (rfoundry never runs sudo), and access to the device node may need group `lp` or a udev rule, which rfoundry prints; for the radio's serial port, membership of the `dialout` group (`sudo usermod -aG dialout $USER`, then log in again) |
 | Windows | bind the bootloader ("Digital Radio in USB mode", 0483:DF11) to WinUSB with Zadig, once ([steps](../../docs/user/02-installing.md#windows-the-bootloader-driver)); rfoundry prints them when it can't open the bootloader. The radio's serial port needs no driver |
 
 ## For developers
@@ -154,6 +203,8 @@ has flashed a radio yet; the tools it wraps have.
 | `rfoundry/codecsave.py` | the codec read back from a radio that runs RadioFoundry (where stock keeps it, or where the merge placed it), checked by hash, saved in the config directory and written back where the radio's codec can't be kept or checked |
 | `rfoundry/bootkey.py` | the bootloader key from a radio that runs RadioFoundry, found in its bootloader by the key's hash |
 | `rfoundry/fakedfu.py` | a fake bootloader with a flash model, for the tests and `--simulate` |
+| `rfoundry/usbymodem.py` | the vendor USB protocol (family `usb-ymodem`): the stock firmware's read-only session, the bootloader's YMODEM-like update, the write gates, the stock readout trim, the usblp check |
+| `rfoundry/fakeymodem.py` | a fake radio for it (normal mode and update mode, any bootloader name), for the tests and `--simulate` |
 | `rfoundry/serialflash.py` | the HR_C7000 radios over the programming cable: the route choice, the codec slot, and the calls into `stub/stubtool.py` and `tools/serial_loader.py` |
 | `rfoundry/release.py`, `state.py`, `cli.py` | GitHub downloads, the remembered probe, the commands |
 

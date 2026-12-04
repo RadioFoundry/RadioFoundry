@@ -570,8 +570,20 @@ static void sys_line_check(void)
 
 #if CONFIG_DMR
 // The soft combiner (dmr-modem.md 2.2.1), about 2 KB of heap, held only while DMR runs: set and freed by this task,
-// the one that combines
-static const dmrSoftHoldOps_t soft_ops = { pvPortMalloc, vPortFree, lock, unlock };
+// the one that combines. It improves decoding; DMR runs without it. So it is taken only from a free block that holds it
+// and SOFT_HEAP_SPARE more, else left for the next poll (dmrSoftHoldSet tries again): never through the malloc-failed
+// hook, which restarts the radio. On a board with a small heap the space can still be another mode's for a moment
+// (the prompt FIFO's ring, freed when its path ends: i2s_pcm.c)
+#define SOFT_HEAP_SPARE		1024u
+
+static void *soft_alloc(size_t n)
+{
+	HeapStats_t hs;
+	vPortGetHeapStats(&hs);
+	return hs.xSizeOfLargestFreeBlockInBytes >= n + SOFT_HEAP_SPARE ? pvPortMalloc(n) : NULL;
+}
+
+static const dmrSoftHoldOps_t soft_ops = { soft_alloc, vPortFree, lock, unlock };
 static dmrSoftHold_t soft_hold = { &eng.soft, &soft_ops, { 0 } };
 #endif
 

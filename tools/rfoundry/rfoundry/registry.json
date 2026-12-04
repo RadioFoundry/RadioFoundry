@@ -138,6 +138,8 @@
      "magic": "TUNE"
     }
    },
+   "ymodem": null,
+   "spi_size": 0,
    "build_options": [],
    "cps_radio_types": [
     6
@@ -314,11 +316,213 @@
      "idle": []
     }
    },
+   "ymodem": null,
+   "spi_size": 16777216,
    "build_options": [],
    "cps_radio_types": [
     8,
     10
    ]
+  },
+  "dm1702": {
+   "id": "dm1702",
+   "name": "Baofeng DM-1702",
+   "model": "DM-1702",
+   "part_of": null,
+   "platform": "stm32f4",
+   "platform_stubs": [
+    "stub/stm32f4"
+   ],
+   "family": "usb-ymodem",
+   "link": "usb",
+   "release": "testing",
+   "debuglink_names": [
+    "DM-1702",
+    "DM-1702 PB14",
+    "dm1702"
+   ],
+   "rom_base": 134217728,
+   "app_base": 134250496,
+   "flash_end": 135266304,
+   "app_region": [
+    134250496,
+    135004160
+   ],
+   "sectors": [
+    [
+     2,
+     134250496,
+     16384
+    ],
+    [
+     3,
+     134266880,
+     16384
+    ],
+    [
+     4,
+     134283264,
+     65536
+    ],
+    [
+     5,
+     134348800,
+     131072
+    ],
+    [
+     6,
+     134479872,
+     131072
+    ],
+    [
+     7,
+     134610944,
+     131072
+    ],
+    [
+     8,
+     134742016,
+     131072
+    ],
+    [
+     9,
+     134873088,
+     131072
+    ],
+    [
+     10,
+     135004160,
+     131072
+    ],
+    [
+     11,
+     135135232,
+     131072
+    ]
+   ],
+   "protected": [
+    [
+     134217728,
+     134250496
+    ]
+   ],
+   "protect": [],
+   "keep_codec_supported": false,
+   "first_stage": null,
+   "codec_tool": "codec_extract",
+   "codec_stock": [
+    "f76bd53c6d4dae86d84efb6fde17343376c3813dfbfbb3a2b70ef9fb7c3bbd1a"
+   ],
+   "codec": {
+    "id": null,
+    "windows": null,
+    "installed": [],
+    "sources": null
+   },
+   "codec_code": null,
+   "codec_slot": null,
+   "codec_run": null,
+   "codec_tables": null,
+   "loader_id": null,
+   "loader_keys": null,
+   "loader_sign": "",
+   "bootloader_steps": [
+    "Switch the radio off with the volume knob.",
+    "Hold # and switch it on; the screen stays black (docs/spec/hardware-dm1702.md 7)."
+   ],
+   "stock_download": null,
+   "key_sha256": null,
+   "key_prefix": null,
+   "dfu_ids": null,
+   "dfu_string1": null,
+   "dfu_product": null,
+   "dfu_layout": null,
+   "original_version": null,
+   "original_backup": null,
+   "stub": {
+    "tool": "f4stub",
+    "id": 6,
+    "tested": true,
+    "hse": 8000000,
+    "boot_end": 134250496,
+    "spi": {
+     "bus": 1,
+     "mode": 0,
+     "hz": 4500000,
+     "af": 5,
+     "sck": "PB3",
+     "miso": "PB4",
+     "mosi": "PB5",
+     "cs": "PD7",
+     "idle": []
+    }
+   },
+   "ymodem": {
+    "vid": 1155,
+    "pid": 22400,
+    "read_base": 134234112,
+    "load_base": 134250496,
+    "image": [
+     651008,
+     1011712
+    ],
+    "sp": [
+     536870912,
+     537001984
+    ],
+    "models": [
+     {
+      "name": "DMR1702",
+      "length_bytes": 1,
+      "chunk": 40,
+      "skip_items": [
+       15
+      ]
+     },
+     {
+      "name": "DM1702S",
+      "length_bytes": 2,
+      "chunk": 256
+     }
+    ],
+    "loaders": [
+     "MD1702-V1"
+    ],
+    "refuse_loaders": {
+     "MD1706-V2": "a radio with this bootloader stopped working after a firmware reflash; its update protocol is not known (hardware-dm1702.md 10.1)",
+     "MD1702-V2": "an update through it failed once, and whether the vendor tool's later change fixed that is not known (hardware-dm1702.md 10.1)"
+    },
+    "firmware": [
+     "V02",
+     "L02"
+    ],
+    "refuse_firmware": {
+     "L05": "the firmware of the radios with the MD1706-V2 bootloader; old firmware on an L05 radio or L05 on an old one can leave it dead (hardware-dm1702.md 10.1)"
+    }
+   },
+   "spi_size": 16777216,
+   "build_options": [
+    {
+     "name": "USB_PINS",
+     "title": "USB pins",
+     "help": "Which of the MCU's USB cores the radio's micro USB port is wired to is not known yet. Try PA11/PA12 first; if the radio doesn't show up on USB, try PB14/PB15.",
+     "values": [
+      {
+       "id": "pa11",
+       "title": "PA11/PA12",
+       "text": "the OTG_FS core",
+       "board_name": "DM-1702"
+      },
+      {
+       "id": "pb14",
+       "title": "PB14/PB15",
+       "text": "the OTG_HS core's full speed PHY",
+       "board_name": "DM-1702 PB14"
+      }
+     ]
+    }
+   ],
+   "cps_radio_types": []
   },
   "dm1801pro": {
    "id": "dm1801pro",
@@ -439,6 +643,8 @@
      7471104
     ]
    },
+   "ymodem": null,
+   "spi_size": 16777216,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -568,6 +774,8 @@
      7471104
     ]
    },
+   "ymodem": null,
+   "spi_size": 16777216,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -735,6 +943,8 @@
      "idle": []
     }
    },
+   "ymodem": null,
+   "spi_size": 16777216,
    "build_options": [
     {
      "name": "BAND",
@@ -954,6 +1164,8 @@
      ]
     }
    },
+   "ymodem": null,
+   "spi_size": 16777216,
    "build_options": [],
    "cps_radio_types": [
     5
@@ -1145,6 +1357,8 @@
      "idle": []
     }
    },
+   "ymodem": null,
+   "spi_size": 16777216,
    "build_options": [
     {
      "name": "POWER",
@@ -1282,6 +1496,8 @@
      "data": 2093056
     }
    },
+   "ymodem": null,
+   "spi_size": 2097152,
    "build_options": [],
    "cps_radio_types": []
   }

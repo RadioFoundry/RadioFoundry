@@ -112,6 +112,27 @@ test("DM-1701 install: sector 3 erased first and committed last, codec sectors u
 	assert.deepEqual(await s2.writeImage(owned, segs), { written: 0, same: r.written + r.same });
 });
 
+test("a board whose application starts at sector 2: sector 2 erased first and committed last, sectors 0 and 1 untouched", async () => {
+	const { radio } = await running();
+	const rec = fromHex(boards.dm1701.record);
+	rec.set([0x08, 0x00, 0x80, 0x00], 8);	// the record's bootloader end: 0x08008000
+	const low = { ...boards.dm1701, name: "sector 2 test board", record: toHex(rec), app_base: 0x08008000,
+		owned: [[0x08008000, boards.dm1701.owned[0][1]]] };
+	const s = new F4Stub(radio.serialStream(), { log: quiet, reopen: async () => radio.serialStream(), board: low });
+	await s.enterFromRFoundry(image, () => {}, { entry: stubJson.run });
+	await s.configure();
+	assert.equal(s.info.appBase, 0x08008000);
+	const boot = at(radio, 0x08000000, 0x8000).slice();
+	const segs = [[0x08008000, app(4, 0x30000)]];
+	await s.writeImage(low.owned, segs);
+	const erases = radio.events.filter((e) => e.startsWith("erase "));
+	assert.equal(erases[0], "erase 2", "the commit sector first");
+	assert.ok(!erases.some((e) => /^erase (0|1)$/.test(e)), "the bootloader's sectors never erased");
+	assert.ok(equal(at(radio, 0x08000000, 0x8000), boot));
+	assert.ok(equal(at(radio, 0x08008000, 0x30000), segs[0][1]));
+	await assert.rejects(s.writeImage(low.owned, [[APP_BASE, app(5, 0x1000)]]), /must start at 0x08008000/);
+});
+
 test("MD-380: sectors 3-10 are the application's, the codec sector stays as it is", async () => {
 	const { sim, radio } = await running("md380");
 	const owned = fb.f4stub.boards.md380.owned;
@@ -234,10 +255,10 @@ test("backup through the loader, every loader board: the security registers over
 		assert.ok(b.get("security-registers").complete, "read before the hand-over, and again through the loader");
 		assert.deepEqual(b.get("security-registers").data, radio.security);
 		assert.equal(b.parts.filter((x) => x.what === "security-registers").length, 1, "the two reads agree: one copy");
-		const internal = b.get("internal-flash");
-		assert.equal(internal.addr, APP_BASE);
+		const internal = b.get("internal-flash"), base = fb.f4stub.boards[id].app_base;
+		assert.equal(internal.addr, base, id);
 		assert.ok(internal.complete);
-		assert.deepEqual(internal.data, radio.flash.subarray(APP_BASE - 0x08000000));
+		assert.deepEqual(internal.data, radio.flash.subarray(base - 0x08000000));
 		const spi = b.get("spi-flash");
 		assert.ok(spi.complete);
 		assert.deepEqual(spi.data, radio.spi);
@@ -437,7 +458,7 @@ test("CONFIG against stub/f4stub.py's simulated stub: the record goes out byte f
 		assert.ok(s.configured, bid);
 		assert.equal(sent[1][1], OP.CONFIG);
 		assert.equal(toHex(sent[1].subarray(6)), vectors.records[bid], `${bid}: CONFIG payload`);
-		assert.equal(s.info.appBase, APP_BASE);
+		assert.equal(s.info.appBase, fb.f4stub.boards[bid].app_base, bid);
 		assert.equal(s.info.boardId, fb.f4stub.boards[bid].stub_id);
 	}
 });

@@ -17,6 +17,7 @@ and what has been checked on it.
 | [TYT MD-UV380](#tyt-md-uv380) | TYT MD-UV390, Retevis RT3S, TYT MD-UV390 Plus 10 W | Built on the UV380 family code, with the MD-UV380's keys, display, power tables and GPS. Run on radios by community testers. |
 | [TYT MD-9600](#tyt-md-9600) | Retevis RT90 | One image serves every board revision. On a V1-V3 radio, FM and DMR on both bands, DMR voice and data, text messages, roaming, scan, dual watch, APRS, the hotspot, each split duplex half and the USB network services work on air, with every power level checked on a wattmeter on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision once. Open: V4 boards have not run on a radio, one V4A/V5 report has DMR transmit dropping out (#750), and SFR loses inbound voice frames. |
 | [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio. |
+| [Baofeng DM-1702](#baofeng-dm-1702) | Baofeng DM-X, Baofeng DM-1702B, Retevis RT72 | Bring-up: runs on a radio with USB, the debug link, the display, the keys, PTT, the LED, the volume knob and settings kept in the data flash. FM and DMR receive and transmit work, DMR at low and high power through a hotspot, DMR voice with the codec merged from the radio's own stock firmware. P25 Phase 1 and NXDN (4800 bit/s) voice work both ways through a hotspot. APRS transmits and receives, GPS gets a fix, and rfoundry installs it and updates it through the flash stub. Open: the high power level (unmeasured), a repeater test. |
 <!-- end generated -->
 
 [Planned radios](#planned-radios) lists the radios that aren't built yet.
@@ -136,6 +137,7 @@ port and addresses its driver knows.
 | DM-32UV | Programming cable (no USB) | Can't program it directly. RadioFoundry keeps the codeplug 7 MB into the radio's data flash, so the addresses qdmr's driver uses land in the stock area, where RadioFoundry refuses writes. Edit the codeplug in qdmr, save it as YAML, and write it with `dm32_migrate.py restore --yaml FILE` ([Moving from stock DM-32UV firmware](19-moving-from-stock-dm32.md)), which adds the offset. The radio reports radio type 6 (MD-UV380) for now |
 | DB25-D PRO | Programming cable, K1 jack ([below](#programming-the-db25-d-pro-over-the-cable)) | Reports type 6. The codeplug sits at the DM-1701's addresses, so qdmr's MD-UV380 driver should work. Not tried |
 | DM-1801 Pro | Programming cable | Not listed |
+| DM-1702 | USB | Radio type 6. qdmr's driver for the open-firmware MD-UV380 (`-R openuv380` in dmrconf); checked with qdmr 0.15.1, read and write. The radio keeps the codeplug 13 MB into its data flash, above the stock codeplug, and answers qdmr's addresses from there |
 
 ### Codeplug files from the original firmware
 
@@ -178,7 +180,7 @@ Follow [Installing](02-installing.md) with these values:
 | P1, P2 | The two front function keys | **Previous zone**, **Next zone** |
 | SK1 | The top side key, above **PTT** | **Monitor**. Held with **PTT** at power-on, it starts the bootloader |
 | SK2 | The side key below **PTT** | **A/B**: press to switch A / B in dual watch, hold for dual watch on or off. The talk target picker is on hold **#** |
-| SK3 | The lowest side key | **Power level**. Press: the next power level. Hold 1.5 s: emergency. A build without emergency says "Voice prompts: not in this build" on a hold |
+| SK3 | The lowest side key | **Power level**. Press: the next power level. Hold 1.5 s: emergency. A build without emergency gives the hold to Speak status ([Voice prompts](17-settings.md#voice-prompts)) |
 | **PTT** | | **PTT** |
 | Channel knob | | Channel knob |
 
@@ -821,6 +823,130 @@ A 128 x 64 monochrome screen.
 - No hotspot, DTMF, USB network or IP services: they all need the transmitter.
 - No APRS: the radio doesn't pass its received audio to the decoder yet.
 - No air band or broadcast receiver, and no vibration motor.
+
+## Baofeng DM-1702
+
+Also sold as the Baofeng DM-X, the DM-1702B and the Retevis RT72. A handheld for 136-174 and 400-470 MHz with a 4 x 4
+keypad, a volume knob with the power switch, two side keys under **PTT**, an orange top key and a 160 x 128 color
+screen. Some units carry a GPS module.
+
+**In bring-up.** Tested on one radio (the MD1702-V1 bootloader, stock firmware V02.02.023). There are no release images
+yet: build it yourself ([Building it yourself](02-installing.md#building-it-yourself)). Every check is in the
+[bring-up record](../testing/dm1702-bringup.md), and the hardware facts in the [hardware page](../spec/hardware-dm1702.md).
+
+### Installing on the DM-1702
+
+The web installer doesn't install this radio yet. `rfoundry` does
+([rfoundry on the command line](02-installing.md#advanced-rfoundry-on-the-command-line)), through the radio's own
+update mode. Before anything is erased, rfoundry refuses a radio whose bootloader or stock firmware it doesn't take
+(the MD1702-V2 and MD1706-V2 bootloaders, the L05 firmware).
+
+1. With the radio on its stock firmware and switched on normally, check it and save its application area. The file is
+   your way back to stock and the source of the voice codec. Keep it to yourself: it holds Baofeng's firmware.
+
+   ```
+   rfoundry stock-info --board dm1702
+   rfoundry stock-read --board dm1702 --mem progmem --addr 0x08008000 --length 0xF8000 -o ~/private/dm1702-app.bin
+   ```
+
+2. Install, with the codec taken from that file:
+
+   ```
+   rfoundry flash rfoundry_dm1702.bin --board dm1702 --stock ~/private/dm1702-app.bin
+   ```
+
+   rfoundry asks for update mode: switch the radio off with the volume knob, hold **#** and switch it on. The screen
+   stays black.
+
+The update mode can't keep the codec, so every install through it writes the codec again. Later installs need no
+`--stock`: rfoundry reads the codec back from the running RadioFoundry first.
+
+Once RadioFoundry runs, it updates without update mode. It writes only the sectors that changed and restarts the
+radio; the codec stays:
+
+```
+rfoundry flash rfoundry_dm1702.bin --board dm1702 --route stub
+```
+
+If that stops halfway, the radio may not start RadioFoundry. Put it in update mode (**#** at power-on) and install
+again the first way.
+
+| Item | DM-1702 |
+|---|---|
+| Update mode | Hold **#** while you switch the radio on with the volume knob. The screen stays black |
+| USB device in update mode | 0483:5780. On Linux the `usblp` printer driver takes it unless it is blocked |
+| Board name | `dm1702` |
+| USB pins | The default image (PA11/PA12) works on the tested radio. If a radio doesn't appear on USB, try the `USB_PINS=pb14` image |
+| Going back to stock | `rfoundry stock-restore ~/private/dm1702-app.bin --board dm1702`, in update mode. RadioFoundry keeps its own data at the top of the data flash and never writes the stock codeplug, so the stock firmware finds its settings and channels as they were |
+
+### DM-1702 keys
+
+| Key | Role |
+|---|---|
+| MENU | **OK** |
+| EXIT/BACK | **Back** |
+| ▲, ▼ | **Up**, **Down** |
+| **\*** | Quick settings |
+| **#** | Actions. Hold for the talk target picker. Held at power-on, it starts update mode |
+| SK1 | The upper key under **PTT**: **Monitor** |
+| SK2 | The lower key under **PTT**: **A/B**. Press to switch A / B in dual watch, hold for dual watch on or off |
+| **PTT** | **PTT** |
+| Orange top key | **Power level**. Press: the next power level. Hold 1.5 s: emergency. A build without emergency gives the hold to Speak status |
+
+**Settings > Keys** can give SK1, SK2 and the orange key (shown as "Orange") other jobs. There is no channel knob: channels change with ▲ and ▼.
+
+### DM-1702 power levels
+
+Two levels, 1 W and 5 W, set from the radio's own factory calibration. Change them with **\***, **1**. The 5 W level
+hasn't been measured with a wattmeter: on an SDR it read only 3 dB over 1 W.
+
+### DM-1702 battery
+
+A 2-cell Li-ion pack, read through a divider checked against a meter at two charge levels.
+
+| Level | Below |
+|---|---|
+| Low | 6.8 V |
+| Critical (transmit refused) | 6.4 V |
+
+### DM-1702 power switch and display
+
+The power switch is on the volume knob. RadioFoundry doesn't read the switch yet, so it gets no warning before the
+power goes and saves nothing on the way out. Settings are saved 2 s after you change them: wait that long before
+you switch off.
+
+The screen is 160 x 128. The backlight is on or off, with no dimming. In **Settings > Display > Backlight Dim/Off**
+it stays at full brightness until the second of the two times (30s/2m: off after 2 minutes), and the "…/dim"
+choices keep it on.
+
+### What the DM-1702 lacks today
+
+- In NXDN mode the GPS doesn't get a fix: get one in FM, DMR or P25 first, and it holds when you switch to NXDN.
+- RSSI in dBm isn't calibrated.
+- In USB network mode, Windows loses about a third of the packets. Linux loses none.
+
+### Verified on the DM-1702
+
+Tested on one DM-1702, through a duplex hotspot and against an SDR where RF is involved:
+
+| Area | Verified |
+|---|---|
+| Basics | Boot, display, keys, LED, battery reading, the volume knob, settings and the codeplug kept in the data flash |
+| FM | Receive and transmit, CTCSS and DCS both ways, the 1750 Hz burst, DTMF, the roger beep |
+| DMR voice | Group calls received, and private calls to the hotspot's Parrot played back, at 1 W and 5 W, with the codec from the radio's own stock firmware |
+| P25 Phase 1 | Voice both ways through the hotspot |
+| NXDN | Voice both ways at 4800 bit/s through the hotspot; both ways at 9600 bit/s against an SDR (calls decoded and played; no second radio heard) |
+| APRS | Packets sent on FM decode off air; packets from an SDR decode on the radio |
+| GPS | A fix outdoors with 10 satellites, on a unit with the module |
+| Scan | Zone scan and dual watch |
+| Power | Battery saver |
+| Programming | Codeplug reads and writes through `tools/cps_client.py` |
+| Installing | Update mode through rfoundry; updates through the flash stub (`--route stub`) |
+| USB network | The switch to network mode, an address from the computer, the status page and the debug link over UDP |
+| VOX | Keys on the voice, not on key presses or beeps (the level from the microphone's digital audio) |
+| Voice prompts | A phrase pack written with `tools/voice_pack.py`; channel, zone and VFO changes and Speak status spoken, PTT stops a sentence |
+
+Not tested yet: DMR through a repeater.
 
 ## Planned radios
 

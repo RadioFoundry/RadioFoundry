@@ -20,7 +20,7 @@
 import { hex, sha256 } from "./bytes.js";
 import { LinkError, parseRadioInfo, flashBytes, RADIO_INFO_LEN } from "./link.js";
 import { findKey } from "./bootkey.js";
-import { fromFlash, fromMoved } from "./stockfw.js";
+import { descAddr, fromFlash, fromMoved } from "./stockfw.js";
 import { profilesFor } from "./codecsave.js";
 
 export const CLIP = 2045;			// the most an R request asks (open-firmware-cps.md 2.1)
@@ -180,7 +180,7 @@ export async function keyFromImage(img, board, keyLen) {
 // (file_radio: another radio's codec an open-firmware install left there). log(text): each stage's outcome, for the trail
 export async function codecFromImage(img, base, board, fb, log = null) {
 	const profs = profilesFor(board, fb);
-	const save = (prof, segs) => segs.filter(([a]) => !(prof.placement && a === fb.descriptor.addr));
+	const save = (prof, segs) => segs.filter(([a]) => !(prof.placement && a === descAddr(prof, fb)));
 	const known = await fromFlash(img, fb, profs, base);
 	log?.(`codec search at known addresses: ${known ? known.profile.name : "none"} (${Object.keys(profs).length} profile(s))`);
 	if (known) return { ...known, save: save(known.profile, known.segments), where: "known" };

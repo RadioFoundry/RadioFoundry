@@ -82,7 +82,7 @@ def f4_vectors(out):
 	tb = f4.test_board()
 	doc["test_board"] = {"id": f4.TEST_BOARD, "name": tb["name"], "stub_id": tb["id"], "record": f4.record(tb).hex(),
 			     "owned": [list(r) for r in tb["owned"]], "codec": list(tb["codec"]),
-			     "v2_wiring": f4.record(tb)[1:] == f4.V2_WIRING}
+			     "v2_wiring": f4.record(tb)[1:] == f4.V2_WIRING, "app_base": tb["boot_end"]}
 	with open(os.path.join(out, "f4-vectors.json"), "w") as f:
 		json.dump(doc, f, indent=1)
 
@@ -132,7 +132,9 @@ def stock_layouts(out, image):
 	seen, docs = set(), []
 	for i, (sha, real) in enumerate(stockfw.PROFILES.items()):
 		group = stockfw.same_layout(real)
-		if not real.get("placement") or id(group[0]) in seen:
+		# a plain readout of the radio ("plain_base": no vendor file, no key) isn't a stock file to build: its codec comes
+		# through stockfw.from_plain, from the readout
+		if not real.get("placement") or real.get("plain_base") or id(group[0]) in seen:
 			continue
 		seen.add(id(group[0]))
 		key = synthetic_key(1000 + i)

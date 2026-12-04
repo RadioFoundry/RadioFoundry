@@ -41,6 +41,16 @@ static const hal_flash_map_t dm1701_map = {
 	.staging_addr = STAGING, .staging_size = 0x40000u,
 };
 
+// The DM-1701's areas with a voice prompts area above the staging area (voice-prompts.md 5)
+static const hal_flash_map_t voice_map = {
+	.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+	.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x1C0000u,
+	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+	.native_addr = 0x1C0000u, .native_size = 0x40000u,
+	.staging_addr = STAGING, .staging_size = 0x40000u,
+	.voice_addr = 0x240000u, .voice_size = 0x40000u,
+};
+
 // An HR_C7000-style layout: the image at +0x200000, no staging area, a calibration window inside the flash image
 static const hal_flash_map_t offset_map = {
 	.settings_addr = 0x211000u, .settings_size = 0x8000u, .journal_addr = 0x219000u,
@@ -429,7 +439,8 @@ static void test_info_and_reads(void)
 	unsigned reqs;
 
 	boot(&dm1701_map, true);
-	CHECK(op(CPSF_OP_INFO) == DL_ST_OK && rep_len == 27);
+	CHECK(op(CPSF_OP_INFO) == DL_ST_OK && rep_len == 35);
+	CHECK(g32(&rep[27]) == 0 && g32(&rep[31]) == 0);	// no voice area
 	CHECK(rep[1] == CPSF_VERSION && rep[2] == 3 && g16(&rep[3]) == BLOCK && rep[5] == CPSF_SUMS_MAX);
 	CHECK(rep[6] == CPSF_DATA_MAX && g16(&rep[7]) == CPSF_READ_MAX);
 	CHECK(g32(&rep[9]) == 0x10000u && g32(&rep[13]) == 0x20000u && g32(&rep[17]) == 0x1C0000u && g32(&rep[21]) == 0);
@@ -682,6 +693,29 @@ static void test_offset_layout(void)
 	CHECK(read_block(0x3000, got, &fmt, &reqs) && memcmp(got, b, BLOCK) == 0);
 	CHECK(sums(0x30000, 1) == DL_ST_REFUSED);
 	printf("# image at +0x200000: offsets on the wire, direct writes only, the calibration block refused\n");
+}
+
+// The voice area: INFO says where it is; its blocks are read and written at their offset, the ones past it refused
+static void test_voice_area(void)
+{
+	static uint8_t b[BLOCK], got[BLOCK];
+	uint8_t fmt;
+	unsigned reqs;
+
+	boot(&voice_map, true);
+	CHECK(op(CPSF_OP_INFO) == DL_ST_OK && rep_len == 35);
+	CHECK(g32(&rep[27]) == 0x240000u && g32(&rep[31]) == 0x40000u);
+	CHECK(begin(CPSF_MODE_DIRECT) == DL_ST_OK);
+	codeplug_block(b, 31);
+	CHECK(write_block(0x240000, b, 61) == DL_ST_OK);
+	CHECK(write_block(0x27F000, b, 61) == DL_ST_OK);	// its last block
+	CHECK(write_block(0x280000, b, 61) == DL_ST_REFUSED && refused(CPSF_R_RANGE));	// past it
+	CHECK(write_block(0x23F000, b, 61) == DL_ST_REFUSED && refused(CPSF_R_RANGE));	// the staging area below it
+	CHECK(op(CPSF_OP_COMMIT) == DL_ST_OK);
+	CHECK(memcmp(&sim_flash_data[0x240000], b, BLOCK) == 0);
+	CHECK(read_block(0x27F000, got, &fmt, &reqs) && memcmp(got, b, BLOCK) == 0);
+	CHECK(sums(0x240000, 16) == DL_ST_OK);
+	printf("# the voice area: INFO, direct writes and reads at its offset, its edges\n");
 }
 
 static bool tick_until_done(int max)
@@ -979,6 +1013,7 @@ int main(void)
 	test_info_and_reads();
 	test_direct_write();
 	test_offset_layout();
+	test_voice_area();
 	test_staged_write();
 	test_power_cuts();
 	test_bad_records();

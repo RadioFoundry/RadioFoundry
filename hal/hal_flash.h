@@ -33,9 +33,18 @@ typedef struct {
 	// docs/spec/tftp.md 4): outside every area above, never written by the open-firmware CPS. 0 size: no staged writes
 	uint32_t staging_addr;
 	uint32_t staging_size;
+	// The voice prompts' phrase pack (docs/spec/voice-prompts.md 1), written whole by tools/voice_pack.py over the fast
+	// codeplug protocol at its offset from openfw_eeprom (so it lies above that). 0 size: no voice prompts
+	uint32_t voice_addr;
+	uint32_t voice_size;
 	// Satellite TLE data (docs/spec/satellite.md): separate from update staging so TFTP and CPS-fast never share it
 	uint32_t satellite_addr;
 	uint32_t satellite_size;
+	// The open-firmware CPS's area 1 and its sector writes take wire addresses below the image's span (openfw_end -
+	// openfw_eeprom) as image addresses, at openfw_eeprom: for a board whose image isn't at flash 0 while PC tools that
+	// know only the STM32 layout (qdmr's open-firmware driver) address it from 0. Wire addresses from openfw_eeprom up
+	// stay physical, as our own tools send them (they add openfw_eeprom themselves). open-firmware-cps.md 7.1
+	bool openfw_wire_image;
 } hal_flash_map_t;
 
 // The end of the highest area of a map whose flash erases in units of erase_size (an area of size 0 is none): a chip
@@ -54,6 +63,7 @@ static inline uint32_t hal_flash_map_end(const hal_flash_map_t *m, uint32_t eras
 		m->calibration_size != 0u ? m->calibration_addr + m->calibration_size : 0u,
 		m->native_size != 0u ? m->native_addr + m->native_size : 0u,
 		m->staging_size != 0u ? m->staging_addr + m->staging_size : 0u,
+		m->voice_size != 0u ? m->voice_addr + m->voice_size : 0u,
 		m->satellite_size != 0u ? m->satellite_addr + m->satellite_size : 0u,
 	};
 	uint32_t end = 0;

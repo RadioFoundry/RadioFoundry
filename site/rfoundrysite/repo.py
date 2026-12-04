@@ -246,7 +246,8 @@ def boards(feature_names, variant_ids):
 	for r in reg["boards"]:
 		bid = r["id"]
 		r["status"] = LEVEL_STATUS[r["level"]]
-		if r["codeplug"] is None:
+		# a board in bring-up may have no flash map yet (tools/boards.py check): the site offers it no codeplug
+		if r["codeplug"] is None and r["level"] != "bring-up":
 			raise SourceError("boards/%s: no flash map with openfw_eeprom and openfw_end (tools/boards.py check)" % bid)
 		gal = path("docs", "ux", "screens", r["gallery"])
 		if not os.path.isdir(gal):
@@ -400,14 +401,15 @@ def f4_flash():
 	"""What the web flasher's loader route needs per STM32F4 radio (stub/f4stub.py BOARDS), on a radio that already
 	runs RadioFoundry: the flash its firmware owns, and the board record the stub takes in CONFIG (config_record(), as hex), so
 	the page and f4stub.py send the same bytes. v2_wiring: the radio has the wiring a protocol 2 stub had built in
-	(f4stub.V2_WIRING), so an older stub left running can still serve it. The stub image goes to f4-stub.json (f4_stub()),
+	(f4stub.V2_WIRING), so an older stub left running can still serve it. app_base: where its bootloader starts the
+	application (the record's bootloader end), the commit sector's start. The stub image goes to f4-stub.json (f4_stub()),
 	loaded only when it is used."""
 	f4 = _tool("stub", "f4stub.py")
 	v2 = f4.V2_WIRING
 	return {"app_base": f4.APP_BASE, "protocol": f4.VERSION, "record_len": f4.REC_LEN,
 		"boards": {bid: {"owned": [list(r) for r in b["owned"]], "codec": list(b["codec"]) if b["codec"] else None,
 				 "name": b["name"], "stub_id": b["id"], "record": f4.config_record(bid).hex(),
-				 "v2_wiring": f4.config_record(bid)[1:] == v2, "protect": b["protect"]}
+				 "v2_wiring": f4.config_record(bid)[1:] == v2, "protect": b["protect"], "app_base": f4.app_base(bid)}
 			   for bid, b in f4.BOARDS.items()}}
 
 
