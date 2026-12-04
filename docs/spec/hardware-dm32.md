@@ -816,8 +816,9 @@ window is 1.5 ms on both bands. The constants are fitted over the air on the SDR
 (11.4), at 137.0, 155, 173.975, 400.025, 440, 449.9, 470 and 479.975 MHz: no dead zone and no knee, so every level
 boosts to slope / (window − settle) of its own drive, 1.6 × on UHF (slope 1760 µs) and 1.5 × on VHF (1650 µs), at
 most 1.2 × the top level's, from 1.5 ms to 0.4 ms before the first symbol; the PA at 0.9 ms (UHF) and 0.5 ms (VHF).
-A boost is at least the lift, 2.15 × the 500 mW level's drive (`lift_pm` 2150 on `ref` = `dm32_floor_drive`, a drive
-a little over the PA's turn-on, so the lift follows the turn-on over the band and from radio to radio). Only the 500 mW and 1 W levels are lifted.
+A boost is at least the lift, 2.15 × the knee (`lift_pm` 2150 on `ref` = `dm32_knee_drive`, 0.92 of the 500 mW
+level's drive, at the PA's turn-on, so the lift follows the turn-on over the band and from radio to radio). The
+figures below were measured with a fixed knee within 0.94-1.02 of this one. Only the 500 mW and 1 W levels are lifted.
 Without the lift, 1.6 × the 500 mW drive left the PA dark for the first 8-11 symbols of every burst (−42 to −45 dB at the
 first symbol, −1 dB point 1.8-2.3 ms after the first symbol; the first 2 ms from the first symbol −7 to −8 dB), and a repeater that
 heard the radio weakly lost the wake-up CSBK: 0 of 10 decoded, against 30 of 45 with the lift and 6 of 10 with the
@@ -1392,9 +1393,9 @@ every level, because the factory calibration puts each radio's rows at the same 
   high, at 0.60-0.74 W, and 82-184 counts over the cliff. A curve that hits 0.5 W (√P through the same two drives,
   0.43-0.58 W) sits only 21-112 counts over the cliff, 21 at 155 MHz: 0.5 W itself lies just over the cliff there.
   The cliff moves from radio to radio, so the lowest level keeps the margin and reads up to 1.7 dB over 500 mW. On UHF
-  the cliff is 0.31-0.32 · H at every frequency, so it follows the rows, and so does the extended drive.
-- **Why not a fixed drive.** Under the turn-on the PA gives nothing; for the next 25-50 counts it comes on and creeps
-  (a key-up there reads 0.3-2 dB under its final power for 130 ms; a 20 ms pulse reads 2 dB under a 100 ms one
+  the cliff is 0.31-0.32 · H at every frequency, so the cliff follows the rows, and so does the extended drive.
+- **Why not a fixed drive.** Under the turn-on the PA gives nothing; for the next 25-50 counts the PA comes on and
+  creeps (a key-up there reads 0.3-2 dB under its final power for 130 ms; a 20 ms pulse reads 2 dB under a 100 ms one
   within 60 counts of the cliff, 0.3 dB elsewhere). The lowest stable output is 0.30-0.46 W on UHF and
   0.22-0.60 W on VHF, so 100, 200 and 250 mW are not stable everywhere and the lowest level is 500 mW. An earlier
   lowest level was a fixed drive (1085 at 400 MHz falling to 877 at 480; 925 on VHF), 20-130 counts over one radio's
@@ -1436,9 +1437,12 @@ The 500 mW column is the extended drive from the sweeps (0.5 ms envelope blocks 
 read the same as FM within 0.1 dB, and spread 0.11 dB at most.
 
 **The PA ramps.** DAC B moves in two parts on the shared APC ramp's curve (`core/radio/apc_ramp.h`), with the PA
-selected. The crawl runs between a part of the knee and the knee, which is the lowest level's drive (or the level's
-own, when lower): the PA's turn-on lies between them. The rise runs between the knee and the level's drive. The
-constants are in `boards/dm32/power_levels.h`.
+selected. The crawl runs between a part of the knee and the knee (or the level's own drive, when lower): the PA's
+turn-on lies between them. The knee is 0.92 of the lowest level's drive (`dm32_knee_drive`): swept, the turn-on is
+0.83-0.91 of that drive, and 0.92 puts the knee within 0.94-1.02 of the fixed knee the edges below were measured with.
+The key-up's start (90 % of the knee) is at or under the swept turn-on at every swept frequency, and the key-down's end
+(80 %) under it. The rise runs between the knee and the level's drive. The constants are in
+`boards/dm32/power_levels.h`.
 
 | Edge | Ramp | Then | Time |
 |---|---|---|---|

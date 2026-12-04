@@ -37,6 +37,15 @@ static inline uint16_t dm32_floor_drive(const bf_cal_power_points_t *rows, uint3
 	return (uint16_t)(d > 0 ? d : 0);
 }
 
+// The PA ramps' knee and the anchor of the DMR key-up's lift: a part of the lowest level's drive, at the PA's turn-on.
+// Swept on the measured radio, the turn-on is 0.83-0.91 of the lowest level's drive. The ramps and the lift were set
+// on a knee at the turn-on, and 0.92 of the lowest level puts the knee within 0.94-1.02 of where it was then
+#define DM32_KNEE_PM	920u
+static inline uint16_t dm32_knee_drive(uint16_t floor)
+{
+	return (uint16_t)((uint32_t)floor * DM32_KNEE_PM / 1000u);
+}
+
 // A level's drive on the held rows at a TX frequency
 static inline uint16_t dm32_level_drive(const bf_cal_power_points_t *rows, uint32_t hz, uint8_t level)
 {
@@ -52,24 +61,22 @@ static inline uint16_t dm32_level_drive(const bf_cal_power_points_t *rows, uint3
 // A level's drive at a TX frequency on this radio's held rows (bf_cal_power_held). Without calibration the levels take
 // the rows of the radio the levels were set on (its held rows at 440 and 155 MHz) but never more than the fallback
 // drive (11.3, about 2 W), the most an uncalibrated radio was given before: 500 mW and 1 W stay under it, 2.5 W and up
-// are the fallback
+// are the fallback. A row of 0 at the TX frequency counts as uncalibrated, so the PA is never keyed dark
 static inline uint16_t dm32_level_drive_at(uint32_t hz, uint8_t level)
 {
 	static const bf_cal_power_points_t typical_uhf = { .low = 1389, .mid = 1981, .high = 2912 };
 	static const bf_cal_power_points_t typical_vhf = { .low = 1360, .mid = 1840, .high = 3024 };
 	bf_cal_power_points_t rows;
-	if (bf_cal_power_held(hz, &rows)) {
+	if (bf_cal_power_held(hz, &rows) && rows.low != 0u && rows.mid != 0u && rows.high != 0u) {
 		return dm32_level_drive(&rows, hz, level);
 	}
 	uint16_t drive = dm32_level_drive(hz < DM32_UHF_FROM_HZ ? &typical_vhf : &typical_uhf, hz, level);
-	uint16_t fallback = bf_cal_power_level(hz, 0);
-	return drive < fallback ? drive : fallback;
+	return drive < BF_CAL_FALLBACK_DAC ? drive : BF_CAL_FALLBACK_DAC;
 }
 
 // The PA ramps (hardware-dm32.md 11.4): DAC B in two parts on the shared APC ramp's curve, with the PA selected. The
-// crawl runs between a part of the knee and the knee, the lowest level's drive (dm32_floor_drive) or the level's own
-// when lower: the PA's turn-on lies between them. The rise runs between the knee and the level's drive. Under about
-// 0.5 W the PA loop follows the drive over milliseconds: on a shorter crawl the control winds up while the PA is dark
+// crawl runs between a part of the knee and the knee (dm32_knee_drive, or the level's own drive when lower): the PA's
+// turn-on lies between them. The rise runs between the knee and the level's drive. Under about 0.5 W the PA loop follows the drive over milliseconds: on a shorter crawl the control winds up while the PA is dark
 // and the carrier then comes up in 0.1-0.2 ms, which put the adjacent channel 17-30 dB under the carrier at the top of
 // the UHF band.
 // The key-up crawls 15 ms from 90 % of the knee (from 80 % the first part is dark and the edge came later and harder),

@@ -27,15 +27,14 @@ static void test_measured(void)
 	CHECK(dm32_level_drive(&uhf, 440000000u, DM32_POWER_LEVELS) == 2912);
 }
 
-// The floor on the measured radio's rows over the band (hardware-dm32.md 11.4, the drives where its output was
-// measured): a third of the 1 W to 2.5 W step under 1 W, at least 60 counts over the PA's turn-on there (the swept
-// cliff; at 432 and 449.9 MHz, not swept, the zero of a line fitted over 0.5-2.5 W) and under 1 W
+// The floor on the measured radio's rows over the band (hardware-dm32.md 11.4), with the PA's turn-on swept there (the
+// highest drive under 0.2 W): a third of the 1 W to 2.5 W step under 1 W, at least 60 counts over the turn-on and under
+// 1 W. The knee's key-up start is at most at the turn-on and its key-down end under it
 static void test_floor(void)
 {
 	static const struct { uint32_t hz; bf_cal_power_points_t rows; uint16_t on; } m[] = {
 		{ 400025000u, { .low = 1712, .mid = 2368, .high = 3024 }, 934 },
-		{ 432000000u, { .low = 1359, .mid = 2008, .high = 2956 }, 933 },
-		{ 449900000u, { .low = 1544, .mid = 1946, .high = 2722 }, 896 },
+		{ 440000000u, { .low = 1389, .mid = 1981, .high = 2912 }, 892 },
 		{ 479975000u, { .low = 1200, .mid = 1888, .high = 2560 }, 820 },
 		{ 137000000u, { .low = 1476, .mid = 1971, .high = 2666 }, 876 },
 		{ 155000000u, { .low = 1360, .mid = 1840, .high = 3024 }, 864 },
@@ -46,6 +45,9 @@ static void test_floor(void)
 		uint16_t one = dm32_level_drive(&m[i].rows, m[i].hz, 1), two = dm32_level_drive(&m[i].rows, m[i].hz, 2);
 		CHECK(fl > m[i].on + 60u && fl < one);
 		CHECK(3u * (one - fl) >= two - one - 2u && 3u * (one - fl) <= two - one + 2u);
+		uint16_t knee = dm32_knee_drive(fl);
+		CHECK(dm32_ramp_start(fl, knee, DM32_UP_START_PCT) <= m[i].on);
+		CHECK(dm32_ramp_start(fl, knee, DM32_DOWN_END_PCT) < m[i].on);
 	}
 }
 
@@ -112,16 +114,19 @@ static void test_scaling(void)
 // the measured radio's PA gave 5 mW or less there), to 0
 static void test_ramp(void)
 {
-	static const bf_cal_power_points_t uhf = { .low = 1200, .mid = 1888, .high = 2560 };	// 479.975 MHz, held
-	static const bf_cal_power_points_t vhf = { .low = 1360, .mid = 1840, .high = 3024 };	// 155 MHz, held
+	static const bf_cal_power_points_t held[3] = {
+		{ .low = 1712, .mid = 2368, .high = 3024 },	// 400.025 MHz
+		{ .low = 1200, .mid = 1888, .high = 2560 },	// 479.975 MHz
+		{ .low = 1360, .mid = 1840, .high = 3024 },	// 155 MHz
+	};
 	static const uint16_t parts[2][2] = { { DM32_UP_CRAWL_STEPS, DM32_UP_RISE_STEPS },
 					      { DM32_DOWN_CRAWL_STEPS, DM32_DOWN_RISE_STEPS } };
 	static const uint8_t pct[2] = { DM32_UP_START_PCT, DM32_DOWN_END_PCT };
 	static const uint32_t hz[3] = { 400025000u, 479975000u, 155000000u };
 	static const uint16_t dark[3] = { 890, 790, 815 };
 	for (uint8_t h = 0; h < 3; h++) {
-		const bf_cal_power_points_t *rows = hz[h] >= DM32_UHF_FROM_HZ ? &uhf : &vhf;
-		uint16_t fl = dm32_floor_drive(rows, hz[h]);
+		const bf_cal_power_points_t *rows = &held[h];
+		uint16_t fl = dm32_knee_drive(dm32_floor_drive(rows, hz[h]));
 		for (uint8_t l = 0; l <= DM32_POWER_LEVELS; l++) {
 			uint16_t d = l < DM32_POWER_LEVELS ? dm32_level_drive(rows, hz[h], l) : 700u;
 			// The key-down's crawl ends dark, and its tail goes on to 0; the key-up starts nearer the knee, where the
@@ -179,6 +184,13 @@ static void test_uncalibrated(void)
 	}
 	CHECK(dm32_level_drive_at(440000000u, 1) == 1217 && dm32_level_drive_at(155000000u, 1) == 1064);
 	CHECK(dm32_level_drive_at(440000000u, 0) == 1076 && dm32_level_drive_at(155000000u, 0) == 946);
+	// A valid image without UHF rows: the UHF levels are the uncalibrated ones, never a dark 0
+	uint8_t img[BF_CAL_LEN];
+	memset(img, 0, sizeof img);
+	memset(&img[0xD0], 90, 15);
+	bf_cal_set_image(img, true);
+	CHECK(dm32_level_drive_at(440000000u, 0) == 1076 && dm32_level_drive_at(440000000u, 4) == 1408);
+	CHECK(dm32_level_drive_at(155000000u, 0) > 0u);
 }
 
 int main(void)

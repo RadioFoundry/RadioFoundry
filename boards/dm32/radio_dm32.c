@@ -53,7 +53,7 @@
 #define KEYUP_DRIVE_US_UHF	400u
 #define KEYUP_SLOPE_US_VHF	1650u	// 1.5 x (KEYUP_BOOST_US - KEYUP_DRIVE_US_VHF): the boost's part of the drive
 #define KEYUP_SLOPE_US_UHF	1760u	// 1.6 x (KEYUP_BOOST_US - KEYUP_DRIVE_US_UHF)
-#define KEYUP_LIFT_PM_VHF	2150u	// the least boost, 1/1000 of the 500 mW level's drive (146 MHz: on time)
+#define KEYUP_LIFT_PM_VHF	2150u	// the least boost, 1/1000 of the knee (146 MHz: on time)
 #define KEYUP_LIFT_PM_UHF	2150u
 _Static_assert(KEYUP_BOOST_US <= KEYUP_MAX_AHEAD_US && KEYUP_PA_US_VHF <= KEYUP_BOOST_US &&
 	       KEYUP_PA_US_UHF <= KEYUP_BOOST_US && KEYUP_DRIVE_US_VHF <= KEYUP_BOOST_US &&
@@ -186,7 +186,7 @@ static void pa_key(void)
 	DAC_DATA_B = tx_drive;
 }
 
-// The lowest level's drive at the TX frequency, the FM ramps' knee (power_levels.h), set at the key-up
+// The FM ramps' knee at the TX frequency (dm32_knee_drive), set at the key-up
 static uint16_t ramp_floor;
 
 // DAC B along the ramp between its start (pct of the knee) and tx_drive, with the PA selected: the crawl's steps
@@ -567,8 +567,8 @@ static void keyup_plan(uint32_t hz)
 		top = v > top ? v : top;
 	}
 	pa_keyup_select(&keyup_cfg[hz >= UHF_FROM_HZ ? 1 : 0]);
-	// The anchor: the 500 mW level's drive, a little over the PA's turn-on, which the lift is a part of
-	ku = pa_keyup_plan(tx_drive, top, level_drive(hz, 0u));
+	// The anchor: the knee, at the PA's turn-on, which the lift is a part of
+	ku = pa_keyup_plan(tx_drive, top, dm32_knee_drive(level_drive(hz, 0u)));
 }
 #endif
 
@@ -580,7 +580,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 	wake();
 	tx_uhf = hz >= UHF_FROM_HZ;
 	tx_drive = level_drive(hz, power);
-	ramp_floor = level_drive(hz, 0u);
+	ramp_floor = dm32_knee_drive(level_drive(hz, 0u));
 	if (drive_override != 0u) {
 		tx_drive = drive_override;
 	}
