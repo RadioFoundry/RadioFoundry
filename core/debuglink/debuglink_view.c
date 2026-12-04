@@ -263,6 +263,16 @@ static void hotspot_section(dl_text_t *t)
 	dl_text(t, "hostlink.noise=%lu\n", (unsigned long)hostlink_hotspot_noise());
 	dl_text(t, "usb.network=%u\nusb.net_up=%u\n", hostlink_network_mode(),
 		(board.netif != NULL) && board.netif->up());
+	if ((board.host_port != NULL) && (board.host_port->counters != NULL)) {
+		hal_stream_counters_t c;
+
+		board.host_port->counters(&c);
+		dl_text(t, "usb.writes=%lu\nusb.bytes_out=%lu\nusb.in_done=%lu\nusb.rx_events=%lu\n",
+			(unsigned long)c.writes, (unsigned long)c.bytes_out, (unsigned long)c.in_done,
+			(unsigned long)c.rx_events);
+		dl_text(t, "usb.in_pid=%d\nusb.pid_hist=%08lx\nusb.reattaches=%u\n", c.in_pid,
+			(unsigned long)c.pid_hist, c.reattaches);
+	}
 #if CONFIG_DMR_IP_GATEWAY
 	hostlink_net_stats_t ns;
 	// The three settings fields read in place: no copy of the whole settings on the host task's stack (its deepest

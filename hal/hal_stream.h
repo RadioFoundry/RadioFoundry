@@ -10,6 +10,17 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+// What a stream counted since it started, for the debug link (usb.* view keys)
+typedef struct {
+	uint32_t writes;	// write calls (one per reply, mostly)
+	uint32_t bytes_out;	// bytes those took
+	uint32_t in_done;	// IN transfers the host completed (USB)
+	uint32_t rx_events;	// receive notices
+	uint32_t pid_hist;	// the IN endpoint's next DATA0/DATA1 at each write, newest in bit 0 (USB)
+	int8_t in_pid;		// ... at the last write; -1 not known
+	uint8_t reattaches;	// leave-and-come-back cycles made
+} hal_stream_counters_t;
+
 typedef struct {
 	// Bring the port up (USB: start the device stack and enumerate). Called once, after the settings are loaded
 	bool (*start)(void);
@@ -25,6 +36,8 @@ typedef struct {
 	// Optional (NULL: none): leave the bus and come back, so the host sees an unplug and finds the port again (USB).
 	// For a host whose USB port gave up on the radio during its own transmission
 	void (*reattach)(void);
+	// Optional (NULL: none): the counters so far
+	void (*counters)(hal_stream_counters_t *c);
 } hal_stream_t;
 
 #endif

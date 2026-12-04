@@ -13,6 +13,8 @@
 void usb_port_init(void);
 // Platform: drop (true) or restore (false) the D+ pull-up, so the host sees an unplug and enumerates again
 void usb_port_soft_disconnect(bool disconnect);
+// Platform: the DATA0 (0) or DATA1 (1) the IN endpoint ep (0x81) sends next; -1 where the controller doesn't say
+int usb_port_in_pid(uint8_t ep);
 
 // Board: the identity the radio enumerates with (boards/<board>/usb_<board>.c defines board_usb_ids)
 typedef struct {

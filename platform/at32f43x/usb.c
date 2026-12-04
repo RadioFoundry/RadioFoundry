@@ -52,6 +52,12 @@ void usb_port_soft_disconnect(bool disconnect)
 	}
 }
 
+// DIEPCTLn's DPID, bit 16
+int usb_port_in_pid(uint8_t ep)
+{
+	return (int)((AT32_REG(OTGFS1_BASE + 0x900u + 0x20u * (ep & 0x0Fu)) >> 16) & 1u);
+}
+
 void OTGFS1_IRQHandler(void)
 {
 	tud_int_handler(0);

@@ -36,6 +36,15 @@ void usb_port_soft_disconnect(bool disconnect)
 	}
 }
 
+// DIEPCTLn's DPID, bit 16
+int usb_port_in_pid(uint8_t ep)
+{
+	const USB_OTG_INEndpointTypeDef *in = (const USB_OTG_INEndpointTypeDef *)(USB_OTG_FS_PERIPH_BASE +
+		USB_OTG_IN_ENDPOINT_BASE + USB_OTG_EP_REG_SIZE * (ep & 0x0Fu));
+
+	return (int)((in->DIEPCTL >> 16) & 1u);
+}
+
 void OTG_FS_IRQHandler(void)
 {
 	tud_int_handler(0);

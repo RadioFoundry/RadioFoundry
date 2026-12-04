@@ -49,6 +49,9 @@ static SemaphoreHandle_t stack_lock;
 #if CONFIG_USB_SERIAL_REQUEST
 static volatile bool serial_requested;	// USB_REQ_SERIAL_MODE came in on endpoint 0
 #endif
+// The stream's counters (hal_stream_counters_t); in_done and rx_events from the USB task, the rest from the host
+// link's, each written by one task only
+static hal_stream_counters_t counts = { .in_pid = -1 };
 
 void usb_device_set_mode(usb_mode_t m)
 {
@@ -285,9 +288,16 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
 void tud_cdc_rx_cb(uint8_t itf)
 {
 	(void)itf;
+	counts.rx_events++;
 	if (rx_ready != NULL) {
 		xSemaphoreGive(rx_ready);
 	}
+}
+
+void tud_cdc_tx_complete_cb(uint8_t itf)
+{
+	(void)itf;
+	counts.in_done++;
 }
 
 static void usb_task(void *arg)
@@ -314,6 +324,7 @@ static void usb_task(void *arg)
 			// Again until a host takes the port: one that gave up on it while the radio transmitted may ignore the
 			// first comeback, as it does a replug made too soon
 			tries--;
+			counts.reattaches++;
 			xSemaphoreTake(stack_lock, portMAX_DELAY);	// a CDC call still running ends first
 			live = false;
 			xSemaphoreGive(stack_lock);
@@ -412,6 +423,13 @@ static size_t cdc_write(const uint8_t *buf, size_t len)
 	if (!stack_enter()) {
 		return 0;
 	}
+	// The DATA0/DATA1 this reply's first packet goes out with: a host that loses every other reply may be
+	// dropping one of them
+	int pid = usb_port_in_pid(EP_CDC_IN);
+
+	counts.in_pid = (int8_t)pid;
+	counts.pid_hist = (counts.pid_hist << 1) | (pid > 0);
+	counts.writes++;
 	while (done < len) {
 		uint32_t n = tud_cdc_write(buf + done, (uint32_t)(len - done));
 
@@ -428,12 +446,18 @@ static size_t cdc_write(const uint8_t *buf, size_t len)
 		}
 	}
 	stack_leave();
+	counts.bytes_out += done;
 	return done;
 }
 
 // What a power-on does for the port, without one: the USB task stops the stack, resets the controller and starts it
 // again, and the host finds the port anew. A soft disconnect alone isn't enough: a controller upset by the radio's own
 // transmission can stay deaf to the host until it is reset
+static void cdc_counters(hal_stream_counters_t *c)
+{
+	*c = counts;
+}
+
 static void cdc_reattach(void)
 {
 	if (!started) {
@@ -450,4 +474,5 @@ const hal_stream_t usb_cdc_stream = {
 	.wait_rx = cdc_wait_rx,
 	.write = cdc_write,
 	.reattach = cdc_reattach,
+	.counters = cdc_counters,
 };

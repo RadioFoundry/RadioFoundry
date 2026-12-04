@@ -51,6 +51,19 @@ void dcd_disconnect(uint8_t rhport)
 	board_usb_pullup(false);
 }
 
+// The endpoint register whose address field is ep's number: its DTOG_TX, bit 6
+int usb_port_in_pid(uint8_t ep)
+{
+	for (uint8_t i = 0; i < 8; i++) {
+		uint32_t r = GD32_REG(USBD_BASE + 4u * i);
+
+		if ((r & 0x0Fu) == (ep & 0x0Fu)) {
+			return (int)((r >> 6) & 1u);
+		}
+	}
+	return -1;
+}
+
 void USBD_HP_CAN0_TX_IRQHandler(void)
 {
 	tud_int_handler(0);
