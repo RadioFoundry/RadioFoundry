@@ -1,23 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// P25 voice: engine frames <-> full-rate decoder <-> PCM blocks (p25Voice.h)
+// Full-rate voice: engine frames <-> full-rate decoder <-> PCM blocks (imbeVoice.h)
 #include "config.h"
-#if CONFIG_P25 && CONFIG_IMBE	// the whole file
-#include "p25Voice.h"
+#if CONFIG_IMBE	// the whole file
+#include "imbeVoice.h"
 #include "dsp/miclimit.h"
 
 #include <stddef.h>
 #include <string.h>
 
-// the call layer packs what a frame's codes corrected as the decoder reads it
-_Static_assert(P25_VOICE_ERRS(11, 2, 1) == IMBE_ERRS(11, 2, 1) && P25_VOICE_ERRS(15, 3, 1) != IMBE_ERRS_LOST,
-	       "the voice error byte's layouts differ");
-
-#if (P25_VOICE_QUEUE & (P25_VOICE_QUEUE - 1)) != 0 || P25_VOICE_QUEUE > 128 || P25_VOICE_QUEUE < 2 * P25_VOICE_FRAMES
-#error "P25_VOICE_QUEUE must be a power of two up to 128 holding two LDUs"
+#if (IMBE_VOICE_QUEUE & (IMBE_VOICE_QUEUE - 1)) != 0 || IMBE_VOICE_QUEUE > 128
+#error "IMBE_VOICE_QUEUE must be a power of two up to 128"
 #endif
-#if (P25_VOICE_TX_QUEUE & (P25_VOICE_TX_QUEUE - 1)) != 0 || P25_VOICE_TX_QUEUE > 128
-#error "P25_VOICE_TX_QUEUE must be a power of two up to 128"
+#if (IMBE_VOICE_TX_QUEUE & (IMBE_VOICE_TX_QUEUE - 1)) != 0 || IMBE_VOICE_TX_QUEUE > 128
+#error "IMBE_VOICE_TX_QUEUE must be a power of two up to 128"
 #endif
 
 #define LOAD(x)		__atomic_load_n(&(x), __ATOMIC_ACQUIRE)
@@ -25,7 +21,8 @@ _Static_assert(P25_VOICE_ERRS(11, 2, 1) == IMBE_ERRS(11, 2, 1) && P25_VOICE_ERRS
 
 static const hal_audio_t *aud;
 static bool streaming;			// radio task only
-static p25_voice_mem_t *mem;		// set before the stream starts, cleared after it stops
+static uint8_t prime, tx_depth;		// frames queued before a call plays, and held for the engine (imbeVoiceBegin)
+static imbe_voice_mem_t *mem;		// set before the stream starts, cleared after it stops
 static imbe_mem_t dec;			// the decoder's pointers into mem
 static imbe_enc_mem_t enc;		// the encoder's: the decoder's prediction state and scratch, its own history
 
@@ -38,7 +35,7 @@ static uint8_t rx_seq, rx_end_seq;
 // (head), its consumer the provider's task (tail). Frames of an earlier transmission are dropped by their count
 static uint8_t tx_gen;
 static uint8_t tx_head, tx_tail;
-static uint16_t mic_gain_q8 = MICLIMIT_UNITY;	// p25VoiceSetMicGainQ8: the mic samples times this / 256 before encoding
+static uint16_t mic_gain_q8 = MICLIMIT_UNITY;	// imbeVoiceSetMicGainQ8: the mic samples times this / 256 before encoding
 
 // Audio callback state
 static uint8_t cb_tx_gen;		// the transmission the encoder runs for (even: none)
@@ -51,30 +48,26 @@ static uint8_t cb_lead;			// silent blocks left before the first frame plays
 static uint32_t cb_call_frames;
 static miclimit_t cb_limit;		// the mic gain's limiter, for the transmission cb_tx_gen
 
-static p25_voice_stats_t stats;
-static p25_voice_mixer_t mixer;
-static p25_voice_mic_gate_t mic_gate;
+static imbe_voice_stats_t stats;
+static imbe_voice_mixer_t mixer;
+static imbe_voice_mic_gate_t mic_gate;
 
-// --- hooks (provider's task) ---
+// --- the engine's side (provider's task) ---
 
-static void rx_start(const p25_call_t *c, void *ctx)
+void imbeVoiceRxStart(void)
 {
-	(void)c;
-	(void)ctx;
-	STORE(rx_seq, (uint8_t)(rx_seq + 1));
+	uint8_t n = (uint8_t)(rx_seq + 1);
+
+	STORE(rx_seq, n != 0 ? n : 1);	// 0: no call yet (imbeVoicePoll)
 }
 
-static void rx_update(const p25_call_t *c, void *ctx)
+void imbeVoiceRxFrame(const uint8_t imbe[IMBE_BYTES], uint8_t errs)
 {
-	(void)c;
-	(void)ctx;
-}
-
-static void rx_voice(const uint8_t imbe[P25_IMBE_BYTES], uint8_t errs, void *ctx)
-{
-	(void)ctx;
+	if (LOAD(mem) == NULL) {
+		return;
+	}
 	if (rx_end_seq == rx_seq) {
-		rx_start(NULL, NULL);	// frames with no call open: a new call
+		imbeVoiceRxStart();	// frames with no call open: a new call
 	}
 	stats.rx_in++;
 	if (IMBE_ERRS_REPEAT(errs)) {
@@ -83,48 +76,46 @@ static void rx_voice(const uint8_t imbe[P25_IMBE_BYTES], uint8_t errs, void *ctx
 		stats.rx_bit_errors += IMBE_ERRS_TOTAL(errs);
 	}
 	uint8_t h = rx_head, used = (uint8_t)(h - LOAD(rx_tail));
-	if (used >= P25_VOICE_QUEUE) {
+	if (used >= IMBE_VOICE_QUEUE) {
 		stats.rx_overflows++;
 		return;
 	}
 	if (used + 1u > stats.rx_queue_max) {
 		stats.rx_queue_max = used + 1u;
 	}
-	p25_voice_entry_t *e = &mem->q[h & (P25_VOICE_QUEUE - 1)];
+	imbe_voice_entry_t *e = &mem->q[h & (IMBE_VOICE_QUEUE - 1)];
 	e->seq = rx_seq;
 	e->errs = errs;
-	memcpy(e->imbe, imbe, P25_IMBE_BYTES);
+	memcpy(e->imbe, imbe, IMBE_BYTES);
 	STORE(rx_head, (uint8_t)(h + 1));
 }
 
-static void rx_end(void *ctx)
+void imbeVoiceRxEnd(void)
 {
-	(void)ctx;
 	STORE(rx_end_seq, rx_seq);
 }
 
 // The encoder's next frame (false: none ready; the engine waits while the air can spare it, then sends silence and
 // counts it as filler)
-static bool tx_voice(uint8_t imbe[P25_IMBE_BYTES], void *ctx)
+bool imbeVoiceTxNext(uint8_t imbe[IMBE_BYTES])
 {
-	(void)ctx;
+	if (LOAD(mem) == NULL) {
+		return false;
+	}
 	uint8_t g = LOAD(tx_gen), t = tx_tail, h = LOAD(tx_head);
 
-	while (t != h && mem->tq[t & (P25_VOICE_TX_QUEUE - 1)].gen != g) {
+	while (t != h && mem->tq[t & (IMBE_VOICE_TX_QUEUE - 1)].gen != g) {
 		t++;	// left over from an earlier transmission
 	}
 	if (t == h) {
 		STORE(tx_tail, t);
 		return false;
 	}
-	memcpy(imbe, mem->tq[t & (P25_VOICE_TX_QUEUE - 1)].imbe, P25_IMBE_BYTES);
+	memcpy(imbe, mem->tq[t & (IMBE_VOICE_TX_QUEUE - 1)].imbe, IMBE_BYTES);
 	STORE(tx_tail, (uint8_t)(t + 1));
 	stats.tx_frames++;
 	return true;
 }
-
-static const p25_engine_hooks_t hooks = { .rx_start = rx_start, .rx_update = rx_update, .rx_voice = rx_voice,
-					   .rx_end = rx_end, .tx_voice = tx_voice };
 
 // --- audio callback (audio task) ---
 
@@ -159,7 +150,7 @@ static void rx_block(int16_t *spk)
 	}
 	// Drop entries of earlier calls
 	uint8_t t = rx_tail, h = LOAD(rx_head);
-	while (t != h && mem->q[t & (P25_VOICE_QUEUE - 1)].seq != cb_seq) {
+	while (t != h && mem->q[t & (IMBE_VOICE_QUEUE - 1)].seq != cb_seq) {
 		t++;
 	}
 	STORE(rx_tail, t);
@@ -171,7 +162,7 @@ static void rx_block(int16_t *spk)
 		return;
 	}
 	if (!cb_primed) {
-		if (queued < P25_VOICE_PRIME && !(ended && queued > 0)) {
+		if (queued < prime && !(ended && queued > 0)) {
 			if (ended) {
 				cb_live = false;	// a call that ended before playing anything
 			}
@@ -179,7 +170,7 @@ static void rx_block(int16_t *spk)
 			return;
 		}
 		cb_primed = cb_playing = true;
-		cb_lead = P25_VOICE_LEAD;
+		cb_lead = IMBE_VOICE_LEAD;
 		stats.rx_calls++;
 		speaker(true);
 	}
@@ -202,7 +193,7 @@ static void rx_block(int16_t *spk)
 		imbe_dec_frame(&dec, imbe_silence, IMBE_ERRS_LOST, spk);
 		return;
 	}
-	const p25_voice_entry_t *e = &mem->q[t & (P25_VOICE_QUEUE - 1)];
+	const imbe_voice_entry_t *e = &mem->q[t & (IMBE_VOICE_QUEUE - 1)];
 	int run = imbe_dec_frame(&dec, e->imbe, e->errs, spk);
 	STORE(rx_tail, (uint8_t)(t + 1));
 	if (run != 0) {
@@ -247,26 +238,26 @@ static void tx_block(uint8_t g, const int16_t *mic)
 		stats.tx_mic_peak = peak;
 	}
 	uint8_t h = tx_head;
-	if ((uint8_t)(h - LOAD(tx_tail)) >= P25_VOICE_TX_QUEUE) {
+	if ((uint8_t)(h - LOAD(tx_tail)) >= tx_depth) {
 		// The engine is not taking frames (not started yet, or ending): the encoder still runs, to keep its history
-		uint8_t drop[P25_IMBE_BYTES];
+		uint8_t drop[IMBE_BYTES];
 
 		imbe_enc_frame(&enc, scaled, drop);
 		stats.tx_encoded++;
 		stats.tx_dropped++;
 		return;
 	}
-	p25_voice_tx_entry_t *e = &mem->tq[h & (P25_VOICE_TX_QUEUE - 1)];
+	imbe_voice_tx_entry_t *e = &mem->tq[h & (IMBE_VOICE_TX_QUEUE - 1)];
 	e->gen = g;
 	imbe_enc_frame(&enc, scaled, e->imbe);
 	stats.tx_encoded++;
-	if (memcmp(e->imbe, imbe_silence, P25_IMBE_BYTES) == 0) {
+	if (memcmp(e->imbe, imbe_silence, IMBE_BYTES) == 0) {
 		stats.tx_silent++;
 	}
 	STORE(tx_head, (uint8_t)(h + 1));
 }
 
-void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
+void imbeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 {
 	(void)ctx;
 	if (LOAD(mem) == NULL) {
@@ -282,8 +273,14 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
 			stats.tx_mic_low_q8 = cb_limit.low_q8;
 			imbe_enc_init(&enc);
+			cb_primed = cb_playing = false;
+			if (!cb_mixing) {
+				speaker(false);
+			}
 		}
-		p25_voice_mic_gate_t gate = LOAD(mic_gate);
+		// Voice received before is not played after: what is queued goes, and a call that goes on primes again
+		STORE(rx_tail, LOAD(rx_head));
+		imbe_voice_mic_gate_t gate = LOAD(mic_gate);
 		if (gate != NULL && gate()) {
 			mic = NULL;	// a beep on the speaker is in the mic too: silence (tx_block)
 			stats.tx_mic_muted++;
@@ -298,7 +295,7 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 		}
 		rx_block(spk);
 	}
-	p25_voice_mixer_t mix = LOAD(mixer);
+	imbe_voice_mixer_t mix = LOAD(mixer);
 	if (mix != NULL && mix(spk)) {
 		cb_mixing = true;
 		speaker(true);
@@ -318,17 +315,19 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 static void stream_start(void)
 {
 	STORE(cb_speaker_unsent, true);	// before the callback can run
-	streaming = aud->start(p25VoiceAudioBlock, NULL);
+	streaming = aud->start(imbeVoiceAudioBlock, NULL);
 }
 
-void p25VoiceInit(const hal_audio_t *audio)
+void imbeVoiceInit(const hal_audio_t *audio)
 {
 	aud = audio;
 }
 
-void p25VoiceBegin(p25_voice_mem_t *m)
+void imbeVoiceBegin(imbe_voice_mem_t *m, uint8_t frames, uint8_t tx_frames)
 {
-	// The stream is stopped (p25VoiceEnd) and the engine not started: nothing else touches this state now
+	// The stream is stopped (imbeVoiceEnd) and the engine not started: nothing else touches this state now
+	prime = frames < 1 ? 1 : frames > IMBE_VOICE_PRIME_MAX ? IMBE_VOICE_PRIME_MAX : frames;
+	tx_depth = tx_frames < 1 || tx_frames > IMBE_VOICE_TX_QUEUE ? IMBE_VOICE_TX_QUEUE : tx_frames;
 	rx_head = rx_tail = 0;
 	rx_seq = rx_end_seq = 0;
 	tx_head = tx_tail = 0;
@@ -349,14 +348,21 @@ void p25VoiceBegin(p25_voice_mem_t *m)
 	STORE(mem, m);
 }
 
-void p25VoicePoll(void)
+void imbeVoiceStart(void)
 {
-	if (!streaming && aud != NULL && LOAD(mem) != NULL && LOAD(rx_seq) != 0) {
+	if (!streaming && aud != NULL && LOAD(mem) != NULL) {
 		stream_start();
 	}
 }
 
-void p25VoiceTx(bool on)
+void imbeVoicePoll(void)
+{
+	if (LOAD(rx_seq) != 0) {
+		imbeVoiceStart();
+	}
+}
+
+void imbeVoiceTx(bool on)
 {
 	if (LOAD(mem) == NULL || on == ((tx_gen & 1u) != 0)) {
 		return;
@@ -367,12 +373,12 @@ void p25VoiceTx(bool on)
 	}
 }
 
-void p25VoiceSetMicGainQ8(uint16_t q8)
+void imbeVoiceSetMicGainQ8(uint16_t q8)
 {
 	STORE(mic_gain_q8, q8);
 }
 
-void p25VoiceEnd(void)
+void imbeVoiceEnd(void)
 {
 	if (streaming && aud != NULL) {
 		aud->stop();
@@ -381,37 +387,32 @@ void p25VoiceEnd(void)
 		}
 	}
 	streaming = false;
-	STORE(mem, (p25_voice_mem_t *)NULL);
+	STORE(mem, (imbe_voice_mem_t *)NULL);
 }
 
-bool p25VoiceStreaming(void)
+bool imbeVoiceStreaming(void)
 {
 	return streaming;
 }
 
-void p25VoiceSetMixer(p25_voice_mixer_t m)
+void imbeVoiceSetMixer(imbe_voice_mixer_t m)
 {
 	STORE(mixer, m);
 }
 
-void p25VoiceSetMicGate(p25_voice_mic_gate_t g)
+void imbeVoiceSetMicGate(imbe_voice_mic_gate_t g)
 {
 	STORE(mic_gate, g);
 }
 
-const p25_engine_hooks_t *p25VoiceHooks(void)
-{
-	return &hooks;
-}
-
-void p25VoiceGetStats(p25_voice_stats_t *out)
+void imbeVoiceGetStats(imbe_voice_stats_t *out)
 {
 	*out = stats;
 }
 
-void p25VoiceResetStats(void)
+void imbeVoiceResetStats(void)
 {
 	memset(&stats, 0, sizeof(stats));
 }
 
-#endif	// CONFIG_P25 && CONFIG_IMBE
+#endif	// CONFIG_IMBE

@@ -79,7 +79,7 @@ spec = "docs/spec/radio-features.md"
 [feature.p25]
 switch = "P25"
 spec = "docs/spec/p25.md"
-source = ["core/p25", "core/radio/radio_p25.c", "core/radio/radio_p25.h", "core/air", "core/fec", "core/mbe",
+source = ["core/p25", "core/radio/radio_p25.c", "core/radio/radio_p25.h", "core/air", "core/fec", "core/mbe", "core/imbe",
           "hal/hal_air.h", "hal/hal_baseband.h"]
 
 [feature.p25_trunk]
@@ -97,6 +97,13 @@ source = ["core/nxdn", "core/air", "core/fec", "core/radio/radio_nxdn.c", "core/
 switch = "NXDN_SCRAMBLER"
 spec = "docs/spec/nxdn.md"
 source = ["core/nxdn/nxdn_scramble.c", "core/nxdn/nxdn_call.c", "core/nxdn/nxdn_engine.c"]
+
+[feature.ysf]
+switch = "YSF"
+spec = "docs/spec/ysf.md"
+source = ["core/ysf", "core/air", "core/fec", "core/mbe", "core/imbe", "core/radio/radio_ysf.c", "core/radio/radio_ysf.h",
+          "core/radio/radio_air.h", "core/radio/radio_air_mem.c", "core/radio/radio_air_voice.c",
+          "core/debuglink/debuglink_view_ysf.c"]
 
 [feature.mbe2400]
 switch = "MBE2400"
@@ -600,6 +607,10 @@ switch = "AIR_RAW"
 spec = "docs/spec/debuglink.md"
 source = ["core/debuglink/debuglink_air.c", "core/debuglink/debuglink_air.h"]
 
+[feature.air_rx_adapt]
+switch = "AIR_RX_ADAPT"
+spec = "docs/spec/air-interface.md"
+source = ["core/air/air_softmodem.c"]
 [feature.debuglink_dmrip]
 switch = "DEBUGLINK_DMRIP"
 spec = "docs/spec/debuglink.md"

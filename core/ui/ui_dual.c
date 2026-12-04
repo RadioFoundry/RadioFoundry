@@ -178,8 +178,8 @@ static uint8_t shown_mode(const channel_t *c)
 {
 	if (!codeplug_kind_built(c->kind) || c->kind == CODEPLUG_KIND_DMR_TRUNK)
 		return c->mode;
-	// The other kinds a build runs: P25 (trunked too) and NXDN
-	return c->kind == CODEPLUG_KIND_NXDN ? RADIO_MODE_NXDN : RADIO_MODE_P25;
+	// The other kinds a build runs: P25 (trunked too), NXDN and YSF
+	return c->kind == CODEPLUG_KIND_NXDN ? RADIO_MODE_NXDN : c->kind == CODEPLUG_KIND_YSF ? RADIO_MODE_YSF : RADIO_MODE_P25;
 }
 
 static void pane_fill(uint8_t i)
@@ -218,7 +218,7 @@ static void pane_fill(uint8_t i)
 	p->mode = shown_mode(&ch);
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ch.rx_hz;
-	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN)
+	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF)
 		return;	// no tone or slot: the engine's own squelch (the channel's settings say which)
 	sbuf_t b;
 	sb_init(&b, p->detail, sizeof p->detail);
@@ -836,6 +836,8 @@ static const char *signal_word(const ui_dual_pane_t *p, bool dmr)
 		return TR(DUAL_VALUE_P25_CALL, "P25 call");
 	if (p->mode == RADIO_MODE_NXDN)
 		return TR(DUAL_VALUE_NXDN_CALL, "NXDN call");
+	if (p->mode == RADIO_MODE_YSF)
+		return TR(DUAL_VALUE_YSF_CALL, "YSF call");
 	return p->am ? TR(DUAL_VALUE_AM_SIGNAL, "AM signal") : TR(DUAL_VALUE_FM_SIGNAL, "FM signal");
 }
 
@@ -868,6 +870,28 @@ static void caller_text(char *out, size_t len, const ui_dual_pane_t *p, bool dmr
 	}
 	sb_str(&b, TEXT_ALT_CLOSE);
 }
+
+#if CONFIG_YSF
+// "DN: N1ABC 12km", "DN: N1ABC", "N1ABC": the callsign gives way last (caller_buf holds all three of a
+// callsign up to 9 characters)
+static void caller_ysf(char *out, size_t len, const ui_dual_rx_t *x)
+{
+	sbuf_t b;
+
+	sb_init(&b, out, len);
+	sb_str(&b, TEXT_ALT_OPEN);
+	if (x->gps_range && strlen(x->src_name) <= 9) {
+		sb_ysf_caller(&b, x->ysf_sub, x->src_name);
+		sb_chr(&b, ' ');
+		sb_u32(&b, (x->gps_dist_m + 500u) / 1000u, 1);
+		sb_str(&b, "km" TEXT_ALT_NEXT);
+	}
+	sb_ysf_caller(&b, x->ysf_sub, x->src_name);
+	sb_str(&b, TEXT_ALT_NEXT);
+	sb_str(&b, x->src_name);
+	sb_str(&b, TEXT_ALT_CLOSE);
+}
+#endif
 
 // A call that ended on pane i goes to the top of the list
 static void call_ended(ui_dual_t *d, uint8_t i, uint32_t now)
@@ -1131,11 +1155,22 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 			x->active = x->heard = true;
 			x->rssi_dbm = v->rssi_dbm;
 			x->dmr = shown_mode(&v->ch) == RADIO_MODE_DMR;	// a P25 or NXDN record keeps DMR
+#if CONFIG_YSF
+			if (shown_mode(&v->ch) == RADIO_MODE_YSF && v->ysf.src[0]) {
+				x->ysf = true;
+				x->ysf_sub = radio_ysf_sub(&v->ysf);
+				str_copy(x->src_name, sizeof x->src_name, v->ysf.src);
+				x->gps_range = v->ysf.gps_range;
+				x->gps_dist_m = v->ysf.gps_dist_m;
+				x->gps_bearing = v->ysf.gps_bearing;
+			}
+#endif
 #if CONFIG_DMR
 			x->src = v->dmr.call.src;
 			x->dst = v->dmr.call.dst;
 			x->group = v->dmr.call.group;
-			strncpy(x->src_name, v->dmr.call.src_name, sizeof x->src_name - 1);
+			if (!x->ysf)
+				strncpy(x->src_name, v->dmr.call.src_name, sizeof x->src_name - 1);
 #endif
 		}
 	}
@@ -1150,7 +1185,12 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 				talk_back(d, i, now);
 		}
 		if (x->active) {
-			caller_text(caller_buf, sizeof caller_buf, p, x->dmr, x->src, x->src_name, x->dst, x->group);
+#if CONFIG_YSF
+			if (x->ysf)
+				caller_ysf(caller_buf, sizeof caller_buf, x);
+			else
+#endif
+				caller_text(caller_buf, sizeof caller_buf, p, x->dmr, x->src, x->src_name, x->dst, x->group);
 			if (strcmp(caller_buf, p->caller) != 0) {
 				strcpy(p->caller, caller_buf);
 				dirty = true;
@@ -1158,6 +1198,14 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 			if (x->heard || heard == UI_DUAL_NONE)
 				heard = i;
 		}
+#if CONFIG_YSF
+		bool range = x->active && x->ysf && x->gps_range;
+		if (p->range != range || p->dist_m != x->gps_dist_m || p->bearing != x->gps_bearing)
+			dirty = true;
+		p->range = range;
+		p->dist_m = x->gps_dist_m;
+		p->bearing = x->gps_bearing;
+#endif
 		bool busy = !own && !x->active && (v->dual_busy & (1u << i)) != 0;
 		if (p->rx != x->active || p->heard != x->heard || p->rssi_dbm != x->rssi_dbm || p->busy != busy)
 			dirty = true;

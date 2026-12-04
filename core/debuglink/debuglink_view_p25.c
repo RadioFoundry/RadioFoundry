@@ -8,7 +8,7 @@
 #include "board.h"
 #include "radio/radio_p25.h"
 #if CONFIG_IMBE
-#include "p25/p25Voice.h"
+#include "imbe/imbeVoice.h"
 #include "dsp/miclimit.h"
 #endif
 #endif
@@ -57,9 +57,9 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 		(unsigned)c.lc_fail, (unsigned)c.es_fail, (unsigned)c.rx_chunks, (unsigned)c.tx_underruns,
 		(unsigned)c.tx_syms);
 #if CONFIG_IMBE
-	p25_voice_stats_t vs;
+	imbe_voice_stats_t vs;
 
-	p25VoiceGetStats(&vs);
+	imbeVoiceGetStats(&vs);
 	dl_text(t, "p25v.built=1\np25v.in=%u\np25v.frames=%u\np25v.bad=%u\np25v.concealed=%u\np25v.calls=%u\n",
 		(unsigned)vs.rx_in, (unsigned)vs.rx_frames, (unsigned)vs.rx_bad, (unsigned)vs.rx_concealed,
 		(unsigned)vs.rx_calls);
@@ -126,7 +126,7 @@ void debuglink_p25_reset(void)
 #if CONFIG_P25
 	radio_p25_reset_stats();
 #if CONFIG_IMBE
-	p25VoiceResetStats();
+	imbeVoiceResetStats();
 #endif
 #endif
 }

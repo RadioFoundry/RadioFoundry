@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The test voice set's full-rate frames (tests/data/voice/README.md): the speech file through the firmware's own encoder
-// (core/mbe, as p25Voice.c runs it) to 11-byte frames, and those frames through the decoder to a WAV of what a radio
+// (core/mbe, as imbeVoice.c runs it) to 11-byte frames, and those frames through the decoder to a WAV of what a radio
 // plays. Both are fixed point, so the output is the same on every host.
 //
 //   imbeVoiceGen IN.pcm OUT.imbe OUT.wav	write the frames and the decoded speech (make -C tests/host voice-data)

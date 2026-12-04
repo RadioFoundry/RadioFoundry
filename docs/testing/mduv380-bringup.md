@@ -41,6 +41,56 @@ Nothing on this radio has run yet (Status above). A run needs a Chinese image an
 the status strip and the About page draw whole glyphs with no cropped rows, and that Home still draws without its zone
 line. Until then nothing claims a pass ([features.toml](../../tests/hil/features.toml)).
 
+## YSF, a community tester
+
+`CONFIG_YSF=y` builds at `de2f8fb1` and `376fab18`, without `AIR_RX_ADAPT`, reported on #999 (EA4IWR, 2026-11-27
+and 28):
+
+| Radio | Checks | Result |
+|---|---|---|
+| Retevis RT3S, 5 W | DN receive from a commercial mobile; transmit at 50 mW into a dummy load (RTL-SDR, `tools/bench/ysftool.py`); a stored channel through an MMDVM hotspot to a reflector's parrot; Rooms through a hotspot (Refresh, Disconnect, Connect by ID, Search over three pages) | all passed: 0 FICH and DCH failures, inner to outer 0.336, deviation 2-3 % under the DM-1701's |
+| TYT MD-UV390 Plus 10 W (`POWER=10w`) | through the same hotspot's parrot at 50 mW | 7 answers, 0 FICH, DCH or CSD failures |
+
+Untested in these runs: a repeater, `AIR_RX_ADAPT`.
+
+## YSF, the soft modem's receive options
+
+One 5 W radio and an HR_C7000 radio (the DM-32UV) beside it, reading the same SDR transmission at 435 MHz, with
+`AIR_RX_ADAPT` on (air-interface.md 6.1). Eight hours: 1,931 calls of 89 frames for each radio.
+
+| Check | HR_C6000 | HR_C7000 |
+|---|---|---|
+| All 50 CTCSS tones at 650 Hz deviation: the right tone first | 299 of 300 calls | 298 of 298 |
+| The same: calls cut short, FICH failures, DCH failures | 0, 0, 0 | 0, 0, 0 |
+| The same: corrected FEC bits a frame, options off (50 calls) and on | 10.7, 0.8 | 21.2, 4.0 |
+| Clean calls: a tone picked | 0 of 672 | 17 of 670, all in the last 0.3 s |
+| 40 minutes of receiver noise: frames, calls, tones, codes | 0 | 0 |
+| 67 and 100 Hz at 800 Hz deviation: calls cut short | 0 of 12 | 2 of 24 |
+
+The overnight build lacked the last fix (the equalizer starting over with the notch). It was then run on both radios:
+all 50 tones, 10 calls with 127.3 Hz and a repeater's deviation, 17 clean calls each. Nothing was cut short and no tone
+was picked wrongly. The last row is that build. A repeater that sends a tone was received by ear.
+
+The clean calls leave out the 6 of each radio at the weakest level (amplitude 0.25), where no tone was picked.
+
+DCS codes alone (023, 125, 365, 754, each also inverted) at 650 Hz deviation, 40 calls for each radio: 5 calls on the
+HR_C6000 and 8 on the HR_C7000, all with 125 or 365, picked a CTCSS tone that wasn't sent. Each of them received 87 to
+89 of 89 frames, with one FICH failure in the 13 together. DCS under C4FM is expected to be
+extremely rare and may not occur on the air at all (air-interface.md 6.1), so this is left as it is.
+
+Receive path, share of the CPU (`airp.rx_work_us` / `airp.rx_span_us`), during a call:
+
+| Options | HR_C6000 (from flash) | HR_C7000 |
+|---|---:|---:|
+| off | 27 % | 17 % |
+| on, no tone | 40 % | 25 % |
+| on, a tone notched | 41 % | 25 % |
+
+Untested: an HR_C6000 radio with the PLUS 10 W board and these options.
+
+At 1000 Hz tone deviation calls are still cut short; at 300 Hz, 189.9 and 206.5 Hz can move to 199.5 Hz, with no FICH
+failure.
+
 ## 0. Before anything
 
 1. Back up the radio: the codeplug with the stock CPS, then the whole SPI flash and the internal flash through the

@@ -69,11 +69,11 @@ bool aprs_amateur_hz(uint32_t hz)
 	       (hz >= 420000000u && hz <= 450000000u) || (hz >= 902000000u && hz <= 928000000u);
 }
 
-bool aprs_callsign_ok(const char *call)
+static bool call_ok(const char *call, size_t max)
 {
 	size_t n = strlen(call);
 	bool digit = false, letter = false;
-	if (n < 3 || n > AX25_CALL_LEN || strcmp(call, "N0CALL") == 0 || strcmp(call, "NOCALL") == 0) {
+	if (n < 3 || n > max || strcmp(call, "N0CALL") == 0 || strcmp(call, "NOCALL") == 0) {
 		return false;
 	}
 	for (size_t i = 0; i < n; i++) {
@@ -87,6 +87,11 @@ bool aprs_callsign_ok(const char *call)
 		}
 	}
 	return digit && letter;
+}
+
+bool aprs_callsign_ok(const char *call)
+{
+	return call_ok(call, AX25_CALL_LEN);
 }
 
 // The codeplug record's two path entries as an aprs_path_t, APRS_PATH_COUNT for a path we don't offer
@@ -780,6 +785,33 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
 	}
 }
 
+// A station by a position in a voice call; text says how
+static void voice_heard(const char *call, const char *text, int32_t lat, int32_t lon, uint32_t now_ms)
+{
+	LOCK();
+	aprs_s.now = now_ms;
+	aprs_station_t *s = station_find(call);
+	bool same = s != NULL && s->has_pos && s->lat == lat && s->lon == lon && now_ms - s->heard_ms < 30000u;
+	if (!same) {
+		s = station_touch(call);
+		s->heard_ms = now_ms;
+		s->direct = true;
+		s->type = APRS_T_POSITION;
+		s->count++;
+		s->has_pos = true;
+		s->lat = lat;
+		s->lon = lon;
+		s->pos_ms = now_ms;
+		s->sym_table = '/';
+		s->sym_code = '[';
+		s->course = s->speed_kn = 0xFFFFu;
+		memcpy(s->text, text, 4);
+		aprs_s.v.stations = aprs_s.nst;
+		aprs_changed();
+	}
+	UNLOCK();
+}
+
 void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, uint32_t now_ms)
 {
 	// The alias's first word when it is a callsign, else the DMR ID (AX.25 calls are 6 characters plus the SSID)
@@ -803,28 +835,22 @@ void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, ui
 		}
 		call[n] = '\0';
 	}
-	LOCK();
-	aprs_s.now = now_ms;
-	aprs_station_t *s = station_find(call);
-	bool same = s != NULL && s->has_pos && s->lat == lat && s->lon == lon && now_ms - s->heard_ms < 30000u;
-	if (!same) {
-		s = station_touch(call);
-		s->heard_ms = now_ms;
-		s->direct = true;
-		s->type = APRS_T_POSITION;
-		s->count++;
-		s->has_pos = true;
-		s->lat = lat;
-		s->lon = lon;
-		s->pos_ms = now_ms;
-		s->sym_table = '/';
-		s->sym_code = '[';
-		s->course = s->speed_kn = 0xFFFFu;
-		memcpy(s->text, "DMR", 4);
-		aprs_s.v.stations = aprs_s.nst;
-		aprs_changed();
-	}
-	UNLOCK();
+	voice_heard(call, "DMR", lat, lon, now_ms);
+}
+
+#define YSF_CALL_MAX	7u	// a callsign with a 4 letter suffix ("Q00TEST"): one more than AX.25 carries, and only shown
+
+void aprs_ysf_heard(const char *src, int32_t lat, int32_t lon, uint32_t now_ms)
+{
+	char call[AX25_CALL_LEN + 4];
+	size_t n = strcspn(src, "-/ ");
+
+	if (n > YSF_CALL_MAX)
+		return;
+	memcpy(call, src, n);
+	call[n] = '\0';
+	if (call_ok(call, YSF_CALL_MAX))
+		voice_heard(call, "YSF", lat, lon, now_ms);
 }
 
 static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)

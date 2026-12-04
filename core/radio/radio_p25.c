@@ -11,7 +11,7 @@
 #include "codeplug/codeplug_modes.h"
 #include "radio/radio_bands.h"
 #if CONFIG_IMBE
-#include "p25/p25Voice.h"
+#include "imbe/imbeVoice.h"
 #endif
 #if CONFIG_P25_TRUNK
 #include "hal_time.h"
@@ -53,12 +53,12 @@ typedef struct {
 	p25_trunk_t trunk;
 	union {
 #if CONFIG_IMBE
-		p25_voice_mem_t voice;
+		imbe_voice_mem_t voice;
 #endif
 		p25_trunk_cfg_t load;
 	};
 #elif CONFIG_IMBE
-	p25_voice_mem_t voice;
+	imbe_voice_mem_t voice;
 #endif
 } p25_mem_t;
 
@@ -71,6 +71,19 @@ static p25_mem_t own_mem;
 
 #if CONFIG_IMBE
 #define SILENCE		imbe_silence
+// the call layer packs what a frame's codes corrected as the decoder reads it
+_Static_assert(P25_VOICE_ERRS(11, 2, 1) == IMBE_ERRS(11, 2, 1) && P25_VOICE_ERRS(15, 3, 1) != IMBE_ERRS_LOST &&
+	       P25_IMBE_BYTES == IMBE_BYTES, "the voice frame or its error byte differ");
+_Static_assert(P25_VOICE_FRAMES <= IMBE_VOICE_PRIME_MAX, "one LDU primes the voice path");
+
+#define TX_FRAMES	8	// encoded frames held for the engine (160 ms)
+
+// The voice path (imbe/imbeVoice.h) behind the engine's hooks
+static void v_start(const p25_call_t *c, void *ctx) { (void)c; (void)ctx; imbeVoiceRxStart(); }
+static void v_frame(const uint8_t v[P25_IMBE_BYTES], uint8_t errs, void *ctx) { (void)ctx; imbeVoiceRxFrame(v, errs); }
+static void v_end(void *ctx) { (void)ctx; imbeVoiceRxEnd(); }
+static bool v_tx(uint8_t v[P25_IMBE_BYTES], void *ctx) { (void)ctx; return imbeVoiceTxNext(v); }
+static const p25_engine_hooks_t voice_hooks = { .rx_start = v_start, .rx_voice = v_frame, .rx_end = v_end, .tx_voice = v_tx };
 #else
 // No decoder in the build: the silence frame (pitch code 216) for what the engine sends
 static const uint8_t silence_frame[P25_IMBE_BYTES] = { 0xD8 };
@@ -149,17 +162,12 @@ static void nogo_keep(p25_trunk_t *t)
 }
 #endif
 
-void radio_p25_init(const hal_audio_t *audio)
+void radio_p25_init(void)
 {
 	set = defaults;
 	mem = NULL;
 	nogo_n = 0;
 	nogo_full = false;
-#if CONFIG_IMBE
-	p25VoiceInit(audio);
-#else
-	(void)audio;
-#endif
 }
 
 void radio_p25_settings(radio_p25_settings_t *out)
@@ -625,8 +633,8 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 #endif
 		radio_p25_params(ch, number, own_id, &cfg);
 #if CONFIG_IMBE
-	p25VoiceBegin(&mem->voice);
-	hooks = p25VoiceHooks();
+	imbeVoiceBegin(&mem->voice, P25_VOICE_FRAMES, TX_FRAMES);	// a call plays once a whole LDU is queued
+	hooks = &voice_hooks;
 #endif
 	conv_hz = ch->rx_hz;
 #if CONFIG_P25_TRUNK
@@ -656,7 +664,7 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 		trunk = false;
 #endif
 #if CONFIG_IMBE
-		p25VoiceEnd();
+		imbeVoiceEnd();
 #endif
 		mem = NULL;
 		stats.begin_fails++;
@@ -720,7 +728,7 @@ void radio_p25_end(void)
 	}
 #endif
 #if CONFIG_IMBE
-	p25VoiceEnd();
+	imbeVoiceEnd();
 #endif
 	mem = NULL;			// the memory goes back (a lending vocoder rebuilds its state at its next call)
 }
@@ -782,7 +790,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 		trunk_service(mem);
 #endif
 #if CONFIG_IMBE
-	p25VoicePoll();
+	imbeVoicePoll();
 #endif
 	p25_engine_view(&mem->eng, &ev);
 	count(&ev);
@@ -830,7 +838,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 static void voice_tx(bool on)
 {
 #if CONFIG_IMBE
-	p25VoiceTx(on);
+	imbeVoiceTx(on);
 #else
 	(void)on;
 #endif

@@ -148,7 +148,8 @@ one without a label.
    `AIR_FIT_UNTESTED` until the board sets the glue's `air_verified`, which it does only after P25 and NXDN were
    checked on air both ways: `tests/hil/test_p25.py` (`test_p25_rx_from_bench`, `test_p25_tx_off_air`) and
    `tests/hil/test_nxdn.py` (`test_nxdn_rx_speech`, `test_nxdn_tx_off_air`, both rates). Check DMR voice right after
-   each: P25 runs in memory the DMR vocoder lends where the platform has that (`hal_vocoder_t.lend`). A mode the
+   each: P25 runs in memory the DMR vocoder lends where the platform has that (`hal_vocoder_t.lend`),
+   and YSF's VW needs it on every platform ([ysf.md](../spec/ysf.md) 5.5: without it YSF is DN only). A mode the
    provider can't fit stays in `BOARD_NOT_WRITTEN` with the reason.
 8. CPS, so qdmr can program it.
 9. Flashing from where an owner starts:

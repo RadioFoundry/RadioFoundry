@@ -48,7 +48,7 @@ static inline int8_t mic_gain_board_pcm_db(void)
 
 // The gain on the mic PCM before a vocoder's encoder now, dB and Q8 (with the step in force): the board's
 // mic_pcm_db, plus the step's offset when the board doesn't take the step in its audio path. DMR and P25 have it
-// pushed by radio_set_mic_gain (ambeVoiceSetMicGainQ8, p25VoiceSetMicGainQ8); another encoder can read it at each
+// pushed by radio_set_mic_gain (ambeVoiceSetMicGainQ8, imbeVoiceSetMicGainQ8); another encoder can read it at each
 // block
 int radio_mic_pcm_db(void);
 uint16_t radio_mic_pcm_q8(void);

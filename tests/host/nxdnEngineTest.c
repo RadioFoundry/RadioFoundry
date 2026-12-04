@@ -345,7 +345,7 @@ static void testCall(bool rate9600)
 	// a frame waits for its four voice frames only while the queue holds more than its lead, so the first ones and
 	// the last (a frame finished after the key) may be silence
 	CHECK(n > 100 && n < 112, "%s: the over ended %u periods after 100", name, n);
-	CHECK(prov[0].underruns == 0 && prov[0].keyed_violations == 0 && r[0].e.session.stats.tx_underruns == 0,
+	CHECK(prov[0].underruns == 0 && prov[0].keyed_violations == 0 && r[0].e.av.session.stats.tx_underruns == 0,
 	      "%s: underruns %u, keyed outside permission %u", name, prov[0].underruns, prov[0].keyed_violations);
 	nxdn_engine_view(&r[0].e, &v);
 	CHECK(v.tx == AIR_TX_IDLE && v.tx_calls == 1 && v.tx_filler <= 8, "%s: sender's view: tx %u calls %u filler %u", name, v.tx,
@@ -744,12 +744,75 @@ static void testSoftModem(void)
 	       last_whole >= 0 ? sigmas[last_whole] : -1.0, last_found >= 0 ? sigmas[last_found] : -1.0);
 }
 
+static void key(uint8_t i)
+{
+	CHECK(nxdn_engine_tx_prepare(&r[i].e), "radio %u: the header is queued", i);
+	prov[i].keyed = true;
+	CHECK(nxdn_engine_tx_go(&r[i].e), "radio %u: go", i);
+}
+
+static void unkey(uint8_t i)
+{
+	nxdn_engine_tx_stop(&r[i].e);
+	for (uint16_t n = 0; n < 100 && nxdn_engine_tx_state(&r[i].e) != AIR_TX_DONE; n++)
+		steps(1);
+	prov[i].keyed = false;
+	nxdn_engine_tx_clear(&r[i].e);
+}
+
+// Radio 1 talks and radio 0 keys over it: the call it heard ends there. Radio 1 goes on after it (a new call, joined
+// late), or has ended meanwhile (radio 0 can't hear that end): nothing stays open
+static void testKeyOver(bool rate9600, bool goes_on)
+{
+	nxdn_engine_cfg_t cfg = base_cfg(rate9600);
+	nxdn_engine_view_t v;
+
+	begin(0, &cfg, &hooks);
+	cfg.unit_id = 2002;
+	begin(1, &cfg, &hooks);
+	steps(5);
+	key(1);
+	for (uint16_t n = 0; n < 40; n++) {
+		encode(&r[1], (uint8_t)(1 + (n & 1)));
+		steps(1);
+	}
+	nxdn_engine_view(&r[0].e, &v);
+	CHECK(v.rx_active && r[0].starts == 1 && r[0].ends == 0, "the call is heard: starts %u ends %u", r[0].starts, r[0].ends);
+	key(0);
+	steps(2);
+	nxdn_engine_view(&r[0].e, &v);
+	CHECK(!v.rx_active && r[0].ends == 1, "keyed: active %u ends %u", v.rx_active, r[0].ends);
+	steps(10);
+	if (!goes_on)
+		unkey(1);
+	unkey(0);
+	nxdn_engine_view(&r[0].e, &v);
+	CHECK(!v.rx_active && r[0].starts == 1 && r[0].ends == 1, "after it: active %u starts %u ends %u", v.rx_active,
+	      r[0].starts, r[0].ends);
+	if (goes_on) {
+		for (uint16_t n = 0; n < 40; n++) {
+			encode(&r[1], (uint8_t)(1 + (n & 1)));
+			steps(1);
+		}
+		nxdn_engine_view(&r[0].e, &v);
+		CHECK(v.rx_active && r[0].starts == 2 && r[0].call.late, "joined late: active %u starts %u", v.rx_active, r[0].starts);
+		unkey(1);
+		steps(20);
+		nxdn_engine_view(&r[0].e, &v);
+		CHECK(!v.rx_active && r[0].ends == 2, "its end: active %u ends %u", v.rx_active, r[0].ends);
+	}
+	nxdn_engine_end(&r[0].e);
+	nxdn_engine_end(&r[1].e);
+}
+
 int main(void)
 {
 	testSystemKeys(false);
 	testSystemKeys(true);
 	testCall(false);
 	testCall(true);
+	for (uint8_t k = 0; k < 4; k++)
+		testKeyOver(k & 1, k & 2);
 	testSquelch();
 	testSoftModem();
 	printf("nxdnEngineTest: %d checks, %d failed\n", checks, failures);

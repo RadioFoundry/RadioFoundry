@@ -357,6 +357,11 @@ static uint8_t recent_n;
 #if CONFIG_DMR
 static uint32_t recent_seen_ms;
 static bool recent_tx;
+#if CONFIG_YSF
+static char recent_ysf_src[RADIO_YSF_CALL_LEN + 1];	// the caller heard now, in the list (or our own, left out)
+static bool recent_ysf_own;	// ... it is our own
+static bool recent_ysf_open;	// a YSF call is heard, its callsign not yet known
+#endif
 #endif
 
 uint8_t ui_recent_count(void) { return recent_n; }
@@ -368,14 +373,23 @@ static void recent_add(const ui_recent_t *r)
 	// The same station and destination again: move it to the top instead of repeating it
 	uint8_t i;
 	for (i = 0; i < recent_n; i++)
-		if (recent[i].src == r->src && recent[i].dst == r->dst && recent[i].out == r->out)
+		if (recent[i].src == r->src && recent[i].dst == r->dst && recent[i].out == r->out &&
+		    ui_recent_ysf(&recent[i]) == ui_recent_ysf(r) && (!ui_recent_ysf(r) || strcmp(recent[i].name, r->name) == 0))
 			break;
+	ui_recent_t was = { 0 };	// a YSF caller's last position stays with its entry
+	if (i < recent_n && ui_recent_ysf(r))
+		was = recent[i];
 	if (i == recent_n && recent_n < UI_RECENT_MAX)
 		recent_n++;
 	if (i >= recent_n)
 		i = recent_n - 1;
 	memmove(&recent[1], &recent[0], i * sizeof recent[0]);
 	recent[0] = *r;
+	if (was.gps_range) {
+		recent[0].gps_range = true;
+		recent[0].gps_dist_m = was.gps_dist_m;
+		recent[0].gps_bearing = was.gps_bearing;
+	}
 	dirty = true;
 }
 #endif
@@ -428,6 +442,52 @@ static void recent_update(const radio_view_t *v)
 			recent_gps(&recent[0], &d->last);
 		}
 	}
+#if CONFIG_YSF
+	// A YSF call: in once its callsign is known (from the header, or later from the DCH), then kept fresh
+	const radio_ysf_view_t *y = &v->ysf;
+	// (a VW call joined late names its caller at its end only: the view's after it)
+	if (((y->flags & RADIO_YSF_RX) || recent_ysf_open) && y->src[0]) {
+		// Another caller is another entry, also when the reception goes on from one to the next
+		if (strcmp(recent_ysf_src, y->src) != 0) {
+			// Our own call coming back (a hotspot's echo) stays out, as DMR's own ID; another radio with our
+			// callsign doesn't, once its radio ID is in
+			if (!y->own || y->src_rid[0]) {
+				str_copy(recent_ysf_src, sizeof recent_ysf_src, y->src);
+				recent_ysf_own = y->own;
+			}
+			if (!y->own) {
+				ui_recent_t r;
+				memset(&r, 0, sizeof r);
+				r.ysf = true;
+				r.ysf_sub = radio_ysf_sub(y);
+				r.ms = now;
+				str_copy(r.name, sizeof r.name, y->src);
+				recent_add(&r);
+				str_copy(ui_st.ysf_last, sizeof ui_st.ysf_last, y->src);
+				ui_st.ysf_last_ms = now;
+				ui_st.ysf_last_sub = r.ysf_sub;
+			}
+		} else if (!recent_ysf_own && recent_n && recent[0].ysf && strcmp(recent[0].name, y->src) == 0) {
+			recent[0].ms = now;
+			ui_st.ysf_last_ms = now;
+		}
+	}
+	// Its distance: a call without a position clears the one Home shows, Recent keeps its last
+	if ((y->flags & RADIO_YSF_RX) && !y->own && recent_n && recent[0].ysf && strcmp(recent[0].name, y->src) == 0) {
+		ui_st.ysf_last_sub = recent[0].ysf_sub = radio_ysf_sub(y);
+		ui_st.ysf_last_range = y->gps_range;
+		ui_st.ysf_last_m = y->gps_dist_m;
+		ui_st.ysf_last_bearing = y->gps_bearing;
+		if (y->gps_range) {
+			recent[0].gps_range = true;
+			recent[0].gps_dist_m = y->gps_dist_m;
+			recent[0].gps_bearing = y->gps_bearing;
+		}
+	}
+	if (!(y->flags & RADIO_YSF_RX))
+		recent_ysf_src[0] = 0;
+	recent_ysf_open = (y->flags & RADIO_YSF_RX) && !y->src[0];
+#endif
 	bool tx = v->state == RS_TX && d->active;
 	if (tx && !recent_tx && d->target_id != 0) {
 		ui_recent_t r;
@@ -539,7 +599,7 @@ static bool caller_target(ui_target_t *t)
 	}
 #endif
 	for (uint8_t i = 0; i < recent_n; i++) {
-		if (!recent[i].out) {
+		if (!recent[i].out && !ui_recent_ysf(&recent[i])) {
 			ui_recent_target(&recent[i], t);
 			return true;
 		}
@@ -1264,6 +1324,10 @@ bool ui_home_key(const input_event_t *ev)
 			entry_commit();		// # tunes the typed frequency, like OK
 		else if (ui_st.scanning)
 			ui_push(SCR_SCAN, 0);	// skip / stay / always skip (task-flows.md 11)
+#if CONFIG_YSF
+		else if (ui_view()->ch.mode == RADIO_MODE_YSF)
+			ui_rooms_open();	// beside * (quick settings): a YSF call has no caller's actions
+#endif
 		else
 			open_caller_actions();
 		return true;
@@ -1382,6 +1446,14 @@ static void quick_change(uint8_t kind, int8_t dir)
 		ui_st.cc_edit = (uint8_t)(c < 0 ? 15 : c > 15 ? 0 : c);
 		break;
 	}
+#if CONFIG_YSF
+	case QT_DGID:
+	case QT_RX_DGID: {
+		int g = ui_st.dgid_edit + dir;
+		ui_st.dgid_edit = (uint8_t)(g < 0 ? 99 : g > 99 ? 0 : g);
+		break;
+	}
+#endif
 	case QT_BRIGHTNESS: {
 		int b = ui_st.brightness + dir * 10;
 		ui_st.brightness = (uint8_t)(b < 10 ? 10 : b > 100 ? 100 : b);
@@ -1402,6 +1474,12 @@ static void quick_close_editor(void)
 		ui_toast(TR(WHY_COLOR_CODE_NOT_IN_BUILD, "Color code: not in this build"));
 	if (kind == QT_BRIGHTNESS)
 		ui_svc_setting_set(UI_SET_BRIGHTNESS, ui_st.brightness);
+#if CONFIG_YSF
+	if (kind == QT_DGID && ui_st.quick_edit)
+		(void)ui_svc_ysf_set(ui_st.dgid_edit, view->ysf.rx_dgid, view->ysf.tx_vw, view->vfo ? 0 : view->channel_number);
+	if (kind == QT_RX_DGID && ui_st.quick_edit)
+		(void)ui_svc_ysf_set(view->ysf.tx_dgid, ui_st.dgid_edit, view->ysf.tx_vw, view->vfo ? 0 : view->channel_number);
+#endif
 	ui_st.quick_edit = false;
 }
 
@@ -1414,6 +1492,7 @@ static void quick_unavailable(uint8_t kind)
 			TR(QUICK_WHY_FM_ONLY_DMR_CHANNEL, "FM only: this is a DMR channel") :
 			view->ch.mode == RADIO_MODE_P25 ? TR(QUICK_WHY_FM_ONLY_P25_CHANNEL, "FM only: this is a P25 channel") :
 			view->ch.mode == RADIO_MODE_NXDN ? TR(QUICK_WHY_FM_ONLY_NXDN_CHANNEL, "FM only: this is NXDN") :
+			view->ch.mode == RADIO_MODE_YSF ? TR(QUICK_WHY_FM_ONLY_YSF_CHANNEL, "FM only: this is YSF") :
 			TR(WHY_NOT_IN_BUILD, "Not in this build"));
 		break;
 	case QT_PRIVACY: ui_toast(TR(WHY_PRIVACY_NOT_IN_BUILD, "Privacy: not in this build")); break;
@@ -1480,18 +1559,25 @@ static void quick_activate(int tile)
 	case QT_TO_VFO:
 		copy_to_vfo();
 		break;
+#if CONFIG_YSF
+	case QT_YSF_ROOMS:
+		ui_rooms_open();
+		break;
+#endif
 	case QT_SPLIT:
 		entry_cancel();
 		ui_st.quick_edit = true;	// the hint row says what Up / Down and the digits do
 		break;
 	case QT_MODE: {
-		// FM, DMR, P25, NXDN in turn: P25 and NXDN where the board runs them (the view may change at once: the
-		// host simulator)
+		// FM, DMR, P25, NXDN, YSF in turn: the air modes where the board runs them (the view may change at once:
+		// the host simulator)
 		uint32_t feat = ui_svc_features();
-		bool p25 = (feat & UI_FEAT_P25) != 0, nxdn = (feat & UI_FEAT_NXDN) != 0;
-		uint8_t to = view->ch.mode == RADIO_MODE_FM ? RADIO_MODE_DMR :
-			view->ch.mode == RADIO_MODE_DMR && p25 ? RADIO_MODE_P25 :
-			(view->ch.mode == RADIO_MODE_DMR || view->ch.mode == RADIO_MODE_P25) && nxdn ? RADIO_MODE_NXDN :
+		bool p25 = (feat & UI_FEAT_P25) != 0, nxdn = (feat & UI_FEAT_NXDN) != 0, ysf = (feat & UI_FEAT_YSF) != 0;
+		uint8_t m = view->ch.mode;
+		uint8_t to = m == RADIO_MODE_FM ? RADIO_MODE_DMR :
+			m == RADIO_MODE_DMR && p25 ? RADIO_MODE_P25 :
+			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25) && nxdn ? RADIO_MODE_NXDN :
+			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25 || m == RADIO_MODE_NXDN) && ysf ? RADIO_MODE_YSF :
 			RADIO_MODE_FM;
 		static char msg[12];	// the toast keeps the pointer
 		sbuf_t b;
@@ -1543,6 +1629,23 @@ static void quick_activate(int tile)
 		ui_st.cc_edit = view->dmr.active ? view->dmr.cc : view->ch.color_code;
 		ui_st.quick_edit = true;
 		break;
+#if CONFIG_YSF
+	case QT_DGID:
+	case QT_RX_DGID:
+		ui_st.dgid_edit = kind == QT_DGID ? view->ysf.tx_dgid : view->ysf.rx_dgid;
+		ui_st.quick_edit = true;
+		break;
+	case QT_YSF_GPS: {
+		bool on = !ui_svc_setting_get(UI_SET_POS_YSF_CALLS);
+		(void)ui_svc_setting_set(UI_SET_POS_YSF_CALLS, on);
+		ui_toast(on ? TR(QUICK_TOAST_YSF_GPS_ON, "GPS in YSF calls on") :
+			TR(QUICK_TOAST_YSF_GPS_OFF, "GPS in YSF calls off"));
+		break;
+	}
+	case QT_YSF_VOICE:
+		(void)ui_svc_ysf_set(view->ysf.tx_dgid, view->ysf.rx_dgid, !view->ysf.tx_vw, view->vfo ? 0 : view->channel_number);
+		break;
+#endif
 	case QT_HEAR_ALL:
 		quick_monitor(kind);
 		break;
@@ -1609,6 +1712,11 @@ bool ui_quick_key(const input_event_t *ev)
 		} else if (ui_st.quick_edit && kind == QT_CC) {
 			int c = ui_st.cc_edit * 10 + d;
 			ui_st.cc_edit = (uint8_t)(ui_st.cc_edit < 2 && c <= 15 && ui_st.cc_edit != 0 ? c : d);
+#if CONFIG_YSF
+		} else if (ui_st.quick_edit && (kind == QT_DGID || kind == QT_RX_DGID)) {
+			int g = ui_st.dgid_edit * 10 + d;	// two digits; a third starts again
+			ui_st.dgid_edit = (uint8_t)(ui_st.dgid_edit != 0 && ui_st.dgid_edit < 10 && g <= 99 ? g : d);
+#endif
 		} else if (ui_st.quick_edit && kind == QT_BRIGHTNESS) {
 			ui_st.brightness = (uint8_t)(d == 0 ? 100 : d * 10);
 			quick_close_editor();
@@ -2129,7 +2237,7 @@ static void call_back_key(void)
 {
 	for (uint8_t i = 0; i < ui_recent_count(); i++) {
 		const ui_recent_t *r = ui_recent_get(i);
-		if (r->out)
+		if (r->out || ui_recent_ysf(r))
 			continue;
 		if (!CONFIG_DMR || view->ch.mode != RADIO_MODE_DMR) {
 			ui_toast(TR(HOME_WHY_CALL_BACK_DMR_ONLY, "Call back: DMR only"));
@@ -2290,6 +2398,11 @@ void ui_app_key(const input_event_t *ev)
 		case ACT_CALL_BACK:
 			call_back_key();
 			return;
+#if CONFIG_YSF
+		case ACT_YSF_ROOMS:
+			ui_rooms_open();
+			return;
+#endif
 #if CONFIG_DMR
 		case ACT_TALK_LABEL:
 			// Saved like Settings > Display > Talkgroup name first, so the choice survives a power cycle

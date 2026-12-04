@@ -192,9 +192,19 @@ static uint32_t encode_flags(void)
 	return enc_flags;
 }
 
+// The state block, lent while no DMR voice runs (hal_vocoder_t.lend): the next call builds its half again. P25 keeps
+// its own memory on this platform (HAL_VOCODER_LEND_BYTES isn't defined: the block is too small for it)
+_Static_assert(STATE_BYTES >= HAL_VOCODER_LEND_MIN, "the block lent is smaller than the HAL says");
+static void *lend(size_t *len)
+{
+	held = HELD_NONE;
+	*len = sizeof state;
+	return state;
+}
+
 const hal_vocoder_t stm32_vocoder = {
 	.present = present, .reset = reset, .encode = encode, .decode = decode, .profile = profile,
-	.options = options, .set_options = set_options, .encode_flags = encode_flags,
+	.options = options, .set_options = set_options, .encode_flags = encode_flags, .lend = lend,
 };
 
 #endif	// CONFIG_DMR
