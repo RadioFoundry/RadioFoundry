@@ -7,6 +7,7 @@
 #include "debuglink/debuglink.h"
 #if CONFIG_NXDN
 #include "radio/radio_nxdn.h"
+#include <string.h>
 #endif
 
 void debuglink_view_nxdn(const radio_view_t *v, dl_text_t *t)
@@ -37,6 +38,9 @@ void debuglink_view_nxdn(const radio_view_t *v, dl_text_t *t)
 		dl_text(t, "nxdn.run.unit_id=%u\nnxdn.run.unit_call=%u\nnxdn.run.tx_dst=%u\n", s.unit_id, s.unit_call,
 			s.tx_dst);
 	}
+#if CONFIG_NXDN_TEXT
+	dl_text(t, "nxdn.data_tx=%u\n", radio_nxdn_text_status());
+#endif
 	radio_nxdn_stats(&c);
 	dl_text(t, "nxdn.begins=%u\nnxdn.begin_fails=%u\nnxdn.rx_calls=%u\nnxdn.tx_calls=%u\nnxdn.tx_filler=%u\n",
 		(unsigned)c.begins, (unsigned)c.begin_fails, (unsigned)c.rx_calls, (unsigned)c.tx_calls,

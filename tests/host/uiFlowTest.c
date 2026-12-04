@@ -319,6 +319,23 @@ static const flow_t flows[] = {
 	{ "21 text entry in the selected language", "ok 7 2 up ok down ok long:back", "ok 5 ok ok",
 	  "screen=text shows=Nombre", 4, false },
 #endif
+#if CONFIG_NXDN_TEXT
+	{ "NXDN refuses a new text to an out-of-range contact", "dlmode:nxdn", "5 6 3 ctx 3",
+	  "sent=0 screen=actions toast=Invalid_NXDN_target_ID", 5, false },
+	{ "NXDN refuses a reply to an out-of-range DMR sender", "dlmode:nxdn datadeny:not_dmr msg:9991234,Hello ctx ctx", "ok",
+	  "screen=message sent=0 toast=Invalid_NXDN_target_ID", 1, false },
+	{ "NXDN refuses the reply shortcut for an out-of-range DMR sender", "dlmode:nxdn msg:65520,Hello ctx", "ctx",
+	  "screen=message sent=0 toast=Invalid_NXDN_target_ID", 1, false },
+	{ "NXDN refuses the reply shortcut for a DMR message with an in-range sender", "dlmode:nxdn msg:309,Hello ctx", "ctx",
+	  "screen=message sent=0 toast=Try_again_on_a_DMR_channel", 1, false },
+	{ "NXDN Messages opens the shared composer", "dlmode:nxdn ok 2", "down ok", "screen=compose shows=TG_77", 2, false },
+	{ "NXDN sends a canned text to the channel group", "dlmode:nxdn ok 2 down ok", "ok", "screen=home sent=1 text=OK txid=77", 1, false },
+	{ "NXDN writes and sends typed text", "dlmode:nxdn datadeny:not_dmr ok 2 down ok down down down down ok",
+	  "4 4 wait:1100 4 4 4 ok", "sent=1 text=HI txid=77 screen=home", 6, false },
+	{ "NXDN opens a received text", "dlmode:nxdn nxmsg:309,Hello", "ctx", "screen=message shows=Hello", 1, false },
+	{ "NXDN replies to the sender", "dlmode:nxdn datadeny:not_dmr nxmsg:309,Hello ctx ctx", "ok",
+	  "screen=home sent=1 text=OK txid=309", 1, false },
+#endif
 	{ "7 read message, banner up", "msg:9991234,Meet_at_the_north_lot", "ctx", "screen=message", 1, false },
 	{ "7 read message later", "msg:9991234,Meet_at_the_north_lot wait:9000", "ok 2 ok", "screen=message", 3, false },
 	{ "7 short message has no Full message", "msg:9991234,Meet_at_the_north_lot wait:9000 ok 2 ok", "",

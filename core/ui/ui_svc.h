@@ -204,10 +204,19 @@ typedef struct {
 	bool group;		// sent to a talkgroup
 	bool unread;
 	bool sent;		// one we sent
+#if CONFIG_NXDN_TEXT
+	bool nxdn;
+#endif
 	uint32_t age_ms;	// how long ago
 	char name[17];		// sender's name if known
 	char text[UI_MSG_TEXT_MAX + 1];
 } ui_msg_t;
+#define UI_MSG_NXDN_MAX 100
+#if CONFIG_NXDN_TEXT
+uint16_t ui_svc_msg_handle(uint16_t row);
+bool ui_svc_nxdn_target(uint16_t *dst, bool *group);
+bool ui_svc_nxdn_send(uint32_t dst, bool group, const char *text);
+#endif
 uint16_t ui_svc_msg_count(void);		// inbox, newest first
 uint16_t ui_svc_msg_unread(void);
 bool ui_svc_msg_get(uint16_t i, ui_msg_t *out);
@@ -488,7 +497,7 @@ int32_t ui_svc_reply_shown(const radio_settings_t *s);
 typedef enum {
 	UI_EV_MESSAGE,		// a message arrived: index (inbox), id, name, text
 	UI_EV_MESSAGE_SENT,	// ok = delivered (confirmed; index 1: sent, the format or a group has no confirmation) /
-				// failed after retries (index 2: not sent, the channel's encryption has no form for text)
+				// failed after retries (index 2: not sent, the channel's encryption has no form for text; index 3: NXDN transmit failed)
 	UI_EV_CALL_ALERT,	// call alert received from id
 	UI_EV_RADIO_CHECK,	// answer to our radio check: ok, ms
 	UI_EV_PRIVATE_CALL,	// a private call to us from id started

@@ -164,6 +164,11 @@ msgctxt "MSG_BANNER_DELIVERED_TO"
 msgid "Delivered to "
 msgstr "已送达 "
 
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "MSG_TOAST_SEND_FAILED"
+msgid "Couldn't send: try again"
+msgstr "发送失败：请重试"
+
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_NOT_SENT_TO"
 msgid "Not sent to "
@@ -1635,6 +1640,11 @@ msgid "Poll short data"
 msgstr "请求数据"
 
 #: core/ui/ui_menus.c
+msgctxt "MSG_TOAST_INVALID_NXDN_ID"
+msgid "Invalid NXDN target ID"
+msgstr "无效的 NXDN 目标 ID"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_MESSAGES_NOT_IN_BUILD"
 msgid "Messages: not in this build"
 msgstr "消息：本版本无"
@@ -1648,11 +1658,6 @@ msgstr "电台检查：本版本无"
 msgctxt "ACT_TOAST_CHECKING"
 msgid "Checking "
 msgstr "正在检查 "
-
-#: core/ui/ui_menus.c
-msgctxt "MSG_TOAST_SEND_FAILED"
-msgid "Couldn't send: try again"
-msgstr "发送失败：请重试"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_CALL_ALERT_NOT_IN_BUILD"

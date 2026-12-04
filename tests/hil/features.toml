@@ -93,10 +93,22 @@ spec = "docs/spec/nxdn.md"
 source = ["core/nxdn", "core/air", "core/fec", "core/radio/radio_nxdn.c", "core/radio/radio_nxdn.h",
           "core/radio/radio_air.h", "core/debuglink/debuglink_view_nxdn.c"]
 
+[feature.nxdn_data]
+switch = "NXDN_DATA"
+spec = "docs/spec/nxdn-data.md"
+source = ["core/nxdn/nxdn_call.c", "core/nxdn/nxdn_engine.c", "core/nxdn/nxdn_frame.c",
+          "core/nxdn/nxdn_rx.c", "core/nxdn/nxdn_scramble.c", "core/radio/radio_nxdn.c",
+          "core/radio/radio_sm.c"]
+
 [feature.nxdn_scrambler]
 switch = "NXDN_SCRAMBLER"
 spec = "docs/spec/nxdn.md"
 source = ["core/nxdn/nxdn_scramble.c", "core/nxdn/nxdn_call.c", "core/nxdn/nxdn_engine.c"]
+
+[feature.nxdn_text]
+switch = "NXDN_TEXT"
+spec = "docs/spec/nxdn-text.md"
+source = ["core/radio/nxdn_text.h", "core/radio/radio_task.c", "core/ui/ui_svc_data.c", "core/debuglink/debuglink_view_nxdn.c"]
 
 [feature.mbe2400]
 switch = "MBE2400"
