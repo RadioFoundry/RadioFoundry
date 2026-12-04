@@ -69,6 +69,9 @@ static const flow_t flows[] = {
 	{ "Frequency search: a CTCSS tone shows", "", "ok 6 0 fsfound:146550000,c1000,-42",
 	  "screen=fsearch shows=146.550 shows=100.0 shows=-42_dBm", 3, false },
 	{ "Frequency search: Back stops it", "", "ok 6 0 back", "screen=tools fsearch=0 vfo=0", 4, false },
+	{ "Frequency search: dual watch waits while it searches", "quick 7", "ok 6 0 wait:3000",
+	  "screen=fsearch fsearch=1 dual=0", 4, false },
+	{ "Frequency search: dual watch back after it", "quick 7", "ok 6 0 wait:3000 back wait:1500", "fsearch=0 dual=1", 6, false },
 #endif
 #if CONFIG_SATELLITE_TLE
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",

@@ -2028,6 +2028,7 @@ bool ui_svc_freq_search_available(void) { return true; }
 void ui_svc_freq_search(uint8_t cmd)
 {
 	if (cmd == RFS_START) {
+		view.scan = 0;	// as the radio core: a scan or dual watch stops (not a stop the user asked for)
 		view.fs_state = FS_COUNT;
 		view.fs_hz = 0;
 		view.fs_tone = (subtone_t){ TONE_NONE, 0 };
