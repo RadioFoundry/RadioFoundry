@@ -920,8 +920,8 @@ class Board:
         return s[-1][1] + s[-1][2]
 
     def restore_end(self):
-        """Where a restored vendor image may end: [flash] restore_end, else flash_end. The vendor image can be larger than
-        an image and its modem boot slot (flash_end), so a restore is checked against the part's own flash."""
+        """Where a restored original firmware may end: [flash] restore_end, else flash_end. The original firmware can be
+        larger than an image and its modem boot slot (flash_end), so a restore is checked against the part's own flash."""
         return self.data["flash"].get("restore_end", self.flash_end())
 
     def codec(self):

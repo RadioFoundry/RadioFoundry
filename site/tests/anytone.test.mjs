@@ -147,7 +147,7 @@ test("anytone: the vendor set gives the address, the image and the models; a bad
 	assert.throws(() => at.stockSet({ cdd: img, cdi: new Uint8Array(278 * 2), spi: new Uint8Array(51) }), /2 entries/);
 });
 
-test("anytone: an install must end at flash_end, a restore at restore_end (the vendor's image can be larger)", () => {
+test("anytone: an install must end at flash_end, a restore at restore_end (the original firmware can be larger)", () => {
 	const boards = Object.values(FB.boards).filter((b) => b.anytone_models);
 	assert.ok(boards.length > 0);
 	for (const b of boards) {
@@ -159,7 +159,7 @@ test("anytone: an install must end at flash_end, a restore at restore_end (the v
 		at.checkFits(b, b.app_base, new Uint8Array(most), b.restore_end);
 		assert.throws(() => at.checkFits(b, b.app_base, new Uint8Array(most + 1), b.restore_end), /application area/, `${b.id}: one byte past restore_end`);
 	}
-	// some board's vendor image is larger than its install area: the check that refused such a set is gone
+	// some board's original firmware is larger than its install area: the check that refused such a set is gone
 	assert.ok(boards.some((b) => b.restore_end > b.flash_end), "a board with a larger restore limit");
 });
 
