@@ -1013,6 +1013,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	}
 #if CONFIG_AM_RX
 	sm->view.am = radio_am_channel(&sm->view.ch);	// an FM channel in the air band: AM, no sub-audio
+	sm->view.am_fault = false;
 #endif
 	reset_tone(sm);
 #if CONFIG_BATTERY_SAVE
@@ -1044,6 +1045,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_AM_RX
 	if (sm->view.am && !board.radio->rx_am(sm->view.ch.rx_hz, (radio_bw_t)sm->view.ch.bw)) {
 		sm->view.am = false;	// the board refused: FM as before (TX stays refused in the air band)
+		sm->view.am_fault = true;
 	}
 #endif
 #if CONFIG_BCAST_FM
