@@ -221,6 +221,24 @@ static int depth;
 static bool refuse_start;
 static uint32_t clock_us;
 
+// testSlowModem's tap: samples arrive with the clock into a ring of RING samples, and the soft modem takes
+// read_work_us for each read of 32 (the time between the tap's two clock reads around it)
+#define RING		512
+static bool timed;
+static uint32_t read_work_us, work_due, timed_base, ring_drops;
+static uint8_t nows_since_read;
+
+static void arrive(void)
+{
+	uint32_t a = (uint32_t)((uint64_t)(clock_us - timed_base) * RATE / 1000000u);
+
+	avail = a < tap_n ? a : tap_n;
+	if (avail - pos > RING) {
+		pos = avail;		// the ring overflowed: what it held is gone
+		ring_drops++;
+	}
+}
+
 static double model_us_of(uint32_t phase, double j)
 {
 	return (j - phase - LPF_HALF - 1) * 1e6 / FS;
@@ -242,6 +260,10 @@ static uint16_t bb_read(int16_t *buf, uint16_t max)
 	CHECK(started, "read only while started");
 	while (pos < avail && n < max)
 		buf[n++] = tap[pos++];
+	if (timed && n) {
+		work_due = n * read_work_us / 32;
+		nows_since_read = 0;
+	}
 	return n;
 }
 
@@ -253,7 +275,15 @@ static void bb_stop(void)
 
 static uint32_t bb_now(void)
 {
-	return clock_us += 3;
+	clock_us += 3;
+	if (timed) {
+		if (work_due && ++nows_since_read == 2) {
+			clock_us += work_due;
+			work_due = 0;
+		}
+		arrive();
+	}
+	return clock_us;
 }
 
 static uint32_t bb_time(void)
@@ -677,6 +707,46 @@ static void testHoleRestart(void)
 	air_tap.close();
 }
 
+// A soft modem that takes a large part of the time it receives (NXDN 9600 on a slow MCU): the polls keep up and the
+// tap never overflows. One slower than the tap: each poll still ends, so the task's wait comes
+static void testSlowModem(void)
+{
+	static const uint32_t work[] = { 700, 1200, 2600 };	// per read of 2 ms: loads 0.35, 0.6 and 1.3
+	air_rx_counts_t rc;
+
+	for (uint8_t i = 0; i < 3; i++) {
+		uint32_t longest = 0;
+
+		tap_n = 0;
+		sample_noise(32000, 0, 1000);
+		open_tap(&p25_air_mode);
+		out_reset(p25_air_mode.profile.sym_rate);
+		timed = true;
+		read_work_us = work[i];
+		ring_drops = 0;
+		timed_base = clock_us;
+		while (pos + 64 < tap_n && clock_us - timed_base < 4000000u) {
+			uint32_t t;
+
+			clock_us += 2000;	// the task's wait
+			arrive();
+			t = clock_us;
+			CHECK(air_tap_poll(), "poll with a session");
+			if (clock_us - t > longest)
+				longest = clock_us - t;
+		}
+		timed = false;
+		CHECK(air_tap.rx_counts(&rc), "counts");
+		printf("  soft modem at %.2f of real time: ring overflows %u, overruns %u, longest poll %u us\n",
+		       work[i] / 2000.0, ring_drops, rc.overruns, longest);
+		if (i < 2)
+			CHECK(ring_drops == 0 && rc.overruns == 0, "load %.2f keeps up: overflows %u overruns %u", work[i] / 2000.0,
+			      ring_drops, rc.overruns);
+		CHECK(longest <= 4000 + 3 * work[i], "load %.2f: a poll held the task %u us", work[i] / 2000.0, longest);
+		air_tap.close();
+	}
+}
+
 // A tap of the other polarity: no sync is ever found (on a radio, no sync at all with a carrier on the channel says
 // the tap's sign is wrong)
 static void testPolarity(void)
@@ -1001,6 +1071,7 @@ int main(void)
 	testNxdnSer();
 	testCall();
 	testHoleRestart();
+	testSlowModem();
 	testPolarity();
 	testP25Wander();	// last but transmit: the cases above keep their noise draws
 	testTransmit();

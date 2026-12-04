@@ -172,7 +172,7 @@ A board with no modem chip to run a session on, only a receive tap, uses `air_ta
 |---|---|
 | Setup | the board gives the tap, the soft modem's memory, flags added to every fit (`AIR_FIT_UNTESTED` until the tap is checked on air) and an optional lock |
 | Fit | the soft modem's: `AIR_FIT_RX` and `AIR_FIT_SOFT`, never `AIR_FIT_TX`. The engines refuse a transmit (`TXDENY_AIR_NO_TX`), and a trunked system is followed listen-only |
-| Poll | `air_tap_poll`, from a task of the board's, often enough that the tap never fills (every 2 ms is usual): it reads the tap 32 samples at a time and runs the soft modem, so the session's events, the framer and the mode's receive hooks run on that task's stack. A read that does not start where the last ended counts an overrun, and the modem starts over |
+| Poll | `air_tap_poll`, from a task of the board's, often enough that the tap never fills (every 2 ms is usual): it reads the tap 32 samples at a time and runs the soft modem, so the session's events, the framer and the mode's receive hooks run on that task's stack. A poll works 1 ms, or up to 4 ms while the tap holds more than 8 ms of samples, so a soft modem that takes up to about two thirds of real time keeps up. A read that does not start where the last ended counts an overrun, and the modem starts over |
 | Lock | held around a poll's work and around open and close, so a close on another task waits for the soft modem to finish |
 | Rule 1 | the board's: the tap's `rx_start` fails unless the raw receive path is kept from the speaker. Rule 2 holds: nothing is sent |
 | Counts | `rx_counts` (reads as `halves`, overruns, chunks) and `rx_load` (time in the soft modem against the time the samples span) |
