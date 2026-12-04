@@ -43,8 +43,14 @@ fs_act_t freq_search_counted(freq_search_t *fs, uint32_t hz, bool in_band, uint3
 	// row that agree, in a band the receiver tunes, are worth tuning to; the RSSI there decides
 	uint32_t diff = hz > last ? hz - last : last - hz;
 	if (last == 0 || diff > FS_AGREE_HZ || !in_band) {
+		if (++fs->misses >= FS_BAND_COUNTS) {
+			fs->misses = 0;
+			fs->last_hz = 0;	// a count through the old band's input doesn't pair with the new one's
+			return FS_ACT_BAND;
+		}
 		return FS_ACT_COUNT;
 	}
+	fs->misses = 0;
 	fs->hz = round_hz(last / 2u + hz / 2u + ((last & 1u) + (hz & 1u)) / 2u);
 	enter(fs, FS_CHECK, now_ms);
 	return FS_ACT_TUNE;

@@ -490,6 +490,7 @@ static bool far_on_air(void) { return false; }
 static struct {
 	uint32_t carrier, junk, end;
 	bool running;
+	bool by_band;		// as the radio: the carrier counted only through its own band's input, else junk
 	uint16_t ctcss;
 	bool cut;		// the gain cut (attenuate)
 	int starts, stops, cuts;
@@ -502,7 +503,8 @@ static int8_t ffs_poll(uint32_t *hz)
 	if ((int32_t)(now - fsfake.end) < 0)
 		return 0;
 	fsfake.running = false;
-	*hz = fsfake.carrier != 0 ? fsfake.carrier + (uint32_t)(fsfake.starts & 1) * 10u : (fsfake.junk += 7700000u);
+	bool heard = fsfake.carrier != 0 && (!fsfake.by_band || (fsfake.carrier >= 300000000u) == (hw.rx_hz >= 300000000u));
+	*hz = heard ? fsfake.carrier + (uint32_t)(fsfake.starts & 1) * 10u : (fsfake.junk += 7700000u);
 	return 1;
 }
 static void ffs_stop(void) { fsfake.running = false; fsfake.stops++; }
@@ -2335,6 +2337,30 @@ static void test_freq_search(void)
 	hw.st.noise = noise;
 	hw.st.rssi_dbm = -20;
 	hw.st.tone_ok = true;
+
+	// A radio in the other band: counted through the tuned band's input, the counts never agree. The receiver moves
+	// to the other band and finds it (#1418: a search from 151.82 never found 446.1)
+	fsfake.by_band = true;
+	fsfake.ctcss = 0;
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 446000000);
+	req(RREQ_FREQ_SEARCH, RFS_START);
+	fsfake.carrier = 146520000u;
+	CHECK(hw.rx_hz == 446000000u);
+	run(5000);
+	CHECK(sm.view.fs_state != FS_COUNT && sm.view.fs_hz == 146520000u);
+	req(RREQ_FREQ_SEARCH, RFS_STOP);
+	CHECK(hw.rx_hz == 446000000u);	// Back: the VFO where it was
+	// ... and back the other way
+	req(RREQ_FREQ_SEARCH, RFS_START);
+	fsfake.carrier = 0;
+	run(3000);	// nothing on air: on to VHF
+	fsfake.carrier = 446099840u;
+	run(5000);
+	CHECK(sm.view.fs_state != FS_COUNT && sm.view.fs_hz == 446099800u);
+	req(RREQ_FREQ_SEARCH, RFS_STOP);
+	fsfake.by_band = false;
+	fsfake.carrier = 0;
 }
 #endif
 

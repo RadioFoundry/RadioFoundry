@@ -10002,6 +10002,28 @@ static void fsearch_request(radio_sm_t *sm, const radio_req_t *req, bool busy, u
 	fsearch_publish(sm);
 }
 
+// The receiver to the middle of the next band it can transmit on after the one it is in (FS_ACT_BAND): the counter
+// counts through the tuned band's input. False when there is no other such band
+static bool fsearch_next_band(radio_sm_t *sm, uint32_t now_ms)
+{
+	static const subtone_t none = { TONE_NONE, 0 };
+	uint8_t n = board.band_count, here = n;
+	for (uint8_t i = 0; i < n; i++) {
+		if (board.bands[i].tx && sm->view.ch.rx_hz >= board.bands[i].lo_hz && sm->view.ch.rx_hz <= board.bands[i].hi_hz) {
+			here = i;
+		}
+	}
+	for (uint8_t k = 1; k <= n; k++) {
+		uint8_t i = (uint8_t)((here == n ? k - 1u : here + k) % n);
+		const band_t *b = &board.bands[i];
+		if (b->tx && i != here) {
+			fsearch_vfo(sm, b->lo_hz / 2u + b->hi_hz / 2u, &none, now_ms);
+			return true;
+		}
+	}
+	return false;
+}
+
 // The VFO's receive tone for a probe (its transmit tone stays none)
 static void fsearch_probe(radio_sm_t *sm, const subtone_t *t, uint32_t now_ms)
 {
@@ -10032,9 +10054,12 @@ static void fsearch_service(radio_sm_t *sm, uint32_t now_ms)
 			break;
 		}
 		sm->fs_counting = false;
-		if (r > 0 && freq_search_counted(fs, hz, board_in_band(hz, false), now_ms) == FS_ACT_TUNE) {
+		fs_act_t a = r > 0 ? freq_search_counted(fs, hz, board_in_band(hz, false), now_ms) : FS_ACT_COUNT;
+		if (a == FS_ACT_TUNE) {
 			fsearch_vfo(sm, fs->hz, &none, now_ms);
 			sm->fs_tuned_ms = now_ms;
+		} else if (a == FS_ACT_BAND && fsearch_next_band(sm, now_ms)) {
+			fsearch_count(sm);	// tuned: count through the new band's input
 		} else {
 			fsearch_count(sm);
 		}

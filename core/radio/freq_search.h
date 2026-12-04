@@ -17,9 +17,13 @@
 #include "hal_freq_search.h"
 
 typedef enum { FS_OFF, FS_COUNT, FS_CHECK, FS_TONE, FS_FOUND, FS_PROBE } fs_state_t;
-typedef enum { FS_ACT_NONE, FS_ACT_COUNT, FS_ACT_TUNE, FS_ACT_TONE } fs_act_t;
+typedef enum { FS_ACT_NONE, FS_ACT_COUNT, FS_ACT_TUNE, FS_ACT_TONE, FS_ACT_BAND } fs_act_t;
 
 #define FS_AGREE_HZ	1000u	// two counts this close are the same carrier
+// The counter counts through the input of the band the receiver is tuned to: a radio in another band gives counts that
+// never agree (446.1 MHz from a receiver on 151.82 on the first board). After this many counts with no two agreeing,
+// the receiver moves to the next band and counts again (about 1.5 s)
+#define FS_BAND_COUNTS	6u
 #define FS_SETTLE_MS	150u	// after the tune, before the RSSI and tone are read
 #define FS_RSSI_MIN	(-80)	// dBm at the counted frequency: below this the count was not a carrier
 // A harmonic: through the other band's input the counter can count a nearby radio's 2nd or 3rd harmonic (151.82 MHz
@@ -47,6 +51,7 @@ typedef struct {
 	subtone_t tone;		// the result's tone (TONE_NONE: none found)
 	uint16_t counts;	// counts taken in this search
 	uint16_t checks;	// candidates tuned to and refused
+	uint8_t misses;		// counts since the last agreeing pair or band change (FS_BAND_COUNTS)
 	uint16_t ctcss[FS_TONE_READS];	// CTCSS readings, Hz x 10
 	uint8_t n_ctcss;
 	subtone_t dcs[FS_TONE_READS];	// decoded DCS readings
@@ -64,7 +69,8 @@ void freq_search_start(freq_search_t *fs, uint32_t now_ms);
 void freq_search_stop(freq_search_t *fs);
 
 // A count finished: hz in Hz (corrected for the board's reference trim), in_band whether the receiver can tune it.
-// TUNE: tune to fs->hz and call freq_search_checked after FS_SETTLE_MS; COUNT: count again
+// TUNE: tune to fs->hz and call freq_search_checked after FS_SETTLE_MS; COUNT: count again; BAND: tune the receiver to
+// its next band, then count again
 fs_act_t freq_search_counted(freq_search_t *fs, uint32_t hz, bool in_band, uint32_t now_ms);
 
 // The RSSI at fs->hz once settled (INT16_MIN: fs->hz is not in a band the receiver tunes). COUNT: not a carrier,

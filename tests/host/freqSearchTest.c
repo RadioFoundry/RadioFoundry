@@ -379,6 +379,21 @@ static void test_harmonic(void)
 	CHECK(freq_search_checked(&fs, -20, t += FS_SETTLE_MS) == FS_ACT_NONE && fs.hz == 446100000u);
 }
 
+// Counts that never agree (a radio in another band, counted through this band's input): after FS_BAND_COUNTS, BAND,
+// and the pairing starts again. An agreeing pair resets the misses
+static void test_band(void)
+{
+	freq_search_t fs;
+	uint32_t t = 1000;
+	freq_search_start(&fs, t);
+	for (unsigned i = 1; i < FS_BAND_COUNTS; i++)
+		CHECK(freq_search_counted(&fs, 400000000u + i * 7700000u, true, t += 240) == FS_ACT_COUNT);
+	CHECK(freq_search_counted(&fs, 500000000u, true, t += 240) == FS_ACT_BAND && fs.state == FS_COUNT);
+	CHECK(freq_search_counted(&fs, 146520000u, true, t += 240) == FS_ACT_COUNT);	// the first count in the new band
+	CHECK(freq_search_counted(&fs, 146520010u, true, t += 240) == FS_ACT_TUNE && fs.hz == 146520000u);
+	CHECK(fs.misses == 0);
+}
+
 int main(void)
 {
 	test_words();
@@ -386,6 +401,7 @@ int main(void)
 	test_ctcss();
 	test_flow();
 	test_harmonic();
+	test_band();
 	test_radio_readings();
 	printf("freqSearchTest: %s\n", failures ? "FAILED" : "ok");
 	return failures != 0;
