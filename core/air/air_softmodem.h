@@ -157,7 +157,8 @@ typedef struct {
 	int8_t lv[AIR_SOFTMODEM_TX_LF];		// the levels into it, a ring: the newest at lv_at
 	const int16_t *lf;			// the tap's tx_lf (NULL: levels go straight to hist)
 	uint8_t lf_n;				// its taps
-	uint8_t lf_step;			// taps a symbol: 1, or 2 at half its rate (each pair summed)
+	uint8_t lf_step;			// taps a symbol: 1, or 2 at half its rate (lf_level)
+	uint8_t lf_odd;				// at half its rate: the symbols' taps are centered on the odd ones (tx_lf_at)
 	uint8_t lv_at;
 	uint8_t hist_at;
 	uint8_t sps;				// samples a symbol
