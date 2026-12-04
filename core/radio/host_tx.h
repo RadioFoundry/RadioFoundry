@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Whether a host supplies the transmit audio now (a USRP session keyed the radio, docs/spec/usrp.md). While it does,
+// Whether a host supplies the transmit audio now (a USRP session keyed the radio, docs/spec/usrp-adpcm.md 8). While it does,
 // the radio runs only that transmission: the stream, the call stack and the transmitter, their housekeeping and the
-// watchdog, and the display once a second. The keypad (PTT and knob too), the ancillary services (APRS, trunking,
-// satellite passes, DMR data and emergency) and the network services other than USRP wait for the unkey: none has a
+// watchdog, trunking (a grant) and an emergency in progress, and the display once a second. The keypad (PTT and knob
+// too), the ancillary services (APRS, satellite passes, DMR data) and the network services other than USRP wait for
+// the unkey: none has a
 // use while the host's stream is on the air, and on a radio whose stock codec takes most of each 20 ms frame their
 // passes added up to the idle task missing the hang check.
 #ifndef RADIO_HOST_TX_H

@@ -10225,10 +10225,10 @@ static void t3_kv_retry(radio_sm_t *sm)
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
-	// While a host transmits (radio/host_tx.h) the data, emergency and trunking services wait: none can send while the
-	// host has the transmitter, and their passes cost the codec time
-	bool host_tx = radio_host_tx();
-	(void)host_tx;
+	// While a host transmits (radio/host_tx.h) the data service waits: it can't send while the host has the
+	// transmitter, and its passes cost the codec time. It still runs for a power off (the ARS deregistration).
+	// Trunking runs (a host key on a trunked channel needs its grant) and so does an emergency in progress
+	bool host_tx = radio_host_tx() && !sm->power_off_req;
 	if (codeplug_kv_serial() != kv_seen) {
 #if CONFIG_DMR_AES
 		if (sm->dmr_running && sm->view.ch.kind == CODEPLUG_KIND_DMR_AES)
@@ -10267,12 +10267,10 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 				// to the modem at once (dmr_call_data_tx)
 #endif
 #if CONFIG_DMR_EMERGENCY
-	if (!host_tx)
-		emergency_tick(sm, now_ms);
+	emergency_tick(sm, now_ms);
 #endif
 #if CONFIG_DMR_TRUNK
-	if (!host_tx)
-		t3_tick(sm, now_ms);
+	t3_tick(sm, now_ms);
 #endif
 #endif
 #if CONFIG_AIR

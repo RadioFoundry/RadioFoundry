@@ -21,6 +21,7 @@ typedef struct {
 	uint32_t sent;		// frames sent to the peer
 	uint32_t send_busy;	// frames dropped: the USB IN endpoint was busy
 	uint32_t refused;	// keyups not transmitted: hotspot mode, or FM on a board that can't take MCU audio
+	uint32_t tx_lost;	// keyed, but the radio not transmitting for USRP_TX_LOST_MS (TOT, refused, PTT taken): unkeyed
 	uint32_t ptt_downs;	// transmissions started for the peer
 } usrp_net_stats_t;
 
@@ -38,6 +39,8 @@ static bool view_read;
 static uint32_t peer_ip;	// learned from the last valid frame, 0 = none (the host's address then)
 static uint32_t peer_ms;
 static bool tx_on;		// we asked the radio to transmit
+static uint32_t tx_seen_ms;	// tx_on: the key, or the last view that showed the radio transmitting
+#define USRP_TX_LOST_MS	5000u	// keyed but not transmitting this long (a trunked grant can take seconds): unkey
 static bool cos_sent;		// the last frame we sent had keyup 1
 static bool rx_on;
 static int16_t pcm[USRP_FRAME_SAMPLES];
@@ -83,6 +86,7 @@ static void key(void)
 		return;
 	}
 	tx_on = true;
+	tx_seen_ms = hal_millis();
 	st.ptt_downs++;
 	ambeVoiceHostAudio(dmr_mode());
 	ipGatewayQuiet(USRP_PORT);	// the stream alone on the host link (radio/host_tx.h)
@@ -201,6 +205,17 @@ void usrp_net_poll(uint32_t now_ms, bool up)
 	if (hostlink_view.hotspot) {
 		unkey();	// hotspot mode owns the modem (usb-audio.md 6.5)
 	}
+	// The radio ended or refused the transmission itself (its TOT, a receive-only channel, the user's PTT taken over):
+	// unkey, so the host-transmit holds (radio/host_tx.h) don't outlive it. The peer's stream stays locked out until
+	// its keyup 0, as at the 180 s limit
+	if (tx_on) {
+		if (hostlink_view.state == RS_TX) {
+			tx_seen_ms = now_ms;
+		} else if ((now_ms - tx_seen_ms) >= USRP_TX_LOST_MS) {
+			st.tx_lost++;
+			unkey();
+		}
+	}
 	event(usrp_link_tick(&link, now_ms));
 	audio_mux_host_rx(rx_source());
 	rx_on = !hostlink_view.hotspot;
@@ -230,6 +245,7 @@ void usrp_net_view(dl_text_t *t)
 	dl_text(t, "usrp.keys=%u\nusrp.timeouts=%u\nusrp.tx_limits=%u\nusrp.sent=%u\nusrp.send_busy=%u\nusrp.refused=%u\n",
 		(unsigned)l->keys, (unsigned)l->timeouts, (unsigned)l->tx_limits, (unsigned)st.sent,
 		(unsigned)st.send_busy, (unsigned)st.refused);
+	dl_text(t, "usrp.tx_lost=%u\n", (unsigned)st.tx_lost);
 	dl_text(t, "usrp.ptt_downs=%u\nmux.blocks=%u\nmux.rx_samples=%u\nmux.rx_overflow=%u\nmux.tx_blocks=%u\n",
 		(unsigned)st.ptt_downs, (unsigned)m.blocks, (unsigned)m.rx_samples, (unsigned)m.rx_overflow,
 		(unsigned)m.tx_blocks);

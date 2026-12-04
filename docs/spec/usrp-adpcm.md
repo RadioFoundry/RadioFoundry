@@ -176,20 +176,36 @@ Link budget on a 115200 baud host link (about 11.5 KB/s each way), with about 36
 A host keys the radio with a USRP frame (keyup 1) and streams 20 ms frames until it unkeys. On a radio whose stock
 AMBE codec takes 9-14 ms of each 20 ms frame (an HR_C7000 radio at 168 MHz, [feature-matrix.md](../feature-matrix.md)), everything else the radio did at the
 same time added up: in 175 s of ADPCM speech the idle task went 2.9 s without a turn (the hang check is at 3 s), and
-the serial link dropped frames. The radio now treats a host transmission as the only job it has
+the serial link dropped frames.
+
+ADPCM itself was not the cause. Decoding a 116-byte frame every 20 ms measured about 0.25 % of the CPU (about 50
+instructions a sample, no stack spills). The load came from everything around it: the stock codec, the serial
+receive interrupts and the host link passes they woke (36 % of the CPU before the HR_C7000 UART batching, 8 % after),
+and the radio's background services, all at once. USRP showed the problem first because it is the longest-running
+serial stream during a transmission; any steady serial host traffic during a DMR transmission (a CPS or debug link
+session, a busy web page over PPP) could trigger the same reset.
+
+The radio now treats a host transmission as the only job it has
 (`core/radio/host_tx.h`, `radio_host_tx()`: the USRP session's host audio is on), and goes back to normal at the unkey.
 
 | Held | Why it has no use during a host transmission |
 |---|---|
 | Keypad, PTT and knob (`input_task.c`) | The host keyed the radio and unkeys it. A local PTT cannot key a radio already keyed, and the radio is not at hand of an operator: it is a node for takRF or an AllStarLink bridge. The knob's steps are dropped, not saved for the unkey |
 | APRS (`aprs_poll`) | Neither an FM APRS receive (the receiver is off) nor a beacon (the transmitter is the host's) can run |
-| DMR data, emergency, trunking (`radio_sm_tick`) | None can send while the host has the transmitter; their requests wait for the unkey |
+| DMR data (`radio_sm_tick`) | It can't send while the host has the transmitter; its requests wait for the unkey. It still runs for a power off (the ARS deregistration) |
 | Satellite passes | Nothing to tune while the host transmits |
 | Network services other than USRP (HTTP, web control, SNMP, TFTP, mDNS, rigctl, KISS, APRS-IS, the debug link, TCP) | Every request comes from the host, which is busy streaming. An answer shares the host line with the stream: on a cable whose receive line is also the PTT, a reply waits for the line to go quiet, which it never does mid-stream, and the receive ring overflowed meanwhile (57 frames lost to one status request). The gateway takes only UDP to the USRP port (`ipGatewayQuiet`); the rest is dropped with nothing sent back and counted (`net_svc.quiet_drops`). A host should not ask the radio anything while it transmits |
 | Display | One frame a second: the transmit timer is all that changes, and a redraw costs the codec 30 ms |
 
 What keeps running: the USRP stream and its watchdogs (keyup time-out, 180 s limit, link down), PPP, the DMR call
-stack and the burst timing, the radio's transmit housekeeping (battery, TOT, beeps), the watchdog and the crash log.
+stack and the burst timing, trunking (a host key on a trunked channel waits for its grant), an emergency in progress,
+the radio's transmit housekeeping (battery, TOT, beeps), the watchdog and the crash log.
+
+The holds follow the radio, not only the host: when the radio is keyed by the host but has not transmitted for 5 s
+(its TOT ended it, the channel is receive only, a local PTT already had the transmitter), the session unkeys
+(`usrp.tx_lost`) and the peer is locked out until its keyup 0, as at the 180 s limit. The keypad is not scanned while
+the host transmits but keeps its last state, so a key held when the host keyed is not released by the hold. An APRS
+"after PTT" beacon does not follow a host transmission (only the user's PTT).
 
 **The level in is the level out.** A DMR frame from the host goes to the encoder exactly as sent
 (`ambeVoiceHostAudio`): the mic gain is not applied (before, it raised host audio by the mic step plus the board's

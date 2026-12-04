@@ -549,8 +549,9 @@ static void tx_block(const int16_t *mic)
 	mic_stats(mic);	// the board's samples, before the gain scaling
 	// Options change only between frames, in this task, so both halves of a frame see the same ones. A tone is sent
 	// as a tone frame, and the noise reduction (which would take a steady tone for noise) is off for it
+	const bool host = LOAD(host_audio);	// once a frame: options and gain from the same source
 	uint32_t opts = LOAD(enc_opts);
-	if (LOAD(host_audio)) {
+	if (host) {
 		opts = 0;
 	}
 #if CONFIG_SIG_TONES
@@ -589,7 +590,7 @@ static void tx_block(const int16_t *mic)
 	}
 	// The gain with its limiter; skipped at unity, so a board at its own level encodes the samples as delivered
 	uint16_t g = LOAD(mic_gain_q8);
-	if (LOAD(host_audio)) {
+	if (host) {
 		g = MICLIMIT_UNITY;	// a host's audio is at line level already: the gain is the microphone's
 	}
 	if (g != MICLIMIT_UNITY) {
