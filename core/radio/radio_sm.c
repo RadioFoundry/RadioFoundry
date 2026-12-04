@@ -474,8 +474,44 @@ static bool same_tone(const subtone_t *a, const subtone_t *b)
 	return a->type == b->type && (a->type == TONE_NONE || a->value == b->value);
 }
 
+// The split's frequencies and tones in the view, from the channel's own (radio-features.md 6.3): reverse swaps them;
+// talkaround transmits on the RX frequency with the RX tone, so the radios listening to the repeater's output open,
+// or the TX tone when the channel has no RX tone
+static void split_apply(radio_sm_t *sm)
+{
+	channel_t *ch = &sm->view.ch;
+	uint8_t s = sm->view.split;
+	ch->rx_hz = sm->base_rx_hz;
+	ch->tx_hz = sm->base_tx_hz;
+	ch->rx_tone = sm->base_rx_tone;
+	ch->tx_tone = sm->base_tx_tone;
+	if (s != RADIO_SPLIT_OFF) {
+		ch->tx_hz = sm->base_rx_hz;
+		if (s == RADIO_SPLIT_REVERSE) {
+			ch->rx_hz = sm->base_tx_hz;
+			ch->rx_tone = sm->base_tx_tone;
+			ch->tx_tone = sm->base_rx_tone;
+		} else if (sm->base_rx_tone.type != TONE_NONE) {
+			ch->tx_tone = sm->base_rx_tone;
+		}
+	}
+}
+
+// No reverse on DMR (radio-features.md 6.3): the stack frames for a repeater whenever the frequencies differ, and a
+// radio heard on the repeater's output couldn't answer, with no repeater sync there. A channel made DMR for now
+// goes back to the repeater
+#if CONFIG_DMR
+static void split_dmr(radio_sm_t *sm)
+{
+	if (sm->view.split == RADIO_SPLIT_REVERSE && sm->view.ch.mode == RADIO_MODE_DMR) {
+		sm->view.split = RADIO_SPLIT_OFF;
+		split_apply(sm);
+	}
+}
+#endif
+
 // Recompute the temporary flags. Bandwidth and tones count against the channel's own values; in the VFO they are
-// the VFO's settings, never temporary
+// the VFO's settings, never temporary. Talkaround and reverse move the tones and are never saved: no tone flags then
 static void set_temporary(radio_sm_t *sm)
 {
 	uint8_t t = 0;
@@ -486,13 +522,14 @@ static void set_temporary(radio_sm_t *sm)
 		t |= RADIO_TEMP_SQUELCH;
 	}
 	if (!sm->view.vfo) {
+		bool tones = sm->view.split == RADIO_SPLIT_OFF;
 		if (sm->view.ch.bw != sm->base_bw) {
 			t |= RADIO_TEMP_BW;
 		}
-		if (!same_tone(&sm->view.ch.tx_tone, &sm->base_tx_tone)) {
+		if (tones && !same_tone(&sm->view.ch.tx_tone, &sm->base_tx_tone)) {
 			t |= RADIO_TEMP_TX_TONE;
 		}
-		if (!same_tone(&sm->view.ch.rx_tone, &sm->base_rx_tone)) {
+		if (tones && !same_tone(&sm->view.ch.rx_tone, &sm->base_rx_tone)) {
 			t |= RADIO_TEMP_RX_TONE;
 		}
 		if (sm->view.ch.mode != sm->base_mode) {
@@ -508,7 +545,14 @@ static void set_temporary(radio_sm_t *sm)
 		}
 	}
 	sm->view.temp = t;
-	sm->view.temporary = t != 0;
+	sm->view.temporary = t != 0 || sm->view.split != RADIO_SPLIT_OFF;
+	// A duplex channel of its own frequencies: not the VFO (its offset is its own setting), a trunked channel (the
+	// system says where: DMR Tier III or P25)
+	sm->view.split_ok = !sm->view.vfo && !sm->view.ch.rx_only && !codeplug_kind_trunked(sm->view.ch.kind) &&
+			    sm->base_tx_hz != 0 && sm->base_tx_hz != sm->base_rx_hz;
+#if CONFIG_DMR_TRUNK
+	sm->view.split_ok = sm->view.split_ok && !sm->t3_tagged;
+#endif
 }
 
 // Back to the channel's own settings. Returns whether the receiver needs retuning (bandwidth, RX tone, mode, color
@@ -516,7 +560,13 @@ static void set_temporary(radio_sm_t *sm)
 static bool clear_temporary(radio_sm_t *sm)
 {
 	bool retune = (sm->view.temp & (RADIO_TEMP_BW | RADIO_TEMP_RX_TONE | RADIO_TEMP_MODE | RADIO_TEMP_CC |
-					RADIO_TEMP_TS)) != 0;
+					RADIO_TEMP_TS)) != 0 || sm->view.split != RADIO_SPLIT_OFF;
+	if (sm->view.split != RADIO_SPLIT_OFF) {
+		sm->view.split = RADIO_SPLIT_OFF;
+		if (!sm->view.vfo) {	// the VFO just loaded has its own
+			split_apply(sm);
+		}
+	}
 	sm->temp_power = false;
 	sm->temp_squelch = false;
 	sm->temp_ts = 0;
@@ -553,6 +603,7 @@ static inline __attribute__((always_inline)) void keep_save(radio_sm_t *sm, radi
 	k->timeslot = ch->timeslot;
 	k->rx_tone = ch->rx_tone;
 	k->tx_tone = ch->tx_tone;
+	k->split = sm->view.split;
 #if CONFIG_DMR
 	k->manual = sm->manual && sm->manual_ch == sm->view.channel_number && sm->manual_vfo == sm->view.vfo;
 	k->manual_id = sm->manual_id;
@@ -579,6 +630,11 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 	}
 	if (!sm->view.vfo) {	// the VFO keeps its own settings
 		channel_t *ch = &sm->view.ch;
+		if (k->split != RADIO_SPLIT_OFF && sm->view.split_ok) {	// split_ok as the channel just loaded is (a
+			sm->view.split = k->split;	// codeplug write may have made it simplex). Before the tones: a
+							// tone chosen for now under the split stays
+			split_apply(sm);
+		}
 		ch->bw = k->bw;
 		ch->mode = k->mode;
 		ch->color_code = k->color_code;
@@ -1113,6 +1169,10 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 				 satellite_same_channel(sm);
 		sm->satellite_session = true;
 		if (!restoring) {
+			// A split ends: the pass ends on the channel's own frequencies and tones. The view keeps the split's
+			// until the pass's first tune, so a transmission under way isn't changed under it
+			bool split = sm->view.split != RADIO_SPLIT_OFF;
+			sm->view.split = RADIO_SPLIT_OFF;
 			sm->satellite_saved_vfo = sm->view.vfo;
 			sm->satellite_saved_vfo_index = sm->view.vfo_index;
 			sm->satellite_saved_zone = sm->view.zone_index;
@@ -1120,10 +1180,10 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 			sm->satellite_saved_channel = sm->view.channel_number;
 			sm->satellite_saved_mode = sm->view.ch.mode;
 			sm->satellite_saved_bw = sm->view.ch.bw;
-			sm->satellite_saved_rx_tone = sm->view.ch.rx_tone;
-			sm->satellite_saved_tx_tone = sm->view.ch.tx_tone;
-			sm->satellite_restore_rx_hz = sm->view.ch.rx_hz;
-			sm->satellite_restore_tx_hz = sm->view.ch.tx_hz;
+			sm->satellite_saved_rx_tone = split ? sm->base_rx_tone : sm->view.ch.rx_tone;
+			sm->satellite_saved_tx_tone = split ? sm->base_tx_tone : sm->view.ch.tx_tone;
+			sm->satellite_restore_rx_hz = split ? sm->base_rx_hz : sm->view.ch.rx_hz;
+			sm->satellite_restore_tx_hz = split ? sm->base_tx_hz : sm->view.ch.tx_hz;
 		}
 		sm->satellite_view.nominal_rx_hz = nominal_rx_hz;
 		sm->satellite_view.nominal_tx_hz = nominal_tx_hz;
@@ -1213,6 +1273,9 @@ static void load_channel(radio_sm_t *sm, const channel_t *ch)
 	sm->base_mode = sm->view.ch.mode;
 	sm->base_cc = sm->view.ch.color_code;
 	sm->base_ts = sm->view.ch.timeslot;
+	sm->base_rx_hz = sm->view.ch.rx_hz;
+	sm->base_tx_hz = sm->view.ch.tx_hz;
+	sm->view.split = RADIO_SPLIT_OFF;	// a new channel: its own frequencies
 	clear_temporary(sm);
 	apply_tot(sm);
 }
@@ -8706,7 +8769,8 @@ static void tone_burst(radio_sm_t *sm, bool on, uint32_t max_ms, uint32_t now_ms
 static void channel_burst(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (!sm->view.ch.tone_burst || sm->view.vfo || sm->view.ch.mode != RADIO_MODE_FM || sm->hotspot || sm->host_audio ||
-	    board.radio->tx_tone == NULL || sm->view.state != RS_TX || sm->view.tone_burst) {
+	    board.radio->tx_tone == NULL || sm->view.state != RS_TX || sm->view.tone_burst ||
+	    sm->view.split != RADIO_SPLIT_OFF) {	// talkaround and reverse: not to the repeater's input
 		return;
 	}
 	tone_burst(sm, true, 0, now_ms);
@@ -8750,6 +8814,7 @@ static const uint8_t req_flags[RREQ_COUNT] = {
 	[RREQ_MODE] = RQ_RETUNES,
 	[RREQ_DMR_TS] = RQ_RETUNES,
 	[RREQ_DMR_CC] = RQ_RETUNES,
+	[RREQ_SPLIT] = RQ_RETUNES,
 	[RREQ_POWER] = RQ_SELECTED,
 	[RREQ_SQUELCH] = RQ_SELECTED,
 	[RREQ_CLEAR_TEMP] = RQ_SELECTED,
@@ -9018,6 +9083,28 @@ static void clear_temp_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
 	changed(sm);
 }
 
+// Talkaround, reverse or back to the channel's own frequencies and tones (radio-features.md 6.3). No reverse on DMR
+// (see split_dmr). Not during a satellite pass or while its end's restore waits: Doppler, then the restore, set the
+// frequencies
+static void split_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
+{
+	uint32_t want = (uint32_t)req->arg;
+	// The split in effect: nothing (split_apply would drop a tone chosen for now, and tune() cut a reception)
+	if (busy || want >= RADIO_SPLIT_COUNT || want == sm->view.split || !sm->view.split_ok ||
+	    (want == RADIO_SPLIT_REVERSE && sm->view.ch.mode == RADIO_MODE_DMR)) {
+		return;
+	}
+#if CONFIG_SATELLITE_TLE
+	if (sm->satellite_session || sm->satellite_pending) {
+		return;
+	}
+#endif
+	sm->view.split = (uint8_t)want;
+	split_apply(sm);
+	set_temporary(sm);
+	tune(sm, now_ms);	// the receiver's frequency and tone, and the DMR stack's (direct on the one frequency)
+}
+
 static void bandwidth_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
 	if (busy || sm->view.ch.mode != RADIO_MODE_FM || (req->arg != RADIO_BW_12K5 && req->arg != RADIO_BW_25K) ||
@@ -9155,6 +9242,7 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	if (sm->view.ch.mode == RADIO_MODE_DMR && sm->view.ch.timeslot != 2) {
 		sm->view.ch.timeslot = 1;
 	}
+	split_dmr(sm);
 	if (sm->view.vfo) {
 		sm->vfo_ch.mode = sm->view.ch.mode;	// the VFO's own mode, not a temporary change
 		sm->vfo_ch.timeslot = sm->view.ch.timeslot;
@@ -9400,6 +9488,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_VOLUME_HOLD: sm->vol_hold = req->arg != 0; break;
 	case RREQ_SQUELCH: squelch_request(sm, req); break;
 	case RREQ_CLEAR_TEMP: clear_temp_request(sm, busy, now_ms); break;
+	case RREQ_SPLIT: split_request(sm, req, busy, now_ms); break;
 	case RREQ_RETUNE:	// a board that applies its reference trim when it tunes (hal_radio_t.ref_trim)
 		sm->retune_due = true;	// radio_sm_poll: once the trim stops changing
 		sm->retune_due_ms = now_ms + RADIO_RETUNE_SETTLE_MS;
