@@ -515,6 +515,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX：本机尚未支持"
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "此处未使用"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
 msgid "Bandwidth 25 kHz"
 msgstr "带宽 25 kHz"
@@ -723,11 +728,6 @@ msgstr "音量：请用旋钮"
 msgctxt "WHY_VOICE_PROMPTS_NOT_IN_BUILD"
 msgid "Voice prompts: not in this build"
 msgstr "语音提示：本版本无"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "此处未使用"
 
 #: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_IN_1_MIN"
@@ -3740,6 +3740,11 @@ msgid "Monitor toggle"
 msgstr "锁定监听"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_TALKAROUND"
+msgid "Talkaround/Rev"
+msgstr "直通/对调"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_KEY_LOCK"
 msgid "Key lock"
 msgstr "按键锁"
@@ -4763,6 +4768,21 @@ msgstr "跟踪未停止"
 msgctxt "SATELLITE_TOAST_STOPPED"
 msgid "Tracking stopped"
 msgstr "跟踪已停止"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REPEAT"
+msgid "RPT"
+msgstr "中继"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_TALKAROUND"
+msgid "DIR"
+msgstr "直通"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REVERSE"
+msgid "RVS"
+msgstr "对调"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_STATE_IDLE"

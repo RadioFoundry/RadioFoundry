@@ -256,6 +256,34 @@ static void test_circular_kepler_orbit(void)
 	CHECK(satellite_orbit_at(&orbit, orbit.epoch_s, &state));
 }
 
+static void test_range_rate_matches_range(void)
+{
+	/* The range comes from Earth-fixed positions alone. The range rate has to be its slope: an observer low in
+	 * the east or west of the pass moves with the Earth at up to 465 m/s along the line of sight.
+	 */
+	satellite_record_t record = record_for(
+		"1 00005U 58002B   00179.00000000  .00000000  00000-0  00000-0 0  4753",
+		"2 00005   0.0000   0.0000 0000000   0.0000   0.0000 15.00000000 00000",
+		5u, 962064000u);
+	satellite_orbit_t orbit;
+	CHECK(satellite_orbit_init(&orbit, &record));
+	int32_t worst_cm_s = 0;
+	for (uint16_t step = 0u; step < 96u; step++) {	// one orbit, a sample a minute, observer on the equator
+		int64_t at_s = orbit.epoch_s + (int64_t)step * 60;
+		satellite_observation_t before, at, after;
+		CHECK(satellite_orbit_observe(&orbit, at_s - 1, 0, 0, 0, &before));
+		CHECK(satellite_orbit_observe(&orbit, at_s, 0, 0, 0, &at));
+		CHECK(satellite_orbit_observe(&orbit, at_s + 1, 0, 0, 0, &after));
+		int32_t slope_cm_s = ((int32_t)after.range_m - (int32_t)before.range_m) * 50;
+		int32_t error_cm_s = at.range_rate_cm_s - slope_cm_s;
+		if (error_cm_s < 0)
+			error_cm_s = -error_cm_s;
+		if (error_cm_s > worst_cm_s)
+			worst_cm_s = error_cm_s;
+	}
+	CHECK(worst_cm_s < 1000);
+}
+
 static void test_invalid_decimal_field(void)
 {
 	satellite_record_t record = test_record();
@@ -504,6 +532,7 @@ int main(void)
 	test_sgp4_reference_vectors();
 	test_keplerian_propagation();
 	test_circular_kepler_orbit();
+	test_range_rate_matches_range();
 	test_invalid_decimal_field();
 	test_orbit_parser_fuzz_loop();
 	test_pass_summary_order();
