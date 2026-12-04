@@ -35,3 +35,11 @@ d578uvToneSynthTest: $(HERE)d578uvToneSynthTest.c $(HERE)../../../drivers/audio/
 
 run-boards:: d578uvToneSynthTest
 	./d578uvToneSynthTest
+
+# The WX4818N-class chips' noise reading (wx_noise.h)
+TESTS   += d578uvWxNoiseTest
+d578uvWxNoiseTest: $(HERE)d578uvWxNoiseTest.c $(HERE)../wx_noise.h
+	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
+
+run-boards:: d578uvWxNoiseTest
+	./d578uvWxNoiseTest

@@ -172,6 +172,7 @@ static qa4818_t chip_lo_b;
 #endif
 #if D578UV_RF_WX
 #include "rf/wx4818n/wx4818n.h"
+#include "wx_noise.h"
 // Both RF chip classes (d578uv.h): each slot's class from the probe in d578uv_bus_init. A WX4818N slot's bus above
 // takes that class's address format and its qa4818_t a bus that goes nowhere (init())
 static uint8_t chip_kind[4];
@@ -1544,8 +1545,7 @@ static void a_beep_cut(void)
 }
 
 // Status in the QA4818N's terms, so the squelch and the thresholds read both classes alike (inferred: both compare
-// their RSSI with the same gain code; the noise is scaled to the QA4818N's range by the two close points, 0x50 here
-// and 0x2B there)
+// their RSSI with the same gain code). The noise: wx_noise.h
 static void chip_status(uint8_t i, qa4818_t *qa, qa4818_status_t *s)
 {
 #if D578UV_RF_WX
@@ -1554,8 +1554,13 @@ static void chip_status(uint8_t i, qa4818_t *qa, qa4818_status_t *s)
 		wx4818n_status(&wx[i], &w);
 		s->signal = w.carrier;
 		s->rssi = w.rssi > 0x1FFu ? 0x1FFu : w.rssi;
-		uint16_t noise = (uint16_t)((uint16_t)w.noise * 0x2Bu / 0x50u);
-		s->noise = (uint8_t)(noise > 0x7Fu ? 0x7Fu : noise);
+		bool fm = mode == RADIO_MODE_FM;
+#if CONFIG_DUAL_WATCH
+		if (i == 1u) {		// side B's chip, also when the main receiver takes it (src_b)
+			fm = !b_dmr;
+		}
+#endif
+		s->noise = wx_noise_raw(w.noise, w.carrier, fm);	// not in DMR: dmr_carrier() reads the noise itself
 		s->tone_flags = (uint16_t)(((w.flags & WX4818N_CTCSS_HEARD) ? QA4818_CTCSS_HEARD : 0u) |
 					   ((w.flags & WX4818N_DCS_HEARD) ? QA4818_DCS_HEARD : 0u) |
 					   ((w.flags & WX4818N_DCS_INV_HEARD) ? QA4818_DCS_INV_HEARD : 0u));
