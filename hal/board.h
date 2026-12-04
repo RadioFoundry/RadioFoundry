@@ -26,6 +26,7 @@
 #include "hal_air.h"
 #include "hal_baseband.h"
 #include "hal_rx2.h"
+#include "hal_freq_search.h"
 #include "hal_hwopt.h"
 
 typedef struct {
@@ -156,6 +157,9 @@ typedef struct {
 	const hal_gps_t *gps;
 	// Optional: a second receiver, so dual watch hears both channels at once (hal_rx2.h); NULL on one-receiver radios
 	const hal_rx2_t *rx2;
+	// Optional: the RF chip's frequency counter and tone readout for the frequency search (hal_freq_search.h,
+	// CONFIG_FREQ_SEARCH); NULL where the board has none
+	const hal_freq_search_t *freq_search;
 	// Optional: bench access to the radio's RF chip registers (the debug link's CHIP_REG, docs/spec/debuglink.md
 	// 3.24). chip and page are the board's numbering (its hardware page lists them), chip below 0xFF (the SoC's).
 	// Writes val when write, then sets *val to the register as read back (a write-only register: the value written).

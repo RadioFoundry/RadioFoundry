@@ -568,6 +568,15 @@ typedef struct {
 #if CONFIG_RADIO_DETOUR
 	radio_detour_view_t detour;
 #endif
+#if CONFIG_FREQ_SEARCH
+	// The frequency search (radio_req_freq_search, radio-features.md 2.3): fs_state_t (0 off), the frequency found
+	// (Hz, 100 Hz steps), the RSSI there, its tone (TONE_NONE: none), and the counts taken
+	uint8_t fs_state;
+	uint32_t fs_hz;
+	int16_t fs_rssi;
+	subtone_t fs_tone;
+	uint16_t fs_counts;
+#endif
 } radio_view_t;
 
 // view.temp bits
@@ -734,6 +743,13 @@ typedef enum { RSCAN_STOP, RSCAN_ZONE, RSCAN_VFO, RSCAN_DUAL, RSCAN_CANCEL, RSCA
 void radio_req_scan(uint8_t cmd);		// radio_scan_cmd_t; TOGGLE: stop if scanning, else zone (or VFO in the VFO)
 void radio_req_scan_vfo(uint32_t lo_hz, uint32_t hi_hz);
 void radio_req_scan_dual(uint16_t pos);		// the current channel (selected) and zone position pos
+#if CONFIG_FREQ_SEARCH
+// The frequency search: START (scan stops; the radio goes to the VFO, which follows what the search tunes), STOP (back
+// to the channel or VFO frequency it started from), KEEP (stay in the VFO on the frequency found, with its tone for
+// receive and transmit). A radio without board.freq_search does nothing
+typedef enum { RFS_STOP, RFS_START, RFS_KEEP } radio_fsearch_cmd_t;
+void radio_req_freq_search(uint8_t cmd);
+#endif
 // Dual watch (CONFIG_DUAL_WATCH; docs/spec/radio-features.md 2.1): the receiver alternates between two channels, each
 // a channel of any zone or the VFO (its own settings). ref[sel] is the selected one: PTT retunes to it, transmits,
 // and the watch goes on after. Asking again with the same pair only changes the selection. NULL: stop on the

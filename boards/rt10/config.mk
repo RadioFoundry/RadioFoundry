@@ -92,3 +92,4 @@ endif
 ifneq ($(RT10_DMR_MIC_DB),)
 MCU_DEFS += -DRT10_DMR_MIC_DB=$(RT10_DMR_MIC_DB)u
 endif
+BOARD_NOT_WRITTEN += FREQ_SEARCH	# no board.freq_search (hal_freq_search.h) yet: the RF chip's counter and tone readout aren't wired

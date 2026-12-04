@@ -415,6 +415,8 @@
  "screen.talk_target_picker": "Destino de habla",
  "screen.talk_target_picker_vfo": "Destino de habla, VFO DMR",
  "screen.tools": "Herramientas",
+ "screen.freq_search": "Búsqueda de frecuencia",
+ "screen.freq_search_found": "Resultado de la búsqueda de frecuencia",
  "screen.satellite": "Seguimiento de satélites",
  "screen.satellite_passes": "Próximos pasos de satélites",
  "screen.satellite_passes_predicting": "Calculando pasos de satélites",

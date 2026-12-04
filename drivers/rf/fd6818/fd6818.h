@@ -79,6 +79,10 @@ typedef struct {
 	uint16_t r13, r4a;	// 0x13 and 0x4A as they were before AM, written back when AM ends
 	fd6818_agc_t agc;
 #endif
+#if CONFIG_FREQ_SEARCH
+	uint16_t count_32;	// 0x32 as it was before a count (fd6818_count_start); 0 none running
+	uint16_t cut_13;	// 0x13 as it was before fd6818_gain_cut; 0 none cut
+#endif
 } fd6818_t;
 
 // Registers with a known meaning
@@ -106,6 +110,17 @@ typedef struct {
 #define FD6818_REG_RSSI		0x67
 #define FD6818_REG_GLITCH	0x6A	// glitch count, low byte (fd6818_sql_carrier)
 #define FD6818_REG_TONE1	0x71
+// The frequency counter and tone readouts of a chip that answers 0x4819 from register 0 (the BK4819's ID; BK4819
+// application note v1.0, section 20; radio-features.md 2.3)
+#define FD6818_REG_ID		0x00
+#define FD6818_ID_BK4819	0x4819u
+#define FD6818_REG_COUNT	0x32	// b0 start a count, b15:14 its time (00 0.2 s ... 11 1.6 s)
+#define FD6818_REG_COUNT_HI	0x0D	// b15 busy; b10:0 the count's high bits, 10 Hz units
+#define FD6818_REG_COUNT_LO	0x0E
+#define FD6818_REG_CTC_READ	0x68	// b15 1 = no tone yet; b12:0 the CTCSS heard, Hz x 20.64888
+#define FD6818_REG_DCS_READ_HI	0x69	// b15 1 = no code yet; b11:0 the received DCS bits' high half
+#define FD6818_REG_DCS_READ_LO	0x6A	// b11:0 the low half (the same register as FD6818_REG_GLITCH)
+#define FD6818_GAIN_CUT		0x0BFu	// 0x13 for the gain cut: 20 dB under the FM word 0x037E by the gain loop's table
 
 // 0x30 states: always through idle between RX and TX (8.3). RX and TX are requests to fd6818_set_state: the variant's
 // sequence ends in these words but may write more before them. dev->state holds the last word written
@@ -277,5 +292,22 @@ void fd6818_dmr_burst(fd6818_t *dev, bool tx, uint16_t rx_bw);
 // retuned to hz first, so the receiver listens on the RX frequency between bursts and a burst goes out on the TX
 // frequency. hz already tuned (simplex): no extra frames
 void fd6818_dmr_burst_at(fd6818_t *dev, bool tx, uint16_t rx_bw, uint32_t hz);
+
+#if CONFIG_FREQ_SEARCH
+// The frequency counter (hal_freq_search.h, radio-features.md 2.3), on a chip that answers FD6818_ID_BK4819. A count
+// takes about 0.24 s; the receiver stays tuned where it is. poll: 0 busy, 1 done (*hz the carrier in the chip's own
+// units, before any reference trim), -1 none running. stop puts 0x32 back (also when none runs)
+bool fd6818_count_available(fd6818_t *dev);
+void fd6818_count_start(fd6818_t *dev);
+int8_t fd6818_count_poll(fd6818_t *dev, uint32_t *hz);
+void fd6818_count_stop(fd6818_t *dev);
+// The tone readouts on the tuned carrier, with no tone set: *ctcss_x10 the frequency the CTCSS readout locked on
+// (Hz x 10, 0 none); *dcs whether the DCS readout has bits, *dcs_bits the 24 bits as received (the 23-bit word in some
+// rotation). Both are read: a DCS signal can lock the CTCSS readout on a low frequency
+void fd6818_tone_read(fd6818_t *dev, uint16_t *ctcss_x10, bool *dcs, uint32_t *dcs_bits);
+// The receiver's gain about 20 dB down (on), or back as it was (off): a carrier a few cm away overloads the receiver,
+// and the tone readout and squelch then miss the CTCSS tones above 183.5 Hz. FM only; a mode change writes 0x13 anew
+void fd6818_gain_cut(fd6818_t *dev, bool on);
+#endif
 
 #endif
