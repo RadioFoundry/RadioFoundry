@@ -155,6 +155,9 @@ static radio_t3_setup_t t3s;	// the system, copied from the staged one at RADIO_
 radio_t3_view_t radio_t3v;	// the whole trunking view (view.t3 is its brief: radio_sm_t3_brief); in RAM, not the
 				// CPU-only RAM radio_sm_t may be in
 #endif
+#if CONFIG_DMR_ROAMING
+radio_roam_detail_t radio_roamd;	// roaming's detail (view.roam is its brief), out of the view: copied by every task
+#endif
 
 // The VFO's step in use: auto follows the width (the air band's channels are 25 kHz apart). In the broadcast band
 // it is always the broadcast step setting's, whatever the VFO step: a fixed 12.5 kHz step for the other bands
@@ -5577,6 +5580,7 @@ static void roam_publish(radio_sm_t *sm, uint32_t now_ms)
 {
 	const roam_t *r = &sm->roam;
 	radio_roam_view_t *v = &sm->view.roam;
+	radio_roam_detail_t *d = &radio_roamd;
 	bool on = r->state != ROAM_OFF;
 	int16_t avg = on ? roam_signal(r, now_ms) : 0;
 	bool zone_on = !sm->view.vfo && sm->have_channels && roam_zone_flag(sm, sm->view.zone_index);
@@ -5585,31 +5589,31 @@ static void roam_publish(radio_sm_t *sm, uint32_t now_ms)
 	uint8_t visit = roam_searching(r) ? r->visit : 0xFF;
 	if (v->zone_on != zone_on || v->state != r->state || v->why != r->why || v->pending != r->pending ||
 	    v->sites != sites || v->site != r->cur || v->home != r->home || v->weak != weak ||
-	    v->searches != r->searches || v->roams != r->roams || v->aborts != r->aborts || v->visit != visit ||
-	    v->surveys != r->surveys || v->beacons != r->beacons || v->win_conf != r->win_conf) {
+	    d->searches != r->searches || v->roams != r->roams || d->aborts != r->aborts || v->visit != visit ||
+	    d->surveys != r->surveys || d->beacons != r->beacons || v->win_conf != r->win_conf) {
 		changed(sm);
 	}
 	uint32_t next = 0;
 	v->visit = visit;
 	v->win_conf = r->win_conf;
-	v->win_next_ms = on && roam_window(r, now_ms, &next) ? next - now_ms : 0;
+	d->win_next_ms = on && roam_window(r, now_ms, &next) ? next - now_ms : 0;
 	v->confirm = r->confirm;
-	v->surveys = r->surveys;
-	v->visits = r->visits;
-	v->cuts = r->cuts;
-	v->beacons = r->beacons;
-	v->confirms = r->confirms;
-	v->site_fresh16 = 0;
+	d->surveys = r->surveys;
+	d->visits = r->visits;
+	d->cuts = r->cuts;
+	d->beacons = r->beacons;
+	d->confirms = r->confirms;
+	d->site_fresh16 = 0;
 	uint32_t period = (uint32_t)r->cfg.beacon_s * 1000u;
 	for (uint8_t i = 0; i < RADIO_ROAM_SITES; i++) {
 		const roam_site_t *s = &r->site[i];
 		bool here = i < sites;
 		uint32_t age = here && s->surv_ms != 0 ? (now_ms - s->surv_ms) / 1000u : 0xFFFFu;
-		v->site_surv[i] = here ? s->surv_dbm : 0;
-		v->site_age_s[i] = (uint16_t)(age > 0xFFFEu && age != 0xFFFFu ? 0xFFFEu : age);
-		v->site_phase_ms[i] = here && s->phase_ms != 0 && period != 0 ? s->phase_ms % period : UINT32_MAX;
+		d->site_surv[i] = here ? s->surv_dbm : 0;
+		d->site_age_s[i] = (uint16_t)(age > 0xFFFEu && age != 0xFFFFu ? 0xFFFEu : age);
+		d->site_phase_ms[i] = here && s->phase_ms != 0 && period != 0 ? s->phase_ms % period : UINT32_MAX;
 		if (here && roam_site_fresh(r, i, now_ms)) {
-			v->site_fresh16 |= (uint16_t)(1u << i);
+			d->site_fresh16 |= (uint16_t)(1u << i);
 		}
 	}
 	v->zone_on = zone_on;
@@ -5621,15 +5625,15 @@ static void roam_publish(radio_sm_t *sm, uint32_t now_ms)
 	v->home = r->home;
 	v->rssi_dbm = avg;
 	v->weak = weak;
-	v->searches = r->searches;
 	v->roams = r->roams;
-	v->stays = r->stays;
-	v->aborts = r->aborts;
-	v->probes = r->probes;
-	v->triggers = r->triggers;
+	d->searches = r->searches;
+	d->stays = r->stays;
+	d->aborts = r->aborts;
+	d->probes = r->probes;
+	d->triggers = r->triggers;
 	for (uint8_t i = 0; i < RADIO_ROAM_SITES; i++) {
-		v->site_number[i] = i < sites ? r->site[i].number : 0;
-		v->site_rssi[i] = i < sites ? r->site[i].rssi_dbm : 0;
+		d->site_number[i] = i < sites ? r->site[i].number : 0;
+		d->site_rssi[i] = i < sites ? r->site[i].rssi_dbm : 0;
 	}
 }
 

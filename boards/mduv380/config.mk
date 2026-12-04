@@ -17,8 +17,9 @@ MAXIMAL_VARS := LTO=1
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by
 # default, so that the maximal build keeps satellite tracking and still fits the app region; Chinese stays out too
 # (its glyph table does not fit beside the rest); the backlight test pages, a bench tool off by default, so that P25
-# trunking's radio inhibit fits (the other radios' maximal builds still build them)
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_ZH LANG_DEFAULT_ZH BACKLIGHT_TEST
+# trunking's radio inhibit fits, and the antialiased fonts, off by default, for the same reason (the other radios'
+# maximal builds still build both)
+MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_ZH LANG_DEFAULT_ZH BACKLIGHT_TEST FONT_AA
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off
