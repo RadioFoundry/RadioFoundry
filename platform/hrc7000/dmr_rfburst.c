@@ -211,7 +211,7 @@ static void rf_task_fn(void *arg)
 				late = hrc_rfburst_late_us(e, lead_steps());
 				rf_wait(hrc_rfburst_hold_us(e, lead_steps()) + board->off_after_us);
 			}
-			board->off();
+			board->off(rf_wait);
 			rf_tx = false;
 			stats.ends++;
 			stats.last_by = abort ? 'A' : cont ? 'B' : (v & EV_OFF_RFRX) != 0 ? 'R' : 'T';

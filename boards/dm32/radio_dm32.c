@@ -338,10 +338,10 @@ static void burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 // The burst's TX off, after the task's hold to its last symbol: the drive to 0 and the loop's own fall (power_levels.h),
 // then the PA off, the FD6818 and the LNA back to RX, so the radio hears the other slot (the hotspot listens while
 // keyed)
-static void burst_off(void)
+static void burst_off(hrc_rfburst_wait_fn wait)
 {
 	DAC_DATA_B = 0;
-	hal_delay_us(DM32_DMR_FALL_US);
+	wait(DM32_DMR_FALL_US);	// the loop's fall as a sleep: spun here at the top priority, it took 1.3 % of the CPU from the codec
 	pa_off();
 	fd6818_dmr_burst_at(&fd, false, fd.variant->bw_dmr, synth_hz(rx_hz));
 	lna(rx_hz, true);
@@ -747,8 +747,13 @@ static bool tx_dtmf(char digit)
 
 static void status(radio_status_t *st)
 {
-	uint16_t r67 = fd6818_read(&fd, FD_REG_RSSI);
-	uint16_t r65 = fd6818_read(&fd, FD_REG_NOISE);
+	// Two bit-banged reads, 350 us with interrupts masked, every status poll. While transmitting the receiver's last
+	// values stand: nothing reads the squelch then, and a DMR transmission has the CPU spoken for by the codec
+	static uint16_t r67, r65;
+	if (!transmitting) {
+		r67 = fd6818_read(&fd, FD_REG_RSSI);
+		r65 = fd6818_read(&fd, FD_REG_NOISE);
+	}
 	last_rssi_raw = fd6818_rssi_raw(r67);
 	last_noise_raw = r65 & 0xFFu;
 	st->rssi_dbm = fd6818_rssi_dbm(r67);
