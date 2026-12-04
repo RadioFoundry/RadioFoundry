@@ -357,7 +357,9 @@ never encodes. No call is started, so the chip's modulator stays idle and keys n
 encoded microphone on the codec's outputs, so a board whose codec output reaches the RF chip's modulation mutes it
 with `codec_rec` (`sct_dmr_port_t`) while the encoder runs. Checked on a radio with the outputs left on: the over
 carried about 2 dB more FM audio below 2 kHz and the off-air receiver lost sync. With them muted, NXDN at 4800 bit/s
-decoded off air with no CRC failures, every frame the chip's.
+decoded off air with no CRC failures, every frame the chip's. The core calls `rec_end` once the transmitter is off
+(`tx_clear`): `codec_rec_end` restores those outputs, and an End at the release, with a queue of samples still going
+out, corrupted the last two frames of a 9600 bit/s over.
 
 ### 7.3 PCM stream to the MCU
 

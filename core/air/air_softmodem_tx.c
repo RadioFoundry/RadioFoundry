@@ -75,7 +75,7 @@ static const int16_t *pulse_of(const air_profile_t *p)
 {
 	if (p->shape == AIR_SHAPE_C4FM && p->shape_param == 20)
 		return pulse_c4fm;
-	if (p->shape == AIR_SHAPE_RRC && p->shape_param == 20)
+	if (p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper)
 		return pulse_nxdn;
 	return NULL;
 }

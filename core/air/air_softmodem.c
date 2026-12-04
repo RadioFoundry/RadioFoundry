@@ -84,6 +84,32 @@ _Static_assert(TWO_K * SPS <= EMIT_AT, "the symbols ahead are in the line when o
 // (of the 16 newest steps: what the state has room for; random samples pass a pattern with 8 large steps one time
 // in 28, one with 11 one time in 170)
 
+#if AIR_SOFTMODEM_NXDN_RX
+#define NXDN_TAPS	AIR_SOFTMODEM_NXDN_TAPS
+// NXDN's receive filter at five samples a symbol, Q14, summing to 16384 (a held level passes as it is). TS 1-A 3.5 gives
+// root raised cosine 0.2 times the inverse of the transmit shaper; these taps are the least squares fit, over 31
+// taps, of that pair's aim: the transmit pulse (3.4) through them crosses zero at every other symbol. With 3.4's pulse
+// the symbols keep 0.5 % rms of their neighbors, against 11 % through the 3-sample integrate and dump, and the noise
+// bandwidth is 0.9 dB narrower. Symmetric, so the history can be read either way
+static const int16_t nxdn_rx[NXDN_TAPS] = {
+	-513, -118, 307, 578, 576, 277, -223, -746, -1073, -1019, -491, 465, 1664, 2831, 3680, 3994,
+	3680, 2831, 1664, 465, -491, -1019, -1073, -746, -223, 277, 576, 578, 307, -118, -513,
+};
+
+// The filter over the history, the newest sample at at: Q14 back to the input's units
+SM_HOT static int32_t nxdn_filter(const int16_t *x, unsigned at)
+{
+	int32_t acc = 0;
+	unsigned k = 0;
+
+	for (unsigned i = at + 1; i < NXDN_TAPS; i++)
+		acc += nxdn_rx[k++] * x[i];
+	for (unsigned i = 0; i <= at; i++)
+		acc += nxdn_rx[k++] * x[i];
+	return (acc + (1 << 13)) >> 14;
+}
+#endif
+
 // The interpolator: a windowed sinc low-pass at 0.45 of the input rate, 12 phases x 8 taps, each phase summing to
 // 16384. Row p, tap t weighs the input sample t back from the newest; the output sits (47.5 - p) / 12 samples back
 static const int16_t interp[PHASES][TAPS] = {
@@ -240,6 +266,12 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	// The integrate and dump over a symbol is the receive filter the C4FM pulse is made for, and close to a matched
 	// one for a 2-level square pulse. A root raised cosine or Gaussian pulse gets a shorter one: it only smooths
 	m->box = (p->shape == AIR_SHAPE_C4FM || p->shape == AIR_SHAPE_NRZ) ? SPS : 3;
+#if AIR_SOFTMODEM_NXDN_RX
+	// NXDN's pulse gets its own filter, which gives the level itself
+	m->fir = p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper;
+	if (m->fir)
+		m->box = 1;
+#endif
 	if (leak) {
 		m->leak = leak;
 		m->slope_shift = SLOPE_DC_SHIFT_MIN;	// the tap's offset is learned once a session: a hole keeps it
@@ -618,8 +650,13 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 	uint32_t us_q = 1000000u / m->rate_hz, us_r = 1000000u % m->rate_hz, us_acc = 0;
 	uint32_t out_rate = (uint32_t)m->p->sym_rate * SPS;
 	// From the newest input sample back to the newest filtered one: the interpolator's 47.5 / 12 input samples
-	// (less the phase, below) and half the integrate and dump
-	uint32_t delay_us = (uint32_t)((47500000ull / 12) / m->rate_hz) + (uint32_t)(m->box - 1) * 500000u / out_rate;
+	// (less the phase, below) and half the receive filter
+#if AIR_SOFTMODEM_NXDN_RX
+	unsigned span = m->fir ? AIR_SOFTMODEM_NXDN_TAPS : m->box;
+#else
+	unsigned span = m->box;
+#endif
+	uint32_t delay_us = (uint32_t)((47500000ull / 12) / m->rate_hz) + (uint32_t)(span - 1) * 500000u / out_rate;
 	int32_t target = (m->p->levels == 4 ? 2 : 3) * LINE_LVL;
 	unsigned box = m->box, den = m->den;
 	// What a filtered sample's step adds to the interpolator phase: whole phases, and the rest in 1/den
@@ -689,9 +726,18 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 			int32_t y = fxp_sat16(fxp_dot16_8(interp[PHASES - 1 - m->ph], &m->in[at + 1]) >> 14);
 			unsigned sa = m->sum_at, r = m->ph_r + ph_rstep;
 
-			m->acc += y - m->sum[sa];
-			m->sum[sa] = (int16_t)y;
-			m->sum_at = (uint8_t)(sa + 1 == box ? 0 : sa + 1);
+#if AIR_SOFTMODEM_NXDN_RX
+			if (m->fir) {
+				m->sum[sa] = (int16_t)y;
+				m->acc = nxdn_filter(m->sum, sa);
+				m->sum_at = (uint8_t)(sa + 1 == NXDN_TAPS ? 0 : sa + 1);
+			} else
+#endif
+			{
+				m->acc += y - m->sum[sa];
+				m->sum[sa] = (int16_t)y;
+				m->sum_at = (uint8_t)(sa + 1 == box ? 0 : sa + 1);
+			}
 			filtered(m, m->acc, t_us - delay_us);
 			m->pos = (uint16_t)(m->pos + m->step);
 			m->ph = (uint8_t)(m->ph + ph_step);

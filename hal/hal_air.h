@@ -42,6 +42,7 @@ typedef struct {
 	uint8_t levels;			// 2 or 4
 	uint8_t shape;			// air_shape_t
 	uint8_t shape_param;		// roll-off or BT, x 100
+	uint8_t shaper;			// 1: the pulse also carries the shaper sin(pi f T) / (pi f T) (NXDN, TS 1-A 3.4)
 	uint16_t dev_outer_hz;		// deviation of the outer symbol; the inner one is a third of it (4 levels)
 	uint8_t timing;			// air_timing_t
 	uint8_t bw;			// radio_bw_t the mode wants
