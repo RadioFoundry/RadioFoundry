@@ -13,7 +13,7 @@ static const uint16_t nine_frac[4] = { 460, 730, 140, 360 };
 
 static void test_level_below(void)
 {
-	// 1 W less a third of the 1 W to 2.5 W step, rounded as the DM-32UV's rule always was
+	// 1 W less a third of the 1 W to 2.5 W step, rounded to the nearest count
 	for (int one = 0; one <= 4095; one += 7) {
 		for (int step = 1; step <= 3000; step += 13) {
 			int want = one - (step + 1) / 3;
