@@ -255,6 +255,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		uint8_t squelch = SETTINGS_FIELD(squelch);
 		return squelch <= 9 ? squelch : ui_svc_ram_get(id);
 	}
+	case UI_SET_MASTER_POWER: {
+		uint8_t power = SETTINGS_FIELD(master_power);
+		return power < board.power_count ? power : board.power_default;
+	}
 #if CONFIG_RX_EXT
 	case UI_SET_RX_EXT:
 		return (SETTINGS_FIELD(cp_flags) & SETTINGS_CP_RX_EXT) != 0;
@@ -590,6 +594,14 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st->squelch = (uint8_t)(value < 0 ? 0 : value > 9 ? 9 : value);
 		settings_end(hal_millis());
 		radio_req_reload();	// the default squelch is a preference the radio core reads on reload
+		return true;
+	case UI_SET_MASTER_POWER:
+		if (board.power_count == 0)
+			return false;
+		st = settings_begin();
+		st->master_power = (uint8_t)clamp16(value, 0, board.power_count - 1);
+		settings_end(hal_millis());
+		radio_req_reload();	// so is the power of channels set to the radio's
 		return true;
 #if CONFIG_RX_EXT
 	case UI_SET_RX_EXT:
@@ -1484,7 +1496,8 @@ static void factory_reset_job(void *ctx)
 	settings_end(hal_millis());
 	codeplug_accept(false);
 	bool saved = settings_flush();
-	storage_native_t n = storage_native_erase();
+	// A detour's hold saves nothing (settings_flush false): no erase then, never half a reset
+	storage_native_t n = settings_held() ? STORAGE_NATIVE_FAILED : storage_native_erase();
 	if (!saved && storage_ready()) {
 		save_failed(TRN(STORE_ERR_RESET_SETTINGS, "Reset: the settings couldn't be saved"));
 		return;

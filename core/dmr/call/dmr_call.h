@@ -58,7 +58,7 @@ typedef enum {
 } dmr_sfr_rx_t;
 #define DMR_SFR_DUALPATH_MS		120	// a burst with a failed frame waits this long for the other copy (90 ms behind)
 
-#define DMR_CALL_OWN_ECHO_MS		700	// a call from our own ID this soon after we stopped transmitting is the repeater's echo of it; later, a parrot's playback
+#define DMR_CALL_OWN_ECHO_MS		700	// through a repeater or an SFR, a call from our own ID this soon after we stopped transmitting is its echo of our call, unless that echo already ended; later, a parrot's playback
 #define DMR_CALL_ALIGN_MS		300	// DMO: reply aligned to a station heard this recently (within the modem's slot memory, 390 ms on the HR_C6000)
 #define DMR_CALL_TX_DONE_GUARD_MS	1500	// tx_done overdue after the last burst: force receive
 #define DMR_CALL_TX_MAX_INFLIGHT	4	// bursts queued ahead of the air at most
@@ -291,7 +291,7 @@ const dmr_call_view_t *dmr_call_view(void);
 // Diagnostics counters (the debug link's GET_DIAG / RESET_COUNTERS; wrap freely)
 typedef struct {
 	uint32_t rx_calls;		// calls heard on our slot (a new voice LC, header or late entry)
-	uint32_t rx_calls_resumed;	// faded calls that came back by late entry within DMR_CALL_RESUME_MS: not in rx_calls
+	uint32_t rx_calls_resumed;	// faded calls that came back within DMR_CALL_RESUME_MS: not in rx_calls
 	uint32_t rx_calls_played;	// ... of those, passed the filters and played
 	uint32_t rx_late_entries;	// ... of those, started from the embedded LC (no header seen)
 	uint32_t rx_voice_bursts;	// voice bursts handed to the sink (3 frames each)

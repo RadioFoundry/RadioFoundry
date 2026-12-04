@@ -24,8 +24,9 @@ Pass criteria:
 - test_vibrate_counts: (CONFIG_VIBRATE builds) a VIBRATE emergency request: on a radio with a motor (vibe.motor=1)
   vibe.played grows by 1 within 1 s and vibe.busy falls back to 0 within 3 s; without one vibe.played stays put.
 - test_volume_op: RADIO op 30 (the speaker volume). volume.src none (no software volume): the op answers
-  unavailable. knob: step 3 gives volume.src=override, volume.override=3 and volume.sent=19 (round(3 * 100 / volume.max))
-  within 1 s, then "knob" gives volume.src=knob and override -1. soft: step 3 gives volume.step=3 and
+  unavailable (and volume.knob, where the radio reads its knob, is 0..100). knob: step 3 gives volume.src=override,
+  volume.override=3 and volume.sent=19 (round(3 * 100 / volume.max)) within 1 s, then "knob" gives volume.src=knob and
+  override -1. soft: step 3 gives volume.step=3 and
   volume.sent=19, and the old step is put back (the op stores it like the UI).
 - test_zone_scan_cancel: (zone of 2+ channels) scan=zone within 1 s; at least 2 different zone positions within 4 s
   unless the scan stopped on a busy channel (scan_phase probe / hold / resume); CANCEL: scan=off and back on the
@@ -280,6 +281,8 @@ def test_volume_op(radio):
         with pytest.raises(DebugLinkError) as e:
             radio.link.volume(3)
         assert e.value.status == 4, e.value
+        if "volume.knob" in f0:  # a knob the radio reads but can't set the level for
+            assert 0 <= as_int(f0["volume.knob"], -1) <= 100, f0
         return
     vmax = as_int(f0["volume.max"], 16)
     want = (3 * 100 + vmax // 2) // vmax
@@ -496,9 +499,9 @@ def test_tx_limit(fm_tx):
 
 @pytest.mark.feature("debuglink")
 def test_tx_drive_op(radio):
-    """The PA drive override (RADIO op 36, power calibration) without keying: the core view lists each power level's
-    drive, rising; the op takes a drive and 0 (the level's again) and refuses one past the board's limit."""
-    core = radio.core()
+    """The PA drive override (RADIO op 36, power calibration) without keying: the view's power section lists each power
+    level's drive, rising; the op takes a drive and 0 (the level's again) and refuses one past the board's limit."""
+    core = radio.view(["core", "power"])
     if "tx_drive" not in core:
         with pytest.raises(DebugLinkError):
             radio.link.tx_drive(0)          # a radio without the view key has no override either
@@ -518,36 +521,36 @@ def test_tx_drive_op(radio):
 
 @pytest.mark.feature("debuglink", optional=True)    # a board opts in to the key-up (pa-keyup.md): no switch to excuse it
 def test_pa_keyup_op(radio):
-    """The DMR PA key-up constants (RADIO op 37, docs/spec/pa-keyup.md) without keying: the core view shows the board's,
+    """The DMR PA key-up constants (RADIO op 37, docs/spec/pa-keyup.md) without keying: the power view shows the board's,
     the op takes a valid set and shows it, refuses one out of range or out of order and keeps the set before, and no
     argument restores the board's."""
-    core = radio.core()
+    core = radio.view(["power"])
     if "pa_keyup" not in core:
         with pytest.raises(DebugLinkError):
             radio.link.pa_keyup()               # a radio without the view key doesn't key this way
         skip("other_board", "no DMR PA key-up on this radio (docs/spec/pa-keyup.md)")
     board = [int(x) for x in core["pa_keyup"].split("/")]
-    assert len(board) == 7, core
-    dead_pm, knee_us, slope_us, window_us, settle_us, pa_us, ease_pm = board
+    assert len(board) == 8, core
+    dead_pm, knee_us, slope_us, window_us, settle_us, pa_us, ease_pm, lift_pm = board
     ahead, max_drive = [int(x) for x in core["pa_keyup.limits"].split("/")]
     assert window_us <= ahead and (settle_us < window_us or window_us == 0) and max_drive > 0, (board, core)
     assert len(core["pa_keyup.last"].split("/")) == 7, core
     window = max(window_us, 2)
-    mine = [dead_pm, knee_us + 50, slope_us, window, window // 2, pa_us, ease_pm + 1]
+    mine = [dead_pm, knee_us + 50, slope_us, window, window // 2, pa_us, ease_pm + 1, lift_pm + 1]
     try:
         radio.link.pa_keyup(*mine)
-        assert [int(x) for x in radio.core()["pa_keyup"].split("/")] == mine
+        assert [int(x) for x in radio.view(["power"])["pa_keyup"].split("/")] == mine
         # a window ahead of the board's earliest point, a boost that ends before it starts
-        for bad in (mine[:3] + [ahead + 1] + mine[4:], mine[:4] + [window, pa_us, 1], mine[:4] + [window + 1, pa_us, 1]):
+        for bad in (mine[:3] + [ahead + 1] + mine[4:], mine[:4] + [window, pa_us, 1, 1], mine[:4] + [window + 1, pa_us, 1, 1]):
             if bad[3] > 0xFFFF:
                 continue
             with pytest.raises(DebugLinkError) as e:
                 radio.link.pa_keyup(*bad)
             assert e.value.status == 2, (bad, e.value)     # bad argument
-        assert [int(x) for x in radio.core()["pa_keyup"].split("/")] == mine
+        assert [int(x) for x in radio.view(["power"])["pa_keyup"].split("/")] == mine
     finally:
         radio.link.pa_keyup()
-    assert [int(x) for x in radio.core()["pa_keyup"].split("/")] == board
+    assert [int(x) for x in radio.view(["power"])["pa_keyup"].split("/")] == board
 
 
 @pytest.mark.feature("radio_controls")
