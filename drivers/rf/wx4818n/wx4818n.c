@@ -470,7 +470,12 @@ void wx4818n_lo_run(wx4818n_t *c, uint32_t hz)
 
 void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t *t)
 {
-	uint8_t level = superhet_tx_level(t);
+	uint16_t level = superhet_tx_level(t);
+	uint16_t drive = t->drive;
+	if (b->tx_cal != NULL && b->tx_cal[WX4818N_CAL_VALID] != 0) {
+		drive = t->hz > 300000000u ? b->tx_cal[0] : t->hz < 200000000u ? b->tx_cal[1] : b->tx_cal[2];
+		level = superhet_tone_dcs(t->tone) ? b->tx_cal[4] : b->tx_cal[3];
+	}
 	wx4818n_tune(c, t->synth_hz);
 	channel(c, b, true, t->digital, t->wide);
 	wx4818n_out(c, true);
@@ -480,7 +485,7 @@ void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t 
 		wx4818n_tx_drive(c, 0, 0);
 	} else {
 		wx4818n_compander(c, false, true);
-		wx4818n_tx_drive(c, t->drive, level);
+		wx4818n_tx_drive(c, drive, level);
 	}
 	wx4818n_tx_on(c, t->synth_hz, t->digital);
 }

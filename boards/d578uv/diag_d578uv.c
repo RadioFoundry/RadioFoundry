@@ -173,6 +173,15 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		if (copy != 0) {
 			put_x(&o, fqca, 2);
 		}
+		{	// the WX4818N's transmit words: three drives, the CTCSS level, the DCS level; "-" when none were read
+			uint16_t w[5];
+			bool ok = d578uv_wx_cal(w);
+			put(&o, ok ? " wx " : " wx -");
+			for (uint8_t k = 0; ok && k < 5u; k++) {
+				put_x(&o, w[k], 4);
+				put(&o, k < 4u ? "." : "");
+			}
+		}
 		break;
 	}
 	case 5: {
