@@ -8,7 +8,6 @@
  "features": {
   "ysf": {
    "result": "pass",
-   "commit": "376fab18",
    "note": "community tester, RT3S and MD-UV390 Plus 10 W: DN direct, hotspot and reflector, Rooms"
   }
  }
