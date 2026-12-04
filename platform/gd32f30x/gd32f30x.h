@@ -274,6 +274,7 @@ typedef struct {
 #define TIMER_CHCTL1_CH3_PRELOAD	(1u << 11)
 #define TIMER_CHCTL2_CH3EN	(1u << 12)
 #define TIMER_DMAINTEN_UPIE	(1u << 0)
+#define TIMER_DMAINTEN_UPDEN	(1u << 8)	// the update's DMA request
 #define TIMER_SWEVG_UPG		(1u << 0)	// loads PSC and CAR
 
 // USART: STAT0, DATA, BAUD, CTL0..2 (the layout of the STM32F1's USART)
@@ -368,10 +369,12 @@ typedef struct {
 #define DMA_CHCTL_CHEN		(1u << 0)
 #define DMA_CHCTL_FTFIE		(1u << 1)
 #define DMA_CHCTL_HTFIE		(1u << 2)
+#define DMA_CHCTL_DIR		(1u << 4)	// memory to peripheral
 #define DMA_CHCTL_CMEN		(1u << 5)	// circular
 #define DMA_CHCTL_MNAGA		(1u << 7)	// the memory address steps
 #define DMA_CHCTL_PWIDTH_16	(1u << 8)
 #define DMA_CHCTL_MWIDTH_16	(1u << 10)
+#define DMA_CHCTL_PWIDTH_32	(2u << 8)
 #define DMA_CHCTL_PRIO_HIGH	(2u << 12)
 #define DMA_INTC_ALL(c)		(0xFu << (4u * (c)))
 

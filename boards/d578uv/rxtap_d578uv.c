@@ -130,11 +130,14 @@ static uint16_t tap_read(int16_t *buf, uint16_t max)
 // The path with the equalizer and the low-end filter below: flat from about 20 Hz to 2.8 kHz
 #define TX_LO_HZ		20u
 #define TX_HI_HZ		2800u
-// Counts per kHz of deviation at 1 kHz (256 counts a PWM step): with the drive air_line_in sets, about 16 PWM steps a
-// kHz (measured off air on UHF with the Bluetooth module powered; VHF not measured). With the module off for the
-// transmission the path's gain is higher and the samples are scaled down (radio_d578uv.c, d578uv_air_tx_gain). The
-// low-end filter's peaks reach about four times the outer level, so the outer level sits near a quarter of PB9's range
-#define TX_COUNTS_PER_KHZ	4150u
+// Counts per kHz of deviation at 1 kHz (153.6 counts a PWM step, TX_PWM_GAIN): with the drive air_line_in sets, about
+// 16 PWM steps a kHz (measured off air on UHF with the Bluetooth module powered; VHF not measured). With the module
+// off for the transmission the path's gain is higher and the samples are scaled down (radio_d578uv.c,
+// d578uv_air_tx_gain). The low-end filter's peaks reach about six times the outer level: a sample's full scale is then
+// about 127 PWM steps, PB9's range, and P25's peaks stay near 80 % of it
+#define TX_COUNTS_PER_KHZ	2490u
+// d578uv_air_tx_gain's Q15 (256 counts a PWM step) to the samples' 153.6
+#define TX_PWM_GAIN(g)		((uint16_t)(((uint32_t)(g) * 5u + 1u) / 3u))
 // The path's equalizer, at 24 kHz, Q14, 1 at 1 kHz: the inverse of the modulator from PB9 above its low end, as
 // measured off air on UHF (a demodulator of known scale on the bench received a known C4FM waveform played on PB9;
 // least squares, 161 taps with 120 of look-ahead). The path inverts the band and a low-pass starts near 2.4 kHz
@@ -158,21 +161,27 @@ static const int16_t tx_eq[TX_EQ_TAPS] = {
 	-115, -158, -92, 27, 125,
 };
 
-// The path's low end: two high-pass corners, 72.6 and 124.6 Hz (measured with the equalizer above, as it): the
-// low-end filter for them at 4800 symbols/s (NXDN 4800 takes it in pairs)
-#define TX_LF_TAPS		97u
-#define TX_LF_AT		48u
+// The path's low end: two high-pass corners, 72.6 and 124.6 Hz (measured with the equalizer above, as it; no setting
+// of chip 0's page 1 0x1B moves them): the low-end filter for them at 4800 symbols/s (NXDN 4800 takes it in pairs).
+// The longest the soft modem's ring takes, with 80 symbols of look-ahead: off air on UHF, a known symbol pattern came
+// back flat to about 45 Hz with a 97-tap table, and a held level sagged to nothing in 10 ms; P25 decodes lost bits
+// near the zero-heavy fields. Its peaks reach about six times the outer level (TX_COUNTS_PER_KHZ)
+// tools/air_tx_lf.py --corners 72.6,124.6 --rate 4800 --taps 128 --at 80 --lam 0.0003
+#define TX_LF_TAPS		128u
+#define TX_LF_AT		80u
 #define TX_LF_RATE		4800u
 static const int16_t tx_lf[TX_LF_TAPS] = {
-	-154, -193, -235, -279, -326, -375, -427, -482, -539, -599, -662, -728,
-	-797, -868, -942, -1020, -1100, -1183, -1269, -1358, -1450, -1545, -1644, -1745,
-	-1850, -1957, -2068, -2182, -2299, -2420, -2544, -2671, -2801, -2934, -3071, -3211,
-	-3354, -3501, -3651, -3804, -3961, -4120, -4284, -4450, -4619, -4792, -4968, -5148,
-	13173, -1052, -985, -922, -861, -802, -746, -693, -641, -592, -546, -501,
-	-459, -419, -381, -345, -311, -279, -248, -220, -193, -168, -145, -124,
-	-104, -85, -68, -52, -38, -25, -14, -4, 6, 14, 21, 26,
-	31, 35, 38, 40, 42, 42, 42, 41, 40, 38, 35, 32,
-	29,
+	-91, -114, -138, -164, -190, -219, -249, -280, -312, -347, -382, -419,
+	-458, -498, -539, -583, -627, -673, -721, -770, -821, -874, -927, -983,
+	-1040, -1099, -1159, -1221, -1285, -1350, -1417, -1486, -1556, -1628, -1701, -1777,
+	-1854, -1932, -2013, -2095, -2178, -2264, -2351, -2440, -2531, -2623, -2718, -2814,
+	-2912, -3011, -3112, -3216, -3321, -3427, -3536, -3646, -3759, -3873, -3988, -4106,
+	-4226, -4347, -4470, -4595, -4722, -4851, -4981, -5113, -5248, -5384, -5522, -5661,
+	-5803, -5946, -6092, -6239, -6388, -6538, -6691, -6845, 11551, -2686, -2592, -2500,
+	-2410, -2322, -2236, -2151, -2068, -1987, -1907, -1829, -1753, -1679, -1606, -1535,
+	-1465, -1397, -1331, -1267, -1204, -1143, -1083, -1025, -969, -914, -860, -809,
+	-758, -710, -663, -617, -573, -531, -490, -450, -412, -376, -341, -307,
+	-275, -244, -215, -187, -161, -136, -112, -90,
 };
 
 static bool tx_ready;		// the ring is set up (the first write after a stop)
@@ -193,7 +202,7 @@ static bool tx_prepare(void)
 	if (mem == NULL) {
 		return false;	// the receive tap still runs
 	}
-	d578uv_air_tx_ring(mem, len, d578uv_air_tx_gain());
+	d578uv_air_tx_ring(mem, len, TX_PWM_GAIN(d578uv_air_tx_gain()));
 	tx_ready = true;
 	return true;
 }

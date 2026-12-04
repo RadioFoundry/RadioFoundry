@@ -18,7 +18,7 @@ Which skips are excused (the skip kinds are rfoundry_hil.SKIP_KINDS):
 - not_built: only when the test is marked @pytest.mark.needs_switch("<SWITCH>") for a switch the radio leaves out
   by design (--bringup-absent: tools/bringup.py passes the board's switches that are n/a, not written or off). A test
   of one feature that also needs another's switch (a scan that stops on a DMR call) then doesn't fail an FM-only radio.
-- no_hw, state, other not_built skips, and a skip without a kind: never. Built without the switch, a radio lacking
+- no_hw, state, inconclusive, other not_built skips, and a skip without a kind: never. Built without the switch, a radio lacking
   the capability and a test that couldn't set itself up are what the checklist is there to catch.
 An optional test never fails for a skip, and an excused skip is recorded but doesn't verify the feature."""
 import json

@@ -15,9 +15,11 @@ CONFIG_DMR_PRIVACY ?= n
 # P25 and NXDN: the SCT3258 gives no symbols, so the MCU samples the RF chip's demodulator on PC0 and the soft
 # modem makes them (rxtap_d578uv.c); to transmit, the soft modem's samples go out as PWM on PB9 into the RF chip's
 # line input (tone_d578uv.c). The MCU has no PCM path to the speaker or from the microphone: the baseband plays and
-# encodes the NXDN voice (modem-sct.md 7), and the P25 voice codec is left out, so PTT on P25 is refused. Together about
-# 4.2 KB of RAM with the 2 KB sample ring; P25 trunking (about 1.5 KB more) doesn't fit beside them
+# encodes the NXDN voice (modem-sct.md 7), and carries the P25 voice codec's microphone and speaker as PCM
+# (BOARD_MODEM_PCM, modem-sct.md 7.3), the codec on a task of its own. Together about 9.2 KB of RAM with the 2 KB
+# sample ring and the codec; P25 trunking (about 1.5 KB more) doesn't fit beside them
 BOARD_NO_PCM := y
+BOARD_MODEM_PCM := y
 CONFIG_P25_TRUNK ?= n
 # RAM with P25 and NXDN on: satellite tracking (about 1.2 KB) and signaling tones (about 0.7 KB) don't fit beside them
 CONFIG_SATELLITE_TLE ?= n

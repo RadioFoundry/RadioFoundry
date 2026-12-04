@@ -198,6 +198,7 @@ bring-up run counts a skip as a failure unless its kind is one the feature and t
 | `opt_in` | An opt-in option was not given: an `--allow-*` flag, a frequency, a file, a second radio | run with --allow-rf |
 | `bench` | The radio, the SDR bench or the test host's tools (a program, git history) are missing, unreachable or busy | the shared SDR bench stayed busy; the tree is not a git checkout |
 | `other_board` | A board-specific test on another board | a wiring check run on a board it doesn't cover |
+| `inconclusive` | The result sits between the test's pass and fail limits, where the bench receiver's own noise can explain it. Rerun with a cleaner receiver | 2 of 153 P25 voice frames bad off air |
 
 ### Bring-up mode
 
@@ -251,7 +252,7 @@ excuse it:
   (`n/a`, `not written` or `off`; `run` passes them as `--bringup-absent`). A switch the build derives counts too:
   `IMBE` is off on a board without a PCM path, so P25 transmit and speech tests skip there excused. A test of a built
   feature that also needs another switch says so with this marker. Never excused otherwise.
-- `no_hw`, `state`: never excused.
+- `no_hw`, `state`, `inconclusive`: never excused.
 
 An excused skip is recorded but doesn't verify the feature, and an optional test never fails the run. A feature that
 depends on hardware glue has a capability gate, its one test marked `gate=True` (`test_split_capability`): it checks

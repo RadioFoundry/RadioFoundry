@@ -129,8 +129,6 @@ static sct_boot_result_t voice_setup(const sct_host_t *h, sct_rx_t *rx, const sc
 
 static sct_boot_result_t boot_app(const sct_host_t *h, sct_rx_t *rx, uint32_t timeout_ms)
 {
-	if (h->boot == SCT_BOOT_BLOCK && h->boot_block == NULL)
-		return SCT_BOOT_NO_BLOCK;
 	sct_rx_reset(rx);
 	h->reset(h->ctx);
 	uint32_t deadline = h->now_ms() + timeout_ms;

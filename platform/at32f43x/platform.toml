@@ -20,7 +20,7 @@ flash_base = 0x08000000
 # The geometry a board's [flash] sectors names unless it says otherwise
 default_sectors = "at32f435"
 # Flash geometries: [index, address, size]. 2 KB sectors (not checked against the
-# manual). Listed up to 1 MB, the most an image and its modem boot slot use
+# manual). Listed up to 1 MB, the most an image uses
 [sectors]
 at32f435 = [
 	[0, 0x08000000, 0x800],

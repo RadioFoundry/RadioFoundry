@@ -9,6 +9,10 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "hal_traits.h"
+#include "hal_audio.h"
+
+// pcm_start's buffer: a block and room for the modem's packet framing around it
+#define HAL_DMR_PCM_WORDS	(AUDIO_BLOCK_SAMPLES + 8)
 
 typedef enum { DMR_SYNC_NONE, DMR_SYNC_MS, DMR_SYNC_BS, DMR_SYNC_TS1, DMR_SYNC_TS2 } dmr_sync_family_t;
 
@@ -189,6 +193,17 @@ typedef struct {
 	bool (*rec_begin)(void);
 	bool (*rec_frame)(uint8_t ambe72[9]);
 	void (*rec_end)(void);
+	// Optional (NULL: can't), for a board with no PCM path of its own (RFOUNDRY_NO_PCM): the modem's microphone and
+	// speaker as PCM while its DMR side is stopped, for an air mode whose voice the MCU codes (P25's IMBE). pcm_start
+	// (false: can't now) takes buf, HAL_DMR_PCM_WORDS words the modem may also frame its packets in, and calls
+	// cb(block, block, ctx) from its own task every 20 ms: block (AUDIO_BLOCK_SAMPLES, inside buf) holds the
+	// microphone's samples, and what cb leaves there plays on the speaker. pcm_stop returns once no call of cb runs
+	bool (*pcm_start)(int16_t *buf, audio_block_cb_t cb, void *ctx);
+	void (*pcm_stop)(void);
+	// Optional (NULL: nothing to do): the stream's microphone feeds a transmission that another chip sends, from
+	// before key-up to after release. The modem keeps its own outputs off that chip's modulation meanwhile; pcm_stop
+	// ends it too
+	void (*pcm_tx)(bool on);
 	void (*set_embedded_lc)(const uint8_t lc[9]);	// spread over B-E from the next superframe
 	// Optional (NULL: the driver can't): voice burst F's 32-bit embedded field from the next tx_begin on, TX(31) first
 	// in field[0] bit 7 (an encrypted over's late-entry ALG / key ID, dmrFecPrivacyField); NULL: the chip's own filler

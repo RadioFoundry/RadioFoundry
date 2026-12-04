@@ -66,14 +66,8 @@ runs them at once. That block normally holds a second-stage loader, which starts
 flash. DMR and dPMR use different boot blocks, and the block chosen sets the chip's mode. On success the chip sends
 the packet `84 A9 61 00 02 20 17 01` (datasheet).
 
-So the MCU firmware must hold this 1024-word block and send it at every power-on. It is Sicomm's code. RadioFoundry can't
-ship it, so like the AMBE codec on other radios, it has to come from the user's own radio.
-
-The vendor firmware keeps it in the application image (internal flash), not in the NAND. The 2048 bytes are the
-same in every image examined (868 V1.40 and V2.40, 878 and 878UVII 3.08n, 578 GD 2.08). SHA-256 of the block:
-`743515b9f7cd90737c1fff29b652b7558bc5a56487ec38df4fdea8877e7a619a`. A mode setting (0–3) makes the firmware
-replace one or two bytes while sending it (offsets 0x34C and 0x352, or 0x45C–0x45D); mode 0 sends it as stored.
-What the modes select isn't known yet. An extraction tool can find the block in any vendor image by its hash.
+The MCU sends the block at every power-on. RadioFoundry sends its own block, built into the image
+([modem-sct.md](modem-sct.md) 2).
 
 Reset sequence on the 868: two enable outputs go high, the PIO1 strap line is driven low (Intel mode), RSTN is
 pulsed high for 100 ms and then held low for at least 500 ms. RSTN then goes high, the strap line is released to a
@@ -230,7 +224,7 @@ of this table is what the handhelds still need.
 |---|---|---|
 | MCU | `platform/stm32f4` (a different family) | `platform/gd32f30x` (clock tree, GPIO, timers, DAC, ADC, USART, USB FS device). The AT32F43x for late 578s is a second platform |
 | Baseband | `drivers/modem/sct` ([modem-sct.md](modem-sct.md)): packets, boot, layer 2, 60 ms pacing | Per radio: the bit-banged HPI on GPIO, the reset sequence, calibration |
-| Boot block | `rfoundry` takes the 2048-byte block from the user's vendor image by its hash (2.2) for the board's modem boot slot | The slot address per radio |
+| Boot block | RadioFoundry's own, built into the image (2.2) | — |
 | RF | `drivers/rf/at1846s` | A bit-banged 3-wire transport; per-radio tuning tables; on the 578 a driver for the QA4818N, whose registers differ |
 | Audio codec | none | Codec setup sent through the SCT3258 (codec-bypass packets or `I2C_OPERATION`); register values to work out from the TLV320AIC3204 datasheet |
 | Storage | `spi_nand` (Toshiba and GigaDevice) and `nand_sectors` | Per radio: the bit-banged bus and a NAND range RadioFoundry may use |
@@ -249,7 +243,6 @@ of this table is what the handhelds still need.
 4. **The .CDD format**: plain, a Cortex-M image linked at 0x08004000 (868/878) or 0x08006000 (578). Still open:
    the 878 trailer after the stated length, how the identity check works, and whether the vendor update mode loads
    any image. The update protocol lives in the bootloader, which isn't in the update files.
-5. **Boot block modes**: what the four patch modes select (DMR or dPMR, clock, HPI options).
 6. **AMBE pass-through in DMR mode.** The vendor firmware uses `VOCODER_IO_SET` and `CHAN_D` in its DMR build
    (2.5). Still to confirm on the radio: the 36-byte `CHAN_D` format and timing in DMR. It decides whether privacy
    and the hotspot voice bridge are possible.

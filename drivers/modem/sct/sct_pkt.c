@@ -179,7 +179,7 @@ bool sct_rx_feed(sct_rx_t *rx, uint8_t b, uint16_t *len)
 	if (rx->pos == SCT_HDR_BYTES) {
 		uint16_t body = (uint16_t)((rx->buf[3] << 8) | rx->buf[4]);
 
-		if (body > SCT_PKT_MAX - SCT_HDR_BYTES) {
+		if (body > SCT_RX_MAX - SCT_HDR_BYTES) {
 			rx->overruns++;
 			sct_rx_reset(rx);
 			return false;

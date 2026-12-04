@@ -17,6 +17,8 @@
 #define SCT_SYNC2		0x61
 #define SCT_HDR_BYTES		6		// sync (3), LEN (2), TYPE
 #define SCT_PKT_MAX		256		// a 180-byte DIGC_DATA_FRAME and a few fields fit
+// The longest packet the chip sends: a PCM block report (`00 00 A0` and 320 bytes, sct_dmr.h pcm_start), its pad
+#define SCT_RX_MAX		(SCT_HDR_BYTES + 3 + 320 + 1)
 #define SCT_PARITY_MARK		0x2F
 
 // TYPE byte
@@ -172,7 +174,7 @@ void sct_pkt_codec(uint8_t out[SCT_CODEC_PKT_BYTES], const sct_codec_write_t *w)
 
 // Byte-stream reassembly of what the chip sends. Bytes outside a packet (pad, noise) are skipped
 typedef struct {
-	uint8_t buf[SCT_PKT_MAX];
+	uint8_t buf[SCT_RX_MAX];
 	uint16_t pos;
 	uint16_t need;		// total bytes of the packet being read, 0 while still in the header
 	uint32_t skipped;	// bytes outside any packet

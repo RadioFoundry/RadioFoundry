@@ -86,6 +86,13 @@ void gd32_adc_stream_stop(void);
 uint16_t gd32_adc_stream_left(void);	// readings until the DMA wraps
 void gd32_adc_stream_ack(void);
 
+// The output stream (out_stream.c): each update request of TIMER5 (MCU_TIM6) moves the next item of buf (len items,
+// circular, a byte each or two when wide) to reg by DMA. The half and full interrupts are the caller's
+void gd32_out_stream_start(volatile uint32_t *reg, const void *buf, uint16_t len, bool wide);
+void gd32_out_stream_stop(void);
+uint16_t gd32_out_stream_left(void);	// items until the DMA wraps
+void gd32_out_stream_ack(void);
+
 // DAC (dac.c): channel 0 on PA4, 1 on PA5. Init makes the pin analog and starts the channel at 0; write takes 12 bits
 void gd32_dac_init(uint8_t ch);
 void gd32_dac_write(uint8_t ch, uint16_t value);

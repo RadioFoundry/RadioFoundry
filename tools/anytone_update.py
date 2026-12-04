@@ -5,8 +5,7 @@
 (boards with [flash] family = "anytone-update"). The logic is
 rfoundry's (tools/rfoundry/rfoundry/anytone.py), which `rfoundry flash` uses too.
 
-    anytone_update.py --board BOARD IMAGE --stock FILE.CDD      RadioFoundry (the boot block merged from the stock file)
-    anytone_update.py --board BOARD IMAGE_modem.bin             an image with the boot block merged in already
+    anytone_update.py --board BOARD IMAGE                       RadioFoundry, the image as built or released
     anytone_update.py --board BOARD --restore FILE.CDD          back to the stock firmware (its .CDI and .spi beside it)
     anytone_update.py --board BOARD --probe                     ask the radio which model and MCU it is, write nothing
     anytone_update.py --board BOARD IMAGE --dry-run             check the image and print the plan, touch nothing
@@ -23,7 +22,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "rfoundry"))
-from rfoundry import anytone as at, boards as rfoundryboards, modemboot  # noqa: E402
+from rfoundry import anytone as at, boards as rfoundryboards  # noqa: E402
 
 
 def self_test():
@@ -61,8 +60,6 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("image", nargs="?", help="the RadioFoundry image to write")
     ap.add_argument("--board", help="the radio (boards/<id>)")
-    ap.add_argument("--stock", help="the radio's stock firmware (.CDD) or a program flash read: the boot block for "
-                    "the image")
     ap.add_argument("--restore", metavar="CDD", help="a vendor firmware .CDD to write back (its .CDI and .spi beside it)")
     ap.add_argument("--variant", help="the variant you know the radio is (refused if the radio says otherwise)")
     ap.add_argument("--port", help="the radio's USB serial port (default: the only one found)")
@@ -84,20 +81,13 @@ def main(argv=None):
             addr, data, spi = at.read_stock(a.restore)
         elif a.image:
             with open(a.image, "rb") as f:
-                app, block = at.split_image(board, f.read())
-            if block is None:
-                if not a.stock:
-                    raise at.UpdateError("the image has no modem boot block: pass --stock with the radio's stock "
-                                         "firmware (.CDD) or a read of its program flash")
-                with open(a.stock, "rb") as f:
-                    block = modemboot.find(f.read())
-            addr, data = board.app_base, at.install_image(board, app, block)
+                addr, data = board.app_base, f.read()
         elif not a.probe:
             ap.error("give an image, --restore or --probe")
         if not a.probe:
             at.check_fits(board, addr, data, board.restore_end if a.restore else None)
             print("plan     %d bytes to 0x%08X in %d frames, %s" % (len(data), addr, at.frames_needed(len(data)),
-                  "stock firmware for %s" % " or ".join(sorted(spi)) if spi else "RadioFoundry with the boot block"))
+                  "stock firmware for %s" % " or ".join(sorted(spi)) if spi else "RadioFoundry"))
             if a.dry_run:
                 print("dry run: nothing was written")
                 return 0
@@ -118,7 +108,7 @@ def main(argv=None):
             return 1
         radio.write(addr, data, progress=progress_bar)
         print("done     the radio installs the image and restarts")
-    except (at.UpdateError, modemboot.ModemBootError, OSError) as e:
+    except (at.UpdateError, OSError) as e:
         print("anytone_update: %s" % e, file=sys.stderr)
         return 1
     return 0

@@ -988,7 +988,7 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
             return sdr_bench.tx_start("fsk4", freq, None, max_s=n / 4800 + 2, symbols=n, hex=data.hex(),
                                       shape="c4fm", clip_hz=4064)
         import nxdntool
-        from test_nxdn import FSK4_HEX_MAX, RATES, SCAN_VOICE_FRAMES, STORED_RAN, TEST_UNIT
+        from test_nxdn import FSK4_HEX_MAX, RATES, SCAN_VOICE_FRAMES, SHAPE, STORED_RAN, TEST_UNIT
         baud, dev = RATES["4800"]
         nxdntool.run(["gen", path, exp, "--ran", STORED_RAN, "--group", 1, "--src", TEST_UNIT,
                       "--voice-frames", SCAN_VOICE_FRAMES, "--lead", baud // 4])
@@ -996,7 +996,7 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
             data = f.read()
         n = len(data) * 4
         assert n <= FSK4_HEX_MAX, f"the NXDN call holds {n} symbols, past {FSK4_HEX_MAX}"
-        return sdr_bench.tx_start("fsk4", freq, None, max_s=n / baud + 2, symbols=n, hex=data.hex(), shape="rrc",
+        return sdr_bench.tx_start("fsk4", freq, None, max_s=n / baud + 2, symbols=n, hex=data.hex(), shape=SHAPE,
                                   baud=baud, dev_hz=dev, clip_hz=4064)
 
     results = {}

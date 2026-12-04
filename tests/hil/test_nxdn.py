@@ -93,6 +93,7 @@ TEST_GROUP = 77
 NXDN_SYNC = "CDF59"     # the FSW, ten symbols (TS 1-A 4.3)
 SYNC_LEN = 10
 RATES = {"9600": (4800, 2400), "4800": (2400, 1050)}    # bit/s -> (symbols/s, outer deviation Hz, TS 1-A table 3.3-1)
+SHAPE = "nxdn"          # the bench's 4FSK pulse (and matched filter): RRC times the shaper, TS 1-A 3.4
 # What stops the receive copy's interrupt, by chip family: (CHIP_REG chip and page, None for an SoC register; the
 # register; its bit; True when setting the bit stops it). The provider's watchdog must undo it
 LOST_COPY = {
@@ -313,7 +314,7 @@ def key_over(radio, sdr_bench, mhz, rate, v0):
     and whether its modem encodes the voice: dmr.modem_voice)"""
     baud, dev = RATES[rate]
     with sdr_bench.lease():
-        job = sdr_bench.fsk4_rx_start(mhz, PTT_S + 4, baud=baud, shape="rrc", sync=NXDN_SYNC,
+        job = sdr_bench.fsk4_rx_start(mhz, PTT_S + 4, baud=baud, shape=SHAPE, sync=NXDN_SYNC,
                                       sync_len=SYNC_LEN, nominal_dev_hz=dev)
         time.sleep(0.5)
         radio.ptt_for(PTT_S)
@@ -430,7 +431,7 @@ def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None)
                 n = len(data) * 4
                 assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
                 # clip_hz: a bench board's deviation limit, which the 9600 bit/s shape's overshoot passes
-                tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / baud + 2, symbols=n, hex=data.hex(), shape="rrc",
+                tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / baud + 2, symbols=n, hex=data.hex(), shape=SHAPE,
                                         baud=baud, dev_hz=dev, clip_hz=4064)
                 tx.wait(n / baud + 30)
             time.sleep(0.6)
@@ -701,7 +702,7 @@ def test_nxdn_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
                 calls = scan_calls(kind, as_int(core.get("zone_size"), 0), SCAN_CALLS)
                 for _ in range(calls):
                     tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / baud + 2, symbols=n, hex=data.hex(),
-                                            shape="rrc", baud=baud, dev_hz=dev, clip_hz=4064)
+                                            shape=SHAPE, baud=baud, dev_hz=dev, clip_hz=4064)
                     while held is None and not tx.req.done.is_set():
                         x = radio.link.view(["core", "features", "nxdn"])
                         # Dual watch on a radio with a second receiver (dual.both=1): that one takes the other

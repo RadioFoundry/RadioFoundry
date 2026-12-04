@@ -225,17 +225,18 @@ void d578uv_gps_init(void);
 void d578uv_gps_power(bool on);
 
 // --- DMR baseband (modem_d578uv.c) ---
-// Boot the SCT3258 from the codec slot (about 1 s) and start the modem task. False: no block or no answer, FM only
-bool d578uv_modem_init(void);
+// Start the modem task, which boots the SCT3258 with RadioFoundry's boot block (sct3258_boot.c)
+void d578uv_modem_init(void);
 bool d578uv_modem_booting(void);		// board_t.boot_busy
 uint8_t d578uv_modem_boot_result(void);		// sct_boot_result_t
-const char *d578uv_modem_codec(void);		// board_t.modem_codec
 bool d578uv_modem_field(uint8_t type, uint8_t id, uint32_t *val, bool write);	// board.chip_reg chip 5
 int d578uv_modem_field_bytes(uint8_t type, uint8_t id, const uint8_t *data, uint8_t n, uint8_t *out, uint8_t cap);
-// The baseband's identity answers (Q_PRO_STR, Q_HW_VER, Q_SW_VER, Q_CID_SN), asked by the modem task: the bytes of
-// answer q at *d and how many, -1 none (not asked yet, or not answered yet)
-enum { D578UV_SCT_PRO, D578UV_SCT_HW, D578UV_SCT_SW, D578UV_SCT_CID, D578UV_SCT_IDENTITY };
+// The baseband's identity answers (Q_SW_VER, Q_PRO_STR, Q_HW_VER, Q_CID_SN), asked by the modem task: the bytes of
+// answer q at *d and how many, -1 none (not asked yet, or not answered yet). The software version is asked after every
+// boot, the rest only for the diagnostics page
+enum { D578UV_SCT_SW, D578UV_SCT_PRO, D578UV_SCT_HW, D578UV_SCT_CID, D578UV_SCT_IDENTITY };
 int d578uv_modem_identity(uint8_t q, const uint8_t **d);
+const char *d578uv_modem_codec(void);		// board_t.modem_codec: "sct3258-<software version>"
 // Side A's carrier in DMR, each status poll: tells the baseband when one comes up and when it goes (CARRIER_READY)
 void d578uv_modem_carrier(bool carrier);
 // The baseband has DMR sync (sct_dmr_synced): a DMR signal is heard

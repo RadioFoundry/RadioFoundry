@@ -293,7 +293,7 @@ def flash_boards():
 	"""rfoundry's boards.py and stockfw.py as JSON, so the web flasher and rfoundry can't disagree."""
 	sys.path.insert(0, path("tools", "rfoundry"))
 	try:
-		from rfoundry import boards as ob, codecmap, stockfw, manifest, modemboot
+		from rfoundry import boards as ob, codecmap, stockfw, manifest
 	finally:
 		sys.path.pop(0)
 	out = {"format": "rfoundry-flash-boards/1", "manifest_format": manifest.FORMAT, "boards": {}, "profiles": {},
@@ -324,9 +324,8 @@ def flash_boards():
 			# for a backup over another open firmware's CPS (openfw.js): area 5's base and the radio types
 			"rom_base": b.rom_base, "cps_radio_types": list(b.cps_radio_types),
 			# the anytone-update family (anytone.js): the model names its update mode answers, per [hardware]
-			# variants code; the slot the DMR baseband's boot block goes in (codec_tool modem_boot)
-			"anytone_models": {k: list(v) for k, v in getattr(b, "anytone_models", {}).items()},
-			"codec_tool": b.codec_tool, "codec_slot": list(b.codec_slot) if b.codec_slot else None}
+			# variants code
+			"anytone_models": {k: list(v) for k, v in getattr(b, "anytone_models", {}).items()}}
 	for sha, p in stockfw.PROFILES.items():
 		q = dict(p)
 		q["segments"] = [list(s) for s in p["segments"]]
@@ -336,9 +335,6 @@ def flash_boards():
 		out["profiles"][sha] = q
 	# the codec maps, normalized (every address a number), for codecmap.js
 	out["codec_maps"] = codecmap.load_maps()
-	# the DMR baseband's boot block a modem_boot board's image takes from the user's stock file (modemboot.py): found by
-	# its first bytes, checked by its hash, never shipped
-	out["modem_boot"] = {"len": modemboot.BOOT_LEN, "sha256": modemboot.BOOT_SHA256, "prefix": modemboot.BOOT_PREFIX.hex()}
 	out["c7000"] = c7000_flash()
 	out["f4stub"] = f4_flash()
 	return out

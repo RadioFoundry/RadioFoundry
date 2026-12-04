@@ -529,6 +529,46 @@ static void testLfPath(void)
 	       "NXDN 4800 %u syncs of 12 (without %u)\n", n, bad, n0, bad0, s, s0);
 }
 
+// The level through the corners with the low-end filter, against none of either: one at the filter's rate (P25) and
+// at half it (NXDN 4800, 2400 symbols/s). A filter with a step at its symbol's tap, its taps summed in plain pairs,
+// came out about 1 dB high at half the rate on a radio (air_softmodem_tx.c, lf_level)
+static double lf_gain(const air_profile_t *p)
+{
+	static int16_t flat[(SYMS_MAX + 64) * SPS_MAX];
+	hal_baseband_t bb = tap_of(24000);
+	uint32_t sps = 24000 / p->sym_rate, n;
+	double yy = 0, xx = 0;
+
+	air_n = 3000;
+	for (uint32_t k = 0; k < air_n; k++)
+		air[k] = (uint8_t)(rng() & 3);
+	send(p, &bb);
+	n = wave_n;
+	memcpy(flat, wave, n * sizeof flat[0]);
+	bb.tx_lf = lf_path;
+	bb.tx_lf_n = LF_TAPS;
+	bb.tx_lf_at = LF_AT;
+	bb.tx_lf_rate = 4800;
+	send(p, &bb);
+	highpass(24000);
+	// The rms of each over the same symbols (the lead only moves them): the level alone, whatever the phase left
+	for (uint32_t j = 200 * sps; j + 200 * sps < n; j++) {
+		yy += (double)wave[j] * wave[j];
+		xx += (double)flat[j] * flat[j];
+	}
+	return sqrt(yy / xx);
+}
+
+static void testLfLevel(void)
+{
+	double g25 = lf_gain(&p25_air_mode.profile), g48 = lf_gain(&nxdn_air_mode.profile);
+
+	CHECK(fabs(g25 - 1) < 0.02, "P25 through the corners with the low-end filter: level x%.3f", g25);
+	// At half the rate the filter's response comes within 0.2 dB of its own (plain pairs: 0.6 dB high here)
+	CHECK(fabs(g48 - g25) < 0.04, "NXDN 4800 (the filter at half its rate): level x%.3f against P25's x%.3f", g48, g25);
+	printf("  the level through the corners with the low-end filter: P25 x%.3f, NXDN 4800 x%.3f\n", g25, g48);
+}
+
 int main(void)
 {
 	testFit();
@@ -538,6 +578,7 @@ int main(void)
 	testNxdn();
 	testLfDelay();
 	testLfPath();
+	testLfLevel();
 	printf("airSoftmodemTxTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

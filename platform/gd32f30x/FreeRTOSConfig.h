@@ -39,10 +39,8 @@ extern uint32_t SystemCoreClock;
 #define configUSE_TICK_HOOK			1
 #define configCHECK_FOR_STACK_OVERFLOW		2
 #define configUSE_MALLOC_FAILED_HOOK		1
-#define configUSE_TIMERS			1
-#define configTIMER_TASK_PRIORITY		(configMAX_PRIORITIES - 1)
-#define configTIMER_QUEUE_LENGTH		8
-#define configTIMER_TASK_STACK_DEPTH		256
+// No software timers on these radios: no timer task, whose stack and queue the RTOS heap keeps
+#define configUSE_TIMERS			0
 #define configUSE_TRACE_FACILITY		0
 #define configUSE_STATS_FORMATTING_FUNCTIONS	0
 

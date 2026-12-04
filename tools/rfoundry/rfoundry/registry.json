@@ -24,7 +24,7 @@
    "restore_end": 135266304,
    "app_region": [
     134242304,
-    135262208
+    135266304
    ],
    "sectors": [
     [
@@ -1904,27 +1904,16 @@
    ],
    "keep_codec_supported": false,
    "first_stage": null,
-   "codec_tool": "modem_boot",
+   "codec_tool": null,
    "codec_stock": [],
    "codec": {
-    "id": "d578uv-boot",
-    "windows": [
-     [
-      135262208,
-      4096
-     ]
-    ],
+    "id": null,
+    "windows": [],
     "installed": [],
-    "sources": [
-     "AT-D578UV stock firmware (.CDD), any build",
-     "a program flash read of the radio"
-    ]
+    "sources": null
    },
-   "codec_code": 135262208,
-   "codec_slot": [
-    135262208,
-    135266304
-   ],
+   "codec_code": null,
+   "codec_slot": null,
    "codec_run": null,
    "codec_tables": null,
    "loader_id": null,
@@ -2022,7 +2011,7 @@
    "restore_end": 138346496,
    "app_region": [
     134242304,
-    135262208
+    135266304
    ],
    "sectors": [
     [
@@ -4542,27 +4531,16 @@
    ],
    "keep_codec_supported": false,
    "first_stage": null,
-   "codec_tool": "modem_boot",
+   "codec_tool": null,
    "codec_stock": [],
    "codec": {
-    "id": "d578uva-boot",
-    "windows": [
-     [
-      135262208,
-      4096
-     ]
-    ],
+    "id": null,
+    "windows": [],
     "installed": [],
-    "sources": [
-     "AT-D578UV stock firmware (.CDD), any build",
-     "a program flash read of the radio"
-    ]
+    "sources": null
    },
-   "codec_code": 135262208,
-   "codec_slot": [
-    135262208,
-    135266304
-   ],
+   "codec_code": null,
+   "codec_slot": null,
    "codec_run": null,
    "codec_tables": null,
    "loader_id": null,
