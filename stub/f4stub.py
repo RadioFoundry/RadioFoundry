@@ -423,14 +423,15 @@ def board_target(b):
 # unchanged (no radio shares a sector with the codec any more, since it moved; the rule stays for one that does).
 # Sectors with no owned byte are never erased, except "codec": the flash from the application's end to the end of
 # flash, the codec's own sectors (or slot), written only from an image merged with it (docs/spec/codec-placement.md),
-# which carries all of them. The radios: every board whose platform's stub takes this tool's profiles.
+# which carries all of them; None on a radio whose image runs to the end of flash (no codec in flash). The radios:
+# every board whose platform's stub takes this tool's profiles.
 #
 # The rest of a profile is the stub's board record (record()), from the registry's [flash.stub] (tools/boards.py
 # Board.stub): "id" (echoed by HELLO), the bootloader's end ("boot_end", where the image starts), the target, and on the
 # STM32F4 the crystal ("hse") and the SPI flash ("spi"): SPI block, mode, the fastest clock, SCK / MISO / MOSI and their
 # alternate function, the chip select, and other chip selects on that bus to hold high ("idle").
 BOARDS = {b.id: {"name": b.name, "names": tuple(b.debuglink_names), "owned": [b.app_region],
-                 "codec": (b.app_region[1], b.flash_end), "id": b.stub["id"], "target": board_target(b),
+                 "codec": (b.app_region[1], b.flash_end) if b.app_region[1] < b.flash_end else None, "id": b.stub["id"], "target": board_target(b),
                  "hse": b.stub.get("hse"), "boot_end": b.stub["boot_end"], "spi": b.stub.get("spi"),
                  "spi_nand": b.stub.get("spi_nand"),
                  "protect": b.protect}

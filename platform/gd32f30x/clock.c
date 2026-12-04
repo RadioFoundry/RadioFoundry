@@ -3,8 +3,10 @@
 // GD32F30x system clock: HXTAL through the PLL, with the high-driver mode the core needs above 108 MHz (GD32F30x user
 // manual, RCU and PMU chapters). The USB clock is IRC48M (gd32_clock_init)
 #include "platform.h"
+#include "../cortexm/dwt_clock.h"
 
 uint32_t SystemCoreClock = 8000000u;	// IRC8M after a reset
+uint32_t dwt_ns_q8 = 3u;	// 8 MHz, as SystemCoreClock (dwt_clock_hz)
 
 #define SPINS	200000u
 
@@ -43,7 +45,7 @@ bool gd32_clock_init(const gd32_clock_t *c)
 	for (uint32_t i = 0; i < SPINS && (RCU_CFG0 & RCU_CFG0_SCSS_MASK) != 0; i++) {
 	}
 	RCU_CTL &= ~RCU_CTL_PLLEN;
-	SystemCoreClock = 8000000u;
+	dwt_clock_hz(8000000u);
 
 	if (c->hxtal_bypass) {
 		RCU_CTL |= RCU_CTL_HXTALBPS;
@@ -87,7 +89,7 @@ bool gd32_clock_init(const gd32_clock_t *c)
 	if (!wait_set(&RCU_CFG0, RCU_CFG0_SCSS_PLL)) {
 		return false;
 	}
-	SystemCoreClock = sys_hz;
+	dwt_clock_hz(sys_hz);
 	// The USB clock from IRC48M. USBDPSC can't be relied on here: a bootloader that leaves the USBD clock enabled keeps
 	// its own prescaler, and CK_PLL through that one failed to enumerate on a radio (protocol errors). The CK_PLL path
 	// stays set up for a cold start

@@ -5,7 +5,7 @@
 // The response of one symbol at the tap's input is the profile's pulse convolved with the tap's equalizer: built at
 // open into a polyphase table, phase-major, AIR_SOFTMODEM_TX_COEFS samples of it where its energy is. Per output
 // sample the history of levels weighs a row of it: 32 multiply-adds at 5 samples a symbol, 16 at 10. The levels come
-// through the tap's low-end filter first (tx_lf, at the symbol rate: up to 128 multiply-adds a symbol), x16. The
+// through the tap's low-end filter first (tx_lf, at the symbol rate or twice it: up to 128 multiply-adds a symbol), x16. The
 // build runs once per transmission and may use 64 bits; the per-sample path doesn't.
 #include "air_softmodem.h"
 
@@ -75,7 +75,7 @@ static const int16_t *pulse_of(const air_profile_t *p)
 {
 	if (p->shape == AIR_SHAPE_C4FM && p->shape_param == 20)
 		return pulse_c4fm;
-	if (p->shape == AIR_SHAPE_RRC && p->shape_param == 20)
+	if (p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper)
 		return pulse_nxdn;
 	return NULL;
 }
@@ -95,11 +95,12 @@ uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 		return 0;
 	if (bb->tx_eq && (!bb->tx_eq_n || bb->tx_eq_at >= bb->tx_eq_n || bb->tx_eq_n > 255))
 		return 0;
-	// A low-end filter at the profile's rate, or at twice it (its taps in pairs), within the ring
+	// A low-end filter at the profile's rate, or at twice it (lf_level), within the ring
 	if (bb->tx_lf) {
 		uint32_t step = bb->tx_lf_rate == p->sym_rate ? 1 : bb->tx_lf_rate == 2u * p->sym_rate ? 2 : 0;
 
-		if (!step || !bb->tx_lf_n || bb->tx_lf_at >= bb->tx_lf_n || (bb->tx_lf_n + step - 1) / step > AIR_SOFTMODEM_TX_LF)
+		if (!step || !bb->tx_lf_n || bb->tx_lf_at >= bb->tx_lf_n ||
+		    (step == 1 ? bb->tx_lf_n : (bb->tx_lf_n - (bb->tx_lf_at & 1u)) / 2u + 1u) > AIR_SOFTMODEM_TX_LF)
 			return 0;
 	}
 	// The band, as receive asks of a tap: a little past half the symbol rate, and down to where a run of one level
@@ -201,45 +202,72 @@ bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const 
 		m->lf = bb->tx_lf;
 		m->lf_n = bb->tx_lf_n;
 		m->lf_step = (uint8_t)(bb->tx_lf_rate / p->sym_rate);
+		m->lf_odd = (uint8_t)(m->lf_step == 2 && (bb->tx_lf_at & 1u));
 		m->lead = (uint8_t)(m->lead + bb->tx_lf_at / m->lf_step);
 	}
 	return true;
 }
 
+// Symbols the low-end filter reaches back, the newest included
+static uint32_t lf_syms(const air_softmodem_tx_t *m)
+{
+	return m->lf_step == 1 ? m->lf_n : (uint32_t)(m->lf_n - m->lf_odd) / 2u + 1u;
+}
+
 // The level into the table for the symbol just in: through the low-end filter (tap i weighs the symbol i back from the
-// newest, a pair of taps a symbol at half the filter's rate), x16
+// newest), x16. At half the filter's rate the symbol j back weighs its tap c = 2j (+1 when tx_lf_at is odd) and half
+// of each neighbor: a filter at twice the rate on each level held for two of its symbols, read halfway between them.
+// The taps summed in pairs instead read it a half symbol late, and a filter with a step at the symbol's own tap (the
+// low end's look-ahead) then came out about 1 dB high across the band
 static int16_t lf_level(air_softmodem_tx_t *m, int8_t level)
 {
-	uint8_t at = (uint8_t)((m->lv_at + 1) & (AIR_SOFTMODEM_TX_LF - 1));
-	int32_t acc = 0;
+	uint32_t at = (m->lv_at + 1u) & (AIR_SOFTMODEM_TX_LF - 1);
+	const int16_t *lf = m->lf;
+	const int8_t *lv = m->lv, *q = lv + at;
+	int32_t n = m->lf_n, acc = 0;
 
-	m->lv_at = at;
+	m->lv_at = (uint8_t)at;
 	m->lv[at] = level;
-	if (!m->lf)
+	if (!lf)
 		return (int16_t)(level * LEVEL_ONE);
-	for (uint8_t i = 0, j = 0; i < m->lf_n; i = (uint8_t)(i + m->lf_step), j++) {
-		int32_t k = m->lf[i];
+	// The ring walked down from the newest, wrapping at most once (the taps span at most the ring). Word-sized
+	// counters and a pointer, not a masked index: this runs every symbol
+	if (m->lf_step == 1) {
+		for (int32_t i = 0; i < n; i++) {
+			acc += lf[i] * *q;
+			q = q == lv ? lv + AIR_SOFTMODEM_TX_LF - 1 : q - 1;
+		}
+		acc *= 2;
+	} else {
+		for (int32_t c = m->lf_odd; c - 1 < n; c += 2) {
+			int32_t k = (c > 0 ? lf[c - 1] : 0) + 2 * (c < n ? lf[c] : 0) + (c + 1 < n ? lf[c + 1] : 0);
 
-		if (m->lf_step == 2 && i + 1 < m->lf_n)
-			k += m->lf[i + 1];
-		acc += k * m->lv[(uint8_t)(at - j) & (AIR_SOFTMODEM_TX_LF - 1)];
+			acc += k * *q;
+			q = q == lv ? lv + AIR_SOFTMODEM_TX_LF - 1 : q - 1;
+		}
 	}
-	acc = shr_round(acc, 10);		// Q14 to x16
+	acc = shr_round(acc, 11);		// Q14, doubled, to x16
 	return (int16_t)(acc > LEVEL_MAX ? LEVEL_MAX : acc < -LEVEL_MAX ? -LEVEL_MAX : acc);
 }
 
-uint8_t air_softmodem_tx_sym(air_softmodem_tx_t *m, uint8_t dibit, int16_t *out)
+// hot: per symbol at the tap's rate, so on a part whose flash runs without wait states only at the start, it goes there
+__attribute__((hot)) uint8_t air_softmodem_tx_sym(air_softmodem_tx_t *m, uint8_t dibit, int16_t *out)
 {
-	uint8_t mask = (uint8_t)(m->span - 1), at = (uint8_t)((m->hist_at + 1) & mask);
-	const int16_t *c = m->coef;
+	int32_t span = m->span, sps = m->sps, at = (m->hist_at + 1) & (span - 1);
+	const int16_t *c = m->coef, *h = m->hist;
 
-	m->hist_at = at;
+	m->hist_at = (uint8_t)at;
 	m->hist[at] = lf_level(m, (int8_t)(dibit == AIR_SOFTMODEM_TX_NONE ? 0 : air_sym_level(dibit)));
-	for (uint8_t ph = 0; ph < m->sps; ph++, c += m->span) {
-		int32_t acc = 0;
+	// Tap i weighs hist[(at - i) mod span]: the ring as two runs, at down to 0, then span - 1 down to at + 1, so the
+	// inner loops index without a mask (24 kHz of output on a GD32F303 spent half the core in the masked form)
+	for (int32_t ph = 0; ph < sps; ph++, c += span) {
+		const int16_t *hp = h + at;
+		int32_t acc = 0, i = 0;
 
-		for (uint8_t i = 0; i < m->span; i++)
-			acc += (int32_t)m->hist[(at - i) & mask] * c[i];
+		for (; i <= at; i++)
+			acc += *hp-- * c[i];
+		for (hp = h + span - 1; i < span; i++)
+			acc += *hp-- * c[i];
 		acc = shr_round(acc, 4);	// x16 to counts
 		out[ph] = (int16_t)(acc > 32767 ? 32767 : acc < -32768 ? -32768 : acc);
 	}
@@ -248,7 +276,7 @@ uint8_t air_softmodem_tx_sym(air_softmodem_tx_t *m, uint8_t dibit, int16_t *out)
 
 uint8_t air_softmodem_tx_tail(const air_softmodem_tx_t *m)
 {
-	uint8_t lf = m->lf ? (uint8_t)((m->lf_n + m->lf_step - 1) / m->lf_step - 1) : 0;
+	uint8_t lf = m->lf ? (uint8_t)(lf_syms(m) - 1u) : 0;
 
 	return (uint8_t)(m->span - 1 + lf);
 }

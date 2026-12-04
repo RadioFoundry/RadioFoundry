@@ -17,12 +17,14 @@
 #endif
 #if CONFIG_DMR
 #include "modem/sct/sct_dmr.h"
+#include "modem/sct/sct_ident.h"
 #endif
 
 #if CONFIG_DIAG
 
-#define DIAG_LINES	(14u + D578UV_RF_WX)
-#define DIAG_BT		(13u + D578UV_RF_WX)	// last, so the lines before keep their numbers
+#define DIAG_LINES	(15u + D578UV_RF_WX)
+#define DIAG_BT		(13u + D578UV_RF_WX)
+#define DIAG_PCM	(14u + D578UV_RF_WX)	// last, so the lines before keep their numbers
 
 typedef struct {
 	char *p, *end;
@@ -59,7 +61,7 @@ static void put_x(out_t *o, uint32_t v, int digits)
 // sct_boot_result_t in order (drivers/modem/sct/sct_host.h)
 static const char *boot_name(uint8_t r)
 {
-	static const char *const names[] = { "ok", "no block", "bus", "no app", "silent", "no voice" };
+	static const char *const names[] = { "ok", "bus", "no app", "silent", "no voice" };
 	return r < sizeof(names) / sizeof(names[0]) ? names[r] : "?";
 }
 // The baseband's identity answers (d578uv_modem_identity): product, hardware and software versions as text, then a
@@ -86,7 +88,7 @@ static void put_text(out_t *o, int q)
 static void put_bcd(out_t *o, int from, int to)
 {
 	const uint8_t *d = NULL;
-	if (d578uv_modem_identity(D578UV_SCT_CID, &d) < to) {
+	if (d578uv_modem_identity(SCT_IDENT_CID, &d) < to) {
 		put(o, "?");
 		return;
 	}
@@ -286,11 +288,11 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		// a long answer cuts the product off rather than it
 		put(&o, "sct sw ");
 #if CONFIG_DMR
-		put_text(&o, D578UV_SCT_SW);
+		put_text(&o, SCT_IDENT_SW);
 		put(&o, " hw ");
-		put_text(&o, D578UV_SCT_HW);
+		put_text(&o, SCT_IDENT_HW);
 		put(&o, " ");
-		put_text(&o, D578UV_SCT_PRO);
+		put_text(&o, SCT_IDENT_PRO);
 #else
 		put(&o, "-");
 #endif
@@ -325,6 +327,28 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		}
 		put(&o, " r");
 		put_u(&o, bt.restarts);
+#else
+		put(&o, "-");
+#endif
+		break;
+	}
+	case DIAG_PCM: {
+		// The baseband's PCM stream (pcm_start): microphone blocks in, speaker blocks out, speaker blocks made but
+		// never asked for, requests that came before a block was made, microphone blocks dropped while the codec
+		// still ran on the previous one
+		put(&o, "pcm ");
+#if CONFIG_DMR
+		sct_dmr_stats_t st;
+		sct_dmr_get_stats(&st);
+		put_u(&o, st.pcm_mic);
+		put(&o, " spk ");
+		put_u(&o, st.pcm_spk);
+		put(&o, " lost ");
+		put_u(&o, st.pcm_spk_lost);
+		put(&o, " wait ");
+		put_u(&o, st.pcm_spk_wait);
+		put(&o, " miclost ");
+		put_u(&o, st.pcm_mic_lost);
 #else
 		put(&o, "-");
 #endif

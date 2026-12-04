@@ -28,6 +28,31 @@ as the one radio in USB network mode that answers the debug link over UDP (`docs
 `--radio-port` or `$RFOUNDRY_PORT` picks one when there are several. The port can also be a pyserial URL, such as
 `rfc2217://host:7001` for a radio on another machine's RFC 2217 server.
 
+### Fail fast and resume
+
+A run stops at the first rig error, and `--resume` carries on from there once the rig is fixed (`hil_run.py`). Use
+both in every run, not only long ones: a set-up problem costs one test, not dozens.
+
+| Stops the run | Why |
+|---|---|
+| A rig error (`RigError`): the bench board gone, busy past `--bench-wait-max`, refusing a job, or not answering when `--bench-api` named it; a missing `--allow-rf`, lease or `tx_mhz` frequency; a key-up longer than the bench's `max_key_s` | every bench test after it would fail or skip the same way |
+| The radio no longer answers a ping after a debug link error (mid-run; with no radio at all every test skips at once) | nothing after it can run |
+| `--same-failure N` tests in a row (default 3) fail with the same error, numbers aside | one set-up problem nobody named yet |
+
+A bench board that heard nothing (`no_signal`) is the test's failure, not the rig's: the radio may not have sent.
+`--rig-errors continue` reports a rig error as the test's failure and goes on; `--same-failure 0` turns that check off.
+
+Each run keeps its progress in `.pytest_cache`: the tests that ended (passed, failed or skipped) and the radio's
+firmware. `--resume` leaves those out and runs the rest; a test that failed on a rig error, or one of the tests a
+`--same-failure` stop counted, counts as not run. A resume on other firmware (the radio reflashed since) stops at
+once: run without `--resume`. A run without it starts over.
+
+```
+python3 -m pytest tests/hil -v -rs -s --allow-rf --dmr-freq MHZ             # stops: "the rig ... fix it, then --resume"
+python3 -m pytest tests/hil -v -rs -s --allow-rf --dmr-freq MHZ --resume    # the same command, plus --resume
+python3 -m pytest tests/hil -v -rs --lf                                     # pytest's own: only the last failures
+```
+
 ### Default bench pass
 
 Run this on every radio with DMR before a release, after a modem, vocoder, audio or board change, and after bringing
@@ -173,6 +198,7 @@ bring-up run counts a skip as a failure unless its kind is one the feature and t
 | `opt_in` | An opt-in option was not given: an `--allow-*` flag, a frequency, a file, a second radio | run with --allow-rf |
 | `bench` | The radio, the SDR bench or the test host's tools (a program, git history) are missing, unreachable or busy | the shared SDR bench stayed busy; the tree is not a git checkout |
 | `other_board` | A board-specific test on another board | a wiring check run on a board it doesn't cover |
+| `inconclusive` | The result sits between the test's pass and fail limits, where the bench receiver's own noise can explain it. Rerun with a cleaner receiver | 2 of 153 P25 voice frames bad off air |
 
 ### Bring-up mode
 
@@ -223,9 +249,10 @@ excuse it:
 - `opt_in`: excused when the test needs something the run didn't allow (`--allow-rf` for `rf`, `--manual` for a
   `manual` test and so on). With every need allowed, a missing option such as `--dmr-freq` fails.
 - `not_built`: excused when the test carries `@pytest.mark.needs_switch("X")` and the board leaves switch `X` out
-  (`n/a`, `not written` or `off`; `run` passes them as `--bringup-absent`). A test of a built feature that also
-  needs another switch says so with this marker. Never excused otherwise.
-- `no_hw`, `state`: never excused.
+  (`n/a`, `not written` or `off`; `run` passes them as `--bringup-absent`). A switch the build derives counts too:
+  `IMBE` is off on a board without a PCM path, so P25 transmit and speech tests skip there excused. A test of a built
+  feature that also needs another switch says so with this marker. Never excused otherwise.
+- `no_hw`, `state`, `inconclusive`: never excused.
 
 An excused skip is recorded but doesn't verify the feature, and an optional test never fails the run. A feature that
 depends on hardware glue has a capability gate, its one test marked `gate=True` (`test_split_capability`): it checks

@@ -1221,6 +1221,7 @@ static void test_data_slot_verified(void)
 	CHECK(dlist_send());
 	run_ms(200);
 	CHECK(sim.tx_begins == begins && dlist_done == done && dmr_call_data_busy());
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DATA);	// the list's wait, not a PTT access
 	dmr_call_ptt(true);	// pressed and let go while the list waits: the list goes on
 	run_ms(20);
 	dmr_call_ptt(false);
@@ -1242,6 +1243,22 @@ static void test_data_slot_verified(void)
 	}
 	CHECK(sim.tx_begins == begins && dlist_done == done + 2 && dlist_err == DMR_TX_ERR_NO_REPEATER);
 	CHECK(!dmr_call_data_busy() && V()->phase == DMR_CALL_PHASE_IDLE);
+
+	// the repeater drops while the list waits for the slot: woken again, not refused at the slot's time-out
+	repeater_outbound_keepalive();
+	run_ms(20);
+	unsigned keyed = sim.tx_begins;
+	CHECK(dlist_send());
+	run_ms(100);
+	CHECK(dmr_call_data_busy() && sim.tx_begins == keyed);
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 200);
+	CHECK(sim.tx_begins > keyed);	// the wake-up's CSBK
+	sim.repeater = true;
+	slot_ok = true;
+	for (uint32_t t = 0; t < 3000 && dmr_call_data_busy(); t += 100)
+		run_ms(100);
+	CHECK(!dmr_call_data_busy() && dlist_done == done + 3 && dlist_err == DMR_TX_OK);
 
 	// a voice call's release, then a list that wakes the repeater: not shown as the call's tail
 	slot_ok = true;

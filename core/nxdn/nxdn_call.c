@@ -29,6 +29,7 @@ static void call_start(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, bool late)
 {
 	memset(&c->call, 0, sizeof c->call);
 	c->sf_vcall_seen = false;
+	c->ran_next = 0;
 	c->call.late = late;
 	c->call.ran = f->sacch_errs >= 0 ? NXDN_SR_RAN(f->sacch[0]) : c->rx.ran;
 	c->call.rssi_dbm = f->rssi_dbm;
@@ -149,9 +150,17 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 		c->sf_next = -1;
 	} else {
 		c->stats.fec_bits += (uint32_t)f->sacch_errs;
-		if (c->active && c->call.ran != NXDN_SR_RAN(f->sacch[0])) {
+		uint8_t ran = NXDN_SR_RAN(f->sacch[0]);
+
+		if (!c->active || c->call.ran == ran) {
+			c->ran_next = 0;
+		} else if (c->ran_next != ran + 1u) {
+			// One SACCH that passes its 6-bit CRC can still be wrong: a RAN change waits for the next to confirm it
+			c->ran_next = (uint8_t)(ran + 1u);
+		} else {
 			// A call started on a header whose SACCH was lost has no RAN yet: every SACCH carries it
-			c->call.ran = NXDN_SR_RAN(f->sacch[0]);
+			c->ran_next = 0;
+			c->call.ran = ran;
 			if (c->sink->update)
 				c->sink->update(&c->call, c->ctx);
 		}

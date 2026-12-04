@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // AT-D578UV DMR baseband: the SCT3258 on its 8-bit host port, bit-banged on GPIO, and
-// the SCT driver (drivers/modem/sct) on top. The boot block comes from the codec slot the flashing tool fills from the
-// user's own stock file; without it the radio runs FM only.
+// the SCT driver (drivers/modem/sct) on top, booted with RadioFoundry's own boot block (sct3258_boot.c).
 #include <stddef.h>
 #include <string.h>
 #include "d578uv.h"
@@ -12,9 +11,12 @@
 #include "hal_time.h"
 #include "modem/sct/sct_host.h"
 #include "modem/sct/sct_dmr.h"
+#include "modem/sct/sct_ident.h"
+#include "modem/sct/sct3258_boot.h"
 #include "rf_plan.h"
 #if CONFIG_AIR
 #include "air/air_tap.h"
+#include "audio/sample_tap/sample_tap.h"
 #endif
 #include "FreeRTOS.h"
 #include "semphr.h"
@@ -30,16 +32,14 @@
 #else
 #define MODEM_TASK_STACK	288
 #endif
-#define MODEM_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
+// The top one (these platforms run no RTOS timer task): the bus and the modulator's feed can't wait. At the
+// vocoder's priority the two shared the CPU a tick at a time, and the start task's storage jobs ran there too, so a
+// poll could wait longer than the 30 ms the modulator runs ahead
+#define MODEM_TASK_PRIORITY	(configMAX_PRIORITIES - 1)
 #define MODEM_POLL_MS		2
 // The chip answers about 2.15 s after the boot block (measured at HOBIB on a radio): 2 s gave up just before it
 #define BOOT_TIMEOUT_MS		5000
 #define BOOT_POLL_MS		10
-// CRC-32 (zlib) of the 2048-byte boot block every stock image holds (SHA-256 743515b9...): the slot holds it, not an
-// erased page or something else
-#define BOOT_BLOCK_CRC32	0x024F600Au
-
-extern const uint8_t __codec_slot[];
 
 // The voice set-up, sent after the boot. The codec is a TLV320AIC3204, the vocoder AMBE+2
 #define VOICE_CODEC		1
@@ -68,13 +68,15 @@ static sct_boot_result_t boot_result = SCT_BOOT_SILENT;
 static SemaphoreHandle_t lock;
 static sct_rx_t rx;
 
-// The bus has no wait line: about 1 us inside each strobe. Strobes of about 30 ns got no answer on a radio
-#define STROBE_US		1u
+// The bus has no wait line: each strobe phase is held STROBE_NS. Measured on a radio: 250 ns runs the boot, the
+// packets and the PCM stream clean (a byte read in 0.86 us, a write in 1.3 us); at 100 ns reads still worked but most
+// speaker blocks were lost, and about 30 ns got no answer
+#define STROBE_NS		250u
 #define RESET_RUN_MS		100u	// after RSTN goes high, before the boot block
 #define SUPPLY_OFF_MS		300u	// supply and lines held low before the power-up
-static inline void settle(void)
+static inline __attribute__((always_inline)) void settle(void)
 {
-	hal_delay_us(STROBE_US);
+	mcu_delay_ns(STROBE_NS);
 }
 
 // PD8-PD15: outputs only while a write runs; between writes inputs with pull-up
@@ -109,29 +111,31 @@ static bool hpi_write(const uint8_t *buf, uint16_t len, void *ctx)
 	return true;
 }
 
+// One byte, CS already low: RD low, the data, RD high
 static uint8_t read_byte(void)
 {
-	mcu_pin_write(PIN_HPI_CS, false);
 	mcu_pin_write(PIN_HPI_RD, false);
 	settle();
 	uint8_t v = (uint8_t)(mcu_port_read(HPI_DATA_PORT) >> HPI_DATA_SHIFT);
 
 	mcu_pin_write(PIN_HPI_RD, true);
-	mcu_pin_write(PIN_HPI_CS, true);
 	settle();
 	return v;
 }
 
-// HOBIB low: the chip has a word waiting. Whole words only (16-bit mode)
+// HOBIB low: the chip has a word waiting. Whole words only (16-bit mode). CS stays low across the run, as for a write
+// (the chip takes that on a radio, and it saves two pin writes a byte)
 static uint16_t hpi_read(uint8_t *buf, uint16_t max, void *ctx)
 {
 	(void)ctx;
 	uint16_t n = 0;
 
+	mcu_pin_write(PIN_HPI_CS, false);
 	while (n + 2 <= max && !mcu_pin_read(PIN_HPI_HOBI)) {
 		buf[n++] = read_byte();
 		buf[n++] = read_byte();
 	}
+	mcu_pin_write(PIN_HPI_CS, true);
 	return n;
 }
 
@@ -180,25 +184,16 @@ static void hpi_reset(void *ctx)
 	hal_delay_ms(RESET_RUN_MS);
 }
 
-static uint32_t crc32(const uint8_t *p, uint32_t len)
-{
-	uint32_t crc = 0xFFFFFFFFu;
+#define CODEC_HPL		0	// the headphone driver's write in codec_writes
+#define CODEC_OUTPUTS		3	// the first writes: the outputs, which rec_mute mutes in the same order
 
-	while (len-- != 0) {
-		crc ^= *p++;
-		for (int b = 0; b < 8; b++)
-			crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-	}
-	return ~crc;
-}
-
-#define CODEC_HPL		3	// the headphone driver's write in codec_writes
-
+// The levels from calibration first, the outputs leading. The calibration block holds them as LOL, LOR, the right
+// MICPGA, HPL (cal_at)
 static sct_codec_write_t codec_writes[] = {
-	{ 1, 0x12, 0 },			// level from calibration
-	{ 1, 0x13, 0 },			// level from calibration
-	{ 1, 0x3C, 0 },			// level from calibration
-	{ 1, 0x10, 0 },			// level from calibration (CODEC_HPL)
+	{ 1, 0x10, 0 },			// HPL (CODEC_HPL)
+	{ 1, 0x12, 0 },			// LOL
+	{ 1, 0x13, 0 },			// LOR
+	{ 1, 0x3C, 0 },
 	{ 1, 0x34, 0x80 },
 	{ 0, 0x56, 0x80 | MIC_GAIN },
 	{ 0, 0x58, MIC_GAIN },
@@ -297,6 +292,10 @@ static const sct_codec_write_t hpl_mute = { 1, 0x10, 0x40 };
 // The ADC muted once the call is ending, left and right (TLV320AIC3204 page 0 register 82, bits 7 and 3)
 static const sct_codec_write_t mic_off = { 0, 0x52, 0x88 };
 static const sct_codec_write_t mic_on = { 0, 0x52, 0x00 };
+// The codec's outputs muted while the encoder runs for a P25 or NXDN transmission: its loop-back plays the encoded
+// microphone on them, and with the headphone and line drivers on, that audio went out on top of PB9's samples (off air,
+// about 2 dB more FM audio, most below 2 kHz). The first CODEC_OUTPUTS of codec_writes restore them
+static const sct_codec_write_t rec_mute[CODEC_OUTPUTS] = { { 1, 0x10, 0x40 }, { 1, 0x12, 0x40 }, { 1, 0x13, 0x40 } };
 
 // The calibrated values: the four codec levels into the first four writes, the digital mode gains, and DMR_OFFSET
 static void cal_values(void)
@@ -306,8 +305,9 @@ static void cal_values(void)
 
 	if (base == 0 || !d578uv_nand_read_any(base + CAL_AUDIO, v, sizeof(v), NULL))
 		memcpy(v, cal_audio_default, sizeof(v));
+	static const uint8_t cal_at[4] = { 1, 2, 3, 0 };	// codec_writes' index of each calibrated level
 	for (int i = 0; i < 4; i++)
-		codec_writes[i].value = v[i];
+		codec_writes[cal_at[i]].value = v[i];
 	memcpy(spk_gain, &v[CAL_SPK], sizeof(spk_gain));
 	memcpy(mic_gain, &v[CAL_MIC], sizeof(mic_gain));
 	if (base == 0 || !d578uv_nand_read_any(base + CAL_OFFSET, dmr_offset, sizeof(dmr_offset), NULL))
@@ -337,94 +337,29 @@ static const sct_host_t host = {
 	.delay_ms = hal_delay_ms,
 	.now_ms = hal_millis,
 	.boot = SCT_BOOT_BLOCK,
-	.boot_block = __codec_slot,
+	.boot_block = sct3258_dmr_boot,
 	.voice = &voice,
 };
 
-#define FIELD_WAIT_MS	200	// the manual's 40 ms for most fields, with room for a busy modem task
-#define IDENT_RETRY_MS	1000	// an identity query unanswered: asked again this much later, IDENT_TRIES times in a pass
-#define IDENT_GAP_MS	50	// between queries, so a CHIP_REG waiting for the slot gets it
-#define IDENT_AGAIN_MS	30000	// a pass left some unanswered: another pass for those this much later
-#define FIELD_TAKE_MS	(2 * FIELD_WAIT_MS + 50)	// CHIP_REG's wait for the slot: longer than an identity query holds it
-
 // The engine has one field slot, so its users take turns: the debug link's CHIP_REG (d578uv_modem_field_bytes) and
-// the identity queries below
+// the identity queries (sct_ident.h)
 static SemaphoreHandle_t field_mutex;
 
-// The baseband's answers to the Packet Interface's identity queries (Q_PRO_STR, Q_HW_VER, Q_SW_VER, Q_CID_SN),
-// in a TYPE 3 packet, asked by the modem task without waiting on the answer: one query at a
-// time, a poll looks for its answer. Asked only once d578uv_modem_identity has been called (the diagnostics page), so
-// the engine's field slot stays idle in normal use, and only while the engine has nothing of its own out
-// (sct_dmr_field_begin refuses then). One left unanswered IDENT_TRIES times waits for the next pass.
-// d578uv_modem_identity reads them
-#define IDENT_TRIES	3
-static const uint8_t ident_id[D578UV_SCT_IDENTITY] = {
-	[D578UV_SCT_PRO] = 0x30, [D578UV_SCT_HW] = 0x31, [D578UV_SCT_SW] = 0x32, [D578UV_SCT_CID] = 0x33,
-};
-static struct {
-	uint8_t d[D578UV_SCT_IDENTITY][SCT_DMR_FIELD_MAX];
-	volatile int8_t n[D578UV_SCT_IDENTITY];	// bytes answered; -1 not yet
-	volatile bool wanted;	// d578uv_modem_identity was called
-	uint8_t q;		// the query asked now or next
-	uint8_t tries;		// ... its answers missed
-	bool asked;		// ... it is out, since at
-	uint32_t at;
-	uint32_t next_ms;	// none goes before this
-} ident = { .n = { -1, -1, -1, -1 } };
-
-static void ident_step(uint32_t now)
+static bool slot_take(void)
 {
-	if (!ident.wanted || field_mutex == NULL)
-		return;
-	if (!ident.asked) {
-		while (ident.q < D578UV_SCT_IDENTITY && ident.n[ident.q] >= 0)
-			ident.q++;	// answered in an earlier pass
-		if (ident.q >= D578UV_SCT_IDENTITY) {
-			uint8_t q = 0;
-			while (q < D578UV_SCT_IDENTITY && ident.n[q] >= 0)
-				q++;
-			if (q >= D578UV_SCT_IDENTITY || (int32_t)(now - ident.next_ms) < 0)
-				return;	// all answered, or the next pass not due
-			ident.q = q;
-		}
-		if ((int32_t)(now - ident.next_ms) < 0 || xSemaphoreTake(field_mutex, 0) != pdTRUE)
-			return;
-		if (!sct_dmr_field_begin(0x03, ident_id[ident.q], NULL, 0, true)) {
-			xSemaphoreGive(field_mutex);	// the engine not running (FM) or busy: later, not counted
-			ident.next_ms = now + IDENT_RETRY_MS;
-			return;
-		}
-		ident.asked = true;
-		ident.at = now;
-		return;
-	}
-	uint8_t got = 0;
-	int r = sct_dmr_field_poll(ident.d[ident.q], SCT_DMR_FIELD_MAX, &got);
-
-	if (r == 0 && (int32_t)(now - ident.at) < FIELD_WAIT_MS)
-		return;
-	if (r == 0)
-		sct_dmr_field_cancel();
-	xSemaphoreGive(field_mutex);
-	ident.asked = false;
-	if (r > 0) {
-		ident.n[ident.q] = (int8_t)got;
-	} else if (++ident.tries < IDENT_TRIES) {
-		ident.next_ms = now + IDENT_RETRY_MS;
-		return;
-	}
-	ident.q++;
-	ident.tries = 0;
-	ident.next_ms = now + (ident.q < D578UV_SCT_IDENTITY ? IDENT_GAP_MS : IDENT_AGAIN_MS);
+	return field_mutex != NULL && xSemaphoreTake(field_mutex, 0) == pdTRUE;
 }
+
+static void slot_give(void)
+{
+	xSemaphoreGive(field_mutex);
+}
+
+static const sct_ident_slot_t ident_slot = { slot_take, slot_give };
 
 int d578uv_modem_identity(uint8_t q, const uint8_t **d)
 {
-	ident.wanted = true;
-	if (q >= D578UV_SCT_IDENTITY || ident.n[q] < 0)
-		return -1;
-	*d = ident.d[q];
-	return ident.n[q];
+	return sct_ident_get(q, d);
 }
 
 static bool port_send(const uint8_t *buf, uint16_t len, void *ctx)
@@ -471,6 +406,39 @@ static void port_unlock(void *ctx)
 // about 16 ms after the fall. A one-burst reply 62.5 ms after our last burst then decodes; one 32.5 ms after it does
 // not
 #define CR_READY	2
+
+#if CONFIG_IMBE
+// The P25 voice codec on the baseband's PCM stream (sct_dmr_pcm_run): about 8 ms a 20 ms block, too long for the
+// modem task's 2 ms poll, so a task of its own just below the modem's: the poll preempts an encode. At the radio
+// task's priority the two shared the CPU, and an encode once took 138 ms. The codec's chain is 1152 bytes at worst
+// (make stack-check); with the overhead and margin, 372 words, from the RTOS heap at boot (freertos_board.h)
+#define VOCODER_TASK_STACK	372
+#define VOCODER_TASK_PRIORITY	(MODEM_TASK_PRIORITY - 1)
+static TaskHandle_t vocoder;
+
+static void vocoder_task(void *arg)
+{
+	(void)arg;
+	for (;;) {
+		ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+		sct_dmr_pcm_run();
+	}
+}
+
+static void port_pcm_wake(void *ctx)
+{
+	(void)ctx;
+	xTaskNotifyGive(vocoder);
+}
+
+static void port_pcm_wait(void *ctx)
+{
+	(void)ctx;
+	while (sct_dmr_pcm_busy())
+		vTaskDelay(1);
+}
+#endif
+
 static const sct_dmr_port_t port = {
 	.send = port_send,
 	.call_option = { 0x01, 0x40, 0x42, 0x4F, 0x08 },
@@ -484,9 +452,17 @@ static const sct_dmr_port_t port = {
 	.codec_rx = &codec_writes[CODEC_HPL],
 	.codec_mic_off = &mic_off,
 	.codec_mic_on = &mic_on,
+	.codec_rec = rec_mute,
+	.codec_rec_end = codec_writes,
+	.codec_rec_count = CODEC_OUTPUTS,
 	.codec_start = codec_start,
 	.codec_start_count = sizeof(codec_start) / sizeof(codec_start[0]),
 	.tx_fields = port_tx_fields,
+	.pcm_ctl = SCT3258_PCM_CTL,
+#if CONFIG_IMBE
+	.pcm_wake = port_pcm_wake,
+	.pcm_wait = port_pcm_wait,
+#endif
 	.ready = port_ready,
 	.lock = port_lock,
 	.unlock = port_unlock,
@@ -510,25 +486,19 @@ void d578uv_modem_unlock(void)
 }
 #endif
 
-// Without the boot block the task runs only for the air tap (P25 and NXDN receive need no baseband)
 static void modem_task(void *arg)
 {
-	bool block = arg != NULL;
-
-	if (block) {
-		boot_result = sct_host_boot(&host, &rx, BOOT_TIMEOUT_MS);
-		booted = boot_result == SCT_BOOT_OK;
-		boot_done = true;
-		if (!booted)
-			sct_dmr_restarted(false, hal_millis());	// a fault of its own: restarted like a chip that went silent
-	}
-	while (!block && !CONFIG_AIR)
-		vTaskDelay(portMAX_DELAY);	// FM only: nothing to poll
+	(void)arg;
+	boot_result = sct_host_boot(&host, &rx, BOOT_TIMEOUT_MS);
+	booted = boot_result == SCT_BOOT_OK;
+	boot_done = true;
+	if (!booted)
+		sct_dmr_restarted(false, hal_millis());	// a fault of its own: restarted like a chip that went silent
 	for (;;) {
 		// A chip that stopped answering, or whose boot failed, is reset and booted again (docs/spec/modem-sct.md 11).
 		// Asked on every pass, booted or not, so a failed restart gets the next one. The engine's lock isn't held:
 		// the boot takes seconds, and a call to the engine meanwhile finds booted false
-		if (block && sct_dmr_restart_due(hal_millis())) {
+		if (sct_dmr_restart_due(hal_millis())) {
 			// Cleared under the lock the engine sends under, so no send is halfway when the boot takes the bus. Only
 			// this task reads the bus, so no other task can take the boot's answers
 			port_lock(NULL);
@@ -547,7 +517,7 @@ static void modem_task(void *arg)
 			sct_host_poll(&host, &rx, on_packet, NULL);
 			port_unlock(NULL);
 			sct_dmr_poll(hal_millis());
-			ident_step(hal_millis());
+			sct_ident_step(&ident_slot, hal_millis());
 		}
 #if CONFIG_AIR
 		air_tap_poll();		// the samples of an open P25 or NXDN session (rxtap_d578uv.c)
@@ -560,7 +530,7 @@ static void modem_task(void *arg)
 // any length for a field with a length byte, such as CHAN_D's voice frames, or an ID the length table doesn't know),
 // a query the field's ID alone. Either returns the bytes of the answer copied to out (at most cap and
 // SCT_DMR_FIELD_MAX): a query's value, a raw write's answer report (a data memory read), 0 for a write's plain ACK. -1: not booted, a length the field doesn't have, the slot busy, refused or no answer in
-// FIELD_WAIT_MS
+// SCT_FIELD_WAIT_MS
 static int field_io(uint8_t type, uint8_t id, const uint8_t *data, uint8_t n, bool query, uint8_t *out, uint8_t cap)
 {
 	uint8_t got = 0;
@@ -570,12 +540,12 @@ static int field_io(uint8_t type, uint8_t id, const uint8_t *data, uint8_t n, bo
 
 	if (!booted || field_mutex == NULL || (!query && flen >= 0 && flen != n))
 		return -1;
-	if (xSemaphoreTake(field_mutex, pdMS_TO_TICKS(FIELD_TAKE_MS)) != pdTRUE)
+	if (xSemaphoreTake(field_mutex, pdMS_TO_TICKS(SCT_FIELD_TAKE_MS)) != pdTRUE)
 		return -1;
 	if (sct_dmr_field_begin(type, id, data, n, query)) {
 		int t;
 
-		for (t = 0; t < FIELD_WAIT_MS; t += 2) {
+		for (t = 0; t < SCT_FIELD_WAIT_MS; t += 2) {
 			int r = sct_dmr_field_poll(out, cap, &got);
 
 			if (r != 0) {
@@ -584,7 +554,7 @@ static int field_io(uint8_t type, uint8_t id, const uint8_t *data, uint8_t n, bo
 			}
 			vTaskDelay(pdMS_TO_TICKS(2));
 		}
-		if (t >= FIELD_WAIT_MS)
+		if (t >= SCT_FIELD_WAIT_MS)
 			sct_dmr_field_cancel();
 	}
 	xSemaphoreGive(field_mutex);
@@ -619,23 +589,18 @@ bool d578uv_modem_field(uint8_t type, uint8_t id, uint32_t *val, bool write)
 	return true;
 }
 
-bool d578uv_modem_init(void)
+void d578uv_modem_init(void)
 {
-	bool block = crc32(__codec_slot, SCT_BOOT_BLOCK_BYTES) == BOOT_BLOCK_CRC32;
-
 	sct_dmr_init(&port);
-	if (!block) {
-		boot_result = SCT_BOOT_NO_BLOCK;
-		boot_done = true;
-		if (!CONFIG_AIR)
-			return false;
-	} else {
-		cal_values();
-	}
+	cal_values();
 	lock = xSemaphoreCreateRecursiveMutex();
 	field_mutex = xSemaphoreCreateMutex();
-	xTaskCreate(modem_task, "modem", MODEM_TASK_STACK, block ? (void *)1 : NULL, MODEM_TASK_PRIORITY, NULL);
-	return block;
+	sct_ident_init("sct3258-");
+	xTaskCreate(modem_task, "modem", MODEM_TASK_STACK, NULL, MODEM_TASK_PRIORITY, NULL);
+#if CONFIG_IMBE
+	xTaskCreate(vocoder_task, "vocoder", VOCODER_TASK_STACK, NULL, VOCODER_TASK_PRIORITY, &vocoder);
+	configASSERT(vocoder != NULL);	// the heap is sized for every task (freertos_board.h)
+#endif
 }
 
 // 2, ready with the phase reversed: with the RF chip's DMR AF output (inverted where the LO is above the signal,
@@ -649,12 +614,6 @@ void d578uv_modem_carrier(bool carrier)
 bool d578uv_modem_synced(void)
 {
 	return booted && sct_dmr_synced();
-}
-
-// board_t.modem_codec: the boot block the codec slot holds, the same check as the start's
-const char *d578uv_modem_codec(void)
-{
-	return crc32(__codec_slot, SCT_BOOT_BLOCK_BYTES) == BOOT_BLOCK_CRC32 ? "d578uv-boot" : NULL;
 }
 
 bool d578uv_modem_booting(void)

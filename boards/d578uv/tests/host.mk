@@ -43,3 +43,11 @@ d578uvPowerTest: $(HERE)d578uvPowerTest.c $(HERE)../power_d578uv.c $(CORE)/app/w
 
 run-boards:: d578uvPowerTest
 	./d578uvPowerTest
+
+# The WX4818N-class chips' noise reading (wx_noise.h)
+TESTS   += d578uvWxNoiseTest
+d578uvWxNoiseTest: $(HERE)d578uvWxNoiseTest.c $(HERE)../wx_noise.h
+	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
+
+run-boards:: d578uvWxNoiseTest
+	./d578uvWxNoiseTest

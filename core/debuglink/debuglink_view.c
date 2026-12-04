@@ -100,7 +100,8 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 			l.block ? "block" : l.n != 0 ? "list" : "off", l.n, (unsigned)l.refused, (unsigned)l.last_hz);
 	}
 	dl_text(t, "mode=%s\n", mode_key(v->ch.mode));
-	dl_text(t, "am=%u\nbcast=%u\nbcast_fault=%u\nbcast_khz=%u\n", v->am, v->bcast, v->bcast_fault, (unsigned)v->bcast_khz);
+	dl_text(t, "am=%u\nam_fault=%u\nbcast=%u\nbcast_fault=%u\nbcast_khz=%u\n", v->am, v->am_fault, v->bcast, v->bcast_fault,
+		(unsigned)v->bcast_khz);
 	dl_text(t, "vfo=%u\nvfo_index=%u\n", v->vfo, v->vfo_index);
 #if CONFIG_SATELLITE_TLE
 	radio_satellite_view_t satellite;

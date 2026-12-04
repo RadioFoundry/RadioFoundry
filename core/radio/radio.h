@@ -527,6 +527,7 @@ typedef struct {
 	bool vox_keyed;		// TX keyed by VOX
 	bool vox_on;		// VOX listens on this channel (the settings' vox, the channel, an FM channel)
 	bool rx_sleeping;	// battery save: the receiver is off for now
+	bool am_fault;		// the air band refused by the board (with am, below)
 	// Battery
 	uint8_t battery;	// radio_batt_t
 	uint8_t battery_pct;	// board.power->battery_pct(), 0 if unknown
@@ -541,7 +542,8 @@ typedef struct {
 	int8_t volume_b;	// a second knob's position 0..100 % (side B, hal_power_t.volume_b), -1 = none
 	// Air band (CONFIG_AM_RX; docs/spec/airband-and-broadcast.md 3): the receiver demodulates AM on this channel or
 	// VFO frequency (an FM channel in 108-137 MHz on a radio that can); receive only. noise then holds the AM
-	// squelch's value from the RSSI (radio/radio_am.h)
+	// squelch's value from the RSSI (radio/radio_am.h). am_fault (above, in a padding hole): the frequency is in the
+	// air band but the board refused AM (no AM receiver on this unit, or not calibrated), so it is received in FM
 	bool am;
 	// Broadcast FM (CONFIG_BCAST_FM; airband-and-broadcast.md 4): an FM channel or the VFO in the broadcast
 	// receiver's range plays on that receiver; receive only. noise and rssi_dbm then come from it (radio_bcast.h).

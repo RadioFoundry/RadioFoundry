@@ -10,7 +10,7 @@
 
 // The DMR modem is a whole baseband the MCU talks to in packets (docs/spec/modem-sct.md): it keeps the slots, codes
 // the voice and plays it itself (CAP_MODEM_VOICE). The hooks only such a modem fills: hal_dmr_modem_t's play_*,
-// tx_release, slot_verified, clears_crc9 and cach_ticks, board_t.modem_codec and chip_reg_bytes,
+// tx_release, slot_verified, clears_crc9 and cach_ticks, board_t.chip_reg_bytes,
 // hal_radio_t.dmr_wake_listen. A modem driven by frame registers (HR_C6000, HR_C7000) fills none of them
 #ifndef RFOUNDRY_PACKET_MODEM
 #define RFOUNDRY_PACKET_MODEM	1

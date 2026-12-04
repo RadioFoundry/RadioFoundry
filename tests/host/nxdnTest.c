@@ -380,6 +380,29 @@ static void testCalls(void)
 		      st.sacch_fail, got.starts, got.call.ran);
 		memcpy(&tx_air[sacch], keep, sizeof keep);
 	}
+	// A frame whose SACCH carries another RAN and passes its CRC: the call's RAN stays, nothing updated. Two in a row
+	// change it, and two more of the call's own bring it back
+	{
+		uint32_t keep_n = tx_n, f2 = call_at + NXDN_PREAMBLE_SYMS + 2 * NXDN_FRAME_SYMS;
+		uint32_t o2 = keep_n + NXDN_PREAMBLE_SYMS + 2 * NXDN_FRAME_SYMS;
+		static uint8_t orig[2 * NXDN_FRAME_SYMS];
+		uint32_t base;
+
+		receive(&nxdn_air_mode, NXDN_RAN_ANY, 0, true);
+		base = got.updates;
+		make_call(&v, 5, false, 30);	// past the end: only its frames copied in are received
+		tx_n = keep_n;
+		memcpy(orig, &tx_air[f2], sizeof orig);
+		memcpy(&tx_air[f2], &tx_air[o2], NXDN_FRAME_SYMS);
+		receive(&nxdn_air_mode, NXDN_RAN_ANY, 0, true);
+		CHECK(got.starts == 1 && got.updates == base && got.call.ran == 7, "one SACCH with RAN 5: %u updates (%u without), "
+		      "RAN %u", got.updates, base, got.call.ran);
+		memcpy(&tx_air[f2], &tx_air[o2], 2 * NXDN_FRAME_SYMS);
+		receive(&nxdn_air_mode, NXDN_RAN_ANY, 0, true);
+		CHECK(got.starts == 1 && got.updates == base + 2 && got.call.ran == 7, "two SACCHs with RAN 5: %u updates (%u "
+		      "without), RAN %u", got.updates, base, got.call.ran);
+		memcpy(&tx_air[f2], orig, sizeof orig);
+	}
 	// Late entry at the first superframe's first frame (frame 1): its VCALL is whole with frame 4, whose voice
 	// (frames 12-15) is the first played
 	st = receive(&nxdn_air_mode, 7, call_at + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS, true);

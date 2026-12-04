@@ -21,4 +21,26 @@ static inline __attribute__((always_inline)) uint32_t dwt_cycles(uint32_t prev)
 	return now;
 }
 
+// Core cycles per nanosecond in Q8, rounded up, kept with SystemCoreClock by dwt_clock_hz: a strobe delay then costs a
+// multiply and a shift, not two divides that took as long as the 250 ns it waited (the platform's clock.c defines it)
+extern uint32_t dwt_ns_q8;
+
+// Every change of the core clock goes through here, so a delay never waits by a stale clock
+static inline void dwt_clock_hz(uint32_t hz)
+{
+	SystemCoreClock = hz;
+	dwt_ns_q8 = (hz + 3906249u) / 3906250u;	// hz * 256 / 1e9, rounded up
+}
+
+// At least ns nanoseconds (up to about 50 ms), rounded up to whole cycles: for bus strobes shorter than hal_delay_us
+// resolves. The count starts before the conversion, so the call's own cost is part of the wait, not added to it
+static inline __attribute__((always_inline)) void dwt_delay_ns(uint32_t ns)
+{
+	uint32_t start = DWT->CYCCNT;
+	uint32_t cycles = (ns * dwt_ns_q8 + 255u) >> 8;
+
+	for (uint32_t now = start; (uint32_t)((now = dwt_cycles(now)) - start) < cycles;) {
+	}
+}
+
 #endif

@@ -22,6 +22,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.join(ROOT, "tools", "bench"))
 
+from hil_run import RigError  # noqa: E402 (the tests import it from here too)
 from rfoundry_debug import (DebugLink, DebugLinkError, as_int, find_network_radios, find_ports,  # noqa: E402
                        parse_counters,
                        to_rgb, write_png, ACTIONS, PRESS, LONG, UP, APRS, APRS_OP_MESSAGE, APRS_OP_SEND_NOW,
@@ -175,7 +176,7 @@ def _guarded_request(self, cmd, payload=b"", *args, **kwargs):
         if where is not None or detour:
             for mhz in freqs if detour else tx_freqs(self, where):
                 if not hil_config.tx_allowed(None, mhz):
-                    raise RuntimeError(f"TX refused: this request keys on {mhz:.5f} MHz, not one of the rig's "
+                    raise RigError(f"TX refused: this request keys on {mhz:.5f} MHz, not one of the rig's "
                                        f"transmit frequencies (tx_mhz)")
     if cmd in (RADIO, DETOUR):
         self.__dict__.pop("_guard_core", None)      # checked above; the radio may be elsewhere after this
@@ -252,6 +253,7 @@ SKIP_KINDS = {
     "opt_in": "an opt-in option was not given (an --allow-* flag, a frequency, a file, a second radio)",
     "bench": "the radio, the SDR bench or the test host's tools (a program, git history) are missing, unreachable or busy",
     "other_board": "a board-specific test on another board",
+    "inconclusive": "the result sits between the pass and fail limits, where the bench receiver's own noise can explain it",
 }
 
 
@@ -1021,9 +1023,11 @@ class _LineTx:
         while not self.over.wait(0.2) and not self.req.done.is_set() and time.monotonic() < end:
             pass
         if self.req.error is not None:
-            raise RuntimeError(f"bench board {self.req_op} failed: {self.req.error}")
+            SdrBench._api_fail(self.req.error, self.req_op)
+        if self.done is None and not self.over.is_set() and not self.req.done.is_set():
+            raise subprocess.TimeoutExpired(f"bench board {self.req_op}", timeout)    # the caller's time ran out
         if self.done is None:
-            raise RuntimeError(f"bench board {self.req_op}: no done record ({self.req.replies[-3:]})")
+            raise RigError(f"bench board {self.req_op}: no done record ({self.req.replies[-3:]})")
         return self.done
 
     def poll(self):
@@ -1309,22 +1313,26 @@ class SdrBench:
         jobs (a half-duplex board says why it can't in info.jobs.bench_repeater)"""
         return self.api_rx != self.api or not (self._api_info().get("jobs") or {}).get("bench_repeater")
 
-    def _api_fail(self, e, what):
-        """A BenchLineError from the board: a wait that ran out or a request the board can't serve is a skip."""
+    @staticmethod
+    def _api_fail(e, what):
+        """A BenchLineError from the board: a request the board can't serve is a skip, no_signal the test's failure
+        (the radio may not have sent), anything else (a wait that ran out, the board gone) a RigError."""
         if e.code in ("timeout", "busy", "deadlock"):
-            self._busy(f"{what}: {e}")
-        if e.code in ("unsupported", "refused", "unavailable"):
+            SdrBench._busy(f"{what}: {e}")
+        if e.code in ("unsupported", "refused"):
             skip("bench", f"the bench board can't do {what}: {e}")
-        if e.code == "lost":
-            skip("bench", f"the bench board stopped answering during {what}: {e}")
-        raise RuntimeError(f"bench board {what} failed: {e}")
+        if e.code in ("unavailable", "lost"):    # the board is gone: every bench test after this one would fail too
+            raise RigError(f"the bench board stopped answering during {what}: {e}")
+        if e.code == "no_signal":          # nothing heard: maybe the radio's fault, the test's failure
+            raise RuntimeError(f"bench board {what} failed: {e}")
+        raise RigError(f"bench board {what} failed: {e}")
 
     @staticmethod
     def _tx_check(freq):
         """Refuse to key on a frequency outside the rig's tx_mhz (hil_config.py), in a pytest run"""
         import hil_config
         if hil_config.CONFIG is not None and not hil_config.tx_allowed(None, float(freq)):
-            raise RuntimeError(f"{freq} MHz is not one of the rig's transmit frequencies (tx_mhz)")
+            raise RigError(f"{freq} MHz is not one of the rig's transmit frequencies (tx_mhz)")
 
     def _api_claim(self, freq):
         L = self._line()
@@ -1381,7 +1389,7 @@ class SdrBench:
         max_key = ((self._api_info(rx).get("tx") or {}).get("max_key_s")) if key_s and not rx else None
         if max_key is not None and float(key_s) > float(max_key):
             # The board refuses a key-up longer than this; a test asking for one needs a shorter job, not a skip
-            raise RuntimeError(f"{tool} keys {float(key_s):g} s at once, past this bench's max_key_s {max_key} s "
+            raise RigError(f"{tool} keys {float(key_s):g} s at once, past this bench's max_key_s {max_key} s "
                                "(info.tx)")
         req = {"op": "run", "job": job, "label": self.label or tool,
                "wait_max": self.wait_max}
@@ -1399,11 +1407,11 @@ class SdrBench:
         if wait_start and not p.started.is_set():
             # Still queued (or the board never said started): a test going on now would judge a radio with nothing sent
             p.kill()
-            raise RuntimeError(f"the bench board never started {tool} {job.get('cmd', '')}: {''.join(p.lines)[-400:]}")
+            raise RigError(f"the bench board never started {tool} {job.get('cmd', '')}: {''.join(p.lines)[-400:]}")
         if wait_start and expect_s and p.req.done.wait(0.2) and p.wait(5) not in (None, 0):
             # Said started, then ended at once (a board that checks max_key_s only after starting): nothing is on
             # air, and a test going on would judge the radio against a silent bench
-            raise RuntimeError(f"the bench board ended {tool} {job.get('cmd', '')} right after starting it "
+            raise RigError(f"the bench board ended {tool} {job.get('cmd', '')} right after starting it "
                                f"(exit {p.returncode}): {''.join(p.lines)[-400:]}")
         return p
 
@@ -1417,7 +1425,7 @@ class SdrBench:
         the lease (tests mark it bench_service and rf). A board without the mode skips."""
         name = mode.upper()
         if not self.allow_rf:
-            raise RuntimeError(f"the bench board's {name} transmitter keys up: needs --allow-rf")
+            raise RigError(f"the bench board's {name} transmitter keys up: needs --allow-rf")
         self._tx_check(freq)
         self._need_lease()
         modes = (self._api_info().get("signal_modes") or {}).get("tx", [])
@@ -1453,7 +1461,7 @@ class SdrBench:
             self._api_fail(e, f"{name} on {freq} MHz")
         if not t.started.is_set():
             t.terminate()
-            raise RuntimeError(f"the bench board never keyed {name} on {freq} MHz: {t.req.replies[-3:]}")
+            raise RigError(f"the bench board never keyed {name} on {freq} MHz: {t.req.replies[-3:]}")
         return t
 
     def fm_tx_start(self, freq, program, max_s=10.0, audio=None, **fields):
@@ -1480,7 +1488,7 @@ class SdrBench:
         to, from: bench-api.md). It holds the board's transmitter until mssim_disarm() or `seconds`. Needs the lease and
         --allow-rf; a board without the responder skips."""
         if not self.allow_rf:
-            raise RuntimeError("the bench board's confirmed data responder keys up: needs --allow-rf")
+            raise RigError("the bench board's confirmed data responder keys up: needs --allow-rf")
         self._tx_check(freq)
         self._need_lease()
         L = self._line()
@@ -1626,7 +1634,7 @@ class SdrBench:
         s.first.wait(30)
         if s.error is not None or not s.replies or "session" not in s.replies[0]:
             s.cancel()
-            raise RuntimeError(f"the bench board gave no session: {s.error or s.replies}")
+            raise RigError(f"the bench board gave no session: {s.error or s.replies}")
         self._api_session = s.replies[0]["session"]
         self._api_tx_reach = None
         self.leased = True
@@ -1643,11 +1651,11 @@ class SdrBench:
 
     def _need_lease(self):
         if not self.leased:
-            raise RuntimeError("the bench board needs a session: take the lease first")
+            raise RigError("the bench board needs a session: take the lease first")
 
     @staticmethod
     def _busy(e):
-        skip("bench", f"the bench board stayed busy: {e}")
+        raise RigError(f"the bench board stayed busy past --bench-wait-max (another session's jobs?): {e}")
 
     def upload(self, local, name):
         return os.path.abspath(local)       # a job's input is read here and sent to the board
@@ -1680,7 +1688,7 @@ class SdrBench:
         job once it started (wait() / kill() it; the lease's end kills it too). key_s: the longest single key-up,
         refused here when past the board's max_key_s (the board would cut the transmission short)."""
         if not self.allow_rf:
-            raise RuntimeError("the bench transmitter keys up: needs --allow-rf")
+            raise RigError("the bench transmitter keys up: needs --allow-rf")
         self._tx_check(freq)
         self._need_lease()
         p = self._api_job("bench_tx", f"--freq {freq} --cc {cc} {args}", expect_s, key_s=key_s)
@@ -1690,11 +1698,11 @@ class SdrBench:
             p.wait(timeout)
         except subprocess.TimeoutExpired:
             p.kill()
-            raise RuntimeError(f"bench_tx {args!r} on the bench board didn't end in {timeout} s")
+            raise RigError(f"bench_tx {args!r} on the bench board didn't end in {timeout} s")
         if p.req.error is not None:
             self._api_fail(p.req.error, f"bench_tx {args!r}")
         if p.returncode != 0:
-            raise RuntimeError(f"bench_tx {args!r} on the bench board failed ({p.returncode}): "
+            raise RigError(f"bench_tx {args!r} on the bench board failed ({p.returncode}): "
                                f"{''.join(p.lines)[-1500:]}")
         return jsonl("".join(p.out))
 
@@ -1822,7 +1830,7 @@ class SdrBench:
         repeater_result() collects its JSON events. extra: more of the job's arguments (e.g. --beacon). Needs the lease
         and --allow-rf. A half-duplex bench board refuses the job: a skip."""
         if not self.allow_rf:
-            raise RuntimeError("the bench repeater keys up: needs --allow-rf")
+            raise RigError("the bench repeater keys up: needs --allow-rf")
         self._tx_check(tx)
         self._need_lease()
         self._api_claim(rx)
@@ -1836,7 +1844,7 @@ class SdrBench:
         receiving freq locks to it. Its records (start, one per burst with slot, sc, t; summary) are collected as the
         job's lines; repeater_result() waits for them. Needs the lease and --allow-rf."""
         if not self.allow_rf:
-            raise RuntimeError("the bench outbound keys up: needs --allow-rf")
+            raise RigError("the bench outbound keys up: needs --allow-rf")
         self._need_lease()
         return self._api_job("bench_tx", f"--freq {freq} --cc {cc} outbound "
                                          f"--seconds {seconds}", seconds, key_s=seconds)

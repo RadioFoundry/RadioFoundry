@@ -44,7 +44,7 @@ import { stepHistory } from "./stephistory.js";
 import * as c7ui from "./c7000ui.js";
 import * as atui from "./anytoneui.js";
 import { variantWarning, variantVerdict } from "./iapui.js";
-import { groups as variantGroups } from "./variant.js";
+import { groups as variantGroups, recordFor } from "./variant.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options } from "./fakec7000.js";
 import { APP_ENTRY } from "./iap.js";
 import { slotBytes, locateCodec } from "./c7000.js";
@@ -1157,6 +1157,7 @@ function selectRadio(r) {
 		S.backupDone = false;
 		S.backupParts = [];
 	}
+	S.card = r;
 	S.radio = r;
 	S.board = fb().boards[r.flash.board];
 	S.selection = new Selection(r, S.data.features, S.data.variants);
@@ -1166,6 +1167,23 @@ function selectRadio(r) {
 	S.buildOptions = {};
 	S.variant = null;	// the hardware variant is read from the radio again
 	S.stockRead = null;
+}
+
+// One radio's card can cover boards that are the images of its other hardware variants (board.toml variant_of). Once the variant is known the page works with that board: the card's record with what
+// differs per board (its id, flash entry, switches) from the board's, the build and the selection made again for it.
+// Pick or detect the card's own variant and it is the card again
+// Returns whether the board changed: the step is then drawn again whole (its selection and gate were made for the old one)
+function useVariantBoard(code) {
+	const rec = recordFor(S.card || S.radio, code);
+	if (!rec || rec.flash.board === S.radio.flash.board) return false;
+	S.radio = rec;
+	S.board = fb().boards[rec.flash.board];
+	S.selection = new Selection(rec, S.data.features, S.data.variants);
+	S.selection.useVariant("full");
+	S.langAdded = null;
+	S.firmware = null;
+	S.buildOptions = {};
+	return true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -3290,7 +3308,7 @@ async function main() {
 		app.replaceChildren(notice(t("flash.err.load"), "bad"), reportLine());
 		return;
 	}
-	const backendCtx = { S, next, render, reset, helpLink, bringChannels, manualKitLine, fb, flashStarted, flashFinished, flashMark, noteReadout, errorText, analysisOffer, problemNotice, failureNotice, useAdapter,
+	const backendCtx = { S, next, render, reset, helpLink, useVariantBoard, bringChannels, manualKitLine, fb, flashStarted, flashFinished, flashMark, noteReadout, errorText, analysisOffer, problemNotice, failureNotice, useAdapter,
 		stubJson: () => fetch(`${ROOT}data/c7000-stub.json`).then((r) => r.json()) };
 	c7ui.init(backendCtx);
 	atui.init(backendCtx);
@@ -3301,7 +3319,9 @@ async function main() {
 	// -deafcable: one on a cable that carries the radio's data but none of the page's; #sim: the first
 	// radio on stock firmware
 	const simAsk = location.hash.match(/(?:^#|&)sim(?:=(\w+?)(-stock|-romfail|-slowcable|-deafcable|-openfw(?:-nocodec)?)?)?(?:&|$)/);
-	const simRadio = simAsk && (simAsk[1] ? S.data.radios.find((r) => r.id === simAsk[1]) : S.data.radios[0]);
+	// a board that is an image of another radio's hardware variant has no card: its radio's, simulating that variant
+	const simVariant = simAsk?.[1] && !S.data.radios.some((r) => r.id === simAsk[1]) ? S.data.radios.find((r) => r.variant_boards?.some((x) => x.id === simAsk[1])) : null;
+	const simRadio = simAsk && (simAsk[1] ? S.data.radios.find((r) => r.id === simAsk[1]) || simVariant : S.data.radios[0]);
 	const simOpen = !!simAsk?.[2]?.startsWith("-openfw") && openfw.supported(S.data.fb.boards[simRadio?.flash.board]);
 	const simStock = !!simAsk && (!simAsk[1] || (!!simAsk[2] && !simOpen));
 	if (simRadio && c7ui.isC7000(simRadio, S.data.fb)) {
@@ -3321,6 +3341,10 @@ async function main() {
 			S.fakeC7.progmem.set(slotBytes(sim.c, board, await locateCodec(sim.progmem, sim.c, board)), sim.c.boards[board].slot[0]);
 		}
 		S.fakeC7.powerOn();
+	} else if (simRadio?.flash.backend === "anytone-update") {
+		// the update mode backend has no profile for simulation() to read: it makes its own simulated radio
+		// (fakeanytone.js, in anytoneui.js) on the first connect, so the page only says the practice mode is on
+		S.sim = { fb: S.data.fb, radio: simRadio.id, board: simVariant ? simAsk[1] : null };
 	} else if (simRadio) {
 		S.sim = { ...(await simulation(S.data.fb, simRadio.id)), radio: simRadio.id };
 		S.fakeRadio = new FakeRadio(S.sim, { state: simOpen ? "openfw" : simStock ? "stock" : "rfoundry", spiSize: 0x400000,

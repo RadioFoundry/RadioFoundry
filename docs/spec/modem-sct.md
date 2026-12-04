@@ -50,13 +50,13 @@ The waits are the Packet Interface document's field timeouts; the document gives
 codec write. A field of the wrong length is not sent and fails the set-up.
 An `ACK_MESSAGE` with an error code answers any step and fails it.
 
-Results (`sct_boot_result_t`): `OK`, `NO_BLOCK` (no block given), `BUS` (a write failed), `NO_APP` (the chip
+Results (`sct_boot_result_t`): `OK`, `BUS` (a write failed), `NO_APP` (the chip
 answered, but its application didn't start), `SILENT` (no answer in time), `NO_VOICE` (the application runs, but a
 voice set-up step was refused or not answered).
 
-The boot block is the chip vendor's code. RadioFoundry never ships it: the flashing tool takes it from the user's
-own original firmware file and writes it to the board's modem boot slot ([codec-placement.md](codec-placement.md)
-describes the slot mechanism). The board checks the slot's CRC before it boots; without a valid block the radio runs without DMR.
+RadioFoundry boots the SCT3258 with its own boot block, `sct3258_dmr_boot` (`drivers/modem/sct/sct3258_boot.c`),
+built into the image. The board passes the block in `sct_host_t.boot_block`; the install needs nothing from the
+original firmware file.
 
 ## 3. Packets
 
@@ -309,14 +309,15 @@ it does for an FM signal, and closes it at the call's end; a call it doesn't pla
 open it. The board routes its speaker to the baseband's voice in DMR. Beeps have no PCM path either; such a board plays
 them through `beep_tone` ([radio-features.md](radio-features.md) 4).
 
-The vocoder's frames can be routed through the MCU. The driver uses this for one case, playback with the DMR side
-stopped (below); the DMR call path keeps the chip's own routing. Transmit through the MCU is open (section 10).
+The vocoder's frames can be routed through the MCU. The driver uses this for two cases with the DMR side stopped:
+playback (7.1) and the encoder's frames for another air mode's transmission (7.2). The DMR call path keeps the chip's
+own routing. Feeding the modulator from the MCU is open (section 10).
 
 | Item | What is known |
 | --- | --- |
 | Routing | `VOCODER_IO_SET` (0x3E, control, one byte): bit 6 the modulator takes frames from the MCU, bits 5-4 the encoder's output to the modem (00), the MCU (01) or both (10), bit 3 the decoder takes frames from the MCU, bit 2 the demodulator's frames also go to the MCU. 0 restores the normal path. Sent at any time, so it can be set per call |
 | Transport | `CHAN_D` (0x01): `01 LEN data`, a whole number of 9-byte frames, one frame per 20 ms. The chip sends its frames as reports and wants no answer: the demodulator's with TYPE 0x30 (far, read bit), and with bit 3 set TYPE 0x20. Frames from the MCU go with TYPE 0 and are answered |
-| Block size | In DMR receive the chip reports 36 bytes (four frames, 80 ms). 27 bytes (three frames, one DMR burst) is also used in DMR mode; what selects it is unknown |
+| Block size | In DMR receive the chip reports 36 bytes (four frames, 80 ms). A control `CHAN_D` with length 0xFF and one control byte sets it: bit 1 set selects 27 bytes (three frames, one DMR burst), clear 36; `01 FF 00` selects 36 |
 | Frame content | The 72 bits of the DMR air interface's AMBE frame, FEC included, in air order: a received call's frames matched the frames sent, byte for byte, but for bit errors on the air. So a DMR or NXDN stack hands the chip the same 9-byte frames it carries, with no bit mapping |
 | Receive, MCU in the loop | 0x0C (bits 3 and 2): the demodulator's frames go to the MCU, and the decoder plays what the MCU sends. Checked on a radio: during a received call of silence frames the speaker played speech fed as `CHAN_D`. With 0x08 alone the chip answers the frames but plays the call's own; with 0x04 alone it plays the call and copies its frames to the MCU |
 | No DMR call | With no call in progress the chip refuses `CHAN_D` under 0x0C, and under 0x08 alone it answers but plays nothing. It plays with the vocoder looped back (below) |
@@ -337,13 +338,74 @@ Checked on a radio: speech frames from a bench NXDN call played at the speaker, 
 frames left the speaker at its noise floor. Blocks go as the frames arrive, at the air rate; the chip's buffering
 and what it does on a late block are not measured. The core opens the speaker path as for a played DMR call.
 
+### 7.2 Encoder to the MCU
+
+A voice mode the baseband doesn't modulate (NXDN, [nxdn.md](nxdn.md) 6) takes its 72-bit frames from the modem's
+optional `rec_begin`, `rec_frame` and `rec_end` hooks (`hal_dmr_modem_t`): the chip encodes the microphone and hands
+the MCU the frames, which the MCU's own modem sends. The driver accepts `rec_begin` only while its DMR engine is
+stopped, no playback is on and the chip is booted; a DMR start ends a recording first, and a playback is refused
+during one.
+
+| Step | Packets |
+| --- | --- |
+| Begin | the board's `codec_rec` writes; control: `CHAN_D` `FF 00` (36-byte blocks); DMR: `CARRIER_READY` 0, `WORK_MODE` 00 00 00, `PROCESS_MODE` 2; DMR: `WORK_MODE` 03 03 00; control: `VOCODER_IO_SET` 0x10 |
+| Frames | the chip reports `CHAN_D` with TYPE 0x20, 36 bytes (four frames) every 80 ms, and wants no answer. The driver keeps the last 8 frames; a full ring drops the oldest (`rec_lost`). `rec_frame` takes the oldest, one per 20 ms of air |
+| End | control: `VOCODER_IO_SET` 0; DMR: `WORK_MODE` 00 00 00; the board's `codec_rec_end` writes |
+
+The encoder reports only in the looped-back work mode (`03 03 00`) with `VOCODER_IO_SET` 0x10; the receive work mode
+never encodes. No call is started, so the chip's modulator stays idle and keys nothing. The loop-back plays the
+encoded microphone on the codec's outputs, so a board whose codec output reaches the RF chip's modulation mutes it
+with `codec_rec` (`sct_dmr_port_t`) while the encoder runs. Checked on a radio with the outputs left on: the over
+carried about 2 dB more FM audio below 2 kHz and the off-air receiver lost sync. With them muted, NXDN at 4800 bit/s
+decoded off air with no CRC failures, every frame the chip's. The core calls `rec_end` once the transmitter is off
+(`tx_clear`): `codec_rec_end` restores those outputs, and an End at the release, with a queue of samples still going
+out, corrupted the last two frames of a 9600 bit/s over.
+
+### 7.3 PCM stream to the MCU
+
+A board with no PCM path of its own (`BOARD_NO_PCM`) whose baseband can carry the microphone and the speaker as PCM
+sets `BOARD_MODEM_PCM` ([build-config.md](../build-config.md)). A voice codec on the MCU (P25's,
+[p25.md](p25.md)) then runs on the modem's optional `pcm_start` and `pcm_stop` hooks (`hal_dmr_modem_t`): the chip
+sends each 20 ms microphone block, the callback turns it into a speaker block, and the chip plays that. The driver
+accepts `pcm_start` only while its DMR engine is stopped, no playback or recording is on, and the chip is booted; a
+DMR start ends the stream first. A board gives the data memory word of the chip's PCM switch in `pcm_ctl`
+(`sct_dmr_port_t`); 0 means no stream.
+
+| Step | Packets |
+| --- | --- |
+| Begin | DMR: `CARRIER_READY` 0, `WORK_MODE` 00 00 00, `PROCESS_MODE` 2; DMR: `WORK_MODE` 03 00 00 (full duplex, modulator idle, no loop-back); control: `VOCODER_IO_SET` 0; control: `MEMORY_RW` (0x3F) of `pcm_ctl` to 3 (bit 0 the microphone to the MCU, bit 1 the MCU's blocks to the speaker) |
+| Microphone | a report (TYPE 0x20) of field 0x00: `00 A0` (160 words) and the samples, LSB first |
+| Speaker | the chip asks for each block with a report of field 0x00 and one byte. The MCU answers with a control write (TYPE 0) of field 0x00: `00 A0` and the samples, MSB first, and one pad byte. One block per request: a second write before the chip took the first replaces it, and both are lost |
+| Transmit | `pcm_tx(true)`, from before key-up to after release: the board's `codec_rec` writes (7.2), once |
+| Release | `pcm_tx(false)`: the board's `codec_rec_end` writes |
+| End | control: `MEMORY_RW` of `pcm_ctl` to 0; DMR: `WORK_MODE` 00 00 00; during a transmission, then `codec_rec_end` |
+| Chip restart | the switch clears: the driver sends Begin again, after `codec_rec` during a transmission |
+
+In this work mode the codec's outputs carry more than the MCU's speaker blocks. Where those outputs also feed the RF
+chip's modulation, the room's sound went out with a transmission at about three times the normal deviation while the
+callback wrote silence. The P25 voice path therefore calls the optional `pcm_tx` hook (`hal_dmr_modem_t`) for each
+transmission on the stream's microphone, and the driver mutes the outputs with the record path's codec writes.
+Receive keeps the outputs, since the speaker plays the stream. A DMR start clears the transmission with the stream.
+
+A speaker block made before its request waits for it; a request before the block is answered by the next block
+made. The counters are `pcm_mic`, `pcm_spk`, `pcm_spk_lost` (made, replaced before a request) and `pcm_spk_wait`
+(`sct_dmr_stats_t`).
+
+The callback runs on a task of the board's own (`pcm_wake` and `pcm_wait`, `sct_dmr_port_t`; without them
+`pcm_start` fails): an IMBE block takes about 8.5 ms on a GD32F303, too long for the 2 ms packet poll. The driver
+wakes the task for each microphone block, and the task calls `sct_dmr_pcm_run`, which runs the callback without the
+driver's lock, so packets keep flowing. The task runs below the one that polls the packets and feeds the modulator:
+at the same priority the two take turns a tick at a time, and a poll held off past the modulator's look-ahead would
+leave the modulator without symbols. A microphone block that arrives while the callback still runs is dropped
+(`pcm_mic_lost`). `pcm_stop` waits for a running callback to end, so the caller's buffer is free when it returns.
+
 ## 8. Board glue
 
 | Board part | Notes |
 | --- | --- |
 | Bus | the parallel port is bit-banged on GPIO where the board wires it to plain GPIO: data direction per transfer, strobes with a short settle, reads while HOBIB says data waits |
 | Reset | supply on, strobes idle, boot strap, RSTN pulse, then the chip's start-up time (about 0.7 s) |
-| Boot block | from the modem boot slot, checked by CRC-32 before use |
+| Boot block | RadioFoundry's own, built into the image (section 2) |
 | Modem task | polls the chip every 2 ms under the lock, feeds each packet to `sct_dmr_packet`, then calls `sct_dmr_poll` |
 | Health | the host port is polled, so no interrupt can be lost; `hal_dmr_modem_t.health` counts the same harm seen from the driver. `stalls`: transmissions with frames sent that ended on the drain time-out with no packet from the chip meanwhile. `stuck`: received voice bursts skipped because a poll came too late for the four bursts one poll catches up (a stalled task). The first one's four words: the transmission state, its queued frames, the last event and NAK codes |
 | `call_option` | DMR_CALL_OPTION, all five bytes but the traffic mode: how the chip is wired (who keys the RF, baseband or IQ, squelch by the chip), CACH count and LC header repeats, which repeats are reported (every LC header and terminator, section 3) |
@@ -358,7 +420,14 @@ and what it does on a late block are not measured. The core opens the speaker pa
 The field access `sct_dmr_field_begin/poll/cancel` and `sct_dmr_call_option` give a board a read or write of any
 baseband field: the debug link's checks of a driver value against the chip, and a board's own queries, such as the
 baseband identity a diagnostics page shows. The engine has one field slot, so a board with more than one user
-makes them take turns. A field doesn't start while the engine has a packet of its own out or queued (a frame, the start,
+makes them take turns.
+
+The identity queries (Q_SW_VER, Q_PRO_STR, Q_HW_VER, Q_CID_SN, TYPE 3 with the read bit) are shared
+(`sct_ident.h`): the board calls `sct_ident_init` with its chip's prefix (`sct3258-`) and `sct_ident_step` from its
+modem task, and passes its field slot lock as two callbacks, so the module makes no RTOS calls. The software version
+is asked once the engine runs, for the debug link's `codec=` (`board_t.modem_codec`, `<chip>-unknown` until
+answered); the other three only once something reads them (`sct_ident_get`). One query is out at a time; one left
+unanswered for 200 ms is asked again a second later, three times, then waits 30 s for the next pass. A field doesn't start while the engine has a packet of its own out or queued (a frame, the start,
 WORK_MODE), and the chip's general-error ACK, which doesn't say which packet it answers, is the field's only while the
 engine has nothing out; otherwise the engine takes it and the field times out. A field with a length byte (`CHAN_D`)
 takes data of any length, and a write of an ID the length table doesn't know goes out as the ID and the bytes given,
@@ -403,7 +472,8 @@ often (GET_LOG counts the lines lost). A board offers both through the debug lin
   - with the modulator fed by the MCU: how many blocks the chip buffers, when it asks for the next, and what it sends
     when a block is late. A hotspot or repeater needs the frames of a burst on air in that burst's slot;
   - whether frames from the MCU are accepted while the encoder isn't running (a network call with the microphone
-    idle).
+    idle);
+  - the encoder's latency from the microphone to the first frame reported (section 7.2).
   Each needs the chip and the SDR bench, through the debug link's raw field access (section 8).
 - Timing of `TX_DONE` against the last burst on air; checked against a fake chip only.
 

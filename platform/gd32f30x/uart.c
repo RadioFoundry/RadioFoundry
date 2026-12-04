@@ -8,19 +8,13 @@
 
 // USART0's receive DMA: DMA0 channel 4, the part's fixed request for USART0_RX (GD32F30x user manual, "DMA").
 // The channel registers are 0x14 apart from 0x08; the flags and their clear bits are 4 per channel
-#define RX_DMA_BASE		0x40020000u	// DMA0
+#define RX_DMA_BASE		DMA0_BASE
 #define RX_DMA_CH		4u
-#define RX_DMA_INTC		GD32_REG(RX_DMA_BASE + 0x04u)
-#define RX_DMA_CHCTL		GD32_REG(RX_DMA_BASE + 0x08u + 0x14u * RX_DMA_CH)
-#define RX_DMA_CHCNT		GD32_REG(RX_DMA_BASE + 0x0Cu + 0x14u * RX_DMA_CH)
-#define RX_DMA_CHPADDR		GD32_REG(RX_DMA_BASE + 0x10u + 0x14u * RX_DMA_CH)
-#define RX_DMA_CHMADDR		GD32_REG(RX_DMA_BASE + 0x14u + 0x14u * RX_DMA_CH)
-#define DMA_CHCTL_CHEN		(1u << 0)
-#define DMA_CHCTL_FTFIE		(1u << 1)
-#define DMA_CHCTL_HTFIE		(1u << 2)
-#define DMA_CHCTL_CMEN		(1u << 5)	// circular
-#define DMA_CHCTL_MNAGA		(1u << 7)	// memory address increments
-#define DMA_CHCTL_PRIO_HIGH	(2u << 12)
+#define RX_DMA_INTC		DMA_INTC(RX_DMA_BASE)
+#define RX_DMA_CHCTL		DMA_CHCTL(RX_DMA_BASE, RX_DMA_CH)
+#define RX_DMA_CHCNT		DMA_CHCNT(RX_DMA_BASE, RX_DMA_CH)
+#define RX_DMA_CHPADDR		DMA_CHPADDR(RX_DMA_BASE, RX_DMA_CH)
+#define RX_DMA_CHMADDR		DMA_CHMADDR(RX_DMA_BASE, RX_DMA_CH)
 #define USART_RX_ERRORS		(USART_STAT0_ORERR | USART_STAT0_FERR | USART_STAT0_NERR)
 
 // USART0 is on APB2, the others on APB1
