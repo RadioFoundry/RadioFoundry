@@ -10,6 +10,7 @@
 #include "radio/tones.h"
 #include "settings/settings.h"
 #include "config.h"
+#include "radio/host_tx.h"
 #include "hal_dtmf.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds (docs/spec/channel-modes.md): parked channels, in every build
 #include "codeplug/codeplug_tag.h"	// CODEPLUG_SYSTEM_NONE
@@ -9927,7 +9928,8 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	host_audio_watch(sm, now_ms);
 #endif
 #if CONFIG_APRS
-	aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
+	if (!radio_host_tx())	// nothing to beacon or hear while a host transmits (radio/host_tx.h)
+		aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
 #endif
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
 	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
@@ -10223,6 +10225,10 @@ static void t3_kv_retry(radio_sm_t *sm)
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
+	// While a host transmits (radio/host_tx.h) the data, emergency and trunking services wait: none can send while the
+	// host has the transmitter, and their passes cost the codec time
+	bool host_tx = radio_host_tx();
+	(void)host_tx;
 	if (codeplug_kv_serial() != kv_seen) {
 #if CONFIG_DMR_AES
 		if (sm->dmr_running && sm->view.ch.kind == CODEPLUG_KIND_DMR_AES)
@@ -10256,14 +10262,17 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 #if CONFIG_DMR_DATA_CORE
-	data_tick(sm, now_ms);	// also off DMR: requests fail at once, ARS keeps its state. A list it starts is queued
+	if (!host_tx)
+		data_tick(sm, now_ms);	// also off DMR: requests fail at once, ARS keeps its state. A list it starts is queued
 				// to the modem at once (dmr_call_data_tx)
 #endif
 #if CONFIG_DMR_EMERGENCY
-	emergency_tick(sm, now_ms);
+	if (!host_tx)
+		emergency_tick(sm, now_ms);
 #endif
 #if CONFIG_DMR_TRUNK
-	t3_tick(sm, now_ms);
+	if (!host_tx)
+		t3_tick(sm, now_ms);
 #endif
 #endif
 #if CONFIG_AIR

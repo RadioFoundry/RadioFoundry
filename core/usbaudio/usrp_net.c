@@ -67,6 +67,7 @@ static void unkey(void)
 		audio_mux_host_tx(false, false);
 		radio_req_ptt(false);
 		ambeVoiceHostAudio(false);
+		ipGatewayQuiet(0);
 	}
 }
 
@@ -84,6 +85,7 @@ static void key(void)
 	tx_on = true;
 	st.ptt_downs++;
 	ambeVoiceHostAudio(dmr_mode());
+	ipGatewayQuiet(USRP_PORT);	// the stream alone on the host link (radio/host_tx.h)
 	audio_mux_host_tx(true, dmr_mode());
 	radio_req_ptt_host(true);
 }

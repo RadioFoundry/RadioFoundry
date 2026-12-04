@@ -113,6 +113,10 @@ static bool keyed;
 void radio_get_view(radio_view_t *v) { *v = view; }
 void radio_req_ptt(bool down) { if (down) { ptt_downs++; } else { ptt_ups++; } keyed = down; }
 void radio_req_ptt_host(bool down) { if (down) { host_downs++; } keyed = down; }
+static bool host_audio;		// ambeVoiceHostAudio
+static uint16_t quiet_port;	// ipGatewayQuiet
+void ambeVoiceHostAudio(bool on) { host_audio = on; }
+void ipGatewayQuiet(uint16_t port) { quiet_port = port; }
 
 // ---- helpers ----
 
@@ -401,6 +405,8 @@ static void test_usrp_tx(void)
 		tick();
 	}
 	CHECK(host_downs == 1 && keyed);
+	// The host's audio and the quiet link with the key (usrp-adpcm.md 8)
+	CHECK(quiet_port == USRP_PORT && audio_mux_host_transmits());
 	CHECK(audio_mux_host_tx_fill() >= AUDIO_MUX_TX_TARGET);
 	int16_t out[40];
 	audio_mux_fm_pull(out, 40);
@@ -414,6 +420,7 @@ static void test_usrp_tx(void)
 	// Keyup 0: unkey
 	peer_frame(0x0A000063u, false, seq++, 0);
 	CHECK(!keyed && ptt_ups == 1);
+	CHECK(quiet_port == 0 && !host_audio && !audio_mux_host_transmits());
 	// The peer goes silent while keyed: the watchdog unkeys within USRP_KEYUP_TIMEOUT_MS
 	peer_frame(0x0A000063u, true, seq++, 1000);
 	CHECK(keyed && host_downs == 2);
