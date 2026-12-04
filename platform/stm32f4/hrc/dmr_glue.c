@@ -863,6 +863,48 @@ static void tx_abort(void)
 {
 	hrc6000_dmr_tx_abort(&eng);
 }
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+static bool ms_begin(dmr_access_t access)
+{
+	if (!active) {
+		return false;
+	}
+	tx_rf_due = false;
+	stm32_hrc_dmr_tx_prepare();
+	return hrc6000_dmr_ms_begin(&eng, access);
+}
+
+static bool ms_queue(int8_t ts, const dmr_tx_burst_t *b, const uint8_t lc[9])
+{
+	return hrc6000_dmr_ms_queue(&eng, ts, b, lc);
+}
+
+static uint8_t ms_space(int8_t ts)
+{
+	return hrc6000_dmr_ms_space(&eng, ts);
+}
+
+static void ms_end(void)
+{
+	hrc6000_dmr_ms_end(&eng);
+}
+
+static void ms_abort(void)
+{
+	hrc6000_dmr_ms_abort(&eng);
+}
+
+static bool ms_keyed(void)
+{
+	return hrc6000_dmr_ms_keyed(&eng);
+}
+
+#define MS_OPS	.ms_begin = ms_begin, .ms_queue = ms_queue, .ms_space = ms_space, .ms_end = ms_end, \
+		.ms_abort = ms_abort, .ms_keyed = ms_keyed,
+#else
+#define MS_OPS
+#endif
+
 
 static void set_embedded_lc(const uint8_t lc[9])
 {
@@ -950,6 +992,7 @@ const hal_dmr_modem_t stm32_hrc_dmr = {
 	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen,
 	.tx_listen_split = tx_listen_split, .tx_fill = tx_fill, .health = health,
+	MS_OPS
 	SPLIT_OPS
 };
 

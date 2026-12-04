@@ -67,6 +67,15 @@ uint8_t hrc7000_dmr_emb_checksum(const uint8_t lc[9]);
 // --- Slot engine ---
 
 #define HRC7000_DMR_TXQ_DEPTH	12
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+// Hotspot MS mode's per-slot queue: a burst and, for voice A, its embedded LC
+#define HRC7000_DMR_MSQ_DEPTH	6
+typedef struct {
+	dmr_tx_burst_t b;
+	uint8_t lc[9];
+	bool lc_valid;
+} hrc7000_ms_item_t;
+#endif
 #define HRC7000_DMR_EVQ_DEPTH	24
 
 typedef struct {
@@ -206,6 +215,12 @@ typedef struct {
 	uint8_t next_voice;
 	uint8_t emb_lc[9];
 	bool emb_set;
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+	bool ms_active;
+	bool ms_end_req;
+	hrc7000_ms_item_t msq[2][HRC7000_DMR_MSQ_DEPTH];
+	uint8_t ms_head[2], ms_tail[2], ms_count[2];
+#endif
 	uint8_t burst_f[4];	// burst F's embedded field when burst_f_set, else the chip's RC encoder fills it
 	bool burst_f_set;
 	uint8_t call_lc[9];	// LC of the last voice header sent (embedded LC when none was set)
@@ -261,6 +276,14 @@ uint8_t hrc7000_dmr_tx_queue_space(const hrc7000_dmr_t *e);
 int8_t hrc7000_dmr_tx_fill(hrc7000_dmr_t *e, const dmr_tx_burst_t *b);
 void hrc7000_dmr_tx_end(hrc7000_dmr_t *e);
 void hrc7000_dmr_tx_abort(hrc7000_dmr_t *e);
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+bool hrc7000_dmr_ms_begin(hrc7000_dmr_t *e, dmr_access_t access);
+bool hrc7000_dmr_ms_queue(hrc7000_dmr_t *e, int8_t ts, const dmr_tx_burst_t *b, const uint8_t lc[9]);
+uint8_t hrc7000_dmr_ms_space(const hrc7000_dmr_t *e, int8_t ts);
+void hrc7000_dmr_ms_end(hrc7000_dmr_t *e);
+void hrc7000_dmr_ms_abort(hrc7000_dmr_t *e);
+bool hrc7000_dmr_ms_keyed(const hrc7000_dmr_t *e);
+#endif
 void hrc7000_dmr_set_embedded_lc(hrc7000_dmr_t *e, const uint8_t lc[9]);
 // Burst F's 32-bit embedded field (TX RAM 0x29-0x2C, VOICE_EMB_CTRL b1 off) from the next tx_begin; NULL: the chip's RC filler again
 void hrc7000_dmr_set_burst_f(hrc7000_dmr_t *e, const uint8_t field[4]);

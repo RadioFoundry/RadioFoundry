@@ -9,6 +9,7 @@
 #include <string.h>
 #include "hotspot/mmdvm.h"
 #include "hotspot/hotspot.h"
+#include "hotspot/hotspotMs.h"
 #include "dmr/dmrData.h"
 #include "dmr/fec/dmrFec.h"
 #include "hotspot/dmrDataFrame.h"
@@ -50,12 +51,18 @@ static struct {
 	bool started, start_ok, begin_ok;
 	int starts, stops, begins, ends, aborts, restarts, configures;
 	int8_t cc, cc_filter;
+	int8_t last_ts;
+	dmr_timing_t last_timing;
 	uint8_t pending;	// queued and not yet "on air"
 	dmr_tx_burst_t log[LOG_MAX];
 	int log_count;
 	char ops[LOG_MAX];	// B begin, Q queue, E end, A abort
 	int op_count;
 	uint8_t elc[9];
+	// The optional hardware MS outbound path (the fake modem below); the software tests don't use it
+	int ms_begins, ms_ends, ms_aborts;
+	uint8_t ms_queued[2];
+	bool ms_keyed;
 } m;
 
 static void op(char c)
@@ -77,7 +84,14 @@ static void f_stop(void) { m.stops++; m.started = false; }
 static void f_configure(const dmr_config_t *cfg) { m.configures++; m.cc = cfg->cc; }
 static void f_rx_restart(void) { m.restarts++; }
 static void f_rx_lock_slot(int8_t ts) { (void)ts; }
-static bool f_tx_begin(dmr_timing_t t, int8_t ts, dmr_access_t a) { m.begins++; op('B'); return m.begin_ok; }
+static bool f_tx_begin(dmr_timing_t t, int8_t ts, dmr_access_t a)
+{
+	m.begins++;
+	m.last_ts = ts;
+	m.last_timing = t;
+	op('B');
+	return m.begin_ok;
+}
 static bool f_tx_queue(const dmr_tx_burst_t *b)
 {
 	if (m.pending >= 8) {
@@ -97,11 +111,39 @@ static void f_set_embedded_lc(const uint8_t lc[9]) { memcpy(m.elc, lc, 9); }
 static void f_set_cc_filter(int8_t cc) { m.cc_filter = cc; }
 static bool f_is_transmitting(void) { return false; }
 
+static bool f_ms_begin(dmr_access_t a)
+{
+	(void)a;
+	m.ms_begins++;
+	m.ms_keyed = true;
+	op('b');
+	return m.begin_ok;
+}
+static bool f_ms_queue(int8_t ts, const dmr_tx_burst_t *b, const uint8_t lc[9])
+{
+	(void)lc;
+	if (ts < 1 || ts > 2 || m.ms_queued[ts - 1] >= 8) {
+		return false;
+	}
+	m.ms_queued[ts - 1]++;
+	if (m.log_count < LOG_MAX) {
+		m.log[m.log_count++] = *b;
+	}
+	op('q');
+	return true;
+}
+static uint8_t f_ms_space(int8_t ts) { return (ts < 1 || ts > 2) ? 0 : (uint8_t)(8 - m.ms_queued[ts - 1]); }
+static void f_ms_end(void) { m.ms_ends++; op('e'); }
+static void f_ms_abort(void) { m.ms_aborts++; m.ms_keyed = false; op('a'); }
+static bool f_ms_keyed(void) { return m.ms_keyed; }
+
 static const hal_dmr_modem_t fake_modem = {
 	.start = f_start, .stop = f_stop, .configure = f_configure, .rx_restart = f_rx_restart,
 	.rx_lock_slot = f_rx_lock_slot, .tx_begin = f_tx_begin, .tx_queue = f_tx_queue,
 	.tx_queue_space = f_tx_queue_space, .tx_end = f_tx_end, .tx_abort = f_tx_abort,
 	.set_embedded_lc = f_set_embedded_lc, .set_cc_filter = f_set_cc_filter, .is_transmitting = f_is_transmitting,
+	.ms_begin = f_ms_begin, .ms_queue = f_ms_queue, .ms_space = f_ms_space,
+	.ms_end = f_ms_end, .ms_abort = f_ms_abort, .ms_keyed = f_ms_keyed,
 };
 
 static void air(void)
@@ -113,6 +155,7 @@ static void tx_done(void)
 {
 	dmr_event_t ev = { .kind = DMR_EV_TX_DONE };
 
+	m.ms_keyed = false;
 	hotspot_modem_event(&ev, NULL);
 }
 
@@ -122,6 +165,7 @@ static struct {
 	bool enter_ok;
 	int enters, leaves, freqs;
 	uint32_t rx, tx;
+	uint32_t own_id;
 	uint8_t level;
 	int out_at_enter;	// frames written before the last enter (the reply goes first)
 	int16_t rssi;
@@ -146,17 +190,19 @@ static bool r_cw_id(const char *c, uint8_t len)
 }
 static bool r_cw_busy(void) { return r.cw_keyed; }
 static bool r_active(void) { return r.active; }
+static uint32_t r_dmr_id(void) { return r.own_id; }
 
 static const hotspot_radio_ops_t radio_ops = {
-	.enter = r_enter, .set_freq = r_set_freq, .set_power = r_set_power, .leave = r_leave,
+	.enter = r_enter, .dmr_id = r_dmr_id, .set_freq = r_set_freq, .set_power = r_set_power, .leave = r_leave,
 };
 // With the optional active op (a radio whose handover finishes after enter returned)
 static const hotspot_radio_ops_t radio_ops_active = {
-	.enter = r_enter, .active = r_active, .set_freq = r_set_freq, .set_power = r_set_power, .leave = r_leave,
+	.enter = r_enter, .active = r_active, .dmr_id = r_dmr_id, .set_freq = r_set_freq, .set_power = r_set_power,
+	.leave = r_leave,
 };
 // The same with the optional RSSI and CW ID ops
 static const hotspot_radio_ops_t radio_ops_full = {
-	.enter = r_enter, .set_freq = r_set_freq, .set_power = r_set_power, .leave = r_leave,
+	.enter = r_enter, .dmr_id = r_dmr_id, .set_freq = r_set_freq, .set_power = r_set_power, .leave = r_leave,
 	.rssi_dbm = r_rssi, .cw_id = r_cw_id, .cw_busy = r_cw_busy,
 };
 
@@ -328,20 +374,25 @@ static void voice_frame(uint8_t index, uint8_t seed, uint8_t *frame)
 	put_middle(frame, (index == 0) ? MS_VOICE_SYNC : EMB);
 }
 
-static uint8_t net(const uint8_t *frame33)
+static uint8_t net_on(uint8_t command, const uint8_t *frame33)
 {
 	uint8_t p[34];
 	int before = out_count;
 
 	p[0] = 0;	// a host's control byte
 	memcpy(p + 1, frame33, 33);
-	host(MMDVM_DMR_DATA2, p, 34);
+	host(command, p, 34);
 	for (int i = before; i < out_count; i++) {
-		if ((out[i].b[2] == MMDVM_NAK) && (out[i].b[3] == MMDVM_DMR_DATA2)) {
+		if ((out[i].b[2] == MMDVM_NAK) && (out[i].b[3] == command)) {
 			return out[i].b[4];
 		}
 	}
 	return 0;
+}
+
+static uint8_t net(const uint8_t *frame33)
+{
+	return net_on(MMDVM_DMR_DATA2, frame33);
 }
 
 static void net_lc(uint8_t dt, const uint8_t *lc)
@@ -367,11 +418,13 @@ static void reset_world(void)
 	m.start_ok = true;
 	m.begin_ok = true;
 	r.enter_ok = true;
+	r.own_id = 9990001;
 	out_count = 0;
 	hotspot_init(&fake_modem, mmdvm_send);
 	hotspot_set_radio(&radio_ops);
 	mmdvm_init(&io);
 	mmdvm_set_ext(NULL);
+	hotspot_ms_init(hotspot_ms_storage());
 #if CONFIG_HOTSPOT_SPLIT
 	hotspot_split_init();
 #endif
@@ -381,6 +434,13 @@ static void configure(uint8_t cc)
 {
 	// The SDR bench's config_v1: 23 payload bytes, simplex, DMR enabled, state DMR
 	uint8_t p[23] = { 0x80, 0x02, 10, MMDVM_MODE_DMR, 128, 128, cc, 0, 128, 0, 128, 0, 0, 128, 128 };
+	host(MMDVM_SET_CONFIG, p, sizeof(p));
+}
+
+// Hotspot MS mode: the 0x40 flag, which also clears the simplex bit on the host side
+static void configure_ms(uint8_t cc)
+{
+	uint8_t p[23] = { 0x40, 0x02, 10, MMDVM_MODE_DMR, 128, 128, cc, 0, 128, 0, 128, 0, 0, 128, 128 };
 	host(MMDVM_SET_CONFIG, p, sizeof(p));
 }
 
@@ -1410,6 +1470,204 @@ static void test_hostlink_dtr(void)
 	CHECK(hostlink_session_check(&hs, false, false, false, 10) == HOSTLINK_LEAVE_GONE);
 }
 
+static void rf_on(int8_t ts, const dmr_burst_t *b)
+{
+	dmr_event_t ev = { .kind = DMR_EV_BURST_RX, .ts = ts, .burst = b };
+
+	hotspot_modem_event(&ev, NULL);
+	now += 60;
+	hotspot_poll(now);
+}
+
+// A BS-synced burst: the repeater is there, so hotspot MS mode may key. Idle: nothing goes up
+static void bs_sync_on(int8_t ts)
+{
+	dmr_burst_t b;
+
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_IDLE;
+	b.sync = DMR_SYNC_BS;
+	b.ts = ts;
+	b.crc_ok = true;
+	rf_on(ts, &b);
+}
+
+// SET_CONFIG 0x40: an MS on a repeater, both slots heard and sent
+static void test_ms_rx(void)
+{
+	dmr_burst_t b;
+
+	reset_world();
+	configure_ms(1);
+	set_freq(438800000, 438800000, 128);
+	CHECK(ack_for(MMDVM_SET_FREQ));
+	CHECK(hotspot_ms_mode());
+	CHECK(m.cc_filter == 1);
+
+	for (int ts = 1; ts <= 2; ts++) {
+		memset(&b, 0, sizeof(b));
+		b.kind = DMR_BURST_VOICE_LC_HEADER;
+		b.crc_ok = true;
+		b.lc_valid = true;
+		b.len = 12;
+		memcpy(b.lc, LC1, 9);
+		b.ts = (int8_t)ts;
+		rf_on((int8_t)ts, &b);
+
+		memset(&b, 0, sizeof(b));
+		b.kind = DMR_BURST_VOICE;
+		b.voice_index = 0;
+		b.crc_ok = true;
+		b.lc_valid = true;
+		b.len = 27;
+		memcpy(b.lc, LC1, 9);
+		for (int i = 0; i < 27; i++) {
+			b.payload[i] = (uint8_t)(0x20 + i + ts);
+		}
+		b.ts = (int8_t)ts;
+		rf_on((int8_t)ts, &b);
+	}
+	CHECK(count_out(MMDVM_DMR_DATA1) >= 2);
+	CHECK(count_out(MMDVM_DMR_DATA2) >= 2);
+
+	poll_for(600);
+	CHECK(count_out(MMDVM_DMR_LOST1) >= 1);
+	CHECK(count_out(MMDVM_DMR_LOST2) >= 1);
+}
+
+static void test_ms_tx_hw(void)
+{
+	uint8_t f[33];
+
+	reset_world();
+	configure_ms(7);
+	set_freq(438800000, 438800000, 128);
+	CHECK(ack_for(MMDVM_SET_FREQ));
+	bs_sync_on(1);
+
+	voice_frame(0, 3, f);
+	CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
+	CHECK(m.ms_begins == 1 && m.ms_queued[0] == 1 && m.ms_ends == 0);
+
+	voice_frame(1, 4, f);
+	CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
+	CHECK(m.ms_begins == 1 && m.ms_queued[0] == 2 && m.ms_ends == 0);	// same key-up
+
+	voice_frame(0, 5, f);
+	CHECK(net_on(MMDVM_DMR_DATA2, f) == 0);
+	CHECK(m.ms_queued[1] == 1 && m.ms_ends == 0);
+
+	lc_frame(DMR_TYPE_TERMINATOR_LC, LC1, f);
+	CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
+	CHECK(m.ms_ends == 0);		// the terminator goes out; the session ends on the host gap, so TS2 can continue
+	poll_for(550);
+	CHECK(m.ms_ends == 1);
+	tx_done();
+	poll_for(5);
+	CHECK(!m.ms_keyed);
+}
+
+// No BS sync yet: the first host frame wakes the repeater with BS_Dwn_Act, and only its BS answer keys the frame
+static void test_ms_tx_waits_sync(void)
+{
+	uint8_t f[33];
+
+	reset_world();
+	configure_ms(1);
+	set_freq(438800000, 438800000, 128);
+	CHECK(ack_for(MMDVM_SET_FREQ));
+	voice_frame(0, 3, f);
+	CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
+	CHECK(m.begins == 1 && m.log_count == 2 && m.ms_begins == 0);
+	CHECK(m.last_ts == 1 && m.last_timing == DMR_TIMING_OWN);
+	CHECK(m.log[0].kind == DMR_BURST_CSBK && m.log[1].kind == DMR_BURST_CSBK);
+
+	air();
+	tx_done();
+	poll_for(5);
+	CHECK(m.ms_begins == 0 && m.log_count == 2);	// no host burst before the BS answer
+
+	// No answer: the wake-up is sent again after 600 ms
+	now += 600;
+	hotspot_poll(now);
+	CHECK(m.begins == 2 && m.log_count == 4 && m.ms_begins == 0);
+	CHECK(m.log[2].kind == DMR_BURST_CSBK && m.log[3].kind == DMR_BURST_CSBK);
+	air();
+	tx_done();
+	poll_for(5);
+
+	bs_sync_on(1);
+	CHECK(m.ms_begins == 1 && m.ms_queued[0] == 1 && m.log_count == 5);
+	CHECK(m.log[4].kind == DMR_BURST_VOICE);
+}
+
+// A start-of-call burst that arrives before the repeater answers stays queued: the wake delay does not drop it
+static void test_ms_wake_holds_frames(void)
+{
+	uint8_t f[33];
+
+	reset_world();
+	configure_ms(1);
+	set_freq(438800000, 438800000, 128);
+	CHECK(ack_for(MMDVM_SET_FREQ));
+
+	for (uint8_t i = 0; i < 6; i++) {
+		voice_frame((uint8_t)(i % 6), (uint8_t)(0x20 + i), f);
+		CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
+	}
+	CHECK(m.begins == 1 && m.log_count == 2 && m.ms_begins == 0);	// one wake, no MS key-up yet
+
+	air();
+	tx_done();
+	bs_sync_on(1);
+	CHECK(m.ms_begins == 1 && m.ms_queued[0] == 6);
+	CHECK(m.log_count == 8);	// two wake CSBKs, then the six queued voice bursts
+}
+
+// A host data list (an SMS: header and five rate 1/2 blocks) keeps every payload and its order in MS mode
+static void test_ms_data(void)
+{
+	uint8_t f[33], info[12];
+	int sent = 0;
+
+	reset_world();
+	configure_ms(1);
+	set_freq(438800000, 438800000, 128);
+	CHECK(ack_for(MMDVM_SET_FREQ));
+	bs_sync_on(1);
+
+	for (int i = 0; i < 6; i++) {
+		memset(info, 0, sizeof(info));
+		info[0] = (uint8_t)(0x10 + i);
+		info[1] = (uint8_t)(0xA0 + i);
+		data_frame(i == 0 ? DMR_TYPE_DATA_HEADER : DMR_TYPE_RATE_1_2, info, 1, f);
+		CHECK(net_on(MMDVM_DMR_DATA1, f) == 0);
+		sent++;
+	}
+	poll_for(550);		// the host gap ends the session after the list
+	CHECK(m.ms_begins == 1 && m.ms_ends == 1 && m.log_count == sent);
+	tx_done();
+	poll_for(5);
+	for (int i = 0; i < sent && i < m.log_count; i++) {
+		memset(info, 0, sizeof(info));
+		info[0] = (uint8_t)(0x10 + i);
+		info[1] = (uint8_t)(0xA0 + i);
+		CHECK(m.log[i].kind == (i == 0 ? DMR_BURST_DATA_HEADER : DMR_BURST_RATE_12_DATA));
+		CHECK(m.log[i].len == 12);
+		CHECK(memcmp(m.log[i].payload, info, 12) == 0);
+	}
+}
+
+// A longer data list (more than the modem's burst queue) keeps one key-up: the driver queue drains while the rest
+// stays in the host queue
+static void test_ms_config_unsupported(void)
+{
+	reset_world();
+	hotspot_init(NULL, mmdvm_send);	// no modem: no MS outbound path
+	configure_ms(1);
+	CHECK(nak_for(MMDVM_SET_CONFIG, MMDVM_NAK_WRONG_MODE));
+}
+
 static void test_end(void)
 {
 	reset_world();
@@ -1497,6 +1755,12 @@ int main(void)
 	test_enter_finishes_later();
 	test_slow_enter();
 	test_config();
+	test_ms_rx();
+	test_ms_tx_hw();
+	test_ms_tx_waits_sync();
+	test_ms_wake_holds_frames();
+	test_ms_data();
+	test_ms_config_unsupported();
 	test_extension();
 	test_net_call();
 	test_short_call();
