@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+name: Site preview (feat/dm32-cjk-face)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: icivon/RadioFoundry
+          ref: feat/dm32-cjk-face
+          submodules: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the site
+        run: |
+          python -m pip install -q -r site/requirements.txt
+          python site/build.py --out "$RUNNER_TEMP/site" \
+            --repo-url https://github.com/icivon/RadioFoundry \
+            --ref feat/dm32-cjk-face
+          test -f "$RUNNER_TEMP/site/index.html"
+
+      - name: Lay it out at /feat/dm32-cjk-face/
+        run: |
+          mkdir -p public/feat/dm32-cjk-face
+          cp -r "$RUNNER_TEMP/site/." public/feat/dm32-cjk-face/
+          test -f public/feat/dm32-cjk-face/index.html
+          printf '<meta charset="utf-8"><title>RadioFoundry previews</title><a href="feat/dm32-cjk-face/">DM-32UV CJK preview</a>\n' > public/index.html
+          find public -maxdepth 3 | head -20
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
