@@ -134,6 +134,17 @@ static void put_edge(unsigned i, uint16_t bcd)
 	opt[0x14 + 2 * i + 1] = (uint8_t)(bcd >> 8);
 }
 
+// A band's first and last calibration frequency (BCD MHz x 10, little-endian)
+static void put_grid(uint16_t u_first, uint16_t u_last, uint16_t v_first, uint16_t v_last)
+{
+	static const uint16_t off[4] = { 0x1B2, 0x1F2, 0x102, 0x122 };
+	const uint16_t val[4] = { u_first, u_last, v_first, v_last };
+	for (int i = 0; i < 4; i++) {
+		cal[off[i]] = (uint8_t)val[i];
+		cal[off[i] + 1] = (uint8_t)(val[i] >> 8);
+	}
+}
+
 static void synthetic(void)
 {
 	memset(cal, 0xFF, sizeof cal);
@@ -156,6 +167,7 @@ static void synthetic(void)
 	put_edge(2, 0x1360);
 	put_edge(3, 0x1740);
 	opt[0x1D] = 0x00;
+	put_grid(0x4000, 0x4800, 0x1360, 0x1740);
 }
 
 static void test_md9600_rows(void)
@@ -164,11 +176,11 @@ static void test_md9600_rows(void)
 	synthetic();
 	md9600_cal_set(cal, opt);
 	CHECK(md9600_cal_valid() && strcmp(md9600_cal_source(), "factory") == 0);
-	// Front-end tuning: byte x 16, by 10 MHz from 400 MHz (UHF) and 9.5 MHz from 136 MHz (VHF)
+	// Front-end tuning: byte x 16, on the record's grid: 400-480 MHz (UHF, 10 MHz steps), 136-174 MHz (VHF, 9.5)
 	CHECK(md9600_cal_rx_tune(400000000u) == 1600);
 	CHECK(md9600_cal_rx_tune(405000000u) == 1680);
 	CHECK(md9600_cal_rx_tune(480000000u) == 2880);
-	CHECK(md9600_cal_rx_tune(490000000u) == 3040);		// the last slope continued
+	CHECK(md9600_cal_rx_tune(490000000u) == 2880);		// past the grid: the last point, never extended
 	CHECK(md9600_cal_rx_tune(136000000u) == 800);
 	CHECK(md9600_cal_rx_tune(140750000u) == 880);
 	CHECK(md9600_cal_rx_tune(174000000u) == 1440);
@@ -192,6 +204,25 @@ static void test_md9600_rows(void)
 	md9600_cal_set(cal, opt);
 	CHECK(md9600_cal_rx_tune(480000000u) == 4064 && md9600_cal_rx_tune(470000000u) == 4064);
 	CHECK(md9600_cal_rx_tune(420000000u) == 3840);
+	// The grid follows the record: UHF 420-450 MHz puts the 9 points 3.75 MHz apart
+	static const uint8_t u_tune2[9] = { 100, 110, 120, 130, 140, 150, 160, 170, 180 };
+	put_row(0x30, u_tune2, 9);
+	put_grid(0x4200, 0x4500, 0x1500, 0x1600);
+	md9600_cal_set(cal, opt);
+	CHECK(md9600_cal_point_hz(MD9600_UHF, 0) == 420000000u && md9600_cal_point_hz(MD9600_UHF, 8) == 450000000u);
+	CHECK(md9600_cal_point_hz(MD9600_UHF, 4) == 435000000u && md9600_cal_point_hz(MD9600_UHF, 9) == 0u);
+	CHECK(md9600_cal_point_hz(MD9600_VHF, 2) == 155000000u);
+	CHECK(md9600_cal_rx_tune(423750000u) == 1760 && md9600_cal_rx_tune(440000000u) == 2448);	// 153.3 between points 5 and 6
+	// No UHF grid in the record (erased): the standard 400-470 MHz; VHF keeps its own
+	memset(&cal[0x1B2], 0xFF, 2);
+	md9600_cal_set(cal, opt);
+	CHECK(md9600_cal_point_hz(MD9600_UHF, 8) == 470000000u && md9600_cal_point_hz(MD9600_VHF, 4) == 160000000u);
+	CHECK(md9600_cal_rx_tune(470000000u) == 2880 && md9600_cal_rx_tune(400000000u) == 1600);
+	// Ends out of order: no row has a value
+	put_grid(0x4500, 0x4200, 0x1360, 0x1740);
+	md9600_cal_set(cal, opt);
+	CHECK(!md9600_cal_row(MD9600_CAL_RX_TUNE, 440000000u, &v) && md9600_cal_point_hz(MD9600_UHF, 0) == 0u);
+	put_grid(0x4000, 0x4800, 0x1360, 0x1740);
 	// No front-end row: mid scale
 	memset(&cal[0x30], 0xFF, 9);
 	md9600_cal_set(cal, opt);

@@ -10,14 +10,16 @@
 #include "cal/calblock/calblock.h"
 
 #define SECURITY_REG(n)		((uint32_t)(n) << 12)
-#define UHF_FIRST_HZ		400000000u
-#define UHF_STEP_HZ		10000000u
 #define UHF_POINTS		9u
-#define VHF_FIRST_HZ		136000000u
-#define VHF_STEP_HZ		9500000u
 #define VHF_POINTS		5u
 #define SAFE_RX_DAC		2048u
-#define CURVE			(CAL_CURVE_ROUND | CAL_CURVE_EXTEND)
+#define CURVE			CAL_CURVE_ROUND		// held at the end points past the grid, never extended
+
+// A band's first and last calibration frequency (11.2): BCD MHz x 10, the top half of a frequency field
+#define OFF_GRID_UHF_FIRST	0x1B2u
+#define OFF_GRID_UHF_LAST	0x1F2u
+#define OFF_GRID_VHF_FIRST	0x102u
+#define OFF_GRID_VHF_LAST	0x122u
 
 // Fixed offsets (11.2)
 #define OFF_RSSI_M120		0x04u
@@ -94,19 +96,49 @@ bool md9600_cal_valid(void)
 	return calblock_ok(&cal);
 }
 
+bool md9600_cal_grid(bool vhf, uint32_t *first_hz, uint32_t *last_hz)
+{
+	uint32_t a, b;
+	if (!calblock_bcd(calblock_u16le(&cal, vhf ? OFF_GRID_VHF_FIRST : OFF_GRID_UHF_FIRST), 4, &a) ||
+	    !calblock_bcd(calblock_u16le(&cal, vhf ? OFF_GRID_VHF_LAST : OFF_GRID_UHF_LAST), 4, &b)) {
+		a = vhf ? 1360u : 4000u;	// the record holds no grid: the band's standard one
+		b = vhf ? 1740u : 4700u;
+	}
+	*first_hz = a * 100000u;
+	*last_hz = b * 100000u;
+	return b > a;
+}
+
+uint8_t md9600_cal_points(uint8_t band)
+{
+	return band == MD9600_VHF ? VHF_POINTS : UHF_POINTS;
+}
+
+uint32_t md9600_cal_point_hz(uint8_t band, uint8_t i)
+{
+	uint32_t first, last;
+	uint8_t n = md9600_cal_points(band);
+	if (i >= n || !md9600_cal_grid(band == MD9600_VHF, &first, &last)) {
+		return 0;
+	}
+	return first + (uint32_t)(((uint64_t)(last - first) * i) / (n - 1u));
+}
+
 // The row's value at hz; with near, only from measured points (calblock_row_near)
 static bool row_read(md9600_cal_row_t row, uint32_t hz, int32_t *value, bool near)
 {
-	if ((unsigned)row >= MD9600_CAL_ROW_COUNT) {
+	uint32_t first, last;
+	bool vhf = hz < MD9600_BAND_SPLIT_HZ;
+	if ((unsigned)row >= MD9600_CAL_ROW_COUNT || !md9600_cal_grid(vhf, &first, &last)) {
 		return false;
 	}
-	bool vhf = hz < MD9600_BAND_SPLIT_HZ;
+	uint8_t n = vhf ? VHF_POINTS : UHF_POINTS;
 	calblock_row_t r = {
 		.offset = row_offset[row][vhf ? 1 : 0],
-		.points = vhf ? VHF_POINTS : UHF_POINTS,
+		.points = n,
 		.flags = CURVE,
-		.first_hz = vhf ? VHF_FIRST_HZ : UHF_FIRST_HZ,
-		.step_hz = vhf ? VHF_STEP_HZ : UHF_STEP_HZ,
+		.first_hz = first,
+		.step_hz = (last - first) / (n - 1u),
 	};
 	return near ? calblock_row_near(&cal, &r, hz, value) : calblock_row_at(&cal, &r, hz, value);
 }

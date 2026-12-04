@@ -764,7 +764,7 @@ static bool tx_dtmf(char digit)
 #endif
 
 // keep (the end of a DMR transmission, md9600_dmr_tx_end): the TX done already put the receiver back on the RX
-// frequency; only the VHF front-end tune, which shares the DAC with the PA drive, is set again
+// frequency; only the front-end tune, at 0 in transmit, is set again
 static void tx_end(bool keep)
 {
 #if CONFIG_SUBTONE && CONFIG_MD9600_TX

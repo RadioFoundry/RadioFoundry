@@ -329,71 +329,35 @@ port's.
 ### 5.6 Power levels and control
 
 DAC2 (12 bit) is the APC reference: the PA drive, in DAC counts. The factory calibration (11.2) holds four PA rows per
-frequency point, labeled 5 W, 10 W, 25 W and 40 W. The labels are wrong: the rows put out about 10, 14-21, 24-28 and
-40-50 W. Measured on one radio with a wattmeter into a dummy load (FM carrier, procedure in
-[power-calibration.md](../testing/power-calibration.md)):
+frequency point, labeled 5 W, 10 W, 25 W and 40 W. Each row is one power level: the drive is the row's value at the
+frequency (11.3). The labels don't hold, so the levels are named by what the rows put out mid-band on one radio: UHF
+10, 15, 25 and 35 W, VHF 10, 20, 25 and 40 W.
 
-| | UHF 446.100 | UHF 440.000 | VHF 151.5125 | VHF 146.535 |
-|---|---|---|---|---|
-| Factory rows (drive → W) | 816 → 9.6, 928 → 13.9, 1232 → 24.8, 1760 → 39.6 | 800 → 8.7, 896 → 12.3, 1216 → 23.6, 1776 → 39.2 | 992 → 10.1, 1072 → 20.7, 1136 → 28.5, 1760 → 50.2 | 1008 → 10.1, 1056 → 15.8, 1136 → 24.7, 1680 → 48.4 |
-| Zero point (highest drive under 0.02 W) | 440 | 450 | 870 | 870 |
-| Cliff (highest drive at about 10 W) | 410 | 420 | 860 | 850 |
-| Hot (after 3 × 5 s at 25 W): zero point, cliff | 445, 415 | | 870, 860 | |
-| Low curve (drive → W) | 450 → 0.07, 504 → 0.96, 677 → 4.99 | 450 → 0.01, 500 → 0.76, 680 → 4.88 | 880 → 0.22, 890 → 0.88, 950 → 5.65 | 880 → 0.36, 890 → 0.86, 950 → 4.85 |
-| Top (drive → W) | 2100 → 45.4, 2250 → 47.1 | 2100 → 44.5, 2200 → 46.1 | 1500 → 46.7 | 1760 → 49.8, 1800 → 50.4 |
+Measured on one radio, FM carrier into a 60 dB pad, inside the radio's rated range (UHF 420-450, VHF 150-160), watts:
 
-- **The cliff.** Below the zero point by 5-20 counts the power loop loses control and the PA puts out about 10 W. A
-  drive of 0 is below it: the ramp starts and ends at the band's zero point (UHF 440, VHF 870), and the drive goes to 0
-  only with the loop open. Ramping from 0 gave a carrier at key-up and a splash at key-down.
-- **The low end** follows the absolute drive: the zero point moved 10 counts between the two UHF frequencies and not
-  at all on VHF. The low levels are fixed drives per band. At the very bottom that spread is 2-3 dB: drive 457 gave
-  0.18 W at 446.100 and 0.10 W at 440.000, so 50 mW can't hold ±2 dB across the band.
-- **The upper levels** move with frequency and follow the factory rows: 25 W is interpolated in watts between the rows
-  around it, the top level is the top row plus a fixed step.
-- **Lowest level.** The margin above the cliff is 20 counts (hot shift 5). UHF: 100 mW (456), the lowest name that
-  fits ±2 dB at both frequencies. VHF: the curve is steeper, and 250 mW (880) is the lowest level that keeps the
-  margin.
+| Level | 420.500 | 440.000 | 449.500 | 150.500 | 155.000 | 159.500 |
+|---|---|---|---|---|---|---|
+| 0 | 5.5 | 8.8 | 12.0 | 9.7 | 8.9 | 9.4 |
+| 1 | 9.2 | 12.5 | 17.1 | 19.3 | 19.0 | 16.1 |
+| 2 | 19.7 | 22.9 | 24.6 | 25.6 | 25.5 | 27.4 |
+| 3 | 35.9 | 34.2 | 32.6 | 42.0 | 39.7 | 39.7 |
 
-| Level | UHF drive | UHF name | VHF drive | VHF name |
-|---|---|---|---|---|
-| 0 | 456 | 100 mW | 880 | 250 mW |
-| 1 | 509 | 1 W | 892 | 1 W |
-| 2 | 680 | 5 W | 947 | 5 W |
-| 3 | rows 2-3 (UHF) or 1-2 (VHF) at 25 W | 25 W | as UHF | 25 W |
-| 4 | top row + 337 (at most 3500) | 45 W | top row + 45 (at most 3500) | 50 W |
+- **Under the lowest row** the output falls smoothly with the drive to the exciter's leak (about 240 counts on UHF and
+  760 on VHF at mid-band), with no jump. The drive for a given low power moves strongly with frequency: 1 W took 289,
+  501 and 646 counts at 400, 440 and 480 MHz, and 875, 896 and 1094 at 137, 155 and 174 MHz. A fixed drive can't hold
+  a low level across a band, so no level sits under the lowest row.
+- **Ramp.** The ramp starts and ends at the band's floor (UHF 440, VHF 870), and the drive goes to 0 only with the
+  loop open. Ramping from 0 gave a carrier at key-up and a splash at key-down.
+- **DAC1** (the UHF front-end tune) is at 0 during transmit and set again on receive. It moves the output by under
+  0.5 dB.
+- A key-up plan's drives stop at 3500 counts. The output is flat well before that.
 
-The short check with this table (section 4 of the procedure, FM carrier, watts):
-
-| Level | 446.100 | 440.000 | 151.5125 |
-|---|---|---|---|
-| 0 | 0.15 (100 mW) | 0.08 (100 mW) | 0.18 (250 mW) |
-| 1 W | 1.06 | | 0.93 |
-| 5 W | 5.07 | | 5.29 |
-| 25 W | 26.1 | | 27.0 |
-| Top | 45.9 (45 W) | | 50.7 (50 W) |
-| Dark step (cliff + 5) | 0.00 (437) | | 0.00 (865) |
-
-On VHF the low levels' output rises toward the bottom of the band at a fixed drive: level 0 (880) read 0.37 W at
-144.010, 0.25 W at 146.000 and 147.990, and 0.14 W at 151.5125 (−2.5 dB: outside ±2 dB). Drive 882 read 0.45 W
-at 144.100 and 0.20 W at 151.5125. One fixed drive can't hold 250 mW from 144 to 152 MHz, so the VHF low levels are
-calibrated at 146 MHz, the middle of 2 m, and hold ±2 dB across it. The HIL wattmeter check keys at 445 and 146 MHz
-for that reason.
-
-The top level follows each radio's own top row. The factory rows differ between radios, so its bound sits well past any
-row seen: the top level stops at 3500 counts. The output is flat long before that (2250 gave 47.1 W), so a radio clamped
-there still makes its top level. A row byte of 0xFF or 0x00 is no value.
-
-The rows are judged where they are used, level by level:
-
-| Level | Refused when |
-|---|---|
-| 0-2 (fixed drives) | the band has no front-end tuning row, or the lowest PA row (5 W) has no value at the points the frequency is read from (the factory set up no transmit there) |
-| 3 (25 W) | level 0-2 is refused, either row it lies between has no value at the points the frequency is read from, the upper of the two is not above the lower, or it comes out at or under level 2's drive |
-| 4 (top) | level 0-2 is refused, the top row has no value at the points the frequency is read from, it is not above the row below it, or it comes out at or under the highest level below it that transmits |
-
-A bad point elsewhere in the band refuses nothing. On a calibration point, only that point counts. When the top level is refused, DMR key-up uses the stepped ramp without the key-up plan (the plan needs the top drive). The debug
-link's `tx_drive` view key shows each level's drive (0 where refused). RADIO op 36 sets one transmission's drive
-([debuglink.md](debuglink.md)) to any value the DAC can give, up to its full scale (4095), past the top level's bound.
+A row byte of 0xFF or 0x00 is no value. A level is refused at a frequency when the band has no front-end tuning row,
+its row has no value at the points the frequency is read from, or its drive is not above the level below. A bad point
+elsewhere in the band refuses nothing. When the top level is refused, DMR key-up uses the stepped ramp without the
+key-up plan (the plan needs the top drive). The debug link's `tx_drive` view key shows each level's drive (0 where
+refused), and `cal.grid` the calibration's frequency range per band. RADIO op 36 sets one transmission's drive
+([debuglink.md](debuglink.md)) to any value the DAC can give, up to its full scale (4095).
 
 ### 5.7 RSSI, noise, squelch
 
@@ -584,8 +548,9 @@ Everything else is unknown. DAC values are byte x 16.
 
 ### 11.3 Interpolation
 
-UHF points every 10 MHz from 400 MHz (index 0-8); VHF every 9.5 MHz from 136 MHz (0-4); linear between neighbors,
-extrapolated with the last slope above the top point, clamped to 0-4095.
+The points are evenly spaced between the transmit frequencies of the band's first and last pair (UHF 0x1B2 and 0x1F2,
+VHF 0x102 and 0x122, BCD MHz x 10). A band whose pairs hold no valid range uses UHF 400-470 or VHF 136-174 MHz. Values
+are linear between neighbors and held at the end points outside the range, clamped to 0-4095.
 
 ---
 

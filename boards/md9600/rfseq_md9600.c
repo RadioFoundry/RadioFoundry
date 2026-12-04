@@ -349,6 +349,7 @@ md9600_rf_err_t md9600_rf_tx_tune(md9600_rf_t *rf, uint32_t hz, uint8_t power, b
 	set(o, MD9600_LN_R5_U, false);
 	set(o, MD9600_LN_R5_V, false);
 	set(o, MD9600_LN_FM_SW, false);
+	o->dac(o->ctx, MD9600_DAC_TUNE_U, 0);	// the UHF front-end tune is a receive setting: at 0 in transmit
 	set(o, ln_c5[b], true);
 	set(o, ln_c5[other], !rf->desc->tx_other_c5_off);
 	set(o, MD9600_LN_MOD_VHF, b == MD9600_VHF);
@@ -579,9 +580,7 @@ md9600_rf_err_t md9600_rf_rx_resume(md9600_rf_t *rf)
 	if (rf->state != MD9600_RF_RX || !rf->rx_valid || rf->desc == NULL || rf->pa_on) {
 		return MD9600_RF_E_STATE;
 	}
-	if (rf->band == MD9600_VHF) {
-		o->dac(o->ctx, MD9600_DAC_APC_TUNE_V, o->rx_tune(o->ctx, rf->rx_hz));
-	}
+	o->dac(o->ctx, rf->band == MD9600_VHF ? MD9600_DAC_APC_TUNE_V : MD9600_DAC_TUNE_U, o->rx_tune(o->ctx, rf->rx_hz));
 	return MD9600_RF_OK;
 }
 

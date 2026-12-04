@@ -28,10 +28,9 @@ static const band_t bands[] = {
 	{ 400000000, 480000000, true },
 };
 
-// The power levels, per band (hardware-md9600.md 5.6: measured with a wattmeter). The same steps on both bands, the
-// lowest and the top differ
-static const char *const power_names[] = { "100mW", "1W", "5W", "25W", "45W" };
-static const char *const power_names_vhf[] = { "250mW", "1W", "5W", "25W", "50W" };
+// The power levels, per band: the factory PA rows, named by what they put out mid-band (hardware-md9600.md 5.6)
+static const char *const power_names[] = { "10W", "15W", "25W", "35W" };
+static const char *const power_names_vhf[] = { "10W", "20W", "25W", "40W" };
 static const board_power_band_t power_bands[] = {
 	{ 136000000u, 174000000u, power_names_vhf },
 	{ 400000000u, 480000000u, power_names },
