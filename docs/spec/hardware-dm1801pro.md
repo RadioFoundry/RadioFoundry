@@ -232,8 +232,9 @@ per-burst handlers (5.4), the bandwidth word and the sub-audio bytes (0x201 / 0x
 the HR_C7000 side the code examined writes FM_BANDWIDTH once (0x5F) and FM_DEV_COEF once at start-up (0x33500), and no
 SUBVOICE_COEF write with a band test was found (?). So the per-band modulation byte is the only VHF deviation value:
 on the radio examined the VHF bytes are about three times the UHF ones, which keeps f x byte about the same on both
-bands, as the DM-32UV's K / f model assumes ([hardware-dm32.md](hardware-dm32.md) 11.3). RadioFoundry uses the UHF tone
-deviations on VHF too (`modem-hrc7000.md` 8.3, unverified).
+bands, as the DM-32UV's K / f model assumes ([hardware-dm32.md](hardware-dm32.md) 11.3). RadioFoundry uses the same tone
+deviations on both bands, and on air the CTCSS and 1750 Hz deviations on VHF match UHF (`modem-hrc7000.md` 8.2, 8.3,
+measured).
 
 Transmitter safe state (`board_rf_safe`, [crash-log.md](crash-log.md) 8), at every fault, reset and stub entry and first
 in `main()`: the TX path selects (0x1F, 0x27) low, DAC B (the PA drive) 0 and powered down; on the fault and reset
@@ -684,9 +685,9 @@ receiving and orange flashing while scanning.
 
 ## 10. Open items
 
-- VHF transmit on air. The code follows the radio's (5.5, "VHF transmit"), but no VHF transmission has been checked.
-  To check: the carrier on frequency at L / M / H (the `pa 145` line gives the drive), CTCSS, DCS and the 1750 Hz tone
-  deviation against the UHF values (the tone deviations are the UHF ones, unverified), and a DMR burst decoded on VHF.
+- VHF transmit on air. The code follows the radio's (5.5, "VHF transmit"). CTCSS and the 1750 Hz tone deviation on VHF
+  match UHF (`modem-hrc7000.md` 8.2, 8.3, measured). To check: the carrier on frequency at L / M / H (the `pa 145` line
+  gives the drive), DCS, and a DMR burst decoded on VHF.
 - The power levels on air: on the SDR bench L and M are only 0.4 dB apart and H is 4.4 dB above M (2026-10-16, the test
   frequency, the drive from the 0x40 / 0x45 / 0x4A arrays). The drive itself steps evenly (6.4, "L / M / H on air"), so the
   cause is the PA or the measurement. The SDR's levels are relative and the radio is in its near field, so this wants
