@@ -91,6 +91,7 @@ TEST_UNIT = 1234
 TEST_GROUP = 77
 NXDN_SYNC = "CDF59"     # the FSW, ten symbols (TS 1-A 4.3)
 SYNC_LEN = 10
+FRAME_SYMS = 192       # the sync's period at either rate: the bench takes a later sync only a whole frame on
 RATES = {"9600": (4800, 2400), "4800": (2400, 1050)}    # bit/s -> (symbols/s, outer deviation Hz, TS 1-A table 3.3-1)
 # What stops the receive copy's interrupt, by chip family: (CHIP_REG chip and page, None for an SoC register; the
 # register; its bit; True when setting the bit stops it). The provider's watchdog must undo it
@@ -314,7 +315,7 @@ def key_over(radio, sdr_bench, mhz, rate, v0):
     baud, dev = RATES[rate]
     with sdr_bench.lease():
         job = sdr_bench.fsk4_rx_start(mhz, PTT_S + 4, baud=baud, shape="rrc", sync=NXDN_SYNC,
-                                      sync_len=SYNC_LEN, nominal_dev_hz=dev)
+                                      sync_len=SYNC_LEN, frame=FRAME_SYMS, nominal_dev_hz=dev)
         time.sleep(0.5)
         radio.ptt_for(PTT_S)
         radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
