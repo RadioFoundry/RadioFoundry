@@ -133,9 +133,8 @@ typedef struct {
 	const hal_dmr_modem_t *dmr;	// NULL on FM-only radios
 	const hal_audio_t *audio;
 	const hal_vocoder_t *vocoder;
-	// Optional, a board whose modem plays the voice (CAP_MODEM_VOICE, no vocoder): the modem's voice code the board
-	// keeps in flash, checked. Its profile id (VERSION's codec=, docs/spec/debuglink.md 3.1) when the check passes,
-	// NULL when it fails (erased, damaged); then DMR voice can't run. NULL hook: the modem holds its own
+	// Optional, a board whose modem plays the voice (CAP_MODEM_VOICE, no vocoder): VERSION's codec= for the modem's own
+	// voice code, "<chip>-<software version>" as the modem reports it, "<chip>-unknown" until it answers. NULL: none
 	const char *(*modem_codec)(void);
 	// True while something the boot screen should cover is still starting (a baseband booting); the UI holds the
 	// splash until it is false, so it must end by itself. NULL: the splash has its fixed time only
@@ -216,14 +215,12 @@ static inline bool board_modem_voice(void)
 	return RFOUNDRY_PACKET_MODEM && (board.caps & CAP_MODEM_VOICE) != 0;
 }
 
-// VERSION's codec= (docs/spec/debuglink.md 3.1): the vocoder's check, or where the modem plays the voice the board's
-// check of the modem's code (board_t.modem_codec, set in DMR builds only): its profile id, or absent. none without either
+// VERSION's codec= (docs/spec/debuglink.md 3.1): the vocoder's check, or where the modem plays the voice its own
+// version (board_t.modem_codec, set in DMR builds only); none without either
 static inline const char *board_codec_id(void)
 {
-	if (RFOUNDRY_PACKET_MODEM && board.vocoder == NULL && board.modem_codec != NULL) {
-		const char *id = board.modem_codec();
-		return id != NULL ? id : "absent";
-	}
+	if (RFOUNDRY_PACKET_MODEM && board.vocoder == NULL && board.modem_codec != NULL)
+		return board.modem_codec();
 	return hal_vocoder_id(board.vocoder);
 }
 

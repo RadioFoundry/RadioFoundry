@@ -63,6 +63,9 @@ typedef struct {
 #elif CONFIG_IMBE
 	p25_voice_mem_t voice;
 #endif
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	int16_t pcm[HAL_DMR_PCM_WORDS];	// the DMR modem's PCM stream's block (modem_pcm)
+#endif
 } p25_mem_t;
 
 #ifdef HAL_VOCODER_LEND_BYTES
@@ -140,11 +143,15 @@ static void conv_keep(void)
 		nogo_add(conv_hz);
 }
 
-// PTT refused: a receive-only provider (opened without AIR_FIT_TX), or a conventional channel on a blocked system
+// PTT refused: a build without the voice codec (BOARD_NO_PCM: no microphone samples to encode, so an over would
+// carry only silence), a receive-only provider (opened without AIR_FIT_TX), or a conventional channel on a blocked
+// system
 static bool p25_no_tx(void)
 {
 	if (mem == NULL)
 		return false;
+	if (!CONFIG_IMBE)
+		return true;
 	if ((mem->eng.session.fit & AIR_FIT_TX) == 0)
 		return true;
 	if (radio_p25_trunked())
@@ -164,12 +171,46 @@ static void nogo_keep(p25_trunk_t *t)
 }
 #endif
 
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+// A board with no PCM path of its own whose DMR modem carries the microphone and the speaker as PCM
+// (hal_dmr_modem_t.pcm_start): the voice path's stream, its block in the memory P25 runs in. DMR is stopped while
+// P25 runs, so the modem is free
+static bool modem_pcm_start(audio_block_cb_t cb, void *ctx)
+{
+	return mem != NULL && board.dmr->pcm_start(mem->pcm, cb, ctx);
+}
+
+static void modem_pcm_stop(void)
+{
+	board.dmr->pcm_stop();
+}
+
+static const hal_audio_t modem_pcm = { .start = modem_pcm_start, .stop = modem_pcm_stop, .slow_start = true };
+static bool modem_pcm_used;
+#endif
+
+// A transmission on the modem stream's microphone, from before key-up to after release (hal_dmr_modem_t.pcm_tx)
+static void modem_pcm_tx(bool on)
+{
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	if (modem_pcm_used && board.dmr->pcm_tx != NULL)
+		board.dmr->pcm_tx(on);
+#else
+	(void)on;
+#endif
+}
+
 void radio_p25_init(const hal_audio_t *audio)
 {
 	set = defaults;
 	mem = NULL;
 	nogo_n = 0;
 	nogo_full = false;
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	modem_pcm_used = audio == NULL && board.dmr != NULL && board.dmr->pcm_start != NULL && board.dmr->pcm_stop != NULL;
+	if (modem_pcm_used)
+		audio = &modem_pcm;
+#endif
 #if CONFIG_IMBE
 	p25VoiceInit(audio);
 #else
@@ -634,8 +675,9 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 			stats.begin_fails++;
 			return false;
 		}
-		// A receive-only provider: listen only (no registration, no voice requests)
-		trunk_params(&mem->trunk, &mem->load, !ch->rx_only && (p25_engine_fit(board.air) & AIR_FIT_TX) != 0,
+		// A receive-only provider, or no voice codec: listen only (no registration, no voice requests)
+		trunk_params(&mem->trunk, &mem->load,
+			     CONFIG_IMBE && !ch->rx_only && (p25_engine_fit(board.air) & AIR_FIT_TX) != 0,
 			     ch->accept_bad_crc, &cfg);
 		ttx = (mem->trunk.cfg.flags & P25_FOLLOW_TX) != 0;
 	} else
@@ -880,6 +922,7 @@ bool radio_p25_tx_prepare(void)
 		return false;
 	}
 	voice_tx(true);
+	modem_pcm_tx(true);
 	return true;
 }
 
@@ -914,6 +957,7 @@ void radio_p25_tx_clear(void)
 	if (mem != NULL) {
 		voice_tx(false);
 		p25_engine_tx_clear(&mem->eng);
+		modem_pcm_tx(false);	// the engine is off the air: the board's tx_off has run
 	}
 }
 

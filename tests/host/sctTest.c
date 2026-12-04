@@ -11,6 +11,7 @@
 #include "modem/sct/sct_pkt.h"
 #include "modem/sct/sct_host.h"
 #include "modem/sct/sct_dmr.h"
+#include "modem/sct/sct3258_boot.h"
 
 static int failures;
 static int checks;
@@ -105,7 +106,7 @@ static uint16_t feed_all(sct_rx_t *rx, const uint8_t *b, uint16_t n, uint8_t *ou
 static void test_parse(void)
 {
 	sct_rx_t rx;
-	uint8_t pkt[SCT_PKT_MAX];
+	uint8_t pkt[SCT_RX_MAX];
 	sct_fields_t it;
 	uint8_t id, n;
 	const uint8_t *d;
@@ -154,6 +155,20 @@ static void test_parse(void)
 	len = feed_all(&rx, big, sizeof(big), pkt);
 	CHECK(len == 0 && rx.overruns == 1);
 	CHECK(feed_all(&rx, boot, sizeof(boot), pkt) == sizeof(boot));
+}
+
+// The SCT3258 block's host PCM switch: a data memory write (0x3F, address and word MSB first, an ID the length
+// table leaves to the caller), as the debug link's raw field access sends it
+static void test_pcm_switch(void)
+{
+	sct_pkt_t p;
+	const uint8_t w[] = { 0x3F, SCT3258_PCM_CTL >> 8, SCT3258_PCM_CTL & 0xFF, 0, SCT3258_PCM_MIC | SCT3258_PCM_SPK };
+	static const uint8_t want[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4, 0x00, 0x03, 0x00 };
+
+	CHECK(sct_field_len(0x3F) == SCT_LEN_UNKNOWN);
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	sct_pkt_add_raw(&p, w, sizeof(w));
+	CHECK(sct_pkt_end(&p, false) == sizeof(want) && memcmp(p.buf, want, sizeof(want)) == 0);
 }
 
 // --- Boot, on a fake bus ---
@@ -268,9 +283,6 @@ static void test_boot(void)
 	bus.now = 0;
 	CHECK(sct_host_boot(&h, &rx, 500) == SCT_BOOT_SILENT);
 	CHECK(bus.now >= 500 && bus.now < 510);
-
-	h.boot_block = NULL;
-	CHECK(sct_host_boot(&h, &rx, 500) == SCT_BOOT_NO_BLOCK);
 
 	// Boot ROM chip: greeting, start command, ready
 	h.boot = SCT_BOOT_ROM;
@@ -396,7 +408,7 @@ static void test_voice(void)
 
 #define SENT_MAX 64
 static struct {
-	uint8_t pkt[SCT_PKT_MAX];
+	uint8_t pkt[SCT_RX_MAX];
 	uint16_t len;
 } sent[SENT_MAX];
 static int nsent;
@@ -2254,6 +2266,370 @@ static void test_play(void)
 	booted = true;
 }
 
+// The encoder's frames for the MCU with the DMR side stopped (NXDN transmit): the block size, the work mode's
+// loop-back and the output to the MCU; reported blocks come out a frame at a time, oldest first, the oldest dropped
+// when the MCU falls two blocks behind; refused while the DMR side runs or a playback holds the vocoder
+static void test_rec(void)
+{
+	static const uint8_t block[] = { SCT_F_CHAN_D, 0xFF, 0x00 };
+	static const uint8_t setup[] = { SCT_F_CARRIER_READY, 0, SCT_F_WORK_MODE, 0, 0, 0, SCT_F_PROCESS_MODE, 0x02 };
+	static const uint8_t loop[] = { SCT_F_WORK_MODE, 0x03, 0x03, 0x00 };
+	static const uint8_t io_out[] = { SCT_F_VOCODER_IO_SET, 0x10 }, io_off[] = { SCT_F_VOCODER_IO_SET, 0x00 };
+	static const uint8_t idle[] = { SCT_F_WORK_MODE, 0, 0, 0 };
+	uint8_t rep[2 + 36], f[9];
+	sct_dmr_stats_t st;
+
+	sct_dmr_init(&port);
+	nsent = 0;
+	CHECK(m->rec_begin != NULL && m->rec_begin());
+	CHECK(nsent == 4 && pkt_is(0, SCT_TYPE_CONTROL, block, sizeof(block)) &&
+	      pkt_is(1, SCT_TYPE_DMR, setup, sizeof(setup)) && pkt_is(2, SCT_TYPE_DMR, loop, sizeof(loop)) &&
+	      pkt_is(3, SCT_TYPE_CONTROL, io_out, sizeof(io_out)));
+	CHECK(!m->rec_frame(f));	// nothing made yet
+	CHECK(!m->play_begin());	// the vocoder is the encoder's
+
+	rep[0] = SCT_F_CHAN_D;
+	rep[1] = 36;
+	for (uint8_t b = 0; b < 3; b++) {	// three blocks, the MCU taking none: the oldest 6 frames go
+		for (uint8_t i = 0; i < 4; i++)
+			memset(&rep[2 + 9 * i], 0x20 + 4 * b + i, 9);
+		chip_packet(rep, sizeof(rep), SCT_TYPE_READ, 100 + 80u * b);
+	}
+	for (uint8_t i = 0; i < 6; i++) {
+		CHECK(m->rec_frame(f) && f[0] == 0x26 + i && f[8] == 0x26 + i);
+	}
+	CHECK(!m->rec_frame(f));
+	sct_dmr_get_stats(&st);
+	CHECK(st.rec_frames == 12 && st.rec_lost == 6);
+
+	nsent = 0;
+	m->rec_end();
+	CHECK(nsent == 2 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)) && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
+	chip_packet(rep, sizeof(rep), SCT_TYPE_READ, 500);	// a late block after the end
+	CHECK(!m->rec_frame(f));
+	nsent = 0;
+	m->rec_end();
+	CHECK(nsent == 0);
+
+	// Not while the DMR side runs; a start takes the chip back from the encoder
+	start();
+	nsent = 0;
+	CHECK(!m->rec_begin() && nsent == 0);
+	m->stop();
+	CHECK(m->rec_begin());
+	nsent = 0;
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
+	CHECK(m->start(&cfg, on_event, NULL));
+	CHECK(nsent > 2 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)) && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
+	CHECK(!m->rec_frame(f));
+	m->stop();
+
+	// A board's codec write that takes the loop-back off the RF chip's modulation: first, and undone after the end
+	static const sct_codec_write_t lol_mute = { 1, 0x12, 0x40 }, lol_level = { 1, 0x12, 0x05 };
+	sct_dmr_port_t pr = port;
+
+	pr.codec_rec = &lol_mute;
+	pr.codec_rec_end = &lol_level;
+	pr.codec_rec_count = 1;
+	sct_dmr_init(&pr);
+	nsent = 0;
+	CHECK(m->rec_begin());
+	CHECK(nsent == 5 && is_codec(0, &lol_mute) && pkt_is(1, SCT_TYPE_CONTROL, block, sizeof(block)) &&
+	      pkt_is(4, SCT_TYPE_CONTROL, io_out, sizeof(io_out)));
+	nsent = 0;
+	m->rec_end();
+	CHECK(nsent == 3 && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)) && is_codec(2, &lol_level));
+	sct_dmr_init(&port);
+}
+
+// The host PCM stream (pcm_start): the work mode and the switch on, each microphone report (LSB first) to the
+// callback, the block it leaves sent MSB first on the chip's request, one per request; the switch off at the end
+static int pcm_calls;
+static int16_t pcm_last_mic0;
+
+static void pcm_cb(const int16_t *mic, int16_t *spk, void *ctx)
+{
+	(void)ctx;
+	CHECK(mic == spk);
+	pcm_calls++;
+	pcm_last_mic0 = mic[0];
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
+		spk[i] = (int16_t)(mic[i] * 2);
+}
+
+static void chip_mic(int16_t first, uint32_t now)
+{
+	uint8_t p[SCT_RX_MAX] = { 0x84, 0xA9, 0x61, 0x01, 0x43, SCT_TYPE_READ, 0x00, 0x00, 0xA0 };
+
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		uint16_t v = (uint16_t)(first + i);
+
+		p[9 + 2 * i] = (uint8_t)v;
+		p[10 + 2 * i] = (uint8_t)(v >> 8);
+	}
+	fake_now = now;
+	sct_dmr_packet(p, 9 + 320 + 1, now);
+}
+
+static void chip_spk_request(uint32_t now)
+{
+	static const uint8_t r[] = { 0x00, 0x00 };
+
+	chip_packet(r, sizeof(r), SCT_TYPE_READ, now);
+}
+
+// Sent packet i is a speaker block whose samples are 2 * (first + i), MSB first
+static bool spk_block_is(int i, int16_t first)
+{
+	static const uint8_t hdr[] = { 0x84, 0xA9, 0x61, 0x01, 0x43, 0x00, 0x00, 0x00, 0xA0 };
+
+	if (i >= nsent || sent[i].len != 9 + 320 + 1 || memcmp(sent[i].pkt, hdr, sizeof(hdr)) != 0 ||
+	    sent[i].pkt[329] != 0)
+		return false;
+	for (int k = 0; k < AUDIO_BLOCK_SAMPLES; k++) {
+		uint16_t v = (uint16_t)(2 * (first + k));
+
+		if (sent[i].pkt[9 + 2 * k] != (uint8_t)(v >> 8) || sent[i].pkt[10 + 2 * k] != (uint8_t)v)
+			return false;
+	}
+	return true;
+}
+
+static int pcm_wakes, pcm_waits;
+static bool pcm_stop_in_cb;
+
+static void pcm_wake(void *ctx)
+{
+	(void)ctx;
+	pcm_wakes++;
+}
+
+static void pcm_wait(void *ctx)
+{
+	(void)ctx;
+	CHECK(sct_dmr_pcm_busy());
+	pcm_waits++;
+}
+
+static void pcm_cb_task(const int16_t *mic, int16_t *spk, void *ctx)
+{
+	CHECK(sct_dmr_pcm_busy());
+	pcm_cb(mic, spk, ctx);
+	if (pcm_stop_in_cb)
+		m->pcm_stop();	// as from the radio's task while the codec runs
+}
+
+// A microphone block and the board task's run it wakes
+static void mic_run(int16_t first, uint32_t now)
+{
+	chip_mic(first, now);
+	sct_dmr_pcm_run();
+}
+
+static void test_pcm(void)
+{
+	static const uint8_t setup[] = { SCT_F_CARRIER_READY, 0, SCT_F_WORK_MODE, 0, 0, 0, SCT_F_PROCESS_MODE, 0x02 };
+	static const uint8_t duplex[] = { SCT_F_WORK_MODE, 0x03, 0x00, 0x00 };
+	static const uint8_t io_off[] = { SCT_F_VOCODER_IO_SET, 0x00 };
+	static const uint8_t on[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4, 0x00, 0x03 };
+	static const uint8_t off[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4, 0x00, 0x00 };
+	static const uint8_t idle[] = { SCT_F_WORK_MODE, 0, 0, 0 };
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	sct_dmr_port_t pr = port;
+	sct_dmr_stats_t st;
+
+	// No switch on the port: refused
+	sct_dmr_init(&port);
+	nsent = 0;
+	CHECK(m->pcm_start != NULL && !m->pcm_start(buf, pcm_cb, NULL) && nsent == 0);
+
+	pr.pcm_ctl = 0x7DF4;
+	sct_dmr_init(&pr);
+	nsent = 0;
+	CHECK(!m->pcm_start(buf, pcm_cb, NULL) && nsent == 0);	// no task to run the callback: refused
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	sct_dmr_init(&pr);
+	nsent = pcm_calls = 0;
+	pcm_stop_in_cb = false;
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	CHECK(nsent == 4 && pkt_is(0, SCT_TYPE_DMR, setup, sizeof(setup)) &&
+	      pkt_is(1, SCT_TYPE_DMR, duplex, sizeof(duplex)) && pkt_is(2, SCT_TYPE_CONTROL, io_off, sizeof(io_off)) &&
+	      sent[3].len == sizeof(on) + 1 && memcmp(sent[3].pkt, on, sizeof(on)) == 0);
+	CHECK(!m->play_begin() && !m->rec_begin() && !m->pcm_start(buf, pcm_cb, NULL));
+
+	// The chip's first request comes before any block: answered by the first one made
+	nsent = 0;
+	chip_spk_request(100);
+	CHECK(nsent == 0);
+	mic_run(-300, 105);
+	CHECK(pcm_calls == 1 && pcm_last_mic0 == -300 && nsent == 1 && spk_block_is(0, -300));
+	// Steady state: a block, then the request for the next
+	mic_run(1000, 125);
+	CHECK(pcm_calls == 2 && nsent == 1);
+	chip_spk_request(126);
+	CHECK(nsent == 2 && spk_block_is(1, 1000));
+	// A block the chip never asked for is replaced by the next; a second request with none made waits
+	mic_run(2000, 145);
+	mic_run(3000, 165);
+	chip_spk_request(166);
+	chip_spk_request(167);
+	CHECK(nsent == 3 && spk_block_is(2, 3000));
+	mic_run(4000, 185);
+	CHECK(nsent == 4 && spk_block_is(3, 4000));
+	sct_dmr_get_stats(&st);
+	CHECK(st.pcm_mic == 5 && st.pcm_spk == 4 && st.pcm_spk_lost == 1 && st.pcm_spk_wait == 2 && st.rx_bad == 0);
+
+	// A chip restart clears the switch: set up again
+	nsent = 0;
+	sct_dmr_restarted(true, 300);
+	CHECK(nsent == 4 && memcmp(sent[3].pkt, on, sizeof(on)) == 0);
+
+	// The end: the switch off and the work mode idle; a report after it goes nowhere
+	nsent = 0;
+	m->pcm_stop();
+	CHECK(nsent == 2 && memcmp(sent[0].pkt, off, sizeof(off)) == 0 && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
+	mic_run(5000, 400);
+	chip_spk_request(401);
+	CHECK(pcm_calls == 5 && nsent == 2);
+	m->pcm_stop();
+	CHECK(nsent == 2);
+
+	// Not while the DMR side runs; a start takes the chip back
+	sct_dmr_init(&pr);
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
+	CHECK(m->start(&cfg, on_event, NULL));
+	nsent = 0;
+	CHECK(!m->pcm_start(buf, pcm_cb, NULL) && nsent == 0);
+	m->stop();
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	nsent = 0;
+	CHECK(m->start(&cfg, on_event, NULL));
+	CHECK(nsent > 2 && memcmp(sent[0].pkt, off, sizeof(off)) == 0 && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
+	m->stop();
+	sct_dmr_init(&port);
+}
+
+// A transmission on the stream's microphone (pcm_tx): the board's record-path codec writes take the codec's outputs
+// off the RF chip's modulation from before key-up to after release. Without them the room's sound went out on the
+// air with silence written to the speaker. Kept through a chip restart, undone by the end and by a DMR start
+static void test_pcm_tx(void)
+{
+	static const sct_codec_write_t lol_mute = { 1, 0x12, 0x40 }, lol_level = { 1, 0x12, 0x05 };
+	static const uint8_t off[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4, 0x00, 0x00 };
+	static const uint8_t setup[] = { SCT_F_CARRIER_READY, 0, SCT_F_WORK_MODE, 0, 0, 0, SCT_F_PROCESS_MODE, 0x02 };
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	sct_dmr_port_t pr = port;
+
+	pr.pcm_ctl = 0x7DF4;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	pr.codec_rec = &lol_mute;
+	pr.codec_rec_end = &lol_level;
+	pr.codec_rec_count = 1;
+	sct_dmr_init(&pr);
+	pcm_stop_in_cb = false;
+	CHECK(m->pcm_tx != NULL);
+
+	// Receive keeps the outputs: the speaker plays the stream's blocks
+	nsent = 0;
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	CHECK(nsent == 4 && codec_count(&lol_mute) == 0);
+
+	// Key-up mutes them once; release gives them back
+	nsent = 0;
+	m->pcm_tx(true);
+	CHECK(nsent == 1 && is_codec(0, &lol_mute));
+	m->pcm_tx(true);
+	CHECK(nsent == 1);
+	mic_run(100, 500);
+	CHECK(codec_count(&lol_level) == 0);
+	// A chip restart during the transmission: muted again before the work mode
+	nsent = 0;
+	sct_dmr_restarted(true, 600);
+	CHECK(nsent == 5 && is_codec(0, &lol_mute) && pkt_is(1, SCT_TYPE_DMR, setup, sizeof(setup)));
+	nsent = 0;
+	m->pcm_tx(false);
+	CHECK(nsent == 1 && is_codec(0, &lol_level));
+	m->pcm_tx(false);
+	CHECK(nsent == 1);
+
+	// The stream's end during a transmission gives them back, after the switch is off
+	m->pcm_tx(true);
+	nsent = 0;
+	m->pcm_stop();
+	CHECK(nsent == 3 && memcmp(sent[0].pkt, off, sizeof(off)) == 0 && is_codec(2, &lol_level));
+	nsent = 0;
+	m->pcm_tx(false);
+	CHECK(nsent == 0);
+
+	// Key-up before the stream runs: nothing to send yet, muted at its start
+	m->pcm_tx(true);
+	CHECK(nsent == 0);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	CHECK(nsent == 5 && is_codec(0, &lol_mute));
+
+	// A DMR start takes the chip back: the outputs too, and the transmission is over
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
+	nsent = 0;
+	CHECK(m->start(&cfg, on_event, NULL));
+	CHECK(codec_count(&lol_level) == 1);
+	m->stop();
+	nsent = 0;
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	CHECK(nsent == 4 && codec_count(&lol_mute) == 0);
+	m->pcm_stop();
+	sct_dmr_init(&port);
+}
+
+// With the board's task (pcm_wake): a microphone block wakes it and waits for its run, one more meanwhile is dropped,
+// the run's block goes on the chip's request; a stop during the run waits for its end and sends no block after it
+static void test_pcm_task(void)
+{
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	sct_dmr_port_t pr = port;
+	sct_dmr_stats_t st;
+
+	pr.pcm_ctl = 0x7DF4;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	sct_dmr_init(&pr);
+	pcm_calls = pcm_wakes = pcm_waits = 0;
+	pcm_stop_in_cb = false;
+	CHECK(m->pcm_start(buf, pcm_cb_task, NULL));
+	nsent = 0;
+	chip_spk_request(100);
+	chip_mic(-300, 105);
+	CHECK(pcm_wakes == 1 && pcm_calls == 0 && nsent == 0 && !sct_dmr_pcm_busy());
+	chip_mic(500, 125);
+	CHECK(pcm_wakes == 1 && pcm_calls == 0);
+	sct_dmr_pcm_run();
+	CHECK(pcm_calls == 1 && pcm_last_mic0 == -300 && nsent == 1 && spk_block_is(0, -300) && !sct_dmr_pcm_busy());
+	sct_dmr_pcm_run();
+	CHECK(pcm_calls == 1 && nsent == 1);
+	sct_dmr_get_stats(&st);
+	CHECK(st.pcm_mic == 1 && st.pcm_mic_lost == 1 && st.pcm_spk == 1);
+
+	// The next block after the run, and its request
+	chip_mic(1000, 145);
+	sct_dmr_pcm_run();
+	chip_spk_request(146);
+	CHECK(pcm_wakes == 2 && pcm_calls == 2 && nsent == 2 && spk_block_is(1, 1000));
+
+	// A stop during the run: the switch off at once, the wait, no block after; a start again once the run ended
+	nsent = 0;
+	chip_spk_request(165);
+	chip_mic(2000, 166);
+	pcm_stop_in_cb = true;
+	sct_dmr_pcm_run();
+	pcm_stop_in_cb = false;
+	CHECK(pcm_calls == 3 && pcm_waits == 1 && nsent == 2 && !sct_dmr_pcm_busy());
+	CHECK(m->pcm_start(buf, pcm_cb_task, NULL));
+	m->pcm_stop();
+	CHECK(pcm_waits == 1);
+	sct_dmr_init(&port);
+}
+
 static void test_field_raw(void)
 {
 	const uint8_t slot_ok[] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x00, SCT_F_DMR_CALL_SLOT, 0x00 };
@@ -2310,6 +2686,7 @@ int main(void)
 {
 	test_build();
 	test_parse();
+	test_pcm_switch();
 	test_boot();
 	test_boot_rom_self();
 	test_voice();
@@ -2338,6 +2715,10 @@ int main(void)
 	test_field_access();
 	test_field_raw();
 	test_play();
+	test_rec();
+	test_pcm();
+	test_pcm_tx();
+	test_pcm_task();
 #if CONFIG_DEBUGLINK
 	test_report_log();
 #endif

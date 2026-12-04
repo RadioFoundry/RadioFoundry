@@ -23,10 +23,6 @@
 #include "usb/usb_device.h"
 #endif
 
-#define DMA0_BASE		0x40020000u	// 7 channels
-#define DMA1_BASE		0x40020400u	// 5 channels
-#define DMA_CHCTL(b, ch)	GD32_REG((b) + 0x08u + 0x14u * (ch))
-#define DMA_CHCTL_CHEN		(1u << 0)
 #define STACK_MARGIN		256u		// what the copy loop's frame may use below the local it is checked by
 
 _Static_assert(GD32STUB_RUN_ADDR == 0x20000000u, "system.c's stub_run_addr");

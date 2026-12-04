@@ -23,14 +23,8 @@
 #include "usb/usb_device.h"
 #endif
 
-// The two DMA controllers, 7 channels each, a channel's control word at 0x08 + 0x14 per channel (AT32F435/437
-// reference manual, "DMA controller"; RadioFoundry uses no DMA on this platform yet, so this guards what a later driver
-// adds)
-#define DMA1_BASE		0x40026400u
-#define DMA2_BASE		0x40026600u
+// The two DMA controllers, 7 channels each (at32f43x.h)
 #define DMA_CHANNELS		7u
-#define DMA_CCTRL(b, ch)	AT32_REG((b) + 0x08u + 0x14u * (ch))
-#define DMA_CCTRL_CHEN		(1u << 0)
 #define STACK_MARGIN		256u		// what the copy loop's frame may use below the local it is checked by
 
 _Static_assert(AT32STUB_RUN_ADDR == 0x20000000u, "system.c's stub_run_addr");
@@ -69,7 +63,7 @@ bool at32_stub_image_ok(const uint8_t *img, uint32_t len)
 static void dma_stop(void)
 {
 	// Only a controller whose clock is on can be running
-	for (uint32_t ch = 0; ch < DMA_CHANNELS; ch++) {
+	for (uint32_t ch = 1; ch <= DMA_CHANNELS; ch++) {
 		if (CRM_AHBEN1 & CRM_AHBEN1_DMA1EN) {
 			DMA_CCTRL(DMA1_BASE, ch) &= ~DMA_CCTRL_CHEN;
 		}

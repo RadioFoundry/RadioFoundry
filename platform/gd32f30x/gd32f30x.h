@@ -164,6 +164,8 @@ static inline uint32_t rcu_pllmf(uint32_t mul)
 #define RCU_APB2EN_PAEN		(1u << 2)	// PA..PG: bits 2..8
 #define RCU_APB2EN_ADC0EN	(1u << 9)
 #define RCU_APB2EN_TIMER0EN	(1u << 11)
+#define RCU_APB2EN_TIMER7EN	(1u << 13)
+#define RCU_APB2EN_ADC2EN	(1u << 15)
 #define RCU_APB2EN_USART0EN	(1u << 14)
 #define RCU_APB1EN_TIMER1EN	(1u << 0)	// TIMER1..TIMER6: bits 0..5
 #define RCU_APB1EN_TIMER3EN	(1u << 2)
@@ -272,6 +274,7 @@ typedef struct {
 #define TIMER_CHCTL1_CH3_PRELOAD	(1u << 11)
 #define TIMER_CHCTL2_CH3EN	(1u << 12)
 #define TIMER_DMAINTEN_UPIE	(1u << 0)
+#define TIMER_DMAINTEN_UPDEN	(1u << 8)	// the update's DMA request
 #define TIMER_SWEVG_UPG		(1u << 0)	// loads PSC and CAR
 
 // USART: STAT0, DATA, BAUD, CTL0..2 (the layout of the STM32F1's USART)
@@ -344,12 +347,36 @@ typedef struct {
 #define ADC_CTL1_ETERC		(1u << 20)
 #define ADC_CTL1_ETSRC_SW	(7u << 17)
 #define ADC_CTL1_SWRCST		(1u << 22)
-// The inserted group: one channel on its own trigger and data register (adc.c's sampling channel)
-#define ADC_ISQ(b)		GD32_REG((b) + 0x38u)	// IL [21:20]; with IL 0 the one conversion is ISQ3's channel [19:15]
-#define ADC_IDATA0(b)		GD32_REG((b) + 0x3Cu)
-#define ADC_CTL1_ETSIC_SW	(7u << 12)	// the inserted trigger is SWICST
-#define ADC_CTL1_ETEIC		(1u << 15)
-#define ADC_CTL1_SWICST		(1u << 21)
+#define ADC_CTL1_DMA		(1u << 8)
+// ADC2: the same registers. Its regular trigger 4 is TIMER7's TRGO
+#define ADC2_BASE		0x40013C00u
+#define ADC_CTL1_ETSRC_T7_TRGO	(4u << 17)
+
+// TIMER7 (APB2, clocked at the core clock): only its counter and TRGO, as a conversion trigger
+#define TIMER7_BASE		0x40013400u
+#define TIMER_CTL1(b)		GD32_REG((b) + 0x04u)
+#define TIMER_CTL1_MMC_UPDATE	(2u << 4)	// TRGO on each update
+
+// DMA0 (channels 0..6) and DMA1 (0..4), channel c
+#define DMA0_BASE		0x40020000u
+#define DMA1_BASE		0x40020400u
+#define DMA_INTF(b)		GD32_REG((b) + 0x00u)
+#define DMA_INTC(b)		GD32_REG((b) + 0x04u)
+#define DMA_CHCTL(b, c)		GD32_REG((b) + 0x08u + 0x14u * (c))
+#define DMA_CHCNT(b, c)		GD32_REG((b) + 0x0Cu + 0x14u * (c))
+#define DMA_CHPADDR(b, c)	GD32_REG((b) + 0x10u + 0x14u * (c))
+#define DMA_CHMADDR(b, c)	GD32_REG((b) + 0x14u + 0x14u * (c))
+#define DMA_CHCTL_CHEN		(1u << 0)
+#define DMA_CHCTL_FTFIE		(1u << 1)
+#define DMA_CHCTL_HTFIE		(1u << 2)
+#define DMA_CHCTL_DIR		(1u << 4)	// memory to peripheral
+#define DMA_CHCTL_CMEN		(1u << 5)	// circular
+#define DMA_CHCTL_MNAGA		(1u << 7)	// the memory address steps
+#define DMA_CHCTL_PWIDTH_16	(1u << 8)
+#define DMA_CHCTL_MWIDTH_16	(1u << 10)
+#define DMA_CHCTL_PWIDTH_32	(2u << 8)
+#define DMA_CHCTL_PRIO_HIGH	(2u << 12)
+#define DMA_INTC_ALL(c)		(0xFu << (4u * (c)))
 
 // USBD: the full-speed device core and its 512-byte packet buffer (the STM32F103's USB device, register for register)
 #define USBD_BASE		0x40005C00u

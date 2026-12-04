@@ -141,15 +141,15 @@ power-on, then:
 
 ```
 rfoundry detect --board BOARD                                  the model the radio reports, and its variant
-rfoundry flash IMAGE --board BOARD --stock FIRMWARE.CDD        install (the DMR boot block from the stock file)
+rfoundry flash IMAGE --board BOARD                             install
 rfoundry restore-stock FIRMWARE.CDD --board BOARD              the stock firmware back (its .CDI and .spi beside it)
 ```
 
 The radio answers its model, and the model differs by MCU (board.toml `[flash.anytone] models`, per `[hardware]`
 variants code). rfoundry writes RadioFoundry only to a variant that runs the board's image, a stock set only to a radio
 whose model the set's `.spi` names, and with `--variant CODE` only when the radio is that
-variant. The image always carries the DMR baseband's boot block in the board's slot: from the image (`tools/modem_boot.py`
-merged it) or from `--stock`; `--codec keep` is refused. A frame the radio refuses is sent again (3 times); a failed or
+variant. The image goes in as built or released: it needs nothing from the stock file, and `--stock` and `--codec` are
+ignored. A frame the radio refuses is sent again (3 times); a failed or
 stopped write leaves the radio in update mode, and the same command writes again.
 
 ### USB access

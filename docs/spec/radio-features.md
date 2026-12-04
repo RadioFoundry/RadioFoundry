@@ -567,8 +567,9 @@ then plays each segment of the pattern as one tone on the board's own tone gener
 once at the end, timed by the radio poll: a segment ends on the first poll at or after its length, counted from the first poll after
 the pattern starts. The poll it starts in doesn't count, so a segment never plays shorter than its length (up to one poll
 longer). `level` is the
-same level a PCM beep would play at. The board ignores the hook while it transmits. `beep.played` counts these
-beeps too.
+same level a PCM beep would play at. A board whose tone needs time to settle sets `hal_radio_t.beep_lead_ms`: each
+tone first runs that long at level 0, and a silent segment before a tone shorter than the lead is stretched to it. The
+board ignores the hook while it transmits. `beep.played` counts these beeps too.
 
 To hear the beeps in context, `tools/beep_reel.py` makes a video of the UI simulator's screen in which every beep sounds
 in a scene that sounds it on a radio, captioned (`build/beep-reel/beep_reel.mp4`; needs ffmpeg built with libass). It

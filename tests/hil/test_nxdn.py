@@ -86,12 +86,14 @@ PEAK_MIN = 1000         # decoded speech peaks at thousands (test_dmr_voice.py)
 FRAME_MS = 80.0
 MISSING_FRAMES = 4      # the bench receiver's sync takes a frame or two to find the carrier, the release frame ends it
 MAX_CRC_FAIL = 1
+MODEM_LATE = 12         # voice frames of an over a modem's encoder may miss: the header ahead of the voice, its start
 TEST_RAN = 5
 TEST_UNIT = 1234
 TEST_GROUP = 77
 NXDN_SYNC = "CDF59"     # the FSW, ten symbols (TS 1-A 4.3)
 SYNC_LEN = 10
 RATES = {"9600": (4800, 2400), "4800": (2400, 1050)}    # bit/s -> (symbols/s, outer deviation Hz, TS 1-A table 3.3-1)
+SHAPE = "nxdn"          # the bench's 4FSK pulse (and matched filter): RRC times the shaper, TS 1-A 3.4
 # What stops the receive copy's interrupt, by chip family: (CHIP_REG chip and page, None for an SoC register; the
 # register; its bit; True when setting the bit stops it). The provider's watchdog must undo it
 LOST_COPY = {
@@ -308,19 +310,21 @@ def test_nxdn_tx_off_air(radio, sdr_bench, pytestconfig, rate):
 
 def key_over(radio, sdr_bench, mhz, rate, v0):
     """One over of PTT_S at rate, sliced by the bench's 4FSK receiver on mhz. Returns (the job, its last record, how
-    much the radio's nxdn.tx_calls and nxdn.tx_underruns grew since the view v0)"""
+    much the radio's nxdn.tx_calls, nxdn.tx_underruns, nxdn.modem_tx_frames and nxdn.tx_filler grew since the view v0,
+    and whether its modem encodes the voice: dmr.modem_voice)"""
     baud, dev = RATES[rate]
     with sdr_bench.lease():
-        job = sdr_bench.fsk4_rx_start(mhz, PTT_S + 4, baud=baud, shape="rrc", sync=NXDN_SYNC,
+        job = sdr_bench.fsk4_rx_start(mhz, PTT_S + 4, baud=baud, shape=SHAPE, sync=NXDN_SYNC,
                                       sync_len=SYNC_LEN, nominal_dev_hz=dev)
         time.sleep(0.5)
         radio.ptt_for(PTT_S)
         radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
         done = job.wait(PTT_S + 20)
-    v = radio.view(["nxdn"])
+    v = radio.view(["nxdn", "dmr"])
     grew = tuple((as_int(v.get(f"nxdn.{k}")) or 0) - (as_int(v0.get(f"nxdn.{k}")) or 0)
-                 for k in ("tx_calls", "tx_underruns"))
-    print(f"\nnxdn tx: calls +{grew[0]}, underruns +{grew[1]}; bench {done.get('summary')}")
+                 for k in ("tx_calls", "tx_underruns", "modem_tx_frames", "tx_filler")) + (v.get("dmr.modem_voice") == "1",)
+    print(f"\nnxdn tx: calls +{grew[0]}, underruns +{grew[1]}, modem frames +{grew[2]}, filler +{grew[3]}; "
+          f"bench {done.get('summary')}")
     return job, done, grew
 
 
@@ -344,6 +348,10 @@ def check_over(over, rate, ran, src, dst):
     assert m["crc_fail"] <= MAX_CRC_FAIL, f"{m['crc_fail']} SACCH / FACCH1 CRC failures"
     assert grew[0] == 1, f"the radio counted {grew[0]} NXDN calls"
     assert grew[1] == 0, "the air ran dry during the call"
+    if grew[4]:
+        # The modem's encoder gives the voice (modem-sct.md 7.2): one frame each 20 ms, silence only before the first
+        assert grew[2] >= PTT_S * 1000 / 20 - MODEM_LATE, f"the modem gave {grew[2]} voice frames in a {PTT_S} s over"
+        assert grew[3] <= MODEM_LATE, f"{grew[3]} silence frames stood in for the modem's"
 
 
 @pytest.mark.feature("nxdn")
@@ -423,7 +431,7 @@ def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None)
                 n = len(data) * 4
                 assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
                 # clip_hz: a bench board's deviation limit, which the 9600 bit/s shape's overshoot passes
-                tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / baud + 2, symbols=n, hex=data.hex(), shape="rrc",
+                tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / baud + 2, symbols=n, hex=data.hex(), shape=SHAPE,
                                         baud=baud, dev_hz=dev, clip_hz=4064)
                 tx.wait(n / baud + 30)
             time.sleep(0.6)
@@ -694,7 +702,7 @@ def test_nxdn_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
                 calls = scan_calls(kind, as_int(core.get("zone_size"), 0), SCAN_CALLS)
                 for _ in range(calls):
                     tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / baud + 2, symbols=n, hex=data.hex(),
-                                            shape="rrc", baud=baud, dev_hz=dev, clip_hz=4064)
+                                            shape=SHAPE, baud=baud, dev_hz=dev, clip_hz=4064)
                     while held is None and not tx.req.done.is_set():
                         x = radio.link.view(["core", "features", "nxdn"])
                         # Dual watch on a radio with a second receiver (dual.both=1): that one takes the other

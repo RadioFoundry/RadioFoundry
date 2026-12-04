@@ -148,13 +148,10 @@ one of them, and which keys start the update mode. The steps differ from the lis
    variant it is. If you know the variant, you can pick it first; the installer stops if the radio reports another one.
    A variant RadioFoundry has no image for is refused: nothing is written, and its original firmware can still be
    written back (below).
-3. **Boot Block.** The radio's DMR chip needs a small boot block from the manufacturer's firmware at every power-up.
-   RadioFoundry doesn't ship it. Pick your copy of the radio's original firmware file (`.CDD`, any version for the
-   radio). The installer finds the block in it and checks it; the file stays on your computer, and the browser keeps
-   only the block for the next install.
-4. **Install.** The installer writes the image in small frames, each confirmed by the radio, and takes a minute or two.
-   If the write stops (a cable pulled, **Stop**), the radio stays in update mode: choose **Write Again**.
-5. **Done.** The radio installs the image on its own and restarts. Don't turn it off while it does.
+3. **Install.** The installer writes the image in small frames, each confirmed by the radio, and takes a minute or two.
+   The image is complete as released, DMR included: no original firmware file is needed. If the write stops (a cable
+   pulled, **Stop**), the radio stays in update mode: choose **Write Again**.
+4. **Done.** The radio installs the image on its own and restarts. Don't turn it off while it does.
 
 These radios have no backup in the installer: back up the codeplug with the manufacturer's CPS first. To put the
 original firmware back, choose **Help**, pick the radio and the original firmware, and select the three files of one
@@ -330,12 +327,11 @@ rfoundry flash --release latest
 ### Radios with the manufacturer's update mode
 
 On a radio installed through the manufacturer's update mode (above), rfoundry speaks that mode over the radio's USB
-serial port. Put the radio in update mode first. `--stock` is the radio's original firmware file (`.CDD`), which
-gives the DMR boot block:
+serial port. Put the radio in update mode first. The install needs no original firmware file:
 
 ```
 rfoundry detect --board BOARD                                      # the model and variant the radio reports
-rfoundry flash --release latest --board BOARD --stock FIRMWARE.CDD  # install
+rfoundry flash --release latest --board BOARD                       # install
 rfoundry restore-stock FIRMWARE.CDD --board BOARD                   # the original firmware back (.CDI, .spi beside it)
 ```
 

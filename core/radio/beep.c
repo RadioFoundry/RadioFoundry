@@ -143,13 +143,16 @@ void beep_init_tone(void (*tone)(uint16_t hz, uint8_t level), uint8_t lead_ms)
 	tone_pending = false;
 }
 
-// Segment tone_seg from tone_at (its start). A gap before a tone, with a lead, runs that tone silent
+// Segment tone_seg from tone_at (its start). A gap before a tone, with a lead, runs that tone silent, and a gap
+// shorter than the lead is stretched to it: the tone gets the whole of its settling time
 static void tone_seg_start(void)
 {
 	const beep_seg_t *s = &tone_segs[tone_seg];
 	tone_at += s->ms;
 	if (s->hz == 0 && tone_lead_ms != 0 && tone_seg + 1u < tone_n &&
 	    tone_segs[tone_seg + 1u].hz != 0) {
+		if (s->ms < tone_lead_ms)
+			tone_at += tone_lead_ms - s->ms;
 		tone_seg++;
 		tone_lead = true;
 		tone_fn(tone_segs[tone_seg].hz, 0);

@@ -792,7 +792,8 @@ static void test_beep_tone(void)
 	beep_tone_run(3200);
 	CHECK(tone_calls == 4 && tone_hz[1] == 0 && tone_hz[2] == 900 && tone_hz[3] == 0 && !beep_busy());
 
-	// A lead: each tone runs silent (level 0) that long first; a gap before a tone runs that tone silent
+	// A lead: each tone runs silent (level 0) that long first; a gap before a tone runs that tone silent, at least the
+	// lead long
 	beep_init_tone(fake_tone, 40);
 	tone_calls = 0;
 	beep_play(BEEP_KEY, 70, false);
@@ -809,11 +810,15 @@ static void test_beep_tone(void)
 	beep_tone_run(5000);			// 1200 Hz silent to 5040, sounding to 5090
 	beep_tone_run(5040);
 	CHECK(tone_calls == 2 && tone_hz[1] == 1200 && tone_lvl[1] == 100);
-	beep_tone_run(5090);			// the gap: 900 Hz silent to 5120
+	beep_tone_run(5090);			// the 30 ms gap, stretched to the lead: 900 Hz silent to 5130
 	CHECK(tone_calls == 3 && tone_hz[2] == 900 && tone_lvl[2] == 0);
-	beep_tone_run(5120);
+	beep_tone_run(5129);
+	CHECK(tone_calls == 3);
+	beep_tone_run(5130);
 	CHECK(tone_calls == 4 && tone_hz[3] == 900 && tone_lvl[3] == 100);
-	beep_tone_run(5190);
+	beep_tone_run(5199);
+	CHECK(tone_calls == 4 && beep_busy());
+	beep_tone_run(5200);
 	CHECK(tone_calls == 5 && tone_hz[4] == 0 && !beep_busy());
 
 	// A new pattern replaces one still sounding

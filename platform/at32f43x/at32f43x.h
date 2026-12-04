@@ -46,6 +46,7 @@ typedef enum {
 	TMR6_DAC_GLOBAL_IRQn = 54,
 	TMR7_GLOBAL_IRQn = 55,
 	DMA1_Channel1_IRQn = 56,
+	DMA1_Channel2_IRQn = 57,
 	OTGFS1_IRQn = 67,
 	OTGFS2_IRQn = 77,
 } IRQn_Type;
@@ -147,6 +148,7 @@ typedef enum {
 #define CRM_APB2EN_USART1EN	(1u << 4)
 #define CRM_APB2EN_USART6EN	(1u << 5)
 #define CRM_APB2EN_ADC1EN	(1u << 8)
+#define CRM_APB2EN_ADC2EN	(1u << 9)
 #define CRM_APB2EN_SCFGEN	(1u << 14)
 #define CRM_APB2EN_ACCEN	(1u << 29)
 
@@ -214,6 +216,31 @@ typedef struct {
 // TMR2..TMR7 on APB1: the STM32's general-purpose timer layout. Their clock is twice APB1 when APB1 is divided (it
 // always is here), so the core clock
 #define TMR_BASE(n)		(0x40000000u + 0x400u * ((n) - 2u))
+#define TMR_CTRL2(b)		AT32_REG((b) + 0x04u)
+#define TMR_CTRL2_PTOS_OVF	(2u << 4)	// TRGOUT on each overflow
+
+// DMA1 and DMA2, channel c (1..7), with the flexible request mapping (DMAMUX, its registers in the same block)
+#define DMA1_BASE		0x40026400u
+#define DMA2_BASE		0x40026600u
+#define DMA_CLR(b)		AT32_REG((b) + 0x04u)	// four flags a channel, from bit 4 x (c - 1)
+#define DMA_CCTRL(b, c)		AT32_REG((b) + 0x08u + 0x14u * ((c) - 1u))
+#define DMA_CDTCNT(b, c)	AT32_REG((b) + 0x0Cu + 0x14u * ((c) - 1u))
+#define DMA_CPADDR(b, c)	AT32_REG((b) + 0x10u + 0x14u * ((c) - 1u))
+#define DMA_CMADDR(b, c)	AT32_REG((b) + 0x14u + 0x14u * ((c) - 1u))
+#define DMA_MUXSEL(b)		AT32_REG((b) + 0x100u)
+#define DMA_MUXCCTRL(b, c)	AT32_REG((b) + 0x104u + 4u * ((c) - 1u))	// the request [6:0]
+#define DMA_CLR_ALL(c)		(0xFu << (4u * ((c) - 1u)))
+#define DMA_MUXSEL_TBL_SEL	(1u << 0)	// the flexible mapping table
+#define DMA_REQ_ADC2		36u
+#define DMA_REQ_USART1_RX	24u
+#define DMA_CCTRL_CHEN		(1u << 0)
+#define DMA_CCTRL_FDTIEN	(1u << 1)
+#define DMA_CCTRL_HDTIEN	(1u << 2)
+#define DMA_CCTRL_LM		(1u << 5)	// circular
+#define DMA_CCTRL_MINCM		(1u << 7)	// memory address increments
+#define DMA_CCTRL_PWIDTH_16	(1u << 8)
+#define DMA_CCTRL_MWIDTH_16	(1u << 10)
+#define DMA_CCTRL_CHPL_HIGH	(2u << 12)
 
 // USART: STS, DT, BAUDR, CTRL1..3 (the STM32F1's layout; BAUDR is the plain clock / baud divider)
 typedef struct {
@@ -286,6 +313,12 @@ typedef struct {
 #define ADC_PSQ(b)		AT32_REG((b) + 0x38u)	// PCLEN [21:20]; with PCLEN 0 the one conversion is PSN4's channel [19:15]
 #define ADC_PDT1(b)		AT32_REG((b) + 0x3Cu)
 #define ADC_CTRL2_PCSWTRG	(1u << 22)	// start the preempted group (its external trigger stays off: PCETE 0)
+#define ADC_CTRL2_OCDMAEN	(1u << 8)	// a DMA request each ordinary conversion
+#define ADC_CTRL2_OCDRCEN	(1u << 9)	// ... past the DMA's count (circular)
+#define ADC_CTRL2_OCETE_RISE	(1u << 28)
+#define ADC_CTRL2_OCTESEL_TMR7	((1u << 31) | (0xEu << 24))	// OCTESEL 11110: TMR7's TRGOUT
+// ADC2: the same registers
+#define ADC2_BASE		0x40012100u
 #define ADCCOM_CCTRL		AT32_REG(0x40012304u)
 #define ADCCOM_CCTRL_ADCDIV_MASK	(0xFu << 16)
 #define ADCCOM_CCTRL_ADCDIV_4	(2u << 16)	// HCLK / 4: 30 MHz at 120 MHz (the ADC runs up to 80 MHz)

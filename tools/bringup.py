@@ -75,7 +75,7 @@ def _boards():
         return _BOARDS
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import boards as registry
-    sws = switches()
+    sws = switches() + derived_switches()
     out = {}
     try:
         for bid, b in registry.load(ROOT).items():
@@ -98,6 +98,14 @@ def switches():
     if not m:
         die("no FEATURES list in config/features.mk")
     return m.group(1).replace("\\\n", " ").split()
+
+
+def derived_switches():
+    """The switches config/features.mk derives from others (CONFIG_IMBE from CONFIG_P25 and BOARD_NO_PCM): the build
+    defines them beside FEATURES (FEATURE_DEFS), and a test may need one (needs_switch)."""
+    text = open(os.path.join(ROOT, "config", "features.mk")).read()
+    m = re.search(r"^FEATURE_DEFS\s*:=\s*\$\(foreach f,\$\(FEATURES\)([^,]*),", text, re.M)
+    return m.group(1).split() if m else []
 
 
 def load_features(path=FEATURES_TOML):
@@ -218,7 +226,8 @@ def resolve(board, e):
 
 
 def absent_switches(board):
-    """The switches a board leaves out by design: n/a, not written, or off in its default build. A test marked
+    """The switches a board leaves out by design: n/a, not written, or off in its default build (a derived one
+    included: CONFIG_IMBE is off on a board without a PCM path). A test marked
     needs_switch for one of them skips not_built there, and bring-up excuses that (tests/hil/bringup_plugin.py)."""
     bd = _boards()[board]
     return sorted(set(bd["unsupported"]) | set(bd["not_written"]) | {s for s, v in bd["config"].items() if v != "y"})

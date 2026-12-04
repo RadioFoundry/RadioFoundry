@@ -70,8 +70,11 @@ static inline bool at32_pin_read(at32_gpio_t *port, uint16_t pin)
 // ADC1 (adc.c): calibrate and power up once, then read a channel (0..18), 12 bits. Any task may read
 void at32_adc_init(void);
 uint16_t at32_adc_read(uint8_t ch);
-// The sampling channel (adc.c): ch converted by the preempted group, started from an interrupt (mcu_io.h)
-void at32_adc_sample_init(uint8_t ch);
+// The stream (adc.c): ch converted at hz on ADC2, each reading stored by DMA into buf (len readings, circular)
+void at32_adc_stream_start(uint8_t ch, uint32_t hz, uint16_t *buf, uint16_t len);
+void at32_adc_stream_stop(void);
+uint16_t at32_adc_stream_left(void);	// readings until the DMA wraps
+void at32_adc_stream_ack(void);
 
 // DAC (dac.c): channel 0 (DAC1) on PA4, 1 (DAC2) on PA5. Init makes the pin analog and starts the channel at 0; write
 // takes 12 bits

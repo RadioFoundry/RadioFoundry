@@ -63,6 +63,12 @@ typedef struct {
 	// the return to receive
 	const sct_codec_write_t *codec_mic_off;
 	const sct_codec_write_t *codec_mic_on;
+	// Optional: codec writes sent before the encoder runs for another air mode's transmission (rec_begin), and their
+	// undo after (rec_end), codec_rec_count of each: the work mode's loop-back plays the encoded microphone on the
+	// codec's outputs, and any output that reaches the RF chip's modulation is muted while the RF chip sends that mode
+	const sct_codec_write_t *codec_rec;
+	const sct_codec_write_t *codec_rec_end;
+	uint8_t codec_rec_count;
 	// Optional: codec writes sent at each start, after the start packet: a codec setting the chip's own set-up
 	// doesn't make, such as a filter with less delay (modem-sct.md 5)
 	const sct_codec_write_t *codec_start;
@@ -71,6 +77,15 @@ typedef struct {
 	// state has them then: a setting that differs by band, for example. Also sent once at start, so that a
 	// transmission's are never the chip's first (modem-sct.md 5). Returns how many (0: none)
 	uint8_t (*tx_fields)(const sct_field_t **fields, void *ctx);
+	// Optional: the data memory word of the chip's host PCM switch (its boot block's, modem-sct.md 7.3): bit 0 sends
+	// the microphone to the MCU, bit 1 plays the MCU's blocks on the speaker. 0: none, and pcm_start can't
+	uint16_t pcm_ctl;
+	// With pcm_ctl: the board's task that runs the PCM stream's callback (sct_dmr_pcm_run), so a slow one (a
+	// vocoder) doesn't hold up the packets. pcm_wake asks for a run, from the task that feeds packets; pcm_wait
+	// returns once no run is under way (sct_dmr_pcm_busy), and pcm_stop calls it so the caller's buffer is free when
+	// it returns. NULL: pcm_start can't
+	void (*pcm_wake)(void *ctx);
+	void (*pcm_wait)(void *ctx);
 	// Optional: true once the chip has booted (start fails before). NULL: always
 	bool (*ready)(void *ctx);
 	// Optional: a recursive lock around the engine, taken by every entry (the stack's task calls the hal functions,
@@ -107,6 +122,13 @@ typedef struct {
 	uint32_t drain_silent;	// transmissions with frames sent, ended by the drain time-out with no packet meanwhile
 	uint32_t rx_late;	// received voice bursts skipped: the poll came five bursts late or more (a stalled task)
 	uint32_t play_blocks;	// voice blocks of frames the MCU gave the vocoder to play (play_frame)
+	uint32_t rec_frames;	// frames the encoder gave the MCU (rec_begin)
+	uint32_t rec_lost;	// ... of them dropped: the MCU took none for REC_FRAMES frames
+	uint32_t pcm_mic;	// microphone blocks the chip sent (pcm_start), each given to the callback
+	uint32_t pcm_spk;	// speaker blocks sent to the chip, each on its request
+	uint32_t pcm_spk_lost;	// ... made but never sent: no request came before the next block replaced it
+	uint32_t pcm_spk_wait;	// requests that found no block made yet (answered with the next one)
+	uint32_t pcm_mic_lost;	// microphone blocks dropped: the callback was still on the previous one (pcm_wake)
 	uint32_t first_ms;	// the poll time of the first of either, 0 none yet
 	uint8_t first[4];	// ... then: the transmission's state, its queued frames, the last event and NAK codes
 } sct_dmr_stats_t;
@@ -131,6 +153,10 @@ extern const hal_dmr_modem_t sct_dmr_modem;
 
 // One packet from the chip (as sct_rx_feed gives it), at task level. Events go to the stack from here
 void sct_dmr_packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms);
+// The PCM stream's callback on the microphone block waiting, if one is (pcm_wake): from the board's task, never
+// with the lock held
+void sct_dmr_pcm_run(void);
+bool sct_dmr_pcm_busy(void);
 // Pacing and timeouts. Call it every few ms while the modem runs (every 10 ms at the least)
 void sct_dmr_poll(uint32_t now_ms);
 // The board's carrier detection, as CARRIER_READY's value: 0 no carrier, 1 a carrier, 2 a carrier whose

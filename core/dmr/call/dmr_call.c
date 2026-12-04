@@ -1765,9 +1765,13 @@ static bool slot_unverified(uint32_t now)
 
 static void tx_access(uint32_t now)
 {
-	if (s.data_active) {	// the repeater is up now (the list's owner did the listen before talk)
-		if (!slot_unverified(now))
+	if (s.data_active) {	// the list's owner did the listen before talk
+		if (s.cfg.rmo && !repeater_up(now)) {
+			s.slot_waiting = false;
+			tx_wakeup(now);	// the repeater dropped while the list waited for the slot: wake it, as voice does
+		} else if (!slot_unverified(now)) {
 			tx_start_data(now);
+		}
 		return;
 	}
 	if (voice_channel_busy(now)) {
@@ -2384,8 +2388,8 @@ static void view_update(uint32_t now)
 		state = s.rx != RXC_NONE || data_receiving(now) ? DMR_CALL_STATE_RX : DMR_CALL_STATE_IDLE;
 
 	switch (s.tx) {
-	case TX_ACCESS:
-		phase = DMR_CALL_PHASE_TX_ACCESS;
+	case TX_ACCESS:		// a burst list waiting for the slot is the list's, as during its wake-up
+		phase = s.data_active ? DMR_CALL_PHASE_TX_DATA : DMR_CALL_PHASE_TX_ACCESS;
 		break;
 	case TX_PERMIT:		// still receiving: not on air yet
 		phase = DMR_CALL_PHASE_TX_PERMIT;

@@ -11,15 +11,12 @@ variants code). The tools write a vendor firmware set only to a radio whose mode
 .spi names, and RadioFoundry only to a variant whose image this board is (an Artery radio has none: it is refused,
 while its own stock firmware can still go back).
 
-The image the radio takes for RadioFoundry carries the DMR baseband's boot block in the board's modem boot slot,
-merged from the user's own stock file on their machine (modemboot.py): never in a release.
+RadioFoundry goes in as the image is built or released, from the application base: nothing from the stock file is
+merged in.
 """
-import hashlib
 import os
 import struct
 import time
-
-from . import modemboot
 
 ACK, NAK = 0x06, 0x15
 HELLO = b"UPDATE"
@@ -179,36 +176,13 @@ def read_stock(path):
     return stock_set(cdd, cdi, spi)
 
 
-def check_fits(board, addr, data):
-    if addr != board.app_base or not data or addr + len(data) > board.flash_end:
+def check_fits(board, addr, data, end=None):
+    """The image must sit in the application area, up to end: the board's flash_end, and for a restore its restore_end
+    (the original firmware can be larger than an image and its modem boot slot)"""
+    end = board.flash_end if end is None else end
+    if addr != board.app_base or not data or addr + len(data) > end:
         raise UpdateError("the image (%d bytes at 0x%08X) doesn't fit the application area 0x%08X..0x%08X"
-                          % (len(data), addr, board.app_base, board.flash_end))
-
-
-def boot_slot(board):
-    """(start, end) of the board's modem boot slot"""
-    if not board.codec_slot:
-        raise UpdateError("%s has no modem boot slot" % board.name)
-    return board.codec_slot
-
-
-def split_image(board, image):
-    """(application, boot block or None) of an image from the application base: one with the boot block merged in
-    (tools/modem_boot.py) carries it, checked by its hash, at the slot"""
-    slot = boot_slot(board)[0] - board.app_base
-    blk = bytes(image[slot:slot + modemboot.BOOT_LEN])
-    if len(blk) == modemboot.BOOT_LEN and hashlib.sha256(blk).hexdigest() == modemboot.BOOT_SHA256:
-        return bytes(image[:slot]).rstrip(b"\xff"), blk
-    return bytes(image), None
-
-
-def install_image(board, app, block):
-    """What the update mode writes for RadioFoundry: the application, 0xFF up to the slot, the boot block"""
-    start, end = boot_slot(board)
-    try:
-        return modemboot.merge(app, board.app_base, start, end, block)
-    except modemboot.ModemBootError as e:
-        raise UpdateError(str(e))
+                          % (len(data), addr, board.app_base, end))
 
 
 # ---------------------------------------------------------------------------------------------------------------

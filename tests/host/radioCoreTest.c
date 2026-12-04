@@ -7133,6 +7133,14 @@ static bool scan_holds_on(uint16_t number, uint32_t ms, uint16_t *visits)
 // ---- P25 conventional in the radio core (docs/spec/p25.md 7): the far radio is a P25 engine on the other fake
 // provider; it transmits calls the radio under test hears, and hears what the radio sends ----
 #include "p25/p25Voice.h"
+#if !CONFIG_IMBE
+// The build without the voice codec (radioCoreTestP25NoCodec) runs only test_p25_no_codec, but the other P25 tests
+// still link, unoptimized too: no voice stats there
+void p25VoiceGetStats(p25_voice_stats_t *out)
+{
+	memset(out, 0, sizeof *out);
+}
+#endif
 
 static p25_engine_t far_eng;
 static bool far_running, far_tx;
@@ -7211,7 +7219,9 @@ static void setup_codeplug_p25(void)
 	setup_codeplug();
 	add(3, "P25 simp", 446100000, RADIO_MODE_P25, false, 2);	// zone Local, position 2
 	radio_p25_reset_stats();
+#if CONFIG_IMBE
 	p25VoiceResetStats();
+#endif
 	air_nofit = false;
 	lend_refuse = false;
 	memset(fair, 0, sizeof(fair));
@@ -8711,6 +8721,26 @@ static void test_p25_conv_wacn_nogo(void)
 
 #endif
 
+#if !CONFIG_IMBE
+// A build without the voice codec (BOARD_NO_PCM): P25 receives, and PTT is refused before anything is queued, since
+// an over would carry only silence
+static void test_p25_no_codec(void)
+{
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	CHECK(radio_p25_running() && fair[0].open);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_AIR_NO_TX && !hw.keyed && fair[0].qn == 0);
+	run(100);
+	CHECK(!hw.keyed && !fair[0].on && fair[0].qn == 0);
+	req(RREQ_PTT, 0);
+	run(50);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+}
+#endif
+
 static void test_p25(void)
 {
 #if CONFIG_P25_TRUNK
@@ -8989,6 +9019,13 @@ static bool mv_refuse;
 static bool mv_begin(void) { mv_begins++; return !mv_refuse; }
 static void mv_frame(const uint8_t ambe72[9]) { (void)ambe72; mv_frames++; }
 static void mv_end(void) { mv_ends++; }
+// Its encoder (record hooks): one frame each call, a count in its first byte
+// Ending the encoder may touch the transmit audio (a codec's outputs), so it ends only with the transmitter off
+static int mv_rec_begins, mv_rec_ends, mv_rec_frames;
+static bool mv_rec_end_keyed;
+static bool mv_rec_begin(void) { mv_rec_begins++; return true; }
+static bool mv_rec_frame(uint8_t ambe72[9]) { memset(ambe72, mv_rec_frames++ & 0xFF, 9); return true; }
+static void mv_rec_end(void) { mv_rec_ends++; mv_rec_end_keyed |= hw.keyed; }
 
 static void test_modem_voice_nxdn(void)
 {
@@ -9035,6 +9072,28 @@ static void test_modem_voice_nxdn(void)
 	radio_nxdn_stats(&st);
 	CHECK(mv_begins == 2 && mv_frames == 0 && st.modem_refused == 1 && mv_ends == 1);
 	mv_refuse = false;
+
+	// Transmit: the modem's encoder runs from the key-up to the end, and every voice frame on air is its
+	mv_modem.rec_begin = mv_rec_begin;
+	mv_modem.rec_frame = mv_rec_frame;
+	mv_modem.rec_end = mv_rec_end;
+	run(300);
+	radio_nxdn_stats(&st);
+	uint32_t filler0 = st.tx_filler;
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(sm.view.state == RS_TX && mv_rec_begins == 1 && mv_rec_ends == 0 && mv_rec_frames >= 30);
+	req(RREQ_PTT, 0);
+	run(5);
+	CHECK(sm.view.state == RS_TX && hw.keyed && mv_rec_ends == 0);	// the queued frames are still on air
+	for (int i = 0; i < 100 && sm.view.state != RS_IDLE; i++)
+		run(5);
+	radio_nxdn_stats(&st);
+	CHECK(sm.view.state == RS_IDLE && mv_rec_ends == 1 && !mv_rec_end_keyed &&
+	      st.modem_tx_frames == (uint32_t)mv_rec_frames && st.tx_filler == filler0);
+	mv_modem.rec_begin = NULL;
+	mv_modem.rec_frame = NULL;
+	mv_modem.rec_end = NULL;
 	board.dmr = &sim_modem;
 	CHECK(!radio_nxdn_modem_voice());	// no play hooks: the DMR side's voice path, as before
 }
@@ -12173,6 +12232,11 @@ int main(void)
 	test_modem_voice_nxdn();
 #endif
 	printf("# radioCoreTestModemVoice: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+	return failures != 0;
+#endif
+#if CONFIG_P25 && !CONFIG_IMBE
+	test_p25_no_codec();
+	printf("# radioCoreTestP25NoCodec: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 #endif
 	test_tx_limit_op();

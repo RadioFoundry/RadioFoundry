@@ -21,9 +21,10 @@
    "rom_base": 134217728,
    "app_base": 134242304,
    "flash_end": 135266304,
+   "restore_end": 135266304,
    "app_region": [
     134242304,
-    135262208
+    135266304
    ],
    "sectors": [
     [
@@ -1903,27 +1904,16 @@
    ],
    "keep_codec_supported": false,
    "first_stage": null,
-   "codec_tool": "modem_boot",
+   "codec_tool": null,
    "codec_stock": [],
    "codec": {
-    "id": "d578uv-boot",
-    "windows": [
-     [
-      135262208,
-      4096
-     ]
-    ],
+    "id": null,
+    "windows": [],
     "installed": [],
-    "sources": [
-     "AT-D578UV stock firmware (.CDD), any build",
-     "a program flash read of the radio"
-    ]
+    "sources": null
    },
-   "codec_code": 135262208,
-   "codec_slot": [
-    135262208,
-    135266304
-   ],
+   "codec_code": null,
+   "codec_slot": null,
    "codec_run": null,
    "codec_tables": null,
    "loader_id": null,
@@ -2018,9 +2008,10 @@
    "rom_base": 134217728,
    "app_base": 134242304,
    "flash_end": 135266304,
+   "restore_end": 138346496,
    "app_region": [
     134242304,
-    135262208
+    135266304
    ],
    "sectors": [
     [
@@ -4540,27 +4531,16 @@
    ],
    "keep_codec_supported": false,
    "first_stage": null,
-   "codec_tool": "modem_boot",
+   "codec_tool": null,
    "codec_stock": [],
    "codec": {
-    "id": "d578uva-boot",
-    "windows": [
-     [
-      135262208,
-      4096
-     ]
-    ],
+    "id": null,
+    "windows": [],
     "installed": [],
-    "sources": [
-     "AT-D578UV stock firmware (.CDD), any build",
-     "a program flash read of the radio"
-    ]
+    "sources": null
    },
-   "codec_code": 135262208,
-   "codec_slot": [
-    135262208,
-    135266304
-   ],
+   "codec_code": null,
+   "codec_slot": null,
    "codec_run": null,
    "codec_tables": null,
    "loader_id": null,
@@ -4647,6 +4627,7 @@
    "rom_base": 50331648,
    "app_base": 50380800,
    "flash_end": 51380224,
+   "restore_end": 51380224,
    "app_region": [
     50384896,
     51281920
@@ -4824,6 +4805,7 @@
    "rom_base": 134217728,
    "app_base": 134266880,
    "flash_end": 135266304,
+   "restore_end": 135266304,
    "app_region": [
     134266880,
     135004160
@@ -5003,6 +4985,7 @@
    "rom_base": 50331648,
    "app_base": 50380800,
    "flash_end": 51380224,
+   "restore_end": 51380224,
    "app_region": [
     50380800,
     51281920
@@ -5127,6 +5110,7 @@
    "rom_base": 50331648,
    "app_base": 50380800,
    "flash_end": 51380224,
+   "restore_end": 51380224,
    "app_region": [
     50380800,
     51281920
@@ -5260,6 +5244,7 @@
    "rom_base": 134217728,
    "app_base": 134266880,
    "flash_end": 135266304,
+   "restore_end": 135266304,
    "app_region": [
     134266880,
     135135232
@@ -5453,6 +5438,7 @@
    "rom_base": 134217728,
    "app_base": 134266880,
    "flash_end": 135266304,
+   "restore_end": 135266304,
    "app_region": [
     134266880,
     135004160
@@ -5654,6 +5640,7 @@
    "rom_base": 134217728,
    "app_base": 134266880,
    "flash_end": 135266304,
+   "restore_end": 135266304,
    "app_region": [
     134266880,
     135004160
@@ -5865,6 +5852,7 @@
    "rom_base": 50331648,
    "app_base": 50380800,
    "flash_end": 51380224,
+   "restore_end": 51380224,
    "app_region": [
     50380800,
     51281920
