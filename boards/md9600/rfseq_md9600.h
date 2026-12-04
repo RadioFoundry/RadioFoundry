@@ -191,6 +191,9 @@ md9600_rf_err_t md9600_rf_pa_step(md9600_rf_t *rf, uint32_t step, uint32_t *next
 md9600_rf_err_t md9600_rf_pa_supply(md9600_rf_t *rf);
 md9600_rf_err_t md9600_rf_pa_loop(md9600_rf_t *rf);
 md9600_rf_err_t md9600_rf_pa_ref(md9600_rf_t *rf, uint16_t dac);
+// The PA drive sweep (radio/pa_sweep.h): the APC reference at once, the loop closed; 0 opens the loop (the reference
+// alone at 0 would put out about 10 W). Under the floor too, so a sweep finds where the loop loses control
+md9600_rf_err_t md9600_rf_pa_drive(md9600_rf_t *rf, uint16_t dac);
 // While transmitting: the PA alone on or off (the transmitter supply and the loop, the synthesizer stays), for DMR
 // bursts
 md9600_rf_err_t md9600_rf_pa(md9600_rf_t *rf, bool on);

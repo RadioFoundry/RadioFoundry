@@ -526,6 +526,24 @@ md9600_rf_err_t md9600_rf_pa_ref(md9600_rf_t *rf, uint16_t dac)
 	return e;
 }
 
+md9600_rf_err_t md9600_rf_pa_drive(md9600_rf_t *rf, uint16_t dac)
+{
+	const md9600_rf_ops_t *o = rf->ops;
+	md9600_rf_err_t e = pa_point_check(rf);
+	if (e != MD9600_RF_OK) {
+		return e;
+	}
+	if (dac == 0u) {
+		set(o, MD9600_LN_APC, false);
+		o->dac(o->ctx, MD9600_DAC_APC_TUNE_V, rf->apc_floor);
+		return MD9600_RF_OK;
+	}
+	o->dac(o->ctx, MD9600_DAC_APC_TUNE_V, dac);
+	set(o, MD9600_LN_APC, true);
+	rf->pa_on = true;
+	return MD9600_RF_OK;
+}
+
 md9600_rf_err_t md9600_rf_burst_rx(md9600_rf_t *rf)
 {
 	const md9600_rf_ops_t *o = rf->ops;
