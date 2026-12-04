@@ -10138,7 +10138,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 			// A carrier the RX tone holds back: the receiver stays awake while it lasts. The chip's tone detector
 			// takes longer than a battery-save listen window to report (#1237)
 			if (sq != 0 && st.noise < open_below && !sm->view.tone_ok) {
-				activity(sm, now_ms);
+				sm->activity_ms = now_ms;	// not activity(): no speaker warm-up for a call the tone holds back
 			}
 #endif
 			track_floor(sm, &st, now_ms);
