@@ -835,7 +835,7 @@ static uint8_t cal_byte(uint32_t off, bool *ok)
 	return b;
 }
 
-// The WX4818N's own calibration block (the maintainers' thread, #291): 0x30 bytes at CAL_WX in the calibration copy,
+// The WX4818N's own calibration block (from #291): 0x30 bytes at CAL_WX in the calibration copy,
 // 16-bit little-endian words (the chip's transmit drive by band, the tone levels), the byte at 0x2E 'U' when valid.
 // Kept as wx_tx_cal (wx4818n_board_t.tx_cal) and shown on the diagnostics line
 #define CAL_WX			0x680u
@@ -1340,10 +1340,8 @@ void d578uv_pa_counts_reset(void)
 #define WX_IF_A_HZ		49950000u
 #define WX_IF_B_REV3_HZ		49650000u	// chip 1's 0x51 read 3
 #define WX_IF_B_HZ		46350000u	// ... anything else
-// The analog microphone's level word (0x10). 0x25, the default gain step's, was too loud with the calibrated drive
-// (tx_cal): reported too loud and harsh on a repeater. 0x10 chosen by ear from 0x25, 0x18, 0x10 and 0x08
-// (hardware-anytone.md)
-#define WX_MIC_WORD		0x10u
+// The analog microphone's level word (0x10) at the default gain; the gain steps are 0x1F, 0x22, 0x25, 0x2C, 0x2F
+#define WX_MIC_WORD		0x25u
 
 #define WX_N(t)			(sizeof(t) / sizeof((t)[0]))
 

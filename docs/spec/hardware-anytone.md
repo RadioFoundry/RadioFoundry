@@ -274,7 +274,7 @@ of this table is what the handhelds still need.
 The WX4818N has its own calibration block, in the same NAND calibration copy as the rest: copy base + `0x680`, 0x30 bytes,
 16-bit little-endian words. Words 0 to 2 are the transmit drive (above 300 MHz, below 200 MHz, 200 to 300 MHz), word 3 the
 CTCSS and no-tone level, word 4 the DCS level; the byte at `0x2E` is `U` when the block is valid. The layout is from the
-maintainers' thread on #291, and the values below were read back on one AT-D578UVIII PLUS (AT32, `rf wx wx wx wx`):
+discussion on #291, and the values below were read back on one AT-D578UVIII PLUS (AT32, `rf wx wx wx wx`):
 `046C 046C 046C 02AD 0253`, valid. The firmware writes them at key-up (`0x31 = drive | 0x1000`, `0x2E = level | 0xC000`,
 [rf-wx4818n.md](rf-wx4818n.md) section 5); the diagnostics `nand` line shows the first five.
 
@@ -283,8 +283,6 @@ any level or microphone word tried; with these words a second radio's tone squel
 keys in a row, and not at all without the tone (simplex, 1 W, CTCSS 103.5 Hz); the repeater a channel names answered, and
 the same worked on 2 m. Deviation is not measured.
 
-With the calibrated drive, the microphone word `0x25` made the voice too loud: listeners on a repeater reported it loud
-and harsh. The drive word is not a level to turn down: at `0x360` the voice was gone while the tone still opened the
-second radio. The microphone word is: on simplex at 1 W, heard on the second radio, `0x25`, `0x18`, `0x10` and `0x08`
-got quieter in turn, and `0x10` sounded clear without feedback at close range. The firmware uses `0x10`. This was judged
-by ear on one radio; an on-air report with it is still to come.
+The drive word is a calibration, not a level: at `0x360` the voice was gone while the tone still opened a second radio.
+The analog microphone word (`0x10` low bits) is `0x25` at the default gain; the gain steps are `0x1F`, `0x22`, `0x25`,
+`0x2C` and `0x2F`.
