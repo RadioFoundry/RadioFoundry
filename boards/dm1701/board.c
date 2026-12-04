@@ -55,7 +55,6 @@ const uvf_variant_t uvf_variant = {
 	.panel_rgb = { false, false, true, false },
 	.bat_mul = 8, .bat_div = 3,
 	.vol_min = 26, .vol_break = 318, .vol_max = 2060,
-	.frac = { { 450, 750, 250, 530 }, { 460, 730, 140, 360 } },
 	.cal_k = { { 610, 1000, 850, 1300 }, { 650, 1000, 860, 1700 } },
 	.keyup = keyup,
 	.power5 = power5,

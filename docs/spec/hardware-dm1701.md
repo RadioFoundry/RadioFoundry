@@ -817,37 +817,34 @@ Powering both receivers together and powering only the band in use both work; Ra
 DAC channel 1 on PA4, 12-bit right aligned, output buffer on, no trigger: 0..4095. The DAC value sets the APC loop
 reference: higher = more power. The calibration table gives 8-bit points scaled x16 to 12 bits (section 12).
 
-Power levels from four calibrated curves (very low, low, mid, high), each interpolated against frequency (12.3):
+Power levels from the calibrated curves, each interpolated against frequency (12.3). The factory measures the low,
+mid and high rows; the very low row is the low row times a fixed factor (12.1), so no level under 1 W rests on the
+very low row. The levels under 1 W come from the 1 W and 2 W drives (`boards/uv380_family/power_uvf.h`), as in 7.1.
 
 | Level | Nominal (5 W radios) | DAC value |
 |---|---|---|
-| 0 | 50 mW | very low - 160, or 0 if very low <= 160 |
-| 1 | 250 mW | very low |
-| 2 | 500 mW | very low + (low - very low) x f0 |
-| 3 | 750 mW | very low + (low - very low) x f1 |
-| 4 | 1 W | low |
-| 5 | 2 W | mid |
-| 6 | 3 W | mid + (high - mid) x f2 |
-| 7 | 4 W | mid + (high - mid) x f3 |
-| 8 | 5 W | high |
-| 9 | user | user-set DAC value |
+| 0 | 250 mW | 0.66 × low, at most the 500 mW drive |
+| 1 | 500 mW | low − (mid − low) / 2 (`pa_level_below`: a straight line in power through 1 W and 2 W) |
+| 2 | 750 mW | low − (mid − low) / 4 |
+| 3 | 1 W | low |
+| 4 | 2 W | mid |
+| 5 | 3 W | mid + (high − mid) × u0 |
+| 6 | 4 W | mid + (high − mid) × u1 |
+| 7 | 5 W | high |
 
-Interpolation fractions (empirical):
+Interpolation fractions (empirical, `uvf_variant_t.upper`):
 
-| Radio | Band | f0 | f1 | f2 | f3 |
-|---|---|---|---|---|---|
-| DM-1701 / RT84 | VHF | 0.45 | 0.75 | 0.25 | 0.53 |
-| DM-1701 / RT84 | 220 MHz | 0.45 | 0.75 | 0.25 | 0.53 (estimate, untested) |
-| DM-1701 / RT84 | UHF | 0.46 | 0.73 | 0.14 | 0.36 |
-| MD-UV380 5 W | VHF / 220 / UHF | 0.35 / 0.38 / 0.40 | 0.70 | 0.34 / 0.30 / 0.25 | 0.61 / 0.59 / 0.55 |
-| MD-UV390 Plus 10 W | VHF / 220 / UHF | 0.58 / 0.58 / 0.55 | 0.83 / 0.83 / 0.75 | 0.21 / 0.21 / 0.17 | 0.45 / 0.45 / 0.43 |
+| Radio | Band | u0 | u1 |
+|---|---|---|---|
+| MD-UV380 5 W | VHF / UHF | 0.34 / 0.25 | 0.61 / 0.55 |
+| MD-UV390 Plus 10 W | VHF / UHF | 0.21 / 0.17 | 0.45 / 0.43 |
 
-On the 10 W radio levels 5-8 are 2 W, 3 W, 5 W, 10 W: level 5 = low + (mid - low) x f2, level 6 = low + (mid - low) x
-f3, level 7 = mid, level 8 = high. Clamp to 4095.
+The 10 W radio names levels 4-7 2 W, 3 W, 5 W and 10 W on the same rows. Clamp to 4095. The 250 mW rule and the line
+under 1 W were measured on a DM-1701 (7.1); the MD-UV380 uses the same PA path, not yet swept on its own.
 
 ### 7.1 Five levels (DM-1701)
 
-The DM-1701 uses five levels in place of the nine above ([power-calibration.md](../testing/power-calibration.md)).
+The DM-1701 uses five levels in place of the eight above ([power-calibration.md](../testing/power-calibration.md)).
 1 W and 2.5 W lie between factory rows, the top level is the high row, and the two levels under 1 W come from the
 1 W and 2.5 W drives (`boards/uv380_family/power_uvf.h`), never from a fixed drive.
 

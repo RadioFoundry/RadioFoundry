@@ -324,7 +324,7 @@ static volatile uint16_t fm_top;
 static uint32_t power_to_dac(const uvf_cal_point_t *cal, uint8_t level, bool uhf)
 {
 	const uvf_power_band_t *p = uvf_variant.power5 != NULL ? &uvf_variant.power5[uhf ? 1 : 0] : NULL;
-	return uvf_level_drive(cal->power_dac, p, uvf_variant.frac[uhf ? 1 : 0], level);
+	return uvf_level_drive(cal->power_dac, p, uvf_variant.upper[uhf ? 1 : 0], level);
 }
 
 // --- Helpers ---

@@ -9,7 +9,7 @@ static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 
 static const uvf_power_band_t five[2] = { { .frac = { 723, 791 } }, { .frac = { 838, 809 } } };
-static const uint16_t nine_frac[4] = { 460, 730, 140, 360 };
+static const uint16_t upper[2] = { 250, 550 };
 
 static void test_level_below(void)
 {
@@ -34,7 +34,7 @@ static void test_five(void)
 	const uint16_t rows[4] = { 600, 817, 1400, 2080 };
 	uint16_t d[5];
 	for (uint8_t l = 0; l < 5; l++) {
-		d[l] = uvf_level_drive(rows, &five[1], nine_frac, l);
+		d[l] = uvf_level_drive(rows, &five[1], upper, l);
 	}
 	CHECK(d[2] == 600 + (817 - 600) * 838 / 1000);
 	CHECK(d[3] == 817 + (1400 - 817) * 809 / 1000);
@@ -47,32 +47,48 @@ static void test_five(void)
 	// A radio whose PA needs more drive gets more at every level under 1 W too
 	const uint16_t hot[4] = { 900, 1200, 1900, 2600 };
 	for (uint8_t l = 0; l < 2; l++) {
-		CHECK(uvf_level_drive(hot, &five[1], nine_frac, l) > d[l]);
+		CHECK(uvf_level_drive(hot, &five[1], upper, l) > d[l]);
 	}
 	// A narrow 1 W to 2.5 W step: 250 mW never over 500 mW
 	const uint16_t narrow[4] = { 900, 1200, 1230, 2600 };
-	CHECK(uvf_level_drive(narrow, &five[0], nine_frac, 0) <= uvf_level_drive(narrow, &five[0], nine_frac, 1));
+	CHECK(uvf_level_drive(narrow, &five[0], upper, 0) <= uvf_level_drive(narrow, &five[0], upper, 1));
 	// No row: every level 0
 	const uint16_t none[4] = { 0, 0, 0, 0 };
 	for (uint8_t l = 0; l < 5; l++) {
-		CHECK(uvf_level_drive(none, &five[0], nine_frac, l) == 0);
+		CHECK(uvf_level_drive(none, &five[0], upper, l) == 0);
 	}
 }
 
-static void test_nine(void)
+// Eight levels: every one under 1 W from the low (1 W) and mid (2 W) rows, never from the very low row
+static void test_eight(void)
 {
 	const uint16_t rows[4] = { 600, 900, 1500, 2400 };
-	CHECK(uvf_level_drive(rows, NULL, nine_frac, 1) == 600);
-	CHECK(uvf_level_drive(rows, NULL, nine_frac, 4) == 900);
-	CHECK(uvf_level_drive(rows, NULL, nine_frac, 8) == 2400);
-	CHECK(uvf_level_drive(rows, NULL, nine_frac, 20) == 2400);
+	uint16_t d[8];
+	for (uint8_t l = 0; l < 8; l++) {
+		d[l] = uvf_level_drive(rows, NULL, upper, l);
+	}
+	CHECK(d[0] == 594 && d[1] == 600 && d[2] == 750);	// 0.66 x 900; 900 - 600 / 2; 900 - 600 / 4
+	CHECK(d[3] == 900 && d[4] == 1500 && d[7] == 2400);
+	CHECK(d[5] == 1500 + 900 * 250 / 1000 && d[6] == 1500 + 900 * 550 / 1000);
+	for (uint8_t l = 1; l < 8; l++) {
+		CHECK(d[l] > d[l - 1]);
+	}
+	CHECK(uvf_level_drive(rows, NULL, upper, 20) == 2400);
+	// The very low row changes no level
+	const uint16_t other[4] = { 100, 900, 1500, 2400 };
+	for (uint8_t l = 0; l < 8; l++) {
+		CHECK(uvf_level_drive(other, NULL, upper, l) == d[l]);
+	}
+	// A wide 1 W to 2 W step: 500 mW at 0, 250 mW never over it
+	const uint16_t wide[4] = { 300, 400, 1400, 2400 };
+	CHECK(uvf_level_drive(wide, NULL, upper, 1) == 0 && uvf_level_drive(wide, NULL, upper, 0) == 0);
 }
 
 int main(void)
 {
 	test_level_below();
 	test_five();
-	test_nine();
+	test_eight();
 	if (failures) {
 		printf("powerTest: %d failure(s)\n", failures);
 		return 1;
