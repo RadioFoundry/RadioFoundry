@@ -207,6 +207,8 @@ void gfx_rows_mark_all(void) { memset(rows_new, 1, sizeof rows_new); }
 // The audio linking and PPP the web control asks about: built in, PPP not running unless a case says so
 void usrp_net_start(void) {}
 void usrp_net_poll(uint32_t t, bool link_up) { (void)t; (void)link_up; }
+static bool fake_host_tx;	// a USRP session keyed the radio (radio/host_tx.h)
+bool audio_mux_host_transmits(void) { return fake_host_tx; }
 #if USRP_ADPCM
 static bool fake_usrp_voice;
 bool usrp_net_voice(void) { return fake_usrp_voice; }
@@ -274,6 +276,19 @@ static const char *body_of(peer_t *p)
 {
 	char *b = strstr((char *)p->rx, "\r\n\r\n");
 	return b ? b + 4 : "";
+}
+
+// While a host transmits (usrp-adpcm.md 8): the gateway takes only the USRP port and the services' polls wait, so a web
+// request gets no answer at all; after the unkey the page comes again
+static void test_host_tx(void)
+{
+	static peer_t a;
+	fake_host_tx = true;
+	ipGatewayQuiet(34001);
+	CHECK(http_get(&a, 51900, "GET / HTTP/1.0\r\n\r\n") <= 0 && !a.established);
+	fake_host_tx = false;
+	ipGatewayQuiet(0);
+	CHECK(http_get(&a, 51901, "GET / HTTP/1.0\r\n\r\n") > 0 && strstr((char *)a.rx, "200 OK"));
 }
 
 static void test_http(void)
@@ -1636,6 +1651,7 @@ void tests_run(void)
 {
 	test_kiss();
 	test_http();
+	test_host_tx();
 #if CONFIG_NET_WEBCTL
 	test_webctl();
 #endif

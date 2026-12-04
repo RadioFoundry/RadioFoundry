@@ -170,3 +170,36 @@ Link budget on a 115200 baud host link (about 11.5 KB/s each way), with about 36
 - HIL: a DMR call received reaches a reference subscriber as ADPCM with keyup; an ADPCM stream with keyup transmits
   a DMR call (SDR bench, `--allow-rf`).
 - Interop: ASL3 node with the USRP channel driver, both directions.
+
+## 8. While a host transmits
+
+A host keys the radio with a USRP frame (keyup 1) and streams 20 ms frames until it unkeys. On a radio whose stock
+AMBE codec takes 9-14 ms of each 20 ms frame (an HR_C7000 radio at 168 MHz, [feature-matrix.md](../feature-matrix.md)), everything else the radio did at the
+same time added up: in 175 s of ADPCM speech the idle task went 2.9 s without a turn (the hang check is at 3 s), and
+the serial link dropped frames. The radio now treats a host transmission as the only job it has
+(`core/radio/host_tx.h`, `radio_host_tx()`: the USRP session's host audio is on), and goes back to normal at the unkey.
+
+| Held | Why it has no use during a host transmission |
+|---|---|
+| Keypad, PTT and knob (`input_task.c`) | The host keyed the radio and unkeys it. A local PTT cannot key a radio already keyed, and the radio is not at hand of an operator: it is a node for takRF or an AllStarLink bridge. The knob's steps are dropped, not saved for the unkey |
+| APRS (`aprs_poll`) | Neither an FM APRS receive (the receiver is off) nor a beacon (the transmitter is the host's) can run |
+| DMR data, emergency, trunking (`radio_sm_tick`) | None can send while the host has the transmitter; their requests wait for the unkey |
+| Satellite passes | Nothing to tune while the host transmits |
+| Network services other than USRP (HTTP, web control, SNMP, TFTP, mDNS, rigctl, KISS, APRS-IS, the debug link, TCP) | Every request comes from the host, which is busy streaming. An answer shares the host line with the stream: on a cable whose receive line is also the PTT, a reply waits for the line to go quiet, which it never does mid-stream, and the receive ring overflowed meanwhile (57 frames lost to one status request). The gateway takes only UDP to the USRP port (`ipGatewayQuiet`); the rest is dropped with nothing sent back and counted (`net_svc.quiet_drops`). A host should not ask the radio anything while it transmits |
+| Display | One frame a second: the transmit timer is all that changes, and a redraw costs the codec 30 ms |
+
+What keeps running: the USRP stream and its watchdogs (keyup time-out, 180 s limit, link down), PPP, the DMR call
+stack and the burst timing, the radio's transmit housekeeping (battery, TOT, beeps), the watchdog and the crash log.
+
+The audio itself: a DMR frame from the host goes to the encoder as sent (`ambeVoiceHostAudio`): no mic gain and no
+encoder options (noise reduction, tone frames). The mic gain was raising line-level audio into the limiter, and the
+options cost 1.8 ms a frame. A host that wants level control applies it before it sends; peaks near -6 dBFS are a
+good level.
+
+Measured on an HR_C7000 radio through a hotspot's parrot, 175 s of ADPCM speech (the idle task's longest gap; the hang check is at 3.0 s):
+
+| Build | Longest gap | Idle CPU | Frames lost |
+|---|---|---|---|
+| Before (codec options and mic gain on host audio, no holds) | 2.92 s | about 0 % | 31 |
+| Idle passes cut (HR_C7000 fixes on main) | 0.62-0.64 s | 3.5-3.9 % | 0 |
+| With the holds above | 0.32 s | 11 % | 0 |
