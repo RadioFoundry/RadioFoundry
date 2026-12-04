@@ -81,7 +81,6 @@
   },
   "ysf": {
    "result": "pass",
-   "commit": "376fab18",
    "source": "docs/testing/on-air-coverage.md",
    "note": "community tester: DN direct, hotspot and reflector, Rooms"
   }
