@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "platform.h"
+#include "../cortexm/dwt_clock.h"
 
 // --- Pins: a port and a mask ---
 typedef gd32_gpio_t mcu_gpio_t;
@@ -105,6 +106,7 @@ static inline void mcu_exti_disable(uint32_t lines) { EXTI_INTEN &= ~lines; }
 #define MCU_TIM_CCMR2_OC4PE	TIMER_CHCTL1_CH3_PRELOAD
 #define MCU_TIM_CCER_CC4E	TIMER_CHCTL2_CH3EN
 #define MCU_TIM_DIER_UIE	TIMER_DMAINTEN_UPIE
+#define MCU_TIM_DIER_UDE	TIMER_DMAINTEN_UPDEN
 #define MCU_TIM_EGR_UG		TIMER_SWEVG_UPG
 #define MCU_TIM2_IRQn		TIMER1_IRQn
 #define MCU_TIM2_HANDLER	TIMER1_IRQHandler
@@ -144,6 +146,20 @@ static inline uint16_t mcu_adc_stream_pos(uint16_t len) { return (uint16_t)(len 
 static inline void mcu_adc_stream_ack(void) { gd32_adc_stream_ack(); }
 #define MCU_ADC_STREAM_IRQn	DMA1_Channel3_4_IRQn
 #define MCU_ADC_STREAM_HANDLER	DMA1_Channel3_4_IRQHandler
+
+// --- The output stream: MCU_TIM6's update moves the next item of a circular buffer to a register by DMA, so a
+// sample's output takes no interrupt. Its half and full interrupts are the caller's. Only this platform has it ---
+#define MCU_OUT_STREAM		1
+static inline void mcu_out_stream_start(volatile uint32_t *reg, const void *buf, uint16_t len, bool wide)
+{
+	gd32_out_stream_start(reg, buf, len, wide);
+}
+static inline void mcu_out_stream_stop(void) { gd32_out_stream_stop(); }
+// The next item the DMA moves
+static inline uint16_t mcu_out_stream_pos(uint16_t len) { return (uint16_t)((len - gd32_out_stream_left()) % len); }
+static inline void mcu_out_stream_ack(void) { gd32_out_stream_ack(); }
+#define MCU_OUT_STREAM_IRQn	DMA1_Channel2_IRQn
+#define MCU_OUT_STREAM_HANDLER	DMA1_Channel2_IRQHandler
 
 // --- Clocks, system services, USB identity ---
 // The core clock sys_hz from the crystal hxtal_hz through the PLL (a whole multiple of the crystal here)
@@ -192,5 +208,11 @@ static inline bool mcu_clock_init(uint32_t hxtal_hz, uint32_t sys_hz)
 #define MCU_UART4		UART3		// the manuals' UART4 (this part's UART3), on PC10 / PC11
 #define MCU_UART4_IRQn		UART3_IRQn
 #define MCU_UART4_HANDLER	UART3_IRQHandler
+
+// A strobe or setup time under a microsecond (dwt_clock.h)
+static inline __attribute__((always_inline)) void mcu_delay_ns(uint32_t ns)
+{
+	dwt_delay_ns(ns);
+}
 
 #endif

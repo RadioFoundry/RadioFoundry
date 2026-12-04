@@ -20,7 +20,8 @@
 // Transmit: each tick writes a code to the output register, from a ring the board's task fills ahead (the soft
 // modem's samples) or from a source called in the handler (tones made per sample, tone_synth.h). A code is
 // center + s x gain / 2^24 for a sample s, within the output's min..max; a ring of codes that fit a byte takes a byte
-// each. An empty ring holds the last code; the end of a source holds the center.
+// each. An empty ring holds the last code (by DMA, the center: the codes behind the writer's are set to it as the DMA
+// frees them, as a write to all of them would cost a ring per write); the end of a source holds the center. Where the platform has the output stream, the ring goes out by DMA (below), with no interrupt per code.
 //
 // The board owns the rings' memory (a power of two of entries), so it can share it with other users of the same RAM
 // while the tap is stopped. A board adds drivers/audio/sample_tap and drivers/audio/adc_pcm to BOARD_DIRS.
@@ -89,6 +90,76 @@ static inline uint16_t sample_tap_code(const sample_tap_out_t *o, int32_t s)
 	int32_t c = (int32_t)o->center + (int32_t)(((int64_t)s * o->gain + (1 << 23)) >> 24);
 
 	return (uint16_t)(c < (int32_t)o->min ? o->min : c > (int32_t)o->max ? o->max : c);
+}
+
+// The ring by DMA (platforms with mcu_io.h's MCU_OUT_STREAM): the timer's update moves the next code to the output,
+// so the DMA's position runs on whether or not the writer kept up, and a circular DMA would replay old codes. So each
+// write also fills the rest of the ring with a hold code (a code it wrote) up to the code before the DMA's,
+// and the DMA's half and full interrupts stop it, the output holding its last code, once that fill would not last
+// the next half (the writer gone for half a ring). A writer the DMA has caught up with moves on to
+// SAMPLE_TAP_RING_LEAD codes ahead of it; after a stop the next write starts the ring again from its first code.
+// The counts are of codes since the start, so they never wrap in a ring's length. Pure: the host tests check them
+#define SAMPLE_TAP_RING_LEAD	4u	// codes: room for the writer's own delay between reading the DMA and writing
+typedef struct {
+	volatile uint32_t base;	// the codes the DMA had taken at its last half
+	uint32_t w;		// the codes written
+	volatile uint32_t fill;	// the codes in place, written then held, up to here
+	uint16_t len;		// a power of two
+} sample_tap_ring_t;
+
+static inline void sample_tap_ring_init(sample_tap_ring_t *r, uint16_t len)
+{
+	r->base = 0;
+	r->w = 0;
+	r->fill = 0;
+	r->len = len;
+}
+
+// The codes the DMA has taken, its next one at pos (any base from its last lap gives the same)
+static inline uint32_t sample_tap_ring_done(const sample_tap_ring_t *r, uint16_t pos)
+{
+	uint32_t b = r->base;
+
+	return b + ((uint32_t)(pos - b) & (r->len - 1u));
+}
+
+// The codes that fit before the DMA taken done. A running DMA (moving) that has caught up with the writer, or
+// nearly, moves the writer to SAMPLE_TAP_RING_LEAD codes ahead of it
+static inline uint16_t sample_tap_ring_room(sample_tap_ring_t *r, uint32_t done, bool moving)
+{
+	if (moving && (int32_t)(r->w - (done + SAMPLE_TAP_RING_LEAD)) < 0) {
+		r->w = done + SAMPLE_TAP_RING_LEAD;
+	}
+	return (uint16_t)(done + r->len - 1u - r->w);
+}
+
+// After a write: the hold code on to the code before done's, which the DMA has taken. Only the codes not yet in
+// place, the ones the DMA has freed since, so the hold code must not change while the ring runs
+static inline void sample_tap_ring_hold(sample_tap_ring_t *r, void *mem, bool wide, uint32_t done, uint16_t code)
+{
+	uint32_t end = done + r->len - 1u;
+	uint16_t mask = (uint16_t)(r->len - 1u);
+	uint32_t from = (int32_t)(r->fill - r->w) > 0 ? r->fill : r->w;
+
+	for (uint32_t i = from; (int32_t)(end - i) > 0; i++) {
+		if (wide) {
+			((uint16_t *)mem)[i & mask] = code;
+		} else {
+			((uint8_t *)mem)[i & mask] = (uint8_t)code;
+		}
+	}
+	r->fill = end;
+}
+
+// The DMA's half or full interrupt, its next code at pos: true when it must stop, as what is in place won't last the
+// half now playing
+static inline bool sample_tap_ring_half(sample_tap_ring_t *r, uint16_t pos)
+{
+	uint32_t done = sample_tap_ring_done(r, pos);
+	uint32_t half = r->len / 2u;
+
+	r->base = done - (done & (half - 1u));
+	return (int32_t)(r->fill - (r->base + half)) < 0;
 }
 
 // Set the output and the ring (bytes of memory, the board's), the clock stopped. The ring takes the largest power of

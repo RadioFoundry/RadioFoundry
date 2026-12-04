@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "platform.h"
+#include "../cortexm/dwt_clock.h"
 
 // --- Pins: a port and a mask ---
 typedef at32_gpio_t mcu_gpio_t;
@@ -181,5 +182,11 @@ static inline bool mcu_clock_init(uint32_t hxtal_hz, uint32_t sys_hz)
 #define MCU_UART4		UART4
 #define MCU_UART4_IRQn		UART4_IRQn
 #define MCU_UART4_HANDLER	UART4_IRQHandler
+
+// A strobe or setup time under a microsecond (dwt_clock.h)
+static inline __attribute__((always_inline)) void mcu_delay_ns(uint32_t ns)
+{
+	dwt_delay_ns(ns);
+}
 
 #endif

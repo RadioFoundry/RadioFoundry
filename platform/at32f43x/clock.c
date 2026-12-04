@@ -4,8 +4,10 @@
 // the regulator's output and the flash divider first, the bus dividers, then the
 // PLL, and the switch to it with the automatic step on. The USB clock is the 48 MHz HICK, not the PLL (usb.c)
 #include "platform.h"
+#include "../cortexm/dwt_clock.h"
 
 uint32_t SystemCoreClock = 8000000u;	// HICK after a reset (the 48 MHz HICK divided by 6)
+uint32_t dwt_ns_q8 = 3u;	// 8 MHz, as SystemCoreClock (dwt_clock_hz)
 
 #define SPINS	200000u
 #define MHZ	1000000u
@@ -51,7 +53,7 @@ bool at32_clock_init(const at32_clock_t *c)
 	for (uint32_t i = 0; i < SPINS && (CRM_CFG & CRM_CFG_SCLKSTS_MASK) != 0; i++) {
 	}
 	CRM_CTRL &= ~CRM_CTRL_PLLEN;
-	SystemCoreClock = 8000000u;
+	dwt_clock_hz(8000000u);
 
 	const uint32_t pll = pll_cfg(c->hext_hz, c->sys_hz);
 	if (pll == 0) {
@@ -93,7 +95,7 @@ bool at32_clock_init(const at32_clock_t *c)
 	if (!ok) {
 		return false;
 	}
-	SystemCoreClock = c->sys_hz;
+	dwt_clock_hz(c->sys_hz);
 	return true;
 }
 
