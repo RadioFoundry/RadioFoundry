@@ -98,7 +98,7 @@ jobs:
         id: tc
         uses: ./.github/actions/toolchain
         with:
-          toolchain: arm
+          toolchain: csky   # DM-32UV is on the hrc7000 platform
 
       - name: Build (CJK face on)
         env:
