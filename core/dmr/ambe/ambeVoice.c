@@ -96,6 +96,7 @@ static uint8_t test_blocks;
 static uint8_t tx_prev[VOCODER_BITS];	// the transmission's previous frame (tx_repeats)
 static bool tx_have_prev;
 static uint32_t enc_opts = VOCODER_OPT_DEFAULT;	// ambeVoiceSetEncodeOptions: any task
+static bool host_audio;				// ambeVoiceHostAudio: any task
 static uint32_t cb_enc_opts;		// what the vocoder was last given (audio callback)
 static bool cb_enc_opts_set;		// cb_enc_opts is valid
 
@@ -549,6 +550,9 @@ static void tx_block(const int16_t *mic)
 	// Options change only between frames, in this task, so both halves of a frame see the same ones. A tone is sent
 	// as a tone frame, and the noise reduction (which would take a steady tone for noise) is off for it
 	uint32_t opts = LOAD(enc_opts);
+	if (LOAD(host_audio)) {
+		opts = 0;
+	}
 #if CONFIG_SIG_TONES
 	if (tone_active) {
 		opts = (opts | VOCODER_OPT_TONE_FRAMES) & ~VOCODER_OPT_NOISE_REDUCTION;
@@ -585,6 +589,9 @@ static void tx_block(const int16_t *mic)
 	}
 	// The gain with its limiter; skipped at unity, so a board at its own level encodes the samples as delivered
 	uint16_t g = LOAD(mic_gain_q8);
+	if (LOAD(host_audio)) {
+		g = MICLIMIT_UNITY;	// a host's audio is at line level already: the gain is the microphone's
+	}
 	if (g != MICLIMIT_UNITY) {
 		miclimit_block(&cb_limit, g, mic, scaled, AUDIO_BLOCK_SAMPLES);
 		stats.tx_mic_low_q8 = cb_limit.low_q8;
@@ -673,6 +680,11 @@ void ambeVoiceSetMicGainQ8(uint16_t q8)
 void ambeVoiceSetEncodeOptions(uint32_t opts)
 {
 	STORE(enc_opts, opts);
+}
+
+void ambeVoiceHostAudio(bool on)
+{
+	STORE(host_audio, on);
 }
 
 uint32_t ambeVoiceEncodeOptions(void)

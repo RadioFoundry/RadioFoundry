@@ -606,6 +606,42 @@ static bool isMic(const int16_t *p)
 	return true;
 }
 
+// Transmit audio from a host (ambeVoiceHostAudio): encoded as delivered, without the mic gain and with no encoder
+// options; the microphone's gain and options are back for the next transmission
+static void testHostAudio(void)
+{
+	ambeVoiceInit(&audio, &cap_vocoder);
+	ambeVoiceSetEncodeOptions(VOCODER_OPT_DEFAULT);
+	ambeVoiceSetMicGainQ8(4u * MICLIMIT_UNITY);	// +12 dB
+	const dmr_voice_source_t *src = ambeVoiceSource();
+	uint8_t frame[9];
+	for (int i = 0; i < 160; i++)
+		mic[i] = (int16_t)((i & 1) ? 1000 : -1000);
+	ambeVoiceHostAudio(true);
+	ncap = 0;
+	src->begin(src->ctx);
+	block();
+	block();
+	CHECK(ncap == 2, "two blocks encoded (%d)", ncap);
+	CHECK(cap_pcm[0][10] == -1000 && cap_pcm[0][11] == 1000 && cap_pcm[1][11] == 1000, "host audio as delivered (%d)",
+	      cap_pcm[0][11]);
+	CHECK(cap_opts[0] == 0 && cap_opts[1] == 0, "no encoder options (%#x)", (unsigned)cap_opts[0]);
+	src->end(src->ctx);
+	while (src->next(frame, src->ctx))
+		;
+	ambeVoiceHostAudio(false);
+	ncap = 0;
+	src->begin(src->ctx);
+	block();
+	CHECK(ncap == 1 && cap_pcm[0][11] > 1000, "the mic's gain again (%d)", cap_pcm[0][11]);
+	CHECK(cap_opts[0] == VOCODER_OPT_DEFAULT, "the mic's options again (%#x)", (unsigned)cap_opts[0]);
+	src->end(src->ctx);
+	while (src->next(frame, src->ctx))
+		;
+	ambeVoiceSetMicGainQ8(MICLIMIT_UNITY);
+	ambeVoiceInit(&audio, &vocoder);
+}
+
 // A tone sequence in place of the mic (ambeVoiceTxTone): from the first block, as a tone frame with the noise reduction
 // off, then the mic again; paced by the queue; final mutes the rest; busy until the call stack has the frames; a
 // cancelled or unused request does not leak into the next transmission
@@ -826,6 +862,7 @@ int main(void)
 	testFlagsMap();
 	testEncodeOptions();
 	testTxTone();
+	testHostAudio();
 	testRepeats();
 	testMicGain();
 	testMicGate();
