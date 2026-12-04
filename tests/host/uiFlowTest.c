@@ -1428,6 +1428,9 @@ static const flow_t flows_k[] = {
 	  "set47=19 shows=TG_name", 1, false },
 	{ "K a key set to power", "", "powerkey", "power=5", 1, false },
 	{ "K a key set to power, long", "", "long:powerkey", "power=5", 1, false },
+	// The dot marks a temporary power only (RADIO_TEMP_POWER), not a level that is the channel's or the radio's own
+	{ "K a saved power has no dot", "power:3", "", "power=3 hides=\x81", 0, false },
+	{ "K a key set to power: the dot", "", "powerkey", "power=5 shows=\x81", 1, false },
 	{ "K a key set to the next zone", "", "zone+", "zone=1", 1, false },
 	{ "K a key set to the previous zone", "", "zone-", "zone=2", 1, false },
 	{ "K a key set to scan, from a menu", "ok 7", "scankey", "scanning=1", 1, false },
