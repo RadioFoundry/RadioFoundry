@@ -15,8 +15,7 @@ CONFIG_APRS_IGATE ?= n
 # The HR_C6000 engine implements the hotspot MS outbound path (drivers/modem/hrc_common/hrc6000_dmr.c): the core uses
 # it instead of the software one-key-up fallback
 MCU_DEFS += -DHOTSPOT_MS_HW=1
-# The maximal build takes the third-party code through LTO too: about 3 KB less, which its full feature set needs
-MAXIMAL_VARS := LTO=1 LTO_3P=1
+MAXIMAL_VARS := LTO=1
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by
 # default, so that the maximal build keeps satellite tracking and still fits the app region, and Italian (off by
