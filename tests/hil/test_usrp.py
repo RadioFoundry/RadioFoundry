@@ -18,6 +18,15 @@ tools/usrp_client.py from the host's side of the link, and switches it back to s
   test_usrp_adpcm_dmr_tx  radio_tx, a radio without USB networking: a 1 kHz tone from the host as ADPCM keys a DMR call on the --dmr-freq channel,
                      lowest power; the bench modem hears one call from the radio's ID, ended by a terminator, with
                      voice in it (not AMBE silence): the audio crossed the ADPCM decoder into the encoder
+  test_usrp_pcm_dmr_tx  radio_tx, a radio with USB networking: the same as test_usrp_adpcm_dmr_tx with PCM frames (type 0)
+  test_usrp_dmr_tx_soak  radio_tx, either form (the radio's: ADPCM over its UART, PCM over USB): --usrp-seconds of test
+                     speech from the host as one DMR call, lowest power. The radio stays up (no reset, no new crash
+                     record), its idle task never waits 1.5 s (the hang check is at 3 s), the stream loses almost no
+                     frames, and the bench hears one call of that length. While it transmits the radio answers nothing
+                     but USRP (host-transmit mode, usrp-adpcm.md 8): the web page and the debug link over UDP time out,
+                     and answer again after the unkey
+  test_usrp_dmr_rx_soak  either form: a bench DMR call of --usrp-seconds reaches the host as keyup frames in the radio's
+                     form, the link keeping up, the radio staying up
   test_usrp_fm_tx    radio_tx: the FM VFO on --fm-mhz, lowest power; a 1 kHz tone from the host keys the radio and
                      goes on air (the SDR bench measures it); the radio unkeys on keyup 0, and on its own when the
                      host stops sending (the keyup watchdog)"""
@@ -286,6 +295,28 @@ def test_usrp_adpcm_frames(radio, pytestconfig):
 @pytest.mark.bench_modem
 def test_usrp_adpcm_dmr_tx(radio, sdr_bench, pytestconfig):
     need_adpcm(radio, pytestconfig)
+    dmr_tx_tone(radio, sdr_bench, pytestconfig, adpcm=True)
+
+
+@pytest.mark.feature("net_usrp")
+@pytest.mark.usb_switch
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_usrp_pcm_dmr_tx(radio, sdr_bench, pytestconfig):
+    need_pcm(radio, pytestconfig)
+    dmr_tx_tone(radio, sdr_bench, pytestconfig, adpcm=False)
+
+
+def need_pcm(radio, pytestconfig):
+    if not pytestconfig.getoption("--allow-usb-switch"):
+        skip("opt_in", "needs --allow-usb-switch")
+    if "USB_NETWORK" not in radio.features():
+        skip("not_built", "a radio without USB networking takes ADPCM, not PCM (usrp-adpcm.md 5)")
+
+
+def dmr_tx_tone(radio, sdr_bench, pytestconfig, adpcm):
+    """A 3 s 1 kHz tone from the host in the given form keys one DMR call the bench hears, with voice in it"""
     mhz, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     with usrp_session(radio) as (link, peer):
         radio.find_channel(round(mhz * 1e6), "dmr")
@@ -293,7 +324,7 @@ def test_usrp_adpcm_dmr_tx(radio, sdr_bench, pytestconfig):
         own = int(link.view(["dmr"])["dmr.own_id"])
         if own == 0:
             skip("state", "the radio has no DMR ID (dmr.own_id=0)")
-        peer.adpcm = True
+        peer.adpcm = adpcm
         peer.hello()
         before = usrp_view(link)
         with sdr_bench.lease():
@@ -313,3 +344,173 @@ def test_usrp_adpcm_dmr_tx(radio, sdr_bench, pytestconfig):
     assert k.get("src") == own and k.get("ended") == "terminator", k
     voiced = k.get("ambe_frames", 0) - k.get("ambe_silence_frames", 0)
     assert voiced > 50, f"{voiced} AMBE frames with voice in them: the host's audio didn't reach the encoder ({k})"
+
+
+VOICE = os.path.join(os.path.dirname(__file__), "..", "data", "voice", "ten_second_countdown.pcm")
+
+
+def speech_frames(seconds):
+    """The test speech (tests/data/voice, 8 kHz 16-bit) repeated for seconds, 0.3 s of silence between repeats, in
+    160-sample frames"""
+    import array
+    a = array.array("h")
+    with open(VOICE, "rb") as f:
+        a.frombytes(f.read())
+    if sys.byteorder != "little":
+        a.byteswap()
+    one = [list(a[i:i + usrp_client.SAMPLES]) for i in range(0, len(a) - usrp_client.SAMPLES + 1, usrp_client.SAMPLES)]
+    one += [[0] * usrp_client.SAMPLES] * 15
+    n = int(seconds * 50)
+    return [one[i % len(one)] for i in range(n)]
+
+
+def soak_seconds(pytestconfig):
+    s = pytestconfig.getoption("--usrp-seconds")
+    assert 5 <= s <= 175, f"--usrp-seconds {s}: 5 to 175 (the radio unkeys a host transmission at 180 s)"
+    return s
+
+
+def radio_health(link):
+    """(uptime ms, crash records, longest idle gap ms) from the link"""
+    v = link.view(["link", "crash", "watchdog"])
+    return int(v["uptime_ms"]), int(v.get("crash.count", "0")), int(v.get("watchdog.max_gap_ms", "0"))
+
+
+def answers(fn, timeout):
+    """Whether fn() returned within timeout (False on a time-out or a refused connection)"""
+    import threading
+    out = []
+
+    def run():
+        try:
+            fn()
+            out.append(True)
+        except Exception:
+            pass
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(timeout)
+    return bool(out)
+
+
+@pytest.mark.feature("net_usrp")
+@pytest.mark.usb_switch
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_usrp_dmr_tx_soak(radio, sdr_bench, pytestconfig):
+    if not pytestconfig.getoption("--allow-usb-switch"):
+        skip("opt_in", "needs --allow-usb-switch")
+    import threading
+    import urllib.request
+    seconds = soak_seconds(pytestconfig)
+    adpcm = "USB_NETWORK" not in radio.features()      # the radio's form (config.h USRP_ADPCM)
+    mhz, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
+    frames = speech_frames(seconds)
+    with usrp_session(radio) as (link, peer):
+        radio.find_channel(round(mhz * 1e6), "dmr")
+        radio.lowest_power()
+        own = int(link.view(["dmr"])["dmr.own_id"])
+        if own == 0:
+            skip("state", "the radio has no DMR ID (dmr.own_id=0)")
+        radio_ip = peer.radio[0]
+        web = "NET_HTTP" in radio.features() or "NET_WEBCTL" in radio.features()
+        peer.adpcm = adpcm
+        peer.hello()
+        link.watchdog_clear_gap()
+        up0, crashes0, _ = radio_health(link)
+        before = usrp_view(link)
+        quiet0 = int(link.view(["net_svc"]).get("net_svc.quiet_drops", "0"))
+        mid = {}
+
+        def probe():
+            # Host-transmit mode, 3 s in: nothing but USRP answers (usrp-adpcm.md 8)
+            time.sleep(3.0)
+            mid["debug"] = answers(lambda: link.view(["link"]), 4.0)
+            if web:
+                mid["web"] = answers(lambda: urllib.request.urlopen(f"http://{radio_ip}/status", timeout=3).read(), 4.0)
+        with sdr_bench.lease():
+            lis = sdr_bench.listen_start(mhz, cc, seconds=int(seconds) + 10)
+            time.sleep(1.0)
+            t = threading.Thread(target=probe, daemon=True)
+            t.start()
+            peer.transmit(frames)                               # then keyup 0
+            t.join(15)
+            radio.wait_for(lambda v: v.get("state") != "tx", 5, what="unkeyed by keyup 0")
+            heard = sdr_bench.listen_result(lis, timeout=seconds + 60)
+        up1, crashes1, gap = radio_health(link)
+        after = usrp_view(link)
+        quiet1 = int(link.view(["net_svc"]).get("net_svc.quiet_drops", "0"))
+        web_after = answers(lambda: urllib.request.urlopen(f"http://{radio_ip}/status", timeout=3).read(), 4.0) \
+            if web else None
+    calls = [r for r in heard if "call" in r]
+    d = {k: int(after[k]) - int(before[k]) for k in ("usrp.voice", "usrp.lost", "usrp.ptt_downs", "usrp.tx_lost",
+                                                     "slip.drops", "mux.tx_blocks") if k in after}
+    print(f"\n{'ADPCM' if adpcm else 'PCM'} {seconds:g} s: longest idle gap {gap} ms, uptime {up0}->{up1} ms, "
+          f"crash records {crashes0}->{crashes1}, usrp {d}, quiet drops +{quiet1 - quiet0}, mid-run {mid}, "
+          f"web after {web_after}")
+    print("bench heard:", calls)
+    assert up1 > up0 and crashes1 == crashes0, "the radio reset during the transmission"
+    assert gap < 1500, f"the idle task waited {gap} ms (the hang check is at 3000)"
+    assert d["usrp.ptt_downs"] == 1 and d.get("usrp.tx_lost", 0) == 0, d
+    assert d["usrp.lost"] <= len(frames) // 100, f"{d['usrp.lost']} of {len(frames)} frames lost"
+    assert d.get("slip.drops", 0) == 0, d
+    assert mid.get("debug") is False, "the debug link over UDP answered during the host transmission"
+    if web:
+        assert mid.get("web") is False, "the web page answered during the host transmission"
+        assert web_after, "the web page didn't answer after the unkey"
+    assert quiet1 > quiet0, "no packet counted as dropped in host-transmit mode"
+    assert len(calls) == 1, f"the bench heard {len(calls)} calls, expected 1"
+    k = calls[0]
+    assert k.get("src") == own and k.get("ended") == "terminator", k
+    on_air = k.get("ambe_frames", 0) * 0.02
+    assert on_air >= seconds * 0.95, f"{on_air:.1f} s on air of {seconds:g} s sent"
+
+
+@pytest.mark.feature("net_usrp")
+@pytest.mark.usb_switch
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_usrp_dmr_rx_soak(radio, sdr_bench, pytestconfig):
+    if not pytestconfig.getoption("--allow-usb-switch"):
+        skip("opt_in", "needs --allow-usb-switch")
+    import threading
+    seconds = soak_seconds(pytestconfig)
+    adpcm = "USB_NETWORK" not in radio.features()
+    mhz, cc, tg = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc"), rig(pytestconfig, "dmr-tg")
+    ambe = pytestconfig.getoption("--ambe")
+    superframes = int(seconds / 0.36)
+    with usrp_session(radio) as (link, peer):
+        radio.find_channel(round(mhz * 1e6), "dmr")
+        remote = sdr_bench.upload(ambe, "hil_speech.ambe") if ambe else None
+        peer.hello()
+        link.watchdog_clear_gap()
+        up0, crashes0, _ = radio_health(link)
+        v0 = usrp_view(link)
+        with sdr_bench.lease():
+            got = []
+            t = threading.Thread(target=lambda: got.extend(peer.receive(seconds + 12)))
+            t.start()
+            time.sleep(0.5)
+            sdr_bench.voice_call(mhz, cc, tg, superframes=superframes, ambe=remote)
+            t.join()
+        up1, crashes1, gap = radio_health(link)
+        v = usrp_view(link)
+    k = keyed(got)
+    want = (usrp_client.adpcm.TYPE_ADPCM, usrp_client.adpcm.ADPCM_LEN) if adpcm \
+        else (usrp_client.TYPE_VOICE, usrp_client.adpcm.PCM_LEN)
+    forms = {(r[4], r[5]) for r in got}
+    seqs = [r[1] for r in got]
+    gaps = sum(1 for a, b in zip(seqs, seqs[1:]) if b != a + 1)
+    busy = int(v["usrp.send_busy"]) - int(v0["usrp.send_busy"])
+    expect = superframes * 0.36 * 50
+    print(f"\n{'ADPCM' if adpcm else 'PCM'} {superframes * 0.36:.1f} s call: {len(k)} keyup frames of {expect:.0f}, "
+          f"{gaps} sequence gaps, {busy} send busy, longest idle gap {gap} ms, uptime {up0}->{up1}")
+    assert up1 > up0 and crashes1 == crashes0, "the radio reset during the call"
+    assert gap < 1500, f"the idle task waited {gap} ms (the hang check is at 3000)"
+    assert forms == {want}, f"frames as (type, length) {sorted(forms)}, expected {want}"
+    assert len(k) >= expect * 0.9, f"{len(k)} keyup frames, expected about {expect:.0f}"
+    assert got and got[-1][2] is False, "no keyup 0 frame after the call"
+    assert gaps <= max(3, len(got) // 200) and busy <= max(5, len(got) // 200), \
+        f"{gaps} sequence gaps, {busy} frames the radio couldn't send"
