@@ -63,7 +63,7 @@
 #define HOSTLINK_TASK_STACK	544
 #endif
 #define POLL_IDLE_MS		20	// the housekeeping pass while nothing arrives: each costs 150-400 us of cold code
-#define POLL_MS			5	// hotspot housekeeping while nothing arrives
+#define POLL_MS			5	// hotspot, CPS and USB network housekeeping while nothing arrives
 #define READ_CHUNK		64
 #define CPS_GAP_MS		3	// a new CPS request starts after this much quiet (open-firmware-cps.md 1.2)
 #define PPP_FLAG		0x7E	// starts every PPP frame (RFC 1662); no other protocol here starts a request with it
@@ -149,6 +149,24 @@ bool hostlink_request_usb_network(bool network)
 bool hostlink_network_mode(void)
 {
 	return (board.netif != NULL) && board.netif->selected();
+}
+
+// How long a pass waits for input. 20 ms when the serial port is idle or carries PPP, whose bytes wake the wait. The 5 ms
+// pass stays where the pass itself does the work: hotspot mode (MMDVM timing), CPS (a request without a length ends at
+// a gap) and a USB network link (its frames don't wake the wait, the pass collects them)
+static uint32_t poll_ms(hostlink_mode_t m)
+{
+	if (m != HOSTLINK_IDLE) {
+		return POLL_MS;
+	}
+	if (hostlink_network_mode()) {
+#if CONFIG_NET_PPP
+		return ppp_running() ? POLL_IDLE_MS : POLL_MS;
+#else
+		return POLL_MS;
+#endif
+	}
+	return POLL_IDLE_MS;
 }
 
 #if CONFIG_NET_PPP
@@ -522,7 +540,7 @@ static void hostlink_task(void *arg)
 	}
 
 	for (;;) {
-		bool more = port->wait_rx(mode == HOSTLINK_HOTSPOT ? POLL_MS : POLL_IDLE_MS);
+		bool more = port->wait_rx(poll_ms(mode));
 		uint32_t now = hal_millis();
 		bool exit_now = exit_requested;
 
