@@ -2156,7 +2156,7 @@ typedef struct {
 
 static bool air_call(const radio_view_t *v, air_call_t *c)
 {
-	c->name = v->air_src_name;
+	c->name = RADIO_AIR_SRC_NAME(v);
 #if CONFIG_P25
 	if (v->ch.mode == RADIO_MODE_P25 && (v->p25.flags & RADIO_P25_RX) != 0) {
 		const radio_p25_view_t *p = &v->p25;

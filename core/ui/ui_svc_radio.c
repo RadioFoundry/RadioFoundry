@@ -345,7 +345,7 @@ bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out)
 			out->src = v->p25.src;
 			out->dst = v->p25.dst;
 			out->group = (v->p25.flags & RADIO_P25_UNIT) == 0;
-			strncpy(out->src_name, v->air_src_name, sizeof out->src_name - 1);
+			strncpy(out->src_name, RADIO_AIR_SRC_NAME(v), sizeof out->src_name - 1);
 		}
 #endif
 #if CONFIG_NXDN
@@ -354,7 +354,7 @@ bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out)
 			out->src = v->nxdn.src;
 			out->dst = v->nxdn.dst;
 			out->group = (v->nxdn.flags & RADIO_NXDN_UNIT) == 0;
-			strncpy(out->src_name, v->air_src_name, sizeof out->src_name - 1);
+			strncpy(out->src_name, RADIO_AIR_SRC_NAME(v), sizeof out->src_name - 1);
 		}
 #endif
 		return true;

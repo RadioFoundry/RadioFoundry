@@ -6610,10 +6610,10 @@ static bool air_name(radio_sm_t *sm, uint32_t src)
 	if (src != 0 && codeplug_contact_find(src, false, &c)) {
 		memcpy(name, c.name, sizeof(name));
 	}
-	if (strcmp(name, sm->view.air_src_name) == 0) {
+	if (strcmp(name, RADIO_AIR_SRC_NAME(&sm->view)) == 0) {
 		return false;
 	}
-	memcpy(sm->view.air_src_name, name, sizeof(name));
+	memcpy(RADIO_AIR_SRC_NAME(&sm->view), name, sizeof(name));
 	return true;
 }
 
@@ -8233,6 +8233,11 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_AIR
 	sm->air_name_id = 0;	// the same for the P25 or NXDN caller's name: looked up again at the next poll
+#if CONFIG_DMR
+	if (!sm->dmr_running) {	// a P25 or NXDN caller's name out of DMR's caller name slot (not a DMR call's own)
+		sm->view.dmr.call.src_name[0] = '\0';
+	}
+#endif
 #endif
 	uint16_t number = sm->have_channels && sm->view.zone_pos < sm->zone.count ? sm->zone.channels[sm->view.zone_pos] : 0;
 	bool vfo = sm->view.vfo;

@@ -1143,7 +1143,7 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 				x->src = v->p25.src;
 				x->dst = v->p25.dst;
 				x->group = (v->p25.flags & RADIO_P25_UNIT) == 0;
-				strncpy(x->src_name, v->air_src_name, sizeof x->src_name - 1);
+				strncpy(x->src_name, RADIO_AIR_SRC_NAME(v), sizeof x->src_name - 1);
 			}
 #endif
 #if CONFIG_NXDN
@@ -1152,7 +1152,7 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 				x->src = v->nxdn.src;
 				x->dst = v->nxdn.dst;
 				x->group = (v->nxdn.flags & RADIO_NXDN_UNIT) == 0;
-				strncpy(x->src_name, v->air_src_name, sizeof x->src_name - 1);
+				strncpy(x->src_name, RADIO_AIR_SRC_NAME(v), sizeof x->src_name - 1);
 			}
 #endif
 		}
