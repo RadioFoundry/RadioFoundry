@@ -47,6 +47,7 @@
 
 static radio_view_t view;	// static: too large for a modest task stack
 static uint8_t backlight_now = 0xFF;
+static volatile uint8_t brightness_override;	// one byte: written by the debug link's task, read here
 static uint32_t radio_active_ms;
 static ui_app_status_t status;
 
@@ -68,6 +69,17 @@ static void set_backlight(uint8_t pct)
 	}
 }
 
+void ui_brightness_override(uint8_t pct)
+{
+	brightness_override = pct;
+}
+
+static uint8_t brightness(void)
+{
+	uint8_t o = brightness_override;
+	return o != 0 ? o : ui_app_brightness();
+}
+
 static uint8_t backlight_target(uint32_t now)
 {
 	uint32_t idle = input_idle_ms();
@@ -75,7 +87,7 @@ static uint8_t backlight_target(uint32_t now)
 	if (since_radio < idle)
 		idle = since_radio;
 	// Dim and off times from the radio's settings (Display > Backlight Dim/Off), dimmer on a low battery
-	return radio_backlight_pct(ui_app_brightness(), idle);
+	return radio_backlight_pct(brightness(), idle);
 }
 
 const char *ui_screen_name(void)
@@ -118,7 +130,7 @@ static void ui_task(void *arg)
 		gfx_flush();
 	}
 	ui_app_init();
-	set_backlight(ui_app_brightness());
+	set_backlight(brightness());
 	vTaskDelay(pdMS_TO_TICKS(SPLASH_MS));
 	while (input_next(&ev, 0))
 		;	// keys pressed during the splash are dropped
@@ -155,7 +167,7 @@ static void ui_task(void *arg)
 #if CONFIG_BACKLIGHT_TEST
 			was_off = was_off && ui_app_backlight_hold() < 0;	// a key wakes the light, but not in the tests
 #endif
-			set_backlight(ui_app_brightness());
+			set_backlight(brightness());
 			if (!was_off || ui_app_key_while_dark(&ev))
 				ui_app_key(&ev);
 			dirty = true;

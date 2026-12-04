@@ -260,6 +260,9 @@ static void fake_gps_enable(bool on)
 }
 static const hal_gps_t fake_gps = { .present = fake_gps_present, .enable = fake_gps_enable };
 
+static int brightness_set = -1;	// the debug link's last ui_brightness_override (the UI task isn't linked here)
+void ui_brightness_override(uint8_t pct) { brightness_set = pct; }
+
 // A hardware option (hal_hwopt.h) whose state the tests set; hidden (detected) unless a test says otherwise
 static uint8_t fake_hwopt_st = HWOPT_ST_HIDDEN;
 static const char *const fake_hwopt_choices[] = { "A", "B" };
@@ -5102,6 +5105,14 @@ static void test_ui_glue(void)
 	}
 	gps_here = false;
 	CHECK(ui_svc_gps_power() == UI_GPS_POWER_NONE);	// no module: no icon, whatever the setting
+	// SETTING 38: the brightness over the stored one, in RAM; 0 ends it, 1-9 and over 100 are refused
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ 38, 50, 0 }, 3) == DL_ST_OK &&
+	      brightness_set == 50);
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ 38, 9, 0 }, 3) == DL_ST_BAD_ARG);
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ 38, 101, 0 }, 3) == DL_ST_BAD_ARG &&
+	      brightness_set == 50);
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ 38, 0, 0 }, 3) == DL_ST_OK &&
+	      brightness_set == 0);
 	ui_svc_apply(UI_SET_LONG_PRESS_MS, 900);
 	ui_svc_apply(UI_SET_REPEAT_MS, 200);
 	CHECK(input_long == 900 && input_repeat == 200);
