@@ -32,7 +32,7 @@
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
 //                       (both not played); p25rxend ends it
 //   nxdnrx:<src>,<dst>[,e|p]    an NXDN call: e scrambled and muted, p scrambled and played
-//   chkind:<n>,p25|nxdn|aes[,<name>]  a stored tagged channel, with an optional name (_ = space)
+//   chkind:<n>,p25|nxdn|aes[,<name>]  a stored tagged channel (0 = current), with an optional name (_ = space)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
 //                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
 //                       tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side on; why
@@ -3487,8 +3487,10 @@ static bool run_token(char *t, char *err, size_t len)
 		char k[8] = "";
 		channel_t c;
 		int end = 0;
-		if (arg == NULL || sscanf(arg, "%u,%7[^,]%n", &n, k, &end) != 2 ||
-		    !codeplug_channel((uint16_t)n, &c)) {
+		bool parsed = arg != NULL && sscanf(arg, "%u,%7[^,]%n", &n, k, &end) == 2;
+		if (n == 0)
+			n = view.channel_number;
+		if (!parsed || !codeplug_channel((uint16_t)n, &c)) {
 			snprintf(err, len, "bad %s", t);
 			return false;
 		}

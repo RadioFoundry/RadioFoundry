@@ -377,6 +377,7 @@
  "screen.incoming-call": "来电",
  "screen.scan_actions": "扫描",
  "screen.home_dual": "双守候：A 和 B，PTT 在 A",
+ "screen.home_dual_aes": "DMR AES-256 信道上的双守候",
  "screen.home_dual_rx_b": "双守候：B 上有来电",
  "screen.home_dual_heard": "双守候：最近通话，含其信道",
  "screen.home_dual_busy": "双守候：B 通话后的等待期间 A 忙",
