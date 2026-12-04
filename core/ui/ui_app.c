@@ -1560,10 +1560,14 @@ static void quick_activate(int tile)
 		break;
 #endif
 	case QT_POWER: {
-		// A cycle tile over three steps, low / the board's default / high, each press the next one up, wrapping
+		// A cycle tile over three steps, low / the board's default / high (or the second level when the
+		// default is lowest or highest and at least three levels exist), each press the next one up, wrapping
 		// (information-architecture.md 5). Other levels come from the channel
 		uint8_t hi = board.power_count ? (uint8_t)(board.power_count - 1u) : 0;
-		uint8_t next = view->power < board.power_default ? board.power_default : view->power < hi ? hi : 0;
+		uint8_t mid = board.power_default;
+		if (board.power_count >= 3u && (mid == 0 || mid >= hi))
+			mid = 1u;
+		uint8_t next = view->power < mid ? mid : view->power < hi ? hi : 0;
 		for (int n = next - view->power; n != 0; n += n > 0 ? -1 : 1)
 			radio_req_power(n > 0 ? 1 : -1);
 		static char msg[16];
