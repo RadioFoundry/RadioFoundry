@@ -35,6 +35,8 @@ typedef enum { FS_ACT_NONE, FS_ACT_COUNT, FS_ACT_TUNE, FS_ACT_TONE } fs_act_t;
 #define FS_PROBE_FROM	1835u	// PROBE tries the standard CTCSS tones above this one (Hz x 10)
 #define FS_PROBE_MS	700u	// ... each this long (a radio's tone squelch locked 0.37-0.52 s after the tone was set)
 #define FS_PROBE_SETTLE_MS	200u	// ... its answer counted from this long after the tone is set
+#define FS_PROBE_GAP_MS	1000u	// PROBE: the carrier gone this long ends it with no tone (the other radio let go)
+#define FS_CUT_DB	20	// the gain cut (attenuate) lowers the RSSI about this much while the tone is read and probed
 
 typedef struct {
 	uint8_t state;		// fs_state_t
@@ -50,6 +52,8 @@ typedef struct {
 	subtone_t dcs[FS_TONE_READS];	// decoded DCS readings
 	uint8_t n_dcs;
 	uint8_t probe;		// PROBE: the tones_ctcss index being tried
+	uint32_t gap_ms;	// PROBE: when the carrier went ...
+	bool gap;		// ... while it is away
 	uint8_t div;		// CHECK: 0 the count, 2..FS_HARM_MAX fs->hz is count / div, FS_HARM_MAX + 1 back on the best
 	uint32_t count_hz;	// CHECK: the count
 	uint32_t best_hz;	// ... the strongest of the count and its fractions so far
@@ -76,8 +80,9 @@ bool freq_search_tone(freq_search_t *fs, const fs_tone_read_t *r, uint32_t now_m
 subtone_t freq_search_probe_tone(const freq_search_t *fs);
 
 // A poll while in PROBE, with whether the tone squelch hears the tone set (the radio core's debounced tone_ok) and
-// whether the carrier is there (no carrier: this tone's time starts again, so a gap in the key-up doesn't skip it).
-// TONE: set the next tone (freq_search_probe_tone); NONE: wait, or FOUND (the tone, or none after the last)
+// whether the carrier is there (no carrier: this tone's time starts again, so a short gap in the key-up doesn't skip
+// it; gone FS_PROBE_GAP_MS: FOUND with no tone). TONE: set the next tone (freq_search_probe_tone); NONE: wait, or
+// FOUND (the tone, or none after the last)
 fs_act_t freq_search_probed(freq_search_t *fs, bool tone_ok, bool carrier, uint32_t now_ms);
 
 // The DCS code in received bits: each of the 23 rotations of the low 23 bits, and of their complement (inverted), is

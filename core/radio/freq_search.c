@@ -207,6 +207,7 @@ static void decide(freq_search_t *fs, uint32_t now_ms)
 		sort_u16(fs->ctcss, fs->n_ctcss);
 		fs->tone = freq_search_ctcss(fs->ctcss[fs->n_ctcss / 2u]);
 	} else if ((fs->probe = probe_next(0)) < TONES_CTCSS_COUNT) {
+		fs->gap = false;
 		enter(fs, FS_PROBE, now_ms);
 		return;
 	}
@@ -224,9 +225,20 @@ fs_act_t freq_search_probed(freq_search_t *fs, bool tone_ok, bool carrier, uint3
 		return FS_ACT_NONE;
 	}
 	if (!carrier) {
-		fs->state_ms = now_ms;	// the other radio let go: try this tone again once it is back
+		// The other radio let go: try this tone again if it is back soon, else there is no tone to find. Without the
+		// limit the search waited on "Tone searching" for as long as the other radio stayed off (#1418)
+		if (!fs->gap) {
+			fs->gap = true;
+			fs->gap_ms = now_ms;
+		} else if (now_ms - fs->gap_ms >= FS_PROBE_GAP_MS) {
+			fs->tone = (subtone_t){ TONE_NONE, 0 };
+			enter(fs, FS_FOUND, now_ms);
+			return FS_ACT_NONE;
+		}
+		fs->state_ms = now_ms;
 		return FS_ACT_NONE;
 	}
+	fs->gap = false;
 	uint32_t at = now_ms - fs->state_ms;
 	if (tone_ok && at >= FS_PROBE_SETTLE_MS) {
 		fs->tone = freq_search_probe_tone(fs);

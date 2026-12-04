@@ -10011,6 +10011,7 @@ static void fsearch_service(radio_sm_t *sm, uint32_t now_ms)
 	const hal_freq_search_t *b = board.freq_search;
 	uint16_t counts = fs->counts;
 	uint8_t state = fs->state;
+	bool carrier;
 	sm->activity_ms = now_ms;	// the receiver stays awake (battery save)
 	switch (fs->state) {
 	case FS_COUNT: {
@@ -10062,7 +10063,11 @@ static void fsearch_service(radio_sm_t *sm, uint32_t now_ms)
 		break;
 	case FS_PROBE:
 		// The readouts found no tone: the receiver's tone squelch tries the high CTCSS tones one at a time
-		if (freq_search_probed(fs, sm->view.tone_ok, sm->view.rssi_dbm >= FS_RSSI_MIN, now_ms) == FS_ACT_TONE) {
+		// The carrier by the noise reading, or by the RSSI allowing for the gain cut: a radio across the room read
+		// under FS_RSSI_MIN with the cut on and the probe waited as if it had let go (#1418)
+		carrier = carrier_heard(sm, sm->view.noise) ||
+			  sm->view.rssi_dbm >= FS_RSSI_MIN - (sm->fs_cut && b->attenuate != NULL ? FS_CUT_DB : 0);
+		if (freq_search_probed(fs, sm->view.tone_ok, carrier, now_ms) == FS_ACT_TONE) {
 			subtone_t t = freq_search_probe_tone(fs);
 			fsearch_probe(sm, &t, now_ms);
 		} else if (fs->state == FS_FOUND && fs->tone.type == TONE_NONE) {

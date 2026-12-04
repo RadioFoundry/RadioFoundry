@@ -2306,6 +2306,23 @@ static void test_freq_search(void)
 	run(4000 + 16 * 1000);
 	CHECK(sm.view.fs_state == FS_FOUND && sm.view.fs_tone.type == TONE_NONE && hw.rx_tone.type == TONE_NONE);
 	req(RREQ_FREQ_SEARCH, RFS_STOP);
+	// A radio across the room (-70 dBm, -90 under the gain cut, noise reading high): still a carrier while probing
+	req(RREQ_FREQ_SEARCH, RFS_START);
+	hw.st.rssi_dbm = -20;
+	run(4000);
+	CHECK(sm.view.fs_state == FS_PROBE && fsfake.cut);
+	uint8_t noise = hw.st.noise;
+	hw.st.noise = 255;
+	hw.st.rssi_dbm = -90;
+	run(3000);
+	CHECK(sm.view.fs_state == FS_PROBE && hw.rx_tone.value > 1862);	// moved on through the tones
+	// ... and let go for good: no tone, not "Tone searching" forever (#1418)
+	hw.st.rssi_dbm = -125;
+	run(1500);
+	CHECK(sm.view.fs_state == FS_FOUND && sm.view.fs_tone.type == TONE_NONE && hw.rx_tone.type == TONE_NONE);
+	req(RREQ_FREQ_SEARCH, RFS_STOP);
+	hw.st.noise = noise;
+	hw.st.rssi_dbm = -20;
 	hw.st.tone_ok = true;
 }
 #endif

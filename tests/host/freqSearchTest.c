@@ -245,19 +245,34 @@ static void test_flow(void)
 	CHECK(freq_search_probed(&fs, true, true, t += 100) == FS_ACT_NONE);
 	CHECK(fs.state == FS_FOUND && is_tone(fs.tone, TONE_CTCSS, 2541));
 
-	// A gap in the key-up holds the tone being tried: 186.2 isn't skipped while the carrier is away
+	// A short gap in the key-up holds the tone being tried: 186.2 isn't skipped while the carrier is away
 	freq_search_start(&fs, t);
 	freq_search_counted(&fs, 446099800u, true, t += 240);
 	freq_search_counted(&fs, 446099810u, true, t += 240);
 	checked(&fs, -3, &t);
 	nothing(&fs, t += FS_TONE_MS);
 	CHECK(fs.state == FS_PROBE && freq_search_probe_tone(&fs).value == 1862);
-	for (unsigned i = 0; i < 10; i++)
-		CHECK(freq_search_probed(&fs, false, false, t += FS_PROBE_MS) == FS_ACT_NONE);	// 7 s without carrier
-	CHECK(freq_search_probe_tone(&fs).value == 1862);
+	for (unsigned i = 0; i < 9; i++)
+		CHECK(freq_search_probed(&fs, false, false, t += 100) == FS_ACT_NONE);	// 0.9 s without carrier
+	CHECK(fs.state == FS_PROBE && freq_search_probe_tone(&fs).value == 1862);
 	freq_search_probed(&fs, false, true, t += FS_PROBE_SETTLE_MS);
 	CHECK(freq_search_probed(&fs, true, true, t += 100) == FS_ACT_NONE);
 	CHECK(fs.state == FS_FOUND && is_tone(fs.tone, TONE_CTCSS, 1862));
+
+	// The other radio let go for good: no tone, not "Tone searching" forever (#1418). A gap that came back first
+	// doesn't count toward it
+	freq_search_start(&fs, t);
+	freq_search_counted(&fs, 446099800u, true, t += 240);
+	freq_search_counted(&fs, 446099810u, true, t += 240);
+	checked(&fs, -3, &t);
+	nothing(&fs, t += FS_TONE_MS);
+	CHECK(fs.state == FS_PROBE);
+	freq_search_probed(&fs, false, false, t += 100);
+	freq_search_probed(&fs, false, true, t += FS_PROBE_GAP_MS);	// back
+	freq_search_probed(&fs, false, false, t += 100);
+	CHECK(freq_search_probed(&fs, false, false, t += FS_PROBE_GAP_MS - 1u) == FS_ACT_NONE && fs.state == FS_PROBE);
+	CHECK(freq_search_probed(&fs, false, false, t += 1) == FS_ACT_NONE);
+	CHECK(fs.state == FS_FOUND && fs.tone.type == TONE_NONE);
 
 	// D332N: the CTCSS readout locks on 46.7 Hz from the DCS signal itself (seen on a radio); the DCS word wins, and
 	// 46.7 Hz, outside CTCSS, is never a tone
