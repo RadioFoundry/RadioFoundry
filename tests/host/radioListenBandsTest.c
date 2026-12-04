@@ -678,6 +678,8 @@ static void test_bcast_vfo(void)
 	CHECK(sm.view.am && sm.view.ch.mode == RADIO_MODE_FM);
 }
 
+void input_switch_hold(uint16_t zone_index) { (void)zone_index; }
+
 int main(void)
 {
 	test_helpers();

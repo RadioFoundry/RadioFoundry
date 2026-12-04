@@ -1444,6 +1444,8 @@ static void test_rc_survey_ptt_and_traffic(void)
 	CHECK(sm.roam.state == ROAM_WATCH && RD->cuts == cuts + 1 && on_ch() == 1);
 }
 
+void input_switch_hold(uint16_t zone_index) { (void)zone_index; }
+
 int main(void)
 {
 	test_engine_basics();
