@@ -760,6 +760,14 @@ void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel);
 bool radio_get_vfo(uint8_t index, channel_t *out);
 // Dual watch now (CONFIG_SCAN): the two channels, the selected one and the one the receiver is on. False while it is off
 bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at);
+#if CONFIG_SCAN_BENCH
+// The scan bench (docs/dev/scan-timing.md): stops tuned, holds, stops probed, the phase (scan_phase_t) and when it
+// began (hal_millis), read from the radio task's words without a lock; and when the radio last began to hear a
+// signal (FM: the receiver open; DMR: a call playing), on its own clock, so decode is timed without the debug link's
+// polling in it
+void radio_scan_bench(uint32_t out[5]);
+uint32_t radio_bench_rx_ms(void);
+#endif
 // DMR repeater roaming (CONFIG_DMR_ROAMING; no-op otherwise; docs/spec/dmr-roaming.md 6.1): the current zone's
 // roaming flag (stored), roam now (a search at once, clears a lock), lock to the current site (RAM only)
 typedef enum {
