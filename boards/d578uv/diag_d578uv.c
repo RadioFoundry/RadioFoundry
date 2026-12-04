@@ -21,8 +21,9 @@
 
 #if CONFIG_DIAG
 
-#define DIAG_LINES	(14u + D578UV_RF_WX)
-#define DIAG_BT		(13u + D578UV_RF_WX)	// last, so the lines before keep their numbers
+#define DIAG_LINES	(15u + D578UV_RF_WX)
+#define DIAG_BT		(13u + D578UV_RF_WX)
+#define DIAG_PCM	(14u + D578UV_RF_WX)	// last, so the lines before keep their numbers
 
 typedef struct {
 	char *p, *end;
@@ -325,6 +326,28 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		}
 		put(&o, " r");
 		put_u(&o, bt.restarts);
+#else
+		put(&o, "-");
+#endif
+		break;
+	}
+	case DIAG_PCM: {
+		// The baseband's PCM stream (pcm_start): microphone blocks in, speaker blocks out, speaker blocks made but
+		// never asked for, requests that came before a block was made, microphone blocks dropped while the codec
+		// still ran on the previous one
+		put(&o, "pcm ");
+#if CONFIG_DMR
+		sct_dmr_stats_t st;
+		sct_dmr_get_stats(&st);
+		put_u(&o, st.pcm_mic);
+		put(&o, " spk ");
+		put_u(&o, st.pcm_spk);
+		put(&o, " lost ");
+		put_u(&o, st.pcm_spk_lost);
+		put(&o, " wait ");
+		put_u(&o, st.pcm_spk_wait);
+		put(&o, " miclost ");
+		put_u(&o, st.pcm_mic_lost);
 #else
 		put(&o, "-");
 #endif

@@ -14,11 +14,15 @@ BOARD_T_NAME := AT-D578UV-AT32
 D578UV_DEFS ?=
 MCU_DEFS   += $(D578UV_DEFS)
 # The deepest chains here end in a NAND read's lock, under which a kernel assert would capture the crash
-# (crash_assert: its 88 bytes and the kernel's 136). In the maximal build the radio task's (a settings reload that
-# releases PTT and polls the DMR call into its data receive) is 3184 bytes, the host task's (a debug link command)
-# 2784, the UI's 1896 and the start task's (the first zone's channel at boot) 2328.
-# With make stack-check's overhead and margin that's 882, 782, 558 and 668 words, 0 to 8 bytes to spare
-MCU_DEFS   += -DRADIO_TASK_STACK=882 -DHOSTLINK_TASK_STACK=782 -DUI_TASK_STACK_WORDS=558 -DSTART_TASK_STACK=668
+# (crash_assert: its 88 bytes and the kernel's 136). The radio task's (a DMR data receive into the IP gateway's TFTP
+# write, down to a NAND page move) is 2952 bytes, the host task's (a debug link key store) 2248, the UI's 1752, the
+# start task's (a codeplug import's zone write) 2312, input 368 and USB 568, the default and maximal builds alike.
+# With make stack-check's overhead and margin (336 bytes) that's 824, 648, 524, 664, 180 and 228 words, 4 to 16
+# bytes to spare
+MCU_DEFS   += -DRADIO_TASK_STACK=824 -DHOSTLINK_TASK_STACK=648 -DUI_TASK_STACK_WORDS=524 -DSTART_TASK_STACK=664
+MCU_DEFS   += -DINPUT_TASK_STACK=180 -DUSB_TASK_STACK=228
+# The debug log ring (core/debuglink/dlog.h): 1 KB, about 15 lines, for RAM
+MCU_DEFS   += -DDLOG_RING_BYTES=1024
 BOARD_DIRS := boards/d578uva boards/d578uv drivers/display/st7735 drivers/flash/spi_nand drivers/input/quadrature \
               drivers/modem/sct drivers/audio/sample_tap drivers/rf/rfbus drivers/rf/subaudio drivers/rf/qa4818 drivers/gps/nmea_line \
               drivers/gps/gps_rx platform/at32f43x/gps_uart drivers/bcast/ktamfm drivers/bcast/rda5807m drivers/bus/i2c_gpio

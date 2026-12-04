@@ -812,10 +812,9 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
   radio's memory is too small for all of them, and the vocoder runs in the DMR chip, out of the processor's reach.
 - NXDN ([NXDN channels](07-channels-zones-vfo.md#nxdn-channels)) receives and transmits voice: the DMR chip
   plays and encodes the speech, and the processor handles the rest of the signal.
-- P25 ([P25 channels](07-channels-zones-vfo.md#p25-channels)) is receive only, without voice: a call shows on the
-  screen and stays silent, and PTT on a P25 channel is refused ("This mode: receive only"). The radio has no path
-  between the processor and the microphone or speaker for P25's voice codec. P25 trunking is left out: it doesn't
-  fit the memory.
+- P25 ([P25 channels](07-channels-zones-vfo.md#p25-channels)) receives and transmits voice: the DMR chip passes
+  the microphone and speaker samples to the processor, which runs P25's voice codec. P25 trunking is left out: it
+  doesn't fit the memory.
 
 ## AnyTone AT-D578UV (AT32)
 

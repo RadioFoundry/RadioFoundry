@@ -15,6 +15,7 @@
 #include "rf_plan.h"
 #if CONFIG_AIR
 #include "air/air_tap.h"
+#include "audio/sample_tap/sample_tap.h"
 #endif
 #include "FreeRTOS.h"
 #include "semphr.h"
@@ -30,7 +31,10 @@
 #else
 #define MODEM_TASK_STACK	288
 #endif
-#define MODEM_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
+// The top one (these platforms run no RTOS timer task): the bus and the modulator's feed can't wait. At the
+// vocoder's priority the two shared the CPU a tick at a time, and the start task's storage jobs ran there too, so a
+// poll could wait longer than the 30 ms the modulator runs ahead
+#define MODEM_TASK_PRIORITY	(configMAX_PRIORITIES - 1)
 #define MODEM_POLL_MS		2
 // The chip answers about 2.15 s after the boot block (measured at HOBIB on a radio): 2 s gave up just before it
 #define BOOT_TIMEOUT_MS		5000
@@ -63,13 +67,15 @@ static sct_boot_result_t boot_result = SCT_BOOT_SILENT;
 static SemaphoreHandle_t lock;
 static sct_rx_t rx;
 
-// The bus has no wait line: about 1 us inside each strobe. Strobes of about 30 ns got no answer on a radio
-#define STROBE_US		1u
+// The bus has no wait line: each strobe phase is held STROBE_NS. Measured on a radio: 250 ns runs the boot, the
+// packets and the PCM stream clean (a byte read in 0.86 us, a write in 1.3 us); at 100 ns reads still worked but most
+// speaker blocks were lost, and about 30 ns got no answer
+#define STROBE_NS		250u
 #define RESET_RUN_MS		100u	// after RSTN goes high, before the boot block
 #define SUPPLY_OFF_MS		300u	// supply and lines held low before the power-up
-static inline void settle(void)
+static inline __attribute__((always_inline)) void settle(void)
 {
-	hal_delay_us(STROBE_US);
+	mcu_delay_ns(STROBE_NS);
 }
 
 // PD8-PD15: outputs only while a write runs; between writes inputs with pull-up
@@ -104,29 +110,31 @@ static bool hpi_write(const uint8_t *buf, uint16_t len, void *ctx)
 	return true;
 }
 
+// One byte, CS already low: RD low, the data, RD high
 static uint8_t read_byte(void)
 {
-	mcu_pin_write(PIN_HPI_CS, false);
 	mcu_pin_write(PIN_HPI_RD, false);
 	settle();
 	uint8_t v = (uint8_t)(mcu_port_read(HPI_DATA_PORT) >> HPI_DATA_SHIFT);
 
 	mcu_pin_write(PIN_HPI_RD, true);
-	mcu_pin_write(PIN_HPI_CS, true);
 	settle();
 	return v;
 }
 
-// HOBIB low: the chip has a word waiting. Whole words only (16-bit mode)
+// HOBIB low: the chip has a word waiting. Whole words only (16-bit mode). CS stays low across the run, as for a write
+// (the chip takes that on a radio, and it saves two pin writes a byte)
 static uint16_t hpi_read(uint8_t *buf, uint16_t max, void *ctx)
 {
 	(void)ctx;
 	uint16_t n = 0;
 
+	mcu_pin_write(PIN_HPI_CS, false);
 	while (n + 2 <= max && !mcu_pin_read(PIN_HPI_HOBI)) {
 		buf[n++] = read_byte();
 		buf[n++] = read_byte();
 	}
+	mcu_pin_write(PIN_HPI_CS, true);
 	return n;
 }
 
@@ -500,6 +508,39 @@ static void port_unlock(void *ctx)
 // about 16 ms after the fall. A one-burst reply 62.5 ms after our last burst then decodes; one 32.5 ms after it does
 // not
 #define CR_READY	2
+
+#if CONFIG_IMBE
+// The P25 voice codec on the baseband's PCM stream (sct_dmr_pcm_run): about 8 ms a 20 ms block, too long for the
+// modem task's 2 ms poll, so a task of its own just below the modem's: the poll preempts an encode. At the radio
+// task's priority the two shared the CPU, and an encode once took 138 ms. The codec's chain is 1152 bytes at worst
+// (make stack-check); with the overhead and margin, 372 words, from the RTOS heap at boot (freertos_board.h)
+#define VOCODER_TASK_STACK	372
+#define VOCODER_TASK_PRIORITY	(MODEM_TASK_PRIORITY - 1)
+static TaskHandle_t vocoder;
+
+static void vocoder_task(void *arg)
+{
+	(void)arg;
+	for (;;) {
+		ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+		sct_dmr_pcm_run();
+	}
+}
+
+static void port_pcm_wake(void *ctx)
+{
+	(void)ctx;
+	xTaskNotifyGive(vocoder);
+}
+
+static void port_pcm_wait(void *ctx)
+{
+	(void)ctx;
+	while (sct_dmr_pcm_busy())
+		vTaskDelay(1);
+}
+#endif
+
 static const sct_dmr_port_t port = {
 	.send = port_send,
 	.call_option = { 0x01, 0x40, 0x42, 0x4F, 0x08 },
@@ -519,6 +560,11 @@ static const sct_dmr_port_t port = {
 	.codec_start = codec_start,
 	.codec_start_count = sizeof(codec_start) / sizeof(codec_start[0]),
 	.tx_fields = port_tx_fields,
+	.pcm_ctl = SCT3258_PCM_CTL,
+#if CONFIG_IMBE
+	.pcm_wake = port_pcm_wake,
+	.pcm_wait = port_pcm_wait,
+#endif
 	.ready = port_ready,
 	.lock = port_lock,
 	.unlock = port_unlock,
@@ -652,6 +698,10 @@ void d578uv_modem_init(void)
 	lock = xSemaphoreCreateRecursiveMutex();
 	field_mutex = xSemaphoreCreateMutex();
 	xTaskCreate(modem_task, "modem", MODEM_TASK_STACK, NULL, MODEM_TASK_PRIORITY, NULL);
+#if CONFIG_IMBE
+	xTaskCreate(vocoder_task, "vocoder", VOCODER_TASK_STACK, NULL, VOCODER_TASK_PRIORITY, &vocoder);
+	configASSERT(vocoder != NULL);	// the heap is sized for every task (freertos_board.h)
+#endif
 }
 
 // 2, ready with the phase reversed: with the RF chip's DMR AF output (inverted where the LO is above the signal,
