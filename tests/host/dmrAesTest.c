@@ -120,7 +120,7 @@ static void test_capture(void)
 	dmrAesStateInit(&st);
 	CHECK(!dmrAesHasKeys(&st), "empty keyring");
 	CHECK(!dmrAesSetKey(&st, DMR_AES_KEY_SLOTS, DMR_AES_ALG_AES256, 1, key), "bad slot");
-	CHECK(!dmrAesSetKey(&st, 0, 0x21, 1, key), "bad algorithm");
+	CHECK(!dmrAesSetKey(&st, 0, 0x24, 1, key), "bad algorithm");
 	CHECK(dmrAesSetKey(&st, 0, DMR_AES_ALG_AES256, 1, key), "set key");
 	CHECK(dmrAesHasKeys(&st) && dmrAesFindKey(&st, DMR_AES_ALG_AES256, 1) == 0, "find key");
 	CHECK(dmrAesFindKey(&st, DMR_AES_ALG_AES256, 2) == -1, "other key ID");

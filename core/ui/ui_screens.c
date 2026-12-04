@@ -298,7 +298,7 @@ static uint8_t rssi_bars(int16_t dbm)
 static const char *mode_word(const radio_view_t *v)
 {
 	if (v->ch.kind != CODEPLUG_KIND_NONE) {
-		return codeplug_kind_name(v->ch.kind);
+		return codeplug_channel_kind_name(&v->ch);
 	}
 	return v->ch.mode == RADIO_MODE_FM && v->am ? "AM" : ui_mode_name(v->ch.mode);
 }
