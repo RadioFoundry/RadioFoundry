@@ -111,8 +111,9 @@ static radio_view_t view;
 static int ptt_downs, ptt_ups, host_downs;
 static bool keyed;
 void radio_get_view(radio_view_t *v) { *v = view; }
-void radio_req_ptt(bool down) { if (down) { ptt_downs++; } else { ptt_ups++; } keyed = down; }
-void radio_req_ptt_host(bool down) { if (down) { host_downs++; } keyed = down; }
+static bool radio_ends_tx;	// the fake radio refuses or ends the transmission (TOT, receive only)
+void radio_req_ptt(bool down) { if (down) { ptt_downs++; } else { ptt_ups++; } keyed = down; view.state = (down && !radio_ends_tx) ? RS_TX : RS_IDLE; }
+void radio_req_ptt_host(bool down) { if (down) { host_downs++; } keyed = down; view.state = (down && !radio_ends_tx) ? RS_TX : RS_IDLE; }
 static bool host_audio;		// ambeVoiceHostAudio
 static uint16_t quiet_port;	// ipGatewayQuiet
 void ambeVoiceHostAudio(bool on) { host_audio = on; }
@@ -135,6 +136,7 @@ static void reset(void)
 	sends = 0;
 	ptt_downs = ptt_ups = host_downs = 0;
 	keyed = false;
+	radio_ends_tx = false;
 	prim_blocks = 0;
 	radio_audio = audio_mux_wrap(&fake_audio);
 }
@@ -393,6 +395,42 @@ static void test_usrp_rx_slow_link(void)
 	CHECK(sends <= 4);
 }
 
+// The radio ends or refuses the transmission itself (TOT, receive only): after USRP_TX_LOST_MS the session unkeys, so
+// the host-transmit holds lift, and the peer's stream stays locked out until its keyup 0
+static void test_usrp_tx_lost(void)
+{
+	reset();
+	usrp_net_start();
+	radio_ends_tx = true;
+	uint32_t seq = 500;
+	for (int i = 0; i < 5; i++) {
+		peer_frame(0x0A000063u, true, seq++, 2000);
+		tick();
+	}
+	CHECK(host_downs == 1 && quiet_port == USRP_PORT && audio_mux_host_transmits());
+	for (int i = 0; i < 4700 / 20; i++) {	// still within 5 s of the key
+		peer_frame(0x0A000063u, true, seq++, 2000);
+		tick();
+	}
+	CHECK(audio_mux_host_transmits());
+	for (int i = 0; i < 25; i++) {
+		peer_frame(0x0A000063u, true, seq++, 2000);
+		tick();
+	}
+	CHECK(!audio_mux_host_transmits() && quiet_port == 0 && !host_audio && ptt_ups == 1 && host_downs == 1);
+	// keyup 0, then a new keyup keys again
+	radio_ends_tx = false;
+	peer_frame(0x0A000063u, false, seq++, 0);
+	tick();
+	for (int i = 0; i < 5; i++) {
+		peer_frame(0x0A000063u, true, seq++, 2000);
+		tick();
+	}
+	CHECK(host_downs == 2 && audio_mux_host_transmits());
+	peer_frame(0x0A000063u, false, seq++, 0);
+	tick();
+}
+
 static void test_usrp_tx(void)
 {
 	reset();
@@ -557,6 +595,7 @@ int main(void)
 	test_usrp_rx();
 	test_usrp_rx_slow_link();
 	test_usrp_tx();
+	test_usrp_tx_lost();
 #if CONFIG_APRS_RX
 	test_mux_aprs();
 #endif
