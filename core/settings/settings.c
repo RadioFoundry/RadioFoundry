@@ -49,6 +49,10 @@ static bool held;			// settings_hold: nothing is saved until settings_release
 void settings_defaults(settings_t *s)
 {
 	memset(s, 0, sizeof(*s));
+#if RFOUNDRY_CHANNEL_SWITCH
+	s->updown_home = 1;	// the channel switch selects the slot
+	s->selector_keys_migrated = 1;
+#endif
 	s->squelch = SETTINGS_UNSET8;
 	s->vfo_power = SETTINGS_UNSET8;
 	s->vfo_ts = 1;
@@ -241,6 +245,15 @@ settings_load_t settings_init(void)
 	storage_unlock();
 	saved = live;
 	dirty = false;
+#if RFOUNDRY_CHANNEL_SWITCH
+	if (!live.selector_keys_migrated) {
+		live.selector_keys_migrated = 1;
+		if (settings_updown_home(&live) == 0)
+			live.updown_home = (uint8_t)((live.updown_home & ~SETTINGS_SMALL_MASK) | 1u);
+		changed_ms = 0;
+		dirty = true;
+	}
+#endif
 	return (settings_load_t)stats.load;
 }
 

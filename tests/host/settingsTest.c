@@ -959,7 +959,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, aprs_cp_freq), 399 },
 		{ offsetof(settings_t, sig_dmr), 400 },
 		{ offsetof(settings_t, sig_fm), 403 },
-		{ offsetof(settings_t, reserved11), 406 },
+		{ offsetof(settings_t, selector_keys_migrated), 406 },
 		{ offsetof(settings_t, aes_mi_res), 408 },
 	};
 	CHECK(sizeof(settings_t) == 412);
@@ -1280,8 +1280,43 @@ static void test_read_field(void)
 	      settings_zs_accept_of(s.zs_offers) == settings_zs_accept(&s));
 }
 
+#if RFOUNDRY_CHANNEL_SWITCH
+static void test_selector_keys_upgrade(void)
+{
+	settings_t s;
+	settings_defaults(&s);
+	CHECK(settings_updown_home(&s) == 1);
+
+	for (uint8_t mode = 0; mode < 3; mode++) {
+		sim_flash_create(FLASH_SIZE, &map);
+		boot();
+		settings_t *w = settings_begin();
+		w->selector_keys_migrated = 0;
+		w->updown_home = (uint8_t)(0x84u | mode);
+		settings_end(1);
+		CHECK(settings_flush());
+		boot();
+		settings_read(&s);
+		CHECK(s.selector_keys_migrated == 1);
+		CHECK(s.updown_home == (uint8_t)(0x84u | (mode == 0 ? 1 : mode)));
+
+		w = settings_begin();
+		w->updown_home = 0x84u;
+		settings_end(2);
+		CHECK(settings_flush());
+		boot();
+		settings_read(&s);
+		CHECK(s.updown_home == 0x84u);
+		sim_flash_free();
+	}
+}
+#endif
+
 int main(void)
 {
+#if RFOUNDRY_CHANNEL_SWITCH
+	test_selector_keys_upgrade();
+#endif
 	test_journal_basic();
 	test_journal_cuts();
 	test_settings_basic();
