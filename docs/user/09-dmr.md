@@ -306,9 +306,11 @@ to the radio. Both radios must have the same key bytes and ID. The system and ch
 
 On the handset, open the DMR channel editor and press **OK** on **AES key** to cycle through the provisioned
 system number/key ID pairs. **None** removes channel AES. Save the channel to keep the choice across restarts.
-A protected channel without its key refuses PTT ("AES key or TX disabled"). Text messages and packet data aren't
-sent on these channels yet ("Encrypted channels can't send text"), and your GPS position is not sent on them. Radio
-check, call alert and emergency alarms work as on any DMR channel. The editor's image export omits key bytes by
+A protected channel without its key refuses PTT ("AES key or TX disabled"). Text messages and other packet data on
+these channels go encrypted with the channel's key, and only then: without the key nothing is sent, never in the
+clear. Two radios running RadioFoundry read each other's; whether a radio of another make reads them is not known yet.
+Your GPS position is never put in an encrypted call's voice header. Radio check, call alert and emergency alarms work
+as on any DMR channel. The editor's image export omits key bytes by
 default. Including keys produces a file that contains the keys.
 
 For a couple of seconds after power-up, PTT on an AES channel shows "AES: saving, try again": the radio first saves
@@ -348,6 +350,59 @@ tools/rfoundry_debug.py radio privacy off
 
 Without a key, the Privacy tile shows "No privacy key: set one in Settings > Privacy". The keys are stored without
 protection in the radio's flash.
+
+### Checking that two radios have the same key
+
+Each key has a check value: six hex digits computed from the key, such as `9507A7`. Two radios with the same key show
+the same check value, so you can compare keys without reading them out. The Codeplug Editor shows the same value for
+a traffic key in the Key check column of the system's key table.
+
+- **Settings > Privacy > Key check**: the check value of the key you typed.
+- **Settings > Privacy > Stored keys**: every key the radio holds, each with its check value.
+
+A different check value means a different key. A basic privacy key has so few possible values that its check value
+doesn't hide it: treat it like the key. How the value is computed: [key-check.md](../spec/key-check.md).
+
+### Loading a key from another radio
+
+One radio can send a stored key to another over DMR. The key goes encrypted, and both screens show a code so you can
+see that no third radio got in between. Status: untested on a radio.
+
+1. Put both radios on the same DMR channel: side by side on a direct mode channel, or through a repeater when they
+   are apart.
+2. On the radio that gets the key: **Settings > Privacy > Key fill > Receive a key**. Key fill is the last tool: open Tools and
+   press **Up** once. It shows its DMR ID and waits.
+3. On the radio that has the key: **Settings > Privacy > Key fill > Send a key**, pick the key, press **OK** (Send this key),
+   type the other radio's DMR ID and press **OK**.
+4. When a radio asks for random key presses, press keys at random until the count reaches zero. Both radios may ask.
+5. Both screens show a six-digit code, such as `482 913`, and the other radio's ID. Look at the other radio's screen.
+   If the codes are the same, press **OK** on both radios. If not, press **Back**: nothing is sent.
+6. The receiver shows "Key stored", the sender "Key sent", each with the key's check value. The two must match.
+
+On a direct mode channel both radios transmit at their lowest power level for the whole fill (the screen says "Low
+power") and go back to your level afterwards; through a repeater they use your normal level. Low power only makes
+fewer receivers hear the exchange: the matching codes are what keep the key safe. When the radios are apart, compare the
+codes on a phone call with someone whose voice you know, or meet; a code read out over a radio channel proves nothing. Leaving the screen cancels. Without that kind of key in its codeplug (a traffic key needs a
+system of the same type), the receiving radio refuses it and says why. How it works: [key-fill.md](../spec/key-fill.md).
+
+### Sending a key to a whole group
+
+One radio can broadcast a stored AES-256 key to every radio listening on the same AES channel at once, for example to
+change a group's key at an agreed time. The radios must already share that channel's key: the new key travels
+encrypted under it, so a radio without the channel key hears nothing it can use. To give a radio its very first key,
+use key fill above. Status: untested on a radio.
+
+1. Agree on a time and an AES channel whose contact is a talkgroup.
+2. On every radio that gets the key: **Settings > Privacy > Key fill > Receive group key**. It listens for 30 minutes.
+3. On the radio that has the key: **Settings > Privacy > Key fill > Send a key**, pick an AES-256 key, press **OK**, then pick
+   **Send to group**. It sends the key to the channel's talkgroup four times, three seconds apart. It doesn't take a
+   key itself.
+4. Each receiver shows the sender's ID, the key ID and the check value. Type another key ID to save it under, if you
+   want, then press **OK** to save it or **Back** to drop it.
+
+Anyone with the channel key can receive the new key, so confirm the check value on a voice call. Through a repeater,
+keep the radios apart (in another room), as for key fill. How it works:
+[group-key-fill.md](../spec/group-key-fill.md).
 
 ## Position in calls
 

@@ -163,8 +163,8 @@ Ids are only appended and never reused. A kind and a system type that belong tog
 A conventional AES channel uses the normal DMR frequencies, contact, color code and timeslot. Its base record is receive-only.
 The type 5 system block starts with one identity byte. Provision each traffic key in the traffic-key family with its
 system index, algorithm 0x25, an eight-bit PI key ID in the low byte of the ID field, and exactly 32 key bytes.
-The channel tag parameter block starts with algorithm 0x25 and the PI key ID. Missing keys inhibit PTT. AES applies
-to voice. The editor keeps them in the system's traffic key table (`aesSystem.traffic`, masked until shown, with
+The channel tag parameter block starts with algorithm 0x25 and the PI key ID. Missing keys inhibit PTT and data. AES applies to
+voice and to packet data ([dmr-data.md](dmr-data.md) 13.4). The editor keeps them in the system's traffic key table (`aesSystem.traffic`, masked until shown, with
 **Generate** filling a key from `crypto.getRandomValues()`) and omits traffic keys when saving an image without keys. On the radio the AES key row cycles
 through provisioned system number/key ID pairs and None. Save applies the selection.
 
@@ -333,3 +333,5 @@ System secrets (7.4) and traffic keys (5.4) are **secrets**.
 - Zone and channel sharing carries a system's secrets only at the system's "whole system with key" level, and only
   when the sender turns keys on for that share ([zone-share.md](zone-share.md)).
 - A firmware reads them only for the mode module that uses them; the debug link never shows one.
+- A traffic key's check value ([key-check.md](key-check.md)) may be shown wherever the key is listed, by the radio and the
+  Codeplug Editor; it isn't a secret.
