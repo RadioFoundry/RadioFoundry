@@ -686,8 +686,6 @@ Three-wire serial, bit-banged on GPIO: CS = 0x18 (active low), clock = 0x07, dat
 | Read sampling | MCU reads data while clock is high |
 
 Registers 0x65 / 0x67 are not read by the radio's own firmware (unverified: its S-meter may be fake).
-RadioFoundry reads both at every status poll (25 ms, 350 us of bit-banging with interrupts masked) except while
-transmitting, when the last values stand: nothing reads the squelch then and a DMR transmission needs the CPU for the codec.
 
 The debug link's CHIP_REG ([debuglink.md 3.24](debuglink.md#324-chip_reg)) reaches the FD6818 as chip 0, page 0,
 registers 0x00-0x7F: `rfoundry_debug.py reg 0 0x67` reads the RSSI word.

@@ -747,13 +747,8 @@ static bool tx_dtmf(char digit)
 
 static void status(radio_status_t *st)
 {
-	// Two bit-banged reads, 350 us with interrupts masked, every status poll. While transmitting the receiver's last
-	// values stand: nothing reads the squelch then, and a DMR transmission has the CPU spoken for by the codec
-	static uint16_t r67, r65;
-	if (!transmitting) {
-		r67 = fd6818_read(&fd, FD_REG_RSSI);
-		r65 = fd6818_read(&fd, FD_REG_NOISE);
-	}
+	uint16_t r67 = fd6818_read(&fd, FD_REG_RSSI);
+	uint16_t r65 = fd6818_read(&fd, FD_REG_NOISE);
 	last_rssi_raw = fd6818_rssi_raw(r67);
 	last_noise_raw = r65 & 0xFFu;
 	st->rssi_dbm = fd6818_rssi_dbm(r67);
