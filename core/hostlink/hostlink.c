@@ -62,6 +62,7 @@
 // toolchain, and stack-check.md's overhead and margin come on top
 #define HOSTLINK_TASK_STACK	544
 #endif
+#define POLL_IDLE_MS		20	// the housekeeping pass while nothing arrives: each costs 150-400 us of cold code
 #define POLL_MS			5	// hotspot housekeeping while nothing arrives
 #define READ_CHUNK		64
 #define CPS_GAP_MS		3	// a new CPS request starts after this much quiet (open-firmware-cps.md 1.2)
@@ -521,7 +522,7 @@ static void hostlink_task(void *arg)
 	}
 
 	for (;;) {
-		bool more = port->wait_rx(POLL_MS);
+		bool more = port->wait_rx(mode == HOSTLINK_HOTSPOT ? POLL_MS : POLL_IDLE_MS);
 		uint32_t now = hal_millis();
 		bool exit_now = exit_requested;
 
