@@ -420,7 +420,14 @@ leave the modulator without symbols. A microphone block that arrives while the c
 The field access `sct_dmr_field_begin/poll/cancel` and `sct_dmr_call_option` give a board a read or write of any
 baseband field: the debug link's checks of a driver value against the chip, and a board's own queries, such as the
 baseband identity a diagnostics page shows. The engine has one field slot, so a board with more than one user
-makes them take turns. A field doesn't start while the engine has a packet of its own out or queued (a frame, the start,
+makes them take turns.
+
+The identity queries (Q_SW_VER, Q_PRO_STR, Q_HW_VER, Q_CID_SN, TYPE 3 with the read bit) are shared
+(`sct_ident.h`): the board calls `sct_ident_init` with its chip's prefix (`sct3258-`) and `sct_ident_step` from its
+modem task, and passes its field slot lock as two callbacks, so the module makes no RTOS calls. The software version
+is asked once the engine runs, for the debug link's `codec=` (`board_t.modem_codec`, `<chip>-unknown` until
+answered); the other three only once something reads them (`sct_ident_get`). One query is out at a time; one left
+unanswered for 200 ms is asked again a second later, three times, then waits 30 s for the next pass. A field doesn't start while the engine has a packet of its own out or queued (a frame, the start,
 WORK_MODE), and the chip's general-error ACK, which doesn't say which packet it answers, is the field's only while the
 engine has nothing out; otherwise the engine takes it and the field times out. A field with a length byte (`CHAN_D`)
 takes data of any length, and a write of an ID the length table doesn't know goes out as the ID and the bytes given,

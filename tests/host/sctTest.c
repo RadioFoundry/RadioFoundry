@@ -11,6 +11,7 @@
 #include "modem/sct/sct_pkt.h"
 #include "modem/sct/sct_host.h"
 #include "modem/sct/sct_dmr.h"
+#include "modem/sct/sct_ident.h"
 #include "modem/sct/sct3258_boot.h"
 
 static int failures;
@@ -2682,6 +2683,74 @@ static void test_field_raw(void)
 	sct_dmr_field_cancel();
 }
 
+// The identity queries: codec= from Q_SW_VER, one query at a time and only with the field slot taken, the rest asked
+// only once read, an unanswered query asked again later
+static int slot_held, slot_free = 1;
+static bool slot_take(void)
+{
+	if (!slot_free || slot_held)
+		return false;
+	slot_held = 1;
+	return true;
+}
+static void slot_give(void)
+{
+	CHECK(slot_held);
+	slot_held = 0;
+}
+
+static void test_ident(void)
+{
+	static const sct_ident_slot_t slot = { .take = slot_take, .give = slot_give };
+	const uint8_t slot_ok[] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x00, SCT_F_DMR_CALL_SLOT, 0x00 };
+	static const uint8_t ver[] = { 0x84, 0xA9, 0x61, 0x00, 0x0E, 0x23, SCT_F_Q_SW_VER, 0x0C,
+				       'V', '2', '.', '0', '1', '.', '0', '1', 'P', 'F', ' ', 0 };
+	static const uint8_t hw[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x23, SCT_F_Q_HW_VER, 0x03, 'H', 'W', '1' };
+	const uint8_t *d = NULL;
+
+	sct_ident_init("sct3288-");
+	CHECK(strcmp(sct_ident_codec(), "sct3288-unknown") == 0);
+	start();
+	sct_dmr_packet(slot_ok, sizeof(slot_ok), 5);
+	// The slot held by a CHIP_REG: nothing asked
+	slot_free = 0;
+	nsent = 0;
+	sct_ident_step(&slot, 10);
+	CHECK(nsent == 0 && !slot_held);
+	slot_free = 1;
+	sct_ident_step(&slot, 20);
+	CHECK(nsent == 1 && slot_held && sent[0].pkt[5] == 0x23 && sent[0].pkt[6] == SCT_F_Q_SW_VER);
+	// No answer within the wait: the slot given back, asked again a second later
+	sct_ident_step(&slot, 20 + SCT_FIELD_WAIT_MS);
+	CHECK(!slot_held && strcmp(sct_ident_codec(), "sct3288-unknown") == 0);
+	sct_ident_step(&slot, 500);
+	CHECK(nsent == 1);
+	sct_ident_step(&slot, 20 + SCT_FIELD_WAIT_MS + 1000);
+	CHECK(nsent == 2 && slot_held);
+	sct_dmr_packet(ver, sizeof(ver), 1300);
+	sct_ident_step(&slot, 1300);
+	CHECK(!slot_held && strcmp(sct_ident_codec(), "sct3288-V2.01.01PF") == 0);
+	// The rest only once read
+	sct_ident_step(&slot, 60000);
+	CHECK(nsent == 2);
+	CHECK(sct_ident_get(SCT_IDENT_HW, &d) == -1);
+	sct_ident_step(&slot, 60010);
+	CHECK(nsent == 3 && sent[2].pkt[6] == SCT_F_Q_PRO_STR);
+	sct_ident_step(&slot, 60010 + SCT_FIELD_WAIT_MS);	// unanswered three times: left for the next pass
+	sct_ident_step(&slot, 61210);
+	sct_ident_step(&slot, 61210 + SCT_FIELD_WAIT_MS);
+	sct_ident_step(&slot, 62410);
+	sct_ident_step(&slot, 62410 + SCT_FIELD_WAIT_MS);
+	CHECK(nsent == 5 && !slot_held);
+	sct_ident_step(&slot, 62700);
+	CHECK(nsent == 6 && sent[5].pkt[6] == SCT_F_Q_HW_VER);
+	sct_dmr_packet(hw, sizeof(hw), 62710);
+	sct_ident_step(&slot, 62710);
+	CHECK(sct_ident_get(SCT_IDENT_HW, &d) == 3 && memcmp(d, "HW1", 3) == 0);
+	CHECK(sct_ident_get(SCT_IDENT_SW, &d) > 0 && strcmp((const char *)d, "V2.01.01PF") == 0);
+	sct_dmr_modem.stop();
+}
+
 int main(void)
 {
 	test_build();
@@ -2714,6 +2783,7 @@ int main(void)
 	test_chip_answers();
 	test_field_access();
 	test_field_raw();
+	test_ident();
 	test_play();
 	test_rec();
 	test_pcm();

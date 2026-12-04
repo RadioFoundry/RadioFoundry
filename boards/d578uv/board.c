@@ -9,6 +9,7 @@
 #include "hal_time.h"
 #if CONFIG_DMR
 #include "modem/sct/sct_dmr.h"
+#include "modem/sct/sct_ident.h"
 #endif
 #if CONFIG_AIR
 #include "air/air_tap.h"
@@ -120,7 +121,7 @@ const board_t board = {
 	.caps = CAP_ENCODER | CAP_NO_BATTERY | CAP_LED_RGB | CAP_DMR | CAP_MODEM_VOICE | (CONFIG_GPS ? CAP_GPS : 0) |
 		(CONFIG_AM_RX ? CAP_AM_RX : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0),
 	.dmr = &sct_dmr_modem,	// start() fails until the baseband has booted
-	.modem_codec = d578uv_modem_codec,
+	.modem_codec = sct_ident_codec,
 	.boot_busy = d578uv_modem_booting,
 #else
 	.caps = CAP_ENCODER | CAP_NO_BATTERY | CAP_LED_RGB | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_AM_RX ? CAP_AM_RX : 0) |
