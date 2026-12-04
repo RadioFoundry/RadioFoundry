@@ -847,20 +847,35 @@ f3, level 7 = mid, level 8 = high. Clamp to 4095.
 
 ### 7.1 Five levels (DM-1701)
 
-The DM-1701 uses five levels in place of the nine above ([power-calibration.md](../testing/power-calibration.md)): the
-two low levels are fixed DAC values per band, the next two lie between factory rows, the top level is the high row.
+The DM-1701 uses five levels in place of the nine above ([power-calibration.md](../testing/power-calibration.md)).
+1 W and 2.5 W lie between factory rows, the top level is the high row, and the two levels under 1 W come from the
+1 W and 2.5 W drives (`boards/uv380_family/power_uvf.h`), never from a fixed drive.
 
-| Level | Name | VHF | UHF |
-|---|---|---|---|
-| 0 | 100 mW | 517 | 339 |
-| 1 | 500 mW | 800 | 620 |
-| 2 | 1 W | very low + (low - very low) x 0.723 | very low + (low - very low) x 0.838 |
-| 3 | 2.5 W | low + (mid - low) x 0.791 | low + (mid - low) x 0.809 |
-| 4 | 5 W | high | high |
+| Level | Name | Drive |
+|---|---|---|
+| 0 | 250 mW | 0.66 × the 1 W drive, at most the 500 mW drive |
+| 1 | 500 mW | 1 W drive − (2.5 W drive − 1 W drive) / 3 (`pa_level_below`) |
+| 2 | 1 W | very low + (low − very low) × 0.723 (VHF), × 0.838 (UHF) |
+| 3 | 2.5 W | low + (mid − low) × 0.791 (VHF), × 0.809 (UHF) |
+| 4 | 5 W | high |
 
-These values are a draft: they come from the SDR bench's relative levels at 145.51 and 449.9 MHz with the high row
-taken as 5 W, and came out within 0.2 dB of their spacing there. No wattmeter reading backs them yet, and the zero
-point and cliff of the procedure are not measured.
+The PA has no hard cliff: swept top-down in 10-count steps, the output falls smoothly to zero, and √P is close to a
+straight line in the drive above about 0.1 W. Where the output falls under 20 mW moves widely, with no link to the
+rows: 150-425 counts over the six frequencies, so the drive for 0.1 W lies at 0.33-0.65 of the 1 W drive. No rule on
+the rows put 100 mW within 6 dB at every frequency, so the lowest level is 250 mW.
+
+Measured on one radio, FM, W:
+
+| MHz | 250 mW | 500 mW | 1 W | 2.5 W | 5 W |
+|---|---|---|---|---|---|
+| 137 | 0.52 | 0.74 | 1.08 | 2.27 | 4.58 |
+| 155 | 0.49 | 0.79 | 1.19 | 3.06 | 4.99 |
+| 173.975 | 0.11 | 0.32 | 0.97 | 3.42 | 5.94 |
+| 400.025 | 0.58 | 0.77 | 1.41 | 3.31 | 5.74 |
+| 440 | 0.52 | 0.75 | 1.21 | 3.06 | 5.51 |
+| 479.975 | 0.28 | 0.64 | 1.10 | 2.91 | 5.13 |
+
+The 250 mW and 500 mW columns are the sweep read at the new drives; the other columns were keyed at the level.
 
 Relative output against the DAC value, same radio and frequencies (dB below the high row):
 

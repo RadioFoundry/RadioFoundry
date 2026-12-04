@@ -15,13 +15,8 @@
 #include "spi_flash/spi_flash.h"
 #include "radio/pa_keyup.h"
 #include "rf/at1846s/at1846s.h"
+#include "power_uvf.h"
 
-// One band's five power levels (docs/testing/power-calibration.md): the two low levels are fixed drives, the next two
-// lie between factory rows, the top level is the high row
-typedef struct {
-	uint16_t low[2];	// levels 0 and 1: DAC values
-	uint16_t frac[2];	// per mille: level 2 from the very low row to the low row, level 3 from the low row to the mid row
-} uvf_power_band_t;
 
 // What the family's radios differ in (hardware-mduv380.md 1), one const table in each board's board.c
 typedef struct {

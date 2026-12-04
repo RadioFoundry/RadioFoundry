@@ -186,13 +186,14 @@ The side keys are, top to bottom, SK1, **PTT**, SK2 and SK3.
 
 ### DM-1701 power levels
 
-Five levels: 100 mW, 500 mW, 1 W, 2.5 W, 5 W. The values are nominal and use the radio's factory calibration. They
-haven't been measured with a wattmeter.
+Five levels: 250 mW, 500 mW, 1 W, 2.5 W, 5 W, all set from the radio's factory calibration. The two levels under 1 W
+vary most over the band: 250 mW reads 0.1-0.6 W and 500 mW 0.3-0.8 W. A radio without a factory calibration for the
+TX frequency doesn't transmit there.
 
 | Way to change it | Levels |
 |---|---|
 | A channel without a power in the codeplug | 1 W |
-| **\***, **1** | 100 mW, 1 W, 5 W |
+| **\***, **1** | 250 mW, 1 W, 5 W |
 | SK3 on Home | All five, one per press |
 
 ### DM-1701 battery

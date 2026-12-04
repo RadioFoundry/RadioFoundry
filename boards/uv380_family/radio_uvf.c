@@ -314,49 +314,17 @@ static void rx_supply(bool on, bool uhf)
 	PIN_WRITE(PIN_RX_VHF_5V, on && !uhf);
 }
 
-static int32_t lerp(int32_t a, int32_t b, uint16_t per_mille)
-{
-	return a + (b - a) * (int32_t)per_mille / 1000;
-}
-
-// Board power level -> DAC value from the four calibrated curves (hardware-dm1701.md 7, the radio's fractions)
 // The PA drive set over the debug link for the next transmission (power calibration; hal_radio_t.tx_drive), 0 = the
 // level's. Any task sets it; tx_off clears it
 static volatile uint16_t drive_override;
 // An FM transmission's top level drive at its frequency (hal_radio_t.tx_drive_top), 0 otherwise
 static volatile uint16_t fm_top;
 
+// Board power level -> DAC value from the four calibrated curves (power_uvf.h)
 static uint32_t power_to_dac(const uvf_cal_point_t *cal, uint8_t level, bool uhf)
 {
-	const uint16_t *f = uvf_variant.frac[uhf ? 1 : 0];
-	int32_t vl = cal->power_dac[0], lo = cal->power_dac[1], mid = cal->power_dac[2], hi = cal->power_dac[3];
-	int32_t v;
-	if (uvf_variant.power5 != NULL) {
-		const uvf_power_band_t *p = &uvf_variant.power5[uhf ? 1 : 0];
-		switch (level) {
-		case 0:
-		case 1: v = p->low[level]; break;
-		case 2: v = lerp(vl, lo, p->frac[0]); break;
-		case 3: v = lerp(lo, mid, p->frac[1]); break;
-		default: v = hi; break;
-		}
-		return (uint32_t)v > DAC_MAX ? DAC_MAX : (uint32_t)v;
-	}
-	switch (level) {
-	case 0: v = vl > 160 ? vl - 160 : 0; break;
-	case 1: v = vl; break;
-	case 2: v = lerp(vl, lo, f[0]); break;
-	case 3: v = lerp(vl, lo, f[1]); break;
-	case 4: v = lo; break;
-	case 5: v = mid; break;
-	case 6: v = lerp(mid, hi, f[2]); break;
-	case 7: v = lerp(mid, hi, f[3]); break;
-	default: v = hi; break;
-	}
-	if (v < 0) {
-		v = 0;
-	}
-	return (uint32_t)v > DAC_MAX ? DAC_MAX : (uint32_t)v;
+	const uvf_power_band_t *p = uvf_variant.power5 != NULL ? &uvf_variant.power5[uhf ? 1 : 0] : NULL;
+	return uvf_level_drive(cal->power_dac, p, uvf_variant.frac[uhf ? 1 : 0], level);
 }
 
 // --- Helpers ---
