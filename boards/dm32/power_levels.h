@@ -24,11 +24,11 @@ static inline uint16_t dm32_row_drive(const bf_cal_power_points_t *rows, uint32_
 	return hz < DM32_UHF_FROM_HZ ? bf_cal_drive_pos(rows, vhf_pos[i])
 		: (uint16_t)(((uint32_t)rows->high * uhf_part[i] + 500u) / 1000u);
 }
-
-// The lowest level, 500 mW: this radio's 1 W and 2.5 W drives extended down to 0.5 W. Over the PA's turn-on the output
-// rises in a straight line with the drive, so the drive for 0.5 W lies a third of the 1 W to 2.5 W step under 1 W
-// ((1 - 0.5) / (2.5 - 1)). The line follows each radio's calibration and with it the turn-on, which moves from radio to
-// radio: a fixed drive set just over one radio's turn-on can be under another's, which leaves its PA dark or creeping
+// The lowest level, 500 mW: this radio's 1 W and 2.5 W drives extended down in a straight line, a third of the 1 W
+// to 2.5 W step under 1 W ((1 - 0.5) / (2.5 - 1)). The PA's output bends upward over its turn-on, so this reads
+// 0.6-0.75 W, on purpose: a drive that gives 0.5 W can sit within 25 counts of the turn-on, where the output drops
+// out. The line follows each radio's calibration and with it the turn-on, which moves from radio to radio: a fixed
+// drive set just over one radio's turn-on can be under another's, which leaves its PA dark or creeping
 static inline uint16_t dm32_floor_drive(const bf_cal_power_points_t *rows, uint32_t hz)
 {
 	int32_t one = dm32_row_drive(rows, hz, 0u);
@@ -69,8 +69,9 @@ static inline uint16_t dm32_level_drive_at(uint32_t hz, uint8_t level)
 // The PA ramps (hardware-dm32.md 11.4): DAC B in two parts on the shared APC ramp's curve, with the PA selected. The
 // crawl runs between a part of the knee and the knee, the lowest level's drive (dm32_floor_drive) or the level's own
 // when lower: the PA's turn-on lies between them. The rise runs between the knee and the level's drive. Under about
-// 0.5 W the PA loop follows the drive over milliseconds: on a shorter crawl the control winds up while the PA is dark and the carrier
-// then comes up in 0.1-0.2 ms, which put the adjacent channel 17-30 dB under the carrier at the top of the UHF band.
+// 0.5 W the PA loop follows the drive over milliseconds: on a shorter crawl the control winds up while the PA is dark
+// and the carrier then comes up in 0.1-0.2 ms, which put the adjacent channel 17-30 dB under the carrier at the top of
+// the UHF band.
 // The key-up crawls 15 ms from 90 % of the knee (from 80 % the first part is dark and the edge came later and harder),
 // then rises in 3 ms: 18 ms in all, under the 25 ms attack time of ETSI EN 300 113 clause 7.7.3. The key-up's start is
 // not dark everywhere: at the bottom of the UHF band 90 % of the knee is over the PA's turn-on. The key-down rises

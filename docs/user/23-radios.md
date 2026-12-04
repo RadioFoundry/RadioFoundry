@@ -452,11 +452,12 @@ hold), or change the power with **\***, **1**.
 ### DM-32UV power levels
 
 Five power levels, measured into a dummy load: 500 mW, 1 W, 2.5 W, 5 W, and a top level of 8 W on UHF or 9 W on
-VHF. Over each band the levels read within about 1 dB of their names (500 mW reads 0.43-0.67 W), and the top level
-falls to about 6.3 W at the top of the UHF band. The top level differs by band, and the screen shows the level for the
-channel's band. Every level is set from the radio's own factory calibration, so a radio whose amplifier needs more
-drive gets more. 500 mW is extended down from the radio's 1 W and 2.5 W settings: under about 0.5 W the amplifier's
-output is not stable ([how](../spec/hardware-dm32.md#114-power-levels)). A radio without a valid factory calibration
+VHF. Over each band 1 W to 5 W read within about 1 dB of their names, and the top level falls to about 6.3 W at the
+top of the UHF band. The top level differs by band, and the screen shows the level for the channel's band. Every level
+is set from the radio's own factory calibration, so a radio whose amplifier needs more drive gets more. 500 mW is
+extended down from the radio's 1 W and 2.5 W settings and reads 0.6-0.75 W: a little under 0.5 W the amplifier's
+output drops out, and that point differs between radios, so 500 mW keeps a margin above it
+([how](../spec/hardware-dm32.md#114-power-levels)). A radio without a valid factory calibration
 keeps 500 mW and about 1 W, and its upper three levels give about 2 W. A channel without a
 power in the codeplug uses 1 W. **\***, **1** steps through 500 mW, 1 W and the top level.
 

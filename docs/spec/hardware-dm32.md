@@ -1385,21 +1385,23 @@ A place is in thousandths of a row (`bf_cal_drive_pos`): 0 to 1000 is L · p / 1
 to 3000 from M to H. Rounded to the nearest count, clamped 0..4095. A radio whose PA needs more drive gets more at
 every level, because the factory calibration puts each radio's rows at the same powers.
 
-- **The lowest level is extended down from 1 W and 2.5 W** (`dm32_floor_drive`). Over the PA's turn-on the output
-  rises in a straight line with the drive, P = k · (D − D0), up to about 5 W: at 445 MHz the measured points from
-  0.28 W to 4.67 W are within 0.03 W of the line through L and M, 4.2-4.7 mW per count all the way. So the drive for
-  0.5 W is 1 W's drive less a third of the step from 1 W to 2.5 W ((1 − 0.5) / (2.5 − 1)), on each radio's own rows.
-  Fitted over 500 mW to 2.5 W at each frequency of the table below, the turn-on D0 is 810-988 on UHF and 848-860 on
-  VHF; on UHF it is 0.316-0.332 · H at every frequency, so it follows the rows. The extended 500 mW drive sits 90-165
-  counts over D0 on that radio, and the line puts it at 0.42-0.68 W.
+- **The lowest level is extended down from 1 W and 2.5 W** (`dm32_floor_drive`): 1 W's drive less a third of the
+  step from 1 W to 2.5 W, on each radio's own rows. The output is not linear in the drive. Swept top-down in 10-count
+  steps, it falls off a cliff (under 0.2 W within 10-20 counts) at 820-934 counts and above it bends upward:
+  √P is close to a straight line from 0.3 W to 2 W. A straight line in P through 1 W and 2.5 W therefore puts 0.5 W
+  high, at 0.60-0.74 W, and 82-184 counts over the cliff. A curve that hits 0.5 W (√P through the same two drives,
+  0.43-0.58 W) sits only 21-112 counts over the cliff, 21 at 155 MHz: 0.5 W itself lies just over the cliff there.
+  The cliff moves from radio to radio, so the lowest level keeps the margin and reads up to 1.7 dB over 500 mW. On UHF
+  the cliff is 0.31-0.32 · H at every frequency, so it follows the rows, and so does the extended drive.
 - **Why not a fixed drive.** Under the turn-on the PA gives nothing; for the next 25-50 counts it comes on and creeps
-  (a key-up there reads 0.3-2 dB under its final power for 130 ms). The lowest stable output is 0.30-0.46 W on UHF and
+  (a key-up there reads 0.3-2 dB under its final power for 130 ms; a 20 ms pulse reads 2 dB under a 100 ms one
+  within 60 counts of the cliff, 0.3 dB elsewhere). The lowest stable output is 0.30-0.46 W on UHF and
   0.22-0.60 W on VHF, so 100, 200 and 250 mW are not stable everywhere and the lowest level is 500 mW. An earlier
   lowest level was a fixed drive (1085 at 400 MHz falling to 877 at 480; 925 on VHF), 20-130 counts over one radio's
-  stable edge. The turn-on moves from radio to radio with the PA's gain, and the rows move with it: another radio's
-  factory rows are 500-900 counts higher than those of the radio measured here (L 2160-2304 on UHF against
-  1200-1712). A fixed drive that is over one radio's turn-on can be in another's creep or under its turn-on, and in
-  DMR the PA turns on again for every burst.
+  stable edge: 89 counts over the cliff at 440 MHz, 61 at 155 MHz. The turn-on moves from radio to radio with the
+  PA's gain, and the rows move with it: another radio's factory rows are 500-900 counts higher than those of the
+  radio measured here (L 2160-2304 on UHF against 1200-1712). A fixed drive that is over one radio's turn-on can be
+  in another's creep or under its turn-on, and in DMR the PA turns on again for every burst.
 - **Not from L and M on UHF.** The low row doesn't follow the PA there: fitted at each frequency, L reads 1.5-2.6 W
   and M 4.2-5.0 W, and the line through them put 0.5 W at −0.8 to +1.3 W. 1 W and 2.5 W as parts of H read within
   0.6 dB, so the line through them is the one extended.
@@ -1415,22 +1417,21 @@ wattmeter reading at each frequency (the path is flat within 0.3 dB against the 
 
 | MHz | 500 mW | 1 W | 2.5 W | 5 W | Top |
 |---|---|---|---|---|---|
-| 400.025 | 0.50 | 0.95 | 2.35 | 4.79 | 8.25 |
-| 432 | 0.50 | 1.15 | 2.89 | 5.65 | 8.47 |
-| 440 | 0.46 | 1.08 | 2.71 | 5.38 | 8.14 |
-| 449.9 | 0.43 | 0.87 | 2.28 | 4.75 | 7.64 |
-| 470 | 0.44 | 0.86 | 2.27 | 4.84 | 7.49 |
-| 475 | 0.47 | 0.96 | 2.49 | 5.19 | 7.17 |
-| 479.975 | 0.51 | 1.06 | 2.69 | 5.26 | 6.27 |
-| 137 | 0.47 | 1.01 | 2.35 | 4.48 | 8.22 |
-| 144.01 | 0.50 | 0.91 | 2.31 | 4.65 | 9.35 |
-| 147.99 | 0.55 | 0.96 | 2.47 | 5.04 | 9.00 |
-| 155 | 0.67 | 1.14 | 2.89 | 5.80 | 8.40 |
-| 173.975 | 0.60 | 0.98 | 2.47 | 5.51 | 9.38 |
+| 400.025 | 0.60 | 0.95 | 2.35 | 4.79 | 8.25 |
+| 432 | — | 1.15 | 2.89 | 5.65 | 8.47 |
+| 440 | 0.70 | 1.08 | 2.71 | 5.38 | 8.14 |
+| 449.9 | — | 0.87 | 2.28 | 4.75 | 7.64 |
+| 470 | — | 0.86 | 2.27 | 4.84 | 7.49 |
+| 475 | — | 0.96 | 2.49 | 5.19 | 7.17 |
+| 479.975 | 0.74 | 1.06 | 2.69 | 5.26 | 6.27 |
+| 137 | 0.70 | 1.01 | 2.35 | 4.48 | 8.22 |
+| 144.01 | — | 0.91 | 2.31 | 4.65 | 9.35 |
+| 147.99 | — | 0.96 | 2.47 | 5.04 | 9.00 |
+| 155 | 0.66 | 1.14 | 2.89 | 5.80 | 8.40 |
+| 173.975 | 0.66 | 0.98 | 2.47 | 5.51 | 9.38 |
 
-The 500 mW level's 0.67 W at 155 MHz stays: the output there is flat to the PA's turn-on, then drops (drive 925
-0.64 W, 919 0.62 W, 912 0.60 W, 905 0.38 W), so no drive over the turn-on gives 0.5 W, and a lower VHF floor would
-sit closer to the creep. The UHF 2.5 W part is 0.563 · H; at 0.584 the level read 0.03 to 1.05 dB high (mean
+The 500 mW column is the extended drive from the sweeps (0.5 ms envelope blocks of 100 ms pulses, set by the
+2.5 W reading); — is not swept. The UHF 2.5 W part is 0.563 · H; at 0.584 the level read 0.03 to 1.05 dB high (mean
 +0.47 dB), at 0.563 −0.42 to +0.63 dB (mean +0.04 dB). DMR bursts
 read the same as FM within 0.1 dB, and spread 0.11 dB at most.
 
