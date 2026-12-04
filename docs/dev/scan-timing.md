@@ -86,8 +86,12 @@ codeplug is backed up first and put back, and checked, at the end of every run.
 6. **Confirm on a stock build**: `make BOARD=<b>`, flashed, then the HIL test:
 
    ```
-   python3 -m pytest tests/hil -k test_scan_timing --allow-rf --bench-api <host>
+   python3 -m pytest tests/hil -k test_scan_timing --allow-rf --allow-codeplug-write --bench-api <host> \
+       --tx-mhz <MHz,MHz,...>
    ```
+
+   The zone's channels are the rig's transmit frequencies (`--tx-mhz`, or `tx_mhz` in the rig's file) in the bench's
+   span, the clear ones: at least one per mode, three each for a fair check.
 
    On a stock build the scan is watched from `zone_pos` and `scan_phase` on the host's clock: catches, wrong stops
    and first visits are exact, the trip is to a poll (10 to 20 ms) and the stop rate is a lower bound.

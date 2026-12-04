@@ -8,6 +8,7 @@ import os
 import pytest
 
 import bringup_plugin
+from hil_run import SERIAL_OFF, RigError
 from rfoundry_hil import (DebugLinkError, Radio, SdrBench, board_id, find_network_radios, find_ports, need_radio_tx,
                           skip, skip_kind, skip_mark)
 
@@ -71,6 +72,9 @@ def radio(pytestconfig):
         bringup_plugin.no_radio(pytestconfig, f"the radio doesn't answer the debug link (firmware without "
                                               f"CONFIG_DEBUGLINK?): {e}")
     bringup_plugin.remember_firmware(pytestconfig, r)
+    run = pytestconfig.pluginmanager.get_plugin("rfoundry-hil-run")
+    if run is not None:
+        run.firmware_seen(dict(r.version()))
     if r.auto_lock_off():
         print("rfoundry-hil: auto lock was on (a run cut short in test_auto_lock?): set back to Off")
     lang = r.language_english()
@@ -117,7 +121,7 @@ def restore_radio(request):
     # module and puts it back on serial itself: nothing to snapshot over serial then; so does test_webctl_ctl.py's
     # "ws", whose test puts the radio back where it was. test_ppp_link.py's "ppp" has PPP on the serial port, which
     # a debug link frame there would end (ppp.md 4); its tests change nothing
-    if "radio" not in request.fixturenames or any(f in request.fixturenames for f in ("net", "ws", "ppp")):
+    if "radio" not in request.fixturenames or any(f in request.fixturenames for f in SERIAL_OFF):
         yield
         return
     r = request.getfixturevalue("radio")
@@ -154,8 +158,9 @@ def sdr_bench(pytestconfig):
     if not b.api:
         skip("bench", "no bench board: give --bench-api HOST[:PORT] (no bench test runs, the DMR audio smoke neither)")
     if not b.reachable():
-        skip("bench", f"bench board {b.api} (receive {b.api_rx}) not answering on the line protocol, with a TX "
-                      "frequency and its receiver running")
+        # Given and not there: the rig is broken, and every bench test would skip; the run stops (hil_run.py)
+        raise RigError(f"bench board {b.api} (receive {b.api_rx}) not answering on the line protocol, with a TX "
+                       "frequency and its receiver running")
     yield b
     b.remove_run_dirs()
 

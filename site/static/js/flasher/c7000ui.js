@@ -1395,7 +1395,7 @@ async function bringChannels(c, status, left) {
 		return;
 	}
 	const counts = (x) => t("flash.channels.counts", x);
-	const notes = conv.notes.length ? h("ul", { class: "small" }, conv.notes.map((x) => h("li", {}, t(`editor.qdmr.note.${x.code}`, { n: x.n })))) : null;
+	const notes = conv.notes.length ? h("ul", { class: "small" }, conv.notes.map((x) => h("li", {}, t(`editor.qdmr.note.${x.code}`, { n: x.n })))) : "";
 	// the user decides when the radio's own codeplug would be replaced
 	const ask = (now) => new Promise((done) => {
 		box.append(h("p", {}, t("flash.c7.channels.replace", { have: counts(now), want: counts(conv.counts) })));

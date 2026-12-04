@@ -18,7 +18,6 @@ from rfoundry_hil import skip
 from rfoundry_debug import as_int
 from test_cps import codeplug_edited, read_backup
 
-CHANNELS = 12       # over the bench's span of the radio's band: three or more of each mode
 REPS = 3            # calls per channel
 SQUELCH = 5         # the default squelch level
 
@@ -43,7 +42,7 @@ def scan_modes(radio):
 @pytest.mark.codeplug_write
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-def test_scan_timing(radio, sdr_bench, backup_dir):
+def test_scan_timing(radio, sdr_bench, backup_dir, pytestconfig):
     if as_int(radio.link.view(["features"]).get("scan.built"), 0) != 1:
         skip("not_built", "built without CONFIG_SCAN")
     span = sb.bench_span(radio, sdr_bench)
@@ -57,9 +56,13 @@ def test_scan_timing(radio, sdr_bench, backup_dir):
         if cps_client.area_state(bytes(probe[lo:hi])) != "valid":
             # A P25 or NXDN tag in an area the radio didn't have can't be taken back (codeplug-settings.md 6)
             modes = [m for m in modes if m not in sb.STORED]
-        hzs, _ = sb.clear_frequencies(radio, sb.band_plan(span[0], span[1], CHANNELS), say=lambda *a: None)
+        # The zone's channels are the rig's transmit frequencies (tx_mhz) in the bench's span, the clear ones
+        tx = [round(f * 1e6) for f in pytestconfig.getoption("tx_mhz") or [] if span[0] <= f <= span[1]]
+        hzs, _ = sb.clear_frequencies(radio, sb.alternate(h / 1e6 for h in tx), say=lambda *a: None)
         if len(hzs) < len(modes):
-            skip("bench", f"{len(hzs)} clear frequencies in the bench's span, {len(modes)} modes")
+            skip("opt_in", f"{len(hzs)} clear transmit frequencies (--tx-mhz) in the bench's span "
+                           f"{span[0]:g}-{span[1]:g} MHz; the zone needs one per mode ({len(modes)}), three each "
+                           "for a fair check")
         plan = sb.bench_plan(probe, hzs, modes)
         with codeplug_edited(radio, backup_dir, lambda img: sb.make_bench_zone(img, plan), "scantiming", regions), \
                 tempfile.TemporaryDirectory() as tmp:

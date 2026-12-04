@@ -21,4 +21,16 @@ bool aprs_host_in_frame(void);
 // One decoded KISS frame (type byte first) from any transport: the serial / UDP port, or KISS over TCP (core/net)
 void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t now_ms);
 
+// KISS byte streams share one decoder (host task only). The source in the middle of a frame owns it; another
+// source's bytes are dropped meanwhile, and a source that takes it over starts at its next FEND, so no frame is
+// passed on in part. An owner silent for APRS_KISS_STALE_MS loses it
+typedef enum { APRS_KISS_SERIAL, APRS_KISS_TCP } aprs_kiss_src_t;
+#define APRS_KISS_STALE_MS	1000u
+// Returns the frames passed on
+size_t aprs_host_kiss_bytes(aprs_kiss_src_t src, const uint8_t *buf, size_t len, uint32_t now_ms);
+// src's stream ended (a TCP client gone): a frame it left half done is dropped
+void aprs_host_kiss_end(aprs_kiss_src_t src);
+// Bytes dropped because the other source had the decoder
+uint32_t aprs_host_kiss_contended(void);
+
 #endif

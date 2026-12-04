@@ -405,6 +405,14 @@ each board's tune path; a radio's own counters can't show a transmission that do
 path asserts what the bench heard. Radios: boards with the FD6818 as the transceiver. Test: `fd6818Test`
 (`test_dmr_tone_off`, tests/host), `test_dmr_tx_after_toned_fm_channel` (tests/hil).
 
+**3.20 An FD6818 sub-audio match holds.** Symptom: an FM channel with a receive CTCSS tone played every carrier and
+noise, as with carrier squelch. Cause: the chip's compare result (the GPIO output for it) stays high after the carrier
+and through the next one, even one with another tone, until the sub-audio set (0x51) is written again; a board that
+read the line alone kept the tone squelch open after its first match. Rule: read the gate through
+`fd6818sh_rx_tone_gate`, which counts a match only with the chip's squelch line open and writes the set again when
+it finds the squelch closed and the match held, in analog receive only. Radios: boards with the FD6818 as the
+transceiver that read the compare line. Test: `fd6818shTest` (`test_rx_tone_gate`, tests/host).
+
 ## 4. AMBE codec calling
 
 **4.1 The STM32 codec glue must be built at -O0.** The codec entry calls were inline assembly that depended on the
