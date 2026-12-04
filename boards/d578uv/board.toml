@@ -63,7 +63,7 @@ ack = "I understand that this is beta firmware for AT32 radios, and that my radi
 [status]
 level = "testing"
 summary = """\
-FM, DMR voice, text messages and positions, dual watch, GPS and the flash stub work on the GD32F303 radios. \
+FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS and the flash stub work on the GD32F303 radios. \
 Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build."""
 release = "testing"
 
