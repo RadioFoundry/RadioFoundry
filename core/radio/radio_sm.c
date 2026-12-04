@@ -751,6 +751,13 @@ static void outputs(radio_sm_t *sm)
 	bool tx = sm->view.state == RS_TX;
 	bool fm = sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && !parked(&sm->view.ch);
 	bool open = !tx && fm && (sm->view.monitor || sm->view.state == RS_RX || (sm->view.state == RS_TX_DENIED && sm->deny_rx));
+#if CONFIG_FREQ_SEARCH
+	// The frequency search's receiver has no tone until the search is done: the carrier it tunes to opened the
+	// squelch for a moment, a crackle on a DCS signal (#1418). Silent until then, unless the monitor is on
+	if (sm->fsearch.state != FS_OFF && sm->fsearch.state != FS_FOUND && !sm->view.monitor) {
+		open = false;
+	}
+#endif
 	bool green = open;
 #if CONFIG_P25
 	if (sm->view.ch.mode == RADIO_MODE_P25 && !tx && sm->view.state == RS_RX &&

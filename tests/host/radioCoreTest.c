@@ -2252,7 +2252,18 @@ static void test_freq_search(void)
 	fsfake.carrier = 446099840u;
 	fsfake.ctcss = 1001;
 	hw.st.rssi_dbm = -20;
-	run(1500);
+	uint8_t noise0 = hw.st.noise;
+	hw.st.noise = 20;	// the carrier opens the squelch
+	bool heard = false, rx_seen = false;
+	for (unsigned i = 0; i < 30; i++) {
+		run(50);
+		if (sm.view.fs_state != FS_FOUND) {
+			heard = heard || hw.audio;	// the squelch opens on the carrier: silent while searching (#1418)
+			rx_seen = rx_seen || sm.view.state == RS_RX;
+		}
+	}
+	CHECK(rx_seen && !heard);
+	hw.st.noise = noise0;
 	CHECK(sm.view.fs_state == FS_TONE || sm.view.fs_state == FS_FOUND);
 	CHECK(hw.rx_hz == 446099800u);
 	CHECK(fsfake.cut == (sm.view.fs_state == FS_TONE) && fsfake.cuts == 1);	// the gain cut while the tone is read
