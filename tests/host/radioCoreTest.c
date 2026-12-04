@@ -5795,6 +5795,17 @@ static void test_soft_volume(void)
 		debuglink_view_radio(&sm.view, &t);
 		CHECK(strstr(buf, "volume.src=none") != NULL && strstr(buf, "volume.knob=20") != NULL);
 	}
+	// Transmitting can disturb a watched knob's reading: the position stands while keyed and for a moment after
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
+	vol_knob = 80;
+	run(500);
+	CHECK(sm.view.volume_knob == 20);
+	req(RREQ_PTT, 0);
+	run(RADIO_KNOB_TX_QUIET_MS / 2);
+	CHECK(sm.view.state != RS_TX && sm.view.volume_knob == 20);
+	run(RADIO_KNOB_TX_QUIET_MS);
+	CHECK(sm.view.volume_knob == 80);
 	fake_radio.volume = r_volume;
 	// No knob (-1): the default step goes out at start-up as 50 %
 	vol_knob = -1;
@@ -5896,6 +5907,15 @@ static void test_soft_volume(void)
 	vol_knob = 31;
 	run(100);
 	CHECK(sm.view.volume_knob == 30);
+	// Where the knob sets the level, it is followed through a transmission
+	vol_calls = 0;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
+	vol_knob = 70;
+	run(100);
+	CHECK(sm.view.state == RS_TX && vol_calls == 1 && vol_last == 70 && sm.view.volume_knob == 70);
+	req(RREQ_PTT, 0);
+	run(100);
 	vol_knob = 90;
 	run(100);
 	CHECK(debuglink_radio_feature_op(DL_OP_VOLUME, (const uint8_t[]){ 0 }, 1) == DL_ST_OK);
