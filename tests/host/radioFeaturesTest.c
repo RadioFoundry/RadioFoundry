@@ -2987,6 +2987,33 @@ static void test_bcl_inhibit(void)
 	req(RREQ_PTT, 0);
 	CHECK(sm.view.state == RS_IDLE && !hw.audio);
 	run(100);
+	// The squelch holds open a little above the line it opens at. A reception whose last noise reading is in
+	// between is still a busy channel
+	hw.sig[0].hz = 146520000;
+	run(100);
+	hw.sig[0].noise = (uint8_t)(radio_sm_squelch_open_below(sm.view.squelch) + 1);
+	run(200);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BUSY && hw.tx_calls == 0 && hw.audio);
+	req(RREQ_PTT, 0);
+	hw.sig[0].hz = 0;
+	hw.sig[0].noise = 30;
+	run(300);
+	CHECK(sm.view.state == RS_IDLE);
+	// Squelch level 0 is always open: it is no sign of a carrier, the noise reading alone decides
+	uint8_t sq = sm.view.squelch;
+	int keyed = hw.tx_calls;
+	req(RREQ_SQUELCH, -9);
+	run(100);
+	CHECK(sm.view.squelch == 0 && sm.view.state == RS_RX);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == keyed + 1);
+	req(RREQ_PTT, 0);
+	run(600);
+	req(RREQ_SQUELCH, sq);
+	run(300);
+	CHECK(sm.view.squelch == sq && sm.view.state == RS_IDLE);
 	// Another refusal still has its tone
 	settings(set_inhibit);
 	beep_get_stats(&b0);
