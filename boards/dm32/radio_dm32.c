@@ -43,9 +43,9 @@
 // 1.5 ms to 0.4 ms before the first symbol. The dead zone anchored on the low row put the levels under it on one boost,
 // about twice their drive: the two lowest came up 1-3 dB over. The top level is at the cap and creeps its last
 // 0.3-0.9 dB over a few ms whatever the boost (a longer one moved it 0.2 dB and put the lower levels 0.5 dB over).
-// A boost is at least the lift, a part of the 500 mW level's drive (ref: dm32_floor_drive, a little over the PA's
-// turn-on): 1.6 x that drive left the PA dark for the first 8-11 symbols of every burst, and a repeater missed the
-// wake-up. The lift brings it up by the first symbol, with the loop's overshoot from the turn-on (8.5)
+// A boost is at least the lift, a part of the knee (ref: dm32_knee_drive, at the PA's turn-on): 1.6 x the knee left
+// the PA dark for the first 8-11 symbols of every burst, and a repeater missed the wake-up. The lift brings the PA up
+// by the first symbol, with the loop's overshoot from the turn-on (8.5)
 #define KEYUP_BOOST_US		1500u
 #define KEYUP_PA_US_VHF		500u
 #define KEYUP_PA_US_UHF		900u
@@ -567,8 +567,8 @@ static void keyup_plan(uint32_t hz)
 		top = v > top ? v : top;
 	}
 	pa_keyup_select(&keyup_cfg[hz >= UHF_FROM_HZ ? 1 : 0]);
-	// The anchor: the knee, at the PA's turn-on, which the lift is a part of
-	ku = pa_keyup_plan(tx_drive, top, dm32_knee_drive(level_drive(hz, 0u)));
+	// The anchor: the knee (ramp_floor, set by tx() first), at the PA's turn-on, which the lift is a part of
+	ku = pa_keyup_plan(tx_drive, top, ramp_floor);
 }
 #endif
 

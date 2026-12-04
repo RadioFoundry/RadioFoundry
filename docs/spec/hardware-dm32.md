@@ -1386,11 +1386,11 @@ A place is in thousandths of a row (`bf_cal_drive_pos`): 0 to 1000 is L · p / 1
 to 3000 from M to H. Rounded to the nearest count, clamped 0..4095. A radio whose PA needs more drive gets more at
 every level, because the factory calibration puts each radio's rows at the same powers.
 
-- **The lowest level is extended down from 1 W and 2.5 W** (`dm32_floor_drive`): 1 W's drive less a third of the
-  step from 1 W to 2.5 W, on each radio's own rows. The output is not linear in the drive. Swept top-down in 10-count
-  steps, it falls off a cliff (under 0.2 W within 10-20 counts) at 820-934 counts and above it bends upward:
-  √P is close to a straight line from 0.3 W to 2 W. A straight line in P through 1 W and 2.5 W therefore puts 0.5 W
-  high, at 0.60-0.74 W, and 82-184 counts over the cliff. A curve that hits 0.5 W (√P through the same two drives,
+- **The lowest level is extended down from 1 W and 2.5 W** (`dm32_floor_drive`): 1 W's drive less a third of the step
+  from 1 W to 2.5 W, on each radio's own rows. The output is not linear in the drive. Swept top-down in 10-count steps,
+  the output falls off a cliff (under 0.2 W within 10-20 counts) at 820-934 counts, and above the cliff the output bends
+  upward: √P is close to a straight line from 0.3 W to 2 W. A straight line in P through 1 W and 2.5 W therefore puts
+  0.5 W high, at 0.60-0.74 W, and 82-184 counts over the cliff. A curve that hits 0.5 W (√P through the same two drives,
   0.43-0.58 W) sits only 21-112 counts over the cliff, 21 at 155 MHz: 0.5 W itself lies just over the cliff there.
   The cliff moves from radio to radio, so the lowest level keeps the margin and reads up to 1.7 dB over 500 mW. On UHF
   the cliff is 0.31-0.32 · H at every frequency, so the cliff follows the rows, and so does the extended drive.

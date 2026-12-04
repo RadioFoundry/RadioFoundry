@@ -61,13 +61,15 @@ static inline uint16_t dm32_level_drive(const bf_cal_power_points_t *rows, uint3
 // A level's drive at a TX frequency on this radio's held rows (bf_cal_power_held). Without calibration the levels take
 // the rows of the radio the levels were set on (its held rows at 440 and 155 MHz) but never more than the fallback
 // drive (11.3, about 2 W), the most an uncalibrated radio was given before: 500 mW and 1 W stay under it, 2.5 W and up
-// are the fallback. A row of 0 at the TX frequency counts as uncalibrated, so the PA is never keyed dark
+// are the fallback. A row the band's levels use (UHF: only the high row) reading 0 at the TX frequency counts as
+// uncalibrated, so the PA is never keyed dark
 static inline uint16_t dm32_level_drive_at(uint32_t hz, uint8_t level)
 {
 	static const bf_cal_power_points_t typical_uhf = { .low = 1389, .mid = 1981, .high = 2912 };
 	static const bf_cal_power_points_t typical_vhf = { .low = 1360, .mid = 1840, .high = 3024 };
 	bf_cal_power_points_t rows;
-	if (bf_cal_power_held(hz, &rows) && rows.low != 0u && rows.mid != 0u && rows.high != 0u) {
+	if (bf_cal_power_held(hz, &rows) && rows.high != 0u &&
+	    (hz >= DM32_UHF_FROM_HZ || (rows.low != 0u && rows.mid != 0u))) {
 		return dm32_level_drive(&rows, hz, level);
 	}
 	uint16_t drive = dm32_level_drive(hz < DM32_UHF_FROM_HZ ? &typical_vhf : &typical_uhf, hz, level);
@@ -76,15 +78,15 @@ static inline uint16_t dm32_level_drive_at(uint32_t hz, uint8_t level)
 
 // The PA ramps (hardware-dm32.md 11.4): DAC B in two parts on the shared APC ramp's curve, with the PA selected. The
 // crawl runs between a part of the knee and the knee (dm32_knee_drive, or the level's own drive when lower): the PA's
-// turn-on lies between them. The rise runs between the knee and the level's drive. Under about 0.5 W the PA loop follows the drive over milliseconds: on a shorter crawl the control winds up while the PA is dark
-// and the carrier then comes up in 0.1-0.2 ms, which put the adjacent channel 17-30 dB under the carrier at the top of
-// the UHF band.
+// turn-on lies between them. The rise runs between the knee and the level's drive. Under about 0.5 W the PA loop
+// follows the drive over milliseconds: on a shorter crawl the control winds up while the PA is dark and the carrier
+// then comes up in 0.1-0.2 ms, which put the adjacent channel 17-30 dB under the carrier at the top of the UHF band.
 // The key-up crawls 15 ms from 90 % of the knee (from 80 % the first part is dark and the edge came later and harder),
-// then rises in 3 ms: 18 ms in all, under the 25 ms attack time of ETSI EN 300 113 clause 7.7.3. The key-up's start is
-// not dark everywhere: at the bottom of the UHF band 90 % of the knee is over the PA's turn-on. The key-down rises
-// down in 4 ms and crawls down in 6 ms to 80 % of the knee, then goes on to 0 in 2 ms: at the bottom of the UHF band
-// 80 % of the knee was still lit, and a step to 0 from there put the adjacent channel 45 dB under the carrier. 12 ms
-// in all, under the 20 ms release time of clause 7.8.3
+// then rises in 3 ms: 18 ms in all, under the 25 ms attack time of ETSI EN 300 113 clause 7.7.3. The key-up's start
+// sits at or under the PA's turn-on at every swept frequency. The key-down rises down in 4 ms and crawls down in 6 ms
+// to 80 % of the knee, then goes on to 0 in 2 ms: at the bottom of the UHF band 80 % of the knee was still lit, and a
+// step to 0 from there put the adjacent channel 45 dB under the carrier. 12 ms in all, under the 20 ms release time of
+// clause 7.8.3
 #define DM32_UP_START_PCT	90u
 #define DM32_UP_CRAWL_STEPS	60u
 #define DM32_UP_CRAWL_US	250u	// 15 ms
