@@ -69,7 +69,9 @@ static bool refill[2];		// snap[i] changed what pane i shows
 static zone_t z;
 // The same for a channel record and a contact
 static channel_t tmp_ch;
+#if CONFIG_DMR
 static contact_t tmp_c;
+#endif
 
 static ui_dual_t *dual(void) { return &ui_st.dual; }
 

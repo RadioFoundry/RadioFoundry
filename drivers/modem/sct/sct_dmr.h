@@ -78,7 +78,7 @@ typedef struct {
 	// state has them then: a setting that differs by band, for example. Also sent once at start, so that a
 	// transmission's are never the chip's first (modem-sct.md 5). Returns how many (0: none)
 	uint8_t (*tx_fields)(const sct_field_t **fields, void *ctx);
-	// Optional: the data memory word of the chip's host PCM switch (its boot block's, modem-sct.md 7.3): bit 0 sends
+	// Optional: the data memory word of the chip's host PCM switch (modem-sct.md 7.3): bit 0 sends
 	// the microphone to the MCU, bit 1 plays the MCU's blocks on the speaker. 0: none, and pcm_start can't
 	uint16_t pcm_ctl;
 	// With pcm_ctl: the board's task that runs the PCM stream's callback (sct_dmr_pcm_run), so a slow one (a
