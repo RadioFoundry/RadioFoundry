@@ -119,10 +119,10 @@ typedef struct {
 	// receiver's readings tells a carrier from an empty channel in AM, with its own scale and receiver gain taken into
 	// account. False: out of band or the board can't. NULL = no AM on this radio
 	bool (*rx_am)(uint32_t hz, radio_bw_t bw);
-	// Optional: the microphone gain of FM and DMR transmissions, db relative to the board's own levels (the Mic gain
-	// setting, -10..+10; core/radio/mic_gain.h). The board only stores it and applies it at the next transmission
-	// start, so any task may call it. NULL = no gain in the board's audio path: DMR then scales the samples before the
-	// vocoder and FM stays as it is
+	// Optional: the microphone gain of FM and digital voice transmissions, db relative to the board's own levels (the
+	// Mic gain setting, -10..+10; core/radio/mic_gain.h), to the nearest step the board's gain has. The board only
+	// stores it and applies it at the next transmission start, so any task may call it. NULL = no gain in the board's
+	// audio path: the digital modes then scale the samples before the vocoder and FM stays as it is
 	void (*mic_gain)(int8_t db);
 	// Optional: dB of gain on the mic PCM before DMR's vocoder encoder, at the setting's middle step, for a board
 	// whose mic reaches the PCM quieter than other radios send it: one radio's digital voice decoded 13 dB under

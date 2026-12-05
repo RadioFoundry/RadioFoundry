@@ -779,6 +779,9 @@ transmitting and **MAIN** the selected side.
 
 A keypad microphone unplugged while the radio is on stops its PTT within 3 seconds.
 
+**Mic gain** (Settings > Talk & listen) sets the microphone level for FM, DMR, P25 and NXDN. The digital modes move
+2 dB a step. FM follows the radio's own steps: about 6 dB lower at 0 and 10 dB higher at 10.
+
 ### What the AT-D578UV lacks today
 
 - DMR voice, text messages, positions, the ID database, talker alias, emergency calls and roaming work on the radio.

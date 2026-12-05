@@ -612,9 +612,26 @@ void qa4818_tx_drive_off(qa4818_t *c)
 	drive(c, 0, 0);
 }
 
+// Each gain code's level in 0.5 dB against code 4, from the deviation of a steady tone at the microphone; code 0 is
+// near silent
+static const int8_t mic_code_half_db[16] = { -60, -11, -6, 2, 0, 6, 8, 12, 5, 10, 11, 14, 13, 16, 17, 19 };
+
+uint8_t qa4818_mic_code(int8_t db)
+{
+	int want = 2 * db, best = QA4818_MIC_GAIN_DEFAULT;
+
+	for (int i = 1; i < 16; i++) {
+		int d = mic_code_half_db[i] - want, b = mic_code_half_db[best] - want;
+
+		if ((d < 0 ? -d : d) < (b < 0 ? -b : b))
+			best = i;
+	}
+	return (uint8_t)best;
+}
+
 void qa4818_mic_level(qa4818_t *c, uint8_t gain, uint8_t cal)
 {
-	wr(c, 0x18, (uint16_t)(0x0125u | (uint16_t)(gain & 7u) << 11));
+	wr(c, 0x18, (uint16_t)(0x0125u | (uint16_t)(gain & 0xFu) << 11));
 	page(c, 1);
 	wr(c, 0x17, (uint16_t)(0x0200u | (uint16_t)(cal & 0x3Fu) << 3));
 	page(c, 0);

@@ -411,6 +411,15 @@ static void test_tx_tones(void)
 	n = f.n;
 	qa4818_mic_level(&c, 2, 0xFF);
 	SEQ(&f, n, { 0x18, 0x1125 }, { 0x7F, 1 }, { 0x17, 0x03F8 }, { 0x7F, 0 });
+	n = f.n;
+	qa4818_mic_level(&c, 15, 0x37);
+	SEQ(&f, n, { 0x18, 0x7925 }, { 0x7F, 1 }, { 0x17, 0x03B8 }, { 0x7F, 0 });
+
+	// The Mic gain offset to a gain code: the middle step the default, each 2 dB step to the nearest level
+	static const uint8_t code_at[11] = { 1, 1, 1, 2, 2, 4, 8, 6, 7, 13, 15 };
+	for (int i = 0; i < 11; i++)
+		CHECK(qa4818_mic_code((int8_t)(2 * i - 10)) == code_at[i]);
+	CHECK(qa4818_mic_code(-60) == 1 && qa4818_mic_code(60) == 15);
 
 	// The audio input pin (DTMF): 0x18 and page 1 0x17 bit 0 as well
 	n = f.n;

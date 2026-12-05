@@ -174,10 +174,13 @@ void qa4818_dmr_tx(qa4818_t *c, uint32_t hz);
 void qa4818_tx_tone(qa4818_t *c, qa4818_tone_t type, uint16_t value, uint8_t cal_ctcss, uint8_t cal_dcs);
 void qa4818_tx_drive(qa4818_t *c, uint32_t hz, bool wide, uint8_t drive, uint8_t level);
 // The analog microphone's level, after qa4818_fm_tx(): 0x18 = 0x125 | gain << 11 and page 1 0x17 = 0x200 | cal << 3.
-// gain is one of the levels 2..7 (QA4818_MIC_GAIN_DEFAULT its default), cal the factory MIC byte 0..0x3F. Digital
-// transmit has fixed values (qa4818_dmr_tx)
+// gain is a code 0..15 (QA4818_MIC_GAIN_DEFAULT its default), cal the factory MIC byte 0..0x3F. Digital transmit has
+// fixed values (qa4818_dmr_tx)
 #define QA4818_MIC_GAIN_DEFAULT	4u
 void qa4818_mic_level(qa4818_t *c, uint8_t gain, uint8_t cal);
+// The gain code nearest db against QA4818_MIC_GAIN_DEFAULT: the codes' levels don't rise in code order, and they
+// span -5.5 to +9.5 dB, so a db below that gets the lowest
+uint8_t qa4818_mic_code(int8_t db);
 // Drive off (0x40 = 0, 0x51 level 0), at the end of a transmission
 void qa4818_tx_drive_off(qa4818_t *c);
 

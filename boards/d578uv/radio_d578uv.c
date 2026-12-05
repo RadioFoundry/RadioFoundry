@@ -2395,6 +2395,17 @@ bool d578uv_air_keyed(void)
 }
 #endif
 
+// The FM microphone's gain code (qa4818_mic_code), taken at each FM key-up and after each tone. A WX4818N keeps its
+// default level: its steps aren't measured
+static volatile uint8_t fm_mic = QA4818_MIC_GAIN_DEFAULT;
+
+// hal_radio_t.mic_gain: the FM gain code here, the digital modes' codec gain in the baseband's set-up
+static void mic_gain(int8_t db)
+{
+	fm_mic = qa4818_mic_code(db);
+	d578uv_modem_mic_gain(db);
+}
+
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 {
 	if (!board_in_band(hz, true)) {
@@ -2448,7 +2459,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 		.tone_value = t != NULL ? t->value : 0, .wide = wide,
 		.drive = uhf ? cal_uhf[BLK_DRIVE] : cal_vhf[hz >= HZ_200 ? BLK_DRIVE_220 : BLK_DRIVE],
 		.cal_ctcss = cal_uhf[BLK_TONE_CTCSS], .cal_dcs = cal_uhf[BLK_TONE_DCS],
-		.mic_gain = QA4818_MIC_GAIN_DEFAULT, .mic_cal = cal_uhf[BLK_MIC],
+		.mic_gain = fm_mic, .mic_cal = cal_uhf[BLK_MIC],
 	};
 	if (air) {	// chip 0 on the 4FSK entry, as dmr_tx sets it up
 		job.digital = true;
@@ -2497,7 +2508,7 @@ static void mic_again(void)
 	}
 #endif
 	if (A_QA_ONLY) {	// aux is never set on a WX4818N (A_QA_ONLY)
-		qa4818_tx_mic(&chip_if, tx_r40, tx_level, QA4818_MIC_GAIN_DEFAULT, cal_uhf[BLK_MIC]);
+		qa4818_tx_mic(&chip_if, tx_r40, tx_level, fm_mic, cal_uhf[BLK_MIC]);
 	}
 	chip0_gpio(GPIO_MIC_MUTE, 0);
 	aux = AUX_NONE;
@@ -3050,4 +3061,5 @@ const hal_radio_t d578uv_radio = {
 #endif
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
+	.mic_gain = mic_gain,
 };

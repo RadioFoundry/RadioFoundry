@@ -59,8 +59,10 @@ static const uint8_t cal_audio_default[11] = {
 	0x08, 0x04, 0x14, 0x14, 0x00, 0x00, 0x00, 0x05, 0x46, 0x07, 0xD0,
 };
 static const uint8_t cal_offset_default[8] = { 0x00, 0x82, 0x02, 0xD0, 0x02, 0xD0, 0x02, 0xD0 };
-// The middle of five microphone gain steps
+// The codec AGC's maximum gain (page 0 register 0x58, 0.5 dB steps) at the Mic gain setting's middle step: 16 dB.
+// Speech stays under the AGC's target, so this is the microphone's gain
 #define MIC_GAIN		0x20
+#define MIC_GAIN_MAX		0x77
 
 static volatile bool boot_done;		// the boot has ended, either way (modem_task)
 static volatile bool booted;	// false again while a restart boots the chip (modem_task)
@@ -186,17 +188,19 @@ static void hpi_reset(void *ctx)
 
 #define CODEC_HPL		0	// the headphone driver's write in codec_writes
 #define CODEC_OUTPUTS		3	// the first writes: the outputs, which rec_mute mutes in the same order
+#define CODEC_MIC		3	// then the microphone's gain (d578uv_modem_mic_gain)
+#define CODEC_REC		4	// the record path's writes: the outputs and the microphone's gain
 
-// The levels from calibration first, the outputs leading. The calibration block holds them as LOL, LOR, the right
-// MICPGA, HPL (cal_at)
+// The outputs leading, then the microphone's gain, the right MICPGA and the AGC. The calibration block holds LOL, LOR,
+// the right MICPGA, HPL (cal_at)
 static sct_codec_write_t codec_writes[] = {
 	{ 1, 0x10, 0 },			// HPL (CODEC_HPL)
 	{ 1, 0x12, 0 },			// LOL
 	{ 1, 0x13, 0 },			// LOR
+	{ 0, 0x58, MIC_GAIN },		// CODEC_MIC
 	{ 1, 0x3C, 0 },
 	{ 1, 0x34, 0x80 },
 	{ 0, 0x56, 0x80 | MIC_GAIN },
-	{ 0, 0x58, MIC_GAIN },
 };
 
 // The digital mode speaker and microphone gains (Q16.11, 2048 = 0 dB), from calibration
@@ -290,16 +294,20 @@ static const sct_field_t start_fields[] = {
 // with the DAC running
 static const sct_codec_write_t codec_start[] = { { 0, 0x3C, 17 } };
 
-// The headphone driver muted while transmitting; codec_writes[CODEC_HPL] restores it
-static const sct_codec_write_t hpl_mute = { 1, 0x10, 0x40 };
+// At each DMR transmission start: the headphone driver muted (codec_writes[CODEC_HPL] restores it) and the
+// microphone's gain
+static sct_codec_write_t dmr_tx_writes[2] = { { 1, 0x10, 0x40 }, { 0, 0x58, MIC_GAIN } };
 
 // The ADC muted once the call is ending, left and right (TLV320AIC3204 page 0 register 82, bits 7 and 3)
 static const sct_codec_write_t mic_off = { 0, 0x52, 0x88 };
 static const sct_codec_write_t mic_on = { 0, 0x52, 0x00 };
 // The codec's outputs muted while the encoder runs for a P25 or NXDN transmission: its loop-back plays the encoded
-// microphone on them, and with the headphone and line drivers on, that audio went out on top of PB9's samples (off air,
-// about 2 dB more FM audio, most below 2 kHz). The first CODEC_OUTPUTS of codec_writes restore them
-static const sct_codec_write_t rec_mute[CODEC_OUTPUTS] = { { 1, 0x10, 0x40 }, { 1, 0x12, 0x40 }, { 1, 0x13, 0x40 } };
+// microphone on them, and with the headphone and line drivers on, that audio went out on top of the transmission (off
+// air, about 2 dB more FM audio, most below 2 kHz). With them the microphone's gain. The first CODEC_REC of
+// codec_writes restore them
+static sct_codec_write_t rec_mute[CODEC_REC] = {
+	{ 1, 0x10, 0x40 }, { 1, 0x12, 0x40 }, { 1, 0x13, 0x40 }, { 0, 0x58, MIC_GAIN },
+};
 
 #if CONFIG_AIR
 // P25 and NXDN transmit on the record path's speaker feed (d578uv_air_spk_pull): the right DAC takes the left
@@ -317,7 +325,7 @@ static void cal_values(void)
 
 	if (base == 0 || !d578uv_nand_read_any(base + CAL_AUDIO, v, sizeof(v), NULL))
 		memcpy(v, cal_audio_default, sizeof(v));
-	static const uint8_t cal_at[4] = { 1, 2, 3, 0 };	// codec_writes' index of each calibrated level
+	static const uint8_t cal_at[4] = { 1, 2, 4, 0 };	// codec_writes' index of each calibrated level
 	for (int i = 0; i < 4; i++)
 		codec_writes[cal_at[i]].value = v[i];
 #if CONFIG_AIR
@@ -463,13 +471,14 @@ static const sct_dmr_port_t port = {
 	.burst_edges = d578uv_burst_edges,
 	.start_fields = start_fields,
 	.start_count = sizeof(start_fields) / sizeof(start_fields[0]),
-	.codec_tx = &hpl_mute,
+	.codec_tx = dmr_tx_writes,
+	.codec_tx_count = sizeof(dmr_tx_writes) / sizeof(dmr_tx_writes[0]),
 	.codec_rx = &codec_writes[CODEC_HPL],
 	.codec_mic_off = &mic_off,
 	.codec_mic_on = &mic_on,
 	.codec_rec = rec_mute,
 	.codec_rec_end = codec_writes,
-	.codec_rec_count = CODEC_OUTPUTS,
+	.codec_rec_count = CODEC_REC,
 	.codec_start = codec_start,
 	.codec_start_count = sizeof(codec_start) / sizeof(codec_start[0]),
 	.tx_fields = port_tx_fields,
@@ -608,6 +617,18 @@ bool d578uv_modem_field(uint8_t type, uint8_t id, uint32_t *val, bool write)
 	for (int i = 0; i < r; i++)
 		*val = (*val << 8) | d[i];
 	return true;
+}
+
+// hal_radio_t.mic_gain's digital half: P25, NXDN and DMR take the microphone from the codec. A byte store each, taken
+// by the next transmission's codec writes
+void d578uv_modem_mic_gain(int8_t db)
+{
+	int g = MIC_GAIN + 2 * db;
+	uint8_t v = (uint8_t)(g < 0 ? 0 : g > MIC_GAIN_MAX ? MIC_GAIN_MAX : g);
+
+	codec_writes[CODEC_MIC].value = v;
+	rec_mute[CODEC_MIC].value = v;
+	dmr_tx_writes[1].value = v;
 }
 
 void d578uv_modem_init(void)

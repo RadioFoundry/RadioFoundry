@@ -208,6 +208,7 @@ void d578uv_gps_power(bool on);
 // --- DMR baseband (modem_d578uv.c) ---
 // Start the modem task, which boots the SCT3258 with RadioFoundry's boot block (sct3258_boot.c)
 void d578uv_modem_init(void);
+void d578uv_modem_mic_gain(int8_t db);			// hal_radio_t.mic_gain's digital half
 bool d578uv_modem_booting(void);		// board_t.boot_busy
 uint8_t d578uv_modem_boot_result(void);		// sct_boot_result_t
 bool d578uv_modem_field(uint8_t type, uint8_t id, uint32_t *val, bool write);	// board.chip_reg chip 5

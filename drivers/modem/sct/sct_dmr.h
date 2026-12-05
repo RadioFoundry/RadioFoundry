@@ -54,10 +54,11 @@ typedef struct {
 	// board takes from its calibration, for example. A field whose length is wrong fails start
 	const sct_field_t *start_fields;
 	uint8_t start_count;
-	// Optional: a codec write sent when a transmission begins (codec_tx) and one when the chip goes back to
-	// receive (codec_rx), such as muting an output while transmitting. Answered by a codec packet, which the
-	// engine ignores
+	// Optional: codec writes sent when a transmission begins (codec_tx, codec_tx_count of them, 0 = one) and one
+	// when the chip goes back to receive (codec_rx), such as muting an output while transmitting. Answered by a codec
+	// packet, which the engine ignores
 	const sct_codec_write_t *codec_tx;
+	uint8_t codec_tx_count;
 	const sct_codec_write_t *codec_rx;
 	// Optional: a codec write that silences the microphone when the call is ending (tx_release), and its undo at
 	// the return to receive

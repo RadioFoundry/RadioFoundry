@@ -335,12 +335,13 @@ static void codec_writes(const sct_codec_write_t *w)
 		codec_write(&w[i]);
 }
 
-// The board's codec write for transmit, and its undo once the chip is back in receive
+// The board's codec writes for transmit, and their undo once the chip is back in receive
 static void audio_tx(void)
 {
 	if (s.port->codec_tx == NULL)
 		return;
-	codec_write(s.port->codec_tx);
+	for (uint8_t i = 0; i < (s.port->codec_tx_count != 0 ? s.port->codec_tx_count : 1); i++)
+		codec_write(&s.port->codec_tx[i]);
 	s.audio_tx = true;
 }
 
