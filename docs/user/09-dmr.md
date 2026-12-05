@@ -376,7 +376,7 @@ channel's talker alias setting in the codeplug asks for it.
 ## Roaming
 
 On a system of DMR repeaters that carry the same talkgroups at different sites, the radio can move to a better
-repeater by itself when the one it's on gets weak. You turn roaming on per zone.
+repeater by itself when the one it's on gets weak. You turn roaming on per zone. [Digital monitor](#digital-monitor) has to be disabled for roaming to work.
 
 1. Put the repeater channels of one system in a zone, each set to the same contact.
 2. Pick one of them, then open **Tools > Roaming** and turn on **Roam in this zone**.

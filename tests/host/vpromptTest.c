@@ -18,11 +18,9 @@ static int failures, checks;
 #define AREA_ADDR	0x40000u
 #define AREA_SIZE	0x10000u
 static uint8_t flash[AREA_SIZE];
-static int reads;
 
 static bool rd(uint32_t addr, void *buf, uint32_t len)
 {
-	reads++;
 	if (addr < AREA_ADDR || addr + len > AREA_ADDR + AREA_SIZE) {
 		return false;
 	}

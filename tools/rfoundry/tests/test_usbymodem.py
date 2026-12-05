@@ -348,6 +348,9 @@ class Update(unittest.TestCase):
             ym.Loader(radio("normal"), B).identify()
 
 
+# Linux only: usblp and /sys exist only there, and the fixture's interface directories (1-2:1.0) hold a ':' that a
+# Windows path can't
+@unittest.skipIf(os.name == "nt", "a Linux sysfs fixture: its interface names hold ':', which Windows paths refuse")
 class Usblp(unittest.TestCase):
     def test_bound_interfaces_from_sysfs(self):
         with tempfile.TemporaryDirectory() as root:
