@@ -667,20 +667,22 @@ and refuses to key without it.
 RSSI is an analog level on PB0 (ADC1 IN8) and the receiver's noise level ("BUSY") on PB1 (IN9). The diagnostics page
 shows both raw values ("rssi", "busy").
 
-**RSSI.** Fitted on a UHF radio against a reference radio's RSSI 1" away (same SDR source, DMR and FM, 461 MHz,
-`md380_rssi_dbm()`): dBm = raw x 7 / 200 - 170, 28.6 counts per dB.
+**RSSI.** Fitted on a UHF radio against a signal generator through a measured 40 dB cabled path, 400.5-479.5 MHz in
+five steps (`md380_rssi_dbm()`): dBm = raw x 29 / 800 - 166, 27.6 counts per dB. Raw is the range over the five
+frequencies.
 
-| Reference dBm | -76 | -81 | -85 | -89 | -93 | -98 | -102 | no signal |
-|---|---|---|---|---|---|---|---|---|
-| RSSI raw | 2682 | 2543-2563 | 2420 | 2217-2298 | 2204 | 2014-2099 | 1979 | 1800-1900 |
+| Input dBm | -120.5 | -115.5 | -110.5 | -105.5 | -100.5 | -95.5 | -90.5 | -85.5 | -80.5 | -75.5 | -70.5 | -65.5 and up |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| RSSI raw | 1254-1297 | 1357-1417 | 1486-1566 | 1631-1714 | 1800-1857 | 1914-1971 | 2057-2114 | 2200-2229 | 2286-2371 | 2457-2543 | 2629-2680 | 2689-2735 |
 
-The line is within 3 dB from -102 to -74 dBm and flat above (2720-2735 from about -71 dBm up, the same top in
-every session seen), and the no-signal floor reads -107 to -103 dBm. The floor wanders by about 100 counts
-(3 dB) over minutes with a full battery, and earlier firmware read 690-760 and 1736 with no signal, so the DMR scan
+The line is within 1 dB from -115 to -70 dBm (2.7 dB worst single reading) and flat above (2714-2735 from about
+-67 dBm up, the same top in every session seen). Cabled, the no-signal floor reads 1197-1243 (about -121 dBm). On an
+antenna it read 1800-1900, and it wanders by about 100 counts (3 dB) over minutes with a full battery; earlier
+firmware read 690-760 and 1736 with no signal, so the DMR scan
 still counts the reading from the floor the scan measures ([gotchas](gotchas.md) 17.4). VHF radios use the same line
 (unverified).
 
-**BUSY** falls with a signal (larger = more noise); RadioFoundry reports noise = raw / 16.
+**BUSY** falls with a signal (larger = more noise); RadioFoundry reports noise = raw / 16. Reference dBm below is the reference radio's RSSI reading, not a measured input.
 
 | Reference dBm | -86 | -91 | -95 | -97 | -99 | -101 |
 |---|---|---|---|---|---|---|
