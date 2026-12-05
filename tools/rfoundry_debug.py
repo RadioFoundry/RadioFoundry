@@ -1404,14 +1404,6 @@ class DebugLink:
         else:
             self.radio(OP_SCAN, bytes([c]))
 
-    def scan_timing(self, which, ms=0):
-        """A bench build's stop time set live (CONFIG_SCAN_BENCH, docs/dev/scan-timing.md): which is 0 settle, 1
-        dwell, 2 FM probe, 3 DMR probe, 4 P25/NXDN probe; ms 0 = the board's own. which None clears them all."""
-        if which is None:
-            self.radio(OP_SCAN, bytes([8, 0xFF]))
-        else:
-            self.radio(OP_SCAN, bytes([8, which]) + struct.pack("<H", int(ms)))
-
     def scan_vfo(self, lo_hz, hi_hz):
         """Band scan of the VFO from lo to hi in its step."""
         self.radio(OP_SCAN_VFO, struct.pack("<II", int(lo_hz), int(hi_hz)))
