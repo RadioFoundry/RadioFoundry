@@ -24,6 +24,7 @@ import { targets, planInternal, planStock, codeplugSectors, writeCodeplug } from
 import { Selection } from "../static/js/flasher/select.js";
 import { codecPresent, decideCodec, DecisionError } from "../static/js/flasher/decide.js";
 import { findKey, readBootKey } from "../static/js/flasher/bootkey.js";
+import { deviceKind } from "../static/js/flasher/origbackup.js";
 import { codecSegments, readCodec } from "../static/js/flasher/codecsave.js";
 import { detect, convertersFor } from "../static/js/flasher/codeplug.js";
 import * as crumbs from "../static/js/flasher/trail.js";
@@ -1046,6 +1047,81 @@ test("WebUSB transport refuses the radio switched on normally", async () => {
 	const loader = device(LOADER);
 	await WebUsbTransport.open(loader, board);
 	assert.deepEqual(loader.calls, ["open", "claimInterface"]);
+});
+
+// Browsers give no interfaceName (every bootloader seen in the field), so the transport reads each string through the
+// configuration descriptor's iInterface: without it, the normal-mode guard, the original firmware's version read and
+// the backup before the install never saw a string
+test("WebUSB transport reads interface strings the browser leaves out", async () => {
+	const NORMAL = ["@Internal Flash   /0x08000000/03*016Kg", "@SPI Flash Memory /0x00000000/16*064Kg"];
+	const LOADER = ["@Internal Flash   /0x0800C000/01*016Kg,01*064Kg,07*128Kg", "@SPI Flash Memory /0x00000000/16*064Kg"];
+	const board = { dfu_ids: [0x0483, 0xDF11], dfu_layout: null };
+	const device = (names) => {
+		const calls = [];
+		// configuration, then per alternate an interface descriptor (iInterface 4 + n) and a DFU functional descriptor
+		const desc = [9, 2, 0, 0, 1, 1, 0, 0xC0, 50];
+		names.forEach((_, n) => desc.push(9, 4, 0, n, 0, 0xFE, 0x01, 0x02, 4 + n, 9, 0x21, 0x0B, 0xFF, 0, 0, 4, 0x1A, 0x01));
+		desc[2] = desc.length;
+		const str = (text) => [2 + 2 * text.length, 3, ...[...text].flatMap((c) => [c.charCodeAt(0), 0])];
+		const reply = (bytes, n) => { const b = Uint8Array.from(bytes.slice(0, n)); return { status: "ok", data: new DataView(b.buffer) }; };
+		return { calls, configuration: { interfaces: [{ interfaceNumber: 0, alternates: names.map((_, n) =>
+				({ alternateSetting: n, interfaceClass: 0xFE, interfaceSubclass: 0x01, interfaceName: null })) }] },
+			open: async () => { calls.push("open"); }, close: async () => { calls.push("close"); },
+			claimInterface: async () => { calls.push("claimInterface"); },
+			controlTransferOut: async () => { calls.push("controlTransferOut"); return { status: "ok", bytesWritten: 0 }; },
+			controlTransferIn: async (setup, n) => {
+				assert.equal(setup.requestType, "standard");	// descriptors only: no DFU request before the guard
+				calls.push(`descriptor ${setup.value.toString(16)}`);
+				if (setup.value === 0x0200) return reply(desc, n);
+				const i = (setup.value & 0xFF) - 4;
+				return reply(str(i === -3 ? "AnyRoad Technology" : names[i]), n);
+			} };
+	};
+	const normal = device(NORMAL);
+	await assert.rejects(WebUsbTransport.open(normal, board), NormalModeError);
+	assert.ok(!normal.calls.includes("claimInterface") && !normal.calls.includes("controlTransferOut"));
+	const loader = await WebUsbTransport.open(device(LOADER), board);
+	const fp = await loader.fingerprint();
+	assert.deepEqual(fp.interfaces, LOADER);
+	assert.equal(fp.string1, "AnyRoad Technology");
+	// the backup and the version read tell the two apart from these strings
+	const spec = { ...board, original_version: { interface: NORMAL[0] }, original_backup: { loader_interface: LOADER[0] } };
+	assert.equal(deviceKind(spec, fp), "bootloader");
+	const orig = await WebUsbTransport.open(device(NORMAL), null);
+	assert.equal(deviceKind(spec, await orig.fingerprint()), "original");
+	// the version read and the backup open the radio switched on normally (request with original); the write refuses it
+	const had = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	Object.defineProperty(globalThis, "navigator", { configurable: true, value: { usb: { requestDevice: async () => device(NORMAL) } } });
+	try {
+		await assert.rejects(WebUsbTransport.request(board), NormalModeError);
+		const picked = await WebUsbTransport.request(board, { original: true });
+		assert.equal(deviceKind(spec, await picked.fingerprint()), "original");
+	} finally {
+		if (had) Object.defineProperty(globalThis, "navigator", had);
+		else delete globalThis.navigator;
+	}
+	// a host that refuses descriptor requests until the interface is claimed: read again after the claim, and the
+	// radio switched on normally is still refused before any DFU request
+	const claimFirst = (names) => {
+		const d = device(names);
+		const read = d.controlTransferIn;
+		let claimed = false;
+		d.claimInterface = async () => { d.calls.push("claimInterface"); claimed = true; };
+		d.controlTransferIn = async (setup, n) => {
+			if (!claimed) throw new DOMException("A transfer error has occurred.", "NetworkError");
+			return read(setup, n);
+		};
+		return d;
+	};
+	const late = claimFirst(NORMAL);
+	await assert.rejects(WebUsbTransport.open(late, board), NormalModeError);
+	assert.ok(!late.calls.includes("controlTransferOut"));
+	assert.equal(late.calls.at(-1), "close");
+	assert.deepEqual((await (await WebUsbTransport.open(claimFirst(LOADER), board)).fingerprint()).interfaces, LOADER);
+	// a device that gives no descriptor either: no strings, nothing refused, nothing thrown
+	const bare = device(LOADER);
+	bare.controlTransferIn = async () => ({ status: "stall", data: new DataView(new ArrayBuffer(0)) });
+	assert.deepEqual((await (await WebUsbTransport.open(bare, board)).fingerprint()).interfaces, []);
 });
 
 // A radio quiet for a few seconds mid-backup (it read 45% of a 17 MB backup, then went silent) is asked again with
