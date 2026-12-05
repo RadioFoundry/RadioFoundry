@@ -645,6 +645,27 @@ static void test_bcast_dual_rx2(void)
 	run(100);
 	CHECK(sm.view.scan == SCAN_OFF && !r2.on && bc.audio);
 }
+
+// An air band channel isn't given to the second receiver (it takes FM and DMR, never AM): dual watch alternates, so
+// the main receiver hears it in AM
+static void test_am_dual_rx2(void)
+{
+	start();
+	const radio_dual_ref_t simplex = { false, 0, 2 }, tower = { false, 0, 0 };
+	radio_req_t r = { RREQ_DUAL, (int32_t)radio_dual_arg(&simplex, true), radio_dual_arg(&tower, false) };
+	radio_sm_request(&sm, &r, now);
+	run(200);
+	CHECK(sm.view.scan == SCAN_DUAL && !sm.view.rx2 && !r2.on);
+	bool am_seen = false;
+	for (int i = 0; i < 200 && !am_seen; i++) {
+		run(25);
+		am_seen = sm.view.am && hw.am && hw.rx_hz == 118100000;
+	}
+	CHECK(am_seen);		// the main receiver goes to it, in AM
+	r = (radio_req_t){ RREQ_DUAL, 0, 0 };
+	radio_sm_request(&sm, &r, now);
+	run(100);
+}
 #endif
 
 // The broadcast step: 200 kHz between odd tenths of a MHz, from on or off that grid, or 100 kHz
@@ -754,6 +775,7 @@ int main(void)
 	test_bcast_dead();
 #if CONFIG_DUAL_WATCH
 	test_bcast_dual_rx2();
+	test_am_dual_rx2();
 #endif
 	test_bcast_step();
 	test_bcast_vfo();

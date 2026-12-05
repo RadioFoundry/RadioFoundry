@@ -4944,6 +4944,9 @@ static bool rx2_settings(radio_sm_t *sm, uint8_t i, rx2_tune_t *t)
 	if (air_mode(ch.mode)) {
 		return false;	// the second receiver takes FM and DMR: the main one alternates onto a P25 or NXDN channel
 	}
+	if (radio_am_channel(&ch)) {
+		return false;	// ... nor AM: an air band channel is stored as FM, but only the main side receives AM
+	}
 	t->rx_hz = ch.rx_hz;
 	t->mode = ch.mode;
 	t->bw = ch.bw;
