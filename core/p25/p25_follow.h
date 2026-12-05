@@ -90,6 +90,9 @@ typedef struct {
 	uint32_t voice_lost_ms;	// no voice for this long on a voice channel: back; 0 default
 	uint32_t call_max_ms;	// on a voice channel at most; 0 default
 	uint32_t fallback_ms;	// no control channel for this long: the fallback hook; 0 never
+	bool inhibited;		// the radio was inhibited (TIA-102.AABD-B 13.3) and kept it: begin inhibited. A radio
+				// inhibit or uninhibit addressed to unit_id changes view.inhibited; the caller keeps it
+				// through power cycles and gives it back here
 } p25_follow_cfg_t;
 
 // Tune: a control channel (id 0), a group call (id = talk group), a unit to unit call (id = the called unit), or the
@@ -139,7 +142,7 @@ enum {
 	P25_REQ_NO_CHAN,	// granted on a channel we can't use (unknown identifier, TDMA, no transmit frequency)
 };
 // p25_follow_can_talk. OFF also while view.unverified (P25_FOLLOW_BAD_CRC)
-enum { P25_TALK_OK, P25_TALK_OFF, P25_TALK_NO_CC, P25_TALK_NOT_REG, P25_TALK_BLOCKED };
+enum { P25_TALK_OK, P25_TALK_OFF, P25_TALK_NO_CC, P25_TALK_NOT_REG, P25_TALK_BLOCKED, P25_TALK_INHIBITED };
 
 typedef struct {
 	uint8_t state;		// P25_FOLLOW_*
@@ -173,6 +176,10 @@ typedef struct {
 	uint16_t aff_tg;	// the talk group affiliated, 0 none
 	uint32_t talk_hz;	// our voice channel's transmit frequency
 	uint8_t reg_tx, reg_ok, aff_tx, aff_ok, req_tx, req_grant, denials, queued, timeouts, send_fail, inb_busy;
+	// Extended functions (TIA-102.AABD-B 13): inhibited, commands to us taken, responses sent, responses the FNE
+	// acknowledged
+	bool inhibited;
+	uint8_t xfn_rx, xfn_tx, xfn_acked;
 } p25_follow_view_t;
 
 typedef struct {
@@ -202,6 +209,13 @@ typedef struct {
 	uint16_t cc_chan;	// the control channel's own number, from its broadcasts
 	uint8_t reg_rfss, reg_site;	// where registration was accepted
 	uint16_t reg_sysid;
+	// An extended function response: its own slot, sent ahead of pend without disturbing it
+	bool rsp;		// one waits to go, or for the FNE's acknowledgment
+	bool rsp_sent;		// sent: its answer timer runs
+	uint8_t rsp_op;		// the operand answered, P25_XFN_ACK set
+	uint8_t rsp_tries;	// sends left
+	uint32_t rsp_arg;	// the command's source
+	uint32_t rsp_t;		// waiting to go: when it goes; sent: when it went
 } p25_follow_acc_t;
 
 typedef struct {
@@ -254,6 +268,9 @@ uint8_t p25_follow_can_talk(const p25_follow_view_t *v, uint8_t flags);
 // a voice channel the follower goes back first); its grant to us tunes P25_FOLLOW_TUNE_TALK and sets view.req to
 // P25_REQ_TALK. Released before the grant: the request is dropped
 void p25_follow_ptt(p25_follow_t *f, bool down, uint32_t now);
+// The radio's own inhibit changed (cleared by reprogramming, TIA-102.AABD-B 13.3.2): view.inhibited follows, with
+// nothing sent. Uninhibited, the talk group is affiliated again
+void p25_follow_set_inhibited(p25_follow_t *f, bool on, uint32_t now);
 // Our transmission on the granted channel ended (its terminator went out, or it was cut): back to the control channel
 void p25_follow_talk_end(p25_follow_t *f, uint32_t now);
 

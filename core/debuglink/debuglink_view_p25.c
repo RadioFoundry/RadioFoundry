@@ -121,6 +121,21 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 #endif
 }
 
+// The radio inhibit (p25-trunking.md 5.1): the follower's state and its extended function commands
+__attribute__((noinline)) void debuglink_view_p25_trunk_svc(dl_text_t *t)
+{
+#if CONFIG_P25_TRUNK
+	radio_p25_trunk_view_t tv;
+	const p25_follow_view_t *f = &tv.v;
+
+	radio_p25_trunk_view(&tv);
+	dl_text(t, "p25t.inhibit=%u\np25t.xfn_rx=%u\np25t.xfn_tx=%u\np25t.xfn_acked=%u\n", f->inhibited, f->xfn_rx,
+		f->xfn_tx, f->xfn_acked);
+#else
+	dl_text(t, "p25t.built=0\n");
+#endif
+}
+
 void debuglink_p25_reset(void)
 {
 #if CONFIG_P25

@@ -439,7 +439,7 @@ static int cmd_cc(const char *out_path, const char *exp_path, const opts_t *o)
 	uint16_t ch = (uint16_t)opt_long(o, "--ch", 0x1004, 16);
 	long g_tg = -1, g_ch = 0, g_src = 1, g_svc = 0, tx_off = opt_long(o, "--tx-offset", 0, 10);
 	long r_unit, r_rv = P25_RV_ACCEPT, a_unit, a_tg, a_gav = P25_RV_ACCEPT, d_unit, d_svc, d_reason;
-	cc_answer_t ans[5];
+	cc_answer_t ans[6];
 	uint8_t *syms;
 	size_t n = 0;
 	FILE *e = fopen(exp_path, "w");
@@ -499,6 +499,19 @@ static int cmd_cc(const char *out_path, const char *exp_path, const opts_t *o)
 		ans[3 + q].m.u.rsp.reason = (uint8_t)d_reason;
 		ans[3 + q].m.u.rsp.dst = (uint32_t)d_unit;
 	}
+	if (opt(o, "--xfn")) {
+		long x_unit, x_op, x_src = P25_WUID_FNE_DISPATCH;
+
+		if (sscanf(opt(o, "--xfn"), "%ld:%lx:%li", &x_unit, &x_op, &x_src) < 2 || x_op < 0 || x_op > 0xFF)
+			die("--xfn UNIT:OP[:SRC] (OP hex: 7f inhibit, 7e uninhibit, 0 radio check)", opt(o, "--xfn"));
+		ans[5].on = true;
+		cc_at(o, "--xfn-at", 6, &ans[5]);
+		ans[5].m.kind = P25_TSBK_EXT_FNCT;
+		ans[5].m.u.xfn.cls = P25_XFN_CLASS_UNIT;
+		ans[5].m.u.xfn.op = (uint8_t)x_op;
+		ans[5].m.u.xfn.arg = (uint32_t)x_src;
+		ans[5].m.u.xfn.dst = (uint32_t)x_unit;
+	}
 	syms = malloc((size_t)units * p25_blocks_syms(3));
 	if (!syms)
 		die("out of memory", NULL);
@@ -509,7 +522,7 @@ static int cmd_cc(const char *out_path, const char *exp_path, const opts_t *o)
 		unsigned k = 0, nb = 1 + (unsigned)(u % 3);
 
 		// Answers first; the broadcasts fill the unit to its one to three blocks
-		for (int q = 0; q < 5; q++) {
+		for (int q = 0; q < 6; q++) {
 			if (!cc_answer_in(&ans[q], u))
 				continue;
 			if (k == 3)
@@ -652,7 +665,8 @@ static void frame_hook(const air_frame_t *f, void *ctx)
 }
 
 static const char *const KIND[] = { "other", "mfr", "grant", "iden", "net", "rfss", "adj", "sccb", "sys_srv", "reg_rsp",
-				     "aff_rsp", "deny", "queued" };
+				     "aff_rsp", "deny", "queued", "ext_fnct", "ack_fne" };
+_Static_assert(sizeof KIND / sizeof KIND[0] == P25_TSBK_ACK_FNE + 1, "a name for every p25_tsbk_kind_t");
 
 static void tsbk_json(FILE *f, const uint8_t blk[P25_TSBK_BYTES])
 {
@@ -703,8 +717,13 @@ static void tsbk_json(FILE *f, const uint8_t blk[P25_TSBK_BYTES])
 		break;
 	case P25_TSBK_DENY:
 	case P25_TSBK_QUEUED:
+	case P25_TSBK_ACK_FNE:
 		fprintf(f, ",\"aiv\":%s,\"svc\":%u,\"reason\":%u,\"info\":%u,\"dst\":%u", m.u.rsp.aiv ? "true" : "false",
 			m.u.rsp.svc, m.u.rsp.reason, m.u.rsp.info, m.u.rsp.dst);
+		break;
+	case P25_TSBK_EXT_FNCT:
+		fprintf(f, ",\"cls\":%u,\"op\":%u,\"arg\":%u,\"dst\":%u", m.u.xfn.cls, m.u.xfn.op, m.u.xfn.arg,
+			m.u.xfn.dst);
 		break;
 	default:
 		break;
@@ -734,6 +753,10 @@ static void isp_json(FILE *f, const uint8_t blk[P25_TSBK_BYTES])
 		break;
 	case P25_ISP_GRP_AFF_REQ:
 		fprintf(f, ",\"kind\":\"grp_aff_req\",\"sysid\":%u,\"tg\":%u,\"src\":%u", m.sysid, m.tg, m.src);
+		break;
+	case P25_ISP_EXT_FNCT_RSP:
+		fprintf(f, ",\"kind\":\"ext_fnct_rsp\",\"cls\":%u,\"op\":%u,\"arg\":%u,\"src\":%u", m.xcls, m.xop,
+			m.xarg, m.src);
 		break;
 	default:
 		fprintf(f, ",\"kind\":\"u_reg_req\",\"wacn\":%u,\"sysid\":%u,\"src\":%u", m.wacn, m.sysid, m.src);

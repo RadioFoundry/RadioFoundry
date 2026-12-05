@@ -122,6 +122,12 @@
     "USB_NETWORK"
    ]
   },
+  "inhibited": {
+   "group": "home",
+   "needs": [
+    "P25_TRUNK"
+   ]
+  },
   "home_temporary": {
    "group": "home",
    "needs": []

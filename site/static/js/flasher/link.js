@@ -443,6 +443,13 @@ export class Link {
 		return { region, pending: !!r[1], settings: range(2), journal: range(10), calibration: range(18) };
 	}
 
+	// A P25 trunking system's radio inhibit (p25-trunking.md 5.1): the core view's remote_inhibit (3.7). False from a
+	// build without the key: the editor then works as before
+	async remoteInhibit() {
+		const r = await this.request(CMD.GET_VIEW, new Uint8Array([0]));
+		return r.length > 5 && /^remote_inhibit=1$/m.test(new TextDecoder().decode(r.subarray(5)));
+	}
+
 	// STORAGE CLAIM: the radio erases a foreign region and takes it (some 10 sector erases), then the poll sees it
 	// ours. The token is the chip UID's low word, so only a client that read INFO_CHIP can ask. True once it is ours
 	async storageClaim({ timeout = 20000 } = {}) {
