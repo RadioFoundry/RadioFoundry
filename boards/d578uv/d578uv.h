@@ -82,24 +82,15 @@ void d578uv_rxtap_stop(void);
 // P25 and NXDN receive: the air tap on PC0 (rxtap_d578uv.c), polled by the modem task (modem_d578uv.c)
 extern const hal_baseband_t d578uv_baseband;
 void d578uv_air_init(void);
+uint16_t d578uv_air_spk_pull(int16_t *s, uint16_t n, void *ctx);
+// The DMR modulator's gain at hz from the calibration (Q11 word, mod_gain_at; modem_d578uv.c)
+uint16_t d578uv_mod_gain(uint32_t hz);
 bool d578uv_digital(void);		// the board is in its digital mode (radio_d578uv.c)
 // The modem task's lock (recursive), held around each of its polls
 void d578uv_modem_lock(void);
 void d578uv_modem_unlock(void);
-// P25 and NXDN transmit (rxtap_d578uv.c's transmit tap). The radio keyed for it: tx() on a digital channel while an
-// air session is open keys FM with chip 0's audio input for PB9 (radio_d578uv.c)
+// The radio keyed for P25 or NXDN transmit: tx() on a digital channel while an air session is open (radio_d578uv.c)
 bool d578uv_air_keyed(void);
-// The samples' gain for the transmission keyed now (Q15, 32768 = 1): lower while it has the Bluetooth module off
-uint16_t d578uv_air_tx_gain(void);
-// PB9's samples (tone_d578uv.c, on the shared sample tap): a ring the caller gives (len bytes, a duty each; it stays
-// the caller's until stop) and the samples' gain (Q15), the samples into it as PWM duties (how many it took), the tap
-// at rate_hz taking one a tick, stop
-void d578uv_air_tx_ring(uint8_t *buf, uint16_t len, uint16_t gain_q15);
-uint16_t d578uv_air_tx_put(const int16_t *s, uint16_t n);
-bool d578uv_air_tx_start(uint32_t rate_hz);
-void d578uv_air_tx_stop(void);
-// The duties' ring in the receive tap's memory, for the transmit side while the tap is stopped (NULL while it runs)
-uint8_t *d578uv_rxtap_mem(uint16_t *len);
 #endif
 #if CONFIG_APRS
 // APRS: the tones sent on PB9 (tone_d578uv.c), received on PC0 with CONFIG_APRS_RX (afsk_d578uv.c)
@@ -156,8 +147,8 @@ void d578uv_diag_reset(void);
 // The DTMF pair on PB9 (tone_d578uv.c): start, or change to, low_hz + high_hz
 void d578uv_dtmf_start(uint16_t low_hz, uint16_t high_hz);
 #endif
-#if CONFIG_DTMF || CONFIG_APRS || CONFIG_AIR
-// PB9's audio off: DTMF, and the sample tap's AFSK or air transmit; plain register writes (d578uv_rf_safe)
+#if CONFIG_DTMF || CONFIG_APRS
+// PB9's audio off: DTMF, and the sample tap's AFSK; plain register writes (d578uv_rf_safe)
 void d578uv_tone_stop(void);
 #endif
 
@@ -195,8 +186,6 @@ void d578uv_flash_ext_stats(nand_blocks_stats_t *st);	// the ID database's range
 void d578uv_bt_init(void);
 uint32_t d578uv_bt_scan(void);		// key bits from the module, the probe while nothing has answered
 void d578uv_bt_stats(hal_bt_stats_t *st);
-bool d578uv_bt_linked(void);		// a link is up (radio task)
-void d578uv_bt_off(void);		// the radio powered the module off: counted for the debug link
 bool d578uv_bt_supply(bool on);		// shift register bit 0x02, the module's supply, only while d578uv_bt_quiet
 bool d578uv_bt_quiet(void);		// no audio path live (radio_d578uv.c)
 int8_t d578uv_bt_detents(void);		// the hand mic's channel knob steps (input_d578uv.c encoder)
@@ -207,14 +196,6 @@ typedef struct {
 	uint32_t aprs, aprs_bad, restarts;
 } d578uv_bt_diag_t;
 void d578uv_bt_diag(d578uv_bt_diag_t *d);
-#else
-static inline bool d578uv_bt_linked(void)
-{
-	return false;	// nothing reads the module
-}
-static inline void d578uv_bt_off(void)
-{
-}
 #endif
 
 // --- GPS (gps_d578uv.c) ---

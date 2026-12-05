@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// AT-D578UV audio synthesized on the MCU and fed to the RF chip's audio input: DTMF,
-// APRS's AFSK (hal_afsk.h transmit), and P25 and NXDN transmit (the soft modem's samples). TIM4 CH4 (the GD32 manual's
+// AT-D578UV audio synthesized on the MCU and fed to the RF chip's audio input: DTMF and
+// APRS's AFSK (hal_afsk.h transmit). TIM4 CH4 (the GD32 manual's
 // TIMER3 CH3) runs PB9 as an 8-bit PWM (period 256 at the core clock, about 470 kHz), its duty the sample.
 //
 // DTMF: the shared sample tap's tones (drivers/audio/sample_tap) at about 26.1 kHz (a sample every 4592 core clocks):
 // the sum of the two sines, the low group at 39/63 of the high group's amplitude, a twist of about 4.2 dB.
 //
-// AFSK and air transmit: the same sample tap writes the duty at 24 kHz, the AFSK tones
-// phase continuous across the symbols, the soft modem's samples from a ring the transmit tap fills (rxtap_d578uv.c),
-// the last held when it runs dry. The radio code sets the RF chip up for its audio input pin before any starts here.
+// AFSK: the same sample tap writes the duty at 24 kHz, the tones phase continuous across the symbols. The radio code sets the RF chip up for its audio input pin before any starts here.
 #include "d578uv.h"
 #include "config.h"
 #include "pins.h"
 #include "mcu_io.h"
 
-#if CONFIG_DTMF || CONFIG_APRS || CONFIG_AIR
+#if CONFIG_DTMF || CONFIG_APRS
 #include "audio/sample_tap/sample_tap.h"
 #if CONFIG_APRS
 #include "aprs/afsk.h"
@@ -29,7 +27,7 @@
 #define PWM_PERIOD		256u
 #define AMP_HIGH		63
 #define AMP_LOW			39
-// The shared sample tap's rate for AFSK and the air tap's transmit
+// The shared sample tap's rate for AFSK
 #define TAP_HZ			24000u
 
 // PB9 on the PWM at the center duty, its timer running. True when it was stopped (a new sound)
@@ -69,35 +67,6 @@ void d578uv_dtmf_start(uint16_t low_hz, uint16_t high_hz)
 	// A sample unit of 256 a duty step: Q24 gain 2^16. A new digit while one sounds follows on phase continuous
 	sample_tap_out_t o = pwm_out(1 << 16);
 	(void)sample_tap_tones(&o, SystemCoreClock / SAMPLE_CLOCKS, low_hz, AMP_LOW, high_hz, AMP_HIGH);
-}
-#endif
-
-#if CONFIG_AIR
-void d578uv_air_tx_ring(uint8_t *buf, uint16_t len, uint16_t gain_q15)
-{
-	// gain_q15: 1/256 duty steps a sample unit, Q15 (the duty is 128 + s x gain / 2^23): Q24 duty steps, doubled
-	sample_tap_out_t o = pwm_out((int32_t)gain_q15 * 2);
-
-	sample_tap_tx_ring(&o, buf, len);
-}
-
-uint16_t d578uv_air_tx_put(const int16_t *s, uint16_t n)
-{
-	return sample_tap_tx_put(s, n);
-}
-
-bool d578uv_air_tx_start(uint32_t rate_hz)
-{
-	if (rate_hz == 0u || sample_tap_tx_running()) {
-		return false;
-	}
-	pwm_start();
-	return sample_tap_tx_start(rate_hz);
-}
-
-void d578uv_air_tx_stop(void)
-{
-	d578uv_tone_stop();
 }
 #endif
 

@@ -84,6 +84,13 @@ typedef struct {
 	// vocoder) doesn't hold up the packets. pcm_wake asks for a run, from the task that feeds packets; pcm_wait
 	// returns once no run is under way (sct_dmr_pcm_busy), and pcm_stop calls it so the caller's buffer is free when
 	// it returns. NULL: pcm_start can't
+	// Optional (needs pcm_ctl): the speaker feed. While recording, and while a host stream (a P25 or NXDN transmission
+	// on the air tap) plays through the chip's DAC, the chip asks for a speaker block each frame and gets 160 samples
+	// (8 kHz) from this, zero-filled past what it returns; with spk_codec/spk_codec_end the codec writes that put the
+	// speaker data on the RF chip's entry and take it off again
+	uint16_t (*spk_pull)(int16_t *s, uint16_t n, void *ctx);
+	const sct_codec_write_t *spk_codec, *spk_codec_end;
+	uint8_t spk_codec_count;
 	void (*pcm_wake)(void *ctx);
 	void (*pcm_wait)(void *ctx);
 	// Optional: true once the chip has booted (start fails before). NULL: always

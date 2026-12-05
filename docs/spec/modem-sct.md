@@ -373,9 +373,9 @@ DMR start ends the stream first. A board gives the data memory word of the chip'
 
 | Step | Packets |
 | --- | --- |
-| Begin | DMR: `CARRIER_READY` 0, `WORK_MODE` 00 00 00, `PROCESS_MODE` 2; DMR: `WORK_MODE` 03 00 00 (full duplex, modulator idle, no loop-back); control: `VOCODER_IO_SET` 0; control: `MEMORY_RW` (0x3F) of `pcm_ctl` to 3 (bit 0 the microphone to the MCU, bit 1 the MCU's blocks to the speaker) |
+| Begin | DMR: `CARRIER_READY` 0, `WORK_MODE` 00 00 00, `PROCESS_MODE` 2; DMR: `WORK_MODE` 03 00 00 (full duplex, modulator idle, no loop-back); control: `VOCODER_IO_SET` 0; control: `MEMORY_RW` (0x3F) of `pcm_ctl`, the switch on |
 | Microphone | a report (TYPE 0x20) of field 0x00: `00 A0` (160 words) and the samples, LSB first |
-| Speaker | the chip asks for each block with a report of field 0x00 and one byte. The MCU answers with a control write (TYPE 0) of field 0x00: `00 A0` and the samples, MSB first, and one pad byte. One block per request: a second write before the chip took the first replaces it, and both are lost |
+| Speaker | the chip asks for a block with a report of field 0x00. The MCU answers with a control write (TYPE 0) of field 0x00: `00 A0` and the samples, MSB first, and one pad byte |
 | Transmit | `pcm_tx(true)`, from before key-up to after release: the board's `codec_rec` writes (7.2), once |
 | Release | `pcm_tx(false)`: the board's `codec_rec_end` writes |
 | End | control: `MEMORY_RW` of `pcm_ctl` to 0; DMR: `WORK_MODE` 00 00 00; during a transmission, then `codec_rec_end` |

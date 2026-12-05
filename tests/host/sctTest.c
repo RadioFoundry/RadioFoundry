@@ -2343,8 +2343,8 @@ static void test_rec(void)
 	sct_dmr_init(&port);
 }
 
-// The host PCM stream (pcm_start): the work mode and the switch on, each microphone report (LSB first) to the
-// callback, the block it leaves sent MSB first on the chip's request, one per request; the switch off at the end
+// The host PCM stream (pcm_start): the work mode and the switch on, each microphone report to the callback, its
+// block sent back on a speaker request, the switch off at the end
 static int pcm_calls;
 static int16_t pcm_last_mic0;
 
@@ -2372,9 +2372,10 @@ static void chip_mic(int16_t first, uint32_t now)
 	sct_dmr_packet(p, 9 + 320 + 1, now);
 }
 
-static void chip_spk_request(uint32_t now)
+// The chip's speaker request
+static void chip_spk_request(uint8_t state, uint32_t now)
 {
-	static const uint8_t r[] = { 0x00, 0x00 };
+	const uint8_t r[] = { 0x00, state };
 
 	chip_packet(r, sizeof(r), SCT_TYPE_READ, now);
 }
@@ -2394,6 +2395,58 @@ static bool spk_block_is(int i, int16_t first)
 			return false;
 	}
 	return true;
+}
+
+// The record path's speaker feed (spk_pull): the codec writes and the switch at the start, blocks on the requests,
+// the switch off at the end. A late request after the end goes unanswered
+static int16_t spk_next;
+static uint16_t spk_pull_test(int16_t *s, uint16_t n, void *ctx)
+{
+	(void)ctx;
+	for (uint16_t i = 0; i < n; i++)
+		s[i] = (int16_t)(2 * (spk_next + i));	// as spk_block_is() wants, first = spk_next
+	spk_next = (int16_t)(spk_next + n);
+	return n;
+}
+
+static void test_rec_spk(void)
+{
+	static const sct_codec_write_t to_rf = { 0, 0x3F, 0xDA }, from_rf = { 0, 0x3F, 0xD6 };
+	static const uint8_t on[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4 };
+	static const uint8_t off[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4, 0x00, 0x00 };
+	sct_dmr_port_t pr = port;
+	uint8_t first;
+
+	pr.pcm_ctl = 0x7DF4;
+	pr.spk_pull = spk_pull_test;
+	pr.spk_codec = &to_rf;
+	pr.spk_codec_end = &from_rf;
+	pr.spk_codec_count = 1;
+	sct_dmr_init(&pr);
+	nsent = 0;
+	CHECK(m->rec_begin());
+	CHECK(nsent == 6 && is_codec(4, &to_rf) && memcmp(sent[5].pkt, on, sizeof(on)) == 0 && sent[5].pkt[9] != 0 &&
+	      sent[5].pkt[10] == 0x02);
+	first = sent[5].pkt[9];
+	nsent = 0;
+	spk_next = 0;
+	chip_spk_request(0x02, 100);
+	CHECK(nsent == 1 && spk_block_is(0, 0));
+	chip_spk_request(0x02, 120);
+	CHECK(nsent == 1);
+	chip_spk_request(0x01, 121);
+	CHECK(nsent == 1);
+	chip_spk_request(0x00, 140);
+	CHECK(nsent == 2 && spk_block_is(1, AUDIO_BLOCK_SAMPLES));
+	nsent = 0;
+	m->rec_end();
+	CHECK(nsent >= 2 && memcmp(sent[0].pkt, off, sizeof(off)) == 0 && is_codec(1, &from_rf));
+	nsent = 0;
+	chip_spk_request(0x02, 160);
+	CHECK(nsent == 0);
+	CHECK(m->rec_begin() && sent[5].pkt[9] != first && sent[5].pkt[9] != 0);
+	m->rec_end();
+	sct_dmr_init(&port);
 }
 
 static int pcm_wakes, pcm_waits;
@@ -2432,12 +2485,13 @@ static void test_pcm(void)
 	static const uint8_t setup[] = { SCT_F_CARRIER_READY, 0, SCT_F_WORK_MODE, 0, 0, 0, SCT_F_PROCESS_MODE, 0x02 };
 	static const uint8_t duplex[] = { SCT_F_WORK_MODE, 0x03, 0x00, 0x00 };
 	static const uint8_t io_off[] = { SCT_F_VOCODER_IO_SET, 0x00 };
-	static const uint8_t on[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4, 0x00, 0x03 };
+	static const uint8_t on[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4 };
 	static const uint8_t off[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4, 0x00, 0x00 };
 	static const uint8_t idle[] = { SCT_F_WORK_MODE, 0, 0, 0 };
 	static int16_t buf[HAL_DMR_PCM_WORDS];
 	sct_dmr_port_t pr = port;
 	sct_dmr_stats_t st;
+	uint8_t session;
 
 	// No switch on the port: refused
 	sct_dmr_init(&port);
@@ -2456,43 +2510,53 @@ static void test_pcm(void)
 	CHECK(m->pcm_start(buf, pcm_cb, NULL));
 	CHECK(nsent == 4 && pkt_is(0, SCT_TYPE_DMR, setup, sizeof(setup)) &&
 	      pkt_is(1, SCT_TYPE_DMR, duplex, sizeof(duplex)) && pkt_is(2, SCT_TYPE_CONTROL, io_off, sizeof(io_off)) &&
-	      sent[3].len == sizeof(on) + 1 && memcmp(sent[3].pkt, on, sizeof(on)) == 0);
+	      sent[3].len == sizeof(on) + 3 && memcmp(sent[3].pkt, on, sizeof(on)) == 0 && sent[3].pkt[9] != 0 &&
+	      sent[3].pkt[10] == 0x03);
+	session = sent[3].pkt[9];
 	CHECK(!m->play_begin() && !m->rec_begin() && !m->pcm_start(buf, pcm_cb, NULL));
 
 	// The chip's first request comes before any block: answered by the first one made
 	nsent = 0;
-	chip_spk_request(100);
+	chip_spk_request(0x00, 100);
 	CHECK(nsent == 0);
 	mic_run(-300, 105);
 	CHECK(pcm_calls == 1 && pcm_last_mic0 == -300 && nsent == 1 && spk_block_is(0, -300));
-	// Steady state: a block, then the request for the next
 	mic_run(1000, 125);
 	CHECK(pcm_calls == 2 && nsent == 1);
-	chip_spk_request(126);
+	chip_spk_request(0x02, 126);
 	CHECK(nsent == 2 && spk_block_is(1, 1000));
-	// A block the chip never asked for is replaced by the next; a second request with none made waits
 	mic_run(2000, 145);
 	mic_run(3000, 165);
-	chip_spk_request(166);
-	chip_spk_request(167);
+	chip_spk_request(0x00, 166);
+	chip_spk_request(0x00, 167);
 	CHECK(nsent == 3 && spk_block_is(2, 3000));
+	chip_spk_request(0x02, 168);
 	mic_run(4000, 185);
 	CHECK(nsent == 4 && spk_block_is(3, 4000));
+	chip_spk_request(0x01, 186);
+	mic_run(4500, 205);
+	CHECK(nsent == 4);
+	chip_spk_request(0x02, 206);
+	chip_spk_request(0x02, 207);
+	CHECK(nsent == 4);
+	chip_spk_request(0x02, 208);
+	CHECK(nsent == 5 && spk_block_is(4, 4500));
 	sct_dmr_get_stats(&st);
-	CHECK(st.pcm_mic == 5 && st.pcm_spk == 4 && st.pcm_spk_lost == 1 && st.pcm_spk_wait == 2 && st.rx_bad == 0);
+	CHECK(st.pcm_mic == 6 && st.pcm_spk == 5 && st.pcm_spk_lost == 1 && st.pcm_spk_wait == 2 && st.rx_bad == 0);
 
-	// A chip restart clears the switch: set up again
+	// A chip restart: set up again
 	nsent = 0;
 	sct_dmr_restarted(true, 300);
-	CHECK(nsent == 4 && memcmp(sent[3].pkt, on, sizeof(on)) == 0);
+	CHECK(nsent == 4 && memcmp(sent[3].pkt, on, sizeof(on)) == 0 && sent[3].pkt[9] != session &&
+	      sent[3].pkt[9] != 0);
 
 	// The end: the switch off and the work mode idle; a report after it goes nowhere
 	nsent = 0;
 	m->pcm_stop();
 	CHECK(nsent == 2 && memcmp(sent[0].pkt, off, sizeof(off)) == 0 && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
 	mic_run(5000, 400);
-	chip_spk_request(401);
-	CHECK(pcm_calls == 5 && nsent == 2);
+	chip_spk_request(0x00, 401);
+	CHECK(pcm_calls == 6 && nsent == 2);
 	m->pcm_stop();
 	CHECK(nsent == 2);
 
@@ -2599,7 +2663,7 @@ static void test_pcm_task(void)
 	pcm_stop_in_cb = false;
 	CHECK(m->pcm_start(buf, pcm_cb_task, NULL));
 	nsent = 0;
-	chip_spk_request(100);
+	chip_spk_request(0x00, 100);
 	chip_mic(-300, 105);
 	CHECK(pcm_wakes == 1 && pcm_calls == 0 && nsent == 0 && !sct_dmr_pcm_busy());
 	chip_mic(500, 125);
@@ -2614,12 +2678,12 @@ static void test_pcm_task(void)
 	// The next block after the run, and its request
 	chip_mic(1000, 145);
 	sct_dmr_pcm_run();
-	chip_spk_request(146);
+	chip_spk_request(0x02, 146);
 	CHECK(pcm_wakes == 2 && pcm_calls == 2 && nsent == 2 && spk_block_is(1, 1000));
 
 	// A stop during the run: the switch off at once, the wait, no block after; a start again once the run ended
 	nsent = 0;
-	chip_spk_request(165);
+	chip_spk_request(0x00, 165);
 	chip_mic(2000, 166);
 	pcm_stop_in_cb = true;
 	sct_dmr_pcm_run();
@@ -2787,6 +2851,7 @@ int main(void)
 	test_play();
 	test_rec();
 	test_pcm();
+	test_rec_spk();
 	test_pcm_tx();
 	test_pcm_task();
 #if CONFIG_DEBUGLINK

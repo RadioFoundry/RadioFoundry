@@ -226,16 +226,20 @@ static const sct_field_t tx_fields[] = {
 	{ SCT_F_MODOUT_CONFIG, sizeof(modout_config), modout_config },
 };
 
+uint16_t d578uv_mod_gain(uint32_t hz)
+{
+	bool uhf = hz >= D578UV_UHF_FROM_HZ;
+	uint16_t g = mod_word[uhf] != 0 ? mod_gain_at(mod_word[uhf], mod_pts[uhf], uhf, hz) : 0;
+
+	return g != 0 ? g : mod_gain_default[uhf];
+}
+
 static uint8_t port_tx_fields(const sct_field_t **fields, void *ctx)
 {
 	(void)ctx;
 	// The core keys the RF chips before the modem's transmission begins, so the TX frequency is this one's
-	uint32_t hz = d578uv_tx_hz();
-	bool uhf = hz >= D578UV_UHF_FROM_HZ;
-	uint16_t g = mod_word[uhf] != 0 ? mod_gain_at(mod_word[uhf], mod_pts[uhf], uhf, hz) : 0;
-	if (g == 0) {
-		g = mod_gain_default[uhf];
-	}
+	uint16_t g = d578uv_mod_gain(d578uv_tx_hz());
+
 	mod_gain[0] = (uint8_t)(g >> 8);
 	mod_gain[1] = (uint8_t)g;
 	*fields = tx_fields;
@@ -297,6 +301,14 @@ static const sct_codec_write_t mic_on = { 0, 0x52, 0x00 };
 // about 2 dB more FM audio, most below 2 kHz). The first CODEC_OUTPUTS of codec_writes restore them
 static const sct_codec_write_t rec_mute[CODEC_OUTPUTS] = { { 1, 0x10, 0x40 }, { 1, 0x12, 0x40 }, { 1, 0x13, 0x40 } };
 
+#if CONFIG_AIR
+// P25 and NXDN transmit on the record path's speaker feed (d578uv_air_spk_pull): the right DAC takes the left
+// channel's data (page 0 register 63: 0xD6 -> 0xDA), the line output LOR carries it to chip 0's 4FSK entry. LOR's
+// level is the calibrated one (cal_values)
+static sct_codec_write_t spk_on[3] = { { 1, 0x13, 0 }, { 0, 0x3F, 0xDA }, { 1, 0x34, 0x80 } };
+static const sct_codec_write_t spk_off[3] = { { 1, 0x13, 0x40 }, { 0, 0x3F, 0xD6 }, { 1, 0x34, 0x80 } };
+#endif
+
 // The calibrated values: the four codec levels into the first four writes, the digital mode gains, and DMR_OFFSET
 static void cal_values(void)
 {
@@ -308,6 +320,9 @@ static void cal_values(void)
 	static const uint8_t cal_at[4] = { 1, 2, 3, 0 };	// codec_writes' index of each calibrated level
 	for (int i = 0; i < 4; i++)
 		codec_writes[cal_at[i]].value = v[i];
+#if CONFIG_AIR
+	spk_on[0].value = codec_writes[2].value;
+#endif
 	memcpy(spk_gain, &v[CAL_SPK], sizeof(spk_gain));
 	memcpy(mic_gain, &v[CAL_MIC], sizeof(mic_gain));
 	if (base == 0 || !d578uv_nand_read_any(base + CAL_OFFSET, dmr_offset, sizeof(dmr_offset), NULL))
@@ -459,6 +474,12 @@ static const sct_dmr_port_t port = {
 	.codec_start_count = sizeof(codec_start) / sizeof(codec_start[0]),
 	.tx_fields = port_tx_fields,
 	.pcm_ctl = SCT3258_PCM_CTL,
+#if CONFIG_AIR
+	.spk_pull = d578uv_air_spk_pull,
+	.spk_codec = spk_on,
+	.spk_codec_end = spk_off,
+	.spk_codec_count = 3,
+#endif
 #if CONFIG_IMBE
 	.pcm_wake = port_pcm_wake,
 	.pcm_wait = port_pcm_wait,
