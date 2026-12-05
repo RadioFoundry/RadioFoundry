@@ -161,7 +161,9 @@ A board whose baseband plays the voice (`CAP_MODEM_VOICE`) has no `hal_vocoder_t
 frames go to the modem unchanged, from the call's first voice frame to its end, and the core opens the speaker path
 while the call plays. Descrambling happens before the hook (the call layer re-adds the FEC), so the modem gets clear
 frames. To transmit, a modem with the record hooks (`rec_begin`, `rec_frame`, `rec_end`; [modem-sct.md](modem-sct.md)
-7.2) encodes the microphone from the header on, and `tx_voice` takes its frames; a frame not ready yet goes as silence
+7.2) encodes the microphone from the header on, and `tx_voice` takes its frames until the release. The encoder ends
+once the transmitter is off (`tx_clear`), not at the release: ending the encoder can restore codec outputs that share
+the modulator with the samples still queued; a frame not ready yet goes as silence
 (`tx_filler`), and `nxdn.modem_tx_frames` counts the modem's. The engine scrambles them as any other frame. Nothing in
 the tree encodes or decodes NXDN speech: the engine, the call layer, the tests and `nxdntool` move made-up patterns.
 
@@ -310,12 +312,11 @@ its CRC and frame whitening against the clauses. The NXDN Scrambler uses the pub
 | CRC register form (the bit order of the remainder on air) | highest register bit first, as figure 4.5-10 draws it | 4.5.3, 4.5.4 |
 | Encoder start state | zero | 4.5.3 |
 | What a 9600 bit/s call's FACCH1 frames carry | the VCALL again | TS 1-B 4.1.2.1 |
-| The transmit shaper | the soft modem and `nxdntool mod` use root raised cosine alone on receive; the sinc shaper is in the model only | 3.4, 3.5 |
+| The receive filter | where a board turns on `AIR_SOFTMODEM_NXDN_RX` ([air-interface.md](air-interface.md) 6), the soft modem filters with root raised cosine times the inverse shaper, fitted for the 3.4 pulse; elsewhere, and in `nxdntool mod`, a short integrate and dump. A transmitter with root raised cosine alone (the 3.4 shaper left out) leaves the filter about 17% of a level of interference (rms), against 8% for the integrate and dump | 3.4, 3.5 |
 | A 6.25 kHz channel | radios set 12.5 kHz; whether a board's filter can do 6.25 is per board | table 2.3-1 |
 | A short sync | one wrong symbol in a header's FSW makes the framer miss the header (10 symbols, the fit's limit); the call is joined late at the next superframe | 5.3.1.2 |
 | Unit ID range | 1 to 65519 (the top IDs are special) | TS 1-B |
 | A board's transmit pulse | the provider's shaping at the profile's symbol rate and deviation, as its fit reports (`AIR_FIT_SHAPE_APPROX`, `AIR_FIT_DEV_APPROX`); whether a receiver of another make takes it is untested | 3.4, 3.5 |
-| A line-input transmit path at 9600 bit/s with live voice | on a radio whose soft modem drives the RF chip's line input, encoded speech gave 1-2 SACCH or FACCH1 CRC failures an over off air where silence frames gave none: the symbols' interference depends on the data. Open | 3.4 |
 | Voice on air | the VCH bit order is settled against 7.2.1 (5); [manual on-air scrambler interoperability checked](../feature-matrix.md) | 7.2 |
 
 ## 10. Not written

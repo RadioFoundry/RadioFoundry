@@ -315,6 +315,14 @@ class SectorMap(unittest.TestCase):
         self.assertIn("__codec_slot = 0x030E8000;", ld)
         self.assertIs(boards.from_debuglink_name("DM-1801 Pro"), b)
 
+    def test_modem_voice_codec_id(self):
+        """A board with no codec in flash (the modem plays the voice) reports the modem's version as codec="""
+        b = boards.get("d578uv")
+        self.assertIsNone(b.codec_tool)
+        self.assertTrue(b.codec_present("sct3258-V2.01.07BA"))
+        for bad in ("sct3258-unknown", "none", "absent", None, "V2.01.07BA"):
+            self.assertFalse(b.codec_present(bad), bad)
+
     def test_open_firmware_cps_data(self):
         """Every board carries the MCU flash's base (area 5's origin in the open-firmware CPS) and its CPS radio
         types from board.toml [cps]; the base is where the protected bootloader range starts"""

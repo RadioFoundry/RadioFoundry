@@ -40,9 +40,18 @@ static sample_tap_out_t out;
 static void *tx_ring;
 static bool tx_wide;			// two bytes a code
 static uint16_t tx_mask;
-static volatile uint16_t tx_head, tx_tail, tx_last;
+static volatile uint16_t tx_last;
 static volatile bool tx_on;
 static int32_t (*volatile tx_next)(void);	// sample_tap_tx_play's source, until its end
+#if defined(MCU_OUT_STREAM)
+// The ring by DMA (sample_tap.h): the interrupt handler only plays the sources
+#define TX_DMA			1
+static sample_tap_ring_t txr;
+static volatile bool tx_dma_on;		// the DMA runs the ring: false before the start and after a stop
+#else
+#define TX_DMA			0
+static volatile uint16_t tx_head, tx_tail;
+#endif
 
 // Each half of the DMA's buffer: its readings, over_n averaged into each sample, into the ring. Up to where the DMA is
 // now, so one late call takes both halves
@@ -71,13 +80,47 @@ __attribute__((hot)) void MCU_TIM6_HANDLER(void)
 		}
 		return;
 	}
+#if !TX_DMA
 	uint16_t h = tx_head;
 	if (h != tx_tail) {
 		tx_last = tx_wide ? ((const uint16_t *)tx_ring)[h] : ((const uint8_t *)tx_ring)[h];
 		tx_head = (uint16_t)((h + 1u) & tx_mask);
 	}
 	*out.reg = tx_last;
+#endif
 }
+
+#if TX_DMA
+// Each half of the ring played: stopped once what is in place won't last the next half (the writer gone). The
+// output keeps the last code the DMA moved
+__attribute__((hot)) void MCU_OUT_STREAM_HANDLER(void)
+{
+	mcu_out_stream_ack();
+	if (sample_tap_ring_half(&txr, mcu_out_stream_pos(txr.len))) {
+		mcu_out_stream_stop();
+		tx_dma_on = false;
+	}
+}
+
+static void dma_stop(void)
+{
+	NVIC_DisableIRQ(MCU_OUT_STREAM_IRQn);
+	mcu_out_stream_stop();
+	tx_dma_on = false;
+	NVIC_ClearPendingIRQ(MCU_OUT_STREAM_IRQn);
+}
+
+// The ring from its first code
+static void dma_start(void)
+{
+	txr.base = 0;
+	tx_dma_on = true;
+	NVIC_ClearPendingIRQ(MCU_OUT_STREAM_IRQn);
+	NVIC_SetPriority(MCU_OUT_STREAM_IRQn, SAMPLE_IRQ_PRIORITY);
+	NVIC_EnableIRQ(MCU_OUT_STREAM_IRQn);
+	mcu_out_stream_start(out.reg, tx_ring, txr.len, tx_wide);
+}
+#endif
 
 static void timer_stop(void)
 {
@@ -88,14 +131,23 @@ static void timer_stop(void)
 	NVIC_ClearPendingIRQ(MCU_TIM6_IRQn);
 }
 
-// The timer running at hz with its interrupt on; the caller set the direction's state first
-static void timer_start(uint32_t hz)
+// The timer running at hz with its interrupt on, or with its update's DMA request instead (dma); the caller set the
+// direction's state first
+static void timer_start(uint32_t hz, bool dma)
 {
 	MCU_TIM_CR1(SAMPLE_TIMER) = MCU_TIM_CR1_URS;
 	MCU_TIM_PSC(SAMPLE_TIMER) = 0;
 	MCU_TIM_ARR(SAMPLE_TIMER) = SAMPLE_TAP_TIMER_HZ / hz - 1u;
 	MCU_TIM_EGR(SAMPLE_TIMER) = MCU_TIM_EGR_UG;
 	MCU_TIM_SR(SAMPLE_TIMER) = 0;
+#if TX_DMA
+	if (dma) {
+		MCU_TIM_DIER(SAMPLE_TIMER) = MCU_TIM_DIER_UDE;
+		return;
+	}
+#else
+	(void)dma;
+#endif
 	MCU_TIM_DIER(SAMPLE_TIMER) = MCU_TIM_DIER_UIE;
 	NVIC_SetPriority(MCU_TIM6_IRQn, SAMPLE_IRQ_PRIORITY);
 	NVIC_EnableIRQ(MCU_TIM6_IRQn);
@@ -230,15 +282,59 @@ void sample_tap_tx_ring(const sample_tap_out_t *o, void *mem, uint16_t bytes)
 	}
 	tx_ring = len > 1u ? mem : NULL;
 	tx_mask = (uint16_t)(len - 1u);
-	tx_head = tx_tail = 0;
 	tx_last = o->center;
+#if TX_DMA
+	sample_tap_ring_init(&txr, len);
+#else
+	tx_head = tx_tail = 0;
+#endif
 }
+
+#if TX_DMA
+// The codes at the writer's place, then the center behind them. Before the start, and after the interrupt stopped
+// the DMA (the writer was gone), the DMA's position is the ring's first code; the second starts the ring over with
+// these codes first, as the interrupt path plays the next code at once after it ran dry
+static uint16_t dma_put(const int16_t *s, uint16_t n)
+{
+	bool restart = tx_on && !tx_dma_on;
+	bool moving = tx_dma_on;
+
+	if (restart) {
+		sample_tap_ring_init(&txr, txr.len);
+	}
+	uint32_t done = moving ? sample_tap_ring_done(&txr, mcu_out_stream_pos(txr.len)) : 0u;
+	uint16_t room = sample_tap_ring_room(&txr, done, moving);
+
+	if (n > room) {
+		n = room;
+	}
+	for (uint16_t k = 0; k < n; k++) {
+		uint16_t c = sample_tap_code(&out, s[k]), i = (uint16_t)((txr.w + k) & tx_mask);
+		if (tx_wide) {
+			((uint16_t *)tx_ring)[i] = c;
+		} else {
+			((uint8_t *)tx_ring)[i] = (uint8_t)c;
+		}
+	}
+	txr.w += n;
+	sample_tap_ring_hold(&txr, tx_ring, tx_wide, done, out.center);
+	if (restart) {
+		dma_start();
+	} else if (moving && !tx_dma_on) {
+		return 0;	// stopped meanwhile: these go again, from the ring's first code
+	}
+	return n;
+}
+#endif
 
 uint16_t sample_tap_tx_put(const int16_t *s, uint16_t n)
 {
 	if (tx_ring == NULL) {
 		return 0;
 	}
+#if TX_DMA
+	return dma_put(s, n);
+#else
 	uint16_t t = tx_tail, room = (uint16_t)((tx_head - t - 1u) & tx_mask), k;
 	if (n > room) {
 		n = room;
@@ -254,15 +350,16 @@ uint16_t sample_tap_tx_put(const int16_t *s, uint16_t n)
 	}
 	tx_tail = t;
 	return n;
+#endif
 }
 
-static bool tx_go(uint32_t hz)
+static bool tx_go(uint32_t hz, bool dma)
 {
 	mcu_tim_clock_on(SAMPLE_TIM_N);
 	timer_stop();
 	*out.reg = tx_last;
 	tx_on = true;
-	timer_start(hz);
+	timer_start(hz, dma);
 	MCU_TIM_CR1(SAMPLE_TIMER) |= MCU_TIM_CR1_CEN;
 	return true;
 }
@@ -272,7 +369,15 @@ bool sample_tap_tx_start(uint32_t hz)
 	if (rx_on || tx_on || tx_ring == NULL || out.reg == NULL || hz == 0u) {
 		return false;
 	}
-	return tx_go(hz);
+#if TX_DMA
+	// What was written before the start, then the center; the DMA's first request comes a tick after the timer's
+	sample_tap_ring_hold(&txr, tx_ring, tx_wide, 0u, out.center);
+	*out.reg = out.center;
+	dma_start();
+	return tx_go(hz, true);
+#else
+	return tx_go(hz, false);
+#endif
 }
 
 bool sample_tap_tx_play(const sample_tap_out_t *o, uint32_t hz, int32_t (*next)(void))
@@ -282,7 +387,7 @@ bool sample_tap_tx_play(const sample_tap_out_t *o, uint32_t hz, int32_t (*next)(
 	}
 	sample_tap_tx_ring(o, NULL, 0);
 	tx_next = next;
-	return tx_go(hz);
+	return tx_go(hz, false);
 }
 
 void sample_tap_tx_stop(void)
@@ -293,6 +398,9 @@ void sample_tap_tx_stop(void)
 	if (mcu_tim_clocked(SAMPLE_TIM_N)) {
 		timer_stop();
 	}
+#if TX_DMA
+	dma_stop();
+#endif
 	tx_on = false;
 	tx_next = NULL;
 	*out.reg = out.center;
@@ -345,7 +453,7 @@ bool sample_tap_tones(const sample_tap_out_t *o, uint32_t hz, uint16_t f1, uint8
 	tone_ph1 = tone_ph2 = 0;
 	sample_tap_tx_ring(o, NULL, 0);
 	tx_next = tones_next;
-	return tx_go(hz);
+	return tx_go(hz, false);
 }
 #endif
 

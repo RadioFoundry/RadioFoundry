@@ -74,6 +74,7 @@ link's loop (`core/hostlink/hostlink.c`) and the tick.
 | Counts from | the host link's last pass of its loop. The loop waits at most `POLL_MS` for input, so an idle link passes several times a second |
 | Fires | `WATCHDOG_STALL_MS` (60 s) after it. No operation the loop runs takes that long: flash work waits by `hal_delay_ms`, and stub entry turns interrupts off first |
 | Never | before the loop's first pass, with the watchdog stopped, or while a bench test starves the idle task |
+| A standby that holds the scheduler (off, on a radio whose supply stays on) | runs neither the idle task nor the host link's: it calls `watchdog_kick()` and `watchdog_task_pass()` itself, or the check restarts the radio a minute after it was switched off |
 | Record | kind 6, `cause` the ms since the last pass; the snapshot (1.2) shows what the host link's task (`host`) waits on |
 | Then | as the hang check: the store and the restart, so the link comes back without a power cycle |
 

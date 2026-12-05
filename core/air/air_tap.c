@@ -12,7 +12,14 @@
 // task's stack)
 #define READ_SAMPLES	32
 #define READS_MAX	16	// per poll: 512 samples, 32 ms at 16 kHz
-#define POLL_WORK_US	1000	// per poll, then the task's own wait (2 ms on the boards that poll every 2 ms)
+// Soft modem work a poll does before the task's own wait (2 ms on the boards that poll every 2 ms): POLL_WORK_US
+// while the tap keeps up, up to POLL_WORK_MAX_US while it holds more than BEHIND_US of samples. One budget of 1 ms
+// against the wait capped the modem at about a third of the time it receives: NXDN 9600 on a Cortex-M4 running from
+// slow flash takes 0.3 to 0.45 (by code placement), and past the cap the tap overflowed and a call split at every
+// overrun. Now the cap is about two thirds
+#define POLL_WORK_US		1000
+#define POLL_WORK_MAX_US	4000
+#define BEHIND_US		8000
 // t_us accuracy: the delay through the RF chip and the tap's filters is not measured
 #define TIME_US		1000
 
@@ -409,10 +416,13 @@ bool air_tap_poll(void)
 		air_softmodem_rx_reset(cfg->sm);
 		have_next = false;
 	}
-	// At most READS_MAX reads and POLL_WORK_US of work a poll: a soft modem slower than the tap must not hold the
+	// At most READS_MAX reads a poll, within the work budget above: a soft modem slower than the tap must not hold the
 	// board's task (a high priority one) for good. The tap then loses samples, which a later read counts as an overrun
 	uint32_t poll_work = 0;
-	for (uint8_t reads = 0; reads < READS_MAX && poll_work < POLL_WORK_US; reads++) {
+	for (uint8_t reads = 0; reads < READS_MAX; reads++) {
+		if (poll_work >= POLL_WORK_US
+		    && (poll_work >= POLL_WORK_MAX_US || !have_next || (int32_t)(bb->now_us() - next_us) <= BEHIND_US))
+			break;
 		uint32_t t = bb->rx_time_us(), t0, dur;
 		uint16_t n = bb->rx_read(buf, READ_SAMPLES);
 		int32_t miss;

@@ -76,7 +76,7 @@ FAMILIES = {
 # [flash.stub] stock_console: the debug console a stock firmware answers on the cable, by protocol (the web flasher
 # loads the stub through it before RadioFoundry is installed: site/static/js/flasher/usmart.js)
 STOCK_CONSOLES = ("usmart",)
-CODEC_TOOLS = ("codec_extract", "hrc7000_codec", "modem_boot")
+CODEC_TOOLS = ("codec_extract", "hrc7000_codec")
 # [flash.original_version] read: how the installers read the original firmware's version (rfoundry/origversion.py,
 # site/static/js/flasher/origversion.js)
 ORIGINAL_VERSION_READS = ("dfu-info",)
@@ -228,6 +228,7 @@ BOARD_SCHEMA = {
         "family": _req(tuple(FAMILIES)),
         "keep_codec": _req(bool),
         "sectors": _opt(str),
+        "restore_end": _opt(int),
         "stock_download": _opt(str),
         # a warning the web flasher shows on every step once the radio is picked: a choice the radio can't check itself
         "notice": _opt(str),
@@ -290,8 +291,9 @@ BOARD_SCHEMA = {
                       # _MOSI, _MISO)
                       "spi_nand": _opt({"mb": _req(int), "dual": _opt(bool)})}),
     }),
-    # stock_version: the stock firmware version whose file carries the codec, as the web flasher asks for the file
-    "codec": _req({"tool": _req(CODEC_TOOLS), "stock": _opt(STR_LIST), "profile": _opt(str), "sources": _opt(STR_LIST),
+    # stock_version: the stock firmware version whose file carries the codec, as the web flasher asks for the file.
+    # No [codec]: the radio needs no codec in flash (its DMR modem codes the voice itself)
+    "codec": _opt({"tool": _req(CODEC_TOOLS), "stock": _opt(STR_LIST), "profile": _opt(str), "sources": _opt(STR_LIST),
                    "installed": _opt(STR_LIST), "stock_version": _opt(str)}),
     "frame": _req({"shape": _req(str), "body": _req(str), "accent": _req(str), "lens": _req(RANGE)}),
     # tests/hil: what the health checks expect (test_health.py), and the features built here but not working yet
@@ -917,12 +919,17 @@ class Board:
         s = self.sectors()
         return s[-1][1] + s[-1][2]
 
+    def restore_end(self):
+        """Where a restored original firmware may end: [flash] restore_end, else flash_end. The original firmware can be
+        larger than an image and its modem boot slot (flash_end), so a restore is checked against the part's own flash."""
+        return self.data["flash"].get("restore_end", self.flash_end())
+
     def codec(self):
         """{"profile", "windows": [(addr, length)], "sources", "installed", "code"} for a codec in a linker slot, or
         None for a stock-file placement ([codec] stock, the SHA-256 of each stock file the codec merges from: rfoundry
         reads each file's windows from its stock-file tables, and the board's are their union)."""
-        c = self.data["codec"]
-        if c.get("stock"):
+        c = self.data.get("codec")
+        if c is None or c.get("stock"):
             return None
         slot = self.codec_slot
         if slot is None or not c.get("profile"):
@@ -1398,17 +1405,18 @@ def check(root=ROOT):
                 if a < b.app_region[1] or a + n > b.flash_end():
                     bad("codec window 0x%08X+0x%X is outside the flash the linker script keeps free (0x%08X..0x%08X)"
                         % (a, n, b.app_region[1], b.flash_end()))
-        cst = d["codec"].get("stock")
+        dc = d.get("codec", {})
+        cst = dc.get("stock")
         if cst is not None:
             if not cst or len(set(cst)) != len(cst):
                 bad("codec.stock lists each stock file once, at least one")
             if any(not re.fullmatch(r"[0-9a-f]{64}(@[a-z0-9]+)?", h) for h in cst):
                 bad("codec.stock entries are SHA-256 digests (64 lowercase hex digits; '@board' after a file placed differently on that board)")
             for k in ("profile", "sources"):
-                if k in d["codec"]:
+                if k in dc:
                     bad("codec.%s comes from the stock files' profiles when codec.stock is set" % k)
-        if not os.path.isfile(os.path.join(root, "tools", d["codec"]["tool"] + ".py")):
-            bad("codec.tool tools/%s.py doesn't exist" % d["codec"]["tool"])
+        if dc and not os.path.isfile(os.path.join(root, "tools", dc["tool"] + ".py")):
+            bad("codec.tool tools/%s.py doesn't exist" % dc["tool"])
         if codec is not None and not codec["profile"].startswith(bid + "-"):
             bad("codec.profile %r must start with %r: the firmware reports <id>-<stock tag> (RFOUNDRY_BOARD_ID)"
                 % (codec["profile"], bid + "-"))
@@ -1557,6 +1565,7 @@ def rfoundry_view(boards):
     for bid, b in sorted(boards.items()):
         d, fl = b.data, b.data["flash"]
         codec = b.codec()
+        dc = d.get("codec")
         dfu = fl.get("dfu")
         e = {
             "id": bid, "name": d["name"], "model": d["model"], "part_of": d.get("part_of"),
@@ -1565,17 +1574,19 @@ def rfoundry_view(boards):
             # rom_base: the MCU flash's first byte (the platform's flash_base), where the open-firmware CPS's area 5
             # offsets start (docs/spec/open-firmware-cps.md 3)
             "rom_base": b.platform.data["flash_base"],
-            "app_base": b.app_base, "flash_end": b.flash_end(), "app_region": list(b.app_region),
+            "app_base": b.app_base, "flash_end": b.flash_end(), "restore_end": b.restore_end(),
+            "app_region": list(b.app_region),
             "sectors": [list(s) for s in b.sectors()], "protected": [list(p) for p in b.protected],
             # [[flash.protect]]: what no tool erases or writes, by memory, offsets from the memory's start (rfoundry/protect.py)
             "protect": b.protect,
             "keep_codec_supported": fl["keep_codec"],
             "first_stage": [b.first_stage[0], b.first_stage[1].hex()] if b.first_stage else None,
-            "codec_tool": d["codec"]["tool"], "codec_stock": list(d["codec"].get("stock", [])),
+            # codec_tool None: the radio needs no codec in flash (no [codec]), so the codec has no id and no windows
+            "codec_tool": dc["tool"] if dc else None, "codec_stock": list((dc or {}).get("stock", [])),
             # a stock-file placement has no id or windows here: rfoundry reads them from its stock-file tables
             "codec": {"id": codec["profile"] if codec else None,
-                      "windows": [list(w) for w in codec["windows"]] if codec else None,
-                      "installed": d["codec"].get("installed", []), "sources": d["codec"].get("sources")},
+                      "windows": [list(w) for w in codec["windows"]] if codec else None if dc else [],
+                      "installed": (dc or {}).get("installed", []), "sources": (dc or {}).get("sources")},
             "codec_code": codec["code"] if codec else None,
             "codec_slot": list(b.codec_slot) if b.codec_slot else None,
             "codec_run": list(b.window("__codec_run_lo", "__codec_run_hi") or ()) or None,
@@ -1674,10 +1685,8 @@ def _product(opts):
 def site_view(boards, root=ROOT):
     """What the web site and the web flasher read (site/rfoundrysite/repo.py), in the boards' order. The radio entries keep
     the keys the pages' scripts use (site/data/radios.json)."""
-    out = []
+    out, siblings = [], {}
     for bid, b in sorted(boards.items(), key=lambda kv: kv[1].data["order"]):
-        if b.data.get("variant_of"):
-            continue
         d, fl, hw = b.data, b.data["flash"], b.data["hardware"]
         stub = fl.get("stub") or {}
         flash = {"backend": b.family["web"], "board": bid, "family": fl["family"], "link": b.link,
@@ -1687,7 +1696,7 @@ def site_view(boards, root=ROOT):
                  # the image starts with a first stage of this size, its first word this signature (board.mk BOOT_*)
                  "first_stage": {"size": b.first_stage[0], "head": b.first_stage[1].hex()} if b.first_stage else None,
                  "stock_console": stub.get("stock_console"), "update_mode": b.family["update_mode"],
-                 "read_rate": stub.get("read_rate"), "codec_version": d["codec"].get("stock_version"),
+                 "read_rate": stub.get("read_rate"), "codec_version": (d.get("codec") or {}).get("stock_version"),
                  "build_options": json.loads(json.dumps(d.get("build_options", []))),
                  # what no write may touch ([[flash.protect]], site/static/js/flasher/protect.js)
                  "protect": b.protect}
@@ -1697,6 +1706,14 @@ def site_view(boards, root=ROOT):
             flash["notice"] = fl["notice"]
         if stub:
             flash["stub_tested"] = stub["tested"]
+        if d.get("variant_of"):
+            # one radio, one card (the parent's): this board is the image of one of its hardware variants. Only what
+            # differs per board goes with the parent, for the flasher to switch to once the variant is known
+            # (site/static/js/flasher/app.js useVariantBoard)
+            siblings.setdefault(d["variant_of"], []).append({
+                "id": bid, "cpu": b.cpu, "flash": flash, "unsupported": dict(b.unsupported),
+                "not_written": dict(b.not_written), "default_off": dict(b.default_off), "volts": b.volts})
+            continue
         out.append({
             "id": bid, "name": d["name"], "maker": d["maker"], "model": d["model"], "also": list(d["also"]),
             "kind": d["kind"], "order": d["order"], "level": d["status"]["level"], "release": d["status"]["release"],
@@ -1710,6 +1727,9 @@ def site_view(boards, root=ROOT):
             # the hardware variants and how the flasher reads them ([hardware] variants)
             "variants": json.loads(json.dumps(hw.get("variants", []))), "variant_pattern": hw.get("variant_pattern"),
             "variant_check": hw.get("variant_check")})
+    for r in out:
+        if r["id"] in siblings:
+            r["variant_boards"] = siblings[r["id"]]
     # the survey's radios without a board, planned or in progress (docs/spec/radios.md Port cells)
     rows, problems = registry_docs.survey(root, boards)
     if problems:

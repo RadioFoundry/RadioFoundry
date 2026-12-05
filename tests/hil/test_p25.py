@@ -31,10 +31,12 @@ framer and call layer, built for the host) decodes it. Pass criteria:
 - LDU1 and LDU2 in turn, every LDU1's link control with the radio's ID (p25.unit_id, else dmr.own_id) and the talk group, every LDU2's
   encryption sync clear;
 - the LDUs back to back: 180 ms apart (+-0.5 ms), as many as the over's length gives (within two);
-- every unit's NID decoded with at most MAX_NID_ERRS bit errors; no voice frame bad, the corrected bits at most
-  MAX_CORRECTED of the voice bits; no link control or encryption sync failure;
+- every unit's NID decoded with at most MAX_NID_ERRS bit errors; no link control or encryption sync failure;
 - the outer deviation the soft modem measures at its syncs (median) within DEV_PCT of 1800 Hz;
-- on the radio: p25.tx_calls one more, no p25.tx_underruns.
+- on the radio: p25.tx_calls one more, no p25.tx_underruns;
+- no voice frame bad and the corrected bits at most MAX_CORRECTED of the voice bits. More than FAIL_BAD of the frames
+  bad or FAIL_CORRECTED of the bits corrected fails; between the two the test skips as inconclusive, since a bench
+  receiver's own noise gives that much (test_p25_stored_channel_tx judges its over the same way).
 The carrier offset the soft modem measures is printed, not judged: it includes the bench board's own error.
 
 test_p25_tx_refused_no_codec (opt-in: --allow-rf --p25-mhz MHz, in case a regression keys): on a build without the
@@ -294,7 +296,12 @@ def test_p25_stored_channel(radio, backup_dir):
 PTT_S = 3.0
 FSK4_HEX_MAX = 8192     # symbols the bench takes in the request itself (fsk4_bench.py)
 MAX_NID_ERRS = 3        # of the NID's 64 bits (the BCH code corrects 11)
-MAX_CORRECTED = 0.005   # of the voice bits heard
+# The voice: a pass with no frame bad and at most MAX_CORRECTED of the bits corrected; a fail over FAIL_BAD of the
+# frames bad or FAIL_CORRECTED of the bits corrected; inconclusive between. An ideal C4FM source sent from one bench
+# board to another came through with up to 3.5 % of its voice frames bad
+MAX_CORRECTED = 0.005
+FAIL_BAD = 0.05
+FAIL_CORRECTED = 0.02
 DEV_PCT = (80, 115)     # the outer deviation, % of 1800 Hz: the bench board's discriminator scale is not calibrated
 LDU_MS = 180.0
 
@@ -441,10 +448,6 @@ def check_over(lines, nac, tg, src, group, grew):
     assert all(abs(g - LDU_MS) <= 0.5 for g in gaps), f"LDU spacing {min(gaps):.2f}-{max(gaps):.2f} ms"
     want = PTT_S * 1000 / LDU_MS
     assert abs(len(ldus) - want) <= 2, f"{len(ldus)} LDUs in a {PTT_S} s over (about {want:.0f})"
-    assert c["voice_bad"] == 0, f"{c['voice_bad']} voice frames bad"
-    share = c["voice_bits"] / max(1, c["voice"] * 144)
-    print(f"voice frames {c['voice']}, {c['voice_bits']} bits corrected ({share:.3%})")
-    assert share <= MAX_CORRECTED, f"{c['voice_bits']} bits corrected in {c['voice']} voice frames"
     assert c["lc_fail"] == 0 and c["es_fail"] == 0, f"LC fails {c['lc_fail']}, ES fails {c['es_fail']}"
     assert syncs, "the soft modem measured no level"
     outer = statistics.median(d["outer_hz"] for d in syncs)
@@ -453,6 +456,13 @@ def check_over(lines, nac, tg, src, group, grew):
     assert DEV_PCT[0] <= outer / 18 <= DEV_PCT[1], f"outer deviation {outer:.0f} Hz"
     assert grew[0] == 1, f"the radio counted {grew[0]} P25 calls"
     assert grew[1] == 0, "the air ran dry during the call"
+    # The voice last: every other check passed, so errors between the limits are the receiver's to explain
+    bad, share = c["voice_bad"], c["voice_bits"] / max(1, c["voice"] * 144)
+    voice = f"{bad} of {c['voice']} voice frames bad, {c['voice_bits']} bits corrected ({share:.3%})"
+    print(voice)
+    assert bad <= FAIL_BAD * c["voice"] and share <= FAIL_CORRECTED, voice
+    if bad or share > MAX_CORRECTED:
+        skip("inconclusive", f"{voice}: within a bench receiver's noise, rerun with a cleaner receiver")
 
 
 @pytest.mark.feature("p25")

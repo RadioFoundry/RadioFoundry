@@ -14,11 +14,11 @@ CONFIG_SFR ?= n
 CONFIG_DMR_PRIVACY ?= n
 # P25 and NXDN: the SCT3258 gives no symbols, so the MCU samples the RF chip's demodulator on PC0 and the soft
 # modem makes them (boards/d578uv/rxtap_d578uv.c); to transmit, the soft modem's samples go out as PWM on PB9 into the
-# RF chip's line input (boards/d578uv/tone_d578uv.c). No voice: the MCU has no PCM path to the speaker or from the
-# microphone (the baseband plays and takes DMR voice itself), so the P25 voice codec is left out and PTT on P25 is
-# refused. They
-# take about 2.2 KB of RAM here (the sample ring is APRS receive's) and 1 KB more of RTOS heap (freertos_board.h)
+# RF chip's line input (boards/d578uv/tone_d578uv.c). The MCU has no PCM path to the speaker or from the microphone:
+# the baseband carries the P25 voice codec's as PCM (BOARD_MODEM_PCM, modem-sct.md 7.3). They take about 7.2 KB of RAM
+# here with the codec (the sample ring is APRS receive's) and 1 KB more of RTOS heap (freertos_board.h)
 BOARD_NO_PCM := y
+BOARD_MODEM_PCM := y
 # RAM decides what runs on the USB network adapter beside DMR, APRS receive, P25 and NXDN. The IP gateway (about
 # 8.8 KB with the adapter), mDNS and TFTP (0.6 KB) and the control station mode fit, unlike on the GD32 builds, and so
 # does zone sharing (about 4.7 KB). SNMP (about 2.7 KB) and P25 trunking (about 1.5 KB) no longer do. The TCP

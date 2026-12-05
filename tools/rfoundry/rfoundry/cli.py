@@ -17,7 +17,6 @@ from . import dfu as dfumod
 from . import release as relmod
 from . import origversion, serialflash, stubroute
 from . import anytone as atmod
-from . import modemboot
 
 EPILOG = """\
 examples:
@@ -282,13 +281,11 @@ def load_image(args, board_hint):
         return board, m, image, None
     hint = boards.get(board_hint) if board_hint else None
     if hint is not None and hint.family == "anytone-update":
-        # a local build: rfoundry_<board>.bin, or one with the modem boot block merged in (tools/modem_boot.py)
-        app, block = atmod.split_image(hint, image)
-        m = mf.for_dev_build(hint, app)
-        mf.verify(m, app, hint.id)
-        say("image    %s: a local %s build, application %d bytes%s" % (
-            os.path.basename(img_path), hint.name, len(app), ", modem boot block merged in" if block else ""))
-        return hint, m, app, block
+        # a local build: rfoundry_<board>.bin
+        m = mf.for_dev_build(hint, image)
+        mf.verify(m, image, hint.id)
+        say("image    %s: a local %s build, %d bytes" % (os.path.basename(img_path), hint.name, len(image)))
+        return hint, m, image, None
     if hint is not None and hint.family == "serial-loader":
         # a local HR_C7000 build: rfoundry_<board>.bin, or the build's _codec.bin with the codec slot merged in
         app, slot = serialflash.split_slot(hint, image)
@@ -842,7 +839,7 @@ def cmd_flash(args):
     if board.family == "serial-loader":
         return cmd_flash_serial(args, board, man, image, merged)
     if board.family == "anytone-update":
-        return cmd_flash_anytone(args, board, man, image, merged)
+        return cmd_flash_anytone(args, board, man, image)
     if board.family == "serial-iap":
         raise UsageError("%s is installed with the web flasher or stub/stubtool.py, not with rfoundry" % board.name)
     if args.route == serialflash.STUB:
@@ -1218,28 +1215,18 @@ def _anytone_write(args, board, man, radio, addr, data, what):
     return 0
 
 
-def cmd_flash_anytone(args, board, man, app, block):
+def cmd_flash_anytone(args, board, man, data):
     """The AnyTone update mode (anytone.py): the radio is identified by its model answer, and an image for
-    another MCU is refused. The image goes with the DMR baseband's boot block, from the image (merged by
-    tools/modem_boot.py) or from --stock (the radio's own .CDD or a program flash read)."""
+    another MCU is refused. The image goes in as it is: it needs nothing from the stock file."""
     if args.simulate or args.key or args.stock_installed or args.route != serialflash.AUTO:
         raise UsageError("the %s takes none of --simulate, --key, --stock-installed, --route" % board.name)
-    if args.codec == planmod.KEEP:
-        raise UsageError("the update mode writes the whole application area: the boot block can't be kept, it is "
-                         "written from the image or --stock")
-    if block is None:
-        if not args.stock:
-            raise UsageError("the %s needs the DMR baseband's boot block, which is never in a release: pass --stock "
-                             "with the radio's stock firmware (.CDD, %s)" % (board.name, ", ".join(board.codec.sources)))
-        with open(os.path.expanduser(args.stock), "rb") as f:
-            block = modemboot.find(f.read())
-        say("stock    %s: modem boot block found (SHA-256 checked)" % os.path.basename(args.stock))
-    data = atmod.install_image(board, app, block)
+    if args.stock or args.codec != "auto":
+        warn("the %s image needs nothing from the stock file: --stock and --codec are ignored" % board.name)
     atmod.check_fits(board, board.app_base, data)
     say("")
     say("plan:")
-    say("  write %d bytes at 0x%08X through the update mode (%d frames): the application, then the modem boot block "
-        "at 0x%08X" % (len(data), board.app_base, atmod.frames_needed(len(data)), board.codec_slot[0]))
+    say("  write %d bytes at 0x%08X through the update mode (%d frames)"
+        % (len(data), board.app_base, atmod.frames_needed(len(data))))
     say("")
     if args.dry_run:
         say("dry run: nothing was written")
@@ -1266,7 +1253,7 @@ def cmd_restore_stock(args):
                          "stock with the manufacturer's tool or a backup" % ", ".join(
                              b.name for b in boards.by(family="anytone-update")))
     addr, data, models = atmod.read_stock(os.path.expanduser(args.cdd))
-    atmod.check_fits(board, addr, data)
+    atmod.check_fits(board, addr, data, board.restore_end)
     say("stock    %s: %d bytes at 0x%08X, for model %s" % (os.path.basename(args.cdd), len(data), addr,
                                                          " or ".join(sorted(models))))
     if args.dry_run:
@@ -1619,7 +1606,7 @@ def main(argv=None):
     try:
         return args.fn(args)
     except (UsageError, mf.ManifestError, planmod.PlanError, dfumod.DfuError, relmod.ReleaseError,
-            stockfw.StockError, serialflash.SerialError, atmod.UpdateError, modemboot.ModemBootError, KeyError) as e:
+            stockfw.StockError, serialflash.SerialError, atmod.UpdateError, KeyError) as e:
         print("error: %s" % (e.args[0] if isinstance(e, KeyError) and e.args else e), file=sys.stderr)
         return 2
     except OSError as e:

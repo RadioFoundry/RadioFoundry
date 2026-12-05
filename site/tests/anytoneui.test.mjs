@@ -2,8 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The AnyTone update mode pages (anytoneui.js) against a small stand-in for the DOM and the simulated radio
 // (fakeanytone.js): connect identifies the radio and refuses a variant that has no image, takes another board's image
-// or isn't the one the user picked, the boot block step takes the block from a stock file, and the write step installs
-// and restores. Run with site/tests/run.sh.
+// or isn't the one the user picked, and the write step installs the image as it is and restores. Run with site/tests/run.sh.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -29,9 +28,8 @@ globalThis.document = { createElement: (t) => new El(t), createElementNS: (ns, t
 	getElementById: (id) => (id === "i18n" ? { textContent: strings } : null) };
 
 const ui = await import("../static/js/flasher/anytoneui.js");
-const at = await import("../static/js/flasher/anytone.js");
 const { FakeAnytone } = await import("../static/js/flasher/fakeanytone.js");
-const { concat, fromHex, sha256, equal } = await import("../static/js/flasher/bytes.js");
+const { equal } = await import("../static/js/flasher/bytes.js");
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const json = (n) => JSON.parse(readFileSync(join(DIR, n), "utf8"));
@@ -53,7 +51,7 @@ function page(model, task = "install", extra = {}) {
 	return { S, fwd, done, last: () => fwd.at(-1) };
 }
 const press = async (btn) => { for (const f of btn.listeners.click || []) await f({ preventDefault() {} }); await sleep(30); };
-let FB = FB0;
+const FB = FB0;
 
 test("connect: a radio of the variant with an image passes; the user's wrong pick and an image-less variant are refused", async () => {
 	let p = page(models[runs][0]);
@@ -77,25 +75,17 @@ test("connect: a radio of the variant with an image passes; the user's wrong pic
 	assert.notEqual(p.last().textContent, "Continue");
 });
 
-test("install: boot block from the stock file, then every frame written and the end confirmed", async () => {
-	const blk = concat(fromHex(FB0.modem_boot.prefix), rand(FB0.modem_boot.len - 8, 5));
-	FB = { ...FB0, modem_boot: { ...FB0.modem_boot, sha256: await sha256(blk) } };
+test("install: the image as it is, every frame written and the end confirmed", async () => {
 	const app = rand(3000, 9);
 	const p = page(models[runs][0], "install", { firmware: { image: app, source: "test.bin", manifest: { version: "v0" } } });
 	ui.connectView();
 	await press(p.last());
-	const boot = ui.bootView();
-	const input = (function find(e) { if (e.tagName === "INPUT") return e; for (const c of e.children || []) { const f = c instanceof El && find(c); if (f) return f; } return null; })(boot);
-	input.files = [{ name: "stock.CDD", arrayBuffer: async () => concat(rand(64, 3), blk).buffer }];
-	for (const f of input.listeners.change) await f();
-	assert.match(boot.textContent, /Boot block found and checked \(from stock.CDD\)/);
 	const box = ui.writeView();
 	await press(p.last());
 	await sleep(200);
 	assert.match(box.textContent, /Written/);
-	assert.ok(equal(p.S.fakeAnytone.image(), at.installImage(BOARD, app, blk)));
+	assert.ok(equal(p.S.fakeAnytone.image().subarray(0, app.length), app));
 	assert.equal(p.done.flashes[0].task, "install");
-	FB = FB0;
 });
 
 test("restore: the vendor set of the radio's model is written; another model's set is refused at connect", async () => {
@@ -172,7 +162,6 @@ test("write: the radio is asked again just before the first frame; another radio
 	const p = page(models[runs][0], "install", { firmware: { image: app, source: "test.bin", manifest: { version: "v0" } } });
 	ui.connectView();
 	await press(p.last());
-	p.S.at.block = concat(fromHex(FB0.modem_boot.prefix), rand(FB0.modem_boot.len - 8, 5));
 	p.S.fakeAnytone.model = models[other][0];	// a different radio answers now
 	const box = ui.writeView();
 	await press(p.last());

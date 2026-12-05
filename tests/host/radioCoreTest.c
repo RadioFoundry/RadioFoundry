@@ -9020,10 +9020,12 @@ static bool mv_begin(void) { mv_begins++; return !mv_refuse; }
 static void mv_frame(const uint8_t ambe72[9]) { (void)ambe72; mv_frames++; }
 static void mv_end(void) { mv_ends++; }
 // Its encoder (record hooks): one frame each call, a count in its first byte
+// Ending the encoder may touch the transmit audio (a codec's outputs), so it ends only with the transmitter off
 static int mv_rec_begins, mv_rec_ends, mv_rec_frames;
+static bool mv_rec_end_keyed;
 static bool mv_rec_begin(void) { mv_rec_begins++; return true; }
 static bool mv_rec_frame(uint8_t ambe72[9]) { memset(ambe72, mv_rec_frames++ & 0xFF, 9); return true; }
-static void mv_rec_end(void) { mv_rec_ends++; }
+static void mv_rec_end(void) { mv_rec_ends++; mv_rec_end_keyed |= hw.keyed; }
 
 static void test_modem_voice_nxdn(void)
 {
@@ -9082,11 +9084,13 @@ static void test_modem_voice_nxdn(void)
 	run(1000);
 	CHECK(sm.view.state == RS_TX && mv_rec_begins == 1 && mv_rec_ends == 0 && mv_rec_frames >= 30);
 	req(RREQ_PTT, 0);
+	run(5);
+	CHECK(sm.view.state == RS_TX && hw.keyed && mv_rec_ends == 0);	// the queued frames are still on air
 	for (int i = 0; i < 100 && sm.view.state != RS_IDLE; i++)
 		run(5);
 	radio_nxdn_stats(&st);
-	CHECK(sm.view.state == RS_IDLE && mv_rec_ends == 1 && st.modem_tx_frames == (uint32_t)mv_rec_frames &&
-	      st.tx_filler == filler0);
+	CHECK(sm.view.state == RS_IDLE && mv_rec_ends == 1 && !mv_rec_end_keyed &&
+	      st.modem_tx_frames == (uint32_t)mv_rec_frames && st.tx_filler == filler0);
 	mv_modem.rec_begin = NULL;
 	mv_modem.rec_frame = NULL;
 	mv_modem.rec_end = NULL;

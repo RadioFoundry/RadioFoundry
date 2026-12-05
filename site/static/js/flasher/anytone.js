@@ -9,7 +9,7 @@
 // map the names to [hardware] variants codes. The page writes a vendor firmware set only to
 // a radio whose model its .spi names, and RadioFoundry only to a variant that runs this board's image.
 
-import { sha256, u32le, fromHex, sleep } from "./bytes.js";
+import { u32le, sleep } from "./bytes.js";
 
 export class AnytoneError extends Error {}
 
@@ -96,6 +96,9 @@ export function variantOf(board, model) {
 	return null;
 }
 
+// The variant code a firmware set is for: the first of its .spi's model names that a variant answers to, or null
+export const setVariant = (board, models) => (models || []).map((m) => variantOf(board, m)).find(Boolean) || null;
+
 // The radios.json variant entry of a code
 const variantEntry = (radio, code) => (radio?.variants || []).find((v) => v.code === code) || null;
 export const variantLabel = (radio, code) => { const v = variantEntry(radio, code); return v ? `${code} (${v.name})` : code; };
@@ -123,7 +126,7 @@ export function judge({ board, radio, model, task, chosen = null, spiModels = nu
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// files: the vendor's firmware set, the boot block
+// files: the vendor's firmware set
 
 // The model names of a .spi file (its two 8-byte fields), blanks dropped
 export function spiModels(spi) {
@@ -159,46 +162,11 @@ export function sortSet(files) {
 	return out;
 }
 
-// The image must sit in the application area
-export function checkFits(board, addr, data) {
-	if (addr !== board.app_base || !data.length || addr + data.length > board.flash_end)
-		throw new AnytoneError(`the image (${data.length} bytes at 0x${addr.toString(16)}) doesn't fit the application area 0x${board.app_base.toString(16)}..0x${board.flash_end.toString(16)}`);
-}
-
-// The DMR baseband's boot block in a stock file or flash read (fb.modem_boot: len, sha256, prefix), checked by its hash;
-// null when it isn't there
-export async function findBootBlock(data, mb) {
-	const pre = fromHex(mb.prefix);
-	outer: for (let at = 0; at + mb.len <= data.length; at++) {
-		for (let i = 0; i < pre.length; i++) if (data[at + i] !== pre[i]) continue outer;
-		const blk = data.slice(at, at + mb.len);
-		if (await sha256(blk) === mb.sha256) return blk;
-	}
-	return null;
-}
-
-// What the update mode writes for RadioFoundry: the application, 0xFF up to the board's slot, the boot block
-export function installImage(board, app, block) {
-	const [slot, end] = board.codec_slot || [];
-	if (!slot) throw new AnytoneError(`${board.name} has no modem boot slot`);
-	const off = slot - board.app_base;
-	if (app.length > off) throw new AnytoneError(`the image (${app.length} bytes) runs into the modem boot slot at 0x${slot.toString(16)}`);
-	if (slot + block.length > end) throw new AnytoneError("the boot block doesn't fit the slot");
-	const out = new Uint8Array(off + block.length).fill(0xFF);
-	out.set(app, 0);
-	out.set(block, off);
-	return out;
-}
-
-// An image file with the boot block merged in (tools/modem_boot.py): {image, block}, block null when there is none
-export async function splitImage(board, data, mb) {
-	const off = (board.codec_slot?.[0] ?? 0) - board.app_base;
-	if (!board.codec_slot || data.length < off + mb.len) return { image: data, block: null };
-	const blk = data.slice(off, off + mb.len);
-	if (await sha256(blk) !== mb.sha256) return { image: data, block: null };
-	let end = off;
-	while (end > 0 && data[end - 1] === 0xFF) end--;
-	return { image: data.slice(0, end), block: blk };
+// The image must sit in the application area, up to `end`: the board's flash_end, and for a restore its restore_end (the
+// original firmware can be larger than an image and its modem boot slot)
+export function checkFits(board, addr, data, end = board.flash_end) {
+	if (addr !== board.app_base || !data.length || addr + data.length > end)
+		throw new AnytoneError(`the image (${data.length} bytes at 0x${addr.toString(16)}) doesn't fit the application area 0x${board.app_base.toString(16)}..0x${end.toString(16)}`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -48,13 +48,12 @@ typedef struct {
 	uint32_t (*now_ms)(void);
 	void *ctx;
 	sct_boot_t boot;
-	const uint8_t *boot_block;	// SCT_BOOT_BLOCK: the user's own block (never shipped), SCT_BOOT_BLOCK_BYTES
+	const uint8_t *boot_block;	// SCT_BOOT_BLOCK: the block to send, SCT_BOOT_BLOCK_BYTES (never NULL)
 	const sct_voice_t *voice;	// NULL: no voice set-up
 } sct_host_t;
 
 typedef enum {
 	SCT_BOOT_OK,		// the application runs
-	SCT_BOOT_NO_BLOCK,	// SCT_BOOT_BLOCK without a block
 	SCT_BOOT_BUS,		// a write failed
 	SCT_BOOT_NO_APP,	// the chip answered but has no application (ACK OK after the block, or NOT_LOADED stays)
 	SCT_BOOT_SILENT,	// no answer in time

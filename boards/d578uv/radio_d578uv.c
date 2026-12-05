@@ -172,6 +172,7 @@ static qa4818_t chip_lo_b;
 #endif
 #if D578UV_RF_WX
 #include "rf/wx4818n/wx4818n.h"
+#include "wx_noise.h"
 // Both RF chip classes (d578uv.h): each slot's class from the probe in d578uv_bus_init. A WX4818N slot's bus above
 // takes that class's address format and its qa4818_t a bus that goes nowhere (init())
 static uint8_t chip_kind[4];
@@ -1582,8 +1583,7 @@ static void a_beep_cut(void)
 }
 
 // Status in the QA4818N's terms, so the squelch and the thresholds read both classes alike (inferred: both compare
-// their RSSI with the same gain code; the noise is scaled to the QA4818N's range by the two close points, 0x50 here
-// and 0x2B there)
+// their RSSI with the same gain code). The noise: wx_noise.h
 static void chip_status(uint8_t i, qa4818_t *qa, qa4818_status_t *s)
 {
 #if D578UV_RF_WX
@@ -1592,8 +1592,13 @@ static void chip_status(uint8_t i, qa4818_t *qa, qa4818_status_t *s)
 		wx4818n_status(&wx[i], &w);
 		s->signal = w.carrier;
 		s->rssi = w.rssi > 0x1FFu ? 0x1FFu : w.rssi;
-		uint16_t noise = (uint16_t)((uint16_t)w.noise * 0x2Bu / 0x50u);
-		s->noise = (uint8_t)(noise > 0x7Fu ? 0x7Fu : noise);
+		bool fm = mode == RADIO_MODE_FM;
+#if CONFIG_DUAL_WATCH
+		if (i == 1u) {		// side B's chip, also when the main receiver takes it (src_b)
+			fm = !b_dmr;
+		}
+#endif
+		s->noise = wx_noise_raw(w.noise, w.carrier, fm);	// not in DMR: dmr_carrier() reads the noise itself
 		s->tone_flags = (uint16_t)(((w.flags & WX4818N_CTCSS_HEARD) ? QA4818_CTCSS_HEARD : 0u) |
 					   ((w.flags & WX4818N_DCS_HEARD) ? QA4818_DCS_HEARD : 0u) |
 					   ((w.flags & WX4818N_DCS_INV_HEARD) ? QA4818_DCS_INV_HEARD : 0u));
@@ -2423,9 +2428,12 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 #endif
 
 #if CONFIG_AIR
-// Three drive steps (0x40 bits 11:8, 6 dB each) above DTMF's calibrated level: the outer level near a quarter of
-// PB9's range, room for the low-end filter's peaks (rxtap_d578uv.c)
+// Three drive steps (0x40 bits 11:8, 6 dB each, a lower field more drive, as for a wide channel) above DTMF's
+// calibrated level: the outer level near a quarter of PB9's range, room for the low-end filter's peaks
+// (rxtap_d578uv.c). With the Bluetooth module on (a link up) the path's gain is 1.69 times lower (BT_OFF_GAIN_Q15):
+// one step more, and the samples halved (d578uv_air_tx_gain), so the peaks stay inside PB9's range
 #define AIR_DRIVE_STEPS		0x300u
+#define AIR_DRIVE_STEP		0x100u
 
 // The P25 and NXDN set-up of chip 0 (tx() keyed in FM): the audio input pin with the digital path's transmit
 // high-pass (qa4818_tx_line_digital), at DTMF's calibrated drive plus AIR_DRIVE_STEPS. The transmit tap's equalizer
@@ -2433,8 +2441,9 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 static void air_line_in(void)
 {
 	uint8_t level = cal_uhf[tx_hz > 200000000u ? BLK_DTMF_UHF : BLK_DTMF_VHF];
+	uint16_t steps = bt_cut ? AIR_DRIVE_STEPS : AIR_DRIVE_STEPS + AIR_DRIVE_STEP;
 
-	qa4818_tx_line_digital(&chip_if, (uint16_t)(qa4818_line_drive_word(tx_hz, false, level) - AIR_DRIVE_STEPS));
+	qa4818_tx_line_digital(&chip_if, (uint16_t)(qa4818_line_drive_word(tx_hz, false, level) - steps));
 	aux = AUX_LINE;
 }
 
@@ -2447,7 +2456,9 @@ bool d578uv_air_keyed(void)
 // and then (about one P25 transmission in 8 to 30, the trigger not found) it starts to load it more, the transmit level
 // about 17 % lower above 200 Hz, the low end not, until the module's supply goes off. So a transmission on PB9 powers
 // the module off (tx) and back on after (tx_off): it starts clean each time. Not while it serves a link, whose PTT
-// would drop: then it stays on, at the path's gain the tables in rxtap_d578uv.c were measured with.
+// would drop: then it stays on, at the path's gain the tables in rxtap_d578uv.c were measured with, a drive step
+// higher (air_line_in) and the samples halved: the deviation as with the module off, a sample's full scale 107 of
+// PB9's 127 steps (126 with the module off).
 // Off-air gain of the path with the module off against on, the known C4FM call on UHF: 1.69 (5 plays, 1.679-1.698);
 // chip 0's 0x64 under a 600 Hz square: 861 on, 722 loaded more, 1015 off (near its top)
 #define BT_OFF_GAIN_Q15		19400u	// 1 / 1.69
@@ -2455,7 +2466,7 @@ bool d578uv_air_keyed(void)
 // The transmission keyed now (tx): the ring is set up only while keyed (rxtap_d578uv.c), after tx() decided
 uint16_t d578uv_air_tx_gain(void)
 {
-	return bt_cut ? BT_OFF_GAIN_Q15 : 32768u;
+	return bt_cut ? BT_OFF_GAIN_Q15 : 16384u;
 }
 #endif
 
