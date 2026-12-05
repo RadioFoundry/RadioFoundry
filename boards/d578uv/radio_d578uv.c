@@ -319,6 +319,9 @@ static uint32_t tx_hz;
 static bool tx_wide;
 static uint16_t tx_r40;
 static uint8_t tx_level;
+#if D578UV_RF_WX
+static uint16_t tx_wx_drive;	// the WX4818N's band drive (0x31) from the calibration block, for mic_again/line_in after a tone
+#endif
 static bool tx_dcs;		// the FM transmission's tone is DCS: tx_tail() sends the turn-off
 typedef enum { AUX_NONE, AUX_TONE, AUX_LINE } aux_t;	// AUX_LINE: PB9's audio (DTMF, APRS) on the input pin
 static aux_t aux;			// what replaces the microphone now
@@ -835,6 +838,15 @@ static uint8_t cal_byte(uint32_t off, bool *ok)
 	return b;
 }
 
+// The WX4818N's own calibration block (the maintainers' thread, #291): 0x30 bytes at CAL_WX in the calibration copy,
+// 16-bit little-endian words (the chip's transmit drive by band, the tone levels), the byte at 0x2E 'U' when valid.
+// Kept as wx_tx_cal (wx4818n_board_t.tx_cal) and shown on the diagnostics line
+#define CAL_WX			0x680u
+#define CAL_WX_VALID		0x2Eu
+#if D578UV_RF_WX
+static uint16_t wx_tx_cal[WX4818N_CAL_WORDS];
+#endif
+
 static void cal_load(void)
 {
 	cal_base = 0;
@@ -850,6 +862,16 @@ static void cal_load(void)
 		cal_base = 0;
 		return;
 	}
+#if D578UV_RF_WX
+	{
+		uint8_t w[2u * (WX4818N_CAL_WORDS - 1u)], mark = 0;
+		bool got = cal_read(CAL_WX, w, sizeof(w)) && cal_read(CAL_WX + CAL_WX_VALID, &mark, 1);
+		for (uint32_t i = 0; i < WX4818N_CAL_WORDS - 1u; i++) {
+			wx_tx_cal[i] = (uint16_t)(w[2u * i] | (w[2u * i + 1u] << 8));
+		}
+		wx_tx_cal[WX4818N_CAL_VALID] = got && mark == 'U' ? 1u : 0u;
+	}
+#endif
 	// 1.25 m transmits only where the factory calibrated the PA for it: a radio built without the band receives
 	// there through filters made for 2 m, and its PA isn't matched for 220
 	uint8_t low[6], mid[6];
@@ -864,6 +886,20 @@ static void cal_load(void)
 uint32_t d578uv_tx_hz(void)
 {
 	return tx_hz;
+}
+
+// The WX4818N's transmit words (drive by band, CTCSS level, DCS level) for the diagnostics line; false: none read
+bool d578uv_wx_cal(uint16_t out[5])
+{
+#if D578UV_RF_WX
+	for (uint32_t i = 0; i < 5u; i++) {
+		out[i] = wx_tx_cal[i];
+	}
+	return wx_tx_cal[WX4818N_CAL_VALID] != 0;
+#else
+	(void)out;
+	return false;
+#endif
 }
 
 char d578uv_cal_copy(uint8_t *fqca)
@@ -1307,8 +1343,10 @@ void d578uv_pa_counts_reset(void)
 #define WX_IF_A_HZ		49950000u
 #define WX_IF_B_REV3_HZ		49650000u	// chip 1's 0x51 read 3
 #define WX_IF_B_HZ		46350000u	// ... anything else
-// The analog microphone's level word (0x10), the default gain step's
-#define WX_MIC_WORD		0x25u
+// The analog microphone's level word (0x10). 0x25, the default gain step's, was too loud with the calibrated drive
+// (tx_cal): reported too loud and harsh on a repeater. 0x10 chosen by ear from 0x25, 0x18, 0x10 and 0x08
+// (hardware-anytone.md)
+#define WX_MIC_WORD		0x10u
 
 #define WX_N(t)			(sizeof(t) / sizeof((t)[0]))
 
@@ -1349,7 +1387,7 @@ static const rfbus_regval_t wx_band[] = { WX_BAND_53 };
 
 // The job sequences' radio values (wx4818n_rx_run, wx4818n_tx_run)
 static const wx4818n_board_t wx_board = {
-	wx_band, WX_N(wx_band), WX_48_NARROW, WX_48_WIDE, WX_48_DIGITAL, WX_MIC_WORD,
+	wx_band, WX_N(wx_band), WX_48_NARROW, WX_48_WIDE, WX_48_DIGITAL, WX_MIC_WORD, wx_tx_cal,
 };
 
 static void wx_init_lo(uint8_t i)
@@ -2498,6 +2536,11 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	tx_wide = wide;
 	tx_r40 = qa4818_drive_word(hz, wide, job.drive);
 	tx_level = superhet_tx_level(&job);
+#if D578UV_RF_WX
+	// The WX4818N's band drive on 0x31, from the chip's own calibration block when valid (job.drive, the QA4818N
+	// byte, as the fallback). Held here so mic_again and line_in keep the key-up deviation across a source change.
+	tx_wx_drive = wx4818n_tx_drive_word(&wx_board, hz, job.drive);
+#endif
 	tx_dcs = superhet_tone_dcs(job.tone);
 
 	transmitting = true;
@@ -2535,7 +2578,12 @@ static void mic_again(void)
 		d578uv_tone_stop();
 	}
 #endif
-	if (A_QA_ONLY) {	// aux is never set on a WX4818N (A_QA_ONLY)
+#if D578UV_RF_WX
+	if (IS_WX(0)) {
+		wx4818n_tx_mic(&wx[0], tx_wx_drive, WX_MIC_WORD);	// the real microphone word, the voice path, the deviation on 0x31
+	} else
+#endif
+	{
 		qa4818_tx_mic(&chip_if, tx_r40, tx_level, QA4818_MIC_GAIN_DEFAULT, cal_uhf[BLK_MIC]);
 	}
 	chip0_gpio(GPIO_MIC_MUTE, 0);
@@ -2560,6 +2608,10 @@ static bool tx_tone(uint16_t hz)
 		}
 		return true;
 	}
+	// The keyed-tone generator (1750 Hz burst) is not written for a WX4818N yet: wx4818n_beep is the generator,
+	// but the stock's transmit-tone set-up (path, deviation, the mid-tone key) is inside a larger signalling
+	// state machine still to be reverse-engineered. A WX4818N radio has no 1750 burst until then (DTMF, APRS and
+	// the audio input pin do not use the generator and work; see line_in).
 	if (!A_QA_ONLY) {
 		return false;
 	}
@@ -2615,7 +2667,14 @@ static void line_in(void)
 			mic_again();
 		}
 		uint8_t level = cal_uhf[tx_hz > 200000000u ? BLK_DTMF_UHF : BLK_DTMF_VHF];
-		qa4818_tx_aux(&chip_if, true, qa4818_line_drive_word(tx_hz, tx_wide, level));
+#if D578UV_RF_WX
+		if (IS_WX(0)) {
+			wx4818n_tx_aux(&wx[0], true, tx_wx_drive);	// the WX4818N keeps the voice band drive on 0x31 (one word per band serves the mic and the input pin alike; the QA4818N DTMF byte does not apply)
+		} else
+#endif
+		{
+			qa4818_tx_aux(&chip_if, true, qa4818_line_drive_word(tx_hz, tx_wide, level));
+		}
 		chip0_gpio(GPIO_MIC_MUTE, GPIO_MIC_MUTE);
 		aux = AUX_LINE;
 	}
@@ -2631,7 +2690,7 @@ bool d578uv_line_in(bool on)
 		}
 		return true;
 	}
-	if (!fm_keyed() || !A_QA_ONLY) {
+	if (!fm_keyed()) {
 		return false;
 	}
 	line_in();
@@ -2653,7 +2712,7 @@ static bool tx_dtmf(char digit)
 		return true;
 	}
 	uint16_t lo, hi;
-	if (!A_QA_ONLY || !dtmf_pair(digit, &lo, &hi)) {
+	if (!dtmf_pair(digit, &lo, &hi)) {
 		return false;
 	}
 	line_in();
