@@ -96,6 +96,9 @@
 #ifndef RADIO_SCAN_DWELL_MS
 #define RADIO_SCAN_DWELL_MS	150	// listen per channel (from the retune) with nothing heard
 #endif
+// Dual watch on one receiver: a stop, a look at the other channel and the time back between looks. Main's 150 ms, or
+// the board's dwell if longer: a board's measured dwell is for scan stops, and a shorter one wasn't checked here
+#define RADIO_DUAL_DWELL_MS	(RADIO_SCAN_DWELL_MS > 150 ? RADIO_SCAN_DWELL_MS : 150)
 #ifndef RADIO_SCAN_FM_PROBE_MS
 #define RADIO_SCAN_FM_PROBE_MS	350	// FM: a carrier without the RX tone yet (CTCSS detection takes 100-250 ms)
 #endif
