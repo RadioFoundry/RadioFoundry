@@ -694,8 +694,13 @@ body > .ts-dropdown { font-size: var(--text-sm); z-index: 60; }
 .form-table .ed-actions .btn { padding: 0 0.45em; min-width: 1.9rem; }
 .form-table > .btn { margin-top: 2px; padding-left: 0; }
 .ed-radio-form { max-width: 60rem; }
-/* Signaling tones in the Radio tab: a card per event with its outputs and a table of steps */
-.ed-radio-form + h3 { margin-top: var(--space-6); }
+/* Signaling tones and Keys in the Radio tab */
+.ed-radio-form + h3, .ed-keys-table + h3 { margin-top: var(--space-6); }
+.ed-keys-table { width: 100%; max-width: 36rem; margin: var(--space-3) 0 var(--space-5); border-collapse: collapse; table-layout: fixed; }
+.ed-keys-table th, .ed-keys-table td { padding: var(--space-2) var(--space-3); text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border); }
+.ed-keys-table thead th { font-size: var(--text-sm); font-weight: 600; color: var(--muted); border-bottom-color: var(--border); }
+.ed-keys-table tbody th { width: 5.5rem; font-weight: 600; }
+.ed-keys-table select { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; }
 .sig-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); margin: var(--space-3) 0 var(--space-5); align-items: start; }
 .sig-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); display: grid; gap: var(--space-3); align-content: start; box-shadow: var(--shadow); }
 .sig-card.sig-off { background: var(--surface-2); box-shadow: none; }

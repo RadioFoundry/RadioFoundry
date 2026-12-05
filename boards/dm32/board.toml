@@ -105,6 +105,11 @@ accent = "#e0a526"
 lens = [24, 34]
 
 
+# Keys a user may reassign (Settings > Keys / Codeplug Editor; docs/spec/ui.md 3.1)
+[keys]
+assignable = ["SK1", "SK2"]
+home = ["P1", "P2"]
+
 # What the HIL health checks expect of this radio (tests/hil/test_health.py; a key left out skips its check):
 # display (VERSION display=), features (VERSION features the build must have), no_features (ones it must not),
 # flash_jedec (accepted data flash JEDEC ids), calibration (the diagnostics show the factory calibration), battery_mv

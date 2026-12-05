@@ -13,6 +13,7 @@ import { LIMITS, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
+import { keyfnOptions, roleNames, KEYASSIGN_ROLES } from "../codeplug/keyassign.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
@@ -487,6 +488,7 @@ function radioTab() {
 			onOff("batteryTone", t("editor.general.battery_tone")),
 			onOff("txDenyTone", t("editor.general.tx_deny_tone")),
 			...modeSettingsPart(api(), features())),
+		...keysPart(),
 		h("h3", {}, t("editor.sig.title")),
 		h("p", { class: "small muted" }, t("editor.sig.help")),
 		h("div", { class: "sig-grid" }, ...RECORD_KEYS.map(sigBlock)),
@@ -498,6 +500,51 @@ function radioTab() {
 			h("dt", {}, t("editor.firmware")), h("dd", {}, p?.git || "?")));
 	}
 	return h("div", {}, ...parts);
+}
+
+// Settings > Keys: side and home key press / hold (docs/spec/ui.md 3.1). Hidden when KEY_ASSIGN is unsupported on
+// the connected radio. Without a radio, roles are "Key 1"… so a file can still be edited.
+function keysPart() {
+	const radio = S.conn?.radio;
+	if (radio?.unsupported?.includes("KEY_ASSIGN")) return [];
+	const qk = S.model.general.quickKeys;
+	if (!qk) return [];
+	const names = roleNames(radio?.keys);
+	const homeStart = radio?.keys?.assignable?.length ?? 0;
+	const n = names.some((x) => x != null) ? names.length : KEYASSIGN_ROLES;
+	const feats = features();
+	const put = (role, which, value) => change(t("editor.undo.edit"), () => {
+		const roles = qk.roles.map((r, i) => (i === role ? { ...r, [which]: value } : { ...r }));
+		S.model.general = { ...S.model.general, quickKeys: { owned: true, roles } };
+	});
+	const sel = (role, which, hold, home) => {
+		const opts = keyfnOptions(hold, { home, features: feats });
+		const cur = qk.roles[role][which];
+		const s = h("select", { id: `g-key-${role}-${which}`, "aria-label": `${names[role] || t("editor.keys.key_n", { n: role + 1 })} ${t(hold ? "editor.keys.hold" : "editor.keys.press")}` },
+			...opts.map((o) => h("option", { value: String(o.value) }, t(`editor.keys.fn.${o.labelKey}`))));
+		// a stored value no longer offered (feature off) still shows as Default's number if missing
+		s.value = opts.some((o) => o.value === cur) ? String(cur) : "0";
+		s.addEventListener("change", () => put(role, which, Number(s.value)));
+		return s;
+	};
+	const row = (role) => {
+		const home = radio?.keys ? role >= homeStart : false;
+		const label = names[role] || t("editor.keys.key_n", { n: role + 1 });
+		return h("tr", {},
+			h("th", { scope: "row" }, label),
+			h("td", {}, sel(role, "press", false, home)),
+			h("td", {}, sel(role, "hold", true, home)));
+	};
+	return [
+		h("h3", {}, t("editor.keys.title")),
+		h("p", { class: "small muted" }, t("editor.keys.help")),
+		h("table", { class: "ed-keys-table" },
+			h("thead", {}, h("tr", {},
+				h("th", { scope: "col" }, t("editor.keys.key")),
+				h("th", { scope: "col" }, t("editor.keys.press")),
+				h("th", { scope: "col" }, t("editor.keys.hold")))),
+			h("tbody", {}, ...Array.from({ length: n }, (_, i) => row(i)))),
+	];
 }
 
 // --- Signaling tone roll and preview ---

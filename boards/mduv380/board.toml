@@ -201,6 +201,10 @@ body = "#1b1c1f"
 accent = "#e07a1f"
 lens = [30, 30]
 
+# Keys a user may reassign (Settings > Keys / Codeplug Editor; docs/spec/ui.md 3.1)
+[keys]
+assignable = ["SK1", "SK2"]
+
 # The open-firmware CPS radio types qdmr knows the radio by (docs/spec/cps-protocol.md 2.2), as board.c's hal_cps_t
 # reports them
 [cps]
