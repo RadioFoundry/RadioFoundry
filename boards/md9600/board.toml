@@ -156,6 +156,10 @@ body = "#1d1f22"
 accent = "#e07a26"
 lens = [22, 22]
 
+# Keys a user may reassign (Settings > Keys / Codeplug Editor; docs/spec/ui.md 3.1)
+[keys]
+assignable = ["P3", "P4", "Orange"]
+
 # What the health checks expect (tests/hil/test_health.py): the supply range is a vehicle's 13.8 V system with margin
 # (the divider's scale is unverified, hardware-md9600.md 10.3). The data flash's JEDEC ID and the calibration lines
 # aren't here: no radio has confirmed the part, and the calibration is read by the board's own HIL test
