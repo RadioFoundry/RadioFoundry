@@ -3,6 +3,7 @@
 // The PCM stream shared with a host audio session (core/usbaudio/audio_mux.c) and USRP on the radio's network address
 // (core/usbaudio/usrp_net.c), against a fake board stream, IP gateway and radio core (docs/spec/usb-audio.md)
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "board.h"
 #include "hal_time.h"
@@ -110,8 +111,13 @@ static radio_view_t view;
 static int ptt_downs, ptt_ups, host_downs;
 static bool keyed;
 void radio_get_view(radio_view_t *v) { *v = view; }
-void radio_req_ptt(bool down) { if (down) { ptt_downs++; } else { ptt_ups++; } keyed = down; }
-void radio_req_ptt_host(bool down) { if (down) { host_downs++; } keyed = down; }
+static bool radio_ends_tx;	// the fake radio refuses or ends the transmission (TOT, receive only)
+void radio_req_ptt(bool down) { if (down) { ptt_downs++; } else { ptt_ups++; } keyed = down; view.state = (down && !radio_ends_tx) ? RS_TX : RS_IDLE; }
+void radio_req_ptt_host(bool down) { if (down) { host_downs++; } keyed = down; view.state = (down && !radio_ends_tx) ? RS_TX : RS_IDLE; }
+static bool host_audio;		// ambeVoiceHostAudio
+static uint16_t quiet_port;	// ipGatewayQuiet
+void ambeVoiceHostAudio(bool on) { host_audio = on; }
+void ipGatewayQuiet(uint16_t port) { quiet_port = port; }
 
 // ---- helpers ----
 
@@ -130,6 +136,7 @@ static void reset(void)
 	sends = 0;
 	ptt_downs = ptt_ups = host_downs = 0;
 	keyed = false;
+	radio_ends_tx = false;
 	prim_blocks = 0;
 	radio_audio = audio_mux_wrap(&fake_audio);
 }
@@ -306,7 +313,13 @@ static void test_usrp_rx(void)
 	int16_t pcm[USRP_FRAME_SAMPLES];
 	size_t ns;
 	CHECK(usrp_parse(sent[1].data, (size_t)sent[1].len, &h, pcm, &ns) == USRP_PARSE_OK);
+#if USRP_ADPCM
+	// ADPCM by default; the coder starts from rest, so the frame's end, not its start, holds the level
+	CHECK(h.keyup && h.type == USRP_TYPE_VOICE_ADPCM && sent[1].len == USRP_ADPCM_LEN && ns == USRP_FRAME_SAMPLES);
+	CHECK(abs(pcm[USRP_FRAME_SAMPLES - 1] - 321) <= 16);
+#else
 	CHECK(h.keyup && h.type == USRP_TYPE_VOICE && ns == USRP_FRAME_SAMPLES && pcm[0] == 321);
+#endif
 	usrp_parse(sent[0].data, (size_t)sent[0].len, &h, pcm, &ns);
 	uint32_t seq0 = h.seq;
 	usrp_parse(sent[1].data, (size_t)sent[1].len, &h, pcm, &ns);
@@ -336,7 +349,11 @@ static void test_usrp_rx(void)
 	tick();
 	tick();
 	usrp_parse(sent[nsent - 1].data, (size_t)sent[nsent - 1].len, &h, pcm, &ns);
+#if USRP_ADPCM
+	CHECK(h.keyup && abs(pcm[USRP_FRAME_SAMPLES - 1]) <= 8);	// the coder settles from the voice before it
+#else
 	CHECK(h.keyup && pcm[0] == 0);
+#endif
 	tap.caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX | AUDIO_TAP_DMR;
 	// Hotspot mode: no audio to the host
 	view.hotspot = true;
@@ -378,6 +395,42 @@ static void test_usrp_rx_slow_link(void)
 	CHECK(sends <= 4);
 }
 
+// The radio ends or refuses the transmission itself (TOT, receive only): after USRP_TX_LOST_MS the session unkeys, so
+// the host-transmit holds lift, and the peer's stream stays locked out until its keyup 0
+static void test_usrp_tx_lost(void)
+{
+	reset();
+	usrp_net_start();
+	radio_ends_tx = true;
+	uint32_t seq = 500;
+	for (int i = 0; i < 5; i++) {
+		peer_frame(0x0A000063u, true, seq++, 2000);
+		tick();
+	}
+	CHECK(host_downs == 1 && quiet_port == USRP_PORT && audio_mux_host_transmits());
+	for (int i = 0; i < 4700 / 20; i++) {	// still within 5 s of the key
+		peer_frame(0x0A000063u, true, seq++, 2000);
+		tick();
+	}
+	CHECK(audio_mux_host_transmits());
+	for (int i = 0; i < 25; i++) {
+		peer_frame(0x0A000063u, true, seq++, 2000);
+		tick();
+	}
+	CHECK(!audio_mux_host_transmits() && quiet_port == 0 && !host_audio && ptt_ups == 1 && host_downs == 1);
+	// keyup 0, then a new keyup keys again
+	radio_ends_tx = false;
+	peer_frame(0x0A000063u, false, seq++, 0);
+	tick();
+	for (int i = 0; i < 5; i++) {
+		peer_frame(0x0A000063u, true, seq++, 2000);
+		tick();
+	}
+	CHECK(host_downs == 2 && audio_mux_host_transmits());
+	peer_frame(0x0A000063u, false, seq++, 0);
+	tick();
+}
+
 static void test_usrp_tx(void)
 {
 	reset();
@@ -390,6 +443,8 @@ static void test_usrp_tx(void)
 		tick();
 	}
 	CHECK(host_downs == 1 && keyed);
+	// The host's audio and the quiet link with the key (usrp-adpcm.md 8)
+	CHECK(quiet_port == USRP_PORT && audio_mux_host_transmits());
 	CHECK(audio_mux_host_tx_fill() >= AUDIO_MUX_TX_TARGET);
 	int16_t out[40];
 	audio_mux_fm_pull(out, 40);
@@ -403,6 +458,7 @@ static void test_usrp_tx(void)
 	// Keyup 0: unkey
 	peer_frame(0x0A000063u, false, seq++, 0);
 	CHECK(!keyed && ptt_ups == 1);
+	CHECK(quiet_port == 0 && !host_audio && !audio_mux_host_transmits());
 	// The peer goes silent while keyed: the watchdog unkeys within USRP_KEYUP_TIMEOUT_MS
 	peer_frame(0x0A000063u, true, seq++, 1000);
 	CHECK(keyed && host_downs == 2);
@@ -539,6 +595,7 @@ int main(void)
 	test_usrp_rx();
 	test_usrp_rx_slow_link();
 	test_usrp_tx();
+	test_usrp_tx_lost();
 #if CONFIG_APRS_RX
 	test_mux_aprs();
 #endif

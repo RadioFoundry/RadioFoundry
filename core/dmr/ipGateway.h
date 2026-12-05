@@ -134,8 +134,14 @@ typedef struct
 	uint32_t ownUnreachable;				// from the host to the radio's address or IPGW_ANY_RADIO_IP that no
 											// service took: UDP to an unbound port, SCTP (dropped, an ICMP port or
 											// protocol unreachable back)
+	uint32_t quietDrops;					// from the host while ipGatewayQuiet held all but one port (dropped)
 } ipGatewayStats_t;
 void ipGatewayGetStats(ipGatewayStats_t *stats);
+// Only UDP to the radio's own address at this port is taken from the host while it is not 0: every other packet
+// (TCP, ICMP, other ports, traffic for the air) is dropped and counted, with nothing sent back. A USRP session holds
+// it while it keys the radio: the radio's answers share the host line with the stream, and nothing but the stream has
+// a use for the link then (usrp-adpcm.md 8). 0 lets everything through again
+void ipGatewayQuiet(uint16_t port);
 // The octets a host packet (from layer 4 on) takes as the user data of a packet on the air, as the data service will
 // build it: the compressed header and the UDP payload when compression takes its ports and the addresses are the
 // IDs' (not off-net), else a 20 octet IPv4 header and layer 4; raw data its payload

@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+set -e
+if [ "$1" = purge ] || [ "$1" = remove ]; then
+	# The units were enabled by hand (postinst doesn't), so their links are ours to remove
+	rm -f /etc/systemd/system/multi-user.target.wants/usrp-adpcm-bridge.service \
+		/etc/systemd/system/multi-user.target.wants/rfoundry-ppp@*.service \
+		/etc/systemd/system/dev-*.device.wants/rfoundry-ppp@*.service
+	rmdir /etc/systemd/system/dev-*.device.wants 2> /dev/null || true
+fi
+if [ -d /run/systemd/system ]; then
+	systemctl --system daemon-reload > /dev/null || true
+fi

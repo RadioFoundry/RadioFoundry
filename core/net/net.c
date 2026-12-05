@@ -3,6 +3,7 @@
 // The radio's own services' entry point from the host link task (see net.h): the TCP services' glue to the IP gateway
 // here, the UDP services' in net_services.c
 #include "config.h"
+#include "radio/host_tx.h"
 #if CONFIG_NET_LOCAL	// the whole file
 #include "net/net.h"
 #include "dmr/ipGateway.h"
@@ -169,11 +170,12 @@ void net_start(uint32_t salt)
 
 void net_poll(uint32_t now_ms, bool link_up)
 {
-#if CONFIG_MDNS || CONFIG_TFTP
-	net_services_poll(now_ms, link_up);
-#endif
 #if CONFIG_NET_USRP
 	usrp_net_poll(now_ms, link_up);	// unkeys and stops the audio when the link goes down
+#endif
+#if CONFIG_MDNS || CONFIG_TFTP
+	if (!radio_host_tx())
+		net_services_poll(now_ms, link_up);
 #endif
 	if (!link_up) {
 #if CONFIG_NET_TCP
@@ -185,6 +187,9 @@ void net_poll(uint32_t now_ms, bool link_up)
 		return;
 	}
 	was_up = true;
+	if (radio_host_tx()) {
+		return;	// the host's stream alone while it transmits; the gateway drops the services' requests (radio/host_tx.h)
+	}
 #if CONFIG_NET_WEBCTL
 	radio_ctl_poll(now_ms);	// zone and channel requests held back by the rate limit
 #endif
