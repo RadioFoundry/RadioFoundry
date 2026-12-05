@@ -174,11 +174,52 @@ function timed(promise, what, ms) {
 	return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
+// A string descriptor's text (US English), or null when the device gives none
+async function readString(device, index, timeoutMs) {
+	try {
+		const r = await timed(device.controlTransferIn({ requestType: "standard", recipient: "device", request: 6, value: 0x0300 | index, index: 0x0409 }, 255),
+			"string descriptor", timeoutMs);
+		const b = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+		return new TextDecoder("utf-16le").decode(b.subarray(2, Math.min(b[0], b.length)));
+	} catch (e) {
+		return null;
+	}
+}
+
+// Every alternate setting's interface string, in configuration order. Browsers leave interfaceName empty (no install
+// ever had one), so a missing string is read from the configuration descriptor's iInterface. Never throws
+async function interfaceNames(device, timeoutMs) {
+	const alts = [];
+	for (const i of device.configuration.interfaces)
+		for (const a of i.alternates) alts.push({ num: i.interfaceNumber, alt: a.alternateSetting ?? 0, a });
+	const read = new Map();
+	if (alts.some((x) => !x.a.interfaceName)) {
+		try {
+			const get = async (n) => {
+				const r = await timed(device.controlTransferIn({ requestType: "standard", recipient: "device", request: 6, value: 0x0200, index: 0 }, n),
+					"configuration descriptor", timeoutMs);
+				return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+			};
+			const head = await get(9);
+			const d = head.length >= 4 ? await get(head[2] | (head[3] << 8)) : head;
+			for (let o = 0; o + 1 < d.length && d[o] >= 2; o += d[o])
+				if (d[o + 1] === 4 && d[o] >= 9 && o + 9 <= d.length && d[o + 8]) read.set(`${d[o + 2]}/${d[o + 3]}`, d[o + 8]);
+		} catch (e) { /* no descriptor: the strings stay missing */ }
+	}
+	const names = [];
+	for (const x of alts) {
+		const index = read.get(`${x.num}/${x.alt}`);
+		names.push({ ...x, name: x.a.interfaceName || (index ? await readString(device, index, timeoutMs) : null) });
+	}
+	return names;
+}
+
 export class WebUsbTransport {
-	constructor(device, intf, timeoutMs = USB_TIMEOUT_MS) {
+	constructor(device, intf, timeoutMs = USB_TIMEOUT_MS, names = []) {
 		this.device = device;
 		this.intf = intf;
 		this.timeoutMs = timeoutMs;
+		this.names = names;
 	}
 
 	static async request(board) {
@@ -192,26 +233,22 @@ export class WebUsbTransport {
 	static async open(device, board = null, { timeoutMs = USB_TIMEOUT_MS } = {}) {
 		await timed(device.open(), "open", timeoutMs);
 		if (device.configuration === null) await timed(device.selectConfiguration(1), "select configuration", timeoutMs);
-		const names = [];
-		for (const i of device.configuration.interfaces)
-			for (const alt of i.alternates)
-				if (alt.interfaceClass === 0xFE && alt.interfaceSubclass === 0x01) names.push(alt.interfaceName);
+		const all = await interfaceNames(device, timeoutMs);
+		const dfu = all.filter((x) => x.a.interfaceClass === 0xFE && x.a.interfaceSubclass === 0x01);
+		const names = dfu.map((x) => x.name);
 		if (board && normalMode(names, board)) {
 			try { await device.close(); } catch (e) { /* gone */ }
 			throw new NormalModeError(names[0]);
 		}
-		let intf = null;
-		for (const i of device.configuration.interfaces)
-			for (const alt of i.alternates)
-				if (alt.interfaceClass === 0xFE && alt.interfaceSubclass === 0x01 && intf === null) intf = i.interfaceNumber;
-		if (intf === null) throw new DfuError("the device has no DFU interface");
+		if (!dfu.length) throw new DfuError("the device has no DFU interface");
+		const intf = dfu[0].num;
 		try {
 			await timed(device.claimInterface(intf), "claim interface", timeoutMs);
 		} catch (e) {
 			if (e instanceof DfuError) throw e;
 			throw new DfuError(`cannot open the bootloader (${e.message}). Close other programs that use the radio.`);
 		}
-		return new WebUsbTransport(device, intf, timeoutMs);
+		return new WebUsbTransport(device, intf, timeoutMs, all.map((x) => x.name).filter(Boolean));
 	}
 
 	async out(request, value, data) {
@@ -229,21 +266,13 @@ export class WebUsbTransport {
 	}
 
 	async stringDescriptor(index) {
-		try {
-			const r = await timed(this.device.controlTransferIn({ requestType: "standard", recipient: "device", request: 6, value: 0x0300 | index, index: 0x0409 }, 255),
-				"string descriptor", this.timeoutMs);
-			const b = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
-			return new TextDecoder("utf-16le").decode(b.subarray(2, b[0]));
-		} catch (e) {
-			return null;
-		}
+		return readString(this.device, index, this.timeoutMs);
 	}
 
 	// What the bootloader shows: the strings the model fingerprint table will be built from
 	async fingerprint() {
 		const d = this.device;
-		const names = [];
-		for (const i of d.configuration.interfaces) for (const a of i.alternates) if (a.interfaceName) names.push(a.interfaceName);
+		const names = this.names;
 		return { string1: await this.stringDescriptor(1), manufacturer: d.manufacturerName, product: d.productName,
 			serial: d.serialNumber, version: `${d.deviceVersionMajor}.${d.deviceVersionMinor}.${d.deviceVersionSubminor}`, interfaces: names };
 	}
