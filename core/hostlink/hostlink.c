@@ -5,6 +5,9 @@
 #include "config.h"
 #include "radio/host_tx.h"
 #include "hostlink/hostlink.h"
+#if CONFIG_USRP_SERIAL
+#include "usbaudio/usrp_serial.h"
+#endif
 #include "board.h"
 #include "hal_time.h"
 #if CONFIG_HOTSPOT
@@ -298,6 +301,13 @@ bool hostlink_remote(void)
 	return cur_port() != board.host_port;
 }
 
+#if CONFIG_USRP_SERIAL
+const hostlink_tnc_t *hostlink_tnc(void)
+{
+	return tnc;
+}
+#endif
+
 size_t hostlink_write(const uint8_t *buf, size_t len)
 {
 #if CONFIG_DMR_IP_GATEWAY
@@ -524,6 +534,17 @@ static size_t dispatch_main(const uint8_t *buf, size_t len, uint32_t now, bool n
 {
 	bool held = hostlink_side_hold_active(&side_hold, now);
 
+#if CONFIG_USRP_SERIAL
+	if ((tnc != NULL) && hostlink_tnc_takes(mode, new_request, buf[0], usrp_serial_holds(), usrp_serial_in_frame(),
+						 tnc->claims(buf[0]), held)) {
+		if (mode != HOSTLINK_TNC) {
+			mode = HOSTLINK_TNC;
+			dlog("hostlink: TNC (USRP host or 0xC0)");
+		}
+		tnc->feed(buf, len, now);
+		return len;
+	}
+#endif
 #if CONFIG_HOTSPOT
 	if ((mode != HOSTLINK_HOTSPOT) && hotspot_allowed && !held) {
 		size_t taken = mmdvm_probe(buf, len, now, new_request);
@@ -970,6 +991,17 @@ static void hostlink_task(void *arg)
 		case HOSTLINK_IDLE:
 			break;
 		}
+#if CONFIG_USRP_SERIAL
+#if CONFIG_NET_PPP
+		bool serial_up = !ppp_on && !hostlink_network_mode();
+#else
+		bool serial_up = !hostlink_network_mode();
+#endif
+		// a USRP host's receive audio, the transmit watchdogs; the port back to idle after a host or a stray 0xC0
+		if (usrp_serial_poll(now, serial_up) && (mode == HOSTLINK_TNC)) {
+			mode = HOSTLINK_IDLE;
+		}
+#endif
 #if CONFIG_NET_TCP
 		bool tnc_out = !net_tnc_taken();	// else KISS over TCP or APRS-IS takes it (core/net)
 #else
@@ -995,6 +1027,9 @@ void hostlink_start(void)
 #endif
 #if CONFIG_APRS
 	aprs_host_start();	// registers the KISS TNC
+#endif
+#if CONFIG_USRP_SERIAL
+	usrp_serial_start();	// takes the TNC slot: USRP datagrams in SLIP frames beside KISS, told apart by content
 #endif
 	RTOS_TASK(hostlink_task, "host", HOSTLINK_TASK_STACK, NULL, HOSTLINK_TASK_PRIORITY, NULL);
 }

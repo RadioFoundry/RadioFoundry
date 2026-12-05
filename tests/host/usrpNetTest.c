@@ -13,6 +13,12 @@
 #include "usbaudio/usrp.h"
 #include "usbaudio/usrp_net.h"
 #include "net/webctl.h"
+#if CONFIG_USRP_SERIAL
+#include "usbaudio/usrp_serial.h"
+#include "usbaudio/slip.h"
+#include "hostlink/hostlink.h"
+#include "debuglink/dl_fmt.h"
+#endif
 
 static int failures;
 static int checks;
@@ -714,6 +720,390 @@ static void test_mux_fm_rx_input(void)
 	tap.fm_rx_input = NULL;
 }
 
+#if CONFIG_USRP_SERIAL
+// ---- the serial port (usrp_serial.c): the host link's TNC slot, a fake KISS TNC in it before, and the port's writes
+
+static const hostlink_tnc_t *tnc_slot;	// what usrp_serial_start registered
+static const hostlink_tnc_t *tnc_before;	// what it found there (the fake KISS TNC, or none)
+static uint8_t ser_out[4096];		// bytes written to the host
+static size_t ser_len;
+static size_t ser_room = SIZE_MAX;	// what the port takes before it is full (a short write)
+
+static bool net_mode;			// hostlink_network_mode(): the port is PPP's or the network's, UDP serial runs
+bool hostlink_network_mode(void) { return net_mode; }
+void hostlink_set_tnc(const hostlink_tnc_t *t) { tnc_slot = t; }
+const hostlink_tnc_t *hostlink_tnc(void) { return tnc_before; }
+size_t hostlink_write(const uint8_t *buf, size_t len)
+{
+	size_t n = len < ser_room ? len : ser_room;
+	ser_room -= n;
+	if (ser_len + n <= sizeof ser_out) {
+		memcpy(&ser_out[ser_len], buf, n);
+		ser_len += n;
+	}
+	return n;
+}
+
+// The fake KISS TNC: counts the bytes passed on to it, has a packet for the host when kiss_pending
+static bool kiss_enabled = true;
+static bool kiss_nmea_only;		// APRS without KISS over AFSK: the TNC claims '$' only
+static bool kiss_mid;			// the TNC says it is inside a frame (a KISS frame cut off: until its next FEND)
+static size_t kiss_bytes;
+static bool kiss_pending;
+static bool k_claims(uint8_t b) { return kiss_enabled && ((b == 0xC0 && !kiss_nmea_only) || b == '$'); }
+static void k_feed(const uint8_t *buf, size_t len, uint32_t now_ms) { (void)buf; (void)now_ms; kiss_bytes += len; }
+static bool k_in_frame(void) { return kiss_mid; }
+static size_t k_output(uint8_t *buf, size_t max)
+{
+	if (!kiss_pending || max < 3) {
+		return 0;
+	}
+	kiss_pending = false;
+	buf[0] = 0xC0;
+	buf[1] = 0x00;
+	buf[2] = 0xC0;
+	return 3;
+}
+static const hostlink_tnc_t fake_kiss = { k_claims, k_feed, k_in_frame, k_output };
+
+// Decodes what the radio wrote: the datagrams' count; the last one in last[] (*last_len)
+static uint8_t last[USRP_MAX_LEN];
+static size_t last_len;
+static int ser_frames(void)
+{
+	uint8_t b[USRP_MAX_LEN];
+	slip_dec_t d;
+	int n = 0;
+	last_len = 0;
+	slip_dec_init(&d, b, sizeof b);
+	for (size_t i = 0; i < ser_len; i++) {
+		size_t k = slip_dec_byte(&d, ser_out[i]);
+		if (k != 0) {
+			memcpy(last, b, k);
+			last_len = k;
+			n++;
+		}
+	}
+	return n;
+}
+
+// The SLIP frame of a datagram, as a host sends it
+static uint8_t host_buf[2 * USRP_MAX_LEN + 2];
+static size_t host_len;
+static size_t host_put(const uint8_t *buf, size_t len)
+{
+	memcpy(&host_buf[host_len], buf, len);
+	host_len += len;
+	return len;
+}
+static size_t host_frame(const uint8_t *d, size_t n)
+{
+	host_len = 0;
+	slip_send(d, n, host_put);
+	return host_len;
+}
+
+// A host datagram with ADPCM voice at a level, SLIP framed, fed to the TNC slot whole
+static void ser_peer(bool keyup, uint32_t seq, int16_t level)
+{
+	static uint8_t buf[USRP_MAX_LEN];
+	static int16_t pcm[USRP_FRAME_SAMPLES];
+	for (int i = 0; i < USRP_FRAME_SAMPLES; i++) {
+		pcm[i] = level;
+	}
+	usrp_header_t h = { .seq = seq, .keyup = keyup, .type = USRP_TYPE_VOICE_ADPCM };
+	size_t n = usrp_pack(buf, sizeof buf, &h, pcm);
+	size_t f = host_frame(buf, n);
+	tnc_slot->feed(host_buf, f, now);
+}
+
+static void ser_tick(bool up)
+{
+	for (int i = 0; i < 4; i++) {
+		now += 5;
+		audio_mux_service(now);
+		usrp_serial_poll(now, up);
+	}
+	block();
+}
+
+static void ser_start(const hostlink_tnc_t *before)
+{
+	usrp_serial_reset();
+	tnc_before = before;
+	tnc_slot = NULL;
+	usrp_serial_start();
+	ser_len = 0;
+	ser_room = SIZE_MAX;
+	kiss_bytes = 0;
+	kiss_pending = false;
+	kiss_enabled = true;
+	kiss_nmea_only = false;
+	kiss_mid = false;
+	net_mode = false;
+}
+
+static bool serving(void)
+{
+	usrp_serial_stats_t ss;
+	usrp_serial_stats(&ss);
+	return ss.host;
+}
+
+static void test_usrp_serial(void)
+{
+	reset();
+	usrp_net_start();
+	ser_start(&fake_kiss);
+	usrp_serial_stats_t ss;
+	// One owner of 0xC0: the TNC slot holds usrp_serial, which claims what KISS claims, and 0xC0 with KISS off too
+	CHECK(tnc_slot == usrp_serial_tnc());
+	CHECK(tnc_slot->claims(0xC0) && tnc_slot->claims('$') && !tnc_slot->claims('A') && !tnc_slot->claims(0xA5));
+	kiss_enabled = false;
+	CHECK(tnc_slot->claims(0xC0) && !tnc_slot->claims('$'));
+	kiss_enabled = true;
+
+	// A KISS client: its frames reach KISS whole and nothing here; its packets go out; nothing keys
+	static const uint8_t kiss_data[] = { 0xC0, 0x00, 0x82, 0xA0, 0x40, 0x40, 0xDB, 0xDC, 0x03, 0xF0, 0xC0 };
+	tnc_slot->feed(kiss_data, sizeof kiss_data, now);
+	CHECK(kiss_bytes == sizeof kiss_data && !keyed && !serving());
+	kiss_pending = true;
+	uint8_t ob[8];
+	CHECK(tnc_slot->output(ob, sizeof ob) == 3 && ob[0] == 0xC0);
+	// A KISS frame longer than any datagram, a KISS frame with a bad escape: KISS's, not counted as bad here
+	uint8_t long_kiss[300];
+	memset(long_kiss, 0x41, sizeof long_kiss);
+	long_kiss[0] = 0xC0;
+	long_kiss[1] = 0x00;
+	long_kiss[sizeof long_kiss - 1] = 0xC0;
+	tnc_slot->feed(long_kiss, sizeof long_kiss, now);
+	static const uint8_t kiss_esc[] = { 0xC0, 0x00, 0xDB, 0x01, 0xC0 };
+	tnc_slot->feed(kiss_esc, sizeof kiss_esc, now);
+	usrp_serial_stats(&ss);
+	CHECK(ss.other == 3 && ss.bad == 0 && ss.frames == 0 && !keyed);
+
+	// Noise: a frame that starts "USRP" but isn't a datagram (a short header) neither keys nor starts serving a host
+	static const uint8_t noise[] = { 0xC0, 'U', 'S', 'R', 'P', 0x00, 0x00, 0x00, 0x01, 0xC0 };
+	tnc_slot->feed(noise, sizeof noise, now);
+	usrp_serial_stats(&ss);
+	CHECK(ss.frames == 1 && !ss.host && ss.starts == 0 && !keyed);
+
+	// A USRP host's first valid datagram (keyup 0): the port serves it; KISS still gets the bytes, its output waits
+	size_t kb = kiss_bytes;
+	ser_peer(false, 1, 0);
+	usrp_serial_stats(&ss);
+	CHECK(ss.host && ss.starts == 1 && !keyed && kiss_bytes == kb + host_len);
+	kiss_pending = true;
+	CHECK(tnc_slot->output(ob, sizeof ob) == 0);
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		mic[i] = 321;
+	}
+	// Squelch open: ADPCM datagrams in SLIP frames on the port, none over UDP
+	view.state = RS_RX;
+	for (int i = 0; i < 5; i++) {
+		ser_peer(false, 10u + (uint32_t)i, 0);	// a host's PINGs or keyup 0 voice keep it served
+		ser_tick(true);
+	}
+	int f = ser_frames();
+	CHECK(f >= 4 && f <= 5 && nsent == 0);
+	usrp_header_t h;
+	int16_t pcm[USRP_FRAME_SAMPLES];
+	size_t ns;
+	CHECK(usrp_parse(last, last_len, &h, pcm, &ns) == USRP_PARSE_OK);
+	CHECK(h.keyup && h.type == USRP_TYPE_VOICE_ADPCM && last_len == USRP_ADPCM_LEN && ns == USRP_FRAME_SAMPLES);
+	CHECK(abs(pcm[USRP_FRAME_SAMPLES - 1] - 321) <= 16);
+
+	// The host keys: the radio transmits, and the port goes quiet but for the one keyup 0 frame
+	uint32_t seq = 100;
+	for (int i = 0; i < 5; i++) {
+		ser_peer(true, seq++, 2000);
+		ser_tick(true);
+	}
+	CHECK(host_downs == 1 && keyed);
+	CHECK(audio_mux_host_tx_fill() >= AUDIO_MUX_TX_TARGET);
+	ser_len = 0;
+	for (int i = 0; i < 3; i++) {
+		ser_peer(true, seq++, 2000);
+		ser_tick(true);
+	}
+	CHECK(ser_frames() <= 1);
+	if (last_len != 0) {
+		usrp_parse(last, last_len, &h, pcm, &ns);
+		CHECK(!h.keyup);
+	}
+	// Keyup 0 unkeys
+	ser_peer(false, seq++, 0);
+	CHECK(!keyed && ptt_ups == 1);
+
+	// A frame in two pieces: in_frame holds the bytes between them (a debug link frame waits), and it keys
+	usrp_header_t hk = { .seq = seq++, .keyup = true, .type = USRP_TYPE_VOICE_ADPCM };
+	uint8_t d[USRP_ADPCM_LEN];
+	size_t dn = usrp_pack(d, sizeof d, &hk, NULL);
+	size_t fl = host_frame(d, dn);
+	tnc_slot->feed(host_buf, 40, now);
+	CHECK(tnc_slot->in_frame() && !keyed);
+	now += 5;
+	tnc_slot->feed(host_buf + 40, fl - 40, now);
+	CHECK(!tnc_slot->in_frame() && keyed);
+	ser_peer(false, seq++, 0);
+	CHECK(!keyed);
+
+	// A frame cut off half way is dropped after USRP_SERIAL_GAP_MS, and the next one counts
+	usrp_header_t hp = { .seq = seq++, .type = USRP_TYPE_PING };
+	dn = usrp_pack(d, sizeof d, &hp, NULL);
+	fl = host_frame(d, dn);
+	tnc_slot->feed(host_buf, 10, now);
+	CHECK(tnc_slot->in_frame());
+	now += USRP_SERIAL_GAP_MS;
+	CHECK(!tnc_slot->in_frame());
+	usrp_serial_stats(&ss);
+	uint32_t fr = ss.frames;
+	tnc_slot->feed(host_buf, fl, now);
+	usrp_serial_stats(&ss);
+	CHECK(ss.cut == 1 && ss.frames == fr + 1);
+	// A 16-bit PCM datagram (longer than the port takes) and a bad escape in a USRP frame: dropped, counted
+	usrp_header_t hv = { .seq = seq++, .type = USRP_TYPE_VOICE };
+	uint8_t big[USRP_VOICE_LEN];
+	size_t bn = usrp_pack(big, sizeof big, &hv, NULL);
+	fl = host_frame(big, bn);
+	tnc_slot->feed(host_buf, fl, now);
+	static const uint8_t bad_esc[] = { SLIP_END, 'U', 'S', 'R', 'P', SLIP_ESC, 0x01, SLIP_END };
+	tnc_slot->feed(bad_esc, sizeof bad_esc, now);
+	usrp_serial_stats(&ss);
+	CHECK(ss.bad == 2);
+
+	// The host goes quiet: serving ends USRP_SERIAL_IDLE_MS after its last valid datagram; KISS's output resumes
+	view.state = RS_IDLE;
+	uint32_t t0 = now;
+	while (serving() && now - t0 < 3000u) {
+		ser_tick(true);
+	}
+	CHECK(!serving() && now - t0 >= USRP_SERIAL_IDLE_MS - 100u && now - t0 <= USRP_SERIAL_IDLE_MS + 20u);
+	CHECK(tnc_slot->output(ob, sizeof ob) == 3);
+	usrp_serial_stats(&ss);
+	CHECK(ss.idle_ends == 1 && ss.starts == 1);
+	// Not served, no receive audio goes out
+	view.state = RS_RX;
+	ser_len = 0;
+	ser_tick(true);
+	ser_tick(true);
+	CHECK(ser_frames() == 0);
+	view.state = RS_IDLE;
+
+	// The port leaving the serial protocols (PPP) ends it and unkeys; a keyup datagram starts serving and keys at once
+	ser_peer(true, seq++, 1000);
+	CHECK(keyed && serving());
+	ser_tick(false);
+	CHECK(!keyed && !serving());
+
+	// A port that takes part of a frame: counted, the frame not counted as sent
+	ser_peer(false, seq++, 0);
+	view.state = RS_RX;
+	ser_room = 50;
+	for (int i = 0; i < 3; i++) {
+		ser_peer(false, seq++, 0);
+		ser_tick(true);
+	}
+	ser_room = SIZE_MAX;
+	usrp_serial_stats(&ss);
+	CHECK(ss.short_writes >= 1);
+
+	char buf[2000];
+	dl_text_t t;
+	dl_text_init(&t, buf, sizeof buf);
+	usrp_net_view(&t);
+	usrp_serial_view(&t);
+	buf[t.len] = '\0';
+	CHECK(strstr(buf, "usrp.serial=1\n") != NULL && strstr(buf, "usrp.serial_starts=3\n") != NULL);
+	CHECK(strstr(buf, "usrp.serial_cut=1\n") != NULL && strstr(buf, "usrp.serial_idle_ends=1\n") != NULL);
+	CHECK(strstr(buf, "usrp.serial_other=3\n") != NULL && strstr(buf, "usrp.serial_bad=2\n") != NULL);
+	if (failures) {
+		printf("%s", buf);
+	}
+	ser_tick(false);
+	view.state = RS_IDLE;
+
+	// No KISS built (no TNC before): 0xC0 is claimed all the same, USRP works, and there's no output to pass on
+	ser_start(NULL);
+	CHECK(tnc_slot->claims(0xC0) && !tnc_slot->claims('$') && !tnc_slot->in_frame());
+	ser_peer(true, seq++, 1000);
+	CHECK(keyed && serving() && tnc_slot->output(ob, sizeof ob) == 0);
+	ser_peer(false, seq++, 0);
+	CHECK(!keyed);
+	ser_tick(false);
+	CHECK(!serving());
+}
+
+// When the host link leaves TNC mode (usrp_serial_poll's result), what reaches KISS and USRP from where, and the frame
+// rule hostlink_tnc_takes gets (usrp_serial_in_frame)
+static void test_usrp_serial_port(void)
+{
+	reset();
+	usrp_net_start();
+	uint32_t seq = 500;
+	uint8_t ob[8];
+
+	// KISS off: a stray 0xC0 took the port; once the line is quiet for a gap it goes back to idle (CPS, PPP)
+	ser_start(&fake_kiss);
+	kiss_enabled = false;
+	static const uint8_t stray[] = { 0xC0, 0x41, 0x42 };
+	tnc_slot->feed(stray, sizeof stray, now);
+	CHECK(!usrp_serial_poll(now, true) && usrp_serial_in_frame());
+	now += USRP_SERIAL_GAP_MS;
+	CHECK(usrp_serial_poll(now, true) && !usrp_serial_in_frame() && kiss_bytes == 0);
+	// ... and after a USRP host, as soon as serving ends and the line is quiet
+	ser_peer(false, seq++, 0);
+	CHECK(serving() && !usrp_serial_poll(now, true));
+	now += USRP_SERIAL_GAP_MS;
+	CHECK(serving() && !usrp_serial_poll(now, true));
+	now += USRP_SERIAL_IDLE_MS;
+	CHECK(usrp_serial_poll(now, true) && !serving());
+
+	// KISS on: a KISS client's TNC mode lasts as before (no release), but a USRP host's ending releases it
+	ser_start(&fake_kiss);
+	static const uint8_t kiss_data[] = { 0xC0, 0x00, 0x41, 0xC0 };
+	tnc_slot->feed(kiss_data, sizeof kiss_data, now);
+	now += USRP_SERIAL_IDLE_MS;
+	CHECK(!usrp_serial_poll(now, true));
+	ser_peer(false, seq++, 0);
+	now += USRP_SERIAL_IDLE_MS;
+	CHECK(usrp_serial_poll(now, true) && !serving());
+	// ... unless KISS is inside a frame then: its frame keeps the port
+	ser_peer(false, seq++, 0);
+	kiss_mid = true;
+	now += USRP_SERIAL_IDLE_MS;
+	CHECK(!usrp_serial_poll(now, true) && !serving());
+
+	// A cut KISS frame: the slot's in_frame follows KISS (a side frame waits, as before), the frame rule doesn't, so
+	// a 0xE0 after a gap still reaches the hotspot
+	CHECK(tnc_slot->in_frame() && !usrp_serial_in_frame());
+	kiss_mid = false;
+	CHECK(!tnc_slot->in_frame());
+
+	// UDP serial (network mode, PPP up): the bytes reach KISS and never a USRP host
+	ser_start(&fake_kiss);
+	net_mode = true;
+	ser_peer(true, seq++, 1000);
+	usrp_serial_stats_t ss;
+	usrp_serial_stats(&ss);
+	CHECK(!keyed && !serving() && ss.frames == 0 && kiss_bytes == host_len);
+	net_mode = false;
+
+	// APRS without KISS over AFSK: the TNC claims '$' only; its NMEA lines still reach it, and USRP works beside it
+	ser_start(&fake_kiss);
+	kiss_nmea_only = true;
+	CHECK(tnc_slot->claims('$') && tnc_slot->claims(0xC0));
+	static const char nmea[] = "$GPRMC,1*00\r\n";
+	tnc_slot->feed((const uint8_t *)nmea, sizeof nmea - 1u, now);
+	CHECK(kiss_bytes == sizeof nmea - 1u);
+	ser_peer(true, seq++, 1000);
+	CHECK(keyed && serving() && tnc_slot->output(ob, sizeof ob) == 0);
+	ser_peer(false, seq++, 0);
+	ser_tick(false);
+	CHECK(!keyed && !serving());
+}
+#endif
+
 int main(void)
 {
 	test_mux_passthrough();
@@ -724,6 +1114,10 @@ int main(void)
 	test_usrp_tx();
 	test_usrp_tx_lost();
 	test_host_only();
+#if CONFIG_USRP_SERIAL
+	test_usrp_serial();
+	test_usrp_serial_port();
+#endif
 #if CONFIG_APRS_RX
 	test_mux_aprs();
 #endif

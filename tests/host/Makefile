@@ -1333,7 +1333,7 @@ MMDVM   := mmdvmTest.c $(CORE)/hotspot/mmdvm.c $(CORE)/hotspot/hotspot.c $(CORE)
 TESTS   += mmdvmTest
 
 mmdvmTest: $(MMDVM) $(wildcard $(CORE)/hotspot/*.h $(CORE)/hostlink/*.h $(CORE)/dmr/call/dmr_lc.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $(MMDVM) $(CRC16)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_USRP_SERIAL=1 -o $@ $(MMDVM) $(CRC16)
 
 run: run-mmdvm
 run-mmdvm: mmdvmTest
@@ -2413,15 +2413,17 @@ UNET    := usrpNetTest.c $(CORE)/usbaudio/usrp_net.c $(CORE)/hostlink/hostlink_v
            $(CORE)/usbaudio/audio_mux.c $(CORE)/debuglink/dl_fmt.c
 TESTS   += usrpNetTest usrpPcmTest usrpNetPcmTest
 
-usrpNetTest: $(UNET) $(wildcard $(CORE)/usbaudio/*.h)
-	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -DUSRP_ADPCM=1 -o $@ $(UNET) -lm
+# The ADPCM build is a serial radio's: USRP in SLIP frames on the port too (usrp_serial.c)
+usrpNetTest: $(UNET) $(CORE)/usbaudio/usrp_serial.c $(CORE)/usbaudio/slip.c $(wildcard $(CORE)/usbaudio/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -DUSRP_ADPCM=1 -DCONFIG_USRP_SERIAL=1 -o $@ $(UNET) \
+		$(CORE)/usbaudio/usrp_serial.c $(CORE)/usbaudio/slip.c -lm
 
 # The same two as a radio with USB networking builds them (USRP_ADPCM 0, config.h): USRP in 16-bit PCM
 usrpPcmTest: $(UAUDIO) $(wildcard $(CORE)/usbaudio/*.h)
 	$(CC) $(CFLAGS) -Wshadow -DUSRP_ADPCM=0 -o $@ $(UAUDIO) -lm
 
 usrpNetPcmTest: $(UNET) $(wildcard $(CORE)/usbaudio/*.h)
-	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -DUSRP_ADPCM=0 -o $@ $(UNET) -lm
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -DUSRP_ADPCM=0 -DCONFIG_USRP_SERIAL=0 -o $@ $(UNET) -lm
 
 run: run-usbaudio
 run-usbaudio: usrpTest usrpNetTest usrpPcmTest usrpNetPcmTest
