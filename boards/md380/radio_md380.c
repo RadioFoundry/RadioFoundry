@@ -71,19 +71,18 @@
 #define DMR_KEY_MIN_US		30u	// the key timer's shortest step; closer points run together
 // The earliest key-up point (radio/pa_keyup.h): the timer's first step after the interrupt
 #define KEYUP_MAX_AHEAD_US	(DMR_KEY_INT_AHEAD_US - DMR_KEY_MIN_US)
-// The key-up constants (docs/spec/pa-keyup.md), measured with tools/bench/pa_cal.py on a UHF radio up to its 2.5 W
-// level and judged by the ramp's shape (pa_shape.py). The lowest level, late on its own drive, gets a boost. The
-// window (the boost's) is 0.88 ms after the interrupt, wide enough that the next level comes up on its own drive: at
-// 1.53 ms it was boosted and ran 3.6-4.7 dB past its power, from 1.65 ms it is 0.7 dB over. No approach (ease_pm): it
-// kept the levels from 1 W up on a lower drive from 2.2 ms ahead, a step 6-9 dB down in the guard and the slot before.
-// The PA goes on with the first drive
+// The key-up constants (docs/spec/pa-keyup.md), from tools/bench/pa_cal.py on a UHF radio at 400, 440 and 480 MHz: a
+// compromise, the PA being far slower at a low drive at the top of the band (hardware-md380.md). Under 440 MHz no
+// level is boosted (a boost ran the lowest 4.2 dB over); at 480 MHz only the lowest, small and ending at the 506 us
+// settle (a larger or longer one ran it 3.5-11 dB over). No approach (ease_pm): it brought the levels from 500 mW up
+// after the first symbol. The PA goes on with the first drive
 #if RFOUNDRY_BAND_VHF
 // The VHF radio's PA is not measured, and a band's PA can be several times slower than another's: constants that key
 // the UHF PA just in time could key this one late at every level. So every level at its own drive from the timer's
 // first step after the interrupt, as before the rule, until a VHF radio is measured
 static const pa_keyup_cfg_t keyup_cfg = PA_KEYUP_FIXED(KEYUP_MAX_AHEAD_US);
 #else
-static const pa_keyup_cfg_t keyup_cfg = { .dead_pm = 563, .knee_us = 91, .slope_us = 1003,
+static const pa_keyup_cfg_t keyup_cfg = { .dead_pm = 390, .knee_us = 80, .slope_us = 1100,
 					  .window_us = DMR_KEY_INT_AHEAD_US - 880u, .settle_us = 506,
 					  .pa_us = KEYUP_MAX_AHEAD_US, .ease_pm = 0 };
 #endif
@@ -1040,7 +1039,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	r.tx_on = true;
 #if CONFIG_SUBTONE
 	if (tx_tone != NULL) {
-		md380_subtone_tx_start(tx_tone);	// PWM on PC7 into the modulator (hardware-md380.md 6.4)
+		md380_subtone_tx_start(tx_tone, bw == RADIO_BW_25K);	// PWM on PC7 into the modulator (hardware-md380.md 6.4)
 	}
 #endif
 	return true;
