@@ -36,12 +36,15 @@ typedef struct {
 	// Satellite TLE data (docs/spec/satellite.md): separate from update staging so TFTP and CPS-fast never share it
 	uint32_t satellite_addr;
 	uint32_t satellite_size;
+	// Optional read-only external CJK glyph pack; zero size means no allocation.
+	uint32_t cjk_addr;
+	uint32_t cjk_size;
 } hal_flash_map_t;
 
 // The end of the highest area of a map whose flash erases in units of erase_size (an area of size 0 is none): a chip
 // smaller than this can't hold the map, and a driver then offers none (an address past the chip fails, it never
 // wraps to a lower one)
-static inline uint32_t hal_flash_map_end(const hal_flash_map_t *m, uint32_t erase_size)
+static inline uint32_t hal_flash_map_data_end(const hal_flash_map_t *m, uint32_t erase_size)
 {
 	if (m == NULL) {
 		return 0;
@@ -59,6 +62,20 @@ static inline uint32_t hal_flash_map_end(const hal_flash_map_t *m, uint32_t eras
 	uint32_t end = 0;
 	for (unsigned i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {
 		end = ends[i] > end ? ends[i] : end;
+	}
+	return end;
+}
+
+// The full map includes the optional font area; the data end above excludes it for overlap checks.
+static inline uint32_t hal_flash_map_end(const hal_flash_map_t *m, uint32_t erase_size)
+{
+	uint32_t end = hal_flash_map_data_end(m, erase_size);
+	if (m != NULL && m->cjk_size != 0u) {
+		if (m->cjk_size > UINT32_MAX - m->cjk_addr)
+			return UINT32_MAX;
+		uint32_t font_end = m->cjk_addr + m->cjk_size;
+		if (font_end > end)
+			end = font_end;
 	}
 	return end;
 }
