@@ -384,9 +384,13 @@ refused), and `cal.grid` the calibration's frequency range per band. RADIO op 36
 
 ### 5.7 RSSI, noise, squelch
 
-Analog per band: VHF RSSI PA0, UHF RSSI PB0, VHF noise PC5, UHF noise PB1. A fit, not a measurement (?): V1/V2/V4
--135 dBm (VHF) / -145 dBm (UHF) + raw8 / 2; V5 -155 dBm + raw8 / 1.95 (raw8 = the 12-bit average >> 4). V26.45 has no
-dBm conversion (it compares raw readings with the calibration's squelch rows), so the V5 fit doesn't come from it. Calibration also has RSSI points at -120 and -70 dBm and squelch open / close rows (11.2).
+Analog per band: VHF RSSI PA0, UHF RSSI PB0, VHF noise PC5, UHF noise PB1. raw8 is the 12-bit average >> 4. V1-V4: -130
+dBm (VHF) / -128 dBm (UHF) + raw8 / 2. On a V1-V3 radio, a carrier stepped from -130 to -50 dBm at 155, 157.25 and 159.5
+MHz and five points over 420-450 MHz read 2.0 counts per dB from -115 dBm up: within 2 dB of the input on VHF and 4 dB
+on UHF, where the reading falls about 3 dB from the bottom of the band to the top. Under about -118 dBm the reading
+flattens at the receiver's noise: an empty channel reads -120 to -123 dBm, so the board reports a carrier from -112 dBm.
+V4A / V5: -155 dBm + raw8 / 1.95, a fit, not measured. The calibration's RSSI points at -120 and -70 dBm (11.2) are not
+used: on the measured radio they hold 30 and 100, where the input read about 25 and 116.
 
 The noise line follows the modulation. Under a -73 dBm NOAA carrier (VHF, 25 kHz), it reads about 100 counts in a pause and
 peaks at 900-1500 in speech for tens of ms; an empty channel holds 1700-1900 (first radio, 2026-11-03). The squelch

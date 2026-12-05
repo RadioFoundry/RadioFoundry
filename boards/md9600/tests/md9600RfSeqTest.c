@@ -957,8 +957,8 @@ static void test_noise_window(void)
 
 static void test_readings(void)
 {
-	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V4, MD9600_VHF, 0) == -135);
-	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V1V3, MD9600_UHF, 0x400) == -145 + 32);
+	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V4, MD9600_VHF, 0) == -130);
+	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V1V3, MD9600_UHF, 0x400) == -128 + 32);
 	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V5, MD9600_UHF, 0x400) == -155 + 64 * 100 / 195);
 	// Uncalibrated: raw / 16
 	CHECK(md9600_rf_noise(0x800, 0, 0) == 0x80);

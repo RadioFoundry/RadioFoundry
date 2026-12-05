@@ -37,7 +37,7 @@
 
 #define PLL_HALF_NS		1000u	// about 500 kHz: well inside every synthesizer's timing
 #define IF_HALF_NS		600u	// the AK2365A needs 500 ns high and low
-#define CARRIER_DBM		(-118)	// placeholder until the RSSI curves are measured
+#define CARRIER_DBM		(-112)	// 8 dB over an empty channel's reading (hardware-md9600.md 5.7)
 
 static const stm32_wire3_t pll_wire = {
 	.clk_port = GPIOD, .clk_pin = GPIO_PIN_11,
