@@ -24,9 +24,9 @@ const char *md9600_cal_source(void);
 const char *md9600_opt_source(void);
 bool md9600_cal_valid(void);
 
-// The calibration rows (11.2). UHF rows have 9 points, 400 MHz + 10 MHz steps; VHF rows 5 points, 136 MHz + 9.5 MHz
-// steps; the band follows MD9600_BAND_SPLIT_HZ. Values are the stored bytes, interpolated (rounded, the last slope
-// continued past the top point); the DACs take byte x 16
+// The calibration rows (11.2). UHF rows have 9 points, VHF rows 5, evenly spaced from the band's first to its last
+// calibration frequency (md9600_cal_grid); the band follows MD9600_BAND_SPLIT_HZ. Values are the stored bytes,
+// interpolated (rounded), held at the end points outside the grid; the DACs take byte x 16
 typedef enum {
 	MD9600_CAL_RX_TUNE,		// receiver front-end tuning (DAC1 UHF / DAC2 VHF)
 	MD9600_CAL_POWER_LOW,		// PA drive per power level (5, 10, 25, 40 W labels)
@@ -43,6 +43,13 @@ typedef enum {
 	MD9600_CAL_DCS,			// DCS deviation
 	MD9600_CAL_ROW_COUNT
 } md9600_cal_row_t;
+
+// A band's calibration grid: the first and last frequency the record holds when they are in order and in the band, else
+// 400-470 MHz (UHF) and 136-174 MHz (VHF); point i of n at first + i (last - first) / (n - 1)
+void md9600_cal_grid(bool vhf, uint32_t *first_hz, uint32_t *last_hz);
+// Point i of a band's rows (MD9600_UHF / MD9600_VHF), 0 past the last
+uint32_t md9600_cal_point_hz(uint8_t band, uint8_t i);
+uint8_t md9600_cal_points(uint8_t band);
 
 // The row's value at hz; false when there is no calibration or the row is blank
 bool md9600_cal_row(md9600_cal_row_t row, uint32_t hz, int32_t *value);

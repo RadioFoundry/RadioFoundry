@@ -154,7 +154,8 @@ def sdr_bench(pytestconfig):
     b = SdrBench(allow_rf=pytestconfig.getoption("--allow-rf"),
                  wait_max=pytestconfig.getoption("--bench-wait-max"), api=pytestconfig.getoption("--bench-api"),
                  api_rx=pytestconfig.getoption("--bench-api-rx"),
-                 api_level=pytestconfig.getoption("--bench-api-level"))
+                 api_level=pytestconfig.getoption("--bench-api-level"),
+                 continue_on_bench_error=pytestconfig.getoption("--continue-on-bench-error"))
     if not b.api:
         skip("bench", "no bench board: give --bench-api HOST[:PORT] (no bench test runs, the DMR audio smoke neither)")
     if not b.reachable():
@@ -172,7 +173,8 @@ def sdr_bench_2(pytestconfig):
     if not api:
         skip("bench", "no second bench transmitter: give --bench-api-2 HOST[:PORT]")
     b = SdrBench(allow_rf=pytestconfig.getoption("--allow-rf"), wait_max=pytestconfig.getoption("--bench-wait-max"),
-                 api=api, api_level=pytestconfig.getoption("--bench-api-level"))
+                 api=api, api_level=pytestconfig.getoption("--bench-api-level"),
+                 continue_on_bench_error=pytestconfig.getoption("--continue-on-bench-error"))
     if not b.reachable():
         skip("bench", f"the second bench board {b.api} not answering on the line protocol, with a TX frequency and "
                       "its receiver running")

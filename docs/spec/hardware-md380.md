@@ -704,57 +704,64 @@ Roaming reads this RSSI (the IF chain's level on an ADC) as the site signal ([dm
 DAC1 is the APC reference, scaled from the calibration's power rows (11.2), 1 W and 5 W. TX is refused
 without an accepted calibration table (no safe uncalibrated drive is known).
 
-Five power levels. The values are drafts, to be set with a wattmeter
-([power-calibration.md](../testing/power-calibration.md)); the debug link's `radio tx-drive` keys any drive.
+Five power levels, each from the radio's own rows ([power-calibration.md](../testing/power-calibration.md)); the
+debug link's `radio tx-drive` keys any drive, and `radio pa-sweep` sweeps the drive during an FM transmission.
 
 | Level | Name | Drive |
 |---|---|---|
-| 0 | 100 mW | 56.5 % of the 1 W row |
+| 0 | 100 mW | 61.5 % of the 1 W row |
 | 1 | 500 mW | 80.7 % of the 1 W row |
 | 2 | 1 W | the 1 W row |
-| 3 | 2.5 W | 45 % of the way from the 1 W row to the 5 W row (not measured) |
+| 3 | 2.5 W | 29 % of the way from the 1 W row to the 5 W row |
 | 4 | 5 W | the 5 W row |
 
-Levels 0 and 1 come from a drive sweep on the SDR bench (UHF radio, 432 MHz, DMR bursts, relative to the 1 W row's
+The parts come from a drive sweep at 400, 420, 440, 460 and 480 MHz on a UHF radio: each has the smallest worst-case
+error over the five points. The 1 W row itself reads 0.84-1.77 W over the band, and every level carries that spread.
+Output with the old and the new parts, W:
+
+| Level | Old part | 400 MHz | 420 MHz | 440 MHz | 460 MHz | 480 MHz |
+|---|---|---|---|---|---|---|
+| 100 mW | 56.5 % | 0.17 | 0.14 | 0.12 | 0.03 | 0.01 |
+| 2.5 W | 45 % | 3.75 | 3.87 | 3.56 | 2.67 | 3.39 |
+
+The PA's turn-on, from an earlier sweep on the SDR bench (UHF radio, 432 MHz, DMR bursts, relative to the 1 W row's
 drive 1115; the 5 W row is 2119):
 
 | Drive | 300 | 400 | 500 | 600 | 700 | 800 | 950 |
 |---|---|---|---|---|---|---|---|
 | dB | -42.8 | -32.2 | -18.7 | -12.4 | -8.2 | -4.8 | -2.1 |
 
-DMR: the PA follows the bursts, keyed by the key-up rule ([pa-keyup.md](pa-keyup.md)) with constants measured by
-`tools/bench/pa_cal.py` on a UHF radio up to its 2.5 W level and judged by the ramp's shape
-(`tools/bench/pa_shape.py`): dead zone 56.3 % of the anchor, knee 91 µs, slope 1003 µs, window 1650 µs, settle
-506 µs, no approach (`ease_pm` 0). Only the lowest level gets a boost. Over the air on the SDR bench every level
-reaches -3 dB 0.19-0.34 ms before the first symbol and is within 0.4 dB of its power over the first 10 symbols
-(mean), nothing over the floor in the slot before. Overshoot: 0.7-1.1 dB, and 1.7-1.8 dB at drive 972, which that
-drive gives written alone too (the power loop's). The lowest level leaves the floor about 1 ms ahead and stays near
--28 dB for about 0.1 ms before it rises (the PA just over its turn-on edge, at any boost tried).
+DMR: the PA follows the bursts, keyed by the key-up rule ([pa-keyup.md](pa-keyup.md)). The constants come from
+`tools/bench/pa_cal.py` on a UHF radio at all five levels and three frequencies, judged by the ramp's shape
+(`tools/bench/pa_shape.py`): dead zone 39.0 % of the anchor, knee 80 µs, slope 1100 µs, window 1650 µs, settle 506 µs,
+no approach (`ease_pm` 0).
 
-Across the 70 cm band, the same radio on its antenna, all five levels: the -3 dB point before the first symbol, the
-overshoot, and the first symbol against the settled level.
+The PA's speed at a low drive moves with frequency. Fitted at each frequency alone, the dead zone is 8.7 % of the
+anchor at 400 MHz, 13.4 % at 440 MHz and 40.8 % at 480 MHz. One set serves the band, so the set is a compromise:
 
-| Level | 432 MHz | 445 MHz | 449.9 MHz |
+- From 400 to 440 MHz every level comes up on its own drive, with no boost. A boost there ran the lowest level 3.7 to
+  4.2 dB past its power.
+- At 480 MHz the lowest level is boosted. That level's drive alone reaches -3 dB 0.74 ms after the first symbol.
+  The boost must stay small: at drive 676 the level is 0.7 dB over, at 698 3.5 dB and at 790 11.3 dB. A boost that ends
+  later (settle 200 to 350 µs) runs 3.9 to 4.9 dB over at the same drive.
+- At 480 MHz the 500 mW level comes up 50 µs after the first symbol, which is 1.6 dB low. Keying that level earlier
+  also boosts the lowest level from 400 to 440 MHz: the law rates the lowest level there slower than this one.
+
+Into a dummy load through pads, every level: the -3 dB point before the first symbol, the overshoot, and the first
+symbol against the settled level.
+
+| Level | 400 MHz | 440 MHz | 480 MHz |
 |---|---|---|---|
-| 100 mW | 0.54 ms, 4.7 dB, +1.9 dB | 0.48 ms, 4.3 dB, +2.3 dB | 0.40 ms, 3.6 dB, +2.3 dB |
-| 500 mW | 0.43 ms, 1.2 dB, +0.4 dB | 0.37 ms, 0.9 dB, +0.5 dB | 0.29 ms, 0.8 dB, +0.5 dB |
-| 1 W | 0.35 ms, 1.0 dB, +0.5 dB | 0.31 ms, 1.1 dB, +0.7 dB | 0.26 ms, 1.1 dB, +0.9 dB |
-| 2.5 W | 0.39 ms, 0.5 dB, +0.2 dB | 0.36 ms, 0.8 dB, +0.4 dB | 0.33 ms, 1.4 dB, +0.7 dB |
-| 5 W | 0.43 ms, 0.4 dB, 0.0 dB | 0.40 ms, 0.6 dB, +0.2 dB | 0.38 ms, 1.2 dB, +0.3 dB |
+| 100 mW | 0.45 ms, 0.8 dB, +0.6 dB | 0.30 ms, 0.5 dB, +0.5 dB | 0.20 ms, 0.2 dB, -0.1 dB |
+| 500 mW | 0.40 ms, 1.5 dB, +1.0 dB | 0.31 ms, 1.3 dB, +1.2 dB | -0.05 ms, 1.1 dB, -1.6 dB |
+| 1 W | 0.41 ms, 1.7 dB, +1.0 dB | 0.36 ms, 1.7 dB, +1.2 dB | 0.17 ms, 2.0 dB, +2.0 dB |
+| 2.5 W | 0.44 ms, 1.4 dB, +0.8 dB | 0.41 ms, 1.3 dB, +0.8 dB | 0.33 ms, 1.4 dB, +1.2 dB |
+| 5 W | 0.49 ms, 0.7 dB, +0.5 dB | 0.50 ms, 0.7 dB, +0.4 dB | 0.44 ms, 0.4 dB, +0.3 dB |
 
-The 100 mW level's boost overshoots at these frequencies: the boost drive by itself settles 4.3 dB over the level
-(445 MHz), and the 506 µs settle time is too short to fall back from it. The first symbol is about 2 dB high and the
-first 5 symbols are within 0.3 dB (mean). A settle time of 1100 µs takes the overshoot away there (0.2-1.1 dB, first
-symbol -0.5 dB), but with the 1 W row at 972 the level then sags after the boost: 3.4 dB under its power at the first
-symbol with 900 µs, 5 dB under and up to 0.12 ms late with 1100 µs. So the constants stay: this level is early and
-over, never late. Its drive by itself is too slow: at 445 MHz it reaches -3 dB as the first symbol starts.
+The 1 W level's overshoot (1.7 to 2.0 dB) is the power loop's: the level's drive written alone overshoots by the same.
 
 Key-down at 445 MHz, every level: -3 dB 0.39-0.47 ms after the last symbol's end and 30 dB down by 0.46-0.57 ms,
-nothing over the floor in the slot between two bursts. The power of the levels over 1 W is not measured.
-
-The lowest level's drive is 56.5 % of the 1 W row's, 0 to 3 counts over the dead zone's edge depending on the row
-(2 on the radio measured, its 1 W row 972). At 0 it takes the edge's boost ([pa-keyup.md](pa-keyup.md) 2), within a
-count of the others'.
+nothing over the floor in the slot between two bursts.
 
 The VHF image doesn't use these constants: its PA is not measured, and constants that key the UHF PA just in time
 could key a slower one late. It keys every level at its own drive at the key timer's first step, 30 µs after the RF
@@ -886,8 +893,10 @@ CTCSS / DCS are decoded in software from QT_DQT_IN (PA2) and generated as PWM on
 CTC/DCS_OUT (PC7) (unverified). RadioFoundry does the same behind `CONFIG_SUBTONE` (on by default, 3.3 KB of
 flash). CTCSS 100.0 Hz works on air both ways (tester, 2026-10-19). DCS receive works on air (D023N, 2026-11-02). DCS
 transmit went out inverted (D023N decoded as D023I by another radio, 2026-11-02), so `MD380_SUBTONE_TX_INVERT` is on
-by default. At `MD380_SUBTONE_PERCENT` 30 the deviation is 0.60 kHz peak for CTCSS 100.0 Hz and about 0.72 kHz for DCS
-(SDR, 2026-11-02), inside the usual 0.5 to 0.75 kHz. Without `CONFIG_SUBTONE`, channels with a tone open on carrier and send no tone.
+by default. The tone enters the oscillator past the modem's deviation setting, so its swing doesn't follow the
+channel's bandwidth: the board sets it per channel, `MD380_SUBTONE_PERCENT` (17) on a 12.5 kHz channel and twice that on
+a 25 kHz one. CTCSS 100.0 Hz then deviates 0.37 kHz peak on a 12.5 kHz channel and 0.74 kHz on a 25 kHz one (440 MHz,
+SDR); DCS D023 0.44 and 0.88 kHz. Without `CONFIG_SUBTONE`, channels with a tone open on carrier and send no tone.
 The FM TX tones (1750 Hz, roger beep) and APRS AFSK are not written (`CONFIG_FM_TX_TONES`, `CONFIG_APRS_RX` in
 `config.mk`).
 
@@ -914,7 +923,7 @@ the waveform, `MD380_SUBTONE_RX_INVERT` flips it back.
 **Transmit.** TIM3 CH2 on PC7 (AF2) is a 10-bit PWM at 17.6 kHz (the timer clock divided by 4 x 1024). Its update
 interrupt (priority 6, running only while a tone is sent) computes a new duty every fourth period, 4.4 kHz: a sine
 from a 65-point table for CTCSS, the 23-bit word at 134.4 baud with a light smoothing for DCS. The level ramps up over
-20 ms; `MD380_SUBTONE_PERCENT` (default 30) sets the swing as a share of the duty range. `tx()` starts it after the PA is
+20 ms; `MD380_SUBTONE_PERCENT` (default 17, doubled on a 25 kHz channel) sets the swing as a share of the duty range. `tx()` starts it after the PA is
 on, `tx_off()` stops it, and the pin is released again (open drain, high): PC7 sums into the reference
 oscillator's tuning, so a low there pulls the carrier (5.2). TIM3 and DMA2 Stream4's interrupt are the only
 resources added (section 3). The DCS turn-off tail (`radio-features.md` 3.3a) switches the generator to a 134.4 Hz

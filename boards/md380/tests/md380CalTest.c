@@ -89,6 +89,16 @@ int main(void)
 	CHECK(c.power_dac[1] == dac(176));
 	CHECK(c.power_dac[1] == 2805);
 
+	// The power levels from the two rows at 440.4 MHz (1 W row 1306, 5 W row 2868): 615 and 807 per mille of the
+	// 1 W row, then 29 % of the way up to the 5 W row
+	CHECK(md380_cal_at(440400000u, &c));
+	CHECK(md380_cal_level_drive(&c, 0) == 803 && md380_cal_level_drive(&c, 1) == 1054);
+	CHECK(md380_cal_level_drive(&c, 2) == c.power_dac[0] && md380_cal_level_drive(&c, 3) == 1758);
+	CHECK(md380_cal_level_drive(&c, 4) == c.power_dac[1] && md380_cal_level_drive(&c, 9) == c.power_dac[1]);
+	md380_cal_point_t flat = c;	// rows out of order: 2.5 W holds at the 1 W row
+	flat.power_dac[1] = flat.power_dac[0];
+	CHECK(md380_cal_level_drive(&flat, 3) == flat.power_dac[0]);
+
 	// Clamped at both ends
 	CHECK(md380_cal_at(400000000u, &c) && c.power_dac[1] == dac(200));
 	CHECK(md380_cal_at(480000000u, &c) && c.power_dac[1] == dac(160));
