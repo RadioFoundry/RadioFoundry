@@ -997,6 +997,44 @@ static void testTransmit(void)
 	CHECK(err == 0 && ncmp > 864 * 19, "received back: %u errors in %u", err, ncmp);
 	air_tap.close();
 
+	// A board whose samples take a while to reach the air: done that much after the last sample, not before
+	bbt.tx_delay_us = 30000;
+	air_stream(p, 0, 864 * 4, 100, 864);
+	tx_reset_test();
+	CHECK(air_tap.open(p, on_tx_event, NULL), "open, delayed path");
+	while (air_tap.tx_space() && queue_next())
+		;
+	CHECK(air_tap.tx_begin() && tx_run(2000, 6000), "delayed path: done");
+	{
+		uint32_t end = tx_t0 + (uint32_t)((uint64_t)txw_n * 1000000u / TX_RATE);
+		int32_t d = (int32_t)(last_t[AIR_EV_TX_DONE] - end);
+
+		CHECK(d >= 30000 && d <= 32100, "delayed path: TX_DONE %d us after the last sample", (int)d);
+	}
+	air_tap.close();
+	bbt.tx_delay_us = 0;
+
+	// A board that settles after key-up: idle symbols first, TX_STARTED at the first queued one, the stream intact
+	bbt.tx_settle_ms = 100;
+	air_stream(p, 0, 864 * 6, 100, 864);
+	tx_reset_test();
+	CHECK(air_tap.open(p, on_tx_event, NULL), "open, settling");
+	while (air_tap.tx_space() && queue_next())
+		;
+	CHECK(air_tap.tx_begin() && tx_run(2000, 6000), "settling: done");
+	{
+		uint32_t settle = 100u * p->sym_rate / 1000u;
+		uint32_t want = tx_t0 + (uint32_t)((uint64_t)(started_lead + settle) * 1000000u / p->sym_rate);
+		int32_t d = (int32_t)(tev[0].t_us - want);
+
+		CHECK(tev[0].kind == AIR_EV_TX_STARTED && d >= -2 && d <= 2, "settling: TX_STARTED after %u idle symbols: off %d us",
+		      (unsigned)settle, (int)d);
+	}
+	err = tx_errors(p, &ncmp);
+	CHECK(err == 0 && ncmp > 864 * 5, "settling: received back %u errors in %u", err, ncmp);
+	air_tap.close();
+	bbt.tx_settle_ms = 0;
+
 	// The mode queues one chunk and then nothing for a while: idle symbols, one underrun, then the rest
 	air_stream(p, 0, 864 * 2, 100, 864);
 	tx_reset_test();
