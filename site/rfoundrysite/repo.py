@@ -37,9 +37,28 @@ def git(*args, default=""):
 		return default
 
 
+def _which(name):
+	"""Absolute path of an executable on PATH, or None. On Windows also looks under Git for Windows for sh."""
+	from shutil import which
+	found = which(name)
+	if found:
+		return found
+	if os.name == "nt" and name in ("sh", "bash"):
+		for rel in (r"Git\bin\sh.exe", r"Git\usr\bin\sh.exe", r"Git\bin\bash.exe"):
+			for root in (os.environ.get("ProgramFiles", r"C:\Program Files"),
+				     os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
+				p = os.path.join(root, rel)
+				if os.path.isfile(p):
+					return p
+	return None
+
+
 def make(board, target, variant=None):
 	"""Output of a make query target (print-config, print-unsupported, ...) for a board and variant."""
-	cmd = ["make", "-s", "--no-print-directory", "BOARD=" + board, target]
+	make_bin = _which("make")
+	if not make_bin:
+		raise SourceError("make not found on PATH (needed for board feature queries; on Windows: winget install ezwinports.make)")
+	cmd = [make_bin, "-s", "--no-print-directory", "BOARD=" + board, target]
 	if variant:
 		cmd.insert(3, "VARIANT=" + variant)
 
@@ -214,15 +233,63 @@ def variants():
 # ---------------------------------------------------------------------------------------------------------------
 # radios: the board registry (tools/boards.py json --for site) and the radio survey's rows without a board
 
+def rfoundry_python():
+	"""Path to Python 3.11 or later for tools/boards.py. Same rules as tools/rfoundry_python.sh ($RFOUNDRY_PYTHON
+	first), without requiring a Unix shell: on Windows that script needs Git's sh on PATH."""
+	def ok(exe):
+		try:
+			r = subprocess.run([exe, "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)"],
+					   capture_output=True, text=True)
+			return r.returncode == 0
+		except OSError:
+			return False
+
+	env = os.environ.get("RFOUNDRY_PYTHON")
+	if env:
+		if ok(env):
+			return env
+		raise SourceError("RFOUNDRY_PYTHON=%s is not a Python 3.11 or later" % env)
+	# this interpreter, if new enough (site/build.py itself may be 3.11+)
+	if sys.version_info >= (3, 11) and ok(sys.executable):
+		return sys.executable
+	# Windows py launcher: py -3.12, py -3.11, …
+	if os.name == "nt":
+		py = _which("py")
+		if py:
+			for minor in range(14, 10, -1):
+				try:
+					r = subprocess.run([py, "-3.%d" % minor, "-c", "import sys; print(sys.executable)"],
+							   capture_output=True, text=True)
+					if r.returncode == 0 and r.stdout.strip() and ok(r.stdout.strip()):
+						return r.stdout.strip()
+				except OSError:
+					pass
+	# PATH: python3.14 … python3.11, then python3 / python
+	from shutil import which
+	cands = []
+	for minor in range(14, 10, -1):
+		cands.append("python3.%d" % minor)
+	cands.extend(["python3", "python"])
+	for name in cands:
+		p = which(name)
+		if p and ok(p):
+			return p
+	# last resort: the shell script (Unix, or Windows with Git sh)
+	sh = _which("sh")
+	if sh:
+		r = subprocess.run([sh, path("tools", "rfoundry_python.sh")], cwd=ROOT, capture_output=True, text=True)
+		if r.returncode == 0 and r.stdout.strip():
+			return r.stdout.strip()
+		raise SourceError(r.stderr.strip() or "tools/rfoundry_python.sh failed")
+	raise SourceError("no Python 3.11 or later found (install one, or set RFOUNDRY_PYTHON); tools/boards.py needs it")
+
+
 def registry(view="site"):
-	"""tools/boards.py's view for the site. boards.py needs Python 3.11 or later: tools/rfoundry_python.sh finds one
-	($RFOUNDRY_PYTHON first)."""
-	py = subprocess.run(["sh", path("tools", "rfoundry_python.sh")], cwd=ROOT, capture_output=True, text=True)
-	if py.returncode:
-		raise SourceError(py.stderr.strip())
+	"""tools/boards.py's view for the site. boards.py needs Python 3.11 or later (rfoundry_python)."""
+	py = rfoundry_python()
 
 	def run():
-		r = subprocess.run([py.stdout.strip(), path("tools", "boards.py"), "json", "--for", view], cwd=ROOT,
+		r = subprocess.run([py, path("tools", "boards.py"), "json", "--for", view], cwd=ROOT,
 				   capture_output=True, text=True)
 		if r.returncode:
 			raise SourceError("tools/boards.py json --for %s failed: %s" % (view, r.stderr.strip()[-400:]))
