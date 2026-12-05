@@ -2040,25 +2040,33 @@ static bool rx_am(uint32_t hz, radio_bw_t bw)
 	if (hz < 108000000u || hz >= 137000000u || !kt_present || cal_base == 0 || transmitting) {
 		return false;	// the squelch needs the calibrated floors
 	}
-	if (!IS_QA(3) || !IS_QA(1)) {
-		return false;	// the air band LO isn't written for a WX4818N
-	}
 	if (!kt_init() || !ktamfm_am(&kt) || !ktamfm_tune_am(&kt, AM_IF_HZ / 1000u)) {
 		return false;
 	}
 	chips_off();
 	b_chips_off();
-	qa4818_tone_gen(&chip_b, false);
+	if (IS_QA(1)) {
+		qa4818_tone_gen(&chip_b, false);
+	}
 	am_on = true;
 #if CONFIG_DUAL_WATCH
 	b_open = false;
 	b_band_bits();
 #endif
-	qa4818_gpio(&chip_lo_b, GPIO_LO_B_AM, GPIO_LO_B_AM);
-	uint32_t lo = am_lo_hz(synth_hz(hz), true);
-	qa4818_tune(&chip_lo_b, am_lo_subband(lo), lo);
-	qa4818_out(&chip_lo_b, QA4818_OUT_LO);
-	qa4818_enable(&chip_lo_b, QA4818_ENABLE_LO);
+	CHIP_GPIO(3, &chip_lo_b, GPIO_LO_B_AM, GPIO_LO_B_AM);
+#if D578UV_RF_WX
+	if (IS_WX(3)) {
+		// A WX4818N's LO above the signal: 137-166 MHz, in the range its VHF LOs already use (rf-wx4818n.md 2); below
+		// it would be 79-108 MHz, never tried on this class. AM has no polarity, so either side gives the same audio
+		wx4818n_lo_run(&wx[3], am_lo_hz(synth_hz(hz), false));
+	} else
+#endif
+	{
+		uint32_t lo = am_lo_hz(synth_hz(hz), true);
+		qa4818_tune(&chip_lo_b, am_lo_subband(lo), lo);
+		qa4818_out(&chip_lo_b, QA4818_OUT_LO);
+		qa4818_enable(&chip_lo_b, QA4818_ENABLE_LO);
+	}
 	rx_hz = hz;
 	rx_tone = (subtone_t){ TONE_NONE, 0 };
 	have_rx = true;
