@@ -28,6 +28,9 @@ void hrc_audio_pcm_ring(hrc7000_t *modem, bool want);
 void hrc_audio_pcm_tx_gate(void);
 // Speaker audio other than silence still queued or in the FIFO (hal_audio_t.spk_pending)
 bool hrc_audio_pcm_spk_pending(void);
+// Weak, called from the audio task with each 20 ms speaker block (AUDIO_BLOCK_SAMPLES) the block callback filled,
+// ahead of its playback. A board can override it to act on the level (a speaker amp held off between words)
+void hrc_audio_pcm_spk_block(const int16_t *pcm);
 // The gate is closed: speaker audio queued now is dropped when it opens (hal_audio_t.speaker_blocked)
 bool hrc_audio_pcm_speaker_blocked(void);
 // The gate's counters, for the DMR glue's "pg" diagnostics line: closings, those that found a beep still sounding (its

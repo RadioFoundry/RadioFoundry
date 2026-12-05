@@ -13,7 +13,7 @@
 #include BOARD_VOLUME_HEADER
 #endif
 #include "platform.h"
-#include "hal_vocoder.h"
+#include "hal_audio.h"
 #include "hal_time.h"
 #include "rf/fd6818/fd6818.h"
 #include "modem/hrc7000/hrc7000.h"
@@ -910,20 +910,20 @@ static void aprs_listen_route(bool on)
 }
 #endif
 
-#ifndef BOARD_DMR_AMP_GATE
-#define BOARD_DMR_AMP_GATE	0
+#ifndef BOARD_VOICE_AMP_GATE
+#define BOARD_VOICE_AMP_GATE	0
 #endif
 
-// DMR receive between words (BOARD_DMR_AMP_GATE): the amp goes off after AMP_GATE_HOLD quiet decoded frames and on
-// at the first loud one, which is decoded ahead of its playback. Only while receive audio and its PCM alone hold it
-#define AMP_GATE_PEAK	400	// a frame peak above this is speech; the decoder's silence peaks at 10-72
-#define AMP_GATE_HOLD	15u	// quiet 20 ms frames before the amp goes off
+// Digital voice between words (BOARD_VOICE_AMP_GATE): the amp goes off after AMP_GATE_HOLD quiet speaker blocks and on
+// at the first loud one, which is queued ahead of its playback. Only while receive audio and its PCM alone hold it
+#define AMP_GATE_PEAK	400	// a block peak above this is speech; the AMBE decoder's silence peaks at 10-72
+#define AMP_GATE_HOLD	15u	// quiet 20 ms blocks before the amp goes off
 static bool amp_gated;
 static uint8_t amp_gate_quiet;
 
 static void amp_pin(void)
 {
-	bool gate = BOARD_DMR_AMP_GATE && amp_gated && (amp_users & (uint8_t)~(AMP_RADIO | AMP_PCM)) == 0;
+	bool gate = BOARD_VOICE_AMP_GATE && amp_gated && (amp_users & (uint8_t)~(AMP_RADIO | AMP_PCM)) == 0;
 	hrc_pin_write(PIN_AMP_EN, amp_users != 0 && !gate);
 }
 
@@ -931,7 +931,7 @@ static void amp(uint8_t who, bool on)
 {
 	uint32_t s = hrc_irq_save();
 	amp_users = on ? (uint8_t)(amp_users | who) : (uint8_t)(amp_users & ~who);
-	if (BOARD_DMR_AMP_GATE && !(amp_users & AMP_PCM)) {
+	if (BOARD_VOICE_AMP_GATE && !(amp_users & AMP_PCM)) {
 		amp_gated = false;	// the call's PCM has ended: the next one starts with the amp on
 		amp_gate_quiet = 0;
 	}
@@ -939,27 +939,33 @@ static void amp(uint8_t who, bool on)
 	hrc_irq_restore(s);
 }
 
-#if BOARD_DMR_AMP_GATE
-// The FD6818's AF output, which the modem needs in DMR, reaches the speaker amp after the volume control and hisses
-// at -55 dBFS with no speech; amp off is the -97 dBFS floor (hardware-dm36.md 9.2)
-void hrc_vocoder_rx_frame(const int16_t *pcm)
+#if BOARD_VOICE_AMP_GATE
+// The FD6818's AF output, which the modem needs in every digital mode, reaches the speaker amp after the volume
+// control and hisses at -55 dBFS with no speech; amp off is the -97 dBFS floor (hardware-dm36.md 9.2). Every speaker
+// block comes here, whichever decoder made it (AMBE, IMBE) and a beep's too: blocks with no PCM playing don't count
+void hrc_audio_pcm_spk_block(const int16_t *pcm)
 {
 	int peak = 0;
-	for (unsigned i = 0; i < VOCODER_FRAME_SAMPLES; i++) {
+	for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		int v = pcm[i] < 0 ? -pcm[i] : pcm[i];
 		peak = v > peak ? v : peak;
 	}
 	uint32_t s = hrc_irq_save();
-	if (peak > AMP_GATE_PEAK) {
+	if (peak > AMP_GATE_PEAK || !(amp_users & AMP_PCM)) {
 		amp_gate_quiet = 0;
 		amp_gated = false;
-	} else if (amp_gate_quiet < AMP_GATE_HOLD && ++amp_gate_quiet == AMP_GATE_HOLD && (amp_users & AMP_PCM)) {
+	} else if (amp_gate_quiet < AMP_GATE_HOLD && ++amp_gate_quiet == AMP_GATE_HOLD) {
 		amp_gated = true;
 	}
 	amp_pin();
 	hrc_irq_restore(s);
 }
 #endif
+
+bool dm32_amp_gated(void)
+{
+	return BOARD_VOICE_AMP_GATE && amp_gated;
+}
 
 uint8_t dm32_amp_users(void)
 {

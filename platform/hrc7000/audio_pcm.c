@@ -196,6 +196,11 @@ static void fifo_tick(void)
 	}
 }
 
+__attribute__((weak)) void hrc_audio_pcm_spk_block(const int16_t *pcm)
+{
+	(void)pcm;
+}
+
 static void audio_task(void *arg)
 {
 	(void)arg;
@@ -221,6 +226,7 @@ static void audio_task(void *arg)
 		int16_t *q = spk_q[spk_head];
 		uint8_t gen = spk_gen;
 		cb(mic, q, block_ctx);
+		hrc_audio_pcm_spk_block(q);
 		bool loud = false;
 		for (uint32_t i = 0; i < AUDIO_BLOCK_SAMPLES && !loud; i++) {
 			loud = q[i] != 0;
