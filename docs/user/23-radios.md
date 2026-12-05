@@ -160,6 +160,9 @@ The Codeplug Editor converts these when you open them ([Files](04-programming.md
 Also sold as the Retevis RT84. A handheld for 136-174 and 400-480 MHz with a keypad, a channel knob, a volume knob
 with the power switch, three side keys and a color screen.
 
+Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level
+in 3 dB steps, so two neighboring Mic gain steps can give the same level.
+
 ### Installing on the DM-1701
 
 Follow [Installing](02-installing.md) with these values:
@@ -364,6 +367,9 @@ Covers the TYT MD-UV380, the MD-UV390, the Retevis RT3S and the MD-UV390 Plus 10
 bring-up: nothing has run on a radio yet.** It is the DM-1701's board design, and the image is built from the
 DM-1701's code with this radio's keys, display, power tables and GPS ([bring-up checklist](../testing/mduv380-bringup.md)).
 
+Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level
+in 3 dB steps, so two neighboring Mic gain steps can give the same level.
+
 ### Installing on the MD-UV380
 
 Follow [Installing](02-installing.md) with these values.
@@ -455,9 +461,15 @@ hold), or change the power with **\***, **1**.
 
 ### DM-32UV power levels
 
-Five levels, L-, L, M, M+, H, from the radio's factory calibration. The radio is rated 5 W (VHF) and
-4 W (UHF) at high power. The levels haven't been measured. A channel without a power in the codeplug uses L.
-**\***, **1** steps through L-, L and H.
+Five power levels, measured into a dummy load: 500 mW, 1 W, 2.5 W, 5 W, and a top level of 8 W on UHF or 9 W on
+VHF. Over each band 1 W to 5 W read within about 1 dB of their names, and the top level falls to about 6.3 W at the
+top of the UHF band. The top level differs by band, and the screen shows the level for the channel's band. Every level
+is set from the radio's own factory calibration, so a radio whose amplifier needs more drive gets more. 500 mW is
+extended down from the radio's 1 W and 2.5 W settings and reads 0.6-0.75 W: a little under 0.5 W the amplifier's
+output drops out, and that point differs between radios, so 500 mW keeps a margin above that point
+([how](../spec/hardware-dm32.md#114-power-levels)). A radio without a valid factory calibration
+keeps 500 mW and about 1 W, and its upper three levels give about 2 W. A channel without a
+power in the codeplug uses 1 W. **\***, **1** steps through 500 mW, 1 W and the top level.
 
 ### DM-32UV battery
 
@@ -909,6 +921,9 @@ Board revision. Receiving works meanwhile. The installers do it for you when the
 version (V06.xx is V1-V3, V16.xx is V4), and otherwise ask for it right after the installation. Not sure? Pick V1-V3:
 if the radio then hears nothing on a channel it should hear, pick V4. A revision other than the one the radio runs
 applies from the next start ("Restart to apply"). Only install this if you can go back to the original firmware. The hardware facts are in [hardware-md9600.md](../spec/hardware-md9600.md).
+
+Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level
+in 3 dB steps, so two neighboring Mic gain steps can give the same level.
 
 ### MD-9600 voice codec
 

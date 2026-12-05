@@ -17,6 +17,7 @@
 #include "codeplug/codeplug.h"
 #include "ui/gfx.h"
 #include "debuglink/dl_fmt.h"
+#include "ui/fmt.h"
 #if CONFIG_DEBUGLINK
 #include "debuglink/debuglink.h"
 #endif
@@ -121,6 +122,18 @@ static const char *bool_s(bool b)
 	return b ? "true" : "false";
 }
 
+// A channel tone as the tone picker writes it: "none", "100.0" (CTCSS), "D023N" / "D023I" (DCS)
+static void json_tone(dl_text_t *t, const char *key, const subtone_t *tone)
+{
+	char text[8];
+	sbuf_t b;
+
+	sb_init(&b, text, sizeof(text));
+	sb_tone(&b, tone);
+	dl_text(t, ",\"%s\":", key);
+	dl_json_str(t, text[0] ? text : "none");
+}
+
 void http_status_json(dl_text_t *t)
 {
 	static const char *const states[] = { "idle", "rx", "tx", "tx_denied" };
@@ -139,6 +152,8 @@ void http_status_json(dl_text_t *t)
 	dl_text(t, ",\"rx_hz\":%u,\"tx_hz\":%u,\"mode\":\"%s\",\"bw\":\"%s\",\"power\":", (unsigned)ch->rx_hz,
 		(unsigned)ch->tx_hz, (ch->mode == RADIO_MODE_DMR) ? "dmr" : "fm", (ch->bw == RADIO_BW_25K) ? "25" : "12.5");
 	dl_json_str(t, pw);
+	json_tone(t, "rx_tone", &ch->rx_tone);
+	json_tone(t, "tx_tone", &ch->tx_tone);
 	dl_text(t, ",\"rssi_dbm\":%d,\"squelch\":%u", v->rssi_dbm, v->squelch);
 	if (board_has_battery()) {	// a radio without a battery leaves both fields out
 		dl_text(t, ",\"battery_pct\":%u,\"battery_mv\":%u", v->battery_pct, v->battery_mv);
