@@ -377,6 +377,7 @@
  "screen.incoming-call": "Llamada entrante",
  "screen.scan_actions": "Escaneo",
  "screen.home_dual": "Doble escucha: A y B, PTT en A",
+ "screen.home_dual_aes": "Doble escucha en un canal DMR AES-256",
  "screen.home_dual_rx_b": "Doble escucha: una llamada entrando por B",
  "screen.home_dual_heard": "Doble escucha: las últimas llamadas, con su canal",
  "screen.home_dual_busy": "Doble escucha: ocupado en A durante la espera tras una llamada en B",

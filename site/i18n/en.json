@@ -377,6 +377,7 @@
  "screen.incoming-call": "Incoming call",
  "screen.scan_actions": "Scan",
  "screen.home_dual": "Dual watch: A and B, PTT on A",
+ "screen.home_dual_aes": "Dual watch on a DMR AES-256 channel",
  "screen.home_dual_rx_b": "Dual watch: a call coming in on B",
  "screen.home_dual_heard": "Dual watch: the last calls, with their channel",
  "screen.home_dual_busy": "Dual watch: busy on A during the wait after a call on B",
