@@ -13,8 +13,8 @@ CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_DMR_PRIVACY ?= n
 # P25 and NXDN: the SCT3258 gives no symbols, so the MCU samples the RF chip's demodulator on PC0 and the soft
-# modem makes them (rxtap_d578uv.c); to transmit, the soft modem's samples go out as PWM on PB9 into the RF chip's
-# line input (tone_d578uv.c). The MCU has no PCM path to the speaker or from the microphone: the baseband plays and
+# modem makes them (rxtap_d578uv.c); to transmit, the baseband's codec DAC plays the soft modem's samples into chip 0's
+# 4FSK entry (rxtap_d578uv.c). The MCU has no PCM path to the speaker or from the microphone: the baseband plays and
 # encodes the NXDN voice (modem-sct.md 7), and carries the P25 voice codec's microphone and speaker as PCM
 # (BOARD_MODEM_PCM, modem-sct.md 7.3), the codec on a task of its own. Together about 9.2 KB of RAM with the 2 KB
 # sample ring and the codec; P25 trunking (about 1.5 KB more) doesn't fit beside them

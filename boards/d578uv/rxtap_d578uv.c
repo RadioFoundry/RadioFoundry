@@ -161,9 +161,13 @@ uint16_t d578uv_air_spk_pull(int16_t *out, uint16_t n, void *ctx)
 		out[i] = ring[(uint16_t)(ring_rd + i) & (RING_N - 1u)];
 	__sync_synchronize();
 	ring_rd = (uint16_t)(ring_rd + k);
+	uint32_t now = hal_micros(), idle = now - pull_us, wait = pulled ? STALL_US : START_US;
+
+	if (idle > wait)
+		base_us += idle - wait;	// the clock ran on without pulls: keep that time
 	taken += n;	// an underrun's zeros take air time too
 	pulled = true;
-	pull_us = hal_micros();
+	pull_us = now;
 	return k;
 }
 
@@ -203,9 +207,8 @@ static uint16_t tx_write(const int16_t *buf, uint16_t n)
 		if (phase == 2u && (uint16_t)(ring_wr - ring_rd) >= RING_N) {
 			if (!feeding || hal_micros() - pull_us < (pulled ? STALL_US : START_US))
 				break;	// the ring is full: this sample would make an output
-			// The baseband stopped pulling: the oldest goes as if aired, so the session still reaches its end
+			// The baseband stopped pulling: the oldest goes, the clock runs on in tx_now_us
 			ring_rd = (uint16_t)(ring_rd + 1u);
-			taken++;
 		}
 		hist[hist_at] = buf[i];
 		hist_at = (uint8_t)((hist_at + 1u) % DEC_TAPS);

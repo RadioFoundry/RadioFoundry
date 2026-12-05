@@ -1208,9 +1208,7 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 	}
 	if (it.type & SCT_TYPE_CODEC)
 		return;		// a codec register answer: not the DMR side's
-	if (spk_request(&it))
-		return;
-	if (pcm_report(&it)) {
+	if (spk_request(&it) || pcm_report(&it)) {
 		sct_health_answer(&s.health, false, now_ms);
 		return;
 	}

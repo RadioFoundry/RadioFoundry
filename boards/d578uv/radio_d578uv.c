@@ -2403,7 +2403,9 @@ static volatile uint8_t fm_mic = QA4818_MIC_GAIN_DEFAULT;
 static void mic_gain(int8_t db)
 {
 	fm_mic = qa4818_mic_code(db);
+#if CONFIG_DMR
 	d578uv_modem_mic_gain(db);
+#endif
 }
 
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)

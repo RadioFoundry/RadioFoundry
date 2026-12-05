@@ -2438,6 +2438,19 @@ static void test_rec_spk(void)
 	CHECK(nsent == 1);
 	chip_spk_request(0x00, 140);
 	CHECK(nsent == 2 && spk_block_is(1, AUDIO_BLOCK_SAMPLES));
+	// A speaker request is the chip answering: it ends a run of misses
+	{
+		uint8_t v = 0;
+		sct_health_t h;
+
+		CHECK(sct_dmr_field_begin(SCT_TYPE_CONTROL, 0x2F, &v, 1, false));
+		sct_dmr_field_cancel();
+		sct_dmr_get_health(&h);
+		CHECK(h.misses == 1);
+		chip_spk_request(0x02, 160);
+		sct_dmr_get_health(&h);
+		CHECK(h.misses == 0);
+	}
 	nsent = 0;
 	m->rec_end();
 	CHECK(nsent >= 2 && memcmp(sent[0].pkt, off, sizeof(off)) == 0 && is_codec(1, &from_rf));
