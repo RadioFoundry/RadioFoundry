@@ -192,6 +192,17 @@ PROFILES = {
         "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
         "entries": ENTRIES_049,
     },
+    # DM-36 DM36.NRFB.01.026, the same code length and entry points as 020; the table pointers sit 0x90 above 020's and
+    # the tables end at 0x18003F04
+    "63671d3c1176ecbdffd2af3e0120248f019f6e6d04e01edea27ab140f4136e4e": {
+        "name": "DM-36 program flash (DM36.NRFB.01.026)", "board": "dm36", "kind": "progmem", "tag": 26,
+        "size": 0x100000,
+        "code": (0x030CA79C, 0x14600, 0x00016CDC),
+        "tables": (0x030750AC, 0x2F78, 0x18000F8C),
+        "code_sha256": "63671d3c1176ecbdffd2af3e0120248f019f6e6d04e01edea27ab140f4136e4e",
+        "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
+        "entries": ENTRIES_049,
+    },
     # A whole program flash dump (1 MB from 0x03000000, e.g. stub/stubtool.py --progmem) holds the radio's own data
     # besides the firmware, so it's known by the SHA-256 of the code window (the key) and of the table window
     # (docs/spec/codec-dm1801pro.md 1)
