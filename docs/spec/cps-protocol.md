@@ -26,6 +26,8 @@ watch a CPS transfer. While the shim holds part of a request (`cps_mid_request()
 so the rest of the request is never taken for a debug or MMDVM frame. Limitation: a request whose length the header
 doesn't give (`D`, unknown bytes) that pauses for more than 3 ms after a data byte of `0xA5` may still lose its
 next bytes to a debug frame.
+With `CONFIG_USRP_SERIAL`, a new request starting with 0xC0 that the TNC claims ends CPS mode, and a served USRP host
+takes every byte ([usb-audio.md](usb-audio.md) 9.3).
 
 ## 2. The open-firmware shim (`core/cps`, `CONFIG_CPS_OPENFW`)
 

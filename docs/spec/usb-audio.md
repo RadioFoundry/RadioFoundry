@@ -191,10 +191,10 @@ CPS (ASCII letters) ([cps-protocol.md](cps-protocol.md) 1). Options:
 - the debug link's framing: requests are capped at 64 bytes, too small for a 320-byte frame without a new frame kind;
 - KISS (FEND 0xC0): the TNC framing Direwolf and APRS software speak, but its data frames mean AX.25 packets, and a
   KISS client would misread audio;
-- **SLIP (RFC 1055) framing of whole USRP datagrams**, first byte 0xC0 (END), which no other protocol on the port
-  starts with. The radio runs the same USRP code for serial and IP; a host bridge (`socat`-like, a few lines of
-  Python) turns the serial port into a UDP USRP endpoint, so Analog_Bridge or AllStar can use the radio over the
-  serial port too. **Recommended.**
+- **SLIP (RFC 1055) framing of whole USRP datagrams**, first byte 0xC0 (END). KISS frames start with 0xC0 too, so
+  the two are told apart by content: a USRP datagram starts with its magic "USRP" (9.3). The radio runs the same USRP
+  code for serial and IP; a host bridge (`socat`-like, a few lines of Python) turns the serial port into a UDP USRP
+  endpoint, so Analog_Bridge or AllStar can use the radio over the serial port too. **Recommended**, and built (9.3).
 
 Serial audio matters most on radios whose host port is a UART (section 2), and on hosts where installing the
 network adapter is unwanted. 8 kHz mu-law is 64 kbit/s plus framing, about 70 % of a 115200 baud UART in one
@@ -349,8 +349,8 @@ The host link dispatches by the first byte of a request ([cps-protocol.md](cps-p
 uppercase letters followed by digits, a sign or `;`; open-firmware CPS requests are a letter followed by binary bytes (an
 area or sector number 1-10, or a sub-command 2-7). A CAT recognizer accepts `[A-Z][A-Z]` followed by `[0-9;+-]`
 within 3 ms, and a CAT session ends after 2 s without a CAT command, as the CPS session ends today. SLIP-framed USRP
-starts with 0xC0. Both need the host link to accept more than one side protocol (today it takes one, the debug link:
-`hostlink_set_side_protocol`), a small change in `core/hostlink`.
+starts with 0xC0. KISS frames start with 0xC0 too, so one owner takes the byte: SLIP-framed USRP holds the host
+link's TNC slot, passes every byte on to the KISS TNC, and takes the frames that are USRP datagrams (9.3).
 
 ### 6.5 Interaction with the hotspot and the UI
 
@@ -374,7 +374,7 @@ Effort in working days for one developer who knows the code base, including host
 | 2 | network audio: USRP on the IP gateway's address, COS and keyup PTT with the watchdogs, the jitter buffer; a USRP reference client (rigctld is already on the radio, [tcp-services.md](tcp-services.md) 6) for tests; HIL test against the SDR bench. **Done** (9.1); the stream sharing it needed is the part of phase 1 that is built | `CONFIG_NET_USRP` (needs `CONFIG_DMR_IP_GATEWAY`) | 4.5 KB / 5.6 KB | 6-8 |
 | 3 | sound card: the composite personalities with UAC1 (descriptors, alternate settings, resampler, adaptive OUT into the jitter buffer), CDC SERIAL_STATE, RTS/DTR PTT with its arming rules, the Kenwood CAT subset and the host link's second side protocol; HIL test with a host audio loopback | `CONFIG_USB_AUDIO` (needs `CONFIG_USB`) | 9-11 KB / 3 KB | 10-14 |
 | 4 | DMR as a voice endpoint over all three transports (5.6), metadata to the host | follows `CONFIG_DMR` | 1 KB | 3-4 |
-| 5 | options: audio fob personality (UAC1 + CM108-style HID), SLIP-framed USRP on the serial port or a UART host port (rigctld on the radio: done, `CONFIG_NET_RIGCTL`) | `CONFIG_USB_AUDIO_HID`, `CONFIG_USRP_SERIAL` | 2 / 1.5 KB | 3 + 3 |
+| 5 | options: audio fob personality (UAC1 + CM108-style HID), SLIP-framed USRP on the serial port or a UART host port (rigctld on the radio: done, `CONFIG_NET_RIGCTL`) | `CONFIG_USB_AUDIO_HID`, `CONFIG_USRP_SERIAL` | 2 / 1.7 KB | 3 + 3 |
 
 Total: about 30-45 working days for phases 1-4 (6-9 weeks), plus phase 5 options. Phases 2 and 3 are independent
 after phase 1; phase 4 needs only phase 1 and one of 2 / 3. On a radio with no FM path, phases 2-4 still deliver DMR
@@ -400,6 +400,8 @@ over USB.
 | jitter buffer with sample slipping | `core/usbaudio/pcm_slip.h`, `pcm_slip.c` | `tests/host/usrpTest.c` (±200 ppm and 15 ms jitter for 10 minutes) |
 | the shared stream (receive ring, transmit jitter buffer, DMR microphone replacement) | `core/usbaudio/audio_mux.h`, `audio_mux.c`; `radio_sm.c` hands the radio's users the wrapped stream | `tests/host/usrpNetTest.c`, `radioFeaturesTest.c` |
 | USRP on the network address | `core/usbaudio/usrp_net.h`, `usrp_net.c`; `tools/usrp_client.py` (reference peer) | `tests/host/usrpNetTest.c`, `tests/hil/test_usrp.py` |
+| SLIP framing | `core/usbaudio/slip.h`, `slip.c` | `tests/host/slipTest.c` |
+| USRP on the serial port (told apart from KISS by content, SLIP in and out of the same service) | `core/usbaudio/usrp_serial.h`, `usrp_serial.c`; `usrp_net.c` (`usrp_net_frame_in`, `usrp_net_serial_poll`) | `tests/host/usrpNetTest.c` (`test_usrp_serial`) |
 | host audio PTT in the radio core | `radio_req_ptt_host()`, `radio_sm.c` (`host_audio`, its watchdog) | `tests/host/radioFeaturesTest.c` |
 | audio tap: FM transmit audio from the MCU | `hal/hal_audio_tap.h`; the HR_C6000 board's audio file (PWM) and radio file (`<id>_fm_tx_inject`) under `boards/`; on the HR_C7000 platform `platform/hrc7000/hrc_audio_tap.c` with `hrc_afsk.c` (transmit) and `fm_rx_audio.c`, `audio_pcm.c` (receive) | `tests/host/usrpNetTest.c`, `hrc7000PcmTest.c`, HIL `test_usrp.py` |
 | a host-only stream for a radio without its own PCM stream (`board.audio` NULL): FM receive audio as the input, used by USRP alone; DMR receive is silence and DMR transmit is refused | `hal/board.h` (`host_audio`), `audio_mux_host_only()`; `drivers/audio/tap_stream` (16 kHz receive tap to 8 kHz: half-band decimator, optional de-emphasis, 300 Hz high pass) | `tests/host/usrpNetTest.c`, `tests/host/tapStreamTest.c` |
@@ -458,6 +460,31 @@ Known limits of the HR_C6000 path:
 ### 9.2 MMDVM FM frames
 
 MMDVMHost can carry FM audio to and from the modem (AllStar linking through its FM network). That frame layout is not in any public prose description we found (2026-10-13): the protocol write-ups predate FM. It can be specified the way the rest of [mmdvm-protocol.md](mmdvm-protocol.md) was: by observing what an unmodified MMDVMHost sends to and expects from an MMDVM modem with FM configured (a serial capture on the bench), written up as black-box behavior. Until then the hotspot only ACKs FM_PARAMS (mmdvm-protocol.md 2.14) and USRP (9.1) is the FM network path.
+
+### 9.3 USRP on the serial port (CONFIG_USRP_SERIAL)
+
+Transport (b) of 4.4 on the radios whose host port is a UART: the USRP service of 9.1, with SLIP frames (RFC 1055)
+on the serial port instead of UDP datagrams, for a host that has the cable and no IP link to the radio (a bridge
+board, or a computer that shouldn't run PPP). Everything but the transport is 9.1's: the keying and its watchdogs,
+the receive audio and its keyup, the refusals, the ADPCM frame ([usrp-adpcm.md](usrp-adpcm.md)). The view's `usrp`
+section counts both.
+
+| Item | Behavior |
+|---|---|
+| Telling it from KISS | 0xC0 starts a KISS frame too. The port's 0xC0 owner is `usrp_serial.c`, in the host link's TNC slot: it passes every byte on to the KISS TNC as before, and a frame that is a USRP datagram (the magic "USRP", then a valid header) goes to this service. To KISS that frame is port 5's ('U' is 0x55), which it drops; a KISS frame is no datagram and reaches nothing here. No setup step, setting or debug link command |
+| Serving a host | from the host's first valid datagram until 2 s pass without one (`USRP_SERIAL_IDLE_MS`; a host with nothing to say sends PING, type 3), or until the port changes to PPP or the network personality. Meanwhile the receive audio goes to the host and the KISS TNC's own output (received packets) waits. Ending it unkeys, and the host link leaves TNC mode once the line is quiet for 50 ms, so the CPS and PPP have the port at once (with KISS off, the same after any 0xC0 frame). Only the port's bytes count: UDP serial bytes (network mode) go to KISS alone |
+| Noise | a frame keys the radio only with the magic, a valid header and keyup 1; the keyup time-out and the host-audio watchdog of 9.1 unkey it when the frames stop |
+| Line timing | a USB serial adapter or a busy host delivers a frame in pieces, with gaps. So while a USRP host is served every byte goes to the TNC slot, whatever the host link's mode and wherever a piece starts: a 0xE0 inside a frame doesn't start a hotspot trial, and the stream doesn't reach the CPS handler (which writes flash on some binary requests). Before the first valid datagram, the pieces of a 0xC0 frame (USRP or KISS) stay with the TNC slot while they come under 50 ms apart. A 0xC0 starting a new request also takes the port from CPS mode (no CPS request starts with it). `hostlink_tnc_takes`, `core/hostlink/hostlink_policy.c` |
+| Framing | each datagram is END, the datagram with END and ESC escaped, END: every frame opens with its own END, as the radio sends them. The rest of a piece after a closing END goes to the SLIP decoder too, which skips it until the next END; a debug link request (0xA5) is taken where a piece starts and no frame is open. A frame with no byte for 50 ms is dropped (`USRP_SERIAL_GAP_MS`) |
+| Radio to host | the 116-byte ADPCM frames of 9.1 (about 5.9 KB/s with SLIP, half the line at 115200 baud) while the squelch is open, then one keyup 0 frame. Nothing while the radio transmits |
+| Host to radio | ADPCM or PING datagrams up to 116 bytes: a 16-bit PCM frame (352 bytes, more than the line carries in real time) is dropped as too long. Keyup frames key the radio as over UDP |
+| Not on | USB radios (`CONFIG_USB_NETWORK`): they carry USRP over the network personality (9.1) |
+| Building it | `CONFIG_USRP_SERIAL` follows `CONFIG_NET_USRP` (with `HOSTLINK`, without `USB_NETWORK`): where USRP is a Custom build option, as on the HR_C7000 radios, so is this, and the build that turns USRP on turns it on too. `CONFIG_USRP_SERIAL=n` leaves it out of such a build |
+| LINK_HOLD | while a debug link client holds the port ([debuglink.md](debuglink.md) 3.31), a 0xC0 doesn't take the port from CPS mode: an idle port stays idle, as for KISS. A host already served, and a frame in progress, go on |
+
+Costs against `CONFIG_USRP_SERIAL=n`, on a csky-elf-gcc build: about 1.7 KB of flash and 184 bytes of RAM (mostly the 116-byte receive buffer). Built
+with it off, the radio is as without this transport.
+Which radios build it: [feature-matrix.md](../feature-matrix.md).
 
 ## 10. Owner questions
 
