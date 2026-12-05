@@ -2588,6 +2588,64 @@ static void test_pcm(void)
 	sct_dmr_init(&port);
 }
 
+// A P25 transmission on the stream with the board's speaker feed (spk_pull): the codec writes and the feed's at
+// key-up, the chip's DAC takes the board's samples, not the callback's blocks, while the callback still gets the
+// microphone; release undoes them in reverse
+static void test_pcm_spk(void)
+{
+	static const sct_codec_write_t lol_mute = { 1, 0x12, 0x40 }, lol_level = { 1, 0x12, 0x05 };
+	static const sct_codec_write_t to_rf = { 0, 0x3F, 0xDA }, from_rf = { 0, 0x3F, 0xD6 };
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	sct_dmr_port_t pr = port;
+	int n0, calls;
+
+	pr.pcm_ctl = 0x7DF4;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	pr.codec_rec = &lol_mute;
+	pr.codec_rec_end = &lol_level;
+	pr.codec_rec_count = 1;
+	pr.spk_pull = spk_pull_test;
+	pr.spk_codec = &to_rf;
+	pr.spk_codec_end = &from_rf;
+	pr.spk_codec_count = 1;
+	sct_dmr_init(&pr);
+	pcm_stop_in_cb = false;
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+
+	// Receive: the callback's blocks
+	nsent = 0;
+	chip_spk_request(0x00, 100);
+	mic_run(-300, 105);
+	CHECK(nsent == 1 && spk_block_is(0, -300));
+
+	// Key-up: the record path's writes, then the feed's
+	nsent = 0;
+	m->pcm_tx(true);
+	CHECK(nsent == 2 && is_codec(0, &lol_mute) && is_codec(1, &to_rf));
+
+	// The microphone still reaches the callback, whose block isn't sent; the requests take the board's samples
+	nsent = 0;
+	calls = pcm_calls;
+	mic_run(1000, 125);
+	CHECK(pcm_calls == calls + 1 && pcm_last_mic0 == 1000 && nsent == 0);
+	spk_next = 0;
+	chip_spk_request(0x02, 126);
+	chip_spk_request(0x00, 146);
+	CHECK(nsent >= 1 && spk_block_is(0, 0));
+	n0 = nsent;
+	chip_spk_request(0x02, 166);
+	chip_spk_request(0x00, 186);
+	CHECK(nsent > n0 && spk_block_is(n0, (int16_t)(n0 * AUDIO_BLOCK_SAMPLES)));
+
+	// Release: the feed's writes undone, then the record path's
+	nsent = 0;
+	m->pcm_tx(false);
+	CHECK(nsent == 2 && is_codec(0, &from_rf) && is_codec(1, &lol_level));
+	m->pcm_stop();
+	sct_dmr_init(&port);
+}
+
 // A transmission on the stream's microphone (pcm_tx): the board's record-path codec writes take the codec's outputs
 // off the RF chip's modulation from before key-up to after release. Without them the room's sound went out on the
 // air with silence written to the speaker. Kept through a chip restart, undone by the end and by a DMR start
@@ -2865,6 +2923,7 @@ int main(void)
 	test_rec();
 	test_pcm();
 	test_rec_spk();
+	test_pcm_spk();
 	test_pcm_tx();
 	test_pcm_task();
 #if CONFIG_DEBUGLINK
