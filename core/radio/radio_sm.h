@@ -91,8 +91,8 @@
 #define RADIO_RSSI_HOLD_MS	120
 #define RADIO_RSSI_HOLD_POLLS	((RADIO_RSSI_HOLD_MS + RADIO_POLL_MS - 1) / RADIO_POLL_MS)
 
-// Scan defaults and per-stop timing (docs/spec/radio-features.md 2). A board whose receiver was measured on the bench
-// sets its own dwell and probes (its board.mk, MCU_DEFS); these are the defaults for one that wasn't
+// Scan defaults and per-stop timing (docs/spec/radio-features.md 2). Overridable board defines: a board whose receiver
+// was measured on the bench overrides them in its board.mk (MCU_DEFS); these are the defaults for one that wasn't
 #ifndef RADIO_SCAN_DWELL_MS
 #define RADIO_SCAN_DWELL_MS	150	// listen per channel (from the retune) with nothing heard
 #endif
