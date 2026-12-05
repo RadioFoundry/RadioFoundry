@@ -271,6 +271,46 @@ def test_vibrate_counts(radio):
     wait_features(radio, lambda v: v.get("vibe.busy") == "0", 3.0, "the pattern finished")
 
 
+@pytest.mark.feature("talkaround")
+def test_talkaround_key(radio):
+    """Talkaround/Rev (radio-features.md 6.3): on a repeater channel of the current zone the key steps talkaround (TX on
+    the RX frequency), reverse (the two swapped, FM only) and back; a channel change leaves it. Receive only: nothing
+    keys"""
+    if "split_ok" not in radio.core():
+        skip("not_built", "firmware older than talkaround")
+    size = on_channel(radio, 1)
+    start = as_int(radio.core()["zone_pos"], 0)
+    try:
+        v = None
+        for p in [start] + [p for p in range(size) if p != start]:
+            radio.link.zone_pos(p)
+            v = radio.wait_for(lambda c: as_int(c.get("zone_pos"), -1) == p, what=f"zone position {p}")
+            if v.get("split_ok") == "1":
+                break
+        else:
+            skip("state", "no repeater channel (TX other than RX) in the current zone")
+        rx, tx = as_int(v["rx_hz"], 0), as_int(v["tx_hz"], 0)
+        steps = (("1", rx, rx), ("2", tx, rx), ("0", rx, tx))
+        if v.get("mode") == "dmr":
+            steps = (steps[0], steps[2])    # no reverse on DMR
+        for split, want_rx, want_tx in steps:
+            radio.press("split")
+            radio.wait_for(lambda c: c.get("split") == split and as_int(c.get("rx_hz"), 0) == want_rx and
+                           as_int(c.get("tx_hz"), 0) == want_tx, what=f"split={split}")
+        if size < 2:
+            return    # no other channel to change to: the cycle above is the whole test
+        radio.press("split")
+        radio.wait_for(lambda c: c.get("split") == "1", what="talkaround again")
+        q = (p + 1) % size
+        radio.link.zone_pos(q)
+        radio.wait_for(lambda c: as_int(c.get("zone_pos"), -1) == q, what=f"zone position {q}")
+        radio.link.zone_pos(p)
+        radio.wait_for(lambda c: c.get("split") == "0" and as_int(c.get("zone_pos"), -1) == p and
+                       as_int(c.get("tx_hz"), 0) == tx, what="the channel's own frequencies after a channel change")
+    finally:
+        radio.link.zone_pos(start)
+
+
 @pytest.mark.feature("radio_controls")
 def test_volume_op(radio):
     f0 = features(radio)
