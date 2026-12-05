@@ -4033,8 +4033,12 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 	if (t3s.cfg.own_id == 0) {
 		t3s.cfg.own_id = sm->own_id;
 	}
-	if (t3s.cfg.nctrl == 0 || t3s.cfg.own_id == 0) {
-		radio_t3v.unavail = true;	// nothing to hunt on, or no ID: shown, not silently idle
+	if (!CONFIG_DMR_TRUNK_TX) {
+		t3s.cfg.opts |= T3_OPT_LISTEN_ONLY;
+	}
+	if (t3s.cfg.nctrl == 0 ||
+	    (t3s.cfg.own_id == 0 && !(t3s.cfg.opts & T3_OPT_LISTEN_ONLY))) {
+		radio_t3v.unavail = true;	// no control channel, or no ID for registration
 		t3_publish(sm);
 		return;
 	}
@@ -4207,17 +4211,17 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 		sm->t3_fb_number = 0;
 		return false;
 	}
-	if (t3s.cfg.own_id == 0 && sm->own_id == 0) {
-		radio_t3v.unavail = true;	// no ID to register with: the system's record nor the radio's
+	if (!CONFIG_DMR_TRUNK_TX || ch->rx_only) {
+		// A receive-only channel never transmits or registers (channel-modes.md 2.1).
+		t3s.cfg.opts |= T3_OPT_LISTEN_ONLY;
+	}
+	if (t3s.cfg.own_id == 0 && sm->own_id == 0 && !(t3s.cfg.opts & T3_OPT_LISTEN_ONLY)) {
+		radio_t3v.unavail = true;	// no ID for registration in the system record or the radio
 		sm->t3_fb_number = 0;
 		return false;
 	}
 	sm->t3_kv = codeplug_kv_serial();
 	sm->t3_ch_rx = ch->rx_only;
-	if (ch->rx_only) {
-		// A receive-only channel never transmits (channel-modes.md 2.1): no registration from it either
-		t3s.cfg.opts |= T3_OPT_LISTEN_ONLY;
-	}
 	if (!(t3s.cfg.opts & T3_OPT_LISTEN_ONLY)) {
 		// The system code learned from the air (dmr-trunking-codeplug.md 1) only for listening: a radio that
 		// transmits registers on the system its codeplug names, never on whichever it heard first
