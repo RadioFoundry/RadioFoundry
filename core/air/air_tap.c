@@ -110,11 +110,16 @@ static uint32_t fit(const air_profile_t *p)
 	return f ? f | cfg->fit_flags : 0;
 }
 
-static void emit(uint8_t kind, uint32_t t_us)
+static void emit_arg(uint8_t kind, uint32_t t_us, uint32_t arg)
 {
-	air_event_t ev = { .kind = kind, .t_us = t_us, .arg = 0, .chunk = NULL };
+	air_event_t ev = { .kind = kind, .t_us = t_us, .arg = arg, .chunk = NULL };
 
 	cb(&ev, cb_ctx);
+}
+
+static void emit(uint8_t kind, uint32_t t_us)
+{
+	emit_arg(kind, t_us, 0);
 }
 
 // The soft modem's chunks to the session (inside air_tap_poll, on the board's task)
@@ -382,6 +387,12 @@ static void tx_poll(void)
 	if (tx.state == TX_RUN && (int32_t)(tx_time() - now) < 0) {
 		tx.t0_us += now - tx_time();
 		emit(AIR_EV_TX_UNDERRUN, now);
+	}
+	if (bb->tx_failed != NULL && bb->tx_failed()) {
+		tx_halt();
+		rx_begin();
+		emit_arg(AIR_EV_TX_DONE, bb->now_us(), 1);	// the clock after tx_stop: a stalled one lags the air
+		return;
 	}
 	tx_fill(now);
 	if (tx.state == TX_DRAIN && (int32_t)(now - tx_time()) >= (int32_t)bb->tx_delay_us) {

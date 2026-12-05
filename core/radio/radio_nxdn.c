@@ -346,6 +346,7 @@ static void count(const nxdn_engine_view_t *ev)
 	stats.rx_chunks += a->rx_chunks - air_base.rx_chunks;
 	stats.tx_underruns += a->tx_underruns - air_base.tx_underruns;
 	stats.tx_syms += a->tx_syms - air_base.tx_syms;
+	stats.tx_failed += a->tx_failed - air_base.tx_failed;
 	air_base = *a;
 }
 
@@ -478,9 +479,14 @@ static void nxdn_tx_clear(void)
 	}
 }
 
+static bool nxdn_tx_failed(void)
+{
+	return eng != NULL && nxdn_engine_tx_failed(eng);
+}
+
 const radio_air_ops_t radio_nxdn_air = {
 	radio_nxdn_running, nxdn_no_tx, nxdn_tx_prepare, nxdn_tx_go, nxdn_tx_stop, nxdn_tx_abort, nxdn_tx_state,
-	nxdn_tx_clear,
+	nxdn_tx_clear, nxdn_tx_failed,
 };
 
 void radio_nxdn_stats(radio_nxdn_stats_t *out)

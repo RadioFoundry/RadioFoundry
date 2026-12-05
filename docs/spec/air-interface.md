@@ -81,7 +81,7 @@ Events:
 | `AIR_EV_TX_STARTED` | the first queued symbol is on air, with its time |
 | `AIR_EV_TX_SPACE` | a chunk left the queue |
 | `AIR_EV_TX_UNDERRUN` | the queue ran dry before the last chunk: idle symbols went out |
-| `AIR_EV_TX_DONE` | the last chunk has left the air, or the abort is through; receiving again |
+| `AIR_EV_TX_DONE` | the last chunk has left the air, or the abort is through; receiving again. Argument 1: the provider's path failed and ended the transmission early |
 | `AIR_EV_SLOT` | TDMA: a slot boundary, with its counter and time |
 
 A chunk starts wherever the provider's record does, never at a frame boundary. The framer finds the frames.
@@ -221,6 +221,7 @@ The table is built once per transmission.
 | Settle | `tx_settle_ms` (0: none): the profile's idle symbols go out that long before the first queued symbol, for a path whose deviation ramps up after key-up. `AIR_EV_TX_STARTED` gives the first queued symbol's time, after them |
 | Fill | each poll writes samples until the tap is 30 ms ahead of `now_us`. A queue that runs dry sends idle symbols once the tap is less than 8 ms ahead, with `AIR_EV_TX_UNDERRUN`. A poll that finds the tap behind its clock moves the time base on and reports an underrun |
 | End | after the last chunk, the transmitter's tail (the pulse's look-ahead), then `tx_stop` once `now_us` is `tx_delay_us` past the last sample's time; receive starts again and `AIR_EV_TX_DONE` follows |
+| Failure | `tx_failed` (NULL: never) true at a poll: the path stopped taking samples, so the carrier would go out unmodulated. The tap calls `tx_stop` at once, receive starts again and `AIR_EV_TX_DONE` follows with argument 1. The radio core switches the transmitter off and refuses PTT (`TXDENY_REFUSED`) until it is released. A chip provider (HR_C6000, HR_C7000) whose slot clock stalls ends the same way. Counted in `p25.tx_failed` and `nxdn.tx_failed` |
 
 The board's `now_us` is the sample clock: a board whose output is taken in blocks by another processor counts the
 samples taken, so the tap's time follows what left, not what was written. `tx_delay_us` covers the way from that
@@ -269,7 +270,7 @@ before anything is queued: `tx_deny=air_no_tx` ("This mode: receive only").
 | `tests/host/fecTest.c` | the shared codes against the standard's matrices |
 | `tests/host/airFramerTest.c` | sync search, levels, head hook, pieces, history, coasting, transmit packing |
 | `tests/host/airSoftmodemTest.c` | the soft modem on a modeled tap: every tap phase, 8 to 48 kHz, scale and offset errors, noise, other pulse shapes, a P25 call end to end; the same output with the gate and with every sample fitted |
-| `tests/host/airTapTest.c` | `air_tap` on a modeled slope tap at 16 kHz (band-limited, differentiated, offset, discriminator and tap noise): P25 and NXDN 4800 symbol error rates, P25 with a slope tap's wander under 150 Hz, a P25 call through the framer, the fit, open, close, restart, a hole in the samples, the lock, a tap of the wrong polarity. Transmit: a P25 stream received back without errors, event order and times, a delayed path (`tx_delay_us`), settling symbols (`tx_settle_ms`), an underrun |
+| `tests/host/airTapTest.c` | `air_tap` on a modeled slope tap at 16 kHz (band-limited, differentiated, offset, discriminator and tap noise): P25 and NXDN 4800 symbol error rates, P25 with a slope tap's wander under 150 Hz, a P25 call through the framer, the fit, open, close, restart, a hole in the samples, the lock, a tap of the wrong polarity. Transmit: a P25 stream received back without errors, event order and times, a delayed path (`tx_delay_us`), settling symbols (`tx_settle_ms`), a failing path (`tx_failed`), an underrun |
 | `tests/host/fxpTest.c` | the shared fixed-point kernels against wide arithmetic |
 | `tests/host/p25EngineTest.c` | the session under two P25 engines on made-up providers |
 | `tests/host/nxdnEngineTest.c` | the session under two NXDN engines; an NXDN call through the soft modem at 2400 symbols/s |

@@ -106,7 +106,8 @@ typedef enum {
 	AIR_EV_RX,		// chunk
 	AIR_EV_TX_STARTED,	// t_us = the first queued symbol on air
 	AIR_EV_TX_UNDERRUN,	// the queue ran dry before an AIR_TX_LAST chunk: idle symbols went out
-	AIR_EV_TX_DONE,		// the AIR_TX_LAST chunk has left the air (or tx_abort is through); receiving again
+	AIR_EV_TX_DONE,		// the AIR_TX_LAST chunk has left the air (or tx_abort is through); receiving again. arg 1:
+				// the provider's path failed and ended the transmission early
 	AIR_EV_TX_SPACE,	// a chunk left the queue for the air: tx_space grew
 	AIR_EV_SLOT,		// TDMA: a slot boundary, arg = its counter, t_us = its time
 } air_event_kind_t;

@@ -869,7 +869,8 @@ a low fixed value or refuses to transmit; the board's hardware page says which. 
 (`board_hwopt_pending`, `hal/hal_hwopt.h`: unset, or stored and waiting for a restart) the core refuses PTT itself with
 `tx_deny=hwopt` (the screen names the option), before the board is asked: a board may still key while a restart is
 due. When the board's `tx` refuses a frequency inside its bands, the reason is `tx_deny=hwopt` while an option is
-pending, else `tx_deny=refused` ("Radio refused to send"); never `band`.
+pending, else `tx_deny=refused` ("Radio refused to send"); never `band`. A P25 or NXDN transmission whose provider path fails
+mid-call ends with `tx_deny=refused` too, while PTT is held ([air-interface.md](air-interface.md) 6.2).
 
 ### 6.1 Reference trim
 

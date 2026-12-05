@@ -570,7 +570,7 @@ static void test_abort_watchdog_suspend(void)
 	CHECK(!rf_state && !hrc7000_air_tx_active(A) && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && copy_set_up());
 	CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ);
 	hrc7000_air_poll(A);
-	CHECK(count_ev(AIR_EV_TX_DONE) == 1);
+	CHECK(count_ev(AIR_EV_TX_DONE) == 1 && evs[nevs - 1].arg == 0);	// a normal end
 
 	// Never keyed (no RF TX interrupt): dropped after 200 ms
 	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));
@@ -580,6 +580,7 @@ static void test_abort_watchdog_suspend(void)
 	now += 200000;
 	hrc7000_air_poll(A);
 	CHECK(!hrc7000_air_tx_active(A) && A->st.stalls == 1 && rf_on == 1 && count_ev(AIR_EV_TX_DONE) == 2);
+	CHECK(evs[nevs - 1].kind == AIR_EV_TX_DONE && evs[nevs - 1].arg == 1);	// a stall's end: the path failed
 
 	// Keyed, then the slot clock stops: dropped after 200 ms
 	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));

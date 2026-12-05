@@ -467,6 +467,16 @@ static bool air_queue(uint8_t i, const air_tx_chunk_t *c)
 }
 static void air_end(uint8_t i) { if (fair[i].qn != 0) fair[i].q[fair[i].qn - 1].flags |= AIR_TX_LAST; }
 static void air_abort(uint8_t i) { fair[i].qn = 0; fair[i].on = false; fair[i].aborts++; air_ev(&fair[i], AIR_EV_TX_DONE, NULL); }
+// The provider's path stopped taking samples (hal_baseband_t.tx_failed): it ends the transmission with a failed done
+static void air_path_fail(uint8_t i)
+{
+	air_event_t e = { .kind = AIR_EV_TX_DONE, .t_us = fair[i].now_us, .arg = 1 };
+
+	fair[i].qn = 0;
+	fair[i].on = false;
+	if (fair[i].cb != NULL)
+		fair[i].cb(&e, fair[i].ctx);
+}
 
 #define FAKE_AIR(i) \
 	static uint32_t air_fit##i(const air_profile_t *pr) { return air_fit(i, pr); } \
@@ -7438,6 +7448,22 @@ static void test_p25_tx(void)
 	req(RREQ_PTT, 0);
 	run(500);
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+
+	// The provider's path fails with PTT held: off the air, refused until released, never keyed again by itself
+	offs = (uint32_t)hw.tx_off_calls;
+	int calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == calls + 1);
+	air_path_fail(0);
+	run(100);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED && !hw.keyed &&
+	      hw.tx_off_calls == (int)offs + 1 && v->tx == AIR_TX_IDLE);
+	run(2000);
+	CHECK(sm.view.state == RS_TX_DENIED && hw.tx_calls == calls + 1);
+	req(RREQ_PTT, 0);
+	run(100);
+	CHECK(sm.view.state == RS_IDLE);
 	far_stop();
 }
 

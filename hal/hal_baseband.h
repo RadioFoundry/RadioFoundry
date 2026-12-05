@@ -57,6 +57,9 @@ typedef struct {
 	// Queue n samples; returns how many it took (the board buffers 40 ms or more and holds the last value when dry)
 	uint16_t (*tx_write)(const int16_t *buf, uint16_t n);
 	void (*tx_stop)(void);
+	// The path stopped taking samples (NULL: never): the tap ends the transmission with a failed AIR_EV_TX_DONE
+	// rather than key an unmodulated carrier
+	bool (*tx_failed)(void);
 	// The sample clock in microseconds (wraps); rx_read's first sample of the next call is at rx_time_us()
 	uint32_t (*now_us)(void);
 	// A sample's way from the now_us clock to the air (0: none): tx_stop comes this long after the last sample's time

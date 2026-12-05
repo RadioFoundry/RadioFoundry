@@ -7003,6 +7003,7 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 		changed(sm);
 	}
 	if (sm->air_tx && o->tx_state() == AIR_TX_DONE) {
+		bool failed = o->tx_failed();
 		if (sm->air_keyed) {
 			sm->air_keyed = false;
 			board.radio->tx_off();
@@ -7018,7 +7019,10 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 		air_apply(sm);
 		if (sm->view.state == RS_TX) {
 			fm_tx_end(sm, true, now_ms);	// (the transmitter is off already)
-			if (sm->ptt) {
+			if (failed) {
+				if (sm->ptt)
+					deny(sm, TXDENY_REFUSED);	// the provider's path stopped: no new key-up until released
+			} else if (sm->ptt) {
 				sm->ptt = false;	// pressed again while the last one ended: a new transmission
 				ptt_down(sm, now_ms);
 			}

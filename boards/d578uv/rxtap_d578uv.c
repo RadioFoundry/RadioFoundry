@@ -135,8 +135,8 @@ static const int16_t dec[DEC_TAPS] = {
 };
 #define RING_N			TX_RING_N	// a power of two
 #define PIPE_US			40000u	// a taken block's way to the air (the chip's next frame, its filter and DAC)
-#define STALL_US		200000u	// no requests: the clock goes on without them
-#define START_US		1000000u	// ... before the first: the baseband's PCM session still starting
+#define STALL_US		200000u	// no requests this long: the path failed (a chip restart, a session that stopped)
+#define START_US		1000000u	// ... before the first: the baseband's session still starting
 
 #define ring			ring_mem.tx.ring
 static volatile bool owned;	// the ring's memory is the transmit side's (the receive tap stopped)
@@ -161,32 +161,34 @@ uint16_t d578uv_air_spk_pull(int16_t *out, uint16_t n, void *ctx)
 		out[i] = ring[(uint16_t)(ring_rd + i) & (RING_N - 1u)];
 	__sync_synchronize();
 	ring_rd = (uint16_t)(ring_rd + k);
-	uint32_t now = hal_micros(), idle = now - pull_us, wait = pulled ? STALL_US : START_US;
-
-	if (idle > wait)
-		base_us += idle - wait;	// the clock ran on without pulls: keep that time
 	taken += n;	// an underrun's zeros take air time too
 	pulled = true;
-	pull_us = now;
+	pull_us = hal_micros();
 	return k;
 }
 
-// Time goes with the samples the baseband takes. Without its pulls for a while it goes on from the last one, so a
-// session still reaches its end; never backwards
+// Time goes with the samples the baseband takes; never backwards
 static uint32_t tx_now_us(void)
 {
 	static uint32_t last;
-	uint32_t now = hal_micros();
 
 	if (!feeding)
-		return last = now;
-	uint32_t m = base_us + taken * 125u, idle = now - pull_us, wait = pulled ? STALL_US : START_US;
+		return last = hal_micros();
+	uint32_t m = base_us + taken * 125u;
 
-	if (idle > wait)
-		m += idle - wait;
 	if ((int32_t)(m - last) < 0)
 		m = last;
 	return last = m;
+}
+
+// hal_baseband_t.tx_failed: no pulls (no record or PCM session in the baseband, or it restarted), so nothing
+// modulates the carrier
+static bool tx_failed(void)
+{
+	uint32_t last = pull_us;	// read before the clock: a pull meanwhile cannot make the gap negative
+
+	__sync_synchronize();
+	return feeding && (int32_t)(hal_micros() - last) > (int32_t)(pulled ? STALL_US : START_US);
 }
 
 static uint16_t tx_write(const int16_t *buf, uint16_t n)
@@ -204,12 +206,8 @@ static uint16_t tx_write(const int16_t *buf, uint16_t n)
 		tx_scale = (uint16_t)(g > 0xFFFFu ? 0xFFFFu : g);
 	}
 	for (i = 0; i < n; i++) {
-		if (phase == 2u && (uint16_t)(ring_wr - ring_rd) >= RING_N) {
-			if (!feeding || hal_micros() - pull_us < (pulled ? STALL_US : START_US))
-				break;	// the ring is full: this sample would make an output
-			// The baseband stopped pulling: the oldest goes, the clock runs on in tx_now_us
-			ring_rd = (uint16_t)(ring_rd + 1u);
-		}
+		if (phase == 2u && (uint16_t)(ring_wr - ring_rd) >= RING_N)
+			break;	// the ring is full: this sample would make an output
 		hist[hist_at] = buf[i];
 		hist_at = (uint8_t)((hist_at + 1u) % DEC_TAPS);
 		if (++phase < 3u)
@@ -251,7 +249,7 @@ const hal_baseband_t d578uv_baseband = {
 	.rx_rate_hz = TAP_HZ, .rx_channels = 1, .rx_lo_hz = TAP_LO_HZ, .rx_hi_hz = TAP_HI_HZ, .rx_counts_per_khz = 0,
 	.rx_slope_hz = TAP_SLOPE_HZ, .rx_start = tap_start, .rx_read = tap_read, .rx_stop = d578uv_rxtap_stop,
 	.tx_rate_hz = TX_HZ, .tx_lo_hz = TX_LO_HZ, .tx_hi_hz = TX_HI_HZ, .tx_counts_per_khz = TX_COUNTS_PER_KHZ,
-	.tx_start = tx_start, .tx_write = tx_write, .tx_stop = tx_stop, .now_us = tx_now_us, .tx_delay_us = PIPE_US,
+	.tx_start = tx_start, .tx_write = tx_write, .tx_stop = tx_stop, .tx_failed = tx_failed, .now_us = tx_now_us, .tx_delay_us = PIPE_US,
 	.rx_time_us = d578uv_rxtap_time_us,
 };
 
