@@ -531,13 +531,6 @@ void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t 
 	} else {
 		wx4818n_compander(c, false, true);
 		wx4818n_tx_drive(c, drive, level);
-		// Analog voice modulates through the transmit audio source select and the voice path, as the stock
-		// does: it overrides the microphone words written above (0x10, 0x18) with the source (0x10 = 0x41,
-		// 0x11 = 0x0A, 0x18 = 0x2068) and sets the 0x19 voice path. The microphone and the audio input pin
-		// share this source; the board picks between them with the microphone-mute line. The deviation is the
-		// 0x31 drive (the chip's own calibration word when the block is valid, as wx4818n_tx_drive took it
-		// above), not a 0x10 microphone gain.
-		wx4818n_tx_mic(c, drive);
 	}
 	wx4818n_tx_on(c, t->synth_hz, t->digital);
 }

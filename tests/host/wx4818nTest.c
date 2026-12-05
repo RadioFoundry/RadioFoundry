@@ -587,11 +587,9 @@ static void test_jobs(void)
 	superhet_tx_t t = { 446000000u, 446000000u, SUPERHET_TONE_DCS, 0x23, false, false, 0x41, 0x2C, 0x33, 4, 0x1E };
 	wx4818n_tx_run(&c, &job_board, &t);
 	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x41u | 0x1000u) && f.regs[0x48] == 0x082E && f.regs[0x5C] == 1);
-	// Analog voice routes through the transmit audio source select (overriding the microphone words written
-	// earlier) and the voice path (0x0385), as the stock rf_tx_dev_voice does
-	CHECK(f.regs[0x10] == WX4818N_TX_AUDIO_SEL && f.regs[0x11] == WX4818N_TX_AUDIO_R11 &&
-	      f.regs[0x18] == WX4818N_TX_AUDIO_IN && f.regs[0x19] == 0x0385);
-	CHECK(f.regs[0x2B] == 0x708D && f.regs[0x56] == WX4818N_RUN_TX);
+	// Analog voice keeps the microphone word wx4818n_mic() wrote (0x10): the audio source select is for the
+	// input pin (wx4818n_tx_aux, DTMF/APRS), not voice
+	CHECK(f.regs[WX4818N_REG_MIC] == (0xA380u | 0x25u) && f.regs[0x2B] == 0x708D && f.regs[0x56] == WX4818N_RUN_TX);
 	f.n = 0;
 	superhet_tx_t d = { 446000000u, 446000000u, SUPERHET_TONE_NONE, 0, true, true, 0x41, 0x2C, 0x33, 4, 0x1E };
 	wx4818n_tx_run(&c, &job_board, &d);
