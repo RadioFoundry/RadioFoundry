@@ -68,17 +68,16 @@ uint16_t wx4818n_gpio_word(uint8_t idx, bool on)
 }
 
 // The receive level in dBm from the chip's raw RSSI, anchored on the factory's base (the squelch and meter reference
-// in the calibration block). The base is the first meter bar and the bars are 20 raw steps (10 dB) apart, so 0.5 dB
-// per step; on the core's S-meter scale the first bar is -118 dBm. A WX4818N's RSSI is on its own scale (an empty
-// channel reads far over the QA4818N class's gain codes), so the raw value alone is not a level
+// in the calibration block): 0.25 dB per raw step (bench-measured against a known transmit power's dB steps; the
+// register is 10 bits, double the QA4818N class's 9, consistent with half its 0.5 dB/step), on the core's S-meter
+// scale the first bar is -118 dBm. A WX4818N's RSSI is on its own scale (an empty channel reads far over the
+// QA4818N class's gain codes), so the raw value alone is not a level. No ceiling: a strong signal's raw value is
+// still a meaningful level, unlike the squelch and meter geometry below the base
 int16_t wx4818n_rssi_dbm(uint16_t base, uint16_t raw)
 {
-	int32_t dbm = ((int32_t)raw - (int32_t)base) / 2 - 118;
+	int32_t dbm = ((int32_t)raw - (int32_t)base) / 4 - 118;
 	if (dbm < -160) {
 		dbm = -160;
-	}
-	if (dbm > -40) {
-		dbm = -40;
 	}
 	return (int16_t)dbm;
 }
