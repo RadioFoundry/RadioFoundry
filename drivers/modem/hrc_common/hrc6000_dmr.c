@@ -141,6 +141,10 @@
 #define TR_FIND_TICKS		40u	// reads to find the call's slot in (1.2 s) before the call counts as none
 #define TR_END_MISSES		6u	// reads on the call's slot in a row without a new burst (360 ms): the call is over
 #define TR_LOCK_FRAMES		2	// frames of three with a clean C0 word that make a read a burst while searching
+#define UNNUMBERED_TICKS	12u	// a class 0 report with no number is taken this long after the slot's last anchor
+					// (one superframe)
+#define NOISE_GAP_TICKS		2u	// unnumbered no-call reports this close (a frame) continue a run
+#define NOISE_RESTART_TICKS	34u	// a run this long with nothing taken restarts the receiver (about 1 s)
 
 enum { TXS_IDLE, TXS_START, TXS_RUN, TXS_ENDING };
 
@@ -1057,6 +1061,46 @@ static bool seq_by_count(hrc6000_dmr_t *e, const hrc6000_dmr_vstate_t *vs, hrc60
 	return true;
 }
 
+static int frames_good(const uint8_t v[DMR_VOICE_BYTES]);
+
+// A class 0 report with no voice number (type 0, 7, 8 or F) in a superframe in progress on its slot. A clean call has
+// a handful. A chip that deframes noise after a call whose terminator was missed reports one every frame, none
+// numbered and no voice sync between them: taken by sequence, each kept the call open, and garble played for minutes
+// (bench 2026-12-05, one radio of two alike: 2100 such bursts at -108 dBm). Taken only within a
+// superframe of the slot's last header, voice sync or numbered report, and only when its frames pass the FEC as a
+// burst's do. A burst of noise taken mid-call also shifts an AES keystream (the position follows the burst count)
+static bool unnumbered_ok(hrc6000_dmr_t *e, const hrc6000_dmr_vstate_t *vs, const uint8_t *v)
+{
+	if ((uint32_t)(e->tick - vs->anchor) > UNNUMBERED_TICKS) {
+		e->st.rx_unanchored++;
+		return false;
+	}
+	if (frames_good(v) < TR_LOCK_FRAMES) {
+		e->st.rx_unnumbered_bad++;
+		return false;
+	}
+	return true;
+}
+
+// An unnumbered class 0 report with no call on its slot. A chip that locked to noise reports one every frame on a quiet
+// channel, in step with its own timing (so the out-of-step rule never sees it), and finds no real sync while it does:
+// on the bench a call at -50 dBm was not heard at all, its headers and voice syncs missed, 2 minutes into such a run.
+// The quiet-period restart had come and gone at the end of the call before. So a run of a second with nothing taken
+// restarts the receiver, as a command would; a restart cleared the state on the bench
+static void rx_noise_note(hrc6000_dmr_t *e)
+{
+	bool receiving = (uint32_t)(e->tick - e->rx_tick) <= RX_LOST_TICKS && e->rx_any;
+	if (e->tx_state != TXS_IDLE || receiving || (uint32_t)(e->tick - e->noise_last) > NOISE_GAP_TICKS) {
+		e->noise_since = e->tick;
+	}
+	e->noise_last = e->tick;
+	if ((uint32_t)(e->tick - e->noise_since) >= NOISE_RESTART_TICKS && !e->restart_pending) {
+		e->restart_pending = true;
+		e->restart_why = HRC6000_RS_NOISE;
+		e->noise_since = e->tick;
+	}
+}
+
 static void held_drop(hrc6000_dmr_t *e, hrc6000_dmr_held_t *hd)
 {
 	if (hd->valid) {
@@ -1728,6 +1772,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 	bool cc_fix = voice && e->cc_filter >= 0;
 	if (voice) {
 		bool live = vs->active && (uint32_t)(e->tick - vs->tick) <= RX_LOST_TICKS;
+		bool numbered = s.sync_class == 1 || s.voice_index != HRC6000_INDEX_UNKNOWN;
 		uint16_t sum = voice_sum(nb.payload);
 		if (s.sync_class == 1) {
 			s.voice_index = 0;
@@ -1758,6 +1803,9 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 			bool stale_numbers = (rx_ctl(e) & CTL_CC_ANY) != 0u && hd->valid && sum != voice_sum(hd->nb.payload);
 			if (!(hd->valid && (uint32_t)(e->tick - hd->tick) == 2u && (s.voice_index == 1u || stale_numbers))) {
 				e->st.rx_no_call++;	// stale status on the empty slot, or after the call: never voice
+				if (s.voice_index == HRC6000_INDEX_UNKNOWN) {
+					rx_noise_note(e);
+				}
 				capture_early(e);
 				return cc_real;
 			}
@@ -1766,7 +1814,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 			hd->s.cc = cc_fix ? (uint8_t)e->cc_filter : s.cc;
 			take(e, &hd->s, &hd->nb, hd->tick, hd->in_step, hd->on_time, hd->dms, tx);
 			s.voice_index = 1u;	// the superframe state follows below, as for any B
-		} else if (!seq_by_count(e, vs, &s, sum)) {
+		} else if ((!numbered && !unnumbered_ok(e, vs, nb.payload)) || !seq_by_count(e, vs, &s, sum)) {
 			return cc_real;
 		}
 		if (s.sync_class != 1) {
@@ -1777,6 +1825,9 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 		vs->next = (uint8_t)((s.voice_index + 1u) % 6u);
 		vs->sum = sum;
 		vs->tick = e->tick;
+		if (numbered) {
+			vs->anchor = e->tick;
+		}
 	} else {
 		held_drop(e, hd);	// a lone A followed by data on its slot: not a call
 		// A PI header comes between the voice LC header and burst A: it keeps a superframe opened by a header, and
@@ -1790,6 +1841,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 			vs->next = 0;
 			vs->cc = s.cc;
 			vs->tick = e->tick;
+			vs->anchor = e->tick;
 		} else {
 			vs->active = false;	// terminator or data: no voice on this slot until the next A or header
 		}

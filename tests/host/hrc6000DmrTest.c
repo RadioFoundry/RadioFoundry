@@ -8,6 +8,7 @@
 #include "modem/hrc_common/hrc6000_dmr.h"
 #include "modem/hrc6000/hrc6000.h"
 #include "dmr/fec/dmrFec.h"
+#include "dmr/ambe/ambeFec.h"
 
 static int failures;
 
@@ -2502,6 +2503,163 @@ static void test_rx_late_entry_stale_number(void)
 	CHECK(k == 0 && eng.st.rx_no_call == 1);
 }
 
+// voice_rx: three frames whose C0 words check (fec_ok), or bytes from a fixed pseudo-random sequence (noise)
+static uint32_t noise_seed = 12345u;
+
+static void voice_good(int seed)
+{
+	for (int f = 0; f < 3; f++) {
+		uint8_t bits[AMBE_PARAM_BITS];
+		for (int i = 0; i < AMBE_PARAM_BITS; i++) {
+			bits[i] = (uint8_t)(((seed * 7 + f * 13 + i * 5) >> 2) & 1);
+		}
+		ambeFecEncode(bits, &voice_rx[9 * f]);
+	}
+}
+
+static int voice_frames_good(void)
+{
+	int good = 0;
+	for (int f = 0; f < 3; f++) {
+		uint32_t c[4];
+		uint16_t data;
+		ambeDeinterleave(&voice_rx[9 * f], c);
+		int err = ambeGolay24Decode(c[0], &data);
+		good += err >= 0 && err <= 1;
+	}
+	return good;
+}
+
+static void voice_noise(void)
+{
+	do {
+		for (unsigned i = 0; i < sizeof(voice_rx); i++) {
+			noise_seed = noise_seed * 1103515245u + 12345u;
+			voice_rx[i] = (uint8_t)(noise_seed >> 16);
+		}
+	} while (voice_frames_good() >= 2);
+}
+
+// One frame: the burst's report in its slot, then the empty slot's tick
+static void frame_report(uint32_t *t, uint8_t r51)
+{
+	ts_at(*t);
+	report_at(*t + 3500, r51, 0x20, 0x00);
+	*t += 60000;
+	ts_at(*t - 30000);
+	drain();	// the board's task keeps up
+}
+
+static int voice_taken(void)
+{
+	drain();
+	int n = 0;
+	for (int i = 0; i < nev; i++) {
+		n += evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE;
+	}
+	return n;
+}
+
+// The hang on the bench (2026-12-05): a call whose terminator was missed, then at -108 dBm a class 0 report with no
+// voice number every frame (0x51 0x00 / 0x08 / 0x80 / 0x88), no voice sync, each with new bytes. Taken by sequence,
+// they kept the reception open for minutes. Now only a superframe's worth is taken, and the reception ends
+static void test_rx_unnumbered_after_call(void)
+{
+	fresh_engine();
+	uint32_t t = 14000000;
+	static const uint8_t call[] = { 0x91, 0xA0, 0xB0, 0xC0, 0xD0, 0xE0 };
+	for (unsigned i = 0; i < sizeof(call); i++) {
+		voice_good((int)i);
+		frame_report(&t, call[i]);
+	}
+	CHECK(voice_taken() == 6);
+	// Noise that passes the FEC as a burst would (the worst case): taken only within a superframe of F
+	static const uint8_t junk[] = { 0x00, 0x08, 0x80, 0x88 };
+	for (int i = 0; i < 100; i++) {
+		voice_good(100 + i);
+		frame_report(&t, junk[i % 4]);
+	}
+	int taken = voice_taken();
+	if (!(taken <= 6 + 6 && eng.st.rx_unanchored > 0 && eng.st.rs_why[HRC6000_RS_LOST] == 1)) {
+		printf("taken %d ua %u lost %u nc %u sf %u\n", taken, eng.st.rx_unanchored, eng.st.rs_why[HRC6000_RS_LOST],
+		       eng.st.rx_no_call, eng.st.rx_seq_fill);
+	}
+	CHECK(taken <= 6 + 6);
+	CHECK(eng.st.rx_unanchored > 0);
+	CHECK(eng.st.rs_why[HRC6000_RS_LOST] == 1);	// the reception ended, once
+	CHECK(eng.st.rx_no_call > 50);			// the rest: no call open
+	// ... and the chip, locked to noise, is restarted about once a second while the run goes on
+	CHECK(eng.st.rs_why[HRC6000_RS_NOISE] >= 3 && eng.st.rs_why[HRC6000_RS_NOISE] <= 6);
+
+	// Noise whose frames fail the FEC: not taken even right after F
+	fresh_engine();
+	t = 14000000;
+	for (unsigned i = 0; i < sizeof(call); i++) {
+		voice_good((int)i);
+		frame_report(&t, call[i]);
+	}
+	for (int i = 0; i < 40; i++) {
+		voice_noise();
+		frame_report(&t, junk[i % 4]);
+	}
+	CHECK(voice_taken() == 6);
+	CHECK(eng.st.rx_unnumbered_bad > 0 && eng.st.rx_seq_fill == 0);
+	CHECK(eng.st.rs_why[HRC6000_RS_LOST] == 1);
+}
+
+// A burst the chip reports with no number in a call that goes on is still taken by sequence: A B ? D E F A
+static void test_rx_unnumbered_in_call(void)
+{
+	fresh_engine();
+	uint32_t t = 14000000;
+	static const uint8_t call[] = { 0x91, 0xA0, 0x00, 0xC0, 0xD0, 0xE0, 0x91, 0xA0 };
+	for (unsigned i = 0; i < sizeof(call); i++) {
+		voice_good((int)i);
+		frame_report(&t, call[i]);
+	}
+	drain();
+	int k = 0;
+	bool in_order = true;
+	for (int i = 0; i < nev; i++) {
+		if (evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE) {
+			in_order &= bursts[i].voice_index == k % 6;
+			k++;
+		}
+	}
+	CHECK(k == 8 && in_order);
+	CHECK(eng.st.rx_seq_fill == 1 && eng.st.rx_unanchored == 0 && eng.st.rx_unnumbered_bad == 0);
+}
+
+// Unnumbered reports on the other slot of a call that goes on (the chip reporting the empty slot): no noise restart
+static void test_rx_noise_beside_call(void)
+{
+	fresh_engine();
+	uint32_t t = 14000000;
+	static const uint8_t call[] = { 0x91, 0xA0, 0xB0, 0xC0, 0xD0, 0xE0 };
+	for (int i = 0; i < 6 * 8; i++) {
+		voice_good(i);
+		ts_at(t);
+		report_at(t + 3500, call[i % 6], 0x20, 0x00);
+		t += 30000;
+		ts_at(t);
+		voice_noise();
+		report_at(t + 3500, 0x00, 0x20, 0x00);
+		t += 30000;
+		drain();	// the board's task keeps up
+	}
+	int taken = voice_taken();
+	if (taken != 48 || eng.st.rs_why[HRC6000_RS_NOISE] != 0) {
+		printf("taken %d restarts %u:", taken, eng.st.rx_restarts);
+		for (int k = 0; k < HRC6000_RS_COUNT; k++) {
+			printf(" %u", eng.st.rs_why[k]);
+		}
+		printf(" nc %u dup %u stale %u sf %u ua %u ub %u lone %u\n", eng.st.rx_no_call, eng.st.rx_dup,
+		       eng.st.rx_stale, eng.st.rx_seq_fill, eng.st.rx_unanchored, eng.st.rx_unnumbered_bad, eng.st.rx_lone);
+	}
+	CHECK(taken == 48);
+	CHECK(eng.st.rs_why[HRC6000_RS_NOISE] == 0 && eng.st.rs_why[HRC6000_RS_LOST] == 0);
+}
+
 static void test_halt(void)
 {
 	fresh_engine();
@@ -2550,6 +2708,9 @@ int main(void)
 	test_rx_wrong_number();
 	test_rx_a_after_f();
 	test_rx_late_entry_stale_number();
+	test_rx_unnumbered_after_call();
+	test_rx_unnumbered_in_call();
+	test_rx_noise_beside_call();
 	test_halt();
 	if (failures) {
 		printf("# hrc6000DmrTest: %d FAILED\n", failures);

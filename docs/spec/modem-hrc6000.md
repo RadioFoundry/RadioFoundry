@@ -316,6 +316,13 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   stale and dropped. If the chip misses voice sync at A, a class 0 report exactly two slot ticks after F counts as A
   when its voice payload checksum differs from F's. With no timing, or when a longer gap crosses into A, the driver
   uses the chip's number.
+- **Reports with no number need an anchor.** A class 0 report whose type gives no number (0, 7, 8, F) is taken by
+  sequence only within a superframe (12 ticks) of its slot's last header, voice sync or numbered report, and only when
+  at least two of its three frames have a C0 word with at most one bit error. Otherwise it is dropped (`ua` and `ub`
+  in the `v0` diagnostics line). A clean call has a handful. On one radio, after a call whose terminator was missed,
+  the chip reported one every frame from noise at -108 dBm, with no voice sync between them: each taken kept the
+  reception open (5.5), and garbled voice played for minutes until the channel was changed. Mid-call, a burst of noise
+  taken this way also shifts an AES keystream, whose position follows the burst count.
 - **The LC registers are sticky.** Page 2 keeps the previous call's LC until the new one is decoded. On a new
   reception, the first LC read may be the last call's. Either wait for two superframes (burst A seen twice after the
   slot lock) before trusting it, or capture page 2 when the reception starts and accept an LC only when it differs
@@ -503,8 +510,9 @@ chip descriptor's `slc_rx_addr` gives the location; a chip without one reports n
 | Signal | Rule |
 |---|---|
 | Terminator with LC, good CRC | ends the call in **direct mode**. Through a repeater, ignore it: the repeater echoes our own terminators, which would end our next reception |
-| no valid burst for 13 timeslot interrupts while receiving (about 390 ms) | call over; restart the receiver. The restart drops the chip's sync, so it costs more than the wait ([gotchas 1.12](gotchas.md)) |
+| no valid burst for 13 timeslot interrupts while receiving (about 390 ms) | call over; restart the receiver. The restart drops the chip's sync, so it costs more than the wait ([gotchas 1.12](gotchas.md)). Reports with no number stop counting a superframe after the last anchor (5.2), so a terminator missed ends the call about 750 ms after the last real burst |
 | no valid burst for 20 timeslot interrupts while idle | restart the receiver |
+| not receiving, and class 0 reports with no number on slots with no call, one a frame or more, for 34 timeslot interrupts (about 1 s) | restart the receiver (`rs ... n`), again after every 34 while the run lasts. The chip locked to noise: it reports in step with its own timing, so the out-of-step rule never sees it, and it finds no real sync meanwhile (on air: a call at -49 dBm missed in full, minutes into such a run, after the quiet-period restart had come and gone) |
 | an aligned start (through a repeater) waiting for its slot, no valid burst for 8 timeslot interrupts and no slot timing | restart the receiver, every 8 interrupts until the slot is found or the start times out at 1.5 s ([gotchas 1.13](gotchas.md)). Diagnostics: `rs ... a` |
 | no timeslot interrupt for 200 ms while not idle | the modem has stopped: re-initialize the DMR state and the receiver |
 | slot captured but silent for the "capture timeout" (user setting, seconds) through a repeater, no slot filter | switch to the other slot |

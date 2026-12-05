@@ -98,6 +98,7 @@ enum {
 	HRC6000_RS_STALL,	// timing stopped while busy
 	HRC6000_RS_TX_END,	// end of a direct mode transmission
 	HRC6000_RS_ALIGN,	// an aligned start's wait heard nothing for ALIGN_DEAF_TICKS
+	HRC6000_RS_NOISE,	// nothing taken, and unnumbered voice reports every frame for NOISE_RESTART_TICKS
 	HRC6000_RS_COUNT
 };
 
@@ -141,6 +142,9 @@ typedef struct {
 	uint32_t rx_no_call;	// class 0 reports with no superframe in progress on their slot (empty slot, after a call)
 	uint32_t rx_stale;	// class 0 reports repeating the number of the burst just taken on that slot
 	uint32_t rx_seq_fill;	// voice taken by sequence (the report had no usable number)
+	uint32_t rx_unanchored;	// class 0 reports with no number more than a superframe after the slot's last voice sync,
+				// header or numbered report: noise after a call, dropped
+	uint32_t rx_unnumbered_bad;	// class 0 reports with no number whose frames failed the FEC, dropped
 	uint32_t rx_seq_jump;	// voice whose number skipped ahead of the sequence (a burst missed)
 	uint32_t rx_seq_fix;	// voice whose number disagreed with the frames counted since the last burst: renumbered
 	uint32_t rx_lone;	// voice sync reports (class 1) with no header or superframe on their slot and no burst B
@@ -214,6 +218,7 @@ typedef struct {
 	uint8_t cc;		// color code of the superframe (from its header / bursts B-F): burst A has none on air
 	uint16_t sum;		// checksum of the voice taken last (tells a stale report from a new burst)
 	uint32_t tick;		// when
+	uint32_t anchor;	// tick of the superframe's last header, voice sync or numbered report (rx_unanchored)
 } hrc6000_dmr_vstate_t;
 
 typedef struct {
@@ -330,6 +335,8 @@ typedef struct {
 	bool restart_pending;
 	uint8_t restart_why;
 	bool idle_restarted;	// the quiet-period restart has been done
+	uint32_t noise_since;	// tick the current run of unnumbered no-call reports began (rx_noise_note)
+	uint32_t noise_last;	// tick of the run's last one
 	bool hold_due;		// ... its answer slot is over: the restart once the slot's report is no longer due
 	bool tx_hold;		// a direct transmission ended on our slot timing: restart if nothing comes (tx_hold)
 	// The burst taken last (repeat check)
