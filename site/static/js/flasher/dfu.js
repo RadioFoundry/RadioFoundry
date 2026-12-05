@@ -179,6 +179,7 @@ async function readString(device, index, timeoutMs) {
 	try {
 		const r = await timed(device.controlTransferIn({ requestType: "standard", recipient: "device", request: 6, value: 0x0300 | index, index: 0x0409 }, 255),
 			"string descriptor", timeoutMs);
+		if (r.status !== "ok") return null;
 		const b = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
 		return new TextDecoder("utf-16le").decode(b.subarray(2, Math.min(b[0], b.length)));
 	} catch (e) {
@@ -198,6 +199,7 @@ async function interfaceNames(device, timeoutMs) {
 			const get = async (n) => {
 				const r = await timed(device.controlTransferIn({ requestType: "standard", recipient: "device", request: 6, value: 0x0200, index: 0 }, n),
 					"configuration descriptor", timeoutMs);
+				if (r.status !== "ok") throw new DfuError(`USB transfer ${r.status}`);
 				return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
 			};
 			const head = await get(9);
@@ -222,24 +224,30 @@ export class WebUsbTransport {
 		this.names = names;
 	}
 
-	static async request(board) {
+	// original: the caller reads the original firmware too (version read, backup), so the radio switched on normally
+	// is not refused; it tells the two apart from fingerprint()
+	static async request(board, { original = false } = {}) {
 		const [vendorId, productId] = board.dfu_ids;
 		const device = await navigator.usb.requestDevice({ filters: [{ vendorId, productId }] });
-		return WebUsbTransport.open(device, board);
+		return WebUsbTransport.open(device, original ? null : board);
 	}
 
-	// board: refuse the radio switched on normally before claiming anything or sending a DFU request
+	// board: refuse the radio switched on normally before any DFU request. The strings are read before the claim; one
+	// still missing is read again after it, since a host may refuse control transfers to an unclaimed device
 	// timeoutMs: how long any one USB call may go unanswered
 	static async open(device, board = null, { timeoutMs = USB_TIMEOUT_MS } = {}) {
 		await timed(device.open(), "open", timeoutMs);
 		if (device.configuration === null) await timed(device.selectConfiguration(1), "select configuration", timeoutMs);
-		const all = await interfaceNames(device, timeoutMs);
-		const dfu = all.filter((x) => x.a.interfaceClass === 0xFE && x.a.interfaceSubclass === 0x01);
-		const names = dfu.map((x) => x.name);
-		if (board && normalMode(names, board)) {
+		const isDfu = (x) => x.a.interfaceClass === 0xFE && x.a.interfaceSubclass === 0x01;
+		let all = await interfaceNames(device, timeoutMs);
+		const refuse = async () => {
+			const names = all.filter(isDfu).map((x) => x.name);
+			if (!board || !normalMode(names, board)) return;
 			try { await device.close(); } catch (e) { /* gone */ }
 			throw new NormalModeError(names[0]);
-		}
+		};
+		await refuse();
+		const dfu = all.filter(isDfu);
 		if (!dfu.length) throw new DfuError("the device has no DFU interface");
 		const intf = dfu[0].num;
 		try {
@@ -247,6 +255,10 @@ export class WebUsbTransport {
 		} catch (e) {
 			if (e instanceof DfuError) throw e;
 			throw new DfuError(`cannot open the bootloader (${e.message}). Close other programs that use the radio.`);
+		}
+		if (dfu.some((x) => !x.name)) {
+			all = await interfaceNames(device, timeoutMs);
+			await refuse();
 		}
 		return new WebUsbTransport(device, intf, timeoutMs, all.map((x) => x.name).filter(Boolean));
 	}

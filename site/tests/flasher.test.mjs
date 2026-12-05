@@ -1089,6 +1089,35 @@ test("WebUSB transport reads interface strings the browser leaves out", async ()
 	assert.equal(deviceKind(spec, fp), "bootloader");
 	const orig = await WebUsbTransport.open(device(NORMAL), null);
 	assert.equal(deviceKind(spec, await orig.fingerprint()), "original");
+	// the version read and the backup open the radio switched on normally (request with original); the write refuses it
+	const had = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	Object.defineProperty(globalThis, "navigator", { configurable: true, value: { usb: { requestDevice: async () => device(NORMAL) } } });
+	try {
+		await assert.rejects(WebUsbTransport.request(board), NormalModeError);
+		const picked = await WebUsbTransport.request(board, { original: true });
+		assert.equal(deviceKind(spec, await picked.fingerprint()), "original");
+	} finally {
+		if (had) Object.defineProperty(globalThis, "navigator", had);
+		else delete globalThis.navigator;
+	}
+	// a host that refuses descriptor requests until the interface is claimed: read again after the claim, and the
+	// radio switched on normally is still refused before any DFU request
+	const claimFirst = (names) => {
+		const d = device(names);
+		const read = d.controlTransferIn;
+		let claimed = false;
+		d.claimInterface = async () => { d.calls.push("claimInterface"); claimed = true; };
+		d.controlTransferIn = async (setup, n) => {
+			if (!claimed) throw new DOMException("A transfer error has occurred.", "NetworkError");
+			return read(setup, n);
+		};
+		return d;
+	};
+	const late = claimFirst(NORMAL);
+	await assert.rejects(WebUsbTransport.open(late, board), NormalModeError);
+	assert.ok(!late.calls.includes("controlTransferOut"));
+	assert.equal(late.calls.at(-1), "close");
+	assert.deepEqual((await (await WebUsbTransport.open(claimFirst(LOADER), board)).fingerprint()).interfaces, LOADER);
 	// a device that gives no descriptor either: no strings, nothing refused, nothing thrown
 	const bare = device(LOADER);
 	bare.controlTransferIn = async () => ({ status: "stall", data: new DataView(new ArrayBuffer(0)) });
