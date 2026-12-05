@@ -187,13 +187,26 @@ CONFIG_LANG_IT ?= n
 CONFIG_LANG_FR ?= n
 # Chinese on the radio (core/ui/lang/zh.po): the Latin fonts have no glyph for it, so it brings a 16x16 CJK font of the
 # characters its catalog uses (core/ui/cjk_font_data.c, built by tools/cjkfont.py) and text the text layer decodes.
-# Off by default: about 27 KB of glyphs and 17 KB of text. Each radio with another display font needs its glyphs checked
-# against that font's height (docs/dev/translating.md)
+# Off by default: about 17 KB of glyphs and 17 KB of text. A build without the data flash face also carries the
+# channel and zone name characters (core/ui/cjk_font_names.c, about 10 KB; CONFIG_CJK_FONT_FLASH below reads them
+# from the face instead). Each radio with another display font needs its glyphs checked against that font's height
+# (docs/dev/translating.md)
 CONFIG_LANG_ZH ?= n
-# the CJK glyph table for Chinese channel names and text: built with CONFIG_LANG_ZH, but a board too small to show
-# Chinese (docs/build-config.md) turns it off and keeps the translated menus (it draws boxes for any Chinese). Needs
-# CONFIG_LANG_ZH (the radio's font has no glyph for the characters otherwise)
+# the CJK glyph tables for Chinese menus and text and, without the data flash face, channel and zone names: built with
+# CONFIG_LANG_ZH, but a board too small to show Chinese (docs/build-config.md) turns it off and keeps the translated
+# menus (it draws boxes for any Chinese). Needs CONFIG_LANG_ZH (the radio's font has no glyph for the characters
+# otherwise)
 CONFIG_CJK_GLYPHS ?= $(CONFIG_LANG_ZH)
+# the wider CJK face in the data flash (core/ui/cjk_font.c, docs/spec/ui.md 2.5): the built-in table keeps drawing the
+# catalog's characters, and the flash image (tools/cjkfont.py --out-bin --gb2312-level1, about 656 KB, the 3,755
+# common ideographs) draws the user's channel and zone names too, so the firmware leaves cjk_font_names.c out. Needs
+# a board with the area in its flash map (hal_flash_map_t.cjk_font_*); without a stored image the lookup falls back to
+# the built-in table. Needs CONFIG_LANG_ZH. The face itself is data in the data flash, not code; the lookup path adds
+# a little to the image
+CONFIG_CJK_FONT_FLASH ?= n
+# TFTP put/get cjkfont.bin (docs/spec/tftp.md 5.3): the way the flash face gets onto the radio. Needs CONFIG_TFTP
+# and CONFIG_CJK_FONT_FLASH
+CONFIG_TFTP_CJKFONT ?= n
 # the language the radio starts in, until the user picks one in Settings > Display > Language: one switch per language,
 # at most one on (with more, the first listed wins), off = English. Needs that language's switch. No flash cost
 CONFIG_LANG_DEFAULT_ES ?= n
@@ -354,7 +367,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
 
 
 FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
-	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS CJK_FONT_FLASH TFTP_CJKFONT LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
 	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW MBE2400
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
@@ -381,6 +394,9 @@ $(if $(and $(call feature_on,LANG_DEFAULT_FR),$(if $(call feature_on,LANG_FR),,x
 $(if $(and $(call feature_on,LANG_DEFAULT_ZH),$(if $(call feature_on,LANG_ZH),,x)),$(error CONFIG_LANG_DEFAULT_ZH=y needs CONFIG_LANG_ZH=y))
 $(if $(and $(call feature_on,DMR_AES),$(if $(call feature_on,DMR_PRIVACY),,x)),$(error CONFIG_DMR_AES=y needs CONFIG_DMR_PRIVACY=y))
 $(if $(and $(call feature_on,CJK_GLYPHS),$(if $(call feature_on,LANG_ZH),,x)),$(error CONFIG_CJK_GLYPHS=y needs CONFIG_LANG_ZH=y))
+$(if $(and $(call feature_on,CJK_FONT_FLASH),$(if $(call feature_on,LANG_ZH),,x)),$(error CONFIG_CJK_FONT_FLASH=y needs CONFIG_LANG_ZH=y))
+$(if $(and $(call feature_on,TFTP_CJKFONT),$(if $(call feature_on,CJK_FONT_FLASH),,x)),$(error CONFIG_TFTP_CJKFONT=y needs CONFIG_CJK_FONT_FLASH=y))
+$(if $(and $(call feature_on,TFTP_CJKFONT),$(if $(call feature_on,TFTP),,x)),$(error CONFIG_TFTP_CJKFONT=y needs CONFIG_TFTP=y))
 $(foreach f,SFR_DUALPATH_RX SFR_CWID,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,SFR),,x)),$(error CONFIG_$(f)=y needs CONFIG_SFR=y)))
 $(foreach f,DMR_TRUNK_TX,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,DMR_TRUNK),,x)),$(error CONFIG_$(f)=y needs CONFIG_DMR_TRUNK=y)))
 $(foreach f,DMR_TRUNK_SUPL DMR_TRUNK_GW,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,DMR_TRUNK_TX),,x)),$(error CONFIG_$(f)=y needs CONFIG_DMR_TRUNK_TX=y)))

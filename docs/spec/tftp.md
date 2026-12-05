@@ -4,10 +4,13 @@
 
 In USB network mode (`usb-network.md`) the radio runs a TFTP server on UDP port 69 at its own address:
 `get codeplug.bin` reads the codeplug, `put codeplug.bin` writes it, `get` and `put iddb.bin` do the same for the DMR
-ID database, `get info.txt` says who the radio is. Any standard TFTP client works (`tftp`, `curl tftp://`, tftpy).
-Switches: `CONFIG_TFTP` (= `CONFIG_DMR_IP_GATEWAY`), `CONFIG_TFTP_IDDB` (= `CONFIG_TFTP`, section 5). Code:
+ID database, `get` and `put cjkfont.bin` for the CJK glyph face, `get info.txt` says who the radio is. Any standard
+TFTP client works (`tftp`, `curl tftp://`, tftpy).
+Switches: `CONFIG_TFTP` (= `CONFIG_DMR_IP_GATEWAY`), `CONFIG_TFTP_IDDB` (= `CONFIG_TFTP`, section 5),
+`CONFIG_TFTP_CJKFONT` (needs `CONFIG_TFTP` and `CONFIG_CJK_FONT_FLASH`, section 5.3). Code:
 `core/net/tftp.c` (the protocol, no RTOS), `core/net/tftp_codeplug.c` (codeplug.bin, the staging and the commit),
-`core/net/tftp_iddb.c` (the ID database), `core/net/net_services.c` (the glue, info.txt). Written from RFC 1350, 2347, 2348 and 2349.
+`core/net/tftp_iddb.c` (the ID database), `core/net/tftp_cjkfont.c` (the glyph face),
+`core/net/net_services.c` (the glue, info.txt). Written from RFC 1350, 2347, 2348 and 2349.
 
 ## 1. Protocol
 
@@ -28,6 +31,7 @@ Switches: `CONFIG_TFTP` (= `CONFIG_DMR_IP_GATEWAY`), `CONFIG_TFTP_IDDB` (= `CONF
 |---|---|---|---|
 | `codeplug.bin` | yes | yes (section 4) | the codeplug image (section 3); a write may carry the ID database too (5.2) |
 | `iddb.bin` | yes | yes (section 5) | the DMR ID database alone (5.1). A read of a radio without one: error 1 |
+| `cjkfont.bin` | yes | yes (5.3) | the CJK glyph face alone, `CONFIG_TFTP_CJKFONT`. A read of a radio without one: error 1 |
 | `info.txt` | yes | no | `board`, `firmware`, `dmr_id`, `callsign`, `radio_ip`, `host_ip`, `mdns`, `codeplug` (open-firmware / builtin / none), `codeplug_write` (allowed / off), one `key: value` per line |
 
 No `settings.bin`: the settings record holds the privacy keys (`settings-store.md` 3.1), which the radio doesn't give
@@ -146,6 +150,31 @@ cut short: the two don't roll back together. A transfer that stops leaves no dat
 
 A read of codeplug.bin stays 716,384 bytes without the database: read `iddb.bin` for it.
 
+### 5.3 cjkfont.bin
+
+**Format: the flash face image alone**, the 32-byte header `tools/cjkfont.py --out-bin` writes and then the glyphs
+back to back (`core/ui/cjk_font.h`): magic `CJK1`, version, the first code point, the slot count, 32 bytes a glyph,
+the CRC-32 of the glyphs (the tool checks it; the radio read back every write instead). An image built with
+`--gb2312-level1` holds the 3,755 common ideographs. A slot is one code point's glyph, all zero when the face has
+none, so the radio indexes it without a search. Offered only with `CONFIG_TFTP_CJKFONT`; a board whose flash map has
+no `cjk_font` area refuses the write.
+
+Written in place like iddb.bin, in the same order: the sector holding the header is erased first (the radio falls
+back to the built-in table), the glyphs are programmed as they arrive, each sector erased as the data reaches it and
+read back, and the header is programmed last into its still erased bytes. A transfer that stops leaves no face,
+never a half one. The area holds nothing but the face: no journal, no commit record and no staging area are
+involved. The header must pass the same checks the reader applies (magic, version, glyph size, the code points in
+the BMP, the slots fitting the area) before anything is erased. Writes follow the same rules as codeplug.bin:
+refused while TFTP codeplug writes are off or the flash region is foreign. After a commit the reader's cache is
+dropped (`cjk_font_flash_reset`), so the next character drawn comes from the new face.
+
+| Step | What |
+|---|---|
+| RRQ | The stored face: size = 32 + count x 32. No face (no header): error 1 |
+| WRQ | `tsize`, when given, must be at least 32 (else error 3). Nothing is erased yet |
+| DATA | The header is taken first (it may span blocks at the smallest blksize), checked, and checked against `tsize` (32 + count x 32, else error 3); then the sector holding it is erased. Then the glyphs. Bytes past the header's count: error 3 |
+| Last DATA | The size must be 32 + count x 32 (else error 0, no face). Then the header is programmed and read back, the reader reset, the last ACK |
+
 ## 6. Tests
 
 - Host: `tests/host/tftpTest.c` with the real gateway and a client in the test: reads with and without options, an
@@ -162,6 +191,9 @@ A read of codeplug.bin stays 716,384 bytes without the database: read `iddb.bin`
   one too long and one too short leaving no database, a combined codeplug.bin past 1,179,648 bytes, the old-size
   image, a combined one without `tsize` and one cut short inside its database each keeping the radio's, and a
   refused codeplug that keeps its database. The short transfers go to `tftpTest.pcap`, checked by tshark.
+- Host: `tests/host/cjkFontFlashTest.c` — the flash face on a simulated NOR: header validation, the fallback to a
+  stored image, blank slots, the glyph cache and its reset; and cjkfont.bin through the TFTP file: a whole transfer
+  read back, refusals before any erase, a transfer that stops leaving no face, and writes off.
 - HIL: `tests/hil/test_net_services.py` (`--allow-usb-switch`): `info.txt`, two reads of `codeplug.bin` identical and
   equal to the stored image; with `--allow-codeplug-write` also: back up, write a channel rename, read it back, write
   the backup again and verify it byte for byte, as `test_cps.py` does over the CPS.
