@@ -23,6 +23,9 @@
 #if CONFIG_CPS_FAST
 #include "cps/cps_fast.h"
 #endif
+#if CONFIG_TFTP
+#include "net/tftp_codeplug.h"
+#endif
 #if CONFIG_DMR_IP_GATEWAY
 #include "hostlink/hostlink_net.h"
 #include "dmr/ipGateway.h"
@@ -63,7 +66,7 @@
 #define HOSTLINK_TASK_STACK	544
 #endif
 #define POLL_IDLE_MS		20	// the housekeeping pass while nothing arrives: each costs 150-400 us of cold code
-#define POLL_MS			5	// hotspot, CPS and USB network housekeeping while nothing arrives
+#define POLL_MS			5	// hotspot, CPS, a codeplug commit and USB network housekeeping while nothing arrives
 #define READ_CHUNK		64
 #define CPS_GAP_MS		3	// a new CPS request starts after this much quiet (open-firmware-cps.md 1.2)
 #define PPP_FLAG		0x7E	// starts every PPP frame (RFC 1662); no other protocol here starts a request with it
@@ -153,8 +156,8 @@ bool hostlink_network_mode(void)
 
 // How long a pass waits for input. 20 ms when the serial port is idle or carries PPP, whose bytes wake the wait. The 5 ms
 // pass stays where the pass itself does the work: hotspot mode (MMDVM timing), CPS (a request without a length ends at
-// a gap), a fast codeplug commit (one sector a pass, while the editor polls only every 50 ms) and a USB network link
-// (its frames don't wake the wait, the pass collects them)
+// a gap), a codeplug commit by the fast protocol or TFTP (one sector a pass, while the client only polls or waits) and
+// a USB network link (its frames don't wake the wait, the pass collects them)
 static uint32_t poll_ms(hostlink_mode_t m)
 {
 	if (m != HOSTLINK_IDLE) {
@@ -169,6 +172,11 @@ static uint32_t poll_ms(hostlink_mode_t m)
 #endif
 	if (hostlink_network_mode()) {
 #if CONFIG_NET_PPP
+#if CONFIG_TFTP
+		if (tftp_codeplug_writing()) {
+			return POLL_MS;	// a TFTP codeplug commit copies one sector a pass too
+		}
+#endif
 		return ppp_running() ? POLL_IDLE_MS : POLL_MS;
 #else
 		return POLL_MS;

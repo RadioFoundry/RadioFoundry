@@ -70,7 +70,7 @@ link's loop (`core/hostlink/hostlink.c`) and the tick.
 
 | Item | Value |
 |---|---|
-| Counts from | the host link's last pass of its loop. The loop waits at most `POLL_MS` (5 ms: hotspot, CPS, USB network) or `POLL_IDLE_MS` (20 ms: idle serial, PPP) for input, so an idle link passes several times a second |
+| Counts from | the host link's last pass of its loop. The loop waits at most `POLL_MS` (5 ms: hotspot, CPS, a codeplug commit, USB network) or `POLL_IDLE_MS` (20 ms: idle serial, PPP) for input, so an idle link passes several times a second |
 | Fires | `WATCHDOG_STALL_MS` (60 s) after it. No operation the loop runs takes that long: flash work waits by `hal_delay_ms`, and stub entry turns interrupts off first |
 | Never | before the loop's first pass, with the watchdog stopped, or while a bench test starves the idle task |
 | Record | kind 6, `cause` the ms since the last pass; the snapshot (1.2) shows what the host link's task (`host`) waits on |
