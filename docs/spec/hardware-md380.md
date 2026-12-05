@@ -704,18 +704,27 @@ Roaming reads this RSSI (the IF chain's level on an ADC) as the site signal ([dm
 DAC1 is the APC reference, scaled from the calibration's power rows (11.2), 1 W and 5 W. TX is refused
 without an accepted calibration table (no safe uncalibrated drive is known).
 
-Five power levels. The values are drafts, to be set with a wattmeter
-([power-calibration.md](../testing/power-calibration.md)); the debug link's `radio tx-drive` keys any drive.
+Five power levels, each from the radio's own rows ([power-calibration.md](../testing/power-calibration.md)); the
+debug link's `radio tx-drive` keys any drive, and `radio pa-sweep` sweeps the drive during an FM transmission.
 
 | Level | Name | Drive |
 |---|---|---|
-| 0 | 100 mW | 56.5 % of the 1 W row |
+| 0 | 100 mW | 61.5 % of the 1 W row |
 | 1 | 500 mW | 80.7 % of the 1 W row |
 | 2 | 1 W | the 1 W row |
-| 3 | 2.5 W | 45 % of the way from the 1 W row to the 5 W row (not measured) |
+| 3 | 2.5 W | 29 % of the way from the 1 W row to the 5 W row |
 | 4 | 5 W | the 5 W row |
 
-Levels 0 and 1 come from a drive sweep on the SDR bench (UHF radio, 432 MHz, DMR bursts, relative to the 1 W row's
+The parts come from a drive sweep at 400, 420, 440, 460 and 480 MHz on a UHF radio: each has the smallest worst-case
+error over the five points. The 1 W row itself reads 0.84-1.77 W over the band, and every level carries that spread.
+Output with the old and the new parts, W:
+
+| Level | Old part | 400 MHz | 420 MHz | 440 MHz | 460 MHz | 480 MHz |
+|---|---|---|---|---|---|---|
+| 100 mW | 56.5 % | 0.17 | 0.14 | 0.12 | 0.03 | 0.01 |
+| 2.5 W | 45 % | 3.75 | 3.87 | 3.56 | 2.67 | 3.39 |
+
+The PA's turn-on, from an earlier sweep on the SDR bench (UHF radio, 432 MHz, DMR bursts, relative to the 1 W row's
 drive 1115; the 5 W row is 2119):
 
 | Drive | 300 | 400 | 500 | 600 | 700 | 800 | 950 |

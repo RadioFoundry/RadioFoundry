@@ -970,19 +970,13 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
 // The PA drive set over the debug link for the next transmission (power calibration; hal_radio_t.tx_drive), 0 = the
 // level's. Any task sets it; tx_off clears it
 static volatile uint16_t drive_override;
+// An FM transmission's top level drive at its frequency (hal_radio_t.tx_drive_top), 0 otherwise
+static volatile uint16_t fm_top;
 
-// Board power level -> DAC1 value (hardware-md380.md 5.6). Five levels: 2 and 4 are the calibration's 1 W and 5 W
-// rows, 0 and 1 fractions of the 1 W row's drive, 3 between the rows. Draft values, to be set with a wattmeter
+// Board power level -> DAC1 value (md380_cal_level_drive)
 static uint32_t power_to_dac(const md380_cal_point_t *cal, uint8_t level)
 {
-	uint32_t lo = cal->power_dac[0], hi = cal->power_dac[1];
-	switch (level) {
-	case 0: return lo * 565u / 1000u;
-	case 1: return lo * 807u / 1000u;
-	case 2: return lo;
-	case 3: return hi > lo ? lo + (hi - lo) * 45u / 100u : lo;
-	default: return hi;
-	}
+	return md380_cal_level_drive(cal, level);
 }
 
 // Enter FM TX: receiver off, HR_C5000 FM TX, synthesizer to the transmit VCO and locked, then the PA. Refused
@@ -1041,6 +1035,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		rx(r.rx_hz, r.rx_bw, NULL);
 		return false;
 	}
+	fm_top = (uint16_t)power_to_dac(&cal, (uint8_t)(board.power_count - 1));
 	pa_on(drive);
 	r.tx_on = true;
 #if CONFIG_SUBTONE
@@ -1068,6 +1063,7 @@ static void tx_end(bool keep)
 	if (r.mode == RADIO_MODE_DMR) {
 		dmr_disarm();	// after DMR_EV_TX_DONE this only disarms; before it, the transmission is cut
 	}
+	fm_top = 0u;
 	pa_off();
 	if (r.rx_valid) {
 		rx_set(r.rx_hz, r.rx_bw, NULL, keep);
@@ -1096,6 +1092,26 @@ static bool tx_drive(uint16_t drive)
 		return false;
 	}
 	drive_override = drive;
+	return true;
+}
+
+// The PA drive sweep (radio/pa_sweep.h): DAC1 at once during an FM transmission; the drive stays where the sweep
+// leaves it until the transmission ends
+static uint16_t tx_drive_top(void)
+{
+	return fm_top;
+}
+
+static bool tx_drive_now(uint16_t drive)
+{
+	if (fm_top == 0u || drive > DAC_MAX) {
+		return false;
+	}
+	dac1_set(drive);
+	if (fm_top == 0u) {	// tx_end ran between the check and the write: the PA is off, so is the drive
+		dac1_set(0);
+		return false;
+	}
 	return true;
 }
 
@@ -1192,6 +1208,8 @@ const hal_radio_t md380_radio = {
 #endif
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
+	.tx_drive_top = tx_drive_top,
+	.tx_drive_now = tx_drive_now,
 };
 
 void md380_radio_diag(md380_radio_diag_t *d)

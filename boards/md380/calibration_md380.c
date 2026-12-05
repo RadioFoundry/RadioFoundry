@@ -6,6 +6,7 @@
 #include <string.h>
 #include "md380.h"
 #include "radio/cal_curve.h"
+#include "radio/pa_level.h"
 
 #define CAL_SIZE	512u
 #define POINTS		9u
@@ -221,4 +222,18 @@ uint8_t md380_cal_byte(uint16_t offset)
 int16_t md380_rssi_dbm(uint16_t raw)
 {
 	return (int16_t)((int32_t)raw * 7 / 200 - 170);
+}
+
+// Levels 2 and 4 are the 1 W and 5 W rows; 0 and 1 parts of the 1 W row's drive, 3 between the rows. The parts come
+// from a drive sweep over the band
+uint16_t md380_cal_level_drive(const md380_cal_point_t *cal, uint8_t level)
+{
+	uint16_t lo = cal->power_dac[0], hi = cal->power_dac[1];
+	switch (level) {
+	case 0: return pa_level_part(lo, 615u);
+	case 1: return pa_level_part(lo, 807u);
+	case 2: return lo;
+	case 3: return hi > lo ? (uint16_t)(lo + (hi - lo) * 29u / 100u) : lo;
+	default: return hi;
+	}
 }
