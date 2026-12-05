@@ -807,6 +807,7 @@ static void init(void)
 	spur.spurs = uvf_variant.rf_spurs;
 	spur.spurs_n = uvf_variant.rf_spurs_n;
 	at1846s_set_spurs(&r.rf, &spur);
+	at1846s_set_dmr_agc(&r.rf, uvf_variant.rf_dmr_agc);
 	count(at1846s_init(&r.rf));
 
 	while ((uint32_t)(hal_millis() - pwd_ms) < C6000_PWD_WAIT_MS) {

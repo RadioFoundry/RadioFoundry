@@ -48,6 +48,8 @@ typedef struct {
 	uint32_t rf_spur_step_hz;
 	const at1846s_spur_t *rf_spurs;
 	uint8_t rf_spurs_n;
+	// AT1846S DMR AGC target (at1846s_set_dmr_agc, hardware-dm1701.md 5.5), or 0 for the driver's
+	uint8_t rf_dmr_agc;
 	// The channel knob counts the other way: the same pins, the A and B phases swapped on the board (10.3)
 	bool enc_reverse;
 	// Board start-up after the shared one (board_init), or NULL: GPS and the radio's own checks
