@@ -77,6 +77,25 @@ static const hal_bcast_t fake_bcast = {
 	.volume = b_volume, .status = b_status, .audio = b_audio,
 };
 
+#if CONFIG_DUAL_WATCH
+// A second receiver for dual watch: it takes any channel, and has a call when r2.active is set
+static struct {
+	bool on, audio, active;
+} r2;
+static bool r2_tune(const rx2_tune_t *t) { (void)t; r2.on = true; return true; }
+static void r2_stop(void) { r2.on = r2.audio = false; }
+static void r2_status(rx2_status_t *st)
+{
+	memset(st, 0, sizeof(*st));
+	st->up = st->tuned = true;
+	st->active = r2.on && r2.active;
+	st->heard = st->active && r2.audio;
+	st->rssi_dbm = -80;
+}
+static void r2_audio(bool on) { r2.audio = on; }
+static const hal_rx2_t fake_rx2 = { .tune = r2_tune, .stop = r2_stop, .status = r2_status, .audio = r2_audio };
+#endif
+
 static void r_init(void) {}
 static void r_set_mode(radio_mode_t m) { (void)m; hw.am = false; }
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
@@ -165,6 +184,9 @@ const board_t board = {
 	.bands = bands,
 	.band_count = 4,
 	.bcast = &fake_bcast,
+#if CONFIG_DUAL_WATCH
+	.rx2 = &fake_rx2,
+#endif
 	.power_count = 3,
 	.power_names = power_names,
 	.power_default = 1,
@@ -291,6 +313,9 @@ static void start(void)
 	sim_reset();
 	memset(&hw, 0, sizeof(hw));
 	memset(&bc, 0, sizeof(bc));
+#if CONFIG_DUAL_WATCH
+	memset(&r2, 0, sizeof(r2));
+#endif
 	setup_codeplug();
 	now = 1000;
 	settings_init();
@@ -583,6 +608,45 @@ static void test_bcast_dead(void)
 	ptt(false);
 }
 
+#if CONFIG_DUAL_WATCH
+// Dual watch with a station on the selected channel and the second receiver on the other: the main receiver stays on
+// the station, so it plays; a call on the other channel takes the speaker, and the station plays again after it
+static void test_bcast_dual_rx2(void)
+{
+	start();
+	const radio_dual_ref_t station = { false, 0, 6 }, simplex = { false, 0, 2 };
+	radio_req_t r = { RREQ_DUAL, (int32_t)radio_dual_arg(&station, true), radio_dual_arg(&simplex, false) };
+	radio_sm_request(&sm, &r, now);
+	run(200);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.view.rx2 && sm.view.bcast && r2.on);
+	// The second receiver's path is open while the station is no call of its own: it plays only with a call (heard)
+	CHECK(sm.view.state == RS_RX && bc.audio && !hw.audio && r2.audio);
+	run(2000);	// it stays: no retune, still playing
+	CHECK(sm.view.bcast && bc.audio && sm.view.zone_pos == 6);
+	CHECK((sm.view.leds & RADIO_LED_GREEN) == 0);	// a station playing isn't a call
+
+	r2.active = true;	// a call on the other channel
+	run(100);
+	CHECK(!bc.audio && r2.audio && !hw.audio && sm.view.bcast);
+	r2.active = false;
+	run(100);
+	CHECK(bc.audio && r2.audio);
+
+	// PTT on a station is refused, and silences the station while it is held
+	ptt(true);
+	CHECK(sm.view.state == RS_TX_DENIED && !bc.audio && hw.tx_calls == 0);
+	ptt(false);
+	run(100);
+	CHECK(bc.audio);
+
+	// The watch ends: the station plays on alone
+	r = (radio_req_t){ RREQ_DUAL, 0, 0 };
+	radio_sm_request(&sm, &r, now);
+	run(100);
+	CHECK(sm.view.scan == SCAN_OFF && !r2.on && bc.audio);
+}
+#endif
+
 // The broadcast step: 200 kHz between odd tenths of a MHz, from on or off that grid, or 100 kHz
 static void test_bcast_step(void)
 {
@@ -688,6 +752,9 @@ int main(void)
 	test_vfo_steps();
 	test_bcast_channel();
 	test_bcast_dead();
+#if CONFIG_DUAL_WATCH
+	test_bcast_dual_rx2();
+#endif
 	test_bcast_step();
 	test_bcast_vfo();
 	printf("# radioListenBandsTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");

@@ -699,7 +699,9 @@ static void reset_tone(radio_sm_t *sm)
 enum { APRS_RF_OFF = 0, APRS_RF_LISTEN, APRS_RF_KEYUP, APRS_RF_SEND };
 
 // A broadcast station is listened to, not squelched: the state stays RX (so the screen shows the level; the LED stays
-// off, outputs()) whatever the signal, and the audio plays. A scan keeps the squelch to stop on stations
+// off, outputs()) whatever the signal, and the audio plays. A scan keeps the squelch to stop on stations. Dual watch
+// with the second receiver on the other channel isn't one: the main receiver stays on the station (rx2_on), so it
+// plays, and pauses while the other channel has a call (outputs())
 static bool bcast_listening(const radio_sm_t *sm)
 {
 #if CONFIG_BCAST_FM
@@ -708,7 +710,11 @@ static bool bcast_listening(const radio_sm_t *sm)
 	own_rx = sm->aprs_phase == APRS_RF_OFF;
 #endif
 #if CONFIG_SCAN
-	if (scan_on(&sm->scan)) {
+	bool stays = false;
+#if CONFIG_DUAL_WATCH
+	stays = sm->scan.kind == SCAN_DUAL && sm->rx2_on;
+#endif
+	if (scan_on(&sm->scan) && !stays) {
 		return false;
 	}
 #endif
@@ -809,6 +815,22 @@ static bool channel_read(uint16_t number, channel_t *ch)
 	return true;
 }
 
+#if CONFIG_BCAST_FM
+// The second receiver has a call on the other channel now (dual watch)
+static bool rx2_call(const radio_sm_t *sm)
+{
+#if CONFIG_DUAL_WATCH
+	if (board.rx2 != NULL && sm->rx2_on) {
+		rx2_status_t st;
+		board.rx2->status(&st);
+		return st.active;
+	}
+#endif
+	(void)sm;
+	return false;
+}
+#endif
+
 // Speaker and LEDs follow the state; only changes go to the board
 // FM: the board's speaker path follows the squelch (or the monitor). DMR voice goes out as PCM from the vocoder
 // (core/dmr/ambe routes the speaker itself), except with a modem that plays the voice itself (CAP_MODEM_VOICE): its
@@ -866,9 +888,10 @@ static void outputs(radio_sm_t *sm)
 	// A refused PTT silences the station as it closes an FM channel's open squelch (open above), unless a call goes on
 	// playing through it (deny_rx); Monitor still plays it (#1130)
 	bool bcast_play = bcast && !tx && bcast_listening(sm) && (sm->view.state != RS_TX_DENIED || sm->deny_rx);
-	if (sm->bcast_on && sm->bcast_audio_out != (int8_t)((open || bcast_play) && bcast)) {
-		sm->bcast_audio_out = (int8_t)((open || bcast_play) && bcast);
-		board.bcast->audio((open || bcast_play) && bcast);
+	bool bcast_out = (open || bcast_play) && bcast && !rx2_call(sm);	// a call on the other channel wins (dual watch)
+	if (sm->bcast_on && sm->bcast_audio_out != (int8_t)bcast_out) {
+		sm->bcast_audio_out = (int8_t)bcast_out;
+		board.bcast->audio(bcast_out);
 	}
 #endif
 	bool spk = open && !bcast;
@@ -901,7 +924,8 @@ static void outputs(radio_sm_t *sm)
 #if CONFIG_DUAL_WATCH
 	// The second receiver has the speaker while the selected channel is quiet: that one's calls always win
 	if (board.rx2 != NULL) {
-		int8_t on = (int8_t)(sm->rx2_on && !tx && !(green && !muted));	// a muted APRS carrier doesn't hold it
+		// A muted APRS carrier doesn't hold it, nor a broadcast station: that one plays only while the other is quiet
+		int8_t on = (int8_t)(sm->rx2_on && !tx && !(green && !muted && !bcast));
 		if (sm->rx2_audio_out != on) {
 			sm->rx2_audio_out = on;
 			board.rx2->audio(on != 0);
