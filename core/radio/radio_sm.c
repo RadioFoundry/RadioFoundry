@@ -9669,15 +9669,29 @@ uint8_t radio_volume_stored(uint8_t step)
 	return (uint8_t)(0x80u | ((step > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : step) + 1u));
 }
 
+// The transmitter is in use: a transmission, or DMR keying between its bursts
+static bool tx_keyed(const radio_sm_t *sm)
+{
+	bool tx = sm->view.state == RS_TX;
+#if CONFIG_DMR
+	tx = tx || sm->dmr_keyed;
+#endif
+	return tx;
+}
+
 // Follow a volume knob the MCU reads (soft volume): pass changes of 2 % or more, and the ends exactly. A radio with
 // no knob (volume() = -1) gets the stored step instead, and a knob radio the debug link's override. A radio that can
 // read its knob but can't set the volume only records where the knob is (radio-features.md 4.2)
-static void follow_volume(radio_sm_t *sm)
+static void follow_volume(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (board.power == NULL || board.power->volume == NULL) {
 		return;
 	}
-	int v = board.power->volume();
+	// A knob that sets the loudness itself is only watched here, and switching between transmit and receive can
+	// disturb its reading: the last position stands while the transmitter is in use and for a moment after
+	bool hold = !radio_volume_settable() && sm->knob_seen >= 0 &&
+		(tx_keyed(sm) || (sm->tx_end_ms != 0 && now_ms - sm->tx_end_ms < RADIO_KNOB_TX_QUIET_MS));
+	int v = hold ? sm->knob_seen : board.power->volume();
 	if (v >= 0) {
 		// The knob's own position, with the same 2 % filter as the level below, in force or not: the UI shows the
 		// unlock hint when a held knob turns
@@ -9724,11 +9738,7 @@ static void follow_volume(radio_sm_t *sm)
 // instead gets the reading a second for display, and nothing acts on it: no thresholds are defined for a supply
 static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 {
-	bool tx = sm->view.state == RS_TX;
-#if CONFIG_DMR
-	tx = tx || sm->dmr_keyed;
-#endif
-	if (tx) {
+	if (tx_keyed(sm)) {
 		sm->tx_end_ms = now_ms;
 		return;
 	}
@@ -9990,7 +10000,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		reload(sm, now_ms);
 		persist(sm, now_ms);
 	}
-	follow_volume(sm);
+	follow_volume(sm, now_ms);
 	battery_poll(sm, now_ms);
 #if CONFIG_RADIO_DETOUR
 	detour_poll(sm, now_ms);
