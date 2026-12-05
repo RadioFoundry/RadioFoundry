@@ -3,8 +3,10 @@
 
 # ASL3 USRP channel driver: observed behavior
 
-Behavioral spec of AllStarLink 3's USRP channel driver, written on the dirty side of the clean-room process
-(docs/CLEANROOM.md) for the USRP ADPCM work (#1023, docs/spec/usrp-adpcm.md). Prose and tables only.
+Behavioral spec of AllStarLink 3's USRP channel driver for the USRP ADPCM work (#1023, docs/spec/usrp-adpcm.md),
+written by a separate spec writer under docs/CLEANROOM.md. Prose and tables only. It was used only to settle the UDP
+port, the frame layout and whether the driver accepts ADPCM (it does not). No code was taken from it or from the
+sources it lists.
 
 Each statement is tagged: **[S]** from source, **[D]** from docs, **[I]** from issues and discussions, **[N]**
 inferred.
