@@ -173,10 +173,14 @@ typedef struct {
 	// The speaker line out gain, GCR_DACL bits 5:0 (hrc7000_set_dac_gain; 0 = 0 dB). Power-on init and FM receive write
 	// this one, so a board's soft volume on the PCM path survives them
 	uint8_t dac_gain;
+	// DAC_CONTROL (modem-hrc7000.md 4, step 14): b31 offset code, b5 / b4 power down DAC A / B, b2 / b1 low power DAC
+	// A / B. Set before power_on_init; 0 = HRC7000_DAC_CONTROL_DEF (DAC B powered down)
+	uint32_t dac_control;
 } hrc7000_t;
 
 #define HRC7000_RF_TX_LEAD_DEF	31u	// 3.1 ms (gotchas 2.4)
 #define HRC7000_TX_PRE_ON_DEF	4u	// 0.4 ms, the chip's reset value
+#define HRC7000_DAC_CONTROL_DEF	0x8000001Bu
 
 static inline void hrc7000_wr(hrc7000_t *d, uint32_t off, uint32_t v) { d->regs[off / 4u] = v; }
 static inline uint32_t hrc7000_rd(hrc7000_t *d, uint32_t off) { return d->regs[off / 4u]; }
