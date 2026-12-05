@@ -2,6 +2,42 @@
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 <!-- The FAQ in Italian: as en.md, which says how to add an item -->
 
+## RadioFoundry può rendere inutilizzabile la mia radio?
+
+No. RadioFoundry non tocca mai il bootloader né la calibrazione di fabbrica. Dovresti sempre poter avviare il bootloader con la sequenza di tasti della tua radio e caricare il firmware di fabbrica. [Altro](../../docs/user/02-installing.md#going-back-to-the-stock-firmware)
+
+## RadioFoundry avrà P25 Fase 2?
+
+No. I chip di queste radio non possono trasmettere né ricevere la modulazione della Fase 2 (H-CPM e H-DQPSK). Gestiscono i modi FSK a 4 livelli: DMR, P25 Fase 1 e NXDN. Lo stesso vale per TETRA.
+
+## RadioFoundry farà 700 o 800 MHz?
+
+No. Il firmware supporta le gamme di TX e RX per cui è stata costruita ogni radio. [Altro](../../docs/user/23-radios.md)
+
+## Ma mi servono Fase 2 e 700/800 MHz per il sistema di servizio pubblico della mia zona
+
+Queste radio sono progettate come radio radioamatoriali, e nella maggior parte dei paesi non è legale trasmettere con esse fuori dalle bande radioamatoriali. La scansione è secondaria: siamo contenti che aiuti alcuni, ma non è lo scopo del progetto.
+
+## Un fork dice di fare 700/800 MHz, o di scansionare molto più veloce
+
+I filtri passa-banda di ogni radio rendono sordo il ricevitore poco fuori dalla sua gamma di progetto, e trasmettere fuori da essa può danneggiare l'amplificatore di potenza. Per la scansione a banda larga un SDR è la scelta migliore.
+
+## Perché i canali di servizio pubblico devono essere solo RX?
+
+Un sistema trunked può registrare la tua radio senza che tu lo sappia, e poi la rileva come radio illegale. Abusi ripetuti potrebbero portare a ordini di rimozione contro RadioFoundry. **Non programmare mai un canale di servizio pubblico per trasmettere.**
+
+## Perché RadioFoundry scansiona più lento di un fork?
+
+La sua velocità di scansione funziona su ogni radio e in ogni modo, e la stiamo regolando per ogni radio sul banco SDR. Alcune scansioni veloci viste nei fork saltano una chiamata per due o tre passaggi, o si fermano solo quando inizia la voce. La nostra si ferma al primo passaggio, sulle intestazioni della chiamata, così non si perde nulla. [Altro](../../docs/user/12-scan.md)
+
+## Come faccio qualcosa su un fork di RadioFoundry?
+
+Chiedi al sito di quel fork. Supportiamo il firmware principale di RadioFoundry e non abbiamo informazioni sui fork. Siamo contenti che si facciano fork, e speriamo che restituiscano le loro aggiunte al progetto.
+
+## Perché RadioFoundry non aggiunge una funzione che ha un fork?
+
+Alcune aggiunte dei fork hanno problemi di brevetti, legali o di trade dress: codec, schermate che imitano prodotti di aziende note per le cause legali, strumenti per manomettere le radio. Rispettiamo la legge statunitense e non rischieremo ordini di rimozione. [Altro](../../docs/user/21-faq.md)
+
 ## La radio è in un'altra lingua dopo un aggiornamento
 
 Premi Menu, poi 7 (Impostazioni), 2 (Schermo) e Su una volta per arrivare a Lingua, l'ultima riga. Premi OK e scegli Italiano. La scelta Lingua della radio nel programma di installazione web imposta la lingua con cui parte la radio, e un ripristino di fabbrica torna a quella. [Altro](../../docs/user/17-settings.md#display-key-2)
@@ -45,10 +81,6 @@ Solo il cavo di programmazione della radio. Per collegarlo a un telefono o table
 ## Il trunking DMR Tier III non mi funziona
 
 È stato provato con veri ripetitori Tier III RadioFoundryGateway, hotspot duplex e simulatori software, con le implementazioni del protocollo confrontate e convalidate su catture di pacchetti di sistemi Tier III commerciali. Apri una segnalazione con i dettagli: il sistema, i suoi canali di controllo e di traffico, le impostazioni del sistema nel codeplug e cosa mostra la radio, con le informazioni di supporto dalla pagina Supporto. [Altro](../../docs/user/09-dmr.md#trunked-systems)
-
-## RadioFoundry supporterà P25 Fase 2?
-
-No. I componenti del ricetrasmettitore RF di queste radio non possono trasmettere né ricevere la modulazione della Fase 2 (H-CPM e H-DQPSK). Lo stesso vale per TETRA. [Altro](../../docs/user/07-channels-zones-vfo.md#p25-trunked-channels)
 
 ## Una radio solo FM può fare DMR o gli altri modi digitali?
 
