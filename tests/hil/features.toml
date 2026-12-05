@@ -217,6 +217,10 @@ spec = "docs/spec/radio-features.md"
 switch = "DUAL_WATCH"
 spec = "docs/spec/radio-features.md"
 
+[feature.scan_bench]
+switch = "SCAN_BENCH"
+spec = "docs/dev/scan-timing.md"
+
 [feature.beep]
 switch = "BEEP"
 spec = "docs/spec/radio-features.md"
