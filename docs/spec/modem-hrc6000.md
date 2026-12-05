@@ -1051,7 +1051,9 @@ and drop against the chunks.
 ### 10.6 Receive through the FM copy
 
 For a profile the correlator can't take, on a board whose RF chip gives the chip the unfiltered discriminator in its
-DMR set-up (`stm32_hrc_dmr_board_t.air_tap`). The chip's FM receive RAM is a copy of what its FM demodulator hears;
+DMR set-up (`stm32_hrc_dmr_board_t.air_tap`). A board whose correlator records don't read right sets `air_rx_copy`
+as well, and receives every profile this way: the fit drops the correlator's receive, as for a chip without it (10.7).
+Which boards do is on their hardware pages. The chip's FM receive RAM is a copy of what its FM demodulator hears;
 the driver feeds the core's soft modem (`core/air/air_softmodem.c`, [air-interface.md](air-interface.md)) from it.
 Transmit stays 10.3, so a profile the chip can't send gets no fit at all.
 

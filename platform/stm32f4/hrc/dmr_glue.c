@@ -989,6 +989,11 @@ static const hal_baseband_t *air_tap(void)
 	return hooks != NULL ? hooks->air_tap : NULL;
 }
 
+static bool air_copy_only(void)
+{
+	return air_tap() != NULL && hooks->air_rx_copy;
+}
+
 // The chip's description (the HR_C5000 has no physical layer receive), NULL before stm32_hrc_dmr_init
 static const hrc_chip_t *air_chip(void)
 {
@@ -997,7 +1002,7 @@ static const hrc_chip_t *air_chip(void)
 
 static uint32_t air_fit(const air_profile_t *p)
 {
-	uint32_t f = hrc6000_air_fit_tap(p, air_chip(), air_tap());
+	uint32_t f = hrc6000_air_fit_tap(p, air_chip(), air_tap(), air_copy_only());
 	if (f != 0 && (hooks == NULL || !hooks->air_verified)) {
 		f |= AIR_FIT_UNTESTED;
 	}
@@ -1013,7 +1018,7 @@ static void air_take(void)
 	eng.txq_tail = eng.txq_head;
 	air_lost.seen = 0;	// the session's stats start at 0
 	hrc6000_air_init(AIR, eng.dev, &ops, &((air_mem_t *)(void *)eng.evq)->b, AIR_SM,
-			 air_tap());
+			 air_tap(), air_copy_only());
 }
 
 // Rule 1 (hal_air.h): in DMR the speaker carries only the codec's PCM, and in the FM copy set-up the chip's FM
@@ -1022,7 +1027,7 @@ static void air_take(void)
 static bool air_open(const air_profile_t *p, air_event_cb_t cb, void *ctx)
 {
 	if (hooks == NULL || !active || air_on || hrc6000_dmr_is_transmitting(&eng)
-	    || hrc6000_air_fit_tap(p, air_chip(), air_tap()) == 0) {
+	    || hrc6000_air_fit_tap(p, air_chip(), air_tap(), air_copy_only()) == 0) {
 		return false;
 	}
 	air_cb = cb;
