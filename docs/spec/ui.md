@@ -45,8 +45,10 @@ line ("No calls heard yet") is centered in the region. While a hardware option i
 the board asks for, or one waiting for a restart) the idle region says so first, in the warning color ("Set: Board
 revision", or "Restart to apply"), with "Transmit waits for it" under it where there is a second line, and the hint
 row gives the place to set it ("Settings>Advanced>Hardware") or "Turn the radio off and on". PTT then shows the same
-reason (`TXDENY_HWOPT`). Text that doesn't fit is shortened (an alternate, the name
-dropped, then an ellipsis), never drawn in a smaller font.
+reason (`TXDENY_HWOPT`). While receiving, the region's signal line is the meter (ten segments, -120 to -60 dBm) with
+the reading right-aligned in a field as wide as "-120 dBm", whatever its digits, so the meter keeps its length when
+the reading passes from -99 to -100; the DMR call screen's signal line is the same. Text that doesn't fit is
+shortened (an alternate, the name dropped, then an ellipsis), never drawn in a smaller font.
 
 A page title is in Title Case: every word capitalized except a, an, the, and, or, to, of, in, on, for and by
 inside the title; acronyms and units as written ("Unsaved Changes", "RX Group List", "Single-Freq Repeater", "Send To").
