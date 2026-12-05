@@ -104,6 +104,13 @@ The transmit sequence, in order:
 | 7 | analog: compander off, then the drive: 0x31 = level \| 0x1000 (0 = off) and the sub-audio level 0x2E = level \| 0xC000. Digital: 0x31 = 0 |
 | 8 | VCO range, 0x2B = 0x708D analog or 0xF08D digital, 0x56 = 2 |
 
+**The drive and the tone level are 16-bit words,** not the QA4818N class's calibration bytes: with bytes that small a second
+radio never decoded the transmitted tone. The chip's own calibration block holds them: three drive words (above 300 MHz,
+below 200 MHz, 200 to 300 MHz), the CTCSS and no-tone level, the DCS level, and a validity mark. The key-up writes
+`0x31 = drive | 0x1000` and `0x2E = level | 0xC000`; a board gives the words in `wx4818n_board_t.tx_cal` and the driver
+falls back to the bytes when there is none. Where a radio keeps the block, and what it reads, is on its hardware page.
+Deviation is not measured.
+
 The VCO needs a relock near 409.5 + 13n MHz (n = 0 to 6): within 150.01 kHz of a point, but not on the point itself,
 the key-up continues 0x60 = 0x000F, 2 ms, 0x56 = 0, 0x56 = 2, 2 ms, then 0x60 back to the range value.
 
@@ -128,7 +135,7 @@ bits are.
 |---|---|
 | 0x0E | bit 14 carrier; bit 0 CTCSS heard; bit 6 DCS heard, normal; bit 7 DCS heard, inverted |
 | 0x01 | bits 15:8 noise; the squelch closes above 0x50. With no signal in FM it wanders around a level 1 squelch (measured), so a board takes it as full in FM unless 0x0E has the carrier |
-| 0x02 | bits 9:0 RSSI, on the scale of the 0x49 gain code (inferred) |
+| 0x02 | bits 9:0 RSSI, on the scale of the 0x49 gain code (inferred); the factory's calibration block holds the reference (the squelch and meter base) — section 10 |
 | 0x14 | tone generator: Hz × 0x28F5 / 1000. A beep: 0x14, 0x3C = 0x00FC, 0x3F = 0x3232, 0x2A = 0x1085, 0x16 = 0xB000, 0x18 = 0x2868; stop: the channel's mode words (0x2A, 0x19), 0x16 = 0, 0x3F = 0x3232, then the receive 0x18 (0x006E analog, 0x026E digital) |
 | 0x52 | one output a write: index << 12 \| 0x40 \| level. The index is the bit number of the same output in the QA4818N class's 0x25 |
 
@@ -167,5 +174,5 @@ slot instead of sending a carrier without its audio.
 | Upper bits of 0x56 | other values with high bits set were seen in use; their meaning is unknown |
 | 0x0E bits 1-5, 0x01 bits 7:0 | unknown |
 | Transmit bandwidth | no register found; 0x48 differs by bandwidth in receive |
-| Noise and RSSI scale | inferred from the squelch comparisons, not measured |
+| Noise and RSSI scale | **Resolved** from the stock, with the slope bench-measured: the RSSI (0x02) is on the chip's own scale, not the QA4818N class's shared gain-code scale (an empty channel reads far over the QA4818N class's gain codes). The factory's calibration block holds the receive-level reference (the "base") — one word for wide band, one for narrow — which is the squelch and meter reference. The geometry, from the stock: the squelch opens 16 raw steps below the base; the signal-present point is 8 raw steps below the base, with the carrier flag (0x0E bit 14); the S-meter's four bars are at the base and 20 raw steps above it, each (base, base + 20, base + 40, base + 60); the band selects which base word. The driver maps it to dBm (`wx4818n_rssi_dbm`) by taking the base as the first meter bar (−118 dBm on the core's S-meter scale) and 20 raw steps as 5 dB (0.25 dB per step), clamped only at the floor (−160 dBm; no ceiling, since a strong raw value is still a meaningful level). The raw geometry is from the stock; the 0.25 dB/step slope is bench-measured (a transmitter's known power steps against the raw value, independent of the dBm formula) and matches the register's width (10 bits, double the QA4818N class's 9: half the dB per count for the same span); the absolute dBm anchor is inferred from aligning the stock's meter with the core's S-meter scale, not measured |
 | Microphone level table | five levels seen; a sixth may exist |

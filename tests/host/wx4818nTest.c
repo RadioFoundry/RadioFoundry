@@ -276,6 +276,19 @@ static void test_pure(void)
 	CHECK(wx4818n_gpio_word(6, true) == 0x6041);
 	CHECK(wx4818n_gpio_word(7, false) == 0x7040);
 
+	// The receive level in dBm, anchored on the factory's base (the first meter bar, 0.25 dB per raw step,
+	// bench-measured): the S-meter's four bars land at -118, -113, -108, -103 dBm, and the squelch and
+	// signal-present points sit below it. No ceiling: a strong raw value is still a meaningful level
+	CHECK(wx4818n_rssi_dbm(237, 237) == -118);		// the base: the first bar
+	CHECK(wx4818n_rssi_dbm(237, 257) == -113);		// +20 raw = +5 dB
+	CHECK(wx4818n_rssi_dbm(237, 277) == -108);
+	CHECK(wx4818n_rssi_dbm(237, 297) == -103);		// the fourth bar
+	CHECK(wx4818n_rssi_dbm(248, 248) == -118);		// the wide base anchors the same
+	CHECK(wx4818n_rssi_dbm(237, 221) == -122);		// the squelch point (base - 16)
+	CHECK(wx4818n_rssi_dbm(237, 229) == -120);		// the signal-present point (base - 8)
+	CHECK(wx4818n_rssi_dbm(237, 0) == -160);		// clamped at the floor
+	CHECK(wx4818n_rssi_dbm(237, 1023) == 78);		// no ceiling: a strong raw value reads through
+
 	// Superhet plans at the three IFs, spur bands moving the LO up
 	static const superhet_spur_t spur_4995 = { 449460000u, 449625000u };
 	superhet_rx_plan_t p;
@@ -526,7 +539,7 @@ static void test_gpio_status(void)
 // --- Jobs ---
 
 static const rfbus_regval_t job_band[] = { { 0x53, 0x773F }, { 0x43, 0x1A40 } };
-static const wx4818n_board_t job_board = { job_band, 2, 0x082E, 0x09EE, 0x9826, 0x25 };
+static const wx4818n_board_t job_board = { job_band, 2, 0x082E, 0x09EE, 0x9826, 0x25, NULL };
 
 static void test_jobs(void)
 {
@@ -569,6 +582,19 @@ static void test_jobs(void)
 	wx4818n_tx_run(&c, &job_board, &d);
 	CHECK(f.regs[WX4818N_REG_DRIVE] == 0 && f.regs[0x48] == 0x9826 && f.regs[0x2B] == 0xF08D);
 	CHECK(f.regs[WX4818N_REG_MIC] == 0xA3E0 && f.regs[0x56] == WX4818N_RUN_TX);
+
+	// The factory's own 16-bit transmit words (the chip's calibration block) replace the calibration bytes: drive by
+	// band (above 300 MHz, below 200 MHz, 200 to 300 MHz), the CTCSS or the DCS level
+	static const uint16_t cal[WX4818N_CAL_WORDS] = { 0x046C, 0x046D, 0x046E, 0x02AD, 0x0253, 1 };
+	wx4818n_board_t fac = job_board;
+	fac.tx_cal = cal;
+	wx4818n_tx_run(&c, &fac, &t);	// 446 MHz, DCS
+	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x046Cu | 0x1000u) && f.regs[WX4818N_REG_SUB_DATA] == (0x0253u | 0xC000u));
+	superhet_tx_t v = { 146520000u, 146520000u, SUPERHET_TONE_CTCSS, 0x23, false, false, 0x41, 0x2C, 0x33, 4, 0x1E };
+	wx4818n_tx_run(&c, &fac, &v);	// 146 MHz, CTCSS
+	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x046Du | 0x1000u) && f.regs[WX4818N_REG_SUB_DATA] == (0x02ADu | 0xC000u));
+	wx4818n_tx_run(&c, &job_board, &v);	// no calibration block: the bytes, as before
+	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x41u | 0x1000u) && f.regs[WX4818N_REG_SUB_DATA] == (0x2Cu | 0xC000u));
 }
 
 int main(void)

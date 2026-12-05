@@ -67,6 +67,21 @@ uint16_t wx4818n_gpio_word(uint8_t idx, bool on)
 	return (uint16_t)((uint16_t)(idx & 0xFu) << 12 | 0x40u | (on ? 1u : 0u));
 }
 
+// The receive level in dBm from the chip's raw RSSI, anchored on the factory's base (the squelch and meter reference
+// in the calibration block): 0.25 dB per raw step (bench-measured against a known transmit power's dB steps; the
+// register is 10 bits, double the QA4818N class's 9, consistent with half its 0.5 dB/step), on the core's S-meter
+// scale the first bar is -118 dBm. A WX4818N's RSSI is on its own scale (an empty channel reads far over the
+// QA4818N class's gain codes), so the raw value alone is not a level. No ceiling: a strong signal's raw value is
+// still a meaningful level, unlike the squelch and meter geometry below the base
+int16_t wx4818n_rssi_dbm(uint16_t base, uint16_t raw)
+{
+	int32_t dbm = ((int32_t)raw - (int32_t)base) / 4 - 118;
+	if (dbm < -160) {
+		dbm = -160;
+	}
+	return (int16_t)dbm;
+}
+
 // ---- Probe and init ----
 
 #define PROBE_WORD	0xA888u
@@ -470,7 +485,12 @@ void wx4818n_lo_run(wx4818n_t *c, uint32_t hz)
 
 void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t *t)
 {
-	uint8_t level = superhet_tx_level(t);
+	uint16_t level = superhet_tx_level(t);
+	uint16_t drive = t->drive;
+	if (b->tx_cal != NULL && b->tx_cal[WX4818N_CAL_VALID] != 0) {
+		drive = t->hz > 300000000u ? b->tx_cal[0] : t->hz < 200000000u ? b->tx_cal[1] : b->tx_cal[2];
+		level = superhet_tone_dcs(t->tone) ? b->tx_cal[4] : b->tx_cal[3];
+	}
 	wx4818n_tune(c, t->synth_hz);
 	channel(c, b, true, t->digital, t->wide);
 	wx4818n_out(c, true);
@@ -480,7 +500,7 @@ void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t 
 		wx4818n_tx_drive(c, 0, 0);
 	} else {
 		wx4818n_compander(c, false, true);
-		wx4818n_tx_drive(c, t->drive, level);
+		wx4818n_tx_drive(c, drive, level);
 	}
 	wx4818n_tx_on(c, t->synth_hz, t->digital);
 }
