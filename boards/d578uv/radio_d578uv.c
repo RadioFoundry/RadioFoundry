@@ -2580,7 +2580,7 @@ static void mic_again(void)
 #endif
 #if D578UV_RF_WX
 	if (IS_WX(0)) {
-		wx4818n_tx_mic(&wx[0], tx_wx_drive);	// the audio source select + voice path, the deviation on 0x31
+		wx4818n_tx_mic(&wx[0], tx_wx_drive, WX_MIC_WORD);	// the real microphone word, the voice path, the deviation on 0x31
 	} else
 #endif
 	{

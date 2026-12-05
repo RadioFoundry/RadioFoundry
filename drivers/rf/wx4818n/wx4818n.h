@@ -142,14 +142,15 @@ void wx4818n_tx_drive(wx4818n_t *c, uint16_t drive, uint16_t level);
 // The audio input pin as the transmit source (DTMF, APRS, keyed tones), the microphone muted by the board. line
 // selects the source (0x10, 0x11, 0x18) and the tone / line-in transmit path (0x19); then the transmit drive (0x31 =
 // drive | 0x1000, 0 off). drive is the board's calibrated line level: a WX4818N takes the raw level on 0x31 (the band
-// base does not apply), where the QA4818N class forms a 0x40 deviation word. On a WX4818N the chip's transmit audio
-// source is the same (0x10 / 0x11 / 0x18) for the microphone and the input pin; the board picks between them with the
-// microphone-mute line, and the chip's tone-vs-voice path is the 0x19 bit this sets.
+// base does not apply), where the QA4818N class forms a 0x40 deviation word. The chip's tone-vs-voice path is the
+// 0x19 bit this sets; wx4818n_tx_mic is the counterpart that switches the source back.
 void wx4818n_tx_aux(wx4818n_t *c, bool line, uint16_t drive);
-// Back to the microphone / voice after the input pin (wx4818n_tx_aux), mid-transmission: the transmit audio source
-// (0x10 / 0x11 / 0x18, the same the input pin uses), the voice transmit drive (0x31), and the voice path (0x19). The
-// board unmutes the microphone; the chip source does not change.
-void wx4818n_tx_mic(wx4818n_t *c, uint16_t drive);
+// Back to the microphone / voice after the input pin (wx4818n_tx_aux), mid-transmission: the microphone words
+// (wx4818n_mic, mic_word the board's calibrated gain), the voice transmit drive (0x31), and the voice path (0x19).
+// Unlike wx4818n_tx_aux, the chip's transmit audio source does change back: a plain voice key-up keeps the
+// microphone words wx4818n_tx_run wrote, never the input pin's source select, so returning from the input pin must
+// restore them the same way or mic gain stays dead until the next key-up
+void wx4818n_tx_mic(wx4818n_t *c, uint16_t drive, uint16_t mic_word);
 // The transmit path on 0x19: the tone / line-in path (true) or the microphone / voice path (false). Set after
 // wx4818n_mode, which writes 0x19 with its receive meaning. Keyed tones and the input pin take the tone path; voice
 // transmit the voice path

@@ -374,11 +374,9 @@ void wx4818n_tx_aux(wx4818n_t *c, bool line, uint16_t drive)
 	}
 }
 
-void wx4818n_tx_mic(wx4818n_t *c, uint16_t drive)
+void wx4818n_tx_mic(wx4818n_t *c, uint16_t drive, uint16_t mic_word)
 {
-	wr(c, 0x10, WX4818N_TX_AUDIO_SEL);
-	wr(c, 0x11, WX4818N_TX_AUDIO_R11);
-	wr(c, 0x18, WX4818N_TX_AUDIO_IN);
+	wx4818n_mic(c, false, mic_word);
 	wr(c, WX4818N_REG_DRIVE, drive == 0 ? 0u : (uint16_t)(drive | 0x1000u));
 	wx4818n_tx_path(c, false);	// 0x19: back to the voice path
 }

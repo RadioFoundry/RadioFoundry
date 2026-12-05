@@ -495,11 +495,12 @@ static void test_tx(void)
 	wx4818n_tx_aux(&c, false, 0);
 	SEQ(&f, n, { WX4818N_REG_DRIVE, 0 });
 
-	// Back to the microphone / voice mid-transmission: the same source select, the voice drive, then the voice path
-	// on 0x19 (base 0x0381 | active 0x04, the tone bit clear = 0x0385)
+	// Back to the microphone / voice mid-transmission: the real microphone words (wx4818n_mic), not the input pin's
+	// source select, the voice drive, then the voice path on 0x19 (base 0x0381 | active 0x04, the tone bit clear =
+	// 0x0385). A plain voice key-up never left the source select, so a return from the input pin must not either
 	n = f.n;
-	wx4818n_tx_mic(&c, 0x55);
-	SEQ(&f, n, { 0x10, WX4818N_TX_AUDIO_SEL }, { 0x11, WX4818N_TX_AUDIO_R11 }, { 0x18, WX4818N_TX_AUDIO_IN },
+	wx4818n_tx_mic(&c, 0x55, 0x25);
+	SEQ(&f, n, { WX4818N_REG_MIC, 0xA380 | 0x25 }, { 0x11, 0x041A }, { 0x18, 0x006E },
 	    { WX4818N_REG_DRIVE, 0x55 | 0x1000 }, { 0x19, 0x0385 });
 	// The path alone, both ways
 	n = f.n;
