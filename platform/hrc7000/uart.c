@@ -17,6 +17,7 @@
 #define UART_FMT_WR(base, off, v)	(REG32((base) + (off)) = (v))
 #include "uart_format.h"
 #include "uart_idle.h"
+#include "uart_batch.h"
 
 #define UART_RBR	0x00u	// RBR / THR / DLL
 #define UART_IER	0x04u	// IER / DLH
@@ -132,15 +133,17 @@ uint32_t hrc_uart_rx_isr(uint32_t base, void (*rx)(uint8_t c, bool flagged))
 	return n;
 }
 
+static uint32_t isr_ms;	// hal_millis() once an interrupt, not per character: the clock's fold divides four times
+
 static void host_rx(uint8_t b, bool flagged)
 {
 	hrc_host_uart_rx_tap(b, flagged);
-	rx_any_ms = hal_millis();
+	rx_any_ms = isr_ms;
 	rx_any_seen = true;
 	if (flagged) {
 		rx_line_errors++;
 	} else {
-		rx_good_ms = hal_millis();	// a break or framing error is a held line (a PTT press), not host data
+		rx_good_ms = isr_ms;	// a break or framing error is a held line (a PTT press), not host data
 		rx_good_seen = true;
 	}
 	uint32_t next = (rx_head + 1u) & (RX_SIZE - 1u);
@@ -176,6 +179,7 @@ static void tx_fill(BaseType_t *woken)
 static void uart_isr(void)
 {
 	BaseType_t woken = pdFALSE;
+	isr_ms = hal_millis();
 	if (hrc_uart_rx_isr(HOST_BASE, host_rx) != 0 && rx_sem != NULL) {
 		xSemaphoreGiveFromISR(rx_sem, &woken);
 	}
@@ -240,16 +244,46 @@ static size_t rd(uint8_t *buf, size_t max)
 	return n;
 }
 
+// The receive interrupt comes every few characters and each one would wake the host link's task for a whole pass of
+// its loop, every poll in it: about 1,900 passes a second while a host streams at 115200 (USRP voice over PPP), a
+// third of the CPU, which a DMR transmission doesn't have (the hang check then reset the radio). So a pass waits
+// while characters keep arriving: until a tick passes with none (a request has ended: its answer waits one tick), the
+// ring holds RX_BATCH, or RX_BATCH_TICKS have gone. At full rate that is a pass every 4 ms with 46 characters; the
+// ring holds 1024
+#define RX_BATCH	256u
+#define RX_BATCH_TICKS	4u
+
+static uint32_t rx_held(void)
+{
+	return (rx_head - rx_tail) & (RX_SIZE - 1u);
+}
+
 static bool wait_rx(uint32_t timeout_ms)
 {
 	waits++;
-	if (rx_tail != rx_head) {
-		return true;
-	}
-	if (rx_sem != NULL) {
+	if (rx_tail == rx_head && rx_sem != NULL) {
 		xSemaphoreTake(rx_sem, pdMS_TO_TICKS(timeout_ms));
 	}
-	return rx_tail != rx_head;
+	if (rx_tail == rx_head) {
+		return false;
+	}
+	if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+		uint32_t n = rx_held();
+		for (uint32_t t = 0;; t++) {
+			vTaskDelay(1);
+			uint32_t now = rx_held();
+			if (!hrc_uart_batch_more(n, now, t + 1, RX_BATCH_TICKS, RX_BATCH)) {
+				break;
+			}
+			n = now;
+		}
+		// The interrupt gave the semaphore for each character of the batch: clear it, or the next wait returns at once
+		// into an empty pass
+		if (rx_sem != NULL) {
+			xSemaphoreTake(rx_sem, 0);
+		}
+	}
+	return true;
 }
 
 // Bytes to the TX FIFO, spinning while it is full; sleeping lets lower priority tasks in between (task context only)
