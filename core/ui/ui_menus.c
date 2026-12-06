@@ -1932,9 +1932,8 @@ static void offer_select(uint16_t i, bool hold)
 // "Zone Club, 24 channels, from Joe 9991234" and how many can't be received here
 static const char *offer_body(void)
 {
-	static char body[128];
 	sbuf_t b;
-	sb_init(&b, body, sizeof body);
+	const char *body = ui_page_text(&b);
 	if (!offer_get())
 		return NULL;
 	sb_str(&b, offer.channel ? TR(SHARE_BODY_CHANNEL, "Channel ") : TR(SHARE_BODY_ZONE, "Zone "));
@@ -4684,9 +4683,8 @@ static const char *info_title(void)
 
 static const char *info_body(void)
 {
-	static char t[200];
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	const char *t = ui_page_text(&b);
 	switch (ui_frame()->arg) {
 	case INFO_POSITION: {
 		ui_position_t p;
@@ -5550,11 +5548,20 @@ static void about_support(sbuf_t *b)
 }
 #endif
 
+// About's text is the longest a page builds; the shorter ones (a list's body) fit in the same buffer
+#define PAGE_TEXT_MAX (ABOUT_TEXT_MAX > 200u ? ABOUT_TEXT_MAX : 200u)
+
+char *ui_page_text(sbuf_t *b)
+{
+	static char t[PAGE_TEXT_MAX];
+	sb_init(b, t, sizeof t);
+	return t;
+}
+
 static const char *about_text(void)
 {
-	static char t[ABOUT_TEXT_MAX];
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	const char *t = ui_page_text(&b);
 	// every line "Label: value" (ui_draw_text_page shows labels dim), each on its own line: "RadioFoundry v26.11" was
 	// wider than the display and the release wrapped without its label. A release: its name, then the commit it was
 	// built from; any other build: the commit alone
@@ -5958,9 +5965,8 @@ static const char *roam_why_not(const radio_view_t *v)
 
 static const char *roam_body(void)
 {
-	static char t[120];
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	const char *t = ui_page_text(&b);
 #if CONFIG_DMR_ROAMING
 	const radio_view_t *v = ui_view();
 	const char *why = roam_why_not(v);
@@ -6181,9 +6187,8 @@ static const tr_id_t crash_modes[] = { TRN(VALUE_OFF, "Off"), TRN(CRASH_VALUE_AS
 
 static const char *crash_body(void)
 {
-	static char t[160];
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	const char *t = ui_page_text(&b);
 	ui_crash_t c;
 	if (!ui_svc_crash_get(&c)) {
 		sb_str(&b, TR(CRASH_BODY_NONE, "No crash recorded."));
