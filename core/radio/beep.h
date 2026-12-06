@@ -130,10 +130,16 @@ bool beep_has_hang(void);
 // The beeps are tones from the radio's own hook (beep_init_tone), not PCM: no stream, no blocks
 #if RFOUNDRY_NO_PCM
 bool beep_tone_route(void);
+// The tones' silent lead (beep_init_tone's lead_ms): a pattern's shorter gap before a tone plays this long
+uint8_t beep_tone_lead_ms(void);
 #else
 static inline bool beep_tone_route(void)
 {
 	return false;
+}
+static inline uint8_t beep_tone_lead_ms(void)
+{
+	return 0;
 }
 #endif
 // From an audio block callback: add the beep to the block (saturating). True while the beep sounds

@@ -1334,6 +1334,7 @@ static void tx_terminate(uint32_t now, uint32_t inflight)
 }
 
 static void data_end(uint8_t err);
+static void wake_listen(bool listen);
 
 static void tx_deny(uint8_t err)
 {
@@ -1568,6 +1569,7 @@ static void tx_fill(uint32_t now)
 
 static void tx_start_voice(uint32_t now)
 {
+	wake_listen(false);	// listened through the slot verify (slot_unverified): back to the transmit set-up
 	rx_end(now);	// keying over a call (impolite): it ends here, and its caller becomes the reply target
 
 	dmr_target_t t = effective_target(now);
@@ -1743,8 +1745,9 @@ static bool tx_rewake(uint32_t now)
 }
 
 // Through a repeater an aligned start before the modem has settled the outbound's slot numbering can go out on the
-// other slot, so it waits, and a modem that never settles it is denied rather than sent on a guess. True: hold (or
-// denied just now)
+// other slot, so it waits, and a modem that never settles it is denied rather than sent on a guess. It waits
+// listening: a board whose tx() leaves the receiver deaf (dmr_wake_listen) heard no outbound to settle it from, and
+// the repeater, unheard, then counted as dropped and took a wake-up. True: hold (or denied just now)
 static bool slot_unverified(uint32_t now)
 {
 	if (!s.cfg.rmo || !RFOUNDRY_PACKET_MODEM || s.modem->slot_verified == NULL || s.modem->slot_verified()) {
@@ -1759,14 +1762,35 @@ static bool slot_unverified(uint32_t now)
 		s.slot_waiting = false;
 		s.wake_listening = false;
 		tx_deny(DMR_TX_ERR_NO_REPEATER);
+	} else if (!s.wake_listening && RFOUNDRY_PACKET_MODEM && wake_listen_fn != NULL) {
+		wake_listen(true);
+		// Keyed deaf, the chip lost the outbound and does not look for it again by itself (600 ms unheard); after a
+		// wake-up burst its return to receive does
+		if (s.modem->rx_restart != NULL)
+			s.modem->rx_restart();
 	}
 	return true;
+}
+
+// On a board keyed deaf (dmr_wake_listen) the repeater counts as up through a slot verify that listens: the receiver,
+// just back, takes 200-380 ms to hear the outbound again, longer than DMR_CALL_REPEATER_HOLD_MS. Up at key-up, or
+// echoing our own over that just ended (deaf through that over, the radio has not heard the repeater since). Not
+// heard within a wake-up's listen, it is woken
+static bool access_repeater_up(uint32_t now)
+{
+	if (repeater_up(now))
+		return true;
+	if (!RFOUNDRY_PACKET_MODEM || wake_listen_fn == NULL)
+		return false;
+	if (s.slot_waiting)
+		return s.wake_listening && !elapsed(now, s.slot_wait_ms, true, DMR_CALL_WAKEUP_LISTEN_MS);
+	return !s.drop_wait && !elapsed(now, s.tx_end_ms, s.tx_end_seen, DMR_CALL_OWN_ECHO_MS);
 }
 
 static void tx_access(uint32_t now)
 {
 	if (s.data_active) {	// the list's owner did the listen before talk
-		if (s.cfg.rmo && !repeater_up(now)) {
+		if (s.cfg.rmo && !access_repeater_up(now)) {
 			s.slot_waiting = false;
 			tx_wakeup(now);	// the repeater dropped while the list waited for the slot: wake it, as voice does
 		} else if (!slot_unverified(now)) {
@@ -1779,7 +1803,7 @@ static void tx_access(uint32_t now)
 			tx_deny(DMR_TX_ERR_BUSY);
 		return;
 	}
-	if (s.cfg.rmo && !repeater_up(now)) {
+	if (s.cfg.rmo && !access_repeater_up(now)) {
 		s.slot_waiting = false;
 		tx_wakeup(now);
 	} else if (slot_unverified(now)) {
@@ -1806,6 +1830,7 @@ static void data_end(uint8_t err)
 	s.data_active = false;
 	s.data_staged = false;
 	s.tx = TX_NONE;
+	s.wake_listening = false;
 	s.dirty = true;
 	TR_TX(d.tag, true, err, s.now - s.tx_since);
 	if (d.done)
@@ -1839,6 +1864,8 @@ static void tx_data_fill(uint32_t now)
 static void tx_start_data(uint32_t now)
 {
 	dmr_timing_t timing;
+
+	wake_listen(false);
 
 	if (s.cfg.rmo)
 		timing = DMR_TIMING_ALIGNED;
@@ -1916,6 +1943,7 @@ static void tx_ptt_released(void)
 	case TX_PERMIT:
 	case TX_DENIED:
 		s.tx = TX_NONE;
+		s.wake_listening = false;	// listening in the slot verify: the transmitter comes off with the phase (radio_sm)
 		break;
 	case TX_WAKE:
 	case TX_WAKE_LISTEN:
@@ -2346,6 +2374,7 @@ void dmr_call_stop(void)
 	if (s.tx == TX_ON)
 		source_end();
 	s.tx = TX_NONE;
+	s.wake_listening = false;
 	rx_end(s.now);
 	s.modem->stop();
 	s.running = false;
@@ -2552,6 +2581,15 @@ void dmr_call_reset_stats(void)
 void dmr_call_set_wake_listen(void (*fn)(bool listen))
 {
 	wake_listen_fn = fn;
+}
+
+// Told before the board keys: its tx() then only arms, and the first burst's wake_listen(false) keys
+void dmr_call_key_listening(void)
+{
+	if (s.cfg.rmo && RFOUNDRY_PACKET_MODEM && wake_listen_fn != NULL) {
+		s.wake_listening = true;
+		wake_listen_fn(true);
+	}
 }
 
 void dmr_call_set_wake(void (*fn)(void))

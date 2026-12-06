@@ -63,7 +63,7 @@ static const uint16_t ctcss_detect[CTCSS_TONES + 1] = {
 #define DCS_RATE	0x0AD7u		// 0x07: 134.4 Hz, the DCS bit rate
 #define TONE_LATCH	0x2000u
 #define TX_NO_TONE	0x0473u		// 0x07 transmitting without sub-audio (55.2 Hz, latched off with 0x51)
-#define TONE_GEN_ON	0xA000u		// 0x70: the tone generator on
+#define TONE_GEN_ON	0xFF00u		// 0x70: the tone generator on, gain (14:8) at its top; 0x20 sent 1750 Hz at 120 Hz
 #define TX_AUDIO_MIC	0x03B8u		// page 1 0x17 in the FM TX table (qa4818_mic_level then sets it)
 #define TX_AUDIO_LINE	0x03B9u		// ... bit 0 set: the audio input pin (DTMF, inferred)
 #define TX_PATH_VOICE	0x0004u		// page 1 0x1B in FM TX
@@ -138,16 +138,17 @@ uint16_t qa4818_tone_word(uint16_t hz)
 	return (uint16_t)((((uint32_t)hz * 1032u / 100u) & 0xFFFFu) >> 1);
 }
 
-// The bands split above 300 and 200 MHz ("above", not "at least")
+// At TONE_GEN_ON: 1750 Hz at about 1.8 kHz deviation at 12.5 kHz, measured on UHF and VHF (220 MHz takes the same step
+// from its old level). The bands split above 300 and 200 MHz ("above", not "at least")
 uint16_t qa4818_tone_drive_word(uint32_t hz, bool wide)
 {
 	if (hz > MHZ(300)) {
-		return qa4818_drive_raw(0x3900, 0x32, wide);
+		return qa4818_drive_raw(0x3900, 0xC2, wide);
 	}
 	if (hz > MHZ(200)) {
-		return qa4818_drive_raw(0x3900, 0xB4, wide);
+		return qa4818_drive_raw(0x3800, 0xC4, wide);
 	}
-	return qa4818_drive_raw(0x3800, 0x82, wide);
+	return qa4818_drive_raw(0x3700, 0x92, wide);
 }
 
 uint16_t qa4818_line_drive_word(uint32_t hz, bool wide, uint8_t level)

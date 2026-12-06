@@ -32,7 +32,8 @@ TUSB_SRC := $(TUSB)/tusb.c $(TUSB)/common/tusb_fifo.c $(TUSB)/device/usbd.c \
 	$(TUSB)/portable/st/stm32_fsdev/fsdev_common.c \
 	$(if $(filter y,$(CONFIG_USB_NETWORK)),$(TUSB)/class/net/ncm_device.c)
 
-PLATFORM_DIRS := platform/gd32f30x
+# platform/cortexm: the shared Cortex-M crash log (crash_cm.c)
+PLATFORM_DIRS := platform/gd32f30x platform/cortexm
 PLATFORM_INC := -I$(CMSIS_CORE)/Include -I$(RTOS)/include -I$(RTOS)/portable/GCC/ARM_CM4F -I$(TUSB) -Idrivers/usb
 
 PLATFORM_3P_SRC := $(RTOS)/tasks.c $(RTOS)/queue.c $(RTOS)/list.c $(RTOS)/timers.c $(RTOS)/event_groups.c \

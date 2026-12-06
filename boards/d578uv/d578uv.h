@@ -142,6 +142,7 @@ void d578uv_band_220_tx(bool on);
 uint32_t d578uv_tx_hz(void);
 // The calibration copy in use: 'A', 'B' or 0 for none; *fqca the UHF block's byte 0 (radio_d578uv.c)
 char d578uv_cal_copy(uint8_t *fqca);
+bool d578uv_wx_cal(uint16_t out[5]);	// the WX4818N's transmit words (diagnostics line)
 void d578uv_diag_reset(void);
 #if CONFIG_DTMF
 // The DTMF pair on PB9 (tone_d578uv.c): start, or change to, low_hz + high_hz

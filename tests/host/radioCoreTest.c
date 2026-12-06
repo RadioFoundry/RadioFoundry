@@ -467,6 +467,7 @@ static bool air_queue(uint8_t i, const air_tx_chunk_t *c)
 }
 static void air_end(uint8_t i) { if (fair[i].qn != 0) fair[i].q[fair[i].qn - 1].flags |= AIR_TX_LAST; }
 static void air_abort(uint8_t i) { fair[i].qn = 0; fair[i].on = false; fair[i].aborts++; air_ev(&fair[i], AIR_EV_TX_DONE, NULL); }
+#if CONFIG_P25	// its only caller's guard
 // The provider's path stopped taking samples (hal_baseband_t.tx_failed): it ends the transmission with a failed done
 static void air_path_fail(uint8_t i)
 {
@@ -477,6 +478,7 @@ static void air_path_fail(uint8_t i)
 	if (fair[i].cb != NULL)
 		fair[i].cb(&e, fair[i].ctx);
 }
+#endif
 
 #define FAKE_AIR(i) \
 	static uint32_t air_fit##i(const air_profile_t *pr) { return air_fit(i, pr); } \
@@ -9269,6 +9271,18 @@ static void test_modem_voice_nxdn(void)
 	radio_nxdn_stats(&st);
 	CHECK(mv_begins == 2 && mv_frames == 0 && st.modem_refused == 1 && mv_ends == 1);
 	mv_refuse = false;
+	// A call cut by the session's end (another channel) ends the modem's play all the same: left on, the play would
+	// hold the chip's receiver for good
+	nfar_begin(true, 1, 2001, false, 20);
+	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+	run(1000);
+	CHECK(mv_begins == 3 && mv_ends == 1);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(!radio_nxdn_running() && mv_ends == 2);
+	nxdn_engine_tx_stop(&nfar);
+	run(300);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(radio_nxdn_running() && mv_ends == 2);
 
 	// Transmit: the modem's encoder runs from the key-up to the end, and every voice frame on air is its
 	mv_modem.rec_begin = mv_rec_begin;

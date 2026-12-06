@@ -109,6 +109,15 @@ static void wire(wire_kind_t kind)
 	ms_total = 0;
 }
 
+// The RSSI word's scale: quarter-dB steps, 652 at 0 dBm
+static void test_rssi(void)
+{
+	CHECK(wx4818n_rssi_dbm(252) == -100);
+	CHECK(wx4818n_rssi_dbm(452) == -50);
+	CHECK(wx4818n_rssi_dbm(194) == -114);	// -114.5, toward zero
+	CHECK(wx4818n_rssi_dbm(0xFC00u | 252u) == -100);	// bits above 9 ignored
+}
+
 static void test_frames(void)
 {
 	rfbus_3w_t a, b;
@@ -456,6 +465,10 @@ static void test_tx(void)
 	wx4818n_out(&c, false);
 	SEQ(&f, n, { 0x69, 0x1A95 }, { 0x68, 0x83EA }, { 0x5C, 1 }, { 0x5C, 0 });
 	n = f.n;
+	// 0x2E's level: an octave in bits 9:7, so wide is +0x80; the top octave stops at 0x3FF, bits above 9 dropped
+	CHECK(wx4818n_sub_level(0x2B7, false) == 0x2B7 && wx4818n_sub_level(0x2B7, true) == 0x337);
+	CHECK(wx4818n_sub_level(0x3C0, true) == 0x3FF && wx4818n_sub_level(0, true) == 0);
+	CHECK(wx4818n_sub_level(0x12B7, false) == 0x2B7);
 	wx4818n_tx_drive(&c, 0x55, 0x15);
 	wx4818n_tx_drive(&c, 0, 0);
 	SEQ(&f, n, { 0x31, 0x1055 }, { 0x2E, 0xC015 }, { 0x31, 0 }, { 0x2E, 0xC000 });
@@ -479,13 +492,6 @@ static void test_tx(void)
 	wx4818n_beep(&c, 1000, true);
 	wx4818n_beep(&c, 0, true);
 	CHECK(f.regs[0x2A] == 0x108C && f.regs[0x18] == 0x026E && f.regs[0x19] == 0x0385 && f.regs[0x16] == 0);
-	// The AF output quiet, and back to the analog or digital audio mode
-	n = f.n;
-	wx4818n_af_quiet(&c, true, false);
-	wx4818n_af_quiet(&c, false, false);
-	wx4818n_af_quiet(&c, true, true);
-	wx4818n_af_quiet(&c, false, true);
-	SEQ(&f, n, { 0x2A, 0x1080 }, { 0x2A, 0x1081 }, { 0x2A, 0x1080 }, { 0x2A, 0x108C });
 	n = f.n;
 	wx4818n_squelch(&c, 0x50);
 	SEQ(&f, n, { 0x49, 0x0050 });
@@ -522,18 +528,39 @@ static void test_gpio_status(void)
 	f.regs[0x0E] = 0;
 	wx4818n_status(&c, &st);
 	CHECK(!st.carrier);
+	// RSSI 0 while the receiver restarts after a retune: the last reading stands
+	f.regs[0x02] = 0xFC00;
+	wx4818n_status(&c, &st);
+	CHECK(st.rssi == 0x123);
+	f.regs[0x02] = 0x0050;
+	wx4818n_status(&c, &st);
+	CHECK(st.rssi == 0x050);
 
 	n = f.n;
 	f.regs[0x30] = 0;
 	CHECK(wx4818n_reg(&c, 0x30, 0x5F6B, true) == 0x5F6B);
 	CHECK(wx4818n_reg(&c, 0x30, 0, false) == 0x5F6B);
 	CHECK(f.n == n + 1);
+
+	// The audio output: bits 6 and 5 of 0x30 only, and no write when they already match
+	n = f.n;
+	wx4818n_audio_out(&c, false);
+	SEQ(&f, n, { 0x30, 0x5F0B });
+	n = f.n;
+	wx4818n_audio_out(&c, false);
+	CHECK(f.n == n);
+	wx4818n_audio_out(&c, true);
+	SEQ(&f, n, { 0x30, 0x5F6B });
+	f.regs[0x30] = 0x5F2B;				// one bit on: the other is set too
+	n = f.n;
+	wx4818n_audio_out(&c, true);
+	SEQ(&f, n, { 0x30, 0x5F6B });
 }
 
 // --- Jobs ---
 
 static const rfbus_regval_t job_band[] = { { 0x53, 0x773F }, { 0x43, 0x1A40 } };
-static const wx4818n_board_t job_board = { job_band, 2, 0x082E, 0x09EE, 0x9826, 0x25 };
+static const wx4818n_board_t job_board = { job_band, 2, 0x082E, 0x09EE, 0x9826, 0x25, NULL };
 
 static void test_jobs(void)
 {
@@ -576,10 +603,32 @@ static void test_jobs(void)
 	wx4818n_tx_run(&c, &job_board, &d);
 	CHECK(f.regs[WX4818N_REG_DRIVE] == 0 && f.regs[0x48] == 0x9826 && f.regs[0x2B] == 0xF08D);
 	CHECK(f.regs[WX4818N_REG_MIC] == 0xA3E0 && f.regs[0x56] == WX4818N_RUN_TX);
+
+	// The factory's own 16-bit transmit words (the chip's calibration block) replace the calibration bytes: drive by
+	// band (above 300 MHz, below 200 MHz, 200 to 300 MHz), the CTCSS or the DCS level
+	static const uint16_t cal[WX4818N_CAL_WORDS] = { 0x046C, 0x046D, 0x046E, 0x02AD, 0x0253, 1 };
+	wx4818n_board_t fac = job_board;
+	fac.tx_cal = cal;
+	wx4818n_tx_run(&c, &fac, &t);	// 446 MHz, DCS
+	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x046Cu | 0x1000u) && f.regs[WX4818N_REG_SUB_DATA] == (0x0253u | 0xC000u));
+	superhet_tx_t v = { 146520000u, 146520000u, SUPERHET_TONE_CTCSS, 0x23, false, false, 0x41, 0x2C, 0x33, 4, 0x1E };
+	wx4818n_tx_run(&c, &fac, &v);	// 146 MHz, CTCSS
+	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x046Du | 0x1000u) && f.regs[WX4818N_REG_SUB_DATA] == (0x02ADu | 0xC000u));
+	wx4818n_tx_run(&c, &job_board, &v);	// no calibration block: the bytes, as before
+	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x41u | 0x1000u) && f.regs[WX4818N_REG_SUB_DATA] == (0x2Cu | 0xC000u));
+	// The pick itself, for boards that key the chip without the job sequence: the band edges and a 25 kHz octave
+	uint16_t dr = 0, lv = 0;
+	wx4818n_tx_words(cal, 300000001u, false, false, &dr, &lv);
+	CHECK(dr == 0x046C && lv == 0x02AD);
+	wx4818n_tx_words(cal, 199999999u, true, false, &dr, &lv);
+	CHECK(dr == 0x046D && lv == 0x0253);
+	wx4818n_tx_words(cal, 223500000u, false, true, &dr, &lv);
+	CHECK(dr == 0x046E && lv == wx4818n_sub_level(0x02AD, true));
 }
 
 int main(void)
 {
+	test_rssi();
 	test_frames();
 	test_probe();
 	test_pure();

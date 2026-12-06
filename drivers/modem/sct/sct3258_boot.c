@@ -8,7 +8,7 @@
 //   1. keep this copyright line and the license text (LICENSES/BSD-3-Clause-Attribution.txt) with the source;
 //   2. reproduce them in the documentation or other materials shipped with any binary that contains the block;
 //   3. carry this acknowledgment where the product credits third-party software:
-//        "This product includes baseband code developed by RadioFoundry (https://radiofoundry.org)."
+//        "This product includes baseband processor code developed by RadioFoundry (https://radiofoundry.org)."
 // The RadioFoundry name may not be used to endorse or promote products that include the block without prior written
 // permission. Forks of RadioFoundry meet all of the above by keeping this file and its license unchanged.
 

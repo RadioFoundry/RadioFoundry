@@ -255,6 +255,11 @@ bool beep_tone_route(void)
 {
 	return (aud == NULL || aud->start == NULL) && tone_fn != NULL;
 }
+
+uint8_t beep_tone_lead_ms(void)
+{
+	return tone_lead_ms;
+}
 #endif
 
 uint8_t beep_pattern(beep_t b, const beep_seg_t **segs)

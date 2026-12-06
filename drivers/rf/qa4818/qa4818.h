@@ -46,7 +46,7 @@ typedef struct {
 #define QA4818_CTCSS_HEARD	0x0001u	// 0x60: the CTCSS tone set is heard
 #define QA4818_DCS_HEARD	0x0400u	// 0x60: the DCS code set is heard, normal polarity
 #define QA4818_DCS_INV_HEARD	0x0800u	// 0x60: ... inverted. Bit 1 shows only at a carrier's start, for any code (measured)
-#define QA4818_REG_TONE_GEN	0x70	// the TX tone generator: 0xA000 on, 0 off
+#define QA4818_REG_TONE_GEN	0x70	// the TX tone generator: 0x8000 on, gain 14:8; 0 off
 #define QA4818_REG_TONE_FREQ	0x71	// its tone: Hz x 10.32, halved (qa4818_tone_word)
 #define QA4818_REG_VOICE	0x64	// voice amplitude, the VOX detector's input (BK4819 map)
 #define QA4818_REG_NOISE	0x65	// bits 6:0

@@ -121,6 +121,20 @@ def _beep_ready(radio):
         skip("state", "the radio is in hotspot mode")
 
 
+def _patterns(radio):
+    """beep.c's patterns as the radio plays them: a radio whose tones take a silent lead (beep.lead_ms) stretches a
+    shorter gap before a tone to the lead (beep.h beep_init_tone)"""
+    pats = A.beep_patterns()
+    lead = int(_audio(radio).get("beep.lead_ms", "0"))
+    if not lead:
+        return pats
+    out = {}
+    for name, segs in pats.items():
+        out[name] = [(h, max(m, lead) if h == 0 and k + 1 < len(segs) and segs[k + 1][0] else m)
+                     for k, (h, m) in enumerate(segs)]
+    return out
+
+
 def _audio(radio):
     """The beep keys of every view section the firmware has (beep.warm is missing on one without an amplifier
     hang): the whole view, as this checkout's section list may be older than the radio's"""
@@ -194,7 +208,7 @@ class _Allowances:
 def test_speaker_beeps(radio, microphone):
     _beep_ready(radio)
     from rfoundry_debug import BEEPS
-    pats = A.beep_patterns()
+    pats = _patterns(radio)
     names = [n for n in BEEPS if n in pats]
     assert names, "no beep both in the debug link and in beep.c"
     allow = _Allowances(radio)
@@ -230,7 +244,7 @@ def test_speaker_beep_modes(radio, microphone):
     feats = radio.features()
     if "VFO_FM" not in feats:
         skip("not_built", "built without the FM VFO")
-    pats = A.beep_patterns()
+    pats = _patterns(radio)
     names = [n for n in MODE_BEEPS if n in pats]
     allow = _Allowances(radio)
     modes = ["fm"] + (["dmr"] if "VFO_DMR" in feats else [])
@@ -347,6 +361,8 @@ def test_speaker_beeps_on_air(radio, microphone):
     core = radio.core()
     if core.get("mode") != "dmr":
         skip("state", "the radio isn't on a DMR channel")
+    if radio.view(["dmrip"]).get("dmrip.built") != "1":
+        skip("not_built", "built without the debug link over DMR IP (dmrip.built=0): no DETOUR to run the over")
     a0 = radio.view(["audio"])
     pats = A.beep_patterns()
     plan = rfoundry_hil.DetourPlan()
