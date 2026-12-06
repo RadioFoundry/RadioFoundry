@@ -688,8 +688,9 @@ installation) or from a codec the browser kept. Untested on a DM-1801 Pro from t
 
 ### DM-1801 Pro power and display
 
-Five power levels: L--, L-, L, M, H. L, M and H are the factory calibration's Low, Middle and High; the two under L are
-set from L and haven't been measured. A channel without a power in the codeplug uses L. The radio refuses to transmit
+Five power levels: 250 mW, 1 W, 2.5 W, 4 W and 7 W. The 2.5 W, 4 W and 7 W levels are the factory calibration's
+Low, Middle and High; the two lower levels are set from Low and measured on every band. A channel without a power
+in the codeplug uses 2.5 W. The radio refuses to transmit
 until RadioFoundry can read its factory calibration. The battery
 reading is scaled from a measurement on one radio. The screen is monochrome; the backlight is on or off.
 The radio vibrates for messages, call alerts and emergencies (**Settings > Sound > Vibrate**).
