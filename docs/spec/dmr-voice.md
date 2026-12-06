@@ -200,11 +200,16 @@ The hotspot already passes FLCO 4-8 embedded LCs through to the host (`hotspot.c
 
 ## 4. Late entry
 
-A call heard without its header is acquired from the embedded LC once two consecutive voice bursts were seen (a lone
-burst is noise) and the LC differs from the previous call's (the modem's stale LC, gotcha 1.4), or the same LC came
-in two superframes. Playback starts at the burst that completed the LC. A new talker on a running call (a repeater
-passing overs without a header) switches the caller from the embedded LC. The host tests cover joining at burst C,
-the lone burst, the stale LC needing confirmation, a fresh LC taken at once, and a talker change.
+A call heard without its header is acquired from a valid embedded voice LC once two consecutive voice bursts were
+seen (a lone burst is noise). The modem filters stale LC reports (gotcha 1.4). With the LC reported at F, playback
+starts at F if the call passes the filters. On a continuous repeater stream without a new header, the next valid
+voice LC switches the caller.
+
+On a single receive stream, a gap longer than the received voice indexes account for leaves room for a missed
+header. The receiver ends the old over and uses late entry before showing or playing the new one. It uses the
+modem's slot counter when available, or the 60 ms burst cadence otherwise. A gap accounted for by the indexes still
+uses voice concealment. The gap check does not compare timing across the direct and repeated copies in SFR mode.
+See ETSI TS 102 361-1 §§5.1.2 and 7.1.3 and TS 102 361-2 §§5.2.1 and 5.2.2 for voice framing and late entry.
 
 A call lost for a moment, with no terminator heard, ends and has to be joined again. Where the modem can prove the
 same call is back, that takes one superframe instead of two, and it counts as one call

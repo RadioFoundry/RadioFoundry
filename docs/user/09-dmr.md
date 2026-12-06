@@ -34,6 +34,8 @@ Transmitting keeps the channel's color code even while listening on any color co
 
 Unless digital monitor is on, a repeater channel hears only its own timeslot. A call the radio joins partway
 through shows that call's caller and talkgroup, never those of a call on the other timeslot or of an earlier call.
+If it misses the end of one transmission and the start of the next, the radio may briefly mute while it identifies
+the new caller.
 
 ## Who you talk to
 

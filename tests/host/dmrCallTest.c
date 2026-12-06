@@ -1862,6 +1862,34 @@ static void test_slot_change_keeps_modem(void)
 	CHECK(sim.configures == n + 1 && sim.cfg.cc == (int8_t)c.cc);
 }
 
+// A new over after a missed header must not play or show as the previous talker.
+static void test_rx_new_over_after_gap(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t alpha[9], bravo[9];
+
+	mk_lc(alpha, 0, TG_TALK, 9997030);
+	mk_lc(bravo, 3, 9997041, 9997031);
+	for (unsigned missed = 2; missed > 0; missed--) {
+		unsigned frame = 1;
+
+		setup(&c);
+		rx_call(alpha, 1, true, 0, 1, false, &frame);
+		CHECK(V()->phase == DMR_CALL_PHASE_RX_VOICE && V()->caller.src == 9997030 && sink_log.frames == 18);
+		// The old terminator is missed or omitted by a TX timeout. The new header is missed in both cases.
+		run_ms(missed * 60);
+		rx_voice(0, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+		if (V()->state == DMR_CALL_STATE_RX)
+			printf("# Bravo A after %u missing bursts: caller %u -> %u, %u frames played\n",
+			       missed, V()->caller.src, V()->caller.dst, sink_log.frames - 18);
+		CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.frames == 18);
+		rx_call(bravo, 1, false, 1, 1, false, &frame);
+		CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && V()->caller.src == 9997031 &&
+		      V()->caller.dst == 9997041 && V()->caller.late_entry && sink_log.frames == 18);
+	}
+}
+
 // The modem reports bursts in batches: the call's last voice bursts can come after its terminator. They must not start
 // a second call by late entry (HIL 2026-10-10: one bench call counted as two or three)
 static void test_rx_no_call_after_terminator(void)
@@ -3891,6 +3919,7 @@ int main(void)
 	test_rx_call();
 	test_rx_filters();
 	test_rx_recheck_on_configure();
+	test_rx_new_over_after_gap();
 	test_rx_no_call_after_terminator();
 	test_slot_change_keeps_modem();
 	test_rx_group_callback();
