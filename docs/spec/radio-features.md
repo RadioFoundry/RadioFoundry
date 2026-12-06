@@ -337,7 +337,7 @@ the debug link's SETTING op 29 sets it in RAM only.
 
 | Board | FM | DMR |
 |---|---|---|
-| with `hal_radio_t.mic_gain` | the board's FM level (for the channel bandwidth, where the board has two) plus (step - 5) x 2 dB, rounded to the board's gain step, at each FM transmit start (on an HR_C6000 or HR_C7000 board, written into the modem's mic gain) | DMR, and P25 and NXDN where the board's codec feeds their encoder: the board's digital level plus the same offset, at each digital transmission start (on an HR_C6000 or HR_C7000 board also at each DMR entry); the PCM gain is the board's `mic_pcm_db` alone |
+| with `hal_radio_t.mic_gain` | the board's FM level (for the channel bandwidth, where the board has two) plus (step - 5) x 2 dB, rounded to the board's gain step (a board whose gains span less than the steps gives the lowest steps its lowest gain), at each FM transmit start (on an HR_C6000 or HR_C7000 board, written into the modem's mic gain) | DMR, and P25 and NXDN where the board's codec feeds their encoder: the board's digital level plus the same offset, at each digital transmission start (on an HR_C6000 or HR_C7000 board also at each DMR entry); the PCM gain is the board's `mic_pcm_db` alone |
 | without it | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
 
 **PCM gain.** The mic samples go to DMR's AMBE+2 encoder and P25's IMBE encoder (`ambeVoiceSetMicGainQ8` and

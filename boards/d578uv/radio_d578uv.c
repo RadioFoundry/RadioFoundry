@@ -2402,9 +2402,9 @@ static const uint8_t fm_mic_steps[MIC_GAIN_STEPS + 1][2] = {
 	{ 1, 0x08 }, { 1, 0x08 }, { 2, 0x08 }, { 4, 0x08 }, { 3, 0x08 }, { 8, 0x08 },
 	{ 9, 0x08 }, { 10, 0x08 }, { 11, 0x08 }, { 15, 0x08 }, { 15, 0x20 },
 };
-// The FM microphone's code and field, taken at each FM key-up and after each tone. A WX4818N keeps its default
-// level: its steps aren't measured
-static volatile uint8_t fm_mic = 8, fm_mic_cal = 0x08;
+// The FM step, one byte so a change can't pair one row's code with another's field; its row is read at each FM key-up
+// and after each tone. A WX4818N keeps its default level: its steps aren't measured
+static volatile uint8_t fm_step = MIC_GAIN_UNITY;
 
 // hal_radio_t.mic_gain: the FM code and field here, the digital modes' codec gain in the baseband's set-up
 static void mic_gain(int8_t db)
@@ -2412,8 +2412,7 @@ static void mic_gain(int8_t db)
 	int step = db / MIC_GAIN_STEP_DB + (int)MIC_GAIN_UNITY;
 
 	step = step < 0 ? 0 : step > (int)MIC_GAIN_STEPS ? (int)MIC_GAIN_STEPS : step;
-	fm_mic = fm_mic_steps[step][0];
-	fm_mic_cal = fm_mic_steps[step][1];
+	fm_step = (uint8_t)step;
 #if CONFIG_DMR
 	d578uv_modem_mic_gain(db);
 #endif
@@ -2467,12 +2466,13 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	}
 	bool uhf = hz > UHF_FROM_HZ;
 	bool wide = bw == RADIO_BW_25K && !air;
+	const uint8_t *mic = fm_mic_steps[fm_step];
 	superhet_tx_t job = {
 		.hz = hz, .synth_hz = synth_hz(hz), .tone = t != NULL ? chip_tone(t->type) : SUPERHET_TONE_NONE,
 		.tone_value = t != NULL ? t->value : 0, .wide = wide,
 		.drive = uhf ? cal_uhf[BLK_DRIVE] : cal_vhf[hz >= HZ_200 ? BLK_DRIVE_220 : BLK_DRIVE],
 		.cal_ctcss = cal_uhf[BLK_TONE_CTCSS], .cal_dcs = cal_uhf[BLK_TONE_DCS],
-		.mic_gain = fm_mic, .mic_cal = fm_mic_cal,
+		.mic_gain = mic[0], .mic_cal = mic[1],
 	};
 	if (air) {	// chip 0 on the 4FSK entry, as dmr_tx sets it up
 		job.digital = true;
@@ -2521,7 +2521,9 @@ static void mic_again(void)
 	}
 #endif
 	if (A_QA_ONLY) {	// aux is never set on a WX4818N (A_QA_ONLY)
-		qa4818_tx_mic(&chip_if, tx_r40, tx_level, fm_mic, fm_mic_cal);
+		const uint8_t *mic = fm_mic_steps[fm_step];
+
+		qa4818_tx_mic(&chip_if, tx_r40, tx_level, mic[0], mic[1]);
 	}
 	chip0_gpio(GPIO_MIC_MUTE, 0);
 	aux = AUX_NONE;
