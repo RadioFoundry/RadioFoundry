@@ -9271,6 +9271,18 @@ static void test_modem_voice_nxdn(void)
 	radio_nxdn_stats(&st);
 	CHECK(mv_begins == 2 && mv_frames == 0 && st.modem_refused == 1 && mv_ends == 1);
 	mv_refuse = false;
+	// A call cut by the session's end (another channel) ends the modem's play all the same: left on, the play would
+	// hold the chip's receiver for good
+	nfar_begin(true, 1, 2001, false, 20);
+	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+	run(1000);
+	CHECK(mv_begins == 3 && mv_ends == 1);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(!radio_nxdn_running() && mv_ends == 2);
+	nxdn_engine_tx_stop(&nfar);
+	run(300);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(radio_nxdn_running() && mv_ends == 2);
 
 	// Transmit: the modem's encoder runs from the key-up to the end, and every voice frame on air is its
 	mv_modem.rec_begin = mv_rec_begin;

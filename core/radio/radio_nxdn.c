@@ -292,6 +292,10 @@ void radio_nxdn_end(void)
 	if (eng == NULL)
 		return;
 	nxdn_engine_end(eng);	// the provider closed: no hook runs after this
+	// A call cut by the end never reached v_end: the modem's play stops here, or it holds the chip's receiver
+	if (modem_playing)
+		board.dmr->play_end();
+	modem_playing = false;
 	ambeVoiceStop();
 	eng = NULL;
 }
