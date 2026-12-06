@@ -22,6 +22,7 @@
 #include "radio/radio.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 #include "pins.h"
 #include "platform.h"
 #include "hal_time.h"
@@ -605,14 +606,16 @@ static uint16_t tx_drive_top(void)
 	return fm_top;
 }
 
+static bool sweep_write(uint16_t drive)
+{
+	DAC_DATA_B = drive;
+	tx_pa = drive;	// the key-down ramps down from the drive on the DAC, not the level's
+	return true;
+}
+
 static bool tx_drive_now(uint16_t drive)
 {
-	if (fm_top == 0u || drive > DAC_MAX) {
-		return false;
-	}
-	DAC_DATA_B = drive;
-	tx_pa = drive;	// tx_stop's ramp down starts from the drive on the DAC, not the level's
-	return true;
+	return pa_sweep_gate(&fm_top, drive, DAC_MAX, sweep_write);
 }
 
 static bool tx_mark(int8_t step)

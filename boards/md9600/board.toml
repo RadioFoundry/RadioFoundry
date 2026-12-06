@@ -32,7 +32,7 @@ level = "supported"
 summary = """\
 One image serves every board revision. On a V1-V3 radio, FM and DMR on both bands, DMR voice and data, text messages, \
 roaming, scan, dual watch, APRS, the hotspot, each split duplex half and the USB network services work on air, with every power \
-level checked on a wattmeter on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision \
+level measured on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision \
 once. Open: V4 boards have not run on a radio, one V4A/V5 report has DMR transmit dropping out (#750), and SFR loses \
 inbound voice frames."""
 release = "stable"

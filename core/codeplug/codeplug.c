@@ -661,15 +661,29 @@ static bool builtin_channel(uint16_t number, channel_t *out)
 	return true;
 }
 
-// The power byte is qdmr's 10-step scale (1 min ... 10 max, 7.x). A radio with fewer levels gets the scale spread over
-// them, so a 2-level radio runs Min and Low at its low level and Mid and above at its high one. Radios with 9 or more
-// levels read it as level n - 1, clamped to the top level
+// The power byte is qdmr's 10-step scale (1 min ... 10 max, 7.x). A radio with fewer than POWER_DIRECT_MIN levels gets
+// the scale spread over them, so a 2-level radio runs Min and Low at its low level and Mid and above at its high one.
+// Radios with more read one byte per level, the top level at 9 (High) and down from there: byte n is level
+// n - 1 - (9 - count), clamped to the levels. A level dropped at the bottom or added at the top then keeps what the
+// channels the radio saved transmit, as spreading would not
+#define POWER_DIRECT_MIN	7u
+
+static uint8_t power_skip(uint8_t count)
+{
+	return count < 9u ? (uint8_t)(9u - count) : 0u;
+}
+
 static uint8_t power_from_byte(uint8_t n)
 {
 	uint8_t count = board.power_count;
 	uint8_t step = (uint8_t)(n - 1u);
-	if (count == 0 || count >= 9u) {
-		return count != 0 && step >= count ? (uint8_t)(count - 1u) : step;
+	if (count == 0) {
+		return step;
+	}
+	if (count >= POWER_DIRECT_MIN) {
+		uint8_t skip = power_skip(count);
+		step = step > skip ? (uint8_t)(step - skip) : 0u;
+		return step >= count ? (uint8_t)(count - 1u) : step;
 	}
 	if (step > 9u) {
 		step = 9u;
@@ -680,8 +694,8 @@ static uint8_t power_from_byte(uint8_t n)
 static uint8_t power_to_byte(uint8_t level)
 {
 	uint8_t count = board.power_count;
-	if (count < 2u || count >= 9u) {
-		return (uint8_t)(level + 1u);
+	if (count < 2u || count >= POWER_DIRECT_MIN) {
+		return (uint8_t)(level + 1u + power_skip(count));
 	}
 	return (uint8_t)((level * 9u + (count - 1u) / 2u) / (count - 1u) + 1u);
 }
