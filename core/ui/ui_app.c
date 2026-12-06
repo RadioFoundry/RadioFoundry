@@ -2879,6 +2879,7 @@ void ui_app_status(ui_app_status_t *s)
 	s->locked = ui_st.locked;
 	s->gps = ui_st.gps;
 	s->unlock_key = has_quick_key ? "quick" : has_unlock_key ? "back" : "none";
+	s->ab_key = ui_has_action(ACT_AB);
 	s->field_use = (d->flags & SF_FIELD) != 0;
 	s->banner = ui_st.banner.kind != UI_BANNER_NONE ? ui_st.banner.title : "";
 	s->toast = ui_st.toast != NULL ? ui_st.toast : "";
