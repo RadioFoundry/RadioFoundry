@@ -21,6 +21,15 @@ static void test_out(void)
 	CHECK(sig_out_clean(SIG_OUT_AIR, SIG_EV_IDLE) == SIG_OUT_DEFAULT && sig_out_clean(SIG_OUT_BOTH, SIG_EV_IDLE) == SIG_OUT_DEFAULT);
 	CHECK(sig_out_clean(SIG_OUT_BOTH, SIG_EV_END) == SIG_OUT_BOTH && sig_out_clean(SIG_OUT_LOCAL, SIG_EV_IDLE) == SIG_OUT_LOCAL);
 	CHECK(sig_out_clean(200, SIG_EV_BEGIN) == SIG_OUT_DEFAULT && sig_out_clean(SIG_OUT_COUNT, SIG_EV_END) == SIG_OUT_DEFAULT);
+	// nothing is sent at power-on either: its setting is none, the standard sound or the melody (SIG_POWER_*), Off
+	// reading as none
+	CHECK(!sig_ev_air(SIG_EV_POWER_ON) && !sig_ev_air(SIG_EV_IDLE) && sig_ev_air(SIG_EV_BEGIN) && sig_ev_air(SIG_EV_END));
+	CHECK(!sig_out_air(SIG_POWER_CUSTOM, SIG_EV_POWER_ON) && !sig_out_air(SIG_OUT_BOTH, SIG_EV_POWER_ON));
+	CHECK(sig_out_ok(SIG_POWER_CUSTOM, SIG_EV_POWER_ON) && !sig_out_ok(SIG_POWER_CUSTOM + 1u, SIG_EV_POWER_ON));
+	CHECK(sig_out_clean(SIG_POWER_CUSTOM, SIG_EV_POWER_ON) == SIG_POWER_CUSTOM &&
+	      sig_out_clean(SIG_OUT_BOTH, SIG_EV_POWER_ON) == SIG_POWER_NONE);
+	CHECK(sig_out_clean(SIG_POWER_STANDARD, SIG_EV_POWER_ON) == SIG_POWER_STANDARD &&
+	      sig_out_clean(SIG_POWER_OFF, SIG_EV_POWER_ON) == SIG_POWER_NONE);
 }
 
 // What the radio core and the audio side take as the steps' count, length and "a chain is set"
@@ -63,6 +72,14 @@ static void test_chain(void)
 	CHECK(n == 3 && s[0].hz == 1200 && s[2].hz == 900);
 	n = sig_chain(hz, ms, SIG_EV_IDLE, s);
 	CHECK(n == 3 && s[0].hz == 1200);
+	// power-on: three rising notes, a sound of its own, well inside the length limit
+	n = sig_chain(hz, ms, SIG_EV_POWER_ON, s);
+	CHECK(n == 5 && s[0].hz == 700 && s[1].hz == 0 && s[2].hz == 900 && s[4].hz == 1200 && total_ms(s, n) == 420);
+	// a power-on chain set plays as set, like any other event's
+	static const uint16_t ph[SIG_STEPS] = { 520, 0, 780 };
+	static const uint8_t pm[SIG_STEPS] = { 20, 5, 30 };
+	n = sig_chain(ph, pm, SIG_EV_POWER_ON, s);
+	CHECK(n == 3 && s[0].hz == 520 && s[0].ms == 200 && s[2].hz == 780 && s[2].ms == 300);
 
 	// a CPS call tone: a pause, then four tones of 40 ms
 	static const uint16_t c5h[SIG_STEPS] = { 0, 1570, 1050, 1570, 1320 };
@@ -106,6 +123,35 @@ static void test_chain(void)
 	CHECK(n == 10 && total_ms(s, n) == SIG_MAX_MS);
 }
 
+// The power-on melody: up to SIG_POWER_STEPS steps and SIG_POWER_MAX_MS in all
+static void test_power_chain(void)
+{
+	beep_seg_t s[SIG_POWER_STEPS];
+	uint16_t hz[SIG_POWER_STEPS];
+	uint8_t ms[SIG_POWER_STEPS];
+	CHECK(sig_steps(SIG_EV_POWER_ON) == SIG_POWER_STEPS && sig_steps(SIG_EV_END) == SIG_STEPS);
+	CHECK(sig_max_ms(SIG_EV_POWER_ON) == SIG_POWER_MAX_MS && sig_max_ms(SIG_EV_BEGIN) == SIG_MAX_MS);
+	// all 32 steps of 250 ms: 8 s, every one plays
+	for (unsigned i = 0; i < SIG_POWER_STEPS; i++) {
+		hz[i] = (uint16_t)(i % 2 ? 0 : 400 + 10 * i);
+		ms[i] = 25;
+	}
+	uint8_t n = sig_chain(hz, ms, SIG_EV_POWER_ON, s);
+	CHECK(n == SIG_POWER_STEPS && s[30].hz == 700 && s[31].hz == 0 && total_ms(s, n) == 8000);
+	// 32 of 500 ms would be 16 s: cut at 10 s, the twentieth step the last
+	memset(ms, 50, sizeof ms);
+	n = sig_chain(hz, ms, SIG_EV_POWER_ON, s);
+	CHECK(n == 20 && total_ms(s, n) == SIG_POWER_MAX_MS);
+	// the same steps as another event's chain: its ten steps and 900 ms
+	n = sig_chain(hz, ms, SIG_EV_END, s);
+	CHECK(n == 2 && total_ms(s, n) == SIG_MAX_MS);
+	// a step of length 0 ends the melody there
+	ms[12] = 0;
+	memset(ms, 10, 12);
+	n = sig_chain(hz, ms, SIG_EV_POWER_ON, s);
+	CHECK(n == 12 && total_ms(s, n) == 1200);
+}
+
 // Zero crossings of a block: about 2 * hz * seconds
 static int crossings(const int16_t *p, int n)
 {
@@ -124,8 +170,8 @@ static void test_rec(void)
 {
 	sig_rec_t r = { SIG_OUT_BOTH, SIG_OUT_LOCAL, { 1600, 0, 800, 3400, 10, 1060, 0, 0, 0, 2200 }, { 5, 0, 7, 60, 1, 7, 0, 0, 0, 9 } }, d;
 	uint8_t b[SIG_REC_LEN + 4] = { 0 };
-	CHECK(SIG_REC_LEN == 32);
-	sig_rec_encode(&r, b);
+	CHECK(SIG_REC_LEN == 32 && sig_rec_len(SIG_EV_END) == SIG_REC_LEN);
+	CHECK(sig_rec_encode(&r, SIG_EV_END, b) == SIG_REC_LEN);
 	CHECK(b[0] == SIG_OUT_BOTH && b[1] == SIG_OUT_LOCAL && b[2] == (1600 & 0xFF) && b[3] == (1600 >> 8) &&
 	      b[2 + 4] == (800 & 0xFF) && b[2 + 10] == 5 && b[2 + 10 + 3] == 60);
 	CHECK(sig_rec_decode(b, SIG_REC_LEN, SIG_EV_END, &d) && d.dmr == SIG_OUT_BOTH && d.fm == SIG_OUT_LOCAL &&
@@ -157,6 +203,56 @@ static void test_rec(void)
 	memcpy(c, b, sizeof c);
 	c[2 + 10 + 1] = 91;	// a length over the limit
 	CHECK(!sig_rec_decode(c, SIG_REC_LEN, SIG_EV_END, &d));
+	// The power-on tone's record: one setting (SIG_POWER_*), its DMR byte, read into both (the FM byte is not read);
+	// a record of ten steps (an earlier length) reads with the others empty
+	memcpy(c, b, sizeof c);
+	c[0] = SIG_POWER_CUSTOM;
+	c[1] = SIG_OUT_BOTH;
+	CHECK(sig_rec_decode(c, SIG_REC_LEN, SIG_EV_POWER_ON, &d) && d.dmr == SIG_POWER_CUSTOM && d.fm == SIG_POWER_CUSTOM &&
+	      d.hz[0] == 1600 && d.ms10[3] == 60 && d.hz[10] == 0 && d.ms10[31] == 0);
+	c[0] = SIG_POWER_CUSTOM + 1u;
+	CHECK(!sig_rec_decode(c, SIG_REC_LEN, SIG_EV_POWER_ON, &d));
+	c[0] = SIG_POWER_OFF;	// Off, as a CPS may write it, reads as none
+	CHECK(sig_rec_decode(c, SIG_REC_LEN, SIG_EV_POWER_ON, &d) && d.dmr == SIG_POWER_NONE && d.fm == SIG_POWER_NONE);
+	c[0] = SIG_OUT_OFF;	// another event's Off stays Off
+	CHECK(sig_rec_decode(c, SIG_REC_LEN, SIG_EV_END, &d) && d.dmr == SIG_OUT_OFF);
+}
+
+// The power-on record: 98 bytes, the steps 11 to 32 after the first 32 bytes, their frequencies then their lengths
+static void test_power_rec(void)
+{
+	sig_rec_t r, d;
+	memset(&r, 0, sizeof r);
+	r.dmr = r.fm = SIG_POWER_STANDARD;
+	for (unsigned i = 0; i < SIG_POWER_STEPS; i++) {
+		r.hz[i] = (uint16_t)(300 + 10 * i);
+		r.ms10[i] = (uint8_t)(1 + i);
+	}
+	uint8_t b[SIG_REC_MAX];
+	CHECK(SIG_REC_MAX == 98 && sig_rec_len(SIG_EV_POWER_ON) == SIG_REC_MAX);
+	CHECK(sig_rec_encode(&r, SIG_EV_POWER_ON, b) == SIG_REC_MAX);
+	// the front is the ten step record's layout; step 11 next, step 32's length last
+	CHECK(b[0] == SIG_POWER_STANDARD && b[2] == (300 & 0xFF) && b[2 + 10] == 1);
+	CHECK(b[SIG_REC_LEN] == (400 & 0xFF) && b[SIG_REC_LEN + 1] == (400 >> 8) && b[SIG_REC_LEN + 44] == 11 &&
+	      b[SIG_REC_MAX - 1] == 32);
+	CHECK(sig_rec_decode(b, SIG_REC_MAX, SIG_EV_POWER_ON, &d) && sig_rec_same(&r, &d, SIG_EV_POWER_ON));
+	CHECK(d.hz[10] == 400 && d.hz[31] == 610 && d.ms10[10] == 11 && d.ms10[31] == 32);
+	// another event encodes its ten steps only, and compares only those
+	CHECK(sig_rec_encode(&r, SIG_EV_BEGIN, b) == SIG_REC_LEN);
+	d = r;
+	d.hz[20] = 0;
+	CHECK(sig_rec_same(&r, &d, SIG_EV_BEGIN) && !sig_rec_same(&r, &d, SIG_EV_POWER_ON));
+	d = r;
+	d.dmr = SIG_POWER_CUSTOM;
+	CHECK(!sig_rec_same(&r, &d, SIG_EV_BEGIN));
+	// a step past the tenth with a length over the limit is no record
+	sig_rec_encode(&r, SIG_EV_POWER_ON, b);
+	b[SIG_REC_MAX - 1] = 91;
+	CHECK(!sig_rec_decode(b, SIG_REC_MAX, SIG_EV_POWER_ON, &d));
+	sig_rec_encode(&r, SIG_EV_POWER_ON, b);
+	b[SIG_REC_LEN + 2] = 1573 & 0xFF;	// step 12 off the 10 Hz grid
+	b[SIG_REC_LEN + 3] = 1573 >> 8;
+	CHECK(!sig_rec_decode(b, SIG_REC_MAX, SIG_EV_POWER_ON, &d));
 }
 
 static void test_gen(void)
@@ -215,7 +311,9 @@ int main(void)
 {
 	test_out();
 	test_chain();
+	test_power_chain();
 	test_rec();
+	test_power_rec();
 	test_gen();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;

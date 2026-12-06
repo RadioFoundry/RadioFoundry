@@ -63,7 +63,7 @@ typedef struct {
 } beep_stats_t;
 
 #define BEEP_SEGS_MAX	13	// steps of a fixed pattern (the call alert ring is the longest)
-#define BEEP_CUSTOM_MAX	10	// steps of a custom pattern (SIG_STEPS)
+#define BEEP_CUSTOM_MAX	32	// steps of a custom pattern (SIG_POWER_STEPS, the longest chain)
 
 // audio NULL: beeps are counted as dropped
 // The tone generator both the beep engine and the signaling tones (the DMR tone frames, ambeVoice.c) use: 8 kHz mono,

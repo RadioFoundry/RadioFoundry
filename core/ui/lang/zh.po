@@ -3834,6 +3834,16 @@ msgctxt "SIG_VALUE_SPEAKER_AIR"
 msgid "Speaker + air"
 msgstr "扬声器+空中"
 
+#: core/ui/ui_menus.c
+msgctxt "SIG_VALUE_STANDARD"
+msgid "Standard"
+msgstr "标准"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_VALUE_CUSTOM"
+msgid "Custom"
+msgstr "自定义"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_VOLUME"
 msgid "Volume"
@@ -3943,6 +3953,16 @@ msgstr "结束步骤"
 msgctxt "SIG_ROW_IDLE_STEPS"
 msgid "Idle steps"
 msgstr "空闲步骤"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_ROW_POWER_ON_TONE"
+msgid "Power-on tone"
+msgstr "开机音"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_ROW_POWER_ON_STEPS"
+msgid "Power-on steps"
+msgstr "开机步骤"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
@@ -4335,6 +4355,11 @@ msgid "Idle Tone"
 msgstr "空闲音"
 
 #: core/ui/ui_menus.c
+msgctxt "SIG_TITLE_POWER_ON_TONE"
+msgid "Power-on Tone"
+msgstr "开机音"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_TOAST_NOT_CHANGED"
 msgid "Not changed: "
 msgstr "未改： "
@@ -4353,11 +4378,6 @@ msgstr "，步进 "
 msgctxt "SIG_HINT_TYPE_OK_NEXT_BACK"
 msgid "0-9 type  OK next  Back"
 msgstr "0-9 输入  OK 下一步  返回"
-
-#: core/ui/ui_menus.c
-msgctxt "SIG_VALUE_STANDARD"
-msgid "Standard"
-msgstr "标准"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_UNIT_STEP"

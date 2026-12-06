@@ -150,6 +150,17 @@ static uint16_t data_row_key(uint8_t id)
 static bool data_id_post(uint16_t key, uint32_t id);	// a job too: the key's write is the housekeeping task's
 #endif
 
+#if CONFIG_SIG_TONES
+// A place in the UI_SET_SIG_HZ / UI_SET_SIG_MS groups (UI_SIG_AT) as its event and the step in *k: ten steps an event,
+// the power-on melody's 32 last
+static sig_event_t sig_at(unsigned at, unsigned *k)
+{
+	unsigned ev = at < SIG_STEPS * SIG_EV_POWER_ON ? at / SIG_STEPS : SIG_EV_POWER_ON;
+	*k = at - SIG_STEPS * ev;
+	return (sig_event_t)ev;
+}
+#endif
+
 // The settings the radio core holds (radio_get_settings), apart from those read from flash below: two functions, so
 // the radio_settings_t of this one is not on the stack under the latter's structs (the static stack check). INT32_MIN: not
 // one of these
@@ -208,11 +219,21 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 		radio_get_settings(&rs);
 		return rs.sig_fm[id - UI_SET_SIG_FM];
 	case UI_SET_SIG_HZ ... UI_SET_SIG_HZ_LAST:
-		radio_get_settings(&rs);
-		return rs.sig_hz[(id - UI_SET_SIG_HZ) / SIG_STEPS][(id - UI_SET_SIG_HZ) % SIG_STEPS];
-	case UI_SET_SIG_MS ... UI_SET_SIG_MS_LAST:
-		radio_get_settings(&rs);
-		return (int32_t)rs.sig_ms[(id - UI_SET_SIG_MS) / SIG_STEPS][(id - UI_SET_SIG_MS) % SIG_STEPS] * 10;
+	case UI_SET_SIG_MS ... UI_SET_SIG_MS_LAST: {
+		bool len = id >= UI_SET_SIG_MS;
+		unsigned k;
+		sig_event_t ev = sig_at(id - (len ? UI_SET_SIG_MS : UI_SET_SIG_HZ), &k);
+		uint16_t hz;
+		uint8_t ms10;
+		if (ev == SIG_EV_POWER_ON) {
+			radio_get_melody_step(k, &hz, &ms10);	// the melody isn't in the settings
+		} else {
+			radio_get_settings(&rs);
+			hz = rs.sig_hz[ev][k];
+			ms10 = rs.sig_ms[ev][k];
+		}
+		return len ? (int32_t)ms10 * SIG_MS_UNIT : (int32_t)hz;
+	}
 #endif
 	case UI_SET_CALL_END_TONE:
 	case UI_SET_TOT_WARN_TONE:
@@ -1037,77 +1058,103 @@ static bool tone_post(uint16_t key, bool on)
 // The event a setting belongs to, or SIG_EV_COUNT
 static sig_event_t sig_event_of(uint8_t id, int32_t value)
 {
-	unsigned ev = SIG_EV_COUNT;
+	unsigned ev = SIG_EV_COUNT, k;
 	if (id >= UI_SET_SIG_DMR && id <= UI_SET_SIG_DMR_LAST)
 		ev = id - UI_SET_SIG_DMR;
 	else if (id >= UI_SET_SIG_FM && id <= UI_SET_SIG_FM_LAST)
 		ev = id - UI_SET_SIG_FM;
 	else if (id >= UI_SET_SIG_HZ && id <= UI_SET_SIG_HZ_LAST)
-		ev = (id - UI_SET_SIG_HZ) / SIG_STEPS;
+		ev = sig_at(id - UI_SET_SIG_HZ, &k);
 	else if (id >= UI_SET_SIG_MS && id <= UI_SET_SIG_MS_LAST)
-		ev = (id - UI_SET_SIG_MS) / SIG_STEPS;
-	else if (id == UI_SET_SIG_STEP && ((uint32_t)value >> 19 & 15u) < SIG_STEPS)
-		ev = (uint32_t)value >> 23 & 3u;
+		ev = sig_at(id - UI_SET_SIG_MS, &k);
+	else if (id == UI_SET_SIG_STEP && UI_SIG_STEP_EV(value) < SIG_EV_COUNT &&
+		 UI_SIG_STEP_K(value) < sig_steps((sig_event_t)UI_SIG_STEP_EV(value)))
+		ev = UI_SIG_STEP_EV(value);
 	return ev < SIG_EV_COUNT ? (sig_event_t)ev : SIG_EV_COUNT;
 }
 
-// The setting's change in its event's record
+// The setting's change in its event's record. The power-on tone has one output: either of its two sets both
 static void sig_change(sig_rec_t *r, uint8_t id, int32_t value)
 {
 	uint32_t x = (uint32_t)value;
-	if (id >= UI_SET_SIG_DMR && id <= UI_SET_SIG_DMR_LAST) {
+	if (id == UI_SET_SIG_DMR + SIG_EV_POWER_ON || id == UI_SET_SIG_FM + SIG_EV_POWER_ON) {
+		r->dmr = r->fm = (uint8_t)(x > 255u ? 255u : x);
+	} else if (id >= UI_SET_SIG_DMR && id <= UI_SET_SIG_DMR_LAST) {
 		r->dmr = (uint8_t)(x > 255u ? 255u : x);
 	} else if (id >= UI_SET_SIG_FM && id <= UI_SET_SIG_FM_LAST) {
 		r->fm = (uint8_t)(x > 255u ? 255u : x);
 	} else if (id >= UI_SET_SIG_HZ && id <= UI_SET_SIG_HZ_LAST) {
-		r->hz[(id - UI_SET_SIG_HZ) % SIG_STEPS] = (uint16_t)(x > 0xFFFFu ? 0xFFFFu : x);
+		unsigned k;
+		(void)sig_at(id - UI_SET_SIG_HZ, &k);
+		r->hz[k] = (uint16_t)(x > 0xFFFFu ? 0xFFFFu : x);
 	} else if (id >= UI_SET_SIG_MS && id <= UI_SET_SIG_MS_LAST) {
-		r->ms10[(id - UI_SET_SIG_MS) % SIG_STEPS] = (uint8_t)(x / SIG_MS_UNIT > 255u ? 255u : x / SIG_MS_UNIT);
+		unsigned k;
+		(void)sig_at(id - UI_SET_SIG_MS, &k);
+		r->ms10[k] = (uint8_t)(x / SIG_MS_UNIT > 255u ? 255u : x / SIG_MS_UNIT);
 	} else if (id == UI_SET_SIG_STEP) {
-		unsigned k = x >> 19 & 15u;
+		unsigned k = UI_SIG_STEP_K(x);
 		r->hz[k] = (uint16_t)(x & 0xFFFu);
 		r->ms10[k] = (uint8_t)(x >> 12 & 0x7Fu);
 	}
 }
 
+// Whether the setting's value is one its event's record can take (sig_rec_decode's limits), from the value alone, as
+// sig_change puts it in the record: no record on the stack
+static bool sig_value_ok(sig_event_t ev, uint8_t id, int32_t value)
+{
+	uint32_t x = (uint32_t)value;
+	if ((id >= UI_SET_SIG_DMR && id <= UI_SET_SIG_DMR_LAST) || (id >= UI_SET_SIG_FM && id <= UI_SET_SIG_FM_LAST))
+		return x <= 255u && sig_out_ok((uint8_t)x, ev);
+	if (id >= UI_SET_SIG_HZ && id <= UI_SET_SIG_HZ_LAST)
+		return x <= SIG_HZ_MAX && x % SIG_HZ_UNIT == 0;
+	if (id >= UI_SET_SIG_MS && id <= UI_SET_SIG_MS_LAST)
+		return x / SIG_MS_UNIT <= SIG_STEP_MAX_MS / SIG_MS_UNIT;
+	if (id == UI_SET_SIG_STEP) {
+		uint32_t hz = x & 0xFFFu, ms10 = x >> 12 & 0x7Fu;
+		return hz <= SIG_HZ_MAX && hz % SIG_HZ_UNIT == 0 && ms10 <= SIG_STEP_MAX_MS / SIG_MS_UNIT;
+	}
+	return false;
+}
+
+// The event's record as the radio has it: from rs, and for power-on the melody's steps the radio core published
+static void sig_get(const radio_settings_t *rs, sig_event_t ev, sig_rec_t *r)
+{
+	radio_sig_get(rs, NULL, ev, r);
+	for (unsigned k = 0; ev == SIG_EV_POWER_ON && k < SIG_POWER_STEPS; k++)
+		radio_get_melody_step(k, &r->hz[k], &r->ms10[k]);
+}
+
 static void sig_job(void *ctx)
 {
 	(void)ctx;
+	// Static: one job runs at a time (job_busy), and two records with their bytes are much for the task's stack
+	static sig_rec_t was, now;
+	static uint8_t a[SIG_REC_MAX], b[SIG_REC_MAX];
 	radio_settings_t rs;
 	sig_event_t ev = sig_event_of((uint8_t)job.channel, (int32_t)job.id);
 	if (ev == SIG_EV_COUNT)
 		return;
 	radio_get_settings(&rs);
-	sig_rec_t was, now;
-	uint8_t a[SIG_REC_LEN], b[SIG_REC_LEN];
-	radio_sig_get(&rs, ev, &was);
+	sig_get(&rs, ev, &was);
 	now = was;
 	sig_change(&now, (uint8_t)job.channel, (int32_t)job.id);
-	sig_rec_encode(&was, a);
-	sig_rec_encode(&now, b);
-	if (!codeplug_keys_write_record((uint16_t)(CODEPLUG_KEY_SIG_BEGIN + ev), a, b, SIG_REC_LEN)) {
+	unsigned n = sig_rec_encode(&was, ev, a);
+	sig_rec_encode(&now, ev, b);
+	if (!codeplug_keys_write_record((uint16_t)(CODEPLUG_KEY_SIG_BEGIN + ev), a, b, (uint16_t)n)) {
 		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 		return;
 	}
-	// Read again after the write (a flash write can take a while): only this event's record changes
+	// Read again after the write (a flash write can take a while): only this event's record changes. The melody's
+	// steps come back to the radio core from the record it reads (sig_apply)
 	radio_get_settings(&rs);
-	radio_sig_put(&rs, ev, &now);
+	radio_sig_put(&rs, NULL, ev, &now);
 	radio_set_settings(&rs);
 }
 
 static bool sig_post(uint8_t id, int32_t value)
 {
-	radio_settings_t rs;
-	sig_rec_t r;
-	uint8_t b[SIG_REC_LEN];
 	sig_event_t ev = sig_event_of(id, value);
-	if (ev == SIG_EV_COUNT || job_busy())
-		return false;
-	radio_get_settings(&rs);
-	radio_sig_get(&rs, ev, &r);
-	sig_change(&r, id, value);
-	sig_rec_encode(&r, b);
-	if (!sig_rec_decode(b, SIG_REC_LEN, ev, &r))
+	if (ev == SIG_EV_COUNT || job_busy() || !sig_value_ok(ev, id, value))
 		return false;	// a value the setting can't take
 	job.channel = id;
 	job.id = (uint32_t)value;

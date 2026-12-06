@@ -101,12 +101,15 @@ typedef struct {
 	uint8_t tones_off;	// Settings > Sound tones off, bit n for radio_tone_rows[n] (radio_keys.h); a key of the
 				// codeplug's settings area holds over it (docs/spec/codeplug-settings.md 5.2)
 	// Signaling tones (sigtone.h), by sig_event_t: where each sounds in DMR and FM (sig_out_t), 0 = the radio's own
-	// tone for the event (talk permit, call end, roger beep); and each event's chain of up to 10 steps, a frequency in
-	// Hz (a multiple of 10) and a length in 10 ms (a step of length 0 ends it; no step = the event's standard sound).
+	// tone for the event (talk permit, call end, roger beep; none at power-on); and each event's chain of up to 10
+	// steps, a frequency in Hz (a multiple of 10) and a length in 10 ms (a step of length 0 ends it; no step = the
+	// event's standard sound). The power-on tone has one setting, sig_dmr[SIG_EV_POWER_ON] (SIG_POWER_*; its sig_fm
+	// kept equal); its melody of up to 32 steps is not here but in radio_melody_t (radio_get_melody_step), as this
+	// struct is copied onto task stacks.
 // Only in a build with CONFIG_SIG_TONES: radio_settings_t has four static copies and copies on task stacks
 #if CONFIG_SIG_TONES
-	uint8_t sig_dmr[3];
-	uint8_t sig_fm[3];
+	uint8_t sig_dmr[4];
+	uint8_t sig_fm[4];
 	uint16_t sig_hz[3][10];
 	uint8_t sig_ms[3][10];
 #endif
@@ -472,6 +475,9 @@ typedef struct {
 	uint8_t data_deny;
 	uint8_t packet_deny;
 	uint8_t leds;		// RADIO_LED_* bits: what the radio core drives its LEDs to (board.power->led)
+	// The power-on tone (sigtone.h SIG_EV_POWER_ON) is still to play, or playing: from the start until it has ended,
+	// or until the radio core finds it won't play. The UI holds its boot screen while this is set
+	bool power_tone;
 	bool vfo;		// tuning a frequency by hand rather than a channel
 	uint8_t vfo_index;	// which VFO: 0, or 1 the second (dual watch gives each channel its own)
 	uint16_t zone_index;
@@ -850,6 +856,15 @@ void radio_set_settings(const radio_settings_t *s);
 void radio_get_settings(radio_settings_t *s);
 // Two of its fields, without a copy of all of it on the caller's stack: the SFR rx mode and the CW ID interval
 void radio_get_sfr_settings(uint8_t *rx, uint8_t *cwid);
+// The power-on melody (sigtone.h SIG_POWER_STEPS steps, docs/spec/radio-features.md 4.3.1): the radio core's copy of
+// the codeplug's power-on record (key 0x000A), kept apart from radio_settings_t, whose copies sit on task stacks. A
+// change is a write of that record (codeplug_keys_write_record): the radio core reads it back as it does every key
+typedef struct {
+	uint16_t hz[32];	// Hz, a multiple of 10; 0 = a rest
+	uint8_t ms10[32];	// in units of 10 ms; 0 ends the melody
+} radio_melody_t;
+// Step k of the melody as the radio core published it (0 before it runs, or without CONFIG_SIG_TONES)
+void radio_get_melody_step(unsigned k, uint16_t *hz, uint8_t *ms10);
 // view.power_off without copying the view (the housekeeping task polls it)
 bool radio_power_off_wanted(void);
 // Switching off: the radio core sends what has to go out first (the ARS deregistration). radio_power_off_busy() is

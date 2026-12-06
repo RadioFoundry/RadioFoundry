@@ -393,14 +393,14 @@ test("settings area: an edit sends only the keys it changed, onto the radio's ar
 });
 
 // The signaling tone records (codeplug-settings.md 3.3): 32 bytes (the first version's 17 are the front), the first record keys
-import { RECORD_KEYS, SIG_REC_LEN, getRecord, recordValue, recordValid } from "../static/js/codeplug/kv.js";
-const [SIG_BEGIN, SIG_END, SIG_IDLE] = RECORD_KEYS;
+import { RECORD_KEYS, SIG_REC_LEN, SIG_REC_MAX, SIG_POWER, SIG_POWER_STEPS, getRecord, recordValue, recordValid } from "../static/js/codeplug/kv.js";
+const [SIG_BEGIN, SIG_END, SIG_IDLE, SIG_POWER_ON] = RECORD_KEYS;
 const pad = (a) => [...a, ...Array(10 - a.length).fill(0)];
 const rec = (over = {}) => ({ dmr: 4, fm: 2, hz: [1600, 0, 800, 3400, 10, 1060, 0, 0, 0, 2200], ms: [50, 0, 70, 600, 10, 70, 0, 0, 0, 90], ...over });
 
 test("signaling tone record: bytes, order and limits", () => {
 	assert.equal(SIG_REC_LEN, 32);
-	assert.deepEqual([...RECORD_KEYS.map((r) => r.key)], [7, 8, 9]);
+	assert.deepEqual([...RECORD_KEYS.map((r) => r.key)], [7, 8, 9, 10]);
 	const v = recordValue(rec());
 	assert.deepEqual([...v.subarray(0, 4)], [4, 2, 1600 & 0xFF, 1600 >> 8]);
 	assert.deepEqual([...v.subarray(12, 17)], [5, 0, 7, 60, 1], "lengths in units of 10 ms");
@@ -418,6 +418,37 @@ test("signaling tone record: bytes, order and limits", () => {
 		!recordValid(SIG_END, rec({ ms: pad([15]) })) &&
 		!recordValid(SIG_END, rec({ hz: pad([1573]) })) && !recordValid(SIG_END, rec({ dmr: 5 })));
 	assert.equal(getRecord([{ key: SIG_END.key, value: recordValue(rec({ hz: pad([9000]) })) }], SIG_END), null);
+});
+
+test("signaling tone record: power-on is one setting and a melody of 32 steps, no air copy", () => {
+	assert.ok(SIG_POWER_ON.power && !SIG_POWER_ON.air && !SIG_POWER_ON.fmAir && SIG_POWER_ON.steps === SIG_POWER_STEPS &&
+		SIG_POWER_ON.maxMs === 10000 && SIG_REC_MAX === 98);
+	const pad32 = (a) => [...a, ...Array(SIG_POWER_STEPS - a.length).fill(0)];
+	const prec = (over = {}) => ({ ...rec(), hz: pad32(rec().hz), ms: pad32(rec().ms), ...over });
+	// 98 bytes: the ten step layout, then steps 11 to 32, their frequencies then their lengths
+	const melody = prec({ dmr: SIG_POWER.custom, fm: SIG_POWER.custom });
+	melody.hz[10] = 520;
+	melody.ms[10] = 300;
+	melody.hz[31] = 780;
+	melody.ms[31] = 900;
+	const v = recordValue(melody);
+	assert.equal(v.length, 98);
+	assert.deepEqual([...v.subarray(32, 34)], [520 & 0xFF, 520 >> 8], "step 11's frequency after the first 32 bytes");
+	assert.deepEqual([...v.subarray(74, 77)], [780 & 0xFF, 780 >> 8, 30], "step 32's frequency, then step 11's length");
+	assert.equal(v[97], 90, "step 32's length last");
+	assert.deepEqual(getRecord([{ key: SIG_POWER_ON.key, value: v }], SIG_POWER_ON), melody);
+	// the FM byte is ignored: it reads as the DMR one
+	const w = recordValue(prec({ dmr: SIG_POWER.standard, fm: 4 }));
+	assert.deepEqual(getRecord([{ key: SIG_POWER_ON.key, value: w }], SIG_POWER_ON), prec({ dmr: 2, fm: 2 }));
+	// a ten step record (32 bytes) reads with the rest empty; Off reads as none
+	assert.deepEqual(getRecord([{ key: SIG_POWER_ON.key, value: w.subarray(0, 32) }], SIG_POWER_ON), prec({ dmr: 2, fm: 2 }));
+	assert.deepEqual(getRecord([{ key: SIG_POWER_ON.key, value: Uint8Array.of(1, 0) }], SIG_POWER_ON), { dmr: 0, fm: 0, hz: pad32([]), ms: pad32([]) });
+	// custom is a value of its own; past it is refused, and so are ten steps or a long step
+	assert.ok(recordValid(SIG_POWER_ON, prec({ dmr: 3, fm: 3 })) && !recordValid(SIG_POWER_ON, prec({ dmr: 4, fm: 4 })));
+	assert.ok(!recordValid(SIG_POWER_ON, rec({ dmr: 2, fm: 2 })) && !recordValid(SIG_POWER_ON, prec({ ms: pad32([910]) })));
+	assert.equal(getRecord([{ key: SIG_POWER_ON.key, value: recordValue(prec({ dmr: 4, fm: 4 })) }], SIG_POWER_ON), null);
+	// the other events stay at ten steps
+	assert.ok(!recordValid(SIG_END, prec()) && recordValue(rec()).length === 32);
 });
 
 test("signaling tone record: set from the front, kept bytes, other keys untouched", () => {

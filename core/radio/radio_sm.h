@@ -425,6 +425,12 @@ typedef struct {
 	uint8_t beep_due;		// a beep asked for later (RREQ_BEEP arg2), BEEP_NONE = none
 	uint32_t beep_due_ms;		// when it plays
 #endif
+#if CONFIG_SIG_TONES
+	bool power_tone_due;		// the power-on tone (SIG_EV_POWER_ON) is still to be played
+	uint32_t power_tone_ms;		// when it plays: SIG_POWER_ON_DELAY_MS after radio_sm_init
+	uint32_t power_tone_end;	// when it has played (view.power_tone until then)
+	radio_melody_t melody;		// the power-on melody, from the codeplug's record (sig_apply)
+#endif
 #if CONFIG_FM_TX_TONES
 	bool burst_timed, burst_held;
 	bool burst_key_owned;		// side-key release owns the burst or its TX denial
