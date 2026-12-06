@@ -110,7 +110,8 @@ clock change; every plan has a whole number of cycles per millisecond.
 | PTB0 | out | low | speaker amplifier candidate | ? |
 | PTA17 | out | low | TX / PA enable candidate | ? |
 | PTE2, PTE3, PTC13, PTC15 | out | low | RF switch candidates (PTC13 and PTC15 switch as a pair) | ? |
-| PTC14, PTB18 | out | low | LED candidates | ? |
+| PTC14 | out | low | red LED, high = on | R |
+| PTB18 | out | low | green LED, high = on | R |
 | PTC5 | out | high | AT1846S audio route: high to the speaker (FM), low to the HR_C6000 (DMR demodulator); low, the speaker plays the HR_C6000 line out | R |
 | PTC6 | out | low | role open; not the speaker source | ? |
 | ADC0_DP1 | analog | | battery candidate | ? |
@@ -550,7 +551,6 @@ Each needs a radio on the bench.
 | PTA13 | power knob switch, or an HR_C6000 interrupt | read it on the diagnostics page while turning the knob |
 | I2S0 pins | PTA12 / PTA14..PTA16, or PTC1 / PTC5..PTC7 | probe the bit clock |
 | Reference clock | 12.288 MHz external clock on EXTAL0 (section 2.2) | measure EXTAL0; the `clk` diagnostics line shows `pll` once the PLL locks |
-| LED pins | PTC14 / PTB18, or the PTC5 / PTC6 pair | drive each and look |
 | PTT, side keys, top key | PTA1, PTB1, PTB9, PTA2 as in 9.1 | the `keys` diagnostics line |
 | Navigation keys | positions nav A..F | the `keys` diagnostics line |
 | PTE0 / PTE1 | which is reset, which is power-down | the HR_C6000 answering (`c6000 ok`) with each order |
