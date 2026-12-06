@@ -63,7 +63,7 @@ PTB15 selects the audio source and PTB14 follows the radio mode. The FD6818 AF o
 
 ### 9.2 DMR receive hiss
 
-In DMR the FD6818 AF output stays on because the modem demodulates it, and it also reaches the speaker amplifier after the volume control. With the amplifier on and no speech, the speaker line measured -55 dBFS. Muting the FD6818 AF output, or turning the amplifier off, brought it to the -97 dBFS floor. Cutting the codec output mid-call removed the voice but not the hiss. The board turns the amplifier off after 15 speaker blocks (300 ms) whose peaks stay at or below 400, and back on at the first louder block, which is queued ahead of its playback. The AMBE decoder's silent frames peak at 10–72. The gate watches every speaker block, so it covers DMR, NXDN and P25 voice; the P25 decoder's silence level is not measured. It applies only while receive audio and its PCM alone hold the amplifier. The debug link's `board.amp_gated` reads 1 while the gate holds the amplifier off. The hiss under speech is not gated.
+In DMR the FD6818 AF output stays on because the modem demodulates it, and it also reaches the speaker amplifier after the volume control. With the amplifier on and no speech, the speaker line measured -55 dBFS. Muting the FD6818 AF output, or turning the amplifier off, brought it to the -97 dBFS floor. Cutting the codec output mid-call removed the voice but not the hiss. The board turns the amplifier off after 15 decoded voice frames (300 ms) whose peaks stay at or below 400, and back on at the first louder frame. The decoder's silent frames peak at 10–72. The gate applies only while DMR receive audio alone holds the amplifier.
 
 ### 9.3 ADC connections
 

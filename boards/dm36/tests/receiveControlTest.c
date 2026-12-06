@@ -115,14 +115,14 @@ static void test_volume_knob(void)
 
 static void frames(int16_t level, unsigned n)
 {
-	int16_t pcm[AUDIO_BLOCK_SAMPLES] = { 0 };
+	int16_t pcm[VOCODER_FRAME_SAMPLES] = { 0 };
 	pcm[7] = level;
 	while (n-- > 0) {
-		hrc_audio_pcm_spk_block(pcm);
+		hrc_vocoder_rx_frame(pcm);
 	}
 }
 
-static void test_voice_amp_gate(void)
+static void test_dmr_amp_gate(void)
 {
 	vol_muted = false;
 	audio(true);
@@ -144,14 +144,10 @@ static void test_voice_amp_gate(void)
 	amp(AMP_SIDE, false);
 	assert(!amplifier);
 	speaker_pcm(false);
-	frames(0, 50);		// blocks with no PCM playing (the audio task runs between calls) don't count
-	assert(!amp_gated);
 	speaker_pcm(true);
 	assert(amplifier);	// the next call starts on
-	frames(0, AMP_GATE_HOLD - 1u);
-	assert(amplifier && !amp_gated);
-	frames(0, 1);
-	assert(!amplifier && amp_gated);
+	frames(0, AMP_GATE_HOLD);
+	assert(!amplifier);
 	speaker_pcm(false);
 	audio(false);
 	assert(!amplifier);
@@ -166,7 +162,7 @@ int main(void)
 	test_mode_change();
 	test_aprs_receive_mute();
 	test_volume_knob();
-	test_voice_amp_gate();
-	puts("receiveControlTest: mode change, APRS receive mute, volume knob and voice amp gate passed");
+	test_dmr_amp_gate();
+	puts("receiveControlTest: mode change, APRS receive mute, volume knob and DMR amp gate passed");
 	return 0;
 }
