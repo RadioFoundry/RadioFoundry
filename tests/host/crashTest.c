@@ -216,16 +216,37 @@ static void test_reset(void)
 	hal_crash_soft_mark();
 	crash_init();
 	CHECK(x->cause == CRASH_RESET_SOFTWARE && x->uptime_ms == 700 && x->warm == 2 && boot_words.soft == 0);
+	CHECK(x->why == CRASH_WHY_OTHER && strcmp(crash_why_name(x->why), "other") == 0);
 
 	// The next one isn't marked again: the mark is for one reset only
 	crash_init();
-	CHECK(x->cause == CRASH_RESET_WARM && x->warm == 3);
+	CHECK(x->cause == CRASH_RESET_WARM && x->warm == 3 && x->why == CRASH_WHY_NONE);
+	CHECK(strcmp(crash_why_name(x->why), "none") == 0);
+
+	// A caller that names itself: the platform's mark after it keeps the name
+	crash_why(CRASH_WHY_CPS);
+	hal_crash_soft_mark();
+	crash_init();
+	CHECK(x->cause == CRASH_RESET_SOFTWARE && x->why == CRASH_WHY_CPS && strcmp(crash_why_name(x->why), "cps") == 0);
+	// A reboot that returned took its name back: a reset after it is nobody's
+	crash_why(CRASH_WHY_DEBUGLINK);
+	crash_why(CRASH_WHY_NONE);
+	crash_init();
+	CHECK(x->cause == CRASH_RESET_WARM && x->why == CRASH_WHY_NONE);
+	// The boot stubs write the plain mark
+	boot_words.soft = CRASH_BOOT_SOFT;
+	crash_init();
+	CHECK(x->cause == CRASH_RESET_SOFTWARE && x->why == CRASH_WHY_OTHER);
+	// Each name has its word
+	CHECK(strcmp(crash_why_name(CRASH_WHY_CAPTURE_FAULT), "capture_fault") == 0);
+	CHECK(strcmp(crash_why_name(CRASH_WHY_POWER_KEY), "power_key") == 0);
+	CHECK(strcmp(crash_why_name('?'), "other") == 0);
 
 	// A chip with flags: they come through as read
 	chip_cause = CRASH_RESET_WATCHDOG;
 	chip_raw = 0x24000000u;
 	crash_init();
-	CHECK(x->cause == CRASH_RESET_WATCHDOG && x->flags == 0x24000000u && x->warm == 4);
+	CHECK(x->cause == CRASH_RESET_WATCHDOG && x->flags == 0x24000000u && x->warm == 7);
 	chip_cause = CRASH_RESET_UNKNOWN;
 	chip_raw = 0;
 
@@ -570,7 +591,7 @@ static void test_debuglink(void)
 		debuglink_view_reset(&rt);
 		rtext[rt.len] = 0;
 		CHECK(strcmp(rtext, "reset.built=1\nreset.cause=software\nreset.flags=0x00000000\nreset.uptime_ms=4242\n"
-				    "reset.warm=1\n") == 0);
+				    "reset.warm=1\nreset.why=other\n") == 0);
 	}
 	CHECK(strstr(text, "crash.pc=0x0802c4a9\ncrash.lr=0x0803082d\ncrash.sp=0x20004f00\ncrash.psr=0x21000000\n"));
 	CHECK(strstr(text, "crash.status=0x00008200,0x00000000,0x00000000,0xdeadbeef\n"));

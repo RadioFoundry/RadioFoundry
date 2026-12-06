@@ -61,8 +61,9 @@ void debuglink_view_crash(dl_text_t *t)
 void debuglink_view_reset(dl_text_t *t)
 {
 	const crash_reset_t *x = crash_reset();
-	dl_text(t, "reset.built=1\nreset.cause=%s\nreset.flags=0x%08x\nreset.uptime_ms=%u\nreset.warm=%u\n",
-		crash_reset_name(x->cause), (unsigned)x->flags, (unsigned)x->uptime_ms, (unsigned)x->warm);
+	dl_text(t, "reset.built=1\nreset.cause=%s\nreset.flags=0x%08x\nreset.uptime_ms=%u\nreset.warm=%u\nreset.why=%s\n",
+		crash_reset_name(x->cause), (unsigned)x->flags, (unsigned)x->uptime_ms, (unsigned)x->warm,
+		crash_why_name(x->why));
 }
 
 static bool on_air(void)

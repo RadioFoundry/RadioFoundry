@@ -93,4 +93,5 @@ def test_reset_cause_reboot(radio):
     radio.reconnect(60.0, "the watchdog reset")
     c = _cause(radio)
     assert c["reset.cause"] == "software", c
+    assert c.get("reset.why", "debuglink") == "debuglink", c    # firmware before reset.why has no key
     assert as_int(c["reset.uptime_ms"]) >= up_before, (c, up_before)
