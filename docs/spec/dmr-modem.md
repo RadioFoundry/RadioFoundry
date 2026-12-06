@@ -36,7 +36,8 @@ one slot (360 ms); **inbound** = MS to BS (repeater input); **outbound** = BS to
   27 bytes.
 - Slot type: color code (4) + data type (4) + Golay(20,8) parity.
 - EMB: color code (4), PI (1), LCSS (2), QR(16,7) parity. This PI is the pre-emption and power control indicator
-  (clause 9.3.2): set, the embedded field carries a reverse channel (RC) for the other slot. It is not privacy.
+  (clause 9.3.2): set with a single fragment, the embedded field carries a reverse channel (RC) in place of
+  embedded LC (6.4.2). It is not privacy.
 - Data info: 196 bits = BPTC(196,96) for 96-bit payloads (rate 1/2, headers, CSBK, LC), trellis rate 3/4 for 144-bit
   payloads, no FEC for 192-bit rate 1 payloads (rate 1 fails on any single bit error).
 
