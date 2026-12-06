@@ -21,6 +21,7 @@
 #include "platform.h"
 #include "hal_time.h"
 #include "hal_dtmf.h"
+#include "radio/ref_trim.h"
 #include "rf/at1846s/at1846s.h"
 #include "modem/hrc6000/hrc6000.h"
 #include "modem/hrc_common/hrc6000_dmr.h"
@@ -192,6 +193,24 @@ static void ramp(uint8_t drive, bool up)
 	drive_set(up ? drive : 0);
 }
 
+// The reference trim (hal_radio_t.ref_trim; radio-features.md 6.1) by retuning: the AT1846S synthesizer programmed with
+// the channel moved by the trim (ref_trim_tune_hz), receive and transmit alike, in steps of its 62.5 Hz resolution. The
+// channel's own frequency still picks reg 0x05 and the band. Taken at the next tune; 32-bit, so the burst switch uses it
+static volatile int16_t trim_ppb;
+
+static inline uint32_t synth_hz(uint32_t hz)
+{
+	return CONFIG_REF_TRIM ? ref_trim_tune_hz(hz, trim_ppb) : hz;
+}
+
+#if CONFIG_REF_TRIM
+static bool ref_trim(int16_t ppb)
+{
+	trim_ppb = ppb;
+	return true;	// the core retunes
+}
+#endif
+
 // One sequence at task level through the AT1846S driver. chip: the transmit state for GD77_RF_CHIP_TX
 typedef struct {
 	uint32_t hz;
@@ -211,7 +230,7 @@ static void run_seq(const uint8_t *seq, uint32_t n, const seq_t *c)
 			break;
 		case GD77_RF_TX_PATH_OFF: lines_off(true); break;
 		case GD77_RF_TX_PATH_ON: k22f_pin_write(rf_line[c->band.tx_on], true); break;
-		case GD77_RF_TUNE: count(at1846s_set_freq(&r.rf, c->hz, c->hz)); break;
+		case GD77_RF_TUNE: count(at1846s_set_freq(&r.rf, synth_hz(c->hz), c->hz)); break;
 		case GD77_RF_CHIP_TX: count(at1846s_set_state(&r.rf, c->chip_tx)); break;
 		case GD77_RF_CHIP_RX: count(at1846s_set_state(&r.rf, AT1846S_STATE_RX)); break;
 		case GD77_RF_TX_EN_ON: k22f_pin_write(PIN_TX_EN, true); break;
@@ -246,7 +265,7 @@ static bool rf_isr_write(uint8_t reg, uint16_t val)
 
 static bool rf_isr_tune(uint32_t hz, at1846s_state_t then)
 {
-	uint32_t word = at1846s_freq_word(hz);
+	uint32_t word = at1846s_freq_word(synth_hz(hz));
 	return rf_isr_write(0x30, at1846s_ctrl_value(&r.rf, AT1846S_BW_12K5, AT1846S_STATE_IDLE)) &&
 	       rf_isr_write(0x05, at1846s_r05(r.rf.spur, hz)) &&
 	       rf_isr_write(0x29, (uint16_t)((word >> 16) & 0x3FFFu)) &&
@@ -342,7 +361,7 @@ static void rf_resync(void)
 	r.rf_isr_dirty = false;
 	r.rf_rx_pending = false;
 	if (r.rx_valid) {
-		count(at1846s_set_freq(&r.rf, r.rx_hz, r.rx_hz));	// forced writes of 0x30 (idle), 0x05, 0x29, 0x2A
+		count(at1846s_set_freq(&r.rf, synth_hz(r.rx_hz), r.rx_hz));	// forced writes of 0x30 (idle), 0x05, 0x29, 0x2A
 	}
 	count(at1846s_set_state(&r.rf, r.rx_valid ? AT1846S_STATE_RX : AT1846S_STATE_IDLE));
 }
@@ -791,4 +810,7 @@ const hal_radio_t gd77_radio = {
 	.tx_dtmf = tx_dtmf,
 #endif
 	.rx_sleep = rx_sleep,
+#if CONFIG_REF_TRIM
+	.ref_trim = ref_trim,
+#endif
 };
