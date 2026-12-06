@@ -534,7 +534,9 @@ Monitor and Tone burst need raw edges, and Emergency the 1.5 s hold the input en
 is Emergency (a home key's long action is its home key action, so its hold would fire at the ordinary long press). None
 of the three can go on a home key (`keyassign_home_allowed`): Settings skips them and a slot holding one reads as
 Default. Settings shows Default as what the key does on Home ("Prev zone", "Next zone").
-With dual watch on, Home's arrows pick A or B (a home key left at Default still does).
+With dual watch on, Home's arrows stay the zone keys and move the selected channel to another zone when the key map
+has an A/B key (`ACT_AB`), which switches A and B; without one they pick A or B. A home key left at Default does the
+same as its arrow.
 
 Both places edit the same slots, so there is one copy:
 
