@@ -2507,7 +2507,7 @@ static void test_emb_pi_not_privacy(void)
 		run_ms(500);
 	}
 
-	// Late entry (header missed) into a clear call with RC on F: played from the first embedded LC on
+	// Late entry (header missed) into a clear call with RC on F: played from the first embedded LC onward
 	setup(&c);
 	rx_superframes_pi(lc, 2, 0x20, &frame);
 	dmr_call_get_stats(&st);
