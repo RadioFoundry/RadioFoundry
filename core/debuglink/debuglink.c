@@ -7,6 +7,7 @@
 #include "config.h"
 #include "radio/beep.h"
 #include "board.h"
+#include "crash/crash.h"
 #include "hal_time.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
@@ -726,7 +727,9 @@ static void reboot_now(void)
 		return;
 	}
 	settings_flush();	// a change still in its save delay (a mode picked just before) survives the restart
+	crash_why(CRASH_WHY_DEBUGLINK);
 	if (!board.system->reboot(reboot_mode)) {
+		crash_why(CRASH_WHY_NONE);
 		dlog("debuglink: reboot %u failed (%u)", reboot_mode, DL_REBOOT_ARM_FAILED);
 	}
 }

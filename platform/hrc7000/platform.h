@@ -318,7 +318,11 @@ void hrc_restart(void) __attribute__((noreturn));
 // Mark the reset to come as software's (hal_crash_soft_mark), by address: the RAM functions that reset can't call into
 // flash
 #if CONFIG_CRASH_LOG
-#define HRC_CRASH_SOFT_MARK()	(*(volatile uint32_t *)(HRC_CRASH_BOOT + 4u) = 0x54464F53u)	// crash_boot_t.soft
+#define HRC_CRASH_SOFT_MARK()	do {	/* crash_boot_t.soft; a reason already set stays */				\
+	volatile uint32_t *soft_ = (volatile uint32_t *)(HRC_CRASH_BOOT + 4u);				\
+	if ((*soft_ & 0xFFFFFF00u) != 0x54464F00u)							\
+		*soft_ = 0x54464F53u;									\
+} while (0)
 #else
 #define HRC_CRASH_SOFT_MARK()	((void)0)
 #endif

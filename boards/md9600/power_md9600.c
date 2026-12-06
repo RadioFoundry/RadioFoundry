@@ -12,6 +12,7 @@
 #include "periph_md9600.h"
 #include "hal_time.h"
 #include "radio/power_key.h"
+#include "crash/crash.h"
 #include "audio/miclevel/miclevel.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -120,6 +121,7 @@ static void latch(bool on)
 	PIN_WRITE(PIN_POWER, false);
 	PIN_WRITE(PIN_MIC_GPS_POWER, false);	// the hand mic and GPS rail: off for the standby (board.c keeps it off)
 	backup_write(STANDBY_MAGIC);
+	crash_why(CRASH_WHY_POWER_OFF);
 	__disable_irq();
 	NVIC_SystemReset();
 }

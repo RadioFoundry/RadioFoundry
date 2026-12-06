@@ -46,6 +46,8 @@ void hal_delay_us(uint32_t us)
 
 uint32_t hal_watchdog_timeout_ms(void) { return TIMEOUT_MS; }
 void crash_alive(uint32_t now_ms) { }
+static uint8_t why;
+void crash_why(uint8_t w) { why = w; }
 // The check's record and restart
 void hal_crash_hang(uint8_t kind, uint32_t ms) { longjmp(left, kind == CRASH_KIND_STALL ? LEFT_STALLED : LEFT_HUNG); }
 void hal_watchdog_feed(void) { last_hw_feed_ms = hal_millis(); }
@@ -119,7 +121,9 @@ static void test_stays_off(void)
 // A one second hold restarts it, after a minute off too; a shorter press doesn't, nor the press that switched it off
 static void test_wake(void)
 {
+	why = CRASH_WHY_NONE;
 	CHECK(standby(20000, 1500, 60000u) == LEFT_RESET);
+	CHECK(why == CRASH_WHY_POWER_KEY);	// the next start's reset.why
 	CHECK(hal_millis() >= 20990u && hal_millis() <= 21010u);
 	CHECK(standby(300000, 1500, 400000u) == LEFT_RESET);
 	CHECK(hal_millis() >= 300990u && hal_millis() <= 301010u);
