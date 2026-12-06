@@ -567,7 +567,14 @@ Two low scans in a row pass the key debounce, so a host polling the debug link c
 twice, on the bench. A real press holds the line low, which UART0 reads as a break or framing error, never as a good
 byte. So the key scan counts the pin low as PTT only once no good byte has arrived for 50 ms
 (`drivers/input/sharedptt`, `hrc_host_uart_last_rx`), and the pin has read low that way for 20 ms
-(`SHARED_PTT_HOLD_MS`). The diag line `ptt ign N` counts the low scans ignored.
+(`SHARED_PTT_HOLD_MS`) with no flagged character (`hrc_host_uart_line_errors`) in that time: each one starts the
+hold over. The diag line `ptt ign N` counts the low scans ignored.
+
+**Noise on the cable with the radio idle (issue #877).** 0x55 at 6000 baud, a 3 kHz square, while UART0 runs at 115200:
+every character is a framing error, never a good byte, so the quiet-time gate stays open. A 10 ms key scan is exactly 30
+cycles of the square and reads the same phase every time; when that is the low half, the pin reads low on every scan. As
+reported, that pressed PTT and aborted an APRS send before keyup in 2 of 4 runs (`input.ptt_downs` went up). The flagged
+characters are the tell: a held key gives one break (and bounce), then nothing.
 
 The hold is in time because scans aren't always 10 ms apart. With PPP up and the debug link polled over it, the input
 task ran late about 11 times a second and caught up with scans back to back. A logging build caught a press made by
