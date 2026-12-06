@@ -403,9 +403,10 @@ static void fm_rx_mode(void)
 }
 
 // The speaker serves two requests: the core's FM squelch (audio(), radio task) and PCM (beeps, DMR voice;
-// gd77_speaker_pcm(), audio or radio task). The amplifier is on for either. PTC5 picks the amplifier's source: high
-// the AT1846S, low the HR_C6000's line out, so while PCM plays it is low and the codec's DAC drives the speaker
-// (found on the radio, 2026-12-06; hardware-gd77.md 8). A mutex keeps the two callers' writes apart
+// gd77_speaker_pcm(), audio or radio task). The amplifier is on for either. PTC5 routes the AT1846S's audio: high to
+// the speaker, low to the HR_C6000, whose demodulator needs it in DMR, and the speaker then plays the codec's line
+// out. So it is high only for FM audio: in FM mode while no PCM plays (found on the radio, 2026-12-06;
+// hardware-gd77.md 8). A mutex keeps the two callers' writes apart
 static bool audio_wanted, pcm_wanted;
 static SemaphoreHandle_t speaker_lock;
 
@@ -421,7 +422,7 @@ static void speaker_apply(void)
 	if (pcm) {
 		count(gd77_c6k_pcm_out(&r.modem, r.mode == RADIO_MODE_DMR));
 	}
-	k22f_pin_write(PIN_AUDIO_SEL, !pcm);		// the speaker's source (PTC5)
+	k22f_pin_write(PIN_AUDIO_SEL, r.mode != RADIO_MODE_DMR && !pcm);	// the AT1846S's audio route (PTC5)
 	k22f_pin_write(PIN_AUDIO_EN, fm || pcm);	// the speaker amplifier (PTB0)
 	if (locked) {
 		xSemaphoreGive(speaker_lock);
@@ -531,6 +532,7 @@ static void set_mode(radio_mode_t mode)
 		}
 	}
 	apply_rx_tone();
+	speaker_apply();	// PTC5 follows the mode
 #else
 	(void)mode;	// FM only in this build
 	r.mode = RADIO_MODE_FM;

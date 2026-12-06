@@ -111,7 +111,7 @@ clock change; every plan has a whole number of cycles per millisecond.
 | PTA17 | out | low | TX / PA enable candidate | ? |
 | PTE2, PTE3, PTC13, PTC15 | out | low | RF switch candidates (PTC13 and PTC15 switch as a pair) | ? |
 | PTC14, PTB18 | out | low | LED candidates | ? |
-| PTC5 | out | high | speaker source: high the AT1846S (FM), low the HR_C6000 line out (PCM) | R |
+| PTC5 | out | high | AT1846S audio route: high to the speaker (FM), low to the HR_C6000 (DMR demodulator); low, the speaker plays the HR_C6000 line out | R |
 | PTC6 | out | low | role open; not the speaker source | ? |
 | ADC0_DP1 | analog | | battery candidate | ? |
 | ADC0_DP2, ADC0_DP3 | analog | | roles open (DP3 is a level compared with thresholds) | ? |
@@ -462,10 +462,13 @@ no tone on the radio while the I2S stream, the beep blocks, PTB0 and the codec r
 2026-12-06): the missing piece was PTC5, below. Which of the two outputs feeds the amplifier is still open; both
 stay on.
 
-PTC5 picks the amplifier's source: high the AT1846S, low the HR_C6000's line out. With PTC5 high (as the
-pin table had it, taking the pin for an indicator) every key gave hiss and no beep; driven low over the debug link the
-key beeps played, with PTC6 at either level (R, 2026-12-06). The board drives PTC5 low while PCM plays and high
-otherwise (`speaker_apply` in `boards/gd77/radio_gd77.c`), so a beep briefly replaces FM audio. The microphone is on MIC_P (U, section 5.2).
+PTC5 routes the AT1846S's audio: high to the speaker amplifier, low to the HR_C6000, and the amplifier then gets
+the HR_C6000's line out. With PTC5 high (as the pin table had it, taking the pin for an indicator) every key gave
+hiss and no beep, and on a DMR channel the HR_C6000 never synchronized: no slot or system interrupt in minutes of
+traffic at -86 to -93 dBm. Driven low over the debug link, the key beeps played (PTC6 at either level), and the
+chip synchronized at once, voice bursts with no CRC error (R, 2026-12-06). The board drives PTC5 high only for FM
+audio, in FM mode while no PCM plays, and low otherwise (`speaker_apply` in `boards/gd77/radio_gd77.c`, also run
+on every mode change), so a beep briefly replaces FM audio. The microphone is on MIC_P (U, section 5.2).
 
 In FM mode (4:0x10 bit 7 set) the line out carries only the chip's own FM receive audio, so PCM is silent, as on the
 MD-9600. Every beep was silent on FM channels until the board put the modulator back to DMR after the FM receive

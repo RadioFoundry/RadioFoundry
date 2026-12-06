@@ -75,7 +75,7 @@
 #define PIN_RF_SW4		K22F_PIN(K22F_PORT_C, 13)
 #define PIN_LED_A		K22F_PIN(K22F_PORT_C, 14)	// LED candidates: blinked by indicator patterns
 #define PIN_LED_B		K22F_PIN(K22F_PORT_B, 18)
-#define PIN_AUDIO_SEL		K22F_PIN(K22F_PORT_C, 5)		// speaker source: high = AT1846S (FM), low = HR_C6000 codec (PCM)
+#define PIN_AUDIO_SEL		K22F_PIN(K22F_PORT_C, 5)		// AT1846S audio: high = the speaker (FM), low = the HR_C6000 (DMR demodulator; the speaker plays the codec)
 #define PIN_IND_C6		K22F_PIN(K22F_PORT_C, 6)		// role open (not the speaker source)
 
 // Analog (dedicated pins): ADC0 differential-pair inputs read single-ended
