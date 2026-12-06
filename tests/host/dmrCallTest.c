@@ -2423,12 +2423,13 @@ static void test_alias_and_privacy(void)
 	run_ms(20);
 	CHECK(strcmp(V()->last_heard.alias, "Q0TEST Charlie") == 0);
 
-	// PI set and no key: shown as encrypted, never played
+	// The privacy service option and no key: shown as encrypted, never played
 	setup(&c);
+	lc[2] = DMR_SVC_PRIVACY;
 	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
 	run_ms(60);
 	for (int i = 0; i < 6; i++) {
-		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, true);
+		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
 		run_ms(60);
 	}
 	CHECK(sink_log.begins == 1 && sink_log.frames == 0 && sink_log.losts == 18 && V()->caller.encrypted);
@@ -2471,6 +2472,67 @@ static void test_privacy_hook(void)
 	CHECK(sim.air[0].payload[0] == 0 && sim.air[0].payload[1] == 0x10 && sim.air[0].payload[2] == DMR_SVC_PRIVACY);
 	CHECK(sim.air[3].kind == DMR_BURST_VOICE && sim.air[3].payload[9] == (2 ^ 0x10));
 	CHECK(privacy_calls > 0);
+}
+
+// A call's superframes with the EMB PI bit set on the bursts in pi_mask (bit i: burst i), the embedded LC on F
+static void rx_superframes_pi(const uint8_t lc[9], int superframes, uint8_t pi_mask, unsigned *frame)
+{
+	for (int sf = 0; sf < superframes; sf++)
+		for (int i = 0; i < 6; i++) {
+			rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, frame, i == 5 ? lc : NULL, ((pi_mask >> i) & 1u) != 0);
+			run_ms(60);
+		}
+}
+
+// The EMB PI bit is the pre-emption and power control indicator (ETSI TS 102 361-1 9.3.2, 6.4.2): set, burst F's
+// embedded field is a reverse channel a repeater sends, not privacy. A clear call with it is played whole; privacy
+// comes from the service options and PI headers only
+static void test_emb_pi_not_privacy(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t lc[9];
+	unsigned frame = 1;
+
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	// Repeater RC in every burst F, and the bit on B-F (offset timing): every frame played, never encrypted
+	for (int k = 0; k < 2; k++) {
+		setup(&c);
+		rx_call(lc, 1, true, 0, 0, false, &frame);
+		rx_superframes_pi(lc, 2, k == 0 ? 0x20 : 0x3E, &frame);
+		dmr_call_get_stats(&st);
+		CHECK(sink_log.frames == 36 && sink_log.losts == 0 && !V()->caller.encrypted);
+		CHECK(st.rx_enc_dropped == 0 && st.rx_encrypted_calls == 0);
+		rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+		run_ms(500);
+	}
+
+	// Late entry (header missed) into a clear call with RC on F: played from the first embedded LC on
+	setup(&c);
+	rx_superframes_pi(lc, 2, 0x20, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(sink_log.begins == 1 && sink_log.caller.late_entry && !V()->caller.encrypted);
+	CHECK(sink_log.frames == 21 && st.rx_enc_dropped == 0);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+
+	// An encrypted call (privacy service option) with the bit clear, as on air: not played without a key, by its
+	// header and by late entry, where nothing is played before the embedded LC that says so
+	uint8_t enc[9];
+
+	memcpy(enc, lc, sizeof(enc));
+	enc[2] = DMR_SVC_PRIVACY;
+	for (int late = 0; late < 2; late++) {
+		setup(&c);
+		if (!late)
+			rx_call(enc, 1, true, 0, 0, false, &frame);
+		rx_superframes_pi(enc, 2, 0, &frame);
+		dmr_call_get_stats(&st);
+		CHECK(sink_log.frames == 0 && V()->caller.encrypted && st.rx_encrypted_calls == 1);
+		CHECK(st.rx_enc_dropped == (late ? 7u : 12u));
+		rx_header(enc, 1, 0, DMR_SYNC_MS, true);
+		run_ms(500);
+	}
 }
 
 // An emergency call (docs/spec/dmr-emergency.md 3): the emergency service option in the voice LC headers, the embedded
@@ -3733,6 +3795,8 @@ static void dual_frame(unsigned n, bool bad, uint8_t out[9])
 	}
 }
 
+static bool dual_pi;	// the EMB PI bit on every voice burst (a reverse channel, not privacy)
+
 // One SFR call, as in sfr_rx_call, with real frames. bad_direct / bad_repeat: bit k = burst k's frame 1 is bad in
 // that copy. repeat: the repeater is heard
 static void sfr_dual_call(int superframes, uint32_t bad_direct, uint32_t bad_repeat, bool repeat)
@@ -3766,6 +3830,7 @@ static void sfr_dual_call(int superframes, uint32_t bad_direct, uint32_t bad_rep
 			b.ts = ts;
 			b.crc_ok = true;
 			b.in_step = true;
+			b.pi = dual_pi;
 			b.len = 27;
 			uint32_t bad = copy == 0 ? bad_direct : bad_repeat;
 
@@ -3822,6 +3887,14 @@ static void test_sfr_dualpath_rx(void)
 	dmr_call_get_stats(&st);
 	CHECK(sink_log.begins == 1 && sink_log.ends == 1 && dual_played_good(36));
 	CHECK(st.rx_sfr_held == 2 && st.rx_sfr_fixed == 2 && st.rx_sfr_dup == 12);
+
+	// The same with the EMB PI bit on every burst: a clear call still, its frames checked and fixed the same way
+	dual_pi = true;
+	setup(&c);
+	sfr_dual_call(2, (1u << 1) | (1u << 4), 0, true);
+	dual_pi = false;
+	dmr_call_get_stats(&st);
+	CHECK(dual_played_good(36) && st.rx_sfr_held == 2 && st.rx_sfr_fixed == 2 && st.rx_enc_dropped == 0);
 
 	// The repeat bad where the talker's copy is good: nothing held (the first copy decodes), the talker's played
 	setup(&c);
@@ -3899,6 +3972,7 @@ int main(void)
 	test_late_entry();
 	test_alias_and_privacy();
 	test_privacy_hook();
+	test_emb_pi_not_privacy();
 	test_emergency_tx();
 	test_impolite_over_call();
 	test_modem_color_code();
