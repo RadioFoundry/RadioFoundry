@@ -3881,9 +3881,8 @@ static const char *discard_body(void)
 {
 	if (discard_kind) {
 		// What goes, by its name on the Mode row: "P25 settings will be removed"
-		static char ask[40];	// a kind's short name and the longest translation (27 bytes); cut to fit
 		sbuf_t b;
-		sb_init(&b, ask, sizeof ask);
+		const char *ask = ui_page_text(&b);
 		sb_str(&b, codeplug_kind_name(ced_orig.kind));
 		sb_str(&b, TR(DISCARD_ASK_KIND, " settings will be removed"));
 		return ask;
@@ -4969,18 +4968,15 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 	sb_str(&b, name[0] != 0 ? name : TR(VALUE_NONE, "None"));
 }
 
-// My Radio's and Data Services' text above the rows, one buffer (the two screens never show together)
-static char id_body[48];
-
 static const char *dmr_id_body(void)
 {
 	sbuf_t b;
-	sb_init(&b, id_body, sizeof id_body);
+	const char *t = ui_page_text(&b);
 	sb_str(&b, TR(BODY_SAVED_IN_CODEPLUG, "Saved in the codeplug"));
 	sb_chr(&b, '\n');
 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
 	sb_str(&b, board.name);		// as the info page it replaces
-	return id_body;
+	return t;
 }
 
 #if CONFIG_CHANNEL_EDIT
@@ -5178,7 +5174,7 @@ static void ds_item(uint16_t i, ui_item_t *it)
 static const char *ds_body(void)
 {
 	sbuf_t b;
-	sb_init(&b, id_body, sizeof id_body);
+	const char *t = ui_page_text(&b);
 	sb_str(&b, TR(BODY_SAVED_IN_CODEPLUG, "Saved in the codeplug"));
 #if CONFIG_DMR_ARS
 	static const tr_id_t states[] = { [UI_ARS_OFF] = TRN(VALUE_OFF, "Off"),
@@ -5191,7 +5187,7 @@ static const char *ds_body(void)
 	sb_str(&b, TR(DATA_BODY_ARS, "ARS: "));
 	sb_str(&b, tr(states[s <= UI_ARS_NO_ANSWER ? s : UI_ARS_OFF]));
 #endif
-	return id_body;
+	return t;
 }
 
 static void ds_begin(uint16_t row)
@@ -5548,12 +5544,10 @@ static void about_support(sbuf_t *b)
 }
 #endif
 
-// About's text is the longest a page builds; the shorter ones (a list's body) fit in the same buffer
-#define PAGE_TEXT_MAX (ABOUT_TEXT_MAX > 200u ? ABOUT_TEXT_MAX : 200u)
-
+// About's text is the longest a page builds (296 B and up); a list's body fits in the same buffer
 char *ui_page_text(sbuf_t *b)
 {
-	static char t[PAGE_TEXT_MAX];
+	static char t[ABOUT_TEXT_MAX];
 	sb_init(b, t, sizeof t);
 	return t;
 }
@@ -7219,7 +7213,6 @@ static uint8_t sc_phase;		// 0: its frequency, 1: its length
 static int32_t sc_hz;			// the frequency taken, while the length is edited
 static int32_t sc_val;			// the value being edited
 static bool sc_typed;			// digits were typed: the next one appends
-static char sc_text[32];
 
 static uint8_t sc_event(void)
 {
@@ -7279,7 +7272,7 @@ static const char *sc_body(void)
 	int32_t total = 0;
 	for (uint8_t k = 0; k < SIG_STEPS && sc_get(ev, k, true) != 0; k++)
 		total += sc_get(ev, k, true);
-	sb_init(&b, sc_text, sizeof sc_text);
+	const char *t = ui_page_text(&b);
 	sb_str(&b, total == 0 ? TR(SIG_VALUE_STANDARD_SOUND, "Standard sound") : TR(SIG_LABEL_LENGTH, "Length: "));
 	if (total != 0) {
 		sb_i32(&b, total);
@@ -7287,7 +7280,7 @@ static const char *sc_body(void)
 		sb_u32(&b, SIG_MAX_MS, 1);
 		sb_str(&b, " ms");
 	}
-	return sc_text;
+	return t;
 }
 
 static const char *sc_title(void)
