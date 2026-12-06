@@ -98,6 +98,8 @@ uint16_t gd88_own_gpio_word(void);	// the main chip's 0x33 as the last own burst
 #if GD88_TX
 // B takes a new drive for the transmission keyed now (RX2_HELLO_TX_LIVE): gd88_pa_arm on the same frequency while keyed
 bool gd88_pa_live(void);
+// That new drive, sent without waiting for B's answer: the drive sweep's grid is in milliseconds. False: B is down
+bool gd88_pa_drive_now(uint32_t hz, uint16_t pa, uint16_t on_us, uint16_t off_us);
 #endif
 #if GD88_TX && CONFIG_SFR
 // The SFR's repeat on B's transmitter (core/rx2/rx2_dmr.h) turned on or off: DMR TX armed here moves there or back

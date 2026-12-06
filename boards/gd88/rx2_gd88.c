@@ -311,6 +311,17 @@ bool gd88_pa_arm(uint32_t hz, uint16_t pa, uint16_t on_us, uint16_t off_us, cons
 	return false;
 }
 
+bool gd88_pa_drive_now(uint32_t hz, uint16_t pa, uint16_t on_us, uint16_t off_us)
+{
+	if (lock == NULL) {
+		return false;
+	}
+	take();
+	bool sent = rx2_main_tx(&link, hz, pa, on_us, off_us, NULL);
+	give();
+	return sent;
+}
+
 bool gd88_pa_live(void)
 {
 	if (lock == NULL) {

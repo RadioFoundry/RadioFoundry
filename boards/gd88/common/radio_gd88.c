@@ -802,7 +802,8 @@ static bool tx_drive(uint16_t drive)
 }
 
 // The PA drive sweep (radio/pa_sweep.h): B sets the drive at once during A's FM transmission, from the debug link's
-// task; B's PA stays where the sweep leaves it until the transmission ends. Refused by a B without the live drive
+// task, without waiting for B's answer (a wait of a few ms would slip the sweep's grid); B's PA stays where the sweep
+// leaves it until the transmission ends. Refused by a B without the live drive
 static uint16_t tx_drive_top(void)
 {
 	return fm_top;
@@ -813,7 +814,7 @@ static bool tx_drive_now(uint16_t drive)
 	if (fm_top == 0u || drive > 4095u || !gd88_pa_live()) {
 		return false;
 	}
-	return gd88_pa_arm(fm_hz, drive, fm_on_us, fm_off_us, NULL);
+	return gd88_pa_drive_now(fm_hz, drive, fm_on_us, fm_off_us);
 }
 #endif
 
