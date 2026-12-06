@@ -1572,6 +1572,8 @@ static uint16_t key_slots[KEYASSIGN_SLOTS];
 static uint16_t key_job_slots[KEYASSIGN_SLOTS];	// what the job writes (filled only while no job is pending)
 static uint32_t key_serial;
 static bool key_loaded, key_dirty;
+static keymap_entry_t key_map[INPUT_KEYS_MAX];	// the map key_apply handed the input task
+static uint8_t key_map_len;
 
 static void key_apply(void)
 {
@@ -1580,6 +1582,19 @@ static void key_apply(void)
 	keyassign_build(board.keymap, n, board.side_keys, board.side_key_count, key_slots, map);
 	keyassign_build_home(map, n, board.home_keys, board.home_key_count, board.side_key_count, key_slots);
 	input_set_keymap(map);
+	memcpy(key_map, map, n * sizeof map[0]);
+	key_map_len = n;
+}
+
+bool ui_svc_key_has_action(uint8_t action)
+{
+	const keymap_entry_t *map = key_loaded ? key_map : board.keymap;	// not loaded yet: the board's
+	uint8_t n = key_loaded ? key_map_len : board.keymap_len;
+
+	for (uint8_t i = 0; i < n; i++)
+		if (map[i].short_action == action || map[i].long_action == action)
+			return true;
+	return false;
 }
 
 static void key_load(void)

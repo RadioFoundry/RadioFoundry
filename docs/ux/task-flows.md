@@ -188,7 +188,7 @@ Two channels, A and B (any channel of any zone, or the VFO); `PTT` talks on the 
 
 Start: `QUICK`, `7` (tile 7, Dual watch; long `TALK_TARGET` does the same). The first time the B picker opens: a channel number, then `SELECT`. For a B in another zone or the VFO: `UP` to the Zone row, `SELECT`, pick the zone (or the VFO), `SELECT`, then the channel. Later starts use the last B (kept across power off) and take two presses. `QUICK`, `7` again stops it.
 
-While it runs (Home keys): `PTT` talks on the selected channel and the watch goes on; `CONTEXT`, `1` talks on the other channel (an `A/B` key: one press; `NAV_LEFT`/`NAV_RIGHT` only on a board without one, where they otherwise step the zone); `NAV_UP`/`NAV_DOWN` and the knob move the selected channel; `CONTEXT` also changes A or B and shows the last caller. With Settings > Talk > Dual watch talk back on, a call that ends on the other channel selects it for 10 s so `PTT` answers there; `CONTEXT`, `1` goes back. `BACK` stops, staying on the selected channel.
+While it runs (Home keys): `PTT` talks on the selected channel and the watch goes on; `CONTEXT`, `1` talks on the other channel (an `A/B` key: one press; `NAV_LEFT`/`NAV_RIGHT` only on a board without one, where they otherwise step the zone); `NAV_UP`/`NAV_DOWN` and the knob move the selected channel; `CONTEXT` also changes A or B and shows the last caller. With Settings > Talk > Dual watch talk back on, a call that ends on the other channel selects it for 10 s so `PTT` answers there; `CONTEXT`, `1` goes back. `BACK` twice stops (the first press asks), staying on the selected channel.
 
 | | K | M | V | F | Budget |
 |---|---|---|---|---|---|

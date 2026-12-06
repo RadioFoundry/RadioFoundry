@@ -194,7 +194,7 @@ the radio is: "Dual watch off: on COUNTY DMR".
 | **\*** | The quick settings of the selected channel |
 | **Up** / **Down**, the knob | The selected channel moves through its zone (VFO: a step) |
 | **A/B** key (a press, or Settings > Keys) | The other channel. With dual watch off, it says "Turn on dual watch first" |
-| **Left** / **Right**, on a radio without an **A/B** key | A / B |
+| **Left** / **Right**, on a radio without an **A/B** key (a side key set to **A/B** in Settings > Keys counts as one) | A / B |
 | **Previous zone**, **Next zone** (**Left** / **Right** with an **A/B** key), **Home zone** | The selected channel goes to another zone |
 | **Monitor** (held) | Opens the squelch on the selected channel. Dual watch waits there until you let go |
 | **Dual watch** key (Settings > Keys), hold the **A/B** key | Starts (with the last B) and stops |

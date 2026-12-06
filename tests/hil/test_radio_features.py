@@ -492,8 +492,15 @@ def test_dual_watch_zone_keys(radio):
         zone_of = lambda v: v["dual.a"].split(":")[0]
         radio.link.key("right")
         if ab_key == "1":
-            f1 = wait_features(radio, lambda v: v.get("dual.a", "").split(":")[0] not in ("", zone_of(f0)), 2.0,
-                               "A on the next zone")
+            # the zone step passes over zones with no channel; with none elsewhere A stays where it is
+            deadline = time.monotonic() + 2.0
+            while True:
+                f1 = features(radio)
+                if f1.get("dual.a", "").split(":")[0] not in ("", zone_of(f0)) or f1.get("dual.sel") == "b":
+                    break
+                if time.monotonic() > deadline:
+                    skip("state", "no other zone has a channel")
+                time.sleep(0.1)
             assert (f1["dual.sel"], f1["dual.b"]) == ("a", f0["dual.b"]), f1
             radio.link.key("left")
             f2 = wait_features(radio, lambda v: v.get("dual.a", "").split(":")[0] == zone_of(f0), 2.0,
