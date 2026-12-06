@@ -85,3 +85,8 @@ def test_request_keeps_the_done_records_fault():
     r = bench_line.Request(bench_line.address(board([[{"tx": {}}, {"started": 1}, {"done": {"tx_fault": ZEROS}}]])),
                            {"op": "tx"})
     assert r.wait(5) and r.tx_fault == ZEROS
+
+
+def test_a_later_clean_key_keeps_the_fault():
+    job = [{"started": 1}, {"tx_fault": ZEROS}, {"tx_fault": CLEAN}, {"exit": 0}]
+    assert bench_line.main([board([IDLE, job]), "run", "bench_tx", "--freq", "446.1", "voice"]) == 74

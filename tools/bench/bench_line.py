@@ -69,12 +69,13 @@ def tx_fault_text(f):
 
 
 def tx_stuck_text(status):
-    """Why a board's transmitter looks stuck from its status (zeros sent in the last STUCK_S s), or None"""
+    """Why a board's transmitter looks faulty from its status (zeros sent in the last STUCK_S s), or None. The gateway
+    sends zeros only where its stream came late, so recent ones are a fault in the last key or a stuck stream"""
     t = status.get("transmitter") if isinstance(status, dict) else None
     ago = t.get("last_zeros_ago_s") if isinstance(t, dict) else None
     if ago is None or float(ago) > STUCK_S:
         return None
-    return f"its transmitter sent zeros {float(ago):.1f} s ago with nothing keyed (the transmit stream is stuck)"
+    return f"its transmitter sent zeros {float(ago):.1f} s ago (a fault in the last key, or the transmit stream is stuck)"
 
 
 def address(spec):
@@ -180,7 +181,7 @@ class Request:
         self.log = log or (lambda s: print(s, file=sys.stderr, flush=True))
         self.replies, self.stamps = [], []
         self.error = None
-        self.tx_fault = None        # the key-up's {"ok", "zeros_ms", ...} once the board sends one (done or its own line)
+        self.tx_fault = None        # the first faulty key-up's {"ok", "zeros_ms", ...}, else the last one the board sent
         self.canceled = False
         self.first = threading.Event()
         self.done = threading.Event()
@@ -217,8 +218,8 @@ class Request:
                     self.log(f"rfoundry-bench: {d['note']}")
                     continue
                 f = d.get("tx_fault", (d.get("done") or {}).get("tx_fault") if isinstance(d.get("done"), dict) else None)
-                if f is not None:
-                    self.tx_fault = f
+                if f is not None and tx_fault_text(self.tx_fault) is None:     # the first fault stays: a later clean key
+                    self.tx_fault = f                                       # doesn't clear it
                 self.stamps.append(time.monotonic())
                 self.replies.append(d)
                 self.first.set()
