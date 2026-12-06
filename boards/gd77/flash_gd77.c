@@ -2,9 +2,11 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 data flash: an SPI NOR chip on PTE4 (MOSI), PTE5 (SCK), PTE6 (MISO) with its chip select on PTA19, reached
 // through gd77_nor_bus (docs/spec/hardware-gd77.md 6.2). The core gets the chip with the map of storage_gd77.c: RadioFoundry's
-// settings, journal and codeplug images from the second megabyte up. Every erase and program below 1 MB is refused
+// settings, journal and codeplug images from the second megabyte up, or on a 1 MB part a read-only window over the
+// open firmware's codeplug in the EEPROM and the NOR. Every erase and program below 1 MB is refused
 // here, whatever asks for it, so the radio's own data and factory header stay as they are. One mutex serializes every
 // transaction once the scheduler runs.
+#include <string.h>
 #include "gd77.h"
 #include "storage_gd77.h"
 #include "flash/spi_nor/spi_nor.h"
@@ -16,6 +18,8 @@ static spi_nor_t nor = { .bus = &gd77_nor_bus, .fast_read = true };
 static SemaphoreHandle_t lock;
 static bool probed;
 static uint32_t refusals;
+static bool wr(uint32_t addr, const void *buf, uint32_t len);
+static bool er(uint32_t addr);
 
 static void take(void)
 {
@@ -41,7 +45,11 @@ static bool init(void)
 	probed = spi_nor_probe(&nor);
 	give();
 	const hal_flash_map_t *m = probed ? gd77_storage_map(nor.size) : NULL;
-	gd77_flash.size = m != NULL ? nor.size : 0;
+	bool inplace = gd77_storage_inplace(m);
+	gd77_flash.size = m == NULL ? 0 : inplace ? GD77_INPLACE_END : nor.size;
+	// The window is read only: without write and erase the core keeps everything in RAM and offers no saves
+	gd77_flash.write = inplace ? NULL : wr;
+	gd77_flash.erase = inplace ? NULL : er;
 	gd77_flash.map = m;
 	return m != NULL;
 }
@@ -67,9 +75,37 @@ bool gd77_flash_raw_read(uint32_t addr, void *buf, uint32_t len)
 	return ok;
 }
 
+// On a 1 MB part the core's addresses are the read-only window over the open firmware's codeplug (storage_gd77.h)
+static bool rd_inplace(uint32_t addr, void *buf, uint32_t len)
+{
+	uint8_t *p = buf;
+	gd77_inplace_piece_t piece;
+	while (len > 0) {
+		if (!gd77_inplace_piece(addr, len, nor.size, &piece)) {
+			return false;
+		}
+		bool ok = true;
+		switch (piece.kind) {
+		case GD77_INPLACE_IS_EEPROM: ok = gd77_eeprom_read(piece.addr, p, piece.len); break;
+		case GD77_INPLACE_IS_NOR: ok = gd77_flash_raw_read(piece.addr, p, piece.len); break;
+		default: memset(p, 0xFF, piece.len); break;
+		}
+		if (!ok) {
+			return false;
+		}
+		addr += piece.len;
+		p += piece.len;
+		len -= piece.len;
+	}
+	return true;
+}
+
 static bool rd(uint32_t addr, void *buf, uint32_t len)
 {
-	return gd77_flash.size != 0 && gd77_flash_raw_read(addr, buf, len);
+	if (gd77_flash.size == 0) {
+		return false;
+	}
+	return gd77_storage_inplace(gd77_flash.map) ? rd_inplace(addr, buf, len) : gd77_flash_raw_read(addr, buf, len);
 }
 
 static bool writable(uint32_t addr, uint32_t len)

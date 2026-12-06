@@ -318,6 +318,20 @@ ID gives no size, gets no map, and the radio then runs its settings from RAM. Th
 foreign region guard, the first-boot ownership mark, record versions and CRCs are the core's
 ([settings-store.md](settings-store.md)); the board adds nothing to them.
 
+A 1 MB part (JEDEC capacity code 0x14, measured on a GD-77 that ran the open firmware) has no room for these areas.
+There the core gets a read-only window over the open firmware's codeplug where that firmware keeps it, the MK22 mapping
+of [open-firmware-cps.md](open-firmware-cps.md) 7.1 (`storage_gd77.c` `map_inplace`, `flash_gd77.c` `rd_inplace`):
+
+| Window | Reads |
+|---|---|
+| 0x100000-0x10FFFF | the EEPROM, address - 0x100000 (the open-firmware EEPROM image) |
+| 0x110000-0x11FFFF | erased bytes (the journal's place: no rewrite pending) |
+| 0x120000-0x21FFFF | the NOR, address - 0x120000 (the open-firmware flash image) |
+
+The driver offers no write and no erase there, so the settings run from RAM and nothing on either chip changes: the
+channels, zones and contacts the open firmware's CPS wrote are used as they are, and going back to that firmware finds
+them untouched.
+
 ### 6.3 EEPROM
 
 | Item | Value | Tag |
@@ -344,7 +358,9 @@ spreads wear over 128 slots. At the bus's 100 kHz, reading even a 2-sector ring 
 ### 6.4 Factory calibration
 
 Two blocks in the EEPROM, one per band, 0x70 bytes each: an 8-byte header, 103 bytes of fields in table order and one
-spare byte. RadioFoundry reads both at start-up (`board_init`, before the radio is set up), twice each and compared, and
+spare byte. A radio whose EEPROM holds neither has them in the NOR's first megabyte at 0x8F000 (UHF) and 0x8F070
+(VHF), read only; the open firmware keeps a working copy at 0x00F000 (measured on one GD-77: the EEPROM blank at
+0x7C00, both NOR blocks passing the check below and giving drive values that fall smoothly over each band). RadioFoundry reads both at start-up (`board_init`, before the radio is set up), twice each and compared, and
 never writes them (`boards/gd77/cal_blocks_gd77.h`, on the generic loader `drivers/cal/cal_block`).
 
 | Block | EEPROM | Used for | Tag |
@@ -360,7 +376,7 @@ A block is used only when it reads the same twice, isn't all 0xFF or all 0x00, a
 
 | Check | Limit |
 |---|---|
-| field 0x50 bytes 0, 1, 2 | below 0x20, 0x40, 0x10 |
+| field 0x50 bytes 0, 1, 2 | below 0x20, 0x40, 0x80 (the third as the conversion takes it; one radio's blocks hold 0x31) |
 | TX range, each value | 0x550-0x1450 (1360-5200), not 0xA29-0xF9F (2601-3999) |
 | TX range | low below high |
 

@@ -33,8 +33,31 @@
 #define GD77_RFOUNDRY_STAGING	0x300000u	// codeplug staging, 256 KB, on parts of 4 MB and up
 #define GD77_RFOUNDRY_STAGING_SIZE	0x040000u
 
+// A part of 1 MB (under GD77_NOR_MIN_SIZE) has no room for RadioFoundry's areas. The core then reads the open firmware's
+// codeplug where that firmware keeps it on this radio (open-firmware-cps.md 7.1, the MK22 mapping) through a read-only
+// window of addresses: the EEPROM image is the EEPROM itself, the flash image the NOR from 0. Nothing is ever written
+// (no settings ring: the settings run from RAM; every write and erase refused)
+#define GD77_INPLACE_MIN_SIZE		0x100000u
+#define GD77_INPLACE_EEPROM		0x100000u	// window: the EEPROM, 64 KB
+#define GD77_INPLACE_BLANK		0x110000u	// window: reads as erased (the journal's place: no rewrite pending)
+#define GD77_INPLACE_FLASH		0x120000u	// window: the NOR from 0, 1 MB
+#define GD77_INPLACE_END		0x220000u	// the window's size, which the core sees as the flash's
+
 // The map the core gets for a NOR part of nor_size bytes (as probed), NULL when the part is too small or unknown
 const hal_flash_map_t *gd77_storage_map(uint32_t nor_size);
+// Whether a map is the read-only window over the open firmware's codeplug (above)
+bool gd77_storage_inplace(const hal_flash_map_t *m);
+
+typedef enum { GD77_INPLACE_NONE, GD77_INPLACE_IS_EEPROM, GD77_INPLACE_IS_NOR, GD77_INPLACE_IS_BLANK } gd77_inplace_kind_t;
+typedef struct {
+	gd77_inplace_kind_t kind;
+	uint32_t addr;		// chip address (EEPROM or NOR)
+	uint32_t len;		// bytes in this piece
+} gd77_inplace_piece_t;
+
+// The first piece of a window read [addr, addr + len) on a NOR of nor_size bytes: a read across a window boundary comes
+// back in pieces, call again with the rest. False (kind NONE) outside the window or for len 0
+bool gd77_inplace_piece(uint32_t addr, uint32_t len, uint32_t nor_size, gd77_inplace_piece_t *out);
 // Whether RadioFoundry may erase or program [addr, addr + len) of a part of nor_size bytes: only inside RadioFoundry's areas, never in
 // the first megabyte
 bool gd77_storage_writable(uint32_t addr, uint32_t len, uint32_t nor_size);

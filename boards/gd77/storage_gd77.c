@@ -37,12 +37,63 @@ static const hal_flash_map_t map_4mb = {
 	.staging_size = GD77_RFOUNDRY_STAGING_SIZE,
 };
 
+// A 1 MB part: the read-only window over the open firmware's codeplug (storage_gd77.h). The journal's place reads as
+// erased; no settings ring
+static const hal_flash_map_t map_inplace = {
+	.settings_addr = 0,
+	.settings_size = 0,
+	.journal_addr = GD77_INPLACE_BLANK,
+	.openfw_eeprom = GD77_INPLACE_EEPROM,
+	.openfw_flash = GD77_INPLACE_FLASH,
+	.openfw_end = GD77_INPLACE_END,
+	.calibration_addr = 0,
+	.calibration_size = 0,
+	.native_addr = 0,
+	.native_size = 0,
+	.staging_addr = 0,
+	.staging_size = 0,
+};
+
 const hal_flash_map_t *gd77_storage_map(uint32_t nor_size)
 {
 	if (nor_size >= GD77_RFOUNDRY_STAGING + GD77_RFOUNDRY_STAGING_SIZE) {
 		return &map_4mb;
 	}
-	return nor_size >= GD77_NOR_MIN_SIZE ? &map_2mb : NULL;
+	if (nor_size >= GD77_NOR_MIN_SIZE) {
+		return &map_2mb;
+	}
+	return nor_size >= GD77_INPLACE_MIN_SIZE ? &map_inplace : NULL;
+}
+
+bool gd77_storage_inplace(const hal_flash_map_t *m)
+{
+	return m == &map_inplace;
+}
+
+bool gd77_inplace_piece(uint32_t addr, uint32_t len, uint32_t nor_size, gd77_inplace_piece_t *out)
+{
+	out->kind = GD77_INPLACE_NONE;
+	uint32_t nor_end = GD77_INPLACE_FLASH + (nor_size < GD77_INPLACE_MIN_SIZE ? 0u : GD77_INPLACE_MIN_SIZE);
+	if (len == 0 || addr < GD77_INPLACE_EEPROM || addr >= nor_end) {
+		return false;
+	}
+	uint32_t base, end;
+	if (addr < GD77_INPLACE_BLANK) {
+		out->kind = GD77_INPLACE_IS_EEPROM;
+		base = GD77_INPLACE_EEPROM;
+		end = GD77_INPLACE_BLANK;
+	} else if (addr < GD77_INPLACE_FLASH) {
+		out->kind = GD77_INPLACE_IS_BLANK;
+		base = GD77_INPLACE_BLANK;
+		end = GD77_INPLACE_FLASH;
+	} else {
+		out->kind = GD77_INPLACE_IS_NOR;
+		base = GD77_INPLACE_FLASH;
+		end = nor_end;
+	}
+	out->addr = addr - base;
+	out->len = len < end - addr ? len : end - addr;
+	return true;
 }
 
 bool gd77_storage_writable(uint32_t addr, uint32_t len, uint32_t nor_size)
