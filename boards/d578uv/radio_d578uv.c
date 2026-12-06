@@ -55,6 +55,7 @@
 #include "front_io.h"
 #include "pa_gate.h"
 #include "rf_plan.h"
+#include "radio/mic_gain.h"
 #include "radio/ref_trim.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -153,7 +154,6 @@
 #define BLK_AGC_B		9u
 #define BLK_DTMF_UHF		0x17u		// the 0x40 level for DTMF above 200 MHz (the UHF block's, as both below)
 #define BLK_DTMF_VHF		0x18u
-#define BLK_MIC			0x19u		// the analog microphone's level (the UHF block's, on both bands)
 #define BLK_DRIVE_220		0x17u		// the VHF block's 0x40 drive level for 200-300 MHz (BLK_DRIVE elsewhere)
 #define HZ_200			200000000u	// 200-300 MHz (the 1.25 m band): the VHF path with its own cells
 // Without calibration: the receive gain code (no default known, INF)
@@ -2395,14 +2395,25 @@ bool d578uv_air_keyed(void)
 }
 #endif
 
-// The FM microphone's gain code (qa4818_mic_code), taken at each FM key-up and after each tone. A WX4818N keeps its
-// default level: its steps aren't measured
-static volatile uint8_t fm_mic = QA4818_MIC_GAIN_DEFAULT;
+// Each Mic gain step's gain code (page 0 0x18) and page 1 0x17 level field, from voice at the microphone. The
+// calibration block's byte for that field put every code at the deviation limiter, so the steps did nothing. A low
+// field keeps the codes linear (their order isn't their level order); step 10 raises the field to reach the limiter
+static const uint8_t fm_mic_steps[MIC_GAIN_STEPS + 1][2] = {
+	{ 1, 0x08 }, { 1, 0x08 }, { 2, 0x08 }, { 4, 0x08 }, { 3, 0x08 }, { 8, 0x08 },
+	{ 9, 0x08 }, { 10, 0x08 }, { 11, 0x08 }, { 15, 0x08 }, { 15, 0x20 },
+};
+// The FM microphone's code and field, taken at each FM key-up and after each tone. A WX4818N keeps its default
+// level: its steps aren't measured
+static volatile uint8_t fm_mic = 8, fm_mic_cal = 0x08;
 
-// hal_radio_t.mic_gain: the FM gain code here, the digital modes' codec gain in the baseband's set-up
+// hal_radio_t.mic_gain: the FM code and field here, the digital modes' codec gain in the baseband's set-up
 static void mic_gain(int8_t db)
 {
-	fm_mic = qa4818_mic_code(db);
+	int step = db / MIC_GAIN_STEP_DB + (int)MIC_GAIN_UNITY;
+
+	step = step < 0 ? 0 : step > (int)MIC_GAIN_STEPS ? (int)MIC_GAIN_STEPS : step;
+	fm_mic = fm_mic_steps[step][0];
+	fm_mic_cal = fm_mic_steps[step][1];
 #if CONFIG_DMR
 	d578uv_modem_mic_gain(db);
 #endif
@@ -2461,7 +2472,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 		.tone_value = t != NULL ? t->value : 0, .wide = wide,
 		.drive = uhf ? cal_uhf[BLK_DRIVE] : cal_vhf[hz >= HZ_200 ? BLK_DRIVE_220 : BLK_DRIVE],
 		.cal_ctcss = cal_uhf[BLK_TONE_CTCSS], .cal_dcs = cal_uhf[BLK_TONE_DCS],
-		.mic_gain = fm_mic, .mic_cal = cal_uhf[BLK_MIC],
+		.mic_gain = fm_mic, .mic_cal = fm_mic_cal,
 	};
 	if (air) {	// chip 0 on the 4FSK entry, as dmr_tx sets it up
 		job.digital = true;
@@ -2510,7 +2521,7 @@ static void mic_again(void)
 	}
 #endif
 	if (A_QA_ONLY) {	// aux is never set on a WX4818N (A_QA_ONLY)
-		qa4818_tx_mic(&chip_if, tx_r40, tx_level, fm_mic, cal_uhf[BLK_MIC]);
+		qa4818_tx_mic(&chip_if, tx_r40, tx_level, fm_mic, fm_mic_cal);
 	}
 	chip0_gpio(GPIO_MIC_MUTE, 0);
 	aux = AUX_NONE;
