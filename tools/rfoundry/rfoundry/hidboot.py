@@ -97,7 +97,7 @@ class Updater:
             raise BootError("the radio is not in update mode (it did not answer DOWNLOAD)")
         self.step(b"A", "start")
         if u.send_tag:
-            # A GD-77's loader answers with the tag's first 4 bytes (b"DV01" for b"DV01bknh", seen on a radio)
+            # The first radio tried answered with the tag's first 4 bytes (b"DV01" for b"DV01bknh")
             r = self.xfer(u.tag)
             if len(r) < 4 or not u.tag.startswith(r[:8]):
                 raise BootError("the radio did not echo the file's tag (%r)" % r)

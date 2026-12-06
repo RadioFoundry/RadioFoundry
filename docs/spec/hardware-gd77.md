@@ -3,14 +3,14 @@
 
 The GD-77 (also sold as the TYT MD-760) pairs an NXP Kinetis K22F microcontroller with the HR_C6000 DMR chip and the
 AT1846S transceiver, the same two radio chips as the DM-1701 ([hardware-dm1701.md](hardware-dm1701.md)). This page
-records the hardware facts the port uses. RadioFoundry has not run on a GD-77 yet, so every fact here is unverified until a
-radio is on the bench. The family and its rebadges are in [radios.md](radios.md#radioddity-gd-77-family).
+records the hardware facts the port uses. RadioFoundry first ran on a GD-77 on 2026-12-06; facts not tagged R are still
+unverified. The family and its rebadges are in [radios.md](radios.md#radioddity-gd-77-family).
 
 | Tag | Meaning |
 |---|---|
 | **U** | Unverified: the port relies on it, nobody has checked it on a radio running RadioFoundry |
 | **I** | Inferred from other facts on this page or from a datasheet; the reasoning is stated |
-| **R** | Checked on a radio running RadioFoundry (none yet) |
+| **R** | Checked on a radio running RadioFoundry (first radio 2026-12-06) |
 | **?** | Open: two readings conflict, or the role isn't known (section 11) |
 
 ## 1. Block diagram
@@ -476,29 +476,33 @@ The matrix reads as 4 driven lines (PTC0..PTC3) by 5 read lines (PTB19..PTB23).
 
 | Driven | PTB19 | PTB20 | PTB21 | PTB22 | PTB23 |
 |---|---|---|---|---|---|
-| PTC0 | 1 | 2 | 3 | nav A | nav E |
-| PTC1 | 4 | 5 | 6 | nav B | nav F |
-| PTC2 | 7 | 8 | 9 | nav C | |
-| PTC3 | * | 0 | # | nav D | |
+| PTC0 | 1 | 2 | 3 | nav A: green | nav E |
+| PTC1 | 4 | 5 | 6 | nav B: up | nav F |
+| PTC2 | 7 | 8 | 9 | nav C: down | |
+| PTC3 | * | 0 | # | nav D: red | |
 
-The digit positions follow the keypad layout (U). The six navigation keys (green, red, up, down and the two
-left / right keys) haven't been matched to their positions (?), so the board's key map is provisional: A select, B
-back, C up, D down, E left, F right (`boards/gd77/keymap_gd77.h`, the only file that changes when a radio shows
-otherwise). The scan drives one line low at a time, waits 5 µs and reads the rows; a change
+Checked with a key test on a radio over the debug link (2026-12-06, each key held in turn, `board.keys.raw`): the
+digits and * # sit as in the table, and nav A is green (select), B up, C down, D red (back). Nav E and F gave no
+press: that radio has no left / right keys, so they stay mapped to left / right for a radio that has them
+(`boards/gd77/keymap_gd77.h`). The scan drives one line low at a time, waits 5 µs and reads the rows; a change
 counts after two equal scans 10 ms apart. The diagnostics page shows the raw bits (`keys`): bit = column x 5 + row,
 direct keys at bits 20 to 23.
 
-| Direct key | Pin | Provisional role | Tag |
+| Direct key | Pin | Role | Tag |
 |---|---|---|---|
-| Side key 1 | PTB1 | monitor | ? |
-| Side key 2 | PTB9 | talk target; held: scan | ? |
-| Top key | PTA2 | power level; held: emergency where it is built, else speak status | ? |
-| PTT | PTA1 | PTT | ? |
+| Side key 1 (upper) | PTB1 | monitor | R |
+| Side key 2 (lower) | PTB9 | talk target; held: scan | R |
+| Top key (orange) | PTA2 | power level; held: emergency where it is built, else speak status | R |
+| PTT | PTA1 | PTT | R |
+
+The pins of the four direct keys were checked in the same key test; the roles are the board's choice.
 
 ### 9.2 Power, battery, LEDs
 
-PTE26 holds power. The power knob switch on PTA13 reads high while on; three low polls in a row start the shutdown
-(U). The battery reading takes ADC0_DP1 (channel 1) with a provisional 3:1 divider and a 3.3 V reference (?), so the
+PTE26 holds power. The power knob switch is on PTA13 (U). Its on level is not assumed: the level read at start-up,
+when the knob is necessarily on, is taken as on, and three polls in a row at the other level start the shutdown. With
+a fixed high = on, a first radio (2026-12-06) switched itself off right after start-up, restarted once and stayed
+dark. The battery reading takes ADC0_DP1 (channel 1) with a provisional 3:1 divider and a 3.3 V reference (?), so the
 board sets no low-battery thresholds yet. The LEDs are the PTC14 / PTB18 pair (?), red on PTB18 in the code. The
 power-off sequence is in 15.3.
 

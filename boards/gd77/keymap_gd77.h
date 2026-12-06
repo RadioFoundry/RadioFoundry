@@ -20,11 +20,12 @@
 #define GD77_TOP_LONG	ACT_USER_3
 #endif
 
-// Matrix position -> physical key (provisional): A green, B red, C up, D down, E and F the left / right pair
+// Matrix position -> physical key, from the key test on a radio (2026-12-06, hardware-gd77.md 9.1): A green, B up,
+// C down, D red. E and F (the left / right pair) gave no press on that radio, which has no such keys
 #define GD77_KEY_GREEN	KEY_NAV_A
-#define GD77_KEY_RED	KEY_NAV_B
-#define GD77_KEY_UP	KEY_NAV_C
-#define GD77_KEY_DOWN	KEY_NAV_D
+#define GD77_KEY_RED	KEY_NAV_D
+#define GD77_KEY_UP	KEY_NAV_B
+#define GD77_KEY_DOWN	KEY_NAV_C
 #define GD77_KEY_LEFT	KEY_NAV_E
 #define GD77_KEY_RIGHT	KEY_NAV_F
 
