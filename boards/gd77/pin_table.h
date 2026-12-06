@@ -45,7 +45,7 @@ static const k22f_pin_cfg_t gd77_pin_table[] = {
 	{ PIN_RF_SW1, GPIO_OUT_LOW }, { PIN_RF_SW2, GPIO_OUT_LOW }, { PIN_RF_SW3, GPIO_OUT_LOW },
 	{ PIN_RF_SW4, GPIO_OUT_LOW },
 	{ PIN_LED_A, GPIO_OUT_LOW }, { PIN_LED_B, GPIO_OUT_LOW },
-	{ PIN_AUDIO_SEL, GPIO_OUT_HIGH }, { PIN_IND_C6, GPIO_OUT_LOW },	// speaker source: the AT1846S
+	{ PIN_AUDIO_SEL, GPIO_OUT_HIGH }, { PIN_IND_C6, GPIO_OUT_LOW },	// AT1846S audio to the speaker
 };
 
 #define GD77_PIN_COUNT	(sizeof(gd77_pin_table) / sizeof(gd77_pin_table[0]))
