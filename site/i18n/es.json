@@ -1584,6 +1584,8 @@
  "editor.qdmr.note.encryption": "Claves de cifrado.",
  "editor.qdmr.note.too_many_channels.one": "{n} canal más allá de los 1024 que admite la radio.",
  "editor.qdmr.note.too_many_channels.other": "{n} canales más allá de los 1024 que admite la radio.",
+ "editor.qdmr.note.channels_not_read.one": "{n} canal más allá de los primeros 84 que no se pudo leer.",
+ "editor.qdmr.note.channels_not_read.other": "{n} canales más allá de los primeros 84 que no se pudieron leer.",
  "editor.qdmr.note.too_many_contacts.one": "{n} contacto más allá de los 1024 que admite la radio.",
  "editor.qdmr.note.too_many_contacts.other": "{n} contactos más allá de los 1024 que admite la radio.",
  "editor.qdmr.note.too_many_rxLists": "{n} listas de grupos RX más allá de las 76 que admite la radio.",

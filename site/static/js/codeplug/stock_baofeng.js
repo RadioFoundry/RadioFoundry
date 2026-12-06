@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The stock Baofeng DM-32UV codeplug (docs/spec/dm32-stock-codeplug.md): 4 KB pages in the data flash, each tagged
 // with the logical block it holds. Builds the logical image from a data flash read, recognizes a codeplug in it,
-// reads its records, and fills the editing model (model.js) from it as stock_tyt.js does, with the same note codes.
+// reads its records, and fills the editing model (model.js) from it as stock_tyt.js does, with the same note codes
+// plus channels_not_read.
 
 import { getFreq } from "./fields.js";
 import { LIMITS, POWER_NAMES } from "./records.js";
@@ -93,26 +94,28 @@ function readChannel(r) {
 }
 
 const inBand = (hz) => BANDS.some(([lo, hi]) => hz >= lo && hz <= hi);
+// Record i of a block whose records start at `at`
+const record = (b, at, i) => b.subarray(at + i * CH, at + (i + 1) * CH);
 
-// The channel records up to the count in block 0x12's header, with their 1-based numbers: block 0x12's, then each
-// following block's while it decodes in one layout (CH_LAYOUTS). {records: [{index, r}], slots}: slots is how many
-// channel numbers were read, in use or not
+// The channels up to the count in block 0x12's header, decoded (readChannel: null for a record not in use), with their
+// 1-based numbers: block 0x12's, then each following block's while it decodes in one layout (CH_LAYOUTS).
+// {records: [{index, c}], slots}: slots is how many channel numbers were read, in use or not
 function channelRecords(m, count) {
 	const records = [], first = m.get(BLK.channels);
 	let slots = Math.min(count, CH_PER_BLOCK);
-	for (let i = 0; i < slots; i++) records.push({ index: i + 1, r: first.subarray(0x10 + i * CH, 0x10 + (i + 1) * CH) });
+	for (let i = 0; i < slots; i++) records.push({ index: i + 1, c: readChannel(record(first, 0x10, i)) });
 	for (let id = BLK.channels + 1; slots < count && id < BLK.txContacts && m.has(id); id++) {
 		const b = m.get(id);
 		const fits = CH_LAYOUTS.map(({ at, n }) => {
 			const recs = [];
-			for (let i = 0; i < Math.min(n, count - slots); i++) recs.push(b.subarray(at + i * CH, at + (i + 1) * CH));
+			for (let i = 0; i < Math.min(n, count - slots); i++) recs.push(record(b, at, i));
 			// a record is empty only when its name starts with an end; anything else must be a good channel
-			const used = recs.filter((r) => r[0] !== 0x00 && r[0] !== 0xFF).map(readChannel);
-			const ok = used.length > 0 && used.every((c) => c && c.nameOk && inBand(c.rxHz) && inBand(c.txHz));
-			return ok ? recs : null;
+			const inUse = (r) => r[0] !== 0x00 && r[0] !== 0xFF, cs = recs.map(readChannel);
+			const good = (c) => c && c.nameOk && inBand(c.rxHz) && inBand(c.txHz);
+			return recs.some(inUse) && recs.every((r, i) => !inUse(r) || good(cs[i])) ? cs : null;
 		}).filter(Boolean);
 		if (fits.length !== 1) break;
-		fits[0].forEach((r, i) => records.push({ index: slots + i + 1, r }));
+		fits[0].forEach((c, i) => records.push({ index: slots + i + 1, c }));
 		slots += fits[0].length;
 	}
 	return { records, slots };
@@ -131,7 +134,7 @@ export function stockEvidence(bytes) {
 	const ch = m.get(BLK.channels), n = u16(ch, 0);
 	let good = 0, bad = 0;
 	for (let i = 0; i < Math.min(n, CH_PER_BLOCK); i++) {
-		const c = readChannel(ch.subarray(0x10 + i * CH, 0x10 + (i + 1) * CH));
+		const c = readChannel(record(ch, 0x10, i));
 		if (c && c.nameOk && c.rxHz && c.txHz) good++;
 		else bad++;
 	}
@@ -171,8 +174,7 @@ export function readStock(bytes) {
 	out.channelCount = u16(ch, 0);
 	const { records, slots } = channelRecords(m, out.channelCount);
 	out.channelSlots = slots;
-	for (const { index, r } of records) {
-		const c = readChannel(r);
+	for (const { index, c } of records) {
 		if (c) out.channels.push({ index, ...c, contact: c.mode === "dmr" && 2 * index - 1 < BLOCK_DATA ? tx[2 * index - 1] : 0 });
 	}
 
@@ -239,7 +241,8 @@ export function importStock(m, bytes) {
 		return t.slice(0, max);
 	};
 
-	if (s.channelCount > s.channelSlots) note("too_many_channels", s.channelCount - s.channelSlots);
+	// channels the read stopped short of (spec 2.2): not a capacity limit, so not too_many_channels
+	if (s.channelCount > s.channelSlots) note("channels_not_read", s.channelCount - s.channelSlots);
 	let stockChannels = s.channels.filter((c) => {
 		if (c.rxHz && c.txHz) return true;
 		note("bad_frequency");

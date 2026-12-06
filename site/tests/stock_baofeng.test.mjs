@@ -231,7 +231,8 @@ test("importStock: a channel count past the first block is reported, the first b
 	const m = empty();
 	const { counts, notes } = importStock(m, f.read());
 	assert.equal(counts.channels, 84);
-	assert.deepEqual(notes.find((x) => x.code === "too_many_channels"), { code: "too_many_channels", n: 16 });
+	assert.deepEqual(notes.find((x) => x.code === "channels_not_read"), { code: "channels_not_read", n: 16 });
+	assert.equal(notes.find((x) => x.code === "too_many_channels"), undefined);
 });
 
 // 200 channels, odd FM on 2 m and even DMR on 70 cm, the DMR ones with contact 2; zone 3 holds channels past 84
@@ -259,7 +260,7 @@ for (const [layout, what] of [[0x10, "with block 0x12's header room"], [0x00, "f
 		const m = empty();
 		const { counts, notes } = importStock(m, big(layout).read());
 		assert.equal(counts.channels, 200);
-		assert.equal(notes.find((x) => x.code === "too_many_channels"), undefined);
+		assert.equal(notes.find((x) => x.code === "channels_not_read"), undefined);
 		const high = m.zones.find((z) => z.name === "High");
 		assert.deepEqual(high.channels.map((c) => c.name), ["FM 85", "DMR 150", "FM 169", "DMR 170", "DMR 200"]);
 		assert.equal(m.channels.find((c) => c.name === "DMR 200").contact.name, "TAC 311");
@@ -280,8 +281,19 @@ test("readStock: a block past 0x12 that doesn't decode as channels in the bands 
 		assert.equal(s.channels.length, 84);
 		const { counts, notes } = importStock(empty(), f.read());
 		assert.equal(counts.channels, 84);
-		assert.deepEqual(notes.find((x) => x.code === "too_many_channels"), { code: "too_many_channels", n: 116 });
+		assert.deepEqual(notes.find((x) => x.code === "channels_not_read"), { code: "channels_not_read", n: 116 });
 	}
+});
+
+test("readStock: a block that decodes in both layouts stops the read at 84", () => {
+	// channel 85 at +0x10 (84 a block) and channel 87 at +0x60 (85 a block): each layout sees one good record, and the
+	// other's records as empty (byte 0x20 of channel 85, and channel 87's RX frequency's low byte, are 0x00)
+	const f = sample();
+	f.channel(85, { name: "A", rx: 145000000 }, 0x10);
+	f.channel(87, { name: "B", rx: 145000000 }, 0x00);
+	const s = readStock(f.read());
+	assert.equal(s.channelCount, 87);
+	assert.equal(s.channelSlots, 84);
 });
 
 test("readStock: a good block 0x13 is kept when block 0x14 doesn't decode", () => {

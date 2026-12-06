@@ -57,7 +57,7 @@ next channels, up to the count. It accepts a block only when it reads one way of
 0x12 (84 a block), or from +0x00 (85 a block). Reading it that way, the block holds a record in use, and every record
 in use has a printable name and RX and TX frequencies in the radio's bands (136-174, 400-480 MHz). A record whose
 first byte is 0x00 or 0xFF is not in use. A block that fits neither way, or both, ends the read, as does a missing
-one. Channels not read are reported (`too_many_channels`), so a wrong guess imports nothing that isn't a channel.
+one. Channels not read are reported (`channels_not_read`), so a wrong guess imports nothing that isn't a channel.
 
 | Offset | Field |
 |---|---|
@@ -126,7 +126,7 @@ end of the area).
 ## 4. Conversion
 
 `importStock` fills the editing model as the TYT converter does ([codeplug-stock-tyt.md](codeplug-stock-tyt.md) 4),
-with the same note codes.
+with the same note codes, plus `channels_not_read` (2.2).
 
 | Stock | Open-firmware |
 |---|---|
@@ -138,7 +138,7 @@ with the same note codes.
 | Zones | Zones |
 | Scan lists, roaming, everything else | Not converted. Scan lists are reported |
 
-Channels the read stops short of (2.2) are reported as `too_many_channels`.
+Channels the read stops short of (2.2) are reported as `channels_not_read`.
 
 The web installer runs the conversion as its last step (`c7000ui.js` `bringChannels`, [web-flasher.md](../dev/web-flasher.md)):
 from the stock area its check step read, or read through RadioFoundry's CPS at physical addresses, then written at

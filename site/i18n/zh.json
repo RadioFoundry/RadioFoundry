@@ -1584,6 +1584,8 @@
  "editor.qdmr.note.encryption": "加密密钥。",
  "editor.qdmr.note.too_many_channels.one": "{n} 个信道超出电台可容纳的 1024 个。",
  "editor.qdmr.note.too_many_channels.other": "{n} 个信道超出电台可容纳的 1024 个。",
+ "editor.qdmr.note.channels_not_read.one": "前 84 个之后有 {n} 个信道无法读取。",
+ "editor.qdmr.note.channels_not_read.other": "前 84 个之后有 {n} 个信道无法读取。",
  "editor.qdmr.note.too_many_contacts.one": "{n} 个联系人超出电台可容纳的 1024 个。",
  "editor.qdmr.note.too_many_contacts.other": "{n} 个联系人超出电台可容纳的 1024 个。",
  "editor.qdmr.note.too_many_rxLists": "{n} 个接收组列表超出电台可容纳的 76 个。",
