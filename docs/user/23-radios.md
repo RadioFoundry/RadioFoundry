@@ -835,11 +835,10 @@ models it covers.
 | AnyTone AT-D578UV (mobile) | In progress ([#291](https://github.com/radiofoundry/radiofoundry/pull/291)). FM, DMR voice, SMS, positions, dual watch, GPS, APRS RX, P25 and NXDN voice and the flash stub work on GD32F303; beta builds exist for all variants. Open: air band AM on KTMicro ([hardware-anytone.md](../spec/hardware-anytone.md)). |
 | TYT MD-2017 / Retevis RT82 | In progress ([#297](https://github.com/radiofoundry/radiofoundry/pull/297)). Builds on the UV380 family with the MD-2017's pins, keys, navigation ring and second AT1846S; second receiver rests. Open: every function on air. |
 | Baofeng DM-36 | In progress ([#607](https://github.com/radiofoundry/radiofoundry/pull/607)). FM, display, keys and programming work. Open: DMR voice on air and power levels. |
-| AnyTone AT-D890UV | In progress ([#700](https://github.com/radiofoundry/radiofoundry/pull/700)). |
+| AnyTone AT-D890UV, BTECH DA-7X2 / DA-7X2 PRO | In progress ([#700](https://github.com/radiofoundry/radiofoundry/pull/700)). |
 | AnyTone AT-D168UV / AT-D168UV PRO | In progress ([#439](https://github.com/radiofoundry/radiofoundry/pull/439)). |
 | Radioddity DB40-D, Kydera CDR-700UV (mobile) | Planned. Hardware needed. Dual HR_C7000-class SoCs (A and B); follows the GD-88 port. |
 | BTECH DMR-6X2 / DMR-6X2 PRO, Alinco DJ-MD5, Radioddity GD-AT10G | Planned. Follows the AT-D878UV port. |
 | BridgeCom Maverick / Maverick Pro | Planned. Rebadged AT-D890UV; follows the AT-D890UV port (#871). |
-| BTECH DA-7X2 / DA-7X2 PRO | Planned. Rebadged AT-D890UV; follows the AT-D890UV port (#639). |
 | Radioddity GD-168 / GD-168 PRO | Planned. Rebadged AT-D168UV; follows the AT-D168UV port (#743). |
 <!-- end generated -->
