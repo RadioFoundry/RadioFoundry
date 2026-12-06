@@ -574,6 +574,13 @@ const hal_air_t gd77_air = {
 
 #endif	// CONFIG_DMR
 
+#if CONFIG_DMR
+void gd77_dmr_engine_stats(hrc6000_dmr_stats_t *out)
+{
+	hrc6000_dmr_stats(&eng, out);
+}
+#endif
+
 void gd77_dmr_stats(gd77_dmr_stats_t *out)
 {
 	memset(out, 0, sizeof(*out));
