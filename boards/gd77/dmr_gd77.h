@@ -31,6 +31,11 @@ typedef struct {
 void gd77_dmr_stats(gd77_dmr_stats_t *out);
 
 #if CONFIG_DMR
+#include "modem/hrc_common/hrc6000_dmr.h"
+void gd77_dmr_engine_stats(hrc6000_dmr_stats_t *out);	// the shared engine's own counters, for the diagnostics page
+#endif
+
+#if CONFIG_DMR
 void gd77_dmr_board_init(hrc_t *modem);	// once, from the radio init: pins, voice port, interrupts, task
 void gd77_dmr_enter(void);	// the HR_C6000 has just been put in DMR: engine on, interrupts on
 void gd77_dmr_leave(void);	// leaving DMR: transmission dropped, interrupts off, engine off

@@ -89,6 +89,33 @@ bool gd77_diag_line(uint8_t i, char *buf, uint8_t len)
 			 (unsigned long)m.rx_crc_err, (unsigned long)m.voice_errors);
 		break;
 	}
+#if CONFIG_DMR
+	case 13:	// DMR: voice LC headers, terminators, idle, CSBK / MBC delivered
+	case 14:	// ... reports dropped: unusable or reverse channel, duplicates, 22 ms or more after the tick
+	case 15:	// ... every report by 0x51 sync class (bits 1-0), before filtering
+	case 16:	// ... last burst: CC, sync family, slot; raw 0x51 of the last report and the last non-voice one, 0x5F
+	case 17: {	// ... voice dropped: no superframe on the slot, stale number, lone voice sync
+		hrc6000_dmr_stats_t e;
+		gd77_dmr_engine_stats(&e);
+		if (i == 13) {
+			snprintf(buf, len, "H%lu T%lu I%lu C%lu", (unsigned long)e.rx_lc_header,
+				 (unsigned long)e.rx_terminator, (unsigned long)e.rx_idle, (unsigned long)e.rx_csbk);
+		} else if (i == 14) {
+			snprintf(buf, len, "rc%lu dup%lu oos%lu", (unsigned long)e.rx_rc, (unsigned long)e.rx_dup,
+				 (unsigned long)e.rx_out_of_step);
+		} else if (i == 15) {
+			snprintf(buf, len, "cls %lu/%lu/%lu/%lu", (unsigned long)e.by_class[0],
+				 (unsigned long)e.by_class[1], (unsigned long)e.by_class[2], (unsigned long)e.by_class[3]);
+		} else if (i == 16) {
+			snprintf(buf, len, "cc%u s%u ts%d %02X %02X %02X", e.last_cc, e.last_sync, e.last_ts, e.last_r51,
+				 e.last_data_r51, e.last_r5f);
+		} else {
+			snprintf(buf, len, "nc%lu st%lu ln%lu", (unsigned long)e.rx_no_call, (unsigned long)e.rx_stale,
+				 (unsigned long)e.rx_lone);
+		}
+		break;
+	}
+#endif
 	default:
 		return false;
 	}
