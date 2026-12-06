@@ -816,14 +816,16 @@ static bool channel_read(uint16_t number, channel_t *ch)
 }
 
 #if CONFIG_BCAST_FM
-// The second receiver has a call on the other channel now (dual watch)
+// The second receiver has a call on the other channel now (dual watch). A carrier it only senses (a DMR channel on a
+// receiver with no decoder) isn't one: the main receiver would have to leave the station to decode it, and a
+// repeater's short bursts would chop the station every few seconds
 static bool rx2_call(const radio_sm_t *sm)
 {
 #if CONFIG_DUAL_WATCH
 	if (board.rx2 != NULL && sm->rx2_on) {
 		rx2_status_t st;
 		board.rx2->status(&st);
-		return st.active;
+		return st.active && !st.sense;
 	}
 #endif
 	(void)sm;

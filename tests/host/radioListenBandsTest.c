@@ -78,9 +78,10 @@ static const hal_bcast_t fake_bcast = {
 };
 
 #if CONFIG_DUAL_WATCH
-// A second receiver for dual watch: it takes any channel, and has a call when r2.active is set
+// A second receiver for dual watch: it takes any channel, and has a call when r2.active is set (only a sensed DMR
+// carrier with r2.sense)
 static struct {
-	bool on, audio, active;
+	bool on, audio, active, sense;
 } r2;
 static bool r2_tune(const rx2_tune_t *t) { (void)t; r2.on = true; return true; }
 static void r2_stop(void) { r2.on = r2.audio = false; }
@@ -89,6 +90,8 @@ static void r2_status(rx2_status_t *st)
 	memset(st, 0, sizeof(*st));
 	st->up = st->tuned = true;
 	st->active = r2.on && r2.active;
+	st->sense = r2.sense;
+	st->dmr = r2.sense;
 	st->heard = st->active && r2.audio;
 	st->rssi_dbm = -80;
 }
@@ -631,6 +634,13 @@ static void test_bcast_dual_rx2(void)
 	r2.active = false;
 	run(100);
 	CHECK(bc.audio && r2.audio);
+
+	// A DMR carrier the second receiver only senses isn't a call: the station plays on
+	r2.sense = r2.active = true;
+	run(100);
+	CHECK(bc.audio && sm.view.bcast);
+	r2.sense = r2.active = false;
+	run(100);
 
 	// PTT on a station is refused, and silences the station while it is held
 	ptt(true);

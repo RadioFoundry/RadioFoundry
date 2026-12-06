@@ -481,7 +481,8 @@ and the tone burst. The Problems list warns about a DMR channel in either band.
 In the air band the squelch works as on any FM channel. A broadcast station plays whatever the squelch level, so a
 fading station isn't cut, and the screen shows it is receiving. The LED stays off: a station isn't a call. The squelch only stops a scan on a station:
 while a scan runs, the broadcast band is quiet between stations. In dual watch on a radio with a second receiver, a
-station on the selected side plays; a call on the other side takes the speaker, and the station comes back after it.
+station on the selected side plays; an FM call on the other side takes the speaker, and the station comes back after it.
+A DMR call on the other side isn't heard while the station plays.
 
 In the broadcast band the knob and **Up** / **Down** step 200 kHz, landing on the odd tenths (88.1, 88.3 ... 107.9)
 where stations are in the Americas. For 100 kHz steps set **Settings > Talk & listen > FM broadcast step** to 100 kHz.
