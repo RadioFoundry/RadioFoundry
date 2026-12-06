@@ -77,7 +77,7 @@ TFTP ([USB network](15-usb-network.md#programming-over-the-network)).
 
 | Tab | Holds |
 |---|---|
-| Radio | DMR ID, radio name (callsign), boot text, group and private call hang times, ARS server, IP gateway |
+| Radio | DMR ID, radio name (callsign), boot text, group and private call hang times, ARS server, IP gateway, programmable key assignments (press and hold), signaling tones |
 | Channels | Every channel. The pencil button opens the full form: FM, DMR, scan and power, location, single frequency repeater |
 | Zones | Zones and their channels |
 | Contacts | Talkgroups and private-call contacts |
@@ -100,6 +100,10 @@ that takes the computer's packets to other networks ([USB network](15-usb-networ
 Leave a field empty and the radio keeps its own setting; enter 0 to turn it off. qdmr doesn't have these settings and
 leaves them as they are on the radio. Other programming software that writes the radio's whole memory can't erase them
 either: the radio keeps its own unless the software writes them in RadioFoundry's format.
+
+**Keys** sets what each programmable key does on a press and on a hold, the same choices as **Settings > Keys** on the
+radio ([Settings](17-settings.md#keys-key-8)). The rows are named as on the radio (SK1, SK2, …). Default is what the radio's
+key map gives. A write updates the codeplug's quick-key slots; the radio picks them up without a restart.
 
 The page keeps the working codeplug in the browser, so closing or reloading the page doesn't lose edits. **New** starts
 over.
@@ -332,8 +336,8 @@ codeplug, so the next read shows them.
 The codeplug can't set these yet:
 
 - Privacy keys ([DMR](09-dmr.md#privacy)).
-- RadioFoundry's own settings ([Settings](17-settings.md)): they are kept separately from the codeplug. The codeplug's
-  quick key assignments are ignored.
+- RadioFoundry's own settings ([Settings](17-settings.md)): they are kept separately from the codeplug. Programmable
+  key assignments are in the codeplug and the Codeplug Editor's **Radio** tab sets them; qdmr has no editor for them.
 - Emergency and text message format.
 - SFR settings, in qdmr. The Codeplug Editor sets them on each channel.
 

@@ -542,8 +542,10 @@ Both places edit the same slots, so there is one copy:
   (`keyassign_build`, then `input_set_keymap`, which the input task takes when no key is held) and a storage job
   writes the slots. A failed write shows "Couldn't save the keys: for now only". Rows past `side_key_count + home_key_count` are left
   out of the list.
-- The codeplug (a CPS or TFTP write): `ui_svc_keys_poll` reads the slots again when `codeplug_serial()` changes and
-  rebuilds the key map. qdmr has no editor for them; a CPS that writes back an old image brings back its keys.
+- The Codeplug Editor's Radio tab Keys section and any other CPS or TFTP write of the slots: `ui_svc_keys_poll` reads
+  them again when `codeplug_serial()` changes and rebuilds the key map. qdmr has no editor for them; a CPS that writes
+  back an old image brings back its keys. Board key names for the editor come from `board.toml` `[keys]`
+  ([board-registry.md](../dev/board-registry.md)).
 
 ## 4. Data other packages own
 
