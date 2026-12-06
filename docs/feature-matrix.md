@@ -158,6 +158,8 @@ is `tools/bringup.py list --radio <id>`.
 | `lang_fr` | off | off | off | off | off | off | off | off |
 | `lang_zh` | off | off | ✕ | ✕ | ✕ | off | off | ✕ |
 | `cjk_glyphs` | off | off | off | off | off | off | off | off |
+| `cjk_font_flash` | off | off | off | off | off | off | off | off |
+| `tftp_cjkfont` | off | off | off | off | off | off | off | off |
 | `lang_default_es` | off | off | off | off | off | off | off | ✕ |
 | `lang_default_it` | off | off | off | off | off | off | off | ✕ |
 | `lang_default_fr` | off | off | off | off | off | off | off | off |
@@ -263,6 +265,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `LANG_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `LANG_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ○ | ✕ |
 | `CJK_GLYPHS` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `CJK_FONT_FLASH` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `TFTP_CJKFONT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `LANG_DEFAULT_ES` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ |
 | `LANG_DEFAULT_IT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ |
 | `LANG_DEFAULT_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
@@ -421,6 +425,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | mDNS / DNS-SD (rfoundry-<id>.local) | `MDNS` | 6,656 | 6,728 |  |
 | TFTP codeplug read / write | `TFTP` | 8,248 | 8,208 | Without the ID database below |
 | DMR ID database over TFTP (`iddb.bin`, combined `codeplug.bin`) | `TFTP_IDDB` | 2,096 | 2,036 | Follows `TFTP` |
+| CJK glyph face over TFTP (`cjkfont.bin`) | `TFTP_CJKFONT` | — | — | Follows `CJK_FONT_FLASH` and `TFTP`: reads and writes the face in place in its data flash area ([tftp.md 5.3](spec/tftp.md#53-cjkfontbin)) |
 | Compact DMR ID database (format C) read beside format N | `IDDB_COMPACT` | 848 | 1,028 | Follows `DMR` ([iddb-compact.md](spec/iddb-compact.md)) |
 | SNMP v2c agent and traps (USB and over the air) | `SNMP` | 7,824 | 7,728 |  |
 | PPP on the serial host port (IPv4 into the gateway) | `NET_PPP` | 5,308* | 4,832* | Interop tested with pppd; checked on the DB25-D PRO and the DM-1801 Pro (`docs/spec/ppp.md` 8). DM-32: its only IP link, on by default with the gateway and every service (Whole images, DM-32UV) |
@@ -441,8 +446,9 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Spanish on the radio | `LANG_ES` | 28,616 | 27,068 | The first language brings the lookup and the accented letters of every font (about 7.5 KB); the rest is its text, only the strings the build compiles (a switch that is off takes its strings out of every language) |
 | Italian on the radio | `LANG_IT` | 21,376* | 20,216* | Off by default; measured with Spanish on (its text, and the hashes of strings Spanish leaves untranslated). Alone it costs about as much as Spanish |
 | French on the radio | `LANG_FR` | 18,088* | 17,024* | Off by default; measured with Spanish on, as Italian |
-| Chinese on the radio | `LANG_ZH` | 48,052* | — | Off by default. Not the text alone: 25,664 B of 16x16 glyph bitmaps plus 1,604 B of code points (802 characters, `core/ui/cjk_font_data.c`: the catalog's characters plus a reviewed list of province/city names and repeater words in `tools/cjk_names_zh.txt`) and about 17 KB of UTF-8 text, with the text layer's decoder. Channel names that use a character outside the list draw a box. Needs a 16 px line height: a 240 px color radio draws its words in 8x16 and shows Chinese on every screen, the 160 px class moves its words up to 8x16 while a wide language is in use (2 rows fewer on a 160x120 panel, Home without its zone line), and a 128x64 panel has no room for it and must not build it. A board without room leaves `LANG_ZH` off in its `config.mk`. Measured with Spanish on |
-| Chinese glyph table for channel names | `CJK_GLYPHS` | 27,336 | — | The 802 16x16 glyph bitmaps and code points (25,664 + 1,604 B) in `LANG_ZH`'s figure, split out so a board too small for Chinese keeps its translated menus without the table (Chinese then draws as boxes). Defaults to `LANG_ZH`, which it needs |
+| Chinese on the radio | `LANG_ZH` | 48,052* | — | Off by default. Not the text alone: the two glyph tables' 803 characters (the catalog's 506 and the reviewed name list's 297; 25,696 B of bitmaps plus 1,606 B of code points, `core/ui/cjk_font_data.c` and `core/ui/cjk_font_names.c`) and about 17 KB of UTF-8 text, with the text layer's decoder. The name table is left out with `CJK_FONT_FLASH`, which reads name characters from the face instead. Channel names that use a character in neither table draw a box. Needs a 16 px line height: a 240 px color radio draws its words in 8x16 and shows Chinese on every screen, the 160 px class moves its words up to 8x16 while a wide language is in use (2 rows fewer on a 160x120 panel, Home without its zone line), and a 128x64 panel has no room for it and must not build it. A board without room leaves `LANG_ZH` off in its `config.mk`. Measured with Spanish on |
+| Chinese glyph tables for menus, text and names | `CJK_GLYPHS` | 27,336 | — | The 803 16x16 glyph bitmaps and code points (25,696 + 1,606 B) in `LANG_ZH`'s figure, split out so a board too small for Chinese keeps its translated menus without the tables (Chinese then draws as boxes). The 10 KB name table (`core/ui/cjk_font_names.c`) is compiled only without `CJK_FONT_FLASH`. Defaults to `LANG_ZH`, which it needs |
+| Chinese glyph face in the data flash | `CJK_FONT_FLASH` | — | — | The catalog's table still answers first; a channel or zone name character it lacks is read from a stored face image (about 656 KB of the data flash, not code flash: `tools/cjkfont.py --out-bin --gb2312-level1`, the 3,755 common ideographs, delivered by TFTP `cjkfont.bin`, [tftp.md 5.3](spec/tftp.md#53-cjkfontbin)), and the firmware leaves `cjk_font_names.c` out. Needs a board whose flash map carries the area; the lookup adds a few hundred bytes. Needs `LANG_ZH` |
 | Start in Spanish | `LANG_DEFAULT_ES` | 0 | 0 | The language the radio starts in until the user picks one (needs `LANG_ES`); the web flasher sets it from its Radio language choice |
 | Start in Italian | `LANG_DEFAULT_IT` | 0 | 0 | As `LANG_DEFAULT_ES` (needs `LANG_IT`) |
 | Start in French | `LANG_DEFAULT_FR` | 0 | 0 | As `LANG_DEFAULT_ES` (needs `LANG_FR`) |

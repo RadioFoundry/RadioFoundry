@@ -1316,6 +1316,7 @@ For the USB audio design ([usb-audio.md](usb-audio.md) 2). Not measured.
 | 0x278000 – 0x6DBFFF | contact database (50 000 entries) | never write |
 | 0x6DC000 – 0xFFFFFF | the radio's own, purpose undocumented: most likely voice recordings and an extended contact database (unverified) | the original firmware may overwrite anything here |
 | 0x700000 – 0xFFFFFF | RadioFoundry's data (open-firmware codeplug image at 0x700000, section 17) | see caveat in the row above |
+| 0xE00000 – 0xEA4FFF | with `CONFIG_CJK_FONT_FLASH`: the CJK glyph face image ([ui.md 2.5](ui.md), delivered by TFTP `cjkfont.bin`, [tftp.md 5.3](tftp.md)); the open-firmware image then ends at 0xE00000 instead of 0xF00000 (the 14 MB mark the DMR ID database may reach) | written only by the TFTP face transfer |
 | 0x710000 (0x175 bytes) | a decoded calibration copy left by an earlier firmware (header 00 40 00 47 FF FF FF FF) | read only if no factory page is found |
 
 The vendor CPS protocol on UART0 (115200) is a raw 24-bit window on this flash: `52 addr3 len2` reads, `57 addr3 00 10
