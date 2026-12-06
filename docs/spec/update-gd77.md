@@ -76,6 +76,14 @@ The codec comes from the same stock file: [codec-gd77.md](codec-gd77.md).
 
 ## 5. Unverified
 
+Seen on a GD-77 (2026-12-06), with a file whose information bytes 91 and 92 are 0x35 and 0xF4: steps 1-7 are
+answered as above (step 3 with the tag's first 4 bytes), and the erase runs; the first block of step 8 (address
+0x000000, length 32) is answered `0x03`, not `A`. The block format is therefore not yet right: byte 91 bit 2 and byte
+92 bits 7-6, which this description gives no meaning, may change it (byte order, a sum per block). After the refusal
+the program flash is erased and the radio starts in update mode only; the loader stays, and the radio's own update
+tool or the open firmware's loader writes a file again.
+
+
 - That the loader accepts a body scrambled with the donor's stream while the content is another image. The tag may
   select the stream; keeping the donor's tag is the safe choice. First run: the donor's own image, then a changed one.
 - That the loader checks only the three names and the sums, not the version order.
