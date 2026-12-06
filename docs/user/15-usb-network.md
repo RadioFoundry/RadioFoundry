@@ -164,8 +164,9 @@ only. `tools/rfoundry_ws.py --radio <radio address> "select?zone=1"` tries it fr
 
 ### The radio's GPS on your computer
 
-On a radio with a GPS, a program on the computer the radio is plugged into can have its position once a second, with
-altitude, speed, course, satellites and the time: it sends `gps` over the web page's connection (`gps?off` stops it).
+On a radio with a GPS, a program on the computer the radio is plugged into can have its position once a second (every 3
+seconds on the programming cable while the radio sends audio linking voice), with altitude, speed, course, satellites
+and the time: it sends `gps` over the web page's connection (`gps?off` stops it).
 `tools/rfoundry_gps.py` does this for you. It prints the positions, or turns them into NMEA sentences for gpsd or a
 mapping program:
 
@@ -203,15 +204,35 @@ radio's own web page and takRF first: the radio takes one connection at a time.
 ## Linking audio: AllStarLink and DVSwitch
 
 The radio speaks the USRP voice protocol on UDP port 34001, the protocol AllStarLink's USRP channel driver and DVSwitch
-Analog_Bridge use. A node on your computer hears what the radio receives and talks through it, as an RF link:
+Analog_Bridge use. A node on your computer hears what the radio receives and talks through it, as an RF link.
 
-- AllStarLink: `rxchannel = usrp/<radio address>:34001:32001` in the node's `rpt.conf` section.
+A radio with USB links directly:
+
+- AllStarLink: `rxchannel = USRP/<radio address>:34001:32001` in the node's `rpt.conf` section.
 - Analog_Bridge: `txPort = 34001`, `rxPort = 32001`, the radio's address as the destination.
+
+A radio without USB links over its programming cable ([PPP](#network-over-the-programming-cable-ppp)). The cable is
+too slow for plain audio, so these radios send ADPCM, a quarter of the bytes. AllStarLink and Analog_Bridge take plain
+audio only, so a small bridge program converts between them on the node's computer. Only these radios need it, and it
+is an experimental example, not yet run on a node. It is a Debian package for AllStarLink 3 (`make usrp-bridge`); its setup is in
+`tools/usrp-bridge/README.md`:
+
+- AllStarLink: `rxchannel = USRP/127.0.0.1:34101:32101` in the node's `rpt.conf` section, with the bridge running.
+- Analog_Bridge: `txPort = 34101`, `rxPort = 32101`, `127.0.0.1` as the destination, with the bridge running.
 
 While the radio receives a signal (the squelch open, or a DMR call playing), it sends the audio to your computer's
 UDP port 32001, with the squelch as the keyup flag. When the program keys up, the radio transmits its audio on the
 current channel: on FM through the radio's own transmit audio (its tone and deviation limit apply), on DMR as a call
 to the channel's contact. The radio stops transmitting when the program unkeys, stops sending, or after 3 minutes.
+
+On DMR the program's audio goes out at the level it is sent. The radio's Mic gain, Mic AGC and Mic noise reduction
+are for the microphone only and are not applied to it, so set the level in the program (peaks near -6 dBFS work
+well), or turn on its own AGC. Earlier builds raised this audio by the Mic gain; a program set up for them now
+sounds quieter by that much.
+
+While the program transmits, the radio does nothing else: its keys, PTT and knob are ignored, the screen updates once
+a second, and APRS and other background services wait. Its web page, SNMP, TFTP and the debug link don't answer over
+the network until the program unkeys, so a program should not ask the radio anything while it transmits.
 Received audio follows the volume knob. `tools/usrp_client.py` is a small test program
 (`tools/usrp_client.py <radio address> tone 1000 3` transmits a tone for 3 seconds).
 
