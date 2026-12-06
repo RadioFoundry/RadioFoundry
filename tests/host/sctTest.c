@@ -3176,12 +3176,17 @@ int main(void)
 	test_report_log();
 #endif
 	CHECK(lock_depth == 0 && lock_max == 1);
-	// Not booted: start fails and sends nothing
+	// Not booted (a restart's boot runs): the start stands and sends nothing; the boot's end starts DMR
 	booted = false;
 	dmr_config_t cfg = { .own_id = 1, .cc = 1 };
 	sct_dmr_init(&port);
 	nsent = 0;
-	CHECK(!m->start(&cfg, on_event, NULL) && nsent == 0);
+	CHECK(m->start(&cfg, on_event, NULL) && nsent == 0);
+	sct_dmr_restarted(false, 10);
+	CHECK(nsent == 0);
+	booted = true;
+	sct_dmr_restarted(true, 1010);
+	CHECK(nsent >= 3 && sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL) != NULL);
 	printf("sctTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

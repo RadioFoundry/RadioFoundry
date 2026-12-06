@@ -1718,8 +1718,10 @@ static bool start_failed(const sct_pkt_t *p)
 
 static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 {
-	if (s.port == NULL || (s.port->ready != NULL && !s.port->ready(s.port->ctx)))
+	if (s.port == NULL)
 		return false;
+	// A chip booting again after a fault: the start stands like a refused one, and sct_dmr_restarted starts the engine
+	bool up = s.port->ready == NULL || s.port->ready(s.port->ctx);
 	sct_pkt_t p;
 
 	if (s.play)
@@ -1755,6 +1757,11 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 	s.cr_settling = false;
 	s.cr_blind = false;
 	s.cr_late = false;
+	if (!up) {
+		s.start_wait = false;
+		s.running = false;
+		return true;
+	}
 	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
 	sct_pkt_add1(&p, SCT_F_PROCESS_MODE, 0x02);	// layer 2
 	sct_pkt_add1(&p, SCT_F_REPORT_FIELD, (uint8_t)(REPORT_FIELD | s.port->report_field));

@@ -520,8 +520,8 @@ the board restarts the chip when they stop.
 | The DMR start unsent, or unanswered for 1 s (`SCT_DMR_START_WAIT_MS`, from the first poll after the start) | Mode fault at once |
 | A restart's boot failed | Boot fault |
 
-A start that the chip refuses or never answers still counts as started: the core treats DMR as on and reports
-the fault, and DMR comes up after the restart. Only a start packet the board's fields make invalid fails the start.
+A start that the chip refuses or never answers, or that comes while the chip boots again, still counts as started:
+the core treats DMR as on and reports the fault, and DMR comes up after the restart. Only a start packet the board's fields make invalid fails the start.
 
 While a fault stands:
 
