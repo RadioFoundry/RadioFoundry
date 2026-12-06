@@ -20,6 +20,8 @@
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #endif
+#include "dmr/dmrAes.h"
+#include "dmr/dmrArc4.h"
 #include "dmr/dmrDataService.h"
 #include "config.h"
 #include "hal_time.h"
@@ -1370,7 +1372,7 @@ static bool sb_channel_row(sbuf_t *b, uint16_t num, const channel_t *ch)
 	bool p25 = ced_is_p25(ch);
 	// Another kind (docs/spec/channel-modes.md): its short name. A trunked channel this build runs says its talkgroup
 	if (ch->kind != CODEPLUG_KIND_NONE && !p25 && !(CONFIG_DMR_TRUNK && ch->kind == CODEPLUG_KIND_DMR_TRUNK)) {
-		sb_str(&wb, codeplug_kind_name(ch->kind));
+		sb_str(&wb, codeplug_channel_kind_name(ch));
 	} else
 #if CONFIG_DMR
 	if (p25 || ch->mode == RADIO_MODE_DMR) {
@@ -1388,7 +1390,7 @@ static bool sb_channel_row(sbuf_t *b, uint16_t num, const channel_t *ch)
 	if (p25) {
 		sb_str(&wb, "P25");
 	} else if (ch->kind != CODEPLUG_KIND_NONE) {
-		sb_str(&wb, codeplug_kind_name(ch->kind));	// another kind (docs/spec/channel-modes.md): its short name
+		sb_str(&wb, codeplug_channel_kind_name(ch));	// another kind (docs/spec/channel-modes.md): its short name
 	} else {
 		sb_str(&wb, ch->mode == RADIO_MODE_FM && radio_am_channel(ch) ? "AM" : ui_mode_name(ch->mode));
 	}
@@ -2812,7 +2814,8 @@ static bool ced_changed(uint8_t r)
 		return false;
 #if CONFIG_DMR_AES
 	if (r == CE_AES)
-		return ced_ch.kind != ced_orig.kind || ced_ch.system != ced_orig.system || ced_ch.aes_ref != ced_orig.aes_ref;
+		return ced_ch.kind != ced_orig.kind || ced_ch.system != ced_orig.system || ced_ch.aes_ref != ced_orig.aes_ref ||
+		       ced_ch.aes_alg != ced_orig.aes_alg;
 #endif
 #if CONFIG_P25 || CONFIG_NXDN
 	if (r == CE_CODE || r == CE_RATE)
@@ -3193,7 +3196,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		else if (ced_is_nxdn(ch))
 			sb_str(&b, "NXDN");
 		else if (ch->kind != CODEPLUG_KIND_NONE)
-			sb_str(&b, codeplug_kind_name(ch->kind));
+			sb_str(&b, codeplug_channel_kind_name(ch));
 		else if (radio_am_tx_refused(ch->rx_hz))
 			sb_str(&b, "AM");
 		else
@@ -3301,6 +3304,8 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 			sb_chr(&b, '/');
 			if (ch->aes_ref) sb_u32(&b, ch->aes_ref - 1u, 1);
 			else sb_chr(&b, '?');
+			if (ch->aes_alg == DMR_ARC4_ALG) sb_str(&b, " ARC4");
+			else if (ch->aes_alg == DMR_AES_ALG_AES128) sb_str(&b, " AES128");
 		} else sb_str(&b, TR(VALUE_NONE, "None"));
 		break;
 #endif
@@ -3885,7 +3890,7 @@ static const char *discard_body(void)
 		static char ask[40];	// a kind's short name and the longest translation (27 bytes); cut to fit
 		sbuf_t b;
 		sb_init(&b, ask, sizeof ask);
-		sb_str(&b, codeplug_kind_name(ced_orig.kind));
+		sb_str(&b, codeplug_channel_kind_name(&ced_orig));
 		sb_str(&b, TR(DISCARD_ASK_KIND, " settings will be removed"));
 		return ask;
 	}

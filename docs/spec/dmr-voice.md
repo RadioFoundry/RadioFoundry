@@ -289,6 +289,11 @@ six nibbles, most significant first. Each nibble replaces on-air bits 71, 67, 63
 frame in that order (air index 0 first). These four speech bits cannot be recovered by decrypting the frame. Host
 tests check the transmitted nibbles against captured calls with different input speech.
 
+AES-128 (algorithm ID 0x24) is the same scheme with a 16-octet key and AES-128 in place of AES-256: the same PI
+header, MI words, IV, OFB skip, per-frame layout, burst F and late-entry field. Measured on air from a radio of
+another make with a throwaway key; `dmrAesTest` (`test_capture_aes128`) decrypts the captured call's first three
+superframes. Our AES-128 overs take their MIs from the same sequence (5.1.1).
+
 #### 5.1.1 The MI sequence
 
 OFB gives the same keystream whenever an IV comes back, and two overs under one keystream give a listener the XOR of
@@ -318,6 +323,31 @@ repeat keystream under the same key. Change the key in those cases or if unsure 
 - A TX underrun makes the modem driver send a clear silence burst, as for clear calls. In an encrypted over the
   receiver decrypts it to 60 ms of noise, and its late-entry bits are wrong.
 - The AES core's S-box lookups are table reads indexed by secret data: it is not hardened against timing.
+
+### 5.2 ARC4 (enhanced privacy)
+
+The scheme behind PI headers with algorithm ID 0x21, as other radios send it (`core/dmr/dmrArc4.c`, run by the same
+hook and channels as 5.1). Measured on air from a radio of another make with the SDR bench, a reference decoder used
+as a black box; `tests/host/dmrArc4Test.c` decrypts the captured test call with it. A 40-bit key falls to an
+exhaustive search: this is for talking to radios that only have ARC4, not for protection.
+
+| Part | Layout |
+|---|---|
+| Voice LC, PI header, burst F | as 5.1, algorithm ID 0x21 (burst F carries its low 3 bits, 1) |
+| Key | 5 octets (10 hex digits) |
+| MI of superframe s | m0 = the PI header's MI; each next one is 32 steps of the LFSR x^32 + x^4 + x^2 + 1 (shift left, new bit 0 = bits 31, 3 and 1 XORed) |
+| Keystream | RC4 with the 9-octet key: the 5 key octets, then m(s) most significant octet first. A new RC4 for each superframe; its first 256 octets are not used |
+| Per frame | frame j of the superframe takes octets 7j to 7j+6 after those 256; their top 49 bits are XORed onto the 49 AMBE+2 parameter bits, as in 5.1 |
+| Late entry | our TX embeds m(s+1) in superframe s, in the same field and code as 5.1 |
+
+RX follows the MI sequence from the PI header and does not read the late-entry field (as 5.1). On the captured call
+that matters: the late-entry field of its superframe 0 named an MI three bits off the one superframe 1 was encrypted
+with (from superframe 1 on the field matched).
+
+TX takes the over's first MI from the radio's MI sequence (5.1.1), so overs start at unrelated places and the
+reservation rules hold. Superframes after the first walk this section's LFSR, not 5.1's, so two ARC4 overs under one
+key can meet on an MI (and repeat keystream) by chance. With a 32-bit MI that takes many hours of talk, and the
+key length is the weaker point anyway.
 
 The HR_C6000 reports the EMB PI bit unreliably for voice, so its driver clears it (`modem-hrc6000.md`); on that modem
 privacy is recognized from the service options and PI headers only.

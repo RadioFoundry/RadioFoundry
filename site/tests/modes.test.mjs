@@ -567,6 +567,41 @@ test("AES keys are traffic keys: round-trip by system and ID, stripped exports r
 	assert.ok(stripped.systems.every((s) => s.trafficKeys.length === 0));
 });
 
+test("ARC4 keys: 5-octet traffic keys of algorithm 0x21, and the channel's tag names the algorithm of its key", () => {
+	const m = empty(), c = newChannel({ name: "EP" }), d = newChannel({ name: "AES" });
+	m.channels.push(c, d);
+	m.systems.push(newSystem(m, 5, "North"));
+	numberAll(m);
+	m.systems[0].trafficKeys = [{ id: 99, alg: 0x21, key: "B43902F706" }, { id: 1, alg: 0x25, key: "12".repeat(32) }];
+	setKind(m, c, 5);
+	setKind(m, d, 5);
+	c.params.id = 99;
+	d.params.id = 1;
+	const img = encode(m), again = decode(img);
+	// system, algorithm 0x21, key ID (u16), flags, the 5 key bytes
+	assert.equal(hexOf(getValue(area(img), MODE_KEY.traffic)), "0021630000B43902F706");
+	assert.deepEqual(again.systems[0].trafficKeys.map(({ id, alg, key }) => ({ id, alg, key })),
+		[{ id: 99, alg: 0x21, key: "B43902F706" }, { id: 1, alg: 0x25, key: "12".repeat(32) }]);
+	const tag = (x, name) => x.channels.find((ch) => ch.name === name).params;
+	assert.deepEqual(tag(again, "EP"), { id: 99, alg: 0x21 });
+	assert.deepEqual(tag(again, "AES"), { id: 1, alg: 0x25 });
+	// the key's algorithm changes: the tag follows it
+	again.systems[0].trafficKeys[0] = { ...again.systems[0].trafficKeys[0], alg: 0x25, key: "34".repeat(32) };
+	assert.deepEqual(tag(round(again), "EP"), { id: 99, alg: 0x25 });
+	// a wrong length for the algorithm is refused
+	assert.throws(() => aesSystem.traffic.encode(0, { id: 2, alg: 0x21, key: "12".repeat(32) }));
+	assert.equal(aesSystem.traffic.decode(Uint8Array.of(0, 0x21, 2, 0, 0, 1, 2, 3, 4)), null);
+	const col = aesSystem.traffic.columns.find((x) => x.key === "key");
+	assert.match(col.generate({ alg: 0x21 }), /^[0-9A-F]{10}$/);
+	assert.match(col.generate({ alg: 0x24 }), /^[0-9A-F]{32}$/);
+	// AES-128: 16 octets of algorithm 0x24
+	const v = aesSystem.traffic.encode(1, { id: 98, alg: 0x24, key: "64EE897F9A16607DA56344041D0B716C" });
+	assert.equal(hexOf(v), "0124620000" + "64EE897F9A16607DA56344041D0B716C");
+	assert.deepEqual(aesSystem.traffic.decode(v), { id: 98, alg: 0x24, key: "64EE897F9A16607DA56344041D0B716C", flags: 0 });
+	assert.throws(() => aesSystem.traffic.encode(0, { id: 2, alg: 0x24, key: "12".repeat(32) }));
+	assert.match(col.generate({}), /^[0-9A-F]{64}$/);
+});
+
 test("AES: Generate fills a key from the CSPRNG", () => {
 	const bytes = Uint8Array.from({ length: 32 }, (_, i) => i);
 	const rng = { getRandomValues: (a) => (a.set(bytes.subarray(0, a.length)), a) };
