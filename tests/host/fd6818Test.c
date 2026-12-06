@@ -759,10 +759,13 @@ static void test_setup_b(void)
 	fd6818_attach_variant(&dev, bus(), &fd6818_variant_b_dmr_b2f8);
 	fd6818_set_mode(&dev, FD6818_MODE_DMR);
 	CHECK(chip.regs[0x47] == 0x6943 && chip.regs[0x48] == 0xB2F8);	// the lower DMR level
+	CHECK(chip.regs[0x73] == 0x6691);	// and the AFC off in DMR, on again in FM
+	fd6818_set_mode(&dev, FD6818_MODE_FM);
+	CHECK(chip.regs[0x73] == 0x6681);
 	{
 		const fd6818_variant_t *a = &fd6818_variant_b, *b = &fd6818_variant_b_dmr_b2f8;
 		CHECK(a->init == b->init && a->rx == b->rx && a->tx == b->tx && a->burst_rx == b->burst_rx &&
-		      a->burst_tx == b->burst_tx && a->bw_dmr == b->bw_dmr && a->dmr_n == b->dmr_n && a->dmr != b->dmr);
+		      a->burst_tx == b->burst_tx && a->bw_dmr == b->bw_dmr && a->dmr_n + 1 == b->dmr_n && a->dmr != b->dmr);
 	}
 	const fd6818_variant_t *a = &fd6818_variant_b, *b = &fd6818_variant_b_dmr6943;
 	CHECK(a->init == b->init && a->fm == b->fm && a->rx == b->rx && a->tx == b->tx && a->burst_rx == b->burst_rx &&

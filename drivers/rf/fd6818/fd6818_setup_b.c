@@ -24,12 +24,16 @@ static const fd6818_regval_t init_table[] = {
 	{ 0x21, 0x06D8 }, { 0x24, 0x8C7E },
 };
 
-// The gated FM output begins muted. The other set-ups enter FM with the output open.
-#define FM_TABLE(af) { \
-	{ 0x30, 0x0000 }, { 0x32, 0x0244 }, { 0x47, (af) }, { 0x48, 0xB386 }, { 0x7E, 0x302E }, { 0x2B, 0xC000 }, \
-}
-static const fd6818_regval_t fm_table[] = FM_TABLE(FD6818_AF_FM);
-static const fd6818_regval_t fm_gated[] = FM_TABLE(0x6042);
+// 0x73 bit 4 turns the chip's AFC off (hardware-dm1801pro.md 5.7); the power-on word above has it on
+#define AFC_ON		0x6681u
+#define AFC_OFF		0x6691u
+
+// The gated FM output begins muted. The other set-ups enter FM with the output open. The gated table is the partner of
+// the DMR table that turns the AFC off, so it turns it back on
+#define FM_WORDS(af) \
+	{ 0x30, 0x0000 }, { 0x32, 0x0244 }, { 0x47, (af) }, { 0x48, 0xB386 }, { 0x7E, 0x302E }, { 0x2B, 0xC000 }
+static const fd6818_regval_t fm_table[] = { FM_WORDS(FD6818_AF_FM) };
+static const fd6818_regval_t fm_gated[] = { FM_WORDS(0x6042), { 0x73, AFC_ON } };
 
 // 5.3: DMR is these five registers (0x28 is its power-on value, written again), then 0x3F = 0: the radio writes it
 // in every DMR receive set-up and at every burst end (5.4), so in DMR it never has the power-on 07FE
@@ -46,9 +50,11 @@ static const fd6818_regval_t dmr_table_6943[] = {
 // 0x48 = B2F8: a lower DMR level into the HR_C7000, for a board where B2FD (the table above) overdrives its AF input. On
 // such a board (its hardware page) B2FD decoded about 70% of the voice bursts and no header; B2F6-B2F8 decoded every
 // burst and the headers (B2F9 every burst, headers on some calls); B2F5 and below lost sync. B2F8 keeps two steps from
-// that edge
+// that edge. The AFC is off: on that board it followed the 4FSK, and a call on frequency took 70-325 bit errors in 144
+// voice frames against 13-14 with it off (it held still only at its limit, with the call 1.5-2 kHz off)
 static const fd6818_regval_t dmr_table_b2f8[] = {
 	{ 0x47, 0x6943 }, { 0x48, 0xB2F8 }, { 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
+	{ 0x73, AFC_OFF },
 };
 
 // 5.4: 0x37 first, the other HR_C7000 boards' 0x30 steps with a 0x0200 between idle and the final word

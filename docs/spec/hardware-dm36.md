@@ -49,7 +49,7 @@ The FD6818B provides the RF path for the HR_C7000 baseband. The rated bands are 
 
 ### 8.3 DMR receive and key-up
 
-The measured UHF receive setting on the owner's handset is FD6818 register 0x48 = 0xB2F8 in DMR mode. The board sets the PA drive once at key-up without an initial boost. Absolute output power at each setting requires a wattmeter. The earlier conducted measurements used a build with a software PA drive ceiling. A bench that relies on that ceiling requires the image that implements and reports it.
+The measured UHF receive setting on the owner's handset is FD6818 register 0x48 = 0xB2F8 in DMR mode. The FD6818's AFC is off in DMR (0x73 = 0x6691) and on in FM (0x6681). With the AFC on, test calls from an SDR on the channel frequency at -61 dBm took 298–374 bit errors in 144 voice frames and 2–4 frames failed; with it off, 16–18 bit errors and none failed. With it off the receiver takes the fewest errors from a transmitter 0–500 Hz high (2–18 bit errors); one 500 Hz low took 95–98 with 8–10 failed frames, one 1 kHz high 35–40 with 1. P25 and NXDN use the same receive set-up and were not measured. The board sets the PA drive once at key-up without an initial boost. Absolute output power at each setting requires a wattmeter. The earlier conducted measurements used a build with a software PA drive ceiling. A bench that relies on that ceiling requires the image that implements and reports it.
 
 ### 8.4 Airband entry
 
