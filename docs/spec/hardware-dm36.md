@@ -61,6 +61,10 @@ On set-up B, airband entry writes bandwidth register 0x43 = 0x0048, then 0x47 = 
 
 PTB15 selects the audio source and PTB14 follows the radio mode. The FD6818 AF output is gated during FM receive. For direct analog speaker audio, FD6818 register 0x48 keeps its low nibble at 1 and advances bits 9–4 from 3 to 63 in increments of 4. All 16 settings produced increasing levels at the modem input in a receive-only bench sweep. When APRS takes that input, the firmware restores the APRS gain map. At step 0 the receive path keeps the speaker amplifier off, including when the APRS listener starts or stops with squelch open. DMR listening volume uses the HR_C7000 line-out gain and preserves the modem input level.
 
+### 9.2 Digital voice audio
+
+Measured on the speaker line at the accessory jack during DMR test calls, with the amplifier on for the whole call. Gaps the decoder plays as silence stay at the recorder's floor (-97 dBFS) at DAC gains from -31 to 0 dB: the FD6818's AF output, which stays on for the modem, adds nothing measurable to the speaker. Noise in a call's gaps and under its speech comes from voice frames that failed. At -16 dB DAC gain with the FD6818's AFC on, the gaps measured -37 to -55 dBFS in 300–3400 Hz and the 5–7.8 kHz band under speech -36 dBFS; with the AFC off (8.3) the gaps measured -87 dBFS to the floor and that band -60 dBFS. The amplifier stays on through a call: switching it off in the gaps put a full-scale click on the first word after each gap, 10 dB over the speech peaks. One such click remains at the start of a call, when the amplifier turns on.
+
 ### 9.3 ADC connections
 
 ADC0 measures the volume knob and ADC2 measures the battery. This board does not supply a VOX hook. [Platform microphone level](platform-hrc7000.md#microphone-level)
