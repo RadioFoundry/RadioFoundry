@@ -555,6 +555,22 @@ test("the fast protocol reads what the CPS reads, and writes only the blocks tha
 	assert.equal(simDetailFlash(await s.close()), detail(m));
 });
 
+test("a forced write rewrites an unchanged codeplug over the CPS (an inhibited radio clears on a rewrite)", async () => {
+	const s = simRadio(["--populate"]);
+	const tr = new CpsSerial(s);
+	await tr.identify(RADIOS);
+	const have = await tr.read({ iddb: false });
+	const want = encode(decode(have));
+	assert.equal((await tr.plan(want, have)).plan.length, 0, "unchanged: nothing to send");
+	const forced = await tr.plan(want, have, { force: true });
+	assert.ok(forced.plan.length > 0 && !forced.plan.fast, "forced: every sector over the CPS");
+	const res = await tr.write(want, have, { force: true });
+	assert.equal(res.sectors, forced.plan.length);
+	await tr.verify(want, res.plan);
+	await tr.finish();
+	await s.close();
+});
+
 test("a fast request to a radio that went away is a lost connection, not a radio that won't answer", async () => {
 	// a stream nobody answers on; lost as SerialStream's pump sets it when the USB device disappears
 	const s = { buf: new Uint8Array(0), lost: false, clear() {}, take() {}, async write() {} };

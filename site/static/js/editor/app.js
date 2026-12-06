@@ -914,6 +914,10 @@ async function readRadio() {
 			S.iddbSkipped = db && !readDb ? { count: db.count, bytes: dbBytes, seconds } : null;
 			if (S.iddbSkipped) refresh();
 			say(t("editor.read_done", { radio: c.radio.name, channels: S.model.channels.length, contacts: S.model.contacts.length }), "ok");
+			if (await c.transport.remoteInhibit()) {
+				diag.note("radio inhibited");
+				await inhibitWarning(false);
+			}
 			// the database's format against what this radio's firmware reads (iddb-compact.md 6)
 			const fmt = S.model.iddb?.format;
 			if (fmt === "C" && !c.transport.compact) {
@@ -986,6 +990,14 @@ async function planWrite() {
 	try {
 		const c = await connect();
 		if (!c) return;
+		stage = "check inhibit";
+		// Yes: the whole codeplug rewritten, so the radio clears its inhibit even when nothing changed (p25-trunking.md 5.1)
+		const force = await c.transport.remoteInhibit();
+		if (force) {
+			const yes = await inhibitWarning(true);
+			diag.note("radio inhibited", { clear: yes });
+			if (!yes) return say(t("editor.inhibit.kept", { radio: c.radio.name }), "warn");
+		}
 		stage = "prepare radio";
 		if (!await ensureStorage(c)) return;
 		stage = "encode codeplug";
@@ -1015,8 +1027,8 @@ async function planWrite() {
 		areaForWrite(file.bytes, c.image.bytes, S.areaSource === c ? S.model.base?.bytes : null);
 		const kept = keepIdentity(file, c.image);
 		const differs = IDENTITY.some(([a, b]) => kept.bytes.subarray(a, b).some((x, i) => x !== file.bytes[a + i]));
-		const plans = { file: await c.transport.plan(file, c.image, { iddb }) };
-		plans.kept = differs ? await c.transport.plan(kept, c.image, { iddb }) : plans.file;
+		const plans = { file: await c.transport.plan(file, c.image, { iddb, force }) };
+		plans.kept = differs ? await c.transport.plan(kept, c.image, { iddb, force }) : plans.file;
 		let keep = keepPref() && differs;
 		const choice = () => (keep ? { want: kept, ...plans.kept } : { want: file, ...plans.file });
 		diag.note("write plan", { bytes: choice().bytes, sectors: choice().plan.length, iddb, keep });
@@ -1049,7 +1061,7 @@ async function planWrite() {
 		}
 		dialog(t("editor.write"), body, t("editor.write"), (close) => {
 			close();
-			writeChosen(c, choice(), iddb, prepared);
+			writeChosen(c, choice(), iddb, prepared, force);
 		});
 	} catch (e) {
 		await fail(stage, e);
@@ -1098,13 +1110,13 @@ function keepPref(v) {
 	return !!v;
 }
 
-function writeChosen(c, { want }, iddb, prepared) {
+function writeChosen(c, { want }, iddb, prepared, force = false) {
 	return exclusive(async () => {
 		let step = "write codeplug";
 		try {
 			const res = await withProgress(t("editor.writing", { radio: c.radio.name }), async (bar, signal) => {
 				// the CPS rewrites the whole codeplug with a database; the fast protocol checks every block's CRC itself
-				const r = await c.transport.write(want, iddb && !c.transport.fast ? null : c.image, { iddb, signal, progress: (n, total) => bar.set(n, total, t("editor.progress.write")) });
+				const r = await c.transport.write(want, iddb && !c.transport.fast ? null : c.image, { iddb, force, signal, progress: (n, total) => bar.set(n, total, t("editor.progress.write")) });
 				step = "verify codeplug";
 				await c.transport.verify(want, r.plan, { progress: (n, total) => bar.set(n, total, t("editor.progress.verify")) });
 				step = "finish write";
@@ -1180,6 +1192,43 @@ function dialog(title, body, okLabel, onOk, onClose = () => {}, { cancel = t("ed
 	document.body.append(d);
 	d.showModal();
 	return d;
+}
+
+// A P25 trunking system inhibited the radio (p25-trunking.md 5.1). After a read a warning to acknowledge; before a
+// write the same warning and a question. No is the default and Enter's answer wherever the focus is: Yes takes a
+// click, or Space on it. Resolves true for Yes
+function inhibitWarning(write) {
+	return new Promise((resolve) => {
+		let yes = false;
+		const d = h("dialog", { class: "confirm editor-dialog hazard", role: "alertdialog" });
+		const close = () => d.close();
+		const body = [h("h2", {}, t("editor.inhibit.title")), h("p", {}, t("editor.inhibit.text"))];
+		let first;
+		if (write) {
+			body.push(h("p", { class: "hazard-ask" }, t("editor.inhibit.ask")));
+			first = button(t("editor.inhibit.no"), close, { primary: true });
+			body.push(h("div", { class: "confirm-actions" }, button(t("editor.inhibit.yes"), () => {
+				yes = true;
+				close();
+			}), first));
+			d.addEventListener("keydown", (e) => {
+				if (e.key !== "Enter") return;
+				e.preventDefault();
+				close();
+			});
+		} else {
+			first = button(t("editor.inhibit.ok"), close, { primary: true });
+			body.push(h("div", { class: "confirm-actions" }, first));
+		}
+		d.append(...body);
+		d.addEventListener("close", () => {
+			d.remove();
+			resolve(yes);
+		});
+		document.body.append(d);
+		d.showModal();
+		first.focus();
+	});
 }
 
 function confirmDialog(text, okLabel, onOk, { onClose = () => {}, ...opts } = {}) {

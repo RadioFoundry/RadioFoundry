@@ -92,6 +92,8 @@ static bool trunk;			// the engine runs a trunked channel
 static radio_p25_trunk_view_t tview;	// the radio task's copy, for any task
 static uint8_t twhy;			// RADIO_TRUNK_WHY_* of the last PTT refused or request failed
 static bool ttx;			// the follower's transmit side is on
+static bool inhibited;			// the radio's inhibit (radio_p25_set_inhibited, or the follower's)
+static bool inhibit_owed;		// ... set by the radio core: the follower told at its next turn
 #endif
 
 // Frequencies of systems heard naming a blocked WACN or system ID since power on (RAM only, cleared by
@@ -155,6 +157,9 @@ void radio_p25_init(const hal_audio_t *audio)
 	mem = NULL;
 	nogo_n = 0;
 	nogo_full = false;
+#if CONFIG_P25_TRUNK
+	inhibited = inhibit_owed = false;	// (the radio core gives the kept state next)
+#endif
 #if CONFIG_IMBE
 	p25VoiceInit(audio);
 #else
@@ -382,6 +387,8 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 						  .tdma = l->iden[i].type == P25_IDEN_TDMA };
 	c->iden = t->iden;
 	c->hold_ms = (uint32_t)l->sys.hold_s * 1000u;	// 0: no hold
+	c->inhibited = inhibited;
+	inhibit_owed = false;
 	t->nogo_kept = false;
 	if (nogo_full)
 		c->flags |= P25_FOLLOW_BLOCKED;
@@ -439,6 +446,10 @@ static void trunk_service(p25_mem_t *m)
 		t->ptt_done = t->ptt_seq;
 		p25_follow_ptt(&t->f, t->ptt, now);
 	}
+	if (inhibit_owed) {
+		inhibit_owed = false;
+		p25_follow_set_inhibited(&t->f, inhibited, now);
+	}
 	p25_follow_tick(&t->f, now);
 	leave(&t->in_radio);
 	// The copy other tasks read (radio_p25_trunk_view); the provider's task may be writing the follower's view, which
@@ -450,6 +461,20 @@ static void trunk_service(p25_mem_t *m)
 	tview.seq++;
 	if (tview.v.reg == P25_REG_BLOCKED && !t->nogo_kept)
 		nogo_keep(t);
+	// The system's inhibit or uninhibit (a change the radio core asked waits until the follower has it)
+	if (!inhibit_owed)
+		inhibited = tview.v.inhibited;
+}
+
+void radio_p25_set_inhibited(bool on)
+{
+	inhibited = on;
+	inhibit_owed = trunk;
+}
+
+bool radio_p25_inhibited(void)
+{
+	return inhibited;
 }
 
 void radio_p25_trunk_view(radio_p25_trunk_view_t *out)
@@ -481,7 +506,8 @@ uint8_t radio_p25_trunk_ptt(bool down)
 {
 	// By P25_TALK_*
 	static const uint8_t WHY[] = { RADIO_TRUNK_WHY_NONE, RADIO_TRUNK_WHY_OFF, RADIO_TRUNK_WHY_NO_CC, RADIO_TRUNK_WHY_NOT_REG,
-				       RADIO_TRUNK_WHY_BLOCKED };
+				       RADIO_TRUNK_WHY_BLOCKED, RADIO_TRUNK_WHY_INHIBITED };
+	_Static_assert(sizeof WHY == P25_TALK_INHIBITED + 1, "a reason for every P25_TALK_*");
 	p25_trunk_t *t;
 	uint8_t why = RADIO_TRUNK_WHY_OFF;
 

@@ -198,6 +198,9 @@ bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz);
 codeplug_source_t codeplug_reload(void);
 // The same after a new codeplug was written (a CPS session or commit, a TFTP write): the acceptance goes with the old one
 codeplug_source_t codeplug_written(void);
+// Bumped by codeplug_written alone: a CPS or TFTP session that wrote the image, whatever it wrote. Field reprogramming,
+// which clears a P25 radio inhibit (p25-trunking.md 5.1); an edit on the radio or a zone shared over the air is not
+uint32_t codeplug_rewrites(void);
 
 // The open-firmware 56-byte channel record (open-firmware-cps.md 7.3.3), for the CPS shim's VFO handling. decode: false
 // if the frequencies are malformed. encode: updates rec in place, keeping the bytes the model doesn't own

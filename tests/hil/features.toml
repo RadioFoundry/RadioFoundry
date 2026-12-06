@@ -87,6 +87,13 @@ switch = "P25_TRUNK"
 spec = "docs/spec/p25-trunking.md"
 source = ["core/p25/p25_follow.c", "core/p25/p25_tsbk.c", "core/radio/radio_p25.c"]
 
+# The radio inhibit (p25-trunking.md 5.1): a system disables the radio and enables it again; part of P25 trunking
+[feature.p25_inhibit]
+requires = "P25_TRUNK"
+spec = "docs/spec/p25-trunking.md"
+source = ["core/p25/p25_follow.c", "core/p25/p25_tsbk.c", "core/radio/radio_p25.c", "core/radio/radio_sm.c",
+          "core/ui/ui_app.c"]
+
 [feature.nxdn]
 switch = "NXDN"
 spec = "docs/spec/nxdn.md"

@@ -263,6 +263,22 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 		m->u.rsp.info = arg(blk, 16, 24);
 		m->u.rsp.dst = arg(blk, 40, 24);
 		return true;
+	case P25_OP_ACK_RSP_FNE:
+		// (the additional information is a source ID, or with EX set a WACN and system: kept whole)
+		m->kind = P25_TSBK_ACK_FNE;
+		m->u.rsp.aiv = arg(blk, 0, 1) != 0;
+		m->u.rsp.ex = arg(blk, 1, 1) != 0;
+		m->u.rsp.svc = (uint8_t)arg(blk, 2, 6);
+		m->u.rsp.info = arg(blk, 8, 32);
+		m->u.rsp.dst = arg(blk, 40, 24);
+		return true;
+	case P25_OP_EXT_FNCT_CMD:
+		m->kind = P25_TSBK_EXT_FNCT;
+		m->u.xfn.cls = (uint8_t)arg(blk, 0, 8);
+		m->u.xfn.op = (uint8_t)arg(blk, 8, 8);
+		m->u.xfn.arg = arg(blk, 16, 24);
+		m->u.xfn.dst = arg(blk, 40, 24);
+		return true;
 	default:
 		m->kind = P25_TSBK_OTHER;
 		return false;
@@ -378,6 +394,21 @@ void p25_tsbk_make(const p25_tsbk_t *m, uint8_t blk[P25_TSBK_BYTES])
 		arg_put(blk, 16, 24, m->u.rsp.info);
 		arg_put(blk, 40, 24, m->u.rsp.dst);
 		break;
+	case P25_TSBK_ACK_FNE:
+		op = P25_OP_ACK_RSP_FNE;
+		arg_put(blk, 0, 1, m->u.rsp.aiv);
+		arg_put(blk, 1, 1, m->u.rsp.ex);
+		arg_put(blk, 2, 6, m->u.rsp.svc);
+		arg_put(blk, 8, 32, m->u.rsp.info);
+		arg_put(blk, 40, 24, m->u.rsp.dst);
+		break;
+	case P25_TSBK_EXT_FNCT:
+		op = P25_OP_EXT_FNCT_CMD;
+		arg_put(blk, 0, 8, m->u.xfn.cls);
+		arg_put(blk, 8, 8, m->u.xfn.op);
+		arg_put(blk, 16, 24, m->u.xfn.arg);
+		arg_put(blk, 40, 24, m->u.xfn.dst);
+		break;
 	default:
 		break;
 	}
@@ -408,6 +439,12 @@ void p25_isp_make(const p25_isp_t *m, uint8_t blk[P25_TSBK_BYTES])
 		arg_put(blk, 28, 12, m->sysid);
 		arg_put(blk, 40, 24, m->src);
 		break;
+	case P25_ISP_EXT_FNCT_RSP:	// (TIA-102.AABC-D 6.1.7.1)
+		arg_put(blk, 0, 8, m->xcls);
+		arg_put(blk, 8, 8, m->xop);
+		arg_put(blk, 16, 24, m->xarg);
+		arg_put(blk, 40, 24, m->src);
+		break;
 	default:
 		break;
 	}
@@ -435,6 +472,12 @@ bool p25_isp_parse(const uint8_t blk[P25_TSBK_BYTES], p25_isp_t *m)
 	case P25_ISP_U_REG_REQ:
 		m->wacn = arg(blk, 8, 20);
 		m->sysid = (uint16_t)arg(blk, 28, 12);
+		m->src = arg(blk, 40, 24);
+		break;
+	case P25_ISP_EXT_FNCT_RSP:
+		m->xcls = (uint8_t)arg(blk, 0, 8);
+		m->xop = (uint8_t)arg(blk, 8, 8);
+		m->xarg = arg(blk, 16, 24);
 		m->src = arg(blk, 40, 24);
 		break;
 	default:
@@ -557,7 +600,8 @@ bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES])
 	if (u->duid != P25_DUID_PDU || u->nsyms < p25_blocks_syms(2) ||
 	    p25_block_get(u->air, 0, hdr) < 0 || !p25_mbt_parse(hdr, &h) ||
 	    h.format != P25_PDU_FMT_AMBTC || h.blocks != 1 || (h.mfid != 0 && h.mfid != 1) ||
-	    !(hdr[0] & 0x20) || (h.opcode != P25_OP_NET_STS_BCST && h.opcode != P25_OP_RFSS_STS_BCST))
+	    !(hdr[0] & 0x20) || (h.opcode != P25_OP_NET_STS_BCST && h.opcode != P25_OP_RFSS_STS_BCST &&
+				 h.opcode != P25_OP_EXT_FNCT_CMD))
 		return false;
 	if (p25_block_decode(u->air, 1, data) < 0)
 		return false;
@@ -580,6 +624,14 @@ bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES])
 		m.u.net.wacn = (uint32_t)data[0] << 12 | (uint32_t)data[1] << 4 | data[2] >> 4;
 		m.u.net.ch = (uint16_t)(data[3] << 8 | data[4]);
 		m.u.net.ssc = data[7];
+	} else if (h.opcode == P25_OP_EXT_FNCT_CMD) {
+		// (TIA-102.AABC-D 6.2.6.2: the target in header octets 3-5; the source's WACN and system, read nowhere here,
+		// around the header and data block; the extended function in data octets 2-6)
+		m.kind = P25_TSBK_EXT_FNCT;
+		m.u.xfn.dst = (uint32_t)hdr[3] << 16 | (uint32_t)hdr[4] << 8 | hdr[5];
+		m.u.xfn.cls = data[2];
+		m.u.xfn.op = data[3];
+		m.u.xfn.arg = (uint32_t)data[4] << 16 | (uint32_t)data[5] << 8 | data[6];
 	} else {
 		m.kind = P25_TSBK_RFSS;
 		m.u.site.lra = hdr[3];

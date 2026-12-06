@@ -688,6 +688,11 @@ export class FakeRadio {
 					return ok(new Uint8Array(0));
 				}
 			}
+			if (f.cmd === 0x09 && f.payload[0] === 0) {
+				// GET_VIEW core (debuglink.md 3.7): only what the editor reads, a P25 system's radio inhibit
+				const text = `section=core\nremote_inhibit=${this.remoteInhibit ? 1 : 0}\n`;
+				return ok(concat(le32(0), new Uint8Array([1]), new TextEncoder().encode(text)));
+			}
 			if (f.cmd === 0x0C) {
 				const addr = u32le(f.payload, 0), n = f.payload[4] | (f.payload[5] << 8);
 				if (n < 1 || n > 1000 || addr < FLASH_BASE || addr + n > FLASH_BASE + FLASH_SIZE) return frame(f.cmd | 0x80, f.seq, new Uint8Array([7]));
