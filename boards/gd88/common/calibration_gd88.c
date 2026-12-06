@@ -143,29 +143,28 @@ uint16_t gd88_cal_pa(uint32_t hz, bool high)
 }
 
 // The power levels, [VHF, UHF], per mille along the page's rows at each calibration point. From drive sweeps on the SDR
-// bench at every point, through fixed pads, scaled to a wattmeter read at 2.5 and 5 W (within about 0.5 dB; an inline
-// diode meter reads far low under 1 W, so not from one there). UHF 100 mW to 1 W then trimmed against 5 W at each
-// point, all levels measured on one pass through the same pad. Each level is the drive for its power at that point
-// (100 mW, 500 mW, 1 W, 2.5 W, 5 W); zero is the drive for about 20 mW
+// bench at every point through its calibrated TX path, each level read off the measured curve, then set by a held key
+// (within 0.5 dB). Each level is the drive for its power at that point (100 mW, 500 mW, 1 W, 2.5 W, 5 W); zero is the
+// drive for about 20 mW
 const gd88_power_band_t gd88_tx_levels[2] = {
 	{
-		.zero = { -380, -434, -500, -556, -608, -648, -680, -507 },
+		.zero = { -373, -422, -491, -549, -599, -639, -671, -503 },
 		.level = {
-			{ -317, -360, -420, -472, -517, -554, -585, -433 },
-			{ -188, -221, -266, -300, -326, -354, -381, -265 },
-			{ -93, -117, -152, -170, -179, -194, -221, -143 },
-			{ 131, 112, 103, 111, 131, 131, 117, 128 },
-			{ 418, 422, 437, 431, 486, 489, 481, 419 },
+			{ -304, -346, -406, -460, -505, -542, -572, -424 },
+			{ -159, -190, -236, -275, -299, -327, -350, -247 },
+			{ -42, -69, -104, -131, -146, -149, -179, -113 },
+			{ 194, 185, 172, 175, 175, 195, 179, 171 },
+			{ 632, 618, 592, 592, 627, 640, 625, 518 },
 		},
 	},
 	{
-		.zero = { -380, -371, -435, -447, -435, -416, -433, -442 },
+		.zero = { -383, -353, -405, -439, -429, -414, -434, -439 },
 		.level = {
-			{ -276, -284, -339, -369, -353, -342, -364, -371 },
-			{ -136, -156, -215, -239, -218, -199, -213, -217 },
-			{ -13, -41, -98, -117, -95, -83, -99, -112 },
-			{ 265, 232, 170, 142, 199, 243, 249, 262 },
-			{ 621, 612, 601, 602, 631, 663, 685, 702 },
+			{ -327, -315, -348, -380, -371, -347, -362, -364 },
+			{ -175, -182, -222, -243, -227, -201, -210, -206 },
+			{ -59, -74, -115, -131, -112, -88, -91, -83 },
+			{ 163, 140, 125, 122, 154, 179, 206, 199 },
+			{ 475, 472, 474, 504, 543, 594, 635, 653 },
 		},
 	},
 };
