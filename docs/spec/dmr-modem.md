@@ -96,7 +96,7 @@ alias header, 5-7 talker alias blocks 1-3, 8 GPS info (TS 102 361-2 7.1.1.3-7.1.
 - **Repeater outbound**: continuous while active; after a call the repeater keeps the outbound up for the hang time
   (idle bursts / terminators with the call's LC), then drops it.
 
-### 1.7 Channel access (TS 102 361-1 clause 5.2)
+### 1.7 Channel access (TS 102 361-1 clauses 5.2.1.6 and 5.2.2.2.5)
 
 | Policy | Rule before transmitting |
 |---|---|
@@ -106,6 +106,9 @@ alias header, 5-7 talker alias blocks 1-3, 8 GPS info (TS 102 361-2 7.1.1.3-7.1.
 
 Through a repeater, "busy" is the AT bit for our channel (in the CACH before the other outbound slot, above), plus
 decoded activity on our slot. In direct mode, "busy" is decoded activity with our CC (or carrier, for polite to all).
+Before repeater voice key-up, polite-to-own-color-code access checks for an open voice call or data on the
+transmit color code and timeslot. Matching data bursts hold the slot busy for 180 ms after the last burst.
+Repeater idle bursts, other color codes, and other slots do not extend this data hold.
 A data or voice transmission that waits for the channel must time out (a few seconds, configurable) rather than wait
 forever.
 
@@ -360,7 +363,7 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   its talk permit tone. It keys after at least `permit_hold_ms` and once `permit_busy()` is false, at most
   `DMR_CALL_PERMIT_MAX_MS` (400 ms) after the hold began. The call view counts each hold in `permit_seq` and shows
   it as its own phase (`DMR_CALL_PHASE_TX_PERMIT`; the screen says ADMITTED). Releasing PTT in the hold ends the
-  call, as in TX access. A call heard in the hold sends it back to TX access, as if it had been there at PTT: it is
+  call, as in TX access. Activity that makes the channel busy during the hold sends it back to TX access: it is
   refused, or waits out `access_wait_ms` and holds again with a new permit. Through a repeater the key-up is
   impolite, so without this it would go over the call.
 - After our own transmission, the receiver keeps the slot lock and the call's destination for the capture timeout.
