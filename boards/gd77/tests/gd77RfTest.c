@@ -297,10 +297,10 @@ static void test_c6k(void)
 	CHECK(hrc6000_set_mode_fm_rx(&dev));
 	CHECK(c_last(4, 0xE0) == 0x89);		// receive: microphone off
 
-	// PCM out: the DAC to the line out and LINEOUT2 (reads return 0 here, so both are written)
+	// PCM out: the DAC to the line out and both line outputs (reads return 0 here, so both are written)
 	c_n = 0;
 	CHECK(gd77_c6k_pcm_out(&dev, true));
-	CHECK(c_last(4, 0xE2) == 0x02 && c_last(4, 0xE0) == 0x08 && c_last(4, 0x22) == 0x06);
+	CHECK(c_last(4, 0xE2) == 0x02 && c_last(4, 0xE0) == 0x18 && c_last(4, 0x22) == 0x06);
 }
 
 // The calibration's values (cal_gd77.h) in their register fields: the other bits of each register keep their value
