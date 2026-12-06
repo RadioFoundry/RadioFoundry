@@ -204,7 +204,7 @@ def test_pi_bit(radio, sdr_bench, pytestconfig, family):
     channel, ETSI TS 102 361-1 9.3.2), not privacy (dmr-modem.md 3): the call plays whole and is never shown
     encrypted, whatever the modem reports."""
     _on_dmr_channel(radio, pytestconfig)
-    d, v = _bench_call(radio, sdr_bench, pytestconfig, pi=True, family=family)
+    d, v = _bench_call(radio, sdr_bench, pytestconfig, pi=True, **({} if family == "ms" else {"family": family}))
     assert d["call.rx_calls"] == 1 and d["call.rx_encrypted_calls"] == 0, d
     assert d["call.rx_enc_dropped"] == 0 and d["call.rx_voice_bursts"] >= 22, d
     assert v["last.encrypted"] == "0", v
