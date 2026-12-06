@@ -84,7 +84,7 @@ The revision code also selects the IF on some boards (section 8), so `wx4818n_in
 | Register | Use |
 |---|---|
 | 0x20-0x23, 0x1C-0x1F | receive equalizer, analog only (`wx4818n_path`) |
-| 0x2A | audio mode: 0x1081 analog, 0x108C digital |
+| 0x2A | audio mode: 0x1081 analog, 0x108C digital; 0x1080 keeps the AF output quiet while the receiver runs |
 | 0x19 | mode bits: 0x03A1 analog, 0x0385 digital |
 | 0x48, 0x49, 0x43 | channel words; 0x48 differs between narrow and wide analog and digital (inferred: the receive bandwidth) |
 | 0x49 | squelch threshold, the gain code the board compares the RSSI with |
