@@ -60,6 +60,7 @@ const board_t board = {
 #endif
 #if CONFIG_DEBUGLINK
 	.view_line = gd77_view_line,
+	.chip_reg = gd77_chip_reg,
 #endif
 	.system = &k22f_system,
 #if CONFIG_USB

@@ -49,6 +49,68 @@ void k22f_reset(void)
 	NVIC_SystemReset();
 }
 
+#if CONFIG_DEBUGLINK
+// CHIP_REG's SoC register windows (docs/spec/debuglink.md 3.24): the port pin controls, SIM, I2S0, DAC0 and the GPIO
+// ports. Nothing else: the flash controller, the clocks' MCG and the watchdog stay out of reach
+static const struct {
+	uint32_t lo, hi;
+} windows[] = {
+	{ 0x4002F000u, 0x4002F0FFu },	// I2S0
+	{ 0x40047000u, 0x40048FFFu },	// SIM
+	{ 0x40049000u, 0x4004DFFFu },	// PORTA..PORTE pin controls
+	{ 0x4003F000u, 0x4003F0FFu },	// DAC0
+	{ 0x400FF000u, 0x400FF13Fu },	// GPIOA..GPIOE
+};
+
+#define BUS_ERRORS	(SCB_CFSR_PRECISERR_Msk | SCB_CFSR_IMPRECISERR_Msk | SCB_CFSR_BFARVALID_Msk)
+
+// One aligned word inside the windows. The access runs at priority -1 with data bus faults ignored, so a block whose
+// clock is gated (I2S0 before the audio starts) is refused instead of crashing the radio; the write goes around the
+// write buffer so its fault, if any, is precise and lands here
+static bool reg(uint32_t addr, uint32_t *val, bool write)
+{
+	bool ok = (addr & 3u) == 0;
+	for (unsigned i = 0; ok && i < sizeof(windows) / sizeof(windows[0]); i++) {
+		if (addr >= windows[i].lo && addr <= windows[i].hi) {
+			break;
+		}
+		ok = i + 1 < sizeof(windows) / sizeof(windows[0]);
+	}
+	if (!ok) {
+		return false;
+	}
+	uint32_t fm = __get_FAULTMASK();
+	__disable_fault_irq();
+	uint32_t before = SCB->CFSR & BUS_ERRORS;
+	SCB->CCR |= SCB_CCR_BFHFNMIGN_Msk;
+	__DSB();
+	__ISB();
+	if (write) {
+		SCnSCB->ACTLR |= SCnSCB_ACTLR_DISDEFWBUF_Msk;
+		__DSB();
+		__ISB();
+		*(volatile uint32_t *)(uintptr_t)addr = *val;
+		__DSB();
+		SCnSCB->ACTLR &= ~SCnSCB_ACTLR_DISDEFWBUF_Msk;
+	}
+	uint32_t v = *(volatile const uint32_t *)(uintptr_t)addr;
+	__DSB();
+	SCB->CCR &= ~SCB_CCR_BFHFNMIGN_Msk;
+	uint32_t err = SCB->CFSR & BUS_ERRORS & ~before;
+	if (err != 0) {
+		SCB->CFSR = err;	// write 1 to clear: only the flags this access set
+	}
+	__DSB();
+	__ISB();
+	__set_FAULTMASK(fm);
+	if (err != 0) {
+		return false;
+	}
+	*val = v;
+	return true;
+}
+#endif
+
 static bool reboot(uint8_t mode)
 {
 	if (mode != HAL_REBOOT_NORMAL) {
@@ -61,6 +123,9 @@ const hal_system_t k22f_system = {
 	.chip = chip,
 	.read = read_mem,
 	.reboot = reboot,
+#if CONFIG_DEBUGLINK
+	.reg = reg,
+#endif
 #if CONFIG_STUB_ENTRY
 	.stub_region = k22f_stub_region,	// stub_entry.c
 	.enter_stub = k22f_enter_stub,

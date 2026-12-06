@@ -43,6 +43,7 @@ uint32_t gd77_afsk_skipped(void);	// tone writes the bus refused (afsk_gd77.c)
 // PCM to the speaker (beeps, DMR voice) on top of the FM squelch request: radio_gd77.c combines the two. Callable
 // from the audio and radio tasks
 void gd77_speaker_pcm(bool on);
+bool gd77_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);	// CHIP_REG, debug link builds
 typedef struct {
 	bool running;
 	uint32_t blocks;	// 20 ms blocks handed to the callback

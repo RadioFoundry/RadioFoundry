@@ -367,7 +367,40 @@ static void rf_resync(void)
 	count(at1846s_set_state(&r.rf, r.rx_valid ? AT1846S_STATE_RX : AT1846S_STATE_IDLE));
 }
 
+// --- Bench register access ---
+
+#if CONFIG_DEBUGLINK
+// The debug link's CHIP_REG (hardware-gd77.md 14): chip 0 the AT1846S (page 0), chip 1 the HR_C6000 (pages 1 and 4).
+// A write bypasses the drivers, whose next set-up of that register overwrites it
+bool gd77_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
+{
+	if (chip == 0 && page == 0 && reg < 0x7Fu && (!write || *val <= 0xFFFFu)) {
+		uint16_t v = (uint16_t)*val;
+		bool ok = (!write || at1846s_write_force(&r.rf, 0, reg, v)) && at1846s_read(&r.rf, 0, reg, &v);
+		*val = v;
+		return ok;
+	}
+	if (chip == 1 && (page == HRC_PAGE_AUX || page == HRC_PAGE_SYS) && (!write || *val <= 0xFFu)) {
+		uint8_t v = (uint8_t)*val;
+		bool ok = (!write || hrc_write(&r.modem, page, reg, v)) && hrc_read(&r.modem, page, reg, &v);
+		*val = v;
+		return ok;
+	}
+	return false;
+}
+#endif
+
 // --- Speaker ---
+
+// FM receive: the HR_C6000's FM receive set-up, then its modulator back to DMR. FM audio goes from the AT1846S to the
+// amplifier without passing through the chip, and in FM mode the chip's line out plays only its own FM audio, so beeps
+// and prompts were silent on FM channels; with the chip in DMR mode they play (checked on the radio, 2026-12-06;
+// hardware-gd77.md 8)
+static void fm_rx_mode(void)
+{
+	count(hrc6000_set_mode_fm_rx(&r.modem));
+	count(hrc6000_fm_rx_pcm(&r.modem));
+}
 
 // The speaker serves two requests: the core's FM squelch (audio(), radio task) and PCM (beeps, DMR voice;
 // gd77_speaker_pcm(), audio or radio task). The amplifier is on for either; while PCM plays the FM feed-through
@@ -458,7 +491,7 @@ static void init(void)
 
 	r.mode = RADIO_MODE_FM;
 	count(at1846s_set_mode(&r.rf, AT1846S_MODE_FM));
-	count(hrc6000_set_mode_fm_rx(&r.modem));
+	fm_rx_mode();
 	audio(false);
 	gd77_dmr_board_init(&r.modem);
 }
@@ -492,7 +525,7 @@ static void set_mode(radio_mode_t mode)
 		}
 		count(at1846s_set_mode(&r.rf, AT1846S_MODE_FM));
 		if (!r.tx_on) {
-			count(hrc6000_set_mode_fm_rx(&r.modem));
+			fm_rx_mode();
 		}
 	}
 	apply_rx_tone();
@@ -555,7 +588,7 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
 	r.rf_rx_pending = false;
 
 	if (r.mode == RADIO_MODE_FM) {
-		count(hrc6000_set_mode_fm_rx(&r.modem));
+		fm_rx_mode();
 	} else if (!same) {
 		// New channel: the receiver searches again. Back from our own transmission on the same channel the engine
 		// has already restarted it, or kept a repeater's timing
@@ -670,7 +703,7 @@ static void tx_off(void)
 	}
 	count(at1846s_set_tx_tone(&r.rf, AT1846S_TONE_NONE, 0));
 	count(at1846s_set_state(&r.rf, AT1846S_STATE_IDLE));
-	count(hrc6000_set_mode_fm_rx(&r.modem));
+	fm_rx_mode();
 	r.tx_on = false;
 }
 
