@@ -146,6 +146,12 @@ calibrate on what it hears from that point (inferred). With the chip's squelch o
 transmission went undecoded on a board whose own carrier reading was off (measured); with it off and `rx_ready`, it
 decoded once CARRIER_READY went out 10-15 ms or more before the burst.
 
+That ready goes out on noise when nothing answers at once, and the chip then stays deaf to a station that starts
+inside the hold. So when the board's first carrier after it comes `SCT_DMR_CR_LATE_MS` (100 ms) or more later, the
+engine sends lost, then ready again at the next step (counted in `carrier_rearms`), as for a fresh call. A reply inside
+that time keeps the first ready. Measured: an IP gateway answering 100-370 ms after the radio's packet lost every
+second answer before this, none after.
+
 Byte 3: an engine at the burst level takes every repeat as a burst modem gives it, so a board sets bits 1 and 0
 (LC headers and terminators). With them clear the chip reports a header identical to the last one once; if it keeps
 the last one from the previous call, a second call with the same LC is not reported (section 9).

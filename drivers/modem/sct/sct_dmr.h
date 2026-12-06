@@ -123,7 +123,7 @@ typedef struct {
 	uint8_t last_slot_found;
 	uint8_t carrier;	// the last CARRIER_READY sent (0 lost, 1 ready, 2 ready with the phase reversed)
 	uint32_t carrier_sent;	// CARRIER_READY packets sent
-	uint32_t carrier_rearms; // ready held SCT_DMR_CR_REARM_MS with nothing heard: lost, then ready again
+	uint32_t carrier_rearms; // lost, then ready again: ready held SCT_DMR_CR_REARM_MS with nothing heard, or a late carrier
 	bool sending;		// a frame is out, its answer not in yet
 	// The host port is polled, so no interrupt can be lost; what the health keys count (hal_dmr_modem_t.health)
 	// is the same harm seen from here
@@ -152,6 +152,8 @@ typedef struct {
 #define SCT_DMR_CR_HOLD_MS	360
 // CARRIER_READY ready this long with nothing heard (no sync, slot or frame): lost, then ready again (modem-sct.md 3)
 #define SCT_DMR_CR_REARM_MS	2000
+// The ready after a transmission covers a reply this soon; a carrier first heard later gets lost, then ready again
+#define SCT_DMR_CR_LATE_MS	100
 // The start's last field unanswered this long: the chip doesn't take the mode (a fault, sct_health.h). It answers in
 // about 120 ms
 #define SCT_DMR_START_WAIT_MS	1000

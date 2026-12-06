@@ -1716,6 +1716,54 @@ static void test_dmr_carrier_settle(void)
 	m->stop();
 }
 
+// The ready after a transmission set the chip up on noise: a carrier first heard SCT_DMR_CR_LATE_MS or more after it
+// gets lost, then ready again; a reply inside that time keeps it
+static void test_dmr_carrier_late(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
+	const uint8_t *d;
+	sct_dmr_stats_t st;
+	uint32_t t = 2000;
+
+	sct_dmr_init(&port_settle);
+	nsent = 0;
+	sct_dmr_poll(t);
+	CHECK(m->start(&cfg, on_event, NULL));
+	for (int late = 0; late < 2; late++) {
+		CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+		m->tx_end();
+		sct_dmr_poll(t += SCT_DMR_DONE_MS);
+		sct_dmr_poll(t += 40);			// settled: ready
+		int n = nsent;
+		sct_dmr_carrier(0);
+		uint32_t gap = late ? SCT_DMR_CR_LATE_MS : SCT_DMR_CR_LATE_MS - 20;
+		sct_dmr_poll(t += gap);
+		sct_dmr_carrier(2);
+		if (!late) {
+			CHECK(cr_sent_since(n) == 0);	// an early reply: the ready stands
+		} else {
+			d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
+			CHECK(cr_sent_since(n) == 1 && d != NULL && d[0] == 0);
+			sct_dmr_poll(t += 2);
+			sct_dmr_carrier(2);
+			d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
+			CHECK(cr_sent_since(n) == 2 && d != NULL && d[0] == 2);
+		}
+		// Then the carrier's gaps are a station's between its bursts: no more restarts
+		n = nsent;
+		sct_dmr_carrier(0);
+		sct_dmr_poll(t += SCT_DMR_CR_LATE_MS + 10);
+		sct_dmr_carrier(2);
+		CHECK(cr_sent_since(n) == 0);
+		sct_dmr_carrier(0);
+		sct_dmr_poll(t += SCT_DMR_CR_HOLD_MS + 1);
+		sct_dmr_poll(t += 10);
+	}
+	sct_dmr_get_stats(&st);
+	CHECK(st.carrier_rearms == 1);
+	m->stop();
+}
+
 // A port with the burst line's edge count: a transmission without voice ends at the fall of the burst of its last
 // frame, without waiting for the chip's "far end done" or the drain; one with voice still waits for the chip
 static uint32_t t_edges = 0xFFFFFFF0u;	// any start: the engine takes differences (and this one wraps)
@@ -2912,6 +2960,7 @@ int main(void)
 	test_board_answer();
 	test_dmr_restart();
 	test_dmr_carrier_settle();
+	test_dmr_carrier_late();
 	test_dmr_tx_early_end();
 	test_dmr_tx_fields();
 	test_dmr_codec_start();

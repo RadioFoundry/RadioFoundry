@@ -112,6 +112,8 @@ static struct {
 	uint32_t cr_seen;	// ... when it last said a carrier is there
 	uint8_t cr_sent;	// ... the chip's, CR_UNSENT after each WORK_MODE receive
 	bool cr_settling;	// back from a transmission: the port's rx_ready goes out at cr_due
+	bool cr_blind;		// that ready went out with no carrier seen since
+	bool cr_late;		// a carrier came up SCT_DMR_CR_LATE_MS or more after it: lost, then ready
 	uint32_t cr_due;
 	uint32_t cr_heard;	// the chip last reported a sync, a slot or a frame, or CARRIER_READY last said ready
 
@@ -239,6 +241,24 @@ static bool send_tx_fields(void)
 
 static void rx_voice_clear(void);
 
+// CARRIER_READY lost; ready follows at the next step, so the chip starts over on what it hears then
+static bool carrier_restart(void)
+{
+	sct_pkt_t p;
+
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	sct_pkt_add1(&p, SCT_F_CARRIER_READY, 0);
+	if (!send(&p))
+		return false;
+	s.cr_sent = 0;
+	s.cr_heard = s.now;
+	s.slot_verified = false;
+	s.slot_hunt = 0;
+	s.rehunted = false;
+	s.st.carrier_rearms++;
+	return true;
+}
+
 // CARRIER_READY when the board's value differs from the chip's, in receive only. After a transmission, nothing until
 // the receiver has settled, then the port's rx_ready (the chip calibrates on what it hears from there)
 static void carrier_step(void)
@@ -252,22 +272,18 @@ static void carrier_step(void)
 		s.cr_want = s.port->rx_ready;
 		s.cr_seen = s.now;
 		s.cr_sent = CR_UNSENT;
+		s.cr_blind = s.cr_want != 0;
+		s.cr_late = false;
+	} else if (s.cr_late) {
+		// That ready set the chip up on noise, deaf to the carrier that came later (modem-sct.md 3)
+		if (carrier_restart())
+			s.cr_late = false;
+		return;
 	} else if (s.cr_used && s.cr_want != 0 && s.cr_sent == s.cr_want && !s.rv[0].on && !s.rv[1].on &&
 		   (int32_t)(s.now - s.cr_heard) >= SCT_DMR_CR_REARM_MS) {
 		// Ready this long and the chip heard nothing: it may have set itself up on what it heard when ready went out
-		// (modem-sct.md 3) and miss a call that came later. Lost, then ready at the next step, starts it over
-		sct_pkt_t p;
-
-		sct_pkt_begin(&p, SCT_TYPE_CONTROL);
-		sct_pkt_add1(&p, SCT_F_CARRIER_READY, 0);
-		if (send(&p)) {
-			s.cr_sent = 0;
-			s.cr_heard = s.now;
-			s.slot_verified = false;
-			s.slot_hunt = 0;
-			s.rehunted = false;
-			s.st.carrier_rearms++;
-		}
+		// (modem-sct.md 3) and miss a call that came later
+		carrier_restart();
 		return;
 	} else if (!s.cr_used || s.cr_want == s.cr_sent) {
 		return;
@@ -285,6 +301,8 @@ static void carrier_step(void)
 		s.cr_sent = s.cr_want;
 		if (s.cr_want != 0)
 			s.cr_heard = s.now;
+		else
+			s.cr_blind = false;
 		if (s.cr_want == 0) {
 			s.slot_verified = false;
 			s.slot_hunt = 0;
@@ -1593,6 +1611,8 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 	s.rx_slot = 0;
 	rx_voice_clear();
 	s.cr_settling = false;
+	s.cr_blind = false;
+	s.cr_late = false;
 	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
 	sct_pkt_add1(&p, SCT_F_PROCESS_MODE, 0x02);	// layer 2
 	sct_pkt_add1(&p, SCT_F_REPORT_FIELD, (uint8_t)(REPORT_FIELD | s.port->report_field));
@@ -1843,8 +1863,13 @@ void sct_dmr_carrier(uint8_t ready)
 	s.cr_used = true;
 	if (s.tx == TX_IDLE) {	// while transmitting the receiver hears this radio: kept at "lost"
 		s.cr_want = ready <= 2 ? ready : 1;
-		if (ready != 0)
+		if (ready != 0) {
+			if (s.cr_blind && !s.rv[0].on && !s.rv[1].on &&
+			    (int32_t)(s.now - s.cr_seen) >= SCT_DMR_CR_LATE_MS)
+				s.cr_late = true;
+			s.cr_blind = false;
 			s.cr_seen = s.now;
+		}
 	}
 	carrier_step();
 	unlock();
