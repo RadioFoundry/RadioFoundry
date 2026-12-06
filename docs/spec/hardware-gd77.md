@@ -111,7 +111,8 @@ clock change; every plan has a whole number of cycles per millisecond.
 | PTA17 | out | low | TX / PA enable candidate | ? |
 | PTE2, PTE3, PTC13, PTC15 | out | low | RF switch candidates (PTC13 and PTC15 switch as a pair) | ? |
 | PTC14, PTB18 | out | low | LED candidates | ? |
-| PTC5, PTC6 | out | high, low | indicator pair candidates (PTC5 active low) | ? |
+| PTC5 | out | high | speaker source: high the AT1846S (FM), low the HR_C6000 line out (PCM) | R |
+| PTC6 | out | low | role open; not the speaker source | ? |
 | ADC0_DP1 | analog | | battery candidate | ? |
 | ADC0_DP2, ADC0_DP3 | analog | | roles open (DP3 is a level compared with thresholds) | ? |
 | DAC0_OUT | analog | 0 | TX power drive candidate | ? |
@@ -458,7 +459,13 @@ switches. With the squelch open the hiss stayed the same with 4:0x36 (the chip's
 amplifier. For PCM the board sets 0xE2 bit 1 (DAC to the line out) and 0xE0 bits 4 and 3 (LINEOUT1 and LINEOUT2,
 `GD77_LINEOUT_BITS`), and in DMR keeps 0x22 bits 1 and 2 set (U). With LINEOUT2 alone the keys still gave hiss and
 no tone on the radio while the I2S stream, the beep blocks, PTB0 and the codec registers all checked out (R,
-2026-12-06), so which output feeds the amplifier is open; both are on until a listening test settles it. The microphone is on MIC_P (U, section 5.2).
+2026-12-06): the missing piece was PTC5, below. Which of the two outputs feeds the amplifier is still open; both
+stay on.
+
+PTC5 picks the amplifier's source: high the AT1846S, low the HR_C6000's line out. With PTC5 high (as the
+pin table had it, taking the pin for an indicator) every key gave hiss and no beep; driven low over the debug link the
+key beeps played, with PTC6 at either level (R, 2026-12-06). The board drives PTC5 low while PCM plays and high
+otherwise (`speaker_apply` in `boards/gd77/radio_gd77.c`), so a beep briefly replaces FM audio. The microphone is on MIC_P (U, section 5.2).
 
 In FM mode (4:0x10 bit 7 set) the line out carries only the chip's own FM receive audio, so PCM is silent, as on the
 MD-9600. Every beep was silent on FM channels until the board put the modulator back to DMR after the FM receive
