@@ -2453,6 +2453,30 @@ static void test_dual_watch(void)
 	dual(home, other, 1);
 	dual(home, far, 1);
 	CHECK(wait_on(far, 2500) && sm.view.temp == 0);
+	// Talkaround stays with its channel over the hops, and so does a tone chosen for now under it (radio-features.md
+	// 6.3)
+	chans[8].tx_hz = 440900000;
+	dual(home, other, 1);
+	dual(home, far, 1);
+	CHECK(wait_on(far, 2500) && sm.view.split_ok);
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	subtone_t t885 = { TONE_CTCSS, 885 };
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t885));
+	CHECK(on_ref(far) && sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.ch.tx_tone.value == 885);
+	dual(home, far, 1);
+	for (int i = 0; i < 2; i++) {
+		CHECK(wait_on(home, 2500) && sm.view.split == RADIO_SPLIT_OFF);
+		CHECK(wait_on(far, 2500) && sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.ch.tx_hz == 445900000);
+		CHECK(sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 885);
+	}
+	chans[8].tx_hz = chans[8].rx_hz;	// the channel made simplex meanwhile: no split comes back on it
+	CHECK(wait_on(home, 2500));
+	CHECK(wait_on(far, 2500) && !sm.view.split_ok && sm.view.split == RADIO_SPLIT_OFF);
+	dual_stop();
+	req(RREQ_CLEAR_TEMP, 0);
+	dual(home, other, 1);
+	dual(home, far, 1);
+	CHECK(wait_on(far, 2500) && sm.view.temp == 0 && !sm.view.temporary);
 	// A talk target for now on the DMR channel, chosen while the receiver is on the other: set there, kept over hops
 	dual(dmr, home, 0);
 	CHECK(wait_on(home, 2500));
@@ -3328,6 +3352,33 @@ static void test_bcl_inhibit(void)
 	req(RREQ_PTT, 0);
 	CHECK(sm.view.state == RS_IDLE && !hw.audio);
 	run(100);
+	// The squelch holds open a little above the line it opens at. A reception whose last noise reading is in
+	// between is still a busy channel
+	hw.sig[0].hz = 146520000;
+	run(100);
+	hw.sig[0].noise = (uint8_t)(radio_sm_squelch_open_below(sm.view.squelch) + 1);
+	run(200);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BUSY && hw.tx_calls == 0 && hw.audio);
+	req(RREQ_PTT, 0);
+	hw.sig[0].hz = 0;
+	hw.sig[0].noise = 30;
+	run(300);
+	CHECK(sm.view.state == RS_IDLE);
+	// Squelch level 0 is always open: it is no sign of a carrier, the noise reading alone decides
+	uint8_t sq = sm.view.squelch;
+	int keyed = hw.tx_calls;
+	req(RREQ_SQUELCH, -9);
+	run(100);
+	CHECK(sm.view.squelch == 0 && sm.view.state == RS_RX);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == keyed + 1);
+	req(RREQ_PTT, 0);
+	run(600);
+	req(RREQ_SQUELCH, sq);
+	run(300);
+	CHECK(sm.view.squelch == sq && sm.view.state == RS_IDLE);
 	// Another refusal still has its tone
 	settings(set_inhibit);
 	beep_get_stats(&b0);
@@ -3627,6 +3678,28 @@ static void test_channel_burst(void)
 	CHECK(sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ);
 	req(RREQ_PTT, 0);
 	run(300);
+	// Talkaround and reverse leave the repeater: no access burst (radio-features.md 6.3)
+	chans[1].tx_hz = 147120000;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	CHECK(sm.view.split_ok);
+	for (uint8_t s = RADIO_SPLIT_TALKAROUND; s <= RADIO_SPLIT_REVERSE; s++) {
+		req(RREQ_SPLIT, s);
+		CHECK(sm.view.split == s);
+		req(RREQ_PTT, 1);
+		run(50);
+		CHECK(sm.view.state == RS_TX && !sm.view.tone_burst && hw.tone_hz == 0);
+		req(RREQ_PTT, 0);
+		run(300);
+	}
+	req(RREQ_SPLIT, RADIO_SPLIT_OFF);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ);	// the repeater's own: the burst again
+	req(RREQ_PTT, 0);
+	run(300);
+	chans[1].tx_hz = chans[1].rx_hz;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
 
 	// The tone refused: the error beep warns that the repeater may not open, and the PTT's transmission goes on
 	hw.has_tx_tone = false;

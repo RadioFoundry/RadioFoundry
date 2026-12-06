@@ -202,6 +202,28 @@ as the radio's default squelch, not in the channel.
 
 A save that fails shows "Couldn't save: ..." and the change stays for now only.
 
+## Talkaround and reverse
+
+On a repeater channel (its transmit frequency differs from its receive frequency) one key leaves the repeater for now.
+Set a key to **Talkaround/Rev** in [Settings > Keys](17-settings.md). Each press steps:
+
+| Press | Toast | Status line | Receive | Transmit |
+|---|---|---|---|---|
+| 1 | DIR | DIR | the repeater's output, as stored | on the receive frequency, to the stations near you |
+| 2 | RVS | RVS | the repeater's input | the repeater's output |
+| 3 | RPT | | as stored | as stored |
+
+- On FM, talkaround sends the channel's receive tone, so radios that listen to the repeater with tone squelch open. A
+  channel without a receive tone keeps its transmit tone. Reverse swaps the two tones. Each press sets the tones from
+  the channel's own, so a tone you picked in quick settings ends with it.
+- On DMR, talkaround talks direct to the other radios, as a direct mode channel does. DMR has no reverse: the key
+  steps between repeat and talkaround.
+- Both are for now only. The stored channel never changes, and **Hold OK** never saves them. Changing the channel (the
+  knob, **Up** / **Down**, a zone or a scan), **Back** on Home or entering the VFO goes back to the stored frequencies.
+- A simplex channel, the VFO or a satellite pass being tracked shows "Not used here". A pass that starts while
+  talkaround or reverse is on ends it. In the VFO, set the split itself
+  ([Split](#split-repeater-offset)).
+
 ## The VFO
 
 The VFO is an FM VFO or, on a radio with DMR, a DMR VFO. It keeps its mode like its frequency. Everything you change in

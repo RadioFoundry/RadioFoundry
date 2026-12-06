@@ -1700,7 +1700,7 @@ function originalBackupPanel() {
 			const kind = deviceKind(S.board, await tr.fingerprint?.());
 			if (!kind) throw new Error(t("flash.origbackup.unknown_device"));
 			status.replaceChildren(prog.el, h("p", {}, stop),
-				kind === "bootloader" ? notice(t("flash.origbackup.loader_note", { mb: spec.loader_spi / 0x100000 })) : null);
+				kind === "bootloader" ? notice(t("flash.origbackup.loader_note", { mb: spec.loader_spi / 0x100000 })) : "");
 			const res = await readOriginal(tr, S.board, kind, { spi: choice, signal: abort.signal,
 				log: (m) => diag.note("original backup", { m }),
 				progress: (what, d, n) => prog.set(d, n, t(`flash.origbackup.reading_${what}`)) });
@@ -1721,7 +1721,7 @@ function originalBackupPanel() {
 			S.originalBackup = { name, size: bytes.length, kind };
 			const spi = res.parts.find((x) => x.what === "spi-flash");
 			status.replaceChildren(notice(t("flash.origbackup.saved", { name, size: num(Math.round(bytes.length / 1024)) }), "ok"),
-				spi && !spi.complete && choice === "full" ? notice(t(kind === "bootloader" ? "flash.origbackup.loader_partial" : "flash.origbackup.stopped")) : null,
+				spi && !spi.complete && choice === "full" ? notice(t(kind === "bootloader" ? "flash.origbackup.loader_partial" : "flash.origbackup.stopped")) : "",
 				notice(t(kind === "bootloader" ? "flash.origbackup.loader_after" : res.restarted ? "flash.origbackup.restarting" : "flash.origbackup.done_normal"), "info"));
 		} catch (e) {
 			status.replaceChildren(e?.name === "NotFoundError" ? h("div") : errorNotice(errorText(e)));
@@ -1735,7 +1735,7 @@ function originalBackupPanel() {
 		h("p", {}, radio("full", t("flash.origbackup.full", { min: mins(spec.spi) }))),
 		h("p", {}, radio("quick", t("flash.origbackup.quick", { s: spiSeconds(spec.quick) }))),
 		h("p", { class: "small muted" }, t("flash.origbackup.private")),
-		S.originalBackup ? notice(t("flash.origbackup.have", { name: S.originalBackup.name }), "ok") : null,
+		S.originalBackup ? notice(t("flash.origbackup.have", { name: S.originalBackup.name }), "ok") : "",
 		h("p", {}, run), status);
 	return box;
 }
@@ -1812,7 +1812,7 @@ async function hwoptPrompt(link) {
 		.map(([c, m]) => `${m.map((x) => x + ".xx").join(", ")}: ${c}`).join("; ") : "";
 	box.append(h("p", {}, h("b", {}, t("flash.hwopt.title", { option: p.name }))),
 		h("p", {}, t("flash.hwopt.lead", { option: p.name })),
-		versions ? h("p", {}, t("flash.hwopt.by_version", { list: versions })) : null,
+		versions ? h("p", {}, t("flash.hwopt.by_version", { list: versions })) : "",
 		h("p", {}, t("flash.hwopt.unsure")),
 		h("p", {}, ...p.choices.flatMap((c, i) => [button(c, () => pick(i), { primary: i === 0 }), " "])), status);
 	return box;
@@ -1918,7 +1918,7 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 		h("p", {}, t(when === "after" && S.now?.kind !== "rfoundry" ? "flash.backup.after_lead" : "flash.backup.lead")),
 		// what comes after it: the channel step (doneView bringChannels), on the radios migrate.js channelsWanted reads
 		when === "after" && !["rfoundry", "openfw"].includes(nowChoice(S.now)) && S.radio?.backup?.spi_size
-			? h("p", {}, t("flash.backup.after_channels")) : null,
+			? h("p", {}, t("flash.backup.after_channels")) : "",
 		option("all"), option("firmware"), option("codeplug"), option("calibration"));
 	const runBtn = button(t("flash.backup.run"), run, { primary: true });
 	if (actions) actions(runBtn);
@@ -2714,7 +2714,7 @@ async function bringChannels(status, { finish, converted = null }) {
 		return;
 	}
 	const counts = (c) => t("flash.channels.counts", c);
-	const notes = conv.notes.length ? h("ul", { class: "small" }, conv.notes.map((x) => h("li", {}, t(`editor.qdmr.note.${x.code}`, { n: x.n })))) : null;
+	const notes = conv.notes.length ? h("ul", { class: "small" }, conv.notes.map((x) => h("li", {}, t(`editor.qdmr.note.${x.code}`, { n: x.n })))) : "";
 	diag.note("channels converted", { layout, ...conv.counts, notes: conv.notes.map((x) => `${x.code}:${x.n}`).join(" ") });
 	if (!conv.counts.channels) {
 		say(notice(t("flash.channels.none"), "info"));
@@ -3151,7 +3151,7 @@ function updateModeCheck(go) {
 		} catch (e) {
 			status.replaceChildren(notice(t("flash.help.um_not_found"), "bad"),
 				h("ul", {}, h("li", {}, t("flash.help.hint_battery")), h("li", {}, t("flash.help.hint_cable")), h("li", {}, t("flash.help.hint_keys"))),
-				onWindows() && usbSupported() ? windowsDriverHelp({ failed: true }) : null);
+				onWindows() && usbSupported() ? windowsDriverHelp({ failed: true }) : "");
 		}
 	}, { primary: true });
 	S.forward([giveUp, check]);

@@ -99,7 +99,7 @@ once with the deny tone. On a busy channel there is no tone, and the call you ar
 | DMR modem not running | The DMR chip didn't start | Restart the radio. See [Troubleshooting](20-troubleshooting.md) |
 | Set: Board revision (or another hardware option) | The radio can't detect it and won't transmit until it knows | Settings > Advanced > Hardware ([Radios](23-radios.md) says what to pick) |
 | Restart to apply | A hardware option was changed and applies from the next start | Switch the radio off and on |
-| Radio refused to send | The radio's transmitter refused this transmission | "Release PTT, try again". If it repeats, restart the radio |
+| Radio refused to send | The radio's transmitter refused this transmission, or a P25 or NXDN transmission stopped because the radio's audio path to the transmitter stopped | "Release PTT, try again". If it repeats, restart the radio |
 | Modem refused to send | The DMR chip refused the call, or took it and sent nothing for 1.5 s | "Release PTT, try again". If it repeats, restart the radio |
 | DMR modem is restarting | The DMR chip stopped answering, and the radio restarts the chip | "Release PTT, try again" after a few seconds |
 

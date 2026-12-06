@@ -58,19 +58,19 @@ bool md9600_flash_rev_store(md9600_rev_t rev);
 
 // Factory calibration and the hardware option block: cal_md9600.h (docs/spec/hardware-md9600.md 11)
 #include "cal_md9600.h"
-// What the RF code takes from it (rfcal_md9600.c): PA drive per power level and the squelch thresholds, each used
-// only when its rows look plausible (md9600_cal_rf_rows). The power levels: UHF 100 mW, 1 W, 5 W, 25 W, 45 W; VHF
-// 250 mW, 1 W, 5 W, 25 W, 50 W (hardware-md9600.md 5.6)
+// What the RF code takes from it (rfcal_md9600.c): PA drive per power level, refused level by level where the rows it
+// needs hold no value at the frequency, and the squelch thresholds, used only when their rows look plausible. The power
+// levels: UHF 100 mW, 1 W, 5 W, 25 W, 45 W; VHF 250 mW, 1 W, 5 W, 25 W, 50 W (hardware-md9600.md 5.6)
 #define MD9600_POWER_LEVELS	5u
 #define MD9600_FACTORY_PA_ROWS	4u		// the calibration's PA rows (labeled 5, 10, 25, 40 W; they aren't)
 #define MD9600_APC_MAX		3500u		// the most drive a power level gets: the top level stops here (5.6)
 #define MD9600_APC_DAC_MAX	4095u		// the APC DAC's full scale (12 bit): the debug link override's only bound
 enum { MD9600_CALOK_RX = 1u << 0, MD9600_CALOK_PA = 1u << 1, MD9600_CALOK_SQL = 1u << 2 };
-bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac);	// false: no plausible PA rows
-bool md9600_cal_pa_row(uint32_t hz, uint8_t row, uint16_t *dac);	// a factory PA row as stored
+bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac);	// false: this level can't be set here
+bool md9600_cal_pa_row(uint32_t hz, uint8_t row, uint16_t *dac);	// a factory PA row as stored, if set at hz
 uint16_t md9600_cal_apc_floor(uint8_t band);	// the drive where the PA's output reaches zero (the ramp's ends)
 bool md9600_cal_squelch(uint32_t hz, uint16_t *l1_open, uint16_t *l9_open);	// 12-bit noise readings
-uint8_t md9600_cal_rf_rows(uint8_t band);	// MD9600_CALOK_* bits for a band (md9600_band_t)
+uint8_t md9600_cal_rf_rows(uint8_t band);	// MD9600_CALOK_* bits for a band (md9600_band_t): the whole band
 
 // Board revision in use and the RF state (radio_md9600.c, rfseq_md9600.c)
 md9600_rev_state_t md9600_rev_state(void);
@@ -163,6 +163,12 @@ void md9600_speaker_fm(bool on, bool vhf);	// the core's FM squelch (hal_radio_t
 void md9600_c6000_fm_tx(uint32_t hz, bool wide);
 void md9600_c6000_fm_tx_end(void);
 void md9600_c6000_mic(bool on);		// during FM TX: the microphone's input on or off
+// Settings > Mic gain as a dB offset (hal_radio_t.mic_gain, any task): only stored; the next FM TX start, DMR entry
+// or DMR TX start (md9600_c6000_dmr_tx, radio task) writes it into 4:0xE4 (hrc6000_mic_gain)
+void md9600_c6000_mic_gain(int8_t db);
+#if CONFIG_MD9600_DMR_TX
+void md9600_c6000_dmr_tx(void);
+#endif
 // The chip's tone generator in FM TX: the 1750 Hz burst, the roger beep, DTMF and APRS
 #define MD9600_TX_SIG	(CONFIG_MD9600_TX && (CONFIG_FM_TX_TONES || CONFIG_DTMF || CONFIG_APRS_AFSK))
 // During FM TX: the chip's tone generator sends low_hz + high_hz in place of the microphone (0, 0: the microphone

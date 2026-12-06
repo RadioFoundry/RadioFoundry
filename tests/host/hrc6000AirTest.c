@@ -187,7 +187,7 @@ void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_t n, ui
 #define MAXSYMS 8192
 static struct {
 	int n_rx, n_started, n_underrun, n_done, n_space;
-	uint32_t t_started, t_done;
+	uint32_t t_started, t_done, done_arg;
 	uint8_t flags[64];
 	int16_t sync_at[64];
 	uint8_t sync_id[64];
@@ -223,7 +223,7 @@ static void on_event(const air_event_t *ev, void *ctx)
 	case AIR_EV_TX_STARTED: got.n_started++; got.t_started = ev->t_us; break;
 	case AIR_EV_TX_UNDERRUN: got.n_underrun++; break;
 	case AIR_EV_TX_SPACE: got.n_space++; break;
-	case AIR_EV_TX_DONE: got.n_done++; got.t_done = ev->t_us; break;
+	case AIR_EV_TX_DONE: got.n_done++; got.t_done = ev->t_us; got.done_arg = ev->arg; break;
 	default: break;
 	}
 }
@@ -862,7 +862,7 @@ static void test_abort_stall_suspend(void)
 	CHECK(got.n_done == 1);
 	t_us += 60000;
 	hrc6000_air_poll(AIR);
-	CHECK(got.n_done == 2 && rf_off == 2 && AIR->st.stalls == 1);
+	CHECK(got.n_done == 2 && rf_off == 2 && AIR->st.stalls == 1 && got.done_arg == 1);
 
 	// The chip leaves DMR under the session: the transmission ends, no chip writes, receive waits
 	CHECK(hrc6000_air_tx_queue(AIR, &c));

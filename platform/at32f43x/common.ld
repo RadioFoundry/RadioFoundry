@@ -70,7 +70,7 @@ SECTIONS
 		. = ALIGN(8);
 	} >RAM
 
-	/* Memory a reset keeps: the crash record and the restart cause's words (platform/at32f43x/crash_at32.c). KEPT is
+	/* Memory a reset keeps: the crash record and the restart cause's words (platform/cortexm/crash_cm.c). KEPT is
 	 * the top 272 bytes of SRAM, above the main stack; the start-up neither copies nor clears it (NOLOAD) */
 	.kept (NOLOAD) : { KEEP(*(.kept)) } >KEPT
 

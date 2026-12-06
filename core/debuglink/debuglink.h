@@ -18,54 +18,67 @@ void debuglink_start(void);
 
 // --- The radio view as key=value text (debuglink_view.c), in sections so each fits one reply ---
 
-enum {
-	DL_VIEW_CORE,		// state, channel position, squelch, RSSI, power, TX timer
-	DL_VIEW_CHANNEL,	// the channel / VFO settings in effect
-	DL_VIEW_DMR,		// the DMR call view (debuglink_view_dmr.c)
-	DL_VIEW_DMR_CALL,	// the current and the last DMR call (debuglink_view_dmr.c)
-	DL_VIEW_DMR_STATS,	// the DMR voice path counters: call stack, AMBE voice (debuglink_view_dmr.c)
-	DL_VIEW_HOTSPOT,	// the host link mode and the hotspot engine
-	DL_VIEW_LINK,		// input and debug link state
-	DL_VIEW_FEATURES,	// scan, FM extras, battery, beeps, the radio settings (debuglink_view_radio.c)
-	DL_VIEW_DMR_DATA,	// the DMR data service: state, settings, counters (debuglink_dmr_data.c)
-	DL_VIEW_STORAGE,	// settings store, flash journal, codeplug
-	DL_VIEW_DMR_EXT,	// DMR emergency, ETSI short data, the hotspot CW ID (debuglink_view_ext.c)
-	DL_VIEW_DMR_DATA_STATS,	// the DMR data service counters (debuglink_dmr_data.c; split from dmr_data for the reply size)
-	DL_VIEW_ROAM,		// DMR repeater roaming: state, sites, counters, settings (debuglink_view_roam.c)
-	DL_VIEW_APRS,		// APRS: callsign, block reason, position, next beacon, counters (debuglink_aprs.c)
-	DL_VIEW_APRS_SET,	// the APRS settings (debuglink_aprs.c; split from aprs for the reply size)
-	DL_VIEW_DMR_IP,		// IP packets over DMR: compression, confirmed delivery, their counters (debuglink_dmr_data.c)
-	DL_VIEW_NET,		// the radio's own TCP and its services (debuglink_view_net.c)
-	DL_VIEW_SNMP,		// the SNMP agent: settings and counters (debuglink_snmp.c)
-	DL_VIEW_USRP,		// USRP voice over UDP and the shared PCM stream (core/usbaudio/usrp_net.c)
-	DL_VIEW_SFR,		// the MMDVM hotspot's SFR mode (was in DL_VIEW_HOTSPOT until view version 2)
-	DL_VIEW_TASKS,		// every task's least free stack (debuglink_view_tasks.c)
-	DL_VIEW_CRASH,		// the crash log's record from before this start (debuglink_crash.c)
-	DL_VIEW_WATCHDOG,	// the hardware watchdog: timeout, feeds, longest idle gap, raw registers (debuglink_watchdog.c)
-	DL_VIEW_RESET,		// why this start happened: the crash log's restart cause (debuglink_crash.c)
-	DL_VIEW_AIR,		// the data TX queue, its guard and zone sharing (debuglink_view_air.c)
-	DL_VIEW_NET_SVC,	// mDNS and TFTP (were in DL_VIEW_NET until view version 4)
-	DL_VIEW_NET_LINK,	// the MTUs and the PPP link (PPP was in DL_VIEW_HOTSPOT until view version 4)
-	DL_VIEW_CPS,		// the CPS shims' counters (were in DL_VIEW_STORAGE until view version 5)
-	DL_VIEW_BOARD,		// the board's own keys (board.view_line): pins, ADC, clock, flash, calibration
-	DL_VIEW_AUDIO,		// the beeps' speaker route: stream, lead-in, amplifier hang
-	DL_VIEW_T3,		// a Tier III trunked system: engine state, call, access, counters (debuglink_t3.c)
-	DL_VIEW_T3_SVC,		// its services: polls, stun, power save, DGNA (its own section: t3 fills a reply)
-	DL_VIEW_T3_ROAM,	// its roaming: level, adjacent sites, Vote Now
-	DL_VIEW_VOICE_CAP,	// the voice frames captured (RADIO op 41)
-	DL_VIEW_T3_MSG,		// Tier III: the last status, short data, caller number, supplementary data heard
-	DL_VIEW_T3_RA,		// Tier III: random access bursts and their answers, the TX to RX turnaround
-	DL_VIEW_P25,		// P25 on the channel: the call, settings, engine and voice counters (debuglink_view_p25.c)
-	DL_VIEW_P25_TRUNK,	// a trunked P25 channel's follower: system, channels, call followed, counters (the same file)
-	DL_VIEW_NXDN,		// NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c)
-	DL_VIEW_SENSORS,	// the temperature sensors and the fan (core/app/temp.c)
-	// New sections go above: dmrip, only in builds with the switch, stays last so no other section's number moves
-#if CONFIG_DEBUGLINK_DMRIP
-	DL_VIEW_DMRIP,		// the debug link over the air: its counters and the detour (debuglink_dmrip.c)
-#endif
-	DL_VIEW_COUNT
-};
-#define DL_VIEW_VERSION		5	// bumped when a key changes meaning or goes away (new keys don't bump it)
+// The view sections, one table: X(id, number, name). A host asks for a section by its number (GET_VIEW,
+// docs/spec/debuglink.md 3.7), so a number never moves or comes back with another meaning: a new section takes the
+// next number. Every section is in every build; one whose feature isn't built answers its built=0 key. The
+// numbers must run 0..DL_VIEW_COUNT-1 without a gap (checked below; a number used twice is an override-init
+// warning), and tests/hil/test_view_sections.py pins them and checks tools/rfoundry_debug.py
+#define DL_VIEW_TABLE(X) \
+	X(CORE, 0, "core")		/* state, channel position, squelch, RSSI, power, TX timer */ \
+	X(CHANNEL, 1, "channel")	/* the channel / VFO settings in effect */ \
+	X(DMR, 2, "dmr")		/* the DMR call view (debuglink_view_dmr.c) */ \
+	X(DMR_CALL, 3, "dmr_call")	/* the current and the last DMR call (debuglink_view_dmr.c) */ \
+	X(DMR_STATS, 4, "dmr_stats")	/* the DMR voice path counters: call stack, AMBE voice (debuglink_view_dmr.c) */ \
+	X(HOTSPOT, 5, "hotspot")	/* the host link mode and the hotspot engine */ \
+	X(LINK, 6, "link")		/* input and debug link state */ \
+	X(FEATURES, 7, "features")	/* scan, FM extras, battery, beeps, the radio settings (debuglink_view_radio.c) */ \
+	X(DMR_DATA, 8, "dmr_data")	/* the DMR data service: state, settings, counters (debuglink_dmr_data.c) */ \
+	X(STORAGE, 9, "storage")	/* settings store, flash journal, codeplug */ \
+	X(DMR_EXT, 10, "dmr_ext")	/* DMR emergency, ETSI short data, the hotspot CW ID (debuglink_view_ext.c) */ \
+	X(DMR_DATA_STATS, 11, "dmr_data_stats")	/* the DMR data service counters (debuglink_dmr_data.c; split from dmr_data for the reply size) */ \
+	X(ROAM, 12, "roam")		/* DMR repeater roaming: state, sites, counters, settings (debuglink_view_roam.c) */ \
+	X(APRS, 13, "aprs")		/* APRS: callsign, block reason, position, next beacon, counters (debuglink_aprs.c) */ \
+	X(APRS_SET, 14, "aprs_set")	/* the APRS settings (debuglink_aprs.c; split from aprs for the reply size) */ \
+	X(DMR_IP, 15, "dmr_ip")		/* IP packets over DMR: compression, confirmed delivery, their counters (debuglink_dmr_data.c) */ \
+	X(NET, 16, "net")		/* the radio's own TCP and its services (debuglink_view_net.c) */ \
+	X(SNMP, 17, "snmp")		/* the SNMP agent: settings and counters (debuglink_snmp.c) */ \
+	X(USRP, 18, "usrp")		/* USRP voice over UDP and the shared PCM stream (core/usbaudio/usrp_net.c) */ \
+	X(SFR, 19, "sfr")		/* the MMDVM hotspot's SFR mode (was in DL_VIEW_HOTSPOT until view version 2) */ \
+	X(TASKS, 20, "tasks")		/* every task's least free stack (debuglink_view_tasks.c) */ \
+	X(CRASH, 21, "crash")		/* the crash log's record from before this start (debuglink_crash.c) */ \
+	X(WATCHDOG, 22, "watchdog")	/* the hardware watchdog: timeout, feeds, longest idle gap, raw registers (debuglink_watchdog.c) */ \
+	X(RESET, 23, "reset")		/* why this start happened: the crash log's restart cause (debuglink_crash.c) */ \
+	X(AIR, 24, "air")		/* the data TX queue, its guard and zone sharing (debuglink_view_air.c) */ \
+	X(NET_SVC, 25, "net_svc")	/* mDNS and TFTP (were in DL_VIEW_NET until view version 4) */ \
+	X(NET_LINK, 26, "net_link")	/* the MTUs and the PPP link (PPP was in DL_VIEW_HOTSPOT until view version 4) */ \
+	X(CPS, 27, "cps")		/* the CPS shims' counters (were in DL_VIEW_STORAGE until view version 5) */ \
+	X(BOARD, 28, "board")		/* the board's own keys (board.view_line): pins, ADC, clock, flash, calibration */ \
+	X(AUDIO, 29, "audio")		/* the beeps' speaker route: stream, lead-in, amplifier hang */ \
+	X(T3, 30, "t3")			/* a Tier III trunked system: engine state, call, access, counters (debuglink_t3.c) */ \
+	X(T3_SVC, 31, "t3_svc")		/* its services: polls, stun, power save, DGNA (its own section: t3 fills a reply) */ \
+	X(T3_ROAM, 32, "t3_roam")	/* its roaming: level, adjacent sites, Vote Now */ \
+	X(VOICE_CAP, 33, "voice_cap")	/* the voice frames captured (RADIO op 41) */ \
+	X(T3_MSG, 34, "t3_msg")		/* Tier III: the last status, short data, caller number, supplementary data heard */ \
+	X(T3_RA, 35, "t3_ra")		/* Tier III: random access bursts and their answers, the TX to RX turnaround */ \
+	X(P25, 36, "p25")		/* P25 on the channel: the call, settings, engine and voice counters (debuglink_view_p25.c) */ \
+	X(P25_TRUNK, 37, "p25_trunk")	/* a trunked P25 channel's follower: system, channels, call followed, counters (the same file) */ \
+	X(NXDN, 38, "nxdn")		/* NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c) */ \
+	X(POWER, 39, "power")		/* the power levels' drives and the DMR PA key-up (were in DL_VIEW_CORE until view version 6) */ \
+	X(DMRIP, 40, "dmrip")		/* the debug link over the air: its counters and the detour (debuglink_dmrip.c) */ \
+	X(SENSORS, 41, "sensors")	/* the temperature sensors and the fan (core/app/temp.c) */
+
+typedef enum {
+#define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
+	DL_VIEW_TABLE(DL_VIEW_ID)
+#undef DL_VIEW_ID
+} dl_view_t;
+#define DL_VIEW_ONE(id, n, name)	+ 1
+enum { DL_VIEW_COUNT = 0 DL_VIEW_TABLE(DL_VIEW_ONE) };
+#undef DL_VIEW_ONE
+#define DL_VIEW_IN_RANGE(id, n, name)	_Static_assert((n) < DL_VIEW_COUNT, "view section " name ": a gap in the numbers");
+DL_VIEW_TABLE(DL_VIEW_IN_RANGE)
+#undef DL_VIEW_IN_RANGE
+#define DL_VIEW_VERSION		6	// bumped when a key changes meaning or goes away (new keys don't bump it)
 
 // Render one section of v into t. Every section starts with "section=<name>"
 void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t);
@@ -180,7 +193,7 @@ size_t debuglink_cmd_snmp(const uint8_t *req, uint16_t len, uint8_t *out, size_t
 #if CONFIG_DEBUGLINK_DMRIP
 // The debug link over the air (debuglink_dmrip.c, docs/spec/debuglink.md 7): the dmrip section, DL_CMD_DETOUR and
 // DL_CMD_DMRIP, and the host link task's hooks. Without the switch none of them is built: the commands are unknown and
-// the section isn't there
+// the section says "dmrip.built=0"
 void debuglink_view_dmrip(dl_text_t *t);
 size_t debuglink_cmd_detour(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 size_t debuglink_cmd_dmrip(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);

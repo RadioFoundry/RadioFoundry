@@ -11,6 +11,7 @@
 #include "hal_time.h"
 #include "modem/sct/sct_host.h"
 #include "modem/sct/sct_dmr.h"
+#include "modem/sct/sct_ident.h"
 #include "modem/sct/sct3258_boot.h"
 #include "rf_plan.h"
 #if CONFIG_AIR
@@ -58,8 +59,10 @@ static const uint8_t cal_audio_default[11] = {
 	0x08, 0x04, 0x14, 0x14, 0x00, 0x00, 0x00, 0x05, 0x46, 0x07, 0xD0,
 };
 static const uint8_t cal_offset_default[8] = { 0x00, 0x82, 0x02, 0xD0, 0x02, 0xD0, 0x02, 0xD0 };
-// The middle of five microphone gain steps
+// The codec AGC's maximum gain (page 0 register 0x58, 0.5 dB steps) at the Mic gain setting's middle step: 16 dB.
+// Speech stays under the AGC's target, so this is the microphone's gain
 #define MIC_GAIN		0x20
+#define MIC_GAIN_MAX		0x77
 
 static volatile bool boot_done;		// the boot has ended, either way (modem_task)
 static volatile bool booted;	// false again while a restart boots the chip (modem_task)
@@ -185,17 +188,19 @@ static void hpi_reset(void *ctx)
 
 #define CODEC_HPL		0	// the headphone driver's write in codec_writes
 #define CODEC_OUTPUTS		3	// the first writes: the outputs, which rec_mute mutes in the same order
+#define CODEC_MIC		3	// then the microphone's gain (d578uv_modem_mic_gain)
+#define CODEC_REC		4	// the record path's writes: the outputs and the microphone's gain
 
-// The levels from calibration first, the outputs leading. The calibration block holds them as LOL, LOR, the right
-// MICPGA, HPL (cal_at)
+// The outputs leading, then the microphone's gain, the right MICPGA and the AGC. The calibration block holds LOL, LOR,
+// the right MICPGA, HPL (cal_at)
 static sct_codec_write_t codec_writes[] = {
 	{ 1, 0x10, 0 },			// HPL (CODEC_HPL)
 	{ 1, 0x12, 0 },			// LOL
 	{ 1, 0x13, 0 },			// LOR
+	{ 0, 0x58, MIC_GAIN },		// CODEC_MIC
 	{ 1, 0x3C, 0 },
 	{ 1, 0x34, 0x80 },
 	{ 0, 0x56, 0x80 | MIC_GAIN },
-	{ 0, 0x58, MIC_GAIN },
 };
 
 // The digital mode speaker and microphone gains (Q16.11, 2048 = 0 dB), from calibration
@@ -225,16 +230,20 @@ static const sct_field_t tx_fields[] = {
 	{ SCT_F_MODOUT_CONFIG, sizeof(modout_config), modout_config },
 };
 
+uint16_t d578uv_mod_gain(uint32_t hz)
+{
+	bool uhf = hz >= D578UV_UHF_FROM_HZ;
+	uint16_t g = mod_word[uhf] != 0 ? mod_gain_at(mod_word[uhf], mod_pts[uhf], uhf, hz) : 0;
+
+	return g != 0 ? g : mod_gain_default[uhf];
+}
+
 static uint8_t port_tx_fields(const sct_field_t **fields, void *ctx)
 {
 	(void)ctx;
 	// The core keys the RF chips before the modem's transmission begins, so the TX frequency is this one's
-	uint32_t hz = d578uv_tx_hz();
-	bool uhf = hz >= D578UV_UHF_FROM_HZ;
-	uint16_t g = mod_word[uhf] != 0 ? mod_gain_at(mod_word[uhf], mod_pts[uhf], uhf, hz) : 0;
-	if (g == 0) {
-		g = mod_gain_default[uhf];
-	}
+	uint16_t g = d578uv_mod_gain(d578uv_tx_hz());
+
 	mod_gain[0] = (uint8_t)(g >> 8);
 	mod_gain[1] = (uint8_t)g;
 	*fields = tx_fields;
@@ -285,16 +294,28 @@ static const sct_field_t start_fields[] = {
 // with the DAC running
 static const sct_codec_write_t codec_start[] = { { 0, 0x3C, 17 } };
 
-// The headphone driver muted while transmitting; codec_writes[CODEC_HPL] restores it
-static const sct_codec_write_t hpl_mute = { 1, 0x10, 0x40 };
+// At each DMR transmission start: the headphone driver muted (codec_writes[CODEC_HPL] restores it) and the
+// microphone's gain
+static sct_codec_write_t dmr_tx_writes[2] = { { 1, 0x10, 0x40 }, { 0, 0x58, MIC_GAIN } };
 
 // The ADC muted once the call is ending, left and right (TLV320AIC3204 page 0 register 82, bits 7 and 3)
 static const sct_codec_write_t mic_off = { 0, 0x52, 0x88 };
 static const sct_codec_write_t mic_on = { 0, 0x52, 0x00 };
 // The codec's outputs muted while the encoder runs for a P25 or NXDN transmission: its loop-back plays the encoded
-// microphone on them, and with the headphone and line drivers on, that audio went out on top of PB9's samples (off air,
-// about 2 dB more FM audio, most below 2 kHz). The first CODEC_OUTPUTS of codec_writes restore them
-static const sct_codec_write_t rec_mute[CODEC_OUTPUTS] = { { 1, 0x10, 0x40 }, { 1, 0x12, 0x40 }, { 1, 0x13, 0x40 } };
+// microphone on them, and with the headphone and line drivers on, that audio went out on top of the transmission (off
+// air, about 2 dB more FM audio, most below 2 kHz). With them the microphone's gain. The first CODEC_REC of
+// codec_writes restore them
+static sct_codec_write_t rec_mute[CODEC_REC] = {
+	{ 1, 0x10, 0x40 }, { 1, 0x12, 0x40 }, { 1, 0x13, 0x40 }, { 0, 0x58, MIC_GAIN },
+};
+
+#if CONFIG_AIR
+// P25 and NXDN transmit on the record path's speaker feed (d578uv_air_spk_pull): the right DAC takes the left
+// channel's data (page 0 register 63: 0xD6 -> 0xDA), the line output LOR carries it to chip 0's 4FSK entry. LOR's
+// level is the calibrated one (cal_values)
+static sct_codec_write_t spk_on[3] = { { 1, 0x13, 0 }, { 0, 0x3F, 0xDA }, { 1, 0x34, 0x80 } };
+static const sct_codec_write_t spk_off[3] = { { 1, 0x13, 0x40 }, { 0, 0x3F, 0xD6 }, { 1, 0x34, 0x80 } };
+#endif
 
 // The calibrated values: the four codec levels into the first four writes, the digital mode gains, and DMR_OFFSET
 static void cal_values(void)
@@ -304,9 +325,12 @@ static void cal_values(void)
 
 	if (base == 0 || !d578uv_nand_read_any(base + CAL_AUDIO, v, sizeof(v), NULL))
 		memcpy(v, cal_audio_default, sizeof(v));
-	static const uint8_t cal_at[4] = { 1, 2, 3, 0 };	// codec_writes' index of each calibrated level
+	static const uint8_t cal_at[4] = { 1, 2, 4, 0 };	// codec_writes' index of each calibrated level
 	for (int i = 0; i < 4; i++)
 		codec_writes[cal_at[i]].value = v[i];
+#if CONFIG_AIR
+	spk_on[0].value = codec_writes[2].value;
+#endif
 	memcpy(spk_gain, &v[CAL_SPK], sizeof(spk_gain));
 	memcpy(mic_gain, &v[CAL_MIC], sizeof(mic_gain));
 	if (base == 0 || !d578uv_nand_read_any(base + CAL_OFFSET, dmr_offset, sizeof(dmr_offset), NULL))
@@ -340,128 +364,25 @@ static const sct_host_t host = {
 	.voice = &voice,
 };
 
-#define FIELD_WAIT_MS	200	// the manual's 40 ms for most fields, with room for a busy modem task
-#define IDENT_RETRY_MS	1000	// an identity query unanswered: asked again this much later, IDENT_TRIES times in a pass
-#define IDENT_GAP_MS	50	// between queries, so a CHIP_REG waiting for the slot gets it
-#define IDENT_AGAIN_MS	30000	// a pass left some unanswered: another pass for those this much later
-#define FIELD_TAKE_MS	(2 * FIELD_WAIT_MS + 50)	// CHIP_REG's wait for the slot: longer than an identity query holds it
-
 // The engine has one field slot, so its users take turns: the debug link's CHIP_REG (d578uv_modem_field_bytes) and
-// the identity queries below
+// the identity queries (sct_ident.h)
 static SemaphoreHandle_t field_mutex;
 
-// The baseband's answers to the Packet Interface's identity queries (Q_SW_VER, Q_PRO_STR, Q_HW_VER, Q_CID_SN),
-// in a TYPE 3 packet, asked by the modem task without waiting on the answer: one query at a
-// time, a poll looks for its answer. The software version is asked once the engine runs (VERSION's codec=); the rest
-// only once d578uv_modem_identity has been called (the diagnostics page), so the engine's field slot stays idle in
-// normal use. Asked only while the engine has nothing of its own out (sct_dmr_field_begin refuses then). One left
-// unanswered IDENT_TRIES times waits for the next pass. d578uv_modem_identity reads them
-#define IDENT_TRIES	3
-#define CODEC_PREFIX	"sct3258-"
-#define CODEC_PRE_LEN	(sizeof(CODEC_PREFIX) - 1)
-static const uint8_t ident_id[D578UV_SCT_IDENTITY] = {
-	[D578UV_SCT_SW] = 0x32, [D578UV_SCT_PRO] = 0x30, [D578UV_SCT_HW] = 0x31, [D578UV_SCT_CID] = 0x33,
-};
-static struct {
-	// VERSION's codec=: the prefix, then the Q_SW_VER answer in place, made printable and ended by a NUL
-	char codec[CODEC_PRE_LEN + SCT_DMR_FIELD_MAX + 1];
-	uint8_t d[D578UV_SCT_IDENTITY - 1][SCT_DMR_FIELD_MAX];	// the others, by q - 1
-	volatile int8_t n[D578UV_SCT_IDENTITY];	// bytes answered; -1 not yet
-	volatile bool wanted;	// d578uv_modem_identity was called
-	uint8_t q;		// the query asked now or next
-	uint8_t tries;		// ... its answers missed
-	bool asked;		// ... it is out, since at
-	uint32_t at;
-	uint32_t next_ms;	// none goes before this
-} ident = { .n = { -1, -1, -1, -1 } };
-
-static uint8_t *ident_buf(uint8_t q)
+static bool slot_take(void)
 {
-	return q == D578UV_SCT_SW ? (uint8_t *)ident.codec + CODEC_PRE_LEN : ident.d[q - 1];
+	return field_mutex != NULL && xSemaphoreTake(field_mutex, 0) == pdTRUE;
 }
 
-// The software version answer as codec= text: printable, no spaces or NULs at the end; unknown for none
-static void codec_text(uint8_t n)
+static void slot_give(void)
 {
-	char *v = ident.codec + CODEC_PRE_LEN;
-	uint8_t k = 0;
-
-	while (k < n && v[k] != 0) {
-		char c = v[k];
-		v[k++] = (c > 0x20 && c < 0x7F) ? c : '.';
-	}
-	while (k > 0 && v[k - 1] == '.')
-		k--;	// trailing spaces or padding
-	memcpy(ident.codec, CODEC_PREFIX, CODEC_PRE_LEN);
-	if (k == 0)
-		memcpy(v, "unknown", sizeof("unknown"));
-	else
-		v[k] = 0;
-}
-
-static void ident_step(uint32_t now)
-{
-	// Without the diagnostics page only the software version (q 0) is wanted
-	uint8_t last = ident.wanted ? D578UV_SCT_IDENTITY : D578UV_SCT_SW + 1;
-
-	if (field_mutex == NULL)
-		return;
-	if (!ident.asked) {
-		while (ident.q < last && ident.n[ident.q] >= 0)
-			ident.q++;	// answered in an earlier pass
-		if (ident.q >= last) {
-			uint8_t q = 0;
-			while (q < last && ident.n[q] >= 0)
-				q++;
-			if (q >= last || (int32_t)(now - ident.next_ms) < 0)
-				return;	// all answered, or the next pass not due
-			ident.q = q;
-		}
-		if ((int32_t)(now - ident.next_ms) < 0 || xSemaphoreTake(field_mutex, 0) != pdTRUE)
-			return;
-		if (!sct_dmr_field_begin(0x03, ident_id[ident.q], NULL, 0, true)) {
-			xSemaphoreGive(field_mutex);	// the engine not running (FM) or busy: later, not counted
-			ident.next_ms = now + IDENT_RETRY_MS;
-			return;
-		}
-		ident.asked = true;
-		ident.at = now;
-		return;
-	}
-	uint8_t got = 0;
-	int r = sct_dmr_field_poll(ident_buf(ident.q), SCT_DMR_FIELD_MAX, &got);
-
-	if (r == 0 && (int32_t)(now - ident.at) < FIELD_WAIT_MS)
-		return;
-	if (r == 0)
-		sct_dmr_field_cancel();
 	xSemaphoreGive(field_mutex);
-	ident.asked = false;
-	if (r > 0) {
-		if (ident.q == D578UV_SCT_SW)
-			codec_text(got);
-		ident.n[ident.q] = (int8_t)got;
-	} else if (++ident.tries < IDENT_TRIES) {
-		ident.next_ms = now + IDENT_RETRY_MS;
-		return;
-	}
-	ident.q++;
-	ident.tries = 0;
-	ident.next_ms = now + (ident.q < last ? IDENT_GAP_MS : IDENT_AGAIN_MS);
 }
+
+static const sct_ident_slot_t ident_slot = { slot_take, slot_give };
 
 int d578uv_modem_identity(uint8_t q, const uint8_t **d)
 {
-	ident.wanted = true;
-	if (q >= D578UV_SCT_IDENTITY || ident.n[q] < 0)
-		return -1;
-	*d = ident_buf(q);
-	return ident.n[q];
-}
-
-const char *d578uv_modem_codec(void)
-{
-	return ident.n[D578UV_SCT_SW] >= 0 ? ident.codec : CODEC_PREFIX "unknown";
+	return sct_ident_get(q, d);
 }
 
 static bool port_send(const uint8_t *buf, uint16_t len, void *ctx)
@@ -550,17 +471,24 @@ static const sct_dmr_port_t port = {
 	.burst_edges = d578uv_burst_edges,
 	.start_fields = start_fields,
 	.start_count = sizeof(start_fields) / sizeof(start_fields[0]),
-	.codec_tx = &hpl_mute,
+	.codec_tx = dmr_tx_writes,
+	.codec_tx_count = sizeof(dmr_tx_writes) / sizeof(dmr_tx_writes[0]),
 	.codec_rx = &codec_writes[CODEC_HPL],
 	.codec_mic_off = &mic_off,
 	.codec_mic_on = &mic_on,
 	.codec_rec = rec_mute,
 	.codec_rec_end = codec_writes,
-	.codec_rec_count = CODEC_OUTPUTS,
+	.codec_rec_count = CODEC_REC,
 	.codec_start = codec_start,
 	.codec_start_count = sizeof(codec_start) / sizeof(codec_start[0]),
 	.tx_fields = port_tx_fields,
 	.pcm_ctl = SCT3258_PCM_CTL,
+#if CONFIG_AIR
+	.spk_pull = d578uv_air_spk_pull,
+	.spk_codec = spk_on,
+	.spk_codec_end = spk_off,
+	.spk_codec_count = 3,
+#endif
 #if CONFIG_IMBE
 	.pcm_wake = port_pcm_wake,
 	.pcm_wait = port_pcm_wait,
@@ -619,7 +547,7 @@ static void modem_task(void *arg)
 			sct_host_poll(&host, &rx, on_packet, NULL);
 			port_unlock(NULL);
 			sct_dmr_poll(hal_millis());
-			ident_step(hal_millis());
+			sct_ident_step(&ident_slot, hal_millis());
 		}
 #if CONFIG_AIR
 		air_tap_poll();		// the samples of an open P25 or NXDN session (rxtap_d578uv.c)
@@ -632,7 +560,7 @@ static void modem_task(void *arg)
 // any length for a field with a length byte, such as CHAN_D's voice frames, or an ID the length table doesn't know),
 // a query the field's ID alone. Either returns the bytes of the answer copied to out (at most cap and
 // SCT_DMR_FIELD_MAX): a query's value, a raw write's answer report (a data memory read), 0 for a write's plain ACK. -1: not booted, a length the field doesn't have, the slot busy, refused or no answer in
-// FIELD_WAIT_MS
+// SCT_FIELD_WAIT_MS
 static int field_io(uint8_t type, uint8_t id, const uint8_t *data, uint8_t n, bool query, uint8_t *out, uint8_t cap)
 {
 	uint8_t got = 0;
@@ -642,12 +570,12 @@ static int field_io(uint8_t type, uint8_t id, const uint8_t *data, uint8_t n, bo
 
 	if (!booted || field_mutex == NULL || (!query && flen >= 0 && flen != n))
 		return -1;
-	if (xSemaphoreTake(field_mutex, pdMS_TO_TICKS(FIELD_TAKE_MS)) != pdTRUE)
+	if (xSemaphoreTake(field_mutex, pdMS_TO_TICKS(SCT_FIELD_TAKE_MS)) != pdTRUE)
 		return -1;
 	if (sct_dmr_field_begin(type, id, data, n, query)) {
 		int t;
 
-		for (t = 0; t < FIELD_WAIT_MS; t += 2) {
+		for (t = 0; t < SCT_FIELD_WAIT_MS; t += 2) {
 			int r = sct_dmr_field_poll(out, cap, &got);
 
 			if (r != 0) {
@@ -656,7 +584,7 @@ static int field_io(uint8_t type, uint8_t id, const uint8_t *data, uint8_t n, bo
 			}
 			vTaskDelay(pdMS_TO_TICKS(2));
 		}
-		if (t >= FIELD_WAIT_MS)
+		if (t >= SCT_FIELD_WAIT_MS)
 			sct_dmr_field_cancel();
 	}
 	xSemaphoreGive(field_mutex);
@@ -691,12 +619,25 @@ bool d578uv_modem_field(uint8_t type, uint8_t id, uint32_t *val, bool write)
 	return true;
 }
 
+// hal_radio_t.mic_gain's digital half: P25, NXDN and DMR take the microphone from the codec. A byte store each, taken
+// by the next transmission's codec writes
+void d578uv_modem_mic_gain(int8_t db)
+{
+	int g = MIC_GAIN + 2 * db;
+	uint8_t v = (uint8_t)(g < 0 ? 0 : g > MIC_GAIN_MAX ? MIC_GAIN_MAX : g);
+
+	codec_writes[CODEC_MIC].value = v;
+	rec_mute[CODEC_MIC].value = v;
+	dmr_tx_writes[1].value = v;
+}
+
 void d578uv_modem_init(void)
 {
 	sct_dmr_init(&port);
 	cal_values();
 	lock = xSemaphoreCreateRecursiveMutex();
 	field_mutex = xSemaphoreCreateMutex();
+	sct_ident_init("sct3258-");
 	xTaskCreate(modem_task, "modem", MODEM_TASK_STACK, NULL, MODEM_TASK_PRIORITY, NULL);
 #if CONFIG_IMBE
 	xTaskCreate(vocoder_task, "vocoder", VOCODER_TASK_STACK, NULL, VOCODER_TASK_PRIORITY, &vocoder);

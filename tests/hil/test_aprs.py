@@ -96,6 +96,14 @@ def _need_aprs(radio):
         skip("not_built", "built without CONFIG_APRS")
 
 
+def _rx_on(radio):
+    """Wait for APRS receive to run; when it doesn't, say whether its start failed."""
+    try:
+        radio.wait_for(lambda v: v.get("aprs.rx_listening") == "1", sections=("aprs",), what="APRS receiver on")
+    except AssertionError:
+        raise AssertionError(f"APRS receiver off: aprs.rx_start_fails={_n(_aprs(radio), 'aprs.rx_start_fails')}")
+
+
 def _aprs(radio):
     v = radio.view(["aprs"])
     v.update(radio.view(["aprs_set"]))
@@ -626,7 +634,7 @@ def _rx_on_air(radio, sdr_bench, pytestconfig, mute=False):
         if mute:
             s.set("mute", 1)
             radio.wait_for(lambda v: v.get("set.aprs_mute") == "1", sections=("aprs_set",), what="APRS audio muted")
-        radio.wait_for(lambda v: v.get("aprs.rx_listening") == "1", sections=("aprs",), what="APRS receiver on")
+        _rx_on(radio)
         v0 = _aprs(radio)
         with sdr_bench.lease():
             done = sdr_bench.fm_transmit(mhz, program, dev_hz=3000, lead_s=0.1, tail_s=0.1)
@@ -706,7 +714,7 @@ def test_aprs_rx_third_party_message(radio, sdr_bench, pytestconfig):
         text = f"RadioFoundry HIL third party {int(time.time()) % 100000}"     # new each run: not the inbox's last one
         info = f"}}{inner}>APZTST,TCPIP,{gate}*::{own:<9}:{text}"
         src, program = bench_frame(call, own, info)
-        radio.wait_for(lambda v: v.get("aprs.rx_listening") == "1", sections=("aprs",), what="APRS receiver on")
+        _rx_on(radio)
         v0 = _aprs(radio)
         with sdr_bench.lease():
             done = sdr_bench.fm_transmit(mhz, program, dev_hz=3000, lead_s=0.1, tail_s=0.1)
@@ -873,7 +881,7 @@ def test_aprs_igate_on_air(radio, sdr_bench, pytestconfig, to):
         L.vfo_set(hz)
         radio.wait_for(lambda x: x.get("rx_hz") == str(hz) and x.get("mode") == "fm", what="FM VFO")
         s.rx_setup(hz)
-        radio.wait_for(lambda x: x.get("aprs.rx_listening") == "1", sections=("aprs",), what="APRS receiver on")
+        _rx_on(radio)
         time.sleep(0.3)
         v0 = _aprs(radio)
         net0 = L.view(["net"])

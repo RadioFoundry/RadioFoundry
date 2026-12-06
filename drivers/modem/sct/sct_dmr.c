@@ -26,7 +26,7 @@
 #define REC_FRAMES		6	// encoder frames held for the MCU: a block (80 ms) and 40 ms of the MCU's lag
 // The host PCM stream (pcm_start, modem-sct.md 7.3). A block is field 0x00: `00 A0` (160 words) and the samples. The
 // chip sends the microphone's in a report (TYPE 0x20), samples LSB first; the MCU sends the speaker's as a control
-// write (TYPE 0), samples MSB first. The chip asks for each speaker block with a report of field 0x00 and one byte
+// write (TYPE 0), samples MSB first
 #define PCM_FIELD		0x00
 #define PCM_COUNT_HI		0x00
 #define PCM_COUNT_LO		0xA0
@@ -35,6 +35,9 @@
 #define PCM_AT			5	// the block's first word in the caller's buffer: the header's 9 bytes fit before it
 #define PCM_CTL_MIC		0x01	// the switch's bits (sct_dmr_port_t.pcm_ctl)
 #define PCM_CTL_SPK		0x02
+#define PCM_REQ_WAITS		0x01
+#define PCM_REQ_HALF		0x02
+#define SPK_STALE_MAX		3
 _Static_assert(PCM_AT * 2 >= PCM_HDR && (PCM_AT + AUDIO_BLOCK_SAMPLES) * 2 + 1 <= HAL_DMR_PCM_WORDS * 2,
 	       "the PCM packet fits the caller's buffer");
 
@@ -126,6 +129,9 @@ static struct {
 	// The host PCM stream (pcm_start): the caller's buffer, a speaker block made and not sent yet, a request from the
 	// chip not answered yet
 	bool pcm, pcm_ready, pcm_want;
+	uint8_t spk_session;
+	int8_t spk_half;
+	uint8_t spk_stale;
 	// A transmission uses the stream's microphone (pcm_tx), and the board's codec outputs are muted for it now
 	bool pcm_tx, pcm_muted;
 	// With the board's task (pcm_wake): a microphone block waiting for it or in its callback, and the callback running
@@ -329,12 +335,13 @@ static void codec_writes(const sct_codec_write_t *w)
 		codec_write(&w[i]);
 }
 
-// The board's codec write for transmit, and its undo once the chip is back in receive
+// The board's codec writes for transmit, and their undo once the chip is back in receive
 static void audio_tx(void)
 {
 	if (s.port->codec_tx == NULL)
 		return;
-	codec_write(s.port->codec_tx);
+	for (uint8_t i = 0; i < (s.port->codec_tx_count != 0 ? s.port->codec_tx_count : 1); i++)
+		codec_write(&s.port->codec_tx[i]);
 	s.audio_tx = true;
 }
 
@@ -1015,6 +1022,22 @@ static bool raw_answer(const sct_fields_t *it)
 	return true;
 }
 
+// Whether a speaker block goes on this request
+static bool spk_due(uint8_t st)
+{
+	int8_t half = (st & PCM_REQ_HALF) != 0;
+
+	if (s.spk_half < 0)
+		s.spk_half = half;
+	if (half != s.spk_half) {
+		if (++s.spk_stale < SPK_STALE_MAX)
+			return false;
+		s.spk_half = half;
+	}
+	s.spk_stale = 0;
+	return (st & PCM_REQ_WAITS) == 0;
+}
+
 // The speaker block the callback left in the caller's buffer, framed in place as the control write that plays it:
 // the samples MSB first, the header in the words before them, the pad after
 static void pcm_frame(void)
@@ -1042,8 +1065,18 @@ static void pcm_send(void)
 	const uint8_t *b = (const uint8_t *)(s.pcm_buf + PCM_AT) - PCM_HDR;
 
 	s.pcm_ready = s.pcm_want = false;
-	if (s.port->send(b, PCM_HDR + PCM_BYTES + 1, s.port->ctx))
+	if (s.port->send(b, PCM_HDR + PCM_BYTES + 1, s.port->ctx)) {
 		s.st.pcm_spk++;
+		s.spk_half ^= 1;
+	}
+}
+
+static void spk_answer(void);
+// A transmission on the stream (pcm_tx) with the board's speaker feed: the chip's DAC carries the board's samples
+// (sct_dmr_port_t.spk_pull) in place of the callback's speaker blocks
+static bool spk_feed(void)
+{
+	return s.pcm_tx && s.port->spk_pull != NULL;
 }
 
 // A report of the PCM stream: a microphone block (to the callback, whose speaker block goes on the chip's next
@@ -1053,7 +1086,12 @@ static bool pcm_report(const sct_fields_t *it)
 	if (!s.pcm || (it->type & SCT_TYPE_READ) == 0 || it->left < 2 || it->p[0] != PCM_FIELD)
 		return false;
 	if (it->left == 2) {
-		if (s.pcm_ready) {
+		if (spk_feed()) {
+			if (spk_due(it->p[1]))
+				spk_answer();
+		} else if (!spk_due(it->p[1])) {
+			s.pcm_want = false;
+		} else if (s.pcm_ready) {
 			pcm_send();
 		} else {
 			s.pcm_want = true;	// answered by the next block made
@@ -1101,7 +1139,7 @@ void sct_dmr_pcm_run(void)
 	s.pcm_cb(blk, blk, s.pcm_ctx);
 	lock();
 	s.pcm_busy = false;
-	if (s.pcm) {
+	if (s.pcm && !spk_feed()) {
 		pcm_frame();
 		if (s.pcm_want)
 			pcm_send();
@@ -1113,6 +1151,47 @@ void sct_dmr_pcm_run(void)
 bool sct_dmr_pcm_busy(void)
 {
 	return s.pcm_busy;
+}
+
+// The board's speaker feed (sct_dmr_port_t.spk_pull): one block a request, from the board's samples
+static void spk_answer(void);
+static bool spk_request(const sct_fields_t *it)
+{
+	if (!s.rec || s.port->spk_pull == NULL || (it->type & SCT_TYPE_READ) == 0 || it->left != 2 ||
+	    it->p[0] != PCM_FIELD)
+		return false;
+	if (spk_due(it->p[1]))
+		spk_answer();
+	return true;
+}
+
+static void spk_answer(void)
+{
+	static const uint8_t hdr[PCM_HDR] = { SCT_SYNC0, SCT_SYNC1, SCT_SYNC2, (3 + PCM_BYTES) >> 8,
+					      (uint8_t)(3 + PCM_BYTES), SCT_TYPE_CONTROL, PCM_FIELD, PCM_COUNT_HI,
+					      PCM_COUNT_LO };
+	// One buffer for the samples and the packet: they come in a byte after the header and go big endian into place
+	// in order, each written over bytes already read
+	int16_t w[(PCM_HDR + 1 + PCM_BYTES + 1) / 2];
+	uint8_t *pkt = (uint8_t *)w;
+	int16_t *blk = w + (PCM_HDR + 1) / 2;
+
+	uint16_t n = s.port->spk_pull(blk, AUDIO_BLOCK_SAMPLES, s.port->ctx);
+
+	memcpy(pkt, hdr, PCM_HDR);
+	for (uint16_t i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		uint16_t v = i < n ? (uint16_t)blk[i] : 0;
+
+		pkt[PCM_HDR + 2 * i] = (uint8_t)(v >> 8);
+		pkt[PCM_HDR + 2 * i + 1] = (uint8_t)v;
+	}
+	pkt[PCM_HDR + PCM_BYTES] = 0;
+	if (s.port->send(pkt, PCM_HDR + PCM_BYTES + 1, s.port->ctx)) {
+		s.st.pcm_spk++;
+		s.spk_half ^= 1;
+	}
+	if (n < AUDIO_BLOCK_SAMPLES)
+		s.st.pcm_spk_wait++;
 }
 
 static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
@@ -1129,7 +1208,7 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 	}
 	if (it.type & SCT_TYPE_CODEC)
 		return;		// a codec register answer: not the DMR side's
-	if (pcm_report(&it)) {
+	if (spk_request(&it) || pcm_report(&it)) {
 		sct_health_answer(&s.health, false, now_ms);
 		return;
 	}
@@ -1268,6 +1347,7 @@ static void x_play_end(void)
 // The encoder makes frames from the microphone with no call on the air (modem-sct.md 7.2): the block size first,
 // then the work mode's loop-back, which runs the encoder, and its output to the MCU. The chip reports each block of
 // four frames as a CHAN_D (packet()); its modulator stays idle, so nothing reaches the RF chip from here
+static bool pcm_switch(uint8_t bits);
 static bool x_rec_begin(void)
 {
 	static const uint8_t idle[3] = { 0, 0, 0 }, loop[3] = { 0x03, 0x03, 0x00 };
@@ -1295,6 +1375,11 @@ static bool x_rec_begin(void)
 	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
 	sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, VOCODER_IO_MCU_OUT);
 	s.rec = send(&p);
+	if (s.rec && s.port->spk_pull != NULL && s.port->pcm_ctl != 0) {
+		for (uint8_t i = 0; i < s.port->spk_codec_count; i++)
+			codec_write(&s.port->spk_codec[i]);
+		pcm_switch(PCM_CTL_SPK);
+	}
 	if (s.rec)
 		return true;
 refused:
@@ -1321,6 +1406,11 @@ static void x_rec_end(void)
 		return;
 	s.rec = false;
 	s.rec_n = 0;
+	if (s.port->spk_pull != NULL && s.port->pcm_ctl != 0) {
+		pcm_switch(0);
+		for (uint8_t i = 0; i < s.port->spk_codec_count; i++)
+			codec_write(&s.port->spk_codec_end[i]);
+	}
 	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
 	sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, 0);
 	send(&p);
@@ -1334,7 +1424,14 @@ static void x_rec_end(void)
 // the length table doesn't know: raw bytes
 static bool pcm_switch(uint8_t bits)
 {
-	const uint8_t w[5] = { 0x3F, (uint8_t)(s.port->pcm_ctl >> 8), (uint8_t)s.port->pcm_ctl, 0x00, bits };
+	if (bits & PCM_CTL_SPK) {
+		if (++s.spk_session == 0)
+			s.spk_session = 1;
+		s.spk_half = -1;
+		s.spk_stale = 0;
+	}
+	const uint8_t w[5] = { 0x3F, (uint8_t)(s.port->pcm_ctl >> 8), (uint8_t)s.port->pcm_ctl,
+			       (bits & PCM_CTL_SPK) ? s.spk_session : 0, bits };
 	sct_pkt_t p;
 
 	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
@@ -1346,12 +1443,26 @@ static bool pcm_switch(uint8_t bits)
 // stream's work mode the codec's outputs carry more than the MCU's speaker blocks (the room's sound went out at about
 // three times the deviation with silence written), and they reach the RF chip's modulation, so they are muted from
 // before key-up to after release, as the record path does
+static void spk_codec(bool on)
+{
+	if (s.port->spk_pull == NULL)
+		return;
+	for (uint8_t i = 0; i < s.port->spk_codec_count; i++)
+		codec_write(on ? &s.port->spk_codec[i] : &s.port->spk_codec_end[i]);
+}
+
 static void pcm_mute(bool on)
 {
 	if (on == s.pcm_muted)
 		return;
 	s.pcm_muted = on;
-	codec_writes(on ? s.port->codec_rec : s.port->codec_rec_end);
+	if (on) {
+		codec_writes(s.port->codec_rec);
+		spk_codec(true);
+	} else {
+		spk_codec(false);
+		codec_writes(s.port->codec_rec_end);
+	}
 }
 
 // Full duplex with no call on the air (modem-sct.md 7.3): the work mode that runs both the microphone's and the

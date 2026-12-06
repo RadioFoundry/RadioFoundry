@@ -519,7 +519,8 @@ static void tx_stop(hrc6000_air_t *a, uint32_t t, bool chip)
 	a->tx = HRC6000_AIR_RX;
 	a->gap = true;
 	a->st.tx_done++;
-	ev_push(a, AIR_EV_TX_DONE, t, 0);
+	ev_push(a, AIR_EV_TX_DONE, t, a->stalled ? 1u : 0u);
+	a->stalled = false;
 }
 
 static void key(hrc6000_air_t *a)
@@ -959,6 +960,7 @@ void hrc6000_air_poll(hrc6000_air_t *a)
 		uint32_t last = a->tx_n > 0 ? a->t_tick : a->t_begin;
 		if (a->tx != HRC6000_AIR_RX && (uint32_t)(t - last) > STALL_US) {
 			a->st.stalls++;		// no slot clock: never leave the PA up without it
+			a->stalled = true;
 			tx_stop(a, t, true);
 		}
 	}

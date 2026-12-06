@@ -200,6 +200,9 @@ spec = "docs/spec/ui.md"
 switch = "VOLUME_BAR"
 spec = "docs/spec/radio-features.md"
 
+[feature.talkaround]
+spec = "docs/spec/radio-features.md"
+
 [feature.volume_lock]
 spec = "docs/spec/radio-features.md"
 

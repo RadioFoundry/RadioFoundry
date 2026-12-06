@@ -249,7 +249,7 @@ typedef enum {
 // radio_roam_view_t.state (= roam_state_t in radio/roam.h)
 enum { RROAM_STATE_OFF, RROAM_STATE_WATCH, RROAM_STATE_SEARCH, RROAM_STATE_LOCKED, RROAM_STATE_SURVEY };
 
-// Roaming for the screens and the debug link
+// Roaming for the screens: what they show, in every view copy (radio_view_t.roam)
 typedef struct {
 	bool zone_on;		// the current zone is a roaming zone
 	uint8_t state;		// roam_state_t: 0 off (not active here), 1 watch, 2 search, 3 locked
@@ -261,20 +261,25 @@ typedef struct {
 	uint8_t home;		// the site the user picked
 	int16_t rssi_dbm;	// the current site's average, 0 = unknown
 	bool weak;		// that average is below the threshold
-	uint32_t searches, roams, stays, aborts, probes, triggers;
+	uint8_t visit;		// the site a survey visit or search is on, 0xFF = none
+	uint8_t win_conf;	// the shared beacon window: 0 unknown, 1 from one beacon, 2+ confirmed
+	uint8_t confirm;	// a confirm visit planned to this site + 1, 0 = none
+	uint32_t roams;		// moves to another site
+} radio_roam_view_t;
+
+// ... and the rest, for the debug link: radio_with_roam_detail, one copy (the view itself is copied by every task)
+typedef struct {
+	uint32_t searches, stays, aborts, probes, triggers;
 	uint16_t site_number[RADIO_ROAM_SITES];	// codeplug channel numbers
 	int16_t site_rssi[RADIO_ROAM_SITES];	// last measurement (the current site: its average), 0 = none
 	// The survey (docs/spec/dmr-roaming.md 4.8 - 4.10)
-	uint8_t visit;		// the site a survey visit or search is on, 0xFF = none
-	uint8_t win_conf;	// the shared beacon window: 0 unknown, 1 from one beacon, 2+ confirmed
 	uint32_t win_next_ms;	// ms until the next window, 0 = not known
-	uint8_t confirm;	// a confirm visit planned to this site + 1, 0 = none
 	uint32_t surveys, visits, cuts, beacons, confirms;
 	int16_t site_surv[RADIO_ROAM_SITES];	// the survey's average, 0 = none / not heard
 	uint16_t site_age_s[RADIO_ROAM_SITES];	// s since the survey measured it, 0xFFFF = never
 	uint32_t site_phase_ms[RADIO_ROAM_SITES];	// its last beacon's start in the interval (ms), UINT32_MAX = unknown
 	uint16_t site_fresh16;	// bit i: site i's survey data is fresh
-} radio_roam_view_t;
+} radio_roam_detail_t;
 #endif
 
 #if CONFIG_DMR_TRUNK
@@ -481,6 +486,9 @@ typedef struct {
 	uint8_t power;		// effective board power level index
 	bool temporary;		// a temporary change (P7) is in effect on this channel
 	uint8_t temp;		// which settings are temporary changes: RADIO_TEMP_* bits (temporary == (temp != 0))
+	uint8_t split;		// talkaround or reverse for now (RADIO_SPLIT_*, radio-features.md 6.3): ch has the
+				// frequencies and tones in effect, the channel keeps its own; temporary is set with it
+	bool split_ok;		// a duplex channel: radio_req_split can change split
 	uint8_t squelch;	// 0 = open .. 9 = tight
 	bool monitor;		// squelch held open by the user
 	bool tone_ok;		// the RX tone or code is heard (debounced; true when the channel has no RX tone)
@@ -582,6 +590,12 @@ typedef struct {
 #define RADIO_TEMP_CC		0x40u	// DMR color code (radio_req_dmr_color_code)
 #define RADIO_TEMP_MODE		0x80u	// FM <-> DMR <-> P25 <-> NXDN (radio_req_mode)
 
+// view.split: on a duplex channel, a transmit and receive frequency other than the channel's, for now
+#define RADIO_SPLIT_OFF		0u	// the channel's own: through the repeater
+#define RADIO_SPLIT_TALKAROUND	1u	// transmit on the receive frequency, the FM TX tone the RX tone
+#define RADIO_SPLIT_REVERSE	2u	// the two frequencies and FM tones swapped
+#define RADIO_SPLIT_COUNT	3u
+
 // Which tone radio_req_tone sets
 #define RADIO_TONE_TX		0x01u
 #define RADIO_TONE_RX		0x02u
@@ -625,6 +639,10 @@ bool radio_get_zone_pos(uint16_t *zone, uint16_t *pos, uint16_t *size);
 // Runs fn on the whole trunking view as published with the view, under its lock (no copy: the view is 0.5 KB); fn
 // must be short and take no other lock
 void radio_with_t3_view(void (*fn)(const radio_t3_view_t *x, void *ctx), void *ctx);
+#endif
+#if CONFIG_DMR_ROAMING
+// Roaming's detail (radio_roam_detail_t) to fn, under the view's lock: fn formats it, keeps no pointer
+void radio_with_roam_detail(void (*fn)(const radio_roam_detail_t *d, void *ctx), void *ctx);
 #endif
 // Bumped on every visible change, so the UI can redraw only when needed
 uint32_t radio_view_serial(void);
@@ -685,6 +703,9 @@ void radio_req_monitor_held_up(void);
 void radio_req_power(int8_t dir);		// temporary change of power level, wraps
 void radio_req_squelch(int8_t dir);
 void radio_req_clear_temporary(void);		// BACK on Home: revert temporary changes
+// Talkaround, reverse or the channel's own frequencies (RADIO_SPLIT_*), a temporary change on a duplex channel
+// (view.split_ok). Refused while transmitting
+void radio_req_split(uint8_t split);
 void radio_req_retune(void);			// tune again now, or after the transmission (the reference trim changed)
 void radio_req_reload(void);			// the settings' preferences changed (squelch, master power, DMR ID)
 // FM bandwidth and sub-audio. On a channel these are temporary changes (P7); in the VFO they change the VFO itself.

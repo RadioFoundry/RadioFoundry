@@ -1172,6 +1172,199 @@ static void test_slot_verified(void)
 	modem_under_test = &sim_modem;
 }
 
+// A board whose tx() leaves the receiver deaf (dmr_wake_listen), keyed on a repeater the modem has not verified yet
+// (just found): the hold listens, so the modem hears the outbound, settles the slots and the repeater stays up. Deaf
+// through the hold, the repeater counted as dropped and the key-up became a wake-up (0.7 s, the call's first bursts)
+// The modem modeled here hears the outbound again 320 ms after the receiver is back and verifies at 380 ms
+static bool deaf_listening;
+static void on_deaf_listen(bool listen) { deaf_listening = listen; if (listen) listen_on++; else listen_off++; }
+
+static void test_slot_verify_listens(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	m.slot_verified = sim_slot_verified;
+	m.cach_ticks = true;
+	modem_under_test = &m;
+	dmr_call_set_wake_listen(on_deaf_listen);
+	setup(&c);
+	slot_ok = false;
+	deaf_listening = false;
+	listen_on = listen_off = 0;
+	sim.repeater = true;
+	run_ms(100);	// just found: up, not verified
+
+	unsigned begins = sim.tx_begins, rx_ms = 0;
+	bool woke = false;
+
+	dmr_call_ptt(true);	// the radio task keys the board: deaf, except while listening
+	for (uint32_t t = 0; t < DMR_CALL_SLOT_VERIFY_MS && V()->phase != DMR_CALL_PHASE_TX_VOICE; t += 10) {
+		rx_ms = deaf_listening ? rx_ms + 10 : 0;	// deaf, the chip loses the outbound and starts over
+		sim.repeater = rx_ms >= 320;
+		slot_ok = rx_ms >= 380;
+		run_ms(10);
+		woke |= V()->phase == DMR_CALL_PHASE_TX_WAKEUP;
+	}
+	CHECK(!woke);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == begins + 1);
+	CHECK(listen_on == 1 && listen_off == 1 && !deaf_listening);	// back on the transmit set-up for the voice
+	dmr_call_ptt(false);
+	sim.repeater = true;
+	run_ms(600);
+
+	// PTT let go in the hold: the next key-up listens again, not on a stale "listening"
+	slot_ok = false;
+	listen_on = listen_off = 0;
+	dmr_call_ptt(true);
+	run_ms(100);
+	CHECK(listen_on == 1 && deaf_listening);
+	dmr_call_ptt(false);
+	run_ms(20);
+	deaf_listening = false;	// the radio task's tx_off with the phase
+	dmr_call_ptt(true);
+	run_ms(100);
+	CHECK(listen_on == 2 && deaf_listening);
+	dmr_call_ptt(false);
+	run_ms(20);
+
+	// The repeater gone at key-up: not heard within a wake-up's listen, it is woken, not held to the deny
+	deaf_listening = false;
+	sim.repeater = true;
+	run_ms(100);
+	sim.repeater = false;
+	slot_ok = false;
+	uint8_t woken = V()->wake_sent;
+
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_WAKEUP_LISTEN_MS + 100);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_WAKEUP && V()->wake_sent != woken);
+	dmr_call_ptt(false);
+	run_ms(3000);
+
+	dmr_call_set_wake_listen(NULL);
+	modem_under_test = &sim_modem;
+}
+
+// The radio task tells the call layer before it keys (dmr_call_key_listening): the board keeps receiving from the
+// key-up to the first burst, so the outbound is never lost and the modem needs no restart. Direct, the board keys
+static unsigned restarts;
+static void count_restart(void) { restarts++; }
+
+static void test_key_listening(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	m.slot_verified = sim_slot_verified;
+	m.rx_restart = count_restart;
+	m.tx_listen = NULL;	// deaf while keyed: nothing heard between our bursts
+	m.tx_listen_split = NULL;
+	m.cach_ticks = true;
+	modem_under_test = &m;
+	dmr_call_set_wake_listen(on_deaf_listen);
+	setup(&c);
+	slot_ok = false;
+	deaf_listening = false;
+	listen_on = listen_off = restarts = 0;
+	sim.repeater = true;
+	run_ms(100);
+
+	unsigned begins = sim.tx_begins, rx_ms = 0;
+	bool woke = false;
+
+	dmr_call_key_listening();
+	CHECK(listen_on == 1 && deaf_listening);	// before the board's tx()
+	dmr_call_ptt(true);
+	for (uint32_t t = 0; t < DMR_CALL_SLOT_VERIFY_MS && V()->phase != DMR_CALL_PHASE_TX_VOICE; t += 10) {
+		rx_ms = deaf_listening ? rx_ms + 10 : 0;
+		slot_ok = rx_ms >= 200;	// never deaf: the outbound stays heard
+		run_ms(10);
+		woke |= V()->phase == DMR_CALL_PHASE_TX_WAKEUP;
+	}
+	CHECK(!woke && restarts == 0);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == begins + 1);
+	CHECK(listen_on == 1 && listen_off == 1 && !deaf_listening);	// keyed at the first burst
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Verified already: keyed at once for the voice
+	slot_ok = true;
+	listen_on = listen_off = 0;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(listen_on == 1 && listen_off == 1 && !deaf_listening);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Keyed again as our over ends: deaf through that over, the radio last heard the repeater before it, but the
+	// repeater is still echoing the over. The key-up listens for it rather than waking it
+	slot_ok = true;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	run_ms(100);
+	sim.repeater = false;	// deaf from here: nothing heard through the over
+	run_ms(1400);
+	dmr_call_ptt(false);
+	for (int i = 0; i < 100 && V()->phase != DMR_CALL_PHASE_IDLE; i++)
+		run_ms(10);	// re-keyed as the over ends
+	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
+	begins = sim.tx_begins;
+	rx_ms = 0;
+	woke = false;
+	slot_ok = false;
+	listen_on = listen_off = 0;
+	uint8_t woken = V()->wake_sent;
+
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	for (uint32_t t = 0; t < DMR_CALL_SLOT_VERIFY_MS && V()->phase != DMR_CALL_PHASE_TX_VOICE; t += 10) {
+		rx_ms = deaf_listening ? rx_ms + 10 : 0;
+		sim.repeater = rx_ms >= 320;
+		slot_ok = rx_ms >= 380;
+		run_ms(10);
+		woke |= V()->phase == DMR_CALL_PHASE_TX_WAKEUP;
+	}
+	CHECK(!woke && V()->wake_sent == woken);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == begins + 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// The same, but the repeater dropped as the over ended: woken after a wake-up's listen
+	sim.repeater = false;
+	slot_ok = true;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	run_ms(1500);
+	dmr_call_ptt(false);
+	run_ms(400);
+	slot_ok = false;
+	woken = V()->wake_sent;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_OWN_ECHO_MS + DMR_CALL_WAKEUP_LISTEN_MS + 100);
+	CHECK(V()->wake_sent != woken);
+	dmr_call_ptt(false);
+	run_ms(3000);
+	sim.repeater = true;
+	run_ms(200);
+
+	// Direct: nothing to listen for, the board keys in tx()
+	c.rmo = false;
+	dmr_call_configure(&c);
+	listen_on = listen_off = 0;
+	deaf_listening = false;
+	dmr_call_key_listening();
+	CHECK(listen_on == 0 && !deaf_listening);
+	run_ms(100);
+
+	dmr_call_set_wake_listen(NULL);
+	modem_under_test = &sim_modem;
+}
+
 // A burst list of two data bursts (dmr_call_data_tx)
 static int dlist_left, dlist_err;	// dlist_err: the list's result
 static unsigned dlist_done;
@@ -4232,6 +4425,8 @@ int main(void)
 	test_rmo_wakeup();
 	test_wake_listen();
 	test_slot_verified();
+	test_slot_verify_listens();
+	test_key_listening();
 	test_data_slot_verified();
 	test_data_modem_fault();
 	test_rmo_air_slot_alignment();

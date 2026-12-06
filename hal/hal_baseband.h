@@ -46,6 +46,10 @@ typedef struct {
 	const int16_t *tx_lf;
 	uint8_t tx_lf_n, tx_lf_at;
 	uint16_t tx_lf_rate;
+	// How long after tx_start the path's deviation takes to come up to full (a coupling network settling after the
+	// key-up switched the input in): the tap sends the profile's idle symbols that long before the first queued one,
+	// so a header is not lost to the ramp. 0: none
+	uint16_t tx_settle_ms;
 	// Start sending: from the call the board clocks the queued samples out at tx_rate_hz on the now_us clock;
 	// false when it can't. Called with the transmitter keyed and the receive tap stopped (a board may share their
 	// memory)
@@ -53,8 +57,13 @@ typedef struct {
 	// Queue n samples; returns how many it took (the board buffers 40 ms or more and holds the last value when dry)
 	uint16_t (*tx_write)(const int16_t *buf, uint16_t n);
 	void (*tx_stop)(void);
+	// The path stopped taking samples (NULL: never): the tap ends the transmission with a failed AIR_EV_TX_DONE
+	// rather than key an unmodulated carrier
+	bool (*tx_failed)(void);
 	// The sample clock in microseconds (wraps); rx_read's first sample of the next call is at rx_time_us()
 	uint32_t (*now_us)(void);
+	// A sample's way from the now_us clock to the air (0: none): tx_stop comes this long after the last sample's time
+	uint16_t tx_delay_us;
 	uint32_t (*rx_time_us)(void);
 } hal_baseband_t;
 

@@ -121,7 +121,8 @@ no_features = ["USB"]
 flash_jedec = ["C84018", "852018", "EF4018", "684018"]
 calibration = true
 battery_mv = [5500, 8800]
-codec = ["049", "046"]
+# The version number of every codec build with a map in tools/rfoundry/rfoundry/codec_maps/dm32
+codec = ["032", "037", "046", "047", "048", "049", "050"]
 
 # The stock codeplug in a data flash backup (tools/backup_codeplug.py): the pages of its translation layer, each with
 # its logical block in its last byte (docs/spec/hardware-dm32.md 10.1), decoded by qdmr's dm32uv driver

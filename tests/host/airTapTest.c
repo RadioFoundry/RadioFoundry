@@ -868,6 +868,13 @@ static bool queue_next(void)
 
 static bool tx_feed = true;		// the "mode" queues on each TX_SPACE
 
+static uint32_t done_arg;
+static bool path_failed;
+static bool tx_failed_test(void)
+{
+	return path_failed;
+}
+
 static void on_tx_event(const air_event_t *ev, void *ctx)
 {
 	(void)ctx;
@@ -883,6 +890,8 @@ static void on_tx_event(const air_event_t *ev, void *ctx)
 	nkind[ev->kind & 7]++;
 	last_t[ev->kind & 7] = ev->t_us;
 	last_kind = ev->kind;
+	if (ev->kind == AIR_EV_TX_DONE)
+		done_arg = ev->arg;
 	if (ev->kind == AIR_EV_TX_STARTED)
 		started_lead = tmem.tx.lead;	// (the receiver takes the memory back after)
 	if ((ev->kind == AIR_EV_TX_SPACE || ev->kind == AIR_EV_TX_UNDERRUN) && tx_feed)
@@ -996,6 +1005,67 @@ static void testTransmit(void)
 	       started_lead, count_ev(AIR_EV_TX_SPACE), err, ncmp);
 	CHECK(err == 0 && ncmp > 864 * 19, "received back: %u errors in %u", err, ncmp);
 	air_tap.close();
+
+	// A board whose samples take a while to reach the air: done that much after the last sample, not before
+	bbt.tx_delay_us = 30000;
+	air_stream(p, 0, 864 * 4, 100, 864);
+	tx_reset_test();
+	CHECK(air_tap.open(p, on_tx_event, NULL), "open, delayed path");
+	while (air_tap.tx_space() && queue_next())
+		;
+	CHECK(air_tap.tx_begin() && tx_run(2000, 6000), "delayed path: done");
+	{
+		uint32_t end = tx_t0 + (uint32_t)((uint64_t)txw_n * 1000000u / TX_RATE);
+		int32_t d = (int32_t)(last_t[AIR_EV_TX_DONE] - end);
+
+		CHECK(d >= 30000 && d <= 32100, "delayed path: TX_DONE %d us after the last sample", (int)d);
+	}
+	air_tap.close();
+	bbt.tx_delay_us = 0;
+
+	// A board that settles after key-up: idle symbols first, TX_STARTED at the first queued one, the stream intact
+	bbt.tx_settle_ms = 100;
+	air_stream(p, 0, 864 * 6, 100, 864);
+	tx_reset_test();
+	CHECK(air_tap.open(p, on_tx_event, NULL), "open, settling");
+	while (air_tap.tx_space() && queue_next())
+		;
+	CHECK(air_tap.tx_begin() && tx_run(2000, 6000), "settling: done");
+	{
+		uint32_t settle = 100u * p->sym_rate / 1000u;
+		uint32_t want = tx_t0 + (uint32_t)((uint64_t)(started_lead + settle) * 1000000u / p->sym_rate);
+		int32_t d = (int32_t)(tev[0].t_us - want);
+
+		CHECK(tev[0].kind == AIR_EV_TX_STARTED && d >= -2 && d <= 2, "settling: TX_STARTED after %u idle symbols: off %d us",
+		      (unsigned)settle, (int)d);
+	}
+	err = tx_errors(p, &ncmp);
+	CHECK(err == 0 && ncmp > 864 * 5, "settling: received back %u errors in %u", err, ncmp);
+	air_tap.close();
+	bbt.tx_settle_ms = 0;
+
+	// A board whose path stops taking samples mid-transmission: a failed TX_DONE at the next poll, receiving again
+	bbt.tx_failed = tx_failed_test;
+	air_stream(p, 0, 864 * 20, 100, 864);
+	tx_reset_test();
+	done_arg = 0;
+	CHECK(air_tap.open(p, on_tx_event, NULL), "open, failing path");
+	while (air_tap.tx_space() && queue_next())
+		;
+	CHECK(air_tap.tx_begin(), "failing path: begin");
+	for (int i = 0; i < 10; i++) {
+		tclock += 2000;
+		air_tap_poll();
+	}
+	CHECK(count_ev(AIR_EV_TX_DONE) == 0 && done_arg == 0, "failing path: running while the path takes samples");
+	path_failed = true;
+	tclock += 2000;
+	air_tap_poll();
+	CHECK(count_ev(AIR_EV_TX_DONE) == 1 && done_arg == 1, "failing path: TX_DONE with arg 1");
+	CHECK(!tx_on && !air_tap_transmitting() && started, "failing path: the transmit tap stopped, the receive tap runs");
+	air_tap.close();
+	path_failed = false;
+	bbt.tx_failed = NULL;
 
 	// The mode queues one chunk and then nothing for a while: idle symbols, one underrun, then the rest
 	air_stream(p, 0, 864 * 2, 100, 864);

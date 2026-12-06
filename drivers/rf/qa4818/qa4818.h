@@ -46,7 +46,7 @@ typedef struct {
 #define QA4818_CTCSS_HEARD	0x0001u	// 0x60: the CTCSS tone set is heard
 #define QA4818_DCS_HEARD	0x0400u	// 0x60: the DCS code set is heard, normal polarity
 #define QA4818_DCS_INV_HEARD	0x0800u	// 0x60: ... inverted. Bit 1 shows only at a carrier's start, for any code (measured)
-#define QA4818_REG_TONE_GEN	0x70	// the TX tone generator: 0xA000 on, 0 off
+#define QA4818_REG_TONE_GEN	0x70	// the TX tone generator: 0x8000 on, gain 14:8; 0 off
 #define QA4818_REG_TONE_FREQ	0x71	// its tone: Hz x 10.32, halved (qa4818_tone_word)
 #define QA4818_REG_VOICE	0x64	// voice amplitude, the VOX detector's input (BK4819 map)
 #define QA4818_REG_NOISE	0x65	// bits 6:0
@@ -174,8 +174,8 @@ void qa4818_dmr_tx(qa4818_t *c, uint32_t hz);
 void qa4818_tx_tone(qa4818_t *c, qa4818_tone_t type, uint16_t value, uint8_t cal_ctcss, uint8_t cal_dcs);
 void qa4818_tx_drive(qa4818_t *c, uint32_t hz, bool wide, uint8_t drive, uint8_t level);
 // The analog microphone's level, after qa4818_fm_tx(): 0x18 = 0x125 | gain << 11 and page 1 0x17 = 0x200 | cal << 3.
-// gain is one of the levels 2..7 (QA4818_MIC_GAIN_DEFAULT its default), cal the factory MIC byte 0..0x3F. Digital
-// transmit has fixed values (qa4818_dmr_tx)
+// gain is a code 0..15 (its levels don't rise in code order), cal 0..0x3F the microphone AGC's target: a high one
+// brings every code to the same level. Digital transmit has fixed values (qa4818_dmr_tx)
 #define QA4818_MIC_GAIN_DEFAULT	4u
 void qa4818_mic_level(qa4818_t *c, uint8_t gain, uint8_t cal);
 // Drive off (0x40 = 0, 0x51 level 0), at the end of a transmission

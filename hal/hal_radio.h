@@ -48,8 +48,10 @@ typedef struct {
 	// it (hrc_dmr_tx_end, stm32_hrc_dmr_tx_end). False: nothing done, the core calls tx_off(). NULL = always tx_off()
 	bool (*dmr_tx_end)(void);
 	// Optional (DMR): for a board whose tx() leaves the receiver deaf between bursts (RF chips held on the transmit
-	// frequency). true: a repeater wake-up burst has gone, receive on the last rx() settings for the answer; false: back
-	// to the transmit set-up of the last tx(), for the next burst. NULL: the modem switches between bursts by itself.
+	// frequency). true: a repeater wake-up burst has gone, or a key-up waits for the modem's slot_verified: receive on
+	// the last rx() settings; false: back to the transmit set-up of the last tx(), for the next burst. true while not
+	// keyed (just before tx(), through a repeater): that tx() only arms and the receiver stays on until false.
+	// NULL: the modem switches between bursts by itself.
 	// Called only where board.mk says BOARD_PACKET_MODEM := y (hal_traits.h)
 	void (*dmr_wake_listen)(bool listen);
 	void (*status)(radio_status_t *st);
@@ -119,10 +121,10 @@ typedef struct {
 	// receiver's readings tells a carrier from an empty channel in AM, with its own scale and receiver gain taken into
 	// account. False: out of band or the board can't. NULL = no AM on this radio
 	bool (*rx_am)(uint32_t hz, radio_bw_t bw);
-	// Optional: the microphone gain of FM and DMR transmissions, db relative to the board's own levels (the Mic gain
-	// setting, -10..+10; core/radio/mic_gain.h). The board only stores it and applies it at the next transmission
-	// start, so any task may call it. NULL = no gain in the board's audio path: DMR then scales the samples before the
-	// vocoder and FM stays as it is
+	// Optional: the microphone gain of FM and digital voice transmissions, db relative to the board's own levels (the
+	// Mic gain setting, -10..+10; core/radio/mic_gain.h), to the nearest step the board's gain has. The board only
+	// stores it and applies it at the next transmission start, so any task may call it. NULL = no gain in the board's
+	// audio path: the digital modes then scale the samples before the vocoder and FM stays as it is
 	void (*mic_gain)(int8_t db);
 	// Optional: dB of gain on the mic PCM before DMR's vocoder encoder, at the setting's middle step, for a board
 	// whose mic reaches the PCM quieter than other radios send it: one radio's digital voice decoded 13 dB under

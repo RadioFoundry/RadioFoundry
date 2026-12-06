@@ -85,8 +85,8 @@ class Radio:
             self.link.tx_limit()
 
     def levels(self):
-        """[(name, drive)] per power level at this frequency (the core view's power names and tx_drive)"""
-        v = self.view()
+        """[(name, drive)] per power level at this frequency (the core view's power names, the power section's tx_drive)"""
+        v = self.link.view(["core", "power"])
         n = int(v.get("power_count", "0"))
         drives = [int(x) for x in v.get("tx_drive", "").split("/") if x]
         if len(drives) != n:

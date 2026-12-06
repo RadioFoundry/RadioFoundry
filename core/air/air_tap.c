@@ -60,6 +60,7 @@ typedef struct {
 	bool quiet;			// inside tx_begin: the events wait for the poll
 	uint8_t space_due;		// chunks that left the queue while quiet
 	uint8_t tail;			// symbols of nothing still to send after the last
+	uint16_t settle, settle0;	// idle symbols still to send before the first queued one (hal_baseband_t.tx_settle_ms)
 	uint8_t idle_at;
 	uint8_t pend_n, pend_at;	// samples of the last symbol the tap has not taken yet
 	uint32_t t0_us;			// when sample 0 went out
@@ -109,11 +110,16 @@ static uint32_t fit(const air_profile_t *p)
 	return f ? f | cfg->fit_flags : 0;
 }
 
-static void emit(uint8_t kind, uint32_t t_us)
+static void emit_arg(uint8_t kind, uint32_t t_us, uint32_t arg)
 {
-	air_event_t ev = { .kind = kind, .t_us = t_us, .arg = 0, .chunk = NULL };
+	air_event_t ev = { .kind = kind, .t_us = t_us, .arg = arg, .chunk = NULL };
 
 	cb(&ev, cb_ctx);
+}
+
+static void emit(uint8_t kind, uint32_t t_us)
+{
+	emit_arg(kind, t_us, 0);
 }
 
 // The soft modem's chunks to the session (inside air_tap_poll, on the board's task)
@@ -245,6 +251,12 @@ static uint32_t tx_time(void)
 // nothing to send now (more may come), or the tail is out (state TX_DRAIN)
 static bool next_sym(uint8_t *dibit, int32_t ahead)
 {
+	if (tx.settle) {
+		tx.settle--;
+		*dibit = (uint8_t)((prof->idle >> (6 - 2 * tx.idle_at)) & 3);
+		tx.idle_at = (uint8_t)((tx.idle_at + 1) & 3);
+		return true;
+	}
 	if (tx.count) {
 		*dibit = air_sym_get(tx.syms[tx.head], tx.at);
 		if (++tx.at == tx.len[tx.head]) {
@@ -320,6 +332,7 @@ static bool tx_begin(void)
 		if (air_softmodem_tx_open(cfg->tx, prof, bb)) {
 			tx.state = TX_RUN;
 			tx.tail = air_softmodem_tx_tail(cfg->tx);
+			tx.settle = tx.settle0 = (uint16_t)(((uint32_t)bb->tx_settle_ms * prof->sym_rate) / 1000u);
 			tx.us_q16 = (uint32_t)((1000000ull << 16) / bb->tx_rate_hz);
 			tx.written = 0;
 			tx.pend_n = tx.pend_at = 0;
@@ -362,8 +375,9 @@ static void tx_poll(void)
 
 	if (!tx.started) {
 		tx.started = true;
-		// The first queued symbol's center: after the transmitter's look-ahead
-		emit(AIR_EV_TX_STARTED, tx.t0_us + (uint32_t)(((uint64_t)cfg->tx->lead * cfg->tx->sps * tx.us_q16) >> 16));
+		// The first queued symbol's center: after the settling symbols and the transmitter's look-ahead
+		emit(AIR_EV_TX_STARTED, tx.t0_us + (uint32_t)(((uint64_t)(cfg->tx->lead + tx.settle0) * cfg->tx->sps *
+								  tx.us_q16) >> 16));
 	}
 	while (tx.space_due && tx.state >= TX_RUN) {
 		tx.space_due--;
@@ -374,8 +388,14 @@ static void tx_poll(void)
 		tx.t0_us += now - tx_time();
 		emit(AIR_EV_TX_UNDERRUN, now);
 	}
+	if (bb->tx_failed != NULL && bb->tx_failed()) {
+		tx_halt();
+		rx_begin();
+		emit_arg(AIR_EV_TX_DONE, bb->now_us(), 1);	// the clock after tx_stop: a stalled one lags the air
+		return;
+	}
 	tx_fill(now);
-	if (tx.state == TX_DRAIN && (int32_t)(now - tx_time()) >= 0) {
+	if (tx.state == TX_DRAIN && (int32_t)(now - tx_time()) >= (int32_t)bb->tx_delay_us) {
 		bb->tx_stop();
 		tx_reset();
 		rx_begin();

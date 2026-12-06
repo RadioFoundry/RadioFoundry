@@ -753,6 +753,7 @@ static void count(const p25_engine_view_t *ev)
 	stats.rx_chunks += a->rx_chunks - air_base.rx_chunks;
 	stats.tx_underruns += a->tx_underruns - air_base.tx_underruns;
 	stats.tx_syms += a->tx_syms - air_base.tx_syms;
+	stats.tx_failed += a->tx_failed - air_base.tx_failed;
 	call_base = *c;
 	air_base = *a;
 }
@@ -961,9 +962,14 @@ void radio_p25_tx_clear(void)
 	}
 }
 
+static bool p25_tx_failed(void)
+{
+	return mem != NULL && p25_engine_tx_failed(&mem->eng);
+}
+
 const radio_air_ops_t radio_p25_air = {
 	radio_p25_running, p25_no_tx, radio_p25_tx_prepare, radio_p25_tx_go, radio_p25_tx_stop, radio_p25_tx_abort,
-	radio_p25_tx_state, radio_p25_tx_clear,
+	radio_p25_tx_state, radio_p25_tx_clear, p25_tx_failed,
 };
 
 #ifndef HAL_VOCODER_LEND_BYTES

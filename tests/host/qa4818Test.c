@@ -363,11 +363,13 @@ static void test_tx_tones(void)
 	CHECK(qa4818_drive_raw(0x3900, 0x32, true) == 0x3864);
 	CHECK(qa4818_drive_raw(0x3900, 0xB4, false) == 0x3868);	// level << 1 carries: one step down
 	CHECK(qa4818_drive_raw(0x3900, 0xB4, true) == 0x3768);
-	CHECK(qa4818_tone_drive_word(446000000u, false) == 0x3964);
-	CHECK(qa4818_tone_drive_word(300000000u, false) == 0x3868);	// "above 300 MHz", not "at least"
-	CHECK(qa4818_tone_drive_word(222000000u, false) == 0x3868);
-	CHECK(qa4818_tone_drive_word(200000000u, false) == 0x3704);
-	CHECK(qa4818_tone_drive_word(146520000u, true) == 0x3604);
+	CHECK(qa4818_tone_drive_word(446000000u, false) == 0x3884);	// the measured 1.8 kHz words
+	CHECK(qa4818_tone_drive_word(446000000u, true) == 0x3784);
+	CHECK(qa4818_tone_drive_word(300000000u, false) == 0x3788);	// "above 300 MHz", not "at least"
+	CHECK(qa4818_tone_drive_word(222000000u, false) == 0x3788);
+	CHECK(qa4818_tone_drive_word(200000000u, false) == 0x3624);
+	CHECK(qa4818_tone_drive_word(146520000u, false) == 0x3624);
+	CHECK(qa4818_tone_drive_word(146520000u, true) == 0x3524);
 	CHECK(qa4818_line_drive_word(446000000u, false, 0x40) == 0x3980);
 	CHECK(qa4818_line_drive_word(222000000u, false, 0x40) == 0x3880);
 	CHECK(qa4818_line_drive_word(146520000u, true, 0x40) == 0x3680);
@@ -382,16 +384,16 @@ static void test_tx_tones(void)
 	qa4818_tone_start(&c, 1750);
 	SEQ(&f, 0,
 	    { 0x7F, 1 }, { 0x19, 0x7800 }, { 0x7F, 0 }, { 0x40, 0x3964 }, { 0x7F, 1 }, { 0x1B, 0x0005 }, { 0x7F, 0 },
-	    { 0x70, 0 }, { 0x71, 0x2346 }, { 0x70, 0xA000 });
+	    { 0x70, 0 }, { 0x71, 0x2346 }, { 0x70, 0xFF00 });
 	// A new tone while one sounds (the roger beep's second step): a running generator keeps its tone until it goes
 	// off, so the new word goes in with the generator off
 	int n = f.n;
 	qa4818_tone_start(&c, 900);
-	SEQ(&f, n, { 0x70, 0 }, { 0x71, 0x1224 }, { 0x70, 0xA000 });
+	SEQ(&f, n, { 0x70, 0 }, { 0x71, 0x1224 }, { 0x70, 0xFF00 });
 	n = f.n;
 	qa4818_tone_gen(&c, false);
 	qa4818_tone_gen(&c, true);
-	SEQ(&f, n, { 0x70, 0 }, { 0x70, 0xA000 });
+	SEQ(&f, n, { 0x70, 0 }, { 0x70, 0xFF00 });
 
 	// The microphone again: 0x1B, the microphone's level (0x18, page 1 0x17), the generator off, then the voice drive
 	// with 0x51's level (read-modify-write)
@@ -411,6 +413,9 @@ static void test_tx_tones(void)
 	n = f.n;
 	qa4818_mic_level(&c, 2, 0xFF);
 	SEQ(&f, n, { 0x18, 0x1125 }, { 0x7F, 1 }, { 0x17, 0x03F8 }, { 0x7F, 0 });
+	n = f.n;
+	qa4818_mic_level(&c, 15, 0x37);
+	SEQ(&f, n, { 0x18, 0x7925 }, { 0x7F, 1 }, { 0x17, 0x03B8 }, { 0x7F, 0 });
 
 	// The audio input pin (DTMF): 0x18 and page 1 0x17 bit 0 as well
 	n = f.n;

@@ -17,19 +17,16 @@
 #include "aprs/afsk.h"
 
 #define QUEUE_LEN	2		// frames waiting for the air
+#define QUEUE_HDR	4u		// each frame in the pool: length (16 bits), kind, tries, then the frame
+#define QUEUE_POOL	(2u * QUEUE_HDR + AX25_FRAME_MAX + 144u)	// the longest frame, then one of ours: a message
+					// with a 3-hop path is 121 B
 #define TONES_BYTES	512		// one transmission: preamble, frames, tail (4096 symbols, 3.4 s)
 #if CONFIG_APRS_RX
-#define OUT_RING	512		// KISS bytes for the host: received frames, iGate lines
+#define OUT_RING	512		// frames for the host: received frames, iGate lines
 #else
 #define OUT_RING	256		// only our own lines to APRS-IS
 #endif
 
-typedef struct {
-	uint16_t len;
-	uint8_t kind;
-	uint8_t tries;
-	uint8_t data[AX25_FRAME_MAX];
-} qframe_t;
 #endif
 
 typedef struct {
@@ -48,7 +45,8 @@ typedef struct {
 	bool me_ok;
 	uint8_t block;
 	bool cp_writing;	// aprs_to_codeplug runs: the record and its markers in settings may differ for a moment
-	qframe_t q[QUEUE_LEN];
+	uint8_t q[QUEUE_POOL];	// the queue's frames back to back (QUEUE_HDR each), oldest first
+	uint16_t q_used;
 	uint8_t qn;
 	uint8_t taken;		// frames in the transmission under way
 	uint32_t rf_next_ms;	// no transmission before
@@ -64,13 +62,23 @@ typedef struct {
 		bool want_ack;
 	} out;
 	uint16_t msg_seq;
-	uint8_t ring[OUT_RING];
+	uint8_t ring[OUT_RING];		// frames for the host, each a 16-bit length, the type byte and the data
 	uint16_t r_head, r_len;
+	uint16_t o_left;		// aprs_host_output: bytes of the frame under way still to encode
+	uint8_t o_esc;			// its escape's second byte, still to send (0: none)
+	bool o_mid;			// its closing FEND still to send
 	uint8_t host_tokens;
 	uint32_t host_refill_ms;
 	uint32_t ident_ms;
 	uint32_t cp_serial;
-	char info[AX25_INFO_MAX + 1];	// scratch for information fields (under the lock)
+	// Scratch, under the lock: each use ends before the next starts (aprs_rx_frame queues its ack before it builds
+	// the gate line), so the two share the space
+	union {
+		char info[AX25_INFO_MAX + 1];	// an information field
+#if CONFIG_APRS_RX
+		char gate[AX25_TNC2_MAX + 20];	// a received frame as an APRS-IS line
+#endif
+	};
 #if CONFIG_APRS_RX
 	aprs_station_t st[APRS_STATIONS];
 	uint8_t nst;
@@ -82,8 +90,6 @@ typedef struct {
 	uint16_t rx_peak;
 	uint32_t rx_start_fails, rx_retry_ms;	// starts the board refused; the next try (RX_RETRY_MS later)
 	bool rx_retry_wait;			// the last start was refused: wait for rx_retry_ms
-	int16_t rxbuf[160];
-	char gate[AX25_TNC2_MAX + 20];
 #endif
 #endif
 } aprs_state_t;

@@ -49,11 +49,11 @@ static uint32_t off_ms;		// the UI stopped the watch (the radio view may still s
 // quick settings show it (its changes for now included) while the receiver is on the other one
 typedef struct {
 	bool valid;
-	bool vfo, temporary, am, vox_on;
+	bool vfo, temporary, am, vox_on, split_ok;
 	uint16_t zone_index, zone_pos, zone_size, channel_number, tot_s;
 	char zone_name[CODEPLUG_NAME_LEN + 1];
 	channel_t ch;
-	uint8_t power, temp, squelch;
+	uint8_t power, temp, squelch, split;	// split: talkaround or reverse (RADIO_SPLIT_*), the key's next step
 #if CONFIG_DMR
 	bool active, rmo, alias_tx, target_private, target_manual, hear_all_latch;
 	uint8_t cc, ts;
@@ -69,7 +69,9 @@ static bool refill[2];		// snap[i] changed what pane i shows
 static zone_t z;
 // The same for a channel record and a contact
 static channel_t tmp_ch;
+#if CONFIG_DMR
 static contact_t tmp_c;
+#endif
 
 static ui_dual_t *dual(void) { return &ui_st.dual; }
 
@@ -291,6 +293,8 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 	s->power = v->power;
 	s->temp = v->temp;
 	s->squelch = v->squelch;
+	s->split = v->split;
+	s->split_ok = v->split_ok;
 #if CONFIG_DMR
 	s->active = v->dmr.active;
 	s->rmo = v->dmr.rmo;
@@ -337,6 +341,8 @@ static void snap_put(uint8_t i, radio_view_t *v)
 	v->power = s->power;
 	v->temp = s->temp;
 	v->squelch = s->squelch;
+	v->split = s->split;
+	v->split_ok = s->split_ok;
 #if CONFIG_DMR
 	v->dmr.active = s->active;
 	v->dmr.rmo = s->rmo;
@@ -379,6 +385,9 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 	s->tot_s = v->tot_s;
 	s->power = s->ch.power != CODEPLUG_POWER_DEFAULT ? s->ch.power : v->power;	// the default level, as on the other
 	s->squelch = v->squelch;
+	// A stored duplex channel (radio-features.md 6.3), for the key's toast until the receiver visits it; the radio
+	// core has the last word (a trunked channel). No split yet (memset)
+	s->split_ok = !s->vfo && !s->ch.rx_only && s->ch.tx_hz != s->ch.rx_hz;
 #if CONFIG_DMR
 	s->active = s->ch.mode == RADIO_MODE_DMR;
 	s->cc = s->ch.color_code;

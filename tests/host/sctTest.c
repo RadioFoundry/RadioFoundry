@@ -11,6 +11,7 @@
 #include "modem/sct/sct_pkt.h"
 #include "modem/sct/sct_host.h"
 #include "modem/sct/sct_dmr.h"
+#include "modem/sct/sct_ident.h"
 #include "modem/sct/sct3258_boot.h"
 
 static int failures;
@@ -2342,8 +2343,8 @@ static void test_rec(void)
 	sct_dmr_init(&port);
 }
 
-// The host PCM stream (pcm_start): the work mode and the switch on, each microphone report (LSB first) to the
-// callback, the block it leaves sent MSB first on the chip's request, one per request; the switch off at the end
+// The host PCM stream (pcm_start): the work mode and the switch on, each microphone report to the callback, its
+// block sent back on a speaker request, the switch off at the end
 static int pcm_calls;
 static int16_t pcm_last_mic0;
 
@@ -2371,9 +2372,10 @@ static void chip_mic(int16_t first, uint32_t now)
 	sct_dmr_packet(p, 9 + 320 + 1, now);
 }
 
-static void chip_spk_request(uint32_t now)
+// The chip's speaker request
+static void chip_spk_request(uint8_t state, uint32_t now)
 {
-	static const uint8_t r[] = { 0x00, 0x00 };
+	const uint8_t r[] = { 0x00, state };
 
 	chip_packet(r, sizeof(r), SCT_TYPE_READ, now);
 }
@@ -2393,6 +2395,71 @@ static bool spk_block_is(int i, int16_t first)
 			return false;
 	}
 	return true;
+}
+
+// The record path's speaker feed (spk_pull): the codec writes and the switch at the start, blocks on the requests,
+// the switch off at the end. A late request after the end goes unanswered
+static int16_t spk_next;
+static uint16_t spk_pull_test(int16_t *s, uint16_t n, void *ctx)
+{
+	(void)ctx;
+	for (uint16_t i = 0; i < n; i++)
+		s[i] = (int16_t)(2 * (spk_next + i));	// as spk_block_is() wants, first = spk_next
+	spk_next = (int16_t)(spk_next + n);
+	return n;
+}
+
+static void test_rec_spk(void)
+{
+	static const sct_codec_write_t to_rf = { 0, 0x3F, 0xDA }, from_rf = { 0, 0x3F, 0xD6 };
+	static const uint8_t on[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4 };
+	static const uint8_t off[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4, 0x00, 0x00 };
+	sct_dmr_port_t pr = port;
+	uint8_t first;
+
+	pr.pcm_ctl = 0x7DF4;
+	pr.spk_pull = spk_pull_test;
+	pr.spk_codec = &to_rf;
+	pr.spk_codec_end = &from_rf;
+	pr.spk_codec_count = 1;
+	sct_dmr_init(&pr);
+	nsent = 0;
+	CHECK(m->rec_begin());
+	CHECK(nsent == 6 && is_codec(4, &to_rf) && memcmp(sent[5].pkt, on, sizeof(on)) == 0 && sent[5].pkt[9] != 0 &&
+	      sent[5].pkt[10] == 0x02);
+	first = sent[5].pkt[9];
+	nsent = 0;
+	spk_next = 0;
+	chip_spk_request(0x02, 100);
+	CHECK(nsent == 1 && spk_block_is(0, 0));
+	chip_spk_request(0x02, 120);
+	CHECK(nsent == 1);
+	chip_spk_request(0x01, 121);
+	CHECK(nsent == 1);
+	chip_spk_request(0x00, 140);
+	CHECK(nsent == 2 && spk_block_is(1, AUDIO_BLOCK_SAMPLES));
+	// A speaker request is the chip answering: it ends a run of misses
+	{
+		uint8_t v = 0;
+		sct_health_t h;
+
+		CHECK(sct_dmr_field_begin(SCT_TYPE_CONTROL, 0x2F, &v, 1, false));
+		sct_dmr_field_cancel();
+		sct_dmr_get_health(&h);
+		CHECK(h.misses == 1);
+		chip_spk_request(0x02, 160);
+		sct_dmr_get_health(&h);
+		CHECK(h.misses == 0);
+	}
+	nsent = 0;
+	m->rec_end();
+	CHECK(nsent >= 2 && memcmp(sent[0].pkt, off, sizeof(off)) == 0 && is_codec(1, &from_rf));
+	nsent = 0;
+	chip_spk_request(0x02, 160);
+	CHECK(nsent == 0);
+	CHECK(m->rec_begin() && sent[5].pkt[9] != first && sent[5].pkt[9] != 0);
+	m->rec_end();
+	sct_dmr_init(&port);
 }
 
 static int pcm_wakes, pcm_waits;
@@ -2431,12 +2498,13 @@ static void test_pcm(void)
 	static const uint8_t setup[] = { SCT_F_CARRIER_READY, 0, SCT_F_WORK_MODE, 0, 0, 0, SCT_F_PROCESS_MODE, 0x02 };
 	static const uint8_t duplex[] = { SCT_F_WORK_MODE, 0x03, 0x00, 0x00 };
 	static const uint8_t io_off[] = { SCT_F_VOCODER_IO_SET, 0x00 };
-	static const uint8_t on[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4, 0x00, 0x03 };
+	static const uint8_t on[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4 };
 	static const uint8_t off[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4, 0x00, 0x00 };
 	static const uint8_t idle[] = { SCT_F_WORK_MODE, 0, 0, 0 };
 	static int16_t buf[HAL_DMR_PCM_WORDS];
 	sct_dmr_port_t pr = port;
 	sct_dmr_stats_t st;
+	uint8_t session;
 
 	// No switch on the port: refused
 	sct_dmr_init(&port);
@@ -2455,43 +2523,53 @@ static void test_pcm(void)
 	CHECK(m->pcm_start(buf, pcm_cb, NULL));
 	CHECK(nsent == 4 && pkt_is(0, SCT_TYPE_DMR, setup, sizeof(setup)) &&
 	      pkt_is(1, SCT_TYPE_DMR, duplex, sizeof(duplex)) && pkt_is(2, SCT_TYPE_CONTROL, io_off, sizeof(io_off)) &&
-	      sent[3].len == sizeof(on) + 1 && memcmp(sent[3].pkt, on, sizeof(on)) == 0);
+	      sent[3].len == sizeof(on) + 3 && memcmp(sent[3].pkt, on, sizeof(on)) == 0 && sent[3].pkt[9] != 0 &&
+	      sent[3].pkt[10] == 0x03);
+	session = sent[3].pkt[9];
 	CHECK(!m->play_begin() && !m->rec_begin() && !m->pcm_start(buf, pcm_cb, NULL));
 
 	// The chip's first request comes before any block: answered by the first one made
 	nsent = 0;
-	chip_spk_request(100);
+	chip_spk_request(0x00, 100);
 	CHECK(nsent == 0);
 	mic_run(-300, 105);
 	CHECK(pcm_calls == 1 && pcm_last_mic0 == -300 && nsent == 1 && spk_block_is(0, -300));
-	// Steady state: a block, then the request for the next
 	mic_run(1000, 125);
 	CHECK(pcm_calls == 2 && nsent == 1);
-	chip_spk_request(126);
+	chip_spk_request(0x02, 126);
 	CHECK(nsent == 2 && spk_block_is(1, 1000));
-	// A block the chip never asked for is replaced by the next; a second request with none made waits
 	mic_run(2000, 145);
 	mic_run(3000, 165);
-	chip_spk_request(166);
-	chip_spk_request(167);
+	chip_spk_request(0x00, 166);
+	chip_spk_request(0x00, 167);
 	CHECK(nsent == 3 && spk_block_is(2, 3000));
+	chip_spk_request(0x02, 168);
 	mic_run(4000, 185);
 	CHECK(nsent == 4 && spk_block_is(3, 4000));
+	chip_spk_request(0x01, 186);
+	mic_run(4500, 205);
+	CHECK(nsent == 4);
+	chip_spk_request(0x02, 206);
+	chip_spk_request(0x02, 207);
+	CHECK(nsent == 4);
+	chip_spk_request(0x02, 208);
+	CHECK(nsent == 5 && spk_block_is(4, 4500));
 	sct_dmr_get_stats(&st);
-	CHECK(st.pcm_mic == 5 && st.pcm_spk == 4 && st.pcm_spk_lost == 1 && st.pcm_spk_wait == 2 && st.rx_bad == 0);
+	CHECK(st.pcm_mic == 6 && st.pcm_spk == 5 && st.pcm_spk_lost == 1 && st.pcm_spk_wait == 2 && st.rx_bad == 0);
 
-	// A chip restart clears the switch: set up again
+	// A chip restart: set up again
 	nsent = 0;
 	sct_dmr_restarted(true, 300);
-	CHECK(nsent == 4 && memcmp(sent[3].pkt, on, sizeof(on)) == 0);
+	CHECK(nsent == 4 && memcmp(sent[3].pkt, on, sizeof(on)) == 0 && sent[3].pkt[9] != session &&
+	      sent[3].pkt[9] != 0);
 
 	// The end: the switch off and the work mode idle; a report after it goes nowhere
 	nsent = 0;
 	m->pcm_stop();
 	CHECK(nsent == 2 && memcmp(sent[0].pkt, off, sizeof(off)) == 0 && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
 	mic_run(5000, 400);
-	chip_spk_request(401);
-	CHECK(pcm_calls == 5 && nsent == 2);
+	chip_spk_request(0x00, 401);
+	CHECK(pcm_calls == 6 && nsent == 2);
 	m->pcm_stop();
 	CHECK(nsent == 2);
 
@@ -2507,6 +2585,64 @@ static void test_pcm(void)
 	CHECK(m->start(&cfg, on_event, NULL));
 	CHECK(nsent > 2 && memcmp(sent[0].pkt, off, sizeof(off)) == 0 && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
 	m->stop();
+	sct_dmr_init(&port);
+}
+
+// A P25 transmission on the stream with the board's speaker feed (spk_pull): the codec writes and the feed's at
+// key-up, the chip's DAC takes the board's samples, not the callback's blocks, while the callback still gets the
+// microphone; release undoes them in reverse
+static void test_pcm_spk(void)
+{
+	static const sct_codec_write_t lol_mute = { 1, 0x12, 0x40 }, lol_level = { 1, 0x12, 0x05 };
+	static const sct_codec_write_t to_rf = { 0, 0x3F, 0xDA }, from_rf = { 0, 0x3F, 0xD6 };
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	sct_dmr_port_t pr = port;
+	int n0, calls;
+
+	pr.pcm_ctl = 0x7DF4;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	pr.codec_rec = &lol_mute;
+	pr.codec_rec_end = &lol_level;
+	pr.codec_rec_count = 1;
+	pr.spk_pull = spk_pull_test;
+	pr.spk_codec = &to_rf;
+	pr.spk_codec_end = &from_rf;
+	pr.spk_codec_count = 1;
+	sct_dmr_init(&pr);
+	pcm_stop_in_cb = false;
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+
+	// Receive: the callback's blocks
+	nsent = 0;
+	chip_spk_request(0x00, 100);
+	mic_run(-300, 105);
+	CHECK(nsent == 1 && spk_block_is(0, -300));
+
+	// Key-up: the record path's writes, then the feed's
+	nsent = 0;
+	m->pcm_tx(true);
+	CHECK(nsent == 2 && is_codec(0, &lol_mute) && is_codec(1, &to_rf));
+
+	// The microphone still reaches the callback, whose block isn't sent; the requests take the board's samples
+	nsent = 0;
+	calls = pcm_calls;
+	mic_run(1000, 125);
+	CHECK(pcm_calls == calls + 1 && pcm_last_mic0 == 1000 && nsent == 0);
+	spk_next = 0;
+	chip_spk_request(0x02, 126);
+	chip_spk_request(0x00, 146);
+	CHECK(nsent >= 1 && spk_block_is(0, 0));
+	n0 = nsent;
+	chip_spk_request(0x02, 166);
+	chip_spk_request(0x00, 186);
+	CHECK(nsent > n0 && spk_block_is(n0, (int16_t)(n0 * AUDIO_BLOCK_SAMPLES)));
+
+	// Release: the feed's writes undone, then the record path's
+	nsent = 0;
+	m->pcm_tx(false);
+	CHECK(nsent == 2 && is_codec(0, &from_rf) && is_codec(1, &lol_level));
+	m->pcm_stop();
 	sct_dmr_init(&port);
 }
 
@@ -2598,7 +2734,7 @@ static void test_pcm_task(void)
 	pcm_stop_in_cb = false;
 	CHECK(m->pcm_start(buf, pcm_cb_task, NULL));
 	nsent = 0;
-	chip_spk_request(100);
+	chip_spk_request(0x00, 100);
 	chip_mic(-300, 105);
 	CHECK(pcm_wakes == 1 && pcm_calls == 0 && nsent == 0 && !sct_dmr_pcm_busy());
 	chip_mic(500, 125);
@@ -2613,12 +2749,12 @@ static void test_pcm_task(void)
 	// The next block after the run, and its request
 	chip_mic(1000, 145);
 	sct_dmr_pcm_run();
-	chip_spk_request(146);
+	chip_spk_request(0x02, 146);
 	CHECK(pcm_wakes == 2 && pcm_calls == 2 && nsent == 2 && spk_block_is(1, 1000));
 
 	// A stop during the run: the switch off at once, the wait, no block after; a start again once the run ended
 	nsent = 0;
-	chip_spk_request(165);
+	chip_spk_request(0x00, 165);
 	chip_mic(2000, 166);
 	pcm_stop_in_cb = true;
 	sct_dmr_pcm_run();
@@ -2682,6 +2818,74 @@ static void test_field_raw(void)
 	sct_dmr_field_cancel();
 }
 
+// The identity queries: codec= from Q_SW_VER, one query at a time and only with the field slot taken, the rest asked
+// only once read, an unanswered query asked again later
+static int slot_held, slot_free = 1;
+static bool slot_take(void)
+{
+	if (!slot_free || slot_held)
+		return false;
+	slot_held = 1;
+	return true;
+}
+static void slot_give(void)
+{
+	CHECK(slot_held);
+	slot_held = 0;
+}
+
+static void test_ident(void)
+{
+	static const sct_ident_slot_t slot = { .take = slot_take, .give = slot_give };
+	const uint8_t slot_ok[] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x00, SCT_F_DMR_CALL_SLOT, 0x00 };
+	static const uint8_t ver[] = { 0x84, 0xA9, 0x61, 0x00, 0x0E, 0x23, SCT_F_Q_SW_VER, 0x0C,
+				       'V', '2', '.', '0', '1', '.', '0', '1', 'P', 'F', ' ', 0 };
+	static const uint8_t hw[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x23, SCT_F_Q_HW_VER, 0x03, 'H', 'W', '1' };
+	const uint8_t *d = NULL;
+
+	sct_ident_init("sct3288-");
+	CHECK(strcmp(sct_ident_codec(), "sct3288-unknown") == 0);
+	start();
+	sct_dmr_packet(slot_ok, sizeof(slot_ok), 5);
+	// The slot held by a CHIP_REG: nothing asked
+	slot_free = 0;
+	nsent = 0;
+	sct_ident_step(&slot, 10);
+	CHECK(nsent == 0 && !slot_held);
+	slot_free = 1;
+	sct_ident_step(&slot, 20);
+	CHECK(nsent == 1 && slot_held && sent[0].pkt[5] == 0x23 && sent[0].pkt[6] == SCT_F_Q_SW_VER);
+	// No answer within the wait: the slot given back, asked again a second later
+	sct_ident_step(&slot, 20 + SCT_FIELD_WAIT_MS);
+	CHECK(!slot_held && strcmp(sct_ident_codec(), "sct3288-unknown") == 0);
+	sct_ident_step(&slot, 500);
+	CHECK(nsent == 1);
+	sct_ident_step(&slot, 20 + SCT_FIELD_WAIT_MS + 1000);
+	CHECK(nsent == 2 && slot_held);
+	sct_dmr_packet(ver, sizeof(ver), 1300);
+	sct_ident_step(&slot, 1300);
+	CHECK(!slot_held && strcmp(sct_ident_codec(), "sct3288-V2.01.01PF") == 0);
+	// The rest only once read
+	sct_ident_step(&slot, 60000);
+	CHECK(nsent == 2);
+	CHECK(sct_ident_get(SCT_IDENT_HW, &d) == -1);
+	sct_ident_step(&slot, 60010);
+	CHECK(nsent == 3 && sent[2].pkt[6] == SCT_F_Q_PRO_STR);
+	sct_ident_step(&slot, 60010 + SCT_FIELD_WAIT_MS);	// unanswered three times: left for the next pass
+	sct_ident_step(&slot, 61210);
+	sct_ident_step(&slot, 61210 + SCT_FIELD_WAIT_MS);
+	sct_ident_step(&slot, 62410);
+	sct_ident_step(&slot, 62410 + SCT_FIELD_WAIT_MS);
+	CHECK(nsent == 5 && !slot_held);
+	sct_ident_step(&slot, 62700);
+	CHECK(nsent == 6 && sent[5].pkt[6] == SCT_F_Q_HW_VER);
+	sct_dmr_packet(hw, sizeof(hw), 62710);
+	sct_ident_step(&slot, 62710);
+	CHECK(sct_ident_get(SCT_IDENT_HW, &d) == 3 && memcmp(d, "HW1", 3) == 0);
+	CHECK(sct_ident_get(SCT_IDENT_SW, &d) > 0 && strcmp((const char *)d, "V2.01.01PF") == 0);
+	sct_dmr_modem.stop();
+}
+
 int main(void)
 {
 	test_build();
@@ -2714,9 +2918,12 @@ int main(void)
 	test_chip_answers();
 	test_field_access();
 	test_field_raw();
+	test_ident();
 	test_play();
 	test_rec();
 	test_pcm();
+	test_rec_spk();
+	test_pcm_spk();
 	test_pcm_tx();
 	test_pcm_task();
 #if CONFIG_DEBUGLINK

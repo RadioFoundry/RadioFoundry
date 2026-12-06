@@ -17,6 +17,7 @@
 #endif
 #if CONFIG_DMR
 #include "modem/sct/sct_dmr.h"
+#include "modem/sct/sct_ident.h"
 #endif
 
 #if CONFIG_DIAG
@@ -87,7 +88,7 @@ static void put_text(out_t *o, int q)
 static void put_bcd(out_t *o, int from, int to)
 {
 	const uint8_t *d = NULL;
-	if (d578uv_modem_identity(D578UV_SCT_CID, &d) < to) {
+	if (d578uv_modem_identity(SCT_IDENT_CID, &d) < to) {
 		put(o, "?");
 		return;
 	}
@@ -172,6 +173,15 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, copy == 'A' ? " cal A fqca " : copy == 'B' ? " cal B fqca " : " cal none");
 		if (copy != 0) {
 			put_x(&o, fqca, 2);
+		}
+		{	// the WX4818N's transmit words: three drives, the CTCSS level, the DCS level; "-" when none were read
+			uint16_t w[5];
+			bool ok = d578uv_wx_cal(w);
+			put(&o, ok ? " wx " : " wx -");
+			for (uint8_t k = 0; ok && k < 5u; k++) {
+				put_x(&o, w[k], 4);
+				put(&o, k < 4u ? "." : "");
+			}
 		}
 		break;
 	}
@@ -287,11 +297,11 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		// a long answer cuts the product off rather than it
 		put(&o, "sct sw ");
 #if CONFIG_DMR
-		put_text(&o, D578UV_SCT_SW);
+		put_text(&o, SCT_IDENT_SW);
 		put(&o, " hw ");
-		put_text(&o, D578UV_SCT_HW);
+		put_text(&o, SCT_IDENT_HW);
 		put(&o, " ");
-		put_text(&o, D578UV_SCT_PRO);
+		put_text(&o, SCT_IDENT_PRO);
 #else
 		put(&o, "-");
 #endif

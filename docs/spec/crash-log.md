@@ -74,6 +74,7 @@ link's loop (`core/hostlink/hostlink.c`) and the tick.
 | Counts from | the host link's last pass of its loop. The loop waits at most `POLL_MS` for input, so an idle link passes several times a second |
 | Fires | `WATCHDOG_STALL_MS` (60 s) after it. No operation the loop runs takes that long: flash work waits by `hal_delay_ms`, and stub entry turns interrupts off first |
 | Never | before the loop's first pass, with the watchdog stopped, or while a bench test starves the idle task |
+| A standby that holds the scheduler (off, on a radio whose supply stays on) | runs neither the idle task nor the host link's: it calls `watchdog_kick()` and `watchdog_task_pass()` itself, or the check restarts the radio a minute after it was switched off |
 | Record | kind 6, `cause` the ms since the last pass; the snapshot (1.2) shows what the host link's task (`host`) waits on |
 | Then | as the hang check: the store and the restart, so the link comes back without a power cycle |
 
@@ -202,18 +203,33 @@ their one UART is a GPS receive line. Their faults keep the record only.
 Checked on hardware (2026-10-21, an HR_C7000 radio): `rfoundry_debug.py crash test trap` printed lines the tool decoded
 with good CRCs, then the radio restarted with the record kept.
 
-### 2.4 GD32F30x
+### 2.4 Shared Cortex-M code
 
-`platform/gd32f30x/crash_gd32.c`. A Cortex-M4F like the STM32F4: the fault entry, the hang check and the task
-snapshot are 2.1's, as a copy (`gd32_fault`, `gd32_fault_stack`). The hang check builds its record at the bottom of
-the fault entry's 1 KB stack rather than in 256 bytes of its own, to save RAM; a fault during that capture takes the
-stack over and keeps its own record.
+`platform/cortexm/crash_cm.c` holds what every Cortex-M part shares: the fault entry (`cm_fault`, its 1 KB stack
+`cm_fault_stack`), the hang check, the task snapshot, the restart, and the `.kept` store below. The fault entry and the
+capture are 2.1's. The hang check builds its record at the bottom of the fault entry's stack rather than in 256 bytes of
+its own, to save RAM; a fault during that capture takes the stack over and keeps its own record. The task snapshot reads
+the kernel port's saved context: EXC_RETURN above r4-r11 on the M4F port, PSPLIM and EXC_RETURN below them on the M33
+port (chosen by the compiler's architecture macro).
 
-The chip has no backup SRAM, and its backup registers (42 of 16 bits) don't hold the record. The store is the top
-272 bytes of main SRAM instead: each board's `memory.ld` ends its `RAM` region 272 bytes early and adds a `KEPT`
-region for the rest, which `platform/gd32f30x/common.ld` fills with the `.kept` section (NOLOAD). The start-up neither
-copies nor clears it, and the main stack starts below it (`_estack` is the end of `RAM`; the link fails if `KEPT`
-doesn't follow `RAM`).
+A platform that uses the file:
+
+| Brings | Detail |
+|---|---|
+| `platform/cortexm` in `PLATFORM_DIRS` | `platform.mk`; every `.c` there is built |
+| `hal_crash_reset_flags` | in its own crash file, from its reset flags register (1.3) |
+| `_etext` in the linker script | the end of the code; code addresses run from 0x08000000 to it |
+| a store | the `.kept` section at the top of its SRAM (below), or `CRASH_CM_OWN_STORE` in `platform.h` with its own `hal_crash_store`, `hal_crash_boot` and `hal_crash_ram_addr` |
+| no fault handlers | the file defines the HardFault, MemManage, BusFault, UsageFault and NMI handlers |
+
+The GD32F30x (`platform/gd32f30x/crash_gd32.c`) and AT32F43x (`platform/at32f43x/crash_at32.c`) use it with the
+`.kept` store. The STM32F4 still has its own copy (2.1).
+
+The `.kept` store is for parts without backup SRAM a reset keeps (the GD32F30x's backup registers, 42 of 16 bits, don't
+hold the record). The store is the top 272 bytes of the image's SRAM instead: each board's `memory.ld` ends its `RAM`
+region 272 bytes early and adds a `KEPT` region for the rest, which the platform's `common.ld` fills with the `.kept`
+section (NOLOAD). The start-up neither copies nor clears it, and the main stack starts below it (`_estack` is the end of
+`RAM`; the link fails if `KEPT` doesn't follow `RAM`).
 
 | Bytes from the top of SRAM | Holds |
 |---|---|
@@ -224,7 +240,7 @@ The words are on top: if something before the application uses the top of SRAM (
 is not known), they are lost first and the next start reads `power`, which shows it. A record that is overwritten fails
 its CRC and reads as none. Restart: `NVIC_SystemReset` after the soft mark, then the vendor bootloader and RadioFoundry
 as at power-on. Unverified on hardware: that the store survives the vendor bootloader, and what the bootloader does to
-`RCU_RSTSCK`.
+the reset flags (`RCU_RSTSCK`, `CRM_CTRLSTS`).
 
 ## 3. The record
 
@@ -397,8 +413,8 @@ Where it is called:
 | Start-up | first thing in `main()`, before the ROM DFU check and the clocks | first thing in `main()`, before `hrc_clock_init` |
 | First stage (a board that has one) | | `boot/<id>/boot.c` drives the TX supplies and PA selects low and the RX supply high right after the power latch, before it offers the handshake (it may wait there for a host) |
 
-The GD32F30x takes the STM32F4's paths: `gd32_fault` (`crash_gd32.c`), the capture, `reboot()` in `system.c`,
-first thing in `main()`; it has no stub entry or ROM DFU entry yet.
+The GD32F30x takes the STM32F4's paths: `cm_fault` (`platform/cortexm/crash_cm.c`), the capture, `reboot()` in
+`system.c`, first thing in `main()`; it has no stub entry or ROM DFU entry yet.
 
 Every reboot request (the debug link's REBOOT, the CPS's reset, the storage UI) goes through `board.system->reboot`, so
 it is covered by the reset row. The time from power-on to the first `board_rf_safe` is the vendor bootloader's (and, on a board with a first stage, its handful of instructions), which RadioFoundry can't change.

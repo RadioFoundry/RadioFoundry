@@ -57,7 +57,9 @@ static void latch(bool on)
 	uint32_t polls = 0;
 	for (;;) {
 #if CONFIG_WATCHDOG
-		watchdog_kick(hal_millis());	// the idle task never runs here: the hang check counts from this feed
+		uint32_t now = hal_millis();
+		watchdog_kick(now);		// the idle task never runs here: the hang check counts from this feed
+		watchdog_task_pass(now);	// nor the host link's task: the stall check would restart the radio
 #endif
 		hal_delay_us(STANDBY_POLL_US);
 		if (mcu_pin_read(PIN_POWER_KEY)) {

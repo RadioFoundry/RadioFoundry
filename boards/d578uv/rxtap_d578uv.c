@@ -19,6 +19,7 @@
 // air tap says so (rx_slope_hz) and the soft modem integrates it. Its scale isn't calibrated: the level is tracked.
 // The tap never reaches the speaker: on a digital channel side A's RF audio gate stays shut (radio_d578uv.c), and the
 // tap's start fails on any other.
+#include <string.h>
 #include "d578uv.h"
 #include "config.h"
 
@@ -36,13 +37,13 @@
 #define RING_LEN		1024u
 
 #if CONFIG_AIR
-// While the tap is stopped for the air tap's transmit side, its memory holds that side's: PB9's duties and the soft
+// While the tap is stopped for the air tap's transmit side, its memory holds that side's: the 8 kHz ring and the soft
 // modem's transmitter
-#define TX_RING_LEN		1024u	// duties: 42 ms at 24 kHz (the air tap keeps 30 ms ahead)
+#define TX_RING_N		512u	// 64 ms at 8 kHz (the air tap keeps 30 ms ahead)
 static union {
 	uint16_t rx[RING_LEN];
 	struct {
-		uint8_t duty[TX_RING_LEN];
+		int16_t ring[TX_RING_N];
 		air_softmodem_tx_t sm;
 	} tx;
 } ring_mem;
@@ -85,14 +86,6 @@ void d578uv_rxtap_stop(void)
 }
 
 #if CONFIG_AIR
-uint8_t *d578uv_rxtap_mem(uint16_t *len)
-{
-	*len = (uint16_t)sizeof ring_mem.tx.duty;
-	return sample_tap_rx_running() ? NULL : ring_mem.tx.duty;
-}
-#endif
-
-#if CONFIG_AIR
 // --- The air tap (hal_baseband_t receive, core/air/air_tap.h) ---
 #define TAP_HZ			16000u
 // The band PC0 carries on a digital channel, as the soft modem uses it: a derivative from
@@ -123,114 +116,140 @@ static uint16_t tap_read(int16_t *buf, uint16_t max)
 	return n;
 }
 
-// --- The transmit tap: the soft modem's samples as PWM on PB9 into chip 0's audio input (tone_d578uv.c), the radio
-// keyed for it by tx() (radio_d578uv.c: air_line_in). The receive tap is stopped while it runs (the air tap is half
-// duplex), so its ring holds the duties and the transmitter (ring_mem) ---
+// --- The transmit tap: the soft modem's samples at 24 kHz, decimated to 8 kHz into a ring that the
+// baseband's speaker requests drain, 160 samples each 20 ms (sct_dmr_port_t.spk_pull); the baseband plays them on its
+// DAC into chip 0's 4FSK entry (modem_d578uv.c spk_on), so the microphone stays live for the encoder ---
 #define TX_HZ			24000u
-// The path with the equalizer and the low-end filter below: flat from about 20 Hz to 2.8 kHz
 #define TX_LO_HZ		20u
-#define TX_HI_HZ		2800u
-// Counts per kHz of deviation at 1 kHz (153.6 counts a PWM step, TX_PWM_GAIN): with the drive air_line_in sets, about
-// 16 PWM steps a kHz (measured off air on UHF with the Bluetooth module powered; VHF not measured). With the module
-// off for the transmission the path's gain is higher and the samples are scaled down (radio_d578uv.c,
-// d578uv_air_tx_gain). The low-end filter's peaks reach about six times the outer level: a sample's full scale is then
-// about 127 PWM steps, PB9's range, and P25's peaks stay near 80 % of it
-#define TX_COUNTS_PER_KHZ	2490u
-// d578uv_air_tx_gain's Q15 (256 counts a PWM step) to the samples' 153.6
-#define TX_PWM_GAIN(g)		((uint16_t)(((uint32_t)(g) * 5u + 1u) / 3u))
-// The path's equalizer, at 24 kHz, Q14, 1 at 1 kHz: the inverse of the modulator from PB9 above its low end, as
-// measured off air on UHF (a demodulator of known scale on the bench received a known C4FM waveform played on PB9;
-// least squares, 161 taps with 120 of look-ahead). The path inverts the band and a low-pass starts near 2.4 kHz
-// (-6 dB at 2.8 kHz): the equalizer inverts the band and lifts its top
-#define TX_EQ_TAPS		161u
-#define TX_EQ_AT		120u
-static const int16_t tx_eq[TX_EQ_TAPS] = {
-	40, -95, -137, -62, 89, 210, 199, 30, -202, -337, -260, 6,
-	298, 415, 261, -80, -391, -466, -251, 120, 417, 456, 224, -135,
-	-406, -443, -239, 82, 344, 418, 276, -6, -284, -421, -344, -84,
-	231, 438, 419, 171, -179, -443, -470, -240, 125, 423, 492, 294,
-	-61, -382, -501, -358, -29, 314, 497, 425, 133, -233, -486, -491,
-	-238, 147, 462, 537, 323, -71, -436, -574, -407, -19, 383, 584,
-	476, 115, -310, -576, -543, -226, 213, 546, 598, 336, -110, -509,
-	-648, -443, 8, 471, 699, 558, 114, -404, -718, -651, -230, 327,
-	723, 742, 363, -220, -703, -825, -508, 100, 688, 940, 696, 46,
-	-691, -1122, -972, -249, 732, 1471, 1513, 675, -852, -2574, -3899, -4392,
-	-3940, -2769, -1327, -84, 646, 792, 510, 79, -242, -316, -173, 41,
-	167, 132, -12, -136, -136, -11, 139, 187, 83, -105, -235, -203,
-	-21, 183, 263, 160, -51, -221, -234, -92, 98, 204, 163, 21,
-	-115, -158, -92, 27, 125,
+#define TX_HI_HZ		2900u
+// Counts per kHz of deviation at 1 kHz: 4000 counts peak gave 917 Hz at 461.1875 MHz (off air), where the radio's
+// calibration gives the DMR modulator gain TX_REF_GAIN. The path skips that modulator, so the samples take its gain
+// against TX_REF_GAIN: the VCO's sensitivity changes across a band, and VHF needs about three times UHF's level
+#define TX_COUNTS_PER_KHZ	4362u
+#define TX_REF_GAIN		3142u
+#define DEC_TAPS		48u
+static const int16_t dec[DEC_TAPS] = {
+	3, 13, 17, -2, -43, -69, -32, 75, 176, 150, -56, -326, -406, -109, 455, 846, 581, -417, -1543, -1741, -183,
+	3040, 6743, 9214, 9210, 6743, 3040, -183, -1741, -1543, -417, 581, 846, 455, -109, -406, -326, -56, 150, 176,
+	75, -32, -69, -43, -2, 17, 13, 3,
 };
+#define RING_N			TX_RING_N	// a power of two
+#define PIPE_US			40000u	// a taken block's way to the air (the chip's next frame, its filter and DAC)
+#define STALL_US		200000u	// no requests this long: the path failed (a chip restart, a session that stopped)
+#define START_US		1000000u	// ... before the first: the baseband's session still starting
 
-// The path's low end: two high-pass corners, 72.6 and 124.6 Hz (measured with the equalizer above, as it; no setting
-// of chip 0's page 1 0x1B moves them): the low-end filter for them at 4800 symbols/s (NXDN 4800 takes it in pairs).
-// The longest the soft modem's ring takes, with 80 symbols of look-ahead: off air on UHF, a known symbol pattern came
-// back flat to about 45 Hz with a 97-tap table, and a held level sagged to nothing in 10 ms; P25 decodes lost bits
-// near the zero-heavy fields. Its peaks reach about six times the outer level (TX_COUNTS_PER_KHZ)
-// tools/air_tx_lf.py --corners 72.6,124.6 --rate 4800 --taps 128 --at 80 --lam 0.0003
-#define TX_LF_TAPS		128u
-#define TX_LF_AT		80u
-#define TX_LF_RATE		4800u
-static const int16_t tx_lf[TX_LF_TAPS] = {
-	-91, -114, -138, -164, -190, -219, -249, -280, -312, -347, -382, -419,
-	-458, -498, -539, -583, -627, -673, -721, -770, -821, -874, -927, -983,
-	-1040, -1099, -1159, -1221, -1285, -1350, -1417, -1486, -1556, -1628, -1701, -1777,
-	-1854, -1932, -2013, -2095, -2178, -2264, -2351, -2440, -2531, -2623, -2718, -2814,
-	-2912, -3011, -3112, -3216, -3321, -3427, -3536, -3646, -3759, -3873, -3988, -4106,
-	-4226, -4347, -4470, -4595, -4722, -4851, -4981, -5113, -5248, -5384, -5522, -5661,
-	-5803, -5946, -6092, -6239, -6388, -6538, -6691, -6845, 11551, -2686, -2592, -2500,
-	-2410, -2322, -2236, -2151, -2068, -1987, -1907, -1829, -1753, -1679, -1606, -1535,
-	-1465, -1397, -1331, -1267, -1204, -1143, -1083, -1025, -969, -914, -860, -809,
-	-758, -710, -663, -617, -573, -531, -490, -450, -412, -376, -341, -307,
-	-275, -244, -215, -187, -161, -136, -112, -90,
-};
+#define ring			ring_mem.tx.ring
+static volatile bool owned;	// the ring's memory is the transmit side's (the receive tap stopped)
+static volatile uint16_t ring_wr, ring_rd;
+static int16_t hist[DEC_TAPS];
+static uint8_t hist_at, phase;
+static uint16_t tx_scale;		// Q12: the modulator gain at the TX frequency against TX_REF_GAIN
+static volatile bool feeding;
+static volatile uint32_t taken;		// samples the baseband took since tx_start
+static uint32_t base_us;
+static volatile uint32_t pull_us;	// hal_micros() at the baseband's last pull
+static volatile bool pulled;		// ... one came since tx_start
 
-static bool tx_ready;		// the ring is set up (the first write after a stop)
-
-static bool tx_prepare(void)
+uint16_t d578uv_air_spk_pull(int16_t *out, uint16_t n, void *ctx)
 {
-	uint16_t len;
-	uint8_t *mem;
+	(void)ctx;
+	if (!owned || !feeding)
+		return 0;
+	uint16_t have = (uint16_t)(ring_wr - ring_rd), k = have < n ? have : n;
 
-	if (tx_ready) {
-		return true;
-	}
-	// Only once the core's tx() keyed the transmitter (rule 3, hal_air.h): it decides the samples' gain
-	if (!d578uv_air_keyed()) {
-		return false;
-	}
-	mem = d578uv_rxtap_mem(&len);
-	if (mem == NULL) {
-		return false;	// the receive tap still runs
-	}
-	d578uv_air_tx_ring(mem, len, TX_PWM_GAIN(d578uv_air_tx_gain()));
-	tx_ready = true;
-	return true;
+	for (uint16_t i = 0; i < k; i++)
+		out[i] = ring[(uint16_t)(ring_rd + i) & (RING_N - 1u)];
+	__sync_synchronize();
+	ring_rd = (uint16_t)(ring_rd + k);
+	taken += n;	// an underrun's zeros take air time too
+	pulled = true;
+	pull_us = hal_micros();
+	return k;
+}
+
+// Time goes with the samples the baseband takes; never backwards
+static uint32_t tx_now_us(void)
+{
+	static uint32_t last;
+
+	if (!feeding)
+		return last = hal_micros();
+	uint32_t m = base_us + taken * 125u;
+
+	if ((int32_t)(m - last) < 0)
+		m = last;
+	return last = m;
+}
+
+// hal_baseband_t.tx_failed: no pulls (no record or PCM session in the baseband, or it restarted), so nothing
+// modulates the carrier
+static bool tx_failed(void)
+{
+	uint32_t last = pull_us;	// read before the clock: a pull meanwhile cannot make the gap negative
+
+	__sync_synchronize();
+	return feeding && (int32_t)(hal_micros() - last) > (int32_t)(pulled ? STALL_US : START_US);
 }
 
 static uint16_t tx_write(const int16_t *buf, uint16_t n)
 {
-	return tx_prepare() ? d578uv_air_tx_put(buf, n) : 0;
+	uint16_t i;
+
+	if (!d578uv_air_keyed())
+		return 0;
+	if (!owned) {
+		if (sample_tap_rx_running())
+			return 0;	// the receive tap still runs
+		ring_rd = ring_wr = 0;
+		owned = true;
+		uint32_t g = (uint32_t)d578uv_mod_gain(d578uv_tx_hz()) * 4096u / TX_REF_GAIN;
+		tx_scale = (uint16_t)(g > 0xFFFFu ? 0xFFFFu : g);
+	}
+	for (i = 0; i < n; i++) {
+		if (phase == 2u && (uint16_t)(ring_wr - ring_rd) >= RING_N)
+			break;	// the ring is full: this sample would make an output
+		hist[hist_at] = buf[i];
+		hist_at = (uint8_t)((hist_at + 1u) % DEC_TAPS);
+		if (++phase < 3u)
+			continue;
+		phase = 0;
+		int32_t acc = 0;
+		for (uint8_t k = 0; k < DEC_TAPS; k++)
+			acc += (int32_t)dec[k] * hist[(hist_at + k) % DEC_TAPS];
+		acc = (((acc + 16384) >> 15) * tx_scale + 2048) >> 12;
+		ring[ring_wr & (RING_N - 1u)] = (int16_t)(acc > 32767 ? 32767 : acc < -32768 ? -32768 : acc);
+		__sync_synchronize();
+		ring_wr = (uint16_t)(ring_wr + 1u);
+	}
+	return i;
 }
 
 static bool tx_start(void)
 {
 	// Rule 3 (hal_air.h): only with the transmitter keyed for this path by the core's tx()
-	return d578uv_air_keyed() && tx_prepare() && d578uv_air_tx_start(TX_HZ);
+	if (!d578uv_air_keyed() || !owned)
+		return false;
+	taken = 0;
+	pulled = false;
+	base_us = pull_us = hal_micros();
+	feeding = true;
+	return true;
 }
 
 static void tx_stop(void)
 {
-	d578uv_air_tx_stop();
-	tx_ready = false;
+	feeding = false;
+	owned = false;
+	ring_rd = ring_wr;
+	memset(hist, 0, sizeof(hist));
+	hist_at = phase = 0;
 }
 
 const hal_baseband_t d578uv_baseband = {
 	.rx_rate_hz = TAP_HZ, .rx_channels = 1, .rx_lo_hz = TAP_LO_HZ, .rx_hi_hz = TAP_HI_HZ, .rx_counts_per_khz = 0,
 	.rx_slope_hz = TAP_SLOPE_HZ, .rx_start = tap_start, .rx_read = tap_read, .rx_stop = d578uv_rxtap_stop,
 	.tx_rate_hz = TX_HZ, .tx_lo_hz = TX_LO_HZ, .tx_hi_hz = TX_HI_HZ, .tx_counts_per_khz = TX_COUNTS_PER_KHZ,
-	.tx_eq = tx_eq, .tx_eq_n = TX_EQ_TAPS, .tx_eq_at = TX_EQ_AT,
-	.tx_lf = tx_lf, .tx_lf_n = TX_LF_TAPS, .tx_lf_at = TX_LF_AT, .tx_lf_rate = TX_LF_RATE,
-	.tx_start = tx_start, .tx_write = tx_write, .tx_stop = tx_stop, .now_us = hal_micros,
+	.tx_start = tx_start, .tx_write = tx_write, .tx_stop = tx_stop, .tx_failed = tx_failed, .now_us = tx_now_us, .tx_delay_us = PIPE_US,
 	.rx_time_us = d578uv_rxtap_time_us,
 };
 

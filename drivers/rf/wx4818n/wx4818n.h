@@ -25,6 +25,7 @@ typedef struct {
 	bool lo;		// a local oscillator
 	uint16_t gpio;		// shadow of the chip's outputs, one bit per 0x52 index
 	uint16_t gpio_written;	// outputs written since attach: the others are written even when the shadow agrees
+	uint16_t rssi_last;	// the last RSSI word read that was not 0 (wx4818n_status)
 } wx4818n_t;
 
 // Registers with a known use
@@ -38,6 +39,7 @@ typedef struct {
 #define WX4818N_REG_SUB_MODE	0x2D	// sub-audio mode
 #define WX4818N_REG_SUB_DATA	0x2E	// sub-audio data port: the top bits tag what the low bits are
 #define WX4818N_REG_SUB_RESET	0x2F	// 0x0A0F idle; 0x8A0F then 0x0A0F restarts the detector
+#define WX4818N_REG_ENABLE	0x30	// block enables; bits 6 and 5 the audio output (both clear: silent)
 #define WX4818N_REG_DRIVE	0x31	// TX drive: level | 0x1000, 0 off
 #define WX4818N_REG_SQ		0x49	// squelch threshold (also tagged init words)
 #define WX4818N_REG_GPIO	0x52	// one output: index << 12 | 0x40 | level
@@ -113,6 +115,10 @@ void wx4818n_tune_lo(wx4818n_t *c, uint32_t hz);
 void wx4818n_lo_on(wx4818n_t *c);
 // The receive (tx false) or transmit path, analog or digital
 void wx4818n_path(wx4818n_t *c, bool tx, bool digital);
+// The audio output on or off (0x30 bits 6 and 5; bit 6 alone leaves a faint hiss), the receiver running either way
+void wx4818n_audio_out(wx4818n_t *c, bool on);
+// The block enables (0x30) as w, the audio output bits kept as they are
+void wx4818n_enables(wx4818n_t *c, uint16_t w);
 // The audio mode words: 0x2A (analog 0x1081, digital 0x108C) and the 0x19 mode bits
 void wx4818n_mode(wx4818n_t *c, bool digital);
 // Squelch threshold (0x49)
@@ -121,6 +127,9 @@ void wx4818n_squelch(wx4818n_t *c, uint16_t code);
 void wx4818n_rx_tone(wx4818n_t *c, wx4818n_tone_t type, uint16_t value);
 // A transceiver's receiver on at its IF: the RX VCO range (0x58, 0x5F, 0x60), output stage, 0x56 = 0 then 1
 void wx4818n_rx_on(wx4818n_t *c);
+// A receiver tuned to the channel itself (no IF, wx4818n_tune(hz) first): the receive range for hz (0x58, 0x5F by
+// the VCO split, 0x60), then 0x56 = 1. The output stage (0x5C) is the board's: such a board writes its own value
+void wx4818n_rx_on_direct(wx4818n_t *c, uint32_t hz);
 // Transmit sub-audio with its calibrated level (0x2E tag 0xC000); NONE sends the tone off. DCS inverts by the mode
 // word: the code is never complemented
 void wx4818n_tx_tone(wx4818n_t *c, wx4818n_tone_t type, uint16_t value, uint16_t level);
@@ -132,6 +141,12 @@ void wx4818n_tx_on(wx4818n_t *c, uint32_t hz, bool digital);
 // TX drive (0x31, drive 0 turns it off) and the sub-audio level (0x2E tag 0xC000): the same calibrated drive and tone
 // levels as the QA4818N class's 0x40 and 0x51 take
 void wx4818n_tx_drive(wx4818n_t *c, uint16_t drive, uint16_t level);
+// The sub-audio level for a channel: bits 9:7 are an octave, bits 6:0 a mantissa, so a 25 kHz channel's level is one
+// octave up (twice the deviation, as on other radios); the top octave stops at its maximum
+uint16_t wx4818n_sub_level(uint16_t level, bool wide);
+// The factory's transmit words for a channel (WX4818N_CAL_*): the drive for hz's band and the tone's level, one
+// octave up on a 25 kHz channel. Every board keying the chip from those words picks them here
+void wx4818n_tx_words(const uint16_t cal[], uint32_t hz, bool dcs, bool wide, uint16_t *drive, uint16_t *level);
 // The analog microphone level (0x10 = 0xA380 | word, 0x11, 0x18); digital transmit has fixed values
 void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word);
 // Compander (0x1A, 0x1B), receive or transmit
@@ -154,7 +169,19 @@ typedef struct {
 	size_t n_band;
 	uint16_t r48_narrow, r48_wide, r48_digital;
 	uint16_t mic_word;
+	// The factory's own transmit words (the chip's calibration block): drive above 300 MHz, below 200 MHz, 200 to 300
+	// MHz, the CTCSS (and no-tone) level, the DCS level, then a flag, nonzero when the block was read and valid. They
+	// are 16-bit: the QA4818N's calibration bytes are too small for this chip (a tone that never decoded at them).
+	// NULL, or a zero flag: t->drive and the tone's calibrated byte
+	const uint16_t *tx_cal;
 } wx4818n_board_t;
+#define WX4818N_CAL_DRIVE_UHF	0u	// above 300 MHz
+#define WX4818N_CAL_DRIVE_VHF	1u	// below 200 MHz
+#define WX4818N_CAL_DRIVE_220	2u	// 200 to 300 MHz
+#define WX4818N_CAL_CTCSS	3u	// and no tone
+#define WX4818N_CAL_DCS		4u
+#define WX4818N_CAL_VALID	5u
+#define WX4818N_CAL_WORDS	6u
 // DMR's demodulator polarity (0x29); analog takes the normal one
 #define WX4818N_POL_NORMAL	0x1090u
 #define WX4818N_POL_INVERTED	0x10B0u		// the IF spectrum reversed (the LO above the signal)
@@ -182,6 +209,8 @@ typedef struct {
 #define WX4818N_DCS_INV_HEARD	0x0080u
 
 void wx4818n_status(wx4818n_t *c, wx4818n_status_t *st);
+// The RSSI word (0x02) in dBm: quarter-dB steps, 652 at 0 dBm (-163 dBm at 0)
+int16_t wx4818n_rssi_dbm(uint16_t rssi);
 bool wx4818n_tone_heard(wx4818n_tone_t type, uint16_t flags);
 // Bench access to one register: writes val when write, then returns the register as read back
 uint16_t wx4818n_reg(wx4818n_t *c, uint8_t reg, uint16_t val, bool write);
