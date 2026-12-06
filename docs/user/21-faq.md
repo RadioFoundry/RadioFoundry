@@ -39,6 +39,60 @@ own name. If you're adding a feature, we'd be glad to have it here, credited to 
 hardware can run it: start a [discussion](https://github.com/radiofoundry/radiofoundry/discussions) or send a pull
 request. Details: [using RadioFoundry in your project](../../FORKING.md).
 
+**Can RadioFoundry brick my radio?**
+
+No. RadioFoundry never touches the bootloader. Installing writes only the processor's application and codec areas;
+the bootloader and the factory calibration are never written. Whatever state the firmware is in, you should always be
+able to start the bootloader with your radio's key sequence and load the factory firmware
+([going back to stock](02-installing.md#going-back-to-the-stock-firmware), your radio's keys in the
+[Radio reference](23-radios.md)). RadioFoundry is early software. Test it before you depend on it, and transmit only
+where you are licensed to.
+
+**When will RadioFoundry have P25 Phase 2?**
+
+It won't. The chips in these radios can't send or receive Phase 2's modulation (H-CPM and H-DQPSK). They handle the
+4-level FSK modes: DMR, P25 Phase 1 and NXDN.
+
+**When will RadioFoundry do 700 or 800 MHz?**
+
+It won't. The firmware supports the TX and RX ranges each radio was built for ([Radio reference](23-radios.md)).
+
+**But I need Phase 2 and 700/800 MHz for my local public service system.**
+
+The radios RadioFoundry supports are designed as ham radios, and in most countries it isn't legal to transmit with
+them outside the ham bands. Scanning is incidental. We are glad it helps some people as a scanner, but that isn't the
+project's goal.
+
+**But fork XYZ says it does 700/800 MHz, or scans much faster.**
+
+Each radio is designed for its own TX and RX ranges. Its band-pass filters make the receiver deaf not far outside
+them, and transmitting outside them can damage the power amplifier. An SDR is the better answer for wideband
+scanning: it doesn't have those limits.
+
+**Why must public service channels be RX only?**
+
+A trunked system can register your radio without you knowing it, and it will then be detected as an illegal radio.
+Repeated abuse of this kind could lead to takedown orders against RadioFoundry. **Never program a public service
+channel to transmit.**
+
+**Why does RadioFoundry scan slower than fork XYZ?**
+
+RadioFoundry's scan rate is set to one that works on every radio and in every mode. We are tuning it for each radio
+on the SDR bench: some will be faster, some not. Some fast scan speeds seen in forks don't work on the air: they skip
+a call for two or three passes, or don't stop until the voice starts. Our test protocol tunes for a stop on the first
+pass, on the call's headers before the voice, so no part of the transmission is lost ([Scan](12-scan.md)).
+
+**How do I do ABC on fork XYZ of RadioFoundry?**
+
+Ask that fork's own site. This project supports the core RadioFoundry firmware and has no information on forks. We
+are happy people fork it, and we hope they contribute their additions back to the core project.
+
+**Why can't RadioFoundry add ABC like fork XYZ?**
+
+Some additions in forks have patent, legal or trade dress problems, so they won't come into core RadioFoundry. We
+follow US law, and as a group we don't want to risk takedown orders. This includes codecs, screens that mimic well
+known litigious companies' products, and radio hacking tools.
+
 **The web flasher or the Codeplug Editor failed. How do I report it?**
 
 On radiofoundry.org most errors are reported automatically: the message says so and gives a reference. Type what you
@@ -68,12 +122,6 @@ your own computer ([Installing](02-installing.md)).
 
 Yes. FM works and DMR calls show on the screen. DMR data (messages, call alert, radio check) and hotspot mode work.
 DMR voice is off.
-
-**Will RadioFoundry damage my radio?**
-
-Flashing writes only the processor's application and codec sectors. The bootloader and the factory calibration are
-never written, so you can go back to stock ([Installing](02-installing.md#going-back-to-the-stock-firmware)). RadioFoundry is early software.
-Test it before you depend on it, and transmit only where you are licensed to.
 
 **Does qdmr work with RadioFoundry?**
 
