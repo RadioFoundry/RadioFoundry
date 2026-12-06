@@ -144,6 +144,10 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 #endif
 	{ "tools", "ok 6" },
+#if CONFIG_FREQ_SEARCH
+	{ "freq_search", "ok 6 0" },					// Tools > Frequency search: searching
+	{ "freq_search_found", "ok 6 0 fsfound:446099800,d023,-3" },	// ... found, with a DCS code
+#endif
 #if CONFIG_SATELLITE_TLE
 	{ "satellite_passes", "ok 6 9" },
 	{ "satellite", "ok 6 9 ok" },

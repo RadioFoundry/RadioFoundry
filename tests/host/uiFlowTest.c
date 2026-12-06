@@ -59,6 +59,22 @@ typedef struct {
 #define TALK_BACK	"ok 7 3 down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
 static const flow_t flows[] = {
+#if CONFIG_FREQ_SEARCH
+	// Tools > Frequency search (radio-features.md 2.3): tool 0, unless a zone offer waits: then the offer is 0
+	{ "Tools: 0 opens a waiting zone offer, not the frequency search", "zoneoffer:9991234 back", "ok 6 0", "shows=Import", 3, false },
+	{ "Tools: the frequency search is 0 again once the offer goes", "zoneoffer:9991234 back zoneexpire", "ok 6 0", "screen=fsearch", 3, false },
+	{ "Frequency search opens from Tools and searches", "", "ok 6 0", "screen=fsearch fsearch=1 shows=Searching", 3, false },
+	{ "Frequency search: Use in VFO is off while nothing is found", "", "ok 6 0 down down down ok",
+	  "screen=fsearch fsearch=1 vfo=0", 7, false },
+	{ "Frequency search: Use in VFO keeps the frequency and tone", "", "ok 6 0 fsfound:446099800,d023,-3 down down down ok",
+	  "screen=home vfo=1 freq=446099800 mode=fm rxtone=D023N fsearch=0 toast=VFO_set", 7, false },
+	{ "Frequency search: a CTCSS tone shows", "", "ok 6 0 fsfound:146550000,c1000,-42",
+	  "screen=fsearch shows=146.550 shows=100.0 shows=-42_dBm", 3, false },
+	{ "Frequency search: Back stops it", "", "ok 6 0 back", "screen=tools fsearch=0 vfo=0", 4, false },
+	{ "Frequency search: dual watch waits while it searches", "quick 7", "ok 6 0 wait:3000",
+	  "screen=fsearch fsearch=1 dual=0", 4, false },
+	{ "Frequency search: dual watch back after it", "quick 7", "ok 6 0 wait:3000 back wait:1500", "fsearch=0 dual=1", 6, false },
+#endif
 #if CONFIG_SATELLITE_TLE
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",
 	  "screen=satellite-passes shows=No_TLEs:_load_from_site", 4, false },

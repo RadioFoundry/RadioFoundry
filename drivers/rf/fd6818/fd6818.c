@@ -557,3 +557,68 @@ void fd6818_dmr_burst_at(fd6818_t *dev, bool tx, uint16_t rx_bw, uint32_t hz)
 	}
 	fd6818_dmr_burst(dev, tx, rx_bw);
 }
+
+#if CONFIG_FREQ_SEARCH
+bool fd6818_count_available(fd6818_t *dev)
+{
+	return fd6818_read(dev, FD6818_REG_ID) == FD6818_ID_BK4819;
+}
+
+void fd6818_count_start(fd6818_t *dev)
+{
+	uint16_t r = fd6818_read(dev, FD6818_REG_COUNT);
+	if (dev->count_32 == 0) {
+		dev->count_32 = (uint16_t)((r & ~0xC001u) | 0x8000u);	// b15 marks it saved (the 0.2 s time is 00)
+	}
+	uint16_t base = (uint16_t)(dev->count_32 & ~0xC001u);
+	fd6818_write(dev, FD6818_REG_COUNT, base);		// a count starts on b0 going to 1
+	fd6818_write(dev, FD6818_REG_COUNT, (uint16_t)(base | 1u));
+}
+
+int8_t fd6818_count_poll(fd6818_t *dev, uint32_t *hz)
+{
+	if (dev->count_32 == 0) {
+		return -1;
+	}
+	uint16_t hi = fd6818_read(dev, FD6818_REG_COUNT_HI);
+	if (hi & 0x8000u) {
+		return 0;
+	}
+	uint16_t lo = fd6818_read(dev, FD6818_REG_COUNT_LO);
+	*hz = ((((uint32_t)hi & 0x7FFu) << 16) | lo) * 10u;
+	fd6818_write(dev, FD6818_REG_COUNT, (uint16_t)(dev->count_32 & ~0xC001u));	// counting off until the next
+	return 1;
+}
+
+void fd6818_count_stop(fd6818_t *dev)
+{
+	if (dev->count_32 != 0) {
+		fd6818_write(dev, FD6818_REG_COUNT, (uint16_t)(dev->count_32 & ~0xC001u));
+		dev->count_32 = 0;
+	}
+}
+
+void fd6818_tone_read(fd6818_t *dev, uint16_t *ctcss_x10, bool *dcs, uint32_t *dcs_bits)
+{
+	uint16_t ctc = fd6818_read(dev, FD6818_REG_CTC_READ);
+	// Hz x 10 = word / 2.064888 (the inverse of subaudio_ctcss_word), rounded
+	*ctcss_x10 = (ctc & 0x8000u) ? 0u : (uint16_t)(((uint64_t)(ctc & 0x1FFFu) * 125000u + 129055u) / 258111u);
+	uint16_t hi = fd6818_read(dev, FD6818_REG_DCS_READ_HI);
+	*dcs = !(hi & 0x8000u);
+	*dcs_bits = 0;
+	if (*dcs) {
+		uint16_t lo = fd6818_read(dev, FD6818_REG_DCS_READ_LO);
+		*dcs_bits = ((uint32_t)(hi & 0xFFFu) << 12) | (lo & 0xFFFu);
+	}
+}
+void fd6818_gain_cut(fd6818_t *dev, bool on)
+{
+	if (on && dev->cut_13 == 0) {
+		dev->cut_13 = (uint16_t)(fd6818_read(dev, FD6818_REG_GAIN) | 0x8000u);	// b15 marks it saved (0x13 is 10 bits)
+		fd6818_write(dev, FD6818_REG_GAIN, FD6818_GAIN_CUT);
+	} else if (!on && dev->cut_13 != 0) {
+		fd6818_write(dev, FD6818_REG_GAIN, (uint16_t)(dev->cut_13 & 0x7FFFu));
+		dev->cut_13 = 0;
+	}
+}
+#endif

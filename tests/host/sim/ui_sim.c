@@ -29,6 +29,8 @@
 //                       zone z cut to n channels
 //   zonejob:<z>         another task (an import) deletes zone z (0-based) through the zone storage job
 //   fmrx / fmrxend      an FM signal opens / closes the squelch
+//   fsfound:<hz>,<tone>,<dBm>   the frequency search found a carrier: tone n (none), c<Hz x 10> or d<octal code>;
+//   fstone:<hz>         ... the search is reading the tone of the carrier on hz
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
 //                       (both not played); p25rxend ends it
 //   nxdnrx:<src>,<dst>[,e|p]    an NXDN call: e scrambled and muted, p scrambled and played
@@ -74,6 +76,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ui_sim.h"
+#if CONFIG_FREQ_SEARCH
+#include "radio/freq_search.h"
+#endif
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
 #endif
@@ -2035,6 +2040,30 @@ bool ui_svc_scan(bool on)
 	changed();
 	return true;
 }
+#if CONFIG_FREQ_SEARCH
+// The frequency search as the radio core shows it: START searches, KEEP puts the VFO on what was found (with its
+// tone), STOP ends it. What it finds comes from the fsfound: token
+bool ui_svc_freq_search_available(void) { return true; }
+void ui_svc_freq_search(uint8_t cmd)
+{
+	if (cmd == RFS_START) {
+		view.scan = 0;	// as the radio core: a scan or dual watch stops (not a stop the user asked for)
+		view.fs_state = FS_COUNT;
+		view.fs_hz = 0;
+		view.fs_tone = (subtone_t){ TONE_NONE, 0 };
+		view.fs_counts = 0;
+	} else if (cmd == RFS_KEEP && view.fs_state == FS_FOUND) {
+		view.vfo = true;
+		view.ch.mode = RADIO_MODE_FM;
+		view.ch.rx_hz = view.ch.tx_hz = view.fs_hz;
+		view.ch.rx_tone = view.ch.tx_tone = view.fs_tone;
+		view.fs_state = FS_OFF;
+	} else {
+		view.fs_state = FS_OFF;
+	}
+	changed();
+}
+#endif
 // Roaming as the radio core does it, without sites to search: roam now "moves" at once
 bool ui_svc_roam(uint8_t cmd)
 {
@@ -2973,6 +3002,14 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "zone") == 0) snprintf(got, sizeof got, "%u", view.zone_index);
 	else if (strcmp(key, "pos") == 0) snprintf(got, sizeof got, "%u", view.zone_pos + 1u);
 	else if (strcmp(key, "vfo") == 0) snprintf(got, sizeof got, "%u", view.vfo);
+#if CONFIG_FREQ_SEARCH
+	else if (strcmp(key, "fsearch") == 0) snprintf(got, sizeof got, "%u", view.fs_state);	// fs_state_t, 0 off
+	else if (strcmp(key, "rxtone") == 0) {
+		sbuf_t tb;
+		sb_init(&tb, got, sizeof got);
+		sb_tone(&tb, &view.ch.rx_tone);
+	}
+#endif
 	else if (strcmp(key, "freq") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.rx_hz);
 	else if (strcmp(key, "txfreq") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.tx_hz);
 #if CONFIG_SATELLITE_TLE
@@ -3603,6 +3640,33 @@ static bool run_token(char *t, char *err, size_t len)
 		view.last_rx_ms = now_ms;
 		changed();
 		advance(200);
+		return true;
+	}
+#endif
+#if CONFIG_FREQ_SEARCH
+	if (strcmp(t, "fsfound") == 0 && arg != NULL) {	// fsfound:<hz>,<tone>,<dBm>: tone n, c<Hz x 10> or d<octal code>
+		unsigned hz = 0;
+		int dbm = 0;
+		char tone[8] = "n";
+		if (sscanf(arg, "%u,%7[^,],%d", &hz, tone, &dbm) < 2) {
+			snprintf(err, len, "bad fsfound");
+			return false;
+		}
+		view.fs_state = FS_FOUND;
+		view.fs_hz = hz;
+		view.fs_rssi = (int16_t)dbm;
+		view.fs_tone = tone[0] == 'c' ? (subtone_t){ TONE_CTCSS, (uint16_t)atoi(tone + 1) } :
+			tone[0] == 'd' ? (subtone_t){ TONE_DCS, (uint16_t)strtoul(tone + 1, NULL, 8) } :
+			(subtone_t){ TONE_NONE, 0 };
+		changed();
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "fstone") == 0 && arg != NULL) {	// fstone:<hz>: counted and checked, the tone being read
+		view.fs_state = FS_TONE;
+		view.fs_hz = (uint32_t)strtoul(arg, NULL, 10);
+		changed();
+		advance(100);
 		return true;
 	}
 #endif
