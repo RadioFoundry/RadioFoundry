@@ -95,7 +95,7 @@ clock change; every plan has a whole number of cycles per millisecond.
 | PTB9, PTB1 | in, pull-up | | side keys, low = pressed (the pair held at power-on enters update mode) | U, ? |
 | PTA2 | in, pull-up | | top key candidate | ? |
 | PTA1 | in | | PTT candidate, no internal pull | ? |
-| PTA19 | in | | data flash chip select: driven low to select, released to deselect | U |
+| PTA19 | in | | data flash chip select: driven low to select, released to deselect; the release waits for the pull-up to raise it (a command right after it found the chip still selected) | R |
 | PTE4, PTE5, PTE6 | out, out, in | high, low | data flash MOSI, SCK, MISO | U |
 | PTE24, PTE25 | out, open drain | high, released | I2C bus A clock and data | U |
 | PTB2, PTB3 | out, open drain | high, released | I2C bus B clock and data | U |
