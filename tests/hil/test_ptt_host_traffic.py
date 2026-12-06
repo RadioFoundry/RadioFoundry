@@ -18,6 +18,9 @@ serial port, nothing else on it; TX inhibit on, so it never transmits.
 import random
 import time
 
+import pytest
+import serial
+
 from rfoundry_hil import skip
 from test_mic_uart_inject import resync
 
@@ -64,11 +67,12 @@ def test_host_traffic_no_ptt(radio):
     assert "tx" not in states, states
 
 
+@pytest.mark.feature("debuglink", optional=True)
 def test_line_noise_no_ptt(radio, pytestconfig):
     if not pytestconfig.getoption("--mic-inject"):
         skip("opt_in", "sends a 3 kHz square on the radio's serial line: run with --mic-inject")
     port = str(radio.link.port)
-    if "://" in port or port.startswith("udp:"):
+    if "://" in port or not isinstance(radio.link.s, serial.Serial):
         skip("bench", f"the radio is on {port}: the noise needs a local serial port (run on the host the cable is "
                       "plugged into, by its device path)")
     before_inhibit = radio.view().get("set.tx_inhibit")
@@ -79,6 +83,7 @@ def test_line_noise_no_ptt(radio, pytestconfig):
     try:
         downs = ptt_downs(radio)
         for _ in range(NOISE_RUNS):
+            time.sleep(0.1)                 # past the guard after the radio's reply, so the gate meets the noise open
             s.baudrate = NOISE_BAUD
             try:
                 s.write(b"\x55" * int(NOISE_BAUD / 10 * NOISE_S))
