@@ -69,6 +69,12 @@ FAMILIES = {
     # loader on the cable, through the RAM stub
     "boot-rom": {"link": "serial-cable", "needs": (), "web": "c7000-stub", "update_mode": None},	# no vendor loader:
     # the SoC's boot ROM serial window on the cable at every power-on, through the RAM stub
+    # a vendor protocol on two USB bulk endpoints: the stock firmware's command session (read only here) and the
+    # bootloader's YMODEM-like update (rfoundry/usbymodem.py). No web backend yet
+    "usb-ymodem": {"link": "usb", "needs": ("flash.ymodem",), "web": None, "update_mode": "ymodem"},
+    # no route yet: a board in bring-up whose update path no tool speaks. rfoundry and the web flasher offer it nothing;
+    # check() keeps it at bring-up and off the release
+    "none": {"link": None, "needs": (), "web": None, "update_mode": None},
 }
 # [flash.stub] stock_console: the debug console a stock firmware answers on the cable, by protocol (the web flasher
 # loads the stub through it before RadioFoundry is installed: site/static/js/flasher/usmart.js)
@@ -85,7 +91,7 @@ RFOUNDRY_JSON = "tools/rfoundry/rfoundry/registry.json"	# the flashing tools' vi
 # (docs/spec/cps-fast.md)
 FLASH_MAP_FIELDS = ("settings_addr", "settings_size", "journal_addr", "openfw_eeprom", "openfw_flash", "openfw_end",
                     "calibration_addr", "calibration_size", "native_addr", "native_size", "staging_addr", "staging_size",
-                    "satellite_addr", "satellite_size")
+                    "voice_addr", "voice_size", "satellite_addr", "satellite_size")
 OPENFW_FLASH_OFFSET = 0x20000
 APP_SLOT = "app+slot"		# [flash] sectors: one sector for the application, one for the codec slot (no geometry)
 NAND_DRIVER = "drivers/flash/spi_nand"	# in BOARD_DIRS: the board's data memory is SPI NAND (the stub's nand flag)
@@ -219,6 +225,20 @@ BOARD_SCHEMA = {
         # reads (spi) and the quick read's (quick), the bootloader's interface string and the SPI bytes it reads
         "original_backup": _opt({"info": _req(STR_LIST), "mirror": _req(int), "spi": _req(int), "quick": _req(int),
                                  "loader_interface": _req(str), "loader_spi": _req(int)}),
+        # the vendor USB protocol (family usb-ymodem; also allowed on family none, where rfoundry uses it only to
+        # read): the USB ids; read_base, where the stock firmware's program flash reads start; load_base, where the
+        # bootloader writes the image (the board's APP_BASE); image, the smallest and largest image the bootloader
+        # takes; sp, the initial stack pointers it takes [lo, hi); models, each model string the stock firmware reports
+        # with its frame format (length_bytes 1 or 2, chunk bytes per read) and skip_items, the info items that model's
+        # firmware doesn't know (it answers 0x00 for them, so they aren't asked); loaders, the bootloader names rfoundry
+        # writes through; refuse_loaders and refuse_firmware, names and version prefixes it refuses, with the reason;
+        # firmware, the version prefixes of the stock firmware it accepts (docs/dev/board-registry.md "[flash.ymodem]")
+        "ymodem": _opt({"vid": _req(int), "pid": _req(int), "read_base": _req(int), "load_base": _req(int),
+                        "image": _req(RANGE), "sp": _req(RANGE),
+                        "models": _req(("list", {"name": _req(str), "length_bytes": _req(int), "chunk": _req(int),
+                                                  "skip_items": _opt(RANGE)})),
+                        "loaders": _req(STR_LIST), "refuse_loaders": _req(("map", str)), "firmware": _req(STR_LIST),
+                        "refuse_firmware": _opt(("map", str))}),
         # flash no tool may erase or write (PROTECT_MEMS): the factory calibration and other factory data that can't
         # be made again. start and end (exclusive) are offsets in the memory, on its erase boundaries; what says
         # what it is and where the spec says so (docs/dev/board-registry.md, "Protected regions")
@@ -462,6 +482,34 @@ def board_t_names(board_dir):
     return out
 
 
+_C_NUM = r"(?:0[xX][0-9A-Fa-f]+|\d+)[uUlL]*"
+
+
+def _c_defines(text):
+    """{name: value} of the file's numeric #defines (a number, optionally with u / l suffixes)"""
+    return {n: int(v.rstrip("uUlL"), 0) for n, v in re.findall(r"^\s*#define\s+(\w+)\s+(%s)\s*(?://.*)?$" % _C_NUM, text,
+                                                                re.M)}
+
+
+def _c_value(expr, defs):
+    """A field's value: numbers and the file's numeric #defines joined by + and -, else None"""
+    expr = re.sub(r"/\*.*?\*/", "", expr).strip()
+    parts = re.split(r"\s*([+-])\s*", expr)
+    total, sign = 0, 1
+    for i, tok in enumerate(parts):
+        if i % 2:
+            sign = 1 if tok == "+" else -1
+            continue
+        if re.fullmatch(_C_NUM, tok):
+            v = int(tok.rstrip("uUlL"), 0)
+        elif tok in defs:
+            v = defs[tok]
+        else:
+            return None
+        total += sign * v
+    return total
+
+
 def flash_map(board_dir):
     """The board's hal_flash_map_t fields as {field: address}, ignoring maps for smaller chips. For satellite
     ternaries, reserve the feature-on satellite area and the smaller staging size."""
@@ -473,9 +521,15 @@ def flash_map(board_dir):
         for m in re.finditer(r"\bhal_flash_map_t\s+(\w+)\s*=\s*\{", text):
             if m.group(1) in small_maps:
                 continue
+            # Literals, or the file's numeric #defines with + and - (AREA_BASE + 0x011000u)
             body = _braced(text, m.end())
-            found = {k: int(v, 0) for k, v in re.findall(
-                r"\.(\w+)\s*=\s*(0[xX][0-9A-Fa-f]+|\d+)[uUlL]*", body) if k in FLASH_MAP_FIELDS}
+            defs = _c_defines(text)
+            found = {}
+            for k, v in re.findall(r"\.(\w+)\s*=\s*([^,\n}]+)", body):
+                val = _c_value(v, defs) if k in FLASH_MAP_FIELDS else None
+                if val is not None:
+                    found[k] = val
+            # A switch's two sizes (CONFIG_X ? a : b): the one the checks must allow for
             for k, _, a, b in re.findall(
                     r"\.(\w+)\s*=\s*([A-Za-z_]\w*)\s*\?\s*(0[xX][0-9A-Fa-f]+|\d+)[uUlL]*"
                     r"\s*:\s*(0[xX][0-9A-Fa-f]+|\d+)[uUlL]*", body):
@@ -487,6 +541,20 @@ def flash_map(board_dir):
                 d = board_dir if isinstance(board_dir, str) else board_dir[0]
                 raise RegistryError("%s: hal_flash_map_t in %s and %s differ" % (os.path.relpath(d, ROOT), where, f))
             out, where = found, f
+    return out
+
+
+def voice_area_problems(areas, fm):
+    """Why a flash map's voice prompts area can't serve (docs/spec/voice-prompts.md 5): over another area, below the
+    open-firmware image (the fast codeplug protocol addresses it from there), or off the 4 KB blocks"""
+    lo, n = fm.get("voice_addr", 0), fm.get("voice_size", 0)
+    if n == 0:
+        return []
+    out = ["overlaps the %s area" % name for a, e, name in areas if name != "voice prompts" and a < lo + n and lo < e]
+    if lo < fm.get("openfw_eeprom", 0):
+        out.append("below openfw_eeprom, where the fast codeplug protocol can't reach it")
+    if lo % DATA_SECTOR or n % DATA_SECTOR:
+        out.append("not whole 4 KB blocks")
     return out
 
 
@@ -746,6 +814,14 @@ class Board:
         names += self.data.get("debuglink_aliases", []) + [self.id]
         return list(dict.fromkeys(names))
 
+    def hse_hz(self):
+        """board.mk HSE_VALUE in Hz; 0 when it is missing or "measured" (the start-up code measures the crystal, so no
+        build-time value exists for the stub's board record)."""
+        try:
+            return int((self.mk.get("HSE_VALUE") or "0").rstrip("uUlL") or "0", 0)
+        except ValueError:
+            return 0
+
     def stub(self):
         """The board's profile for its platform's stub (platform.toml board_stub.tool), with what other files say.
         stubtool (the HR_C7000 universal stub): the power latch and key from pins.h when the stub must hold the radio
@@ -759,7 +835,7 @@ class Board:
         if "spi" in s:
             spi, af = s["spi"], bs.get("spi_af") or []
             pin = {k: self.pins.get(k) for k in F4_SPI_PINS}
-            out.update(hse=int((self.mk.get("HSE_VALUE") or "0").rstrip("uUlL") or "0", 0), boot_end=self.app_base,
+            out.update(hse=self.hse_hz(), boot_end=self.app_base,
                        spi=dict(spi, af=af[spi["bus"] - 1] if 0 < spi["bus"] <= len(af) else None,
                                 sck=pin["PIN_FLASH_SCK"], miso=pin["PIN_FLASH_MISO"], mosi=pin["PIN_FLASH_MOSI"],
                                 cs=pin["PIN_FLASH_CS"], idle=[self.pins.get(n) for n in s.get("idle_cs", [])]))
@@ -791,6 +867,7 @@ class Board:
                             ("calibration", m.get("calibration_addr", 0), m.get("calibration_size", 0)),
                             ("native codeplug", m.get("native_addr", 0), m.get("native_size", 0)),
                             ("staging", m.get("staging_addr", 0), m.get("staging_size", 0)),
+                            ("voice prompts", m.get("voice_addr", 0), m.get("voice_size", 0)),
                             ("satellite data", m.get("satellite_addr", 0), m.get("satellite_size", 0))):
             if n > 0:
                 out.append((lo, lo + n, name))
@@ -849,11 +926,20 @@ class Board:
         if c.get("stock"):
             return None
         slot = self.codec_slot
+        if self.codec_unrouted():
+            return None
         if slot is None or not c.get("profile"):
             raise RegistryError("%s: [codec] needs stock (a stock-file placement) or profile with a linker codec slot"
                                 % self.id)
         return {"profile": c["profile"], "windows": [(slot[0], slot[1] - slot[0])], "sources": c.get("sources", []),
                 "installed": c.get("installed", []), "code": slot[0]}
+
+    def codec_unrouted(self):
+        """True for a board with no codec route yet: neither stock files nor a profile, which check() allows only while
+        the board doesn't build DMR (DMR in BOARD_NOT_WRITTEN or BOARD_UNSUPPORTED), so nothing needs the codec."""
+        c = self.data["codec"]
+        return (not c.get("stock") and not c.get("profile")
+                and ("DMR" in self.not_written or "DMR" in self.unsupported))
 
     def option_board_names(self):
         return [v["board_name"] for o in self.data.get("build_options", []) for v in o["values"]]
@@ -1171,6 +1257,47 @@ def variant_problems(bid, d, boards, bad):
                 bad("hardware.variants %s: %s=%s is not a build option value of %s" % (v["code"], n, val, runs["board"]))
 
 
+def ymodem_problems(fl, b):
+    """[flash.ymodem]: only on its family (or on family none, read only), and consistent with the board's map."""
+    y = fl.get("ymodem")
+    if y is None:
+        return []
+    out = []
+    if fl["family"] not in ("usb-ymodem", "none"):
+        out.append("[flash.ymodem] is for family usb-ymodem (or none, read only), not %s" % fl["family"])
+    if not (0 <= y["vid"] <= 0xFFFF and 0 <= y["pid"] <= 0xFFFF):
+        out.append("flash.ymodem vid and pid are 16-bit")
+    if y["load_base"] != b.app_base:
+        out.append("flash.ymodem load_base 0x%08X is not where the image starts (APP_BASE 0x%08X)"
+                   % (y["load_base"], b.app_base))
+    if not b.platform.data["flash_base"] <= y["read_base"] <= b.app_base:
+        out.append("flash.ymodem read_base 0x%08X is outside the flash below the image" % y["read_base"])
+    if len(y["image"]) != 2 or not 0 < y["image"][0] <= y["image"][1] <= b.flash_end() - y["load_base"]:
+        out.append("flash.ymodem image is [smallest, largest] bytes, within the flash from load_base")
+    if len(y["sp"]) != 2 or not y["sp"][0] < y["sp"][1]:
+        out.append("flash.ymodem sp is [lowest, past the highest] initial stack pointer")
+    if not y["models"] or len({m["name"] for m in y["models"]}) != len(y["models"]):
+        out.append("flash.ymodem models lists each model string once, at least one")
+    for m in y["models"]:
+        if m["length_bytes"] not in (1, 2) or not 0 < m["chunk"] < 1 << (8 * m["length_bytes"]):
+            out.append("flash.ymodem models %s: length_bytes 1 or 2, chunk fits it" % m["name"])
+    if not y["loaders"] or not y["firmware"]:
+        out.append("flash.ymodem loaders and firmware list at least one accepted name or prefix")
+    both = set(y["loaders"]) & set(y["refuse_loaders"])
+    if both:
+        out.append("flash.ymodem: %s is both accepted and refused" % ", ".join(sorted(both)))
+    if any(not why.strip() for why in list(y["refuse_loaders"].values()) + list(y.get("refuse_firmware", {}).values())):
+        out.append("flash.ymodem: every refused name says why")
+    clash = [p for p in y["firmware"] for r in y.get("refuse_firmware", {}) if p.startswith(r) or r.startswith(p)]
+    if clash:
+        out.append("flash.ymodem firmware %s overlaps a refused prefix" % ", ".join(sorted(set(clash))))
+    return out
+
+
+def fl_family_none(d):
+    return d["flash"]["family"] == "none"
+
+
 def check(root=ROOT):
     """Every problem found, as strings (empty: the registry is consistent)."""
     problems = []
@@ -1243,7 +1370,14 @@ def check(root=ROOT):
         else:
             tocalls[d["aprs_tocall"]] = bid
         fm = b.flash_map
-        if b.codeplug() is None:
+        bringup = d["status"]["level"] == "bring-up"
+        if fl_family_none(d) and (not bringup or d["status"]["release"] == "stable"):
+            bad('flash.family "none" (no install route yet) is for a board at level bring-up, off the stable release')
+        if b.codec_unrouted() and d["status"]["release"] == "stable":
+            bad("[codec] has no route (neither stock nor profile): a stable release needs one")
+        if b.codeplug() is None and not fm and bringup:
+            pass	# bring-up: where the firmware may store data isn't settled until the data flash map is confirmed
+        elif b.codeplug() is None:
             bad("no hal_flash_map_t with openfw_eeprom and openfw_end in boards/%s/*.c" % bid)
         elif fm.get("openfw_flash", fm["openfw_eeprom"] + OPENFW_FLASH_OFFSET) - fm["openfw_eeprom"] \
                 != OPENFW_FLASH_OFFSET:
@@ -1255,6 +1389,8 @@ def check(root=ROOT):
             if built != (fm["openfw_eeprom"], fm.get("openfw_flash", fm["openfw_eeprom"] + OPENFW_FLASH_OFFSET)):
                 bad("board.mk CODEPLUG_OPENFW_EEPROM_BASE / _FLASH_BASE (0x%X, 0x%X; 0 and 0x20000 when not set) aren't "
                     "the flash map's openfw_eeprom / openfw_flash" % built)
+            for why in voice_area_problems(b.map_areas(), fm):
+                bad("hal_flash_map_t voice area: " + why)
         for lit, macro in b.source_names:
             if macro and not d.get("build_options"):
                 bad("board_t .name is the macro %s: name its values in [[build_options]] board_name" % macro)
@@ -1320,6 +1456,8 @@ def check(root=ROOT):
         if "dfu" in fl and (not re.fullmatch(r"[0-9a-f]{64}", fl["dfu"]["key_sha256"])
                             or not re.fullmatch(r"[0-9A-F]{8}", fl["dfu"]["key_prefix"])):
             bad("flash.dfu key_sha256 is 64 lower-case hex digits, key_prefix 8 upper-case")
+        for why in ymodem_problems(fl, b):
+            bad(why)
         ov = fl.get("original_version")
         if ov is not None:
             if "dfu" not in fl:
@@ -1387,7 +1525,7 @@ def check(root=ROOT):
                     bad("flash.stub spi bus %d has no alternate function in platform.toml board_stub.spi_af"
                         % stub["spi"]["bus"])
                 if prof["hse"] <= 0:
-                    bad("flash.stub spi: the board record needs the crystal, HSE_VALUE in board.mk")
+                    bad("flash.stub spi: the board record needs the crystal in Hz, HSE_VALUE in board.mk (not measured)")
                 if stub["spi"]["mode"] not in range(4):
                     bad("flash.stub spi mode is 0 to 3")
         if b.first_stage and len(b.first_stage[1]) != 4:
@@ -1489,6 +1627,8 @@ def rfoundry_view(boards):
             # the backup before the install (origbackup.js), or None
             "original_backup": fl.get("original_backup"),
             "stub": b.stub(),
+            # the vendor USB protocol's table (rfoundry/usbymodem.py), or None; the SPI flash size bounds its reads
+            "ymodem": fl.get("ymodem"), "spi_size": fl["backup"]["spi_size"],
             "build_options": d.get("build_options", []),		# rfoundry asks with the same words as the site
             # the radio types another open firmware's CPS radio info reports for this radio (board.toml [cps])
             "cps_radio_types": list(d.get("cps", {}).get("radio_types", [])),
@@ -1708,6 +1848,45 @@ def _flat(v):
 # ---------------------------------------------------------------------------------------------------------------
 # self-test: the parsers and the checks on a fixture tree
 
+def ymodem_self_test(tmp, ok):
+    """Family usb-ymodem on a fixture: a board with a [flash.ymodem] table (read only on family none) switched onto the
+    family passes check, and each inconsistency of the table fails it."""
+    loaded = load(tmp)
+    yb = [bid for bid in board_dirs(tmp) if loaded[bid].get("flash.ymodem")]
+    if not yb:
+        print("skip no board has a [flash.ymodem] table to make the usb-ymodem fixture from")
+        return
+    ypath = os.path.join(tmp, "boards", yb[0], "board.toml")
+    ygood = open(ypath, encoding="utf-8").read()
+    on = re.sub(r'(?m)^family = ".*"$', 'family = "usb-ymodem"', ygood)
+
+    def ycheck(text):
+        with open(ypath, "w", encoding="utf-8") as f:
+            f.write(text)
+        try:
+            return check(tmp)
+        finally:
+            with open(ypath, "w", encoding="utf-8") as f:
+                f.write(ygood)
+    # the fixture's registry.json still has the board on its own family: that difference is the point, not a problem
+    got = [p for p in ycheck(on) if "registry.json is out of date" not in p]
+    ok(got == [], "a board on family usb-ymodem with its [flash.ymodem] table passes check (%s)" % got[:3])
+    for text, what, want in (
+            (re.sub(r"(?ms)^\[flash\.ymodem\]\n.*?(?=^\[|\Z)", "", on), "usb-ymodem without its table",
+             "needs flash.ymodem"),
+            (re.sub(r"(?m)^load_base = .*$", "load_base = 0x08004000", on), "a loader base that isn't the image's",
+             "load_base 0x08004000 is not where the image starts"),
+            (re.sub(r'(?m)^loaders = \[', 'loaders = ["%s", ' % next(iter(loaded[yb[0]].get("flash.ymodem")
+                                                                         ["refuse_loaders"])), on, count=1),
+             "a bootloader both accepted and refused", "both accepted and refused"),
+            (re.sub(r"(?m)^image = .*$", "image = [0x200000, 0x100]", on), "image sizes out of order",
+             "flash.ymodem image"),
+            (re.sub(r'(?m)^family = ".*"$', 'family = "boot-rom"', ygood), "the table on another family",
+             "[flash.ymodem] is for family usb-ymodem")):
+        got = ycheck(text)
+        ok(any(want in p for p in got), "check finds %s (%s)" % (what, got[:2]))
+
+
 def self_test():
     import shutil
     import tempfile
@@ -1848,6 +2027,15 @@ def self_test():
        "radio's own data)"] and write_test_problems(0x71E000, False, 0x1000000, areas, prot, 0x700000,
                                                       size=0x2000) == [],
        "write_test: not below the board's write floor")
+    vareas = [(0x700000, 0x710000, "open-firmware EEPROM image"), (0xF00000, 0xF40000, "staging"),
+              (0xF40000, 0xFE0000, "voice prompts")]
+    ok(voice_area_problems(vareas, {"openfw_eeprom": 0x700000, "voice_addr": 0xF40000, "voice_size": 0xA0000}) == []
+       and voice_area_problems([], {}) == [], "voice_area_problems: a clear area, and none")
+    ok(voice_area_problems(vareas[:2] + [(0xF3F000, 0xF50000, "voice prompts")],
+                           {"openfw_eeprom": 0x700000, "voice_addr": 0xF3F000, "voice_size": 0x11000})
+       == ["overlaps the staging area"], "voice_area_problems: over the staging area")
+    ok(len(voice_area_problems([], {"openfw_eeprom": 0x700000, "voice_addr": 0x600000, "voice_size": 0x800})) == 2,
+       "voice_area_problems: below the image, and not whole blocks")
     ok(openfw_bases("-DX=1 -DCODEPLUG_OPENFW_EEPROM_BASE=0x700000u -DCODEPLUG_OPENFW_FLASH_BASE=0x720000u") ==
        (0x700000, 0x720000) and openfw_bases("-DX=1") == (0, 0x20000) and openfw_bases(None) == (0, 0x20000),
        "openfw_bases: board.mk's, else the STM32 defaults")
@@ -1859,6 +2047,15 @@ def self_test():
                            "openfw_eeprom": 0x700000, "openfw_end": 0x800000},
        "flash_map: a map for a smaller chip (.small_map) is not the board's map")
     os.remove(os.path.join(tmpc, "flash3.c"))
+    tmpd = tempfile.mkdtemp()
+    with open(os.path.join(tmpd, "flash.c"), "w", encoding="utf-8") as f:
+        f.write("#define AREA_BASE\t0xD00000u\t// the area\n"
+                "static const hal_flash_map_t map = {\n\t.openfw_eeprom = AREA_BASE,\t\t// 64 KB\n"
+                "\t.settings_addr = AREA_BASE + 0x011000u,\n\t.openfw_end = AREA_BASE + 0x120000u - 0x1000,\n"
+                "\t.staging_addr = UNKNOWN + 4,\n};\n")
+    ok(flash_map(tmpd) == {"openfw_eeprom": 0xD00000, "settings_addr": 0xD11000, "openfw_end": 0xE1F000},
+       "flash_map: the file's #defines with + and -, an unknown name left out %r" % flash_map(tmpd))
+    shutil.rmtree(tmpd)
     with open(os.path.join(tmpc, "flash2.c"), "w", encoding="utf-8") as f:
         f.write("const hal_flash_map_t m2 = { .openfw_eeprom = 0x600000 };\n")
     try:
@@ -2124,6 +2321,19 @@ def self_test():
         if load(tmp)[one].family["update_mode"]:
             broken(re.sub(r"(?ms)^steps = \[.*?^\]\n", "steps = []\n", good, count=1),
                    "an update mode without the steps into it", "flash.bootloader.steps is empty")
+        level = re.sub(r'(?m)^release = ".*"$', 'release = "testing"',
+                       re.sub(r'(?m)^(\[status\]\nlevel = )".*"$', r'\1"bring-up"', good))
+        broken(re.sub(r'(?m)^family = ".*"$', 'family = "none"', good), "no install route past bring-up",
+               'flash.family "none"')
+        broken(re.sub(r'(?m)^release = ".*"$', 'release = "stable"', re.sub(r'(?m)^family = ".*"$', 'family = "none"', level)),
+               "no install route on the stable release", 'flash.family "none"')
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(re.sub(r'(?m)^family = ".*"$', 'family = "none"', level))
+        got = check(tmp)
+        ok(not any('flash.family "none"' in p for p in got), "check lets a bring-up board have no install route (%s)" % got[:3])
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(good)
+        ymodem_self_test(tmp, ok)
         two = board_dirs(tmp)[1]
         other = _tomllib().load(open(os.path.join(tmp, "boards", two, "board.toml"), "rb"))["order"]
         broken(re.sub(r"(?m)^order = .*$", "order = %d" % other, good), "an order another board has", "also the")
@@ -2137,10 +2347,29 @@ def self_test():
         with open(fm_c[0], "w", encoding="utf-8") as f:
             f.write(fm_good.replace("hal_flash_map_t", "hal_other_t"))
         ok(any("no hal_flash_map_t" in p for p in check(tmp)), "check finds a board without a flash map")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(level)
+        ok(not any("no hal_flash_map_t" in p for p in check(tmp)), "check lets a bring-up board leave out its flash map")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(good)
         with open(fm_c[0], "w", encoding="utf-8") as f:
             f.write(fm_good)
         mkp = os.path.join(tmp, "boards", one, "config.mk")
         mk_good = open(mkp, encoding="utf-8").read()
+        unrouted = re.sub(r"(?ms)^(stock|profile) = (\[.*?^\]|[^\n]*)\n", "", good)
+        broken(unrouted, "no codec route on a board that builds DMR", "[codec] needs stock")
+        with open(mkp, "w", encoding="utf-8") as f:
+            f.write(mk_good + "CONFIG_DMR ?= n\nBOARD_NOT_WRITTEN += DMR  # test\n")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(unrouted)
+        ok(not any("[codec] needs stock" in p for p in check(tmp)), "check lets a board without DMR have no codec route")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(re.sub(r'(?m)^release = ".*"$', 'release = "stable"', unrouted))
+        ok(any("a stable release needs one" in p for p in check(tmp)), "check finds a stable release without a codec route")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(good)
+        with open(mkp, "w", encoding="utf-8") as f:
+            f.write(mk_good)
         with open(mkp, "w", encoding="utf-8") as f:
             f.write(mk_good + "BOARD_UNSUPPORTED += SCAN\n")
         ok(any("SCAN has no reason" in p for p in check(tmp)), "check finds a BOARD_UNSUPPORTED switch without a reason")

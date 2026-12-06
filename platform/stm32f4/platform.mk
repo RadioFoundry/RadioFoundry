@@ -26,11 +26,25 @@ MCU_STARTUP := $(CMSIS_DEV)/Source/Templates/gcc/startup_stm32f405xx.s
 else
 $(error boards/$(BOARD)/board.mk: MCU must name a supported part (stm32f405), not "$(MCU)")
 endif
-$(if $(HSE_VALUE),,$(error boards/$(BOARD)/board.mk: HSE_VALUE, the crystal in Hz, is missing))
+$(if $(HSE_VALUE),,$(error boards/$(BOARD)/board.mk: HSE_VALUE, the crystal in Hz (or measured), is missing))
 $(if $(APP_BASE),,$(error boards/$(BOARD)/board.mk: APP_BASE, the image address, is missing))
+# HSE_VALUE := measured: a board whose crystal isn't known yet. The start-up code measures it against the HSI and sets
+# the PLL from it (platform/stm32f4/clock.c stm32_clock_init_measured, docs/spec/stm32f4-startup.md 2); HSE_VALUE is
+# then a variable (stm32f4xx_hal_conf.h). Any other value is the crystal in Hz, fixed at build time
+ifeq ($(HSE_VALUE),measured)
+MCU_DEFS += -DSTM32_HSE_MEASURED=1
+else
+MCU_DEFS += -DSTM32_HSE_MEASURED=0 -DHSE_VALUE=$(HSE_VALUE)
+endif
 # The vector table is the image's first word: SystemInit sets VTOR = FLASH_BASE | VECT_TAB_OFFSET (FLASH_BASE is the
 # CMSIS device header's; - binds tighter than |). No parentheses or spaces: the flags file is written by a shell echo
-MCU_DEFS += -DHSE_VALUE=$(HSE_VALUE) -DUSER_VECT_TAB_ADDRESS -DVECT_TAB_OFFSET=$(APP_BASE)u-FLASH_BASE
+MCU_DEFS += -DUSER_VECT_TAB_ADDRESS -DVECT_TAB_OFFSET=$(APP_BASE)u-FLASH_BASE
+# The USB core and its pins (platform/stm32f4/usb.c, docs/spec/stm32f4-startup.md 3): fs, the OTG_FS core on PA11/PA12
+# (the default), or hs_fs, the OTG_HS core with its built-in full speed PHY on PB14/PB15. TinyUSB numbers them as root
+# hub ports 0 and 1. Deferred (=): a board may pick it from a build option, which the Makefile settles after this file
+STM32_USB_CORE ?= fs
+STM32_USB_HS = $(if $(filter hs_fs,$(STM32_USB_CORE)),1,0)
+MCU_DEFS += -DSTM32_USB_OTG_HS=$(STM32_USB_HS) -DUSB_PORT_RHPORT=$(STM32_USB_HS)
 # common.ld's CPU-only RAM (CCM: no DMA): zeroed at start-up for RFOUNDRY_CPU_RAM, left alone for _NOINIT
 MCU_DEFS += -DRFOUNDRY_CPU_RAM_SECTION='".ccmbss"' -DRFOUNDRY_CPU_RAM_NOINIT_SECTION='".ccmram"' \
 	-DRFOUNDRY_CPU_DATA_SECTION='".ccmdata"'

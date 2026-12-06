@@ -42,6 +42,8 @@ bool stm32_i2s_pcm_start(const stm32_i2s_pcm_cfg_t *cfg, audio_block_cb_t cb, vo
 // hal_audio_t.stop. Safe from the block callback itself: streaming stops, the task stays for the next start
 void stm32_i2s_pcm_stop(void);
 bool stm32_i2s_pcm_running(void);
+// hal_audio_t.spk_pending: the last two blocks held speaker audio other than silence (still in the DMA halves)
+bool stm32_i2s_pcm_spk_pending(void);
 void stm32_i2s_pcm_stats(stm32_i2s_pcm_stats_t *out);
 void stm32_i2s_pcm_reset_stats(void);
 // hal_audio_t.stream_stats
@@ -54,8 +56,20 @@ void stm32_i2s_pcm_speaker(bool on);
 // chip leaves FM mode (a DMR set-up writes page 3 for the vocoder) and before a transmission, set after the FM receive
 // set-up. Any task
 void stm32_i2s_pcm_fm_chip(hrc_t *chip);
+// The speaker blocks' gain on the way to the prompt FIFO, in dB (0 until called): for a board whose chip PCM gain, its
+// volume, doesn't act on the FIFO path, so the knob still sets the level there. Any task
+void stm32_i2s_pcm_fifo_gain_db(int8_t db);
+#if CONFIG_VOX
+// The microphone level for VOX (hal_power_t.mic_level, 0..100), measured on the mic PCM, for a radio with no analog
+// mic level tap. Task level. The first call starts the meter (the I2S without the stream if it isn't running) and
+// returns 0; 1 s without a call stops it. 0 on a board with cfg.clock, and for 1 s after a start found no clock
+uint8_t stm32_i2s_pcm_mic_level(const stm32_i2s_pcm_cfg_t *cfg);
+// The meter now: its level, the last half's peak from its mean (0..32767), halves measured, running. Doesn't start it
+void stm32_i2s_pcm_mic_stats(uint8_t *level, uint16_t *peak, uint32_t *halves, bool *on);
+#endif
 #else
 static inline void stm32_i2s_pcm_fm_chip(hrc_t *chip) { (void)chip; }
+static inline void stm32_i2s_pcm_fifo_gain_db(int8_t db) { (void)db; }
 #endif
 
 #endif

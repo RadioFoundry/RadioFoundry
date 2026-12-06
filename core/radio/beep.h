@@ -40,6 +40,8 @@ typedef enum {
 // A signaling tone (sigtone.h): steps handed to beep_play_custom, not a fixed pattern. Not in the enum: it has no entry
 // in the pattern table, and the beep reel and the debug link go through that
 #define BEEP_CUSTOM	((beep_t)BEEP_COUNT)
+// A pattern whose samples come from a source function (beep_play_source): the voice prompts
+#define BEEP_SOURCE	((beep_t)(BEEP_COUNT + 1))
 
 typedef struct {
 	uint16_t hz;		// 0 = silence, BEEP_HZ_SWEEP = the sweep
@@ -89,6 +91,13 @@ void beep_play(beep_t b, uint8_t level, bool shared);
 // so the caller's array may go. Two copies alternate: a pattern still playing is not rewritten under the audio side.
 // Built with CONFIG_SIG_TONES only
 void beep_play_custom(const beep_seg_t *segs, uint8_t n, uint8_t level, bool shared);
+// A sample source: add count samples at amp (Q15) to spk, saturating; false once it has nothing more. Called from the
+// audio side, one block at a time
+typedef bool (*beep_source_fn)(int16_t *spk, unsigned count, int32_t amp_q15);
+// Play a source as a pattern (the voice prompts, core/radio/vprompt.h): on the own stream or mixed into voice, with the
+// lead-in and the amplifier warm-up of a beep, at twice a beep's amplitude for the level (speech sounds quieter than a
+// tone of the same peak). Replaces a pattern still playing. Built with CONFIG_VOICE_PROMPTS only
+void beep_play_source(beep_source_fn fn, uint8_t level, bool shared);
 // Every radio poll: stop the beep's own stream once the pattern is over (shared: the voice stream took over), and
 // let the amplifier go once its hang has run out
 void beep_service(bool shared, uint32_t now_ms);

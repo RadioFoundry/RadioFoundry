@@ -13,8 +13,9 @@ import tempfile
 
 from . import boards, serialflash
 
-# The boards whose platform builds the STM32F4 stub (the board registry)
-BOARDS = tuple(b.id for b in boards.BOARDS.values() if "stub/stm32f4" in b.platform_stubs)
+# The boards whose platform builds the STM32F4 stub and that have a stub profile (board.toml [flash.stub]: the board
+# record the stub needs; a board in bring-up may have none yet)
+BOARDS = tuple(b.id for b in boards.BOARDS.values() if "stub/stm32f4" in b.platform_stubs and b.stub is not None)
 
 
 class StubRouteError(Exception):

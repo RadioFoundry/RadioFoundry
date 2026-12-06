@@ -15,7 +15,7 @@ import uuid
 from . import __version__, boards, bootkey, codecsave, debuglink, manifest as mf, plan as planmod, state, stockfw
 from . import dfu as dfumod
 from . import release as relmod
-from . import origversion, serialflash, stubroute
+from . import origversion, serialflash, stubroute, usbymodem
 
 EPILOG = """\
 examples:
@@ -307,7 +307,7 @@ def stock_codec(stock, key, board=None):
             raise UsageError(str(e))
     if stockfw.no_codec(stock):
         raise UsageError(stockfw.no_codec(stock))
-    got = stockfw.from_flash(stock)
+    got = stockfw.from_plain(stock) or stockfw.from_flash(stock)
     if got is None:
         raise UsageError("neither a supported stock firmware file nor a flash readout (from 0x%08X) that holds a "
                          "supported codec; supported: %s" % (stockfw.FLASH_BASE, stock_hint()))
@@ -816,8 +816,17 @@ def cmd_flash(args):
         return cmd_flash_serial(args, board, man, image, merged)
     if board.family == "serial-iap":
         raise UsageError("%s is installed with the web flasher or stub/stubtool.py, not with rfoundry" % board.name)
+    if board.family == "usb-ymodem":
+        if args.route == serialflash.STUB:	# a radio running RadioFoundry with stub entry: no update mode needed
+            return cmd_flash_stub(args, board, image, merged)
+        return cmd_flash_ymodem(args, board, man, image, merged)
+    if args.skip_firmware_check:
+        raise UsageError("--skip-firmware-check is for the radios installed through the vendor USB update mode")
     if args.route == serialflash.STUB:
         return cmd_flash_stub(args, board, image, merged)
+    if board.family == "none":	# only the stub route (a radio already running RadioFoundry) reaches it
+        raise UsageError("rfoundry can't install on the %s yet: no tool speaks its update mode (board.toml [flash]); "
+                         "--route stub updates a radio already running RadioFoundry" % board.name)
     if args.route != serialflash.AUTO:
         raise UsageError("--route is for the radios flashed over a programming cable (DM-1801 Pro, DM-32UV) and "
                          "--route stub (radios running RadioFoundry with stub entry)")
@@ -1157,6 +1166,329 @@ def cmd_flash_serial(args, board, man, app, slot):
     return verify_serial(dev, board, man, expect_codec)
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# the vendor USB protocol (usbymodem.py): the read-only checks and the install through the bootloader
+
+def ymodem_board(args, what):
+    """The board for a usbymodem command: --board, else the only board with a [flash.ymodem] table."""
+    board = pick_board(args.board, what, [b for b in boards.by() if getattr(b, "ymodem", None)])
+    usbymodem.table(board)
+    return board
+
+
+def ymodem_connect(args, board, sim=None, wait_s=0):
+    """The radio's link: a fake one for --simulate, else USB (usbymodem.connect)."""
+    if sim is not None:
+        return sim
+    return usbymodem.connect(board, wait_s)
+
+
+def ymodem_ready(args, board, mode):
+    """The user confirms the radio's mode before rfoundry sends anything: both modes have the same USB ids, and what
+    one does with the other's commands is not known (hardware page, USB identity)."""
+    if mode == "normal":
+        say("The radio must be switched on normally (not in its update mode), with the USB cable in.")
+    else:
+        say("The radio must be in its update mode: %s" % bootloader_steps(board))
+    if args.yes:
+        return
+    if not sys.stdin.isatty():
+        raise UsageError("rfoundry needs you to confirm the radio's mode: run in a terminal, or pass --yes")
+    try:
+        input("Press Enter when it is (Ctrl-C stops; nothing was sent yet) ")
+    except EOFError:
+        raise UsageError("stopped: nothing was sent")
+
+
+def private_output(path):
+    """Where a radio readout goes: a path the user gave, never an existing file, and never a file git would commit
+    (AGENTS.md rule 2: flash dumps stay out of the repository). A path inside a git work tree must be ignored there."""
+    if not path:
+        raise UsageError("give -o FILE: where to keep the readout (outside the RadioFoundry checkout, or in its build/)")
+    path = os.path.abspath(os.path.expanduser(path))
+    if os.path.exists(path):
+        raise UsageError("%s exists: rfoundry doesn't overwrite a readout; give another name" % path)
+    d = os.path.dirname(path)
+    while True:
+        if os.path.exists(os.path.join(d, ".git")):
+            import subprocess
+            try:
+                r = subprocess.run(["git", "-C", d, "check-ignore", "-q", "--no-index", "--", path],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                ignored = r.returncode == 0
+            except OSError:
+                ignored = False
+            if not ignored:
+                raise UsageError("%s is inside the git work tree %s and not ignored there: a readout of a radio must "
+                                 "never be committed. Write it outside the checkout (or under its build/)" % (path, d))
+            break
+        up = os.path.dirname(d)
+        if up == d:
+            break
+        d = up
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    return path
+
+
+def ymodem_session(args, board, sim=None):
+    """An open stock firmware session (usbymodem.StockSession)."""
+    if sim is None:
+        ymodem_ready(args, board, "normal")
+    sess = usbymodem.StockSession(ymodem_connect(args, board, sim, args.wait), board, log=say)
+    try:
+        sess.open()
+    except BaseException:
+        sess.close()
+        raise
+    return sess
+
+
+def cmd_stock_info(args):
+    """hardware page, section 13 step 3: the stock firmware's identity and memory map. Read only."""
+    board = ymodem_board(args, "stock-info")
+    sess = ymodem_session(args, board)
+    try:
+        say("model    %s (frame format: %d-byte length, %d bytes per read)"
+            % (sess.model, sess.fmt["length_bytes"], sess.fmt["chunk"]))
+        text = {item: sess.text(item) for item in sorted(usbymodem.TEXT_ITEMS)}
+        for item, v in text.items():
+            say("info     %-16s %s (item %d)" % (usbymodem.TEXT_ITEMS[item], v, item))
+        for item, name in sorted(usbymodem.AREA_ITEMS.items()):
+            if item in sess.fmt.get("skip_items", ()):	# the model's firmware doesn't know it (board.toml)
+                say("area     %-14s item %2d: not on this firmware (%s), not asked" % (name, item, sess.model))
+                continue
+            try:
+                lo, hi = sess.area(item)
+            except usbymodem.ProtocolError as e:
+                say("area     %-14s item %2d: %s" % (name, item, e))
+                continue
+            say("area     %-14s item %2d: 0x%06X - 0x%06X" % (name, item, lo, hi))
+        for a, c in sorted(sess.custom.items()):
+            say("item 13  0x%02X: %s" % (a, c.hex(" ")))
+        try:
+            usbymodem.check_firmware(board, sess.model, text[usbymodem.INFO_VERSION])
+            say("verdict  rfoundry recognizes this firmware")
+        except usbymodem.Refused as e:
+            say("verdict  rfoundry would not write to this radio: %s" % e)
+        say("(the device ID, item 2, isn't read: keep it out of anything you publish)")
+    finally:
+        sess.close()
+    say("done     the radio leaves PC mode and restarts; nothing was written")
+    return 0
+
+
+def cmd_loader_info(args):
+    """hardware page, section 13 step 4: the bootloader's name, from the handshake only (it erases nothing)."""
+    board = ymodem_board(args, "loader-info")
+    ymodem_ready(args, board, "loader")
+    ld = usbymodem.Loader(ymodem_connect(args, board, None, args.wait), board, log=say)
+    ident = ld.identify()
+    say("loader   %s" % ident)
+    try:
+        usbymodem.check_loader(board, ident)
+        say("verdict  accepted: rfoundry would install through it")
+    except usbymodem.Refused as e:
+        say("verdict  refused: %s" % e)
+    say("done     nothing was erased or written. Switch the radio off (it stays in update mode until then)")
+    return 0
+
+
+def cmd_stock_read(args):
+    """hardware page, section 13 step 5: program flash (the configuration block, the application) or SPI flash to a
+    file the user names, never one git would commit. Read only."""
+    board = ymodem_board(args, "stock-read")
+    y = usbymodem.table(board)
+    if args.config:
+        mem, addr, n = "progmem", y["read_base"], board.app_base - y["read_base"]
+    else:
+        if args.mem is None or args.addr is None or args.length is None:
+            raise UsageError("give --config, or --mem, --addr and --length")
+        mem, addr, n = args.mem, args.addr, args.length
+    out = private_output(args.output)
+    sess = ymodem_session(args, board)
+    try:
+        progress = _progress_read()
+        data = (sess.read_progmem(addr, n, progress) if mem == "progmem" else sess.read_spi(addr, n, progress))
+    except ValueError as e:
+        raise UsageError(str(e))
+    finally:
+        sess.close()
+    with open(out, "xb") as f:
+        f.write(data)
+    say("wrote    %s: %s 0x%X..0x%X, %d bytes (keep it to yourself; never commit it)"
+        % (out, "program flash" if mem == "progmem" else "SPI flash", addr, addr + n - 1, len(data)))
+    return 0
+
+
+def _progress_read():
+    tty = sys.stdout.isatty()
+
+    def progress(done, total):
+        if tty:
+            sys.stdout.write("\rreading  %d/%d bytes (%d%%)" % (done, total, done * 100 // total))
+            if done == total:
+                sys.stdout.write("\n")
+            sys.stdout.flush()
+    return progress
+
+
+def ymodem_firmware(args, board, sim=None):
+    """Who runs on the radio before its bootloader is asked to erase: RadioFoundry for this board (a live debug link
+    answer), or a stock firmware check_firmware accepts. Anything else, and no answer, is refused."""
+    if sim is None and not args.no_probe:
+        p = debuglink.probe(args.port)
+        if p:
+            pb = boards.from_debuglink_name(p.get("board") or "")
+            if pb is None or pb.id != board.id:
+                raise usbymodem.Refused("the radio runs RadioFoundry for %r, the image is for the %s: refusing"
+                                        % (p.get("board"), board.name))
+            say("radio    RadioFoundry running on %s: board %s, git %s" % (p["port"], p["board"], p["git"]))
+            return "RadioFoundry"
+    sess = ymodem_session(args, board, sim)
+    try:
+        version = sess.version()
+        usbymodem.check_firmware(board, sess.model, version)
+    finally:
+        sess.close()
+    say("radio    stock firmware %s %s: recognized; it leaves PC mode and restarts" % (sess.model, version))
+    return version
+
+
+def ymodem_codec(args, board, raw, merged):
+    """The image with the codec merged in, for a radio whose update mode takes one image and pads it over the codec's
+    flash (registry ymodem "image"): the codec can't be kept, so every install writes it. From --stock (a plain
+    readout of the radio's flash while it ran its stock firmware), else the codec merged into the image, else the copy
+    read back from the radio now or saved from it earlier (codecsave.py). Everything is checked before the radio is
+    asked to erase. With no source the image goes on as it is (FM works, DMR has no voice), unless --codec merge asked
+    for the codec"""
+    if args.codec == planmod.KEEP:
+        raise UsageError("the %s's update mode erases the codec's flash with every install, so the codec can't be kept: "
+                         "every install writes it (run without --codec keep)" % board.name)
+    stock = load_stock(args)
+    saved = None
+    if stock is not None:
+        d = Decision(planmod.MERGE, "written from your stock file")
+    elif merged:
+        d = Decision(planmod.MERGE, "written from the codec merged into the image")
+    else:
+        saved = get_saved_codec(args, board, None if args.simulate else get_probe(args))
+        if saved is None:
+            how = ("flash with --stock FILE (%s), or start the radio with RadioFoundry and its codec and connect it "
+                   "(rfoundry reads the codec back and saves a copy)" % stock_hint(board))
+            if args.codec == planmod.MERGE:
+                raise UsageError("--codec merge: there is no copy of the %s's codec; %s. Nothing was sent"
+                                 % (board.name, how))
+            warn("no codec: the update mode erases the codec's flash and there is no copy of it, so the image goes on "
+                 "without it (FM works; DMR has no voice and can't transmit). For the codec, %s" % how)
+            return raw
+        d = Decision(planmod.MERGE, "written from the codec copy (%s)" % (
+            "read back from the radio" if saved.origin == "radio" else saved.path), source="saved")
+    say("codec    MERGE: every install writes it (the update mode erases its flash); %s" % d.why)
+    prof, segs, _ = codec_from_source(args, board, d, saved, stock, merged)
+    try:
+        return stockfw.merge(raw, prof, segs)
+    except stockfw.StockError as e:
+        raise UsageError(str(e))
+
+
+def cmd_flash_ymodem(args, board, man, image, merged):
+    """The bootloader's update mode over USB (usbymodem.py), behind every gate: the image, the protected regions, the
+    firmware on the radio, the bootloader's name. A board with a codec route gets the codec merged in (ymodem_codec)."""
+    if args.key or args.stock_installed:
+        raise UsageError("the %s's route needs no --key or --stock-installed" % board.name)
+    if not board.codec.windows and (merged or args.stock or args.codec == planmod.MERGE):
+        raise UsageError("the %s has no codec route yet: its route writes the image as it is (no codec merge or "
+                         "--stock)" % board.name)
+    if args.route != serialflash.AUTO:
+        raise UsageError("--route is not for the %s%s" % (board.name, " (--route stub updates it while it runs RadioFoundry)"
+                                                           if board.id in stubroute.BOARDS else ""))
+    if args.simulate not in (None, "stock"):
+        raise UsageError("--simulate stock is the only simulation of the %s's route" % board.name)
+    segs = mf.segments(man, image)
+    if len(segs) != 1 or segs[0][0] != board.app_base:
+        raise UsageError("the image must be one range from 0x%08X" % board.app_base)
+    raw = segs[0][1]
+    if board.codec.windows:
+        raw = ymodem_codec(args, board, raw, merged)
+    name = os.path.basename(args.image or "rfoundry.bin")
+    return ymodem_install(args, board, raw, name, "it starts RadioFoundry %s" % man.get("version"),
+                          lambda: flash_started(args, board, man))
+
+
+def ymodem_install(args, board, raw, name, after, report=None):
+    """The checks and the install through the bootloader (flash, stock-restore): the image (prepare_image), the plan,
+    the firmware on the radio (unless --skip-firmware-check), the bootloader's name, then erase and write."""
+    try:
+        img = usbymodem.prepare_image(board, raw)
+    except usbymodem.Refused as e:
+        raise UsageError("refusing the image: %s. Nothing was sent" % e)
+    length = usbymodem.file_length(board, raw)
+    say("")
+    say("plan:")
+    for line in usbymodem.plan_lines(board, img, name, length):
+        say("  " + line)
+    say("")
+    if args.dry_run:
+        say("dry run: nothing was sent to the radio (the firmware and bootloader checks run only on a real install)")
+        return 0
+    normal = loader = None
+    if args.simulate:
+        from . import fakeymodem
+        say("SIMULATION: a fake radio, nothing is sent to any device")
+        normal = fakeymodem.FakeRadio(board, "normal", version=usbymodem.table(board)["firmware"][0] + ".sim")
+        loader = fakeymodem.FakeRadio(board, "loader", flash=normal.flash)
+    if args.skip_firmware_check:
+        # the radio's application doesn't come up on USB (an image whose USB doesn't start): only the bootloader's
+        # name stands between this and the erase, as it does for the vendor tool
+        warn("--skip-firmware-check: the firmware on the radio is not checked; the bootloader's name still is")
+    else:
+        ymodem_firmware(args, board, normal)
+    if loader is None:
+        ymodem_ready(args, board, "loader")
+    ld = usbymodem.Loader(ymodem_connect(args, board, loader, args.wait), board, log=say)
+    ident = ld.handshake()
+    say("loader   %s: accepted" % ident)
+    if not (args.yes or loader is not None) and not ask_yes("Erase and write the application now?", default=True):
+        say("nothing done (switch the radio off)")
+        return 1
+    started = None if loader is not None or report is None else report()
+    try:
+        ld.install(img, name, _progress("blocks"), length)
+    except BaseException as e:
+        flash_finished(started, e)
+        if isinstance(e, usbymodem.ProtocolError):
+            raise UsageError("%s. The bootloader is never written: enter the update mode again (%s) and run the same "
+                             "command" % (e, bootloader_steps(board)))
+        raise
+    flash_finished(started)
+    say("done     switch the radio off and on: %s" % after)
+    if args.simulate:
+        ok = loader.done and not loader.violations and \
+            bytes(loader.flash[board.app_base - board.rom_base:][:len(img)]) == img
+        say("sim      %d blocks, erase %s, header length %d, %s" % (len(loader.blocks), "yes" if loader.erased else "no",
+                                                                    loader.length_in_header()[1],
+                                                                    "PASS" if ok else "FAIL"))
+        return 0 if ok else 1
+    return 0
+
+
+def cmd_stock_restore(args):
+    """The way back to stock: a readout of the application area (rfoundry stock-read, before RadioFoundry went on)
+    written back through the bootloader, with the trailing 0xFF trimmed to a size it takes. Every gate of flash."""
+    board = ymodem_board(args, "stock-restore")
+    if args.simulate not in (None, "stock"):
+        raise UsageError("--simulate stock is the only simulation of the %s's route" % board.name)
+    with open(os.path.expanduser(args.readout), "rb") as f:
+        data = f.read()
+    try:
+        raw = usbymodem.trim_readout(board, data)
+    except usbymodem.Refused as e:
+        raise UsageError("refusing the readout: %s. Nothing was sent" % e)
+    say("readout  %s: %d bytes, %d after the trailing 0xFF (erased flash) is cut" % (
+        os.path.basename(args.readout), len(data), len(raw)))
+    return ymodem_install(args, board, raw, os.path.basename(args.readout), "it starts the stock firmware again")
+
+
 def verify_serial(dev, board, man, expect_codec, wait_s=25, probe_fn=None, sleep=time.sleep):
     """After the restart: RadioFoundry's VERSION over the cable, compared with what was flashed."""
     say("checking the radio after the restart (up to %d s; --no-verify skips this)..." % wait_s)
@@ -1278,6 +1610,11 @@ def cmd_detect(args):
         say("RadioFoundry      (pyserial not installed: not checked)")
     else:
         say("RadioFoundry      no radio running RadioFoundry on USB")
+    ym = [b for b in ([boards.get(args.board)] if args.board else boards.by()) if getattr(b, "ymodem", None)]
+    if ym:
+        found = detect_ymodem(ym)
+        if args.board:
+            return 0 if found else 1
     usb = dfumod.import_usb()
     # every USB DFU bootloader the registry knows, each USB id once (radios of one vendor share theirs)
     cands = [boards.get(args.board)] if args.board else boards.by(family="usb-dfu")
@@ -1303,6 +1640,35 @@ def cmd_detect(args):
         else:
             say("         not the radio's own bootloader (ST's ROM loader?): rfoundry won't flash it")
     return 0
+
+
+def detect_ymodem(cands, usb=None, sysfs="/sys"):
+    """The radios on the vendor USB protocol: their descriptors (hardware page, section 13 step 2; nothing is sent to
+    the firmware) and, on Linux, whether usblp holds them. True when one was found."""
+    usb = usb or usbymodem.import_usb()
+    found, seen = False, []
+    for b in cands:
+        y = b.ymodem
+        if (y["vid"], y["pid"]) in seen:
+            continue
+        seen.append((y["vid"], y["pid"]))
+        held = usbymodem.usblp_bound(y["vid"], y["pid"], sysfs)
+        if held:
+            say(usbymodem.unbind_help(y["vid"], y["pid"], held))
+        devs = usbymodem.find(usb, b)
+        if not devs:
+            say("USB      no %04X:%04X (%s) found" % (y["vid"], y["pid"], b.name))
+        for dev in devs:
+            found = True
+            d = usbymodem.describe(usb, dev)
+            say("USB      %04X:%04X bcdDevice %s, manufacturer %r, product %r, serial %r"
+                % (y["vid"], y["pid"], d["bcdDevice"], d["manufacturer"], d["product"], d["serial"]))
+            for i in d["interfaces"]:
+                say("         config %d interface %d alt %d class %s, endpoints %s"
+                    % (i["config"], i["number"], i["alt"], i["class"],
+                       ", ".join("%s %s %d" % e for e in i["endpoints"]) or "none"))
+            say("         (the same ids in normal mode and in the update mode: rfoundry can't tell them apart here)")
+    return found
 
 
 def cmd_key(args):
@@ -1394,6 +1760,12 @@ def build_parser():
         p.add_argument("--option", action="append", metavar="NAME=VALUE", help="a hardware build option, such as "
                        "BAND=vhf on the MD-380 (normally taken from the board name the radio reports)")
 
+    def skip_check(p):
+        p.add_argument("--skip-firmware-check", action="store_true",
+                       help="radios installed through the vendor USB update mode: the radio's application doesn't "
+                            "come up on USB (an image whose USB doesn't start), so its firmware can't be checked. The "
+                            "bootloader's name is still checked before anything is erased")
+
     f = sub.add_parser("flash", help="flash a release image", formatter_class=argparse.RawDescriptionHelpFormatter)
     f.add_argument("image", nargs="?", help="image file (.bin, with its .json manifest next to it, or with the codec merged in)")
     f.add_argument("--release", metavar="VERSION", help="download this release (v26.11, or latest) from GitHub")
@@ -1423,6 +1795,7 @@ def build_parser():
                    help="don't send the RadioFoundry project the radio model, build and result of this flash")
     f.add_argument("--simulate", choices=("stock", "rfoundry-codec", "rfoundry-nocodec", "blank"),
                    help="run against a fake radio (testing: no USB); --stock synthetic gives a synthetic stock file")
+    skip_check(f)
     common(f)
     f.set_defaults(fn=cmd_flash)
 
@@ -1451,6 +1824,43 @@ def build_parser():
     m.add_argument("--board")
     m.set_defaults(fn=cmd_merge)
 
+    def ymodem(p, what):
+        p.add_argument("--board", help="radio model (a board with a [flash.ymodem] table)")
+        p.add_argument("--wait", type=int, default=10, help="seconds to wait for the radio on USB (default 10)")
+        p.add_argument("--yes", "-y", action="store_true", help="don't ask whether the radio is in %s" % what)
+
+    si = sub.add_parser("stock-info", help="read only: the stock firmware's model, version and memory map over USB")
+    ymodem(si, "normal mode")
+    si.set_defaults(fn=cmd_stock_info)
+
+    li = sub.add_parser("loader-info", help="read only: the bootloader's name, from its handshake (erases nothing)")
+    ymodem(li, "its update mode")
+    li.set_defaults(fn=cmd_loader_info)
+
+    sr = sub.add_parser("stock-read", help="read only: program flash or SPI flash through the stock firmware, to a file")
+    ymodem(sr, "normal mode")
+    sr.add_argument("--config", action="store_true", help="the configuration block: program flash from the read "
+                    "window's start to the application")
+    sr.add_argument("--mem", choices=("progmem", "spi"))
+    sr.add_argument("--addr", type=lambda v: int(v, 0), help="start: an absolute program flash address, or an SPI "
+                    "flash offset")
+    sr.add_argument("--length", type=lambda v: int(v, 0))
+    sr.add_argument("-o", "--output", required=True, help="the file (new; outside the checkout or ignored by git: "
+                    "keep it to yourself)")
+    sr.set_defaults(fn=cmd_stock_read)
+
+    rs = sub.add_parser("stock-restore", help="write a stock application readout (stock-read) back through the "
+                        "bootloader: the way back to the stock firmware")
+    ymodem(rs, "the mode each step asks for")
+    rs.add_argument("readout", help="the application area as stock-read wrote it (from the image's start to the end "
+                    "of flash); trailing 0xFF is trimmed")
+    rs.add_argument("--port", help="the radio's serial port when it runs RadioFoundry (found by USB ID otherwise)")
+    rs.add_argument("--no-probe", action="store_true", help="don't ask a running RadioFoundry radio over its debug link")
+    rs.add_argument("--dry-run", action="store_true", help="check the readout and print the plan; send nothing")
+    rs.add_argument("--simulate", choices=("stock",), help="run against a fake radio (testing: no USB)")
+    skip_check(rs)
+    rs.set_defaults(fn=cmd_stock_restore)
+
     g = sub.add_parser("download", help="download a release image and manifest, verified")
     g.add_argument("--release", default="latest")
     g.add_argument("--repo", default=relmod.DEFAULT_REPO)
@@ -1470,7 +1880,7 @@ def main(argv=None):
     try:
         return args.fn(args)
     except (UsageError, mf.ManifestError, planmod.PlanError, dfumod.DfuError, relmod.ReleaseError,
-            stockfw.StockError, serialflash.SerialError, KeyError) as e:
+            stockfw.StockError, serialflash.SerialError, usbymodem.ProtocolError, usbymodem.Refused, KeyError) as e:
         print("error: %s" % (e.args[0] if isinstance(e, KeyError) and e.args else e), file=sys.stderr)
         return 2
     except OSError as e:

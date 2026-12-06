@@ -58,7 +58,9 @@ A block is 4096 bytes at an offset that is a multiple of 4096. The protocol read
 lies inside:
 
 - the EEPROM image, offsets 0x00000 to 0x0FFFF, or
-- the flash image, from `openfw_flash - openfw_eeprom` up to `openfw_end - openfw_eeprom`,
+- the flash image, from `openfw_flash - openfw_eeprom` up to `openfw_end - openfw_eeprom`, or
+- the voice prompts' area, from `voice_addr - openfw_eeprom` for `voice_size` bytes (`voice-prompts.md` 5; a board
+  whose area lies below `openfw_eeprom` has none here),
 
 and none of it overlaps the radio's own areas: the settings ring, the sector journal, the native codeplug area, the
 staging area and the calibration window. Any other block is refused (reason 1, section 6), for reads too. The gap
@@ -105,6 +107,10 @@ offered: an LZ4 stream of incompressible data is 0.4 % longer than the data, and
 | 16 | 4 | image end (image offset) |
 | 20 | 4 | `openfw_eeprom`, for information |
 | 24 | 2 | stage_max: blocks one staged session holds (0: no staging area) |
+| 26 | 4 | the voice prompts' area: its offset from `openfw_eeprom` (`voice-prompts.md` 5), 0 for none |
+| 30 | 4 | its size, 0 for none |
+
+A radio before the voice area sends the first 26 bytes: the host reads no area then.
 
 A host takes the limits from INFO rather than from this page. A radio without the protocol answers status 1 (firmware
 older than the command) or 4 (built without `CONFIG_CPS_FAST`): the host falls back to the CPS.

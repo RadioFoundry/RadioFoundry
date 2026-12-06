@@ -50,7 +50,8 @@ What a board provides:
 
 | Path | AFSK transmit | AFSK receive | GPS |
 |---|---|---|---|
-| RF chip with a tone generator (AT1846S) | The tone generator retuned per symbol | FM receive audio on the PCM stream (`AUDIO_TAP_FM_RX`, 5.3) | `CAP_GPS` |
+| RF chip with a tone generator (AT1846S) | The tone generator retuned per symbol (but see 5.2: on one radio it didn't follow retunes this fast) | FM receive audio on the PCM stream (`AUDIO_TAP_FM_RX`, 5.3) | `CAP_GPS` |
+| HR_C6000 with an FM modulator offset (`platform/stm32f4/hrc_afsk`) | The MCU synthesizes the tones and writes them to the MOD1 offset (0x04) at eight samples a symbol ([modem-hrc6000.md](modem-hrc6000.md) 8.1) | The board's own path from the chip's FM copy (`stm32_hrc_baseband`, [modem-hrc6000.md](modem-hrc6000.md) 10.6), where the board's FM set-up doesn't feed the chip: the chips run the DMR set-up on the APRS frequency while the path runs, FM audio silent | `CAP_GPS` |
 | HR_C7000 | 8 kHz PCM through the modem's prompt FIFO into the FM modulator ([modem-hrc7000.md](modem-hrc7000.md) 8.4) | The modem's FM receive audio, ungated (8.5) | `CAP_GPS` |
 | No tone path written | None (DMR positions still work) | None | `CAP_GPS` |
 
@@ -184,6 +185,15 @@ AFSK runs, the radio core leaves the transmitter alone (`status()` returns its c
 default) sets the deviation around the board's nominal (about 3 kHz peak at 25 kHz bandwidth). `tests/hil/test_aprs.py` measures on air the phase continuity across a tone change, the deviation the level
 gives, the mark / space flatness and the TX delay (section 13). Each board's tone path is on its hardware page (the table in
 section 1).
+
+An AT1846S's tone generator retunes when tone 1 (0x35) is written, but on one radio it followed only slow changes: a
+tone toggled every 500 ms showed both tones on a receiver's waterfall, every 100 ms or faster it stayed on one, and an
+AFSK frame (a change every 0.8 ms) went out as its first tone throughout. A board whose transmit path allows it
+synthesizes the tones instead: `platform/stm32f4/hrc_afsk` writes base + amplitude x sine to the HR_C6000's MOD1
+offset (0x04) from a timer at eight times the baud rate, phase continuous, the 2200 Hz tone 5 dB over the 1200 Hz one
+as a pre-emphasized microphone path would send them (`stm32_hrc_afsk_board_t` gives the microphone mute and the steps
+for the nominal deviation). Checked off air with an SDR and `tools/aprs_afsk_check.py`: the frame decoded with a valid
+FCS, twist -5.0 dB, phase residual 10 degrees rms across 369 tone changes, 2.4 kHz peak deviation at level 50.
 
 ### 5.3 Receive
 

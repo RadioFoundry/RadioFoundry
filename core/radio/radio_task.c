@@ -101,6 +101,7 @@ static volatile bool power_off_busy;	// radio_req_power_off until the radio core
 static volatile bool power_off_wanted;	// published view.power_off
 static SemaphoreHandle_t view_lock;
 static QueueHandle_t requests;
+static volatile uint32_t key_edge_ms;	// radio_note_key: the input task's last key edge, 0 = none
 
 static volatile uint32_t req_handled, req_dropped;
 
@@ -332,6 +333,12 @@ static void radio_task(void *arg)
 		satellite_run(hal_millis());
 		#endif
 		if ((int32_t)(now - next_poll) >= 0) {
+			static uint32_t key_seen;
+			uint32_t key_ms = key_edge_ms;
+			if (key_ms != key_seen) {
+				key_seen = key_ms;
+				radio_sm_vox_sound(&sm, key_ms);
+			}
 			radio_sm_poll(&sm, hal_millis());
 #if CONFIG_HOTSPOT
 			radio_hs_watch(&sm, hal_millis());
@@ -877,6 +884,13 @@ bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at)
 #endif
 }
 void radio_req_beep(uint8_t b) { post(RREQ_BEEP, b, 0); }
+void radio_req_say(void) { post(RREQ_SAY, 0, 0); }
+
+void radio_note_key(void)
+{
+	uint32_t t = hal_millis();
+	key_edge_ms = t != 0 ? t : 1u;
+}
 void radio_req_beep_after(uint8_t b, uint32_t delay_ms) { post_pair(RREQ_BEEP, b, delay_ms, 0); }
 void radio_req_vibrate(uint8_t pattern) { post(RREQ_VIBRATE, pattern, 0); }
 void radio_req_roam(uint8_t cmd) { post(RREQ_ROAM, cmd, 0); }

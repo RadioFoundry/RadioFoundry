@@ -133,7 +133,7 @@ On Home, **#** opens the actions for the current or last caller. A digit picks a
 | 5 | Call alert | Pages their radio |
 | 6 | Position | Not built yet |
 | 7 | Save as contact | Opens New Contact with their ID and name ([Contacts](#contacts)). "In contacts" when they are one |
-| 8 | Speak status | Not built yet |
+| 8 | Speak status | Says the channel, the mode, the talk target, the power and the battery ([Voice prompts](17-settings.md#voice-prompts)). Dimmed until a phrase pack is loaded and voice prompts are on |
 | 9 | Save to channel | Shown only when the channel has temporary changes |
 | last | Poll short data | Shown only on a trunked channel. Asks their radio for its short data; the answer arrives as a message. "Poll: no short data" when none comes |
 

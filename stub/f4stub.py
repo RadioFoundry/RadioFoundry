@@ -25,8 +25,8 @@ bytes; `--rfoundry-stub FILE` sends another build instead. After a change to stu
 fails while the embedded copy and a fresh build differ.
 
 Framing and the debug link loader are stubtool.Radio's; what differs is here: the ops (ERASE / PROGRAM / RESET are
-new, SUMS and READ take a flash address), 4 KB blocks inside coarse erase sectors (16 to 128 KB), the sector 3
-interlock and the update order that goes with it, and the bytes a sector shares with other data, which are read back
+new, SUMS and READ take a flash address), 4 KB blocks inside coarse erase sectors (16 to 128 KB), the commit sector
+interlock (the sector the board's application base starts) and the update order that goes with it, and the bytes a sector shares with other data, which are read back
 and kept (no radio has such a sector since the codec moved).
 
 One stub image serves every radio. The board facts (SPI flash wiring, crystal, bootloader end) come from the board
@@ -160,7 +160,9 @@ HELLO_LEN = 26                         # HELLO v4 without the record echo
 REC_LEN, REC_LAYOUT = 24, 1            # the board record (stub/stm32f4/f4stub.h)
 BLOCK = 4096
 FLASH_BASE = 0x08000000
-APP_BASE = 0x0800C000                  # sector 3: the bootloader starts the application here; 0-2 are never written
+APP_BASE = 0x0800C000                  # sector 3: the base built into a stub before protocol 4 (V2_WIRING), and the
+                                       # test profiles'; a board's own is its profile's boot_end (app_base())
+MIN_APP_BASE = 0x08004000              # the stub opens nothing below it (stub/stm32f4/f4stub.h F4_MIN_APP_BASE)
 SUM_MAX = 800                          # SUMS records per request (the stub allows 820)
 READ_PACK = 16                         # blocks per READ request
 ERASE_TIMEOUT = 6.0                    # 128 KB: 2 s worst case in the data sheet, the stub gives up at 4 s
@@ -184,11 +186,6 @@ BOARDS = {b.id: {"name": b.name, "names": tuple(b.debuglink_names), "owned": [b.
                  "codec": (b.app_region[1], b.flash_end), "id": b.stub["id"], "hse": b.stub["hse"],
                  "boot_end": b.stub["boot_end"], "spi": b.stub["spi"], "protect": b.protect}
           for b in rfoundryboards.BOARDS.values() if b.stub and b.stub["tool"] == "f4stub"}
-# The tool installs at one application base, which every profile's record must give
-for _bid, _b in BOARDS.items():
-    if _b["boot_end"] != APP_BASE:
-        raise ImportError("f4stub: the %s's image starts at 0x%08X, the stub's tools know 0x%08X only"
-                          % (_bid, _b["boot_end"], APP_BASE))
 # The wiring a stub before protocol 4 has built in, as the record after its board id byte: SPI1 mode 0 at 4.5 MHz,
 # PB3-PB5 (AF5), chip select PD7, nothing held high, an 8 MHz crystal. Such a stub serves only a board whose record
 # matches it
@@ -251,13 +248,14 @@ class CodecGuardError(F4Error):
 
 
 class UncommittedError(F4Error):
-    """write_image stopped after it erased sector 3 (a lost link, a failed step, a verify): the application is not
+    """write_image stopped after it erased the commit sector (a lost link, a failed step, a verify): the application is not
     committed, so the radio starts in its bootloader (DFU) until an install finishes. The message says how to finish."""
 
 
 def uncommitted_note(board_id, step, steps, cause):
     return ("the install stopped at step %d of %d (%s). The application is not committed: the radio starts in its "
-            "bootloader (DFU, its screen dark) until an install finishes; the bootloader itself was not touched. "
+            "bootloader (DFU, its screen dark; or hold its update keys at power-on to reach it) until an install "
+            "finishes; the bootloader itself was not touched. "
             "Finish it: if the stub still runs, stubtool.py PORT --attach --board %s --write-app IMAGE --boot reset; "
             "else rfoundry flash IMAGE (no --route), which takes the bootloader route (with --stock FILE for the key and "
             "codec)"
@@ -376,6 +374,28 @@ def f405_sectors(flash_kb=1024):
     return out
 
 
+def commit_sector(app_base, flash_kb=1024):
+    """(index, addr, size) of the sector an application base starts: its first word is the commit, erased first and
+    written last (the stub's interlock, stub/common/stubeng.h)"""
+    for sec in f405_sectors(flash_kb):
+        if sec[1] == app_base and sec[0] > 0:
+            return sec
+    raise F4Error("0x%08X is not the start of a sector above sector 0" % app_base)
+
+
+def app_base(board_id):
+    """Where the board's bootloader starts the application: its record's bootloader end"""
+    return BOARDS[board_id]["boot_end"]
+
+
+# Each board's application base is its record's bootloader end: the start of a sector above sector 0, as the stub
+# checks (stub/common/stubeng.c); the sector it starts in is the commit sector (commit_sector())
+for _bid, _b in BOARDS.items():
+    if _b["boot_end"] < MIN_APP_BASE or not any(a == _b["boot_end"] for i, a, _ in f405_sectors() if i > 0):
+        raise ImportError("f4stub: the %s's image starts at 0x%08X, not at a sector start from 0x%08X"
+                          % (_bid, _b["boot_end"], MIN_APP_BASE))
+
+
 def board_for(name):
     for bid, b in BOARDS.items():
         if name == bid or name in b["names"]:
@@ -397,17 +417,18 @@ def inside_git_tree(path):
 
 
 def load_segments(path, board_id):
-    """[(addr, bytes)] for a build: the application .bin at 0x0800C000, and for an image merged with the codec
-    (rfoundry_<board>_codec.bin, which runs to the end of flash) the codec sectors as a second segment."""
+    """[(addr, bytes)] for a build: the application .bin at the board's application base, and for an image merged with
+    the codec (rfoundry_<board>_codec.bin, which runs to the end of flash) the codec sectors as a second segment."""
     data = open(path, "rb").read()
     codec = BOARDS[board_id]["codec"]
-    if codec is None or APP_BASE + len(data) <= codec[0]:
-        return [(APP_BASE, data)]
-    if APP_BASE + len(data) != codec[1]:
+    base = app_base(board_id)
+    if codec is None or base + len(data) <= codec[0]:
+        return [(base, data)]
+    if base + len(data) != codec[1]:
         raise F4Error("%s runs to 0x%08X: a build merged with the codec runs to 0x%08X, a plain build ends before "
-                      "0x%08X" % (path, APP_BASE + len(data), codec[1], codec[0]))
-    cut = codec[0] - APP_BASE
-    return [(APP_BASE, data[:cut].rstrip(b"\xff")), (codec[0], data[cut:])]
+                      "0x%08X" % (path, base + len(data), codec[1], codec[0]))
+    cut = codec[0] - base
+    return [(base, data[:cut].rstrip(b"\xff")), (codec[0], data[cut:])]
 
 
 class F4Radio(stubtool.Radio):
@@ -473,7 +494,7 @@ class F4Radio(stubtool.Radio):
             return
         self.request(OP_CONFIG, rec, retries=0)
         self.hello()
-        if self.board != board_id or self.record != rec or self.app_base != APP_BASE:
+        if self.board != board_id or self.record != rec or self.app_base != app_base(board_id):
             self.board = None
             raise F4Error("the stub did not take the %s's board record (HELLO echoes %s): nothing written"
                           % (BOARDS[board_id]["name"], self.record.hex() or "none"))
@@ -611,7 +632,7 @@ class F4Radio(stubtool.Radio):
                 self.request(OP_PROGRAM, (addr + off).to_bytes(4, "big") + piece, retries=0, timeout=2.0)
 
     def reset_chip(self):
-        """System reset: the bootloader runs, then the application (or stays in DFU if sector 3 is blank)."""
+        """System reset: the bootloader runs, then the application (or stays in DFU if the commit word is blank)."""
         self.request(OP_RESET, MAGIC.to_bytes(4, "big"), retries=0)
 
     # ---- whole-image work
@@ -632,8 +653,9 @@ class F4Radio(stubtool.Radio):
                 raise F4Error("image data at 0x%08X..0x%08X is outside the flash the firmware owns on the %s (%s): a "
                               "wrong board?" % (addr, addr + len(data) - 1, BOARDS[board_id]["name"],
                               ", ".join("0x%08X..0x%08X" % (lo, hi - 1) for lo, hi in owned)))
-        if not segments or segments[0][0] != APP_BASE or len(segments[0][1]) < 8:
-            raise F4Error("the image must start at 0x%08X with the vector table" % APP_BASE)
+        base = app_base(board_id)
+        if not segments or segments[0][0] != base or len(segments[0][1]) < 8:
+            raise F4Error("the image must start at 0x%08X with the vector table" % base)
         sp = int.from_bytes(segments[0][1][:4], "little")
         if sp & 0x2FFE0000 != 0x20000000:
             raise F4Error("the image's first word 0x%08X is not a RAM stack pointer: the bootloader would not start it" % sp)
@@ -678,13 +700,16 @@ class F4Radio(stubtool.Radio):
                           % (", ".join(map(str, hit)), at))
 
     def write_image(self, board_id, segments, backup_dir=None, progress=None):
-        """Install a build. Order (the stub's interlock enforces it): erase sector 3 first, so the bootloader stays in
-        DFU from here until the end; erase and program every other changed sector; program sector 3 except its first
-        word; verify everything by CRC; program the first word (the commit); verify it. Returns (written, unchanged)."""
+        """Install a build. Order (the stub's interlock enforces it): erase the commit sector (the one the application
+        base starts) first, so the bootloader no longer starts the application from here until the end; erase and
+        program every other changed sector; program the commit sector except its first word; verify everything by
+        CRC; program the first word (the commit); verify it. Returns (written, unchanged)."""
         self.check_board()
         self.need_board(board_id)
         new, changed, kept = self.plan(board_id, segments)
         sec = {i: (a, s) for i, a, s in f405_sectors(self.flash_kb)}
+        base = app_base(board_id)
+        c = commit_sector(base, self.flash_kb)[0]
         for idx in changed:			# refused before the first erase, not halfway through
             self.guard("progmem", sec[idx][0] - FLASH_BASE, sum(sec[idx]) - FLASH_BASE, "erase")
         if not changed:
@@ -700,12 +725,12 @@ class F4Radio(stubtool.Radio):
                 with open(path, "wb") as f:
                     f.write(kept[idx])
                 self.log("sector %d's current content saved to %s (it holds codec bytes)" % (idx, path))
-        order = [3] + [i for i in changed if i != 3]
+        order = [c] + [i for i in changed if i != c]
         steps = len(order)
         n = 0
         committing = False
         try:
-            self.erase(3)			# a failure in it leaves sector 3 partly erased: no longer committed either
+            self.erase(c)			# a failure in it leaves the sector partly erased: no longer committed either
             for n, idx in enumerate(order[1:], 1):
                 if progress:
                     progress(n, steps)
@@ -714,24 +739,24 @@ class F4Radio(stubtool.Radio):
             n = steps
             if progress:
                 progress(steps, steps)
-            self.sector_again("sector 3", lambda: self.program(APP_BASE + 4, new[3][4:]),
-                              lambda: (self.erase(3), self.program(APP_BASE + 4, new[3][4:])))
+            self.sector_again("sector %d" % c, lambda: self.program(base + 4, new[c][4:]),
+                              lambda: (self.erase(c), self.program(base + 4, new[c][4:])))
             expect = {i: new[i] for i in order}
-            expect[3] = b"\xff\xff\xff\xff" + new[3][4:]
+            expect[c] = b"\xff\xff\xff\xff" + new[c][4:]
             bad = [i for i in order if self.differs(sec[i][0], expect[i])]
             if bad:
                 raise F4Error("verify before the commit: sector(s) %s differ" % bad)
             committing = True
             try:
-                self.program(APP_BASE, new[3][:4])
+                self.program(base, new[c][:4])
             except stubtool.StatusError:
                 raise
             except stubtool.DumpError as e:
                 # Its reply lost: the word may be in. Written or still erased, the CRC below says which
                 self.resync("the commit word", e)
-                if self.w0() == 0xFFFFFFFF:
-                    self.program(APP_BASE, new[3][:4])
-            if self.differs(APP_BASE, new[3][:BLOCK]):
+                if self.w0(base) == 0xFFFFFFFF:
+                    self.program(base, new[c][:4])
+            if self.differs(base, new[c][:BLOCK]):
                 raise F4Error("the commit word did not verify")
         except (stubtool.DumpError, OSError) as e:
             # From the first erase on, any failure leaves the radio in DFU. Said plainly: a bare "cable pulled" or
@@ -766,9 +791,9 @@ class F4Radio(stubtool.Radio):
             self.resync(what, e)
             (again or job)()
 
-    def w0(self):
+    def w0(self, base):
         """The application's first word (the commit): 0xFFFFFFFF while the install is uncommitted"""
-        return int.from_bytes(self.request(OP_PEEK, APP_BASE.to_bytes(4, "big") + (4).to_bytes(2, "big")), "little")
+        return int.from_bytes(self.request(OP_PEEK, base.to_bytes(4, "big") + (4).to_bytes(2, "big")), "little")
 
     def differs(self, addr, data):
         sums = self.sums(addr, len(data) // BLOCK)
@@ -1187,6 +1212,10 @@ class FakeF4:
             return self.spi, addr
         return self.flash, addr - FLASH_BASE
 
+    def base(self):
+        """The application base of the record in force (the commit word's address)"""
+        return int.from_bytes(self.record[8:12], "big")
+
     def w(self, addr):
         o = addr - FLASH_BASE
         return int.from_bytes(self.flash[o:o + 4], "little")
@@ -1215,7 +1244,9 @@ class FakeF4:
             self.frame(OK, body)
         elif op == OP_CONFIG and self.version >= CONFIG_VERSION:
             self.configs += 1
-            ok = len(p) == REC_LEN and p[0] != 0 and p[1] == REC_LAYOUT and int.from_bytes(p[8:12], "big") == APP_BASE
+            base = int.from_bytes(p[8:12], "big") if len(p) == REC_LEN else 0
+            ok = (len(p) == REC_LEN and p[0] != 0 and p[1] == REC_LAYOUT and base >= MIN_APP_BASE
+                  and any(i > 0 and a == base for i, a, _ in f405_sectors()))
             self.record = bytes(p) if ok else b""
             self.frame(OK if ok else BADARG)
         elif op == OP_SUMS:
@@ -1241,7 +1272,9 @@ class FakeF4:
             self.frame(OK, bytes(self.flash[a - FLASH_BASE:a - FLASH_BASE + n]))
         elif op == OP_ERASE:
             s = p[0]
-            if int.from_bytes(p[1:5], "big") != MAGIC or s < 3 or (s != 3 and self.w(APP_BASE) != 0xFFFFFFFF):
+            base = self.base()
+            c = commit_sector(base)[0]
+            if int.from_bytes(p[1:5], "big") != MAGIC or s < c or (s != c and self.w(base) != 0xFFFFFFFF):
                 return self.frame(REFUSED)
             _, a, size = f405_sectors()[s]
             self.flash[a - FLASH_BASE:a - FLASH_BASE + size] = b"\xff" * size
@@ -1249,7 +1282,8 @@ class FakeF4:
             self.frame(OK)
         elif op == OP_PROGRAM:
             a, data = int.from_bytes(p[:4], "big"), p[4:]
-            if a < APP_BASE or (a + len(data) > 0x08010000 and self.w(APP_BASE) != 0xFFFFFFFF):
+            base = self.base()
+            if a < base or (a + len(data) > sum(commit_sector(base)[1:]) and self.w(base) != 0xFFFFFFFF):
                 return self.frame(REFUSED)
             o = a - FLASH_BASE
             if self.flash[o:o + len(data)] != b"\xff" * len(data):
@@ -1599,6 +1633,49 @@ def self_test():
     open(mp, "wb").write(merged)
     check([(a, len(d)) for a, d in load_segments(mp, TEST_BOARD)] == [(APP_BASE, 400000), (0x08080000, 0x80000)],
           "spi2test: a merged image splits at sector 8")
+
+    # A board whose bootloader starts the application at sector 2 (0x08008000): sectors 0 and 1 are never touched,
+    # sector 2 is the commit sector (erased first, its first word written last), the image and the codec split as before
+    low = "sector2test"
+    BOARDS[low] = dict(test_board(), name="sector 2 test board", id=0xFD, boot_end=0x08008000,
+                       owned=[(0x08008000, 0x08080000)])
+    check(app_base(low) == 0x08008000 and commit_sector(0x08008000)[:2] == (2, 0x08008000)
+          and config_record(low)[8:12] == (0x08008000).to_bytes(4, "big"), "sector2test: base, commit sector, record")
+    f = stock(13)
+    f[0x8000:0xC000] = bytes((i * 7 + 1) & 0xFF for i in range(0x4000))    # sector 2: the old application's start
+    f[0x8000:0x8004] = (0x2001FFFC).to_bytes(4, "little")
+    fake = FakeF4(f)
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure(low)
+    check(r.app_base == 0x08008000, "sector2test: the stub echoes 0x08008000")
+    segs = [(0x08008000, app(300000, 9))]
+    order = []
+    fake.handle_orig = fake.handle
+    fake.handle = lambda op, p: (order.extend([("E", p[0])] if op == OP_ERASE else [("P", int.from_bytes(p[:4], "big"))]
+                                              if op == OP_PROGRAM else []), fake.handle_orig(op, p))[1]
+    nw, _ = r.write_image(low, segs, backup_dir=tmp)
+    fake.handle = fake.handle_orig
+    check(order[0] == ("E", 2) and order[-1] == ("P", 0x08008000) and ("P", 0x08008000) not in order[:-1]
+          and sorted(fake.erased) == [2, 3, 4, 5, 6, 7], "sector2test: sector 2 erased first, committed last %s"
+          % fake.erased)
+    check(bytes(fake.flash[:0x8000]) == bytes(f[:0x8000]) and bytes(fake.flash[0x8000:0x8000 + 300000]) == segs[0][1]
+          and bytes(fake.flash[0x80000:]) == bytes(f[0x80000:]),
+          "sector2test: sectors 0-1 and the codec untouched, the application in place")
+    try:
+        r.write_image(low, [(APP_BASE, app(5000, 3))], backup_dir=tmp)
+        check(False, "sector2test: an image for 0x0800C000 refused")
+    except F4Error:
+        check(True, "sector2test: an image for 0x0800C000 refused")
+    pl = os.path.join(tmp, "rfoundry_sector2test.bin")
+    open(pl, "wb").write(app(5000, 3))
+    check(load_segments(pl, low) == [(0x08008000, app(5000, 3))], "sector2test: a plain image loads at 0x08008000")
+    fake2 = FakeF4(stock(11))
+    fake2.record = config_record(low)
+    fake2.flash[0x8000:0x8004] = (0x2001FFFC).to_bytes(4, "little")
+    fake2.handle(OP_ERASE, bytes([3]) + MAGIC.to_bytes(4, "big"))
+    check(fake2.erased == [], "sector2test: the fake stub's interlock refuses sector 3 while sector 2 is committed")
+    del BOARDS[low]
 
     # A stub that answers CONFIG but doesn't echo the record: nothing written
     fake = FakeF4(stock(11))

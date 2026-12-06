@@ -101,7 +101,8 @@ bool at1846s_write_force(at1846s_t *dev, uint8_t page, uint8_t reg, uint16_t val
 bool at1846s_read(at1846s_t *dev, uint8_t page, uint8_t reg, uint16_t *val);
 // val = (val & keep) | set, starting from the cache when it holds the register
 bool at1846s_modify(at1846s_t *dev, uint8_t page, uint8_t reg, uint16_t keep, uint16_t set);
-// Forget every cached value (after a reset, or when the chip may have lost them)
+// Forget every cached value and the bandwidth and mode applied (after a reset, or when the chip may have lost them or
+// been written round the driver): the next set_bandwidth and set_mode write their tables again
 void at1846s_cache_clear(at1846s_t *dev);
 
 // --- Chip operations ---

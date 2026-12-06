@@ -722,11 +722,6 @@ msgctxt "HOME_TOAST_VOLUME_USE_KNOB"
 msgid "Volume: use the knob"
 msgstr "Volume: usa la manopola"
 
-#: core/ui/ui_app.c core/ui/ui_menus.c
-msgctxt "WHY_VOICE_PROMPTS_NOT_IN_BUILD"
-msgid "Voice prompts: not in this build"
-msgstr "Voce guida: non in questa build"
-
 #: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_IN_1_MIN"
 msgid "Switching off in 1 min"
@@ -5706,6 +5701,21 @@ msgstr "Firmware forse destinato a un'altra versione della radio"
 msgctxt "DIAG_HINT"
 msgid "* more  Back"
 msgstr "* altro  Indietro"
+
+#: core/ui/ui_speak.c
+msgctxt "WHY_VOICE_PROMPTS_NOT_IN_BUILD"
+msgid "Voice prompts: not in this build"
+msgstr "Voce guida: non in questa build"
+
+#: core/ui/ui_speak.c
+msgctxt "WHY_VOICE_PROMPTS_NO_PACK"
+msgid "Voice prompts: no phrase pack loaded"
+msgstr "Voce guida: nessun pacchetto frasi"
+
+#: core/ui/ui_speak.c
+msgctxt "WHY_VOICE_PROMPTS_OFF"
+msgid "Voice prompts are off"
+msgstr "Voce guida disattivata"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"

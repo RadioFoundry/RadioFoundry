@@ -14,6 +14,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 |---|---|
 | [capabilities.md](capabilities.md) | What a radio can do, by area, with the switch and spec behind each |
 | [radio-features.md](radio-features.md) | Scan, the FM transmit extras (tones, burst, roger beep), beeps, battery and power management |
+| [voice-prompts.md](voice-prompts.md) | Voice prompts: the phrase pack in the data flash, playback through the beep engine, what is spoken, loading a pack |
 | [airband-and-broadcast.md](airband-and-broadcast.md) | Air band AM receive and broadcast FM receive, chosen by the frequency |
 | [aprs.md](aprs.md) | APRS on FM and over DMR |
 | [position.md](position.md) | The radio's position: sources, settings, who reads it |
@@ -100,6 +101,12 @@ Reading a vendor codeplug and moving a radio from the vendor firmware. User step
 | `<id>-migration.md` | One radio's flashing and migration procedure, where a migration tool exists |
 | `<id>-stock-cps.md` | One radio's vendor programming protocol, for interoperability |
 | `<id>-stock-codeplug.md` | One radio's vendor codeplug layout, where it isn't a family's: records and conversion |
+
+## Platforms
+
+| Spec | Covers |
+|---|---|
+| [stm32f4-startup.md](stm32f4-startup.md) | STM32F4 start-up: clock plans for a known or a measured HSE, the USB core and its pins, the clock view keys |
 
 ## Flashing and updates
 

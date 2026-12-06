@@ -1,0 +1,45 @@
+{
+ "format": 1,
+ "kind": "seed",
+ "board": "dm1702",
+ "source": "docs/spec/hardware-dm1702.md",
+ "date": "2026-11-20",
+ "note": "From the bring-up before the first recorded run, on the owner's radio: by hand, through the debug link (tools/rfoundry_debug.py) and the host probe tools (tools/stm32_gpio_probe.py, tools/stm32_spi_probe.py); hardware-dm1702.md 6, 7, 14.1, 14.4, 14.5. What is untested is in docs/testing/dm1702-bringup.md",
+ "features": {
+  "usb": {
+   "result": "pass",
+   "note": "enumerates on OTG_FS (PA11/PA12) as a CDC serial port, from the 8 MHz HSE with the PLL at 168 MHz (hardware-dm1702.md 14.1, 14.4; first image, commit 93d6589e)"
+  },
+  "debuglink": {
+   "result": "pass",
+   "note": "the board view read over USB: the clock keys, the key scan, the display start-up (hardware-dm1702.md 14.4); 187 s up with no reset"
+  },
+  "ui_color": {
+   "result": "pass",
+   "note": "ST7735S on the FSMC: orientation, colors and offsets confirmed by eye, no edge artifacts (hardware-dm1702.md 6)"
+  },
+  "ui_navigation": {
+   "result": "pass",
+   "source": "docs/testing/dm1702-bringup.md",
+   "note": "by hand: every keypad key, SK1 and SK2 registered; PTT reads as a key and doesn't transmit (every band is receive only); backlight and the two-color LED seen (hardware-dm1702.md 7, 14.5)"
+  },
+  "voice_prompts": {
+   "result": "pass",
+   "commit": "2be841cf",
+   "source": "docs/testing/dm1702-bringup.md",
+   "note": "a pack from Windows SAPI (38 phrases, 75 KB) written over the fast CPS protocol and opened (voice.pack=1, why=0); \"voice prompts on\", channel, zone and VFO changes and Speak status spoken, a scan's stops not, PTT stopped a sentence (the owner)"
+  },
+  "gps": {
+   "result": "pass",
+   "commit": "b39883ba",
+   "source": "docs/testing/dm1702-bringup.md",
+   "note": "ATGM336H on USART1 RX at 9600 baud, powered from PD9: NMEA flowing, outdoors a fix with 10 satellites (the owner)"
+  },
+  "vox": {
+   "result": "pass",
+   "commit": "a33c8207",
+   "source": "docs/testing/dm1702-bringup.md",
+   "note": "the level from the HR_C6000's mic PCM over I2S (the meter): on air at sensitivity 5 quiet read 33-52 and never keyed, talking 58-78 keyed and unkeyed after the tail; key presses and beeps don't key it (the owner)"
+  }
+ }
+}

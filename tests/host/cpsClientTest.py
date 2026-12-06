@@ -95,7 +95,16 @@ def test_channels(sim):
               cps_client.channel_dmr(moved, 2) == (True, 2, 1), "set_channel_rx / _tx / _cc")
         cps = cps_client.open_cps(exec_cmd=f"{shlex.quote(sim)} --dump {shlex.quote(dump)}")
         cps.write_image(img, regions, reboot=False)
-        check(not cps_client.compare(img, cps.read_image(regions), regions), "the image reads back")
+        # The in-use bitmaps and the group lists' counts read back as the radio runs them (codeplug_bitmap_overlay):
+        # channels 1 and 2 and zone 1 in use whatever the image's erased bytes said, the lists' counts 0. The rest as
+        # written
+        back = cps.read_image(regions)
+        overlay = [(0x3780, 0x3790), (0x8010, 0x8030), (0xAD620, 0xAD620 + 76)] + \
+            [(0x9B1B0 + k * 0x1C10, 0x9B1B0 + k * 0x1C10 + 16) for k in range(7)]
+        check(not cps_client.compare(img, back, regions, skip=overlay), "the image reads back")
+        check(back[0x3780] == 0x03 and not any(back[0x3781:0x3790]) and back[0x8010] == 0x01 and
+              not any(back[0x8011:0x8019]) and not any(back[0xAD620:0xAD620 + 76]),
+              "the in-use bitmaps as the radio runs them")
         cps.close()
         out = subprocess.run([sim, "--image", dump, "--list"], capture_output=True, text=True).stdout.splitlines()
         check("source 2 channels 2" in out, f"two channels stored: {out[:2]}")

@@ -71,7 +71,7 @@ static void capture_start(void)
 	RCC->APB2ENR |= RCC_APB2ENR_ADC3EN;
 	RCC->AHB1ENR |= RCC_AHB1ENR_DMA2EN;
 	(void)RCC->APB2ENR;
-	// The common prescaler (PCLK2 / 8) is the ADC1 scan's (adc_md9600.c), set at power-up
+	// The common prescaler (PCLK2 / 8) is the ADC1 scan's (platform/stm32f4/adc_scan), set at power-up
 
 	DMA2_Stream1->CR = 0;
 	while (DMA2_Stream1->CR & DMA_SxCR_EN) {

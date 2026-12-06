@@ -109,6 +109,11 @@ bool codeplug_accept_take(codeplug_accept_t *store);
 uint16_t codeplug_channel_count(void);
 // false if the slot is empty or unreadable
 bool codeplug_channel(uint16_t number, channel_t *out);
+// The in-use bitmaps a PC tool reads (the open-firmware CPS, open-firmware-cps.md 2.2): bytes of buf, read from flash
+// at addr, that are a channel bank's or the zone table's bitmap become the radio's own view, a bit set only where the
+// record passed the checks; an RX group list's count that is erased or past 32 members reads 0 (unused). Nothing changes for a bank whose bitmap or a record didn't read, nor without an
+// open-firmware codeplug. Any task
+void codeplug_bitmap_overlay(uint32_t addr, uint8_t *buf, uint32_t len);
 // Reads of a used channel that failed (flash read or record decode), since start-up
 uint32_t codeplug_channel_errors(void);
 

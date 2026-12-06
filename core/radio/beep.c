@@ -93,6 +93,10 @@ static uint8_t cust_next;
 
 // Handed from the radio task to the audio side
 static uint8_t req_pattern;
+#if CONFIG_VOICE_PROMPTS
+static beep_source_fn req_src, cb_src;	// BEEP_SOURCE's function: requested, playing
+static int32_t cb_amp;
+#endif
 #if CONFIG_SIG_TONES
 static uint8_t req_slot;
 #endif
@@ -174,7 +178,8 @@ bool beep_busy(void)
 
 void beep_play(beep_t b, uint8_t level, bool shared)
 {
-	if (b <= BEEP_NONE || (b >= BEEP_COUNT && (!CONFIG_SIG_TONES || b != BEEP_CUSTOM)) || level == 0) {
+	if (b <= BEEP_NONE || (b >= BEEP_COUNT && (!CONFIG_SIG_TONES || b != BEEP_CUSTOM) &&
+				(!CONFIG_VOICE_PROMPTS || b != BEEP_SOURCE)) || level == 0) {
 		return;
 	}
 	stats.last = (uint8_t)b;
@@ -238,6 +243,17 @@ void beep_play_custom(const beep_seg_t *segs, uint8_t n, uint8_t level, bool sha
 	cust_n[slot] = n;
 	req_slot = slot;
 	beep_play(BEEP_CUSTOM, level, shared);
+}
+#endif
+
+#if CONFIG_VOICE_PROMPTS
+void beep_play_source(beep_source_fn fn, uint8_t level, bool shared)
+{
+	if (fn == NULL) {
+		return;
+	}
+	req_src = fn;
+	beep_play(BEEP_SOURCE, level, shared);
 }
 #endif
 
@@ -357,6 +373,33 @@ bool beep_gen_block(beep_gen_t *g, int16_t *pcm, unsigned count)
 	return beep_gen_more(g);
 }
 
+// The pattern just requested, from its first sample (audio side)
+static void start_pattern(void)
+{
+	cb_active = true;
+#if CONFIG_VOICE_PROMPTS
+	if (cb_pattern == BEEP_SOURCE) {
+		int32_t amp = 2 * (int32_t)req_level * AMP_PER_LEVEL;
+		cb_src = req_src;
+		cb_amp = amp > 32767 ? 32767 : amp;
+		return;
+	}
+#endif
+	const beep_seg_t *segs;
+	uint8_t count;
+#if CONFIG_SIG_TONES
+	if (cb_pattern == BEEP_CUSTOM) {
+		segs = cust[req_slot];
+		count = cust_n[req_slot];
+	} else
+#endif
+	{
+		segs = patterns[cb_pattern].segs;
+		count = patterns[cb_pattern].count;
+	}
+	beep_gen_start(&cb_gen, segs, count, (int32_t)req_level * AMP_PER_LEVEL);
+}
+
 // The pattern into one block (both streams)
 static bool tone_mix(int16_t *spk)
 {
@@ -364,20 +407,7 @@ static bool tone_mix(int16_t *spk)
 	if (seq != cb_seq) {
 		cb_seq = seq;
 		cb_pattern = req_pattern;
-		const beep_seg_t *segs;
-		uint8_t count;
-#if CONFIG_SIG_TONES
-		if (cb_pattern == BEEP_CUSTOM) {
-			segs = cust[req_slot];
-			count = cust_n[req_slot];
-		} else
-#endif
-		{
-			segs = patterns[cb_pattern].segs;
-			count = patterns[cb_pattern].count;
-		}
-		beep_gen_start(&cb_gen, segs, count, (int32_t)req_level * AMP_PER_LEVEL);
-		cb_active = true;
+		start_pattern();
 	}
 	if (!cb_active) {
 		if (cb_idle < 255) {
@@ -387,6 +417,14 @@ static bool tone_mix(int16_t *spk)
 	}
 	cb_idle = 0;
 	stats.blocks++;
+#if CONFIG_VOICE_PROMPTS
+	if (cb_pattern == BEEP_SOURCE) {
+		if (!cb_src(spk, AUDIO_BLOCK_SAMPLES, cb_amp)) {
+			cb_active = false;
+		}
+		return true;
+	}
+#endif
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		int32_t v;
 		if (!beep_gen_next(&cb_gen, &v)) {
