@@ -6,6 +6,7 @@
 
 #include <string.h>
 #include "dmr/dmrData.h"
+#include "ui/font.h"
 
 // CAI networks (TS 102 361-3 5.1.1): individual IDs are 12.x.y.z, groups 225.x.y.z; a radio's peripheral network
 // (the host behind it) the next one, 13.x.y.z
@@ -877,8 +878,9 @@ static int tmsText(const char *text, uint8_t seq, bool ackRequested, uint8_t *tm
 
 	for (int i = 0; i < textLen; i++)
 	{
-		tms[6 + (2 * i)] = (uint8_t)text[i];
-		tms[7 + (2 * i)] = 0x00;
+		uint16_t u = font_byte_to_unicode((uint8_t)text[i]);// UTF-16LE: a marked letter as its code point
+		tms[6 + (2 * i)] = (uint8_t)u;
+		tms[7 + (2 * i)] = (uint8_t)(u >> 8);
 	}
 	return length;
 }
@@ -1158,6 +1160,13 @@ int dmrDataBuildEtsiText(bool group, uint32_t dst, uint32_t src, const char *tex
 	setBurst(out++, DMR_TYPE_DATA_HEADER, buf, 12);
 
 	memcpy(txPacket, text, length);
+	for (int i = 0; i < length; i++)
+	{
+		if (font_marked(txPacket[i]))
+		{
+			txPacket[i] = (uint8_t)font_marked_base(txPacket[i]);// ISO 8859-1 has no caron: the letter alone
+		}
+	}
 	memset(&txPacket[length], 0, padOctets);
 	uint32_t crc = dmrDataCRC32(txPacket, length + padOctets);
 	uint8_t *crcPos = &txPacket[length + padOctets];
@@ -1174,16 +1183,17 @@ int dmrDataBuildEtsiText(bool group, uint32_t dst, uint32_t src, const char *tex
 	return bursts;
 }
 
-// ETSI IP text (TS 102 361-3 V1.3.1 5.7.1): the text as UTF-16BE (plane 0; Latin-1 here, one code unit per
-// character, no byte order mark, no terminator) in a UDP datagram from and to port 5016, with the full IPv4 / UDP
+// ETSI IP text (TS 102 361-3 V1.3.1 5.7.1): the text as UTF-16BE (plane 0; Latin-1 and the UI's marked letters
+// here, one code unit per character, no byte order mark, no terminator) in a UDP datagram from and to port 5016, with the full IPv4 / UDP
 // header (SAP 4, as every receiver of the IP bearer reads it; the compressed header of 5.6 is optional)
 size_t dmrDataLatin1ToUtf16BE(const char *text, uint8_t *out, size_t maxChars)
 {
 	size_t n = 0;
 	for (; n < maxChars && text[n] != '\0'; n++)
 	{
-		out[2 * n] = 0;
-		out[2 * n + 1] = (uint8_t)text[n];
+		uint16_t u = font_byte_to_unicode((uint8_t)text[n]);// a marked letter as its code point (font.h)
+		out[2 * n] = (uint8_t)(u >> 8);
+		out[2 * n + 1] = (uint8_t)u;
 	}
 	return n;
 }
@@ -1226,16 +1236,22 @@ int dmrDataBuildIPText(bool group, uint32_t dst, uint32_t src, const char *text,
 	return bursts;
 }
 
-// A Unicode code point as Latin-1, '?' outside it; control characters are dropped (0). The C1 controls and DEL
-// (0x7F-0x9F) too: they are no letter, and in the UI's text the bytes 0x80-0x86 are its own glyphs and icons
-// (core/ui/font.h), so a sender's U+0082 would have drawn an arrow
+// A Unicode code point as the UI's byte: Latin-1, or a letter with a caron or a ring (font.h), '?' for anything
+// else; control characters are dropped (0). The C1 controls and DEL (0x7F-0x9F) too: they are no letter, and in the
+// UI's text the bytes 0x80-0x9A are its own glyphs, icons and marked letters (core/ui/font.h), so a sender's U+0082
+// would have drawn an arrow
 static char latin1(uint32_t cp)
 {
 	if ((cp < 0x20) || ((cp >= 0x7F) && (cp < 0xA0)))
 	{
 		return 0;
 	}
-	return (cp <= 0xFF) ? (char)cp : '?';
+	if (cp > 0xFF)
+	{
+		uint8_t m = font_marked_from_unicode(cp);
+		return (m != 0) ? (char)m : '?';
+	}
+	return (char)cp;
 }
 
 static void textPut(char *text, int textSize, int *n, char c)

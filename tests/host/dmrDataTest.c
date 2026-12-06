@@ -1378,9 +1378,33 @@ static void testPrivacy(void)
 	CHECK(dmrDataPrivacyAllows(b, n) && dmrDataPrivacyAllows(u, nu));
 }
 
+// Czech letters over the air: a received UTF-16 or UTF-8 text keeps č ř ž ů as the UI's marked letters (font.h), and a
+// sent ETSI text carries them as their Unicode letters (UTF-16BE)
+static void test_marked_letters_text(void)
+{
+	uint8_t out[64];
+	size_t n = dmrDataLatin1ToUtf16BE("\x8D" "ek\xE1", out, 16);	// "řeká"
+	CHECK(n == 4);
+	CHECK(out[0] == 0x01 && out[1] == 0x59);	// U+0159 ř
+	CHECK(out[6] == 0x00 && out[7] == 0xE1);	// U+00E1 á stays Latin-1
+
+	// A TMS (UTF-16LE) with them: built, received and decoded back to the same bytes
+	const char *text = "P\x8D\xEDli\x8E \x91lu\x8Fou\x89k\xFD k\x90\x8C \x8F\x8A\x9A";	// Příliš žluťoučký kůň ťďŽ
+	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+	int b = dmrDataBuildTMS(false, 235, 9997008, text, 6, false, DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
+	CHECK(b > 1);
+	CHECK(feed(bursts, b) == DMR_DATA_RX_PACKET);
+	dmrDataUDP_t udp;
+	CHECK(dmrDataGetUDP(&dmrDataRxPacket, &udp));
+	dmrDataTMS_t tms;
+	CHECK(dmrDataDecodeTMS(udp.payload, udp.length, &tms));
+	CHECK(strcmp(tms.text, text) == 0);
+}
+
 int main(void)
 {
 	testCRC32();
+	test_marked_letters_text();
 	testTMSRoundTrip(false, 0);
 	testTMSRoundTrip(true, 3);
 	testPadding(DMR_TYPE_RATE_1_2);

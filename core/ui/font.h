@@ -28,6 +28,43 @@
 #define TEXT_ALT_OPEN	"\x1d"
 #define TEXT_ALT_NEXT	"\x1f"
 #define TEXT_ALT_CLOSE	"\x1e"
+// Letters with a caron or a ring (Czech, Slovak) that Latin-1 lacks, one byte each: the ASCII letter drawn with its
+// mark added from lines (gfx.c), in every font. FONT_MARKED_LETTERS lists them in byte order, from FONT_MARKED_FIRST;
+// font_marked_base() gives the letter without its mark, font_marked_kind() the mark
+#define FONT_MARKED_FIRST	0x89u
+#define FONT_MARKED_COUNT	18u
+#define FONT_MARKED_BASE	"cdenrstuzCDENRSTUZ"
+enum { FONT_MARK_CARON, FONT_MARK_RING, FONT_MARK_APOSTROPHE };
+static inline bool font_marked(uint8_t c)
+{
+	return c >= FONT_MARKED_FIRST && c < FONT_MARKED_FIRST + FONT_MARKED_COUNT;
+}
+static inline char font_marked_base(uint8_t c)
+{
+	return FONT_MARKED_BASE[c - FONT_MARKED_FIRST];
+}
+// The byte of a Unicode letter with a caron or a ring (U+010C..U+017E), 0 for any other code point
+static inline uint8_t font_marked_from_unicode(uint32_t cp)
+{
+	static const uint16_t cps[FONT_MARKED_COUNT] = {	// in FONT_MARKED_BASE's order
+		0x010D, 0x010F, 0x011B, 0x0148, 0x0159, 0x0161, 0x0165, 0x016F, 0x017E,
+		0x010C, 0x010E, 0x011A, 0x0147, 0x0158, 0x0160, 0x0164, 0x016E, 0x017D,
+	};
+	for (unsigned i = 0; i < FONT_MARKED_COUNT; i++)
+		if (cps[i] == cp)
+			return (uint8_t)(FONT_MARKED_FIRST + i);
+	return 0;
+}
+// A UI text byte as the Unicode code point it stands for on air: a marked letter's U+010C..U+017E, a Latin-1 byte
+// itself
+static inline uint16_t font_byte_to_unicode(uint8_t c)
+{
+	static const uint16_t cps[FONT_MARKED_COUNT] = {
+		0x010D, 0x010F, 0x011B, 0x0148, 0x0159, 0x0161, 0x0165, 0x016F, 0x017E,
+		0x010C, 0x010E, 0x011A, 0x0147, 0x0158, 0x0160, 0x0164, 0x016E, 0x017D,
+	};
+	return font_marked(c) ? cps[c - FONT_MARKED_FIRST] : c;
+}
 #define GLYPH_FIRST_EXTRA	0x80
 #define GLYPH_EXTRA_COUNT	4	// the extras a font can hold; the icons after them are drawn from lines only
 #define FONT_LATIN1_FIRST	0xA0u
@@ -82,7 +119,8 @@ extern const font_t font_9x18;
 // Rows of a glyph from row *top of the cell, *rows of them (0 for a space), or NULL for a byte the font can't draw
 // (shown as a box) or a missing extra
 const uint8_t *font_glyph(const font_t *f, uint8_t c, int *top, int *rows);
-// A Latin-1 byte (0xA0..0xFF) as plain ASCII, the letter without its accent ("\xF3" is 'o'); any other byte as it is
+// A Latin-1 byte (0xA0..0xFF) or a marked letter (0x89..0x9A) as plain ASCII, the letter without its accent
+// ("\xF3" is 'o'); any other byte as it is
 char font_fold(char c);
 
 #endif

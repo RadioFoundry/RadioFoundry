@@ -27,7 +27,8 @@ language in core/ui/lang/<code>.po, an entry per key (its msgctxt).
                                     each (renamed together, so names may swap). Run --sync afterwards
 
 A string in a catalog is written as UTF-8. The radio draws one byte a character: ASCII, the Latin-1 letters (U+00A0 to
-U+00FF) and the extra glyphs of core/ui/font.h, written here as the characters they stand for. Text alternates
+U+00FF), the letters with a caron or a ring (c d e n r s t u z with them, both cases) and the extra glyphs of
+core/ui/font.h, written here as the characters they stand for. Text alternates
 (TEXT_ALT_OPEN, _NEXT, _CLOSE) are written {longest|shorter|...}.
 """
 import glob
@@ -53,8 +54,13 @@ MACROS = {
     "TEXT_ALT_NEXT": (0x1F, "|"),
     "TEXT_ALT_CLOSE": (0x1E, "}"),
 }
+# core/ui/font.h: the letters with a caron or a ring, one byte each from FONT_MARKED_FIRST, drawn as their ASCII letter
+# with the mark added (Czech, Slovak)
+MARKED_FIRST = 0x89
+MARKED = "čďěňřšťůžČĎĚŇŘŠŤŮŽ"
 BYTE_TO_TEXT = {b: t for b, t in MACROS.values()}
 TEXT_TO_BYTE = {t: b for b, t in MACROS.values()}
+TEXT_TO_BYTE.update({ch: MARKED_FIRST + i for i, ch in enumerate(MARKED)})
 MAX_BYTES = 255
 
 

@@ -755,6 +755,55 @@ static void test_text_cut_round_trip(void)
 	}
 }
 
+// Ink pixels of one character cell drawn alone at the origin
+static int cell_ink(const font_t *f, const char *s, int *top_row)
+{
+	gfx_clear(0);
+	gfx_text(f, 0, 0, s, 1);
+	int ink = 0, top = f->h;
+	for (int y = 0; y < f->h; y++)
+		for (int x = 0; x < f->w; x++)
+			if (gfx_get_pixel(x, y) != 0) {
+				ink++;
+				if (y < top)
+					top = y;
+			}
+	if (top_row)
+		*top_row = top;
+	return ink;
+}
+
+// The letters with a caron or a ring (font.h 0x89..0x9A) in every font, and the Latin-1 letters in a font without
+// their glyphs (5x8): the ASCII letter with a mark above it, never a box or the bare letter
+static void test_marked_letters(void)
+{
+	const font_t *fonts[] = { &font_5x8, &font_6x12, &font_8x16, &font_12x24 };
+	for (unsigned i = 0; i < sizeof fonts / sizeof fonts[0]; i++) {
+		const font_t *f = fonts[i];
+		int tc, tm;
+		int c = cell_ink(f, "c", &tc), m = cell_ink(f, "\x89", &tm);	// c, č
+		CHECK(m > c && tm < tc);
+		int Z = cell_ink(f, "Z", NULL), Zm = cell_ink(f, "\x9A", NULL);	// Z, Ž
+		CHECK(Zm > Z);
+		int u = cell_ink(f, "u", NULL), um = cell_ink(f, "\x90", NULL);	// u, ů
+		CHECK(um > u);
+		int d = cell_ink(f, "d", NULL), dm = cell_ink(f, "\x8A", NULL);	// d, ď: the apostrophe beside it
+		CHECK(dm > d);
+	}
+#if CONFIG_LANG_ANY
+	int a = cell_ink(&font_5x8, "a", NULL), aa = cell_ink(&font_5x8, "\xE1", NULL);	// a, á in the 5x8 font
+	CHECK(aa > a);
+	int e = cell_ink(&font_5x8, "e", NULL), eu = cell_ink(&font_5x8, "\xEB", NULL);	// e, ë
+	CHECK(eu > e);
+	CHECK(cell_ink(&font_5x8, "\xE6", NULL) == cell_ink(&font_5x8, "a", NULL));	// æ: no mark, folded to its letter
+#endif
+	CHECK(font_fold('\x89') == 'c' && font_fold('\x9A') == 'Z');
+	CHECK(font_marked_from_unicode(0x010D) == 0x89 && font_marked_from_unicode(0x017D) == 0x9A);
+	CHECK(font_marked_from_unicode(0x00E1) == 0 && font_marked_from_unicode(0x0100) == 0);
+	CHECK(font_byte_to_unicode(0x97) == 0x0160 && font_byte_to_unicode(0xE1) == 0x00E1);
+	CHECK(gfx_text_width(&font_6x12, "\x8E\xE1rka") == 5 * font_6x12.w);	// one cell a letter
+}
+
 int main(void)
 {
 	mkdir("out", 0755);
@@ -786,6 +835,7 @@ int main(void)
 	sb_init(&b, buf, 6); sb_str(&b, "truncated"); CHECK(strcmp(buf, "trunc") == 0);
 
 	CHECK(gfx_init(&disp));
+	test_marked_letters();
 	char fit[32];
 	gfx_text_fit(&font_12x24, "COUNTY DMR REPEATER", 120, fit, sizeof fit);
 	CHECK(strlen(fit) == 10 && fit[5] == GLYPH_ELLIPSIS[0] && memcmp(fit, "COUNT", 5) == 0);

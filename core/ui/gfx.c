@@ -477,9 +477,115 @@ static void icon_glyph(const font_t *f, int x, int y, uint8_t c, color_t fg)
 	seg(cx + head, back, cx, tip, t, fg);
 }
 
+static int text(const font_t *f, int x, int y, const char *s, color_t fg, bool opaque, color_t bg);
+
+// The top row of a glyph's ink, from the top of the cell (the cell's top for a blank or missing one)
+static int ink_top(const font_t *f, char c)
+{
+	int top = 0, rows = 0;
+	return font_glyph(f, (uint8_t)c, &top, &rows) != NULL && rows > 0 ? top : 0;
+}
+
+// The mark over each Latin-1 letter 0xC0..0xFF, for a font without those glyphs (the 5x8 one): a acute, g grave,
+// c circumflex, t tilde, u umlaut, r ring, . none (the letter alone, font_fold's)
+static const char latin1_mark[] = "gactur..gacugacu.tgactu..gacua.."
+				  "gactur..gacugacu.tgactu..gacua.u";
+
+// A letter drawn as its ASCII letter plus a mark from lines (font.h's marked letters, and the Latin-1 letters in a
+// font without them). The mark sits in the rows above the letter: below the capitals' top for a small letter, up to
+// the cell's top for a capital. With no free row it goes on the letter's top row. kind: v caron, r ring, p the
+// apostrophe d and t take beside their ascender (as in print), and latin1_mark's
+static void marked_letter(const font_t *f, int x, int y, char letter, char kind, color_t fg)
+{
+	char base[2] = { letter, 0 };
+	text(f, x, y, base, fg, false, 0);
+	bool cap = letter >= 'A' && letter <= 'Z';
+	int t = f->w >= 10 ? 2 : 1;			// stroke
+	int cx = x + (f->w - 1) / 2;			// the cell's middle column (the left one of two)
+	if (kind == 'p') {
+		int at = ink_top(f, letter);
+		gfx_fill(x + f->w - t, y + at, t, t + (f->h >= 16 ? 2 : 1), fg);	// the cell's last column
+		return;
+	}
+	int top = ink_top(f, letter);
+	int zone_top = cap ? 0 : ink_top(f, 'H');
+	int room = top - zone_top;			// free rows above the letter
+	int bottom = y + (room >= 1 ? top - 1 : top);
+	if (room < 1)
+		room = 1;				// none: the mark goes on the letter's top row
+	int arm = room - 1;				// a stroke's rise, rows above its lowest
+	if (arm > f->w / 3)
+		arm = f->w / 3;
+	switch (kind) {
+	case 'r': {					// ring: a small square open in the middle
+		int d = room >= 3 ? 3 : 2;
+		if (f->w >= 10 && room >= 4)
+			d = 4;
+		gfx_rect(cx - d / 2 + (f->w % 2 == 0 ? 1 : 0), bottom - d + 1, d, d, fg);
+		break;
+	}
+	case 'u': {					// umlaut: two dots
+		int dx = f->w >= 8 ? f->w / 4 : 1;
+		gfx_fill(cx - dx, bottom - t + 1, t, t, fg);
+		gfx_fill(cx + dx + (f->w % 2 == 0 ? 1 : 0), bottom - t + 1, t, t, fg);
+		break;
+	}
+	case 't':					// tilde: a short wave, or a bar in one row
+		gfx_fill(cx - 1, bottom, t, t, fg);
+		gfx_fill(cx, arm >= 1 ? bottom - 1 : bottom, t, t, fg);
+		gfx_fill(cx + 1, bottom, t, t, fg);
+		if (arm >= 1)
+			gfx_fill(cx + 2, bottom - 1, t, t, fg);
+		break;
+	case 'a':					// acute: up to the right
+	case 'g':					// grave: up to the left
+		if (arm < 1) {
+			gfx_fill(cx, bottom, t, t, fg);
+			gfx_fill(kind == 'a' ? cx + 1 : cx - 1, bottom, t, t, fg);
+			break;
+		}
+		for (int k = 0; k <= arm; k++)
+			gfx_fill(kind == 'a' ? cx + k : cx - k, bottom - k, t, t, fg);
+		break;
+	default:					// caron (v) and circumflex (c): two arms to a point below or above
+		if (arm < 1) {				// one row: the arms' ends and no point
+			gfx_fill(cx - 1, bottom, t, t, fg);
+			gfx_fill(cx + 1, bottom, t, t, fg);
+			break;
+		}
+		for (int k = 0; k <= arm; k++) {
+			int dx = kind == 'c' ? k : arm - k;
+			gfx_fill(cx - dx, bottom - arm + k, t, t, fg);
+			gfx_fill(cx + dx, bottom - arm + k, t, t, fg);
+		}
+		break;
+	}
+}
+
+// Whether a byte is a letter drawn by marked_letter in this font: a marked letter always, a Latin-1 letter with a
+// mark where the font has no Latin-1 glyphs
+static bool drawn_marked(const font_t *f, uint8_t c)
+{
+	return font_marked(c) || (FONT_LATIN1 && !f->latin1 && c >= 0xC0u && latin1_mark[c - 0xC0u] != '.');
+}
+
+static void draw_marked(const font_t *f, int x, int y, uint8_t c, color_t fg)
+{
+	if (font_marked(c)) {
+		char b = font_marked_base(c);
+		marked_letter(f, x, y, b, (b == 'd' || b == 't') ? 'p' : (b == 'u' || b == 'U') ? 'r' : 'v', fg);
+	} else {
+		marked_letter(f, x, y, font_fold((char)c), latin1_mark[c - 0xC0u], fg);
+	}
+}
+
 // Extra glyphs a font lacks, drawn from primitives inside the cell at x, y
 static void fallback_glyph(const font_t *f, int x, int y, uint8_t c, color_t fg)
 {
+	if (font_marked(c)) {
+		draw_marked(f, x, y, c, fg);
+		return;
+	}
 	int dot = f->w >= 10 ? 2 : 1;
 	int base = y + f->ascent;
 	switch (c) {
@@ -581,7 +687,7 @@ uint32_t gfx_utf8_next(const char *s, int *len)
 			return cp;
 		}
 	}
-	*len = 1;			// ASCII, a glyph byte (0x80..0x88), or Latin-1 text
+	*len = 1;			// ASCII, a glyph byte (0x80..0x9A), or Latin-1 text
 	return b[0];
 }
 
@@ -646,9 +752,14 @@ static int text(const font_t *f, int x, int y, const char *s, color_t fg, bool o
 			if (g == NULL)
 				gfx_rect(x + 1, y + 1, adv - 2, f->h - 2, fg);	// no glyph: a box
 		} else {
-			g = font_glyph(f, (uint8_t)cp, &top, &rows);
-			if (g == NULL)
-				fallback_glyph(f, x, y, (uint8_t)cp, fg);
+			if (drawn_marked(f, (uint8_t)cp)) {
+				draw_marked(f, x, y, (uint8_t)cp, fg);
+				g = NULL;
+			} else {
+				g = font_glyph(f, (uint8_t)cp, &top, &rows);
+				if (g == NULL)
+					fallback_glyph(f, x, y, (uint8_t)cp, fg);
+			}
 		}
 		if (g != NULL) {
 			int bytes = cp > 0xFF ? CJK_FONT_ROW_BYTES : (f->w * f->bpp + 7) / 8;
@@ -690,6 +801,10 @@ static int text(const font_t *f, int x, int y, const char *s, color_t fg, bool o
 			continue;
 		if (opaque)
 			gfx_fill(x, y, f->w, f->h, bg);
+		if (drawn_marked(f, (uint8_t)*s)) {
+			draw_marked(f, x, y, (uint8_t)*s, fg);
+			continue;
+		}
 		int top, rows;
 		const uint8_t *g = font_glyph(f, (uint8_t)*s, &top, &rows);
 		if (g == NULL) {
