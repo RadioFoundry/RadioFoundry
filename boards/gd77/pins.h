@@ -73,8 +73,8 @@
 #define PIN_RF_SW2		K22F_PIN(K22F_PORT_E, 3)
 #define PIN_RF_SW3		K22F_PIN(K22F_PORT_C, 15)	// with PTC13: a switched pair
 #define PIN_RF_SW4		K22F_PIN(K22F_PORT_C, 13)
-#define PIN_LED_A		K22F_PIN(K22F_PORT_C, 14)	// LED candidates: blinked by indicator patterns
-#define PIN_LED_B		K22F_PIN(K22F_PORT_B, 18)
+#define PIN_LED_RED		K22F_PIN(K22F_PORT_C, 14)	// red LED, high = on (checked on the radio)
+#define PIN_LED_GREEN		K22F_PIN(K22F_PORT_B, 18)	// green LED, high = on (checked on the radio)
 #define PIN_AUDIO_SEL		K22F_PIN(K22F_PORT_C, 5)		// AT1846S audio: high = the speaker (FM), low = the HR_C6000 (DMR demodulator; the speaker plays the codec)
 #define PIN_IND_C6		K22F_PIN(K22F_PORT_C, 6)		// role open (not the speaker source)
 
