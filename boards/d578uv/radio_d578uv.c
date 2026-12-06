@@ -833,6 +833,15 @@ static uint8_t cal_byte(uint32_t off, bool *ok)
 	return b;
 }
 
+// The WX4818N's own calibration block (from #291): 0x30 bytes at CAL_WX in the calibration copy,
+// 16-bit little-endian words (the chip's transmit drive by band, the tone levels), the byte at 0x2E 'U' when valid.
+// Kept as wx_tx_cal (wx4818n_board_t.tx_cal) and shown on the diagnostics line
+#define CAL_WX			0x680u
+#define CAL_WX_VALID		0x2Eu
+#if D578UV_RF_WX
+static uint16_t wx_tx_cal[WX4818N_CAL_WORDS];
+#endif
+
 static void cal_load(void)
 {
 	cal_base = 0;
@@ -848,6 +857,16 @@ static void cal_load(void)
 		cal_base = 0;
 		return;
 	}
+#if D578UV_RF_WX
+	{
+		uint8_t w[2u * (WX4818N_CAL_WORDS - 1u)], mark = 0;
+		bool got = cal_read(CAL_WX, w, sizeof(w)) && cal_read(CAL_WX + CAL_WX_VALID, &mark, 1);
+		for (uint32_t i = 0; i < WX4818N_CAL_WORDS - 1u; i++) {
+			wx_tx_cal[i] = (uint16_t)(w[2u * i] | (w[2u * i + 1u] << 8));
+		}
+		wx_tx_cal[WX4818N_CAL_VALID] = got && mark == 'U' ? 1u : 0u;
+	}
+#endif
 	// 1.25 m transmits only where the factory calibrated the PA for it: a radio built without the band receives
 	// there through filters made for 2 m, and its PA isn't matched for 220
 	uint8_t low[6], mid[6];
@@ -862,6 +881,20 @@ static void cal_load(void)
 uint32_t d578uv_tx_hz(void)
 {
 	return tx_hz;
+}
+
+// The WX4818N's transmit words (drive by band, CTCSS level, DCS level) for the diagnostics line; false: none read
+bool d578uv_wx_cal(uint16_t out[5])
+{
+#if D578UV_RF_WX
+	for (uint32_t i = 0; i < 5u; i++) {
+		out[i] = wx_tx_cal[i];
+	}
+	return wx_tx_cal[WX4818N_CAL_VALID] != 0;
+#else
+	(void)out;
+	return false;
+#endif
 }
 
 char d578uv_cal_copy(uint8_t *fqca)
@@ -1305,7 +1338,7 @@ void d578uv_pa_counts_reset(void)
 #define WX_IF_A_HZ		49950000u
 #define WX_IF_B_REV3_HZ		49650000u	// chip 1's 0x51 read 3
 #define WX_IF_B_HZ		46350000u	// ... anything else
-// The analog microphone's level word (0x10), the default gain step's
+// The analog microphone's level word (0x10) at the default gain; the gain steps are 0x1F, 0x22, 0x25, 0x2C, 0x2F
 #define WX_MIC_WORD		0x25u
 
 #define WX_N(t)			(sizeof(t) / sizeof((t)[0]))
@@ -1347,7 +1380,7 @@ static const rfbus_regval_t wx_band[] = { WX_BAND_53 };
 
 // The job sequences' radio values (wx4818n_rx_run, wx4818n_tx_run)
 static const wx4818n_board_t wx_board = {
-	wx_band, WX_N(wx_band), WX_48_NARROW, WX_48_WIDE, WX_48_DIGITAL, WX_MIC_WORD,
+	wx_band, WX_N(wx_band), WX_48_NARROW, WX_48_WIDE, WX_48_DIGITAL, WX_MIC_WORD, wx_tx_cal,
 };
 
 static void wx_init_lo(uint8_t i)
