@@ -399,7 +399,6 @@ void wx4818n_beep(wx4818n_t *c, uint16_t hz, bool digital)
 	}
 }
 
-
 void wx4818n_tone_reset(wx4818n_t *c)
 {
 	wr(c, WX4818N_REG_SUB_RESET, 0x8A0F);
