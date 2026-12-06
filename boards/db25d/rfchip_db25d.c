@@ -27,9 +27,11 @@ static uint8_t main_band, lo_band;	// the band flags' GPIO pins
 static uint8_t lo_aux;
 
 static bool css_line(void) { return hrc_pin_read(PIN_RF_CSS); }
+static bool sq_line(void) { return hrc_pin_read(PIN_RF_SQ); }
 
 static const superhet_chips_cfg_t rf_cfg = {
-	.bus_main = &bus_main.bus, .bus_lo = &bus_lo.bus, .css_line = css_line, .at1141_restart = false,
+	.bus_main = &bus_main.bus, .bus_lo = &bus_lo.bus, .css_line = css_line, .sq_line = sq_line,
+	.at1141_restart = false,
 	.at1141_low = true,	// 0x26 = 0x7F40 on this radio's LO (hardware-db25d.md 4.8)
 };
 
@@ -74,6 +76,7 @@ bool db25d_rf_init(void)
 	superhet_chips_rx_inverted(&rf, true);
 	if (rf.main_kind != SUPERHET_CHIP_BK4819) {
 		hrc_pin_in(PIN_RF_CSS);
+		hrc_pin_in(PIN_RF_SQ);
 	}
 	return true;
 }
@@ -124,9 +127,9 @@ void db25d_main_to_if(void) { rf.main.ops->to_if(rf.main.chip, IF_HZ); }
 void db25d_main_bandwidth(radio_bw_t bw) { rf.main.ops->bandwidth(rf.main.chip, bw == RADIO_BW_25K); }
 void db25d_main_rx_tone(uint8_t type, uint16_t value) { rf.main.ops->rx_tone(rf.main.chip, sh_tone(type), value); }
 
-bool db25d_main_tone_heard(uint16_t r0c, uint8_t type)
+bool db25d_main_tone_heard(uint16_t r0c, uint8_t type, bool may_clear)
 {
-	return superhet_chips_tone_heard(&rf, r0c, sh_tone(type));
+	return superhet_chips_tone_heard(&rf, r0c, sh_tone(type), may_clear);
 }
 
 void db25d_main_af(db25d_af_t af) { rf.main.ops->af(rf.main.chip, sh_af(af)); }

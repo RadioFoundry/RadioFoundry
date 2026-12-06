@@ -32,6 +32,9 @@ typedef struct {
 	// FD6818 main: the chip's GPIO0, the sub-audio compare result (FD6818SH_GPIO_CSS), as the board reads it. NULL: no
 	// line, a sub-audio channel never opens
 	bool (*css_line)(void);
+	// FD6818 main: the chip's GPIO6, its squelch (FD6818SH_GPIO_SQ, high = open). NULL: no line, a match counts as the
+	// compare line shows it and a held one is never cleared (fd6818sh_rx_tone_gate)
+	bool (*sq_line)(void);
 	// AT1141 LO: true = off for a transmission and restarted after (at1141_superhet_lo_restart); false = disabled at
 	// the end of its init and only gated (at1141_superhet_lo)
 	bool at1141_restart;
@@ -73,8 +76,9 @@ void superhet_chips_rx_inverted(superhet_chips_t *c, bool inverted);
 // The main chip's status: RSSI (0x67), noise (0x65), sub-audio flags (0x0C; r0c NULL: not read). The same registers on
 // every main part
 void superhet_chips_status(superhet_chips_t *c, uint16_t *r67, uint16_t *r65, uint16_t *r0c);
-// The sub-audio set by rx_tone heard (always for none): r0c on a BK4819, the board's line on an FD6818
-bool superhet_chips_tone_heard(const superhet_chips_t *c, uint16_t r0c, superhet_tone_t type);
+// The sub-audio set by rx_tone heard (always for none): r0c on a BK4819, the board's lines on an FD6818, where a match
+// held with the squelch closed is cleared when may_clear (analog receive only: fd6818sh_rx_tone_gate)
+bool superhet_chips_tone_heard(superhet_chips_t *c, uint16_t r0c, superhet_tone_t type, bool may_clear);
 // The debug link's CHIP_REG for a board (board.chip_reg): chip 0 the main chip, chip 1 the LO, page 0 only, registers
 // 0x00-0x7F, 16 bits. False before both chips were set up, and for a write of the FD6818 family's page select (the
 // radio task's page 0 accesses would land on another page). A BK4819 is written through its driver, so its copies of

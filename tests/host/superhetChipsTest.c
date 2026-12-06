@@ -65,11 +65,16 @@ static void reset(uint16_t main_id, uint16_t lo_id)
 	lo_chip.id = lo_id;
 }
 
-static bool css;
+static bool css, sq;
 static bool css_line(void) { return css; }
+static bool sq_line(void) { return sq; }
 
 static const superhet_chips_cfg_t cfg = {
 	.bus_main = &main_chip.bus, .bus_lo = &lo_chip.bus, .css_line = css_line, .at1141_restart = true,
+};
+
+static const superhet_chips_cfg_t cfg_sq = {
+	.bus_main = &main_chip.bus, .bus_lo = &lo_chip.bus, .css_line = css_line, .sq_line = sq_line,
 };
 
 static const superhet_chips_cfg_t cfg_gated = {
@@ -145,6 +150,22 @@ static void test_pairs(void)
 static void test_at1141_gated(void)
 {
 	superhet_chips_t c;
+	// With the squelch line: a match held after the carrier doesn't count, and is cleared (the receive sub-audio set
+	// written again) only when the caller allows it
+	reset(0x6818, 0x1100);
+	CHECK(superhet_chips_init(&c, &cfg_sq));
+	c.main.ops->rx_tone(c.main.chip, SUPERHET_TONE_CTCSS, 1000);
+	css = true;
+	sq = true;
+	CHECK(superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_CTCSS, true));
+	sq = false;
+	unsigned before = main_chip.writes;
+	CHECK(!superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_CTCSS, false));
+	CHECK(main_chip.writes == before);
+	CHECK(!superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_CTCSS, true));
+	CHECK(main_chip.writes > before);
+	CHECK(superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_NONE, true));
+
 	reset(0x6818, 0x1100);
 	CHECK(superhet_chips_init(&c, &cfg_gated));
 	CHECK(c.lo.ops == &at1141_superhet_lo);
@@ -185,36 +206,52 @@ static void test_answers_after_reset(void)
 }
 
 // The sub-audio check: none is always heard; a BK4819 by its status bits (DCS turned over with an inverted IF), an
-// FD6818 by the board's line, never heard without one
+// FD6818 by the board's lines, never heard without the compare line
 static void test_tone_heard(void)
 {
 	superhet_chips_t c;
 	reset(0x4819, 0x4819);
 	CHECK(superhet_chips_init(&c, &cfg));
-	CHECK(superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_NONE));
-	CHECK(superhet_chips_tone_heard(&c, 1u << 10, SUPERHET_TONE_CTCSS));
-	CHECK(!superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_CTCSS));
+	CHECK(superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_NONE, false));
+	CHECK(superhet_chips_tone_heard(&c, 1u << 10, SUPERHET_TONE_CTCSS, false));
+	CHECK(!superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_CTCSS, false));
 	superhet_chips_rx_inverted(&c, false);
-	CHECK(superhet_chips_tone_heard(&c, 1u << 14, SUPERHET_TONE_DCS));
+	CHECK(superhet_chips_tone_heard(&c, 1u << 14, SUPERHET_TONE_DCS, false));
 	superhet_chips_rx_inverted(&c, true);
 	CHECK(c.m.bk.rx_inverted);
-	CHECK(superhet_chips_tone_heard(&c, 1u << 15, SUPERHET_TONE_DCS));
-	CHECK(!superhet_chips_tone_heard(&c, 1u << 14, SUPERHET_TONE_DCS));
+	CHECK(superhet_chips_tone_heard(&c, 1u << 15, SUPERHET_TONE_DCS, false));
+	CHECK(!superhet_chips_tone_heard(&c, 1u << 14, SUPERHET_TONE_DCS, false));
 
 	reset(0x6818, 0x1100);
 	CHECK(superhet_chips_init(&c, &cfg));
 	superhet_chips_rx_inverted(&c, true);
 	CHECK(c.m.fd.rx_inverted);
 	css = false;
-	CHECK(!superhet_chips_tone_heard(&c, 0xFFFF, SUPERHET_TONE_CTCSS));
+	CHECK(!superhet_chips_tone_heard(&c, 0xFFFF, SUPERHET_TONE_CTCSS, false));
 	css = true;
-	CHECK(superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_DCS));
-	CHECK(superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_NONE));
+	CHECK(superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_DCS, false));
+	CHECK(superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_NONE, false));
+
+	// With the squelch line: a match held after the carrier doesn't count, and is cleared (the receive sub-audio set
+	// written again) only when the caller allows it
+	reset(0x6818, 0x1100);
+	CHECK(superhet_chips_init(&c, &cfg_sq));
+	c.main.ops->rx_tone(c.main.chip, SUPERHET_TONE_CTCSS, 1000);
+	css = true;
+	sq = true;
+	CHECK(superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_CTCSS, true));
+	sq = false;
+	unsigned before = main_chip.writes;
+	CHECK(!superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_CTCSS, false));
+	CHECK(main_chip.writes == before);
+	CHECK(!superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_CTCSS, true));
+	CHECK(main_chip.writes > before);
+	CHECK(superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_NONE, true));
 
 	reset(0x6818, 0x1100);
 	CHECK(superhet_chips_init(&c, &cfg_gated));
-	CHECK(!superhet_chips_tone_heard(&c, 0xFFFF, SUPERHET_TONE_CTCSS));
-	CHECK(superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_NONE));
+	CHECK(!superhet_chips_tone_heard(&c, 0xFFFF, SUPERHET_TONE_CTCSS, false));
+	CHECK(superhet_chips_tone_heard(&c, 0, SUPERHET_TONE_NONE, false));
 }
 
 // Status from the main chip's registers, the GPIO word from its driver's copy

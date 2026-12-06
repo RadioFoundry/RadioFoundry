@@ -165,7 +165,7 @@ static bk4819_tone_t bk_tone(superhet_tone_t t)
 	}
 }
 
-bool superhet_chips_tone_heard(const superhet_chips_t *c, uint16_t r0c, superhet_tone_t type)
+bool superhet_chips_tone_heard(superhet_chips_t *c, uint16_t r0c, superhet_tone_t type, bool may_clear)
 {
 	if (type == SUPERHET_TONE_NONE) {
 		return true;
@@ -173,8 +173,11 @@ bool superhet_chips_tone_heard(const superhet_chips_t *c, uint16_t r0c, superhet
 	if (c->main_kind == SUPERHET_CHIP_BK4819) {
 		return bk4819_heard(&c->m.bk, r0c, bk_tone(type));
 	}
-	// The FD6818 has no status bit for it: its GPIO0 carries the compare result to a pin
-	return c->cfg->css_line != NULL && c->cfg->css_line();
+	// The FD6818 has no status bit for it: its GPIO0 carries the compare result to a pin, held past the carrier, so a
+	// match counts only with the squelch (GPIO6) open; the gate clears a held one
+	bool css = c->cfg->css_line != NULL && c->cfg->css_line();
+	bool sq = c->cfg->sq_line == NULL || c->cfg->sq_line();
+	return fd6818sh_rx_tone_gate(&c->m.fd, sq, css, may_clear) && sq && css;
 }
 
 bool superhet_chips_reg(superhet_chips_t *c, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)

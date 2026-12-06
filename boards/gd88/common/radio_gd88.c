@@ -926,7 +926,7 @@ static void status(radio_status_t *st)
 				rx_bw == RADIO_BW_25K);
 	}
 	st->carrier = false;
-	st->tone_ok = superhet_chips_tone_heard(&rf, r0c, sh_tone(rx_tone.type));
+	st->tone_ok = superhet_chips_tone_heard(&rf, r0c, sh_tone(rx_tone.type), false);	// no squelch line wired: nothing to clear
 }
 
 // The noise reading on a fully quieted channel, about the same on both SoCs' chips (**HW**: 9-18 on any bench carrier)
