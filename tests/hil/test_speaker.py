@@ -361,6 +361,8 @@ def test_speaker_beeps_on_air(radio, microphone):
     core = radio.core()
     if core.get("mode") != "dmr":
         skip("state", "the radio isn't on a DMR channel")
+    if radio.view(["dmrip"]).get("dmrip.built") != "1":
+        skip("not_built", "built without the debug link over DMR IP (dmrip.built=0): no DETOUR to run the over")
     a0 = radio.view(["audio"])
     pats = A.beep_patterns()
     plan = rfoundry_hil.DetourPlan()
