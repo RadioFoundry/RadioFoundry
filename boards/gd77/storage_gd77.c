@@ -54,6 +54,12 @@ static const hal_flash_map_t map_inplace = {
 	.staging_size = 0,
 };
 
+// The map for a part too small for the others, named as the STM32 radios' spi_flash_board_t names it (small_map), so the
+// board's map in the registry is the full one (tools/boards.py flash_map)
+static const struct {
+	const hal_flash_map_t *small_map;
+} sizes = { .small_map = &map_inplace };
+
 const hal_flash_map_t *gd77_storage_map(uint32_t nor_size)
 {
 	if (nor_size >= GD77_RFOUNDRY_STAGING + GD77_RFOUNDRY_STAGING_SIZE) {
@@ -62,12 +68,12 @@ const hal_flash_map_t *gd77_storage_map(uint32_t nor_size)
 	if (nor_size >= GD77_NOR_MIN_SIZE) {
 		return &map_2mb;
 	}
-	return nor_size >= GD77_INPLACE_MIN_SIZE ? &map_inplace : NULL;
+	return nor_size >= GD77_INPLACE_MIN_SIZE ? sizes.small_map : NULL;
 }
 
 bool gd77_storage_inplace(const hal_flash_map_t *m)
 {
-	return m == &map_inplace;
+	return m != NULL && m == sizes.small_map;
 }
 
 bool gd77_inplace_piece(uint32_t addr, uint32_t len, uint32_t nor_size, gd77_inplace_piece_t *out)
