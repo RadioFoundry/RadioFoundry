@@ -15,6 +15,7 @@
 #include "md9600.h"
 #include "rfseq_md9600.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 #include "config.h"
 #include "pins.h"
 #include "periph_md9600.h"
@@ -819,12 +820,14 @@ static uint16_t tx_drive_top(void)
 	return fm_top;
 }
 
+static bool sweep_write(uint16_t drive)
+{
+	return md9600_rf_pa_drive(&rf, drive) == MD9600_RF_OK;	// out of TX: refused, and the PA goes safe
+}
+
 static bool tx_drive_now(uint16_t drive)
 {
-	if (fm_top == 0u || drive > MD9600_APC_DAC_MAX) {
-		return false;
-	}
-	return md9600_rf_pa_drive(&rf, drive) == MD9600_RF_OK;
+	return pa_sweep_gate(&fm_top, drive, MD9600_APC_DAC_MAX, sweep_write);
 }
 #endif
 

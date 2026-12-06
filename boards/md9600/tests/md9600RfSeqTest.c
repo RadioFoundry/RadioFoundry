@@ -1060,6 +1060,14 @@ static void test_cal(void)
 		CHECK(!md9600_cal_apc(400000000u, l, &dac));
 	}
 	CHECK(md9600_cal_apc(400000000u, R(0), &dac) && dac == 28 * 16);
+	// An erased lowest row: a band the factory never set up for transmit, so every level is refused, the rows above too
+	for (uint32_t i = 0; i < 9u; i++) {
+		cal_put(pa_u[0] + i, 0xFF, 1);
+	}
+	md9600_cal_load();
+	for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
+		CHECK(!md9600_cal_apc(446000000u, l, &dac));
+	}
 	cal_put(pa_u[0], row_u[0], 9);
 	md9600_cal_load();
 	// A low VHF lowest row (57 x 16 = 912): the parts fall under the floor and are lifted one step apart per level;

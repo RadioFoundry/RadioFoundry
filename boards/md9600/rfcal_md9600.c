@@ -24,7 +24,8 @@ static const uint16_t low_part[2][MD9600_LOW_LEVELS] = {
 	[MD9600_VHF] = { 875, 910, 945 },
 };
 // The low levels drive at least one stored count (16) per level over the ramp floor, where the PA's output turns on,
-// so they stay apart and in order on a radio whose lowest row is low
+// so they stay apart and in order on a radio whose lowest row is low. The floor only bounds them from below (the
+// power loop loses control under it); the drives themselves are parts of the radio's own row (radio/pa_level.h)
 #define LOW_FLOOR_STEP	16u
 
 static bool pa_ok(uint8_t band)
@@ -99,22 +100,23 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 	}
 	// Each level from 10 W up is its factory row: the rows carry each radio's own PA, which a fixed drive or step
 	// can't (hardware-md9600.md 5.6). A row level must drive harder than the row below it; a low level, less than the
-	// lowest row
-	uint16_t below;
-	if (power < MD9600_LOW_LEVELS) {
-		uint8_t b = band_of_hz(hz);
-		if (!md9600_cal_pa_row(hz, 0, &below)) {
-			return false;
-		}
-		uint16_t d = pa_level_part(below, low_part[b][power]), min = (uint16_t)(pa_floor[b] + LOW_FLOOR_STEP * (power + 1u));
-		*dac = d > min ? d : min;
-		return *dac < below;
-	}
-	uint8_t row = (uint8_t)(power - MD9600_LOW_LEVELS);
-	if (!md9600_cal_pa_row(hz, row, dac)) {
+	// lowest row. Every level needs the lowest row here, so a band the factory never set up for transmit stays refused
+	uint16_t row0;
+	if (!md9600_cal_pa_row(hz, 0, &row0)) {
 		return false;
 	}
-	return row == 0u || (md9600_cal_pa_row(hz, (uint8_t)(row - 1u), &below) && *dac > below);
+	if (power < MD9600_LOW_LEVELS) {
+		uint8_t b = band_of_hz(hz);
+		uint16_t d = pa_level_part(row0, low_part[b][power]), min = (uint16_t)(pa_floor[b] + LOW_FLOOR_STEP * (power + 1u));
+		*dac = d > min ? d : min;
+		return *dac < row0;
+	}
+	uint8_t row = (uint8_t)(power - MD9600_LOW_LEVELS);
+	uint16_t below = 0;
+	if (!md9600_cal_pa_row(hz, row, dac) || (row != 0u && !md9600_cal_pa_row(hz, (uint8_t)(row - 1u), &below))) {
+		return false;
+	}
+	return *dac > below;
 }
 
 uint16_t md9600_cal_apc_floor(uint8_t band)

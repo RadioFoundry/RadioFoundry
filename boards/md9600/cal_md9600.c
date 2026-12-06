@@ -52,6 +52,25 @@ static uint8_t opt_bytes[MD9600_OPT_SIZE];
 static calblock_t cal = { .data = cal_bytes, .size = MD9600_CAL_SIZE };
 static calblock_t opt = { .data = opt_bytes, .size = MD9600_OPT_SIZE };
 
+// A band's calibration grid (md9600_cal_grid), Hz: decoded once per record, since every row read takes it
+static uint32_t grid[2][2] = { { 400000000u, 470000000u }, { 136000000u, 174000000u } };	// [vhf][first, last]
+
+static void grid_decode(void)
+{
+	for (uint8_t vhf = 0; vhf < 2u; vhf++) {
+		uint32_t a, b;
+		uint32_t lo = vhf ? 1300u : 3800u, hi = vhf ? 1800u : 5200u;	// a band's widest plausible range, MHz x 10
+		if (!calblock_bcd(calblock_u16le(&cal, vhf ? OFF_GRID_VHF_FIRST : OFF_GRID_UHF_FIRST), 4, &a) ||
+		    !calblock_bcd(calblock_u16le(&cal, vhf ? OFF_GRID_VHF_LAST : OFF_GRID_UHF_LAST), 4, &b) ||
+		    a < lo || b > hi || b <= a) {
+			a = vhf ? 1360u : 4000u;	// the record holds no usable grid: the band's standard one
+			b = vhf ? 1740u : 4700u;
+		}
+		grid[vhf][0] = a * 100000u;
+		grid[vhf][1] = b * 100000u;
+	}
+}
+
 static bool read_security(uint32_t addr, void *buf, uint32_t len)
 {
 	return md9600_flash_read_security((uint8_t)(addr >> 12), addr & 0xFFFu, buf, len);
@@ -66,6 +85,7 @@ void md9600_cal_load(void)
 	static const calblock_part_t opt_parts[] = { { SECURITY_REG(3), MD9600_OPT_SIZE } };
 	calblock_load(&cal, read_security, cal_parts, 2);
 	calblock_load(&opt, read_security, opt_parts, 1);
+	grid_decode();
 }
 
 void md9600_cal_set(const uint8_t *c, const uint8_t *o)
@@ -79,6 +99,7 @@ void md9600_cal_set(const uint8_t *c, const uint8_t *o)
 		memcpy(opt_bytes, o, sizeof opt_bytes);
 		calblock_check(&opt);
 	}
+	grid_decode();
 }
 
 const char *md9600_cal_source(void)
@@ -98,16 +119,8 @@ bool md9600_cal_valid(void)
 
 void md9600_cal_grid(bool vhf, uint32_t *first_hz, uint32_t *last_hz)
 {
-	uint32_t a, b;
-	uint32_t lo = vhf ? 1300u : 3800u, hi = vhf ? 1800u : 5200u;	// a band's widest plausible range, MHz x 10
-	if (!calblock_bcd(calblock_u16le(&cal, vhf ? OFF_GRID_VHF_FIRST : OFF_GRID_UHF_FIRST), 4, &a) ||
-	    !calblock_bcd(calblock_u16le(&cal, vhf ? OFF_GRID_VHF_LAST : OFF_GRID_UHF_LAST), 4, &b) ||
-	    a < lo || b > hi || b <= a) {
-		a = vhf ? 1360u : 4000u;	// the record holds no usable grid: the band's standard one
-		b = vhf ? 1740u : 4700u;
-	}
-	*first_hz = a * 100000u;
-	*last_hz = b * 100000u;
+	*first_hz = grid[vhf][0];
+	*last_hz = grid[vhf][1];
 }
 
 uint8_t md9600_cal_points(uint8_t band)
