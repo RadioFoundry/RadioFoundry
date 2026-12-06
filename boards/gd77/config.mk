@@ -59,10 +59,6 @@ BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
 BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe's audio tap (board.audio_tap) isn't written for this radio
 BOARD_NOT_WRITTEN += GPS	# no receiver from the factory; the UART wiring for one fitted by a modification isn't written
 BOARD_NOT_WRITTEN += GPS_SKY	# needs GPS (above)
-BOARD_NOT_WRITTEN += P25	# board.air (the HR_C6000 physical layer mode) isn't written for this radio; with it, P25 or NXDN (about 40 KB with the air interface) is 3 KB over the codec slot even without dual watch and the debug link
-BOARD_NOT_WRITTEN += P25_TRUNK	# needs P25 (above)
-BOARD_NOT_WRITTEN += NXDN	# needs board.air, as P25 (above)
-BOARD_NOT_WRITTEN += NXDN_SCRAMBLER	# needs NXDN (above)
 # Supported, but off by default: they don't fit the flash below the codec slot with the rest, or need what this build
 # doesn't have yet. Not in either list above, so a leaner custom build can turn one on
 # No GPS receiver is fitted (hardware-gd77.md 1), but one can be added by a modification, so GPS isn't unsupported: the
@@ -72,6 +68,10 @@ CONFIG_SATELLITE_TLE ?= n
 # DMR trunking (about 39 KB) doesn't fit with the rest of the default image. Without dual watch, roaming, the debug link
 # and the trunking debug link extras (SUPL, GW) it does, with transmit (board.toml's czech-trunk build)
 CONFIG_DMR_TRUNK ?= n
+# P25 and NXDN (board.air: the HR_C6000 physical layer mode, dmr_gd77.c) don't fit with the rest either: each is a
+# build of its own with less of the rest (board.toml's czech-p25 and czech-nxdn builds)
+CONFIG_P25 ?= n
+CONFIG_NXDN ?= n
 # DMR roaming (about 11 KB) and AES privacy (about 5 KB) don't fit with the rest either: the image was 9 KB over the
 # codec slot with them. A build without the debug link (about 16 KB) has room for one of them, or for the MMDVM hotspot
 # (about 12 KB; board.toml's ci builds)
@@ -85,6 +85,6 @@ CONFIG_CRASH_REPORT ?= n
 # Single frequency repeating transmits: off while transmit is (CONFIG_GD77_TX above)
 CONFIG_SFR ?= n
 # The maximal configuration leaves these off too: with them on, the image doesn't fit
-MAXIMAL_SKIP += HOTSPOT CRASH_REPORT APRS DMR_ROAMING DMR_AES DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
+MAXIMAL_SKIP += P25 P25_TRUNK NXDN NXDN_SCRAMBLER HOTSPOT CRASH_REPORT APRS DMR_ROAMING DMR_AES DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
 # FM is the one mode this build has
 BOARD_REQUIRED := FM

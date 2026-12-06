@@ -52,6 +52,9 @@ const board_t board = {
 #if CONFIG_APRS_AFSK
 	.afsk = &gd77_afsk,
 #endif
+#if CONFIG_AIR
+	.air = &gd77_air,	// the HR_C6000 physical layer mode (dmr_gd77.c)
+#endif
 #if CONFIG_DIAG
 	.diag_line = gd77_diag_line,
 #endif
