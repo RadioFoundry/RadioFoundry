@@ -208,6 +208,47 @@ static void test_init(void)
 }
 
 // TX DCS on the chip (the words themselves: subaudioTest)
+// The FM TX tone generator: tone registers, single tone mode, voice source; stop puts back what start found
+static void test_tonegen(void)
+{
+	at1846s_t dev;
+	at1846s_attach(&dev, &bus);
+	at1846s_tonegen_t g = { 0 };
+	CHECK(at1846s_tonegen_stop(&dev, &g));		// nothing sounding: nothing to do
+	CHECK(!at1846s_tonegen_key(&dev, &g, 0x1C));
+	CHECK(!at1846s_tonegen_retune(&dev, &g, 1200));
+
+	read_value = 0x0425;	// every register before the tone (0x59 low bits: the CTCSS deviation 0x25)
+	log_reset();
+	CHECK(at1846s_tonegen_start(&dev, &g, 1750, 0, 0x1C));
+	// four kept, then 0x7A and 0x3A read again by at1846s_modify (a read fills no cache)
+	CHECK(n_rd == 6 && g.hz == 1750 && g.r59 == 0x0425 && g.r3a == 0x0425);
+	CHECK(last_write(0x35) == 17500);
+	CHECK(last_write(0x36) == -1);			// a single tone leaves tone2
+	CHECK(last_write(0x79) == 0xC000);
+	CHECK(last_write(0x59) == ((0x1C << 6) | 0x25));
+	CHECK((last_write(0x7A) & 0x4000) != 0);
+	CHECK((last_write(0x3A) & 0x7000) == 0x1000);	// voice_sel: tone1
+
+	log_reset();
+	CHECK(at1846s_tonegen_start(&dev, &g, 697, 1209, 0x1C));	// a DTMF pair while the tone sounds: retuned only
+	CHECK(n_rd == 0);
+	CHECK(last_write(0x35) == 6970 && last_write(0x36) == 12090);
+	CHECK((last_write(0x3A) & 0x7000) == 0x3000);	// voice_sel: tone1 and tone2
+
+	log_reset();
+	CHECK(at1846s_tonegen_key(&dev, &g, 0));	// key up: no deviation, the CTCSS bits kept
+	CHECK(last_write(0x59) == 0x25);
+	CHECK(at1846s_tonegen_retune(&dev, &g, 2200) && g.hz == 2200 && last_write(0x35) == 22000);
+
+	log_reset();
+	CHECK(at1846s_tonegen_start(&dev, &g, 0, 0, 0));	// hz 0 stops
+	CHECK(g.hz == 0);
+	CHECK(last_write(0x59) == 0x0425 && last_write(0x79) == 0x0425 && last_write(0x7A) == 0x0425);
+	CHECK((last_write(0x3A) & 0x7000) == (0x0425 & 0x7000));
+	read_value = 0;
+}
+
 static void test_dcs(void)
 {
 	// TX DCS on the chip: words in 0x4B / 0x4C, DCS selected, cdcss_sel 23-bit with the polarity bit
@@ -293,6 +334,7 @@ int main(void)
 	test_pure();
 	test_cache();
 	test_init();
+	test_tonegen();
 	test_dcs();
 	test_ctcss();
 	test_bw_sequence();

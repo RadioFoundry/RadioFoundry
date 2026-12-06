@@ -132,6 +132,24 @@ bool at1846s_set_tx_tone(at1846s_t *dev, at1846s_tone_t type, uint16_t value);
 // 134.4 Hz (the DCS bit rate) as a tone; off goes back to the code. False with no DCS set (nothing written)
 bool at1846s_tx_tail(at1846s_t *dev, bool on);
 bool at1846s_set_rx_tone(at1846s_t *dev, at1846s_tone_t type, uint16_t value);
+
+// The FM TX tone generator as the voice source in place of the microphone (programming guide, TX voice channel select):
+// the 1750 Hz burst, a roger beep, Morse and DTMF. The registers it changes are kept here and put back by stop
+typedef struct {
+	uint16_t r59, r79, r3a, r7a;	// deviation, tone select, voice source and single tone enable before the tone
+	uint16_t hz;			// tone1 sounding now, 0 = none
+} at1846s_tonegen_t;
+
+// During FM TX: tone1 at hz, with tone2 at high as well when high != 0 (a DTMF pair), at deviation dev (reg 0x59 bits
+// 15:6) in single tone mode (it sounds until stopped; the chip's DTMF mode would time each digit itself). A call while
+// a tone sounds only retunes it. The board mutes its microphone path itself. hz 0: at1846s_tonegen_stop
+bool at1846s_tonegen_start(at1846s_t *dev, at1846s_tonegen_t *g, uint16_t hz, uint16_t high, uint16_t dev10);
+// The microphone as the voice source again and the tone registers as they were; true with no tone sounding
+bool at1846s_tonegen_stop(at1846s_t *dev, at1846s_tonegen_t *g);
+// Morse keying while a tone sounds: the tone deviation to dev10 (key down) or 0 (key up). False with no tone
+bool at1846s_tonegen_key(at1846s_t *dev, at1846s_tonegen_t *g, uint16_t dev10);
+// tone1 alone retuned while a tone sounds (AFSK symbol by symbol): a single register write
+bool at1846s_tonegen_retune(at1846s_t *dev, at1846s_tonegen_t *g, uint16_t hz);
 // A radio's calibrated TX values, with the register map's field names. Each goes into its bit field only; the other
 // bits of the register keep their value
 typedef struct {

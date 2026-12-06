@@ -77,9 +77,7 @@ static struct {
 	uint32_t bus_clears;	// times the AT1846S held SDA and was clocked free (i2c_bus_clear)
 	uvf_radio_diag_t diag;
 	radio_status_t last_status;	// returned without bus traffic while DMR transmits
-	uint16_t tone_hz;		// FM TX tone in place of the microphone (tx_tone), 0 = none
-	uint16_t saved_59, saved_79;	// AT1846S tone deviation and tone select before the tone
-	uint16_t saved_3a, saved_7a;	// AT1846S voice source (0x3A bits 14:12) and single tone enable before the tone
+	at1846s_tonegen_t tone;		// FM TX tone in place of the microphone (tx_tone), and the registers it changed
 	bool asleep;			// rx_sleep(true): receiver off
 	volatile bool afsk;		// APRS AFSK running (afsk_uvf.c): the TIM6 interrupt owns I2C3
 	bool inject;			// FM TX audio from the MCU (fm_tx_inject) instead of the microphone
@@ -863,18 +861,14 @@ static void set_mode(radio_mode_t mode)
 // Back from an FM TX tone (tx_tone): the microphone as the voice source again, the tone registers as they were
 static void tone_restore(void)
 {
-	if (r.tone_hz == 0) {
+	if (r.tone.hz == 0) {
 		return;
 	}
 	uint8_t e0;
-	count(at1846s_modify(&r.rf, 0, 0x3A, 0x8FFF, (uint16_t)(r.saved_3a & 0x7000u)));	// voice source back
-	count(at1846s_write(&r.rf, 0, 0x7A, r.saved_7a));
-	count(at1846s_write(&r.rf, 0, 0x59, r.saved_59));
-	count(at1846s_write(&r.rf, 0, 0x79, r.saved_79));
+	count(at1846s_tonegen_stop(&r.rf, &r.tone));
 	if (hrc_read(&r.modem, 4, 0xE0, &e0)) {
 		count(hrc_write(&r.modem, 4, 0xE0, (uint8_t)(e0 | 0x40u)));
 	}
-	r.tone_hz = 0;
 }
 
 #if CONFIG_NET_USRP
@@ -1223,31 +1217,10 @@ static bool tone_start(uint16_t hz, uint16_t high, uint16_t dev)
 	}
 	if (hz != 0) {
 		uint8_t e0;
-		bool ok = hrc_read(&r.modem, 4, 0xE0, &e0);
-		if (r.tone_hz == 0) {
-			uint16_t v;
-			r.saved_59 = at1846s_read(&r.rf, 0, 0x59, &v) ? v : 0;
-			r.saved_79 = at1846s_read(&r.rf, 0, 0x79, &v) ? v : 0;
-			r.saved_3a = at1846s_read(&r.rf, 0, 0x3A, &v) ? v : 0;
-			r.saved_7a = at1846s_read(&r.rf, 0, 0x7A, &v) ? v : 0;
-		}
-		if (ok) {
+		if (hrc_read(&r.modem, 4, 0xE0, &e0)) {
 			count(hrc_write(&r.modem, 4, 0xE0, (uint8_t)(e0 & ~0x40u)));	// microphone muted
 		}
-		count(at1846s_write(&r.rf, 0, 0x35, (uint16_t)(hz * 10u)));		// tone1 = Hz x 10
-		if (high != 0) {
-			count(at1846s_write(&r.rf, 0, 0x36, (uint16_t)(high * 10u)));	// tone2 = Hz x 10
-		}
-		// Single tone mode (0x79 bits 15:14: direct, tone generator; 0x7A bit 14) sends tone1 and tone2 for as
-		// long as it is on, where the chip's DTMF mode (0x7A bit 15) would time each digit itself
-		count(at1846s_write(&r.rf, 0, 0x79, 0xC000));
-		count(at1846s_write(&r.rf, 0, 0x59, (uint16_t)((dev << 6) | (r.saved_59 & 0x3Fu))));	// tone deviation
-		count(at1846s_modify(&r.rf, 0, 0x7A, 0xBFFF, 0x4000));			// single tone enable
-		// voice_sel, 0x3A bits 14:12 = 001: TX the tone1 frequency, 011: tone1 and tone2 (AT1846S programming guide,
-		// TX voice channel select). Bits 6:4 are squelch and sub-audio detect enables, not the voice source: writing
-		// the tone there left voice_sel at 000 (TX nothing), an unmodulated carrier
-		count(at1846s_modify(&r.rf, 0, 0x3A, 0x8FFF, high != 0 ? 0x3000 : 0x1000));
-		r.tone_hz = hz;
+		count(at1846s_tonegen_start(&r.rf, &r.tone, hz, high, dev));
 	} else {
 		tone_restore();
 	}
@@ -1276,11 +1249,10 @@ static bool tx_dtmf(char digit)
 // stays muted, so the gaps are silent. Unverified on the bench, like tx_tone
 static bool tx_tone_key(bool down)
 {
-	if (!r.tx_on || r.mode != RADIO_MODE_FM || r.tone_hz == 0) {
+	if (!r.tx_on || r.mode != RADIO_MODE_FM || r.tone.hz == 0) {
 		return false;
 	}
-	uint16_t dev = down ? TONE_DEV : 0x00u;
-	count(at1846s_write(&r.rf, 0, 0x59, (uint16_t)((dev << 6) | (r.saved_59 & 0x3Fu))));
+	count(at1846s_tonegen_key(&r.rf, &r.tone, down ? TONE_DEV : 0x00u));
 	return true;
 }
 
@@ -1297,7 +1269,7 @@ bool uvf_afsk_begin(uint16_t hz, uint8_t level)
 	if (dev > 0x3FFu) {
 		dev = 0x3FFu;
 	}
-	count(at1846s_write(&r.rf, 0, 0x59, (uint16_t)((dev << 6) | (r.saved_59 & 0x3Fu))));
+	count(at1846s_tonegen_key(&r.rf, &r.tone, (uint16_t)dev));
 	r.afsk = true;		// the last writes were on page 0, as rf_isr_write needs
 	return true;
 }
@@ -1312,7 +1284,7 @@ void uvf_afsk_end(void)
 {
 	if (r.afsk) {
 		r.afsk = false;
-		count(at1846s_write_force(&r.rf, 0, 0x35, (uint16_t)(r.tone_hz * 10u)));	// the interrupt wrote it behind
+		count(at1846s_write_force(&r.rf, 0, 0x35, (uint16_t)(r.tone.hz * 10u)));	// the interrupt wrote it behind
 											// the driver's cache
 		tone_restore();
 	}

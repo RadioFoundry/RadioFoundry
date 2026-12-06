@@ -20,6 +20,7 @@
 #include "pins.h"
 #include "platform.h"
 #include "hal_time.h"
+#include "hal_dtmf.h"
 #include "rf/at1846s/at1846s.h"
 #include "modem/hrc6000/hrc6000.h"
 #include "modem/hrc_common/hrc6000_dmr.h"
@@ -57,6 +58,7 @@ static struct {
 	uint32_t rx_hz;
 	radio_bw_t rx_bw;
 	subtone_t rx_tone;
+	at1846s_tonegen_t tone;		// FM TX tone in place of the microphone (tx_tone), and the registers it changed
 	uint8_t drive_now;		// DAC0 now, in the 8-bit drive unit
 	// HR_C6000 4:0x45 / 4:0x46 for every write of the pair. 4:0x45 has no calibration and keeps the value the chip
 	// has after power-on; 4:0x46 starts the same and takes the calibration's value at each transmission
@@ -492,11 +494,14 @@ static void apply_rx_cal(uint32_t hz, at1846s_bw_t bw)
 	count(at1846s_write(&r.rf, 0, 0x3F, cal.sq_reg[bw][2]));
 }
 
+static void tone_restore(void);
+
 static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
 {
 	if (!board_in_band(hz, false)) {
 		return false;
 	}
+	tone_restore();
 	bool same = r.rx_valid && hz == r.rx_hz && bw == r.rx_bw;
 	if (r.mode == RADIO_MODE_DMR) {
 		dmr_disarm();
@@ -626,6 +631,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 
 static void tx_off(void)
 {
+	tone_restore();
 	if (r.mode == RADIO_MODE_DMR) {
 		dmr_disarm();	// after DMR_EV_TX_DONE this only disarms; before it, the transmission is cut
 		r.rf_isr_dirty = !r.rx_valid;	// rx() below retunes with forced writes; without it, resync here
@@ -645,6 +651,80 @@ static void tx_off(void)
 	count(at1846s_set_state(&r.rf, AT1846S_STATE_IDLE));
 	count(hrc6000_set_mode_fm_rx(&r.modem));
 	r.tx_on = false;
+}
+
+// FM TX tones (the 1750 Hz burst, roger beep, Morse, DTMF; radio-features.md 3.7): the AT1846S tone generator as the
+// voice source (at1846s_tonegen_start) with the HR_C6000 microphone input muted (4:0xE0 bit 6), as on the other
+// AT1846S + HR_C6000 radios. Deviation, reg 0x59 bits 15:6: about 3.1 kHz peak there, for the burst and for a DTMF
+// pair together (unverified on this radio: measure on a dummy load with CONFIG_GD77_TX)
+#define TONE_DEV	0x1Cu
+#define DTMF_DEV	0x1Cu
+
+// Back from an FM TX tone: the microphone as the voice source again, the tone registers as they were
+static void tone_restore(void)
+{
+	if (r.tone.hz == 0) {
+		return;
+	}
+	uint8_t e0;
+	count(at1846s_tonegen_stop(&r.rf, &r.tone));
+	if (hrc_read(&r.modem, HRC_PAGE_SYS, 0xE0, &e0)) {
+		count(hrc_write(&r.modem, HRC_PAGE_SYS, 0xE0, (uint8_t)(e0 | 0x40u)));
+	}
+}
+
+// Only during FM TX; hz 0 ends the tone
+static bool tone_start(uint16_t hz, uint16_t high, uint16_t dev)
+{
+	if (!r.tx_on || r.mode != RADIO_MODE_FM) {
+		return false;
+	}
+	if (hz == 0) {
+		tone_restore();
+		return true;
+	}
+	uint8_t e0;
+	if (hrc_read(&r.modem, HRC_PAGE_SYS, 0xE0, &e0)) {
+		count(hrc_write(&r.modem, HRC_PAGE_SYS, 0xE0, (uint8_t)(e0 & ~0x40u)));	// microphone muted
+	}
+	count(at1846s_tonegen_start(&r.rf, &r.tone, hz, high, dev));
+	return true;
+}
+
+static bool tx_tone(uint16_t hz)
+{
+	return tone_start(hz, 0, TONE_DEV);
+}
+
+#if CONFIG_DTMF
+// tone1 the low tone, tone2 the high one. A new digit while one sounds only retunes
+static bool tx_dtmf(char digit)
+{
+	uint16_t low = 0, high = 0;
+	if (digit != 0 && !dtmf_pair(digit, &low, &high)) {
+		return false;
+	}
+	return tone_start(low, high, DTMF_DEV);
+}
+#endif
+
+// Morse keying of the tone: its deviation to 0 for key up, the microphone still muted so the gaps are silent
+static bool tx_tone_key(bool down)
+{
+	if (!r.tx_on || r.mode != RADIO_MODE_FM || r.tone.hz == 0) {
+		return false;
+	}
+	count(at1846s_tonegen_key(&r.rf, &r.tone, down ? TONE_DEV : 0x00u));
+	return true;
+}
+
+// The DCS turn-off tail (at1846s_tx_tail); the core holds the carrier for it
+static bool tx_tail(bool on)
+{
+	if (!r.tx_on || r.mode != RADIO_MODE_FM) {
+		return false;
+	}
+	return at1846s_tx_tail(&r.rf, on);
 }
 
 static void status(radio_status_t *st)
@@ -703,5 +783,11 @@ const hal_radio_t gd77_radio = {
 	.tx_off = tx_off,
 	.status = status,
 	.audio = audio,
+	.tx_tone = tx_tone,
+	.tx_tone_key = tx_tone_key,
+	.tx_tail = tx_tail,
+#if CONFIG_DTMF
+	.tx_dtmf = tx_dtmf,
+#endif
 	.rx_sleep = rx_sleep,
 };
