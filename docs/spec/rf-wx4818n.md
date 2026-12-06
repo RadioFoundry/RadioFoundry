@@ -168,8 +168,11 @@ Analog transmit takes the calibrated drive with the tone's level. Digital transm
 class does for DMR: the baseband modulates.
 
 Not written yet for this class: the tone generator in FM transmit (1750 Hz, keyed tones), the audio input pin (DTMF,
-APRS, P25 and NXDN transmit), the voice level for VOX and an air band LO. A board refuses those with a WX4818N in the
+APRS, P25 and NXDN transmit) and the voice level for VOX. A board refuses those with a WX4818N in the
 slot instead of sending a carrier without its audio.
+
+As an air band LO, `wx4818n_lo_run` runs above the signal (137-166 MHz, inside the range its VHF LOs use). Below
+it (79-108 MHz) is untested on this class.
 
 ## 10. Open questions
 
