@@ -81,6 +81,7 @@ extra = [
 	{ name = "czech-tx", make = ["CONFIG_LANG_CS=y", "CONFIG_LANG_DEFAULT_CS=y", "CONFIG_DEBUGLINK=n", "CONFIG_DMR_ROAMING=y", "CONFIG_GD77_TX=y"] },
 	{ name = "czech-hotspot", make = ["CONFIG_LANG_CS=y", "CONFIG_LANG_DEFAULT_CS=y", "CONFIG_DEBUGLINK=n", "CONFIG_HOTSPOT=y", "CONFIG_GD77_TX=y"] },
 	{ name = "czech-aprs", make = ["CONFIG_LANG_CS=y", "CONFIG_LANG_DEFAULT_CS=y", "CONFIG_DEBUGLINK=n", "CONFIG_DMR_ROAMING=y", "CONFIG_APRS=y", "CONFIG_DUAL_WATCH=n", "CONFIG_GD77_TX=y"] },
+	{ name = "czech-trunk", make = ["CONFIG_LANG_CS=y", "CONFIG_LANG_DEFAULT_CS=y", "CONFIG_DEBUGLINK=n", "CONFIG_DUAL_WATCH=n", "CONFIG_DMR_TRUNK=y", "CONFIG_DMR_TRUNK_TX=y", "CONFIG_DMR_TRUNK_SUPL=n", "CONFIG_DMR_TRUNK_GW=n", "CONFIG_GD77_TX=y"] },
 	{ name = "tx", make = ["CONFIG_GD77_TX=y"] },
 ]
 

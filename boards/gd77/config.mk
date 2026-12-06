@@ -69,7 +69,8 @@ BOARD_NOT_WRITTEN += NXDN_SCRAMBLER	# needs NXDN (above)
 # wiring for such a module isn't written (below). The satellite data, which needs a position, is off with it
 CONFIG_GPS ?= n
 CONFIG_SATELLITE_TLE ?= n
-# DMR trunking (about 39 KB) doesn't fit with the rest of the default image
+# DMR trunking (about 39 KB) doesn't fit with the rest of the default image. Without dual watch, roaming, the debug link
+# and the trunking debug link extras (SUPL, GW) it does, with transmit (board.toml's czech-trunk build)
 CONFIG_DMR_TRUNK ?= n
 # DMR roaming (about 11 KB) and AES privacy (about 5 KB) don't fit with the rest either: the image was 9 KB over the
 # codec slot with them. A build without the debug link (about 16 KB) has room for one of them, or for the MMDVM hotspot
