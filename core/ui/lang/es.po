@@ -3832,6 +3832,16 @@ msgctxt "SIG_VALUE_SPEAKER_AIR"
 msgid "Speaker + air"
 msgstr "Altavoz + aire"
 
+#: core/ui/ui_menus.c
+msgctxt "SIG_VALUE_STANDARD"
+msgid "Standard"
+msgstr "Estándar"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_VALUE_CUSTOM"
+msgid "Custom"
+msgstr "Personal"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_VOLUME"
 msgid "Volume"
@@ -3941,6 +3951,16 @@ msgstr "Pasos fin"
 msgctxt "SIG_ROW_IDLE_STEPS"
 msgid "Idle steps"
 msgstr "Pasos libre"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_ROW_POWER_ON_TONE"
+msgid "Power-on tone"
+msgstr "Tono encendido"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_ROW_POWER_ON_STEPS"
+msgid "Power-on steps"
+msgstr "Pasos encendido"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
@@ -4333,6 +4353,11 @@ msgid "Idle Tone"
 msgstr "Tono Libre"
 
 #: core/ui/ui_menus.c
+msgctxt "SIG_TITLE_POWER_ON_TONE"
+msgid "Power-on Tone"
+msgstr "Tono Encendido"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_TOAST_NOT_CHANGED"
 msgid "Not changed: "
 msgstr "Sin cambio: "
@@ -4351,11 +4376,6 @@ msgstr ", pasos de "
 msgctxt "SIG_HINT_TYPE_OK_NEXT_BACK"
 msgid "0-9 type  OK next  Back"
 msgstr "0-9 teclear  OK sigue  Atrás"
-
-#: core/ui/ui_menus.c
-msgctxt "SIG_VALUE_STANDARD"
-msgid "Standard"
-msgstr "Estándar"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_UNIT_STEP"

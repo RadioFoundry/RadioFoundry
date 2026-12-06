@@ -35,6 +35,8 @@
 #define UI_TASK_STACK_WORDS	516
 
 #define SPLASH_MS		1000
+#define SPLASH_TONE_MAX_MS	10000	// the longest the power-on tone holds the boot screen after SPLASH_MS (its 10 s melody)
+#define SPLASH_TONE_POLL_MS	50
 #define FRAME_MIN_MS		50	// at most 20 redraws a second
 // Keys still waiting put a redraw off, so a burst of keys costs one: a changed list repaints most of a large panel
 // (a full frame of a 240x320 panel driven a byte at a time is near 0.2 s). Not longer than this, so the screen keeps
@@ -120,6 +122,14 @@ static void ui_task(void *arg)
 	ui_app_init();
 	set_backlight(ui_app_brightness());
 	vTaskDelay(pdMS_TO_TICKS(SPLASH_MS));
+	// The power-on tone holds the boot screen until it has played (radio_view_t.power_tone): a melody of a few seconds
+	// ends as the radio is ready. A key ends the wait at once, and SPLASH_TONE_MAX_MS bounds it
+	uint32_t splash_at = hal_millis();
+	radio_get_view(&view);
+	while (view.power_tone && hal_millis() - splash_at < SPLASH_TONE_MAX_MS && !input_next(&ev, 0)) {
+		vTaskDelay(pdMS_TO_TICKS(SPLASH_TONE_POLL_MS));
+		radio_get_view(&view);
+	}
 	while (input_next(&ev, 0))
 		;	// keys pressed during the splash are dropped
 	radio_get_view(&view);
