@@ -378,6 +378,31 @@ int main(void)
 	}
 	CHECK(!u.arm.armed);
 
+	// The radio's own RF on a held key (seen on VHF FM with the cable in): a good byte a few ms into the transmission ends the
+	// press while the key is still held. The pin never read high, so the key wasn't let go: no new press until it
+	// reads high (else the radio re-keys into its own RF), and no latch either, even when the radio answers the
+	// garbage on the line (else the stuck LEDs ask for a power cycle that releasing PTT would do)
+	for (int answered = 0; answered < 2; answered++) {
+		shared_ptt_t held = { 0 };
+		idle(&held, false, 0, 70000, IDLE_FROM_START);
+		CHECK(press_after(&held, false, 0, 70400, 10, 100) == SHARED_PTT_HOLD_MS);
+		keyed = true;
+		CHECK(!gate(&held, true, true, 70427, 70430));	// own RF framed a good byte: the press ends (by design)
+		CHECK(!gate(&held, true, true, 70427, 70440));
+		keyed = false;	// unkeyed
+		if (answered) {
+			tx_seen = true;
+			tx_ms = 70460;	// the radio answered the garbage
+		}
+		for (uint32_t t = 70450; t < 73000; t += 10) {
+			CHECK(!gate(&held, true, true, 70427, t));	// still held: no re-press
+		}
+		CHECK(!shared_ptt_stuck(&held, 73000));
+		tx_seen = false;
+		CHECK(!gate(&held, false, true, 70427, 73010));	// let go, then a new press keys
+		CHECK(press_after(&held, true, 70427, 73020, 10, 100) == SHARED_PTT_HOLD_MS);
+	}
+
 	if (failures == 0) {
 		printf("sharedPttTest: all passed\n");
 	}
