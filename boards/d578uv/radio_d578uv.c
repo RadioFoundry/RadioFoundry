@@ -2017,6 +2017,8 @@ static bool kt_init(void)
 }
 #endif
 
+static void chips_off(void);	// the AM set-up and the broadcast receiver's side A
+
 #if CONFIG_AM_RX
 // ---- Air band AM: chip 3 and the KTMicro receiver ----
 
@@ -2027,8 +2029,6 @@ static bool kt_init(void)
 #define AM_NOISE_LEVEL1		64
 #define BLK_AM_CARRIER		0x19u	// the VHF block's floor for the receiver's 0xEC reading
 #define BLK_AM_LEVEL		0x1Au	// its level-1 point for the 0xEA reading
-
-static void chips_off(void);
 
 // The AM set-up: side B's chips off, the receiver set up and tuned to the IF, chip 3 to the LO and on. Chips 0 and 2
 // are off too: the main receiver is the AM one. The LO below the signal, the radio's "AM Offset" menu default
