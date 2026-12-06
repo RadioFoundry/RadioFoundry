@@ -1347,18 +1347,22 @@ static void testIpTx(void)
 	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
 	runMainTask(SEND_MS);
 	CHECK(txHeader()->payload[8] & 0x80);
+	ns = (txHeader()->payload[9] >> 4) & 7;
 	runMainTask(DMR_IPC_RESPONSE_MS);
 	CHECK(!(txHeader()->payload[8] & 0x80) && (txHeader()->payload[8] & 0x7F) == 5);
+	CHECK(((txHeader()->payload[9] >> 4) & 7) == ns);
 	runMainTask(DMR_IPC_TRIES_DEFAULT * DMR_IPC_RESPONSE_MS);
 	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED && txLists - lists == DMR_IPC_TRIES_DEFAULT);
 
-	// Tries set to 2, through a repeater (no data terminator)
+	// The next packet to the same radio takes the next N(S), even after failure. Two tries, no data terminator.
 	ipSettings(DMR_UDPC_OFF, DMR_IPC_ALL, 2, 0, 0);
 	ch.rmo = true;
 	lists = txLists;
+	ipL4[8]++;
 	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
 	runMainTask(SEND_MS);
 	CHECK(lastTx[lastTxCount - 1].dataType == DMR_TYPE_RATE_3_4 && (txHeader()->payload[1] >> 4) == DMR_SAP_IP);
+	CHECK(((txHeader()->payload[9] >> 4) & 7) == ((ns + 1) & 7));
 	runMainTask(3 * DMR_IPC_RESPONSE_MS);
 	CHECK(dmrDataServiceIpResult() == DMR_REQ_FAILED && txLists - lists == 2);
 	ch.rmo = false;

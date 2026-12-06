@@ -591,7 +591,7 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
   service: BrandMeister's link ACK reached the radio after a 1.5 s wait 4 times of 4 (5.1.1).
 - An ACK with our N(S) is also taken before the stack has reported our list done (a fast answer, such as
   BrandMeister's through a hotspot, can come first: 5.1.1) and while the next try is queued (its retry dropped). A selective ACK or NACK then is not: the try under way answers for it.
-- ACK (class 0, type 1) with our N(S): done; the next packet to that radio takes N(S) + 1 (mod 8).
+- ACK (class 0, type 1) with our N(S): done.
 - Selective ACK (class 2, type 0): the blocks whose flag is 0 again, with the same N(S) and POC and F clear; flags
   all 1: done.
 - NACK class 1 type 5 (N(S) out of sequence, status = the receiver's VI): the packet again as N(S) = VI + 1, a first
@@ -602,7 +602,9 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
   failed. A packet that finds no clear channel we may send on within 10 s fails too.
 - N(S) per destination: the last 4 radios; a radio not in the table starts at a number from the clock, so a receiver
   still holding our number from before a restart doesn't take the first packet as a duplicate (a strict receiver's
-  out of sequence NACK resynchronizes either way).
+  out of sequence NACK resynchronizes either way). When the modem starts a confirmed transmission, the next new
+  packet to that radio takes N(S) + 1 (mod 8), even if no ACK comes. Automatic retries keep the packet's N(S)
+  (TS 102 361-1 9.3.24).
 - The gateway's packets and zone sharing's go through one TX queue (12.6). A confirmed packet is always alone in its
   transmission and the next waits for its end; unconfirmed packets to the same destination share one (12.6.2).
 
