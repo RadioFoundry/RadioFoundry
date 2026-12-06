@@ -10,6 +10,10 @@ maker = "AnyTone"
 model = "AT-D578UV"
 also = ["AnyTone AT-D578UV PRO", "AnyTone AT-D578UV PLUS"]
 kind = "mobile"
+# the AT32 variant (the d578uva build) reports its own name on the debug link but shares this radio's codeplug
+# (same layout, same flash map openfw area). Its name is not a debuglink alias: that would also feed the flasher's
+# wrong-radio check. tools/boards.py folds the variant's debug-link names into this entry's codeplug.names (the editor)
+# instead, so the flasher still tells the two boards apart
 # where the radio appears in the site's lists (the lowest: the home page's radio)
 order = 8
 # the sixth character of the APRS tocall, APRDFD (docs/spec/aprs.md 4.2): one per radio, never reused

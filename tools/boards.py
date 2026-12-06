@@ -1712,7 +1712,10 @@ def site_view(boards, root=ROOT):
             # (site/static/js/flasher/app.js useVariantBoard)
             siblings.setdefault(d["variant_of"], []).append({
                 "id": bid, "cpu": b.cpu, "flash": flash, "unsupported": dict(b.unsupported),
-                "not_written": dict(b.not_written), "default_off": dict(b.default_off), "volts": b.volts})
+                "not_written": dict(b.not_written), "default_off": dict(b.default_off), "volts": b.volts,
+                # the names this variant reports on the debug link: the codeplug is shared by the radio's builds, so
+                # the editor matches a variant's name to the parent's codeplug (the flasher keeps the boards apart)
+                "debuglink_names": b.debuglink_names()})
             continue
         out.append({
             "id": bid, "name": d["name"], "maker": d["maker"], "model": d["model"], "also": list(d["also"]),
@@ -1730,6 +1733,11 @@ def site_view(boards, root=ROOT):
     for r in out:
         if r["id"] in siblings:
             r["variant_boards"] = siblings[r["id"]]
+            # the codeplug is what the radio's builds share: the editor matches a variant's reported name to the
+            # parent's codeplug, but the flasher still tells the boards apart (their own debuglink_names)
+            if r.get("codeplug"):
+                r["codeplug"]["names"] = sorted(set(r["codeplug"]["names"]) |
+                                                {n for s in siblings[r["id"]] for n in s["debuglink_names"]})
     # the survey's radios without a board, planned or in progress (docs/spec/radios.md Port cells)
     rows, problems = registry_docs.survey(root, boards)
     if problems:
