@@ -24,6 +24,13 @@
 #define CHAN_D_CTL_LEN		0xFF	// CHAN_D with this length byte carries one control byte, not frames
 #define CHAN_D_CTL_4FRAMES	0x00	// ... the encoder's block: four 9-byte frames (modem-sct.md 7)
 #define REC_FRAMES		6	// encoder frames held for the MCU: a block (80 ms) and 40 ms of the MCU's lag
+#define VOCODER_IO_DEMOD_OUT	0x04	// VOCODER_IO_SET bit 2: the demodulator's frames to the MCU, the decoder still plays
+#define VOCODER_IO_MOD_IN	0x40	// VOCODER_IO_SET bit 6: the modulator's frames come from the MCU
+#define VF_FRAMES		32	// voice frames held (voice_frames): a full TX queue's and a block's
+#define VF_BURST		(DMR_VOICE_BYTES / PLAY_FRAME_BYTES)
+#define VF_BLOCK_MS		80	// a CHAN_D block: PLAY_FRAMES frames of 20 ms
+#define VF_TX_PRIME		2	// blocks the modulator gets at the first voice burst, then one each VF_BLOCK_MS
+#define VF_RX_WAIT_MS		60	// a voice burst waits this long past its time for the block with its frames
 // The host PCM stream (pcm_start, modem-sct.md 7.3). A block is field 0x00: `00 A0` (160 words) and the samples. The
 // chip sends the microphone's in a report (TYPE 0x20), samples LSB first; the MCU sends the speaker's as a control
 // write (TYPE 0), samples MSB first
@@ -127,6 +134,13 @@ static struct {
 		uint8_t play_buf[PLAY_FRAMES * PLAY_FRAME_BYTES];
 		uint8_t rec_buf[REC_FRAMES * PLAY_FRAME_BYTES];
 	};
+
+	// Voice frames through the MCU (voice_frames): the vocoder route the chip has (VOCODER_IO_SET), a ring of
+	// VF_FRAMES (frames received for the voice bursts reported, or queued ones for the modulator), the next block
+	bool vf, vf_feed;
+	uint8_t vf_io, vf_head, vf_n;
+	uint32_t vf_next;
+	uint8_t vf_buf[VF_FRAMES * PLAY_FRAME_BYTES];
 
 	// The host PCM stream (pcm_start): the caller's buffer, a speaker block made and not sent yet, a request from the
 	// chip not answered yet
@@ -375,6 +389,105 @@ static void audio_rx(void)
 	codec_write(s.port->codec_rx);
 }
 
+// --- Voice frames through the MCU (voice_frames) ---
+
+static void vf_clear(void)
+{
+	s.vf_head = 0;
+	s.vf_n = 0;
+	s.vf_feed = false;
+}
+
+// With the ring full the oldest goes
+static void vf_put(const uint8_t *f)
+{
+	if (s.vf_n == VF_FRAMES) {
+		s.vf_head = (uint8_t)((s.vf_head + 1u) % VF_FRAMES);
+		s.vf_n--;
+		s.st.vf_lost++;
+	}
+	memcpy(&s.vf_buf[((s.vf_head + s.vf_n) % VF_FRAMES) * PLAY_FRAME_BYTES], f, PLAY_FRAME_BYTES);
+	s.vf_n++;
+}
+
+// The oldest frame, silence when none is in
+static bool vf_take(uint8_t *f)
+{
+	if (s.vf_n == 0) {
+		memcpy(f, play_silence, PLAY_FRAME_BYTES);
+		return false;
+	}
+	memcpy(f, &s.vf_buf[s.vf_head * PLAY_FRAME_BYTES], PLAY_FRAME_BYTES);
+	s.vf_head = (uint8_t)((s.vf_head + 1u) % VF_FRAMES);
+	s.vf_n--;
+	return true;
+}
+
+// The vocoder's route, sent when it changes. The block of four frames first, as the chip reports them in a call
+static void vf_route(void)
+{
+	static const uint8_t block[3] = { SCT_F_CHAN_D, CHAN_D_CTL_LEN, CHAN_D_CTL_4FRAMES };
+	uint8_t io = !s.vf ? 0u : s.tx != TX_IDLE ? VOCODER_IO_MOD_IN : VOCODER_IO_DEMOD_OUT;
+	sct_pkt_t p;
+
+	if (!s.running || s.start_wait || io == s.vf_io)
+		return;
+	if (io != 0) {
+		sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+		sct_pkt_add_raw(&p, block, sizeof(block));
+		if (!send(&p))
+			return;
+	}
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, io);
+	if (send(&p))
+		s.vf_io = io;
+}
+
+// A received voice burst's frames, from the blocks the chip reported
+static void vf_burst(dmr_burst_t *b)
+{
+	if (!s.vf)
+		return;
+	for (uint8_t i = 0; i < VF_BURST; i++)
+		if (!vf_take(&b->payload[i * PLAY_FRAME_BYTES]))
+			s.st.vf_rx_short++;
+}
+
+// One block of four frames to the modulator, silence for any the stack hasn't queued
+static void vf_block(void)
+{
+	sct_pkt_t p;
+	uint8_t buf[PLAY_FRAMES * PLAY_FRAME_BYTES];
+
+	for (uint8_t i = 0; i < PLAY_FRAMES; i++)
+		if (!vf_take(&buf[i * PLAY_FRAME_BYTES]))
+			s.st.vf_tx_short++;
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	sct_pkt_add(&p, SCT_F_CHAN_D, buf, sizeof(buf));
+	if (send(&p))
+		s.st.vf_tx_blocks++;
+}
+
+// The modulator takes a block each VF_BLOCK_MS from the first voice burst on, by the MCU's clock, a few ahead
+static void vf_feed_step(void)
+{
+	if (!s.vf_feed || (int32_t)(s.now - s.vf_next) < 0)
+		return;
+	vf_block();
+	s.vf_next += VF_BLOCK_MS;
+}
+
+static void vf_feed_start(void)
+{
+	if (!s.vf || s.vf_feed)
+		return;
+	s.vf_feed = true;
+	for (uint8_t i = 0; i < VF_TX_PRIME; i++)
+		vf_block();
+	s.vf_next = s.now + VF_BLOCK_MS;
+}
+
 // --- TX ---
 
 static uint8_t frame_len(uint8_t kind)
@@ -441,6 +554,7 @@ static void tx_pump(void)
 
 			s.voice_on = true;
 			s.tx_voice = true;
+			vf_feed_start();
 			if (lc) {
 				s.lc_new = false;
 				q_pop();
@@ -482,6 +596,7 @@ static void tx_reject(void)
 {
 	s.st.tx_rejected++;
 	s.tx = TX_IDLE;
+	vf_clear();
 	s.waiting = false;
 	s.paced = false;
 	s.voice_on = false;
@@ -496,6 +611,7 @@ static void tx_reject(void)
 static void tx_finish(void)
 {
 	s.tx = TX_IDLE;
+	vf_clear();
 	s.waiting = false;
 	s.paced = false;
 	s.voice_on = false;
@@ -553,6 +669,7 @@ static void tx_step(void)
 {
 	if (s.tx == TX_IDLE)
 		return;
+	vf_feed_step();
 	// Unanswered within the Packet Interface's time: the packet may be lost, but a transmission is under way
 	if (s.mode_wait && (int32_t)(s.now - s.mode_ms) >= SCT_DMR_MODE_WAIT_MS) {
 		s.mode_wait = false;
@@ -634,6 +751,8 @@ static void rx_voice_clear(void)
 
 static void rx_voice_start(uint8_t slot, int8_t ts)
 {
+	if (!s.rv[0].on && !s.rv[1].on)
+		vf_clear();	// the frames of a call before
 	s.rv[slot].on = true;
 	s.rv[slot].ts = ts;
 	s.rv[slot].cc = s.rx_cc;
@@ -708,6 +827,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			b.kind = DMR_BURST_VOICE;
 			b.voice_index = s.rv[slot].index;
 			b.len = DMR_VOICE_BYTES;
+			vf_burst(&b);
 			s.rv[slot].index = (uint8_t)((s.rv[slot].index + 1) % 6);
 			s.rv[slot].next_ms = s.now + SCT_DMR_SLOT_MS;
 			s.rv[slot].hold_ms = s.now;
@@ -745,7 +865,8 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 	emit(DMR_EV_BURST_RX, b.ts, next_counter(), &b);
 }
 
-// The voice bursts of a call the chip plays: no payload (the voice never reaches the MCU), one per 60 ms
+// The voice bursts of a call the chip plays, one per 60 ms: no payload, or with voice_frames on the frames the chip
+// reported, a burst waiting up to VF_RX_WAIT_MS for its block
 static void rx_voice_step(void)
 {
 	for (uint8_t i = 0; i < 2; i++) {
@@ -754,6 +875,8 @@ static void rx_voice_step(void)
 		for (int n = 0; s.rv[i].on && s.tx == TX_IDLE && (int32_t)(s.now - s.rv[i].next_ms) >= 0 && n < 4; n++) {
 			dmr_burst_t b;
 
+			if (s.vf && s.vf_n < VF_BURST && (int32_t)(s.now - s.rv[i].next_ms) < VF_RX_WAIT_MS)
+				break;
 			memset(&b, 0, sizeof(b));
 			b.kind = DMR_BURST_VOICE;
 			b.voice_index = s.rv[i].index;
@@ -763,12 +886,13 @@ static void rx_voice_step(void)
 			b.crc_ok = true;
 			b.in_step = true;
 			b.len = DMR_VOICE_BYTES;
+			vf_burst(&b);
 			s.rv[i].index = (uint8_t)((s.rv[i].index + 1) % 6);
 			s.rv[i].next_ms += SCT_DMR_SLOT_MS;
 			s.st.rx_voice++;
 			emit(DMR_EV_BURST_RX, b.ts, next_counter(), &b);
 		}
-		if (s.rv[i].on && (int32_t)(s.now - s.rv[i].next_ms) >= 0) {
+		if (s.rv[i].on && (int32_t)(s.now - s.rv[i].next_ms) >= (s.vf ? VF_RX_WAIT_MS : 0)) {
 			s.rv[i].next_ms = s.now + SCT_DMR_SLOT_MS;	// fell behind (a stalled task): no burst storm
 			if (s.tx == TX_IDLE) {	// four bursts caught up and still late (keyed, none are due)
 				health_mark();
@@ -1253,6 +1377,12 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 			rec_put(d, n);
 			continue;
 		}
+		if (id == SCT_F_CHAN_D && s.vf && s.running && s.tx == TX_IDLE) {
+			for (uint8_t at = 0; (uint8_t)(n - at) >= PLAY_FRAME_BYTES; at = (uint8_t)(at + PLAY_FRAME_BYTES))
+				vf_put(d + at);
+			s.st.vf_rx += n / PLAY_FRAME_BYTES;
+			continue;
+		}
 		if (!s.running)
 			continue;
 		switch (id) {
@@ -1284,6 +1414,7 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 		s.st.rx_bad++;
 	tx_step();
 	rx_voice_step();
+	vf_route();
 }
 
 
@@ -1600,6 +1731,8 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 	s.restart = false;
 	s.restart_ms = s.now;
 	s.start_wait = true;
+	s.vf_io = 0;	// a start resets the chip's route
+	vf_clear();
 	s.start_retried = false;
 	s.start_timed = false;	// s.now can be old here (the first start waits out the boot): the poll times it
 	s.started = true;
@@ -1641,6 +1774,13 @@ static void x_stop(void)
 {
 	sct_pkt_t p;
 
+	if (s.vf_io != 0) {
+		sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+		sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, 0);
+		send(&p);
+		s.vf_io = 0;
+	}
+	vf_clear();
 	s.running = false;
 	s.started = false;
 	rx_voice_clear();
@@ -1734,6 +1874,8 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	s.paced = false;
 	s.voice_on = false;
 	s.lc_new = false;
+	vf_clear();
+	vf_route();
 	return true;
 }
 
@@ -1743,6 +1885,10 @@ static bool x_tx_queue(const dmr_tx_burst_t *b)
 		return false;
 	s.q[(s.q_head + s.q_count) % TXQ_DEPTH] = *b;
 	s.q_count++;
+	// The voice goes to the modulator ahead of the bursts: their frames, as queued
+	if (s.vf && b->kind == DMR_BURST_VOICE && b->len >= DMR_VOICE_BYTES)
+		for (uint8_t i = 0; i < VF_BURST; i++)
+			vf_put(&b->payload[i * PLAY_FRAME_BYTES]);
 	tx_pump();
 	return true;
 }
@@ -1776,6 +1922,7 @@ static void x_tx_abort(void)
 	s.waiting = false;
 	s.voice_on = false;
 	s.voice_start = false;	// a refusal of its frame, still to come, is no frame of the next transmission
+	vf_clear();
 	rx_after_tx();
 	audio_rx();
 }
@@ -1853,6 +2000,7 @@ void sct_dmr_poll(uint32_t now_ms)
 	}
 	tx_step();
 	rx_voice_step();
+	vf_route();
 	carrier_step();
 	unlock();
 }
@@ -1903,6 +2051,18 @@ LOCKED(bool, rec_frame, (uint8_t ambe72[PLAY_FRAME_BYTES]), (ambe72))
 LOCKED_VOID(rec_end, (void), ())
 LOCKED(bool, pcm_start, (int16_t *buf, audio_block_cb_t cb, void *ctx), (buf, cb, ctx))
 LOCKED_VOID(pcm_tx, (bool on), (on))
+// The voice frames through the MCU or the chip's own vocoder alone; the route follows at the next poll
+static void x_voice_frames(bool on)
+{
+	if (s.vf == on)
+		return;
+	s.vf = on;
+	vf_clear();
+	vf_route();
+}
+
+LOCKED_VOID(voice_frames, (bool on), (on))
+
 static void m_pcm_stop(void)
 {
 	lock();
@@ -1958,6 +2118,7 @@ const hal_dmr_modem_t sct_dmr_modem = {
 	.pcm_start = m_pcm_start,
 	.pcm_stop = m_pcm_stop,
 	.pcm_tx = m_pcm_tx,
+	.voice_frames = m_voice_frames,
 	.clears_crc9 = true,	// modem-sct.md 6
 	.cach_ticks = true,	// DMR_SLOT_FOUND, sent for each CACH heard (rx_slot_found)
 };
@@ -2137,6 +2298,7 @@ void sct_dmr_get_stats(sct_dmr_stats_t *out)
 	lock();
 	*out = s.st;
 	out->sending = s.waiting;
+	out->vf_io = s.vf ? s.vf_io | 0x80u : s.vf_io;
 	unlock();
 }
 

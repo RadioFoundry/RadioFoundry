@@ -159,7 +159,7 @@ typedef struct {
 enum { DMR_BS_CACH_NONE, DMR_BS_CACH_OURS, DMR_BS_CACH_CHIP, DMR_BS_CACH_UNKNOWN };
 #endif
 
-// tx_release, play_*, slot_verified, clears_crc9 and cach_ticks are read only where board.mk says
+// tx_release, play_*, voice_frames, slot_verified, clears_crc9 and cach_ticks are read only where board.mk says
 // BOARD_PACKET_MODEM := y (hal_traits.h)
 typedef struct {
 	// Chip on and in DMR mode (after the board's RF side is in DMR mode); events start flowing to cb
@@ -204,6 +204,10 @@ typedef struct {
 	// before key-up to after release. The modem keeps its own outputs off that chip's modulation meanwhile; pcm_stop
 	// ends it too
 	void (*pcm_tx)(bool on);
+	// Optional (NULL: can't), a modem with its own vocoder (CAP_MODEM_VOICE): on, the voice goes through the MCU, for
+	// a role that relays it (the hotspot). The voice bursts it reports carry the frames heard, as a burst modem's do,
+	// and the voice bursts queued go out with their frames, not the encoder's. Off (at start): its own vocoder alone
+	void (*voice_frames)(bool on);
 	void (*set_embedded_lc)(const uint8_t lc[9]);	// spread over B-E from the next superframe
 	// Optional (NULL: the driver can't): voice burst F's 32-bit embedded field from the next tx_begin on, TX(31) first
 	// in field[0] bit 7 (an encrypted over's late-entry ALG / key ID, dmrFecPrivacyField); NULL: the chip's own filler

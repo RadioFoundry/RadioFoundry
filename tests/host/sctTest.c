@@ -1766,6 +1766,122 @@ static void test_dmr_carrier_late(void)
 
 // A port with the burst line's edge count: a transmission without voice ends at the fall of the burst of its last
 // frame, without waiting for the chip's "far end done" or the drain; one with voice still waits for the chip
+static bool pkt_is(int i, uint8_t type, const uint8_t *f, uint8_t n);
+
+// The CHAN_D field's data in sent packet i, NULL if none
+static const uint8_t *chan_d_sent(int i)
+{
+	uint8_t n;
+	const uint8_t *d = sent_field(i, SCT_F_CHAN_D, &n);
+
+	return d != NULL && n == 36 ? d : NULL;
+}
+
+// Voice frames through the MCU (voice_frames, for the hotspot). Receive: the route to the MCU once the start is
+// answered, the reported blocks' frames in the voice bursts, in order, a burst waiting for its block. Transmit: the
+// route to the modulator, the queued frames two blocks at the first voice burst and then one each 80 ms, silence
+// where none are queued. Off: the route back to none
+static void test_dmr_voice_frames(void)
+{
+	static const uint8_t block[] = { SCT_F_CHAN_D, 0xFF, 0x00 };
+	static const uint8_t io_rx[] = { SCT_F_VOCODER_IO_SET, 0x04 }, io_tx[] = { SCT_F_VOCODER_IO_SET, 0x40 },
+			     io_off[] = { SCT_F_VOCODER_IO_SET, 0x00 };
+	static const uint8_t hdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	static const uint8_t sil[9] = { 0xB9, 0xE8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2A, 0x6B };
+	uint8_t rep[2 + 36];
+	sct_dmr_stats_t st;
+	uint32_t t = 1000;
+
+	start();
+	CHECK(m->voice_frames != NULL);
+	m->voice_frames(true);
+	CHECK(nsent == 4);	// not before the start is answered
+	answer_start(t);
+	CHECK(nsent == 6 && pkt_is(4, SCT_TYPE_CONTROL, block, sizeof(block)) &&
+	      pkt_is(5, SCT_TYPE_CONTROL, io_rx, sizeof(io_rx)));
+	sct_dmr_poll(t + 5);
+	CHECK(nsent == 6);	// once
+
+	// A call: blocks of four frames each 80 ms, the first 100 ms after the header; frame k is all k
+	nev = 0;
+	chip_packet(hdr, 12, 0x30, t);
+	rep[0] = SCT_F_CHAN_D;
+	rep[1] = 36;
+	uint8_t k = 0;
+	for (uint32_t q = t + 5; q <= t + 100 + 80 * 5 + 20; q += 5) {	// the last burst falls due 10 ms after it
+		if (q >= t + 100 && (q - t - 100) % 80 == 0 && k < 24) {
+			for (uint8_t i = 0; i < 4; i++, k++)
+				memset(&rep[2 + 9 * i], 0x30 + k, 9);
+			chip_packet(rep, sizeof(rep), 0x30, q);
+		}
+		sct_dmr_poll(q);
+	}
+	int voice = 0;
+	bool order = true;
+	for (int i = 0; i < nev && i < EV_MAX; i++) {
+		if (evs[i].kind != DMR_EV_BURST_RX || ev_bursts[i].kind != DMR_BURST_VOICE)
+			continue;
+		for (int f = 0; f < 3; f++)
+			order = order && ev_bursts[i].payload[9 * f] == 0x30 + 3 * voice + f &&
+				ev_bursts[i].payload[9 * f + 8] == 0x30 + 3 * voice + f;
+		voice++;
+	}
+	sct_dmr_get_stats(&st);
+	CHECK(voice == 8 && order && st.vf_rx == 24 && st.vf_rx_short == 0 && st.vf_lost == 0);
+
+	// Transmit: the route to the modulator with the key-up; voice burst i's frame f is all 0x50 + 3i + f
+	t = 2000;
+	fake_now = t;
+	nsent = 0;
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	CHECK(nsent == 4 && pkt_is(2, SCT_TYPE_CONTROL, block, sizeof(block)) &&
+	      pkt_is(3, SCT_TYPE_CONTROL, io_tx, sizeof(io_tx)));
+	sct_dmr_poll(t);
+	dmr_tx_burst_t b = burst(DMR_BURST_VOICE_LC_HEADER, 0, 12);
+	CHECK(m->tx_queue(&b));
+	for (int i = 0; i < 4; i++) {
+		b = burst(DMR_BURST_VOICE, (uint8_t)i, 27);
+		for (int f = 0; f < 3; f++)
+			memset(&b.payload[9 * f], 0x50 + 3 * i + f, 9);
+		CHECK(m->tx_queue(&b));
+	}
+	frame_ok(t + 20);
+	int from = nsent;
+	sct_dmr_poll(t + 60);	// the first voice burst: its LC, and two blocks
+	int blocks = 0;
+	for (int i = from; i < nsent; i++) {
+		const uint8_t *d = chan_d_sent(i);
+		if (d == NULL)
+			continue;
+		for (int f = 0; f < 4; f++)
+			CHECK(d[9 * f] == 0x50 + 4 * blocks + f);
+		blocks++;
+	}
+	CHECK(blocks == 2);
+	frame_ok(t + 70);
+	from = nsent;
+	sct_dmr_poll(t + 139);
+	CHECK(nsent == from || chan_d_sent(nsent - 1) == NULL);
+	sct_dmr_poll(t + 140);
+	const uint8_t *d = chan_d_sent(nsent - 1);
+	CHECK(d != NULL && d[0] == 0x58 && d[27] == 0x5B);
+	sct_dmr_poll(t + 220);	// none queued: silence
+	d = chan_d_sent(nsent - 1);
+	CHECK(d != NULL && memcmp(d, sil, 9) == 0 && memcmp(&d[27], sil, 9) == 0);
+	sct_dmr_get_stats(&st);
+	CHECK(st.vf_tx_blocks == 4 && st.vf_tx_short == 4);
+
+	// Back to receive: the route to the MCU again; off: none
+	m->tx_abort();
+	nsent = 0;
+	sct_dmr_poll(t + 300);
+	CHECK(nsent >= 2 && pkt_is(nsent - 1, SCT_TYPE_CONTROL, io_rx, sizeof(io_rx)));
+	nsent = 0;
+	m->voice_frames(false);
+	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)));
+	m->stop();
+}
+
 static uint32_t t_edges = 0xFFFFFFF0u;	// any start: the engine takes differences (and this one wraps)
 
 static uint32_t d_burst_edges(void)
@@ -2961,6 +3077,7 @@ int main(void)
 	test_dmr_restart();
 	test_dmr_carrier_settle();
 	test_dmr_carrier_late();
+	test_dmr_voice_frames();
 	test_dmr_tx_early_end();
 	test_dmr_tx_fields();
 	test_dmr_codec_start();

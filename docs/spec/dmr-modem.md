@@ -483,6 +483,7 @@ interrupt.
 | `set_cc_filter(cc or any)` | receive color code deframing; keeps the configured transmit color code |
 | `is_transmitting` | slot-state based (6.1 point 5) |
 | `set_audio_path` | vocoder PCM in / out routing and gains (where the modem owns the codec) |
+| `voice_frames(on)` | optional, a modem with its own vocoder: the voice bursts' AMBE frames go through the MCU, received ones in the bursts reported and transmitted ones from the queued bursts. The hotspot turns it on for its session |
 | `power(on/off)` | chip power down / up with its init sequence |
 
 ### 6.4 Timing requirements on a driver

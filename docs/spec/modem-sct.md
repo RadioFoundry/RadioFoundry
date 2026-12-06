@@ -306,7 +306,8 @@ DMR call a voice sink and source that do nothing: no PCM, no vocoder, no `board.
 | Voice calls, data, CSBK, SMS | work: the modem takes and reports bursts in their slots |
 | Privacy (voice bit scrambling) | nothing to work on |
 | Call recording, voice prompts in a call | nothing to work on |
-| Hotspot voice, the store-and-forward repeater | need the AMBE frames on the MCU (not written, below) |
+| Hotspot voice | the frames go through the MCU for the hotspot (7.5) |
+| The store-and-forward repeater | needs the AMBE frames on the MCU in every call (not written, section 10) |
 
 The board turns those switches off in its `config.mk` ([build-config.md](../build-config.md)).
 
@@ -316,8 +317,8 @@ open it. The board routes its speaker to the baseband's voice in DMR. Beeps have
 them through `beep_tone` ([radio-features.md](radio-features.md) 4).
 
 The vocoder's frames can be routed through the MCU. The driver uses this for two cases with the DMR side stopped:
-playback (7.1) and the encoder's frames for another air mode's transmission (7.2). The DMR call path keeps the chip's
-own routing. Feeding the modulator from the MCU is open (section 10).
+playback (7.1) and the encoder's frames for another air mode's transmission (7.2). The hotspot routes them in a DMR
+call (7.5); other DMR calls keep the chip's own routing.
 
 | Item | What is known |
 | --- | --- |
@@ -405,6 +406,20 @@ at the same priority the two take turns a tick at a time, and a poll held off pa
 leave the modulator without symbols. A microphone block that arrives while the callback still runs is dropped
 (`pcm_mic_lost`). `pcm_stop` waits for a running callback to end, so the caller's buffer is free when it returns.
 
+### 7.5 Voice frames for the hotspot (`voice_frames`)
+
+The hotspot turns the routing on for its session (`hal_dmr_modem_t.voice_frames`). The driver sets it from the
+transmit state and resends it only when it changes; `01 FF 00` goes ahead of each nonzero value.
+
+| Step | What the driver does |
+| --- | --- |
+| Receive | `VOCODER_IO_SET` 0x04. The 36-byte `CHAN_D` reports go into a ring of 32 frames (full: the oldest is dropped, `vf_lost`). Each voice burst reported takes three frames from the ring for its payload; the burst waits up to 60 ms for them, and a short ring fills the rest with the silence frame (`vf_rx_short`) |
+| Transmit | `VOCODER_IO_SET` 0x40 from `tx_begin`. Each queued voice burst puts its three frames into the ring. At the first voice burst two 36-byte blocks go to the chip, then one each 80 ms; a short ring pads a block with the silence frame (`vf_tx_short`) |
+| End | back to 0x04 at the end of the transmission; 0 when the hotspot turns the routing off or the engine stops |
+
+Checked on a radio: a bench call's frames reached the host bit for bit in order, and the frames a host sent were heard
+on air bit for bit in order. Debug link: `sct_vf=io,rx,rx_short,tx_blocks,tx_short,lost`, where the board shows it.
+
 ## 8. Board glue
 
 | Board part | Notes |
@@ -471,14 +486,12 @@ often (GET_LOG counts the lines lost). A board offers both through the debug lin
 - The SQ_LEVEL thresholds and the digital mode gains a board sends: whether the chip's
   squelch opens on weak signals with them, and the audio levels they give, are unverified.
 - EQUALIZER_FILTER: the chip enables no filter by default, so the driver sends nothing. A user equalizer preset is not written.
-- The vocoder's frames on the MCU (section 7). Needed before the driver can route them:
+- The vocoder's frames on the MCU (section 7). Still open:
   - how much the decoder buffers in playback (section 7.1), and whether its answers to the blocks should pace them;
-  - what selects the 27-byte block (a `CHAN_D` with length 0xFF and a count byte occurs, meaning unknown), and
-    whether a block lines up with a burst and its place in the superframe (A-F);
-  - with the modulator fed by the MCU: how many blocks the chip buffers, when it asks for the next, and what it sends
-    when a block is late. A hotspot or repeater needs the frames of a burst on air in that burst's slot;
-  - whether frames from the MCU are accepted while the encoder isn't running (a network call with the microphone
-    idle);
+  - whether a block lines up with a burst and its place in the superframe (A-F);
+  - with the modulator fed by the MCU: how many blocks the chip buffers and what it sends when a block is late. The
+    hotspot paces blocks by its own timer (7.5); the store-and-forward repeater needs the frames of a burst on air in
+    that burst's slot;
   - the encoder's latency from the microphone to the first frame reported (section 7.2).
   Each needs the chip and the SDR bench, through the debug link's raw field access (section 8).
 - Timing of `TX_DONE` against the last burst on air; checked against a fake chip only.
