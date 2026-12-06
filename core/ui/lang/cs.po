@@ -1270,7 +1270,7 @@ msgstr "Změnit B"
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_CALLER"
 msgid "Caller"
-msgstr "Volající"
+msgstr "Volaj."
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_STOP_ON_B"
@@ -1810,7 +1810,7 @@ msgstr "Odpovědět \"OK\""
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_REPLY_ON_MY_WAY"
 msgid "Reply \"On my way\""
-msgstr "Odpovědět \"Jsem na cestě\""
+msgstr "Odpověz \"Jsem na cestě\""
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_CALL"
@@ -4095,7 +4095,7 @@ msgstr "Posílat polohu"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_ANSWER_GPS_REQUESTS"
 msgid "Answer GPS requests"
-msgstr "Odpovídat na GPS dotazy"
+msgstr "Odpovídat na GPS"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_POSITION_SOURCE"
@@ -4110,7 +4110,7 @@ msgstr "Pevná poloha"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_SEND_IN_DMR_CALLS"
 msgid "Send in DMR calls"
-msgstr "Posílat v DMR hovorech"
+msgstr "Posílat v DMR"
 
 #: core/ui/ui_menus.c
 msgctxt "SAVE_GPS_POSITION"
@@ -4175,7 +4175,7 @@ msgstr "Automatické vypnutí"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LOW_BATTERY_WARNING"
 msgid "Low battery warning"
-msgstr "Varování slabé baterie"
+msgstr "Slabá baterie"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KEY_N"
@@ -4190,7 +4190,7 @@ msgstr " držet"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LONG_PRESS_TIME"
 msgid "Long press time"
-msgstr "Doba dlouhého stisku"
+msgstr "Dlouhý stisk"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KEY_REPEAT"

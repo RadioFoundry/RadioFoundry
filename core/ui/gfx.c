@@ -495,10 +495,20 @@ static const char latin1_mark[] = "gactur..gacugacu.tgactu..gacua.."
 // font without them). The mark sits in the rows above the letter: below the capitals' top for a small letter, up to
 // the cell's top for a capital. With no free row it goes on the letter's top row. kind: v caron, r ring, p the
 // apostrophe d and t take beside their ascender (as in print), and latin1_mark's
+#ifdef GFX_FIT_TRACE
+static int in_mark;	// marked_letter() drawing its base letter
+#endif
+
 static void marked_letter(const font_t *f, int x, int y, char letter, char kind, color_t fg)
 {
 	char base[2] = { letter, 0 };
+#ifdef GFX_FIT_TRACE
+	in_mark++;	// the base letter is part of the text being drawn, not a text of its own for the layout trace
+#endif
 	text(f, x, y, base, fg, false, 0);
+#ifdef GFX_FIT_TRACE
+	in_mark--;
+#endif
 	bool cap = letter >= 'A' && letter <= 'Z';
 	int t = f->w >= 10 ? 2 : 1;			// stroke
 	int cx = x + (f->w - 1) / 2;			// the cell's middle column (the left one of two)
@@ -840,7 +850,9 @@ static int text(const font_t *f, int x, int y, const char *s, color_t fg, bool o
 	// The whole text's width, not the cells drawn: the loop stops at the clip's edge, so a glyph that starts past it
 	// is dropped without a pixel cut, and a trace of the drawn cells alone hid that from the layout check ("CC12"
 	// shown as "CC1" at the screen's edge, #837). After the glyph cells gfx_text_bg fills
-	trace(GFX_TRACE_TEXT, x0, y, gfx_text_width(f, s0), f->h, s0);
+	if (in_mark == 0) {
+		trace(GFX_TRACE_TEXT, x0, y, gfx_text_width(f, s0), f->h, s0);
+	}
 #endif
 	return x;
 }
