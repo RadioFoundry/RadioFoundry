@@ -18,8 +18,13 @@ const BLK = { settings: 0x04, lists: 0x0F, channels: 0x12, txContacts: 0x42, con
 const CH = 0x30, CONTACT = 0x18, LIST = 0x6D, ZONE = 0x91, RADIO_ID = 0x10;
 const N_LISTS = 32, LIST_MEMBERS = 32, ZONE_CHANNELS = 64, N_IDS = 255;
 const BLOCK_DATA = PAGE - 1;	// the last byte is the block number
-// Channels past the first block's are in a layout not mapped yet (spec 5): only the first block's are read
 const CH_PER_BLOCK = Math.floor((BLOCK_DATA - 0x10) / CH);
+// Channels past the first block's (spec 2.2, 5): no read has shown them yet. A later block is taken as the next
+// channels when, in exactly one of these layouts, it holds a record in use and every record in use is a channel in the
+// radio's bands: records from +0x10 as in block 0x12, or from +0x00. Otherwise reading stops before that block
+const CH_LAYOUTS = [{ at: 0x10, n: CH_PER_BLOCK }, { at: 0x00, n: Math.floor(BLOCK_DATA / CH) }];
+// The DM-32UV's receive bands (spec 2.2)
+const BANDS = [[136000000, 174000000], [400000000, 480000000]];
 
 const power = (name) => Number(Object.keys(POWER_NAMES).find((k) => POWER_NAMES[k] === name));
 const POWER = [power("Low"), power("Mid"), power("High")];
@@ -87,6 +92,32 @@ function readChannel(r) {
 	};
 }
 
+const inBand = (hz) => BANDS.some(([lo, hi]) => hz >= lo && hz <= hi);
+
+// The channel records up to the count in block 0x12's header, with their 1-based numbers: block 0x12's, then each
+// following block's while it decodes in one layout (CH_LAYOUTS). {records: [{index, r}], slots}: slots is how many
+// channel numbers were read, in use or not
+function channelRecords(m, count) {
+	const records = [], first = m.get(BLK.channels);
+	let slots = Math.min(count, CH_PER_BLOCK);
+	for (let i = 0; i < slots; i++) records.push({ index: i + 1, r: first.subarray(0x10 + i * CH, 0x10 + (i + 1) * CH) });
+	for (let id = BLK.channels + 1; slots < count && id < BLK.txContacts && m.has(id); id++) {
+		const b = m.get(id);
+		const fits = CH_LAYOUTS.map(({ at, n }) => {
+			const recs = [];
+			for (let i = 0; i < Math.min(n, count - slots); i++) recs.push(b.subarray(at + i * CH, at + (i + 1) * CH));
+			// a record is empty only when its name starts with an end; anything else must be a good channel
+			const used = recs.filter((r) => r[0] !== 0x00 && r[0] !== 0xFF).map(readChannel);
+			const ok = used.length > 0 && used.every((c) => c && c.nameOk && inBand(c.rxHz) && inBand(c.txHz));
+			return ok ? recs : null;
+		}).filter(Boolean);
+		if (fits.length !== 1) break;
+		fits[0].forEach((r, i) => records.push({ index: slots + i + 1, r }));
+		slots += fits[0].length;
+	}
+	return { records, slots };
+}
+
 // The logical image's blocks, or null: a page map holding a channel block (detect, spec 3)
 function blocksOf(bytes) {
 	const m = pageMap(bytes);
@@ -119,7 +150,7 @@ export function readStock(bytes) {
 	if (!m) throw new Error("no stock DM-32UV codeplug");
 	const blank = new Uint8Array(PAGE).fill(0xFF);
 	const blk = (id) => m.get(id) || blank;
-	const out = { general: { dmrId: 0, radioName: "", bootLine1: "", bootLine2: "" }, channelCount: 0, channels: [], contacts: [], rxLists: [], zones: [] };
+	const out = { general: { dmrId: 0, radioName: "", bootLine1: "", bootLine2: "" }, channelCount: 0, channelSlots: 0, channels: [], contacts: [], rxLists: [], zones: [] };
 
 	const s = blk(BLK.settings);
 	out.general.bootLine1 = okName(s, 0x01, 14);
@@ -138,10 +169,11 @@ export function readStock(bytes) {
 
 	const ch = blk(BLK.channels), tx = blk(BLK.txContacts);
 	out.channelCount = u16(ch, 0);
-	const nCh = Math.min(out.channelCount, CH_PER_BLOCK);
-	for (let i = 0; i < nCh; i++) {
-		const c = readChannel(ch.subarray(0x10 + i * CH, 0x10 + (i + 1) * CH));
-		if (c) out.channels.push({ index: i + 1, ...c, contact: c.mode === "dmr" && 2 * i + 1 < BLOCK_DATA ? tx[2 * i + 1] : 0 });
+	const { records, slots } = channelRecords(m, out.channelCount);
+	out.channelSlots = slots;
+	for (const { index, r } of records) {
+		const c = readChannel(r);
+		if (c) out.channels.push({ index, ...c, contact: c.mode === "dmr" && 2 * index - 1 < BLOCK_DATA ? tx[2 * index - 1] : 0 });
 	}
 
 	const ct = blk(BLK.contacts);
@@ -207,7 +239,7 @@ export function importStock(m, bytes) {
 		return t.slice(0, max);
 	};
 
-	if (s.channelCount > CH_PER_BLOCK) note("too_many_channels", s.channelCount - CH_PER_BLOCK);
+	if (s.channelCount > s.channelSlots) note("too_many_channels", s.channelCount - s.channelSlots);
 	let stockChannels = s.channels.filter((c) => {
 		if (c.rxHz && c.txHz) return true;
 		note("bad_frequency");
