@@ -104,7 +104,8 @@ void crash_init(void)
 	bool kept = boot != NULL && boot->magic == CRASH_BOOT_MAGIC;
 	const bool soft = kept && crash_soft_tagged(boot->soft);
 	reset.cause = crash_reset_cause(chip, kept, soft);
-	reset.why = soft ? (uint8_t)boot->soft : CRASH_WHY_NONE;
+	// The chip's flag can outrank the mark (a watchdog between the mark and the reset): then nobody asked for it
+	reset.why = soft && reset.cause == CRASH_RESET_SOFTWARE ? (uint8_t)boot->soft : CRASH_WHY_NONE;
 	if (kept) {
 		reset.uptime_ms = boot->uptime_ms;
 		reset.warm = boot->warm + 1u;
@@ -162,6 +163,22 @@ void crash_why(uint8_t why)
 {
 	if (boot != NULL)
 		boot->soft = why == CRASH_WHY_NONE ? 0 : CRASH_BOOT_SOFT_TAG | why;
+}
+
+void crash_why_undo(uint8_t why)
+{
+	if (boot != NULL && boot->soft == (CRASH_BOOT_SOFT_TAG | why))
+		boot->soft = 0;
+}
+
+bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why)
+{
+	if (sys == NULL || sys->reboot == NULL)
+		return false;
+	crash_why(why);
+	(void)sys->reboot(mode);	// returns only when it failed
+	crash_why_undo(why);
+	return false;
 }
 
 void crash_alive(uint32_t now_ms)

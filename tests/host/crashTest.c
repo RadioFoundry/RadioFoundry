@@ -36,6 +36,10 @@ static uint8_t chip_cause = CRASH_RESET_UNKNOWN;
 static uint32_t chip_raw;
 crash_boot_t *hal_crash_boot(void) { return have_boot ? &boot_words : NULL; }
 uint8_t hal_crash_reset_flags(uint32_t *raw) { *raw = chip_raw; return chip_cause; }
+// A platform whose reboot fails: crash_reboot must take its reason back
+static int failing_calls;
+static bool failing_reboot(uint8_t mode) { (void)mode; failing_calls++; return false; }
+static const hal_system_t failing_system = { .reboot = failing_reboot };
 
 static uint32_t get32(const uint8_t *p)
 {
@@ -230,9 +234,18 @@ static void test_reset(void)
 	CHECK(x->cause == CRASH_RESET_SOFTWARE && x->why == CRASH_WHY_CPS && strcmp(crash_why_name(x->why), "cps") == 0);
 	// A reboot that returned took its name back: a reset after it is nobody's
 	crash_why(CRASH_WHY_DEBUGLINK);
-	crash_why(CRASH_WHY_NONE);
+	crash_why_undo(CRASH_WHY_DEBUGLINK);
 	crash_init();
 	CHECK(x->cause == CRASH_RESET_WARM && x->why == CRASH_WHY_NONE);
+	// Its undo leaves another caller's name that came in meanwhile
+	crash_why(CRASH_WHY_DEBUGLINK);
+	crash_why(CRASH_WHY_KEYRUN);
+	crash_why_undo(CRASH_WHY_DEBUGLINK);
+	crash_init();
+	CHECK(x->cause == CRASH_RESET_SOFTWARE && x->why == CRASH_WHY_KEYRUN);
+	// A failed platform reboot through the helper: nothing left behind
+	CHECK(!crash_reboot(&failing_system, HAL_REBOOT_NORMAL, CRASH_WHY_CPS) && failing_calls == 1 && boot_words.soft == 0);
+	CHECK(!crash_reboot(NULL, HAL_REBOOT_NORMAL, CRASH_WHY_CPS) && boot_words.soft == 0);
 	// The boot stubs write the plain mark
 	boot_words.soft = CRASH_BOOT_SOFT;
 	crash_init();
@@ -245,8 +258,10 @@ static void test_reset(void)
 	// A chip with flags: they come through as read
 	chip_cause = CRASH_RESET_WATCHDOG;
 	chip_raw = 0x24000000u;
+	crash_why(CRASH_WHY_CPS);	// the watchdog came between the mark and the reset: nobody asked for this one
 	crash_init();
-	CHECK(x->cause == CRASH_RESET_WATCHDOG && x->flags == 0x24000000u && x->warm == 7);
+	CHECK(x->why == CRASH_WHY_NONE);
+	CHECK(x->cause == CRASH_RESET_WATCHDOG && x->flags == 0x24000000u && x->warm == 8);
 	chip_cause = CRASH_RESET_UNKNOWN;
 	chip_raw = 0;
 

@@ -22,11 +22,7 @@ static void port_reboot(bool save)
 {
 	dlog("cps: %s", save ? "save and reboot" : "reboot");
 	hal_delay_ms(REBOOT_DELAY_MS);
-	if (board.system != NULL && board.system->reboot != NULL) {
-		crash_why(CRASH_WHY_CPS);
-		board.system->reboot(HAL_REBOOT_NORMAL);
-		crash_why(CRASH_WHY_NONE);
-	}
+	(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_CPS);
 }
 
 static const cps_io_t io = { .write = port_write, .reboot = port_reboot };

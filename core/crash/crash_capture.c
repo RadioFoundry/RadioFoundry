@@ -109,10 +109,10 @@ __attribute__((noreturn)) static void soft_capture(uint8_t kind, uint32_t cause,
 {
 	irq_off();
 	board_rf_safe();
-	if (soft_busy) {
+	if (soft_busy) {	// an assertion inside the capture: the first record is half made, restart
 		crash_why(CRASH_WHY_CAPTURE_FAULT);
 		hal_crash_restart();
-	}	// an assertion inside the capture: the first record is half made, restart
+	}
 	soft_busy = true;
 	crash_record_t *r = &soft_rec;
 	memset(r, 0, sizeof *r);

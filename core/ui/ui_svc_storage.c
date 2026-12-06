@@ -1515,9 +1515,7 @@ static void factory_reset_job(void *ctx)
 		return;
 	}
 	if (board.system != NULL && board.system->reboot != NULL) {
-		crash_why(CRASH_WHY_SETTINGS_RESET);
-		board.system->reboot(HAL_REBOOT_NORMAL);	// does not return when it works
-		crash_why(CRASH_WHY_NONE);
+		(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_SETTINGS_RESET);	// returns only when it failed
 	}
 	radio_req_reload();	// no restart: the radio core takes the defaults now
 }
