@@ -1232,6 +1232,30 @@ static void ipSettings(uint8_t compress, uint8_t mode, uint8_t tries, uint32_t r
 // Long enough for a list of ours to go, though our previous one ended just before (the post-TX guard)
 #define SEND_MS		(DMR_DATA_TX_GUARD_MS + 100)
 
+static void testIpQueueDeadline(void)
+{
+	reset();
+	channelClear = false;
+	udpDatagram(50000, 161, 60);
+	int lists = txLists;
+
+	CHECK(dmrDataServiceSendUDP(false, RADIO_B, 50000, 161, ipL4 + 8, sizeof(ipL4) - 8));
+	runMainTask(2000);
+	CHECK(dmrDataServiceSendIPDelivery(false, RADIO_A, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4), DMR_IPS_UNCONFIRMED));
+	runMainTask(8020);// the older list expires and the IP request takes its place
+	CHECK(dmrDataServiceIsBusy() && dmrDataServiceIpBusy() && txLists == lists);
+	runMainTask(1970);
+	CHECK(dmrDataServiceIpBusy() && txLists == lists);
+	runMainTask(10);// 10 s since the IP request, not since it took the list
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+	CHECK(!dmrDataServiceIsBusy() && txLists == lists);
+
+	runMainTask(1990);
+	channelClear = true;
+	runMainTask(10);// clearing at 12 s must not send the expired list
+	CHECK(txLists == lists && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+}
+
 static void testIpTx(void)
 {
 	dmrDataStats_t st0, st;
@@ -2782,6 +2806,7 @@ int main(void)
 	testBlockWindow();
 	testNotOnChannel();
 #endif
+	testIpQueueDeadline();
 	testIpTx();
 #if CONFIG_DMR_TMS
 	testTmsConfirmed();
