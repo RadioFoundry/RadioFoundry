@@ -286,13 +286,22 @@ static void beep(radio_sm_t *sm, uint8_t b)
 
 // --- Signaling tones (sigtone.h, docs/spec/radio-features.md 4.3) ---
 
-_Static_assert(SIG_EV_COUNT == 3, "radio_settings_t.sig_* hold three events");
-_Static_assert(SIG_STEPS == 10, "radio_settings_t.sig_hz / sig_ms hold ten steps");
+_Static_assert(SIG_EV_COUNT == 4, "radio_settings_t.sig_* hold four events");
+_Static_assert(SIG_EV_POWER_ON == 3 && sizeof(((settings_t *)0)->sig_dmr) == SIG_EV_POWER_ON,
+	       "settings_t.sig_dmr / sig_fm hold the events before power-on, settings_t.sig_power the power-on tone");
+#if CONFIG_SIG_TONES
+_Static_assert(SIG_STEPS == 10 && sizeof(((radio_settings_t *)0)->sig_hz) == SIG_EV_POWER_ON * SIG_STEPS * 2u,
+	       "radio_settings_t.sig_hz / sig_ms hold ten steps of the events before power-on");
+_Static_assert(SIG_POWER_STEPS <= BEEP_CUSTOM_MAX, "the beep engine plays the whole melody");
+#endif
 
-// Where the event's tone goes on this channel's mode (sig_out_t)
+// Where the event's tone goes on this channel's mode (sig_out_t). The power-on tone has one output for every mode
 static uint8_t sig_out(const radio_sm_t *sm, sig_event_t ev)
 {
 #if CONFIG_SIG_TONES
+	if (ev == SIG_EV_POWER_ON) {
+		return sm->set.sig_dmr[ev];
+	}
 	return sm->view.ch.mode == RADIO_MODE_DMR ? sm->set.sig_dmr[ev] : sm->set.sig_fm[ev];
 #else
 	(void)sm;
@@ -313,13 +322,50 @@ static void sig_local(radio_sm_t *sm, sig_event_t ev)
 {
 #if CONFIG_BEEP && CONFIG_SIG_TONES
 	beep_seg_t seg[SIG_STEPS];
-	uint8_t n = sig_chain(sm->set.sig_hz[ev], sm->set.sig_ms[ev], ev, seg);
+	uint8_t n = sig_chain(radio_sig_hz_c(&sm->set, ev), radio_sig_ms_c(&sm->set, ev), ev, seg);
 	beep_play_custom(seg, n, beep_level_now(sm), beep_shared_now());
 #else
 	(void)sm;
 	(void)ev;
 #endif
 }
+
+// The power-on tone (sigtone.h SIG_EV_POWER_ON), once, SIG_POWER_ON_DELAY_MS after the start, on the speaker: the
+// standard sound, or the melody (SIG_POWER_CUSTOM). Not while the radio transmits (PTT held through the start): the
+// speaker would reach the mic. A channel's "no beep" doesn't silence it: the tone is the radio's, not the channel's.
+// view.power_tone stays set until the tone has played (or won't), so the boot screen lasts as long as a melody
+#if CONFIG_BEEP
+static void power_tone_poll(radio_sm_t *sm, uint32_t now_ms)
+{
+#if CONFIG_SIG_TONES
+	static const uint8_t no_steps[SIG_POWER_STEPS];	// the standard sound
+	if (sm->view.power_tone && !sm->power_tone_due && (int32_t)(now_ms - sm->power_tone_end) >= 0) {
+		sm->view.power_tone = false;
+		changed(sm);
+	}
+	if (!sm->power_tone_due || (int32_t)(now_ms - sm->power_tone_ms) < 0) {
+		return;
+	}
+	sm->power_tone_due = false;
+	sm->power_tone_end = now_ms;	// nothing to wait for unless it plays
+	uint8_t p = sig_out(sm, SIG_EV_POWER_ON);
+	if ((p != SIG_POWER_STANDARD && p != SIG_POWER_CUSTOM) || sm->ptt || sm->view.state == RS_TX) {
+		sm->view.power_tone = false;
+		changed(sm);
+		return;
+	}
+	beep_seg_t seg[SIG_POWER_STEPS];
+	uint8_t n = sig_chain(sm->melody.hz, p == SIG_POWER_CUSTOM ? sm->melody.ms10 : no_steps, SIG_EV_POWER_ON, seg);
+	for (uint8_t i = 0; i < n; i++) {
+		sm->power_tone_end += seg[i].ms;
+	}
+	beep_play_custom(seg, n, beep_level_now(sm), beep_shared_now());
+#else
+	(void)sm;
+	(void)now_ms;
+#endif
+}
+#endif
 
 #if CONFIG_DMR_DATA_CORE
 static void data_kv_load(void);
@@ -345,26 +391,48 @@ static bool tones_apply(radio_settings_t *s)
 }
 
 #if CONFIG_SIG_TONES
-// The signaling tones' records over s->sig_*, the radio's own copy: one walk over their keys. A record the setting can't
-// take reads as absent (sig_rec_decode). True if one changed
-static bool sig_apply(radio_settings_t *s)
+__attribute__((noinline)) void radio_sig_get(const radio_settings_t *s, const radio_melody_t *m, sig_event_t ev,
+					     sig_rec_t *r)
 {
+	*r = (sig_rec_t){ .dmr = s->sig_dmr[ev], .fm = s->sig_fm[ev] };
+	const uint16_t *hz = ev == SIG_EV_POWER_ON ? (m != NULL ? m->hz : NULL) : s->sig_hz[ev];
+	const uint8_t *ms = ev == SIG_EV_POWER_ON ? (m != NULL ? m->ms10 : NULL) : s->sig_ms[ev];
+	for (unsigned i = 0; hz != NULL && i < sig_steps(ev); i++) {
+		r->hz[i] = hz[i];
+		r->ms10[i] = ms[i];
+	}
+}
+
+__attribute__((noinline)) void radio_sig_put(radio_settings_t *s, radio_melody_t *m, sig_event_t ev, const sig_rec_t *r)
+{
+	s->sig_dmr[ev] = r->dmr;
+	s->sig_fm[ev] = r->fm;
+	uint16_t *hz = ev == SIG_EV_POWER_ON ? (m != NULL ? m->hz : NULL) : s->sig_hz[ev];
+	uint8_t *ms = ev == SIG_EV_POWER_ON ? (m != NULL ? m->ms10 : NULL) : s->sig_ms[ev];
+	for (unsigned i = 0; hz != NULL && i < sig_steps(ev); i++) {
+		hz[i] = r->hz[i];
+		ms[i] = r->ms10[i];
+	}
+}
+
+// The signaling tones' records over s->sig_* and the power-on melody m, the radio's own copies: one walk over their keys.
+// A record the setting can't take reads as absent (sig_rec_decode). True if one changed. The record and its bytes are
+// static, not on the stack: the radio core is one task (radio_sm_init, then its polls)
+static bool sig_apply(radio_settings_t *s, radio_melody_t *m)
+{
+	static uint8_t v[SIG_REC_MAX];
+	static sig_rec_t r, now;
 	bool changed = false;
 	codeplug_kv_cursor_t c;
 	uint16_t key;
-	uint8_t v[SIG_REC_LEN];
 	int len;
 	codeplug_kv_begin(&c, CODEPLUG_KEY_SIG_BEGIN, CODEPLUG_KEY_SIG_BEGIN + SIG_EV_COUNT - 1);
 	while ((len = codeplug_kv_next(&c, &key, v, sizeof(v))) >= 0) {
 		sig_event_t ev = (sig_event_t)(key - CODEPLUG_KEY_SIG_BEGIN);
-		sig_rec_t r, now;
-		uint8_t a[SIG_REC_LEN], b[SIG_REC_LEN];
-		radio_sig_get(s, ev, &now);
+		radio_sig_get(s, m, ev, &now);
 		if (sig_rec_decode(v, len, ev, &r)) {
-			sig_rec_encode(&r, a);	// compared as stored: the struct has padding
-			sig_rec_encode(&now, b);
-			if (memcmp(a, b, sizeof a) != 0) {
-				radio_sig_put(s, ev, &r);
+			if (!sig_rec_same(&r, &now, ev)) {
+				radio_sig_put(s, m, ev, &r);
 				changed = true;
 			}
 		}
@@ -380,7 +448,7 @@ static void kv_load(radio_sm_t *sm, uint32_t now_ms)
 	kv_seen = codeplug_kv_serial();
 	bool sig = false;
 #if CONFIG_SIG_TONES
-	sig = sig_apply(&sm->set);
+	sig = sig_apply(&sm->set, &sm->melody);
 #endif
 	if (tones_apply(&sm->set) || sig) {
 		changed(sm);	// published with the settings (radio_get_settings): the menu shows it
@@ -7982,18 +8050,25 @@ static void clamp_settings(radio_settings_t *s)
 {
 #if CONFIG_SIG_TONES
 	for (int i = 0; i < SIG_EV_COUNT; i++) {
-		s->sig_dmr[i] = sig_out_clean(s->sig_dmr[i], (sig_event_t)i);
-		s->sig_fm[i] = sig_out_clean(s->sig_fm[i], (sig_event_t)i);
+		sig_event_t ev = (sig_event_t)i;
+		s->sig_dmr[i] = sig_out_clean(s->sig_dmr[i], ev);
+		s->sig_fm[i] = sig_out_clean(s->sig_fm[i], ev);
+		if (ev == SIG_EV_POWER_ON) {
+			continue;	// its melody isn't in the settings (radio_melody_t): the record it comes from is checked
+		}
+		uint16_t *hz = s->sig_hz[i];
+		uint8_t *ms = s->sig_ms[i];
 		for (unsigned k = 0; k < SIG_STEPS; k++) {
-			if (s->sig_hz[i][k] > SIG_HZ_MAX) {
-				s->sig_hz[i][k] = SIG_HZ_MAX;
+			if (hz[k] > SIG_HZ_MAX) {
+				hz[k] = SIG_HZ_MAX;
 			}
-			s->sig_hz[i][k] = (uint16_t)(s->sig_hz[i][k] / SIG_HZ_UNIT * SIG_HZ_UNIT);
-			if (s->sig_ms[i][k] > SIG_MAX_MS / SIG_MS_UNIT) {
-				s->sig_ms[i][k] = SIG_MAX_MS / SIG_MS_UNIT;
+			hz[k] = (uint16_t)(hz[k] / SIG_HZ_UNIT * SIG_HZ_UNIT);
+			if (ms[k] > SIG_STEP_MAX_MS / SIG_MS_UNIT) {
+				ms[k] = SIG_STEP_MAX_MS / SIG_MS_UNIT;
 			}
 		}
 	}
+	s->sig_fm[SIG_EV_POWER_ON] = s->sig_dmr[SIG_EV_POWER_ON];	// one output for every mode
 #endif
 	if (s->beep_level > 100) {
 		s->beep_level = 100;
@@ -8083,10 +8158,12 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 	}
 	s->tones_off = settings_tones_off(st) & RADIO_TONES_MASK;	// 0, all on, in a record from before it
 #if CONFIG_SIG_TONES
-	for (int i = 0; i < SIG_EV_COUNT; i++) {
+	for (int i = 0; i < SIG_EV_POWER_ON; i++) {
 		s->sig_dmr[i] = st->sig_dmr[i];	// 0 = default, in a record from before them; clamp_settings checks
 		s->sig_fm[i] = st->sig_fm[i];
 	}
+	// 0: no tone, as before it
+	s->sig_dmr[SIG_EV_POWER_ON] = s->sig_fm[SIG_EV_POWER_ON] = sig_out_clean(st->sig_power, SIG_EV_POWER_ON);
 #endif
 	if (st->rs_stored != 1) {
 		return;
@@ -8145,10 +8222,11 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_bcast_step = (uint8_t)(s->bcast_step + 1u);
 	settings_set_tones_off(st, s->tones_off);
 #if CONFIG_SIG_TONES
-	for (int i = 0; i < SIG_EV_COUNT; i++) {
+	for (int i = 0; i < SIG_EV_POWER_ON; i++) {
 		st->sig_dmr[i] = s->sig_dmr[i];
 		st->sig_fm[i] = s->sig_fm[i];
 	}
+	st->sig_power = s->sig_dmr[SIG_EV_POWER_ON];
 #endif
 	st->rs_stored = 1;
 	st->roam_rssi_dbm = s->roam_rssi_dbm;
@@ -8689,6 +8767,11 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 	kv_load(sm, now_ms);
+#if CONFIG_SIG_TONES
+	sm->power_tone_due = true;	// power_tone_poll plays it once the volume is read and the channel tuned
+	sm->power_tone_ms = now_ms + SIG_POWER_ON_DELAY_MS;
+	sm->view.power_tone = true;	// the boot screen waits for it (power_tone_poll clears it)
+#endif
 
 	// The saved zone and channel; else zone 0 and its first channel; if zone 0 has none, the first zone that has one
 	load_own_id(sm);
@@ -10006,6 +10089,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		sm->beep_due = BEEP_NONE;
 		beep(sm, b);
 	}
+	power_tone_poll(sm, now_ms);
 	beep_service(shared, now_ms);
 #endif
 #if CONFIG_VIBRATE
