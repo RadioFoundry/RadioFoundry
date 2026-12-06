@@ -58,10 +58,12 @@ Register 0x56 holds the run state. A retune or a mode change takes effect on 0x5
 | 0x69, 0x68 | frequency in Hz: high 16 bits to 0x69 first, then the low 16 bits to 0x68. The value is rounded to 10 Hz |
 | 0x5E, 0x60 | VCO range for an LO or a transmitter: below 390 MHz 0x5E = 0x0468, 0x60 = 0x0306; from 390 MHz 0x5E = 0x0569, 0x60 = 0x0309. Written before the frequency |
 | 0x58, 0x5F, 0x60 | the receive range of a transceiver at the IF: 0xF1F0, 0x0768, 0x0302 |
+| 0x58, 0x5F, 0x60 | the receive range of a receiver tuned to the channel (no IF): 0xF1F0; 0x5F = 0x0468 below 390 MHz, 0x0569 from 390 MHz; 0x0309 |
 | 0x5C | output stage: 1 transmitting, 0 receiving or an LO |
 
 An LO starts with 0x5C = 0, 0x56 = 0, 0x56 = 6. A transceiver's receiver starts with the receive range, 0x5C = 0,
-0x56 = 1.
+0x56 = 1. A receiver tuned to the channel starts with its receive range, then 0x56 = 1; its 0x5C value is the
+board's (`wx4818n_rx_on_direct`).
 
 ## 3. Init
 
@@ -86,7 +88,7 @@ The revision code also selects the IF on some boards (section 8), so `wx4818n_in
 | 0x19 | mode bits: 0x03A1 analog, 0x0385 digital |
 | 0x48, 0x49, 0x43 | channel words; 0x48 differs between narrow and wide analog and digital (inferred: the receive bandwidth) |
 | 0x49 | squelch threshold, the gain code the board compares the RSSI with |
-| 0x29 | demodulator polarity for digital: 0x10B0 below 300 MHz, 0x1090 from 300 MHz, swapped where the LO changed side (section 8). Analog uses 0x1090 |
+| 0x29 | demodulator polarity for digital: 0x1090 normal, 0x10B0 where the IF spectrum is reversed (a superhet's LO above the signal, section 8). A direct-conversion receiver always takes 0x1090. Analog uses 0x1090 |
 | 0x1A, 0x1B | compander (`wx4818n_compander`) |
 
 ## 5. Transmit
@@ -108,7 +110,8 @@ The transmit sequence, in order:
 radio never decoded the transmitted tone. The chip's own calibration block holds them: three drive words (above 300 MHz,
 below 200 MHz, 200 to 300 MHz), the CTCSS and no-tone level, the DCS level, and a validity mark. The key-up writes
 `0x31 = drive | 0x1000` and `0x2E = level | 0xC000`; a board gives the words in `wx4818n_board_t.tx_cal` and the driver
-falls back to the bytes when there is none. Where a radio keeps the block, and what it reads, is on its hardware page.
+falls back to the bytes when there is none. `wx4818n_tx_words` picks the drive by band and the tone's level, one octave
+up on a 25 kHz channel, for every board that keys from the words. Where a radio keeps the block, and what it reads, is on its hardware page.
 Deviation is not measured.
 
 The VCO needs a relock near 409.5 + 13n MHz (n = 0 to 6): within 150.01 kHz of a point, but not on the point itself,
@@ -125,6 +128,7 @@ bits are.
 | 0x2D mode, CTCSS | 0x0215 for a word below 0x0ACD, else 0x3215; receive at 259.2 Hz uses 0x2215, at 100.0 Hz 0x3215 |
 | Receive CTCSS | detector threshold (0x2E, tag 0xE000) per standard tone, the word, 0x2485, word + 0x50 \| 0x4000, word - 0x50 \| 0x6000, 0x2C = 0x3850, then the 0x2D mode |
 | DCS words | (w & 0xFFF) \| 0x8000, ((w >> 12) & 0x7FF) \| 0xA000, 0x0B03, 0x2B03, with w from `subaudio_dcs_word` |
+| Transmit level | 0x2E tag 0xC000, bits 9:7 an octave and bits 6:0 a mantissa: deviation about 17 Hz × 2^octave × (1 + mantissa / 128), bits above 9 ignored. A 25 kHz channel adds one octave (0x80, twice the deviation), up to 0x3FF |
 | DCS inversion | by the 0x2D mode word (0x3294 inverted, 0x3214 normal); the code is never complemented |
 | Tone off (transmit) | 0x2F = 0x0A0F, 0x2D = 0x3205 |
 | Detector restart | 0x2F = 0x8A0F, then 0x0A0F |
@@ -135,7 +139,7 @@ bits are.
 |---|---|
 | 0x0E | bit 14 carrier; bit 0 CTCSS heard; bit 6 DCS heard, normal; bit 7 DCS heard, inverted |
 | 0x01 | bits 15:8 noise; the squelch closes above 0x50. With no signal in FM it wanders around a level 1 squelch (measured), so a board takes it as full in FM unless 0x0E has the carrier |
-| 0x02 | bits 9:0 RSSI, on the scale of the 0x49 gain code (inferred) |
+| 0x02 | bits 9:0 RSSI: quarter-dB steps, dBm = (word - 652) / 4. Measured within 0.5 dB from -115 to -50 dBm; below about -115 dBm the receiver's noise holds the word up |
 | 0x14 | tone generator: Hz × 0x28F5 / 1000. A beep: 0x14, 0x3C = 0x00FC, 0x3F = 0x3232, 0x2A = 0x1085, 0x16 = 0xB000, 0x18 = 0x2868; stop: the channel's mode words (0x2A, 0x19), 0x16 = 0, 0x3F = 0x3232, then the receive 0x18 (0x006E analog, 0x026E digital) |
 | 0x52 | one output a write: index << 12 \| 0x40 \| level. The index is the bit number of the same output in the QA4818N class's 0x25 |
 
@@ -174,5 +178,5 @@ slot instead of sending a carrier without its audio.
 | Upper bits of 0x56 | other values with high bits set were seen in use; their meaning is unknown |
 | 0x0E bits 1-5, 0x01 bits 7:0 | unknown |
 | Transmit bandwidth | no register found; 0x48 differs by bandwidth in receive |
-| Noise and RSSI scale | inferred from the squelch comparisons, not measured |
+| Noise scale | inferred from the squelch comparisons, not measured. The RSSI slope (quarter-dB steps) is measured on both bands; the offset depends on the board's front end, so a board adds its own correction by frequency (`drivers/rf/rssi_cal`) |
 | Microphone level table | five levels seen; a sixth may exist |

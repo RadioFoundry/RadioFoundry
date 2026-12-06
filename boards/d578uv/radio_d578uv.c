@@ -1575,8 +1575,8 @@ static void a_beep_cut(void)
 	qa4818_tone_gen(&chip_if, false);
 }
 
-// Status in the QA4818N's terms, so the squelch and the thresholds read both classes alike (inferred: both compare
-// their RSSI with the same gain code). The noise: wx_noise.h
+// Status in the QA4818N's terms, so the squelch and the thresholds read both classes alike: each chip compares its
+// own RSSI word with the calibration's gain code (0x49 on a WX4818N). The noise: wx_noise.h
 static void chip_status(uint8_t i, qa4818_t *qa, qa4818_status_t *s)
 {
 #if D578UV_RF_WX
@@ -1584,7 +1584,7 @@ static void chip_status(uint8_t i, qa4818_t *qa, qa4818_status_t *s)
 		wx4818n_status_t w;
 		wx4818n_status(&wx[i], &w);
 		s->signal = w.carrier;
-		s->rssi = w.rssi > 0x1FFu ? 0x1FFu : w.rssi;
+		s->rssi = w.rssi;	// 10 bits: chip_rssi_dbm reads it on its own scale
 		bool fm = mode == RADIO_MODE_FM;
 #if CONFIG_DUAL_WATCH
 		if (i == 1u) {		// side B's chip, also when the main receiver takes it (src_b)
@@ -1601,6 +1601,19 @@ static void chip_status(uint8_t i, qa4818_t *qa, qa4818_status_t *s)
 	(void)i;
 #endif
 	qa4818_status(qa, s);
+}
+
+// A chip's RSSI word in dBm: the WX4818N's word is in quarter-dB steps, the QA4818N's in half-dB steps
+static int16_t chip_rssi_dbm(uint8_t i, uint16_t rssi)
+{
+#if D578UV_RF_WX
+	if (IS_WX(i)) {
+		return wx4818n_rssi_dbm(rssi);
+	}
+#else
+	(void)i;
+#endif
+	return qa4818_rssi_dbm(rssi);
 }
 
 // DMR's carrier on slot i. A WX4818N's RSSI has its own scale (an empty channel reads far over every QA4818N gain
@@ -1874,7 +1887,7 @@ static void b_status(rx2_status_t *st)
 			if (b_open != was) {
 				audio_route();
 			}
-			n.rssi_dbm = qa4818_rssi_dbm(s.rssi);
+			n.rssi_dbm = chip_rssi_dbm(1, s.rssi);
 			n.noise = noise;
 			n.active = b_dmr ? dmr_carrier(1, &s, b_dmr_threshold) : b_open;
 			n.sense = b_dmr;
@@ -2872,7 +2885,7 @@ static void status(radio_status_t *st)
 	chip_status(src_b ? 1 : 0, src_b ? &chip_b : &chip_if, &s);
 	diag_rx = (uint32_t)s.rssi | (uint32_t)(s.noise & 0x7FFFu) << 16 | (s.signal ? 1u << 31 : 0u);
 	a_carrier(s.signal, s.rssi);
-	st->rssi_dbm = qa4818_rssi_dbm(s.rssi);
+	st->rssi_dbm = chip_rssi_dbm(src_b ? 1 : 0, s.rssi);
 	st->noise = qa4818_noise(s.noise);
 	st->carrier = mode == RADIO_MODE_DMR ? dmr_carrier(src_b ? 1 : 0, &s, dmr_threshold) :
 		s.signal && s.rssi >= rx_threshold;
