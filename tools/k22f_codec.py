@@ -5,10 +5,11 @@
 
 The codec belongs to DVSI and the radio maker: this repository and its releases never contain it. The tool reads the
 radio's stock firmware as a flat flash image (the program flash from address 0x4000: byte 0 of the file is the vector
-table) and writes the application image with the codec placed behind it, to a file you choose (by default next to the
+table), or as the radio's own update file (.sgl, unpacked here: docs/spec/update-gd77.md 2), and writes the application image with the codec placed behind it, to a file you choose (by default next to the
 built image, in build/, which git ignores).
 
     k22f_codec.py --board BOARD --stock stock-flash.bin          (image build/<board>/rfoundry_<board>.bin)
+    k22f_codec.py --board BOARD --stock GD-77_V4.3.6.sgl         (the update file, unpacked first)
     k22f_codec.py --stock stock.bin --image build/<board>/rfoundry_<board>.bin -o build/<board>/rfoundry_<board>_codec.bin
     k22f_codec.py --self-test
 
@@ -25,6 +26,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "rfoundry"))
 from rfoundry import k22fcodec as G  # noqa: E402
+from rfoundry import updatefile  # noqa: E402
 
 PROFILES = {}		# tools/codec_auto.py reads this; the stock files are recognized by identify() instead
 
@@ -37,9 +39,20 @@ def repo_root():
     return os.path.dirname(HERE)
 
 
+def flat_stock(data):
+    """The flat flash image of a stock file: an update file (.sgl) unpacked, anything else as it is. An update file
+    that doesn't unpack is returned as it is, and then matches no codec pack."""
+    if data[:4] == b"SGL!":
+        try:
+            return updatefile.unpack(data)
+        except updatefile.UpdateFileError:
+            return data
+    return data
+
+
 def identify(data, board=None):
-    """The profile name of a flat stock image (board's, when given), or None."""
-    s = G.find_spec(data, board=board)
+    """The profile name of a stock file (a flat image or an update file; board's, when given), or None."""
+    s = G.find_spec(flat_stock(data), board=board)
     return s["profile"] if s else None
 
 
@@ -60,6 +73,7 @@ def check_output_path(path):
 
 
 def merge_file(stock, image, specs=None, board=None):
+    stock = flat_stock(stock)
     spec = G.find_spec(stock, specs, board=board)
     if spec is None:
         raise ExtractError("this is not a supported stock firmware (as a flat flash image from 0x4000). Supported: %s"
@@ -100,7 +114,7 @@ def self_test():
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], epilog=__doc__.split("\n", 2)[2],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--stock", help="the radio's stock firmware as a flat flash image from 0x4000")
+    ap.add_argument("--stock", help="the radio's stock firmware: a flat flash image from 0x4000 or its .sgl update file")
     ap.add_argument("--board", help="the radio: refuse a stock file for another one, and find the built image")
     ap.add_argument("--image", help="built RadioFoundry image (default: build/<board>/rfoundry_<board>.bin)")
     ap.add_argument("-o", "--output", help="merged image to write (default: <image>_codec.bin next to the image)")

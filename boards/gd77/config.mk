@@ -78,9 +78,13 @@ CONFIG_GPS ?= n
 CONFIG_SATELLITE_TLE ?= n
 # DMR trunking (about 39 KB) doesn't fit with the rest of the default image
 CONFIG_DMR_TRUNK ?= n
+# DMR roaming (about 13 KB) and AES privacy (about 5 KB) don't fit with the rest either: the image was 9 KB over the
+# codec slot with them, and a translation needs the room
+CONFIG_DMR_ROAMING ?= n
+CONFIG_DMR_AES ?= n
 # Single frequency repeating transmits: off while transmit is (CONFIG_GD77_TX above)
 CONFIG_SFR ?= n
 # The maximal configuration leaves these off too: with them on, the image doesn't fit
-MAXIMAL_SKIP += DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
+MAXIMAL_SKIP += DMR_ROAMING DMR_AES DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
 # FM is the one mode this build has
 BOARD_REQUIRED := FM
