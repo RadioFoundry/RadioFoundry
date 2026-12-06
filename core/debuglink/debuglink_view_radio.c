@@ -52,6 +52,9 @@ void debuglink_view_audio(dl_text_t *t)
 	beep_get_stats(&b);
 	dl_text(t, "beep.shared=%u\nbeep.leads=%u\nbeep.tone=%u\nbeep.last=%u\n", (unsigned)b.shared, (unsigned)b.leads,
 		beep_tone_route(), (unsigned)b.last);
+	if (beep_tone_route()) {
+		dl_text(t, "beep.lead_ms=%u\n", (unsigned)beep_tone_lead_ms());
+	}
 	if (beep_has_hang()) {
 		dl_text(t, "beep.warm=%u\nbeep.warms=%u\n", beep_warm_on(), (unsigned)b.warms);
 	}
