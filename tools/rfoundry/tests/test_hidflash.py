@@ -132,6 +132,18 @@ class Cli(unittest.TestCase):
         self.assertEqual(flat[:len(app)], app)
         self.assertEqual(flat[G.DESC_ADDR - G.FLASH_BASE:G.DESC_ADDR - G.FLASH_BASE + 4], struct.pack("<I", G.DESC_MAGIC))
 
+    def test_codec_tool_takes_the_update_file(self):
+        # make's codec step (tools/codec_auto.py -> tools/k22f_codec.py) finds and merges a .sgl in codecs/ as it is
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+        import k22f_codec as K
+        stock = open(self.stock, "rb").read()
+        self.assertEqual(K.identify(stock), "synthetic")
+        app = open(self.app, "rb").read()
+        spec, merged, _ = K.merge_file(stock, app)
+        self.assertIs(spec, self.spec)
+        self.assertEqual(merged[:len(app)], app)
+        self.assertIsNone(K.identify(b"SGL!" + bytes(5000)))	# a damaged update file matches nothing
+
     def test_flash_simulated_and_dry_run(self):
         rc, log = self.run_cli(["flash", self.app, "--board", BOARD, "--stock", self.stock, "--simulate", "blank", "--yes"])
         self.assertEqual(rc, 0, log)

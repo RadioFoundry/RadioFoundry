@@ -84,7 +84,8 @@ About 30 million instructions a second at 8 kHz, a third of the 95 MHz core cloc
 stock firmware as a flat flash image, places the codec as above and writes `build/gd77/rfoundry_gd77_codec.bin`, a flat image
 from flash 0x4000 for the radio's update path ([hardware-gd77.md](hardware-gd77.md) 10). The tool refuses a file that is
 not one of the seven builds, writes only under `build/` or outside the tree, and never stores the codec anywhere else.
-Unpacking the radio's update file into the flat image is a separate step that this repository does not provide yet.
+The tool also takes the radio's update file (`.sgl`) as the stock file: it unpacks it into the flat image first
+([update-gd77.md](update-gd77.md) 2), so the file from the maker's site can go into `codecs/` as it is.
 
 ## Verification
 
