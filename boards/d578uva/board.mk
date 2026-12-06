@@ -16,10 +16,10 @@ MCU_DEFS   += $(D578UV_DEFS)
 # The deepest chains here end in a NAND read's lock, under which a kernel assert would capture the crash
 # (crash_assert: its 88 bytes and the kernel's 136). The radio task's (a DMR data receive into the IP gateway's TFTP
 # write, down to a NAND page move) is 2952 bytes, the host task's (a debug link key store) 2248, the UI's 1752, the
-# start task's (a codeplug import's zone write) 2312, input 368 and USB 568, the default and maximal builds alike.
-# With make stack-check's overhead and margin (336 bytes) that's 824, 648, 524, 664, 180 and 228 words, 4 to 16
+# start task's (a codeplug import's zone write) 2408, input 368 and USB 568, the default and maximal builds alike.
+# With make stack-check's overhead and margin (336 bytes) that's 824, 648, 524, 688, 180 and 228 words, 4 to 16
 # bytes to spare
-MCU_DEFS   += -DRADIO_TASK_STACK=824 -DHOSTLINK_TASK_STACK=648 -DUI_TASK_STACK_WORDS=524 -DSTART_TASK_STACK=664
+MCU_DEFS   += -DRADIO_TASK_STACK=824 -DHOSTLINK_TASK_STACK=648 -DUI_TASK_STACK_WORDS=524 -DSTART_TASK_STACK=688
 MCU_DEFS   += -DINPUT_TASK_STACK=180 -DUSB_TASK_STACK=228
 # The debug log ring (core/debuglink/dlog.h): 1 KB, about 15 lines, for RAM
 MCU_DEFS   += -DDLOG_RING_BYTES=1024
