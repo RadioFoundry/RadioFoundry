@@ -7258,6 +7258,43 @@ static void test_modem_voice(void)
 	hear_call(true, 3100, 3107777, 2, 1, false);	// not in the listen list: shown, not played
 	CHECK(d->state == RDMR_RX_OTHER && !hw.audio);
 }
+
+#if CONFIG_DMR_PRIVACY
+// Privacy on a modem that plays the voice itself: the frames through the MCU (HAL_VF_CODEC) while a key is on, so
+// the stack can scramble them. A clear call's frames go to the decoder as heard; an over's come from the encoder
+static hal_dmr_modem_t cv_modem;
+static int cv_vf = -1, cv_played, cv_encoded;
+static void cv_voice_frames(uint8_t mode) { cv_vf = mode; }
+static void cv_play(const uint8_t ambe72[9]) { (void)ambe72; cv_played++; }
+static bool cv_rec(uint8_t ambe72[9]) { memset(ambe72, cv_encoded++ & 0xFF, 9); return true; }
+
+static void test_modem_voice_codec(void)
+{
+	cv_modem = sim_modem;
+	cv_modem.voice_frames = cv_voice_frames;
+	cv_modem.play_frame = cv_play;
+	cv_modem.rec_frame = cv_rec;
+	board.dmr = &cv_modem;
+	dmr_start(false);
+	CHECK(cv_vf == HAL_VF_OFF);
+	req(RREQ_DMR_PRIVACY, (int32_t)((1u << 16) | 7u));
+	CHECK(sm.view.dmr.privacy && cv_vf == HAL_VF_CODEC);
+	hear_call(true, 201, 3101234, 2, 1, true);
+	CHECK(cv_played == 18);
+	run(500);
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(sm.view.state == RS_TX && cv_encoded >= 30);
+	req(RREQ_PTT, 0);
+	run(1000);
+	req(RREQ_DMR_PRIVACY, 0);
+	CHECK(!sm.view.dmr.privacy && cv_vf == HAL_VF_OFF);
+	cv_played = 0;
+	hear_call(true, 201, 3101234, 2, 1, true);
+	CHECK(cv_played == 0);	// the modem plays the call itself
+	board.dmr = &sim_modem;
+}
+#endif
 #endif
 
 // RADIO op 35, the test TX limit (tx_limit.h): flags, a count, the frequencies; bad arguments change nothing
@@ -9325,6 +9362,7 @@ static void test_modem_voice_nxdn(void)
 	board.dmr = &sim_modem;
 	CHECK(!radio_nxdn_modem_voice());	// no play hooks: the DMR side's voice path, as before
 }
+
 #endif
 
 static void test_nxdn_tx(void)
@@ -12458,6 +12496,9 @@ int main(void)
 	test_modem_voice();
 #if CONFIG_NXDN
 	test_modem_voice_nxdn();
+#endif
+#if CONFIG_DMR_PRIVACY
+	test_modem_voice_codec();
 #endif
 	printf("# radioCoreTestModemVoice: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;

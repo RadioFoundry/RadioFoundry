@@ -1934,6 +1934,24 @@ static bool hear_all_on(const radio_sm_t *sm)
 	return sm->hear_all_latch;
 }
 
+#if CONFIG_DMR_PRIVACY
+// A modem with its own vocoder, on a channel with privacy or a key: the voice frames through the MCU, so the stack
+// scrambles and descrambles them (hal_vf_mode_t). The hotspot sets its own route
+static bool modem_codec;
+static void modem_codec_set(const radio_sm_t *sm, bool on)
+{
+	const hal_dmr_modem_t *m = board.dmr;
+
+	if (sm->hotspot || !board_modem_voice() || m == NULL || m->voice_frames == NULL)
+		return;
+	modem_codec = on && m->rec_frame != NULL && m->play_frame != NULL;
+	m->voice_frames(modem_codec ? HAL_VF_CODEC : HAL_VF_OFF);
+}
+#define MODEM_CODEC	modem_codec
+#else
+#define MODEM_CODEC	false
+#endif
+
 static void dmr_configure(radio_sm_t *sm)
 {
 	const channel_t *ch = &sm->view.ch;
@@ -2076,6 +2094,9 @@ static void dmr_configure(radio_sm_t *sm)
 	find_name(sm, cfg.talk_target.id, !cfg.talk_target.private_call, sm->view.dmr.target_name);
 	sm->view.dmr.alias_tx = alias;
 	sm->view.dmr.privacy = privacy;
+#if CONFIG_DMR_PRIVACY
+	modem_codec_set(sm, privacy);
+#endif
 }
 
 // The VFO's talk target (typed, a contact): a setting of the VFO, kept with it, and in force from now on
@@ -2271,18 +2292,22 @@ static bool sfr_rpt_begin(radio_sm_t *sm)
 #endif
 
 // A modem with its own voice (CAP_MODEM_VOICE): the stack still paces the call's bursts, but nothing it gives the
-// modem is voiced and nothing it hears is played. The modem keys its vocoder and speaker path itself
+// modem is voiced and nothing it hears is played. The modem keys its vocoder and speaker path itself. With the
+// frames through the MCU (MODEM_CODEC) the encoder's frames are the source and the decoder plays what the stack gives
 static bool modem_voice_next(uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
 {
 	(void)ctx;
+	if (MODEM_CODEC)
+		return board.dmr->rec_frame(ambe72);
 	memset(ambe72, 0, DMR_AMBE_FRAME_BYTES);
 	return true;
 }
 
 static void modem_voice_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
 {
-	(void)ambe72;
 	(void)ctx;
+	if (MODEM_CODEC)
+		board.dmr->play_frame(ambe72);
 }
 
 static void modem_voice_lost(void *ctx)

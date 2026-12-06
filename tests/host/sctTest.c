@@ -764,6 +764,22 @@ static void test_dmr_data_tx(void)
 	CHECK(count_ev(DMR_EV_TX_DONE) == 1);
 }
 
+// A PI header goes as its 10 information octets, as a CSBK does: the chip adds the CRC and refuses 9 (NAK 06)
+static void test_dmr_pi_header_tx(void)
+{
+	const uint8_t *d;
+	uint8_t n;
+
+	start();
+	sct_dmr_poll(5000);
+	CHECK(tx_begin_answered(DMR_TIMING_ASAP, 1, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t b = burst(DMR_BURST_PI_HEADER, 0, 12);
+	CHECK(m->tx_queue(&b));
+	d = sent_field(nsent - 1, SCT_F_DATA_FRAME, &n);
+	CHECK(d != NULL && d[0] == DMR_BURST_PI_HEADER && d[1] == 10 && n == 12);
+	m->tx_abort();
+}
+
 // A chip that answers no frame with `43 00`, only with ACK 0x0A once its frames are on the air (two slots after the
 // send or later, and once for frames sent back to back): the frames still go a slot apart, and the transmission ends
 // on the 0x0A after the last one
@@ -1794,7 +1810,7 @@ static void test_dmr_voice_frames(void)
 
 	start();
 	CHECK(m->voice_frames != NULL);
-	m->voice_frames(true);
+	m->voice_frames(HAL_VF_RELAY);
 	CHECK(nsent == 4);	// not before the start is answered
 	answer_start(t);
 	CHECK(nsent == 6 && pkt_is(4, SCT_TYPE_CONTROL, block, sizeof(block)) &&
@@ -1877,7 +1893,69 @@ static void test_dmr_voice_frames(void)
 	sct_dmr_poll(t + 300);
 	CHECK(nsent >= 2 && pkt_is(nsent - 1, SCT_TYPE_CONTROL, io_rx, sizeof(io_rx)));
 	nsent = 0;
-	m->voice_frames(false);
+	m->voice_frames(HAL_VF_OFF);
+	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)));
+	m->stop();
+}
+
+// The frames through the MCU for a stack that changes them (HAL_VF_CODEC, privacy). Receive: the decoder also takes
+// the MCU's frames, four to a block. Transmit: the encoder's frames to the MCU too, given by rec_frame in order
+static void test_dmr_voice_codec(void)
+{
+	static const uint8_t block[] = { SCT_F_CHAN_D, 0xFF, 0x00 };
+	static const uint8_t io_rx[] = { SCT_F_VOCODER_IO_SET, 0x0C }, io_tx[] = { SCT_F_VOCODER_IO_SET, 0x50 },
+			     io_off[] = { SCT_F_VOCODER_IO_SET, 0x00 };
+	static const uint8_t hdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	uint8_t rep[2 + 36], f[9];
+	uint32_t t = 1000;
+
+	start();
+	CHECK(m->play_frame != NULL && m->rec_frame != NULL);
+	m->voice_frames(HAL_VF_CODEC);
+	answer_start(t);
+	CHECK(nsent == 6 && pkt_is(4, SCT_TYPE_CONTROL, block, sizeof(block)) &&
+	      pkt_is(5, SCT_TYPE_CONTROL, io_rx, sizeof(io_rx)));
+
+	// Receive: the stack's frames to the decoder, a block once four are in
+	chip_packet(hdr, 12, 0x30, t);
+	sct_dmr_poll(t + 5);
+	int from = nsent;
+	for (uint8_t k = 0; k < 6; k++) {
+		memset(f, 0x70 + k, sizeof(f));
+		m->play_frame(f);
+	}
+	CHECK(nsent == from + 1);
+	const uint8_t *d = chan_d_sent(nsent - 1);
+	CHECK(d != NULL && d[0] == 0x70 && d[9] == 0x71 && d[35] == 0x73);
+	CHECK(!m->rec_frame(f));	// no encoder frames in receive
+
+	// Transmit: the encoder's block reported, its frames from rec_frame in order
+	t = 2000;
+	fake_now = t;
+	nsent = 0;
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	CHECK(nsent == 4 && pkt_is(2, SCT_TYPE_CONTROL, block, sizeof(block)) &&
+	      pkt_is(3, SCT_TYPE_CONTROL, io_tx, sizeof(io_tx)));
+	CHECK(!m->rec_frame(f));
+	rep[0] = SCT_F_CHAN_D;
+	rep[1] = 36;
+	for (uint8_t i = 0; i < 4; i++)
+		memset(&rep[2 + 9 * i], 0x90 + i, 9);
+	chip_packet(rep, sizeof(rep), 0x20, t + 30);
+	bool order = true;
+	for (uint8_t i = 0; i < 4; i++)
+		order = order && m->rec_frame(f) && f[0] == 0x90 + i && f[8] == 0x90 + i;
+	CHECK(order && !m->rec_frame(f));
+
+	// The frames of an over left behind go with it; back to receive, then off
+	chip_packet(rep, sizeof(rep), 0x20, t + 110);
+	m->tx_abort();
+	nsent = 0;
+	sct_dmr_poll(t + 300);
+	CHECK(nsent >= 2 && pkt_is(nsent - 1, SCT_TYPE_CONTROL, io_rx, sizeof(io_rx)));
+	CHECK(!m->rec_frame(f));
+	nsent = 0;
+	m->voice_frames(HAL_VF_OFF);
 	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)));
 	m->stop();
 }
@@ -3061,6 +3139,7 @@ int main(void)
 	test_dmr_start();
 	test_dmr_voice_tx();
 	test_dmr_data_tx();
+	test_dmr_pi_header_tx();
 	test_dmr_tx_answer_on_air();
 	test_dmr_rx();
 	test_dmr_rx_outbound();
@@ -3078,6 +3157,7 @@ int main(void)
 	test_dmr_carrier_settle();
 	test_dmr_carrier_late();
 	test_dmr_voice_frames();
+	test_dmr_voice_codec();
 	test_dmr_tx_early_end();
 	test_dmr_tx_fields();
 	test_dmr_codec_start();

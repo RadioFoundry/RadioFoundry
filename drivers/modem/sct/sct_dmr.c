@@ -137,7 +137,8 @@ static struct {
 
 	// Voice frames through the MCU (voice_frames): the vocoder route the chip has (VOCODER_IO_SET), a ring of
 	// VF_FRAMES (frames received for the voice bursts reported, or queued ones for the modulator), the next block
-	bool vf, vf_feed;
+	uint8_t vf;		// hal_vf_mode_t
+	bool vf_feed;
 	uint8_t vf_io, vf_head, vf_n;
 	uint32_t vf_next;
 	uint8_t vf_buf[VF_FRAMES * PLAY_FRAME_BYTES];
@@ -396,6 +397,8 @@ static void vf_clear(void)
 	s.vf_head = 0;
 	s.vf_n = 0;
 	s.vf_feed = false;
+	if (s.vf == HAL_VF_CODEC && !s.play && !s.rec)
+		s.play_n = s.rec_n = 0;	// the decoder's part block and the encoder's frames (rec_frame) of a call before
 }
 
 // With the ring full the oldest goes
@@ -427,7 +430,9 @@ static bool vf_take(uint8_t *f)
 static void vf_route(void)
 {
 	static const uint8_t block[3] = { SCT_F_CHAN_D, CHAN_D_CTL_LEN, CHAN_D_CTL_4FRAMES };
-	uint8_t io = !s.vf ? 0u : s.tx != TX_IDLE ? VOCODER_IO_MOD_IN : VOCODER_IO_DEMOD_OUT;
+	bool codec = s.vf == HAL_VF_CODEC;
+	uint8_t io = s.vf == HAL_VF_OFF ? 0u : s.tx != TX_IDLE ? (uint8_t)(VOCODER_IO_MOD_IN | (codec ? VOCODER_IO_MCU_OUT : 0u)) :
+		(uint8_t)(VOCODER_IO_DEMOD_OUT | (codec ? VOCODER_IO_MCU_IN : 0u));
 	sct_pkt_t p;
 
 	if (!s.running || s.start_wait || io == s.vf_io)
@@ -493,10 +498,10 @@ static void vf_feed_start(void)
 static uint8_t frame_len(uint8_t kind)
 {
 	switch (kind) {
-	case DMR_BURST_PI_HEADER:
 	case DMR_BURST_VOICE_LC_HEADER:
 	case DMR_BURST_TERMINATOR_LC:
-		return 9;	// the LC (or PI) without its RS parity / CRC: the chip adds it
+		return 9;	// the LC without its RS parity: the chip adds it
+	case DMR_BURST_PI_HEADER:	// 10 octets like a CSBK: 9 is refused (NAK 06)
 	case DMR_BURST_CSBK:
 	case DMR_BURST_MBC_HEADER:
 	case DMR_BURST_DATA_HEADER:
@@ -1377,6 +1382,10 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 			rec_put(d, n);
 			continue;
 		}
+		if (id == SCT_F_CHAN_D && s.vf == HAL_VF_CODEC && s.running && s.tx != TX_IDLE) {
+			rec_put(d, n);	// the encoder's, for rec_frame
+			continue;
+		}
 		if (id == SCT_F_CHAN_D && s.vf && s.running && s.tx == TX_IDLE) {
 			for (uint8_t at = 0; (uint8_t)(n - at) >= PLAY_FRAME_BYTES; at = (uint8_t)(at + PLAY_FRAME_BYTES))
 				vf_put(d + at);
@@ -1464,7 +1473,7 @@ static bool x_play_begin(void)
 
 static void x_play_frame(const uint8_t ambe72[PLAY_FRAME_BYTES])
 {
-	if (!s.play)
+	if (!s.play && !(s.vf == HAL_VF_CODEC && s.running && s.tx == TX_IDLE))
 		return;
 	memcpy(&s.play_buf[s.play_n * PLAY_FRAME_BYTES], ambe72, PLAY_FRAME_BYTES);
 	if (++s.play_n == PLAY_FRAMES)
@@ -1538,7 +1547,7 @@ refused:
 
 static bool x_rec_frame(uint8_t ambe72[PLAY_FRAME_BYTES])
 {
-	if (!s.rec || s.rec_n == 0)
+	if ((!s.rec && !(s.vf == HAL_VF_CODEC && s.running && s.tx != TX_IDLE)) || s.rec_n == 0)
 		return false;
 	memcpy(ambe72, &s.rec_buf[s.rec_head * PLAY_FRAME_BYTES], PLAY_FRAME_BYTES);
 	s.rec_head = (uint8_t)((s.rec_head + 1u) % REC_FRAMES);
@@ -2052,16 +2061,16 @@ LOCKED_VOID(rec_end, (void), ())
 LOCKED(bool, pcm_start, (int16_t *buf, audio_block_cb_t cb, void *ctx), (buf, cb, ctx))
 LOCKED_VOID(pcm_tx, (bool on), (on))
 // The voice frames through the MCU or the chip's own vocoder alone; the route follows at the next poll
-static void x_voice_frames(bool on)
+static void x_voice_frames(uint8_t mode)
 {
-	if (s.vf == on)
+	if (s.vf == mode)
 		return;
-	s.vf = on;
+	s.vf = mode;
 	vf_clear();
 	vf_route();
 }
 
-LOCKED_VOID(voice_frames, (bool on), (on))
+LOCKED_VOID(voice_frames, (uint8_t mode), (mode))
 
 static void m_pcm_stop(void)
 {

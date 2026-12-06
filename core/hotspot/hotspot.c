@@ -502,7 +502,7 @@ bool hotspot_start(uint32_t now_ms)
 	}
 	enter_tried = false;
 	if (modem->voice_frames != NULL) {
-		modem->voice_frames(true);	// a modem with its own vocoder: the voice through us, both ways
+		modem->voice_frames(HAL_VF_RELAY);	// a modem with its own vocoder: the voice through us, both ways
 	}
 	modem->rx_lock_slot(0);
 	modem->set_cc_filter((int8_t)cc);
@@ -538,7 +538,7 @@ void hotspot_stop(void)
 		modem->tx_abort();
 	}
 	if (modem->voice_frames != NULL) {
-		modem->voice_frames(false);
+		modem->voice_frames(HAL_VF_OFF);
 	}
 	modem->stop();
 	running = false;

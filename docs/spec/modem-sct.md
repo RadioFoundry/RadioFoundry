@@ -169,8 +169,8 @@ Frame lengths by kind:
 
 | Kind | Bytes |
 | --- | --- |
-| voice LC header, terminator, PI header (LC kinds) | 9 |
-| CSBK, MBC header, data header | 10 |
+| voice LC header, terminator (LC kinds) | 9 |
+| PI header, CSBK, MBC header, data header | 10 (9 for a PI header is refused, NAK 06) |
 | MBC continuation, rate 1/2 data, idle | 12 |
 | rate 3/4 data | 18 |
 | rate 1 data | 24 |
@@ -270,8 +270,8 @@ the answer is never taken as a frame's answer or a NAK, OK or not.
   is reported as a voice burst with the LC embedded, as a burst-level modem reports it, so the stack takes the call
   as a late entry. Reported as a header, the call showed as heard from its start.
 - CSBK, MBC header and data header come with the CRC the chip already checked. The engine rebuilds the CRC-CCITT
-  with its mask, so the stack sees 12 bytes as from a burst-level modem. The chip gives a PI header as 9 bytes without
-  its CRC, like an LC.
+  with its mask, so the stack sees 12 bytes as from a burst-level modem. A PI header comes the same way (10 bytes,
+  mask 0x6969).
 - The chip reports a voice call by its header (each repeat, when the board has DMR_CALL_OPTION report them), or by
   the first superframe's LC on a late entry. From there the engine reports a voice burst without payload every
   60 ms, from burst A (a late entry's LC is burst A itself), at most 4 catching up at once, until the terminator,
@@ -406,19 +406,27 @@ at the same priority the two take turns a tick at a time, and a poll held off pa
 leave the modulator without symbols. A microphone block that arrives while the callback still runs is dropped
 (`pcm_mic_lost`). `pcm_stop` waits for a running callback to end, so the caller's buffer is free when it returns.
 
-### 7.5 Voice frames for the hotspot (`voice_frames`)
+### 7.5 Voice frames through the MCU (`voice_frames`)
 
-The hotspot turns the routing on for its session (`hal_dmr_modem_t.voice_frames`). The driver sets it from the
-transmit state and resends it only when it changes; `01 FF 00` goes ahead of each nonzero value.
+`hal_dmr_modem_t.voice_frames` takes a mode. The driver sets the route from the mode and the transmit state, and
+resends it only when it changes; `01 FF 00` goes ahead of each nonzero value.
+
+| Mode | Used by | Receive | Transmit |
+| --- | --- | --- | --- |
+| `HAL_VF_RELAY` | the hotspot, for its session | 0x04: the frames go into the received voice bursts, and the chip still plays them | 0x40: the queued bursts' frames go to the modulator |
+| `HAL_VF_CODEC` | a channel with privacy or an AES key (`radio_sm`) | 0x0C: the frames go into the voice bursts, and the decoder plays only what `play_frame` gives it | 0x50: the encoder's frames come to the MCU (`rec_frame`), and the queued bursts' frames go to the modulator |
+| `HAL_VF_OFF` | everything else | 0 | 0 |
 
 | Step | What the driver does |
 | --- | --- |
-| Receive | `VOCODER_IO_SET` 0x04. The 36-byte `CHAN_D` reports go into a ring of 32 frames (full: the oldest is dropped, `vf_lost`). Each voice burst reported takes three frames from the ring for its payload; the burst waits up to 60 ms for them, and a short ring fills the rest with the silence frame (`vf_rx_short`) |
-| Transmit | `VOCODER_IO_SET` 0x40 from `tx_begin`. Each queued voice burst puts its three frames into the ring. At the first voice burst two 36-byte blocks go to the chip, then one each 80 ms; a short ring pads a block with the silence frame (`vf_tx_short`) |
-| End | back to 0x04 at the end of the transmission; 0 when the hotspot turns the routing off or the engine stops |
+| Receive | The 36-byte `CHAN_D` reports go into a ring of 32 frames (full: the oldest is dropped, `vf_lost`). Each voice burst reported takes three frames from the ring for its payload; the burst waits up to 60 ms for them, and a short ring fills the rest with the silence frame (`vf_rx_short`). In codec mode, `play_frame` collects four frames into one `CHAN_D` block for the decoder (`play_blocks`) |
+| Transmit | From `tx_begin`. Each queued voice burst puts its three frames into the ring. At the first voice burst two 36-byte blocks go to the chip, then one each 80 ms; a short ring pads a block with the silence frame (`vf_tx_short`). In codec mode, the encoder's `CHAN_D` reports fill the `rec_frame` ring instead of the receive ring |
+| End | back to the receive route at the end of the transmission; 0 when the mode is off or the engine stops. A mode change clears both rings |
 
-Checked on a radio: a bench call's frames reached the host bit for bit in order, and the frames a host sent were heard
-on air bit for bit in order. Debug link: `sct_vf=io,rx,rx_short,tx_blocks,tx_short,lost`, where the board shows it.
+Checked on a radio. Relay: a bench call's frames reached the host bit for bit in order, and the frames a host sent were
+heard on air bit for bit in order. Codec: a basic privacy over, descrambled, matches a clear over; a received privacy
+call's frames all reach the decoder; an AES over carries the PI header and its frames. Debug link:
+`sct_vf=io,rx,rx_short,tx_blocks,tx_short,lost,play_blocks`, where the board shows it.
 
 ## 8. Board glue
 
