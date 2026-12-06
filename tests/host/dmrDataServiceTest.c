@@ -1717,6 +1717,41 @@ static void testConfirmedRx(void)
 	decodeTx = true;
 }
 
+static void testConfirmedRxPeerEviction(void)
+{
+	const uint32_t first = 3001;
+	const uint8_t pdu[20] = { 0x45 };
+	dmrBurst_t b[3];
+	uint32_t firstAt = 0;
+
+	reset();
+	decodeTx = false;
+	int heard = packetsHeard;
+	for (uint32_t src = first; src < first + 5; src++)
+	{
+		int n = dmrDataBuildConfirmed(DMR_SAP_IP, OUR_ID, src, pdu, sizeof(pdu), DMR_TYPE_RATE_3_4, 0, true, 0, 0, b, 3);
+		CHECK(n == 3);
+		rxBursts(b, n);
+		if (src == first)
+		{
+			firstAt = millis;
+		}
+		runMainTask(200);
+	}
+	CHECK(packetsHeard == heard + 5);
+
+	// The first sender missed our ACK and retries after four other senders were served.
+	runMainTask((int)(firstAt + DMR_IPC_RESPONSE_MS - millis));
+	int n = dmrDataBuildConfirmed(DMR_SAP_IP, OUR_ID, first, pdu, sizeof(pdu), DMR_TYPE_RATE_3_4, 0, false, ~0ULL, 0, b, 3);
+	CHECK(n == 3);
+	int lists = txLists;
+	rxBursts(b, n);
+	runMainTask(200);
+	CHECK(txLists == lists + 1 && lastTxCount == 1 && lastTx[0].payload[9] == DMR_RESPONSE_ACK(0));
+	CHECK(packetsHeard == heard + 5);
+	decodeTx = true;
+}
+
 // A built packet handed to the service whole (as the reassembly gives it), optionally as confirmed data
 static void receiveBuilt(const dmrBurst_t *bursts, int count, bool confirmed, uint8_t sendSeq)
 {
@@ -2789,6 +2824,7 @@ int main(void)
 	testIpAirMtu();
 	testIpAddresses();
 	testConfirmedRx();
+	testConfirmedRxPeerEviction();
 	testIpText();
 	testNmeaPosition();
 	testNotForUsIsolation();

@@ -338,7 +338,8 @@ tools/rfoundry_debug.py data ip-settings all        # compress every UDP packet
 ```
 
 Packets to a radio can also go as confirmed data. The other radio acknowledges each packet, and the radio sends again
-what didn't arrive. By default it makes 4 tries in all. Name up to two destinations (DMR IDs) or UDP ports:
+if it gets no acknowledgment. On receive, the radio acknowledges a recognized retry again without forwarding another
+copy to the PC. By default the sender makes 4 tries in all. Name up to two destinations (DMR IDs) or UDP ports:
 
 ```
 tools/rfoundry_debug.py data ip-settings auto rules id=9991234 port=161 tries=4
