@@ -6135,6 +6135,18 @@ static void test_side_keys(void)
 	CHECK(ui_svc_setting_get(UI_SET_KEY_FIRST) == KEYFN_MONITOR_TOGGLE &&
 	      got_keymap[1].short_action == ACT_MONITOR_TOGGLE);
 	CHECK(got_keymap[2].long_action == ACT_MONITOR_TOGGLE);
+	// The key map in use, as dual watch reads it for its arrows (#1434): Settings > Keys counts, press and long press
+	CHECK(ui_svc_key_has_action(ACT_MONITOR_TOGGLE) && !ui_svc_key_has_action(ACT_AB));
+	cp_quick[1] = KEYFN_AB;
+	cp_quick[2] = 0;
+	cp_serial++;
+	ui_svc_keys_poll();
+	CHECK(ui_svc_key_has_action(ACT_AB) && !ui_svc_key_has_action(ACT_MONITOR_TOGGLE));
+	cp_quick[1] = 0;
+	cp_quick[2] = KEYFN_AB << 8;
+	cp_serial++;
+	ui_svc_keys_poll();
+	CHECK(got_keymap[1].short_action == ACT_MONITOR && ui_svc_key_has_action(ACT_AB));
 	cp_quick[1] = KEYFN_SCAN;
 	cp_quick[2] = KEYFN_ZONE_UP << 8;
 	cp_serial++;
