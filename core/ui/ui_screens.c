@@ -269,11 +269,6 @@ const char *ui_power_name(uint8_t p, uint32_t tx_hz)
 	return board_power_name(p, tx_hz);
 }
 
-static uint8_t channel_power(const radio_view_t *v)
-{
-	return v->ch.power == CODEPLUG_POWER_DEFAULT ? board.power_default : v->ch.power;
-}
-
 void ui_bands_text(char *out, size_t len, bool tx)
 {
 	sbuf_t b;
@@ -390,6 +385,14 @@ static void gps_icon(int x, int y, const gps_glyph_t *g, uint8_t state, color_t 
 	}
 }
 #endif
+
+// Repeat, talkaround (direct) or reverse, as the status strip and the key's toast show them
+const char *ui_split_word(uint8_t split)
+{
+	static const tr_id_t words[RADIO_SPLIT_COUNT] = { TRN(TOP_CHIP_REPEAT, "RPT"), TRN(TOP_CHIP_TALKAROUND, "DIR"),
+							  TRN(TOP_CHIP_REVERSE, "RVS") };
+	return tr(words[split < RADIO_SPLIT_COUNT ? split : 0]);
+}
 
 // A word after the mode, with a space either side, where the strip has room for it: measured, since a translation may
 // be longer than the English
@@ -551,6 +554,9 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	else if (v->roam.state == RROAM_STATE_SEARCH && strip_fits(f, lx, rx, TR(TOP_CHIP_ROAM, "ROAM")))
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_ROAM, "ROAM"), swarn);	// searching the zone's sites
 #endif
+	// Talkaround and reverse: the frequencies aren't the channel's (radio-features.md 6.3)
+	else if (v->split != RADIO_SPLIT_OFF && !v->aprs_tx && strip_fits(f, lx, rx, ui_split_word(v->split)))
+		lx = gfx_text(f, lx + f->w, ty, ui_split_word(v->split), swarn);
 	else if (v->monitor && !v->aprs_tx && strip_fits(f, lx, rx, "MON"))
 		lx = gfx_text(f, lx + f->w, ty, "MON", swarn);
 #if CONFIG_USB_NETWORK && CONFIG_HOSTLINK
@@ -1120,10 +1126,11 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 #endif
 	const ui_layout_t *L = &ui_layout;
 	const font_t *f = L->medium;
-	char buf[40];
+	char buf[60];	// a channel's three forms: up to 57 bytes ("1296.94375 MHz +300.125M" ...)
 	sbuf_t b;
 	sb_init(&b, buf, sizeof buf);
 	color_t c = ui_col.fg;
+	bool arrow = true;
 	if (v->ch.mode == RADIO_MODE_DMR) {
 		sb_str(&b, TR(WHY_DMR_NOT_IN_BUILD, "DMR: not in this build"));
 		c = ui_col.warn;
@@ -1132,7 +1139,10 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		   v->p25.trunk != RADIO_P25_TRUNK_OFF) {
 		// What the follower does, and with the transmit side on, how far it is from talking: registering, the
 		// talk group once PTT can ask for it, a request's state
-		bool txs = (v->p25.flags & RADIO_P25_TRUNK_TX) != 0;
+		// A blocked system is listen only whatever the flag says: it reads as one, never as "Registering". Idle on
+		// the control channel, a system that can't transmit (blocked, or set to listen only) says "RX only", as a
+		// conventional RX-only channel does; a call still reads "Following TG n"
+		bool txs = (v->p25.flags & RADIO_P25_TRUNK_TX) != 0 && v->p25.treg != P25_REG_BLOCKED;
 		if (v->p25.trunk == RADIO_P25_TRUNK_HUNT) {
 			sb_str(&b, TR(HOME_STATE_P25T_HUNT, "Finding system"));
 			c = ui_col.dim;
@@ -1153,7 +1163,11 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg != P25_REG_NO_TX) {
 			sb_str(&b, "TG ");
 			sb_u32(&b, v->p25.talk, 1);
+		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && !txs) {
+			sb_str(&b, TR(WORD_RX_ONLY, "RX only"));
+			c = ui_col.warn;
 		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL) {
+			// the transmit side is on but this control channel has no inbound frequency
 			sb_str(&b, TR(HOME_STATE_P25T_CONTROL, "Control channel"));
 		} else if (v->p25.treq == P25_REQ_TALK) {
 			sb_str(&b, "TG ");
@@ -1185,15 +1199,29 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		sb_u32(&b, v->nxdn.talk, 1);
 #endif
 	} else {
-		// " MHz" goes before the frequency is cut (font.h alternates)
+		// A channel shows the frequency it listens on, as dual watch does, and a repeater's offset after it: no
+		// other row has either (#1031). Where PTT goes, with the arrow, only while PTT is held (transmitting, or
+		// refused: an out-of-band refusal needs the TX frequency in view) and in the VFO, whose receive frequency
+		// is the large one above. " MHz", then the offset, go before the frequency is cut (font.h alternates)
+		arrow = v->vfo || v->state == RS_TX || v->state == RS_TX_DENIED;
+		uint32_t hz = arrow ? v->ch.tx_hz : v->ch.rx_hz;
 		sb_str(&b, TEXT_ALT_OPEN);
-		sb_freq(&b, v->ch.tx_hz);
-		sb_str(&b, " MHz" TEXT_ALT_NEXT);
-		sb_freq(&b, v->ch.tx_hz);
+		sb_freq(&b, hz);
+		sb_str(&b, " MHz");
+		if (!arrow && v->ch.tx_hz != v->ch.rx_hz) {
+			sb_chr(&b, ' ');
+			sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
+			sb_str(&b, TEXT_ALT_NEXT);
+			sb_freq(&b, hz);
+			sb_chr(&b, ' ');
+			sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
+		}
+		sb_str(&b, TEXT_ALT_NEXT);
+		sb_freq(&b, hz);
 		sb_str(&b, TEXT_ALT_CLOSE);
 	}
 	// Too wide: shorter text, never a smaller font
-	int x = gfx_text(f, 0, L->talk_y, GLYPH_ARROW, ui_col.dim);	// no space, on purpose: as on DMR's talk line
+	int x = arrow ? gfx_text(f, 0, L->talk_y, GLYPH_ARROW, ui_col.dim) : 0;	// no space, on purpose: as on DMR's talk line
 	char fit[40];
 	gfx_text_fit(f, buf, gfx_width() - x, fit, sizeof fit);
 	gfx_text(f, x, L->talk_y, fit, c);
@@ -1238,7 +1266,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		}
 		return;
 	}
-	bool pw_temp = v->power != channel_power(v);
+	bool pw_temp = (v->temp & RADIO_TEMP_POWER) != 0;
 	if (v->ch.mode == RADIO_MODE_P25) {
 		// No sub-audio tone, always 12.5 kHz, no FM squelch: the power, then the NAC heard (F7E: any)
 		if (pw_temp)
@@ -1364,11 +1392,11 @@ static uint8_t trunk_why(const radio_view_t *v)
 }
 #endif
 
-static const char *deny_reason(const radio_view_t *v, char *buf, size_t len)
+const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t len)
 {
 	sbuf_t b;
 	sb_init(&b, buf, len);
-	switch (v->tx_deny) {
+	switch (why) {
 	case TXDENY_RX_ONLY: sb_str(&b, TR(DENY_WHY_RX_ONLY, "This channel is RX only")); break;
 	case TXDENY_BAND: {
 		char bands[32];
@@ -1380,6 +1408,8 @@ static const char *deny_reason(const radio_view_t *v, char *buf, size_t len)
 	case TXDENY_TIMEOUT: sb_str(&b, TR(DENY_WHY_TIMEOUT, "TX time-out reached")); break;
 	case TXDENY_CEASED: sb_str(&b, TR(DENY_WHY_SYSTEM_STOPPED, "System stopped TX")); break;
 	case TXDENY_NO_FREQ: sb_str(&b, TR(DENY_WHY_NO_TX_FREQ, "No TX frequency set")); break;
+	case TXDENY_AES_KEY: sb_str(&b, TR(WHY_AES_KEY, "AES key or TX disabled")); break;
+	case TXDENY_AES_WAIT: sb_str(&b, TR(WHY_AES_WAIT, "AES: saving, try again")); break;
 	case TXDENY_MODE: sb_str(&b, TR(WHY_MODE_NOT_IN_BUILD, "Mode: not in this build")); break;
 	case TXDENY_NO_CODEC: sb_str(&b, TR(WHY_NO_CODEC, "No codec: voice off")); break;
 	case TXDENY_NO_DMR: sb_str(&b, TR(DENY_WHY_MODEM_NOT_RUNNING, "DMR modem not running")); break;
@@ -1395,6 +1425,10 @@ static const char *deny_reason(const radio_view_t *v, char *buf, size_t len)
 	case TXDENY_REFUSED: sb_str(&b, TR(DENY_WHY_RADIO_REFUSED, "Radio refused to send")); break;
 	case TXDENY_BENCH: sb_str(&b, TR(DENY_WHY_AIR_BENCH, "Air bench: PTT off")); break;
 	case TXDENY_AIR_NO_TX: sb_str(&b, TR(DENY_WHY_AIR_NO_TX, "This mode: receive only")); break;
+	case TXDENY_NOT_DMR: sb_str(&b, TR(SHARE_BANNER_TRY_ON_DMR, "Try again on a DMR channel")); break;
+	case TXDENY_DATA_ENCRYPTED:
+		sb_str(&b, TR(DENY_WHY_DATA_ENCRYPTED, "Encrypted channels can't send text"));
+		break;
 #if CONFIG_P25_TRUNK || CONFIG_DMR_TRUNK
 	case TXDENY_TRUNK:
 		switch (trunk_why(v)) {
@@ -1403,6 +1437,7 @@ static const char *deny_reason(const radio_view_t *v, char *buf, size_t len)
 		case RADIO_TRUNK_WHY_DENIED: sb_str(&b, TR(DENY_WHY_P25T_DENIED, "System denied the call")); break;
 		case RADIO_TRUNK_WHY_NO_ANSWER: sb_str(&b, TR(DENY_WHY_P25T_NO_ANSWER, "No answer from system")); break;
 		case RADIO_TRUNK_WHY_NO_CHAN: sb_str(&b, TR(DENY_WHY_P25T_NO_CHAN, "Voice channel unusable")); break;
+		case RADIO_TRUNK_WHY_BLOCKED: sb_str(&b, TR(DENY_WHY_P25T_WACN_BLOCKED, "RX-only system: no TX")); break;
 		case RADIO_TRUNK_WHY_OTHER_SYS: sb_str(&b, TR(DENY_WHY_TRUNK_OTHER_SYS, "Another system heard")); break;
 		case RADIO_TRUNK_WHY_OTHER_KIND: sb_str(&b, TR(DENY_WHY_TRUNK_OTHER_KIND, "Incompatible system")); break;
 		case RADIO_TRUNK_WHY_REG_REFUSED: sb_str(&b, TR(DENY_WHY_TRUNK_REG_REFUSED, "Registration refused")); break;
@@ -1449,8 +1484,8 @@ static const char *deny_action(const radio_view_t *v)
 			return TR(DENY_FIX_CHECK_SYSTEM, "Check system settings");
 		if (trunk_why(v) == RADIO_TRUNK_WHY_REG_REFUSED)
 			return TR(DENY_FIX_ASK_TO_ADD_ID, "Ask to add your ID");	// the system doesn't know it
-		if (trunk_why(v) == RADIO_TRUNK_WHY_OTHER_KIND)
-			return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");	// no setting helps
+		if (trunk_why(v) == RADIO_TRUNK_WHY_OTHER_KIND || trunk_why(v) == RADIO_TRUNK_WHY_BLOCKED)
+			return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");	// no setting helps, nor a retry
 		return TR(DENY_FIX_RELEASE_AND_RETRY, "Release PTT, try again");
 #endif
 	default: return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");
@@ -1843,7 +1878,7 @@ static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s)
 			     v->roam.weak ? ui_col.warn : ui_col.fg) + f->w;
 	}
 #endif
-	bool pw_temp = v->power != channel_power(v);
+	bool pw_temp = (v->temp & RADIO_TEMP_POWER) != 0;
 	if (pw_temp)
 		x = gfx_text(f, x, L->chips_y, GLYPH_DOT, ui_col.warn);
 	x = gfx_text(f, x, L->chips_y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
@@ -2266,7 +2301,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 	}
 	case RS_TX_DENIED:
 		// One line only: the pill already says NO TX, so the line gives the reason
-		gfx_text_fit(sm, deny_reason(v, buf, sizeof buf), w, fit, sizeof fit);
+		gfx_text_fit(sm, ui_deny_text(v, v->tx_deny, buf, sizeof buf), w, fit, sizeof fit);
 		if (two) {
 			gfx_text(big, 0, y, TR(ACTIVITY_STATE_CANT_TRANSMIT, "Can't transmit"), ui_col.warn);
 			gfx_text(sm, 0, y2, fit, ui_col.fg);
@@ -2359,7 +2394,7 @@ static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 			return TR(HOME_HINT_DMON, "Digital monitor  Back off");
 	}
 #endif
-	if (v->temporary)
+	if (v->temp != 0)	// talkaround and reverse alone: nothing to save (radio-features.md 6.3)
 		return TR(HOME_HINT_UNSAVED, "Back undo  Hold OK save");
 #if CONFIG_DMR
 	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.target_manual)
@@ -3600,7 +3635,8 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
 	sb_str(&b, "CC");
 	sb_u32(&b, h->cc, 1);
 	sb_str(&b, " ");
-	sb_str(&b, ui_power_name(v->power, v->ch.tx_hz));
+	// What the hotspot keys; the radio's own power until the radio core has entered hotspot mode
+	sb_str(&b, ui_power_name(v->hotspot ? v->hs_power : v->power, h->tx_hz != 0 ? h->tx_hz : v->ch.tx_hz));
 	y = call_line(L->small, y, buf, ui_col.dim);
 	sb_init(&b, buf, sizeof buf);
 	if (h->src != 0) {
@@ -3680,7 +3716,7 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 	sb_init(&b, value, value_len);
 	switch (kind) {
 	case QT_POWER:
-		if (v->power != channel_power(v))
+		if (v->temp & RADIO_TEMP_POWER)
 			sb_str(&b, GLYPH_DOT);
 		sb_str(&b, ui_power_name(v->power, v->ch.tx_hz));
 		return true;

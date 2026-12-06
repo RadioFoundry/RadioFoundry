@@ -57,7 +57,7 @@ import * as diag from "../diag.js";
 import { initReporting, reportLine, reportingActive, errorNotice, reportButton, setAdapter } from "../report.js";
 import * as adapter from "./adapter.js";
 import * as crumbs from "./trail.js";
-import { missingApi, kitPanel, kitLine } from "./manual.js";
+import { missingApi, kitPanel, kitLine, supportNotices } from "./manual.js";
 import { showBetaNotice } from "./beta.js";
 import { DROP_OK, START_KEEP, currentBuild, planUpdate } from "./update.js";
 import { readDfuInfo, choiceFor, hwoptAction, pendingHwopt, majorsFor, runsOriginal, BOOTLOADER } from "./origversion.js";
@@ -848,8 +848,8 @@ function betaNotice() {
 	const beta = S.data?.site?.beta, href = betaLink(beta, location.href, VERSION_REF);
 	if (!href) return null;
 	return h("div", { class: "notice info beta-notice", role: "note" },
-		h("p", {}, h("strong", {}, t("flash.beta.title", { ref: beta })), " ", t("flash.beta.text")),
-		h("p", {}, h("a", { href }, t("flash.beta.link", { ref: beta }))));
+		h("p", {}, h("strong", {}, t("flash.testbuild.title", { ref: beta })), " ", t("flash.testbuild.text")),
+		h("p", {}, h("a", { href }, t("flash.testbuild.link", { ref: beta }))));
 }
 
 // A radio still in development (board.toml [status] below supported): on every step after it is picked
@@ -882,10 +882,9 @@ async function reset() {
 // start
 
 function startView() {
-	// one banner: both APIs missing (Safari, Firefox), or the one that is
+	// one banner: both APIs missing (Safari), or the one that is (Firefox: no WebUSB)
 	const usb = S.sim || usbSupported(), serial = S.sim || serialSupported();
-	const support = !usb && !serial ? [notice(t("flash.support.none"), "bad")]
-		: [!usb && notice(t("flash.support.usb"), "bad"), !serial && notice(t("flash.support.serial"), "bad")].filter(Boolean);
+	const support = supportNotices({ usb, serial }).map(([key, level]) => notice(t(key), level));
 	if (support.length) support.push(notice(t("flash.kit.start"), "info"));
 	const choice = (task, icon) => h("button", { class: "choice", type: "button", onclick: () => { S.task = task; S.step = 0; render(); } },
 		h("strong", {}, `${icon} ${t(`flash.task.${task}`)}`), h("span", { class: "small muted" }, t(`flash.task.${task}.text`)));
@@ -1681,7 +1680,7 @@ function originalBackupPanel() {
 			const kind = deviceKind(S.board, await tr.fingerprint?.());
 			if (!kind) throw new Error(t("flash.origbackup.unknown_device"));
 			status.replaceChildren(prog.el, h("p", {}, stop),
-				kind === "bootloader" ? notice(t("flash.origbackup.loader_note", { mb: spec.loader_spi / 0x100000 })) : null);
+				kind === "bootloader" ? notice(t("flash.origbackup.loader_note", { mb: spec.loader_spi / 0x100000 })) : "");
 			const res = await readOriginal(tr, S.board, kind, { spi: choice, signal: abort.signal,
 				log: (m) => diag.note("original backup", { m }),
 				progress: (what, d, n) => prog.set(d, n, t(`flash.origbackup.reading_${what}`)) });
@@ -1702,7 +1701,7 @@ function originalBackupPanel() {
 			S.originalBackup = { name, size: bytes.length, kind };
 			const spi = res.parts.find((x) => x.what === "spi-flash");
 			status.replaceChildren(notice(t("flash.origbackup.saved", { name, size: num(Math.round(bytes.length / 1024)) }), "ok"),
-				spi && !spi.complete && choice === "full" ? notice(t(kind === "bootloader" ? "flash.origbackup.loader_partial" : "flash.origbackup.stopped")) : null,
+				spi && !spi.complete && choice === "full" ? notice(t(kind === "bootloader" ? "flash.origbackup.loader_partial" : "flash.origbackup.stopped")) : "",
 				notice(t(kind === "bootloader" ? "flash.origbackup.loader_after" : res.restarted ? "flash.origbackup.restarting" : "flash.origbackup.done_normal"), "info"));
 		} catch (e) {
 			status.replaceChildren(e?.name === "NotFoundError" ? h("div") : errorNotice(errorText(e)));
@@ -1716,7 +1715,7 @@ function originalBackupPanel() {
 		h("p", {}, radio("full", t("flash.origbackup.full", { min: mins(spec.spi) }))),
 		h("p", {}, radio("quick", t("flash.origbackup.quick", { s: spiSeconds(spec.quick) }))),
 		h("p", { class: "small muted" }, t("flash.origbackup.private")),
-		S.originalBackup ? notice(t("flash.origbackup.have", { name: S.originalBackup.name }), "ok") : null,
+		S.originalBackup ? notice(t("flash.origbackup.have", { name: S.originalBackup.name }), "ok") : "",
 		h("p", {}, run), status);
 	return box;
 }
@@ -1793,7 +1792,7 @@ async function hwoptPrompt(link) {
 		.map(([c, m]) => `${m.map((x) => x + ".xx").join(", ")}: ${c}`).join("; ") : "";
 	box.append(h("p", {}, h("b", {}, t("flash.hwopt.title", { option: p.name }))),
 		h("p", {}, t("flash.hwopt.lead", { option: p.name })),
-		versions ? h("p", {}, t("flash.hwopt.by_version", { list: versions })) : null,
+		versions ? h("p", {}, t("flash.hwopt.by_version", { list: versions })) : "",
 		h("p", {}, t("flash.hwopt.unsure")),
 		h("p", {}, ...p.choices.flatMap((c, i) => [button(c, () => pick(i), { primary: i === 0 }), " "])), status);
 	return box;
@@ -1899,7 +1898,7 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 		h("p", {}, t(when === "after" && S.now?.kind !== "rfoundry" ? "flash.backup.after_lead" : "flash.backup.lead")),
 		// what comes after it: the channel step (doneView bringChannels), on the radios migrate.js channelsWanted reads
 		when === "after" && !["rfoundry", "openfw"].includes(nowChoice(S.now)) && S.radio?.backup?.spi_size
-			? h("p", {}, t("flash.backup.after_channels")) : null,
+			? h("p", {}, t("flash.backup.after_channels")) : "",
 		option("all"), option("firmware"), option("codeplug"), option("calibration"));
 	const runBtn = button(t("flash.backup.run"), run, { primary: true });
 	if (actions) actions(runBtn);
@@ -2691,7 +2690,7 @@ async function bringChannels(status, { finish }) {
 		return;
 	}
 	const counts = (c) => t("flash.channels.counts", c);
-	const notes = conv.notes.length ? h("ul", { class: "small" }, conv.notes.map((x) => h("li", {}, t(`editor.qdmr.note.${x.code}`, { n: x.n })))) : null;
+	const notes = conv.notes.length ? h("ul", { class: "small" }, conv.notes.map((x) => h("li", {}, t(`editor.qdmr.note.${x.code}`, { n: x.n })))) : "";
 	diag.note("channels converted", { layout, ...conv.counts, notes: conv.notes.map((x) => `${x.code}:${x.n}`).join(" ") });
 	if (!conv.counts.channels) {
 		say(notice(t("flash.channels.none"), "info"));
@@ -3128,7 +3127,7 @@ function updateModeCheck(go) {
 		} catch (e) {
 			status.replaceChildren(notice(t("flash.help.um_not_found"), "bad"),
 				h("ul", {}, h("li", {}, t("flash.help.hint_battery")), h("li", {}, t("flash.help.hint_cable")), h("li", {}, t("flash.help.hint_keys"))),
-				onWindows() && usbSupported() ? windowsDriverHelp({ failed: true }) : null);
+				onWindows() && usbSupported() ? windowsDriverHelp({ failed: true }) : "");
 		}
 	}, { primary: true });
 	S.forward([giveUp, check]);

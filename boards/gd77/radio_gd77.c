@@ -209,7 +209,7 @@ static void run_seq(const uint8_t *seq, uint32_t n, const seq_t *c)
 			break;
 		case GD77_RF_TX_PATH_OFF: lines_off(true); break;
 		case GD77_RF_TX_PATH_ON: k22f_pin_write(rf_line[c->band.tx_on], true); break;
-		case GD77_RF_TUNE: count(at1846s_set_freq(&r.rf, c->hz)); break;
+		case GD77_RF_TUNE: count(at1846s_set_freq(&r.rf, c->hz, c->hz)); break;
 		case GD77_RF_CHIP_TX: count(at1846s_set_state(&r.rf, c->chip_tx)); break;
 		case GD77_RF_CHIP_RX: count(at1846s_set_state(&r.rf, AT1846S_STATE_RX)); break;
 		case GD77_RF_TX_EN_ON: k22f_pin_write(PIN_TX_EN, true); break;
@@ -246,7 +246,7 @@ static bool rf_isr_tune(uint32_t hz, at1846s_state_t then)
 {
 	uint32_t word = at1846s_freq_word(hz);
 	return rf_isr_write(0x30, at1846s_ctrl_value(&r.rf, AT1846S_BW_12K5, AT1846S_STATE_IDLE)) &&
-	       rf_isr_write(0x05, at1846s_reg05_value(&r.rf, hz)) &&
+	       rf_isr_write(0x05, at1846s_r05(r.rf.spur, hz)) &&
 	       rf_isr_write(0x29, (uint16_t)((word >> 16) & 0x3FFFu)) &&
 	       rf_isr_write(0x2A, (uint16_t)(word & 0xFFFFu)) &&
 	       rf_isr_write(0x30, at1846s_ctrl_value(&r.rf, AT1846S_BW_12K5, then));
@@ -340,7 +340,7 @@ static void rf_resync(void)
 	r.rf_isr_dirty = false;
 	r.rf_rx_pending = false;
 	if (r.rx_valid) {
-		count(at1846s_set_freq(&r.rf, r.rx_hz));	// forced writes of 0x30 (idle), 0x05, 0x29, 0x2A
+		count(at1846s_set_freq(&r.rf, r.rx_hz, r.rx_hz));	// forced writes of 0x30 (idle), 0x05, 0x29, 0x2A
 	}
 	count(at1846s_set_state(&r.rf, r.rx_valid ? AT1846S_STATE_RX : AT1846S_STATE_IDLE));
 }
@@ -415,6 +415,7 @@ static void init(void)
 
 	at1846s_attach(&r.rf, &rf_bus);
 	at1846s_set_profile(&r.rf, &gd77_at1846s);
+	at1846s_set_spurs(&r.rf, &gd77_at1846s_spurs);
 	r.diag.rf_ok = at1846s_init(&r.rf);
 	count(r.diag.rf_ok);
 	count(at1846s_read(&r.rf, 0, 0x00, &r.diag.rf_id));

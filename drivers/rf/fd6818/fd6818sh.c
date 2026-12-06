@@ -318,6 +318,8 @@ void fd6818sh_attach(fd6818sh_t *dev, rfbus_t *bus, fd6818sh_role_t role)
 	dev->tx_sub = false;
 	dev->tail_on = false;
 	dev->rx_inverted = false;
+	dev->rx_type = FD6818SH_TONE_NONE;
+	dev->rx_value = 0;
 }
 
 static void reset_and_table(fd6818sh_t *dev, bool lo)
@@ -364,9 +366,8 @@ void fd6818sh_init_main(fd6818sh_t *dev)
 	dev->r7e = (uint16_t)((rfbus_read(dev->bus, REG_DC) & 0x0FFFu) | 0xB000u);
 	wr(dev, REG_DC, dev->r7e);
 	dev->r25 = rfbus_read(dev->bus, REG_GPIO_OUT);
-	// GPIO6 squelch, GPIO0 the sub-audio compare result (the working firmware puts the code stream there and decodes
-	// it in software), GPIO3 and GPIO4 plain outputs
-	gpio_select(dev, 6, GPIO_SEL_SQ);
+	// GPIO6 squelch, GPIO0 the sub-audio compare result, GPIO3 and GPIO4 plain outputs
+	gpio_select(dev, FD6818SH_GPIO_SQ, GPIO_SEL_SQ);
 	gpio_select(dev, FD6818SH_GPIO_CSS, GPIO_SEL_CSS_CMP);
 	gpio_select(dev, 3, 0);
 	gpio_select(dev, 4, 0);
@@ -519,6 +520,8 @@ static void subaudio(fd6818sh_t *dev, fd6818sh_tone_t type, uint16_t value)
 
 void fd6818sh_set_rx_tone(fd6818sh_t *dev, fd6818sh_tone_t type, uint16_t value)
 {
+	dev->rx_type = type;
+	dev->rx_value = value;
 	wr(dev, REG_SUB, SUB_OFF);
 	if (dev->rx_inverted && type == FD6818SH_TONE_DCS) {
 		type = FD6818SH_TONE_DCS_INV;
@@ -526,6 +529,17 @@ void fd6818sh_set_rx_tone(fd6818sh_t *dev, fd6818sh_tone_t type, uint16_t value)
 		type = FD6818SH_TONE_DCS;
 	}
 	subaudio(dev, type, value);
+}
+
+bool fd6818sh_rx_tone_gate(fd6818sh_t *dev, bool sq, bool css, bool may_clear)
+{
+	if (dev->rx_type == FD6818SH_TONE_NONE) {
+		return true;
+	}
+	if (!sq && css && may_clear) {
+		fd6818sh_set_rx_tone(dev, dev->rx_type, dev->rx_value);	// clears the held match; a new one takes about 120 ms
+	}
+	return sq && css;
 }
 
 void fd6818sh_tx_prepare(fd6818sh_t *dev, fd6818sh_tone_t type, uint16_t value, uint32_t hz, uint8_t pa_gain)

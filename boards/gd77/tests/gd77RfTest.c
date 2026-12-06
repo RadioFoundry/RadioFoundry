@@ -74,15 +74,15 @@ static int rf_index(uint8_t reg, uint16_t val)
 
 static void test_reg05(void)
 {
-	CHECK(gd77_at1846s_reg05(136500000) == 0x8543);
-	CHECK(gd77_at1846s_reg05(443625000) == 0x8543);
-	CHECK(gd77_at1846s_reg05(466375000) == 0x8543);
-	CHECK(gd77_at1846s_reg05(170625000) == 0x8643);
-	CHECK(gd77_at1846s_reg05(511875000) == 0x8643);
-	CHECK(gd77_at1846s_reg05(504634170) == 0x8643);
-	CHECK(gd77_at1846s_reg05(136512500) == 0x8763);	// only the exact frequencies
-	CHECK(gd77_at1846s_reg05(438125000) == 0x8763);
-	CHECK(gd77_at1846s_reg05(145500000) == 0x8763);
+	CHECK(at1846s_r05(&gd77_at1846s_spurs, 136500000u) == 0x8543);
+	CHECK(at1846s_r05(&gd77_at1846s_spurs, 443625000u) == 0x8543);
+	CHECK(at1846s_r05(&gd77_at1846s_spurs, 466375000u) == 0x8543);
+	CHECK(at1846s_r05(&gd77_at1846s_spurs, 170625000u) == 0x8643);
+	CHECK(at1846s_r05(&gd77_at1846s_spurs, 511875000u) == 0x8643);
+	CHECK(at1846s_r05(&gd77_at1846s_spurs, 504634170u) == 0x8643);
+	CHECK(at1846s_r05(&gd77_at1846s_spurs, 136512500u) == 0x8763);	// only the exact frequencies
+	CHECK(at1846s_r05(&gd77_at1846s_spurs, 438125000u) == 0x8763);
+	CHECK(at1846s_r05(&gd77_at1846s_spurs, 145500000u) == 0x8763);
 }
 
 static void test_at1846s_profile(void)
@@ -90,6 +90,7 @@ static void test_at1846s_profile(void)
 	at1846s_t dev;
 	at1846s_attach(&dev, &rf_bus);
 	at1846s_set_profile(&dev, &gd77_at1846s);
+	at1846s_set_spurs(&dev, &gd77_at1846s_spurs);
 	rf_n = 0;
 	rf_waited = 0;
 	CHECK(at1846s_init(&dev));
@@ -124,13 +125,13 @@ static void test_at1846s_profile(void)
 	// Tune: idle, reg 0x05 by the rule, the words
 	CHECK(at1846s_set_bandwidth(&dev, AT1846S_BW_12K5));
 	rf_n = 0;
-	CHECK(at1846s_set_freq(&dev, 443625000));
+	CHECK(at1846s_set_freq(&dev, 443625000, 443625000));
 	CHECK(rf_log[0].reg == 0x30 && rf_log[0].val == 0x4006);
 	CHECK(rf_log[1].reg == 0x05 && rf_log[1].val == 0x8543);
 	CHECK(rf_log[2].reg == 0x29 && rf_log[2].val == 0x006C);
 	CHECK(rf_log[3].reg == 0x2A && rf_log[3].val == 0x4E90);	// 443.625 MHz: 7,098,000 = 0x6C4E90
 	rf_n = 0;
-	CHECK(at1846s_set_freq(&dev, 438125000));
+	CHECK(at1846s_set_freq(&dev, 438125000, 438125000));
 	CHECK(rf_log[1].val == 0x8763);
 	CHECK(rf_log[2].val == 0x006A && rf_log[3].val == 0xF6D0);	// 438.125 MHz: 7,010,000
 
@@ -139,12 +140,13 @@ static void test_at1846s_profile(void)
 	CHECK(at1846s_set_state(&dev, AT1846S_STATE_FM_TX) && rf_last(0, 0x30) == 0x40C6);
 	CHECK(at1846s_ctrl_value(&dev, AT1846S_BW_25K, AT1846S_STATE_RX) == 0x7026);
 	CHECK(at1846s_ctrl_value(&dev, AT1846S_BW_12K5, AT1846S_STATE_DMR_TX) == 0x40C6);
-	CHECK(at1846s_reg05_value(&dev, 170625000) == 0x8643);
+	CHECK(at1846s_r05(dev.spur, 170625000u) == 0x8643);
 
 	// Back to the driver's defaults
 	at1846s_set_profile(&dev, NULL);
+	at1846s_set_spurs(&dev, NULL);
 	CHECK(at1846s_ctrl_value(&dev, AT1846S_BW_12K5, AT1846S_STATE_IDLE) == 0x6006);
-	CHECK(at1846s_reg05_value(&dev, 136500000) == 0x8763);
+	CHECK(at1846s_r05(dev.spur, 136500000u) == 0x8763);
 }
 
 static void test_bands(void)
@@ -307,6 +309,7 @@ static void test_cal_regs(void)
 	at1846s_t dev;
 	at1846s_attach(&dev, &rf_bus);
 	at1846s_set_profile(&dev, &gd77_at1846s);
+	at1846s_set_spurs(&dev, &gd77_at1846s_spurs);
 	CHECK(at1846s_init(&dev));
 	CHECK(at1846s_write(&dev, 0, 0x0A, 0xFFFF));	// so the kept bits show
 	rf_n = 0;

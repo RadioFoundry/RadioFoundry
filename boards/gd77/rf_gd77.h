@@ -15,7 +15,7 @@
 
 extern const at1846s_profile_t gd77_at1846s;
 // Reg 0x05 for a frequency: 0x8543 or 0x8643 on a few exact frequencies, 0x8763 everywhere else
-uint16_t gd77_at1846s_reg05(uint32_t hz);
+extern const at1846s_spur_cfg_t gd77_at1846s_spurs;
 
 // --- RF path lines ---
 
