@@ -53,7 +53,7 @@ reply is read (2 s; 10 s for the erase).
 |---|---|---|
 | 1 | `DOWNLOAD`, repeated until it answers | `#UPDATE?` |
 | 2 | `A` | `A` |
-| 3 | the tag, when information byte 92 bit 5 is set | the tag |
+| 3 | the tag, when information byte 92 bit 5 is set | the tag's first 4 bytes (`DV01` for `DV01bknh`, seen on a GD-77) |
 | 4 | `F-PROG\xFF\xFF`, when byte 91 bit 0 is set | `A` |
 | 5 | company, model, version | `A` each |
 | 6 | `F-ERASE\xFF` (else `ERASEROM`), then `A` | `A` |

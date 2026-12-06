@@ -97,8 +97,9 @@ class Updater:
             raise BootError("the radio is not in update mode (it did not answer DOWNLOAD)")
         self.step(b"A", "start")
         if u.send_tag:
+            # A GD-77's loader answers with the tag's first 4 bytes (b"DV01" for b"DV01bknh", seen on a radio)
             r = self.xfer(u.tag)
-            if r[:8] != u.tag:
+            if len(r) < 4 or not u.tag.startswith(r[:8]):
                 raise BootError("the radio did not echo the file's tag (%r)" % r)
         if u.use_fprog:
             self.sleep(0.005)
@@ -154,7 +155,7 @@ class FakeBootloader:
         for s, want, nxt in order:
             if st == s and p == want:
                 self.state = nxt
-                return p if s == "tag" else b"A"
+                return p[:4] if s == "tag" else b"A"	# the first 4 bytes, as a radio's loader answers
         if st == "data":
             if p[:4] == b"END\xff":
                 if struct.unpack("<I", p[4:8])[0] != self.sum:
