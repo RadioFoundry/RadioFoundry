@@ -60,7 +60,7 @@ python3 dm32_migrate.py restore --workdir ~/RadioFoundry-DM32-migration/20261011
 
 `--from` 接受用 qdmr 从原厂电台保存的电台频率，可以是 `.dfu`（`dmrconf read --radio dm32uv`）或 `.yaml`。`dm32_migrate.py import --from FILE` 只转换并检查，无需电台。此处不支持宝锋自带 CPS 的文件。请用 qdmr 读取电台并从那里保存电台频率。
 
-网页安装器在从原厂固件安装结束时自行迁移这些内容。没有 qdmr 时，[电台频率编辑器](04-programming.md#the-codeplug-editor)和工具页可直接从数据闪存读取来转换原厂电台频率：原厂固件上由网页安装器取得的备份 `.zip`，或其中的 `data-memory.bin` 或 `original-channels.bin`。它们会迁移带发射联系人的信道、联系人、接收组列表、区域、你的 DMR ID 和启动文字。功率、带宽、亚音、时隙和色码随每个信道迁移。静噪、发射超时和扫描列表保持 RadioFoundry 的默认值，且前 84 个之后的信道尚未读取（[格式](../spec/dm32-stock-codeplug.md)）。qdmr 0.15 不读取原厂发射联系人，因此这是保留它们的方式。
+网页安装器在从原厂固件安装结束时自行迁移这些内容。没有 qdmr 时，[电台频率编辑器](04-programming.md#the-codeplug-editor)和工具页可直接从数据闪存读取来转换原厂电台频率：原厂固件上由网页安装器取得的备份 `.zip`，或其中的 `data-memory.bin` 或 `original-channels.bin`。它们会迁移带发射联系人的信道、联系人、接收组列表、区域、你的 DMR ID 和启动文字。功率、带宽、亚音、时隙和色码随每个信道迁移。静噪、发射超时和扫描列表保持 RadioFoundry 的默认值。前 84 个之后的信道在看起来是信道时会读取，否则列为未迁移；170 个之后的联系人和 28 个之后的区域尚未读取（[格式](../spec/dm32-stock-codeplug.md)）。qdmr 0.15 不读取原厂发射联系人，因此这是保留它们的方式。
 
 ## 容量
 
