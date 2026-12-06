@@ -7417,13 +7417,15 @@ uint8_t radio_sm_hotspot_power(uint8_t rf_level, uint8_t own)
 }
 
 #if CONFIG_DMR
-// Per-burst keying stays armed on the hotspot's TX frequency: the modem keys each burst the host sends
+// Per-burst keying stays armed on the hotspot's TX frequency: the modem keys each burst the host sends. A board whose
+// keying takes the receiver (dmr_tx_deaf) is keyed only while the modem transmits, so the hotspot hears in between
 static void hotspot_arm(radio_sm_t *sm)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
 	if (!sm->hotspot || sm->hs_tx_hz == 0) {
 		return;
 	}
+	bool want = !board.radio->dmr_tx_deaf || board.dmr->is_transmitting();
 #if RADIO_SM_CW
 	if (sm->cw_phase != 0) {
 		return;		// armed again when the CW ID ends
@@ -7445,6 +7447,12 @@ static void hotspot_arm(radio_sm_t *sm)
 		board.radio->tx_off();
 	}
 	sm->hs_power_due = false;
+	if (!want) {
+		if (was) {
+			board.radio->rx(sm->hs_rx_hz, RADIO_BW_12K5, &none);
+		}
+		return;
+	}
 	sm->dmr_keyed = key_tx(sm, sm->hs_tx_hz, RADIO_BW_12K5, sm->hs_power, &none);
 	if (was && !sm->dmr_keyed) {
 		board.radio->rx(sm->hs_rx_hz, RADIO_BW_12K5, &none);	// refused now (TX inhibit): not left armed
@@ -10316,6 +10324,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		sm->hs_carrier = st.noise < radio_sm_squelch_open_below(sq);
 		if (sm->hs_power_due && !board.dmr->is_transmitting()) {
 			hotspot_arm(sm);	// a level that came during a transmission (hotspot_arm)
+		}
+		if (board.radio->dmr_tx_deaf && sm->dmr_keyed != board.dmr->is_transmitting()) {
+			hotspot_arm(sm);	// keyed for the modem's transmission only (dmr_tx_deaf)
 		}
 		outputs(sm);
 		return;

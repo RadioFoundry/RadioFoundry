@@ -3313,6 +3313,23 @@ static void test_hotspot_session(void)
 	CHECK(mm_naks == 0 && hotspot_running() && sm.hs_tx_hz == 453625000 && sm.dmr_keyed);
 	hs_run(500);
 	CHECK(direct_now() == 0);	// a simplex hotspot keys the board's normal way
+	// A board whose DMR keying takes its receiver (hal_radio_t.dmr_tx_deaf) keys only while the modem transmits, so
+	// it hears the air between the host's calls
+	fake_radio.dmr_tx_deaf = true;
+	hs_run(100);
+	CHECK(!sm.dmr_keyed && !hw.keyed && hw.rx_hz == 453625000);
+	sim.tx_active = true;
+	hs_run(100);
+	CHECK(sm.dmr_keyed && hw.keyed);
+	sim.tx_active = false;
+	hs_run(100);
+	CHECK(!sm.dmr_keyed && !hw.keyed);
+	sim.tx_active = true;	// back to the armed keying for what follows
+	hs_run(100);
+	fake_radio.dmr_tx_deaf = false;
+	sim.tx_active = false;
+	hs_run(100);
+	CHECK(sm.dmr_keyed);
 	// The hotspot's SFR mode (hotspotSfr.c, not linked here: an alternative engine that says it's active) is read by
 	// the board itself at each burst (hal_radio_t.dmr_direct_query): straight from RX while it runs, normal when it stops
 	hotspot_set_alt(&fake_alt);
