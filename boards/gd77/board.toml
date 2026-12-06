@@ -72,6 +72,14 @@ body = "#1e2024"
 accent = "#d0342c"
 lens = [24, 30]
 
+# Builds CI checks besides the default: Czech as the start language (without the debug link, to fit under the codec
+# slot) and the transmit path that stays off until it is checked into a dummy load
+[ci]
+extra = [
+	{ name = "czech", make = ["CONFIG_LANG_CS=y", "CONFIG_LANG_DEFAULT_CS=y", "CONFIG_DEBUGLINK=n"] },
+	{ name = "tx", make = ["CONFIG_GD77_TX=y"] },
+]
+
 [hil]
 display = "128x64x1"
 features = ["USB", "DEBUGLINK"]

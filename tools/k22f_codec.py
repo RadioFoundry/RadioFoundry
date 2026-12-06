@@ -5,11 +5,12 @@
 
 The codec belongs to DVSI and the radio maker: this repository and its releases never contain it. The tool reads the
 radio's stock firmware as a flat flash image (the program flash from address 0x4000: byte 0 of the file is the vector
-table), or as the radio's own update file (.sgl, unpacked here: docs/spec/update-gd77.md 2), and writes the application image with the codec placed behind it, to a file you choose (by default next to the
-built image, in build/, which git ignores).
+table), or as the radio's own update file (.sgl, unpacked here: the radio's update spec page), and writes the application
+image with the codec placed behind it, to a file you choose (by default next to the built image, in build/, which git
+ignores).
 
     k22f_codec.py --board BOARD --stock stock-flash.bin          (image build/<board>/rfoundry_<board>.bin)
-    k22f_codec.py --board BOARD --stock GD-77_V4.3.6.sgl         (the update file, unpacked first)
+    k22f_codec.py --board BOARD --stock stock-update.sgl         (the update file, unpacked first)
     k22f_codec.py --stock stock.bin --image build/<board>/rfoundry_<board>.bin -o build/<board>/rfoundry_<board>_codec.bin
     k22f_codec.py --self-test
 
