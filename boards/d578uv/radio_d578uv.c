@@ -229,6 +229,7 @@ static bool bc_on;			// the core powered the broadcast receiver: the receiver is
 static bool bc_audio;			// the core plays it
 static bool bc_silent;			// the core's broadcast volume is 0
 static uint32_t bc_khz;			// the frequency it is tuned to
+static bool bc_a_off;			// side A's chips are off for it (bc_side_a_off); rx_setup() turns them on
 #define BC_LO_KHZ		87500u	// the radio's band and default
 #define BC_HI_KHZ		108000u
 #define BC_HEARD		(bc_on && bc_audio && !transmitting)
@@ -1661,6 +1662,9 @@ static void rx_setup(void)
 	bool digital = mode == RADIO_MODE_DMR;
 	bool from_b = src_b;
 	asleep = false;
+#if CONFIG_BCAST_FM
+	bc_a_off = false;
+#endif
 	if (beeping) {		// a retune during a beep: the speaker off until the tone is back (audio_route() below)
 		mcu_pin_write(PIN_SPK_MUTE, spk_amp_off(true, false, false));
 		amp_hang.on = false;
@@ -2062,6 +2066,8 @@ static bool kt_init(void)
 }
 #endif
 
+static void chips_off(void);	// the AM set-up and the broadcast receiver's side A
+
 #if CONFIG_AM_RX
 // ---- Air band AM: chip 3 and the KTMicro receiver ----
 
@@ -2072,8 +2078,6 @@ static bool kt_init(void)
 #define AM_NOISE_LEVEL1		64
 #define BLK_AM_CARRIER		0x19u	// the VHF block's floor for the receiver's 0xEC reading
 #define BLK_AM_LEVEL		0x1Au	// its level-1 point for the 0xEA reading
-
-static void chips_off(void);
 
 // The AM set-up: side B's chips off, the receiver set up and tuned to the IF, chip 3 to the LO and on. Chips 0 and 2
 // are off too: the main receiver is the AM one. The LO below the signal, the radio's "AM Offset" menu default
@@ -2159,9 +2163,22 @@ static bool am_leave(void) { return false; }
 // ---- Broadcast FM: the KTMicro receiver's FM mode (hal_bcast.h, 5.4) ----
 
 
+// The broadcast receiver plays through the same gate as side A (audio_route(): a_rf), so side A's chips, still
+// tuned to the last channel, would sound under the station: the open squelch's noise, or that channel's calls. The
+// air band stops them the same way (rx_am). Called at power-on and on every retune: something that ran rx_setup()
+// meanwhile (an APRS beacon's tx_off()) turned them on again. The flag keeps a station scan's retunes to one write
+static void bc_side_a_off(void)
+{
+	if (chips_ready && !transmitting && !bc_a_off) {
+		chips_off();
+		bc_a_off = true;
+	}
+}
+
 // On: taken back from AM first (chip 3 off, side B again), then the broadcast set-up: chip 3's output bit 6 clear, the
-// receiver set up once, FM mode, the last frequency. Muted until audio(true). Off: muted, and the receiver stays
-// powered (no standby write is known); an AM set-up made since is left alone
+// receiver set up once, FM mode, the last frequency, and side A's chips off. Muted until audio(true). Off: muted, and
+// the receiver stays powered (no standby write is known); an AM set-up made since is left alone. Side A tunes again
+// with the next rx()
 static bool bc_power(bool on)
 {
 	if (!on) {
@@ -2195,6 +2212,7 @@ static bool bc_power(bool on)
 	} else if (!kt_init() || !ktamfm_fm(&kt) || !ktamfm_tune_fm(&kt, bc_khz)) {
 		return false;
 	}
+	bc_side_a_off();
 	bc_on = true;
 	bc_audio = false;
 	trims_b();
@@ -2209,6 +2227,7 @@ static bool bc_tune(uint32_t khz)
 		return false;
 	}
 	bc_khz = khz;
+	bc_side_a_off();
 	return true;
 }
 
