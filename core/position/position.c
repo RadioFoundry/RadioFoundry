@@ -48,9 +48,23 @@ static void clear_fix(fix_t *f)
 	f->f.course = 0xFFFFu;
 }
 
-static bool fresh(const fix_t *f, uint32_t now_ms)
+// Still in date (lock held): younger than POSITION_STALE_MS, a stamp newer than now_ms too. One long out of date is
+// forgotten, so its stamp is not compared for good: half the clock's range later (24.8 days) its age would read as
+// negative, and so as new. Every reader comes by far more often than FORGET_MS
+#define FORGET_MS	0x40000000	// 12.4 days: far past any look ahead, well before the age wraps
+
+static bool in_date(bool *valid, uint32_t stamp_ms, uint32_t now_ms)
 {
-	return f->valid && (int32_t)(now_ms - f->f.ms) < (int32_t)POSITION_STALE_MS;	// a fix newer than now_ms too
+	int32_t age = (int32_t)(now_ms - stamp_ms);
+	if (*valid && age >= FORGET_MS) {
+		*valid = false;
+	}
+	return *valid && age < (int32_t)POSITION_STALE_MS;
+}
+
+static bool fresh(fix_t *f, uint32_t now_ms)
+{
+	return in_date(&f->valid, f->f.ms, now_ms);
 }
 #endif
 
@@ -246,15 +260,22 @@ uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms)
 	return src;
 }
 
+#if CONFIG_GPS || CONFIG_POSITION_HOST
+static bool utc_in_date(fix_t *f, uint32_t now_ms)
+{
+	bool date = in_date(&f->utc_date_valid, f->utc_date_ms, now_ms);
+	bool time = in_date(&f->utc_time_valid, f->utc_time_ms, now_ms);
+	return date && time;
+}
+#endif
+
 bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_ms)
 {
 	if (date_ddmmyy == NULL || utc_hms == NULL)
 		return false;
 	LOCK();
 #if CONFIG_GPS
-	if (!p.gps_off && p.gps.utc_date_valid && p.gps.utc_time_valid &&
-	    (int32_t)(now_ms - p.gps.utc_date_ms) < (int32_t)POSITION_STALE_MS &&
-	    (int32_t)(now_ms - p.gps.utc_time_ms) < (int32_t)POSITION_STALE_MS) {
+	if (!p.gps_off && utc_in_date(&p.gps, now_ms)) {
 		*date_ddmmyy = p.gps.f.date;
 		*utc_hms = p.gps.f.utc_hms;
 		UNLOCK();
@@ -262,9 +283,7 @@ bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_
 	}
 #endif
 #if CONFIG_POSITION_HOST
-	if (p.host.utc_date_valid && p.host.utc_time_valid &&
-	    (int32_t)(now_ms - p.host.utc_date_ms) < (int32_t)POSITION_STALE_MS &&
-	    (int32_t)(now_ms - p.host.utc_time_ms) < (int32_t)POSITION_STALE_MS) {
+	if (utc_in_date(&p.host, now_ms)) {
 		*date_ddmmyy = p.host.f.date;
 		*utc_hms = p.host.f.utc_hms;
 		UNLOCK();
@@ -442,7 +461,7 @@ bool position_gps_enabled(void)
 bool position_gps(position_gps_t *out, uint32_t now_ms)
 {
 	LOCK();
-	bool on = !p.gps_off && p.gps_heard && (int32_t)(now_ms - p.gps_heard_ms) < (int32_t)POSITION_STALE_MS;
+	bool on = !p.gps_off && in_date(&p.gps_heard, p.gps_heard_ms, now_ms);
 	if (on) {
 		out->fix = fresh(&p.gps, now_ms);
 		out->sats = p.gps_sats;
