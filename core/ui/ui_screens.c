@@ -1165,6 +1165,15 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 	char buf[40], fit[40];
 	sbuf_t b;
 
+	// The encryption badge (AES256 / BP8 / BP16) rides the zone line when Home has one, so the channel name line
+	// below keeps its full width (channel-modes.md). Computed once here; drawn on the zone line, or with no zone
+	// line (narrow boards) on the name line as before.
+	const char *badge = enc_badge_text(v);
+	int badge_w = badge != NULL ? gfx_text_width(L->small, badge) + 4 : 0;
+	bool badge_on_zone = false;
+	home_badge_drawn = false;
+	home_lock_drawn = false;
+
 	if (L->zone_y >= 0) {
 		// Zone (or VFO and its step) left, position in the zone right
 		char right[16];
@@ -1201,7 +1210,24 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 		}
 		if (rw)
 			gfx_text(L->small, w - rw, L->zone_y, right, ui_col.dim);
-		gfx_text_fit(L->small, left, w - rw - L->small->w, fit, sizeof fit);
+		int name_w = w - rw - L->small->w;	// the room left of the position for the zone name
+		// The badge rides the zone line only where the whole zone name still fits beside it (right-aligned, just
+		// left of the position); otherwise it falls through to the name line, as on boards with no zone line, so a
+		// zone name is never shortened to make room for it (narrow panels keep the name-line badge/padlock)
+		if (badge != NULL && !v->vfo && gfx_text_width(L->small, left) <= name_w - badge_w - L->small->w) {
+			// inside the zone line's own rows (the status strip above, the name box below): the block is the
+			// usual ascent + 3 tall where the line has room, else the line's height, and the text sits on the
+			// zone name's baseline
+			int bh = L->small->ascent + 3;
+			if (bh > L->small->h)
+				bh = L->small->h;
+			gfx_round_fill(name_w - badge_w, L->zone_y, badge_w, bh, ui_col.priv);
+			gfx_text(L->small, name_w - badge_w + 2, L->zone_y, badge, ui_col.bg);
+			badge_on_zone = true;
+			home_badge_drawn = true;
+			name_w -= badge_w + L->small->w;
+		}
+		gfx_text_fit(L->small, left, name_w, fit, sizeof fit);
 		gfx_text(L->small, 0, L->zone_y, fit, v->vfo ? ui_col.warn : ui_col.fg);
 	}
 
@@ -1233,18 +1259,18 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 	int avail = w - x;
 	if (v->temporary)
 		avail -= L->medium->w;
-	// An encrypted channel: its type in a reverse badge at the right end (AES256, BP8, BP16), or a padlock where the
-	// badge would squeeze the name below the small font; the medium font's height either way
-	const char *badge = enc_badge_text(v);
-	bool lock = badge != NULL;
+	// The badge usually rode the zone line above (badge_on_zone), leaving the name its full width. With no zone
+	// line it goes here instead: its type in a reverse badge at the right end (AES256, BP8, BP16), or a padlock
+	// where the badge would squeeze the name below the small font; the medium font's height either way
+	bool lock = badge != NULL && !badge_on_zone;
 	int lock_h = L->medium->ascent;
-	int badge_w = badge != NULL ? gfx_text_width(L->small, badge) + 4 : 0;
-	home_badge_drawn = false;
-	if (badge != NULL && gfx_text_width(L->small, v->ch.name) <= avail - badge_w - L->medium->w / 2) {
-		avail -= badge_w + L->medium->w / 2;
-		home_badge_drawn = true;
-	} else if (lock) {
-		avail -= padlock_width(lock_h) + L->medium->w / 2;
+	if (!badge_on_zone) {
+		if (badge != NULL && gfx_text_width(L->small, v->ch.name) <= avail - badge_w - L->medium->w / 2) {
+			avail -= badge_w + L->medium->w / 2;
+			home_badge_drawn = true;
+		} else if (lock) {
+			avail -= padlock_width(lock_h) + L->medium->w / 2;
+		}
 	}
 	const font_t *nf = L->large;
 	if (gfx_text_width(nf, v->ch.name) > avail)
@@ -1253,10 +1279,12 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 		nf = L->small;
 	gfx_text_fit(nf, v->ch.name, avail, fit, sizeof fit);
 	x = gfx_text(nf, x, nf == L->large ? y : base - nf->ascent, fit, ui_col.fg);
-	if (home_badge_drawn)
-		draw_enc_badge(L->small, w - badge_w, base, badge);	// right aligned, the name keeps its place
-	else if (lock)
-		draw_padlock(w - padlock_width(lock_h), base - lock_h, lock_h, ui_col.priv);
+	if (!badge_on_zone) {
+		if (home_badge_drawn)
+			draw_enc_badge(L->small, w - badge_w, base, badge);	// right aligned, the name keeps its place
+		else if (lock)
+			draw_padlock(w - padlock_width(lock_h), base - lock_h, lock_h, ui_col.priv);
+	}
 	home_lock_drawn = lock && !home_badge_drawn;
 	if (v->temporary)
 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
