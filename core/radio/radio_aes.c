@@ -64,6 +64,7 @@ bool radio_aes_configure(const channel_t *ch, dmr_call_config_t *cfg)
 		return false;
 	cfg->crypt = dmrAesCallHook;
 	cfg->crypt_ctx = &channel_keys;
+	cfg->crypt_sync = dmrAesCallSync;
 	if (!dmrAesTxKey(&channel_keys, &cfg->tx_crypt_alg, &cfg->tx_crypt_key_id))
 		return false;
 	cfg->crypt_mi = dmrAesNewMi;

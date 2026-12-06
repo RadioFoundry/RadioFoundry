@@ -237,6 +237,207 @@ static void test_roundtrip(void)
 	}
 }
 
+#define N_BCAP1 (sizeof(BCAP1) / sizeof(BCAP1[0]))
+
+// RX of the late-entry field: the captured calls' fields give the MI of the superframe after theirs, with bit errors
+// corrected to 3 a word; 4 in a word or a broken CRC give none
+static void test_le_decode(void)
+{
+	static const struct {
+		uint32_t mi, sf;
+		uint16_t burst[6];
+	} captures[] = {
+		{ 0xDEA24DE5, 6, { 0xD2E, 0x1E9, 0x8CC, 0x302, 0x5BC, 0xB7A } },
+		{ 0x9941001C, 4, { 0xB29, 0xC69, 0x373, 0xBFA, 0x37A, 0xFE9 } },
+		{ 0xCD6554E0, 1, { 0x8C3, 0x92D, 0x983, 0xB36, 0xE42, 0x44C } },
+	};
+
+	for (unsigned c = 0; c < sizeof(captures) / sizeof(captures[0]); c++) {
+		uint32_t want = dmrAesSeqAdvance(captures[c].mi, captures[c].sf + 1), mi = 0;
+		unsigned fixed = 99;
+		uint16_t f[6];
+
+		for (uint8_t i = 0; i < 6; i++)
+			CHECK(dmrAesLeBurst(want, i) == captures[c].burst[i], "call %u burst %u field", c, i);
+		CHECK(dmrAesLeDecode(captures[c].burst, &mi, &fixed) && mi == want && fixed == 0, "call %u: %08X", c,
+		      (unsigned)mi);
+		memcpy(f, captures[c].burst, sizeof(f));
+		f[0] ^= 0x800;	// word 0: 3 bits
+		f[3] ^= 0x400;
+		f[5] ^= 0x100;
+		f[2] ^= 0x011;	// words 1 and 2: 1 bit each
+		CHECK(dmrAesLeDecode(f, &mi, &fixed) && mi == want && fixed == 5, "call %u: 5 bits corrected (%u)", c,
+		      fixed);
+		f[1] ^= 0x200;	// word 0: a fourth bit
+		CHECK(!dmrAesLeDecode(f, &mi, NULL) || mi != want, "call %u: 4 bits in a word", c);
+	}
+
+	// The stock radio's call: every superframe's field read off the air gives the next superframe's MI, the first
+	// one with the three bits it differs in (spec 5.1.2) corrected
+	for (unsigned sf = 0; sf + 1 <= N_BCAP1 / 6; sf++) {
+		uint16_t f[6];
+		uint32_t mi = 0;
+		unsigned fixed = 99;
+
+		for (int i = 0; i < 6; i++) {
+			uint8_t v[27];
+
+			hex(BCAP1[sf * 6 + i], v, 27);
+			f[i] = dmrAesLeRead(v);
+		}
+		CHECK(dmrAesLeDecode(f, &mi, &fixed) && mi == dmrAesSeqAdvance(0xCD6554E0, sf + 1) &&
+		      fixed == (sf == 0 ? 3u : 0u), "captured superframe %u: %08X, %u corrected", sf, (unsigned)mi, fixed);
+	}
+}
+
+// A call heard without its PI header: the late-entry hook gives the MI of the superframe after the first one read
+// clean, and from that superframe on the voice decrypts as with the PI header
+static void test_sync_late_mi(void)
+{
+	dmrAesState_t st, ref;
+	uint8_t key[32];
+	struct dmr_crypt_pos entry;
+
+	hex(KEY_A, key, 32);
+	dmrAesStateInit(&st);
+	dmrAesSetKey(&st, 0, DMR_AES_ALG_AES256, 1, key);
+	dmrAesSetTx(&st, 0);
+	dmrAesStateInit(&ref);
+	dmrAesSetKey(&ref, 0, DMR_AES_ALG_AES256, 1, key);
+
+	// Superframe 0's field needed corrections: taken only when superframe 1's follows it, at its burst F
+	int got_at = -1;
+
+	for (unsigned n = 0; n < N_BCAP1 && got_at < 0; n++) {
+		uint8_t v[27];
+		struct dmr_crypt_pos pos = { .superframe = 40 + n / 6, .voice_index = (uint8_t)(n % 6) };
+
+		hex(BCAP1[n], v, 27);
+		dmrAesCallSync(v, &pos, &entry, &st);
+		if (entry.mi != 0)
+			got_at = (int)n;
+	}
+	CHECK(got_at == 11 && entry.alg == DMR_AES_ALG_AES256 && entry.key_id == 1 &&
+	      entry.mi == dmrAesSeqAdvance(0xCD6554E0, 2), "MI at burst %d: %08X", got_at, (unsigned)entry.mi);
+
+	// The rest of the call decrypts as from its PI header
+	unsigned same = 0, n_rest = 0;
+
+	for (unsigned n = 12; n < N_BCAP1; n++) {
+		uint8_t a[27], b[27];
+		struct dmr_crypt_pos late = { .alg = entry.alg, .key_id = entry.key_id, .mi = entry.mi,
+					      .superframe = (n - 12) / 6, .voice_index = (uint8_t)(n % 6) };
+		struct dmr_crypt_pos pi = { .alg = DMR_AES_ALG_AES256, .key_id = 1, .mi = 0xCD6554E0,
+					    .superframe = n / 6, .voice_index = (uint8_t)(n % 6) };
+
+		hex(BCAP1[n], a, 27);
+		memcpy(b, a, 27);
+		dmrAesCallHook(a, &late, false, &st);
+		dmrAesCallHook(b, &pi, false, &ref);
+		same += memcmp(a, b, 27) == 0;
+		n_rest++;
+	}
+	CHECK(n_rest > 0 && same == n_rest, "%u of %u bursts decrypt as from the PI header", same, n_rest);
+
+	// A superframe read clean is taken at once; noise (fields of no MI) never
+	dmrAesStateInit(&st);
+	dmrAesSetKey(&st, 0, DMR_AES_ALG_AES256, 1, key);
+	got_at = -1;
+	for (unsigned n = 6; n < 12; n++) {
+		uint8_t v[27];
+		struct dmr_crypt_pos pos = { .superframe = 3, .voice_index = (uint8_t)(n % 6) };
+
+		hex(BCAP1[n], v, 27);
+		dmrAesCallSync(v, &pos, &entry, &st);
+		if (entry.mi != 0)
+			got_at = (int)n;
+	}
+	CHECK(got_at == 11 && entry.mi == dmrAesSeqAdvance(0xCD6554E0, 2), "clean superframe: MI at burst %d", got_at);
+	unsigned taken = 0;
+	uint32_t x = 12345;
+
+	for (unsigned n = 0; n < 6000; n++) {
+		uint8_t v[27];
+		struct dmr_crypt_pos pos = { .superframe = n / 6, .voice_index = (uint8_t)(n % 6) };
+
+		for (int k = 0; k < 27; k++) {
+			x = x * 1103515245u + 12345u;
+			v[k] = (uint8_t)(x >> 16);
+		}
+		dmrAesCallSync(v, &pos, &entry, &st);
+		taken += entry.mi != 0;
+	}
+	CHECK(taken == 0, "noise: %u MIs taken in 1000 superframes", taken);
+
+	// No key for the algorithm and key ID burst F named: none
+	dmrAesStateInit(&st);
+	dmrAesSetKey(&st, 0, DMR_AES_ALG_AES256, 1, key);
+	for (unsigned n = 6; n < 12; n++) {
+		uint8_t v[27];
+		struct dmr_crypt_pos pos = { .alg = DMR_AES_ALG_AES256, .key_id = 9, .superframe = 1,
+					     .voice_index = (uint8_t)(n % 6) };
+
+		hex(BCAP1[n], v, 27);
+		dmrAesCallSync(v, &pos, &entry, &st);
+		CHECK(entry.mi == 0, "key ID 9: no MI");
+	}
+}
+
+// A call with its MI: a burst placed where its field isn't is moved to the one place it is, once the call's field has
+// matched; before that, or when the field matches nothing or is close to its place, it stays
+static void test_sync_place(void)
+{
+	dmrAesState_t st;
+	uint8_t key[32], v[27];
+	struct dmr_crypt_pos entry;
+
+	hex(KEY_A, key, 32);
+	dmrAesStateInit(&st);
+	dmrAesSetKey(&st, 0, DMR_AES_ALG_AES256, 1, key);
+
+	struct dmr_crypt_pos pos = { .alg = DMR_AES_ALG_AES256, .key_id = 1, .mi = 0xCD6554E0 };
+
+	// Not trusted yet: burst 8 (C of superframe 1) placed as B stays
+	hex(BCAP1[8], v, 27);
+	pos.superframe = 1;
+	pos.voice_index = 1;
+	CHECK(dmrAesCallSync(v, &pos, &entry, &st) == 0, "untrusted: not moved");
+	for (unsigned n = 6; n < 12; n++) {
+		hex(BCAP1[n], v, 27);
+		pos.superframe = n / 6;
+		pos.voice_index = (uint8_t)(n % 6);
+		CHECK(dmrAesCallSync(v, &pos, &entry, &st) == 0, "burst %u at its place", n);
+	}
+	// Trusted: moved by the offset to its place, across superframes too
+	static const struct {
+		unsigned burst, placed;
+	} moves[] = { { 14, 13 }, { 14, 16 }, { 18, 12 }, { 12, 18 }, { 17, 18 }, { 13, 7 } };
+
+	for (unsigned m = 0; m < sizeof(moves) / sizeof(moves[0]); m++) {
+		hex(BCAP1[moves[m].burst], v, 27);
+		pos.superframe = moves[m].placed / 6;
+		pos.voice_index = (uint8_t)(moves[m].placed % 6);
+		int8_t k = dmrAesCallSync(v, &pos, &entry, &st);
+
+		CHECK(k == (int)moves[m].burst - (int)moves[m].placed, "burst %u placed at %u: moved %d", moves[m].burst,
+		      moves[m].placed, k);
+	}
+	// Up to 3 field bits off its place: stays (the capture's first burst differs in 3)
+	hex(BCAP1[14], v, 27);
+	v[9 + 8] ^= 0x01;
+	v[18 + 7] ^= 0x10;
+	v[0 + 7] ^= 0x01;
+	pos.superframe = 2;
+	pos.voice_index = 2;
+	CHECK(dmrAesCallSync(v, &pos, &entry, &st) == 0, "3 bits off: stays");
+	// A field of no place near: stays
+	hex(BCAP1[14], v, 27);
+	for (int f = 0; f < 3; f++)
+		v[f * 9 + 8] ^= 0x11;
+	pos.voice_index = 3;
+	CHECK(dmrAesCallSync(v, &pos, &entry, &st) == 0, "a field of no place: stays");
+}
+
 // Twelve signaling bits per burst from two SDR recordings and superframe 1 of BCAP1.
 static void test_tx_late_entry(void)
 {
@@ -522,6 +723,9 @@ int main(void)
 	test_roundtrip();
 	test_tx_matches_capture();
 	test_tx_late_entry();
+	test_le_decode();
+	test_sync_late_mi();
+	test_sync_place();
 	test_tx_key();
 	test_mi_sequence();
 	if (failures)
