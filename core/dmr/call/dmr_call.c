@@ -177,7 +177,7 @@ static struct {
 	uint8_t tx_ta[DMR_TA_LC_MAX + 1][DMR_LC_BYTES];	// the alias LCs, then our GPS Info
 	uint8_t tx_ta_n;	// LCs in the rotation (alias and GPS)
 	uint8_t tx_gps_at;	// tx_ta index of the GPS Info, 0xFF none
-	uint8_t tx_sf;		// superframes started in this transmission
+	uint8_t tx_sf;		// superframe phase in the voice/inband rotation
 #if CONFIG_DMR_AES
 	bool tx_pi;		// a PI header still to send (tx_crypt_alg)
 	bool tx_crypt;		// this over is encrypted with tx_mi
@@ -1400,8 +1400,8 @@ static void tx_superframe_lc(void)
 {
 	uint8_t want = 0;
 
-	if (s.tx_ta_n && (s.tx_sf & 1))
-		want = (uint8_t)(1 + (s.tx_sf / 2) % s.tx_ta_n);
+	if (s.tx_sf & 1)
+		want = (uint8_t)(1 + s.tx_sf / 2);
 	if (want == s.tx_emb_cur)
 		return;
 	s.modem->set_embedded_lc(want ? s.tx_ta[want - 1] : s.tx_lc);
@@ -1515,8 +1515,8 @@ static void tx_fill(uint32_t now)
 		s.tx_crypt_n++;
 #endif
 		s.stage_n = 0;
-		if (s.voice_index == 0 && s.tx_sf < 255)
-			s.tx_sf++;
+		if (s.voice_index == 0 && ++s.tx_sf >= 2 * s.tx_ta_n)
+			s.tx_sf = 0;
 		if (s.voice_index == 0 && s.stop_req)
 			s.tail_holds++;		// a superframe sent for the source's tail (tx_tail_hold)
 		s.voice_index = (uint8_t)((s.voice_index + 1) % 6);

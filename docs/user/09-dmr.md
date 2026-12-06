@@ -364,8 +364,8 @@ and one of these asks for it:
 | The codeplug: a channel's talker alias setting for its timeslot set to APRS or Both | calls on that channel |
 
 The codeplug setting is the one to use when radios are programmed from a computer: nothing has to be set on the radio. This works on a radio without APRS, and on a radio
-without a GPS when you set a fixed position. Every other superframe carries it, taking turns with your
-talker alias.
+without a GPS when you set a fixed position. Your position and talker alias take turns in every other superframe,
+even on long calls. The intervening superframes carry the call's IDs so other radios can join late.
 
 ## Talker alias
 
