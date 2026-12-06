@@ -52,8 +52,7 @@ on the radio`, any of the three. The README marks each ◐ until the board merge
 | AnyTone AT-D578UV (mobile) | GD32F303VKT6; AT32F435/437 from about mid-2022, with separate firmware | SCT3258 | 4x QA4818N / WX4818N: two receivers, two LOs; true dual receive | 160x128 color TFT, ST7735S class, 8080 bus | 2 Gbit SPI NAND, Kioxia or GigaDevice | yes, ATGM336H | Vendor update mode over the radio's USB | In progress, #291, builds, host tests, on the radio. FM, DMR voice, SMS, positions, dual watch, GPS, APRS RX, P25 and NXDN voice and the flash stub work on GD32F303; beta builds exist for all variants. Open: air band AM on KTMicro ([hardware-anytone.md](hardware-anytone.md)) |
 | AnyTone AT-D890UV, BTECH DA-7X2 / DA-7X2 PRO | ? | ? | ? | ? | ? | yes | USB-C | In progress, #700 |
 | BridgeCom Maverick / Maverick Pro | ? | ? | ? | ? | ? | yes | ? ([BridgeCom](https://www.bridgecomsystems.com/products/bridgecom-maverick-dual-band-dmr-analog-ham-radio)) | Planned. Rebadged AT-D890UV; follows the AT-D890UV port (#871) |
-| AnyTone AT-D168UV / AT-D168UV PRO | ? | ? | ? | 1.77" color TFT | ? | none | USB-C | In progress, #439 |
-| Radioddity GD-168 / GD-168 PRO | ? | ? | ? | 1.77" color TFT | ? | none | USB-C | Planned. Rebadged AT-D168UV; follows the AT-D168UV port (#743) |
+| AnyTone AT-D168UV / AT-D168UV PRO, Radioddity GD-168 / GD-168 PRO | ? | ? | ? | 1.77" color TFT | ? | none | USB-C | In progress, #439 |
 | Retevis RT10 (902-928 MHz) | HR_C7000 SoC (board photos) | HR_C7000 | FD6818, on a two-wire bus | none | 2 MB SPI NOR data flash, 2 MB program flash | none | the SoC's boot ROM over the UART cable | Supported ([hardware-rt10.md](hardware-rt10.md)) |
 
 ## Per-radio notes
