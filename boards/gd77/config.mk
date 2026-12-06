@@ -30,15 +30,11 @@ BOARD_UNSUPPORTED += VOLUME_BAR	# the volume knob is analog, on the audio path: 
 BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB only
 # What the hardware can do but this radio's driver or glue doesn't yet, the same way. The watchdog is the platform's
 # (platform/k22f/config.mk)
-CONFIG_HOTSPOT ?= n
-CONFIG_CRASH_REPORT ?= n
 CONFIG_ZONE_SHARE ?= n
 CONFIG_USB_NETWORK ?= n
 CONFIG_APRS ?= n
 CONFIG_VOX ?= n
-BOARD_NOT_WRITTEN += HOTSPOT	# with the CPS on, its buffers overflow the 64 KB SRAM_L; nothing moves them to SRAM_U yet
-BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# needs the hotspot (above)
-BOARD_NOT_WRITTEN += CRASH_REPORT	# its buffers overflow the 64 KB SRAM_L, as the hotspot's (above)
+BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the split duplex outbound (hal_dmr_modem bs_*) isn't in this radio's DMR glue
 BOARD_NOT_WRITTEN += ZONE_SHARE	# its air queue and fragment buffers overflow the 64 KB SRAM_L (4 KB over with it on); nothing moves them to SRAM_U yet
 BOARD_NOT_WRITTEN += USB_NETWORK	# the network adapter personality (CDC-NCM) isn't brought up on this radio's USB
 BOARD_NOT_WRITTEN += NET_PPP	# the IP stack isn't brought up on this radio
@@ -75,13 +71,17 @@ CONFIG_GPS ?= n
 CONFIG_SATELLITE_TLE ?= n
 # DMR trunking (about 39 KB) doesn't fit with the rest of the default image
 CONFIG_DMR_TRUNK ?= n
-# DMR roaming (about 13 KB) and AES privacy (about 5 KB) don't fit with the rest either: the image was 9 KB over the
-# codec slot with them, and a translation needs the room
+# DMR roaming (about 11 KB) and AES privacy (about 5 KB) don't fit with the rest either: the image was 9 KB over the
+# codec slot with them. A build without the debug link (about 16 KB) has room for one of them, or for the MMDVM hotspot
+# (about 12 KB; board.toml's ci builds)
 CONFIG_DMR_ROAMING ?= n
 CONFIG_DMR_AES ?= n
+CONFIG_HOTSPOT ?= n
+# The crash report goes out over DMR: off while transmit is (CONFIG_GD77_TX above)
+CONFIG_CRASH_REPORT ?= n
 # Single frequency repeating transmits: off while transmit is (CONFIG_GD77_TX above)
 CONFIG_SFR ?= n
 # The maximal configuration leaves these off too: with them on, the image doesn't fit
-MAXIMAL_SKIP += DMR_ROAMING DMR_AES DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
+MAXIMAL_SKIP += HOTSPOT CRASH_REPORT DMR_ROAMING DMR_AES DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
 # FM is the one mode this build has
 BOARD_REQUIRED := FM

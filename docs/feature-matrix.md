@@ -109,7 +109,7 @@ is `tools/bringup.py list --radio <id>`.
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | not written | ✕ |
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | not recorded | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `hotspot` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | not recorded | pass, needs re-run | not written | off |
+| `hotspot` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | not recorded | pass, needs re-run | off | off |
 | `split_duplex` | pass (seed) | pass (seed) | pass (seed) | not written | not written | not recorded | partial, needs re-run | not written | not written |
 | `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | not recorded | partial, needs re-run |
 | `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | not recorded | pass |
@@ -118,7 +118,7 @@ is `tools/bringup.py list --radio <id>`.
 | `stub_entry` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `crash_log` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | pass, needs re-run |
 | `crash_screen` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ |
-| `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not written | ✕ |
+| `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | ✕ |
 | `watchdog` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | not written | pass |
 | `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | ✕ | not recorded |
@@ -246,7 +246,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `HOSTLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `USB_NETWORK` | ✕ | ● | ✕ | ✕ | ● | ● | ● | … | ✕ |
 | `NET_PPP` | ● | ○ | ● | ● | ○ | ○ | ○ | … | ○ |
-| `HOTSPOT` | ● | ● | ● | ● | ● | ● | ● | … | ○ |
+| `HOTSPOT` | ● | ● | ● | ● | ● | ● | ● | ○ | ○ |
 | `HOTSPOT_SPLIT` | ● | ● | ● | … | … | ● | ● | … | … |
 | `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
@@ -290,7 +290,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `NAND_STORAGE` | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ |
 | `CRASH_LOG` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CRASH_SCREEN` | ● | ● | ● | ● | ● | ● | ● | ● | ✕ |
-| `CRASH_REPORT` | ● | ● | ● | ● | ● | ● | ● | … | ✕ |
+| `CRASH_REPORT` | ● | ● | ● | ● | ● | ● | ● | ○ | ✕ |
 | `WATCHDOG` | ● | ● | ● | ● | ● | ● | ● | … | ● |
 | `SUPPORT_INFO` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `FAULT_TRACE` | ● | ✕ | ● | ● | ✕ | ✕ | ✕ | ✕ | ● |

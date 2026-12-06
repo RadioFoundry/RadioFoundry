@@ -548,6 +548,7 @@ Each needs a radio on the bench.
 | Transmit (FM and DMR) | written; refused unless built with `CONFIG_GD77_TX=y` and calibrated |
 | FM TX tones: 1750 Hz burst, roger beep, Morse, DTMF, DCS turn-off tail (the AT1846S tone generator, `at1846s_tonegen_*`) | written, host tested, unverified; the deviation is the MD-UV380's measured value |
 | Frequency trim (Settings > Advanced): the synthesizer retuned by the trim, 62.5 Hz steps | written, unverified |
+| MMDVM hotspot over USB (`CONFIG_HOTSPOT`, simplex) | builds without the debug link (flash); unverified. Split duplex isn't in the DMR glue |
 | DMR receive (interrupts, slot engine, voice port) | written, unverified |
 | DMR voice codec (5.6) | the radio's own codec run in place, merged on the user's machine ([codec-gd77.md](codec-gd77.md)); host checked, unverified |
 | Storage: settings and codeplug on the data flash (6.2), EEPROM read only (6.3) | written, host tested, unverified |
