@@ -17,6 +17,7 @@
 #include "hrc_afsk.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 
 #define DAC_C_INIT		0x06E2u
 
@@ -691,14 +692,16 @@ static uint16_t tx_drive_top(void)
 	return fm_top;
 }
 
+static bool sweep_write(uint16_t drive)
+{
+	DAC_DATA_B = drive;
+	tx_drive = drive;	// the key-down ramps down from the drive on the DAC, not the level's
+	return true;
+}
+
 static bool tx_drive_now(uint16_t drive)
 {
-	if (fm_top == 0u || drive > 4095u) {	// DAC B is 12 bits
-		return false;
-	}
-	DAC_DATA_B = drive;
-	tx_drive = drive;
-	return true;
+	return pa_sweep_gate(&fm_top, drive, 4095u, sweep_write);
 }
 
 // hrc_dmr_board_t.tx_end: the burst switch left the FD6818 receiving

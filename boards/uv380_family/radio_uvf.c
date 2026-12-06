@@ -22,6 +22,7 @@
 #include "modem/hrc6000/hrc6000.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 #include "modem/hrc_common/hrc6000_dmr.h"
 #include "hrc/hrc_bus.h"
 #include "hrc/i2s_pcm.h"
@@ -1124,17 +1125,15 @@ static uint16_t tx_drive_top(void)
 	return fm_top;
 }
 
+static bool sweep_write(uint16_t drive)
+{
+	apc_set(drive);
+	return true;
+}
+
 static bool tx_drive_now(uint16_t drive)
 {
-	if (fm_top == 0u || drive > DAC_MAX) {
-		return false;
-	}
-	apc_set(drive);
-	if (fm_top == 0u) {	// tx_end ran between the check and the write: the PA is off, so is the drive
-		apc_set(0);
-		return false;
-	}
-	return true;
+	return pa_sweep_gate(&fm_top, drive, DAC_MAX, sweep_write);
 }
 
 // stm32_hrc_dmr_board_t.tx_end: the burst switch left the AT1846S receiving

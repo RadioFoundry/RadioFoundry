@@ -29,6 +29,7 @@
 #include "modem/hrc_common/hrc6000_dmr.h"
 #include "dmr_md380.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
@@ -1101,17 +1102,15 @@ static uint16_t tx_drive_top(void)
 	return fm_top;
 }
 
+static bool sweep_write(uint16_t drive)
+{
+	dac1_set(drive);
+	return true;
+}
+
 static bool tx_drive_now(uint16_t drive)
 {
-	if (fm_top == 0u || drive > DAC_MAX) {
-		return false;
-	}
-	dac1_set(drive);
-	if (fm_top == 0u) {	// tx_end ran between the check and the write: the PA is off, so is the drive
-		dac1_set(0);
-		return false;
-	}
-	return true;
+	return pa_sweep_gate(&fm_top, drive, DAC_MAX, sweep_write);
 }
 
 // stm32_hrc_dmr_board_t.tx_end: the TX done left the synthesizer receiving
