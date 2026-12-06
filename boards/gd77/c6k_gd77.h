@@ -13,6 +13,9 @@
 #define GD77_MIC_INPUT		HRC_MIC_MIC_P
 #define GD77_MIC_GAIN_BASE	0x40u
 #define GD77_MIC_GAIN		11u
+// Codec line outputs for PCM (4:0xE0 bit 4 LINEOUT1, bit 3 LINEOUT2). Which one feeds the speaker amplifier is not
+// yet known, so both are on (hardware-gd77.md 8)
+#define GD77_LINEOUT_BITS	0x18u
 
 // A board register value: page, register, value
 typedef struct {

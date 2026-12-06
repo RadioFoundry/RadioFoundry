@@ -210,7 +210,7 @@ After the shared power-on sequence the board sets (`boards/gd77/c6k_gd77.c`, all
 | 0x2A..0x2F | 0x0B, 0x0B, 0x17, 0x05, 0x04, 0x0B | 0x2B Sql_l, 0x2C Sql_h, 0x2E tx_pre_on, 0x2F I2S bit clock 512 kHz |
 | 0x32, 0x33 | 0x02, 0xFF | I2S frame sync 8 kHz |
 | 0x4B | 0x1B | |
-| 0xE0 | 0x8B with the microphone on | codec under MCU control, LINEOUT2, microphone on MIC_P |
+| 0xE0 | 0x8B with the microphone on | codec under MCU control, LINEOUT2, microphone on MIC_P; PCM adds LINEOUT1 (8) |
 | 0xE1..0xE3, 0xE5 | 0x0F, 0x06, 0x52, 0x1A | codec |
 | 0xE4 | 0x40 + mic gain | LINEOUT +2 dB, first mic stage 0 dB |
 | page 1 0x10, 0x30, 0x40, 0x51 | 32, 16, 7 and 5 bytes | auxiliary tables (0x10 as the shared table but byte 24 = 0x10) |
@@ -455,8 +455,10 @@ the duty cycle (U, 4.2). The pin starts as a GPIO driven low; it moves to the FT
 FM receive audio doesn't pass through the HR_C6000: it goes from the AT1846S to the speaker amplifier, which PTB0
 switches. With the squelch open the hiss stayed the same with 4:0x36 (the chip's FM feed-through) at 0 (R, first run
 2026-12-06). The HR_C6000's codec plays PCM (beeps, prompts, DMR voice) on its line out, which also reaches the
-amplifier. For PCM the board sets 0xE2 bit 1 (DAC to the line out) and 0xE0 bit 3 (LINEOUT2), and in DMR keeps 0x22
-bits 1 and 2 set (U). The microphone is on MIC_P (U, section 5.2).
+amplifier. For PCM the board sets 0xE2 bit 1 (DAC to the line out) and 0xE0 bits 4 and 3 (LINEOUT1 and LINEOUT2,
+`GD77_LINEOUT_BITS`), and in DMR keeps 0x22 bits 1 and 2 set (U). With LINEOUT2 alone the keys still gave hiss and
+no tone on the radio while the I2S stream, the beep blocks, PTB0 and the codec registers all checked out (R,
+2026-12-06), so which output feeds the amplifier is open; both are on until a listening test settles it. The microphone is on MIC_P (U, section 5.2).
 
 In FM mode (4:0x10 bit 7 set) the line out carries only the chip's own FM receive audio, so PCM is silent, as on the
 MD-9600. Every beep was silent on FM channels until the board put the modulator back to DMR after the FM receive

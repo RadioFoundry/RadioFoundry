@@ -67,8 +67,8 @@ bool gd77_c6k_pcm_out(hrc_t *dev, bool dmr)
 	if (ok && (v & 0x02u) == 0) {
 		ok = hrc_write(dev, 4, 0xE2, (uint8_t)(v | 0x02u));
 	}
-	if (ok && hrc_read(dev, 4, 0xE0, &v) && (v & 0x08u) == 0) {
-		ok = hrc_write(dev, 4, 0xE0, (uint8_t)(v | 0x08u));
+	if (ok && hrc_read(dev, 4, 0xE0, &v) && (v & GD77_LINEOUT_BITS) != GD77_LINEOUT_BITS) {
+		ok = hrc_write(dev, 4, 0xE0, (uint8_t)(v | GD77_LINEOUT_BITS));
 	}
 	if (ok && dmr && hrc_read(dev, 4, 0x22, &v) && (v & 0x06u) != 0x06u) {
 		ok = hrc_write(dev, 4, 0x22, (uint8_t)(v | 0x06u));
