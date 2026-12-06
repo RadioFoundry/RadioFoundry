@@ -452,10 +452,18 @@ the duty cycle (U, 4.2). The pin starts as a GPIO driven low; it moves to the FT
 
 ## 8. Audio path
 
-The HR_C6000's codec handles the speaker and the microphone, as on the DM-1701. For FM receive the chip passes audio
-through (`hrc6000_fm_audio`) and PTB0 switches the speaker amplifier (?). For PCM (beeps, DMR voice) the board sets
-0xE2 bit 1 (DAC to the line out) and 0xE0 bit 3 (LINEOUT2), and in DMR keeps 0x22 bits 1 and 2 set (U). The
-microphone is on MIC_P (U, section 5.2).
+FM receive audio doesn't pass through the HR_C6000: it goes from the AT1846S to the speaker amplifier, which PTB0
+switches. With the squelch open the hiss stayed the same with 4:0x36 (the chip's FM feed-through) at 0 (R, first run
+2026-12-06). The HR_C6000's codec plays PCM (beeps, prompts, DMR voice) on its line out, which also reaches the
+amplifier. For PCM the board sets 0xE2 bit 1 (DAC to the line out) and 0xE0 bit 3 (LINEOUT2), and in DMR keeps 0x22
+bits 1 and 2 set (U). The microphone is on MIC_P (U, section 5.2).
+
+In FM mode (4:0x10 bit 7 set) the line out carries only the chip's own FM receive audio, so PCM is silent, as on the
+MD-9600. Every beep was silent on FM channels until the board put the modulator back to DMR after the FM receive
+set-up (`hrc6000_fm_rx_pcm`, `fm_rx_mode` in `boards/gd77/radio_gd77.c`). Then a test sweep played on an FM channel
+(R, 2026-12-06). FM transmit still switches the chip to FM mode. The radio has no other audio switch on a GPIO: weak
+pull-ups and pull-downs on the unconfigured pins PTA5, PTC19 and PTD4..PTD7 didn't change the beeps. The DM-1801 Pro's
+audio switch pins PTB14 / PTB15 don't exist on this package, and their PCRs read 0 and ignore writes (R).
 
 Digital audio runs over I2S0 with the HR_C6000 as master (U): a 512 kHz bit clock, an 8 kHz frame sync one bit early,
 two 32-bit words a frame, MSB first, the 16-bit sample in the low half of each word. The K22F's receiver takes the
@@ -615,6 +623,11 @@ session on a radio needs, read without side effects. `boards/gd77/hil/test_gd77.
 | `board.i2c0.errors` | failed I2C0 transactions |
 | `board.usb.trim_error` | the clock recovery ran out of trim range |
 | `board.backlight.pwm` | the backlight runs on the FTM channel |
+
+`CHIP_REG` ([debuglink.md](debuglink.md)) reaches chip 0, the AT1846S (page 0), and chip 1, the HR_C6000 (pages 1
+and 4) (`gd77_chip_reg`). Chip 0xFF reads and writes a 32-bit SoC word in these windows only: I2S0, SIM, PORTA..PORTE,
+DAC0 and GPIO (`platform/k22f/system.c`). A word that raises a bus fault fails the request. Debug builds only
+(`CONFIG_DEBUGLINK`).
 
 ## 15. System
 
