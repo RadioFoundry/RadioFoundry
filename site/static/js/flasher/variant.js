@@ -33,7 +33,7 @@ export function variantCode(radio, text) {
 //   unsupported  the variant is listed without an image, or the code is not listed at all (variant null)
 export function verdict(radio, code, boardId, options = {}) {
 	const v = (radio?.variants || []).find((x) => x.code === code) || null;
-	if (!v || !v.runs) return { kind: "unsupported", variant: v, code };
+	if (!v || !v.runs || v.blocked) return { kind: "unsupported", variant: v, code };
 	if (v.runs.board !== boardId) return { kind: "other_board", variant: v, code, board: v.runs.board };
 	const defaults = Object.fromEntries((radio.flash?.build_options || []).map((o) => [o.name, o.values[0].id]));
 	const need = Object.entries(v.runs.options || {}).filter(([n, val]) => (options[n] ?? defaults[n]) !== val);
@@ -48,8 +48,21 @@ export const writable = (vd) => vd.kind === "ok" || vd.kind === "dev";
 export function groups(radio) {
 	const vs = radio?.variants || [];
 	return {
-		supported: vs.filter((v) => v.runs && v.level === "supported"),
-		dev: vs.filter((v) => v.runs && v.level !== "supported"),
-		none: vs.filter((v) => !v.runs),
+		supported: vs.filter((v) => v.runs && !v.blocked && v.level === "supported"),
+		dev: vs.filter((v) => v.runs && !v.blocked && v.level !== "supported"),
+		none: vs.filter((v) => !v.runs || v.blocked),
 	};
+}
+
+// The record the page works with once the hardware variant `code` of the radio card is known. A variant can run
+// another board's image (board.toml variant_of: a board with no card of its own): its
+// record is the card's with what differs per board (id, flash entry, switches) from the board's, listed on the card as
+// variant_boards. The card itself for a variant that runs the card's board. null: a variant that runs no board, or a
+// board the card doesn't list
+export function recordFor(card, code) {
+	const id = (card?.variants || []).find((v) => v.code === code)?.runs?.board;
+	if (!id) return null;
+	if (id === card.flash.board) return card;
+	const vb = (card.variant_boards || []).find((x) => x.id === id);
+	return vb ? { ...card, ...vb } : null;
 }

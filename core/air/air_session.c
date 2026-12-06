@@ -56,6 +56,10 @@ static void on_event(const air_event_t *ev, void *ctx)
 	case AIR_EV_TX_DONE:
 		if (s->tx == AIR_TX_IDLE)
 			break;
+		s->failed = ev->arg != 0;	// before the state: the owner's task reads failed once it sees DONE
+		if (s->failed)
+			s->stats.tx_failed++;
+		__atomic_thread_fence(__ATOMIC_RELEASE);
 		s->tx = AIR_TX_DONE;
 		// What was on the channel while we sent is not a continuation of what was there before
 		air_framer_rx_reset(&s->fr);
@@ -119,7 +123,7 @@ bool air_session_tx_prime(air_session_t *s)
 	if (!s->air || !(s->fit & AIR_FIT_TX) || (s->tx != AIR_TX_IDLE && s->tx != AIR_TX_PRIMING))
 		return false;
 	if (s->tx == AIR_TX_IDLE) {
-		s->finish = s->finished = false;
+		s->finish = s->finished = s->failed = false;
 		air_framer_tx_start(&s->fr, s->fit);
 		s->tx = AIR_TX_PRIMING;
 	}
@@ -154,6 +158,14 @@ void air_session_tx_abort(air_session_t *s)
 air_tx_state_t air_session_tx_state(const air_session_t *s)
 {
 	return (air_tx_state_t)s->tx;
+}
+
+bool air_session_tx_failed(const air_session_t *s)
+{
+	if (s->tx != AIR_TX_DONE)
+		return false;
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
+	return s->failed;
 }
 
 void air_session_tx_clear(air_session_t *s)

@@ -47,6 +47,8 @@ instead.
 The DB25-D writes `build/db25d/rfoundry_db25d_codec.bin`: the first stage, the application and the codec in one file, the one
 to flash (DMR on that radio is a receive-only build option, `CONFIG_DMR=y`, hardware-db25d.md 9).
 
+The AT-D578UV needs nothing here: its DMR chip holds the vocoder, and the plain image runs DMR.
+
 If no supported file is here, the build prints a line saying so and writes only the plain image. A radio running the
 plain image works on FM only and shows "No codec: voice off".
 

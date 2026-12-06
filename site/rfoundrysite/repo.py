@@ -234,6 +234,27 @@ def registry(view="site"):
 BOARD_STATUSES = ("supported", "testing", "in_progress", "planned")
 # a board's [status] level as the site's badge: a radio still being brought up reads "in development"
 LEVEL_STATUS = {"supported": "supported", "testing": "testing", "bring-up": "testing"}
+def resolve(r, feature_names, variant_ids, required, configs):
+	"""A board's switches as the pages read them: the reasons kept, the names listed, the required ones and the resolved
+	switches per variant. required and configs: the make queries already running (boards()), by board id and by board
+	id and variant; a board they don't hold is asked here."""
+	bid = r["id"]
+	r["unsupported_reasons"] = r["unsupported"]
+	r["unsupported"] = list(r["unsupported"])
+	# the hardware can, the board's code doesn't yet (config.mk BOARD_NOT_WRITTEN): never shown as unavailable
+	r["not_written_reasons"] = r["not_written"]
+	r["not_written"] = list(r["not_written"])
+	r["required"] = (required[bid].result() if bid in required else make(bid, "print-required")).split()
+	r["config"] = {}
+	for v in variant_ids:
+		out = configs[bid, v].result() if (bid, v) in configs else make(bid, "print-config", None if v == "full" else v)
+		cfg = dict(l.split("=", 1) for l in out.split())
+		unknown = set(cfg) - set(feature_names)
+		if unknown:
+			raise SourceError("make print-config for %s lists unknown switches %s" % (bid, sorted(unknown)))
+		r["config"][v] = sorted(k for k, val in cfg.items() if val == "y")
+
+
 def boards(feature_names, variant_ids):
 	"""The registry's boards with their status badge and the resolved switches per variant, and the survey's radios
 	without a board."""
@@ -251,19 +272,11 @@ def boards(feature_names, variant_ids):
 		gal = path("docs", "ux", "screens", r["gallery"])
 		if not os.path.isdir(gal):
 			raise SourceError("boards/%s/board.toml: gallery %s isn't in docs/ux/screens" % (bid, r["gallery"]))
-		r["unsupported_reasons"] = r["unsupported"]
-		r["unsupported"] = list(r["unsupported"])
-		# the hardware can, the board's code doesn't yet (config.mk BOARD_NOT_WRITTEN): never shown as unavailable
-		r["not_written_reasons"] = r["not_written"]
-		r["not_written"] = list(r["not_written"])
-		r["required"] = required[bid].result().split()
-		r["config"] = {}
-		for v in variant_ids:
-			cfg = dict(l.split("=", 1) for l in configs[bid, v].result().split())
-			unknown = set(cfg) - set(feature_names)
-			if unknown:
-				raise SourceError("make print-config for %s lists unknown switches %s" % (bid, sorted(unknown)))
-			r["config"][v] = sorted(k for k, val in cfg.items() if val == "y")
+		resolve(r, feature_names, variant_ids, required, configs)
+		# the boards that are images of this radio's other hardware variants (board.toml variant_of): no card of their
+		# own, but the flasher builds for them once the variant is known, so each has what differs per board
+		for vb in r.get("variant_boards", []):
+			resolve(vb, feature_names, variant_ids, required, configs)
 		out.append(r)
 	# the radio survey's radios without a board (docs/spec/radios.md Port cells, read by the registry)
 	return out, [dict(p, support=p["note"]) for p in reg["planned"]]
@@ -291,7 +304,7 @@ def flash_boards():
 			      "version": stockfw.DESC_VERSION, "windows": stockfw.DESC_WINDOWS}}
 	for b in ob.BOARDS.values():
 		out["boards"][b.id] = {
-			"id": b.id, "name": b.name, "family": b.family, "app_base": b.app_base, "flash_end": b.flash_end,
+			"id": b.id, "name": b.name, "family": b.family, "app_base": b.app_base, "flash_end": b.flash_end, "restore_end": b.restore_end,
 			"sectors": [{"index": s.index, "addr": s.addr, "size": s.size} for s in b.sectors],
 			"codec": {"id": b.codec.id, "windows": [list(w) for w in b.codec.windows],
 				  "installed": list(b.codec.installed), "sources": list(b.codec.sources),
@@ -309,7 +322,10 @@ def flash_boards():
 			"original_backup": b.original_backup,
 			"protected": [list(p) for p in b.protected], "protect": b.protect,
 			# for a backup over another open firmware's CPS (openfw.js): area 5's base and the radio types
-			"rom_base": b.rom_base, "cps_radio_types": list(b.cps_radio_types)}
+			"rom_base": b.rom_base, "cps_radio_types": list(b.cps_radio_types),
+			# the anytone-update family (anytone.js): the model names its update mode answers, per [hardware]
+			# variants code
+			"anytone_models": {k: list(v) for k, v in getattr(b, "anytone_models", {}).items()}}
 	for sha, p in stockfw.PROFILES.items():
 		q = dict(p)
 		q["segments"] = [list(s) for s in p["segments"]]
@@ -397,26 +413,34 @@ def c7000_stub():
 
 
 def f4_flash():
-	"""What the web flasher's loader route needs per STM32F4 radio (stub/f4stub.py BOARDS), on a radio that already
-	runs RadioFoundry: the flash its firmware owns, and the board record the stub takes in CONFIG (config_record(), as hex), so
-	the page and f4stub.py send the same bytes. v2_wiring: the radio has the wiring a protocol 2 stub had built in
-	(f4stub.V2_WIRING), so an older stub left running can still serve it. The stub image goes to f4-stub.json (f4_stub()),
-	loaded only when it is used."""
+	"""What the web flasher's loader route needs per radio on a Cortex-M stub (stub/f4stub.py BOARDS), on a radio that
+	already runs RadioFoundry: the stub's target and the application base, the flash its firmware owns, and the board record
+	the stub takes in CONFIG (config_record(), as hex), so the page and f4stub.py send the same bytes. v2_wiring: the radio
+	has the wiring an STM32F4 protocol 2 stub had built in (f4stub.V2_WIRING), so an older stub left running can still
+	serve it. The stub images go to f4-stub.json (f4_stub()), loaded only when one is used. app_base, protocol and
+	record_len at the top are the STM32F4 stub's."""
 	f4 = _tool("stub", "f4stub.py")
 	v2 = f4.V2_WIRING
 	return {"app_base": f4.APP_BASE, "protocol": f4.VERSION, "record_len": f4.REC_LEN,
-		"boards": {bid: {"owned": [list(r) for r in b["owned"]], "codec": list(b["codec"]) if b["codec"] else None,
+		"boards": {bid: {"target": b["target"], "app_base": b["boot_end"],
+				 "owned": [list(r) for r in b["owned"]], "codec": list(b["codec"]) if b["codec"] else None,
 				 "name": b["name"], "stub_id": b["id"], "record": f4.config_record(bid).hex(),
-				 "v2_wiring": f4.config_record(bid)[1:] == v2, "protect": b["protect"]}
+				 "v2_wiring": b["target"] == "stm32f4" and f4.config_record(bid)[1:] == v2, "protect": b["protect"]}
 			   for bid, b in f4.BOARDS.items()}}
 
 
 def f4_stub():
-	"""The STM32F4 stub f4stub.py embeds, checked against its SHA-256 by f4stub itself, as base64 for the page."""
+	"""The stubs f4stub.py embeds, each checked against its SHA-256 by f4stub itself, as base64 for the page: targets.<key>
+	per target with an embedded image, the STM32F4 one also at the top (the page before targets reads it there)."""
 	import base64
 	f4 = _tool("stub", "f4stub.py")
-	return {"format": "rfoundry-f4-stub/1", "sha256": f4.F4STUB_SHA256, "run": f4.RUN_ADDR, "protocol": f4.VERSION,
-		"data": base64.b64encode(f4.stub_image()).decode()}
+	targets = {}
+	for key, t in f4.TARGETS.items():
+		sha, b64 = f4.embedded(key)
+		if b64:
+			targets[key] = {"sha256": sha, "run": t.run, "protocol": t.version,
+					"data": base64.b64encode(f4.stub_image(key)).decode()}
+	return {"format": "rfoundry-f4-stub/1", **targets["stm32f4"], "targets": targets}
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -444,3 +468,16 @@ def reported_features():
 	block = re.search(r'const char build_features\[\] =(.*?);', src, re.S)
 	# switches only: a derived name in the list (DMR_DATA_CORE) is in no release's features, so it would match none
 	return sorted(set(re.findall(r'"([A-Z0-9_]+),?"', block.group(1))) & set(feature_names())) if block else []
+
+
+def can_flash(fl, flash):
+	"""Whether the web flasher can install this radio: fl its radios.json flash entry, flash flash-boards.json. Each
+	backend needs what its page runs on (backends.js available)."""
+	board = flash["boards"].get(fl["board"], {})
+	if fl["backend"] == "anyroad-dfu":
+		return bool(board.get("key_sha256"))
+	if fl["backend"] == "c7000-stub":
+		return fl["board"] in flash["c7000"]["boards"]
+	if fl["backend"] == "anytone-update":
+		return bool(board.get("anytone_models"))
+	return False
