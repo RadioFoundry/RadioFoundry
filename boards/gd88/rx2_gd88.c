@@ -311,6 +311,17 @@ bool gd88_pa_arm(uint32_t hz, uint16_t pa, uint16_t on_us, uint16_t off_us, cons
 	return false;
 }
 
+bool gd88_pa_live(void)
+{
+	if (lock == NULL) {
+		return false;
+	}
+	take();
+	bool live = link.up && (link.flags & RX2_HELLO_TX_LIVE) != 0;
+	give();
+	return live;
+}
+
 // Not waited for: B also stops keying when A's TX line stays low, and HELLO_REQ disarms it
 void gd88_pa_disarm(void)
 {

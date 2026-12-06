@@ -95,6 +95,10 @@ void gd88_path_own_tx(bool on, uint32_t hz);
 void gd88_pa_own(bool on);
 uint16_t gd88_own_gpio_word(void);	// the main chip's 0x33 as the last own burst keyed it
 #endif
+#if GD88_TX
+// B takes a new drive for the transmission keyed now (RX2_HELLO_TX_LIVE): gd88_pa_arm on the same frequency while keyed
+bool gd88_pa_live(void);
+#endif
 #if GD88_TX && CONFIG_SFR
 // The SFR's repeat on B's transmitter (core/rx2/rx2_dmr.h) turned on or off: DMR TX armed here moves there or back
 // (rx2_gd88.c)

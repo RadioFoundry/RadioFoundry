@@ -53,6 +53,7 @@ enum {
 				// restarts the receiver for the update
 #define RX2_HELLO_DMR_TX	0x04u	// the receiver transmits DMR for the main SoC (RX2_DMR, rx2-link.md 2.4)
 #define RX2_HELLO_TX_KEY	0x08u	// the receiver times RX2_TX's drive points (rx2_tx_key_t)
+#define RX2_HELLO_TX_LIVE	0x10u	// an RX2_TX on the frequency keyed now sets the PA's drive at once
 // RX2_TX's drive points for a transmission keyed by a key-up rule (radio/pa_keyup.h), each counted from the rising edge
 // of the main SoC's TX line: the drive steps to pa at drive_at_us, after a boost from boost_at_us when boost isn't 0.
 // drive_at_us 0: no points, the receiver ramps the drive up after its own sequence

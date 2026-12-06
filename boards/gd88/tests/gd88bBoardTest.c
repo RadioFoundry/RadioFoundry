@@ -53,6 +53,14 @@ int main(void)
 	CHECK(board_in_band(146520000, false) && board_in_band(146520000, true) == tx);
 	CHECK(board_in_band(446000000, false) && board_in_band(446000000, true) == tx);
 	CHECK(!board_in_band(520000000, true));
+	// A new drive at once only for A's transmission keyed now on its frequency, never a disarm or a burst's points
+	CHECK(gd88b_pa_live_drive(true, true, 446000000u, 446000000u, 0));
+	CHECK(!gd88b_pa_live_drive(false, true, 446000000u, 446000000u, 0));
+	CHECK(!gd88b_pa_live_drive(true, false, 446000000u, 446000000u, 0));
+	CHECK(!gd88b_pa_live_drive(true, true, 0, 446000000u, 0));
+	CHECK(!gd88b_pa_live_drive(true, true, 446012500u, 446000000u, 0));
+	CHECK(!gd88b_pa_live_drive(true, true, 446000000u, 446000000u, 1200));
+
 #if GD88_TX
 	CHECK(!"SoC B must build without the transmit path (GD88_TX=0)");
 #endif

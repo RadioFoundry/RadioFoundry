@@ -142,6 +142,11 @@ static void dmr_disarm(void);
 // The PA drive set over the debug link for the next transmission (power calibration; hal_radio_t.tx_drive), 0 = the
 // level's. Any task sets it; tx_off clears it
 static volatile uint16_t drive_override;
+// An FM transmission's frequency, delays and highest level drive there (hal_radio_t.tx_drive_top), 0 when not
+// transmitting FM: the PA drive sweep
+static volatile uint16_t fm_top;
+static uint32_t fm_hz;
+static uint16_t fm_on_us, fm_off_us;
 #endif
 #if CONFIG_DMR && GD88_DMR_TX && GD88_TX
 // The DMR key-up (radio/pa_keyup.h, docs/spec/pa-keyup.md). B selects the PA and its supply ahead of the rule's
@@ -712,6 +717,11 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		return false;
 	}
 	tx_off_us = plan.off_us;
+	gd88_tx_plan_t top;
+	fm_hz = hz;
+	fm_on_us = plan.on_us;
+	fm_off_us = plan.off_us;
+	fm_top = gd88_cal_tx_plan(hz, GD88_POWER_LEVELS - 1u, &top) ? top.pa : 0u;
 	// Deviation and sub-audio words while the chip still receives
 	rf_main->ops->tx_prepare(rf_main->chip, sh_tone(tone.type), tone.value, hz, MAIN_PA_GAIN);
 
@@ -744,6 +754,7 @@ static bool tx_stop(void)
 		return false;
 	}
 #if GD88_TX
+	fm_top = 0u;
 	tx_paths_off();
 	hal_delay_us(tx_off_us + PA_RAMP_US + PA_SLACK_US);
 	rf_main->ops->tx_end(rf_main->chip);
@@ -788,6 +799,21 @@ static bool tx_drive(uint16_t drive)
 	}
 	drive_override = drive;
 	return true;
+}
+
+// The PA drive sweep (radio/pa_sweep.h): B sets the drive at once during A's FM transmission, from the debug link's
+// task; B's PA stays where the sweep leaves it until the transmission ends. Refused by a B without the live drive
+static uint16_t tx_drive_top(void)
+{
+	return fm_top;
+}
+
+static bool tx_drive_now(uint16_t drive)
+{
+	if (fm_top == 0u || drive > 4095u || !gd88_pa_live()) {
+		return false;
+	}
+	return gd88_pa_arm(fm_hz, drive, fm_on_us, fm_off_us, NULL);
 }
 #endif
 
@@ -1112,6 +1138,8 @@ const hal_radio_t gd88_radio = {
 #if GD88_TX
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
+	.tx_drive_top = tx_drive_top,
+	.tx_drive_now = tx_drive_now,
 #endif
 #if CONFIG_DMR
 	.dmr_tx_end = hrc_dmr_tx_end,

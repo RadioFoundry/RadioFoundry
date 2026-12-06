@@ -23,6 +23,12 @@ void gd88b_path_pa(bool uhf, bool select, bool supply);
 void gd88b_pa_init(void);
 bool gd88b_pa_arm(uint32_t hz, uint16_t pa, uint16_t on_us, uint16_t off_us, const rx2_tx_key_t *key);
 bool gd88b_pa_diag_line(char *buf, uint8_t len);
+// An RX2_TX that only sets the drive of A's transmission keyed now (the PA drive sweep, RX2_HELLO_TX_LIVE): keyed and
+// armed on that frequency, with no drive points (a DMR burst's points re-arm as usual)
+static inline bool gd88b_pa_live_drive(bool keyed, bool armed, uint32_t hz, uint32_t arm_hz, uint16_t drive_at_us)
+{
+	return keyed && armed && hz != 0 && hz == arm_hz && drive_at_us == 0;
+}
 // B's own transmitter, for the debug view: its path switched to it (and refused: A's transmission had it), its PA
 // keyed (and skipped: not armed, or A's transmission had the PA)
 void gd88b_own_tx_counts(uint32_t *paths, uint32_t *path_refused, uint32_t *keys, uint32_t *skips, uint16_t *drive);

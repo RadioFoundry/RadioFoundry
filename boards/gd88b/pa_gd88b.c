@@ -16,6 +16,8 @@
 // the same PA with B's own drive, keyed per burst by the shared DMR code (gd88_pa_own, from dmr_gd88.c's RF task);
 // it never keys while A's transmission has the PA.
 //
+// An RX2_TX on the frequency keyed now, while keyed, sets the drive at once (the PA drive sweep: RX2_HELLO_TX_LIVE).
+//
 // A disarmed B keys nothing, whatever the line does. Disarming while keyed (A ended, HELLO_REQ, A restarted) ramps
 // down at once. The sequence runs in its own task at the top priority, woken by the interrupt: busy waits of at most a
 // few ms, as in A's DMR burst sequence.
@@ -219,6 +221,14 @@ bool gd88b_pa_arm(uint32_t hz, uint16_t pa, uint16_t on_us, uint16_t off_us, con
 		return false;
 	}
 	uint32_t s = hrc_irq_save();
+	if (gd88b_pa_live_drive(keyed, armed, hz, arm_hz, key->drive_at_us)) {
+		// A's transmission keyed now: the drive at once (the PA drive sweep), and the ramp down starts from it
+		arm_pa = pa;
+		key_pa = pa;
+		DAC_DATA_B = pa;
+		hrc_irq_restore(s);
+		return true;
+	}
 	arm_hz = hz;
 	arm_pa = pa;
 	arm_on_us = on_us;
