@@ -479,6 +479,13 @@ static void test_tx(void)
 	wx4818n_beep(&c, 1000, true);
 	wx4818n_beep(&c, 0, true);
 	CHECK(f.regs[0x2A] == 0x108C && f.regs[0x18] == 0x026E && f.regs[0x19] == 0x0385 && f.regs[0x16] == 0);
+	// The AF output quiet, and back to the analog or digital audio mode
+	n = f.n;
+	wx4818n_af_quiet(&c, true, false);
+	wx4818n_af_quiet(&c, false, false);
+	wx4818n_af_quiet(&c, true, true);
+	wx4818n_af_quiet(&c, false, true);
+	SEQ(&f, n, { 0x2A, 0x1080 }, { 0x2A, 0x1081 }, { 0x2A, 0x1080 }, { 0x2A, 0x108C });
 	n = f.n;
 	wx4818n_squelch(&c, 0x50);
 	SEQ(&f, n, { 0x49, 0x0050 });

@@ -241,6 +241,9 @@ static TaskHandle_t b_task;
 static bool b_on;			// tuned (tune() took a channel), running unless side A transmits
 static bool b_audio;			// the core gives side B the speaker
 static bool b_open;			// its squelch is open
+#if D578UV_RF_WX && CONFIG_BCAST_FM
+static bool b_af_quiet;			// chip 1's AF output held quiet under a broadcast station (wx4818n_af_quiet)
+#endif
 static uint8_t b_close_polls;		// polls in a row above the close level
 static uint32_t b_hz;
 static int16_t b_trim;			// the reference trim side B was set up with (synth_hz)
@@ -1710,6 +1713,9 @@ static void b_setup(void)
 	b_band_bits();
 	trims_b();
 	b_open = false;
+#if D578UV_RF_WX && CONFIG_BCAST_FM
+	b_af_quiet = false;	// the set-up wrote the receive audio mode
+#endif
 	b_close_polls = 0;
 	b_setup_ms = hal_millis();
 }
@@ -1841,6 +1847,18 @@ static void b_status(rx2_status_t *st)
 			if (b_open != was) {
 				audio_route();
 			}
+#if D578UV_RF_WX && CONFIG_BCAST_FM
+			// The broadcast receiver shares side B's level channel, so chip 1's idle noise would play under a station:
+			// its AF output stays quiet while the station plays and side B's squelch is shut. On DMR chip 1's audio
+			// never reaches the speaker (the baseband decodes the call), so it stays quiet there
+			bool quiet = IS_WX(1) && bc_audio && (b_dmr || !b_open);
+			if (quiet != b_af_quiet) {
+				uint32_t sv = bus_lock();
+				wx4818n_af_quiet(&wx[1], quiet, b_dmr);
+				bus_unlock(sv);
+				b_af_quiet = quiet;
+			}
+#endif
 			n.rssi_dbm = qa4818_rssi_dbm(s.rssi);
 			n.noise = noise;
 			n.active = b_dmr ? dmr_carrier(1, &s, b_dmr_threshold) : b_open;

@@ -14,6 +14,8 @@ by its class ([rf-wx4818n.md](rf-wx4818n.md); diagnostics line 13 shows the resu
 probe runs once a boot, the two classes in turn per slot. With a WX4818N as side A's transceiver the radio refuses the
 transmit audio not yet written for that class (1750 Hz and keyed tones, DTMF, APRS, P25 and NXDN transmit), and VOX
 never keys. With a WX4818N in either of side B's slots (chips 1 and 3) the radio refuses the air band.
+The broadcast FM receiver shares side B's level channel, so with a WX4818N in slot 1 chip 1's AF output is held
+quiet (`wx4818n_af_quiet`) while a station plays and side B's squelch is shut, or side B is on DMR.
 On the AT-D868UV, every bus (the SCT3258 host port, the LCD, the SPI NAND, the AT1846S and I2C) is bit-banged on GPIO; no bus uses an SPI, I2C or EXMC peripheral. Loading our firmware looks possible: native USB, a documented vendor
 update mode, and SWD pads with no read-out protection on the units documented so far. The cost is the baseband:
 it runs the DMR voice itself, so the boards drive it as a packet modem with its own vocoder (`CAP_MODEM_VOICE`,
