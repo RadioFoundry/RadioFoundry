@@ -2239,6 +2239,9 @@ void ui_app_key(const input_event_t *ev)
 		stack[sp].scr == SCR_MESSAGE_TEXT;
 	bool lock_key = has_quick_key ? (ev->action == ACT_QUICK && ev->gesture == GESTURE_LONG && (sp == 0 || ui_st.locked)) :
 		(ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && ui_st.locked);
+	// A board whose OK hold is held OK locks with long BACK from Home instead (board.lock_on_back)
+	if (board.lock_on_back && ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && (sp == 0 || ui_st.locked))
+		lock_key = true;
 	// A side key set to key lock (keyassign.h) locks and unlocks on a press or a long press, as long QUICK does
 	if (ev->action == ACT_LOCK && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
 		lock_key = true;
@@ -2251,7 +2254,7 @@ void ui_app_key(const input_event_t *ev)
 		}
 		return;
 	}
-	if (lock_key && (has_quick_key || ev->action == ACT_LOCK)) {
+	if (lock_key && (has_quick_key || board.lock_on_back || ev->action == ACT_LOCK)) {
 		set_locked(true);
 		ui_toast(locked_text(true));
 		return;

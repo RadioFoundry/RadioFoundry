@@ -762,8 +762,8 @@ the `d578uva` image instead. The `rfoundry` route has installed on a radio; the 
 | **P4** | **A/B** | dual watch on or off |
 | **P5** | **Power level** | emergency (hold 1.5 s) |
 | **P6** | between the channel and the VFO | copy the channel to the VFO |
-| **MENU** | **OK** | lock or unlock the keys (locks from Home) |
-| **EXIT** | **Back** | Home |
+| **MENU** | **OK** | held OK: saves (a channel being edited, quick settings) |
+| **EXIT** | **Back** | Home; on Home, lock the keys (held again, unlock) |
 | Knob push | **OK** | scan on or off |
 
 **Settings > Keys** and the codeplug set the press and the hold of **P3** to **P6** and the knob push; the table gives
@@ -781,7 +781,7 @@ microphone works on a radio; the plain one is untested.
 | **0**-**9** (keypad microphone) | digits |
 | **\*** / **#** | **\*** / **#**, as **P1** / **P2** |
 | **SUBPTT A/B** (beside **PTT**) | **A/B**; held, dual watch on or off |
-| **A** (MENU) | **OK** |
+| **A** (MENU) | **OK**; held, as **MENU** held |
 | **B**, **C** (ZONE) | next zone, previous zone |
 | **D** (EXIT) | **Back** |
 
