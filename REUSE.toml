@@ -35,3 +35,16 @@ SPDX-License-Identifier = "MIT"
 path = ["site/static/vendor/tom-select/tom-select.complete.min.js", "site/static/vendor/tom-select/tom-select.default.css"]
 SPDX-FileCopyrightText = "2013-2026 Tom Select contributors"
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["themes/radio-theme-presets.json", "themes/sample-theme-pack.json"]
+SPDX-FileCopyrightText = [
+  "2026 The RadioFoundry Authors",
+  "2026 RadioFoundry Theme Pack contributors",
+]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["site/static/img/radio-preview.jpg"]
+SPDX-FileCopyrightText = "2026 The RadioFoundry Authors"
+SPDX-License-Identifier = "MIT"

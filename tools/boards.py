@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 RadioFoundry Theme Pack contributors
 """The board registry: one place for every fact about a radio that isn't the build itself (issue #106).
 
 Sources, each fact in one of them:
@@ -80,12 +81,13 @@ ORIGINAL_VERSION_READS = ("dfu-info",)
 RFOUNDRY_JSON = "tools/rfoundry/rfoundry/registry.json"	# the flashing tools' view, generated and committed
 # hal_flash_map_t fields (hal/hal_flash.h). The site reads the open-firmware image's data flash address, the end of the
 # room for it and the DMR ID database, and the TFTP staging area (the codeplug editor); the check reads every area, to
-# keep a stub write test out of them. Satellite map expressions are checked conservatively for the feature-on layout.
+# keep a stub write test out of them. Satellite and theme-pack map expressions are checked conservatively for the
+# feature-on layout.
 # The open-firmware flash image follows the EEPROM image at a fixed offset
 # (docs/spec/cps-fast.md)
 FLASH_MAP_FIELDS = ("settings_addr", "settings_size", "journal_addr", "openfw_eeprom", "openfw_flash", "openfw_end",
                     "calibration_addr", "calibration_size", "native_addr", "native_size", "staging_addr", "staging_size",
-                    "satellite_addr", "satellite_size")
+                    "satellite_addr", "satellite_size", "theme_pack_addr", "theme_pack_size")
 OPENFW_FLASH_OFFSET = 0x20000
 APP_SLOT = "app+slot"		# [flash] sectors: one sector for the application, one for the codec slot (no geometry)
 NAND_DRIVER = "drivers/flash/spi_nand"	# in BOARD_DIRS: the board's data memory is SPI NAND (the stub's nand flag)
@@ -252,6 +254,10 @@ BOARD_SCHEMA = {
     "codec": _req({"tool": _req(CODEC_TOOLS), "stock": _opt(STR_LIST), "profile": _opt(str), "sources": _opt(STR_LIST),
                    "installed": _opt(STR_LIST), "stock_version": _opt(str)}),
     "frame": _req({"shape": _req(str), "body": _req(str), "accent": _req(str), "lens": _req(RANGE)}),
+    # Optional site image and screen placement for the theme-builder preview; absent: the generated board frame.
+    "theme_preview": _opt({"image": _req(str), "geometry": _req({
+        "aspect": _req(float), "screen_pct": _req({"left": _req(float), "top": _req(float),
+                                                    "width": _req(float), "height": _req(float)})})}),
     # tests/hil: what the health checks expect (test_health.py), and the features built here but not working yet
     # (tools/bringup.py, which checks the feature ids; what the hardware lacks is config.mk's BOARD_UNSUPPORTED, code
     # not written for the radio its BOARD_NOT_WRITTEN). limits: a HIL pass limit this radio is held to instead of the
@@ -791,7 +797,8 @@ class Board:
                             ("calibration", m.get("calibration_addr", 0), m.get("calibration_size", 0)),
                             ("native codeplug", m.get("native_addr", 0), m.get("native_size", 0)),
                             ("staging", m.get("staging_addr", 0), m.get("staging_size", 0)),
-                            ("satellite data", m.get("satellite_addr", 0), m.get("satellite_size", 0))):
+                            ("satellite data", m.get("satellite_addr", 0), m.get("satellite_size", 0)),
+                            ("theme pack", m.get("theme_pack_addr", 0), m.get("theme_pack_size", 0))):
             if n > 0:
                 out.append((lo, lo + n, name))
         return out
@@ -1592,6 +1599,7 @@ def site_view(boards, root=ROOT):
             "cpu": b.cpu, "display": hw["display"], "gallery": hw["gallery"], "docs": dict(d["docs"]), "flash": flash,
             "backup": dict(fl["backup"]), "frame": json.loads(json.dumps(d["frame"])), "codeplug": b.codeplug(),
             "looks": json.loads(json.dumps(d.get("looks", []))),
+            "theme_preview": json.loads(json.dumps(d["theme_preview"])) if "theme_preview" in d else None,
             "unsupported": dict(b.unsupported), "not_written": dict(b.not_written),
             "default_off": dict(b.default_off), "volts": b.volts,
             "clock": hw["clock"]["rtc"],
