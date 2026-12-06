@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include "config.h"
 #include "hal_crash.h"
+#include "hal_system.h"
 
 // --- After the restart ---
 
@@ -42,17 +43,32 @@ uint8_t crash_reset_cause(uint8_t chip, bool kept, bool soft);
 const char *crash_reset_name(uint8_t cause);
 // From the tick: the uptime, kept for the next start
 void crash_alive(uint32_t now_ms);
-// reset.why's word: "none", "other", "debuglink", "keyrun", "cps", "settings_reset", "crash", "capture_fault",
-// "power_key", "power_off"
+// reset.why's word, one per CRASH_WHY_* (crash-log.md 1.3); "other" for a byte with none
 const char *crash_why_name(uint8_t why);
-// Right before a restart software asks for: who asks (CRASH_WHY_*), for the next start's reset.why. A restart that
-// returns takes it back with CRASH_WHY_NONE, so a later watchdog reset isn't read as software's
+// Right before a restart software asks for: who asks (CRASH_WHY_*), for the next start's reset.why.
+// crash_why_undo(why) takes it back after a restart that returned, unless another caller's reason replaced it, so a
+// later watchdog reset isn't read as software's
+// crash_reboot is the one way core and board code restart the radio: names the reason, then the platform's reboot
+// (mode HAL_REBOOT_*). Returns false when the reboot didn't happen (no reboot, or the platform refused)
 #if CONFIG_CRASH_LOG
 void crash_why(uint8_t why);
+void crash_why_undo(uint8_t why);
+bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why);
 #else
 static inline void crash_why(uint8_t why)
 {
 	(void)why;
+}
+static inline void crash_why_undo(uint8_t why)
+{
+	(void)why;
+}
+static inline bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why)
+{
+	(void)why;
+	if (sys != NULL && sys->reboot != NULL)
+		(void)sys->reboot(mode);	// returns only when it failed
+	return false;
 }
 #endif
 

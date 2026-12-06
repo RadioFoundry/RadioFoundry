@@ -114,7 +114,7 @@ Four words (`crash_boot_t`) sit next to the record, in the same kept memory (2):
 | Word | Written by |
 |---|---|
 | `magic` (`BOOT`) | the start-up. Gone after a power loss |
-| `soft` (`SOF` and a reason byte) | every restart software asks for, first: a reboot, a crash's restart, the boot stub's reset. The caller names itself with `crash_why`, then the platform's `hal_crash_soft_mark` writes the plain `SOFT` only if no reason is there. Cleared at each start |
+| `soft` (`SOF` and a reason byte) | every restart software asks for, first: a reboot, a crash's restart, the boot stub's reset. The caller names itself (`crash_reboot`, `crash_why`), then the platform's `hal_crash_soft_mark` writes the plain `SOFT` only if no reason is there. Cleared at each start |
 | `uptime_ms` | the RTOS tick, with the hang check (`watchdog_tick`): the last run's uptime, to the tick |
 | `warm` | the start-up: starts since the memory last lost its contents |
 
@@ -144,8 +144,8 @@ nobody asked for isn't read as software's.
 
 | Byte | `reset.why` | Who asked |
 |---|---|---|
-| none | `none` | nobody: the reset wasn't software's |
-| `S` | `other` | the plain `SOFT`: a boot stub's reset, or an image from before the reasons |
+| 0 | `none` | nobody: the reset wasn't software's, or the chip's flag outranks the mark (1.3 above) |
+| `S` | `other` | the plain `SOFT`: a boot stub's reset, an image from before the reasons, a crash before the start-up read the words, or a restart path that names no reason |
 | `D` | `debuglink` | the debug link's reboot command |
 | `K` | `keyrun` | a debug link key run's restart |
 | `P` | `cps` | the codeplug programming port |
