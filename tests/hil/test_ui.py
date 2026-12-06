@@ -53,6 +53,17 @@ def home(radio):
 def test_keys_move_the_channel(home):
     r = home
     v = r.core()
+    if as_int(r.link.view(["link"]).get("input.switch_pos"), -1) >= 0:
+        if storage(r).get("settings.updown_home") != "1":
+            skip("state", "absolute selector: set Up/Down on Home to Zone")
+        if as_int(v.get("zone_count")) < 2:
+            skip("state", "only one zone")
+        zone = int(v["zone_index"])
+        r.press("down")
+        r.wait_for(lambda x: int(x["zone_index"]) != zone, what="zone change on DOWN")
+        r.press("up")
+        r.wait_for(lambda x: int(x["zone_index"]) == zone, what="back on UP")
+        return
     if int(v["zone_size"]) < 2:
         skip("state", "the zone has one channel")
     pos = int(v["zone_pos"])
