@@ -83,6 +83,11 @@ answered as above (step 3 with the tag's first 4 bytes), and the erase runs; the
 the program flash is erased and the radio starts in update mode only; the loader stays, and the radio's own update
 tool or the open firmware's loader writes a file again.
 
+The same update file, written by `rfoundry merge`, is accepted by the radio's own update tool (Update.exe v1.03 of
+the GD-77 firmware package): it writes the file and the radio runs RadioFoundry (2026-12-06). So the file format of
+section 2 holds, and only the block step of section 3 is wrong. The open firmware's loader refuses the file (it takes
+only its own firmware).
+
 
 - That the loader accepts a body scrambled with the donor's stream while the content is another image. The tag may
   select the stream; keeping the donor's tag is the safe choice. First run: the donor's own image, then a changed one.

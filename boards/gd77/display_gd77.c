@@ -52,15 +52,15 @@ static const st7567_bus_t bus = {
 };
 
 // Column offset 4 (132-column RAM, 128 visible) with the segment order reversed and the common order normal; bias 1/9,
-// electronic volume 0x11. Unverified on a radio: the orientation and contrast are the first things to check
-// (hardware-gd77.md 7). The regulator ratio isn't known; 4 is a starting value
+// electronic volume 0x1A. Unverified on a radio: the orientation and contrast are the first things to check
+// (hardware-gd77.md 7). The regulator ratio isn't known; 4 is a starting value. 0x11 was too faint on a first radio
 static const st7567_t panel = {
 	.bus = &bus,
 	.col_offset = 4,
 	.seg_reverse = true,
 	.com_reverse = false,
 	.regulator = 4,
-	.contrast = 0x11,
+	.contrast = 0x1A,
 	.bias = 0,
 };
 
