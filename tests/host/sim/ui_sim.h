@@ -66,6 +66,8 @@ void sim_set_fit_hook(void (*hook)(const char *src, const char *out));
 // Worst-case content (on until the next sim_reset): every channel, zone and contact name at the codeplug's 16
 // characters, 4-digit channel numbers, 8-digit talkgroups, 7-digit IDs, 80-channel zones. Script token "worst"
 void sim_worst(bool on);
+// The board locks with long Back from Home (board.lock_on_back), until set back; sim_reset leaves it
+void sim_lock_on_back(bool on);
 
 // The layout check: problems on the screen as last drawn. A text outside the safe area, a text its box (clip) cuts,
 // two texts on top of each other, a box drawn over part of a text. Each problem is one line of text
