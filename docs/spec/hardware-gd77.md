@@ -83,7 +83,7 @@ clock change; every plan has a whole number of cycles per millisecond.
 | Port, pin | Dir | Level | Function | Tag |
 |---|---|---|---|---|
 | PTE26 | out | high | power hold: high keeps the radio on | U |
-| PTA13 | in | | power knob switch, high = on | U, ? |
+| PTA13 | in | | power knob switch, low = on on the first radio (the level read at start-up is taken as on) | R |
 | PTC8 | out | high | LCD chip select, low = selected | U |
 | PTC9 | out | low | LCD reset, low = in reset | U |
 | PTC10 | out | high | LCD A0: low = command, high = data | U |
@@ -499,7 +499,7 @@ The pins of the four direct keys were checked in the same key test; the roles ar
 
 ### 9.2 Power, battery, LEDs
 
-PTE26 holds power. The power knob switch is on PTA13 (U). Its on level is not assumed: the level read at start-up,
+PTE26 holds power. The power knob switch is on PTA13 (R). Its on level is not assumed: the level read at start-up,
 when the knob is necessarily on, is taken as on, and three polls in a row at the other level start the shutdown. With
 a fixed high = on, a first radio (2026-12-06) switched itself off right after start-up, restarted once and stayed
 dark. The battery reading takes ADC0_DP1 (channel 1) with a provisional 3:1 divider and a 3.3 V reference (?), so the
