@@ -151,7 +151,7 @@ every transfer, shown on the diagnostics page (`bus` line) and in the debug link
 | `GD77_I2C_A_HW` | 0 | I2C bus A on I2C0 (`platform/k22f/i2c.c`), 100 kHz, open drain with the pull-ups |
 | `GD77_I2C_B_HW` | 0 | I2C bus B on I2C0 (refused together with bus A) |
 | `GD77_C6K_HW_CS` | 0 | the HR_C6000 port's chip select as SPI0 PCS0 on PTD0, 1 µs select setup, hold and idle time |
-| `GD77_BACKLIGHT_PWM` | 0 | the backlight dimmed by an FTM channel (section 7) |
+| `GD77_BACKLIGHT_PWM` | 1 | the backlight dimmed by an FTM channel (section 7); 0 switches it on and off |
 | `GD77_CLOCK_TARGET` | 0 | the HSRUN target plan first (section 2.2) |
 
 Bring-up drives each bus the way the wiring was designed to be driven, since those timings are the known ones.
@@ -166,7 +166,7 @@ on the bench.
 | I2C bus A (PTE24, PTE25) | I2C0 on ALT5 (`GD77_I2C_A_HW`) | I2C0 is also the only controller on PTB2 / PTB3 (ALT2), so only one of the two buses can have it | U |
 | I2C bus B (PTB2, PTB3) | I2C0 on ALT2 (`GD77_I2C_B_HW`) | as above; bus B has no radio function, so bus A is the better use of I2C0 | U |
 | HR_C6000 configuration (PTD0..PTD3) | SPI0 PCS0 on PTD0 (ALT2), the chip select in hardware (`GD77_C6K_HW_CS`) | each byte but a transaction's last carries CONT, so the select stays low across header and data | U |
-| Backlight (PTC4) | FTM0 channel 3 on ALT4 (`GD77_BACKLIGHT_PWM`) | the alternate number is unverified; check it against the data sheet before turning it on | U |
+| Backlight (PTC4) | FTM0 channel 3 on ALT4 (`GD77_BACKLIGHT_PWM`) | ALT4 as in the K22 family's pin mux table; unverified on the radio. If the backlight stays dark, build with `GD77_BACKLIGHT_PWM=0` | U |
 | Data flash (PTE4..PTE6, PTA19) | none | PTE4..PTE6 carry SPI1 chip selects, not its clock and data; PTA19 is XTAL0 | U |
 | LCD (PTC8..PTC12) | none | no SPI function on these pins | U |
 
@@ -431,8 +431,7 @@ read failed, `b` blank, `r` rejected).
 128x64 monochrome, UC1701 / ST7567 class controller on the shared driver (`drivers/display/st7567`). Init: 0x2F
 (regulator, follower and booster on), 0x81 0x11 (electronic volume), 0xE3, 0xA2 (bias 1/9), 0xA1 (segment
 reverse), 0xC0 (common normal), 0xA4, 0xA7, 0xAF; column offset 4 (U). Whether the panel needs 0xA7 (inverse) is open
-(?); the driver's default (normal) is used. The backlight on PTC4 is on or off. A build with `GD77_BACKLIGHT_PWM`
-dims it instead: FTM0 channel 3 on the pin's ALT4, edge-aligned at 1 kHz from the bus clock, the brightness setting as
+(?); the driver's default (normal) is used. The backlight on PTC4 is dimmed (`GD77_BACKLIGHT_PWM`, on by default; 0 makes it on or off): FTM0 channel 3 on the pin's ALT4, edge-aligned at 1 kHz from the bus clock, the brightness setting as
 the duty cycle (U, 4.2). The pin starts as a GPIO driven low; it moves to the FTM only once the timer runs at 0 %.
 
 ## 8. Audio path
@@ -523,7 +522,7 @@ Each needs a radio on the bench.
 | Voice port | SPI1 on PTB10, PTB11, PTB16, PTB17 | the `vp` count on the diagnostics page stays 0 during DMR receive |
 | Time slot edges | both edges of PTC18 | the `ts` counts: one accepted per 30 ms, the other edge dropped |
 | Bus pin mux (4.2) | the hardware options listed | check against the K22F data sheet's pin mux table, then try one |
-| Backlight PWM (4.2, 7) | FTM0 channel 3 on PTC4 ALT4, or another timer | the data sheet's pin mux table, then `GD77_BACKLIGHT_PWM=1` |
+| Backlight PWM (4.2, 7) | FTM0 channel 3 on PTC4 ALT4 (on by default) | Settings > Display > Brightness at 10 % and 100 % on the radio |
 | HSRUN target (2.2) | 95.232 MHz in HSRUN | `GD77_CLOCK_TARGET=1`: `board.clk.hsrun=1` and the core clock in the board view (14) |
 | USB clock (13) | IRC48M with clock recovery | enumeration, then `board.usb.trim_error=0` |
 | Crash record (15.4) | kept across a reset in SRAM_U | a test crash (`rfoundry_debug.py crash test`) and the record shown after the restart |
