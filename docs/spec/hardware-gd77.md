@@ -471,6 +471,14 @@ chip synchronized at once, voice bursts with no CRC error (R, 2026-12-06). The b
 audio, in FM mode while no PCM plays, and low otherwise (`speaker_apply` in `boards/gd77/radio_gd77.c`, also run
 on every mode change), so a beep briefly replaces FM audio. The microphone is on MIC_P (U, section 5.2).
 
+The HR_C6000 receives the AT1846S's 450 kHz IF (4:0x01 bits 3-2 = 00). With the receive I/Q swap the driver sets by
+default (4:0x01 bit 6) the chip rarely found a real voice sync on a VHF repeater (155.6125 MHz, about -86 dBm):
+most reports were sync class 0 (no sync), which the engine takes as voice B-F candidates, so the voice count above
+overstates what was received. An A/B test alternating 4:0x01 = F0 / B0 every 2 minutes for 40 minutes counted 6
+class 1 reports (voice sync) in 139 s with a signal at F0, and 114 in 216 s at B0 (R, 2026-12-06). The board clears
+the bit (`hrc6000_rx_iq_swap`, receive I and Q straight). UHF is not checked. Still open: no class 2 report (data:
+voice LC headers, terminators, idle, CSBK) arrived in either setting, so no call starts (`call.rx_calls` 0).
+
 In FM mode (4:0x10 bit 7 set) the line out carries only the chip's own FM receive audio, so PCM is silent, as on the
 MD-9600. Every beep was silent on FM channels until the board put the modulator back to DMR after the FM receive
 set-up (`hrc6000_fm_rx_pcm`, `fm_rx_mode` in `boards/gd77/radio_gd77.c`). Then a test sweep played on an FM channel
