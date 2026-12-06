@@ -2396,6 +2396,8 @@ static void rx_sleep(bool sleep)
 // The digital TX-on: chips off, chip 0 to hz with the digital set, keyed, band bits, 10 ms, then the
 // PA is the bursts'. Called before the modem's transmission starts (the core's order), held until tx_off()
 static uint16_t dmr_tx_dac;	// the DAC word of the last dmr_tx, for dmr_wake_listen to key again with
+static bool dmr_listen_first;	// dmr_wake_listen(true) before tx(): the next DMR tx() only arms
+static bool dmr_armed;		// that tx() armed: dmr_wake_listen(false) keys, tx_off() has nothing to undo
 
 static bool dmr_tx(uint32_t hz, uint16_t dac)
 {
@@ -2404,6 +2406,7 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 		return false;
 	}
 	transmitting = true;
+	dmr_armed = false;
 	dmr_tx_dac = dac;
 	tx_hz = hz;	// the modem's set-up for this transmission reads it (d578uv_tx_hz)
 	mcu_pin_write(PIN_SPK_MUTE, true);	// the speaker is off while transmitting, as audio_route() keeps it
@@ -2453,6 +2456,11 @@ static void mic_gain(int8_t db)
 
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 {
+#if CONFIG_DMR
+	bool listen_first = dmr_listen_first;	// for this tx() only, refused or not
+
+	dmr_listen_first = false;
+#endif
 	if (!board_in_band(hz, true)) {
 		return false;
 	}
@@ -2492,6 +2500,12 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	aux_write(AUX_TRIM_TX, trim_tx(hz / 10u, band_level(hz, power), cal_uhf[BLK_TRIM_TX], cal_vhf[BLK_TRIM_TX]));
 	if (mode == RADIO_MODE_DMR && !air) {
 #if CONFIG_DMR
+		if (listen_first) {	// still receiving: the first burst keys (dmr_wake_listen)
+			dmr_tx_dac = dac;
+			tx_hz = hz;
+			dmr_armed = true;
+			return true;
+		}
 		return dmr_tx(hz, dac);
 #else
 		return false;
@@ -2696,6 +2710,12 @@ static void tx_off(void)
 	drive_next = 0;		// the override is for one transmission
 #if CONFIG_DMR
 	burst_disarm();
+	dmr_listen_first = false;
+	if (dmr_armed && !transmitting) {
+		dmr_armed = false;	// never keyed: the receiver is as rx() left it
+		return;
+	}
+	dmr_armed = false;
 #endif
 	pa_off();
 	if (aux != AUX_NONE) {
@@ -2726,6 +2746,13 @@ static void tx_off(void)
 // radio could not hear the repeater answer
 static void dmr_wake_listen(bool listen)
 {
+	if (listen && !transmitting && !dmr_armed) {
+		dmr_listen_first = true;	// before tx() (dmr_call_key_listening): that tx() only arms
+		return;
+	}
+	if (listen && !transmitting) {
+		return;	// armed, still receiving
+	}
 	if (listen) {
 		// A lone burst's modulation outlasts the burst line by 4.5 ms and PE6 by 5.8 ms (top of this file): off at the
 		// line's fall would cut the end of every wake-up CSBK

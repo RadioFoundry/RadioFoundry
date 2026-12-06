@@ -296,6 +296,9 @@ void dmr_call_set_wake(void (*fn)(void));
 // it sends again (another try, or the call once the repeater is up). For a board whose transmit set-up leaves it deaf
 // (hal_radio_t.dmr_wake_listen). NULL: none. Kept across dmr_call_init
 void dmr_call_set_wake_listen(void (*fn)(bool listen));
+// Just before tx() for a call or burst list: through a repeater on a board keyed deaf (dmr_wake_listen), tell the board
+// to keep receiving until the first burst, so the slot verify and the repeater's hold hear the outbound throughout
+void dmr_call_key_listening(void);
 
 const dmr_call_view_t *dmr_call_view(void);
 
