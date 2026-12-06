@@ -216,7 +216,7 @@ Basic privacy (`CONFIG_DMR_PRIVACY`): Motorola BP (key 1-255) and Anytone 16-bit
 is XORed onto the 49 AMBE+2 parameter bits of each frame by superframe position: on TX as the burst is queued (the
 encoder's bits as they are), on RX before the voice sink (after the FEC decode, `core/dmr/ambe/ambeFec.c`). With a key
 loaded our calls carry FID 0x10 and the privacy service option (0x40), and received calls with the privacy service
-option (or PI) are descrambled. Without a key such bursts are never played; they count as `rx_enc_dropped`.
+option are descrambled. Without a key such bursts are never played; they count as `rx_enc_dropped`.
 
 The same key covers packet data where its scheme defines a data form (Motorola BP encrypts it, Anytone BP blocks
 data TX): [dmr-data.md](dmr-data.md) 13.
@@ -319,8 +319,10 @@ repeat keystream under the same key. Change the key in those cases or if unsure 
   receiver decrypts it to 60 ms of noise, and its late-entry bits are wrong.
 - The AES core's S-box lookups are table reads indexed by secret data: it is not hardened against timing.
 
-The HR_C6000 reports the EMB PI bit unreliably for voice, so its driver clears it (`modem-hrc6000.md`); on that modem
-privacy is recognized from the service options and PI headers only.
+Privacy is recognized from the service options and PI headers only. The EMB PI bit a modem reports is the pre-emption
+and power control indicator (ETSI TS 102 361-1 9.3.2): a repeater sets it on burst F of a clear call when that burst
+carries a reverse channel, so the call stack never reads it as privacy ([dmr-modem.md](dmr-modem.md) 3). The HR_C6000
+driver clears it for voice (`modem-hrc6000.md`).
 
 ## 6. Encoding the microphone
 
