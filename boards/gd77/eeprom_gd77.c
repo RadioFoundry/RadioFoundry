@@ -70,9 +70,21 @@ bool gd77_logical_read(uint32_t logical, void *buf, uint32_t len)
 	return true;
 }
 
-// After the bus lock exists; before the radio is set up, so it can apply the calibration from the start
+// The blocks' copy in the NOR's first megabyte (GD77_CAL_NOR_ADDR), at the EEPROM addresses the loader asks for
+static bool cal_read_nor(void *ctx, uint32_t addr, void *buf, uint32_t len)
+{
+	(void)ctx;
+	return addr >= GD77_CAL_UHF_ADDR && gd77_flash_raw_read(addr - GD77_CAL_UHF_ADDR + GD77_CAL_NOR_ADDR, buf, len);
+}
+
+// After the bus lock exists; before the radio is set up, so it can apply the calibration from the start. The EEPROM's
+// blocks first; a radio with neither there has them in the NOR (measured on a GD-77 running the open firmware: the
+// EEPROM blank at 0x7C00, the blocks at NOR 0x8F000)
 void gd77_eeprom_init(void)
 {
 	present = i2c_eeprom_probe(&eeprom);
 	gd77_cal_load(cal_read, NULL);
+	if (gd77_cal_state(GD77_CAL_UHF) != CAL_BLOCK_OK && gd77_cal_state(GD77_CAL_VHF) != CAL_BLOCK_OK) {
+		gd77_cal_load(cal_read_nor, NULL);
+	}
 }

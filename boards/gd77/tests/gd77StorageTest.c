@@ -60,6 +60,11 @@ static void part_create(uint32_t size)
 	gd77.erase = g_erase;
 	gd77.map = gd77_storage_map(size);
 	gd77.size = gd77.map != NULL ? size : 0;
+	if (gd77_storage_inplace(gd77.map)) {	// as flash_gd77.c: the read-only window
+		gd77.size = GD77_INPLACE_END;
+		gd77.write = NULL;
+		gd77.erase = NULL;
+	}
 	refusals = 0;
 }
 
@@ -83,8 +88,13 @@ static bool overlaps(uint32_t a, uint32_t alen, uint32_t b, uint32_t blen)
 static void test_map(void)
 {
 	CHECK(gd77_storage_map(0) == NULL);
-	CHECK(gd77_storage_map(1u << 20) == NULL);		// 8 Mbit: no room outside the radio's own megabyte
-	CHECK(gd77_storage_map((2u << 20) - 1u) == NULL);
+	CHECK(gd77_storage_map((1u << 20) - 1u) == NULL);
+	// 8 Mbit: no room outside the radio's own megabyte, so the read-only window over the open firmware's codeplug
+	const hal_flash_map_t *m1 = gd77_storage_map(1u << 20);
+	CHECK(m1 != NULL && gd77_storage_inplace(m1) && gd77_storage_map((2u << 20) - 1u) == m1);
+	CHECK(m1->settings_size == 0 && m1->native_size == 0 && m1->staging_size == 0);
+	CHECK(m1->openfw_eeprom == GD77_INPLACE_EEPROM && m1->openfw_flash == GD77_INPLACE_FLASH &&
+	      m1->openfw_end == GD77_INPLACE_END && hal_flash_map_end(m1, 0x1000u) == GD77_INPLACE_END);
 	const hal_flash_map_t *m2 = gd77_storage_map(2u << 20);
 	const hal_flash_map_t *m4 = gd77_storage_map(4u << 20);
 	CHECK(m2 != NULL && m4 != NULL && gd77_storage_map(16u << 20) == m4 && gd77_storage_map(8u << 20) == m4);
@@ -201,11 +211,30 @@ static void test_store(uint32_t size)
 	sim_flash_free();
 }
 
-// A part too small: the core sees no flash, the settings run from RAM, nothing is touched
+// The window's pieces on a 1 MB part: the EEPROM, the erased gap, the NOR from 0; nothing past them
+static void test_inplace_pieces(void)
+{
+	gd77_inplace_piece_t pc;
+	const uint32_t nor = 1u << 20;
+	CHECK(!gd77_inplace_piece(0x0FFFFFu, 1, nor, &pc) && pc.kind == GD77_INPLACE_NONE);
+	CHECK(!gd77_inplace_piece(GD77_INPLACE_EEPROM, 0, nor, &pc));
+	CHECK(gd77_inplace_piece(GD77_INPLACE_EEPROM + 0x80u, 32, nor, &pc) && pc.kind == GD77_INPLACE_IS_EEPROM &&
+	      pc.addr == 0x80u && pc.len == 32);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_BLANK - 16u, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_EEPROM &&
+	      pc.addr == 0xFFF0u && pc.len == 16);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_BLANK, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_BLANK && pc.len == 64);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_FLASH + 0x7B1B0u, 0x38, nor, &pc) && pc.kind == GD77_INPLACE_IS_NOR &&
+	      pc.addr == 0x7B1B0u && pc.len == 0x38);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_END - 8u, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_NOR &&
+	      pc.addr == 0xFFFF8u && pc.len == 8);
+	CHECK(!gd77_inplace_piece(GD77_INPLACE_END, 1, nor, &pc));
+}
+
+// A part too small for RadioFoundry's areas: the read-only window, the settings run from RAM, nothing is touched
 static void test_small_part(void)
 {
 	part_create(1u << 20);
-	CHECK(gd77.size == 0 && gd77.map == NULL);
+	CHECK(gd77.map != NULL && gd77_storage_inplace(gd77.map));
 	CHECK(!storage_init() && settings_init() == SETTINGS_RAM);
 	uint8_t b[4] = { 0 };
 	CHECK(!storage_write(0x100u, b, sizeof(b)));
@@ -393,8 +422,11 @@ static void test_cal_check(void)
 	b[0x65] = 0x40;
 	CHECK(!gd77_cal_check(b));
 	make_block(b, 4000, 4800, 0);
-	b[0x66] = 0x10;
+	b[0x66] = 0x80;
 	CHECK(!gd77_cal_check(b));
+	make_block(b, 4000, 4800, 0);
+	b[0x66] = 0x31;		// as measured on a radio
+	CHECK(gd77_cal_check(b));
 	// The range is little endian
 	make_block(b, 4000, 4800, 0);
 	uint8_t t = b[4]; b[4] = b[5]; b[5] = t;
@@ -464,6 +496,7 @@ static void test_cal_load(void)
 int main(void)
 {
 	test_map();
+	test_inplace_pieces();
 	test_logical();
 	test_store(2u << 20);
 	test_store(4u << 20);
