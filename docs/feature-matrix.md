@@ -100,7 +100,7 @@ is `tools/bringup.py list --radio <id>`.
 | `sfr` | not recorded | pass (seed) | pass (seed) | not recorded | ✕ | not recorded | ✕ | off | partial |
 | `sfr_dualpath_rx` | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded | not recorded | off | not recorded |
 | `sfr_cwid` | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded | pass, needs re-run | off | pass, needs re-run |
-| `aprs` | pass (seed) | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not written | partial, needs re-run |
+| `aprs` | pass (seed) | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off | partial, needs re-run |
 | `aprs_afsk` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | partial, needs re-run |
 | `aprs_dmr` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | partial, needs re-run |
 | `aprs_rx` | pass (seed) | not recorded | not recorded | not written | not written | not recorded | pass, needs re-run | not written | partial, needs re-run |
@@ -296,7 +296,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `FAULT_TRACE` | ● | ✕ | ● | ● | ✕ | ✕ | ✕ | ✕ | ● |
 | `AM_RX` | ● | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ |
 | `BCAST_FM` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ✕ | ✕ |
-| `APRS` | ● | ● | ● | ● | ● | ● | ● | … | ● |
+| `APRS` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
 | `APRS_AFSK` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
 | `APRS_DMR` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
 | `APRS_RX` | ● | ● | ● | … | … | ● | ● | … | ● |

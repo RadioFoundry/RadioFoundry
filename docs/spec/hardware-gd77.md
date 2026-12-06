@@ -549,6 +549,7 @@ Each needs a radio on the bench.
 | FM TX tones: 1750 Hz burst, roger beep, Morse, DTMF, DCS turn-off tail (the AT1846S tone generator, `at1846s_tonegen_*`) | written, host tested, unverified; the deviation is the MD-UV380's measured value |
 | Frequency trim (Settings > Advanced): the synthesizer retuned by the trim, 62.5 Hz steps | written, unverified |
 | MMDVM hotspot over USB (`CONFIG_HOTSPOT`, simplex) | builds without the debug link (flash); unverified. Split duplex isn't in the DMR glue |
+| APRS: positions over DMR, AFSK beacons on FM (`afsk_gd77.c`: the tone generator retuned from PIT channel 1 at each symbol) | builds without the debug link and dual watch (flash); unverified. No APRS receive: the received FM audio isn't sampled |
 | DMR receive (interrupts, slot engine, voice port) | written, unverified |
 | DMR voice codec (5.6) | the radio's own codec run in place, merged on the user's machine ([codec-gd77.md](codec-gd77.md)); host checked, unverified |
 | Storage: settings and codeplug on the data flash (6.2), EEPROM read only (6.3) | written, host tested, unverified |

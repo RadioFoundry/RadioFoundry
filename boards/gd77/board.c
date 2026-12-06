@@ -49,6 +49,9 @@ const board_t board = {
 	.dmr = &gd77_dmr,
 	.vocoder = &gd77_vocoder,
 #endif
+#if CONFIG_APRS_AFSK
+	.afsk = &gd77_afsk,
+#endif
 #if CONFIG_DIAG
 	.diag_line = gd77_diag_line,
 #endif

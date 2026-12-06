@@ -72,14 +72,15 @@ body = "#1e2024"
 accent = "#d0342c"
 lens = [24, 30]
 
-# Builds CI checks besides the default: Czech as the start language with repeater roaming, and Czech with the MMDVM
-# hotspot (both without the debug link, to fit under the codec slot), each with the transmit path that stays off until
+# Builds CI checks besides the default: Czech as the start language with repeater roaming, Czech with the MMDVM
+# hotspot, Czech with APRS in place of dual watch (both without the debug link, to fit under the codec slot), each with the transmit path that stays off until
 # it is checked into a dummy load
 [ci]
 extra = [
 	{ name = "czech", make = ["CONFIG_LANG_CS=y", "CONFIG_LANG_DEFAULT_CS=y", "CONFIG_DEBUGLINK=n", "CONFIG_DMR_ROAMING=y"] },
 	{ name = "czech-tx", make = ["CONFIG_LANG_CS=y", "CONFIG_LANG_DEFAULT_CS=y", "CONFIG_DEBUGLINK=n", "CONFIG_DMR_ROAMING=y", "CONFIG_GD77_TX=y"] },
 	{ name = "czech-hotspot", make = ["CONFIG_LANG_CS=y", "CONFIG_LANG_DEFAULT_CS=y", "CONFIG_DEBUGLINK=n", "CONFIG_HOTSPOT=y", "CONFIG_GD77_TX=y"] },
+	{ name = "czech-aprs", make = ["CONFIG_LANG_CS=y", "CONFIG_LANG_DEFAULT_CS=y", "CONFIG_DEBUGLINK=n", "CONFIG_DMR_ROAMING=y", "CONFIG_APRS=y", "CONFIG_DUAL_WATCH=n", "CONFIG_GD77_TX=y"] },
 	{ name = "tx", make = ["CONFIG_GD77_TX=y"] },
 ]
 

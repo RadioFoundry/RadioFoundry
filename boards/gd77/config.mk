@@ -32,7 +32,8 @@ BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB only
 # (platform/k22f/config.mk)
 CONFIG_ZONE_SHARE ?= n
 CONFIG_USB_NETWORK ?= n
-CONFIG_APRS ?= n
+CONFIG_APRS_RX ?= n
+CONFIG_APRS_IGATE ?= n
 CONFIG_VOX ?= n
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the split duplex outbound (hal_dmr_modem bs_*) isn't in this radio's DMR glue
 BOARD_NOT_WRITTEN += ZONE_SHARE	# its air queue and fragment buffers overflow the 64 KB SRAM_L (4 KB over with it on); nothing moves them to SRAM_U yet
@@ -52,8 +53,7 @@ BOARD_NOT_WRITTEN += MDNS	# a service of the USB network adapter (above)
 BOARD_NOT_WRITTEN += TFTP	# a service of the USB network adapter (above)
 BOARD_NOT_WRITTEN += TFTP_IDDB	# a service of the USB network adapter (above)
 BOARD_NOT_WRITTEN += SNMP	# a service of the USB network adapter (above)
-BOARD_NOT_WRITTEN += APRS	# board.afsk (AFSK through the FM transmitter) isn't written for this radio
-BOARD_NOT_WRITTEN += APRS_RX	# needs APRS (above)
+BOARD_NOT_WRITTEN += APRS_RX	# the received FM audio isn't sampled on this radio (board.afsk rx_start, an audio tap)
 BOARD_NOT_WRITTEN += APRS_IGATE	# needs APRS receive (above)
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
 BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe's audio tap (board.audio_tap) isn't written for this radio
@@ -77,11 +77,13 @@ CONFIG_DMR_TRUNK ?= n
 CONFIG_DMR_ROAMING ?= n
 CONFIG_DMR_AES ?= n
 CONFIG_HOTSPOT ?= n
+# APRS (positions over DMR, beacons on FM through the tone generator) the same: about 12 KB
+CONFIG_APRS ?= n
 # The crash report goes out over DMR: off while transmit is (CONFIG_GD77_TX above)
 CONFIG_CRASH_REPORT ?= n
 # Single frequency repeating transmits: off while transmit is (CONFIG_GD77_TX above)
 CONFIG_SFR ?= n
 # The maximal configuration leaves these off too: with them on, the image doesn't fit
-MAXIMAL_SKIP += HOTSPOT CRASH_REPORT DMR_ROAMING DMR_AES DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
+MAXIMAL_SKIP += HOTSPOT CRASH_REPORT APRS DMR_ROAMING DMR_AES DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
 # FM is the one mode this build has
 BOARD_REQUIRED := FM

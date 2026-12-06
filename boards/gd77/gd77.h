@@ -31,6 +31,12 @@ extern hal_flash_t gd77_flash;	// size and map set by its init (storage_gd77.c)
 extern const hal_audio_t gd77_audio;		// audio_gd77.c, with CONFIG_BEEP or CONFIG_DMR
 extern const hal_dmr_modem_t gd77_dmr;		// dmr_gd77.c, with CONFIG_DMR
 extern const hal_vocoder_t gd77_vocoder;	// vocoder_gd77.c, with CONFIG_DMR
+extern const hal_afsk_t gd77_afsk;		// afsk_gd77.c, with CONFIG_APRS_AFSK
+// APRS AFSK transmit (radio_gd77.c): the tone generator started at hz, retuned from the PIT interrupt, put back
+bool gd77_afsk_begin(uint16_t hz, uint8_t level);
+bool gd77_afsk_tone(uint16_t hz);
+void gd77_afsk_end(void);
+uint32_t gd77_afsk_skipped(void);	// tone writes the bus refused (afsk_gd77.c)
 
 // --- Audio (audio_gd77.c, radio_gd77.c) ---
 // PCM to the speaker (beeps, DMR voice) on top of the FM squelch request: radio_gd77.c combines the two. Callable

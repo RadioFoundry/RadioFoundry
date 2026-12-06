@@ -60,6 +60,7 @@ static struct {
 	radio_bw_t rx_bw;
 	subtone_t rx_tone;
 	at1846s_tonegen_t tone;		// FM TX tone in place of the microphone (tx_tone), and the registers it changed
+	volatile bool afsk;		// APRS AFSK running (afsk_gd77.c): its interrupt owns bus A
 	uint8_t drive_now;		// DAC0 now, in the 8-bit drive unit
 	// HR_C6000 4:0x45 / 4:0x46 for every write of the pair. 4:0x45 has no calibration and keeps the value the chip
 	// has after power-on; 4:0x46 starts the same and takes the calibration's value at each transmission
@@ -747,10 +748,42 @@ static bool tx_tail(bool on)
 	return at1846s_tx_tail(&r.rf, on);
 }
 
+#if CONFIG_APRS_AFSK && CONFIG_DMR
+// APRS AFSK (afsk_gd77.c, docs/spec/aprs.md 5.2): the FM TX tone generator as for tx_tone, at hz with the deviation
+// from level (50 = the tone deviation tx_tone uses); then the PIT interrupt retunes tone1 (reg 0x35) every symbol with
+// single bus A writes (rf_isr_write: page 0, which the tone generator's writes leave selected)
+bool gd77_afsk_begin(uint16_t hz, uint8_t level)
+{
+	if (!tx_tone(hz)) {
+		return false;
+	}
+	uint32_t dev = (TONE_DEV * level + 25u) / 50u;
+	count(at1846s_tonegen_key(&r.rf, &r.tone, (uint16_t)(dev > 0x3FFu ? 0x3FFu : dev)));
+	r.afsk = true;
+	return true;
+}
+
+// From the PIT interrupt: tone1 to hz. False when the write didn't happen
+bool gd77_afsk_tone(uint16_t hz)
+{
+	return r.afsk && rf_isr_write(0x35, (uint16_t)(hz * 10u));
+}
+
+void gd77_afsk_end(void)
+{
+	if (r.afsk) {
+		r.afsk = false;
+		count(at1846s_write_force(&r.rf, 0, 0x35, (uint16_t)(r.tone.hz * 10u)));	// the interrupt wrote it behind
+											// the driver's cache
+		tone_restore();
+	}
+}
+#endif
+
 static void status(radio_status_t *st)
 {
-	if (gd77_dmr_tx_active()) {
-		*st = r.last_status;	// keep bus A free for the per-burst switching
+	if (gd77_dmr_tx_active() || r.afsk) {
+		*st = r.last_status;	// keep bus A free for the per-burst switching and the AFSK tone switching
 		return;
 	}
 	uint8_t rssi, noise;
