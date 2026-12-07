@@ -419,9 +419,7 @@ A 160 x 128 color screen, every row visible.
 
 A handheld for 136-174 and 400-480 MHz with a keypad, left and right arrow keys, a channel knob and a color screen.
 FM and DMR voice both ways, CTCSS and DCS, APRS, GPS data, the hotspot and the battery saver work on the radio.
-As a [standalone SFR](14-hotspot.md#standalone-sfr) repeater it repeats calls on air 90 ms later and sends its CW ID;
-its repeated voice carries more bit errors than the original, though it plays. While repeating a call, it can miss
-up to about nine inbound voice bursts about 1.3 s into the over. A second over during the call hang may not repeat.
+As a [standalone SFR](14-hotspot.md#standalone-sfr) repeater it repeats calls on air 90 ms later and sends its CW ID; its repeated voice carries more bit errors than the original, though it plays.
 Installing: [Moving from stock DM-32UV firmware](19-moving-from-stock-dm32.md).
 
 ### Installing on the DM-32UV
@@ -648,8 +646,6 @@ earlier batches.
 
 A handheld for 136-174 and 400-470 MHz with a keypad, direction keys and a 128 x 64 monochrome screen. FM and DMR
 work on air: voice calls both ways, CTCSS and DCS, text messages and the other DMR data, and hotspot mode.
-Its single frequency repeater role can miss up to about nine inbound voice bursts about 1.3 s into a repeated over.
-A second over during the call hang may not repeat.
 
 Builds go in through the radio's own update mode, so the stock loader stays and the stock firmware can go back
 the same way: switch off, hold **PTT** and **SK1**, switch on, then `tools/serial_loader.py --model dm1801pro IMAGE` over
