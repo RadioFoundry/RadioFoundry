@@ -600,11 +600,11 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
 - No response in time: as a NACK (TS 102 361-3 5.4.3.1.3), the whole packet again, F clear.
 - `ipConfirmedTries` transmissions in all (default 4: the first and 3 retries; N_RtryLmt recommends at most 8), then
   failed. A packet that finds no clear channel we may send on within 10 s fails too.
-- N(S) per destination: the last 4 radios; a radio not in the table starts at a number from the clock, so a receiver
-  still holding our number from before a restart doesn't take the first packet as a duplicate (a strict receiver's
-  out of sequence NACK resynchronizes either way). When the modem starts a confirmed transmission, the next new
-  packet to that radio takes N(S) + 1 (mod 8), even if no ACK comes. Automatic retries keep the packet's N(S)
-  (TS 102 361-1 9.3.24).
+- N(S) per destination: an eight-entry table shared with receive duplicate history. A radio not in the table starts
+  at a number from the clock, so a receiver still holding our number from before a restart doesn't take the first
+  packet as a duplicate (a strict receiver's out of sequence NACK resynchronizes either way). When the modem starts
+  a confirmed transmission, the next new packet to that radio takes N(S) + 1 (mod 8), even if no ACK comes.
+  Automatic retries keep the packet's N(S) (TS 102 361-1 9.3.24).
 - The gateway's packets and zone sharing's go through one TX queue (12.6). A confirmed packet is always alone in its
   transmission and the next waits for its end; unconfirmed packets to the same destination share one (12.6.2).
 
@@ -622,6 +622,8 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
   20 s of the last copy: ACKed, not passed on (`ip.rx_duplicates`). The standard keys on N(S) alone; BrandMeister
   sends N(S) 0 on every packet, so other data with the same N(S) is a new packet. Any other N(S) is taken as new (no out of sequence
   NACK: senders restart their numbers).
+- The shared eight-entry table reuses entries without receive history or with expired history first. If all eight
+  hold recent receive history, a new peer replaces an entry in round-robin order, so a later retry can be passed on again.
 
 ### 12.4 Which packets (the settings `ipConfirmed`, `ipConfirmedRule`, `ipConfirmedTries`)
 

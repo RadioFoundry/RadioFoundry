@@ -68,7 +68,7 @@ _Static_assert(DMR_DATA_TX_PREAMBLES >= IP_PREAMBLES, "more preambles where they
 // A confirmed packet again from the same radio with the N(S) and the data we last ACKed this soon is a retry (our ACK
 // was lost). The data counts too: some senders (BrandMeister's services) send N(S) 0 on every packet (gotcha 5.6)
 #define CNF_RX_DUPLICATE_MS		20000
-#define CNF_PEERS				4		// radios whose N(S) we keep (ours to them, theirs to us)
+#define CNF_PEERS				8		// let several senders use the channel while one waits to retry
 
 static dmrDataEnv_t env;
 static dmrDataSettings_t settings = { .radioCheckReply = true, .callAlertAck = true, .lrrpReply = true,
@@ -507,21 +507,23 @@ static struct
 } peers[CNF_PEERS];
 static uint8_t peerNext;
 
-static int peerFind(uint32_t id, bool make)
+static int peerFind(uint32_t id)
 {
-	for (int i = 0; i < CNF_PEERS; i++)
+	int reusable = -1;
+	for (int offset = 0; offset < CNF_PEERS; offset++)
 	{
+		int i = (peerNext + offset) % CNF_PEERS;
 		if ((peers[i].txUsed || peers[i].rxUsed) && (peers[i].id == id))
 		{
 			return i;
 		}
+		if ((reusable < 0) && (!peers[i].rxUsed || (now - peers[i].rxAt >= CNF_RX_DUPLICATE_MS)))
+		{
+			reusable = i;
+		}
 	}
-	if (!make)
-	{
-		return -1;
-	}
-	int i = peerNext;
-	peerNext = (peerNext + 1) % CNF_PEERS;
+	int i = (reusable >= 0) ? reusable : peerNext;
+	peerNext = (i + 1) % CNF_PEERS;
 	memset(&peers[i], 0, sizeof(peers[i]));
 	peers[i].id = id;
 	return i;
@@ -531,7 +533,7 @@ static int peerFind(uint32_t id, bool make)
 // still holding our number from before a restart doesn't take the first packet as a duplicate
 static uint8_t nsFor(uint32_t dst)
 {
-	int i = peerFind(dst, true);
+	int i = peerFind(dst);
 
 	if (!peers[i].txUsed)
 	{
@@ -543,7 +545,7 @@ static uint8_t nsFor(uint32_t dst)
 
 static void nsSet(uint32_t dst, uint8_t ns)
 {
-	int i = peerFind(dst, true);
+	int i = peerFind(dst);
 
 	peers[i].txUsed = true;
 	peers[i].ns = ns & 0x07;
@@ -555,7 +557,7 @@ static void nsSet(uint32_t dst, uint8_t ns)
 // chain stays one packet
 static bool rxDuplicate(const dmrDataPacket_t *p)
 {
-	int i = peerFind(p->src, true);
+	int i = peerFind(p->src);
 	uint32_t crc = dmrDataCRC32(p->data, p->length);
 	uint16_t sum = (uint16_t)(crc ^ (crc >> 16));
 	bool dup = peers[i].rxUsed && (peers[i].rxNs == (p->sendSeq & 0x07)) && (peers[i].rxSum == sum) &&
