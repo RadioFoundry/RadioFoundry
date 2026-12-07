@@ -46,6 +46,7 @@ typedef enum
 #define SFR_HANG_NUM				4			// hang time choices, see sfrHangMs()
 #define SFR_TOT_DEFAULT_MS			180000U		// repeater TOT when the channel has none
 #define SFR_RF_LOSS_MS				360U		// an inbound call without its terminator is over after this long without a burst
+#define SFR_RF_REJOIN_MS			2000U		// keyed HRC voice status can stay stale after its RAM resumes (gotchas 14.1)
 #define SFR_NET_LOSS_MS				1000U		// a network stream with nothing for this long is over
 #define SFR_DEDUP_RESET_MS			400U		// voice dedup: a gap this long starts over
 #define SFR_QUEUE_SIZE				16			// bursts waiting for the outbound slot (repeats and network)

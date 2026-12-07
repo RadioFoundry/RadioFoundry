@@ -450,6 +450,7 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 	sfrBurst_t s;
 	bool keyed = (r->state == SFR_RUN_KEYED) || (r->state == SFR_RUN_ENDING);
 	uint8_t cc = b->cc & 0x0F;
+	uint32_t rf_age_ms = now_ms - r->eng.rfLastMs;
 
 	r->stats.rx_bursts++;
 	r->stats.last_rx = (uint8_t)((to_sfr_sync(b->sync) << 6) |
@@ -473,9 +474,10 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 		r->stats.rx_echo++;
 		return;
 	}
-	// The modem's voice EMB status is unreliable while sending, but the open call already established its color code.
-	if ((s.kind == SFR_BURST_VOICE) && keyed && sfrEngineRfVoiceCall(&r->eng) &&
-	    ((now_ms - r->eng.rfLastMs) <= SFR_RF_LOSS_MS)) {
+	// The modem's voice EMB status is unreliable while sending; a known RF LC bounds recovery after a RAM stall.
+	if ((s.kind == SFR_BURST_VOICE) && keyed &&
+	    ((sfrEngineRfVoiceCall(&r->eng) && (rf_age_ms <= SFR_RF_LOSS_MS)) ||
+	     (sfrLcKnown(r->eng.rfLc) && (rf_age_ms <= SFR_RF_REJOIN_MS)))) {
 		cc = r->eng.cfg.inboundCC;
 	}
 	// A voice burst outside a voice call starts one only as A then B 60 ms later (a lone A is noise; gotchas 14.5)
