@@ -135,7 +135,9 @@ Formats (10 octets before the CRC; octets 4-6 and 7-9 are 24-bit radio IDs):
   in the FID 0x10 form until both radios are updated. The ETSI form is unaffected.
 - Ours (`dmr_signal_call_alert`, `dmr_signal_radio_check`): up to 3 tries, each waiting 1.5 s after the CSBK has
   gone for the answer; events `CALL_ALERT_ACKED` / `RADIO_CHECK_OK` or `..._FAILED`. One call alert or radio check
-  at a time.
+  at a time. On RX-only, a sent request still waits for its answer until the deadline. If it gets no answer, it
+  fails at that deadline instead of queuing a retry. A retry already queued when TX is disabled fails on the next
+  service tick.
 
 ## 5. Text messages
 
