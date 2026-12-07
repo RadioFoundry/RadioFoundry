@@ -163,8 +163,9 @@ starts a new alias; a new talker resets it.
 Transmit (`CONFIG_DMR_TALKER_ALIAS`): the radio name (the codeplug callsign, 8 characters) in ISO 8-bit, when the
 channel's talker alias setting asks for text on its timeslot. From the second superframe, every other superframe
 carries one alias LC instead of the voice LC (LC, header, LC, block 1, LC, header, ...), so late entry still finds the
-voice LC within two superframes. The modem takes the new embedded LC at the next burst A it sets up; the stack hands
-it over before queueing that burst A.
+voice LC within two superframes (TS 102 361-2 5.4.1). The transmit phase wraps at two superframes per inband LC,
+including GPS Info when present, so the same rotation continues throughout a long call. The modem takes the new
+embedded LC at the next burst A it sets up; the stack hands it over before queueing that burst A.
 
 ### 3.1 GPS Info
 

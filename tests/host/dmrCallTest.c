@@ -3482,6 +3482,32 @@ static void test_gps_call(void)
 		CHECK(memcmp(got[k], lc, 9) == 0);
 }
 
+static void test_tx_inband_rotation(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_gps_t g = { .err = 1, .lat = 450000000, .lon = -900000000 };
+	uint8_t got[258][9];
+
+	strcpy(c.tx_alias, "Q0TEST A");	// ISO 8-bit: header and block 1, then GPS makes a six-superframe rotation
+	c.tx_alias_format = DMR_TA_ISO8;
+	c.tot_s = 180;
+	setup(&c);
+	dmr_call_set_tx_gps(&g);
+	dmr_call_ptt(true);
+	run_ms(360 * 259);
+	dmr_call_ptt(false);
+	run_ms(1200);
+	int sfs = air_superframe_lcs(got, 258);
+	CHECK(sfs == 258);
+	if (sfs != 258)
+		return;
+	printf("# FLCO SF255=%02X SF256=%02X SF257=%02X SF258=%02X\n", got[254][0], got[255][0], got[256][0], got[257][0]);
+	CHECK(got[254][0] == DMR_FLCO_GROUP_VOICE);
+	CHECK(got[255][0] == DMR_FLCO_TA_BLOCK1);
+	CHECK(got[256][0] == DMR_FLCO_GROUP_VOICE);
+	CHECK(got[257][0] == DMR_FLCO_GPS);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // SFR user (docs/spec/sfr.md 4)
 
@@ -3913,6 +3939,7 @@ int main(void)
 	test_basic_privacy();
 	test_gps_lc();
 	test_gps_call();
+	test_tx_inband_rotation();
 	test_sfr_user();
 #if CONFIG_SFR_DUALPATH_RX
 	test_sfr_dualpath_rx();
