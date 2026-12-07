@@ -292,6 +292,32 @@ static void reset(void)
 	memset(events, 0, sizeof(events));
 }
 
+static void testDataAllCall(void)
+{
+	static const uint8_t data[] = { 0xAA, 0xBB, 0xCC };
+	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+	dmrDataStats_t before, after;
+
+	reset();
+	decodeTx = false;
+	int n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, true, DMR_ID_ALL_CALL, RADIO_A, data,
+								   sizeof(data), DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
+	CHECK(n > 0);
+	dmrDataServiceGetStats(&before);
+	rxBursts(bursts, n);
+	dmrDataServiceGetStats(&after);
+	CHECK(after.rxForUs == before.rxForUs + 1);
+
+	n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, false, DMR_ID_ALL_CALL, RADIO_A, data,
+						   sizeof(data), DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
+	CHECK(n > 0);
+	before = after;
+	rxBursts(bursts, n);
+	dmrDataServiceGetStats(&after);
+	CHECK(after.rxForUs == before.rxForUs);
+	decodeTx = true;
+}
+
 #define ARS_SERVER	9998100
 
 // The server's ARS PDU to us, over the air
@@ -2764,6 +2790,7 @@ int main(void)
 {
 	testNoRate34();
 	dmrDataServiceInit(&fakeEnv);
+	testDataAllCall();
 
 #if CONFIG_DMR_TMS
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);// TMS texts and ACKs unconfirmed: testTmsConfirmed has them confirmed
