@@ -991,7 +991,7 @@
  "flash.restore.to_stock": "Original firmware",
  "flash.restore.to_stock_text": "The manufacturer's firmware from your stock file, including the codec.",
  "flash.restore.stock_needed": "Select your stock firmware file. It contains the original firmware and the key that update mode requires. For the key alone, any version for this radio works; to put the original firmware back, choose the version the radio came with.",
- "flash.restore.factory_line": "{file} is original firmware for a different model line. This radio was made for the {line} line, and original firmware for another line may not work on this radio. Select a stock file for the {line} line.",
+ "flash.restore.factory_line": "The backup suggests that this radio was set up at the factory for the {line} line, and {file} is original firmware for another line. Original firmware for another line may not start on this radio. If the radio stays dark after the restore, restore again with a stock file for the {line} line.",
  "flash.restore.write_title": "Restore from Backup",
  "flash.restore.done_stock_title": "Original Firmware Restored",
  "flash.restore.done_fw_title": "Firmware Restored",

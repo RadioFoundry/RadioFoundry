@@ -991,7 +991,7 @@
  "flash.restore.to_stock": "Firmware originale",
  "flash.restore.to_stock_text": "Il firmware del produttore dal tuo file originale, incluso il codec.",
  "flash.restore.stock_needed": "Scegli il tuo file firmware originale. Contiene il firmware originale e la chiave richiesta dalla modalità aggiornamento. Per la sola chiave va bene qualsiasi versione per questa radio; per rimettere il firmware originale, scegli la versione con cui è arrivata la radio.",
- "flash.restore.factory_line": "{file} è firmware originale di un'altra linea di modelli. Questa radio è stata prodotta per la linea {line}, e il firmware originale di un'altra linea potrebbe non funzionare su questa radio. Scegli un file firmware originale della linea {line}.",
+ "flash.restore.factory_line": "Il backup indica che questa radio è stata configurata in fabbrica per la linea {line}, e {file} è firmware originale di un'altra linea. Il firmware originale di un'altra linea potrebbe non avviarsi su questa radio. Se la radio resta spenta dopo il ripristino, ripristina di nuovo con un file firmware originale della linea {line}.",
  "flash.restore.write_title": "Ripristina da backup",
  "flash.restore.done_stock_title": "Firmware originale ripristinato",
  "flash.restore.done_fw_title": "Firmware ripristinato",

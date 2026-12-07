@@ -991,7 +991,7 @@
  "flash.restore.to_stock": "原始固件",
  "flash.restore.to_stock_text": "来自您原始固件文件的厂商固件，包含编解码器。",
  "flash.restore.stock_needed": "请选择您的原始固件文件。它包含原始固件和更新模式所需的密钥。仅需密钥时，此电台的任意版本均可；要恢复原始固件，请选择电台出厂时的版本。",
- "flash.restore.factory_line": "{file} 是其他型号系列的原始固件。此电台出厂时属于 {line} 系列，其他系列的原始固件在此电台上可能无法正常工作。请选择 {line} 系列的原始固件文件。",
+ "flash.restore.factory_line": "备份显示此电台出厂时设置为 {line} 系列，而 {file} 是其他系列的原始固件。其他系列的原始固件可能无法在此电台上启动。如果恢复后电台黑屏，请使用 {line} 系列的原始固件文件重新恢复。",
  "flash.restore.write_title": "从备份恢复",
  "flash.restore.done_stock_title": "原始固件已恢复",
  "flash.restore.done_fw_title": "固件已恢复",
