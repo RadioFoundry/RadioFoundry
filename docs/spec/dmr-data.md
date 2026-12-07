@@ -602,7 +602,10 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
   failed. A packet that finds no clear channel we may send on within 10 s fails too.
 - N(S) per destination: the last 4 radios; a radio not in the table starts at a number from the clock, so a receiver
   still holding our number from before a restart doesn't take the first packet as a duplicate (a strict receiver's
-  out of sequence NACK resynchronizes either way).
+  out of sequence NACK resynchronizes either way). After a packet ends, its N(S) is not used for a new packet to that
+  radio for `DMR_IPC_RESPONSE_MS` (3 s), the lifetime of its response window. This removes the ambiguity after the
+  3-bit number wraps: a delayed response to the earlier packet expires before a new packet can use the same N(S).
+  Automatic retries still use that N(S) immediately (TS 102 361-1 9.3.24; TS 102 361-3 5.4.2.1).
 - The gateway's packets and zone sharing's go through one TX queue (12.6). A confirmed packet is always alone in its
   transmission and the next waits for its end; unconfirmed packets to the same destination share one (12.6.2).
 

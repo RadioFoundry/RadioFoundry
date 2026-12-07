@@ -68,6 +68,7 @@ _Static_assert(DMR_DATA_TX_PREAMBLES >= IP_PREAMBLES, "more preambles where they
 // A confirmed packet again from the same radio with the N(S) and the data we last ACKed this soon is a retry (our ACK
 // was lost). The data counts too: some senders (BrandMeister's services) send N(S) 0 on every packet (gotcha 5.6)
 #define CNF_RX_DUPLICATE_MS		20000
+#define CNF_TX_REUSE_MS			DMR_IPC_RESPONSE_MS	// a late response must expire before its N(S) is reused
 #define CNF_PEERS				4		// radios whose N(S) we keep (ours to them, theirs to us)
 
 static dmrDataEnv_t env;
@@ -454,6 +455,7 @@ static struct
 	uint64_t blocks;					// a selective retry's blocks (0: all of them)
 	uint32_t since;						// taken / due
 	uint32_t due;
+	uint32_t notBefore;					// a reused N(S) waits out the prior response's lifetime
 	// Unconfirmed packets to the same destination after this one, in the same transmission (SendIPChain)
 	uint8_t more;
 	struct
@@ -502,8 +504,9 @@ static struct
 	uint8_t txUsed : 1;					// ns: our next N(S) to it
 	uint8_t rxUsed : 1;					// rxNs, rxSum: the N(S) and data we last ACKed from it, at rxAt
 	uint8_t rxNs : 3;
-	uint16_t rxSum;						// the data's CRC-32 folded: the entry stays 12 octets (RAM is tight)
+	uint16_t rxSum;						// the data's CRC-32 folded
 	uint32_t rxAt;
+	uint32_t txReuseAt[8];				// when each 3-bit N(S) may identify a new packet again
 } peers[CNF_PEERS];
 static uint8_t peerNext;
 
@@ -547,6 +550,19 @@ static void nsSet(uint32_t dst, uint8_t ns)
 
 	peers[i].txUsed = true;
 	peers[i].ns = ns & 0x07;
+}
+
+static uint32_t nsReuseAt(uint32_t dst, uint8_t ns)
+{
+	return peers[peerFind(dst, true)].txReuseAt[ns & 0x07];
+}
+
+static void nsRetire(uint32_t dst, uint8_t ns)
+{
+	int i = peerFind(dst, true);
+	uint32_t due = now + CNF_TX_REUSE_MS;
+
+	peers[i].txReuseAt[ns & 0x07] = (due != 0) ? due : 1;
 }
 
 // Confirmed packet p to us: true when it is the one we ACKed last from its sender (TS 102 361-1 9.3.24 b). The
@@ -593,6 +609,10 @@ static void smsFinish(uint8_t state);
 
 static void ipFinish(uint8_t result)
 {
+	if (ipx.confirmed && (ipx.tries > 0))
+	{
+		nsRetire(ipx.dst, ipx.ns);
+	}
 	if (result != DMR_REQ_OK)
 	{
 		stats.ipCnfFailed += ipx.confirmed ? 1 : 0;
@@ -638,6 +658,10 @@ static uint32_t ipSource(uint32_t srcIp)
 
 static void ipTransmit(void)
 {
+	if ((ipx.notBefore != 0) && ((int32_t)(now - ipx.notBefore) < 0))
+	{
+		return;
+	}
 	const uint8_t *pdu;
 	uint32_t srcIp = ipSource(ipx.srcIp);
 	uint32_t dstIp = (ipx.dstIp != DMR_DATA_IP_OURS) ? ipx.dstIp : dmrDataIdAddress(ipx.group, ipx.dst);
@@ -745,6 +769,7 @@ static void ipStart(bool group, uint32_t dst, uint8_t protocol, const uint8_t *l
 	if (ipx.confirmed)
 	{
 		ipx.ns = nsFor(dst);
+		ipx.notBefore = nsReuseAt(dst, ipx.ns);
 	}
 }
 
@@ -755,6 +780,10 @@ static void ipDelivered(void)
 	if (txPending && !txRunning && (txKind == TXK_IP))
 	{
 		txPending = false;
+	}
+	if (ipx.tries > 0)
+	{
+		nsRetire(ipx.dst, ipx.ns);
 	}
 	nsSet(ipx.dst, ipx.ns + 1);
 	ipx.sms = false;// the caller ends the message
@@ -1041,6 +1070,7 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 				case DMR_RESPONSE_NACK_SEQUENCE:
 					// The receiver expects VI + 1 (9.3.24): that number, as a new packet
 					stats.ipCnfResyncs++;
+					nsRetire(ipx.dst, ipx.ns);
 					ipx.ns = (status + 1) & 0x07;
 					nsSet(ipx.dst, ipx.ns);
 					ipx.firstTry = true;
@@ -1144,7 +1174,7 @@ static bool smsTransmit(void)
 		ipStartOwn(sms.dst, smsL4, n, compress);
 		ipx.sms = true;
 		ipTransmit();
-		if (ipx.state != IPX_SENDING)
+		if ((ipx.state != IPX_SENDING) && (ipx.state != IPX_QUEUED))
 		{
 			return false;// failed at once: ipFinish ended the message
 		}
