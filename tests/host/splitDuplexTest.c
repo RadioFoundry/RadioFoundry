@@ -457,8 +457,13 @@ static void test_outbound(void)
 		}
 	}
 	CHECK(o.slot[0].underruns == 1 && o.st.silence == 5);
-	// The host gone for 500 ms: our terminator, then idle
+	// The host gone for 500 ms: finish this superframe, send our terminator, then idle
 	t += BS_OUT_STREAM_LOST_MS;
+	for (uint8_t i = 1; i <= 5; i++) {
+		bsOutboundNext(&o, 1, t, &b, &c, &lc);
+		CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == i);
+		t += 60;
+	}
 	bsOutboundNext(&o, 1, t, &b, &c, &lc);
 	CHECK(b.kind == DMR_BURST_TERMINATOR_LC && memcmp(b.payload, hdr.payload, 9) == 0 && o.st.closed == 1);
 	bsOutboundNext(&o, 1, t, &b, &c, &lc);
@@ -1085,6 +1090,65 @@ static void test_tx_half(void)
 	CHECK(nak_of(MMDVM_DMR_DATA1, from) == MMDVM_NAK_WRONG_MODE);
 }
 
+static void test_net_termination(void)
+{
+	uint8_t f[33];
+
+	for (int scenario = 0; scenario < 3; scenario++) {
+		session(&ssim_modem);
+		CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3 }, 4) == 0);
+		lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f);
+		net(MMDVM_DMR_DATA1, 0x41, f);
+		int voices = (scenario == 2) ? BS_OUT_DEPTH - 1 : 3;
+		for (int i = 0; i < voices; i++) {
+			uint8_t index = (uint8_t)(i % 6);
+
+			voice_frame(index, 0x11, LC1, f);
+			net(MMDVM_DMR_DATA1, (index == 0) ? 0x20 : index, f);
+		}
+		if (scenario == 1) {
+			run_ms(1000);
+		}
+		if (scenario != 0) {
+			lc_frame(DMR_TYPE_TERMINATOR_LC, LC1, f);
+			int from = out_count;
+
+			net(MMDVM_DMR_DATA1, 0x42, f);
+			if (scenario == 2) {
+				CHECK(nak_of(MMDVM_DMR_DATA1, from) == MMDVM_NAK_FULL);
+				run_ms(300);
+				from = out_count;
+				net(MMDVM_DMR_DATA1, 0x42, f);
+				CHECK(out_count == from);	// accepted retry
+			}
+		}
+		if (scenario != 1) {
+			lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC2, f);
+			net(MMDVM_DMR_DATA1, 0x41, f);
+			lc_frame(DMR_TYPE_TERMINATOR_LC, LC2, f);
+			net(MMDVM_DMR_DATA1, 0x42, f);
+		}
+		run_ms(1700);
+		int h1 = air_find(0, 1, DMR_BURST_VOICE_LC_HEADER, -1);
+		int t1 = air_find(0, 1, DMR_BURST_TERMINATOR_LC, -1);
+
+		CHECK(h1 >= 0 && t1 > h1 && memcmp(ssim.air[t1].b.payload, LC1, 9) == 0);
+		int f1 = air_find(0, 1, DMR_BURST_VOICE, 5);
+
+		CHECK(f1 >= 0 && t1 > f1);
+		if (scenario == 1) {
+			CHECK(t1 >= 0 && air_find((unsigned)t1 + 1, 1, DMR_BURST_TERMINATOR_LC, -1) < 0);
+		} else if (h1 >= 0 && t1 >= 0) {
+			int h2 = air_find((unsigned)h1 + 1, 1, DMR_BURST_VOICE_LC_HEADER, -1);
+			int t2 = air_find((unsigned)t1 + 1, 1, DMR_BURST_TERMINATOR_LC, -1);
+
+			CHECK(h2 > t1 && t2 > h2 && memcmp(ssim.air[t2].b.payload, LC2, 9) == 0);
+			CHECK(t2 >= 0 && air_find((unsigned)t2 + 1, 1, DMR_BURST_TERMINATOR_LC, -1) < 0);
+			CHECK(ssim.air[t1].b.host_crc == (scenario == 2));
+		}
+	}
+}
+
 static void test_tx_guard(void)
 {
 	session(&ssim_modem);
@@ -1549,6 +1613,7 @@ static void test_sched(void)
 	uint8_t term[33];
 	lc_frame(DMR_TYPE_TERMINATOR_LC, LC1, term);
 	CHECK(sched_cmd(g + 14u, 1, 0x42, term) == SPLIT_SCHED_QUEUED);
+	CHECK(sched_cmd(g + 14u, 1, 0x42, term) == SPLIT_SCHED_REPLACED);
 	// Inbound slot 2 data in a TS2 slot, sent twice: the second replaces the first
 	uint8_t d[33], info[12] = { 0x01, 0x02, 0x03 };
 	data_frame(DMR_TYPE_CSBK, info, 12, d);
@@ -1566,6 +1631,7 @@ static void test_sched(void)
 	}
 	int tm = air_find(air0, 1, DMR_BURST_TERMINATOR_LC, -1);
 	CHECK(tm >= 0 && ssim.air[tm].counter + v.cbase == g + 14u);
+	CHECK(tm >= 0 && ssim.air[tm].b.host_crc && memcmp(ssim.air[tm].b.payload, LC1, 9) == 0);
 	int cs = air_find(air0, 2, DMR_BURST_CSBK, -1);
 	CHECK(cs >= 0 && ssim.air[cs].counter + v.cbase == g + 5u);
 	// Every slot on air since the key-up carries its CACH (idle or not), TS1 on even counters
@@ -1580,7 +1646,7 @@ static void test_sched(void)
 	CHECK(sched_cmd(c + 1u, slot_of(c + 1u), 0x43, d) == SPLIT_SCHED_LATE);
 	CHECK(sched_cmd(c - 4u, slot_of(c - 4u), 0x43, d) == SPLIT_SCHED_LATE);
 	const uint8_t *st = status();
-	CHECK(rd16(st + 32) == 9 && rd16(st + 34) == 2 && rd16(st + 36) == 1 && rd16(st + 38) == 1);
+	CHECK(rd16(st + 32) == 9 && rd16(st + 34) == 2 && rd16(st + 36) == 1 && rd16(st + 38) == 2);
 	CHECK(st[46] == (SPLIT_AL_ALIGNED | SPLIT_AL_BASE));
 
 	// DMR_DATA1 isn't taken in the scheduled stream
@@ -1965,6 +2031,7 @@ int main(void)
 	test_epoch();
 	test_normal();
 	test_tx_half();
+	test_net_termination();
 	test_tx_guard();
 	test_align();
 	test_sched();

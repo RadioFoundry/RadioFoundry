@@ -61,7 +61,6 @@ static struct {
 	uint32_t cooldown_ms;		// when it ends
 	bool tx_overflow;		// a NAK 5 since the last status
 	uint8_t net_index[2];		// last voice position the host sent per slot (control byte 0)
-	bool net_term[2];		// the host's last frame on the slot was a terminator: its repeats are dropped
 	dmr_emb_rx_t emb_rx[2];		// the host's embedded LC per slot
 	uint8_t emb_lc[2][LC_LEN];
 	bool emb_valid[2];
@@ -770,7 +769,7 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 	dmr_tx_burst_t b;
 	const uint8_t *lc = NULL;
 
-	*lc_out = NULL;		// the early returns (idle, a repeated terminator, a NAK) leave no LC: the callers read it
+	*lc_out = NULL;		// the early returns (idle or NAK) leave no LC
 	memset(&b, 0, sizeof(b));
 	*burst = b;		// likewise the burst: tx_sched copies it into the schedule entry on the idle path too
 	if (c & MMDVM_DMR_SYNC_DATA) {
@@ -778,9 +777,6 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 
 		if (dt == DMR_TYPE_IDLE) {
 			return NET_SKIP;	// the outbound makes its own idle bursts
-		}
-		if ((dt == DMR_TYPE_TERMINATOR_LC) && sp.net_term[k]) {
-			return NET_SKIP;	// the second and third terminators
 		}
 		b.kind = dt;
 		b.host_crc = true;		// the host's CRC goes out as sent (CRC_MCU_Control)
@@ -832,7 +828,6 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 			lc = sp.emb_lc[k];
 		}
 	}
-	sp.net_term[k] = (b.kind == DMR_BURST_TERMINATOR_LC);
 	*burst = b;
 	*lc_out = lc;
 	return 0;
@@ -1160,7 +1155,6 @@ static void role_begin(uint8_t role)
 		}
 		for (int k = 0; k < 2; k++) {
 			sp.net_index[k] = 5;
-			sp.net_term[k] = false;
 			dmr_emb_rx_reset(&sp.emb_rx[k]);
 			sp.emb_valid[k] = false;
 		}
@@ -1451,7 +1445,7 @@ static uint8_t tx_sched(const uint8_t *p, uint8_t len, uint8_t *data, uint8_t *r
 			outcome = SPLIT_SCHED_FULL;
 			sp.sch_refused++;
 		} else if ((r == NET_SKIP) && !has_cach) {
-			e->used = false;	// an idle (or a repeated terminator) for that slot: the stream rules fill it
+			e->used = false;	// an idle for that slot: the stream rules fill it
 			outcome = same ? SPLIT_SCHED_REPLACED : SPLIT_SCHED_QUEUED;
 		} else {
 			// A burst, or an idle that carries the slot's CACH: the slot is the host's

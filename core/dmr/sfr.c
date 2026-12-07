@@ -10,6 +10,7 @@
 #if CONFIG_SFR
 
 #include <string.h>
+#include "dmr/ambe/ambeSilence.h"
 #include "dmr/sfr.h"
 #include "dmr/dmrData.h"
 
@@ -316,6 +317,8 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 	// stream that was coming in refused
 	if (newCall)
 	{
+		e->netTxOpen = false;	// inbound RF keeps priority over a network stream
+		e->netTxHeader = false;
 		if (queueHas(e, SFR_BURST_FLAG_NET))
 		{
 			queueDropNet(e);
@@ -429,12 +432,23 @@ uint8_t sfrEngineNetBurst(sfrEngine_t *e, const sfrBurst_t *b, const uint8_t *lc
 		return SFR_MMDVM_NAK_RF_BUSY;
 	}
 
+	if (terminator && (e->count > 0))
+	{
+		const sfrBurst_t *tail = queueAt(e, e->count - 1);
+
+		if ((tail->flags & SFR_BURST_FLAG_NET) && (tail->kind == b->kind) && (tail->type == b->type) &&
+			(memcmp(tail->payload, b->payload, SFR_LC_LENGTH) == 0))
+		{
+			return 0;
+		}
+	}
+
 	if (e->count >= SFR_QUEUE_SIZE)
 	{
 		return SFR_MMDVM_NAK_FULL;
 	}
 
-	if (header || terminator)
+	if (header)
 	{
 		memcpy(e->netLc, b->payload, SFR_LC_LENGTH);
 	}
@@ -445,7 +459,11 @@ uint8_t sfrEngineNetBurst(sfrEngine_t *e, const sfrBurst_t *b, const uint8_t *lc
 
 	queuePush(e, b);
 	queueAt(e, e->count - 1)->flags |= SFR_BURST_FLAG_NET;
-	e->netStream = !terminator;
+	// A delayed terminator must not mark the newer network stream as finished.
+	if (!terminator || !sfrLcKnown(e->netLc) || (memcmp(b->payload, e->netLc, SFR_LC_LENGTH) == 0))
+	{
+		e->netStream = !terminator;
+	}
 
 	return 0;
 }
@@ -514,9 +532,57 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		e->netDropping = false;
 	}
 
-	if (e->count > 0)
+	sfrBurst_t *b = NULL;
+	bool net = false, header = false, terminator = false;
+
+	// Check ownership in playout order, not against the most recently received header.
+	while (e->count > 0)
 	{
-		sfrBurst_t *b = queueAt(e, 0);
+		b = queueAt(e, 0);
+		net = (b->flags & SFR_BURST_FLAG_NET) != 0;
+		header = net && isLcBurst(b) && (b->type == DMR_TYPE_VOICE_LC_HEADER);
+		terminator = net && isLcBurst(b) && (b->type == DMR_TYPE_TERMINATOR_LC);
+		if (!terminator || (e->netTxOpen && (!e->netTxHeader ||
+			(memcmp(b->payload, e->netTxLc, SFR_LC_LENGTH) == 0))))
+		{
+			break;
+		}
+		e->head = (e->head + 1) % SFR_QUEUE_SIZE;
+		e->count--;
+		b = NULL;
+		terminator = false;
+	}
+
+	bool handoff = header && e->netTxOpen && e->netTxHeader &&
+		((e->netTxIndex != 6) || (memcmp(b->payload, e->netTxLc, SFR_LC_LENGTH) != 0));
+	bool localEnd = handoff || ((b == NULL) && !e->netStream);
+
+	if (e->netTxOpen && (terminator || (localEnd && e->netTxHeader)))
+	{
+		if (e->netTxIndex < 5)
+		{
+			static const uint8_t SILENCE[SFR_VOICE_LENGTH] = { DMR_AMBE_SILENCE_BURST };
+
+			*out = (sfrBurst_t){ .kind = SFR_BURST_VOICE, .type = ++e->netTxIndex,
+				.length = SFR_VOICE_LENGTH, .flags = SFR_BURST_FLAG_NET };
+			memcpy(out->payload, SILENCE, SFR_VOICE_LENGTH);
+			e->lastTrafficMs = nowMs;
+			return SFR_TX_BURST;
+		}
+		e->netTxOpen = false;
+		e->netTxHeader = false;
+		if (localEnd)
+		{
+			*out = (sfrBurst_t){ .kind = SFR_BURST_DATA, .type = DMR_TYPE_TERMINATOR_LC,
+				.length = SFR_LC_LENGTH, .flags = SFR_BURST_FLAG_NET };
+			memcpy(out->payload, e->netTxLc, SFR_LC_LENGTH);
+			e->lastTrafficMs = nowMs;
+			return SFR_TX_BURST;
+		}
+	}
+
+	if (b != NULL)
+	{
 		uint8_t origin = b->flags & SFR_BURST_FLAG_NET;
 
 		memcpy(out, b, sizeof(sfrBurst_t));
@@ -525,11 +591,23 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 
 		if (out->kind == SFR_BURST_VOICE)
 		{
-			memcpy(e->txLc, (origin ? e->netLc : e->rfLc), SFR_LC_LENGTH);
+			if (net)
+			{
+				e->netTxOpen = true;
+				e->netTxIndex = out->type;
+			}
+			memcpy(e->txLc, origin ? e->netLc : e->rfLc, SFR_LC_LENGTH);
 			e->txLcOrigin = origin;
 		}
 		else if (isLcBurst(out))
 		{
+			if (header)
+			{
+				e->netTxOpen = true;
+				e->netTxHeader = true;
+				e->netTxIndex = 6;
+				memcpy(e->netTxLc, out->payload, SFR_LC_LENGTH);
+			}
 			memcpy(e->txLc, out->payload, SFR_LC_LENGTH);
 			e->txLcOrigin = origin;
 		}
@@ -556,6 +634,8 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		}
 
 		e->keyed = false;
+		e->netTxOpen = false;
+		e->netTxHeader = false;
 
 		return SFR_TX_END;
 	}

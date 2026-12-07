@@ -261,8 +261,9 @@ its reply: counter echoed and an outcome:
 | 4 | full (another slot's burst holds the place), or in the key-up cool-down | 36-37, 40-41 |
 
 Result 2 when not TX half, stream 0, or no counter base (no ALIGN yet, or the slot clock restarted and has not snapped
-back). An idle burst (or a repeated terminator, as in 4.1) for a slot is taken as "nothing": the place is cleared and
-the stream rules fill the slot. A slot with nothing queued sends
+back). An idle burst without CACH clears its queued place. A terminator resent for the same counter replaces the
+pending copy, like any other burst. Terminators for other counters are checked against the call on air at playout.
+A slot with nothing queued sends
 what the stream rules give (section 5.1: an idle burst, a silence voice burst inside a voice stream, a terminator for a
 stream the host left), and the CACH runs as usual: AT, TC and the short LC are the same as in stream 0.
 
@@ -341,6 +342,13 @@ not sent as given (the HR_C6000 / HR_C7000 build bursts from information bits: `
 its AMBE and position, headers / terminators / CSBK / data keep their 96 (or 144 / 196) information bits including the
 host's CRC (sent verbatim, CRC_MCU_Control), and the embedded LC of B-E is taken per slot from the host's own B-E
 fragments once they decode (talker alias and GPS pass through), else from the slot's voice header.
+
+An open voice transmission gets one Terminator with LC after its last superframe (ETSI TS 102 361-1 5.1.2.3,
+TS 102 361-2 5.2.1.1 and 5.2.2.1). If a terminator or a new call's header arrives mid-superframe, silence
+completes it through F before the old call ends. If there is no matching host terminator, a new call's header or
+500 ms of stream loss triggers a local terminator with the old call's header LC. During this recovery, finishing the
+old call takes priority over playing the following header in its scheduled slot. A delayed or repeated terminator
+cannot close a different call or one already closed. A terminator refused with NAK 5 has not been queued and can be retried.
 
 ### 5.2 The CACH (-1 6.3, 9.1.4, B.3.5, B.4.1)
 

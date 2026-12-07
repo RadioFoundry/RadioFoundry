@@ -40,7 +40,6 @@ static struct {
 	uint8_t flags, framing, reg10, reg12, rssi_min, reg11, flags2;
 } dbg = { .reg12 = 0xFF };
 static uint8_t net_index;	// last voice position the host sent (for control byte 0)
-static bool net_last_term;	// the host's last frame was a terminator: the repeats of it are ACKed and dropped
 
 static void build_config(sfrConfig_t *c)
 {
@@ -97,7 +96,6 @@ static void start_runner(void)
 	sfrRunnerStart(&run, hotspot_modem(), &c, &uplink);
 	sfrRunnerSetNoDataHold(&run, (dbg.flags2 & DEBUG2_NO_DATA_HOLD) != 0);
 	sfrRunnerSetBeacon(&run, beacon_s, beacon_len_s, 0);
-	net_last_term = false;
 }
 
 void hotspot_sfr_set_beacon(uint16_t interval_s, uint8_t len_s)
@@ -159,11 +157,6 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 		if (dt == DMR_TYPE_IDLE) {
 			return 0;	// the radio makes its own
 		}
-		if (dt == DMR_TYPE_TERMINATOR_LC) {
-			if (net_last_term) {
-				return 0;	// the second and third terminators
-			}
-		}
 		b.kind = SFR_BURST_DATA;
 		b.type = dt;
 		b.flags = SFR_BURST_FLAG_MCU_CRC;
@@ -196,12 +189,7 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 		net_index = index;
 	}
 
-	uint8_t r = sfrRunnerNetBurst(&run, &b, now_ms);
-
-	if (r == 0) {
-		net_last_term = (b.kind == SFR_BURST_DATA) && (b.type == DMR_TYPE_TERMINATOR_LC);
-	}
-	return r;
+	return sfrRunnerNetBurst(&run, &b, now_ms);
 }
 
 static void alt_net_abort(void)
@@ -354,7 +342,6 @@ void hotspot_sfr_init(void)
 	memset(&dbg, 0, sizeof(dbg));
 	dbg.reg12 = 0xFF;
 	net_index = 5;
-	net_last_term = false;
 	hotspot_set_alt(&alt);
 	mmdvm_set_ext(&ext);
 }

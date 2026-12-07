@@ -205,6 +205,10 @@ typedef struct
 	bool        netDropping;	// an RF call cut into it: the rest of it is refused
 	uint32_t    netLastMs;
 	uint8_t     netLc[SFR_LC_LENGTH];
+	bool        netTxOpen;		// a network voice call is on air
+	bool        netTxHeader;		// its header supplied the LC
+	uint8_t     netTxIndex;		// last voice position sent, 6 before voice
+	uint8_t     netTxLc[SFR_LC_LENGTH];
 
 	// The outbound slot
 	bool        keyed;

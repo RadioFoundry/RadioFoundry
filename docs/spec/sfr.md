@@ -37,7 +37,10 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
     repeat never goes up.
   - Downlink: either slot's DMR_DATA command feeds the outbound slot (both space bytes carry its space, up to 16).
     Each frame is ACKed or NAKed: 6 RF busy (an inbound call is being repeated; the rest of a stream an RF call cut
-    into), 5 full, 4 a burst type that can't be sent. Idle bursts and repeated terminators are ACKed and dropped.
+    into), 5 full, 4 a burst type that can't be sent. Idle bursts and redundant terminators are ACKed and not sent.
+    The outbound voice call ends with one Terminator with LC. A new network call or 1 s of network stream loss
+    ends the old call with its header LC if no matching terminator was queued. Silence finishes a partial
+    superframe through F before the terminator. A delayed terminator cannot close another call.
     DMR_ABORT, DMR_START and DMR_SHORTLC are ACKed (the radio owns its keying and sends no CACH).
   - Defaults: TS1 in, TS2 out, TS framing (the ETSI direct mode sync of the outbound slot), 1 s hang, 180 s TOT, the
     color code from SET_CONFIG. `hotspot_sfr_set_settings()` takes a channel's settings once a UI or codeplug

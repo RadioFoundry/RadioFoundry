@@ -471,6 +471,41 @@ static void test_net_stream(void)
 	slots(60);
 }
 
+static void test_net_termination(void)
+{
+	for (int handoff = 0; handoff <= 1; handoff++) {
+		sfr_on();
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC1);
+		for (uint8_t i = 0; i < 3; i++) {
+			net_voice(MMDVM_DMR_DATA2, i, 0x11);
+			slots(2);
+		}
+		if (handoff) {
+			net_lc(MMDVM_DMR_DATA1, DMR_TYPE_VOICE_LC_HEADER, LC2);
+			net_lc(MMDVM_DMR_DATA1, DMR_TYPE_TERMINATOR_LC, LC1);	// stale before the new call's EOT
+			net_lc(MMDVM_DMR_DATA1, DMR_TYPE_TERMINATOR_LC, LC2);
+		} else {
+			slots(90);
+			CHECK(sim.tx_ends == 1);
+			CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+			net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC1);	// late after local expiry
+		}
+		slots(60);
+		int h1 = air_find(DMR_BURST_VOICE_LC_HEADER, DMR_SYNC_TS2, 0);
+		int t1 = air_find(DMR_BURST_TERMINATOR_LC, DMR_SYNC_TS2, 0);
+
+		CHECK(h1 >= 0 && t1 > h1 && memcmp(sim.air[t1].payload, LC1, 9) == 0 && !sim.air[t1].host_crc);
+		CHECK(t1 > 0 && sim.air[t1 - 1].kind == DMR_BURST_VOICE && sim.air[t1 - 1].voice_index == 5);
+		CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1 + handoff);
+		if (handoff && h1 >= 0 && t1 >= 0) {
+			int h2 = air_find(DMR_BURST_VOICE_LC_HEADER, DMR_SYNC_TS2, (unsigned)h1 + 1);
+			int t2 = air_find(DMR_BURST_TERMINATOR_LC, DMR_SYNC_TS2, (unsigned)t1 + 1);
+
+			CHECK(h2 > t1 && t2 > h2 && memcmp(sim.air[t2].payload, LC2, 9) == 0 && sim.air[t2].host_crc);
+		}
+	}
+}
+
 static void test_rf_priority(void)
 {
 	int o;
@@ -743,6 +778,7 @@ int main(void)
 	test_trigger();
 	test_rf_call();
 	test_net_stream();
+	test_net_termination();
 	test_rf_priority();
 	test_silent_call();
 	test_rx_fec();
