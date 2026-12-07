@@ -22,13 +22,12 @@
 // M17 and P25 decodes give (their codecs are flat, minus the few tenths of a dB to 4 dB each adds at that
 // level): 23.5, 15.5, 11.8, 11.3, 15.1 and 7.5 dB. Mean 14.1, one over to the next about 5 dB apart (different speech)
 #define VOICE_LEVEL_AMBE2_DB	14.0
-// Where each mode of ours sits against DMR (2026-12-02). M17 1.5 dB over: other M17 radios decode about -16 dBFS on
-// the bench, about 10 dB over DMR's level, but Codec 2's decoded peaks run a few dB over its input, and from 2 dB more
-// gain they reach full scale at the levels seen on air (test_level, peak check); so M17 is as loud as it goes
-// unclipped, still under the other radios. P25 4 dB under: the single overs put
+// Where each mode of ours sits against DMR. M17 4.5 dB under (2026-12-07): 1.5 dB over (2026-12-02, as loud as Codec
+// 2 goes unclipped) decoded about 6 dB over DMR, NXDN and P25 on air on both radios and sounded too hot, so 6 dB came
+// off. P25 4 dB under: the single overs put
 // P25 8 to 16 dB under DMR depending on the radio, and the middle of that keeps the radio with the smallest gap from
 // running into the limiter; settled by overs of the same recorded speech
-#define VOICE_LEVEL_M17_OVER_DMR_DB	1.5
+#define VOICE_LEVEL_M17_OVER_DMR_DB	(-4.5)
 #define VOICE_LEVEL_P25_OVER_DMR_DB	(-4.0)
 #define VOICE_LEVEL_TOL_DB	2.0
 // No decoded sample over this: -1 dBFS
