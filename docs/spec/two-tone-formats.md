@@ -114,6 +114,18 @@ Three series of twelve tones, listed under the codes CA to PA, CB to PB and CZ t
 CZ; the series climb to 1161.4 Hz). The full list is in the PGHscanner page above; copy it only once a primary source
 confirms it.
 
+### 5.4 Field reports (test cases, not presets)
+
+Two paging setups reported on the pull request (#1248) by a person who works for two fire departments. Each rests on one
+source, so they are host-test cases and not presets.
+
+| Setup | Tone A | Tone B | Gap |
+|---|---|---|---|
+| Station 1, two tones | 553.9 Hz for 1 s | 810.3 Hz for 3 s | none |
+| Station 2, a single tone | 806.4 Hz for 8 s | off | not used |
+
+The second is why a call may have tone B off ([two-tone.md](two-tone.md) 4).
+
 ## 6. Tolerance
 
 A patent summary (not opened) says fire-station tone tolerances are generally tight: about ±3 Hz and at most about

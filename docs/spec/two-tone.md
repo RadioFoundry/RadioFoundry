@@ -14,7 +14,7 @@ audio). This is how fire and EMS stations are paged. This page covers the receiv
 
 | In | Out (own page or issue) |
 |---|---|
-| Two sequential tones, A then B, decoded on FM audio | 5-tone selective call (ZVEI, CCIR and the like) |
+| Two sequential tones, A then B, or a single tone (B off), decoded on FM audio | 5-tone selective call (ZVEI, CCIR and the like) |
 | Mute until a match, then open for a hold time | MDC1200 and Fleetsync (#266, #901) |
 | An alert on a match | DTMF (its own receiver) |
 | Calls the user types in (frequency and time), a list of up to 16 on one channel, each with a label | Sending a long two-tone page (needs a chain longer than 900 ms) |
@@ -51,6 +51,9 @@ The mode is a channel option, off by default. While it is on:
 | Listening for B | muted | on | B held long enough (match), or it fails |
 | Open | open | off | carrier drops and the hang time ends |
 
+A call with tone B off is a single-tone call: it matches when A has been held for its time, so the Gap and Listening for B
+states are skipped.
+
 The monitor key opens the speaker by hand at any time, as it does without this mode. A channel with the mode on
 holds a scan only after a match (open question 1).
 
@@ -65,7 +68,7 @@ alert and hang time apply to the whole list; the rest of the table is per call.
 |---|---|---|
 | Tone A frequency | 300.0 to 3000.0 Hz, 0.1 Hz | first tone |
 | Tone A time | 100 to 10000 ms, 10 ms | the least time A must last (a sub-audible format's A is 7 s) |
-| Tone B frequency | 300.0 to 3000.0 Hz, 0.1 Hz | second tone |
+| Tone B frequency | 300.0 to 3000.0 Hz, 0.1 Hz, or off | second tone; off makes the call a single-tone call (B time and gap are then not used) |
 | Tone B time | 100 to 10000 ms, 10 ms | the least time B must last (a group-call tone B is 8 s) |
 | Gap | 0 to 500 ms | the most silence or noise between A and B |
 | Tolerance | 1 to 10 Hz, 1 Hz | how far a tone may sit from its frequency (a number of hertz, not a percentage: [two-tone-formats.md](two-tone-formats.md) 6) |
@@ -90,7 +93,7 @@ of received audio.
 | A held | present for the least time of A, with at most one block missing; counted in blocks, so the block must be well under the shortest least time |
 | Gap | silence or another tone for at most the gap, then B must start |
 | B held | the same rule as A for the time of B |
-| Match | A held, then the gap, then B held |
+| Match | A held, then the gap, then B held; with B off, A held |
 
 Notes:
 
@@ -110,6 +113,9 @@ Notes:
   one list sit closer than twice the tolerance.
 - With the proposed limit of 16 calls, at most 16 distinct A tones, that is 48 filters a bank. A match returns the
   call's index, which gives its label.
+- A single-tone call has no second tone to confirm it, so its least time is the only guard against a false match. The
+  editor refuses a single-tone call whose tone is also the A of another call in the list (it would fire on a pair's
+  first tone) and warns on a short least time (the value is settled on the bench, open question 9).
 - A speech burst can look like a tone for a block or two. The least times of section 4 and the energy share keep it
   from matching; the false-match rate is a bench measurement (section 9).
 
@@ -167,7 +173,8 @@ to spare, and the PR states its size as the contributing guide asks.
 8. **Alert per call or per list.** One alert for the list is the cheapest; a different beep per call (to tell the
    stations apart by ear) costs a byte a call and a bit of editor space.
 9. **More calls, more false matches.** Each added call is one more pair to match by chance, so the false-match test
-   (section 9) is run at the full list size, and the limit may drop if the rate is not zero.
+   (section 9) is run at the full list size, and the limit may drop if the rate is not zero. A single-tone call is the
+   most exposed, with no second tone: how short may its least time be?
 
 ## 9. Tests
 
@@ -176,6 +183,7 @@ to spare, and the PR states its size as the contributing guide asks.
 | Host: decode | Synthesized tone pairs at several rates and frequencies, through the `rx_read` path |
 | Host: edge cases | Frequency off by the tolerance (pass) and beyond it (fail); two tones 8 Hz apart (the closest in the Quick-Call II tables) told apart; one block lost inside a tone; too short a tone; B late; A repeated; noise only |
 | Host: false match | Speech-like synthetic audio and white noise, many hours of samples; the count must be zero (no recordings are committed: `AGENTS.md` rule 2) |
+| Host: single tone | A call with B off matches after A's least time and not before; a shorter tone, a tone off by more than the tolerance and speech-like audio do not match; a single-tone call and a pair in one list that share a tone are refused |
 | Host: call list | 16 calls on one channel: each pair matches its own call and label; two calls with the same A are told apart by B; two tones closer than twice the tolerance are flagged; the same pair twice is refused; a second call matching during the hang time replaces the label |
 | Host: state | Carrier drop during A, during the gap, during B and during the hang time |
 | Debug link | The view keys of section 6, so a HIL test can read them |
