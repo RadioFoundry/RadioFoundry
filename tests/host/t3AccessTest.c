@@ -779,6 +779,16 @@ static void test_grant_for_other_tg_not_ours(void)
 	CHECK(ms.state == T3_CAMPED && ms.ax.state != T3_AX_IDLE && ms.ax.dst == TG_A,
 	      "other talkgroup grant ignored: state %s, requested %u, followed %u, result %s",
 	      t3_state_name(ms.state), ms.ax.dst, ms.call.dst, t3_res_name(ms.ax.result));
+
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "group call request");
+	frames(&ms, 2);
+	g = grant(T3_OP_PV_GRANT, 895, 2, TG_A, OWN);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_CAMPED && ms.ax.state != T3_AX_IDLE,
+	      "private grant does not answer group request: state %s, result %s",
+	      t3_state_name(ms.state), t3_res_name(ms.ax.result));
 }
 
 static void test_group_heard(void)
