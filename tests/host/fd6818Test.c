@@ -652,7 +652,9 @@ static void test_dm1801pro(void)
 // every set-up, whatever tone the FM channel had
 static void test_dmr_tone_off(void)
 {
-	static const fd6818_variant_t *const set_ups[] = { &fd6818_variant_default, &fd6818_variant_b, &fd6818_variant_b_dmr6943 };
+	static const fd6818_variant_t *const set_ups[] = {
+		&fd6818_variant_default, &fd6818_variant_b, &fd6818_variant_b_dmr6943, &fd6818_variant_b_dmr_b2f8,
+	};
 	static const struct { fd6818_tone_t type; uint16_t value; } tones[] = {
 		{ FD6818_TONE_CTCSS, 2336 }, { FD6818_TONE_DCS, 023 }, { FD6818_TONE_DCS_INV, 0754 },
 	};
