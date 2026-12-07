@@ -85,6 +85,7 @@
 #define HOLD_REPORT_US		8000u	// a slot's report comes this long after the tick that ends it, if at all
 #define RX_LOST_TICKS		13u	// a reception is over (390 ms)
 #define RX_IDLE_TICKS		20u	// nothing taken while idle: restart the receiver
+#define RX_MUTE_TICKS		100u	// no system interrupt at all for this long (3 s): restart again, at most this often
 #define RX_RESUME_TICKS		50u	// a call with no terminator can come back this long after its voice (1.5 s, 5.6)
 #define CC_MATCH_US		200000u
 #define CC_SET_MATCHES		2u
@@ -2032,6 +2033,16 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 			// locked to noise is caught by the out-of-step rule instead
 			do_restart(e, HRC6000_RS_IDLE);
 			e->idle_restarted = true;
+		} else if (!e->rx_any && e->idle_restarted && e->tick - e->sys_tick > RX_MUTE_TICKS &&
+			   e->tick - e->mute_tick > RX_MUTE_TICKS) {
+			// A chip that has gone mute: not one report or flag for 3 s. The quiet-period restart above is done once,
+			// and on a GD-77 on a repeater the chip then stopped reporting within seconds and stayed so with the carrier
+			// back, until a retune restarted it (bench 2026-12-07: chip reports in 78 % of the carrier seconds in the
+			// first 10 s after a retune, 26 % after; issue 1177 looks the same on an MD-UV380). A chip that hears
+			// anything reports at every slot, so this never lands in a call
+			do_restart(e, HRC6000_RS_IDLE);
+			e->mute_tick = e->tick;
+			e->sys_tick = e->tick;
 		} else {
 			uint8_t ctl = rx_ctl(e);
 			if (e->lock_ts > 0 && !e->dev->chip->tc_last_rx) {	// closing a slot would freeze the HR_C5000's TC
@@ -2140,6 +2151,7 @@ void hrc6000_dmr_isr_sys(hrc6000_dmr_t *e)
 	BS_HOOK(hrc6000_bs_isr_sys(e));
 	uint32_t t = now(e);
 	e->st.sys_ints++;
+	e->sys_tick = e->tick;
 	sys_service(e, t, false);
 	isr_done(e);
 }
