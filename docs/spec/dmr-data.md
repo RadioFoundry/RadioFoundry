@@ -615,7 +615,9 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
   at a number from the clock, so a receiver still holding our number from before a restart doesn't take the first
   packet as a duplicate (a strict receiver's out of sequence NACK resynchronizes either way). When the modem starts
   a confirmed transmission, the next new packet to that radio takes N(S) + 1 (mod 8), even if no ACK comes.
-  Automatic retries keep the packet's N(S) (TS 102 361-1 9.3.24).
+  Automatic retries keep the packet's N(S) (TS 102 361-1 9.3.24). After a packet ends, its N(S) is not used for a new
+  packet to that radio for `DMR_IPC_RESPONSE_MS` (3 s), the lifetime of its response window, so a delayed response
+  to the earlier packet expires before the 3-bit number wraps back to it (TS 102 361-3 5.4.2.1).
 - The gateway's packets and zone sharing's go through one TX queue (12.6). A confirmed packet is always alone in its
   transmission and the next waits for its end; unconfirmed packets to the same destination share one (12.6.2).
 

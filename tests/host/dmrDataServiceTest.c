@@ -1580,6 +1580,66 @@ static void testIpTx(void)
 	decodeTx = true;
 }
 
+static void testIpNsWrap(void)
+{
+	reset();
+	decodeTx = false;
+	dmrDataServiceSetTxSpacing(0, true);
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_ALL, 1, 0, 0);
+	udpDatagram(50000, 161, 60);
+
+	// Message 1 is received, but its ACK is delayed until the same N(S) is used again.
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+			DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(20);
+	uint8_t firstNs = (txHeader()->payload[9] >> 4) & 7;
+	runMainTask(DMR_IPC_RESPONSE_MS + 20);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_ALL, 2, 0, 0);
+
+	// Move through the other seven sequence values. Trunk does not step N(S) after the first failure, so the
+	// receiver's out-of-sequence NACK resynchronizes message 2 to the next value.
+	for (int message = 2; message <= 8; message++)
+	{
+		ipL4[8] = (uint8_t)message;
+		CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+				DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+		runMainTask(20);
+		if (message == 2)
+		{
+			if (ipx.state == IPX_QUEUED)
+			{
+				runMainTask(DMR_IPC_RESPONSE_MS + 20);
+			}
+			respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION,
+					0x40 | (DMR_RESPONSE_NACK_SEQUENCE << 3) | firstNs, NULL);
+			runMainTask(20);
+		}
+		uint8_t ns = (uint8_t)((firstNs + message - 1) & 7);
+		CHECK(((txHeader()->payload[9] >> 4) & 7) == ns);
+		respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(ns), NULL);
+		CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+	}
+
+	// Message 9 wraps to message 1's N(S). Its stale ACK must arrive before the new attempt can be outstanding.
+	int lists = txLists;
+	ipL4[8] = 9;
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+			DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(20);
+	CHECK(txLists == lists && ipx.state == IPX_QUEUED && ipx.tries == 0);
+	respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(firstNs), NULL);
+	CHECK(dmrDataServiceIpBusy() && ipx.state == IPX_QUEUED && ipx.tries == 0);
+	runMainTask(DMR_IPC_RESPONSE_MS + 20);
+	CHECK(txLists == lists + 1 && ((txHeader()->payload[9] >> 4) & 7) == firstNs && dmrDataServiceIpBusy());
+	respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(firstNs), NULL);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+
+	dmrDataServiceSetTxSpacing(DMR_DATA_TX_GUARD_MS, true);
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+	decodeTx = true;
+}
+
 // The packet in lastTx, decoded by the codec's receiver; NULL if none
 static const dmrDataPacket_t *txPacket(void)
 {
@@ -3013,6 +3073,7 @@ int main(void)
 #endif
 	testIpQueueDeadline();
 	testIpTx();
+	testIpNsWrap();
 #if CONFIG_DMR_TMS
 	testTmsConfirmed();
 #endif
