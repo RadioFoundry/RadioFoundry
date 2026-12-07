@@ -471,6 +471,53 @@ static void test_net_stream(void)
 	slots(60);
 }
 
+static void test_net_embedded_lc(void)
+{
+	const uint8_t *calls[] = { LC1, LC2 };
+
+	sfr_on();
+	int o = out_count;
+	// Queue both calls before playing the first superframe.
+	for (unsigned call = 0; call < 2; call++) {
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, calls[call]);
+		for (uint8_t i = 0; i < 6; i++) {
+			net_voice(MMDVM_DMR_DATA2, i, (uint8_t)(0x40 + 0x10 * call + i));
+		}
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, calls[call]);
+	}
+	CHECK(count_out(MMDVM_ACK, o) == 16 && nak_reason(MMDVM_DMR_DATA2, o) < 0);
+	slots(40);
+
+	unsigned from = 0;
+	for (unsigned call = 0; call < 2; call++) {
+		int h = air_find(DMR_BURST_VOICE_LC_HEADER, DMR_SYNC_TS2, from);
+		CHECK(h >= 0 && (unsigned)h + 7 < sim.air_count);
+		if (h < 0 || (unsigned)h + 7 >= sim.air_count) {
+			return;
+		}
+		CHECK(memcmp(sim.air[h].payload, calls[call], 9) == 0);
+		dmr_emb_rx_t rx = { 0 };
+		uint8_t lc[9] = { 0 };
+		bool complete = false;
+
+		for (uint8_t i = 0; i < 6; i++) {
+			const sim_air_t *b = &sim.air[h + 1 + i];
+
+			CHECK(b->kind == DMR_BURST_VOICE && b->voice_index == i);
+			if (i >= 1 && i <= 4) {
+				complete = dmr_emb_rx_push(&rx, b->emb, b->lcss, lc);
+			}
+		}
+		if (!complete || memcmp(lc, calls[call], 9) != 0) {
+			printf("SFR LC: call %u header src=%02x embedded src=%02x complete=%d\n",
+			       call + 1, sim.air[h].payload[8], lc[8], complete);
+		}
+		CHECK(complete && memcmp(lc, calls[call], 9) == 0);
+		CHECK(sim.air[h + 7].kind == DMR_BURST_TERMINATOR_LC);
+		from = (unsigned)h + 8;
+	}
+}
+
 static void test_rf_priority(void)
 {
 	int o;
@@ -743,6 +790,7 @@ int main(void)
 	test_trigger();
 	test_rf_call();
 	test_net_stream();
+	test_net_embedded_lc();
 	test_rf_priority();
 	test_silent_call();
 	test_rx_fec();

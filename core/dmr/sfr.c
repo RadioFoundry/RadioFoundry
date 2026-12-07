@@ -443,8 +443,14 @@ uint8_t sfrEngineNetBurst(sfrEngine_t *e, const sfrBurst_t *b, const uint8_t *lc
 		memcpy(e->netLc, lc, SFR_LC_LENGTH);
 	}
 
+	uint8_t tail = (e->head + e->count) % SFR_QUEUE_SIZE;
 	queuePush(e, b);
-	queueAt(e, e->count - 1)->flags |= SFR_BURST_FLAG_NET;
+	e->queue[tail].flags |= SFR_BURST_FLAG_NET;
+	if (b->kind == SFR_BURST_VOICE)
+	{
+		// A later call can arrive before this burst reaches the outbound slot.
+		memcpy(e->queuedNetLc[tail], e->netLc, SFR_LC_LENGTH);
+	}
 	e->netStream = !terminator;
 
 	return 0;
@@ -520,12 +526,10 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		uint8_t origin = b->flags & SFR_BURST_FLAG_NET;
 
 		memcpy(out, b, sizeof(sfrBurst_t));
-		e->head = (e->head + 1) % SFR_QUEUE_SIZE;
-		e->count--;
 
 		if (out->kind == SFR_BURST_VOICE)
 		{
-			memcpy(e->txLc, (origin ? e->netLc : e->rfLc), SFR_LC_LENGTH);
+			memcpy(e->txLc, (origin ? e->queuedNetLc[e->head] : e->rfLc), SFR_LC_LENGTH);
 			e->txLcOrigin = origin;
 		}
 		else if (isLcBurst(out))
@@ -533,6 +537,8 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 			memcpy(e->txLc, out->payload, SFR_LC_LENGTH);
 			e->txLcOrigin = origin;
 		}
+		e->head = (e->head + 1) % SFR_QUEUE_SIZE;
+		e->count--;
 
 		// The MMDVM busy flag ends when the inbound call's terminator has been repeated, not with the hang time
 		if ((origin == 0) && (out->kind == SFR_BURST_DATA) && (out->type == DMR_TYPE_TERMINATOR_LC))

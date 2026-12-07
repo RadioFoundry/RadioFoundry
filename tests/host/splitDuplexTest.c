@@ -1085,6 +1085,45 @@ static void test_tx_half(void)
 	CHECK(nak_of(MMDVM_DMR_DATA1, from) == MMDVM_NAK_WRONG_MODE);
 }
 
+static void test_net_embedded_lc(void)
+{
+	const uint8_t *calls[] = { LC1, LC2 };
+	uint8_t f[33];
+
+	session(&ssim_modem);
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3 }, 4) == 0);
+	int from = out_count;
+	// Both calls queue on the same slot before the outbound consumes the first A.
+	for (unsigned call = 0; call < 2; call++) {
+		lc_frame(DMR_TYPE_VOICE_LC_HEADER, calls[call], f);
+		net(MMDVM_DMR_DATA1, MMDVM_DMR_SYNC_DATA | DMR_TYPE_VOICE_LC_HEADER, f);
+		for (uint8_t i = 0; i < 6; i++) {
+			voice_frame(i, (uint8_t)(0x10 + 0x20 * call + i), calls[call], f);
+			net(MMDVM_DMR_DATA1, (i == 0) ? MMDVM_DMR_SYNC_AUDIO : i, f);
+		}
+		lc_frame(DMR_TYPE_TERMINATOR_LC, calls[call], f);
+		net(MMDVM_DMR_DATA1, MMDVM_DMR_SYNC_DATA | DMR_TYPE_TERMINATOR_LC, f);
+	}
+	CHECK(nak_of(MMDVM_DMR_DATA1, from) < 0);
+	run_ms(1200);
+
+	unsigned air = 0;
+	for (unsigned call = 0; call < 2; call++) {
+		int h = air_find(air, 1, DMR_BURST_VOICE_LC_HEADER, -1);
+		CHECK(h >= 0 && memcmp(ssim.air[h].b.payload, calls[call], 9) == 0);
+		if (h < 0) {
+			return;
+		}
+		int a = air_find((unsigned)h + 1, 1, DMR_BURST_VOICE, 0);
+		int t = air_find((unsigned)h + 1, 1, DMR_BURST_TERMINATOR_LC, -1);
+		CHECK(a > h && t > a && ssim.air[a].emb_lc_valid && memcmp(ssim.air[a].emb_lc, calls[call], 9) == 0);
+		if (t < 0) {
+			return;
+		}
+		air = (unsigned)t + 1;
+	}
+}
+
 static void test_tx_guard(void)
 {
 	session(&ssim_modem);
@@ -1965,6 +2004,7 @@ int main(void)
 	test_epoch();
 	test_normal();
 	test_tx_half();
+	test_net_embedded_lc();
 	test_tx_guard();
 	test_align();
 	test_sched();
