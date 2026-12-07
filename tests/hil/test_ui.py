@@ -560,7 +560,17 @@ def test_theme_is_kept(home):
         r.wait_for(lambda x: x.get("settings.theme") == "1", sections=("storage",), what="theme Light stored")
         r.shot_until(lambda d: diff_fraction(before, d) > 0.2, what="Home in the light theme")
     finally:
-        settings_keys(r, "ok 7 2 down down ok ok")
+        # OK steps through every theme the build has (a fourth, Night, came after Light and High contrast), so step
+        # until Dark comes round again instead of counting
+        for k in "ok 7 2 down down".split():
+            r.press(k)
+        for _ in range(8):
+            r.press("ok")
+            time.sleep(0.3)
+            if storage(r).get("settings.theme") == "0":
+                break
+        r.press("back", LONG)
+        wait_screen(r, "home")
     r.wait_for(lambda x: x.get("settings.theme") == "0", sections=("storage",), what="theme Dark again")
 
 
