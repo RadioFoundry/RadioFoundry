@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "dmr/dmrVoicePlayout.h"
 
 // Roles, as stored per channel (sfrChannelSettings_t.role)
 typedef enum
@@ -208,6 +209,8 @@ typedef struct
 
 	// The outbound slot
 	bool        keyed;
+	bool        netVoiceOpen;
+	dmrVoicePlayout_t netVoice;
 	uint32_t    lastTrafficMs;	// last burst sent that wasn't idle
 	uint8_t     txLc[SFR_LC_LENGTH];// the LC of the voice burst returned (its embedded LC)
 	uint8_t     txLcOrigin;		// SFR_BURST_FLAG_NET or 0, of the LC in txLc

@@ -6,6 +6,7 @@
 #include <string.h>
 #include "hotspot/hotspotSplit.h"
 #include "hotspot/hotspot.h"
+#include "hotspot/hotspotData.h"
 #include "hotspot/mmdvm.h"
 #include "hotspot/hotspotUplink.h"
 #include "hotspot/dmrDataFrame.h"
@@ -782,12 +783,16 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 		if ((dt == DMR_TYPE_TERMINATOR_LC) && sp.net_term[k]) {
 			return NET_SKIP;	// the second and third terminators
 		}
+		if ((sp.stream == SPLIT_STREAM_BUFFER) && (bsOutboundSpace(&sp.out, ts) == 0)) {
+			return MMDVM_NAK_FULL;
+		}
 		b.kind = dt;
 		b.host_crc = true;		// the host's CRC goes out as sent (CRC_MCU_Control)
 		if ((dt == DMR_TYPE_VOICE_LC_HEADER) || (dt == DMR_TYPE_TERMINATOR_LC) || (dt == DMR_TYPE_PI_HEADER)) {
 			dmrFecBptcDecode(frame, b.payload);
 			b.len = 12;
 			if (dt == DMR_TYPE_VOICE_LC_HEADER) {
+				sp.net_index[k] = HOTSPOT_NET_NO_VOICE_INDEX;
 				dmr_emb_rx_reset(&sp.emb_rx[k]);
 				sp.emb_valid[k] = false;
 			}
@@ -801,20 +806,19 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 			memcpy(b.payload, d.payload, d.length);
 		}
 	} else {
-		uint8_t index;
+		int index = hotspotNetVoiceIndex(c, frame, sp.net_index[k], sp.stream == SPLIT_STREAM_BUFFER);
 
-		if (c & MMDVM_DMR_SYNC_AUDIO) {
-			index = 0;
-		} else if (((c & 0x0F) >= 1) && ((c & 0x0F) <= 5)) {
-			index = c & 0x0F;
-		} else {
-			index = (uint8_t)((sp.net_index[k] + 1) % 6);	// control byte 0: B-F follow in order
+		if (index < 0) {
+			return NET_SKIP;
+		}
+		if ((sp.stream == SPLIT_STREAM_BUFFER) && (bsOutboundSpace(&sp.out, ts) == 0)) {
+			return MMDVM_NAK_FULL;
 		}
 		b.kind = DMR_BURST_VOICE;
-		b.voice_index = index;
+		b.voice_index = (uint8_t)index;
 		b.len = DMR_VOICE_BYTES;
 		hotspot_frame_voice(frame, b.payload);
-		sp.net_index[k] = index;
+		sp.net_index[k] = (uint8_t)index;
 		if ((index >= 1) && (index <= 4)) {
 			// The host's embedded LC (talker alias and GPS pass through): used from the next superframe
 			uint8_t hi, lo, frag[4], cc, lcss, out[LC_LEN];
@@ -853,6 +857,7 @@ static uint8_t tx_net_frame(uint8_t command, uint8_t control, const uint8_t *fra
 		return 0;
 	}
 	if (r != 0) {
+		sp.tx_overflow |= r == MMDVM_NAK_FULL;
 		return r;
 	}
 	r = bsOutboundPush(&sp.out, ts, &b, lc, now_ms);
@@ -1159,7 +1164,7 @@ static void role_begin(uint8_t role)
 			bsOutboundSetPrebuffer(&sp.out, 1);	// a scheduled burst plays in its own slot
 		}
 		for (int k = 0; k < 2; k++) {
-			sp.net_index[k] = 5;
+			sp.net_index[k] = HOTSPOT_NET_NO_VOICE_INDEX;
 			sp.net_term[k] = false;
 			dmr_emb_rx_reset(&sp.emb_rx[k]);
 			sp.emb_valid[k] = false;
@@ -1300,6 +1305,7 @@ static void set_role(const uint8_t *p, uint8_t len, uint8_t *res)
 			hotspot_set_power_cap(cap);
 		}
 	}
+	sp.out.scheduled = sp.stream == SPLIT_STREAM_SCHED;
 	sp.options = options;	// after role_end, which clears them
 }
 

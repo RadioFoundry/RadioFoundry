@@ -316,6 +316,7 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 	// stream that was coming in refused
 	if (newCall)
 	{
+		e->netVoiceOpen = false;
 		if (queueHas(e, SFR_BURST_FLAG_NET))
 		{
 			queueDropNet(e);
@@ -456,6 +457,7 @@ void sfrEngineNetAbort(sfrEngine_t *e)
 	queueDropNet(e);
 	e->netStream = false;
 	e->netDropping = false;
+	e->netVoiceOpen = false;
 }
 
 void sfrEngineFlush(sfrEngine_t *e)
@@ -473,6 +475,14 @@ bool sfrEngineEndHang(sfrEngine_t *e)
 
 	e->keyed = false;
 	return true;
+}
+
+static sfrTxAction_t netSilence(sfrEngine_t *e, sfrBurst_t *out)
+{
+	*out = (sfrBurst_t){ .kind = SFR_BURST_VOICE, .type = dmrVoiceFill(&e->netVoice),
+		.length = SFR_VOICE_LENGTH, .flags = SFR_BURST_FLAG_NET };
+	memcpy(out->payload, DMR_VOICE_SILENCE, SFR_VOICE_LENGTH);
+	return SFR_TX_BURST;
 }
 
 // Each time the outbound slot is next: what to send in it
@@ -514,10 +524,42 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		e->netDropping = false;
 	}
 
+	while (e->netVoiceOpen && (e->count > 0))
+	{
+		const sfrBurst_t *b = queueAt(e, 0);
+
+		if (!(b->flags & SFR_BURST_FLAG_NET) || (b->kind != SFR_BURST_VOICE) ||
+				!dmrVoiceLate(&e->netVoice, b->type))
+		{
+			break;
+		}
+		e->head = (e->head + 1) % SFR_QUEUE_SIZE;
+		e->count--;
+	}
+
 	if (e->count > 0)
 	{
 		sfrBurst_t *b = queueAt(e, 0);
 		uint8_t origin = b->flags & SFR_BURST_FLAG_NET;
+
+		if (origin && e->netVoiceOpen &&
+				((b->kind == SFR_BURST_VOICE && dmrVoiceNeedsFill(&e->netVoice, b->type)) ||
+				 (b->kind == SFR_BURST_DATA && b->type == DMR_TYPE_TERMINATOR_LC &&
+				  dmrVoiceNeedsFill(&e->netVoice, 0))))
+		{
+			return netSilence(e, out);
+		}
+
+		if (origin && b->kind == SFR_BURST_VOICE)
+		{
+			e->netVoiceOpen = true;
+			dmrVoicePlayed(&e->netVoice, b->type);
+		}
+		else if (!origin || b->type != DMR_TYPE_PI_HEADER)
+		{
+			e->netVoiceOpen = origin && b->type == DMR_TYPE_VOICE_LC_HEADER;
+			dmrVoicePlayed(&e->netVoice, 5);
+		}
 
 		memcpy(out, b, sizeof(sfrBurst_t));
 		e->head = (e->head + 1) % SFR_QUEUE_SIZE;
@@ -549,6 +591,11 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 
 	if (e->keyed)
 	{
+		if (e->netVoiceOpen && dmrVoiceNeedsFill(&e->netVoice, 0))
+		{
+			return netSilence(e, out);
+		}
+
 		// Gaps in a call (a burst lost on the inbound slot, the host late) and the hang time are filled with idle bursts
 		if ((e->rfCall && !e->rfTot) || e->netStream || ((nowMs - e->lastTrafficMs) < e->cfg.hangMs))
 		{
@@ -556,6 +603,7 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		}
 
 		e->keyed = false;
+		e->netVoiceOpen = false;
 
 		return SFR_TX_END;
 	}

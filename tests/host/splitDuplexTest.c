@@ -871,6 +871,74 @@ static int air_find(unsigned from, int8_t ts, uint8_t kind, int index)
 	return -1;
 }
 
+static void test_net_voice_order(void)
+{
+	static const char *const input[] = { "ABBCDEF", "ABDEF", "ABCDE", "AABCDEF" };
+	uint8_t f[33];
+
+	for (unsigned n = 0; n < sizeof(input) / sizeof(input[0]); n++) {
+		session(&ssim_modem);
+		CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3 }, 4) == 0);
+		lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f);
+		net(MMDVM_DMR_DATA1, 0x41, f);
+		for (const char *p = input[n]; *p; p++) {
+			uint8_t index = (uint8_t)(*p - 'A');
+
+			voice_frame(index, (uint8_t)(0x10 + index), LC1, f);
+			net(MMDVM_DMR_DATA1, index ? index : 0x20, f);
+		}
+		lc_frame(DMR_TYPE_TERMINATOR_LC, LC1, f);
+		net(MMDVM_DMR_DATA1, 0x42, f);
+		run_ms(800);
+		char air[16] = { 0 };
+		unsigned count = 0;
+		for (unsigned i = 0; (i < ssim.air_n) && (count + 1 < sizeof(air)); i++) {
+			const ssim_air_t *a = &ssim.air[i];
+
+			if (a->ts == 1 && a->b.kind == DMR_BURST_VOICE) {
+				air[count++] = (char)('A' + a->b.voice_index);
+				CHECK(a->b.payload[0] == (strchr(input[n], air[count - 1]) ?
+			      0x10 + a->b.voice_index : 0xB9));
+			} else if (a->ts == 1 && a->b.kind == DMR_BURST_TERMINATOR_LC) {
+				air[count++] = 'T';
+			}
+		}
+		if (strcmp(air, "ABCDEFT") != 0) {
+			printf("split %s -> %s\n", input[n], air);
+		}
+		CHECK(strcmp(air, "ABCDEFT") == 0);
+	}
+
+	// The next header follows an old call ending at C. Its first received burst is zero-control B.
+	session(&ssim_modem);
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3 }, 4) == 0);
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f);
+	net(MMDVM_DMR_DATA1, 0x41, f);
+	for (uint8_t i = 0; i < 3; i++) {
+		voice_frame(i, (uint8_t)(0x10 + i), LC1, f);
+		net(MMDVM_DMR_DATA1, i ? i : 0x20, f);
+	}
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC2, f);
+	net(MMDVM_DMR_DATA1, 0x41, f);
+	voice_frame(1, 0x51, LC2, f);
+	net(MMDVM_DMR_DATA1, 0, f);
+	lc_frame(DMR_TYPE_TERMINATOR_LC, LC2, f);
+	net(MMDVM_DMR_DATA1, 0x42, f);
+	run_ms(1100);
+	int index = -1;
+	for (unsigned i = 0; i < ssim.air_n; i++) {
+		const ssim_air_t *a = &ssim.air[i];
+
+		if (a->ts == 1 && a->b.kind == DMR_BURST_VOICE && a->b.payload[0] == 0x51) {
+			index = a->b.voice_index;
+		}
+	}
+	if (index != 1) {
+		printf("split new call's B -> index %d\n", index);
+	}
+	CHECK(index == 1);
+}
+
 // An SFR mode that says it's active (hotspotSfr.c is not linked here)
 static bool fsfr_on;
 static bool fsfr_active(void) { return fsfr_on; }
@@ -1016,11 +1084,12 @@ static void test_tx_half(void)
 
 	// Full: the 17th burst on a slot gets NAK 5 and the overflow flag once
 	from = out_count;
-	voice_frame(0, 0x55, LC1, f);
 	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, idle);
 	net(MMDVM_DMR_DATA1, 0x41, idle);
 	for (int i = 0; i < 16; i++) {
-		net(MMDVM_DMR_DATA1, (i % 6 == 0) ? 0x20 : (uint8_t)(i % 6), f);
+		uint8_t index = (uint8_t)(i % 6);
+		voice_frame(index, 0x55, LC1, f);
+		net(MMDVM_DMR_DATA1, index ? index : 0x20, f);
 	}
 	CHECK(nak_of(MMDVM_DMR_DATA1, from) == MMDVM_NAK_FULL);
 	host(MMDVM_GET_STATUS, NULL, 0);
@@ -1965,6 +2034,7 @@ int main(void)
 	test_epoch();
 	test_normal();
 	test_tx_half();
+	test_net_voice_order();
 	test_tx_guard();
 	test_align();
 	test_sched();
