@@ -20,7 +20,8 @@ ID.
 | **Back** | Hides the screen |
 
 The same radio's emergency again within 30 s of its last activity (repeated alarms, the call that follows) doesn't
-raise a second alert.
+raise a second alert, even if another station raised an alert in between. The radio remembers the eight most
+recently active emergency sources.
 
 ## Declaring an emergency
 

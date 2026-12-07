@@ -904,6 +904,49 @@ static void testRadioCheckForms(void)
 	reset();
 }
 
+#if CONFIG_DMR_EMERGENCY
+static void testEmergencyHeard(void)
+{
+	dmr_emergency_alert_t alert;
+	const dmr_emergency_channel_t emergencyChannel = { 0 };
+
+	reset();
+	dmr_emergency_init(NULL);
+	int txBefore = txLists;
+	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
+	CHECK(dmr_emergency_alert(&alert) && alert.src == RADIO_A && alert.pending == 1);
+	CHECK(dmr_emergency_take_tone());
+	runMainTask(1000);
+	// The radio core reports a played emergency call at its start time.
+	dmr_emergency_heard(DMR_EMERGENCY_ALERT_CALL, RADIO_B, ch.talkGroup, true, millis);
+	CHECK(dmr_emergency_alert(&alert) && alert.src == RADIO_B && alert.pending == 2);
+	CHECK(dmr_emergency_take_tone());
+	runMainTask(1000);
+	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
+	runMainTask(500);
+	bool active = dmr_emergency_alert(&alert);
+	bool toneAgain = dmr_emergency_take_tone();
+	if (alert.pending != 2 || toneAgain || txLists != txBefore)
+	{
+		printf("SuppSvc heard: A alarm, B voice, A repeat, pending=%u A tone again=%d TX=%d\n",
+			   (unsigned)alert.pending, toneAgain, txLists - txBefore);
+	}
+	CHECK(active && alert.src == RADIO_B && alert.pending == 2);
+	CHECK(!toneAgain && txLists == txBefore);
+
+	// The suppressed repeat extended A's window, even after the user dismisses the banner.
+	dmr_emergency_dismiss();
+	dmr_emergency_tick(millis, &emergencyChannel);
+	runMainTask(28500);
+	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
+	CHECK(!dmr_emergency_alert(&alert) && !dmr_emergency_take_tone());
+	runMainTask(29940);
+	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
+	CHECK(dmr_emergency_alert(&alert) && alert.src == RADIO_A && alert.pending == 1);
+	CHECK(dmr_emergency_take_tone());
+}
+#endif
+
 static void ipSettings(uint8_t compress, uint8_t mode, uint8_t tries, uint32_t rule0, uint32_t rule1);
 static void respond(uint32_t from, uint8_t sap, uint8_t response, const uint8_t *flags);
 static const dmrBurst_t *txHeader(void);
@@ -2812,6 +2855,9 @@ int main(void)
 	testLrrp();
 	testSignaling();
 	testRadioCheckForms();
+#if CONFIG_DMR_EMERGENCY
+	testEmergencyHeard();
+#endif
 #if CONFIG_DMR_TMS
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);
 	testOurSms();
