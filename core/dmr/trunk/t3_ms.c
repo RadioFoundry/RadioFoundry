@@ -504,7 +504,7 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 	                      p->u.grant.src == ms->ax.dst && is_me(ms, p->u.grant.dst);
 	if (ms->ax.state != T3_AX_IDLE && !answered && is_me(ms, p->u.grant.src) &&
 	    !grant_matches_access(ms, p, group)) {
-		// An applicable grant answers only the particular service requested (6.6.1.5.1, 6.6.2.2.1-.2)
+		// An applicable grant answers only the particular service requested (6.6.1.5.1, 6.6.2.2.1-.2, 6.6.3.2.1)
 		return;
 	}
 	if (ms->ax.state != T3_AX_IDLE && !answered && !is_me(ms, p->u.grant.src) && !p->u.grant.emergency) {
