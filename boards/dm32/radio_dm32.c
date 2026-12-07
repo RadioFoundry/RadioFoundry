@@ -73,10 +73,6 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 // TX data advance (hrc7000_t.tx_pre_on): the chip's 0.4 ms until the inbound burst's offset against the outbound is
 // measured here. The other FD6818 board needed 1.1 ms
 #define TX_PRE_ON		4u
-// Modem DAC_CONTROL (hrc7000_t.dac_control): both baseband DACs on at full power, the stock firmware's boot value (its
-// emulator trace writes 0x80000000 three times and never again, in any mode). The driver's 0x8000001B powers DAC B down
-// and sets b3 / b0; it was a suspect for the DMR transmit eye (untested on air)
-#define DAC_CONTROL_STOCK	0x80000000u
 // FM TX limiter (FM_DEV_COEF b23:16, hrc7000_t.fm_tx_limit) at 12.5 / 25 kHz: the driver's default 4 holds mic audio
 // to about 1.65 kHz peak at 25 kHz (modem-hrc7000.md 8.4). The values measured on the other FD6818 board; at 12.5 kHz a loud whistle and
 // voice peaked at 1.3 kHz (99.9 %) on the SDR bench, so the 12.5 kHz value may still be low. 25 kHz not measured yet
@@ -103,9 +99,6 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 #define FD_REG_RX_GATE		0x28u
 #define FD_RX_GATE_CLOSED	0x0A40u
 #define FD_RX_GATE_OPEN		0x0B40u
-// Set-up A, DMR transmit: 0x40 = this + the calibration byte, as the stock firmware's digital PTT writes it (dmr_tx_words;
-// FM transmit takes the variant's r40_tx, fd6818_fm_tx_cal)
-#define FD_REG40_DMR_A		0x3480u
 #define C7_RF_MODE_RX_INVERT	(1u << 15)	// HR_C7000 RF_MODE: RX IQ invert, off on the newer section
 
 static fd6818_t fd;
@@ -113,10 +106,6 @@ static rfbus_3w_t fd_bus;
 static hrc7000_t modem;
 static bool rf_b;		// the newer RF section: FD6818 set-up B (rf_detect)
 static bool rf_unlocked;	// neither set-up locked the synthesizer: no transmitting
-// Set-up A, a DMR transmission: the stock firmware's digital PTT words (dmr_tx_words). reg40 is the 0x40 word for the
-// transmission (0: none); the next rx_tune puts the band word back
-static uint16_t dmr_tx_reg40;
-static bool dmr_tx_words_on;
 
 static radio_mode_t mode = RADIO_MODE_FM;
 static uint32_t rx_hz;
@@ -288,12 +277,7 @@ static void burst_switch(void)
 {
 	lna(tx_hz, false);
 	fd6818_dmr_burst_at(&fd, true, fd.variant->bw_dmr, synth_hz(tx_hz));
-	if (rf_b) {
-		fd6818_tx_audio(&fd, true);	// set-up A keeps the key-up's muted word through the transmission (dmr_tx_words)
-	}
-	if (dmr_tx_reg40 != 0u && tx_hz != rx_hz) {
-		fd6818_write(&fd, FD6818_REG_BAND_B, dmr_tx_reg40);	// the retune to the TX frequency wrote the band word
-	}
+	fd6818_tx_audio(&fd, true);
 }
 
 // One burst's TX on, from the RF task (dmr_rfburst.h): the key-up's points in time order (the boost, the PA on, the
@@ -352,19 +336,15 @@ static void burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 }
 
 // The burst's TX off, after the task's hold to its last symbol: the drive to 0 and the loop's own fall (power_levels.h),
-// then the PA off and the FD6818 back to RX. The LNA comes back on only when the transmission listens between its
-// bursts (an SFR's inbound slot, a repeater's outbound): otherwise the slot engine ignores what it hears, and the LNA
-// stays off to the transmission's end, as the radio's own firmware keeps it (hardware-dm32.md 8.5). Switched at every
-// burst, its supply step came inside every burst's start. rx_tune turns it on again at the end
+// then the PA off, the FD6818 and the LNA back to RX, so the radio hears the other slot (the hotspot listens while
+// keyed)
 static void burst_off(void)
 {
 	DAC_DATA_B = 0;
 	hal_delay_us(DM32_DMR_FALL_US);
 	pa_off();
 	fd6818_dmr_burst_at(&fd, false, fd.variant->bw_dmr, synth_hz(rx_hz));
-	if (!dmr_keyed || hrc_dmr_tx_listening()) {
-		lna(rx_hz, true);
-	}
+	lna(rx_hz, true);
 }
 
 // The fall 300 us after the last symbol's point, inside the guard (hardware-dm32.md 8.5): the drive and the PA cut at
@@ -428,7 +408,6 @@ static void init(void)
 {
 	hrc7000_attach(&modem, (volatile uint32_t *)HRC7000_REG_BASE, (volatile uint8_t *)HRC7000_BUF_BASE);
 	modem.tx_pre_on = TX_PRE_ON;
-	modem.dac_control = DAC_CONTROL_STOCK;
 	hrc_modem_analog_init(DAC_C_INIT);
 	pa_off();
 	lna(0, false);
@@ -504,16 +483,11 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 		return false;
 	}
 	dmr_disarm();	// a retune ends DMR TX (the hotspot's rx() disarms too)
-	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep && !dmr_tx_words_on;
+	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep;
 	wake();
 	fm_key_down();
 	pa_off();
 	lna(hz, true);
-	if (dmr_tx_words_on) {
-		// The retune below puts 0x40's band word back; tx_end left 0x50 muted
-		dmr_tx_words_on = false;
-		dmr_tx_reg40 = 0u;
-	}
 	if (back) {
 		// receiving already
 	} else if (mode == RADIO_MODE_DMR) {
@@ -584,24 +558,6 @@ static uint16_t level_drive(uint32_t hz, uint8_t level)
 	return dm32_level_drive_at(hz, level);
 }
 
-// Set-up A's DMR key-up: the two FD6818 words the stock firmware writes at digital PTT, 0x50 = 0xBB18 (TX audio
-// muted, fd6818_tx_audio) and 0x40 = 0x3480 + the band's calibration byte (hardware-dm32.md 8.5), held through the
-// transmission: set-up A's bursts don't unmute 0x50 (burst_switch). Without them DMR transmitted on the RX band word in
-// 0x40, and that set-up was a suspect for the frequency wobble in every burst's first 17 ms. Without calibration 0x40
-// keeps its band word. Set-up B unmutes 0x50 at each burst instead
-static void dmr_tx_words(uint32_t hz)
-{
-	if (rf_b) {
-		return;
-	}
-	dmr_tx_words_on = true;
-	fd6818_tx_audio(&fd, false);
-	dmr_tx_reg40 = bf_cal_valid() ? (uint16_t)(FD_REG40_DMR_A + bf_cal_tx_byte(hz, BF_ROW_REG40)) : 0u;
-	if (dmr_tx_reg40 != 0u) {
-		fd6818_write(&fd, FD6818_REG_BAND_B, dmr_tx_reg40);
-	}
-}
-
 #if CONFIG_DMR
 // The key-up drives from the cal table at the TX frequency (radio/pa_keyup.h), before the RF task is armed
 static void keyup_plan(uint32_t hz)
@@ -660,7 +616,6 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		lna(have_rx ? rx_hz : hz, true);
 		fd6818_set_bandwidth(&fd, fd.variant->bw_dmr);
 		fd6818_set_state(&fd, FD6818_STATE_RX);
-		dmr_tx_words(hz);
 		dmr_keyed = true;
 #if CONFIG_DMR
 		hrc_rfburst_arm();

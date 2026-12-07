@@ -389,12 +389,6 @@ void hrc_dmr_rx_restart(void)
 	hrc7000_dmr_rx_restart(&eng);
 }
 
-// Read by a board's burst sequence (the RF task) after each burst: a byte the slot engine sets and clears
-bool hrc_dmr_tx_listening(void)
-{
-	return !AIR_ON() && eng.tx_listen;
-}
-
 bool hrc_dmr_tx_active(void)
 {
 #if CONFIG_AIR
