@@ -7,7 +7,7 @@
  * either side wants it and calls their callback from its own. The host side gets:
  *
  *   - receive audio: in FM the stream's input on boards with AUDIO_TAP_FM_RX (silence on the others: their stream's
- *     input is the microphone), in DMR its output (the decoded voice), in a ring the host task reads;
+ *     input is the microphone), in the digital modes its output (the decoded voice), in a ring the host task reads;
  *   - transmit audio: a jitter buffer (pcm_slip) the host task fills (audio_mux_host_push). In DMR, while the host
  *     transmits, its samples replace the microphone's on the way to the encoder; in FM the board pulls them through
  *     hal_audio_tap_t.fm_tx_inject (audio_mux_fm_pull).
@@ -51,7 +51,7 @@ typedef enum {
 	AUDIO_MUX_RX_SILENT,	// a session, but this mode's receive audio isn't on the stream (FM on a board without
 				// AUDIO_TAP_FM_RX, where the stream's input is the microphone): silence
 	AUDIO_MUX_RX_INPUT,	// the stream's input (FM receive audio on boards with AUDIO_TAP_FM_RX)
-	AUDIO_MUX_RX_OUTPUT,	// the stream's output (decoded DMR, what the speaker gets)
+	AUDIO_MUX_RX_OUTPUT,	// the stream's output (decoded digital voice, what the speaker gets)
 } audio_mux_rx_t;
 void audio_mux_host_rx(audio_mux_rx_t src);
 // Receive samples waiting; read takes up to n of them, returns how many
