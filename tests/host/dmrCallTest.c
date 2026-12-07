@@ -3736,6 +3736,34 @@ static void test_sfr_user(void)
 	CHECK(sink_log.begins == 1 && sink_log.frames == 18 && st.rx_cc_dropped == 1);
 }
 
+static void test_sfr_missed_sync_expires_slot_timing(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_burst_t b;
+	unsigned frame = 1;
+
+	c.sfr_user = true;
+	c.tx_sync = DMR_SYNC_TS1;
+	c.rx_sync = DMR_SYNC_TS2;
+	setup(&c);
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_IDLE;
+	b.sync = DMR_SYNC_TS2;
+	b.ts = 2;
+	b.cc = 1;
+	b.crc_ok = true;
+	b.in_step = true;
+	sim_rx(&b);
+	run_ms(60);
+	for (int i = 1; i <= 6; i++) {
+		rx_voice((uint8_t)(i % 6), 1, 2, DMR_SYNC_NONE, &frame, NULL, false);
+		run_ms(60);
+	}
+	dmr_call_ptt(true);
+	run_ms(100);
+	CHECK(sim.tx_begins == 1 && sim.first_timing == DMR_TIMING_OWN);
+}
+
 // The channel's Accept invalid CRC: a voice LC header whose RS fails (the parity masked with neither the header's
 // mask nor none) starts a call only when the same LC failed lately; off, never
 static void rx_bad_header(const uint8_t lc[9])
@@ -3976,6 +4004,7 @@ int main(void)
 	test_gps_lc();
 	test_gps_call();
 	test_sfr_user();
+	test_sfr_missed_sync_expires_slot_timing();
 #if CONFIG_SFR_DUALPATH_RX
 	test_sfr_dualpath_rx();
 #endif

@@ -1173,7 +1173,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		return;
 	bool slot_known = ts_known(b);
 
-	if (slot_known && b->sync != DMR_SYNC_MS) {
+	if (slot_known && b->sync != DMR_SYNC_MS && b->sync != DMR_SYNC_NONE) {
 		s.slots_ms = now;
 		s.slots_seen = true;
 	}
