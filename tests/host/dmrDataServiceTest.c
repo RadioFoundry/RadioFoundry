@@ -1742,6 +1742,24 @@ static void receiveBuilt(const dmrBurst_t *bursts, int count, bool confirmed, ui
 	dmrDataRxReset();
 }
 
+static void testRepeaterReplyAccess(void)
+{
+	const uint8_t pdu[20] = { 0x45 };
+	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+	int count = dmrDataBuildConfirmed(DMR_SAP_IP, OUR_ID, RADIO_A, pdu, sizeof(pdu), DMR_TYPE_RATE_1_2,
+					  3, true, 0, 0, bursts, DMR_DATA_MAX_BURSTS);
+
+	reset();
+	ch.rmo = true;
+	channelClear = false;
+	int lists = txLists;
+	rxBursts(bursts, count);
+	runMainTask(10);
+	CHECK(txLists == lists + 1 && lastTxCount == 1 && lastTx[0].payload[9] == DMR_RESPONSE_ACK(3));
+	channelClear = true;
+	ch.rmo = false;
+}
+
 static void receiveIPText(bool group, uint32_t dst, uint32_t src, const char *text, bool confirmed)
 {
 	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
@@ -2789,6 +2807,7 @@ int main(void)
 	testIpAirMtu();
 	testIpAddresses();
 	testConfirmedRx();
+	testRepeaterReplyAccess();
 	testIpText();
 	testNmeaPosition();
 	testNotForUsIsolation();
