@@ -1146,6 +1146,10 @@ static const flow_t flows[] = {
 	{ "DMR arrivals keep the open delete target",
 	  "msg:9991234,Opened wait:9000 ok 2 ok msg:9995678,Newer msg:9992222,Newest wait:9000",
 	  "down down down ok ok", "screen=message shows=Newest", 5, false },
+	{ "Deleting an evicted DMR message returns to Messages",
+	  "msg:9991234,Opened wait:9000 ok 2 ok msg:1,One msg:2,Two msg:3,Three msg:4,Four "
+	  "msg:5,Five msg:6,Six msg:7,Seven msg:8,Eight wait:9000",
+	  "down down down ok", "screen=messages toast=Message_deleted", 4, false },
 	{ "A new DMR message does not change an open APRS reply", "aprs:message ok 2 ok msg:9991234,Newer wait:9000", "ok",
 	  "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
 	{ "A not in this build", "aprs:off", "ok 6 8 2", "toast=APRS:_not aprs_auto=0", 4, false },

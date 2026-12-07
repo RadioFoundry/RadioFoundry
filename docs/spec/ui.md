@@ -753,7 +753,8 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
 - A failed message isn't kept for a retry: the banner says "Not delivered: send it again".
 - Compose offers canned texts only ("OK", "On my way", "Call me", "Can't talk now"), sent in the language in use (2.5); free text is dimmed.
 - Deleting a message has no undo. An open DMR message keeps its local inbox ID through new arrivals; display, Reply,
-  Call and Delete resolve that ID, and an entry evicted from the RAM inbox has no action target.
+  Call and Delete resolve that ID. An entry evicted from the RAM inbox has no action target; Delete treats it as
+  already gone and returns to Messages.
 - Save to channel and the permanent talk target write the codeplug as a storage job on the housekeeping task, so the
   UI no longer stalls for the flash write. A permanent target must be a stored contact: a typed ID is set for now at
   once and the job then says "Not a stored contact: for now only".

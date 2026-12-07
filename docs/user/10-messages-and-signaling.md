@@ -34,7 +34,8 @@ Messages.
    | Call | Makes the sender the talk target for now |
    | Delete | Deletes the message. There is no undo |
 
-An open DMR message stays selected when another arrives. If the inbox fills and replaces it, reopen Messages to choose another.
+An open DMR message stays selected when another arrives. If the inbox fills and replaces it, Delete returns to Messages
+so you can choose another.
 
 **#** on a DMR message opens the actions for its sender. **PTT** in an open DMR message calls the sender. The Call
 action is unavailable for APRS messages, whose sender is a callsign. **#** on an APRS message opens a composer addressed
