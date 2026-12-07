@@ -233,6 +233,18 @@ The CI build (`board.toml [ci] extra`) builds the same image. A Chinese line is 
 in Chinese the screen shows 5 list rows instead of 7 and Home has no zone line; English and Spanish keep the tighter
 layout.
 
+### DM-1701 flash
+
+The default image has APRS, the KISS TNC and satellite tracking. A custom build that turns on every feature doesn't
+fit the app region: if you choose APRS and the KISS TNC (`CONFIG_PACKET_TNC`), leave out satellite tracking
+(`CONFIG_SATELLITE_TLE=n`, about 28 KB):
+
+```
+make BOARD=dm1701 CONFIG_SATELLITE_TLE=n ...
+```
+
+The CI's every-feature build does the same ([the feature matrix](../feature-matrix.md)).
+
 ### What the DM-1701 lacks
 
 - No GPS from the factory. LRRP location requests get "no fix". APRS positions come from a computer or a fixed
