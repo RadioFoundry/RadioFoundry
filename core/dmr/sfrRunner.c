@@ -555,6 +555,9 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 	    (!sfrEngineRfVoiceCall(&r->eng) || ((now_ms - r->eng.rfLastMs) > SFR_RF_LOSS_MS))) {
 		if (!sfrLateEntryVoice(&r->late, s.type, now_ms)) {
 			r->stats.rx_late_held++;
+			if (r->has_up) {
+				sfrUplinkTouch(&r->up, now_ms);
+			}
 			return;
 		}
 	}
@@ -578,7 +581,7 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 		return;
 	case SFR_RX_DUPLICATE:
 		r->stats.rx_duplicate++;
-		return;
+		break;
 	case SFR_RX_TOT:
 		r->stats.rx_tot++;
 		break;
@@ -597,11 +600,18 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 	}
 
 	if (r->has_up) {
-		uint8_t a = sfrUplinkBurst(&r->up, &s, sfrLcKnown(r->eng.rfLc), now_ms);
+		uint8_t fill = 0;
+		const uint8_t *lc = sfrLcKnown(r->eng.rfLc) ? r->eng.rfLc : NULL;
+		uint8_t a = sfrUplinkBurst(&r->up, &s, lc, now_ms, &fill);
+
+		if ((a & SFR_UP_LOST_FIRST) && (r->up_ops.lost != NULL)) {
+			r->stats.up_lost++;
+			r->up_ops.lost(r->up_ops.ctx);
+		}
 
 		if (a & SFR_UP_SEND) {
 			r->stats.up_bursts++;
-			r->up_ops.burst(r->up_ops.ctx, &s, (a & SFR_UP_HEADER_FIRST) ? r->eng.rfLc : NULL, b->rssi_dbm);
+			r->up_ops.burst(r->up_ops.ctx, &s, sfrUplinkLc(&r->up), a, fill, b->rssi_dbm);
 		}
 	}
 }

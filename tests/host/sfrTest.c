@@ -456,6 +456,7 @@ static void testUplink(void)
 	sfrUplink_t u;
 	sfrBurst_t h = data(DMR_TYPE_VOICE_LC_HEADER, LC1), t = data(DMR_TYPE_TERMINATOR_LC, LC1), c = data(DMR_TYPE_CSBK, NULL);
 	sfrBurst_t v;
+	uint8_t fill;
 	uint32_t now = 1000;
 
 	sfrUplinkReset(&u);
@@ -463,32 +464,33 @@ static void testUplink(void)
 	// Every header goes up, then voice, then the terminator closes the call
 	for (int n = 0; n < 8; n++, now += 60)
 	{
-		CHECK(sfrUplinkBurst(&u, &h, true, now) == SFR_UP_SEND, "header %d", n);
+		CHECK(sfrUplinkBurst(&u, &h, LC1, now, &fill) == SFR_UP_SEND, "header %d", n);
 	}
 	for (int n = 0; n < 6; n++, now += 60)
 	{
 		v = voice(n, 0);
-		CHECK(sfrUplinkBurst(&u, &v, true, now) == SFR_UP_SEND, "voice %d", n);
+		CHECK(sfrUplinkBurst(&u, &v, LC1, now, &fill) == SFR_UP_SEND, "voice %d", n);
 	}
 	for (int n = 0; n < 3; n++, now += 60)
 	{
-		CHECK(sfrUplinkBurst(&u, &t, true, now) == SFR_UP_SEND, "terminator %d", n);
+		CHECK(sfrUplinkBurst(&u, &t, LC1, now, &fill) == SFR_UP_SEND, "terminator %d", n);
 	}
 	CHECK(!sfrUplinkLost(&u, now + 1000), "closed by its terminator: no DMR_LOST");
 
 	// Late entry: no LC yet, then a header made from it
 	v = voice(2, 0);
-	CHECK(sfrUplinkBurst(&u, &v, false, now) == 0, "voice without an LC waits");
+	CHECK(sfrUplinkBurst(&u, &v, NULL, now, &fill) == 0, "voice without an LC waits");
 	v = voice(3, 0);
-	CHECK(sfrUplinkBurst(&u, &v, true, now + 60) == (SFR_UP_SEND | SFR_UP_HEADER_FIRST), "header made first");
+	CHECK(sfrUplinkBurst(&u, &v, LC1, now + 60, &fill) == (SFR_UP_SEND | SFR_UP_HEADER_FIRST | SFR_UP_FILL) && fill == 0,
+	      "header and A-C made first");
 	v = voice(4, 0);
-	CHECK(sfrUplinkBurst(&u, &v, true, now + 120) == SFR_UP_SEND, "then voice");
+	CHECK(sfrUplinkBurst(&u, &v, LC1, now + 120, &fill) == SFR_UP_SEND, "then voice");
 	CHECK(!sfrUplinkLost(&u, now + 120 + SFR_UPLINK_LOST_MS), "not lost yet");
 	CHECK(sfrUplinkLost(&u, now + 121 + SFR_UPLINK_LOST_MS), "lost");
 	CHECK(!sfrUplinkLost(&u, now + 2000), "once");
 
 	// Data needs no header
-	CHECK(sfrUplinkBurst(&u, &c, false, now + 3000) == SFR_UP_SEND, "CSBK");
+	CHECK(sfrUplinkBurst(&u, &c, NULL, now + 3000, &fill) == SFR_UP_SEND, "CSBK");
 }
 
 // RS(12,9) over GF(2^8) (ETSI TS 102 361-1 B.3.6: field polynomial x^8 + x^4 + x^3 + x^2 + 1, generator roots

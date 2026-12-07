@@ -7,6 +7,7 @@
 #include "hotspot/hotspotSfr.h"
 #include "hotspot/hotspot.h"
 #include "hotspot/hotspotData.h"
+#include "hotspot/hotspotUplink.h"
 #include "hotspot/mmdvm.h"
 #include "hotspot/dmrDataFrame.h"
 #include "dmr/dmrData.h"
@@ -64,18 +65,24 @@ static uint8_t up_command(bool lost)
 	return ts1 ? MMDVM_DMR_DATA1 : MMDVM_DMR_DATA2;
 }
 
-static void up_burst(void *ctx, const sfrBurst_t *b, const uint8_t *header_lc, int16_t rssi_dbm)
+static void up_burst(void *ctx, const sfrBurst_t *b, const uint8_t *call_lc, uint8_t actions, uint8_t fill_first,
+		     int16_t rssi_dbm)
 {
 	uint8_t cmd = up_command(false);
 
 	(void)ctx;
-	if (header_lc != NULL) {
-		hotspot_up_lc(cmd, DMR_TYPE_VOICE_LC_HEADER, header_lc, 0);	// made from the embedded LC (late entry)
+	if (actions & SFR_UP_HEADER_FIRST) {
+		hotspot_up_lc(cmd, DMR_TYPE_VOICE_LC_HEADER, call_lc, 0);	// made from the embedded LC (late entry)
+	}
+	if (actions & SFR_UP_FILL) {
+		for (uint8_t i = fill_first, n = 0; (i != b->type) && (n < 6); i = (uint8_t)((i + 1) % 6), n++) {
+			hotspot_up_voice(cmd, HOTSPOT_UPLINK_SILENCE, i, call_lc, 0);
+		}
 	}
 	if (b->kind == SFR_BURST_VOICE) {
-		hotspot_up_voice(cmd, b->payload, b->type, sfrRunnerCallLc(&run), rssi_dbm);
+		hotspot_up_voice(cmd, b->payload, b->type, call_lc, rssi_dbm);
 	} else if ((b->type == DMR_TYPE_VOICE_LC_HEADER) || (b->type == DMR_TYPE_TERMINATOR_LC)) {
-		hotspot_up_lc(cmd, b->type, b->payload, rssi_dbm);
+		hotspot_up_lc(cmd, b->type, call_lc, rssi_dbm);
 	} else {
 		hotspot_up_data(cmd, b->type, b->payload, b->length, rssi_dbm);
 	}
