@@ -78,6 +78,19 @@ void sb_hex(sbuf_t *b, uint32_t v, int digits)
 		sb_chr(b, "0123456789ABCDEF"[(v >> sh) & 0xFu]);
 }
 
+void sb_nac(sbuf_t *b, uint16_t nac)
+{
+	sb_str(b, "NAC ");
+	sb_hex(b, nac, 3);
+}
+
+void sb_ran(sbuf_t *b, uint8_t ran, bool rate9600)
+{
+	sb_str(b, "RAN ");
+	sb_u32(b, ran, 1);
+	sb_str(b, rate9600 ? " 9600" : " 4800");
+}
+
 void sb_freq(sbuf_t *b, uint32_t hz)
 {
 	sb_u32(b, hz / 1000000u, 1);

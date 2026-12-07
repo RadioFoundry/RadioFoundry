@@ -240,16 +240,13 @@ static void pane_fill(uint8_t i)
 #if CONFIG_P25
 		static p25_conv_t pc;	// static: not on the UI task's stack
 		if (p->mode == RADIO_MODE_P25 && (s->have_nac || (!p->vfo && p25_conv_params(p->number, &ch, &pc)))) {
-			sb_str(&b, "NAC ");
-			sb_hex(&b, s->have_nac ? s->p25_nac : pc.rx_nac, 3);
+			sb_nac(&b, s->have_nac ? s->p25_nac : pc.rx_nac);
 		}
 #endif
 #if CONFIG_NXDN
 		static nxdn_conv_cfg_t nc;
 		if (p->mode == RADIO_MODE_NXDN && (s->have_ran || (!p->vfo && nxdn_conv_load(p->number, &ch, &nc)))) {
-			sb_str(&b, "RAN ");
-			sb_u32(&b, s->have_ran ? s->nxdn_ran : nc.conv.tx_ran, 1);
-			sb_str(&b, (s->have_ran ? s->nxdn_9600 : nc.conv.rate9600) ? " 9600" : " 4800");
+			sb_ran(&b, s->have_ran ? s->nxdn_ran : nc.conv.tx_ran, s->have_ran ? s->nxdn_9600 : nc.conv.rate9600);
 		}
 #endif
 		return;
