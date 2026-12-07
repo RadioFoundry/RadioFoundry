@@ -235,7 +235,7 @@ dmrPrivacyTest: dmrPrivacyTest.c $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrPrivacy
 	$(CC) $(CFLAGS) -o $@ dmrPrivacyTest.c $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/ambe/ambeFec.c
 
 # The single frequency repeater's generic logic (with BPTC for the idle message)
-SFRSRC  := sfrTest.c $(CORE)/dmr/sfr.c $(DATA) $(FRAME)
+SFRSRC  := sfrTest.c $(CORE)/dmr/sfr.c $(CORE)/dmr/call/dmr_lc.c $(DATA) $(FRAME)
 
 sfrTest: $(SFRSRC) $(CORE)/dmr/sfr.h
 	$(CC) $(CFLAGS) -DHAS_SFR -o $@ $(SFRSRC)

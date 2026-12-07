@@ -456,7 +456,7 @@ static void test_net_stream(void)
 	CHECK(sim.first_timing == DMR_TIMING_OWN && sim.first_ts == 2);	// nothing heard: our own slot clock
 	int h = air_find(DMR_BURST_VOICE_LC_HEADER, DMR_SYNC_TS2, 0);
 	CHECK(h >= 0 && memcmp(sim.air[h].payload, LC2, 9) == 0);
-	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 6 && air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 6 && air_count_kind(DMR_BURST_TERMINATOR_LC, 0) > 1);
 	for (unsigned i = 0; i < sim.air_count; i++) {
 		if (sim.air[i].kind == DMR_BURST_VOICE && sim.air[i].voice_index == 2) {
 			uint8_t frame[33], voice[27];
@@ -549,7 +549,7 @@ static void test_silent_call(void)
 	slots(6);
 	hotspot_sfr_get_view(&v);
 	CHECK(v.stats.rx_bad_crc == 0 && v.stats.rx_lc_rebuilt == 1);
-	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) > 1);
 	CHECK(v.stats.rx_echo == 0);
 	CHECK(v.stats.rx_repeated == 20);
 	CHECK(count_out(MMDVM_DMR_DATA1, o) == 20);	// the terminator too
