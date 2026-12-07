@@ -2,8 +2,9 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 data flash: an SPI NOR chip on PTE4 (MOSI), PTE5 (SCK), PTE6 (MISO) with its chip select on PTA19, reached
 // through gd77_nor_bus (docs/spec/hardware-gd77.md 6.2). The core gets the chip with the map of storage_gd77.c: RadioFoundry's
-// settings, journal and codeplug images from the second megabyte up, or on a 1 MB part a read-only window over the
-// open firmware's codeplug in the EEPROM and the NOR. Every erase and program below 1 MB is refused
+// settings, journal and codeplug images from the second megabyte up, or on a 1 MB part a window over the open
+// firmware's codeplug in the EEPROM and the NOR, read only but for the settings ring in the EEPROM's top (storage_gd77.h).
+// Every erase and program of the NOR below 1 MB is refused
 // here, whatever asks for it, so the radio's own data and factory header stay as they are. One mutex serializes every
 // transaction once the scheduler runs.
 #include <string.h>
@@ -20,6 +21,8 @@ static bool probed;
 static uint32_t refusals;
 static bool wr(uint32_t addr, const void *buf, uint32_t len);
 static bool er(uint32_t addr);
+static bool wr_inplace(uint32_t addr, const void *buf, uint32_t len);
+static bool er_inplace(uint32_t addr);
 
 static void take(void)
 {
@@ -47,9 +50,9 @@ static bool init(void)
 	const hal_flash_map_t *m = probed ? gd77_storage_map(nor.size) : NULL;
 	bool inplace = gd77_storage_inplace(m);
 	gd77_flash.size = m == NULL ? 0 : inplace ? GD77_INPLACE_END : nor.size;
-	// The window is read only: without write and erase the core keeps everything in RAM and offers no saves
-	gd77_flash.write = inplace ? NULL : wr;
-	gd77_flash.erase = inplace ? NULL : er;
+	// The window writes only its settings ring (in the EEPROM); the codeplug in it stays read only
+	gd77_flash.write = inplace ? wr_inplace : wr;
+	gd77_flash.erase = inplace ? er_inplace : er;
 	gd77_flash.map = m;
 	return m != NULL;
 }
@@ -86,7 +89,8 @@ static bool rd_inplace(uint32_t addr, void *buf, uint32_t len)
 		}
 		bool ok = true;
 		switch (piece.kind) {
-		case GD77_INPLACE_IS_EEPROM: ok = gd77_eeprom_read(piece.addr, p, piece.len); break;
+		case GD77_INPLACE_IS_EEPROM:
+		case GD77_INPLACE_IS_SETTINGS: ok = gd77_eeprom_read(piece.addr, p, piece.len); break;
 		case GD77_INPLACE_IS_NOR: ok = gd77_flash_raw_read(piece.addr, p, piece.len); break;
 		default: memset(p, 0xFF, piece.len); break;
 		}
@@ -136,6 +140,37 @@ static bool er(uint32_t addr)
 	take();
 	bool ok = spi_nor_erase_sector(&nor, addr);
 	give();
+	return ok;
+}
+
+// The window's settings ring is EEPROM: a program writes the bytes as given (the core only programs erased slots), an
+// erase writes 0xFF over the sector. The EEPROM driver writes page by page and lets go of the bus between pages, so the
+// AT1846S on the same bus waits at most one page cycle (about 5 ms) during a save
+static bool wr_inplace(uint32_t addr, const void *buf, uint32_t len)
+{
+	gd77_inplace_piece_t piece;
+	if (gd77_flash.size == 0 || !gd77_inplace_writable(addr, len) ||
+	    !gd77_inplace_piece(addr, len, nor.size, &piece) || piece.kind != GD77_INPLACE_IS_SETTINGS ||
+	    piece.len != len) {
+		refusals++;
+		return false;
+	}
+	return gd77_eeprom_write(piece.addr, buf, len);
+}
+
+static bool er_inplace(uint32_t addr)
+{
+	uint8_t erased[GD77_EEPROM_PAGE];
+	memset(erased, 0xFF, sizeof(erased));
+	uint32_t base = addr & ~(SPI_NOR_SECTOR_SIZE - 1u);
+	if (!gd77_inplace_writable(base, SPI_NOR_SECTOR_SIZE)) {
+		refusals++;
+		return false;
+	}
+	bool ok = true;
+	for (uint32_t a = base; ok && a < base + SPI_NOR_SECTOR_SIZE; a += GD77_EEPROM_PAGE) {
+		ok = wr_inplace(a, erased, GD77_EEPROM_PAGE);
+	}
 	return ok;
 }
 

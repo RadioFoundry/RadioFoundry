@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 EEPROM: a 24C512-class part at 0x50 on I2C bus A, shared with the AT1846S (docs/spec/hardware-gd77.md 6.3).
-// RadioFoundry only reads it: the factory calibration (6.4) and the radio's own logical codeplug space. Reads go in 64-byte
-// transactions so the AT1846S never waits long for the bus.
+// RadioFoundry reads the factory calibration (6.4) and the radio's own logical codeplug space, and writes only the
+// settings ring of a 1 MB part (storage_gd77.h). Reads go in 64-byte transactions and writes one page at a time, so the
+// AT1846S never waits long for the bus.
 #include "gd77.h"
 #include "storage_gd77.h"
 #include "cal_blocks_gd77.h"
@@ -37,6 +38,16 @@ static bool present;
 bool gd77_eeprom_read(uint32_t addr, void *buf, uint32_t len)
 {
 	return i2c_eeprom_read(&eeprom, addr, buf, len);
+}
+
+bool gd77_eeprom_write(uint32_t addr, const void *buf, uint32_t len)
+{
+	// Only the settings ring: the calibration and the codeplug in the EEPROM are never written
+	if (len == 0 || addr < GD77_EEPROM_SETTINGS || addr >= GD77_EEPROM_SETTINGS + GD77_INPLACE_SETTINGS_SIZE ||
+	    len > GD77_EEPROM_SETTINGS + GD77_INPLACE_SETTINGS_SIZE - addr) {
+		return false;
+	}
+	return i2c_eeprom_write(&eeprom, addr, buf, len);
 }
 
 bool gd77_eeprom_present(void)
