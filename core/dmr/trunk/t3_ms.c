@@ -726,8 +726,11 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 		}
 	}
 	if (svc == T3_SVC_REGISTER && r != T3_RES_DONE && ms->reg != T3_REG_DENIED) {
-		// No record was made: try again later (6.4.4.1: no answer leaves the record as it was)
+		// No record was made: delay the next registration attempt
 		ms->ax.retry_ms = (now + T3_REG_RETRY_MS) | 1u;
+	}
+	if (svc == T3_SVC_REGISTER && r == T3_RES_NO_ANSWER) {
+		enter_hunt(ms, now, false);
 	}
 }
 

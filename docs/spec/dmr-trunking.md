@@ -318,7 +318,7 @@ list when none was sent, or for a list since changed, gets nothing.
 | another ACK-class reason | not a registration answer (table 7.41): ignored |
 | C_NACKD Reg_Refused | hunt; registers again on returning, after 30 s at the earliest |
 | C_NACKD Reg_Denied | the area is denied; hunt |
-| none (NRand_NR tries) | the record stays as it was; tries again after 30 s |
+| none after NRand_NR tries | resume the hunt at the next candidate (6.3.3.1 h); no further change to the registration record, and the next attempt waits at least 30 s |
 
 C_NACKD MS_Not_Registered to any other request (6.4.4.1.12) means the TSCC has no record of the radio: it registers
 again before asking for anything else.

@@ -437,11 +437,13 @@ static void test_no_answer(void)
 {
 	t3_ms_t ms;
 	setup(T3_OPT_PRIVATE, true);
+	cfg.ctrl[1] = (t3_chan_t){ .lcn = TSCC_LCN + 1u, .rx_hz = RX(TSCC_LCN + 1u),
+				    .tx_hz = RX(TSCC_LCN + 1u) + 5000000u, .cc = T3_CC_ANY };
+	cfg.nctrl = 2;
 	camp(&ms);
 	for (int i = 0; i < 400 && ms.ax.result == T3_RES_PENDING; i++) {
 		frame(&ms);
 	}
-	uint32_t t_end = T;
 	CHECK(nsent == T3_NRAND_NR, "NRand_NR tries, got %d", nsent);
 	bool spaced = true;
 	for (int i = 1; i < nsent; i++) {
@@ -455,13 +457,9 @@ static void test_no_answer(void)
 	}
 	CHECK(spaced, "tries spaced by the wait and the backoff");
 	CHECK(ms.ax.result == T3_RES_NO_ANSWER && ms.reg == T3_REG_NEEDED, "no answer: %s", t3_res_name(ms.ax.result));
-	int n = nsent;
-	while (T - t_end < T3_REG_RETRY_MS - 1000u) {
-		frame(&ms);
-	}
-	CHECK(nsent == n, "quiet until the retry time");
-	frames(&ms, 40);
-	CHECK(nsent > n, "registration tried again later");
+	CHECK(ms.state == T3_HUNT && tuned.chan.rx_hz == cfg.ctrl[1].rx_hz,
+	      "after %d registration tries: %s, state %s, tuned to %u Hz (expected hunt on %u Hz)",
+	      nsent, t3_res_name(ms.ax.result), t3_state_name(ms.state), tuned.chan.rx_hz, cfg.ctrl[1].rx_hz);
 }
 
 // The random access log (the debug link's t3.ra*): every burst's time and slot, and what answered it how late
