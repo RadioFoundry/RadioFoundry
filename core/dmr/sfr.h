@@ -214,8 +214,9 @@ typedef struct
 
 	// The outbound slot
 	bool        keyed;
-	bool        netVoiceOpen;
-	dmrVoicePlayout_t netVoice;
+	bool        netVoiceOpen;		// a voice superframe is on air (either origin)
+	uint8_t     voiceOrigin;		// SFR_BURST_FLAG_NET or 0
+	dmrVoicePlayout_t netVoice;	// next A-F position for that superframe
 	uint32_t    lastTrafficMs;	// last burst sent that wasn't idle
 	uint8_t     txLc[SFR_LC_LENGTH];// the LC of the voice burst returned (its embedded LC)
 	uint8_t     txLcOrigin;		// SFR_BURST_FLAG_NET or 0, of the LC in txLc

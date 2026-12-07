@@ -28,6 +28,7 @@
 #define SFR_RUNNER_IN_MODEM	2	// bursts kept queued in the modem while keyed (one on air, one waiting)
 #define SFR_RUNNER_ECHO_MS	250U	// a burst heard that went on air less than this long ago is our own echo (gotchas 14.2)
 #define SFR_RUNNER_ECHO_NUM	8
+#define SFR_RUNNER_HALF_SLOT_MS	30U	// one DMR TDMA slot; retries wait for the other slot to pass
 
 // Every burst heard on the inbound slot, for a host. header_lc: send a voice LC header made from this LC before it
 // (a call heard without its header), else NULL. A voice burst's superframe LC is sfrRunnerCallLc()
@@ -71,6 +72,13 @@ typedef struct {
 } sfrRunnerSent_t;
 
 typedef struct {
+	dmr_tx_burst_t tx;
+	uint8_t sent;
+	uint8_t lc[SFR_LC_LENGTH];
+	bool embedded;
+} sfrRunnerRetry_t;
+
+typedef struct {
 	const hal_dmr_modem_t *modem;
 	sfrEngine_t eng;
 	bool has_up;
@@ -86,7 +94,13 @@ typedef struct {
 	sfrRunnerSent_t sent[SFR_RUNNER_ECHO_NUM];	// ms 0: queued, not on air yet
 	uint8_t sent_next;
 	uint8_t fifo[4];		// what the modem holds, in order: an index into sent[], 0xFF idle, 0xFE a placeholder
+	dmr_tx_burst_t fifo_tx[4];
+	uint8_t fifo_lc[4][SFR_LC_LENGTH];
+	bool fifo_embedded[4];
 	uint8_t fifo_head, fifo_count;
+	sfrRunnerRetry_t retry[SFR_RUNNER_IN_MODEM];
+	uint8_t retry_head, retry_count;
+	uint32_t retryAtMs;		// after the other TDMA slot, preserving the outbound-slot phase
 	// The idle beacon (docs/spec/dmr-roaming.md 7): idle bursts for beacon_len_ms every beacon_ms while nothing is
 	// repeated, so roaming radios can measure this repeater when it carries no traffic. 0 = off
 	uint32_t beacon_ms, beacon_len_ms;

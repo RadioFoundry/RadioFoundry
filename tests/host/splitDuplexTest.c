@@ -444,7 +444,7 @@ static void test_outbound(void)
 	bsOutboundNext(&o, 2, t, &b, &c, &lc);
 	CHECK(b.kind == DMR_BURST_IDLE && c.at == 1 && c.tc == 1);	// TS1 busy, in the CACH before outbound TS2
 	bsOutboundNext(&o, 1, t, &b, &c, &lc);
-	CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == 0 && lc != NULL && memcmp(lc, elc, 9) == 0);
+	CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == 0 && lc != NULL && memcmp(lc, hdr.payload, 9) == 0);
 	bsOutboundNext(&o, 1, t, &b, &c, &lc);
 	CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == 1 && lc == NULL && b.payload[0] == 0xA1);
 	// Underrun: silence at the next positions, counted once, A gets the header's LC
@@ -489,6 +489,18 @@ static void test_outbound(void)
 	CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == 0);
 	bsOutboundNext(&o, 1, t, &b, &c, &lc);
 	CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == 1 && b.payload[0] == 0xA1);
+	// Voice without a new header after a terminated call is not a new network call.
+	bsOutboundReset(&o);
+	bsOutboundPush(&o, 1, &hdr, NULL, t);
+	bsOutboundPush(&o, 1, &term, NULL, t);
+	bsOutboundNext(&o, 1, t, &b, &c, &lc);
+	CHECK(b.kind == DMR_BURST_VOICE_LC_HEADER);
+	bsOutboundNext(&o, 1, t, &b, &c, &lc);
+	CHECK(b.kind == DMR_BURST_TERMINATOR_LC);
+	bsOutboundPush(&o, 1, &a0, elc, t + 60);
+	bsOutboundPush(&o, 1, &term, NULL, t + 60);
+	bsOutboundNext(&o, 1, t + 60, &b, &c, &lc);
+	CHECK(b.kind == DMR_BURST_IDLE);
 	bsOutboundReset(&o);
 	bsOutboundNext(&o, 1, t, &b, &c, &lc);
 	dmr_tx_burst_t csbk = lcb(DMR_BURST_CSBK, 0x22);

@@ -502,11 +502,14 @@ bool sfrEngineEndHang(sfrEngine_t *e)
 	return true;
 }
 
-static sfrTxAction_t netSilence(sfrEngine_t *e, sfrBurst_t *out)
+static sfrTxAction_t voiceSilence(sfrEngine_t *e, sfrBurst_t *out)
 {
 	*out = (sfrBurst_t){ .kind = SFR_BURST_VOICE, .type = dmrVoiceFill(&e->netVoice),
-		.length = SFR_VOICE_LENGTH, .flags = SFR_BURST_FLAG_NET };
-	e->netTxIndex = out->type;
+		.length = SFR_VOICE_LENGTH, .flags = e->voiceOrigin };
+	if (e->voiceOrigin)
+	{
+		e->netTxIndex = out->type;
+	}
 	memcpy(out->payload, DMR_VOICE_SILENCE, SFR_VOICE_LENGTH);
 	return SFR_TX_BURST;
 }
@@ -564,9 +567,12 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 			(memcmp(b->payload, e->netTxLc, SFR_LC_LENGTH) == 0);
 		bool keep = !terminator || (e->netTxOpen && (!e->netTxHeader ||
 			(memcmp(b->payload, e->netTxLc, SFR_LC_LENGTH) == 0)));
-		bool lateVoice = net && e->netVoiceOpen && (b->kind == SFR_BURST_VOICE) &&
+		bool orphanVoice = net && (b->kind == SFR_BURST_VOICE) &&
+			(!e->netVoiceOpen || (e->voiceOrigin != SFR_BURST_FLAG_NET));
+		bool lateVoice = e->netVoiceOpen && ((b->flags & SFR_BURST_FLAG_NET) == e->voiceOrigin) &&
+			(b->kind == SFR_BURST_VOICE) &&
 			dmrVoiceLate(&e->netVoice, b->type);
-		if (!repeatedHeader && keep && !lateVoice)
+		if (!orphanVoice && !repeatedHeader && keep && !lateVoice)
 		{
 			break;
 		}
@@ -585,7 +591,7 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 	{
 		if (e->netTxIndex < 5)
 		{
-			netSilence(e, out);
+			voiceSilence(e, out);
 			e->lastTrafficMs = nowMs;
 			return SFR_TX_BURST;
 		}
@@ -605,26 +611,33 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 	if (b != NULL)
 	{
 		uint8_t origin = b->flags & SFR_BURST_FLAG_NET;
+		bool voiceHeader = isLcBurst(b) && (b->type == DMR_TYPE_VOICE_LC_HEADER);
+		bool voiceTerminator = isLcBurst(b) && (b->type == DMR_TYPE_TERMINATOR_LC);
 
-		if (origin && e->netVoiceOpen &&
+		if (e->netVoiceOpen && (origin == e->voiceOrigin) &&
 				((b->kind == SFR_BURST_VOICE && dmrVoiceNeedsFill(&e->netVoice, b->type)) ||
-				 (b->kind == SFR_BURST_DATA && b->type == DMR_TYPE_TERMINATOR_LC &&
-				  dmrVoiceNeedsFill(&e->netVoice, 0))))
+				 (voiceTerminator && dmrVoiceNeedsFill(&e->netVoice, 0))))
 		{
-			netSilence(e, out);
+			voiceSilence(e, out);
 			e->lastTrafficMs = nowMs;
 			return SFR_TX_BURST;
 		}
 
-		if (origin && b->kind == SFR_BURST_VOICE)
+		if (b->kind == SFR_BURST_VOICE)
 		{
 			e->netVoiceOpen = true;
+			e->voiceOrigin = origin;
 			dmrVoicePlayed(&e->netVoice, b->type);
 		}
-		else if (!origin || b->type != DMR_TYPE_PI_HEADER)
+		else if (voiceHeader)
 		{
-			e->netVoiceOpen = origin && b->type == DMR_TYPE_VOICE_LC_HEADER;
+			e->netVoiceOpen = true;
+			e->voiceOrigin = origin;
 			dmrVoicePlayed(&e->netVoice, 5);
+		}
+		else if (voiceTerminator && (origin == e->voiceOrigin))
+		{
+			e->netVoiceOpen = false;
 		}
 
 		memcpy(out, b, sizeof(sfrBurst_t));
@@ -669,9 +682,9 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 
 	if (e->keyed)
 	{
-		if (e->netVoiceOpen && dmrVoiceNeedsFill(&e->netVoice, 0))
+		if (e->netVoiceOpen && (e->voiceOrigin || e->rfTermQueued) && dmrVoiceNeedsFill(&e->netVoice, 0))
 		{
-			netSilence(e, out);
+			voiceSilence(e, out);
 			e->lastTrafficMs = nowMs;
 			return SFR_TX_BURST;
 		}

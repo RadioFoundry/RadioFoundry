@@ -379,6 +379,40 @@ static void testEngineNetwork(void)
 	CHECK(sfrEngineSpace(&e) == 0, "no space");
 }
 
+static void testEngineVoicePlayout(void)
+{
+	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_HOTSPOT, SFR_FRAMING_AUTO, 0);
+	sfrEngine_t e;
+	sfrBurst_t b, out;
+	uint32_t t = 1000;
+
+	// A repeated RF call completes A-F before its terminator, including bursts missed on the inbound slot.
+	sfrEngineInit(&e, &cfg);
+	b = data(DMR_TYPE_VOICE_LC_HEADER, LC1);
+	CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, t) == SFR_RX_REPEATED, "RF header");
+	b = voice(2, 0x42);
+	CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, t + 60) == SFR_RX_REPEATED, "RF voice C");
+	b = data(DMR_TYPE_TERMINATOR_LC, LC1);
+	CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, t + 120) == SFR_RX_REPEATED, "RF terminator");
+	CHECK(sfrEngineOutboundSlot(&e, t + 30, &out) == SFR_TX_BURST && out.type == DMR_TYPE_VOICE_LC_HEADER,
+	      "RF header sent");
+	for (int n = 0; n < 6; n++)
+	{
+		CHECK(sfrEngineOutboundSlot(&e, t + 90 + (uint32_t)n * 60, &out) == SFR_TX_BURST &&
+		      out.kind == SFR_BURST_VOICE && out.type == n, "RF voice %d sent in sequence", n);
+	}
+	CHECK(sfrEngineOutboundSlot(&e, t + 450, &out) == SFR_TX_BURST && out.type == DMR_TYPE_TERMINATOR_LC,
+	      "RF terminator follows F");
+
+	// Network voice after a closed call is ignored until another header starts a call.
+	sfrEngineInit(&e, &cfg);
+	b = voice(0, 0x55);
+	CHECK(sfrEngineNetBurst(&e, &b, NULL, t) == 0, "orphan network voice accepted for filtering");
+	b = data(DMR_TYPE_TERMINATOR_LC, LC1);
+	CHECK(sfrEngineNetBurst(&e, &b, NULL, t + 1) == 0, "orphan terminator accepted for filtering");
+	CHECK(sfrEngineOutboundSlot(&e, t + 30, &out) == SFR_TX_NONE, "orphan network call stays off air");
+}
+
 static void testMmdvm(void)
 {
 	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_HOTSPOT, SFR_FRAMING_AUTO, 0);
@@ -850,6 +884,7 @@ int main(void)
 	testEngineRepeat();
 	testEngineLossAndTot();
 	testEngineNetwork();
+	testEngineVoicePlayout();
 	testMmdvm();
 	testIdle();
 

@@ -342,7 +342,8 @@ waits until after F (-1 5.1.2). Scheduled TX keeps the host's slot counters. The
 not sent as given (the HR_C6000 / HR_C7000 build bursts from information bits: `modem-hrc6000.md` 6.1). So voice keeps
 its AMBE and position, headers / terminators / CSBK / data keep their 96 (or 144 / 196) information bits including the
 host's CRC (sent verbatim, CRC_MCU_Control), and the embedded LC of B-E is taken per slot from the host's own B-E
-fragments once they decode (talker alias and GPS pass through), else from the slot's voice header.
+fragments once they decode (talker alias and GPS pass through), else from the slot's voice header. A decoded group or
+private voice LC that does not match the active header is stale or corrupt and is replaced by the header LC.
 
 An open voice transmission gets one Terminator with LC after its last superframe (ETSI TS 102 361-1 5.1.2.3,
 TS 102 361-2 5.2.1.1 and 5.2.2.1). If a terminator or a new call's header arrives mid-superframe, silence

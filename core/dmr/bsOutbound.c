@@ -226,8 +226,9 @@ void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t 
 			(s->last_index != 6) && (memcmp(b->payload, s->lc, 9) == 0);
 		bool owned_terminator = (b->kind == DMR_BURST_TERMINATOR_LC) && s->voice_open &&
 			(!s->lc_valid || (memcmp(b->payload, s->lc, 9) == 0));
+		bool orphan_voice = (b->kind == DMR_BURST_VOICE) && !s->voice_open;
 
-		if (!repeated_header && ((b->kind != DMR_BURST_TERMINATOR_LC) || owned_terminator)) {
+		if (!orphan_voice && !repeated_header && ((b->kind != DMR_BURST_TERMINATOR_LC) || owned_terminator)) {
 			break;
 		}
 		pop(s);
@@ -283,7 +284,8 @@ void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t 
 			s->last_index = out->voice_index;
 			dmrVoicePlayed(&s->voice, out->voice_index);
 			if (out->voice_index == 0) {
-				*emb_lc = e->lc_valid ? e->lc : (s->lc_valid ? s->lc : NULL);
+					*emb_lc = e->lc_valid && (!s->lc_valid || !dmr_lc_is_voice(e->lc) ||
+								 memcmp(e->lc, s->lc, 9) == 0) ? e->lc : (s->lc_valid ? s->lc : NULL);
 			}
 			break;
 		case DMR_BURST_TERMINATOR_LC:

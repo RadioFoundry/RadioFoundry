@@ -40,6 +40,7 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
     even if the next call is already queued (ETSI TS 102 361-1 7.1.3.0 and TS 102 361-2 5.2.1.1 and 5.2.2.1).
     Each frame is ACKed or NAKed: 6 RF busy (an inbound call is being repeated; the rest of a stream an RF call cut
     into), 5 full, 4 a burst type that can't be sent. Idle bursts and redundant terminators are ACKed and not sent.
+    Voice without a preceding header is ACKed and dropped; it cannot reopen a terminated network call.
     The outbound voice call ends with one Terminator with LC. A new network call or 1 s of network stream loss
     ends the old call with its header LC if no matching terminator was queued. Silence finishes a partial
     superframe through F before the terminator. A delayed terminator cannot close another call.
@@ -63,7 +64,9 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
     empty and is received, never an idle burst, which corrupts the inbound burst decoded next to it (gotchas 14.4,
     `sfr.tx_gaps`); a burst heard while such placeholders wait in the modem takes the oldest one's slot (`tx_fill`),
     so it still goes out 90 ms later; a hotspot network voice stream uses silence for missing A–F positions
-    (`mmdvm-protocol.md` 3.5); idle bursts fill the hang and other network gaps; `DMR_EV_TX_REJECTED` unkeys.
+    (`mmdvm-protocol.md` 3.5); idle bursts fill the hang and other network gaps. `DMR_EV_TX_REJECTED` unkeys, retains
+    network bursts that had not gone on air, and rekeys after the other TDMA slot. In an RF repeat, the rejected
+    voice burst is already late and is dropped; the repeat resumes at the voice index for the next outbound slot.
 - **Idle beacon** (optional, off by default): with the radio setting `rpt_beacon` on, the runner keys its outbound
   with idle bursts for `roam_beacon_len_s` every `roam_beacon_s` while it carries nothing, so roaming radios can
   measure the site (`sfrRunnerSetBeacon`, `hotspot_sfr_set_beacon`; `dmr-roaming.md` 7). Traffic has priority. The

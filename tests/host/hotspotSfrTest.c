@@ -406,19 +406,20 @@ static void test_rf_call(void)
 	int h = air_find(DMR_BURST_VOICE_LC_HEADER, DMR_SYNC_TS2, 0);
 	CHECK(h >= 0 && sim.air[h].host_crc && memcmp(sim.air[h].payload, LC1, 9) == 0);
 	CHECK(air_count_kind(DMR_BURST_VOICE_LC_HEADER, 0) == 4);	// the whole header run
-	// After the gap, E takes a placeholder's slot: on air at our first slot after it, not behind the placeholders
+	// After the gap, silence fills D and E follows in its voice-superframe position.
 	for (unsigned i = 0; i < sim.air_count; i++) {
 		if (sim.air[i].kind == DMR_BURST_VOICE && sim.air[i].payload[0] == 0x14) {
-			CHECK(sim.air[i].slot - rx_e_slot <= 2);
+			CHECK(sim.air[i].slot - rx_e_slot <= 4);
 		}
 	}
 	CHECK(sim.fills >= 1);
-	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 11);
+	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 12);
 	int n = 0;
 	for (unsigned i = 0; i < sim.air_count; i++) {
 		if (sim.air[i].kind == DMR_BURST_VOICE) {
-			n += n == 9;	// the lost D of the second superframe
-			CHECK(sim.air[i].voice_index == n % 6 && sim.air[i].payload[0] == (uint8_t)(0x10 * (n / 6) + n % 6));
+			CHECK(sim.air[i].voice_index == n % 6);
+			CHECK((n == 9) ? (memcmp(sim.air[i].payload, DMR_VOICE_SILENCE, SFR_VOICE_LENGTH) == 0) :
+			      (sim.air[i].payload[0] == (uint8_t)(0x10 * (n / 6) + n % 6)));
 			CHECK(sim.air[i].sync == DMR_SYNC_TS2);
 			n++;
 		}
@@ -482,6 +483,53 @@ static void test_net_stream(void)
 	CHECK(reply(MMDVM_ACK, MMDVM_DMR_ABORT, o));
 	CHECK(status()[8] == SFR_QUEUE_SIZE);
 	slots(60);
+}
+
+static void test_net_retry(void)
+{
+	sfr_on();
+	net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+	for (uint8_t i = 0; i < 6; i++) {
+		net_voice(MMDVM_DMR_DATA2, i, (uint8_t)(0x60 + i));
+	}
+	net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2);
+	sim.reject_next = true;
+	slots(36);
+	int h = air_find(DMR_BURST_VOICE_LC_HEADER, DMR_SYNC_TS2, 0);
+
+	CHECK(h >= 0 && air_count_kind(DMR_BURST_VOICE_LC_HEADER, 0) == 1);
+	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 6 && air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+	int n = 0;
+	for (unsigned i = (unsigned)(h + 1); i < sim.air_count && n < 6; i++) {
+		if (sim.air[i].kind == DMR_BURST_VOICE) {
+			CHECK(sim.air[i].voice_index == n && sim.air[i].payload[0] == (uint8_t)(0x61 + n));
+			n++;
+		}
+	}
+	CHECK(n == 6);
+
+	// Re-keying after a rejection during a repeated call keeps the same outbound-slot phase.
+	sfr_on();
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+	for (uint8_t i = 0; i < 2; i++) {
+		rx_voice(i, (uint8_t)(0x70 + i), LC1, 1);
+		rx_then_wait();
+	}
+	int b = air_find(DMR_BURST_VOICE, DMR_SYNC_TS2, 0);
+	while (b >= 0 && sim.air[b].voice_index != 1) {
+		b = air_find(DMR_BURST_VOICE, DMR_SYNC_TS2, (unsigned)b + 1);
+	}
+	sim.reject_next = true;
+	for (uint8_t i = 2; i < 6; i++) {
+		rx_voice(i, (uint8_t)(0x70 + i), LC1, 1);
+		rx_then_wait();
+	}
+	rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
+	slots(20);
+	int d = b >= 0 ? air_find(DMR_BURST_VOICE, DMR_SYNC_TS2, (unsigned)b + 1) : -1;
+
+	CHECK(b >= 0 && d >= 0 && sim.air[d].voice_index == 3 && sim.air[d].slot == sim.air[b].slot + 4);
 }
 
 static void test_net_termination(void)
@@ -900,6 +948,7 @@ int main(void)
 	test_trigger();
 	test_rf_call();
 	test_net_stream();
+	test_net_retry();
 	test_net_termination();
 	test_net_voice_order();
 	test_net_embedded_lc();
