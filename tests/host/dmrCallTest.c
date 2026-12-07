@@ -1060,9 +1060,16 @@ static void test_rmo_wakeup(void)
 	CHECK(tries == DMR_CALL_WAKEUP_ATTEMPTS && sim.air_count == tries);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && V()->tx_error == DMR_TX_ERR_NO_REPEATER);
 
-	// No repeater: three tries 600 ms apart, then refused
+	// No repeater: T_SyncWu expires 360 ms after the wake-up goes out (TS 102 361-1 F.1)
 	setup(&c);
 	dmr_call_ptt(true);
+	for (unsigned t = 0; t < 60 && sim.air_count == 0; t += 10)
+		run_ms(10);
+	CHECK(sim.air_count == 1 && sim.air[0].kind == DMR_BURST_CSBK && !sim.tx_active);
+	run_ms(350);
+	CHECK(sim.tx_begins == 1);
+	run_ms(10);
+	CHECK(sim.tx_begins == 2);
 	run_ms(3000);
 	unsigned csbks = 0;
 	for (unsigned i = 0; i < sim.air_count; i++)
