@@ -7,7 +7,8 @@ After a restart or a visit to FM, the radio's PCM audio stream isn't running. Th
 then starts the stream itself and routes the speaker, and the DMR voice stream takes the running stream over as the
 transmission starts. The voice stream must give the route back: a route left on kept the amplifier on, and the
 speaker hissed until the next key or PTT (issue 705). The amplifier's users are the board's debug link key
-`board.amp_users` (a bit per user, 0x00 while nothing plays); a board without the key skips.
+`board.amp_users` (a bit per user, 0x00 while nothing plays); a board without the key skips. Optional for the checklist's
+beep and dmr_voice: only a board that publishes the key can run them, and a skip here must not fail another board's bring-up.
 
 - test_amp_off_after_restart_keyup: a restart, the DMR test channel, one 1.5 s over: the state is tx mid-over, the
   talk permit beep started the stream itself (beep.played grew, beep.shared didn't), and `board.amp_users` reads 0x00
@@ -79,7 +80,7 @@ def _key_and_check(radio, hz, what):
         f"{what}: the speaker amplifier stayed on after the over (board.amp_users {['0x%02x' % u for u in seen]})"
 
 
-@pytest.mark.feature("beep")
+@pytest.mark.feature("beep", optional=True)
 @pytest.mark.feature("dmr_voice", optional=True)
 @pytest.mark.radio_tx
 def test_amp_off_after_restart_keyup(radio, pytestconfig):
@@ -93,7 +94,7 @@ def test_amp_off_after_restart_keyup(radio, pytestconfig):
     _key_and_check(radio, hz, "first key-up after a restart")
 
 
-@pytest.mark.feature("beep")
+@pytest.mark.feature("beep", optional=True)
 @pytest.mark.feature("dmr_voice", optional=True)
 @pytest.mark.radio_tx
 def test_amp_off_after_fm_keyup(radio, pytestconfig):
