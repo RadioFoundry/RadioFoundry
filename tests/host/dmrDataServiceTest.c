@@ -910,6 +910,19 @@ static void testSignalingEcho(void)
 		receiveCSBK(reply, DMR_FID_ETSI, 0, first, second);
 		CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && events[event] == 1);
 	}
+
+	// A reply sent just before our request can still come back after it starts.
+	reset();
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+	runMainTask(500);
+	CHECK(lastTxCount == 1 && (lastTx[0].payload[0] & 0x3F) == DMR_CSBKO_CALL_ALERT_ACK);
+	dmrBurst_t earlierReply = lastTx[0];
+	CHECK(dmr_signal_call_alert(RADIO_A));
+	runMainTask(100);
+	receiveRaw(earlierReply.payload);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING && events[DMR_DATA_EV_CALL_ALERT_ACKED] == 0);
+	receiveCSBK(DMR_CSBKO_CALL_ALERT_ACK, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && events[DMR_DATA_EV_CALL_ALERT_ACKED] == 1);
 	settings.radioCheckEtsi = false;
 }
 

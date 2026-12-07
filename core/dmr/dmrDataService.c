@@ -167,6 +167,9 @@ static struct
 	uint8_t tries;
 	bool waiting;						// sent, waiting for the answer until due
 	bool replySent;						// we sent the peer a reply that could look like its swapped reply
+	uint8_t lastReplyKind;
+	uint32_t lastReplyDst;
+	uint32_t lastReplyAt;
 	uint32_t due;
 	uint32_t startedAt;
 } sig;
@@ -1300,16 +1303,30 @@ static uint32_t getId(const uint8_t *p)
 }
 
 // A reply we send in a crossed exchange has the same ID order as the peer's swapped reply.
-static bool signalReplyCanEcho(const uint8_t *csbk)
+static uint8_t signalReplyKind(const uint8_t *csbk, uint32_t *dst)
 {
 	uint8_t opcode = csbk[0] & 0x3F;
 	uint32_t first = getId(&csbk[4]);
 	uint32_t second = getId(&csbk[7]);
 
-	return (sig.kind == DMR_DATA_EV_CALL_ALERT_ACKED && opcode == DMR_CSBKO_CALL_ALERT_ACK &&
-			first == sig.dst && second == channel.ownId) ||
-			(sig.kind == DMR_DATA_EV_RADIO_CHECK_OK && opcode == DMR_CSBKO_RADIO_CHECK &&
-			 csbk[1] == DMR_FID_ETSI && csbk[3] == 0 && first == channel.ownId && second == sig.dst);
+	if (opcode == DMR_CSBKO_CALL_ALERT_ACK && second == channel.ownId)
+	{
+		*dst = first;
+		return DMR_DATA_EV_CALL_ALERT_ACKED;
+	}
+	if (opcode == DMR_CSBKO_RADIO_CHECK && csbk[1] == DMR_FID_ETSI && csbk[3] == 0 && first == channel.ownId)
+	{
+		*dst = second;
+		return DMR_DATA_EV_RADIO_CHECK_OK;
+	}
+	return 0;
+}
+
+static bool signalReplyCanEcho(const uint8_t *csbk)
+{
+	uint32_t dst;
+
+	return signalReplyKind(csbk, &dst) == sig.kind && dst == sig.dst;
 }
 
 static bool signalTransmit(void)
@@ -1370,7 +1387,7 @@ static bool signalStart(uint8_t kind, uint32_t dst)
 	sig.dst = dst;
 	sig.tries = 0;
 	sig.waiting = false;
-	sig.replySent = false;
+	sig.replySent = sig.lastReplyKind == kind && sig.lastReplyDst == dst && (now - sig.lastReplyAt) <= REPLY_TIMEOUT_MS;
 	sig.startedAt = now;
 	sig.state = DMR_REQ_QUEUED;
 	if (!canTransmit())
@@ -2248,11 +2265,19 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 		if (started)
 		{
 			txPending = false;
-			if (CONFIG_DMR_SIGNALING && txIsReply && txBurstCount == 1 && txBursts[0].dataType == DMR_TYPE_CSBK &&
-					((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING)) &&
-					signalReplyCanEcho(txBursts[0].payload))
+			if (CONFIG_DMR_SIGNALING && txIsReply && txBurstCount == 1 && txBursts[0].dataType == DMR_TYPE_CSBK)
 			{
-				sig.replySent = true;
+				uint32_t dst;
+				uint8_t kind = signalReplyKind(txBursts[0].payload, &dst);
+
+				if (kind != 0)
+				{
+					sig.lastReplyKind = kind;
+					sig.lastReplyDst = dst;
+					sig.lastReplyAt = now;
+					sig.replySent |= ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING)) &&
+								 kind == sig.kind && dst == sig.dst;
+				}
 			}
 			stats.txLists++;
 			stats.txLastKind = txKind;

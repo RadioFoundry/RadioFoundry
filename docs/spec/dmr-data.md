@@ -124,8 +124,9 @@ Formats (10 octets before the CRC; octets 4-6 and 7-9 are 24-bit radio IDs):
   the form gives the receiver: a FID 0x10 request when we are in octets 7-9, a FID 0x10 answer when we are in 4-6.
   Our own FID 0x10 request or answer repeated back by a repeater is addressed to the other radio and is ignored.
   An ETSI-form radio check answer or a call alert ack is accepted with the IDs in either order. If we send a reply
-  of the same kind to the same peer during our request, the swapped order no longer proves the peer answered. Our
-  own reply uses that order. Only the unambiguous order counts for the rest of that request, including retries.
+  of the same kind to the same peer during our request, or just before it, the swapped order no longer proves the
+  peer answered. Our own reply uses that order. Only the unambiguous order counts for the rest of that request,
+  including retries.
 - An answer is taken only from the radio we are checking while the check runs, also while a retry waits for a busy
   channel. A late answer, or a second one to an
   earlier try, is dropped and never answered.
