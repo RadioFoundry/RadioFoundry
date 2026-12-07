@@ -139,6 +139,9 @@ An answer is a short transmission the radio makes without you pressing PTT; turn
 Radio checks work both ways with commercial DMR portables. Radio checks between a newer and an older RadioFoundry
 build get no answer until both radios are updated.
 
+If you switch to a receive-only channel during an unanswered call alert or radio check, the radio gives a no-answer
+result instead of retrying. You can start a new request when you return to a channel that allows transmission.
+
 ## Registration (ARS) and location (LRRP)
 
 ARS registers the radio with a presence server at power-up and after a channel change. It is off until a server ID is

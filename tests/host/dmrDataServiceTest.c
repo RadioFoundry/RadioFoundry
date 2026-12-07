@@ -760,6 +760,29 @@ static void testSignaling(void)
 	CHECK(events[DMR_DATA_EV_CALL_ALERT_ACKED] == 1);
 }
 
+static void testSignalRxOnly(void)
+{
+	reset();
+	CHECK(dmr_signal_call_alert(RADIO_B));
+	runMainTask(10);
+	CHECK(countCsbk(DMR_CSBKO_CALL_ALERT, RADIO_B) == 1);
+	ch.canTransmit = false;
+
+	// RX-only can still hear an answer until the first try's deadline.
+	runMainTask(1490);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING);
+	runMainTask(10);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_FAILED);
+	CHECK(events[DMR_DATA_EV_CALL_ALERT_FAILED] == 1);
+	CHECK(dmr_data_last_event().id == RADIO_B);
+
+	runMainTask(10500);
+	CHECK(countCsbk(DMR_CSBKO_CALL_ALERT, RADIO_B) == 1);
+	CHECK(events[DMR_DATA_EV_CALL_ALERT_FAILED] == 1);
+	ch.canTransmit = true;
+	CHECK(dmr_signal_radio_check(RADIO_A));
+}
+
 // Radio check CSBKs as heard on air (12 octets with the CRC) between radios 3229842 and 3229279. FID 0x10 form,
 // between two commercial portables: 3229842 checks 3229279, which answers
 static const uint8_t rcMotoRequest[12] = { 0xA4, 0x10, 0x00, 0x00, 0x31, 0x48, 0x92, 0x31, 0x46, 0x5F, 0xD5, 0xD3 };
@@ -834,18 +857,20 @@ static void testRadioCheckForms(void)
 	CHECK(sentCount == 1 && events[DMR_DATA_EV_RADIO_CHECK_ANSWERED] == 0);
 	CHECK(stats.radioChecksAnswered == answered + 1);
 
-	// The answer to the first try while the retry is held back: it still finishes the check, and the retry stays
+	// A reply to another radio holds the TX queue on a busy channel. The answer to our first try still finishes it.
 	reset();
 	CHECK(dmr_signal_radio_check(RC_CHECKED));
 	runMainTask(100);
 	CHECK(sentCount == 1);
-	ch.canTransmit = false;
+	channelClear = false;
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0, RADIO_C, RC_CHECKER);
 	runMainTask(2000);
 	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_QUEUED);
 	receiveRaw(rcMotoAnswer);
-	ch.canTransmit = true;
+	channelClear = true;
 	runMainTask(2000);
-	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && events[DMR_DATA_EV_RADIO_CHECK_OK] == 1 && sentCount == 1);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && events[DMR_DATA_EV_RADIO_CHECK_OK] == 1);
+	CHECK(countCsbk(DMR_CSBKO_RADIO_CHECK, RC_CHECKER) == 1);
 
 	// The ETSI form: our request (octet 3 0x80, the checked radio in octets 4-6), our own request repeated back, then
 	// the answer with the IDs swapped
@@ -2810,6 +2835,7 @@ int main(void)
 #if !CONFIG_DMR_TMS
 	testTmsOff();
 #endif
+	testSignalRxOnly();
 
 	printf(failures ? "# FAILED (%d failures)\n" : "# PASSED (%d failures)\n", failures);
 	return failures ? 1 : 0;

@@ -1390,22 +1390,21 @@ void dmrDataServiceSignalResult(uint32_t dst, bool ok)
 
 static void signalTick(void)
 {
-	if (sig.state == DMR_REQ_QUEUED)
-	{
-		signalTransmit();
-	}
-	else if ((sig.state == DMR_REQ_SENDING) && sig.waiting && ((int32_t)(now - sig.due) >= 0))
+	if ((sig.state == DMR_REQ_SENDING) && sig.waiting && ((int32_t)(now - sig.due) >= 0))
 	{
 		sig.waiting = false;
 		if (sig.tries < SIGNAL_TRIES)
 		{
 			sig.state = DMR_REQ_QUEUED;
-			signalTransmit();
 		}
 		else
 		{
 			signalFinish(false);
 		}
+	}
+	if ((sig.state == DMR_REQ_QUEUED) && !signalTransmit() && !canTransmit())
+	{
+		signalFinish(false);// TX is disabled, not just busy
 	}
 }
 
