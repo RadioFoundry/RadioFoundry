@@ -17,6 +17,9 @@
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
 #include "storage/storage.h"
+
+// drivers/usb/usb_device.h, where the radio has the USB device stack; else not linked (NULL)
+void usb_device_stats(uint32_t *stalls, uint32_t *timeouts) __attribute__((weak));
 #if CONFIG_VOICE_CAPTURE
 #include "dmr/ambe/ambeVoice.h"
 #endif
@@ -249,6 +252,12 @@ static void hotspot_section(dl_text_t *t)
 	dl_text(t, "hostlink.noise=%lu\n", (unsigned long)hostlink_hotspot_noise());
 	dl_text(t, "usb.network=%u\nusb.net_up=%u\n", hostlink_network_mode(),
 		(board.netif != NULL) && board.netif->up());
+	if (usb_device_stats != NULL) {		// a radio with the USB device stack (drivers/usb)
+		uint32_t stalls, timeouts;
+		usb_device_stats(&stalls, &timeouts);
+		dl_text(t, "usb.tx_stalls=%lu\nusb.write_timeouts=%lu\n", (unsigned long)stalls,
+			(unsigned long)timeouts);
+	}
 #if CONFIG_DMR_IP_GATEWAY
 	hostlink_net_stats_t ns;
 	// The three settings fields read in place: no copy of the whole settings on the host task's stack (its deepest

@@ -38,5 +38,8 @@ bool usb_device_configured(void);
 
 // The CDC-ACM port. start() brings the stack up (its task included)
 extern const hal_stream_t usb_cdc_stream;
+// The serial port's troubles since start: IN endpoint stalls that reattached the stack (usb_device.c TX_STUCK_MS),
+// writes given up on a host that took nothing for WRITE_TIMEOUT_MS
+void usb_device_stats(uint32_t *stalls, uint32_t *timeouts);
 
 #endif
