@@ -729,7 +729,8 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 		// No record was made: delay the next registration attempt
 		ms->ax.retry_ms = (now + T3_REG_RETRY_MS) | 1u;
 	}
-	if (svc == T3_SVC_REGISTER && r == T3_RES_NO_ANSWER) {
+	// 6.3.3.1 h: resume hunting when NRand_NR is reached or TRand_TC expires.
+	if (svc == T3_SVC_REGISTER && (r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT)) {
 		enter_hunt(ms, now, false);
 	}
 }
