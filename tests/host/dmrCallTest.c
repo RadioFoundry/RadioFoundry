@@ -1538,14 +1538,24 @@ static void test_rmo_drop_under_over(void)
 	sim.repeater = false;
 	run_ms(200);
 	CHECK(rpt_drops() == d0 && sim.tx_aborts == 0);	// not yet: 240 ms
-	run_ms(150);
-	CHECK(rpt_drops() == d0 + 1 && sim.tx_aborts == 0 && sim.tx_ends == 1);	// ended, not aborted
+	run_ms(500);
+	CHECK(rpt_drops() == d0 + 1 && sim.tx_aborts == 0 && sim.tx_ends >= 1);	// ended, not aborted
 	run_ms(400);
 	unsigned v = air_of(DMR_BURST_VOICE);
 	CHECK(csbks_on_air() == 1 && sim.repeater);
 	run_ms(600);
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && V()->tx_error == DMR_TX_OK && air_of(DMR_BURST_VOICE) > v);
 	CHECK(rpt_drops() == d0 + 1);
+
+	// It drops again on the same PTT: end the over, report the loss, and don't wake it again
+	sim.repeater = false;
+	run_ms(900);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_NO_REPEATER);
+	CHECK(rpt_drops() == d0 + 2 && csbks_on_air() == 1 && !sim.tx_active);
+	CHECK(air_of(DMR_BURST_TERMINATOR_LC) == 2 && sim.tx_aborts == 0);
+	for (unsigned i = 0; i < sim.air_count; i++)
+		if (sim.air[i].kind == DMR_BURST_TERMINATOR_LC)
+			CHECK(i > 0 && sim.air[i - 1].kind == DMR_BURST_VOICE && sim.air[i - 1].voice_index == 5);
 	dmr_call_ptt(false);
 	run_ms(600);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && src.ends == 2);	// the dropped over's source ended too
@@ -1562,8 +1572,8 @@ static void test_rmo_drop_under_over(void)
 	run_ms(300);
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && air_of(DMR_BURST_VOICE) > 0);
 	sim.listen_other_cc = true;	// ours down, the neighbor's on
-	run_ms(DMR_CALL_TX_DROP_MS + 110);
-	CHECK(rpt_drops() == d0 + 1 && sim.tx_ends == 1);
+	run_ms(DMR_CALL_TX_DROP_MS + 470);
+	CHECK(rpt_drops() == d0 + 1 && sim.tx_ends >= 1);
 	dmr_call_ptt(false);
 	run_ms(4000);
 
@@ -1674,7 +1684,7 @@ static void test_rmo_drop_under_over(void)
 	run_ms(300);
 	sim.repeater = false;
 	sim.free_ticks = true;
-	run_ms(400);
+	run_ms(800);
 	CHECK(rpt_drops() == d0 + 1);
 	unsigned v0 = air_of(DMR_BURST_VOICE);
 	run_ms(4000);
