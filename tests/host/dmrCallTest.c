@@ -474,7 +474,7 @@ static void setup(const dmr_call_config_t *c)
 static const dmr_call_view_t *V(void) { return dmr_call_view(); }
 
 // Received bursts as a driver reports them
-static void rx_header(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator)
+static void rx_header_at(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator, uint32_t slot)
 {
 	dmr_burst_t b;
 
@@ -487,11 +487,17 @@ static void rx_header(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, 
 	b.in_step = true;
 	b.len = 12;
 	dmr_lc_encode_full(lc, terminator ? DMR_RS_MASK_TERMINATOR : DMR_RS_MASK_VOICE_HEADER, b.payload);
-	sim_rx(&b);
+	sim_rx_at(&b, slot);
+}
+
+static void rx_header(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator)
+{
+	rx_header_at(lc, cc, ts, sync, terminator, 0);
 }
 
 // Voice burst; frames numbered from *frame; lc != NULL: the modem reports an assembled embedded LC with it
-static void rx_voice(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc, bool pi)
+static void rx_voice_at(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc,
+			bool pi, uint32_t slot)
 {
 	dmr_burst_t b;
 
@@ -514,7 +520,12 @@ static void rx_voice(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigne
 		b.lc_valid = true;
 		memcpy(b.lc, lc, 9);
 	}
-	sim_rx(&b);
+	sim_rx_at(&b, slot);
+}
+
+static void rx_voice(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc, bool pi)
+{
+	rx_voice_at(index, cc, ts, sync, frame, lc, pi, 0);
 }
 
 // A call as heard: header (optional), superframes from burst `from`, embedded LC reported on each F, terminator
@@ -2003,6 +2014,43 @@ static void test_rx_new_over_after_gap(void)
 		CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && V()->caller.src == 9997031 &&
 		      V()->caller.dst == 9997041 && V()->caller.late_entry && sink_log.frames == 18);
 	}
+}
+
+// A modem counter stalled by a quiet channel must not hide the wall-time gap between talkers.
+static void test_rx_new_over_after_stalled_counter(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t alpha[9], bravo[9];
+	unsigned frame = 1;
+
+	c.ts = 2;
+	setup(&c);
+	dmr_call_reset_stats();
+	mk_lc(alpha, 0, TG_TALK, 9997030);
+	mk_lc(bravo, 3, 9997041, 9997031);
+	for (unsigned h = 0; h < 3; h++) {
+		rx_header_at(alpha, 1, 2, DMR_SYNC_TS2, false, 90 + 2 * h);
+		run_ms(60);
+	}
+	for (unsigned i = 0; i < 6; i++) {
+		rx_voice_at((uint8_t)i, 1, 2, DMR_SYNC_TS2, &frame, NULL, false, 96 + 2 * i);
+		run_ms(60);
+	}
+	CHECK(V()->phase == DMR_CALL_PHASE_RX_VOICE && V()->caller.src == 9997030 && sink_log.frames == 18);
+	run_ms(120);	// 180 ms since A's F
+	rx_voice_at(0, 1, 2, DMR_SYNC_TS2, &frame, NULL, false, 108);
+	run_ms(60);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.frames == 18);
+	for (unsigned i = 1; i < 6; i++) {
+		rx_voice_at((uint8_t)i, 1, 2, DMR_SYNC_TS2, &frame, i == 5 ? bravo : NULL, false,
+			    108 + 2 * i);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && V()->caller.src == 9997031 &&
+	      V()->caller.dst == 9997041 && V()->caller.late_entry && sink_log.frames == 18);
+	CHECK(st.rx_late_entries == 1);
 }
 
 // The modem reports bursts in batches: the call's last voice bursts can come after its terminator. They must not start
@@ -4063,6 +4111,7 @@ int main(void)
 	test_rx_filters();
 	test_rx_recheck_on_configure();
 	test_rx_new_over_after_gap();
+	test_rx_new_over_after_stalled_counter();
 	test_rx_no_call_after_terminator();
 	test_slot_change_keeps_modem();
 	test_rx_group_callback();

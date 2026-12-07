@@ -1147,10 +1147,11 @@ static bool rx_voice_gap(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	// Allow missing voice accounted for by the index. Any extra opportunity could have carried a new header.
 	unsigned steps = (b->voice_index % 6 + 5u - (unsigned)s.rx_voice_index) % 6 + 1;
 	uint32_t slots = slot - s.rx_voice_slot;
+	bool counter_valid = slot && s.rx_voice_slot && (int32_t)slots >= 0;
 
-	if (slot && s.rx_voice_slot && (int32_t)slots >= 0)
-		return slots >= 2 * (steps + 1);
-	return elapsed(now, s.rx_voice_ms, true, steps * VOICE_PERIOD_MS + VOICE_PERIOD_MS / 2);
+	// A counter claiming on-time allows one burst of task delivery latency; two extra opportunities are unambiguous.
+	return (counter_valid && slots >= 2 * (steps + 1)) ||
+	       elapsed(now, s.rx_voice_ms, true, (steps + (counter_valid ? 2u : 1u)) * VOICE_PERIOD_MS);
 }
 
 static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
