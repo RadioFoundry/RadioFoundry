@@ -492,8 +492,9 @@ number is the one the control channel sends. A site tool or scanner that counts 
 
 Hold **PTT**: the radio asks the system for a channel and talks once the system grants it. When the system refuses or
 doesn't answer, PTT is refused, and the screen says why: no control channel, another system heard, not registered yet,
-denied by the system, or no answer. The talk target is the channel's contact, or one you pick as on any DMR channel
-([Choosing a talk target](#choosing-a-talk-target)).
+denied by the system, or no answer. If the system temporarily bars the request, the radio picks a later slot at
+random to spread waiting radios across slots. The talk target is the channel's contact, or one you pick as on any
+DMR channel ([Choosing a talk target](#choosing-a-talk-target)).
 
 Zone and channel lists name a trunked channel's system where the frequency would be. A channel whose system isn't set
 up is dimmed, and channel stepping passes it. Scan passes trunked channels by.

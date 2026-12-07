@@ -636,10 +636,10 @@ static void test_permission(void)
 	frames(&ms, 30);
 	CHECK(nsent == 0, "AT unknown: wait");
 	at_known = true;
-	frames(&ms, 2);
+	frames(&ms, 8);
 	CHECK(nsent == 1, "AT free: sent");
 
-	// The Mask (6.2.2): 24 bits naming another radio bars this one; matching the low bits lets it through
+	// The Mask (6.2.1.1.1): 24 bits naming another radio bars this one; matching the low bits lets it through
 	setup(T3_OPT_PRIVATE, true);
 	al.mask = 24;
 	al.ms = OWN + 1u;
@@ -648,7 +648,7 @@ static void test_permission(void)
 	CHECK(nsent == 0, "mask 24, another radio: barred");
 	al.mask = 4;
 	al.ms = (OWN & 0xFu) | 0x100u;
-	frames(&ms, 2);
+	frames(&ms, 9);
 	CHECK(nsent == 1, "mask 4, low bits ours: sent");
 
 	// Service Function 3 lets only registration through
@@ -673,7 +673,7 @@ static void test_permission(void)
 	frames(&ms, 30);
 	CHECK(nsent == 0, "service function 2: no packet data request");
 	al.service_fn = 1;
-	frames(&ms, 2);
+	frames(&ms, 9);
 	CHECK(nsent == 1 && sent[0].op == T3_OP_C_RAND, "service function 1: packet data request sent");
 
 	// An Aloha must be heard on this TSCC before the first request
@@ -683,6 +683,50 @@ static void test_permission(void)
 	poll_all(&ms);
 	frames(&ms, 50);
 	CHECK(nsent == 0 && ms.state == T3_HUNT, "no Aloha, nothing sent");
+}
+
+static void test_blocked_backoff(void)
+{
+	static const struct {
+		const char *name;
+		uint8_t mask, service_fn;
+		bool at_known, at_busy;
+	} cases[] = {
+		{ "Mask", 24, 0, true, false },
+		{ "Service Function", 0, 3, true, false },
+		{ "AT busy", 0, 0, true, true },
+		{ "AT unknown", 0, 0, false, false },
+	};
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		unsigned first = 0;
+		for (unsigned seed = 1; seed <= 30; seed++) {
+			t3_ms_t ms;
+			setup(0, false);
+			cfg.seed = seed;
+			al.mask = cases[i].mask;
+			al.ms = OWN + 1u;
+			al.service_fn = cases[i].service_fn;
+			at_known = cases[i].at_known;
+			at_busy = cases[i].at_busy;
+			camp(&ms);
+			CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request accepted locally");
+			frame(&ms);
+			CHECK(nsent == 0 && ms.ax.tries == 0, "%s: blocked slot does not spend a try", cases[i].name);
+
+			al.mask = al.service_fn = 0;
+			at_known = true;
+			at_busy = false;
+			send_aloha(&ms);
+			frame(&ms);
+			first += nsent != 0;
+			for (int j = 1; j < 8 && nsent == 0; j++) {
+				frame(&ms);
+			}
+			CHECK(nsent == 1 && sent[0].op == T3_OP_C_RAND && ms.ax.tries == 1,
+			      "%s: first try within the 8-frame backoff", cases[i].name);
+		}
+		CHECK(first > 0 && first < 30, "%s: sent in the first permitted slot in %u of 30 seeds", cases[i].name, first);
+	}
 }
 
 static void test_group_call(void)
@@ -3273,6 +3317,7 @@ int main(void)
 	test_area_unset();
 	test_refused_denied();
 	test_permission();
+	test_blocked_backoff();
 	test_group_call();
 	test_group_heard();
 	test_private_call();
