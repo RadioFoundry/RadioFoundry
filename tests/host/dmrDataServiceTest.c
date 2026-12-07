@@ -867,6 +867,52 @@ static void testRadioCheckForms(void)
 	reset();
 }
 
+// A asks us while our request to A is waiting. Repeat the real reply we sent, with no reply from A.
+static void testSignalingEcho(void)
+{
+	settings.radioCheckEtsi = true;
+	for (int check = 0; check <= 1; check++)
+	{
+		uint8_t request = check ? DMR_CSBKO_RADIO_CHECK : DMR_CSBKO_CALL_ALERT;
+		uint8_t reply = check ? DMR_CSBKO_RADIO_CHECK : DMR_CSBKO_CALL_ALERT_ACK;
+		uint8_t event = check ? DMR_DATA_EV_RADIO_CHECK_OK : DMR_DATA_EV_CALL_ALERT_ACKED;
+		uint32_t first = check ? OUR_ID : RADIO_A;
+		uint32_t second = check ? RADIO_A : OUR_ID;
+		bool (*start)(uint32_t) = check ? dmr_signal_radio_check : dmr_signal_call_alert;
+
+		reset();
+		CHECK(start(RADIO_A));
+		runMainTask(100);
+		CHECK(countCsbk(request, RADIO_A) == 1 && dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING);
+		receiveCSBK(request, DMR_FID_ETSI, check ? 0x80 : 0, OUR_ID, RADIO_A);
+		runMainTask(500);
+		CHECK(sentCount == 2 && lastTxCount == 1 && lastTx[0].dataType == DMR_TYPE_CSBK);
+		CHECK(sent[1].seq == reply && lastTx[0].payload[1] == DMR_FID_ETSI && sent[1].extra == 0 &&
+			  sent[1].dst == first && getId(&lastTx[0].payload[7]) == second);
+		receiveRaw(lastTx[0].payload);
+		receiveRaw(lastTx[0].payload);
+		if (events[event] != 0)
+		{
+			printf("SuppSvc echo: own %s, peer replies=0, %s=%d\n", check ? "FID-0 reply" : "call-alert ACK",
+				   check ? "RADIO_CHECK_OK" : "CALL_ALERT_ACKED", events[event]);
+		}
+		CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING && events[event] == 0);
+		receiveCSBK(reply, DMR_FID_ETSI, 0, second, first);
+		CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && events[event] == 1);
+
+		// A's swapped reply still counts when we have not sent a matching reply in this exchange.
+		reset();
+		CHECK(start(RADIO_A));
+		runMainTask(100);
+		receiveCSBK(request, DMR_FID_ETSI, check ? 0x80 : 0, OUR_ID, RADIO_B);
+		runMainTask(500);
+		CHECK(sentCount == 2);
+		receiveCSBK(reply, DMR_FID_ETSI, 0, first, second);
+		CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && events[event] == 1);
+	}
+	settings.radioCheckEtsi = false;
+}
+
 static void ipSettings(uint8_t compress, uint8_t mode, uint8_t tries, uint32_t rule0, uint32_t rule1);
 static void respond(uint32_t from, uint8_t sap, uint8_t response, const uint8_t *flags);
 static const dmrBurst_t *txHeader(void);
@@ -2775,6 +2821,7 @@ int main(void)
 	testLrrp();
 	testSignaling();
 	testRadioCheckForms();
+	testSignalingEcho();
 #if CONFIG_DMR_TMS
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);
 	testOurSms();
