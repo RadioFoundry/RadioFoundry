@@ -758,7 +758,7 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 	ms->ax.frames = 0;
 	ms->ax.to_air = false;
 	ms->ax.tries = 0;
-	ms->ax.tc_deadline = now + T3_TRAND_TC_MS;
+	ms->ax.tc_deadline = now + (svc == T3_SVC_DEREGISTER ? T3_DEREG_MS : T3_TRAND_TC_MS);
 	ms->ax.ack_deadline = 0;
 	ms->ax.result = T3_RES_PENDING;
 	ms->ax.reason = 0;
@@ -928,8 +928,16 @@ static uint16_t ra_window(const t3_ms_t *ms)
 	return (uint16_t)(t3_nwait_frames(ms->aloha.nrand_wait) + 2u);
 }
 
+static bool dereg_expired(const t3_ms_t *ms, uint32_t now)
+{
+	return ms->ax.svc == T3_SVC_DEREGISTER && !before(now, ms->ax.tc_deadline);
+}
+
 static void ra_slot(t3_ms_t *ms, uint32_t now, bool at_known, bool at_busy)
 {
+	if (dereg_expired(ms, now)) {
+		return;
+	}
 	switch (ms->ax.state) {
 	case T3_AX_WAIT_SLOT: {
 		if (ms->ax.frames > 0) {
@@ -956,8 +964,8 @@ static void ra_slot(t3_ms_t *ms, uint32_t now, bool at_known, bool at_busy)
 		ms->ax.to_air = true;
 		ms->ax.state = T3_AX_WAIT_RESP;
 		ms->ax.frames = ra_window(ms);
-		if (ms->ax.svc == T3_SVC_REGISTER) {
-			// 6.4.4.1: the old record goes as soon as the request is sent
+		if (ms->ax.svc == T3_SVC_REGISTER || ms->ax.svc == T3_SVC_DEREGISTER) {
+			// 6.4.4.1 and 6.4.6: the old record goes as soon as the request is sent
 			ms->reg = T3_REG_NEEDED;
 			ms->reg_area = 0;
 			ms->reg_tg_ok = 0;
@@ -998,7 +1006,8 @@ static void registered(t3_ms_t *ms, uint32_t now)
 // C_ACKD (and C_NACKD, C_WACKD, C_QACKD: the reason code says which) to the radio
 static void on_ack(t3_ms_t *ms, uint32_t now, const t3_ack_t *a)
 {
-	if (!may_send(ms) || (ms->ax.state != T3_AX_WAIT_RESP && ms->ax.state != T3_AX_ACKED) || !is_me(ms, a->dst)) {
+	if (!may_send(ms) || (ms->ax.state != T3_AX_WAIT_RESP && ms->ax.state != T3_AX_ACKED) || !is_me(ms, a->dst) ||
+	    dereg_expired(ms, now)) {
 		return;
 	}
 	t3_svc_t svc = ms->ax.svc;
@@ -2690,6 +2699,9 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			// Clearly above the threshold: a later weak spell (the radio moved) is left after T3_WEAK_MS again
 			ms->weak_hold_ms = 0;
 			ms->weak_hold_until = 0;
+		}
+		if (ms->ax.state != T3_AX_IDLE && dereg_expired(ms, now)) {
+			finish(ms, now, T3_RES_TIMEOUT);
 		}
 		if (!may_send(ms)) {
 			break;

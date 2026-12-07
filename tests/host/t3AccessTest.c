@@ -1022,15 +1022,49 @@ static void test_deregister(void)
 	setup(T3_OPT_PRIVATE, true);
 	camp_registered(&ms);
 	CHECK(t3_ms_deregister(&ms, T), "de-registration starts");
+	at_busy = true;
+	frames(&ms, 2);
+	CHECK(nsent == 0 && ms.reg == T3_REG_OK && ms.reg_area != 0, "waiting for a slot keeps the registration");
+	at_busy = false;
 	frames(&ms, 2);
 	CHECK(nsent == 1 && sent[0].u.rand.kind == T3_SK_REGISTRATION && sent[0].u.rand.options == 0,
 	      "de-registration C_RAND");
+	CHECK(ms.reg == T3_REG_NEEDED && ms.reg_area == 0, "sent: reg %s, reg_area %u", t3_reg_name(ms.reg), ms.reg_area);
 	t3_csbk_t a = ack(T3_OP_C_ACKD, T3_RC_REG_ACCEPTED, OWN, T3_ID_REGI);
 	rx(&ms, 1, &a);
 	CHECK(ms.ax.result == T3_RES_DONE && ms.deregistered, "de-registered");
 	frames(&ms, 200);
 	CHECK(nsent == 1, "doesn't register again");
 	CHECK(!t3_ms_deregister(&ms, T), "nothing to de-register");
+}
+
+static void test_deregister_no_answer(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, true);
+	al.nrand_wait = 15;
+	camp_registered(&ms);
+	uint32_t deadline = T + 2000; // T_Dereg, Annex A
+	CHECK(t3_ms_deregister(&ms, T), "de-registration starts");
+	frames(&ms, 33);
+	T = deadline - 1u;
+	poll_all(&ms);
+	CHECK(nsent > 0 && ms.ax.svc == T3_SVC_DEREGISTER && ms.ax.result == T3_RES_PENDING,
+	      "still waiting for de-registration before T_Dereg");
+	T = deadline;
+	poll_all(&ms);
+	CHECK(ms.ax.svc == T3_SVC_REGISTER && ms.reg == T3_REG_NEEDED && ms.reg_area == 0,
+	      "T_Dereg: reg %s, reg_area %u, result %s", t3_reg_name(ms.reg), ms.reg_area, t3_res_name(ms.ax.result));
+	int n = nsent;
+	for (int i = 0; i < 170 && (nsent == n || !(sent[nsent - 1].u.rand.options & T3_SO_REG_REGISTER)); i++) {
+		frame(&ms);
+	}
+	CHECK(nsent > n && sent[nsent - 1].op == T3_OP_C_RAND && sent[nsent - 1].u.rand.kind == T3_SK_REGISTRATION &&
+	      (sent[nsent - 1].u.rand.options & T3_SO_REG_REGISTER), "no answer: reg %s, reg_area %u, result %s",
+	      t3_reg_name(ms.reg), ms.reg_area, t3_res_name(ms.ax.result));
+	t3_csbk_t a = ack(T3_OP_C_ACKD, T3_RC_REG_ACCEPTED, OWN, T3_ID_REGI);
+	rx(&ms, 1, &a);
+	CHECK(ms.reg == T3_REG_OK && ms.reg_area != 0, "registered again after the TSCC accepts");
 }
 
 static void test_receive_rules(void)
@@ -3304,6 +3338,7 @@ int main(void)
 	test_pdata_ip();
 	test_ip_advice();
 	test_deregister();
+	test_deregister_no_answer();
 	test_receive_rules();
 	test_one_carrier_site();
 	test_per_slot_lcn();
