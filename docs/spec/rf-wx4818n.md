@@ -101,7 +101,7 @@ The transmit sequence, in order:
 | 2 | transmit path (`wx4818n_path(tx)`): equalizer rows for analog |
 | 3 | mode words (0x2A, 0x19) and channel words |
 | 4 | 0x5C = 1 |
-| 5 | microphone: analog 0x10 = 0xA380 \| level, 0x11 = 0x041A, 0x18 = 0x006E; digital 0x10 = 0xA3E0, 0x11 = 0x0423 |
+| 5 | microphone: analog 0x10 = 0xA380 \| level, 0x11 = 0x0000, 0x18 = 0x0068 (0x041A and 0x006E are the receive words); digital 0x10 = 0xA3E0, 0x11 = 0x0423 |
 | 6 | sub-audio (section 6) |
 | 7 | analog: compander off, then the drive: 0x31 = level \| 0x1000 (0 = off) and the sub-audio level 0x2E = level \| 0xC000. Digital: 0x31 = 0 |
 | 8 | VCO range, 0x2B = 0x708D analog or 0xF08D digital, 0x56 = 2 |

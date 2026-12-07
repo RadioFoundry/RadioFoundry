@@ -147,7 +147,8 @@ uint16_t wx4818n_sub_level(uint16_t level, bool wide);
 // The factory's transmit words for a channel (WX4818N_CAL_*): the drive for hz's band and the tone's level, one
 // octave up on a 25 kHz channel. Every board keying the chip from those words picks them here
 void wx4818n_tx_words(const uint16_t cal[], uint32_t hz, bool dcs, bool wide, uint16_t *drive, uint16_t *level);
-// The analog microphone level (0x10 = 0xA380 | word, 0x11, 0x18); digital transmit has fixed values
+// The analog microphone level (0x10 = 0xA380 | word) and the transmit audio words (0x11 = 0, 0x18 = 0x0068); digital
+// transmit has fixed values
 void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word);
 // Compander (0x1A, 0x1B), receive or transmit
 void wx4818n_compander(wx4818n_t *c, bool on, bool tx);

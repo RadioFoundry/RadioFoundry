@@ -6954,6 +6954,10 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 		deny(sm, TXDENY_AIR_NO_TX);	// the provider receives this profile only
 		return;
 	}
+	if (board.modem_version_unsupported != NULL && board.modem_version_unsupported()) {
+		deny(sm, TXDENY_MODEM_VERSION);
+		return;
+	}
 	bool primed = o->tx_prepare();
 	sm->air_tx = o->tx_state() != AIR_TX_IDLE;
 	if (!primed) {

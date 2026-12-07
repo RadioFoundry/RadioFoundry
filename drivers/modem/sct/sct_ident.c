@@ -11,10 +11,11 @@
 #define IDENT_GAP_MS	50	// between queries, so a field user waiting for the slot gets it
 #define IDENT_AGAIN_MS	30000	// a pass left some unanswered: another pass for those this much later
 #define UNKNOWN		"unknown"
+#define F_MEMORY_RW	0x3Fu	// MEMORY_RW (docs/spec/modem-sct.md 8)
 
 static const uint8_t ident_id[SCT_IDENTITY] = {
 	[SCT_IDENT_SW] = SCT_F_Q_SW_VER, [SCT_IDENT_PRO] = SCT_F_Q_PRO_STR, [SCT_IDENT_HW] = SCT_F_Q_HW_VER,
-	[SCT_IDENT_CID] = SCT_F_Q_CID_SN,
+	[SCT_IDENT_CID] = SCT_F_Q_CID_SN, [SCT_IDENT_WORD] = F_MEMORY_RW,
 };
 static struct {
 	// codec=: the prefix, then the software version answer in place, made printable and ended by a NUL (the last
@@ -29,11 +30,18 @@ static struct {
 	uint8_t plen;		// the prefix's length
 	uint32_t at;
 	uint32_t next_ms;	// none goes before this
-} ident = { .n = { -1, -1, -1, -1 } };
+	uint16_t word;		// SCT_IDENT_WORD's address
+} ident = { .n = { [SCT_IDENT_SW] = -1, [SCT_IDENT_PRO] = -1, [SCT_IDENT_HW] = -1, [SCT_IDENT_CID] = -1 } };
 
 static uint8_t *ident_buf(uint8_t q)
 {
 	return q == SCT_IDENT_SW ? (uint8_t *)ident.codec + ident.plen : ident.d[q - 1];
+}
+
+void sct_ident_word(uint16_t addr)
+{
+	ident.word = addr;
+	ident.n[SCT_IDENT_WORD] = addr != 0 ? -1 : 0;
 }
 
 void sct_ident_init(const char *prefix)
@@ -66,8 +74,8 @@ static void codec_text(uint8_t n)
 
 void sct_ident_step(const sct_ident_slot_t *slot, uint32_t now)
 {
-	// Without a diagnostics page only the software version is wanted
-	uint8_t last = ident.wanted ? SCT_IDENTITY : SCT_IDENT_SW + 1;
+	// Without a diagnostics page only the software version and the word are wanted
+	uint8_t last = ident.wanted ? SCT_IDENTITY : SCT_IDENT_WORD + 1;
 
 	if (!ident.asked) {
 		while (ident.q < last && ident.n[ident.q] >= 0)
@@ -82,7 +90,11 @@ void sct_ident_step(const sct_ident_slot_t *slot, uint32_t now)
 		}
 		if ((int32_t)(now - ident.next_ms) < 0 || !slot->take())
 			return;
-		if (!sct_dmr_field_begin(0x03, ident_id[ident.q], NULL, 0, true)) {
+		const uint8_t at[2] = { (uint8_t)(ident.word >> 8), (uint8_t)ident.word };
+		bool sent = ident.q == SCT_IDENT_WORD ?
+			sct_dmr_field_begin(SCT_TYPE_CONTROL | SCT_TYPE_READ, ident_id[ident.q], at, sizeof(at), false) :
+			sct_dmr_field_begin(0x03, ident_id[ident.q], NULL, 0, true);
+		if (!sent) {
 			slot->give();	// the engine not running (FM) or busy: later, not counted
 			ident.next_ms = now + IDENT_RETRY_MS;
 			return;
@@ -103,6 +115,12 @@ void sct_ident_step(const sct_ident_slot_t *slot, uint32_t now)
 	if (r > 0) {
 		if (ident.q == SCT_IDENT_SW)
 			codec_text(got);
+		if (ident.q == SCT_IDENT_WORD && got >= 2u) {	// the word is the answer's last two bytes
+			uint8_t *w = ident_buf(ident.q);
+			w[0] = w[got - 2u];
+			w[1] = w[got - 1u];
+			got = 2;
+		}
 		ident.n[ident.q] = (int8_t)got;
 	} else if (++ident.tries < IDENT_TRIES) {
 		ident.next_ms = now + IDENT_RETRY_MS;
@@ -115,7 +133,8 @@ void sct_ident_step(const sct_ident_slot_t *slot, uint32_t now)
 
 int sct_ident_get(uint8_t q, const uint8_t **d)
 {
-	ident.wanted = true;
+	if (q > SCT_IDENT_WORD)
+		ident.wanted = true;
 	if (q >= SCT_IDENTITY || ident.n[q] < 0)
 		return -1;
 	*d = ident_buf(q);

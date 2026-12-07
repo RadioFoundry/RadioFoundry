@@ -139,6 +139,9 @@ typedef struct {
 	// Optional, a board whose modem plays the voice (CAP_MODEM_VOICE, no vocoder): VERSION's codec= for the modem's own
 	// voice code, "<chip>-<software version>" as the modem reports it, "<chip>-unknown" until it answers. NULL: none
 	const char *(*modem_codec)(void);
+	// Optional: true when the modem's software version can't carry the voice of the air modes (P25, NXDN); PTT there
+	// is refused (TXDENY_MODEM_VERSION). NULL, or false: supported, or not known yet
+	bool (*modem_version_unsupported)(void);
 	// True while something the boot screen should cover is still starting (a baseband booting); the UI holds the
 	// splash until it is false, so it must end by itself. NULL: the splash has its fixed time only
 	bool (*boot_busy)(void);

@@ -298,6 +298,8 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, "sct sw ");
 #if CONFIG_DMR
 		put_text(&o, SCT_IDENT_SW);
+		if (d578uv_modem_supported() >= 0)
+			put(&o, d578uv_modem_supported() > 0 ? " [P]" : " [X]");
 		put(&o, " hw ");
 		put_text(&o, SCT_IDENT_HW);
 		put(&o, " ");

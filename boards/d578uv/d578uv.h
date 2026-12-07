@@ -217,6 +217,8 @@ int d578uv_modem_field_bytes(uint8_t type, uint8_t id, const uint8_t *data, uint
 // The baseband's identity answers (sct_ident_get, SCT_IDENT_*): the bytes of answer q at *d and how many, -1 none
 // yet. The software version is asked once the engine runs, the rest only for the diagnostics page
 int d578uv_modem_identity(uint8_t q, const uint8_t **d);
+int8_t d578uv_modem_supported(void);	// the baseband's software version: 1 supported, 0 not, -1 not known yet
+bool d578uv_modem_version_unsupported(void);	// board_t.modem_version_unsupported
 // Side A's carrier in DMR, each status poll: tells the baseband when one comes up and when it goes (CARRIER_READY)
 void d578uv_modem_carrier(bool carrier);
 // The baseband has DMR sync (sct_dmr_synced): a DMR signal is heard

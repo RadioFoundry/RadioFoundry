@@ -7691,6 +7691,11 @@ static void test_p25_tx(void)
 	far_stop();
 }
 
+static bool modem_unsupported(void)
+{
+	return true;
+}
+
 static void test_p25_denied(void)
 {
 	radio_p25_stats_t st;
@@ -7714,6 +7719,16 @@ static void test_p25_denied(void)
 	req(RREQ_PTT, 0);
 	run(500);
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed && fair[0].keyed_violations == 0);
+
+	// The modem's software version can't carry the voice: refused before anything is queued, never keyed
+	board.modem_version_unsupported = modem_unsupported;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_MODEM_VERSION && !hw.keyed && !fair[0].on);
+	run(100);
+	CHECK(sm.view.p25.tx == AIR_TX_IDLE && fair[0].qn == 0);
+	req(RREQ_PTT, 0);
+	run(50);
+	board.modem_version_unsupported = NULL;
 
 	// Transmit inhibit
 	sm.set.tx_inhibit = true;

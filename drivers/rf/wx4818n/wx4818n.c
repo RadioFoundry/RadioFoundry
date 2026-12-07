@@ -370,9 +370,10 @@ void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word)
 		wr(c, WX4818N_REG_MIC, 0xA3E0);
 		wr(c, 0x11, 0x0423);
 	} else {
+		// 0x11 and 0x18 take their transmit words: the receive words (0x041A, 0x006E) muffle and quiet the voice
 		wr(c, WX4818N_REG_MIC, (uint16_t)(0xA380u | word));
-		wr(c, 0x11, 0x041A);
-		wr(c, 0x18, 0x006E);
+		wr(c, 0x11, 0x0000);
+		wr(c, 0x18, 0x0068);
 	}
 }
 

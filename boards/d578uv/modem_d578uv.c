@@ -385,6 +385,20 @@ int d578uv_modem_identity(uint8_t q, const uint8_t **d)
 	return sct_ident_get(q, d);
 }
 
+int8_t d578uv_modem_supported(void)
+{
+	const uint8_t *w = NULL;
+
+	if (sct_ident_get(SCT_IDENT_WORD, &w) != 2)
+		return -1;
+	return w[0] == 0xA5 && w[1] == 0x01 ? 1 : 0;
+}
+
+bool d578uv_modem_version_unsupported(void)
+{
+	return d578uv_modem_supported() == 0;
+}
+
 static bool port_send(const uint8_t *buf, uint16_t len, void *ctx)
 {
 	(void)ctx;
@@ -638,6 +652,7 @@ void d578uv_modem_init(void)
 	lock = xSemaphoreCreateRecursiveMutex();
 	field_mutex = xSemaphoreCreateMutex();
 	sct_ident_init("sct3258-");
+	sct_ident_word(0x7DF0);
 	xTaskCreate(modem_task, "modem", MODEM_TASK_STACK, NULL, MODEM_TASK_PRIORITY, NULL);
 #if CONFIG_IMBE
 	xTaskCreate(vocoder_task, "vocoder", VOCODER_TASK_STACK, NULL, VOCODER_TASK_PRIORITY, &vocoder);
