@@ -560,6 +560,22 @@ static void testResponseRate34Rejected(void)
 	CHECK(feed(bursts, 2) == DMR_DATA_RX_ERROR);
 }
 
+static void testMixedBlockRatesRejected(void)
+{
+	uint8_t data[20] = { 0 };
+	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+	int n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_IP, false, 1, 2, data, sizeof(data),
+								DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
+
+	bursts[n - 1].dataType = DMR_TYPE_RATE_3_4;
+	CHECK(feed(bursts, n) == DMR_DATA_RX_ERROR);
+
+	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, data, sizeof(data), DMR_TYPE_RATE_1_2, 0, true, 0, 0, bursts,
+								DMR_DATA_MAX_BURSTS);
+	bursts[n - 1].dataType = DMR_TYPE_RATE_3_4;
+	CHECK(feed(bursts, n) == DMR_DATA_RX_ERROR);
+}
+
 // Compressed UDP/IPv4 headers (SAP 3) on transmit, read back by the receive decoder. The vectors here and in
 // testCRC9 / testConfirmedTx come from tests/host/dmr_ip_vectors.py, written from TS 102 361-1 B.3.8-B.3.10, 9.2.1
 // and TS 102 361-3 7.2 apart from this code (polynomial division, not the shift register used here)
@@ -1410,6 +1426,7 @@ int main(void)
 	testRadioCheckForms();
 	testConfirmedRx();
 	testResponseRate34Rejected();
+	testMixedBlockRatesRejected();
 	testSap3();
 	testIpAddresses();
 	testCRC9();
