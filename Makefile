@@ -209,6 +209,10 @@ endif
 ifeq ($(CONFIG_DMR_EMERGENCY),y)
 APP_SRC += core/dmr/dmr_emergency.c
 endif
+# The voice silence burst shared by SFR and split duplex
+ifneq ($(filter y,$(CONFIG_SFR) $(CONFIG_HOTSPOT_SPLIT)),)
+APP_SRC += core/dmr/dmrVoicePlayout.c
+endif
 # The single frequency repeater: the generic logic and its runner on the DMR modem (the hotspot's SFR mode is in
 # core/hotspot/hotspotSfr.c)
 ifeq ($(CONFIG_SFR),y)
