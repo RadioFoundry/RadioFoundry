@@ -3,7 +3,6 @@
 // The split duplex TX half's continuous BS outbound (see bsOutbound.h; docs/spec/split-duplex.md 5)
 #include <string.h>
 #include "dmr/bsOutbound.h"
-#include "dmr/ambe/ambeSilence.h"
 #include "dmr/fec/dmrCach.h"
 #include "dmr/fec/dmrFec.h"
 #include "dmr/call/dmr_lc.h"
@@ -15,8 +14,6 @@
 #define SYNC_FIRST_BIT	108
 
 const uint8_t BS_IDLE_INFO[12] = { 0xFF, 0x83, 0xDF, 0x17, 0x32, 0x09, 0x4E, 0xD1, 0xE7, 0xCD, 0x8A, 0x91 };
-
-static const uint8_t SILENCE[DMR_VOICE_BYTES] = { DMR_AMBE_SILENCE_BURST };
 
 static bsSlot_t *slot_of(bsOutbound_t *o, int8_t ts)
 {
@@ -200,6 +197,21 @@ static void pop(bsSlot_t *s)
 	s->count--;
 }
 
+static void make_silence(bsOutbound_t *o, bsSlot_t *s, dmr_tx_burst_t *out, const uint8_t **emb_lc)
+{
+	memset(out, 0, sizeof(*out));
+	out->kind = DMR_BURST_VOICE;
+	out->sync_override = DMR_SYNC_BS;
+	out->voice_index = dmrVoiceFill(&s->voice);
+	s->last_index = out->voice_index;
+	out->len = DMR_VOICE_BYTES;
+	memcpy(out->payload, DMR_VOICE_SILENCE, DMR_VOICE_BYTES);
+	if ((out->voice_index == 0) && s->lc_valid) {
+		*emb_lc = s->lc;
+	}
+	o->st.silence++;
+}
+
 void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t *out, dmr_cach_t *cach,
 		    const uint8_t **emb_lc)
 {
@@ -224,6 +236,13 @@ void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t 
 	    ((s->count >= o->prebuffer) || (s->terms > 0) || ((uint32_t)(now_ms - s->first_ms) >= BS_OUT_WAIT_MS))) {
 		s->playing = true;
 	}
+	if (!o->scheduled && s->voice_open && s->playing) {
+		while ((s->count > 0) && (s->q[s->head].b.kind == DMR_BURST_VOICE) &&
+		       dmrVoiceLate(&s->voice, s->q[s->head].b.voice_index)) {
+			pop(s);
+			o->st.dropped++;
+		}
+	}
 	bsOutBurst_t *e = (s->count > 0) ? &s->q[s->head] : NULL;
 	bool timed_out = (uint32_t)(now_ms - s->last_push_ms) >= BS_OUT_STREAM_LOST_MS;
 	bool handoff = s->voice_open && s->lc_valid && (e != NULL) && (e->b.kind == DMR_BURST_VOICE_LC_HEADER) &&
@@ -242,6 +261,12 @@ void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t 
 		s->playing = handoff && s->playing;
 		o->st.closed++;
 	} else if (s->playing && (e != NULL) && !handoff && (!finish || (s->last_index >= 5))) {
+		if (!o->scheduled && s->voice_open &&
+	    ((e->b.kind == DMR_BURST_VOICE && dmrVoiceNeedsFill(&s->voice, e->b.voice_index)) ||
+	     (e->b.kind == DMR_BURST_TERMINATOR_LC && dmrVoiceNeedsFill(&s->voice, 0)))) {
+			make_silence(o, s, out, emb_lc);
+			goto done;
+		}
 		*out = e->b;
 		out->sync_override = DMR_SYNC_BS;
 		pop(s);
@@ -251,10 +276,12 @@ void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t 
 			s->lc_valid = true;
 			s->voice_open = true;
 			s->last_index = 6;
+			dmrVoicePlayed(&s->voice, 5);
 			break;
 		case DMR_BURST_VOICE:
 			s->voice_open = true;
 			s->last_index = out->voice_index;
+			dmrVoicePlayed(&s->voice, out->voice_index);
 			if (out->voice_index == 0) {
 				*emb_lc = e->lc_valid ? e->lc : (s->lc_valid ? s->lc : NULL);
 			}
@@ -277,17 +304,7 @@ void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t 
 			make_idle(out);
 			o->st.idle++;
 		} else {
-			memset(out, 0, sizeof(*out));
-			out->kind = DMR_BURST_VOICE;
-			out->sync_override = DMR_SYNC_BS;
-			out->voice_index = (s->last_index >= 5) ? 0 : (uint8_t)(s->last_index + 1u);
-			out->len = DMR_VOICE_BYTES;
-			memcpy(out->payload, SILENCE, DMR_VOICE_BYTES);
-			s->last_index = out->voice_index;
-			if (out->voice_index == 0) {
-				*emb_lc = s->lc_valid ? s->lc : NULL;
-			}
-			o->st.silence++;
+			make_silence(o, s, out, emb_lc);
 		}
 	} else {
 		if (s->playing) {
@@ -296,6 +313,8 @@ void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t 
 		make_idle(out);
 		o->st.idle++;
 	}
+
+done:
 
 	// The CACH before this burst (split-duplex.md 5.2). Its AT speaks for the inbound slot a slot later (-1 4.5 figure
 	// 4.8): with aligned timing (-1 5.1.1 table 5.1) that's the other channel's
@@ -343,7 +362,7 @@ static void put_sync(uint8_t *burst, uint64_t sync)
 // else the EMB (8 + 8 bits, LCSS by position) around 32 embedded bits: the fragments of emb_lc on B-E, null on F
 static void raw_voice(const dmr_tx_burst_t *b, uint8_t cc, const uint8_t *emb_lc, uint8_t *burst)
 {
-	const uint8_t *v = (b->len >= DMR_VOICE_BYTES) ? b->payload : SILENCE;
+	const uint8_t *v = (b->len >= DMR_VOICE_BYTES) ? b->payload : DMR_VOICE_SILENCE;
 	uint8_t index = (uint8_t)(b->voice_index % 6u), middle[6] = { 0, 0, 0, 0, 0, 0 };
 
 	if (index > 0) {

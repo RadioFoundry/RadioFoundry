@@ -335,9 +335,10 @@ A burst that fails its CRC still gets its event (flag 01 clear), though no uplin
 
 While keyed the TX half sends a burst in **every** slot, alternately outbound TS1 and TS2, each preceded by a 24-bit
 CACH, with BS-sourced sync (voice 755FD7DF75F7, data DFF57D75DF5D, -1 9.1.1): a "traffic channel with CACH",
-transmitted without gaps. A slot with nothing buffered gets the idle message (-1 7.3); a slot whose stream underruns
-mid voice superframe gets a silence voice burst at the next position (so the superframe stays whole), mid data an idle
-burst. The chip makes the FEC, slot type and EMB (with its color code from SET_CONFIG); the host's sync and EMB bits are
+transmitted without gaps. A slot with no traffic gets the idle message (-1 7.3). In buffered TX, a voice gap gets
+silence at the missing A–F positions. The next host voice burst waits for its own position, and the host's terminator
+waits until after F (-1 5.1.2). Scheduled TX keeps the host's slot counters. The chip makes the FEC, slot type and EMB
+(with its color code from SET_CONFIG); the host's sync and EMB bits are
 not sent as given (the HR_C6000 / HR_C7000 build bursts from information bits: `modem-hrc6000.md` 6.1). So voice keeps
 its AMBE and position, headers / terminators / CSBK / data keep their 96 (or 144 / 196) information bits including the
 host's CRC (sent verbatim, CRC_MCU_Control), and the embedded LC of B-E is taken per slot from the host's own B-E

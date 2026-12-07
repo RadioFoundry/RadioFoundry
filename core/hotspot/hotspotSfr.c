@@ -6,6 +6,7 @@
 #include <string.h>
 #include "hotspot/hotspotSfr.h"
 #include "hotspot/hotspot.h"
+#include "hotspot/hotspotData.h"
 #include "hotspot/mmdvm.h"
 #include "hotspot/dmrDataFrame.h"
 #include "dmr/dmrData.h"
@@ -173,28 +174,33 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 			memcpy(b.payload, d.payload, d.length);
 		}
 	} else {
-		uint8_t index;
+		int index = hotspotNetVoiceIndex(c, frame, net_index, true);
 
-		if (c & MMDVM_DMR_SYNC_AUDIO) {
-			index = 0;
-		} else if (((c & 0x0F) >= 1) && ((c & 0x0F) <= 5)) {
-			index = c & 0x0F;
-		} else {
-			index = (uint8_t)((net_index + 1) % 6);	// control byte 0: B-F follow in order
+		if (index < 0) {
+			return 0;
 		}
 		b.kind = SFR_BURST_VOICE;
-		b.type = index;
+		b.type = (uint8_t)index;
 		b.length = SFR_VOICE_LENGTH;
 		hotspot_frame_voice(frame, b.payload);
-		net_index = index;
 	}
 
-	return sfrRunnerNetBurst(&run, &b, now_ms);
+	uint8_t r = sfrRunnerNetBurst(&run, &b, now_ms);
+
+	if (r == 0) {
+		if (b.kind == SFR_BURST_VOICE) {
+			net_index = b.type;
+		} else if (b.type != DMR_TYPE_PI_HEADER) {
+			net_index = HOTSPOT_NET_NO_VOICE_INDEX;
+		}
+	}
+	return r;
 }
 
 static void alt_net_abort(void)
 {
 	sfrRunnerNetAbort(&run);
+	net_index = HOTSPOT_NET_NO_VOICE_INDEX;
 }
 
 static bool alt_transmitting(void)
@@ -341,7 +347,7 @@ void hotspot_sfr_init(void)
 	on = false;
 	memset(&dbg, 0, sizeof(dbg));
 	dbg.reg12 = 0xFF;
-	net_index = 5;
+	net_index = HOTSPOT_NET_NO_VOICE_INDEX;
 	hotspot_set_alt(&alt);
 	mmdvm_set_ext(&ext);
 }

@@ -16,6 +16,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "dmr/dmrVoicePlayout.h"
 #include "hal_dmr_modem.h"
 
 #define BS_OUT_DEPTH		16	// bursts per slot (960 ms)
@@ -44,6 +45,7 @@ typedef struct {
 	bool playing;		// the buffer plays out (prebuffer reached)
 	bool voice_open;	// a voice stream is on air (header or voice sent, no terminator yet)
 	uint8_t last_index;	// last voice position sent, 6 after a header before voice
+	dmrVoicePlayout_t voice;
 	uint32_t first_ms;	// when the buffer last went from empty to not empty
 	uint32_t last_push_ms;
 	uint8_t lc[9];		// the stream's LC (from its header): silence A and the closing terminator
@@ -63,6 +65,7 @@ typedef struct {
 typedef struct {
 	bsSlot_t slot[2];
 	uint8_t prebuffer;
+	bool scheduled;	// the host owns the slot counters; never defer a scheduled burst
 	uint8_t at_mask, at_mode;
 	uint32_t at_ms;
 	bool at_set;
