@@ -9510,8 +9510,16 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 			dmr_contact_request(sm, req);
 		}
 		break;
-	case RREQ_DMR_CALL_BACK: dmr_call_back_request(sm); break;
-	case RREQ_DMR_TARGET_CLEAR: dmr_target_clear_request(sm); break;
+	case RREQ_DMR_CALL_BACK:
+		if (!busy) {
+			dmr_call_back_request(sm);
+		}
+		break;
+	case RREQ_DMR_TARGET_CLEAR:
+		if (!busy) {
+			dmr_target_clear_request(sm);
+		}
+		break;
 	case RREQ_DMR_TS: dmr_set_timeslot(sm, req->arg, busy); break;
 	case RREQ_DMR_CC: dmr_cc_request(sm, req, busy); break;
 #if CONFIG_SFR

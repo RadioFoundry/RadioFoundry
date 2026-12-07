@@ -3556,20 +3556,30 @@ static void test_dmr_voice_features(void)
 	const radio_dmr_view_t *d = &sm.view.dmr;
 	dmr_lc_t l;
 
-	// The talk target is fixed for an over: typed targets and contacts are refused until PTT is released
+	// The talk target is fixed for an over: every target change is refused until PTT is released
 	dmr_start(true);
+	hear_call(false, 9996543, 9995555, 2, 1, true);
+	req(RREQ_REPLY_CANCEL, 0);
+	req(RREQ_DMR_TARGET, 3100);
+	run(20);
 	unsigned first = sim.air_count;
 	req(RREQ_PTT, 1);
 	run(600);
-	CHECK(sm.view.state == RS_TX && d->call.dst == 201 && d->call.group);
-	req(RREQ_DMR_TARGET, 3100);
+	CHECK(sm.view.state == RS_TX && d->call.dst == 3100 && d->call.group);
+	req(RREQ_DMR_TARGET, 9);
 	run(20);
-	CHECK(!d->target_manual && d->target_id == 201 && d->call.dst == 201);
+	CHECK(d->target_manual && d->target_id == 3100 && d->call.dst == 3100);
 	req(RREQ_DMR_CONTACT, 2);
 	run(20);
-	CHECK(!d->target_manual && d->target_id == 201 && d->call.dst == 201);
+	CHECK(d->target_manual && d->target_id == 3100 && d->call.dst == 3100);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 3100 && d->call.dst == 3100);
+	req(RREQ_DMR_CALL_BACK, 0);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 3100 && d->call.dst == 3100);
 	air_lc(first, &l);
-	CHECK(sim.air[first].kind == DMR_BURST_VOICE_LC_HEADER && l.dst == 201);
+	CHECK(sim.air[first].kind == DMR_BURST_VOICE_LC_HEADER && l.dst == 3100);
 	req(RREQ_PTT, 0);
 	run(1000);
 
