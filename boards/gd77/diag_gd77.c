@@ -96,7 +96,8 @@ bool gd77_diag_line(uint8_t i, char *buf, uint8_t len)
 	case 16:	// ... last burst: CC, sync family, slot; raw 0x51 of the last report and the last non-voice one, 0x5F
 	case 17:	// ... voice dropped: no superframe on the slot, stale number, lone voice sync
 	case 18:	// ... embedded LC at burst F: new, stale, CRC error; at the next A; kept for the next voice burst
-	case 19: {	// ... post-access (late entry) interrupts and LCs from them, LCs held back as the other slot's
+	case 19:	// ... post-access (late entry) interrupts and LCs from them, LCs held back as the other slot's
+	case 20: {	// ... the last reception's LC trace: captures so far, how and source ID, <ev><res><ticks>/<voice> per look
 		hrc6000_dmr_stats_t e;
 		gd77_dmr_engine_stats(&e);
 		if (i == 13) {
@@ -117,9 +118,16 @@ bool gd77_diag_line(uint8_t i, char *buf, uint8_t len)
 		} else if (i == 18) {
 			snprintf(buf, len, "lcf %lu/%lu/%lu a%lu k%lu", (unsigned long)e.lc_f_new, (unsigned long)e.lc_f_stale,
 				 (unsigned long)e.lc_f_crc, (unsigned long)e.lc_a_new, (unsigned long)e.lc_kept);
-		} else {
+		} else if (i == 19) {
 			snprintf(buf, len, "le%lu pa%lu os%lu", (unsigned long)e.late_entry, (unsigned long)e.lc_pa_new,
 				 (unsigned long)e.lc_other_slot);
+		} else {
+			int n = snprintf(buf, len, "lt%u %c%lu", e.lc_cap_seq, e.lc_cap_how != 0 ? e.lc_cap_how : '?',
+					 (unsigned long)e.lc_cap_src);
+			for (uint8_t k = 0; k < e.lc_n && k < HRC6000_LC_TRACE_N && n > 0 && n < (int)len; k++) {
+				const hrc6000_lc_trace_t *x = &e.lc_tr[k];
+				n += snprintf(buf + n, len - (size_t)n, " %c%c%u/%u", x->ev, x->res, x->tk, x->vss);
+			}
 		}
 		break;
 	}
