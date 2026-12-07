@@ -148,15 +148,15 @@ test("keyfnOptions and roleNames", () => {
 	assert.deepEqual(roleNames(null), Array(KEYASSIGN_ROLES).fill(null));
 });
 
-// DM-32UV roles: SK1, SK2, then home P1, P2 — a write of home-key Scan must land in slot 3 (role 2)
-test("DM-32UV role order: home keys follow side keys in the slots", () => {
+// assignable then home: a write of home-key Scan must land in slot 3 (role 2)
+test("role order: home keys follow side keys in the slots", () => {
 	const img = CodeplugImage.blank();
 	const m = decode(img);
 	const roles = m.general.quickKeys.roles.map((r) => ({ ...r }));
-	roles[0] = { press: KEYFN.MONITOR, hold: KEYFN.DEFAULT };	// SK1
-	roles[1] = { press: KEYFN.AB, hold: KEYFN.DUAL_WATCH };	// SK2
-	roles[2] = { press: KEYFN.SCAN, hold: KEYFN.DEFAULT };	// P1
-	roles[3] = { press: KEYFN.ZONE_UP, hold: KEYFN.ZONE_DOWN };	// P2
+	roles[0] = { press: KEYFN.MONITOR, hold: KEYFN.DEFAULT };	// first side
+	roles[1] = { press: KEYFN.AB, hold: KEYFN.DUAL_WATCH };	// second side
+	roles[2] = { press: KEYFN.SCAN, hold: KEYFN.DEFAULT };	// first home
+	roles[3] = { press: KEYFN.ZONE_UP, hold: KEYFN.ZONE_DOWN };	// second home
 	m.general = { ...m.general, quickKeys: { owned: true, roles } };
 	const out = encode(m);
 	assert.equal(u16(out.bytes, QUICK_KEYS), KEYASSIGN_MARKER);
