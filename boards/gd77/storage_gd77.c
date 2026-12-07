@@ -37,11 +37,11 @@ static const hal_flash_map_t map_4mb = {
 	.staging_size = GD77_RFOUNDRY_STAGING_SIZE,
 };
 
-// A 1 MB part: the read-only window over the open firmware's codeplug (storage_gd77.h). The journal's place reads as
-// erased; no settings ring
+// A 1 MB part: the window over the open firmware's codeplug (storage_gd77.h). The journal's place reads as erased; the
+// settings ring is in the EEPROM
 static const hal_flash_map_t map_inplace = {
-	.settings_addr = 0,
-	.settings_size = 0,
+	.settings_addr = GD77_INPLACE_SETTINGS,
+	.settings_size = GD77_INPLACE_SETTINGS_SIZE,
 	.journal_addr = GD77_INPLACE_BLANK,
 	.openfw_eeprom = GD77_INPLACE_EEPROM,
 	.openfw_flash = GD77_INPLACE_FLASH,
@@ -88,6 +88,16 @@ bool gd77_inplace_piece(uint32_t addr, uint32_t len, uint32_t nor_size, gd77_inp
 		out->kind = GD77_INPLACE_IS_EEPROM;
 		base = GD77_INPLACE_EEPROM;
 		end = GD77_INPLACE_BLANK;
+	} else if (addr < GD77_INPLACE_SETTINGS) {
+		out->kind = GD77_INPLACE_IS_BLANK;
+		base = GD77_INPLACE_BLANK;
+		end = GD77_INPLACE_SETTINGS;
+	} else if (addr < GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE) {
+		out->kind = GD77_INPLACE_IS_SETTINGS;
+		out->addr = addr - GD77_INPLACE_SETTINGS + GD77_EEPROM_SETTINGS;
+		end = GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE;
+		out->len = len < end - addr ? len : end - addr;
+		return true;
 	} else if (addr < GD77_INPLACE_FLASH) {
 		out->kind = GD77_INPLACE_IS_BLANK;
 		base = GD77_INPLACE_BLANK;
@@ -100,6 +110,12 @@ bool gd77_inplace_piece(uint32_t addr, uint32_t len, uint32_t nor_size, gd77_inp
 	out->addr = addr - base;
 	out->len = len < end - addr ? len : end - addr;
 	return true;
+}
+
+bool gd77_inplace_writable(uint32_t addr, uint32_t len)
+{
+	return len != 0 && addr >= GD77_INPLACE_SETTINGS && addr < GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE &&
+	       len <= GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE - addr;
 }
 
 bool gd77_storage_writable(uint32_t addr, uint32_t len, uint32_t nor_size)

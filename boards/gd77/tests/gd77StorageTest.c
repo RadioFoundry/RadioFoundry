@@ -92,7 +92,8 @@ static void test_map(void)
 	// 8 Mbit: no room outside the radio's own megabyte, so the read-only window over the open firmware's codeplug
 	const hal_flash_map_t *m1 = gd77_storage_map(1u << 20);
 	CHECK(m1 != NULL && gd77_storage_inplace(m1) && gd77_storage_map((2u << 20) - 1u) == m1);
-	CHECK(m1->settings_size == 0 && m1->native_size == 0 && m1->staging_size == 0);
+	CHECK(m1->settings_addr == GD77_INPLACE_SETTINGS && m1->settings_size == GD77_INPLACE_SETTINGS_SIZE &&
+	      m1->native_size == 0 && m1->staging_size == 0);
 	CHECK(m1->openfw_eeprom == GD77_INPLACE_EEPROM && m1->openfw_flash == GD77_INPLACE_FLASH &&
 	      m1->openfw_end == GD77_INPLACE_END && hal_flash_map_end(m1, 0x1000u) == GD77_INPLACE_END);
 	const hal_flash_map_t *m2 = gd77_storage_map(2u << 20);
@@ -224,6 +225,25 @@ static void test_inplace_pieces(void)
 	CHECK(gd77_inplace_piece(GD77_INPLACE_BLANK - 16u, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_EEPROM &&
 	      pc.addr == 0xFFF0u && pc.len == 16);
 	CHECK(gd77_inplace_piece(GD77_INPLACE_BLANK, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_BLANK && pc.len == 64);
+	// The settings ring: EEPROM addresses, split at both of its ends
+	CHECK(gd77_inplace_piece(GD77_INPLACE_SETTINGS - 16u, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_BLANK &&
+	      pc.len == 16);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_SETTINGS + 0x100u, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_SETTINGS &&
+	      pc.addr == GD77_EEPROM_SETTINGS + 0x100u && pc.len == 64);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE - 8u, 64, nor, &pc) &&
+	      pc.kind == GD77_INPLACE_IS_SETTINGS && pc.len == 8);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE, 64, nor, &pc) &&
+	      pc.kind == GD77_INPLACE_IS_BLANK);
+	// Writable: the ring only, whole; the ring's EEPROM range clear of the codeplug (0xB1B4) and of the codeplug's
+	// settings area (0xE000)
+	CHECK(gd77_inplace_writable(GD77_INPLACE_SETTINGS, GD77_INPLACE_SETTINGS_SIZE));
+	CHECK(!gd77_inplace_writable(GD77_INPLACE_SETTINGS - 1u, 2) && !gd77_inplace_writable(GD77_INPLACE_SETTINGS, 0));
+	CHECK(!gd77_inplace_writable(GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE - 1u, 2));
+	CHECK(!gd77_inplace_writable(GD77_INPLACE_EEPROM + 0x3790u, 1) && !gd77_inplace_writable(GD77_INPLACE_BLANK, 1));
+	CHECK(!gd77_inplace_writable(GD77_INPLACE_FLASH + 0x7B1B0u, 1));
+	CHECK(GD77_EEPROM_SETTINGS >= 0xB1B4u && GD77_EEPROM_SETTINGS + GD77_INPLACE_SETTINGS_SIZE <= 0xE000u);
+	CHECK(GD77_INPLACE_SETTINGS >= GD77_INPLACE_BLANK + 2u * STORAGE_SECTOR &&
+	      GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE <= GD77_INPLACE_FLASH);
 	CHECK(gd77_inplace_piece(GD77_INPLACE_FLASH + 0x7B1B0u, 0x38, nor, &pc) && pc.kind == GD77_INPLACE_IS_NOR &&
 	      pc.addr == 0x7B1B0u && pc.len == 0x38);
 	CHECK(gd77_inplace_piece(GD77_INPLACE_END - 8u, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_NOR &&
@@ -231,15 +251,99 @@ static void test_inplace_pieces(void)
 	CHECK(!gd77_inplace_piece(GD77_INPLACE_END, 1, nor, &pc));
 }
 
-// A part too small for RadioFoundry's areas: the read-only window, the settings run from RAM, nothing is touched
+// ---- A 1 MB part: the window as flash_gd77.c builds it, simulated flat (the EEPROM and the NOR at their window
+// addresses), writes and erases only inside the settings ring ----
+
+static uint8_t window_byte(uint32_t i)
+{
+	return (uint8_t)(i * 7u + (i >> 10) + 3u);
+}
+
+static bool window_kept(uint32_t i)
+{
+	return i >= GD77_INPLACE_EEPROM && !(i >= GD77_INPLACE_BLANK && i < GD77_INPLACE_FLASH);
+}
+
+static bool w_write(uint32_t addr, const void *buf, uint32_t len)
+{
+	if (!gd77_inplace_writable(addr, len)) {
+		refusals++;
+		return false;
+	}
+	return sim_flash.write(addr, buf, len);
+}
+
+static bool w_erase(uint32_t addr)
+{
+	if (!gd77_inplace_writable(addr & ~(STORAGE_SECTOR - 1u), STORAGE_SECTOR)) {
+		refusals++;
+		return false;
+	}
+	return sim_flash.erase(addr);
+}
+
+static void window_create(void)
+{
+	sim_flash_create(GD77_INPLACE_END, NULL);
+	for (uint32_t i = 0; i < GD77_INPLACE_END; i++) {
+		if (window_kept(i)) {
+			sim_flash_data[i] = window_byte(i);
+		}
+	}
+	gd77 = sim_flash;
+	gd77.write = w_write;
+	gd77.erase = w_erase;
+	gd77.map = gd77_storage_map(1u << 20);
+	gd77.size = GD77_INPLACE_END;
+	refusals = 0;
+}
+
+static bool window_intact(void)
+{
+	for (uint32_t i = 0; i < GD77_INPLACE_END; i++) {
+		if (window_kept(i) && sim_flash_data[i] != window_byte(i)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// The settings (the VFO frequency among them) survive a power cycle, the ring wraps, and the codeplug in the window,
+// the calibration and the NOR are never written
 static void test_small_part(void)
 {
-	part_create(1u << 20);
+	window_create();
 	CHECK(gd77.map != NULL && gd77_storage_inplace(gd77.map));
-	CHECK(!storage_init() && settings_init() == SETTINGS_RAM);
-	uint8_t b[4] = { 0 };
-	CHECK(!storage_write(0x100u, b, sizeof(b)));
-	CHECK(factory_intact() && sim_flash_units() == 0);
+	CHECK(storage_init() && storage_region() == STORAGE_REGION_OURS);
+	CHECK(settings_init() == SETTINGS_DEFAULTS);
+	settings_t *st = settings_begin();
+	st->vfo = 1;
+	st->vfo_rx_hz = 466410000u;
+	st->squelch = 0;
+	settings_end(1000);
+	CHECK(settings_flush());
+	boot();
+	settings_t now;
+	settings_read(&now);
+	CHECK(now.vfo == 1 && now.vfo_rx_hz == 466410000u && now.squelch == 0);
+	// Enough saves to go round the 2-sector ring a few times: the newest always comes back
+	for (uint32_t k = 0; k < 100; k++) {
+		st = settings_begin();
+		st->vfo_rx_hz = 430000000u + k * 12500u;
+		settings_end(2000 + k * 1000);
+		CHECK(settings_flush());
+	}
+	boot();
+	settings_read(&now);
+	CHECK(now.vfo_rx_hz == 430000000u + 99u * 12500u);
+	// The codeplug stays read only: the EEPROM image, the NOR image and the journal's place are refused
+	uint8_t rec[56];
+	memset(rec, 0x5A, sizeof(rec));
+	uint32_t r0 = refusals;
+	CHECK(!storage_write(GD77_INPLACE_EEPROM + 0x3790u, rec, sizeof(rec)));
+	CHECK(!storage_write(GD77_INPLACE_FLASH + 0x7B1B0u, rec, sizeof(rec)));
+	CHECK(refusals > r0);
+	CHECK(window_intact() && sim_flash_violations() == 0);
 	sim_flash_free();
 }
 
