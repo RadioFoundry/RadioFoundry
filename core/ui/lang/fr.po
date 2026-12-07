@@ -548,6 +548,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX : non disponible"
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "Non utilisé ici"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
 msgid "Bandwidth 25 kHz"
 msgstr "Bande 25 kHz"
@@ -756,11 +761,6 @@ msgstr "Volume : via bouton"
 msgctxt "WHY_VOICE_PROMPTS_NOT_IN_BUILD"
 msgid "Voice prompts: not in this build"
 msgstr "Voix non disponible"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "Non utilisé ici"
 
 #: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_IN_1_MIN"
@@ -3853,6 +3853,11 @@ msgid "Monitor toggle"
 msgstr "Moniteur verrouillé"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_TALKAROUND"
+msgid "Talkaround/Rev"
+msgstr "Direct/Inverse"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_KEY_LOCK"
 msgid "Key lock"
 msgstr "Verrou clavier"
@@ -4886,6 +4891,21 @@ msgstr "Suivi non arrêté"
 msgctxt "SATELLITE_TOAST_STOPPED"
 msgid "Tracking stopped"
 msgstr "Suivi arrêté"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REPEAT"
+msgid "RPT"
+msgstr "REL"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_TALKAROUND"
+msgid "DIR"
+msgstr "DIR"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REVERSE"
+msgid "RVS"
+msgstr "INV"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_STATE_IDLE"

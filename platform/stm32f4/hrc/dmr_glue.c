@@ -65,11 +65,15 @@ typedef struct {
 	hrc6000_air_buf_t b;
 } __attribute__((may_alias)) air_mem_t;
 _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer fits the slot engine's event queue");
-// ... and the soft modem of a session that receives through the FM copy lives in the engine's transmit queue
-// (a queue of bytes: the state starts at its first address aligned for it, or the first aligned access faults)
+// ... and the soft modem of a session that receives through the FM copy lives in the engine's transmit queue and
+// last-header buffer (txq through last_hdr, unused while halted; air_close clears txq_head/txq_tail, and tx_begin
+// clears last_kind before last_hdr can be read; aligned for the state, or the first aligned access faults)
 #define AIR_SM_ALIGN	(_Alignof(air_softmodem_t))
-_Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= sizeof(eng.txq),
-	       "the soft modem no longer fits the slot engine's TX queue");
+#define AIR_SM_SPAN	(offsetof(hrc6000_dmr_t, last_hdr) + sizeof(eng.last_hdr) - offsetof(hrc6000_dmr_t, txq))
+_Static_assert(offsetof(hrc6000_dmr_t, last_hdr) > offsetof(hrc6000_dmr_t, txq),
+	       "last_hdr no longer follows txq in hrc6000_dmr_t");
+_Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= AIR_SM_SPAN,
+	       "the soft modem no longer fits the slot engine's TX state");
 #define AIR_SM \
 	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.txq + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
 #define AIR		(&((air_mem_t *)(void *)eng.evq)->a)

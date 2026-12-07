@@ -142,6 +142,8 @@ typedef struct {
 #endif
 } ui_state_t;
 
+const char *ui_split_word(uint8_t split);	// RPT, DIR or RVS (RADIO_SPLIT_*), the strip's word and the key's toast
+
 // Quick settings tiles. The position of each depends on the mode (information-architecture.md 5): ui_quick_kind()
 enum {
 	QT_POWER, QT_SQUELCH, QT_TONE, QT_MODE, QT_MONITOR, QT_VOX, QT_SCAN, QT_BANDWIDTH, QT_BRIGHTNESS,

@@ -73,6 +73,8 @@ typedef struct {
 	bool digital;		// the DMR set is in effect
 	bool tx_sub, tail_on;	// the transmission sends sub-audio; its tail is on
 	bool rx_inverted;	// set by the board: a high-side LO turns the IF spectrum over, so DCS arrives inverted
+	fd6818sh_tone_t rx_type;	// the receive sub-audio fd6818sh_set_rx_tone last set, as the board passed it
+	uint16_t rx_value;
 } fd6818sh_t;
 
 // 0x03 values. Every change goes through idle, as the working firmware does
@@ -89,9 +91,10 @@ typedef struct {
 #define FD6818SH_AF_SIDETONE	0x7840u
 #define FD6818SH_AF_DMR		0x6140u		// RX audio in the digital mode, for the modem
 
-// The main chip's GPIO0 output, set by fd6818sh_init_main: the sub-audio compare result (high = the tone or code set by
-// fd6818sh_set_rx_tone is heard). The chip has no status bit for it
+// The main chip's GPIO outputs, set by fd6818sh_init_main: GPIO0 the sub-audio compare result (high = the tone or code
+// set by fd6818sh_set_rx_tone is heard; read it through fd6818sh_rx_tone_gate), GPIO6 the chip's squelch (high = open)
 #define FD6818SH_GPIO_CSS	0
+#define FD6818SH_GPIO_SQ	6
 
 // --- Pure helpers ---
 
@@ -130,6 +133,12 @@ void fd6818sh_set_af(fd6818sh_t *dev, uint16_t af);
 // Volume 0..15 (analog only; the digital mode has its own gain)
 void fd6818sh_set_af_gain(fd6818sh_t *dev, uint8_t gain);
 void fd6818sh_set_rx_tone(fd6818sh_t *dev, fd6818sh_tone_t type, uint16_t value);
+// The receive tone gate, from the board's reads of the squelch (sq) and compare (css) lines, high = open / heard. The
+// compare holds a match after the carrier and through the next one, whatever its tone, until the sub-audio set is
+// written again. So a match counts only with the squelch open, and one held with the squelch closed is cleared by
+// writing the set again, when may_clear: only in analog receive, as 0x51 holds the TX sub-audio while keyed and
+// nothing in DMR. True when no receive tone is set
+bool fd6818sh_rx_tone_gate(fd6818sh_t *dev, bool sq, bool css, bool may_clear);
 // FM TX words while still receiving: deviation, sub-audio, PA gain
 void fd6818sh_tx_prepare(fd6818sh_t *dev, fd6818sh_tone_t type, uint16_t value, uint32_t hz, uint8_t pa_gain);
 // Tune to hz and enter TX

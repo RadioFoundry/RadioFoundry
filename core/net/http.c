@@ -200,15 +200,9 @@ static bool view_json(dl_text_t *t, const char *query)
 	const char *q = (query != NULL) ? strstr(query, "section=") : NULL;
 
 	if (q == NULL) {
-		const char *sep = "";
-
 		dl_text(t, "{\"sections\":[");
-		// A build can leave a section out: its name is NULL and the ones after it are still there
-		for (uint8_t i = 0; i < DL_VIEW_COUNT; i++) {
-			if (debuglink_view_name(i) != NULL) {
-				dl_text(t, "%s\"%s\"", sep, debuglink_view_name(i));
-				sep = ",";
-			}
+		for (uint8_t i = 0; debuglink_view_name(i) != NULL; i++) {
+			dl_text(t, "%s\"%s\"", (i > 0) ? "," : "", debuglink_view_name(i));
 		}
 		dl_text(t, "]}\n");
 		return true;
@@ -216,10 +210,10 @@ static bool view_json(dl_text_t *t, const char *query)
 	q += 8;
 	size_t qn = strcspn(q, "&");
 
-	for (uint8_t i = 0; i < DL_VIEW_COUNT; i++) {
+	for (uint8_t i = 0; debuglink_view_name(i) != NULL; i++) {
 		const char *nm = debuglink_view_name(i);
 
-		if ((nm != NULL) && (strlen(nm) == qn) && (memcmp(nm, q, qn) == 0)) {
+		if ((strlen(nm) == qn) && (memcmp(nm, q, qn) == 0)) {
 			section = i;
 		}
 	}

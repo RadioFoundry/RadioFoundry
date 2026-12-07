@@ -18,6 +18,8 @@ def test_task_cpu_window(radio):
         if exc.status == ST_BAD_ARG:
             skip("not_built", "firmware without the tasks_cpu view section")
         raise
+    if first.get("tasks_cpu.built") == "0":
+        skip("not_built", "firmware built without CONFIG_TASK_CPU")
     time.sleep(2)
     _, _, second = radio.link.view_section("tasks_cpu")
     assert "truncated" not in second

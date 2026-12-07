@@ -127,30 +127,6 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 		dl_text(t, l ? "/%s" : "%s", board_power_name(l, v->ch.tx_hz));
 	}
 	dl_text(t, "\n");
-	if (board.radio != NULL && board.radio->tx_drive_level != NULL) {
-		// The PA drive of each level at the channel's transmit frequency (power calibration)
-		dl_text(t, "tx_drive=");
-		for (uint8_t l = 0; l < board.power_count; l++) {
-			dl_text(t, l ? "/%u" : "%u", (unsigned)board.radio->tx_drive_level(v->ch.tx_hz, l));
-		}
-		dl_text(t, "\n");
-	}
-#if CONFIG_DMR
-	const pa_keyup_cfg_t *ku = pa_keyup_cfg();
-	if (ku != NULL) {
-		// The DMR PA key-up's constants (RADIO op 37), the board's limits (the earliest point, the highest drive) and
-		// the last key-up: its drives and times, and the table's top drive and anchor it was planned against
-		uint16_t top, ref, ahead, max;
-		pa_keyup_t k = pa_keyup_last(&top, &ref);
-		pa_keyup_limits(&ahead, &max);
-		dl_text(t, "pa_keyup=%u/%u/%u/%u/%u/%u/%u\n", (unsigned)ku->dead_pm, (unsigned)ku->knee_us,
-			(unsigned)ku->slope_us, (unsigned)ku->window_us, (unsigned)ku->settle_us, (unsigned)ku->pa_us,
-			(unsigned)ku->ease_pm);
-		dl_text(t, "pa_keyup.limits=%u/%u\n", (unsigned)ahead, (unsigned)max);
-		dl_text(t, "pa_keyup.last=%u/%u/%u/%u/%u/%u/%u\n", (unsigned)k.boost, (unsigned)k.drive, (unsigned)k.boost_us,
-			(unsigned)k.pa_us, (unsigned)k.drive_us, (unsigned)top, (unsigned)ref);
-	}
-#endif
 	// The board's bands in Hz, so a HIL test skips a frequency the radio can't tune instead of failing on it
 	dl_text(t, "bands=");
 	for (uint8_t i = 0; i < board_band_count(); i++) {
@@ -158,6 +134,7 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	}
 	dl_text(t, "\n");
 	dl_text(t, "temporary=%u\ntemp=0x%02x\n", v->temporary, v->temp);
+	dl_text(t, "split=%u\nsplit_ok=%u\n", v->split, v->split_ok);	// radio-features.md 6.3
 	dl_text(t, "squelch=%u\nmonitor=%u\ntone_ok=%u\n", v->squelch, v->monitor, v->tone_ok);
 	dl_text(t, "rssi_dbm=%d\nnoise=%u\nsql_close=%u\n", v->rssi_dbm, v->noise, v->sql_close);
 	dl_text(t, "tx_elapsed_ms=%u\ntot_s=%u\n", (unsigned)v->tx_elapsed_ms, v->tot_s);
@@ -174,6 +151,36 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "req_handled=%u\nreq_dropped=%u\nch_read_errors=%u\n", (unsigned)handled, (unsigned)dropped,
 		(unsigned)codeplug_channel_errors());
 	dl_text(t, "serial=%u\n", (unsigned)radio_view_serial());
+}
+
+// The transmit power's keys (power calibration, the DMR PA key-up), empty on a radio without either: in the core
+// section until view version 6, where they made it outgrow a reply (truncated=1 before hs_power)
+static void power_section(const radio_view_t *v, dl_text_t *t)
+{
+	if (board.radio != NULL && board.radio->tx_drive_level != NULL) {
+		// The PA drive of each level at the channel's transmit frequency (power calibration)
+		dl_text(t, "tx_drive=");
+		for (uint8_t l = 0; l < board.power_count; l++) {
+			dl_text(t, l ? "/%u" : "%u", (unsigned)board.radio->tx_drive_level(v->ch.tx_hz, l));
+		}
+		dl_text(t, "\n");
+	}
+#if CONFIG_DMR
+	const pa_keyup_cfg_t *ku = pa_keyup_cfg();
+	if (ku != NULL) {
+		// The DMR PA key-up's constants (RADIO op 37), the board's limits (the earliest point, the highest drive) and
+		// the last key-up: its drives and times, and the table's top drive and anchor it was planned against
+		uint16_t top, ref, ahead, max;
+		pa_keyup_t k = pa_keyup_last(&top, &ref);
+		pa_keyup_limits(&ahead, &max);
+		dl_text(t, "pa_keyup=%u/%u/%u/%u/%u/%u/%u/%u\n", (unsigned)ku->dead_pm, (unsigned)ku->knee_us,
+			(unsigned)ku->slope_us, (unsigned)ku->window_us, (unsigned)ku->settle_us, (unsigned)ku->pa_us,
+			(unsigned)ku->ease_pm, (unsigned)ku->lift_pm);
+		dl_text(t, "pa_keyup.limits=%u/%u\n", (unsigned)ahead, (unsigned)max);
+		dl_text(t, "pa_keyup.last=%u/%u/%u/%u/%u/%u/%u\n", (unsigned)k.boost, (unsigned)k.drive, (unsigned)k.boost_us,
+			(unsigned)k.pa_us, (unsigned)k.drive_us, (unsigned)top, (unsigned)ref);
+	}
+#endif
 }
 
 static void channel_section(const radio_view_t *v, dl_text_t *t)
@@ -614,38 +621,24 @@ static void voice_cap_section(dl_text_t *t)
 #endif
 }
 
-static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot",
-						  "link", "features", "dmr_data", "storage", "dmr_ext",
-						  "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
-						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
-						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
-						  "t3_ra", "p25", "p25_trunk", "nxdn", "dmrip", "m17", "m17_cal",
-						  "tasks_cpu", "m17_rx" };
+// Indexed by number (DL_VIEW_TABLE)
+#define DL_VIEW_NAME(id, n, name)	[n] = name,
+static const char *const section_names[DL_VIEW_COUNT] = { DL_VIEW_TABLE(DL_VIEW_NAME) };
+#undef DL_VIEW_NAME
 
 const char *debuglink_view_name(uint8_t section)
 {
-	if (section >= DL_VIEW_COUNT || (!CONFIG_TASK_CPU && section == DL_VIEW_TASKS_CPU) ||
-	    (!CONFIG_DEBUGLINK_DMRIP && section == DL_VIEW_DMRIP)) {
-		return NULL;
-	}
-	return section_names[section];
-}
-
-uint8_t debuglink_view_next(uint8_t section)
-{
-	do {
-		section++;
-	} while (section < DL_VIEW_COUNT && debuglink_view_name(section) == NULL);
-	return section < DL_VIEW_COUNT ? section : DL_VIEW_COUNT;
+	return (section < DL_VIEW_COUNT) ? section_names[section] : NULL;
 }
 
 void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t)
 {
-	if (debuglink_view_name(section) == NULL) {
+	if (section >= DL_VIEW_COUNT) {
 		return;
 	}
 	dl_text(t, "section=%s\n", section_names[section]);
-	switch (section) {
+	// No default: a section without its case is a -Wswitch warning in the build that leaves it out
+	switch ((dl_view_t)section) {
 	case DL_VIEW_CORE:
 		core_section(v, t);
 		break;
@@ -767,14 +760,19 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_P25_TRUNK:
 		debuglink_view_p25_trunk(t);
 		break;
+	case DL_VIEW_POWER:
+		power_section(v, t);
+		break;
 	case DL_VIEW_NXDN:
 		debuglink_view_nxdn(v, t);
 		break;
-#if CONFIG_DEBUGLINK_DMRIP
 	case DL_VIEW_DMRIP:
+#if CONFIG_DEBUGLINK_DMRIP
 		debuglink_view_dmrip(t);
-		break;
+#else
+		dl_text(t, "dmrip.built=0\n");
 #endif
+		break;
 	case DL_VIEW_M17:
 		debuglink_view_m17(v, t);
 		break;
@@ -784,13 +782,17 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		// them off (truncated=1). Both together are under 1,000 bytes at their widest values.
 		debuglink_m17_cal_view(t);
 		debuglink_m17_bench_view(t);
+#else
+		dl_text(t, "m17_cal.built=0\n");
 #endif
 		break;
-#if CONFIG_TASK_CPU
 	case DL_VIEW_TASKS_CPU:
+#if CONFIG_TASK_CPU
 		debuglink_view_tasks_cpu(t);
-		break;
+#else
+		dl_text(t, "tasks_cpu.built=0\n");
 #endif
+		break;
 	case DL_VIEW_M17_RX:
 		debuglink_view_m17_rx(t);
 		break;
@@ -800,8 +802,6 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 #else
 		dl_text(t, "usrp.built=0\n");
 #endif
-		break;
-	default:
 		break;
 	}
 }

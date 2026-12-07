@@ -35,6 +35,6 @@ void debuglink_view_m17_rx(dl_text_t *t)
 	m17VoiceGetFec(&call, &total);
 	debuglink_m17_fec_text(t, &call, &total);
 #else
-	(void)t;
+	dl_text(t, "m17_rx.built=0\n");
 #endif
 }

@@ -57,13 +57,14 @@ tcp.accepted tcp.refused tcp.no_slot tcp.timeouts net.link_up`, and the services
 
 ## 3. The TNC pump
 
-The APRS engine has one output for the host: KISS frames in a ring (`aprs_host_output`: received packets on RX
-builds, SetHardware 'G' lines for APRS-IS), which the host link sends to the serial or UDP port. While a TCP service
-takes it (`net_tnc_taken`: a KISS client is connected and the APRS KISS setting is on, or the APRS-IS client is
-logged in), `core/net/net.c` drains the ring instead, decodes it frame by frame and routes each frame: 'G' lines to
-APRS-IS when it is logged in, everything else to the KISS client. It pulls only while the receivers have room for a
-whole frame (every byte escaped), so nothing is dropped for want of TCP buffer; the ring holds the rest. The host link
-leaves the output alone meanwhile (`hostlink.c`).
+The APRS engine has one output for the host: frames in a ring (received packets on RX builds, SetHardware 'G' lines
+for APRS-IS). The host link sends them KISS encoded to the serial or UDP port (`aprs_host_output`). While a TCP
+service takes the output (`net_tnc_taken`: a KISS client is connected and the APRS KISS setting is on, or the
+APRS-IS client is logged in), `core/net/net.c` takes the frames instead, one whole frame at a time
+(`aprs_host_frame_take`), and routes each: 'G' lines to APRS-IS while the APRS-IS client is logged in, everything
+else to the KISS client. `net.c` takes a frame only while the receivers have room for the longest one (every byte
+escaped), so nothing is dropped for want of TCP buffer; the ring holds the rest. The host link leaves the output
+alone meanwhile (`hostlink.c`), and a frame the host link has begun is finished on the serial port first.
 
 ## 4. KISS over TCP (port 8001)
 
@@ -82,8 +83,10 @@ The client receives the engine's output (section 3) exactly as the serial port w
 - Needs the APRS KISS setting (Tools > APRS > KISS on USB), as on the serial port: without it the engine neither
   takes frames nor produces output.
 - On a radio without an APRS receive path (`aprs.md` 1) only transmit works; a client sees no received packets.
+- The serial port's KISS TNC and this port share one KISS decoder: while one is in the middle of a frame, the
+  other's bytes are dropped and its frame is lost. An input silent for 1 s gives up the decoder.
 - View keys (`net` section): `kiss.client kiss.conns kiss.frames_in kiss.frames_out kiss.dropped kiss.refused` (the
-  connections reset as above).
+  connections reset as above) `kiss.contended` (bytes dropped while the other input held the decoder).
 
 ## 5. HTTP status server (port 80)
 
@@ -162,6 +165,10 @@ replace `core/net/http_assets/` files of the same name; `tools/gen_webctl_assets
 name and bit, from the board's `KEY_*` enum), `/radio.svg` and `/mic.svg`. A radio without a drawing gets its keys as
 buttons and the screen as an image. The screen comes over `/ws` as the rows that changed (below); a page that has
 only the status (another client holds `/ws`) fetches `/api/screen.bmp` when `draws` changes.
+
+`tools/ws_rig_control.html`, the standalone demo page, carries a copy of this page's screen and audio decoders (`rgb`,
+`frame`, `play`). After changing them, run `make ws-demo` to update the copy; `site/tests/wsdemo.test.mjs` fails
+until it matches.
 
 The keyboard presses the same keys (the first of a row's names the radio has; a key held is held on the radio):
 
