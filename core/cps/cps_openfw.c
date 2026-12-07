@@ -42,6 +42,8 @@ static cps_stats_t stats;
 static uint8_t *sector;			// the shared storage buffer while a sector is pending
 static uint32_t sector_addr;
 static bool sector_cal;			// the calibration sector: only the window may change
+static bool sector_ee;			// the pending sector gathers W 4 EEPROM writes (MK22): committed by the next request
+					// of another kind, a W 4 into another sector, a quiet gap or the session's end
 static bool image_written;		// a commit since the session began: re-read the codeplug at its end
 static int8_t reboot_req = -1;		// C 6 0 / 1 seen: reboot (1 = save first) once the bytes are handled
 static bool programming;		// C 0 seen, and no quiet longer than CPS_SESSION_MS since: C 6 0 / 1 may reboot
@@ -99,11 +101,29 @@ static void drop_sector(void)
 		storage_buffer_release();
 		sector = NULL;
 	}
+	sector_ee = false;
 	stats.pending = false;
+}
+
+// The MK22 mapping is offered (hal_cps_t.mk22) and the map leaves room for it below its images
+static bool mk22(const hal_flash_map_t *m)
+{
+	return board.cps != NULL && board.cps->mk22 && m != NULL && m->openfw_eeprom >= 0x100000u;
+}
+
+static bool commit_sector(void);
+
+// A pending sector of W 4 writes goes to storage (a failure is counted: its acknowledgements went out already)
+static void commit_ee(void)
+{
+	if (sector != NULL && sector_ee && !commit_sector()) {
+		stats.refused++;
+	}
 }
 
 static void end_session(void)
 {
+	commit_ee();
 	drop_sector();
 	if (image_written) {
 		image_written = false;
@@ -211,7 +231,8 @@ static void radio_info(void)
 	strncpy((char *)&p[8], RFOUNDRY_GIT, 15);
 	strncpy((char *)&p[24], RFOUNDRY_GIT_STAMP, 15);
 	// Flash part id: 0x40 << 8 | log2(size), as the W25Q JEDEC capacity code
-	uint32_t size = flash_size(), code = 0;
+	const hal_flash_map_t *m = map();
+	uint32_t size = mk22(m) ? m->openfw_end - m->openfw_flash : flash_size(), code = 0;
 	while (code < 31 && (1u << code) < size) {
 		code++;
 	}
@@ -315,6 +336,12 @@ static void cmd_read(void)
 				return;
 			}
 			addr += m->openfw_eeprom;
+		} else if (mk22(m) && addr < m->openfw_eeprom) {
+			if (len > m->openfw_eeprom - addr) {
+				refuse();
+				return;
+			}
+			addr += m->openfw_flash;	// an MK22 flash image address (7.1)
 		}
 		if (addr >= flash_size() || len > flash_size() - addr) {
 			refuse();
@@ -383,11 +410,82 @@ static void ack(void)
 	send(r, 2);
 }
 
+static bool commit_sector(void)
+{
+	cps_openfw_vfo_written(sector_addr, sector, last_rx_ms);
+	// A settings area sector that would wipe or overwrite the radio's keys against the transfer rule (a tool
+	// without the area writes it 0xFF) is acknowledged and left as it is (codeplug-settings.md 6)
+	bool ok = codeplug_kv_commit(sector_addr, sector);
+	drop_sector();
+	if (ok) {
+		stats.commits++;
+		image_written = true;
+	}
+	return ok;
+}
+
+// W 4 (MK22): data into the EEPROM image, through a pending sector per 4 KB (commit_ee)
+static void ee_write(void)
+{
+	const hal_flash_map_t *m = map();
+	uint32_t addr = be32(&req[2]);
+	uint32_t len = be16(&req[6]);
+	if (len > req_len - 8u) {
+		len = (uint32_t)req_len - 8u;
+	}
+	if (m == NULL || addr >= EE_IMAGE_SIZE || len > EE_IMAGE_SIZE - addr) {
+		refuse();
+		return;
+	}
+	for (uint32_t i = 0; i < len; ) {
+		uint32_t a = m->openfw_eeprom + addr + i;
+		uint32_t base = a & ~(STORAGE_SECTOR - 1u);
+		if (sector != NULL && !(sector_ee && sector_addr == base)) {
+			if (!sector_ee) {
+				drop_sector();		// a W 1 sector left pending: the protocol mixed up
+				refuse();
+				return;
+			}
+			if (!commit_sector()) {
+				refuse();
+				return;
+			}
+		}
+		if (sector == NULL) {
+			bool cal;
+			if (!writable(base, &cal) || cal || (sector = storage_buffer_acquire()) == NULL) {
+				drop_sector();
+				refuse();
+				return;
+			}
+			if (!board.flash->read(base, sector, STORAGE_SECTOR)) {
+				drop_sector();
+				refuse();
+				return;
+			}
+			sector_addr = base;
+			sector_ee = true;
+			stats.pending = true;
+		}
+		uint32_t n = base + STORAGE_SECTOR - a < len - i ? base + STORAGE_SECTOR - a : len - i;
+		memcpy(sector + (a - base), &req[8 + i], n);
+		i += n;
+	}
+	ack();
+}
+
 static void cmd_write(void)
 {
 	uint8_t sub = req[1];
+	const hal_flash_map_t *mm = map();
+	// On an MK22 mapping W is the real write, its sector addresses MK22 flash image addresses (7.1)
+	bool mk = req[0] == 'W' && mk22(mm);
+	uint32_t shift = mk ? mm->openfw_flash : 0;
 
-	if (req[0] == 'W') {
+	if (sector_ee && !(mk && sub == 4)) {
+		commit_ee();
+	}
+	if (req[0] == 'W' && !mk) {
 		// The STM32 family's "fake write": acknowledged, nothing done (open-firmware-cps.md 2)
 		if (sub >= 1 && sub <= 4) {
 			ack();
@@ -399,6 +497,11 @@ static void cmd_write(void)
 	switch (sub) {
 	case 1: {
 		uint32_t addr = (((uint32_t)req[2] << 16) | ((uint32_t)req[3] << 8) | req[4]) * STORAGE_SECTOR;
+		if (mk && addr >= mm->openfw_eeprom) {
+			refuse();		// MK22 flash image addresses only
+			return;
+		}
+		addr += shift;
 		bool cal;
 		if (sector != NULL || !writable(addr, &cal)) {
 			drop_sector();
@@ -428,7 +531,7 @@ static void cmd_write(void)
 			len = (uint32_t)req_len - 8u;	// clipped to what came
 		}
 		for (uint32_t i = 0; i < len; i++) {
-			uint32_t a = addr + i;
+			uint32_t a = addr + shift + i;
 			if (a >= sector_addr && a < sector_addr + STORAGE_SECTOR && byte_ok(a)) {
 				sector[a - sector_addr] = req[8 + i];
 			}
@@ -441,22 +544,19 @@ static void cmd_write(void)
 			refuse();
 			return;
 		}
-		cps_openfw_vfo_written(sector_addr, sector, last_rx_ms);
-		// A settings area sector that would wipe or overwrite the radio's keys against the transfer rule (a tool
-		// without the area writes it 0xFF) is acknowledged and left as it is (codeplug-settings.md 6)
-		bool ok = codeplug_kv_commit(sector_addr, sector);
-		drop_sector();
-		if (!ok) {
+		if (!commit_sector()) {
 			refuse();
 			return;
 		}
-		stats.commits++;
-		image_written = true;
 		ack();
 		return;
 	}
-	case 4:		// EEPROM write: emulated in flash on our radios; the tools write it with 1-3 (2.2)
-		ack();
+	case 4:
+		if (mk) {
+			ee_write();	// the MK22's real EEPROM write
+			return;
+		}
+		ack();		// X 4: emulated in flash on the STM32 family; the tools write it with 1-3 (2.2)
 		return;
 	default:	// 7 WAV buffer: not offered
 		drop_sector();
@@ -567,6 +667,9 @@ static int needed(void)
 
 static void handle(size_t n)
 {
+	if (sector_ee && req[0] != 'W' && req[0] != 'X') {
+		commit_ee();		// a read or control after W 4 writes sees them stored
+	}
 	stats.requests++;
 	stats.last = req[0];
 	stats.session = true;
@@ -678,6 +781,9 @@ void cps_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
 		process(true, stall);
 	}
 	if (len == 0) {
+		if (sector_ee && stall) {
+			commit_ee();	// W 4 writes, then quiet
+		}
 		// Tick: a long quiet ends the session
 		if (stats.session && (now_ms - last_rx_ms) > CPS_SESSION_MS) {
 			end_session();

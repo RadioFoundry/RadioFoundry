@@ -91,3 +91,8 @@ extra = [
 [hil]
 display = "128x64x1"
 features = ["USB", "DEBUGLINK"]
+
+# The open-firmware CPS radio types qdmr knows the radio by (docs/spec/cps-protocol.md 2.2), as board.c's hal_cps_t
+# reports it (MK22 mapping, open-firmware-cps.md 7.1)
+[cps]
+radio_types = [0]
