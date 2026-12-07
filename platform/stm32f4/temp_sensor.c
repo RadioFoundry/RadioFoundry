@@ -33,7 +33,7 @@ bool stm32_ts_view_line(uint8_t i, char *buf, uint8_t len)
 	const stm32_ts_cal_t *c = stm32_ts_cal();
 	switch (i) {
 	case 0:
-		dl_fmt(buf, len, "mcu_temp_cal=%s", c->factory ? "factory" : "typical");
+		dl_fmt(buf, len, "mcu_temp_cal=%s", c->factory ? "factory" : c->one_point ? "one_point" : "typical");
 		return true;
 	case 1:		// the words as read, even when implausible: 65535 on an erased part
 		dl_fmt(buf, len, "mcu_temp_cal_raw=%u,%u", (unsigned)c->cal1, (unsigned)c->cal2);

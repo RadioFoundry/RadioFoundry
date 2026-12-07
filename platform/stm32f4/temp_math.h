@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The STM32F4's internal temperature sensor (ADC1_IN16) in 0.1 C: linear between the two factory calibration points
-// in system memory, or the data sheet's typical slope when they are missing or implausible (a clone part has none;
-// docs/spec/hardware-dm1701.md 11.4). Pure arithmetic, no registers, so the host tests run it.
+// in system memory; with only TS_CAL1 plausible, the typical slope through that one point; with neither, the data
+// sheet's typical slope alone (docs/spec/radio-features.md 5.8.2, docs/spec/hardware-dm1701.md 11.4). Pure arithmetic, no registers, so the host tests run it.
 #ifndef PLATFORM_STM32F4_TEMP_MATH_H
 #define PLATFORM_STM32F4_TEMP_MATH_H
 
@@ -31,12 +31,18 @@
 
 typedef struct {
 	uint16_t cal1, cal2;	// the factory words as read
-	bool factory;		// both plausible: used; else the typical slope
+	bool factory;		// both plausible: used, linear between them
+	bool one_point;		// only CAL1 plausible: the typical slope through it; neither: the typical slope alone
 } stm32_ts_cal_t;
+
+static inline bool stm32_ts_cal1_plausible(uint16_t cal1)
+{
+	return cal1 >= STM32_TS_CAL1_MIN && cal1 <= STM32_TS_CAL1_MAX;
+}
 
 static inline bool stm32_ts_cal_plausible(uint16_t cal1, uint16_t cal2)
 {
-	if (cal1 < STM32_TS_CAL1_MIN || cal1 > STM32_TS_CAL1_MAX || cal2 <= cal1) {
+	if (!stm32_ts_cal1_plausible(cal1) || cal2 <= cal1) {
 		return false;	// erased (0xFFFF), zero, or CAL2 not above CAL1
 	}
 	uint16_t span = (uint16_t)(cal2 - cal1);
@@ -45,7 +51,9 @@ static inline bool stm32_ts_cal_plausible(uint16_t cal1, uint16_t cal2)
 
 static inline stm32_ts_cal_t stm32_ts_cal_make(uint16_t cal1, uint16_t cal2)
 {
-	stm32_ts_cal_t c = { cal1, cal2, stm32_ts_cal_plausible(cal1, cal2) };
+	bool both = stm32_ts_cal_plausible(cal1, cal2);
+	// A part can have CAL1 and a blank CAL2 (the DM-1701's MCU: docs/spec/hardware-dm1701.md 11.4)
+	stm32_ts_cal_t c = { cal1, cal2, both, !both && stm32_ts_cal1_plausible(cal1) };
 	return c;
 }
 
@@ -62,6 +70,8 @@ static inline int16_t stm32_ts_c10(const stm32_ts_cal_t *c, uint16_t raw)
 	if (c->factory) {
 		t = STM32_TS_CAL1_C * 10 + stm32_ts_div_round(((int32_t)raw - c->cal1) * (STM32_TS_CAL2_C - STM32_TS_CAL1_C) * 10,
 							     (int32_t)c->cal2 - c->cal1);
+	} else if (c->one_point) {
+		t = STM32_TS_CAL1_C * 10 + ((int32_t)raw - c->cal1) * 100 / STM32_TS_TYP_X10;	// the typical slope from CAL1
 	} else {
 		t = 250 + ((int32_t)raw - STM32_TS_TYP_RAW25) * 100 / STM32_TS_TYP_X10;	// as before the calibration
 	}

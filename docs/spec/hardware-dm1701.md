@@ -29,6 +29,7 @@ Register-level HR_C6000 behavior is in `modem-hrc6000.md` and is not repeated he
 | Item | Value |
 |---|---|
 | MCU | STM32F405VGTx, LQFP100, Cortex-M4F, 1 MB flash, 128 KB SRAM (0x20000000), 64 KB CCM RAM (0x10000000), 4 KB backup SRAM (unused) |
+| IDCODE | `0x0009A413` read from a DM-1701: device 0x413 (STM32F405/407), revision field 0x0009, which is not one of the revision codes ST documents for this device (they are 0x1000 and up). TS_CAL1 reads a valid word and TS_CAL2 reads blank (0xFFFF): one factory temperature point (11.4). It may be a compatible part from another maker. 144 MHz is under the F405's 168 MHz rating, but a compatible part's limits are not known, so the heat and current at 144 MHz are checked on the radio (1.2.1) |
 | FPU | single precision, hard float ABI (fpv4-sp-d16) |
 | NVIC priority bits | 4 (16 levels); priority grouping 4 (all preemption) |
 | RTOS tick | 1 kHz (SysTick); a separate 1 kHz HAL time base runs on TIM14 at priority 3 |
@@ -58,7 +59,13 @@ back to the PLL.
 RadioFoundry builds the table above (72 MHz, the default) or a 144 MHz profile, chosen at build time with
 `STM32_SYSCLK_MHZ` ([build-config.md](../build-config.md#board-build-variables); `platform/stm32f4/clock_math.h`). The
 board keeps its HSE order (bypass first on the DM-1701, crystal first on the MD-UV380, `boards/uv380_family/system_uvf.c`).
-The 144 MHz profile is untested on the radio.
+The 144 MHz profile is the one M17 voice needs on this radio (below); the 72 MHz default is kept as the recovery build.
+
+Why M17 needs 144 MHz: the voice codec's decode of one 20 ms frame took 18.3 ms on average at 72 MHz with peaks of 22 to
+23 ms (the build's `-O2`), too long for live receive, and 8.6 ms on average with peaks of 15.1 ms at 144 MHz. A build for
+M17 voice sets `STM32_SYSCLK_MHZ=144`. The core runs at about twice the 72 MHz default and heats the die more, so the
+over-temperature monitor ([radio-features.md](radio-features.md) 5.8) stays on in these builds, reading the sensor
+as 11.4 describes. The battery current at 144 MHz is not yet measured against 72 MHz.
 
 | Item | 72 MHz | 144 MHz |
 |---|---|---|
@@ -1455,11 +1462,13 @@ calibration values):
 | TS_CAL2 | 0x1FFF7A2E | sensor reading at 110 C |
 | VREFINT_CAL | 0x1FFF7A2A | internal reference at 30 C (not used) |
 
-RadioFoundry reads the temperature linearly between the two points (`platform/stm32f4/temp_math.h`). The ADC's reference
-is VDDA, 3.3 V on this radio, as at calibration, so VREFINT isn't needed. A part whose words are missing or implausible
-(0xFFFF, 0, TS_CAL2 not above TS_CAL1, TS_CAL1 outside 0.6-0.95 V or a slope outside 1.5-5 mV/C: a clone, 14.1) falls
-back to the data sheet's typical slope: 943 counts at 25 C, 3.1 counts per C (0.76 V and 2.5 mV/C at 3.3 V), coarse.
-The debug link says which (`board.mcu_temp_cal=factory` or `typical`, `board.mcu_temp_cal_raw`) and gives the reading
+RadioFoundry reads the temperature from these words by the rule in [radio-features.md](radio-features.md) 5.8
+(`platform/stm32f4/temp_math.h`). The ADC's reference is VDDA, 3.3 V on this radio, as at calibration, so VREFINT isn't
+needed. The DM-1701 measured so far (IDCODE revision 0x0009, 1.1) has TS_CAL1 and a blank TS_CAL2, so it reads one
+point: the data sheet's typical slope through TS_CAL1 at 30 C, 3.1 counts per C, a little better than the typical slope
+alone and still coarse. A part with neither word plausible (0xFFFF, 0, TS_CAL1 outside 0.6-0.95 V: a clone, 14.1) gets
+the typical slope alone, 943 counts at 25 C (0.76 V and 2.5 mV/C at 3.3 V).
+The debug link says which (`board.mcu_temp_cal=factory`, `one_point` or `typical`, `board.mcu_temp_cal_raw`) and gives the reading
 (`board.mcu_temp_c10`); the diagnostics page shows it in whole degrees. The sensor reads the die, which runs warmer than
 the case. The over-temperature monitor acts on it ([radio-features.md](radio-features.md) 5.8).
 
@@ -1687,7 +1696,7 @@ can't tell the two apart that way. The differences that matter here:
 | Difference | APM32F407 | Effect on RadioFoundry |
 |---|---|---|
 | NVIC priority bits | 3 (8 levels; Geehy datasheet V1.1, 4.3.1) | Each priority keeps its top 3 bits: 4 and 5, 6 and 7 share a level. The RTOS syscall level must be even, or the kernel's start-up check fails every boot ([gotchas.md](gotchas.md) 13.11) |
-| ADC and temperature calibration in system memory | missing (user reports) | the temperature reading checks the words and falls back to the typical slope (11.4, `board.mcu_temp_cal=typical`) |
+| ADC and temperature calibration in system memory | missing (user reports) | the temperature reading checks the words and falls back to the typical slope (11.4, `board.mcu_temp_cal=one_point` or `typical`) |
 | Internal flash programming | differs (user reports) | the application never writes internal flash; the vendor bootloader programs it |
 | ST-LINK | doesn't recognize the part (user reports) | debug probes only |
 

@@ -832,8 +832,11 @@ decides, `radio_sm.c` `thermal_poll` acts). A board without the reading leaves t
 | Halt | 80 C or more for 3 s in a row, or the first reading after start-up at 80 C or more | never: only a reset | 5.8.1 |
 
 Why these points: the STM32F405's junction limit is 105 C (the -6 temperature range), and the sensor reads the die.
-The sensor reads warmer than the case. The warning leaves 40 C of margin, the halt 25. The readings are approximate (the factory calibration, or a typical slope
-on a part without one: each radio's hardware page), and so are the points. The first reading halting at once keeps a
+The sensor reads warmer than the case. The warning leaves 40 C of margin, the halt 25. The readings are approximate, and so are the points. An STM32F4 board
+(`platform/stm32f4/temp_math.h`) reads the sensor by what the part's factory calibration words hold: both plausible,
+linear between the two points (30 C and 110 C); only the 30 C word plausible, the data sheet's typical slope (3.1 counts
+per C) through that one point; neither, the typical slope alone (943 counts at 25 C), the coarsest. Each radio's hardware
+page says which its part gives. The first reading halting at once keeps a
 reset loop from cooking the radio.
 
 #### 5.8.1 The halt
