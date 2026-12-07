@@ -320,10 +320,12 @@ list when none was sent, or for a list since changed, gets nothing.
 | C_NACKD Reg_Denied | the area is denied; hunt |
 | none (NRand_NR tries) | the record stays as it was; tries again after 30 s |
 
-C_NACKD MS_Not_Registered to any other request (6.4.4.1.12) means the TSCC has no record of the radio: it registers
-again before asking for anything else.
+C_NACKD MS_Not_Registered to a request other than registration or de-registration (6.4.4.1.12) means the TSCC has no
+record of the radio: it registers again before asking for anything else.
 
-De-registration is the same request with Reg_Dereg 0. After it the engine doesn't register again until restarted.
+De-registration is the same request with Reg_Dereg 0. Only C_ACKD Reg_Accepted from REGI completes it (6.4.6).
+Other acknowledgements, including a late reply to a canceled status, leave it pending. After successful
+de-registration the engine doesn't register again until restarted.
 
 ### 7.3 Calls (6.6.1, 6.6.2.2)
 

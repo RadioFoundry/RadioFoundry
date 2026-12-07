@@ -1021,15 +1021,24 @@ static void test_deregister(void)
 	t3_ms_t ms;
 	setup(T3_OPT_PRIVATE, true);
 	camp_registered(&ms);
+	CHECK(t3_ms_status(&ms, T, CALLER, false, 37), "status starts");
+	frames(&ms, 2);
+	CHECK(nsent == 1 && sent[0].op == T3_OP_C_RAND && sent[0].u.rand.kind == T3_SK_STATUS &&
+	      sent[0].u.rand.dst == CALLER, "status request sent");
 	CHECK(t3_ms_deregister(&ms, T), "de-registration starts");
 	frames(&ms, 2);
-	CHECK(nsent == 1 && sent[0].u.rand.kind == T3_SK_REGISTRATION && sent[0].u.rand.options == 0,
+	CHECK(nsent == 2 && sent[1].op == T3_OP_C_RAND && sent[1].u.rand.kind == T3_SK_REGISTRATION &&
+	      sent[1].u.rand.options == 0,
 	      "de-registration C_RAND");
-	t3_csbk_t a = ack(T3_OP_C_ACKD, T3_RC_REG_ACCEPTED, OWN, T3_ID_REGI);
+	t3_csbk_t a = ack(T3_OP_C_ACKD, T3_RC_MS_ACCEPTED, OWN, CALLER);
+	rx(&ms, 1, &a);
+	CHECK(ms.ax.result == T3_RES_PENDING && !ms.deregistered,
+	      "late status ACK: result %s, deregistered %d", t3_res_name(ms.ax.result), ms.deregistered);
+	a = ack(T3_OP_C_ACKD, T3_RC_REG_ACCEPTED, OWN, T3_ID_REGI);
 	rx(&ms, 1, &a);
 	CHECK(ms.ax.result == T3_RES_DONE && ms.deregistered, "de-registered");
 	frames(&ms, 200);
-	CHECK(nsent == 1, "doesn't register again");
+	CHECK(nsent == 2, "doesn't register again");
 	CHECK(!t3_ms_deregister(&ms, T), "nothing to de-register");
 }
 
