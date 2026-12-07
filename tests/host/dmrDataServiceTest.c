@@ -323,6 +323,8 @@ static void testDataAllCall(void)
 	decodeTx = true;
 }
 
+static const dmrDataPacket_t *txPacket(void);
+
 static void testRawShortTx(void)
 {
 	static const uint8_t data[] = { 0xAA, 0xBB, 0xCC };
@@ -333,9 +335,9 @@ static void testRawShortTx(void)
 	CHECK(dmrDataServiceSendShortData(false, RADIO_A, OUR_ID, data, sizeof(data), 2) == 1);
 	runMainTask(10);
 	CHECK(lastTxCount == 4);
-	const dmrBurst_t *header = &lastTx[2];
-	CHECK((header->dataType == DMR_TYPE_DATA_HEADER) && (header->payload[0] == DMR_DPF_RAW_SHORT) &&
-			(header->payload[1] == 0xA1) && (header->payload[8] == 0x01) && (header->payload[9] == 40));
+	const dmrDataPacket_t *packet = txPacket();
+	CHECK((packet != NULL) && (packet->dpf == DMR_DPF_RAW_SHORT) && (packet->sap == DMR_SAP_SHORT_DATA) &&
+			(packet->blocksToFollow == 1) && (packet->padBits == 40));
 
 	int heard = packetsHeard;
 	rxBursts(lastTx, lastTxCount);
