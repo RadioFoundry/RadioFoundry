@@ -46,7 +46,7 @@ static bool sec_read(uint32_t addr, void *buf, uint32_t len)
 	return true;
 }
 static const hal_system_t sys = { .read = sys_read };
-static const hal_cps_t cps_info = { .radio_type = radio_type, .rom_base = 0x08000000u, .rom_size = sizeof(rom),
+static hal_cps_t cps_info = { .radio_type = radio_type, .rom_base = 0x08000000u, .rom_size = sizeof(rom),
 				    .security_read = sec_read };
 static band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480000000, true } };
 const board_t board = { .name = "test", .bands = bands, .band_count = 2, .power_count = 9, .flash = &sim_flash,
@@ -753,6 +753,85 @@ static void test_bad_requests(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// The MK22 mapping (hal_cps_t.mk22) on a map whose images sit at 1 MB, as an MK22 radio with a 1 MB data flash has them:
+// W writes for real, W 4 into the EEPROM image through a pending sector, area 1 and W sector addresses below the images
+// are flash image addresses; X and the window's own addresses keep working as before
+static const hal_flash_map_t map_mk22 = {
+	.settings_addr = 0x112000u, .settings_size = 0x2000u, .journal_addr = 0x110000u,
+	.openfw_eeprom = 0x100000u, .openfw_flash = 0x120000u, .openfw_end = 0x220000u,
+};
+
+static bool w_req(const uint8_t *r, size_t len)
+{
+	request(r, len, 0);
+	return out_len == 2 && out[0] == r[0] && out[1] == r[1];
+}
+
+static void test_mk22(void)
+{
+	sim_flash_create(0x220000u, &map_mk22);
+	for (uint32_t i = 0x100000u; i < 0x220000u; i++) {
+		if (i < 0x110000u || i >= 0x120000u) {
+			sim_flash_data[i] = (uint8_t)(i * 7u + 1u);
+		}
+	}
+	boot();
+	cps_info.mk22 = true;
+	uint8_t b[64];
+	// Area 1 below the images: the flash image from 0; at the window: the window
+	CHECK(read_block(1, 0x7B000u, 16, b) && memcmp(b, &sim_flash_data[0x120000u + 0x7B000u], 16) == 0);
+	CHECK(read_block(1, 0x120000u + 0x7B000u, 16, b) && memcmp(b, &sim_flash_data[0x120000u + 0x7B000u], 16) == 0);
+	CHECK(read_block(2, 0x3780u, 16, b) && memcmp(b, &sim_flash_data[0x103780u], 16) == 0);
+	CHECK(r_nak(1, 0xFFFF0u, 0x20));	// across the images' start
+	// The radio info: type 8 here (the test's), the flash id by the 1 MB flash image
+	uint8_t inf[46];
+	CHECK(read_block(9, 0, sizeof(inf), inf) && inf[40] == 0x14 && inf[41] == 0x40);
+	// W 4: two writes into one EEPROM sector, then one into the next; a read after them sees all three stored
+	uint8_t w[8 + 32] = { 'W', 4, 0, 0, 0x37, 0x80, 0, 32 };
+	memset(w + 8, 0xA5, 32);
+	CHECK(w_req(w, sizeof(w)));
+	w[5] = 0xA0;
+	memset(w + 8, 0x5A, 32);
+	CHECK(w_req(w, sizeof(w)));
+	w[4] = 0x40; w[5] = 0x00;
+	memset(w + 8, 0x3C, 32);
+	CHECK(w_req(w, sizeof(w)));
+	CHECK(read_block(2, 0x3780u, 64, b));
+	CHECK(b[0] == 0xA5 && b[31] == 0xA5 && b[32] == 0x5A && b[63] == 0x5A);
+	CHECK(sim_flash_data[0x104000u] == 0x3C && sim_flash_data[0x10401Fu] == 0x3C);
+	CHECK(sim_flash_data[0x104020u] == (uint8_t)(0x104020u * 7u + 1u));
+	// W 1-3: a flash image sector by its MK22 address
+	uint8_t p1[5] = { 'W', 1, 0, 0, 0x7B };
+	CHECK(w_req(p1, sizeof(p1)));
+	uint8_t d[8 + 16] = { 'W', 2, 0, 0x07, 0xB1, 0xB0, 0, 16 };
+	memset(d + 8, 0x77, 16);
+	CHECK(w_req(d, sizeof(d)));
+	uint8_t c3[2] = { 'W', 3 };
+	CHECK(w_req(c3, sizeof(c3)));
+	CHECK(sim_flash_data[0x120000u + 0x7B1B0u] == 0x77 && sim_flash_data[0x120000u + 0x7B1BFu] == 0x77);
+	// W 1 at a window address is refused (MK22 addresses only); X still takes the window
+	uint8_t p2[5] = { 'W', 1, 0, 0x01, 0x9B };
+	request(p2, sizeof(p2), 0);
+	CHECK(is_nak());
+	CHECK(x_prepare((0x120000u + 0x7C000u) / 4096u) && x_commit());
+	// W 4 then quiet: committed by the tick
+	w[4] = 0x50; w[5] = 0x00;
+	memset(w + 8, 0x11, 32);
+	CHECK(w_req(w, sizeof(w)));
+	now += 2000;
+	cps_feed(NULL, 0, now);
+	CHECK(sim_flash_data[0x105000u] == 0x11);
+	// Without the flag: W is the fake write again
+	cps_info.mk22 = false;
+	w[4] = 0x60;
+	CHECK(w_req(w, sizeof(w)));
+	now += 2000;
+	cps_feed(NULL, 0, now);
+	CHECK(sim_flash_data[0x106000u] == (uint8_t)(0x106000u * 7u + 1u));
+	CHECK(sim_flash_violations() == 0);
+	sim_flash_free();
+}
+
 int main(void)
 {
 	populate();
@@ -770,6 +849,7 @@ int main(void)
 	test_settings_area();
 	sim_flash_free();
 	test_no_map();
+	test_mk22();
 	printf("# cpsTest %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
 	return failures ? 1 : 0;
 }

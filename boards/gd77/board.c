@@ -25,6 +25,21 @@ static const band_t bands[] = {
 
 static const char *const power_names[] = { "L", "H" };
 
+#if CONFIG_CPS_OPENFW
+// open-firmware-cps.md 4: type 0, the first MK22 radio, as the open firmware reports this one, so qdmr picks its MK22
+// driver: W writes, the EEPROM through W 4 and R 2, flash image addresses from 0 (7.1). On a 1 MB data flash the
+// window's images are above those addresses (storage_gd77.h), which RadioFoundry's own tools keep using with X
+static uint32_t cps_radio_type(void)
+{
+	return 0;
+}
+
+static const hal_cps_t cps = {
+	.radio_type = cps_radio_type,
+	.mk22 = true,
+};
+#endif
+
 const board_t board = {
 	.name = "GD-77",
 	.caps = CAP_KEYPAD | (CONFIG_DMR ? CAP_DMR : 0),
@@ -42,6 +57,9 @@ const board_t board = {
 	.radio = &gd77_radio,
 	.power = &gd77_power,
 	.flash = &gd77_flash,
+#if CONFIG_CPS_OPENFW
+	.cps = &cps,
+#endif
 #if CONFIG_BEEP || CONFIG_DMR
 	.audio = &gd77_audio,
 #endif
