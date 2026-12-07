@@ -48,10 +48,11 @@ static uint8_t remember_sent(sfrRunner_t *r, const sfrBurst_t *b)
 {
 	sfrRunnerSent_t *s = &r->sent[r->sent_next];
 	uint8_t idx = r->sent_next;
+	uint8_t length = (b->length <= sizeof(s->payload)) ? b->length : sizeof(s->payload);
 
 	r->sent_next = (uint8_t)((r->sent_next + 1) % SFR_RUNNER_ECHO_NUM);
-	s->length = (b->length <= sizeof(s->payload)) ? b->length : sizeof(s->payload);
-	memcpy(s->payload, b->payload, s->length);
+	memcpy(s->payload, b->payload, length);
+	s->length = b->length;
 	s->kind = b->kind;
 	s->type = b->type;
 	s->ms = 0;
@@ -89,7 +90,7 @@ static bool is_echo(const sfrRunner_t *r, const sfrBurst_t *b, uint32_t now_ms)
 	for (int i = 0; i < SFR_RUNNER_ECHO_NUM; i++) {
 		const sfrRunnerSent_t *s = &r->sent[i];
 
-		if ((s->ms != 0) && ((now_ms - s->ms) < SFR_RUNNER_ECHO_MS) && (s->kind == b->kind) &&
+		if ((s->length <= sizeof(s->payload)) && (s->ms != 0) && ((now_ms - s->ms) < SFR_RUNNER_ECHO_MS) && (s->kind == b->kind) &&
 		    (s->type == b->type) && (s->length == b->length) && (memcmp(s->payload, b->payload, b->length) == 0)) {
 			return true;
 		}

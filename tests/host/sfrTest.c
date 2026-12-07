@@ -356,12 +356,26 @@ static void testRunnerEchoPayloadBounds(void)
 	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_RPT_STANDARD, SFR_FRAMING_MS, 0);
 	sfrRunner_t r;
 	sfrBurst_t out = voice(0, 0);
+	dmr_burst_t in;
 
 	sfrRunnerStart(&r, &runnerModem, &cfg, NULL);
 	out.length = SFR_BURST_PAYLOAD_MAX + 1;
 	CHECK(sfrRunnerNetBurst(&r, &out, 1000) == 0, "outbound burst accepted");
 	sfrRunnerPoll(&r, 1000);
-	CHECK(r.sent[0].length == SFR_BURST_PAYLOAD_MAX, "echo payload length is bounded");
+	CHECK(r.sent[0].length == SFR_BURST_PAYLOAD_MAX + 1, "oversized length is preserved as invalid");
+	sfrRunnerEvent(&r, DMR_EV_TX_SLOT_STARTED, NULL, 1030);
+
+	memset(&in, 0, sizeof(in));
+	in.kind = DMR_BURST_VOICE;
+	in.voice_index = 0;
+	in.sync = DMR_SYNC_MS;
+	in.cc = 1;
+	in.ts = 1;
+	in.crc_ok = true;
+	in.in_step = true;
+	in.len = SFR_VOICE_LENGTH;
+	sfrRunnerEvent(&r, DMR_EV_BURST_RX, &in, 1040);
+	CHECK(r.stats.rx_echo == 0, "oversized payload is not matched by its stored prefix");
 }
 
 static void testEngineLossAndTot(void)
