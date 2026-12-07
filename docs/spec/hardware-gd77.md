@@ -321,18 +321,23 @@ foreign region guard, the first-boot ownership mark, record versions and CRCs ar
 ([settings-store.md](settings-store.md)); the board adds nothing to them.
 
 A 1 MB part (JEDEC capacity code 0x14, measured on a GD-77 that ran the open firmware) has no room for these areas.
-There the core gets a read-only window over the open firmware's codeplug where that firmware keeps it, the MK22 mapping
-of [open-firmware-cps.md](open-firmware-cps.md) 7.1 (`storage_gd77.c` `map_inplace`, `flash_gd77.c` `rd_inplace`):
+There the core gets a window over the open firmware's codeplug where that firmware keeps it, the MK22 mapping of
+[open-firmware-cps.md](open-firmware-cps.md) 7.1 (`storage_gd77.c` `map_inplace`, `flash_gd77.c` `rd_inplace`), with
+the settings ring in the EEPROM (6.3):
 
 | Window | Reads |
 |---|---|
 | 0x100000-0x10FFFF | the EEPROM, address - 0x100000 (the open-firmware EEPROM image) |
-| 0x110000-0x11FFFF | erased bytes (the journal's place: no rewrite pending) |
+| 0x110000-0x111FFF | erased bytes (the journal's place: no rewrite pending) |
+| 0x112000-0x113FFF | the settings ring: the EEPROM at 0xC000-0xDFFF, written and erased (0xFF) by the core |
+| 0x114000-0x11FFFF | erased bytes |
 | 0x120000-0x21FFFF | the NOR, address - 0x120000 (the open-firmware flash image) |
 
-The driver offers no write and no erase there, so the settings run from RAM and nothing on either chip changes: the
-channels, zones and contacts the open firmware's CPS wrote are used as they are, and going back to that firmware finds
-them untouched.
+The driver writes and erases only the settings ring (`gd77_inplace_writable`, and `gd77_eeprom_write` checks the
+EEPROM range again). The codeplug stays read only: the channels, zones and contacts the open firmware's CPS wrote are
+used as they are, a channel edited on the radio is not stored, and going back to that firmware finds them untouched.
+Before 2026-12-07 the window had no settings ring and the settings ran from RAM: the VFO frequency, the channel and
+every setting were lost at power off.
 
 ### 6.3 EEPROM
 
@@ -342,8 +347,9 @@ them untouched.
 | Address | 7-bit 0x50 (0xA0 / 0xA1) on I2C bus A, shared with the AT1846S | U |
 | RadioFoundry's driver | `drivers/flash/i2c_eeprom`, acknowledge polling, reads in 64-byte transactions so the AT1846S never waits long | |
 
-RadioFoundry only reads the EEPROM: the factory calibration (6.4) and, for diagnostics and a future import, the radio's own
-logical codeplug space (`gd77_logical_read`):
+RadioFoundry reads the factory calibration (6.4) and, for diagnostics and a future import, the radio's own logical
+codeplug space (`gd77_logical_read`). It writes the EEPROM only on a radio with a 1 MB data flash, and only its settings
+ring at 0xC000-0xDFFF (below):
 
 | Logical address | Stored in | Tag |
 |---|---|---|
@@ -353,9 +359,18 @@ logical codeplug space (`gd77_logical_read`):
 EEPROM 0x0B1B0-0x0B1B3 holds the target address of an interrupted rewrite of a data flash sector of that codeplug (0 or
 0xFFFFFFFF when none), to be rebuilt from the copy at data flash 0x00D000 (U). RadioFoundry leaves both alone.
 
-Settings stay on the data flash, not in the EEPROM's free top (0xB1B4-0xFFFF). The core's settings ring already
-spreads wear over 128 slots. At the bus's 100 kHz, reading even a 2-sector ring (8 KB) from the EEPROM takes about
-0.75 s, and start-up reads the ring twice (the region guard, then the settings load).
+On a data flash of 2 MB and up the settings stay there, not in the EEPROM: the core's settings ring spreads wear over
+128 slots, and at the bus's 100 kHz reading even a 2-sector ring (8 KB) from the EEPROM takes about 0.75 s, twice at
+start-up (the region guard, then the settings load).
+
+A 1 MB data flash has no room for them, so the settings ring is 2 sectors of the EEPROM at 0xC000-0xDFFF (32 slots of
+256 bytes; a save writes 2). Measured on the bench GD-77 (ran the open firmware, then an earlier RadioFoundry):
+0xB000-0xBFFF and 0xE000-0xFFFF erased, 0xC000-0xDFFF holding "OSET" settings slots in RadioFoundry's format, so an
+earlier RadioFoundry already kept its ring there; the core takes those records only when their layout is the current
+one. Not 0xE000-0xEFFF: in the EEPROM image that is the codeplug's own settings area
+([codeplug-settings.md](codeplug-settings.md)). An erase writes 64 pages of 0xFF (about 0.35 s), a slot 4 pages; the
+driver lets go of the bus between pages, so the AT1846S waits at most one write cycle. Start-up reads the ring from the
+EEPROM, about 1.5 s more than from the NOR.
 
 ### 6.4 Factory calibration
 
