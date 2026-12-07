@@ -2726,6 +2726,50 @@ static int air_superframe_lcs(uint8_t out[][9], int max)
 	return n;
 }
 
+// Talker alias and GPS LCs anywhere in a complete transmitted call: headers, embedded LCs and terminator
+static void air_metadata_lcs(unsigned *alias, unsigned *gps)
+{
+	dmr_emb_rx_t rx;
+	uint8_t lc[9];
+
+	*alias = *gps = 0;
+	dmr_emb_rx_reset(&rx);
+	for (unsigned i = 0; i < sim.air_count; i++) {
+		sim_air_t *a = &sim.air[i];
+		bool have = false;
+
+		if (a->kind == DMR_BURST_VOICE_LC_HEADER)
+			have = dmr_lc_decode_full(a->payload, DMR_RS_MASK_VOICE_HEADER, lc) >= 0;
+		else if (a->kind == DMR_BURST_TERMINATOR_LC)
+			have = dmr_lc_decode_full(a->payload, DMR_RS_MASK_TERMINATOR, lc) >= 0;
+		else if (a->kind == DMR_BURST_VOICE && a->voice_index >= 1 && a->voice_index <= 4)
+			have = dmr_emb_rx_push(&rx, a->emb, a->lcss, lc);
+		if (!have)
+			continue;
+		uint8_t flco = lc[0] & 0x3F;
+
+		if (flco >= DMR_FLCO_TA_HEADER && flco <= DMR_FLCO_TA_BLOCK3)
+			(*alias)++;
+		else if (flco == DMR_FLCO_GPS)
+			(*gps)++;
+	}
+}
+
+static void tx_metadata_call(const dmr_call_config_t *c, unsigned *alias, unsigned *gps)
+{
+	dmr_gps_t position = { .err = 1, .lat = 450000000, .lon = -900000000 };
+
+	setup(c);
+	dmr_call_set_tx_gps(&position);
+	dmr_call_ptt(true);
+	run_ms(360 * 10);
+	dmr_call_ptt(false);
+	run_ms(1200);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+	air_metadata_lcs(alias, gps);
+	dmr_call_set_tx_gps(NULL);
+}
+
 static void test_tx_alias(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -3127,6 +3171,31 @@ static void test_crypt_tx(void)
 	run_ms(700);
 	for (unsigned k = 0; k < sim.air_count; k++)
 		CHECK(sim.air[k].kind != DMR_BURST_VOICE && sim.air[k].kind != DMR_BURST_VOICE_LC_HEADER);
+}
+
+static void test_privacy_tx_metadata(void)
+{
+	dmr_call_config_t c = base_cfg();
+	unsigned alias, gps;
+
+	strcpy(c.tx_alias, "Q0TEST Charlie");
+	c.tx_alias_format = DMR_TA_ISO8;
+	tx_metadata_call(&c, &alias, &gps);
+	CHECK(alias > 0 && gps > 0);
+
+	c.privacy = privacy_xor;
+	c.tx_fid = DMR_PRIVACY_FID;
+	c.tx_svc = DMR_SVC_PRIVACY;
+	tx_metadata_call(&c, &alias, &gps);
+	CHECK(alias == 0 && gps == 0);
+
+	c.privacy = NULL;
+	c.tx_crypt_alg = 0x25;
+	c.tx_crypt_key_id = 5;
+	c.crypt = crypt_hook;
+	c.crypt_mi = crypt_mi;
+	tx_metadata_call(&c, &alias, &gps);
+	CHECK(alias == 0 && gps == 0);
 }
 
 static void test_pi_header_and_emergency(void)
@@ -3909,6 +3978,7 @@ int main(void)
 	test_pi_header_and_emergency();
 	test_crypt_hook();
 	test_crypt_tx();
+	test_privacy_tx_metadata();
 	test_private_calls();
 	test_basic_privacy();
 	test_gps_lc();
