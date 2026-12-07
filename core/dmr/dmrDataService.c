@@ -748,15 +748,13 @@ static void ipStart(bool group, uint32_t dst, uint8_t protocol, const uint8_t *l
 	}
 }
 
-// Our confirmed text known delivered without its link ACK (the TMS ACK came): no more tries, and the next packet to
-// that radio takes the next N(S), as after an ACK
+// Our confirmed text known delivered without its link ACK (the TMS ACK came): no more tries
 static void ipDelivered(void)
 {
 	if (txPending && !txRunning && (txKind == TXK_IP))
 	{
 		txPending = false;
 	}
-	nsSet(ipx.dst, ipx.ns + 1);
 	ipx.sms = false;// the caller ends the message
 	ipx.state = IPX_IDLE;
 }
@@ -1003,7 +1001,6 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 			{
 				txPending = false;// the retry it made needless
 			}
-			nsSet(ipx.dst, ipx.ns + 1);
 			ipFinish(DMR_REQ_OK);
 			return true;
 		case 2:
@@ -1025,7 +1022,6 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 			if (again == 0)
 			{
 				stats.ipCnfAcks++;// nothing to send again: as an ACK
-				nsSet(ipx.dst, ipx.ns + 1);
 				ipFinish(DMR_REQ_OK);
 			}
 			else
@@ -2228,6 +2224,11 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 		if (started)
 		{
 			txPending = false;
+			if ((txKind == TXK_IP) && ipx.confirmed)
+			{
+				// Reserve the next N(S) even if the ACK is lost. Retries keep ipx.ns.
+				nsSet(ipx.dst, ipx.ns + 1);
+			}
 			stats.txLists++;
 			stats.txLastKind = txKind;
 			stats.txLastMs = (now != 0) ? now : 1;

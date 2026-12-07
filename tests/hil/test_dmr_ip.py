@@ -269,7 +269,8 @@ def test_udp_off_net_tx(radio, sdr_bench, pytestconfig, ip_settings, ars_off):
 def test_confirmed_tx_unanswered(radio, sdr_bench, pytestconfig, ip_settings, ars_off):
     """Confirmed for the bench's ID, 2 tries: the C_HEAD (DPF 3, A set, F set, an N(S), FSN 1000) with every block
     (each with its serial number and a CRC-9 the bench's independent check accepts), no response, the whole packet
-    again with F clear and the same N(S), then failed. In direct mode each ends with a data terminator LC."""
+    again with F clear and the same N(S), then failed. The next datagram advances N(S). In direct mode each ends
+    with a data terminator LC."""
     freq, cc, own, _ = _setup(radio, pytestconfig)
     radio.link.ip_settings("auto", "rules", 2, [BENCH_ID])
     before, after, pkts, heard = _send_and_listen(
@@ -296,6 +297,12 @@ def test_confirmed_tx_unanswered(radio, sdr_bench, pytestconfig, ip_settings, ar
         warnings.warn("the bench modem heard no first try whole: the CRC-9 / CRC-32 not checked on air")
     if not any(r.get("dt") == 2 for r in heard):
         warnings.warn("no data terminator LC heard after the confirmed packets")
+
+    before, after, pkts, _ = _send_and_listen(
+        radio, sdr_bench, freq, cc, lambda: radio.link.ip_send(BENCH_ID, SRC_PORT, DST_PORT, PAYLOAD[::-1]), 16)
+    assert after["ip.result"] == "failed" and after["ip.cnf_tx"] - before["ip.cnf_tx"] == 2, (before, after)
+    next_headers = _ours(pkts, own)
+    assert next_headers and all(p.get("ns") == ((mine[0]["ns"] + 1) & 7) for p in next_headers), next_headers
 
 
 @contextlib.contextmanager
