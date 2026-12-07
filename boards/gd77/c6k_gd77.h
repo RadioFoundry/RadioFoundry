@@ -29,6 +29,8 @@ extern const uint8_t gd77_c6k_row_count;
 
 // After hrc6000_power_on_init_clock: the board's microphone wiring, auxiliary tables and register values
 bool gd77_c6k_board_init(hrc_t *dev);
+// After hrc6000_dmr_enter: this radio's DMR receive values
+bool gd77_c6k_dmr_rx(hrc_t *dev);
 // The codec set for PCM playback: the DAC to the line out (0xE2 bit 1), LINEOUT2 on (0xE0 bit 3); in DMR also the
 // I2S bits of 0x22 kept set
 bool gd77_c6k_pcm_out(hrc_t *dev, bool dmr);
