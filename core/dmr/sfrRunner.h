@@ -29,10 +29,10 @@
 #define SFR_RUNNER_ECHO_MS	250U	// a burst heard that went on air less than this long ago is our own echo (gotchas 14.2)
 #define SFR_RUNNER_ECHO_NUM	8
 
-// Every burst heard on the inbound slot, for a host. header_lc: send a voice LC header made from this LC before it
-// (a call heard without its header), else NULL. A voice burst's superframe LC is sfrRunnerCallLc()
+// Every burst heard on the inbound slot, for a host. actions are SFR_UP_*; call_lc is the announced call's LC.
 typedef struct {
-	void (*burst)(void *ctx, const sfrBurst_t *b, const uint8_t *header_lc, int16_t rssi_dbm);
+	void (*burst)(void *ctx, const sfrBurst_t *b, const uint8_t *call_lc, uint8_t actions, uint8_t fill_first,
+		      int16_t rssi_dbm);
 	void (*lost)(void *ctx);	// the call stopped without its terminator (send DMR_LOST)
 	void *ctx;
 } sfrRunnerUplink_t;

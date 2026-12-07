@@ -10,6 +10,7 @@
 #include "hotspot/mmdvm.h"
 #include "hotspot/hotspot.h"
 #include "hotspot/hotspotSfr.h"
+#include "hotspot/hotspotUplink.h"
 #include "hotspot/dmrDataFrame.h"
 #include "dmr/dmrData.h"
 #include "dmr/fec/dmrFec.h"
@@ -96,6 +97,28 @@ static int count_out(uint8_t cmd, int from)
 		n += out[i].b[2] == cmd;
 	}
 	return n;
+}
+
+static int next_out(uint8_t cmd, int from)
+{
+	for (int i = from; i < out_count; i++) {
+		if (out[i].b[2] == cmd) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+static bool out_lc_is(int i, uint8_t type, const uint8_t *want)
+{
+	uint8_t info[12], lc[9];
+
+	if ((i < 0) || (out[i].b[3] != (uint8_t)(MMDVM_DMR_SYNC_DATA | type))) {
+		return false;
+	}
+	dmrFecBptcDecode(out[i].b + 4, info);
+	return dmr_lc_decode_full(info, (type == DMR_TYPE_VOICE_LC_HEADER) ? DMR_RS_MASK_VOICE_HEADER :
+				  DMR_RS_MASK_TERMINATOR, lc) >= 0 && memcmp(lc, want, 9) == 0;
 }
 
 static bool reply(uint8_t kind, uint8_t cmd, int from)
@@ -629,6 +652,149 @@ static void test_echo_and_late_entry(void)
 	slots(60);
 }
 
+static void test_uplink_faults(void)
+{
+	uint8_t voice[DMR_VOICE_BYTES], lc[9], mid[6], cc, lcss;
+	bool pi;
+	dmr_emb_rx_t emb;
+	int fill_p = -1, o, p;
+
+	// A missing voice burst is silence-filled so the host still sees A-F in order.
+	sfr_on();
+	o = out_count;
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+	rx_voice(0, 0x10, LC1, 1);
+	rx_then_wait();
+	rx_voice(1, 0x11, LC1, 1);
+	rx_then_wait();
+	slots(2);
+	rx_voice(3, 0x13, LC1, 1);
+	rx_then_wait();
+	static const uint8_t ordered[] = { 0x41, 0x20, 0x01, 0x02, 0x03 };
+
+	for (unsigned i = 0; i < sizeof(ordered); i++) {
+		p = next_out(MMDVM_DMR_DATA1, o);
+		CHECK(p >= 0 && out[p].b[3] == ordered[i]);
+		if ((p >= 0) && (out[p].b[3] == 0x02)) {
+			fill_p = p;
+		}
+		o = p + 1;
+	}
+	if (fill_p >= 0) {
+		hotspot_frame_voice(out[fill_p].b + 4, voice);
+	}
+	CHECK(fill_p >= 0 && memcmp(voice, HOTSPOT_UPLINK_SILENCE, sizeof(voice)) == 0);
+
+	// A repeated A is not the start of another superframe.
+	sfr_on();
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+	rx_voice(0, 0x18, LC1, 1);
+	rx_then_wait();
+	o = out_count;
+	rx_voice(0, 0x18, LC1, 1);
+	rx_then_wait();
+	CHECK(count_out(MMDVM_DMR_DATA1, o) == 0);
+
+	// A header followed by B starts with a silent A, and B-E carry that call's embedded LC.
+	sfr_on();
+	o = out_count;
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+	for (uint8_t i = 1; i <= 4; i++) {
+		rx_voice(i, (uint8_t)(0x20 + i), LC1, 1);
+		rx_then_wait();
+	}
+	static const uint8_t from_a[] = { 0x41, 0x20, 0x01, 0x02, 0x03, 0x04 };
+	dmr_emb_rx_reset(&emb);
+	bool got_lc = false;
+
+	for (unsigned i = 0; i < sizeof(from_a); i++) {
+		p = next_out(MMDVM_DMR_DATA1, o);
+		CHECK(p >= 0 && out[p].b[3] == from_a[i]);
+		if ((p >= 0) && (out[p].b[3] >= 1) && (out[p].b[3] <= 4)) {
+			for (int j = 0; j < 6; j++) {
+				mid[j] = (uint8_t)((out[p].b[17 + j] << 4) | (out[p].b[18 + j] >> 4));
+			}
+			CHECK(dmrFecEmbDecode((uint16_t)((mid[0] << 8) | mid[5]), &cc, &pi, &lcss) >= 0 && cc == 1);
+			got_lc |= dmr_emb_rx_push(&emb, mid + 1, lcss, lc);
+		}
+		o = p + 1;
+	}
+	CHECK(got_lc && memcmp(lc, LC1, sizeof(lc)) == 0);
+
+	// Late entry is announced with a made header, then silence from A through the burst before F.
+	sfr_on();
+	o = out_count;
+	rx_voice(0, 0x30, NULL, 1);
+	rx_then_wait();
+	for (uint8_t i = 1; i < 6; i++) {
+		rx_voice(i, (uint8_t)(0x30 + i), LC1, 1);
+		rx_then_wait();
+	}
+	static const uint8_t late[] = { 0x41, 0x20, 0x01, 0x02, 0x03, 0x04, 0x05 };
+
+	for (unsigned i = 0; i < sizeof(late); i++) {
+		p = next_out(MMDVM_DMR_DATA1, o);
+		CHECK(p >= 0 && out[p].b[3] == late[i]);
+		o = p + 1;
+	}
+
+	// A new call closes the announced call before its header goes up.
+	sfr_on();
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+	rx_voice(0, 0x40, LC1, 1);
+	rx_then_wait();
+	o = out_count;
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC2, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+	p = next_out(MMDVM_DMR_LOST1, o);
+	CHECK(p >= 0);
+	p = next_out(MMDVM_DMR_DATA1, p + 1);
+	CHECK(out_lc_is(p, DMR_TYPE_VOICE_LC_HEADER, LC2));
+
+	// The terminator sent up belongs to the open call, even if the received payload does not.
+	sfr_on();
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+	rx_voice(0, 0x50, LC1, 1);
+	rx_then_wait();
+	o = out_count;
+	rx_lc(DMR_BURST_TERMINATOR_LC, LC2, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+	CHECK(out_lc_is(next_out(MMDVM_DMR_DATA1, o), DMR_TYPE_TERMINATOR_LC, LC1));
+
+	// A rejected voice position still refreshes the loss timer.
+	sfr_on();
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+	for (uint8_t i = 0; i < 6; i++) {
+		rx_voice(i, (uint8_t)(0x60 + i), LC1, 1);
+		rx_then_wait();
+	}
+	o = out_count;
+	slots(8);
+	rx_voice(3, 0x70, LC1, 1); // four positions after F: rejected by the RF de-duplicator
+	slot();
+	slots(3);
+	CHECK(count_out(MMDVM_DMR_LOST1, o) == 0);
+	slots(8);
+	CHECK(count_out(MMDVM_DMR_LOST1, o) == 1);
+
+	// Voice whose LC never became known never opened a call at the host, so it gets no DMR_LOST.
+	sfr_on();
+	o = out_count;
+	rx_voice(0, 0x80, NULL, 1);
+	rx_then_wait();
+	rx_voice(1, 0x81, NULL, 1);
+	rx_then_wait();
+	slots(14);
+	CHECK(count_out(MMDVM_DMR_DATA1, o) == 0);
+	CHECK(count_out(MMDVM_DMR_LOST1, o) == 0);
+}
+
 static void test_vendor(void)
 {
 	const uint8_t *v;
@@ -747,6 +913,7 @@ int main(void)
 	test_silent_call();
 	test_rx_fec();
 	test_echo_and_late_entry();
+	test_uplink_faults();
 	test_vendor();
 	test_beacon();
 	printf("# " SUITE ": %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");

@@ -33,8 +33,10 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
   - Uplink: every burst heard on the inbound slot goes up as DMR_DATA1 (inbound TS1) or DMR_DATA2, framed as the
     simplex uplink frames them (headers and terminators from their LC, voice with the EMB of its position and the
     call's embedded LC in B-E); a call heard without its header gets a header made from the embedded LC first, once
-    voice F has given it. DMR_LOST1 / DMR_LOST2 300 ms after the last burst of a call without a terminator. Our own
-    repeat never goes up.
+    voice F has given it. Missing voice positions are silence-filled, including A through the late-entry position.
+    A DMR_LOST closes an announced call before the next call's header. DMR_LOST1 / DMR_LOST2 follows 300 ms after
+    the last burst of a call without a terminator; a call that was never announced gets none. Our own repeat never
+    goes up.
   - Downlink: either slot's DMR_DATA command feeds the outbound slot (both space bytes carry its space, up to 16).
     Each frame is ACKed or NAKed: 6 RF busy (an inbound call is being repeated; the rest of a stream an RF call cut
     into), 5 full, 4 a burst type that can't be sent. Idle bursts and repeated terminators are ACKed and dropped.
