@@ -247,6 +247,24 @@ static void testEngineRepeat(void)
 	CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, t + 60) == SFR_RX_IGNORED, "extra terminator");
 }
 
+static void testEngineEmbeddedOwner(void)
+{
+	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_RPT_STANDARD, SFR_FRAMING_MS, 0);
+	sfrEngine_t e;
+	sfrBurst_t b, out;
+
+	sfrEngineInit(&e, &cfg);
+	b = data(DMR_TYPE_VOICE_LC_HEADER, LC1);
+	CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, 0) == SFR_RX_REPEATED, "talker A header");
+	b = voice(0, 0xA1);
+	CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, 60) == SFR_RX_REPEATED, "talker A voice A");
+	CHECK(sfrEngineOutboundSlot(&e, 90, &out) == SFR_TX_BURST, "talker A header sent");
+	b = data(DMR_TYPE_VOICE_LC_HEADER, LC2);
+	CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, 120) == SFR_RX_REPEATED, "talker B header collision");
+	CHECK(sfrEngineOutboundSlot(&e, 150, &out) == SFR_TX_BURST && out.kind == SFR_BURST_VOICE &&
+	      memcmp(sfrEngineTxLc(&e), LC1, SFR_LC_LENGTH) == 0, "talker A voice A keeps talker A LC");
+}
+
 static void testEngineLossAndTot(void)
 {
 	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_RPT_STANDARD, SFR_FRAMING_MS, 0);
@@ -841,6 +859,7 @@ int main(void)
 	testSync();
 	testDedup();
 	testEngineRepeat();
+	testEngineEmbeddedOwner();
 	testEngineLossAndTot();
 	testEngineNetwork();
 	testMmdvm();
