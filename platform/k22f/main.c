@@ -6,6 +6,9 @@
 #include "config.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#if CONFIG_WATCHDOG
+#include "hal_watchdog.h"
+#endif
 
 void app_start(void);	// core/app: creates the tasks
 
@@ -14,8 +17,17 @@ int main(void)
 	board_rf_safe();		// transmitter off before anything that could hang (docs/spec/crash-log.md 8)
 	NVIC_SetPriorityGrouping(0);	// all 4 bits preemption (FreeRTOS needs this)
 	k22f_time_init();
+#if CONFIG_WATCHDOG
+	hal_watchdog_start();		// the LPO's clock: unaffected by the clock switch below
+#endif
 	board_early_init();		// the clock switch keeps the time base going (time.c)
+#if CONFIG_WATCHDOG
+	hal_watchdog_feed();
+#endif
 	app_start();
+#if CONFIG_WATCHDOG
+	hal_watchdog_feed();		// the start-up task's first work runs before the idle task does
+#endif
 	vTaskStartScheduler();
 	for (;;) {
 	}

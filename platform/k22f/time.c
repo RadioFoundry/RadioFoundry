@@ -10,6 +10,11 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "config.h"
+#if CONFIG_WATCHDOG
+#include "hal_watchdog.h"
+#include "app/watchdog.h"
+#endif
 
 static uint64_t ms;		// whole milliseconds
 static uint32_t rem;		// cycles past the last whole millisecond
@@ -79,9 +84,27 @@ void hal_delay_ms(uint32_t ms_)
 {
 	if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
 		vTaskDelay(pdMS_TO_TICKS(ms_));
-	} else {
-		hal_delay_us(ms_ * 1000u);
+		return;
 	}
+	for (uint32_t i = 0; i < ms_; i++) {
+		hal_delay_us(1000u);
+#if CONFIG_WATCHDOG
+		hal_watchdog_feed();	// before the scheduler no idle task feeds it (watchdog.md 1)
+#endif
+	}
+}
+
+// The tick interrupt: the hang check first (crash-log.md 1.1), here rather than in the tick hook, which xTaskResumeAll
+// also calls from a task for ticks that came while the scheduler was suspended; the check needs the interrupted
+// task's frame on the PSP
+void xPortSysTickHandler(void);
+void SysTick_Handler(void);
+void SysTick_Handler(void)
+{
+#if CONFIG_WATCHDOG && CONFIG_CRASH_LOG
+	watchdog_tick();
+#endif
+	xPortSysTickHandler();
 }
 
 void vApplicationTickHook(void)
