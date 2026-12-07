@@ -82,7 +82,7 @@ A forum thread reports a 2023+ HD1 v2 on the HR_C7000, but posters contradict ea
 - STM32F405VG (Cortex-M4F, 1 MB flash, 192 KB SRAM including 64 KB CCM
   [st.com](https://www.st.com/en/microcontrollers-microprocessors/stm32f405vg.html)), HR_C6000, AT1846S, HX8302A display controller, 25Q128FV SPI flash, JS-H210 GPS on G models (unverified). 160x128 color TFT. The vendor bootloader takes
   the first 48 KB of internal flash, and the app starts at 0x0800C000 (unverified).
-- The AT1846S is on I2C. The MD-UV390 Plus (10 W) board layout differs somewhat (unverified).
+- The AT1846S is on I2C. 5 W and 10 W versions; "Plus" is the AES firmware line, sold at both powers.
 - The MD-UV390 is the same radio in a waterproof case. GPS is a hardware option; GPS firmware doesn't add GPS to a
   non-GPS radio (unverified).
 - FCC IDs POD-MDUV380 (granted 2018-10-19) and POD-MDUV390 (unverified).
@@ -91,7 +91,7 @@ A forum thread reports a 2023+ HD1 v2 on the HR_C7000, but posters contradict ea
   almost certainly wrong.
 - **RadioFoundry:** the same board family as the DM-1701 ([hardware-mduv380.md](hardware-mduv380.md) lists every difference).
   It needs a key map, no LCD row offset and its own panel-type table, battery and volume ADC scaling, power tables
-  (5 W and Plus 10 W, whose PA band select and backlight pins are swapped), its own DFU key and GPS on USART1 (PA10,
+  (5 W and 10 W, whose PA band select and backlight pins are swapped), its own DFU key and GPS on USART1 (PA10,
   power PA9; an earlier note here said USART3, which is the MD-380's). No new drivers.
 - Codec: the TYT and Retevis files from 18.11 to 219.74 (V/D non-GPS, P/S GPS) carry the same codec library as the
   DM-1701, with the same entry offsets, placed in the same flash sectors ([codec-mduv380.md](codec-mduv380.md)). The

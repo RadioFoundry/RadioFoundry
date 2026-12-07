@@ -58,7 +58,7 @@ file, TYT's and Retevis's, is encrypted with the same key (below).
 | 10 W P219.74 CSV-GPS AES 255 | `MD-UV390-10W-AES255(CSV-GPS)-P219.74.bin` | 1358336 | `bf98dc6ca9d888712924af75dd5eff7495de4ab82848f0701616e29eb9d5e5a2` | GPS, large contact list, 10 W, AES, 255 groups |
 | 10 W S219.74 GPS-REC AES 255 | `MD-UV390-10W-AES255(GPS-REC)-S219.74.bin` | 1369600 | `e6c696a3f1a6ac3d622559d7422efc97399b748aac8923a7440239b28c03a5c1` | GPS, recording build, 10 W, AES, 255 groups |
 
-TYT's 19.74 and 219.74 come in 5 W and 10 W ("Plus") builds; the 219.xx line is the AES build with 255 groups. The
+TYT's 19.74 and 219.74 come in 5 W and 10 W builds; the 219.xx line is the AES build with 255 groups. The
 header carries no model string, so a user must pick the file for their radio; for RadioFoundry any of them is only a
 codec donor and works on any MD-UV380 family radio, because the codec behaves identically in every build (below).
 
