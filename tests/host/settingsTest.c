@@ -1305,7 +1305,7 @@ static const uint8_t *saved_page1(uint16_t *n)
 // Our fork's earlier D-STAR builds stored a 448-byte settings_t under layout 1, its D-STAR fields at 408 where main
 // has aes_mi_res since. Their page 1 (212 bytes) moves those fields 4 bytes up. This one also carries what a radio
 // on 7 Dec had at 396-403: callsign text left over from a still older build, whose 'M' in t3_kill read as a Tier III
-// kill (the next commit stops that; here, only where the bytes land)
+// kill: it reads as none now (t3_check), and the rest of the text stays where it was
 static void test_settings_fork_dstar(void)
 {
 	uint8_t old[448];
@@ -1333,6 +1333,7 @@ static void test_settings_fork_dstar(void)
 	settings_get_stats(&st);
 	CHECK(st.load == SETTINGS_UPGRADED && st.seq == 5);
 	CHECK(s.squelch == 4 && s.vfo2_rx_hz == 446006250u && s.power_levels == 5);
+	CHECK(s.t3_stun == 0 && s.t3_kill == 0);				// 'Q' and 'M': neither is ours
 	CHECK(memcmp((const uint8_t *)&s + 236, &old[236], 396 - 236) == 0);	// page 1 to t3_stun, in place
 	CHECK(s.satellite_index == '0' && s.aprs_cp_freq == 'T' && s.sig_dmr[0] == 'S' && s.sig_dmr[1] == 'T');
 	CHECK(s.aes_mi_res == 0);					// that firmware reserved no MI position
@@ -1380,6 +1381,54 @@ static void test_settings_fork_dstar(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// t3_kill counts only as exactly SETTINGS_T3_KILLED, and t3_stun only as 0 or a word with SETTINGS_T3_STUN set: what
+// radio_sm.c writes. A real kill and stun survive a restart; other bytes there read as neither, and the next save
+// writes 0 over them
+static void test_settings_t3_strict(void)
+{
+	settings_t s, d;
+	settings_stats_t st;
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	settings_t *w = settings_begin();
+	w->t3_kill = SETTINGS_T3_KILLED;
+	w->t3_stun = (uint8_t)(SETTINGS_T3_STUN | (2u << 4) | 0x0Au);
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	boot();						// and another restart, saving nothing in between
+	settings_read(&s);
+	settings_get_stats(&st);
+	CHECK(st.load == SETTINGS_LOADED && s.t3_kill == SETTINGS_T3_KILLED && s.t3_stun == 0xAA);
+
+	static const uint8_t junk[][2] = {	// t3_stun, t3_kill
+		{ 'G', 'M' }, { 0x01, 0x03 }, { 0x7F, 0xFF }, { 0x00, 0x02 }, { 0x40, 0x81 },
+	};
+	for (unsigned i = 0; i < sizeof junk / sizeof junk[0]; i++) {
+		settings_defaults(&d);
+		d.squelch = 5;
+		d.t3_stun = junk[i][0];
+		d.t3_kill = junk[i][1];
+		sim_flash_create(FLASH_SIZE, &map);
+		put_record(&map, 0, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), sizeof d - SETTINGS_PAGE_BYTES,
+			   (const uint8_t *)&d + SETTINGS_PAGE_BYTES, true, true);
+		put_record(&map, 0, 1, 2, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &d, true, true);
+		boot();
+		settings_read(&s);
+		CHECK(s.squelch == 5 && s.t3_stun == 0 && s.t3_kill == 0);
+		CHECK(SETTINGS_FIELD(t3_kill) == 0);
+		// corrected on the next save, whatever it is for
+		settings_begin()->squelch = 6;
+		settings_end(2);
+		CHECK(settings_flush());
+		uint16_t n1;
+		const uint8_t *p1 = saved_page1(&n1);
+		CHECK(p1[396 - SETTINGS_PAGE_BYTES] == 0 && p1[397 - SETTINGS_PAGE_BYTES] == 0);
+	}
+	CHECK(sim_flash_violations() == 0);
+}
+
 int main(void)
 {
 	test_journal_basic();
@@ -1401,6 +1450,7 @@ int main(void)
 	test_settings_gateway_upgrade();
 	test_settings_power_levels();
 	test_settings_fork_dstar();
+	test_settings_t3_strict();
 	test_settings_bad_records();
 	test_settings_worn_sector();
 	test_write_across_sectors();

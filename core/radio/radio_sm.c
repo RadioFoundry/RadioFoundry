@@ -3967,7 +3967,7 @@ static void t3_keep_kill(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 	settings_t *st = settings_begin();
-	st->t3_kill |= SETTINGS_T3_KILLED;
+	st->t3_kill = SETTINGS_T3_KILLED;	// exactly: settings.c takes no other value as a kill
 	settings_end(now_ms);
 	sm->dmr_killed = true;
 	sm->view.dmr.killed = true;
@@ -8705,7 +8705,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	sm->view.squelch = RADIO_SQUELCH_DEFAULT;
 	settings_to_radio(&st, &sm->set);	// as saved (docs/spec/settings-store.md 3)
 #if CONFIG_DMR
-	sm->dmr_killed = (st.t3_kill & SETTINGS_T3_KILLED) != 0;	// a kill holds in a build without trunking too
+	sm->dmr_killed = st.t3_kill == SETTINGS_T3_KILLED;	// a kill holds in a build without trunking too
 	sm->view.dmr.killed = sm->dmr_killed;
 #endif
 #if CONFIG_DMR_TRUNK
