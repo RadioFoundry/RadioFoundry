@@ -21,6 +21,7 @@ typedef struct {
 	const sct_dmr_port_t *port;	// .send, .ready, .lock and .unlock: sct_board_* below, or the board's own over them
 	const char *ident;		// the identity's model prefix (sct_ident_init)
 	uint16_t ident_word;		// SCT_IDENT_WORD's data memory address (sct_ident_word), 0 for none
+	uint16_t ident_word_ok;		// ... its value in a supported software version
 	uint32_t boot_timeout_ms;
 	bool no_voice_ok;		// SCT_BOOT_NO_VOICE counts as booted: the DMR engine needs none of the voice set-up
 	uint8_t poll_ms;		// the task's pass

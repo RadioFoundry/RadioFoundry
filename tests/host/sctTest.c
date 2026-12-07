@@ -3143,7 +3143,8 @@ static void test_ident(void)
 	static const uint8_t cid[] = { 0x84, 0xA9, 0x61, 0x00, 0x0A, 0x23, SCT_F_Q_CID_SN, 0x08, 1, 2, 3, 4, 5, 6, 7, 8 };
 	static const uint8_t word[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x20, 0x3F, 0x12, 0x34, 0xA5, 0x01 };
 	CHECK(sct_ident_get(SCT_IDENT_WORD, &d) == 0);	// none named: an empty answer
-	sct_ident_word(0x1234);
+	CHECK(sct_ident_supported() == -1 && !sct_ident_version_unsupported());
+	sct_ident_word(0x1234, 0xA501);
 	CHECK(sct_ident_get(SCT_IDENT_WORD, &d) == -1);
 	sct_ident_step(&slot, 62760);
 	CHECK(nsent == 7 && sent[6].pkt[6] == SCT_F_Q_CID_SN);
@@ -3157,6 +3158,20 @@ static void test_ident(void)
 	sct_dmr_packet(word, sizeof(word), 92780);
 	sct_ident_step(&slot, 92780);
 	CHECK(!slot_held && sct_ident_get(SCT_IDENT_WORD, &d) == 2 && d[0] == 0xA5 && d[1] == 0x01);
+	CHECK(sct_ident_supported() == 1 && !sct_ident_version_unsupported());
+	sct_ident_word(0x1234, 0xA502);		// another version wanted: the same answer is now unsupported
+	CHECK(sct_ident_get(SCT_IDENT_WORD, &d) == -1 && sct_ident_supported() == -1);
+	// Asked again on a later pass (other queries may go first): answered with the same word
+	int asked = nsent;
+	for (uint32_t t = 92790; t < 92790 + 200000 && sct_ident_supported() < 0; t += 1000) {
+		sct_ident_step(&slot, t);
+		if (nsent != asked && sent[nsent - 1].pkt[6] == 0x3F) {
+			sct_dmr_packet(word, sizeof(word), t + 10);
+			sct_ident_step(&slot, t + 10);
+		}
+		asked = nsent;
+	}
+	CHECK(sct_ident_supported() == 0 && sct_ident_version_unsupported());
 	sct_dmr_modem.stop();
 }
 

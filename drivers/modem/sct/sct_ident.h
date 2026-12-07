@@ -27,11 +27,15 @@ typedef struct {
 } sct_ident_slot_t;
 
 void sct_ident_init(const char *prefix);	// codec='s chip prefix, "<chip>-", at most SCT_IDENT_PREFIX_MAX
-void sct_ident_word(uint16_t addr);	// SCT_IDENT_WORD's address; without one that answer stays empty
+// SCT_IDENT_WORD's address and the value a supported software version holds there (MSB first); without an address
+// that answer stays empty
+void sct_ident_word(uint16_t addr, uint16_t want);
 void sct_ident_step(const sct_ident_slot_t *slot, uint32_t now);	// from the modem task, while the chip runs
 // The bytes of answer q at *d and how many (the software version as printable text); -1 none yet. Asking for one
 // past SCT_IDENT_WORD starts the queries for the rest
 int sct_ident_get(uint8_t q, const uint8_t **d);
 const char *sct_ident_codec(void);	// board_t.modem_codec: "<chip>-<software version>", "<chip>-unknown" before
+int8_t sct_ident_supported(void);	// SCT_IDENT_WORD against its wanted value: 1 supported, 0 not, -1 not known (yet)
+bool sct_ident_version_unsupported(void);	// board_t.modem_version_unsupported: sct_ident_supported() == 0
 
 #endif

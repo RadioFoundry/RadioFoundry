@@ -455,7 +455,7 @@ The identity queries (Q_SW_VER, Q_PRO_STR, Q_HW_VER, Q_CID_SN, TYPE 3 with the r
 (`sct_ident.h`): the board calls `sct_ident_init` with its chip's prefix (`sct3258-`) and `sct_ident_step` from its
 modem task, and passes its field slot lock as two callbacks, so the module makes no RTOS calls. The software version
 is asked once the engine runs, for the debug link's `codec=` (`board_t.modem_codec`, `<chip>-unknown` until
-answered); the other three only once something reads them (`sct_ident_get`). One query is out at a time; one left
+answered); the other three only once something reads them (`sct_ident_get`). A board can also name a data memory word and the value a supported software version holds there (`sct_board_t.ident_word` and `ident_word_ok`): the word is read with the software version, and `sct_ident_version_unsupported` (`board_t.modem_version_unsupported`) reports a different value, so the air modes refuse PTT. Without a word the version counts as supported. One query is out at a time; one left
 unanswered for 200 ms is asked again a second later, three times, then waits 30 s for the next pass. A field doesn't start while the engine has a packet of its own out or queued (a frame, the start,
 WORK_MODE), and the chip's general-error ACK, which doesn't say which packet it answers, is the field's only while the
 engine has nothing out; otherwise the engine takes it and the field times out. A field with a length byte (`CHAN_D`)

@@ -156,7 +156,7 @@ void sct_board_init(const sct_board_t *b)
 	field_mutex = xSemaphoreCreateMutex();
 	sct_ident_init(b->ident);
 	if (b->ident_word != 0) {
-		sct_ident_word(b->ident_word);
+		sct_ident_word(b->ident_word, b->ident_word_ok);
 	}
 }
 

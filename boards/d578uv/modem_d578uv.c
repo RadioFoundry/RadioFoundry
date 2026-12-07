@@ -365,20 +365,6 @@ int d578uv_modem_identity(uint8_t q, const uint8_t **d)
 	return sct_ident_get(q, d);
 }
 
-int8_t d578uv_modem_supported(void)
-{
-	const uint8_t *w = NULL;
-
-	if (sct_ident_get(SCT_IDENT_WORD, &w) != 2)
-		return -1;
-	return w[0] == 0xA5 && w[1] == 0x01 ? 1 : 0;
-}
-
-bool d578uv_modem_version_unsupported(void)
-{
-	return d578uv_modem_supported() == 0;
-}
-
 // The chip's link for the modem task (sct_link.h)
 static sct_link_t chip_link = { .host = &host, .rx = &rx };
 
@@ -489,6 +475,7 @@ static const sct_board_t sct = {
 	.port = &port,
 	.ident = "sct3258-",
 	.ident_word = 0x7DF0,
+	.ident_word_ok = 0xA501,
 	.boot_timeout_ms = BOOT_TIMEOUT_MS,
 	.poll_ms = MODEM_POLL_MS,
 #if CONFIG_AIR

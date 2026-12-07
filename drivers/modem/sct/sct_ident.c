@@ -31,6 +31,7 @@ static struct {
 	uint32_t at;
 	uint32_t next_ms;	// none goes before this
 	uint16_t word;		// SCT_IDENT_WORD's address
+	uint16_t want;		// ... the value a supported version holds there
 } ident = { .n = { [SCT_IDENT_SW] = -1, [SCT_IDENT_PRO] = -1, [SCT_IDENT_HW] = -1, [SCT_IDENT_CID] = -1 } };
 
 static uint8_t *ident_buf(uint8_t q)
@@ -38,9 +39,10 @@ static uint8_t *ident_buf(uint8_t q)
 	return q == SCT_IDENT_SW ? (uint8_t *)ident.codec + ident.plen : ident.d[q - 1];
 }
 
-void sct_ident_word(uint16_t addr)
+void sct_ident_word(uint16_t addr, uint16_t want)
 {
 	ident.word = addr;
+	ident.want = want;
 	ident.n[SCT_IDENT_WORD] = addr != 0 ? -1 : 0;
 }
 
@@ -144,4 +146,19 @@ int sct_ident_get(uint8_t q, const uint8_t **d)
 const char *sct_ident_codec(void)
 {
 	return ident.codec;
+}
+
+int8_t sct_ident_supported(void)
+{
+	const uint8_t *w = NULL;
+
+	if (ident.word == 0 || sct_ident_get(SCT_IDENT_WORD, &w) != 2) {
+		return -1;
+	}
+	return (uint16_t)(w[0] << 8 | w[1]) == ident.want ? 1 : 0;
+}
+
+bool sct_ident_version_unsupported(void)
+{
+	return sct_ident_supported() == 0;
 }
