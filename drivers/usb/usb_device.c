@@ -28,6 +28,11 @@ enum { ITF_CDC_COMM, ITF_CDC_DATA, ITF_COUNT };
 #define REINIT_POLL_MS		100	// how often the USB task looks for a reinit asked for
 #define REATTACH_RETRY_MS	4000	// a reattach no host took is made again this much later
 #define REATTACH_TRIES		15	// for about a minute
+// A stuck IN endpoint: bytes waiting to go to the host, none taken for this long, and the host sending since. The
+// host is reading then (it sends requests), so the controller is wedged: the stack is reattached as at power-on
+// (cdc_reattach). Seen on a GD-77 in long CPS reads (2026-12-07): a reply lost 256 bytes, then nothing more went
+// out while requests still came in, until a power cycle
+#define TX_STUCK_MS		3000
 
 // docs/spec/hardware-dm1701.md 16: interrupt IN 0x82 (8 bytes), bulk OUT 0x01 / IN 0x81 (64 bytes)
 #define EP_CDC_NOTIFY		0x82
@@ -37,6 +42,9 @@ enum { ITF_CDC_COMM, ITF_CDC_DATA, ITF_COUNT };
 #define CDC_DATA_SIZE		64
 
 static volatile usb_mode_t mode = USB_MODE_SERIAL;
+static volatile uint32_t rx_ms;		// the last bytes from the host (ms)
+static volatile uint32_t tx_pending_ms;	// since when bytes wait to go out without one taken, 0 = none waiting
+static volatile uint32_t tx_stalls, write_timeouts;
 static SemaphoreHandle_t rx_ready;
 static volatile bool started;
 static volatile bool reinit_pending;	// cdc_reattach asked the USB task to start the stack again
@@ -280,9 +288,47 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
 
 // ---- Stack task and callbacks ----
 
+static uint32_t now_ms(void)
+{
+	uint32_t ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
+	return ms != 0 ? ms : 1u;	// 0 means none
+}
+
+// An IN transfer done: the host takes bytes, so whatever still waits isn't stuck
+void tud_cdc_tx_complete_cb(uint8_t itf)
+{
+	(void)itf;
+	if (tx_pending_ms != 0) {
+		tx_pending_ms = now_ms();
+	}
+}
+
+// Whether the IN endpoint is stuck (TX_STUCK_MS), from the USB task: bytes waiting since tx_pending_ms
+static bool tx_stuck(void)
+{
+	if (mode != USB_MODE_SERIAL || !tud_mounted() || !tud_cdc_connected() ||
+	    tud_cdc_write_available() >= CFG_TUD_CDC_TX_BUFSIZE) {
+		tx_pending_ms = 0;
+		return false;
+	}
+	uint32_t now = now_ms(), since = tx_pending_ms;
+	if (since == 0) {
+		tx_pending_ms = now;
+		return false;
+	}
+	return now - since >= TX_STUCK_MS && (int32_t)(rx_ms - since) > 0;
+}
+
+void usb_device_stats(uint32_t *stalls, uint32_t *timeouts)
+{
+	*stalls = tx_stalls;
+	*timeouts = write_timeouts;
+}
+
 void tud_cdc_rx_cb(uint8_t itf)
 {
 	(void)itf;
+	rx_ms = now_ms();
 	if (rx_ready != NULL) {
 		xSemaphoreGive(rx_ready);
 	}
@@ -306,6 +352,11 @@ static void usb_task(void *arg)
 			at = xTaskGetTickCount();
 		} else if (tries > 0 && tud_mounted()) {
 			tries = 0;			// the host has the port again
+		} else if (tries == 0 && tx_stuck()) {
+			tx_stalls++;
+			tx_pending_ms = 0;
+			tries = REATTACH_TRIES;		// at once (the first retry's wait is 0), then as a reattach asked for
+			at = xTaskGetTickCount();
 		}
 		if (tries > 0 && (xTaskGetTickCount() - at) >= pdMS_TO_TICKS(REATTACH_RETRY_MS) * (REATTACH_TRIES - tries)) {
 			// What a power-on does: the stack and the controller from reset, the host seeing an unplug for the gap.
@@ -418,7 +469,11 @@ static size_t cdc_write(const uint8_t *buf, size_t len)
 		if (n > 0) {
 			waited = 0;	// the time-out is for a host that stopped, not a slow one
 		} else {
-			if (!tud_cdc_connected() || (waited >= WRITE_TIMEOUT_MS)) {
+			if (!tud_cdc_connected()) {
+				break;
+			}
+			if (waited >= WRITE_TIMEOUT_MS) {
+				write_timeouts++;
 				break;
 			}
 			vTaskDelay(1);
