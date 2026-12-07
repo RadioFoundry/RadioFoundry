@@ -199,8 +199,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_dual_other_zone", "quick 7 ctx 1 zone+ ctx 1 wait:3000 tune:b fmrx" },
 	{ "home_dual_fm", "quick 7 ctx 3 2 ok wait:3000" },
 	// A P25 and an NXDN channel in the panes: the NAC, or the RAN and rate, where the chips are
-	{ "home_dual_p25", "p25 chkind:3,p25 up down quick 7 ctx 3 5 ok wait:3000" },
-	{ "home_dual_nxdn", "nxdn chkind:3,nxdn up down quick 7 ctx 3 5 ok wait:3000" },
+	{ "home_dual_p25", "p25 chkind:3,p25,Fire_Dispatch up down quick 7 ctx 3 5 ok wait:3000" },
+	{ "home_dual_t3", "t3 dlpos:3 quick 7 ctx 3 5 ok wait:3000" },
+	{ "home_dual_nxdn", "p25 nxdn chkind:3,nxdn,Public_Works chkind:5,p25,Fire_Dispatch up down quick 7 ctx 3 5 ok wait:3000" },
 	{ "home_dual_large_text", "ok 7 2 down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b rx:9991234,91,g" },
 	// A radio with a receiver per channel: calls on both at once, the second one muted
 	{ "home_dual_two_rx", "receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },

@@ -274,6 +274,15 @@ static void pane_fill(uint8_t i)
 			strcpy(t.name, c.name);
 			ui_sb_target(p->target, sizeof p->target, &t);
 		}
+#if CONFIG_DMR_TRUNK
+		// A Tier III channel: slot and color code are the site's, not the channel's; the system's name instead
+		static char sys_name[CODEPLUG_NAME_LEN + 1];
+		int sys = p->vfo ? -1 : ui_svc_t3_channel(p->number, &ch, NULL);
+		if (sys >= 0 && ui_svc_t3_name((uint8_t)sys, sys_name) && sys_name[0]) {
+			sb_str(&b, sys_name);
+			return;
+		}
+#endif
 		sb_str(&b, "TS");
 		sb_u32(&b, s->valid && s->ts ? s->ts : ch.timeslot ? ch.timeslot : 1u, 1);
 		sb_str(&b, " CC");

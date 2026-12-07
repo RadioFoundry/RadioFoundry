@@ -1018,6 +1018,7 @@ static const flow_t flows[] = {
 	  "screen=hub hides=Press_PTT", 1, false },
 	{ "T a known incoming caller is identified by name", "t3 dlpos:3", "t3ring:9991234",
 	  "screen=incoming-call shows=9991234 shows=Joe", 0, false },
+	{ "T dual watch: the pane names the system, not the site's slot", "t3 dlpos:3", "quick 7", "dual=1 sel=A shows=County hides=CC", 2, false },
 	{ "T Home while hunting", "t3 dlpos:3 t3state:hunt", "", "screen=home shows=Searching", 0, false },
 	{ "T Home hearing another system says so", "t3 dlpos:3 t3state:other", "",
 	  "screen=home shows=Other_system hides=Searching", 0, false },
