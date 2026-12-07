@@ -10,7 +10,6 @@
 #include "mbe/m17_codec_port.h"
 #include "hal_time.h"
 
-volatile bool m17_bench_count_hal_reads;
 volatile uint32_t m17_bench_loop_sink;
 
 // Frame 0 of the pinned c2fx 3200 chirp vector used by c2fxSeamTest.
@@ -94,7 +93,6 @@ bool m17_bench_run(c2fx_dec_t *dec, void *encoder, c2fx_scratch_t *scratch, int1
 
 	uint64_t dec_sum = 0;
 
-	m17_bench_count_hal_reads = true;
 	for (unsigned i = 0; i < PLAIN_DECODES; i++) {
 		uint32_t start = hal_cycles();
 
@@ -107,7 +105,6 @@ bool m17_bench_run(c2fx_dec_t *dec, void *encoder, c2fx_scratch_t *scratch, int1
 			result->dec_crc = pcm_crc32(pcm);
 		bench_yield();
 	}
-	m17_bench_count_hal_reads = false;
 	result->dec_mean = (uint32_t)(dec_sum / PLAIN_DECODES);
 
 	result->probe_cycles = measure_probe_cost();
