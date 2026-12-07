@@ -368,7 +368,7 @@ static void test_rf_call(void)
 	}
 	rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
 	rx_then_wait();
-	unsigned in_call = sim.air_count;
+	unsigned hang_start = sim.air_count;
 	rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);	// the second terminator: not repeated again
 	slots(6);
 
@@ -411,17 +411,27 @@ static void test_rf_call(void)
 		}
 	}
 	// The gap and the slots before the repeat started stay empty (received), never an idle burst (gotchas 14.4)
-	CHECK(air_count_kind(DMR_BURST_IDLE, 0) == 0 || air_find(DMR_BURST_IDLE, DMR_SYNC_TS2, 0) >= (int)in_call);
+	CHECK(air_count_kind(DMR_BURST_IDLE, 0) == 0 || air_find(DMR_BURST_IDLE, DMR_SYNC_TS2, 0) >= (int)hang_start);
 	CHECK(sim.empty_slots >= 1);
 	CHECK(sim.emb_lc_set && memcmp(sim.emb_lc, LC1, 9) == 0);
-	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+	bool hang_terminators = sim.cfg.cc == 1 && sim.air_count > hang_start;
+	for (unsigned i = hang_start; i < sim.air_count; i++) {
+		uint8_t lc[DMR_LC_BYTES];
+
+		hang_terminators = hang_terminators && sim.air[i].kind == DMR_BURST_TERMINATOR_LC &&
+			sim.air[i].sync == DMR_SYNC_TS2 && sim.air[i].ts == 2 && sim.air[i].host_crc &&
+			sim.air[i].len == DMR_LC_FULL_BYTES &&
+			dmr_lc_decode_full(sim.air[i].payload, DMR_RS_MASK_TERMINATOR, lc) >= 0 &&
+			memcmp(lc, LC1, DMR_LC_BYTES) == 0;
+	}
+	CHECK(hang_terminators);
 	st = status();
 	CHECK(st && (st[5] & MMDVM_STATUS_INBOUND_BUSY) == 0);	// busy ends with the terminator repeated, not the hang
 	CHECK(st && (st[13 + 11] & 0x01));			// still keyed: the hang
 
-	// The hang (1 s) with idle bursts, then unkeyed
+	// The hang (1 s) carries the ended call's LC, then the repeater unkeys
 	slots(40);
-	CHECK(air_count_kind(DMR_BURST_IDLE, 0) > 10);
+	CHECK(air_count_kind(DMR_BURST_IDLE, hang_start) == 0);
 	CHECK(!sim.tx_active && !hotspot_transmitting());
 	hotspot_sfr_view_t v;
 	hotspot_sfr_get_view(&v);
