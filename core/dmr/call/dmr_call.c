@@ -164,7 +164,7 @@ static struct {
 	bool rewoken;		// this key-up woke the repeater again after a voice start the modem gave up (tx_rewake)
 	bool tx_listening;	// this over hears the repeater between its bursts (the modem's tx_listen)
 	uint32_t tx_heard_ms;	// listening: the repeater's last burst heard during the over, or the over's first burst
-	bool drop_wait;		// the repeater dropped under our over: ended, the repeater woken once the modem is done
+	bool drop_wait;		// finish the dropped over, then wake the repeater once the modem is done
 	bool rpt_bursts;	// this channel's modem reports the repeater's bursts (BS sync), not only its slot numbers
 	bool rx_echo;		// the call heard (RXC_OTHER) is our own over echoed by the repeater (own_echo)
 	uint32_t permit_ms;	// the talk permit hold's start (TX_PERMIT)
@@ -1412,11 +1412,10 @@ static void tx_superframe_lc(void)
 		stats.tx_alias_lcs++;
 }
 
-// At a superframe boundary after PTT was let go: whether the source has a tail (an end tone) to send first. A
-// time-out ends the over at once, and a tail that doesn't end is cut after DMR_CALL_TX_TAIL_HOLDS boundaries
+// Only allow a source tail (an end tone) if the repeater is still up and the call has not timed out.
 static bool tx_tail_hold(void)
 {
-	return !s.tot_hit && s.tail_holds < DMR_CALL_TX_TAIL_HOLDS && s.source && s.source->busy &&
+	return !s.drop_wait && !s.tot_hit && s.tail_holds < DMR_CALL_TX_TAIL_HOLDS && s.source && s.source->busy &&
 	       s.source->busy(s.source->ctx);
 }
 
@@ -1910,8 +1909,7 @@ static void tx_poll(uint32_t now)
 			s.tx_end_ms = now;	// what the repeater sends from our ID next is this over's echo (rx_accept)
 			s.tx_end_seen = true;
 			s.drop_wait = true;
-			tx_terminate(now, tx_inflight());
-			break;
+			s.stop_req = true;	// let tx_fill finish through F before queuing the terminator
 		}
 		if (s.cfg.rmo && s.started == 0)
 			stall_ms += DMR_CALL_TX_ALIGN_GRACE_MS;
