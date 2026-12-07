@@ -18,7 +18,7 @@ A watchdog reset is a chip reset: the radio starts as at power-on. The transmitt
 early-boot RF-off step's job (`board_rf_safe`, [crash-log.md](crash-log.md)), not the watchdog's.
 
 Code: `hal/hal_watchdog.h`, `core/app/watchdog.c` (the feed), `platform/stm32f4/watchdog.c`,
-`platform/hrc7000/watchdog.c`, `core/debuglink/debuglink_watchdog.c` (bench tests).
+`platform/hrc7000/watchdog.c`, `platform/k22f/watchdog.c`, `core/debuglink/debuglink_watchdog.c` (bench tests).
 
 ## 1. The feed
 
@@ -40,6 +40,7 @@ number shows how close legitimate work comes to the timeout.
 |---|---|---|---|
 | STM32F4 | IWDG on the LSI RC oscillator, prescaler 64, reload 2500 | 5 s at the typical 32 kHz; 3.4 s at the data sheet's fastest LSI (47 kHz), 9.4 s at its slowest (17 kHz) | right after `stm32_sysboot_check()` |
 | HR_C7000 | the SoC watchdog at 0x14010000 (`WDT_BASE`, `platform/hrc7000/platform.h`) | 4 s (the 24 MHz crystal, measured; 2.1) | right after `hrc_clock_init()`, which turns off whatever the loader left |
+| K22F | WDOG on the 1 kHz LPO, prescaler 1, TOVAL 4000; counts in RUN and WAIT, not in STOP or while a debugger halts the core | 4 s nominal (the LPO is within a few percent; not yet measured) | in `main()` after `k22f_time_init()`, before the clock switch, which doesn't touch the LPO. Off by default on this platform (`CONFIG_WATCHDOG ?= n` in `platform/k22f/config.mk`) until confirmed on a radio. startup.c leaves the WDOG off with ALLOWUPDATE set, so it can be started and stopped (the stub entry stops it, 3) |
 
 ### 2.1 The HR_C7000 counter
 

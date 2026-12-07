@@ -30,7 +30,7 @@ enum { ITF_CDC_COMM, ITF_CDC_DATA, ITF_COUNT };
 #define REATTACH_TRIES		15	// for about a minute
 // A stuck IN endpoint: bytes waiting to go to the host, none taken for this long, and the host sending since. The
 // host is reading then (it sends requests), so the controller is wedged: the stack is reattached as at power-on
-// (cdc_reattach). Seen on a GD-77 in long CPS reads (2026-12-07): a reply lost 256 bytes, then nothing more went
+// (cdc_reattach). Seen on a bench radio in long CPS reads (2026-12-07): a reply lost 256 bytes, then nothing more went
 // out while requests still came in, until a power cycle
 #define TX_STUCK_MS		3000
 
