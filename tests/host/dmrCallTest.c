@@ -3755,7 +3755,24 @@ static void test_sfr_missed_sync_expires_slot_timing(void)
 	b.in_step = true;
 	sim_rx(&b);
 	run_ms(60);
-	for (int i = 1; i <= 6; i++) {
+	// A heard superframe keeps the slot timing through burst F, before the next burst A
+	rx_voice(0, 1, 2, DMR_SYNC_TS2, &frame, NULL, false);
+	run_ms(60);
+	for (int i = 1; i <= 5; i++) {
+		rx_voice((uint8_t)i, 1, 2, DMR_SYNC_NONE, &frame, NULL, false);
+		run_ms(60);
+	}
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(sim.tx_begins == 1 && sim.first_timing == DMR_TIMING_ALIGNED);
+	dmr_call_ptt(false);
+	run_ms(2000);
+
+	// Burst A missed twice: sync-less bursts inherit the slot for one superframe, not for ever
+	setup(&c);
+	sim_rx(&b);
+	run_ms(60);
+	for (int i = 1; i <= 12; i++) {
 		rx_voice((uint8_t)(i % 6), 1, 2, DMR_SYNC_NONE, &frame, NULL, false);
 		run_ms(60);
 	}

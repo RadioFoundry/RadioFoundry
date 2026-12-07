@@ -97,6 +97,8 @@ static struct {
 	bool any_seen;
 	uint32_t slots_ms;	// last burst whose sync gave its slot number (TS1 / TS2 / BS), our CC
 	bool slots_seen;
+	uint32_t slot_rx_ms;	// last burst of ours with a known slot, sync or inherited: SFR start timing
+	bool slot_rx_seen;
 #if CONFIG_SFR
 	sfrDedup_t sfr_dd;	// SFR user, both copies heard: the voice burst last taken, of either copy
 #endif
@@ -450,7 +452,7 @@ static bool sfr_direct(const dmr_burst_t *b)
 static dmr_timing_t dmo_timing(uint32_t now, uint32_t align_ms)
 {
 	if (sfr_user())
-		return elapsed(now, s.slots_ms, s.slots_seen, DMR_CALL_ALIGN_MS) ? DMR_TIMING_OWN : DMR_TIMING_ALIGNED;
+		return elapsed(now, s.slot_rx_ms, s.slot_rx_seen, DMR_CALL_ALIGN_MS) ? DMR_TIMING_OWN : DMR_TIMING_ALIGNED;
 	return elapsed(now, s.last_activity_ms, s.activity_seen, align_ms) ? DMR_TIMING_OWN : DMR_TIMING_ALIGNED;
 }
 
@@ -1173,9 +1175,14 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		return;
 	bool slot_known = ts_known(b);
 
+	// Only a sync renews the slot numbers, so sync-less bursts inherit them for one superframe and no longer
 	if (slot_known && b->sync != DMR_SYNC_MS && b->sync != DMR_SYNC_NONE) {
 		s.slots_ms = now;
 		s.slots_seen = true;
+	}
+	if (slot_known && b->sync != DMR_SYNC_MS) {
+		s.slot_rx_ms = now;
+		s.slot_rx_seen = true;
 	}
 	// An SFR user hearing only the repeat drops the talker's own copy; one hearing both takes either slot
 	if (sfr_user() && !sfr_both() && sfr_direct(b)) {
