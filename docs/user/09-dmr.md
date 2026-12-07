@@ -291,6 +291,9 @@ been checked against another radio yet ([Radio reference](23-radios.md)).
   fail with an 8-bit key: use **ETSI** or **TMS** ([Messages](10-messages-and-signaling.md)). 16-bit basic privacy has no form for data, so with a 16-bit key
   the radio sends no text messages or other data: a message you send fails. Scrambled data the radio can't read is
   not shown.
+- Your talker alias and GPS position are not sent during a basic privacy or AES call. Those items would be readable
+  because they ride in a clear part of the call, so RadioFoundry leaves them out. A radio that expects them in the
+  clear will not receive them.
 - **\***, **6** turns privacy on for your calls ("Privacy on for now"). Home shows "Priv". **Back** on Home turns it
   off again.
 
@@ -320,7 +323,7 @@ to radios of other makes; on the others another make plays the first moments and
 
 What AES does not do:
 
-- The radio IDs, the talkgroup and the talker alias stay readable to anyone listening.
+- The radio IDs and talkgroup stay readable to anyone listening.
 - A recorded over can be played back on air later, and nothing tells the listener it is a replay.
 - A clear call on an AES channel is still played.
 - Anyone with the radio and a USB cable can read the keys from its codeplug. If a radio is lost, give everyone new
@@ -364,14 +367,15 @@ and one of these asks for it:
 | The codeplug: a channel's talker alias setting for its timeslot set to APRS or Both | calls on that channel |
 
 The codeplug setting is the one to use when radios are programmed from a computer: nothing has to be set on the radio. This works on a radio without APRS, and on a radio
-without a GPS when you set a fixed position. Every other superframe carries it, taking turns with your
-talker alias.
+without a GPS when you set a fixed position. On a call without privacy, every other superframe carries it, taking
+turns with your talker alias. It is not sent during a basic privacy or AES call because it would be in the clear.
 
 ## Talker alias
 
 The receive screen shows the talker alias other radios send, as it arrives. **Settings > Talk & listen > Show talker
 alias** turns this off. The radio sends your callsign from the codeplug (8 characters) as your own alias when the
-channel's talker alias setting in the codeplug asks for it.
+channel's talker alias setting in the codeplug asks for it and the call has no privacy. It is not sent during a basic
+privacy or AES call because it would be in the clear.
 
 ## Roaming
 

@@ -885,7 +885,8 @@ computed over the ciphertext, so a receiver without the key still checks and ack
 
 - Not yet checked against a commercial portable on air: whether its first header carries SAP 9 or the real SAP, and
   octets 4-5.
-- Talker alias and the embedded LC are still sent in the clear.
+- The voice LC, including source and destination IDs, is still sent in the clear. Our privacy-protected voice calls do
+  not send the clear talker-alias or GPS Info LCs.
 
 ## 14. Tests
 
