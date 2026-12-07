@@ -506,7 +506,7 @@ def test_vfo_step_setting(home):
     if core.get("bcast") == "1":
         skip("state", "in the broadcast band the step is the FM broadcast step's")
     before = core["vfo_step_hz"]
-    row = "ok 7 3 down down down"
+    row = "ok 7 3 down down down down"
     values = 11 if "AM_RX" in r.features() else 10     # 8.33 kHz is listed with air band receive
     settings_keys(r, row + " ok")
     try:
@@ -816,7 +816,7 @@ def test_factory_reset(home):
     r.version()     # known before the restart: reconnect() checks a radio on another port against it
     zones = r.core().get("zone_count")
     tune = None     # (trims as found, the one saved for the test), on a radio with radio tuning and a settings ring
-    if r.core().get("tune") is not None:
+    if r.link.view(["power"]).get("tune") is not None:
         try:
             tune = (r.link.tune_get(), [bytes([0x30, 0]) + b"HILR\0\0"])     # level 0's name in band 0
             r.link.tune_put(tune[1])

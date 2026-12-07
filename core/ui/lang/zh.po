@@ -515,6 +515,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX：本机尚未支持"
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "此处未使用"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
 msgid "Bandwidth 25 kHz"
 msgstr "带宽 25 kHz"
@@ -725,11 +730,6 @@ msgid "Voice prompts: not in this build"
 msgstr "语音提示：本版本无"
 
 #: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "此处未使用"
-
-#: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_IN_1_MIN"
 msgid "Switching off in 1 min"
 msgstr "1 分钟后关机"
@@ -910,6 +910,16 @@ msgid "  Sent "
 msgstr "  已发 "
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_TYPING"
+msgid "0-9 type  OK set  Back"
+msgstr "0-9 输入  OK 设定  返回"
+
+#: core/ui/ui_aprs.c
+msgctxt "HINT_0_9_PICK_BACK"
+msgid "0-9 pick  Back"
+msgstr "0-9 选  返回"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_ROW_SEND_NOW"
 msgid "Send position now"
 msgstr "立即发送位置"
@@ -1008,11 +1018,6 @@ msgstr "信标关"
 msgctxt "APRS_WHY_CANT_RECEIVE"
 msgid "This radio can't receive APRS"
 msgstr "本机无法接收 APRS"
-
-#: core/ui/ui_aprs.c
-msgctxt "HINT_0_9_PICK_BACK"
-msgid "0-9 pick  Back"
-msgstr "0-9 选  返回"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TITLE_HEARD"
@@ -3735,6 +3740,11 @@ msgid "Monitor toggle"
 msgstr "锁定监听"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_TALKAROUND"
+msgid "Talkaround/Rev"
+msgstr "直通/对调"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_KEY_LOCK"
 msgid "Key lock"
 msgstr "按键锁"
@@ -3801,13 +3811,13 @@ msgstr "双路接收"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_KEY_TYPE_8_BIT"
-msgid "8-bit (1-255)"
-msgstr "8 位 (1-255)"
+msgid "{8-bit (1-255)|8-bit}"
+msgstr "{8 位 (1-255)|8 位}"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_KEY_TYPE_16_BIT"
-msgid "16-bit (0-65535)"
-msgstr "16 位 (0-65535)"
+msgid "{16-bit (0-65535)|16-bit}"
+msgstr "{16 位 (0-65535)|16 位}"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_VALUE_SPEAKER"
@@ -3988,6 +3998,11 @@ msgstr "发射超时"
 msgctxt "SET_LABEL_DEFAULT_SQUELCH"
 msgid "Default squelch"
 msgstr "默认静噪"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_DEFAULT_POWER"
+msgid "Default power"
+msgstr "默认功率"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VFO_STEP"
@@ -4368,6 +4383,11 @@ msgstr "通话许可音：本版本无"
 msgctxt "WHY_DMR_NOT_IN_BUILD"
 msgid "DMR: not in this build"
 msgstr "DMR：本版本无"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_ONE_POWER_LEVEL"
+msgid "This radio has one power level"
+msgstr "本机只有一个功率"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_NO_VIBRATION_MOTOR"
@@ -4768,6 +4788,21 @@ msgstr "跟踪未停止"
 msgctxt "SATELLITE_TOAST_STOPPED"
 msgid "Tracking stopped"
 msgstr "跟踪已停止"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REPEAT"
+msgid "RPT"
+msgstr "中继"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_TALKAROUND"
+msgid "DIR"
+msgstr "直通"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REVERSE"
+msgid "RVS"
+msgstr "对调"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_STATE_IDLE"

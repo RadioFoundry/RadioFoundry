@@ -197,7 +197,10 @@ class FakeLink {
 		this.sent.push([cmd, ...p]);
 		const kv = (o) => new Uint8Array([0, 0, 0, 0, 0, ...new TextEncoder().encode(Object.entries(o).map(([k, v]) => `${k}=${v}`).join("\n"))]);
 		const u32 = (o) => (p[o] | p[o + 1] << 8 | p[o + 2] << 16 | p[o + 3] << 24) >>> 0;
-		if (cmd === 0x09) return kv(p[0] === 1 ? this.ch : p[0] === 9 ? this.s9 : p[0] === 7 ? this.f : this.v);
+		// The power section (39) has tune and tx_drive, the core section (0) the rest
+		const power = ["tune", "tx_drive"];
+		const part = (keep) => Object.fromEntries(Object.entries(this.v).filter(([k]) => power.includes(k) === keep));
+		if (cmd === 0x09) return kv(p[0] === 1 ? this.ch : p[0] === 9 ? this.s9 : p[0] === 7 ? this.f : part(p[0] === 39));
 		if (cmd === 0x0A) {
 			if (this.busyOnce) {
 				this.busyOnce = false;

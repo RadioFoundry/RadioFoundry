@@ -136,7 +136,11 @@ export function kv(text) {
 	return out;
 }
 
-// The core view's facts the page needs: bands (kHz, board order, tx), levels, names and drives here, tuning's room
+// The view section of tune and tx_drive (debuglink.md 3.7)
+export const VIEW_POWER = 39;
+
+// The facts the page needs, from the core and power views: bands (kHz, board order, tx), levels, names and drives
+// here, tuning's room
 export function parseCore(v) {
 	const tune = (v.tune || "").split("/");
 	const txMask = parseInt(tune[5] || "0", 16) || 0;
@@ -170,7 +174,8 @@ export class TuneRadio {
 		const r = await this.link.request(GET_VIEW, new Uint8Array([section]));
 		return kv(dec.decode(r.subarray(5)));
 	}
-	async core() { return parseCore(await this.view(0)); }
+	// The core section with the power section (39: tune, tx_drive) over it
+	async core() { return parseCore({ ...await this.view(0), ...await this.view(VIEW_POWER) }); }
 
 	// The battery now: the core view's reading before the gain trim, and the radio's own voltage and charge
 	async battery() {

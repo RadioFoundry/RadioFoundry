@@ -142,7 +142,7 @@ to 100 kHz, so two trims of one kind and level or mode less than 100 kHz apart b
 and the first one found wins. The page puts every trim on a 100 kHz grid (`gridKhz`), so the table reads back as
 put.
 
-The view's `tune` key has `live`: 1 when the board has `tx_drive_now`. Then come the battery reading before the gain
+The power view's `tune` key has `live`: 1 when the board has `tx_drive_now`. Then come the battery reading before the gain
 (`battery_raw_mv`) and the board's empty and full voltages, all 0 without a battery. The page works out the gain
 from that reading and a multimeter's, and reads the corrected voltage and charge from the `features` view. Without live drive, a drive change
 reaches the PA at the next key-up, so the page ends the test transmission and keys again with the new words. Frequency,
@@ -163,8 +163,8 @@ TUNE_PUT with its start flag and TUNE_LOAD empty the table, then add one entry a
 | Live words | RADIO TUNE_SET (op 44) |
 | Live drive | RADIO TX_DRIVE (op 36) |
 | Oscillator | SETTING 35 |
-| Factory drives, names, bands | core view `tx_drive`, `power_names`, `bands` |
-| Table fill, deviation modes, battery | core view `tune`; `features` view `battery_mv`, `battery_pct` |
+| Factory drives, names, bands | power view `tx_drive`; core view `power_names`, `bands` |
+| Table fill, deviation modes, battery | power view `tune`; `features` view `battery_mv`, `battery_pct` |
 
 `tools/rfoundry_debug.py` has `tune_put`, `tune_get`, `tune_save`, `tune_load`, `tune_clear` and `tune_set`.
 

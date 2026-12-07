@@ -101,7 +101,16 @@ static void init(void)
 	started = true;
 }
 
-// Average of the buffered results of one channel. Restarts the converter if an overrun stopped it
+// Average of the buffered results of one channel
+static uint16_t adc_average(uint8_t ch)
+{
+	uint32_t sum = 0;
+	for (uint32_t i = ch; i < SCANS * CH_COUNT; i += CH_COUNT) {
+		sum += samples[i];
+	}
+	return (uint16_t)(sum / SCANS);
+}
+
 static uint16_t adc_read(uint8_t ch)
 {
 	if (!started) {
@@ -111,11 +120,7 @@ static uint16_t adc_read(uint8_t ch)
 		adc_start();
 		hal_delay_us(SCANS * 340);
 	}
-	uint32_t sum = 0;
-	for (uint32_t i = ch; i < SCANS * CH_COUNT; i += CH_COUNT) {
-		sum += samples[i];
-	}
-	return (uint16_t)(sum / SCANS);
+	return adc_average(ch);
 }
 
 static bool settled(void)
@@ -220,6 +225,17 @@ const hal_power_t md380_power = {
 uint16_t md380_adc_raw(uint8_t ch)
 {
 	return ch < CH_COUNT ? adc_read(ch) : 0;
+}
+
+// The latest reading without the restart adc_read makes (a busy wait of milliseconds): false while the ADC is not
+// running, for a caller with interrupts masked
+bool md380_adc_peek(uint8_t ch, uint16_t *raw)
+{
+	if (ch >= CH_COUNT || !started || (ADC1->SR & ADC_SR_OVR) || !(DMA2_Stream4->CR & DMA_SxCR_EN)) {
+		return false;
+	}
+	*raw = adc_average(ch);	// never adc_read: an overrun after the check would restart the scan and wait here
+	return true;
 }
 
 #if CONFIG_SUBTONE

@@ -48,9 +48,9 @@ def reading(radio):
     """(raw mV, empty, full, corrected mV, percent), raw taken again after the features view so both come from one
     battery reading (a reading between the two sections is retried)"""
     for _ in range(5):
-        t = radio.link.view(["core"]).get("tune")
+        t = radio.link.view(["power"]).get("tune")
         f = radio.link.view(["features"])
-        t2 = radio.link.view(["core"]).get("tune")
+        t2 = radio.link.view(["power"]).get("tune")
         if t is None:
             return None
         if t == t2:
@@ -74,7 +74,7 @@ def settle(radio, words, check, what):
 
 @pytest.mark.feature("radio_tune")
 def test_battery_trims(radio):
-    first = radio.link.view(["core"]).get("tune")
+    first = radio.link.view(["power"]).get("tune")
     if first is None:
         skip("not_built", "the firmware has no radio tuning")
     if len(first.split("/")) < 10:
@@ -123,7 +123,7 @@ def restart(radio):
 @pytest.mark.feature("radio_tune")
 @pytest.mark.reboot
 def test_saved_trims(radio):
-    if radio.link.view(["core"]).get("tune") is None:
+    if radio.link.view(["power"]).get("tune") is None:
         skip("not_built", "the firmware has no radio tuning")
     try:
         found = radio.link.tune_get()
