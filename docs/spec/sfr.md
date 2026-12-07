@@ -57,8 +57,9 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
     decision per outbound slot; a gap inside an inbound call (a burst missed) is `DMR_BURST_EMPTY`: the slot stays
     empty and is received, never an idle burst, which corrupts the inbound burst decoded next to it (gotchas 14.4,
     `sfr.tx_gaps`); a burst heard while such placeholders wait in the modem takes the oldest one's slot (`tx_fill`),
-    so it still goes out 90 ms later; idle bursts only in the hang and a network stream's gaps; `DMR_EV_TX_REJECTED`
-    unkeys.
+    so it still goes out 90 ms later; after a voice call ends, Terminator-with-LC bursts carrying that call's LC fill
+    its configured hang, then the repeater unkeys. Idle bursts are only for network stream gaps, non-voice hang and
+    beacons; `DMR_EV_TX_REJECTED` unkeys.
 - **Idle beacon** (optional, off by default): with the radio setting `rpt_beacon` on, the runner keys its outbound
   with idle bursts for `roam_beacon_len_s` every `roam_beacon_s` while it carries nothing, so roaming radios can
   measure the site (`sfrRunnerSetBeacon`, `hotspot_sfr_set_beacon`; `dmr-roaming.md` 7). Traffic has priority. The
@@ -106,7 +107,7 @@ only; `hrc6000DmrTest` test_tx_listen checks it. Two more things were needed on 
 switch back to RX goes receiver off, RX frequency, RX supply, RX on (it went from DMR TX straight to RX on), and a gap
 in the inbound call leaves our slot empty (`DMR_BURST_EMPTY`) instead of an idle burst. On air (HIL 2026-10-12,
 06c5bc6): the bench's 3-superframe call goes up whole (18 voice frames and the terminator) and is repeated whole on
-TS2 (17-18 of 18 voice bursts, the terminator, then the hang's idle bursts). The voice repeat came 210 ms after the
+TS2 (17-18 of 18 voice bursts, the terminator, then the old hang's idle bursts). The voice repeat came 210 ms after the
 inbound burst, not 90 ms, and only 2 of the bench's 8 headers were repeated: the echo rule dropped the identical
 headers, and the gap left two placeholders queued ahead of the voice (gotchas 14.10). Both fixed in the runner
 (host tested), to be confirmed on air.
@@ -166,13 +167,14 @@ A user whose inbound slot is TS2 has TS1 as its outbound slot, so two users on t
 inbound slots still hear each other: they are users of two different repeater set-ups, which can't share one frequency.
 
 No CACH: the repeater keys only its own slot (it listens on the other one), so there is no continuous BS outbound to
-carry it. Users find the slots from the outbound slot's sync (TS framing) and the hang's idle bursts.
+carry it. Users find the slots from the outbound slot's sync (TS framing) and the hang's Terminator-with-LC bursts.
 
 On air (SDR bench, 2026-10-19), the numbers on the radios' own hardware pages:
 
 - The user's call goes out on slot A with the TS1 direct mode sync; the repeater repeats it on slot B with the TS2
-  sync, every voice burst 90.2 ms after the original (72 of 72), then the hang's idle bursts. The repeat carried 2 of
-  the 3 headers and no terminator (the users' fade time ends the call), and its voice frames needed Golay
+  sync, every voice burst 90.2 ms after the original (72 of 72). That 2026-10-19 build followed it with Idle hang
+  bursts; the current engine's Terminator-with-LC hang is host-tested but not rechecked on air. The repeat carried 2
+  of the 3 headers and no terminator (the users' fade time ends the call), and its voice frames needed Golay
   corrections where the direct copy was clean: an HR_C7000 repeater's receiver takes bit errors while it switches per
   burst (gotchas 14.13). Both open.
 - An HR_C6000 user played a bench call (TS1 sync) whole, no frame lost. It never reported the repeated copy during

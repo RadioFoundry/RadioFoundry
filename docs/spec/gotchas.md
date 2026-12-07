@@ -780,7 +780,10 @@ headerless voice for 10 s; a stale voice A after F with recent AMBE is dropped.
 repeat goes out 90 ms later (measured 90.02-90.05 ms). Read bursts at their Sys interrupt (deferred reads found reg 0x51
 cleared). The raw 264-bit RX RAM areas (0x30 / 0x60) only held a fill pattern in this mode.
 
-**14.4 No idle fill inside a call; idle bursts without CRC_MCU_Control.**
+**14.4 Call gaps stay empty; voice call hang repeats its Terminator with LC.** A missed inbound burst leaves the
+outbound slot empty so the repeater can receive there. After an ended voice call, the configured call hang carries
+Terminator-with-LC bursts with that call's LC. Idle bursts are only for network gaps, non-voice hang and beacons, and
+are sent without CRC_MCU_Control.
 
 **14.5 Late entry needs A then B 60 ms later** (a lone voice A is noise).
 
