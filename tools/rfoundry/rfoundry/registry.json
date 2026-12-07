@@ -1047,7 +1047,7 @@
      "mem": "secreg",
      "start": 512,
      "end": 768,
-     "what": "factory flags in security register 3: power class, panel type, band limits (hardware-mduv380.md 4, 11)"
+     "what": "factory flags in security register 3: panel type, band limits (hardware-mduv380.md 4, 11)"
     }
    ],
    "keep_codec_supported": true,
@@ -1149,19 +1149,21 @@
     {
      "name": "POWER",
      "title": "Power",
-     "help": "The MD-UV380, MD-UV390 and RT3S are 5 W radios. Choose 10 W only for an MD-UV390 Plus, whose box and label say 10 W.",
+     "help": "Choose 10 W only when the label on the radio says \"Output: 10W\". A \"Plus\" sticker doesn't mean 10 W: Plus radios are sold at 5 W and at 10 W. The RT3S is a 5 W radio.",
      "values": [
       {
        "id": "5w",
        "title": "5 W",
-       "text": "MD-UV380, MD-UV390, RT3S",
-       "board_name": "MD-UV380"
+       "text": "MD-UV380, MD-UV390, RT3S, Plus 5 W",
+       "board_name": "MD-UV380",
+       "stock_pattern": "(?!10W ).*"
       },
       {
        "id": "10w",
        "title": "10 W",
-       "text": "MD-UV390 Plus 10 W",
-       "board_name": "MD-UV380 10W"
+       "text": "Label says Output: 10W",
+       "board_name": "MD-UV380 10W",
+       "stock_pattern": "10W .*"
       }
      ]
     }

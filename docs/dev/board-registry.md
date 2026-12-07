@@ -117,7 +117,7 @@ example). `board.mk` holds the build's side: `BUILD_OPTIONS := BAND` and `BAND_V
 |---|---|
 | `name` | The make variable (`BAND`) |
 | `title`, `help` | The question the site and rfoundry ask, and how to tell the answer |
-| `values` | A list of `{ id, title, text, board_name }`: the make value, its label and description, the name the radio reports on the debug link |
+| `values` | A list of `{ id, title, text, board_name, stock_pattern }`: the make value, its label and description, the name the radio reports on the debug link, and (optional) a regular expression matched in full against `flash.stock_versions`: the original firmware the value's hardware runs. With patterns, `check` requires each listed version to match exactly one value, and the web flasher stops an install whose picked original version settles the other value |
 
 The Makefile defines `RFOUNDRY_<NAME>_<VALUE>` as 1 or 0 for every value. A value other than the default adds `-<value>`
 to the build directory and the image: `make BOARD=<id> BAND=vhf` writes `build/<id>-vhf/rfoundry_<id>-vhf.bin`.
@@ -138,6 +138,7 @@ to the build directory and the image: `make BOARD=<id> BAND=vhf` writes `build/<
 | `sectors` | Optional: a geometry of the platform other than its `default_sectors` |
 | `stock_download` | Optional: where the stock firmware can be downloaded |
 | `stock_versions` | The stock versions the tools know |
+| `factory_blocks` | Optional: a list of `{ addr, len, stock_pattern, what }`, memory blocks the factory programs for one line of the original firmware (`what` names the line). A backup in the web flasher records which blocks are programmed, never their bytes; a restore to a stock file whose name (`stock_pattern`, matched in full) needs a blank block, while another block is programmed, gets a warning |
 | `backup` | `{ stock, rfoundry, spi_size }`: what a backup reads from stock firmware and from RadioFoundry (`none` or `full`), and the SPI flash size |
 | `notice` | Optional: a warning the web flasher shows on every step once the radio is picked, for a choice the radio can't check itself (two images that differ in hardware the radio can't report, for example) |
 

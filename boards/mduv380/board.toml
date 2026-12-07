@@ -7,7 +7,7 @@ id = "mduv380"
 name = "TYT MD-UV380"
 maker = "TYT"
 model = "MD-UV380"
-also = ["TYT MD-UV390", "Retevis RT3S", "TYT MD-UV390 Plus 10 W"]
+also = ["TYT MD-UV390", "TYT MD-UV380 Plus", "TYT MD-UV390 Plus", "Retevis RT3S"]
 kind = "handheld"
 # where the radio appears in the site's lists (the lowest: the home page's radio)
 order = 6
@@ -23,7 +23,7 @@ bringup = "docs/testing/mduv380-bringup.md"
 # One-line summaries for the site and the generated tables; the facts are in docs.hardware
 [hardware]
 bands = "136-174 / 400-480 MHz"
-power = "1 / 2 / 5 W (Plus: 10 W)"
+power = "1 / 2 / 5 W (10 W models: 10 W)"
 display = "1.77\" color, 160 × 128"
 gallery = "160x128"
 clock = { rtc = "unknown", note = "STM32 RTC on a 32.768 kHz crystal, as on the UV380 family; no backup supply known (docs/spec/hardware-mduv380.md)" }
@@ -35,16 +35,18 @@ Built on the UV380 family code, with the MD-UV380's keys, display, power tables 
 Run on radios by community testers."""
 release = "stable"
 
-# The Plus 10 W swaps two pins and has its own power tables (hardware-mduv380.md 3, 7), a build choice (board.mk POWER).
-# The first value is the default build; ci and the release build the other one too. board_name: what the radio
-# reports as board= on the debug link
+# The 10 W radio swaps two pins and has its own power tables (hardware-mduv380.md 3, 7, 13), a build choice (board.mk
+# POWER). "Plus" names the AES firmware line, sold at 5 W and at 10 W, so it says nothing about the power. The first
+# value is the default build; ci and the release build the other one too. board_name: what the radio reports as board=
+# on the debug link. stock_pattern: the original firmware a radio of that power runs (the 10 W builds' names start
+# with "10W"), so the version the user picks settles the option
 [[build_options]]
 name = "POWER"
 title = "Power"
-help = "The MD-UV380, MD-UV390 and RT3S are 5 W radios. Choose 10 W only for an MD-UV390 Plus, whose box and label say 10 W."
+help = "Choose 10 W only when the label on the radio says \"Output: 10W\". A \"Plus\" sticker doesn't mean 10 W: Plus radios are sold at 5 W and at 10 W. The RT3S is a 5 W radio."
 values = [
-	{ id = "5w", title = "5 W", text = "MD-UV380, MD-UV390, RT3S", board_name = "MD-UV380" },
-	{ id = "10w", title = "10 W", text = "MD-UV390 Plus 10 W", board_name = "MD-UV380 10W" },
+	{ id = "5w", title = "5 W", text = "MD-UV380, MD-UV390, RT3S, Plus 5 W", board_name = "MD-UV380", stock_pattern = "(?!10W ).*" },
+	{ id = "10w", title = "10 W", text = "Label says Output: 10W", board_name = "MD-UV380 10W", stock_pattern = "10W .*" },
 ]
 
 # The Chinese image beside Spanish: the 160 px class moves its words up to 8x16 while a wide language is in use, and
@@ -103,7 +105,16 @@ stock_versions = [
 	"10W S219.74 GPS-REC AES 255",
 ]
 backup = { stock = "none", rfoundry = "full", spi_size = 0x1000000 }
-notice = "MD-UV390 Plus 10 W owners: choose the 10 W image, and everyone else the 5 W one. The two versions swap the transmitter's band select and the backlight pins, and the radio can't yet tell them apart, so a wrong choice isn't caught: it drives the wrong pins. Check the label on the radio or its box."
+# The factory programs an OTP block for the original firmware line the radio is sold with (hardware-mduv380.md 13):
+# the AES ("Plus") line and the others, each with and without GPS. Each line needs its own block, so a stock file of
+# another line is not a safe restore
+factory_blocks = [
+	{ addr = 0x1FFF7960, len = 16, stock_pattern = "(?!.*(GPS|AES)).*", what = "without AES, without GPS" },
+	{ addr = 0x1FFF7950, len = 16, stock_pattern = "(?!.*AES).*GPS.*", what = "without AES, with GPS" },
+	{ addr = 0x1FFF7850, len = 16, stock_pattern = "(?!.*GPS).*AES.*", what = "AES (Plus), without GPS" },
+	{ addr = 0x1FFF7860, len = 16, stock_pattern = ".*GPS.*AES.*", what = "AES (Plus), with GPS" },
+]
+notice = "This radio comes in a 5 W and a 10 W version, and RadioFoundry has an image for each. Check the label on the back of the radio: choose 10 W only when the label says \"Output: 10W\". A \"Plus\" sticker doesn't mean 10 W. The wrong image leaves the screen dark (or lit only while transmitting) and transmits on the wrong band filter. Installing the right image fixes both."
 
 # Flash no tool erases or writes (docs/dev/board-registry.md, "Protected regions"): mem, start and end (exclusive)
 # as offsets in that memory, what with the spec section that establishes it
@@ -117,7 +128,7 @@ what = "factory calibration in security registers 1 and 2 (hardware-mduv380.md 8
 mem = "secreg"
 start = 0x200
 end = 0x300
-what = "factory flags in security register 3: power class, panel type, band limits (hardware-mduv380.md 4, 11)"
+what = "factory flags in security register 3: panel type, band limits (hardware-mduv380.md 4, 11)"
 
 # No hold yet: the drawing puts SK1 below PTT, the steps say the key just above it (issue #203)
 [flash.bootloader]
