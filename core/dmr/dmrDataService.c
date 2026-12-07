@@ -2299,7 +2299,7 @@ static bool isForUs(const dmrDataPacket_t *packet)
 		return (packet->dst == channel.ownId);
 	}
 
-	if ((channel.talkGroup != 0) && (packet->dst == channel.talkGroup))
+	if ((packet->dst == DMR_ID_ALL_CALL) || ((channel.talkGroup != 0) && (packet->dst == channel.talkGroup)))
 	{
 		return true;
 	}
