@@ -198,6 +198,7 @@ static uint8_t tmsAckL4[DMR_TMS_ACK_UDP_MAX];		// a confirmed TMS ACK's datagram
 static struct
 {
 	bool active;
+	bool failed;
 	uint32_t dst;
 	bool group;
 	uint8_t fid;
@@ -1457,6 +1458,7 @@ bool dmrDataServiceEmergencyAlarm(uint32_t dst, bool group, uint8_t fid, uint8_t
 	emg.tries = tries;
 	emg.waiting = false;
 	emg.due = now;
+	emg.failed = false;
 	emg.active = true;
 	if (!canTransmit())
 	{
@@ -1505,13 +1507,14 @@ static void emergencyTxDone(bool ok)
 		return;
 	}
 	emg.waiting = false;
+	emg.failed |= !ok;
 	if (emg.tries > 0)
 	{
 		emg.tries--;
 	}
 	if (emg.tries == 0)
 	{
-		emergencyFinish(ok);
+		emergencyFinish(!emg.failed);
 		return;
 	}
 	emg.due = now + DMR_DATA_EMERGENCY_GAP_MS;
