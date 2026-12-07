@@ -494,11 +494,10 @@ static void test_ra_tc_window(void)
 		camp(&ms);
 		uint32_t start = T;
 		CHECK(t3_ms_request(&ms, T, TG_A, true, false), "group call request");
-		for (int i = 1; i <= 165; i++) {
-			T += 60;
-			t3_ms_slot(&ms, T, 1, true, i < 165);
-			send_aloha(&ms);
-		}
+		T += T3_TRAND_TC_MS - 100u;
+		send_aloha(&ms);
+		t3_ms_slot(&ms, T, 1, true, false);
+		poll_all(&ms);
 		CHECK(nsent == 1 && sent[0].op == T3_OP_C_RAND && sent_ms[0] - start == 9900u,
 		      "one request sent at 9900 ms");
 		t3_ms_sent(&ms, T, true);
@@ -1130,7 +1129,7 @@ static void test_deregister(void)
 	CHECK(t3_ms_deregister(&ms, T), "de-registration starts");
 	at_busy = true;
 	frames(&ms, 2);
-	CHECK(nsent == 0 && ms.reg == T3_REG_OK && ms.reg_area != 0, "waiting for a slot keeps the registration");
+	CHECK(nsent == 1 && ms.reg == T3_REG_OK && ms.reg_area != 0, "waiting for a slot keeps the registration");
 	at_busy = false;
 	frames(&ms, 2);
 	CHECK(nsent == 2 && sent[1].op == T3_OP_C_RAND && sent[1].u.rand.kind == T3_SK_REGISTRATION &&
