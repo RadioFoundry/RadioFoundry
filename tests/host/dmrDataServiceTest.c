@@ -760,6 +760,43 @@ static void testSignaling(void)
 	CHECK(events[DMR_DATA_EV_CALL_ALERT_ACKED] == 1);
 }
 
+static void testEmergencyAlarmResult(void)
+{
+	const dmr_emergency_settings_t emSettings = { .mode = DMR_EMERGENCY_MODE_ALARM, .alarm_tries = 3 };
+	const dmr_emergency_channel_t emChannel = { .can_transmit = true, .talk_id = 91 };
+
+	reset();
+	dmr_emergency_init(&emSettings);
+	CHECK(dmr_emergency_start());
+	dmr_emergency_tick(millis, &emChannel);
+	// The first alarm times out waiting for a clear channel. The remaining two go out.
+	channelClear = false;
+	runMainTask(START_TIMEOUT_MS + 20);
+	CHECK(sentCount == 0 && dmrDataServiceEmergencyAlarmBusy());
+	CHECK(events[DMR_DATA_EV_EMERGENCY_SENT] == 0 && events[DMR_DATA_EV_EMERGENCY_FAILED] == 0);
+	channelClear = true;
+	runMainTask(2 * DMR_DATA_EMERGENCY_GAP_MS + 100);
+	dmr_emergency_tick(millis, &emChannel);
+	int alarms = countCsbk(DMR_CSBKO_EMERGENCY_ALARM, emChannel.talk_id);
+	bool active = dmr_emergency_state() == DMR_EMERGENCY_ACTIVE;
+	printf("SuppSvc emergency: TX=%d/3 SENT=%d FAILED=%d active=%d\n", alarms,
+		   events[DMR_DATA_EV_EMERGENCY_SENT], events[DMR_DATA_EV_EMERGENCY_FAILED], active);
+	CHECK(alarms == 2 && active);
+	CHECK(events[DMR_DATA_EV_EMERGENCY_SENT] == 0 && events[DMR_DATA_EV_EMERGENCY_FAILED] == 1);
+
+	// A new alarm starts with a clean result.
+	dmr_emergency_cancel();
+	dmr_emergency_tick(millis, &emChannel);
+	reset();
+	CHECK(dmr_emergency_start());
+	dmr_emergency_tick(millis, &emChannel);
+	runMainTask(2 * DMR_DATA_EMERGENCY_GAP_MS + 100);
+	CHECK(countCsbk(DMR_CSBKO_EMERGENCY_ALARM, emChannel.talk_id) == 3);
+	CHECK(events[DMR_DATA_EV_EMERGENCY_SENT] == 1 && events[DMR_DATA_EV_EMERGENCY_FAILED] == 0);
+	dmr_emergency_cancel();
+	dmr_emergency_tick(millis, &emChannel);
+}
+
 // Radio check CSBKs as heard on air (12 octets with the CRC) between radios 3229842 and 3229279. FID 0x10 form,
 // between two commercial portables: 3229842 checks 3229279, which answers
 static const uint8_t rcMotoRequest[12] = { 0xA4, 0x10, 0x00, 0x00, 0x31, 0x48, 0x92, 0x31, 0x46, 0x5F, 0xD5, 0xD3 };
@@ -2810,6 +2847,7 @@ int main(void)
 #if !CONFIG_DMR_TMS
 	testTmsOff();
 #endif
+	testEmergencyAlarmResult();
 
 	printf(failures ? "# FAILED (%d failures)\n" : "# PASSED (%d failures)\n", failures);
 	return failures ? 1 : 0;

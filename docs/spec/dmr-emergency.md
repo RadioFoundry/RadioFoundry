@@ -31,8 +31,10 @@ emergency call is still marked (`call.emergency`, the call screen's warning colo
 
 - Ours: sent `alarm_tries` times (default 3), at least `DMR_DATA_EMERGENCY_GAP_MS` (1 s) apart, each after the data
   service's usual channel-clear check (dmr-data.md 8). No acknowledgement is defined for the
-  conventional alarm that we could verify, so none is waited for: event `EMERGENCY_SENT` when all tries have gone,
-  `EMERGENCY_FAILED` when one couldn't be sent.
+  conventional alarm that we could verify, so none is waited for. `EMERGENCY_SENT` means every attempt was sent
+  locally, not that another radio received the alarm. If any attempt fails, including a timeout waiting for a clear
+  channel, the service still tries the remaining repeats if it can transmit and reports `EMERGENCY_FAILED` when
+  the sequence ends. That result does not cancel emergency mode or skip the configured call.
 - Heard: an alarm to us, to all call (0xFFFFFF), or to a talkgroup we listen to (the channel's talk target, the
   listen list) posts the event `EMERGENCY_ALARM` and raises an alert (section 4). One to another
   group is only counted (`emergencyAlarmsHeard`). Our own alarm repeated back is ignored. Both FIDs are accepted.
@@ -109,6 +111,8 @@ Debug link view section `dmr_ext` (`debuglink.md` 3.7): `em.state em.mode em.dst
   access.
 - `dmrDataChainTest`: alarms in (alert once for repeats, another group only counted, our own ignored, nothing sent)
   and out (3 CSBKs, opcode, FID, IDs, at least 1 s apart, `EMERGENCY_SENT`, state active, cancel).
+- `dmrDataServiceTest`: a first alarm that times out and two successful repeats report `EMERGENCY_FAILED` while
+  emergency mode stays active. A new sequence with all attempts sent reports `EMERGENCY_SENT`.
 - `radioCoreTest` `test_dmr_emergency`: the hot mic keys a call with the option to the talk target, released after
   the hot mic, the user's own calls keep the option until canceled, PTT takes the hot mic over, a set target, an
   emergency call heard raises one alert and one tone, `UI_EV_EMERGENCY`, the UI's key.

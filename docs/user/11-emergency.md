@@ -34,6 +34,9 @@ again to cancel". Hold it again for 1.5 s to cancel ("Emergency canceled"). A sh
 changes the power level. Letting go before 1.5 s never starts an emergency. Where it can't start (see below) the
 radio says "Emergency needs a DMR channel and ID".
 
+The "EMERGENCY sent" message is feedback for the start request. It does not confirm that all the alarm repeats went
+out or that another radio received them.
+
 Only radios with a **Power level** key can declare an emergency from the keys. The [Radio
 reference](23-radios.md#key-roles) says which radios have one.
 
