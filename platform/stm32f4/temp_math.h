@@ -52,7 +52,7 @@ static inline bool stm32_ts_cal_plausible(uint16_t cal1, uint16_t cal2)
 static inline stm32_ts_cal_t stm32_ts_cal_make(uint16_t cal1, uint16_t cal2)
 {
 	bool both = stm32_ts_cal_plausible(cal1, cal2);
-	// A part can have CAL1 and a blank CAL2 (the DM-1701's MCU: docs/spec/hardware-dm1701.md 11.4)
+	// A part can have CAL1 and a blank CAL2 (a compatible part from another maker, say)
 	stm32_ts_cal_t c = { cal1, cal2, both, !both && stm32_ts_cal1_plausible(cal1) };
 	return c;
 }

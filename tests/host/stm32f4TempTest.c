@@ -71,7 +71,7 @@ static void fallback(void)
 
 static void one_point(void)
 {
-	// TS_CAL1 valid, TS_CAL2 blank (the DM-1701's MCU): the typical slope, 3.1 counts per C, through CAL1 at 30 C
+	// TS_CAL1 valid, TS_CAL2 blank (a part with one factory point): the typical slope, 3.1 counts per C, through CAL1 at 30 C
 	stm32_ts_cal_t c = stm32_ts_cal_make(959, 0xFFFF);
 	CHECK(!c.factory && c.one_point);
 	CHECK(stm32_ts_c10(&c, 959) == 300);
