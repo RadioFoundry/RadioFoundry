@@ -12,6 +12,10 @@ CONFIG_DISPLAY_INSET_BOTTOM ?= 0
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
+# M17 voice runs the CPU at 144 MHz: the codec's decode doesn't keep up at 72 (docs/spec/hardware-dm1701.md 1.2.1).
+# Recursive, so it reads CONFIG_M17_VOICE after config/features.mk sets its default; STM32_SYSCLK_MHZ=72 on the
+# command line still wins
+STM32_SYSCLK_MHZ ?= $(if $(filter y,$(CONFIG_M17_VOICE)),144,72)
 # The maximal image needs third-party LTO to fit alongside M17 text. Keep the default build's recipe.
 MAXIMAL_VARS := LTO=1 LTO_3P=1
 # The decoder fits with the existing lend, split duplex off and conventional P25 retained.

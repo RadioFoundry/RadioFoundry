@@ -62,8 +62,9 @@ board keeps its HSE order (bypass first on the DM-1701, crystal first on the MD-
 The 144 MHz profile is the one M17 voice needs on this radio (below); the 72 MHz default is kept as the recovery build.
 
 Why M17 needs 144 MHz: the voice codec's decode of one 20 ms frame took 18.3 ms on average at 72 MHz with peaks of 22 to
-23 ms (the build's `-O2`), too long for live receive, and 8.6 ms on average with peaks of 15.1 ms at 144 MHz. A build for
-M17 voice sets `STM32_SYSCLK_MHZ=144`. The core runs at about twice the 72 MHz default and heats the die more, so the
+23 ms (the build's `-O2`), too long for live receive, and 8.6 ms on average with peaks of 15.1 ms at 144 MHz. A build with
+`CONFIG_M17_VOICE=y` runs at 144 MHz on its own (`boards/dm1701/config.mk`); `STM32_SYSCLK_MHZ=72` on the command line
+overrides it. The core runs at about twice the 72 MHz default and heats the die more, so the
 over-temperature monitor ([radio-features.md](radio-features.md) 5.8) stays on in these builds, reading the sensor
 as 11.4 describes. The battery current at 144 MHz is not yet measured against 72 MHz.
 
