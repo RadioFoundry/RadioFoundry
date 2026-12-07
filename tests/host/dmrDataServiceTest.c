@@ -818,6 +818,49 @@ static void testSignalRxOnly(void)
 	CHECK(dmr_signal_radio_check(RADIO_A));
 }
 
+static void testStaleSignalAnswer(bool check)
+{
+	bool (*request)(uint32_t) = check ? dmr_signal_radio_check : dmr_signal_call_alert;
+	uint8_t opcode = check ? DMR_CSBKO_RADIO_CHECK : DMR_CSBKO_CALL_ALERT_ACK;
+	uint8_t fid = check ? DMR_FID_MOTOROLA : DMR_FID_ETSI;
+	uint8_t answer = check ? 0x80 : 0;
+	uint8_t event = check ? DMR_DATA_EV_RADIO_CHECK_OK : DMR_DATA_EV_CALL_ALERT_ACKED;
+
+	reset();
+	CHECK(request(RADIO_A));
+	runMainTask(SIGNAL_ANSWER_MS + 200);
+	int first = sentCount;
+	CHECK(first == 2);
+	receiveCSBK(opcode, fid, answer, OUR_ID, RADIO_A);
+	CHECK(events[event] == 1);
+
+	// A different peer can answer a check without making the first peer's old answer safe to accept.
+	if (check)
+	{
+		CHECK(request(RADIO_B));
+		runMainTask(100);
+		CHECK(sentCount == first + 1);
+		receiveCSBK(opcode, fid, answer, OUR_ID, RADIO_B);
+		CHECK(events[event] == 2);
+	}
+
+	int before = sentCount;
+	int answered = events[event];
+	CHECK(request(RADIO_A));
+	runMainTask(100);
+	receiveCSBK(opcode, fid, answer, OUR_ID, RADIO_A);// the other answer to the first request
+	CHECK(events[event] == answered);
+	runMainTask(3000);// past the first try's holdoff, but not the retry's
+	CHECK(sentCount == before);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_QUEUED);
+
+	runMainTask(1200);
+	CHECK(sentCount == before + 1);
+	receiveCSBK(opcode, fid, answer, OUR_ID, RADIO_A);// the new request's answer
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK);
+	CHECK(events[event] == answered + 1);
+}
+
 // Radio check CSBKs as heard on air (12 octets with the CRC) between radios 3229842 and 3229279. FID 0x10 form,
 // between two commercial portables: 3229842 checks 3229279, which answers
 static const uint8_t rcMotoRequest[12] = { 0xA4, 0x10, 0x00, 0x00, 0x31, 0x48, 0x92, 0x31, 0x46, 0x5F, 0xD5, 0xD3 };
@@ -2957,6 +3000,8 @@ int main(void)
 	testLrrp();
 	testSignaling();
 	testBusyCsbkReplies();
+	testStaleSignalAnswer(false);
+	testStaleSignalAnswer(true);
 	testRadioCheckForms();
 	testSignalingEcho();
 #if CONFIG_DMR_TMS

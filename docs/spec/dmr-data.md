@@ -7,7 +7,7 @@ call alert and radio check, both ways, and LRRP immediate answers with and witho
 ARS not yet (`docs/testing/on-air-coverage.md`);
 IP over DMR: 11.4.
 
-Sources: ETSI TS 102 361-1 (bursts, data headers, blocks, CRCs, CSBK), TS 102 361-2 (call alert, radio check),
+Sources: ETSI TS 102 361-1 (bursts, data headers, blocks, CRCs, CSBK), TS 102 361-2 (other CSBK PDUs and fields),
 TS 102 361-3 V1.3.1 (packet data, responses, the IP text application of 5.7.1), the public Motorola TMS / ARS / LRRP
 descriptions (the formats the service
 already decoded), `docs/spec/gotchas.md` 3.6-3.9, 5, 7, 14.1.
@@ -131,8 +131,8 @@ Formats (10 octets before the CRC; octets 4-6 and 7-9 are 24-bit radio IDs):
   peer answered. Our own reply uses that order. Only the unambiguous order counts for the rest of that request,
   including retries.
 - An answer is taken only from the radio we are checking while the check runs, also while a retry waits for a busy
-  channel. A late answer, or a second one to an
-  earlier try, is dropped and never answered.
+  channel. An answer to any try of the current request can finish it. Answers received after it finishes or before
+  the next request's first try do not count.
 - RadioFoundry builds before this layout sent the ETSI layout with FID 0x10. They don't interoperate with newer builds
   in the FID 0x10 form until both radios are updated. The ETSI form is unaffected.
 - Ours (`dmr_signal_call_alert`, `dmr_signal_radio_check`): up to 3 tries, each waiting 1.5 s after the CSBK has
@@ -140,6 +140,10 @@ Formats (10 octets before the CRC; octets 4-6 and 7-9 are 24-bit radio IDs):
   at a time. On RX-only, a sent request still waits for its answer until the deadline. If it gets no answer, it
   fails at that deadline instead of queuing a retry. A retry already queued when TX is disabled fails on the next
   service tick.
+- A new conventional request of the same kind to the same radio stays queued until 4.5 s after the last transmission
+  of the earlier request. The holdoff does not delay retries of that request. The service keeps four recent
+  peer-and-kind pairs and waits for one to expire if all are still live. These CSBKs have no request ID, so the window
+  assumes a 4.5 s response lifetime. ETSI does not specify that lifetime.
 
 ## 5. Text messages
 

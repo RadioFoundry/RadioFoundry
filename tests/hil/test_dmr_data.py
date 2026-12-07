@@ -366,6 +366,41 @@ def test_call_alert_tx(radio, sdr_bench, pytestconfig):
 
 
 @pytest.mark.feature("dmr_signaling")
+@pytest.mark.rf
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_call_alert_stale_ack(radio, sdr_bench, pytestconfig, data_settings):
+    """An ACK left over from the first page cannot finish the next one to the same ID."""
+    freq, cc, own, feats = _setup(radio, pytestconfig, tx=True)
+    _need(feats, "DMR_SIGNALING")
+    radio.link.data_settings(0)
+    sections = ("dmr_data", "dmr_data_stats")
+    sent, acked, received = "data.call_alerts_sent", "data.call_alerts_acked", "data.rx_csbk"
+    before = radio.data_view()
+    with sdr_bench.lease():
+        radio.link.call_alert(BENCH_SRC)
+        radio.wait_for(lambda v: int(v[sent]) == before[sent] + 2 and v["data.busy"] == "0",
+                       timeout=7, sections=sections, what="second call alert try off air")
+        sdr_bench.csbk(freq, cc, own, opcode=CSBK_CALL_ALERT_ACK, src=BENCH_SRC)
+        first = radio.data_view()
+        assert first["data.signal_state"] == "ok" and first[acked] == before[acked] + 1, first
+
+        radio.link.call_alert(BENCH_SRC)
+        # No preambles here so the receive delta establishes that the stale ACK itself was decoded.
+        sdr_bench.csbk(freq, cc, own, opcode=CSBK_CALL_ALERT_ACK, src=BENCH_SRC, count=0)
+        held = radio.data_view()
+        assert held[received] > first[received] and held[acked] == first[acked], held
+        assert held["data.signal_state"] == "queued" and held[sent] == first[sent], held
+
+        radio.wait_for(lambda v: int(v[sent]) == first[sent] + 1 and v["data.busy"] == "0",
+                       timeout=7, sections=sections, what="new call alert off air")
+        sdr_bench.csbk(freq, cc, own, opcode=CSBK_CALL_ALERT_ACK, src=BENCH_SRC)
+    after = radio.data_view()
+    assert after["data.signal_state"] == "ok" and after[acked] == first[acked] + 1, after
+
+
+@pytest.mark.feature("dmr_signaling")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.bench_modem

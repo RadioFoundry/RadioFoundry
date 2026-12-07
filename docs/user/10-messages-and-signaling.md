@@ -131,6 +131,9 @@ range.
 3. The radio tries up to 3 times. The result is a banner. "... answered (0.8 s)" gives the round-trip time. "...: no
    answer" comes with "Off, out of range or elsewhere".
 
+On a conventional channel, repeating a call alert or radio check to the same radio may wait a few seconds before
+sending. This gives any late answer to the earlier request time to clear.
+
 <img src="../ux/screens/160x120i5/banner_radio_check.png" width="200" alt="A radio check result">
 
 Your radio answers radio checks from others while **Settings > Connections > Answer radio checks** is on, the default.

@@ -28,6 +28,7 @@
 // Our own call alert / radio check: the answer is a CSBK in the next frames; tried this many times (docs/ux task flow 8)
 #define SIGNAL_TRIES			3
 #define SIGNAL_ANSWER_MS		1500	// after our CSBK has gone
+#define SIGNAL_HOLDOFF_MS		4500	// assumed response lifetime, not an air-interface limit (dmr-data.md 4)
 // Our SMS with an ACK requested: the TMS ACK comes as a data call of its own after the ETSI part
 #define SMS_TRIES				2
 #define SMS_ACK_MS				8000
@@ -173,6 +174,15 @@ static struct
 	uint32_t due;
 	uint32_t startedAt;
 } sig;
+
+typedef struct
+{
+	uint32_t dst;
+	uint32_t lastTx;
+	uint8_t kind;
+} signalHold_t;
+static signalHold_t signalHolds[4];
+static signalHold_t *signalTxHold;
 
 // Our own SMS
 static struct
@@ -1330,10 +1340,41 @@ static bool signalReplyCanEcho(const uint8_t *csbk)
 static bool signalTransmit(void)
 {
 	uint8_t buf[10];
+	signalHold_t *hold = NULL;
 
 	if (dmrDataServiceIsBusy() || !canTransmit())
 	{
 		return false;
+	}
+
+	if (!channel.trunked)
+	{
+		// A reply has no request ID. Don't reuse its key or evict a live entry to make room.
+		for (unsigned i = 0; i < sizeof(signalHolds) / sizeof(signalHolds[0]); i++)
+		{
+			signalHold_t *entry = &signalHolds[i];
+
+			if ((entry->dst == 0) || ((now - entry->lastTx) >= SIGNAL_HOLDOFF_MS))
+			{
+				if (hold == NULL)
+				{
+					hold = entry;
+				}
+			}
+			else if ((entry->dst == sig.dst) && (entry->kind == sig.kind))
+			{
+				if (sig.tries == 0)
+				{
+					return false;
+				}
+				hold = entry;
+				break;
+			}
+		}
+		if (hold == NULL)
+		{
+			return false;
+		}
 	}
 
 	memset(buf, 0, sizeof(buf));
@@ -1354,7 +1395,11 @@ static bool signalTransmit(void)
 		dmrDataBuildRadioCheck(sig.dst, channel.ownId, settings.radioCheckEtsi, buf);// form per the setting
 		stats.radioChecksSent++;
 	}
-	queueTx(dmrDataBuildCSBK(buf, txBursts), TXK_SIGNAL);
+	if (queueTx(dmrDataBuildCSBK(buf, txBursts), TXK_SIGNAL) && (hold != NULL))
+	{
+		*hold = (signalHold_t){ .dst = sig.dst, .lastTx = now, .kind = sig.kind };
+		signalTxHold = hold;
+	}
 	sig.tries++;
 	sig.state = DMR_REQ_SENDING;
 	return true;
@@ -2123,6 +2168,7 @@ static void txGiveUp(void)
 			smsTxDone(false);
 			break;
 		case TXK_SIGNAL:
+			signalTxHold = NULL;
 			signalTxDone(false);
 			break;
 		case TXK_EMERGENCY:
@@ -2149,6 +2195,14 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 		txEndStamp = false;
 		txEnded = true;
 		txEndedAt = now;
+		if (CONFIG_DMR_SIGNALING && (signalTxHold != NULL))
+		{
+			signalTxHold->lastTx = now;
+			if (!txPending || (txKind != TXK_SIGNAL))
+			{
+				signalTxHold = NULL;
+			}
+		}
 	}
 	if (ch != NULL)
 	{
