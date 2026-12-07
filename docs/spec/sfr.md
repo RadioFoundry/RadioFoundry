@@ -53,7 +53,8 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
     chip: RS(12,9) of headers and terminators, CRC-CCITT of PI, CSBK, MBC and data headers. A header or terminator
     that fails and matches the call's LC in its first five bytes is rebuilt from the call's LC (`sfrLcBurstGuess`).
     The modem driver numbers keyed voice and drops stale voice RAM; the runner keeps that number and uses the open
-    call's inbound color code instead of the unreliable EMB color code;
+    call's inbound color code instead of the unreliable EMB color code, with a 2 s rejoin window while the RF LC is
+    still known;
   - keyed aligned to the inbound call (`DMR_TIMING_ALIGNED`, the outbound TS) when one is being heard, else on its own
     slot clock (`DMR_TIMING_OWN`), always impolite (gotchas 1.8); two bursts kept queued in the modem, one engine
     decision per outbound slot; a gap inside an inbound call (a burst missed) is `DMR_BURST_EMPTY`: the slot stays
