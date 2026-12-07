@@ -159,7 +159,7 @@ static struct {
 	uint32_t rc_cease_ms;	// the last cease heard, | 1 (0: none)
 	uint8_t stage[DMR_AMBE_FRAMES_PER_BURST][DMR_AMBE_FRAME_BYTES];
 	uint8_t stage_n;
-	uint32_t tx_since;	// PTT handling start (access wait)
+	uint32_t tx_since;	// PTT handling start (access wait and time-out)
 	uint32_t deadline;
 	uint32_t wake_sent_ms;
 	uint8_t wake_tries;
@@ -171,7 +171,7 @@ static struct {
 	bool rx_echo;		// the call heard (RXC_OTHER) is our own over echoed by the repeater (own_echo)
 	uint32_t permit_ms;	// the talk permit hold's start (TX_PERMIT)
 	bool permit_done;	// this PTT press had its hold
-	uint32_t tx_start_ms;
+	uint32_t tx_slot_ms;	// last TX slot started, before the modem FIFO drains any further
 	uint32_t tx_end_ms;	// the last voice call of ours ended (DMR_CALL_OWN_ECHO_MS)
 	bool tx_end_seen;
 	uint32_t tx_progress_ms;	// the modem last took a burst (queued or started): none for long and it has stalled
@@ -1396,6 +1396,11 @@ static uint32_t tx_inflight(void)
 	return n;
 }
 
+static bool tx_timed_out(uint32_t now)
+{
+	return s.cfg.tot_s && elapsed(now, s.tx_since, true, (uint32_t)s.cfg.tot_s * 1000u);
+}
+
 static bool tx_put(uint8_t kind, uint8_t index, bool host_crc, const uint8_t *payload, uint8_t len)
 {
 	dmr_tx_burst_t tb;
@@ -1434,7 +1439,8 @@ static void tx_superframe_lc(void)
 		stats.tx_alias_lcs++;
 }
 
-// Only allow a source tail (an end tone) if the repeater is still up and the call has not timed out.
+// After PTT release, allow a source tail only while the repeater is up and before the time-out. A tail that does not
+// end is cut after DMR_CALL_TX_TAIL_HOLDS superframe boundaries.
 static bool tx_tail_hold(void)
 {
 	return !s.drop_wait && !s.tot_hit && s.tail_holds < DMR_CALL_TX_TAIL_HOLDS && s.source && s.source->busy &&
@@ -1494,9 +1500,25 @@ static void tx_fill(uint32_t now)
 			continue;
 		}
 #endif
-		if (s.stop_req && s.voice_index == 0 && !tx_tail_hold()) {
-			tx_terminate(now, inflight);	// superframe boundary
-			return;
+		if (s.voice_index == 0) {
+			// Wait for real slot timing before committing a boundary burst on a timed call.
+			if (s.cfg.tot_s && !s.started)
+				return;
+			if (s.tot_hit || (s.stop_req && !tx_tail_hold())) {
+				tx_terminate(now, inflight);
+				return;
+			}
+			if (s.cfg.tot_s) {
+				// A queued A can't be recalled. Count from the air, not FIFO space.
+				uint32_t pending = s.queued > s.started ? s.queued - s.started : 0;
+				uint32_t last = before(now, s.tx_slot_ms + VOICE_PERIOD_MS) ? s.tx_slot_ms : now;
+
+				if (tx_timed_out(last + (pending + 1) * VOICE_PERIOD_MS)) {
+					s.tot_hit = true;
+					tx_terminate(now, inflight);
+					return;
+				}
+			}
 		}
 		while (s.stage_n < DMR_AMBE_FRAMES_PER_BURST && s.source && s.source->next &&
 		       s.source->next(s.stage[s.stage_n], s.source->ctx))
@@ -1636,7 +1658,6 @@ static void tx_start_voice(uint32_t now)
 	s.stage_n = 0;
 	s.tx = TX_ON;
 	stats.tx_calls++;
-	s.tx_start_ms = now;
 	s.tx_progress_ms = now;
 	s.tx_target_used = t;
 	s.view.tx_error = DMR_TX_OK;
@@ -1691,7 +1712,8 @@ static bool tx_rewake(uint32_t now)
 {
 	bool dropped = s.drop_wait && s.tx == TX_END;	// the over ended when the repeater dropped under it
 
-	if (!s.cfg.rmo || !(s.tx == TX_ON || dropped) || (s.started != 0 && !dropped) || s.rewoken || !s.ptt)
+	if (!s.cfg.rmo || !(s.tx == TX_ON || dropped) || (s.started != 0 && !dropped) || s.rewoken || !s.ptt ||
+	    (!s.data_active && tx_timed_out(now)))
 		return false;
 	s.rewoken = true;
 	s.drop_wait = false;
@@ -1856,6 +1878,10 @@ static void tx_finished(uint32_t now)
 
 static void tx_poll(uint32_t now)
 {
+	if (!s.data_active && s.tx >= TX_ACCESS && s.tx <= TX_PERMIT && tx_timed_out(now)) {
+		tx_deny(DMR_TX_ERR_TIMEOUT);
+		return;
+	}
 	switch (s.tx) {
 	case TX_ACCESS:
 		tx_access(now);
@@ -1908,6 +1934,16 @@ static void tx_poll(uint32_t now)
 		// repeater (tx_rewake): with an encoder slow to start, the last burst queued is the headers at the start
 		uint32_t stall_ms = DMR_CALL_TX_STALL_MS;
 
+		if (tx_timed_out(now)) {
+			// If slot timing slipped with a new A still in flight, abort instead of draining it.
+			if (!s.started || (s.voice_index && s.queued >= s.started + s.voice_index)) {
+				tx_deny(DMR_TX_ERR_TIMEOUT);
+				break;
+			}
+			s.stop_req = true;
+			s.tot_hit = true;
+		}
+
 		// Listening through a repeater, no burst of its for DMR_CALL_TX_DROP_MS while our voice goes out: it dropped
 		// as we keyed (its hang ended, issue 538) and takes nothing but a wake-up now. End the over, wake it (at
 		// DMR_EV_TX_DONE, tx_rewake), start again; once per key-up, as tx_rewake. Ended with its terminator, not
@@ -1945,10 +1981,6 @@ static void tx_poll(uint32_t now)
 			}
 			tx_deny(DMR_TX_ERR_STALLED);
 			break;
-		}
-		if (s.cfg.tot_s && !s.stop_req && (uint32_t)(now - s.tx_start_ms) >= (uint32_t)s.cfg.tot_s * 1000u) {
-			s.stop_req = true;
-			s.tot_hit = true;
 		}
 		tx_fill(now);
 		break;
@@ -2034,6 +2066,7 @@ static void handle_event(const evq_item_t *it, uint32_t now)
 	case DMR_EV_TX_SLOT_STARTED:
 		if (transmitting()) {
 			s.started++;
+			s.tx_slot_ms = now;
 			s.tx_progress_ms = now;
 			if (s.tx == TX_ON && s.started == 1)
 				s.tx_heard_ms = now;	// the drop check's reference until the repeater is heard

@@ -303,6 +303,45 @@ def _over(radio, sdr_bench, freq, cc, seconds, tag):
     return sdr, heard
 
 
+@pytest.mark.feature("dmr_voice")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+def test_dmr_tx_timeout(radio, sdr_bench, pytestconfig):
+    """With PTT still held, a timed-out simplex call ends with F and one terminator within the air-time bound."""
+    from test_radio_features import settings
+
+    freq, cc, _, d = _dmr_tx_setup(radio, pytestconfig)
+    ch = radio.core()
+    if ch["rx_hz"] != ch["tx_hz"]:
+        skip("state", "the test needs a simplex DMR channel")
+    own = int(d["dmr.own_id"])
+    with settings(radio, tot_s=2, tot_warn_s=0), sdr_bench.lease():
+        if radio.core()["tot_s"] != "2":
+            skip("state", "the channel overrides the radio's transmit timeout")
+        watch = sdr_bench.dmr_watch_start(sdr_bench.run_dir("hil_dmr_tot"), freq, 4, cc)
+        radio.link.ptt(True, 5000)
+        try:
+            radio.wait_for(lambda v: v.get("dmr.tx_error") == "timeout" and v.get("tx_deny") == "timeout",
+                           timeout=3, sections=("core", "dmr"), what="DMR timeout with PTT held")
+            bursts = sdr_bench.dmr_watch_result(watch)["bursts"]
+        finally:
+            radio.link.ptt(False)
+
+    lc = [b for b in bursts if (b.get("lc") or {}).get("src") == own]
+    headers = [b for b in lc if b["kind"] == "VLC_HDR"]
+    ends = [b for b in lc if b["kind"] == "TERM_LC"]
+    assert headers and len(ends) == 1, lc
+    start, end = headers[0], ends[0]
+    assert headers[-1]["t_ms"] < end["t_ms"], lc
+    voice = [b for b in bursts if b["slot"] == start["slot"] and b["kind"].startswith("VOICE")
+             and start["t_ms"] < b["t_ms"] < end["t_ms"]]
+    assert voice and voice[-1]["kind"] == "VOICE_F", voice
+    assert 59 <= end["t_ms"] - voice[-1]["t_ms"] <= 61
+    # The first header is no earlier than PTT. The host test checks the exact cut point against PTT.
+    assert 0 < end["t_ms"] - start["t_ms"] <= 2361
+
+
 @pytest.mark.feature("dmr_talker_alias")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service

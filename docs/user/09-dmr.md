@@ -260,6 +260,11 @@ The wait for the beep is under half a second. Releasing **PTT** during it cancel
 
 The beep at the end of a call you hear is the call end tone. The channel's **Talk permit beeps** field turns it off too.
 
+The transmit timeout starts when you press **PTT**, so a wait for the channel or the talk permit tone counts toward
+it. At the limit, the radio finishes the current group of DMR voice bursts and sends the end of call. No new group
+of voice bursts starts, even if an end tone is still playing after you let go. To talk again after a timeout, release
+**PTT** and press it again.
+
 ## Digital monitor
 
 Digital monitor plays every call on this frequency: any talkgroup, either timeslot, any color code. It plays one
