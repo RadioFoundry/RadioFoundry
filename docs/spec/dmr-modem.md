@@ -302,7 +302,10 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   The slot numbers only hold a repeater its bursts showed up through our own over, when nothing is heard between our
   bursts. The HR_C6000 labels slots from its CACH TC reads, which noise gives too: on a duplex channel with nothing
   on its output, a repeater no burst had shown counted as up 7 to 19 s after the channel was selected, and a key-up
-  skipped its wake-up (issue 721). A neighbor's repeater of another color code doesn't count either.
+  skipped its wake-up (issue 721).
+- Voice and data qualify the repeater only on BS sync with a known, matching color code (ETSI TS 102 361-1
+  5.2.2.2.1 and 5.2.2.2.3). Digital monitor can still receive a neighbor's other color code, but those bursts do not
+  skip or answer a wake-up or keep the repeater up during transmit. Voice burst A carries no color code on air.
 - Our own ID as the source while a key-up lasts is our echo: the repeater replays an over it heard while down once a
   wake-up starts it. It never makes the channel busy.
 - A start through a repeater that never gets a slot (no timing at all, so the modem's own wait never runs out) is cut
