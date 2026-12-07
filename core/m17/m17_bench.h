@@ -35,9 +35,6 @@ typedef struct {
 	uint32_t enc_frame_lo;
 } m17_bench_result_t;
 
-// When set, hal_cycles() read sampling for the plain-decode loop only counts toward external tallies (host test).
-extern volatile bool m17_bench_count_hal_reads;
-
 // Retains the calibration loop's final value for the host test.
 extern volatile uint32_t m17_bench_loop_sink;
 

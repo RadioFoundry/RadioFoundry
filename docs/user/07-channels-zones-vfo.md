@@ -445,6 +445,26 @@ squelch and the group (when a contact has that group; else group 1).
 - Scan stops on NXDN channels and holds on a call you would hear there, at a rate the radio can receive. Dual watch
   takes one as A or B.
 
+### M17 in the VFO
+
+On a radio that runs M17, M17 is one of the VFO's modes, after NXDN ("VFO: M17"). Use **\***, **4** to cycle the VFO to it.
+M17 is off in the default builds: see the
+[feature matrix](../feature-matrix.md) for which radios have it, which parts (voice, text, contacts) each has, and what
+has been tried on air. The full guide is [M17](24-m17.md).
+
+- It hears M17 voice calls (plain Codec 2 voice; encrypted calls stay silent) and text messages. With **CAN squelch** on
+  it accepts only calls on the CAN you set, and shows a call on another CAN as "Other CAN"; with it off, every CAN.
+  The VFO starts with CAN 0 and CAN squelch off.
+- PTT sends a voice call from your M17 callsign (set under **My radio**; without one the radio says "M17: set your
+  callsign"), on the CAN you set, to the destination Home shows. **Talk to** in Quick
+  settings picks another destination for now (**ALL** is broadcast).
+- Home shows "M17", the CAN, and an arrow to the destination PTT will call. During a call it shows who calls, who is
+  called, the CAN and the call's kind (voice, data, encrypted).
+- Text messages go through the shared Messages inbox ([M17 text](10-messages-and-signaling.md#sending-and-replying-over-m17)).
+- Quick settings (**\***) offer **CAN** (**2**), **CAN squelch** (**3**) and **Talk to** (**8**)
+  ([details](24-m17.md#quick-settings-on-the-m17-vfo)). They last until you restart the radio.
+- A radio that can only receive M17 says "M17: receive only" on PTT.
+
 ### Leaving the VFO
 
 Press **OK**, **4**, then **OK** on the VFO row again ("Back to channels"). Or pick a zone or channel. A **VFO/MR** key

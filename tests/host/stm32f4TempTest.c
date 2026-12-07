@@ -69,9 +69,28 @@ static void fallback(void)
 	CHECK(bad.cal1 == 0xFFFF && bad.cal2 == 0x1234);
 }
 
+static void one_point(void)
+{
+	// TS_CAL1 valid, TS_CAL2 blank (a part with one factory point): the typical slope, 3.1 counts per C, through CAL1 at 30 C
+	stm32_ts_cal_t c = stm32_ts_cal_make(959, 0xFFFF);
+	CHECK(!c.factory && c.one_point);
+	CHECK(stm32_ts_c10(&c, 959) == 300);
+	CHECK(stm32_ts_c10(&c, 990) == 400);		// 31 counts: 10 C
+	CHECK(stm32_ts_c10(&c, 928) == 200);
+	CHECK(c.cal1 == 959 && c.cal2 == 0xFFFF);
+	// CAL2 present but implausible is the same; both valid or neither are not one-point
+	CHECK(stm32_ts_cal_make(959, 0).one_point);
+	CHECK(stm32_ts_cal_make(959, 959).one_point);
+	CHECK(!stm32_ts_cal_make(959, 1207).one_point);
+	CHECK(!stm32_ts_cal_make(0xFFFF, 0xFFFF).one_point);
+	CHECK(!stm32_ts_cal_make(0xFFFF, 1207).one_point);
+	CHECK(!stm32_ts_cal_make(0, 0xFFFF).one_point);
+}
+
 int main(void)
 {
 	factory();
+	one_point();
 	fallback();
 	printf("stm32f4TempTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;

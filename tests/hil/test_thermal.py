@@ -37,7 +37,7 @@ def test_mcu_temperature(radio):
     c10 = as_int(v["board.mcu_temp_c10"])
     assert -200 <= c10 <= 600, v           # -20 to 60 C: settled, and not already hot
     if "board.mcu_temp_cal" in v:
-        assert v["board.mcu_temp_cal"] in ("factory", "typical"), v
+        assert v["board.mcu_temp_cal"] in ("factory", "one_point", "typical"), v
 
 
 @pytest.mark.feature("thermal")
