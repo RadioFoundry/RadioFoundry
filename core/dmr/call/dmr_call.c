@@ -1138,6 +1138,23 @@ static bool cc_other(const dmr_burst_t *b)
 	       !(sfr_user() && s.cfg.cc2 >= 0 && b->cc == s.cfg.cc2);
 }
 
+static bool general_data_burst(uint8_t kind)
+{
+	switch (kind) {
+	case DMR_BURST_CSBK:
+	case DMR_BURST_MBC_HEADER:
+	case DMR_BURST_MBC_CONT:
+	case DMR_BURST_DATA_HEADER:
+	case DMR_BURST_RATE_12_DATA:
+	case DMR_BURST_RATE_34_DATA:
+	case DMR_BURST_RATE_1_DATA:
+	case DMR_BURST_USBD:
+		return true;
+	default:
+		return false;
+	}
+}
+
 static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
 	if (transmitting()) {
@@ -1271,8 +1288,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	default:
 		// A PI header keeps the call: it precedes voice too (bench 2026-10-10: headers read late came as type 0,
 		// and eight of them outlast the fade time). Other general data bursts terminate voice (5.1.2.3).
-		if (s.rx != RXC_NONE && b->kind >= DMR_BURST_CSBK && b->kind <= DMR_BURST_USBD &&
-		    b->kind != DMR_BURST_IDLE) {
+		if (s.rx != RXC_NONE && general_data_burst(b->kind)) {
 			memcpy(s.term_lc, s.call_lc, DMR_LC_BYTES);
 			s.term_ms = now;
 			s.term_seen = true;
@@ -1282,7 +1298,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 			s.last_rx_ms = now;
 		if (b->kind == DMR_BURST_PI_HEADER)
 			rx_pi_header(b, now);
-		if (b->kind >= DMR_BURST_CSBK && b->kind <= DMR_BURST_USBD && b->kind != DMR_BURST_IDLE) {
+		if (general_data_burst(b->kind)) {
 			s.last_data_ms = now;	// the view shows RX for it (data_receiving)
 			s.data_seen = true;
 			if (s.data_rx)
