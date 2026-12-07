@@ -13,6 +13,8 @@ BOARD_DIRS := boards/gd77 drivers/rf/at1846s drivers/rf/subaudio drivers/modem/h
 MCU_DEFS   += -DGFX_FB_BYTES=1024u -DGFX_MAX_ROWS=64u
 # The open-firmware codeplug images where the flash map has them (storage_gd77.h), not at the STM32 defaults
 MCU_DEFS   += -DCODEPLUG_OPENFW_EEPROM_BASE=0x100000u -DCODEPLUG_OPENFW_FLASH_BASE=0x120000u
+# The HR_C6000 receiver with no slot ever closed, restarted every 390 ms while quiet (hrc6000_dmr.c)
+MCU_DEFS   += -DHRC6000_DMR_OPEN_SLOTS=1
 # Bring-up knobs (docs/spec/hardware-gd77.md 4.1, 2.2), e.g. GD77_DEFS="-DGD77_I2C_A_HW=1 -DGD77_CLOCK_TARGET=1"
 GD77_DEFS ?=
 MCU_DEFS   += $(GD77_DEFS)

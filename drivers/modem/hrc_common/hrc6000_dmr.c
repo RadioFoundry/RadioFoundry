@@ -49,6 +49,16 @@
 #define CTL_NONE	0x00
 #define CTL_SYNC_FAIL	0x20	// drop sync, search again
 #define CTL_CC_ANY	0x08	// CC_Match_Ctrl: deframe whatever the color code (5.4)
+#define CTL_RX_OPEN	0x40	// receive in the next slot, without beginning voice in layer 2 (bit 4)
+
+// A board whose receiver must never have a slot closed (GD-77): the slot not locked gets CTL_RX_OPEN instead of
+// CTL_NONE, a restart goes 0x41 = 0x20, 0x40 = 0xC3, 0x41 = receive with the ADC words 0x26-0x29 set first, and a
+// quiet receiver is restarted every REARM_TICKS. On the GD-77 a closed slot left the chip mute on a repeater within
+// seconds (bench 2026-12-07; hardware-gd77.md, DMR receive)
+#ifndef HRC6000_DMR_OPEN_SLOTS
+#define HRC6000_DMR_OPEN_SLOTS	0
+#endif
+#define REARM_TICKS		13u	// HRC6000_DMR_OPEN_SLOTS: no burst taken for this many ticks (390 ms), restart
 
 // 0x82
 #define INT_REJECTED	0x80
@@ -184,10 +194,20 @@ bool hrc6000_dmr_enter(hrc_t *dev, uint8_t mod2, uint8_t mod1, uint8_t mic_gain)
 
 bool hrc6000_dmr_chip_rx_restart(hrc_t *dev, uint8_t rx_ctl)
 {
+#if HRC6000_DMR_OPEN_SLOTS
+	static const uint8_t adc[4] = { 0x7D, 0x40, 0x7D, 0x40 };
+	bool ok = true;
+	for (uint8_t i = 0; i < 4u; i++) {
+		ok &= w(dev, (uint8_t)(0x26u + i), adc[i]);
+	}
+	ok &= w(dev, R_SLOT_CTL, CTL_SYNC_FAIL);
+	ok &= w(dev, R_L2_CTL, L2_PASSIVE);
+#else
 	bool ok = w(dev, R_L2_CTL, L2_PASSIVE);
 	ok &= w(dev, R_SLOT_CTL, CTL_SYNC_FAIL);
 	ok &= w(dev, R_SLOT_CTL, CTL_NONE);
 	ok &= w(dev, R_SLOT_CTL, CTL_SYNC_FAIL);
+#endif
 	ok &= w(dev, R_SLOT_CTL, rx_ctl != 0 ? rx_ctl : CTL_RX);
 	return ok;
 }
@@ -2117,6 +2137,9 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 		} else if (e->rx_any && quiet > RX_LOST_TICKS) {
 			do_restart(e, HRC6000_RS_LOST);		// a reception is over (5.5)
 			e->idle_restarted = true;
+		} else if (HRC6000_DMR_OPEN_SLOTS && !e->rx_any && quiet > REARM_TICKS) {
+			do_restart(e, HRC6000_RS_IDLE);		// sets rx_tick: again REARM_TICKS later while nothing is taken
+			e->idle_restarted = true;
 		} else if (!e->rx_any && !e->idle_restarted && quiet > RX_IDLE_TICKS) {
 			// Once per quiet period, not every 600 ms: a restart drops the sync, and one landing in a call's
 			// header phase cost the headers (bench 2026-10-09: 43 restarts in 21 s, no header taken). A chip that
@@ -2138,7 +2161,7 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 			if (e->lock_ts > 0 && !e->dev->chip->tc_last_rx) {	// closing a slot would freeze the HR_C5000's TC
 				int8_t nts = e->phase_ts[ph ^ 1u];
 				if (nts != 0 && nts != e->lock_ts) {
-					ctl = CTL_NONE;
+					ctl = HRC6000_DMR_OPEN_SLOTS ? (uint8_t)(CTL_RX_OPEN | (ctl & CTL_CC_ANY)) : CTL_NONE;
 				}
 			}
 			set_ctl(e, ctl);

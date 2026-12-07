@@ -509,6 +509,7 @@ static void init(void)
 static void dmr_enter(void)
 {
 	count(hrc6000_dmr_enter(&r.modem, r.c6k_mod2, r.c6k_mod1, DMR_MIC_GAIN));
+	count(gd77_c6k_dmr_rx(&r.modem));
 	gd77_dmr_enter();
 }
 #endif
