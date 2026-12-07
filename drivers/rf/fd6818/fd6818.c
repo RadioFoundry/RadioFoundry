@@ -87,7 +87,6 @@ const fd6818_variant_t fd6818_variant_default = {
 	.band_words = fd6818_band_words,
 	.park_10hz = 14400000u,
 	.r40_tx = 0x3400u,
-	.r40_dmr_tx = 0x3480u,	// the radio's own firmware at digital PTT (hardware-dm32.md 8.3)
 };
 
 #define RSSI_CAL_BAND_GAP_MHZ	100u
@@ -297,16 +296,6 @@ void fd6818_fm_tx_prepare(fd6818_t *dev)
 void fd6818_fm_tx_cal(fd6818_t *dev, uint8_t cal)
 {
 	fd6818_write(dev, FD6818_REG_BAND_B, (uint16_t)(dev->variant->r40_tx + cal));
-}
-
-uint16_t fd6818_dmr_tx_cal(fd6818_t *dev, uint8_t cal)
-{
-	if (dev->variant->r40_dmr_tx == 0u) {
-		return 0;
-	}
-	uint16_t r40 = (uint16_t)(dev->variant->r40_dmr_tx + cal);
-	fd6818_write(dev, FD6818_REG_BAND_B, r40);
-	return r40;
 }
 
 #define TX_AUDIO_ON	0x3B18u

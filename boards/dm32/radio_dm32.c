@@ -103,6 +103,9 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 #define FD_REG_RX_GATE		0x28u
 #define FD_RX_GATE_CLOSED	0x0A40u
 #define FD_RX_GATE_OPEN		0x0B40u
+// Set-up A, DMR transmit: 0x40 = this + the calibration byte, as the stock firmware's digital PTT writes it (dmr_tx_words;
+// FM transmit takes the variant's r40_tx, fd6818_fm_tx_cal)
+#define FD_REG40_DMR_A		0x3480u
 #define C7_RF_MODE_RX_INVERT	(1u << 15)	// HR_C7000 RF_MODE: RX IQ invert, off on the newer section
 
 static fd6818_t fd;
@@ -110,9 +113,10 @@ static rfbus_3w_t fd_bus;
 static hrc7000_t modem;
 static bool rf_b;		// the newer RF section: FD6818 set-up B (rf_detect)
 static bool rf_unlocked;	// neither set-up locked the synthesizer: no transmitting
-// A DMR transmission's FD6818 0x40 TX word (fd6818_dmr_tx_cal; 0: none, 0x40 holds its band word). The next rx_tune
-// retunes in full, which puts the band word back
-static uint16_t dmr_r40;
+// Set-up A, a DMR transmission: the stock firmware's digital PTT words (dmr_tx_words). reg40 is the 0x40 word for the
+// transmission (0: none); the next rx_tune puts the band word back
+static uint16_t dmr_tx_reg40;
+static bool dmr_tx_words_on;
 
 static radio_mode_t mode = RADIO_MODE_FM;
 static uint32_t rx_hz;
@@ -279,16 +283,16 @@ static bool ref_trim(int16_t ppb)
 #endif
 
 // The LNA off and the FD6818 idle then TX, on the TX frequency (a split channel's one synthesizer moves for the burst
-// and back). Set-up B unmutes 0x50's TX audio at every burst; set-up A keeps it muted through the transmission (tx)
+// and back)
 static void burst_switch(void)
 {
 	lna(tx_hz, false);
 	fd6818_dmr_burst_at(&fd, true, fd.variant->bw_dmr, synth_hz(tx_hz));
-	if (dmr_r40 != 0u && tx_hz != rx_hz) {
-		fd6818_write(&fd, FD6818_REG_BAND_B, dmr_r40);	// the retune to the TX frequency wrote the band word
-	}
 	if (rf_b) {
-		fd6818_tx_audio(&fd, true);
+		fd6818_tx_audio(&fd, true);	// set-up A keeps the key-up's muted word through the transmission (dmr_tx_words)
+	}
+	if (dmr_tx_reg40 != 0u && tx_hz != rx_hz) {
+		fd6818_write(&fd, FD6818_REG_BAND_B, dmr_tx_reg40);	// the retune to the TX frequency wrote the band word
 	}
 }
 
@@ -500,12 +504,16 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 		return false;
 	}
 	dmr_disarm();	// a retune ends DMR TX (the hotspot's rx() disarms too)
-	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep && dmr_r40 == 0u;
-	dmr_r40 = 0u;
+	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep && !dmr_tx_words_on;
 	wake();
 	fm_key_down();
 	pa_off();
 	lna(hz, true);
+	if (dmr_tx_words_on) {
+		// The retune below puts 0x40's band word back; tx_end left 0x50 muted
+		dmr_tx_words_on = false;
+		dmr_tx_reg40 = 0u;
+	}
 	if (back) {
 		// receiving already
 	} else if (mode == RADIO_MODE_DMR) {
@@ -576,6 +584,24 @@ static uint16_t level_drive(uint32_t hz, uint8_t level)
 	return dm32_level_drive_at(hz, level);
 }
 
+// Set-up A's DMR key-up: the two FD6818 words the stock firmware writes at digital PTT, 0x50 = 0xBB18 (TX audio
+// muted, fd6818_tx_audio) and 0x40 = 0x3480 + the band's calibration byte (hardware-dm32.md 8.5), held through the
+// transmission: set-up A's bursts don't unmute 0x50 (burst_switch). Without them DMR transmitted on the RX band word in
+// 0x40, and that set-up was a suspect for the frequency wobble in every burst's first 17 ms. Without calibration 0x40
+// keeps its band word. Set-up B unmutes 0x50 at each burst instead
+static void dmr_tx_words(uint32_t hz)
+{
+	if (rf_b) {
+		return;
+	}
+	dmr_tx_words_on = true;
+	fd6818_tx_audio(&fd, false);
+	dmr_tx_reg40 = bf_cal_valid() ? (uint16_t)(FD_REG40_DMR_A + bf_cal_tx_byte(hz, BF_ROW_REG40)) : 0u;
+	if (dmr_tx_reg40 != 0u) {
+		fd6818_write(&fd, FD6818_REG_BAND_B, dmr_tx_reg40);
+	}
+}
+
 #if CONFIG_DMR
 // The key-up drives from the cal table at the TX frequency (radio/pa_keyup.h), before the RF task is armed
 static void keyup_plan(uint32_t hz)
@@ -634,13 +660,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		lna(have_rx ? rx_hz : hz, true);
 		fd6818_set_bandwidth(&fd, fd.variant->bw_dmr);
 		fd6818_set_state(&fd, FD6818_STATE_RX);
-		// 0x40's TX word, as the radio's own firmware writes it at digital PTT (hardware-dm32.md 8.3); without it
-		// DMR transmitted on the band word. Without calibration 0x40 keeps its band word
-		dmr_r40 = bf_cal_valid() ? fd6818_dmr_tx_cal(&fd, bf_cal_tx_byte(hz, BF_ROW_REG40)) : 0u;
-		if (!rf_b) {
-			// Set-up A: 0x50's TX audio muted for the whole transmission, as that firmware's digital PTT writes it
-			fd6818_tx_audio(&fd, false);
-		}
+		dmr_tx_words(hz);
 		dmr_keyed = true;
 #if CONFIG_DMR
 		hrc_rfburst_arm();
@@ -984,7 +1004,7 @@ bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 }
 
 // Digital gain on the mic PCM before the vocoders' encoders (DMR's AMBE+2, NXDN through the same path, M17's Codec 2;
-// hal_radio_t.mic_pcm_db, with the core's high-pass and limiter; P25's IMBE encoder takes the same gain). FM doesn't. First 12 dB, from DMR off
+// hal_radio_t.mic_pcm_db, with the core's high-pass and limiter). P25 and FM don't read it. First 12 dB, from DMR off
 // air on 2026-11-19 (speech decoded at -31 dBFS against another maker's handheld's -18). On air with M17 on 2026-11-29
 // (PTB14 low, cable out) +12 left the decoded voice at -46 dBFS RMS at step 5 and -37 / -19 peak at step 10 (+22, the
 // top of the setting, the limiter never cutting) against about -16 / -1.5 for a normal M17 radio. 24 puts step 5 near
