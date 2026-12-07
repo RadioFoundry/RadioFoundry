@@ -131,5 +131,7 @@ doing. Details are in [docs/spec/sfr.md](../spec/sfr.md).
 
 Experimental: two radios, each on its own port of one computer, act as one full duplex repeater. One receives, the
 other transmits. Both need split duplex in their image. The [feature matrix](../feature-matrix.md) shows which radios offer it. The computer runs
-`tools/split_duplex_host.py`. The slot numbering is still being checked on the bench. Details are in
+`tools/split_duplex_host.py`. If the host drops part of a voice superframe, the transmitter keeps the last complete
+link control message instead of combining fragments across the gap. The slot numbering is still being checked on
+the bench. Details are in
 [docs/spec/split-duplex.md](../spec/split-duplex.md).
