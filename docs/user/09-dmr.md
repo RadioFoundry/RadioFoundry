@@ -230,11 +230,12 @@ to save them to the channel. In the VFO they are the VFO's own settings and are 
 A repeater that is idle may need a wake-up before it carries your call. On a repeater channel (TX and RX frequencies
 differ) the radio sends the wake-up when you press **PTT** and then waits for the repeater to answer. A short press is
 enough: let go of **PTT** and the radio keeps trying, up to the usual number of attempts.
+If the repeater's signal drops during the talk permit tone, the radio uses any remaining wake-up attempts.
 
 | What you hear | Meaning |
 |---|---|
 | The talk permit tone (if it is on) | The repeater answered. If you were still holding **PTT**, the call starts. If not, nothing more is sent, and you can press **PTT** again |
-| The low error tone | No repeater answered. Check the color code and your range |
+| The low error tone | The repeater did not answer or its signal dropped before the call could start. Check the color code and your range |
 
 ## The talk permit tone
 
