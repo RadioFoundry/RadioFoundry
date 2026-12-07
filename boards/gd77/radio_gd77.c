@@ -494,6 +494,18 @@ static void dmr_enter(void)
 }
 #endif
 
+// AT1846S 0x44 low byte: the calibration's receive volume in FM; in DMR the level into the HR_C6000 (rf_gd77.c)
+static void rx_volume(uint32_t hz)
+{
+	if (r.mode == RADIO_MODE_DMR) {
+		count(gd77_at1846s_mode(&r.rf, true));
+		return;
+	}
+	gd77_cal_point_t cal;
+	(void)gd77_cal_at(hz, &cal);
+	count(at1846s_set_rx_volume(&r.rf, cal.rx_dac_gain, cal.rx_volume));
+}
+
 static void set_mode(radio_mode_t mode)
 {
 #if CONFIG_DMR
@@ -501,7 +513,7 @@ static void set_mode(radio_mode_t mode)
 	r.mode = mode;
 	if (mode == RADIO_MODE_DMR) {
 		count(at1846s_set_mode(&r.rf, AT1846S_MODE_DMR));
-		count(gd77_at1846s_mode(&r.rf, true));
+		rx_volume(r.rx_hz);
 		if (prev != RADIO_MODE_DMR) {
 			dmr_enter();
 		}
@@ -514,6 +526,7 @@ static void set_mode(radio_mode_t mode)
 		}
 		count(at1846s_set_mode(&r.rf, AT1846S_MODE_FM));
 		count(gd77_at1846s_mode(&r.rf, false));
+		rx_volume(r.rx_hz);
 		if (!r.tx_on) {
 			fm_rx_mode();
 		}
@@ -533,7 +546,7 @@ static void apply_rx_cal(uint32_t hz, at1846s_bw_t bw)
 {
 	gd77_cal_point_t cal;
 	(void)gd77_cal_at(hz, &cal);
-	count(at1846s_set_rx_volume(&r.rf, cal.rx_dac_gain, cal.rx_volume));
+	rx_volume(hz);
 	count(at1846s_write(&r.rf, 0, 0x48, cal.sq_reg[bw][0]));
 	count(at1846s_write(&r.rf, 0, 0x60, cal.sq_reg[bw][1]));
 	count(at1846s_write(&r.rf, 0, 0x3F, cal.sq_reg[bw][2]));

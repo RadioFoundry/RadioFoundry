@@ -117,8 +117,10 @@ const at1846s_profile_t gd77_at1846s = {
 // (hardware-gd77.md 8)
 bool gd77_at1846s_mode(at1846s_t *dev, bool dmr)
 {
-	bool ok = at1846s_write(dev, 0, 0x44, dmr ? 0x06CCu : 0x06FFu);
-	ok &= at1846s_write(dev, 0, 0x5A, dmr ? 0x0ADDu : 0x4935u);
+	bool ok = at1846s_write(dev, 0, 0x5A, dmr ? 0x0ADDu : 0x4935u);
+	if (dmr) {
+		ok &= at1846s_set_rx_volume(dev, 0x0Cu, 0x0Cu);	// FM: the calibration's (radio_gd77.c)
+	}
 	return ok;
 }
 
