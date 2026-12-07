@@ -18,6 +18,9 @@ MCU_DEFS   += -DHRC6000_DMR_OPEN_SLOTS=1
 # The call layer's event queue: 8 overflowed 9 times in an hour on a busy repeater (idle bursts in both slots,
 # 2026-12-07), and an overflow can drop a voice LC header
 MCU_DEFS   += -DDMR_CALL_EVQ_DEPTH=16
+# The receive voice queue: at 8 frames 74 overflows and 123 underruns in 19 calls (voice came in bunches); 16 frames
+# (320 ms) take a bunch without dropping. Playback still starts after AMBE_VOICE_PRIME frames
+MCU_DEFS   += -DAMBE_VOICE_QUEUE=16
 # Bring-up knobs (docs/spec/hardware-gd77.md 4.1, 2.2), e.g. GD77_DEFS="-DGD77_I2C_A_HW=1 -DGD77_CLOCK_TARGET=1"
 GD77_DEFS ?=
 MCU_DEFS   += $(GD77_DEFS)

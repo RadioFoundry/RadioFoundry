@@ -30,7 +30,9 @@
 #include "radio/beep.h"	// beep_seg_t
 #include "dmr/call/dmr_call.h"
 
-#define AMBE_VOICE_QUEUE	8	// frames each way (160 ms), power of two
+#ifndef AMBE_VOICE_QUEUE
+#define AMBE_VOICE_QUEUE	8	// frames each way (160 ms), power of two; a board may set more for a late call task
+#endif
 #define AMBE_VOICE_PRIME	3	// frames queued before RX playback starts
 #define AMBE_VOICE_REPEAT	3	// bad / missing frames concealed by repeating the last good one, then silence
 
