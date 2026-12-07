@@ -17,6 +17,12 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "radio/radio_am.h"
+#if CONFIG_P25
+#include "p25/p25_codeplug.h"
+#endif
+#if CONFIG_NXDN
+#include "nxdn/nxdn_codeplug.h"
+#endif
 #include "radio/radio_bands.h"
 
 #define START_GRACE_MS	500	// the radio view may still show no watch this soon after asking for one
@@ -54,6 +60,14 @@ typedef struct {
 	char zone_name[CODEPLUG_NAME_LEN + 1];
 	channel_t ch;
 	uint8_t power, temp, squelch, split;	// split: talkaround or reverse (RADIO_SPLIT_*), the key's next step
+#if CONFIG_P25
+	uint16_t p25_nac;	// the NAC received, while the pane's mode is P25 (a VFO's own settings)
+	bool have_nac;		// p25_nac was read from the radio (else the channel's tag has it)
+#endif
+#if CONFIG_NXDN
+	uint8_t nxdn_ran;	// the RAN sent and the rate, while the pane's mode is NXDN
+	bool nxdn_9600, have_ran;
+#endif
 #if CONFIG_DMR
 	bool active, rmo, alias_tx, target_private, target_manual, hear_all_latch;
 	uint8_t cc, ts;
@@ -218,10 +232,28 @@ static void pane_fill(uint8_t i)
 	p->mode = shown_mode(&ch);
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ch.rx_hz;
-	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN)
-		return;	// no tone or slot: the engine's own squelch (the channel's settings say which)
 	sbuf_t b;
 	sb_init(&b, p->detail, sizeof p->detail);
+	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN) {
+		// No tone or slot: the NAC or RAN, as Home's chip says it. What the radio has (a change for now included)
+		// where it has run the pane, else the channel's tag
+#if CONFIG_P25
+		static p25_conv_t pc;	// static: not on the UI task's stack
+		if (p->mode == RADIO_MODE_P25 && (s->have_nac || (!p->vfo && p25_conv_params(p->number, &ch, &pc)))) {
+			sb_str(&b, "NAC ");
+			sb_hex(&b, s->have_nac ? s->p25_nac : pc.rx_nac, 3);
+		}
+#endif
+#if CONFIG_NXDN
+		static nxdn_conv_cfg_t nc;
+		if (p->mode == RADIO_MODE_NXDN && (s->have_ran || (!p->vfo && nxdn_conv_load(p->number, &ch, &nc)))) {
+			sb_str(&b, "RAN ");
+			sb_u32(&b, s->have_ran ? s->nxdn_ran : nc.conv.tx_ran, 1);
+			sb_str(&b, (s->have_ran ? s->nxdn_9600 : nc.conv.rate9600) ? " 9600" : " 4800");
+		}
+#endif
+		return;
+	}
 	if (p->am) {
 		sb_str(&b, TR(HOME_CHIP_AIR_BAND_AM, "Air Band AM"));	// no tone or width: the receiver is fixed (Home's chip)
 		return;
@@ -291,6 +323,22 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 	s->squelch = v->squelch;
 	s->split = v->split;
 	s->split_ok = v->split_ok;
+#if CONFIG_P25
+	if (v->ch.mode == RADIO_MODE_P25) {
+		refill[i] = refill[i] || s->p25_nac != v->p25.rx_nac;	// the pane's chip follows a change made here
+		s->p25_nac = v->p25.rx_nac;
+		s->have_nac = true;
+	}
+#endif
+#if CONFIG_NXDN
+	if (v->ch.mode == RADIO_MODE_NXDN) {
+		bool r9600 = (v->nxdn.flags & RADIO_NXDN_9600) != 0;
+		refill[i] = refill[i] || s->nxdn_ran != v->nxdn.tx_ran || s->nxdn_9600 != r9600;
+		s->nxdn_ran = v->nxdn.tx_ran;
+		s->nxdn_9600 = r9600;
+		s->have_ran = true;
+	}
+#endif
 #if CONFIG_DMR
 	s->active = v->dmr.active;
 	s->rmo = v->dmr.rmo;
@@ -624,6 +672,12 @@ static void pane_changed(uint8_t pane, const ui_dual_ref_t *old)
 #endif
 	}
 	snap[pane].valid = false;
+#if CONFIG_P25
+	snap[pane].have_nac = false;
+#endif
+#if CONFIG_NXDN
+	snap[pane].have_ran = false;
+#endif
 	if (d->last == pane)
 		d->last = UI_DUAL_NONE;	// the last call was on the old channel
 	d->ended[pane] = false;
