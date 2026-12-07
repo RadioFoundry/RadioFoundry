@@ -1841,6 +1841,24 @@ static void test_rx_call(void)
 	CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.ends == 1);
 }
 
+static void test_rx_data_sync_ends_call(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_burst_t data = { .kind = DMR_BURST_DATA_HEADER, .sync = DMR_SYNC_BS, .cc = 1, .ts = 1,
+			     .crc_ok = true, .in_step = true, .len = 12 };
+	uint8_t lc[9];
+	unsigned frame = 1;
+
+	c.rmo = true;
+	setup(&c);
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_LIST, 9997030);
+	rx_call(lc, 1, true, 0, 1, false, &frame);
+	CHECK(V()->state == DMR_CALL_STATE_RX && sink_log.ends == 0);
+	sim_rx(&data);
+	run_ms(10);
+	CHECK(V()->state == DMR_CALL_STATE_RX && V()->phase == DMR_CALL_PHASE_IDLE && sink_log.ends == 1);
+}
+
 // Another slot on the same channel only moves the slot lock: a modem restart would lose sync and miss the call's start
 static void test_slot_change_keeps_modem(void)
 {
@@ -3889,6 +3907,7 @@ int main(void)
 	test_rmo_data_after_listened_over();
 	test_rmo_start_stalled();
 	test_rx_call();
+	test_rx_data_sync_ends_call();
 	test_rx_filters();
 	test_rx_recheck_on_configure();
 	test_rx_no_call_after_terminator();
