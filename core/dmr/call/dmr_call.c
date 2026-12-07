@@ -89,6 +89,8 @@ static struct {
 	uint32_t last_voice_ms;	// last voice burst of the call played (arrival)
 	uint32_t last_voice_slot;	// ... its slot counter from the modem, 0 = none
 	uint32_t last_rx_ms;	// last burst of the call (played or not)
+	uint32_t rx_voice_ms, rx_voice_slot;	// last received voice, also for calls not played
+	int8_t rx_voice_index;	// -1 until voice follows the header
 	uint32_t last_activity_ms;	// last non-idle burst on our slot with our CC
 	bool activity_seen;
 	uint32_t last_data_ms;	// last data or CSBK burst on our slot with our CC (an ACK, SMS, ARS, IP)
@@ -1138,6 +1140,19 @@ static bool cc_other(const dmr_burst_t *b)
 	       !(sfr_user() && s.cfg.cc2 >= 0 && b->cc == s.cfg.cc2);
 }
 
+static bool rx_voice_gap(const dmr_burst_t *b, uint32_t now, uint32_t slot)
+{
+	if (s.rx_voice_index < 0 || sfr_both())
+		return false;
+	// Allow missing voice accounted for by the index. Any extra opportunity could have carried a new header.
+	unsigned steps = (b->voice_index % 6 + 5u - (unsigned)s.rx_voice_index) % 6 + 1;
+	uint32_t slots = slot - s.rx_voice_slot;
+
+	if (slot && s.rx_voice_slot && (int32_t)slots >= 0)
+		return slots >= 2 * (steps + 1);
+	return elapsed(now, s.rx_voice_ms, true, steps * VOICE_PERIOD_MS + VOICE_PERIOD_MS / 2);
+}
+
 static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
 	if (transmitting()) {
@@ -1211,6 +1226,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 				s.last_rx_ms = now;
 				if (was && sfr_both())
 					break;	// the other copy of the call's header: its voice may be playing already
+				s.rx_voice_index = -1;
 				s.have_index = true;
 				s.next_index = 0;
 				s.last_voice_ms = now;
@@ -1255,18 +1271,24 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 			break;
 		}
 #endif
+		if (s.rx != RXC_NONE && rx_voice_gap(b, now, slot))
+			rx_end(now);
 		if (s.rx == RXC_NONE) {
 			rx_late_entry(b, now, slot);
-			s.rx_voice_heard = s.rx != RXC_NONE;	// a late entry opens its call on voice
-			break;
+		} else {
+			s.last_rx_ms = now;
+			if (b->lc_valid)
+				rx_embedded(b, now);
+			TR_WHAT('o');
+			if (s.rx == RXC_PLAY)
+				rx_voice(b, now, slot);
 		}
-		s.last_rx_ms = now;
-		s.rx_voice_heard = true;
-		if (b->lc_valid)
-			rx_embedded(b, now);
-		TR_WHAT('o');
-		if (s.rx == RXC_PLAY)
-			rx_voice(b, now, slot);
+		if (s.rx != RXC_NONE) {
+			s.rx_voice_heard = true;
+			s.rx_voice_index = b->voice_index % 6;
+			s.rx_voice_ms = now;
+			s.rx_voice_slot = slot;
+		}
 		break;
 	default:
 		// Any other burst on the call's slot keeps the call (a PI header precedes the voice of a call too; bench
