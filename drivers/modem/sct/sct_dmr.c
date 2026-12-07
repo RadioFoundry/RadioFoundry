@@ -1255,8 +1255,10 @@ static bool pcm_report(const sct_fields_t *it)
 		s.st.pcm_mic_lost++;	// the board's task still has the previous one: the buffer is its
 		return true;
 	}
-	if (s.pcm_ready)
+	if (s.pcm_ready) {
 		s.st.pcm_spk_lost++;	// overwritten below: the chip never asked for it
+		s.pcm_ready = false;
+	}
 	for (uint16_t i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
 		blk[i] = (int16_t)(d[2 * i] | (d[2 * i + 1] << 8));
 	s.st.pcm_mic++;

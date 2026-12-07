@@ -2798,6 +2798,20 @@ static void test_pcm(void)
 	CHECK(nsent == 5 && spk_block_is(4, 4500));
 	sct_dmr_get_stats(&st);
 	CHECK(st.pcm_mic == 6 && st.pcm_spk == 5 && st.pcm_spk_lost == 1 && st.pcm_spk_wait == 2 && st.rx_bad == 0);
+	// A request between a microphone block and the end of its callback: answered by the callback's block
+	mic_run(5000, 225);
+	for (int k = 0; k < 3; k++) {
+		const int16_t v = (int16_t)(6000 + 1000 * k);
+		const uint8_t req = (k & 1) ? 0x02 : 0x00;
+		uint32_t t = 245u + 20u * (uint32_t)k;
+		chip_mic(v, t);
+		chip_spk_request(req, t + 1);
+		CHECK(nsent == 5 + k);	// nothing sent from the microphone's samples
+		sct_dmr_pcm_run();
+		CHECK(nsent == 6 + k && spk_block_is(5 + k, v));
+	}
+	sct_dmr_get_stats(&st);
+	CHECK(st.pcm_spk == 8 && st.pcm_spk_lost == 2 && st.pcm_spk_wait == 5);
 
 	// A chip restart: set up again
 	nsent = 0;
@@ -2811,7 +2825,7 @@ static void test_pcm(void)
 	CHECK(nsent == 2 && memcmp(sent[0].pkt, off, sizeof(off)) == 0 && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
 	mic_run(5000, 400);
 	chip_spk_request(0x00, 401);
-	CHECK(pcm_calls == 6 && nsent == 2);
+	CHECK(pcm_calls == 10 && nsent == 2);
 	m->pcm_stop();
 	CHECK(nsent == 2);
 
