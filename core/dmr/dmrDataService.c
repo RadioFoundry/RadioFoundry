@@ -530,11 +530,18 @@ static int peerFind(uint32_t id)
 	for (int offset = 0; offset < CNF_PEERS; offset++)
 	{
 		int i = (peerNext + offset) % CNF_PEERS;
+		bool txHeld = false;
+
 		if ((peers[i].txUsed || peers[i].rxUsed) && (peers[i].id == id))
 		{
 			return i;
 		}
-		if ((reusable < 0) && (!peers[i].rxUsed || (now - peers[i].rxAt >= CNF_RX_DUPLICATE_MS)))
+		// Keep retired N(S) history until a late response can no longer match it.
+		for (int k = 0; !txHeld && (k < 8); k++)
+		{
+			txHeld = (peers[i].txReuseAt[k] != 0) && ((int32_t)(now - peers[i].txReuseAt[k]) < 0);
+		}
+		if ((reusable < 0) && !txHeld && (!peers[i].rxUsed || (now - peers[i].rxAt >= CNF_RX_DUPLICATE_MS)))
 		{
 			reusable = i;
 		}

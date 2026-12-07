@@ -1640,6 +1640,51 @@ static void testIpNsWrap(void)
 	decodeTx = true;
 }
 
+static void testIpNsPeerEviction(void)
+{
+	const uint32_t dst = RADIO_A;
+
+	reset();
+	memset(peers, 0, sizeof(peers));
+	peerNext = 0;
+	decodeTx = false;
+	dmrDataServiceSetTxSpacing(0, true);
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_ALL, 1, 0, 0);
+	udpDatagram(50000, 161, 60);
+
+	CHECK(dmrDataServiceSendIP(false, dst, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+			DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(20);
+	uint8_t retiredNs = (txHeader()->payload[9] >> 4) & 7;
+	respond(dst, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(retiredNs), NULL);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+	uint32_t reuseAt = nsReuseAt(dst, retiredNs);
+	CHECK((reuseAt != 0) && ((int32_t)(now - reuseAt) < 0));
+
+	// Fill every other peer slot; A's retired N(S) must keep its entry from being reused.
+	for (uint32_t id = dst + 1; id <= dst + CNF_PEERS; id++)
+	{
+		(void)nsFor(id);
+	}
+	while ((((now ^ dst ^ (now >> 7)) & 7) != retiredNs) && ((int32_t)(now - reuseAt) < 0))
+	{
+		runMainTask(10);
+	}
+	CHECK((((now ^ dst ^ (now >> 7)) & 7) == retiredNs) && ((int32_t)(now - reuseAt) < 0));
+
+	int lists = txLists;
+	CHECK(dmrDataServiceSendIP(false, dst, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+			DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(20);
+	uint8_t nextNs = (txHeader()->payload[9] >> 4) & 7;
+	CHECK(txLists == lists + 1 && nextNs != retiredNs);
+	respond(dst, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(nextNs), NULL);
+
+	dmrDataServiceSetTxSpacing(DMR_DATA_TX_GUARD_MS, true);
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+	decodeTx = true;
+}
+
 // The packet in lastTx, decoded by the codec's receiver; NULL if none
 static const dmrDataPacket_t *txPacket(void)
 {
@@ -3074,6 +3119,7 @@ int main(void)
 	testIpQueueDeadline();
 	testIpTx();
 	testIpNsWrap();
+	testIpNsPeerEviction();
 #if CONFIG_DMR_TMS
 	testTmsConfirmed();
 #endif
