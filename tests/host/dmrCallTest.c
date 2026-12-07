@@ -1428,6 +1428,47 @@ static bool data_next(dmr_tx_burst_t *out, void *ctx)
 	return true;
 }
 
+// Digital monitor hears any color code, but only our repeater can admit voice or data
+static void test_rmo_monitor_wakeup(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_data_source_t d = { .next = data_next, .count = 1 };
+	c.rmo = true;
+	c.listen.hear_all = c.listen.any_cc = c.listen.both_ts = true;
+
+	for (unsigned data = 0; data < 2; data++) {
+		setup(&c);
+		sim.repeater = true;
+		sim.listen_other_cc = true;
+		run_ms(180);
+		bool up = V()->repeater_up;
+		if (data) {
+			data_left = 1;
+			CHECK(dmr_call_data_tx(&d));
+		} else {
+			dmr_call_ptt(true);
+		}
+		run_ms(300);
+		unsigned csbks = csbks_on_air();
+		unsigned payload = air_of(data ? DMR_BURST_RATE_12_DATA : DMR_BURST_VOICE_LC_HEADER);
+		if (up || csbks != 1 || payload != 0)
+			printf("wake monitor %s: only CC2, TX CC1, up=%u CSBKs=%u %s=%u\n",
+			       data ? "data" : "voice", (unsigned)up, csbks, data ? "data bursts" : "voice headers", payload);
+		CHECK(!up && csbks == 1 && payload == 0);
+
+		sim.listen_other_cc = false;
+		run_ms(500);
+		CHECK(V()->repeater_up && csbks_on_air() == 1);
+		if (data) {
+			CHECK(air_of(DMR_BURST_RATE_12_DATA) == 1 && !dmr_call_data_busy());
+		} else {
+			CHECK(air_of(DMR_BURST_VOICE_LC_HEADER) == 3 && V()->phase == DMR_CALL_PHASE_TX_VOICE);
+			dmr_call_ptt(false);
+			run_ms(600);
+		}
+	}
+}
+
 // A data list after a voice over that listened: no repeater burst comes between its bursts (the modem doesn't listen),
 // so the slot numbers keep the repeater up, as before the over (else, past DMR_CALL_REPEATER_HOLD_MS, a PTT press
 // after the list woke a repeater that was up)
@@ -3915,6 +3956,7 @@ int main(void)
 	test_rmo_drop_before_first_burst();
 	test_rmo_drop_under_over();
 	test_rmo_listen_gaps();
+	test_rmo_monitor_wakeup();
 	test_rmo_data_after_listened_over();
 	test_rmo_start_stalled();
 	test_rx_call();
