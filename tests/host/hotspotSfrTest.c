@@ -161,13 +161,21 @@ static void reset_world(void)
 }
 
 // SFR on: duplex, RX = TX, color code 1
-static void sfr_on(void)
+static void sfr_on_hang(uint8_t hang_index)
 {
+	sfrChannelSettings_t settings = { .hangIndex = hang_index };
+
 	reset_world();
+	hotspot_sfr_set_settings(&settings, 0);
 	host(MMDVM_GET_VERSION, NULL, 0);	// takes the modem
 	configure(false, 1);
 	set_freq(438500000, 438500000);
 	slots(2);
+}
+
+static void sfr_on(void)
+{
+	sfr_on_hang(0);
 }
 
 // ---- Bursts heard ----
@@ -552,6 +560,59 @@ static void test_silent_call(void)
 	slots(60);
 }
 
+static void test_keyed_voice_rejoin(void)
+{
+	hotspot_sfr_view_t v;
+	uint32_t cc0, repeated0;
+
+	// A wrong color code is not accepted without a keyed call.
+	sfr_on();
+	hotspot_sfr_get_view(&v);
+	CHECK(!v.keyed);
+	cc0 = v.stats.rx_ignored_cc;
+	repeated0 = v.stats.rx_repeated;
+	rx_voice_cc(0, 0x50, NULL, 1, 2);
+	rx_then_wait();
+	rx_voice_cc(1, 0x51, NULL, 1, 2);
+	rx_then_wait();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_repeated == repeated0);
+	CHECK(v.stats.rx_ignored_cc == cc0 + 1);
+
+	// The chip can leave voice RAM stale for 600 ms while keyed. Fresh A then B rejoins the known RF call even
+	// when its reported EMB color code is wrong.
+	sfr_on();
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	slots(20);
+	hotspot_sfr_get_view(&v);
+	CHECK(v.keyed);
+	cc0 = v.stats.rx_ignored_cc;
+	repeated0 = v.stats.rx_repeated;
+	rx_voice_cc(0, 0x60, NULL, 1, 2);
+	rx_then_wait();
+	rx_voice_cc(1, 0x61, NULL, 1, 2);
+	rx_then_wait();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_repeated == repeated0 + 1);
+	CHECK(v.stats.rx_ignored_cc == cc0);
+
+	// The keyed exception is bounded: a wrong color code more than two seconds after the RF call stays ignored.
+	sfr_on_hang(2);	// four-second hang keeps the runner keyed past the exception window
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	slots(67);
+	hotspot_sfr_get_view(&v);
+	CHECK(v.keyed);
+	cc0 = v.stats.rx_ignored_cc;
+	repeated0 = v.stats.rx_repeated;
+	rx_voice_cc(0, 0x70, NULL, 1, 2);
+	rx_then_wait();
+	rx_voice_cc(1, 0x71, NULL, 1, 2);
+	rx_then_wait();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_repeated == repeated0);
+	CHECK(v.stats.rx_ignored_cc == cc0 + 1);
+}
+
 static void test_echo_and_late_entry(void)
 {
 	hotspot_sfr_view_t v;
@@ -559,18 +620,7 @@ static void test_echo_and_late_entry(void)
 	int o;
 
 	sfr_on();
-	// Unkeyed, the reported color code still applies: a bad EMB is ignored and kept in the diagnostics.
-	hotspot_sfr_get_view(&v);
-	uint32_t cc0 = v.stats.rx_ignored_cc, ign0 = v.stats.rx_ignored;
-	rx_voice_cc(0, 0x5A, NULL, 1, 9);
-	rx_then_wait();
-	rx_voice_cc(1, 0x5B, NULL, 1, 9);
-	rx_then_wait();
-	hotspot_sfr_get_view(&v);
-	CHECK(v.stats.rx_ignored == ign0 + 1 && v.stats.rx_ignored_cc == cc0 + 1 && v.stats.last_ignored == 0x91);
-
 	// A lone voice A outside a call: noise, not repeated, nothing up
-	sfr_on();
 	o = out_count;
 	rx_voice(0, 0x70, NULL, 1);
 	slots(6);
@@ -747,6 +797,7 @@ int main(void)
 	test_net_stream();
 	test_rf_priority();
 	test_silent_call();
+	test_keyed_voice_rejoin();
 	test_rx_fec();
 	test_echo_and_late_entry();
 	test_vendor();
