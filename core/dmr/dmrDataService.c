@@ -939,13 +939,13 @@ static void ipRetry(uint64_t blocks)
 
 static void ipTick(void)
 {
-	if ((ipx.state == IPX_QUEUED) && !dmrDataServiceIsBusy() && canTransmit())
-	{
-		ipTransmit();
-	}
-	else if ((ipx.state == IPX_QUEUED) && ((now - ipx.since) > IP_QUEUE_TIMEOUT_MS))
+	if ((ipx.state == IPX_QUEUED) && ((now - ipx.since) >= IP_QUEUE_TIMEOUT_MS))
 	{
 		ipFinish(DMR_REQ_FAILED);// never a clear DMR channel we may send on
+	}
+	else if ((ipx.state == IPX_QUEUED) && !dmrDataServiceIsBusy() && canTransmit())
+	{
+		ipTransmit();
 	}
 	else if ((ipx.state == IPX_WAITING) && ((int32_t)(now - ipx.due) >= 0))
 	{
@@ -2093,7 +2093,7 @@ static void txGiveUp(void)
 			emergencyTxDone(false);
 			break;
 		case TXK_IP:
-			ipTxDone(false);
+			ipFinish(DMR_REQ_FAILED);
 			break;
 #if DMR_DATA_UDP_API
 		case TXK_UDP:
@@ -2202,9 +2202,11 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 
 	if (txPending && !txRunning)
 	{
+		// Building the IP list does not restart the channel access timer.
+		bool ipExpired = (txKind == TXK_IP) && ((now - ipx.since) >= IP_QUEUE_TIMEOUT_MS);
 		// Replies go at once: the sender waits for them, and they follow its packet, not ours
 		bool guarded = !txIsReply && txEnded && ((now - txEndedAt) < txGuardMs);
-		bool clear = !guarded && canTransmit() && (env.channelClear == NULL || env.channelClear(now, env.ctx));
+		bool clear = !ipExpired && !guarded && canTransmit() && (env.channelClear == NULL || env.channelClear(now, env.ctx));
 
 		if (guarded && !txGuardCounted)
 		{
@@ -2239,7 +2241,7 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 				stats.arsLastMs = stats.txLastMs;
 			}
 		}
-		else if ((now - txPendingSince) > (txIsReply ? REPLY_TIMEOUT_MS : START_TIMEOUT_MS))
+		else if (ipExpired || ((now - txPendingSince) > (txIsReply ? REPLY_TIMEOUT_MS : START_TIMEOUT_MS)))
 		{
 			txPending = false;
 			txGiveUp();

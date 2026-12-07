@@ -599,7 +599,7 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
   packet again, F clear.
 - No response in time: as a NACK (TS 102 361-3 5.4.3.1.3), the whole packet again, F clear.
 - `ipConfirmedTries` transmissions in all (default 4: the first and 3 retries; N_RtryLmt recommends at most 8), then
-  failed. A packet that finds no clear channel we may send on within 10 s fails too.
+  failed.
 - N(S) per destination: an eight-entry table shared with receive duplicate history. A radio not in the table starts
   at a number from the clock, so a receiver still holding our number from before a restart doesn't take the first
   packet as a duplicate (a strict receiver's out of sequence NACK resynchronizes either way). When the modem starts
@@ -607,6 +607,11 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
   Automatic retries keep the packet's N(S) (TS 102 361-1 9.3.24).
 - The gateway's packets and zone sharing's go through one TX queue (12.6). A confirmed packet is always alone in its
   transmission and the next waits for its end; unconfirmed packets to the same destination share one (12.6.2).
+
+From acceptance, the data service has 10 s to hand off a confirmed or unconfirmed IP packet for transmission. This
+includes waiting for an older burst list to finish or expire, then waiting for channel access with its own list. The
+service drops a packet it has not handed off when that time expires. Each confirmed retry gets its own access timer
+(TS 102 361-3 5.3.2, 5.4.2 and Annex A).
 
 ### 12.3 Confirmed data to us
 
