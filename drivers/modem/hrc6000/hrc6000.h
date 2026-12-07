@@ -27,6 +27,7 @@ typedef struct {
 	uint8_t mod1;		// 4:0x46 (calibration "Q", FM pair)
 	int8_t ref_offset;	// reference oscillator tune - 128 for the TX band
 	uint8_t mic_gain;	// 0..HRC6000_MIC_GAIN_MAX (hrc6000_mic_gain)
+	int16_t dev_pm;		// the voice deviation's trim, permille (radio tuning; 0 none)
 } hrc6000_fm_tx_t;
 
 // Microphone gain, 4:0xE4 = 0x20 + gain (modem-hrc6000.md 2): bits 5-4 = 10 put the first stage at -12 dB and the
