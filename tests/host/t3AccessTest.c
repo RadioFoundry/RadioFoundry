@@ -1311,6 +1311,23 @@ static void test_stun(void)
 	CHECK(!ms.stunned, "another radio's stun");
 }
 
+static void test_stun_pending_access(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE | T3_OPT_STUN, true);
+	camp_registered(&ms);
+	CHECK(t3_ms_status(&ms, T, TG_A, true, 3), "status queued before stun");
+	CHECK(ms.ax.state == T3_AX_WAIT_SLOT && ms.ax.result == T3_RES_PENDING, "status pending");
+	t3_csbk_t h = ahoy(T3_SK_SUPPLEMENTARY, false, OWN, T3_ID_STUNI);
+	h.u.ahoy.kind_flag = false;
+	rx(&ms, 1, &h);
+	frames(&ms, 2);
+	CHECK(ms.stunned && ms.ax.state == T3_AX_IDLE && ms.ax.result == T3_RES_NOT_ALLOWED,
+	      "stun ends pending status: state %u, result %s", ms.ax.state, t3_res_name(ms.ax.result));
+	CHECK(nsent == 1 && sent[0].op == T3_OP_C_ACKU && sent[0].u.ack.reason == T3_RC_MESSAGE_ACCEPTED &&
+	      sent[0].u.ack.dst == T3_ID_STUNI, "only stun acknowledgement transmitted: %d sent", nsent);
+}
+
 // Another channel of the system (t3_ms_groups_changed): with T3_OPT_REG_TG the radio registers again with the new
 // talkgroups once they have stayed T3_REG_TG_DELAY_MS (the knob turned through channels registers once); changed during
 // a registration, it registers again after it; without the option nothing is sent
@@ -3306,6 +3323,7 @@ int main(void)
 	test_other_slot();
 	test_broadcast();
 	test_stun();
+	test_stun_pending_access();
 	test_stun_off();
 	test_groups_changed();
 	test_auth();
