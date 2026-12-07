@@ -2182,6 +2182,47 @@ static void setup_repeater(const dmr_call_config_t *c)
 	CHECK(V()->repeater_up);
 }
 
+static void test_rmo_polite_cc_over_data(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t payload[76] = { 0 };
+	dmrBurst_t packet[8];
+	int n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, true, TG_LIST, 9997030,
+			       payload, sizeof(payload), DMR_TYPE_RATE_1_2, 0, packet, 8);
+
+	CHECK(n == 8);
+	c.access = DMR_ACCESS_POLITE_CC;
+	c.access_wait_ms = 1000;
+
+	// Monitor can hear another color code or slot, but neither should hold off our PTT.
+	for (int i = 0; i < 3; i++) {
+		dmr_burst_t b = { .sync = DMR_SYNC_BS, .cc = i == 1 ? 2 : 1, .ts = i == 2 ? 2 : 1,
+				  .crc_ok = true, .in_step = true };
+		c.listen.any_cc = c.listen.both_ts = i != 0;
+		setup_repeater(&c);
+		for (int j = 0; j < n; j++) {
+			if (j == n - 1) {
+				if (i == 0)
+					CHECK(!dmr_call_channel_clear(now));
+				dmr_call_ptt(true);
+			}
+			b.kind = packet[j].dataType;
+			b.len = packet[j].length;
+			memcpy(b.payload, packet[j].payload, b.len);
+			sim_rx(&b);
+			run_ms(60);
+		}
+		if (i == 0) {
+			run_ms(DMR_CALL_LBT_RMO_MS - 60);
+			CHECK(V()->phase == DMR_CALL_PHASE_TX_ACCESS && sim.tx_begins == 0 && sim.air_count == 0);
+			run_ms(60);
+		}
+		CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+		dmr_call_ptt(false);
+		run_ms(600);
+	}
+}
+
 static void test_rx_filters(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -3975,6 +4016,7 @@ int main(void)
 	test_rmo_listen_gaps();
 	test_rmo_monitor_wakeup();
 	test_rmo_data_after_listened_over();
+	test_rmo_polite_cc_over_data();
 	test_rmo_start_stalled();
 	test_rx_call();
 	test_rx_filters();

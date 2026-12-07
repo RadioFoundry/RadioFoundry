@@ -241,6 +241,9 @@ On a radio that can hear the repeater between its own transmissions, losing the 
 transmission and tries to wake it again. If it is lost again while you still hold **PTT**, the radio stops transmitting
 and plays the error tone. Release **PTT** before trying again.
 
+On a repeater channel set to **Polite to own color code**, a data transfer on your color code and timeslot can
+hold off **PTT** even when you hear no audio. Once the slot is quiet, it becomes available again.
+
 ## The talk permit tone
 
 The talk permit tone tells you the radio has the channel and you can talk. Turn it off for every channel in
