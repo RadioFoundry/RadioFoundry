@@ -189,7 +189,12 @@ static bool fakeInRxGroup(uint32_t tg, void *ctx) { return tg == 91; }
 static void fakeNotify(const dmrDataEvent_t *e, void *ctx) { if (e->kind < 32) events[e->kind]++; }
 
 static int packetsHeard;
-static void fakePacket(const dmrDataPacket_t *p, void *ctx) { packetsHeard++; }
+static dmrDataPacket_t lastPacketHeard;
+static void fakePacket(const dmrDataPacket_t *p, void *ctx)
+{
+	packetsHeard++;
+	lastPacketHeard = *p;
+}
 
 static int positionsHeard;
 static uint32_t positionSrc;
@@ -315,6 +320,38 @@ static void testDataAllCall(void)
 	rxBursts(bursts, n);
 	dmrDataServiceGetStats(&after);
 	CHECK(after.rxForUs == before.rxForUs);
+	decodeTx = true;
+}
+
+static void testRawShortTx(void)
+{
+	static const uint8_t data[] = { 0xAA, 0xBB, 0xCC };
+	dmrBurst_t oldBursts[DMR_DATA_MAX_BURSTS];
+
+	reset();
+	decodeTx = false;
+	CHECK(dmrDataServiceSendShortData(false, RADIO_A, OUR_ID, data, sizeof(data), 2) == 1);
+	runMainTask(10);
+	CHECK(lastTxCount == 4);
+	const dmrBurst_t *header = &lastTx[2];
+	CHECK((header->dataType == DMR_TYPE_DATA_HEADER) && (header->payload[0] == DMR_DPF_RAW_SHORT) &&
+			(header->payload[1] == 0xA1) && (header->payload[8] == 0x01) && (header->payload[9] == 40));
+
+	int heard = packetsHeard;
+	rxBursts(lastTx, lastTxCount);
+	CHECK((packetsHeard == heard + 1) && (lastPacketHeard.dpf == DMR_DPF_RAW_SHORT) &&
+			(lastPacketHeard.sap == DMR_SAP_SHORT_DATA) && (lastPacketHeard.length == (int)sizeof(data)) &&
+			(memcmp(lastPacketHeard.data, data, sizeof(data)) == 0));
+
+	// Older RadioFoundry sends raw SAP 10 data under U_HEAD; keep accepting it through the same packet hook.
+	int n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, false, OUR_ID, RADIO_A, data, sizeof(data),
+							   DMR_TYPE_RATE_1_2, 0, oldBursts, DMR_DATA_MAX_BURSTS);
+	CHECK(n > 0);
+	heard = packetsHeard;
+	rxBursts(oldBursts, n);
+	CHECK((packetsHeard == heard + 1) && (lastPacketHeard.dpf == DMR_DPF_UNCONFIRMED) &&
+			(lastPacketHeard.sap == DMR_SAP_SHORT_DATA) && (lastPacketHeard.length == (int)sizeof(data)) &&
+			(memcmp(lastPacketHeard.data, data, sizeof(data)) == 0));
 	decodeTx = true;
 }
 
@@ -2791,6 +2828,7 @@ int main(void)
 	testNoRate34();
 	dmrDataServiceInit(&fakeEnv);
 	testDataAllCall();
+	testRawShortTx();
 
 #if CONFIG_DMR_TMS
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);// TMS texts and ACKs unconfirmed: testTmsConfirmed has them confirmed
