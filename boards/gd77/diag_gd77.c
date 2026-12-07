@@ -94,7 +94,9 @@ bool gd77_diag_line(uint8_t i, char *buf, uint8_t len)
 	case 14:	// ... reports dropped: unusable or reverse channel, duplicates, 22 ms or more after the tick
 	case 15:	// ... every report by 0x51 sync class (bits 1-0), before filtering
 	case 16:	// ... last burst: CC, sync family, slot; raw 0x51 of the last report and the last non-voice one, 0x5F
-	case 17: {	// ... voice dropped: no superframe on the slot, stale number, lone voice sync
+	case 17:	// ... voice dropped: no superframe on the slot, stale number, lone voice sync
+	case 18:	// ... embedded LC at burst F: new, stale, CRC error; at the next A; kept for the next voice burst
+	case 19: {	// ... post-access (late entry) interrupts and LCs from them, LCs held back as the other slot's
 		hrc6000_dmr_stats_t e;
 		gd77_dmr_engine_stats(&e);
 		if (i == 13) {
@@ -109,9 +111,15 @@ bool gd77_diag_line(uint8_t i, char *buf, uint8_t len)
 		} else if (i == 16) {
 			snprintf(buf, len, "cc%u s%u ts%d %02X %02X %02X", e.last_cc, e.last_sync, e.last_ts, e.last_r51,
 				 e.last_data_r51, e.last_r5f);
-		} else {
+		} else if (i == 17) {
 			snprintf(buf, len, "nc%lu st%lu ln%lu", (unsigned long)e.rx_no_call, (unsigned long)e.rx_stale,
 				 (unsigned long)e.rx_lone);
+		} else if (i == 18) {
+			snprintf(buf, len, "lcf %lu/%lu/%lu a%lu k%lu", (unsigned long)e.lc_f_new, (unsigned long)e.lc_f_stale,
+				 (unsigned long)e.lc_f_crc, (unsigned long)e.lc_a_new, (unsigned long)e.lc_kept);
+		} else {
+			snprintf(buf, len, "le%lu pa%lu os%lu", (unsigned long)e.late_entry, (unsigned long)e.lc_pa_new,
+				 (unsigned long)e.lc_other_slot);
 		}
 		break;
 	}
