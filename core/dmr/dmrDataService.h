@@ -20,6 +20,7 @@
 #include "dmr/dmrLrrp.h"
 
 #define DMR_DATA_INBOX_SIZE			4
+#define DMR_DATA_INBOX_ID_MAX		0x3FFFu		// nonzero local ID; fits the UI frame below its two message flags
 #define DMR_DATA_SMS_PREAMBLES		2		// preamble CSBKs before an SMS, gives receivers time to sync
 #define DMR_DATA_TX_PREAMBLES		16		// as many before a text or IP packet where it fits (docs/spec/dmr-data.md 12.6)
 #define DMR_DATA_TEXT_MAX			(sizeof(((dmrDataTMS_t *)0)->text) - 1)
@@ -29,6 +30,7 @@ typedef struct
 	uint32_t src;
 	uint32_t dst;
 	uint32_t receivedAt;					// the service's clock (ms)
+	uint16_t inboxId;					// preserved while newest-first positions move
 	bool     group;
 	uint8_t  seq;							// TMS sequence number, to spot a sender's retries
 	bool     unread;						// not shown on the radio yet

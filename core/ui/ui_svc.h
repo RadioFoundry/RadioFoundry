@@ -210,12 +210,12 @@ typedef struct {
 } ui_msg_t;
 uint16_t ui_svc_msg_count(void);		// inbox, newest first
 uint16_t ui_svc_msg_unread(void);
-bool ui_svc_msg_get(uint16_t i, ui_msg_t *out);
-void ui_svc_msg_read(uint16_t i);		// mark read
-bool ui_svc_msg_delete(uint16_t i);
+uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out);	// inbox ID, or zero; out may be NULL
+int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read);	// current index or -1
+bool ui_svc_msg_delete(uint16_t id);
 // Queue a text message; the result comes back as a ui_notify() event
 bool ui_svc_msg_send(uint32_t dst, bool group, const char *text);
-bool ui_svc_msg_reply(uint16_t i, const char *text);
+bool ui_svc_msg_reply(uint16_t id, const char *text);
 bool ui_svc_radio_check(uint32_t id);
 bool ui_svc_call_alert(uint32_t id);
 // ARS registration with the presence server (Settings > Connections > Data services), as dmrArsState_t
