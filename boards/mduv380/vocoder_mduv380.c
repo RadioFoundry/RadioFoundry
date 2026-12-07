@@ -129,6 +129,22 @@ static const stm32_codec_profile_t s1803 = {
 	.at = CODEC_ENTRIES,
 };
 
+// V17.05 CSV
+static const codec_desc_window_t v1705_tables[] = { { 0x080D3434u, 0x12132u, 0xC47ADB5Fu } };
+static const stm32_codec_profile_t v1705 = {
+	.tag = 0x00561705u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080E5568u, .code_len = 0xF70Au, .code_crc = 0xABB90954u, .tables = v1705_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// P17.05 CSV-GPS
+static const codec_desc_window_t p1705_tables[] = { { 0x080D4E74u, 0x121C2u, 0xB1B33C7Au } };
+static const stm32_codec_profile_t p1705 = {
+	.tag = 0x00501705u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080E7038u, .code_len = 0xF6F6u, .code_crc = 0x8E589838u, .tables = p1705_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
 // P18.16 CSV-GPS
 static const codec_desc_window_t p1816_tables[] = { { 0x080D87F4u, 0x1228Eu, 0xD772CFADu } };
 static const stm32_codec_profile_t p1816 = {
@@ -161,6 +177,30 @@ static const stm32_codec_profile_t p1906 = {
 	.at = CODEC_ENTRIES,
 };
 
+// S19.06 GPS-REC
+static const codec_desc_window_t s1906_tables[] = { { 0x080DC418u, 0x1241Eu, 0x4931F21Cu } };
+static const stm32_codec_profile_t s1906 = {
+	.tag = 0x00531906u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080EE838u, .code_len = 0xF6E6u, .code_crc = 0x00C3E1EFu, .tables = s1906_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// S19.32 GPS-REC
+static const codec_desc_window_t s1932_tables[] = { { 0x080DEA5Cu, 0x1272Eu, 0x136F5643u } };
+static const stm32_codec_profile_t s1932 = {
+	.tag = 0x00531932u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080C0000u, .code_len = 0xF4C6u, .code_crc = 0xBC180B5Cu, .tables = s1932_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// V19.33 CSV
+static const codec_desc_window_t v1933_tables[] = { { 0x080D96D4u, 0x12686u, 0x18E24C05u } };
+static const stm32_codec_profile_t v1933 = {
+	.tag = 0x00561933u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080EBD5Cu, .code_len = 0xF4B6u, .code_crc = 0xB922F125u, .tables = v1933_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
 // P19.33 CSV-GPS
 static const codec_desc_window_t p1933_tables[] = { { 0x080DBA54u, 0x12726u, 0x7B71694Cu } };
 static const stm32_codec_profile_t p1933 = {
@@ -174,6 +214,30 @@ static const codec_desc_window_t d1962_tables[] = { { 0x080DCFF0u, 0x126E6u, 0x7
 static const stm32_codec_profile_t d1962 = {
 	.tag = 0x00441962u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
 	.code = 0x080EF6D8u, .code_len = 0xF496u, .code_crc = 0xC84F626Au, .tables = d1962_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// 10 W D19.62 REC
+static const codec_desc_window_t w10_d1962_tables[] = { { 0x080DCF30u, 0x126E6u, 0xD9031698u } };
+static const stm32_codec_profile_t w10_d1962 = {
+	.tag = 0x40441962u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080EF618u, .code_len = 0xF4AEu, .code_crc = 0x5AD3CDCAu, .tables = w10_d1962_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// 10 W S19.62 GPS-REC
+static const codec_desc_window_t w10_s1962_tables[] = { { 0x080DF530u, 0x12786u, 0x1E3CF44Fu } };
+static const stm32_codec_profile_t w10_s1962 = {
+	.tag = 0x40531962u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080C0000u, .code_len = 0xF4BAu, .code_crc = 0x2B841275u, .tables = w10_s1962_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// P19.65 CSV-GPS
+static const codec_desc_window_t p1965_tables[] = { { 0x080DC5ECu, 0x1278Eu, 0x1D056FB2u } };
+static const stm32_codec_profile_t p1965 = {
+	.tag = 0x00501965u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080EED7Cu, .code_len = 0xF4C2u, .code_crc = 0x76D260CAu, .tables = p1965_tables, .windows = 1,
 	.at = CODEC_ENTRIES,
 };
 
@@ -241,11 +305,83 @@ static const stm32_codec_profile_t w10_s1974 = {
 	.at = CODEC_ENTRIES,
 };
 
+// D119.24 REC AES 256
+static const codec_desc_window_t d11924_tables[] = { { 0x080E475Cu, 0x1268Eu, 0x7FC41A4Cu } };
+static const stm32_codec_profile_t d11924 = {
+	.tag = 0x20441924u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080C0000u, .code_len = 0xF386u, .code_crc = 0x034A7A31u, .tables = d11924_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
 // V119.33 CSV AES 256
 static const codec_desc_window_t v11933_tables[] = { { 0x080E2814u, 0x126B2u, 0xD846D18Du } };
 static const stm32_codec_profile_t v11933 = {
 	.tag = 0x20561933u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
 	.code = 0x080C0000u, .code_len = 0xF3BEu, .code_crc = 0xDF78448Fu, .tables = v11933_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// P119.33 CSV-GPS AES 256
+static const codec_desc_window_t p11933_tables[] = { { 0x080E4B54u, 0x12752u, 0xE5C16189u } };
+static const stm32_codec_profile_t p11933 = {
+	.tag = 0x20501933u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080C0000u, .code_len = 0xF3AEu, .code_crc = 0x462C7F83u, .tables = p11933_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// S119.33 GPS-REC AES 256
+static const codec_desc_window_t s11933_tables[] = { { 0x080E7A1Cu, 0x1275Au, 0xE2B9BBF2u } };
+static const stm32_codec_profile_t s11933 = {
+	.tag = 0x20531933u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080C0000u, .code_len = 0xF3AAu, .code_crc = 0x5FB1BC8Fu, .tables = s11933_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// S119.38 GPS-REC AES 256
+static const codec_desc_window_t s11938_tables[] = { { 0x080E7C1Cu, 0x1277Au, 0x3C175ED8u } };
+static const stm32_codec_profile_t s11938 = {
+	.tag = 0x20531938u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080C0000u, .code_len = 0xF38Eu, .code_crc = 0xB5973E07u, .tables = s11938_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// 10 W V119.33 CSV AES 256
+static const codec_desc_window_t w10_v11933_tables[] = { { 0x080E2754u, 0x126B2u, 0xCC1DC576u } };
+static const stm32_codec_profile_t w10_v11933 = {
+	.tag = 0x60561933u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080C0000u, .code_len = 0xF3AEu, .code_crc = 0xDAC92918u, .tables = w10_v11933_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// 10 W D119.33 REC AES 256
+static const codec_desc_window_t w10_d11933_tables[] = { { 0x080E55DCu, 0x126BAu, 0xC0F61B3Cu } };
+static const stm32_codec_profile_t w10_d11933 = {
+	.tag = 0x60441933u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080C0000u, .code_len = 0xF3BEu, .code_crc = 0x71F8FE0Bu, .tables = w10_d11933_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// 10 W S119.33 GPS-REC AES 256
+static const codec_desc_window_t w10_s11933_tables[] = { { 0x080E795Cu, 0x1275Au, 0x5EA3CD20u } };
+static const stm32_codec_profile_t w10_s11933 = {
+	.tag = 0x60531933u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080C0000u, .code_len = 0xF396u, .code_crc = 0xBAB02C5Au, .tables = w10_s11933_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// D219.43 REC AES 255
+static const codec_desc_window_t d21943_tables[] = { { 0x080E5DA8u, 0x126DAu, 0x469E51FBu } };
+static const stm32_codec_profile_t d21943 = {
+	.tag = 0x80441943u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080C0000u, .code_len = 0xF39Eu, .code_crc = 0xCACA989Fu, .tables = d21943_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// S219.43 GPS-REC AES 255
+static const codec_desc_window_t s21943_tables[] = { { 0x080E8368u, 0x1277Au, 0xC1D4E126u } };
+static const stm32_codec_profile_t s21943 = {
+	.tag = 0x80531943u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080C0000u, .code_len = 0xF3BAu, .code_crc = 0xE2268112u, .tables = s21943_tables, .windows = 1,
 	.at = CODEC_ENTRIES,
 };
 
@@ -281,11 +417,27 @@ static const stm32_codec_profile_t w10_s21943 = {
 	.at = CODEC_ENTRIES,
 };
 
+// 10 W S219.54 GPS-REC AES 255
+static const codec_desc_window_t w10_s21954_tables[] = { { 0x080D8F90u, 0x10D64u, 0x13ACA77Du } };
+static const stm32_codec_profile_t w10_s21954 = {
+	.tag = 0xC0531954u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080E9CF4u, .code_len = 0xF3B2u, .code_crc = 0x72B0EBB9u, .tables = w10_s21954_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
 // S219.62 GPS-REC AES 255
 static const codec_desc_window_t s21962_tables[] = { { 0x080E8A74u, 0x127E2u, 0x890727F1u } };
 static const stm32_codec_profile_t s21962 = {
 	.tag = 0x80531962u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
 	.code = 0x080C0000u, .code_len = 0xF38Eu, .code_crc = 0x5914E57Bu, .tables = s21962_tables, .windows = 1,
+	.at = CODEC_ENTRIES,
+};
+
+// 10 W D219.62 REC AES 255
+static const codec_desc_window_t w10_d21962_tables[] = { { 0x080E63B4u, 0x12742u, 0x4B0D69B2u } };
+static const stm32_codec_profile_t w10_d21962 = {
+	.tag = 0xC0441962u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080C0000u, .code_len = 0xF386u, .code_crc = 0xA029C5F5u, .tables = w10_d21962_tables, .windows = 1,
 	.at = CODEC_ENTRIES,
 };
 
@@ -363,10 +515,12 @@ static const stm32_codec_profile_t w10_s21974 = {
 
 // 19.26 first: the builds most radios carry
 static const stm32_codec_profile_t *const profiles[] = {
-	&v1926, &d1926, &p1926, &s1926, &v1811, &d1811, &p1811, &s1811, &v1803, &d1803, &p1803, &s1803, &p1816, &s1816,
-	&v1906, &p1906, &p1933, &d1962, &v1974, &d1974, &p1974, &s1974, &w10_v1974, &w10_d1974, &w10_p1974, &w10_s1974,
-	&v11933, &w10_d21943, &v21960, &p21960, &w10_s21943, &s21962, &w10_d21971, &v21974, &d21974, &p21974, &s21974,
-	&w10_v21974, &w10_d21974, &w10_p21974, &w10_s21974
+	&v1926, &d1926, &p1926, &s1926, &v1811, &d1811, &p1811, &s1811, &v1803, &d1803, &p1803, &s1803, &v1705, &p1705,
+	&p1816, &s1816, &v1906, &p1906, &s1906, &s1932, &v1933, &p1933, &d1962, &w10_d1962, &w10_s1962, &p1965, &v1974,
+	&d1974, &p1974, &s1974, &w10_v1974, &w10_d1974, &w10_p1974, &w10_s1974, &d11924, &v11933, &p11933, &s11933, &s11938,
+	&w10_v11933, &w10_d11933, &w10_s11933, &d21943, &s21943, &w10_d21943, &v21960, &p21960, &w10_s21943, &w10_s21954,
+	&s21962, &w10_d21962, &w10_d21971, &v21974, &d21974, &p21974, &s21974, &w10_v21974, &w10_d21974, &w10_p21974,
+	&w10_s21974
 };
 const stm32_codec_profiles_t stm32_codec_profiles = { profiles, (uint8_t)(sizeof profiles / sizeof profiles[0]) };
 
