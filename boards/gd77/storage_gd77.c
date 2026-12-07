@@ -4,6 +4,9 @@
 #include <stddef.h>
 #include "storage_gd77.h"
 
+#define GD77_INPLACE_SECTOR	0x1000u
+static bool writes;		// codeplug writes in place (gd77_inplace_set_writes)
+
 // A 2 MB part: the open-firmware images, the settings ring and the journal. No native codeplug and no staging area:
 // the second megabyte is full
 static const hal_flash_map_t map_2mb = {
@@ -42,7 +45,7 @@ static const hal_flash_map_t map_4mb = {
 static const hal_flash_map_t map_inplace = {
 	.settings_addr = GD77_INPLACE_SETTINGS,
 	.settings_size = GD77_INPLACE_SETTINGS_SIZE,
-	.journal_addr = GD77_INPLACE_BLANK,
+	.journal_addr = GD77_INPLACE_JOURNAL,
 	.openfw_eeprom = GD77_INPLACE_EEPROM,
 	.openfw_flash = GD77_INPLACE_FLASH,
 	.openfw_end = GD77_INPLACE_END,
@@ -88,6 +91,14 @@ bool gd77_inplace_piece(uint32_t addr, uint32_t len, uint32_t nor_size, gd77_inp
 		out->kind = GD77_INPLACE_IS_EEPROM;
 		base = GD77_INPLACE_EEPROM;
 		end = GD77_INPLACE_BLANK;
+	} else if (addr < GD77_INPLACE_SETTINGS && writes) {
+		bool j0 = addr < GD77_INPLACE_JOURNAL + GD77_INPLACE_SECTOR;
+		out->kind = j0 ? GD77_INPLACE_IS_JOURNAL0 : GD77_INPLACE_IS_JOURNAL1;
+		base = j0 ? GD77_INPLACE_JOURNAL : GD77_INPLACE_JOURNAL + GD77_INPLACE_SECTOR;
+		end = base + GD77_INPLACE_SECTOR;
+		out->addr = addr - base + (j0 ? GD77_EEPROM_JOURNAL : GD77_REWRITE_SCRATCH);
+		out->len = len < end - addr ? len : end - addr;
+		return true;
 	} else if (addr < GD77_INPLACE_SETTINGS) {
 		out->kind = GD77_INPLACE_IS_BLANK;
 		base = GD77_INPLACE_BLANK;
@@ -112,10 +123,69 @@ bool gd77_inplace_piece(uint32_t addr, uint32_t len, uint32_t nor_size, gd77_inp
 	return true;
 }
 
+static bool within(uint32_t addr, uint32_t len, uint32_t base, uint32_t end)
+{
+	return len != 0 && addr >= base && addr < end && len <= end - addr;
+}
+
+void gd77_inplace_set_writes(bool on)
+{
+	writes = on;
+}
+
+bool gd77_inplace_writes(void)
+{
+	return writes;
+}
+
+bool gd77_eeprom_codeplug_byte(uint32_t ee)
+{
+	return (ee < GD77_LOGICAL_EEPROM_END && !(ee >= GD77_EEPROM_CAL && ee < GD77_EEPROM_CAL_END)) ||
+	       (ee >= GD77_EEPROM_KV && ee < GD77_EEPROM_KV + GD77_INPLACE_SECTOR);
+}
+
+bool gd77_eeprom_writable(uint32_t ee, uint32_t len)
+{
+	if (within(ee, len, GD77_EEPROM_SETTINGS, GD77_EEPROM_SETTINGS + GD77_INPLACE_SETTINGS_SIZE)) {
+		return true;
+	}
+	if (!writes || !within(ee, len, 0, GD77_EEPROM_SIZE)) {
+		return false;
+	}
+	if (within(ee, len, GD77_EEPROM_JOURNAL, GD77_EEPROM_JOURNAL + GD77_INPLACE_SECTOR)) {
+		return true;
+	}
+	for (uint32_t i = 0; i < len; i++) {
+		if (!gd77_eeprom_codeplug_byte(ee + i)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool gd77_nor_inplace_writable(uint32_t nor, uint32_t len)
+{
+	return writes && (within(nor, len, GD77_REWRITE_SCRATCH, GD77_REWRITE_SCRATCH + GD77_INPLACE_SECTOR) ||
+			  within(nor, len, GD77_NOR_CODEPLUG, GD77_NOR_CODEPLUG_END));
+}
+
 bool gd77_inplace_writable(uint32_t addr, uint32_t len)
 {
-	return len != 0 && addr >= GD77_INPLACE_SETTINGS && addr < GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE &&
-	       len <= GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE - addr;
+	if (within(addr, len, GD77_INPLACE_SETTINGS, GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE)) {
+		return true;
+	}
+	if (!writes) {
+		return false;
+	}
+	if (within(addr, len, GD77_INPLACE_JOURNAL, GD77_INPLACE_SETTINGS)) {
+		return true;
+	}
+	// An EEPROM image range inside the codeplug's sectors (0x0000-0xBFFF) or the codeplug settings area
+	if (within(addr, len, GD77_INPLACE_EEPROM, GD77_INPLACE_EEPROM + GD77_EEPROM_SETTINGS) ||
+	    within(addr, len, GD77_INPLACE_EEPROM + GD77_EEPROM_KV, GD77_INPLACE_EEPROM + GD77_EEPROM_KV + GD77_INPLACE_SECTOR)) {
+		return true;
+	}
+	return within(addr, len, GD77_INPLACE_FLASH + GD77_NOR_CODEPLUG, GD77_INPLACE_FLASH + GD77_NOR_CODEPLUG_END);
 }
 
 bool gd77_storage_writable(uint32_t addr, uint32_t len, uint32_t nor_size)

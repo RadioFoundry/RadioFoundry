@@ -42,9 +42,9 @@ bool gd77_eeprom_read(uint32_t addr, void *buf, uint32_t len)
 
 bool gd77_eeprom_write(uint32_t addr, const void *buf, uint32_t len)
 {
-	// Only the settings ring: the calibration and the codeplug in the EEPROM are never written
-	if (len == 0 || addr < GD77_EEPROM_SETTINGS || addr >= GD77_EEPROM_SETTINGS + GD77_INPLACE_SETTINGS_SIZE ||
-	    len > GD77_EEPROM_SETTINGS + GD77_INPLACE_SETTINGS_SIZE - addr) {
+	// The settings ring; with codeplug writes in place also J0 and the codeplug's bytes. The calibration, the rewrite
+	// pointer and everything else are never written (storage_gd77.h)
+	if (!gd77_eeprom_writable(addr, len)) {
 		return false;
 	}
 	return i2c_eeprom_write(&eeprom, addr, buf, len);
