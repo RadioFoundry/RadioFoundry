@@ -282,6 +282,8 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   + source (3). HR_C7000 practice: in two consecutive slots with the PA keyed; HR_C6000 practice: one burst.
 - Then listen: the repeater is up when a burst of its outbound (BS sync, our color code) is heard after the CSBK went.
 - No answer within 600 ms: send again, up to the configured number of attempts; then report failure to the user.
+  If the repeater answers but is lost during talk permit, the next wake-up uses the remaining attempts. If none
+  remain, deny the call with `DMR_TX_ERR_NO_REPEATER` (ETSI TS 102 361-1 5.2.2.2.4).
 - The CSBK goes on our own timing (`DMR_TIMING_OWN`): no repeater is heard, so there is nothing to align to. On the
   timing the modem last had, from a repeater that had just dropped, the HR_C6000 sent nothing: its passive timing had
   no repeater left to follow. A CSBK whose transmission ends without going on air (`DMR_EV_TX_DONE` with no
