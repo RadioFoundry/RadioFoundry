@@ -1929,7 +1929,7 @@ static void test_space_when_role_ends(void)
 static void test_tx_embedded_superframe(void)
 {
 	static const uint8_t LC_A[9] = { 0x00, 0x00, 0x00, 0x72, 0x63, 0x5C, 0x35, 0x63, 0x4F };
-	static const uint8_t LC_B[9] = { 0x00, 0x00, 0x00, 0x72, 0x63, 0x5C, 0x25, 0x69, 0xBE };
+	static const uint8_t LC_TA[9] = { 0x04, 0x00, 0x51, 0x50, 0x55, 0x4C, 0x53, 0x45, 0x00 };
 
 	for (int lose_boundary = 0; lose_boundary <= 1; lose_boundary++) {
 		uint8_t f[33];
@@ -1943,7 +1943,7 @@ static void test_tx_embedded_superframe(void)
 				// Lose C-E of the first superframe and B of the second, with or without F and A between.
 				if (!((sf == 0 && i >= 2 && i <= 4) || (sf == 1 && i == 1) ||
 				      (lose_boundary && ((sf == 0 && i == 5) || (sf == 1 && i == 0))))) {
-					voice_frame(i, (uint8_t)(0x10 * (sf + 1) + i), sf == 0 ? LC_A : LC_B, f);
+					voice_frame(i, (uint8_t)(0x10 * (sf + 1) + i), sf == 0 ? LC_A : LC_TA, f);
 					net(MMDVM_DMR_DATA1, i == 0 ? 0x20 : i, f);
 				}
 				run_ms(60);
@@ -1959,7 +1959,7 @@ static void test_tx_embedded_superframe(void)
 			a = air_find((unsigned)a + 1, 1, DMR_BURST_VOICE, 0);
 		}
 		CHECK(a >= 0 && ssim.air[a].b.payload[0] == 0x40 && ssim.air[a].emb_lc_valid &&
-		      memcmp(ssim.air[a].emb_lc, LC_B, 9) == 0);
+		      memcmp(ssim.air[a].emb_lc, LC_TA, 9) == 0);
 	}
 }
 
