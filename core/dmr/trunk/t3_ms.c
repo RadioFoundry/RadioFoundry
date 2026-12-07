@@ -942,6 +942,12 @@ static void ra_slot(t3_ms_t *ms, uint32_t now, bool at_known, bool at_busy)
 	if (dereg_expired(ms, now)) {
 		return;
 	}
+	// TRand_TC stops new tries, but lets the last answer frame pass (6.2.1.1.7 b).
+	if (!before(now, ms->ax.tc_deadline) &&
+	    (ms->ax.state == T3_AX_WAIT_SLOT || (ms->ax.state == T3_AX_WAIT_RESP && ms->ax.frames <= 1))) {
+		finish(ms, now, T3_RES_TIMEOUT);
+		return;
+	}
 	switch (ms->ax.state) {
 	case T3_AX_WAIT_SLOT: {
 		if (ms->ax.frames > 0) {
@@ -2720,8 +2726,7 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		}
 		if (ms->ax.state == T3_AX_ACKED && (int32_t)(now - ms->ax.ack_deadline) >= 0) {
 			finish(ms, now, T3_RES_TIMEOUT);	// TP_Timer / TNP_Timer
-		} else if ((ms->ax.state == T3_AX_WAIT_SLOT || ms->ax.state == T3_AX_WAIT_RESP) &&
-			   (int32_t)(now - ms->ax.tc_deadline) >= 0) {
+		} else if (ms->ax.state == T3_AX_WAIT_SLOT && !before(now, ms->ax.tc_deadline)) {
 			finish(ms, now, T3_RES_TIMEOUT);	// TRand_TC
 		}
 		if (ms->ax.state == T3_AX_IDLE && ms->massreg && (int32_t)(now - ms->massreg_at) >= 0 && ms->aloha_here &&

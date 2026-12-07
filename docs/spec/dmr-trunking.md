@@ -271,7 +271,7 @@ One request at a time, on the TSCC's first slot (TS1 on a dedicated TSCC).
 | A selected slot is barred or withdrawn | if Mask or Service Function bars the request, or the AT bit is busy or not decoded, pick another slot at random 1 to Backoff frames later without counting a try (6.2.1.1.6, table 6.3) |
 | After a try | the answer may come in any of the NWait + 1 frames after the try's own (6.2.1.1.5, figure 6.7); no new try before the last of them has passed. The wait runs from the burst on air: the radio's stack reports it sent, and a burst it dropped goes to the backoff at once |
 | No answer | try again 1 to Backoff frames later, at random (table 6.3); NRand_NR tries (NRand_NE for an emergency), then no answer |
-| Overall | TRand_TC from the request, then timeout |
+| Overall | TRand_TC from the request. At expiry, no new try starts. If an answer window is open, wait through its last frame before timing out (6.2.1.1.7 b) |
 | C_WACKD, C_QACKD | stop retrying; TP_Timer for a call, TNP_Timer for the rest; a further one restarts it |
 
 Which CACH's AT bit describes the TSCC's inbound depends on the Aloha's Offset bit. A CACH describes the inbound slot

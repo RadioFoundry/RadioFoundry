@@ -485,6 +485,43 @@ static void test_reg_timeout(void)
 	      t3_state_name(ms.state), tuned.chan.rx_hz, cfg.ctrl[1].rx_hz);
 }
 
+// TRand_TC can make a try the last one even when NRand_NR has not been reached (6.2.1.1.7 b).
+static void test_ra_tc_window(void)
+{
+	for (int reply = 0; reply < 2; reply++) {
+		t3_ms_t ms;
+		setup(0, false);
+		camp(&ms);
+		uint32_t start = T;
+		CHECK(t3_ms_request(&ms, T, TG_A, true, false), "group call request");
+		for (int i = 1; i <= 165; i++) {
+			T += 60;
+			t3_ms_slot(&ms, T, 1, true, i < 165);
+			send_aloha(&ms);
+		}
+		CHECK(nsent == 1 && sent[0].op == T3_OP_C_RAND && sent_ms[0] - start == 9900u,
+		      "one request sent at 9900 ms");
+		t3_ms_sent(&ms, T, true);
+		for (int i = 1; i <= 7; i++) {
+			T += 60;
+			t3_ms_slot(&ms, T, 1, true, false);
+			send_aloha(&ms);
+			if (i == 2 || i == 7) {
+				CHECK(ms.ax.result == T3_RES_PENDING, "TRand_TC at %u ms, answer frame %d: %s",
+				      T - start, i, t3_res_name(ms.ax.result));
+			}
+		}
+		if (reply) {
+			t3_csbk_t a = ack(T3_OP_C_ACKD, T3_RC_MESSAGE_ACCEPTED, OWN, TG_A);
+			rx(&ms, 1, &a);
+			CHECK(ms.ax.state == T3_AX_ACKED, "ACK in frame 7: %s", t3_res_name(ms.ax.result));
+		} else {
+			frames(&ms, 3);
+			CHECK(ms.ax.result == T3_RES_TIMEOUT && nsent == 1, "timeout after the window, no retry");
+		}
+	}
+}
+
 // The random access log (the debug link's t3.ra*): every burst's time and slot, and what answered it how late
 static void test_ra_log(void)
 {
@@ -3374,6 +3411,7 @@ int main(void)
 	test_reg_list();
 	test_no_answer();
 	test_reg_timeout();
+	test_ra_tc_window();
 	test_ra_log();
 	test_ra_on_air();
 	test_composite();
