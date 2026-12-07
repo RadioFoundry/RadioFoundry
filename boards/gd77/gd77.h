@@ -83,6 +83,8 @@ uint32_t gd77_flash_jedec(void);	// manufacturer << 16 | device, 0 when nothing 
 uint32_t gd77_flash_refusals(void);	// erases and programs refused outside RadioFoundry's areas
 // Any part of the chip, the first megabyte included (read only: diagnostics, the logical space below)
 bool gd77_flash_raw_read(uint32_t addr, void *buf, uint32_t len);
+void gd77_flash_late_init(void);	// codeplug writes in place on or off; after gd77_eeprom_init
+bool gd77_flash_codeplug_writes(void);	// whether codeplug writes in place are on
 
 // --- EEPROM and calibration (eeprom_gd77.c, cal_blocks_gd77.h) ---
 void gd77_eeprom_init(void);		// probe, then load the calibration; after gd77_i2c_init

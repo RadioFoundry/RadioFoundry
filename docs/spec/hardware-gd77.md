@@ -328,7 +328,7 @@ the settings ring in the EEPROM (6.3):
 | Window | Reads |
 |---|---|
 | 0x100000-0x10FFFF | the EEPROM, address - 0x100000 (the open-firmware EEPROM image) |
-| 0x110000-0x111FFF | erased bytes (the journal's place: no rewrite pending) |
+| 0x110000-0x111FFF | erased bytes (the journal's place: no rewrite pending); with codeplug writes in place (below) the journal: J0 the EEPROM at 0xF000-0xFFFF, J1 the NOR at 0x00D000-0x00DFFF |
 | 0x112000-0x113FFF | the settings ring: the EEPROM at 0xC000-0xDFFF, written and erased (0xFF) by the core |
 | 0x114000-0x11FFFF | erased bytes |
 | 0x120000-0x21FFFF | the NOR, address - 0x120000 (the open-firmware flash image) |
@@ -357,7 +357,28 @@ ring at 0xC000-0xDFFF (below):
 | 0x0B1B0-0x1FFFF | data flash at logical + 0x70000 (0x07B1B0-0x08FFFF) | U |
 
 EEPROM 0x0B1B0-0x0B1B3 holds the target address of an interrupted rewrite of a data flash sector of that codeplug (0 or
-0xFFFFFFFF when none), to be rebuilt from the copy at data flash 0x00D000 (U). RadioFoundry leaves both alone.
+0xFFFFFFFF when none), to be rebuilt from the copy at data flash 0x00D000 (U). RadioFoundry never writes the pointer.
+
+**Codeplug writes in place** (build variable `CONFIG_GD77_CODEPLUG_WRITE=y`, off by default until confirmed on a radio).
+On a 1 MB data flash the codeplug is otherwise read only: saving a channel or a CPS write fails. With the variable the
+core's sector journal moves into the window's journal place: J0 in the EEPROM at 0xF000-0xFFFF (measured erased; on
+this radio the codeplug settings area's first continuation, [codeplug-settings.md](codeplug-settings.md) 2.4, goes
+elsewhere), J1 in the data flash at 0x00D000, the open firmware's own rewrite copy. Every codeplug sector rewrite and
+record write is then the core's journaled transaction, so a power cut leaves the old or the new content
+(`gd77StorageTest`, a cut at every unit, in the EEPROM and across two data flash sectors). At start-up, after the
+EEPROM probe, `gd77_flash_late_init` turns the writes on only when the rewrite pointer is clear (else the copy at
+0x00D000 is the open firmware's) and J0 is erased or holds the core's journal. Writable then:
+
+| Where | What | How |
+|---|---|---|
+| EEPROM 0x0000-0xB1AF, 0xE000-0xEFFF | the logical codeplug, the codeplug settings area | only the bytes that change are written; an erase leaves the EEPROM as it is |
+| EEPROM 0x7C00-0x7CDF, 0xB1B0-0xBFFF | the calibration blocks, the rewrite pointer | never: a write that would change one byte there is refused whole |
+| EEPROM 0xF000-0xFFFF | J0 | erased (0xFF) and programmed by the core |
+| Data flash 0x00D000-0x00DFFF | J1 | erased and programmed by the core |
+| Data flash 0x07B000-0x08EFFF | the codeplug's sectors | erased and programmed from J1 |
+| Data flash elsewhere (the factory header, the working calibration at 0x00F000, the factory calibration at 0x08F000, the DMR ID database) | | never |
+
+A channel save costs about 1 s: J0's erase (64 EEPROM pages), J1 (one data flash sector), the changed bytes.
 
 On a data flash of 2 MB and up the settings stay there, not in the EEPROM: the core's settings ring spreads wear over
 128 slots, and at the bus's 100 kHz reading even a 2-sector ring (8 KB) from the EEPROM takes about 0.75 s, twice at

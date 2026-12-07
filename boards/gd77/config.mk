@@ -7,6 +7,10 @@
 # and tx() keys only with a valid calibration point (docs/build-config.md, "Board build variables")
 CONFIG_GD77_TX ?= n
 MCU_DEFS += -DCONFIG_GD77_TX=$(if $(filter y,$(CONFIG_GD77_TX)),1,0)
+# Codeplug writes in place on a radio with a 1 MB data flash (saving a channel, a CPS write): off until confirmed on a
+# radio. With y the core's journal goes into the EEPROM and the NOR's rewrite copy (docs/spec/hardware-gd77.md 6.3)
+CONFIG_GD77_CODEPLUG_WRITE ?= n
+MCU_DEFS += -DCONFIG_GD77_CODEPLUG_WRITE=$(if $(filter y,$(CONFIG_GD77_CODEPLUG_WRITE)),1,0)
 # USB serial (CDC-ACM) with the host link, the debug link and the open-firmware CPS (docs/spec/hardware-gd77.md 13)
 # The radio's languages: off, as the image doesn't fit the flash below the codec slot with them (11 KB over with
 # Spanish); the maximal configuration leaves them off too

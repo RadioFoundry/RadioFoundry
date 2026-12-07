@@ -94,4 +94,5 @@ void board_init(void)
 	(void)gd77_flash.init();	// before storage_init: the core's flash map comes from the probed size
 	gd77_i2c_init();
 	gd77_eeprom_init();		// the factory calibration, before the radio is set up
+	gd77_flash_late_init();		// needs the EEPROM; before storage_init
 }
