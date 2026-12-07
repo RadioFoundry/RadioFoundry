@@ -328,6 +328,8 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 		refill[i] = refill[i] || s->p25_nac != v->p25.rx_nac;	// the pane's chip follows a change made here
 		s->p25_nac = v->p25.rx_nac;
 		s->have_nac = true;
+	} else {
+		s->have_nac = false;	// another mode now: the chip is the tag's again
 	}
 #endif
 #if CONFIG_NXDN
@@ -337,6 +339,8 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 		s->nxdn_ran = v->nxdn.tx_ran;
 		s->nxdn_9600 = r9600;
 		s->have_ran = true;
+	} else {
+		s->have_ran = false;
 	}
 #endif
 #if CONFIG_DMR

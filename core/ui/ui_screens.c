@@ -2641,7 +2641,7 @@ static void dual_row3(const ui_dual_pane_t *p, char *buf, size_t len)
 	sbuf_t b;
 	sb_init(&b, buf, len);
 	if (p->mode != RADIO_MODE_DMR || p->vfo) {
-		sb_str(&b, p->detail);
+		dual_detail_alts(&b, p);
 		return;
 	}
 	static const char *const sep[] = { " MHz  ", " MHz ", " " };
