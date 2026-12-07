@@ -56,7 +56,7 @@ dmr_data_api.h (UI, debug link)                  sms_inbox_*, sms_send, dmr_sign
   reads are copies under the lock given to `dmrDataServiceSetLock` (the firmware: scheduler suspend, a few
   microseconds).
 - The call stack hands every burst heard on our slot whose kind is CSBK, MBC, data header, rate 1/2 / 3/4 / 1 data
-  or USBD to the data hook. A voice call in progress is unaffected.
+  or USBD to the data hook. Its data SYNC first ends an open voice call.
 - TX (`dmr_call_data_tx`): refused while not running, while another transmission (voice or data) is on, while PTT
   is held, or while a list is already given. Through a repeater it wakes the repeater first (BS activation, as for
   voice), then sends aligned to its timing. Direct mode: aligned to the station just heard when it was heard less
@@ -426,6 +426,8 @@ Transmission rules: nothing is sent unless the channel is a DMR channel we may t
 not in hotspot mode, an own ID set), the channel has been quiet (`dmr_call_channel_clear`: 120 ms in direct mode,
 180 ms and no repeater hang time through a repeater, gotcha 3.6), and PTT is not held. A list still waiting after 10 s
 (3 s for replies) is given up (`data.tx_gave_up`).
+On a repeater, a solicited reply bypasses the quiet-channel check but still requires transmit permission and a free
+TX list (TS 102 361-3 5.4.0).
 
 A DMR VFO counts as a DMR channel: it sends with its own color code, timeslot and talk target, and `tx_check` covers
 its frequency. An FM VFO sends nothing. A VFO retune changes the ARS channel key, so registration waits until the
