@@ -324,32 +324,20 @@ void dmr_emb_rx_reset(dmr_emb_rx_t *rx)
 	memset(rx, 0, sizeof(*rx));
 }
 
-bool dmr_emb_rx_push(dmr_emb_rx_t *rx, const uint8_t frag[4], uint8_t lcss, uint8_t lc[DMR_LC_BYTES])
+bool dmr_emb_rx_push(dmr_emb_rx_t *rx, uint8_t index, uint32_t burst_ms, const uint8_t frag[4], uint8_t lcss,
+		    uint8_t lc[DMR_LC_BYTES])
 {
-	switch (lcss) {
-	case DMR_LCSS_FIRST:
-		memcpy(rx->bits, frag, 4);
-		rx->next = 1;
-		return false;
-	case DMR_LCSS_CONTINUATION:
-		if (rx->next == 1 || rx->next == 2) {
-			memcpy(&rx->bits[4 * rx->next], frag, 4);
-			rx->next++;
-		} else {
-			rx->next = 0;
-		}
-		return false;
-	case DMR_LCSS_LAST:
-		if (rx->next != 3) {
-			rx->next = 0;
-			return false;
-		}
-		memcpy(&rx->bits[12], frag, 4);
+	// Even consecutive indices can span two superframes if the entire boundary was lost (-1 7.1.3.0).
+	if (index < 1 || index > 4 || lcss != dmr_emb_lcss(index) ||
+	    (index != 1 && (index != rx->next + 1 || burst_ms - rx->first_ms >= 360u))) {
 		rx->next = 0;
-		return dmr_emb_lc_decode_bits(rx->bits, lc);
-	default:
-		return false;	// single fragment (null embedded, reverse channel, privacy): not part of an LC
+		return false;
 	}
+	if (index == 1)
+		rx->first_ms = burst_ms;
+	memcpy(&rx->bits[4 * (index - 1)], frag, 4);
+	rx->next = index == 4 ? 0 : index;
+	return index == 4 && dmr_emb_lc_decode_bits(rx->bits, lc);
 }
 
 // --- Talker alias ---

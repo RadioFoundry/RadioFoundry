@@ -277,18 +277,41 @@ static void test_embedded(void)
 		CHECK(memcmp(frag[0], bits, 4) == 0 && memcmp(frag[3], &bits[12], 4) == 0);
 		dmr_emb_rx_t rx;
 		dmr_emb_rx_reset(&rx);
-		CHECK(!dmr_emb_rx_push(&rx, frag[0], DMR_LCSS_FIRST, out));
-		CHECK(!dmr_emb_rx_push(&rx, frag[1], DMR_LCSS_CONTINUATION, out));
-		CHECK(!dmr_emb_rx_push(&rx, frag[2], DMR_LCSS_CONTINUATION, out));
+		CHECK(!dmr_emb_rx_push(&rx, 1, 60, frag[0], DMR_LCSS_FIRST, out));
+		CHECK(!dmr_emb_rx_push(&rx, 2, 120, frag[1], DMR_LCSS_CONTINUATION, out));
+		CHECK(!dmr_emb_rx_push(&rx, 3, 180, frag[2], DMR_LCSS_CONTINUATION, out));
 		memset(out, 0, 9);
-		CHECK(dmr_emb_rx_push(&rx, frag[3], DMR_LCSS_LAST, out) && memcmp(out, lc, 9) == 0);
+		CHECK(dmr_emb_rx_push(&rx, 4, 240, frag[3], DMR_LCSS_LAST, out) && memcmp(out, lc, 9) == 0);
 		// A missing continuation spoils it
-		CHECK(!dmr_emb_rx_push(&rx, frag[0], DMR_LCSS_FIRST, out));
-		CHECK(!dmr_emb_rx_push(&rx, frag[1], DMR_LCSS_CONTINUATION, out));
-		CHECK(!dmr_emb_rx_push(&rx, frag[3], DMR_LCSS_LAST, out));
+		CHECK(!dmr_emb_rx_push(&rx, 1, 420, frag[0], DMR_LCSS_FIRST, out));
+		CHECK(!dmr_emb_rx_push(&rx, 2, 480, frag[1], DMR_LCSS_CONTINUATION, out));
+		CHECK(!dmr_emb_rx_push(&rx, 4, 600, frag[3], DMR_LCSS_LAST, out));
 	}
 	CHECK(dmr_emb_lcss(0) == 0 && dmr_emb_lcss(1) == 1 && dmr_emb_lcss(2) == 3 && dmr_emb_lcss(3) == 3 &&
 	      dmr_emb_lcss(4) == 2 && dmr_emb_lcss(5) == 0);
+}
+
+static void test_embedded_superframe(void)
+{
+	static const uint8_t LC_A[9] = { 0x00, 0x00, 0x00, 0x72, 0x63, 0x5C, 0x35, 0x63, 0x4F };
+	static const uint8_t LC_B[9] = { 0x00, 0x00, 0x00, 0x72, 0x63, 0x5C, 0x25, 0x69, 0xBE };
+	uint8_t a[4][4], b[4][4], out[9];
+	dmr_emb_rx_t rx;
+
+	dmr_emb_lc_encode(LC_A, a);
+	dmr_emb_lc_encode(LC_B, b);
+	dmr_emb_rx_reset(&rx);
+	// C-E of the first superframe and A-B of the second are lost. F marks the gap even in a batch.
+	CHECK(!dmr_emb_rx_push(&rx, 1, 0, a[0], DMR_LCSS_FIRST, out));
+	CHECK(!dmr_emb_rx_push(&rx, 5, 0, NULL, DMR_LCSS_SINGLE, out));
+	CHECK(!dmr_emb_rx_push(&rx, 2, 0, b[1], DMR_LCSS_CONTINUATION, out));
+	CHECK(!dmr_emb_rx_push(&rx, 3, 0, b[2], DMR_LCSS_CONTINUATION, out));
+	CHECK(!dmr_emb_rx_push(&rx, 4, 0, b[3], DMR_LCSS_LAST, out));
+	// With F lost too, only the burst clock distinguishes this sequence from in-order B-E.
+	CHECK(!dmr_emb_rx_push(&rx, 1, 60, a[0], DMR_LCSS_FIRST, out));
+	CHECK(!dmr_emb_rx_push(&rx, 2, 480, b[1], DMR_LCSS_CONTINUATION, out));
+	CHECK(!dmr_emb_rx_push(&rx, 3, 540, b[2], DMR_LCSS_CONTINUATION, out));
+	CHECK(!dmr_emb_rx_push(&rx, 4, 600, b[3], DMR_LCSS_LAST, out));
 }
 
 // Talker alias LCs for a string: 8-bit format (header 6 characters, blocks 7) or 7-bit (7, 8)
@@ -538,7 +561,7 @@ static void check_tx_burst_sequence(unsigned first, uint8_t expect_lc[9], unsign
 		CHECK(a->voice_index == v % 6);
 		CHECK(a->len == 27 && !a->host_crc);
 		CHECK(a->lcss == dmr_emb_lcss(a->voice_index));
-		if (a->voice_index >= 1 && a->voice_index <= 4 && dmr_emb_rx_push(&rx, a->emb, a->lcss, out)) {
+		if (dmr_emb_rx_push(&rx, a->voice_index, a->slot * 30u, a->emb, a->lcss, out)) {
 			CHECK(memcmp(out, expect_lc, 9) == 0);
 			lcs++;
 		}
@@ -2779,8 +2802,8 @@ static int air_superframe_lcs(uint8_t out[][9], int max)
 	for (unsigned i = 0; i < sim.air_count && n < max; i++) {
 		sim_air_t *a = &sim.air[i];
 
-		if (a->kind == DMR_BURST_VOICE && a->voice_index >= 1 && a->voice_index <= 4 &&
-		    dmr_emb_rx_push(&rx, a->emb, a->lcss, out[n]))
+		if (a->kind == DMR_BURST_VOICE &&
+		    dmr_emb_rx_push(&rx, a->voice_index, a->slot * 30u, a->emb, a->lcss, out[n]))
 			n++;
 	}
 	return n;
@@ -3953,6 +3976,7 @@ int main(void)
 	test_rs129();
 	test_csbk();
 	test_embedded();
+	test_embedded_superframe();
 	test_accept_bad_lc();
 	test_alias();
 	test_tx_call();
