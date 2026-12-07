@@ -1957,11 +1957,12 @@ static void tx_poll(uint32_t now)
 
 // --- Events (consumer) ---
 
-// The reverse channel (ETSI TS 102 361-4 6.4.14, 6.4.15.2): while our voice goes out, a cease command or cease request
-// heard twice within DMR_CALL_RC_CONFIRM_MS ends the over after burst F with a terminator (tx_fill's stop_req), and
-// PTT must be released before the next. Twice, because a voice burst F's null fragment passes the 7-bit CRC once in
-// 128; the site repeats it every 360 ms. A request is always accepted. Power commands are only counted: the radio
-// keeps the power it was set to
+// The reverse channel (ETSI TS 102 361-2 6.3; TS 102 361-4 6.4.14, 6.4.15.2): while our voice goes out, a cease command
+// or cease request ends the over after burst F with a terminator (tx_fill's stop_req), and PTT must be released before
+// the next. A dedicated RC burst (BPTC, CRC-7 and color code checked) is obeyed the first time: the sender may send it
+// only once (-2 6.3.5). One embedded in a voice burst F is checked by its 7-bit CRC alone, which an ordinary burst F's
+// null fragment passes once in 128, so it needs a second within DMR_CALL_RC_CONFIRM_MS; the site repeats it every
+// 360 ms. A request is always accepted. Power commands are only counted: the radio keeps the power it was set to
 static void rc_heard(uint32_t arg, uint32_t now)
 {
 	int c = dmrFecRcInfoDecode((uint16_t)(arg & 0x7FFu));
@@ -1974,7 +1975,9 @@ static void rc_heard(uint32_t arg, uint32_t now)
 	stats.rc_last = (uint8_t)c;
 	if ((c != DMR_RC_CEASE && c != DMR_RC_CEASE_REQUEST) || s.tx != TX_ON || s.stop_req)
 		return;
-	if (s.rc_cease_ms != 0 && (uint32_t)(now - s.rc_cease_ms) <= DMR_CALL_RC_CONFIRM_MS) {
+	bool embedded = ((arg >> 16) & DMR_RC_EMBEDDED) != 0;
+
+	if (!embedded || (s.rc_cease_ms != 0 && (uint32_t)(now - s.rc_cease_ms) <= DMR_CALL_RC_CONFIRM_MS)) {
 		s.stop_req = true;
 		s.ceased = true;
 		stats.rc_ceased++;
