@@ -95,6 +95,8 @@ static struct {
 	bool data_seen;
 	uint32_t last_rpt_data_ms;	// repeater data matching the transmit CC and slot
 	bool rpt_data_seen;
+	uint32_t last_dmo_own_data_ms;
+	bool dmo_own_data_seen;
 	uint32_t last_any_ms;	// last burst of any kind / CC (polite to all)
 	bool any_seen;
 	uint32_t slots_ms;	// last burst whose sync gave its slot number (TS1 / TS2 / BS), our CC
@@ -1285,6 +1287,9 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 			if (s.cfg.rmo && b->cc == s.cfg.cc && b->ts == s.cfg.ts) {
 				s.last_rpt_data_ms = now;
 				s.rpt_data_seen = true;
+			} else if (!s.cfg.rmo && b->cc == s.cfg.cc && (!slot_known || b->ts == s.cfg.ts)) {
+				s.last_dmo_own_data_ms = now;
+				s.dmo_own_data_seen = true;
 			}
 			if (s.data_rx)
 				s.data_rx(b, now, s.data_rx_ctx);
@@ -1364,8 +1369,9 @@ static bool voice_channel_busy(uint32_t now)
 
 	switch (s.cfg.access) {
 	case DMR_ACCESS_POLITE_CC:
-		return call || (s.cfg.rmo &&
-				!elapsed(now, s.last_rpt_data_ms, s.rpt_data_seen, DMR_CALL_LBT_RMO_MS));
+		return call || (s.cfg.rmo ?
+				!elapsed(now, s.last_rpt_data_ms, s.rpt_data_seen, DMR_CALL_LBT_RMO_MS) :
+				!elapsed(now, s.last_dmo_own_data_ms, s.dmo_own_data_seen, DMR_CALL_LBT_DMO_MS));
 	case DMR_ACCESS_POLITE_ALL:
 		return call || !elapsed(now, s.last_any_ms, s.any_seen, DMR_CALL_LBT_DMO_MS);
 	default:
@@ -2179,6 +2185,7 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 		rx_end(s.now);
 		s.rpt_seen = s.rpt_bursts = false;
 		s.rpt_data_seen = false;
+		s.dmo_own_data_seen = false;
 	}
 	s.cfg = *cfg;
 	if (s.cfg.ts != 2)
@@ -2236,6 +2243,7 @@ void dmr_call_stop(void)
 	s.tx = TX_NONE;
 	rx_end(s.now);
 	s.rpt_data_seen = false;
+	s.dmo_own_data_seen = false;
 	s.modem->stop();
 	s.running = false;
 	evq_reset();

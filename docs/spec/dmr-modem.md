@@ -109,6 +109,10 @@ decoded activity on our slot. In direct mode, "busy" is decoded activity with ou
 Before repeater voice key-up, polite-to-own-color-code access checks for an open voice call or data on the
 transmit color code and timeslot. Matching data bursts hold the slot busy for 180 ms after the last burst.
 Repeater idle bursts, other color codes, and other slots do not extend this data hold.
+For polite-to-own-color-code voice access in direct mode, recent data and CSBK bursts with the transmit color code
+count as busy even without a voice call (clauses 5.2.1.6 and 5.2.2.1). This evidence expires after 120 ms without
+matching data. A burst with a known slot counts only on the transmit slot. Digital monitor does not widen the data
+admit check to other color codes.
 A data or voice transmission that waits for the channel must time out (a few seconds, configurable) rather than wait
 forever.
 

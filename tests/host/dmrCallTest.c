@@ -2666,6 +2666,40 @@ static void test_impolite_over_call(void)
 	run_ms(600);
 }
 
+// TS 102 361-1 5.2.1.6 and 5.2.2.1.4: in direct mode, own-CC data counts even with no open voice call
+static void test_dmo_polite_own_cc_data(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_burst_t b = { .kind = DMR_BURST_CSBK, .sync = DMR_SYNC_MS, .cc = 1, .ts = 1,
+			  .crc_ok = true, .in_step = true, .len = 12 };
+
+	c.access = DMR_ACCESS_POLITE_CC;
+	c.access_wait_ms = 200;
+	setup(&c);
+	sim_rx(&b);
+	run_ms(20);
+	dmr_call_ptt(true);
+	run_ms(50);
+	CHECK(sim.tx_begins == 0 && sim.air_count == 0);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_ACCESS);
+	run_ms(DMR_CALL_LBT_DMO_MS);
+	CHECK(sim.tx_begins == 1 && air_of(DMR_BURST_VOICE_LC_HEADER) > 0);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Receiving other color codes for digital monitor must not make them count as our own
+	c.listen.any_cc = true;
+	setup(&c);
+	b.cc = 2;
+	sim_rx(&b);
+	run_ms(20);
+	dmr_call_ptt(true);
+	run_ms(50);
+	CHECK(sim.tx_begins == 1 && air_of(DMR_BURST_VOICE_LC_HEADER) > 0);
+	dmr_call_ptt(false);
+	run_ms(600);
+}
+
 // Through a repeater, bursts of two talkers interleaved: a on slot ts_a, b (may be NULL) on the other, 30 ms apart
 static void rx_two_slots(const uint8_t a[9], uint8_t cc_a, int8_t ts_a, const uint8_t *b, unsigned *frame)
 {
@@ -4031,6 +4065,7 @@ int main(void)
 	test_privacy_hook();
 	test_emergency_tx();
 	test_impolite_over_call();
+	test_dmo_polite_own_cc_data();
 	test_modem_color_code();
 	test_reconfigure();
 	test_monitor_both_slots();
