@@ -664,6 +664,66 @@ static void test_tx_timeout_and_starve(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
 }
 
+// The time-out counts permit time, cuts a busy tail, and does not send another A just because the FIFO has room
+static void test_tx_timeout_boundary(void)
+{
+	static const struct {
+		const char *name;
+		uint16_t tot_s, permit_ms, release_ms, tail_ms, term_ms;
+	} cases[] = {
+		{ "released", 15, 0, 14940, 15420, 15330 },
+		{ "permit", 15, 360, 0, 0, 15330 },
+		{ "busy tail", 1, 0, 940, 0, 1290 },
+		{ "queued ahead", 30, 0, 0, 0, 30090 },
+	};
+
+	for (unsigned j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+		dmr_call_config_t c = base_cfg();
+		unsigned limit = cases[j].tot_s * 1000u, late = 0, late_a = 0, term = 0;
+		uint8_t lc[9];
+		unsigned v;
+
+		c.tot_s = cases[j].tot_s;
+		c.permit_hold_ms = cases[j].permit_ms;
+		setup(&c);
+		dmr_call_ptt(true);
+		dmr_call_poll(now);
+		run_ms(c.permit_hold_ms + 10);
+		src.start_ms -= 240;	// prime the encoder to keep the modem FIFO full
+		if (cases[j].release_ms) {
+			run_ms(cases[j].release_ms - c.permit_hold_ms - 10);
+			src.busy = true;
+			dmr_call_ptt(false);
+			if (cases[j].tail_ms) {
+				run_ms(cases[j].tail_ms - cases[j].release_ms);
+				src.busy = false;
+			}
+		}
+		run_ms(limit + 1500 - (now - 1000));
+		for (unsigned i = 0; i < sim.air_count; i++) {
+			const sim_air_t *a = &sim.air[i];
+			unsigned ms = a->slot * 30;
+
+			if (a->kind == DMR_BURST_VOICE && ms >= limit && (a->voice_index == 0 || late_a)) {
+				late++;
+				if (a->voice_index == 0)
+					late_a++;
+			}
+			if (a->kind == DMR_BURST_TERMINATOR_LC)
+				term = ms;
+		}
+		printf("# TOT %s: %u extra voice bursts (%u A), terminator at %u ms, tx_error=%u\n",
+		       cases[j].name, late, late_a, term, V()->tx_error);
+		CHECK(late == 0 && term == cases[j].term_ms && V()->tx_error == DMR_TX_ERR_TIMEOUT);
+		CHECK(V()->phase == (cases[j].release_ms ? DMR_CALL_PHASE_IDLE : DMR_CALL_PHASE_TX_DENIED));
+		CHECK(sim.underflows == 0);
+		mk_lc(lc, 0, TG_TALK, OWN_ID);
+		check_tx_burst_sequence(0, lc, &v);
+		dmr_call_ptt(false);
+		run_ms(20);
+	}
+}
+
 // The reverse channel's cease (ETSI TS 102 361-4 6.4.15.2): heard twice within DMR_CALL_RC_CONFIRM_MS while our
 // voice goes out, the over ends after burst F with a terminator and PTT must be released. One alone, a bad CRC, a
 // power command or two too far apart don't stop it
@@ -3873,6 +3933,7 @@ int main(void)
 	test_tx_tail_hold();
 	test_tx_permit_hold();
 	test_tx_timeout_and_starve();
+	test_tx_timeout_boundary();
 	test_tx_rc_cease();
 	test_tx_refused();
 	test_tx_done_wake();
