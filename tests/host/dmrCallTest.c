@@ -2401,6 +2401,23 @@ static void test_late_entry(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && sink_log.ends == 4);
 }
 
+static void test_dmo_other_slot_late_entry(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	unsigned frame = 1;
+
+	setup(&c);
+	mk_lc(lc, 0, 4444, 9997030);
+	rx_header(lc, 1, 2, DMR_SYNC_TS2, false);
+	run_ms(60);
+	for (int i = 0; i < 6; i++) {
+		rx_voice((uint8_t)i, 1, 2, DMR_SYNC_TS2, &frame, i == 5 ? lc : NULL, false);
+		run_ms(60);
+	}
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.begins == 0);
+}
+
 static void test_alias_and_privacy(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -3897,6 +3914,7 @@ int main(void)
 	test_rx_own_id_parrot();
 	test_rx_resumed_call();
 	test_late_entry();
+	test_dmo_other_slot_late_entry();
 	test_alias_and_privacy();
 	test_privacy_hook();
 	test_emergency_tx();

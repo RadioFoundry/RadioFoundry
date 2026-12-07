@@ -418,10 +418,14 @@ static bool cc_known(const dmr_burst_t *b)
 	return !(b->kind == DMR_BURST_VOICE && b->voice_index % 6 == 0);
 }
 
-// The slot number is only known through a repeater (CACH) or from the TDMA direct mode sync
+// The slot number is known through a repeater (CACH), from TDMA direct mode sync, or for that superframe's
+// follow-on voice bursts whose slot timing came from its sync
 static bool ts_known(const dmr_burst_t *b)
 {
-	return b->ts != 0 && (s.cfg.rmo || b->sync == DMR_SYNC_BS || b->sync == DMR_SYNC_TS1 || b->sync == DMR_SYNC_TS2);
+	return b->ts != 0 &&
+	       (s.cfg.rmo || b->sync == DMR_SYNC_BS || b->sync == DMR_SYNC_TS1 || b->sync == DMR_SYNC_TS2 ||
+		(b->kind == DMR_BURST_VOICE && b->sync == DMR_SYNC_NONE &&
+		 !elapsed(s.now, s.slots_ms, s.slots_seen, 6 * VOICE_PERIOD_MS)));
 }
 
 // A burst of the talker's own copy, not the repeat. TS framing: the slot is in the sync, and the modem numbers the
