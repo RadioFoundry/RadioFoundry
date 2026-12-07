@@ -50,8 +50,8 @@ static uint8_t remember_sent(sfrRunner_t *r, const sfrBurst_t *b)
 	uint8_t idx = r->sent_next;
 
 	r->sent_next = (uint8_t)((r->sent_next + 1) % SFR_RUNNER_ECHO_NUM);
-	memcpy(s->payload, b->payload, b->length);
-	s->length = b->length;
+	s->length = (b->length <= sizeof(s->payload)) ? b->length : sizeof(s->payload);
+	memcpy(s->payload, b->payload, s->length);
 	s->kind = b->kind;
 	s->type = b->type;
 	s->ms = 0;
@@ -368,7 +368,7 @@ static bool to_sfr_burst(sfrRunner_t *r, const dmr_burst_t *b, bool keyed, sfrBu
 		memcpy(s->payload, b->payload, SFR_VOICE_LENGTH);
 		return true;
 	}
-	if ((b->kind > DMR_BURST_RATE_1_DATA) || (b->len > SFR_VOICE_LENGTH)) {
+	if ((b->kind > DMR_BURST_RATE_1_DATA) || (b->len > SFR_BURST_PAYLOAD_MAX)) {
 		return false;
 	}
 	s->kind = SFR_BURST_DATA;

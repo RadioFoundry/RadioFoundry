@@ -351,6 +351,19 @@ static void testRunnerEchoHashCollision(void)
 	      "a new voice burst with the echo's hash is repeated");
 }
 
+static void testRunnerEchoPayloadBounds(void)
+{
+	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_RPT_STANDARD, SFR_FRAMING_MS, 0);
+	sfrRunner_t r;
+	sfrBurst_t out = voice(0, 0);
+
+	sfrRunnerStart(&r, &runnerModem, &cfg, NULL);
+	out.length = SFR_BURST_PAYLOAD_MAX + 1;
+	CHECK(sfrRunnerNetBurst(&r, &out, 1000) == 0, "outbound burst accepted");
+	sfrRunnerPoll(&r, 1000);
+	CHECK(r.sent[0].length == SFR_BURST_PAYLOAD_MAX, "echo payload length is bounded");
+}
+
 static void testEngineLossAndTot(void)
 {
 	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_RPT_STANDARD, SFR_FRAMING_MS, 0);
@@ -947,6 +960,7 @@ int main(void)
 	testEngineRepeat();
 	testEngineEmbeddedOwner();
 	testRunnerEchoHashCollision();
+	testRunnerEchoPayloadBounds();
 	testEngineLossAndTot();
 	testEngineNetwork();
 	testMmdvm();

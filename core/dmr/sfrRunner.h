@@ -66,7 +66,7 @@ typedef enum { SFR_RUN_OFF, SFR_RUN_IDLE, SFR_RUN_KEYED, SFR_RUN_ENDING } sfrRun
 
 typedef struct {
 	uint32_t ms;
-	uint8_t payload[SFR_VOICE_LENGTH];
+	uint8_t payload[SFR_BURST_PAYLOAD_MAX];
 	uint8_t length, kind, type;
 } sfrRunnerSent_t;
 
