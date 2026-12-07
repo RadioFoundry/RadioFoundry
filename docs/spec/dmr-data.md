@@ -672,6 +672,9 @@ board's build: RAM use rose from 101,664 to 108,056 bytes of 131,068 with the qu
 which leaves about 22 KB. A packet may come in two pieces (`airqItem_t.tail`), copied into the queue one after the
 other, so a zone share fragment needs no buffer of its own before the queue; boards with less headroom set a smaller `CONFIG_DMR_AIR_QUEUE_BYTES` (at least 2 x (36 + 612)).
 
+Raw SAP 10 packets are sent with R_HEAD (DPF 14), as TS 102 361-3 V1.3.1 clause 6.2.1 requires. The older
+U_HEAD with SAP 10 form is still accepted on receive so radios running older RadioFoundry firmware interoperate.
+
 #### 12.6.2 Chaining
 
 ETSI DMR doesn't need a gap between data packets: each has its own data header, and a receiver syncs on it.
