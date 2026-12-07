@@ -745,6 +745,15 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 	}
 }
 
+static void stun_user_access(t3_ms_t *ms, uint32_t now)
+{
+	if (ms->ax.state != T3_AX_IDLE && ms->ax.svc != T3_SVC_REGISTER && ms->ax.svc != T3_SVC_DEREGISTER) {
+		// A stunned MS may not request user-initiated services (6.4.9.0).
+		ms->ax.resume = false;
+		finish(ms, now, T3_RES_NOT_ALLOWED);
+	}
+}
+
 static void vote_end(t3_ms_t *ms, uint32_t now, bool moving);
 
 static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, bool emergency)
@@ -1528,6 +1537,7 @@ static bool on_tscc_auth(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ack_t
 			ms->stunned = true;
 			ms->stuns++;
 		}
+		stun_user_access(ms, now);
 		break;
 	case T3_ACVIT_REVIVE:
 		if (ms->stunned) {
@@ -1613,6 +1623,7 @@ static void on_ahoy(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h,
 		ms->stunned = !h->kind_flag;
 		if (ms->stunned) {
 			ms->stuns++;
+			stun_user_access(ms, now);
 		} else {
 			ms->revives++;
 		}

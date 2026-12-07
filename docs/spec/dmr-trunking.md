@@ -607,7 +607,8 @@ reads it.
 Stunned, the radio:
 
 - keeps hunting, registration, de-registration, radio checks and stun/revive;
-- asks for no call, status, short data or packet data (refused as not allowed; PTT is denied);
+- asks for no call, status, short data or packet data (refused as not allowed; PTT is denied), and accepting the stun
+  ends any such pending access as not allowed while still acknowledging the stun;
 - follows no grant, keeps no status or short data heard, and answers no other AHOY.
 
 The stun outlasts leaving the system and starting it again, unless the new system is another network. On a codeplug
