@@ -143,7 +143,7 @@ static void two_slots(unsigned selected, bool late, bool monitor, unsigned flip)
 		header(selected);
 	for (unsigned n = 0; n < 18; n++) {
 		// TS2 starts mid-TS1-call; on late entry it is already sending when TS1's LC arrives.
-		if (n == (late ? 0u : 6u))
+		if (late && n == 0)
 			header(other);
 		if (late && n == 0) {
 			embedded(selected);
@@ -153,6 +153,8 @@ static void two_slots(unsigned selected, bool late, bool monitor, unsigned flip)
 		voice(selected, n, false);
 		if (late || n >= 6) {
 			voice(other, n, n % 6 == 5);
+		} else if (n == 5) {
+			header(other);
 		} else {
 			tick(other);
 			interrupt(info(other, 0, DMR_BURST_IDLE), 1u << 3);

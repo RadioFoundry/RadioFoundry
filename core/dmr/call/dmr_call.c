@@ -1183,10 +1183,14 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		TR_WHAT('s');
 		return;
 	}
-	bool other_slot = !sfr_user() && !s.cfg.listen.both_ts && slot_known && b->ts != s.cfg.ts;
+	// Once a call is active, slot-counter parity is its physical slot. Some modems relabel that slot mid-call (#509).
+	bool have_call_phase = s.rx != RXC_NONE && s.rx_voice_heard && slot != 0 && s.last_voice_slot != 0;
+	bool other_slot = have_call_phase
+		? ((slot - s.last_voice_slot) & 1u) != 0
+		: (!sfr_user() && !s.cfg.listen.both_ts && slot_known && b->ts != s.cfg.ts) ||
+			  (s.rx != RXC_NONE && b->ts != 0 && s.call_ts != 0 && b->ts != s.call_ts);
 
-	if (!sfr_both() &&
-	    (other_slot || (s.rx != RXC_NONE && b->ts != 0 && s.call_ts != 0 && b->ts != s.call_ts))) {
+	if (!sfr_both() && other_slot) {
 		stats.rx_ts_dropped++;
 		TR_WHAT('s');
 		return;
