@@ -166,6 +166,10 @@ static struct
 	uint8_t state;						// dmr_req_state_t
 	uint8_t tries;
 	bool waiting;						// sent, waiting for the answer until due
+	bool replySent;						// we sent the peer a reply that could look like its swapped reply
+	uint8_t lastReplyKind;
+	uint32_t lastReplyDst;
+	uint32_t lastReplyAt;
 	uint32_t due;
 	uint32_t startedAt;
 } sig;
@@ -1291,6 +1295,38 @@ static void smsTxDone(bool ok)
 
 // --- Our call alert / radio check ---
 
+static uint32_t getId(const uint8_t *p)
+{
+	return ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | p[2];
+}
+
+// A reply we send in a crossed exchange has the same ID order as the peer's swapped reply.
+static uint8_t signalReplyKind(const uint8_t *csbk, uint32_t *dst)
+{
+	uint8_t opcode = csbk[0] & 0x3F;
+	uint32_t first = getId(&csbk[4]);
+	uint32_t second = getId(&csbk[7]);
+
+	if (opcode == DMR_CSBKO_CALL_ALERT_ACK && second == channel.ownId)
+	{
+		*dst = first;
+		return DMR_DATA_EV_CALL_ALERT_ACKED;
+	}
+	if (opcode == DMR_CSBKO_RADIO_CHECK && csbk[1] == DMR_FID_ETSI && csbk[3] == 0 && first == channel.ownId)
+	{
+		*dst = second;
+		return DMR_DATA_EV_RADIO_CHECK_OK;
+	}
+	return 0;
+}
+
+static bool signalReplyCanEcho(const uint8_t *csbk)
+{
+	uint32_t dst;
+
+	return signalReplyKind(csbk, &dst) == sig.kind && dst == sig.dst;
+}
+
 static bool signalTransmit(void)
 {
 	uint8_t buf[10];
@@ -1349,6 +1385,7 @@ static bool signalStart(uint8_t kind, uint32_t dst)
 	sig.dst = dst;
 	sig.tries = 0;
 	sig.waiting = false;
+	sig.replySent = sig.lastReplyKind == kind && sig.lastReplyDst == dst && (now - sig.lastReplyAt) <= REPLY_TIMEOUT_MS;
 	sig.startedAt = now;
 	sig.state = DMR_REQ_QUEUED;
 	if (!canTransmit())
@@ -2235,6 +2272,20 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 				// Reserve the next N(S) even if the ACK is lost. Retries keep ipx.ns.
 				nsSet(ipx.dst, ipx.ns + 1);
 			}
+			if (CONFIG_DMR_SIGNALING && txIsReply && txBurstCount == 1 && txBursts[0].dataType == DMR_TYPE_CSBK)
+			{
+				uint32_t dst;
+				uint8_t kind = signalReplyKind(txBursts[0].payload, &dst);
+
+				if (kind != 0)
+				{
+					sig.lastReplyKind = kind;
+					sig.lastReplyDst = dst;
+					sig.lastReplyAt = now;
+					sig.replySent |= ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING)) &&
+								 kind == sig.kind && dst == sig.dst;
+				}
+			}
 			stats.txLists++;
 			stats.txLastKind = txKind;
 			stats.txLastMs = (now != 0) ? now : 1;
@@ -2636,11 +2687,6 @@ void dmrDataServiceInboxAdd(uint32_t src, uint32_t dst, bool group, const char *
 	}
 }
 
-static uint32_t getId(const uint8_t *p)
-{
-	return ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | p[2];
-}
-
 static bool groupIsOurs(uint32_t tg)
 {
 	return (tg == 0xFFFFFFu) || // all call
@@ -2728,7 +2774,7 @@ static void handleCSBK(const uint8_t *csbk)
 		handleEmergencyAlarm(csbk);
 		return;
 	}
-	if (!CONFIG_DMR_SIGNALING)
+	if (!CONFIG_DMR_SIGNALING || (sig.replySent && signalReplyCanEcho(csbk)))
 	{
 		return;
 	}
@@ -2739,7 +2785,7 @@ static void handleCSBK(const uint8_t *csbk)
 	}
 
 	// The ack's IDs are the other way round from the alert: to the caller (us) from the alerted radio. One with the
-	// alert's order counts too
+	// alert's order counts too unless it could be our own reply.
 	if (signalRunning(DMR_DATA_EV_CALL_ALERT_ACKED) && (opcode == DMR_CSBKO_CALL_ALERT_ACK) &&
 			(((source == channel.ownId) && (target == sig.dst)) || ((target == channel.ownId) && (source == sig.dst))))
 	{

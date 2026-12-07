@@ -143,6 +143,10 @@ build get no answer until both radios are updated.
 If you switch to a receive-only channel during an unanswered call alert or radio check, the radio gives a no-answer
 result instead of retrying. You can start a new request when you return to a channel that allows transmission.
 
+On a repeater or hotspot, a copy of your radio's own reply does not confirm a call alert or radio check to the
+same radio. If both radios send the same request to each other and the replies are ambiguous, try again after
+the first request finishes.
+
 ## Registration (ARS) and location (LRRP)
 
 ARS registers the radio with a presence server at power-up and after a channel change. It is off until a server ID is
