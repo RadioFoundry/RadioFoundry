@@ -50,10 +50,10 @@
 #define CTL_CC_ANY	0x08	// CC_Match_Ctrl: deframe whatever the color code (5.4)
 #define CTL_RX_OPEN	0x40	// receive in the next slot, without beginning voice in layer 2 (bit 4)
 
-// A board whose receiver must never have a slot closed (GD-77): the slot not locked gets CTL_RX_OPEN instead of
+// A board whose receiver must never have a slot closed (HRC6000_DMR_OPEN_SLOTS): the slot not locked gets CTL_RX_OPEN instead of
 // CTL_NONE, a restart goes 0x41 = 0x20, 0x40 = 0xC3, 0x41 = receive with the ADC words 0x26-0x29 set first, and a
-// quiet receiver is restarted every REARM_TICKS. On the GD-77 a closed slot left the chip mute on a repeater within
-// seconds (bench 2026-12-07; hardware-gd77.md, DMR receive)
+// quiet receiver is restarted every REARM_TICKS. On the bench radio a closed slot left the chip mute on a repeater
+// within seconds (bench 2026-12-07; the board's hardware spec, DMR receive)
 #ifndef HRC6000_DMR_OPEN_SLOTS
 #define HRC6000_DMR_OPEN_SLOTS	0
 #endif
@@ -2059,9 +2059,9 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 		} else if (!e->rx_any && e->idle_restarted && e->tick - e->sys_tick > RX_MUTE_TICKS &&
 			   e->tick - e->mute_tick > RX_MUTE_TICKS) {
 			// A chip that has gone mute: not one report or flag for 3 s. The quiet-period restart above is done once,
-			// and on a GD-77 on a repeater the chip then stopped reporting within seconds and stayed so with the carrier
+			// and on a repeater the chip then stopped reporting within seconds and stayed so with the carrier
 			// back, until a retune restarted it (bench 2026-12-07: chip reports in 78 % of the carrier seconds in the
-			// first 10 s after a retune, 26 % after; issue 1177 looks the same on an MD-UV380). A chip that hears
+			// first 10 s after a retune, 26 % after; issue 1177 looks the same on another radio). A chip that hears
 			// anything reports at every slot, so this never lands in a call
 			do_restart(e, HRC6000_RS_IDLE);
 			e->mute_tick = e->tick;
