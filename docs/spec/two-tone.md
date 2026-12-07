@@ -17,7 +17,7 @@ audio). This is how fire and EMS stations are paged. This page covers the receiv
 | Two sequential tones, A then B, decoded on FM audio | 5-tone selective call (ZVEI, CCIR and the like) |
 | Mute until a match, then open for a hold time | MDC1200 and Fleetsync (#266, #901) |
 | An alert on a match | DTMF (its own receiver) |
-| Calls the user types in (frequency and time) | Sending a long two-tone page (needs a chain longer than 900 ms) |
+| Calls the user types in (frequency and time), a list of up to 16 on one channel, each with a label | Sending a long two-tone page (needs a chain longer than 900 ms) |
 | Host tests on synthesized audio | Preset tables (two-tone-formats.md 7) |
 
 ## 2. Sources
@@ -38,7 +38,7 @@ The mode is a channel option, off by default. While it is on:
 
 1. The speaker stays muted while the channel's carrier is present (squelch open, the channel's receive tone, if any,
    passing). The decoder still gets the received audio.
-2. The decoder watches for tone A, then tone B (section 5).
+2. The decoder watches for tone A, then tone B, of any call in the channel's call list (section 5).
 3. On a match the radio alerts (section 6), opens the audio and holds it open for a hang time.
 4. The channel mutes again when the carrier drops and the hang time ends. A new carrier that has not matched is
    muted again at once, even inside the hang time.
@@ -56,7 +56,10 @@ holds a scan only after a match (open question 1).
 
 ## 4. Parameters
 
-A call is one tone pair. The firmware holds a small table of calls and a channel names one (open question 3).
+A call is one tone pair with a label. A channel names a **call list** of up to 16 calls (open question 3), so one
+channel can watch the many pairs of a shared dispatch frequency (a county channel that pages a dozen or more fire and
+EMS stations, each with its own pair) without repeating the frequency in a channel for each. The channel's mode,
+alert and hang time apply to the whole list; the rest of the table is per call.
 
 | Field | Proposed range | Meaning |
 |---|---|---|
@@ -66,7 +69,8 @@ A call is one tone pair. The firmware holds a small table of calls and a channel
 | Tone B time | 100 to 10000 ms, 10 ms | the least time B must last (a group-call tone B is 8 s) |
 | Gap | 0 to 500 ms | the most silence or noise between A and B |
 | Tolerance | 1 to 10 Hz, 1 Hz | how far a tone may sit from its frequency (a number of hertz, not a percentage: [two-tone-formats.md](two-tone-formats.md) 6) |
-| Alert | off, beep, the signaling tone chain | what sounds on a match |
+| Label | up to 12 characters | the station or department the pair belongs to, shown on a match (section 6) |
+| Alert | off, beep, the signaling tone chain | what sounds on a match (open question 8) |
 | Hang time | 1 to 120 s | how long the channel stays open after the carrier drops |
 
 The ranges are proposals to settle on the bench. The published formats range from 0.4 s and 0.8 s to 1 s and 3 s or more
@@ -99,8 +103,13 @@ Notes:
 - A long block against a short tone: at 0.15 to 0.3 s a basic tone A of 0.4 s fills two blocks at most, and a fast
   format of 100 to 150 ms a tone fits none. A call's least tone time must be at least about two blocks; the editor refuses a call
   where the tolerance asks for more (open question 4). Fast formats have a wide frequency spread and can use a short block.
-- Only the active channel's tones are run. With the proposed limit of 4 calls (8 tones, 24 filters) the work per
-  sample is small beside the demodulators.
+- Only the active channel's list is run, in two stages. While listening for A, the filters cover the A tones of the
+  list (one set of three per distinct tone: the centre and the two flanks). When an A is held, the B stage runs only the
+  B tones of the calls with that A, from the same pool of filter states. Two calls may share a tone A or a tone B; the
+  B stage then tells them apart. The editor refuses two calls with the same pair, and warns when two different tones of
+  one list sit closer than twice the tolerance.
+- With the proposed limit of 16 calls, at most 16 distinct A tones, that is 48 filters a bank. A match returns the
+  call's index, which gives its label.
 - A speech burst can look like a tone for a block or two. The least times of section 4 and the energy share keep it
   from matching; the false-match rate is a bench measurement (section 9).
 
@@ -109,7 +118,7 @@ Notes:
 | Part | Rule |
 |---|---|
 | Alert | the configured sound on the speaker, played as the channel opens |
-| Display | the call's name on the activity line, held until the hang time ends |
+| Display | the matched call's label on the activity line, held until the hang time ends. A second call that matches while the channel is open replaces the label (and plays the alert again) |
 | Debug link | a count of matches and the last call matched |
 | Open channel | audio is passed as for an unmuted FM reception; a channel with "no beep" has no alert |
 
@@ -124,6 +133,7 @@ no digit table.
 | RAM | 0.5 to 1 KB with staggered blocks; about 3.5 KB more with a sliding window (a ring buffer of the audio) | filter states, the call table's working copy and, if used, 2 B a sample for the window (200 ms at 8 kHz) |
 | Flash | 2 to 3 KB | decoder, state machine, settings and one editor screen, without translations |
 | Settings | one record family in the settings area, a few bytes per call | [codeplug-settings.md](codeplug-settings.md) 3.2 |
+| Call list, 16 calls | RAM: about 0.8 KB of filter states (3 filters x 8 B x 2 banks, 48 B per distinct A tone), 0.6 KB over a list of 4 calls, which needs about 0.2 KB. Settings: about 24 B a call (11 B of numbers, a 12-character label), 384 B for 16. Flash: 0.5 to 1 KB more for the list, the labels and the editor table | the filter states are shared by the A and B stages; one list per channel at most |
 
 These are not measurements. The feature gets a `CONFIG_` switch (`docs/build-config.md`), off where a board has no RAM
 to spare, and the PR states its size as the contributing guide asks.
@@ -142,14 +152,22 @@ to spare, and the PR states its size as the contributing guide asks.
 1. **Scan.** A scan stops on any carrier. Should a channel with this mode hold the scan until a match, or skip a
    carrier that does not match?
 2. **Dual watch.** Does a pane with the mode muted still count as busy?
-3. **Where a channel names its call.** Options: a spare channel-record field (check
+3. **Where a channel names its call list.** Options: a spare channel-record field holding a list number (check
    [open-firmware-cps.md](open-firmware-cps.md) 7.3.3 for room), or a table in the settings area keyed by channel
-   number. A field in the channel record changes the layout every tool shares.
+   number. A field in the channel record changes the layout every tool shares. Either way, may several channels use
+   one list (no copies of a county list in each channel), or is a list kept per channel?
 4. **Block length and short tones.** Resolution needs 0.15 to 0.3 s, a sliding window needs a ring buffer of the audio (about 3.2 KB
    for 200 ms at 8 kHz) while staggered blocks need none but coarsen the timing. Which one? And how are fast formats
    served (a shorter block and a wider tolerance per call)?
 5. **Group-call tone.** Many systems add a long group tone after the pair. In scope for a later step?
 6. **Decode while transmitting.** Not planned: the receiver is off while keyed.
+7. **How many calls on a channel.** 16 is proposed, from a request for a county dispatch channel that pages a dozen
+   or more stations. A system with more may exist: is 16 enough, and is the RAM above acceptable on the smallest
+   board?
+8. **Alert per call or per list.** One alert for the list is the cheapest; a different beep per call (to tell the
+   stations apart by ear) costs a byte a call and a bit of editor space.
+9. **More calls, more false matches.** Each added call is one more pair to match by chance, so the false-match test
+   (section 9) is run at the full list size, and the limit may drop if the rate is not zero.
 
 ## 9. Tests
 
@@ -158,6 +176,7 @@ to spare, and the PR states its size as the contributing guide asks.
 | Host: decode | Synthesized tone pairs at several rates and frequencies, through the `rx_read` path |
 | Host: edge cases | Frequency off by the tolerance (pass) and beyond it (fail); two tones 8 Hz apart (the closest in the Quick-Call II tables) told apart; one block lost inside a tone; too short a tone; B late; A repeated; noise only |
 | Host: false match | Speech-like synthetic audio and white noise, many hours of samples; the count must be zero (no recordings are committed: `AGENTS.md` rule 2) |
+| Host: call list | 16 calls on one channel: each pair matches its own call and label; two calls with the same A are told apart by B; two tones closer than twice the tolerance are flagged; the same pair twice is refused; a second call matching during the hang time replaces the label |
 | Host: state | Carrier drop during A, during the gap, during B and during the hang time |
 | Debug link | The view keys of section 6, so a HIL test can read them |
 | HIL (opt-in) | A tone source feeds the receiver; the test reads the match count. Needs a PC sound card or a second radio, never run without `--allow-rf` for the transmit side |
