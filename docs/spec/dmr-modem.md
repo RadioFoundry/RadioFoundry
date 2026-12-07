@@ -281,7 +281,8 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
 - Send a BS_Dwn_Act CSBK (CSBKO 0x38, LB=1, FID 0, BS address 0 = any, source = own ID). Octets: B8 00 00 00 00 00 00
   + source (3). HR_C7000 practice: in two consecutive slots with the PA keyed; HR_C6000 practice: one burst.
 - Then listen: the repeater is up when a burst of its outbound (BS sync, our color code) is heard after the CSBK went.
-- No answer within 600 ms: send again, up to the configured number of attempts; then report failure to the user.
+- After sending the CSBK, wait up to 360 ms for sync (`T_SyncWu`, TS 102 361-1 5.2.2.2.1, 5.2.2.2.4 and F.1).
+  If no repeater answers, send again up to the configured attempt limit, then report failure to the user.
   If the repeater answers but is lost during talk permit, the next wake-up uses the remaining attempts. If none
   remain, deny the call with `DMR_TX_ERR_NO_REPEATER` (ETSI TS 102 361-1 5.2.2.2.4).
 - The CSBK goes on our own timing (`DMR_TIMING_OWN`): no repeater is heard, so there is nothing to align to. On the
@@ -507,6 +508,5 @@ interrupt.
 - The HR_C7000 facts come from the chip's manual and the port. What has been seen on air is in the "Checked on each radio" records of [feature-matrix.md](../feature-matrix.md#checked-on-each-radio).
 - RF TX interrupt lead on the HR_C6000 has not been measured.
 - Whether the C7000 has the double voice report and the stale LC behavior (assumed, as it derives from the C6000).
-- ETSI hang time and wake-up retry timings are configuration in practice; the 600 ms retry is a common vendor value.
 - AES-256 (PI header, burst F field) is sent through the HR_C7000 driver only; the HR_C6000 driver has no
   `set_burst_f` yet (#864).

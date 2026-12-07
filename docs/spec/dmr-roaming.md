@@ -422,7 +422,7 @@ later. MMDVM duplex hosts send their own beacons (the host's setting), not throu
 | `ROAM_SITES_MAX` | 16 | RAM; a wide-area zone rarely has more |
 | `ROAM_SETTLE_MS` | 400 | the call stack's 300 ms repeater hold plus the retune |
 | `ROAM_LISTEN_MS` | 1500 | four superframes: a busy repeater is heard, an idle one is not |
-| `ROAM_PROBE_MS` | 2500 | three wake-up attempts of 600 ms plus the measurement |
+| `ROAM_PROBE_MS` | 2500 | includes the wake-up attempts and the measurement |
 | `ROAM_DWELL_MS` | 30000 | minimum time on a site before an automatic search |
 | `ROAM_WEAK_MS` / `ROAM_WEAK_SAMPLES` | 5000 / 20 | a weak site, not a fade |
 | `ROAM_QUIET_MS` | 3000 | after the last reception or transmission (hang time, the answer) |

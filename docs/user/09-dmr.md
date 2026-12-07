@@ -228,8 +228,8 @@ to save them to the channel. In the VFO they are the VFO's own settings and are 
 ## Waking a repeater
 
 A repeater that is idle may need a wake-up before it carries your call. On a repeater channel (TX and RX frequencies
-differ) the radio sends the wake-up when you press **PTT** and then waits for the repeater to answer. A short press is
-enough: let go of **PTT** and the radio keeps trying, up to the usual number of attempts.
+differ) the radio sends the wake-up when you press **PTT** and then waits up to 360 ms for an answer on each attempt.
+A short press is enough: let go of **PTT** and the radio keeps trying, up to the usual number of attempts.
 If the repeater's signal drops during the talk permit tone, the radio uses any remaining wake-up attempts.
 
 | What you hear | Meaning |
