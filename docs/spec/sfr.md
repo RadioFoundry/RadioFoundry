@@ -14,6 +14,9 @@ There are two kinds:
 | **MMDVM SFR** | The hotspot repeats; an MMDVM host turns it on and links it to a network (section 2) | Built, passes on air |
 | **Standalone SFR** | A channel set up for SFR in the codeplug, no host: the repeater roles (Rpt, Rpt Moto) and the user roles (User, ERDM) | Experimental: built, host tested, on the SDR bench; not reliable end to end (section 6) |
 
+Measured limits depend on the modem. The HR_C6000 path repeated every inbound burst in 5 of 5 runs and did not show
+the keyed voice-RAM limit. See the [feature matrix](../feature-matrix.md) for each radio's state.
+
 ## 1. Layers
 
 | Layer | File | What it does |

@@ -730,6 +730,11 @@ The keyed voice recovery is per chip slot and only runs while a voice call is op
 does not refresh the voice or call-loss timers until its voice RAM differs from the last accepted burst. The over-air
 DMR burst positions remain A-F; this repairs the chip's local status report, not the transmitted framing.
 
+Measured on air in the SFR repeater role, while keyed, the HR_C7000 can stop updating voice RAM for about 540 ms
+about 1.3 s into a repeated over. Reports continue with the same stale RAM and checksum, so up to about nine inbound
+voice bursts are not repeated. A second over started during the call hang may not be repeated at all. The cause is
+not known; the driver drops the stale reports, and the SFR runner can rejoin the open call when fresh RAM returns.
+
 ### 5.4 The receive tap
 
 In layer 2 mode the RX RAM also holds each burst received as bits, not documented (measured):
