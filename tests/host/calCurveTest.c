@@ -129,10 +129,30 @@ static void test_grid(void)
 	CHECK(cal_curve_grid_at(1000, 300, v, 0, 2500, 0) == 0);
 }
 
+// The points the grid form reads: the ones its value comes from
+static void test_grid_points(void)
+{
+	uint8_t lo = 99;
+	CHECK(cal_curve_grid_points(100, 10, 3, 50, 0, &lo) == 1 && lo == 0);			// below
+	CHECK(cal_curve_grid_points(100, 10, 3, 100, 0, &lo) == 1 && lo == 0);			// on the first
+	CHECK(cal_curve_grid_points(100, 10, 3, 105, 0, &lo) == 2 && lo == 0);
+	CHECK(cal_curve_grid_points(100, 10, 3, 110, 0, &lo) == 1 && lo == 1);			// on a point: that point alone
+	CHECK(cal_curve_grid_points(100, 10, 3, 115, 0, &lo) == 2 && lo == 1);
+	CHECK(cal_curve_grid_points(100, 10, 3, 120, 0, &lo) == 1 && lo == 2);			// the last, held
+	CHECK(cal_curve_grid_points(100, 10, 3, 130, 0, &lo) == 1 && lo == 2);
+	CHECK(cal_curve_grid_points(100, 10, 3, 120, CAL_CURVE_EXTEND, &lo) == 1 && lo == 2);	// on the last, extended
+	CHECK(cal_curve_grid_points(100, 10, 3, 130, CAL_CURVE_EXTEND, &lo) == 2 && lo == 1);	// extended past it
+	CHECK(cal_curve_grid_at(100, 10, (const int32_t[]){ 5, 9, 20 }, 3, 110, CAL_CURVE_ROUND) == 9);
+	CHECK(cal_curve_grid_at(100, 10, (const int32_t[]){ 5, 9, 20 }, 3, 120, CAL_CURVE_EXTEND) == 20);
+	CHECK(cal_curve_grid_points(100, 10, 1, 130, CAL_CURVE_EXTEND, &lo) == 1 && lo == 0);
+	CHECK(cal_curve_grid_points(100, 0, 3, 130, CAL_CURVE_EXTEND, &lo) == 1 && lo == 0);
+}
+
 int main(void)
 {
 	test_edges();
 	test_grid();
+	test_grid_points();
 	test_matches_boards();
 	if (failures) {
 		printf("calCurveTest: %d failures\n", failures);

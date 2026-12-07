@@ -184,6 +184,11 @@ busy refusal is quiet so the call being received is heard in full: no deny beep 
 that was playing plays on while PTT is held (`deny_rx`), until the squelch would have closed. After the release it is
 an ordinary reception again, its RX tone still counted as heard.
 
+The squelch is asked as PTT goes down, before the reception is ended for the key-up: it holds open above the line it
+opens at and through a voice peak, so the last noise reading alone would miss a call that is playing. Squelch level 0
+is always open and is no sign of a carrier: there the noise reading decides alone, against the default level's
+threshold.
+
 TX inhibit, a critical battery and a hardware option still to be set or applied hold for every transmission, not only
 PTT: `key_tx`, which every keying goes through (the list below), refuses them too. What the radio sends by itself
 (DMR replies, trunking signaling, hotspot bursts, the CW ID, APRS beacons) is then not sent. The hotspot's keying,
@@ -329,7 +334,7 @@ the debug link's SETTING op 29 sets it in RAM only.
 
 | Board | FM | DMR |
 |---|---|---|
-| with `hal_radio_t.mic_gain` (HR_C7000 boards) | the board's FM level for the channel bandwidth plus (step - 5) x 2 dB, written into the modem's mic gain at each FM transmit start | DMR: the board's DMR level plus the same offset, at each DMR entry and DMR transmit start; the PCM gain is the board's `mic_pcm_db` alone |
+| with `hal_radio_t.mic_gain` (HR_C6000 and HR_C7000 boards) | the board's FM level (for the channel bandwidth, where the board has two) plus (step - 5) x 2 dB, rounded to the modem's gain step, written into the modem's mic gain at each FM transmit start | DMR: the board's DMR level plus the same offset, at each DMR entry and DMR transmit start; the PCM gain is the board's `mic_pcm_db` alone |
 | without it | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
 
 **PCM gain.** The mic samples go to DMR's AMBE+2 encoder and P25's IMBE encoder (`ambeVoiceSetMicGainQ8` and
@@ -347,8 +352,13 @@ limiter cut: some cut on a shout is expected, a cut on normal speech says the ga
 P25 has the same pair in its own section: `p25v.tx_mic_peak` (after the gain) and `p25v.tx_mic_low_db`.
 
 The board only stores the offset in the hook; a change takes effect at the next transmission (the PCM gain at the
-next block). On an HR_C7000 radio the register is clamped to 0-42 dB (`hrc7000_mic_db`). The VOX meter reads the same
-codec ADC, so on these radios the board's mic gain also moves the VOX level; the PCM gain doesn't. Without
+next block). On an HR_C7000 radio the register is clamped to 0-42 dB (`hrc7000_mic_db`). On an HR_C6000 radio the
+register (4:0xE4 bits 3-0) moves in 3 dB steps, so `hrc6000_mic_gain` rounds the offset to the nearest step and clamps
+the result to 0-15: steps 0-10 give -3, -3, -2, -1, -1, 0, +1, +1, +2, +3, +3 register steps around the board's level
+(-9 to +9 dB). Host audio injected into the microphone input for FM transmit (`fm_tx_inject`) keeps the board's level,
+so the setting doesn't move a host's audio. On an HR_C7000 radio the VOX meter reads the same codec ADC, so the
+board's mic gain also moves the VOX level; the PCM gain doesn't. The HR_C6000 boards read VOX from an MCU ADC level tap
+ahead of the codec, so the setting leaves VOX alone. Without
 `CONFIG_DMR` and without the hook the row is dimmed.
 
 ### 3.7 DTMF transmit (CONFIG_DTMF)
@@ -835,6 +845,35 @@ A board may list receive-only ranges past its rated bands: the last `board_t.rx_
 A board's ranges come from its receiver chip's documents. Nothing past the rated bands is
 measured: front-end filters may cut sensitivity well inside the chip's range, and spurs aren't specified.
 A radio's ranges are on its hardware page.
+
+### 6.3 Talkaround and reverse
+
+On a duplex channel (its TX frequency set and not its RX frequency), the radio can leave the repeater for now:
+talkaround transmits on the receive frequency, to the stations that hear the repeater's output; reverse swaps the two
+frequencies, to hear a station on the repeater's input; FM only. Both are temporary changes (`ux/principles.md` P7): the stored
+channel never changes. `view.split` (`RADIO_SPLIT_OFF`, `_TALKAROUND`, `_REVERSE`) says which is in effect; `view.ch`
+has the frequencies and tones in effect, set from the channel's own (`base_rx_hz`, `base_tx_hz`, `base_rx_tone`,
+`base_tx_tone`) by `split_apply`.
+
+| Rule | Detail |
+|---|---|
+| Request | `radio_req_split(split)`, RREQ_SPLIT. Refused while transmitting or in hotspot mode (busy), for a value past `RADIO_SPLIT_COUNT`, for reverse on a DMR channel, where `view.split_ok` is false and while a satellite pass is tracked or its restore waits (Doppler sets the frequencies). |
+| Where | `view.split_ok` (`set_temporary`): a channel, not the VFO (its offset is its own setting), with a TX frequency other than its RX frequency, not RX only, not a trunked channel (the system says where). It doesn't follow a satellite pass, so the key's toast during one names a step the request refuses. A pass that starts while a split is on ends the split, and the pass ends on the channel's own frequencies and tones; a transmission under way keeps the split's until it ends. |
+| Talkaround | TX on the RX frequency. FM: the TX tone becomes the RX tone, so the radios listening to the repeater with tone squelch open; a channel without an RX tone keeps its TX tone. DMR: one frequency, so the call stack runs direct (`cfg.rmo` false), as a direct mode channel does. |
+| Reverse | RX on the TX frequency, TX on the RX frequency, the FM RX and TX tones swapped. Not on DMR: the call stack would keep repeater framing (`cfg.rmo`), and a radio heard on the repeater's output couldn't answer, with no repeater sync there. A mode change to DMR for now ends it (`split_dmr`): back to the repeater. |
+| Tone burst | A channel's access burst (`channel_t.tone_burst`) is not sent at key-up while a split is on: the transmission doesn't go to the repeater's input. |
+| Tones | Each change of the split sets both tones from the channel's own, so a tone chosen for now ends with it. While a split is on, no tone counts as a temporary change (no `RADIO_TEMP_*_TONE`), so Save to channel never writes one. |
+| Ends | With the other temporary changes: a channel change (scan, dual watch, zone), BACK on Home, entering the VFO, a codeplug write. `view.temporary` is set while one is in effect, so Home shows the temporary dot. |
+| Kept | Dual watch keeps it per channel, with a tone chosen for now under it, and a detour returns to it (`radio_dual_keep_t`). |
+| Save to channel | Never saves it: frequencies are not saved fields, and tones aren't flagged while it is on. Offered, and Home's hint says "Hold OK save", only when another temporary change is in effect (`view.temp`); the save then ends the split with the other changes. |
+| Copy to VFO, New from current | Copy what is in effect: talkaround gives a simplex VFO, reverse the swapped pair. |
+| Home | The status strip's mode word: DIR for talkaround, RVS for reverse, after SCAN and ROAM, before MON (`ui_split_word`). |
+| Key | The side key function Talkaround/Rev (`KEYFN_SPLIT`, [ui.md](ui.md) 3.1) steps repeat, talkaround, reverse and back (on DMR repeat and talkaround only), with a toast of the strip's word: RPT, DIR, RVS. On a channel without `split_ok`: "Not used here". In hotspot mode the Hotspot screen takes every key ("Hotspot on: OK stops it"). |
+| Debug link | The `core` view's `split=` (0, 1, 2) and `split_ok=`. |
+
+Host tests: `test_split`, `test_split_dmr`, the satellite pass in `test_satellite_override` and the P25 trunked channel in `test_p25_trunk_tx` in
+`tests/host/radioCoreTest.c`; dual watch and the tone burst in `tests/host/radioFeaturesTest.c`; the key in
+`tests/host/uiFlowTest.c`.
 
 ## 7. Verification status
 

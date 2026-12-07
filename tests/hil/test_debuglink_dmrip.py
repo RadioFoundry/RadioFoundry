@@ -23,7 +23,8 @@ from hil_config import rig
 
 
 def _setup(radio):
-    # VERSION's features= lists only some switches: a build without the transport has no dmrip view section
+    # VERSION's features= lists only some switches: a build without the transport answers dmrip.built=0 (firmware
+    # from before the section numbers were fixed has no dmrip section at all)
     try:
         v = radio.view(["dmrip"])
     except DebugLinkError:

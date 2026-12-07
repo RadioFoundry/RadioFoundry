@@ -33,12 +33,13 @@ the threshold. A radio without voltage thresholds has the percentage warning onl
 
 ## Transmit power
 
-Each radio has its own set of power levels. Each channel's power comes from the codeplug. A channel without one uses
-the radio's default level.
+Each radio has its own set of power levels. Each channel's power comes from the codeplug. A channel without one
+("Radio's" in the channel editor) uses **Settings > Talk & listen > Default power**, which starts at the radio's default
+level.
 
 | Way to change it | Levels |
 |---|---|
-| **\***, **1** | Three steps: the radio's lowest level, its default, its highest |
+| **\***, **1** | Three steps: the radio's lowest level, its default (or the second level when the default is lowest or highest), its highest |
 | **Power level** key on Home | All of the radio's levels, one per press (radios with that key only) |
 
 Both changes are temporary. Hold **OK** to save the level to the channel.
