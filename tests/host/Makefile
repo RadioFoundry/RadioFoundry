@@ -234,11 +234,12 @@ zoneShareModesTest: zoneShareTest.c fuzz.h $(CORE)/dmr/zoneShare.c $(CORE)/dmr/z
 dmrPrivacyTest: dmrPrivacyTest.c $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrPrivacy.h $(CORE)/dmr/ambe/ambeFec.c
 	$(CC) $(CFLAGS) -o $@ dmrPrivacyTest.c $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/ambe/ambeFec.c
 
-# The single frequency repeater's generic logic (with BPTC for the idle message)
-SFRSRC  := sfrTest.c $(CORE)/dmr/sfr.c $(DATA) $(FRAME)
+# The single frequency repeater's generic logic and runner (with BPTC for the idle message)
+SFRSRC  := sfrTest.c $(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c $(DATA) $(FRAME) \
+	   $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/ambe/ambeFec.c
 
-sfrTest: $(SFRSRC) $(CORE)/dmr/sfr.h
-	$(CC) $(CFLAGS) -DHAS_SFR -o $@ $(SFRSRC)
+sfrTest: $(SFRSRC) $(CORE)/dmr/sfr.h $(CORE)/dmr/sfrRunner.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -DHAS_SFR -o $@ $(SFRSRC)
 
 # APRS protocol layers (AX.25, HDLC, AFSK, KISS, formats, NMEA and its satellites, beacon triggers, iGate rules)
 TESTS   += aprsTest
