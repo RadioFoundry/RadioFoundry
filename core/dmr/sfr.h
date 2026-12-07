@@ -183,6 +183,7 @@ typedef struct
 	sfrConfig_t cfg;
 
 	sfrBurst_t  queue[SFR_QUEUE_SIZE];
+	uint8_t     queuedRfLc[SFR_QUEUE_SIZE][SFR_LC_LENGTH];// LC owned by each queued RF voice burst
 	uint8_t     head;			// next out
 	uint8_t     count;
 
