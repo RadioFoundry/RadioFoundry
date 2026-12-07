@@ -200,7 +200,7 @@ typedef struct {
 	// running). bs_key: key the continuous outbound, starting with an outbound TS1 slot (idle bursts where nothing
 	// is queued) / unkey after the slot on air, the queues dropped. bs_queue: the burst and its CACH for the next free outbound slot ts (1 or 2), in order per slot, and for
 	// voice burst A the embedded LC for B-E of its superframe (else NULL); false when that slot's queue is full.
-	// bs_pending: a non-idle burst accepted by bs_queue has not reached air yet. bs_stop: unkey at once, back to normal
+	// bs_pending: a non-idle burst accepted by bs_queue or bs_queue_at has not reached air yet. bs_stop: unkey at once,
 	// receive (the hotspot restarts it)
 	bool (*bs_start)(const dmr_bs_config_t *cfg);
 	void (*bs_key)(bool on);
