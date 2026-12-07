@@ -1015,6 +1015,10 @@ static void on_ack(t3_ms_t *ms, uint32_t now, const t3_ack_t *a)
 		return;
 	}
 	t3_svc_t svc = ms->ax.svc;
+	// De-registration has only one valid TSCC response (6.4.6).
+	if (svc == T3_SVC_DEREGISTER && (a->reason != T3_RC_REG_ACCEPTED || a->src != T3_ID_REGI)) {
+		return;
+	}
 	ps_wake(ms, now);
 	ms->ax.reason = a->reason;
 	ms->ax.info = a->info;

@@ -320,12 +320,13 @@ list when none was sent, or for a list since changed, gets nothing.
 | C_NACKD Reg_Denied | the area is denied; hunt |
 | none (NRand_NR tries) | the record stays as it was; tries again after 30 s |
 
-C_NACKD MS_Not_Registered to any other request (6.4.4.1.12) means the TSCC has no record of the radio: it registers
-again before asking for anything else.
+C_NACKD MS_Not_Registered to a request other than registration or de-registration (6.4.4.1.12) means the TSCC has no
+record of the radio: it registers again before asking for anything else.
 
 De-registration (6.4.6) is the same request with Reg_Dereg 0. Sending it discards the retained SYS_AREA and marks
-registration as needed. An acknowledgment completes the debug link's DEREG and suppresses registration until
-restart. The attempt ends after unanswered retries or at T_Dereg (2 s from the start), whichever comes first.
+registration as needed. Only C_ACKD Reg_Accepted from REGI completes the debug link's DEREG and suppresses
+registration until restart. Other acknowledgements, including a late reply to a canceled status, leave it pending.
+The attempt ends after unanswered retries or at T_Dereg (2 s from the start), whichever comes first.
 If it was sent but not acknowledged, the engine tries to register again because the debug command stays on the
 system. If it was never sent, the old record stays. In the standard, either Reg_Accepted or expiry of T_Dereg
 allows the radio to finish switching off or changing networks. RadioFoundry does not send a Tier III
