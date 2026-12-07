@@ -135,6 +135,7 @@ range.
 
 Your radio answers radio checks from others while **Settings > Connections > Answer radio checks** is on, the default.
 An answer is a short transmission the radio makes without you pressing PTT; turn the setting off if you don't want that.
+On a busy channel, radio check answers and call alert acknowledgments wait for the channel to clear.
 
 Radio checks work both ways with commercial DMR portables. Radio checks between a newer and an older RadioFoundry
 build get no answer until both radios are updated.

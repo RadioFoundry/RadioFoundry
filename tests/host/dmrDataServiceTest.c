@@ -669,6 +669,41 @@ static int countCsbk(uint8_t opcode, uint32_t dst)
 	return n;
 }
 
+static void testBusyCsbkReplies(void)
+{
+	reset();
+	settings.callAlertAck = true;
+	settings.radioCheckReply = true;
+	uint32_t alertsBefore = stats.callAlertsReceived;
+	uint32_t checksBefore = stats.radioChecksReceived;
+
+	// A's reply is staged while the channel stays busy. B and C arrive before any reply can go out.
+	channelClear = false;
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0, RADIO_B, RADIO_A);
+	runMainTask(10);
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+	runMainTask(10);
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0, RADIO_B, OUR_ID);
+	runMainTask(10);
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_C);
+	runMainTask(10);
+	CHECK(sentCount == 0);
+
+	channelClear = true;
+	runMainTask(500);
+	unsigned addressed = (stats.callAlertsReceived - alertsBefore) + (stats.radioChecksReceived - checksBefore);
+	int a = countCsbk(DMR_CSBKO_CALL_ALERT_ACK, RADIO_A);
+	int b = countCsbk(DMR_CSBKO_RADIO_CHECK, RADIO_B);
+	int c = countCsbk(DMR_CSBKO_CALL_ALERT_ACK, RADIO_C);
+
+	printf("SuppSvc reply: addressed RX=%u A ACKs=%d B check replies=%d C ACKs=%d total TX=%d\n",
+			addressed, a, b, c, sentCount);
+	CHECK(addressed == 3);
+	CHECK(a == 1 && sent[0].dst == RADIO_A);
+	CHECK(b == 1 && sent[1].dst == RADIO_B && sent[1].extra == 0x80);
+	CHECK(c == 1 && sentCount == 3 && sent[2].dst == RADIO_C);
+}
+
 // Call alert and radio check, received and sent
 static void testSignaling(void)
 {
@@ -2837,6 +2872,7 @@ int main(void)
 	testArsPowerOff();
 	testLrrp();
 	testSignaling();
+	testBusyCsbkReplies();
 	testRadioCheckForms();
 #if CONFIG_DMR_TMS
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);

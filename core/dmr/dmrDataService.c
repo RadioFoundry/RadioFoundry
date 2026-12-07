@@ -150,9 +150,9 @@ static uint32_t tmsAckDst;
 static uint8_t tmsAckSeq;
 #endif
 
-// Call alert ack or radio check answer, sent on its own
-static bool csbkAnswerPending = false;
-static dmrBurst_t csbkAnswer;
+// Two call alert or radio check replies can wait behind the one staged for TX.
+static uint8_t csbkAnswerCount;
+static dmrBurst_t csbkAnswers[2];
 static uint32_t lastCallAlertSrc = 0;
 static uint32_t lastCallAlertTime;
 static uint32_t lastBlockWindow;		// last header / CSBK / block (gotcha 5.4)
@@ -2122,10 +2122,13 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 
 	takeMailbox();
 
-	if (csbkAnswerPending && !dmrDataServiceIsBusy() && canTransmit())
+	if ((csbkAnswerCount != 0) && !dmrDataServiceIsBusy() && canTransmit())
 	{
-		txBursts[0] = csbkAnswer;
-		csbkAnswerPending = false;
+		txBursts[0] = csbkAnswers[0];
+		if (--csbkAnswerCount != 0)
+		{
+			csbkAnswers[0] = csbkAnswers[1];
+		}
 		queueReply(1);
 		stats.csbkAnswersSent++;
 	}
@@ -2676,6 +2679,14 @@ static bool signalRunning(uint8_t kind)
 	return (sig.kind == kind) && ((sig.state == DMR_REQ_SENDING) || ((sig.state == DMR_REQ_QUEUED) && (sig.tries > 0)));
 }
 
+static void queueCsbkAnswer(const dmrBurst_t *answer)
+{
+	if (csbkAnswerCount < sizeof(csbkAnswers) / sizeof(csbkAnswers[0]))
+	{
+		csbkAnswers[csbkAnswerCount++] = *answer;
+	}
+}
+
 // A radio check to us (dmrDataRadioCheckKind): the answer to ours, or a request (answered when the setting allows). An
 // answer from anyone else, or after the check ended, is dropped
 static void handleRadioCheck(const uint8_t *csbk)
@@ -2703,11 +2714,7 @@ static void handleRadioCheck(const uint8_t *csbk)
 		return;
 	}
 	post(DMR_DATA_EV_RADIO_CHECK_ANSWERED, peer);
-	if (!csbkAnswerPending)
-	{
-		csbkAnswer = answer;
-		csbkAnswerPending = true;
-	}
+	queueCsbkAnswer(&answer);
 }
 
 // Call alert and radio check: answers to ours, and requests to us (answered, a call alert rings); emergency alarms
@@ -2762,11 +2769,7 @@ static void handleCSBK(const uint8_t *csbk)
 		return;
 	}
 
-	if (!csbkAnswerPending)
-	{
-		csbkAnswer = answer;
-		csbkAnswerPending = true;
-	}
+	queueCsbkAnswer(&answer);
 }
 
 void dmrDataServiceRxBurst(const dmrBurst_t *burst, uint32_t nowMs)
