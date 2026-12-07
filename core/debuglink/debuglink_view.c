@@ -603,16 +603,10 @@ static void voice_cap_section(dl_text_t *t)
 #endif
 }
 
-static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot",
-						  "link", "features", "dmr_data", "storage", "dmr_ext",
-						  "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
-						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
-						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
-						  "t3_ra", "p25", "p25_trunk", "nxdn", "power",
-#if CONFIG_DEBUGLINK_DMRIP
-						  "dmrip",
-#endif
-};
+// Indexed by number (DL_VIEW_TABLE)
+#define DL_VIEW_NAME(id, n, name)	[n] = name,
+static const char *const section_names[DL_VIEW_COUNT] = { DL_VIEW_TABLE(DL_VIEW_NAME) };
+#undef DL_VIEW_NAME
 
 const char *debuglink_view_name(uint8_t section)
 {
@@ -625,7 +619,8 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		return;
 	}
 	dl_text(t, "section=%s\n", section_names[section]);
-	switch (section) {
+	// No default: a section without its case is a -Wswitch warning in the build that leaves it out
+	switch ((dl_view_t)section) {
 	case DL_VIEW_CORE:
 		core_section(v, t);
 		break;
@@ -753,19 +748,19 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_NXDN:
 		debuglink_view_nxdn(v, t);
 		break;
-#if CONFIG_DEBUGLINK_DMRIP
 	case DL_VIEW_DMRIP:
+#if CONFIG_DEBUGLINK_DMRIP
 		debuglink_view_dmrip(t);
-		break;
+#else
+		dl_text(t, "dmrip.built=0\n");
 #endif
+		break;
 	case DL_VIEW_USRP:
 #if CONFIG_NET_USRP
 		usrp_net_view(t);
 #else
 		dl_text(t, "usrp.built=0\n");
 #endif
-		break;
-	default:
 		break;
 	}
 }
