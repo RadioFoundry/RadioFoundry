@@ -1437,6 +1437,7 @@ static void test_rmo_drop_under_over(void)
 	c.rmo = true;
 	c.ts = 2;
 	unsigned d0;
+	const unsigned drop_drain_ms = DMR_CALL_TX_DROP_MS + 7 * 60;
 
 	dmr_call_set_tx_listen(true);
 
@@ -1455,7 +1456,35 @@ static void test_rmo_drop_under_over(void)
 	run_ms(600);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
 
-	// It drops 300 ms into the over: ended within DMR_CALL_TX_DROP_MS and a few slots, woken, the voice again
+	// Drop just after A with enough source frames to keep the FIFO full, even as the local slots continue.
+	setup(&c);
+	sim.held_slot_numbers = true;
+	sim.listen_bursts = true;
+	sim.repeater = true;
+	run_ms(180);
+	d0 = rpt_drops();
+	dmr_call_ptt(true);
+	run_ms(10);
+	src.start_ms -= 240;	// prime the encoder backlog
+	src.busy = true;	// a drop must not extend the over for a source tail
+	for (int i = 0; i < 30 && air_of(DMR_BURST_VOICE) == 0; i++)
+		run_ms(10);
+	CHECK(air_of(DMR_BURST_VOICE) == 1);
+	sim.repeater = false;
+	for (int i = 0; i < 80 && air_of(DMR_BURST_TERMINATOR_LC) == 0; i++)
+		run_ms(10);
+	uint8_t lc[9];
+	unsigned drop_voice;
+
+	mk_lc(lc, 0, TG_TALK, OWN_ID);
+	check_tx_burst_sequence(0, lc, &drop_voice);
+	CHECK(drop_voice == 12 && rpt_drops() == d0 + 1 && sim.tx_aborts == 0);
+	printf("# CallTx drop: %u voice bursts, %u terminator, %u modem aborts\n",
+	       drop_voice, air_of(DMR_BURST_TERMINATOR_LC), sim.tx_aborts);
+	dmr_call_ptt(false);
+	run_ms(100);
+
+	// It drops 300 ms into the over: finish the last superframe, wake the repeater, then start voice again.
 	setup(&c);
 	sim.held_slot_numbers = true;
 	sim.listen_bursts = true;
@@ -1469,8 +1498,9 @@ static void test_rmo_drop_under_over(void)
 	sim.repeater = false;
 	run_ms(200);
 	CHECK(rpt_drops() == d0 && sim.tx_aborts == 0);	// not yet: 240 ms
-	run_ms(150);
-	CHECK(rpt_drops() == d0 + 1 && sim.tx_aborts == 0 && sim.tx_ends == 1);	// ended, not aborted
+	for (unsigned t = 200; t < drop_drain_ms && air_of(DMR_BURST_TERMINATOR_LC) == 0; t += 10)
+		run_ms(10);
+	CHECK(rpt_drops() == d0 + 1 && sim.tx_aborts == 0 && air_of(DMR_BURST_TERMINATOR_LC) == 1);
 	run_ms(400);
 	unsigned v = air_of(DMR_BURST_VOICE);
 	CHECK(csbks_on_air() == 1 && sim.repeater);
@@ -1493,8 +1523,8 @@ static void test_rmo_drop_under_over(void)
 	run_ms(300);
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && air_of(DMR_BURST_VOICE) > 0);
 	sim.listen_other_cc = true;	// ours down, the neighbor's on
-	run_ms(DMR_CALL_TX_DROP_MS + 110);
-	CHECK(rpt_drops() == d0 + 1 && sim.tx_ends == 1);
+	run_ms(drop_drain_ms);
+	CHECK(rpt_drops() == d0 + 1 && air_of(DMR_BURST_TERMINATOR_LC) == 1);
 	dmr_call_ptt(false);
 	run_ms(4000);
 
@@ -1519,7 +1549,9 @@ static void test_rmo_drop_under_over(void)
 		unsigned fr = 0;
 
 		mk_lc(own, 0, TG_TALK, OWN_ID);
-		run_ms(60);	// the wake-up's CSBK out
+		for (unsigned t = 0; t < drop_drain_ms && csbks_on_air() == 0; t += 10)
+			run_ms(10);
+		CHECK(csbks_on_air() == 1);
 		sim.repeater = true;	// up, sending our over's echo before its own idle bursts are heard
 		sim.listen_bursts = false;
 		rx_header(own, 1, 2, DMR_SYNC_BS, false);
@@ -1605,8 +1637,8 @@ static void test_rmo_drop_under_over(void)
 	run_ms(300);
 	sim.repeater = false;
 	sim.free_ticks = true;
-	run_ms(400);
-	CHECK(rpt_drops() == d0 + 1);
+	run_ms(drop_drain_ms);
+	CHECK(rpt_drops() == d0 + 1 && air_of(DMR_BURST_TERMINATOR_LC) == 1);
 	unsigned v0 = air_of(DMR_BURST_VOICE);
 	run_ms(4000);
 	CHECK(csbks_on_air() == 3);	// every wake-up try, none answered

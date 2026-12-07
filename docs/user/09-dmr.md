@@ -238,6 +238,9 @@ enough: let go of **PTT** and the radio keeps trying, up to the usual number of 
 | The talk permit tone (if it is on) | The repeater answered. If you were still holding **PTT**, the call starts. If not, nothing more is sent, and you can press **PTT** again |
 | The low error tone | No repeater answered. Check the color code and your range |
 
+On a radio that can detect a repeater dropping mid-transmission, the radio sends a clean end to the transmission
+before trying to wake the repeater again. It makes one recovery attempt per press while you hold **PTT**.
+
 ## The talk permit tone
 
 The talk permit tone tells you the radio has the channel and you can talk. Turn it off for every channel in
