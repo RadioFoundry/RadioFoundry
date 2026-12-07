@@ -548,6 +548,18 @@ static void hex(const char *h, uint8_t *out)
 	}
 }
 
+static void testResponseRate34Rejected(void)
+{
+	dmrBurst_t bursts[2] = {
+		{ .dataType = DMR_TYPE_DATA_HEADER, .length = 12 },
+		{ .dataType = DMR_TYPE_RATE_3_4, .length = 18 }
+	};
+
+	hex("01400102030405060180cf25", bursts[0].payload);
+	hex("ffffffffffffffffffffffffffff4354ba48", bursts[1].payload);
+	CHECK(feed(bursts, 2) == DMR_DATA_RX_ERROR);
+}
+
 // Compressed UDP/IPv4 headers (SAP 3) on transmit, read back by the receive decoder. The vectors here and in
 // testCRC9 / testConfirmedTx come from tests/host/dmr_ip_vectors.py, written from TS 102 361-1 B.3.8-B.3.10, 9.2.1
 // and TS 102 361-3 7.2 apart from this code (polynomial division, not the shift register used here)
@@ -1397,6 +1409,7 @@ int main(void)
 	testCSBKAnswers();
 	testRadioCheckForms();
 	testConfirmedRx();
+	testResponseRate34Rejected();
 	testSap3();
 	testIpAddresses();
 	testCRC9();
