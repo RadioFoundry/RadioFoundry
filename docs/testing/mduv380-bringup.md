@@ -105,10 +105,13 @@ The lowest power first. `tests/hil` FM transmit cases with `--allow-rf`.
 
 The codec needs the merged image (`_codec.bin`). `diag` DMR counters, `tests/hil` DMR receive cases from the bench HAT.
 
+Without the bench, a second RadioFoundry radio is the transmitter: `tests/hil/test_dmr_voice_peer.py` with `--allow-rf --peer-port`, both radios on the same simplex DMR channel. Done on the RT3S GPS with a DM-1701 a meter away, stock antennas, lowest power: 162 of 162 frames, 0 lost, the call played.
+
 ## 8. DMR transmit (dummy load, then a hotspot or repeater)
 
 | Check | Pass | If not |
 |---|---|---|
+| A second RadioFoundry radio decodes our call | `test_dmr_voice_peer.py::test_own_call_reaches_peer` (`--peer-port`). Done on the RT3S GPS: a DM-1701 played it, 162 of 162 frames, 0 lost | unknown 9: AT1846S 0x44 AF gain; unknown 12: the codec descriptor (`vocoder_mduv380.c` profile) |
 | The bench decodes our bursts and voice | `tests/hil -m radio_tx` DMR cases | unknown 9: AT1846S 0x44 AF gain; unknown 12: the codec descriptor (`vocoder_mduv380.c` profile) |
 
 ## 9. GPS

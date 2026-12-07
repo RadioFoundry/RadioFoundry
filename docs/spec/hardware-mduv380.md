@@ -365,7 +365,7 @@ that need the bench or a meter are still open.
 | 9 | AT1846S DMR AF gain, receive offset and AGC | open: 0x07EF, UHF offset 0 and 0x32 = 0x4490, the DM-1701's values | `test_dmr_audio_rx_deviation`, `test_dmr_audio_rx_offset_wide`, `test_dmr_audio_rx_strong`; `tools/dmr_rx_sweep.py --reg 0:0x44` (`--detune` for offsets) for the window, `--reg 0:0x32 --field 2:0` at -75 to -45 dBm for the AGC |
 | 10 | Power fractions and k factors | open; the images' power rows are averaged between points (section 8) | power meter at each level, band edges |
 | 11 | Bootloader entry check and stack rule | open; the application has no entry code | dump the loader (RDP 1 allows the application to read it) |
-| 12 | Codec voice on air | open: bit-identical in the emulator for every build ([codec-mduv380.md](codec-mduv380.md)) | DMR TX and RX through the placed codec |
+| 12 | Codec voice on air | **settled** on the RT3S GPS with the 19.26 codec: a DM-1701's call plays (`voice.rx_peak` over 1000, 162 of 162 frames) and the RT3S's own call plays on the DM-1701 (`tests/hil/test_dmr_voice_peer.py`, lowest power, a meter apart) | DMR TX and RX through the placed codec |
 | 13 | PB1 / PB2 (AT1846S GPIO0 / GPIO6) | open; not needed for a port | scope while the squelch opens |
 | 14 | HR_C6000 differences (section 2) and AT1846S reg 0x05 cases | images only | DMR and FM TX / RX at the band edges |
 | 15 | USB VID / PID of the application | not in the images | enumerate on a radio |
