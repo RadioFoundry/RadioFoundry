@@ -106,6 +106,10 @@ alias header, 5-7 talker alias blocks 1-3, 8 GPS info (TS 102 361-2 7.1.1.3-7.1.
 
 Through a repeater, "busy" is the AT bit for our channel (in the CACH before the other outbound slot, above), plus
 decoded activity on our slot. In direct mode, "busy" is decoded activity with our CC (or carrier, for polite to all).
+For polite-to-own-color-code voice access in direct mode, recent data and CSBK bursts with the transmit color code
+count as busy even without a voice call (clauses 5.2.1.6 and 5.2.2.1). This evidence expires after 120 ms without
+matching data. A burst with a known slot counts only on the transmit slot. Digital monitor does not widen the data
+admit check to other color codes.
 A data or voice transmission that waits for the channel must time out (a few seconds, configurable) rather than wait
 forever.
 

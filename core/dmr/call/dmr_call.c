@@ -91,8 +91,10 @@ static struct {
 	uint32_t last_rx_ms;	// last burst of the call (played or not)
 	uint32_t last_activity_ms;	// last non-idle burst on our slot with our CC
 	bool activity_seen;
-	uint32_t last_data_ms;	// last data or CSBK burst on our slot with our CC (an ACK, SMS, ARS, IP)
+	uint32_t last_data_ms;	// last data or CSBK burst accepted for receive (an ACK, SMS, ARS, IP)
 	bool data_seen;
+	uint32_t last_dmo_own_data_ms;
+	bool dmo_own_data_seen;
 	uint32_t last_any_ms;	// last burst of any kind / CC (polite to all)
 	bool any_seen;
 	uint32_t slots_ms;	// last burst whose sync gave its slot number (TS1 / TS2 / BS), our CC
@@ -1278,6 +1280,10 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		if (b->kind >= DMR_BURST_CSBK && b->kind <= DMR_BURST_USBD && b->kind != DMR_BURST_IDLE) {
 			s.last_data_ms = now;	// the view shows RX for it (data_receiving)
 			s.data_seen = true;
+			if (!s.cfg.rmo && b->cc == s.cfg.cc && (!slot_known || b->ts == s.cfg.ts)) {
+				s.last_dmo_own_data_ms = now;
+				s.dmo_own_data_seen = true;
+			}
 			if (s.data_rx)
 				s.data_rx(b, now, s.data_rx_ctx);
 		}
@@ -1356,7 +1362,8 @@ static bool voice_channel_busy(uint32_t now)
 
 	switch (s.cfg.access) {
 	case DMR_ACCESS_POLITE_CC:
-		return call;
+		return call || (!s.cfg.rmo &&
+				!elapsed(now, s.last_dmo_own_data_ms, s.dmo_own_data_seen, DMR_CALL_LBT_DMO_MS));
 	case DMR_ACCESS_POLITE_ALL:
 		return call || !elapsed(now, s.last_any_ms, s.any_seen, DMR_CALL_LBT_DMO_MS);
 	default:
@@ -2166,6 +2173,7 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 			s.tx = s.ptt ? TX_DENIED : TX_NONE;
 		rx_end(s.now);
 		s.rpt_seen = s.rpt_bursts = false;
+		s.dmo_own_data_seen = false;
 	}
 	s.cfg = *cfg;
 	if (s.cfg.ts != 2)
@@ -2222,6 +2230,7 @@ void dmr_call_stop(void)
 		source_end();
 	s.tx = TX_NONE;
 	rx_end(s.now);
+	s.dmo_own_data_seen = false;
 	s.modem->stop();
 	s.running = false;
 	evq_reset();

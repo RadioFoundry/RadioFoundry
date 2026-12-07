@@ -225,6 +225,9 @@ color code takes effect when the editor closes.
 Timeslot and color code are temporary. They can't be changed while transmitting. Hold **OK**
 to save them to the channel. In the VFO they are the VFO's own settings and are kept ([the VFO](07-channels-zones-vfo.md#dmr-in-the-vfo)).
 
+On a direct channel set to polite to own color code, **PTT** waits or is refused while the radio hears data with
+the channel's color code, even if no one is talking.
+
 ## Waking a repeater
 
 A repeater that is idle may need a wake-up before it carries your call. On a repeater channel (TX and RX frequencies
