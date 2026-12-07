@@ -86,6 +86,14 @@ static void tx_abort(void)
 	sim.q_count = 0;
 }
 
+static void set_burst_f(const uint8_t field[4])
+{
+	sim.burst_f_calls++;
+	sim.burst_f_set = field != NULL;
+	if (field != NULL)
+		memcpy(sim.burst_f, field, 4);
+}
+
 static void set_embedded_lc(const uint8_t lc[9])
 {
 	memcpy(sim.pending_emb_lc, lc, 9);
@@ -117,7 +125,7 @@ static bool is_transmitting(void) { return sim.tx_active; }
 const hal_dmr_modem_t sim_modem = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
-	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
+	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_burst_f = set_burst_f, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
 };
 
@@ -125,7 +133,7 @@ const hal_dmr_modem_t sim_modem = {
 const hal_dmr_modem_t sim_modem_gaps = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
-	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
+	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_burst_f = set_burst_f, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
 	.tx_listen_gaps = true,
 };
