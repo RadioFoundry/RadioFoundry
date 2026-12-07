@@ -60,6 +60,8 @@ PTT sends to, in order:
    talkgroup 9. `codeplug_channel_talk_contact()` is the one place this is decided.
 
 The call is unit to unit (FLCO 3) for a private target, else group (FLCO 0).
+Choosing a typed target or contact is refused while transmitting, so the target in the voice LC stays fixed for the
+whole over. Release PTT before choosing the target for the next over.
 
 For now changes (Quick settings, P7): `radio_req_dmr_timeslot` and `radio_req_dmr_color_code` set the timeslot
 (temp bit 0x20; it overrides a contact's timeslot) and the color code (0x40) without touching the channel;

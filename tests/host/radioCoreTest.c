@@ -3556,6 +3556,23 @@ static void test_dmr_voice_features(void)
 	const radio_dmr_view_t *d = &sm.view.dmr;
 	dmr_lc_t l;
 
+	// The talk target is fixed for an over: typed targets and contacts are refused until PTT is released
+	dmr_start(true);
+	unsigned first = sim.air_count;
+	req(RREQ_PTT, 1);
+	run(600);
+	CHECK(sm.view.state == RS_TX && d->call.dst == 201 && d->call.group);
+	req(RREQ_DMR_TARGET, 3100);
+	run(20);
+	CHECK(!d->target_manual && d->target_id == 201 && d->call.dst == 201);
+	req(RREQ_DMR_CONTACT, 2);
+	run(20);
+	CHECK(!d->target_manual && d->target_id == 201 && d->call.dst == 201);
+	air_lc(first, &l);
+	CHECK(sim.air[first].kind == DMR_BURST_VOICE_LC_HEADER && l.dst == 201);
+	req(RREQ_PTT, 0);
+	run(1000);
+
 	// A typed private ID: PTT calls it, its name comes from the DMR ID database (cut to the name field)
 	dmr_start(true);
 	CHECK(!d->target_manual && !d->alias_tx && !d->privacy);
@@ -3563,7 +3580,7 @@ static void test_dmr_voice_features(void)
 	run(20);
 	CHECK(d->target_manual && d->target_id == 9995555 && d->target_private);
 	CHECK(strcmp(d->target_name, "QD9XYZ Robert Lo") == 0);
-	unsigned first = sim.air_count;
+	first = sim.air_count;
 	tx_once();
 	air_lc(first, &l);
 	CHECK(sim.air[first].kind == DMR_BURST_VOICE_LC_HEADER && l.flco == DMR_FLCO_UNIT_VOICE && l.dst == 9995555 &&
