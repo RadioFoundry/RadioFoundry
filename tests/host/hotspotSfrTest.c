@@ -194,7 +194,7 @@ static void rx_lc(uint8_t kind, const uint8_t *lc, int8_t ts, uint8_t sync)
 
 static const uint8_t *voice_payload;	// the voice bursts' payload, NULL = a pattern from the seed
 
-static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t ts)
+static void rx_voice_cc(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t ts, uint8_t cc)
 {
 	dmr_burst_t b;
 
@@ -202,7 +202,7 @@ static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t
 	b.kind = DMR_BURST_VOICE;
 	b.voice_index = index;
 	b.sync = (index == 0) ? DMR_SYNC_TS1 : DMR_SYNC_NONE;
-	b.cc = 1;
+	b.cc = cc;
 	b.ts = ts;
 	b.crc_ok = true;
 	b.in_step = true;
@@ -216,6 +216,11 @@ static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t
 		memcpy(b.lc, lc_at_f, 9);
 	}
 	sim_rx(&b);
+}
+
+static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t ts)
+{
+	rx_voice_cc(index, seed, lc_at_f, ts, 1);
 }
 
 // The burst heard, then the 60 ms until the next one on the inbound slot
@@ -362,7 +367,7 @@ static void test_rf_call(void)
 			if (sf == 1 && i == 4) {
 				rx_e_slot = sim.slot;
 			}
-			rx_voice(i, (uint8_t)(0x10 * sf + i), LC1, 1);
+			rx_voice_cc(i, (uint8_t)(0x10 * sf + i), LC1, 1, sf == 0 && i == 2 ? 9 : 1);
 			rx_then_wait();
 		}
 	}
@@ -550,10 +555,22 @@ static void test_silent_call(void)
 static void test_echo_and_late_entry(void)
 {
 	hotspot_sfr_view_t v;
+	dmr_burst_t b;
 	int o;
 
 	sfr_on();
+	// Unkeyed, the reported color code still applies: a bad EMB is ignored and kept in the diagnostics.
+	hotspot_sfr_get_view(&v);
+	uint32_t cc0 = v.stats.rx_ignored_cc, ign0 = v.stats.rx_ignored;
+	rx_voice_cc(0, 0x5A, NULL, 1, 9);
+	rx_then_wait();
+	rx_voice_cc(1, 0x5B, NULL, 1, 9);
+	rx_then_wait();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_ignored == ign0 + 1 && v.stats.rx_ignored_cc == cc0 + 1 && v.stats.last_ignored == 0x91);
+
 	// A lone voice A outside a call: noise, not repeated, nothing up
+	sfr_on();
 	o = out_count;
 	rx_voice(0, 0x70, NULL, 1);
 	slots(6);
@@ -588,7 +605,6 @@ static void test_echo_and_late_entry(void)
 			last_voice = i;
 		}
 	}
-	dmr_burst_t b;
 	memset(&b, 0, sizeof(b));
 	b.kind = DMR_BURST_VOICE;
 	b.voice_index = sim.air[last_voice].voice_index;
@@ -607,20 +623,6 @@ static void test_echo_and_late_entry(void)
 	slot();
 	hotspot_sfr_get_view(&v);
 	CHECK(v.stats.rx_ignored_slot == slot0 + 1);
-
-	// Another color code (a bad EMB): ignored, counted as such, and the last ignored burst's CC and voice index kept
-	uint32_t cc0 = v.stats.rx_ignored_cc, ign0 = v.stats.rx_ignored;
-	memset(&b, 0, sizeof(b));
-	b.kind = DMR_BURST_VOICE;
-	b.voice_index = 3;
-	b.cc = 9;
-	b.ts = 1;
-	b.len = DMR_VOICE_BYTES;
-	memset(b.payload, 0x5A, DMR_VOICE_BYTES);
-	sim_rx(&b);
-	slot();
-	hotspot_sfr_get_view(&v);
-	CHECK(v.stats.rx_ignored == ign0 + 1 && v.stats.rx_ignored_cc == cc0 + 1 && v.stats.last_ignored == 0x93);
 
 	// Lost without its terminator: DMR_LOST1 after 300 ms
 	o = out_count;

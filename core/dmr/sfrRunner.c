@@ -449,6 +449,7 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 {
 	sfrBurst_t s;
 	bool keyed = (r->state == SFR_RUN_KEYED) || (r->state == SFR_RUN_ENDING);
+	uint8_t cc = b->cc & 0x0F;
 
 	r->stats.rx_bursts++;
 	r->stats.last_rx = (uint8_t)((to_sfr_sync(b->sync) << 6) |
@@ -472,6 +473,11 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 		r->stats.rx_echo++;
 		return;
 	}
+	// The modem's voice EMB status is unreliable while sending, but the open call already established its color code.
+	if ((s.kind == SFR_BURST_VOICE) && keyed && sfrEngineRfVoiceCall(&r->eng) &&
+	    ((now_ms - r->eng.rfLastMs) <= SFR_RF_LOSS_MS)) {
+		cc = r->eng.cfg.inboundCC;
+	}
 	// A voice burst outside a voice call starts one only as A then B 60 ms later (a lone A is noise; gotchas 14.5)
 	if ((s.kind == SFR_BURST_VOICE) &&
 	    (!sfrEngineRfVoiceCall(&r->eng) || ((now_ms - r->eng.rfLastMs) > SFR_RF_LOSS_MS))) {
@@ -481,7 +487,7 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 		}
 	}
 
-	sfrRxResult_t res = sfrEngineRfBurst(&r->eng, &s, b->cc & 0x0F, to_sfr_sync(b->sync), now_ms);
+	sfrRxResult_t res = sfrEngineRfBurst(&r->eng, &s, cc, to_sfr_sync(b->sync), now_ms);
 
 	switch (res) {
 	case SFR_RX_REPEATED:
@@ -493,10 +499,10 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 		break;
 	case SFR_RX_IGNORED:
 		r->stats.rx_ignored++;
-		if ((b->cc & 0x0F) != r->eng.cfg.inboundCC) {
+		if (cc != r->eng.cfg.inboundCC) {
 			r->stats.rx_ignored_cc++;
 		}
-		r->stats.last_ignored = (uint8_t)(((b->cc & 0x0F) << 4) | (s.type & 0x0F));
+		r->stats.last_ignored = (uint8_t)((cc << 4) | (s.type & 0x0F));
 		return;
 	case SFR_RX_DUPLICATE:
 		r->stats.rx_duplicate++;
