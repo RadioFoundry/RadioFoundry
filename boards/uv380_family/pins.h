@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// UV380 family pin map (docs/spec/hardware-dm1701.md section 2), the same on every radio of the family but the MD-UV390
-// Plus 10 W, which swaps PC6 and PD8 (hardware-mduv380.md 3: the mduv380 board's POWER=10w build). Each board's own
+// UV380 family pin map (docs/spec/hardware-dm1701.md section 2), the same on every radio of the family but the 10 W
+// MD-UV380 / MD-UV390, which swaps PC6 and PD8 (hardware-mduv380.md 3: the mduv380 board's POWER=10w build). Each board's own
 // pins.h includes this one
 #ifndef UVF_PINS_H
 #define UVF_PINS_H
