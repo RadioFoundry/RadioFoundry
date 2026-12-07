@@ -16,6 +16,9 @@
 extern const at1846s_profile_t gd77_at1846s;
 // Reg 0x05 for a frequency: 0x8543 or 0x8643 on a few exact frequencies, 0x8763 everywhere else
 uint16_t gd77_at1846s_reg05(uint32_t hz);
+// The registers this radio sets by mode on top of the init values (the profile has no mode tables): in DMR the
+// receive level into the HR_C6000 (0x44 low byte 0xCC) and 0x5A = 0x0ADD; in FM the init values again
+bool gd77_at1846s_mode(at1846s_t *dev, bool dmr);
 
 // --- RF path lines ---
 

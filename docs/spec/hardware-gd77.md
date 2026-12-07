@@ -471,13 +471,20 @@ chip synchronized at once, voice bursts with no CRC error (R, 2026-12-06). The b
 audio, in FM mode while no PCM plays, and low otherwise (`speaker_apply` in `boards/gd77/radio_gd77.c`, also run
 on every mode change), so a beep briefly replaces FM audio. The microphone is on MIC_P (U, section 5.2).
 
-The HR_C6000 receives the AT1846S's 450 kHz IF (4:0x01 bits 3-2 = 00). With the receive I/Q swap the driver sets by
-default (4:0x01 bit 6) the chip rarely found a real voice sync on a VHF repeater (155.6125 MHz, about -86 dBm):
-most reports were sync class 0 (no sync), which the engine takes as voice B-F candidates, so the voice count above
-overstates what was received. An A/B test alternating 4:0x01 = F0 / B0 every 2 minutes for 40 minutes counted 6
-class 1 reports (voice sync) in 139 s with a signal at F0, and 114 in 216 s at B0 (R, 2026-12-06). The board clears
-the bit (`hrc6000_rx_iq_swap`, receive I and Q straight). UHF is not checked. Still open: no class 2 report (data:
-voice LC headers, terminators, idle, CSBK) arrived in either setting, so no call starts (`call.rx_calls` 0).
+The HR_C6000 receives the AT1846S's 450 kHz IF (4:0x01 bits 3-2 = 00). The receive I/Q swap the driver sets by
+default (4:0x01 bit 6) is right on this radio. With I and Q straight the 4FSK symbols come out inverted, and an
+inverted BS data sync is a BS voice sync: the repeater's idle bursts then show as class 1 reports (voice sync) and
+no class 2 report (data) arrives. A/B on a VHF repeater (155.6125 MHz, about -86 dBm), 4:0x01 alternated every
+minute for 16 minutes: B0 and 30 (straight) gave 192 class 1 and 0 class 2 reports; 70 and F0 (swapped) gave 3 class
+1 and 39 class 2, with idle bursts, CSBKs and a terminator decoded (R, 2026-12-07). An earlier test that counted
+only class 1 reports had picked the straight setting for its "voice syncs" (2026-12-06). The board keeps the swap
+(`hrc6000_rx_iq_swap`). UHF is not checked.
+
+In DMR the AT1846S needs 0x44 = 0x06CC (receive level into the HR_C6000) and 0x5A = 0x0ADD; the init values
+(0x06FF, 0x4935) stay in FM. With them a repeater's carrier gave about 30 class 2 reports a second instead of 0.6,
+and calls formed (A/B 2026-12-07, about 2 minutes with a carrier each: 4063 data syncs against 62, 3582 idle bursts
+against 53, 313 CSBKs against 5). Writing 4:0x0D-0x0F = 10 8E B8 again, or 4:0x5F = 0x40 (BS sync only) instead of
+0xC0, changed nothing measurable (`gd77_at1846s_mode` in `boards/gd77/rf_gd77.c`).
 
 In FM mode (4:0x10 bit 7 set) the line out carries only the chip's own FM receive audio, so PCM is silent, as on the
 MD-9600. Every beep was silent on FM channels until the board put the modulator back to DMR after the FM receive
