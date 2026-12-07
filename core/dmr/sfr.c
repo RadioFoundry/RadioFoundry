@@ -542,8 +542,11 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		net = (b->flags & SFR_BURST_FLAG_NET) != 0;
 		header = net && isLcBurst(b) && (b->type == DMR_TYPE_VOICE_LC_HEADER);
 		terminator = net && isLcBurst(b) && (b->type == DMR_TYPE_TERMINATOR_LC);
-		if (!terminator || (e->netTxOpen && (!e->netTxHeader ||
-			(memcmp(b->payload, e->netTxLc, SFR_LC_LENGTH) == 0))))
+		bool repeatedHeader = header && e->netTxOpen && e->netTxHeader && (e->netTxIndex != 6) &&
+			(memcmp(b->payload, e->netTxLc, SFR_LC_LENGTH) == 0);
+		bool keep = !terminator || (e->netTxOpen && (!e->netTxHeader ||
+			(memcmp(b->payload, e->netTxLc, SFR_LC_LENGTH) == 0)));
+		if (!repeatedHeader && keep)
 		{
 			break;
 		}

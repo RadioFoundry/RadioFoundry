@@ -477,6 +477,20 @@ static void test_outbound(void)
 	CHECK(b.kind == DMR_BURST_VOICE_LC_HEADER);
 	bsOutboundNext(&o, 2, t, &b, &c, &lc);
 	CHECK(b.kind == DMR_BURST_TERMINATOR_LC);
+	// A repeated header after voice started is still the same call, so the next voice remains B.
+	bsOutboundReset(&o);
+	bsOutboundPush(&o, 1, &hdr, NULL, t);
+	bsOutboundPush(&o, 1, &a0, elc, t);
+	bsOutboundPush(&o, 1, &hdr, NULL, t);
+	bsOutboundPush(&o, 1, &v1, NULL, t);
+	bsOutboundNext(&o, 1, t, &b, &c, &lc);
+	CHECK(b.kind == DMR_BURST_VOICE_LC_HEADER);
+	bsOutboundNext(&o, 1, t, &b, &c, &lc);
+	CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == 0);
+	bsOutboundNext(&o, 1, t, &b, &c, &lc);
+	CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == 1 && b.payload[0] == 0xA1);
+	bsOutboundReset(&o);
+	bsOutboundNext(&o, 1, t, &b, &c, &lc);
 	dmr_tx_burst_t csbk = lcb(DMR_BURST_CSBK, 0x22);
 	bsOutboundPush(&o, 2, &csbk, NULL, t);
 	bsOutboundNext(&o, 2, t + BS_OUT_WAIT_MS - 1, &b, &c, &lc);

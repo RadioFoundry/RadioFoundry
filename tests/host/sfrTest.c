@@ -314,9 +314,16 @@ static void testEngineNetwork(void)
 	CHECK(sfrEngineSpace(&e) == SFR_QUEUE_SIZE - 2, "space");
 	CHECK((sfrEngineOutboundSlot(&e, t + 30, &out) == SFR_TX_BURST) && (out.flags & SFR_BURST_FLAG_NET), "net header out");
 	CHECK((sfrEngineOutboundSlot(&e, t + 90, &out) == SFR_TX_BURST) && (memcmp(sfrEngineTxLc(&e), LC2, 9) == 0), "net voice with its LC");
+	// A repeated header after voice started is still the same call, so the next voice remains B.
+	b = data(DMR_TYPE_VOICE_LC_HEADER, LC2);
+	CHECK(sfrEngineNetBurst(&e, &b, NULL, t + 91) == 0, "repeated header");
+	b = voice(1, 0x55);
+	CHECK(sfrEngineNetBurst(&e, &b, NULL, t + 92) == 0, "voice B");
+	CHECK((sfrEngineOutboundSlot(&e, t + 150, &out) == SFR_TX_BURST) && out.kind == SFR_BURST_VOICE && out.type == 1 &&
+		out.payload[0] == 0x55, "voice B after repeated header");
 
 	// An RF call cuts in: what the network queued is dropped, the rest of its stream refused
-	b = voice(1, 0x55);
+	b = voice(2, 0x55);
 	sfrEngineNetBurst(&e, &b, NULL, t + 60);
 	b = voice(2, 0x55);
 	sfrEngineNetBurst(&e, &b, NULL, t + 120);

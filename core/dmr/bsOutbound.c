@@ -210,9 +210,12 @@ void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t 
 	// Only the call on air can consume a terminator, including one that arrived after a local close.
 	while (s->count > 0) {
 		const dmr_tx_burst_t *b = &s->q[s->head].b;
+		bool repeated_header = (b->kind == DMR_BURST_VOICE_LC_HEADER) && s->voice_open && s->lc_valid &&
+			(s->last_index != 6) && (memcmp(b->payload, s->lc, 9) == 0);
+		bool owned_terminator = (b->kind == DMR_BURST_TERMINATOR_LC) && s->voice_open &&
+			(!s->lc_valid || (memcmp(b->payload, s->lc, 9) == 0));
 
-		if ((b->kind != DMR_BURST_TERMINATOR_LC) ||
-		    (s->voice_open && (!s->lc_valid || (memcmp(b->payload, s->lc, 9) == 0)))) {
+		if (!repeated_header && ((b->kind != DMR_BURST_TERMINATOR_LC) || owned_terminator)) {
 			break;
 		}
 		pop(s);
