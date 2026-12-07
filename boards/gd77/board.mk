@@ -15,6 +15,9 @@ MCU_DEFS   += -DGFX_FB_BYTES=1024u -DGFX_MAX_ROWS=64u
 MCU_DEFS   += -DCODEPLUG_OPENFW_EEPROM_BASE=0x100000u -DCODEPLUG_OPENFW_FLASH_BASE=0x120000u
 # The HR_C6000 receiver with no slot ever closed, restarted every 390 ms while quiet (hrc6000_dmr.c)
 MCU_DEFS   += -DHRC6000_DMR_OPEN_SLOTS=1
+# The call layer's event queue: 8 overflowed 9 times in an hour on a busy repeater (idle bursts in both slots,
+# 2026-12-07), and an overflow can drop a voice LC header
+MCU_DEFS   += -DDMR_CALL_EVQ_DEPTH=16
 # Bring-up knobs (docs/spec/hardware-gd77.md 4.1, 2.2), e.g. GD77_DEFS="-DGD77_I2C_A_HW=1 -DGD77_CLOCK_TARGET=1"
 GD77_DEFS ?=
 MCU_DEFS   += $(GD77_DEFS)
