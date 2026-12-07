@@ -735,11 +735,13 @@ of the whole image checked before the jump.
 
 The CRC-32 is the standard (zlib) CRC-32. Per-chunk integrity is the debug link frame's own CRC-16, so DATA carries no
 second checksum; the span is zeroed at BEGIN, so a dropped chunk leaves zeros that fail the ENTER CRC-32. After an ok
-ENTER the firmware sends the reply, draws a static banner on the display ("PC Loader Connected" / "Power-cycle to exit",
+ENTER the firmware sends the reply, draws a static banner on the display ("Do Not Power Off" / "Exit with the PC",
 flushed synchronously so the panel does not sit on a stale or hung frame while the monitor runs) with the backlight at
 full, then quiesces and jumps
 and stops answering; the host then speaks the monitor's own protocol (`02 op len chk 03`, the stub's `PROTOCOL.md`) on
-the same UART at the same baud. Recover the radio with a power cycle.
+the same UART at the same baud. The host leaves the monitor with its reset op. The monitor holds the power latch, and an
+install may have erased the application, so the banner says not to power off: a host that lost the link reconnects to
+the monitor and finishes the install (stub-stm32f4.md 7).
 
 Where the image runs: INFO's load_addr is the address the image is linked for, and the host builds BEGIN's entry from
 it. On the HR_C7000 that is the span itself. On the STM32F4 the span is a staging buffer in RadioFoundry's own RAM and

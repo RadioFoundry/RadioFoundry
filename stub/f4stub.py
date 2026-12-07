@@ -250,27 +250,29 @@ class CodecGuardError(F4Error):
     """guard_codec's refusal: raised before any erase, so the radio's flash is as it was."""
 
 
-class UncommittedError(F4Error):
+class UncommittedError(F4Error, stubtool.UncommittedError):
     """write_image stopped after it erased sector 3 (a lost link, a failed step, a verify): the application is not
     committed, so the radio starts in its bootloader (DFU) until an install finishes. The message says how to finish."""
 
 
+def finish_note(board_id):
+    """How to finish an uncommitted install: through the stub while it runs, else through the bootloader"""
+    return ("Do not switch the radio off: the stub still runs from its RAM and holds its power, so the same command "
+            "(with --board %s) carries on where it stopped, with no keys and no power cycle. %s. If the radio was "
+            "switched off, it starts in its bootloader (DFU, its screen dark); the bootloader itself was not touched: "
+            "rfoundry flash IMAGE (no --route) takes the bootloader route (with --stock FILE for the key and codec)"
+            % (board_id, stubtool.CABLE_ADVICE))
+
+
 def uncommitted_note(board_id, step, steps, cause):
-    return ("the install stopped at step %d of %d (%s). The application is not committed: the radio starts in its "
-            "bootloader (DFU, its screen dark) until an install finishes; the bootloader itself was not touched. "
-            "Finish it: if the stub still runs, stubtool.py PORT --attach --board %s --write-app IMAGE --boot reset; "
-            "else rfoundry flash IMAGE (no --route), which takes the bootloader route (with --stock FILE for the key and "
-            "codec)"
-            % (step, steps, cause, board_id))
+    return ("the install stopped at step %d of %d (%s). The application is not committed: the radio has no complete "
+            "firmware until an install finishes. %s" % (step, steps, cause, finish_note(board_id)))
 
 
 def commit_note(board_id, cause):
     """The link went down once the commit word was sent: it may be in, so the radio may start either way"""
     return ("the install stopped while committing (%s): the commit word may already be written. If the radio starts "
-            "RadioFoundry, the install finished. If it starts in its bootloader (DFU, its screen dark), finish it: if the "
-            "stub still runs, stubtool.py PORT --attach --board %s --write-app IMAGE --boot reset; else rfoundry flash "
-            "IMAGE (no --route), which takes the bootloader route (with --stock FILE for the key and codec)"
-            % (cause, board_id))
+            "RadioFoundry, the install finished. Otherwise: %s" % (cause, finish_note(board_id)))
 
 
 def failure_cause(e, port):
@@ -550,6 +552,34 @@ class F4Radio(stubtool.Radio):
             count -= k
         return out
 
+    def blocks(self, a, count, mem=MEM_INTERNAL):
+        """Generator of the `count` 4 KB blocks from a, streamed (READ), each checked against the stub's CRC-32
+        (FrameError when one doesn't match or a frame is damaged: the rest of the stream must then be drained)."""
+        self.port.reset_input_buffer()
+        payload = a.to_bytes(4, "big") + bytes([count, 0]) + self.mem_byte(mem)
+        self.port.write(bytes([0x02, OP_READ, 0, len(payload), stubtool.sum8(payload), 0x03]) + payload)
+        for i in range(count):
+            status, r = self.read_frame(2.0)
+            if status != OK:
+                raise F4Error("READ at 0x%08X refused: status 0x%02X" % (a, status))
+            if len(r) < 7 or len(r) != 7 + ((r[5] << 8) | r[6]):
+                raise stubtool.FrameError("READ record malformed")
+            blk = self.unpack(int.from_bytes(r[:4], "big"), r[4], r[7:])
+            if blk is None:
+                raise stubtool.FrameError("0x%08X: block does not match the stub's CRC" % a)
+            yield blk
+            a += BLOCK
+
+    def link_blocks(self, count):
+        """check_link's read: blocks of the application area, streamed and checked by CRC"""
+        for blk in self.blocks(APP_BASE, count):
+            yield len(blk) + 13
+
+    def reconnect(self):
+        """After an install stopped mid-write: the stub still runs. Its port answers again, or comes back (attach)"""
+        time.sleep(0.3)
+        self.attach()
+
     def read_flash(self, addr, n, mem=MEM_INTERNAL):
         """n bytes (a multiple of 4 KB) from addr, every block checked against the stub's CRC-32."""
         if addr % BLOCK or n % BLOCK:
@@ -560,18 +590,7 @@ class F4Radio(stubtool.Radio):
         while a < addr + n:
             count = min(READ_PACK, (addr + n - a) // BLOCK)
             try:
-                self.port.reset_input_buffer()
-                payload = a.to_bytes(4, "big") + bytes([count, 0]) + self.mem_byte(mem)
-                self.port.write(bytes([0x02, OP_READ, 0, len(payload), stubtool.sum8(payload), 0x03]) + payload)
-                for i in range(count):
-                    status, r = self.read_frame(2.0)
-                    if status != OK:
-                        raise F4Error("READ at 0x%08X refused: status 0x%02X" % (a, status))
-                    if len(r) < 7 or len(r) != 7 + ((r[5] << 8) | r[6]):
-                        raise stubtool.FrameError("READ record malformed")
-                    blk = self.unpack(int.from_bytes(r[:4], "big"), r[4], r[7:])
-                    if blk is None:
-                        raise stubtool.FrameError("0x%08X: block does not match the stub's CRC" % a)
+                for blk in self.blocks(a, count, mem):
                     out += blk
                     a += BLOCK
                 fails = 0
@@ -704,6 +723,9 @@ class F4Radio(stubtool.Radio):
         steps = len(order)
         n = 0
         committing = False
+        if not self.flash_touched:
+            self.check_link()           # nothing erased yet: a link that damages frames stops here
+        self.flash_touched = True
         try:
             self.erase(3)			# a failure in it leaves sector 3 partly erased: no longer committed either
             for n, idx in enumerate(order[1:], 1):
@@ -924,8 +946,12 @@ class F4Radio(stubtool.Radio):
 
 
 def board_from_version(radio):
-    """The board id from a running RadioFoundry's debug link VERSION reply (board=...), or None."""
-    r = radio.dl_request(0x02, b"")
+    """The board id from a running RadioFoundry's debug link VERSION reply (board=...), or None (also when nothing
+    answers: a stub an earlier install left running, which rfoundry_enter takes over)."""
+    try:
+        r = radio.dl_request(0x02, b"")
+    except stubtool.NoAnswer:
+        return None
     if not r or r[0] != 0:
         return None
     for line in r[1:].decode("ascii", "replace").splitlines():
@@ -1048,10 +1074,14 @@ def run(a, port, reopen, log=print):
         segs = load_segments(a.write_app, board)
         t0 = time.monotonic()
         try:
-            nw, nk = radio.write_image(board, segs, backup_dir=a.backup_dir or os.path.expanduser("~"),
-                                       progress=lambda i, n: log("sector step %d of %d" % (i, n)))
+            nw, nk = stubtool.keep_installing(radio, lambda: radio.write_image(
+                board, segs, backup_dir=a.backup_dir or os.path.expanduser("~"),
+                progress=lambda i, n: log("sector step %d of %d" % (i, n))), log=log)
         except CodecGuardError:
             leave_stub(radio, a, board, log)
+            raise
+        except stubtool.LinkError:
+            log(stubtool.restart_hint(board) + " (the firmware as it was: nothing was written)")
             raise
         log("%s: %s, %d sector(s) written, %d unchanged, verified by CRC, %.0f s" % (
             a.write_app, " + ".join("%d bytes at 0x%08X" % (len(d), ad) for ad, d in segs), nw, nk, time.monotonic() - t0))
@@ -1142,6 +1172,11 @@ class FakeF4:
         self.timeout = 0.02
         self.erased, self.programs, self.resets = [], 0, 0
         self.fail_after = fail_after        # programs before the "cable" is pulled
+        self.fail_once = False              # ... and plugged back in at once (the stub still runs)
+        self.read_flips = 0                 # this many READ blocks arrive with a byte changed (their CRC then fails)
+        self.badsum = 0                     # this many requests arrive damaged (the stub answers BADSUM)
+        self.probes = 0                     # link check frames seen (an op no stub takes)
+        self.on_probe = None                # (attribute, count): damage set once the link check starts
         self.lose = {}                      # {op: [n, ...]}: the reply to that op's nth request (from 1) never comes
         self.seen = {}                      # ... the op's requests so far
         self.jedec = bytes([0xEF, 0x40, 0x18])
@@ -1171,6 +1206,8 @@ class FakeF4:
 
     def write(self, b):
         if self.fail_after is not None and self.programs >= self.fail_after:
+            if self.fail_once:
+                self.fail_after = None
             raise OSError("cable pulled")
         self.inb += b
         while len(self.inb) >= 6:
@@ -1179,6 +1216,13 @@ class FakeF4:
                 return
             op, body = self.inb[1], bytes(self.inb[6:6 + n])
             del self.inb[:6 + n]
+            if op == 0x0E and self.on_probe:
+                setattr(self, *self.on_probe)
+                self.on_probe = None
+            if self.badsum:
+                self.badsum -= 1
+                self.frame(stubtool.BADSUM)
+                continue
             self.handle(op, body)
 
     def mem(self, p, base_len, addr):
@@ -1234,6 +1278,9 @@ class FakeF4:
                 blk = bytes(mem[o:o + BLOCK])
                 blank = blk == b"\xff" * BLOCK
                 data = b"" if blank else blk
+                if data and self.read_flips:
+                    self.read_flips -= 1
+                    data = data[:100] + bytes([data[100] ^ 0x10]) + data[101:]
                 self.frame(OK, (zlib.crc32(blk) & 0xFFFFFFFF).to_bytes(4, "big") + bytes([2 if blank else 0])
                            + len(data).to_bytes(2, "big") + data)
         elif op == OP_PEEK:
@@ -1296,6 +1343,7 @@ class FakeF4:
             self.resets += 1
             self.frame(OK)
         else:
+            self.probes += op == 0x0E
             self.frame(BADOP)
 
 
@@ -1429,12 +1477,68 @@ def self_test():
         r.write_image("dm1701", segs, backup_dir=tmp)
         check(False, "interrupted write raises")
     except UncommittedError as e:
-        check(isinstance(e.__cause__, OSError) and "DFU" in str(e) and "--attach --board dm1701" in str(e)
-              and "rfoundry flash" in str(e), "interrupted: the error says DFU and how to finish (%s)" % e)
+        check(isinstance(e.__cause__, OSError) and "DFU" in str(e) and "--board dm1701" in str(e)
+              and "Do not switch the radio off" in str(e) and "rfoundry flash" in str(e),
+              "interrupted: the error says to keep the radio on, DFU and how to finish (%s)" % e)
     check(fake.w(APP_BASE) == 0xFFFFFFFF, "interrupted: the application is not committed (DFU on the next start)")
     check(bytes(fake.flash[:0xC000]) == boot, "interrupted: bootloader untouched")
     fake.fail_after = None
     nw, _ = r.write_image("dm1701", segs, backup_dir=tmp)
+
+    clean = fake.probes
+    check(fake.probes >= 8, "the link check sent full frames to the radio before the first erase (%d)" % fake.probes)
+
+    # The link check before the first erase: a damaged read (its CRC fails) or a damaged frame to the radio stops the
+    # install with nothing erased or written, and the error names the cable
+    for what, damage in (("a read that fails its CRC", "read_flips"), ("a frame to the radio damaged", "badsum")):
+        fake = FakeF4(stock(7))
+        r = F4Radio(fake, log=quiet)
+        r.hello()
+        r.configure("dm1701")
+        fake.on_probe = (damage, 1)
+        try:
+            stubtool.keep_installing(r, lambda: r.write_image("dm1701", segs, backup_dir=tmp), log=quiet)
+            check(False, "link check, %s: refused" % what)
+        except stubtool.LinkError as e:
+            check(fake.erased == [] and fake.programs == 0 and fake.w(APP_BASE) != 0xFFFFFFFF
+                  and "USB extension cable" in str(e) and not r.flash_touched,
+                  "link check, %s: nothing erased, the cable named (%s)" % (what, e))
+
+    # A link that drops after the first erase and comes back while the stub runs: the same run carries on with the
+    # sectors still differing, the commit word last, and finishes
+    f = stock(7)
+    fake = FakeF4(f, fail_after=10)
+    fake.fail_once = True
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure("dm1701")
+    logs = []
+    nw, _ = stubtool.keep_installing(r, lambda: r.write_image("dm1701", segs, backup_dir=tmp), log=logs.append)
+    check(bytes(fake.flash[0xC000:0xC000 + 300000]) == segs[0][1] and fake.w(APP_BASE) != 0xFFFFFFFF
+          and bytes(fake.flash[:0xC000]) == boot and any("carries on" in m for m in logs),
+          "a drop mid-install: carried on in the same run and committed (%s)" % logs)
+    check(fake.probes == clean, "a drop mid-install: no second link check once flash was touched (%d)" % fake.probes)
+
+    # A link that stays down: after the tries, the error says the radio has no firmware and to keep it on; the next
+    # command (a new session) finishes it against the stub that still runs
+    fake = FakeF4(stock(7), fail_after=10)
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure("dm1701")
+    r.reconnect = lambda: (_ for _ in ()).throw(OSError("no port"))
+    try:
+        stubtool.keep_installing(r, lambda: r.write_image("dm1701", segs, backup_dir=tmp), log=quiet)
+        check(False, "a link that stays down: raises")
+    except stubtool.UncommittedError as e:
+        check("no complete firmware" in str(e) and "Do not switch" in str(e) and "USB extension" in str(e)
+              and fake.w(APP_BASE) == 0xFFFFFFFF, "a link that stays down: no firmware, keep it on, said (%s)" % e)
+    fake.fail_after = None
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure("dm1701")
+    stubtool.keep_installing(r, lambda: r.write_image("dm1701", segs, backup_dir=tmp), log=quiet)
+    check(bytes(fake.flash[0xC000:0xC000 + 300000]) == segs[0][1] and fake.w(APP_BASE) != 0xFFFFFFFF,
+          "a rerun against the stub that still runs finishes the install")
 
     # The commit word sent, its reply lost and the link gone: the word is in, and the error says it may be
     probe = FakeF4(stock(7))

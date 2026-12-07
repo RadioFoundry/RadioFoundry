@@ -221,7 +221,7 @@ class StubRoute(unittest.TestCase):
         prog[FLASH_OFF + SLOT_OFF:FLASH_OFF + SLOT_OFF + len(old_slot)] = old_slot
         stub = bytes(range(256)) * 7
         fake = st.FakeRadio({"progmem": bytes(prog), "q128": b"\xFF" * 0x1000000}, stub_len=len(stub))
-        enter = lambda radio, image=None: radio.start(wait=2, stub=stub)	# noqa: E731
+        enter = lambda radio, image=None, board=None: radio.start(wait=2, stub=stub)	# noqa: E731
         return st, fake, old_slot, mock.patch.object(st.Radio, "rfoundry_enter", enter)
 
     def test_keep_leaves_the_slot_and_the_bootloader(self):
@@ -245,10 +245,85 @@ class StubRoute(unittest.TestCase):
         self.assertEqual(prog[FLASH_OFF + SLOT_OFF:][:len(slot)], slot)
         self.assertEqual(prog[FLASH_OFF:FLASH_OFF + len(app)], app)
 
+    def entered(self, after):
+        """self.radio() with after(radio, fake) run once the stub answers"""
+        st, fake, old_slot, _ = self.radio()
+        stub = bytes(range(256)) * 7
+
+        def enter(radio, image=None, board=None):
+            radio.start(wait=2, stub=stub)
+            after(radio, fake)
+        return st, fake, mock.patch.object(st.Radio, "rfoundry_enter", enter)
+
+    def test_a_damaged_link_stops_before_anything_is_erased(self):
+        st, fake, patch = self.entered(lambda radio, fake: setattr(fake, "probe_badsum", 1))
+        before = fake.images["progmem"]
+        with patch, self.assertRaises(sf.SerialError) as e:
+            sf.flash_stub("/dev/fake", sf.contiguous(B, app_image(3 * 4096)), log=lambda m: None,
+                          opener=lambda dev: fake)
+        self.assertEqual(fake.images["progmem"], before)
+        self.assertEqual(fake.writes, [])
+        self.assertIn("nothing was erased or written", str(e.exception))
+        self.assertIn("USB extension cable", str(e.exception))
+
+    def test_a_drop_mid_install_carries_on(self):
+        def after(radio, fake):
+            real, n = fake.write, [0]
+
+            def write(b):
+                if radio.flash_touched:
+                    n[0] += 1
+                    if n[0] == 5:
+                        raise OSError("cable pulled")
+                return real(b)
+            fake.write = write
+        st, fake, patch = self.entered(after)
+        app = app_image(3 * 4096 + 100)
+        logs = []
+        with patch:
+            sf.flash_stub("/dev/fake", sf.contiguous(B, app), log=logs.append, opener=lambda dev: fake)
+        self.assertEqual(fake.images["progmem"][FLASH_OFF:FLASH_OFF + len(app)], app)
+        self.assertTrue(any("carries on" in m for m in logs), logs)
+
+    def test_a_link_that_stays_down_says_keep_it_on(self):
+        def after(radio, fake):
+            real = fake.write
+            fake.write = lambda b: (_ for _ in ()).throw(OSError("cable pulled")) if radio.flash_touched else real(b)
+        st, fake, patch = self.entered(after)
+        with patch, self.assertRaises(sf.SerialError) as e:
+            sf.flash_stub("/dev/fake", sf.contiguous(B, app_image(3 * 4096)), log=lambda m: None,
+                          opener=lambda dev: fake)
+        self.assertIn("no complete firmware", str(e.exception))
+        self.assertIn("Do not switch the radio off", str(e.exception))
+        self.assertIn("run the same rfoundry flash command again", str(e.exception))
+
+    def test_a_stub_left_running_takes_the_stub_route(self):
+        st, fake, old_slot, patch = self.radio()
+        with patch:
+            st.Radio(fake, log=lambda *a: None).rfoundry_enter()
+        self.assertTrue(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: fake))
+        self.assertEqual(sf.choose_route("auto", None, False, True)[0], sf.STUB)
+        self.assertEqual(sf.choose_route("bootloader", None, False, True)[0], sf.BOOTLOADER)
+        class Silent:
+            timeout, baudrate = 0.05, 115200
+
+            def read(self, n=1):
+                return b""
+
+            def write(self, b):
+                return len(b)
+
+            def reset_input_buffer(self):
+                pass
+
+            def close(self):
+                pass
+        self.assertFalse(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: Silent()))
+
     def test_a_failed_entry_is_a_serial_error(self):
         st = sf.tool("stubtool")
 
-        def refuse(radio, image=None):
+        def refuse(radio, image=None, board=None):
             raise st.DumpError("no answer from RadioFoundry's debug link")
         with mock.patch.object(st.Radio, "rfoundry_enter", refuse):
             with self.assertRaises(sf.SerialError):
@@ -423,7 +498,7 @@ class Command(unittest.TestCase):
     def run_flash(self, argv, probe=None, offered=False, cable="/dev/fake"):
         calls = []
 
-        def stub(dev, raw, log=None, progress=None, opener=None):
+        def stub(dev, raw, log=None, progress=None, opener=None, board_id=None):
             calls.append(("stub", dev, raw))
             return 3, 1
 

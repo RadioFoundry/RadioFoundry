@@ -18,7 +18,7 @@
 import { h, t, HOME, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames } from "./dom.js";
 import { hex, sha256, sleep } from "./bytes.js";
 import { SerialStream, Link, CableError, probe, serialSupported, serialApi, knownRadioPort, grantedPorts, CABLES } from "./link.js";
-import { Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, ROM_REPEAT, hasRomFlag } from "./stub.js";
+import { Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, ROM_REPEAT, hasRomFlag, keepWriting } from "./stub.js";
 import * as c7 from "./c7000.js";
 import { openVendorFile, describe as describeVendorFile, analysisCandidate, whyNot } from "./vendorfile.js";
 import { pickProblem } from "./explain.js";
@@ -1242,12 +1242,17 @@ export function writeView() {
 		try {
 			await quiet(c);	// a size count still running (backupView) ends before the write uses the stub
 			if (!(await c.stub.attach())) throw new StubError(t("flash.c7.write.lost"));
-			const res = await installWrite(c.stub, C(), boardId(), start, data, (a, st) => {
-				map.set(a, st);
-				if (st === "todo") todo++;
-				if (st === "written") { done++; ctx.flashMark(started, "first_byte"); }
-				prog.set(done, todo, t("flash.c7.write.writing", { done, todo }));
-			});
+			// the link check before the first erase, then the one write path; a stop past the first erase carries on
+			// through the same loader (keepWriting), writing only what still differs
+			const res = await keepWriting(c.stub, () => {
+				todo = done = 0;
+				return installWrite(c.stub, C(), boardId(), start, data, (a, st) => {
+					map.set(a, st);
+					if (st === "todo") todo++;
+					if (st === "written") { done++; ctx.flashMark(started, "first_byte"); }
+					prog.set(done, todo, t("flash.c7.write.writing", { done, todo }));
+				});
+			}, { log: c.log.add });
 			ctx.flashMark(started, "last_byte");
 			prog.set(1, 1, t("flash.c7.write.verified"));
 			c.log.add(`written ${res.written} sectors, ${res.same} unchanged, all verified by CRC`);
@@ -1265,7 +1270,11 @@ export function writeView() {
 			ctx.flashFinished(started, e);
 			await busy(false);
 			top.set({ led: "wait", screen: "off" });
-			fill(status, errorNotice(t("flash.c7.write.failed", { error: ctx.errorText(e) })), retryHelp(), ctx.helpLink());
+			// past the first erase the radio has no complete firmware: the loader still runs and holds its power, so the
+			// radio stays on and Try Again carries on through the same loader
+			const noFirmware = c.stub?.touched ? h("div", { class: "notice action" }, h("p", {}, h("b", {}, t("flash.stub.no_firmware_title"))),
+				h("p", {}, t("flash.stub.no_firmware"))) : retryHelp();
+			fill(status, errorNotice(t("flash.c7.write.failed", { error: ctx.errorText(e) })), noFirmware, ctx.helpLink());
 			S().forward(button(t("flash.c7.write.again"), async () => {
 					if (!c.stub || !(await c.stub.attach().catch(() => false))) {
 						await dropC7();

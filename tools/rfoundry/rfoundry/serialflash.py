@@ -161,10 +161,35 @@ def stub_offered(dev, opener=None):
     return len(r) >= 19 and r[0] == 0 and int.from_bytes(r[1:5], "little") == st.STUB_MAGIC
 
 
-def choose_route(requested, probe_result, offered):
-    """(route, why). requested: auto, stub or bootloader."""
+def stub_left_running(dev, board_id, opener=None):
+    """Whether a stub an earlier install left running answers on the cable, configured for board_id (or not yet
+    configured): an install that stopped part way, whose radio has no firmware to answer the debug link. Read only."""
+    st = tool("stubtool")
+    try:
+        port = (opener or open_port)(dev)
+    except SerialError:
+        return False
+    try:
+        radio = st.Radio(port, log=lambda *a: None)
+        radio.drain(0.2)
+        radio.hello(retries=1)
+    except (st.DumpError, OSError):
+        return False
+    finally:
+        try:
+            port.close()
+        except Exception:
+            pass
+    have = radio.v6 and radio.v6["board"]
+    return not have or have == st.C7_BOARDS.get(board_id, {}).get("id")
+
+
+def choose_route(requested, probe_result, offered, left_running=False):
+    """(route, why). requested: auto, stub or bootloader. left_running: a stub from an earlier install still runs."""
     if requested == BOOTLOADER:
         return BOOTLOADER, "asked for: Baofeng's update mode"
+    if left_running:
+        return STUB, "the loader an earlier install left running answers: the install carries on through it"
     if offered:
         return STUB, "RadioFoundry runs on the radio and offers stub entry: no keys to hold"
     if requested == STUB:
@@ -227,16 +252,21 @@ def describe(board, route, raw, mode):
 # ---------------------------------------------------------------------------------------------------------------
 # the two routes
 
-def flash_stub(dev, raw, log=print, progress=None, opener=None):
-    """stubtool.py PORT --rfoundry-enter --write-app IMAGE --boot reset, as a library call. Returns (sectors written,
-    sectors unchanged)."""
+def flash_stub(dev, raw, log=print, progress=None, opener=None, board_id=None):
+    """stubtool.py PORT --rfoundry-enter --write-app IMAGE --boot reset, as a library call: the link check, then the
+    changed sectors, carried on through the same stub when the install stops part way (stubtool.keep_installing).
+    Returns (sectors written, sectors unchanged)."""
     st = tool("stubtool")
     port = (opener or open_port)(dev)
     try:
         radio = st.Radio(port, log=log)
-        radio.rfoundry_enter()
+        radio.rfoundry_enter(board=board_id)
         try:
-            written, same = radio.write_image(raw, progress=progress)
+            written, same = st.keep_installing(radio, lambda: radio.write_image(raw, progress=progress), log=log,
+                                               again="run the same rfoundry flash command again")
+        except st.UncommittedError as e:
+            raise SerialError("%s. The bootloader is never written: if the radio was switched off, put it in update mode "
+                              "(PTT and SK1 at power-on) and use --route bootloader" % e)
         except st.DumpError as e:
             raise SerialError("%s. The bootloader is never written: run the same command again, or put the radio in "
                               "update mode (PTT and SK1 at power-on) and use --route bootloader" % e)

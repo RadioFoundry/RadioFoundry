@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The STM32F4 stub route (f4stub.js) against the simulated radio (fake.js): the hand-over from RadioFoundry, the board record
 // (CONFIG, protocol 4) and its echo, an install in the interlock's order, the MD-380's sectors, a board with other SPI wiring (f4stub.py's test profile), a shared
-// sector, a cable pulled halfway, SPI flash writes, and backups through the loader (readers.js). The records and the
+// sector, a cable pulled halfway, the link check before the first erase and an install carried on through the loader,
+// SPI flash writes, and backups through the loader (readers.js). The records and the
 // HELLO layout are checked against stub/f4stub.py's (f4-vectors.json from fixtures.py). Run with
 // site/tests/run.sh, or: node --test site/tests/
 
@@ -15,8 +16,8 @@ import { crc32, equal, fromHex, toHex } from "../static/js/flasher/bytes.js";
 import { FakeRadio, simulation, randomBytes, rng } from "../static/js/flasher/fake.js";
 import { F4Stub, f4Image, f4StubHeader, HDR, APP_BASE, MEM_SPI, OP, registerShort, withCodec } from "../static/js/flasher/f4stub.js";
 import { codecSegments, readCodec } from "../static/js/flasher/codecsave.js";
-import { Stub, StubError } from "../static/js/flasher/stub.js";
-import { Link } from "../static/js/flasher/link.js";
+import { Stub, StubError, UncommittedError, keepWriting } from "../static/js/flasher/stub.js";
+import { CableError, Link } from "../static/js/flasher/link.js";
 import { readRadio } from "../static/js/flasher/backup.js";
 import { f4LoaderReader } from "../static/js/flasher/readers.js";
 
@@ -198,6 +199,47 @@ test("a cable pulled halfway leaves the radio in its bootloader, and a second ru
 	radio.powerOn();
 	const s2 = await enter(radio);
 	await s2.writeImage(owned, segs);
+	assert.ok(equal(at(radio, APP_BASE, 0x48000), segs[0][1]));
+});
+
+test("the link check before the first erase: a damaged frame stops the install with nothing erased or written", async () => {
+	const { radio } = await running("dm1701");
+	const owned = fb.f4stub.boards.dm1701.owned;
+	const before = radio.flash.slice();
+	const s = await enter(radio);
+	radio.probeDamage = 1;
+	await assert.rejects(keepWriting(s, () => s.writeImage(owned, [[APP_BASE, app(6, 0x48000)]])),
+		(e) => e instanceof CableError && e.code === "unreliable" && /nothing was erased or written/.test(e.message));
+	assert.ok(equal(radio.flash, before), "the radio's flash is as it was");
+	assert.equal(s.touched, false);
+	assert.equal(radio.programs, 0);
+});
+
+test("a drop past the first erase: the same install carries on through the loader, commit word last", async () => {
+	const { radio } = await running("dm1701", { cutAfter: 30 });
+	radio.cutOnce = true;
+	const owned = fb.f4stub.boards.dm1701.owned;
+	const segs = [[APP_BASE, app(6, 0x48000)]];
+	const s = await enter(radio);
+	const logs = [];
+	await keepWriting(s, () => s.writeImage(owned, segs), { log: (m) => logs.push(m) });
+	assert.ok(equal(at(radio, APP_BASE, 0x48000), segs[0][1]));
+	assert.ok(logs.some((m) => /carries on/.test(m)), logs.join("\n"));
+	radio.powerOn();
+	assert.notEqual(radio.mode, "bootloader", "committed: the radio starts its firmware");
+});
+
+test("a link that stays down: the radio has no firmware, the loader keeps running, and Try Again finishes", async () => {
+	const { radio } = await running("dm1701", { cutAfter: 30 });
+	const owned = fb.f4stub.boards.dm1701.owned;
+	const segs = [[APP_BASE, app(6, 0x48000)]];
+	const s = await enter(radio);
+	s.reconnect = async () => { throw new StubError("the loader does not answer on this port"); };
+	await assert.rejects(keepWriting(s, () => s.writeImage(owned, segs)), (e) => e instanceof UncommittedError);
+	assert.equal(radio.mode, "stub", "the loader still runs");
+	radio.cutAfter = null;
+	assert.ok(await s.attach(), "Try Again finds the loader");
+	await keepWriting(s, () => s.writeImage(owned, segs));
 	assert.ok(equal(at(radio, APP_BASE, 0x48000), segs[0][1]));
 });
 

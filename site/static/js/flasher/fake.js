@@ -154,6 +154,8 @@ export class FakeRadio {
 		this.flashKb = flashKb;	// the chip's flash size register: some parts read less than the flash they have
 		this.adopt = adopt;
 		this.cutAfter = cutAfter;
+		this.cutOnce = false;		// the pulled cable comes back at once (the stub still runs): one lost write
+		this.probeDamage = 0;		// this many link check frames (op 0x0E) arrive damaged: the stub answers BADSUM
 		this.stubVersion = stubVersion;
 		this.cpsSecurity = cpsSecurity;
 		this.stubConfig = stubConfig;
@@ -395,7 +397,10 @@ export class FakeRadio {
 			async write(data) {
 				if (port !== radio.port) throw new Error("the device has been lost");
 				if (radio.mode === "stub") {
-					if (radio.cutAfter !== null && radio.programs >= radio.cutAfter) throw new Error("the device has been lost");
+					if (radio.cutAfter !== null && radio.programs >= radio.cutAfter) {
+						if (radio.cutOnce) radio.cutAfter = null;
+						throw new Error("the device has been lost");
+					}
 					s.inb = concat(s.inb, data);
 					s.inb = radio.stubFeed(s.inb, (b) => { s.buf = concat(s.buf, b); });
 					return;
@@ -429,7 +434,7 @@ export class FakeRadio {
 			const bad = sum8(p) !== inb[4];
 			inb = inb.slice(6 + n);
 			const reply = (st, body = new Uint8Array(0)) => send(concat(new Uint8Array([0x02, st, body.length >> 8, body.length & 0xFF, sum8(body), 0x03]), body));
-			if (bad) reply(0x0A);
+			if (bad || (op === 0x0E && this.probeDamage > 0 && this.probeDamage--)) reply(0x0A);
 			else this.stubOp(op, p, reply);
 		}
 		return inb;

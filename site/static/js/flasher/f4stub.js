@@ -244,6 +244,28 @@ export class F4Stub extends Stub {
 	}
 
 	// n bytes (whole 4 KB blocks) from addr, every block checked against the radio's CRC-32
+	// checkLink's read: blocks of the application area, streamed (READ), each checked by CRC
+	async linkBlocks(count) {
+		this.s.clear();
+		const payload = concat(be32(APP_BASE), new Uint8Array([count, 0]), memByte(MEM_INTERNAL));
+		await this.s.write(concat(new Uint8Array([0x02, OP.READ, 0, payload.length, payload.reduce((x, y) => (x + y) & 0xFF, 0), 0x03]), payload));
+		let moved = 0;
+		for (let i = 0; i < count; i++) {
+			const [status, r] = await this.readFrame(2000);
+			if (status !== OK) throw new StubError(`the link check's read was refused: status 0x${status.toString(16)}`);
+			if (r.length < 7 || r.length !== 7 + u16be(r, 5)) throw new FrameError("READ record malformed");
+			if (!unpack(u32be(r, 0), r[4], r.subarray(7))) throw new FrameError("a block does not match the radio's CRC");
+			moved += r.length + 6;
+		}
+		return moved;
+	}
+
+	// After an install stopped mid-write: the loader still runs. Its port answers again, or comes back (afterJump)
+	async reconnect() {
+		await sleep(300);
+		await this.afterJump();
+	}
+
 	async readFlash(addr, n, { mem = MEM_INTERNAL, progress = () => {}, signal } = {}) {
 		if (addr % BLOCK || n % BLOCK) throw new StubError("reads are whole 4 KB blocks");
 		const out = new Uint8Array(n);
@@ -381,6 +403,8 @@ export class F4Stub extends Stub {
 		for (const i of p.changed) if (by.get(i).kept) await onKept(by.get(i));
 		const order = [3, ...p.changed.filter((i) => i !== 3)];
 		const s3 = by.get(3);
+		if (!this.touched) await this.checkLink();	// nothing erased yet: a damaging link stops here
+		this.touched = true;
 		this.erased = true;	// from here a restart starts the bootloader (sector 3 blank) until the commit word
 		await this.erase(3);
 		for (const [n, i] of order.slice(1).entries()) {

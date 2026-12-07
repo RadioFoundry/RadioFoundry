@@ -68,27 +68,16 @@ def run(board, image, port=None, backup_dir=None, log=print, stubtool=None):
         with open(path, "wb") as f:
             f.write(image)
         log("stub     %s via %s: %d bytes from 0x%X" % (board.name, port, len(image), board.app_base))
+        # stubtool checks the link before its first erase, carries an install that stops part way on through the
+        # same stub (keep_installing), and takes over a stub an earlier run left running: a rerun of this command
+        # finishes the install with no keys and no power cycle
         rc, err = _call(stubtool, argv(board.id, path, port, backup_dir))
-        if err is not None and _is(err, "NoAnswer"):
-            # RadioFoundry didn't answer at all: an earlier run that stopped (the tool killed, the cable pulled) can
-            # leave the stub running, which keeps the radio until it is reset. Attach to it and finish the write
-            log("stub     RadioFoundry doesn't answer (%s); trying a stub left running by an earlier run" % err)
-            rc, err2 = _call(stubtool, argv(board.id, path, port, backup_dir, attach=True))
-            if err2 is not None:
-                log("stub     no stub finished the write either: %s" % err2)
-        elif err is not None and _is(err, "UncommittedError"):
-            # The write stopped after the application was erased (a USB drop mid-write, on the bench). The stub may
-            # still run on a link that came back: one try to finish there, else the radio waits in its bootloader
+        if err is not None and _is(err, "UncommittedError"):
             log("stub     %s" % err)
-            log("stub     trying to finish the install through the stub, in case it still runs")
-            rc, err2 = _call(stubtool, argv(board.id, path, port, backup_dir, attach=True))
-            if err2 is not None:
-                log("stub     the stub did not finish it: %s" % err2)
-                log("stub     NOT INSTALLED: the radio has no committed application and starts in its bootloader (DFU) "
-                    "until an install finishes. Run the same rfoundry flash again without --route: with the radio in DFU "
-                    "it takes the bootloader route (--stock FILE if it asks for the key or the codec)")
-            else:
-                log("stub     the stub finished the install")
+            log("stub     NOT INSTALLED: the radio has no complete firmware. Keep it on and connected, and run the same "
+                "rfoundry flash command again: it carries on through the loader. If the radio was switched off, it "
+                "starts in its bootloader (DFU): then run rfoundry flash without --route, which takes the bootloader "
+                "route (--stock FILE if it asks for the key or the codec)")
         elif err is not None:
             log("stub     %s" % err)
         return rc

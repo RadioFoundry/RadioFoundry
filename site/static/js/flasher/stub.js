@@ -14,7 +14,7 @@
 
 import { be32, concat, crc32, equal, le32, sleep, u32le } from "./bytes.js";
 import { decodeBlock } from "./lz4.js";
-import { Link, LinkError } from "./link.js";
+import { CableError, Link, LinkError } from "./link.js";
 import * as protect from "./protect.js";
 
 // USB-serial chips known to take the boot ROM load well (adapter.js names a cable by these)
@@ -32,6 +32,44 @@ export class StubError extends Error {
 export class FrameError extends StubError {}
 // The NAND's ECC failed on the sector being read (status ECC): not worth asking again
 class EccError extends StubError {}
+// An install stopped after its first write and its tries ran out: the radio has no complete firmware, and the loader
+// still runs, so Try Again (the same write against the same loader) finishes it
+export class UncommittedError extends StubError {
+	constructor(message, cause) {
+		super(message, "uncommitted");
+		this.cause = cause;
+	}
+}
+
+// The link check (stubtool.py check_link; a failure is CableError "unreliable", with nothing erased or written): full-size frames to the radio and CRC-checked reads back, at least
+// LINK_CHECK_ROUNDS rounds and until LINK_CHECK_BYTES moved or LINK_CHECK_MS passed; LINK_CHECK_LOST lost replies pass
+export const LINK_CHECK_BYTES = 256 * 1024, LINK_CHECK_MS = 5000, LINK_CHECK_ROUNDS = 2, LINK_CHECK_LOST = 1;
+export const INSTALL_TRIES = 3;	// runs of the one write path in an install, the first included (stubtool.py INSTALL_TRIES)
+
+// Run an install through its one write path (write(): only the sectors that differ are written, each checked) and, when
+// it stops after its first write, get the link back and run it again, up to `tries` times: the loader still runs from
+// RAM and holds the radio's power, and the next run writes only what still differs. A failure before the first write
+// (the link check, a refusal) or a stop by the user ends it at once. The last failure is an UncommittedError.
+export async function keepWriting(stub, write, { tries = INSTALL_TRIES, log = () => {} } = {}) {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await write();
+		} catch (e) {
+			if (!stub.touched || e instanceof UncommittedError || e.message === "stopped") throw e;
+			let last = e;
+			if (attempt < tries) {
+				log(`the install stopped (${e.message}); the loader still runs, so the install carries on (try ${attempt + 1} of ${tries})`);
+				try {
+					await stub.reconnect();
+					continue;
+				} catch (e2) {
+					last = e2;
+				}
+			}
+			throw new UncommittedError(`the install stopped after it started writing (${last.message}), and ${tries} tries did not finish it`, last);
+		}
+	}
+}
 
 export const SECTOR = 4096, PAGE = 256, WINDOW = 16, PACK = 16, CHUNK = 1024, ROM_BLOCK = 256;
 export const OK = 0x05, BADSUM = 0x0A, BADOP = 0x0B, SPITIMEOUT = 0x0C, TOOLONG = 0x0E, NOWEL = 0x0F;
@@ -188,6 +226,84 @@ export class Stub {
 		// configure() gets: every erase and program checks them before it is sent
 		this.protect = [];
 		this.noise = null;	// {bytes, ms} once a wait for a quiet line gave up (drain)
+		this.touched = false;	// an install erased or wrote flash: from here a failure leaves the radio without firmware
+	}
+
+	// ---- the link check before an install's first erase, and the way back to the loader after a stop
+
+	// The payload of checkLink's frames to the radio: a WRITE's on a protocol 7 stub, else the longest the stub takes
+	probeLen() {
+		return this.sectorOp ? SECTOR + 10 : this.info?.maxPayload || CHUNK + 8;
+	}
+
+	// checkLink's read: `count` sectors of the program flash streamed (op 09, uncompressed), each checked against the
+	// radio's CRC (FrameError if one doesn't match). Resolves the bytes they took on the cable.
+	async linkBlocks(count) {
+		const m = MEM.progmem;
+		this.s.clear();
+		const payload = concat(be32(m.base), memArgs(m, true), be32(0), new Uint8Array([count, 0]));
+		await this.s.write(concat(new Uint8Array([0x02, 0x09, 0, payload.length, sum8(payload), 0x03]), payload));
+		let moved = 0;
+		for (let i = 0; i < count; i++) {
+			const [status, r] = await this.readFrame(i === 0 ? 3000 : 1500);
+			if (status !== OK) throw new StubError(`the link check's read was refused: status 0x${status.toString(16)}`);
+			if (r.length < 7 || r.length !== 7 + ((r[5] << 8) | r[6])) throw new FrameError("sector record malformed");
+			if (!unpack(u32be(r, 0), r[4], r.subarray(7))) throw new FrameError("a sector does not match the radio's CRC");
+			moved += r.length + 6;
+		}
+		return moved;
+	}
+
+	// Before an install's first erase: full-size frames to the radio (op 0E with a flag no stub takes, refused with BADOP
+	// once its checksum checked out: nothing is written) and streamed reads back, each checked by CRC. A damaged frame,
+	// a CRC that doesn't match or more than LINK_CHECK_LOST lost replies throw CableError "unreliable", with the radio as
+	// it was.
+	async checkLink() {
+		const t0 = Date.now(), n = this.probeLen();
+		let moved = 0, rounds = 0, lost = 0;
+		const bad = async (why, damaged) => {
+			this.retried++;
+			if (damaged || lost >= LINK_CHECK_LOST) {
+				throw new CableError("unreliable", `the cable or USB link to the radio is unreliable (${why}, after ${moved >> 10} KB): nothing was erased or written`);
+			}
+			lost++;
+			this.log(`link check: ${why}, once more`);
+			await this.drain(300);
+		};
+		while (rounds < LINK_CHECK_ROUNDS || (moved < LINK_CHECK_BYTES && Date.now() - t0 < LINK_CHECK_MS)) {
+			rounds++;
+			for (let i = 0; i < 4; i++) {
+				const junk = new Uint8Array(n - 10);
+				crypto.getRandomValues(junk);
+				try {
+					await this.request(0x0E, concat(new Uint8Array(4), new Uint8Array([0x80, 0]), new Uint8Array(4), junk), { retries: 0, timeout: 2000 });
+					throw new StubError("the loader took the link check's frame: nothing was erased or written");
+				} catch (e) {
+					if (e.status === BADOP) moved += n + 12;
+					else if (e.status !== undefined || !(e instanceof StubError) || e.message.startsWith("the loader took")) throw e;
+					else await bad(e.message.replace(/^.*\((.*)\)$/, "$1"), !e.message.includes("no or malformed reply header"));
+				}
+			}
+			try {
+				moved += await this.linkBlocks(8);
+			} catch (e) {
+				if (!(e instanceof FrameError)) throw e;
+				await bad(e.message, !e.message.includes("no or malformed"));
+			}
+		}
+		this.log(`link check: ${moved >> 10} KB both ways in ${((Date.now() - t0) / 1000).toFixed(1)} s, every frame intact`);
+	}
+
+	// After an install stopped mid-write: the loader still runs from RAM. Let it finish what it was doing, drop what came
+	// late and get a HELLO back
+	async reconnect() {
+		await sleep(300);
+		await this.drain(300);
+		try {
+			await this.hello({ retries: 3 });
+		} catch (e) {
+			if (!(await this.attach())) throw e;
+		}
 	}
 
 	async readExact(n, timeout) {
@@ -826,6 +942,8 @@ export class Stub {
 		const todo = (await this.verify("progmem", data, start)).filter((a) => !kept(a));
 		for (let a = start; a < start + data.length; a += SECTOR) onSector(a, kept(a) ? "kept" : todo.includes(a) ? "todo" : "same");
 		const order = todo.filter((a) => a !== appStart).concat(todo.includes(appStart) ? [appStart] : []);
+		if (order.length && !this.touched) await this.checkLink();	// nothing erased yet: a damaging link stops here
+		if (order.length) this.touched = true;
 		for (const a of order) {
 			if (signal?.aborted) throw new StubError("stopped");
 			const sec = data.subarray(a - start, a - start + SECTOR);

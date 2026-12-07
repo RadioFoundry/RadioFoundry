@@ -1101,7 +1101,9 @@ def cmd_flash_serial(args, board, man, app, slot):
             offered = sf.stub_offered(dev)
             say("radio    RadioFoundry running on %s: board %s, git %s, codec %s, stub entry %s"
                 % (dev, probe.get("board"), probe.get("git"), probe.get("codec"), "yes" if offered else "no"))
-    route, why = sf.choose_route(args.route, probe, offered)
+    left = (bool(dev) and not probe and not args.no_probe and args.route != sf.BOOTLOADER
+            and sf.stub_left_running(dev, board.id))
+    route, why = sf.choose_route(args.route, probe, offered, left)
     say("route    %s: %s" % (route.upper(), why))
     mode, cwhy, risk, expect_codec, source = sf.decide_codec(board, route, args.codec, slot is not None,
                                                              stock is not None, probe)
@@ -1140,7 +1142,7 @@ def cmd_flash_serial(args, board, man, app, slot):
     try:
         if route == sf.STUB:
             written, same = sf.flash_stub(dev, raw, log=lambda m: say("         " + m),
-                                          progress=_progress("changed sectors"))
+                                          progress=_progress("changed sectors"), board_id=board.id)
             say("done     %d sector(s) written, %d unchanged, every one checked by CRC; the radio restarts into RadioFoundry %s"
                 % (written, same, man.get("version")))
         else:

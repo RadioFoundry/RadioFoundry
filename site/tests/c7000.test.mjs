@@ -11,8 +11,8 @@ import { join } from "node:path";
 
 import { crc32, equal, sha256 } from "../static/js/flasher/bytes.js";
 import { decodeBlock, encodeBlock } from "../static/js/flasher/lz4.js";
-import { Stub, stubImages, StubError, DONE_LED, univFits, univLayout, romSignOffs } from "../static/js/flasher/stub.js";
-import { Link, probe } from "../static/js/flasher/link.js";
+import { Stub, stubImages, StubError, DONE_LED, univFits, univLayout, romSignOffs, keepWriting, UncommittedError } from "../static/js/flasher/stub.js";
+import { CableError, Link, probe } from "../static/js/flasher/link.js";
 import * as c7 from "../static/js/flasher/c7000.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options } from "../static/js/flasher/fakec7000.js";
 import { stockVersion } from "../static/js/flasher/usmart.js";
@@ -578,6 +578,48 @@ test("RadioFoundry path: no buttons, keep the codec, write only what changed", a
 	const res = await s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end });
 	assert.deepEqual(res, { written: 1, same: 63 });
 	assert.ok(equal(r.progmem.subarray(0xE8000), before), "codec slot kept");
+});
+
+test("the link check before the first erase, and an install carried on through the loader after a drop", async (t) => {
+	for (const stubWrite of [true, false]) {
+		const { sim, r } = await radio("rfoundry", { stubWrite, faults: { probeDamage: 1 } });
+		t.after(() => r.stop());
+		r.powerOn();
+		await new Promise((ok) => setTimeout(ok, 800));
+		const s = new Stub(r.stream, { log: quiet });
+		await s.enterFromRFoundry(stubs.image);
+		await s.configure(C.boards.dm1801pro.stub_board, C.led);
+		const image = r.progmem.slice(0xC000, 0xC000 + 0x40000);
+		for (const off of [0x1000, 0x5000, 0x9000, 0x0]) image[off + 7] ^= 0xFF;
+		const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
+		const opts = { appStart: C.app_start, appEnd: C.app_end };
+		const before = r.progmem.slice();
+		// a damaged frame in the check: nothing erased or written, the cable named
+		await assert.rejects(keepWriting(s, () => s.writeProgram(data, start, opts)),
+			(e) => e instanceof CableError && e.code === "unreliable", `v${stubWrite ? 7 : 6}: the check stops the install`);
+		assert.ok(equal(r.progmem, before) && !s.touched, "nothing erased or written");
+		// a drop after the first write: the same install carries on and writes only what still differs
+		const write = r.stream.write.bind(r.stream);
+		let n = 0;
+		r.stream.write = async (b) => {
+			if (s.touched && ++n === 3) throw new Error("the device has been lost");
+			return write(b);
+		};
+		const logs = [];
+		await keepWriting(s, () => s.writeProgram(data, start, opts), { log: (m) => logs.push(m) });
+		assert.ok(equal(r.progmem.subarray(start, start + data.length), data), "image written");
+		assert.ok(logs.some((m) => /carries on/.test(m)), logs.join("\n"));
+		// a link that stays down: no firmware, the loader still runs; Try Again (the same write) finishes
+		image[0x2007] ^= 0xFF;
+		const [, data2] = c7.target(sim.c, "dm1801pro", image, null);
+		r.stream.write = async (b) => { if (b.length > 200) throw new Error("the device has been lost"); return write(b); };
+		await assert.rejects(keepWriting(s, () => s.writeProgram(data2, start, opts)), (e) => e instanceof UncommittedError);
+		assert.equal(r.state, "stub", "the loader still runs");
+		r.stream.write = write;
+		assert.ok(await s.attach(), "Try Again finds the loader");
+		await keepWriting(s, () => s.writeProgram(data2, start, opts));
+		assert.ok(equal(r.progmem.subarray(start, start + data2.length), data2), "Try Again finished the install");
+	}
 });
 
 test("protocol 7 writes a sector in one request and checks its read-back CRC; protocol 6 keeps the SPI path", async (t) => {

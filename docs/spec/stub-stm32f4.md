@@ -327,6 +327,7 @@ The bootloader stays in DFU mode when the application's initial stack pointer at
 1. HELLO; the board from the radio's VERSION reply before the entry.
 2. SUMS over every sector that holds firmware-owned flash; plan the new content (section 8). Stop if nothing changed.
 3. Save any sector that also holds bytes the firmware doesn't own (an HR_C5000 board's sector 6) to a file outside git.
+   Then the link check (below), once per session.
 4. ERASE sector 3. From here on the bootloader stays in DFU at every power-on.
 5. ERASE and PROGRAM every other changed sector (4 KB pieces, blank pieces skipped).
 6. PROGRAM sector 3 from 0x0800C004.
@@ -337,7 +338,8 @@ The bootloader stays in DFU mode when the application's initial stack pointer at
 | Interrupted at | Next power-on | Recovery |
 |---|---|---|
 | before step 4 | RadioFoundry as before | none needed |
-| steps 4 to 8 | the bootloader in DFU, with no keys held | `rfoundry flash` (it needs the key: from the stock firmware file, since the radio can't run RadioFoundry to read it from the bootloader) |
+| steps 4 to 8, radio still on | the stub still runs and holds the power latch | the same command again: it attaches to the stub and carries on |
+| steps 4 to 8, radio switched off | the bootloader in DFU, with no keys held | `rfoundry flash` (it needs the key: from the stock firmware file, since the radio can't run RadioFoundry to read it from the bootloader) |
 | after step 8 | the new RadioFoundry | none needed |
 
 The bootloader (sectors 0-2) is never touched, so the bootloader route always stays.
@@ -346,10 +348,24 @@ On the bench, a host USB controller fault at step 5 dropped the link and the rad
 nothing committed). The host reports any failure from step 4 on as one error (`UncommittedError` in `f4stub.py`): the
 step reached, the cause, that the radio now starts in DFU, and both ways to finish. A failure once the commit word was
 sent says instead that the word may already be written, so the radio may start either way. A write that stalled keeps
-its cable advice in the cause, and a stop by hand prints the same note before it ends. `rfoundry flash` then attaches
-once, in case the stub still runs on a link that came back, and otherwise ends with "NOT INSTALLED" and a rerun
-without `--route`, which takes the bootloader route. A script that drives `stubtool.py` must stop on its exit code:
-a reset, a version read or a cleanup after a failed write hides this state.
+its cable advice in the cause, and a stop by hand prints the same note before it ends. A script that drives
+`stubtool.py` must stop on its exit code: a reset, a version read or a cleanup after a failed write hides this state.
+
+**Link check.** Before its first erase in a session the host sends full-size frames to the stub (an op no stub takes,
+refused with BADOP once its checksum checked out) and streams reads back, each checked by CRC-32: at least two rounds,
+then until 256 KB moved or 5 s passed. A damaged frame either way, a CRC that doesn't match or more than one lost
+reply stops the install with nothing erased or written, and the message names the cable: plug the radio straight into
+the computer, with no USB extension cable or hub. The check is shared with the HR_C7000 stub (`stubtool.check_link`,
+`stub.js` `checkLink`).
+
+**Carrying on.** The stub runs from RAM and holds the power latch, and a lost link doesn't reset it, so a failure after
+the first erase is not the end. The host reconnects (HELLO, or the port that came back) and runs the same write again:
+the plan is made afresh from SUMS, only the sectors that still differ are written, and the commit word stays last. Three
+runs in all (`stubtool.keep_installing`, `stub.js` `keepWriting`). After the last the message says the radio has no
+complete firmware, not to switch it off, and to run the same command again. A rerun finds no debug link but a stub
+that answers HELLO: `rfoundry_enter` attaches to it, and `rfoundry flash` takes the stub route for it. The web flasher
+keeps the stub running on such a failure and offers Try Again; only a failure before the first erase resets the radio.
+The radio's screen shows "Do Not Power Off" / "Exit with the PC" while the stub runs.
 
 A request in steps 5 and 6 that gets no clean reply (lost, cut or damaged, not a refusal) is not the end of the
 install. The stub may have done it, and a PROGRAM over bytes already written is refused (not blank), so the host
@@ -431,7 +447,7 @@ Then, with RadioFoundry running (PORT is its USB serial port, `/dev/cu.usbmodemâ
 | Step | Command | Pass |
 |---|---|---|
 | 1 | `python3 tools/rfoundry_debug.py version` | `board=` the radio's name, `git=` the build just flashed |
-| 2 | `python3 stub/stubtool.py PORT --rfoundry-enter --peek 0x08000000:64` | "STM32F4 stub v4: 1024 KB flash, RDP byte 0x55, not configured yet, USB adopted from RadioFoundry" (or "enumerated again"), "stub configured for <radio name>: SPI flash 16384 KB (JEDEC ef4018)", then 64 bytes; the screen shows "PC Loader Connected" |
+| 2 | `python3 stub/stubtool.py PORT --rfoundry-enter --peek 0x08000000:64` | "STM32F4 stub v4: 1024 KB flash, RDP byte 0x55, not configured yet, USB adopted from RadioFoundry" (or "enumerated again"), "stub configured for <radio name>: SPI flash 16384 KB (JEDEC ef4018)", then 64 bytes; the screen shows "Do Not Power Off" |
 | 3 | the same output | the bytes are the bootloader's vector table (not all 00 or FF): CPU reads from SRAM work at RDP 1 |
 | 4 | `python3 stub/stubtool.py PORT --attach --board <id> --progmem ~/flash.bin` | 1 MB, sha256 printed |
 | 5 | `python3 stub/stubtool.py PORT --attach --board <id> --verify-progmem ~/flash.bin` | identical |

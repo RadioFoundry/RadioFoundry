@@ -46,7 +46,7 @@ import { groups as variantGroups } from "./variant.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options } from "./fakec7000.js";
 import { APP_ENTRY } from "./iap.js";
 import { slotBytes, locateCodec } from "./c7000.js";
-import { Stub, StubError } from "./stub.js";
+import { Stub, StubError, keepWriting } from "./stub.js";
 import { F4Stub, f4Image, registerShort, withCodec } from "./f4stub.js";
 import { f4LoaderReader } from "./readers.js";
 import * as openfw from "./openfw.js";
@@ -2402,7 +2402,9 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			started = flashStarted(what);
 			await stub.configure();	// the radio's board record, its echo checked before any write
 			prog.set(0, 1, t("flash.f4.reading"));
-			const r = await stub.writeImage(f4Board().owned, segs, {
+			// the link check before the first erase, then the one write path; a stop past the first erase carries on
+			// through the same loader (keepWriting), writing only what still differs, the commit word last
+			const r = await keepWriting(stub, () => stub.writeImage(f4Board().owned, segs, {
 				// bytes in a rewritten sector that aren't the firmware's (no radio has them since the codec moved): a copy first
 				onKept: async (sec) => {
 					const file = `${S.board.id}_sector${sec.index}_${hex(sec.addr)}.bin`;
@@ -2412,7 +2414,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 				progress: (done, todo) => {
 					if (done > 0) flashMark(started, "first_byte");
 					prog.set(done, todo, t("flash.f4.writing", { done, todo }));
-				} });
+				} }), { log: log.add });
 			flashMark(started, "last_byte");
 			prog.set(1, 1, t("flash.c7.write.verified"));
 			S.stubResult = t(r.written ? "flash.f4.ok" : "flash.f4.same", r);
@@ -2434,9 +2436,30 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 				openFallback();
 				return;
 			}
-			// the radio restarted from the loader: it runs its firmware as before, or, once the loader erased sector 3, it
-			// starts in its bootloader, where the bootloader route finishes the install. Only a loader that doesn't
-			// answer is tried again
+			// Past the first erase the radio has no complete firmware: the loader still runs and holds its power, so it is
+			// not restarted. The radio stays on, and Try Again carries on through the same loader; the bootloader route
+			// stays below for a radio that was switched off anyway
+			if (stub.touched) {
+				const again = button(t("flash.f4.again"), async () => {
+					again.disabled = true;
+					if (await stub.attach()) {
+						status.replaceChildren();
+						return install();
+					}
+					again.disabled = false;
+					status.replaceChildren(notice(t("flash.f4.failed", { error: t("flash.c7.write.lost") }), "bad"),
+						h("div", { class: "notice action" }, h("p", {}, h("b", {}, t("flash.stub.no_firmware_title"))), h("p", {}, t("flash.stub.no_firmware"))),
+						h("p", {}, t("flash.f4.after_fail")), reportLine());
+				}, { primary: true });
+				status.replaceChildren(...h("div", {}, errorNotice(t("flash.f4.failed", { error: errorText(e) })),
+					h("div", { class: "notice action" }, h("p", {}, h("b", {}, t("flash.stub.no_firmware_title"))), h("p", {}, t("flash.stub.no_firmware"))),
+					h("p", {}, t("flash.f4.after_fail")), helpLink()).childNodes);
+				S.forward(again);
+				openFallback();
+				return;
+			}
+			// nothing was erased: the radio restarts from the loader and runs its firmware as before. Only a loader that
+			// doesn't answer is tried again
 			let restarted = false;
 			try {
 				await stub.resetChip();
@@ -2445,7 +2468,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			if (restarted) {
 				try { await stub.s.close?.(); } catch (err) { /* gone */ }
 				status.replaceChildren(...h("div", {}, errorNotice(t("flash.f4.failed", { error: errorText(e) })),
-					h("p", {}, t(stub.erased ? "flash.f4.failed_bootloader" : "flash.f4.guard_restarted")), helpLink()).childNodes);
+					h("p", {}, t("flash.f4.guard_restarted")), helpLink()).childNodes);
 				S.forward(null);
 				openFallback();
 				return;
@@ -2456,11 +2479,11 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 					status.replaceChildren();
 					return install();
 				}
-				status.replaceChildren(notice(t("flash.f4.failed", { error: t("flash.c7.write.lost") }), "bad"), h("p", {}, t("flash.f4.after_fail")), reportLine());
+				status.replaceChildren(notice(t("flash.f4.failed", { error: t("flash.c7.write.lost") }), "bad"), h("p", {}, t("flash.f4.guard_leave")), reportLine());
 				S.forward(null);
 			}, { primary: true });
 			status.replaceChildren(...h("div", {}, errorNotice(t("flash.f4.failed", { error: errorText(e) })),
-				h("p", {}, t("flash.f4.after_fail")), helpLink()).childNodes);
+				h("p", {}, t("flash.f4.guard_leave")), helpLink()).childNodes);
 			S.forward(again);
 			openFallback();
 		}
