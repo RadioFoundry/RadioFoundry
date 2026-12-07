@@ -154,6 +154,8 @@ def _run_on(radio, bench, freq, cc, tg, calls, radio_ts, cc_offset, expect_up, m
         if restore_monitor:
             radio.link.monitor(True)
             radio.link.monitor(False)
+            radio.wait_for(lambda x: x.get("dmr.hear_all_latch") != "1", timeout=2, sections=("dmr",),
+                           what="digital monitor back off")
         radio.link.clear_temporary()
     if job.returncode not in (0, None):
         text = "".join(job.lines)
