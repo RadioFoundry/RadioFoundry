@@ -1154,7 +1154,7 @@ static void test_deregister_no_answer(void)
 	setup(T3_OPT_PRIVATE, true);
 	al.nrand_wait = 15;
 	camp_registered(&ms);
-	uint32_t deadline = T + 2000; // T_Dereg, Annex A
+	uint32_t deadline = T + T3_DEREG_MS;
 	CHECK(t3_ms_deregister(&ms, T), "de-registration starts");
 	frames(&ms, 33);
 	T = deadline - 1u;
