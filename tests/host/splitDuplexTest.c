@@ -444,7 +444,7 @@ static void test_outbound(void)
 	bsOutboundNext(&o, 2, t, &b, &c, &lc);
 	CHECK(b.kind == DMR_BURST_IDLE && c.at == 1 && c.tc == 1);	// TS1 busy, in the CACH before outbound TS2
 	bsOutboundNext(&o, 1, t, &b, &c, &lc);
-	CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == 0 && lc != NULL && memcmp(lc, elc, 9) == 0);
+	CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == 0 && lc != NULL && memcmp(lc, hdr.payload, 9) == 0);
 	bsOutboundNext(&o, 1, t, &b, &c, &lc);
 	CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == 1 && lc == NULL && b.payload[0] == 0xA1);
 	// Underrun: silence at the next positions, counted once, A gets the header's LC
@@ -457,8 +457,13 @@ static void test_outbound(void)
 		}
 	}
 	CHECK(o.slot[0].underruns == 1 && o.st.silence == 5);
-	// The host gone for 500 ms: our terminator, then idle
+	// The host gone for 500 ms: finish this superframe, send our terminator, then idle
 	t += BS_OUT_STREAM_LOST_MS;
+	for (uint8_t i = 1; i <= 5; i++) {
+		bsOutboundNext(&o, 1, t, &b, &c, &lc);
+		CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == i);
+		t += 60;
+	}
 	bsOutboundNext(&o, 1, t, &b, &c, &lc);
 	CHECK(b.kind == DMR_BURST_TERMINATOR_LC && memcmp(b.payload, hdr.payload, 9) == 0 && o.st.closed == 1);
 	bsOutboundNext(&o, 1, t, &b, &c, &lc);
@@ -472,6 +477,32 @@ static void test_outbound(void)
 	CHECK(b.kind == DMR_BURST_VOICE_LC_HEADER);
 	bsOutboundNext(&o, 2, t, &b, &c, &lc);
 	CHECK(b.kind == DMR_BURST_TERMINATOR_LC);
+	// A repeated header after voice started is still the same call, so the next voice remains B.
+	bsOutboundReset(&o);
+	bsOutboundPush(&o, 1, &hdr, NULL, t);
+	bsOutboundPush(&o, 1, &a0, elc, t);
+	bsOutboundPush(&o, 1, &hdr, NULL, t);
+	bsOutboundPush(&o, 1, &v1, NULL, t);
+	bsOutboundNext(&o, 1, t, &b, &c, &lc);
+	CHECK(b.kind == DMR_BURST_VOICE_LC_HEADER);
+	bsOutboundNext(&o, 1, t, &b, &c, &lc);
+	CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == 0);
+	bsOutboundNext(&o, 1, t, &b, &c, &lc);
+	CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == 1 && b.payload[0] == 0xA1);
+	// Voice without a new header after a terminated call is not a new network call.
+	bsOutboundReset(&o);
+	bsOutboundPush(&o, 1, &hdr, NULL, t);
+	bsOutboundPush(&o, 1, &term, NULL, t);
+	bsOutboundNext(&o, 1, t, &b, &c, &lc);
+	CHECK(b.kind == DMR_BURST_VOICE_LC_HEADER);
+	bsOutboundNext(&o, 1, t, &b, &c, &lc);
+	CHECK(b.kind == DMR_BURST_TERMINATOR_LC);
+	bsOutboundPush(&o, 1, &a0, elc, t + 60);
+	bsOutboundPush(&o, 1, &term, NULL, t + 60);
+	bsOutboundNext(&o, 1, t + 60, &b, &c, &lc);
+	CHECK(b.kind == DMR_BURST_IDLE);
+	bsOutboundReset(&o);
+	bsOutboundNext(&o, 1, t, &b, &c, &lc);
 	dmr_tx_burst_t csbk = lcb(DMR_BURST_CSBK, 0x22);
 	bsOutboundPush(&o, 2, &csbk, NULL, t);
 	bsOutboundNext(&o, 2, t + BS_OUT_WAIT_MS - 1, &b, &c, &lc);
@@ -871,6 +902,74 @@ static int air_find(unsigned from, int8_t ts, uint8_t kind, int index)
 	return -1;
 }
 
+static void test_net_voice_order(void)
+{
+	static const char *const input[] = { "ABBCDEF", "ABDEF", "ABCDE", "AABCDEF" };
+	uint8_t f[33];
+
+	for (unsigned n = 0; n < sizeof(input) / sizeof(input[0]); n++) {
+		session(&ssim_modem);
+		CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3 }, 4) == 0);
+		lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f);
+		net(MMDVM_DMR_DATA1, 0x41, f);
+		for (const char *p = input[n]; *p; p++) {
+			uint8_t index = (uint8_t)(*p - 'A');
+
+			voice_frame(index, (uint8_t)(0x10 + index), LC1, f);
+			net(MMDVM_DMR_DATA1, index ? index : 0x20, f);
+		}
+		lc_frame(DMR_TYPE_TERMINATOR_LC, LC1, f);
+		net(MMDVM_DMR_DATA1, 0x42, f);
+		run_ms(800);
+		char air[16] = { 0 };
+		unsigned count = 0;
+		for (unsigned i = 0; (i < ssim.air_n) && (count + 1 < sizeof(air)); i++) {
+			const ssim_air_t *a = &ssim.air[i];
+
+			if (a->ts == 1 && a->b.kind == DMR_BURST_VOICE) {
+				air[count++] = (char)('A' + a->b.voice_index);
+				CHECK(a->b.payload[0] == (strchr(input[n], air[count - 1]) ?
+			      0x10 + a->b.voice_index : 0xB9));
+			} else if (a->ts == 1 && a->b.kind == DMR_BURST_TERMINATOR_LC) {
+				air[count++] = 'T';
+			}
+		}
+		if (strcmp(air, "ABCDEFT") != 0) {
+			printf("split %s -> %s\n", input[n], air);
+		}
+		CHECK(strcmp(air, "ABCDEFT") == 0);
+	}
+
+	// The next header follows an old call ending at C. Its first received burst is zero-control B.
+	session(&ssim_modem);
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3 }, 4) == 0);
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f);
+	net(MMDVM_DMR_DATA1, 0x41, f);
+	for (uint8_t i = 0; i < 3; i++) {
+		voice_frame(i, (uint8_t)(0x10 + i), LC1, f);
+		net(MMDVM_DMR_DATA1, i ? i : 0x20, f);
+	}
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC2, f);
+	net(MMDVM_DMR_DATA1, 0x41, f);
+	voice_frame(1, 0x51, LC2, f);
+	net(MMDVM_DMR_DATA1, 0, f);
+	lc_frame(DMR_TYPE_TERMINATOR_LC, LC2, f);
+	net(MMDVM_DMR_DATA1, 0x42, f);
+	run_ms(1100);
+	int index = -1;
+	for (unsigned i = 0; i < ssim.air_n; i++) {
+		const ssim_air_t *a = &ssim.air[i];
+
+		if (a->ts == 1 && a->b.kind == DMR_BURST_VOICE && a->b.payload[0] == 0x51) {
+			index = a->b.voice_index;
+		}
+	}
+	if (index != 1) {
+		printf("split new call's B -> index %d\n", index);
+	}
+	CHECK(index == 1);
+}
+
 // An SFR mode that says it's active (hotspotSfr.c is not linked here)
 static bool fsfr_on;
 static bool fsfr_active(void) { return fsfr_on; }
@@ -1016,11 +1115,12 @@ static void test_tx_half(void)
 
 	// Full: the 17th burst on a slot gets NAK 5 and the overflow flag once
 	from = out_count;
-	voice_frame(0, 0x55, LC1, f);
 	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, idle);
 	net(MMDVM_DMR_DATA1, 0x41, idle);
 	for (int i = 0; i < 16; i++) {
-		net(MMDVM_DMR_DATA1, (i % 6 == 0) ? 0x20 : (uint8_t)(i % 6), f);
+		uint8_t index = (uint8_t)(i % 6);
+		voice_frame(index, 0x55, LC1, f);
+		net(MMDVM_DMR_DATA1, index ? index : 0x20, f);
 	}
 	CHECK(nak_of(MMDVM_DMR_DATA1, from) == MMDVM_NAK_FULL);
 	host(MMDVM_GET_STATUS, NULL, 0);
@@ -1083,6 +1183,104 @@ static void test_tx_half(void)
 	from = out_count;
 	net(MMDVM_DMR_DATA1, 0x41, idle);
 	CHECK(nak_of(MMDVM_DMR_DATA1, from) == MMDVM_NAK_WRONG_MODE);
+}
+
+static void test_net_termination(void)
+{
+	uint8_t f[33];
+
+	for (int scenario = 0; scenario < 3; scenario++) {
+		session(&ssim_modem);
+		CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3 }, 4) == 0);
+		lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f);
+		net(MMDVM_DMR_DATA1, 0x41, f);
+		int voices = (scenario == 2) ? BS_OUT_DEPTH - 1 : 3;
+		for (int i = 0; i < voices; i++) {
+			uint8_t index = (uint8_t)(i % 6);
+
+			voice_frame(index, 0x11, LC1, f);
+			net(MMDVM_DMR_DATA1, (index == 0) ? 0x20 : index, f);
+		}
+		if (scenario == 1) {
+			run_ms(1000);
+		}
+		if (scenario != 0) {
+			lc_frame(DMR_TYPE_TERMINATOR_LC, LC1, f);
+			int from = out_count;
+
+			net(MMDVM_DMR_DATA1, 0x42, f);
+			if (scenario == 2) {
+				CHECK(nak_of(MMDVM_DMR_DATA1, from) == MMDVM_NAK_FULL);
+				run_ms(300);
+				from = out_count;
+				net(MMDVM_DMR_DATA1, 0x42, f);
+				CHECK(out_count == from);	// accepted retry
+			}
+		}
+		if (scenario != 1) {
+			lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC2, f);
+			net(MMDVM_DMR_DATA1, 0x41, f);
+			lc_frame(DMR_TYPE_TERMINATOR_LC, LC2, f);
+			net(MMDVM_DMR_DATA1, 0x42, f);
+		}
+		run_ms(1700);
+		int h1 = air_find(0, 1, DMR_BURST_VOICE_LC_HEADER, -1);
+		int t1 = air_find(0, 1, DMR_BURST_TERMINATOR_LC, -1);
+
+		CHECK(h1 >= 0 && t1 > h1 && memcmp(ssim.air[t1].b.payload, LC1, 9) == 0);
+		int f1 = air_find(0, 1, DMR_BURST_VOICE, 5);
+
+		CHECK(f1 >= 0 && t1 > f1);
+		if (scenario == 1) {
+			CHECK(t1 >= 0 && air_find((unsigned)t1 + 1, 1, DMR_BURST_TERMINATOR_LC, -1) < 0);
+		} else if (h1 >= 0 && t1 >= 0) {
+			int h2 = air_find((unsigned)h1 + 1, 1, DMR_BURST_VOICE_LC_HEADER, -1);
+			int t2 = air_find((unsigned)t1 + 1, 1, DMR_BURST_TERMINATOR_LC, -1);
+
+			CHECK(h2 > t1 && t2 > h2 && memcmp(ssim.air[t2].b.payload, LC2, 9) == 0);
+			CHECK(t2 >= 0 && air_find((unsigned)t2 + 1, 1, DMR_BURST_TERMINATOR_LC, -1) < 0);
+			CHECK(ssim.air[t1].b.host_crc == (scenario == 2));
+		}
+	}
+}
+
+static void test_net_embedded_lc(void)
+{
+	const uint8_t *calls[] = { LC1, LC2 };
+	uint8_t f[33];
+
+	session(&ssim_modem);
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3 }, 4) == 0);
+	int from = out_count;
+	// Both calls queue on the same slot before the outbound consumes the first A.
+	for (unsigned call = 0; call < 2; call++) {
+		lc_frame(DMR_TYPE_VOICE_LC_HEADER, calls[call], f);
+		net(MMDVM_DMR_DATA1, MMDVM_DMR_SYNC_DATA | DMR_TYPE_VOICE_LC_HEADER, f);
+		for (uint8_t i = 0; i < 6; i++) {
+			voice_frame(i, (uint8_t)(0x10 + 0x20 * call + i), calls[call], f);
+			net(MMDVM_DMR_DATA1, (i == 0) ? MMDVM_DMR_SYNC_AUDIO : i, f);
+		}
+		lc_frame(DMR_TYPE_TERMINATOR_LC, calls[call], f);
+		net(MMDVM_DMR_DATA1, MMDVM_DMR_SYNC_DATA | DMR_TYPE_TERMINATOR_LC, f);
+	}
+	CHECK(nak_of(MMDVM_DMR_DATA1, from) < 0);
+	run_ms(1200);
+
+	unsigned air = 0;
+	for (unsigned call = 0; call < 2; call++) {
+		int h = air_find(air, 1, DMR_BURST_VOICE_LC_HEADER, -1);
+		CHECK(h >= 0 && memcmp(ssim.air[h].b.payload, calls[call], 9) == 0);
+		if (h < 0) {
+			return;
+		}
+		int a = air_find((unsigned)h + 1, 1, DMR_BURST_VOICE, 0);
+		int t = air_find((unsigned)h + 1, 1, DMR_BURST_TERMINATOR_LC, -1);
+		CHECK(a > h && t > a && ssim.air[a].emb_lc_valid && memcmp(ssim.air[a].emb_lc, calls[call], 9) == 0);
+		if (t < 0) {
+			return;
+		}
+		air = (unsigned)t + 1;
+	}
 }
 
 static void test_tx_guard(void)
@@ -1549,6 +1747,7 @@ static void test_sched(void)
 	uint8_t term[33];
 	lc_frame(DMR_TYPE_TERMINATOR_LC, LC1, term);
 	CHECK(sched_cmd(g + 14u, 1, 0x42, term) == SPLIT_SCHED_QUEUED);
+	CHECK(sched_cmd(g + 14u, 1, 0x42, term) == SPLIT_SCHED_REPLACED);
 	// Inbound slot 2 data in a TS2 slot, sent twice: the second replaces the first
 	uint8_t d[33], info[12] = { 0x01, 0x02, 0x03 };
 	data_frame(DMR_TYPE_CSBK, info, 12, d);
@@ -1566,6 +1765,7 @@ static void test_sched(void)
 	}
 	int tm = air_find(air0, 1, DMR_BURST_TERMINATOR_LC, -1);
 	CHECK(tm >= 0 && ssim.air[tm].counter + v.cbase == g + 14u);
+	CHECK(tm >= 0 && ssim.air[tm].b.host_crc && memcmp(ssim.air[tm].b.payload, LC1, 9) == 0);
 	int cs = air_find(air0, 2, DMR_BURST_CSBK, -1);
 	CHECK(cs >= 0 && ssim.air[cs].counter + v.cbase == g + 5u);
 	// Every slot on air since the key-up carries its CACH (idle or not), TS1 on even counters
@@ -1580,7 +1780,7 @@ static void test_sched(void)
 	CHECK(sched_cmd(c + 1u, slot_of(c + 1u), 0x43, d) == SPLIT_SCHED_LATE);
 	CHECK(sched_cmd(c - 4u, slot_of(c - 4u), 0x43, d) == SPLIT_SCHED_LATE);
 	const uint8_t *st = status();
-	CHECK(rd16(st + 32) == 9 && rd16(st + 34) == 2 && rd16(st + 36) == 1 && rd16(st + 38) == 1);
+	CHECK(rd16(st + 32) == 9 && rd16(st + 34) == 2 && rd16(st + 36) == 1 && rd16(st + 38) == 2);
 	CHECK(st[46] == (SPLIT_AL_ALIGNED | SPLIT_AL_BASE));
 
 	// DMR_DATA1 isn't taken in the scheduled stream
@@ -1965,6 +2165,9 @@ int main(void)
 	test_epoch();
 	test_normal();
 	test_tx_half();
+	test_net_termination();
+	test_net_voice_order();
+	test_net_embedded_lc();
 	test_tx_guard();
 	test_align();
 	test_sched();

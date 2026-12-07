@@ -314,9 +314,16 @@ static void testEngineNetwork(void)
 	CHECK(sfrEngineSpace(&e) == SFR_QUEUE_SIZE - 2, "space");
 	CHECK((sfrEngineOutboundSlot(&e, t + 30, &out) == SFR_TX_BURST) && (out.flags & SFR_BURST_FLAG_NET), "net header out");
 	CHECK((sfrEngineOutboundSlot(&e, t + 90, &out) == SFR_TX_BURST) && (memcmp(sfrEngineTxLc(&e), LC2, 9) == 0), "net voice with its LC");
+	// A repeated header after voice started is still the same call, so the next voice remains B.
+	b = data(DMR_TYPE_VOICE_LC_HEADER, LC2);
+	CHECK(sfrEngineNetBurst(&e, &b, NULL, t + 91) == 0, "repeated header");
+	b = voice(1, 0x55);
+	CHECK(sfrEngineNetBurst(&e, &b, NULL, t + 92) == 0, "voice B");
+	CHECK((sfrEngineOutboundSlot(&e, t + 150, &out) == SFR_TX_BURST) && out.kind == SFR_BURST_VOICE && out.type == 1 &&
+		out.payload[0] == 0x55, "voice B after repeated header");
 
 	// An RF call cuts in: what the network queued is dropped, the rest of its stream refused
-	b = voice(1, 0x55);
+	b = voice(2, 0x55);
 	sfrEngineNetBurst(&e, &b, NULL, t + 60);
 	b = voice(2, 0x55);
 	sfrEngineNetBurst(&e, &b, NULL, t + 120);
@@ -372,6 +379,40 @@ static void testEngineNetwork(void)
 	CHECK(sfrEngineSpace(&e) == 0, "no space");
 }
 
+static void testEngineVoicePlayout(void)
+{
+	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_HOTSPOT, SFR_FRAMING_AUTO, 0);
+	sfrEngine_t e;
+	sfrBurst_t b, out;
+	uint32_t t = 1000;
+
+	// A repeated RF call completes A-F before its terminator, including bursts missed on the inbound slot.
+	sfrEngineInit(&e, &cfg);
+	b = data(DMR_TYPE_VOICE_LC_HEADER, LC1);
+	CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, t) == SFR_RX_REPEATED, "RF header");
+	b = voice(2, 0x42);
+	CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, t + 60) == SFR_RX_REPEATED, "RF voice C");
+	b = data(DMR_TYPE_TERMINATOR_LC, LC1);
+	CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, t + 120) == SFR_RX_REPEATED, "RF terminator");
+	CHECK(sfrEngineOutboundSlot(&e, t + 30, &out) == SFR_TX_BURST && out.type == DMR_TYPE_VOICE_LC_HEADER,
+	      "RF header sent");
+	for (int n = 0; n < 6; n++)
+	{
+		CHECK(sfrEngineOutboundSlot(&e, t + 90 + (uint32_t)n * 60, &out) == SFR_TX_BURST &&
+		      out.kind == SFR_BURST_VOICE && out.type == n, "RF voice %d sent in sequence", n);
+	}
+	CHECK(sfrEngineOutboundSlot(&e, t + 450, &out) == SFR_TX_BURST && out.type == DMR_TYPE_TERMINATOR_LC,
+	      "RF terminator follows F");
+
+	// Network voice after a closed call is ignored until another header starts a call.
+	sfrEngineInit(&e, &cfg);
+	b = voice(0, 0x55);
+	CHECK(sfrEngineNetBurst(&e, &b, NULL, t) == 0, "orphan network voice accepted for filtering");
+	b = data(DMR_TYPE_TERMINATOR_LC, LC1);
+	CHECK(sfrEngineNetBurst(&e, &b, NULL, t + 1) == 0, "orphan terminator accepted for filtering");
+	CHECK(sfrEngineOutboundSlot(&e, t + 30, &out) == SFR_TX_NONE, "orphan network call stays off air");
+}
+
 static void testMmdvm(void)
 {
 	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_HOTSPOT, SFR_FRAMING_AUTO, 0);
@@ -415,6 +456,7 @@ static void testUplink(void)
 	sfrUplink_t u;
 	sfrBurst_t h = data(DMR_TYPE_VOICE_LC_HEADER, LC1), t = data(DMR_TYPE_TERMINATOR_LC, LC1), c = data(DMR_TYPE_CSBK, NULL);
 	sfrBurst_t v;
+	uint8_t fill;
 	uint32_t now = 1000;
 
 	sfrUplinkReset(&u);
@@ -422,32 +464,33 @@ static void testUplink(void)
 	// Every header goes up, then voice, then the terminator closes the call
 	for (int n = 0; n < 8; n++, now += 60)
 	{
-		CHECK(sfrUplinkBurst(&u, &h, true, now) == SFR_UP_SEND, "header %d", n);
+		CHECK(sfrUplinkBurst(&u, &h, LC1, now, &fill) == SFR_UP_SEND, "header %d", n);
 	}
 	for (int n = 0; n < 6; n++, now += 60)
 	{
 		v = voice(n, 0);
-		CHECK(sfrUplinkBurst(&u, &v, true, now) == SFR_UP_SEND, "voice %d", n);
+		CHECK(sfrUplinkBurst(&u, &v, LC1, now, &fill) == SFR_UP_SEND, "voice %d", n);
 	}
 	for (int n = 0; n < 3; n++, now += 60)
 	{
-		CHECK(sfrUplinkBurst(&u, &t, true, now) == SFR_UP_SEND, "terminator %d", n);
+		CHECK(sfrUplinkBurst(&u, &t, LC1, now, &fill) == SFR_UP_SEND, "terminator %d", n);
 	}
 	CHECK(!sfrUplinkLost(&u, now + 1000), "closed by its terminator: no DMR_LOST");
 
 	// Late entry: no LC yet, then a header made from it
 	v = voice(2, 0);
-	CHECK(sfrUplinkBurst(&u, &v, false, now) == 0, "voice without an LC waits");
+	CHECK(sfrUplinkBurst(&u, &v, NULL, now, &fill) == 0, "voice without an LC waits");
 	v = voice(3, 0);
-	CHECK(sfrUplinkBurst(&u, &v, true, now + 60) == (SFR_UP_SEND | SFR_UP_HEADER_FIRST), "header made first");
+	CHECK(sfrUplinkBurst(&u, &v, LC1, now + 60, &fill) == (SFR_UP_SEND | SFR_UP_HEADER_FIRST | SFR_UP_FILL) && fill == 0,
+	      "header and A-C made first");
 	v = voice(4, 0);
-	CHECK(sfrUplinkBurst(&u, &v, true, now + 120) == SFR_UP_SEND, "then voice");
+	CHECK(sfrUplinkBurst(&u, &v, LC1, now + 120, &fill) == SFR_UP_SEND, "then voice");
 	CHECK(!sfrUplinkLost(&u, now + 120 + SFR_UPLINK_LOST_MS), "not lost yet");
 	CHECK(sfrUplinkLost(&u, now + 121 + SFR_UPLINK_LOST_MS), "lost");
 	CHECK(!sfrUplinkLost(&u, now + 2000), "once");
 
 	// Data needs no header
-	CHECK(sfrUplinkBurst(&u, &c, false, now + 3000) == SFR_UP_SEND, "CSBK");
+	CHECK(sfrUplinkBurst(&u, &c, NULL, now + 3000, &fill) == SFR_UP_SEND, "CSBK");
 }
 
 // RS(12,9) over GF(2^8) (ETSI TS 102 361-1 B.3.6: field polynomial x^8 + x^4 + x^3 + x^2 + 1, generator roots
@@ -843,6 +886,7 @@ int main(void)
 	testEngineRepeat();
 	testEngineLossAndTot();
 	testEngineNetwork();
+	testEngineVoicePlayout();
 	testMmdvm();
 	testIdle();
 

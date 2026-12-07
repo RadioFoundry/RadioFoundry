@@ -316,6 +316,9 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 	// stream that was coming in refused
 	if (newCall)
 	{
+		e->netTxOpen = false;	// inbound RF keeps priority over a network stream
+		e->netTxHeader = false;
+		e->netVoiceOpen = false;
 		if (queueHas(e, SFR_BURST_FLAG_NET))
 		{
 			queueDropNet(e);
@@ -429,12 +432,23 @@ uint8_t sfrEngineNetBurst(sfrEngine_t *e, const sfrBurst_t *b, const uint8_t *lc
 		return SFR_MMDVM_NAK_RF_BUSY;
 	}
 
+	if (terminator && (e->count > 0))
+	{
+		const sfrBurst_t *tail = queueAt(e, e->count - 1);
+
+		if ((tail->flags & SFR_BURST_FLAG_NET) && (tail->kind == b->kind) && (tail->type == b->type) &&
+			(memcmp(tail->payload, b->payload, SFR_LC_LENGTH) == 0))
+		{
+			return 0;
+		}
+	}
+
 	if (e->count >= SFR_QUEUE_SIZE)
 	{
 		return SFR_MMDVM_NAK_FULL;
 	}
 
-	if (header || terminator)
+	if (header)
 	{
 		memcpy(e->netLc, b->payload, SFR_LC_LENGTH);
 	}
@@ -443,9 +457,19 @@ uint8_t sfrEngineNetBurst(sfrEngine_t *e, const sfrBurst_t *b, const uint8_t *lc
 		memcpy(e->netLc, lc, SFR_LC_LENGTH);
 	}
 
+	uint8_t tail = (e->head + e->count) % SFR_QUEUE_SIZE;
 	queuePush(e, b);
-	queueAt(e, e->count - 1)->flags |= SFR_BURST_FLAG_NET;
-	e->netStream = !terminator;
+	e->queue[tail].flags |= SFR_BURST_FLAG_NET;
+	if (b->kind == SFR_BURST_VOICE)
+	{
+		// A later call can arrive before this burst reaches the outbound slot.
+		memcpy(e->queuedNetLc[tail], e->netLc, SFR_LC_LENGTH);
+	}
+	// A delayed terminator must not mark the newer network stream as finished.
+	if (!terminator || !sfrLcKnown(e->netLc) || (memcmp(b->payload, e->netLc, SFR_LC_LENGTH) == 0))
+	{
+		e->netStream = !terminator;
+	}
 
 	return 0;
 }
@@ -456,6 +480,9 @@ void sfrEngineNetAbort(sfrEngine_t *e)
 	queueDropNet(e);
 	e->netStream = false;
 	e->netDropping = false;
+	e->netTxOpen = false;
+	e->netTxHeader = false;
+	e->netVoiceOpen = false;
 }
 
 void sfrEngineFlush(sfrEngine_t *e)
@@ -473,6 +500,18 @@ bool sfrEngineEndHang(sfrEngine_t *e)
 
 	e->keyed = false;
 	return true;
+}
+
+static sfrTxAction_t voiceSilence(sfrEngine_t *e, sfrBurst_t *out)
+{
+	*out = (sfrBurst_t){ .kind = SFR_BURST_VOICE, .type = dmrVoiceFill(&e->netVoice),
+		.length = SFR_VOICE_LENGTH, .flags = e->voiceOrigin };
+	if (e->voiceOrigin)
+	{
+		e->netTxIndex = out->type;
+	}
+	memcpy(out->payload, DMR_VOICE_SILENCE, SFR_VOICE_LENGTH);
+	return SFR_TX_BURST;
 }
 
 // Each time the outbound slot is next: what to send in it
@@ -514,25 +553,119 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		e->netDropping = false;
 	}
 
-	if (e->count > 0)
-	{
-		sfrBurst_t *b = queueAt(e, 0);
-		uint8_t origin = b->flags & SFR_BURST_FLAG_NET;
+	sfrBurst_t *b = NULL;
+	bool net = false, header = false, terminator = false;
 
-		memcpy(out, b, sizeof(sfrBurst_t));
+	// Check ownership in playout order, not against the most recently received header.
+	while (e->count > 0)
+	{
+		b = queueAt(e, 0);
+		net = (b->flags & SFR_BURST_FLAG_NET) != 0;
+		header = net && isLcBurst(b) && (b->type == DMR_TYPE_VOICE_LC_HEADER);
+		terminator = net && isLcBurst(b) && (b->type == DMR_TYPE_TERMINATOR_LC);
+		bool repeatedHeader = header && e->netTxOpen && e->netTxHeader && (e->netTxIndex != 6) &&
+			(memcmp(b->payload, e->netTxLc, SFR_LC_LENGTH) == 0);
+		bool keep = !terminator || (e->netTxOpen && (!e->netTxHeader ||
+			(memcmp(b->payload, e->netTxLc, SFR_LC_LENGTH) == 0)));
+		bool orphanVoice = net && (b->kind == SFR_BURST_VOICE) &&
+			(!e->netVoiceOpen || (e->voiceOrigin != SFR_BURST_FLAG_NET));
+		bool lateVoice = e->netVoiceOpen && ((b->flags & SFR_BURST_FLAG_NET) == e->voiceOrigin) &&
+			(b->kind == SFR_BURST_VOICE) &&
+			dmrVoiceLate(&e->netVoice, b->type);
+		if (!orphanVoice && !repeatedHeader && keep && !lateVoice)
+		{
+			break;
+		}
 		e->head = (e->head + 1) % SFR_QUEUE_SIZE;
 		e->count--;
+		b = NULL;
+		header = false;
+		terminator = false;
+	}
+
+	bool handoff = header && e->netTxOpen && e->netTxHeader &&
+		((e->netTxIndex != 6) || (memcmp(b->payload, e->netTxLc, SFR_LC_LENGTH) != 0));
+	bool localEnd = handoff || ((b == NULL) && !e->netStream);
+
+	if (e->netTxOpen && (terminator || (localEnd && e->netTxHeader)))
+	{
+		if (e->netTxIndex < 5)
+		{
+			voiceSilence(e, out);
+			e->lastTrafficMs = nowMs;
+			return SFR_TX_BURST;
+		}
+		e->netTxOpen = false;
+		e->netTxHeader = false;
+		e->netVoiceOpen = false;
+		if (localEnd)
+		{
+			*out = (sfrBurst_t){ .kind = SFR_BURST_DATA, .type = DMR_TYPE_TERMINATOR_LC,
+				.length = SFR_LC_LENGTH, .flags = SFR_BURST_FLAG_NET };
+			memcpy(out->payload, e->netTxLc, SFR_LC_LENGTH);
+			e->lastTrafficMs = nowMs;
+			return SFR_TX_BURST;
+		}
+	}
+
+	if (b != NULL)
+	{
+		uint8_t origin = b->flags & SFR_BURST_FLAG_NET;
+		bool voiceHeader = isLcBurst(b) && (b->type == DMR_TYPE_VOICE_LC_HEADER);
+		bool voiceTerminator = isLcBurst(b) && (b->type == DMR_TYPE_TERMINATOR_LC);
+
+		if (e->netVoiceOpen && (origin == e->voiceOrigin) &&
+				((b->kind == SFR_BURST_VOICE && dmrVoiceNeedsFill(&e->netVoice, b->type)) ||
+				 (voiceTerminator && dmrVoiceNeedsFill(&e->netVoice, 0))))
+		{
+			voiceSilence(e, out);
+			e->lastTrafficMs = nowMs;
+			return SFR_TX_BURST;
+		}
+
+		if (b->kind == SFR_BURST_VOICE)
+		{
+			e->netVoiceOpen = true;
+			e->voiceOrigin = origin;
+			dmrVoicePlayed(&e->netVoice, b->type);
+		}
+		else if (voiceHeader)
+		{
+			e->netVoiceOpen = true;
+			e->voiceOrigin = origin;
+			dmrVoicePlayed(&e->netVoice, 5);
+		}
+		else if (voiceTerminator && (origin == e->voiceOrigin))
+		{
+			e->netVoiceOpen = false;
+		}
+
+		memcpy(out, b, sizeof(sfrBurst_t));
 
 		if (out->kind == SFR_BURST_VOICE)
 		{
-			memcpy(e->txLc, (origin ? e->netLc : e->rfLc), SFR_LC_LENGTH);
+			if (net)
+			{
+				e->netTxOpen = true;
+				e->netTxIndex = out->type;
+			}
+			memcpy(e->txLc, (origin ? e->queuedNetLc[e->head] : e->rfLc), SFR_LC_LENGTH);
 			e->txLcOrigin = origin;
 		}
 		else if (isLcBurst(out))
 		{
+			if (header)
+			{
+				e->netTxOpen = true;
+				e->netTxHeader = true;
+				e->netTxIndex = 6;
+				memcpy(e->netTxLc, out->payload, SFR_LC_LENGTH);
+			}
 			memcpy(e->txLc, out->payload, SFR_LC_LENGTH);
 			e->txLcOrigin = origin;
 		}
+		e->head = (e->head + 1) % SFR_QUEUE_SIZE;
+		e->count--;
 
 		// The MMDVM busy flag ends when the inbound call's terminator has been repeated, not with the hang time
 		if ((origin == 0) && (out->kind == SFR_BURST_DATA) && (out->type == DMR_TYPE_TERMINATOR_LC))
@@ -549,13 +682,27 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 
 	if (e->keyed)
 	{
+		if (e->netVoiceOpen && (e->voiceOrigin || e->rfTermQueued) && dmrVoiceNeedsFill(&e->netVoice, 0))
+		{
+			voiceSilence(e, out);
+			e->lastTrafficMs = nowMs;
+			return SFR_TX_BURST;
+		}
+
 		// Gaps in a call (a burst lost on the inbound slot, the host late) and the hang time are filled with idle bursts
 		if ((e->rfCall && !e->rfTot) || e->netStream || ((nowMs - e->lastTrafficMs) < e->cfg.hangMs))
 		{
+			if (e->netVoiceOpen)
+			{
+				e->netTxIndex = 0;	// the terminator must follow a complete voice superframe, not this idle gap
+			}
 			return SFR_TX_IDLE;
 		}
 
 		e->keyed = false;
+		e->netTxOpen = false;
+		e->netTxHeader = false;
+		e->netVoiceOpen = false;
 
 		return SFR_TX_END;
 	}
@@ -570,12 +717,31 @@ uint8_t sfrEngineSpace(const sfrEngine_t *e)
 
 void sfrUplinkReset(sfrUplink_t *u)
 {
-	u->open = false;
-	u->headerSent = false;
-	u->lastMs = 0;
+	memset(u, 0, sizeof(*u));
+	u->lastSeq = 5;
 }
 
-uint8_t sfrUplinkBurst(sfrUplink_t *u, const sfrBurst_t *b, bool lcKnown, uint32_t nowMs)
+static bool uplinkClose(sfrUplink_t *u)
+{
+	bool announced = u->open && u->headerSent;
+
+	u->open = false;
+	u->headerSent = false;
+	u->voiceSent = false;
+	u->lastSeq = 5;
+	return announced;
+}
+
+static void uplinkOpen(sfrUplink_t *u, uint32_t nowMs)
+{
+	u->open = true;
+	u->headerSent = false;
+	u->voiceSent = false;
+	u->lastSeq = 5;
+	u->lastMs = nowMs;
+}
+
+uint8_t sfrUplinkBurst(sfrUplink_t *u, const sfrBurst_t *b, const uint8_t *callLc, uint32_t nowMs, uint8_t *fillFirst)
 {
 	bool header = (b->kind == SFR_BURST_DATA) && (b->type == DMR_TYPE_VOICE_LC_HEADER);
 	bool terminator = (b->kind == SFR_BURST_DATA) && (b->type == DMR_TYPE_TERMINATOR_LC);
@@ -583,7 +749,10 @@ uint8_t sfrUplinkBurst(sfrUplink_t *u, const sfrBurst_t *b, bool lcKnown, uint32
 
 	if (u->open && ((nowMs - u->lastMs) > SFR_UPLINK_LOST_MS))
 	{
-		u->open = false;// a new call (the old one's DMR_LOST is sfrUplinkLost()'s)
+		if (uplinkClose(u))
+		{
+			actions |= SFR_UP_LOST_FIRST;
+		}
 	}
 
 	// The extra terminators radios send after the first go up as they are
@@ -593,47 +762,113 @@ uint8_t sfrUplinkBurst(sfrUplink_t *u, const sfrBurst_t *b, bool lcKnown, uint32
 		return SFR_UP_SEND;
 	}
 
-	if (!u->open)
-	{
-		u->open = true;
-		u->headerSent = false;
-	}
-
-	u->lastMs = nowMs;
-
 	if (header)
 	{
-		u->headerSent = true;
-	}
-	else if ((b->kind == SFR_BURST_VOICE) || terminator)
-	{
-		// Voice and its terminator need the call's LC upstream: a header made from it, or wait for it
-		if (!u->headerSent)
+		if (u->open && u->headerSent &&
+			(u->voiceSent || (memcmp(u->lc, b->payload, SFR_LC_LENGTH) != 0)))
 		{
-			if (!lcKnown)
-			{
-				return 0;
-			}
+			uplinkClose(u);
+			actions |= SFR_UP_LOST_FIRST;
+		}
+		if (!u->open)
+		{
+			uplinkOpen(u, nowMs);
+		}
+		memcpy(u->lc, b->payload, SFR_LC_LENGTH);
+		u->headerSent = true;
+		u->voiceSent = false;
+		u->lastSeq = 5;
+		u->lastMs = nowMs;
+		return actions;
+	}
 
-			actions |= SFR_UP_HEADER_FIRST;
-			u->headerSent = true;
+	if ((b->kind != SFR_BURST_VOICE) && !terminator)
+	{
+		if (u->open)
+		{
+			u->lastMs = nowMs;
+		}
+		return actions;
+	}
+
+	if (!u->open)
+	{
+		uplinkOpen(u, nowMs);
+	}
+
+	uint32_t elapsed = nowMs - u->lastMs;
+
+	u->lastMs = nowMs;
+	if (terminator)
+	{
+		if (!uplinkClose(u))
+		{
+			return actions & SFR_UP_LOST_FIRST;
+		}
+		return actions;
+	}
+
+	if (b->type > 5)
+	{
+		return actions & SFR_UP_LOST_FIRST;
+	}
+
+	if (!u->headerSent)
+	{
+		if ((callLc == NULL) || !sfrLcKnown(callLc))
+		{
+			return actions & SFR_UP_LOST_FIRST;
+		}
+		memcpy(u->lc, callLc, SFR_LC_LENGTH);
+		u->headerSent = true;
+		u->lastSeq = 5;
+		u->voiceSent = false;
+		actions |= SFR_UP_HEADER_FIRST;
+	}
+
+	uint8_t expected = (uint8_t)((u->lastSeq + 1) % 6);
+
+	if (!u->voiceSent)
+	{
+		if (b->type != 0)
+		{
+			*fillFirst = 0;
+			actions |= SFR_UP_FILL;
+		}
+	}
+	else if (b->type != expected)
+	{
+		uint8_t missing = (uint8_t)((b->type + 6 - expected) % 6);
+
+		if ((missing > 0) && ((elapsed + 30U) >= ((uint32_t)(missing + 1) * 60U)))
+		{
+			*fillFirst = expected;
+			actions |= SFR_UP_FILL;
+		}
+		else
+		{
+			return actions & SFR_UP_LOST_FIRST;
 		}
 	}
 
-	if (terminator)
-	{
-		u->open = false;
-	}
-
+	u->lastSeq = b->type;
+	u->voiceSent = true;
 	return actions;
+}
+
+void sfrUplinkTouch(sfrUplink_t *u, uint32_t nowMs)
+{
+	if (u->open)
+	{
+		u->lastMs = nowMs;
+	}
 }
 
 bool sfrUplinkLost(sfrUplink_t *u, uint32_t nowMs)
 {
 	if (u->open && ((nowMs - u->lastMs) > SFR_UPLINK_LOST_MS))
 	{
-		u->open = false;
-		return true;
+		return uplinkClose(u);
 	}
 
 	return false;

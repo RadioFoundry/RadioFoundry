@@ -15,12 +15,6 @@
 
 const uint8_t BS_IDLE_INFO[12] = { 0xFF, 0x83, 0xDF, 0x17, 0x32, 0x09, 0x4E, 0xD1, 0xE7, 0xCD, 0x8A, 0x91 };
 
-// Three AMBE+2 silence frames, as the HR_C6000 takes a voice burst (the same bits as HOTSPOT_UPLINK_SILENCE)
-static const uint8_t SILENCE[DMR_VOICE_BYTES] = {
-	0xB9, 0xE8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2A, 0x6B, 0xB9, 0xE8, 0x81, 0x52,
-	0x61, 0x73, 0x00, 0x2A, 0x6B, 0xB9, 0xE8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2A, 0x6B,
-};
-
 static bsSlot_t *slot_of(bsOutbound_t *o, int8_t ts)
 {
 	return &o->slot[(ts == 1) ? 0 : 1];
@@ -70,6 +64,13 @@ uint8_t bsOutboundPush(bsOutbound_t *o, int8_t ts, const dmr_tx_burst_t *b, cons
 {
 	bsSlot_t *s = slot_of(o, ts);
 
+	if ((b->kind == DMR_BURST_TERMINATOR_LC) && (s->count > 0)) {
+		const dmr_tx_burst_t *tail = &s->q[(s->head + s->count - 1u) % BS_OUT_DEPTH].b;
+
+		if ((tail->kind == b->kind) && (memcmp(tail->payload, b->payload, 9) == 0)) {
+			return 0;
+		}
+	}
 	if (s->count >= BS_OUT_DEPTH) {
 		return NAK_FULL;
 	}
@@ -189,6 +190,28 @@ static void make_idle(dmr_tx_burst_t *out)
 	memcpy(out->payload, BS_IDLE_INFO, sizeof(BS_IDLE_INFO));
 }
 
+static void pop(bsSlot_t *s)
+{
+	s->terms -= (s->q[s->head].b.kind == DMR_BURST_TERMINATOR_LC);
+	s->head = (uint8_t)((s->head + 1u) % BS_OUT_DEPTH);
+	s->count--;
+}
+
+static void make_silence(bsOutbound_t *o, bsSlot_t *s, dmr_tx_burst_t *out, const uint8_t **emb_lc)
+{
+	memset(out, 0, sizeof(*out));
+	out->kind = DMR_BURST_VOICE;
+	out->sync_override = DMR_SYNC_BS;
+	out->voice_index = dmrVoiceFill(&s->voice);
+	s->last_index = out->voice_index;
+	out->len = DMR_VOICE_BYTES;
+	memcpy(out->payload, DMR_VOICE_SILENCE, DMR_VOICE_BYTES);
+	if ((out->voice_index == 0) && s->lc_valid) {
+		*emb_lc = s->lc;
+	}
+	o->st.silence++;
+}
+
 void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t *out, dmr_cach_t *cach,
 		    const uint8_t **emb_lc)
 {
@@ -196,69 +219,94 @@ void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t 
 	uint32_t sidx = 2u * s->n + ((ts == 1) ? 0u : 1u);
 
 	*emb_lc = NULL;
+	// Only the call on air can consume a terminator, including one that arrived after a local close.
+	while (s->count > 0) {
+		const dmr_tx_burst_t *b = &s->q[s->head].b;
+		bool repeated_header = (b->kind == DMR_BURST_VOICE_LC_HEADER) && s->voice_open && s->lc_valid &&
+			(s->last_index != 6) && (memcmp(b->payload, s->lc, 9) == 0);
+		bool owned_terminator = (b->kind == DMR_BURST_TERMINATOR_LC) && s->voice_open &&
+			(!s->lc_valid || (memcmp(b->payload, s->lc, 9) == 0));
+		bool orphan_voice = (b->kind == DMR_BURST_VOICE) && !s->voice_open;
+
+		if (!orphan_voice && !repeated_header && ((b->kind != DMR_BURST_TERMINATOR_LC) || owned_terminator)) {
+			break;
+		}
+		pop(s);
+	}
 	if (!s->playing && (s->count > 0) &&
 	    ((s->count >= o->prebuffer) || (s->terms > 0) || ((uint32_t)(now_ms - s->first_ms) >= BS_OUT_WAIT_MS))) {
 		s->playing = true;
 	}
-	if (s->playing && (s->count > 0)) {
-		bsOutBurst_t *e = &s->q[s->head];
+	if (!o->scheduled && s->voice_open && s->playing) {
+		while ((s->count > 0) && (s->q[s->head].b.kind == DMR_BURST_VOICE) &&
+		       dmrVoiceLate(&s->voice, s->q[s->head].b.voice_index)) {
+			pop(s);
+			o->st.dropped++;
+		}
+	}
+	bsOutBurst_t *e = (s->count > 0) ? &s->q[s->head] : NULL;
+	bool timed_out = (uint32_t)(now_ms - s->last_push_ms) >= BS_OUT_STREAM_LOST_MS;
+	bool handoff = s->voice_open && s->lc_valid && (e != NULL) && (e->b.kind == DMR_BURST_VOICE_LC_HEADER) &&
+		       ((s->last_index != 6) || (memcmp(e->b.payload, s->lc, 9) != 0));
+	bool local_end = handoff || ((e == NULL) && timed_out);
+	bool finish = s->voice_open && (local_end || ((e != NULL) && (e->b.kind == DMR_BURST_TERMINATOR_LC)));
 
+	if (finish && local_end && s->lc_valid && (s->last_index >= 5)) {
+		memset(out, 0, sizeof(*out));
+		out->kind = DMR_BURST_TERMINATOR_LC;
+		out->sync_override = DMR_SYNC_BS;
+		out->len = 9;
+		memcpy(out->payload, s->lc, 9);
+		s->voice_open = false;
+		s->lc_valid = false;
+		s->playing = handoff && s->playing;
+		o->st.closed++;
+	} else if (s->playing && (e != NULL) && !handoff && (!finish || (s->last_index >= 5))) {
+		if (!o->scheduled && s->voice_open &&
+	    ((e->b.kind == DMR_BURST_VOICE && dmrVoiceNeedsFill(&s->voice, e->b.voice_index)) ||
+	     (e->b.kind == DMR_BURST_TERMINATOR_LC && dmrVoiceNeedsFill(&s->voice, 0)))) {
+			make_silence(o, s, out, emb_lc);
+			goto done;
+		}
 		*out = e->b;
 		out->sync_override = DMR_SYNC_BS;
-		s->head = (uint8_t)((s->head + 1u) % BS_OUT_DEPTH);
-		s->count--;
+		pop(s);
 		switch (out->kind) {
 		case DMR_BURST_VOICE_LC_HEADER:
 			memcpy(s->lc, out->payload, 9);
 			s->lc_valid = true;
 			s->voice_open = true;
-			s->last_index = 5;
+			s->last_index = 6;
+			dmrVoicePlayed(&s->voice, 5);
 			break;
 		case DMR_BURST_VOICE:
 			s->voice_open = true;
 			s->last_index = out->voice_index;
+			dmrVoicePlayed(&s->voice, out->voice_index);
 			if (out->voice_index == 0) {
-				*emb_lc = e->lc_valid ? e->lc : (s->lc_valid ? s->lc : NULL);
+					*emb_lc = e->lc_valid && (!s->lc_valid || !dmr_lc_is_voice(e->lc) ||
+								 memcmp(e->lc, s->lc, 9) == 0) ? e->lc : (s->lc_valid ? s->lc : NULL);
 			}
 			break;
 		case DMR_BURST_TERMINATOR_LC:
-			s->terms--;
 			s->voice_open = false;
+			s->lc_valid = false;
 			s->playing = false;	// the next stream prebuffers again
 			break;
 		default:
 			break;
 		}
 	} else if (s->voice_open) {
-		if (s->playing) {
+		if (s->playing && (e == NULL)) {
 			s->underruns++;		// a playing stream ran dry: count once, then wait for the prebuffer again
 			s->playing = false;
 		}
-		if (((uint32_t)(now_ms - s->last_push_ms) >= BS_OUT_STREAM_LOST_MS) && s->lc_valid) {
-			// The host stopped mid stream: end it properly
-			memset(out, 0, sizeof(*out));
-			out->kind = DMR_BURST_TERMINATOR_LC;
-			out->sync_override = DMR_SYNC_BS;
-			out->len = 9;
-			memcpy(out->payload, s->lc, 9);
-			s->voice_open = false;
-			o->st.closed++;
-		} else if ((uint32_t)(now_ms - s->last_push_ms) >= BS_OUT_STREAM_LOST_MS) {
+		if (local_end && !s->lc_valid) {
 			s->voice_open = false;
 			make_idle(out);
 			o->st.idle++;
 		} else {
-			memset(out, 0, sizeof(*out));
-			out->kind = DMR_BURST_VOICE;
-			out->sync_override = DMR_SYNC_BS;
-			out->voice_index = (uint8_t)((s->last_index + 1u) % 6u);
-			out->len = DMR_VOICE_BYTES;
-			memcpy(out->payload, SILENCE, DMR_VOICE_BYTES);
-			s->last_index = out->voice_index;
-			if (out->voice_index == 0) {
-				*emb_lc = s->lc_valid ? s->lc : NULL;
-			}
-			o->st.silence++;
+			make_silence(o, s, out, emb_lc);
 		}
 	} else {
 		if (s->playing) {
@@ -267,6 +315,8 @@ void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t 
 		make_idle(out);
 		o->st.idle++;
 	}
+
+done:
 
 	// The CACH before this burst (split-duplex.md 5.2). Its AT speaks for the inbound slot a slot later (-1 4.5 figure
 	// 4.8): with aligned timing (-1 5.1.1 table 5.1) that's the other channel's
@@ -314,7 +364,7 @@ static void put_sync(uint8_t *burst, uint64_t sync)
 // else the EMB (8 + 8 bits, LCSS by position) around 32 embedded bits: the fragments of emb_lc on B-E, null on F
 static void raw_voice(const dmr_tx_burst_t *b, uint8_t cc, const uint8_t *emb_lc, uint8_t *burst)
 {
-	const uint8_t *v = (b->len >= DMR_VOICE_BYTES) ? b->payload : SILENCE;
+	const uint8_t *v = (b->len >= DMR_VOICE_BYTES) ? b->payload : DMR_VOICE_SILENCE;
 	uint8_t index = (uint8_t)(b->voice_index % 6u), middle[6] = { 0, 0, 0, 0, 0, 0 };
 
 	if (index > 0) {
