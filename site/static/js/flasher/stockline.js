@@ -4,7 +4,14 @@
 // value (a value's stock_pattern, against the version the user picks) and the firmware line the factory set the radio
 // up for (flash.factory_blocks, against a stock file's name). Patterns match the whole name. No DOM: the page calls it
 
-const full = (pattern, name) => new RegExp(`^(?:${pattern})$`).test(name);
+// boards.py check keeps patterns to the syntax Python and JavaScript share; a bad one matches nothing, never throws
+function full(pattern, name) {
+	try {
+		return new RegExp(`^(?:${pattern})$`).test(name);
+	} catch {
+		return false;
+	}
+}
 const blockKey = (b) => `0x${b.addr.toString(16).toUpperCase()}`;
 
 // The build option an original firmware version settles, when it contradicts the chosen one: [option, value] or null.

@@ -5,7 +5,12 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { stockOptionMismatch, programmedBlocks, factoryBlockConflict } from "../static/js/flasher/stockline.js";
+
+const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
+const json = (n) => JSON.parse(readFileSync(join(DIR, n), "utf8"));
 
 const POWER = [{ name: "POWER", title: "Power", values: [
 	{ id: "lo", title: "Low", stock_pattern: "(?!HI ).*" },
@@ -48,4 +53,20 @@ test("factory blocks: a stock file of another line warns, its own line or an unr
 	assert.equal(factoryBlockConflict(BLOCKS, "R V1.0", undefined), null);
 	assert.equal(factoryBlockConflict(BLOCKS, null, secure), null);
 	assert.equal(factoryBlockConflict([], "R V1.0", secure), null);
+});
+
+// The restore matches the blocks against the names stockfw gives a picked file, not the board's stock_versions
+// (which tools/boards.py checks): every known file of a board with blocks belongs to exactly one line
+test("factory blocks: every known stock file of the board matches one block", { skip: !existsSync(join(DIR, "radios.json")) && "no fixtures" }, () => {
+	const radios = json("radios.json").radios, fb = json("flash-boards.json");
+	let checked = 0;
+	for (const r of radios.filter((x) => x.flash.factory_blocks?.length)) {
+		for (const [sha, name] of Object.entries(fb.known_files)) {
+			if (fb.profiles[sha]?.board !== r.id) continue;
+			const hits = r.flash.factory_blocks.filter((b) => new RegExp(`^(?:${b.stock_pattern})$`).test(name));
+			assert.equal(hits.length, 1, `${name}: ${hits.length} blocks`);
+			checked++;
+		}
+	}
+	assert.ok(checked > 0);
 });

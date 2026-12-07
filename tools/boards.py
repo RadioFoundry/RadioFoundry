@@ -1440,6 +1440,14 @@ def check(root=ROOT):
             hits = ["0x%X" % fb["addr"] for fb in blocks if re.fullmatch(fb["stock_pattern"], ver)]
             if len(hits) != 1:
                 bad("flash.factory_blocks: stock version %r matches %s, not exactly one block" % (ver, hits or "none"))
+        # the web flasher matches these in JavaScript: only syntax both languages read the same
+        for where, pat in ([("build option %s value %s" % (o["name"], v["id"]), v["stock_pattern"])
+                            for o in d.get("build_options", []) for v in o["values"] if "stock_pattern" in v]
+                           + [("flash.factory_blocks 0x%X" % fb["addr"], fb["stock_pattern"])
+                              for fb in d["flash"].get("factory_blocks", [])]):
+            if re.search(r"\(\?(?![:!=])|\\[AZzGQE]|\(\?<", pat):
+                bad("%s: stock_pattern %r uses syntax JavaScript reads differently: plain groups, (?:, (?! and (?= only"
+                    % (where, pat))
     if not problems:
         # the build view's names are the Makefile's: every build in full, the first one also in the first variant
         bv = build_view(boards, root)

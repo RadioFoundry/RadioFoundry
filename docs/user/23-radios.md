@@ -368,7 +368,7 @@ Follow [Installing](02-installing.md) with these values.
 
 | Item | MD-UV380 |
 |---|---|
-| Stock firmware file | Any supported TYT or Retevis file: 18.11, 18.16, 19.06, 19.26, 19.74, 219.60 or 219.74 ([the list](../spec/codec-mduv380.md#stock-files)). It gives the bootloader key and the voice codec; the codec is the same in all of them, so any of them works on any of these radios |
+| Stock firmware file | Any supported TYT or Retevis file, 17.05 to 219.74 ([the list](../spec/codec-mduv380.md#stock-files)). It gives the bootloader key and the voice codec; the codec is the same in all of them, so any of them works on any of these radios |
 | Bootloader keys | Hold **PTT** and the side key just above it (SK1) while you turn the radio on |
 | Images | Two: 5 W and 10 W. rfoundry takes `--option POWER=10w`. **Pick by the label on the back of the radio**: choose 10 W only when the label says "Output: 10W". A "Plus" sticker doesn't mean 10 W: Plus radios are sold at 5 W and at 10 W, and the RT3S is a 5 W radio. The two versions swap the transmitter's band select and the backlight pins, and the radio can't tell them apart. The wrong image leaves the screen dark (or lit only while transmitting). The web flasher stops when the original firmware version you select belongs to the other power; 10 W versions start with "10W" |
 | Bootloader USB device (Zadig) | "Digital Radio in USB mode" (0483:DF11), [driver steps](02-installing.md#windows-the-bootloader-driver) (assumed the same as the DM-1701's) |

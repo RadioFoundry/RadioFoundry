@@ -336,8 +336,6 @@ Addresses, tags and checksums, and the extraction recipe: [codec-mduv380.md](cod
 
 | Radio | Difference |
 | --- | --- |
-| Radio | Difference |
-| --- | --- |
 | MD-UV380 | the base board |
 | MD-UV390 | the same radio in an IP67 case |
 | Retevis RT3S | rebadged MD-UV380; its own volume pot curve (section 6); 5 W only |
@@ -356,7 +354,7 @@ firmware version the radio runs; a 10 W version with the 5 W image chosen, or th
 (board.toml `stock_pattern`).
 
 **Factory blocks.** The factory programs a 16-byte block in the STM32's OTP area for the firmware line the radio is
-sold with, a value tied to the chip (unverified on a radio):
+sold with (unverified on a radio):
 
 | OTP block | Line |
 | --- | --- |
@@ -365,7 +363,8 @@ sold with, a value tied to the chip (unverified on a radio):
 | 0x1FFF7850 | AES, without GPS |
 | 0x1FFF7860 | AES, with GPS |
 
-Original firmware of another line may not transmit or receive on the radio. RadioFoundry doesn't use the blocks. A
+A Plus GPS file on a radio sold without AES is reported to hang at start-up, and the other file line fixed it
+(unverified). RadioFoundry doesn't use the blocks. A
 backup saved by the web flasher records which blocks are programmed (never their contents), and a restore to a stock
 file of another line gets a warning (board.toml `factory_blocks`).
 
