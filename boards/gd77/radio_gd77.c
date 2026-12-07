@@ -482,10 +482,11 @@ static void init(void)
 		hal_delay_ms(1);
 	}
 	hrc6000_attach(&r.modem, &modem_bus);
-	// Receive I and Q straight (4:0x01 bit 6 clear). With the default swap the HR_C6000 found the voice sync about
-	// 12 times less often on a VHF repeater (2026-12-06: 6 against 114 in comparable runs; hardware-gd77.md 8).
-	// UHF not checked yet
-	(void)hrc6000_rx_iq_swap(&r.modem, false, false);
+	// Receive I and Q swapped (4:0x01 bit 6 set, the chip's default). Straight I/Q inverts the 4FSK symbols: a BS
+	// data sync then reads as voice sync, and the "more voice sync" seen with it on 2026-12-06 was the repeater's
+	// idle bursts. A/B on a VHF repeater 2026-12-07, 4 x 1 min each: swapped 39 data syncs, 25 idle, 8 CSBK, 3 voice
+	// sync; straight 0 data syncs, 192 voice sync (hardware-gd77.md 8). UHF not checked yet
+	(void)hrc6000_rx_iq_swap(&r.modem, true, false);
 	r.diag.c6k_ok = hrc6000_power_on_init_clock(&r.modem, DMR_MIC_GAIN, &hrc6000_clock_12m288) &&
 			gd77_c6k_board_init(&r.modem);
 	count(r.diag.c6k_ok);
@@ -521,6 +522,7 @@ static void set_mode(radio_mode_t mode)
 	r.mode = mode;
 	if (mode == RADIO_MODE_DMR) {
 		count(at1846s_set_mode(&r.rf, AT1846S_MODE_DMR));
+		count(gd77_at1846s_mode(&r.rf, true));
 		if (prev != RADIO_MODE_DMR) {
 			dmr_enter();
 		}
@@ -532,6 +534,7 @@ static void set_mode(radio_mode_t mode)
 			r.tx_on = false;
 		}
 		count(at1846s_set_mode(&r.rf, AT1846S_MODE_FM));
+		count(gd77_at1846s_mode(&r.rf, false));
 		if (!r.tx_on) {
 			fm_rx_mode();
 		}

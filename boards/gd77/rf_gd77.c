@@ -98,6 +98,16 @@ const at1846s_profile_t gd77_at1846s = {
 	.no_mode_tables = true,
 };
 
+// A/B on a VHF repeater 2026-12-07, 0x44 = 0x06CC and 0x5A = 0x0ADD against the init values, about 2 min each with
+// a carrier: data syncs 4063 against 62, idle bursts 3582 against 53, CSBK 313 against 5; calls formed only with them
+// (hardware-gd77.md 8)
+bool gd77_at1846s_mode(at1846s_t *dev, bool dmr)
+{
+	bool ok = at1846s_write(dev, 0, 0x44, dmr ? 0x06CCu : 0x06FFu);
+	ok &= at1846s_write(dev, 0, 0x5A, dmr ? 0x0ADDu : 0x4935u);
+	return ok;
+}
+
 // --- RF path lines (hardware-gd77.md 5.4) ---
 
 const uint8_t gd77_rf_tx_seq[6] = {
