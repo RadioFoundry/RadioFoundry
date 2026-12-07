@@ -821,12 +821,7 @@ switch after the burst moves it back (`fd6818_dmr_burst_at`). A simplex channel 
 this (issue 72), `tx` tuned the synthesizer to the TX frequency at key-up and left it there: the radio was deaf to the
 hotspot's downlink, never aligned to it, and its bursts were not taken. The radio's own firmware retunes at every burst end too. The PLL lock time after each retune is not measured yet (HIL check open).
 
-**Burst TX-on timing.** Since 2026-11-30 the PA keys up as in the stock firmware: the PA select and the step's drive in
-one step (`PA_KEYUP_FIXED`), at 0.9 ms (UHF) or 0.5 ms (VHF) before the first symbol, with no boost. The boost's drive
-steps in the 1.5 ms before every burst were a suspect for the frequency wobble in the burst's first 17 ms (2026-11-30 on air with all these changes: SDR eye 0.58-0.64 against about 0.92 for stock, [record](../testing/dm32-bringup.md#acceptance-record-2026-11-30-m11)). A low step's drive alone takes 3-4 ms to full power, so its first symbols go out low. The rest of this section
-and the table below describe the boost as it was measured, kept for a return to it.
-
-The per-burst RF task ([modem-hrc7000.md](modem-hrc7000.md) 3.1a) runs the TX-on at points
+**Burst TX-on timing.** The per-burst RF task ([modem-hrc7000.md](modem-hrc7000.md) 3.1a) runs the TX-on at points
 counted from the RF TX interrupt. The interrupt comes 2.6 ms ahead of the lead point (`rf_tx_lead` = 26), so the first
 symbol is 3.45 ms after it. The PA keys up from the power cal table ([pa-keyup.md](pa-keyup.md)): the dead
 window is 1.5 ms on both bands. The constants are fitted over the air on the SDR bench at the five levels in watts
@@ -1035,9 +1030,9 @@ outbound through a repeater is not measured on this radio yet ([modem-hrc7000.md
 
 ### 8.6 DMR PA timer
 
-The original firmware's PA timing. RadioFoundry keys the PA from the per-burst RF task instead: the PA select and DAC B
-at the step's drive in one step, 0.9 ms (UHF) or 0.5 ms (VHF) before the burst's first symbol (until 2026-11-30 a boost
-1.5 ms before, a hold, then the step's drive 0.4 ms before), timed from the RF TX interrupt, and both off 0.3 ms after its last symbol's point (8.5, [pa-keyup.md](pa-keyup.md), [modem-hrc7000.md](modem-hrc7000.md)
+The original firmware's PA timing. RadioFoundry keys the PA from the per-burst RF task instead: the key-up from the
+power cal table (PA select and a boost 1.5 ms before the burst's first symbol, a hold, then DAC B at the step's drive
+0.5 ms before), timed from the RF TX interrupt, and both off 0.3 ms after its last symbol's point (8.5, [pa-keyup.md](pa-keyup.md), [modem-hrc7000.md](modem-hrc7000.md)
 3.1a). At 0.5 ms with the step's drive alone the carrier was still rising for the first symbols (8.5).
 
 | Item | Value |
