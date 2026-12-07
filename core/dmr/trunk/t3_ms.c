@@ -768,11 +768,11 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 	}
 }
 
-// 6.2.2: may this inbound slot carry the request? Every request needs an Aloha heard on this TSCC first and a free
-// AT bit; then the Aloha's Mask and Service Function. An emergency ignores both unless the Mask is 24 (all barred)
+// 6.2.1.1: the inbound slot must not be withdrawn, and the Aloha's Mask and Service Function must allow the request.
+// An emergency ignores both Aloha checks unless the Mask is 24
 static bool permitted(const t3_ms_t *ms, bool at_known, bool at_busy)
 {
-	if (!at_known || at_busy || !ms->aloha_here) {
+	if (!at_known || at_busy) {
 		return false;
 	}
 	const t3_aloha_t *a = &ms->aloha;
@@ -936,8 +936,12 @@ static void ra_slot(t3_ms_t *ms, uint32_t now, bool at_known, bool at_busy)
 			ms->ax.frames--;
 			return;
 		}
+		if (!ms->aloha_here) {
+			return;
+		}
 		if (!permitted(ms, at_known, at_busy)) {
-			// Keep the slot already chosen: the next permitted one goes (6.2.2)
+			// A barred or withdrawn slot costs no try. Draw a new slot 1 to Backoff frames out (6.2.1.1.6)
+			ms->ax.frames = (uint16_t)(rnd(ms) % t3_backoff_frames(ms->aloha.backoff));
 			return;
 		}
 		uint8_t b[T3_CSBK_BYTES];
