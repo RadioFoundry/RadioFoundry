@@ -544,11 +544,13 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (!board.radio->tx_drive((uint16_t)(a[0] | (a[1] << 8)))) {
 			return DL_ST_BAD_ARG;
 		}
+#if CONFIG_RADIO_TUNE
 		// During an FM transmission also at once, so a drive is tuned against a wattmeter live (0 is the PA off
 		// there: the one in progress keeps its drive)
 		if ((a[0] | a[1]) != 0 && radio_get_state() == RS_TX && board.radio->tx_drive_now != NULL) {
 			(void)board.radio->tx_drive_now((uint16_t)(a[0] | (a[1] << 8)));
 		}
+#endif
 		return DL_ST_OK;
 #if CONFIG_RADIO_TUNE
 	case DL_OP_TUNE_SET:
