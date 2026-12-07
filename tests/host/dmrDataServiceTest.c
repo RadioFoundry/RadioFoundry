@@ -3,8 +3,8 @@
 /*
  * Host unit test for the DMR data service (core/dmr/dmrDataService.c): the reply queue and retried message handling,
  * CSBK signaling both ways, our SMS with its ACK, ARS registration, LRRP answers with and without a position, the
- * 400 ms block window, and the dmr_data_api.h mailbox; ETSI IP text, the control station passthrough. Built twice: as
- * the firmware has it, and with CONFIG_DMR_TMS=0 (dmrDataServiceTestNoTms: TMS heard but neither kept nor ACKed).
+ * 400 ms block window, and the dmr_data_api.h mailbox; ETSI IP text, the control station passthrough. Built with the
+ * firmware defaults, CONFIG_DMR_TMS=0, and CONFIG_DMR_EMERGENCY=0.
  *
  *   make -C tests/host
  *
@@ -760,6 +760,7 @@ static void testSignaling(void)
 	CHECK(events[DMR_DATA_EV_CALL_ALERT_ACKED] == 1);
 }
 
+#if CONFIG_DMR_EMERGENCY
 static void testEmergencyAlarmResult(void)
 {
 	const dmr_emergency_settings_t emSettings = { .mode = DMR_EMERGENCY_MODE_ALARM, .alarm_tries = 3 };
@@ -796,6 +797,7 @@ static void testEmergencyAlarmResult(void)
 	dmr_emergency_cancel();
 	dmr_emergency_tick(millis, &emChannel);
 }
+#endif
 
 // Radio check CSBKs as heard on air (12 octets with the CRC) between radios 3229842 and 3229279. FID 0x10 form,
 // between two commercial portables: 3229842 checks 3229279, which answers
@@ -2893,7 +2895,9 @@ int main(void)
 #if !CONFIG_DMR_TMS
 	testTmsOff();
 #endif
+#if CONFIG_DMR_EMERGENCY
 	testEmergencyAlarmResult();
+#endif
 
 	printf(failures ? "# FAILED (%d failures)\n" : "# PASSED (%d failures)\n", failures);
 	return failures ? 1 : 0;
