@@ -109,6 +109,9 @@ The host turns MMDVM SFR on by running duplex with the receive and transmit freq
 If a network voice stream stops without its end marker, MMDVM SFR and the split duplex TX half send one for that
 transmission. Receiving radios do not have to wait for their own fade timer.
 
+Radios that join a network call after its header can still identify its caller and talkgroup, even when the next
+call is already buffered.
+
 The repeat timing measured on air is in the [Radio reference](23-radios.md).
 ## Standalone SFR
 

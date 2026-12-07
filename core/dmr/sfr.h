@@ -184,6 +184,7 @@ typedef struct
 	sfrConfig_t cfg;
 
 	sfrBurst_t  queue[SFR_QUEUE_SIZE];
+	uint8_t     queuedNetLc[SFR_QUEUE_SIZE][SFR_LC_LENGTH];	// valid only for queued network voice
 	uint8_t     head;			// next out
 	uint8_t     count;
 

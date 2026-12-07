@@ -36,6 +36,8 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
     voice F has given it. DMR_LOST1 / DMR_LOST2 300 ms after the last burst of a call without a terminator. Our own
     repeat never goes up.
   - Downlink: either slot's DMR_DATA command feeds the outbound slot (both space bytes carry its space, up to 16).
+    A queued network voice burst retains its call's LC. Burst A selects that LC for the embedded fragments in B-E,
+    even if the next call is already queued (ETSI TS 102 361-1 7.1.3.0 and TS 102 361-2 5.2.1.1 and 5.2.2.1).
     Each frame is ACKed or NAKed: 6 RF busy (an inbound call is being repeated; the rest of a stream an RF call cut
     into), 5 full, 4 a burst type that can't be sent. Idle bursts and redundant terminators are ACKed and not sent.
     The outbound voice call ends with one Terminator with LC. A new network call or 1 s of network stream loss
