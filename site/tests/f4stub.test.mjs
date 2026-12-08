@@ -337,17 +337,58 @@ test("a reload finds no loader where none runs, and refuses one left running for
 	assert.equal(radio.mode, "normal");
 });
 
+// The update task's connect step doesn't know the radio before it answers: a loader left running is taken without a board,
+// and the board id in its record names the radio (app.js leftRadio); an unconfigured loader names none
+test("a reload during an update: a loader left running is taken without a board and its record names the radio", async () => {
+	const { sim, radio } = await running("dm1701");
+	radio.leaveLoaderRunning();
+	const stream = radio.serialStream();
+	assert.equal(await probe(new Link(stream, { timeout: 300 })), null);
+	const stub = await F4Stub.leftRunning(stream, { log: quiet, board: null });
+	assert.ok(stub);
+	assert.equal(stub.info.boardId, boards.dm1701.stub_id, "the record names the DM-1701's board");
+	assert.deepEqual(Object.keys(fb.f4stub.boards).filter((b) => fb.f4stub.boards[b].stub_id === stub.info.boardId), ["dm1701"], "one board per id");
+	assert.equal(await describedCodec(stub, sim.board, sim.fb), sim.board.codec.id);
+	assert.equal(await stub.committed(), false);
+	// the install then goes as on the install task: the loader taken over again with the board
+	const again = await F4Stub.leftRunning(stream, { log: quiet, board: boards.dm1701 });
+	await again.configure();
+	const segs = [[APP_BASE, app(9, 0x40000)]];
+	await keepWriting(again, () => again.writeImage(boards.dm1701.owned, segs));
+	assert.equal(await again.committed(), true);
+	// a loader with no record (unconfigured): no radio to name
+	const { radio: bare } = await running("dm1701");
+	bare.leaveLoaderRunning();
+	bare.stubRecord = null;
+	const none = await F4Stub.leftRunning(bare.serialStream(), { log: quiet, board: null });
+	assert.equal(none.info.boardId, 0);
+});
+
+test("update page: a silent radio is looked for as a loader left running, with the install's notice and no backup", () => {
+	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	const conn = src.slice(src.indexOf("async function connectForUpdate("), src.indexOf("async function buildRecord("));
+	assert.match(conn, /if \(!p && !S\.fakeC7\) left = await leftLoader\(link, null\);\s*if \(!p && !left\) throw await noAnswer\(link\);/);
+	assert.match(conn, /r = left \? leftRadio\(left\)/);
+	assert.match(conn, /throw new Error\(t\("flash\.f4\.left_unknown"\)\)/);
+	assert.match(conn, /S\.now = await leftLoaderNow\(left\);\s*await codecFromRadio\(left, S\.now\.probe, status\);/, "the codec read through the loader, as on the install task");
+	const upd = src.slice(src.indexOf("function updateView()"), src.indexOf("function radioView()"));
+	assert.match(upd, /S\.now\.left \? leftNotice\(status,/, "the same notice as the install task");
+	assert.match(upd, /S\.updateBackup && !S\.now\.left/, "no backup over a debug link that is silent");
+	assert.equal((src.match(/F4Stub\.leftRunning\(/g) || []).length, 1, "one detection, leftLoader");
+	assert.equal((src.match(/t\("flash\.f4\.left_title"\)/g) || []).length, 1, "one notice, leftNotice");
+});
+
 // app.js needs the DOM: its reload path is checked in its source
 test("install page: a silent RadioFoundry step looks for a loader left running and installs through it", () => {
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const check = src.slice(src.indexOf("async function checkRFoundry()"), src.indexOf("draw();\n\treturn out;", src.indexOf("async function checkRFoundry()")));
-	assert.match(check, /const left = p \? null : await leftLoader\(link\);\s*if \(!p && !left\) throw await noAnswer\(link\);/, "the HELLO only after a silent probe");
+	assert.match(check, /const left = p \|\| !f4Board\(\) \? null : await leftLoader\(link\);\s*if \(!p && !left\) throw await noAnswer\(link\);/, "the HELLO only after a silent probe");
 	assert.match(check, /S\.now = await leftLoaderNow\(left\);\s*await codecFromRadio\(left, S\.now\.probe, status\)/, "the codec read through the loader");
 	assert.match(src, /async function leftLoaderNow\(stub\) \{\s*const codec = \(await describedCodec\(stub,/);
 	assert.match(src, /const loaderOffer = \(\) => \(!f4Board\(\) \? null : S\.now\?\.kind === "rfoundry" && !S\.now\.left/, "a loader left running is no hand-over for a backup");
 	const go = src.slice(src.indexOf('const go = button(t("flash.f4.go")'), src.indexOf("await install();", src.indexOf('const go = button(t("flash.f4.go")')));
 	assert.match(go, /if \(S\.now\.left\) await stub\.takeLeftRunning\(\);\s*else await stub\.enterFromRFoundry/, "no hand-over to a loader already running");
-	const detail = src.slice(src.indexOf("const leftDetail = () =>"), src.indexOf("async function checkRFoundry()"));
+	const detail = src.slice(src.indexOf("function leftNotice("), src.indexOf("const grantedRFoundryPorts"));
 	assert.match(detail, /!L\.committed \? null : button\(t\("flash\.c7\.connect\.restart"\)/, "Restart Radio only with the firmware complete");
 	assert.match(detail, /await stub\.restartFirmware\(\)/, "the one way out of the loader");
 	assert.match(src, /-left\)\?\)\?\(\?:&\|\$\)/, "#sim=<board>-left simulates the reload case");

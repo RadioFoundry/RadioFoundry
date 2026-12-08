@@ -364,7 +364,7 @@ for a few seconds.
 fails too, the page says that the radio has no complete firmware and not to turn the radio off. The loader keeps the
 radio powered, and the radio's screen shows "Do Not Power Off". Leave the radio on and connected, fix the cable, and
 select **Try Again**: the install carries on from the last finished step. A page reload or a new tab doesn't lose the
-install: start the install again, and the installer finds the loader and carries on. A radio switched off anyway is recovered through update
+install: start the install or the update again, and the installer finds the loader and carries on. A radio switched off anyway is recovered through update
 mode ([Troubleshooting](20-troubleshooting.md#installing)). After a **Back Up**, **Restart Radio** ends the task on a finished screen that offers Install or
 Finish (and Update when the radio runs RadioFoundry).
 

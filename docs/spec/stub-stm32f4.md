@@ -399,7 +399,10 @@ port first. A page reloaded or opened in a new tab finds the stub as the rerun d
 on the current firmware step, one HELLO on the same port, a stub serving another radio refused. The page then reads
 the codec descriptor through the stub (else checks the codec windows), so the install keeps or moves the codec as for
 a radio that answered and the codec guard still applies, and offers Continue, plus Restart Radio when the commit word
-is in. Continue takes the stub over again and installs the plain build.
+is in. Continue takes the stub over again and installs the plain build. The update task's connect step does the same
+before it knows the radio: it takes a stub serving any radio, the board id in the stub's record names the radio, and a
+stub with no record is refused with the way on (the install task, where the radio is picked first). The radio's build
+is unknown then, so the update goes through the build step.
 
 **Saved sectors on a new command.** A copy saved in step 3 is named for the board, the chip's unique ID (12 bytes at
 0x1FFF7A10) and the sector, and never overwritten. Before the first erase the host writes an install marker beside the copy

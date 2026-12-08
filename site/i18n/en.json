@@ -861,6 +861,7 @@
  "flash.f4.left_text": "An earlier visit left the installer's loader running on the radio. The radio's firmware is complete. Choose Continue to install through the loader, or Restart Radio to start the radio's firmware as before.",
  "flash.f4.left_incomplete": "An installation stopped part way and left the installer's loader running on the radio. The radio has no complete firmware right now, so leave the radio on and connected. Choose Continue, and the installation goes on from the last finished step.",
  "flash.f4.left_no_codec": "The loader found no voice codec in the radio. The installation writes the codec from your stock firmware file in update mode.",
+ "flash.f4.left_unknown": "The installer's loader is still running on the radio, but the loader doesn't say which radio it serves. Choose Install, pick the radio and choose RadioFoundry as the current firmware: the installation goes on through the loader.",
  "flash.f4.again": "Try Again",
  "flash.stub.no_firmware_title": "Do Not Turn the Radio Off",
  "flash.stub.no_firmware": "The radio has no complete firmware right now. The installer's loader still runs on the radio and keeps the radio powered. Leave the radio on and connected, and choose Try Again: the installation continues from the last finished step. Plug the radio straight into the computer, without a USB extension cable or hub.",

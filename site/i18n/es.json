@@ -861,6 +861,7 @@
  "flash.f4.left_text": "Una visita anterior dejó el cargador del instalador en marcha en la radio. El firmware de la radio está completo. Elige Continuar para instalar a través del cargador, o Reiniciar la radio para arrancar el firmware de la radio como antes.",
  "flash.f4.left_incomplete": "Una instalación se detuvo a medias y dejó el cargador del instalador en marcha en la radio. La radio no tiene ahora un firmware completo, así que déjala encendida y conectada. Elige Continuar y la instalación sigue desde el último paso terminado.",
  "flash.f4.left_no_codec": "El cargador no encontró el códec de voz en la radio. La instalación escribe el códec desde tu archivo de firmware original en modo de actualización.",
+ "flash.f4.left_unknown": "El cargador del instalador sigue en marcha en la radio, pero el cargador no indica a qué radio sirve. Elige Instalar, selecciona la radio y elige RadioFoundry como firmware actual: la instalación sigue a través del cargador.",
  "flash.f4.again": "Reintentar",
  "flash.stub.no_firmware_title": "No apagues la radio",
  "flash.stub.no_firmware": "La radio no tiene ahora un firmware completo. El cargador del instalador sigue funcionando en la radio y la mantiene alimentada. Deja la radio encendida y conectada, y elige Reintentar: la instalación continúa donde se detuvo. Conecta la radio directamente al ordenador, sin cable alargador USB ni concentrador.",
