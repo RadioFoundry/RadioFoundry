@@ -395,7 +395,11 @@ first install. A link check that fails with nothing erased restarts the radio in
 `rfoundry flash`, the web flasher). A verified install whose restart fails before the reset goes out is done: the
 message says the install is complete and verified and to turn the radio off and on, and the command exits 0. Ctrl-C
 past the first erase prints the same no-firmware note. The web flasher keeps the stub running on such a failure and offers Try Again, which reconnects to the loader's
-port first.
+port first. A page reloaded or opened in a new tab finds the stub as the rerun does: when the debug link stays silent
+on the current firmware step, one HELLO on the same port, a stub serving another radio refused. The page then reads
+the codec descriptor through the stub (else checks the codec windows), so the install keeps or moves the codec as for
+a radio that answered and the codec guard still applies, and offers Continue, plus Restart Radio when the commit word
+is in. Continue takes the stub over again and installs the plain build.
 
 **Saved sectors on a new command.** A copy saved in step 3 is named for the board, the chip's unique ID (12 bytes at
 0x1FFF7A10) and the sector, and never overwritten. Before the first erase the host writes an install marker beside the copy

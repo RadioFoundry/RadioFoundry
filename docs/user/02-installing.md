@@ -355,14 +355,16 @@ uncheck it to leave it out. Attached files and your email address are deleted wi
 a radio in its loader (update mode), where the power switch may do nothing. Choose **Radio Stuck in Update Mode** on the
 installer's first page and pick the radio. On a radio the installer programs through its cable, pick the cable too, and
 the installer restarts it into normal mode; for the others the page says how to restart it by hand. When you connect
-for any other task and the loader is already running, the connect step offers **Restart Radio** next to **Continue**.
+again and the loader is already running (after a page reload, in a new tab or for another task), the installer finds
+the loader and offers **Continue**, and **Restart Radio** next to it when the radio's firmware is complete.
 If the loader does not answer at all, turn the radio off and on; if the power switch does nothing, take the battery out
 for a few seconds.
 
 **An install that stops part way:** the installer first retries by itself, through the loader that still runs. If that
 fails too, the page says that the radio has no complete firmware and not to turn the radio off. The loader keeps the
 radio powered, and the radio's screen shows "Do Not Power Off". Leave the radio on and connected, fix the cable, and
-select **Try Again**: the install carries on from the last finished step. A radio switched off anyway is recovered through update
+select **Try Again**: the install carries on from the last finished step. A page reload or a new tab doesn't lose the
+install: start the install again, and the installer finds the loader and carries on. A radio switched off anyway is recovered through update
 mode ([Troubleshooting](20-troubleshooting.md#installing)). After a **Back Up**, **Restart Radio** ends the task on a finished screen that offers Install or
 Finish (and Update when the radio runs RadioFoundry).
 

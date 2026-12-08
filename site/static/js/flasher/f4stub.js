@@ -294,6 +294,26 @@ export class F4Stub extends Stub {
 		return this.attached();
 	}
 
+	// A loader an earlier visit left running on this stream (RadioFoundry silent), taken over, or null when none answers.
+	// One serving another radio is refused: the refusal goes up, nothing sent but HELLO
+	static async leftRunning(stream, opts) {
+		const stub = new F4Stub(stream, opts);
+		try {
+			await stub.takeLeftRunning();
+		} catch (e) {
+			if (e.refusal) throw e;
+			return null;
+		}
+		return stub;
+	}
+
+	// The internal flash read as the debug link's READ_MEM reads it (link.readMem: any address and length), so that what
+	// reads through a link reads through the loader as well (codecsave.js describedCodec, readCodec)
+	async readMem(addr, n) {
+		const lo = addr - (addr % BLOCK), hi = Math.ceil((addr + n) / BLOCK) * BLOCK;
+		return (await this.readFlash(lo, hi - lo)).subarray(addr - lo, addr - lo + n);
+	}
+
 	async readFlash(addr, n, { mem = MEM_INTERNAL, progress = () => {}, signal } = {}) {
 		if (addr % BLOCK || n % BLOCK) throw new StubError("reads are whole 4 KB blocks");
 		const out = new Uint8Array(n);

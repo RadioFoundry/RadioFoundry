@@ -194,6 +194,16 @@ export class FakeRadio {
 
 	enterBootloader() { this.mode = "bootloader"; this.resetDfu(); }
 
+	// What an earlier visit leaves when its page closed (a reload, a closed tab) with the loader running and configured for
+	// this radio: committed false, an install that stopped part way (sector 3 erased first, so the commit word reads
+	// erased). RadioFoundry is silent until the loader restarts the radio
+	leaveLoaderRunning({ committed = false } = {}) {
+		this.mode = "stub";
+		this.stubRecord = this.stubVersion >= 4 ? this.ownRecord() : null;
+		if (!committed) this.flash.fill(0xFF, APP_BASE - FLASH_BASE, APP_BASE - FLASH_BASE + 0x4000);
+		this.events.push("loader left running");
+	}
+
 	// What RadioFoundry reports: the codec id of the layout the flash holds intact (an earlier release's id for
 	// sim.formerSegments), else "absent"
 	codecReport() {

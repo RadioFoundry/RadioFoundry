@@ -15,9 +15,9 @@ import { join } from "node:path";
 import { crc32, equal, fromHex, toHex } from "../static/js/flasher/bytes.js";
 import { FakeRadio, simulation, randomBytes, rng } from "../static/js/flasher/fake.js";
 import { F4Stub, f4Image, f4StubHeader, HDR, APP_BASE, MEM_SPI, OP, registerShort, withCodec } from "../static/js/flasher/f4stub.js";
-import { codecSegments, readCodec } from "../static/js/flasher/codecsave.js";
+import { codecSegments, describedCodec, readCodec } from "../static/js/flasher/codecsave.js";
 import { Stub, StubError, UncommittedError, keepWriting } from "../static/js/flasher/stub.js";
-import { CableError, Link } from "../static/js/flasher/link.js";
+import { CableError, Link, probe } from "../static/js/flasher/link.js";
 import { readRadio } from "../static/js/flasher/backup.js";
 import { f4LoaderReader } from "../static/js/flasher/readers.js";
 
@@ -292,6 +292,65 @@ test("a left-running loader: taken over for its own radio, refused for another, 
 	await assert.rejects(keepWriting(same, () => same.writeImage(fb.f4stub.boards.dm1701.owned, [[APP_BASE, app(6, 0x48000)]])),
 		(e) => e instanceof CableError && e.code === "unreliable");
 	assert.ok(!radio.events.some((e) => e.startsWith("erase")));
+});
+
+// The reload case as the install page walks it (app.js checkRFoundry, leftLoaderNow, the Install button): a page reloaded or a
+// new tab after a stop finds RadioFoundry silent, takes the loader over, reads the codec through it and finishes the
+// install with the plain build, the codec kept
+test("a reload after a stop: RadioFoundry silent, the loader taken over, the codec read through it, the plain build finishes", async () => {
+	const { sim, radio } = await running("dm1701", { cutAfter: 30 });
+	const board = boards.dm1701;
+	const segs = [[APP_BASE, app(6, 0x48000)]];
+	const first = await enter(radio);
+	first.reconnect = async () => { throw new StubError("the page was closed"); };
+	await assert.rejects(keepWriting(first, () => first.writeImage(board.owned, segs)), (e) => e instanceof UncommittedError);
+	radio.cutAfter = null;
+	const codecBefore = sim.codecSegments.map(([a, d]) => crc32(at(radio, a, d.length)));
+	// the new page: the debug link gets no answer, the loader's HELLO does
+	const stream = radio.serialStream();
+	assert.equal(await probe(new Link(stream, { timeout: 300 })), null);
+	const stub = await F4Stub.leftRunning(stream, { log: quiet, board });
+	assert.ok(stub, "the loader left running is found");
+	assert.equal(await describedCodec(stub, sim.board, sim.fb), sim.board.codec.id, "the codec from its descriptor, read through the loader");
+	assert.ok(await readCodec(stub, sim.board, sim.fb), "and the codec windows check out through the loader");
+	assert.equal(await stub.committed(), false, "the stop left no commit word");
+	await assert.rejects(stub.restartFirmware(), (e) => e.refusal, "no restart without firmware");
+	// Continue, then Install: the loader taken over again, the plain build (no codec segments)
+	const again = await F4Stub.leftRunning(stream, { log: quiet, board });
+	await again.configure();
+	await keepWriting(again, () => again.writeImage(board.owned, segs));
+	assert.ok(equal(at(radio, APP_BASE, 0x48000), segs[0][1]));
+	assert.deepEqual(sim.codecSegments.map(([a, d]) => crc32(at(radio, a, d.length))), codecBefore, "the codec kept");
+	await again.restartFirmware();
+	const p = await probe(new Link(radio.serialStream()));
+	assert.equal(p?.codec, sim.board.codec.id, "RadioFoundry runs again and reports its codec");
+});
+
+test("a reload finds no loader where none runs, and refuses one left running for another radio", async () => {
+	const { radio } = await running("dm1701");
+	assert.equal(await F4Stub.leftRunning(radio.serialStream(), { log: quiet, board: boards.dm1701 }), null, "RadioFoundry itself: no loader");
+	radio.leaveLoaderRunning({ committed: true });
+	await assert.rejects(F4Stub.leftRunning(radio.serialStream(), { log: quiet, board: boards.md380 }), (e) => e.refusal);
+	const stub = await F4Stub.leftRunning(radio.serialStream(), { log: quiet, board: boards.dm1701 });
+	assert.equal(await stub.committed(), true, "a loader left with the firmware complete: Restart Radio is offered");
+	await stub.restartFirmware();
+	assert.equal(radio.mode, "normal");
+});
+
+// app.js needs the DOM: its reload path is checked in its source
+test("install page: a silent RadioFoundry step looks for a loader left running and installs through it", () => {
+	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	const check = src.slice(src.indexOf("async function checkRFoundry()"), src.indexOf("draw();\n\treturn out;", src.indexOf("async function checkRFoundry()")));
+	assert.match(check, /const left = p \? null : await leftLoader\(link\);\s*if \(!p && !left\) throw await noAnswer\(link\);/, "the HELLO only after a silent probe");
+	assert.match(check, /S\.now = await leftLoaderNow\(left\);\s*await codecFromRadio\(left, S\.now\.probe, status\)/, "the codec read through the loader");
+	assert.match(src, /async function leftLoaderNow\(stub\) \{\s*const codec = \(await describedCodec\(stub,/);
+	assert.match(src, /const loaderOffer = \(\) => \(!f4Board\(\) \? null : S\.now\?\.kind === "rfoundry" && !S\.now\.left/, "a loader left running is no hand-over for a backup");
+	const go = src.slice(src.indexOf('const go = button(t("flash.f4.go")'), src.indexOf("await install();", src.indexOf('const go = button(t("flash.f4.go")')));
+	assert.match(go, /if \(S\.now\.left\) await stub\.takeLeftRunning\(\);\s*else await stub\.enterFromRFoundry/, "no hand-over to a loader already running");
+	const detail = src.slice(src.indexOf("const leftDetail = () =>"), src.indexOf("async function checkRFoundry()"));
+	assert.match(detail, /!L\.committed \? null : button\(t\("flash\.c7\.connect\.restart"\)/, "Restart Radio only with the firmware complete");
+	assert.match(detail, /await stub\.restartFirmware\(\)/, "the one way out of the loader");
+	assert.match(src, /-left\)\?\)\?\(\?:&\|\$\)/, "#sim=<board>-left simulates the reload case");
 });
 
 test("a refusal passes through keepWriting as itself, once, even on a radio whose install stopped", async () => {
