@@ -88,6 +88,7 @@ void gd88_rx2_diag(gd88_rx2_diag_t *d);
 void gd88_audio_b(bool on, bool dmr);
 // The broadcast FM tuner's audio to the speaker (chain source bit 6), with CONFIG_BCAST_FM
 void gd88_audio_bcast(bool on);
+void gd88_bcast_power(bool on);	// the tuner powered: PTC18 held low (paths_gd88.c)
 void gd88_bcast_init(void);
 
 // --- Diagnostics (diag_gd88.c) ---

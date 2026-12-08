@@ -4,7 +4,8 @@
 // crosspoint: bit 4 of bytes 2-5 connects the microphone to one transmit audio input (byte 2 FM A, 4 DMR A). The
 // microphone's path follows A's mode, is held through a transmission (DMR transmitted silence while the path was
 // cleared at key-up), changes make-before-break, and a transmission never writes bytes 6 and 7 (the A/B repeat's
-// cross-feed). Built against a host stand-in for the platform header (hostplat/)
+// cross-feed). PTC18 stays low while the broadcast tuner is powered (high resets the tuner), the chain's amplifier
+// bit drives the speaker then. Built against a host stand-in for the platform header (hostplat/)
 #include <stdio.h>
 #include <string.h>
 #include "../paths_gd88.c"
@@ -86,6 +87,23 @@ int main(void)
 
 	// Every mode change kept a path connected
 	CHECK(!mic_gap);
+
+	// The broadcast tuner: PTC18 low while it is powered, the amplifier on by the chain's bit alone
+	#define AMP_BITS	((1ull << BIT_AMP) | (1ull << (8u + BIT_AMP)))
+	gd88_path_speaker(true, false);
+	CHECK(level[PIN_SPK_AMP & 0x7F] == 1);
+	gd88_bcast_power(true);
+	CHECK(level[PIN_SPK_AMP & 0x7F] == 0);
+	CHECK((chain & AMP_BITS) == AMP_BITS);
+	gd88_path_speaker(false, false);
+	gd88_audio_bcast(true);
+	CHECK(level[PIN_SPK_AMP & 0x7F] == 0);
+	CHECK((chain & AMP_BITS) == AMP_BITS && (chain & (1ull << BIT_BCAST)) != 0);
+	gd88_audio_bcast(false);
+	gd88_path_speaker(true, false);
+	CHECK(level[PIN_SPK_AMP & 0x7F] == 0);
+	gd88_bcast_power(false);
+	CHECK(level[PIN_SPK_AMP & 0x7F] == 1);
 
 	if (failures) {
 		printf("gd88PathsTest: %d failure(s)\n", failures);

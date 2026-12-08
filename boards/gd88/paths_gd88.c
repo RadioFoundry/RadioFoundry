@@ -35,6 +35,7 @@ static bool spk_a, spk_b;
 static bool a_dmr, b_dmr;	// the receivers' modes
 static bool a_modem;		// A's speaker source is the modem's line out (DMR voice, beeps)
 static bool bcast;		// the broadcast FM tuner has the speaker
+static bool tuner_on;		// the broadcast FM tuner is powered: PTC18 stays low (gd88_bcast_power)
 static bool muted;		// volume step 0 (gd88_path_mute): the amplifier off, B's speaker switch open
 static volatile bool spk_any;	// the amplifier on: B closes the switch in the speaker's path (gd88_path_speaker_wanted)
 static bool amp_on, amp_off_pending;
@@ -65,7 +66,7 @@ static void amp(bool on)
 {
 	bit(BYTE_SPK, BIT_AMP, on);
 	bit(BYTE_HEADSET, BIT_AMP, on);
-	hrc_pin_write(PIN_SPK_AMP, on);
+	hrc_pin_write(PIN_SPK_AMP, on && !tuner_on);
 	amp_on = on;
 	spk_any = on;
 	amp_off_pending = false;
@@ -125,7 +126,7 @@ void gd88_path_init(void)
 	hrc_pin_out(PIN_TX_RX, false);
 	hrc_pin_out(PIN_DIG_AUDIO, false);
 	hrc_pin_out(PIN_SPK_AMP, false);
-	spk_a = spk_b = a_dmr = b_dmr = a_modem = bcast = spk_any = muted = amp_on = amp_off_pending = false;
+	spk_a = spk_b = a_dmr = b_dmr = a_modem = bcast = tuner_on = spk_any = muted = amp_on = amp_off_pending = false;
 	mic_path();
 }
 
@@ -191,6 +192,16 @@ void gd88_audio_b(bool on, bool dmr)
 		b_dmr = dmr;
 		outputs();
 	}
+	hrc_irq_restore(s);
+}
+
+// PTC18 high resets the broadcast tuner (**HW**: it stops answering at once and comes back unconfigured), so it stays low
+// while the tuner is powered; the chain's amplifier bit alone drives the speaker then
+void gd88_bcast_power(bool on)
+{
+	uint32_t s = hrc_irq_save();
+	tuner_on = on;
+	hrc_pin_write(PIN_SPK_AMP, amp_on && !on);
 	hrc_irq_restore(s);
 }
 

@@ -43,6 +43,7 @@ static const i2c_gpio_t bus = {
 static const rda5807m_hal_cfg_t cfg = {
 	.bus = &bus,
 	.delay_ms = hal_delay_ms,
+	.enable = gd88_bcast_power,
 	.audio_path = gd88_audio_bcast,
 	// 32.768 kHz crystal clocking (CLK_MODE 0), 75 us de-emphasis (US broadcast), the
 	// datasheet's default seek threshold
