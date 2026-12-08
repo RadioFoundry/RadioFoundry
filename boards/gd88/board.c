@@ -122,7 +122,7 @@ const board_t board = {
 	.afsk = &gd88_afsk,
 #endif
 	.power = &gd88_power,
-	.battery_low_mv = 7000,
+	.battery_low_mv = 6200,	// 10 % on power_gd88.c's 6.0-8.0 V scale, as the other 2S radios
 	.battery_critical_mv = 6000,
 #if CONFIG_GPS
 	.gps = &hrc_gps,
