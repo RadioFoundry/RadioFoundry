@@ -323,9 +323,10 @@ export class FakeC7000 {
 		// cable takes to carry what the host writes (longer than romWindow: the answer to the greeting comes too late);
 		// deafCable: nothing the host writes reaches the radio, while the radio is heard (a cable that holds the line);
 		// badWrite: how many of the next WRITEs (op 0x0E) leave a bit wrong in their sector; writeStatus: the status every
-		// WRITE answers instead (0x0F write protected, 0x0C flash busy too long), 0 = none
+		// WRITE answers instead (0x0F write protected, 0x0C flash busy too long), 0 = none; probeDamage: how many of the
+		// link check's frames (op 0x0E, flag 0x80) arrive damaged (the stub answers BADSUM)
 		this.faults = { flip: 0, misplace: [], silentAfterReset: false, romEcho: false, romNak: false, slowCable: 0, deafCable: false, badWrite: 0,
-			writeStatus: 0, nandEcc: [], ...faults };
+			writeStatus: 0, nandEcc: [], probeDamage: 0, ...faults };
 		this.rand = rng(11);
 		this.state = "off";		// off | rom | booting | firmware | stub | bfloader
 		this.inb = new Uint8Array(0);
@@ -616,6 +617,10 @@ export class FakeC7000 {
 		const p = ib.slice(6, 6 + ln);
 		this.inb = ib.slice(6 + ln);
 		if (sum8(p) !== ib[4]) return this.reply(BADSUM, new Uint8Array(0)), 1;
+		if (op === 0x0E && p[4] === 0x80 && this.faults.probeDamage > 0) {
+			this.faults.probeDamage--;
+			return this.reply(BADSUM, new Uint8Array(0)), 1;
+		}
 		// the memory a request selects: the NAND only through the stub's NAND path (flags bit 2, the stub configured for
 		// a NAND board), the data flash only on a radio that has one
 		const mem = (base, flags, cs) => {
@@ -643,7 +648,7 @@ export class FakeC7000 {
 			if (this.faults.writeStatus) return this.reply(this.faults.writeStatus, new Uint8Array(0)), 1;
 			if (p.length > 10) m.set(p.subarray(10), a);
 			else m.fill(0xFF, a, a + SECTOR);
-			if (this.faults.badWrite > 0) {
+			if (p.length > 10 && this.faults.badWrite > 0) {	// a data write reads back wrong
 				this.faults.badWrite--;
 				m[a + 100] ^= 0x10;
 			}

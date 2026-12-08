@@ -11,8 +11,8 @@ import { join } from "node:path";
 
 import { crc32, equal, sha256 } from "../static/js/flasher/bytes.js";
 import { decodeBlock, encodeBlock } from "../static/js/flasher/lz4.js";
-import { Stub, stubImages, StubError, DONE_LED, univFits, univLayout, romSignOffs } from "../static/js/flasher/stub.js";
-import { Link, probe } from "../static/js/flasher/link.js";
+import { Stub, stubImages, StubError, DONE_LED, univFits, univLayout, romSignOffs, keepWriting, UncommittedError, refusal, isTransport } from "../static/js/flasher/stub.js";
+import { CableError, Link, probe } from "../static/js/flasher/link.js";
 import * as c7 from "../static/js/flasher/c7000.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options } from "../static/js/flasher/fakec7000.js";
 import { stockVersion } from "../static/js/flasher/usmart.js";
@@ -575,9 +575,141 @@ test("RadioFoundry path: no buttons, keep the codec, write only what changed", a
 	image[0x21000] ^= 0xFF;
 	const before = r.progmem.slice(0xE8000);
 	const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
-	const res = await s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end });
-	assert.deepEqual(res, { written: 1, same: 63 });
+	const order = [];
+	const res = await s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end, onSector: (a, st) => st === "written" && order.push(a) });
+	// the changed sector and the application's start sector, which went blank first and is written last
+	assert.deepEqual(res, { written: 2, same: 62 });
+	assert.deepEqual(order, [0x2D000, C.app_start]);
 	assert.ok(equal(r.progmem.subarray(0xE8000), before), "codec slot kept");
+});
+
+test("the link check before the first erase, and an install carried on through the loader after a drop", async (t) => {
+	for (const stubWrite of [true, false]) {
+		const { sim, r } = await radio("rfoundry", { stubWrite, faults: { probeDamage: 1 } });
+		t.after(() => r.stop());
+		r.powerOn();
+		await new Promise((ok) => setTimeout(ok, 800));
+		const s = new Stub(r.stream, { log: quiet });
+		await s.enterFromRFoundry(stubs.image);
+		await s.configure(C.boards.dm1801pro.stub_board, C.led);
+		const image = r.progmem.slice(0xC000, 0xC000 + 0x40000);
+		for (const off of [0x1000, 0x5000, 0x9000, 0x0]) image[off + 7] ^= 0xFF;
+		const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
+		const opts = { appStart: C.app_start, appEnd: C.app_end };
+		const before = r.progmem.slice();
+		// a damaged frame in the check: nothing erased or written, the cable named
+		await assert.rejects(keepWriting(s, () => s.writeProgram(data, start, opts)),
+			(e) => e instanceof CableError && e.code === "unreliable", `v${stubWrite ? 7 : 6}: the check stops the install`);
+		assert.ok(equal(r.progmem, before) && !s.touched, "nothing erased or written");
+		// a drop after the first write: the same install carries on and writes only what still differs
+		const write = r.stream.write.bind(r.stream);
+		let n = 0;
+		r.stream.write = async (b) => {
+			if (s.touched && ++n === 3) throw new DOMException("the device has been lost", "NetworkError");
+			return write(b);
+		};
+		const logs = [];
+		await keepWriting(s, () => s.writeProgram(data, start, opts), { log: (m) => logs.push(m) });
+		assert.ok(equal(r.progmem.subarray(start, start + data.length), data), "image written");
+		assert.ok(logs.some((m) => /carries on/.test(m)), logs.join("\n"));
+		// a link that stays down: no firmware, the loader still runs; Try Again (the same write) finishes
+		image[0x2007] ^= 0xFF;
+		const [, data2] = c7.target(sim.c, "dm1801pro", image, null);
+		r.stream.write = async (b) => { if (b.length > 200) throw new DOMException("the device has been lost", "NetworkError"); return write(b); };
+		await assert.rejects(keepWriting(s, () => s.writeProgram(data2, start, opts)), (e) => e instanceof UncommittedError);
+		assert.equal(r.state, "stub", "the loader still runs");
+		r.stream.write = write;
+		assert.equal(await s.committed(C.app_start), false, "the start sector reads blank until the install ends");
+		// a new visit that takes the loader over (nothing in this session erased) sees that from the flash: a damaged
+		// link check then is no "nothing was erased" cable notice, and the install carries on
+		const s2 = new Stub(r.stream, { log: quiet });
+		assert.ok(await s2.attach(), "Try Again finds the loader");
+		await s2.configure(C.boards.dm1801pro.stub_board, C.led);
+		r.faults.probeDamage = 99;
+		const err = await keepWriting(s2, () => s2.writeProgram(data2, start, opts)).catch((e) => e);
+		assert.ok(err instanceof UncommittedError && !/nothing was erased/.test(err.message), String(err));
+		assert.ok(s2.touched, "touched from the flash");
+		r.faults.probeDamage = 0;
+		await keepWriting(s2, () => s2.writeProgram(data2, start, opts));
+		assert.ok(equal(r.progmem.subarray(start, start + data2.length), data2), "Try Again finished the install");
+		assert.equal(await s2.committed(C.app_start), true);
+		// the one fact is read again at the start of each run: what an earlier run believed doesn't stay
+		s2.touched = true;
+		await s2.writeProgram(data2, start, opts);
+		assert.equal(s2.mayBeIncomplete(), false, "a committed radio, read again: complete");
+		// a link that fails on the read just before the first erase: the radio as it was, not "may be incomplete"
+		image[0x3007] ^= 0xFF;
+		const [, data3] = c7.target(sim.c, "dm1801pro", image, null);
+		const sums = s2.sums.bind(s2), mid = r.progmem.slice();
+		let reads = 0;
+		s2.sums = async (mem, a, n) => {
+			if (a === C.app_start && n === 1 && ++reads === 1) throw new DOMException("the device has been lost", "NetworkError");
+			return sums(mem, a, n);
+		};
+		const pre = await keepWriting(s2, () => s2.writeProgram(data3, start, opts)).catch((e) => e);
+		s2.sums = sums;
+		assert.ok(!(pre instanceof UncommittedError) && /device has been lost/.test(pre.message), String(pre));
+		assert.ok(!s2.mayBeIncomplete() && equal(r.progmem, mid), "nothing erased: the firmware complete, as it was");
+	}
+});
+
+test("keepWriting: a failed reconnect uses a try, the count is real, and the error is the install's own", async () => {
+	for (const [tries, fails, want] of [[3, 1, "done"], [3, 9, 3], [2, 9, 2]]) {
+		let runs = 0, reconnects = 0;
+		const stub = { touched: true, mayBeIncomplete() { return this.touched; }, reconnect: async () => { if (++reconnects <= fails) throw new StubError("connect the radio again, then switch it off and on"); } };
+		const logs = [];
+		const res = await keepWriting(stub, async () => { stub.runWrote = true; if (++runs === 1) throw new DOMException("the device has been lost", "NetworkError"); return "done"; },
+			{ tries, log: (m) => logs.push(m) }).catch((e) => e);
+		if (want === "done") {
+			assert.equal(res, "done", "a second reconnect within the budget carries on");
+			assert.deepEqual(logs.map((m) => m.match(/try (\d) of/)[1]), ["2", "3"]);
+			continue;
+		}
+		assert.ok(res instanceof UncommittedError, String(res));
+		assert.equal(runs, 1);
+		assert.match(res.message, new RegExp(`and ${want} tries did not`));
+		assert.doesNotMatch(res.message, /switch it off/, "no reconnect advice in the final message");
+		assert.match(res.cause.message, /device has been lost/);
+	}
+});
+
+test("keepWriting: a refusal passes through as itself, and only a link fault after this run's first write is tried again", async () => {
+	const stub = { touched: true, mayBeIncomplete() { return this.touched; }, reconnect: async () => { reconnects++; } };
+	let reconnects = 0, runs = 0;
+	const refused = refusal("refusing to write outside the application area", { codecGuard: true });
+	const got = await keepWriting(stub, async () => { runs++; throw refused; }).catch((e) => e);
+	assert.ok(got === refused && got.codecGuard, "the refusal itself, its flags kept");
+	assert.equal(runs, 1);
+	// the link drops before this run erased anything: no retry, the radio may still have no firmware
+	runs = 0;
+	const early = await keepWriting(stub, async () => { runs++; throw new DOMException("the device has been lost", "NetworkError"); }).catch((e) => e);
+	assert.ok(early instanceof UncommittedError && runs === 1 && reconnects === 0, String(early));
+	// a check that fails after a write (the radio's own answer, not the link): no retry either
+	runs = 0;
+	const answer = await keepWriting(stub, async () => { runs++; stub.runWrote = true; throw new StubError("0xc000: the sector reads back wrong after 3 writes"); }).catch((e) => e);
+	assert.ok(answer instanceof UncommittedError && runs === 1 && /reads back wrong/.test(answer.message), String(answer));
+	assert.ok(isTransport(new DOMException("the device has been lost", "NetworkError")) && isTransport(Object.assign(new StubError("no clean reply"), { transport: true })));
+	assert.ok(!isTransport(new StubError("refused")));
+	// only a link's own failures count: a bug or a plain error is never taken for a cable drop
+	for (const e of [new TypeError("x is not a function"), new ReferenceError("y is not defined"), new RangeError("bad length"), new Error("something else")]) assert.ok(!isTransport(e), e.name);
+	assert.ok(isTransport(Object.assign(new Error("stalled"), { name: "CableError" })) && isTransport(new DOMException("gone", "NotFoundError")));
+});
+
+test("the link check reads the bootloader area below the application, full sectors on a rerun too", async (t) => {
+	const { r } = await radio("rfoundry", { stubWrite: true });
+	t.after(() => r.stop());
+	r.powerOn();
+	await new Promise((ok) => setTimeout(ok, 800));
+	const s = new Stub(r.stream, { log: quiet });
+	await s.enterFromRFoundry(stubs.image);
+	await s.configure(C.boards.dm1801pro.stub_board, C.led);
+	r.progmem.fill(0xFF, C.app_start, C.app_start + 0x10000);	// a stopped install: the application's start reads blank
+	r.progmem.set(Uint8Array.from({ length: 0x8000 }, (_, i) => (i * 7 + 3) & 0xFF), 0x1000);
+	const moved = await s.linkBlocks(8);
+	assert.ok(moved >= 8 * 4096, `${moved} bytes for 8 sectors`);
+	// the restart out of the loader reads the start sector first: blank, so it is refused and nothing is sent
+	await assert.rejects(s.restartFirmware(C.app_start), (e) => e.refusal && /no complete firmware/.test(e.message));
+	assert.equal(r.state, "stub");
 });
 
 test("protocol 7 writes a sector in one request and checks its read-back CRC; protocol 6 keeps the SPI path", async (t) => {
@@ -596,12 +728,75 @@ test("protocol 7 writes a sector in one request and checks its read-back CRC; pr
 		const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
 		const writes = r.writes, retried = s.retried;
 		const res = await s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end });
-		assert.equal(res.written, 4);
+		assert.equal(res.written, 5, "the four changed sectors and the application's start sector");
 		assert.ok(equal(r.progmem.subarray(start, start + data.length), data), "image written");
 		if (stubWrite) {
-			assert.equal(r.writes - writes, 5, "one WRITE per sector, and one again for the sector that read back wrong");
+			assert.equal(r.writes - writes, 8, "the start sector's erase, one WRITE per sector, one again for the sector that read back wrong, and the start sector's first page");
 			assert.equal(s.retried, retried, "a wrong read-back is a write again, not a damaged frame");
 		} else assert.ok(r.writes - writes > 4 * 4, "erase and page programs as separate SPI requests");
+	}
+});
+
+test("the start sector goes in last, its first page last of all: a stop before that page reads not committed", async (t) => {
+	for (const stubWrite of [true, false]) {
+		const { sim, r } = await radio("rfoundry", { stubWrite });
+		t.after(() => r.stop());
+		r.powerOn();
+		await new Promise((ok) => setTimeout(ok, 800));
+		const s = new Stub(r.stream, { log: quiet });
+		await s.enterFromRFoundry(stubs.image);
+		await s.configure(C.boards.dm1801pro.stub_board, C.led);
+		const image = r.progmem.slice(0xC000, 0xC000 + 0x10000);
+		for (const off of [0x7, 0x1007, 0x3007]) image[off] ^= 0xFF;
+		const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
+		const order = [], writeSector = s.writeSector.bind(s), writeCmd = s.writeCmd.bind(s);
+		s.writeSector = (a, d) => { order.push(`sector 0x${a.toString(16)}`); return writeSector(a, d); };
+		s.writeCmd = (mem, tx, what, ms) => {
+			const a = (tx[1] << 16) | (tx[2] << 8) | tx[3];
+			if (tx[0] === 0x02 && a === C.app_start) {
+				order.push("first page");
+				if (s.cut) throw new DOMException("the device has been lost", "NetworkError");
+			}
+			return writeCmd(mem, tx, what, ms);
+		};
+		const opts = { appStart: C.app_start, appEnd: C.app_end };
+		s.cut = true;
+		await assert.rejects(s.writeProgram(data, start, opts), /device has been lost/);
+		const at = C.app_start - start;
+		assert.ok(equal(r.progmem.subarray(C.app_start + 256, C.app_start + 4096), data.subarray(at + 256, at + 4096)), "the start sector's body is in");
+		assert.ok(r.progmem.subarray(C.app_start, C.app_start + 256).every((b) => b === 0xFF), "its first page is not");
+		assert.equal(await s.committed(C.app_start), false, `v${stubWrite ? 7 : 6}: a stop before the first page reads not committed`);
+		s.cut = false;
+		order.length = 0;
+		await s.writeProgram(data, start, opts);
+		assert.equal(order.at(-1), "first page", order.join(", "));
+		assert.equal(order.at(-2), `sector 0x${C.app_start.toString(16)}`, order.join(", "));
+		assert.equal(await s.committed(C.app_start), true);
+	}
+});
+
+test("a start sector body that reads back wrong never gets its first page: no commit over a bad body", async (t) => {
+	for (const stubWrite of [true, false]) {
+		const { sim, r } = await radio("rfoundry", { stubWrite });
+		t.after(() => r.stop());
+		r.powerOn();
+		await new Promise((ok) => setTimeout(ok, 800));
+		const s = new Stub(r.stream, { log: quiet });
+		await s.enterFromRFoundry(stubs.image);
+		await s.configure(C.boards.dm1801pro.stub_board, C.led);
+		const image = r.progmem.slice(0xC000, 0xC000 + 0x10000);
+		for (const off of [0x7, 0x1007]) image[off] ^= 0xFF;
+		const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
+		const writeSector = s.writeSector.bind(s);
+		s.writeSector = async (a, d) => {
+			const crc = await writeSector(a, d);
+			if (a !== C.app_start || d.every((b) => b === 0xFF)) return crc;
+			r.progmem[a + 300] ^= 0x08;
+			return crc === null ? null : crc32(r.progmem.subarray(a, a + 4096));
+		};
+		await assert.rejects(s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end }), /after 3 writes/);
+		assert.ok(r.progmem.subarray(C.app_start, C.app_start + 256).every((b) => b === 0xFF), "the first page stays blank");
+		assert.equal(await s.committed(C.app_start), false, `v${stubWrite ? 7 : 6}: not committed`);
 	}
 });
 
@@ -870,7 +1065,7 @@ test("protected regions: the stub refuses a write over one, a restore leaves it 
 	assert.ok(equal(r.progmem, before), "nothing written");
 	const states = new Map();
 	const res = await s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end, carve: true, onSector: (a, st) => states.set(a, st) });
-	assert.deepEqual(res, { written: 2, same: 62 });
+	assert.deepEqual(res, { written: 3, same: 61 });
 	assert.equal(states.get(0x20000), "kept");
 	assert.ok(equal(r.progmem.subarray(0x20000, 0x21000), before.subarray(0x20000, 0x21000)), "the protected sector kept");
 	assert.ok(equal(r.progmem.subarray(0x1F000, 0x20000), data.subarray(0x13000, 0x14000)));
@@ -936,4 +1131,45 @@ test("a whole data memory read is the board's own chip, not the usual 16 MB", ()
 	assert.equal(c7.dataMemSize({ backup: { spi_size: 0x200000 } }, "q128", usual), 0x200000);
 	assert.equal(c7.dataMemSize({ backup: { spi_size: 0 } }, "q128", usual), usual, "no SPI NOR listed");
 	assert.equal(c7.dataMemSize({ backup: { spi_size: 0x200000 } }, "nand", 0x10000000), 0x10000000, "a NAND has its own size");
+});
+
+test("reconnect after a stop: waits as long as the CLI with growing pauses, and opens a closed port again", async () => {
+	const fast = (st) => { st.drain = async () => true; return st; };
+	// a loader that answers only after 2.5 s: three quick HELLOs used to give up first
+	const slow = fast(new Stub({ buf: new Uint8Array(0), clear() {} }, { log: quiet }));
+	const t0 = Date.now();
+	let hellos = 0;
+	slow.hello = async () => { hellos++; if (Date.now() - t0 < 2500) throw new StubError("no answer"); };
+	await slow.reconnect();
+	assert.ok(Date.now() - t0 >= 2500 && hellos < 10, `answered after ${Date.now() - t0} ms, ${hellos} HELLOs: pauses grow`);
+	// the port went away (a USB adapter enumerated again): opened again through reopen, the HELLO goes to the new one
+	const back = { buf: new Uint8Array(0), clear() {} };
+	let closed = 0;
+	const gone = fast(new Stub({ lost: true, buf: new Uint8Array(0), clear() {}, close: async () => { closed++; } }, { log: quiet,
+		reopen: async () => back }));
+	gone.hello = async () => { if (gone.s !== back) throw new DOMException("the device has been lost", "NetworkError"); };
+	await gone.reconnect();
+	assert.equal(gone.s, back, "the stream is the reopened port's");
+	assert.equal(closed, 1, "the lost port was closed first");
+	// nothing answers: the error after the budget, not before
+	const dead = fast(new Stub({ buf: new Uint8Array(0), clear() {} }, { log: quiet }));
+	dead.reconnectMs = 1200;
+	dead.hello = async () => { throw new StubError("no answer"); };
+	const t1 = Date.now();
+	await assert.rejects(dead.reconnect(), /no answer/);
+	assert.ok(Date.now() - t1 >= 900, "tried until the budget ran out");
+});
+
+test("committed on a board the boot ROM starts: two plain SPI reads (the first page, 8 bytes of the flag), no sector dump", async () => {
+	const s = new Stub({ buf: new Uint8Array(0), clear() {} }, { log: quiet });
+	s.romEntry = 0x1000C000;
+	const reads = [];
+	s.dump = async () => { throw new Error("a whole sector read for 8 bytes"); };
+	s.spi = async (mem, tx, n) => {
+		reads.push([mem, [...tx], n]);
+		return n === 8 ? Uint8Array.of(0x74, 0x68, 0x64, 0x0C, 0x0C, 0xC0, 0x00, 0x10) : new Uint8Array(n).fill(0x12);
+	};
+	assert.equal(await s.committed(C.app_start), true);
+	assert.deepEqual(reads[1], ["progmem", [0x03, 0, 0, 0], 8], "the flag's 8 bytes from address 0");
+	assert.equal(reads.length, 2);
 });

@@ -161,10 +161,46 @@ def stub_offered(dev, opener=None):
     return len(r) >= 19 and r[0] == 0 and int.from_bytes(r[1:5], "little") == st.STUB_MAGIC
 
 
-def choose_route(requested, probe_result, offered):
-    """(route, why). requested: auto, stub or bootloader."""
+def stub_left_running(dev, board_id, opener=None):
+    """Whether a stub an earlier install left running answers on the cable: an install that stopped part way, whose
+    radio has no firmware to answer the debug link (the caller asks only once the debug link is silent). Only a board
+    the stub serves is probed, with the stub's HELLO frame (02 01 00 00 00 03), which holds no byte the update loader
+    wakes on (0x52), so a radio waiting in update mode stays as it was. A configured stub must serve board_id; an
+    unconfigured one counts only when its HELLO is the universal stub's (the board's chip family) with its RAM inside
+    the chip's SRAM. Read only."""
+    st = tool("stubtool")
+    want = st.C7_BOARDS.get(board_id)
+    if want is None:
+        return False
+    try:
+        port = (opener or open_port)(dev)
+    except SerialError:
+        return False
+    try:
+        radio = st.Radio(port, log=lambda *a: None)
+        radio.drain(0.2)
+        radio.hello(retries=1)
+    except (st.DumpError, OSError):
+        return False
+    finally:
+        try:
+            port.close()
+        except Exception:
+            pass
+    v6 = radio.v6
+    if not v6:
+        return False                            # an older stub: no board or RAM facts to match
+    if v6["board"]:
+        return v6["board"] == want["id"]
+    return st.SRAM[0] <= v6["run"] < v6["stack_top"] <= st.SRAM[1]
+
+
+def choose_route(requested, probe_result, offered, left_running=False):
+    """(route, why). requested: auto, stub or bootloader. left_running: a stub from an earlier install still runs."""
     if requested == BOOTLOADER:
         return BOOTLOADER, "asked for: Baofeng's update mode"
+    if left_running:
+        return STUB, "the loader an earlier install left running answers: the install carries on through it"
     if offered:
         return STUB, "RadioFoundry runs on the radio and offers stub entry: no keys to hold"
     if requested == STUB:
@@ -179,9 +215,11 @@ def choose_route(requested, probe_result, offered):
     return BOOTLOADER, "no RadioFoundry answers on the cable, so the update goes through Baofeng's update mode"
 
 
-def decide_codec(board, route, requested, slot_in_image, have_file, probe_result):
+def decide_codec(board, route, requested, slot_in_image, have_file, probe_result, left_running=False):
     """The codec on the serial route: (mode, why, risk, expect_codec, source). mode keep or merge (plan.KEEP/MERGE
-    spelling); source "image" or "file" for merge. Raises SerialError when neither is possible."""
+    spelling); source "image" or "file" for merge. Raises SerialError when neither is possible. left_running: the stub
+    route carries on through a loader an earlier install left running, so no RadioFoundry reports the codec: the slot
+    stays as it is, and the check after the restart says whether DMR voice is ready."""
     hint = ("give --stock FILE with your codec source (DM-1801 Pro: a program flash read, stubtool.py PORT --progmem "
             "FILE; DM-32UV: the stock firmware file)")
     if requested == "merge" and not (slot_in_image or have_file):
@@ -195,6 +233,10 @@ def decide_codec(board, route, requested, slot_in_image, have_file, probe_result
         raise SerialError("Baofeng's update mode erases the whole application area, the codec slot included, so the "
                           "codec can't be kept that way; %s, or update a radio that runs RadioFoundry with stub entry "
                           "(--route stub)" % hint)
+    if left_running and not probe_result:
+        return "keep", "the stub writes only the image's sectors, so the codec slot stays as it is (RadioFoundry can't " \
+                       "report the codec while the loader from the earlier install runs; the check after the restart " \
+                       "does)", None, True, None
     codec = (probe_result or {}).get("codec")
     if board.codec_present(codec):
         return "keep", "RadioFoundry on the radio checked its codec (%s); the stub writes only the image's sectors, so the " \
@@ -227,28 +269,53 @@ def describe(board, route, raw, mode):
 # ---------------------------------------------------------------------------------------------------------------
 # the two routes
 
-def flash_stub(dev, raw, log=print, progress=None, opener=None):
-    """stubtool.py PORT --rfoundry-enter --write-app IMAGE --boot reset, as a library call. Returns (sectors written,
-    sectors unchanged)."""
+def reopen_port(dev, opener=None):
+    """The port again after its device went away mid-install. A port not back yet is an OSError, which stubtool's
+    reconnect retries for up to RECONNECT_S, never a SerialError that would end the install at once"""
+    try:
+        return (opener or open_port)(dev)
+    except SerialError as e:
+        raise OSError(str(e))
+
+
+def flash_stub(dev, raw, log=print, progress=None, opener=None, board_id=None, left_running=False):
+    """stubtool.py PORT --rfoundry-enter --write-app IMAGE --boot reset, as a library call: the link check, then the
+    changed sectors, carried on through the same stub when the install stops part way (stubtool.keep_installing).
+    left_running: stub_left_running found a stub an earlier install left running, so the debug link is not asked
+    again (it would not answer). Returns (sectors written, sectors unchanged, restarted): restarted is False when the
+    install is done and verified but the radio did not restart (it is then switched off and on by hand)."""
     st = tool("stubtool")
     port = (opener or open_port)(dev)
+    radio = None
     try:
-        radio = st.Radio(port, log=log)
-        radio.rfoundry_enter()
+        # reopen: a USB serial cable that enumerated again mid-install is opened again (stubtool's reconnect)
+        radio = st.Radio(port, log=log, reopen=lambda: reopen_port(dev, opener))
+        radio.rfoundry_enter(board=board_id, version=(False, None) if left_running else None)
         try:
-            written, same = radio.write_image(raw, progress=progress)
+            # install_app: Ctrl-C past the first erase says the radio may have no complete firmware
+            written, same = st.install_app(radio, raw, progress=progress, log=log,
+                                           again="run the same rfoundry flash command again")
+        except st.LinkError:
+            st.leave_untouched(radio, board_id, log=log)     # nothing erased: back into the firmware as it was
+            raise
+        except st.UncommittedError as e:
+            raise SerialError("%s. The bootloader is never written: if the radio was switched off, put it in update mode "
+                              "(PTT and SK1 at power-on) and use --route bootloader" % e)
         except st.DumpError as e:
             raise SerialError("%s. The bootloader is never written: run the same command again, or put the radio in "
                               "update mode (PTT and SK1 at power-on) and use --route bootloader" % e)
-        radio.reset_chip()
+        # read from the radio first: never a restart without firmware. Installed and verified, a restart that fails
+        # before the reset goes out leaves the install done, as on the web page
+        restarted = st.restart_after_install(radio, log=log)
     except st.DumpError as e:
         raise SerialError(str(e))
     finally:
-        try:
-            port.close()
-        except Exception:
-            pass
-    return written, same
+        for p in {id(port): port, id(getattr(radio, "port", port)): getattr(radio, "port", port)}.values():
+            try:
+                p.close()
+            except Exception:
+                pass
+    return written, same, restarted
 
 
 def flash_bootloader(dev, raw, board, log=print, progress=None, wait_s=120, opener=None, name="rfoundry.bin"):

@@ -37,7 +37,9 @@ tool checks its echo in the next HELLO. The board comes from the running RadioFo
 import argparse
 import base64
 import hashlib
+import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -160,6 +162,7 @@ HELLO_LEN = 26                         # HELLO v4 without the record echo
 REC_LEN, REC_LAYOUT = 24, 1            # the board record (stub/stm32f4/f4stub.h)
 BLOCK = 4096
 FLASH_BASE = 0x08000000
+UID_ADDR = 0x1FFF7A10                  # the chip's 96-bit unique ID: names this radio's sector copies
 APP_BASE = 0x0800C000                  # sector 3: the bootloader starts the application here; 0-2 are never written
 SUM_MAX = 800                          # SUMS records per request (the stub allows 820)
 READ_PACK = 16                         # blocks per READ request
@@ -246,31 +249,38 @@ class F4Error(stubtool.DumpError):
     pass
 
 
-class CodecGuardError(F4Error):
+class F4Refusal(F4Error, stubtool.Refusal):
+    """A request turned down for what it is, before any write (stubtool.Refusal)."""
+
+
+class CodecGuardError(F4Refusal):
     """guard_codec's refusal: raised before any erase, so the radio's flash is as it was."""
 
 
-class UncommittedError(F4Error):
+class UncommittedError(F4Error, stubtool.UncommittedError):
     """write_image stopped after it erased sector 3 (a lost link, a failed step, a verify): the application is not
     committed, so the radio starts in its bootloader (DFU) until an install finishes. The message says how to finish."""
 
 
-def uncommitted_note(board_id, step, steps, cause):
-    return ("the install stopped at step %d of %d (%s). The application is not committed: the radio starts in its "
-            "bootloader (DFU, its screen dark) until an install finishes; the bootloader itself was not touched. "
-            "Finish it: if the stub still runs, stubtool.py PORT --attach --board %s --write-app IMAGE --boot reset; "
-            "else rfoundry flash IMAGE (no --route), which takes the bootloader route (with --stock FILE for the key and "
-            "codec)"
-            % (step, steps, cause, board_id))
+def finish_note():
+    """How to finish an uncommitted install: through the stub while it runs (the same command finds it, stubtool
+    which_stub), else through the radio's update mode (each radio's Installing section has its keys); the same words
+    for every radio this loader serves"""
+    return ("Do not switch the radio off: the stub still runs from its RAM and holds its power, so the same command "
+            "carries on where it stopped, with no keys and no power cycle. %s. If the radio was switched off anyway, the "
+            "bootloader itself was not touched: put the radio in its update mode (its Installing section in the user "
+            "guide has the keys) and install from there" % stubtool.CABLE_ADVICE)
 
 
-def commit_note(board_id, cause):
+def uncommitted_note(step, steps, cause):
+    return ("the install stopped at step %d of %d (%s). The application is not committed: the radio has no complete "
+            "firmware until an install finishes. %s" % (step, steps, cause, finish_note()))
+
+
+def commit_note(cause):
     """The link went down once the commit word was sent: it may be in, so the radio may start either way"""
     return ("the install stopped while committing (%s): the commit word may already be written. If the radio starts "
-            "RadioFoundry, the install finished. If it starts in its bootloader (DFU, its screen dark), finish it: if the "
-            "stub still runs, stubtool.py PORT --attach --board %s --write-app IMAGE --boot reset; else rfoundry flash "
-            "IMAGE (no --route), which takes the bootloader route (with --stock FILE for the key and codec)"
-            % (cause, board_id))
+            "RadioFoundry, the install finished. Otherwise: %s" % (cause, finish_note()))
 
 
 def failure_cause(e, port):
@@ -422,6 +432,7 @@ class F4Radio(stubtool.Radio):
         self.adopted = False
         self.version = 0           # from HELLO
         self.board = None          # the BOARDS key the stub is configured for (version 4), or None
+        self.planned = None        # (key, new, kept, saved): an install's first plan, kept across its runs (write_image)
         self.record = b""          # the board record HELLO echoes
 
     def check_stub(self, image, load, size):
@@ -483,7 +494,7 @@ class F4Radio(stubtool.Radio):
     def need_board(self, board_id=None):
         """Writes need the stub configured, for board_id when given"""
         if self.board is None or (board_id is not None and self.board != board_id):
-            raise F4Error("the stub is not configured for %s: nothing written" % (
+            raise F4Refusal("the stub is not configured for %s: nothing written" % (
                 BOARDS[board_id]["name"] if board_id else "a radio (pass --board)"))
 
     def attach(self):
@@ -550,6 +561,64 @@ class F4Radio(stubtool.Radio):
             count -= k
         return out
 
+    def blocks(self, a, count, mem=MEM_INTERNAL, wire=False):
+        """Generator of the `count` 4 KB blocks from a, streamed (READ), each checked against the stub's CRC-32
+        (FrameError when one doesn't match or a frame is damaged: the rest of the stream must then be drained).
+        wire: (block, the bytes its frame took on the cable) instead."""
+        self.port.reset_input_buffer()
+        payload = a.to_bytes(4, "big") + bytes([count, 0]) + self.mem_byte(mem)
+        self.port.write(bytes([0x02, OP_READ, 0, len(payload), stubtool.sum8(payload), 0x03]) + payload)
+        for i in range(count):
+            status, r = self.read_frame(2.0)
+            if status != OK:
+                raise F4Error("READ at 0x%08X refused: status 0x%02X" % (a, status))
+            if len(r) < 7 or len(r) != 7 + ((r[5] << 8) | r[6]):
+                raise stubtool.FrameError("READ record malformed")
+            blk = self.unpack(int.from_bytes(r[:4], "big"), r[4], r[7:])
+            if blk is None:
+                raise stubtool.FrameError("0x%08X: block does not match the stub's CRC" % a)
+            yield (blk, len(r) + 6) if wire else blk
+            a += BLOCK
+
+    def link_blocks(self, count):
+        """check_link's read: blocks of the bootloader (never erased, so full blocks on a rerun too), streamed and
+        checked by CRC. Yields the bytes each took on the cable."""
+        for _, wire in self.blocks(FLASH_BASE, min(count, (APP_BASE - FLASH_BASE) // BLOCK), wire=True):
+            yield wire
+
+    def check_left_board(self, board):
+        """A stub found left running serves the radio `board` names (the board its HELLO echoes), else nothing goes on"""
+        if board is None and self.board is None:
+            raise F4Refusal("a loader an earlier run left running answers, but which radio it serves is unknown: pass "
+                            "--board. Nothing was sent")
+        if board is not None and self.board is not None and self.board != board:
+            raise F4Refusal("the loader left running on this port serves the %s, not the %s that --board or the image "
+                          "names: wrong port? Nothing was sent" % (BOARDS[self.board]["name"], BOARDS.get(board, {}).get("name", board)))
+
+    def take_left_running(self, board):
+        """stubtool.Radio's, without its rate search: the stub's USB port has no rate. One short HELLO, so a silent
+        radio fails fast"""
+        self.drain(0.05)
+        self.hello()
+        self.check_left_board(board)
+        self.log("RadioFoundry doesn't answer, but the loader an earlier run left running does: carrying on with it")
+
+    # leave_loader (stubtool.Radio): never on a radio whose commit word reads erased (an install stopped part way):
+    # the bootloader would stay in DFU, the radio dark
+    UNCOMMITTED = "the commit word reads erased"
+
+    def app_committed(self):
+        return self.committed()
+
+    def committed(self):
+        """The application's first word is in: an install that stopped part way leaves it erased (sector 3 first)"""
+        return self.w0() != 0xFFFFFFFF
+
+    def reconnect(self):
+        """After an install stopped mid-write: the stub still runs. Its port answers again, or comes back (attach)"""
+        time.sleep(0.3)
+        self.attach()
+
     def read_flash(self, addr, n, mem=MEM_INTERNAL):
         """n bytes (a multiple of 4 KB) from addr, every block checked against the stub's CRC-32."""
         if addr % BLOCK or n % BLOCK:
@@ -560,18 +629,7 @@ class F4Radio(stubtool.Radio):
         while a < addr + n:
             count = min(READ_PACK, (addr + n - a) // BLOCK)
             try:
-                self.port.reset_input_buffer()
-                payload = a.to_bytes(4, "big") + bytes([count, 0]) + self.mem_byte(mem)
-                self.port.write(bytes([0x02, OP_READ, 0, len(payload), stubtool.sum8(payload), 0x03]) + payload)
-                for i in range(count):
-                    status, r = self.read_frame(2.0)
-                    if status != OK:
-                        raise F4Error("READ at 0x%08X refused: status 0x%02X" % (a, status))
-                    if len(r) < 7 or len(r) != 7 + ((r[5] << 8) | r[6]):
-                        raise stubtool.FrameError("READ record malformed")
-                    blk = self.unpack(int.from_bytes(r[:4], "big"), r[4], r[7:])
-                    if blk is None:
-                        raise stubtool.FrameError("0x%08X: block does not match the stub's CRC" % a)
+                for blk in self.blocks(a, count, mem):
                     out += blk
                     a += BLOCK
                 fails = 0
@@ -592,7 +650,7 @@ class F4Radio(stubtool.Radio):
         try:
             protect.check(self.protect(), mem, start, end, action)
         except protect.ProtectedError as e:
-            raise F4Error(str(e))
+            raise F4Refusal(str(e))
 
     def erase(self, sector):
         sec = {i: (a, n) for i, a, n in f405_sectors(self.flash_kb)}
@@ -619,7 +677,7 @@ class F4Radio(stubtool.Radio):
         if self.flash_kb != 1024:
             raise F4Error("the chip reports %d KB of flash; every radio in BOARDS has 1024" % self.flash_kb)
 
-    def plan(self, board_id, segments):
+    def plan(self, board_id, segments, backup_dir=None, kept_files=()):
         """{sector index: new content} for every sector that holds firmware-owned flash, and which of those differ
         from the radio. Owned bytes come from the segments (0xFF where they have none); the rest is read back. A
         segment that covers the codec sectors whole (load_segments) makes them owned too."""
@@ -629,14 +687,14 @@ class F4Radio(stubtool.Radio):
             owned.append(codec)
         for addr, data in segments:
             if not any(lo <= addr and addr + len(data) <= hi for lo, hi in owned):
-                raise F4Error("image data at 0x%08X..0x%08X is outside the flash the firmware owns on the %s (%s): a "
+                raise F4Refusal("image data at 0x%08X..0x%08X is outside the flash the firmware owns on the %s (%s): a "
                               "wrong board?" % (addr, addr + len(data) - 1, BOARDS[board_id]["name"],
                               ", ".join("0x%08X..0x%08X" % (lo, hi - 1) for lo, hi in owned)))
         if not segments or segments[0][0] != APP_BASE or len(segments[0][1]) < 8:
-            raise F4Error("the image must start at 0x%08X with the vector table" % APP_BASE)
+            raise F4Refusal("the image must start at 0x%08X with the vector table" % APP_BASE)
         sp = int.from_bytes(segments[0][1][:4], "little")
         if sp & 0x2FFE0000 != 0x20000000:
-            raise F4Error("the image's first word 0x%08X is not a RAM stack pointer: the bootloader would not start it" % sp)
+            raise F4Refusal("the image's first word 0x%08X is not a RAM stack pointer: the bootloader would not start it" % sp)
         new, changed, kept = {}, [], {}
         for idx, saddr, size in f405_sectors(self.flash_kb):
             parts = [(max(lo, saddr), min(hi, saddr + size)) for lo, hi in owned if lo < saddr + size and hi > saddr]
@@ -645,6 +703,8 @@ class F4Radio(stubtool.Radio):
             whole = parts == [(saddr, saddr + size)]
             buf = bytearray(b"\xff" * size) if whole else bytearray(self.read_flash(saddr, size))
             if not whole:
+                if self.may_be_incomplete() and backup_dir:
+                    buf = bytearray(self.kept_from_backup(board_id, idx, saddr, bytes(buf), parts, backup_dir, kept_files))
                 kept[idx] = bytes(buf)
             for lo, hi in parts:
                 buf[lo - saddr:hi - saddr] = b"\xff" * (hi - lo)
@@ -659,6 +719,108 @@ class F4Radio(stubtool.Radio):
         if codec and codec not in owned:
             self.guard_codec(codec, [i for i in changed if i in new], {i: (a, s) for i, a, s in f405_sectors(self.flash_kb)})
         return new, changed, kept
+
+    def uid(self):
+        """The chip's unique ID as hex: a sector copy and an install's marker carry it, so a copy from another radio
+        is never taken for this one"""
+        if getattr(self, "_uid", None) is None:
+            self._uid = self.peek(UID_ADDR, 12).hex()
+        return self._uid
+
+    def backup_stem(self, board_id, idx, saddr):
+        return "%s_%s_sector%d_0x%08X" % (board_id, self.uid(), idx, saddr)
+
+    def marker_path(self, board_id, backup_dir):
+        """The install marker: written before the first erase, it names the sector copies this install saved, and is
+        removed once the commit word verifies. A later run on an uncommitted radio takes the copies it names, and only
+        those"""
+        return os.path.join(backup_dir, "%s_%s_install.json" % (board_id, self.uid()))
+
+    def kept_from_backup(self, board_id, idx, saddr, have, parts, backup_dir, kept_files=()):
+        """On a radio whose last install stopped part way: a sector holding bytes that are not the firmware's may have
+        been erased, or erased and partly programmed, before the stop. The copy that install saved (its marker names
+        it, for this radio's UID), or one given with --kept, holds what belongs there when the flash outside the owned
+        parts reads as that copy with some bytes erased (0xFF). Anything less certain is refused, never guessed."""
+        outside = bytearray(b"\x01" * len(have))
+        for lo, hi in parts:
+            outside[lo - saddr:hi - saddr] = bytes(hi - lo)
+
+        def fits(old):
+            """None when old does not fit the flash; else how many bytes outside the owned parts read erased"""
+            if len(old) != len(have):
+                return None
+            diff = [i for i in range(len(have)) if outside[i] and have[i] != old[i]]
+            return len(diff) if all(have[i] == 0xFF for i in diff) else None
+        named = None
+        try:
+            with open(self.marker_path(board_id, backup_dir)) as f:
+                named = json.load(f).get(str(idx))
+        except (OSError, ValueError):
+            pass
+        def ours(path):
+            """A --kept file named for another radio (its UID) or another sector is never taken"""
+            m = re.search(r"_([0-9a-f]{24})_sector(\d+)_", os.path.basename(path))
+            return m is None or (m.group(1) == self.uid() and int(m.group(2)) == idx)
+        for path in ([named] if named else []) + [p for p in kept_files if ours(p)]:
+            try:
+                old = open(path, "rb").read()
+            except OSError:
+                continue
+            n = fits(old)
+            if n is None:
+                continue
+            if n:
+                self.log("sector %d: %d bytes that are not the firmware's read erased after the stopped install; "
+                         "taken from %s" % (idx, n, path))
+            return old
+        if named or kept_files:
+            raise F4Refusal("sector %d holds codec bytes the stopped install may have erased, and %s does not match the "
+                            "radio: give the copy saved for this radio (%s*.bin in %s) with --kept FILE. Nothing was "
+                            "written" % (idx, named or "no --kept file", self.backup_stem(board_id, idx, saddr), backup_dir))
+        # No marker: no install of this tool stopped after saving a copy. A copy for this radio whose bytes the flash
+        # now shows erased says otherwise (a marker lost): ask which copy, never pick one by date
+        stem = self.backup_stem(board_id, idx, saddr)
+        try:
+            names = sorted(n for n in os.listdir(backup_dir) if n.startswith(stem) and n.endswith(".bin"))
+        except OSError:
+            names = []
+        hits = [n for n in names if fits(open(os.path.join(backup_dir, n), "rb").read())]
+        if hits:
+            raise F4Refusal("sector %d reads partly erased where codec bytes were, and no install marker says which saved "
+                            "copy belongs there (%s in %s): give the right one with --kept FILE. Nothing was written"
+                            % (idx, ", ".join(hits), backup_dir))
+        return have
+
+    def write_marker(self, board_id, backup_dir, saved):
+        """The install marker (marker_path): {sector index: the copy saved for it}"""
+        path = self.marker_path(board_id, backup_dir)
+        if inside_git_tree(path):
+            raise F4Refusal("%s is inside a git work tree: flash contents are never written there" % path)
+        with open(path, "w") as f:
+            json.dump({str(i): p for i, p in saved.items()}, f)
+
+    def clear_marker(self, board_id, backup_dir):
+        try:
+            os.remove(self.marker_path(board_id, backup_dir))
+        except OSError:
+            pass
+
+    def save_backup(self, board_id, idx, saddr, data, backup_dir):
+        """A copy of a sector before its first erase. An earlier copy is never overwritten: one with the same bytes
+        stands, a different one gets a new name beside it"""
+        stem = os.path.join(backup_dir, self.backup_stem(board_id, idx, saddr))
+        path, n = stem + ".bin", 1
+        while os.path.exists(path):
+            if open(path, "rb").read() == data:
+                return path
+            n += 1
+            path = "%s_%d.bin" % (stem, n)
+        if inside_git_tree(path):
+            raise F4Error("%s is inside a git work tree: flash contents are never written there" % path)
+        with open(path, "wb") as f:
+            f.write(data)
+        self.log("sector %d's current content saved to %s (it holds codec bytes)" % (idx, path))
+        return path
 
     def guard_codec(self, codec, changed, sec):
         """Refuse a plain image that would erase a sector holding the radio's codec, before any erase. The codec's
@@ -677,33 +839,56 @@ class F4Radio(stubtool.Radio):
                           "the codec back and move it, or write a build merged with the codec (_codec.bin)"
                           % (", ".join(map(str, hit)), at))
 
-    def write_image(self, board_id, segments, backup_dir=None, progress=None):
+    def write_image(self, board_id, segments, backup_dir=None, progress=None, kept_files=()):
         """Install a build. Order (the stub's interlock enforces it): erase sector 3 first, so the bootloader stays in
         DFU from here until the end; erase and program every other changed sector; program sector 3 except its first
         word; verify everything by CRC; program the first word (the commit); verify it. Returns (written, unchanged)."""
+        check_kept_files(kept_files)
+        self.read_state()                       # first, before any step that can fail: an earlier install that stopped
         self.check_board()
         self.need_board(board_id)
-        new, changed, kept = self.plan(board_id, segments)
         sec = {i: (a, s) for i, a, s in f405_sectors(self.flash_kb)}
-        for idx in changed:			# refused before the first erase, not halfway through
-            self.guard("progmem", sec[idx][0] - FLASH_BASE, sum(sec[idx]) - FLASH_BASE, "erase")
+        # Planned once per install: a later run (keep_installing) would read sectors this one left erased or half
+        # written, so it keeps the first plan's content and only asks again which sectors still differ
+        key = (board_id, tuple((a, hashlib.sha256(d).digest()) for a, d in segments))
+        if self.planned and self.planned[0] == key:
+            new, kept, saved = self.planned[1], self.planned[2], self.planned[3]
+            changed = [i for i in new if self.differs(sec[i][0], new[i])]
+        else:
+            new, changed, kept = self.plan(board_id, segments, backup_dir, kept_files)
+            for idx in changed:			# refused before the first erase, not halfway through
+                self.guard("progmem", sec[idx][0] - FLASH_BASE, sum(sec[idx]) - FLASH_BASE, "erase")
+            saved = {}
+            for idx in changed:
+                if idx in kept:			# bytes that are not ours: a copy first
+                    if backup_dir is None:
+                        raise F4Refusal("sector %d holds bytes that are not the firmware's (the codec): give a backup "
+                                      "directory outside any git tree" % idx)
+                    saved[idx] = self.save_backup(board_id, idx, sec[idx][0], kept[idx], backup_dir)
+            if not saved and backup_dir and not self.may_be_incomplete():
+                self.clear_marker(board_id, backup_dir)     # a complete radio: a marker left behind names nothing now
+            self.planned = (key, new, kept, saved)
         if not changed:
+            # every sector holds the build already: the same build again, or a rerun after a stop that came once the
+            # commit word was in. The commit checked as at the end of an install, then the same clean-up
+            if self.differs(APP_BASE, new[3][:BLOCK]):
+                raise F4Error("the commit word did not verify")
+            self.log("every sector already holds this build: the install is complete")
+            self.flash_touched = False
+            self.planned = None
+            if saved:
+                self.clear_marker(board_id, backup_dir)
             return 0, len(new)
-        for idx in changed:
-            if idx in kept:			# bytes that are not ours: a copy first
-                if backup_dir is None:
-                    raise F4Error("sector %d holds bytes that are not the firmware's (the codec): give a backup "
-                                  "directory outside any git tree" % idx)
-                path = os.path.join(backup_dir, "%s_sector%d_0x%08X.bin" % (board_id, idx, sec[idx][0]))
-                if inside_git_tree(path):
-                    raise F4Error("%s is inside a git work tree: flash contents are never written there" % path)
-                with open(path, "wb") as f:
-                    f.write(kept[idx])
-                self.log("sector %d's current content saved to %s (it holds codec bytes)" % (idx, path))
         order = [3] + [i for i in changed if i != 3]
         steps = len(order)
         n = 0
         committing = False
+        if not self.link_checked:
+            self.check_link()           # nothing erased yet: a link that damages frames stops here
+            self.link_checked = True
+        if saved:                       # right before the first erase: a link check that failed leaves no marker
+            self.write_marker(board_id, backup_dir, saved)
+        self.flash_touched = self.run_wrote = True
         try:
             self.erase(3)			# a failure in it leaves sector 3 partly erased: no longer committed either
             for n, idx in enumerate(order[1:], 1):
@@ -733,16 +918,20 @@ class F4Radio(stubtool.Radio):
                     self.program(APP_BASE, new[3][:4])
             if self.differs(APP_BASE, new[3][:BLOCK]):
                 raise F4Error("the commit word did not verify")
+            self.flash_touched = False          # the commit word written and verified: complete again
+            self.planned = None                 # the next install plans afresh
+            if saved:
+                self.clear_marker(board_id, backup_dir)
         except (stubtool.DumpError, OSError) as e:
             # From the first erase on, any failure leaves the radio in DFU. Said plainly: a bare "cable pulled" or
             # "no answer" read as harmless, and a script that went on (reset, cleanup) left the owner to find it
             cause = failure_cause(e, self.port)
-            raise UncommittedError(commit_note(board_id, cause) if committing else
-                                   uncommitted_note(board_id, n or 1, steps, cause)) from e
+            raise UncommittedError(commit_note(cause) if committing else
+                                   uncommitted_note(n or 1, steps, cause), str(cause)) from e
         except KeyboardInterrupt:
             # Stopped by hand: the same state, said before the stop goes on (main prints only "stopped")
-            self.log(commit_note(board_id, "stopped by hand") if committing else
-                     uncommitted_note(board_id, n or 1, steps, "stopped by hand"))
+            self.log(commit_note("stopped by hand") if committing else
+                     uncommitted_note(n or 1, steps, "stopped by hand"))
             raise
         return len(order), len(new) - len(order)
 
@@ -923,15 +1112,12 @@ class F4Radio(stubtool.Radio):
                     progress(a, end)
 
 
-def board_from_version(radio):
-    """The board id from a running RadioFoundry's debug link VERSION reply (board=...), or None."""
-    r = radio.dl_request(0x02, b"")
-    if not r or r[0] != 0:
-        return None
-    for line in r[1:].decode("ascii", "replace").splitlines():
-        if line.startswith("board="):
-            return board_for(line[6:].strip())
-    return None
+def board_from_version(radio, version=None):
+    """The board id from a running RadioFoundry's debug link VERSION reply (board=...), or None (also when nothing
+    answers: a stub an earlier install left running, which rfoundry_enter takes over). version: what
+    stubtool.debuglink_version already read."""
+    name = (version if version is not None else stubtool.debuglink_version(radio))[1]
+    return board_for(name) if name else None
 
 
 def stub_stack_top(image):
@@ -1011,12 +1197,20 @@ def embed(path):
     print("embedded %s: %d bytes, sha256 %s" % (path, len(blob), hashlib.sha256(blob).hexdigest()))
 
 
+def check_kept_files(paths):
+    """Every --kept file is there and readable, before anything is sent or read: a missing one is the user's typo,
+    never a sign that the radio may have no firmware"""
+    for path in paths or ():
+        if not os.path.isfile(path) or not os.access(path, os.R_OK):
+            raise F4Refusal("--kept %s: no such file. Nothing was written" % path)
+
+
 def leave_stub(radio, a, board, log=print):
     """After a refusal that wrote nothing: reset the radio out of the stub, so it starts its firmware as before, and
     say how to leave the stub by hand if the reset did not get through."""
     cmd = "stubtool.py %s --attach --board %s --boot reset" % (getattr(a, "port", None) or "PORT", board)
     try:
-        radio.reset_chip()
+        radio.restart_firmware()            # refused unless the radio's commit word reads in (fails closed)
         log("nothing was written; the radio was reset out of the stub and starts its firmware as before")
     except (stubtool.DumpError, OSError) as e:
         log("nothing was written, but the reset out of the stub failed (%s)" % e)
@@ -1027,17 +1221,25 @@ def run(a, port, reopen, log=print):
     """stubtool.py's STM32 branch: a is its parsed arguments, port the open serial port."""
     radio = F4Radio(port, log=log, retries=a.retries, reopen=reopen)
     board = a.board
+    check_kept_files(getattr(a, "kept", None))
     if a.rfoundry_enter:
-        found = board_from_version(radio)
+        version = getattr(a, "dl_version", None) or stubtool.debuglink_version(radio)     # the one debug link probe
+        found = board_from_version(radio, version)
         if board is None:
             board = found
         elif found is not None and found != board:
             raise F4Error("the radio says it is a %s, not a %s" % (found, board))
+        if board is None and not version[0] and a.write_app:
+            # RadioFoundry silent (an install that stopped part way, run again as it was): the image names the radio
+            # when the loader left running doesn't (check_left_board compares the two)
+            board = stubtool.image_board(open(a.write_app, "rb").read(), BOARDS)
         image = open(a.rfoundry_stub, "rb").read() if a.rfoundry_stub else stub_image()
         log(describe_stub(image))
-        radio.rfoundry_enter(image, RUN_ADDR, board=board)
+        radio.rfoundry_enter(image, RUN_ADDR, board=board, version=version)
+        if board is None and radio.board is not None:
+            board = radio.board            # the radio a stub left running was configured for (check_left_board)
     else:
-        radio.attach()
+        radio.attach()                     # whether the flash is complete is read from the radio (write_image)
         if board is None and radio.board is not None:
             board = radio.board            # a stub configured by an earlier run
     radio.check_board()
@@ -1048,13 +1250,25 @@ def run(a, port, reopen, log=print):
         segs = load_segments(a.write_app, board)
         t0 = time.monotonic()
         try:
-            nw, nk = radio.write_image(board, segs, backup_dir=a.backup_dir or os.path.expanduser("~"),
-                                       progress=lambda i, n: log("sector step %d of %d" % (i, n)))
-        except CodecGuardError:
-            leave_stub(radio, a, board, log)
+            nw, nk = stubtool.keep_installing(radio, lambda: radio.write_image(
+                board, segs, backup_dir=a.backup_dir or os.path.expanduser("~"), kept_files=getattr(a, "kept", None) or (),
+                progress=lambda i, n: log("sector step %d of %d" % (i, n))), log=log)
+        except stubtool.Refusal as e:
+            if not radio.may_be_incomplete():
+                if isinstance(e, CodecGuardError):
+                    leave_stub(radio, a, board, log)
+                raise
+            # never restarted: the application may not be committed. The refusal alone would leave out that the radio
+            # has no complete firmware and must stay on (the web page's stubPanel says it too)
+            raise F4Refusal("%s. The radio has no complete firmware: an install stopped part way. %s"
+                            % (str(e).rstrip("."), finish_note())) from e
+        except stubtool.LinkError:
+            leave_stub(radio, a, board, log)   # the firmware as it was: restarted into it
             raise
-        log("%s: %s, %d sector(s) written, %d unchanged, verified by CRC, %.0f s" % (
-            a.write_app, " + ".join("%d bytes at 0x%08X" % (len(d), ad) for ad, d in segs), nw, nk, time.monotonic() - t0))
+        log("%s: %s, %s, verified by CRC, %.0f s" % (
+            a.write_app, " + ".join("%d bytes at 0x%08X" % (len(d), ad) for ad, d in segs),
+            "%d sector(s) written, %d unchanged" % (nw, nk) if nw else "already complete (%d sectors unchanged)" % nk,
+            time.monotonic() - t0))
     if a.peek:
         addr, n = stubtool.parse_range(a.peek, 0)
         data = b"".join(radio.peek(addr + i, min(1024, n - i)) for i in range(0, n, 1024))
@@ -1118,7 +1332,10 @@ def run(a, port, reopen, log=print):
     if a.boot:
         if a.boot != "reset":
             raise F4Error("on the STM32 radios --boot takes only reset")
-        radio.reset_chip()
+        if not a.write_app:
+            radio.restart_firmware()
+        elif not stubtool.restart_after_install(radio, log=log):
+            return 0                       # installed and verified; the radio is restarted by hand
         log("reset sent: the bootloader starts the application (or stays in DFU if none is committed)")
     else:
         log(stubtool.restart_hint(board))
@@ -1142,9 +1359,16 @@ class FakeF4:
         self.timeout = 0.02
         self.erased, self.programs, self.resets = [], 0, 0
         self.fail_after = fail_after        # programs before the "cable" is pulled
+        self.fail_once = False              # ... and plugged back in at once (the stub still runs)
+        self.read_flips = 0                 # this many READ blocks arrive with a byte changed (their CRC then fails)
+        self.badsum = 0                     # this many requests arrive damaged (the stub answers BADSUM)
+        self.probes = 0                     # link check frames seen (an op no stub takes)
+        self.reads = []                     # (address, blocks) of each READ
+        self.on_probe = None                # (attribute, count): damage set once the link check starts
         self.lose = {}                      # {op: [n, ...]}: the reply to that op's nth request (from 1) never comes
         self.seen = {}                      # ... the op's requests so far
         self.jedec = bytes([0xEF, 0x40, 0x18])
+        self.uid = bytes(range(0x31, 0x3D))   # the chip's unique ID (PEEK at UID_ADDR)
         # The security registers (version 5): 3 x 256 bytes, status register 2 (QE set, as many chips ship) and the
         # registers each SWRITE erased
         self.sregs = [bytearray((i * 17 + r * 5) & 0xFF for i in range(SREG_LEN)) for r in range(SREG_COUNT)]
@@ -1171,6 +1395,8 @@ class FakeF4:
 
     def write(self, b):
         if self.fail_after is not None and self.programs >= self.fail_after:
+            if self.fail_once:
+                self.fail_after = None
             raise OSError("cable pulled")
         self.inb += b
         while len(self.inb) >= 6:
@@ -1179,6 +1405,13 @@ class FakeF4:
                 return
             op, body = self.inb[1], bytes(self.inb[6:6 + n])
             del self.inb[:6 + n]
+            if op == 0x0E and self.on_probe:
+                setattr(self, *self.on_probe)
+                self.on_probe = None
+            if self.badsum:
+                self.badsum -= 1
+                self.frame(stubtool.BADSUM)
+                continue
             self.handle(op, body)
 
     def mem(self, p, base_len, addr):
@@ -1228,16 +1461,22 @@ class FakeF4:
             self.frame(OK, body)
         elif op == OP_READ:
             a, k = int.from_bytes(p[:4], "big"), p[4]
+            self.reads.append((a, k))
             mem, o0 = self.mem(p, 6, a)
             for i in range(k):
                 o = o0 + i * BLOCK
                 blk = bytes(mem[o:o + BLOCK])
                 blank = blk == b"\xff" * BLOCK
                 data = b"" if blank else blk
+                if data and self.read_flips:
+                    self.read_flips -= 1
+                    data = data[:100] + bytes([data[100] ^ 0x10]) + data[101:]
                 self.frame(OK, (zlib.crc32(blk) & 0xFFFFFFFF).to_bytes(4, "big") + bytes([2 if blank else 0])
                            + len(data).to_bytes(2, "big") + data)
         elif op == OP_PEEK:
             a, n = int.from_bytes(p[:4], "big"), int.from_bytes(p[4:6], "big")
+            if a == UID_ADDR:
+                return self.frame(OK, self.uid[:n])
             self.frame(OK, bytes(self.flash[a - FLASH_BASE:a - FLASH_BASE + n]))
         elif op == OP_ERASE:
             s = p[0]
@@ -1296,6 +1535,7 @@ class FakeF4:
             self.resets += 1
             self.frame(OK)
         else:
+            self.probes += op == 0x0E
             self.frame(BADOP)
 
 
@@ -1351,6 +1591,7 @@ def self_test():
         d[:4] = (0x2001FFFC).to_bytes(4, "little")
         return bytes(d)
 
+    import shutil
     import tempfile
     tmpdir = tempfile.TemporaryDirectory(prefix="rfoundry-f4stub-")
     tmp = tmpdir.name
@@ -1373,6 +1614,8 @@ def self_test():
     check(bytes(fl[0xC0000:]) == bytes(f[0xC0000:]), "dm1701: codec sectors untouched")
     check(bytes(fl[0xC000:0xC000 + 300000]) == segs[0][1], "dm1701: application in place")
     check(bytes(fl[0xC000 + 300000:0xC0000]) == b"\xff" * (0xC0000 - 0xC000 - 300000), "dm1701: the old tail is cleared")
+    check(not r.may_be_incomplete(), "dm1701: the commit word written and verified: complete again")
+    check(r.planned is None, "dm1701: a committed install leaves no plan for the next one")
     fake.erased = []
     nw, nk = r.write_image("dm1701", segs, backup_dir=tmp)
     check(nw == 0 and nk == 7 and fake.erased == [], "dm1701: the same image again writes nothing")
@@ -1429,12 +1672,224 @@ def self_test():
         r.write_image("dm1701", segs, backup_dir=tmp)
         check(False, "interrupted write raises")
     except UncommittedError as e:
-        check(isinstance(e.__cause__, OSError) and "DFU" in str(e) and "--attach --board dm1701" in str(e)
-              and "rfoundry flash" in str(e), "interrupted: the error says DFU and how to finish (%s)" % e)
+        check(isinstance(e.__cause__, OSError) and "update mode" in str(e) and "same command carries on" in str(e)
+              and "--board" not in str(e) and "Do not switch the radio off" in str(e) and "DFU" not in str(e) and "--stock" not in str(e),
+              "interrupted: the error says to keep the radio on, DFU and how to finish (%s)" % e)
     check(fake.w(APP_BASE) == 0xFFFFFFFF, "interrupted: the application is not committed (DFU on the next start)")
     check(bytes(fake.flash[:0xC000]) == boot, "interrupted: bootloader untouched")
     fake.fail_after = None
     nw, _ = r.write_image("dm1701", segs, backup_dir=tmp)
+
+    clean = fake.probes
+    check(fake.probes >= 8, "the link check sent full frames to the radio before the first erase (%d)" % fake.probes)
+
+    # The link check before the first erase: a damaged read (its CRC fails) or a damaged frame to the radio stops the
+    # install with nothing erased or written, and the error names the cable
+    for what, damage in (("a read that fails its CRC", "read_flips"), ("a frame to the radio damaged", "badsum")):
+        fake = FakeF4(stock(7))
+        r = F4Radio(fake, log=quiet)
+        r.hello()
+        r.configure("dm1701")
+        fake.on_probe = (damage, 1)
+        try:
+            stubtool.keep_installing(r, lambda: r.write_image("dm1701", segs, backup_dir=tmp), log=quiet)
+            check(False, "link check, %s: refused" % what)
+        except stubtool.LinkError as e:
+            check(fake.erased == [] and fake.programs == 0 and fake.w(APP_BASE) != 0xFFFFFFFF
+                  and "USB extension cable" in str(e) and not r.flash_touched,
+                  "link check, %s: nothing erased, the cable named (%s)" % (what, e))
+
+    # A link that drops after the first erase and comes back while the stub runs: the same run carries on with the
+    # sectors still differing, the commit word last, and finishes
+    f = stock(7)
+    fake = FakeF4(f, fail_after=10)
+    fake.fail_once = True
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure("dm1701")
+    logs = []
+    nw, _ = stubtool.keep_installing(r, lambda: r.write_image("dm1701", segs, backup_dir=tmp), log=logs.append)
+    check(bytes(fake.flash[0xC000:0xC000 + 300000]) == segs[0][1] and fake.w(APP_BASE) != 0xFFFFFFFF
+          and bytes(fake.flash[:0xC000]) == boot and any("carries on" in m for m in logs),
+          "a drop mid-install: carried on in the same run and committed (%s)" % logs)
+    check(fake.probes == clean, "a drop mid-install: no second link check once flash was touched (%d)" % fake.probes)
+
+    # A link that stays down: after the tries, the error says the radio has no firmware and to keep it on; the next
+    # command (a new session) finishes it against the stub that still runs
+    fake = FakeF4(stock(7), fail_after=10)
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure("dm1701")
+    r.reconnect = lambda: (_ for _ in ()).throw(OSError("no port"))
+    try:
+        stubtool.keep_installing(r, lambda: r.write_image("dm1701", segs, backup_dir=tmp), log=quiet)
+        check(False, "a link that stays down: raises")
+    except stubtool.UncommittedError as e:
+        check("no complete firmware" in str(e) and "Do not switch" in str(e) and "USB extension" in str(e)
+              and fake.w(APP_BASE) == 0xFFFFFFFF, "a link that stays down: no firmware, keep it on, said (%s)" % e)
+    fake.fail_after = None
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure("dm1701")
+    stubtool.keep_installing(r, lambda: r.write_image("dm1701", segs, backup_dir=tmp), log=quiet)
+    check(bytes(fake.flash[0xC000:0xC000 + 300000]) == segs[0][1] and fake.w(APP_BASE) != 0xFFFFFFFF,
+          "a rerun against the stub that still runs finishes the install")
+    # The link check reads the bootloader (never erased: full blocks on a rerun too) and counts what crossed the cable
+    reads = [x for x in fake.reads if x[0] == FLASH_BASE]
+    check(reads and all(k == 8 for _, k in reads), "the link check reads the bootloader's blocks (%s)" % fake.reads[:4])
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    moved = sum(r.link_blocks(8))
+    check(moved > 8 * BLOCK // 2, "the link check counts the bytes on the cable (%d for 8 blocks)" % moved)
+    # LINK_CHECK_S ends the check after its first round, so a slow cable stays near the time it is given
+    saved_s = stubtool.LINK_CHECK_S
+    stubtool.LINK_CHECK_S = 0
+    try:
+        n0 = fake.probes
+        r.check_link()
+        check(fake.probes - n0 == 4, "LINK_CHECK_S ends the link check after one round (%d frames)" % (fake.probes - n0))
+    finally:
+        stubtool.LINK_CHECK_S = saved_s
+
+    # A rerun on a radio whose install stopped (its commit word erased), with a link check that fails: the flash is
+    # judged from the radio, so the error says the radio may have no firmware, never that nothing was erased; and no
+    # restart is offered. The carry-on lines name no route of one platform
+    fake = FakeF4(stock(7), fail_after=10)
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure("dm1701")
+    r.reconnect = lambda: (_ for _ in ()).throw(OSError("no port"))
+    try:
+        stubtool.keep_installing(r, lambda: r.write_image("dm1701", segs, backup_dir=tmp), log=quiet)
+    except stubtool.UncommittedError:
+        pass
+    fake.fail_after = None
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure("dm1701")
+    fake.read_flips = 99
+    logs = []
+    try:
+        stubtool.keep_installing(r, lambda: r.write_image("dm1701", segs, backup_dir=tmp), log=logs.append)
+        check(False, "a rerun whose link check fails: raises")
+    except stubtool.LinkError as e:
+        check(False, "a rerun whose link check fails: said the firmware is intact (%s)" % e)
+    except stubtool.UncommittedError as e:
+        check(r.flash_touched and "nothing was erased" not in str(e) and "Do not switch" in str(e)
+              and not any("DFU" in m or "--stock" in m for m in logs),
+              "a rerun whose link check fails: no firmware, keep it on, no other platform's route (%s, %s)" % (e, logs))
+    except stubtool.DumpError as e:
+        check(False, "a rerun whose link check fails: a plain error, as if the firmware were complete (%s)" % e)
+    fake.read_flips = 0
+    try:
+        r.restart_firmware()
+        check(False, "--boot reset on an uncommitted radio: refused")
+    except stubtool.Refusal as e:
+        check(fake.resets == 0 and "nothing was sent" in str(e), "--boot reset on an uncommitted radio: refused (%s)" % e)
+    r = F4Radio(fake, log=quiet)            # the state is read before any step that can fail
+    r.hello()
+    r.configure("dm1701")
+    r.check_board = lambda: (_ for _ in ()).throw(F4Error("the board check failed"))
+    try:
+        r.write_image("dm1701", segs, backup_dir=tmp)
+        check(False, "a failed board check stops the install")
+    except F4Error:
+        check(r.may_be_incomplete(), "an uncommitted radio read before the board check: the no-firmware wording")
+    # A stub found left running serves only the radio --board names; the debug link is not asked again
+    fake.record = config_record("md380")
+    r = F4Radio(fake, log=quiet)
+    asked = []
+    r.dl_request = lambda *a, **k: asked.append(a) or (_ for _ in ()).throw(stubtool.NoAnswer("silent"))
+    try:
+        r.rfoundry_enter(stub_image(), RUN_ADDR, board="dm1701", version=(False, None))
+        check(False, "a stub left running for another radio: refused")
+    except F4Error as e:
+        check("serves the" in str(e) and fake.record == config_record("md380") and not asked,
+              "a stub left running for another radio: refused, the debug link not asked again (%s)" % e)
+    fake.record = config_record("dm1701")
+    r = F4Radio(fake, log=quiet)
+    r.rfoundry_enter(stub_image(), RUN_ADDR, board="dm1701", version=(False, None))
+    check(not r.flash_touched and r.board == "dm1701", "a stub left running for this radio: taken over, the flash "
+          "judged from the radio")
+    # A healthy radio (committed) whose stub was left running: a failed link check names the cable, nothing more
+    fake = FakeF4(stock(7))
+    fake.record = config_record("dm1701")
+    r = F4Radio(fake, log=quiet)
+    r.rfoundry_enter(stub_image(), RUN_ADDR, board="dm1701", version=(False, None))
+    fake.on_probe = ("read_flips", 1)
+    try:
+        stubtool.keep_installing(r, lambda: r.write_image("dm1701", segs, backup_dir=tmp), log=quiet)
+        check(False, "a healthy radio's stub left running, a damaged link: refused")
+    except stubtool.LinkError as e:
+        check(fake.erased == [], "a healthy radio's stub left running, a damaged link: the cable named (%s)" % e)
+    except stubtool.DumpError as e:
+        check(False, "a healthy radio's stub left running: said the firmware may be gone (%s)" % e)
+    # Nothing answers on the port: one short HELLO there and NoAnswer at once, never a wait for another port and
+    # never the power-cycle advice of a stub that enumerated again
+    r = F4Radio(FakeF4(stock(7)), log=quiet, reopen=lambda: check(False, "no answer: another port opened"))
+    r.hello = lambda *a, **k: (_ for _ in ()).throw(stubtool.DumpError("silent"))
+    t0 = time.monotonic()
+    try:
+        r.rfoundry_enter(stub_image(), RUN_ADDR, board="dm1701", version=(False, None))
+        check(False, "nothing answers: raises")
+    except stubtool.NoAnswer as e:
+        check(time.monotonic() - t0 < 1.0 and "power-cycle" not in str(e), "nothing answers: NoAnswer at once (%s)" % e)
+    # The same command again after a stop, with no --board and RadioFoundry silent: the loader's HELLO picks the STM32
+    # host side (stubtool which_stub), and the loader's own reply names the radio
+    import types
+
+    def stub_args(**k):
+        return types.SimpleNamespace(**dict({"board": None, "rfoundry_enter": True, "attach": False,
+                                             "dl_version": (False, None)}, **k))
+    fake = FakeF4(stock(7))
+    fake.record = config_record("dm1701")
+    a = stub_args()
+    check(stubtool.which_stub(a, stubtool.Radio(fake, log=quiet), BOARDS) == "stm32f4" and a.board is None,
+          "a rerun with no --board, RadioFoundry silent: the STM32 loader left running picks its host side")
+    check(stubtool.which_stub(stub_args(rfoundry_enter=False, attach=True, dl_version=None),
+                              stubtool.Radio(fake, log=quiet), BOARDS) == "stm32f4", "--attach with no --board: the same")
+    r = F4Radio(fake, log=quiet)
+    r.rfoundry_enter(stub_image(), RUN_ADDR, board=None, version=(False, None))
+    check(r.board == "dm1701" and not r.flash_touched, "a rerun with no --board: taken over, the radio from the loader's reply")
+    # RadioFoundry answering decides by its VERSION: no HELLO goes out (the port is RadioFoundry's, not a stub's)
+    sent = []
+    probe = types.SimpleNamespace(drain=lambda *x: None, request=lambda *x, **k: sent.append(x) or b"F4STUB")
+    a = stub_args(dl_version=(True, "DM-1701"))
+    check(stubtool.which_stub(a, probe, BOARDS) == "stm32f4" and a.board == "dm1701" and not sent,
+          "RadioFoundry answering: the board from VERSION, no HELLO probe")
+    a = stub_args(board="md380", dl_version=(False, None))
+    check(stubtool.which_stub(a, probe, BOARDS) == "stm32f4" and not sent, "--board given: no HELLO probe")
+    silent = types.SimpleNamespace(drain=lambda *x: None,
+                                   request=lambda *x, **k: (_ for _ in ()).throw(stubtool.NoReply("silent")))
+    check(stubtool.which_stub(stub_args(), silent, BOARDS) == "hrc7000",
+          "nothing answers a HELLO: the HR_C7000 side, whose rate search and NoAnswer follow")
+    # An unconfigured loader names no radio: the image does, and a loader serving another radio is refused
+    img = b"\0RadioFoundry\0DM-1701\0" + bytes(64)
+    check(stubtool.image_board(img, BOARDS) == "dm1701", "the image names its radio")
+    check(stubtool.image_board(b"DM-1701\0", BOARDS) is None and
+          stubtool.image_board(img + b"MD-380\0", BOARDS) is None, "an image that names no radio, or two: none")
+    fake.record = config_record("md380")
+    try:
+        F4Radio(fake, log=quiet).rfoundry_enter(stub_image(), RUN_ADDR, board=stubtool.image_board(img, BOARDS),
+                                                version=(False, None))
+        check(False, "a loader left running for another radio than the image's: refused")
+    except F4Refusal as e:
+        check("the image" in str(e) and "Nothing was sent" in str(e), "a loader for another radio than the image's: "
+              "refused (%s)" % e)
+    check("--board" not in finish_note() and "same command" in finish_note(), "the stop note asks for the same command")
+    # A refusal (here the codec guard's kind: the stub configured for another radio) passes through keep_installing
+    # as itself, tried once, on a radio that may have no firmware too
+    fake = FakeF4(stock(7))
+    fake.flash[0xC000:0xC004] = b"\xff" * 4
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure("dm1701")
+    runs = []
+    try:
+        stubtool.keep_installing(r, lambda: runs.append(1) or r.write_image("md380", segs, backup_dir=tmp), log=quiet)
+        check(False, "a refusal on an uncommitted radio: raises")
+    except F4Refusal as e:
+        check(len(runs) == 1 and "not configured for" in str(e), "a refusal passes through as itself, once (%s)" % e)
 
     # The commit word sent, its reply lost and the link gone: the word is in, and the error says it may be
     probe = FakeF4(stock(7))
@@ -1503,7 +1958,7 @@ def self_test():
         r.write_image("dm1701", segs, backup_dir=tmp)
         check(False, "two lost replies in one sector: the error stands")
     except UncommittedError as e:
-        check("DFU" in str(e) and fake.w(APP_BASE) == 0xFFFFFFFF, "two lost replies in one sector: uncommitted, said")
+        check("no complete firmware" in str(e) and fake.w(APP_BASE) == 0xFFFFFFFF, "two lost replies in one sector: uncommitted, said")
 
     # MD-380: sectors 3-10 for the application, the codec sector 11 untouched
     f = stock(13)
@@ -1552,6 +2007,77 @@ def self_test():
           "md380: a merged build moves the codec (sectors 3-11)")
     nw, _ = r.write_image("md380", [(APP_BASE, app(0x080E0000 - APP_BASE, 7))], backup_dir=tmp)
     check(nw == 8, "md380: no descriptor naming sectors 3-10 any more: a plain build installs (%d)" % nw)
+    # run(): a failed link check with nothing erased restarts the radio into its firmware as it was; a verified
+    # install whose restart read fails is done (exit 0), the radio restarted by hand
+    img = os.path.join(tmp, "run_app.bin")
+    open(img, "wb").write(app(200000, 9))
+
+    def run_args(**kw):
+        d = dict(port="/dev/x", board="dm1701", rfoundry_enter=False, write_app=img, retries=3, backup_dir=tmp, kept=None,
+                 peek=None, verify_progmem=None, progmem=None, q128=None, verify_q128=None, write_q128=None, secreg=None,
+                 write_secreg=None, boot="reset", rfoundry_stub=None)
+        d.update(kw)
+        return argparse.Namespace(**d)
+    fake = FakeF4(stock(21))
+    fake.on_probe = ("read_flips", 1)
+    lines = []
+    try:
+        run(run_args(), fake, None, log=lines.append)
+        check(False, "run: a damaged link stops the install")
+    except stubtool.LinkError:
+        check(fake.resets == 1 and fake.erased == [] and any("starts its firmware as before" in x for x in lines),
+              "run: a failed link check, nothing erased: the radio restarted into its firmware (%s)" % lines)
+    fake, lines = FakeF4(stock(22)), []
+    real_restart = F4Radio.restart_firmware
+    F4Radio.restart_firmware = lambda self: (_ for _ in ()).throw(stubtool.NoReply("no clean reply"))
+    try:
+        rc = run(run_args(), fake, None, log=lines.append)
+        check(rc == 0 and any("complete and verified" in x and "off and on" in x for x in lines),
+              "run: a verified install whose restart read fails is done, the restart by hand (%s)" % lines[-2:])
+    finally:
+        F4Radio.restart_firmware = real_restart
+    # A refusal (the codec guard) on a radio whose install stopped part way: never restarted, and the error says the
+    # radio has no complete firmware, to keep it on and how to finish, as the web page does
+    fake, lines = FakeF4(stock(25)), []
+    fake.flash[0xC000:0xC004] = b"\xff" * 4
+    real_write = F4Radio.write_image
+
+    def guarded(self, *x, **k):
+        self.read_state()
+        raise CodecGuardError("sector(s) 10 hold the radio's codec, which this build would erase: nothing was written")
+    F4Radio.write_image = guarded
+    try:
+        run(run_args(), fake, None, log=lines.append)
+        check(False, "run: the codec guard refuses")
+    except F4Refusal as e:
+        check(fake.resets == 0 and "hold the radio's codec" in str(e) and "no complete firmware" in str(e)
+              and "Do not switch the radio off" in str(e) and "same command carries on" in str(e) and "--board" not in str(e),
+              "run: a refusal on a radio that may be incomplete adds the no-firmware note, no restart (%s)" % e)
+    finally:
+        F4Radio.write_image = real_write
+    # A --kept file that is not there: a plain refusal before anything is sent, never "no complete firmware"
+    fake = FakeF4(stock(23))
+    fake.flash[0xC000:0xC004] = b"\xff" * 4
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure("md380")
+    try:
+        stubtool.keep_installing(r, lambda: r.write_image("md380", segs, backup_dir=tmp,
+                                                          kept_files=[os.path.join(tmp, "typo.bin")]), log=quiet)
+        check(False, "a missing --kept file is refused")
+    except stubtool.DumpError as e:
+        check(isinstance(e, F4Refusal) and "no such file" in str(e) and fake.erased == [],
+              "a missing --kept file: a plain refusal, nothing erased (%s: %s)" % (type(e).__name__, e))
+    real_attach, attached = F4Radio.attach, []
+    F4Radio.attach = lambda self: attached.append(1)
+    try:
+        run(run_args(kept=[os.path.join(tmp, "typo.bin")]), FakeF4(stock(24)), None, log=quiet)
+        check(False, "run: a missing --kept file is refused")
+    except F4Refusal as e:
+        check("no such file" in str(e) and not attached, "run: a missing --kept file is refused before the stub is "
+              "asked anything (%s)" % e)
+    finally:
+        F4Radio.attach = real_attach
 
     # A board with other wiring: the MD-380's application sectors, the SPI flash on SPI2 in mode 3 with chip select
     # PB12, and a second chip select on that bus (PD14) held high. A fixture, so the test doesn't need such a board
@@ -1649,8 +2175,124 @@ def self_test():
         check(sorted(fake.erased) == [3, 4, 5, 6], "shared: sectors 3-6 %s" % fake.erased)
         check(bytes(fl[0x50C44:]) == bytes(f[0x50C44:]), "shared: the bytes after the owned range kept")
         check(bytes(fl[0xC000:0xC000 + len(segs[0][1])]) == segs[0][1], "shared: application in place")
-        saved = os.path.join(tmp, "shared_sector6_0x08040000.bin")
+        uid = bytes(range(0x31, 0x3D)).hex()
+        saved = os.path.join(tmp, "shared_%s_sector6_0x08040000.bin" % uid)
         check(os.path.exists(saved) and open(saved, "rb").read() == bytes(f[0x40000:0x60000]), "shared: sector 6 saved first")
+        # A link check that fails leaves no install marker: nothing was erased, so no later run may take a copy by it
+        fake = FakeF4(bytes(fl))
+        r = F4Radio(fake, log=quiet)
+        r.hello()
+        r.configure("shared")
+        fake.on_probe = ("badsum", 1)
+        try:
+            r.write_image("shared", [(APP_BASE, app(0x08050C44 - APP_BASE - 1000, 29))], backup_dir=tmp)
+            check(False, "shared, a link check that fails: refused")
+        except stubtool.LinkError:
+            check(fake.erased == [] and not os.path.exists(r.marker_path("shared", tmp)),
+                  "shared, a link check that fails: nothing erased, no install marker left")
+        # A stop right after sector 6 was erased: the next run keeps the first plan's copy of the bytes that are not
+        # the firmware's (sector 6 reads erased now), and the saved copy is never overwritten
+        segs2 = [(APP_BASE, app(0x08050C44 - APP_BASE - 1000, 19))]
+        fake = FakeF4(bytes(fl))
+        r = F4Radio(fake, log=quiet)
+        r.hello()
+        r.configure("shared")
+        real = fake.handle_op
+
+        def cut_after_6(op, p):
+            real(op, p)
+            if op == OP_ERASE and p[0] == 6 and fake.fail_after is None and getattr(fake, "cut", 0) == 0:
+                fake.cut, fake.fail_after, fake.fail_once = 1, fake.programs, True
+        fake.handle_op = cut_after_6
+        r.kept_from_backup = lambda *x, **k: (_ for _ in ()).throw(AssertionError("re-planned from the flash"))
+        stubtool.keep_installing(r, lambda: r.write_image("shared", segs2, backup_dir=tmp), log=quiet)
+        check(getattr(fake, "cut", 0) == 1 and bytes(fake.flash[0x50C44:0x60000]) == bytes(f[0x50C44:0x60000])
+              and open(saved, "rb").read() == bytes(f[0x40000:0x60000]),
+              "shared, a stop after sector 6's erase: the next run keeps the first copy, the saved file intact")
+        # The same stop with the link staying down, then a new command: the copy saved before the first erase gives
+        # back what the erased sector held
+        fake = FakeF4(bytes(fl))
+        r = F4Radio(fake, log=quiet)
+        r.hello()
+        r.configure("shared")
+        fake.cut = 0
+
+        def cut_for_good(op, p):
+            real2(op, p)
+            if op == OP_ERASE and p[0] == 6 and not fake.cut:
+                fake.cut, fake.fail_after = 1, fake.programs
+        real2 = fake.handle_op
+        fake.handle_op = cut_for_good
+        r.reconnect = lambda: (_ for _ in ()).throw(OSError("no port"))
+        try:
+            stubtool.keep_installing(r, lambda: r.write_image("shared", segs2, backup_dir=tmp), log=quiet)
+            check(False, "shared, the link stays down: raises")
+        except stubtool.UncommittedError:
+            pass
+        check(bytes(fake.flash[0x50C44:0x60000]) == b"\xff" * (0x60000 - 0x50C44), "shared: sector 6 left erased")
+        fake.fail_after = None
+        r = F4Radio(fake, log=quiet)
+        r.hello()
+        r.configure("shared")
+        r.write_image("shared", segs2, backup_dir=tmp)
+        check(bytes(fake.flash[0x50C44:0x60000]) == bytes(f[0x50C44:0x60000]) and fake.w(APP_BASE) != 0xFFFFFFFF
+              and open(saved, "rb").read() == bytes(f[0x40000:0x60000]),
+              "shared, a rerun after the stop: the bytes that are not the firmware's back from the saved copy")
+        check(not os.path.exists(r.marker_path("shared", tmp)), "shared: the install marker removed after the commit")
+        # A stop right after the commit word went in: the rerun finds every sector matching, and ends the install as
+        # its own commit would (the commit checked, the marker removed, complete again, no plan kept), said so
+        segs3 = [(APP_BASE, app(0x08050C44 - APP_BASE - 1000, 23))]
+        fake = FakeF4(bytes(fake.flash))
+        r = F4Radio(fake, log=quiet)
+        r.hello()
+        r.configure("shared")
+        real3 = fake.handle_op
+
+        def cut_after_commit(op, p):
+            real3(op, p)
+            if op == OP_PROGRAM and int.from_bytes(p[:4], "big") == APP_BASE and not getattr(fake, "cut", 0):
+                fake.cut, fake.fail_after, fake.fail_once = 1, fake.programs, True
+        fake.handle_op = cut_after_commit
+        logs = []
+        r.log = logs.append
+        nw, nk = stubtool.keep_installing(r, lambda: r.write_image("shared", segs3, backup_dir=tmp), log=logs.append)
+        check(fake.cut == 1 and nw == 0 and not r.may_be_incomplete() and r.planned is None
+              and not os.path.exists(r.marker_path("shared", tmp)) and any("already holds" in m for m in logs),
+              "shared, a stop after the commit word: the rerun ends the install (%d written, %s)" % (nw, logs[-3:]))
+        # No marker (no install of this tool stopped after saving a copy): a copy of this radio's sector whose bytes
+        # the flash shows erased is never taken by date, nor another radio's; the right one is asked for (--kept)
+        gone = bytearray(fl)
+        gone[0x40000:0x60000] = b"\xff" * 0x20000
+        gone[0xC000:0xC004] = b"\xff" * 4
+        side = tempfile.mkdtemp(prefix="f4kept")
+        mine = os.path.join(side, "shared_%s_sector6_0x08040000.bin" % uid)
+        open(mine, "wb").write(bytes(f[0x40000:0x60000]))
+        theirs = os.path.join(side, "shared_%s_sector6_0x08040000.bin" % ("ab" * 12))
+        open(theirs, "wb").write(bytes(f[0x40000:0x5F000]) + b"\x5a" * 0x1000)
+        fake = FakeF4(bytes(gone))
+        r = F4Radio(fake, log=quiet)
+        r.hello()
+        r.configure("shared")
+        try:
+            r.write_image("shared", segs2, backup_dir=side)
+            check(False, "shared, no marker: a saved copy is not guessed")
+        except F4Refusal as e:
+            check("--kept" in str(e) and fake.erased == [] and fake.programs == 0,
+                  "shared, no marker: refused before any erase, the copy asked for (%s)" % e)
+        try:
+            stubtool.keep_installing(r, lambda: r.write_image("shared", segs2, backup_dir=side, kept_files=[theirs]), log=quiet)
+            check(False, "shared: another radio's copy given with --kept is refused")
+        except F4Refusal as e:
+            check(fake.erased == [], "shared: a --kept copy that does not match is refused (%s)" % e)
+        r = F4Radio(fake, log=quiet)
+        r.hello()
+        r.configure("shared")
+        r.write_image("shared", segs2, backup_dir=side, kept_files=[mine])
+        check(bytes(fake.flash[0x50C44:0x60000]) == bytes(f[0x50C44:0x60000]) and fake.w(APP_BASE) != 0xFFFFFFFF,
+              "shared: the --kept copy gives back the codec bytes")
+        shutil.rmtree(side)
+        r = F4Radio(FakeF4(bytes(fl)), log=quiet)
+        r.hello()
     finally:
         del BOARDS["shared"]
 

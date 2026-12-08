@@ -110,7 +110,7 @@ test("install: a write without a codec warns above the button; the write logs it
 	let bootNow = boot;
 	const writes = [];
 	state.c7 = { log: { add() {}, el: new El("div") }, stream: null, decision: { mode: "none" }, analysis: { notRead: true },
-		stub: { attach: async () => true, dump: async () => bootNow.slice(), ledSequence: async () => {}, resetChip: async () => {},
+		stub: { attach: async () => true, dump: async () => bootNow.slice(), ledSequence: async () => {}, resetChip: async () => {}, mayBeIncomplete: () => false,
 			writeProgram: async (data, start, { onSector }) => {
 				for (const a of [C.app_start, C.app_start + 4096]) { onSector(a, "todo"); onSector(a, "written"); writes.push(a); }
 				return { written: 2, same: 0 };
@@ -167,6 +167,36 @@ test("install: a write without a codec warns above the button; the write logs it
 	await sleep(300);
 	assert.match(box2.textContent, /bootloader area changed/);
 	assert.match(diag.trail(50).join("\n"), /"bootloader":"changed"/);
+});
+
+test("install: a verified install whose restart read fails is done, not a failed install", async () => {
+	globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
+	if (!("classList" in El.prototype)) Object.defineProperty(El.prototype, "classList", { get() { return { add() {}, remove() {} }; } });
+	const C = fb.c7000;
+	const forwards = [], finished = [];
+	const state = { radio, task: "install", forward: (b) => forwards.push(b), data: { fb }, fakeC7: {},
+		firmware: { image: Uint8Array.from({ length: 8192 }, (_, i) => (i * 7 + 1) & 0xFF), source: "test", manifest: { version: "t" } } };
+	let nexts = 0;
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, flashStarted: () => 0, flashFinished: (s, e) => finished.push(e),
+		flashMark() {}, errorText: (e) => e.message, next() { nexts++; } });
+	const boot = new Uint8Array(C.app_start).fill(0xA5);
+	state.c7 = { log: { add() {}, el: new El("div") }, stream: null, decision: { mode: "none" }, analysis: { notRead: true },
+		stub: { attach: async () => true, dump: async () => boot.slice(), ledSequence: async () => {}, mayBeIncomplete: () => false, resetSent: false,
+			restartFirmware: async () => { throw new Error("no clean reply"); },
+			writeProgram: async (data, start, { onSector }) => { onSector(C.app_start, "written"); return { written: 1, same: 0 }; } } };
+	const box = c7ui.writeView();
+	const dialogs = () => document.body.children.filter((c) => c.tagName === "DIALOG");
+	const find = (el, label) => (el.tagName === "BUTTON" && el.textContent === label ? el : el.children?.map((c) => (c instanceof El ? find(c, label) : null)).find(Boolean));
+	forwards.at(-1).click();
+	await sleep(0);
+	find(dialogs().at(-1), "Install Anyway").listeners.click[0]({ preventDefault() {} });
+	await sleep(1800);
+	assert.deepEqual(finished, [undefined], "recorded as a finished install");
+	assert.match(box.textContent, /verified, but the radio did not restart/);
+	assert.doesNotMatch(box.textContent, /Do Not Turn|failed/i);
+	assert.equal(forwards.at(-1).textContent, "Continue");
+	forwards.at(-1).click();
+	assert.equal(nexts, 1);
 });
 
 test("backup: unticking the program memory says such a backup can't restore the radio's firmware", () => {
@@ -342,7 +372,7 @@ test("restore: the write logs its range and that the bootloader is unchanged, as
 		errorText: (e) => e.message });
 	const boot = new Uint8Array(C.app_start).fill(0xA5);
 	state.c7 = { log: { add() {}, el: new El("div") }, stream: null,
-		stub: { dump: async () => boot.slice(), ledSequence: async () => {}, resetChip: async () => {},
+		stub: { dump: async () => boot.slice(), ledSequence: async () => {}, resetChip: async () => {}, restartFirmware: async () => {},
 			writeProgram: async (data, start, { onSector }) => {
 				onSector(C.app_start, "todo");
 				onSector(C.app_start, "written");
@@ -489,6 +519,24 @@ test("connect step: a loader already running offers Restart Radio next to Contin
 	assert.match(box.textContent, /restarted into normal mode/);
 	assert.equal(r.events.filter((e) => e === "reset").length, 1);
 	assert.equal(went, 0);
+});
+
+test("connect step: Restart Radio whose state read fails offers Try Again and Install, without the no-firmware notice", async (t) => {
+	const forwards = [];
+	const state = { radio, task: "backup", forward: (b) => forwards.push(b), data: { fb }, board: fb.boards[radio.flash.board] };
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, render() {}, errorText: (e) => e.message, next() {} });
+	const r = await loaderRunning(t, state);
+	const box = c7ui.connectView();
+	box.isConnected = true;
+	for (let i = 0; i < 300 && !(Array.isArray(forwards.at(-1)) && forwards.at(-1).length === 2); i++) await sleep(20);
+	const [restart] = forwards.at(-1);
+	state.c7.stub.spi = async () => { throw new Error("no clean reply"); };	// a loader nothing erased through
+	restart.click();
+	for (let i = 0; i < 100 && !Array.isArray(forwards.at(-1)); i++) await sleep(20);
+	assert.deepEqual(forwards.at(-1).map((b) => b.textContent), ["Try Again", "Install"], "the click is no wrong-radio flag");
+	assert.match(box.textContent, /can always be connected again/);
+	assert.doesNotMatch(box.textContent, /Do Not Turn/, "no erase of ours: not 'no complete firmware'");
+	assert.ok(!r.events.includes("reset"));
 });
 
 test("backup: after Restart Radio the task ends on a finished screen, not at the connect step again", async (t) => {
@@ -695,4 +743,91 @@ test("connect step: the radio's greeting read at the wrong rate is said as a cab
 	assert.match(box.textContent, /FTDI chip/);
 	assert.equal(state.c7.stream, null, "the session forgot the cable");
 	assert.equal([forwards.at(-1)].flat().filter(Boolean).at(-1).textContent, "Try Again");
+});
+
+// The page needs the DOM, so its restart path is checked in its source: a loader found left running says nothing about
+// the flash (read from the radio instead), no restart reaches a radio whose application's start sector reads blank or
+// can't be read, and a refused restart offers Try Again or Install, never Continue, and nothing on a wrong radio
+// The restore view with a stand-in loader: stub fields override the defaults
+async function restoreWith(stub) {
+	globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
+	if (!("classList" in El.prototype)) Object.defineProperty(El.prototype, "classList", { get() { return { add() {}, remove() {} }; } });
+	const C = fb.c7000;
+	const forwards = [], finished = [];
+	const pm = new Uint8Array(C.progmem_size).fill(0xFF);
+	pm.fill(0x11, C.app_start, C.app_start + 8192);
+	const state = { radio, task: "restore", forward: (b) => forwards.push(b), data: { fb }, fakeC7: {},
+		bundle: { meta: { radio: { name: radio.name }, firmware_now: { kind: "stock" } },
+			parts: new Map([["c7000-progmem", { what: "c7000-progmem", file: "program-memory.bin", complete: true, addr: 0, data: pm }]]) } };
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, flashStarted: () => 0, flashFinished: (s, e) => finished.push(e),
+		flashMark() {}, errorText: (e) => e.message });
+	const boot = new Uint8Array(C.app_start).fill(0xA5);
+	state.c7 = { log: { add() {}, el: new El("div") }, stream: null,
+		stub: { dump: async () => boot.slice(), ledSequence: async () => {}, resetChip: async () => {}, restartFirmware: async () => {},
+			attach: async () => true, mayBeIncomplete: () => false, resetSent: false, reconnect: async () => {},
+			writeProgram: async (data, start, { onSector }) => { onSector(C.app_start, "written"); return { written: 1, same: 0 }; }, ...stub } };
+	const box = c7ui.restoreView();
+	forwards.at(-1).click();
+	for (let i = 0; i < 300 && !/verified|Do Not Turn|failed|retry|again/i.test(box.textContent); i++) await sleep(10);
+	await sleep(1500);
+	return { box, finished, state };
+}
+
+test("restore: a stop past the first erase carries on through the same loader, as an install does", async () => {
+	const C = fb.c7000;
+	let runs = 0;
+	const stub = { mayBeIncomplete() { return this.touched; }, touched: false };
+	stub.writeProgram = async function (data, start, { onSector }) {
+		runs++;
+		this.touched = this.runWrote = true;
+		if (runs === 1) throw new DOMException("the device has been lost", "NetworkError");
+		this.touched = false;
+		onSector(C.app_start, "written");
+		return { written: 1, same: 0 };
+	};
+	const { box, finished } = await restoreWith(stub);
+	assert.equal(runs, 2, "the restore ran again after the reconnect");
+	assert.deepEqual(finished, [undefined]);
+	assert.match(box.textContent, /Restore complete/);
+});
+
+test("restore: a failure that leaves the radio maybe incomplete says not to switch the radio off, never the retry help", async () => {
+	const { box, finished } = await restoreWith({ mayBeIncomplete: () => true,
+		writeProgram: async () => { throw new Error("verify after write: sectors differ at 0xc000"); } });
+	assert.equal(finished.length, 1);
+	assert.ok(finished[0] instanceof Error);
+	assert.match(box.textContent, /Do Not Turn the Radio Off/);
+	assert.doesNotMatch(box.textContent, /never written, so the radio can always be connected again/);
+});
+
+test("restore: a verified restore whose restart read fails is done, restarted by hand", async () => {
+	const { box, finished } = await restoreWith({ restartFirmware: async () => { throw new Error("no clean reply"); } });
+	assert.deepEqual(finished, [undefined], "recorded as a finished restore");
+	assert.match(box.textContent, /complete and verified, but the radio did not restart/);
+	assert.doesNotMatch(box.textContent, /Do Not Turn|failed|is restarting/i);
+});
+
+test("loader mode: a restart waits for a committed application, fails closed, and a refusal has a way on", () => {
+	const src = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
+	assert.doesNotMatch(src, /stub\.touched = true/, "a loader found running is not assumed to hold a stopped install");
+	const fn = src.slice(src.indexOf("async function restartRadio()"), src.indexOf("async function restartRadio()") + 500);
+	assert.match(fn, /await st\.restartFirmware\(C\(\)\.app_start\)/, "the one way out of the loader (Stub.restartFirmware)");
+	assert.doesNotMatch(fn, /resetChip\(\)/, "no reset around the gate");
+	assert.match(fn, /if \(!st\.resetSent\) return false;/, "refused, or a state that can't be read: nothing sent, not restarted");
+	assert.match(src, /const noFirmware = c\.stub\?\.mayBeIncomplete\(\) \?/, "the failed install's notice from the one fact");
+	assert.doesNotMatch(src, /attachState|readState/, "the write path reads the state once (writeProgram)");
+	assert.doesNotMatch(src, /button\([^;]*?, restartNow[,)]/, "no handler gets the click event as an argument");
+	assert.match(src, /rom_entry: romEntry\(C\(\), boardId\(\)\)/, "the loader knows the entry its flag must name");
+	assert.doesNotMatch(src, /catch\(\(\) => true\)/);
+	const now = src.slice(src.indexOf("const restartNow = async"), src.indexOf("const ready = async"));
+	assert.match(now, /if \(await restartRadio\(\)\) return restarted\(\);/);
+	assert.match(now, /if \(!wrong\) act\(\.\.\.refusedRestartActions\(restartNow\)\)/);
+	assert.doesNotMatch(now, /onReady\(\)/, "a refused restart never continues to the next step");
+	assert.match(src, /wrong_radio[\s\S]{0,300}restartNow\(true\)[\s\S]{0,80}leaveLoaderButton\(undefined, null, true\)/);
+	const acts = src.slice(src.indexOf("function refusedRestartActions"), src.indexOf("function leaveLoaderButton"));
+	assert.match(acts, /flash\.c7\.connect\.try_again/);
+	assert.match(acts, /flash\.task\.install/);
+	const leave = src.slice(src.indexOf("function leaveLoaderButton"), src.indexOf("export function restartView"));
+	assert.match(leave, /if \(!wrong\) box\.append\(\.\.\.refusedRestartActions/);
+	assert.equal((src.match(/await c\.stub\.restartFirmware\(C\(\)\.app_start\)/g) || []).length, 2, "install and restore end through the checked restart");
 });

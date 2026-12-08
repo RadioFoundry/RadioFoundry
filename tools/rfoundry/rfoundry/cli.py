@@ -1101,10 +1101,12 @@ def cmd_flash_serial(args, board, man, app, slot):
             offered = sf.stub_offered(dev)
             say("radio    RadioFoundry running on %s: board %s, git %s, codec %s, stub entry %s"
                 % (dev, probe.get("board"), probe.get("git"), probe.get("codec"), "yes" if offered else "no"))
-    route, why = sf.choose_route(args.route, probe, offered)
+    left = (bool(dev) and not probe and not args.no_probe and args.route != sf.BOOTLOADER
+            and sf.stub_left_running(dev, board.id))
+    route, why = sf.choose_route(args.route, probe, offered, left)
     say("route    %s: %s" % (route.upper(), why))
     mode, cwhy, risk, expect_codec, source = sf.decide_codec(board, route, args.codec, slot is not None,
-                                                             stock is not None, probe)
+                                                             stock is not None, probe, left and route == sf.STUB)
     if mode == planmod.MERGE and source == "file":
         slot, name = sf.slot_from_file(board, app, stock)
         say("stock    %s verified (SHA-256), codec slot built" % name)
@@ -1136,13 +1138,15 @@ def cmd_flash_serial(args, board, man, app, slot):
     elif not args.yes and not ask_yes("Write the changed sectors now?", default=True):
         say("nothing done")
         return 1
-    started = flash_started(args, board, man)
+    started, restarted = flash_started(args, board, man), True
     try:
         if route == sf.STUB:
-            written, same = sf.flash_stub(dev, raw, log=lambda m: say("         " + m),
-                                          progress=_progress("changed sectors"))
-            say("done     %d sector(s) written, %d unchanged, every one checked by CRC; the radio restarts into RadioFoundry %s"
-                % (written, same, man.get("version")))
+            written, same, restarted = sf.flash_stub(dev, raw, log=lambda m: say("         " + m),
+                                                     progress=_progress("sectors"), board_id=board.id,
+                                                     left_running=left)
+            say("done     %d sector(s) written, %d unchanged, every one checked by CRC; %s"
+                % (written, same, "the radio restarts into RadioFoundry %s" % man.get("version") if restarted else
+                   "turn the radio off and on to start RadioFoundry %s" % man.get("version")))
         else:
             sf.flash_bootloader(dev, raw, board, log=say, progress=_progress("blocks"), wait_s=args.wait,
                                 name=os.path.basename(args.image or "rfoundry.bin"))
@@ -1152,7 +1156,7 @@ def cmd_flash_serial(args, board, man, app, slot):
         raise
     flash_finished(started)
     state.forget_probe()
-    if args.no_verify:
+    if args.no_verify or (route == sf.STUB and not restarted):
         return 0
     return verify_serial(dev, board, man, expect_codec)
 

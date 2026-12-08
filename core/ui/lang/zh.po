@@ -20,14 +20,14 @@ msgid "Couldn't save satellite TLE"
 msgstr "无法保存卫星 TLE"
 
 #: core/stubentry/stub_entry.h
-msgctxt "STUB_TITLE_PC_LOADER"
-msgid "PC Loader Connected"
-msgstr "PC 加载器已连接"
+msgctxt "STUB_TITLE_NO_POWER_OFF"
+msgid "Do Not Power Off"
+msgstr "请别关机"
 
 #: core/stubentry/stub_entry.h
-msgctxt "STUB_HINT_POWER_CYCLE"
-msgid "Power-cycle to exit"
-msgstr "断电重启退出"
+msgctxt "STUB_HINT_EXIT_WITH_PC"
+msgid "Exit with the PC"
+msgstr "请从电脑退出"
 
 #: core/support/support_info.c
 msgctxt "ABOUT_VALUE_SOURCE_OFFICIAL"

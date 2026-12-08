@@ -32,14 +32,17 @@ programming cable; measured), then reads the flag at flash 0 and jumps to the ad
 | 0x0E8000-0x0FFFFF | the codec slot |
 | 0x100000-0x1FFFFF | unused |
 
-- RadioFoundry's flag names 0x0300C000. `stub/stubtool.py --write-app` writes the flag sector after the application when
-  the board profile has `rom_entry` (board.toml `[flash.stub]`), so the radio keeps starting whatever was there until
-  the new image is complete.
+- RadioFoundry's flag names 0x0300C000. When the board profile has `rom_entry` (board.toml `[flash.stub]`),
+  `stub/stubtool.py --write-app` erases the application's start sector first, writes and verifies the rest of the
+  application, then the flag sector, and the start sector last, its first page after the rest of that sector. The
+  radio reads committed only when the application's first page is not blank and sector 0 holds a flag naming an entry, so no restart leaves the loader over a half-written image. A flag naming
+  the original firmware's entry counts too (a radio never installed, or restored); the install verifies the flag
+  sector after writing. A rerun keeps the flag sector the first run planned.
 - The original image starts at 0x1000 and runs to about 0x78000, so installing RadioFoundry overwrites it. Only a full
   2 MB backup (`stubtool --progmem FILE` with the board profile, or the web flasher's backup) puts it back: the web
-  flasher's restore of that backup writes the application area, then the backup's flag sector
+  flasher's restore of that backup writes the application area, with the backup's flag sector before the start sector
   ([web-flasher.md](../dev/web-flasher.md#a-board-the-boot-rom-starts-directly)).
-- The web flasher installs as stubtool does: the flag sector last, after the application is verified.
+- The web flasher installs as stubtool does: the flag sector just before the start sector, which goes last.
 - The boot ROM's window is the recovery path: with the radio off, `stubtool PORT --write-app IMAGE`, then switch it on.
 - When no answer to its greeting reaches it, the ROM sends the address it starts, little endian, and starts it:
   `00 c0 00 03` with RadioFoundry's flag, seen 79 ms after the greeting (one power-on, through a PL2303 cable).

@@ -16,7 +16,7 @@
 // in DFU at power-on, so an update cut short leaves a radio the bootloader route finishes.
 
 import { be32, concat, crc32, equal, fromHex, sleep, toHex, u32le } from "./bytes.js";
-import { FrameError, OK, Stub, StubError, unpack } from "./stub.js";
+import { FrameError, OK, Stub, StubError, refusal, unpack } from "./stub.js";
 import * as protect from "./protect.js";
 
 export const BLOCK = 4096, FLASH_BASE = 0x08000000, APP_BASE = 0x0800C000, STUB_RUN = 0x20000000;
@@ -92,7 +92,7 @@ export class F4Stub extends Stub {
 		this.reopen = reopen;
 		this.board = board;
 		this.configured = false;	// the stub confirmed this.board's record (or, protocol 2, has its wiring built in)
-		this.erased = false;		// writeImage erased sector 3: a restart now starts the bootloader
+		this.planned = null;		// {segs, owned, plan}: an install's first plan, kept across its runs (writeImage)
 	}
 
 	async enterFromRFoundry(image, progress = () => {}, opts = {}) {
@@ -171,7 +171,7 @@ export class F4Stub extends Stub {
 	}
 
 	needConfigured() {
-		if (!this.configured) throw new StubError(`the loader is not configured for ${this.board ? `the ${this.board.name}` : "this radio"}: nothing was written`);
+		if (!this.configured) throw refusal(`the loader is not configured for ${this.board ? `the ${this.board.name}` : "this radio"}: nothing was written`);
 	}
 
 	// After the jump the stub either adopted RadioFoundry's USB device (the same port answers at once) or enumerated again (the
@@ -243,7 +243,77 @@ export class F4Stub extends Stub {
 		return bad;
 	}
 
-	// n bytes (whole 4 KB blocks) from addr, every block checked against the radio's CRC-32
+	// One READ request of `count` blocks from addr, streamed: yields {block, wire} per block, each checked by CRC
+	// (FrameError when a record is malformed or a block doesn't match). readFlash and linkBlocks read through it
+	// (f4stub.py blocks)
+	async *readBlocks(addr, count, mem = MEM_INTERNAL) {
+		this.s.clear();
+		const payload = concat(be32(addr), new Uint8Array([count, 0]), memByte(mem));
+		await this.s.write(concat(new Uint8Array([0x02, OP.READ, 0, payload.length, payload.reduce((x, y) => (x + y) & 0xFF, 0), 0x03]), payload));
+		for (let i = 0; i < count; i++) {
+			const a = addr + i * BLOCK;
+			const [status, r] = await this.readFrame(2000);
+			if (status !== OK) throw new StubError(`READ at ${hex8(a)} refused: status 0x${status.toString(16)}`);
+			if (r.length < 7 || r.length !== 7 + u16be(r, 5)) throw new FrameError("READ record malformed");
+			const block = unpack(u32be(r, 0), r[4], r.subarray(7));
+			if (!block) throw new FrameError(`${hex8(a)}: block does not match the radio's CRC`);
+			yield { block, wire: r.length + 6 };
+		}
+	}
+
+	// checkLink's read: blocks of the bootloader (never erased, so full blocks on a rerun too), streamed (READ), each
+	// checked by CRC. Resolves the bytes they took on the cable
+	async linkBlocks(count) {
+		let moved = 0;
+		for await (const { wire } of this.readBlocks(FLASH_BASE, Math.min(count, (APP_BASE - FLASH_BASE) / BLOCK))) moved += wire;
+		return moved;
+	}
+
+	// After an install stopped mid-write: the loader still runs. Its port answers again, or comes back (afterJump)
+	async reconnect() {
+		await sleep(300);
+		await this.afterJump();
+	}
+
+	// The application's first word is in: an install that stopped part way leaves it erased (sector 3 first)
+	async committed() {
+		return u32le(await this.peek(APP_BASE, 4), 0) !== 0xFFFFFFFF;
+	}
+
+	// restartFirmware (Stub's one way out of the loader) leaves only once the commit word reads in (committed). A radio
+	// whose state can't be read is not restarted either: the read's error stands (fails closed)
+
+	// A loader an earlier visit left running (RadioFoundry silent, the radio's install stopped part way): taken over when
+	// it serves this radio. Whether its flash is complete is read from the radio (writeImage, committed), not assumed
+	async takeLeftRunning() {
+		await this.drain(200);
+		const i = await this.hello({ retries: 1 });
+		if (this.board && i.version >= CONFIG_VERSION && i.boardId && i.boardId !== this.board.stub_id)
+			throw refusal(`the loader left running on this port serves another radio, not the ${this.board.name}: wrong port? Nothing was sent`);
+		this.log("RadioFoundry doesn't answer, but the loader an earlier visit left running does: carrying on with it");
+		return this.attached();
+	}
+
+	// A loader an earlier visit left running on this stream (RadioFoundry silent), taken over, or null when none answers.
+	// One serving another radio is refused: the refusal goes up, nothing sent but HELLO
+	static async leftRunning(stream, opts) {
+		const stub = new F4Stub(stream, opts);
+		try {
+			await stub.takeLeftRunning();
+		} catch (e) {
+			if (e.refusal) throw e;
+			return null;
+		}
+		return stub;
+	}
+
+	// The internal flash read as the debug link's READ_MEM reads it (link.readMem: any address and length), so that what
+	// reads through a link reads through the loader as well (codecsave.js describedCodec, readCodec)
+	async readMem(addr, n) {
+		const lo = addr - (addr % BLOCK), hi = Math.ceil((addr + n) / BLOCK) * BLOCK;
+		return (await this.readFlash(lo, hi - lo)).subarray(addr - lo, addr - lo + n);
+	}
+
 	async readFlash(addr, n, { mem = MEM_INTERNAL, progress = () => {}, signal } = {}) {
 		if (addr % BLOCK || n % BLOCK) throw new StubError("reads are whole 4 KB blocks");
 		const out = new Uint8Array(n);
@@ -252,16 +322,8 @@ export class F4Stub extends Stub {
 			if (signal?.aborted) throw new StubError("stopped");
 			const count = Math.min(READ_PACK, (addr + n - a) / BLOCK);
 			try {
-				this.s.clear();
-				const payload = concat(be32(a), new Uint8Array([count, 0]), memByte(mem));
-				await this.s.write(concat(new Uint8Array([0x02, OP.READ, 0, payload.length, payload.reduce((x, y) => (x + y) & 0xFF, 0), 0x03]), payload));
-				for (let i = 0; i < count; i++) {
-					const [status, r] = await this.readFrame(2000);
-					if (status !== OK) throw new StubError(`READ at ${hex8(a)} refused: status 0x${status.toString(16)}`);
-					if (r.length < 7 || r.length !== 7 + u16be(r, 5)) throw new FrameError("READ record malformed");
-					const blk = unpack(u32be(r, 0), r[4], r.subarray(7));
-					if (!blk) throw new FrameError(`${hex8(a)}: block does not match the radio's CRC`);
-					out.set(blk, a - addr);
+				for await (const { block } of this.readBlocks(a, count, mem)) {
+					out.set(block, a - addr);
 					a += BLOCK;
 					progress(a - addr, n);
 				}
@@ -282,7 +344,7 @@ export class F4Stub extends Stub {
 		try {
 			protect.check(this.board?.protect, mem, start, end, action);
 		} catch (e) {
-			throw new StubError(e.message);
+			throw refusal(e.message);
 		}
 	}
 
@@ -312,8 +374,8 @@ export class F4Stub extends Stub {
 	// owned: the firmware's flash ([[lo, hi)]); the loader refuses everything past the register's size. More than 1 MB
 	// is a part with another sector map
 	checkChip(owned) {
-		if (!this.info.flashKb || this.info.flashKb > 1024) throw new StubError(`the chip reports ${this.info.flashKb} KB of flash; the STM32F405 radios have 1024`);
-		if (registerShort(this.info.flashKb, owned)) throw new StubError(`the chip's flash size register reads ${this.info.flashKb} KB, less than the flash the firmware owns, so the loader cannot write it: install in update mode instead`);
+		if (!this.info.flashKb || this.info.flashKb > 1024) throw refusal(`the chip reports ${this.info.flashKb} KB of flash; the STM32F405 radios have 1024`);
+		if (registerShort(this.info.flashKb, owned)) throw refusal(`the chip's flash size register reads ${this.info.flashKb} KB, less than the flash the firmware owns, so the loader cannot write it: install in update mode instead`);
 	}
 
 	// {sectors: [{index, addr, size, data, kept}], changed: [index]} for every sector holding firmware-owned flash.
@@ -327,11 +389,11 @@ export class F4Stub extends Stub {
 		if (codec && segs.some(([a, d]) => a === codec[0] && d.length === codec[1] - codec[0])) owned.push(codec);
 		for (const [addr, data] of segs) {
 			if (!owned.some(([lo, hi]) => lo <= addr && addr + data.length <= hi))
-				throw new StubError(`image data at ${hex8(addr)} is outside the flash the firmware owns: a codec-merged image or the wrong radio?`);
+				throw refusal(`image data at ${hex8(addr)} is outside the flash the firmware owns: a codec-merged image or the wrong radio?`);
 		}
-		if (!segs.length || segs[0][0] !== APP_BASE || segs[0][1].length < 8) throw new StubError(`the image must start at ${hex8(APP_BASE)} with the vector table`);
+		if (!segs.length || segs[0][0] !== APP_BASE || segs[0][1].length < 8) throw refusal(`the image must start at ${hex8(APP_BASE)} with the vector table`);
 		const sp = (segs[0][1][0] | (segs[0][1][1] << 8) | (segs[0][1][2] << 16) | (segs[0][1][3] << 24)) >>> 0;
-		if ((sp & 0x2FFE0000) >>> 0 !== 0x20000000) throw new StubError(`the image's first word ${hex8(sp)} is not a RAM stack pointer: the bootloader would not start it`);
+		if ((sp & 0x2FFE0000) >>> 0 !== 0x20000000) throw refusal(`the image's first word ${hex8(sp)} is not a RAM stack pointer: the bootloader would not start it`);
 		const sectors = [], changed = [];
 		for (const sec of f405Sectors(this.info.flashKb)) {
 			const end = sec.addr + sec.size;
@@ -345,7 +407,7 @@ export class F4Stub extends Stub {
 				const lo = Math.max(addr, sec.addr), hi = Math.min(addr + data.length, end);
 				if (lo < hi) buf.set(data.subarray(lo - addr, hi - addr), lo - sec.addr);
 			}
-			sectors.push({ ...sec, data: buf, kept });
+			sectors.push({ ...sec, data: buf, kept, parts });
 			if ((await this.diff(buf, sec.addr)).length) changed.push(sec.index);
 		}
 		if (codec && !owned.includes(codec)) await this.guardCodec(codec, sectors.filter((x) => changed.includes(x.index)));
@@ -363,25 +425,59 @@ export class F4Stub extends Stub {
 		const wins = [[w(3), w(4)], ...Array.from({ length: w(6) }, (_, i) => [w(7 + 3 * i), w(8 + 3 * i)])];
 		const hit = changed.filter((sec) => wins.some(([a, n]) => a < sec.addr + sec.size && a + n > sec.addr)).map((sec) => sec.index);
 		// codecGuard: nothing was erased, so the page restarts the radio out of the loader into its firmware as it was
-		if (hit.length) throw Object.assign(new StubError(`sector(s) ${hit.join(", ")} hold the radio's codec (its descriptor at ${hex8(codec[1] - DESC_LEN)} says so), which this build would erase: nothing was written. Install with the codec read back from the radio or taken from the stock file, which moves it`), { codecGuard: true });
+		if (hit.length) throw refusal(`sector(s) ${hit.join(", ")} hold the radio's codec (its descriptor at ${hex8(codec[1] - DESC_LEN)} says so), which this build would erase: nothing was written. Install with the codec read back from the radio or taken from the stock file, which moves it`, { codecGuard: true });
 	}
 
 	// Install a build, in the order the stub's interlock enforces: erase sector 3 (the bootloader stays in DFU from
 	// here to the end), erase and program every other changed sector, program sector 3 but its first word, verify all
 	// by CRC, program the first word (the commit), verify it. onKept(sector) runs before anything is erased, for each
 	// sector to be rewritten that holds bytes that are not the firmware's (keep a copy). progress(done, total, what).
-	// Returns {written, same}.
-	async writeImage(owned, segs, { onKept = async () => {}, progress = () => {}, plan = null } = {}) {
+	// keptFrom: Map(sector index => the copy saved before an earlier install erased it), for a radio whose install
+	// stopped part way: such a sector's read-back may be erased, so without its copy the install is refused (keptNeeded)
+	// rather than writing 0xFF over the bytes that are not the firmware's. Returns {written, same}.
+	async writeImage(owned, segs, { onKept = async () => {}, progress = () => {}, plan = null, keptFrom = null } = {}) {
+		await this.readState();	// first, before any step that can fail: an earlier install that stopped
 		this.checkChip(owned);
 		this.needConfigured();
-		const p = plan || await this.plan(owned, segs);
-		if (!p.changed.length) return { written: 0, same: p.sectors.length };
+		// Planned once per install: a later run (keepWriting) would read sectors this one left erased or half written,
+		// so it keeps the first plan's content (and its copies already made) and only asks again which sectors differ
+		let p;
+		if (!plan && this.planned && this.planned.segs === segs && this.planned.owned === owned) {
+			p = this.planned.plan;
+			const changed = [];
+			for (const sec of p.sectors) if ((await this.diff(sec.data, sec.addr)).length) changed.push(sec.index);
+			p = { ...p, changed };
+		} else {
+			p = plan || await this.plan(owned, segs);
+			if (this.touched) p = this.keptBack(p, keptFrom);
+			for (const i of p.changed) {	// before the first erase
+				const sec = p.sectors.find((x) => x.index === i);
+				this.guard("progmem", sec.addr - FLASH_BASE, sec.addr + sec.size - FLASH_BASE, "erase");
+			}
+			for (const i of p.changed) {
+				const sec = p.sectors.find((x) => x.index === i);
+				if (sec.kept) await onKept(sec);
+			}
+			this.planned = { segs, owned, plan: p };
+		}
+		if (!p.changed.length) {
+			// every sector holds the build already: the same build again, or a rerun after a stop that came once the
+			// commit word was in (f4stub.py write_image). The commit checked as at the end of an install
+			const s3 = p.sectors.find((x) => x.index === 3);
+			if (s3 && (await this.diff(s3.data.subarray(0, BLOCK), APP_BASE)).length) throw new StubError("the commit word did not verify");
+			this.log("every sector already holds this build: the install is complete");
+			this.touched = false;
+			this.planned = null;
+			return { written: 0, same: p.sectors.length };
+		}
 		const by = new Map(p.sectors.map((s) => [s.index, s]));
-		for (const i of p.changed) this.guard("progmem", by.get(i).addr - FLASH_BASE, by.get(i).addr + by.get(i).size - FLASH_BASE, "erase");	// before the first erase
-		for (const i of p.changed) if (by.get(i).kept) await onKept(by.get(i));
 		const order = [3, ...p.changed.filter((i) => i !== 3)];
 		const s3 = by.get(3);
-		this.erased = true;	// from here a restart starts the bootloader (sector 3 blank) until the commit word
+		if (!this.linkChecked) {
+			await this.checkLink();	// nothing erased yet: a damaging link stops here
+			this.linkChecked = true;
+		}
+		this.touched = this.runWrote = true;	// from here the radio starts its bootloader (sector 3 blank) until the commit word
 		await this.erase(3);
 		for (const [n, i] of order.slice(1).entries()) {
 			progress(n + 1, order.length, i);
@@ -398,7 +494,28 @@ export class F4Stub extends Stub {
 		if (bad.length) throw new StubError(`verify before the commit: sector(s) ${bad.join(", ")} differ. Nothing is committed: the radio starts in its bootloader until an install finishes`);
 		await this.program(APP_BASE, s3.data.subarray(0, 4));
 		if ((await this.diff(s3.data.subarray(0, BLOCK), APP_BASE)).length) throw new StubError("the commit word did not verify");
+		this.touched = false;	// the commit word written and verified: complete again
+		this.planned = null;	// the next install plans afresh
 		return { written: order.length, same: p.sectors.length - order.length };
+	}
+
+	// On a radio whose install stopped part way, the sectors to rewrite that hold bytes that are not the firmware's
+	// take those bytes from the copy saved before that install erased them (keptFrom), where the radio's read-back
+	// differs from the copy only in erased (0xFF) bytes. With no such copy the install is refused before any erase,
+	// naming the sector and its saved file, never written over with what an erased sector reads
+	keptBack(p, keptFrom) {
+		const sectors = p.sectors.map((sec) => {
+			if (!sec.kept || !p.changed.includes(sec.index)) return sec;
+			const copy = keptFrom?.get(sec.index);
+			const outside = (i) => !sec.parts.some(([lo, hi]) => i >= lo - sec.addr && i < hi - sec.addr);
+			const fits = copy && copy.length === sec.size && sec.kept.every((b, i) => !outside(i) || b === copy[i] || b === 0xFF);
+			if (!fits)
+				throw refusal(`sector ${sec.index} holds bytes that are not the firmware's, and the install that stopped may have erased them: load the copy of sector ${sec.index} (${hex8(sec.addr)}) saved when that install began, to put them back. Nothing was written`, { keptNeeded: { index: sec.index, addr: sec.addr } });
+			const data = sec.data.slice();
+			for (let i = 0; i < data.length; i++) if (outside(i)) data[i] = copy[i];
+			return { ...sec, data, kept: copy.slice() };
+		});
+		return { ...p, sectors };
 	}
 
 	// The SPI flash's three security registers (768 bytes), each checked against the stub's CRC-32 and read again when it

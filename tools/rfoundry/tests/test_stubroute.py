@@ -61,27 +61,10 @@ class Route(unittest.TestCase):
             self.assertEqual(len(data), 30000)
             self.assertIn("reset", argv)
 
-    def test_a_stub_left_running_is_attached(self):
-        # an earlier run stopped with the stub running: RadioFoundry's debug link doesn't answer, the stub does
-        class DumpError(Exception):
-            pass
-
-        class NoAnswer(DumpError):
-            pass
-        calls, real = self.fake.calls, self.fake.main
-
-        def main(argv, raise_errors=False):
-            if "--rfoundry-enter" in argv:
-                calls.append((argv, None))
-                raise NoAnswer("no answer from RadioFoundry's debug link")
-            return real(argv)
-        self.fake.main = main
-        bid = stubroute.BOARDS[0]
-        rc, log = run_cli(["flash", self.image(), "--board", bid, "--route", "stub", "--port", "/dev/x", "--yes"])
-        self.assertEqual(rc, 0, log)
-        self.assertEqual([c[0][1] for c in calls], ["--rfoundry-enter", "--attach"])
-        self.assertEqual(len(calls[1][1]), 30000)
-        self.assertIn("left running", log)
+    def test_argv_always_enters_through_rfoundry(self):
+        # a stub left running is found by stubtool itself (--rfoundry-enter's rerun): no attach option to pass
+        import inspect
+        self.assertEqual(list(inspect.signature(stubroute.argv).parameters), ["board_id", "image_path", "port", "backup_dir"])
 
     def test_other_errors_are_not_retried(self):
         # RadioFoundry answered and the stub refused (or failed): attaching would only repeat it on a stub that is gone
@@ -100,42 +83,28 @@ class Route(unittest.TestCase):
         self.assertIn("hold the radio's codec", log)
         self.assertNotIn("left running", log)
 
-    def uncommitted(self, attach_ok):
-        # the write stopped after the application was erased (a USB drop mid-write): one try through the stub, then
-        # a plain "not installed, in DFU" with how to finish
+    def test_uncommitted_says_keep_it_on_and_run_again(self):
+        # the install stopped after its first write and stubtool's own tries (keep_installing) did not finish it:
+        # one call, no second writer here; the message says the radio has no firmware, to keep it on and to rerun
         class DumpError(Exception):
             pass
 
         class UncommittedError(DumpError):
             pass
-        calls, real = [], self.fake.main
+        calls = []
 
         def main(argv, raise_errors=False):
             calls.append(argv[1])
-            if argv[1] == "--rfoundry-enter":
-                raise UncommittedError("the install stopped at step 2 of 7 (cable pulled)")
-            if not attach_ok:
-                raise DumpError("no stub answers")
-            return real(argv)
+            raise UncommittedError("the install stopped at step 2 of 7 (cable pulled)")
         self.fake.main = main
         rc, log = run_cli(["flash", self.image(), "--board", stubroute.BOARDS[0], "--route", "stub", "--port", "/dev/x",
                            "--yes", "--no-probe"])
-        self.assertEqual(calls, ["--rfoundry-enter", "--attach"])
-        self.assertIn("step 2 of 7", log)
-        return rc, log
-
-    def test_uncommitted_finished_by_the_stub(self):
-        rc, log = self.uncommitted(True)
-        self.assertEqual(rc, 0, log)
-        self.assertIn("finished the install", log)
-        self.assertNotIn("NOT INSTALLED", log)
-
-    def test_uncommitted_left_in_dfu_says_so(self):
-        rc, log = self.uncommitted(False)
         self.assertEqual(rc, 1, log)
+        self.assertEqual(calls, ["--rfoundry-enter"])
+        self.assertIn("step 2 of 7", log)
         self.assertIn("NOT INSTALLED", log)
-        self.assertIn("bootloader (DFU)", log)
-        self.assertIn("rfoundry flash again", log)
+        self.assertIn("Keep it on and connected", log)
+        self.assertIn("run the same rfoundry flash command again", log)
 
     def test_refusals(self):
         rc, log = run_cli(["flash", self.image(), "--board", stubroute.BOARDS[0], "--route", "stub", "--simulate", "blank"])
@@ -148,8 +117,8 @@ class Route(unittest.TestCase):
 
 
 class RealStubtool(unittest.TestCase):
-    """stub/stubtool.py itself, loaded as rfoundry loads it (serialflash.tool), on a port where nothing answers: the
-    error it raises reaches stubroute as NoAnswer, so a stub left running is tried"""
+    """stub/stubtool.py itself, loaded as rfoundry loads it (serialflash.tool), on a port where nothing answers:
+    rfoundry_enter tries a stub an earlier run left running, then the NoAnswer reaches stubroute"""
 
     def test_no_answer_is_told_apart(self):
         from rfoundry import serialflash
@@ -193,24 +162,28 @@ class RealStubtool(unittest.TestCase):
                 return getattr(time, name)
         fake_serial = type(sys)("serial")
         fake_serial.serial_for_url = lambda *a, **k: Silent()
-        attached = []
+        attached, helloed = [], []
 
         def attach(radio):
             attached.append(radio)
             raise f4stub.F4Error("the stub does not answer on this port")
+
+        def hello(radio, *a, **k):
+            helloed.append(radio)
+            raise stubtool.DumpError("silent")
         logs = []
         tmp = tempfile.mkdtemp()
         img = os.path.join(tmp, "x.bin")
         with mock.patch.dict(sys.modules, {"serial": fake_serial}), \
                 mock.patch.object(stubtool, "time", Clock()), mock.patch.object(f4stub, "time", Clock()), \
-                mock.patch.object(f4stub.F4Radio, "attach", attach), \
+                mock.patch.object(f4stub.F4Radio, "attach", attach), mock.patch.object(f4stub.F4Radio, "hello", hello), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc = stubroute.run(cli.boards.get(stubroute.BOARDS[0]), b"\x00" * 1024, "/dev/x", log=logs.append,
                                stubtool=stubtool)
         self.assertEqual(rc, 1)
-        self.assertTrue(any("left running" in m for m in logs), logs)
-        self.assertEqual(len(attached), 1, logs)
-        self.assertTrue(any("no stub finished the write" in m for m in logs), logs)
+        # rfoundry_enter tried a stub an earlier run left running: one HELLO on the port, never the port search
+        self.assertEqual((len(helloed), len(attached)), (1, 0), logs)
+        self.assertTrue(any("doesn't answer" in m or "no answer" in m for m in logs), logs)
         os.rmdir(tmp)
 
 

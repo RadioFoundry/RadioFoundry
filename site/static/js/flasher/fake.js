@@ -154,6 +154,8 @@ export class FakeRadio {
 		this.flashKb = flashKb;	// the chip's flash size register: some parts read less than the flash they have
 		this.adopt = adopt;
 		this.cutAfter = cutAfter;
+		this.cutOnce = false;		// the pulled cable comes back at once (the stub still runs): one lost write
+		this.probeDamage = 0;		// this many link check frames (op 0x0E) arrive damaged: the stub answers BADSUM
 		this.stubVersion = stubVersion;
 		this.cpsSecurity = cpsSecurity;
 		this.stubConfig = stubConfig;
@@ -191,6 +193,16 @@ export class FakeRadio {
 	}
 
 	enterBootloader() { this.mode = "bootloader"; this.resetDfu(); }
+
+	// What an earlier visit leaves when its page closed (a reload, a closed tab) with the loader running and configured for
+	// this radio: committed false, an install that stopped part way (sector 3 erased first, so the commit word reads
+	// erased). RadioFoundry is silent until the loader restarts the radio
+	leaveLoaderRunning({ committed = false } = {}) {
+		this.mode = "stub";
+		this.stubRecord = this.stubVersion >= 4 ? this.ownRecord() : null;
+		if (!committed) this.flash.fill(0xFF, APP_BASE - FLASH_BASE, APP_BASE - FLASH_BASE + 0x4000);
+		this.events.push("loader left running");
+	}
 
 	// What RadioFoundry reports: the codec id of the layout the flash holds intact (an earlier release's id for
 	// sim.formerSegments), else "absent"
@@ -393,9 +405,12 @@ export class FakeRadio {
 			clear() { s.buf = new Uint8Array(0); },
 			take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
 			async write(data) {
-				if (port !== radio.port) throw new Error("the device has been lost");
+				if (port !== radio.port) throw new DOMException("the device has been lost", "NetworkError");
 				if (radio.mode === "stub") {
-					if (radio.cutAfter !== null && radio.programs >= radio.cutAfter) throw new Error("the device has been lost");
+					if (radio.cutAfter !== null && radio.programs >= radio.cutAfter) {
+						if (radio.cutOnce) radio.cutAfter = null;
+						throw new DOMException("the device has been lost", "NetworkError");
+					}
 					s.inb = concat(s.inb, data);
 					s.inb = radio.stubFeed(s.inb, (b) => { s.buf = concat(s.buf, b); });
 					return;
@@ -429,7 +444,7 @@ export class FakeRadio {
 			const bad = sum8(p) !== inb[4];
 			inb = inb.slice(6 + n);
 			const reply = (st, body = new Uint8Array(0)) => send(concat(new Uint8Array([0x02, st, body.length >> 8, body.length & 0xFF, sum8(body), 0x03]), body));
-			if (bad) reply(0x0A);
+			if (bad || (op === 0x0E && this.probeDamage > 0 && this.probeDamage--)) reply(0x0A);
 			else this.stubOp(op, p, reply);
 		}
 		return inb;
@@ -488,6 +503,10 @@ export class FakeRadio {
 			if (!FakeRadio.recordOk(p) || this.stubConfig === "refuse") return reply(BADARG);
 			this.stubRecord = p.slice();
 			reply(OK);
+		} else if (op === 0x02) {	// PEEK: the internal flash as memory
+			const a = u32be(p, 0), n = (p[4] << 8) | p[5], o = a - FLASH_BASE;
+			if (o < 0 || o + n > this.flash.length) return reply(BADARG);
+			reply(OK, this.flash.slice(o, o + n));
 		} else if (op === 0x07) {
 			const a = u32be(p, 0), k = (p[4] << 8) | p[5];
 			const [m, o] = mem(6, a);

@@ -488,7 +488,7 @@ GPS 模块在启动时检查：若 5 秒内应答，电台就有 GPS（APRS 位�
 
 | 电台运行 | rfoundry |
 |---|---|
-| 使用 `CONFIG_STUB_ENTRY=y` 构建的 RadioFoundry | 从 RadioFoundry 进入加载器（屏幕显示“PC 加载器已连接”），只写入变化的部分并重启电台。无需按键。电台中的编解码器保留 |
+| 使用 `CONFIG_STUB_ENTRY=y` 构建的 RadioFoundry | 从 RadioFoundry 进入加载器（屏幕显示“请别关机”），只写入变化的部分并重启电台。无需按键。电台中的编解码器保留 |
 | 其他任何情况 | 要求你把电台置于更新模式（开机时 PTT 和 SK1）。更新模式会擦除编解码器，因此镜像必须携带它（构建的 `rfoundry_dm1801pro_codec.bin`），或提供 `--stock` 及本电台的程序闪存读取（`stub/stubtool.py PORT --progmem FILE`） |
 
 `--route stub` 或 `--route bootloader` 可手动选择，`--dry-run` 显示计划而不写入。rfoundry 的两条途径都尚未刷写过电台；`tools/serial_loader.py` 和 `stub/stubtool.py` 已刷写过。
