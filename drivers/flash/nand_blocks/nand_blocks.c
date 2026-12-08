@@ -25,7 +25,7 @@
 #define NONE		NAND_BLOCKS_NONE
 #define CHUNK		128u
 // page_kind()'s reads: smaller, since it runs deep in a block write on the caller's stack (a TFTP write on the radio task)
-#define SCAN_CHUNK	64u
+#define SCAN_CHUNK	32u
 #define ATTEMPTS	3u
 
 // Physical block flags
