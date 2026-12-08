@@ -809,6 +809,33 @@ Ordering:
 
 Powering both receivers together and powering only the band in use both work; RadioFoundry powers only the band in use.
 
+### 6.1 Per-burst keying in the aftermarket firmware
+
+The aftermarket firmware (MDUV380 / DM-1701 source, release R20260131, read outside this repository; facts only, no
+code) keys every DMR burst on this board without the idle step and without a MOD1 correction. It is a third sequence
+next to the two above, and it bears on the direct keying's open point: a carrier 178 Hz and 449-554 Hz low on two
+radios, and "a per-radio correction would make it right everywhere".
+
+| Step | Aftermarket firmware |
+|---|---|
+| Start of the transmission (the first RF TX interrupt) | the TX frequency is written with the +3.00 kHz (12.5 kHz) or +6.15 kHz (25 kHz FM) of 5.6 in the word: reg 0x30 receiver off, reg 0x05 = 0x8763, 0x29 / 0x2A, 0x49 = 0x0C15, reg 0x30 RX on, DAC = the drive. Then both RX supplies off, the HR_C6000 to DMR, reg 0x30 = 0x60C6 (DMR TX), PA enable 1, the band select, PA enable 2 |
+| Each later burst (RF TX interrupt) | reg 0x30 = 0x60C6, PA enable 1 and 2 high. No frequency write, no idle step, no 4:0x04 change |
+| End of each burst (timeslot interrupt, once the burst has been on for at least 20 ms) | PA enable 1 and 2 low, reg 0x30 = the RX on value (0x6026 at 12.5 kHz). The synthesizer keeps the TX word |
+| End of the transmission | the receive sequence with the RX frequency written again |
+
+Every burst therefore repeats the transition the +3.00 kHz was measured for (RX on to TX on, 5.6), and the word
+itself carries the correction on each radio, where the direct keying adds a fixed 42 MOD1 steps of about 75 Hz. The
+board leaves no slot for the idle step's resettling either.
+
+What it doesn't cover: the aftermarket firmware has no SFR, so nothing in it needs the receiver on the RX frequency
+between bursts. With this sequence the receiver sits on the TX word between bursts, 3.00 kHz above the channel at
+12.5 kHz. Whether the AT1846S actually listens there or 3 kHz lower after a TX-to-RX-on switch, and whether the
+inbound slot still decodes inside the window of 5.13, is not measured.
+
+Test, on the radios that measured low (433.45 MHz, simplex UHF, lowest power): carrier error on the SDR for the
+three sequences (through idle, direct with 42 MOD1 steps, this one), and for this one the inbound slot's frames and
+corrected bits in an SFR against the direct keying's figures in section 6.
+
 
 ---
 
