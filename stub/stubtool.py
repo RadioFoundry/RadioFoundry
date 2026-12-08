@@ -1877,6 +1877,12 @@ class Radio:
         """The payload of check_link's frames to the radio: a WRITE's on a protocol 7 stub, else the longest it takes"""
         return SECTOR + 10 if self.sector_op else self.max_payload
 
+    @staticmethod
+    def probe_payload(n):
+        """n bytes for op 0E with a flag no stub takes (0x80): refused with BADOP once its checksum checked out, so
+        nothing is written (check_link, prove_link)"""
+        return bytes(4) + b"\x80\x00" + bytes(4) + os.urandom(n - 10)
+
     def link_blocks(self, count):
         """check_link's read: `count` sectors of the bootloader area below APP_START (never erased, so full sectors on a
         rerun too; sector 0, a boot ROM flag on some boards, left out) streamed (op 09), each checked against the radio's
@@ -1924,14 +1930,14 @@ class Radio:
                              and time.monotonic() - t0 < LINK_CHECK_S):
             rounds += 1
             for _ in range(4):
-                status, body = self.exchange(0x0E, bytes(4) + b"\x80\x00" + bytes(4) + os.urandom(n - 10), 2.0)
+                status, body = self.exchange(0x0E, self.probe_payload(n), 2.0)
                 if status == BADOP:
                     moved += n + 12
                 elif status is None:
                     bad(body, body != "no or malformed reply header")
                 else:
-                    raise DumpError("the loader answered the link check with status 0x%02X: nothing was erased or written"
-                                    % status)
+                    raise DumpError("the loader answered the link check with status 0x%02X%s" % (
+                        status, "" if self.may_be_incomplete() else ": nothing was erased or written"))
             try:
                 for k in self.link_blocks(8):
                     moved += k
@@ -1983,8 +1989,7 @@ class Radio:
         towards the radio (seen at 276644 baud on a DM-32UV: the PEEK-only proof passed, then WRITE frames failed)."""
         ref = None
         for i in range(rounds):
-            junk = os.urandom(SECTOR)
-            status, body = self.exchange(0x0E, bytes(4) + b"\x80\x00" + bytes(4) + junk, 1.0)
+            status, body = self.exchange(0x0E, self.probe_payload(SECTOR + 10), 1.0)
             if status != BADOP:
                 raise DumpError("a full frame to the radio: %s" % (body if status is None else "status 0x%02X" % status))
             status, body = self.exchange(0x02, self.stub_base.to_bytes(4, "big") + CHUNK.to_bytes(2, "big"), 1.0)
@@ -4133,11 +4138,6 @@ def debuglink_version(radio):
         if line.startswith("board="):
             return True, line[6:].strip()
     return True, None
-
-
-def version_board(radio):
-    """The board= name from a running RadioFoundry's debug link VERSION reply, or None."""
-    return debuglink_version(radio)[1]
 
 
 def find_running_radio():

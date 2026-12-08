@@ -332,7 +332,7 @@ export class Stub {
 				crypto.getRandomValues(junk);
 				try {
 					await this.request(0x0E, concat(new Uint8Array(4), new Uint8Array([0x80, 0]), new Uint8Array(4), junk), { retries: 0, timeout: 2000 });
-					throw new StubError("the loader took the link check's frame: nothing was erased or written");
+					throw new StubError(`the loader took the link check's frame${this.mayBeIncomplete() ? "" : ": nothing was erased or written"}`);
 				} catch (e) {
 					if (e.status === BADOP) moved += n + 12;
 					else if (e.status !== undefined || !(e instanceof StubError) || e.message.startsWith("the loader took")) throw e;
@@ -351,14 +351,15 @@ export class Stub {
 
 	// After an install stopped mid-write: the loader still runs from RAM. Let it finish what it was doing, drop what came
 	// late and get a HELLO back, for up to RECONNECT_MS with growing pauses (stubtool.py reconnect). A port that closed
-	// (a USB serial adapter enumerated again) is opened again through `reopen`
+	// (a USB serial adapter enumerated again), or that takes no more writes after a stalled one (link.js fault), is
+	// opened again through `reopen`
 	async reconnect() {
 		await sleep(300);
 		const end = Date.now() + this.reconnectMs;
 		let pause = 300;
 		for (;;) {
 			try {
-				if ((this.s.lost || this.s.closed) && this.reopen) {
+				if ((this.s.lost || this.s.closed || this.s.fault) && this.reopen) {
 					try { await this.s.close?.(); } catch (e) { /* gone */ }
 					this.s = await this.reopen();
 					this.log("the loader's port is open again");

@@ -431,7 +431,7 @@ class F4Radio(stubtool.Radio):
         self.adopted = False
         self.version = 0           # from HELLO
         self.board = None          # the BOARDS key the stub is configured for (version 4), or None
-        self.planned = None        # (key, new, kept): an install's first plan, kept across its runs (write_image)
+        self.planned = None        # (key, new, kept, saved): an install's first plan, kept across its runs (write_image)
         self.record = b""          # the board record HELLO echoes
 
     def check_stub(self, image, load, size):
@@ -865,9 +865,9 @@ class F4Radio(stubtool.Radio):
                         raise F4Refusal("sector %d holds bytes that are not the firmware's (the codec): give a backup "
                                       "directory outside any git tree" % idx)
                     saved[idx] = self.save_backup(board_id, idx, sec[idx][0], kept[idx], backup_dir)
-            if saved:
-                self.write_marker(board_id, backup_dir, saved)
-            self.planned = (key, new, kept, bool(saved))
+            if not saved and backup_dir and not self.may_be_incomplete():
+                self.clear_marker(board_id, backup_dir)     # a complete radio: a marker left behind names nothing now
+            self.planned = (key, new, kept, saved)
         if not changed:
             # every sector holds the build already: the same build again, or a rerun after a stop that came once the
             # commit word was in. The commit checked as at the end of an install, then the same clean-up
@@ -886,6 +886,8 @@ class F4Radio(stubtool.Radio):
         if not self.link_checked:
             self.check_link()           # nothing erased yet: a link that damages frames stops here
             self.link_checked = True
+        if saved:                       # right before the first erase: a link check that failed leaves no marker
+            self.write_marker(board_id, backup_dir, saved)
         self.flash_touched = self.run_wrote = True
         try:
             self.erase(3)			# a failure in it leaves sector 3 partly erased: no longer committed either
@@ -2129,6 +2131,18 @@ def self_test():
         uid = bytes(range(0x31, 0x3D)).hex()
         saved = os.path.join(tmp, "shared_%s_sector6_0x08040000.bin" % uid)
         check(os.path.exists(saved) and open(saved, "rb").read() == bytes(f[0x40000:0x60000]), "shared: sector 6 saved first")
+        # A link check that fails leaves no install marker: nothing was erased, so no later run may take a copy by it
+        fake = FakeF4(bytes(fl))
+        r = F4Radio(fake, log=quiet)
+        r.hello()
+        r.configure("shared")
+        fake.on_probe = ("badsum", 1)
+        try:
+            r.write_image("shared", [(APP_BASE, app(0x08050C44 - APP_BASE - 1000, 29))], backup_dir=tmp)
+            check(False, "shared, a link check that fails: refused")
+        except stubtool.LinkError:
+            check(fake.erased == [] and not os.path.exists(r.marker_path("shared", tmp)),
+                  "shared, a link check that fails: nothing erased, no install marker left")
         # A stop right after sector 6 was erased: the next run keeps the first plan's copy of the bytes that are not
         # the firmware's (sector 6 reads erased now), and the saved copy is never overwritten
         segs2 = [(APP_BASE, app(0x08050C44 - APP_BASE - 1000, 19))]
