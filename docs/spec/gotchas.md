@@ -1033,3 +1033,10 @@ station that never goes off (NOAA 162.500 at -80 dBm) has no idle poll of its ow
 tune its reading sat on the level 5 line and the squelch opened and closed every 250-750 ms. The floor has no
 ceiling: another radio's empty VHF channels read -65 to -75 dBm, and a floor held at -95 dBm would count 20-30 dB of
 that as signal. Only a two-poll mean of 62 or more counts as idle, since a station's single readings reach 60.
+A floor that went down at once on any lower idle reading was wrong too (2026-12-08): empty 2 m repeater channels at
+-87 to -97 dBm opened to static. The readings at the time weren't captured, but the rule had a hole that explains it:
+one strength reading far under the real floor (-160 dBm, for example, is the register read as 0) took the floor to
+the bottom, every empty channel then had the full 40 dB of credit, and at 1 dB up every 40 polls the floor took about
+800 polls to come back (`test_fm_sql` reproduces it). So the floor never learns from the first poll after a tune or a reading
+under -130 dBm, and goes down only after 4 idle polls on one channel read under it, to the highest of them; going up
+stays immediate for a band's first reading, since a higher floor only gives less credit.

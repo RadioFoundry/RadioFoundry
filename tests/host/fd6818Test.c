@@ -537,10 +537,15 @@ static void test_fm_sql(void)
 	CHECK(!s.learned[0] && s.floor_dbm[0] == FD6818_FM_SQL_FLOOR_START_DBM);
 	CHECK(fd6818_fm_sql_noise(&s, 50u, -74, noaa) < FM_SQL_L5_OPEN);
 
-	// The floor: down at once, up 1 dB every FD6818_FM_SQL_RISE_POLLS idle polls, with no ceiling
+	// The floor: down after FD6818_FM_SQL_FALL_POLLS idle polls (the first poll after a tune doesn't count), up 1 dB
+	// every FD6818_FM_SQL_RISE_POLLS idle polls, with no ceiling
 	fm_sql_fresh(&s);
+	for (unsigned i = 0; i < FD6818_FM_SQL_FALL_POLLS; i++) {
+		(void)fd6818_fm_sql_noise(&s, 75u, -109, vhf);
+		CHECK(!s.learned[0] && s.floor_dbm[0] == FD6818_FM_SQL_FLOOR_START_DBM);
+	}
 	(void)fd6818_fm_sql_noise(&s, 75u, -109, vhf);
-	CHECK(s.floor_dbm[0] == -109);
+	CHECK(s.learned[0] && s.floor_dbm[0] == -109);
 	for (unsigned i = 0; i < FD6818_FM_SQL_RISE_POLLS; i++) {
 		(void)fd6818_fm_sql_noise(&s, 75u, -100, vhf);
 	}
@@ -602,11 +607,60 @@ static void test_fm_sql(void)
 	fm_sql_fresh(&s);
 	CHECK(fd6818_fm_sql_noise(&s, 8u, -20, vhf) == 0);
 	fm_sql_fresh(&s);
+	(void)fd6818_fm_sql_noise(&s, 0xFFu, -20, vhf);
 	CHECK(fd6818_fm_sql_noise(&s, 0xFFu, -20, vhf) == 255);	// idle: the floor is -20, no credit
 	fm_sql_fresh(&s);
 	CHECK(fd6818_fm_sql_noise(&s, 40u, -20, vhf) == 40 + FD6818_FM_SQL_OFF_VHF - FD6818_FM_SQL_CREDIT_MAX);
 	fm_sql_fresh(&s);
 	CHECK(fd6818_fm_sql_noise(&s, 0x4B00u | 75u, -95, vhf) == 75 + FD6818_FM_SQL_OFF_VHF);
+
+	// One bad strength reading doesn't take the floor down (the radio, 2026-12-08: empty 2 m repeater channels at
+	// -87 to -97 dBm opened to static). A quiet channel at -105 dBm sets the floor; then a -160 dBm reading (what the
+	// register read as 0 gives) on the first poll after a tune, later on, and a single plausible dip to -125 dBm. With
+	// a floor that went down at once, the first of them set it to -160 and the channel passed level 5 for about 800 polls
+	fm_sql_fresh(&s);
+	for (int i = 0; i < 20; i++) {
+		(void)fd6818_fm_sql_noise(&s, 75u, -105, vhf);
+	}
+	CHECK(s.floor_dbm[0] == -105);
+	fd6818_fm_sql_reset(&s);
+	(void)fd6818_fm_sql_noise(&s, 75u, -160, vhf);	// the first poll after the tune
+	CHECK(s.floor_dbm[0] == -105);
+	(void)fd6818_fm_sql_noise(&s, 75u, -160, vhf);	// under FD6818_FM_SQL_RSSI_MIN_DBM
+	CHECK(s.floor_dbm[0] == -105);
+	(void)fd6818_fm_sql_noise(&s, 75u, -125, vhf);	// one dip, then the channel again
+	CHECK(s.floor_dbm[0] == -105);
+	for (int i = 0; i < 1000; i++) {
+		CHECK(fd6818_fm_sql_noise(&s, 75u, -105, vhf) >= FM_SQL_L1_HOLD);
+	}
+	CHECK(s.floor_dbm[0] == -105);
+	// Dips spread over the channel's readings never add up to a fall: a reading at the floor starts the count again
+	for (int i = 0; i < 40; i++) {
+		(void)fd6818_fm_sql_noise(&s, 75u, (i % 3) == 0 ? -125 : -105, vhf);
+	}
+	CHECK(s.floor_dbm[0] == -105);
+	// ... nor across tunes: each tune starts the count again
+	for (unsigned t = 0; t < FD6818_FM_SQL_FALL_POLLS * 2; t++) {
+		fd6818_fm_sql_reset(&s);
+		(void)fd6818_fm_sql_noise(&s, 75u, -105, vhf);
+		(void)fd6818_fm_sql_noise(&s, 75u, -125, vhf);
+	}
+	CHECK(s.floor_dbm[0] == -105);
+	// A channel that really reads lower takes the floor down, to the highest of its readings under the floor
+	static const int8_t low_dbm[] = { -112, -114, -111, -113 };
+	fd6818_fm_sql_reset(&s);
+	(void)fd6818_fm_sql_noise(&s, 75u, -112, vhf);	// the first poll after the tune
+	for (unsigned i = 0; i < sizeof(low_dbm); i++) {
+		CHECK(s.floor_dbm[0] == -105);
+		(void)fd6818_fm_sql_noise(&s, 75u, low_dbm[i], vhf);
+	}
+	CHECK(s.floor_dbm[0] == -111);
+	// Under FD6818_FM_SQL_RSSI_MIN_DBM a band never learns
+	fm_sql_fresh(&s);
+	for (int i = 0; i < 20; i++) {
+		(void)fd6818_fm_sql_noise(&s, 75u, -140, vhf);
+	}
+	CHECK(!s.learned[0] && s.floor_dbm[0] == FD6818_FM_SQL_FLOOR_START_DBM);
 }
 
 // RX sub-audio set-up in the radio's own order, and the 0x0C detect bits

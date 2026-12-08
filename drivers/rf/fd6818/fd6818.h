@@ -182,23 +182,30 @@ bool fd6818_sql_carrier(uint16_t r65, uint16_t r6a, uint16_t r67, bool wide);
 // The mean of two polls keeps a one-poll dip of the noise reading on an empty channel from opening the squelch, and a
 // one-poll peak on a station (60 among 43-55) from closing it. The floor is learned per band (VHF, UHF), kept across
 // tunes, only on polls whose two-poll mean says no carrier (FD6818_FM_SQL_IDLE_RAW or more: a station's one-poll
-// peaks reach 60): the band's first
-// such poll sets it, a lower one takes it down at once, and a higher one raises it 1 dB every FD6818_FM_SQL_RISE_POLLS
-// such polls. So a station that never goes off (no idle poll of its own) gets the floor learned on the band's empty
-// channels, and a radio whose empty channels read high (-65 to -75 dBm on VHF on one radio) gets a floor that high
-// from its first idle poll. Until a band has had an idle poll its floor is FD6818_FM_SQL_FLOOR_START_DBM. Offsets by
-// band: VHF idle reads higher than UHF. First values from one radio on one bench; the debug link's view (noise,
-// rssi_dbm) on weak signals sets them better
+// peaks reach 60), never the first poll after a tune and never a strength under FD6818_FM_SQL_RSSI_MIN_DBM. Until a
+// band has learned, its floor is FD6818_FM_SQL_FLOOR_START_DBM. A higher reading is safe (it gives less credit): the
+// band's first one sets the floor at once, and later ones raise it 1 dB every FD6818_FM_SQL_RISE_POLLS. A lower reading
+// gives more credit, so the floor goes down only after FD6818_FM_SQL_FALL_POLLS idle polls on one channel read under
+// it, to the highest of them: with a floor that went down at once, one bad strength reading (-160 dBm is the register
+// read as 0) would take it to the bottom and give every empty channel the full credit for minutes (gotchas 17.5).
+// So a station that never goes off (no idle poll of its own) gets the floor learned on the band's empty channels, and
+// a radio whose empty channels read high (-65 to -75 dBm on VHF on one radio) gets a floor that high from its first
+// idle poll. Offsets by band: VHF idle reads higher than UHF. First values from one radio on one bench; the debug
+// link's view (noise, rssi_dbm) on weak signals sets them better
 #define FD6818_FM_SQL_OFF_VHF		12u
 #define FD6818_FM_SQL_OFF_UHF		18u
 #define FD6818_FM_SQL_UHF_HZ		300000000u
 #define FD6818_FM_SQL_IDLE_RAW		62u
 #define FD6818_FM_SQL_FLOOR_START_DBM	(-95)
+#define FD6818_FM_SQL_RSSI_MIN_DBM	(-130)
 #define FD6818_FM_SQL_RISE_POLLS	40u
+#define FD6818_FM_SQL_FALL_POLLS	4u
 #define FD6818_FM_SQL_CREDIT_MAX	40
 typedef struct {
 	int16_t floor_dbm[2];	// VHF, UHF
+	int16_t fall_dbm[2];	// the highest of the readings under the floor so far
 	uint8_t rise[2];
+	uint8_t fall[2];	// idle polls under the floor on this channel
 	bool learned[2];	// the band has had an idle poll
 	uint8_t prev_raw;
 	bool valid;

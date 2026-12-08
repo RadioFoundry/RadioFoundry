@@ -568,8 +568,41 @@ void fd6818_fm_sql_reset(fd6818_fm_sql_t *s)
 		}
 		s->init = true;
 	}
+	for (int b = 0; b < 2; b++) {
+		s->fall[b] = 0;	// a fall needs its polls on one channel
+	}
 	s->prev_raw = 0;
 	s->valid = false;
+}
+
+// One idle poll's strength against the band's floor: up is safe (less credit), so the band's first reading over the
+// start value sets the floor at once and a learned floor creeps up; down gives credit, so it takes
+// FD6818_FM_SQL_FALL_POLLS idle polls below the floor, and goes to the highest of them
+static void fm_sql_learn(fd6818_fm_sql_t *s, int b, int16_t rssi_dbm)
+{
+	int16_t *floor_dbm = &s->floor_dbm[b];
+	if (!s->learned[b] && rssi_dbm >= *floor_dbm) {
+		*floor_dbm = rssi_dbm;
+		s->learned[b] = true;
+		s->rise[b] = 0;
+		s->fall[b] = 0;
+		return;
+	}
+	if (rssi_dbm < *floor_dbm) {
+		s->fall_dbm[b] = s->fall[b] == 0 || rssi_dbm > s->fall_dbm[b] ? rssi_dbm : s->fall_dbm[b];
+		s->rise[b] = 0;
+		if (++s->fall[b] >= FD6818_FM_SQL_FALL_POLLS) {
+			*floor_dbm = s->fall_dbm[b];
+			s->learned[b] = true;
+			s->fall[b] = 0;
+		}
+		return;
+	}
+	s->fall[b] = 0;	// a reading at or over the floor: the floor is not too high
+	if (rssi_dbm > *floor_dbm && ++s->rise[b] >= FD6818_FM_SQL_RISE_POLLS) {
+		s->rise[b] = 0;
+		(*floor_dbm)++;
+	}
 }
 
 uint8_t fd6818_fm_sql_noise(fd6818_fm_sql_t *s, uint16_t r65, int16_t rssi_dbm, uint32_t hz)
@@ -578,23 +611,15 @@ uint8_t fd6818_fm_sql_noise(fd6818_fm_sql_t *s, uint16_t r65, int16_t rssi_dbm, 
 		fd6818_fm_sql_reset(s);
 	}
 	bool uhf = hz >= FD6818_FM_SQL_UHF_HZ;
-	int16_t *floor_dbm = &s->floor_dbm[uhf];
-	uint8_t *rise = &s->rise[uhf];
 	uint8_t raw = (uint8_t)(r65 & 0xFFu);
-	uint8_t held = s->valid ? (uint8_t)(((uint16_t)s->prev_raw + raw + 1u) / 2u) : raw;
+	bool second = s->valid;	// not the first poll since the tune, whose strength may not be this channel's yet
+	uint8_t held = second ? (uint8_t)(((uint16_t)s->prev_raw + raw + 1u) / 2u) : raw;
 	s->prev_raw = raw;
 	s->valid = true;
-	if (held >= FD6818_FM_SQL_IDLE_RAW) {
-		if (!s->learned[uhf] || rssi_dbm < *floor_dbm) {
-			*floor_dbm = rssi_dbm;
-			*rise = 0;
-			s->learned[uhf] = true;
-		} else if (rssi_dbm > *floor_dbm && ++*rise >= FD6818_FM_SQL_RISE_POLLS) {
-			*rise = 0;
-			(*floor_dbm)++;
-		}
+	if (second && held >= FD6818_FM_SQL_IDLE_RAW && rssi_dbm >= FD6818_FM_SQL_RSSI_MIN_DBM) {
+		fm_sql_learn(s, uhf, rssi_dbm);
 	}
-	int32_t credit = (int32_t)rssi_dbm - *floor_dbm;
+	int32_t credit = (int32_t)rssi_dbm - s->floor_dbm[uhf];
 	if (credit < 0) {
 		credit = 0;
 	} else if (credit > FD6818_FM_SQL_CREDIT_MAX) {
