@@ -246,8 +246,9 @@ test("the page: a move takes a copy only when this browser keeps it, through the
 	assert.ok(go.indexOf("stubSegments(") > 0 && go.indexOf("stubSegments(") < go.indexOf("enterFromRFoundry("));
 	assert.doesNotMatch(src, /writeImage\([^)]*stubSegments/);
 	// a failure past the first erase keeps the loader running (no reset): the radio stays on and Try Again carries on
-	assert.match(src, /if \(stub\.touched\) \{(?:(?!resetChip)[\s\S])*?flash\.stub\.no_firmware(?:(?!resetChip)[\s\S])*?return;\s*\}/);
-	// one before it restarts the radio, which runs its firmware as before
+	// (touched, or the commit word reads erased: decided from the radio, not this visit)
+	assert.match(src, /if \(noFirmware\) \{(?:(?!resetChip)[\s\S])*?flash\.stub\.no_firmware(?:(?!resetChip)[\s\S])*?return;\s*\}/);
+	// one before it, on a radio whose firmware is committed, restarts the radio, which runs its firmware as before
 	assert.match(src, /keepWriting\(stub, \(\) => stub\.writeImage\(/);
 	// only a move writes the vector table's sector last
 	assert.match(src, /vectorLast: !!S\.decision\.moves/);

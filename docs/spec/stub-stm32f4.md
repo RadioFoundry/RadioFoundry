@@ -338,8 +338,8 @@ The bootloader stays in DFU mode when the application's initial stack pointer at
 | Interrupted at | Next power-on | Recovery |
 |---|---|---|
 | before step 4 | RadioFoundry as before | none needed |
-| steps 4 to 8, radio still on | the stub still runs and holds the power latch | the same command again: it attaches to the stub and carries on |
-| steps 4 to 8, radio switched off | the bootloader in DFU, with no keys held | `rfoundry flash` (it needs the key: from the stock firmware file, since the radio can't run RadioFoundry to read it from the bootloader) |
+| steps 4 to 8, radio still on | the stub still runs and holds the power latch | the same command again, which attaches to the stub and carries on |
+| steps 4 to 8, radio switched off | the bootloader in DFU, with no keys held | an install in update mode (the radio's Installing section in the user guide) |
 | after step 8 | the new RadioFoundry | none needed |
 
 The bootloader (sectors 0-2) is never touched, so the bootloader route always stays.
@@ -348,23 +348,30 @@ On the bench, a host USB controller fault at step 5 dropped the link and the rad
 nothing committed). The host reports any failure from step 4 on as one error (`UncommittedError` in `f4stub.py`): the
 step reached, the cause, that the radio now starts in DFU, and both ways to finish. A failure once the commit word was
 sent says instead that the word may already be written, so the radio may start either way. A write that stalled keeps
-its cable advice in the cause, and a stop by hand prints the same note before it ends. A script that drives
+its cable advice in the cause, and a stop by hand prints the same note before the tool exits. A script that drives
 `stubtool.py` must stop on its exit code: a reset, a version read or a cleanup after a failed write hides this state.
 
 **Link check.** Before its first erase in a session the host sends full-size frames to the stub (an op no stub takes,
-refused with BADOP once its checksum checked out) and streams reads back, each checked by CRC-32: at least two rounds,
-then until 256 KB moved or 5 s passed. A damaged frame either way, a CRC that doesn't match or more than one lost
+refused with BADOP once its checksum checked out) and streams reads of the bootloader (never erased, so full
+blocks on a rerun too) back, each checked by CRC-32: two rounds or 256 KB on the cable, whichever is more, but never
+past 5 s once the first round is done. A damaged frame either way, a CRC that doesn't match or more than one lost
 reply stops the install with nothing erased or written, and the message names the cable: plug the radio straight into
 the computer, with no USB extension cable or hub. The check is shared with the HR_C7000 stub (`stubtool.check_link`,
 `stub.js` `checkLink`).
 
 **Carrying on.** The stub runs from RAM and holds the power latch, and a lost link doesn't reset it, so a failure after
 the first erase is not the end. The host reconnects (HELLO, or the port that came back) and runs the same write again:
-the plan is made afresh from SUMS, only the sectors that still differ are written, and the commit word stays last. Three
-runs in all (`stubtool.keep_installing`, `stub.js` `keepWriting`). After the last the message says the radio has no
+the first run's plan stays (a sector the stop left erased would read wrong, so the bytes kept from a shared sector
+come from that plan, or on a new command from the copy saved before the first erase), only the sectors that still
+differ by SUMS are written, and the commit word stays last. Three
+tries in all, and a reconnect that fails uses one (`stubtool.keep_installing`, `stub.js` `keepWriting`). After the last the message says the radio has no
 complete firmware, not to switch it off, and to run the same command again. A rerun finds no debug link but a stub
-that answers HELLO: `rfoundry_enter` attaches to it, and `rfoundry flash` takes the stub route for it. The web flasher
-keeps the stub running on such a failure and offers Try Again; only a failure before the first erase resets the radio.
+that answers HELLO: `rfoundry_enter` takes the stub over when the board in its record is the one `--board` names
+(another board is refused before anything is sent), and `rfoundry flash` takes the stub route. Whether the flash may be
+incomplete is read from the radio, never from the session alone: a stub found left running, or a commit word that
+reads erased, counts as a stopped install. Then a failed link check is no "nothing was erased" message, and nothing
+restarts the radio (the web flasher and `--boot reset` included) until the commit word is written. The web flasher
+keeps the stub running on such a failure and offers Try Again, which reconnects to the loader's port first.
 The radio's screen shows "Do Not Power Off" / "Exit with the PC" while the stub runs.
 
 A request in steps 5 and 6 that gets no clean reply (lost, cut or damaged, not a refusal) is not the end of the

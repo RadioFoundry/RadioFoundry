@@ -2425,7 +2425,10 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			onDone();
 		} catch (e) {
 			flashFinished(started, e);
-			if (e.codecGuard) {
+			// decided from the radio, not this visit: a loader left running, or a commit word that reads erased, means
+			// the radio may have no complete firmware, and nothing restarts it
+			const noFirmware = stub.touched || (await stub.committed().catch(() => true)) === false;
+			if (e.codecGuard && !noFirmware) {
 				// refused before any erase: the radio leaves the loader and runs its firmware as before
 				let restarted = true;
 				try { await stub.resetChip(); } catch (err) { restarted = false; }
@@ -2436,20 +2439,26 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 				openFallback();
 				return;
 			}
-			// Past the first erase the radio has no complete firmware: the loader still runs and holds its power, so it is
-			// not restarted. The radio stays on, and Try Again carries on through the same loader; the bootloader route
+			// The radio may have no complete firmware: the loader still runs and holds its power, so it is not
+			// restarted. The radio stays on, and Try Again carries on through the same loader; the bootloader route
 			// stays below for a radio that was switched off anyway
-			if (stub.touched) {
+			if (noFirmware) {
 				const again = button(t("flash.f4.again"), async () => {
 					again.disabled = true;
-					if (await stub.attach()) {
-						status.replaceChildren();
-						return install();
+					try {
+						// the loader's port answers again, or comes back after a fresh enumeration (afterJump)
+						await stub.reconnect();
+					} catch (err) {
+						// a port this page can't open without asking: one click picks it
+						if (!S.fakeRadio) return repick();
+						again.disabled = false;
+						status.replaceChildren(notice(t("flash.f4.failed", { error: t("flash.c7.write.lost") }), "bad"),
+							h("div", { class: "notice action" }, h("p", {}, h("b", {}, t("flash.stub.no_firmware_title"))), h("p", {}, t("flash.stub.no_firmware"))),
+							h("p", {}, t("flash.f4.after_fail")), reportLine());
+						return;
 					}
-					again.disabled = false;
-					status.replaceChildren(notice(t("flash.f4.failed", { error: t("flash.c7.write.lost") }), "bad"),
-						h("div", { class: "notice action" }, h("p", {}, h("b", {}, t("flash.stub.no_firmware_title"))), h("p", {}, t("flash.stub.no_firmware"))),
-						h("p", {}, t("flash.f4.after_fail")), reportLine());
+					status.replaceChildren();
+					return install();
 				}, { primary: true });
 				status.replaceChildren(...h("div", {}, errorNotice(t("flash.f4.failed", { error: errorText(e) })),
 					h("div", { class: "notice action" }, h("p", {}, h("b", {}, t("flash.stub.no_firmware_title"))), h("p", {}, t("flash.stub.no_firmware"))),
@@ -2524,7 +2533,14 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			const json = await f4StubJson();
 			stub = new F4Stub(link.s, { log: log.add, reopen: reopenRFoundryPort, board: f4Board() });
 			S.link = null;		// the port belongs to the loader from here
-			await stub.enterFromRFoundry(f4Image(json), (d, n) => prog.set(d, n, t("flash.f4.sending")), { entry: json.run });
+			try {
+				await stub.enterFromRFoundry(f4Image(json), (d, n) => prog.set(d, n, t("flash.f4.sending")), { entry: json.run });
+			} catch (e) {
+				// RadioFoundry silent: a loader an earlier visit left running (an install that stopped part way) carries on
+				if (stub.jumped) throw e;
+				const left = await stub.takeLeftRunning().then(() => true, (err) => (/serves another radio/.test(err.message) ? Promise.reject(err) : false));
+				if (!left) throw e;
+			}
 		} catch (e) {
 			if (stub?.jumped && !S.fakeRadio) return repick();
 			await dropSerial();

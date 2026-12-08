@@ -1106,7 +1106,7 @@ def cmd_flash_serial(args, board, man, app, slot):
     route, why = sf.choose_route(args.route, probe, offered, left)
     say("route    %s: %s" % (route.upper(), why))
     mode, cwhy, risk, expect_codec, source = sf.decide_codec(board, route, args.codec, slot is not None,
-                                                             stock is not None, probe)
+                                                             stock is not None, probe, left and route == sf.STUB)
     if mode == planmod.MERGE and source == "file":
         slot, name = sf.slot_from_file(board, app, stock)
         say("stock    %s verified (SHA-256), codec slot built" % name)

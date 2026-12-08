@@ -198,6 +198,11 @@ class Decisions(unittest.TestCase):
             d(B, sf.BOOTLOADER, "keep", True, False, None)
         with self.assertRaises(sf.SerialError):
             d(B, sf.STUB, "merge", False, False, rfoundry())
+        # a stub left running: no RadioFoundry reports the codec, so no "voice stays off" guess, and the check after
+        # the restart still expects the codec
+        mode, why, risk, expect, _ = d(B, sf.STUB, "auto", False, False, None, True)
+        self.assertEqual((mode, risk, expect), ("keep", None, True))
+        self.assertIn("after the restart", why)
 
     def test_describe(self):
         text = "\n".join(sf.describe(B, sf.STUB, app_image(9000), "keep"))
@@ -495,7 +500,7 @@ class LoaderStep1(unittest.TestCase):
 class Command(unittest.TestCase):
     """rfoundry flash for a DM-1801 Pro, with the cable side replaced by recorders."""
 
-    def run_flash(self, argv, probe=None, offered=False, cable="/dev/fake"):
+    def run_flash(self, argv, probe=None, offered=False, cable="/dev/fake", left=False):
         calls = []
 
         def stub(dev, raw, log=None, progress=None, opener=None, board_id=None):
@@ -511,6 +516,7 @@ class Command(unittest.TestCase):
             return port or cable
         with mock.patch.object(sf, "find_cable", find), mock.patch.object(sf, "probe", lambda dev, log=None: probe), \
                 mock.patch.object(sf, "stub_offered", lambda dev, opener=None: offered), \
+                mock.patch.object(sf, "stub_left_running", lambda dev, board_id, opener=None: left), \
                 mock.patch.object(sf, "flash_stub", stub), mock.patch.object(sf, "flash_bootloader", boot), \
                 mock.patch.object(cli.state, "forget_probe", lambda: None):
             rc, out, err = run_cli(["flash"] + argv + ["--no-reporting", "--no-verify"])
@@ -529,6 +535,16 @@ class Command(unittest.TestCase):
         self.assertEqual(calls, [("stub", "/dev/fake", app)])
         self.assertIn("route    STUB", out)
         self.assertIn("codec    KEEP", out)
+
+    def test_a_stub_left_running_carries_on_without_a_codec_guess(self):
+        app = app_image(9000)
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err, calls = self.run_flash([self.local(d, app), "--board", "dm1801pro", "--yes"], left=True)
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(calls, [("stub", "/dev/fake", app)])
+        self.assertIn("route    STUB", out)
+        self.assertIn("codec    KEEP", out)
+        self.assertNotIn("DMR voice stays off", out + err)
 
     def test_bootloader_when_rfoundry_lacks_stub_entry(self):
         app = app_image(9000)

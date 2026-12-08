@@ -320,6 +320,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			const stub = mkStub();
 			if (await stub.attach()) {
 				c.how = "attach";
+				stub.touched = true;	// left running: an install may have stopped part way, so nothing restarts it unchecked
 				return ready(t("flash.c7.connect.found_stub"), stub);
 			}
 			const link = new Link(c.stream, { timeout: 1200 });
@@ -547,8 +548,10 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 	// the actions go first: a second click, or Continue, would reach a radio that is already restarting
 	const restartNow = async () => {
 		act();
-		await restartRadio();
-		restarted();
+		if (await restartRadio()) return restarted();
+		// the application's start sector reads blank: an install stopped part way, so the radio stays in loader mode
+		show({ led: "wait", screen: "off" }, noFirmwareNotice());
+		act(button(t("flash.c7.connect.continue"), () => onReady(), { primary: true }));
 	};
 
 	// The stub runs (st answered): the LED, both chips, which radio this is. From here the session holds it
@@ -616,17 +619,26 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 	return box;
 }
 
-// Leave loader mode: the chip restarts into whatever firmware is in flash. The session forgets its loader and cable
+// Past an install that stopped part way the radio has no complete firmware: it stays on, and the loader finishes it
+function noFirmwareNotice() {
+	return h("div", { class: "notice action" }, h("p", {}, h("b", {}, t("flash.stub.no_firmware_title"))), h("p", {}, t("flash.stub.no_firmware")));
+}
+
+// Leave loader mode: the chip restarts into whatever firmware is in flash. The session forgets its loader and cable.
+// Never a radio whose application's start sector reads blank (an install stopped part way): false then, nothing sent
 async function restartRadio() {
-	try { await S().c7.stub.resetChip(); } catch (e) { /* the radio may be gone already */ }
+	const st = S().c7.stub;
+	if (st && (await st.committed(C().app_start).catch(() => true)) === false) return false;
+	try { await st?.resetChip(); } catch (e) { /* the radio may be gone already */ }
 	await dropC7();
+	return true;
 }
 
 // after: what the task records before the step is drawn again (the backup task's finished screen)
 function leaveLoaderButton(label = t("flash.c7.leave"), after = null) {
 	const b = button(label, async () => {
 		b.disabled = true;	// one reset: a second click would reach a radio that is already restarting
-		await restartRadio();
+		if (!(await restartRadio())) return b.replaceWith(noFirmwareNotice());
 		after?.();
 		ctx.render();
 	}, { primary: true });
@@ -1272,8 +1284,7 @@ export function writeView() {
 			top.set({ led: "wait", screen: "off" });
 			// past the first erase the radio has no complete firmware: the loader still runs and holds its power, so the
 			// radio stays on and Try Again carries on through the same loader
-			const noFirmware = c.stub?.touched ? h("div", { class: "notice action" }, h("p", {}, h("b", {}, t("flash.stub.no_firmware_title"))),
-				h("p", {}, t("flash.stub.no_firmware"))) : retryHelp();
+			const noFirmware = c.stub?.touched ? noFirmwareNotice() : retryHelp();
 			fill(status, errorNotice(t("flash.c7.write.failed", { error: ctx.errorText(e) })), noFirmware, ctx.helpLink());
 			S().forward(button(t("flash.c7.write.again"), async () => {
 					if (!c.stub || !(await c.stub.attach().catch(() => false))) {

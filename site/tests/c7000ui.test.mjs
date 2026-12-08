@@ -696,3 +696,15 @@ test("connect step: the radio's greeting read at the wrong rate is said as a cab
 	assert.equal(state.c7.stream, null, "the session forgot the cable");
 	assert.equal([forwards.at(-1)].flat().filter(Boolean).at(-1).textContent, "Try Again");
 });
+
+// The page needs the DOM, so its restart path is checked in its source: a loader found left running counts as a stopped
+// install, and no restart reaches a radio whose application's start sector reads blank
+test("loader mode: a left-running loader is touched, and a restart waits for a committed application", () => {
+	const src = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
+	assert.match(src, /c\.how = "attach";\s*\n\s*stub\.touched = true;/);
+	const fn = src.slice(src.indexOf("async function restartRadio()"), src.indexOf("async function restartRadio()") + 500);
+	const gate = fn.indexOf("committed(C().app_start)"), reset = fn.indexOf("resetChip()");
+	assert.ok(gate > 0 && reset > gate, "the start sector checked before the reset");
+	assert.match(src, /if \(!\(await restartRadio\(\)\)\) return b\.replaceWith\(noFirmwareNotice\(\)\)/);
+	assert.match(src, /if \(await restartRadio\(\)\) return restarted\(\);/);
+});

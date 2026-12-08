@@ -243,6 +243,83 @@ test("a link that stays down: the radio has no firmware, the loader keeps runnin
 	assert.ok(equal(at(radio, APP_BASE, 0x48000), segs[0][1]));
 });
 
+test("a rerun on a radio whose install stopped part way: touched from the flash, never \"nothing was erased\", and a damaged link check is no cable notice", async () => {
+	const { radio } = await running("dm1701", { cutAfter: 30 });
+	const owned = fb.f4stub.boards.dm1701.owned;
+	const segs = [[APP_BASE, app(6, 0x48000)]];
+	const s = await enter(radio);
+	s.reconnect = async () => { throw new StubError("gone"); };
+	await assert.rejects(keepWriting(s, () => s.writeImage(owned, segs)), (e) => e instanceof UncommittedError);
+	radio.cutAfter = null;
+	// a new visit takes the loader over: nothing erased in this session, but the commit word reads erased
+	const s2 = await reattach(radio, "dm1701");
+	await s2.configure();
+	assert.equal(await s2.committed(), false);
+	radio.probeDamage = 99;
+	s2.reconnect = async () => {};
+	const err = await keepWriting(s2, () => s2.writeImage(owned, segs)).catch((e) => e);
+	assert.ok(err instanceof UncommittedError && !/nothing was erased/.test(err.message), String(err));
+	assert.ok(s2.touched);
+	radio.probeDamage = 0;
+	await keepWriting(s2, () => s2.writeImage(owned, segs));
+	assert.ok(equal(at(radio, APP_BASE, 0x48000), segs[0][1]));
+	assert.equal(await s2.committed(), true);
+});
+
+test("a left-running loader: taken over for its own radio, refused for another, before anything is sent", async () => {
+	const { radio } = await running("dm1701");
+	await enter(radio);				// a loader configured for the DM-1701 stays running
+	const other = new F4Stub(radio.serialStream(), { log: quiet, board: boards.md380 });
+	await assert.rejects(other.takeLeftRunning(), /serves another radio, not the/);
+	assert.equal(other.touched, false);
+	const same = new F4Stub(radio.serialStream(), { log: quiet, board: boards.dm1701 });
+	await same.takeLeftRunning();
+	assert.ok(same.touched, "a loader found left running counts as a stopped install");
+});
+
+test("the link check reads the bootloader (full blocks even with the application erased) and counts the bytes on the cable", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	radio.flash.fill(0xFF, APP_BASE - 0x08000000, APP_BASE - 0x08000000 + 0x40000);
+	const moved = await s.linkBlocks(8);
+	assert.ok(moved >= 8 * 4096, `${moved} bytes`);
+});
+
+test("a drop after a shared sector's erase: the first plan's copy is kept, handed out once, and the other bytes come back", async () => {
+	const owned = [[APP_BASE, 0x08050C44]];
+	const segs = [[APP_BASE, app(4, 0x44000)]];
+	// the programs sent before sector 6's erase, from a run without a cut: the cable goes right after that erase
+	const probe = (await running("md380")).radio;
+	let at6 = null;
+	const push = probe.events.push.bind(probe.events);
+	probe.events.push = (e) => { if (e === "erase 6") at6 = probe.programs; return push(e); };
+	await (await enter(probe)).writeImage(owned, segs);
+	assert.ok(at6 !== null);
+	const { radio } = await running("md380", { cutAfter: at6 });
+	radio.cutOnce = true;
+	const sec6 = at(radio, 0x08040000, 0x20000).slice();
+	const s = await enter(radio);
+	const kept = [];
+	await keepWriting(s, () => s.writeImage(owned, segs, { onKept: async (sec) => kept.push(sec) }));
+	assert.equal(kept.length, 1, "one copy, from the first plan");
+	assert.ok(equal(kept[0].kept, sec6));
+	assert.ok(equal(at(radio, 0x08050C44, 0x08060000 - 0x08050C44), sec6.subarray(0x10C44)), "the rest of sector 6 is as it was");
+	assert.ok(equal(at(radio, APP_BASE, 0x44000), segs[0][1]));
+});
+
+// app.js needs the DOM, so its install failure path is checked in its source
+test("install page: Try Again reconnects like the hand-over, and a radio that may have no firmware is never restarted", () => {
+	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	const at = src.indexOf("const noFirmware = stub.touched");
+	assert.ok(at > 0, "touched or a commit word that reads erased, from the radio");
+	assert.match(src.slice(at, at + 200), /await stub\.committed\(\)/);
+	assert.match(src.slice(at, at + 400), /if \(e\.codecGuard && !noFirmware\)/, "the codec guard's restart only with firmware in place");
+	const again = src.slice(src.indexOf('button(t("flash.f4.again")', at), src.indexOf("{ primary: true }", at));
+	assert.match(again, /await stub\.reconnect\(\)/, "the loader's port again, or the one that came back");
+	assert.match(again, /return repick\(\)/, "a port the page can't open without asking: one click picks it");
+	assert.doesNotMatch(again, /stub\.attach\(\)/);
+});
+
 test("SPI flash: only changed sectors are written, then verified; outside the chip is refused", async () => {
 	const { radio } = await running();
 	const s = await enter(radio);

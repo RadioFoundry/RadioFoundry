@@ -92,7 +92,7 @@ export class F4Stub extends Stub {
 		this.reopen = reopen;
 		this.board = board;
 		this.configured = false;	// the stub confirmed this.board's record (or, protocol 2, has its wiring built in)
-		this.erased = false;		// writeImage erased sector 3: a restart now starts the bootloader
+		this.planned = null;		// {segs, owned, plan}: an install's first plan, kept across its runs (writeImage)
 	}
 
 	async enterFromRFoundry(image, progress = () => {}, opts = {}) {
@@ -243,11 +243,12 @@ export class F4Stub extends Stub {
 		return bad;
 	}
 
-	// n bytes (whole 4 KB blocks) from addr, every block checked against the radio's CRC-32
-	// checkLink's read: blocks of the application area, streamed (READ), each checked by CRC
+	// checkLink's read: blocks of the bootloader (never erased, so full blocks on a rerun too), streamed (READ), each
+	// checked by CRC. Resolves the bytes they took on the cable
 	async linkBlocks(count) {
+		count = Math.min(count, (APP_BASE - FLASH_BASE) / BLOCK);
 		this.s.clear();
-		const payload = concat(be32(APP_BASE), new Uint8Array([count, 0]), memByte(MEM_INTERNAL));
+		const payload = concat(be32(FLASH_BASE), new Uint8Array([count, 0]), memByte(MEM_INTERNAL));
 		await this.s.write(concat(new Uint8Array([0x02, OP.READ, 0, payload.length, payload.reduce((x, y) => (x + y) & 0xFF, 0), 0x03]), payload));
 		let moved = 0;
 		for (let i = 0; i < count; i++) {
@@ -264,6 +265,23 @@ export class F4Stub extends Stub {
 	async reconnect() {
 		await sleep(300);
 		await this.afterJump();
+	}
+
+	// The application's first word is in: an install that stopped part way leaves it erased (sector 3 first)
+	async committed() {
+		return u32le(await this.peek(APP_BASE, 4), 0) !== 0xFFFFFFFF;
+	}
+
+	// A loader an earlier visit left running (RadioFoundry silent, the radio's install stopped part way): taken over when
+	// it serves this radio. Its flash is treated as possibly incomplete from here (touched): nothing restarts the radio
+	async takeLeftRunning() {
+		await this.drain(200);
+		const i = await this.hello({ retries: 1 });
+		if (this.board && i.version >= CONFIG_VERSION && i.boardId && i.boardId !== this.board.stub_id)
+			throw new StubError(`the loader left running on this port serves another radio, not the ${this.board.name}: wrong port? Nothing was sent`);
+		this.touched = true;
+		this.log("RadioFoundry doesn't answer, but the loader an earlier visit left running does: carrying on with it");
+		return this.attached();
 	}
 
 	async readFlash(addr, n, { mem = MEM_INTERNAL, progress = () => {}, signal } = {}) {
@@ -396,16 +414,36 @@ export class F4Stub extends Stub {
 	async writeImage(owned, segs, { onKept = async () => {}, progress = () => {}, plan = null } = {}) {
 		this.checkChip(owned);
 		this.needConfigured();
-		const p = plan || await this.plan(owned, segs);
+		if (!(await this.committed())) this.touched = true;	// an earlier install stopped part way
+		// Planned once per install: a later run (keepWriting) would read sectors this one left erased or half written,
+		// so it keeps the first plan's content (and its copies already made) and only asks again which sectors differ
+		let p;
+		if (!plan && this.planned && this.planned.segs === segs && this.planned.owned === owned) {
+			p = this.planned.plan;
+			const changed = [];
+			for (const sec of p.sectors) if ((await this.diff(sec.data, sec.addr)).length) changed.push(sec.index);
+			p = { ...p, changed };
+		} else {
+			p = plan || await this.plan(owned, segs);
+			for (const i of p.changed) {	// before the first erase
+				const sec = p.sectors.find((x) => x.index === i);
+				this.guard("progmem", sec.addr - FLASH_BASE, sec.addr + sec.size - FLASH_BASE, "erase");
+			}
+			for (const i of p.changed) {
+				const sec = p.sectors.find((x) => x.index === i);
+				if (sec.kept) await onKept(sec);
+			}
+			this.planned = { segs, owned, plan: p };
+		}
 		if (!p.changed.length) return { written: 0, same: p.sectors.length };
 		const by = new Map(p.sectors.map((s) => [s.index, s]));
-		for (const i of p.changed) this.guard("progmem", by.get(i).addr - FLASH_BASE, by.get(i).addr + by.get(i).size - FLASH_BASE, "erase");	// before the first erase
-		for (const i of p.changed) if (by.get(i).kept) await onKept(by.get(i));
 		const order = [3, ...p.changed.filter((i) => i !== 3)];
 		const s3 = by.get(3);
-		if (!this.touched) await this.checkLink();	// nothing erased yet: a damaging link stops here
-		this.touched = true;
-		this.erased = true;	// from here a restart starts the bootloader (sector 3 blank) until the commit word
+		if (!this.linkChecked) {
+			await this.checkLink();	// nothing erased yet: a damaging link stops here
+			this.linkChecked = true;
+		}
+		this.touched = true;	// from here the radio starts its bootloader (sector 3 blank) until the commit word
 		await this.erase(3);
 		for (const [n, i] of order.slice(1).entries()) {
 			progress(n + 1, order.length, i);

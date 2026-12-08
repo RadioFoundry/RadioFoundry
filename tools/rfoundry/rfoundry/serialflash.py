@@ -204,9 +204,11 @@ def choose_route(requested, probe_result, offered, left_running=False):
     return BOOTLOADER, "no RadioFoundry answers on the cable, so the update goes through Baofeng's update mode"
 
 
-def decide_codec(board, route, requested, slot_in_image, have_file, probe_result):
+def decide_codec(board, route, requested, slot_in_image, have_file, probe_result, left_running=False):
     """The codec on the serial route: (mode, why, risk, expect_codec, source). mode keep or merge (plan.KEEP/MERGE
-    spelling); source "image" or "file" for merge. Raises SerialError when neither is possible."""
+    spelling); source "image" or "file" for merge. Raises SerialError when neither is possible. left_running: the stub
+    route carries on through a loader an earlier install left running, so no RadioFoundry reports the codec: the slot
+    stays as it is, and the check after the restart says whether DMR voice is ready."""
     hint = ("give --stock FILE with your codec source (DM-1801 Pro: a program flash read, stubtool.py PORT --progmem "
             "FILE; DM-32UV: the stock firmware file)")
     if requested == "merge" and not (slot_in_image or have_file):
@@ -220,6 +222,10 @@ def decide_codec(board, route, requested, slot_in_image, have_file, probe_result
         raise SerialError("Baofeng's update mode erases the whole application area, the codec slot included, so the "
                           "codec can't be kept that way; %s, or update a radio that runs RadioFoundry with stub entry "
                           "(--route stub)" % hint)
+    if left_running and not probe_result:
+        return "keep", "the stub writes only the image's sectors, so the codec slot stays as it is (RadioFoundry can't " \
+                       "report the codec while the loader from the earlier install runs; the check after the restart " \
+                       "does)", None, True, None
     codec = (probe_result or {}).get("codec")
     if board.codec_present(codec):
         return "keep", "RadioFoundry on the radio checked its codec (%s); the stub writes only the image's sectors, so the " \

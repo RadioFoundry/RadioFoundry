@@ -493,6 +493,10 @@ export class FakeRadio {
 			if (!FakeRadio.recordOk(p) || this.stubConfig === "refuse") return reply(BADARG);
 			this.stubRecord = p.slice();
 			reply(OK);
+		} else if (op === 0x02) {	// PEEK: the internal flash as memory
+			const a = u32be(p, 0), n = (p[4] << 8) | p[5], o = a - FLASH_BASE;
+			if (o < 0 || o + n > this.flash.length) return reply(BADARG);
+			reply(OK, this.flash.slice(o, o + n));
 		} else if (op === 0x07) {
 			const a = u32be(p, 0), k = (p[4] << 8) | p[5];
 			const [m, o] = mem(6, a);

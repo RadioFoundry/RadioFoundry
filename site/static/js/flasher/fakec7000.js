@@ -648,7 +648,7 @@ export class FakeC7000 {
 			if (this.faults.writeStatus) return this.reply(this.faults.writeStatus, new Uint8Array(0)), 1;
 			if (p.length > 10) m.set(p.subarray(10), a);
 			else m.fill(0xFF, a, a + SECTOR);
-			if (this.faults.badWrite > 0) {
+			if (p.length > 10 && this.faults.badWrite > 0) {	// a data write reads back wrong
 				this.faults.badWrite--;
 				m[a + 100] ^= 0x10;
 			}

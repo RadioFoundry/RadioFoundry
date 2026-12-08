@@ -41,33 +41,43 @@ export class UncommittedError extends StubError {
 	}
 }
 
-// The link check (stubtool.py check_link; a failure is CableError "unreliable", with nothing erased or written): full-size frames to the radio and CRC-checked reads back, at least
-// LINK_CHECK_ROUNDS rounds and until LINK_CHECK_BYTES moved or LINK_CHECK_MS passed; LINK_CHECK_LOST lost replies pass
+// The link check (stubtool.py check_link; a failure on a radio whose firmware is complete is CableError "unreliable",
+// with nothing erased or written): full-size frames to the radio and CRC-checked reads back, LINK_CHECK_ROUNDS rounds or
+// until LINK_CHECK_BYTES moved, whichever is more, but never past LINK_CHECK_MS once its first round is done;
+// LINK_CHECK_LOST lost replies pass
 export const LINK_CHECK_BYTES = 256 * 1024, LINK_CHECK_MS = 5000, LINK_CHECK_ROUNDS = 2, LINK_CHECK_LOST = 1;
 export const INSTALL_TRIES = 3;	// runs of the one write path in an install, the first included (stubtool.py INSTALL_TRIES)
 
 // Run an install through its one write path (write(): only the sectors that differ are written, each checked) and, when
-// it stops after its first write, get the link back and run it again, up to `tries` times: the loader still runs from
-// RAM and holds the radio's power, and the next run writes only what still differs. A failure before the first write
-// (the link check, a refusal) or a stop by the user ends it at once. The last failure is an UncommittedError.
+// it stops while the flash may be incomplete (stub.touched), get the link back and run it again: the loader still runs
+// from RAM and holds the radio's power, and the next run writes only what still differs. Each run and each reconnect
+// that fails uses one of `tries`. A failure while the firmware is complete (the link check, a refusal) or a stop by the
+// user ends it at once. The last failure is an UncommittedError carrying what stopped the install (never a reconnect's
+// advice: the page says what to do)
 export async function keepWriting(stub, write, { tries = INSTALL_TRIES, log = () => {} } = {}) {
-	for (let attempt = 1; ; attempt++) {
+	let tried = 0;
+	for (;;) {
+		tried++;
+		let last;
 		try {
 			return await write();
 		} catch (e) {
 			if (!stub.touched || e instanceof UncommittedError || e.message === "stopped") throw e;
-			let last = e;
-			if (attempt < tries) {
-				log(`the install stopped (${e.message}); the loader still runs, so the install carries on (try ${attempt + 1} of ${tries})`);
-				try {
-					await stub.reconnect();
-					continue;
-				} catch (e2) {
-					last = e2;
-				}
-			}
-			throw new UncommittedError(`the install stopped after it started writing (${last.message}), and ${tries} tries did not finish it`, last);
+			last = e;
 		}
+		let back = false, lost = false;
+		while (tried < tries) {
+			log(`the install stopped (${last.message}); the loader still runs, so the install carries on (try ${tried + 1} of ${tries})`);
+			try {
+				await stub.reconnect();
+				back = true;
+				break;
+			} catch (e2) {
+				tried++;
+				lost = true;
+			}
+		}
+		if (!back) throw new UncommittedError(`the install did not finish (${last.message}${lost ? "; then the loader did not answer again" : ""}), and ${tried} ${tried === 1 ? "try" : "tries"} did not get it done`, last);
 	}
 }
 
@@ -226,7 +236,10 @@ export class Stub {
 		// configure() gets: every erase and program checks them before it is sent
 		this.protect = [];
 		this.noise = null;	// {bytes, ms} once a wait for a quiet line gave up (drain)
-		this.touched = false;	// an install erased or wrote flash: from here a failure leaves the radio without firmware
+		// the flash may hold no complete firmware (keepWriting goes on, nothing restarts the radio): an install erased or
+		// wrote in this session, the loader was found left running, or the radio's own flash says so (committed)
+		this.touched = false;
+		this.linkChecked = false;	// checkLink passed in this session
 	}
 
 	// ---- the link check before an install's first erase, and the way back to the loader after a stop
@@ -264,13 +277,15 @@ export class Stub {
 		const bad = async (why, damaged) => {
 			this.retried++;
 			if (damaged || lost >= LINK_CHECK_LOST) {
-				throw new CableError("unreliable", `the cable or USB link to the radio is unreliable (${why}, after ${moved >> 10} KB): nothing was erased or written`);
+				const text = `the cable or USB link to the radio is unreliable (${why}, after ${moved >> 10} KB)`;
+				if (this.touched) throw new StubError(text);	// keepWriting says what that means: never "nothing was erased"
+				throw new CableError("unreliable", `${text}: nothing was erased or written`);
 			}
 			lost++;
 			this.log(`link check: ${why}, once more`);
 			await this.drain(300);
 		};
-		while (rounds < LINK_CHECK_ROUNDS || (moved < LINK_CHECK_BYTES && Date.now() - t0 < LINK_CHECK_MS)) {
+		while (!rounds || ((rounds < LINK_CHECK_ROUNDS || moved < LINK_CHECK_BYTES) && Date.now() - t0 < LINK_CHECK_MS)) {
 			rounds++;
 			for (let i = 0; i < 4; i++) {
 				const junk = new Uint8Array(n - 10);
@@ -939,11 +954,20 @@ export class Stub {
 		const kept = (a) => protect.overlapping(this.protect, "progmem", a, a + SECTOR).length > 0;
 		if (this.v6 && !this.configured) throw new StubError("the loader's radio configuration is not confirmed: refusing to write");
 		await this.checkId("progmem");
+		if (!(await this.committed(appStart))) this.touched = true;	// an earlier install stopped part way
 		const todo = (await this.verify("progmem", data, start)).filter((a) => !kept(a));
+		// the application's start sector goes blank first and comes back last: until the end the radio has no start
+		// address (committed() reads that from the flash) rather than an old one over half-new code
+		const startHere = appStart >= start && appStart < start + data.length && !kept(appStart);
+		if (todo.length && startHere && !todo.includes(appStart)) todo.unshift(appStart);
 		for (let a = start; a < start + data.length; a += SECTOR) onSector(a, kept(a) ? "kept" : todo.includes(a) ? "todo" : "same");
 		const order = todo.filter((a) => a !== appStart).concat(todo.includes(appStart) ? [appStart] : []);
-		if (order.length && !this.touched) await this.checkLink();	// nothing erased yet: a damaging link stops here
+		if (order.length && !this.linkChecked) {
+			await this.checkLink();	// nothing erased yet: a damaging link stops here
+			this.linkChecked = true;
+		}
 		if (order.length) this.touched = true;
+		if (todo.includes(appStart) && !(await this.sums("progmem", appStart, 1))[0].blank) await this.writeSector(appStart, new Uint8Array(SECTOR).fill(0xFF));
 		for (const a of order) {
 			if (signal?.aborted) throw new StubError("stopped");
 			const sec = data.subarray(a - start, a - start + SECTOR);
@@ -959,6 +983,12 @@ export class Stub {
 		const bad = todo.length ? (await this.verify("progmem", data, start)).filter((a) => !kept(a)) : [];
 		if (bad.length) throw new StubError(`verify after write: sectors differ at ${bad.map((x) => "0x" + x.toString(16)).join(", ")}`);
 		return { written: todo.length, same: data.length / SECTOR - todo.length };
+	}
+
+	// The application's start sector holds something: an install that stopped part way leaves it blank (writeProgram
+	// erases it first and writes it last), and so does a radio whose application was erased
+	async committed(appStart) {
+		return !(await this.sums("progmem", appStart, 1))[0].blank;
 	}
 
 	// The boot ROM's flag sector at program flash 0, on a board the boot ROM starts directly (stubtool.py

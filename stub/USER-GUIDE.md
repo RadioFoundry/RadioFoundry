@@ -65,7 +65,7 @@ switching off.
 3. The screen shows "Do Not Power Off". The tool first checks the cable: a few seconds of full-size frames both ways,
    each checked. A cable that damages one stops the install with nothing erased or written. The tool then compares the
    new build with what is in the radio, writes only the blocks that changed (a rebuilt image is often a few seconds, a
-   very different one about 70 seconds), and checks every block after writing. It prints how many blocks it wrote.
+   very different one about 70 seconds), and checks every block after writing. The tool prints how many blocks were written.
 4. Start the new build:
 
    ```
@@ -92,8 +92,8 @@ the DB25-D the NAND's bad-block table and reserve blocks). The tool refuses any 
 says which region and why, before anything is erased.
 
 The radio's bootloader area is never written, so the usual update mode (hold the keys while switching on) always still
-works. Do not unplug the cable or remove the battery while it writes. If the link drops during the write, the tool
-reconnects to the loader and carries on where it stopped, up to three tries. If it still fails, the radio has no
+works. Do not unplug the cable or remove the battery during the write. If the link drops during the write, the tool
+reconnects to the loader and carries on from the last finished step, up to three tries. If the install still fails, the radio has no
 complete firmware: leave the radio on and connected (the loader holds its power) and run the same command again. The
 command finds the loader still running and finishes the install, with no keys and no power cycle. Only a radio that was
 switched off needs update mode and `tools/serial_loader.py`. A build for the **DM-1801 Pro** was
@@ -138,14 +138,15 @@ the backup, small differences in settings are normal.
 ## Leave loader mode
 
 Leave loader mode from the computer, not by switching the radio off: an install that stopped part way leaves the radio
-without firmware, and only the loader can finish it. Run this with your radio's `--board` id:
+without firmware, and only the loader can finish the install. Run this with your radio's `--board` id:
 
 ```
 python3 stubtool.py PORT --attach --board dm1801pro --boot reset
 ```
 
-The radio restarts into its normal firmware. If the tool cannot reach the loader, remove all power (battery or supply,
-and the USB cable) for 15 seconds, then switch the radio on.
+The radio restarts into its normal firmware. When an install stopped part way, the tool reads that from the radio,
+sends no restart and says to run the install again. If the tool cannot reach the loader, remove all power (battery or
+supply, and the USB cable) for 15 seconds, then switch the radio on.
 
 ## What the LED means
 
@@ -193,11 +194,11 @@ are normal, and 230400 or 921600 are not offered as such. On the cables tested s
   preferably one with an FTDI chip. A cable that holds the radio's line low can also hold its PTT, so
   unplug it from the radio.
 - **A message about retries**: the tool checks every block and asks again when a block arrives damaged. A few retries are
-  normal. If it gives up before the install wrote anything, leave loader mode and run it again.
+  normal. If the tool gives up before the install wrote anything, leave loader mode and run the tool again.
 - **"the cable or USB link to the radio is unreliable"**: the check before the install found damaged frames. Nothing
   was erased or written. Plug the radio straight into the computer, with no USB extension cable or hub, use a short,
   good cable (for a programming cable, one with an FTDI chip), and run the same command again.
-- **"The radio has no complete firmware right now"**: the install stopped after it started writing, and three tries did
+- **"The radio has no complete firmware right now"**: the install stopped after writing started, and three tries did
   not finish it. Do not switch the radio off. Fix the cable as above and run the same command again: the install carries
   on through the loader that still runs.
 - **"flash does not answer"**: the radio is not in loader mode, or the cable is wrong. Switch off and on and try again.

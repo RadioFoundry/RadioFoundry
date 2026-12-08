@@ -575,8 +575,11 @@ test("RadioFoundry path: no buttons, keep the codec, write only what changed", a
 	image[0x21000] ^= 0xFF;
 	const before = r.progmem.slice(0xE8000);
 	const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
-	const res = await s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end });
-	assert.deepEqual(res, { written: 1, same: 63 });
+	const order = [];
+	const res = await s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end, onSector: (a, st) => st === "written" && order.push(a) });
+	// the changed sector and the application's start sector, which went blank first and is written last
+	assert.deepEqual(res, { written: 2, same: 62 });
+	assert.deepEqual(order, [0x2D000, C.app_start]);
 	assert.ok(equal(r.progmem.subarray(0xE8000), before), "codec slot kept");
 });
 
@@ -616,9 +619,40 @@ test("the link check before the first erase, and an install carried on through t
 		await assert.rejects(keepWriting(s, () => s.writeProgram(data2, start, opts)), (e) => e instanceof UncommittedError);
 		assert.equal(r.state, "stub", "the loader still runs");
 		r.stream.write = write;
-		assert.ok(await s.attach(), "Try Again finds the loader");
-		await keepWriting(s, () => s.writeProgram(data2, start, opts));
+		assert.equal(await s.committed(C.app_start), false, "the start sector reads blank until the install ends");
+		// a new visit that takes the loader over (nothing in this session erased) sees that from the flash: a damaged
+		// link check then is no "nothing was erased" cable notice, and the install carries on
+		const s2 = new Stub(r.stream, { log: quiet });
+		assert.ok(await s2.attach(), "Try Again finds the loader");
+		await s2.configure(C.boards.dm1801pro.stub_board, C.led);
+		r.faults.probeDamage = 99;
+		const err = await keepWriting(s2, () => s2.writeProgram(data2, start, opts)).catch((e) => e);
+		assert.ok(err instanceof UncommittedError && !/nothing was erased/.test(err.message), String(err));
+		assert.ok(s2.touched, "touched from the flash");
+		r.faults.probeDamage = 0;
+		await keepWriting(s2, () => s2.writeProgram(data2, start, opts));
 		assert.ok(equal(r.progmem.subarray(start, start + data2.length), data2), "Try Again finished the install");
+		assert.equal(await s2.committed(C.app_start), true);
+	}
+});
+
+test("keepWriting: a failed reconnect uses a try, the count is real, and the error is the install's own", async () => {
+	for (const [tries, fails, want] of [[3, 1, "done"], [3, 9, 3], [2, 9, 2]]) {
+		let runs = 0, reconnects = 0;
+		const stub = { touched: true, reconnect: async () => { if (++reconnects <= fails) throw new StubError("connect the radio again, then switch it off and on"); } };
+		const logs = [];
+		const res = await keepWriting(stub, async () => { if (++runs === 1) throw new StubError("the device has been lost"); return "done"; },
+			{ tries, log: (m) => logs.push(m) }).catch((e) => e);
+		if (want === "done") {
+			assert.equal(res, "done", "a second reconnect within the budget carries on");
+			assert.deepEqual(logs.map((m) => m.match(/try (\d) of/)[1]), ["2", "3"]);
+			continue;
+		}
+		assert.ok(res instanceof UncommittedError, String(res));
+		assert.equal(runs, 1);
+		assert.match(res.message, new RegExp(`and ${want} tries did not`));
+		assert.doesNotMatch(res.message, /switch it off/, "no reconnect advice in the final message");
+		assert.match(res.cause.message, /device has been lost/);
 	}
 });
 
@@ -638,10 +672,10 @@ test("protocol 7 writes a sector in one request and checks its read-back CRC; pr
 		const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
 		const writes = r.writes, retried = s.retried;
 		const res = await s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end });
-		assert.equal(res.written, 4);
+		assert.equal(res.written, 5, "the four changed sectors and the application's start sector");
 		assert.ok(equal(r.progmem.subarray(start, start + data.length), data), "image written");
 		if (stubWrite) {
-			assert.equal(r.writes - writes, 5, "one WRITE per sector, and one again for the sector that read back wrong");
+			assert.equal(r.writes - writes, 7, "the start sector's erase, one WRITE per sector, and one again for the sector that read back wrong");
 			assert.equal(s.retried, retried, "a wrong read-back is a write again, not a damaged frame");
 		} else assert.ok(r.writes - writes > 4 * 4, "erase and page programs as separate SPI requests");
 	}
@@ -912,7 +946,7 @@ test("protected regions: the stub refuses a write over one, a restore leaves it 
 	assert.ok(equal(r.progmem, before), "nothing written");
 	const states = new Map();
 	const res = await s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end, carve: true, onSector: (a, st) => states.set(a, st) });
-	assert.deepEqual(res, { written: 2, same: 62 });
+	assert.deepEqual(res, { written: 3, same: 61 });
 	assert.equal(states.get(0x20000), "kept");
 	assert.ok(equal(r.progmem.subarray(0x20000, 0x21000), before.subarray(0x20000, 0x21000)), "the protected sector kept");
 	assert.ok(equal(r.progmem.subarray(0x1F000, 0x20000), data.subarray(0x13000, 0x14000)));
