@@ -743,14 +743,11 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 		if (addr == 0u || !hrc_read_burst(e->dev, HRC_PAGE_DATA, (uint8_t)(addr + chip->tap_field), raw, TAP_READ_LEN)) {
 			continue;
 		}
-		uint32_t sum = 2166136261u;	// FNV-1a
-		for (uint8_t i = 0; i < TAP_READ_LEN; i++) {
-			sum = (sum ^ raw[i]) * 16777619u;
-		}
-		if (sum == e->tap_sum[a]) {
+		if ((e->tap_seen & (1u << a)) != 0 && memcmp(raw, e->tap_last[a], sizeof raw) == 0) {
 			continue;
 		}
-		e->tap_sum[a] = sum;
+		memcpy(e->tap_last[a], raw, sizeof raw);
+		e->tap_seen |= (uint8_t)(1u << a);
 		e->st.rc_tap_changed++;
 		uint8_t command;
 		if (dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &command) < 0 || reported) {

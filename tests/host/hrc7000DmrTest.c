@@ -1479,6 +1479,39 @@ static void test_tx_listen_rc(void)
 	count_kind(0xFF, NULL);
 }
 
+static void test_tx_listen_rc_hash_collision(void)
+{
+	static const uint8_t cease[12] = {
+		0x28, 0x70, 0xD0, 0x4F, 0x1F, 0x7E, 0xD2, 0xD3, 0xBA, 0xC0, 0xCF, 0x6F,
+	};
+	static const uint8_t cease_request[12] = {
+		0x28, 0x27, 0xB4, 0xE4, 0x87, 0x7E, 0x5B, 0xCB, 0x63, 0x14, 0x9A, 0x20,
+	};
+	setup();
+	hrc7000_dmr_run(&eng);
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_set_cc_filter(&eng, 2);
+	tick(false);
+	count_kind(0xFF, NULL);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	hrc7000_dmr_tx_listen(&eng);
+	for (uint8_t i = 0; i < 4; i++) {
+		dmr_tx_burst_t v = voice(i, 0x11);
+		CHECK(hrc7000_dmr_tx_queue(&eng, &v));
+	}
+
+	tick(true);
+	tick(true);
+	memcpy(&buf[C7_RX_RAM + 0x30 + 3], cease, sizeof cease);
+	tick(true);
+	CHECK(count_kind(DMR_EV_RC, NULL) == 1);
+	tick(true);
+	memcpy(&buf[C7_RX_RAM + 0x30 + 3], cease_request, sizeof cease_request);
+	tick(true);
+	CHECK(count_kind(DMR_EV_RC, NULL) == 1);
+}
+
 // An aligned start (an SFR's repeat): LAYER2_CONTROL left passive so the receiver keeps its slot sync, the TX slot
 // built from the receive slot (SLOTON b5), and our slot picked by its number in LAYER2_STATUS b31: the other chip slot
 // than the received bursts' for another TS, the same one for the same TS
@@ -2060,6 +2093,7 @@ int main(void)
 	test_lost_requests();
 	test_tx_sync_and_listen();
 	test_tx_listen_rc();
+	test_tx_listen_rc_hash_collision();
 	test_tx_aligned();
 	test_tx_repeater_lock();
 	test_rx_bs_direct_call();

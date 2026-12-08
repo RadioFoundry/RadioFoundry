@@ -718,6 +718,47 @@ static void test_tx_listen_rc(void)
 	}
 }
 
+static void test_tx_listen_rc_hash_collision(void)
+{
+	static const uint8_t cease[12] = {
+		0x28, 0x70, 0xD0, 0x4F, 0x1F, 0x7E, 0xD2, 0xD3, 0xBA, 0xC0, 0xCF, 0x6F,
+	};
+	static const uint8_t cease_request[12] = {
+		0x28, 0x27, 0xB4, 0xE4, 0x87, 0x7E, 0x5B, 0xCB, 0x63, 0x14, 0x9A, 0x20,
+	};
+	fresh_engine();
+	pending_burst = false;
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
+	hrc6000_dmr_tx_listen(&eng);
+	for (int i = 0; i < 4; i++) {
+		dmr_tx_burst_t b = mk(DMR_BURST_IDLE, 0, false);
+		CHECK(hrc6000_dmr_tx_queue(&eng, &b));
+	}
+	hrc6000_dmr_tx_end(&eng);
+	nev = 0;
+
+	int listened = 0;
+	uint32_t t = 7750000;
+	for (int k = 0; k < 24 && hrc6000_dmr_is_transmitting(&eng); k++) {
+		int r50, r41;
+		tx_tick(t, &r50, &r41);
+		if (r41 == 0x50) {
+			listened++;
+			if (listened == 1) {
+				memcpy(&rd[2][0x33], cease, sizeof cease);
+			} else if (listened == 2) {
+				memcpy(&rd[2][0x33], cease_request, sizeof cease_request);
+			}
+		}
+		drain();
+		t += 30000;
+	}
+	drain();
+	CHECK(listened >= 2);
+	CHECK(count_ev(DMR_EV_RC) == 2);
+}
+
 // DMR_BURST_EMPTY: our slot left empty and received (an SFR's gap), counted as taken, no PA
 static void test_tx_empty_slot(void)
 {
@@ -2526,6 +2567,7 @@ int main(void)
 	test_tx_voice_dmo();
 	test_tx_listen();
 	test_tx_listen_rc();
+	test_tx_listen_rc_hash_collision();
 	test_tx_empty_slot();
 	test_tx_fill();
 	test_tx_crc_and_underrun();

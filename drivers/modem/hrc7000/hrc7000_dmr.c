@@ -480,20 +480,11 @@ static uint32_t listen_ctl(const hrc7000_dmr_t *e)
 // stale one, and is skipped. One slot is listened to between two reads: one RC at most
 #define TAP_AREA_0	(C7_RX_RAM + 0x30u + 3u)	// the field, after the CACH
 #define TAP_SOFT_1	(C7_RX_RAM + 0x1C8u)		// the second area's soft values, no CACH
-#define TAP_HARD_LEN	12u	// the field (6) and as many voice bytes: they change per burst
+#define TAP_READ_LEN	12u	// the field (6) and as many voice bytes: they change per burst
 #define TAP_SOFT_LEN	96u	// the field's 48 bits and as many voice bits
 // The engine runs from RAM (platform/hrc7000/common.ld); this runs after our burst is armed, off its deadline, so it
 // goes in flash (.flashfunc) like the task-side code: RAM is short
 #define TAP_FLASHFUNC	__attribute__((section(".flashfunc"), noinline))
-TAP_FLASHFUNC static uint32_t tap_hash(const volatile uint8_t *p, uint8_t n)
-{
-	uint32_t sum = 2166136261u;	// FNV-1a
-	for (uint8_t i = 0; i < n; i++) {
-		sum = (sum ^ p[i]) * 16777619u;
-	}
-	return sum;
-}
-
 TAP_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 {
 	if (e->cc_filter < 0) {
@@ -503,26 +494,25 @@ TAP_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 	uint8_t command = 0;
 	for (int a = 0; a < 2; a++) {
 		const volatile uint8_t *p = &e->dev->buf[a == 0 ? TAP_AREA_0 : TAP_SOFT_1];
-		uint32_t sum = tap_hash(p, a == 0 ? TAP_HARD_LEN : TAP_SOFT_LEN);
-		if (sum == e->tap_sum[a]) {
-			continue;
-		}
-		e->tap_sum[a] = sum;
-		e->st.rc_tap_changed++;
-		uint8_t field[6];
+		uint8_t raw[TAP_READ_LEN] = {0};
 		if (a == 0) {
-			for (uint8_t i = 0; i < 6u; i++) {
-				field[i] = p[i];
+			for (uint8_t i = 0; i < TAP_READ_LEN; i++) {
+				raw[i] = p[i];
 			}
 		} else {
-			memset(field, 0, sizeof field);
-			for (uint8_t i = 0; i < 48u; i++) {
+			for (uint8_t i = 0; i < TAP_SOFT_LEN; i++) {
 				if ((p[i] & 0x3Fu) >= 32u) {
-					field[i / 8u] |= (uint8_t)(0x80u >> (i % 8u));
+					raw[i / 8u] |= (uint8_t)(0x80u >> (i % 8u));
 				}
 			}
 		}
-		if (!found && dmrFecRcFromField(field, (uint8_t)e->cc_filter, &command) >= 0) {
+		if ((e->tap_seen & (1u << a)) != 0 && memcmp(raw, e->tap_last[a], sizeof raw) == 0) {
+			continue;
+		}
+		memcpy(e->tap_last[a], raw, sizeof raw);
+		e->tap_seen |= (uint8_t)(1u << a);
+		e->st.rc_tap_changed++;
+		if (!found && dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &command) >= 0) {
 			found = true;
 		}
 	}
