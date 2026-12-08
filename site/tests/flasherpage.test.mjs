@@ -44,13 +44,6 @@ test("practice mode: Detect Radio connects nothing on a radio the practice run h
 	}
 });
 
-test("practice mode: Update > Connect without a simulated running radio connects nothing", async () => {
-	const p = await openPage("#sim=d578uv&update");
-	await p.press("Connect", 200);
-	await p.until(NO_RADIO);
-	assert.deepEqual(portCalls(p), []);
-});
-
 // A card that covers another board (board.toml variant_of): each board it covers, by the name its build reports on the
 // debug link, and the variant that runs it
 const RADIOS = fixture("radios.json").radios, FB = fixture("flash-boards.json");
@@ -76,5 +69,37 @@ test("a running radio of each board a card covers is recognized by Update > Conn
 		assert.deepEqual(p.find(`${b.code}: `).map((x) => x.attrs["aria-pressed"]), ["true"], `${b.name}: the variant is picked`);
 		await p.press("Build Firmware", 300);
 		assert.deepEqual(builtFor(p), [b.id], b.name);
+	}
+});
+
+test("practice Update of each board a card covers: the running radio names its variant, then the update mode takes the write", async () => {
+	for (const b of COVERED) {
+		const p = await openPage(`#sim=${b.id}&update`);
+		const { keyLabel } = await import("../static/js/flasher/radiotop.js");
+		await p.press("Connect", 300);
+		await p.until(new RegExp(CARD.name));
+		await p.press("Update", 300);
+		await p.until(/Connect in Update Mode/);
+		// the keys from the radio's data, and no variant to pick: the running radio named the board
+		const keys = new Intl.ListFormat("en", { type: "conjunction" }).format(CARD.flash.bootloader_hold.map((k) => keyLabel(k)));
+		assert.ok(keys && p.text().includes(`hold ${keys} as the steps below describe`), b.id);
+		assert.deepEqual(p.find(`${b.code}: `), [], `${b.id}: no variant choice`);
+		await p.press("Connect", 300);
+		await p.until(/can run RadioFoundry/);
+		assert.match(p.text(), new RegExp(`Variant${b.code} \\(`));
+		await p.press("Continue");
+		await p.press("Write", 100);
+		// a variant that asks for a confirmation asks it before an update as before an install
+		if (CARD.variants.find((v) => v.code === b.code).confirm) {
+			await p.until(/I understand/);
+			const box = p.body.all().find((e) => e.tagName === "INPUT" && e.attrs.type === "checkbox");
+			box.checked = true;
+			await box.fire("change");
+			await p.press("Install");
+		}
+		await p.until(/Written\. The radio installs RadioFoundry/, 30000);
+		await p.press("Continue");
+		assert.equal(p.step(), "Done");
+		assert.deepEqual(portCalls(p), [], b.id);
 	}
 });

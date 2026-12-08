@@ -291,6 +291,9 @@ test("anytone backend: install and restore steps, no backup, Web Serial for the 
 	assert.equal(missingApi(RADIO, "install", "connect", { usb: true, serial: false }), "serial");
 	assert.equal(missingApi(RADIO, "install", "at_channels", { usb: true, serial: false }), "serial");
 	assert.equal(missingApi(RADIO, "install", "connect", { usb: true, serial: true }), null);
+	// an update goes through the update mode too: its connect step needs Web Serial
+	assert.equal(missingApi(RADIO, "update", "connect", { usb: true, serial: false }), "serial");
+	assert.equal(missingApi(RADIO, "update", "connect", { usb: true, serial: true }), null);
 });
 
 test("anytone backend: every string its pages use exists", () => {

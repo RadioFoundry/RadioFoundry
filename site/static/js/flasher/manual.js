@@ -21,8 +21,10 @@ export function kitRoute(radio) {
 // The browser API an install step needs that this browser lacks: "usb" or "serial", else null. step: the step about
 // to be drawn; stub: the install goes through the STM32F4 loader (serial) rather than the bootloader (USB)
 export function missingApi(radio, task, step, { usb, serial, stub = false }) {
-	if (task !== "install") return null;
 	const backend = radio?.flash?.backend;
+	// an AnyTone radio's update goes through its update mode, as its install does
+	if (backend === "anytone-update" && task === "update" && step === "connect") return serial ? null : "serial";
+	if (task !== "install") return null;
 	if (backend === "anyroad-dfu" && step === "write") return stub ? (serial ? null : "serial") : usb ? null : "usb";
 	if (backend === "c7000-stub" && step === "connect") return serial ? null : "serial";
 	if (backend === "anytone-update" && (step === "connect" || step === "at_channels")) return serial ? null : "serial";

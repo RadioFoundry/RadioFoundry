@@ -38,7 +38,7 @@ import { tooBig } from "./buildfit.js";
 import { suggestPack, packCode, startCode, startLanguages, startLanguage, setStartLanguage } from "./langsuggest.js";
 import { readBootKey } from "./bootkey.js";
 import { codecSegments, loadCodec, readCodec, saveCodec } from "./codecsave.js";
-import { FakeRadio, simulation, randomBytes, rng } from "./fake.js";
+import { FakeRadio, FakeVersionRadio, simulation, randomBytes, rng } from "./fake.js";
 import { t, tOr, num, LANG, ROOT, HOME, h, download, filePicker, progressBar, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning } from "./dom.js";
 import { stepHistory } from "./stephistory.js";
 import * as c7ui from "./c7000ui.js";
@@ -879,7 +879,7 @@ function next() {
 async function reset() {
 	await dropSerial();
 	for (const b of allBackends()) await b.release?.();
-	const keep = { data: S.data, sim: S.sim, fakeRadio: S.fakeRadio, fakeC7: S.fakeC7 };
+	const keep = { data: S.data, sim: S.sim, fakeRadio: S.fakeRadio, fakeC7: S.fakeC7, fakeVersion: S.fakeVersion };
 	// exactly a fresh load: fields set along the way (buildOptions, keyFromRadio, ...) go, the rest start over
 	for (const k of Object.keys(S)) delete S[k];
 	Object.assign(S, initialState(), keep);
@@ -931,6 +931,7 @@ async function connectForUpdate(status) {
 	let stream = null, link;
 	if (S.fakeRadio) link = await connectSerial();
 	else if (S.fakeC7) link = new Link(stream = S.fakeC7.stream, { timeout: 1200 });
+	else if (S.fakeVersion) link = new Link(stream = S.fakeVersion.stream(), { timeout: 1200 });
 	else {
 		practiceStop();
 		if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
@@ -3331,7 +3332,7 @@ async function main() {
 		app.replaceChildren(notice(t("flash.err.load"), "bad"), reportLine());
 		return;
 	}
-	const backendCtx = { S, next, render, reset, helpLink, useVariantBoard, bringChannels, manualKitLine, fb, flashStarted, flashFinished, flashMark, noteReadout, errorText, analysisOffer, problemNotice, failureNotice, useAdapter,
+	const backendCtx = { S, next, render, reset, helpLink, useVariantBoard, bringChannels, dropSerial, manualKitLine, fb, flashStarted, flashFinished, flashMark, noteReadout, errorText, analysisOffer, problemNotice, failureNotice, useAdapter,
 		stubJson: () => fetch(`${ROOT}data/c7000-stub.json`).then((r) => r.json()) };
 	c7ui.init(backendCtx);
 	atui.init(backendCtx);
@@ -3366,8 +3367,10 @@ async function main() {
 		S.fakeC7.powerOn();
 	} else if (simRadio?.flash.backend === "anytone-update") {
 		// the update mode backend has no profile for simulation() to read: it makes its own simulated radio
-		// (fakeanytone.js, in anytoneui.js) on the first connect, so the page only says the practice mode is on
+		// (fakeanytone.js, in anytoneui.js) on the first connect. RadioFoundry running on it answers the Update's
+		// connect with the board's name (the variant's, #sim=<board>) and nothing more: the update goes through the update mode
 		S.sim = { fb: S.data.fb, radio: simRadio.id, board: simVariant ? simAsk[1] : null };
+		S.fakeVersion = new FakeVersionRadio(S.data.fb.boards[simVariant ? simAsk[1] : simRadio.flash.board].debuglink_names[0]);
 	} else if (simRadio) {
 		S.sim = { ...(await simulation(S.data.fb, simRadio.id)), radio: simRadio.id };
 		S.fakeRadio = new FakeRadio(S.sim, { state: simOpen ? "openfw" : simStock ? "stock" : "rfoundry", spiSize: 0x400000,

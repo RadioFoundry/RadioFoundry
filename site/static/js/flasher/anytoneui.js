@@ -9,12 +9,13 @@
 //   install   radio, build, at_channels (optional: the original firmware's codeplug, read in its PC mode and converted),
 //             connect, write (the image as built or released: nothing from the stock file), done (the channels
 //             written through RadioFoundry's CPS once it runs: app.js bringChannels)
+//   update    update (app.js: the running radio named its board, so the variant is known), connect, write, done
 //   restore   at_files (the .CDD, .CDI and .spi), connect, restore (reached from the help task, the radio known)
 
 import { h, t, notice, button, panel, progressBar, logBox } from "./dom.js";
 import { register } from "./backends.js";
 import { serialSupported, SerialStream } from "./link.js";
-import { radioPicture, holdKeys } from "./radiotop.js";
+import { radioPicture, holdKeys, keyLabel } from "./radiotop.js";
 import { errorNotice } from "../report.js";
 import * as diag from "../diag.js";
 import { AnytoneUpdate, AnytoneProgram, AnytoneError, BAUD, judge, variantOf, variantLabel, stockSet, sortSet, setVariant, checkFits,
@@ -30,12 +31,16 @@ export const BACKEND = "anytone-update";
 export const INSTALL = ["radio", "build", "at_channels", "connect", "write", "done"];
 export const RECOVER = ["build", "connect", "write", "done"];
 export const RESTORE = ["at_files", "connect", "restore"];
+// RadioFoundry on the radio can't write the program flash: the update goes through the update mode as an install does
+export const UPDATE = ["update", "connect", "write", "done"];
 
-let ctx = null;		// from app.js: {S, next, render, fb, flashStarted, flashFinished, flashMark, errorText}
+let ctx = null;		// from app.js: {S, next, render, fb, flashStarted, flashFinished, flashMark, errorText, dropSerial}
 const S = () => ctx.S;
 const board = () => ctx.fb().boards[S().radio.flash.board];
 const errText = (e) => (ctx.errorText ? ctx.errorText(e) : String(e?.message || e));
 const fill = (el, ...parts) => el.replaceChildren(...parts.filter(Boolean));
+// "MENU and EXIT", in the page's language
+const listText = (items) => new Intl.ListFormat(globalThis.document?.documentElement?.lang || "en", { type: "conjunction" }).format(items);
 // the update mode's key steps beside the radio's picture, with the keys to hold marked (radiotop.js)
 function withPicture(radio, steps) {
 	const pic = radioPicture(radio, { keys: holdKeys(radio) });
@@ -59,8 +64,10 @@ export async function release() {
 	a.ident = null;
 }
 
-// The task this connection is for, and what it must pass (anytone.js judge)
+// The task this connection is for, and what it must pass (anytone.js judge): an update is an install of the new build
 const task = () => (S().task === "restore" ? "restore" : "install");
+const updating = () => S().task === "update";
+const stepList = () => (task() === "restore" ? RESTORE : updating() ? UPDATE : S().recovering ? RECOVER : INSTALL);
 function verdictNow() {
 	const a = session();
 	if (!a.ident) return null;
@@ -167,15 +174,18 @@ export function connectView() {
 		const vd = verdictNow();
 		a.verdict = vd;
 		const r = S().radio;
+		// an update: the running radio named its variant (app.js selectReported), so nothing is picked here
+		const keys = holdKeys(r).map((k) => keyLabel(k));
 		fill(box, panel(t("flash.at.connect_title"),
+			updating() ? h("p", {}, keys.length ? t("flash.at.update_lead", { radio: r.name, keys: listText(keys) }) : t("flash.at.update_lead_nokeys", { radio: r.name })) : null,
 			h("p", {}, t("flash.at.connect_lead")),
 			withPicture(r, h("ol", { class: "steps" }, r.flash.bootloader.map((x) => h("li", {}, x)))),
-			variantChooser(() => draw(), a.ident ? null : detector),
+			updating() ? null : variantChooser(() => draw(), a.ident ? null : detector),
 			a.ident ? h("dl", { class: "kv-list" },
 				h("dt", {}, t("flash.at.model")), h("dd", {}, `${a.ident.model} (${t("flash.at.hw")} ${a.ident.hw}, ${a.ident.version})`),
 				h("dt", {}, t("flash.at.variant")), h("dd", {}, vd?.code ? variantLabel(r, vd.code) : t("flash.at.variant_unknown"))) : null,
 			a.ident ? null : allPortsLink(connect),
-			vd && !vd.ok ? notice(t(`flash.at.refuse_${vd.why}`, { why: vd.text }), "bad") : null,
+			vd && !vd.ok ? notice(t(updating() && vd.why === "mismatch" ? "flash.at.refuse_other_radio" : `flash.at.refuse_${vd.why}`, { why: vd.text }), "bad") : null,
 			vd?.ok ? notice(t(task() === "install" ? "flash.at.ok_install" : "flash.at.ok_restore"), "ok") : null,
 			status, a.log.el));
 		S().forward(vd?.ok ? button(t("flash.at.continue"), () => ctx.next(), { primary: true })
@@ -196,6 +206,8 @@ export function connectView() {
 		fill(status, notice(t("flash.at.connecting"), "info"));
 		try {
 			await release();
+			// an update's connection to the running radio is gone once the radio is in update mode
+			await ctx.dropSerial?.();
 			const stream = await openPort();
 			const u = new AnytoneUpdate(stream, { log: (l) => a.log.add(l) });
 			await u.hello();
@@ -278,8 +290,9 @@ function writePanel({ title, rows, addr, data, report, okText, onDone }) {
 	async function go() {
 		const vd = verdictNow();
 		if (!vd?.ok || !a.radio) return fill(status, notice(t("flash.at.reconnect"), "bad"));
-		// what the variant asks the user to accept, where the click is (variantdialogs.js)
-		if (report.task === "install" && !(await acceptVariant(vd))) return;
+		// what the variant asks the user to accept, where the click is (variantdialogs.js): its entry in variant.js's
+		// verdict (judge's answer names the code alone)
+		if (report.task === "install" && !(await acceptVariant(verdict(S().radio, vd.code, board().id, S().buildOptions || {})))) return;
 		abort = new AbortController();
 		S().forward(button(t("flash.at.stop"), stop, { danger: true }));
 		fill(status, notice(t("flash.at.writing", { n: framesNeeded(data.length) }), "info"));
@@ -294,8 +307,7 @@ function writePanel({ title, rows, addr, data, report, okText, onDone }) {
 			a.radio = null;
 			await release();
 			return S().forward(button(t("flash.at.connect_again_go"), () => {
-				const list = task() === "restore" ? RESTORE : S().recovering ? RECOVER : INSTALL;
-				S().step = list.indexOf("connect");
+				S().step = stepList().indexOf("connect");
 				ctx.render();
 			}, { primary: true }));
 		}
@@ -414,7 +426,7 @@ register({
 	id: BACKEND,
 	// install where the board's models are known; nothing is read back, so no backup
 	available: (radio, fbd, tk) => tk === "install" && !!Object.keys(fbd.boards[radio.flash.board]?.anytone_models || {}).length,
-	steps: (tk, { recovering }) => (tk === "install" ? (recovering ? RECOVER : INSTALL) : tk === "restore" ? RESTORE : null),
+	steps: (tk, { recovering }) => (tk === "install" ? (recovering ? RECOVER : INSTALL) : tk === "update" ? UPDATE : tk === "restore" ? RESTORE : null),
 	stepLabel: (step) => LABELS[step] || step,
 	views: { at_channels: channelsView, connect: connectView, write: writeView, done: doneView, at_files: filesView, restore: restoreView },
 	recovery: { first: "fix", stock: "restore", reach: "flash.help.at_reach", stockText: "flash.help.fix.stock_at" },

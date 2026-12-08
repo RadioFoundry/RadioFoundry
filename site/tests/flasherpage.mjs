@@ -141,8 +141,10 @@ export async function openPage(hash, { radio = null } = {}) {
 		return b.at(-1);
 	};
 	// Press the (last) button with this label and let the page settle
+	// (a handler that waits for the user, a dialog, is left waiting after ms: the test answers it)
 	page.press = async (label, ms = 60) => {
-		await page.button(label).fire("click");
+		const done = page.button(label).fire("click");
+		await Promise.race([done, sleep(Math.max(ms, 2000))]);
 		await sleep(ms);
 	};
 	// Wait until the page's text matches re

@@ -276,7 +276,11 @@ probes it, and lets the radio's backend take the connection: the STM32 radios ke
 HR_C7000 radios hand the open cable to their connect step (`c7000ui.js` `adoptCable`), which enters the stub without
 asking for the port again. The steps are `update`, then the backend's: `write`, `done` on the STM32 radios (the loader
 route when it can, the bootloader otherwise), `connect`, `check`, `write`, `done` on the HR_C7000 radios, whose check
-reads only the codec slot unless the user asked for a backup. **Edit Build** (or a build the radio can't name) puts
+reads only the codec slot unless the user asked for a backup, and `connect`, `write`, `done` on the AnyTone radios
+(`anytone-update`): the connect step asks for the update mode, naming the keys from the radio's data
+(`flash.bootloader_hold`), and checks the model the update mode answers against the variant the running radio named
+(no variant choice there). In practice mode the running AnyTone radio is `fake.js` `FakeVersionRadio`, which answers
+VERSION alone; its update mode is `fakeanytone.js`. **Edit Build** (or a build the radio can't name) puts
 `build` after `update`. On the HR_C7000 radios an update that keeps the codec runs from the check to the write without
 another click, once per cable session; a failed write, and the step reached by **Back**, wait for the button.
 
