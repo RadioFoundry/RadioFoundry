@@ -83,6 +83,7 @@ def build_payload(event, event_name="push", sha_fallback="", actor_fallback=""):
 
 	sha = head_commit.get("id") or sha_fallback
 	short_sha = sha[:8] if sha else ""
+	flash_url = f"{FLASH_URL}?version={sha}" if sha else FLASH_URL
 	repo_url = _repo_url_from_event(event)
 	compare_url = event.get("compare") or ""
 	compare_commits_url = f"{compare_url}#commits_bucket" if compare_url else ""
@@ -109,7 +110,7 @@ def build_payload(event, event_name="push", sha_fallback="", actor_fallback=""):
 			other_count = 1
 
 	desc_lines = [
-		f"A new firmware release is available now on **[{FLASH_LABEL}]({FLASH_URL})**."
+		f"A new firmware release is available now on **[{FLASH_LABEL}]({flash_url})**."
 	]
 
 	what_changed_lines = []
@@ -155,7 +156,7 @@ def build_payload(event, event_name="push", sha_fallback="", actor_fallback=""):
 
 	embed = {
 		"title": "New Firmware Release Available",
-		"url": FLASH_URL,
+		"url": flash_url,
 		"description": "\n".join(desc_lines),
 		"color": EMBED_COLOR,
 	}
@@ -208,7 +209,9 @@ def _self_test():
 	p1 = build_payload(single_push, event_name="push")
 	assert p1 is not None
 	e1 = p1["embeds"][0]
-	assert FLASH_URL in e1["description"]
+	expected_url = f"{FLASH_URL}?version=def5678901234567890"
+	assert e1["url"] == expected_url
+	assert f"[{FLASH_LABEL}]({expected_url})" in e1["description"]
 	assert len(e1["fields"]) == 1
 	assert e1["fields"][0]["name"] == "What's New"
 	assert "core: fix DMR slot timing ([#1442](https://github.com/RadioFoundry/RadioFoundry/pull/1442))" in e1["fields"][0]["value"]
