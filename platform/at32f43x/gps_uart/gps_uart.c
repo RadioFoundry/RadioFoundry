@@ -12,7 +12,7 @@
 #include "position/position.h"
 #endif
 
-#define GPS_TASK_STACK		204	// words: the APRS NMEA parser runs on it (make stack-check: 464 bytes deep with the FPU,
+#define GPS_TASK_STACK		224	// words: the APRS NMEA parser runs on it (make stack-check: 552 bytes deep with the FPU,
 				// against 868 on the GD32's soft float)
 #define GPS_TASK_PRIORITY	1
 #define GPS_POLL_MS		20

@@ -12,13 +12,13 @@
 // P25 and NXDN: the modem task runs the air tap (boards/d578uv/modem_d578uv.c), and zone sharing's 1 KB send fits
 // here (config.mk), unlike on the GD32 builds. The task stacks are sized to their chains (board.mk) and there is no
 // timer task (FreeRTOSConfig.h), about 2.9 KB less than at 22.75 KB, which kept about 2.2 KB spare beside a zone
-// share send: 21 KB keeps about 3.3 KB, above the 2 KB tests/hil/test_task_stacks.py asks for, with 1 KB to spare
+// share send: 21 KB keeps about 3.1 KB, above the 2 KB tests/hil/test_task_stacks.py asks for, with 1 KB to spare
 // until a radio measures it
 #undef configTOTAL_HEAP_SIZE
 #define configTOTAL_HEAP_SIZE	(21 * 1024)
 #elif CONFIG_DMR
-// 256 bytes less than the GD32's: this platform's GPS task stack is 400 bytes smaller (platform/at32f43x/gps_uart:
-// hardware floating point), so the heap still has about 140 bytes more spare than the GD32 sizing gives this build
+// 256 bytes less than the GD32's: this platform's GPS task stack is 320 bytes smaller (platform/at32f43x/gps_uart:
+// hardware floating point), so the heap still has about 60 bytes more spare than the GD32 sizing gives this build
 #undef configTOTAL_HEAP_SIZE
 #define configTOTAL_HEAP_SIZE	(20 * 1024 + 256)
 #endif
