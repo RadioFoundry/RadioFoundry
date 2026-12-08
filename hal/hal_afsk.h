@@ -53,6 +53,9 @@ typedef struct {
 	void (*rx_stop)(void);
 	// Optional: blocks of audio taken since start-up, and blocks lost because the core read too late (NULL: not counted)
 	void (*rx_stats)(uint32_t *blocks, uint32_t *lost);
+	// The receive audio doesn't follow the squelch (the board holds it open while the path runs): the squelch needs no
+	// APRS hold (RADIO_SQL_CLOSE_POLLS_APRS) and closes as on any channel
+	bool rx_ungated;
 } hal_afsk_t;
 
 #endif

@@ -2775,11 +2775,6 @@ static uint8_t soft_vol = 255;
 static void r_volume(uint8_t percent) { soft_vol = percent; }
 static int8_t p_no_knob(void) { return -1; }
 static void set_beep_80(radio_settings_t *s) { s->beep_level = 80; }
-static bool beep_only;
-static unsigned beep_only_calls;
-static void a_beep_only(bool on) { beep_only = on; beep_only_calls++; }
-static const hal_audio_t beep_gain_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm,
-					     .spk_beep = a_beep_only };
 
 // Beeps follow the soft volume up to beep_level (radio_beep_level), unless the board's volume already scales the PCM
 // path (volume_pcm), and radios without the hook (an analog knob) keep beep_level as it is
@@ -2831,35 +2826,6 @@ static void test_beep_follows_volume(void)
 	run(100);
 	pcm = beep_peak();
 	CHECK(pcm > 11500 && pcm <= 12900);	// no volume_db10: the beep follows the volume to the top
-
-	// A board with its own beep gain (spk_beep): beep_level whatever the volume, the blocks marked as beeps only
-	soft_radio.volume_pcm = false;
-	board.audio = &beep_gain_audio;
-	audio_mux_reset();
-	start();
-	req(RREQ_ZONE_POS, 6);
-	settings(set_beep_80);
-	req(RREQ_VOLUME, RADIO_VOLUME_MAX / 4);
-	run(100);
-	beep_only_calls = 0;
-	beep_only = false;
-	int own = beep_peak();
-	CHECK(soft_vol == 25 && own > 11500 && own <= 12900);
-	CHECK(beep_only && beep_only_calls > 0);
-	req(RREQ_VOLUME, RADIO_VOLUME_MAX);
-	run(100);
-	own = beep_peak();
-	CHECK(soft_vol == 100 && own > 11500 && own <= 12900);
-	req(RREQ_VOLUME, 0);
-	run(100);
-	beep_get_stats(&b0);
-	req(RREQ_BEEP, BEEP_ERROR);
-	beep_get_stats(&b1);
-	CHECK(soft_vol == 0 && b1.played == b0.played);	// volume 0 mutes the beeps too
-	run(500);
-
-	board.audio = &fake_audio;
-	audio_mux_reset();
 
 	board.radio = &fake_radio;
 	board.power = &fake_power;

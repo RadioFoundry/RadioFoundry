@@ -128,7 +128,6 @@ void gd88_dmr_leave(void);
 // The LO's side for the modem's RX IQ inversion (RF_MODE bit 15: set with the LO above the signal, modem-hrc7000.md)
 void gd88_dmr_lo_side(bool high);
 void gd88_speaker_pcm(bool on);		// radio_gd88.c: the speaker on while the modem plays CPU samples
-void gd88_spk_beep(bool on);		// radio_gd88.c: hal_audio_t.spk_beep, beeps at GD88_BEEP_DB
 uint32_t gd88_dmr_phase(void);		// HR_C7000 PHASE_OUT: b29:16 / b13:0, the largest / smallest AF phase
 bool gd88_dmr_ring_play(void);		// the modem plays its prompt FIFO (AUDIO_CONTROL ring play)
 

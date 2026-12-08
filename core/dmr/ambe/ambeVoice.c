@@ -652,9 +652,6 @@ void ambeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 	rx_block(spk);
 	// the voice's gain before the beeps are mixed in
 	miclimit_play_block(&cb_spk_limit, LOAD(spk_gain_q8), cb_rx_playing, spk, AUDIO_BLOCK_SAMPLES);
-	if (aud != NULL && aud->spk_beep != NULL) {
-		aud->spk_beep(!cb_rx_playing);	// between calls the stream carries only the beeps mixed in
-	}
 	ambe_voice_mixer_t mix = LOAD(mixer);
 	if (mix != NULL && mix(spk)) {
 		cb_mixing = true;

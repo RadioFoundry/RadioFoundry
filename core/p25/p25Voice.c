@@ -302,11 +302,6 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 		// the voice's gain before the beeps are mixed in
 		miclimit_play_block(&cb_spk_limit, LOAD(spk_gain_q8), cb_playing, spk, AUDIO_BLOCK_SAMPLES);
 	}
-	if (aud != NULL && aud->spk_beep != NULL) {
-		// Between calls the stream carries only the beeps mixed in. Without this a beep's own stream leaves the
-		// board's fixed beep gain on, and the voice plays at that gain, not the volume (as ambeVoice.c)
-		aud->spk_beep(!cb_playing);
-	}
 	p25_voice_mixer_t mix = LOAD(mixer);
 	if (mix != NULL && mix(spk)) {
 		cb_mixing = true;

@@ -87,22 +87,27 @@
 // DAC 0 and the gains' top FM was 19-20 dB quieter; DAC 2 adds about 15 dB. Step 1 is then the gains' floor
 // (BK4819_AF_MIN_DB). A test signal of tones changing every 20 ms is no reference here: the vocoder loses about 13 dB
 // on it, about 6 on steady tones
-// Beeps on their own gain (gd88_spk_beep), not the volume: the amplifier's switching noise drowned quiet beeps. The
-// core plays them at beep_level (Tone volume 1..10 = level 10..100, linear). Set so that Tone volume 1 sounds as a
-// beep did at volume step 6 with Tone volume 5 when beeps followed the volume: level 38 at -30 dB
-#ifndef GD88_BEEP_DB
-#define GD88_BEEP_DB		(-18)
-#endif
 #ifndef GD88_FM_DAC
 #define GD88_FM_DAC		2u
 #endif
 #ifndef GD88_FM_TOP_DB
 #define GD88_FM_TOP_DB		0
 #endif
-// While APRS listens (aprs_listen) the main chip's AF stays on at this level whatever the squelch and volume: the
-// demodulator reads it through the modem's FM copy, and the speaker takes the modem's playback of that copy instead
+// While APRS listens (aprs_listen) the main chip's AF stays on at this level whatever the squelch (lower only at the
+// lowest volume steps, GD88_APRS_AF_CUT_DB): the demodulator reads it through the modem's FM copy, and the speaker
+// takes the modem's playback of that copy instead
 #ifndef GD88_APRS_AF_DB
 #define GD88_APRS_AF_DB		(-12)
+#endif
+// The modem's playback of that copy sits this far above the volume's line out level: the speaker then matches the main
+// chip's own AF within 0.5 dB at every step (by microphone)
+#ifndef GD88_APRS_PLAY_DB
+#define GD88_APRS_PLAY_DB	5
+#endif
+// Below the line out's floor (HRC7000_DAC_MIN_DB) the playback can't go lower, so the main chip's AF goes down by the
+// rest, by up to this much: the demodulator still gets the copy at a level it decodes
+#ifndef GD88_APRS_AF_CUT_DB
+#define GD88_APRS_AF_CUT_DB	12
 #endif
 #define TX_RX_OFF_US		50u		// RX paths off, then this long before the transmitter is tuned
 #define TX_SETTLE_MS		3u		// the chip's VCO calibration, before the PA is selected
@@ -130,7 +135,6 @@ static bool audio_open;		// what audio() was last asked, restored after a transm
 static bool vol_muted;		// volume step 0: the chip output stays off whatever audio() asks
 static int8_t vol_db;		// the level of the current step (vol_level_db)
 static uint8_t vol_pct = 50;
-static volatile bool beep_only;	// the speaker blocks hold beeps only (gd88_spk_beep): GD88_BEEP_DB, not vol_db
 
 static unsigned vol_step(uint8_t percent)
 {
@@ -390,6 +394,7 @@ static void init(void)
 }
 
 static void volume_apply(void);
+static void pcm_gain(void);
 
 #if GD88_BAND_LO_GPIO
 #define LO_GPIO_UHF		4u
@@ -429,6 +434,13 @@ void gd88_speaker_pcm(bool on)
 {
 	if (on != pcm_on) {
 		pcm_on = on;
+#if CONFIG_APRS_RX
+		// The modem's FM playback, off for the ring (dmr_gd88.c speaker_pcm()). Only the modem's bit: this runs on
+		// the audio task, and the main chip's AF stays on while APRS listens
+		if (!on && aprs_on && !transmitting) {
+			hrc_fm_rx_play(audio_open && !vol_muted);
+		}
+#endif
 		speaker();
 	}
 }
@@ -921,12 +933,13 @@ static void aprs_listen(bool on)
 	if (supported && !transmitting) {
 		volume_apply();	// the chip's fixed level and AF on, the modem's playback at the squelch
 	}
+	pcm_gain();
 	speaker();
 }
 #endif
 
 // The tone generator for transmit, the modem's FM receive copy for receive
-const hal_afsk_t gd88_afsk = { AFSK_TONEGEN_TX, HRC_FM_RX_AFSK };
+const hal_afsk_t gd88_afsk = { AFSK_TONEGEN_TX, HRC_FM_RX_AFSK, .rx_ungated = true };
 
 static const afsk_tonegen_board_t afsk_board = {
 	.begin = afsk_begin, .tone = afsk_tone, .end = afsk_end,
@@ -1059,7 +1072,12 @@ static void volume_apply(void)
 		return;
 	}
 	if (main_is_bk4819()) {
-		bk4819_set_af_level_db(&rf.m.bk, GD88_FM_DAC, aprs_on ? GD88_APRS_AF_DB : vol_db + GD88_FM_TOP_DB);
+		int af = vol_db + GD88_FM_TOP_DB;
+		if (aprs_on) {
+			int under = vol_db + GD88_APRS_PLAY_DB - HRC7000_DAC_MIN_DB;	// < 0: past the line out's floor
+			af = GD88_APRS_AF_DB + (under >= 0 ? 0 : under < -GD88_APRS_AF_CUT_DB ? -GD88_APRS_AF_CUT_DB : under);
+		}
+		bk4819_set_af_level_db(&rf.m.bk, GD88_FM_DAC, af);
 	} else {
 		rf_main->ops->af_gain(rf_main->chip, aprs_on ? 8u : (uint8_t)(vol_step(vol_pct) * 15u / RADIO_VOLUME_MAX));
 	}
@@ -1071,28 +1089,26 @@ uint8_t gd88_radio_volume(void)
 	return vol_pct;
 }
 
-// The modem's line out (beeps, DMR voice): the line out gain and the sample gain at the volume, or at the beeps' own
-// level while the blocks hold nothing else. From the radio task (volume) and the audio task (gd88_spk_beep)
+// The modem's line out: its gain at the volume (plus GD88_APRS_PLAY_DB for the FM playback while APRS listens), the
+// samples (beeps, DMR voice) the rest down to the volume, whatever the line out took. The core sets the beeps' level
+// (volume_pcm, volume_db10). From the radio task
 static void pcm_gain(void)
 {
 	uint32_t s = hrc_irq_save();
-	int db = beep_only ? GD88_BEEP_DB : vol_db;
+	int dac = vol_db + (aprs_on ? GD88_APRS_PLAY_DB : 0);
+	dac = dac < HRC7000_DAC_MIN_DB ? HRC7000_DAC_MIN_DB : dac > HRC7000_DAC_MAX_DB ? HRC7000_DAC_MAX_DB : dac;
 	if (modem.regs != NULL) {
-		hrc7000_set_dac_gain(&modem, hrc7000_dac_code(db));	// the init sets it from vol_pct before then
+		hrc7000_set_dac_gain(&modem, hrc7000_dac_code(dac));	// the init sets it from vol_pct before then
 	}
-	hrc_audio_pcm_spk_gain(hrc7000_sample_gain_q15(db));
+	hrc_audio_pcm_spk_gain(hrc7000_sample_gain_q15(HRC7000_DAC_MIN_DB - (dac - vol_db)));
 	hrc_irq_restore(s);
 }
 
-#if CONFIG_DMR
-void gd88_spk_beep(bool on)
+// The samples' gain at the speaker for a volume, in tenths of a dB (hal_radio_t.volume_db10)
+static int16_t volume_db10(uint8_t percent)
 {
-	if (on != beep_only) {
-		beep_only = on;
-		pcm_gain();
-	}
+	return (int16_t)(vol_level_db(vol_step(percent)) * 10);
 }
-#endif
 
 static void volume(uint8_t percent)
 {
@@ -1204,6 +1220,8 @@ const hal_radio_t gd88_radio = {
 	.status = status,
 	.audio = audio,
 	.volume = volume,
+	.volume_pcm = true,
+	.volume_db10 = volume_db10,
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim_set,
 #endif

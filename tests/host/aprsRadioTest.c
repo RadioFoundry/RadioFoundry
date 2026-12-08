@@ -2162,6 +2162,42 @@ static void test_mute(void)
 	mute_case(true);
 }
 
+// The squelch on the APRS frequency while APRS listens: held 300 ms after the carrier (RADIO_SQL_CLOSE_POLLS_APRS), so
+// the decoder hears a packet's end; a board whose decoder audio doesn't follow the squelch (hal_afsk_t.rx_ungated)
+// closes it as on any channel (docs/spec/aprs.md 5.3)
+static void hold_case(bool ungated)
+{
+	fake_afsk.rx_ungated = ungated;
+	fake_tap.caps = AUDIO_TAP_FM_RX;
+	memset(&pcm, 0, sizeof(pcm));
+	reset();
+	zone.count = 2;
+	zone.channels[1] = 2;
+	chan.rx_hz = chan.tx_hz = APRS_HZ;
+	settings_init();
+	radio_sm_init(&sm, now);
+	hw.noise_on_aprs = 30;	// a carrier on 144.390
+	run(200);
+	CHECK(spk_on && aprs_rx_listening());
+	hw.noise_on_aprs = 120;
+	run(150);
+	CHECK(spk_on == !ungated);	// 150 ms after the carrier
+	run(300);
+	CHECK(!spk_on && aprs_rx_listening());
+	CHECK(ungated ? sm.view.sql_close < RADIO_SQL_CLOSE_POLLS_APRS : sm.view.sql_close == RADIO_SQL_CLOSE_POLLS_APRS);
+	req(RREQ_CH_STEP, 1);	// off the APRS frequency: the path stops before the tap goes
+	run(200);
+	CHECK(!aprs_rx_listening());
+	fake_tap.caps = 0;
+	fake_afsk.rx_ungated = false;
+}
+
+static void test_aprs_squelch_hold(void)
+{
+	hold_case(false);
+	hold_case(true);
+}
+
 // FM receive audio on the PCM stream (AUDIO_TAP_FM_RX) into the demodulator: only on the APRS frequency, battery saving
 // held off while it listens (docs/spec/aprs.md 5.3)
 static void test_rx_stream(void)
@@ -2517,6 +2553,7 @@ int main(void)
 	test_rx_stream();
 	test_rx_release_on_retune();
 	test_mute();
+	test_aprs_squelch_hold();
 	test_rx_board_only();
 	test_station_lookup();
 	test_station_range();

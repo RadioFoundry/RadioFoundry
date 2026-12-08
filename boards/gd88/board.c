@@ -79,8 +79,8 @@ static const hal_cps_t cps = {
 #endif
 
 #if CONFIG_DMR
-// The shared PCM audio, beeps on their own gain (gd88_spk_beep)
-static const hal_audio_t audio = { HRC_AUDIO_PCM_OPS, .spk_beep = gd88_spk_beep };
+// The shared PCM audio; the core sets the beeps' level (hal_radio_t.volume_db10)
+static const hal_audio_t audio = { HRC_AUDIO_PCM_OPS };
 #endif
 
 // The support info (docs/spec/support-info.md 2): SoC A's RF chips, the part and ID register each read at start-up.

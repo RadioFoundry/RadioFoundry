@@ -475,11 +475,7 @@ from step 7 to the top). A radio with an analog knob the MCU only reads (`hal_po
 `hal_radio_t.volume`) gives the knob's gain at each position the same way, and the core softens each beep by the gain the
 knob adds over 44 % (step 7's percent). A `volume_pcm` board without the hook has beeps follow the volume to the top. This holds for
 FM and DMR beeps alike. On a radio where the MCU sets the volume somewhere the PCM path doesn't pass, the core plays each beep at the
-volume percent last given to the board, capped at `beep_level` (`radio_beep_level`): volume 0 gives no beep. A board
-with `hal_audio_t.spk_beep` plays beeps at a gain of its own instead of the volume: the core plays them at `beep_level`
-whatever the volume, except none at volume 0, and every block callback says whether its blocks hold beeps only (true: a beep's own
-stream, or the DMR voice stream while no call plays) or may hold received voice (false). The debug link's audio probe
-sets false. When the DMR voice stream runs, the beep is mixed into it (`ambeVoiceSetMixer`). A DMR call
+volume percent last given to the board, capped at `beep_level` (`radio_beep_level`): volume 0 gives no beep. When the DMR voice stream runs, the beep is mixed into it (`ambeVoiceSetMixer`). A DMR call
 leaves that stream running until the radio leaves DMR, so most beeps on a DMR channel are mixed. A voice stream that
 takes over from a beep's own stream (the talk permit, then the over) sets the speaker route on its first block: on only
 while a call plays or a beep is mixed. The beep's stream leaves the route as it was, and an amplifier that follows the

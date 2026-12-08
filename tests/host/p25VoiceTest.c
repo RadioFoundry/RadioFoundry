@@ -28,10 +28,7 @@ static bool fake_start(audio_block_cb_t cb, void *ctx)
 }
 static void fake_stop(void) { running = false; stops++; }
 static void fake_speaker(bool on) { spk_on = on; }
-static int beep_only = -1;	// the last spk_beep call: -1 none yet
-static void fake_beep(bool on) { beep_only = on; }
-static const hal_audio_t audio = { .start = fake_start, .stop = fake_stop, .speaker_pcm = fake_speaker,
-				   .spk_beep = fake_beep };
+static const hal_audio_t audio = { .start = fake_start, .stop = fake_stop, .speaker_pcm = fake_speaker };
 
 static p25_voice_mem_t vmem;
 static const p25_engine_hooks_t *hk;
@@ -466,30 +463,6 @@ static void testRouteTakeover(void)
 	p25VoiceEnd();
 }
 
-// A board with its own beep gain (spk_beep): the voice stream marks its blocks beeps only between calls, and voice
-// while a call plays, so a beep's stream before the call doesn't leave the voice at the beep gain
-static void testBeepGain(void)
-{
-	begin();
-	hk->rx_start(NULL, NULL);
-	p25VoicePoll();
-	beep_only = -1;
-	block();
-	CHECK(beep_only == 1, "blocks before the call not marked beeps only (%d)", beep_only);
-	ldu(0);
-	bool voice = false;
-	for (int i = 0; i < P25_VOICE_LEAD + P25_VOICE_FRAMES; i++) {
-		block();
-		voice |= beep_only == 0;
-	}
-	CHECK(voice && beep_only == 0, "the playing call left at the beep gain (%d)", beep_only);
-	hk->rx_end(NULL);
-	for (int i = 0; i < P25_VOICE_FRAMES + MBE_REPEAT_MAX + 4; i++)
-		block();
-	CHECK(beep_only == 1, "blocks after the call not marked beeps only (%d)", beep_only);
-	p25VoiceEnd();
-}
-
 int main(void)
 {
 	p25VoiceInit(&audio);
@@ -502,7 +475,6 @@ int main(void)
 	testMicGainLimiter();
 	testSpkVoiceGain();
 	testRouteTakeover();
-	testBeepGain();
 	printf("p25VoiceTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

@@ -47,9 +47,9 @@ static const hrc_dmr_board_t dmr_board = {
 #endif
 };
 
-// The speaker source for the modem's PCM (audio_pcm.c): the ring (prompt FIFO) on, or off. The modem's FM audio path
-// isn't used on this board (the main chip's audio goes by its own route, 3.3), so it stays off. The modem's line out
-// reaches the speaker amplifier with PTC18 low (radio_gd88.c speaker_pins())
+// The speaker source for the modem's PCM (audio_pcm.c): the ring (prompt FIFO) on, or off. The modem's FM playback (the
+// speaker while APRS listens) stops for the ring and radio_gd88.c's gd88_speaker_pcm() restarts it after. The modem's
+// line out reaches the speaker amplifier with PTC18 low (radio_gd88.c speaker_pins())
 static void speaker_pcm(bool on)
 {
 	// beep.c repeats the call every block: rewriting AUDIO_CONTROL 50 times a second made its tones scratchy
@@ -59,7 +59,9 @@ static void speaker_pcm(bool on)
 	}
 	last = (int8_t)on;
 	uint32_t s = hrc_irq_save();	// the AUDIO_CONTROL shadow is shared with the audio task
-	hrc7000_audio_bits(modem, 0, C7_AUDIO_FM_PLAY);
+	if (on) {
+		hrc7000_audio_bits(modem, 0, C7_AUDIO_FM_PLAY);
+	}
 	// Held off while the DMR engine transmits (audio_pcm.c). Set here directly, the gate's reopening applied its own
 	// (never set) state: ring play off with the amplifier on, a hum after a DMR over
 	hrc_audio_pcm_ring(modem, on);

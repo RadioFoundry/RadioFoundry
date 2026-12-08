@@ -255,10 +255,6 @@ static uint8_t beep_level_now(const radio_sm_t *sm)
 		}
 		vol = sm->view.volume_knob;
 	} else if (!r->volume_pcm) {
-		// A board with spk_beep plays beeps at their own gain: beep_level as it is, none at volume 0
-		if (board.audio != NULL && board.audio->spk_beep != NULL) {
-			return vol == 0 ? 0 : level;
-		}
 		return radio_beep_level(level, vol);
 	}
 	if (r->volume_db10 != NULL && vol > 0) {
@@ -9844,7 +9840,7 @@ _Static_assert(RADIO_SQL_CLOSE_POLLS * RADIO_POLL_MS == RADIO_SQL_CLOSE_MS, "the
 static uint8_t close_polls(void)
 {
 #if CONFIG_APRS_RX
-	if (aprs_rx_listening()) {
+	if (aprs_rx_listening() && !(board.afsk != NULL && board.afsk->rx_ungated)) {
 		return RADIO_SQL_CLOSE_POLLS_APRS;
 	}
 #endif
