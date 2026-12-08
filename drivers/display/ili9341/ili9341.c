@@ -87,8 +87,8 @@ static const uint8_t seq2[] = {
 	0x00,
 };
 
-// Variant 0: variant 2 with MADCTL 0x48, without 0x30 / 0xB0, and with inversion off (0x20): its 220x176 panel
-// shows inverted colors with INVON (seen on a radio). TODO(panel): variant 2's gamma, unchecked here
+// Variant 0: variant 2 with MADCTL 0x48, without 0x30 / 0xB0 and the gamma sets. Inversion off (0x20): its 220x176
+// panel shows inverted colors with INVON (seen on a radio). TODO(panel): variant 2's gamma, unchecked here
 static const uint8_t seq0[] = {
 	0xEF, 3, 0x03, 0x80, 0x02,
 	0xCF, 3, 0x00, 0xC1, 0x30,

@@ -314,8 +314,8 @@ bool gd88_pa_arm(uint32_t hz, uint16_t pa, uint16_t on_us, uint16_t off_us, cons
 	return false;
 }
 
-// Not waited for (the sweep's grid): B's answer to one step is read at the next, so a refused step stops the sweep
-// one step late rather than letting it record drives B never set
+// Not waited for (the sweep's grid): B's answer to one step is read at the next, so a refusal ends the sweep at the
+// step after it. The refused step is still counted: the last point of a sweep that ended early is suspect
 bool gd88_pa_drive_now(uint32_t hz, uint16_t pa, uint16_t on_us, uint16_t off_us)
 {
 	if (lock == NULL) {

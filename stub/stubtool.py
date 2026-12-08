@@ -1008,7 +1008,7 @@ class Radio:
             for attempt in range(3):             # a block is a write to a fixed address: sending it again is safe
                 self.port.reset_input_buffer()
                 frame = rom_cmd(0x18, payload)
-                self.port.write(frame)
+                self.send(frame)
                 ok, got = self.rom_ack(frame, 1.0)
                 if ok:
                     break
@@ -1222,7 +1222,7 @@ class Radio:
             seq = self.dl_seq = (self.dl_seq + 1) & 0xFF
             body = bytes([cmd, seq]) + len(payload).to_bytes(2, "little") + bytes(payload)
             self.port.reset_input_buffer()
-            self.port.write(b"\xA5\x5A" + body + crc16_ccitt(body).to_bytes(2, "little"))
+            self.send(b"\xA5\x5A" + body + crc16_ccitt(body).to_bytes(2, "little"))
             buf = b""
             end = time.monotonic() + timeout
             self.set_timeout(0.02)
@@ -1435,7 +1435,7 @@ class Radio:
         never got `--boot reset`)."""
         self.port.reset_input_buffer()
         frame = bytes([0x02, op, len(payload) >> 8, len(payload) & 0xFF, sum8(payload), 0x03]) + payload
-        self.port.write(frame)
+        self.send(frame)
         self.port.flush()                       # nothing comes back to wait on: without this the program could exit and
         time.sleep(0.05 + len(frame) * 10 / self.rate())    # close the port before the frame left (the reset never ran)
 
