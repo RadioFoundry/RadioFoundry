@@ -466,6 +466,10 @@ interrupt.
 | `set_audio_path` | vocoder PCM in / out routing and gains (where the modem owns the codec) |
 | `power(on/off)` | chip power down / up with its init sequence |
 
+The optional split-duplex BS interface has the same ownership rule. `bs_pending` stays true while a non-idle burst
+accepted by `bs_queue` or `bs_queue_at` has not reached air. Before a graceful `bs_key(false)`, the caller waits for
+it to become false; forced stops may discard those bursts.
+
 ### 6.4 Timing requirements on a driver
 
 - Slot ticks every 30.000 ms +- 1.25 ms when following a signal (the chip's real-time sync correction window), with no

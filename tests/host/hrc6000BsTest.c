@@ -243,6 +243,7 @@ static void test_keyup(void)
 	CHECK(hrc6000_bs_space(&eng, 1) == HRC6000_BS_Q - 3);
 	CHECK(!hrc6000_bs_queue(&eng, 1, &v2, NULL, NULL));	// full
 	CHECK(hrc6000_bs_space(&eng, 2) == HRC6000_BS_Q - 1);
+	CHECK(hrc6000_bs_pending(&eng));
 
 	uint32_t under = bs.st.underruns;
 	uint8_t want50[6], got50[6];
@@ -269,6 +270,9 @@ static void test_keyup(void)
 	}
 	CHECK(bs.st.underruns == under + 2);
 	CHECK(voice_writes >= 2);
+	CHECK(hrc6000_bs_pending(&eng));	// v2 is set up for the next boundary, not on air yet
+	tick();
+	CHECK(!hrc6000_bs_pending(&eng));
 
 	// Unkey: queues dropped, PA off at the next slot boundary, not set up any more
 	CHECK(hrc6000_bs_queue(&eng, 2, &h2, NULL, NULL));
