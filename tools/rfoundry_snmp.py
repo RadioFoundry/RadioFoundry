@@ -302,7 +302,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("-c", "--community", default="public")
     p.add_argument("-p", "--port", type=int, default=None, help="161 for requests, 162 for traps")
-    p.add_argument("-t", "--timeout", type=float, default=2.0)
+    p.add_argument("-t", "--timeout", type=float, default=None,
+                   help="seconds to wait for a reply (2), or for each notification (traps: no limit)")
     sub = p.add_subparsers(dest="cmd", required=True)
     g = sub.add_parser("get")
     g.add_argument("host")
@@ -318,10 +319,13 @@ def main():
     a = p.parse_args()
     try:
         if a.cmd == "traps":
-            for addr, vbs in listen(a.port or 162, a.count):
+            notifications = listen(a.port or 162, a.count, a.timeout)
+            # The port is bound: a sender (snmp_peer_check.sh) waits for this line
+            print(f"listening on UDP port {a.port or 162}", file=sys.stderr, flush=True)
+            for addr, vbs in notifications:
                 print(f"from {addr[0]}: " + ", ".join(show(*vb) for vb in vbs), flush=True)
             return 0
-        m = Manager(a.host, a.community, a.port or 161, a.timeout)
+        m = Manager(a.host, a.community, a.port or 161, 2.0 if a.timeout is None else a.timeout)
         if a.cmd == "get":
             vbs = m.get(*a.names)
         elif a.cmd == "walk":

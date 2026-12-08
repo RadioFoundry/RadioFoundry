@@ -11,6 +11,8 @@
 #include "usbaudio/audio_mux.h"
 
 #define RX_PCM_SINKS	2u
+#define RX_PCM_SPAN	160u		// stream samples handed on before they are released (20 ms at 8 kHz)
+#define RX_PCM_READ	64u		// the board's own path: read into the stack, 8 ms at 8 kHz
 
 static struct {
 	uint8_t want;			// decoders that want the audio (rx_pcm_want)
@@ -21,8 +23,7 @@ static struct {
 	bool retry_wait;		// the last start was refused: wait for retry_ms
 	uint32_t retry_ms;
 	uint32_t start_fails;
-	int16_t buf[160];
-} rx RFOUNDRY_CPU_RAM;	// CPU only: buf is read into by a copy, as when it was APRS's (aprs_s)
+} rx;
 
 static bool by_board(void)
 {
@@ -83,6 +84,16 @@ void rx_pcm_release(void)
 	}
 }
 
+// Each decoder that wants the audio gets it, in turn
+static void deliver(const int16_t *pcm, size_t n, uint32_t now_ms)
+{
+	for (uint8_t i = 0; i < RX_PCM_SINKS; i++) {
+		if ((rx.want & (1u << i)) != 0 && rx.sink[i] != NULL) {
+			rx.sink[i](rx.ctx[i], pcm, n, now_ms);
+		}
+	}
+}
+
 void rx_pcm_service(uint32_t now_ms)
 {
 	bool want = rx.want != 0 && rx_pcm_can();
@@ -109,13 +120,21 @@ void rx_pcm_service(uint32_t now_ms)
 	if (!rx.running) {
 		return;
 	}
-	uint16_t n = (uint16_t)(sizeof(rx.buf) / sizeof(rx.buf[0]));
-	uint16_t k;
-	while ((k = rx.own ? board.afsk->rx_read(rx.buf, n) : (uint16_t)audio_mux_aprs_read(rx.buf, n)) != 0) {
-		for (uint8_t i = 0; i < RX_PCM_SINKS; i++) {
-			if ((rx.want & (1u << i)) != 0 && rx.sink[i] != NULL) {
-				rx.sink[i](rx.ctx[i], rx.buf, k, now_ms);
-			}
+	// The stream's audio is handed on in place, a span at a time so the writer gets the space back as it goes; the
+	// board's own path is read into the stack. Nothing is kept between polls
+	if (rx.own) {
+		int16_t buf[RX_PCM_READ];
+		uint16_t k;
+		while ((k = board.afsk->rx_read(buf, (uint16_t)RX_PCM_READ)) != 0) {
+			deliver(buf, k, now_ms);
+		}
+	} else {
+		const int16_t *pcm;
+		uint32_t k;
+		while ((k = audio_mux_aprs_peek(&pcm)) != 0) {
+			k = k < RX_PCM_SPAN ? k : RX_PCM_SPAN;
+			deliver(pcm, k, now_ms);
+			audio_mux_aprs_consume(k);
 		}
 	}
 }

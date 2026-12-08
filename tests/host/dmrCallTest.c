@@ -2082,6 +2082,20 @@ static void test_rx_recheck_on_configure(void)
 	CHECK(V()->phase != DMR_CALL_PHASE_RX_VOICE && sink_log.begins == 0);
 }
 
+// A repeater channel with the repeater up, so a key-up goes on air and ends as an over does (the echo window). The
+// caller's config stays as it was: a later setup() with it is the simplex channel it describes
+static void setup_repeater(const dmr_call_config_t *c)
+{
+	dmr_call_config_t r = *c;
+
+	r.rmo = true;
+	setup(&r);
+	sim.repeater = true;
+	sim.wake_repeater_on_csbk = true;
+	run_ms(180);
+	CHECK(V()->repeater_up);
+}
+
 static void test_rx_filters(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -2150,7 +2164,7 @@ static void test_rx_filters(void)
 	CHECK(sink_log.begins == 0);
 
 	// Our own call echoed by a repeater right behind our terminator: not played (a parrot's later answer is, below)
-	setup(&c);
+	setup_repeater(&c);
 	dmr_call_ptt(true);
 	run_ms(300);
 	dmr_call_ptt(false);
@@ -2228,21 +2242,49 @@ static void test_rx_own_id_parrot(void)
 	rx_call(lc, 1, true, 0, 1, true, &frame);
 	CHECK(sink_log.begins == 1 && sink_log.ends == 1);
 
-	// The repeater's echo right behind our terminator is still dropped; just after the window it plays
+	// Simplex (a hotspot): no repeater echoes us, so a parrot that answers at once plays. A hotspot turns around in a
+	// few hundred ms, inside the repeater's echo window
 	setup(&c);
 	own_call_then_idle();
-	run_ms(DMR_CALL_OWN_ECHO_MS - 100);
+	run_ms(200);
 	mk_lc(lc, 0, TG_TALK, OWN_ID);
 	rx_call(lc, 1, true, 0, 1, true, &frame);
+	CHECK(sink_log.begins == 1 && sink_log.ends == 1);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+
+	// Through a repeater, its echo right behind our terminator is still dropped; just after the window it plays
+	setup_repeater(&c);
+	own_call_then_idle();
+	run_ms(DMR_CALL_OWN_ECHO_MS - 100);
+	rx_call(lc, 1, true, 0, 1, true, &frame);
 	CHECK(sink_log.begins == 0);
-	setup(&c);
+	setup_repeater(&c);
 	own_call_then_idle();
 	run_ms(DMR_CALL_OWN_ECHO_MS + 50);
 	rx_call(lc, 1, true, 0, 1, true, &frame);
 	CHECK(sink_log.begins == 1);
 
+	// The echo's terminator closes the window: a parrot answering right after it, inside the window, plays
+	setup_repeater(&c);
+	own_call_then_idle();
+	run_ms(100);
+	rx_call(lc, 1, true, 0, 0, true, &frame);	// the echo: our headers and terminator, 240 ms
+	CHECK(sink_log.begins == 0 && V()->state == DMR_CALL_STATE_IDLE);
+	run_ms(100);
+	rx_call(lc, 1, true, 0, 1, true, &frame);	// the parrot, 440 ms after our call ended
+	CHECK(sink_log.begins == 1 && sink_log.ends == 1);
+	// ... but an echo that only fades (its terminator lost) keeps the window open. The parrot comes once the echo has
+	// faded (DMR_CALL_FADE_MS), so its headers start a new call rather than join the echo, still inside the window
+	setup_repeater(&c);
+	own_call_then_idle();
+	rx_call(lc, 1, true, 0, 0, false, &frame);
+	run_ms(370);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+	rx_call(lc, 1, true, 0, 1, true, &frame);	// the parrot, 550 ms after our call ended
+	CHECK(sink_log.begins == 0);
+
 	// A call cut short (the modem refused a burst) is echoed as well: dropped
-	setup(&c);
+	setup_repeater(&c);
 	dmr_call_ptt(true);
 	run_ms(300);
 	sim.reject_next = true;
@@ -3556,6 +3598,22 @@ static void test_sfr_user(void)
 	CHECK(sim.air_count > 4);
 	for (unsigned i = 0; i < sim.air_count; i++)
 		CHECK(sim.air[i].sync == DMR_SYNC_TS1);
+
+	// The SFR repeats our own over on the outbound slot right after our terminator: our echo, not played. Without
+	// the SFR role the repeat's slot is dropped anyway (the first case above)
+	{
+		uint8_t own[9];
+
+		mk_lc(own, DMR_FLCO_GROUP_VOICE, TG_LIST, OWN_ID);
+		setup(&c);
+		own_call_then_idle();
+		run_ms(100);
+		sfr_rx_call(own, 0, 0);	// the repeat: headers and terminator, 330 ms
+		CHECK(sink_log.begins == 0);
+		// ... a parrot right after the repeat's terminator, inside the window, plays
+		sfr_rx_call(own, 1, 0);
+		CHECK(sink_log.begins == 1 && sink_log.ends == 1);
+	}
 
 	// The repeater's hang heard just now (idle bursts with TS2 sync): keyed in step with its slots, on TS1
 	setup(&c);

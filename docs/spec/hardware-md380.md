@@ -828,8 +828,8 @@ The speaker is loud only with the receiver up: 5RC (PC9) and DMR_SW (PA10) high 
 transmit, so the HR_C5000 codec output is nearly silent there, and 5RC on during DMR transmit breaks the bursts (no LC
 header decodes, the burst on-time is off). Beeps while DMR is on air (the talk permit, the time-out warning) go through
 BEEP (PC8, TIM8 CH3) instead: the board's second speaker output (`spkaux_md380.c`, radio-features.md 4.4). The PWM
-runs at 40 kHz, the backlight's period on the same timer (1800 timer clocks; the backlight's CH1 keeps its 100
-steps), and plays the 8 kHz speaker PCM interpolated over five periods. AFCO (PB9) brings the amplifier up 60 ms before
+runs at 40 kHz, the backlight's period on the same timer (1800 timer clocks; the backlight's compare value is
+in 7), and plays the 8 kHz speaker PCM interpolated over five periods. AFCO (PB9) brings the amplifier up 60 ms before
 SPK_C (PB8) opens; SPK_C mutes 60 ms before AFCO drops. A 60 ms lead keeps the amplifier's turn-on step out of the
 tone (20 ms gave a 2-4.5 dB overshoot). With the mic gate, the permit leaves no tone in the decoded audio.
 
@@ -938,7 +938,12 @@ sine at the same swing (`subaudio_tx_tail`, with the interrupt held off for the 
 160 x 128 color TFT on the FSMC 8-bit bus (NE1), command at 0x60000000 and data at 0x60040000 (A17 = RS on PD12),
 chip select PD6, reset PD13: the DM-1701's wiring (unverified). The controller differs between radios and is detected (below). RadioFoundry drives it with `drivers/display/st7735` with
 safe-area insets of 1 px at the top and 2 px on the left (the case edge crowds them; right and bottom are close but usable; seen on the radio, 2026-10-16). Backlight: LAMP (PC6), TIM8 CH1
-PWM at 1 kHz (unverified for the pin; PWM ours).
+PWM (unverified for the pin; PWM ours): 1800 counts a period from the 72 MHz timer clock, 40 kHz, the core's percent
+through a table as the compare value: the first light shows at 18, 10 % is 20 (for night use), and each setting's step
+grows from about 1.35 times the last to about 2 times (90 % to full, 1800), which looked more even than equal ratios;
+below 10 % stays at the first light. The backlight test pages (`CONFIG_BACKLIGHT_TEST`) set the compare value
+straight and pick the prescaler from 16 rates, 40 kHz down to 100 Hz (`backlight_md380.h`). The
+slower rates slow the BEEP output's samples (6.1) too, until the rate page puts 40 kHz back.
 
 Panel type: `display_md380.c` picks the st7735 driver's type (`drivers/display/st7735/st7735.h`) at start-up, from
 the controller's own ID and the factory byte (`panel_md380.c`):
