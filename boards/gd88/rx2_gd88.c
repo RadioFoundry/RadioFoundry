@@ -288,6 +288,8 @@ static size_t forward(const uint8_t *req, uint8_t len, uint8_t *out, size_t cap)
 }
 
 #if GD88_TX
+static bool drive_sent;	// a gd88_pa_drive_now step went out since the arm: its answer is the link's last
+
 bool gd88_pa_arm(uint32_t hz, uint16_t pa, uint16_t on_us, uint16_t off_us, const rx2_tx_key_t *key)
 {
 	if (lock == NULL) {
@@ -295,6 +297,7 @@ bool gd88_pa_arm(uint32_t hz, uint16_t pa, uint16_t on_us, uint16_t off_us, cons
 	}
 	take();
 	bool sent = rx2_main_tx(&link, hz, pa, on_us, off_us, key);
+	drive_sent = false;
 	give();
 	if (!sent) {
 		return false;
@@ -311,13 +314,17 @@ bool gd88_pa_arm(uint32_t hz, uint16_t pa, uint16_t on_us, uint16_t off_us, cons
 	return false;
 }
 
+// Not waited for (the sweep's grid): B's answer to one step is read at the next, so a refused step stops the sweep
+// one step late rather than letting it record drives B never set
 bool gd88_pa_drive_now(uint32_t hz, uint16_t pa, uint16_t on_us, uint16_t off_us)
 {
 	if (lock == NULL) {
 		return false;
 	}
 	take();
-	bool sent = rx2_main_tx(&link, hz, pa, on_us, off_us, NULL);
+	bool refused = drive_sent && !link.tx_wait && !link.tx_acked;
+	bool sent = !refused && rx2_main_tx(&link, hz, pa, on_us, off_us, NULL);
+	drive_sent = sent;
 	give();
 	return sent;
 }
