@@ -91,10 +91,9 @@ static void test_command_variants(void)
 		}
 		CHECK(n > 10);
 		CHECK(madctl == (vs[k] == ILI9341_VARIANT_0 ? 0x48u : 0xC8u));
-		// The small-glass panels (0, 2) run with inversion off; only the full panel's set turns it on
-		bool small = vs[k] != ILI9341_VARIANT_3;
-		CHECK(inv_on == (small ? 0u : 1u));
-		CHECK(inv_off == (small ? 1u : 0u));
+		// Variant 0's panel is the one that needs inversion off
+		CHECK(inv_on == (vs[k] == ILI9341_VARIANT_0 ? 0u : 1u));
+		CHECK(inv_off == (vs[k] == ILI9341_VARIANT_0 ? 1u : 0u));
 		ili9341_t p = { .bus = &bus, .width = 320, .height = 240, .variant = vs[k] };
 		clear();
 		ili9341_init(&p);
