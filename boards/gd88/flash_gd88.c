@@ -11,7 +11,8 @@
 // The logical device, laid out as the STM32 radios' SPI NOR so the open-firmware codeplug
 // images sit at the addresses the core's defaults use: the 64 KB "EEPROM" image at 0, the settings ring and the
 // sector journal in the gap after it, the 1 MB "flash" image at 0x20000, then the native codeplug and the staging
-// area. The factory calibration is read only (it stays in its factory NAND page), so there is no calibration window
+// area, the satellite store at its end. The factory calibration is read only (it stays in its factory NAND page), so
+// there is no calibration window
 #define SECTORS		(0x260000u / NAND_SECTORS_SECTOR)
 
 static const hal_flash_map_t map = {
@@ -26,7 +27,9 @@ static const hal_flash_map_t map = {
 	.native_addr = 0x120000u,
 	.native_size = 0x100000u,
 	.staging_addr = 0x220000u,
-	.staging_size = 0x040000u,
+	.staging_size = CONFIG_SATELLITE_TLE ? 0x03D000u : 0x040000u,
+	.satellite_addr = CONFIG_SATELLITE_TLE ? 0x25D000u : 0u,	// the satellite store's 3 sectors, from staging's end
+	.satellite_size = CONFIG_SATELLITE_TLE ? 0x003000u : 0u,
 };
 
 // The layer's RAM: 2 bytes per sector, 6 per block (1408 bytes)
