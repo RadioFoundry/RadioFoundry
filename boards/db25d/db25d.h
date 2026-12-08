@@ -113,8 +113,12 @@ static inline uint32_t db25d_dmr_off_at_us(uint8_t lead)
 }
 
 // --- SPI NAND (nand_db25d.c, hardware-db25d.md 6.5) ---
-// RadioFoundry's own block range, the only blocks it programs or erases (hardware-db25d.md 6.6): 32 blocks (4 MB) from block
-// 1920, far above every stock area and below the stock firmware's scratch blocks at the top of the chip
+// RadioFoundry's own block ranges, the only blocks it programs or erases (hardware-db25d.md 6.6), above the factory
+// data and below the factory scratch blocks at the top of the chip: the ID database's (nand-blocks.md) from
+// block 1776, then the sector layer's 32 blocks (4 MB) from 1920
+#define DB25D_NAND_IDDB_FIRST		1776u
+#define DB25D_NAND_IDDB_BLOCKS		144u
+#define DB25D_NAND_IDDB_LOGICAL		128u	// logical blocks: 16 MB, the rest spares for wear and bad blocks
 #define DB25D_NAND_RFOUNDRY_FIRST	1920u
 #define DB25D_NAND_RFOUNDRY_BLOCKS	32u
 // The lock, the reads and the core's storage (board.flash = nand_store_flash, hardware-db25d.md 6.6) are the shared

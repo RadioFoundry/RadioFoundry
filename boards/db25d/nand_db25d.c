@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // DB25-D PRO SPI NAND: Kioxia TC58CVG1S3HRAIJ (2 Gbit) on SPI0, chip select PTA18 by GPIO, set up as the stock firmware
 // does (docs/spec/hardware-db25d.md 3.2, 6.5). The factory calibration copy is read at boot; with CONFIG_NAND_STORAGE
-// the core's storage lives in RadioFoundry's own block range (6.6), the only blocks the driver will program or erase. The
+// the core's storage and the ID database live in RadioFoundry's own block ranges (6.6), the only blocks the driver will
+// program or erase. The
 // locking and the storage are shared (drivers/flash/nand_store); this file is the wiring, the geometry and the map.
 #include "db25d.h"
 #include "config.h"
@@ -37,40 +38,54 @@ static spi_nand_t nand = {
 	// or erase. Writes only in RadioFoundry's range
 	.config = 0x10,
 	.lock_all = 0x38,
-	.write_first = DB25D_NAND_RFOUNDRY_FIRST,
-	.write_blocks = DB25D_NAND_RFOUNDRY_BLOCKS,
+	.write_first = DB25D_NAND_IDDB_FIRST,
+	.write_blocks = DB25D_NAND_IDDB_BLOCKS + DB25D_NAND_RFOUNDRY_BLOCKS,
 #endif
 };
+#if CONFIG_NAND_STORAGE
+_Static_assert(DB25D_NAND_IDDB_FIRST + DB25D_NAND_IDDB_BLOCKS == DB25D_NAND_RFOUNDRY_FIRST,
+	       "the write window is one run of blocks: the ID database's range right below the sectors'");
+#endif
 
 #if CONFIG_NAND_STORAGE
 // The logical device (hardware-db25d.md 6.6), laid out as the STM32 radios' SPI NOR so the open-firmware codeplug
 // images sit at the addresses the core's defaults use: the 64 KB "EEPROM" image at 0, the settings ring and the
-// sector journal in the gap after it, the 1 MB "flash" image at 0x20000, then the native codeplug and the staging
-// area. The factory calibration is read only (it stays in its factory NAND page), so there is no calibration window
+// sector journal in the gap after it, the 1 MB "flash" image at 0x20000 and the ID database's range right after it (the
+// image's end), then the native codeplug and the staging area. The sector layer holds all but the ID database's range:
+// its addresses from 0x120000 show above that range (EXT_END), so what it held before the range existed stays where it
+// was. The factory calibration is read only (it stays in its factory NAND page), so there is no calibration window
 #define SECTORS		(0x260000u / NAND_SECTORS_SECTOR)
+#define EXT		0x120000u					// where the ID database's range starts
+#define EXT_SIZE	((uint32_t)DB25D_NAND_IDDB_LOGICAL * 64u * NAND_BLOCKS_PAGE)
+#define EXT_END		(EXT + EXT_SIZE)
 
+// Without the ID database's range (it didn't mount) nand_store ends the image at EXT
 static const hal_flash_map_t map = {
 	.settings_addr = 0x011000u,
 	.settings_size = 0x008000u,	// 8 sectors
 	.journal_addr = 0x019000u,	// 2 sectors
 	.openfw_eeprom = 0x000000u,
 	.openfw_flash = 0x020000u,
-	.openfw_end = 0x120000u,
+	.openfw_end = 0x1120000u,	// EXT_END
 	.calibration_addr = 0,
 	.calibration_size = 0,
-	.native_addr = 0x120000u,
+	.native_addr = 0x1120000u,	// the sector layer's 0x120000
 	.native_size = 0x100000u,
-	.staging_addr = 0x220000u,
+	.staging_addr = 0x1220000u,	// its 0x220000
 	.staging_size = CONFIG_SATELLITE_TLE ? 0x03D000u : 0x040000u,
-	.satellite_addr = CONFIG_SATELLITE_TLE ? 0x25D000u : 0u,
+	.satellite_addr = CONFIG_SATELLITE_TLE ? 0x125D000u : 0u,	// its 0x25D000: 3 sectors, from staging's end
 	.satellite_size = CONFIG_SATELLITE_TLE ? 0x003000u : 0u,
 };
+_Static_assert(EXT_END == 0x1120000u, "the map's literals (tools/boards.py reads them) follow EXT_END");
 
-// The layer's RAM: 2 bytes per sector, 6 per block (1408 bytes)
+// The sector layer's RAM: 2 bytes per sector, 6 per block (1408 bytes)
 static uint16_t sector_map[SECTORS];
 static uint8_t block_live[DB25D_NAND_RFOUNDRY_BLOCKS];
 static uint8_t block_flags[DB25D_NAND_RFOUNDRY_BLOCKS];
 static uint32_t block_order[DB25D_NAND_RFOUNDRY_BLOCKS];
+// The ID database's: 2 bytes per logical block, 1 per physical
+static uint16_t ext_map[DB25D_NAND_IDDB_LOGICAL];
+static uint8_t ext_flags[DB25D_NAND_IDDB_BLOCKS];
 #endif
 
 static const nand_store_cfg_t store = {
@@ -82,6 +97,11 @@ static const nand_store_cfg_t store = {
 	.block_live = block_live,
 	.block_flags = block_flags,
 	.block_order = block_order,
+	.ext_blocks = DB25D_NAND_IDDB_BLOCKS,
+	.ext_logical = DB25D_NAND_IDDB_LOGICAL,
+	.ext_addr = EXT,
+	.ext_map = ext_map,
+	.ext_flags = ext_flags,
 #endif
 };
 

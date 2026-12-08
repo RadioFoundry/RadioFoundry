@@ -812,18 +812,26 @@ lock serializes every NAND user (calibration read, storage).
 
 ### 6.6 RadioFoundry storage on the NAND
 
-RadioFoundry keeps its own data in physical blocks **1920-1951** (32 blocks, 4 MB), through `drivers/flash/nand_sectors`
-([nand-sectors.md](nand-sectors.md)), which turns the region into 4 KB sectors that behave like NOR flash. Why these
-blocks are safe from the vendor firmware and the calibration:
+RadioFoundry keeps its own data in physical blocks **1776-1951** and never programs or erases outside them. Both layers
+share one lock and one `hal_flash_t` (`drivers/flash/nand_store`):
+
+| Blocks | Layer | What it holds |
+|---|---|---|
+| 1776-1919 (144) | `drivers/flash/nand_blocks` ([nand-blocks.md](nand-blocks.md)): 128 logical 128 KB blocks (16 MB), the rest spares | The DMR ID database, past the 1 MB open-firmware image |
+| 1920-1951 (32, 4 MB) | `drivers/flash/nand_sectors` ([nand-sectors.md](nand-sectors.md)): 4 KB sectors that behave like NOR flash | Settings, codeplugs, staging |
+
+A full read of a radio's NAND found blocks 1538-2037 erased, except RadioFoundry's sector layer at 1920-1951. The
+range against the rest of the chip:
 
 | Area | Where |
 |---|---|
 | Calibration | Block 20 |
-| Vendor data (codeplug, contacts, resources) | Logical addresses up to about 0x5000000: block 640, a few blocks higher after the bad-block skip |
-| Vendor scratch blocks | The top 10 good blocks of the chip: 2038-2047 on a chip with no bad blocks, never below about 1998 with the most bad blocks the data sheet allows (40) (datasheet) |
-| RadioFoundry | 1920-1951: far above the vendor data, below the lowest place the scratch blocks can reach (unverified) |
+| Codeplug, contacts, resources, recording counters | Up to block 640, a few blocks higher on a chip with bad blocks |
+| Voice recordings | From block 641 up to the scratch blocks; erased on a radio without recordings |
+| Scratch blocks | The top 10 good blocks of the chip: 2038-2047 on a chip with no bad blocks, never below about 1998 with the most bad blocks the data sheet allows (40) |
+| RadioFoundry | 1776-1951: at the top of the recordings area, below the scratch blocks |
 
-The vendor firmware's use of this range is unverified: only its logical data area and its scratch blocks are known. What makes the range safe is the layer's foreign-data guard
+Recordings that reach the range, or anything else not written by RadioFoundry, are kept by the layer's foreign-data guard
 ([nand-sectors.md](nand-sectors.md) 4): a block whose first or last page reads back clean, isn't erased and carries no
 RadioFoundry record makes the mount fail. Then nothing in the range is programmed or erased, the radio runs without stored
 settings, and the diagnostics page names the block. Clearing it is the owner's call. RadioFoundry never programs or erases
@@ -831,7 +839,12 @@ outside the range, and never touches the factory bad blocks in it. The layer use
 leaves 0-7 alone (the factory mark and the vendor marks at 4-5). A block the vendor firmware marked bad at bytes 4-5
 counts as foreign.
 
-Logical map (the core's `storage_map_t`, [settings-store.md](settings-store.md)): 608 sectors, 2.375 MB.
+The ID database's range has the same guard ([nand-blocks.md](nand-blocks.md)): data RadioFoundry didn't write in it
+leaves the range unmounted and untouched, and the image ends at 0x120000 as it did before the range existed.
+
+Logical map (the core's `storage_map_t`, [settings-store.md](settings-store.md)): the sector layer's 608 sectors
+(2.375 MB), with the ID database's 16 MB at 0x120000. The sector layer's addresses from 0x120000 show above that range, so
+data stored before the range existed stays where it was.
 
 | Item | Logical address | Size |
 |---|---|---|
@@ -839,8 +852,9 @@ Logical map (the core's `storage_map_t`, [settings-store.md](settings-store.md))
 | Settings ring | 0x011000 | 32 KB |
 | Sector journal | 0x019000 | 4 KB |
 | Open-firmware codeplug, flash part | 0x020000 | 1 MB |
-| Native codeplug | 0x120000 | 1 MB |
-| Staging | 0x220000 | 256 KB |
+| ID database range (image end 0x1120000) | 0x120000 | 16 MB |
+| Native codeplug | 0x1120000 | 1 MB |
+| Staging | 0x1220000 | 256 KB |
 | Calibration | None: read from block 20 and the program flash (6.1) | |
 
 Codeplug writes (`CONFIG_CPS_OPENFW`, section 9): the CPS shim commits one 4 KB sector at a time with
@@ -855,8 +869,8 @@ about 11 page programs per sector here. The host test (`tests/host/nandSectorsTe
 | What qdmr transfers (33 sectors: EEPROM 0x80-0x6060 and 0x7500-0xB000, custom data, codeplug 0x9B000-0xAEE60) | 66 | about 1 |
 | The whole open-firmware image (the 64 KB EEPROM part and the 1 MB flash part, 271 sectors) | 542 | 8 to 10, with garbage collection |
 
-A sector whose content doesn't change programs nothing. The calibration can't be reached: the layer works only inside
-blocks 1920-1951, so neither NAND block 20 nor the program flash copy is ever written, and the CPS window in the image
+A sector whose content doesn't change programs nothing. The calibration can't be reached: the layers work only inside
+blocks 1776-1951, so neither NAND block 20 nor the program flash copy is ever written, and the CPS window in the image
 (flash image 0x10000, wire 0x30000) is plain stored data that nothing reads. Speed on the radio is not measured; the
 UART (115200 baud, 32-byte blocks) is the limit, not the NAND: a qdmr write is about 20 s.
 
@@ -864,7 +878,7 @@ The region holds the device twice over (each sector can need two copies while ga
 reserve. RAM: 2 bytes per sector and 6 per block, about 1.5 KB in all, no page buffer. The mount reads every
 programmed page's spare area and the data of every current record, so it takes longer as more data is stored.
 
-The diagnostics page (`CONFIG_DIAG`) shows the storage on lines 12-15, after the TX line 11 and before any DMR lines:
+The diagnostics page (`CONFIG_DIAG`) shows the storage on lines 12-16, after the TX line 11 and before any DMR lines:
 
 | Line | Shows |
 |---|---|
@@ -873,6 +887,7 @@ The diagnostics page (`CONFIG_DIAG`) shows the storage on lines 12-15, after the
 | `nst st<status>` | Without storage, line 13 shows this instead: the mount status (0 never mounted, no NAND; 2 bad set-up; 3 foreign data) |
 | `nst t<torn> r<retired> #<seq>` | Torn pages the mount set aside, blocks retired this session, the next sequence number |
 | `set <state> #<seq> s<saves> f<failures>` | Where the settings came from (`ram`, `dflt`, `load`, `upgr`, `frgn`), the settings record's sequence, saves and failed saves this session |
+| `iddb <used> free <free> bad <bad> lost <lost>` | The ID database's range: logical blocks holding data, spare blocks, bad blocks, pages lost when copied. `iddb off <status> <block>`: the range didn't mount (the status, and the first physical block holding data RadioFoundry didn't write) |
 
 ## 7. PC link, update and recovery
 
@@ -1066,7 +1081,7 @@ State on a radio:
 | Power | No battery (`CAP_NO_BATTERY`): a mobile on a fixed 13.8 V supply with no supply reading (3.3). The core shows no battery icon, percentage, Battery saver or Low battery warning setting, and has no battery monitor, so it never warns or refuses to transmit for the battery. `hal_power_t` has no `battery_mv` or `battery_pct`. The diagnostics page shows the raw ADC channels |
 | Keys | Matrix and encoder positions checked on the radio. VOL/SQL is `ACT_VOLUME`: the volume screen, then the encoder (`radio-features.md` 4.2) |
 | Volume | No knob (`hal_power_t.volume()` is -1): the stored step (0..16) goes to `hal_radio_t.volume()` and sets the BK4819 AF DAC gain (3.3) for FM and the HR_C7000 line out gain for DMR voice and beeps; the debug link sets it too (op 30). Checked on the radio in FM: the steps change the level and step 0 is silent. DMR: not yet checked on the radio |
-| Storage | `CONFIG_NAND_STORAGE` (on): settings kept in NAND blocks 1920-1951 through `drivers/flash/nand_sectors` (6.6). On the owner's radio the region mounted clean (no foreign data, no bad blocks) and the VFO frequency survived a chip reset |
+| Storage | `CONFIG_NAND_STORAGE` (on): settings and codeplugs in NAND blocks 1920-1951 through `drivers/flash/nand_sectors`, the ID database in 1776-1919 through `drivers/flash/nand_blocks` (6.6). An update kept the settings, the codeplug and a 29,077-record ID database byte for byte; the ID range mounted and the image end moved to 0x1120000 |
 | Codeplug over the cable | `CONFIG_CPS_OPENFW` (on): the open-firmware CPS on the host link (UART1, 115200) over the codeplug areas of 6.6, at the STM32 radios' addresses (EEPROM part at 0, flash part at 0x20000, no `--offset`). Radio info reports type 6; no MCU ROM or flash security register area; no calibration window. `tools/cps_client.py --port /dev/ttyUSB1 read / write / verify`, qdmr should work as well (not tried). The channels and zones come from the stored codeplug (`core/codeplug`), which the radio re-reads at the end of a session. Host-tested on a simulated NAND with power cuts; read, write and verify run on the owner's radio (read 63 s, write 76 s). `CONFIG_APRS_RX` and `CONFIG_APRS_IGATE` are off (no FM receive PCM on this radio) |
 | Codec | Profiles for three 018 vendor firmware files and the 020 program flash read (8); `make` merges one into `rfoundry_db25d_codec.bin` when its file is in `codecs/`. On the owner's radio (2026-10-19), with the code moved to the codec window: the 020 read and the 2024-09-23 file each give VERSION `codec=db25d-020` / `db25d-2409` and decode a bench voice call with every one of its 234 AMBE frames |
 | DMR | `CONFIG_DMR=y` (default on): the shared HR_C7000 glue of the DM-32UV with the main BK4819's digital set (4.5). Receive works on the radio: a bench voice call decodes with every AMBE frame, and a bench SMS arrives (4.5). Speaker audio for DMR not yet heard. Transmit (`DB25D_DMR_TX=1`, default on): the per-burst TX sequence from an RF task (4.5), checked on the SDR bench; `DB25D_DMR_TX=0` builds receive only. Builds clean with every DMR feature, the network ones included (the next rows) |
