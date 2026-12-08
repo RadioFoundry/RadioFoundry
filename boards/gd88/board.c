@@ -119,7 +119,7 @@ const board_t board = {
 	.side_key_count = sizeof(side_keys),
 	.radio = &gd88_radio,
 #if CONFIG_APRS && GD88_TX
-	.afsk = &afsk_tonegen,
+	.afsk = &gd88_afsk,
 #endif
 	.power = &gd88_power,
 	.battery_low_mv = 7000,

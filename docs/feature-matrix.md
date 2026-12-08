@@ -103,9 +103,9 @@ is `tools/bringup.py list --radio <id>`.
 | `aprs` | pass (seed) | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | partial, needs re-run |
 | `aprs_afsk` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run |
 | `aprs_dmr` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run |
-| `aprs_rx` | pass (seed) | not recorded | not recorded | not written | not written | not recorded | pass, needs re-run | not written | partial, needs re-run |
-| `aprs_mute` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not written | not recorded |
-| `aprs_igate` | not recorded | off | not recorded | not written | not written | off | pass, needs re-run | not written | partial, needs re-run |
+| `aprs_rx` | pass (seed) | not recorded | not recorded | not written | not written | not recorded | pass, needs re-run | not recorded | partial, needs re-run |
+| `aprs_mute` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | not recorded |
+| `aprs_igate` | not recorded | off | not recorded | not written | not written | off | pass, needs re-run | not recorded | partial, needs re-run |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ |
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -297,8 +297,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `APRS` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `APRS_AFSK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `APRS_DMR` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `APRS_RX` | ● | ● | ● | … | … | ● | ● | … | ● |
-| `APRS_IGATE` | ● | ○ | ● | … | … | ○ | ● | … | ● |
+| `APRS_RX` | ● | ● | ● | … | … | ● | ● | ● | ● |
+| `APRS_IGATE` | ● | ○ | ● | … | … | ○ | ● | ● | ● |
 | `GPS_SKY` | ● | ● | ✕ | ● | ● | ● | ● | ● | ✕ |
 | `SATELLITE_TLE` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `KEY_ASSIGN` | ● | ● | ● | ● | ● | ● | ● | ● | ● |

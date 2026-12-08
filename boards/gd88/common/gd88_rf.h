@@ -140,6 +140,10 @@ void gd88_burst_off(hrc_rfburst_wait_fn wait);
 #endif
 #endif
 
+#if CONFIG_APRS && GD88_TX
+extern const hal_afsk_t gd88_afsk;	// APRS (radio_gd88.c): the main chip's tone generator out, the modem's FM copy in
+#endif
+
 // --- SPI NAND (nand_gd88.c, drivers/flash/nand_store) ---
 // RadioFoundry's own blocks, the only ones it programs or erases: the ID database's block-mapped range
 // (docs/spec/nand-blocks.md), then right after it the sector layer's 32 blocks (4 MB) from block 1920 of the 2048.

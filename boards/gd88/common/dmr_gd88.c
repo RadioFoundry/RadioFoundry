@@ -11,6 +11,7 @@
 #include "gd88_rf.h"
 #include "config.h"
 #include "platform.h"
+#include "fm_rx_audio.h"
 
 #if CONFIG_DMR
 #define MIC_GAIN_DB		GD88_MIC_GAIN_DB
@@ -72,6 +73,7 @@ void gd88_dmr_init(const superhet_main_t *main_chip, hrc7000_t *m)
 	modem = m;	// attached and powered on by the radio init (modem-hrc7000.md 4 steps 4-32)
 	hrc_dmr_board_init(modem, &dmr_board);
 	hrc_audio_pcm_attach(modem, speaker_pcm);
+	hrc_fm_rx_attach(modem);
 }
 
 void gd88_dmr_enter(uint32_t rx_hz)

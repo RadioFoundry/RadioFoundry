@@ -27,8 +27,17 @@ typedef struct {
 	bool (*ready)(void);
 } afsk_tonegen_board_t;
 
-// Once, from the radio init; then board.afsk = &afsk_tonegen
+// Once, from the radio init; then board.afsk = &afsk_tonegen, or a board's own hal_afsk_t with AFSK_TONEGEN_TX and
+// another receive half
 void afsk_tonegen_attach(const afsk_tonegen_board_t *board);
 extern const hal_afsk_t afsk_tonegen;
+
+bool afsk_tonegen_tx_start(const uint8_t *tones, uint16_t nbits, uint16_t baud, uint16_t mark_hz, uint16_t space_hz,
+			   uint8_t level);
+bool afsk_tonegen_tx_busy(void);
+void afsk_tonegen_tx_stop(void);
+bool afsk_tonegen_tx_ready(void);
+#define AFSK_TONEGEN_TX	.tx_start = afsk_tonegen_tx_start, .tx_busy = afsk_tonegen_tx_busy, .tx_stop = afsk_tonegen_tx_stop, \
+			.tx_ready = afsk_tonegen_tx_ready
 
 #endif

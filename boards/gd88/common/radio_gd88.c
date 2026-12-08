@@ -31,6 +31,7 @@
 #include "modem/hrc7000/hrc7000.h"
 #include "audio_pcm.h"
 #include "audio/afsk_tonegen/afsk_tonegen.h"
+#include "fm_rx_audio.h"
 #if CONFIG_DMR && GD88_TX && CONFIG_SFR
 #include "rx2/rx2_dmr.h"
 #endif
@@ -97,6 +98,11 @@
 #endif
 #ifndef GD88_FM_TOP_DB
 #define GD88_FM_TOP_DB		0
+#endif
+// While APRS listens (aprs_listen) the main chip's AF stays on at this level whatever the squelch and volume: the
+// demodulator reads it through the modem's FM copy, and the speaker takes the modem's playback of that copy instead
+#ifndef GD88_APRS_AF_DB
+#define GD88_APRS_AF_DB		(-12)
 #endif
 #define TX_RX_OFF_US		50u		// RX paths off, then this long before the transmitter is tuned
 #define TX_SETTLE_MS		3u		// the chip's VCO calibration, before the PA is selected
@@ -199,6 +205,9 @@ static uint16_t last_rssi_raw, last_noise_raw;
 #if CONFIG_APRS && GD88_TX
 static volatile bool afsk_on;	// AFSK tones playing: the chip's bus belongs to the symbol interrupt
 static const afsk_tonegen_board_t afsk_board;
+#if CONFIG_APRS_RX && CONFIG_DMR
+static void aprs_listen(bool on);
+#endif
 #endif
 
 // ---- 3-wire bus: clock and data shared, one enable per chip ----
@@ -375,6 +384,9 @@ static void init(void)
 #if CONFIG_APRS && GD88_TX
 	afsk_tonegen_attach(&afsk_board);
 #endif
+#if CONFIG_APRS_RX && CONFIG_DMR
+	hrc_fm_rx_listen_hook(aprs_listen);
+#endif
 }
 
 static void volume_apply(void);
@@ -400,6 +412,7 @@ static void lo_band(uint32_t hz)
 #endif
 
 static volatile bool pcm_on;	// the modem plays CPU samples (a beep, DMR voice): gd88_speaker_pcm()
+static bool aprs_on;		// APRS listens in FM: the speaker plays the modem's FM copy (aprs_listen)
 
 // The speaker: on for an open squelch (audio()) or while the modem plays samples, from the modem's line out in DMR
 // and for samples, else from the main chip's AF
@@ -407,7 +420,7 @@ static void speaker(void)
 {
 	bool on = (audio_open || pcm_on) && !transmitting;
 	uint32_t s = hrc_irq_save();	// also called from the audio task (gd88_speaker_pcm)
-	gd88_path_speaker(on, mode == RADIO_MODE_DMR || pcm_on);
+	gd88_path_speaker(on, mode == RADIO_MODE_DMR || pcm_on || aprs_on);
 	hrc_irq_restore(s);
 }
 
@@ -899,6 +912,22 @@ static bool afsk_ready(void)
 	return supported;
 }
 
+#if CONFIG_APRS_RX && CONFIG_DMR
+// APRS receive (hal_afsk.h): the core listens only while receiving FM on the APRS frequency
+static void aprs_listen(bool on)
+{
+	aprs_on = on && mode == RADIO_MODE_FM;
+	hrc_fm_rx_copy(aprs_on, rx_bw == RADIO_BW_25K);
+	if (supported && !transmitting) {
+		volume_apply();	// the chip's fixed level and AF on, the modem's playback at the squelch
+	}
+	speaker();
+}
+#endif
+
+// The tone generator for transmit, the modem's FM receive copy for receive
+const hal_afsk_t gd88_afsk = { AFSK_TONEGEN_TX, HRC_FM_RX_AFSK };
+
 static const afsk_tonegen_board_t afsk_board = {
 	.begin = afsk_begin, .tone = afsk_tone, .end = afsk_end,
 	.timer_start = hrc_symbol_timer_start, .timer_stop = hrc_symbol_timer_stop, .ready = afsk_ready,
@@ -994,6 +1023,17 @@ radio_squelch_read_t gd88_radio_squelch_read(uint8_t level, uint8_t noise_none)
 	return radio_squelch_read(level, (uint8_t)n, st.tone_ok);
 }
 
+// FM's AF: the main chip's output follows the squelch and the volume, or, while APRS listens, stays on (the copy needs
+// the audio with the squelch closed too) and the modem's playback follows them instead
+static void fm_af(void)
+{
+	bool play = audio_open && !vol_muted;
+#if CONFIG_APRS_RX && CONFIG_DMR
+	hrc_fm_rx_play(aprs_on && play);
+#endif
+	rf_main->ops->af(rf_main->chip, aprs_on || play ? SUPERHET_AF_FM : SUPERHET_AF_MUTE);
+}
+
 static void audio(bool on)
 {
 	audio_open = on;
@@ -1005,7 +1045,7 @@ static void audio(bool on)
 		if (mode == RADIO_MODE_DMR) {
 			rf_main->ops->af(rf_main->chip, SUPERHET_AF_DMR);
 		} else {
-			rf_main->ops->af(rf_main->chip, on && !vol_muted ? SUPERHET_AF_FM : SUPERHET_AF_MUTE);
+			fm_af();
 		}
 	}
 	speaker();
@@ -1019,11 +1059,11 @@ static void volume_apply(void)
 		return;
 	}
 	if (main_is_bk4819()) {
-		bk4819_set_af_level_db(&rf.m.bk, GD88_FM_DAC, vol_db + GD88_FM_TOP_DB);
+		bk4819_set_af_level_db(&rf.m.bk, GD88_FM_DAC, aprs_on ? GD88_APRS_AF_DB : vol_db + GD88_FM_TOP_DB);
 	} else {
-		rf_main->ops->af_gain(rf_main->chip, (uint8_t)(vol_step(vol_pct) * 15u / RADIO_VOLUME_MAX));
+		rf_main->ops->af_gain(rf_main->chip, aprs_on ? 8u : (uint8_t)(vol_step(vol_pct) * 15u / RADIO_VOLUME_MAX));
 	}
-	rf_main->ops->af(rf_main->chip, audio_open && !vol_muted ? SUPERHET_AF_FM : SUPERHET_AF_MUTE);
+	fm_af();
 }
 
 uint8_t gd88_radio_volume(void)

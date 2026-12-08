@@ -38,7 +38,7 @@ static void tick(void)
 	pos = (uint16_t)(i + 1u);
 }
 
-static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark, uint16_t space, uint8_t level)
+bool afsk_tonegen_tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark, uint16_t space, uint8_t level)
 {
 	if (hw == NULL || busy || n == 0 || baud == 0) {
 		return false;
@@ -57,12 +57,12 @@ static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark,
 	return true;
 }
 
-static bool tx_busy(void)
+bool afsk_tonegen_tx_busy(void)
 {
 	return busy;
 }
 
-static void tx_stop(void)
+void afsk_tonegen_tx_stop(void)
 {
 	if (hw == NULL) {
 		return;
@@ -72,14 +72,9 @@ static void tx_stop(void)
 	hw->end();
 }
 
-static bool tx_ready(void)
+bool afsk_tonegen_tx_ready(void)
 {
 	return hw != NULL && (hw->ready == NULL || hw->ready());
 }
 
-const hal_afsk_t afsk_tonegen = {
-	.tx_start = tx_start,
-	.tx_busy = tx_busy,
-	.tx_stop = tx_stop,
-	.tx_ready = tx_ready,
-};
+const hal_afsk_t afsk_tonegen = { AFSK_TONEGEN_TX };
