@@ -74,10 +74,11 @@
 #define GD88_VOL_TOP_DB		0
 #endif
 // Decoded digital voice (DMR, NXDN, P25) on top of the volume: a call's speech decodes well under the full scale the
-// steps were set on, and users heard it at a third of FM's loudness. The gain goes on the samples through a peak
-// limiter (hal_radio_t.spk_voice_db, radio/voice_gain.h), so loud peaks stay under full scale instead of clipping
+// steps were set on. 1 dB puts DMR, NXDN and P25 within about 1 dB of narrow FM at 2.5 kHz deviation at the
+// speaker. The gain goes on the samples through a peak limiter (hal_radio_t.spk_voice_db, radio/voice_gain.h), so
+// loud peaks stay under full scale instead of clipping
 #ifndef GD88_VOICE_BOOST_DB
-#define GD88_VOICE_BOOST_DB	9
+#define GD88_VOICE_BOOST_DB	1
 #endif
 // FM's level on the same steps: the main chip's AF DAC held at GD88_FM_DAC, its AF gains at vol_db + GD88_FM_TOP_DB.
 // Set, before GD88_VOICE_BOOST_DB, so that one speech clip plays about as loud on both at every step, measured at the
