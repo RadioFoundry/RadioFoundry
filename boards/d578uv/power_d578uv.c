@@ -13,6 +13,7 @@
 #include "config.h"
 #include "hal_time.h"
 #include "radio/power_key.h"
+#include "crash/crash.h"
 #if CONFIG_WATCHDOG
 #include "app/watchdog.h"
 #endif
@@ -66,6 +67,7 @@ static void latch(bool on)
 			released = true;
 			polls = 0;
 		} else if (released && ++polls >= STANDBY_WAKE_POLLS) {
+			crash_why(CRASH_WHY_POWER_KEY);
 			NVIC_SystemReset();
 		}
 	}

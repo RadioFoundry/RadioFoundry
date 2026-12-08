@@ -117,7 +117,7 @@ Four words (`crash_boot_t`) sit next to the record, in the same kept memory (2):
 | Word | Written by |
 |---|---|
 | `magic` (`BOOT`) | the start-up. Gone after a power loss |
-| `soft` (`SOFT`) | every restart software asks for, first (`hal_crash_soft_mark`): a reboot, a crash's restart, the boot stub's reset. Cleared at each start |
+| `soft` (`SOF` and a reason byte) | every restart software asks for, first: a reboot, a crash's restart, the boot stub's reset. The caller names itself (`crash_reboot`, `crash_why`), then the platform's `hal_crash_soft_mark` writes the plain `SOFT` only if no reason is there. Cleared at each start |
 | `uptime_ms` | the RTOS tick, with the hang check (`watchdog_tick`): the last run's uptime, to the tick |
 | `warm` | the start-up: starts since the memory last lost its contents |
 
@@ -143,8 +143,24 @@ checked against the layout at build time). The HR_C7000 stub has no reset of its
 the web flasher poke `soft` (`CRASH_SOFT_MARK`) before the soft reset, which works with every stub version. The stub
 runs in main SRAM only, so the words and the record survive it.
 
+`soft`'s low byte says who asked (`reset.why`). A reboot that returns takes its reason back, so a later reset that
+nobody asked for isn't read as software's.
+
+| Byte | `reset.why` | Who asked |
+|---|---|---|
+| 0 | `none` | nobody: the reset wasn't software's, or the chip's flag outranks the mark (1.3 above) |
+| `S` | `other` | the plain `SOFT`: a boot stub's reset, an image from before the reasons, a crash before the start-up read the words, or a restart path that names no reason |
+| `D` | `debuglink` | the debug link's reboot command |
+| `K` | `keyrun` | a debug link key run's restart |
+| `P` | `cps` | the codeplug programming port |
+| `E` | `settings_reset` | a reset to defaults from the menu |
+| `C` | `crash` | a crash capture's restart; the record says more |
+| `N` | `capture_fault` | a fault inside a capture: no record |
+| `W` | `power_key` | the power key, after a standby the board holds in a loop |
+| `O` | `power_off` | the reset into a standby the board holds after the restart |
+
 The debug link's view section `reset` (23) shows it with or without a record: `reset.cause`, `reset.flags` (the chip's
-register as read, 0 without one), `reset.uptime_ms`, `reset.warm`.
+register as read, 0 without one), `reset.uptime_ms`, `reset.warm`, `reset.why`.
 
 ## 2. Platforms
 

@@ -70,6 +70,7 @@ typedef enum {
 	TXDENY_AES_WAIT,	// AES: the MI reservation is not saved yet (dmrAesSeq_t)
 	TXDENY_NOT_DMR, TXDENY_DATA_ENCRYPTED,
 	TXDENY_MODEM_FAULT,	// the DMR modem chip stopped answering and is being restarted
+	TXDENY_MODEM_VERSION,	// air modes: the modem's software version is unsupported (board_t.modem_version_unsupported)
 } tx_deny_t;
 
 // Busy channel lockout (FM): CARRIER refuses PTT while anything is heard on the channel; WRONG_TONE only while a

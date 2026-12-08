@@ -764,6 +764,22 @@ static void test_dmr_data_tx(void)
 	CHECK(count_ev(DMR_EV_TX_DONE) == 1);
 }
 
+// A PI header goes as its 10 information octets, as a CSBK does: the chip adds the CRC and refuses 9 (NAK 06)
+static void test_dmr_pi_header_tx(void)
+{
+	const uint8_t *d;
+	uint8_t n;
+
+	start();
+	sct_dmr_poll(5000);
+	CHECK(tx_begin_answered(DMR_TIMING_ASAP, 1, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t b = burst(DMR_BURST_PI_HEADER, 0, 12);
+	CHECK(m->tx_queue(&b));
+	d = sent_field(nsent - 1, SCT_F_DATA_FRAME, &n);
+	CHECK(d != NULL && d[0] == DMR_BURST_PI_HEADER && d[1] == 10 && n == 12);
+	m->tx_abort();
+}
+
 // A chip that answers no frame with `43 00`, only with ACK 0x0A once its frames are on the air (two slots after the
 // send or later, and once for frames sent back to back): the frames still go a slot apart, and the transmission ends
 // on the 0x0A after the last one
@@ -1716,8 +1732,234 @@ static void test_dmr_carrier_settle(void)
 	m->stop();
 }
 
+// The ready after a transmission set the chip up on noise: a carrier first heard SCT_DMR_CR_LATE_MS or more after it
+// gets lost, then ready again; a reply inside that time keeps it
+static void test_dmr_carrier_late(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
+	const uint8_t *d;
+	sct_dmr_stats_t st;
+	uint32_t t = 2000;
+
+	sct_dmr_init(&port_settle);
+	nsent = 0;
+	sct_dmr_poll(t);
+	CHECK(m->start(&cfg, on_event, NULL));
+	for (int late = 0; late < 2; late++) {
+		CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+		m->tx_end();
+		sct_dmr_poll(t += SCT_DMR_DONE_MS);
+		sct_dmr_poll(t += 40);			// settled: ready
+		int n = nsent;
+		sct_dmr_carrier(0);
+		uint32_t gap = late ? SCT_DMR_CR_LATE_MS : SCT_DMR_CR_LATE_MS - 20;
+		sct_dmr_poll(t += gap);
+		sct_dmr_carrier(2);
+		if (!late) {
+			CHECK(cr_sent_since(n) == 0);	// an early reply: the ready stands
+		} else {
+			d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
+			CHECK(cr_sent_since(n) == 1 && d != NULL && d[0] == 0);
+			sct_dmr_poll(t += 2);
+			sct_dmr_carrier(2);
+			d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
+			CHECK(cr_sent_since(n) == 2 && d != NULL && d[0] == 2);
+		}
+		// Then the carrier's gaps are a station's between its bursts: no more restarts
+		n = nsent;
+		sct_dmr_carrier(0);
+		sct_dmr_poll(t += SCT_DMR_CR_LATE_MS + 10);
+		sct_dmr_carrier(2);
+		CHECK(cr_sent_since(n) == 0);
+		sct_dmr_carrier(0);
+		sct_dmr_poll(t += SCT_DMR_CR_HOLD_MS + 1);
+		sct_dmr_poll(t += 10);
+	}
+	sct_dmr_get_stats(&st);
+	CHECK(st.carrier_rearms == 1);
+	m->stop();
+}
+
 // A port with the burst line's edge count: a transmission without voice ends at the fall of the burst of its last
 // frame, without waiting for the chip's "far end done" or the drain; one with voice still waits for the chip
+static bool pkt_is(int i, uint8_t type, const uint8_t *f, uint8_t n);
+
+// The CHAN_D field's data in sent packet i, NULL if none
+static const uint8_t *chan_d_sent(int i)
+{
+	uint8_t n;
+	const uint8_t *d = sent_field(i, SCT_F_CHAN_D, &n);
+
+	return d != NULL && n == 36 ? d : NULL;
+}
+
+// Voice frames through the MCU (voice_frames, for the hotspot). Receive: the route to the MCU once the start is
+// answered, the reported blocks' frames in the voice bursts, in order, a burst waiting for its block. Transmit: the
+// route to the modulator, the queued frames two blocks at the first voice burst and then one each 80 ms, silence
+// where none are queued. Off: the route back to none
+static void test_dmr_voice_frames(void)
+{
+	static const uint8_t block[] = { SCT_F_CHAN_D, 0xFF, 0x00 };
+	static const uint8_t io_rx[] = { SCT_F_VOCODER_IO_SET, 0x04 }, io_tx[] = { SCT_F_VOCODER_IO_SET, 0x40 },
+			     io_off[] = { SCT_F_VOCODER_IO_SET, 0x00 };
+	static const uint8_t hdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	static const uint8_t sil[9] = { 0xB9, 0xE8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2A, 0x6B };
+	uint8_t rep[2 + 36];
+	sct_dmr_stats_t st;
+	uint32_t t = 1000;
+
+	start();
+	CHECK(m->voice_frames != NULL);
+	m->voice_frames(HAL_VF_RELAY);
+	CHECK(nsent == 4);	// not before the start is answered
+	answer_start(t);
+	CHECK(nsent == 6 && pkt_is(4, SCT_TYPE_CONTROL, block, sizeof(block)) &&
+	      pkt_is(5, SCT_TYPE_CONTROL, io_rx, sizeof(io_rx)));
+	sct_dmr_poll(t + 5);
+	CHECK(nsent == 6);	// once
+
+	// A call: blocks of four frames each 80 ms, the first 100 ms after the header; frame k is all k
+	nev = 0;
+	chip_packet(hdr, 12, 0x30, t);
+	rep[0] = SCT_F_CHAN_D;
+	rep[1] = 36;
+	uint8_t k = 0;
+	for (uint32_t q = t + 5; q <= t + 100 + 80 * 5 + 20; q += 5) {	// the last burst falls due 10 ms after it
+		if (q >= t + 100 && (q - t - 100) % 80 == 0 && k < 24) {
+			for (uint8_t i = 0; i < 4; i++, k++)
+				memset(&rep[2 + 9 * i], 0x30 + k, 9);
+			chip_packet(rep, sizeof(rep), 0x30, q);
+		}
+		sct_dmr_poll(q);
+	}
+	int voice = 0;
+	bool order = true;
+	for (int i = 0; i < nev && i < EV_MAX; i++) {
+		if (evs[i].kind != DMR_EV_BURST_RX || ev_bursts[i].kind != DMR_BURST_VOICE)
+			continue;
+		for (int f = 0; f < 3; f++)
+			order = order && ev_bursts[i].payload[9 * f] == 0x30 + 3 * voice + f &&
+				ev_bursts[i].payload[9 * f + 8] == 0x30 + 3 * voice + f;
+		voice++;
+	}
+	sct_dmr_get_stats(&st);
+	CHECK(voice == 8 && order && st.vf_rx == 24 && st.vf_rx_short == 0 && st.vf_lost == 0);
+
+	// Transmit: the route to the modulator with the key-up; voice burst i's frame f is all 0x50 + 3i + f
+	t = 2000;
+	fake_now = t;
+	nsent = 0;
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	CHECK(nsent == 4 && pkt_is(2, SCT_TYPE_CONTROL, block, sizeof(block)) &&
+	      pkt_is(3, SCT_TYPE_CONTROL, io_tx, sizeof(io_tx)));
+	sct_dmr_poll(t);
+	dmr_tx_burst_t b = burst(DMR_BURST_VOICE_LC_HEADER, 0, 12);
+	CHECK(m->tx_queue(&b));
+	for (int i = 0; i < 4; i++) {
+		b = burst(DMR_BURST_VOICE, (uint8_t)i, 27);
+		for (int f = 0; f < 3; f++)
+			memset(&b.payload[9 * f], 0x50 + 3 * i + f, 9);
+		CHECK(m->tx_queue(&b));
+	}
+	frame_ok(t + 20);
+	int from = nsent;
+	sct_dmr_poll(t + 60);	// the first voice burst: its LC, and two blocks
+	int blocks = 0;
+	for (int i = from; i < nsent; i++) {
+		const uint8_t *d = chan_d_sent(i);
+		if (d == NULL)
+			continue;
+		for (int f = 0; f < 4; f++)
+			CHECK(d[9 * f] == 0x50 + 4 * blocks + f);
+		blocks++;
+	}
+	CHECK(blocks == 2);
+	frame_ok(t + 70);
+	from = nsent;
+	sct_dmr_poll(t + 139);
+	CHECK(nsent == from || chan_d_sent(nsent - 1) == NULL);
+	sct_dmr_poll(t + 140);
+	const uint8_t *d = chan_d_sent(nsent - 1);
+	CHECK(d != NULL && d[0] == 0x58 && d[27] == 0x5B);
+	sct_dmr_poll(t + 220);	// none queued: silence
+	d = chan_d_sent(nsent - 1);
+	CHECK(d != NULL && memcmp(d, sil, 9) == 0 && memcmp(&d[27], sil, 9) == 0);
+	sct_dmr_get_stats(&st);
+	CHECK(st.vf_tx_blocks == 4 && st.vf_tx_short == 4);
+
+	// Back to receive: the route to the MCU again; off: none
+	m->tx_abort();
+	nsent = 0;
+	sct_dmr_poll(t + 300);
+	CHECK(nsent >= 2 && pkt_is(nsent - 1, SCT_TYPE_CONTROL, io_rx, sizeof(io_rx)));
+	nsent = 0;
+	m->voice_frames(HAL_VF_OFF);
+	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)));
+	m->stop();
+}
+
+// The frames through the MCU for a stack that changes them (HAL_VF_CODEC, privacy). Receive: the decoder also takes
+// the MCU's frames, four to a block. Transmit: the encoder's frames to the MCU too, given by rec_frame in order
+static void test_dmr_voice_codec(void)
+{
+	static const uint8_t block[] = { SCT_F_CHAN_D, 0xFF, 0x00 };
+	static const uint8_t io_rx[] = { SCT_F_VOCODER_IO_SET, 0x0C }, io_tx[] = { SCT_F_VOCODER_IO_SET, 0x50 },
+			     io_off[] = { SCT_F_VOCODER_IO_SET, 0x00 };
+	static const uint8_t hdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	uint8_t rep[2 + 36], f[9];
+	uint32_t t = 1000;
+
+	start();
+	CHECK(m->play_frame != NULL && m->rec_frame != NULL);
+	m->voice_frames(HAL_VF_CODEC);
+	answer_start(t);
+	CHECK(nsent == 6 && pkt_is(4, SCT_TYPE_CONTROL, block, sizeof(block)) &&
+	      pkt_is(5, SCT_TYPE_CONTROL, io_rx, sizeof(io_rx)));
+
+	// Receive: the stack's frames to the decoder, a block once four are in
+	chip_packet(hdr, 12, 0x30, t);
+	sct_dmr_poll(t + 5);
+	int from = nsent;
+	for (uint8_t k = 0; k < 6; k++) {
+		memset(f, 0x70 + k, sizeof(f));
+		m->play_frame(f);
+	}
+	CHECK(nsent == from + 1);
+	const uint8_t *d = chan_d_sent(nsent - 1);
+	CHECK(d != NULL && d[0] == 0x70 && d[9] == 0x71 && d[35] == 0x73);
+	CHECK(!m->rec_frame(f));	// no encoder frames in receive
+
+	// Transmit: the encoder's block reported, its frames from rec_frame in order
+	t = 2000;
+	fake_now = t;
+	nsent = 0;
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	CHECK(nsent == 4 && pkt_is(2, SCT_TYPE_CONTROL, block, sizeof(block)) &&
+	      pkt_is(3, SCT_TYPE_CONTROL, io_tx, sizeof(io_tx)));
+	CHECK(!m->rec_frame(f));
+	rep[0] = SCT_F_CHAN_D;
+	rep[1] = 36;
+	for (uint8_t i = 0; i < 4; i++)
+		memset(&rep[2 + 9 * i], 0x90 + i, 9);
+	chip_packet(rep, sizeof(rep), 0x20, t + 30);
+	bool order = true;
+	for (uint8_t i = 0; i < 4; i++)
+		order = order && m->rec_frame(f) && f[0] == 0x90 + i && f[8] == 0x90 + i;
+	CHECK(order && !m->rec_frame(f));
+
+	// The frames of an over left behind go with it; back to receive, then off
+	chip_packet(rep, sizeof(rep), 0x20, t + 110);
+	m->tx_abort();
+	nsent = 0;
+	sct_dmr_poll(t + 300);
+	CHECK(nsent >= 2 && pkt_is(nsent - 1, SCT_TYPE_CONTROL, io_rx, sizeof(io_rx)));
+	CHECK(!m->rec_frame(f));
+	nsent = 0;
+	m->voice_frames(HAL_VF_OFF);
+	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)));
+	m->stop();
+}
+
 static uint32_t t_edges = 0xFFFFFFF0u;	// any start: the engine takes differences (and this one wraps)
 
 static uint32_t d_burst_edges(void)
@@ -2556,6 +2798,20 @@ static void test_pcm(void)
 	CHECK(nsent == 5 && spk_block_is(4, 4500));
 	sct_dmr_get_stats(&st);
 	CHECK(st.pcm_mic == 6 && st.pcm_spk == 5 && st.pcm_spk_lost == 1 && st.pcm_spk_wait == 2 && st.rx_bad == 0);
+	// A request between a microphone block and the end of its callback: answered by the callback's block
+	mic_run(5000, 225);
+	for (int k = 0; k < 3; k++) {
+		const int16_t v = (int16_t)(6000 + 1000 * k);
+		const uint8_t req = (k & 1) ? 0x02 : 0x00;
+		uint32_t t = 245u + 20u * (uint32_t)k;
+		chip_mic(v, t);
+		chip_spk_request(req, t + 1);
+		CHECK(nsent == 5 + k);	// nothing sent from the microphone's samples
+		sct_dmr_pcm_run();
+		CHECK(nsent == 6 + k && spk_block_is(5 + k, v));
+	}
+	sct_dmr_get_stats(&st);
+	CHECK(st.pcm_spk == 8 && st.pcm_spk_lost == 2 && st.pcm_spk_wait == 5);
 
 	// A chip restart: set up again
 	nsent = 0;
@@ -2569,7 +2825,7 @@ static void test_pcm(void)
 	CHECK(nsent == 2 && memcmp(sent[0].pkt, off, sizeof(off)) == 0 && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
 	mic_run(5000, 400);
 	chip_spk_request(0x00, 401);
-	CHECK(pcm_calls == 6 && nsent == 2);
+	CHECK(pcm_calls == 10 && nsent == 2);
 	m->pcm_stop();
 	CHECK(nsent == 2);
 
@@ -2883,6 +3139,39 @@ static void test_ident(void)
 	sct_ident_step(&slot, 62710);
 	CHECK(sct_ident_get(SCT_IDENT_HW, &d) == 3 && memcmp(d, "HW1", 3) == 0);
 	CHECK(sct_ident_get(SCT_IDENT_SW, &d) > 0 && strcmp((const char *)d, "V2.01.01PF") == 0);
+	// A data memory word the board names: a raw MEMORY_RW read after the serial, its answer's last two bytes kept
+	static const uint8_t cid[] = { 0x84, 0xA9, 0x61, 0x00, 0x0A, 0x23, SCT_F_Q_CID_SN, 0x08, 1, 2, 3, 4, 5, 6, 7, 8 };
+	static const uint8_t word[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x20, 0x3F, 0x12, 0x34, 0xA5, 0x01 };
+	CHECK(sct_ident_get(SCT_IDENT_WORD, &d) == 0);	// none named: an empty answer
+	CHECK(sct_ident_supported() == -1 && !sct_ident_version_unsupported());
+	sct_ident_word(0x1234, 0xA501);
+	CHECK(sct_ident_get(SCT_IDENT_WORD, &d) == -1);
+	sct_ident_step(&slot, 62760);
+	CHECK(nsent == 7 && sent[6].pkt[6] == SCT_F_Q_CID_SN);
+	sct_dmr_packet(cid, sizeof(cid), 62770);
+	sct_ident_step(&slot, 62770);
+	sct_ident_step(&slot, 62820);
+	CHECK(nsent == 7);	// all answered: the word waits for the next pass
+	sct_ident_step(&slot, 62770 + 30000);
+	CHECK(nsent == 8 && sent[7].pkt[5] == 0x20 && sent[7].pkt[6] == 0x3F && sent[7].pkt[7] == 0x12 &&
+	      sent[7].pkt[8] == 0x34);
+	sct_dmr_packet(word, sizeof(word), 92780);
+	sct_ident_step(&slot, 92780);
+	CHECK(!slot_held && sct_ident_get(SCT_IDENT_WORD, &d) == 2 && d[0] == 0xA5 && d[1] == 0x01);
+	CHECK(sct_ident_supported() == 1 && !sct_ident_version_unsupported());
+	sct_ident_word(0x1234, 0xA502);		// another version wanted: the same answer is now unsupported
+	CHECK(sct_ident_get(SCT_IDENT_WORD, &d) == -1 && sct_ident_supported() == -1);
+	// Asked again on a later pass (other queries may go first): answered with the same word
+	int asked = nsent;
+	for (uint32_t t = 92790; t < 92790 + 200000 && sct_ident_supported() < 0; t += 1000) {
+		sct_ident_step(&slot, t);
+		if (nsent != asked && sent[nsent - 1].pkt[6] == 0x3F) {
+			sct_dmr_packet(word, sizeof(word), t + 10);
+			sct_ident_step(&slot, t + 10);
+		}
+		asked = nsent;
+	}
+	CHECK(sct_ident_supported() == 0 && sct_ident_version_unsupported());
 	sct_dmr_modem.stop();
 }
 
@@ -2897,6 +3186,7 @@ int main(void)
 	test_dmr_start();
 	test_dmr_voice_tx();
 	test_dmr_data_tx();
+	test_dmr_pi_header_tx();
 	test_dmr_tx_answer_on_air();
 	test_dmr_rx();
 	test_dmr_rx_outbound();
@@ -2912,6 +3202,9 @@ int main(void)
 	test_board_answer();
 	test_dmr_restart();
 	test_dmr_carrier_settle();
+	test_dmr_carrier_late();
+	test_dmr_voice_frames();
+	test_dmr_voice_codec();
 	test_dmr_tx_early_end();
 	test_dmr_tx_fields();
 	test_dmr_codec_start();
@@ -2930,12 +3223,17 @@ int main(void)
 	test_report_log();
 #endif
 	CHECK(lock_depth == 0 && lock_max == 1);
-	// Not booted: start fails and sends nothing
+	// Not booted (a restart's boot runs): the start stands and sends nothing; the boot's end starts DMR
 	booted = false;
 	dmr_config_t cfg = { .own_id = 1, .cc = 1 };
 	sct_dmr_init(&port);
 	nsent = 0;
-	CHECK(!m->start(&cfg, on_event, NULL) && nsent == 0);
+	CHECK(m->start(&cfg, on_event, NULL) && nsent == 0);
+	sct_dmr_restarted(false, 10);
+	CHECK(nsent == 0);
+	booted = true;
+	sct_dmr_restarted(true, 1010);
+	CHECK(nsent >= 3 && sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL) != NULL);
 	printf("sctTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

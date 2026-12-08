@@ -66,3 +66,20 @@ export function recordFor(card, code) {
 	const vb = (card.variant_boards || []).find((x) => x.id === id);
 	return vb ? { ...card, ...vb } : null;
 }
+
+// The radio card a running radio belongs to, by the name it reports on the debug link (VERSION board=), and the board
+// that name is: the card's own, else one of its variant boards (board.toml variant_of, no card of their own). A variant
+// board's names are never the card's debuglink_aliases, so the two images stay apart. {card, board}, or null
+export function cardForName(radios, fbd, name) {
+	const names = (id, vb = null) => fbd?.boards?.[id]?.debuglink_names || vb?.debuglink_names || [];
+	for (const r of radios || []) if (names(r.flash.board).includes(name)) return { card: r, board: r.flash.board };
+	for (const r of radios || []) for (const vb of r.variant_boards || []) if (names(vb.id, vb).includes(name)) return { card: r, board: vb.id };
+	return null;
+}
+
+// The variant code of a card whose radio runs `board`: picked when it is one of them, else the first listed. null for a
+// card without variants, or none that runs that board
+export function variantForBoard(card, board, picked = null) {
+	const codes = (card?.variants || []).filter((v) => v.runs?.board === board).map((v) => v.code);
+	return codes.includes(picked) ? picked : codes[0] ?? null;
+}

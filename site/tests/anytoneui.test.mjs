@@ -42,12 +42,13 @@ const other = RADIO.variants.find((v) => v.code !== runs)?.code;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = (n, seed = 1) => { const a = new Uint8Array(n); let x = seed; for (let i = 0; i < n; i++) { x = (x * 1103515245 + 12345) >>> 0; a[i] = x >>> 24; } return a; };
 
-function page(model, task = "install", extra = {}) {
+// more: app.js context fields the test sets (fb, stepsFor, render)
+function page(model, task = "install", extra = {}, more = {}) {
 	const fwd = [];
 	const S = { radio: RADIO, task, sim: true, fakeAnytone: new FakeAnytone({ model }), forward: (b) => fwd.push(b), ...extra };
 	const done = { next: 0, flashes: [] };
 	ui.init({ S, fb: () => FB, next: () => { done.next++; }, reset() {}, errorText: (e) => String(e?.message || e),
-		flashStarted: (w) => { done.flashes.push(w); return w; }, flashFinished: async () => {}, flashMark: () => {} });
+		flashStarted: (w) => { done.flashes.push(w); return w; }, flashFinished: async () => {}, flashMark: () => {}, ...more });
 	return { S, fwd, done, last: () => fwd.at(-1) };
 }
 const press = async (btn) => { for (const f of btn.listeners.click || []) await f({ preventDefault() {} }); await sleep(30); };
@@ -64,7 +65,7 @@ test("connect: a radio of the variant with an image passes; the user's wrong pic
 	p = page(models[runs][0], "install", { atChosen: other });
 	box = ui.connectView();
 	await press(p.last());
-	assert.match(box.textContent, /variant you picked is not the radio's/);
+	assert.match(box.textContent, /variant selected is not the radio's/);
 	assert.notEqual(p.last().textContent, "Continue");
 	// a radio of the other variant: no install, with the reason (no image yet, or another board's image)
 	const otherV = RADIO.variants.find((v) => v.code === other), otherBoard = otherV.blocked ? null : otherV.runs?.board;
@@ -170,4 +171,33 @@ test("write: the radio is asked again just before the first frame; another radio
 	assert.equal(p.S.fakeAnytone.frames, 0, "nothing written");
 	assert.equal(p.done.flashes.length, 0, "no flash started");
 	assert.equal(p.last().textContent, "Connect again");
+});
+
+test("update with its build edited: Connect again after a stopped write returns to the connect step, not the build", async () => {
+	if (!other) return;
+	const app = rand(3000, 9);
+	const steps = ["update", "build", "connect", "write", "done"];	// app.js stepsFor with S.editBuild
+	const p = page(models[runs][0], "update", { atChosen: runs, editBuild: true, step: 3, firmware: { image: app, source: "test.bin", manifest: { version: "v0" } } },
+		{ stepsFor: () => steps, render() {} });
+	ui.connectView();
+	await press(p.last());
+	p.S.fakeAnytone.model = models[other][0];	// a different radio answers now
+	ui.writeView();
+	await press(p.last());
+	await sleep(100);
+	assert.equal(p.last().textContent, "Connect again");
+	await press(p.last());
+	assert.equal(steps[p.S.step], "connect");
+});
+
+test("update: a radio of another variant that runs the same board as the running one's is the same radio", async () => {
+	// a second variant of the board's (a card can list several per board): the update knows the board, not which
+	const code = "ZZ", model = "ZZTEST";
+	const radio = { ...RADIO, variants: [...RADIO.variants, { ...RADIO.variants.find((v) => v.code === runs), code, confirm: undefined }] };
+	const fb = { ...FB, boards: { ...FB.boards, [BOARD.id]: { ...BOARD, anytone_models: { ...models, [code]: [model] } } } };
+	const p = page(model, "update", { radio, atChosen: runs }, { fb: () => fb });
+	const box = ui.connectView();
+	await press(p.last());
+	assert.match(box.textContent, /can run RadioFoundry/);
+	assert.equal(p.last().textContent, "Continue");
 });

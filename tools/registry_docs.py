@@ -16,7 +16,7 @@ a board is generated from the board's [status]. Every other row's Port cell says
 
     Planned[. note]                     Planned, ○ marks
     Planned, hardware needed[. note]    Planned, hardware needed
-    In progress, #N[, MARKS][. note]    In progress, linked to pull request N
+    In progress, #N[, MARKS][. note]    In progress, linked to pull request or issue N
     Not planned[. note]                 not listed outside the survey
 
 MARKS says what pull request N already has, as a comma list of builds, host tests and on the radio. The README shows
@@ -206,8 +206,9 @@ def survey(root, boards):
 
 
 def planned(rows):
-    """The survey's radios without a board that are in progress, then those planned, each in the survey's order."""
-    return sorted((r for r in rows if r["board"] is None and r["status"]), key=lambda r: r["status"] != "in_progress")
+    """The survey's radios without a board that are in progress (most progress first), then those planned."""
+    return sorted((r for r in rows if r["board"] is None and r["status"]),
+                  key=lambda r: (r["status"] != "in_progress", -len(r["pr_marks"])))
 
 
 def planned_status(r, dst_dir):

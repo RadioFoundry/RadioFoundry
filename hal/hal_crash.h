@@ -77,11 +77,12 @@ _Static_assert(sizeof(crash_record_t) == 256, "the record's layout (docs/spec/cr
 // asks for marks them first (hal_crash_soft_mark). What the next start finds there, with the chip's own reset flags
 // where it has them, is the cause
 #define CRASH_BOOT_MAGIC	0x544F4F42u	// "BOOT"
-#define CRASH_BOOT_SOFT		0x54464F53u	// "SOFT"
+#define CRASH_BOOT_SOFT		0x54464F53u	// "SOFT": asked for, no reason given (the boot stubs write this)
+#define CRASH_BOOT_SOFT_TAG	0x54464F00u	// "SOF" and, in the low byte, who asked (CRASH_WHY_*)
 
 typedef struct {
 	uint32_t magic;			// CRASH_BOOT_MAGIC: the memory has kept its contents since the last start
-	uint32_t soft;			// CRASH_BOOT_SOFT: software asked for the reset that followed
+	uint32_t soft;			// CRASH_BOOT_SOFT_TAG | CRASH_WHY_*: software asked for the reset that followed
 	uint32_t uptime_ms;		// how long the last run lasted, to the tick (the hang check's tick writes it)
 	uint32_t warm;			// starts since the memory last lost its contents
 } crash_boot_t;
@@ -122,10 +123,32 @@ crash_boot_t *hal_crash_boot(void);
 // Clears them for the next start: call it once, at start-up
 uint8_t hal_crash_reset_flags(uint32_t *raw);
 
-// Every restart software asks for calls this first, so the next start doesn't take it for the watchdog's
+// Who asked for a restart (crash_boot_t.soft's low byte; reset.why). CRASH_WHY_OTHER: a path that names none
+enum {
+	CRASH_WHY_NONE = 0,
+	CRASH_WHY_OTHER = 'S',		// CRASH_BOOT_SOFT's own byte: the boot stubs' reset, older images
+	CRASH_WHY_DEBUGLINK = 'D',	// the debug link's reboot command
+	CRASH_WHY_KEYRUN = 'K',		// a debug link key run's restart
+	CRASH_WHY_CPS = 'P',		// the codeplug programming port
+	CRASH_WHY_SETTINGS_RESET = 'E',	// a reset to defaults from the menu
+	CRASH_WHY_CRASH = 'C',		// a crash capture's restart (the record says more)
+	CRASH_WHY_CAPTURE_FAULT = 'N',	// a fault inside a capture: no record
+	CRASH_WHY_POWER_KEY = 'W',	// the power key after a standby
+	CRASH_WHY_POWER_OFF = 'O',	// the reset into a standby
+};
+
+static inline bool crash_soft_tagged(uint32_t soft)
+{
+	return (soft & 0xFFFFFF00u) == CRASH_BOOT_SOFT_TAG;
+}
+
+// Every restart software asks for calls this first, so the next start doesn't take it for the watchdog's. A reason
+// already set this run (crash_why) stays
 static inline void hal_crash_soft_mark(void)
 {
-	hal_crash_boot()->soft = CRASH_BOOT_SOFT;
+	crash_boot_t *b = hal_crash_boot();
+	if (!crash_soft_tagged(b->soft))
+		b->soft = CRASH_BOOT_SOFT;
 }
 
 #endif

@@ -125,6 +125,9 @@ typedef struct {
 	// The backlight's default dims after 30 s and never goes off (Settings > Display > Backlight Dim/Off "30s/dim"),
 	// for a mobile on vehicle power; false: dims at 30 s, off at 2 min
 	bool backlight_dims_only;
+	// The key lock is long BACK from Home (long BACK unlocks it, as long QUICK still does), for a radio whose OK key's
+	// hold is held OK (the save) rather than long QUICK; long BACK elsewhere still goes Home. false: long QUICK only
+	bool lock_on_back;
 	// In text entry * types a space (the AnyTone microphones' convention), held it deletes; false: * deletes
 	bool text_star_space;
 	const hal_radio_t *radio;
@@ -136,6 +139,9 @@ typedef struct {
 	// Optional, a board whose modem plays the voice (CAP_MODEM_VOICE, no vocoder): VERSION's codec= for the modem's own
 	// voice code, "<chip>-<software version>" as the modem reports it, "<chip>-unknown" until it answers. NULL: none
 	const char *(*modem_codec)(void);
+	// Optional: true when the modem's software version can't carry the voice of the air modes (P25, NXDN); PTT there
+	// is refused (TXDENY_MODEM_VERSION). NULL, or false: supported, or not known yet
+	bool (*modem_version_unsupported)(void);
 	// True while something the boot screen should cover is still starting (a baseband booting); the UI holds the
 	// splash until it is false, so it must end by itself. NULL: the splash has its fixed time only
 	bool (*boot_busy)(void);

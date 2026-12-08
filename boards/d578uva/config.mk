@@ -11,7 +11,6 @@ CONFIG_DMR ?= y
 # What needs the voice frames on the MCU is not written (below)
 CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
-CONFIG_DMR_PRIVACY ?= n
 # P25 and NXDN: the SCT3258 gives no symbols, so the MCU samples the RF chip's demodulator on PC0 and the soft
 # modem makes them (boards/d578uv/rxtap_d578uv.c); to transmit, the soft modem's samples go out as PWM on PB9 into the
 # RF chip's line input (boards/d578uv/tone_d578uv.c). The MCU has no PCM path to the speaker or from the microphone:
@@ -60,7 +59,6 @@ BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# needs the hotspot (above)
 BOARD_NOT_WRITTEN += SFR	# needs the voice frames on the MCU (above)
 BOARD_NOT_WRITTEN += SFR_DUALPATH_RX	# needs SFR (above)
 BOARD_NOT_WRITTEN += SFR_CWID	# needs SFR (above)
-BOARD_NOT_WRITTEN += DMR_PRIVACY	# scrambles the voice frames on the MCU (above)
 BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe taps an audio chip's PCM path; the voice stays in the baseband here
 BOARD_NOT_WRITTEN += NET_USRP	# needs an audio tap (PCM both ways): the voice stays in the baseband, only receive audio reaches the MCU
 BOARD_REQUIRED := FM

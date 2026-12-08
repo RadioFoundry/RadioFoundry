@@ -123,7 +123,7 @@ typedef struct {
 	uint8_t last_slot_found;
 	uint8_t carrier;	// the last CARRIER_READY sent (0 lost, 1 ready, 2 ready with the phase reversed)
 	uint32_t carrier_sent;	// CARRIER_READY packets sent
-	uint32_t carrier_rearms; // ready held SCT_DMR_CR_REARM_MS with nothing heard: lost, then ready again
+	uint32_t carrier_rearms; // lost, then ready again: ready held SCT_DMR_CR_REARM_MS with nothing heard, or a late carrier
 	bool sending;		// a frame is out, its answer not in yet
 	// The host port is polled, so no interrupt can be lost; what the health keys count (hal_dmr_modem_t.health)
 	// is the same harm seen from here
@@ -132,6 +132,12 @@ typedef struct {
 	uint32_t play_blocks;	// voice blocks of frames the MCU gave the vocoder to play (play_frame)
 	uint32_t rec_frames;	// frames the encoder gave the MCU (rec_begin)
 	uint32_t rec_lost;	// ... of them dropped: the MCU took none for REC_FRAMES frames
+	uint32_t vf_rx;		// voice frames the chip reported in calls (voice_frames on)
+	uint32_t vf_rx_short;	// ... frames of the bursts reported that hadn't come: silence in their place
+	uint32_t vf_tx_blocks;	// blocks of queued frames sent to the modulator
+	uint32_t vf_tx_short;	// ... frames in them the stack hadn't queued: silence in their place
+	uint32_t vf_lost;	// frames dropped with the ring full
+	uint8_t vf_io;		// the vocoder route sent (VOCODER_IO_SET), bit 7 set while voice_frames is on
 	uint32_t pcm_mic;	// microphone blocks the chip sent (pcm_start), each given to the callback
 	uint32_t pcm_spk;	// speaker blocks sent to the chip, each on its request
 	uint32_t pcm_spk_lost;	// ... made but never sent: no request came before the next block replaced it
@@ -152,6 +158,8 @@ typedef struct {
 #define SCT_DMR_CR_HOLD_MS	360
 // CARRIER_READY ready this long with nothing heard (no sync, slot or frame): lost, then ready again (modem-sct.md 3)
 #define SCT_DMR_CR_REARM_MS	2000
+// The ready after a transmission covers a reply this soon; a carrier first heard later gets lost, then ready again
+#define SCT_DMR_CR_LATE_MS	100
 // The start's last field unanswered this long: the chip doesn't take the mode (a fault, sct_health.h). It answers in
 // about 120 ms
 #define SCT_DMR_START_WAIT_MS	1000

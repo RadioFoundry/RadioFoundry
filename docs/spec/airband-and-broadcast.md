@@ -106,7 +106,9 @@ noise_sq tells them apart: on the bench it read 59 to 72 on empty channels and f
 Broadcast FM is wideband FM (about 200 kHz) on a separate chip, so it is a separate receiver (`hal_bcast.h`,
 `board.bcast`, `CAP_BCAST_FM`), not a channel mode. As with the air band, nothing is stored: **an FM channel or the
 VFO tuned inside the broadcast receiver's range** (`board.bcast->lo_khz` to `hi_khz`, 65-108 MHz on the RDA5807M) plays
-on it. The helpers are in `core/radio/radio_bcast.h`. The channel receiver stays on its last frequency, muted.
+on it. The helpers are in `core/radio/radio_bcast.h`. The core keeps the channel receiver's audio off, and a board
+whose speaker gate the broadcast receiver shares must also stop the channel receiver, which otherwise plays under the
+station.
 
 ### 4.2 RDA5807M (drivers/bcast/rda5807m)
 

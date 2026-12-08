@@ -38,13 +38,13 @@ import { tooBig } from "./buildfit.js";
 import { suggestPack, packCode, startCode, startLanguages, startLanguage, setStartLanguage } from "./langsuggest.js";
 import { readBootKey } from "./bootkey.js";
 import { codecSegments, loadCodec, readCodec, saveCodec } from "./codecsave.js";
-import { FakeRadio, simulation, randomBytes, rng } from "./fake.js";
+import { FakeRadio, FakeVersionRadio, simulation, randomBytes, rng } from "./fake.js";
 import { t, tOr, num, LANG, ROOT, HOME, h, download, filePicker, progressBar, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning } from "./dom.js";
 import { stepHistory } from "./stephistory.js";
 import * as c7ui from "./c7000ui.js";
 import * as atui from "./anytoneui.js";
 import { variantWarning, variantVerdict } from "./iapui.js";
-import { groups as variantGroups, recordFor } from "./variant.js";
+import { groups as variantGroups, recordFor, cardForName, variantForBoard } from "./variant.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options } from "./fakec7000.js";
 import { APP_ENTRY } from "./iap.js";
 import { slotBytes, locateCodec } from "./c7000.js";
@@ -484,6 +484,12 @@ const grantedRFoundryPorts = async () => (await serialApi().getPorts()).filter((
 	return i.usbVendorId === RFOUNDRY_USB.usbVendorId && i.usbProductId === RFOUNDRY_USB.usbProductId;
 });
 
+// Practice mode never reaches a real radio: a step its simulated radio doesn't cover connects nothing, rather than
+// open a port the browser granted to the site before (the radio there may be any radio, its channels anyone's)
+function practiceStop() {
+	if (S.sim) throw new Error(t("flash.sim.no_radio"));
+}
+
 async function connectSerial() {
 	// a radio switched off, restarted or put in update mode since: its old port is gone, the browser lists it afresh
 	if (S.link?.s.lost) await dropSerial();
@@ -491,6 +497,7 @@ async function connectSerial() {
 	let stream;
 	if (S.fakeRadio) stream = S.fakeRadio.serialStream();
 	else {
+		practiceStop();
 		if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
 		if (await networkModeSeen() && !(await leaveNetworkMode())) throw new NetworkModeError();
 		const granted = await grantedRFoundryPorts();
@@ -505,6 +512,7 @@ async function connectSerial() {
 // (no prompt). Throws until it is back.
 async function reopenRFoundryPort() {
 	if (S.fakeRadio) return S.fakeRadio.serialStream();
+	practiceStop();
 	const ports = await grantedRFoundryPorts();
 	if (!ports.length) throw new Error("not back yet");
 	return SerialStream.open(ports[ports.length - 1]);
@@ -572,7 +580,7 @@ function serialHelp() {
 	const out = h("div");
 	const check = h("a", { href: "#", class: "small", onclick: async (e) => {
 		e.preventDefault();
-		if (S.fakeRadio) return;
+		if (S.sim) return;
 		if (!usbSupported()) return out.replaceChildren(notice(t("flash.err.no_usb"), "bad"));
 		try {
 			await navigator.usb.requestDevice({ filters: [RFOUNDRY_NET] });
@@ -584,7 +592,7 @@ function serialHelp() {
 	// the switch itself needs no USB chooser: the radio's own page does it (netmode.js), so it is offered at once
 	const offer = h("a", { href: "#", class: "small", onclick: (e) => {
 		e.preventDefault();
-		if (S.fakeRadio) return;
+		if (S.sim) return;
 		const help = networkModeHelp({ found: false });
 		out.replaceChildren(help);
 		help.querySelector("button")?.click();	// this click is the one the tab opens from
@@ -630,6 +638,7 @@ async function connectBootloader() {
 		if (S.fakeRadio.mode !== "bootloader") throw new Error(t("flash.err.not_in_bootloader"));
 		return S.fakeRadio.dfuTransport();
 	}
+	practiceStop();
 	if (!usbSupported()) throw new Error(t("flash.err.no_usb"));
 	let tr;
 	try {
@@ -870,7 +879,7 @@ function next() {
 async function reset() {
 	await dropSerial();
 	for (const b of allBackends()) await b.release?.();
-	const keep = { data: S.data, sim: S.sim, fakeRadio: S.fakeRadio, fakeC7: S.fakeC7 };
+	const keep = { data: S.data, sim: S.sim, fakeRadio: S.fakeRadio, fakeC7: S.fakeC7, fakeVersion: S.fakeVersion };
 	// exactly a fresh load: fields set along the way (buildOptions, keyFromRadio, ...) go, the rest start over
 	for (const k of Object.keys(S)) delete S[k];
 	Object.assign(S, initialState(), keep);
@@ -922,7 +931,9 @@ async function connectForUpdate(status) {
 	let stream = null, link;
 	if (S.fakeRadio) link = await connectSerial();
 	else if (S.fakeC7) link = new Link(stream = S.fakeC7.stream, { timeout: 1200 });
+	else if (S.fakeVersion) link = new Link(stream = S.fakeVersion.stream(), { timeout: 1200 });
 	else {
+		practiceStop();
 		if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
 		if (await networkModeSeen() && !(await leaveNetworkMode())) throw new NetworkModeError();
 		// a port granted before where RadioFoundry answers needs no chooser
@@ -931,19 +942,20 @@ async function connectForUpdate(status) {
 		link = new Link(stream, { timeout: 1200 });
 	}
 	status.replaceChildren(h("p", { class: "muted" }, t("flash.now.connecting")));
-	let p, r;
+	let p, found;
 	try {
 		p = await probe(link);
 		if (!p) throw await noAnswer(link);
-		r = S.data.radios.find((x) => S.data.fb.boards[x.flash.board]?.debuglink_names.includes(p.board));
-		if (!r) throw new Error(t("flash.err.unknown_board", { board: p.board }));
+		found = cardForName(S.data.radios, S.data.fb, p.board);
+		if (!found) throw new Error(t("flash.err.unknown_board", { board: p.board }));
 	} catch (e) {
 		// the port isn't S.link's or the cable session's yet, so dropSerial and dropC7 can't close it: the next Connect
 		// would find it open
 		if (stream && !S.fakeC7) try { await stream.close(); } catch { /* gone */ }
 		throw e;
 	}
-	selectRadio(r);
+	// from here on the record of the board the radio runs: a variant's (its id for the releases and the build record)
+	const r = selectReported(found);
 	optionsFromProbe(p);
 	if (c7ui.isC7000(r, fb())) {
 		c7ui.adoptCable(stream, stream?.port?.getInfo?.() || {}, p);
@@ -1110,7 +1122,7 @@ function updateView() {
 function radioView() {
 	const list = h("div", { class: "choice-grid" }, S.data.radios.map((r) => {
 		const ok = available(r, S.task === "backup" ? "backup" : "install");
-		return h("button", { class: "choice", type: "button", "aria-pressed": String(S.radio?.id === r.id), disabled: !ok,
+		return h("button", { class: "choice", type: "button", "aria-pressed": String((S.card || S.radio)?.id === r.id), disabled: !ok,
 			onclick: () => { selectRadio(r); next(); } },
 		h("img", { src: ROOT + r.image, alt: "" }), h("strong", {}, r.name),
 		h("span", { class: "small muted" }, r.also.join(", ")),
@@ -1123,9 +1135,9 @@ function radioView() {
 			const link = await connectSerial();
 			const p = await probe(link);
 			if (!p) throw await noAnswer(link);
-			const r = S.data.radios.find((x) => S.data.fb.boards[x.flash.board]?.debuglink_names.includes(p.board));
-			if (!r) throw new Error(t("flash.err.unknown_board", { board: p.board }));
-			selectRadio(r);
+			const found = cardForName(S.data.radios, S.data.fb, p.board);
+			if (!found) throw new Error(t("flash.err.unknown_board", { board: p.board }));
+			selectReported(found);
 			optionsFromProbe(p);
 			S.now = await rfoundryNow(link, p);
 			await keyFromRadio(link);
@@ -1151,7 +1163,8 @@ function variantLines(r) {
 }
 
 function selectRadio(r) {
-	if (S.radio && S.radio.id !== r.id) {
+	// S.radio is a variant board's record once its variant is known: the card says whether this is another radio
+	if (S.radio && (S.card || S.radio).id !== r.id) {
 		Promise.resolve(backend().release?.()).then(() => { S.c7 = null; });
 		// another radio's backup is not this one's: its install backs up again and brings back no channels of the other
 		S.backupDone = false;
@@ -1167,6 +1180,20 @@ function selectRadio(r) {
 	S.buildOptions = {};
 	S.variant = null;	// the hardware variant is read from the radio again
 	S.stockRead = null;
+	// a variant picked for this card stays picked, and the page works with its board again (Back to the radio list and
+	// the same card); one picked for another card goes
+	if (r.variants?.some((v) => v.code === S.atChosen)) useVariantBoard(S.atChosen);
+	else S.atChosen = null;
+}
+
+// The card a running radio reported (variant.js cardForName: {card, board}), selected, and the page on the board it
+// runs: the variant that runs that board becomes the pick (S.atChosen), and a variant's board (no card of its own) is
+// the record from here on (useVariantBoard). Returns S.radio
+function selectReported({ card, board }) {
+	const code = variantForBoard(card, board, S.atChosen);
+	if (code) S.atChosen = code;
+	selectRadio(card);	// which applies the pick
+	return S.radio;
 }
 
 // One radio's card can cover boards that are the images of its other hardware variants (board.toml variant_of). Once the variant is known the page works with that board: the card's record with what
@@ -2494,6 +2521,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 	const repick = () => {
 		const pick = button(t("flash.f4.repick_button"), async () => {
 			try {
+				practiceStop();
 				stub.s = await SerialStream.request();
 				await stub.helloWithin(2000, t("flash.c7.write.lost"));
 				stub.attached();
@@ -3308,7 +3336,7 @@ async function main() {
 		app.replaceChildren(notice(t("flash.err.load"), "bad"), reportLine());
 		return;
 	}
-	const backendCtx = { S, next, render, reset, helpLink, useVariantBoard, bringChannels, manualKitLine, fb, flashStarted, flashFinished, flashMark, noteReadout, errorText, analysisOffer, problemNotice, failureNotice, useAdapter,
+	const backendCtx = { S, next, render, reset, helpLink, useVariantBoard, bringChannels, dropSerial, stepsFor, manualKitLine, fb, flashStarted, flashFinished, flashMark, noteReadout, errorText, analysisOffer, problemNotice, failureNotice, useAdapter,
 		stubJson: () => fetch(`${ROOT}data/c7000-stub.json`).then((r) => r.json()) };
 	c7ui.init(backendCtx);
 	atui.init(backendCtx);
@@ -3343,8 +3371,10 @@ async function main() {
 		S.fakeC7.powerOn();
 	} else if (simRadio?.flash.backend === "anytone-update") {
 		// the update mode backend has no profile for simulation() to read: it makes its own simulated radio
-		// (fakeanytone.js, in anytoneui.js) on the first connect, so the page only says the practice mode is on
+		// (fakeanytone.js, in anytoneui.js) on the first connect. RadioFoundry running on it answers the Update's
+		// connect with the board's name (the variant's, #sim=<board>) and nothing more: the update goes through the update mode
 		S.sim = { fb: S.data.fb, radio: simRadio.id, board: simVariant ? simAsk[1] : null };
+		S.fakeVersion = new FakeVersionRadio(S.data.fb.boards[simVariant ? simAsk[1] : simRadio.flash.board].debuglink_names[0]);
 	} else if (simRadio) {
 		S.sim = { ...(await simulation(S.data.fb, simRadio.id)), radio: simRadio.id };
 		S.fakeRadio = new FakeRadio(S.sim, { state: simOpen ? "openfw" : simStock ? "stock" : "rfoundry", spiSize: 0x400000,

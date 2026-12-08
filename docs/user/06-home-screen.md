@@ -102,6 +102,7 @@ once with the deny tone. On a busy channel there is no tone, and the call you ar
 | Radio refused to send | The radio's transmitter refused this transmission, or a P25 or NXDN transmission stopped because the radio's audio path to the transmitter stopped | "Release PTT, try again". If it repeats, restart the radio |
 | Modem refused to send | The DMR chip refused the call, or took it and sent nothing for 1.5 s | "Release PTT, try again". If it repeats, restart the radio |
 | DMR modem is restarting | The DMR chip stopped answering, and the radio restarts the chip | "Release PTT, try again" after a few seconds |
+| Unsupported baseband version | P25 or NXDN on a radio whose DMR chip runs a software version RadioFoundry doesn't support yet | Report the version on the Diagnostics page's `sct sw` line in an issue |
 
 The low and critical battery levels also limit transmitting. See [Battery and power](16-battery-and-power.md).
 

@@ -45,7 +45,7 @@ static band_t bands[] = {
 #endif
 };
 
-// The power levels, per band (measured with a wattmeter; pa_drive in rf_plan.h). The top
+// The power levels, per band (the factory ratings; pa_drive in rf_plan.h). The top
 // differs: 45 W on UHF, 50 W on VHF
 static const char *const power_names[] = { "1W", "10W", "25W", "45W" };
 static const char *const power_names_vhf[] = { "1W", "10W", "25W", "50W" };
@@ -64,7 +64,7 @@ void d578uv_band_220_tx(bool on)
 
 // The front keys (docs/user/23-radios.md, "AT-D578UV keys"). Up and down are the knob and the microphone's Up and Down,
 // so P1 and P2 take the jobs of * and # (QUICK, held: the next zone; CONTEXT, held: the talk target). MENU confirms
-// (held: the key lock, the core's long QUICK) and EXIT goes back (held: Home). P3-P6 and PUSH (the knob's switch) are the side keys below: Settings > Keys and the
+// (held: held OK, the save) and EXIT goes back (held: Home; on Home the key lock, board.lock_on_back). P3-P6 and PUSH (the knob's switch) are the side keys below: Settings > Keys and the
 // codeplug set their press and hold. Defaults: P3 Monitor, P4 A/B (held: dual watch), P5 Power level (held 1.5 s:
 // emergency), P6 VFO/Channel (held: copy to VFO), PUSH confirms as MENU does (held: scan). The serial microphone's
 // keypad: the digits (with their DTMF), '*' and '#' as QUICK and CONTEXT, A/B, and A..D by their printed labels
@@ -77,7 +77,7 @@ void d578uv_band_220_tx(bool on)
 static const keymap_entry_t keymap[] = {
 	{ KEY_P1, ACT_QUICK, ACT_ZONE_UP, false, false, 0 },
 	{ KEY_P2, ACT_CONTEXT, ACT_CONTEXT, false, false, 0 },
-	{ KEY_MENU, ACT_SELECT, ACT_QUICK, false, false, 0 },
+	{ KEY_MENU, ACT_SELECT, ACT_SELECT, false, false, 0 },
 	{ KEY_EXIT, ACT_BACK, ACT_BACK, false, false, 0 },
 	{ KEY_P3, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
 	{ KEY_P4, ACT_AB, ACT_DUAL_WATCH, false, false, 0 },
@@ -101,7 +101,7 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_MIC_STAR, ACT_QUICK, ACT_QUICK, false, false, '*' },
 	{ KEY_MIC_HASH, ACT_CONTEXT, ACT_CONTEXT, false, false, '#' },
 	{ KEY_MIC_AB, ACT_AB, ACT_DUAL_WATCH, false, false, 0 },
-	{ KEY_MIC_PA, ACT_SELECT, ACT_QUICK, false, false, 'A' },
+	{ KEY_MIC_PA, ACT_SELECT, ACT_SELECT, false, false, 'A' },
 	{ KEY_MIC_PB, ACT_ZONE_UP, ACT_ZONE_UP, false, false, 'B' },
 	{ KEY_MIC_PC, ACT_ZONE_DOWN, ACT_ZONE_DOWN, false, false, 'C' },
 	{ KEY_MIC_PD, ACT_BACK, ACT_BACK, false, false, 'D' },
@@ -122,6 +122,7 @@ const board_t board = {
 		(CONFIG_AM_RX ? CAP_AM_RX : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0),
 	.dmr = &sct_dmr_modem,	// start() fails until the baseband has booted
 	.modem_codec = sct_ident_codec,
+	.modem_version_unsupported = sct_ident_version_unsupported,
 	.boot_busy = d578uv_modem_booting,
 #else
 	.caps = CAP_ENCODER | CAP_NO_BATTERY | CAP_LED_RGB | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_AM_RX ? CAP_AM_RX : 0) |
@@ -146,7 +147,8 @@ const board_t board = {
 	.side_key_count = sizeof(side_keys),
 	.quick_label = "P1",
 	.context_label = "P2",
-	.lock_label = "MENU",
+	.lock_label = "EXIT",
+	.lock_on_back = true,
 	.backlight_dims_only = true,
 	.text_star_space = true,
 	.radio = &d578uv_radio,

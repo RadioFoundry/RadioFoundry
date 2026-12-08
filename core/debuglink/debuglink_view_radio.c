@@ -5,6 +5,7 @@
 // roaming)
 #include "config.h"
 #include "board.h"
+#include "crash/crash.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
 #include "radio/beep.h"
@@ -101,8 +102,8 @@ void debuglink_keyrun_service(void)
 		keyrun_restart = false;
 		keyrun_reattach = false;
 		hal_delay_ms(KEYRUN_RESTART_DELAY_MS);	// the reply on its way
-		if (board.system != NULL && board.system->reboot != NULL && radio_get_state() != RS_TX) {
-			(void)board.system->reboot(HAL_REBOOT_NORMAL);
+		if (radio_get_state() != RS_TX) {
+			(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_KEYRUN);
 		}
 	}
 	if (keyrun_reattach) {

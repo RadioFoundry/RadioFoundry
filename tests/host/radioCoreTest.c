@@ -922,6 +922,7 @@ static void rx_signal(uint8_t noise, bool tone_ok)
 }
 
 void storage_lock(void) {}
+bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why) { (void)sys; (void)mode; (void)why; return false; }
 void storage_unlock(void) {}
 void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
@@ -3313,6 +3314,23 @@ static void test_hotspot_session(void)
 	CHECK(mm_naks == 0 && hotspot_running() && sm.hs_tx_hz == 453625000 && sm.dmr_keyed);
 	hs_run(500);
 	CHECK(direct_now() == 0);	// a simplex hotspot keys the board's normal way
+	// A board whose DMR keying takes its receiver (hal_radio_t.dmr_tx_deaf) keys only while the modem transmits, so
+	// it hears the air between the host's calls
+	fake_radio.dmr_tx_deaf = true;
+	hs_run(100);
+	CHECK(!sm.dmr_keyed && !hw.keyed && hw.rx_hz == 453625000);
+	sim.tx_active = true;
+	hs_run(100);
+	CHECK(sm.dmr_keyed && hw.keyed);
+	sim.tx_active = false;
+	hs_run(100);
+	CHECK(!sm.dmr_keyed && !hw.keyed);
+	sim.tx_active = true;	// back to the armed keying for what follows
+	hs_run(100);
+	fake_radio.dmr_tx_deaf = false;
+	sim.tx_active = false;
+	hs_run(100);
+	CHECK(sm.dmr_keyed);
 	// The hotspot's SFR mode (hotspotSfr.c, not linked here: an alternative engine that says it's active) is read by
 	// the board itself at each burst (hal_radio_t.dmr_direct_query): straight from RX while it runs, normal when it stops
 	hotspot_set_alt(&fake_alt);
@@ -7241,6 +7259,43 @@ static void test_modem_voice(void)
 	hear_call(true, 3100, 3107777, 2, 1, false);	// not in the listen list: shown, not played
 	CHECK(d->state == RDMR_RX_OTHER && !hw.audio);
 }
+
+#if CONFIG_DMR_PRIVACY
+// Privacy on a modem that plays the voice itself: the frames through the MCU (HAL_VF_CODEC) while a key is on, so
+// the stack can scramble them. A clear call's frames go to the decoder as heard; an over's come from the encoder
+static hal_dmr_modem_t cv_modem;
+static int cv_vf = -1, cv_played, cv_encoded;
+static void cv_voice_frames(uint8_t mode) { cv_vf = mode; }
+static void cv_play(const uint8_t ambe72[9]) { (void)ambe72; cv_played++; }
+static bool cv_rec(uint8_t ambe72[9]) { memset(ambe72, cv_encoded++ & 0xFF, 9); return true; }
+
+static void test_modem_voice_codec(void)
+{
+	cv_modem = sim_modem;
+	cv_modem.voice_frames = cv_voice_frames;
+	cv_modem.play_frame = cv_play;
+	cv_modem.rec_frame = cv_rec;
+	board.dmr = &cv_modem;
+	dmr_start(false);
+	CHECK(cv_vf == HAL_VF_OFF);
+	req(RREQ_DMR_PRIVACY, (int32_t)((1u << 16) | 7u));
+	CHECK(sm.view.dmr.privacy && cv_vf == HAL_VF_CODEC);
+	hear_call(true, 201, 3101234, 2, 1, true);
+	CHECK(cv_played == 18);
+	run(500);
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(sm.view.state == RS_TX && cv_encoded >= 30);
+	req(RREQ_PTT, 0);
+	run(1000);
+	req(RREQ_DMR_PRIVACY, 0);
+	CHECK(!sm.view.dmr.privacy && cv_vf == HAL_VF_OFF);
+	cv_played = 0;
+	hear_call(true, 201, 3101234, 2, 1, true);
+	CHECK(cv_played == 0);	// the modem plays the call itself
+	board.dmr = &sim_modem;
+}
+#endif
 #endif
 
 // RADIO op 35, the test TX limit (tx_limit.h): flags, a count, the frequencies; bad arguments change nothing
@@ -7636,6 +7691,11 @@ static void test_p25_tx(void)
 	far_stop();
 }
 
+static bool modem_unsupported(void)
+{
+	return true;
+}
+
 static void test_p25_denied(void)
 {
 	radio_p25_stats_t st;
@@ -7659,6 +7719,16 @@ static void test_p25_denied(void)
 	req(RREQ_PTT, 0);
 	run(500);
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed && fair[0].keyed_violations == 0);
+
+	// The modem's software version can't carry the voice: refused before anything is queued, never keyed
+	board.modem_version_unsupported = modem_unsupported;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_MODEM_VERSION && !hw.keyed && !fair[0].on);
+	run(100);
+	CHECK(sm.view.p25.tx == AIR_TX_IDLE && fair[0].qn == 0);
+	req(RREQ_PTT, 0);
+	run(50);
+	board.modem_version_unsupported = NULL;
 
 	// Transmit inhibit
 	sm.set.tx_inhibit = true;
@@ -9308,6 +9378,7 @@ static void test_modem_voice_nxdn(void)
 	board.dmr = &sim_modem;
 	CHECK(!radio_nxdn_modem_voice());	// no play hooks: the DMR side's voice path, as before
 }
+
 #endif
 
 static void test_nxdn_tx(void)
@@ -12441,6 +12512,9 @@ int main(void)
 	test_modem_voice();
 #if CONFIG_NXDN
 	test_modem_voice_nxdn();
+#endif
+#if CONFIG_DMR_PRIVACY
+	test_modem_voice_codec();
 #endif
 	printf("# radioCoreTestModemVoice: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;

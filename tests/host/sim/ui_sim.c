@@ -1441,6 +1441,11 @@ static void load_channel(void)
 	changed();
 }
 
+void sim_lock_on_back(bool on)
+{
+	board.lock_on_back = on;
+}
+
 void sim_worst(bool on)
 {
 	worst = on;

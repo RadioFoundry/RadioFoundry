@@ -53,6 +53,11 @@ boot ROM's 48 ms window, to check that the page's answer sent ahead gets through
 cable that carries the radio's data and none of the page's; a radio with the Baofeng updater enters it when switched on
 with "Hold the Keys and Turn On".
 
+Practice mode never opens a serial port or USB device: a step its simulated radio doesn't cover (Write Channels after
+an AnyTone install, Detect Radio on a radio with no simulated RadioFoundry) connects nothing and says so
+(`practiceStop()` in `app.js`). `site/tests/flasherpage.test.mjs` walks the page in Node (`flasherpage.mjs`: a small DOM,
+the fixtures' data, and serial and USB APIs that count every call) and checks that no call reaches them.
+
 ## The beta notice
 
 The page opens a dialog (`templates/partials/beta_notice.html`, opened by `beta.js`) before anything else: what can
@@ -271,7 +276,11 @@ probes it, and lets the radio's backend take the connection: the STM32 radios ke
 HR_C7000 radios hand the open cable to their connect step (`c7000ui.js` `adoptCable`), which enters the stub without
 asking for the port again. The steps are `update`, then the backend's: `write`, `done` on the STM32 radios (the loader
 route when it can, the bootloader otherwise), `connect`, `check`, `write`, `done` on the HR_C7000 radios, whose check
-reads only the codec slot unless the user asked for a backup. **Edit Build** (or a build the radio can't name) puts
+reads only the codec slot unless the user asked for a backup, and `connect`, `write`, `done` on the AnyTone radios
+(`anytone-update`): the connect step asks for the update mode, naming the keys from the radio's data
+(`flash.bootloader_hold`), and checks the model the update mode answers against the variant the running radio named
+(no variant choice there). In practice mode the running AnyTone radio is `fake.js` `FakeVersionRadio`, which answers
+VERSION alone; its update mode is `fakeanytone.js`. **Edit Build** (or a build the radio can't name) puts
 `build` after `update`. On the HR_C7000 radios an update that keeps the codec runs from the check to the write without
 another click, once per cable session; a failed write, and the step reached by **Back**, wait for the button.
 

@@ -115,6 +115,9 @@ typedef struct {
 	// rx_sleep also works on a DMR channel (a trunked system's power save, dmr-trunking.md 7.13): the modem keeps
 	// running, the receiver is off; waking tunes back and the core restarts the modem's receive
 	bool rx_sleep_dmr;
+	// The DMR keying takes the receiver: from tx() to tx_off() nothing is heard, between bursts too. The hotspot then
+	// keys for each transmission of the modem instead of staying armed between them
+	bool dmr_tx_deaf;
 	// Optional (CAP_AM_RX): tune and receive AM (the air band) instead of FM. Receive only: the core never calls tx()
 	// while AM is on. The board leaves AM at the next rx() or set_mode(). No sub-audio in AM (the core takes
 	// tone_ok as true). In AM status() reports noise on the squelch's scale (larger = weaker) from whichever of its
