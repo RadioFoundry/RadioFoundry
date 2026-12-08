@@ -117,26 +117,11 @@ static inline bool pa_220_calibrated(const uint8_t low[6], const uint8_t mid[6])
 	return !low_flat || !mid_flat;
 }
 
-// The PA DAC word (12 bits) for power level 0-3 from the factory value for that level and frequency (8 bits, 0 = none),
-// as measured with a wattmeter: the factory rows put out 1.5-2 times their ratings. The lowest level follows the
-// absolute drive at the bottom of the PA's curve, so it is a measured word at the band's reference frequency (the
-// power table's reference cell, where the factory value equals the level's base) plus the factory's offset from that
-// cell (factory - base, x16): that held the power within 0.6 dB on VHF and 2.7 dB on UHF, where the word alone moved
-// 4.3 and 12.1 dB (relative, at 1 W into the SDR bench). The others are the factory value scaled, which holds the
-// measured power to 0.5 dB. 0 where the factory value is 0
-static inline uint16_t pa_drive(bool uhf, uint8_t level, uint8_t factory, uint8_t base)
+// The PA DAC word (12 bits) for power level 0-3: the factory value for that level and frequency (8 bits) x16, every
+// level, so each one carries its factory calibration. 0 where the factory value is 0 (no transmission)
+static inline uint16_t pa_drive(uint8_t level, uint8_t factory)
 {
-	static const uint16_t low[2] = { 304u, 316u };			// VHF, UHF: 1 W at the reference frequency
-	static const uint16_t scale[2][3] = { { 865u, 890u, 800u },	// VHF 10, 25, 50 W, per mille of the factory
-					      { 865u, 883u, 894u } };	// UHF 10, 25, 45 W
-	if (factory == 0 || level > 3u) {
-		return 0;
-	}
-	if (level == 0) {
-		int32_t d = (int32_t)low[uhf] + 16 * ((int32_t)factory - base);
-		return (uint16_t)(d < 16 ? 16 : d);
-	}
-	return (uint16_t)(((uint32_t)factory * 16u * scale[uhf][level - 1u] + 500u) / 1000u);
+	return level > 3u ? 0u : (uint16_t)(factory * 16u);
 }
 
 // --- The DMR modulator's gain by frequency. The VCO's modulation sensitivity changes across a band, so the

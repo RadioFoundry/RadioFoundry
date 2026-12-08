@@ -99,24 +99,21 @@ static void test_trim_tx(void)
 	CHECK(trim_tx(F10(145), 3, 0x96, 0x91) == 0x91);
 }
 
-// The drives measured at 446.050 and 146.535 MHz from those frequencies' factory values
+// The drives at 446.050 and 146.535 MHz from those frequencies' factory values
 static void test_pa_drive(void)
 {
-	CHECK(pa_drive(true, 0, 24, 24) == 316);
-	CHECK(pa_drive(true, 1, 89, 89) == 1232);
-	CHECK(pa_drive(true, 2, 140, 140) == 1978);
-	CHECK(pa_drive(true, 3, 185, 185) == 2646);
-	CHECK(pa_drive(false, 0, 23, 23) == 304);
-	CHECK(pa_drive(false, 1, 65, 65) == 900);
-	CHECK(pa_drive(false, 2, 100, 100) == 1424);
-	CHECK(pa_drive(false, 3, 156, 156) == 1997);
-	// The lowest level: the 1 W word plus the factory's offset from its reference cell (factory - base), x16
-	CHECK(pa_drive(true, 0, 38, 24) == 540);	// 400 MHz: 14 above the reference
-	CHECK(pa_drive(false, 0, 21, 23) == 272);	// 137 MHz: 2 below
-	CHECK(pa_drive(false, 0, 1, 23) == 16);		// never under 16
-	CHECK(pa_drive(true, 0, 0, 0) == 0);	// no calibration: no transmission
-	CHECK(pa_drive(true, 2, 0, 0) == 0);
-	CHECK(pa_drive(true, 4, 100, 100) == 0);
+	CHECK(pa_drive(0, 24) == 384);
+	CHECK(pa_drive(1, 89) == 1424);
+	CHECK(pa_drive(2, 140) == 2240);
+	CHECK(pa_drive(3, 185) == 2960);
+	CHECK(pa_drive(0, 23) == 368);
+	CHECK(pa_drive(1, 65) == 1040);
+	CHECK(pa_drive(2, 100) == 1600);
+	CHECK(pa_drive(3, 156) == 2496);
+	CHECK(pa_drive(0, 38) == 608);		// 400 MHz: the factory's Low there, unscaled
+	CHECK(pa_drive(0, 0) == 0);		// no calibration: no transmission
+	CHECK(pa_drive(2, 0) == 0);
+	CHECK(pa_drive(4, 100) == 0);
 }
 
 // The DMR modulator's gain from a radio's calibration (word 0x0DAC; VHF points 0x176B 0x122A 0x0E20, UHF 0x0804

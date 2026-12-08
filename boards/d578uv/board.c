@@ -45,7 +45,7 @@ static band_t bands[] = {
 #endif
 };
 
-// The power levels, per band (measured with a wattmeter; pa_drive in rf_plan.h). The top
+// The power levels, per band (the factory ratings; pa_drive in rf_plan.h). The top
 // differs: 45 W on UHF, 50 W on VHF
 static const char *const power_names[] = { "1W", "10W", "25W", "45W" };
 static const char *const power_names_vhf[] = { "1W", "10W", "25W", "50W" };

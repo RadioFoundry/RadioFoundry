@@ -28,7 +28,7 @@
 // microphone meanwhile (inferred).
 //
 // Transmit on f: both side A chips off, chip 0 retuned to f with its TX constants and drive, then keyed; the PA level is
-// PA4's DAC from the factory calibration (NAND, 7), corrected by the wattmeter table (tx_drive_level). TX is refused
+// PA4's DAC from the factory calibration (NAND, 7), every level as the factory set it (tx_drive_level). TX is refused
 // without a valid calibration block and outside the bands.
 //
 // DMR transmit: tx() keys chip 0 once with the digital set and it stays keyed until tx_off(); only the PA follows
@@ -1014,8 +1014,7 @@ static uint8_t band_level(uint32_t hz, uint8_t level)
 static uint16_t tx_drive_level(uint32_t hz, uint8_t level)
 {
 	level = band_level(hz, level);
-	bool uhf = hz > UHF_FROM_HZ;
-	return pa_drive(uhf, level, tx_dac(hz, level), level <= 3u ? (uhf ? cal_uhf : cal_vhf)[BLK_PWR + level] : 0);
+	return pa_drive(level, tx_dac(hz, level));
 }
 
 static bool tx_drive(uint16_t drive)
@@ -1024,6 +1023,24 @@ static bool tx_drive(uint16_t drive)
 		return false;
 	}
 	drive_next = drive;
+	return true;
+}
+
+// The PA drive sweep (radio/pa_sweep.h): the top level's drive at the FM transmission's frequency, 0 when not
+// transmitting FM; the DAC moves at once and stays where the sweep leaves it until tx_off()
+static uint16_t fm_top;
+
+static uint16_t tx_drive_top(void)
+{
+	return fm_top;
+}
+
+static bool tx_drive_now(uint16_t drive)
+{
+	if (fm_top == 0u || drive > 0xFFFu) {
+		return false;
+	}
+	mcu_dac_write(0, drive);
 	return true;
 }
 
@@ -2588,6 +2605,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	chip1_gpio(GPIO_B_RX_TAP, 0);
 	hal_delay_ms(10);
 	mcu_dac_write(0, dac);
+	fm_top = air ? 0u : tx_drive_level(hz, 3u);
 	// The PA enable toggled three times 2 ms apart, then held
 	for (int i = 0; i < 3; i++) {
 		mcu_pin_write(PIN_TX_ENABLE, true);
@@ -2748,6 +2766,7 @@ static void tx_off(void)
 	uint32_t fall_us = burst_fall_us;	// before the disarm: no edge counts after it
 #endif
 	drive_next = 0;		// the override is for one transmission
+	fm_top = 0;
 #if CONFIG_DMR
 	burst_disarm();
 	dmr_listen_first = false;
@@ -3176,5 +3195,7 @@ const hal_radio_t d578uv_radio = {
 #endif
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
+	.tx_drive_top = tx_drive_top,
+	.tx_drive_now = tx_drive_now,
 	.mic_gain = mic_gain,
 };
