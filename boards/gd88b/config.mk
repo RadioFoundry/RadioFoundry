@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 # GD-88 SoC B feature defaults. B runs no radio core: analog FM and DMR receive, the link to A and the watchdog. Every
-# other switch is off and listed as unsupported, one a line with the reason: B has no display, keys, host port,
-# transmitter or storage, so what needs one runs on A. ci's maximal configuration is this one.
+# other switch is off and listed, one a line with the reason: unsupported where B has no display, keys, host port,
+# transmitter or storage, so what needs one runs on A; not written where B's receiver could. ci's maximal
+# configuration is this one.
 # USB and USB_NETWORK are the platform's (platform/hrc7000/config.mk)
 CONFIG_FM ?= y
 CONFIG_SUBTONE ?= y
@@ -75,12 +76,12 @@ BOARD_UNSUPPORTED += APRS	# the air band, broadcast tuner and APRS are SoC A's
 BOARD_UNSUPPORTED += APRS_RX	# the air band, broadcast tuner and APRS are SoC A's
 BOARD_UNSUPPORTED += APRS_IGATE	# the air band, broadcast tuner and APRS are SoC A's
 BOARD_UNSUPPORTED += GPS_SKY	# the GPS receiver and APRS are SoC A's
-BOARD_UNSUPPORTED += P25	# B runs no radio core: SoC A runs P25 and NXDN on its own modem
-BOARD_UNSUPPORTED += P25_TRUNK	# B runs no radio core: SoC A runs P25 and NXDN on its own modem
-BOARD_UNSUPPORTED += NXDN	# B runs no radio core: SoC A runs P25 and NXDN on its own modem
+BOARD_NOT_WRITTEN += P25	# B's receiver can; B's app and the link to A take FM and DMR only so far (A alternates)
+BOARD_NOT_WRITTEN += P25_TRUNK	# with P25 on B
+BOARD_NOT_WRITTEN += NXDN	# B's receiver can; B's app and the link to A take FM and DMR only so far (A alternates)
 BOARD_UNSUPPORTED += AIR_RAW	# B has no host port, only the link to A (UART3)
-# Every unsupported switch defaults off, read before the platform's defaults (CONFIG_HOSTLINK among them)
-$(foreach f,$(BOARD_UNSUPPORTED),$(eval CONFIG_$(f) ?= n))
+# Every unsupported or not written switch defaults off, read before the platform's defaults (CONFIG_HOSTLINK among them)
+$(foreach f,$(BOARD_UNSUPPORTED) $(BOARD_NOT_WRITTEN),$(eval CONFIG_$(f) ?= n))
 # The receiver is the board: FM always (a configuration without DMR is still a receiver)
 BOARD_REQUIRED := FM
 # With DMR: the platform's linker script with the codec window at the top of SRAM and the modem SRAM table window
