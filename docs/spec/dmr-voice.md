@@ -52,7 +52,8 @@ PTT sends to, in order:
 1. the reply target while the reply window runs: after a call we played, its talkgroup (group call) or its caller
    (private call to us); after our own call, its target again. The window is the codeplug's group or private call
    hang time (rounded up to whole seconds, at most 30 s), or 10 s when the codeplug has none; the reply time setting
-   (`reply_s`, 0 to 30 s, Settings > Talk & listen) replaces the codeplug's for both. BACK on Home ends it.
+   (`reply_s`, 0 to 30 s, Settings > Talk & listen) replaces the codeplug's for both. BACK on Home ends it, and so
+   does a zone or VFO scan moving on from the stop it was heard on, a skip included (#1515); dual watch keeps it.
 2. a talk target chosen for now: a typed ID or talkgroup, a codeplug contact (with its timeslot override), or "call
    back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). It lasts
    until the channel changes or it is cleared.
