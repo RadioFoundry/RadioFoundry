@@ -144,6 +144,7 @@ int sfrUserRxColorCode(const sfrConfig_t *cfg, uint8_t rxCC);
 #define SFR_BURST_FLAG_MCU_CRC		0x01		// the payload has its CRC and mask: the HR-C6000 sends it as is
 #define SFR_BURST_FLAG_NET			0x02		// from the network (hotspot), not repeated from RF
 
+#define SFR_BURST_PAYLOAD_MAX		27			// voice 27, data up to 24
 #define SFR_VOICE_LENGTH			27			// three AMBE frames
 #define SFR_LC_LENGTH				9
 
@@ -153,7 +154,7 @@ typedef struct
 	uint8_t type;				// voice: burst A-F 0-5; data: DMR_TYPE_xxx (voice LC header, terminator, CSBK, data, idle)
 	uint8_t length;				// payload bytes: 27 voice, 12 / 18 / 24 data
 	uint8_t flags;				// SFR_BURST_FLAG_xxx
-	uint8_t payload[SFR_VOICE_LENGTH];
+	uint8_t payload[SFR_BURST_PAYLOAD_MAX];
 } sfrBurst_t;
 
 typedef enum
@@ -183,6 +184,7 @@ typedef struct
 	sfrConfig_t cfg;
 
 	sfrBurst_t  queue[SFR_QUEUE_SIZE];
+	uint8_t     queuedRfLc[SFR_QUEUE_SIZE][SFR_LC_LENGTH];// LC owned by each queued RF voice burst
 	uint8_t     head;			// next out
 	uint8_t     count;
 

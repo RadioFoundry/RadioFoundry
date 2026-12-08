@@ -57,8 +57,9 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
     decision per outbound slot; a gap inside an inbound call (a burst missed) is `DMR_BURST_EMPTY`: the slot stays
     empty and is received, never an idle burst, which corrupts the inbound burst decoded next to it (gotchas 14.4,
     `sfr.tx_gaps`); a burst heard while such placeholders wait in the modem takes the oldest one's slot (`tx_fill`),
-    so it still goes out 90 ms later; idle bursts only in the hang and a network stream's gaps; `DMR_EV_TX_REJECTED`
-    unkeys.
+    so it still goes out 90 ms later; each queued RF voice burst keeps its call's LC, so a colliding talker's header
+    cannot replace the embedded LC before playout (ETSI TS 102 361-1 7.1.3.0, TS 102 361-2 5.1.1.2); idle bursts only
+    in the hang and a network stream's gaps; `DMR_EV_TX_REJECTED` unkeys.
 - **Idle beacon** (optional, off by default): with the radio setting `rpt_beacon` on, the runner keys its outbound
   with idle bursts for `roam_beacon_len_s` every `roam_beacon_s` while it carries nothing, so roaming radios can
   measure the site (`sfrRunnerSetBeacon`, `hotspot_sfr_set_beacon`; `dmr-roaming.md` 7). Traffic has priority. The

@@ -40,19 +40,6 @@ static uint8_t to_family(uint8_t sfr_sync)
 	}
 }
 
-static void hash_payload(const uint8_t *p, uint8_t len, uint8_t out[4])
-{
-	uint32_t h = 2166136261u;	// FNV-1a
-
-	for (uint8_t i = 0; i < len; i++) {
-		h = (h ^ p[i]) * 16777619u;
-	}
-	out[0] = (uint8_t)h;
-	out[1] = (uint8_t)(h >> 8);
-	out[2] = (uint8_t)(h >> 16);
-	out[3] = (uint8_t)(h >> 24);
-}
-
 #define FIFO_IDLE	0xFF	// fifo[]: an idle burst
 #define FIFO_EMPTY	0xFE	// fifo[]: a placeholder (DMR_BURST_EMPTY) a burst may take (tx_fill)
 
@@ -61,9 +48,11 @@ static uint8_t remember_sent(sfrRunner_t *r, const sfrBurst_t *b)
 {
 	sfrRunnerSent_t *s = &r->sent[r->sent_next];
 	uint8_t idx = r->sent_next;
+	uint8_t length = (b->length <= sizeof(s->payload)) ? b->length : sizeof(s->payload);
 
 	r->sent_next = (uint8_t)((r->sent_next + 1) % SFR_RUNNER_ECHO_NUM);
-	hash_payload(b->payload, b->length, s->hash);
+	memcpy(s->payload, b->payload, length);
+	s->length = b->length;
 	s->kind = b->kind;
 	s->type = b->type;
 	s->ms = 0;
@@ -98,14 +87,11 @@ static void aired(sfrRunner_t *r, uint32_t now_ms)
 // The chip reports what we sent as heard, in empty inbound slots (gotchas 14.2): same kind, position and payload
 static bool is_echo(const sfrRunner_t *r, const sfrBurst_t *b, uint32_t now_ms)
 {
-	uint8_t h[4];
-
-	hash_payload(b->payload, b->length, h);
 	for (int i = 0; i < SFR_RUNNER_ECHO_NUM; i++) {
 		const sfrRunnerSent_t *s = &r->sent[i];
 
-		if ((s->ms != 0) && ((now_ms - s->ms) < SFR_RUNNER_ECHO_MS) && (s->kind == b->kind) &&
-		    (s->type == b->type) && (memcmp(s->hash, h, 4) == 0)) {
+		if ((s->length <= sizeof(s->payload)) && (s->ms != 0) && ((now_ms - s->ms) < SFR_RUNNER_ECHO_MS) && (s->kind == b->kind) &&
+		    (s->type == b->type) && (s->length == b->length) && (memcmp(s->payload, b->payload, b->length) == 0)) {
 			return true;
 		}
 	}
@@ -383,7 +369,7 @@ static bool to_sfr_burst(sfrRunner_t *r, const dmr_burst_t *b, bool keyed, sfrBu
 		memcpy(s->payload, b->payload, SFR_VOICE_LENGTH);
 		return true;
 	}
-	if ((b->kind > DMR_BURST_RATE_1_DATA) || (b->len > SFR_VOICE_LENGTH)) {
+	if ((b->kind > DMR_BURST_RATE_1_DATA) || (b->len > SFR_BURST_PAYLOAD_MAX)) {
 		return false;
 	}
 	s->kind = SFR_BURST_DATA;

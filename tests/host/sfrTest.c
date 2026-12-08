@@ -10,8 +10,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include "dmr/sfr.h"
+#include "dmr/sfrRunner.h"
 #include "dmr/dmrData.h"
 #include "dmr/fec/dmrFec.h"
+#include "dmr/call/dmr_lc.h"
 
 static int failures = 0;
 
@@ -60,6 +62,38 @@ static sfrConfig_t repeaterConfig(uint8_t role, uint8_t framing, uint8_t inbound
 	sfrConfigBuild(&s, 1, 0, &cfg);
 	return cfg;
 }
+
+static bool runnerTxBegin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
+{
+	(void)timing;
+	(void)ts;
+	(void)access;
+	return true;
+}
+
+static bool runnerTxQueue(const dmr_tx_burst_t *b)
+{
+	(void)b;
+	return true;
+}
+
+static uint8_t runnerTxQueueSpace(void)
+{
+	return SFR_RUNNER_IN_MODEM;
+}
+
+static void runnerTxEnd(void) {}
+static void runnerTxAbort(void) {}
+static void runnerSetEmbeddedLc(const uint8_t lc[SFR_LC_LENGTH]) { (void)lc; }
+
+static const hal_dmr_modem_t runnerModem = {
+	.tx_begin = runnerTxBegin,
+	.tx_queue = runnerTxQueue,
+	.tx_queue_space = runnerTxQueueSpace,
+	.tx_end = runnerTxEnd,
+	.tx_abort = runnerTxAbort,
+	.set_embedded_lc = runnerSetEmbeddedLc,
+};
 
 static void testChannelEncoding(void)
 {
@@ -245,6 +279,103 @@ static void testEngineRepeat(void)
 	// Extra terminators after the call aren't repeated, and don't make it busy again
 	b = data(DMR_TYPE_TERMINATOR_LC, LC1);
 	CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, t + 60) == SFR_RX_IGNORED, "extra terminator");
+}
+
+static void testEngineEmbeddedOwner(void)
+{
+	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_RPT_STANDARD, SFR_FRAMING_MS, 0);
+	sfrEngine_t e;
+	sfrBurst_t b, out;
+
+	sfrEngineInit(&e, &cfg);
+	b = data(DMR_TYPE_VOICE_LC_HEADER, LC1);
+	CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, 0) == SFR_RX_REPEATED, "talker A header");
+	b = voice(0, 0xA1);
+	CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, 60) == SFR_RX_REPEATED, "talker A voice A");
+	CHECK(sfrEngineOutboundSlot(&e, 90, &out) == SFR_TX_BURST, "talker A header sent");
+	b = data(DMR_TYPE_VOICE_LC_HEADER, LC2);
+	CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, 120) == SFR_RX_REPEATED, "talker B header collision");
+	CHECK(sfrEngineOutboundSlot(&e, 150, &out) == SFR_TX_BURST && out.kind == SFR_BURST_VOICE &&
+	      memcmp(sfrEngineTxLc(&e), LC1, SFR_LC_LENGTH) == 0, "talker A voice A keeps talker A LC");
+}
+
+static void testRunnerEchoHashCollision(void)
+{
+	static const uint8_t sent[SFR_VOICE_LENGTH] = {
+		0xC5, 0x05, 0xF3, 0x3D, 0x10, 0xB0, 0x4E, 0x3B, 0x9D,
+		0x7D, 0x64, 0xCE, 0xEE, 0x94, 0x3D, 0xC1, 0x60, 0xAD,
+		0x09, 0x68, 0xE2, 0x4B, 0xE1, 0xA4, 0x6B, 0x28, 0xFA,
+	};
+	static const uint8_t received[SFR_VOICE_LENGTH] = {
+		0x7C, 0xCE, 0x86, 0x06, 0x51, 0x13, 0xCA, 0x78, 0x27,
+		0x91, 0x80, 0x57, 0xA0, 0x96, 0xB9, 0xE5, 0x38, 0x8F,
+		0x0E, 0x7F, 0x11, 0x27, 0xC5, 0x8A, 0x8E, 0x6A, 0xB0,
+	};
+	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_RPT_STANDARD, SFR_FRAMING_MS, 0);
+	sfrRunner_t r;
+	sfrBurst_t out = voice(0, 0);
+	dmr_burst_t in;
+
+	sfrRunnerStart(&r, &runnerModem, &cfg, NULL);
+	memcpy(out.payload, sent, sizeof(sent));
+	CHECK(sfrRunnerNetBurst(&r, &out, 1000) == 0, "outbound voice accepted");
+	sfrRunnerPoll(&r, 1000);
+	sfrRunnerEvent(&r, DMR_EV_TX_SLOT_STARTED, NULL, 1030);
+
+	memset(&in, 0, sizeof(in));
+	in.kind = DMR_BURST_VOICE_LC_HEADER;
+	in.sync = DMR_SYNC_MS;
+	in.cc = 1;
+	in.ts = 1;
+	in.crc_ok = true;
+	in.in_step = true;
+	in.lc_valid = true;
+	in.len = 12;
+	memcpy(in.lc, LC1, sizeof(LC1));
+	dmr_lc_encode_full(LC1, DMR_RS_MASK_VOICE_HEADER, in.payload);
+	sfrRunnerEvent(&r, DMR_EV_BURST_RX, &in, 1040);
+
+	memset(&in, 0, sizeof(in));
+	in.kind = DMR_BURST_VOICE;
+	in.voice_index = 0;
+	in.sync = DMR_SYNC_MS;
+	in.cc = 1;
+	in.ts = 1;
+	in.crc_ok = true;
+	in.in_step = true;
+	in.len = SFR_VOICE_LENGTH;
+	memcpy(in.payload, received, sizeof(received));
+	sfrRunnerEvent(&r, DMR_EV_BURST_RX, &in, 1100);
+
+	CHECK(r.stats.rx_repeated == 2 && r.stats.rx_echo == 0,
+	      "a new voice burst with the echo's hash is repeated");
+}
+
+static void testRunnerEchoPayloadBounds(void)
+{
+	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_RPT_STANDARD, SFR_FRAMING_MS, 0);
+	sfrRunner_t r;
+	sfrBurst_t out = voice(0, 0);
+	dmr_burst_t in;
+
+	sfrRunnerStart(&r, &runnerModem, &cfg, NULL);
+	out.length = SFR_BURST_PAYLOAD_MAX + 1;
+	CHECK(sfrRunnerNetBurst(&r, &out, 1000) == 0, "outbound burst accepted");
+	sfrRunnerPoll(&r, 1000);
+	CHECK(r.sent[0].length == SFR_BURST_PAYLOAD_MAX + 1, "oversized length is preserved as invalid");
+	sfrRunnerEvent(&r, DMR_EV_TX_SLOT_STARTED, NULL, 1030);
+
+	memset(&in, 0, sizeof(in));
+	in.kind = DMR_BURST_VOICE;
+	in.voice_index = 0;
+	in.sync = DMR_SYNC_MS;
+	in.cc = 1;
+	in.ts = 1;
+	in.crc_ok = true;
+	in.in_step = true;
+	in.len = SFR_VOICE_LENGTH;
+	sfrRunnerEvent(&r, DMR_EV_BURST_RX, &in, 1040);
+	CHECK(r.stats.rx_echo == 0, "oversized payload is not matched by its stored prefix");
 }
 
 static void testEngineLossAndTot(void)
@@ -841,6 +972,9 @@ int main(void)
 	testSync();
 	testDedup();
 	testEngineRepeat();
+	testEngineEmbeddedOwner();
+	testRunnerEchoHashCollision();
+	testRunnerEchoPayloadBounds();
 	testEngineLossAndTot();
 	testEngineNetwork();
 	testMmdvm();
