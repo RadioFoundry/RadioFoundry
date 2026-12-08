@@ -4236,18 +4236,31 @@ static void test_sig_fm(void)
 	req(RREQ_PTT, 0);
 	run(300);
 	board.radio = &fake_radio;
-	// ... and on a board whose DMR beeps can't sound on air too: that limit is the DMR engine's, FM keys no such gate
+	// ... and on a board whose speaker is silent while FM transmits (CAP_BEEP_NOT_ON_AIR, #1561): the tone plays
+	// first, as the DMR talk permit does, and the transmitter keys once it is done. Let go during it: nothing is sent
 	uint32_t caps = board.caps;
 	board.caps |= CAP_BEEP_NOT_ON_AIR;
 	start();
 	settings(set_sig_begin_local);
+	int keyed = hw.tx_calls;
 	beep_get_stats(&b0);
 	req(RREQ_PTT, 1);
-	run(50);
+	run(20);
 	beep_get_stats(&b1);
-	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1);
+	CHECK(sm.view.state != RS_TX && b1.played == b0.played + 1 && hw.tx_calls == keyed);
+	run(SIG_MAX_MS + 100);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == keyed + 1 && b1.played == b0.played + 1);
 	req(RREQ_PTT, 0);
 	run(100);
+	start();
+	settings(set_sig_begin_local);
+	keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(20);
+	req(RREQ_PTT, 0);
+	run(SIG_MAX_MS + 100);
+	CHECK(sm.view.state != RS_TX && hw.tx_calls == keyed && sm.fm_lead_wait_ms == 0);
 	board.caps = caps;
 	// ... and not on a no-beep channel
 	start();
