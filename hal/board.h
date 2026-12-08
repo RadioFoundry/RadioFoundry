@@ -128,7 +128,8 @@ typedef struct {
 	// The key lock is long BACK from Home (long BACK unlocks it, as long QUICK still does), for a radio whose OK key's
 	// hold is held OK (the save) rather than long QUICK; long BACK elsewhere still goes Home. false: long QUICK only
 	bool lock_on_back;
-	// In text entry * types a space (the AnyTone microphones' convention), held it deletes; false: * deletes
+	// In text entry * types a space and 0 starts at + (the AnyTone keypads' printed signs), held * deletes; false:
+	// * deletes and 0 starts at the space
 	bool text_star_space;
 	const hal_radio_t *radio;
 	const hal_power_t *power;

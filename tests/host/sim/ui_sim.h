@@ -68,6 +68,8 @@ void sim_set_fit_hook(void (*hook)(const char *src, const char *out));
 void sim_worst(bool on);
 // The board locks with long Back from Home (board.lock_on_back), until set back; sim_reset leaves it
 void sim_lock_on_back(bool on);
+// In text entry * types a space and 0 starts at + (board.text_star_space), until set back; sim_reset leaves it
+void sim_star_space(bool on);
 
 // The layout check: problems on the screen as last drawn. A text outside the safe area, a text its box (clip) cuts,
 // two texts on top of each other, a box drawn over part of a text. Each problem is one line of text

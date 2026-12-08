@@ -785,7 +785,7 @@ microphone works on a radio; the plain one is untested.
 | **B**, **C** (ZONE) | next zone, previous zone |
 | **D** (EXIT) | **Back** |
 
-In text entry **\*** (**P1** too) types a space, as on AnyTone's own microphones; held, it deletes. The **Key Lock**
+In text entry **\*** (**P1** too) types a space, as on AnyTone's own microphones; held, it deletes. **0** starts at `+`, the sign printed on it. The **Key Lock**
 switch on the side has no effect yet. On the keypad microphone, **R/T** shows each side receiving or
 transmitting and **MAIN** the selected side.
 
