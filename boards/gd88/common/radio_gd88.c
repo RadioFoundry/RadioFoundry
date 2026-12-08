@@ -30,6 +30,7 @@
 #include "rf/superhet/superhet_chips.h"
 #include "modem/hrc7000/hrc7000.h"
 #include "audio_pcm.h"
+#include "dsp/miclimit.h"
 #include "audio/afsk_tonegen/afsk_tonegen.h"
 #if CONFIG_DMR && GD88_TX && CONFIG_SFR
 #include "rx2/rx2_dmr.h"
@@ -72,6 +73,12 @@
 // measured at the speaker, its level stops following the gain above about +6 dB and the sound distorts from 0 dB up
 #ifndef GD88_VOL_TOP_DB
 #define GD88_VOL_TOP_DB		0
+#endif
+// Decoded digital voice (DMR, NXDN, P25) on top of the volume: a call's speech decodes well under the full scale the
+// steps were set on, and users heard it at a third of FM's loudness. The gain goes on the samples through a peak
+// limiter (hrc_audio_pcm_spk_boost), so loud peaks stay under full scale instead of clipping at the line out
+#ifndef GD88_VOICE_BOOST_DB
+#define GD88_VOICE_BOOST_DB	9
 #endif
 // FM's level on the same steps: the main chip's AF DAC held at GD88_FM_DAC, its AF gains at vol_db + GD88_FM_TOP_DB.
 // Set so that one speech clip plays about as loud on both at every step, measured at the speaker by microphone: DMR
@@ -343,6 +350,7 @@ static void init(void)
 	vol_db = (int8_t)vol_level_db(vol_step(vol_pct));
 	modem.dac_gain = hrc7000_dac_code(vol_db);	// the power-on init writes it
 	hrc_audio_pcm_spk_gain(hrc7000_sample_gain_q15(vol_db));
+	hrc_audio_pcm_spk_boost(miclimit_db_q8(GD88_VOICE_BOOST_DB));
 	hrc7000_power_on_init(&modem, gd88_cal_tx_center(), GD88_MIC_GAIN_DB);
 	write_bias(BIAS_DEFAULT_HZ);
 
@@ -1032,6 +1040,7 @@ static void pcm_gain(void)
 		hrc7000_set_dac_gain(&modem, hrc7000_dac_code(db));	// the init sets it from vol_pct before then
 	}
 	hrc_audio_pcm_spk_gain(hrc7000_sample_gain_q15(db));
+	hrc_audio_pcm_spk_boost(beep_only ? MICLIMIT_UNITY : miclimit_db_q8(GD88_VOICE_BOOST_DB));
 	hrc_irq_restore(s);
 }
 
