@@ -82,6 +82,17 @@ static void ui_rest(void)
 void ui_crit_enter(void) { taskENTER_CRITICAL(); }
 void ui_crit_exit(void) { taskEXIT_CRITICAL(); }
 
+void ui_brightness_override(uint8_t pct)
+{
+	brightness_override = pct;
+}
+
+static uint8_t brightness(void)
+{
+	uint8_t o = brightness_override;
+	return o != 0 ? o : ui_app_brightness();
+}
+
 static void set_backlight(uint8_t pct)
 {
 #if CONFIG_BACKLIGHT_TEST
@@ -94,20 +105,9 @@ static void set_backlight(uint8_t pct)
 	if (pct != backlight_now) {
 		backlight_now = pct;
 		board.display->set_backlight(pct);
-		if (board.display->set_key_light != NULL)
-			board.display->set_key_light(batt_key_light(pct, ui_app_brightness()));
+		if (board.display->set_key_light != NULL)	// lit at the level in effect, override included
+			board.display->set_key_light(batt_key_light(pct, brightness()));
 	}
-}
-
-void ui_brightness_override(uint8_t pct)
-{
-	brightness_override = pct;
-}
-
-static uint8_t brightness(void)
-{
-	uint8_t o = brightness_override;
-	return o != 0 ? o : ui_app_brightness();
 }
 
 // What a key or start-up wakes the light to: the set brightness, or the low battery cap. Full first and the cap in

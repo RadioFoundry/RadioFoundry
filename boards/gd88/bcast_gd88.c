@@ -2,8 +2,9 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-88 SoC A broadcast FM receiver: the RDA5807-class tuner at 7-bit 0x11 on the bit-banged I2C pair PTA7 / PTA8
 // as the board's hal_bcast_t. The chip, its register shadows and the HAL are shared
-// (drivers/bcast/rda5807m); this file is the wiring only. The tuner has no enable line; its audio goes through the
-// chain's source bit 6 and the amplifier (paths_gd88.c)
+// (drivers/bcast/rda5807m); this file is the wiring only. The tuner has no enable line of its own: the HAL's enable
+// hook holds PTC18 low while the tuner is powered (gd88_bcast_power); its audio goes through the chain's source bit 6
+// and the amplifier (paths_gd88.c)
 #include "gd88.h"
 #include "config.h"
 
