@@ -899,6 +899,7 @@ static void rx_signal(uint8_t noise, bool tone_ok)
 }
 
 void storage_lock(void) {}
+bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why) { (void)sys; (void)mode; (void)why; return false; }
 void storage_unlock(void) {}
 void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
