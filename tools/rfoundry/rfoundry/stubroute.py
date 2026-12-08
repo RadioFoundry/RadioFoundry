@@ -21,8 +21,8 @@ class StubRouteError(Exception):
     pass
 
 
-def argv(board_id, image_path, port, backup_dir=None, attach=False):
-    out = [port, "--attach" if attach else "--rfoundry-enter", "--board", board_id, "--write-app", image_path, "--boot",
+def argv(board_id, image_path, port, backup_dir=None):
+    out = [port, "--rfoundry-enter", "--board", board_id, "--write-app", image_path, "--boot",
            "reset"]
     if backup_dir:
         out += ["--backup-dir", backup_dir]

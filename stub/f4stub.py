@@ -899,6 +899,7 @@ class F4Radio(stubtool.Radio):
             if self.differs(APP_BASE, new[3][:BLOCK]):
                 raise F4Error("the commit word did not verify")
             self.flash_touched = False          # the commit word written and verified: complete again
+            self.planned = None                 # the next install plans afresh
             if saved:
                 self.clear_marker(board_id, backup_dir)
         except (stubtool.DumpError, OSError) as e:
@@ -1571,6 +1572,7 @@ def self_test():
     check(bytes(fl[0xC000:0xC000 + 300000]) == segs[0][1], "dm1701: application in place")
     check(bytes(fl[0xC000 + 300000:0xC0000]) == b"\xff" * (0xC0000 - 0xC000 - 300000), "dm1701: the old tail is cleared")
     check(not r.may_be_incomplete(), "dm1701: the commit word written and verified: complete again")
+    check(r.planned is None, "dm1701: a committed install leaves no plan for the next one")
     fake.erased = []
     nw, nk = r.write_image("dm1701", segs, backup_dir=tmp)
     check(nw == 0 and nk == 7 and fake.erased == [], "dm1701: the same image again writes nothing")

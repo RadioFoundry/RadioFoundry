@@ -466,6 +466,7 @@ export class F4Stub extends Stub {
 		await this.program(APP_BASE, s3.data.subarray(0, 4));
 		if ((await this.diff(s3.data.subarray(0, BLOCK), APP_BASE)).length) throw new StubError("the commit word did not verify");
 		this.touched = false;	// the commit word written and verified: complete again
+		this.planned = null;	// the next install plans afresh
 		return { written: order.length, same: p.sectors.length - order.length };
 	}
 

@@ -35,9 +35,9 @@ programming cable; measured), then reads the flag at flash 0 and jumps to the ad
 - RadioFoundry's flag names 0x0300C000. When the board profile has `rom_entry` (board.toml `[flash.stub]`),
   `stub/stubtool.py --write-app` erases the application's start sector first, writes the rest of the application,
   then the flag sector, and the start sector last. The radio reads committed only when the start sector is not blank
-  and the flag names the entry, so no restart leaves the loader over a half-written image. An install by an older tool
-  wrote the flag last, so that radio reads uncommitted until the install runs again. A rerun keeps the flag sector
-  the first run planned.
+  and sector 0 holds a flag naming an entry, so no restart leaves the loader over a half-written image. A flag naming
+  the original firmware's entry counts too (a radio never installed, or restored); the install verifies the flag
+  sector after writing. A rerun keeps the flag sector the first run planned.
 - The original image starts at 0x1000 and runs to about 0x78000, so installing RadioFoundry overwrites it. Only a full
   2 MB backup (`stubtool --progmem FILE` with the board profile, or the web flasher's backup) puts it back: the web
   flasher's restore of that backup writes the application area, with the backup's flag sector before the start sector

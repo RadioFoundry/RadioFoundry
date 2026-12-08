@@ -555,16 +555,16 @@ def install_app(radio, image, replace_stage=False, progress=None, err=None, log=
 
 def keep_installing(radio, write, log=print, tries=INSTALL_TRIES, again="run the same command again"):
     """Run an install through the one write path (write(): only the sectors that differ are written, each checked) and,
-    when the link drops after this run erased or wrote (radio.run_wrote), get the link back and run it again: the stub
+    when the link drops after a run of this install erased or wrote (radio.run_wrote), get the link back and run it again: the stub
     still runs from RAM and holds the radio's power, and the next run writes only the sectors still differing. Each run
     and each reconnect that fails uses one of `tries`. A Refusal, or any failure on a radio whose firmware is complete
-    (radio.may_be_incomplete() false), passes on as it is. Only a link fault (is_transport) after this run's first erase is
+    (radio.may_be_incomplete() false), passes on as it is. Only a link fault (is_transport) after this install's first erase is
     tried again; other failures on a radio that may have no complete firmware end at once in an UncommittedError that says so and how to finish, with what stopped the install as its cause (never a
     reconnect's advice)."""
     tried = 0
+    radio.run_wrote = False         # any run since the first erase: a rerun's read-only phase may fail and be tried again
     while True:
         tried += 1
-        radio.run_wrote = False
         try:
             return write()
         except (DumpError, OSError) as e:
@@ -910,7 +910,7 @@ class Radio:
         # The flash may hold no complete firmware (nothing restarts the radio): an install erased or wrote in this
         # session, or the radio's own flash says so (app_committed). Never from a stub merely found running
         self.flash_touched = False
-        self.run_wrote = False          # this run of keep_installing erased or wrote (set before the first erase)
+        self.run_wrote = False          # a run of this keep_installing erased or wrote (set before the first erase)
         self.flag_plan = None           # (entry, the boot ROM flag sector) an install planned, kept across its reruns
         self.reopen = reopen            # opens the port again after a fresh enumeration (reconnect), or None
         self.link_checked = False       # check_link passed in this session
@@ -1631,22 +1631,20 @@ class Radio:
     def app_committed(self):
         """The application's start sector holds something: an install that stopped part way leaves it blank
         (write_image erases it first and writes it last, after the boot ROM's flag), and so does a radio whose
-        application was erased. On a board the boot ROM starts directly the flag must name the application's entry
-        too: an install by an older tool wrote the flag last, so the start sector alone doesn't say it finished"""
+        application was erased. On a board the boot ROM starts directly the flag sector must hold a flag naming some
+        entry: the original firmware's counts too (a radio never installed, or restored). Only write_image wants
+        RadioFoundry's entry, and checks the flag it wrote"""
         if self.read_sums_blank("progmem", APP_START):
             return False
-        entry = (self.profile or {}).get("rom_entry")
-        return entry is None or bytes(self.read_flash("progmem", 0, 8)) == ROM_FLAG + entry.to_bytes(4, "little")
+        if (self.profile or {}).get("rom_entry") is None:
+            return True
+        head = bytes(self.read_flash("progmem", 0, 8))
+        return head[:4] == ROM_FLAG and head[4:8] != b"\xff" * 4
 
     def read_state(self):
-        """The one "may be incomplete" fact (may_be_incomplete), read from the radio before any step of a run that can
-        fail, before leaving the loader, and again once an install's commit verified. A read that fails counts the
-        radio as maybe incomplete (fails closed)"""
-        try:
-            self.flash_touched = not self.app_committed()
-        except (DumpError, OSError):
-            self.flash_touched = True
-            raise
+        """The one "may be incomplete" fact (may_be_incomplete), read from the radio before any step of a write that
+        can fail. A read that fails leaves the fact as it was: only an erase of ours makes a radio maybe incomplete"""
+        self.flash_touched = not self.app_committed()
 
     def may_be_incomplete(self):
         """The radio may have no complete firmware: it read uncommitted when last read (read_state), or an erase went
@@ -3291,14 +3289,18 @@ def self_test():
         if prof["rom_entry"] is not None:
             entry, good = prof["rom_entry"], radio.images["progmem"]
             other = ROM_FLAG + (entry ^ 0x1000).to_bytes(4, "little") + bytes((i * 5) & 0xFF for i in range(SECTOR - 8))
-            radio.images["progmem"] = other + good[SECTOR:]         # an older tool's install: the flag written last
+            radio.images["progmem"] = other + good[SECTOR:]         # the original firmware's flag (never installed, restored)
             sent, real_reset = [], r.reset_chip
             r.reset_chip = lambda: sent.append(1)
+            r.leave_loader()
+            check(sent and not r.may_be_incomplete(), "a flag naming another entry: complete, the restart goes out")
+            radio.images["progmem"] = b"\xff" * SECTOR + good[SECTOR:]  # no flag at all: the boot ROM starts nothing
             try:
                 r.leave_loader()
-                check(False, "a flag that names another entry is not committed")
+                check(False, "a radio without a boot ROM flag is not committed")
             except Refusal:
-                check(not sent and r.may_be_incomplete(), "the application in, the flag not: no restart")
+                check(len(sent) == 1 and r.may_be_incomplete(), "no flag: no restart")
+            radio.images["progmem"] = other + good[SECTOR:]
             r.reset_chip = real_reset
             steps = []
             nw, nk = r.write_image(app4, progress=lambda n, t: steps.append((n, t)))
@@ -3729,7 +3731,22 @@ def self_test():
         rr.write_image(new_app)
         check(False, "a failed state read stops the install")
     except NoReply:
-        check(rr.may_be_incomplete(), "a state read that fails counts the radio as maybe incomplete")
+        check(not rr.may_be_incomplete(), "a state read that fails, nothing erased: not 'may be incomplete'")
+    # A rerun's read-only phase that loses the link is tried again: any run since the first erase counts
+    fake, rr = plain_radio()
+    runs = []
+    rr.reconnect = lambda: None
+
+    def drops():
+        runs.append(1)
+        if len(runs) == 1:
+            rr.flash_touched = rr.run_wrote = True
+            raise NoReply("the link dropped after the erase")
+        if len(runs) == 2:
+            raise NoReply("the link dropped in the rerun's reads")
+        return (1, 0)
+    check(keep_installing(rr, drops, log=quiet) == (1, 0) and len(runs) == 3,
+          "a drop in a rerun's reads, before its own erase, is tried again (%d runs)" % len(runs))
     # A verified install is complete: a restart that then loses the link does not say "no complete firmware"
     fake, rr = plain_radio()
     steps = []

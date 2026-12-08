@@ -2401,7 +2401,6 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 		let started = null;
 		try {
 			started = flashStarted(what);
-			await stub.readState();	// first, before any step that can fail: a read that fails counts as maybe incomplete
 			await stub.configure();	// the radio's board record, its echo checked before any write
 			prog.set(0, 1, t("flash.f4.reading"));
 			// the link check before the first erase, then the one write path; a stop past the first erase carries on
@@ -2421,10 +2420,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			prog.set(1, 1, t("flash.c7.write.verified"));
 			S.stubResult = t(r.written ? "flash.f4.ok" : "flash.f4.same", r);
 			log.add(S.stubResult);
-			await stub.restartFirmware();	// read from the radio first: never a restart without firmware
-			try { await stub.s.close?.(); } catch (e) { /* gone */ }
 			flashFinished(started);
-			onDone();
 		} catch (e) {
 			flashFinished(started, e);
 			// the one fact (mayBeIncomplete): the commit word as read at the start of this run, or an erase sent
@@ -2512,7 +2508,20 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 				h("p", {}, t("flash.f4.guard_leave")), helpLink()).childNodes);
 			S.forward(again);
 			openFallback();
+			return;
 		}
+		// The install is verified: a restart whose read fails here is no failed install. Read from the radio first:
+		// never a restart without firmware
+		try {
+			await stub.restartFirmware();
+		} catch (e) {
+			if (!stub.resetSent) {
+				log.add(`the radio was not restarted: ${errorText(e)}`);
+				S.stubResult = t("flash.stub.verified_no_restart");
+			}
+		}
+		try { await stub.s.close?.(); } catch (e) { /* gone */ }
+		onDone();
 	};
 	// the loader came up on a port this page can't open without asking: one click picks it
 	const repick = () => {
@@ -2555,7 +2564,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			} catch (e) {
 				// RadioFoundry silent: a loader an earlier visit left running (an install that stopped part way) carries on
 				if (stub.jumped) throw e;
-				const left = await stub.takeLeftRunning().then(() => true, (err) => (/serves another radio/.test(err.message) ? Promise.reject(err) : false));
+				const left = await stub.takeLeftRunning().then(() => true, (err) => (err.refusal ? Promise.reject(err) : false));
 				if (!left) throw e;
 			}
 		} catch (e) {

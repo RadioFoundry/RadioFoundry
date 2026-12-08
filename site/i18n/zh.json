@@ -860,6 +860,7 @@
  "flash.f4.again": "重试",
  "flash.stub.no_firmware_title": "请勿关闭电台",
  "flash.stub.no_firmware": "电台目前没有完整的固件。安装程序的加载器仍在电台上运行，并保持电台供电。请保持电台开机并连接，然后选择“重试”：安装会从中断处继续。请将电台直接连接到电脑，不要使用 USB 延长线或集线器。",
+ "flash.stub.verified_no_restart": "安装已完成并通过校验，但电台没有重启。请将电台关机再开机，以启动新固件。",
  "flash.f4.repick": "电台在新的端口上重新连接。请再次选择它以继续。",
  "flash.f4.repick_button": "选择电台端口",
  "flash.f4.kept": "部分编解码器与固件共用闪存区域。该区域已先保存为 {file}，编解码器会原样写回。",

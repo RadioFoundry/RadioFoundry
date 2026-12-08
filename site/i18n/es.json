@@ -860,6 +860,7 @@
  "flash.f4.again": "Reintentar",
  "flash.stub.no_firmware_title": "No apagues la radio",
  "flash.stub.no_firmware": "La radio no tiene ahora un firmware completo. El cargador del instalador sigue funcionando en la radio y la mantiene alimentada. Deja la radio encendida y conectada, y elige Reintentar: la instalación continúa donde se detuvo. Conecta la radio directamente al ordenador, sin cable alargador USB ni concentrador.",
+ "flash.stub.verified_no_restart": "Instalación completa y verificada, pero la radio no se reinició. Apaga y enciende la radio para arrancar el nuevo firmware.",
  "flash.f4.repick": "La radio se reconectó en un puerto nuevo. Selecciónalo de nuevo para continuar.",
  "flash.f4.repick_button": "Seleccionar puerto de la radio",
  "flash.f4.kept": "Parte del códec comparte un área de flash con el firmware. Esa área se guardó primero como {file}, y el códec se vuelve a escribir sin cambios.",

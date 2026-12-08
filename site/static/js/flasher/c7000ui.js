@@ -549,8 +549,8 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 	const restartNow = async (wrong = false) => {
 		act();
 		if (await restartRadio()) return restarted();
-		// the application's start sector reads blank or can't be read: the radio stays in loader mode
-		show({ led: "wait", screen: "off" }, noFirmwareNotice());
+		// refused (no complete firmware) or the state can't be read: the radio stays in loader mode
+		show({ led: "wait", screen: "off" }, stoppedNotice());
 		if (!wrong) act(...refusedRestartActions(restartNow));
 	};
 
@@ -590,7 +590,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			// a loader left running by an earlier visit (an interrupted backup, a closed tab): the user may only want the
 			// radio back, so nothing goes on by itself
 			if (c.how === "attach") {
-				return act(button(t("flash.c7.connect.restart"), restartNow, { quiet: true }),
+				return act(button(t("flash.c7.connect.restart"), () => restartNow(), { quiet: true }),
 					button(t("flash.c7.connect.continue"), () => onReady(), { primary: true }));
 			}
 			await sleep(S().fakeC7 ? 400 : 1500);
@@ -623,6 +623,12 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 // Past an install that stopped part way the radio has no complete firmware: it stays on, and the loader finishes it
 function noFirmwareNotice() {
 	return h("div", { class: "notice action" }, h("p", {}, h("b", {}, t("flash.stub.no_firmware_title"))), h("p", {}, t("flash.stub.no_firmware")));
+}
+
+// What a stop or a refused restart says: the no-firmware notice only after an erase of ours (mayBeIncomplete), never
+// for a loader that merely doesn't answer
+function stoppedNotice() {
+	return S().c7?.stub?.mayBeIncomplete() ? noFirmwareNotice() : retryHelp();
 }
 
 // Leave loader mode: the chip restarts into whatever firmware is in flash. The session forgets its loader and cable.
@@ -659,7 +665,7 @@ function leaveLoaderButton(label = t("flash.c7.leave"), after = null, wrong = fa
 	const b = button(label, async () => {
 		b.disabled = true;	// one reset: a second click would reach a radio that is already restarting
 		if (!(await restartRadio())) {
-			const box = h("div", {}, noFirmwareNotice());
+			const box = h("div", {}, stoppedNotice());
 			if (!wrong) box.append(...refusedRestartActions(() => { box.replaceWith(b); b.disabled = false; b.click(); }));
 			return b.replaceWith(box);
 		}
@@ -1274,9 +1280,8 @@ export function writeView() {
 		let todo = 0, done = 0;
 		try {
 			await quiet(c);	// a size count still running (backupView) ends before the write uses the stub
-			// the radio's state read first, before any step that can fail (a loader that doesn't answer counts as maybe
-			// incomplete): every message below decides from it
-			if (!(await c.stub.attachState(C().app_start))) throw new StubError(t("flash.c7.write.lost"));
+			// writeProgram reads the radio's state before any step that can fail: every message below decides from it
+			if (!(await c.stub.attach())) throw new StubError(t("flash.c7.write.lost"));
 			// the link check before the first erase, then the one write path; a stop past the first erase carries on
 			// through the same loader (keepWriting), writing only what still differs
 			const res = await keepWriting(c.stub, () => {
@@ -1293,14 +1298,6 @@ export function writeView() {
 			c.log.add(`written ${res.written} sectors, ${res.same} unchanged, all verified by CRC`);
 			ctx.flashFinished(started);
 			c.result = res;
-			await c.stub.ledSequence(DONE_LED);
-			top.set({ led: "done", screen: screenNow() });
-			fill(status, notice(t("flash.c7.write.ok", { written: res.written, same: res.same }), "ok"));
-			await sleep(1200);
-			await c.stub.restartFirmware(C().app_start);	// read from the radio first: never a restart without firmware
-			c.resetAt = Date.now();
-			await busy(false);
-			ctx.next();
 		} catch (e) {
 			ctx.flashFinished(started, e);
 			await busy(false);
@@ -1320,7 +1317,27 @@ export function writeView() {
 					write();
 				}, { primary: true }));
 			go.disabled = false;
+			return;
 		}
+		// The install is verified: the LED and a restart whose read fails here are no failed install
+		await c.stub.ledSequence(DONE_LED).catch(() => {});
+		top.set({ led: "done", screen: screenNow() });
+		fill(status, notice(t("flash.c7.write.ok", { written: c.result.written, same: c.result.same }), "ok"));
+		await sleep(1200);
+		try {
+			await c.stub.restartFirmware(C().app_start);	// read from the radio first: never a restart without firmware
+		} catch (e) {
+			if (!c.stub.resetSent) {
+				c.log.add(`the radio was not restarted: ${ctx.errorText(e)}`);
+				await busy(false);
+				fill(status, notice(t("flash.stub.verified_no_restart"), "ok"));
+				S().forward(button(t("flash.c7.connect.continue"), () => ctx.next(), { primary: true }));
+				return;
+			}
+		}
+		c.resetAt = Date.now();
+		await busy(false);
+		ctx.next();
 	}
 	return box;
 }

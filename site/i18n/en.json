@@ -860,6 +860,7 @@
  "flash.f4.again": "Try Again",
  "flash.stub.no_firmware_title": "Do Not Turn the Radio Off",
  "flash.stub.no_firmware": "The radio has no complete firmware right now. The installer's loader still runs on the radio and keeps the radio powered. Leave the radio on and connected, and choose Try Again: the installation continues from the last finished step. Plug the radio straight into the computer, without a USB extension cable or hub.",
+ "flash.stub.verified_no_restart": "Installation complete and verified, but the radio did not restart. Turn the radio off and on to start the new firmware.",
  "flash.f4.repick": "The radio reconnected on a new port. Select it again to continue.",
  "flash.f4.repick_button": "Select Radio Port",
  "flash.f4.kept": "Part of the codec shares a flash area with the firmware. That area was saved as {file} first, and the codec is written back unchanged.",

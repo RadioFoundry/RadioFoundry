@@ -60,17 +60,17 @@ export const isTransport = (e) => !(e instanceof StubError) || e instanceof Fram
 const notFinished = (cause, tried, lost = false) => new UncommittedError(`the install did not finish (${cause.message}${lost ? "; then the loader did not answer again" : ""}), and ${tried} ${tried === 1 ? "try" : "tries"} did not get it done`, cause);
 
 // Run an install through its one write path (write(): only the sectors that differ are written, each checked) and,
-// when the link drops after this run erased or wrote (stub.runWrote), get the link back and run it again: the loader
+// when the link drops after a run of this install erased or wrote (stub.runWrote), get the link back and run it again: the loader
 // still runs from RAM and holds the radio's power, and the next run writes only what still differs. Each run and each
 // reconnect that fails uses one of `tries`. A refusal, a stop by the user or any failure while the firmware is complete
 // (stub.mayBeIncomplete() false) passes on as it is. Any other failure on a radio that may have no complete firmware ends at
 // once in an UncommittedError carrying what stopped the install (never a reconnect's advice: the page says what to do)
 export async function keepWriting(stub, write, { tries = INSTALL_TRIES, log = () => {} } = {}) {
 	let tried = 0;
+	stub.runWrote = false;	// any run since the first erase: a rerun's read-only phase may fail and be tried again
 	for (;;) {
 		tried++;
 		let last;
-		stub.runWrote = false;
 		try {
 			return await write();
 		} catch (e) {
@@ -252,7 +252,7 @@ export class Stub {
 		// the one "may be incomplete" fact (mayBeIncomplete): the radio read uncommitted at the start of this run
 		// (committed), or an erase went out since. Never from a loader merely found running
 		this.touched = false;
-		this.runWrote = false;	// this run of keepWriting erased or wrote (set before the first erase)
+		this.runWrote = false;	// a run of this keepWriting erased or wrote (set before the first erase)
 		this.linkChecked = false;	// checkLink passed in this session
 		this.resetSent = false;	// restartFirmware passed its check and sent the reset
 		// a board the boot ROM starts directly (board.toml [flash.stub] rom_entry, from configure's profile): committed()
@@ -695,18 +695,6 @@ export class Stub {
 		}
 	}
 
-	// attach, then the radio's state read before anything else can fail (readState). A loader that doesn't answer
-	// counts the radio as maybe incomplete: resolves null
-	async attachState(appStart) {
-		const info = await this.attach();
-		if (!info) {
-			this.touched = true;
-			return null;
-		}
-		await this.readState(appStart);
-		return info;
-	}
-
 	// Drop what the stub still streams until the line has been quiet for `quiet` ms: true once it is. The longest
 	// thing a stub still sends is the rest of one read (WINDOW sectors, under 6 s at 115200 baud), so a line that is
 	// not quiet after limits.drain carries data nothing asked for: a faulty cable or adapter, a plug half in, or a
@@ -1048,25 +1036,21 @@ export class Stub {
 		return this.touched;
 	}
 
-	// Read from the radio before any step of a run that can fail, and again once an install's commit verified. A read
-	// that fails counts the radio as maybe incomplete (fails closed)
+	// Read from the radio before any step of a write that can fail. A read that fails leaves the fact as it was: only
+	// an erase of ours makes a radio maybe incomplete
 	async readState(appStart) {
-		try {
-			this.touched = !(await this.committed(appStart));
-		} catch (e) {
-			this.touched = true;
-			throw e;
-		}
+		this.touched = !(await this.committed(appStart));
 	}
 
 	// The application's start sector holds something: an install that stopped part way leaves it blank (writeProgram
 	// erases it first and writes it last), and so does a radio whose application was erased. On a board the boot ROM
-	// starts directly (romEntry) the flag must name the entry too: an older install wrote the flag last
+	// starts directly (romEntry) sector 0 must hold a flag naming some entry: the original firmware's counts too (a
+	// radio never installed, or restored). Only writeProgram wants this entry, and checks the flag it wrote
 	async committed(appStart) {
 		if ((await this.sums("progmem", appStart, 1))[0].blank) return false;
 		if (this.romEntry === null) return true;
 		const head = await this.dump("progmem", 0, 8);
-		return hasRomFlag(head) && u32le(head, 4) === this.romEntry;
+		return hasRomFlag(head) && u32le(head, 4) !== 0xFFFFFFFF;
 	}
 
 	// Leave the loader into the radio's firmware, only once the flash shows the application's start sector in place

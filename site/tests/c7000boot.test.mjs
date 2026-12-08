@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { equal, le32, u32le, concat } from "../static/js/flasher/bytes.js";
-import { Stub, StubError, stubImages, ROM_FLAG, romFlagSector } from "../static/js/flasher/stub.js";
+import { Stub, StubError, stubImages, keepWriting, ROM_FLAG, romFlagSector } from "../static/js/flasher/stub.js";
 import { Link, probe } from "../static/js/flasher/link.js";
 import * as c7 from "../static/js/flasher/c7000.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options, STOCK_ENTRY } from "../static/js/flasher/fakec7000.js";
@@ -144,20 +144,20 @@ for (const id of DIRECT) {
 		const { target: [start, data] } = await installData(sim, id, backup);
 		const entry = C.boards[id].rom_entry;
 		r.progmem.fill(0x5A, 8, 4096);	// bytes past the flag that only the first plan's read still has after a drop
-		// a loader that doesn't answer, or a state read that fails: maybe incomplete
-		const attach = s.attach.bind(s);
-		s.attach = async () => null;
-		assert.equal(await s.attachState(C.app_start), null);
-		assert.ok(s.mayBeIncomplete(), "a loader that doesn't answer counts as maybe incomplete");
-		s.attach = attach;
-		assert.ok(await s.attachState(C.app_start));
-		assert.ok(s.mayBeIncomplete(), "the original firmware's flag names another entry: not committed for this install");
-		s.touched = false;	// what an earlier run believed: the state is read again before the id check can fail
+		// a radio never installed: the original firmware's flag counts as complete
+		await s.readState(C.app_start);
+		assert.ok(!s.mayBeIncomplete(), "the original firmware's flag names its own entry: complete");
+		assert.equal(await s.committed(C.app_start), true);
+		// a stop an earlier visit left (the start sector blank) is read before the id check can fail
+		const startSector = r.progmem.slice(C.app_start, C.app_start + 4096);
+		r.progmem.fill(0xFF, C.app_start, C.app_start + 4096);
 		const checkId = s.checkId;
 		s.checkId = async () => { throw new StubError("the id read failed"); };
 		await assert.rejects(installWrite(s, sim.c, id, start, data), /id read failed/);
 		assert.ok(s.mayBeIncomplete(), "read before the id check");
 		s.checkId = checkId;
+		r.progmem.set(startSector, C.app_start);
+		s.touched = false;
 		// the flag sector's range refused before the link check and any erase
 		const protect = s.protect, before = r.progmem.slice();
 		let linked = 0;
@@ -188,12 +188,15 @@ for (const id of DIRECT) {
 		await assert.rejects(s.restartFirmware(C.app_start), /no clean reply/);
 		assert.ok(!s.mayBeIncomplete() && !s.resetSent, "a failed restart read: no 'no firmware', and no reset said to be sent");
 		await assert.rejects(s.readState(C.app_start), /no clean reply/);
-		assert.ok(s.mayBeIncomplete(), "a state read that fails at the start counts as maybe incomplete");
+		assert.ok(!s.mayBeIncomplete(), "a state read that fails with nothing erased: not 'may be incomplete'");
 		s.sums = sums;
-		// an older install that wrote the flag last: the application in, the flag still the original's
+		// a restore of the original firmware: its flag names its own entry, and the radio is complete
 		r.progmem.set(le32(STOCK_ENTRY), 4);
-		assert.equal(await s.committed(C.app_start), false, "the flag must name the entry too");
+		assert.equal(await s.committed(C.app_start), true, "a flag naming another entry counts");
+		// no flag at all: the boot ROM starts nothing, so no restart
+		r.progmem.fill(0xFF, 0, 8);
 		await assert.rejects(s.restartFirmware(C.app_start), (e) => e.refusal === true);
+		r.progmem.set(concat(ROM_FLAG, le32(STOCK_ENTRY)), 0);
 		// a restore that keeps the start sector (carve over it): the flag still goes in, last, and is counted
 		const states = new Map();
 		s.protect = [...protect, { mem: "progmem", start: C.app_start, end: C.app_start + 4096, what: "test" }];
@@ -232,6 +235,22 @@ for (const id of DIRECT) {
 		assert.equal(r.firmware(), "stock", "the boot ROM starts the original firmware again");
 	});
 }
+
+test("keepWriting: a drop in a rerun's reads, before that run's own erase, is tried again", async () => {
+	let runs = 0;
+	const stub = { runWrote: false, mayBeIncomplete: () => true, reconnect: async () => {} };
+	const r = await keepWriting(stub, async () => {
+		runs++;
+		if (runs === 1) {
+			stub.runWrote = true;
+			throw new Error("the cable was pulled after the erase");
+		}
+		if (runs === 2) throw new Error("the cable was pulled during the rerun's reads");
+		return { written: 1, same: 0 };
+	});
+	assert.equal(runs, 3);
+	assert.equal(r.written, 1);
+});
 
 test("a board with a bootloader: the install never writes below the application, a restore never asks for a flag", async (t) => {
 	const id = Object.keys(C.boards).find((b) => romEntry(C, b) === null && C.boards[b].bootloader_id);

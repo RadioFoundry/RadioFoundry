@@ -61,6 +61,11 @@ class Route(unittest.TestCase):
             self.assertEqual(len(data), 30000)
             self.assertIn("reset", argv)
 
+    def test_argv_always_enters_through_rfoundry(self):
+        # a stub left running is found by stubtool itself (--rfoundry-enter's rerun): no attach option to pass
+        import inspect
+        self.assertEqual(list(inspect.signature(stubroute.argv).parameters), ["board_id", "image_path", "port", "backup_dir"])
+
     def test_other_errors_are_not_retried(self):
         # RadioFoundry answered and the stub refused (or failed): attaching would only repeat it on a stub that is gone
         class DumpError(Exception):

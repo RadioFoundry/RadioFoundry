@@ -860,6 +860,7 @@
  "flash.f4.again": "Riprova",
  "flash.stub.no_firmware_title": "Non spegnere la radio",
  "flash.stub.no_firmware": "Al momento la radio non ha un firmware completo. Il caricatore dell'installazione è ancora in esecuzione sulla radio e la mantiene alimentata. Lascia la radio accesa e collegata e scegli Riprova: l'installazione riprende da dove si era fermata. Collega la radio direttamente al computer, senza prolunghe USB né hub.",
+ "flash.stub.verified_no_restart": "Installazione completata e verificata, ma la radio non si è riavviata. Spegni e riaccendi la radio per avviare il nuovo firmware.",
  "flash.f4.repick": "La radio si è riconnessa su una nuova porta. Sceglila di nuovo per continuare.",
  "flash.f4.repick_button": "Scegli la porta della radio",
  "flash.f4.kept": "Una parte del codec condivide un'area flash con il firmware. Quell'area è stata prima salvata come {file} e il codec viene riscritto invariato.",

@@ -104,6 +104,7 @@ test("DM-1701 install: sector 3 erased first and committed last, codec sectors u
 	assert.ok(r.written >= 3);
 	assert.ok(equal(at(radio, APP_BASE, 0x48000), segs[0][1]));
 	assert.ok(!s.mayBeIncomplete(), "the commit word written and verified: complete again");
+	assert.equal(s.planned, null, "a committed install leaves no plan for the next one");
 	assert.ok(at(radio, APP_BASE + 0x48000, 0x1000).every((b) => b === 0xFF), "the old image's tail is gone");
 	assert.deepEqual(sim.codecSegments.map(([a, d]) => crc32(at(radio, a, d.length))), codecBefore);
 	await s.resetChip();
@@ -361,9 +362,12 @@ test("install page: Try Again reconnects like the hand-over, and a radio that ma
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const at = src.indexOf("const noFirmware = stub.mayBeIncomplete();");
 	assert.ok(at > 0, "the one fact: the commit word as this run read it, or an erase since; no fresh read that may fail");
-	const install = src.slice(src.indexOf("const install = async () => {"), at);
-	assert.ok(install.indexOf("await stub.readState();") > 0 && install.indexOf("await stub.readState();") < install.indexOf("await stub.configure();"),
-		"the state is read before configure, the first step that can fail");
+	const install = src.slice(src.indexOf("const install = async () => {"), src.indexOf("const repick = () =>"));
+	assert.doesNotMatch(install, /readState/, "the write path reads the state once (writeImage)");
+	const verified = install.slice(install.indexOf("log.add(S.stubResult);"), install.indexOf("} catch (e) {"));
+	assert.doesNotMatch(verified, /restartFirmware/, "a restart read that fails is no failed install");
+	assert.match(install, /if \(!stub\.resetSent\) \{[\s\S]{0,200}?S\.stubResult = t\("flash\.stub\.verified_no_restart"\)/);
+	assert.doesNotMatch(src, /serves another radio/, "a wrong radio is told by the refusal, not by its English text");
 	assert.match(src.slice(at, at + 1600), /if \(e\.codecGuard && !noFirmware\)/, "the codec guard's restart only with firmware in place");
 	assert.match(src.slice(at, at + 1600), /if \(e\.keptNeeded\)[\s\S]*filePicker\(t\("flash\.f4\.kept_pick_button"\)[\s\S]*keptFrom\.set\(index, f\.data\)/, "the saved copy is picked, not guessed");
 	const panelSrc = src.slice(src.indexOf("function stubPanel("), src.indexOf("const repick = () =>"));
