@@ -152,7 +152,8 @@ The Codeplug Editor converts these when you open them ([Files](04-programming.md
 Also sold as the Retevis RT84. A handheld for 136-174 and 400-480 MHz with a keypad, a channel knob, a volume knob
 with the power switch, three side keys and a color screen.
 
-Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level in 3 dB steps, so two neighboring Mic gain steps can give the same level.
+Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level
+in 3 dB steps, so two neighboring Mic gain steps can give the same level.
 
 ### Installing on the DM-1701
 
@@ -358,7 +359,8 @@ Covers the TYT MD-UV380, the MD-UV390, the Retevis RT3S and the MD-UV390 Plus 10
 bring-up: nothing has run on a radio yet.** It is the DM-1701's board design, and the image is built from the
 DM-1701's code with this radio's keys, display, power tables and GPS ([bring-up checklist](../testing/mduv380-bringup.md)).
 
-Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level in 3 dB steps, so two neighboring Mic gain steps can give the same level.
+Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level
+in 3 dB steps, so two neighboring Mic gain steps can give the same level.
 
 ### Installing on the MD-UV380
 
@@ -452,12 +454,13 @@ hold), or change the power with **\***, **1**.
 ### DM-32UV power levels
 
 Five power levels, measured into a dummy load: 500 mW, 1 W, 2.5 W, 5 W, and a top level of 8 W on UHF or 9 W on
-VHF. Over each band the levels read within about 1 dB of their names (500 mW reads 0.43-0.67 W), and the top level
-falls to about 6.3 W at the top of the UHF band. The top level differs by band, and the screen shows the level for the
-channel's band. The upper four are set from the radio's own factory calibration, so a radio whose amplifier needs more
-drive gets more. A radio without a valid factory calibration keeps 500 mW and about 1 W, and its upper three
-levels give about 2 W. The lowest level is a fixed drive just over the point where the amplifier turns on: under about
-0.5 W the amplifier's output is not stable ([how](../spec/hardware-dm32.md#114-power-levels)). A channel without a
+VHF. Over each band 1 W to 5 W read within about 1 dB of their names, and the top level falls to about 6.3 W at the
+top of the UHF band. The top level differs by band, and the screen shows the level for the channel's band. Every level
+is set from the radio's own factory calibration, so a radio whose amplifier needs more drive gets more. 500 mW is
+extended down from the radio's 1 W and 2.5 W settings and reads 0.6-0.75 W: a little under 0.5 W the amplifier's
+output drops out, and that point differs between radios, so 500 mW keeps a margin above that point
+([how](../spec/hardware-dm32.md#114-power-levels)). A radio without a valid factory calibration
+keeps 500 mW and about 1 W, and its upper three levels give about 2 W. A channel without a
 power in the codeplug uses 1 W. **\***, **1** steps through 500 mW, 1 W and the top level.
 
 ### DM-32UV battery
@@ -764,7 +767,8 @@ version (V06.xx is V1-V3, V16.xx is V4), and otherwise ask for it right after th
 if the radio then hears nothing on a channel it should hear, pick V4. A revision other than the one the radio runs
 applies from the next start ("Restart to apply"). Only install this if you can go back to the original firmware. The hardware facts are in [hardware-md9600.md](../spec/hardware-md9600.md).
 
-Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level in 3 dB steps, so two neighboring Mic gain steps can give the same level.
+Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level
+in 3 dB steps, so two neighboring Mic gain steps can give the same level.
 
 ### MD-9600 voice codec
 
@@ -829,13 +833,15 @@ models it covers.
 <!-- generated: tools/boards.py docs planned; edit the Port cells of docs/spec/radios.md -->
 | Radio | Status |
 |---|---|
-| Anytone AT-D868UV / AT-D878UV / AT-D878UVII Plus, BTECH DMR-6X2, Alinco DJ-MD5, Radioddity GD-AT10G | In progress ([#291](https://github.com/radiofoundry/radiofoundry/pull/291)). A new platform (GD32F30x) and a new DMR chip (SCT3258, which runs the vocoder itself), so it starts the Anytone family ([hardware-anytone.md](../spec/hardware-anytone.md)). |
-| Radioddity GD-77, TYT MD-760, GD-77S, Baofeng DM-1801 v1 / DM-860, RD-5R | In progress ([#111](https://github.com/radiofoundry/radiofoundry/pull/111)). A new platform: a different MCU (NXP MK22FN512), the same HR_C6000 and AT1846S, a 128x64 mono LCD. A DM-1801 bought new today is not v1, and the look-alike DR-1801 is unrelated. |
-| Radioddity GD-88 | In progress ([#132](https://github.com/radiofoundry/radiofoundry/pull/132)). Dual receiver on the HR_C7000 platform (chip count not confirmed yet); should reuse much of the DM-32UV port. |
-| Baofeng DM-36 | In progress ([#607](https://github.com/radiofoundry/radiofoundry/pull/607)). Built on the DM-32UV's platform: FM, the display, keys and programming run; DMR voice on air and power levels open. |
-| Anytone AT-D578UV (mobile) | In progress ([#291](https://github.com/radiofoundry/radiofoundry/pull/291)). The 878's chips in a mobile, with a mid-run MCU change: two platforms ([hardware-anytone.md](../spec/hardware-anytone.md)). |
-| Radioddity DB40-D, Kydera CDR-700UV (mobile) | Planned. Hardware needed. Two HR_C7000-class processors (A and B), like the GD-88, so it follows the GD-88 port. |
-| TYT MD-2017 / Retevis RT82 | Planned. The DM-1701's STM32 and HR_C6000 pair with two receivers, so it should reuse the STM32F4 platform. The hardware can receive two channels at once. |
-| BTECH DMR-6X2 PRO | Planned. Built on the AT-D878UVII Plus, so it should follow the Anytone port. |
-| BridgeCom Maverick | Planned. Sold as an upgraded AT-D878UV, so it likely follows the Anytone port. |
+| AnyTone AT-D878UV, AT-D878UV Plus, AT-D878UVII Plus, AT-D868UV v2b (96 KB RAM) | In progress ([#391](https://github.com/radiofoundry/radiofoundry/pull/391)). FM, DMR, GPS, APRS, display, keys, settings, codeplug, USB programming and beeps work on the AT-D878UV; AT-D868UV v2b is untested. Open: Bluetooth. |
+| Radioddity GD-77 / GD-77S, TYT MD-760, Baofeng DM-1801 v1 / DM-860, RD-5R | In progress ([#111](https://github.com/radiofoundry/radiofoundry/pull/111)). 128x64 UI, keys, power, FM receive and DMR data work. Open: transmit, codec and update path on a radio (newer DM-1801 and DR-1801 are different hardware). |
+| Radioddity GD-88 | In progress ([#132](https://github.com/radiofoundry/radiofoundry/pull/132)). FM, DMR voice and data, P25 and NXDN voice, dual watch on the second receiver, transmit, settings and host link work on the radio. Open: power-level wattmeter check. |
+| AnyTone AT-D578UV (mobile) | In progress ([#291](https://github.com/radiofoundry/radiofoundry/pull/291)). FM, DMR voice, SMS, positions, dual watch, GPS, APRS RX, P25 and NXDN voice and the flash stub work on GD32F303; beta builds exist for all variants. Open: air band AM on KTMicro ([hardware-anytone.md](../spec/hardware-anytone.md)). |
+| TYT MD-2017 / Retevis RT82 | In progress ([#297](https://github.com/radiofoundry/radiofoundry/pull/297)). Builds on the UV380 family with the MD-2017's pins, keys, navigation ring and second AT1846S; second receiver rests. Open: every function on air. |
+| Baofeng DM-36 | In progress ([#607](https://github.com/radiofoundry/radiofoundry/pull/607)). FM, display, keys and programming work. Open: DMR voice on air and power levels. |
+| AnyTone AT-D890UV, BTECH DA-7X2 / DA-7X2 PRO, BridgeCom Maverick / Maverick Pro | In progress ([#700](https://github.com/radiofoundry/radiofoundry/pull/700)). DA-7X2 (#639) and Maverick (#871) are the same radio. |
+| AnyTone AT-D168UV / AT-D168UV PRO, Radioddity GD-168 / GD-168 PRO | In progress ([#439](https://github.com/radiofoundry/radiofoundry/pull/439)). GD-168 (#743) is the same radio. |
+| Radioddity DB40-D, Kydera CDR-700UV (mobile) | Planned. Hardware needed. Dual HR_C7000-class SoCs (A and B); follows the GD-88 port. |
+| AnyTone AT-D868UV (64 KB RAM) | Planned. Follows the AT-D878UV port; needs a build that fits 64 KB RAM. |
+| BTECH DMR-6X2 / DMR-6X2 PRO, Alinco DJ-MD5, Radioddity GD-AT10G | Planned. Follows the AT-D878UV port. |
 <!-- end generated -->
