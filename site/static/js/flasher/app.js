@@ -2426,9 +2426,9 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			onDone();
 		} catch (e) {
 			flashFinished(started, e);
-			// decided from the radio, not this visit: a commit word that reads erased, or one that can't be read, means
-			// the radio may have no complete firmware, and nothing restarts it (fails closed)
-			const noFirmware = stub.touched || (await stub.committed().catch(() => null)) !== true;
+			// the one fact (mayBeIncomplete): the commit word as writeImage read it at the start of this run, or an
+			// erase sent since. Never a fresh read here, which may fail on the link that just stopped the install
+			const noFirmware = stub.mayBeIncomplete();
 			if (e.keptNeeded) {
 				// the stopped install may have erased bytes that are not the firmware's: their saved copy, picked here,
 				// puts them back; nothing is written over them without it

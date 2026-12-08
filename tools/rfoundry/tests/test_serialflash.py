@@ -226,7 +226,7 @@ class StubRoute(unittest.TestCase):
         prog[FLASH_OFF + SLOT_OFF:FLASH_OFF + SLOT_OFF + len(old_slot)] = old_slot
         stub = bytes(range(256)) * 7
         fake = st.FakeRadio({"progmem": bytes(prog), "q128": b"\xFF" * 0x1000000}, stub_len=len(stub))
-        enter = lambda radio, image=None, board=None: radio.start(wait=2, stub=stub)	# noqa: E731
+        enter = lambda radio, image=None, board=None, **kw: radio.start(wait=2, stub=stub)	# noqa: E731
         return st, fake, old_slot, mock.patch.object(st.Radio, "rfoundry_enter", enter)
 
     def test_keep_leaves_the_slot_and_the_bootloader(self):
@@ -240,6 +240,18 @@ class StubRoute(unittest.TestCase):
         self.assertEqual(prog[FLASH_OFF + SLOT_OFF:][:len(old_slot)], old_slot)
         self.assertEqual(prog[:0x1000], b"\xB0" * 0x1000)
         self.assertEqual((written, same), (4, 0))
+
+    def test_a_stub_left_running_is_not_asked_through_the_debug_link_again(self):
+        st, fake, old_slot, _ = self.radio()
+        stub, seen = bytes(range(256)) * 7, []
+
+        def enter(radio, image=None, board=None, version=None):
+            seen.append(version)
+            radio.start(wait=2, stub=stub)
+        with mock.patch.object(st.Radio, "rfoundry_enter", enter):
+            sf.flash_stub("/dev/fake", sf.contiguous(B, app_image(5000)), log=lambda m: None, opener=lambda dev: fake,
+                          left_running=True)
+        self.assertEqual(seen, [(False, None)])
 
     def test_merge_writes_the_slot(self):
         st, fake, old_slot, patch = self.radio()
@@ -255,7 +267,7 @@ class StubRoute(unittest.TestCase):
         st, fake, old_slot, _ = self.radio()
         stub = bytes(range(256)) * 7
 
-        def enter(radio, image=None, board=None):
+        def enter(radio, image=None, board=None, **kw):
             radio.start(wait=2, stub=stub)
             after(radio, fake)
         return st, fake, mock.patch.object(st.Radio, "rfoundry_enter", enter)
@@ -381,7 +393,7 @@ class StubRoute(unittest.TestCase):
     def test_a_failed_entry_is_a_serial_error(self):
         st = sf.tool("stubtool")
 
-        def refuse(radio, image=None, board=None):
+        def refuse(radio, image=None, board=None, **kw):
             raise st.DumpError("no answer from RadioFoundry's debug link")
         with mock.patch.object(st.Radio, "rfoundry_enter", refuse):
             with self.assertRaises(sf.SerialError):
@@ -556,8 +568,8 @@ class Command(unittest.TestCase):
     def run_flash(self, argv, probe=None, offered=False, cable="/dev/fake", left=False):
         calls = []
 
-        def stub(dev, raw, log=None, progress=None, opener=None, board_id=None):
-            calls.append(("stub", dev, raw))
+        def stub(dev, raw, log=None, progress=None, opener=None, board_id=None, left_running=False):
+            calls.append(("stub", dev, raw) + (("left running",) if left_running else ()))
             return 3, 1
 
         def boot(dev, raw, board, log=None, progress=None, wait_s=0, opener=None, name=""):
@@ -594,7 +606,7 @@ class Command(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             rc, out, err, calls = self.run_flash([self.local(d, app), "--board", "dm1801pro", "--yes"], left=True)
         self.assertEqual(rc, 0, out + err)
-        self.assertEqual(calls, [("stub", "/dev/fake", app)])
+        self.assertEqual(calls, [("stub", "/dev/fake", app, "left running")])	# no second debug link probe
         self.assertIn("route    STUB", out)
         self.assertIn("codec    KEEP", out)
         self.assertNotIn("DMR voice stays off", out + err)

@@ -594,12 +594,12 @@ class F4Radio(stubtool.Radio):
             raise F4Refusal("the loader left running on this port serves the %s, not the %s that --board names: wrong "
                           "port? Nothing was sent" % (BOARDS[self.board]["name"], BOARDS.get(board, {}).get("name", board)))
 
-    def restart_firmware(self):
-        """--boot reset: never on a radio whose commit word reads erased (an install stopped part way), whatever this
-        session did: the bootloader would stay in DFU, the radio dark"""
-        if not self.committed():
-            raise F4Error(stubtool.NO_RESET_TEXT % "the commit word reads erased")
-        self.reset_chip()
+    # leave_loader (stubtool.Radio): never on a radio whose commit word reads erased (an install stopped part way):
+    # the bootloader would stay in DFU, the radio dark
+    UNCOMMITTED = "the commit word reads erased"
+
+    def app_committed(self):
+        return self.committed()
 
     def committed(self):
         """The application's first word is in: an install that stopped part way leaves it erased (sector 3 first)"""
@@ -694,7 +694,7 @@ class F4Radio(stubtool.Radio):
             whole = parts == [(saddr, saddr + size)]
             buf = bytearray(b"\xff" * size) if whole else bytearray(self.read_flash(saddr, size))
             if not whole:
-                if self.flash_touched and backup_dir:
+                if self.may_be_incomplete() and backup_dir:
                     buf = bytearray(self.kept_from_backup(board_id, idx, saddr, bytes(buf), parts, backup_dir, kept_files))
                 kept[idx] = bytes(buf)
             for lo, hi in parts:
@@ -837,8 +837,7 @@ class F4Radio(stubtool.Radio):
         word; verify everything by CRC; program the first word (the commit); verify it. Returns (written, unchanged)."""
         self.check_board()
         self.need_board(board_id)
-        if not self.committed():
-            self.flash_touched = True           # an earlier install stopped part way: nothing restarts the radio
+        self.read_state()                       # an earlier install that stopped part way: nothing restarts the radio
         sec = {i: (a, s) for i, a, s in f405_sectors(self.flash_kb)}
         # Planned once per install: a later run (keep_installing) would read sectors this one left erased or half
         # written, so it keeps the first plan's content and only asks again which sectors still differ
@@ -1220,7 +1219,7 @@ def run(a, port, reopen, log=print):
                 board, segs, backup_dir=a.backup_dir or os.path.expanduser("~"), kept_files=getattr(a, "kept", None) or (),
                 progress=lambda i, n: log("sector step %d of %d" % (i, n))), log=log)
         except CodecGuardError:
-            if not radio.flash_touched:    # never restart a radio whose application may not be committed
+            if not radio.may_be_incomplete():  # never restart a radio whose application may not be committed
                 leave_stub(radio, a, board, log)
             raise
         except stubtool.LinkError:
@@ -1738,7 +1737,7 @@ def self_test():
     try:
         r.restart_firmware()
         check(False, "--boot reset on an uncommitted radio: refused")
-    except F4Error as e:
+    except stubtool.Refusal as e:
         check(fake.resets == 0 and "nothing was sent" in str(e), "--boot reset on an uncommitted radio: refused (%s)" % e)
     # A stub found left running serves only the radio --board names; the debug link is not asked again
     fake.record = config_record("md380")

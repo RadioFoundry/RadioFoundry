@@ -74,7 +74,7 @@ test("the data names a board the boot ROM starts directly, with its entry and it
 });
 
 for (const id of DIRECT) {
-	test(`${id}: whole backup, codec from the radio, install, the flag sector last naming the entry, restart`, async (t) => {
+	test(`${id}: whole backup, codec from the radio, install, the flag sector before the start sector naming the entry, restart`, async (t) => {
 		const { sim, r, s } = await connect(t, id);
 		const backup = await s.dump("progmem", 0, c7.totalSize(C, id));
 		assert.equal(backup.length, c7.totalSize(C, id), "the whole program flash is read");
@@ -93,7 +93,8 @@ for (const id of DIRECT) {
 		assert.ok(equal(r.progmem.subarray(4096, C.app_start), sim.progmem.subarray(4096, C.app_start)), "nothing else below the application written");
 		assert.ok(equal(r.progmem.subarray(C.app_start, C.app_start + data.length), data), "application and codec slot written");
 		assert.ok(equal(r.progmem.subarray(C.app_end), sim.progmem.subarray(C.app_end)), "nothing past the application area written");
-		assert.equal(order.at(-1), 0, "the flag sector is the last written");
+		assert.equal(order.at(-1), C.app_start, "the start sector is the last written");
+		assert.equal(order.at(-2), 0, "the flag sector goes in just before it, while the start sector is blank");
 		assert.equal(states.get(0), "written");
 		assert.equal(res.written, order.length);
 		const seen = new Map();
@@ -110,7 +111,7 @@ for (const id of DIRECT) {
 		assert.ok(p, "RadioFoundry answers after the restart");
 	});
 
-	test(`${id}: an install stopped before the flag sector leaves the radio starting its original firmware; run again, it completes`, async (t) => {
+	test(`${id}: an install stopped at the flag sector reads uncommitted, so nothing restarts the radio; run again, it completes`, async (t) => {
 		const { sim, r, s } = await connect(t, id);
 		const backup = await s.dump("progmem", 0, c7.totalSize(C, id));
 		const { target: [start, data] } = await installData(sim, id, backup);
@@ -122,12 +123,19 @@ for (const id of DIRECT) {
 		};
 		await assert.rejects(installWrite(s, sim.c, id, start, data), /cable was pulled/);
 		assert.deepEqual(flagOf(r.progmem), [[...ROM_FLAG], STOCK_ENTRY], "the flag still names the original firmware");
-		r.fwKind = null;
-		assert.equal(r.firmware(), "stock");
+		assert.equal(await s.committed(C.app_start), false, "the start sector is still blank: the radio reads uncommitted");
+		assert.ok(s.mayBeIncomplete());
+		let reset = 0;
+		const resetChip = s.resetChip.bind(s);
+		s.resetChip = async () => { reset++; };
+		await assert.rejects(s.restartFirmware(C.app_start), (e) => e.refusal === true);
+		assert.equal(reset, 0, "no restart into the original firmware over a half-installed application");
+		s.resetChip = resetChip;
 		s.writeSector = writeSector;
 		const res = await installWrite(s, sim.c, id, start, data);
-		assert.equal(res.written, 1, "only the flag sector is left to write");
+		assert.equal(res.written, 2, "the flag sector, then the start sector");
 		assert.equal(u32le(r.progmem, 4), C.boards[id].rom_entry);
+		assert.equal(await s.committed(C.app_start), true);
 	});
 
 	test(`${id}: the restore of the whole backup puts the original firmware and its flag back; a backup without the flag is refused`, async (t) => {

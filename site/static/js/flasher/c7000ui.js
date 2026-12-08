@@ -18,7 +18,7 @@
 import { h, t, HOME, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames } from "./dom.js";
 import { hex, sha256, sleep } from "./bytes.js";
 import { SerialStream, Link, CableError, probe, serialSupported, serialApi, knownRadioPort, grantedPorts, CABLES } from "./link.js";
-import { Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, ROM_REPEAT, hasRomFlag, keepWriting } from "./stub.js";
+import { Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, ROM_REPEAT, SECTOR, hasRomFlag, keepWriting, romFlagSector } from "./stub.js";
 import * as c7 from "./c7000.js";
 import { openVendorFile, describe as describeVendorFile, analysisCandidate, whyNot } from "./vendorfile.js";
 import { pickProblem } from "./explain.js";
@@ -629,8 +629,14 @@ function noFirmwareNotice() {
 // be read (fails closed): false then, nothing sent
 async function restartRadio() {
 	const st = S().c7.stub;
-	if (st && (await st.committed(C().app_start).catch(() => null)) !== true) return false;
-	try { await st?.resetChip(); } catch (e) { /* the radio may be gone already */ }
+	if (st) {
+		try {
+			await st.restartFirmware(C().app_start);	// the one way out of the loader: refused unless committed
+		} catch (e) {
+			if (!st.resetSent) return false;	// refused, or the state could not be read: nothing sent
+			/* the reset itself may not come back: the radio may be gone already */
+		}
+	}
 	await dropC7();
 	return true;
 }
@@ -1162,25 +1168,17 @@ async function guardedWrite(stub, c, board, write) {
 	return res;
 }
 
-// The flag sector last, on a board the boot ROM starts directly: entry, or a restore's sector. Reported to onSector
-// as any other sector written (0 todo, then written)
-async function romFlagLast(stub, c, board, res, written, onSector, opts) {
+// On a board the boot ROM starts directly, the flag sector writeProgram puts in while the application's start sector
+// is blank (romFlag): made to name the entry, or a restore's own sector. null on any other board
+function romFlagFor(stub, c, board, sector = null) {
 	const entry = romEntry(c, board);
-	if (entry === null) return res;
-	if (!(await stub.writeRomFlag(entry, opts))) {
-		onSector(0, "same");
-		return res;
-	}
-	written(0);
-	onSector(0, "todo");
-	onSector(0, "written");
-	return { ...res, written: res.written + 1 };
+	if (entry === null) return null;
+	return async () => sector || romFlagSector(await stub.dump("progmem", 0, SECTOR), entry);
 }
 
 // An install's program flash write: the application (and the codec slot) in the application area, each sector
-// verified (Stub.writeProgram), then on a board the boot ROM starts directly its flag sector, made to name the
-// application's entry. Last, so the flag never names a half-written application; an interrupted install still
-// leaves the application area changed (recover through the boot ROM).
+// verified (Stub.writeProgram), and on a board the boot ROM starts directly its flag sector, made to name the
+// application's entry, before the start sector, which comes back last: the radio reads committed only with both in.
 // onSector(addr, state) as writeProgram's. Resolves {written, same}
 export function installWrite(stub, c, board, start, data, onSector = () => {}) {
 	return guardedWrite(stub, c, board, async (written) => {
@@ -1188,8 +1186,7 @@ export function installWrite(stub, c, board, start, data, onSector = () => {}) {
 			if (st === "written") written(a);
 			onSector(a, st);
 		};
-		const res = await stub.writeProgram(data, start, { appStart: c.app_start, appEnd: c.app_end, onSector: each });
-		return romFlagLast(stub, c, board, res, written, onSector);
+		return stub.writeProgram(data, start, { appStart: c.app_start, appEnd: c.app_end, onSector: each, romFlag: romFlagFor(stub, c, board) });
 	});
 }
 
@@ -1197,7 +1194,7 @@ export function installWrite(stub, c, board, start, data, onSector = () => {}) {
 // sector keeps what the radio has). On a board the boot ROM starts directly the original firmware starts below the
 // application, where nothing is written but the flag sector: the backup must start with the boot ROM's flag, the
 // rest of that area on the radio must already be the backup's (checked by CRC before anything is written), and the
-// backup's flag sector goes back last, so the radio starts its original firmware again
+// backup's flag sector goes back before the start sector, so the radio starts its original firmware again
 export async function restoreWrite(stub, c, board, pm, onSector = () => {}) {
 	const [start, data] = c7.restoreTarget(c, pm);
 	if (romEntry(c, board) !== null) {
@@ -1210,8 +1207,8 @@ export async function restoreWrite(stub, c, board, pm, onSector = () => {}) {
 			if (st === "written") written(a);
 			onSector(a, st);
 		};
-		const res = await stub.writeProgram(data, start, { appStart: c.app_start, appEnd: c.app_end, carve: true, onSector: each });
-		return romFlagLast(stub, c, board, res, written, onSector, { sector: pm.slice(0, c.sector) });
+		return stub.writeProgram(data, start, { appStart: c.app_start, appEnd: c.app_end, carve: true, onSector: each,
+			romFlag: romFlagFor(stub, c, board, pm.slice(0, c.sector)) });
 	});
 }
 
@@ -1301,7 +1298,7 @@ export function writeView() {
 			top.set({ led: "wait", screen: "off" });
 			// past the first erase the radio has no complete firmware: the loader still runs and holds its power, so the
 			// radio stays on and Try Again carries on through the same loader
-			const noFirmware = c.stub?.touched ? noFirmwareNotice() : retryHelp();
+			const noFirmware = c.stub?.mayBeIncomplete() ? noFirmwareNotice() : retryHelp();
 			fill(status, errorNotice(t("flash.c7.write.failed", { error: ctx.errorText(e) })), noFirmware, ctx.helpLink());
 			S().forward(button(t("flash.c7.write.again"), async () => {
 					if (!c.stub || !(await c.stub.attach().catch(() => false))) {

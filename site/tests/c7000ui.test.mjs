@@ -110,7 +110,7 @@ test("install: a write without a codec warns above the button; the write logs it
 	let bootNow = boot;
 	const writes = [];
 	state.c7 = { log: { add() {}, el: new El("div") }, stream: null, decision: { mode: "none" }, analysis: { notRead: true },
-		stub: { attach: async () => true, dump: async () => bootNow.slice(), ledSequence: async () => {}, resetChip: async () => {},
+		stub: { attach: async () => true, dump: async () => bootNow.slice(), ledSequence: async () => {}, resetChip: async () => {}, mayBeIncomplete: () => false,
 			writeProgram: async (data, start, { onSector }) => {
 				for (const a of [C.app_start, C.app_start + 4096]) { onSector(a, "todo"); onSector(a, "written"); writes.push(a); }
 				return { written: 2, same: 0 };
@@ -704,9 +704,10 @@ test("loader mode: a restart waits for a committed application, fails closed, an
 	const src = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
 	assert.doesNotMatch(src, /stub\.touched = true/, "a loader found running is not assumed to hold a stopped install");
 	const fn = src.slice(src.indexOf("async function restartRadio()"), src.indexOf("async function restartRadio()") + 500);
-	const gate = fn.indexOf("committed(C().app_start)"), reset = fn.indexOf("resetChip()");
-	assert.ok(gate > 0 && reset > gate, "the start sector checked before the reset");
-	assert.match(fn, /\.catch\(\(\) => null\)\) !== true\) return false/, "a state that can't be read refuses the reset");
+	assert.match(fn, /await st\.restartFirmware\(C\(\)\.app_start\)/, "the one way out of the loader (Stub.restartFirmware)");
+	assert.doesNotMatch(fn, /resetChip\(\)/, "no reset around the gate");
+	assert.match(fn, /if \(!st\.resetSent\) return false;/, "refused, or a state that can't be read: nothing sent, not restarted");
+	assert.match(src, /const noFirmware = c\.stub\?\.mayBeIncomplete\(\) \?/, "the failed install's notice from the one fact");
 	assert.doesNotMatch(src, /catch\(\(\) => true\)/);
 	const now = src.slice(src.indexOf("const restartNow = async"), src.indexOf("const ready = async"));
 	assert.match(now, /if \(await restartRadio\(\)\) return restarted\(\);/);

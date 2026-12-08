@@ -63,7 +63,7 @@ export function f4LoaderReader(link, { stubJson, reopen, board, log = () => {}, 
 			try {
 				await stub.configure();
 			} catch (e) {
-				try { await stub.resetChip(); } catch (e2) { /* the radio needs a power cycle */ }
+				try { await stub.restartFirmware(); } catch (e2) { /* the radio needs a power cycle */ }
 				try { await stub.s.close?.(); } catch (e2) { /* gone */ }
 				throw e;
 			}
@@ -76,13 +76,13 @@ export function f4LoaderReader(link, { stubJson, reopen, board, log = () => {}, 
 		security: () => stub.sregReadAll(),
 		close: async () => {
 			holding = false;
-			await stub.resetChip();
+			await stub.restartFirmware();	// the one way out of the loader: read from the radio first
 			try { await stub.s.close?.(); } catch (e) { /* gone */ }
 		},
 		abort: async () => {
 			if (!holding) return;
 			holding = false;
-			try { await stub.resetChip(); } catch (e) { /* the radio needs a power cycle */ }
+			try { await stub.restartFirmware(); } catch (e) { /* the radio needs a power cycle */ }
 			try { await stub.s.close?.(); } catch (e) { /* gone */ }
 		},
 	};

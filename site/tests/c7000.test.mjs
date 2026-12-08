@@ -633,13 +633,30 @@ test("the link check before the first erase, and an install carried on through t
 		await keepWriting(s2, () => s2.writeProgram(data2, start, opts));
 		assert.ok(equal(r.progmem.subarray(start, start + data2.length), data2), "Try Again finished the install");
 		assert.equal(await s2.committed(C.app_start), true);
+		// the one fact is read again at the start of each run: what an earlier run believed doesn't stay
+		s2.touched = true;
+		await s2.writeProgram(data2, start, opts);
+		assert.equal(s2.mayBeIncomplete(), false, "a committed radio, read again: complete");
+		// a link that fails on the read just before the first erase: the radio as it was, not "may be incomplete"
+		image[0x3007] ^= 0xFF;
+		const [, data3] = c7.target(sim.c, "dm1801pro", image, null);
+		const sums = s2.sums.bind(s2), mid = r.progmem.slice();
+		let reads = 0;
+		s2.sums = async (mem, a, n) => {
+			if (a === C.app_start && n === 1 && ++reads === 2) throw new Error("the device has been lost");
+			return sums(mem, a, n);
+		};
+		const pre = await keepWriting(s2, () => s2.writeProgram(data3, start, opts)).catch((e) => e);
+		s2.sums = sums;
+		assert.ok(!(pre instanceof UncommittedError) && /device has been lost/.test(pre.message), String(pre));
+		assert.ok(!s2.mayBeIncomplete() && equal(r.progmem, mid), "nothing erased: the firmware complete, as it was");
 	}
 });
 
 test("keepWriting: a failed reconnect uses a try, the count is real, and the error is the install's own", async () => {
 	for (const [tries, fails, want] of [[3, 1, "done"], [3, 9, 3], [2, 9, 2]]) {
 		let runs = 0, reconnects = 0;
-		const stub = { touched: true, reconnect: async () => { if (++reconnects <= fails) throw new StubError("connect the radio again, then switch it off and on"); } };
+		const stub = { touched: true, mayBeIncomplete() { return this.touched; }, reconnect: async () => { if (++reconnects <= fails) throw new StubError("connect the radio again, then switch it off and on"); } };
 		const logs = [];
 		const res = await keepWriting(stub, async () => { stub.runWrote = true; if (++runs === 1) throw new Error("the device has been lost"); return "done"; },
 			{ tries, log: (m) => logs.push(m) }).catch((e) => e);
@@ -657,7 +674,7 @@ test("keepWriting: a failed reconnect uses a try, the count is real, and the err
 });
 
 test("keepWriting: a refusal passes through as itself, and only a link fault after this run's first write is tried again", async () => {
-	const stub = { touched: true, reconnect: async () => { reconnects++; } };
+	const stub = { touched: true, mayBeIncomplete() { return this.touched; }, reconnect: async () => { reconnects++; } };
 	let reconnects = 0, runs = 0;
 	const refused = refusal("refusing to write outside the application area", { codecGuard: true });
 	const got = await keepWriting(stub, async () => { runs++; throw refused; }).catch((e) => e);

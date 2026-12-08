@@ -272,12 +272,8 @@ export class F4Stub extends Stub {
 		return u32le(await this.peek(APP_BASE, 4), 0) !== 0xFFFFFFFF;
 	}
 
-	// Leave the loader into the radio's firmware, only once its commit word reads in (committed). A radio whose state
-	// can't be read is not restarted either: the read's error stands (fails closed)
-	async restartFirmware() {
-		if (!(await this.committed())) throw refusal("the radio has no complete firmware: an install stopped part way, so the radio was not restarted");
-		await this.resetChip();
-	}
+	// restartFirmware (Stub's one way out of the loader) leaves only once the commit word reads in (committed). A radio
+	// whose state can't be read is not restarted either: the read's error stands (fails closed)
 
 	// A loader an earlier visit left running (RadioFoundry silent, the radio's install stopped part way): taken over when
 	// it serves this radio. Whether its flash is complete is read from the radio (writeImage, committed), not assumed
@@ -422,7 +418,7 @@ export class F4Stub extends Stub {
 	async writeImage(owned, segs, { onKept = async () => {}, progress = () => {}, plan = null, keptFrom = null } = {}) {
 		this.checkChip(owned);
 		this.needConfigured();
-		if (!(await this.committed())) this.touched = true;	// an earlier install stopped part way
+		await this.readState();	// an earlier install that stopped part way: nothing restarts the radio
 		// Planned once per install: a later run (keepWriting) would read sectors this one left erased or half written,
 		// so it keeps the first plan's content (and its copies already made) and only asks again which sectors differ
 		let p;

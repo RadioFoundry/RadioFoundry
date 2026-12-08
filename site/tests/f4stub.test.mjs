@@ -208,6 +208,7 @@ test("the link check before the first erase: a damaged frame stops the install w
 	const before = radio.flash.slice();
 	const s = await enter(radio);
 	radio.probeDamage = 1;
+	s.touched = true;	// what an earlier run believed: the commit word is read again at the start of this one
 	await assert.rejects(keepWriting(s, () => s.writeImage(owned, [[APP_BASE, app(6, 0x48000)]])),
 		(e) => e instanceof CableError && e.code === "unreliable" && /nothing was erased or written/.test(e.message));
 	assert.ok(equal(radio.flash, before), "the radio's flash is as it was");
@@ -349,13 +350,14 @@ test("a drop after a shared sector's erase: the first plan's copy is kept, hande
 // app.js needs the DOM, so its install failure path is checked in its source
 test("install page: Try Again reconnects like the hand-over, and a radio that may have no firmware is never restarted", () => {
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
-	const at = src.indexOf("const noFirmware = stub.touched");
-	assert.ok(at > 0, "touched or a commit word that reads erased, from the radio");
-	assert.match(src.slice(at, at + 200), /await stub\.committed\(\)\.catch\(\(\) => null\)\) !== true/, "a commit word that can't be read counts as none (fails closed)");
+	const at = src.indexOf("const noFirmware = stub.mayBeIncomplete();");
+	assert.ok(at > 0, "the one fact: the commit word as this run read it, or an erase since; no fresh read that may fail");
 	assert.match(src.slice(at, at + 1600), /if \(e\.codecGuard && !noFirmware\)/, "the codec guard's restart only with firmware in place");
 	assert.match(src.slice(at, at + 1600), /if \(e\.keptNeeded\)[\s\S]*filePicker\(t\("flash\.f4\.kept_pick_button"\)[\s\S]*keptFrom\.set\(index, f\.data\)/, "the saved copy is picked, not guessed");
 	const panelSrc = src.slice(src.indexOf("function stubPanel("), src.indexOf("const repick = () =>"));
 	assert.doesNotMatch(panelSrc, /stub\.resetChip\(\)/, "every restart from the install panel goes through restartFirmware");
+	const readers = readFileSync(new URL("../static/js/flasher/readers.js", import.meta.url), "utf8");
+	assert.doesNotMatch(readers, /\.resetChip\(\)/, "the backup reader leaves the loader through restartFirmware too");
 	const again = src.slice(src.indexOf('button(t("flash.f4.again")', at), src.indexOf("{ primary: true }", at));
 	assert.match(again, /await stub\.reconnect\(\)/, "the loader's port again, or the one that came back");
 	assert.match(again, /return repick\(\)/, "a port the page can't open without asking: one click picks it");

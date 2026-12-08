@@ -269,17 +269,18 @@ def describe(board, route, raw, mode):
 # ---------------------------------------------------------------------------------------------------------------
 # the two routes
 
-def flash_stub(dev, raw, log=print, progress=None, opener=None, board_id=None):
+def flash_stub(dev, raw, log=print, progress=None, opener=None, board_id=None, left_running=False):
     """stubtool.py PORT --rfoundry-enter --write-app IMAGE --boot reset, as a library call: the link check, then the
     changed sectors, carried on through the same stub when the install stops part way (stubtool.keep_installing).
-    Returns (sectors written, sectors unchanged)."""
+    left_running: stub_left_running found a stub an earlier install left running, so the debug link is not asked
+    again (it would not answer). Returns (sectors written, sectors unchanged)."""
     st = tool("stubtool")
     port = (opener or open_port)(dev)
     radio = None
     try:
         # reopen: a USB serial cable that enumerated again mid-install is opened again (stubtool's reconnect)
         radio = st.Radio(port, log=log, reopen=lambda: (opener or open_port)(dev))
-        radio.rfoundry_enter(board=board_id)
+        radio.rfoundry_enter(board=board_id, version=(False, None) if left_running else None)
         try:
             written, same = st.keep_installing(radio, lambda: radio.write_image(raw, progress=progress), log=log,
                                                again="run the same rfoundry flash command again")
