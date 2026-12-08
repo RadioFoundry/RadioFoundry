@@ -45,6 +45,9 @@ static volatile usb_mode_t mode = USB_MODE_SERIAL;
 static volatile uint32_t rx_ms;		// the last bytes from the host (ms)
 static volatile uint32_t tx_pending_ms;	// since when bytes wait to go out without one taken, 0 = none waiting
 static volatile uint32_t tx_stalls, write_timeouts;
+#define SNAP_WORDS		16
+static uint32_t snap[SNAP_WORDS];
+static uint8_t snap_n;
 static SemaphoreHandle_t rx_ready;
 static volatile bool started;
 static volatile bool reinit_pending;	// cdc_reattach asked the USB task to start the stack again
@@ -325,6 +328,23 @@ void usb_device_stats(uint32_t *stalls, uint32_t *timeouts)
 	*timeouts = write_timeouts;
 }
 
+uint8_t usb_device_snapshot(const uint32_t **words)
+{
+	*words = snap;
+	return snap_n;
+}
+
+// The controller as the stuck IN endpoint left it, for the debug link: where the transfer stopped
+static void take_snapshot(void)
+{
+	uint8_t n = 0;
+	if (usb_port_snapshot != NULL) {
+		n = usb_port_snapshot(snap, SNAP_WORDS - 1u);
+	}
+	snap[n++] = tud_cdc_write_available();
+	snap_n = n;
+}
+
 void tud_cdc_rx_cb(uint8_t itf)
 {
 	(void)itf;
@@ -353,6 +373,7 @@ static void usb_task(void *arg)
 		} else if (tries > 0 && tud_mounted()) {
 			tries = 0;			// the host has the port again
 		} else if (tries == 0 && tx_stuck()) {
+			take_snapshot();
 			tx_stalls++;
 			tx_pending_ms = 0;
 			tries = REATTACH_TRIES;		// at once (the first retry's wait is 0), then as a reattach asked for
