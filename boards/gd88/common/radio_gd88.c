@@ -73,10 +73,10 @@
 #ifndef GD88_VOL_TOP_DB
 #define GD88_VOL_TOP_DB		0
 #endif
-// Decoded digital voice (DMR, NXDN, P25) on top of the volume: a call's speech decodes well under the full scale the
-// steps were set on. 1 dB puts DMR, NXDN and P25 within about 1 dB of narrow FM at 2.5 kHz deviation at the
-// speaker. The gain goes on the samples through a peak limiter (hal_radio_t.spk_voice_db, radio/voice_gain.h), so
-// loud peaks stay under full scale instead of clipping
+// Decoded digital voice (DMR, NXDN, P25) on top of the volume, measured against FM: 1 dB puts all three within about
+// 1 dB of narrow FM at 2.5 kHz deviation at the speaker, on A and on B (more was too loud). The gain goes on the
+// samples through a peak limiter (hal_radio_t.spk_voice_db, radio/voice_gain.h), so loud peaks stay under full scale
+// instead of clipping
 #ifndef GD88_VOICE_BOOST_DB
 #define GD88_VOICE_BOOST_DB	1
 #endif

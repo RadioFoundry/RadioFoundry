@@ -76,6 +76,7 @@ static int find_cmd(uint8_t c, uint32_t from)
 static void test_command_variants(void)
 {
 	static const uint8_t vs[] = { ILI9341_VARIANT_0, ILI9341_VARIANT_2, ILI9341_VARIANT_3 };
+	const uint8_t *gamma[2][2] = { { NULL, NULL }, { NULL, NULL } };	// variants 0 and 2: 0xE0, 0xE1
 	for (unsigned k = 0; k < sizeof(vs); k++) {
 		const uint8_t *s = ili9341_init_seq(vs[k]);
 		CHECK(s != NULL);
@@ -84,6 +85,9 @@ static void test_command_variants(void)
 			CHECK(s[1] <= 15);
 			if (s[0] == 0x36) {
 				madctl = s[2];
+			}
+			if (k < 2 && (s[0] == 0xE0 || s[0] == 0xE1) && s[1] == 15) {
+				gamma[k][s[0] - 0xE0] = &s[2];
 			}
 			inv_on += s[0] == 0x21;
 			inv_off += s[0] == 0x20;
@@ -105,6 +109,11 @@ static void test_command_variants(void)
 		CHECK(on > slp);
 		CHECK(px_total == 320u * 240u);		// cleared to black
 		CHECK(last_px[0] == 0 && last_px[319] == 0);
+	}
+	// The two small-glass command sets send the same positive and negative gamma tables
+	for (unsigned t = 0; t < 2; t++) {
+		CHECK(gamma[0][t] != NULL && gamma[1][t] != NULL);
+		CHECK(gamma[0][t] == NULL || gamma[1][t] == NULL || memcmp(gamma[0][t], gamma[1][t], 15) == 0);
 	}
 	CHECK(ili9341_init_seq(ILI9341_VARIANT_REG) == NULL);
 	CHECK(ili9341_init_seq(7) == NULL);
