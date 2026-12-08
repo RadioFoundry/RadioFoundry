@@ -361,6 +361,13 @@ static bool fl_sync(void)
 }
 #endif
 
+// The support line's flash ID: manufacturer << 16 | device, as a SPI NOR's JEDEC ID reads
+static uint32_t fl_jedec(void)
+{
+	uint16_t id = nand_store_id();
+	return (uint32_t)(id >> 8) << 16 | (id & 0xFFu);
+}
+
 hal_flash_t nand_store_flash = {
 	.init = fl_init,
 	.size = 0,
@@ -372,6 +379,7 @@ hal_flash_t nand_store_flash = {
 #if NAND_STORE_BLOCKS
 	.sync = fl_sync,
 #endif
+	.jedec = fl_jedec,
 };
 
 bool nand_store_mount(void)

@@ -32,6 +32,7 @@
 #define F_BAD		0x01u	// bad (factory mark or retired): never touched
 #define F_FOREIGN	0x02u	// holds data the layer didn't write: never touched
 #define F_OURS		0x04u	// holds pages of ours (the foreign check isn't needed before erasing it)
+#define F_MAPPED	0x08u	// a logical block's current copy (map[] names it)
 
 typedef struct {
 	uint32_t seq;
@@ -41,23 +42,6 @@ typedef struct {
 } tag_t;
 
 typedef enum { TAG_BLANK, TAG_VALID, TAG_INVALID } tag_state_t;
-
-// CRC-32 (IEEE 802.3, reflected), four bits at a time (as nand_sectors)
-static const uint32_t crc_nibble[16] = {
-	0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu, 0x76DC4190u, 0x6B6B51F4u, 0x4DB26158u, 0x5005713Cu,
-	0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu, 0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu,
-};
-
-static uint32_t crc_raw(uint32_t crc, const void *buf, uint32_t len)
-{
-	const uint8_t *p = buf;
-	while (len-- > 0) {
-		crc ^= *p++;
-		crc = (crc >> 4) ^ crc_nibble[crc & 15u];
-		crc = (crc >> 4) ^ crc_nibble[crc & 15u];
-	}
-	return crc;
-}
 
 static void put32(uint8_t *p, uint32_t v)
 {
@@ -76,7 +60,7 @@ static uint32_t tag_crc(const uint8_t *b)
 {
 	uint8_t magic[4];
 	put32(magic, TAG_MAGIC);
-	return ~crc_raw(crc_raw(~0u, magic, 4), b, 12);
+	return ~nand_sectors_crc(nand_sectors_crc(~0u, magic, 4), b, 12);
 }
 
 static void tag_encode(const tag_t *t, uint8_t b[TAG_LEN])
@@ -137,11 +121,14 @@ static tag_state_t read_tag(nand_blocks_t *nb, uint32_t page, tag_t *t)
 	return TAG_VALID;
 }
 
-// CRC-32 of a page's data as the chip reads it now, with len bytes of data at column col in its place (len 0: none)
-static bool page_crc(nand_blocks_t *nb, uint32_t page, uint16_t col, const uint8_t *data, uint32_t len, uint32_t *out)
+// CRC-32 of a page's data as the chip reads it now, with len bytes of data at column col in its place (len 0: none);
+// blank (if not NULL): every byte 0xFF
+static bool page_crc(nand_blocks_t *nb, uint32_t page, uint16_t col, const uint8_t *data, uint32_t len, uint32_t *out,
+		     bool *blank)
 {
 	uint8_t c[CHUNK];
 	uint32_t crc = ~0u;
+	bool ff = true;
 	for (uint32_t at = 0; at < P; at += CHUNK) {
 		if (page == NAND_SECTORS_NO_PAGE) {
 			memset(c, 0xFF, CHUNK);
@@ -152,28 +139,23 @@ static bool page_crc(nand_blocks_t *nb, uint32_t page, uint16_t col, const uint8
 			if (at + i >= col && at + i < (uint32_t)col + len) {
 				c[i] = data[at + i - col];
 			}
+			ff = ff && c[i] == 0xFFu;
 		}
-		crc = crc_raw(crc, c, CHUNK);
+		crc = nand_sectors_crc(crc, c, CHUNK);
 	}
 	*out = ~crc;
+	if (blank != NULL) {
+		*blank = ff;
+	}
 	return true;
 }
 
 // --- Physical blocks ---
 
-static bool mapped(const nand_blocks_t *nb, uint16_t b)
-{
-	for (uint16_t l = 0; l < nb->blocks; l++) {
-		if (nb->map[l] == b) {
-			return true;
-		}
-	}
-	return false;
-}
-
 static bool is_free(const nand_blocks_t *nb, uint16_t b)
 {
-	return (nb->flags[b] & (F_BAD | F_FOREIGN)) == 0 && !(nb->open_l != NONE && nb->open_p == b) && !mapped(nb, b);
+	return (nb->flags[b] & (F_BAD | F_FOREIGN | F_MAPPED)) == 0 &&
+	       !(nb->open_l != NONE && nb->open_p == b);
 }
 
 static void retire(nand_blocks_t *nb, uint16_t b)
@@ -365,7 +347,7 @@ static bool old_page(nand_blocks_t *nb, uint16_t q, uint32_t *src, uint32_t *dcr
 	if (st == TAG_BLANK) {
 		return false;
 	}
-	if (st == TAG_INVALID && !page_crc(nb, *src, 0, NULL, 0, &t.dcrc)) {
+	if (st == TAG_INVALID && !page_crc(nb, *src, 0, NULL, 0, &t.dcrc, NULL)) {
 		nb->stats.lost++;
 		return false;
 	}
@@ -389,17 +371,7 @@ static bool move_to(nand_blocks_t *nb, uint16_t to)
 
 static uint32_t ff_crc(void)
 {
-	static uint32_t v;
-	if (v == 0) {
-		uint8_t ff[CHUNK];
-		memset(ff, 0xFF, sizeof(ff));
-		uint32_t crc = ~0u;
-		for (uint32_t i = 0; i < P; i += CHUNK) {
-			crc = crc_raw(crc, ff, CHUNK);
-		}
-		v = ~crc;
-	}
-	return v;
+	return ~nand_sectors_crc_ff(~0u, P);
 }
 
 static bool close_open(nand_blocks_t *nb)
@@ -430,7 +402,12 @@ static bool close_open(nand_blocks_t *nb)
 			return false;
 		}
 	}
+	uint16_t old = nb->map[nb->open_l];
+	if (old != NONE) {
+		nb->flags[old] &= (uint8_t)~F_MAPPED;
+	}
 	nb->map[nb->open_l] = nb->open_p;
+	nb->flags[nb->open_p] |= F_MAPPED;
 	nb->open_l = NONE;
 	nb->stats.commits++;
 	return true;
@@ -471,10 +448,11 @@ static bool put_page(nand_blocks_t *nb, uint16_t l, uint16_t p, uint16_t col, co
 	}
 	uint32_t src = len == P ? NAND_SECTORS_NO_PAGE : current(nb, l, p);
 	uint32_t dcrc;
-	if (!page_crc(nb, src, col, data, len, &dcrc)) {
+	bool blank;
+	if (!page_crc(nb, src, col, data, len, &dcrc, &blank)) {
 		return false;		// the page's old bytes can't be read: this write fails, the open copy goes on
 	}
-	bool ok = dcrc == ff_crc() || program(nb, p, src, col, data, len, dcrc, false);
+	bool ok = blank || program(nb, p, src, col, data, len, dcrc, false);
 	if (!ok) {
 		nb->open_l = NONE;
 		return false;
@@ -537,7 +515,7 @@ bool nand_blocks_mount(nand_blocks_t *nb)
 				newest = b;
 			}
 			uint32_t dcrc;
-			if (t.logical >= nb->blocks || !page_crc(nb, page_of(nb, b, last), 0, NULL, 0, &dcrc) || dcrc != t.dcrc) {
+			if (t.logical >= nb->blocks || !page_crc(nb, page_of(nb, b, last), 0, NULL, 0, &dcrc, NULL) || dcrc != t.dcrc) {
 				nb->stats.torn++;	// cut while its last page was programmed: the copy never took over
 				continue;
 			}
@@ -555,6 +533,11 @@ bool nand_blocks_mount(nand_blocks_t *nb)
 	if (nb->stats.foreign != 0) {
 		nb->stats.status = NAND_BLOCKS_FOREIGN;
 		return false;
+	}
+	for (uint16_t l = 0; l < nb->blocks; l++) {
+		if (nb->map[l] != NONE) {
+			nb->flags[nb->map[l]] |= F_MAPPED;
+		}
 	}
 	nb->stats.seq = seq;
 	nb->rotor = newest;	// wear goes on round the region from the block taken last, not from block 0 again
@@ -698,7 +681,7 @@ void nand_blocks_get_stats(const nand_blocks_t *nb, nand_blocks_stats_t *out)
 	for (uint16_t b = 0; b < (nb->dev != NULL ? nb->dev->blocks : 0u); b++) {
 		if (nb->flags[b] & F_BAD) {
 			out->blocks_bad++;
-		} else if (mapped(nb, b)) {
+		} else if ((nb->flags[b] & F_MAPPED) != 0) {
 			out->blocks_used++;
 		} else if ((nb->flags[b] & F_FOREIGN) == 0) {
 			out->blocks_free++;

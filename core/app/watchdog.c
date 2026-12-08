@@ -66,14 +66,15 @@ void watchdog_link_watch(uint32_t now_ms, uint32_t limit_ms, uint32_t (*cause)(u
 	st.link_limit_ms = limit_ms;	// last: the tick interrupt reads it first
 }
 
-void watchdog_link_frame(uint32_t now_ms)
+void watchdog_link_busy(bool busy, uint32_t now_ms)
 {
 	st.link_last_ms = now_ms;
+	st.link_busy = busy;
 }
 
 bool watchdog_link_lost(uint32_t now_ms)
 {
-	return (st.link_limit_ms != 0) && !st.starving && ((now_ms - st.link_last_ms) >= st.link_limit_ms);
+	return (st.link_limit_ms != 0) && !st.starving && !st.link_busy && ((now_ms - st.link_last_ms) >= st.link_limit_ms);
 }
 
 #if CONFIG_CRASH_LOG

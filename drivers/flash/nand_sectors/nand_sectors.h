@@ -114,6 +114,10 @@ typedef struct {
 // page programmed, readable and without the layer's spare area): then nothing at all is programmed or erased, and
 // the stats say which block
 bool nand_sectors_mount(nand_sectors_t *ns);
+// CRC-32 (IEEE 802.3, reflected) of len bytes over crc, and of len bytes of 0xFF: the tags' data CRC, shared with
+// nand_blocks. Start from ~0u and invert the result
+uint32_t nand_sectors_crc(uint32_t crc, const void *buf, uint32_t len);
+uint32_t nand_sectors_crc_ff(uint32_t crc, uint32_t len);
 uint32_t nand_sectors_size(const nand_sectors_t *ns);
 bool nand_sectors_read(nand_sectors_t *ns, uint32_t addr, void *buf, uint32_t len);
 // NOR semantics: only erased bits may be programmed (a byte may go from 1 to 0 bits, never back). A write that would

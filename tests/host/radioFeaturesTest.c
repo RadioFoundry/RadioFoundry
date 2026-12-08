@@ -3122,7 +3122,7 @@ static void test_bcl_inhibit(void)
 	// between is still a busy channel
 	hw.sig[0].hz = 146520000;
 	run(100);
-	hw.sig[0].noise = (uint8_t)(radio_sm_squelch_open_below(sm.view.squelch) + 1);
+	hw.sig[0].noise = (uint8_t)(radio_squelch_open_below(sm.view.squelch) + 1);
 	run(200);
 	CHECK(sm.view.state == RS_RX && hw.audio);
 	req(RREQ_PTT, 1);

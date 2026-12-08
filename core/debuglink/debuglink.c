@@ -943,9 +943,13 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
 
 	hostlink_side_frame(frame_ms);
 #if LINK_WATCH
-	watchdog_link_frame(frame_ms);
-#endif
+	watchdog_link_busy(true, frame_ms);
+	size_t n = serve(cmd, req, len, out, cap);
+	watchdog_link_busy(false, hal_millis());
+	return n;
+#else
 	return serve(cmd, req, len, out, cap);
+#endif
 }
 
 #if CONFIG_DEBUGLINK_DMRIP

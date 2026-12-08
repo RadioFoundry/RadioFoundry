@@ -62,7 +62,7 @@ static const uint32_t crc_nibble[16] = {
 	0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu, 0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu,
 };
 
-static uint32_t crc_raw(uint32_t crc, const void *buf, uint32_t len)
+uint32_t nand_sectors_crc(uint32_t crc, const void *buf, uint32_t len)
 {
 	const uint8_t *p = buf;
 	while (len-- > 0) {
@@ -73,13 +73,13 @@ static uint32_t crc_raw(uint32_t crc, const void *buf, uint32_t len)
 	return crc;
 }
 
-static uint32_t crc_ff(uint32_t crc, uint32_t len)
+uint32_t nand_sectors_crc_ff(uint32_t crc, uint32_t len)
 {
 	static const uint8_t ff[16] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
 					0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 	while (len > 0) {
 		uint32_t n = len < sizeof(ff) ? len : sizeof(ff);
-		crc = crc_raw(crc, ff, n);
+		crc = nand_sectors_crc(crc, ff, n);
 		len -= n;
 	}
 	return crc;
@@ -102,7 +102,7 @@ static uint32_t meta_crc(const uint8_t *b)
 {
 	uint8_t magic[4];
 	put32(magic, META_MAGIC);
-	return ~crc_raw(crc_raw(~0u, magic, 4), b, 12);
+	return ~nand_sectors_crc(nand_sectors_crc(~0u, magic, 4), b, 12);
 }
 
 static void meta_encode(const meta_t *m, uint8_t b[META_LEN])
@@ -171,7 +171,7 @@ static bool page_crc(nand_sectors_t *ns, uint32_t page, uint32_t *out)
 		if (!ns->dev->read(ns->dev->ctx, page, (uint16_t)col, c, CHUNK)) {
 			return false;
 		}
-		crc = crc_raw(crc, c, CHUNK);
+		crc = nand_sectors_crc(crc, c, CHUNK);
 	}
 	*out = ~crc;
 	return true;
@@ -815,7 +815,7 @@ static bool half_crc(nand_sectors_t *ns, uint16_t e, uint32_t h, uint32_t lo, ui
 			*changed = *changed || o != w;
 			c[i - col] = w;
 		}
-		crc = crc_raw(crc, c, CHUNK);
+		crc = nand_sectors_crc(crc, c, CHUNK);
 	}
 	*crc_out = ~crc;
 	return true;
@@ -916,7 +916,7 @@ static bool put_erased(nand_sectors_t *ns, uint16_t s, bool may_collect)
 			return false;
 		}
 		uint32_t dst = ns->open * ppb(ns) + ns->next;
-		meta_t m = { .seq = ns->seq++, .sector = s, .half = 0, .kind = KIND_ERASED, .dcrc = ~crc_ff(~0u, P) };
+		meta_t m = { .seq = ns->seq++, .sector = s, .half = 0, .kind = KIND_ERASED, .dcrc = ~nand_sectors_crc_ff(~0u, P) };
 		nand_result_t r = put_page(ns, dst, NAND_SECTORS_NO_PAGE, NULL, &m);
 		if (r == NAND_OK) {
 			ns->next++;

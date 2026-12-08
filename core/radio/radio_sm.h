@@ -679,7 +679,4 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 // publishes
 void radio_sm_shown_view(const radio_sm_t *sm, radio_view_t *v);
 
-// Squelch thresholds for a level (exposed for the tests)
-uint8_t radio_sm_squelch_open_below(uint8_t level);
-
 #endif

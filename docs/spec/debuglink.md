@@ -1139,7 +1139,8 @@ polling. CPS and MMDVM on the wire don't change, and a client that never asks is
 release or after 60 s without a valid frame. A client hands the port to another protocol with on = 0 first.
 
 With watch seconds (5 or more; 0 or absent is off), the radio restarts if no valid frame comes on the host port for
-that long, and the crash record says why ([crash-log.md](crash-log.md) 1.1.2). Requests over the air (7) don't
+that long, and the crash record says why ([crash-log.md](crash-log.md) 1.1.2). The time counts from the end of
+the last request's command, so a slow one (a flash write) never trips the watch. Requests over the air (7) don't
 count: the hold and the watch follow the cable only. On = 0, or a hold without a watch, stops it. A build
 without `CONFIG_WATCHDOG` and `CONFIG_CRASH_LOG` answers unavailable to a watch.
 

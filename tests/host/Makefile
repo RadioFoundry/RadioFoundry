@@ -1628,7 +1628,7 @@ TESTS   += nandBlocksTest
 
 nandBlocksTest: nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_blocks/nand_blocks.h \
                 $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h
-	$(CC) $(CFLAGS) -Wshadow -o $@ nandBlocksTest.c $(NBLK)
+	$(CC) $(CFLAGS) -Wshadow -o $@ nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c
 
 # Codeplug editing: the open-firmware record encoder, the built-in set made a stored codeplug, zones / contacts / lists,
 # the round trip read -> write -> read, power cuts during an edit

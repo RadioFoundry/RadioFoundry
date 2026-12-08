@@ -119,11 +119,11 @@ export class Iap {
 	// Is the loader's update mode on the cable now (a radio whose application is missing or incomplete stays in it at
 	// every power-on)? Asks for one page of a read, which changes nothing, and never sends Erase. Returns {version, sum}
 	// when the loader answers (version null when only the banner or the checksum was seen; sum the page's ChecksumR), else
-	// null. The stock application answers the same request as the programming utility's identify: "Read_2M_" with
-	// no loader version, then its version string as it filled it in at boot (hardware-db25d.md 7). That returns
-	// {version: null, stock: text}, the reply as text, which still changes nothing; the application then shows
+	// null. Outside update mode the radio replies to the same request on the cable with
+	// "Read_2M_", no loader version, then its version string (hardware-db25d.md 7). That returns
+	// {version: null, stock: text}, the reply as text, which still changes nothing; the radio then shows
 	// "Flash Read" and waits for the read to go on until it is switched off and on.
-	// all: end the stock application's read too ({version: null, stock: text, sum}), so it answers the next request
+	// all: end that read too ({version: null, stock: text, sum}), so it answers the next request
 	async probe(timeout = 1500, addr = 0, { all = false } = {}) {
 		this.s.clear();
 		await this.s.write(readPacket(addr, 1));
@@ -162,7 +162,7 @@ export class Iap {
 
 	// Which SoC's loader answers, on a radio with two (each has its own NAND, read through its own loader): the checksums of
 	// a few NAND pages that differ between any two radios' SoCs (the factory block map, the calibration's blocks).
-	// The stock application reads its own SoC's NAND the same way, so the radio's main SoC is known before any write.
+	// Outside update mode the same read returns the main SoC's NAND, so the radio's main SoC is known before any write.
 	// A string to compare, or null when a read did not answer
 	async whose(pages, timeout = 1500) {
 		const sums = [];

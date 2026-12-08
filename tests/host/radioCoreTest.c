@@ -1256,9 +1256,9 @@ static void test_squelch(void)
 {
 	setup_codeplug();
 	start();
-	CHECK(radio_sm_squelch_open_below(1) == 64);
-	CHECK(radio_sm_squelch_open_below(9) == 40);
-	uint8_t thr = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);
+	CHECK(radio_squelch_open_below(1) == 64);
+	CHECK(radio_squelch_open_below(9) == 40);
+	uint8_t thr = radio_squelch_open_below(RADIO_SQUELCH_DEFAULT);
 
 	poll_for(100);
 	CHECK(sm.view.state == RS_IDLE && !hw.audio);
@@ -1354,7 +1354,7 @@ static void test_squelch_voice_peak(void)
 {
 	setup_codeplug();
 	start();
-	uint8_t thr = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);
+	uint8_t thr = radio_squelch_open_below(RADIO_SQUELCH_DEFAULT);
 	uint8_t peak = (uint8_t)(thr + RADIO_SQL_HYST_DB + RADIO_SQL_FAST_CLOSE_DB - 1);	// short of the fast close
 	CHECK(sm.view.ch.bw == RADIO_BW_12K5);
 
@@ -1733,7 +1733,7 @@ static void test_tone_squelch(void)
 	start();
 	req(RREQ_ZONE, 2);
 	req(RREQ_CH_STEP, 1);			// RX DCS 754
-	uint8_t thr = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);
+	uint8_t thr = radio_squelch_open_below(RADIO_SQUELCH_DEFAULT);
 
 	rx_signal(thr - 20, false);		// carrier, no code: closed
 	poll_for(500);
@@ -6549,8 +6549,8 @@ static void test_rx_ext(void)
 static void test_error_paths(void)
 {
 	// The squelch threshold's ends
-	CHECK(radio_sm_squelch_open_below(0) == 255);
-	CHECK(radio_sm_squelch_open_below(200) == radio_sm_squelch_open_below(RADIO_SQUELCH_MAX));
+	CHECK(radio_squelch_open_below(0) == 255);
+	CHECK(radio_squelch_open_below(200) == radio_squelch_open_below(RADIO_SQUELCH_MAX));
 
 	// FM: no TX frequency, and a transmitter that won't key
 	setup_codeplug();

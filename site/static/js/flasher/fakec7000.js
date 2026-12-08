@@ -42,7 +42,7 @@
 // pages differ between the two (faults.iapBlankCal: erased on both); the second SoC's loader leaves a "Read" unanswered
 // now and then. An Erase sent while a read is open fails as on the radio. Erase, then one acknowledged page after another
 // and the checksum (iap.js write) put the image in that SoC's application area; the radio then stays in update mode.
-// The stock application answers the same read in full for the main SoC (its NAND). unplug() and plug() pull the cable
+// Outside update mode the radio answers the same read in full for the main SoC (its NAND). unplug() and plug() pull the cable
 // out and put it back: the page's stream is lost, as a real port's is, and a new one is offered.
 //
 // The stock firmware and codec here are random bytes shaped like the real ones: no vendor code is in RadioFoundry.

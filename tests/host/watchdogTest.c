@@ -233,7 +233,7 @@ static uint32_t link_cause_fn(uint32_t now)
 	return 0x02050007u;
 }
 
-// The link watch: armed, every frame moves the limit, then a record of kind LINK with the cause's word; off when stopped
+// The link watch: armed, every frame moves the limit, a command never trips it however long it runs, then a record of kind LINK with the cause's word; off when stopped
 static void test_link_watch(void)
 {
 	uint32_t saved_now = now_ms;
@@ -248,8 +248,15 @@ static void test_link_watch(void)
 		watchdog_idle(now_ms);
 		watchdog_task_pass(now_ms);
 		CHECK(!tick());
-		watchdog_link_frame(now_ms);
+		watchdog_link_busy(true, now_ms);
+		watchdog_link_busy(false, now_ms);
 	}
+	watchdog_link_busy(true, now_ms);			// a slow command: 20 s
+	now_ms += 20000;
+	watchdog_idle(now_ms);
+	watchdog_task_pass(now_ms);
+	CHECK(!tick() && hangs == before);
+	watchdog_link_busy(false, now_ms);			// its end counts as the last frame
 	now_ms += 4999;
 	watchdog_idle(now_ms);
 	watchdog_task_pass(now_ms);
