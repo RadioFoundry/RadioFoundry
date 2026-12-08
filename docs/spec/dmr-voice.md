@@ -26,6 +26,7 @@ PTT always uses.
 | Encrypted | with the applicable privacy key; AES requires the opening PI header and a matching key (section 5) |
 
 A call that doesn't pass is shown as busy ("not played") while it lasts, and counts for polite channel access.
+After a voice superframe, any general data burst ends the open voice call by its data SYNC (TS 102 361-1 5.1.2.3).
 
 A voice LC header or terminator whose RS(12,9) check fails is not taken. With the channel's Accept invalid CRC
 (`dmr_listen_filter_t.accept_bad_crc`, [open-firmware-cps.md](open-firmware-cps.md) 7.3.3) it is taken when the same
