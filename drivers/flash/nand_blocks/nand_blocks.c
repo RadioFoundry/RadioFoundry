@@ -24,6 +24,8 @@
 #define KIND_DATA	0xB1u
 #define NONE		NAND_BLOCKS_NONE
 #define CHUNK		128u
+// page_kind()'s reads: smaller, since it runs deep in a block write on the caller's stack (a TFTP write on the radio task)
+#define SCAN_CHUNK	64u
 #define ATTEMPTS	3u
 
 // Physical block flags
@@ -194,10 +196,10 @@ static page_kind_t page_kind(nand_blocks_t *nb, uint32_t page)
 	}
 	const uint8_t *mark = nb->dev->factory_mark;
 	uint32_t mark_len = mark != NULL ? nb->dev->factory_mark_len : 0u;
-	uint8_t c[CHUNK];
+	uint8_t c[SCAN_CHUNK];
 	uint32_t end = P + nb->dev->spare_size;
-	for (uint32_t col = 0; col < end; col += CHUNK) {
-		uint32_t n = end - col < CHUNK ? end - col : CHUNK;
+	for (uint32_t col = 0; col < end; col += SCAN_CHUNK) {
+		uint32_t n = end - col < SCAN_CHUNK ? end - col : SCAN_CHUNK;
 		if (!nb->dev->read(nb->dev->ctx, page, (uint16_t)col, c, n)) {
 			return PAGE_UNREADABLE;
 		}
