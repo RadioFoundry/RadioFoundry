@@ -150,8 +150,11 @@ export function buildGate(redraw) {
 	const judged = () => (known() ? verdict(r, S().atChosen, r.flash.board, S().buildOptions || {}) : null);
 	const refusal = (vd) => {
 		const what = `${vd.code} (${vd.variant.name})`;
+		// another board's image: a card of its own is picked in the radio list. A variant board of this card has none, and
+		// the pick switched to it (useVariantBoard); one it couldn't switch to is not supported here
+		const other = vd.kind === "other_board" ? (S().data?.radios || []).find((x) => x.flash.board === vd.board) : null;
 		return vd.variant.blocked ? t("flash.detect.blocked", { why: vd.variant.blocked })
-			: vd.kind === "other_board" ? t("flash.variant.other_board", { variant: what, radio: (S().data?.radios || []).find((x) => x.flash.board === vd.board)?.name || vd.board })
+			: other ? t("flash.variant.other_board", { variant: what, radio: other.name })
 			: vd.kind === "options" ? t("flash.variant.options", { variant: what, options: Object.entries(vd.need).map(([n, v]) => `${n} ${v}`).join(", ") })
 			: t("flash.variant.unsupported", { variant: what, radio: r.name });
 	};
@@ -180,7 +183,7 @@ export function connectView() {
 			updating() ? h("p", {}, keys.length ? t("flash.at.update_lead", { radio: r.name, keys: listText(keys) }) : t("flash.at.update_lead_nokeys", { radio: r.name })) : null,
 			h("p", {}, t("flash.at.connect_lead")),
 			withPicture(r, h("ol", { class: "steps" }, r.flash.bootloader.map((x) => h("li", {}, x)))),
-			updating() ? null : variantChooser(() => draw(), a.ident ? null : detector),
+			updating() ? null : variantChooser(() => follow().then((left) => left || draw()), a.ident ? null : detector),
 			a.ident ? h("dl", { class: "kv-list" },
 				h("dt", {}, t("flash.at.model")), h("dd", {}, `${a.ident.model} (${t("flash.at.hw")} ${a.ident.hw}, ${a.ident.version})`),
 				h("dt", {}, t("flash.at.variant")), h("dd", {}, vd?.code ? variantLabel(r, vd.code) : t("flash.at.variant_unknown"))) : null,
@@ -191,10 +194,24 @@ export function connectView() {
 		S().forward(vd?.ok ? button(t("flash.at.continue"), () => ctx.next(), { primary: true })
 			: button(t(a.ident ? "flash.at.connect_again" : "flash.at.connect"), connect, { primary: true }));
 	};
+	// An install's pick or detection of a variant that runs another board's image: the page takes that board
+	// (useVariantBoard), and the image is built again, so the build step shows next. true: the step was left. A restore
+	// writes the files picked, which set the board (filesView)
+	async function follow() {
+		if (task() !== "install" || updating() || !ctx.useVariantBoard?.(S().atChosen)) return false;
+		await release();
+		S().step = stepList().indexOf("build");
+		ctx.render();
+		return true;
+	}
 	// A probe named the variant: it becomes the pick; one that left the update mode open is the connection
 	async function adopt(found) {
 		S().atChosen = found.code;
 		S().variant = { version: found.version, code: found.code, via: found.via };
+		if (await follow()) {
+			if (found.keep) try { await found.stream.close(); } catch (e) { /* gone */ }
+			return;
+		}
 		if (found.keep && found.radio) {
 			await release();
 			Object.assign(a, { stream: found.stream, radio: found.radio, ident: found.ident });

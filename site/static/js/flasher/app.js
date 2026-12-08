@@ -1179,6 +1179,10 @@ function selectRadio(r) {
 	S.buildOptions = {};
 	S.variant = null;	// the hardware variant is read from the radio again
 	S.stockRead = null;
+	// a variant picked for this card stays picked, and the page works with its board again (Back to the radio list and
+	// the same card); one picked for another card goes
+	if (r.variants?.some((v) => v.code === S.atChosen)) useVariantBoard(S.atChosen);
+	else S.atChosen = null;
 }
 
 // The card a running radio reported (variant.js cardForName: {card, board}), selected, and the page on the board it
@@ -1187,8 +1191,7 @@ function selectRadio(r) {
 function selectReported({ card, board }) {
 	const code = variantForBoard(card, board, S.atChosen);
 	if (code) S.atChosen = code;
-	selectRadio(card);
-	if (code) useVariantBoard(code);
+	selectRadio(card);	// which applies the pick
 	return S.radio;
 }
 

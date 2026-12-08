@@ -103,3 +103,48 @@ test("practice Update of each board a card covers: the running radio names its v
 		assert.deepEqual(portCalls(p), [], b.id);
 	}
 });
+
+// the variant that runs another board than the card's own, and the card's own
+const OTHER = COVERED.find((b) => b.id !== CARD.flash.board), OWN = COVERED[0];
+
+test("a variant picked, then Back and the same card again: the pick and its board stay, and that board is built", async () => {
+	const p = await openPage("");
+	await p.press("Install");
+	await p.press(CARD.name);
+	await p.press(`${OTHER.code}: `);
+	await p.press("← Back");
+	await p.press(CARD.name);
+	assert.deepEqual(p.find(`${OTHER.code}: `).map((x) => x.attrs["aria-pressed"]), ["true"]);
+	assert.doesNotMatch(p.text(), /Start Over and select|Start over and select/);
+	await p.press("Build Firmware", 300);
+	assert.deepEqual(builtFor(p), [OTHER.id]);
+	// another card's radio: the pick goes with it
+	await p.press("← Back");
+	await p.press(RADIOS.find((r) => r.id !== CARD.id && !r.variants?.length && r.flash.backend !== "none").name);
+	await p.press("← Back");
+	await p.press(CARD.name);
+	assert.deepEqual(p.find(`${OTHER.code}: `).map((x) => x.attrs["aria-pressed"]), ["false"]);
+});
+
+test("the variant corrected at Connect: the page builds again for its board, then installs", async () => {
+	const p = await openPage(`#sim=${OTHER.id}`);
+	await p.press("Install");
+	await p.press(CARD.name);
+	await p.press(`${OWN.code}: `);
+	await p.press("Next", 300);
+	await p.press("Skip: Start Without Channels");
+	await p.press("Connect", 300);
+	await p.until(/The variant selected is not the radio's/);
+	assert.doesNotMatch(p.text(), /I don't know/);
+	// the radio's variant, as the message asks: back to the build step, the pick made
+	await p.press(`${OTHER.code}: `, 200);
+	assert.equal(p.step(), "Build");
+	assert.deepEqual(p.find(`${OTHER.code}: `).map((x) => x.attrs["aria-pressed"]), ["true"]);
+	assert.doesNotMatch(p.text(), /Start Over and select|Start over and select/);
+	await p.press("Next", 300);
+	await p.press("Skip: Start Without Channels");
+	await p.press("Connect", 300);
+	await p.until(/can run RadioFoundry/);
+	assert.match(p.text(), new RegExp(`Variant${OTHER.code} \\(`));
+	assert.deepEqual(portCalls(p), []);
+});
