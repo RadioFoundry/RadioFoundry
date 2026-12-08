@@ -416,9 +416,9 @@ export class F4Stub extends Stub {
 	// stopped part way: such a sector's read-back may be erased, so without its copy the install is refused (keptNeeded)
 	// rather than writing 0xFF over the bytes that are not the firmware's. Returns {written, same}.
 	async writeImage(owned, segs, { onKept = async () => {}, progress = () => {}, plan = null, keptFrom = null } = {}) {
+		await this.readState();	// first, before any step that can fail: an earlier install that stopped
 		this.checkChip(owned);
 		this.needConfigured();
-		await this.readState();	// an earlier install that stopped part way: nothing restarts the radio
 		// Planned once per install: a later run (keepWriting) would read sectors this one left erased or half written,
 		// so it keeps the first plan's content (and its copies already made) and only asks again which sectors differ
 		let p;
@@ -465,6 +465,7 @@ export class F4Stub extends Stub {
 		if (bad.length) throw new StubError(`verify before the commit: sector(s) ${bad.join(", ")} differ. Nothing is committed: the radio starts in its bootloader until an install finishes`);
 		await this.program(APP_BASE, s3.data.subarray(0, 4));
 		if ((await this.diff(s3.data.subarray(0, BLOCK), APP_BASE)).length) throw new StubError("the commit word did not verify");
+		this.touched = false;	// the commit word written and verified: complete again
 		return { written: order.length, same: p.sectors.length - order.length };
 	}
 

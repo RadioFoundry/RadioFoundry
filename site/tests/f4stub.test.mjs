@@ -103,6 +103,7 @@ test("DM-1701 install: sector 3 erased first and committed last, codec sectors u
 	assert.ok(!radio.events.some((e) => /^erase (0|1|2|10|11)$/.test(e)), "bootloader and codec sectors never erased");
 	assert.ok(r.written >= 3);
 	assert.ok(equal(at(radio, APP_BASE, 0x48000), segs[0][1]));
+	assert.ok(!s.mayBeIncomplete(), "the commit word written and verified: complete again");
 	assert.ok(at(radio, APP_BASE + 0x48000, 0x1000).every((b) => b === 0xFF), "the old image's tail is gone");
 	assert.deepEqual(sim.codecSegments.map(([a, d]) => crc32(at(radio, a, d.length))), codecBefore);
 	await s.resetChip();
@@ -198,6 +199,14 @@ test("a cable pulled halfway leaves the radio in its bootloader, and a second ru
 	radio.flash.set(app(1, 0x30000), APP_BASE - 0x08000000);
 	radio.powerOn();
 	const s2 = await enter(radio);
+	const word = radio.flash.slice(APP_BASE - 0x08000000, APP_BASE - 0x08000000 + 4);
+	radio.flash.fill(0xFF, APP_BASE - 0x08000000, APP_BASE - 0x08000000 + 4);	// uncommitted again
+	const checkChip = s2.checkChip;
+	s2.checkChip = () => { throw new Error("the chip check failed"); };
+	await assert.rejects(s2.writeImage(owned, segs), /chip check failed/);
+	assert.ok(s2.mayBeIncomplete(), "the state is read before any step that can fail");
+	s2.checkChip = checkChip;
+	radio.flash.set(word, APP_BASE - 0x08000000);
 	await s2.writeImage(owned, segs);
 	assert.ok(equal(at(radio, APP_BASE, 0x48000), segs[0][1]));
 });
@@ -352,6 +361,9 @@ test("install page: Try Again reconnects like the hand-over, and a radio that ma
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const at = src.indexOf("const noFirmware = stub.mayBeIncomplete();");
 	assert.ok(at > 0, "the one fact: the commit word as this run read it, or an erase since; no fresh read that may fail");
+	const install = src.slice(src.indexOf("const install = async () => {"), at);
+	assert.ok(install.indexOf("await stub.readState();") > 0 && install.indexOf("await stub.readState();") < install.indexOf("await stub.configure();"),
+		"the state is read before configure, the first step that can fail");
 	assert.match(src.slice(at, at + 1600), /if \(e\.codecGuard && !noFirmware\)/, "the codec guard's restart only with firmware in place");
 	assert.match(src.slice(at, at + 1600), /if \(e\.keptNeeded\)[\s\S]*filePicker\(t\("flash\.f4\.kept_pick_button"\)[\s\S]*keptFrom\.set\(index, f\.data\)/, "the saved copy is picked, not guessed");
 	const panelSrc = src.slice(src.indexOf("function stubPanel("), src.indexOf("const repick = () =>"));

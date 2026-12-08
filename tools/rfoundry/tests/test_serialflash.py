@@ -314,6 +314,22 @@ class StubRoute(unittest.TestCase):
         self.assertIn("Do not switch the radio off", str(e.exception))
         self.assertIn("run the same rfoundry flash command again", str(e.exception))
 
+    def test_ctrl_c_after_the_first_erase_says_the_radio_may_have_no_firmware(self):
+        def after(radio, fake):
+            real = radio.write_sector
+
+            def stop(mem, a, data):
+                real(mem, a, data)
+                raise KeyboardInterrupt
+            radio.write_sector = stop
+        st, fake, patch = self.entered(after)
+        err = io.StringIO()
+        with patch, mock.patch("sys.stderr", err), self.assertRaises(KeyboardInterrupt):
+            sf.flash_stub("/dev/fake", sf.contiguous(B, app_image(3 * 4096)), log=lambda m: None,
+                          opener=lambda dev: fake)
+        self.assertIn("Do not switch the radio off", err.getvalue())
+        self.assertIn("the same rfoundry flash command again", err.getvalue())
+
     def test_a_stub_left_running_takes_the_stub_route(self):
         st, fake, old_slot, patch = self.radio()
         with patch:

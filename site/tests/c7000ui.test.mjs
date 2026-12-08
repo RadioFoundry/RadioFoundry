@@ -110,7 +110,7 @@ test("install: a write without a codec warns above the button; the write logs it
 	let bootNow = boot;
 	const writes = [];
 	state.c7 = { log: { add() {}, el: new El("div") }, stream: null, decision: { mode: "none" }, analysis: { notRead: true },
-		stub: { attach: async () => true, dump: async () => bootNow.slice(), ledSequence: async () => {}, resetChip: async () => {}, mayBeIncomplete: () => false,
+		stub: { attach: async () => true, attachState: async () => true, dump: async () => bootNow.slice(), ledSequence: async () => {}, resetChip: async () => {}, mayBeIncomplete: () => false,
 			writeProgram: async (data, start, { onSector }) => {
 				for (const a of [C.app_start, C.app_start + 4096]) { onSector(a, "todo"); onSector(a, "written"); writes.push(a); }
 				return { written: 2, same: 0 };
@@ -708,6 +708,8 @@ test("loader mode: a restart waits for a committed application, fails closed, an
 	assert.doesNotMatch(fn, /resetChip\(\)/, "no reset around the gate");
 	assert.match(fn, /if \(!st\.resetSent\) return false;/, "refused, or a state that can't be read: nothing sent, not restarted");
 	assert.match(src, /const noFirmware = c\.stub\?\.mayBeIncomplete\(\) \?/, "the failed install's notice from the one fact");
+	assert.match(src, /if \(!\(await c\.stub\.attachState\(C\(\)\.app_start\)\)\)/, "the install reads the radio's state as it attaches");
+	assert.match(src, /rom_entry: romEntry\(C\(\), boardId\(\)\)/, "the loader knows the entry its flag must name");
 	assert.doesNotMatch(src, /catch\(\(\) => true\)/);
 	const now = src.slice(src.indexOf("const restartNow = async"), src.indexOf("const ready = async"));
 	assert.match(now, /if \(await restartRadio\(\)\) return restarted\(\);/);

@@ -835,9 +835,9 @@ class F4Radio(stubtool.Radio):
         """Install a build. Order (the stub's interlock enforces it): erase sector 3 first, so the bootloader stays in
         DFU from here until the end; erase and program every other changed sector; program sector 3 except its first
         word; verify everything by CRC; program the first word (the commit); verify it. Returns (written, unchanged)."""
+        self.read_state()                       # first, before any step that can fail: an earlier install that stopped
         self.check_board()
         self.need_board(board_id)
-        self.read_state()                       # an earlier install that stopped part way: nothing restarts the radio
         sec = {i: (a, s) for i, a, s in f405_sectors(self.flash_kb)}
         # Planned once per install: a later run (keep_installing) would read sectors this one left erased or half
         # written, so it keeps the first plan's content and only asks again which sectors still differ
@@ -898,6 +898,7 @@ class F4Radio(stubtool.Radio):
                     self.program(APP_BASE, new[3][:4])
             if self.differs(APP_BASE, new[3][:BLOCK]):
                 raise F4Error("the commit word did not verify")
+            self.flash_touched = False          # the commit word written and verified: complete again
             if saved:
                 self.clear_marker(board_id, backup_dir)
         except (stubtool.DumpError, OSError) as e:
@@ -1569,6 +1570,7 @@ def self_test():
     check(bytes(fl[0xC0000:]) == bytes(f[0xC0000:]), "dm1701: codec sectors untouched")
     check(bytes(fl[0xC000:0xC000 + 300000]) == segs[0][1], "dm1701: application in place")
     check(bytes(fl[0xC000 + 300000:0xC0000]) == b"\xff" * (0xC0000 - 0xC000 - 300000), "dm1701: the old tail is cleared")
+    check(not r.may_be_incomplete(), "dm1701: the commit word written and verified: complete again")
     fake.erased = []
     nw, nk = r.write_image("dm1701", segs, backup_dir=tmp)
     check(nw == 0 and nk == 7 and fake.erased == [], "dm1701: the same image again writes nothing")
@@ -1739,6 +1741,15 @@ def self_test():
         check(False, "--boot reset on an uncommitted radio: refused")
     except stubtool.Refusal as e:
         check(fake.resets == 0 and "nothing was sent" in str(e), "--boot reset on an uncommitted radio: refused (%s)" % e)
+    r = F4Radio(fake, log=quiet)            # the state is read before any step that can fail
+    r.hello()
+    r.configure("dm1701")
+    r.check_board = lambda: (_ for _ in ()).throw(F4Error("the board check failed"))
+    try:
+        r.write_image("dm1701", segs, backup_dir=tmp)
+        check(False, "a failed board check stops the install")
+    except F4Error:
+        check(r.may_be_incomplete(), "an uncommitted radio read before the board check: the no-firmware wording")
     # A stub found left running serves only the radio --board names; the debug link is not asked again
     fake.record = config_record("md380")
     r = F4Radio(fake, log=quiet)

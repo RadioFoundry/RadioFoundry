@@ -375,9 +375,11 @@ After the last try the message says the radio has no complete firmware, not to s
 command again. A rerun finds no debug link and sends one short HELLO on the same port, with no port search: a stub
 that answers is taken over when the board in its record is the one `--board` names (another board is refused before
 anything is sent), and `rfoundry flash` takes the stub route. Whether the flash may be incomplete is read from the
-radio at the start of each run, never from a stub found running: a commit word that reads erased counts as a stopped
-install, and so does an erase sent since. A read before the first erase that fails leaves the radio counted as
-complete. Every message and every way out of the loader (every `--boot`, the restarts of the web flasher)
+radio at the start of each run, before any step that can fail (the web flasher reads the state on attach or
+take-over), never from a stub found running: a commit word that reads erased counts as a stopped install, and so does an
+erase sent since. A state read that fails counts the radio as maybe incomplete. Once the commit word is written and
+verified the radio is complete again, so a restart that then loses the link does not report missing firmware. Every
+message and every way out of the loader (every `--boot`, the restarts of the web flasher)
 decides from this one fact (`may_be_incomplete`, `Stub.mayBeIncomplete`). Then a failed link check is no "nothing was
 erased" message, and nothing restarts the radio until the commit word is written. A commit word that can't be read
 refuses the restart too. A link check that fails at a raised rate runs again at the home rate, on a rerun as on a

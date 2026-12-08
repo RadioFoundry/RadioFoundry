@@ -565,7 +565,8 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		try {
 			const led = boardLed();
 			// the radio's profile, checked before any write, and its protected regions, which every write checks
-			await st.configure({ ...C().boards[boardId()].stub_board, protect: C().boards[boardId()].protect || [] }, led);
+			await st.configure({ ...C().boards[boardId()].stub_board, protect: C().boards[boardId()].protect || [],
+				rom_entry: romEntry(C(), boardId()) }, led);
 			await st.setupLed(led.red, led.green);
 			c.jedec = { progmem: await st.checkId("progmem"), [dataMem()]: await st.checkId(dataMem()) };
 			// RadioFoundry named the radio already; otherwise the bootloader's ID string does (48 KB, a few seconds). A radio
@@ -1173,7 +1174,13 @@ async function guardedWrite(stub, c, board, write) {
 function romFlagFor(stub, c, board, sector = null) {
 	const entry = romEntry(c, board);
 	if (entry === null) return null;
-	return async () => sector || romFlagSector(await stub.dump("progmem", 0, SECTOR), entry);
+	// planned once per install (stub.flagPlan): a rerun after a drop between sector 0's erase and its program would read
+	// it blank and lose the bytes past the flag
+	return async () => {
+		if (sector) return sector;
+		if (stub.flagPlan?.entry !== entry) stub.flagPlan = { entry, sector: romFlagSector(await stub.dump("progmem", 0, SECTOR), entry) };
+		return stub.flagPlan.sector;
+	};
 }
 
 // An install's program flash write: the application (and the codec slot) in the application area, each sector
@@ -1267,7 +1274,9 @@ export function writeView() {
 		let todo = 0, done = 0;
 		try {
 			await quiet(c);	// a size count still running (backupView) ends before the write uses the stub
-			if (!(await c.stub.attach())) throw new StubError(t("flash.c7.write.lost"));
+			// the radio's state read first, before any step that can fail (a loader that doesn't answer counts as maybe
+			// incomplete): every message below decides from it
+			if (!(await c.stub.attachState(C().app_start))) throw new StubError(t("flash.c7.write.lost"));
 			// the link check before the first erase, then the one write path; a stop past the first erase carries on
 			// through the same loader (keepWriting), writing only what still differs
 			const res = await keepWriting(c.stub, () => {

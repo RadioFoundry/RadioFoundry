@@ -540,14 +540,16 @@ def stopped_note(again="run the same command again"):
             "power. %s: the install carries on where it stopped" % (again[:1].upper() + again[1:]))
 
 
-def install_app(radio, image, replace_stage=False, progress=None, err=None):
-    """--write-app: the one write path through keep_installing. Stopped by hand (Ctrl-C) past the first erase, the
-    no-firmware note is said before the stop goes on, as the STM32F4 tool does (main prints only "stopped")"""
+def install_app(radio, image, replace_stage=False, progress=None, err=None, log=print, again="run the same command again"):
+    """--write-app and rfoundry flash: the one write path through keep_installing. Stopped by hand (Ctrl-C) past the
+    first erase, the no-firmware note is said before the stop goes on, as the STM32F4 tool does (main prints only
+    "stopped"). again: the rerun the notes name"""
     try:
-        return keep_installing(radio, lambda: radio.write_image(image, replace_stage=replace_stage, progress=progress))
+        return keep_installing(radio, lambda: radio.write_image(image, replace_stage=replace_stage, progress=progress),
+                               log=log, again=again)
     except KeyboardInterrupt:
         if radio.may_be_incomplete():
-            print("\n" + stopped_note(), file=err or sys.stderr)
+            print("\n" + stopped_note(again), file=err or sys.stderr)
         raise
 
 
@@ -909,6 +911,7 @@ class Radio:
         # session, or the radio's own flash says so (app_committed). Never from a stub merely found running
         self.flash_touched = False
         self.run_wrote = False          # this run of keep_installing erased or wrote (set before the first erase)
+        self.flag_plan = None           # (entry, the boot ROM flag sector) an install planned, kept across its reruns
         self.reopen = reopen            # opens the port again after a fresh enumeration (reconnect), or None
         self.link_checked = False       # check_link passed in this session
 
@@ -1179,6 +1182,8 @@ class Radio:
             status, body = self.exchange(0x01)
             if status == OK:
                 return
+        if self.may_be_incomplete():        # keep_installing says what that means: never a power cycle
+            raise LinkLost("the loader does not answer at %d baud after leaving %d" % (self.home_baud, bad))
         raise DumpError("the stub does not answer at %d baud after leaving %d: power-cycle the radio" % (self.home_baud, bad))
 
     def hello(self, retries=0):
@@ -1482,17 +1487,17 @@ class Radio:
         allowed regions, and never a protected region of the board the stub is configured for (board.toml
         [[flash.protect]], rfoundry/protect.py)."""
         if start % SECTOR or end % SECTOR or start >= end:
-            raise DumpError("writes are whole 4 KB sectors")
+            raise Refusal("writes are whole 4 KB sectors")
         try:
             protect.check(self.profile, PROTECT_MEM[mem], start, end)
         except protect.ProtectedError as e:
-            raise DumpError(str(e))
+            raise Refusal(str(e))
         if mem == "nand":
-            raise DumpError("the NAND is read only here")
+            raise Refusal("the NAND is read only here")
         ok = self.write_ok(mem) + ([(APP_START, APP_END)] if app and mem == "progmem" else [])
         ok += [(0, SECTOR)] if rom_flag and mem == "progmem" else []
         if not any(a <= start and end <= b for a, b in ok):
-            raise DumpError("%s 0x%X-0x%X is outside the allowed write regions: %s" %
+            raise Refusal("%s 0x%X-0x%X is outside the allowed write regions: %s" %
                             (MEM[mem][4], start, end, ", ".join("0x%X-0x%X" % r for r in self.write_ok(mem))
                              or "none for the %s (board.toml [flash.stub] write_test)" % self.profile["name"]))
 
@@ -1571,6 +1576,7 @@ class Radio:
         if image[:4] == b"\x00" * 4 or len(set(image[:64])) < 2:
             raise Refusal("this does not look like an application image (starts with %s)" % image[:8].hex())
         padded = image + b"\xff" * (end - APP_START - len(image))
+        self.read_state()                       # first, before any step that can fail: an earlier install that stopped
         self.check_writable()
         self.check_write_range(mem, APP_START, end, app=True)
         self.check_id(mem)
@@ -1582,9 +1588,8 @@ class Radio:
             raise Refusal("this radio starts with RadioFoundry's first stage at 0x%X and the image does not: write the "
                             "install image (rfoundry_<board>_install.bin), not the application alone (--replace-stage "
                             "writes it anyway)" % APP_START)
-        self.read_state()                       # an earlier install that stopped part way: nothing restarts the radio
         todo = self.verify(mem, padded, APP_START)
-        flag = self.rom_flag_wanted()
+        flag = self.rom_flag_wanted()           # its write range checked here, before the link check and any erase
         if (todo or flag) and APP_START not in todo:
             todo.insert(0, APP_START)           # the start sector goes blank first and comes back last (below)
         if todo and not self.link_checked:
@@ -1598,13 +1603,24 @@ class Radio:
             self.flash_touched = self.run_wrote = True      # right before the first erase
             if not blank:
                 self.write_sector(mem, APP_START, None)
-            self.write_sectors(mem, padded, APP_START, [a for a in todo if a != APP_START], progress)
+            rest = [a for a in todo if a != APP_START]
+            total = len(todo) + bool(flag)      # every sector this run writes, the flag and the start sector included
+            self.write_sectors(mem, padded, APP_START, rest, progress and (lambda n, _: progress(n, total)))
             if flag:
+                if progress:
+                    progress(len(rest), total)
                 self.write_rom_flag(flag)
+            if progress:
+                progress(total - 1, total)
             self.write_sectors(mem, padded, APP_START, [APP_START])
+            if progress:
+                progress(total, total)
         bad = self.verify(mem, padded, APP_START) if todo else []
         if bad:
             raise DumpError("verify after write: sectors differ at %s" % ", ".join("0x%X" % x for x in bad))
+        if todo:
+            self.flag_plan = None
+            self.flash_touched = False          # the commit (and the flag) written and verified: complete again
         return len(todo) + bool(flag), (end - APP_START) // SECTOR - len(todo)
 
     def read_sums_blank(self, mem, a):
@@ -1614,14 +1630,23 @@ class Radio:
 
     def app_committed(self):
         """The application's start sector holds something: an install that stopped part way leaves it blank
-        (write_image erases it first and writes it last, after the boot ROM's flag on a rom_entry board, so it covers
-        both), and so does a radio whose application was erased"""
-        return not self.read_sums_blank("progmem", APP_START)
+        (write_image erases it first and writes it last, after the boot ROM's flag), and so does a radio whose
+        application was erased. On a board the boot ROM starts directly the flag must name the application's entry
+        too: an install by an older tool wrote the flag last, so the start sector alone doesn't say it finished"""
+        if self.read_sums_blank("progmem", APP_START):
+            return False
+        entry = (self.profile or {}).get("rom_entry")
+        return entry is None or bytes(self.read_flash("progmem", 0, 8)) == ROM_FLAG + entry.to_bytes(4, "little")
 
     def read_state(self):
-        """The one "may be incomplete" fact (may_be_incomplete), read again from the radio at the start of each run:
-        uncommitted now. write_image sets it again right before its first erase. A failed read leaves it as it was"""
-        self.flash_touched = not self.app_committed()
+        """The one "may be incomplete" fact (may_be_incomplete), read from the radio before any step of a run that can
+        fail, before leaving the loader, and again once an install's commit verified. A read that fails counts the
+        radio as maybe incomplete (fails closed)"""
+        try:
+            self.flash_touched = not self.app_committed()
+        except (DumpError, OSError):
+            self.flash_touched = True
+            raise
 
     def may_be_incomplete(self):
         """The radio may have no complete firmware: it read uncommitted when last read (read_state), or an erase went
@@ -1631,8 +1656,10 @@ class Radio:
     def leave_loader(self, jump=None):
         """The one way out of the loader (--boot reset or jump:ADDR, a restart after an install or a refusal): the
         radio is read first and left only when its firmware is complete. A read that fails stops it too (fails
-        closed): the restart would leave the radio without firmware and the loader gone"""
-        self.read_state()
+        closed): the restart would leave the radio without firmware and the loader gone. That read's failure leaves the
+        fact as it was: a verified install whose restart lost the link is still complete"""
+        if not self.app_committed():
+            self.flash_touched = True
         if self.may_be_incomplete():
             raise Refusal(NO_RESET_TEXT % self.UNCOMMITTED)
         if jump is None:
@@ -1651,15 +1678,24 @@ class Radio:
         entry = (self.profile or {}).get("rom_entry")
         if entry is None:
             return None
-        cur = b"".join(bytes(self.read_flash("progmem", a, CHUNK)) for a in range(0, SECTOR, CHUNK))
-        want = ROM_FLAG + entry.to_bytes(4, "little") + (cur[8:] if cur[:4] == ROM_FLAG else b"\xff" * (SECTOR - 8))
-        return None if cur == want else want
+        if self.flag_plan and self.flag_plan[0] == entry:
+            # a rerun keeps the first plan's sector: a drop between its erase and its program left it blank
+            want = self.flag_plan[1]
+        else:
+            cur = b"".join(bytes(self.read_flash("progmem", a, CHUNK)) for a in range(0, SECTOR, CHUNK))
+            want = ROM_FLAG + entry.to_bytes(4, "little") + (cur[8:] if cur[:4] == ROM_FLAG else b"\xff" * (SECTOR - 8))
+            if cur == want:
+                return None
+            self.flag_plan = (entry, want)
+        if not self.verify("progmem", want, 0):
+            return None
+        self.check_write_range("progmem", 0, SECTOR, rom_flag=True)     # refused before the link check and any erase
+        return want
 
     def write_rom_flag(self, want):
         """Write the flag sector rom_flag_wanted gave: before the application's start sector, which comes back last,
         so a radio whose flag names the entry and start sector holds something has both in place"""
         mem = "progmem"
-        self.check_write_range(mem, 0, SECTOR, rom_flag=True)
         self.write_sectors(mem, want, 0, [0])
         if self.verify(mem, want, 0):
             raise DumpError("verify after write: the boot ROM flag sector differs")
@@ -3252,6 +3288,40 @@ def self_test():
                   "the flag sector goes in while the start sector is blank, which comes back last: %s" % seq)
             nw, nk = r.write_image(app4)
         check(nw == 0 and nk == 4, "writing the same image after CONFIG changes nothing")
+        if prof["rom_entry"] is not None:
+            entry, good = prof["rom_entry"], radio.images["progmem"]
+            other = ROM_FLAG + (entry ^ 0x1000).to_bytes(4, "little") + bytes((i * 5) & 0xFF for i in range(SECTOR - 8))
+            radio.images["progmem"] = other + good[SECTOR:]         # an older tool's install: the flag written last
+            sent, real_reset = [], r.reset_chip
+            r.reset_chip = lambda: sent.append(1)
+            try:
+                r.leave_loader()
+                check(False, "a flag that names another entry is not committed")
+            except Refusal:
+                check(not sent and r.may_be_incomplete(), "the application in, the flag not: no restart")
+            r.reset_chip = real_reset
+            steps = []
+            nw, nk = r.write_image(app4, progress=lambda n, t: steps.append((n, t)))
+            check(nw == 2 and steps[-1] == (2, 2) and all(t == 2 for _, t in steps) and not r.may_be_incomplete()
+                  and radio.images["progmem"][8:SECTOR] == other[8:],
+                  "a flag-only run: the flag and the start sector counted, the rest kept (%d, %s)" % (nw, steps))
+            radio.images["progmem"] = other + good[SECTOR:]
+            want = r.rom_flag_wanted()
+            radio.images["progmem"] = b"\xff" * SECTOR + good[SECTOR:]   # a drop between sector 0's erase and program
+            check(want is not None and r.rom_flag_wanted() == want, "a rerun keeps the first plan's flag sector")
+            r.flag_plan = None
+            radio.images["progmem"] = other + good[SECTOR:]
+            before, linked, real_range, real_link = len(radio.writes), [], r.check_write_range, r.check_link
+            r.link_checked, r.check_link = False, lambda: linked.append(1)
+            r.check_write_range = lambda mem, s_, e_, app=False, rom_flag=False: (
+                (_ for _ in ()).throw(Refusal("protected")) if rom_flag else real_range(mem, s_, e_, app=app))
+            try:
+                r.write_image(app4)
+                check(False, "a protected flag sector refuses the install")
+            except Refusal:
+                check(len(radio.writes) == before and not linked, "the flag sector's range: refused before the link check")
+            r.check_write_range, r.check_link, r.link_checked, r.flag_plan = real_range, real_link, True, None
+            radio.images["progmem"] = good
         if b and b.first_stage:		# a first stage in the radio: only an image that starts with one goes over it
             pm = bytearray(radio.images["progmem"])
             pm[APP_START:APP_START + 4] = STAGE_MAGIC
@@ -3642,6 +3712,52 @@ def self_test():
         check(False, "Ctrl-C stops the install")
     except KeyboardInterrupt:
         check("Do not switch the radio off" in err.getvalue(), "Ctrl-C after the erase: the no-firmware note (%r)" % err.getvalue())
+    # The state is read before any step that can fail; a read that fails counts the radio as maybe incomplete
+    fake, rr = plain_radio()
+    pm = bytearray(fake.images["progmem"])
+    pm[APP_START:APP_START + SECTOR] = b"\xff" * SECTOR          # an earlier install stopped part way
+    fake.images["progmem"] = bytes(pm)
+    rr.check_id = lambda *a: (_ for _ in ()).throw(DumpError("JEDEC id read failed"))
+    try:
+        rr.write_image(new_app)
+        check(False, "a failed id check stops the install")
+    except DumpError:
+        check(rr.may_be_incomplete(), "a stopped install read before the id check: the no-firmware wording")
+    fake, rr = plain_radio()
+    rr.read_sums_blank = lambda mem, a: (_ for _ in ()).throw(NoReply("no clean reply"))
+    try:
+        rr.write_image(new_app)
+        check(False, "a failed state read stops the install")
+    except NoReply:
+        check(rr.may_be_incomplete(), "a state read that fails counts the radio as maybe incomplete")
+    # A verified install is complete: a restart that then loses the link does not say "no complete firmware"
+    fake, rr = plain_radio()
+    steps = []
+    nw, _ = rr.write_image(new_app, progress=lambda n, t: steps.append((n, t)))
+    check(not rr.may_be_incomplete(), "the commit written and verified: complete again")
+    check(steps and steps[-1] == (nw, nw) and all(t == nw for _, t in steps),
+          "the progress count takes in the start sector written last: %s for %d" % (steps, nw))
+    rr.read_sums_blank = lambda mem, a: (_ for _ in ()).throw(NoReply("no clean reply"))
+    try:
+        rr.leave_loader()
+        check(False, "a restart whose read fails raises")
+    except NoReply:
+        check(not rr.may_be_incomplete(), "a failed restart after a verified install keeps it complete")
+    # Losing the raised rate for good on a radio that may be incomplete: never "power-cycle"
+    saved_forget = globals()["forget_baud"]
+    globals()["forget_baud"] = lambda *a: None
+    try:
+        for touched in (True, False):
+            fake, rr = plain_radio()
+            rr.flash_touched, rr.link_window, rr.home_baud = touched, 0, 115200
+            rr.rate, rr.set_timeout, rr.exchange = (lambda: 921600), (lambda t: None), (lambda op: (0xFF, b""))
+            try:
+                rr.fall_back("test")
+                check(False, "a stub that never answers at home raises")
+            except DumpError as e:
+                check(("power-cycle" in str(e)) != touched, "home rate lost, touched %s: %s" % (touched, e))
+    finally:
+        globals()["forget_baud"] = saved_forget
     import io
     out = line_buffered(io.TextIOWrapper(io.BytesIO()))
     check(out.line_buffering, "stdout is line buffered, so progress reaches a pipe as it happens")

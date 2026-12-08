@@ -282,8 +282,9 @@ def flash_stub(dev, raw, log=print, progress=None, opener=None, board_id=None, l
         radio = st.Radio(port, log=log, reopen=lambda: (opener or open_port)(dev))
         radio.rfoundry_enter(board=board_id, version=(False, None) if left_running else None)
         try:
-            written, same = st.keep_installing(radio, lambda: radio.write_image(raw, progress=progress), log=log,
-                                               again="run the same rfoundry flash command again")
+            # install_app: Ctrl-C past the first erase says the radio may have no complete firmware
+            written, same = st.install_app(radio, raw, progress=progress, log=log,
+                                           again="run the same rfoundry flash command again")
         except st.UncommittedError as e:
             raise SerialError("%s. The bootloader is never written: if the radio was switched off, put it in update mode "
                               "(PTT and SK1 at power-on) and use --route bootloader" % e)

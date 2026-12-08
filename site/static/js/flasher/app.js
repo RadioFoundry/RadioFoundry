@@ -2401,6 +2401,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 		let started = null;
 		try {
 			started = flashStarted(what);
+			await stub.readState();	// first, before any step that can fail: a read that fails counts as maybe incomplete
 			await stub.configure();	// the radio's board record, its echo checked before any write
 			prog.set(0, 1, t("flash.f4.reading"));
 			// the link check before the first erase, then the one write path; a stop past the first erase carries on
@@ -2426,8 +2427,8 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			onDone();
 		} catch (e) {
 			flashFinished(started, e);
-			// the one fact (mayBeIncomplete): the commit word as writeImage read it at the start of this run, or an
-			// erase sent since. Never a fresh read here, which may fail on the link that just stopped the install
+			// the one fact (mayBeIncomplete): the commit word as read at the start of this run, or an erase sent
+			// since. Never a fresh read here, which may fail on the link that just stopped the install
 			const noFirmware = stub.mayBeIncomplete();
 			if (e.keptNeeded) {
 				// the stopped install may have erased bytes that are not the firmware's: their saved copy, picked here,
