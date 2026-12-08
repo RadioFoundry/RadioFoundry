@@ -42,6 +42,7 @@
 #if CONFIG_DMR
 #include "dmr/call/dmr_call.h"
 #include "dmr/ambe/ambeVoice.h"
+#include "radio/voice_gain.h"
 #endif
 
 #define TASK_STACK		384u	// words
@@ -424,6 +425,7 @@ static void task_fn(void *arg)
 #if CONFIG_DMR
 	dmr_call_init(&hrc_dmr);
 	ambeVoiceInit(&hrc_audio_pcm, &hrc_vocoder);
+	ambeVoiceSetSpkGainQ8(radio_voice_gain_q8());	// B's DMR voice as loud as A's
 	dmr_call_set_voice(ambeVoiceSink(), NULL);
 #endif
 	IO_DIPLEX0 |= DIPLEX0_UART3;
