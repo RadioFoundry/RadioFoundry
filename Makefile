@@ -79,6 +79,10 @@ MCU_DEFS += $(OPTION_DEFS)
 # Hardware options (hal/hal_hwopt.h): a board that has some says BOARD_HWOPTS := y in its board.mk. The others build
 # none of the code that lists, asks for and stores them
 MCU_DEFS += -DRFOUNDRY_HWOPTS=$(if $(filter y,$(BOARD_HWOPTS)),1,0)
+# APRS receive from the shared PCM stream: a board whose audio tap gives FM receive audio (hal_audio_tap.h
+# AUDIO_TAP_FM_RX) says BOARD_APRS_TAP := y in its board.mk. The others receive through board.afsk and build no stream
+# for APRS (its buffers cost about 6.5 KB of RAM)
+MCU_DEFS += -DRFOUNDRY_APRS_TAP=$(if $(filter y,$(BOARD_APRS_TAP)),1,0)
 # The sixth character of the APRS tocall (APRDF?, docs/spec/aprs.md 4.2): board.toml aprs_tocall, one per radio
 # (tools/boards.py check validates the file; this only reads the value, and refuses a build without a valid one)
 APRS_TOCALL_ID := $(shell sed -n "s/^aprs_tocall[ 	]*=[ 	]*[\"']\([^\"']*\)[\"'].*/\1/p" boards/$(BOARD)/board.toml 2>/dev/null)
@@ -262,7 +266,7 @@ NET_SRC-$(CONFIG_NET_USRP) += core/net/net.c core/usbaudio/usrp_net.c core/usbau
 APP_SRC += $(sort $(NET_SRC-y))
 # The PCM stream shared between the radio's users, a host audio session (USRP) and APRS receive
 MUX_SRC-$(CONFIG_NET_USRP) += core/usbaudio/audio_mux.c core/usbaudio/pcm_slip.c
-MUX_SRC-$(CONFIG_APRS_RX) += core/usbaudio/audio_mux.c core/usbaudio/pcm_slip.c
+MUX_SRC-$(if $(filter y,$(BOARD_APRS_TAP)),$(CONFIG_APRS_RX)) += core/usbaudio/audio_mux.c core/usbaudio/pcm_slip.c
 APP_SRC += $(sort $(MUX_SRC-y))
 # Their text formatting (key=value views, JSON, protocol lines) is the debug link's dl_fmt.c, built here without it.
 # The crash log's summary line uses it too

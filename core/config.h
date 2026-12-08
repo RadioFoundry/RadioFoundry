@@ -352,6 +352,13 @@
 #ifndef CONFIG_APRS_IGATE
 #define CONFIG_APRS_IGATE		(CONFIG_APRS_RX && CONFIG_HOSTLINK)
 #endif
+// APRS receive from the shared PCM stream, on a board whose audio tap gives FM receive audio (board.mk BOARD_APRS_TAP;
+// the Makefile defines it for every firmware build). Host builds have both receive paths
+#ifndef RFOUNDRY_APRS_TAP
+#define RFOUNDRY_APRS_TAP		1
+#endif
+// The shared PCM stream (core/usbaudio/audio_mux.c): a host audio session, or APRS receive from the audio tap
+#define AUDIO_MUX_BUILT			(CONFIG_NET_USRP || (CONFIG_APRS_RX && RFOUNDRY_APRS_TAP))
 // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
 // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
 // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).

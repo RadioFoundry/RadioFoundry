@@ -51,6 +51,8 @@ typedef struct {
 	// Up to max samples received since the last call; 0 when none
 	uint16_t (*rx_read)(int16_t *buf, uint16_t max);
 	void (*rx_stop)(void);
+	// Optional: blocks of audio taken since start-up, and blocks lost because the core read too late (NULL: not counted)
+	void (*rx_stats)(uint32_t *blocks, uint32_t *lost);
 } hal_afsk_t;
 
 #endif
