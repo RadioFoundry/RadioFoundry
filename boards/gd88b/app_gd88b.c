@@ -388,7 +388,7 @@ bool gd88b_diag_line(uint8_t i, char *buf, uint8_t len)
 	case 4:
 		dl_fmt(buf, len, "b cal %s #%u nand %s", gd88_cal_source() == GD88_CAL_FLASH ? "flash"
 		       : gd88_cal_source() == GD88_CAL_NAND ? "nand" : "none", (unsigned)gd88_cal_counter(),
-		       gd88_nand_ready() ? "up" : "down");
+		       nand_store_ready() ? "up" : "down");
 		return true;
 	default:
 #if CONFIG_DMR

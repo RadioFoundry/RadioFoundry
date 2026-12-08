@@ -140,25 +140,21 @@ void gd88_burst_off(hrc_rfburst_wait_fn wait);
 #endif
 #endif
 
-// --- SPI NAND (nand_gd88.c) ---
-// RadioFoundry's own block range, the only blocks it programs or erases: 32 blocks (4 MB) from block 1920 of the 2048,
-// far above the factory data (all below 0x420000) and below the spare pool, the top 10 usable blocks
-//
+// --- SPI NAND (nand_gd88.c, drivers/flash/nand_store) ---
+// RadioFoundry's own blocks, the only ones it programs or erases: the ID database's block-mapped range
+// (docs/spec/nand-blocks.md), then right after it the sector layer's 32 blocks (4 MB) from block 1920 of the 2048.
+// All far above the factory data and below the spare pool, the top 10 usable blocks; erased on a radio read in full
+#define GD88_NAND_IDDB_FIRST		1632u
+#define GD88_NAND_IDDB_BLOCKS		288u
+#define GD88_NAND_IDDB_LOGICAL		256u	// logical blocks: 32 MB, the rest spares for wear and bad blocks
 #define GD88_NAND_RFOUNDRY_FIRST	1920u
 #define GD88_NAND_RFOUNDRY_BLOCKS	32u
-bool gd88_nand_init(void);
-bool gd88_nand_ready(void);
-uint16_t gd88_nand_id(void);
+#include "flash/nand_store/nand_store.h"
+extern spi_nand_t gd88_nand;
+// Set the bus up and probe the chip through the shared store (store: the storage's map and RAM on A, none on B)
+bool gd88_nand_init(const nand_store_cfg_t *store);
 uint32_t gd88_nand_corrected(void);
-bool gd88_nand_read(uint32_t addr, void *buf, uint32_t len);
 // Factory data at its logical address, through the block map (spi-nand-lut.md); false without one
 bool gd88_nand_read_factory(uint32_t addr, void *buf, uint32_t len);
-void gd88_nand_lock(void);
-void gd88_nand_unlock(void);
-#if CONFIG_NAND_STORAGE
-#include "flash/nand_sectors/nand_sectors.h"
-extern const nand_dev_t gd88_nand_dev;
-uint32_t gd88_nand_program_fails(void);
-#endif
 
 #endif

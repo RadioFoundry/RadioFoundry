@@ -51,12 +51,8 @@ typedef struct {
 } gd88_power_watch_t;
 void gd88_power_watch(gd88_power_watch_t *w);
 
-// --- Data flash (flash_gd88.c; CONFIG_NAND_STORAGE) ---
-#if CONFIG_NAND_STORAGE
-extern hal_flash_t gd88_flash;
-bool gd88_flash_init(void);
-void gd88_flash_stats(nand_sectors_stats_t *st);
-#endif
+// --- Data flash (flash_gd88.c): the shared NAND store's map and RAM (board.flash is nand_store_flash) ---
+extern const nand_store_cfg_t gd88_store;
 
 // --- The second receiver on SoC B (rx2_gd88.c) ---
 extern const hal_rx2_t gd88_rx2;

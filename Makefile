@@ -158,6 +158,10 @@ endif
 # The storage layer over SPI NAND, for the boards that list it (BOARD_NAND_DIRS in their board.mk)
 ifeq ($(CONFIG_NAND_STORAGE),y)
 BOARD_DIRS += $(BOARD_NAND_DIRS)
+# drivers/flash/nand_store's ID database range, on the boards that build its layer
+ifneq ($(filter drivers/flash/nand_blocks,$(BOARD_NAND_DIRS)),)
+MCU_DEFS += -DNAND_STORE_BLOCKS=1
+endif
 endif
 APP_DIRS := $(CORE_DIRS) $(PLATFORM_DIRS) $(BOARD_DIRS)
 # Sorted: the link order steers LTO's code, and $(wildcard)'s order depends on the make (gotchas 13.10)

@@ -11,10 +11,10 @@
 
 #if CONFIG_DIAG
 
-// Lines 0-14 are always there; the storage lines (15-18) follow when it is built in, then the GPS line, then the DMR
+// Lines 0-14 are always there; the storage lines (15-19) follow when it is built in, then the GPS line, then the DMR
 // lines. The page lists lines until the first missing one, so each group starts right after the one before
 #define DIAG_FIXED_LINES	15
-#define DIAG_STORAGE_LINES	(CONFIG_NAND_STORAGE ? 4 : 0)
+#define DIAG_STORAGE_LINES	(CONFIG_NAND_STORAGE ? 5 : 0)
 #define DIAG_GPS_LINE		(DIAG_FIXED_LINES + DIAG_STORAGE_LINES)
 #define DIAG_DMR_FIRST		(DIAG_GPS_LINE + 1)
 
@@ -150,8 +150,8 @@ bool gd88_diag_line(uint8_t i, char *buf, uint8_t len)
 	case 8:
 		// The NAND's ID (98 then the device) and how many page reads needed ECC corrections
 		put(&o, "nand ");
-		if (gd88_nand_ready()) {
-			put_x(&o, gd88_nand_id(), 4);
+		if (nand_store_ready()) {
+			put_x(&o, nand_store_id(), 4);
 			put(&o, " ecc ");
 			put_u(&o, gd88_nand_corrected());
 		} else {
@@ -231,9 +231,9 @@ bool gd88_diag_line(uint8_t i, char *buf, uint8_t len)
 		// written, block erases, blocks emptied by garbage collection and pages that read back wrong since boot;
 		// then torn pages the mount set aside, blocks retired since boot and the next sequence number
 		nand_sectors_stats_t st;
-		gd88_flash_stats(&st);
+		nand_store_stats(&st);
 		put(&o, "nst ");
-		if (gd88_flash.size == 0) {
+		if (nand_store_flash.size == 0) {
 			if (st.status == NAND_SECTORS_FOREIGN && i == 15) {
 				// Data RadioFoundry didn't write in its range: nothing touched, no storage. The physical block and how many
 				put(&o, "foreign ");
@@ -288,6 +288,28 @@ bool gd88_diag_line(uint8_t i, char *buf, uint8_t len)
 		put_u(&o, st.saves);
 		put(&o, " f");
 		put_u(&o, st.failures);
+		break;
+	}
+	case 19: {
+		// The ID database's NAND range (nand-blocks.md): logical blocks holding data, spare blocks, bad blocks, and
+		// pages lost (unreadable when copied); "off", the mount status and the first foreign block when it didn't mount
+		nand_blocks_stats_t st;
+		nand_store_ext_stats(&st);
+		put(&o, "iddb ");
+		if (st.status == NAND_BLOCKS_MOUNTED) {
+			put_u(&o, st.blocks_used);
+			put(&o, " free ");
+			put_u(&o, st.blocks_free);
+			put(&o, " bad ");
+			put_u(&o, st.blocks_bad);
+			put(&o, " lost ");
+			put_u(&o, st.lost);
+		} else {
+			put(&o, "off ");
+			put_u(&o, st.status);
+			put(&o, " ");
+			put_u(&o, GD88_NAND_IDDB_FIRST + st.foreign_block);
+		}
 		break;
 	}
 #endif

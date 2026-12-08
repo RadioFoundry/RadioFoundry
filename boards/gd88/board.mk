@@ -11,12 +11,12 @@ MCU_DEFS   := -DHRC_HOST_UART=1 -DHRC_LOADER_CPU_HZ=72000000u
 # 2 MB program flash: the debug link's READ_MEM window over it (platform/hrc7000/mem_window.h)
 MCU_DEFS   += -DHRC_XIP_FLASH_SIZE=0x200000u
 BOARD_DIRS := boards/gd88 boards/gd88/common drivers/rf/rfbus drivers/rf/superhet drivers/rf/bk4819 drivers/rf/fd6818 drivers/rf/at1141 drivers/rf/subaudio drivers/display/ili9341 drivers/input/keymatrix \
-	drivers/input/quadrature drivers/input/sharedptt drivers/input/plugptt drivers/flash/spi_nand drivers/audio/afsk_tonegen drivers/modem/hrc7000 \
+	drivers/input/quadrature drivers/input/sharedptt drivers/input/plugptt drivers/flash/spi_nand drivers/flash/nand_store drivers/audio/afsk_tonegen drivers/modem/hrc7000 \
 	drivers/bcast/rda5807m drivers/bus/i2c_gpio
 # The link to SoC B (core/rx2): the main side runs here
 BOARD_CORE_DIRS := core/rx2
 # The core's storage on the NAND, with CONFIG_NAND_STORAGE
-BOARD_NAND_DIRS := drivers/flash/nand_sectors
+BOARD_NAND_DIRS := drivers/flash/nand_sectors drivers/flash/nand_blocks
 # The 320x240 panel at full resolution in 16 colors (display_gd88.c): the frame buffer is 37.5 KB with 240 rows
 MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=38400u -DGFX_MAX_ROWS=240u
 # The image starts where the IAP loader jumps with the first stage (boot/gd88): the stub window

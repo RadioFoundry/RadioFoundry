@@ -158,7 +158,7 @@ const board_t board = {
 	.system = &hrc_system,
 	.chip_reg = gd88_chip_reg,
 #if CONFIG_NAND_STORAGE
-	.flash = &gd88_flash,
+	.flash = &nand_store_flash,
 #endif
 #if CONFIG_CPS_OPENFW
 	.cps = &cps,
@@ -243,11 +243,11 @@ void board_init(void)
 	hrc_gps_init(&gps_cfg);
 #endif
 	// Both calibration copies, the higher save counter wins. Without the NAND, the flash copy
-	bool nand = gd88_nand_init();
+	bool nand = gd88_nand_init(&gd88_store);
 	gd88_cal_load((const uint8_t *)GD88_CAL_FLASH_ADDR, nand ? gd88_nand_read_factory : NULL);
 #if CONFIG_NAND_STORAGE
 	// The core's storage: mounted before storage_init reads it. Without it the radio runs on the default settings
-	gd88_flash.init();
+	nand_store_flash.init();
 #endif
 	gd88_rx2_init();
 #if CONFIG_BCAST_FM

@@ -70,7 +70,8 @@ void board_early_init(void)
 void board_init(void)
 {
 	// B's own factory page: both copies, the higher save counter wins (its NAND is on PTA18 as A's)
-	bool nand = gd88_nand_init();
+	static const nand_store_cfg_t store = { .nand = &gd88_nand };	// B keeps no storage
+	bool nand = gd88_nand_init(&store);
 	gd88_cal_load((const uint8_t *)GD88_CAL_FLASH_ADDR, nand ? gd88_nand_read_factory : NULL);
 }
 
