@@ -6,6 +6,7 @@
 // No RTOS here: radio_task.c serializes the calls, and the host tests drive it directly.
 #include <string.h>
 #include "board.h"
+#include "radio/voice_gain.h"
 #include "radio/radio_sm.h"
 #include "radio/tones.h"
 #include "settings/settings.h"
@@ -8666,6 +8667,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	sm->view.dmr.codec = sm->codec;
 	dmr_call_init(board.dmr);	// board.dmr NULL: DMR channels receive nothing and refuse PTT
 	ambeVoiceInit(pcm_audio(), board.vocoder);
+	ambeVoiceSetSpkGainQ8(radio_voice_gain_q8());
 	dmr_call_set_voice(ambeVoiceSink(), ambeVoiceSource());
 #if CONFIG_BEEP
 	ambeVoiceSetMixer(beep_mix);	// beeps while the voice stream owns the PCM audio

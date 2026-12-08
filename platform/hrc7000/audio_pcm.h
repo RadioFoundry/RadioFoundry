@@ -21,10 +21,6 @@ void hrc_audio_pcm_hold(bool on);
 // A gain on the speaker samples, Q15 (32768 = as they come), for a volume below the codec DAC's floor
 // (hrc7000_sample_gain_q15). From the next block on
 void hrc_audio_pcm_spk_gain(uint16_t q15);
-// A gain above unity on the speaker samples, Q8 (256 = none), after the Q15 one: a peak limiter (core/dsp/miclimit.h)
-// keeps the samples under full scale, so quiet decoded speech is lifted and loud peaks are not clipped. From the next
-// block on
-void hrc_audio_pcm_spk_boost(uint16_t q8);
 
 // The board's AUDIO_CONTROL b7 (ring play: speaker PCM, APRS AFSK), held clear while the gate is closed. Interrupts on
 // or off
@@ -73,7 +69,6 @@ void hrc_audio_pcm_mic_stats(uint8_t *level, uint16_t *peak, uint32_t *halves, b
 static inline void hrc_audio_pcm_attach(hrc7000_t *modem, void (*speaker_pcm)(bool on)) { (void)modem; (void)speaker_pcm; }
 static inline void hrc_audio_pcm_hold(bool on) { (void)on; }
 static inline void hrc_audio_pcm_spk_gain(uint16_t q15) { (void)q15; }
-static inline void hrc_audio_pcm_spk_boost(uint16_t q8) { (void)q8; }
 // No DMR, no gate: ring play is the board's alone (APRS AFSK)
 static inline void hrc_audio_pcm_ring(hrc7000_t *modem, bool want)
 {

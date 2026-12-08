@@ -108,6 +108,9 @@ void p25VoiceSetMixer(p25_voice_mixer_t mixer);
 // is in the mic too), as ambeVoiceSetMicGate. NULL = none
 typedef bool (*p25_voice_mic_gate_t)(void);
 void p25VoiceSetMicGate(p25_voice_mic_gate_t gate);
+// Decoded voice's gain on the speaker, Q8 (radio/voice_gain.h: the board's hal_radio_t.spk_voice_db), through a peak
+// limiter before beeps are mixed in. MICLIMIT_UNITY (the default): as decoded. Any task; from the next block
+void p25VoiceSetSpkGainQ8(uint16_t q8);
 // The engine's hooks into this module (ctx unused)
 const p25_engine_hooks_t *p25VoiceHooks(void);
 void p25VoiceGetStats(p25_voice_stats_t *out);

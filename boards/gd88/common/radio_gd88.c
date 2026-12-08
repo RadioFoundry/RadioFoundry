@@ -30,7 +30,6 @@
 #include "rf/superhet/superhet_chips.h"
 #include "modem/hrc7000/hrc7000.h"
 #include "audio_pcm.h"
-#include "dsp/miclimit.h"
 #include "audio/afsk_tonegen/afsk_tonegen.h"
 #if CONFIG_DMR && GD88_TX && CONFIG_SFR
 #include "rx2/rx2_dmr.h"
@@ -53,9 +52,9 @@
 #ifndef GD88_TX_TONE_GAIN
 #define GD88_TX_TONE_GAIN	BK4819_TONE_GAIN_STOCK
 #endif
-// The main chip's PA gain (0..15) on a part that takes one per transmission (FD6818): FM takes the page's value for the
-// frequency segment (gd88_cal_main_pa); DMR and a BK4819 the top, as the BK4819's fixed level. The power is set by the
-// PA after it (B's DAC B)
+// The main chip's PA gain (0..15) on a part that takes one per transmission (FD6818): FM and DMR take the page's value
+// at the calibration point at or below the frequency (gd88_cal_main_pa); a BK4819 the top, its fixed level. The power
+// is set by the PA after it (B's DAC B)
 #define MAIN_PA_GAIN		GD88_MAIN_PA_MAX
 // AFSK at level 50 on a BK4819 main: about 3 kHz peak (aprs.md 5.2) through 0x40's deviation scale
 // (bk4819_tone_deviation), not the tone's gain (the voice word gave 4.8 kHz at any gain from 13 to 48). The deviation
@@ -76,15 +75,16 @@
 #endif
 // Decoded digital voice (DMR, NXDN, P25) on top of the volume: a call's speech decodes well under the full scale the
 // steps were set on, and users heard it at a third of FM's loudness. The gain goes on the samples through a peak
-// limiter (hrc_audio_pcm_spk_boost), so loud peaks stay under full scale instead of clipping at the line out
+// limiter (hal_radio_t.spk_voice_db, radio/voice_gain.h), so loud peaks stay under full scale instead of clipping
 #ifndef GD88_VOICE_BOOST_DB
 #define GD88_VOICE_BOOST_DB	9
 #endif
 // FM's level on the same steps: the main chip's AF DAC held at GD88_FM_DAC, its AF gains at vol_db + GD88_FM_TOP_DB.
-// Set so that one speech clip plays about as loud on both at every step, measured at the speaker by microphone: DMR
-// decoding to -6 dBFS peaks, FM peaking at 2.5 kHz deviation on a 12.5 kHz channel. At DAC 0 and the gains' top FM was
-// 19-20 dB quieter; DAC 2 adds about 15 dB. Step 1 is then the gains' floor (BK4819_AF_MIN_DB). A test signal of tones
-// changing every 20 ms is no reference here: the vocoder loses about 13 dB on it, about 6 on steady tones
+// Set, before GD88_VOICE_BOOST_DB, so that one speech clip plays about as loud on both at every step, measured at the
+// speaker by microphone: DMR decoding to -6 dBFS peaks, FM peaking at 2.5 kHz deviation on a 12.5 kHz channel. At
+// DAC 0 and the gains' top FM was 19-20 dB quieter; DAC 2 adds about 15 dB. Step 1 is then the gains' floor
+// (BK4819_AF_MIN_DB). A test signal of tones changing every 20 ms is no reference here: the vocoder loses about 13 dB
+// on it, about 6 on steady tones
 // Beeps on their own gain (gd88_spk_beep), not the volume: the amplifier's switching noise drowned quiet beeps. The
 // core plays them at beep_level (Tone volume 1..10 = level 10..100, linear). Set so that Tone volume 1 sounds as a
 // beep did at volume step 6 with Tone volume 5 when beeps followed the volume: level 38 at -30 dB
@@ -350,7 +350,6 @@ static void init(void)
 	vol_db = (int8_t)vol_level_db(vol_step(vol_pct));
 	modem.dac_gain = hrc7000_dac_code(vol_db);	// the power-on init writes it
 	hrc_audio_pcm_spk_gain(hrc7000_sample_gain_q15(vol_db));
-	hrc_audio_pcm_spk_boost(miclimit_db_q8(GD88_VOICE_BOOST_DB));
 	hrc7000_power_on_init(&modem, gd88_cal_tx_center(), GD88_MIC_GAIN_DB);
 	write_bias(BIAS_DEFAULT_HZ);
 
@@ -597,7 +596,7 @@ static bool dmr_tx(uint32_t hz, uint8_t power)
 	tx_hz = hz;
 	hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias_dc(gd88_cal_tx_center(), gd88_cal_mod(hz)));
 	hrc7000_set_rf_tx_lead(&modem, tx_lead);
-	rf_main->ops->dmr_tx_prepare(rf_main->chip, MAIN_PA_GAIN);
+	rf_main->ops->dmr_tx_prepare(rf_main->chip, main_is_bk4819() ? MAIN_PA_GAIN : gd88_cal_main_pa(hz));
 	dmr_armed = true;
 	gd88_dmr_tx_arm();
 	return true;
@@ -736,7 +735,8 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	fm_off_us = plan.off_us;
 	fm_top = gd88_cal_tx_plan(hz, GD88_POWER_LEVELS - 1u, &top) ? top.pa : 0u;
 	// Deviation and sub-audio words while the chip still receives
-	rf_main->ops->tx_prepare(rf_main->chip, sh_tone(tone.type), tone.value, hz, main_is_bk4819() ? MAIN_PA_GAIN : gd88_cal_main_pa(hz));
+	rf_main->ops->tx_prepare(rf_main->chip, sh_tone(tone.type), tone.value, hz,
+				 main_is_bk4819() ? MAIN_PA_GAIN : gd88_cal_main_pa(hz));
 
 	// Receive audio muted at the chip, then the speaker off
 	rf_main->ops->af(rf_main->chip, SUPERHET_AF_MUTE);
@@ -1040,7 +1040,6 @@ static void pcm_gain(void)
 		hrc7000_set_dac_gain(&modem, hrc7000_dac_code(db));	// the init sets it from vol_pct before then
 	}
 	hrc_audio_pcm_spk_gain(hrc7000_sample_gain_q15(db));
-	hrc_audio_pcm_spk_boost(beep_only ? MICLIMIT_UNITY : miclimit_db_q8(GD88_VOICE_BOOST_DB));
 	hrc_irq_restore(s);
 }
 
@@ -1146,6 +1145,7 @@ bool gd88_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 
 const hal_radio_t gd88_radio = {
 	.mic_pcm_db = GD88_MIC_PCM_DB,
+	.spk_voice_db = GD88_VOICE_BOOST_DB,
 	.init = init,
 	.set_mode = set_mode,
 	.rx = rx,

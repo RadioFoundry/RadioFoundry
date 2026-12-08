@@ -257,37 +257,13 @@ static void test_callback_edges(void)
 		CHECK(!irq_off, "callback edge %u restores interrupt state", edge);
 	}
 }
-// The boost lifts quiet samples by its gain and holds loud ones under the limiter's ceiling; beeps (no boost) pass
-static void test_boost(void)
-{
-	reset();
-	hrc_audio_pcm_hold(true);
-	hrc_audio_pcm_spk_boost(miclimit_db_q8(9));
-	value = 1000;
-	produce();
-	int16_t *q = spk_q[spk_tail];
-	CHECK(q[AUDIO_BLOCK_SAMPLES - 1] >= 2780 && q[AUDIO_BLOCK_SAMPLES - 1] <= 2830, "9 dB on quiet speech (%d)",
-	      q[AUDIO_BLOCK_SAMPLES - 1]);
-	value = 30000;
-	produce();
-	q = spk_q[(spk_tail + 1u) % SPK_BLOCKS];
-	int peak = 0;
-	for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++) peak = q[i] > peak ? q[i] : peak;
-	CHECK(peak <= MICLIMIT_CEILING && peak > 20000, "a loud block is limited, not clipped (%d)", peak);
-	hrc_audio_pcm_spk_boost(MICLIMIT_UNITY);
-	value = 1000;
-	produce();
-	q = spk_q[(spk_tail + 2u) % SPK_BLOCKS];
-	CHECK(q[0] == 1000, "no boost: the samples as they come");
-	hrc_audio_pcm_hold(false);
-}
 int main(void)
 {
 	(void)hrc_timer_ack; (void)hrc_timer_periodic; (void)hrc_timer_oneshot; (void)hrc_timer_stop;
 	static uint32_t regs[0x1000 / 4];
 	hrc7000_t m = { .regs = regs };
 	hrc_audio_pcm_attach(&m, NULL);
-	test_timer(); test_decoder(); test_cancel(); test_callback_edges(); test_boost();
+	test_timer(); test_decoder(); test_cancel(); test_callback_edges();
 	hrc_audio_pcm_stop();
 	CHECK(!timer_on, "stop disarms timer");
 	printf("hrc7000PcmTest: %u checks, %u failures\n", checks, failures);

@@ -38,7 +38,6 @@
 #include "dmr_glue.h"
 #include "FreeRTOS.h"
 #include "task.h"
-#include "dsp/miclimit.h"
 #if CONFIG_VOX
 #include "audio/miclevel/miclevel.h"
 #endif
@@ -66,9 +65,6 @@ static volatile bool running;
 static volatile bool spk_routed;		// the last speaker_pcm() state
 static volatile bool fifo_held;	// another user (the board's AFSK) owns the FIFO: speaker PCM waits
 static volatile uint16_t spk_gain = 32768u;	// Q15, hrc_audio_pcm_spk_gain
-static volatile uint16_t spk_boost = MICLIMIT_UNITY;	// Q8, hrc_audio_pcm_spk_boost
-static miclimit_t spk_limit;		// the audio task's alone, at spk_limit_set
-static uint16_t spk_limit_set;
 // underruns: pushes that emptied the queue while loud audio played and the FIFO still had room (it ran dry next)
 static volatile uint32_t blocks, overruns, underruns;
 static volatile bool spk_primed;		// SPK_PRIME_BLOCKS were queued since the last spk_drop: the pushes go on
@@ -238,14 +234,6 @@ static void audio_task(void *arg)
 				break;
 			}
 		}
-		uint16_t boost = spk_boost;
-		if (!loud || boost != spk_limit_set) {
-			miclimit_reset(&spk_limit, boost);	// a new boost, or silence: the next sound starts at the set gain
-			spk_limit_set = boost;
-		}
-		if (boost > MICLIMIT_UNITY && loud) {
-			(void)miclimit_block(&spk_limit, boost, q, q, AUDIO_BLOCK_SAMPLES);
-		}
 		// A gate edge emptied the queue during cb(): this block is stale. Otherwise publish if space is ready now.
 		s = hrc_irq_save();
 		if (gen == spk_gen && next != spk_tail) {
@@ -269,11 +257,6 @@ void hrc_audio_pcm_attach(hrc7000_t *m, void (*speaker_pcm)(bool on))
 void hrc_audio_pcm_spk_gain(uint16_t q15)
 {
 	spk_gain = q15;
-}
-
-void hrc_audio_pcm_spk_boost(uint16_t q8)
-{
-	spk_boost = q8 < MICLIMIT_UNITY ? MICLIMIT_UNITY : q8;
 }
 
 void hrc_audio_pcm_hold(bool on)
