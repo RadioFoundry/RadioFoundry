@@ -418,7 +418,7 @@ int dmrDataServiceSendShortData(bool group, uint32_t dst, uint32_t src, const ui
 		return 0;
 	}
 
-	int count = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, group, dst, src, data, length, DMR_TYPE_RATE_1_2,
+	int count = dmrDataBuildPacket(DMR_DPF_RAW_SHORT, DMR_SAP_SHORT_DATA, group, dst, src, data, length, DMR_TYPE_RATE_1_2,
 									preambles, txBursts, DMR_DATA_MAX_BURSTS);
 
 	return (count <= 0) ? -1 : (queueTx(count, TXK_OTHER) ? 1 : 0);
@@ -2299,7 +2299,7 @@ static bool isForUs(const dmrDataPacket_t *packet)
 		return (packet->dst == channel.ownId);
 	}
 
-	if ((channel.talkGroup != 0) && (packet->dst == channel.talkGroup))
+	if ((packet->dst == DMR_ID_ALL_CALL) || ((channel.talkGroup != 0) && (packet->dst == channel.talkGroup)))
 	{
 		return true;
 	}

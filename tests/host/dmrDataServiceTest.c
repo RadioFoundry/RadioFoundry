@@ -189,7 +189,12 @@ static bool fakeInRxGroup(uint32_t tg, void *ctx) { return tg == 91; }
 static void fakeNotify(const dmrDataEvent_t *e, void *ctx) { if (e->kind < 32) events[e->kind]++; }
 
 static int packetsHeard;
-static void fakePacket(const dmrDataPacket_t *p, void *ctx) { packetsHeard++; }
+static dmrDataPacket_t lastPacketHeard;
+static void fakePacket(const dmrDataPacket_t *p, void *ctx)
+{
+	packetsHeard++;
+	lastPacketHeard = *p;
+}
 
 static int positionsHeard;
 static uint32_t positionSrc;
@@ -290,6 +295,66 @@ static void reset(void)
 	runMainTask(6000);// anything left over goes, or ages out
 	sentCount = 0;
 	memset(events, 0, sizeof(events));
+}
+
+static void testDataAllCall(void)
+{
+	static const uint8_t data[] = { 0xAA, 0xBB, 0xCC };
+	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+	dmrDataStats_t before, after;
+
+	reset();
+	decodeTx = false;
+	int n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, true, DMR_ID_ALL_CALL, RADIO_A, data,
+								   sizeof(data), DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
+	CHECK(n > 0);
+	dmrDataServiceGetStats(&before);
+	rxBursts(bursts, n);
+	dmrDataServiceGetStats(&after);
+	CHECK(after.rxForUs == before.rxForUs + 1);
+
+	n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, false, DMR_ID_ALL_CALL, RADIO_A, data,
+						   sizeof(data), DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
+	CHECK(n > 0);
+	before = after;
+	rxBursts(bursts, n);
+	dmrDataServiceGetStats(&after);
+	CHECK(after.rxForUs == before.rxForUs);
+	decodeTx = true;
+}
+
+static const dmrDataPacket_t *txPacket(void);
+
+static void testRawShortTx(void)
+{
+	static const uint8_t data[] = { 0xAA, 0xBB, 0xCC };
+	dmrBurst_t oldBursts[DMR_DATA_MAX_BURSTS];
+
+	reset();
+	decodeTx = false;
+	CHECK(dmrDataServiceSendShortData(false, RADIO_A, OUR_ID, data, sizeof(data), 2) == 1);
+	runMainTask(10);
+	CHECK(lastTxCount == 4);
+	const dmrDataPacket_t *packet = txPacket();
+	CHECK((packet != NULL) && (packet->dpf == DMR_DPF_RAW_SHORT) && (packet->sap == DMR_SAP_SHORT_DATA) &&
+			(packet->blocksToFollow == 1) && (packet->padBits == 40));
+
+	int heard = packetsHeard;
+	rxBursts(lastTx, lastTxCount);
+	CHECK((packetsHeard == heard + 1) && (lastPacketHeard.dpf == DMR_DPF_RAW_SHORT) &&
+			(lastPacketHeard.sap == DMR_SAP_SHORT_DATA) && (lastPacketHeard.length == (int)sizeof(data)) &&
+			(memcmp(lastPacketHeard.data, data, sizeof(data)) == 0));
+
+	// Older RadioFoundry sends raw SAP 10 data under U_HEAD; keep accepting it through the same packet hook.
+	int n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, false, OUR_ID, RADIO_A, data, sizeof(data),
+							   DMR_TYPE_RATE_1_2, 0, oldBursts, DMR_DATA_MAX_BURSTS);
+	CHECK(n > 0);
+	heard = packetsHeard;
+	rxBursts(oldBursts, n);
+	CHECK((packetsHeard == heard + 1) && (lastPacketHeard.dpf == DMR_DPF_UNCONFIRMED) &&
+			(lastPacketHeard.sap == DMR_SAP_SHORT_DATA) && (lastPacketHeard.length == (int)sizeof(data)) &&
+			(memcmp(lastPacketHeard.data, data, sizeof(data)) == 0));
+	decodeTx = true;
 }
 
 #define ARS_SERVER	9998100
@@ -2764,6 +2829,8 @@ int main(void)
 {
 	testNoRate34();
 	dmrDataServiceInit(&fakeEnv);
+	testDataAllCall();
+	testRawShortTx();
 
 #if CONFIG_DMR_TMS
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);// TMS texts and ACKs unconfirmed: testTmsConfirmed has them confirmed

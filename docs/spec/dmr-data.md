@@ -78,7 +78,7 @@ dmr_data_api.h (UI, debug link)                  sms_inbox_*, sms_send, dmr_sign
 - Blocks count only within 400 ms of the previous header, CSBK or block (gotcha 5.4); others are dropped
   (`data.rx_blocks_stale`). Rate 1/2, 3/4 and 1 blocks, confirmed (serial number and CRC-9 skipped) and unconfirmed;
   the packet's CRC-32 decides.
-- Addressed to us: our ID, or a group that is the channel's talkgroup or in its listen list.
+- Addressed to us: our ID, or a group that is all-call (`0xFFFFFF`), the channel's talkgroup or in its listen list.
 - Confirmed data to us gets an ETSI response (ACK with its N(S)) before anything else (gotcha 5.6); bad or lost
   blocks a selective ACK, a CRC-32 failure with good blocks a NACK, a repeat of the packet we ACKed last (same N(S)
   and data) an ACK only (12.3).
@@ -671,6 +671,9 @@ datagrams. The RAM is the buffer only: raw (SAP 10) packets are built in the dat
 board's build: RAM use rose from 101,664 to 108,056 bytes of 131,068 with the queue, zone sharing and its screens,
 which leaves about 22 KB. A packet may come in two pieces (`airqItem_t.tail`), copied into the queue one after the
 other, so a zone share fragment needs no buffer of its own before the queue; boards with less headroom set a smaller `CONFIG_DMR_AIR_QUEUE_BYTES` (at least 2 x (36 + 612)).
+
+Raw SAP 10 packets are sent with R_HEAD (DPF 14), as TS 102 361-3 V1.3.1 clause 6.2.1 requires. The older
+U_HEAD with SAP 10 form is still accepted on receive so radios running older RadioFoundry firmware interoperate.
 
 #### 12.6.2 Chaining
 
