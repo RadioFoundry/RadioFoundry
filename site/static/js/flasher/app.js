@@ -1381,7 +1381,8 @@ function buildView() {
 let tipEscape = () => {};
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") tipEscape(); });
 
-// Why a feature can't be chosen: the radio's code isn't written for it yet, or its hardware can't
+// Why a feature can't be chosen: the radio's code isn't written for it yet (or no source says the radio has its part:
+// the same note), or its hardware can't
 // a switch the radio could have but for a need it can't: that need, the same reason the update gives
 const naNote = (name) => {
 	const sel = S.selection;
@@ -1389,7 +1390,7 @@ const naNote = (name) => {
 		const by = sel.blockers(name);
 		if (by.length) return t("flash.build.unsupported_needs", { names: by.map((n) => sel.byName[n]?.title || n).join(", "), radio: S.radio.name });
 	}
-	return t(sel.notWritten(name) ? "flash.build.not_written" : "flash.build.unsupported", { radio: S.radio.name });
+	return t(sel.notWritten(name) || sel.unconfirmed(name) ? "flash.build.not_written" : "flash.build.unsupported", { radio: S.radio.name });
 };
 
 // The ⓘ bubble: what a feature does, what it needs, its flash cost on this radio

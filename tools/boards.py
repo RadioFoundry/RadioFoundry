@@ -1692,6 +1692,7 @@ def site_view(boards, root=ROOT):
             "backup": dict(fl["backup"]), "frame": json.loads(json.dumps(d["frame"])), "codeplug": b.codeplug(),
             "looks": json.loads(json.dumps(d.get("looks", []))),
             "unsupported": dict(b.unsupported), "not_written": dict(b.not_written),
+            "unconfirmed": dict(hw.get("unconfirmed", {})),
             "default_off": dict(b.default_off), "volts": b.volts,
             "clock": hw["clock"]["rtc"],
             # the hardware variants and how the flasher reads them ([hardware] variants)

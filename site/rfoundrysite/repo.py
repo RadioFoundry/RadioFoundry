@@ -270,6 +270,9 @@ def boards(feature_names, variant_ids):
 		# the hardware can, the board's code doesn't yet (config.mk BOARD_NOT_WRITTEN): never shown as unavailable
 		r["not_written_reasons"] = r["not_written"]
 		r["not_written"] = list(r["not_written"])
+		# not known yet whether the radio has the part (board.toml [hardware] unconfirmed): not offered either
+		r["unconfirmed_reasons"] = r["unconfirmed"]
+		r["unconfirmed"] = list(r["unconfirmed"])
 		r["required"], r["config"] = switches(bid)
 		# a second chip is built with the radio, from its own board's switches: the page asks for both images at once
 		second = r["flash"].get("second")

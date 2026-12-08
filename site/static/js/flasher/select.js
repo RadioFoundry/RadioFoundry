@@ -34,7 +34,7 @@ export class Selection {
 
 	// the radio itself can have it, whatever it needs (supported: and the radio can have what it needs too)
 	allowed(name) {
-		return !this.radio.unsupported.includes(name) && !this.notWritten(name) && name !== "AUDIO_PROBE";
+		return !this.radio.unsupported.includes(name) && !this.notWritten(name) && !this.unconfirmed(name) && name !== "AUDIO_PROBE";
 	}
 
 	// what keeps name off on this radio, followed down to the switches the radio itself can't have (a need that is
@@ -52,6 +52,12 @@ export class Selection {
 	// the hardware can, but the radio's code isn't written yet (config.mk BOARD_NOT_WRITTEN): not offered either
 	notWritten(name) {
 		return (this.radio.not_written || []).includes(name);
+	}
+
+	// not known yet whether the radio has the part (board.toml [hardware] unconfirmed): not offered, since a build with
+	// it would show a setting that does nothing
+	unconfirmed(name) {
+		return (this.radio.unconfirmed || []).includes(name);
 	}
 
 	// a board's reason for leaving a switch it can build off by default (config.mk BOARD_DEFAULT_OFF), or null
