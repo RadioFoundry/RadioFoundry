@@ -803,8 +803,17 @@ static const flow_t flows[] = {
 	{ "19 hear all latched", "", "quick 5", "hearall=1", 2, false },
 	{ "19 hear all off on BACK", "quick 5 back", "back", "hearall=0", 1, false },
 	{ "19 hear all ends with the channel", "quick 5 back", "up", "hearall=0", 1, false },
+#if CONFIG_VOX
 	{ "21 VOX on (FM)", "down", "quick 6", "vox=1", 2, false },
 	{ "21 VOX off again", "down quick 6", "6", "vox=0", 1, false },
+#else
+	{ "21 Quick Talkaround on a repeater", "down", "quick 6",
+	  "split=1 txhz=147060000 toast=DIR", 2, false },
+	{ "21 Quick Talkaround cycles to reverse", "down quick 6", "6", "split=2 toast=RVS", 1, false },
+	{ "21 Quick Talkaround cycles back to repeat", "down quick 6 6", "6",
+	  "split=0 txhz=147660000 toast=RPT", 1, false },
+	{ "21 Quick Talkaround on simplex", "dlmode:fm", "quick 6", "split=0 toast=Not_used_here", 2, false },
+#endif
 	{ "21 monitor latch (FM)", "down", "quick 5", "monitor=1", 2, false },
 	{ "3 focus follows the row", "", "tt down", "focusid=91", 2, false },
 	{ "3 focus cleared on Home", "tt down", "long:back", "focusid=0", 1, false },

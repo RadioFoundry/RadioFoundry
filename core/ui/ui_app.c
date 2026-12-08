@@ -1420,6 +1420,7 @@ static void quick_unavailable(uint8_t kind)
 	case QT_SCAN: ui_toast(TR(WHY_SCAN_NOT_IN_BUILD, "Scan: not in this build")); break;
 	case QT_MODE: ui_toast(TR(WHY_VFO_ONE_MODE_IN_BUILD, "VFO: one mode in this build")); break;
 	case QT_TO_VFO: ui_toast(TR(WHY_VFO_NOT_IN_BUILD, "VFO: not in this build")); break;
+	case QT_TALKAROUND: ui_split_key(); break;
 	case QT_VOX: ui_toast(TR(WHY_VOX_NOT_ON_RADIO_YET, "VOX: not on this radio yet")); break;
 	default: ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build")); break;
 	}
@@ -1529,6 +1530,9 @@ static void quick_activate(int tile)
 	}
 	case QT_MONITOR:
 		quick_monitor(kind);
+		break;
+	case QT_TALKAROUND:
+		ui_split_key();
 		break;
 	case QT_VOX:
 		if (ui_svc_vox(!view->vox_on))
