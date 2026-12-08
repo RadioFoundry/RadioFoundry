@@ -1343,8 +1343,7 @@ class Radio:
                 if f[1] == seq and f[0] == (cmd | 0x80):
                     return f[4:]
                 buf = buf[k + 8 + n:]
-        raise NoAnswer("no answer from RadioFoundry's debug link to command 0x%02X (is RadioFoundry running with CONFIG_STUB_ENTRY=y and "
-                        "the programming cable on UART0 at 115200?)" % cmd)
+        raise NoAnswer("no answer from RadioFoundry's debug link to command 0x%02X on %s" % (cmd, PORT_WHERE[port_kind(self.port)]))
 
     def check_left_board(self, board):
         """A stub found left running serves the radio `board` names (its HELLO's board, once configured), else nothing
@@ -1382,8 +1381,7 @@ class Radio:
             except (DumpError, OSError) as e:
                 if isinstance(e, Refusal):
                     raise
-                raise NoAnswer("no answer from RadioFoundry's debug link and no loader left running (is RadioFoundry "
-                               "running with CONFIG_STUB_ENTRY=y and the programming cable on UART0 at 115200?)")
+                raise NoAnswer(nothing_answers_text(port_kind(self.port)))
             self.configure(board)
             return
         if board is None:                       # the profile the stub gets: from VERSION's board= (a library caller)
@@ -3944,6 +3942,24 @@ def self_test():
     rr.read_state()
     leave_untouched(rr, PLAIN, log=said.append)
     check(reset and "restarted" in said[0], "a failed link check, nothing erased: the radio restarted (%s)" % said)
+    # A rerun with no --board and RadioFoundry silent: the HR_C7000 loader left running answers the shared HELLO probe
+    # as itself, so this side serves it and its own reply names the radio (which_stub, take_left_running)
+    fake, rr = plain_radio()
+    a = argparse.Namespace(board=None, rfoundry_enter=True, attach=False, dl_version=(False, None))
+    check(left_stub_kind(Radio(fake, log=quiet)) == "hrc7000", "the HR_C7000 loader left running answers the HELLO probe")
+    check(which_stub(a, Radio(fake, log=quiet), {}) == "hrc7000" and a.board is None,
+          "a rerun with no --board: the HR_C7000 side serves its loader")
+    rr = Radio(fake, log=quiet)
+    rr.rfoundry_enter(version=(False, None))
+    check(rr.configured is not None and rr.configured["id"] == C7_BOARDS[PLAIN]["id"],
+          "a rerun with no --board: taken over, the radio from the loader's reply")
+    # Nothing answers: the words fit the port (no UART on a USB radio, no boot ROM load either), --board named
+    for kind in ("usb", "cable", None):
+        words = nothing_answers_text(kind)
+        check("--board" in words and ("UART0" in words) == (kind != "usb") and ("boot ROM" in words) == (kind == "cable"),
+              "nothing answers on a %s port: %s" % (kind or "unknown", words))
+    check(port_kind(fake) is None and port_kind(argparse.Namespace(port="rfc2217://x:7001")) is None,
+          "a stand-in or network port: kind unknown")
     # A refusal from the loader left running passes on as it is, whatever its words; other failures say no answer
     for exc, want in ((Refusal("pass --board"), Refusal), (DumpError("left running, then silent"), NoAnswer)):
         rr = Radio(fake, log=quiet)
@@ -4140,6 +4156,88 @@ def debuglink_version(radio):
     return True, None
 
 
+def port_kind(port):
+    """"usb" for the radio's own USB serial port (RadioFoundry's USB ID, which the STM32 stub keeps), "cable" for a
+    programming cable, None when unknown (a network port, a test's stand-in)"""
+    dev = getattr(port, "port", None)
+    if not isinstance(dev, str) or "://" in dev:
+        return None
+    try:
+        from serial.tools import list_ports
+        real = os.path.realpath(dev)
+        p = next((p for p in list_ports.comports() if os.path.realpath(p.device) == real), None)
+    except (ImportError, OSError):
+        return None
+    if p is None or p.vid is None:
+        return None
+    return "usb" if (p.vid, p.pid) == (0x1FC9, 0x0094) else "cable"
+
+
+PORT_WHERE = {"usb": "the radio's USB port", "cable": "this programming cable (UART0, 115200 baud)", None: "this port"}
+
+
+def nothing_answers_text(kind):
+    """rfoundry_enter's NoAnswer: neither RadioFoundry nor a loader left running answers. What to check depends on the
+    port's kind (port_kind): a USB radio has no rate or UART, a cable radio has a boot ROM to load the stub through"""
+    head = "no answer on %s from RadioFoundry's debug link or from a loader an earlier run left running" % PORT_WHERE[kind]
+    if kind == "usb":
+        return (head + ". Check that this is the radio's port and that the radio is on and runs RadioFoundry built with "
+                "CONFIG_STUB_ENTRY=y; --board <id> names the radio when RadioFoundry can't. A radio switched off after an "
+                "install stopped part way installs from its update mode (rfoundry flash)")
+    if kind == "cable":
+        return (head + ", at any rate. Check that the cable is in all the way and that the radio is on and runs "
+                "RadioFoundry built with CONFIG_STUB_ENTRY=y. To load the stub through the radio's boot ROM instead, "
+                "switch the radio off, run without --rfoundry-enter and with --board <id>, and switch it on when asked")
+    return (head + ". Check the port (the radio's USB port, or a programming cable on UART0 at 115200 baud) and that the "
+            "radio is on and runs RadioFoundry built with CONFIG_STUB_ENTRY=y; --board <id> names the radio when "
+            "RadioFoundry can't")
+
+
+# What a stopped run can leave running on a port: every stub answers HELLO (op 0x01) in the same framing, and the
+# first six bytes of its reply name its kind
+LEFT_STUB_KINDS = {b"F4STUB": "stm32f4", b"C7STUB": "hrc7000"}
+
+
+def left_stub_kind(radio):
+    """The kind of loader a stopped run left running on this port ("stm32f4", "hrc7000"), from one HELLO at the port's
+    present rate, or None when nothing answers it. The STM32 stub's USB port has no rate, so it answers here or not at
+    all; an HR_C7000 stub at a raised rate is found later by its own rate search (take_left_running)."""
+    try:
+        radio.drain(0.05)
+        r = radio.request(0x01, retries=0, timeout=0.5)
+    except (DumpError, OSError):
+        return None
+    return LEFT_STUB_KINDS.get(bytes(r[:6]))
+
+
+def which_stub(a, radio, f4boards):
+    """Which host side serves this run, "stm32f4" (f4stub.run) or "hrc7000" (this file), with a.board filled in where
+    the radio says. One order for every kind: --board; the board RadioFoundry's VERSION names (a.dl_version, main's one
+    debug link probe); with RadioFoundry silent and no --board (an install that stopped part way, run again exactly as
+    before), the kind of loader left running on the port, by its HELLO. That loader's own reply, or the image, then
+    names the radio (take_left_running)."""
+    if a.board is None and a.rfoundry_enter:
+        name = a.dl_version[1]
+        a.board = next((b for b, p in f4boards.items() if name == b or name in p["names"]), None) if name else None
+        if a.board is None and name:
+            a.board = c7_board(name)
+            if a.board is None:
+                print("RadioFoundry reports board %r: not one with a stub profile, using the generic one" % name)
+    silent = a.attach or (a.rfoundry_enter and not a.dl_version[0])
+    if a.board is None and silent and left_stub_kind(radio) == "stm32f4":
+        return "stm32f4"
+    return "stm32f4" if a.board in f4boards else "hrc7000"
+
+
+def image_board(image, boards):
+    """The one board of `boards` ({id: {"names": ...}}) whose debug link name a RadioFoundry image carries as a C string
+    (board_t .name, image_board_check), or None: not a RadioFoundry image, or no board or more than one named"""
+    if b"RadioFoundry" not in image:
+        return None
+    hits = [b for b, p in boards.items() if any(n.encode() + b"\0" in image for n in p["names"])]
+    return hits[0] if len(hits) == 1 else None
+
+
 def find_running_radio():
     """The one radio running RadioFoundry: its serial port (1FC9:0094), else udp:ADDR of the one in USB network mode.
     None when there isn't exactly one."""
@@ -4318,14 +4416,7 @@ def main(argv=None, raise_errors=False):
         # The STM32 radios (DM-1701, MD-380) run their own stub over USB: stub/f4stub.py
         import f4stub
         a.dl_version = debuglink_version(radio) if a.rfoundry_enter else None    # the one debug link probe
-        if a.board is None and a.rfoundry_enter:
-            name = a.dl_version[1]
-            a.board = f4stub.board_for(name) if name else None
-            if a.board is None and name:
-                a.board = c7_board(name)
-                if a.board is None:
-                    print("RadioFoundry reports board %r: not one with a stub profile, using the generic one" % name)
-        if a.board in f4stub.BOARDS:
+        if which_stub(a, radio, f4stub.BOARDS) == "stm32f4":
             return f4stub.run(a, port, reopen)
         if a.write_app:                         # before the stub goes in: a refusal leaves the radio as it was
             why = image_board_check(open(a.write_app, "rb").read(), a.board)

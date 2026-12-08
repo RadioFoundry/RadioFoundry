@@ -378,7 +378,11 @@ removed, the radio complete again) and reports the install as already complete.
 After the last try the message says the radio has no complete firmware, not to switch the radio off, and to run the same
 command again. A rerun finds no debug link and sends a HELLO on the same port, with no port search (one short
 HELLO over USB; over a serial cable one at each rate an earlier run may have raised the link to): a stub that answers is taken over when the board in its record is the one `--board` names (another board is refused before
-anything is sent), and `rfoundry flash` takes the stub route. Whether the flash may be incomplete is read from the
+anything is sent), and `rfoundry flash` takes the stub route. The rerun needs no `--board`: with the debug link silent,
+one HELLO at the port's present rate tells the kinds of stub apart (`F4STUB`, `C7STUB` at the start of the reply), so
+the STM32 side serves the STM32 stub, and the radio comes from the board in the stub's record, else from the board
+name the image carries. A port where nothing answers gets a message for its kind: the radio's USB port (no UART, no
+rate) or a programming cable. Whether the flash may be incomplete is read from the
 radio at the start of each run, before any step of the write that can fail, never from a stub found running: a commit
 word that reads erased counts as a stopped install, and so does an erase sent since. A state read that fails leaves
 the fact unchanged: only an erase the tool sent makes a radio maybe incomplete. Once the commit word is written and

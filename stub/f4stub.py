@@ -262,24 +262,25 @@ class UncommittedError(F4Error, stubtool.UncommittedError):
     committed, so the radio starts in its bootloader (DFU) until an install finishes. The message says how to finish."""
 
 
-def finish_note(board_id):
-    """How to finish an uncommitted install: through the stub while it runs, else through the radio's update mode
-    (each radio's Installing section has its keys); the same words for every radio this loader serves"""
+def finish_note():
+    """How to finish an uncommitted install: through the stub while it runs (the same command finds it, stubtool
+    which_stub), else through the radio's update mode (each radio's Installing section has its keys); the same words
+    for every radio this loader serves"""
     return ("Do not switch the radio off: the stub still runs from its RAM and holds its power, so the same command "
-            "(with --board %s) carries on where it stopped, with no keys and no power cycle. %s. If the radio was "
-            "switched off anyway, the bootloader itself was not touched: put the radio in its update mode (its "
-            "Installing section in the user guide has the keys) and install from there" % (board_id, stubtool.CABLE_ADVICE))
+            "carries on where it stopped, with no keys and no power cycle. %s. If the radio was switched off anyway, the "
+            "bootloader itself was not touched: put the radio in its update mode (its Installing section in the user "
+            "guide has the keys) and install from there" % stubtool.CABLE_ADVICE)
 
 
-def uncommitted_note(board_id, step, steps, cause):
+def uncommitted_note(step, steps, cause):
     return ("the install stopped at step %d of %d (%s). The application is not committed: the radio has no complete "
-            "firmware until an install finishes. %s" % (step, steps, cause, finish_note(board_id)))
+            "firmware until an install finishes. %s" % (step, steps, cause, finish_note()))
 
 
-def commit_note(board_id, cause):
+def commit_note(cause):
     """The link went down once the commit word was sent: it may be in, so the radio may start either way"""
     return ("the install stopped while committing (%s): the commit word may already be written. If the radio starts "
-            "RadioFoundry, the install finished. Otherwise: %s" % (cause, finish_note(board_id)))
+            "RadioFoundry, the install finished. Otherwise: %s" % (cause, finish_note()))
 
 
 def failure_cause(e, port):
@@ -591,8 +592,8 @@ class F4Radio(stubtool.Radio):
             raise F4Refusal("a loader an earlier run left running answers, but which radio it serves is unknown: pass "
                             "--board. Nothing was sent")
         if board is not None and self.board is not None and self.board != board:
-            raise F4Refusal("the loader left running on this port serves the %s, not the %s that --board names: wrong "
-                          "port? Nothing was sent" % (BOARDS[self.board]["name"], BOARDS.get(board, {}).get("name", board)))
+            raise F4Refusal("the loader left running on this port serves the %s, not the %s that --board or the image "
+                          "names: wrong port? Nothing was sent" % (BOARDS[self.board]["name"], BOARDS.get(board, {}).get("name", board)))
 
     def take_left_running(self, board):
         """stubtool.Radio's, without its rate search: the stub's USB port has no rate. One short HELLO, so a silent
@@ -926,12 +927,12 @@ class F4Radio(stubtool.Radio):
             # From the first erase on, any failure leaves the radio in DFU. Said plainly: a bare "cable pulled" or
             # "no answer" read as harmless, and a script that went on (reset, cleanup) left the owner to find it
             cause = failure_cause(e, self.port)
-            raise UncommittedError(commit_note(board_id, cause) if committing else
-                                   uncommitted_note(board_id, n or 1, steps, cause), str(cause)) from e
+            raise UncommittedError(commit_note(cause) if committing else
+                                   uncommitted_note(n or 1, steps, cause), str(cause)) from e
         except KeyboardInterrupt:
             # Stopped by hand: the same state, said before the stop goes on (main prints only "stopped")
-            self.log(commit_note(board_id, "stopped by hand") if committing else
-                     uncommitted_note(board_id, n or 1, steps, "stopped by hand"))
+            self.log(commit_note("stopped by hand") if committing else
+                     uncommitted_note(n or 1, steps, "stopped by hand"))
             raise
         return len(order), len(new) - len(order)
 
@@ -1229,6 +1230,10 @@ def run(a, port, reopen, log=print):
             board = found
         elif found is not None and found != board:
             raise F4Error("the radio says it is a %s, not a %s" % (found, board))
+        if board is None and not version[0] and a.write_app:
+            # RadioFoundry silent (an install that stopped part way, run again as it was): the image names the radio
+            # when the loader left running doesn't (check_left_board compares the two)
+            board = stubtool.image_board(open(a.write_app, "rb").read(), BOARDS)
         image = open(a.rfoundry_stub, "rb").read() if a.rfoundry_stub else stub_image()
         log(describe_stub(image))
         radio.rfoundry_enter(image, RUN_ADDR, board=board, version=version)
@@ -1257,7 +1262,7 @@ def run(a, port, reopen, log=print):
             # never restarted: the application may not be committed. The refusal alone would leave out that the radio
             # has no complete firmware and must stay on (the web page's stubPanel says it too)
             raise F4Refusal("%s. The radio has no complete firmware: an install stopped part way. %s"
-                            % (str(e).rstrip("."), finish_note(board))) from e
+                            % (str(e).rstrip("."), finish_note())) from e
         except stubtool.LinkError:
             leave_stub(radio, a, board, log)   # the firmware as it was: restarted into it
             raise
@@ -1668,8 +1673,8 @@ def self_test():
         r.write_image("dm1701", segs, backup_dir=tmp)
         check(False, "interrupted write raises")
     except UncommittedError as e:
-        check(isinstance(e.__cause__, OSError) and "update mode" in str(e) and "--board dm1701" in str(e)
-              and "Do not switch the radio off" in str(e) and "DFU" not in str(e) and "--stock" not in str(e),
+        check(isinstance(e.__cause__, OSError) and "update mode" in str(e) and "same command carries on" in str(e)
+              and "--board" not in str(e) and "Do not switch the radio off" in str(e) and "DFU" not in str(e) and "--stock" not in str(e),
               "interrupted: the error says to keep the radio on, DFU and how to finish (%s)" % e)
     check(fake.w(APP_BASE) == 0xFFFFFFFF, "interrupted: the application is not committed (DFU on the next start)")
     check(bytes(fake.flash[:0xC000]) == boot, "interrupted: bootloader untouched")
@@ -1830,6 +1835,49 @@ def self_test():
         check(False, "nothing answers: raises")
     except stubtool.NoAnswer as e:
         check(time.monotonic() - t0 < 1.0 and "power-cycle" not in str(e), "nothing answers: NoAnswer at once (%s)" % e)
+    # The same command again after a stop, with no --board and RadioFoundry silent: the loader's HELLO picks the STM32
+    # host side (stubtool which_stub), and the loader's own reply names the radio
+    import types
+
+    def stub_args(**k):
+        return types.SimpleNamespace(**dict({"board": None, "rfoundry_enter": True, "attach": False,
+                                             "dl_version": (False, None)}, **k))
+    fake = FakeF4(stock(7))
+    fake.record = config_record("dm1701")
+    a = stub_args()
+    check(stubtool.which_stub(a, stubtool.Radio(fake, log=quiet), BOARDS) == "stm32f4" and a.board is None,
+          "a rerun with no --board, RadioFoundry silent: the STM32 loader left running picks its host side")
+    check(stubtool.which_stub(stub_args(rfoundry_enter=False, attach=True, dl_version=None),
+                              stubtool.Radio(fake, log=quiet), BOARDS) == "stm32f4", "--attach with no --board: the same")
+    r = F4Radio(fake, log=quiet)
+    r.rfoundry_enter(stub_image(), RUN_ADDR, board=None, version=(False, None))
+    check(r.board == "dm1701" and not r.flash_touched, "a rerun with no --board: taken over, the radio from the loader's reply")
+    # RadioFoundry answering decides by its VERSION: no HELLO goes out (the port is RadioFoundry's, not a stub's)
+    sent = []
+    probe = types.SimpleNamespace(drain=lambda *x: None, request=lambda *x, **k: sent.append(x) or b"F4STUB")
+    a = stub_args(dl_version=(True, "DM-1701"))
+    check(stubtool.which_stub(a, probe, BOARDS) == "stm32f4" and a.board == "dm1701" and not sent,
+          "RadioFoundry answering: the board from VERSION, no HELLO probe")
+    a = stub_args(board="md380", dl_version=(False, None))
+    check(stubtool.which_stub(a, probe, BOARDS) == "stm32f4" and not sent, "--board given: no HELLO probe")
+    silent = types.SimpleNamespace(drain=lambda *x: None,
+                                   request=lambda *x, **k: (_ for _ in ()).throw(stubtool.NoReply("silent")))
+    check(stubtool.which_stub(stub_args(), silent, BOARDS) == "hrc7000",
+          "nothing answers a HELLO: the HR_C7000 side, whose rate search and NoAnswer follow")
+    # An unconfigured loader names no radio: the image does, and a loader serving another radio is refused
+    img = b"\0RadioFoundry\0DM-1701\0" + bytes(64)
+    check(stubtool.image_board(img, BOARDS) == "dm1701", "the image names its radio")
+    check(stubtool.image_board(b"DM-1701\0", BOARDS) is None and
+          stubtool.image_board(img + b"MD-380\0", BOARDS) is None, "an image that names no radio, or two: none")
+    fake.record = config_record("md380")
+    try:
+        F4Radio(fake, log=quiet).rfoundry_enter(stub_image(), RUN_ADDR, board=stubtool.image_board(img, BOARDS),
+                                                version=(False, None))
+        check(False, "a loader left running for another radio than the image's: refused")
+    except F4Refusal as e:
+        check("the image" in str(e) and "Nothing was sent" in str(e), "a loader for another radio than the image's: "
+              "refused (%s)" % e)
+    check("--board" not in finish_note() and "same command" in finish_note(), "the stop note asks for the same command")
     # A refusal (here the codec guard's kind: the stub configured for another radio) passes through keep_installing
     # as itself, tried once, on a radio that may have no firmware too
     fake = FakeF4(stock(7))
@@ -2004,7 +2052,7 @@ def self_test():
         check(False, "run: the codec guard refuses")
     except F4Refusal as e:
         check(fake.resets == 0 and "hold the radio's codec" in str(e) and "no complete firmware" in str(e)
-              and "Do not switch the radio off" in str(e) and "--board dm1701" in str(e),
+              and "Do not switch the radio off" in str(e) and "same command carries on" in str(e) and "--board" not in str(e),
               "run: a refusal on a radio that may be incomplete adds the no-firmware note, no restart (%s)" % e)
     finally:
         F4Radio.write_image = real_write
