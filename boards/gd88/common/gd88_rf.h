@@ -42,6 +42,7 @@
 #define GD88_PIN_RF_DATA	0x38	// PTB24, bidirectional
 #define GD88_PIN_RF_SEN_MAIN	0x39	// PTB25, main chip enable, low = selected
 #define GD88_PIN_RF_CSS		0x3B	// PTB27, input: an FD6818 main chip's sub-audio compare result (GPIO0)
+#define GD88_PIN_RF_SQ		0x3A	// PTB26, input: the main chip's GPIO6; an FD6818's squelch, high = open
 #define GD88_PIN_NAND_CS	0x12	// PTA18, SPI NAND chip select, low = selected
 
 // --- Radio (radio_gd88.c) ---

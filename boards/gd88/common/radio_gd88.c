@@ -213,10 +213,13 @@ static const rfbus_3w_pins_t pins_lo = {
 
 // An FD6818 main chip's sub-audio compare result (its GPIO0) on the RF status line PTB27
 static bool css_line(void) { return hrc_pin_read(GD88_PIN_RF_CSS); }
+// Its squelch (GPIO6) on PTB26: a held compare match counts only while it is open (fd6818sh_rx_tone_gate)
+static bool sq_line(void) { return hrc_pin_read(GD88_PIN_RF_SQ); }
 
 // The AT1141 LO goes off for a transmission and restarts after it
 static const superhet_chips_cfg_t rf_cfg = {
-	.bus_main = &bus_main.bus, .bus_lo = &bus_lo.bus, .css_line = css_line, .at1141_restart = true,
+	.bus_main = &bus_main.bus, .bus_lo = &bus_lo.bus, .css_line = css_line, .sq_line = sq_line,
+	.at1141_restart = true,
 };
 
 #define REG_FD_GLITCH		0x6Au	// an FD6818 family main's glitch count, low byte
@@ -356,6 +359,7 @@ static void init(void)
 		return;
 	}
 	hrc_pin_in(GD88_PIN_RF_CSS);
+	hrc_pin_in(GD88_PIN_RF_SQ);
 #if !GD88_TX
 	main_gpio_map();
 #endif
@@ -953,7 +957,8 @@ static void status(radio_status_t *st)
 				rx_bw == RADIO_BW_25K);
 	}
 	st->carrier = false;
-	st->tone_ok = superhet_chips_tone_heard(&rf, r0c, sh_tone(rx_tone.type), false);	// no squelch line wired: nothing to clear
+	// may_clear: an FD6818 main's held match is cleared by writing its receive sub-audio set again, in analog receive only
+	st->tone_ok = superhet_chips_tone_heard(&rf, r0c, sh_tone(rx_tone.type), mode != RADIO_MODE_DMR && !transmitting);
 }
 
 // The noise reading on a fully quieted channel, about the same on both SoCs' chips (**HW**: 9-18 on any bench carrier)
