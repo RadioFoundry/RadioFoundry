@@ -44,7 +44,7 @@ import { stepHistory } from "./stephistory.js";
 import * as c7ui from "./c7000ui.js";
 import * as atui from "./anytoneui.js";
 import { variantWarning, variantVerdict } from "./iapui.js";
-import { groups as variantGroups, recordFor } from "./variant.js";
+import { groups as variantGroups, recordFor, cardForName, variantForBoard } from "./variant.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options } from "./fakec7000.js";
 import { APP_ENTRY } from "./iap.js";
 import { slotBytes, locateCodec } from "./c7000.js";
@@ -941,19 +941,20 @@ async function connectForUpdate(status) {
 		link = new Link(stream, { timeout: 1200 });
 	}
 	status.replaceChildren(h("p", { class: "muted" }, t("flash.now.connecting")));
-	let p, r;
+	let p, found;
 	try {
 		p = await probe(link);
 		if (!p) throw await noAnswer(link);
-		r = S.data.radios.find((x) => S.data.fb.boards[x.flash.board]?.debuglink_names.includes(p.board));
-		if (!r) throw new Error(t("flash.err.unknown_board", { board: p.board }));
+		found = cardForName(S.data.radios, S.data.fb, p.board);
+		if (!found) throw new Error(t("flash.err.unknown_board", { board: p.board }));
 	} catch (e) {
 		// the port isn't S.link's or the cable session's yet, so dropSerial and dropC7 can't close it: the next Connect
 		// would find it open
 		if (stream && !S.fakeC7) try { await stream.close(); } catch { /* gone */ }
 		throw e;
 	}
-	selectRadio(r);
+	// from here on the record of the board the radio runs: a variant's (its id for the releases and the build record)
+	const r = selectReported(found);
 	optionsFromProbe(p);
 	if (c7ui.isC7000(r, fb())) {
 		c7ui.adoptCable(stream, stream?.port?.getInfo?.() || {}, p);
@@ -1133,9 +1134,9 @@ function radioView() {
 			const link = await connectSerial();
 			const p = await probe(link);
 			if (!p) throw await noAnswer(link);
-			const r = S.data.radios.find((x) => S.data.fb.boards[x.flash.board]?.debuglink_names.includes(p.board));
-			if (!r) throw new Error(t("flash.err.unknown_board", { board: p.board }));
-			selectRadio(r);
+			const found = cardForName(S.data.radios, S.data.fb, p.board);
+			if (!found) throw new Error(t("flash.err.unknown_board", { board: p.board }));
+			selectReported(found);
 			optionsFromProbe(p);
 			S.now = await rfoundryNow(link, p);
 			await keyFromRadio(link);
@@ -1177,6 +1178,17 @@ function selectRadio(r) {
 	S.buildOptions = {};
 	S.variant = null;	// the hardware variant is read from the radio again
 	S.stockRead = null;
+}
+
+// The card a running radio reported (variant.js cardForName: {card, board}), selected, and the page on the board it
+// runs: the variant that runs that board becomes the pick (S.atChosen), and a variant's board (no card of its own) is
+// the record from here on (useVariantBoard). Returns S.radio
+function selectReported({ card, board }) {
+	const code = variantForBoard(card, board, S.atChosen);
+	if (code) S.atChosen = code;
+	selectRadio(card);
+	if (code) useVariantBoard(code);
+	return S.radio;
 }
 
 // One radio's card can cover boards that are the images of its other hardware variants (board.toml variant_of). Once the variant is known the page works with that board: the card's record with what

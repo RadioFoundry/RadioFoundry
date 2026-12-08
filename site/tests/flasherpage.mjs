@@ -83,13 +83,26 @@ export const fixture = (name) => JSON.parse(DATA[name]());
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let loads = 0;
 
-// The page at address hash. Returns the page's root and helpers; browser.calls lists every serial and USB call the page
-// made (the APIs stand for a browser where a RadioFoundry radio's port was granted to the site before)
-export async function openPage(hash) {
+// A serial port as Web Serial gives it, its radio's answer(bytes) giving what comes back on it; without a radio,
+// opening it fails
+function grantedPort(radio, count) {
+	const port = { getInfo: () => ({ ...RFOUNDRY_USB }), readable: null, writable: null, async close() { port.readable = port.writable = null; } };
+	port.open = count("port.open", async () => {
+		if (!radio) throw new Error("a real port was opened");
+		let ctl;
+		port.readable = new ReadableStream({ start(c) { ctl = c; } });
+		port.writable = new WritableStream({ write(chunk) { const r = radio.answer(new Uint8Array(chunk)); if (r.length) ctl.enqueue(r); } });
+	});
+	return port;
+}
+
+// The page at address hash. Returns the page's root and helpers; calls lists every serial and USB call the page made
+// (the APIs stand for a browser where a RadioFoundry radio's port was granted to the site before: radio answers on it,
+// as fake.js FakeVersionRadio does)
+export async function openPage(hash, { radio = null } = {}) {
 	const calls = [];
 	const count = (name, ret) => (...args) => { calls.push(name); return ret(...args); };
-	const port = { getInfo: () => ({ ...RFOUNDRY_USB }),
-		open: count("port.open", async () => { throw new Error("a real port was opened"); }) };
+	const port = grantedPort(radio, count);
 	const serial = { getPorts: count("serial.getPorts", async () => [port]), requestPort: count("serial.requestPort", async () => port),
 		addEventListener() {} };
 	const usb = { getDevices: count("usb.getDevices", async () => []), requestDevice: count("usb.requestDevice", async () => { throw new Error("a real USB device was asked for"); }),
@@ -108,11 +121,12 @@ export async function openPage(hash) {
 			querySelector: () => null, getElementById: (id) => (id === "flasher" ? root : id === "i18n" ? { textContent: STRINGS } : null) },
 		location: { hash, search: "", pathname: "/flash/", href: `https://example.org/flash/${hash}`, reload() {} },
 		localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-		fetch: async (url) => {
+		// the site's data; anything else (the build service) is only counted, with what was sent, and refused
+		fetch: async (url, init = {}) => {
 			const name = String(url).replace(/^.*data\//, "");
 			if (DATA[name]) return { ok: true, json: async () => JSON.parse(DATA[name]()) };
-			calls.push(`fetch ${url}`);
-			return { ok: false, status: 404, json: async () => ({}) };
+			calls.push(`fetch ${init.method || "GET"} ${url}${init.body ? ` ${init.body}` : ""}`);
+			return { ok: false, status: 503, json: async () => ({ detail: "not in the tests" }), text: async () => "" };
 		},
 	});
 	Object.defineProperty(globalThis, "navigator", { configurable: true, value: { serial, usb, languages: ["en"], language: "en", userAgent: "node", platform: "test" } });

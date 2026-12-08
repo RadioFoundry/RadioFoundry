@@ -9,10 +9,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { versionText, variantCode, verdict, writable, groups, recordFor } from "../static/js/flasher/variant.js";
+import { versionText, variantCode, verdict, writable, groups, recordFor, cardForName, variantForBoard } from "../static/js/flasher/variant.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const radios = JSON.parse(readFileSync(join(DIR, "radios.json"), "utf8")).radios;
+const fbd = JSON.parse(readFileSync(join(DIR, "flash-boards.json"), "utf8"));
 
 // One model, four kinds of hardware: A and B share the default image, C needs a build option of it, D another board's
 // image, E nothing yet; B is in development
@@ -112,4 +113,33 @@ test("a card with variant boards reaches each: the variant that runs it has a re
 	const own = card.variants.find((x) => x.runs?.board === card.flash.board);
 	assert.equal(recordFor(card, own.code), card);
 	assert.equal(radios.some((r) => card.variant_boards.some((vb) => vb.id === r.id)), false, "a variant board has no card of its own");
+});
+
+test("a running radio's reported name finds its card, also when the name is a variant board's (Update, Detect Radio)", () => {
+	const card = radios.find((r) => r.variant_boards?.length);
+	assert.ok(card, "a card with variant_boards");
+	for (const name of fbd.boards[card.flash.board].debuglink_names) {
+		assert.deepEqual(cardForName(radios, fbd, name), { card, board: card.flash.board });
+		const code = variantForBoard(card, card.flash.board);
+		assert.equal(recordFor(card, code), card);
+	}
+	for (const vb of card.variant_boards) {
+		const names = fbd.boards[vb.id].debuglink_names;
+		assert.ok(names.length);
+		// a variant board's names stay out of the card's own (debuglink_aliases), so the two images stay apart
+		for (const n of names) assert.ok(!fbd.boards[card.flash.board].debuglink_names.includes(n), n);
+		for (const name of names) {
+			const found = cardForName(radios, fbd, name);
+			assert.deepEqual(found, { card, board: vb.id }, name);
+			const code = variantForBoard(card, found.board);
+			assert.equal(recordFor(card, code).id, vb.id, "the variant's record, with its own id for releases and builds");
+		}
+	}
+	assert.equal(cardForName(radios, fbd, "NO-SUCH-RADIO"), null);
+	// the pick stays when it runs that board; a pick of another board's variant is replaced
+	const synth = { flash: { board: "m1" }, variants: [{ code: "A", runs: { board: "m1" } }, { code: "B", runs: { board: "m1" } }, { code: "C", runs: { board: "m2" } }] };
+	assert.equal(variantForBoard(synth, "m1", "B"), "B");
+	assert.equal(variantForBoard(synth, "m1", "C"), "A");
+	assert.equal(variantForBoard(synth, "m2"), "C");
+	assert.equal(variantForBoard({ flash: { board: "x" } }, "x"), null);
 });

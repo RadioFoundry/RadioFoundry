@@ -5,7 +5,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openPage } from "./flasherpage.mjs";
+import { openPage, fixture } from "./flasherpage.mjs";
+import { FakeVersionRadio } from "../static/js/flasher/fake.js";
 
 const NO_RADIO = /Practice mode has no simulated radio for this step, so nothing was connected/;
 // the browser's serial and USB calls the page made (the page counts the USB network-mode check as none: it asks first)
@@ -48,4 +49,32 @@ test("practice mode: Update > Connect without a simulated running radio connects
 	await p.press("Connect", 200);
 	await p.until(NO_RADIO);
 	assert.deepEqual(portCalls(p), []);
+});
+
+// A card that covers another board (board.toml variant_of): each board it covers, by the name its build reports on the
+// debug link, and the variant that runs it
+const RADIOS = fixture("radios.json").radios, FB = fixture("flash-boards.json");
+const CARD = RADIOS.find((r) => r.variant_boards?.length);
+const COVERED = [CARD.flash.board, ...CARD.variant_boards.map((vb) => vb.id)].map((id) => ({ id, name: FB.boards[id].debuglink_names[0],
+	code: CARD.variants.find((v) => v.runs?.board === id).code }));
+const builtFor = (p) => p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((b) => JSON.parse(b).board);
+
+test("a running radio of each board a card covers is recognized by Update > Connect and Detect Radio, and its board is built", async () => {
+	for (const b of COVERED) {
+		const radio = new FakeVersionRadio(b.name);
+		let p = await openPage("#update", { radio });
+		await p.press("Connect", 300);
+		await p.until(new RegExp(CARD.name));
+		assert.doesNotMatch(p.text(), /does not know/, b.name);
+		await p.press("Update", 300);
+		assert.deepEqual(builtFor(p), [b.id], b.name);
+
+		p = await openPage("", { radio });
+		await p.press("Install");
+		await p.press("Detect Radio", 300);
+		await p.until(/Which variant is your radio/);
+		assert.deepEqual(p.find(`${b.code}: `).map((x) => x.attrs["aria-pressed"]), ["true"], `${b.name}: the variant is picked`);
+		await p.press("Build Firmware", 300);
+		assert.deepEqual(builtFor(p), [b.id], b.name);
+	}
 });
