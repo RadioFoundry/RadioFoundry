@@ -359,20 +359,23 @@ reply stops the install with nothing erased or written, and the message names th
 the computer, with no USB extension cable or hub. The check is shared with the HR_C7000 stub (`stubtool.check_link`,
 `stub.js` `checkLink`).
 
-**Carrying on.** The stub runs from RAM and holds the power latch, and a lost link doesn't reset it, so a link fault
-after the first erase is not the end. The host reconnects (HELLO, or the port that came back) and runs the same write
-again: the first run's plan stays (a sector the stop left erased would read wrong, so the bytes kept from a shared
+**Carrying on.** The stub runs from RAM and holds the power latch, and a lost link doesn't reset the stub, so a link
+fault after the first erase is not the end. The host reconnects (HELLO, or the port that came back) and runs the same
+write again: the first run's plan stays (a sector the stop left erased would read wrong, so the bytes kept from a shared
 sector come from that plan), only the sectors that still differ by SUMS are written, and the commit word stays last.
-Three tries in all, and a reconnect that fails uses one (`stubtool.keep_installing`, `stub.js` `keepWriting`).
+Three tries in all, and a reconnect that fails uses one (`stubtool.keep_installing`, `stub.js` `keepWriting`). A
+reconnect waits up to 20 s for the port and a HELLO, with growing pauses, and opens a port that went away again. A
+rerun that finds every sector already matching checks the commit, ends the install as a commit would (the marker
+removed, the radio complete again) and reports the install as already complete.
 
 | Failure | Retried |
 |---|---|
 | A link fault (port gone, a frame lost or damaged, no clean reply) after this install's first erase | yes |
 | A fault of the tool or the web page itself (a `TypeError`, any error that is not the link's own) | no |
-| A refusal (wrong image or radio, a protected or codec sector, no board record), at any time | no, passed on with its own text |
+| A refusal (wrong image or radio, a protected or codec sector, no board record), at any time | no, passed on with its own text, plus the no-firmware note on a radio that may have no complete firmware |
 | Anything else on a radio that may have no complete firmware | no, reported as an uncommitted install |
 
-After the last try the message says the radio has no complete firmware, not to switch it off, and to run the same
+After the last try the message says the radio has no complete firmware, not to switch the radio off, and to run the same
 command again. A rerun finds no debug link and sends a HELLO on the same port, with no port search (one short
 HELLO over USB; over a serial cable one at each rate an earlier run may have raised the link to): a stub that answers is taken over when the board in its record is the one `--board` names (another board is refused before
 anything is sent), and `rfoundry flash` takes the stub route. Whether the flash may be incomplete is read from the

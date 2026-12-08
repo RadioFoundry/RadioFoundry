@@ -748,6 +748,65 @@ test("connect step: the radio's greeting read at the wrong rate is said as a cab
 // The page needs the DOM, so its restart path is checked in its source: a loader found left running says nothing about
 // the flash (read from the radio instead), no restart reaches a radio whose application's start sector reads blank or
 // can't be read, and a refused restart offers Try Again or Install, never Continue, and nothing on a wrong radio
+// The restore view with a stand-in loader: stub fields override the defaults
+async function restoreWith(stub) {
+	globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
+	if (!("classList" in El.prototype)) Object.defineProperty(El.prototype, "classList", { get() { return { add() {}, remove() {} }; } });
+	const C = fb.c7000;
+	const forwards = [], finished = [];
+	const pm = new Uint8Array(C.progmem_size).fill(0xFF);
+	pm.fill(0x11, C.app_start, C.app_start + 8192);
+	const state = { radio, task: "restore", forward: (b) => forwards.push(b), data: { fb }, fakeC7: {},
+		bundle: { meta: { radio: { name: radio.name }, firmware_now: { kind: "stock" } },
+			parts: new Map([["c7000-progmem", { what: "c7000-progmem", file: "program-memory.bin", complete: true, addr: 0, data: pm }]]) } };
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, flashStarted: () => 0, flashFinished: (s, e) => finished.push(e),
+		flashMark() {}, errorText: (e) => e.message });
+	const boot = new Uint8Array(C.app_start).fill(0xA5);
+	state.c7 = { log: { add() {}, el: new El("div") }, stream: null,
+		stub: { dump: async () => boot.slice(), ledSequence: async () => {}, resetChip: async () => {}, restartFirmware: async () => {},
+			attach: async () => true, mayBeIncomplete: () => false, resetSent: false, reconnect: async () => {},
+			writeProgram: async (data, start, { onSector }) => { onSector(C.app_start, "written"); return { written: 1, same: 0 }; }, ...stub } };
+	const box = c7ui.restoreView();
+	forwards.at(-1).click();
+	for (let i = 0; i < 300 && !/verified|Do Not Turn|failed|retry|again/i.test(box.textContent); i++) await sleep(10);
+	await sleep(1500);
+	return { box, finished, state };
+}
+
+test("restore: a stop past the first erase carries on through the same loader, as an install does", async () => {
+	const C = fb.c7000;
+	let runs = 0;
+	const stub = { mayBeIncomplete() { return this.touched; }, touched: false };
+	stub.writeProgram = async function (data, start, { onSector }) {
+		runs++;
+		this.touched = this.runWrote = true;
+		if (runs === 1) throw new DOMException("the device has been lost", "NetworkError");
+		this.touched = false;
+		onSector(C.app_start, "written");
+		return { written: 1, same: 0 };
+	};
+	const { box, finished } = await restoreWith(stub);
+	assert.equal(runs, 2, "the restore ran again after the reconnect");
+	assert.deepEqual(finished, [undefined]);
+	assert.match(box.textContent, /Restore complete/);
+});
+
+test("restore: a failure that leaves the radio maybe incomplete says not to switch the radio off, never the retry help", async () => {
+	const { box, finished } = await restoreWith({ mayBeIncomplete: () => true,
+		writeProgram: async () => { throw new Error("verify after write: sectors differ at 0xc000"); } });
+	assert.equal(finished.length, 1);
+	assert.ok(finished[0] instanceof Error);
+	assert.match(box.textContent, /Do Not Turn the Radio Off/);
+	assert.doesNotMatch(box.textContent, /never written, so the radio can always be connected again/);
+});
+
+test("restore: a verified restore whose restart read fails is done, restarted by hand", async () => {
+	const { box, finished } = await restoreWith({ restartFirmware: async () => { throw new Error("no clean reply"); } });
+	assert.deepEqual(finished, [undefined], "recorded as a finished restore");
+	assert.match(box.textContent, /complete and verified, but the radio did not restart/);
+	assert.doesNotMatch(box.textContent, /Do Not Turn|failed|is restarting/i);
+});
+
 test("loader mode: a restart waits for a committed application, fails closed, and a refusal has a way on", () => {
 	const src = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
 	assert.doesNotMatch(src, /stub\.touched = true/, "a loader found running is not assumed to hold a stopped install");

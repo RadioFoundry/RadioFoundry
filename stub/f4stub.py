@@ -869,6 +869,15 @@ class F4Radio(stubtool.Radio):
                 self.write_marker(board_id, backup_dir, saved)
             self.planned = (key, new, kept, bool(saved))
         if not changed:
+            # every sector holds the build already: the same build again, or a rerun after a stop that came once the
+            # commit word was in. The commit checked as at the end of an install, then the same clean-up
+            if self.differs(APP_BASE, new[3][:BLOCK]):
+                raise F4Error("the commit word did not verify")
+            self.log("every sector already holds this build: the install is complete")
+            self.flash_touched = False
+            self.planned = None
+            if saved:
+                self.clear_marker(board_id, backup_dir)
             return 0, len(new)
         order = [3] + [i for i in changed if i != 3]
         steps = len(order)
@@ -1238,15 +1247,22 @@ def run(a, port, reopen, log=print):
             nw, nk = stubtool.keep_installing(radio, lambda: radio.write_image(
                 board, segs, backup_dir=a.backup_dir or os.path.expanduser("~"), kept_files=getattr(a, "kept", None) or (),
                 progress=lambda i, n: log("sector step %d of %d" % (i, n))), log=log)
-        except CodecGuardError:
-            if not radio.may_be_incomplete():  # never restart a radio whose application may not be committed
-                leave_stub(radio, a, board, log)
-            raise
+        except stubtool.Refusal as e:
+            if not radio.may_be_incomplete():
+                if isinstance(e, CodecGuardError):
+                    leave_stub(radio, a, board, log)
+                raise
+            # never restarted: the application may not be committed. The refusal alone would leave out that the radio
+            # has no complete firmware and must stay on (the web page's stubPanel says it too)
+            raise F4Refusal("%s. The radio has no complete firmware: an install stopped part way. %s"
+                            % (str(e).rstrip("."), finish_note(board))) from e
         except stubtool.LinkError:
             leave_stub(radio, a, board, log)   # the firmware as it was: restarted into it
             raise
-        log("%s: %s, %d sector(s) written, %d unchanged, verified by CRC, %.0f s" % (
-            a.write_app, " + ".join("%d bytes at 0x%08X" % (len(d), ad) for ad, d in segs), nw, nk, time.monotonic() - t0))
+        log("%s: %s, %s, verified by CRC, %.0f s" % (
+            a.write_app, " + ".join("%d bytes at 0x%08X" % (len(d), ad) for ad, d in segs),
+            "%d sector(s) written, %d unchanged" % (nw, nk) if nw else "already complete (%d sectors unchanged)" % nk,
+            time.monotonic() - t0))
     if a.peek:
         addr, n = stubtool.parse_range(a.peek, 0)
         data = b"".join(radio.peek(addr + i, min(1024, n - i)) for i in range(0, n, 1024))
@@ -1971,6 +1987,25 @@ def self_test():
               "run: a verified install whose restart read fails is done, the restart by hand (%s)" % lines[-2:])
     finally:
         F4Radio.restart_firmware = real_restart
+    # A refusal (the codec guard) on a radio whose install stopped part way: never restarted, and the error says the
+    # radio has no complete firmware, to keep it on and how to finish, as the web page does
+    fake, lines = FakeF4(stock(25)), []
+    fake.flash[0xC000:0xC004] = b"\xff" * 4
+    real_write = F4Radio.write_image
+
+    def guarded(self, *x, **k):
+        self.read_state()
+        raise CodecGuardError("sector(s) 10 hold the radio's codec, which this build would erase: nothing was written")
+    F4Radio.write_image = guarded
+    try:
+        run(run_args(), fake, None, log=lines.append)
+        check(False, "run: the codec guard refuses")
+    except F4Refusal as e:
+        check(fake.resets == 0 and "hold the radio's codec" in str(e) and "no complete firmware" in str(e)
+              and "Do not switch the radio off" in str(e) and "--board dm1701" in str(e),
+              "run: a refusal on a radio that may be incomplete adds the no-firmware note, no restart (%s)" % e)
+    finally:
+        F4Radio.write_image = real_write
     # A --kept file that is not there: a plain refusal before anything is sent, never "no complete firmware"
     fake = FakeF4(stock(23))
     fake.flash[0xC000:0xC004] = b"\xff" * 4
@@ -2143,6 +2178,26 @@ def self_test():
               and open(saved, "rb").read() == bytes(f[0x40000:0x60000]),
               "shared, a rerun after the stop: the bytes that are not the firmware's back from the saved copy")
         check(not os.path.exists(r.marker_path("shared", tmp)), "shared: the install marker removed after the commit")
+        # A stop right after the commit word went in: the rerun finds every sector matching, and ends the install as
+        # its own commit would (the commit checked, the marker removed, complete again, no plan kept), said so
+        segs3 = [(APP_BASE, app(0x08050C44 - APP_BASE - 1000, 23))]
+        fake = FakeF4(bytes(fake.flash))
+        r = F4Radio(fake, log=quiet)
+        r.hello()
+        r.configure("shared")
+        real3 = fake.handle_op
+
+        def cut_after_commit(op, p):
+            real3(op, p)
+            if op == OP_PROGRAM and int.from_bytes(p[:4], "big") == APP_BASE and not getattr(fake, "cut", 0):
+                fake.cut, fake.fail_after, fake.fail_once = 1, fake.programs, True
+        fake.handle_op = cut_after_commit
+        logs = []
+        r.log = logs.append
+        nw, nk = stubtool.keep_installing(r, lambda: r.write_image("shared", segs3, backup_dir=tmp), log=logs.append)
+        check(fake.cut == 1 and nw == 0 and not r.may_be_incomplete() and r.planned is None
+              and not os.path.exists(r.marker_path("shared", tmp)) and any("already holds" in m for m in logs),
+              "shared, a stop after the commit word: the rerun ends the install (%d written, %s)" % (nw, logs[-3:]))
         # No marker (no install of this tool stopped after saving a copy): a copy of this radio's sector whose bytes
         # the flash shows erased is never taken by date, nor another radio's; the right one is asked for (--kept)
         gone = bytearray(fl)

@@ -1107,3 +1107,44 @@ test("a whole data memory read is the board's own chip, not the usual 16 MB", ()
 	assert.equal(c7.dataMemSize({ backup: { spi_size: 0 } }, "q128", usual), usual, "no SPI NOR listed");
 	assert.equal(c7.dataMemSize({ backup: { spi_size: 0x200000 } }, "nand", 0x10000000), 0x10000000, "a NAND has its own size");
 });
+
+test("reconnect after a stop: waits as long as the CLI with growing pauses, and opens a closed port again", async () => {
+	const fast = (st) => { st.drain = async () => true; return st; };
+	// a loader that answers only after 2.5 s: three quick HELLOs used to give up first
+	const slow = fast(new Stub({ buf: new Uint8Array(0), clear() {} }, { log: quiet }));
+	const t0 = Date.now();
+	let hellos = 0;
+	slow.hello = async () => { hellos++; if (Date.now() - t0 < 2500) throw new StubError("no answer"); };
+	await slow.reconnect();
+	assert.ok(Date.now() - t0 >= 2500 && hellos < 10, `answered after ${Date.now() - t0} ms, ${hellos} HELLOs: pauses grow`);
+	// the port went away (a USB adapter enumerated again): opened again through reopen, the HELLO goes to the new one
+	const back = { buf: new Uint8Array(0), clear() {} };
+	let closed = 0;
+	const gone = fast(new Stub({ lost: true, buf: new Uint8Array(0), clear() {}, close: async () => { closed++; } }, { log: quiet,
+		reopen: async () => back }));
+	gone.hello = async () => { if (gone.s !== back) throw new DOMException("the device has been lost", "NetworkError"); };
+	await gone.reconnect();
+	assert.equal(gone.s, back, "the stream is the reopened port's");
+	assert.equal(closed, 1, "the lost port was closed first");
+	// nothing answers: the error after the budget, not before
+	const dead = fast(new Stub({ buf: new Uint8Array(0), clear() {} }, { log: quiet }));
+	dead.reconnectMs = 1200;
+	dead.hello = async () => { throw new StubError("no answer"); };
+	const t1 = Date.now();
+	await assert.rejects(dead.reconnect(), /no answer/);
+	assert.ok(Date.now() - t1 >= 900, "tried until the budget ran out");
+});
+
+test("committed on a board the boot ROM starts: two plain SPI reads (the first page, 8 bytes of the flag), no sector dump", async () => {
+	const s = new Stub({ buf: new Uint8Array(0), clear() {} }, { log: quiet });
+	s.romEntry = 0x1000C000;
+	const reads = [];
+	s.dump = async () => { throw new Error("a whole sector read for 8 bytes"); };
+	s.spi = async (mem, tx, n) => {
+		reads.push([mem, [...tx], n]);
+		return n === 8 ? Uint8Array.of(0x74, 0x68, 0x64, 0x0C, 0x0C, 0xC0, 0x00, 0x10) : new Uint8Array(n).fill(0x12);
+	};
+	assert.equal(await s.committed(C.app_start), true);
+	assert.deepEqual(reads[1], ["progmem", [0x03, 0, 0, 0], 8], "the flag's 8 bytes from address 0");
+	assert.equal(reads.length, 2);
+});

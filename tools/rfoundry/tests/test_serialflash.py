@@ -292,6 +292,8 @@ class StubRoute(unittest.TestCase):
         self.assertEqual(fake.images["progmem"], before)
         self.assertEqual(fake.writes, [])
         self.assertIn("nothing was erased or written", str(e.exception))
+        self.assertIn("restarted into its unchanged firmware", str(e.exception))
+        self.assertNotIn("keeps running", str(e.exception))
         self.assertEqual(fake.pokes[-1][0], st.SYS_SOFT_RSTN)		# restarted into its firmware as it was
         self.assertIn("USB extension cable", str(e.exception))
 
@@ -313,6 +315,39 @@ class StubRoute(unittest.TestCase):
             sf.flash_stub("/dev/fake", sf.contiguous(B, app), log=logs.append, opener=lambda dev: fake)
         self.assertEqual(fake.images["progmem"][FLASH_OFF:FLASH_OFF + len(app)], app)
         self.assertTrue(any("carries on" in m for m in logs), logs)
+
+    def test_a_port_that_is_busy_while_it_comes_back_is_tried_again(self):
+        gone, opens = [False], []
+
+        def after(radio, fake):
+            real, n = fake.write, [0]
+
+            def write(b):
+                if gone[0]:
+                    raise OSError("device gone")
+                if radio.flash_touched:
+                    n[0] += 1
+                    if n[0] == 5:
+                        gone[0] = True          # the USB serial adapter enumerates again
+                        raise OSError("cable pulled")
+                return real(b)
+            fake.write = write
+        st, fake, patch = self.entered(after)
+
+        def opener(dev):
+            opens.append(dev)
+            if gone[0]:
+                if len(opens) <= 3:             # the first reopens find the port busy, as open_port says it
+                    raise sf.SerialError("can't open %s: busy" % dev)
+                gone[0] = False
+            return fake
+        app = app_image(3 * 4096 + 100)
+        logs = []
+        with patch:
+            sf.flash_stub("/dev/fake", sf.contiguous(B, app), log=logs.append, opener=opener)
+        self.assertEqual(fake.images["progmem"][FLASH_OFF:FLASH_OFF + len(app)], app)
+        self.assertEqual(len(opens), 4, "the busy port was opened again until it came back")
+        self.assertTrue(any("port that came back" in m for m in logs), logs)
 
     def test_a_link_that_stays_down_says_keep_it_on(self):
         def after(radio, fake):

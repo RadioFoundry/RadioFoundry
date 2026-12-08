@@ -96,6 +96,8 @@ export async function keepWriting(stub, write, { tries = INSTALL_TRIES, log = ()
 	}
 }
 
+// how long a stopped install waits for the loader to answer again, as stubtool.py RECONNECT_S
+export const RECONNECT_MS = 20000;
 export const SECTOR = 4096, PAGE = 256, WINDOW = 16, PACK = 16, CHUNK = 1024, ROM_BLOCK = 256;
 export const OK = 0x05, BADSUM = 0x0A, BADOP = 0x0B, SPITIMEOUT = 0x0C, TOOLONG = 0x0E, NOWEL = 0x0F;
 // A sector read or checksum of the SPI NAND (NAND_FLAG): a page of it has more bit errors than the chip's ECC corrects
@@ -235,8 +237,11 @@ export function univFits(image, load, window = null) {
 
 export class Stub {
 	// stream: link.js SerialStream or a simulated one (buf, write, clear, take)
-	constructor(stream, { log = () => {}, retries = 6, cable = "" } = {}) {
+	// reopen: opens the loader's port again after its device went away (reconnect), resolving the new stream
+	constructor(stream, { log = () => {}, retries = 6, cable = "", reopen = null } = {}) {
 		this.s = stream;
+		this.reopen = reopen;
+		this.reconnectMs = RECONNECT_MS;
 		this.log = log;
 		this.cable = cable;	// the programming cable's chip (adapter.js), named in a boot ROM error
 		this.echo = false;	// the cable sends back what the page sends (seen in the boot ROM load)
@@ -270,22 +275,34 @@ export class Stub {
 		return this.sectorOp ? SECTOR + 10 : this.info?.maxPayload || CHUNK + 8;
 	}
 
+	// One op 09 request of `count` sectors of memory m from sa, streamed: yields each record {crc, method, data} (method 1
+	// LZ4, 0 raw, 2 blank). A status the stub refuses with throws StubError, a NAND ECC failure EccError (with ecc), any
+	// other fault FrameError; the rest of the stream must then be drained. readSectors and linkBlocks read through it
+	// (stubtool.py sectors)
+	async *sectors(m, sa, count, compress, ecc = null) {
+		this.s.clear();
+		const payload = concat(be32(m.base), memArgs(m, true), be32(sa), new Uint8Array([count, compress ? 1 : 0]));
+		await this.s.write(concat(new Uint8Array([0x02, 0x09, 0, payload.length, sum8(payload), 0x03]), payload));
+		for (let i = 0; i < count; i++) {
+			const [status, r] = await this.readFrame(i === 0 ? 3000 : 1500);
+			if (status !== OK) {
+				if (status === BADOP || status === TOOLONG) throw new StubError(`stub op 0x09 refused: status 0x${status.toString(16)}`);
+				if (status === ECC && ecc) throw new EccError(`0x${(sa + i * SECTOR).toString(16)}: the NAND's ECC fails`);
+				throw new FrameError(`stub op 0x09: status 0x${status.toString(16)}`);
+			}
+			if (r.length < 7 || r.length !== 7 + ((r[5] << 8) | r[6])) throw new FrameError("sector record malformed");
+			yield { crc: u32be(r, 0), method: r[4], data: r.subarray(7) };
+		}
+	}
+
 	// checkLink's read: `count` sectors of the bootloader area from LINK_READ_AT up (never erased, so full sectors on a
 	// rerun too, where the application's start sector reads blank) streamed (op 09, uncompressed), each checked against
 	// the radio's CRC (FrameError if one doesn't match). Resolves the bytes they took on the cable.
 	async linkBlocks(count) {
-		const m = MEM.progmem;
-		count = Math.min(count, (LINK_READ_END - LINK_READ_AT) / SECTOR);
-		this.s.clear();
-		const payload = concat(be32(m.base), memArgs(m, true), be32(LINK_READ_AT), new Uint8Array([count, 0]));
-		await this.s.write(concat(new Uint8Array([0x02, 0x09, 0, payload.length, sum8(payload), 0x03]), payload));
 		let moved = 0;
-		for (let i = 0; i < count; i++) {
-			const [status, r] = await this.readFrame(i === 0 ? 3000 : 1500);
-			if (status !== OK) throw new StubError(`the link check's read was refused: status 0x${status.toString(16)}`);
-			if (r.length < 7 || r.length !== 7 + ((r[5] << 8) | r[6])) throw new FrameError("sector record malformed");
-			if (!unpack(u32be(r, 0), r[4], r.subarray(7))) throw new FrameError("a sector does not match the radio's CRC");
-			moved += r.length + 6;
+		for await (const { crc, method, data } of this.sectors(MEM.progmem, LINK_READ_AT, Math.min(count, (LINK_READ_END - LINK_READ_AT) / SECTOR), false)) {
+			if (!unpack(crc, method, data)) throw new FrameError("a sector does not match the radio's CRC");
+			moved += data.length + 13;
 		}
 		return moved;
 	}
@@ -333,14 +350,27 @@ export class Stub {
 	}
 
 	// After an install stopped mid-write: the loader still runs from RAM. Let it finish what it was doing, drop what came
-	// late and get a HELLO back
+	// late and get a HELLO back, for up to RECONNECT_MS with growing pauses (stubtool.py reconnect). A port that closed
+	// (a USB serial adapter enumerated again) is opened again through `reopen`
 	async reconnect() {
 		await sleep(300);
-		await this.drain(300);
-		try {
-			await this.hello({ retries: 3 });
-		} catch (e) {
-			if (!(await this.attach())) throw e;
+		const end = Date.now() + this.reconnectMs;
+		let pause = 300;
+		for (;;) {
+			try {
+				if ((this.s.lost || this.s.closed) && this.reopen) {
+					try { await this.s.close?.(); } catch (e) { /* gone */ }
+					this.s = await this.reopen();
+					this.log("the loader's port is open again");
+				}
+				await this.drain(300);
+				await this.hello({ retries: 1 });
+				return;
+			} catch (e) {
+				if (Date.now() + pause > end) throw e;
+				await sleep(pause);
+				pause = Math.min(pause * 2, 2000);
+			}
 		}
 	}
 
@@ -821,22 +851,12 @@ export class Stub {
 			if (signal?.aborted) throw new StubError("stopped");
 			const count = Math.min(PACK, (to - sa) / SECTOR);
 			try {
-				this.s.clear();
-				const payload = concat(be32(m.base), memArgs(m, true), be32(sa), new Uint8Array([count, want ? 1 : 0]));
-				await this.s.write(concat(new Uint8Array([0x02, 0x09, 0, payload.length, sum8(payload), 0x03]), payload));
-				for (let i = 0; i < count; i++) {
-					const [status, r] = await this.readFrame(i === 0 ? 3000 : 1500);
-					if (status !== OK) {
-						if (status === BADOP || status === TOOLONG) throw new StubError(`stub op 0x09 refused: status 0x${status.toString(16)}`);
-						if (status === ECC && ecc) throw new EccError(`0x${sa.toString(16)}: the NAND's ECC fails`);
-						throw new FrameError(`stub op 0x09: status 0x${status.toString(16)}`);
-					}
-					if (r.length < 7 || r.length !== 7 + ((r[5] << 8) | r[6])) throw new FrameError("sector record malformed");
-					const sec = unpack(u32be(r, 0), r[4], r.subarray(7));
+				for await (const { crc, method, data } of this.sectors(m, sa, count, want, ecc)) {
+					const sec = unpack(crc, method, data);
 					if (!sec) throw new FrameError(`0x${sa.toString(16)}: sector does not match the radio's CRC`);
-					stats.blank += r[4] === 2;
-					stats.packed += r[4] === 1;
-					stats.wire += r.length - 7;
+					stats.blank += method === 2;
+					stats.packed += method === 1;
+					stats.wire += data.length;
 					full.set(sec, sa - base);
 					sa += SECTOR;
 					fails = 0;
@@ -1066,7 +1086,7 @@ export class Stub {
 		// a plain SPI read, as stubtool.py's, so the id check can't stand between an install and this fact
 		if (isBlank(await this.spi("progmem", new Uint8Array([0x03, (appStart >> 16) & 0xFF, (appStart >> 8) & 0xFF, appStart & 0xFF]), PAGE))) return false;
 		if (this.romEntry === null) return true;
-		const head = await this.dump("progmem", 0, 8);
+		const head = await this.spi("progmem", new Uint8Array([0x03, 0, 0, 0]), 8);
 		return hasRomFlag(head) && u32le(head, 4) !== 0xFFFFFFFF;
 	}
 

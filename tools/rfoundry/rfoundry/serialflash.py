@@ -269,6 +269,15 @@ def describe(board, route, raw, mode):
 # ---------------------------------------------------------------------------------------------------------------
 # the two routes
 
+def reopen_port(dev, opener=None):
+    """The port again after its device went away mid-install. A port not back yet is an OSError, which stubtool's
+    reconnect retries for up to RECONNECT_S, never a SerialError that would end the install at once"""
+    try:
+        return (opener or open_port)(dev)
+    except SerialError as e:
+        raise OSError(str(e))
+
+
 def flash_stub(dev, raw, log=print, progress=None, opener=None, board_id=None, left_running=False):
     """stubtool.py PORT --rfoundry-enter --write-app IMAGE --boot reset, as a library call: the link check, then the
     changed sectors, carried on through the same stub when the install stops part way (stubtool.keep_installing).
@@ -280,7 +289,7 @@ def flash_stub(dev, raw, log=print, progress=None, opener=None, board_id=None, l
     radio = None
     try:
         # reopen: a USB serial cable that enumerated again mid-install is opened again (stubtool's reconnect)
-        radio = st.Radio(port, log=log, reopen=lambda: (opener or open_port)(dev))
+        radio = st.Radio(port, log=log, reopen=lambda: reopen_port(dev, opener))
         radio.rfoundry_enter(board=board_id, version=(False, None) if left_running else None)
         try:
             # install_app: Ctrl-C past the first erase says the radio may have no complete firmware

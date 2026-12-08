@@ -243,21 +243,29 @@ export class F4Stub extends Stub {
 		return bad;
 	}
 
+	// One READ request of `count` blocks from addr, streamed: yields {block, wire} per block, each checked by CRC
+	// (FrameError when a record is malformed or a block doesn't match). readFlash and linkBlocks read through it
+	// (f4stub.py blocks)
+	async *readBlocks(addr, count, mem = MEM_INTERNAL) {
+		this.s.clear();
+		const payload = concat(be32(addr), new Uint8Array([count, 0]), memByte(mem));
+		await this.s.write(concat(new Uint8Array([0x02, OP.READ, 0, payload.length, payload.reduce((x, y) => (x + y) & 0xFF, 0), 0x03]), payload));
+		for (let i = 0; i < count; i++) {
+			const a = addr + i * BLOCK;
+			const [status, r] = await this.readFrame(2000);
+			if (status !== OK) throw new StubError(`READ at ${hex8(a)} refused: status 0x${status.toString(16)}`);
+			if (r.length < 7 || r.length !== 7 + u16be(r, 5)) throw new FrameError("READ record malformed");
+			const block = unpack(u32be(r, 0), r[4], r.subarray(7));
+			if (!block) throw new FrameError(`${hex8(a)}: block does not match the radio's CRC`);
+			yield { block, wire: r.length + 6 };
+		}
+	}
+
 	// checkLink's read: blocks of the bootloader (never erased, so full blocks on a rerun too), streamed (READ), each
 	// checked by CRC. Resolves the bytes they took on the cable
 	async linkBlocks(count) {
-		count = Math.min(count, (APP_BASE - FLASH_BASE) / BLOCK);
-		this.s.clear();
-		const payload = concat(be32(FLASH_BASE), new Uint8Array([count, 0]), memByte(MEM_INTERNAL));
-		await this.s.write(concat(new Uint8Array([0x02, OP.READ, 0, payload.length, payload.reduce((x, y) => (x + y) & 0xFF, 0), 0x03]), payload));
 		let moved = 0;
-		for (let i = 0; i < count; i++) {
-			const [status, r] = await this.readFrame(2000);
-			if (status !== OK) throw new StubError(`the link check's read was refused: status 0x${status.toString(16)}`);
-			if (r.length < 7 || r.length !== 7 + u16be(r, 5)) throw new FrameError("READ record malformed");
-			if (!unpack(u32be(r, 0), r[4], r.subarray(7))) throw new FrameError("a block does not match the radio's CRC");
-			moved += r.length + 6;
-		}
+		for await (const { wire } of this.readBlocks(FLASH_BASE, Math.min(count, (APP_BASE - FLASH_BASE) / BLOCK))) moved += wire;
 		return moved;
 	}
 
@@ -294,16 +302,8 @@ export class F4Stub extends Stub {
 			if (signal?.aborted) throw new StubError("stopped");
 			const count = Math.min(READ_PACK, (addr + n - a) / BLOCK);
 			try {
-				this.s.clear();
-				const payload = concat(be32(a), new Uint8Array([count, 0]), memByte(mem));
-				await this.s.write(concat(new Uint8Array([0x02, OP.READ, 0, payload.length, payload.reduce((x, y) => (x + y) & 0xFF, 0), 0x03]), payload));
-				for (let i = 0; i < count; i++) {
-					const [status, r] = await this.readFrame(2000);
-					if (status !== OK) throw new StubError(`READ at ${hex8(a)} refused: status 0x${status.toString(16)}`);
-					if (r.length < 7 || r.length !== 7 + u16be(r, 5)) throw new FrameError("READ record malformed");
-					const blk = unpack(u32be(r, 0), r[4], r.subarray(7));
-					if (!blk) throw new FrameError(`${hex8(a)}: block does not match the radio's CRC`);
-					out.set(blk, a - addr);
+				for await (const { block } of this.readBlocks(a, count, mem)) {
+					out.set(block, a - addr);
 					a += BLOCK;
 					progress(a - addr, n);
 				}
@@ -440,7 +440,16 @@ export class F4Stub extends Stub {
 			}
 			this.planned = { segs, owned, plan: p };
 		}
-		if (!p.changed.length) return { written: 0, same: p.sectors.length };
+		if (!p.changed.length) {
+			// every sector holds the build already: the same build again, or a rerun after a stop that came once the
+			// commit word was in (f4stub.py write_image). The commit checked as at the end of an install
+			const s3 = p.sectors.find((x) => x.index === 3);
+			if (s3 && (await this.diff(s3.data.subarray(0, BLOCK), APP_BASE)).length) throw new StubError("the commit word did not verify");
+			this.log("every sector already holds this build: the install is complete");
+			this.touched = false;
+			this.planned = null;
+			return { written: 0, same: p.sectors.length };
+		}
 		const by = new Map(p.sectors.map((s) => [s.index, s]));
 		const order = [3, ...p.changed.filter((i) => i !== 3)];
 		const s3 = by.get(3);

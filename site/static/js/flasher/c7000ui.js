@@ -197,6 +197,17 @@ export function cableBanner(a = S().adapter) {
 // replaceChildren() would print a null part as "null"
 const fill = (el, ...parts) => el.replaceChildren(...parts.filter(Boolean));
 
+// The cable's port again after its device went away mid-install (Stub.reconnect): the granted port with the same USB
+// IDs, no chooser. Throws until it is back
+async function reopenCable(c) {
+	if (S().fakeC7) return (c.stream = S().fakeC7.stream);
+	const i = c.portInfo || {};
+	const port = (await grantedPorts(CABLES)).find((p) => p.getInfo().usbVendorId === i.usbVendorId && p.getInfo().usbProductId === i.usbProductId);
+	if (!port) throw new Error("the cable's port is not back yet");
+	c.stream = await SerialStream.open(port);
+	return c.stream;
+}
+
 // the chips a programming cable has: the boot ROM errors name the cable by it (never "radio USB")
 const USB_SERIAL = new Set(["FTDI", "CH340", "CP210x", "PL2303", "AIOC"]);
 
@@ -206,7 +217,7 @@ const USB_SERIAL = new Set(["FTDI", "CH340", "CP210x", "PL2303", "AIOC"]);
 const mkStub = () => {
 	const c = session();
 	c.stub = null;
-	const stub = new Stub(c.stream, { log: (l) => c.log.add(l), cable: USB_SERIAL.has(S().adapter?.chip) ? S().adapter.chip : "" });
+	const stub = new Stub(c.stream, { log: (l) => c.log.add(l), cable: USB_SERIAL.has(S().adapter?.chip) ? S().adapter.chip : "", reopen: () => reopenCable(c) });
 	stub.size.progmem = progSize();
 	stub.size[dataMem()] = c7.dataMemSize(S().radio, dataMem(), MEM[dataMem()].size);
 	return stub;
@@ -1655,45 +1666,62 @@ export function restoreView() {
 		await busy(true);
 		top.set({ led: "busy", screen: "off" });
 		const started = ctx.flashStarted({ task: "restore", source: vendor ? "stock" : "c7000-progmem", radio: boardId(), firmware: S().bundle.meta.firmware_now?.kind || "" });
+		// the codec's space, which a restore right after an install finds as the backup has it: the result says so
+		const [slot0, slot1] = C().boards[boardId()].slot;
+		let res, slotState;
 		try {
 			await quiet(c);	// a size count still running (backupView) ends before the restore uses the stub
 			const model = c7.bootloaderModel(C(), pm);
 			if (model && model !== boardId()) throw new Error(t("flash.c7.restore.other_radio"));
-			let todo = 0, done = 0;
-			// the codec's space, which a restore right after an install finds as the backup has it: the result says so
-			const [slot0, slot1] = C().boards[boardId()].slot;
-			const slotState = { todo: 0, same: 0 };
-			// a protected sector keeps what the radio has, whatever the backup holds
-			const res = await restoreWrite(c.stub, C(), boardId(), pm, (a, st) => {
-				map.set(a, st === "kept" ? "boot" : st);
-				if (a >= slot0 && a < slot1 && st in slotState) slotState[st]++;
-				if (st === "todo") todo++;
-				if (st === "written") { done++; ctx.flashMark(started, "first_byte"); }
-				prog.set(done, todo, t("flash.c7.write.writing", { done, todo }));
-			});
+			// the restore erases the start sector as an install does: a stop past the first erase carries on through
+			// the same loader (keepWriting), writing only what still differs
+			res = await keepWriting(c.stub, () => {
+				let todo = 0, done = 0;
+				slotState = { todo: 0, same: 0 };
+				// a protected sector keeps what the radio has, whatever the backup holds
+				return restoreWrite(c.stub, C(), boardId(), pm, (a, st) => {
+					map.set(a, st === "kept" ? "boot" : st);
+					if (a >= slot0 && a < slot1 && st in slotState) slotState[st]++;
+					if (st === "todo") todo++;
+					if (st === "written") { done++; ctx.flashMark(started, "first_byte"); }
+					prog.set(done, todo, t("flash.c7.write.writing", { done, todo }));
+				});
+			}, { log: c.log.add });
 			ctx.flashMark(started, "last_byte");
 			prog.set(1, 1, t("flash.c7.write.verified"));
 			ctx.flashFinished(started);
-			await c.stub.ledSequence(DONE_LED);
-			top.set({ led: "done", screen: "off" });
-			await sleep(1200);
-			await c.stub.restartFirmware(C().app_start);	// read from the radio first: never a restart without firmware
-			await dropC7();
-			// what was written and what was not, in words: a square left "unchanged" on the map alone reads as skipped
-			const slotKept = slotState.same > 0 && !slotState.todo && pm.subarray(slot0, slot1).some((b) => b !== 0xFF);
-			fill(status, h("div", { class: "notice ok" }, h("p", {}, t("flash.c7.restore.done")),
-					h("p", { class: "small" }, t("flash.c7.restore.counts", { written: res.written, same: res.same })),
-					slotKept ? h("p", { class: "small" }, t("flash.c7.restore.slot_same")) : null),
-				S().bundle.parts.get("c7000-data") ? notice(t("flash.c7.restore.data_note"), "info") : null);
 		} catch (e) {
 			ctx.flashFinished(started, e);
-			fill(status, errorNotice(ctx.errorText(e)), retryHelp());
+			// past the first erase the radio may have no complete firmware: the no-firmware notice, as for an install
+			fill(status, errorNotice(ctx.errorText(e)), stoppedNotice());
 			// Try Again with a loader that no longer answers goes to the connect step instead
 			await stale(c, { ask: true });
 			go.disabled = false;
-		} finally {
 			await busy(false);
+			return;
 		}
+		// The restore is verified: the LED and a restart whose read fails here are no failed restore
+		await c.stub.ledSequence(DONE_LED).catch(() => {});
+		top.set({ led: "done", screen: "off" });
+		await sleep(1200);
+		let restarted = true;
+		try {
+			await c.stub.restartFirmware(C().app_start);	// read from the radio first: never a restart without firmware
+		} catch (e) {
+			if (!c.stub.resetSent) {
+				c.log.add(`the radio was not restarted: ${ctx.errorText(e)}`);
+				restarted = false;
+			}
+		}
+		if (restarted) await dropC7();
+		// what was written and what was not, in words: a square left "unchanged" on the map alone reads as skipped
+		const slotKept = slotState.same > 0 && !slotState.todo && pm.subarray(slot0, slot1).some((b) => b !== 0xFF);
+		// not restarted: verified all the same, the radio switched off and on by hand (as an install)
+		fill(status, h("div", { class: "notice ok" }, h("p", {}, t(restarted ? "flash.c7.restore.done" : "flash.stub.verified_no_restart")),
+				h("p", { class: "small" }, t("flash.c7.restore.counts", { written: res.written, same: res.same })),
+				slotKept ? h("p", { class: "small" }, t("flash.c7.restore.slot_same")) : null),
+			S().bundle.parts.get("c7000-data") ? notice(t("flash.c7.restore.data_note"), "info") : null);
+		await busy(false);
 	}, { primary: true });
 	out.append(panel(t("flash.c7.restore.title"), h("div", { class: "c7-grid" },
 		h("div", {}, cableBanner(), h("p", {}, romEntry(C(), boardId()) !== null ? t("flash.c7.restore.lead_rom")

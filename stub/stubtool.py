@@ -552,6 +552,18 @@ def install_app(radio, image, replace_stage=False, progress=None, err=None, log=
         if radio.may_be_incomplete():
             print("\n" + stopped_note(again), file=err or sys.stderr)
         raise
+    except Refusal as e:
+        if not radio.may_be_incomplete():
+            raise
+        # the refusal alone would leave out that the radio has no complete firmware and must stay on (as f4stub.run)
+        raise Refusal("%s. %s" % (str(e).rstrip("."), refused_note(again))) from e
+
+
+def refused_note(again="run the same command again"):
+    """A refusal on a radio whose install stopped part way: nothing more was written, and nothing restarts the radio"""
+    return ("The radio has no complete firmware: an install stopped part way. Do not switch the radio off: keep the radio "
+            "on and connected, because the loader still runs from its RAM and holds its power. Fix what was refused, "
+            "then %s: the install carries on where it stopped" % again)
 
 
 def keep_installing(radio, write, log=print, tries=INSTALL_TRIES, again="run the same command again"):
@@ -1901,8 +1913,9 @@ class Radio:
                 why = "the cable or USB link to the radio is unreliable (%s, after %d KB)" % (why, moved // 1024)
                 if self.may_be_incomplete():        # keep_installing says what that means: never "nothing was erased"
                     raise LinkLost(why)
-                raise LinkError("%s: nothing was erased or written, and the loader keeps running. %s, then run the "
-                                "same command again" % (why, CABLE_ADVICE))
+                raise LinkError("%s: nothing was erased or written, so the radio is restarted into its unchanged "
+                                "firmware. %s, or try another USB port. Then run the same command again"
+                                % (why, CABLE_ADVICE))
             lost += 1
             self.log("link check: %s, once more" % why)
             self.drain(0.3)
@@ -3838,6 +3851,27 @@ def self_test():
         check(False, "Ctrl-C stops the install")
     except KeyboardInterrupt:
         check("Do not switch the radio off" in err.getvalue(), "Ctrl-C after the erase: the no-firmware note (%r)" % err.getvalue())
+    # A refusal on a radio whose install stopped part way: the no-firmware note with it (as f4stub.run); on a complete
+    # radio the refusal alone
+    for blank in (True, False):
+        fake, rr = plain_radio()
+        if blank:
+            pm = bytearray(fake.images["progmem"])
+            pm[APP_START:APP_START + PAGE] = b"\xff" * PAGE
+            fake.images["progmem"] = bytes(pm)
+
+        def refuse(*x, **k):
+            rr.read_state()
+            raise Refusal("the build would write over a protected region: nothing was written")
+        rr.write_image = refuse
+        try:
+            install_app(rr, new_app, again="run the same rfoundry flash command again")
+            check(False, "a refusal stops the install")
+        except Refusal as e:
+            noted = "no complete firmware" in str(e) and "Do not switch the radio off" in str(e)
+            check("protected region" in str(e) and noted == blank and (not blank or "rfoundry flash command" in str(e)),
+                  "a refusal %s: the no-firmware note %s (%s)" % ("after a stopped install" if blank else "on a complete radio",
+                                                                  "added" if blank else "left out", e))
     # The state is read before any step that can fail; a read that fails counts the radio as maybe incomplete
     fake, rr = plain_radio()
     pm = bytearray(fake.images["progmem"])

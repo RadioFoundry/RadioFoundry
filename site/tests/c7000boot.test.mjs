@@ -182,14 +182,14 @@ for (const id of DIRECT) {
 		assert.ok(r.progmem.subarray(8, 4096).every((b) => b === 0x5A), "the rest of the flag sector kept across the rerun");
 		assert.ok(!s.mayBeIncomplete(), "the commit written and verified: complete again");
 		// a restart whose read fails after a verified install: still complete, nothing sent
-		const sums = s.sums.bind(s);
+		const spi = s.spi.bind(s);
 		s.resetSent = true;
-		s.sums = async () => { throw new StubError("no clean reply"); };
+		s.spi = async () => { throw new StubError("no clean reply"); };	// committed()'s reads are plain SPI reads
 		await assert.rejects(s.restartFirmware(C.app_start), /no clean reply/);
 		assert.ok(!s.mayBeIncomplete() && !s.resetSent, "a failed restart read: no 'no firmware', and no reset said to be sent");
 		await assert.rejects(s.readState(C.app_start), /no clean reply/);
 		assert.ok(!s.mayBeIncomplete(), "a state read that fails with nothing erased: not 'may be incomplete'");
-		s.sums = sums;
+		s.spi = spi;
 		// a restore of the original firmware: its flag names its own entry, and the radio is complete
 		r.progmem.set(le32(STOCK_ENTRY), 4);
 		assert.equal(await s.committed(C.app_start), true, "a flag naming another entry counts");

@@ -197,10 +197,11 @@ are normal, and 230400 or 921600 are not offered as such. On the cables tested s
 - **A message about retries**: the tool checks every block and asks again when a block arrives damaged. A few retries are
   normal. If the tool gives up before the install wrote anything, leave loader mode and run the tool again.
 - **"the cable or USB link to the radio is unreliable"**: the check before the install found damaged frames. Nothing
-  was erased or written. Plug the radio straight into the computer, with no USB extension cable or hub, use a short,
-  good cable (for a programming cable, one with an FTDI chip), and run the same command again.
+  was erased or written, and the radio is restarted into its unchanged firmware. Plug the radio straight into the
+  computer, with no USB extension cable or hub, or use another USB port. Use a short, good cable (for a programming
+  cable, one with an FTDI chip), and run the same command again.
 - **"The radio has no complete firmware right now"**: the install stopped after writing started, and three tries did
-  not finish it. Do not switch the radio off. Fix the cable as above and run the same command again: the install carries
+  not finish the install. Do not switch the radio off. Fix the cable as above and run the same command again: the install carries
   on through the loader that still runs.
 - **"flash does not answer"**: the radio is not in loader mode, or the cable is wrong. Switch off and on and try again.
 - **RadioFoundry entry says it "refused to enter this stub" because of the watchdog**: the tool or web page carries a loader

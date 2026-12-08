@@ -733,3 +733,20 @@ test("protected regions: an SPI restore keeps the radio's bytes there, erases an
 	await assert.rejects(s.writeImage(fb.f4stub.boards.dm1701.owned, [[APP_BASE, app(2, 0x30000)]]), /protected region/);
 	assert.ok(equal(radio.flash, flash), "nothing erased");
 });
+
+test("a rerun that finds every sector in place ends the install: the commit checked, no plan kept, said so", async () => {
+	const { radio } = await running("dm1701");
+	const owned = fb.f4stub.boards.dm1701.owned;
+	const segs = [[APP_BASE, app(8, 0x48000)]];
+	const logs = [];
+	const s = await enter(radio);
+	s.log = (m) => logs.push(m);
+	await s.writeImage(owned, segs);
+	// as after a stop once the commit word was in: the plan of that install still held
+	s.planned = { segs, owned, plan: (await s.plan(owned, segs)) };
+	const res = await s.writeImage(owned, segs);
+	assert.deepEqual(res.written, 0);
+	assert.equal(s.planned, null, "the next install plans afresh");
+	assert.equal(s.mayBeIncomplete(), false);
+	assert.ok(logs.some((m) => /already holds this build/.test(m)), logs.join("\n"));
+});
