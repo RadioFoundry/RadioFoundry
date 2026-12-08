@@ -20,6 +20,7 @@
 
 // drivers/usb/usb_device.h, where the radio has the USB device stack; else not linked (NULL)
 void usb_device_stats(uint32_t *stalls, uint32_t *timeouts) __attribute__((weak));
+uint8_t usb_device_snapshot(const uint32_t **words) __attribute__((weak));
 #if CONFIG_VOICE_CAPTURE
 #include "dmr/ambe/ambeVoice.h"
 #endif
@@ -269,6 +270,15 @@ static void hotspot_section(dl_text_t *t)
 		usb_device_stats(&stalls, &timeouts);
 		dl_text(t, "usb.tx_stalls=%lu\nusb.write_timeouts=%lu\n", (unsigned long)stalls,
 			(unsigned long)timeouts);
+	}
+	if (usb_device_snapshot != NULL) {
+		const uint32_t *w;
+		uint8_t n = usb_device_snapshot(&w);
+		dl_text(t, "usb.snap=");
+		for (uint8_t i = 0; i < n; i++) {
+			dl_text(t, i ? ",%08lx" : "%08lx", (unsigned long)w[i]);
+		}
+		dl_text(t, "\n");
 	}
 #if CONFIG_DMR_IP_GATEWAY
 	hostlink_net_stats_t ns;
