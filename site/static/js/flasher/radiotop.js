@@ -28,12 +28,15 @@ export function keyLabel(name, tr = t) {
 	return s && s !== k ? s : name.toUpperCase();
 }
 
+// "PTT and SK1": the keys by their labels, in the page's language, or "" for none
+export function keyList(names, tr = t, lang = globalThis.document?.documentElement?.lang || "en") {
+	return names.length ? new Intl.ListFormat(lang, { type: "conjunction" }).format(names.map((n) => keyLabel(n, tr))) : "";
+}
+
 // "Hold PTT and SK1": the keys in words, in the page's language, or "" for none. The steps stay the instructions;
 // this names what the marks on the picture show, and the keys the picture doesn't (a front view without side keys)
-export function holdCaption(names, tr = t, lang = globalThis.document?.documentElement.lang || "en") {
-	if (!names.length) return "";
-	const labels = names.map((n) => keyLabel(n, tr));
-	return tr("flash.keys.hold", { keys: new Intl.ListFormat(lang, { type: "conjunction" }).format(labels) });
+export function holdCaption(names, tr = t, lang = globalThis.document?.documentElement?.lang || "en") {
+	return names.length ? tr("flash.keys.hold", { keys: keyList(names, tr, lang) }) : "";
 }
 
 // Where each of those keys is on the picture, as percentages of it (the site build's frame_geometry.keys from the

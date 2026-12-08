@@ -15,7 +15,7 @@
 import { h, t, notice, button, panel, progressBar, logBox } from "./dom.js";
 import { register } from "./backends.js";
 import { serialSupported, SerialStream } from "./link.js";
-import { radioPicture, holdKeys, keyLabel } from "./radiotop.js";
+import { radioPicture, holdKeys, keyList } from "./radiotop.js";
 import { errorNotice } from "../report.js";
 import * as diag from "../diag.js";
 import { AnytoneUpdate, AnytoneProgram, AnytoneError, BAUD, judge, variantOf, variantLabel, stockSet, sortSet, setVariant, checkFits,
@@ -34,13 +34,11 @@ export const RESTORE = ["at_files", "connect", "restore"];
 // RadioFoundry on the radio can't write the program flash: the update goes through the update mode as an install does
 export const UPDATE = ["update", "connect", "write", "done"];
 
-let ctx = null;		// from app.js: {S, next, render, fb, flashStarted, flashFinished, flashMark, errorText, dropSerial}
+let ctx = null;		// from app.js: {S, next, render, fb, flashStarted, flashFinished, flashMark, errorText, dropSerial, stepsFor}
 const S = () => ctx.S;
 const board = () => ctx.fb().boards[S().radio.flash.board];
 const errText = (e) => (ctx.errorText ? ctx.errorText(e) : String(e?.message || e));
 const fill = (el, ...parts) => el.replaceChildren(...parts.filter(Boolean));
-// "MENU and EXIT", in the page's language
-const listText = (items) => new Intl.ListFormat(globalThis.document?.documentElement?.lang || "en", { type: "conjunction" }).format(items);
 // the update mode's key steps beside the radio's picture, with the keys to hold marked (radiotop.js)
 function withPicture(radio, steps) {
 	const pic = radioPicture(radio, { keys: holdKeys(radio) });
@@ -67,12 +65,17 @@ export async function release() {
 // The task this connection is for, and what it must pass (anytone.js judge): an update is an install of the new build
 const task = () => (S().task === "restore" ? "restore" : "install");
 const updating = () => S().task === "update";
-const stepList = () => (task() === "restore" ? RESTORE : updating() ? UPDATE : S().recovering ? RECOVER : INSTALL);
+// the page's steps as app.js draws them: an update with its build edited has the build step after the first
+const stepList = () => ctx.stepsFor();
 function verdictNow() {
 	const a = session();
 	if (!a.ident) return null;
-	return judge({ board: board(), radio: S().radio, model: a.ident.model, task: task(), chosen: S().atChosen || null,
-		spiModels: a.set?.models || null });
+	let chosen = S().atChosen || null;
+	// an update knows the board the radio ran, not which of the variants that run it: any of them is the same radio
+	const runs = (c) => (S().radio.variants || []).find((v) => v.code === c)?.runs?.board;
+	const code = variantOf(board(), a.ident.model);
+	if (updating() && chosen && code && runs(code) && runs(code) === runs(chosen)) chosen = code;
+	return judge({ board: board(), radio: S().radio, model: a.ident.model, task: task(), chosen, spiModels: a.set?.models || null });
 }
 
 // The radios a practice run simulates: the first model of a variant with an image (or any, for a restore)
@@ -178,9 +181,9 @@ export function connectView() {
 		a.verdict = vd;
 		const r = S().radio;
 		// an update: the running radio named its variant (app.js selectReported), so nothing is picked here
-		const keys = holdKeys(r).map((k) => keyLabel(k));
+		const keys = updating() ? keyList(holdKeys(r)) : "";
 		fill(box, panel(t("flash.at.connect_title"),
-			updating() ? h("p", {}, keys.length ? t("flash.at.update_lead", { radio: r.name, keys: listText(keys) }) : t("flash.at.update_lead_nokeys", { radio: r.name })) : null,
+			updating() ? h("p", {}, keys ? t("flash.at.update_lead", { radio: r.name, keys }) : t("flash.at.update_lead_nokeys", { radio: r.name })) : null,
 			h("p", {}, t("flash.at.connect_lead")),
 			withPicture(r, h("ol", { class: "steps" }, r.flash.bootloader.map((x) => h("li", {}, x)))),
 			updating() ? null : variantChooser(() => follow().then((left) => left || draw()), a.ident ? null : detector),
