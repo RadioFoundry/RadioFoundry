@@ -1344,6 +1344,10 @@ def check(root=ROOT):
         # "0" is the host tests' (no radio); the registry lists each character with its radio, so one never moves
         if not re.fullmatch(r"[1-9A-Z]", d["aprs_tocall"]):
             bad("aprs_tocall %r: one character, 1-9 or A-Z" % d["aprs_tocall"])
+        elif d.get("part_of") is not None:
+            # a second SoC is part of its radio: the radio's character, not one of its own
+            if d["part_of"] in boards and d["aprs_tocall"] != boards[d["part_of"]].data.get("aprs_tocall"):
+                bad("aprs_tocall %r: a part_of board has its radio's (%s)" % (d["aprs_tocall"], d["part_of"]))
         elif d["aprs_tocall"] in tocalls:
             bad("aprs_tocall %r is also the %s's" % (d["aprs_tocall"], tocalls[d["aprs_tocall"]]))
         else:
