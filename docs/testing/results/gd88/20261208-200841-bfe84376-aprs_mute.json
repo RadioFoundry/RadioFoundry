@@ -1,0 +1,50 @@
+{
+ "board": "gd88",
+ "commit": "bfe84376d5e7a8b5b3bd56a241b2563baebb84af",
+ "date": "2026-12-08T20:08:41Z",
+ "dirty": false,
+ "features": [
+  "aprs_mute"
+ ],
+ "firmware": {
+  "board": "GD-88",
+  "codec": "gd88-2501",
+  "display": "320x240x4",
+  "features": "P25,P25_TRUNK,NXDN,NXDN_SCRAMBLER,FM,SUBTONE,DMR,DMR_PRIVACY,DMR_TALKER_ALIAS,DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_DMR,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,DMR_ROAMING,DMR_AES,DMR_TRUNK,DMR_TRUNK_TX,SFR,HOTSPOT,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,NET_PPP,NET_KISS,NET_HTTP,NET_HTTP_GZIP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,VFO_FM,VFO_DMR,BCAST_FM,DIAG,UI_SETTINGS,CHANNEL_LIST,KEY_ASSIGN,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,VOX,BATTERY_SAVE,CPS_FAST,DEBUGLINK,HOSTLINK",
+  "git": "bfe84376",
+  "proto": "1",
+  "view": "6"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "delete_message",
+  "radio",
+  "rf"
+ ],
+ "kind": "run",
+ "options": {
+  "allow-rf": true,
+  "fm-mhz": 446.05
+ },
+ "sources": {
+  "aprs_mute": {
+   "docs/spec/aprs.md": "32c59e37242fecc392af1ac165f840258f0022e1"
+  }
+ },
+ "tests": [
+  {
+   "features": [
+    "aprs_mute"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_rx_muted_on_air",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  }
+ ],
+ "tools": {
+  "pytest": "9.2.0",
+  "python": "3.14.6"
+ }
+}
