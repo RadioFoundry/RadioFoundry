@@ -21,6 +21,8 @@
 // drivers/usb/usb_device.h, where the radio has the USB device stack; else not linked (NULL)
 void usb_device_stats(uint32_t *stalls, uint32_t *timeouts) __attribute__((weak));
 uint8_t usb_device_snapshot(const uint32_t **words) __attribute__((weak));
+// core/app/app.c, where the firmware's start task runs (not in host tests)
+uint8_t app_boot_marks(const uint16_t **ms) __attribute__((weak));
 #if CONFIG_VOICE_CAPTURE
 #include "dmr/ambe/ambeVoice.h"
 #endif
@@ -396,6 +398,15 @@ static void link_section(dl_text_t *t)
 
 	debuglink_link_counters(c);
 	dl_text(t, "uptime_ms=%u\n", (unsigned)hal_millis());
+	if (app_boot_marks != NULL) {
+		const uint16_t *ms;
+		uint8_t n = app_boot_marks(&ms);
+		dl_text(t, "boot.ms=");
+		for (uint8_t i = 0; i < n; i++) {
+			dl_text(t, i ? ",%u" : "%u", (unsigned)ms[i]);
+		}
+		dl_text(t, "\n");
+	}
 	dl_text(t, "ui.screen=%s\n", ui_screen_name());
 	ui_app_status_t u;
 	ui_get_status(&u);
