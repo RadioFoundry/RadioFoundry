@@ -5707,6 +5707,11 @@ msgctxt "DIAG_HINT"
 msgid "* more  Back"
 msgstr "* altro  Indietro"
 
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_STATE_INHIBITED"
+msgid "INHIBITED BY SYSTEM"
+msgstr "INIBITA DAL SISTEMA"
+
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"
 msgid "Couldn't write the codeplug: not saved"

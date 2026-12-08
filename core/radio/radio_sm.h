@@ -215,6 +215,7 @@ typedef enum {
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
+	RREQ_REMOTE_UNINHIBIT,	// clear a system's radio inhibit (radio_req_remote_uninhibit)
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -471,6 +472,7 @@ typedef struct {
 	uint32_t save_ms;		// start of the current sleep / wake
 #endif
 	uint32_t codeplug_serial;	// codeplug_serial() when the zone and channel were last read
+	uint32_t codeplug_rewrites;	// codeplug_rewrites() as last seen: a change clears a radio inhibit
 #if CONFIG_ZONE_WRITE
 	uint32_t zone_shifts;		// zone_edit_shifts() when the zone indexes below were last followed (zone_edit.h)
 #endif

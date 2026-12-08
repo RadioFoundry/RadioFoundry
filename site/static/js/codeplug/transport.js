@@ -246,7 +246,10 @@ export class CpsSerial {
 	// What a write sends. Fast: the blocks whose CRC on the radio differs from want's (have: the radio's bytes as last
 	// read, trusted for a block only where its CRC matches). CPS: the codeplug's bytes that differ from have (null:
 	// everything), and with iddb the whole ID database (never read back first: it can be megabytes)
-	async plan(want, have, { iddb = false } = {}) {
+	// force: the whole codeplug over the CPS, nothing skipped as the same: a rewrite, which clears a radio inhibit
+	// (p25-trunking.md 5.1) even when nothing changed
+	async plan(want, have, { iddb = false, force = false } = {}) {
+		if (force) return this.cpsPlan(want, null, { iddb });
 		return this.fastOr(() => this.fastPlan(want, have, { iddb }), () => this.cpsPlan(want, have, { iddb }));
 	}
 
@@ -282,6 +285,15 @@ export class CpsSerial {
 		}
 	}
 
+	// The radio inhibited by a P25 trunking system (link.remoteInhibit); false when the radio doesn't say
+	async remoteInhibit() {
+		try {
+			return await this.link.remoteInhibit();
+		} catch {
+			return false;
+		}
+	}
+
 	// Erase a foreign region and take it; true once the radio reports it ours
 	async claimStorage() {
 		return this.link.storageClaim();
@@ -306,8 +318,9 @@ export class CpsSerial {
 	}
 
 	// Write the plan; throws when the radio refuses a sector
-	async write(want, have, { iddb = false, progress = () => {}, signal } = {}) {
+	async write(want, have, { iddb = false, force = false, progress = () => {}, signal } = {}) {
 		if (iddb && idDbEnd(want.bytes) > this.end) throw new TransportError("iddb_too_big");
+		if (force) return this.cpsWrite(want, null, { iddb, progress, signal });
 		return this.fastOr(() => this.fastWrite(want, have, { iddb, progress, signal }), () => this.cpsWrite(want, have, { iddb, progress, signal }));
 	}
 

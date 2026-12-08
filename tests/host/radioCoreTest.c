@@ -328,6 +328,9 @@ static struct {
 	uint32_t wacn;			// the WACN its network status names, 0: TS_WACN
 	uint32_t lc_wacn;		// not 0: a conventional repeater instead, its terminators' link control naming it
 	uint16_t lc_sysid;		// ... and this system ID (0: TS_SYSID)
+	uint8_t ans_xfn;		// how an extended function response is answered: SITE_ANS_ACCEPT the FNE's ACK, else none
+	uint16_t xfn_rx;		// extended function responses heard
+	uint8_t xfn_op;			// ... the last one's operand
 } site;
 enum { SITE_ANS_ACCEPT, SITE_ANS_DENY, SITE_ANS_NONE, SITE_ANS_QUEUE };
 static void site_chunk(uint8_t *syms);
@@ -538,6 +541,8 @@ bool codeplug_set_quick_keys(const uint16_t in[CODEPLUG_QUICK_KEYS])
 	return true;
 }
 uint32_t codeplug_serial(void) { return cp_serial; }
+static uint32_t cp_rewrites;
+uint32_t codeplug_rewrites(void) { return cp_rewrites; }
 uint16_t codeplug_channel_count(void) { return NCH; }
 bool codeplug_channel(uint16_t n, channel_t *out)
 {
@@ -924,6 +929,42 @@ static void start(void)
 	rx_signal(120, true);
 	now = 1000;
 	radio_sm_init(&sm, now);
+}
+
+// A saved radio inhibit (settings p25_inhibit; p25-trunking.md 5.1), in any build: at power-up the radio looks off.
+// No speaker, no LED, no vibration and no transmission, until cleared
+static void test_remote_inhibit_dark(void)
+{
+	start();
+	settings_t *st = settings_begin();
+	st->p25_inhibit = SETTINGS_P25_INHIBITED;
+	settings_end(now);
+	boot();
+	CHECK(sm.view.remote_inhibit);
+	req(RREQ_MONITOR, 1);
+	poll_for(500);
+	CHECK(!hw.audio && !hw.led[LED_GREEN] && !hw.led[LED_RED] && sm.view.leds == 0);
+	req(RREQ_PTT, 1);
+	poll_for(500);
+	CHECK(sm.view.state != RS_TX && sm.view.tx_deny == TXDENY_REMOTE_INHIBIT && hw.tx_calls == 0 &&
+	      !hw.led[LED_RED] && sm.view.leds == 0);
+	CHECK(!radio_view_wakes(&sm.view));	// the refusal doesn't light the screen: only the key does
+	req(RREQ_PTT, 0);
+	poll_for(500);
+#if CONFIG_VIBRATE
+	fake_power.vibrate = p_vibrate;
+	vibrations = 0;
+	req(RREQ_VIBRATE, VIBE_MESSAGE);
+	poll_for(1000);
+	CHECK(vibrations == 0);
+	fake_power.vibrate = NULL;
+#endif
+	// Cleared (the debug link's request): the monitor plays again
+	req(RREQ_REMOTE_UNINHIBIT, 0);
+	poll_for(500);
+	CHECK(!sm.view.remote_inhibit && hw.audio && hw.led[LED_GREEN]);
+	req(RREQ_MONITOR, 0);
+	poll_for(500);
 }
 
 static void test_startup(void)
@@ -4178,6 +4219,17 @@ static void test_hotspot_cwid(void)
 	radio_sm_set_settings(&sm, &set, now);
 	hs_run(100);
 	CHECK(sm.dmr_keyed && hw_mode == RADIO_MODE_DMR);
+
+	// A system's radio inhibit holds the ID's carrier as TX inhibit does (tx_held: whatever keys); the hotspot's
+	// keying is not armed again meanwhile
+	sm.view.remote_inhibit = true;
+	tx0 = hw.tx_calls;
+	radio_hs_cw_get_stats(&cs0);
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"AB", 2);
+	hs_run(1500);
+	radio_hs_cw_get_stats(&cs);
+	CHECK(hw.tx_calls == tx0 && tone.hz == 0 && sm.cw_phase == 0 && cs.sent == cs0.sent && !cs.active && !sm.dmr_keyed);
+	sm.view.remote_inhibit = false;
 	radio_hs_cw_get_stats(&cs0);
 
 	// Hotspot mode left in the middle of an ID: cut, counted as not sent
@@ -4404,6 +4456,7 @@ void radio_req_beep_after(uint8_t b, uint32_t delay_ms)
 	radio_sm_request(&sm, &r, now);
 }
 void radio_req_vibrate(uint8_t v) { req(RREQ_VIBRATE, v); }
+void radio_req_remote_uninhibit(void) { req(RREQ_REMOTE_UNINHIBIT, 0); }
 void radio_req_dmr_target(uint32_t id, bool p) { req(RREQ_DMR_TARGET, (int32_t)((id & 0xFFFFFFu) | (p ? 1u << 24 : 0))); }
 void radio_req_dmr_target_clear(void) { req(RREQ_DMR_TARGET_CLEAR, 0); }
 void radio_req_dmr_timeslot(uint8_t ts) { req(RREQ_DMR_TS, ts); }
@@ -8272,6 +8325,14 @@ static void site_inbound(const uint8_t *syms, uint16_t n, bool last)
 		m.kind = P25_TSBK_AFF_RSP;
 		m.u.aff = (typeof(m.u.aff)){ .gav = site.ans_aff == SITE_ANS_DENY ? P25_RV_DENY : P25_RV_ACCEPT, .ann = q.tg,
 					     .tg = q.tg, .dst = q.src };
+	} else if (q.opcode == P25_ISP_EXT_FNCT_RSP) {
+		site.xfn_rx++;
+		site.xfn_op = q.xop;
+		if (site.ans_xfn != SITE_ANS_ACCEPT) {
+			return;
+		}
+		m.kind = P25_TSBK_ACK_FNE;
+		m.u.rsp = (typeof(m.u.rsp)){ .aiv = true, .svc = q.opcode, .info = P25_WUID_SYSTEM, .dst = q.src };
 	} else {
 		site.req_rx++;
 		if (site.ans_req == SITE_ANS_NONE) {
@@ -8627,6 +8688,128 @@ static void test_p25_trunk_tx(void)
 	site.on = false;
 }
 
+// The system's extended function command to our unit ID, sent as the next units' first block
+static void site_xfn(uint8_t op, uint32_t dst)
+{
+	p25_tsbk_t m = { .kind = P25_TSBK_EXT_FNCT, .last = true,
+			 .u.xfn = { .cls = P25_XFN_CLASS_UNIT, .op = op, .arg = P25_WUID_FNE_DISPATCH, .dst = dst } };
+	site_answer(&m);
+}
+
+static bool inhibit_saved(void)
+{
+	settings_t st;
+	settings_read(&st);
+	return (st.p25_inhibit & SETTINGS_P25_INHIBITED) != 0;
+}
+
+// Radio inhibit (TIA-102.AABD-B 13.3, 13.4) on a trunked channel: the system's command inhibits the whole radio,
+// acknowledged on the control channel, kept across a restart, until the system's uninhibit, a debug link request or
+// a codeplug written clears it. Another unit's command does nothing
+static void test_p25_trunk_inhibit(void)
+{
+	const radio_p25_view_t *v = &sm.view.p25;
+	radio_p25_trunk_view_t tv;
+
+	setup_codeplug_p25();
+	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+	chans[3].system = 0;
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.unit_id = 4321;
+	stored_trunk.ctl_count = 1;
+	stored_trunk.ctl[0] = (p25_ctl_t){ .chan = 0x1001, .rx_hz = TS_CC1 };
+	stored_trunk.ctl_site[0] = 7;
+	stored_trunk.iden_set = 1u << 1;
+	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .tx_offset_hz = TS_OFFSET,
+					     .type = P25_IDEN_FDMA };
+	stored_trunk.talk_group = 201;
+	memset(&site, 0, sizeof site);
+	site.cc_hz = TS_CC1;
+	site.cc_in_hz = TS_CC1 + TS_OFFSET;
+	site.voice_hz = TS_VOICE;
+	site.on = true;
+	start();
+	p25_defaults();
+	CHECK(!sm.view.remote_inhibit && !inhibit_saved());
+	req(RREQ_ZONE_POS, 2);
+	run(3000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->treg == P25_REG_READY);
+
+	// Another unit's command: nothing
+	site_xfn(P25_XFN_INHIBIT, 1234);
+	run(1500);
+	CHECK(!sm.view.remote_inhibit && site.xfn_rx == 0 && !inhibit_saved());
+
+	// Ours: inhibited, acknowledged on the inbound frequency, saved; PTT refused with nothing keyed
+	site_xfn(P25_XFN_INHIBIT, 4321);
+	run(1500);
+	CHECK(sm.view.remote_inhibit && inhibit_saved() && site.xfn_rx >= 1 && site.xfn_op == (P25_XFN_INHIBIT | P25_XFN_ACK) &&
+	      site.bad_rx == 0 && hw.tx_hz == TS_CC1 + TS_OFFSET);
+	{
+		static char buf[2048];
+		dl_text_t t;
+		dl_text_init(&t, buf, sizeof buf);
+		debuglink_view_p25_trunk_svc(&t);
+		CHECK(strstr(buf, "p25t.inhibit=1\np25t.xfn_rx=1\np25t.xfn_tx=") != NULL);
+	}
+	int keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REMOTE_INHIBIT && hw.tx_calls == keyed);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(!hw.keyed && site.req_rx == 0);
+
+	// A restart: still inhibited, the follower begins inhibited on the same channel
+	boot();
+	run(3000);
+	radio_p25_trunk_view(&tv);
+	CHECK(sm.view.remote_inhibit && inhibit_saved() && sm.view.channel_number == 3 && tv.on && tv.v.inhibited);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_REMOTE_INHIBIT);
+	req(RREQ_PTT, 0);
+
+	// The system's uninhibit: acknowledged, cleared, saved; PTT asks for a channel again
+	uint16_t acks = site.xfn_rx;
+	site_xfn(P25_XFN_UNINHIBIT, 4321);
+	run(1500);
+	CHECK(!sm.view.remote_inhibit && !inhibit_saved() && site.xfn_rx > acks &&
+	      site.xfn_op == (P25_XFN_UNINHIBIT | P25_XFN_ACK));
+	run(2000);
+	CHECK(v->treg == P25_REG_READY);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state != RS_TX_DENIED);
+	req(RREQ_PTT, 0);
+	run(1500);
+
+	// Inhibited again, then cleared by the debug link's request: the follower too, and it stays cleared
+	site_xfn(P25_XFN_INHIBIT, 4321);
+	run(1500);
+	CHECK(sm.view.remote_inhibit && inhibit_saved());
+	acks = site.xfn_rx;
+	CHECK(debuglink_radio_feature_op(DL_OP_REMOTE_UNINHIBIT, NULL, 0) == DL_ST_OK);
+	run(1500);
+	radio_p25_trunk_view(&tv);
+	CHECK(!sm.view.remote_inhibit && !inhibit_saved() && !tv.v.inhibited && site.xfn_rx == acks);
+
+	// Inhibited again. A change to the codeplug that isn't a rewrite (a zone shared over the air, an edit) leaves it;
+	// a codeplug written whole clears it, even the same codeplug
+	site_xfn(P25_XFN_INHIBIT, 4321);
+	run(1500);
+	CHECK(sm.view.remote_inhibit && inhibit_saved());
+	cp_serial++;
+	run(1500);
+	CHECK(sm.view.remote_inhibit && inhibit_saved());
+	cp_rewrites++;
+	run(1500);
+	radio_p25_trunk_view(&tv);
+	CHECK(!sm.view.remote_inhibit && !inhibit_saved() && !tv.v.inhibited);
+
+	site.on = false;
+	req(RREQ_ZONE_POS, 0);
+}
+
 // A system heard naming WACN $BEEFF (blocked as $BEE00 is) gets nothing from the radio until power off: not on this visit, not when the
 // channel is left and taken again, not when the site later names another WACN. Power on again forgets it
 static void test_p25_trunk_wacn_nogo(void)
@@ -8763,6 +8946,7 @@ static void test_p25(void)
 #if CONFIG_P25_TRUNK
 	test_p25_trunk();
 	test_p25_trunk_tx();
+	test_p25_trunk_inhibit();
 	test_p25_trunk_wacn_nogo();
 	test_p25_conv_wacn_nogo();
 #endif
@@ -12156,6 +12340,7 @@ int main(void)
 {
 	test_tx_limit_op();
 	test_startup();
+	test_remote_inhibit_dark();
 #if CONFIG_SATELLITE_TLE
 	test_satellite_override();
 #if CONFIG_FM_TX_TONES

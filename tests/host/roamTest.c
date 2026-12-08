@@ -723,6 +723,7 @@ static zone_t zone;
 
 codeplug_source_t codeplug_source(void) { return CODEPLUG_OPENFW; }
 uint32_t codeplug_serial(void) { return 1; }
+uint32_t codeplug_rewrites(void) { return 0; }
 void storage_lock(void) {}
 void storage_unlock(void) {}
 void storage_quick_lock(void) {}

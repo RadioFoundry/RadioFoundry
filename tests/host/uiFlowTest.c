@@ -183,6 +183,10 @@ static const flow_t flows[] = {
 	// PTT on a blocked system: the reason, and nothing to retry (no setting and no second press changes it)
 	{ "P25 trunked: PTT refused on a blocked system", "dlmode:p25", "p25t:2,0,8,1,11",
 	  "shows=RX-only_system:_no_TX shows=Pick_another_channel hides=Release_PTT", 0, false },
+	// A trunking system's radio inhibit (p25-trunking.md 5.1): only its notice, centered; keys do nothing, until cleared
+	{ "Radio inhibit: the notice, keys dropped", "inhibit:on", "1 2 ok ok back",
+	  "screen=inhibited shows=INHIBITED centered=SYSTEM hides=Channel pos=3 depth=0", 5, false },
+	{ "Radio inhibit: cleared, home again", "inhibit:on 1 2 ok", "inhibit:off", "screen=home pos=3 brightness=*", 0, false },
 #endif
 #if CONFIG_CHANNEL_EDIT && CONFIG_DMR_AES
 	// The AES key row (dmr-voice.md 5.1): shown on a DMR channel once the codeplug holds AES keys; OK steps through
