@@ -767,6 +767,30 @@ static void test_group_call(void)
 	CHECK(ms.state == T3_CAMPED && ntune > t0 && tuned.chan.rx_hz == RX(TSCC_LCN), "back on the TSCC");
 }
 
+static void test_grant_for_other_tg_not_ours(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "group call request");
+	frames(&ms, 2);
+	t3_csbk_t g = grant(T3_OP_TV_GRANT, 895, 2, TG_B, OWN);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_CAMPED && ms.ax.state != T3_AX_IDLE && ms.ax.dst == TG_A,
+	      "other talkgroup grant ignored: state %s, requested %u, followed %u, result %s",
+	      t3_state_name(ms.state), ms.ax.dst, ms.call.dst, t3_res_name(ms.ax.result));
+
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "group call request");
+	frames(&ms, 2);
+	g = grant(T3_OP_PV_GRANT, 895, 2, TG_A, OWN);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_CAMPED && ms.ax.state != T3_AX_IDLE,
+	      "private grant does not answer group request: state %s, result %s",
+	      t3_state_name(ms.state), t3_res_name(ms.ax.result));
+}
+
 static void test_group_heard(void)
 {
 	t3_ms_t ms;
@@ -1285,6 +1309,23 @@ static void test_stun(void)
 	h = ahoy(T3_SK_SUPPLEMENTARY, false, CALLER, T3_ID_STUNI);
 	rx(&ms, 1, &h);
 	CHECK(!ms.stunned, "another radio's stun");
+}
+
+static void test_stun_pending_access(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE | T3_OPT_STUN, true);
+	camp_registered(&ms);
+	CHECK(t3_ms_status(&ms, T, TG_A, true, 3), "status queued before stun");
+	CHECK(ms.ax.state == T3_AX_WAIT_SLOT && ms.ax.result == T3_RES_PENDING, "status pending");
+	t3_csbk_t h = ahoy(T3_SK_SUPPLEMENTARY, false, OWN, T3_ID_STUNI);
+	h.u.ahoy.kind_flag = false;
+	rx(&ms, 1, &h);
+	frames(&ms, 2);
+	CHECK(ms.stunned && ms.ax.state == T3_AX_IDLE && ms.ax.result == T3_RES_NOT_ALLOWED,
+	      "stun ends pending status: state %u, result %s", ms.ax.state, t3_res_name(ms.ax.result));
+	CHECK(nsent == 1 && sent[0].op == T3_OP_C_ACKU && sent[0].u.ack.reason == T3_RC_MESSAGE_ACCEPTED &&
+	      sent[0].u.ack.dst == T3_ID_STUNI, "only stun acknowledgement transmitted: %d sent", nsent);
 }
 
 // Another channel of the system (t3_ms_groups_changed): with T3_OPT_REG_TG the radio registers again with the new
@@ -3274,6 +3315,7 @@ int main(void)
 	test_refused_denied();
 	test_permission();
 	test_group_call();
+	test_grant_for_other_tg_not_ours();
 	test_group_heard();
 	test_private_call();
 	test_cancel();
@@ -3281,6 +3323,7 @@ int main(void)
 	test_other_slot();
 	test_broadcast();
 	test_stun();
+	test_stun_pending_access();
 	test_stun_off();
 	test_groups_changed();
 	test_auth();

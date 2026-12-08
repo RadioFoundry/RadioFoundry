@@ -332,7 +332,7 @@ De-registration is the same request with Reg_Dereg 0. After it the engine doesn'
 | request | C_RAND kind talkgroup or individual voice, the target, the radio's ID; EMERG option for an emergency |
 | request to an all-call ID (ALLMSID, ALLMSIDL, ALLMSIDZ) or a talkgroup with `T3_TG_BROADCAST` | kind talkgroup voice with the broadcast option (6.6.1.7, table 7.52); the TSCC grants BTV_GRANT (or a TV_GRANT to the all-call ID, table 7.11); the voice LC then carries the broadcast service option (0x08, 361-2 5.3.2.1, 5.3.3.1) |
 | C_WACKD, C_QACKD, C_ACKD MS_Alerting | waiting (TP_Timer) |
-| a grant with the radio as source | follow; the call is the radio's own; result granted |
+| a grant with the radio as source, matching the request's target and group or individual service | follow; the call is the radio's own; result granted |
 | C_NACKD | refused, with its reason |
 | C_ACKD Call_Back | done |
 | cancel, nothing sent yet | dropped |
@@ -513,7 +513,7 @@ each transmission. Single slot, single item only.
 |---|---|
 | request | C_RAND, Service_Kind 0010b (an MS) or 0011b (a talkgroup), Service_Options 0 (table 6.50) |
 | C_WACKD, C_QACKD | waiting (TP_Timer) |
-| PD_GRANT or TD_GRANT with the radio as source | follow it as a data call; result granted |
+| PD_GRANT or TD_GRANT with the radio as source, matching the request's target and group or individual service | follow it as a data call; result granted |
 | C_NACKD | refused, with its reason |
 
 Grants followed as data calls (6.6.3.2.7): PD_GRANT with the radio as source or target; TD_GRANT with the radio as
@@ -607,7 +607,8 @@ reads it.
 Stunned, the radio:
 
 - keeps hunting, registration, de-registration, radio checks and stun/revive;
-- asks for no call, status, short data or packet data (refused as not allowed; PTT is denied);
+- asks for no call, status, short data or packet data (refused as not allowed; PTT is denied), and accepting the stun
+  ends any such pending access as not allowed while still acknowledging the stun;
 - follows no grant, keeps no status or short data heard, and answers no other AHOY.
 
 The stun outlasts leaving the system and starting it again, unless the new system is another network. On a codeplug
