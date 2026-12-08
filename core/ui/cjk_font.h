@@ -20,4 +20,8 @@
 // font has none (the text layer draws a box). Built only with CONFIG_CJK_GLYPHS; without it the call returns NULL
 const uint8_t *cjk_font_glyph(uint32_t cp);
 
+#if CONFIG_CJK_EXTERNAL
+bool cjk_font_extension(uint32_t cp, uint8_t out[CJK_FONT_BYTES]);
+#endif
+
 #endif

@@ -632,9 +632,16 @@ static int text(const font_t *f, int x, int y, const char *s, color_t fg, bool o
 		if (opaque)
 			gfx_fill(x, y, adv, f->h, bg);
 		const uint8_t *g;
+#if CONFIG_CJK_EXTERNAL
+		uint8_t ext_glyph[CJK_FONT_BYTES];
+#endif
 		int top = 0, rows = 0;
 		if (cp > 0xFF) {
 			g = cjk_font_glyph(cp);
+#if CONFIG_CJK_EXTERNAL
+			if (g == NULL && cjk_font_extension(cp, ext_glyph))
+				g = ext_glyph;
+#endif
 			top = f->h - CJK_FONT_H;	// the bottom of the cell: on the Latin baseline
 			rows = CJK_FONT_H;
 			if (top < 0) {			// a cell shorter than the glyph (a layout that must not hold Chinese): clip it to the cell

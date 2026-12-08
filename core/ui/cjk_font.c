@@ -29,3 +29,8 @@ const uint8_t *cjk_font_glyph(uint32_t cp)
 #endif
 	return NULL;			// no table built (CONFIG_CJK_GLYPHS off): the text layer draws a box
 }
+
+#if CONFIG_CJK_EXTERNAL
+#include "board.h"
+#include "cjk-extension.inc"
+#endif

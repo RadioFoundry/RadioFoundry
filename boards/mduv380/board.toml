@@ -53,6 +53,7 @@ values = [
 [ci]
 extra = [
 	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n"] },
+	{ name = "cjk-external", make = ["POWER=10w", "CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_CJK_EXTERNAL=y", "CONFIG_SATELLITE_TLE=n"] },
 ]
 
 [flash]

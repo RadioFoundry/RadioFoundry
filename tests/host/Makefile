@@ -36,6 +36,11 @@ TESTS   := dmrFecTest dmrSoftBptcTest dmrSoftCombTest sfrTest dmrDataTest dmrDat
 
 all: run
 
+.PHONY: run-cjk-extension
+run: run-cjk-extension
+run-cjk-extension:
+	CC="$(CC)" $(PYTHON) cjkExtensionTest.py
+
 dmrFecTest: dmrFecTest.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrFec.h
 	$(CC) $(CFLAGS) -o $@ dmrFecTest.c $(CORE)/dmr/fec/dmrFec.c
 

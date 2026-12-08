@@ -557,6 +557,12 @@ switch = "CJK_GLYPHS"
 spec = "docs/spec/ui.md"
 source = ["core/ui/cjk_font.c", "core/ui/cjk_font_data.c"]
 
+[feature.cjk_external]
+switch = "CJK_EXTERNAL"
+spec = "docs/spec/cjk-external.md"
+source = ["core/ui/cjk-extension.inc", "core/ui/cjk-row-dict.h", "boards/uv380_family/flash_uvf.c"]
+manual = "On an opt-in 10 W build with a provisioned pack, verify an added Chinese glyph and the fallback when the pack is absent."
+
 [feature.lang_default_es]
 switch = "LANG_DEFAULT_ES"
 spec = "docs/spec/ui.md"
