@@ -610,7 +610,7 @@ test("a radio with a second chip: one Install writes the radio's chip and goes o
 	const backend = allBackends().find((b) => b.id === "c7000-stub");
 	const box = c7ui.writeView();
 	assert.doesNotMatch(box.textContent, /takes two firmware images/, "no separate narration: one card of both parts");
-	assert.match(box.textContent, new RegExp(`^Install${twoChip.name}.*radio image.*Receiver B.*second image`));
+	assert.match(box.textContent, /^InstallThis radio installs in two parts\..*Receiver A radio image.*Receiver B second image/);
 	assert.equal(state.chain.stage, "write");
 	assert.ok(!backend.noBack("write"), "Back still leads to the radio's own steps before its write");
 	forwards.at(-1).click();
@@ -627,7 +627,7 @@ test("a radio with a second chip: one Install writes the radio's chip and goes o
 	state.chain.stage = "write2";
 	const shown = forwards.length;
 	const part = c7ui.writeView();
-	assert.match(part.textContent, new RegExp(`^Install${twoChip.name}.*Written. Receiver A restarts once receiver B is done.*Receiver B.*Installing`));
+	assert.match(part.textContent, /^Install.*Receiver A Written\. Receiver A restarts after receiver B is installed\..*Receiver B.*Installing/);
 	for (let i = 0; i < 200 && !calls.next; i++) await sleep(20);
 	assert.deepEqual(calls.writes, [twoChip.id, other.id], "written without a click");
 	assert.ok(forwards.slice(shown).every((b) => !b || !b.listeners || b.disabled !== undefined), "its Install button was never needed");
@@ -636,6 +636,30 @@ test("a radio with a second chip: one Install writes the radio's chip and goes o
 	assert.equal(calls.next, 1, "on to the done step");
 	assert.equal(state.chain.stage, "done");
 	assert.ok(backend.noBack("done"));
+});
+
+// Field: the second chip's part asked again for the backup the user had just chosen for the radio's chip
+test("a radio with a second chip: the second chip's backup follows the radio chip's choices, without its data memory", async () => {
+	const { state, forwards, calls, session } = twoChipHost();
+	state.c7want = { progmem: true, cal: true, q128: true };	// everything, for the radio's own chip
+	c7ui.writeView();
+	forwards.at(-1).click();
+	for (let i = 0; i < 200 && !calls.render; i++) await sleep(20);
+	assert.equal(state.chain.stage, "connect");
+	assert.deepEqual(state.chain.want, { progmem: true, cal: true, q128: false });
+	assert.equal(state.c7want, null);
+	// the second chip's check stage: it reads at once, as chosen, with nothing to pick
+	const dumps = [];
+	state.chain.stage = "check";
+	state.c7 = { ...session(), main: state.c7.main, analysis: null, decision: null };
+	state.c7.stub.dump = async (mem, a, b) => { dumps.push(mem); return new Uint8Array(b - a).fill(0xA5); };
+	state.c7.stub.sums = async () => ({});
+	const box = c7ui.checkView();
+	assert.doesNotMatch(box?.textContent || "", /Stock File|only copy/i, "no way to skip and no only-copy warning again");
+	for (let i = 0; i < 100 && !dumps.length; i++) await sleep(10);
+	assert.equal(dumps[0], "progmem", "the program memory is read without a click");
+	assert.ok(!dumps.includes("nand") && !dumps.includes("q128"), "the second chip's data memory is not read");
+	assert.equal(state.c7want.q128, false);
 });
 
 test("a radio with a second chip and no image for it: the radio's chip alone, as on any radio", async () => {

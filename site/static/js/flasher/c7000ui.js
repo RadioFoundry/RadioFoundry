@@ -162,8 +162,10 @@ function session() {
 // in the write step, one after the other, with nothing to select in between. S.chain = {stage, first, firstCodec}:
 //   write    the radio's own chip is written (the step as on any radio); its stub stays
 //   connect, check, write2   the second chip, now the radio on the page (ctx.toSecond): reached through the first chip's
-//            stub (PASS), its codec slot read and decided, written. No backup of a second chip that runs RadioFoundry:
-//            nothing asks. Then the second chip restarts, the first chip's stub takes the cable back and restarts it
+//            stub (PASS), its codec slot read and decided, written. Nothing asks: a second chip that runs RadioFoundry is
+//            not backed up, and one that doesn't is backed up as the user chose for the radio's own chip (S.chain.want),
+//            without its data memory (the radio's channels and settings are the first chip's). Then the second chip
+//            restarts, the first chip's stub takes the cable back and restarts it
 //   done     the done step: the first chip says what it runs and whether the second answers it; first = that
 // The steps' own ways on and back (ctx.next, ctx.back) move through the stages while the write step shows.
 const CHAIN = ["write", "connect", "check", "write2", "done"];
@@ -200,9 +202,12 @@ function chainStart() {
 function chainToSecond(c) {
 	if (!ctx.toSecond()) return ctx.render();
 	S().chain.firstCodec = c.decision?.mode !== "none";
+	// the backup the user chose for the radio's own chip, for the second one's (checkView)
+	const w = S().c7want || {};
+	S().chain.want = { progmem: !!w.progmem && !c.skippedFirmware, cal: !!w.cal || !!w.q128, q128: false };
 	S().c7 = { stream: c.stream, stub: null, main: c.stub, how: null, rfoundry: null, progmem: null, q128: null, slot: null, analysis: null, decision: null,
 		fileCodec: null, backupSaved: false, rate: null, log: c.log, portInfo: c.portInfo };
-	S().c7want = null;	// the first chip's backup choices are not this one's
+	S().c7want = null;	// checkView takes the second chip's from S.chain.want
 	S().chain.stage = "connect";
 	ctx.render();
 }
@@ -222,10 +227,11 @@ function chainSlots(left) {
 		const note = h("span", { class: "small muted" }, text);
 		return { el: h("h3", { class: "chain-head" }, title, " ", note), note };
 	};
-	const a = head(first.radio.name, at === 0 ? kb(first.firmware) : !ch.first ? t("flash.second.part.first_written")
+	const a = head(t("flash.second.part.first"), at === 0 ? kb(first.firmware) : !ch.first ? t("flash.second.part.first_written")
 		: t(ch.first.good === false ? "flash.second.part.first_bad" : "flash.second.part.first_done", { git: ch.first.git || "" }));
 	const b = head(t("flash.second.part.second"), at < 1 ? kb(first.firmware.second) : t(`flash.second.part.second_${ch.stage}`));
 	const el = h("div", { class: "chain-parts" },
+		ch.stage === "done" ? null : h("p", {}, t("flash.second.part.intro")),
 		a.el, at === 0 ? left : maps.a?.el,
 		at >= 1 && at <= 2 ? left : null,
 		b.el, at === 3 ? left : maps.b?.el,
@@ -1035,7 +1041,10 @@ export function checkView() {
 	// an update reads nothing but the codec slot unless the user asked for a backup (S.updateBackup); so does the second
 	// chip's part of an install that follows the first's by itself, when that chip runs RadioFoundry already
 	const update = (S().task === "update" && !S().updateBackup) || (secondPart() && !!c.secondUp);
-	const want = (S().c7want ||= update ? { progmem: false, cal: false, q128: false } : backupChoices(firstInstall, hasCal()));
+	// a second chip's part of an install reads what the user chose for the radio's own chip, without asking again
+	const carried = secondPart() && !update && S().chain.want ? S().chain.want : null;
+	const want = (S().c7want ||= update ? { progmem: false, cal: false, q128: false }
+		: carried ? { ...carried, cal: carried.cal && hasCal() } : backupChoices(firstInstall, hasCal()));
 	if (viaIap() && !c.analysis) c.analysis = { firmware: "unknown", slot: null, codec: null };
 	const items = {};
 	const item = (key, title) => (items[key] = h("li", { "data-state": "" }, h("span", {}, h("b", {}, title), h("span", { class: "small muted" }))));
@@ -1052,7 +1061,7 @@ export function checkView() {
 	const run = button(t("flash.c7.check.run"), () => go(), { primary: true });
 	// A first install may take the codec from the stock file instead of the program memory read: before the reading
 	// starts, or by stopping it. The firmware in the radio is then not backed up; the stock file restores it.
-	const canSkip = firstInstall && !viaIap() && !!c.stub;
+	const canSkip = firstInstall && !viaIap() && !!c.stub && !carried;
 	let reading = null;	// the program memory read's AbortController, while it runs
 	const skipTitle = h("b");
 	const skip = canSkip ? h("div", { class: "notice action" }, h("p", {}, skipTitle),
@@ -1068,15 +1077,15 @@ export function checkView() {
 	const stopRead = canSkip ? button(t("flash.c7.check.skip_stop"), () => reading?.abort()) : null;
 	if (stopRead) stopRead.hidden = true;
 	// through update mode the step only chooses the codec (nothing can be read): no backup list, no lead
-	const checkLeft = h("div", {}, cableBanner(), viaIap() ? null : h("p", {}, t(firstInstall ? "flash.c7.check.lead_first" : "flash.c7.check.lead_update")),
-		firstInstall && !viaIap() && !S().radio.flash.stock_download ? h("div", { class: "notice action" }, h("p", {}, h("b", {}, t("flash.c7.check.only_copy"))), h("p", {}, t("flash.c7.check.only_copy_text"))) : null,
+	const checkLeft = h("div", {}, cableBanner(), viaIap() || carried ? null : h("p", {}, t(firstInstall ? "flash.c7.check.lead_first" : "flash.c7.check.lead_update")),
+		firstInstall && !viaIap() && !carried && !S().radio.flash.stock_download ? h("div", { class: "notice action" }, h("p", {}, h("b", {}, t("flash.c7.check.only_copy"))), h("p", {}, t("flash.c7.check.only_copy_text"))) : null,
 		skip, options,
 		checks, prog.el, stopRead, status);
 	const checkSlots = chainSlots(checkLeft);
 	out.append(panel(checkSlots ? t("flash.c7.write.title") : t(viaIap() ? "flash.iap.codec_title" : "flash.c7.check.title"), h("div", { class: "c7-grid" }, checkSlots || checkLeft, top.el)));
 	// before the reading the choices say what happens; once it starts the progress list takes their place
 	checks.hidden = prog.el.hidden = true;
-	if (viaIap()) options.hidden = true;
+	if (viaIap() || carried) options.hidden = true;
 	const started = () => {
 		checks.hidden = prog.el.hidden = viaIap();
 		options.hidden = true;
@@ -1085,8 +1094,8 @@ export function checkView() {
 	forward(run);
 	// an update without a backup has nothing to choose: the codec slot is read at once, once per cable session (after a
 	// failed read the button retries; go() refuses a second read while one runs)
-	if (update && !c.analysis) {
-		if (!c.autoRead) setTimeout(() => go(), 0);
+	if ((update || carried) && !c.analysis) {
+		if (!c.autoRead) setTimeout(() => go({ skipFirmware: !!carried && !carried.progmem }), 0);
 		c.autoRead = true;
 	}
 	// this radio's own times for the choices, counted while the user reads them
@@ -1097,6 +1106,7 @@ export function checkView() {
 		// the loader went away (a failed try below dropped it): back to the connect step, which finds the radio again
 		if (!viaIap() && await stale(c)) return ctx.back();
 		c.reading = true;
+		if (skipFirmware) c.skippedFirmware = true;	// the stock file's way: the second chip's part goes the same way
 		// Back to the connect step while this read runs: that step stops it (leaveRead) and waits for it (readDone)
 		// before it talks to the stub. Both on the cable at once broke each other's frames (Sentry OPENDIGITALRADIO-1F)
 		const left = (c.leaveRead = new AbortController());
@@ -1129,6 +1139,7 @@ export function checkView() {
 				} catch (e) {
 					if (!reading?.signal.aborted || left.signal.aborted) throw e;
 					skipFirmware = true;	// stopped by the user: on to the stock file
+					c.skippedFirmware = true;
 					diag.note("firmware read stopped for the stock file");
 					c.progmem = null;
 					await st.drain();
@@ -1595,7 +1606,7 @@ export function doneView() {
 	let tries = 0;
 	const status = h("div", {}, waiting());
 	const quiet = h("p", { class: "small muted" }, t("report.something_wrong"), " ", reportButton());
-	const doneLeft = h("div", {}, h("p", {}, t("flash.c7.done.lead")), status, quiet);
+	const doneLeft = h("div", {}, h("p", {}, t(S().chain ? "flash.second.done.lead" : "flash.c7.done.lead")), status, quiet);
 	const parts = chainSlots(doneLeft);
 	const box = panel(t("flash.done.title"), h("div", { class: "c7-grid" }, parts || doneLeft, top.el));
 	// The user left this step (Start over, Back) while a check still runs: it must not draw into the step that replaced
