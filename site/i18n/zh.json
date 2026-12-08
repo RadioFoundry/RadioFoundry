@@ -548,6 +548,7 @@
  "flash.sim.image_name": "练习固件",
  "flash.sim.use_stock": "使用练习用原始固件文件",
  "flash.sim.enter_bootloader": "练习：进入更新模式",
+ "flash.sim.no_radio": "练习模式在此步骤中没有模拟电台，因此未连接任何设备。",
  "flash.radio.title": "选择您的电台",
  "flash.radio.not_yet": "尚未支持",
  "flash.prerelease.title": "预发布构建",

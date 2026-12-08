@@ -548,6 +548,7 @@
  "flash.sim.image_name": "firmware di prova",
  "flash.sim.use_stock": "Usa file originale di prova",
  "flash.sim.enter_bootloader": "Prova: entra in modalità aggiornamento",
+ "flash.sim.no_radio": "La modalità prova non ha una radio simulata per questo passaggio, quindi non è stato collegato nulla.",
  "flash.radio.title": "Scegli la tua radio",
  "flash.radio.not_yet": "Non ancora supportata",
  "flash.prerelease.title": "Build di pre-rilascio",

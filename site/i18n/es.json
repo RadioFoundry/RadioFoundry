@@ -548,6 +548,7 @@
  "flash.sim.image_name": "firmware de práctica",
  "flash.sim.use_stock": "Usar archivo original de práctica",
  "flash.sim.enter_bootloader": "Práctica: entrar en modo de actualización",
+ "flash.sim.no_radio": "El modo de práctica no tiene una radio simulada para este paso, así que no se conectó nada.",
  "flash.radio.title": "Selecciona tu radio",
  "flash.radio.not_yet": "Aún no compatible",
  "flash.prerelease.title": "Compilación preliminar",

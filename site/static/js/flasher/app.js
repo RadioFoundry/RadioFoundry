@@ -484,6 +484,12 @@ const grantedRFoundryPorts = async () => (await serialApi().getPorts()).filter((
 	return i.usbVendorId === RFOUNDRY_USB.usbVendorId && i.usbProductId === RFOUNDRY_USB.usbProductId;
 });
 
+// Practice mode never reaches a real radio: a step its simulated radio doesn't cover connects nothing, rather than
+// open a port the browser granted to the site before (the radio there may be any radio, its channels anyone's)
+function practiceStop() {
+	if (S.sim) throw new Error(t("flash.sim.no_radio"));
+}
+
 async function connectSerial() {
 	// a radio switched off, restarted or put in update mode since: its old port is gone, the browser lists it afresh
 	if (S.link?.s.lost) await dropSerial();
@@ -491,6 +497,7 @@ async function connectSerial() {
 	let stream;
 	if (S.fakeRadio) stream = S.fakeRadio.serialStream();
 	else {
+		practiceStop();
 		if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
 		if (await networkModeSeen() && !(await leaveNetworkMode())) throw new NetworkModeError();
 		const granted = await grantedRFoundryPorts();
@@ -505,6 +512,7 @@ async function connectSerial() {
 // (no prompt). Throws until it is back.
 async function reopenRFoundryPort() {
 	if (S.fakeRadio) return S.fakeRadio.serialStream();
+	practiceStop();
 	const ports = await grantedRFoundryPorts();
 	if (!ports.length) throw new Error("not back yet");
 	return SerialStream.open(ports[ports.length - 1]);
@@ -572,7 +580,7 @@ function serialHelp() {
 	const out = h("div");
 	const check = h("a", { href: "#", class: "small", onclick: async (e) => {
 		e.preventDefault();
-		if (S.fakeRadio) return;
+		if (S.sim) return;
 		if (!usbSupported()) return out.replaceChildren(notice(t("flash.err.no_usb"), "bad"));
 		try {
 			await navigator.usb.requestDevice({ filters: [RFOUNDRY_NET] });
@@ -584,7 +592,7 @@ function serialHelp() {
 	// the switch itself needs no USB chooser: the radio's own page does it (netmode.js), so it is offered at once
 	const offer = h("a", { href: "#", class: "small", onclick: (e) => {
 		e.preventDefault();
-		if (S.fakeRadio) return;
+		if (S.sim) return;
 		const help = networkModeHelp({ found: false });
 		out.replaceChildren(help);
 		help.querySelector("button")?.click();	// this click is the one the tab opens from
@@ -630,6 +638,7 @@ async function connectBootloader() {
 		if (S.fakeRadio.mode !== "bootloader") throw new Error(t("flash.err.not_in_bootloader"));
 		return S.fakeRadio.dfuTransport();
 	}
+	practiceStop();
 	if (!usbSupported()) throw new Error(t("flash.err.no_usb"));
 	let tr;
 	try {
@@ -923,6 +932,7 @@ async function connectForUpdate(status) {
 	if (S.fakeRadio) link = await connectSerial();
 	else if (S.fakeC7) link = new Link(stream = S.fakeC7.stream, { timeout: 1200 });
 	else {
+		practiceStop();
 		if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
 		if (await networkModeSeen() && !(await leaveNetworkMode())) throw new NetworkModeError();
 		// a port granted before where RadioFoundry answers needs no chooser
@@ -2494,6 +2504,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 	const repick = () => {
 		const pick = button(t("flash.f4.repick_button"), async () => {
 			try {
+				practiceStop();
 				stub.s = await SerialStream.request();
 				await stub.helloWithin(2000, t("flash.c7.write.lost"));
 				stub.attached();

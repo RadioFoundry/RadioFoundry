@@ -548,6 +548,7 @@
  "flash.sim.image_name": "practice firmware",
  "flash.sim.use_stock": "Use Practice Stock File",
  "flash.sim.enter_bootloader": "Practice: Enter Update Mode",
+ "flash.sim.no_radio": "Practice mode has no simulated radio for this step, so nothing was connected.",
  "flash.radio.title": "Select Your Radio",
  "flash.radio.not_yet": "Not yet supported",
  "flash.prerelease.title": "Pre-release build",

@@ -53,6 +53,11 @@ boot ROM's 48 ms window, to check that the page's answer sent ahead gets through
 cable that carries the radio's data and none of the page's; a radio with the Baofeng updater enters it when switched on
 with "Hold the Keys and Turn On".
 
+Practice mode never opens a serial port or USB device: a step its simulated radio doesn't cover (Write Channels after
+an AnyTone install, Detect Radio on a radio with no simulated RadioFoundry) connects nothing and says so
+(`practiceStop()` in `app.js`). `site/tests/flasherpage.test.mjs` walks the page in Node (`flasherpage.mjs`: a small DOM,
+the fixtures' data, and serial and USB APIs that count every call) and checks that no call reaches them.
+
 ## The beta notice
 
 The page opens a dialog (`templates/partials/beta_notice.html`, opened by `beta.js`) before anything else: what can
