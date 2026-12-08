@@ -12,11 +12,24 @@ const NO_RADIO = /Practice mode has no simulated radio for this step, so nothing
 // the browser's serial and USB calls the page made (the page counts the USB network-mode check as none: it asks first)
 const portCalls = (p) => p.calls.filter((c) => /^(serial|usb|port)\./.test(c));
 
-test("practice mode: an AT-D578UV install through Write Channels touches no port the browser granted", async () => {
-	const p = await openPage("#sim=d578uv");
+// A card that covers another board (board.toml variant_of): each board it covers, by the name its build reports on the
+// debug link, and the variant that runs it
+const RADIOS = fixture("radios.json").radios, FB = fixture("flash-boards.json");
+const CARD = RADIOS.find((r) => r.variant_boards?.length);
+const COVERED = [CARD.flash.board, ...CARD.variant_boards.map((vb) => vb.id)].map((id) => ({ id, name: FB.boards[id].debuglink_names[0],
+	code: CARD.variants.find((v) => v.runs?.board === id).code }));
+const builtFor = (p) => p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((b) => JSON.parse(b).board);
+
+// the variant that runs the card's own board, and a radio flashed through the C7 stub (practice on its stock firmware)
+const OWN = COVERED.find((b) => b.id === CARD.flash.board);
+const C7 = RADIOS.find((r) => r.flash.backend === "c7000-stub");
+
+
+test("practice mode: an install of the card with variants through Write Channels touches no port the browser granted", async () => {
+	const p = await openPage(`#sim=${CARD.id}`);
 	await p.press("Install");
-	await p.press("AnyTone AT-D578UV");
-	await p.press("GD: ");
+	await p.press(CARD.name);
+	await p.press(`${OWN.code}: `);
 	await p.press("Next", 300);
 	await p.press("Read Channels", 50);
 	await p.until(/channels, \d+ zones/, 20000);
@@ -35,7 +48,7 @@ test("practice mode: an AT-D578UV install through Write Channels touches no port
 });
 
 test("practice mode: Detect Radio connects nothing on a radio the practice run has no running simulation for", async () => {
-	for (const hash of ["#sim=d578uv", "#sim=dm32-stock"]) {
+	for (const hash of [`#sim=${CARD.id}`, `#sim=${C7.id}-stock`]) {
 		const p = await openPage(hash);
 		await p.press("Install");
 		await p.press("Detect Radio", 200);
@@ -43,14 +56,6 @@ test("practice mode: Detect Radio connects nothing on a radio the practice run h
 		assert.deepEqual(portCalls(p), [], hash);
 	}
 });
-
-// A card that covers another board (board.toml variant_of): each board it covers, by the name its build reports on the
-// debug link, and the variant that runs it
-const RADIOS = fixture("radios.json").radios, FB = fixture("flash-boards.json");
-const CARD = RADIOS.find((r) => r.variant_boards?.length);
-const COVERED = [CARD.flash.board, ...CARD.variant_boards.map((vb) => vb.id)].map((id) => ({ id, name: FB.boards[id].debuglink_names[0],
-	code: CARD.variants.find((v) => v.runs?.board === id).code }));
-const builtFor = (p) => p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((b) => JSON.parse(b).board);
 
 test("a running radio of each board a card covers is recognized by Update > Connect and Detect Radio, and its board is built", async () => {
 	for (const b of COVERED) {
@@ -104,8 +109,8 @@ test("practice Update of each board a card covers: the running radio names its v
 	}
 });
 
-// the variant that runs another board than the card's own, and the card's own
-const OTHER = COVERED.find((b) => b.id !== CARD.flash.board), OWN = COVERED[0];
+// the variant that runs another board than the card's own
+const OTHER = COVERED.find((b) => b.id !== CARD.flash.board);
 
 test("a variant picked, then Back and the same card again: the pick and its board stay, and that board is built", async () => {
 	const p = await openPage("");
