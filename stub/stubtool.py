@@ -1672,17 +1672,22 @@ class Radio:
     def write_start_sector(self, mem, sec):
         """The application's start sector, written blank first (the caller erased it): all but its first page, then
         the first page alone (page program 02, no erase), then the whole sector checked by CRC. A stop at any point
-        before the last page leaves the first page blank, which app_committed reads as not committed"""
+        before the last page leaves the first page blank, which app_committed reads as not committed. The rest is
+        checked before the first page goes in: a commit mark over a body that went in wrong would read committed"""
         head = sec[:PAGE]
         rest = b"\xff" * PAGE + sec[PAGE:]
         want = zlib.crc32(sec) & 0xFFFFFFFF
         for attempt in range(1, 4):
-            self.write_sector(mem, APP_START, None if rest == b"\xff" * SECTOR else rest)
-            if head != b"\xff" * PAGE:
-                self._write_cmd(mem, bytes([0x02, APP_START >> 16 & 0xFF, APP_START >> 8 & 0xFF, APP_START & 0xFF]) + head,
-                                "program 0x%X" % APP_START, 1.0)
-            if self.sums(mem, APP_START, 1)[0][0] == want:
-                return
+            crc = self.write_sector(mem, APP_START, None if rest == b"\xff" * SECTOR else rest)
+            if crc is None:
+                crc = self.sums(mem, APP_START, 1)[0][0]
+            if crc == zlib.crc32(rest) & 0xFFFFFFFF:     # else the first page stays blank and the sector goes again
+                if head != b"\xff" * PAGE:
+                    self._write_cmd(mem, bytes([0x02, APP_START >> 16 & 0xFF, APP_START >> 8 & 0xFF, APP_START & 0xFF]) + head,
+                                    "program 0x%X" % APP_START, 1.0)
+                    crc = self.sums(mem, APP_START, 1)[0][0]
+                if crc == want:
+                    return
             self.retried += 1
             if attempt == 3:
                 raise DumpError("0x%X: the start sector reads back wrong after 3 writes" % APP_START)
@@ -3535,6 +3540,24 @@ def self_test():
             check("0x%X" % (APP_START + SECTOR) in str(e) and not r.app_committed()
                   and radio.images["progmem"][APP_START:APP_START + PAGE] == b"\xff" * PAGE,
                   "v%d: a bad middle sector stops the install before the commit (%s)" % (7 if wop else 6, e))
+
+        # The start sector's body that reads back wrong never gets its first page: no commit mark over a bad body
+        def bad_start(mem, a, sec):
+            crc = real_ws(mem, a, sec)
+            if a == APP_START and sec:
+                img = bytearray(radio.images[mem])
+                img[a + PAGE + 3] ^= 0x08
+                radio.images[mem] = bytes(img)
+                return zlib.crc32(bytes(img[a:a + SECTOR])) & 0xFFFFFFFF if crc is not None else None
+            return crc
+        r.write_sector = bad_start
+        try:
+            r.write_image(app3)
+            check(False, "a start sector body that reads back wrong fails the write")
+        except DumpError as e:
+            check("3 writes" in str(e) and not r.app_committed()
+                  and radio.images["progmem"][APP_START:APP_START + PAGE] == b"\xff" * PAGE,
+                  "v%d: a bad start sector body never gets its first page (%s)" % (7 if wop else 6, e))
         r.write_sector = real_ws
         r.write_image(app)
         if wop:

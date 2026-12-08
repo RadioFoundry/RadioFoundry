@@ -761,8 +761,7 @@ class F4Radio(stubtool.Radio):
             """A --kept file named for another radio (its UID) or another sector is never taken"""
             m = re.search(r"_([0-9a-f]{24})_sector(\d+)_", os.path.basename(path))
             return m is None or (m.group(1) == self.uid() and int(m.group(2)) == idx)
-        given = [p for p in kept_files if ours(p) and fits(open(p, "rb").read()) is not None]
-        for path in ([named] if named else []) + given:
+        for path in ([named] if named else []) + [p for p in kept_files if ours(p)]:
             try:
                 old = open(path, "rb").read()
             except OSError:

@@ -775,6 +775,31 @@ test("the start sector goes in last, its first page last of all: a stop before t
 	}
 });
 
+test("a start sector body that reads back wrong never gets its first page: no commit over a bad body", async (t) => {
+	for (const stubWrite of [true, false]) {
+		const { sim, r } = await radio("rfoundry", { stubWrite });
+		t.after(() => r.stop());
+		r.powerOn();
+		await new Promise((ok) => setTimeout(ok, 800));
+		const s = new Stub(r.stream, { log: quiet });
+		await s.enterFromRFoundry(stubs.image);
+		await s.configure(C.boards.dm1801pro.stub_board, C.led);
+		const image = r.progmem.slice(0xC000, 0xC000 + 0x10000);
+		for (const off of [0x7, 0x1007]) image[off] ^= 0xFF;
+		const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
+		const writeSector = s.writeSector.bind(s);
+		s.writeSector = async (a, d) => {
+			const crc = await writeSector(a, d);
+			if (a !== C.app_start || d.every((b) => b === 0xFF)) return crc;
+			r.progmem[a + 300] ^= 0x08;
+			return crc === null ? null : crc32(r.progmem.subarray(a, a + 4096));
+		};
+		await assert.rejects(s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end }), /after 3 writes/);
+		assert.ok(r.progmem.subarray(C.app_start, C.app_start + 256).every((b) => b === 0xFF), "the first page stays blank");
+		assert.equal(await s.committed(C.app_start), false, `v${stubWrite ? 7 : 6}: not committed`);
+	}
+});
+
 test("protocol 7: a write-protected or stuck flash stops the write with a plain reason, nothing written", async (t) => {
 	for (const [status, why] of [[0x0F, /write-protected/], [0x0C, /stayed busy/]]) {
 		const { sim, r } = await radio("rfoundry", { faults: { writeStatus: status } });

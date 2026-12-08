@@ -952,21 +952,23 @@ export class Stub {
 		await this.waitReady(mem, what, timeout);
 	}
 
-	// Erase the program flash sector at addr and program data into it. A protocol 7 stub does all of it in one request
-	// (op 0x0E) and answers with the CRC-32 it reads back; an older one takes write enable, status, command and busy
-	// polls as separate SPI requests, four or more per page. Resolves the radio's CRC, or null when only a SUMS can tell
-	// The application's start sector (writeProgram erased it first): all but its first page, then the first page alone
-	// (page program 0x02, no erase). A stop before that last page leaves the first page blank, which committed() reads
-	// as not committed. Resolves the radio's CRC of the whole sector
+	// The application's start sector (writeProgram erased it first): all but its first page, checked by CRC, then the
+	// first page alone (page program 0x02, no erase). A stop before that last page leaves the first page blank, which
+	// committed() reads as not committed, and a body that went in wrong never gets the first page over it. Resolves the
+	// radio's CRC of the whole sector
 	async writeStartSector(addr, data) {
 		const rest = data.slice();
 		rest.fill(0xFF, 0, PAGE);
-		await this.writeSector(addr, rest);
+		const body = (await this.writeSector(addr, rest)) ?? (await this.sums("progmem", addr, 1))[0].crc;
+		if (body !== crc32(rest)) return body;	// the caller writes the sector again, its first page still blank
 		const head = data.subarray(0, PAGE);
 		if (!isBlank(head)) await this.writeCmd("progmem", concat(new Uint8Array([0x02, (addr >> 16) & 0xFF, (addr >> 8) & 0xFF, addr & 0xFF]), head), `program 0x${addr.toString(16)}`, 1000);
 		return (await this.sums("progmem", addr, 1))[0].crc;
 	}
 
+	// Erase the program flash sector at addr and program data into it. A protocol 7 stub does all of it in one request
+	// (op 0x0E) and answers with the CRC-32 it reads back; an older one takes write enable, status, command and busy
+	// polls as separate SPI requests, four or more per page. Resolves the radio's CRC, or null when only a SUMS can tell
 	async writeSector(addr, data) {
 		if (this.sectorOp) {
 			const m = MEM.progmem;
