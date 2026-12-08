@@ -170,8 +170,8 @@ class Protocol(unittest.TestCase):
             at.stock_set(b"", bytes(at.CDI_ENTRY * 2), b"")
 
     def test_check_fits_restore_end(self):
-        """An install ends at flash_end, a restore at restore_end: the original firmware can be larger than an image
-        and its modem boot slot, and the check that refused such a set is gone"""
+        """An install ends at flash_end, a restore at restore_end: the original firmware can be larger than
+        flash_end"""
         for b in FAMILY:
             self.assertGreaterEqual(b.restore_end, b.flash_end, b.id)
             room = b.flash_end - b.app_base

@@ -163,7 +163,7 @@ export function sortSet(files) {
 }
 
 // The image must sit in the application area, up to `end`: the board's flash_end, and for a restore its restore_end (the
-// original firmware can be larger than an image and its modem boot slot)
+// original firmware can be larger than flash_end)
 export function checkFits(board, addr, data, end = board.flash_end) {
 	if (addr !== board.app_base || !data.length || addr + data.length > end)
 		throw new AnytoneError(`the image (${data.length} bytes at 0x${addr.toString(16)}) doesn't fit the application area 0x${board.app_base.toString(16)}..0x${end.toString(16)}`);

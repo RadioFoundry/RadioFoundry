@@ -2377,12 +2377,12 @@ def self_test():
             base = B["boot_end"]
             end = B["owned"][-1][1]
             gboot = bytes((i * 11 + 5) & 0xFF for i in range(base - FLASH_BASE))
-            slot = bytes((i * 13 + 1) & 0xFF for i in range(0x100000 - (end - FLASH_BASE)))
+            above = bytes((i * 13 + 1) & 0xFF for i in range(0x100000 - (end - FLASH_BASE)))
 
             def gstock():
                 g = bytearray((i * 3 + 7) & 0xFF for i in range(0x100000))
                 g[:len(gboot)] = gboot
-                g[end - FLASH_BASE:] = slot
+                g[end - FLASH_BASE:] = above
                 return g
 
             gf = FakeF4(gstock(), target=gt.key)
@@ -2401,7 +2401,7 @@ def self_test():
             check(nw == nsec and nk == 0, "%s: %d sectors written (%d, %d)" % (gb, nsec, nw, nk))
             o = base - FLASH_BASE
             check(bytes(gf.flash[:o]) == gboot, "%s: bootloader untouched" % gb)
-            check(bytes(gf.flash[end - FLASH_BASE:]) == slot, "%s: the slot after the application untouched" % gb)
+            check(bytes(gf.flash[end - FLASH_BASE:]) == above, "%s: the flash after the application untouched" % gb)
             check(bytes(gf.flash[o:o + len(image)]) == image and gf.flash[o + len(image):end - FLASH_BASE] ==
                   b"\xff" * (end - FLASH_BASE - o - len(image)), "%s: the image in place, the rest erased" % gb)
             nw, nk = r.write_image(gb, [(base, image)], backup_dir=tmp)

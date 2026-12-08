@@ -921,7 +921,7 @@ class Board:
 
     def restore_end(self):
         """Where a restored original firmware may end: [flash] restore_end, else flash_end. The original firmware can be
-        larger than an image and its modem boot slot (flash_end), so a restore is checked against the part's own flash."""
+        larger than flash_end, so a restore is checked against the part's own flash."""
         return self.data["flash"].get("restore_end", self.flash_end())
 
     def codec(self):
