@@ -16,7 +16,7 @@
 typedef enum { GD88_CAL_NONE, GD88_CAL_FLASH, GD88_CAL_NAND } gd88_cal_source_t;
 // Which copy wins: "TUNE" and the higher save counter. Either pointer may be NULL; only the first 8 bytes are read
 gd88_cal_source_t gd88_cal_choose(const uint8_t *flash_copy, const uint8_t *nand_copy);
-// Reads NAND main-area bytes (gd88_nand_read)
+// Reads NAND main-area bytes (gd88_nand_read_factory)
 typedef bool (*gd88_cal_read_fn)(uint32_t addr, void *buf, uint32_t len);
 // Copy the chosen page (GD88_CAL_LEN bytes) into RAM. Either argument may be NULL. A NAND copy that wins on its header
 // but can't be read whole gives way to the flash copy. False if neither copy is usable
