@@ -269,6 +269,9 @@ BOARD_SCHEMA = {
     # dmrconf's driver for it, the span of data flash it sits in, and how its pages map to the addresses the driver
     # takes (block-id: each 4 KB page names its logical block in its last byte)
     "stock_codeplug": _opt({"dmrconf": _req(str), "span": _req(RANGE), "pages": _req(("block-id", "linear"))}),
+    # keys a user may reassign (board.side_key_names, then board.home_key_names): the Codeplug Editor's Keys rows
+    # (docs/spec/ui.md 3.1). Must match the string arrays in boards/<id>/board.c
+    "keys": _opt({"assignable": _req(STR_LIST), "home": _opt(STR_LIST)}),
 }
 
 PLATFORM_SCHEMA = {
@@ -460,6 +463,24 @@ def board_t_names(board_dir):
             if n:
                 out.append((n.group(1), n.group(2)))
     return out
+
+
+def board_key_names(board_dir):
+    """The board's assignable and home key names from its sources: the string arrays side_key_names and
+    home_key_names (board_t, docs/spec/ui.md 3.1). Missing arrays are empty lists."""
+    assignable, home = [], []
+    for _, text in _c_sources(board_dir):
+        for name, dest in (("side_key_names", "assignable"), ("home_key_names", "home")):
+            m = re.search(r"\b(?:static\s+)?(?:const\s+)?char\s*\*\s*(?:const\s+)?%s\s*\[\s*\]\s*=\s*\{([^}]*)\}"
+                          % name, text)
+            if not m:
+                continue
+            names = re.findall(r'"([^"]*)"', m.group(1))
+            if dest == "assignable":
+                assignable = names
+            else:
+                home = names
+    return {"assignable": assignable, "home": home}
 
 
 def flash_map(board_dir):
@@ -1232,6 +1253,22 @@ def check(root=ROOT):
             bad("part_of %r is not a board" % d["part_of"])
         if not b.source_names:
             bad("no board_t definition with .name in boards/%s/*.c" % bid)
+        # [keys] assignable/home must match board.side_key_names / home_key_names in the board's C
+        c_keys = board_key_names(os.path.join(root, "boards", bid))
+        toml_keys = d.get("keys")
+        if c_keys["assignable"] or c_keys["home"]:
+            if not toml_keys:
+                bad("keys: board.c names assignable keys %s; add [keys] assignable (and home if any)"
+                    % c_keys["assignable"])
+            else:
+                got_a, want_a = list(toml_keys.get("assignable", [])), c_keys["assignable"]
+                got_h, want_h = list(toml_keys.get("home", [])), c_keys["home"]
+                if got_a != want_a:
+                    bad("keys.assignable %s does not match board.c side_key_names %s" % (got_a, want_a))
+                if got_h != want_h:
+                    bad("keys.home %s does not match board.c home_key_names %s" % (got_h, want_h))
+        elif toml_keys and (toml_keys.get("assignable") or toml_keys.get("home")):
+            bad("keys names assignable keys, but board.c has no side_key_names / home_key_names")
         if d["order"] in orders:
             bad("order %d is also the %s's" % (d["order"], orders[d["order"]]))
         orders.setdefault(d["order"], bid)
@@ -1585,6 +1622,8 @@ def site_view(boards, root=ROOT):
             flash["notice"] = fl["notice"]
         if stub:
             flash["stub_tested"] = stub["tested"]
+        # assignable / home key names for the Codeplug Editor (board.toml [keys], ui.md 3.1)
+        keys = d.get("keys") or {"assignable": [], "home": []}
         out.append({
             "id": bid, "name": d["name"], "maker": d["maker"], "model": d["model"], "also": list(d["also"]),
             "kind": d["kind"], "order": d["order"], "level": d["status"]["level"], "release": d["status"]["release"],
@@ -1592,6 +1631,7 @@ def site_view(boards, root=ROOT):
             "cpu": b.cpu, "display": hw["display"], "gallery": hw["gallery"], "docs": dict(d["docs"]), "flash": flash,
             "backup": dict(fl["backup"]), "frame": json.loads(json.dumps(d["frame"])), "codeplug": b.codeplug(),
             "looks": json.loads(json.dumps(d.get("looks", []))),
+            "keys": {"assignable": list(keys.get("assignable", [])), "home": list(keys.get("home", []))},
             "unsupported": dict(b.unsupported), "not_written": dict(b.not_written),
             "default_off": dict(b.default_off), "volts": b.volts,
             "clock": hw["clock"]["rtc"],

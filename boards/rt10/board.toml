@@ -87,3 +87,7 @@ shape = "handheld-tall"
 body = "#1d1f22"
 accent = "#d0d0d0"
 lens = [24, 34]
+# Keys a user may reassign (Settings > Keys / Codeplug Editor; docs/spec/ui.md 3.1)
+[keys]
+assignable = ["SK1", "SK2"]
+

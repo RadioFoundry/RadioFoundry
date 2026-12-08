@@ -280,6 +280,19 @@ checks them before it backs up a radio that runs another open firmware. The regi
 
 How the site draws the radio: `shape`, `body` and `accent` colors, `lens` size.
 
+### [keys]
+
+Optional. The names of keys a user may reassign ([ui.md](../spec/ui.md) 3.1), as printed on the radio: the Codeplug
+Editor's **Keys** rows and `data/radios.json` `keys`.
+
+| Key | Meaning |
+|---|---|
+| `assignable` | `board.side_key_names`, in order (SK1, SK2, …) |
+| `home` | Optional: `board.home_key_names` (arrows printed as programmable keys, roles after `assignable`) |
+
+`check` requires these lists to match the string arrays in `boards/<id>/board.c`. A board with no `side_key_names` omits
+`[keys]`.
+
 ## platform.toml
 
 | Key | Meaning |

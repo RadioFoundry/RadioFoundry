@@ -17,7 +17,17 @@ function snapshot(m) {
 		for (const r of tables[t]) objects.set(r, copy(r));
 	}
 	for (const v of m.vfo) if (v) objects.set(v, copy(v));
-	return { tables, objects, general: { ...m.general }, modeSettings: { ...m.modeSettings }, base: m.base, iddb: m.iddb };
+	return { tables, objects, general: copyGeneral(m.general), modeSettings: { ...m.modeSettings }, base: m.base, iddb: m.iddb };
+}
+
+// general holds nested quickKeys (and signaling records replaced as wholes on edit); copy the keys tree so undo
+// doesn't share the live roles array
+function copyGeneral(g) {
+	const c = { ...g };
+	if (g.quickKeys) {
+		c.quickKeys = { owned: g.quickKeys.owned, roles: g.quickKeys.roles.map((r) => ({ ...r })) };
+	}
+	return c;
 }
 
 function copy(r) {
@@ -32,7 +42,7 @@ function restore(m, s) {
 		for (const k of Object.keys(obj)) if (!(k in c)) delete obj[k];
 		Object.assign(obj, copy(c));
 	}
-	m.general = { ...s.general };
+	m.general = copyGeneral(s.general);
 	m.modeSettings = { ...s.modeSettings };
 	m.base = s.base;
 	m.iddb = s.iddb;
