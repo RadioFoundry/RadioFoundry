@@ -497,9 +497,44 @@ static bool s_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 	return true;
 }
 
+// The RTC (the "clock:hh:mm" script token): the UI reads it once a second
+static uint8_t rtc_h = 12, rtc_m = 34, rtc_s = 0;
+static bool rtc_answers = true;
+static bool r_get(uint8_t *hour, uint8_t *minute, uint8_t *second, uint16_t *day)
+{
+	if (!rtc_answers) {
+		return false;
+	}
+	if (hour != NULL) *hour = rtc_h;
+	if (minute != NULL) *minute = rtc_m;
+	if (second != NULL) *second = rtc_s;
+	if (day != NULL) *day = 0;
+	return true;
+}
+static bool r_set(uint8_t hour, uint8_t minute, uint8_t second, uint16_t day)
+{
+	(void)day;
+	rtc_h = hour;
+	rtc_m = minute;
+	rtc_s = second;
+	return true;
+}
+static bool r_valid(void) { return true; }
+static bool r_reg(uint8_t reg, uint8_t *value)
+{
+	switch (reg) {
+	case 0: *value = rtc_s; break;
+	case 1: *value = rtc_m; break;
+	case 2: *value = rtc_h; break;
+	default: return false;
+	}
+	return true;
+}
+static const hal_rtc_t sim_rtc = { .get = r_get, .set = r_set, .valid = r_valid, .reg = r_reg };
+
 board_t board = {
 	.name = "Simulator", .bands = bands, .band_count = 3, .power_count = 9, .power_names = power_names,
-	.power_default = 4, .display = &disp, .power = &power, .afsk = &afsk, .vocoder = &vocoder,
+	.power_default = 4, .display = &disp, .power = &power, .afsk = &afsk, .vocoder = &vocoder, .rtc = &sim_rtc,
 	.system = &sim_system, .hw_line = s_hw_line,
 };
 
@@ -750,6 +785,10 @@ static int32_t sim_late[UI_SET_COUNT - UI_SET_RAM_COUNT];
 
 int32_t ui_svc_setting_get(uint8_t id)
 {
+#if CONFIG_RTC
+	if (id == UI_SET_CLOCK_24H)	// the record keeps the 12-hour form; the row is "24-hour clock"
+		return sim_late[id - UI_SET_RAM_COUNT] == 0;
+#endif
 	return id >= UI_SET_RAM_COUNT && id < UI_SET_COUNT ? sim_late[id - UI_SET_RAM_COUNT] : ui_svc_ram_get(id);
 }
 
@@ -765,6 +804,12 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		sim_late[UI_SET_SIG_MS + 10 * ev + k - UI_SET_RAM_COUNT] = (value >> 12 & 0x7F) * 10;
 		return true;
 	}
+#if CONFIG_RTC
+	if (id == UI_SET_CLOCK_24H) {	// the record keeps the 12-hour form, so the row's value is its opposite
+		sim_late[id - UI_SET_RAM_COUNT] = value == 0;
+		return true;
+	}
+#endif
 	sim_late[id - UI_SET_RAM_COUNT] = value;
 	return true;
 }
@@ -2837,6 +2882,11 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(&crash_sim, 0, sizeof crash_sim);
 	memset(&zs_sim, 0, sizeof zs_sim);
 	ptt_blocked = false;
+#if CONFIG_RTC
+	// sim_late outlives a flow; the clock rows start off so a flow can turn them on the way a user does
+	sim_late[UI_SET_CLOCK - UI_SET_RAM_COUNT] = 0;
+	sim_late[UI_SET_CLOCK_24H - UI_SET_RAM_COUNT] = 0;
+#endif
 	ui_app_init();
 	presses = 0;
 	advance(200);
@@ -4004,6 +4054,20 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "expect") == 0 && arg != NULL)
 		return check(arg, err, len);
+	if (strcmp(t, "clock") == 0 && arg != NULL) {	// "clock:12:34": the time the chip holds
+		unsigned h = 0, m = 0;
+		if (sscanf(arg, "%u:%u", &h, &m) == 2 && h < 24 && m < 60) {
+			rtc_h = (uint8_t)h;
+			rtc_m = (uint8_t)m;
+			rtc_answers = true;
+			return true;
+		}
+		return false;
+	}
+	if (strcmp(t, "clockbad") == 0) {	// the chip does not answer
+		rtc_answers = false;
+		return true;
+	}
 	return press(t, false, err, len);
 }
 

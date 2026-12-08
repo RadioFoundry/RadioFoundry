@@ -12,6 +12,7 @@
 #include "hal_flash.h"
 #include "hal_input.h"
 #include "hal_gps.h"
+#include "hal_rtc.h"
 
 #define REG32(a)		(*(volatile uint32_t *)(uintptr_t)(a))
 
@@ -404,6 +405,7 @@ typedef struct {
 	uint32_t rxd_mux_clear;	// IO_DIPLEX0 bits cleared to give the RXD pad to the UART; 0 = the board's io init has
 } hrc_gps_cfg_t;
 void hrc_gps_init(const hrc_gps_cfg_t *cfg);
+extern const hal_rtc_t hrc_rtc;	// board_t.rtc: the RTC on I2C2 (docs/spec/hardware-dm32.md 3.3)
 extern const hal_gps_t hrc_gps;	// board_t.gps: once heard, the module's power follows the setting
 
 #endif

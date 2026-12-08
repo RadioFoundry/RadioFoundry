@@ -150,6 +150,9 @@ const board_t board = {
 #if CONFIG_NET_PPP
 	.netif = &hostlink_ppp_netif,	// IPv4 over PPP on the programming cable's UART (docs/spec/ppp.md)
 #endif
+#if CONFIG_RTC
+	.rtc = &hrc_rtc,	// the RTC on I2C2 (docs/spec/hardware-dm32.md 3.3)
+#endif
 #if CONFIG_GPS
 	.gps = &hrc_gps,	// CAP_GPS: the module is fitted, but say so only once it has been heard
 #endif
@@ -289,6 +292,11 @@ static const hrc_bcast_cfg_t bcast_cfg = {
 
 void board_init(void)
 {
+	// A RTC that never held a valid time starts at the epoch (1970-01-01 00:00) instead of showing nothing
+	if (board.rtc != NULL && !board.rtc->valid()) {
+		board.rtc->set(0, 0, 0, 0);
+	}
+
 	hrc_flash_spi0_configure(&flash_cfg);
 	lcdbus = xSemaphoreCreateRecursiveMutex();
 	dm32_power.init();
