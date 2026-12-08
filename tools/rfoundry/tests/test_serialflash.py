@@ -233,13 +233,24 @@ class StubRoute(unittest.TestCase):
         st, fake, old_slot, patch = self.radio()
         app = app_image(3 * 4096 + 100)
         with patch:
-            written, same = sf.flash_stub("/dev/fake", sf.contiguous(B, app), log=lambda m: None,
-                                          opener=lambda dev: fake)
+            written, same, restarted = sf.flash_stub("/dev/fake", sf.contiguous(B, app), log=lambda m: None,
+                                                     opener=lambda dev: fake)
         prog = fake.images["progmem"]
         self.assertEqual(prog[FLASH_OFF:FLASH_OFF + len(app)], app)
         self.assertEqual(prog[FLASH_OFF + SLOT_OFF:][:len(old_slot)], old_slot)
         self.assertEqual(prog[:0x1000], b"\xB0" * 0x1000)
-        self.assertEqual((written, same), (4, 0))
+        self.assertEqual((written, same, restarted), (4, 0, True))
+        self.assertEqual(fake.pokes[-1][0], st.SYS_SOFT_RSTN)
+
+    def test_a_verified_install_whose_restart_read_fails_is_done(self):
+        st, fake, old_slot, patch = self.radio()
+        logs = []
+        fail = mock.patch.object(st.Radio, "read_commit_page", side_effect=st.NoReply("no clean reply"))
+        with patch, mock.patch.object(st.Radio, "write_image", lambda r, *a, **k: (4, 0)), fail:
+            written, same, restarted = sf.flash_stub("/dev/fake", sf.contiguous(B, app_image(5000)), log=logs.append,
+                                                     opener=lambda dev: fake)
+        self.assertEqual((written, same, restarted), (4, 0, False))
+        self.assertTrue(any("complete and verified" in m and "off and on" in m for m in logs), logs)
 
     def test_a_stub_left_running_is_not_asked_through_the_debug_link_again(self):
         st, fake, old_slot, _ = self.radio()
@@ -281,6 +292,7 @@ class StubRoute(unittest.TestCase):
         self.assertEqual(fake.images["progmem"], before)
         self.assertEqual(fake.writes, [])
         self.assertIn("nothing was erased or written", str(e.exception))
+        self.assertEqual(fake.pokes[-1][0], st.SYS_SOFT_RSTN)		# restarted into its firmware as it was
         self.assertIn("USB extension cable", str(e.exception))
 
     def test_a_drop_mid_install_carries_on(self):
@@ -581,12 +593,12 @@ class LoaderStep1(unittest.TestCase):
 class Command(unittest.TestCase):
     """rfoundry flash for a DM-1801 Pro, with the cable side replaced by recorders."""
 
-    def run_flash(self, argv, probe=None, offered=False, cable="/dev/fake", left=False):
+    def run_flash(self, argv, probe=None, offered=False, cable="/dev/fake", left=False, restarted=True, verify=False):
         calls = []
 
         def stub(dev, raw, log=None, progress=None, opener=None, board_id=None, left_running=False):
             calls.append(("stub", dev, raw) + (("left running",) if left_running else ()))
-            return 3, 1
+            return 3, 1, restarted
 
         def boot(dev, raw, board, log=None, progress=None, wait_s=0, opener=None, name=""):
             calls.append(("bootloader", dev, raw))
@@ -599,8 +611,9 @@ class Command(unittest.TestCase):
                 mock.patch.object(sf, "stub_offered", lambda dev, opener=None: offered), \
                 mock.patch.object(sf, "stub_left_running", lambda dev, board_id, opener=None: left), \
                 mock.patch.object(sf, "flash_stub", stub), mock.patch.object(sf, "flash_bootloader", boot), \
-                mock.patch.object(cli.state, "forget_probe", lambda: None):
-            rc, out, err = run_cli(["flash"] + argv + ["--no-reporting", "--no-verify"])
+                mock.patch.object(cli.state, "forget_probe", lambda: None), \
+                mock.patch.object(cli, "verify_serial", lambda *a, **k: calls.append(("verify",)) or 0):
+            rc, out, err = run_cli(["flash"] + argv + ["--no-reporting"] + ([] if verify else ["--no-verify"]))
         return rc, out, err, calls
 
     def local(self, d, data, name="rfoundry_dm1801pro.bin"):
@@ -616,6 +629,15 @@ class Command(unittest.TestCase):
         self.assertEqual(calls, [("stub", "/dev/fake", app)])
         self.assertIn("route    STUB", out)
         self.assertIn("codec    KEEP", out)
+
+    def test_a_verified_install_that_did_not_restart_is_done(self):
+        app = app_image(9000)
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err, calls = self.run_flash([self.local(d, app), "--board", "dm1801pro", "--yes"], rfoundry(), True,
+                                                 restarted=False, verify=True)
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(calls, [("stub", "/dev/fake", app)])		# no wait for a radio that did not restart
+        self.assertIn("turn the radio off and on", out)
 
     def test_a_stub_left_running_carries_on_without_a_codec_guess(self):
         app = app_image(9000)

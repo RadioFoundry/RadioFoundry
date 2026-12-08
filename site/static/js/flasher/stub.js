@@ -54,8 +54,10 @@ export const LINK_READ_AT = 0x1000, LINK_READ_END = 0xC000;
 // written: the same again gives the same answer, so keepWriting passes it on as it is (stubtool.py Refusal)
 export const refusal = (message, extra = {}) => Object.assign(new StubError(message), { refusal: true }, extra);
 // A failure of the link itself (a port gone, a damaged or missing frame, no reply), which a reconnect can mend; every
-// other StubError is the radio's or the tool's own answer (stubtool.py is_transport)
-export const isTransport = (e) => !(e instanceof StubError) || e instanceof FrameError || e.transport === true;
+// other error (the radio's or the tool's own answer, a bug such as a TypeError) is not (stubtool.py is_transport).
+// LINK_ERRORS: the names Web Serial and WebUSB give a lost or broken connection, and link.js's cable fault
+const LINK_ERRORS = new Set(["NetworkError", "NotFoundError", "BreakError", "FramingError", "ParityError", "BufferOverrunError", "CableError"]);
+export const isTransport = (e) => e instanceof FrameError || e?.transport === true || (!(e instanceof StubError) && LINK_ERRORS.has(e?.name));
 
 const notFinished = (cause, tried, lost = false) => new UncommittedError(`the install did not finish (${cause.message}${lost ? "; then the loader did not answer again" : ""}), and ${tried} ${tried === 1 ? "try" : "tries"} did not get it done`, cause);
 
@@ -932,6 +934,18 @@ export class Stub {
 	// Erase the program flash sector at addr and program data into it. A protocol 7 stub does all of it in one request
 	// (op 0x0E) and answers with the CRC-32 it reads back; an older one takes write enable, status, command and busy
 	// polls as separate SPI requests, four or more per page. Resolves the radio's CRC, or null when only a SUMS can tell
+	// The application's start sector (writeProgram erased it first): all but its first page, then the first page alone
+	// (page program 0x02, no erase). A stop before that last page leaves the first page blank, which committed() reads
+	// as not committed. Resolves the radio's CRC of the whole sector
+	async writeStartSector(addr, data) {
+		const rest = data.slice();
+		rest.fill(0xFF, 0, PAGE);
+		await this.writeSector(addr, rest);
+		const head = data.subarray(0, PAGE);
+		if (!isBlank(head)) await this.writeCmd("progmem", concat(new Uint8Array([0x02, (addr >> 16) & 0xFF, (addr >> 8) & 0xFF, addr & 0xFF]), head), `program 0x${addr.toString(16)}`, 1000);
+		return (await this.sums("progmem", addr, 1))[0].crc;
+	}
+
 	async writeSector(addr, data) {
 		if (this.sectorOp) {
 			const m = MEM.progmem;
@@ -1016,7 +1030,7 @@ export class Stub {
 			const sec = data.subarray(a - start, a - start + SECTOR);
 			for (let attempt = 1; ; attempt++) {
 				onSector(a, attempt === 1 ? "writing" : "retry");
-				const crc = (await this.writeSector(a, sec)) ?? (await this.sums("progmem", a, 1))[0].crc;
+				const crc = a === appStart ? await this.writeStartSector(a, sec) : (await this.writeSector(a, sec)) ?? (await this.sums("progmem", a, 1))[0].crc;
 				if (crc === crc32(sec)) break;
 				this.log(`0x${a.toString(16)}: read back differs, writing it again (${attempt} of 3)`);
 				if (attempt === 3) throw new StubError(`0x${a.toString(16)}: the sector reads back wrong after 3 writes`);
@@ -1042,12 +1056,15 @@ export class Stub {
 		this.touched = !(await this.committed(appStart));
 	}
 
-	// The application's start sector holds something: an install that stopped part way leaves it blank (writeProgram
-	// erases it first and writes it last), and so does a radio whose application was erased. On a board the boot ROM
-	// starts directly (romEntry) sector 0 must hold a flag naming some entry: the original firmware's counts too (a
-	// radio never installed, or restored). Only writeProgram wants this entry, and checks the flag it wrote
+	// The application's first page holds something: an install that stopped part way leaves it blank (writeProgram
+	// erases the start sector first, writes it last and its first page last of all, writeStartSector), and so does a
+	// radio whose application was erased. The HR_C7000 application has no vector table to check (its first bytes are
+	// code), so the page written last is the mark. On a board the boot ROM starts directly (romEntry) sector 0 must hold
+	// a flag naming some entry: the original firmware's counts too (a radio never installed, or restored). Only
+	// writeProgram wants this entry, and checks the flag it wrote
 	async committed(appStart) {
-		if ((await this.sums("progmem", appStart, 1))[0].blank) return false;
+		// a plain SPI read, as stubtool.py's, so the id check can't stand between an install and this fact
+		if (isBlank(await this.spi("progmem", new Uint8Array([0x03, (appStart >> 16) & 0xFF, (appStart >> 8) & 0xFF, appStart & 0xFF]), PAGE))) return false;
 		if (this.romEntry === null) return true;
 		const head = await this.dump("progmem", 0, 8);
 		return hasRomFlag(head) && u32le(head, 4) !== 0xFFFFFFFF;

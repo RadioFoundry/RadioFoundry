@@ -367,13 +367,14 @@ Three tries in all, and a reconnect that fails uses one (`stubtool.keep_installi
 
 | Failure | Retried |
 |---|---|
-| A link fault (port gone, a frame lost or damaged, no clean reply) after this run's first erase | yes |
+| A link fault (port gone, a frame lost or damaged, no clean reply) after this install's first erase | yes |
+| A fault of the tool or the web page itself (a `TypeError`, any error that is not the link's own) | no |
 | A refusal (wrong image or radio, a protected or codec sector, no board record), at any time | no, passed on with its own text |
 | Anything else on a radio that may have no complete firmware | no, reported as an uncommitted install |
 
 After the last try the message says the radio has no complete firmware, not to switch it off, and to run the same
-command again. A rerun finds no debug link and sends one short HELLO on the same port, with no port search: a stub
-that answers is taken over when the board in its record is the one `--board` names (another board is refused before
+command again. A rerun finds no debug link and sends a HELLO on the same port, with no port search (one short
+HELLO over USB; over a serial cable one at each rate an earlier run may have raised the link to): a stub that answers is taken over when the board in its record is the one `--board` names (another board is refused before
 anything is sent), and `rfoundry flash` takes the stub route. Whether the flash may be incomplete is read from the
 radio at the start of each run, before any step of the write that can fail, never from a stub found running: a commit
 word that reads erased counts as a stopped install, and so does an erase sent since. A state read that fails leaves
@@ -383,7 +384,10 @@ message and every way out of the loader (every `--boot`, the restarts of the web
 decides from this one fact (`may_be_incomplete`, `Stub.mayBeIncomplete`). Then a failed link check is no "nothing was
 erased" message, and nothing restarts the radio until the commit word is written. A commit word that can't be read
 refuses the restart too. A link check that fails at a raised rate runs again at the home rate, on a rerun as on a
-first install. Ctrl-C past the first erase prints the same no-firmware note. The web flasher keeps the stub running on such a failure and offers Try Again, which reconnects to the loader's
+first install. A link check that fails with nothing erased restarts the radio into its unchanged firmware (`stubtool`,
+`rfoundry flash`, the web flasher). A verified install whose restart fails before the reset goes out is done: the
+message says the install is complete and verified and to turn the radio off and on, and the command exits 0. Ctrl-C
+past the first erase prints the same no-firmware note. The web flasher keeps the stub running on such a failure and offers Try Again, which reconnects to the loader's
 port first.
 
 **Saved sectors on a new command.** A copy saved in step 3 is named for the board, the chip's unique ID (12 bytes at
@@ -392,7 +396,7 @@ port first.
 new command on an uncommitted radio takes a shared sector's bytes from the copy the marker names, and only when the
 flash differs from that copy in erased bytes alone. Without a marker, a copy for this radio that the flash would match
 is not taken by date: the host refuses before any erase and asks for the right file (`--kept FILE`). A `--kept` file
-named for another radio or sector is refused. The web flasher, which can't read the downloaded copy back, refuses to
+named for another radio or sector is refused, and a `--kept` file that is not there is refused before anything is sent. The web flasher, which can't read the downloaded copy back, refuses to
 write over a shared sector on an uncommitted radio until the copy is picked.
 The radio's screen shows "Do Not Power Off" / "Exit with the PC" while the stub runs.
 

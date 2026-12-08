@@ -530,7 +530,7 @@ test("connect step: Restart Radio whose state read fails offers Try Again and In
 	box.isConnected = true;
 	for (let i = 0; i < 300 && !(Array.isArray(forwards.at(-1)) && forwards.at(-1).length === 2); i++) await sleep(20);
 	const [restart] = forwards.at(-1);
-	state.c7.stub.sums = async () => { throw new Error("no clean reply"); };	// a loader nothing erased through
+	state.c7.stub.spi = async () => { throw new Error("no clean reply"); };	// a loader nothing erased through
 	restart.click();
 	for (let i = 0; i < 100 && !Array.isArray(forwards.at(-1)); i++) await sleep(20);
 	assert.deepEqual(forwards.at(-1).map((b) => b.textContent), ["Try Again", "Install"], "the click is no wrong-radio flag");

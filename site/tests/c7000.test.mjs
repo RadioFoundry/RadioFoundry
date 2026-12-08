@@ -605,7 +605,7 @@ test("the link check before the first erase, and an install carried on through t
 		const write = r.stream.write.bind(r.stream);
 		let n = 0;
 		r.stream.write = async (b) => {
-			if (s.touched && ++n === 3) throw new Error("the device has been lost");
+			if (s.touched && ++n === 3) throw new DOMException("the device has been lost", "NetworkError");
 			return write(b);
 		};
 		const logs = [];
@@ -615,7 +615,7 @@ test("the link check before the first erase, and an install carried on through t
 		// a link that stays down: no firmware, the loader still runs; Try Again (the same write) finishes
 		image[0x2007] ^= 0xFF;
 		const [, data2] = c7.target(sim.c, "dm1801pro", image, null);
-		r.stream.write = async (b) => { if (b.length > 200) throw new Error("the device has been lost"); return write(b); };
+		r.stream.write = async (b) => { if (b.length > 200) throw new DOMException("the device has been lost", "NetworkError"); return write(b); };
 		await assert.rejects(keepWriting(s, () => s.writeProgram(data2, start, opts)), (e) => e instanceof UncommittedError);
 		assert.equal(r.state, "stub", "the loader still runs");
 		r.stream.write = write;
@@ -643,7 +643,7 @@ test("the link check before the first erase, and an install carried on through t
 		const sums = s2.sums.bind(s2), mid = r.progmem.slice();
 		let reads = 0;
 		s2.sums = async (mem, a, n) => {
-			if (a === C.app_start && n === 1 && ++reads === 2) throw new Error("the device has been lost");
+			if (a === C.app_start && n === 1 && ++reads === 1) throw new DOMException("the device has been lost", "NetworkError");
 			return sums(mem, a, n);
 		};
 		const pre = await keepWriting(s2, () => s2.writeProgram(data3, start, opts)).catch((e) => e);
@@ -658,7 +658,7 @@ test("keepWriting: a failed reconnect uses a try, the count is real, and the err
 		let runs = 0, reconnects = 0;
 		const stub = { touched: true, mayBeIncomplete() { return this.touched; }, reconnect: async () => { if (++reconnects <= fails) throw new StubError("connect the radio again, then switch it off and on"); } };
 		const logs = [];
-		const res = await keepWriting(stub, async () => { stub.runWrote = true; if (++runs === 1) throw new Error("the device has been lost"); return "done"; },
+		const res = await keepWriting(stub, async () => { stub.runWrote = true; if (++runs === 1) throw new DOMException("the device has been lost", "NetworkError"); return "done"; },
 			{ tries, log: (m) => logs.push(m) }).catch((e) => e);
 		if (want === "done") {
 			assert.equal(res, "done", "a second reconnect within the budget carries on");
@@ -682,14 +682,17 @@ test("keepWriting: a refusal passes through as itself, and only a link fault aft
 	assert.equal(runs, 1);
 	// the link drops before this run erased anything: no retry, the radio may still have no firmware
 	runs = 0;
-	const early = await keepWriting(stub, async () => { runs++; throw new Error("the device has been lost"); }).catch((e) => e);
+	const early = await keepWriting(stub, async () => { runs++; throw new DOMException("the device has been lost", "NetworkError"); }).catch((e) => e);
 	assert.ok(early instanceof UncommittedError && runs === 1 && reconnects === 0, String(early));
 	// a check that fails after a write (the radio's own answer, not the link): no retry either
 	runs = 0;
 	const answer = await keepWriting(stub, async () => { runs++; stub.runWrote = true; throw new StubError("0xc000: the sector reads back wrong after 3 writes"); }).catch((e) => e);
 	assert.ok(answer instanceof UncommittedError && runs === 1 && /reads back wrong/.test(answer.message), String(answer));
-	assert.ok(isTransport(new Error("the device has been lost")) && isTransport(Object.assign(new StubError("no clean reply"), { transport: true })));
+	assert.ok(isTransport(new DOMException("the device has been lost", "NetworkError")) && isTransport(Object.assign(new StubError("no clean reply"), { transport: true })));
 	assert.ok(!isTransport(new StubError("refused")));
+	// only a link's own failures count: a bug or a plain error is never taken for a cable drop
+	for (const e of [new TypeError("x is not a function"), new ReferenceError("y is not defined"), new RangeError("bad length"), new Error("something else")]) assert.ok(!isTransport(e), e.name);
+	assert.ok(isTransport(Object.assign(new Error("stalled"), { name: "CableError" })) && isTransport(new DOMException("gone", "NotFoundError")));
 });
 
 test("the link check reads the bootloader area below the application, full sectors on a rerun too", async (t) => {
@@ -728,9 +731,47 @@ test("protocol 7 writes a sector in one request and checks its read-back CRC; pr
 		assert.equal(res.written, 5, "the four changed sectors and the application's start sector");
 		assert.ok(equal(r.progmem.subarray(start, start + data.length), data), "image written");
 		if (stubWrite) {
-			assert.equal(r.writes - writes, 7, "the start sector's erase, one WRITE per sector, and one again for the sector that read back wrong");
+			assert.equal(r.writes - writes, 8, "the start sector's erase, one WRITE per sector, one again for the sector that read back wrong, and the start sector's first page");
 			assert.equal(s.retried, retried, "a wrong read-back is a write again, not a damaged frame");
 		} else assert.ok(r.writes - writes > 4 * 4, "erase and page programs as separate SPI requests");
+	}
+});
+
+test("the start sector goes in last, its first page last of all: a stop before that page reads not committed", async (t) => {
+	for (const stubWrite of [true, false]) {
+		const { sim, r } = await radio("rfoundry", { stubWrite });
+		t.after(() => r.stop());
+		r.powerOn();
+		await new Promise((ok) => setTimeout(ok, 800));
+		const s = new Stub(r.stream, { log: quiet });
+		await s.enterFromRFoundry(stubs.image);
+		await s.configure(C.boards.dm1801pro.stub_board, C.led);
+		const image = r.progmem.slice(0xC000, 0xC000 + 0x10000);
+		for (const off of [0x7, 0x1007, 0x3007]) image[off] ^= 0xFF;
+		const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
+		const order = [], writeSector = s.writeSector.bind(s), writeCmd = s.writeCmd.bind(s);
+		s.writeSector = (a, d) => { order.push(`sector 0x${a.toString(16)}`); return writeSector(a, d); };
+		s.writeCmd = (mem, tx, what, ms) => {
+			const a = (tx[1] << 16) | (tx[2] << 8) | tx[3];
+			if (tx[0] === 0x02 && a === C.app_start) {
+				order.push("first page");
+				if (s.cut) throw new DOMException("the device has been lost", "NetworkError");
+			}
+			return writeCmd(mem, tx, what, ms);
+		};
+		const opts = { appStart: C.app_start, appEnd: C.app_end };
+		s.cut = true;
+		await assert.rejects(s.writeProgram(data, start, opts), /device has been lost/);
+		const at = C.app_start - start;
+		assert.ok(equal(r.progmem.subarray(C.app_start + 256, C.app_start + 4096), data.subarray(at + 256, at + 4096)), "the start sector's body is in");
+		assert.ok(r.progmem.subarray(C.app_start, C.app_start + 256).every((b) => b === 0xFF), "its first page is not");
+		assert.equal(await s.committed(C.app_start), false, `v${stubWrite ? 7 : 6}: a stop before the first page reads not committed`);
+		s.cut = false;
+		order.length = 0;
+		await s.writeProgram(data, start, opts);
+		assert.equal(order.at(-1), "first page", order.join(", "));
+		assert.equal(order.at(-2), `sector 0x${C.app_start.toString(16)}`, order.join(", "));
+		assert.equal(await s.committed(C.app_start), true);
 	}
 });
 

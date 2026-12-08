@@ -273,7 +273,8 @@ def flash_stub(dev, raw, log=print, progress=None, opener=None, board_id=None, l
     """stubtool.py PORT --rfoundry-enter --write-app IMAGE --boot reset, as a library call: the link check, then the
     changed sectors, carried on through the same stub when the install stops part way (stubtool.keep_installing).
     left_running: stub_left_running found a stub an earlier install left running, so the debug link is not asked
-    again (it would not answer). Returns (sectors written, sectors unchanged)."""
+    again (it would not answer). Returns (sectors written, sectors unchanged, restarted): restarted is False when the
+    install is done and verified but the radio did not restart (it is then switched off and on by hand)."""
     st = tool("stubtool")
     port = (opener or open_port)(dev)
     radio = None
@@ -285,13 +286,18 @@ def flash_stub(dev, raw, log=print, progress=None, opener=None, board_id=None, l
             # install_app: Ctrl-C past the first erase says the radio may have no complete firmware
             written, same = st.install_app(radio, raw, progress=progress, log=log,
                                            again="run the same rfoundry flash command again")
+        except st.LinkError:
+            st.leave_untouched(radio, board_id, log=log)     # nothing erased: back into the firmware as it was
+            raise
         except st.UncommittedError as e:
             raise SerialError("%s. The bootloader is never written: if the radio was switched off, put it in update mode "
                               "(PTT and SK1 at power-on) and use --route bootloader" % e)
         except st.DumpError as e:
             raise SerialError("%s. The bootloader is never written: run the same command again, or put the radio in "
                               "update mode (PTT and SK1 at power-on) and use --route bootloader" % e)
-        radio.restart_firmware()               # read from the radio first: never a restart without firmware
+        # read from the radio first: never a restart without firmware. Installed and verified, a restart that fails
+        # before the reset goes out leaves the install done, as on the web page
+        restarted = st.restart_after_install(radio, log=log)
     except st.DumpError as e:
         raise SerialError(str(e))
     finally:
@@ -300,7 +306,7 @@ def flash_stub(dev, raw, log=print, progress=None, opener=None, board_id=None, l
                 p.close()
             except Exception:
                 pass
-    return written, same
+    return written, same, restarted
 
 
 def flash_bootloader(dev, raw, board, log=print, progress=None, wait_s=120, opener=None, name="rfoundry.bin"):

@@ -243,9 +243,9 @@ test("keepWriting: a drop in a rerun's reads, before that run's own erase, is tr
 		runs++;
 		if (runs === 1) {
 			stub.runWrote = true;
-			throw new Error("the cable was pulled after the erase");
+			throw new DOMException("the cable was pulled after the erase", "NetworkError");
 		}
-		if (runs === 2) throw new Error("the cable was pulled during the rerun's reads");
+		if (runs === 2) throw new DOMException("the cable was pulled during the rerun's reads", "NetworkError");
 		return { written: 1, same: 0 };
 	});
 	assert.equal(runs, 3);

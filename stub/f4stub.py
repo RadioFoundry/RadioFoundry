@@ -594,6 +594,14 @@ class F4Radio(stubtool.Radio):
             raise F4Refusal("the loader left running on this port serves the %s, not the %s that --board names: wrong "
                           "port? Nothing was sent" % (BOARDS[self.board]["name"], BOARDS.get(board, {}).get("name", board)))
 
+    def take_left_running(self, board):
+        """stubtool.Radio's, without its rate search: the stub's USB port has no rate. One short HELLO, so a silent
+        radio fails fast"""
+        self.drain(0.05)
+        self.hello()
+        self.check_left_board(board)
+        self.log("RadioFoundry doesn't answer, but the loader an earlier run left running does: carrying on with it")
+
     # leave_loader (stubtool.Radio): never on a radio whose commit word reads erased (an install stopped part way):
     # the bootloader would stay in DFU, the radio dark
     UNCOMMITTED = "the commit word reads erased"
@@ -835,6 +843,7 @@ class F4Radio(stubtool.Radio):
         """Install a build. Order (the stub's interlock enforces it): erase sector 3 first, so the bootloader stays in
         DFU from here until the end; erase and program every other changed sector; program sector 3 except its first
         word; verify everything by CRC; program the first word (the commit); verify it. Returns (written, unchanged)."""
+        check_kept_files(kept_files)
         self.read_state()                       # first, before any step that can fail: an earlier install that stopped
         self.check_board()
         self.need_board(board_id)
@@ -1177,6 +1186,14 @@ def embed(path):
     print("embedded %s: %d bytes, sha256 %s" % (path, len(blob), hashlib.sha256(blob).hexdigest()))
 
 
+def check_kept_files(paths):
+    """Every --kept file is there and readable, before anything is sent or read: a missing one is the user's typo,
+    never a sign that the radio may have no firmware"""
+    for path in paths or ():
+        if not os.path.isfile(path) or not os.access(path, os.R_OK):
+            raise F4Refusal("--kept %s: no such file. Nothing was written" % path)
+
+
 def leave_stub(radio, a, board, log=print):
     """After a refusal that wrote nothing: reset the radio out of the stub, so it starts its firmware as before, and
     say how to leave the stub by hand if the reset did not get through."""
@@ -1193,6 +1210,7 @@ def run(a, port, reopen, log=print):
     """stubtool.py's STM32 branch: a is its parsed arguments, port the open serial port."""
     radio = F4Radio(port, log=log, retries=a.retries, reopen=reopen)
     board = a.board
+    check_kept_files(getattr(a, "kept", None))
     if a.rfoundry_enter:
         version = getattr(a, "dl_version", None) or stubtool.debuglink_version(radio)     # the one debug link probe
         found = board_from_version(radio, version)
@@ -1225,7 +1243,7 @@ def run(a, port, reopen, log=print):
                 leave_stub(radio, a, board, log)
             raise
         except stubtool.LinkError:
-            log(stubtool.restart_hint(board) + " (the firmware as it was: nothing was written)")
+            leave_stub(radio, a, board, log)   # the firmware as it was: restarted into it
             raise
         log("%s: %s, %d sector(s) written, %d unchanged, verified by CRC, %.0f s" % (
             a.write_app, " + ".join("%d bytes at 0x%08X" % (len(d), ad) for ad, d in segs), nw, nk, time.monotonic() - t0))
@@ -1292,7 +1310,10 @@ def run(a, port, reopen, log=print):
     if a.boot:
         if a.boot != "reset":
             raise F4Error("on the STM32 radios --boot takes only reset")
-        radio.restart_firmware()
+        if not a.write_app:
+            radio.restart_firmware()
+        elif not stubtool.restart_after_install(radio, log=log):
+            return 0                       # installed and verified; the radio is restarted by hand
         log("reset sent: the bootloader starts the application (or stays in DFU if none is committed)")
     else:
         log(stubtool.restart_hint(board))
@@ -1921,6 +1942,58 @@ def self_test():
           "md380: a merged build moves the codec (sectors 3-11)")
     nw, _ = r.write_image("md380", [(APP_BASE, app(0x080E0000 - APP_BASE, 7))], backup_dir=tmp)
     check(nw == 8, "md380: no descriptor naming sectors 3-10 any more: a plain build installs (%d)" % nw)
+    # run(): a failed link check with nothing erased restarts the radio into its firmware as it was; a verified
+    # install whose restart read fails is done (exit 0), the radio restarted by hand
+    img = os.path.join(tmp, "run_app.bin")
+    open(img, "wb").write(app(200000, 9))
+
+    def run_args(**kw):
+        d = dict(port="/dev/x", board="dm1701", rfoundry_enter=False, write_app=img, retries=3, backup_dir=tmp, kept=None,
+                 peek=None, verify_progmem=None, progmem=None, q128=None, verify_q128=None, write_q128=None, secreg=None,
+                 write_secreg=None, boot="reset", rfoundry_stub=None)
+        d.update(kw)
+        return argparse.Namespace(**d)
+    fake = FakeF4(stock(21))
+    fake.on_probe = ("read_flips", 1)
+    lines = []
+    try:
+        run(run_args(), fake, None, log=lines.append)
+        check(False, "run: a damaged link stops the install")
+    except stubtool.LinkError:
+        check(fake.resets == 1 and fake.erased == [] and any("starts its firmware as before" in x for x in lines),
+              "run: a failed link check, nothing erased: the radio restarted into its firmware (%s)" % lines)
+    fake, lines = FakeF4(stock(22)), []
+    real_restart = F4Radio.restart_firmware
+    F4Radio.restart_firmware = lambda self: (_ for _ in ()).throw(stubtool.NoReply("no clean reply"))
+    try:
+        rc = run(run_args(), fake, None, log=lines.append)
+        check(rc == 0 and any("complete and verified" in x and "off and on" in x for x in lines),
+              "run: a verified install whose restart read fails is done, the restart by hand (%s)" % lines[-2:])
+    finally:
+        F4Radio.restart_firmware = real_restart
+    # A --kept file that is not there: a plain refusal before anything is sent, never "no complete firmware"
+    fake = FakeF4(stock(23))
+    fake.flash[0xC000:0xC004] = b"\xff" * 4
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure("md380")
+    try:
+        stubtool.keep_installing(r, lambda: r.write_image("md380", segs, backup_dir=tmp,
+                                                          kept_files=[os.path.join(tmp, "typo.bin")]), log=quiet)
+        check(False, "a missing --kept file is refused")
+    except stubtool.DumpError as e:
+        check(isinstance(e, F4Refusal) and "no such file" in str(e) and fake.erased == [],
+              "a missing --kept file: a plain refusal, nothing erased (%s: %s)" % (type(e).__name__, e))
+    real_attach, attached = F4Radio.attach, []
+    F4Radio.attach = lambda self: attached.append(1)
+    try:
+        run(run_args(kept=[os.path.join(tmp, "typo.bin")]), FakeF4(stock(24)), None, log=quiet)
+        check(False, "run: a missing --kept file is refused")
+    except F4Refusal as e:
+        check("no such file" in str(e) and not attached, "run: a missing --kept file is refused before the stub is "
+              "asked anything (%s)" % e)
+    finally:
+        F4Radio.attach = real_attach
 
     # A board with other wiring: the MD-380's application sectors, the SPI flash on SPI2 in mode 3 with chip select
     # PB12, and a second chip select on that bus (PD14) held high. A fixture, so the test doesn't need such a board

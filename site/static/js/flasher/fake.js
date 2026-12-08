@@ -395,11 +395,11 @@ export class FakeRadio {
 			clear() { s.buf = new Uint8Array(0); },
 			take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
 			async write(data) {
-				if (port !== radio.port) throw new Error("the device has been lost");
+				if (port !== radio.port) throw new DOMException("the device has been lost", "NetworkError");
 				if (radio.mode === "stub") {
 					if (radio.cutAfter !== null && radio.programs >= radio.cutAfter) {
 						if (radio.cutOnce) radio.cutAfter = null;
-						throw new Error("the device has been lost");
+						throw new DOMException("the device has been lost", "NetworkError");
 					}
 					s.inb = concat(s.inb, data);
 					s.inb = radio.stubFeed(s.inb, (b) => { s.buf = concat(s.buf, b); });
