@@ -46,6 +46,25 @@ bool k22f_usb_trim_error(void)
 	return (USB0_CLK_RECOVER_INT_STATUS & USB_CLK_RECOVER_OVF_ERROR) != 0;
 }
 
+// TinyUSB's ci_fs driver has no dcd_deinit, and the stack's weak one fails: tud_deinit then stopped after the pull-up
+// went off, the stack still counted as running, so the next tusb_init did nothing and a reattach (usb_device.c) left
+// the radio off the bus for good (bench radio, 2026-12-08). This one stops the controller as a reset leaves it; the
+// stack's tud_deinit has already masked its interrupt, and dcd_init sets it up again from here
+#define USB0_USBTRC0		K22F_REG8(USB0_BASE + 0x10C)
+#define USB_USBTRC0_USBRESET	0x80u
+
+bool dcd_deinit(uint8_t rhport);
+bool dcd_deinit(uint8_t rhport)
+{
+	(void)rhport;
+	NVIC_DisableIRQ(USB0_IRQn);
+	USB0_USBTRC0 |= USB_USBTRC0_USBRESET;	// clears itself once the controller is in reset state
+	for (uint32_t i = 0; i < 100000u && (USB0_USBTRC0 & USB_USBTRC0_USBRESET); i++) {
+	}
+	NVIC_ClearPendingIRQ(USB0_IRQn);
+	return true;
+}
+
 void USB0_IRQHandler(void)
 {
 	tud_int_handler(0);
