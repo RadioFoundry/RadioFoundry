@@ -133,6 +133,7 @@ const SEND_CHECK_BYTES = 8192, SEND_CHECK_CHUNK = 256;
 // going out took no data at all from then on, through every later open, until it was unplugged (that is how a cable
 // "got stuck" after the boot ROM wait, which keeps answers going out). No drain call does this: see sendsData
 const OUT_SETTLE = 150, OUT_WAIT_MAX = 3000;
+const PACE_CHUNK = 128;	// bytes per paced write: a burst at the cable's own rate stays in the radio's FIFOs
 // ms the bytes take on the line at baudRate (8N1: 10 bits a byte)
 const lineMs = (bytes, baudRate) => Math.ceil((bytes * 10 * 1000) / (baudRate || 115200));
 const LATE_GRACE = 500;
@@ -158,6 +159,7 @@ export class SerialStream {
 		this.lost = false;	// the pump ended without close(): the device is gone
 		this.fault = null;	// a CableError that ended the writing: every later write fails with it at once
 		this.passHome = null;	// the rate to go back to when a stub's pass-through ends (stub.js passRate)
+		this.pace = 0;	// bit/s the writes stay under while a stub passes the cable through (stub.js passRate); 0: none
 		this.lineErrors = 0;	// framing, parity and overrun errors and breaks since the port opened
 		// what came in since the port opened, for a report when nothing answered as expected (silence())
 		this.received = 0;
@@ -256,7 +258,20 @@ export class SerialStream {
 	// the adapter never takes (its driver hung, its USB endpoint stalled) ends as a cable fault after limits.write
 	// and its time on the line, instead of holding the page for good; what is still queued is dropped, and the
 	// stream takes no more writes: the cable is opened afresh
+	// While a stub passes the cable through (pace), in PACE_CHUNK pieces no faster than pace: some cable drivers keep
+	// 115200 when asked for the radio UARTs' 112500, and a long frame 2.3 % fast overflows their FIFOs
 	async write(data) {
+		if (!this.pace || data.length <= PACE_CHUNK) return this.writeNow(data);
+		let due = Date.now();
+		for (let i = 0; i < data.length; i += PACE_CHUNK) {
+			if (due > Date.now()) await sleep(due - Date.now());
+			const part = data.subarray(i, i + PACE_CHUNK);
+			await this.writeNow(part);
+			due = Math.max(due, Date.now()) + (part.length * 10 * 1000) / this.pace;	// never a catch-up burst
+		}
+	}
+
+	async writeNow(data) {
 		if (this.fault) throw this.fault;
 		if (!this.port.writable) throw new DOMException("The device has been lost.", "NetworkError");
 		const w = this.port.writable.getWriter();

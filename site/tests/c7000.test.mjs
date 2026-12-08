@@ -158,6 +158,7 @@ test("GD-88 receiver B: the first SoC's stub passes the cable to B, whose first 
 	await main.passTo(bridge);
 	assert.equal(r.ram.get(bridge.mux[0]) & bridge.mux[1], bridge.mux[1], "the UART's pins routed first");
 	assert.equal(r.stream.baud, 112500, "the cable at the UARTs' rate while it passes");
+	assert.equal(r.stream.pace, 108000, "fed under the UARTs' rate, whatever rate the cable's driver really took");
 	const s = new Stub(r.stream, { log: quiet });
 	await s.waitForRom(3000);
 	const image = stubFor(C, "gd88b", stubs.image);
@@ -172,6 +173,7 @@ test("GD-88 receiver B: the first SoC's stub passes the cable to B, whose first 
 	assert.ok(await new Stub(r.stream, { log: quiet }).passExit(), "A's stub answers 05 1, then HELLO");
 	assert.equal(r.stream.baud, 115200, "the cable's own rate again after PASS");
 	assert.equal(r.stream.passHome, null);
+	assert.equal(r.stream.pace, 0, "no pacing after PASS");
 	assert.ok(!r.passUp && r.state === "stub" && r.stubCfg.board === C.boards.gd88.stub_board.id);
 	await main.resetChip();
 	await sleep(800);

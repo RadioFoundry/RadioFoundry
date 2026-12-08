@@ -81,6 +81,23 @@ test("a stream closes its port only after the pump lets go of the reader, so the
 	assert.equal(port.opens, 2);
 });
 
+test("while a stub passes the cable through, a long write goes out in pieces no faster than the pace", async () => {
+	const port = new FakePort();
+	const s = await SerialStream.open(port);
+	const writes = [];
+	port.writable = { getWriter: () => ({ write: async (d) => { writes.push([Date.now(), d.length]); }, releaseLock() {} }) };
+	await s.write(new Uint8Array(1000));
+	assert.deepEqual(writes.map((w) => w[1]), [1000], "no pace: one write");
+	writes.length = 0;
+	s.pace = 108000;
+	const t0 = Date.now();
+	await s.write(new Uint8Array(1000));
+	assert.deepEqual(writes.map((w) => w[1]), [128, 128, 128, 128, 128, 128, 128, 104]);
+	// the last piece starts once the 896 bytes before it had their time at the pace (83 ms)
+	assert.ok(writes[7][0] - t0 >= 80, `paced (${writes[7][0] - t0} ms)`);
+	s.closed = true;
+});
+
 test("another line rate opens the same port again at that rate: what was read stays and reading goes on", async () => {
 	const port = new FakePort();
 	const s = await SerialStream.open(port);

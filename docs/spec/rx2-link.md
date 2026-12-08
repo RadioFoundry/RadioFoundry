@@ -206,7 +206,9 @@ RadioFoundry plays no part, so this route works whatever runs on A, as long as t
    nearest to 115200 is 112500 (36 MHz / (16 x 20)), and a 4 KB write request sent at 115200 overflows A's FIFO part way.
    So after the `05` the host sets the cable to the clock over 16 times the nearest whole divisor (the clock measured
    when it configured the stub), when that differs from 115200 by more than 0.5 %, and back to 115200 after the exit
-   sequence (step 6). B's application (before its jump) and B's first stage set UART3 to the same divisor, 20, and
+   sequence (step 6). Some cable drivers accept 112500 but keep sending at 115200, so the host also paces: while A
+   passes, it sends a request longer than 128 bytes in 128-byte writes at no more than 96 % of UART3's rate on
+   average, and never catches up after a late write. B's application (before its jump) and B's first stage set UART3 to the same divisor, 20, and
    B's stub keeps that divisor. At 19 (118421 baud) B would send 5.3 % fast, and A's stub would read bit 7 of B's
    bytes wrong. A B image from before divisor 20 still sets 19: its first stage's acks arrive as `82 05 80 03`, which
    the host takes as the ack, and the host asks for its stub's damaged replies again until the new image is in.

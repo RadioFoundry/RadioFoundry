@@ -60,6 +60,8 @@ export const OP_PASS = 0x0F, PASS_IDLE_MS = 0, PASS_GUARD_MS = 10;
 // 115200 is 112500, and a 4 KB frame sent 2.3 % fast overflows the first SoC's FIFO (docs/spec/rx2-link.md 4.2). A rate
 // within PASS_RATE_SLACK of the cable's is left alone. null when the clock can't be right
 export const PASS_RATE_SLACK = 0.005;
+// While passing, the cable is fed at most this share of the UARTs' rate (SerialStream.pace)
+export const PASS_PACE = 0.96;
 export function wholeRate(hz, nominal) {
 	if (!(hz > 1e6 && hz < 4e8)) return null;
 	return Math.floor(hz / (16 * Math.max(1, Math.round(hz / (16 * nominal)))));
@@ -484,6 +486,7 @@ export class Stub {
 		if (!this.s.setBaud || this.s.passHome) return;
 		const home = this.s.baud || 115200;
 		const rate = wholeRate(hz || Math.round((await this.timerHz(300)) / 1e6) * 1e6, home);
+		this.s.pace = Math.floor((rate || home) * PASS_PACE);
 		if (rate && Math.abs(rate - home) > home * PASS_RATE_SLACK) {
 			await this.s.setBaud(rate);
 			this.s.passHome = home;
@@ -495,6 +498,7 @@ export class Stub {
 	// profile it was configured with stays (configured is the caller's to restore). True when it answered
 	async passExit() {
 		this.passing = false;
+		this.s.pace = 0;
 		await this.bridgeExit();
 		if (this.s.passHome) {	// the first SoC's stub at home takes the cable's own rate, as before PASS
 			const home = this.s.passHome;

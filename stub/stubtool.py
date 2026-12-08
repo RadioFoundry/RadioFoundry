@@ -674,6 +674,8 @@ OP_PASS = 0x0F                          # protocol 8: the stub passes the cable 
 PASS_IDLE_MS = 0                        # no time-out: only the exit sequence ends PASS
 PASS_GUARD_MS = 10                      # quiet around the exit sequence the stub looks for (BRIDGE_QUIET is more)
 PASS_RATE_SLACK = 0.005                 # a whole-divisor rate this close to the cable's is left alone
+PASS_PACE = 0.96                        # while passing, the host feeds at most this share of the UARTs' rate
+PASS_CHUNK = 128                        # bytes per paced write: a burst at the cable's own rate stays in the FIFOs
 
 
 def whole_rate(hz, nominal):
@@ -837,6 +839,7 @@ class Radio:
         self.profile = GENERIC
         self.slow = False               # --slow-cable: the boot ROM's greeting is answered ahead (wait_for_radio)
         self.passing = False            # the main SoC's stub passes the cable to the second SoC (pass_start)
+        self.pass_pace = 0              # bit/s the host stays under while passing (send)
 
     def set_timeout(self, t):
         """Only when it changes: on macOS pyserial re-applies the terminal settings on every timeout assignment, which
@@ -1037,7 +1040,7 @@ class Radio:
         """One frame out, one reply in: (status, body), or (None, why) when the link damaged or lost it."""
         frame = bytes([0x02, op, len(payload) >> 8, len(payload) & 0xFF, sum8(payload), 0x03]) + payload
         self.port.reset_input_buffer()
-        self.port.write(frame)
+        self.send(frame)
         hdr = self.read_exact(6, timeout + len(frame) * 10 / self.rate())
         if len(hdr) != 6 or hdr[0] != 0x02 or hdr[5] != 0x03:
             return None, "no or malformed reply header"
@@ -1050,6 +1053,21 @@ class Radio:
         if hdr[1] == BADSUM:
             return None, "the radio saw a bad request checksum"
         return hdr[1], body
+
+    def send(self, frame):
+        """A frame out. While the main SoC's stub passes the cable, in PASS_CHUNK pieces no faster than pass_pace: some
+        cable drivers keep 115200 when asked for the UARTs' 112500, and a long frame 2.3 % fast overflows the FIFOs."""
+        pace = self.pass_pace if self.passing else 0
+        if not pace or len(frame) <= PASS_CHUNK:
+            self.port.write(frame)
+            return
+        due = time.monotonic()
+        for i in range(0, len(frame), PASS_CHUNK):
+            wait = due - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            self.port.write(frame[i:i + PASS_CHUNK])
+            due = max(due, time.monotonic()) + min(PASS_CHUNK, len(frame) - i) * 10 / pace   # never a catch-up burst
 
     def rate(self):
         return getattr(self.port, "baudrate", 0) or 115200
@@ -1357,6 +1375,7 @@ class Radio:
                             % e.status)
         self.log("the main SoC's stub passes the cable to the second SoC")
         self.pass_home = None
+        self.pass_pace = int((rate or self.port.baudrate) * PASS_PACE)
         if rate and abs(rate - self.port.baudrate) > self.port.baudrate * PASS_RATE_SLACK:
             self.pass_home = self.port.baudrate
             self.port.baudrate = rate
@@ -3340,6 +3359,12 @@ def self_test():
         r.uart_hz = hz
         r.pass_start("gd88b", 2, None, LOAD_ADDR)
         check(fp.baudrate == during, "PASS at %d MHz: the cable at %d baud (%d)" % (hz // 10**6, during, fp.baudrate))
+        pace = int(whole_rate(hz, 115200) * PASS_PACE)
+        n, t0 = len(fp.wire), time.monotonic()
+        r.send(bytes(300))                      # B's stub skips bytes until a frame starts
+        sizes = [len(d) for _, d in fp.wire[n:]]
+        check(r.pass_pace == pace and sizes == [128, 128, 44] and fp.wire[-1][0] - t0 >= 256 * 10 / pace * 0.95,
+              "PASS at %d MHz: a long frame in pieces under %d bit/s (%s)" % (hz // 10**6, pace, sizes))
         r.pass_exit()
         check(fp.baudrate == 115200, "after PASS at %d MHz: 115200 again (%d)" % (hz // 10**6, fp.baudrate))
     fp = FakePass(FakeRadio(images), b_in_stub=True)
