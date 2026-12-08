@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// TYT MD-UV380 / MD-UV390 / Retevis RT3S, and the MD-UV390 Plus 10 W (POWER=10w): board descriptor, key map and what sets
+// TYT MD-UV380 / MD-UV390 / Retevis RT3S, 5 W and 10 W (POWER=10w): board descriptor, key map and what sets
 // the radio apart in the UV380 family (boards/uv380_family/uvf.h, docs/spec/hardware-mduv380.md 1)
 #include "board.h"
 #include "config.h"
@@ -8,7 +8,6 @@
 #include "hrc/dmr_glue.h"
 #include "hrc/vocoder.h"
 #include "pins.h"
-#include "variant_mduv380.h"
 #include "fsmc_keypad/fsmc_keypad.h"
 #include "ui/fmt.h"
 #if CONFIG_GPS
@@ -22,7 +21,6 @@
 #include "hostlink/hostlink_ppp.h"
 #endif
 
-// The Plus 10 W marker (variant_mduv380.h): a disagreement with the image is a warning, never a refusal to transmit
 // Matrix positions, [row][column D0..D7] (hardware-mduv380.md 5): no P1/P2, no top key, no third side key
 const uint8_t uvf_key_matrix[3][8] = {
 	{ KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_0, KEY_STAR },
@@ -31,16 +29,8 @@ const uint8_t uvf_key_matrix[3][8] = {
 	  STM32_KEYPAD_NO_KEY, KEY_SK2, KEY_SK1 },
 };
 
-static uint8_t mark_10w;	// security register 3 byte 0x1C, read at start-up
-static bool mark_read;		// ... and the read worked
-
-static bool variant_mismatch(void)
-{
-	return mduv380_variant_mismatch(mark_read, mark_10w, RFOUNDRY_POWER_10W != 0);
-}
-
-// The support info: the Plus 10 W marker as start-up read it (hardware-mduv380.md 4; "--" unreadable), and the power
-// this image drives
+// The support info: the power this image drives. Nothing on the radio tells 5 W from 10 W hardware
+// (hardware-mduv380.md 13), so a report says which image the user chose
 static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 {
 	if (i != 0) {
@@ -49,22 +39,12 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 	*role = BOARD_HW_BOARD;
 	sbuf_t b;
 	sb_init(&b, buf, len);
-#if RFOUNDRY_POWER_10W
-	sb_str(&b, "10 W image, mark ");
-#else
-	sb_str(&b, "5 W image, mark ");
-#endif
-	if (mark_read) {
-		sb_hex(&b, mark_10w, 2);
-	} else {
-		sb_str(&b, "--");	// unreadable
-	}
+	sb_str(&b, RFOUNDRY_POWER_10W ? "10 W image" : "5 W image");
 	return true;
 }
 
 static void init(void)
 {
-	mark_read = stm32_spi_flash_read_security(3, 0x1C, &mark_10w, 1);
 #if CONFIG_GPS
 	uvf_gps_init();	// the G models' module (hardware-mduv380.md 9)
 #endif
@@ -92,7 +72,7 @@ static const at1846s_spur_t rf_spurs[] = {
 // hardware-mduv380.md: 4 (every factory type kept, always RGB order), 6 (raw / 40.3 per 0.1 V; the volume pot ends of
 // the MD-UV380 22..2070 and the RT3S 23..2020, break 309 / 317, which one image can't tell apart: the higher bottom plus
 // 7 counts of margin, where the RT3S reads unsteadily, the lower top so both reach 100 %, the break between), 7 and 8
-// (the 5 W rows; the Plus 10 W's: its pot 19..2054 / 308 and its own rows)
+// (the 5 W rows; the 10 W radio's: its pot 19..2054 / 308 and its own rows)
 const uvf_variant_t uvf_variant = {
 	.panel_type = { 0, 1, 2, 3 },
 	.panel_rgb = { true, true, true, true },
@@ -128,7 +108,7 @@ static const band_t bands[] = {
 #endif
 };
 
-// The UV380 family's nine levels; the Plus 10 W's top four are 2, 3, 5 and 10 W (hardware-mduv380.md 7)
+// The UV380 family's nine levels; the 10 W radio's top four are 2, 3, 5 and 10 W (hardware-mduv380.md 7)
 #if RFOUNDRY_POWER_10W
 static const char *const power_names[] = { "50mW", "250mW", "500mW", "750mW", "1W", "2W", "3W", "5W", "10W" };
 #define BOARD_NAME	"MD-UV380 10W"
@@ -210,7 +190,6 @@ const board_t board = {
 	.diag_line = uvf_diag_line,
 	.diag_reset = uvf_diag_reset,
 #endif
-	.variant_mismatch = variant_mismatch,
 #if CONFIG_DMR
 	.dmr = &stm32_hrc_dmr,
 #if CONFIG_AIR

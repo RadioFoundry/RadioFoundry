@@ -54,6 +54,7 @@ import { register, backendOf, bundleBackend, allBackends } from "./backends.js";
 import * as diag from "../diag.js";
 import { initReporting, reportLine, reportingActive, errorNotice, reportButton, setAdapter } from "../report.js";
 import * as adapter from "./adapter.js";
+import * as stockline from "./stockline.js";
 import * as crumbs from "./trail.js";
 import { missingApi, kitPanel, kitLine, supportNotices } from "./manual.js";
 import { showBetaNotice } from "./beta.js";
@@ -458,6 +459,24 @@ function optionMismatch(p) {
 		if (v && S.buildOptions?.[o.name] && S.buildOptions[o.name] !== v.id) return [o, v];
 	}
 	return null;
+}
+
+// the option the original firmware version the user picked settles, if it contradicts the one chosen (stockline.js)
+const stockOptionMismatch = (version) => stockline.stockOptionMismatch(buildOptions(), S.buildOptions, version);
+
+// Factory blocks (radios.json flash.factory_blocks) the radio has programmed, read over the debug link while
+// RadioFoundry runs, or null when the board has none or the read failed
+async function readFactoryBlocks(link) {
+	const blocks = S.radio?.flash.factory_blocks || [];
+	if (!blocks.length) return null;
+	try {
+		const out = await stockline.programmedBlocks(blocks, (addr, len) => link.readMem(addr, len));
+		diag.note("factory blocks", out);
+		return out;
+	} catch (e) {
+		diag.note("factory blocks unreadable", { error: String(e.message || e).slice(0, 80) });
+		return null;
+	}
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1541,10 +1560,17 @@ function nowView() {
 		} else if (S.now?.kind === "stock") {
 			const versions = S.radio.flash.stock_versions;
 			detail.append(h("label", {}, t("flash.now.which_version"), " ",
-				h("select", { onchange: (e) => { S.now.version = e.target.value || null; } },
+				h("select", { onchange: (e) => { S.now.version = e.target.value || null; S.now.optionConfirmed = false; draw(); } },
 					h("option", { value: "" }, t("flash.now.version_unknown")),
 					versions.map((v) => h("option", { value: v, selected: S.now.version === v }, v)))),
 			notice(t(S.radio.backup.stock === "none" ? "flash.now.stock_backup_later" : "flash.now.stock_backup_planned"), "info"));
+			const odd = stockOptionMismatch(S.now.version);
+			// the label outranks the version: a radio may run original firmware of the other power (any file updates any
+			// radio), so the user can confirm the chosen image
+			if (odd) detail.append(notice([t("flash.now.stock_option", { version: S.now.version, value: odd[1].title }), h("br"),
+				h("label", {}, h("input", { type: "checkbox", checked: !!S.now.optionConfirmed,
+					onchange: (e) => { S.now.optionConfirmed = e.target.checked; draw(); } }), " ",
+				t("flash.now.stock_option_confirm", { value: odd[0].values.find((v) => v.id === S.buildOptions[odd[0].name])?.title || "" }))], "bad"));
 		} else if (openfwShown()) {
 			detail.append(openfwDetail({ draw, check: checkRFoundry, setRun: (b) => { runBackup = b; } }));
 		}
@@ -1561,7 +1587,8 @@ function nowView() {
 		const skip = (S.now?.kind === "rfoundry" || openfwRecognizedNow()) && !S.backupDone && runBackup;
 		if (S.now) render.stepper?.();	// the steps change when the radio turns out to update over the cable
 		forward(skip ? [button(t("flash.nav.skip_backup"), next, { quiet: true }), runBackup]
-			: button(t("flash.nav.to_codec"), next, { primary: true, disabled: !S.now || (S.now.kind === "rfoundry" && !S.now.probe) }));
+			: button(t("flash.nav.to_codec"), next, { primary: true, disabled: !S.now || (S.now.kind === "rfoundry" && !S.now.probe)
+				|| (S.now.kind === "stock" && !S.now.optionConfirmed && !!stockOptionMismatch(S.now.version)) }));
 	};
 	const status = h("div");
 	async function checkRFoundry() {
@@ -1833,6 +1860,8 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 			const p = S.now?.probe || await probe(link);
 			// the backup task is a use of its own; the backups around an install belong to the install
 			if (S.task === "backup") started = flashStarted({ task: "backup", source: pick, radio: S.board.id, firmware: p.git || "", features: p.features || "" });
+			// the factory blocks over the debug link, before the loader takes the radio
+			const factory = await readFactoryBlocks(link);
 			const t0 = performance.now();
 			bulk = viaLoader() ? f4LoaderReader(link, { stubJson: f4StubJson, reopen: reopenRFoundryPort, board: f4Board(), onHandOver: () => { S.link = null; } }) : null;
 			S.backupParts = await readRadio(link, S.board, S.radio, {
@@ -1844,7 +1873,8 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 			if (S.stock && !codecOnlyFile(S.stock)) S.backupParts.push({ file: "stock-firmware.bin", what: "stock-firmware", addr: 0, data: S.stock.data, complete: true });
 			const after = when === "after";
 			const meta = {
-				radio: { board: S.radio.id, name: S.radio.name, model: S.radio.model, chip: p.chip, version: p.version },
+				radio: { board: S.radio.id, name: S.radio.name, model: S.radio.model, chip: p.chip, version: p.version,
+					...(factory ? { factory_blocks: factory } : {}) },
 				firmware_now: { kind: "rfoundry", git: p.git, codec: p.codec, features: p.features },
 				firmware_before: after && S.now?.kind === "stock" ? { kind: "stock", version: S.now.version, stock_file_sha256: S.stock?.info.sha || null }
 					: after && openfwRecognizedNow() ? { kind: "openfw", git: S.now.git, radio_type: S.now.radioType } : undefined,
@@ -2902,6 +2932,8 @@ function restoreView() {
 		parts.push(panel(t("flash.codec.stock_title"), h("p", {}, t("flash.restore.stock_needed")), stockPickProblem(),
 			filePicker(t("flash.codec.stock_pick"), ".bin,.zip", async (f) => { S.stock = await pickedStock(f); render(); })));
 	else if (S.restoreTarget) {
+		const line = S.restoreTarget === "stock" ? stockline.factoryBlockConflict(S.radio.flash.factory_blocks, S.stock?.info?.known, meta.radio.factory_blocks) : null;
+		if (line) parts.push(notice(t("flash.restore.factory_line", { file: S.stock.info.known, line })));
 		parts.push(bootloaderPanel(t("flash.restore.write_title"), async (key) =>
 			(S.restoreTarget === "rfoundry" || S.restoreTarget === "openfw" ? planInternal(b, S.board) : planStock(S.stock.data, key, S.board, fb())), () => {
 			if (S.fakeRadio && S.restoreTarget === "stock") S.fakeRadio.running = "stock";

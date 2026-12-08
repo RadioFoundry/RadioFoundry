@@ -3,7 +3,7 @@
 
 # MD-UV380 bring-up checklist
 
-The MD-UV380 port (`make BOARD=mduv380`, and `POWER=10w` for an MD-UV390 Plus 10 W) builds, passes its host tests and runs on radios
+The MD-UV380 port (`make BOARD=mduv380`, and `POWER=10w` for a 10 W radio) builds, passes its host tests and runs on radios
 (community testers). This page is the order to try it in, what each stage proves, and what to change when
 it doesn't work. The stage numbers match the unknowns table in [hardware-mduv380.md](../spec/hardware-mduv380.md)
 section 14. Every row names the knob in the source that the likely failure points at.
@@ -45,7 +45,7 @@ line. Until then nothing claims a pass ([features.toml](../../tests/hil/features
 
 1. Back up the radio: the codeplug with the stock CPS, then the whole SPI flash and the internal flash through the
    stub (`rfoundry backup`). The factory calibration is in the SPI flash security registers; RadioFoundry only reads it.
-2. Build: `make BOARD=mduv380` (5 W) or `make BOARD=mduv380 POWER=10w` (Plus 10 W). With a supported TYT or Retevis
+2. Build: `make BOARD=mduv380` (5 W) or `make BOARD=mduv380 POWER=10w` (10 W). With a supported TYT or Retevis
    file in `codecs/` ([codec-mduv380.md](../spec/codec-mduv380.md), "Stock files"), the build also writes `_codec.bin`
    with the codec merged in.
 3. Flash with `rfoundry flash` through the TYT bootloader (PTT and SK1 held at power on) or the web flasher.
@@ -76,7 +76,7 @@ line. Until then nothing claims a pass ([features.toml](../../tests/hil/features
 | Volume 0 at the stop, 100 at the top | `diag` "vol raw" at both ends | unknown 7: `vol_min`, `vol_break`, `vol_max` |
 | SPI flash JEDEC 0xEF4018 | `info` | `flash_uvf.c` (`device`) |
 | Calibration read | `diag` "cal" factory or working | the k factors `uvf_variant.cal_k`, the reader `calibration_uvf.c` |
-| 10 W marker | read security register 3 byte 0x1C on a 5 W and on a Plus 10 W radio (`rfoundry backup` keeps the security registers); the diagnostics warning "This firmware may be for another version of this radio" and `board.variant_mismatch=1` mean a 5 W image read 0xF4 (a 10 W image never warns). The radio transmits either way | unknown 3: the marker is unconfirmed, and one 5 W radio reads 0xF4 (#773), so the byte only warns; a second marker is needed |
+| Factory blocks | save a backup in the web flasher: the backup's `backup.json` lists which OTP blocks are programmed (`radio.factory_blocks`); one block, matching the firmware line on the radio's sticker and its GPS ([hardware-mduv380.md](../spec/hardware-mduv380.md) 13) | the block addresses are unconfirmed: note the line, GPS and blocks in the bring-up record |
 
 ## 4. AT1846S, HR_C6000
 

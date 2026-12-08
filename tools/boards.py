@@ -187,7 +187,12 @@ BOARD_SCHEMA = {
     "status": _req({"level": _req(LEVELS), "summary": _req(str), "release": _req(RELEASES)}),
     "build_options": _opt(("list", {"name": _req(str), "title": _req(str), "help": _req(str),
                                     "values": _req(("list", {"id": _req(str), "title": _req(str), "text": _req(str),
-                                                             "board_name": _req(str)}))})),
+                                                             "board_name": _req(str),
+                                                             # the original firmware versions (flash.stock_versions) this
+                                                             # value's hardware runs, a regular expression matched in full:
+                                                             # the version a user picks settles the option (exactly one value
+                                                             # matches each listed version)
+                                                             "stock_pattern": _opt(str)}))})),
     "ci": _opt({"extra": _req(("list", {"name": _req(str), "make": _req(STR_LIST)}))}),
     "flash": _req({
         "family": _req(tuple(FAMILIES)),
@@ -197,6 +202,12 @@ BOARD_SCHEMA = {
         # a warning the web flasher shows on every step once the radio is picked: a choice the radio can't check itself
         "notice": _opt(str),
         "stock_versions": _req(STR_LIST),
+        # memory blocks the radio's factory programs for one line of its original firmware: before a restore to a
+        # stock file, the web flasher warns when the file's line (stock_pattern, matched in full against the file's
+        # name, as stockfw KNOWN_FILES names it) needs a block the radio left blank while another block is
+        # programmed. what: the line's name for that warning
+        "factory_blocks": _opt(("list", {"addr": _req(int), "len": _req(int), "stock_pattern": _req(str),
+                                         "what": _req(str)})),
         "backup": _req({"stock": _req(("none", "full")), "rfoundry": _req(("none", "full")), "spi_size": _req(int)}),
         # hold: the keys held to enter it, by their key names (the board's KEY_* in lower case, as the drawing's
         # key-<name> ids), for the web flasher's picture; steps stays the instructions
@@ -1404,6 +1415,39 @@ def check(root=ROOT):
             elif ids != mk_ids:
                 bad("build option %s: board.toml has the values %s, board.mk %s_VALUES %s"
                     % (o["name"], ids, o["name"], mk_ids))
+            pats = [(v["id"], v["stock_pattern"]) for v in o["values"] if "stock_pattern" in v]
+            if pats:
+                for vid, pat in pats:
+                    try:
+                        re.compile(pat)
+                    except re.error as e:
+                        bad("build option %s value %s: stock_pattern %r: %s" % (o["name"], vid, pat, e))
+                        pats = []
+                for ver in d["flash"]["stock_versions"] if pats else []:
+                    hits = [vid for vid, pat in pats if re.fullmatch(pat, ver)]
+                    if len(hits) != 1:
+                        bad("build option %s: stock version %r matches %s of the values' stock_pattern, not exactly one"
+                            % (o["name"], ver, hits or "none"))
+        blocks = d["flash"].get("factory_blocks", [])
+        for fb in blocks:
+            try:
+                re.compile(fb["stock_pattern"])
+            except re.error as e:
+                bad("flash.factory_blocks 0x%X: stock_pattern %r: %s" % (fb["addr"], fb["stock_pattern"], e))
+                blocks = []
+        # every stock version belongs to one line: the restore warning names that line's block
+        for ver in d["flash"]["stock_versions"] if blocks else []:
+            hits = ["0x%X" % fb["addr"] for fb in blocks if re.fullmatch(fb["stock_pattern"], ver)]
+            if len(hits) != 1:
+                bad("flash.factory_blocks: stock version %r matches %s, not exactly one block" % (ver, hits or "none"))
+        # the web flasher matches these in JavaScript: only syntax both languages read the same
+        for where, pat in ([("build option %s value %s" % (o["name"], v["id"]), v["stock_pattern"])
+                            for o in d.get("build_options", []) for v in o["values"] if "stock_pattern" in v]
+                           + [("flash.factory_blocks 0x%X" % fb["addr"], fb["stock_pattern"])
+                              for fb in d["flash"].get("factory_blocks", [])]):
+            if re.search(r"\(\?(?![:!=])|\\[AZzGQE]|\(\?<", pat):
+                bad("%s: stock_pattern %r uses syntax JavaScript reads differently: plain groups, (?:, (?! and (?= only"
+                    % (where, pat))
     if not problems:
         # the build view's names are the Makefile's: every build in full, the first one also in the first variant
         bv = build_view(boards, root)
@@ -1577,6 +1621,7 @@ def site_view(boards, root=ROOT):
                  "stock_console": stub.get("stock_console"), "update_mode": b.family["update_mode"],
                  "read_rate": stub.get("read_rate"), "codec_version": d["codec"].get("stock_version"),
                  "build_options": json.loads(json.dumps(d.get("build_options", []))),
+                 "factory_blocks": json.loads(json.dumps(fl.get("factory_blocks", []))),
                  # what no write may touch ([[flash.protect]], site/static/js/flasher/protect.js)
                  "protect": b.protect}
         if "stock_download" in fl:

@@ -120,7 +120,8 @@ export function spiBytes(radio, info, reader = null) {
 	return Math.min(...sizes);
 }
 
-// meta: {radio: {board, name, chip, version}, firmware_now, firmware_before, notes}
+// meta: {radio: {board, name, chip, version, factory_blocks?}, firmware_now, firmware_before, notes}; factory_blocks:
+// which of the board's factory blocks are programmed (stockline.js), never their bytes
 export async function makeBundle(meta, parts, site = {}) {
 	const files = [];
 	const listed = [];

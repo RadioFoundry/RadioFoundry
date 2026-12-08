@@ -1,12 +1,13 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 
-# TYT MD-UV380 hardware (MD-UV390, Retevis RT3S, MD-UV390 Plus 10 W)
+# TYT MD-UV380 hardware (MD-UV390, Retevis RT3S, 5 W and 10 W)
 
-The TYT MD-UV380, the MD-UV390 (the same radio in an IP67 case), the Retevis RT3S and the MD-UV390 "Plus" 10 W radio are
+The TYT MD-UV380, the MD-UV390 (the same radio in an IP67 case) and the Retevis RT3S, in 5 W and 10 W versions, are
 the DM-1701's board family: STM32F405VGT6, HR_C6000, one AT1846S for both bands, a 160 x 128 color LCD on the 8-bit
 8080 bus, a 16 MB SPI NOR flash, a 3-row keypad matrix on the LCD data lines, a quadrature channel encoder, a volume
-potentiometer with the power switch, and USB on OTG_FS. GPS is a factory option ("G" models).
+potentiometer with the power switch, and USB on OTG_FS. GPS is a factory option ("G" models). "Plus" names a firmware line, not
+hardware (section 13).
 
 This file lists **only what differs from the DM-1701**. Everything not mentioned here is as in
 [hardware-dm1701.md](hardware-dm1701.md) (RadioFoundry's working board, `boards/dm1701`), and that file's section 17 already
@@ -28,7 +29,7 @@ DM-1701 spec ([hardware-dm1701.md](hardware-dm1701.md)) and the codec spec ([cod
 
 ## 1. Summary of differences from the DM-1701
 
-| Area | DM-1701 | MD-UV380 / UV390 / RT3S 5 W | MD-UV390 Plus 10 W | Section |
+| Area | DM-1701 | MD-UV380 / UV390 / RT3S 5 W | MD-UV380 / UV390 10 W | Section |
 |---|---|---|---|---|
 | Visible LCD rows | 120 (8 hidden rows) | all 128, no row offset (the vendor images use no offset on either radio, section 4) | as 5 W | 4 |
 | LCD type mapping (sec. reg 3 byte 0x1D) | DM-1701 table; type 2 treated as 3 | MD-UV380 table, always RGB, type 2 kept | as 5 W | 4 |
@@ -89,16 +90,18 @@ on the DM-1701 (`boards/uv380_family`, hardware-dm1701.md 12.4); unchecked on th
 
 ## 3. Pin differences
 
-Only two pins differ, and only on the Plus 10 W:
+Only two pins differ, and only on the 10 W radio:
 
-| Pin | DM-1701 / RT84 / MD-UV380 5 W / RT3S | MD-UV390 Plus 10 W |
+| Pin | DM-1701 / RT84 / MD-UV380 5 W / RT3S | MD-UV380 / UV390 10 W |
 |---|---|---|
 | PC6 | PA band select (low VHF, high UHF) | LCD backlight |
 | PD8 | LCD backlight (PWM by DMA from TIM1) | PA band select |
 
-The 5 W column is reported as PC6 for the VHF/UHF PA switch and PD8 for the backlight (unverified). The backlight
-dimming of writes BSRR of the backlight pin's port, so on the 10 W radio the DMA target is GPIOC instead
-of GPIOD.
+Every 5 W radio, the RT3S and Plus 5 W radios included, uses the 5 W column, and every 10 W radio the 10 W column
+(unverified on a radio). Nothing the firmware can read tells the two apart (section 13), so the `POWER` build option
+sets the column. A 5 W image on a 10 W radio, or the reverse, leaves the display dark (lit only during transmit) and
+switches the PA band filter by the backlight. The backlight dimming writes BSRR of the backlight pin's port, so on
+the 10 W radio the DMA target is GPIOC instead of GPIOD.
 
 Pins those notes list that the DM-1701 spec doesn't (unverified), not used by RadioFoundry today: PB1 AT1846S GPIO0, PB2
 AT1846S GPIO6, PC3 not connected on a stock radio.
@@ -137,13 +140,9 @@ Same bus, controller family, init tables and backlight as [hardware-dm1701.md](h
   vendor values and how that relates to the port's RGB setting; the DM-1701 bench found type 2 with MADCTL 0xE0
   mirrored top to bottom ([hardware-dm1701.md](hardware-dm1701.md) 20), and whether MD-UV380 type 2 panels need it is
   unverified (?).
-- **10 W identification.** Security register 3 byte 0x1C = 0xF4 was reported as the Plus 10 W marker (unverified):
-  nothing confirms the marker, and at least one 5 W radio carries 0xF4 (#773). The port reads the byte at start-up, and
-  a 5 W image warns when the byte is 0xF4. A 10 W image never warns, because the absence of an unconfirmed marker says
-  nothing. Both images transmit either way. The warning is the line "This firmware may be for another version of this
-  radio" at the top of the diagnostics page and `board.variant_mismatch=1` in the debug link's `board` section; an unreadable byte gives no warning. The
-  label on the radio decides which image to install. A wrong image swaps the backlight and the PA band select, so a
-  second marker is still needed before the firmware can refuse one.
+- **5 W or 10 W.** No marker: security register 3 byte 0x1C, once reported as a 10 W marker (0xF4), reads 0xFF on
+  every 10 W radio in the reports (#916, #1001, #1254, #1397), and the only 0xF4 is on a 5 W radio (#773). The label
+  decides (section 13).
 - Backlight: PD8 (5 W) or PC6 (10 W), active high.
 
 [radios.md](radios.md) lists HX8302A (unverified).
@@ -192,7 +191,7 @@ the application (they come from the codeplug).
 
 ## 6. Analog inputs
 
-| Item | MD-UV380 5 W | RT3S | Plus 10 W |
+| Item | MD-UV380 5 W | RT3S | 10 W |
 | --- | --- | --- | --- |
 | Battery, 0.1 V | raw / 40.3 | raw / 40.3 | raw / 40.3 |
 | Volume pot min / max / break | 22 / 2070 / 309 | 23 / 2020 / 317 | 19 / 2054 / 308 |
@@ -218,8 +217,8 @@ firmware's untested estimates):
 | 5 W | VHF | 0.35 | 0.70 | 0.34 | 0.61 |
 | 5 W | 220 MHz | 0.38 | 0.70 | 0.30 | 0.59 |
 | 5 W | UHF | 0.40 | 0.70 | 0.25 | 0.55 |
-| Plus 10 W | VHF / 220 MHz | 0.58 | 0.83 | 0.21 | 0.45 |
-| Plus 10 W | UHF | 0.55 | 0.75 | 0.17 | 0.43 |
+| 10 W | VHF / 220 MHz | 0.58 | 0.83 | 0.21 | 0.45 |
+| 10 W | UHF | 0.55 | 0.75 | 0.17 | 0.43 |
 
 On the 10 W radio the top four levels are 2, 3, 5 and 10 W ([hardware-dm1701.md](hardware-dm1701.md) 7). Measured output (one radio) UHF 1.4 / 2.6 / 5.1 W,
 VHF 1.1 / 2.1 / 4.3 W (unverified).
@@ -242,7 +241,7 @@ Only the power conversion when deriving the working copy differs:
 | Radio | Band | k0 | k1 | k2 | k3 |
 |---|---|---|---|---|---|
 | 5 W | VHF / UHF | 0.63 / 0.72 | 1.00 | 1.00 / 1.05 | 1.10 / 1.25 |
-| Plus 10 W | VHF / UHF | 0.35 / 0.40 | 0.65 / 0.70 | 1.25 / 1.20 | 1.40 / 1.35 |
+| 10 W | VHF / UHF | 0.35 / 0.40 | 0.65 / 0.70 | 1.25 / 1.20 | 1.40 / 1.35 |
 
 The open-firmware CPS calibration window (0x10000, 512 bytes) is served as on the DM-1701.
 
@@ -270,7 +269,7 @@ drives PA9 low, on drives it high and restarts USART1 at the rate found. `boards
 ## 10. USB and model reporting
 
 Same OTG_FS core and descriptors as the DM-1701. The open-firmware CPS radio type is 6 (the DM-1701 reports 8 or 10 by panel color order). RadioFoundry's `tools/cps_client.py` already maps type 6 to "MD-UV380". A single RadioFoundry
-image cannot reliably tell a Plus 10 W radio from a 5 W one: section 4's security register byte gives only a warning.
+image cannot tell a 10 W radio from a 5 W one (section 13).
 Nor can an image tell an MD-UV380 from an RT3S or UV390 (no known model byte) (?).
 
 ---
@@ -316,7 +315,7 @@ application at 0x0800C000), blank model field. TYT names four builds per release
 | P | CSV-GPS | GPS |
 | S | GPS-REC | GPS |
 
-Every supported file's name and hash is in [codec-mduv380.md](codec-mduv380.md), the Plus 10 W builds of 19.74 and
+Every supported file's name and hash is in [codec-mduv380.md](codec-mduv380.md), the 10 W builds of 19.74 and
 219.74 among them. TYT's release notes number the lines: 019.xx without AES, 119.xx AES with 16 groups, 219.xx AES with
 255 groups.
 
@@ -337,12 +336,37 @@ Addresses, tags and checksums, and the extraction recipe: [codec-mduv380.md](cod
 
 | Radio | Difference |
 | --- | --- |
-| MD-UV380 | the base 5 W board |
+| MD-UV380 | the base board |
 | MD-UV390 | the same radio in an IP67 case |
-| Retevis RT3S | rebadged MD-UV380; its own volume pot curve (section 6) |
-| G models | JS-H210 GPS on USART1 / PA9 |
-| MD-UV390 Plus 10 W | PC6 / PD8 swapped, 10 W power tables, security register 3 byte 0x1C = 0xF4 reported (unconfirmed) and also found on a 5 W radio, board layout differs somewhat (unverified) |
+| Retevis RT3S | rebadged MD-UV380; its own volume pot curve (section 6); 5 W only |
 | MD-2017 | trackball, two AT1846S; not covered here |
+
+Each radio above comes in independent options:
+
+| Option | Values | What differs |
+| --- | --- | --- |
+| Power | 5 W, 10 W | 10 W: PC6 / PD8 swapped (section 3), 10 W power tables (section 7). The label on the back says "Output: 10W". TYT names the 10 W original firmware files "10W ...". No FCC grant names a 10 W model |
+| GPS | without, with ("G" models) | JS-H210 GPS on USART1 / PA9 (section 9) |
+| Firmware line | 0xx.xx without AES; "Plus": 1xx.xx AES with 16 groups, 2xx.xx AES with 255 groups | a red "PLUS" sticker and the factory block below; no pin or chip difference known. Plus radios are sold at 5 W and at 10 W (#916 shows a Plus radio labeled 5 W) |
+
+"Plus" says nothing about the power: choose the `POWER` build by the label. The web flasher also asks which original
+firmware version the radio runs; a 10 W version with the 5 W image chosen, or the reverse, stops the install
+(board.toml `stock_pattern`).
+
+**Factory blocks.** The factory programs a 16-byte block in the STM32's OTP area for the firmware line the radio is
+sold with (unverified on a radio):
+
+| OTP block | Line |
+| --- | --- |
+| 0x1FFF7960 | without AES, without GPS |
+| 0x1FFF7950 | without AES, with GPS |
+| 0x1FFF7850 | AES, without GPS |
+| 0x1FFF7860 | AES, with GPS |
+
+A Plus GPS file on a radio sold without AES is reported to hang at start-up, and the other file line fixed it
+(unverified). RadioFoundry doesn't use the blocks. A
+backup saved by the web flasher records which blocks are programmed (never their contents), and a restore to a stock
+file of another line gets a warning (board.toml `factory_blocks`).
 
 ---
 
@@ -355,7 +379,7 @@ there.
 |---|---|---|---|
 | 1 | HSE crystal or bypass | images: crystal, bypass off; the port tries crystal first | USB enumerates on HSE; read which mode started |
 | 2 | Panel types 0-3: MADCTL, RGB / BGR | images: init table and MADCTL per type (section 4); the BGR bit and type 2 orientation open | the boot screen is upright, not mirrored and the right colors; read sec. reg 3 byte 0x1D |
-| 3 | 10 W detection by sec. reg 3 byte 0x1C | open: the marker is unconfirmed, and one 5 W radio reads 0xF4 (#773), so the byte only warns a 5 W image | find a second marker that differs between 5 W and 10 W radios; read sec. reg 3 on both kinds |
+| 3 | 5 W or 10 W from the radio itself | none known: sec. reg 3 byte 0x1C is no marker (section 4) | the label; the original firmware version (section 13) |
 | 4 | Key matrix and side key order | images: matrix as section 5; red / green and the side key order inferred from the DM-1701 image | press each key, compare with section 5 |
 | 5 | Encoder direction | images: same direction as the DM-1701; clockwise and edges per detent open | clockwise = next channel |
 | 6 | Battery divider (40.3) | open: no scale in the images; thresholds are raw counts | compare against a meter |

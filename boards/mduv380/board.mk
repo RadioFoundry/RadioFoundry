@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# TYT MD-UV380 / MD-UV390 / Retevis RT3S (with or without GPS), and the MD-UV390 Plus 10 W: STM32F405VG + HR_C6000 + one
+# TYT MD-UV380 / MD-UV390 / Retevis RT3S (with or without GPS), 5 W and 10 W: STM32F405VG + HR_C6000 + one
 # AT1846S for both bands, the UV380 board family (boards/uv380_family has the code; this directory the radio's own data;
-# docs/spec/hardware-mduv380.md). The Plus 10 W swaps two pins and has its own power tables: a build option, POWER=5w
+# docs/spec/hardware-mduv380.md). The 10 W radio swaps two pins and has its own power tables: a build option, POWER=5w
 # (default) or POWER=10w; C sees RFOUNDRY_POWER_5W / RFOUNDRY_POWER_10W (the Makefile, "Hardware build options")
 PLATFORM   := stm32f4
 BUILD_OPTIONS := POWER
