@@ -93,14 +93,34 @@ static void accept_sync(void)
 	settings_end(hal_millis());
 }
 
+// The start's steps in ms since reset (the debug link's boot.ms): board, storage, settings, codeplug index, radio,
+// host link. A slow start shows which step holds it (a radio's first reads over a slow bus)
+enum { BOOT_BOARD, BOOT_STORAGE, BOOT_SETTINGS, BOOT_CODEPLUG, BOOT_RADIO, BOOT_HOST, BOOT_MARKS };
+static uint16_t boot_ms[BOOT_MARKS];
+
+static void boot_mark(unsigned step)
+{
+	uint32_t now = hal_millis();
+	boot_ms[step] = (uint16_t)(now > 0xFFFFu ? 0xFFFFu : now);
+}
+
+uint8_t app_boot_marks(const uint16_t **ms);
+uint8_t app_boot_marks(const uint16_t **ms)
+{
+	*ms = boot_ms;
+	return BOOT_MARKS;
+}
+
 static void startup_task(void *arg)
 {
 	(void)arg;
 	board_init();
+	boot_mark(BOOT_BOARD);
 	board.display->init();
 	board.display->set_backlight(100);
 	board.input->init();
 	storage_init();			// finishes a codeplug sector rewrite a power cut interrupted
+	boot_mark(BOOT_STORAGE);
 	bool written = false;		// a commit below wrote a new codeplug
 #if CONFIG_CPS_FAST
 	written = cps_fast_resume();	// and a fast codeplug protocol commit (docs/spec/cps-fast.md 7)
@@ -116,9 +136,12 @@ static void startup_task(void *arg)
 	codeplug_accept((cp->cp_flags & SETTINGS_CP_ACCEPTED) != 0);
 	board_rx_ext_set((cp->cp_flags & SETTINGS_CP_RX_EXT) != 0);	// before the radio core checks the stored VFO against the bands
 	settings_end(hal_millis());
+	boot_mark(BOOT_SETTINGS);
 	codeplug_init();
+	boot_mark(BOOT_CODEPLUG);
 	board.radio->init();
 	radio_core_start();
+	boot_mark(BOOT_RADIO);
 	input_start();
 	ui_start();
 #if CONFIG_HOSTLINK
@@ -139,6 +162,7 @@ static void startup_task(void *arg)
 #endif
 	hostlink_start();
 #endif	// after the settings: the host link personality depends on them
+	boot_mark(BOOT_HOST);
 
 	for (;;) {
 		hal_delay_ms(HOUSEKEEPING_MS);
