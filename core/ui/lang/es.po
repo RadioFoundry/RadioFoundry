@@ -5603,6 +5603,11 @@ msgid "{Monitor|MON}"
 msgstr "{Monitor|MON}"
 
 #: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_TALKAROUND"
+msgid "{Talkaround|TLKRND}"
+msgstr "{Directo|DIR}"
+
+#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_DUAL_WATCH"
 msgid "{Dual watch|Dual}"
 msgstr "{Doble escucha|Doble}"

@@ -368,6 +368,7 @@
  "screen.quick_vfo_split": "快捷设置：输入发射频率",
  "screen.home_vfo_tx": "VFO，FM，异频发射中",
  "screen.quick_dmr": "快捷设置，DMR",
+ "screen.quick_fm_no_vox": "快捷设置，FM（无 VOX）",
  "screen.quick_fm_squelch": "静噪",
  "screen.quick_fm": "快捷设置，FM",
  "screen.recent": "最近通话",

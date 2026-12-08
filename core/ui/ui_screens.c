@@ -3669,8 +3669,10 @@ uint8_t ui_quick_kind(int pos, const radio_view_t *v)
 	if (!v->vfo && pos == 3)
 		return QT_TO_VFO;	// a channel's tile 4 copies it to the VFO; the VFO's stays Mode
 	uint8_t kind = v->ch.mode == RADIO_MODE_DMR ? dmr[pos] : fm[pos];
-	if (!CONFIG_VOX && kind == QT_VOX && v->ch.mode == RADIO_MODE_FM)
+#if !CONFIG_VOX
+	if (kind == QT_VOX && v->ch.mode == RADIO_MODE_FM)
 		return QT_TALKAROUND;
+#endif
 	if (v->vfo && (kind == QT_MONITOR || kind == QT_PRIVACY))
 		return QT_SPLIT;	// the VFO's TX frequency; Monitor stays on its key, privacy on channels
 	return kind;
@@ -3692,7 +3694,9 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		[QT_TONE] = TRN(QUICK_LABEL_TONE, "Tone"), [QT_MODE] = TRN(LABEL_MODE, "Mode"),
 		[QT_MONITOR] = TRN(QUICK_LABEL_MONITOR, TEXT_ALT_OPEN "Monitor" TEXT_ALT_NEXT "MON" TEXT_ALT_CLOSE),
 		[QT_VOX] = TRX(WORD_VOX, "VOX"),
+#if !CONFIG_VOX
 		[QT_TALKAROUND] = TRN(QUICK_LABEL_TALKAROUND, TEXT_ALT_OPEN "Talkaround" TEXT_ALT_NEXT "TLKRND" TEXT_ALT_CLOSE),
+#endif
 #if CONFIG_DUAL_WATCH
 		// tile 7 is Dual watch; a zone scan is in Tools > Scan
 		[QT_SCAN] = TRN(QUICK_LABEL_DUAL_WATCH, TEXT_ALT_OPEN "Dual watch" TEXT_ALT_NEXT "Dual" TEXT_ALT_CLOSE),
@@ -3778,11 +3782,13 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 	case QT_VOX:
 		sb_str(&b, v->vox_on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 		return feat(UI_FEAT_VOX) && v->ch.mode == RADIO_MODE_FM;
+#if !CONFIG_VOX
 	case QT_TALKAROUND:
 		if (!v->split_ok)
 			return false;
 		sb_str(&b, ui_split_word(v->split));
 		return true;
+#endif
 	case QT_SCAN:
 #if CONFIG_DUAL_WATCH
 		sb_str(&b, s->dual.on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));

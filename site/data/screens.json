@@ -138,6 +138,12 @@
     "FM"
    ]
   },
+  "quick_fm_no_vox": {
+   "group": "home",
+   "needs": [
+    "FM"
+   ]
+  },
   "quick_fm_squelch": {
    "group": "home",
    "needs": [

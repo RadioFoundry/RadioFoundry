@@ -368,6 +368,7 @@
  "screen.quick_vfo_split": "Impostazioni rapide: digitazione di una frequenza TX",
  "screen.home_vfo_tx": "VFO, FM, in trasmissione con split",
  "screen.quick_dmr": "Impostazioni rapide, DMR",
+ "screen.quick_fm_no_vox": "Impostazioni rapide, FM senza VOX",
  "screen.quick_fm_squelch": "Squelch",
  "screen.quick_fm": "Impostazioni rapide, FM",
  "screen.recent": "Chiamate recenti",

@@ -296,6 +296,9 @@ The Quick VOX tile (FM) turns the `vox` setting to all or off; `vox_on` in the v
 the current channel. On a board without the hook the tile refuses to turn it on ("VOX: not on this radio yet")
 rather than show "VOX on" for a VOX that never keys.
 
+In builds with `CONFIG_VOX=n`, FM Quick Settings key 6 uses the Talkaround/Rev action on eligible repeater channels.
+It shows the current mode and cycles Repeat, Talkaround and Reverse in that order.
+
 ### 3.5 Squelch tail elimination
 
 No reverse burst or tone-loss signal from the other station is acted on yet; closing early on CTCSS loss conflicts

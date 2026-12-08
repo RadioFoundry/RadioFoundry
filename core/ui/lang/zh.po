@@ -5605,6 +5605,11 @@ msgid "{Monitor|MON}"
 msgstr "{监听|MON}"
 
 #: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_TALKAROUND"
+msgid "{Talkaround|TLKRND}"
+msgstr "{直通|DIR}"
+
+#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_DUAL_WATCH"
 msgid "{Dual watch|Dual}"
 msgstr "{双守候|双守}"
