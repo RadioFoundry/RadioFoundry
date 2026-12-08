@@ -863,6 +863,8 @@
  "flash.f4.repick": "The radio reconnected on a new port. Select it again to continue.",
  "flash.f4.repick_button": "Select Radio Port",
  "flash.f4.kept": "Part of the codec shares a flash area with the firmware. That area was saved as {file} first, and the codec is written back unchanged.",
+ "flash.f4.kept_pick": "The install that stopped may have erased the codec bytes in this flash area. Load {file}, the copy saved when that install began, and the install carries on with those bytes put back.",
+ "flash.f4.kept_pick_button": "Load the saved copy",
  "flash.f4.ok": "Installation complete and verified. The radio is restarting.",
  "flash.f4.same": "The radio already has this firmware. It is restarting.",
  "flash.f4.bootloader": "Use Update Mode Instead",

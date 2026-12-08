@@ -2394,6 +2394,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 	const status = h("div");
 	let stub = null;
 	let segs = null;	// what the loader writes (stubSegments), made before the hand-over
+	const keptFrom = new Map();	// sector index => its copy, picked after an install stopped part way (writeImage keptFrom)
 	const openFallback = () => { fallback.open = true; };
 	const install = async () => {
 		const fw = S.firmware;
@@ -2404,7 +2405,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			prog.set(0, 1, t("flash.f4.reading"));
 			// the link check before the first erase, then the one write path; a stop past the first erase carries on
 			// through the same loader (keepWriting), writing only what still differs, the commit word last
-			const r = await keepWriting(stub, () => stub.writeImage(f4Board().owned, segs, {
+			const r = await keepWriting(stub, () => stub.writeImage(f4Board().owned, segs, { keptFrom,
 				// bytes in a rewritten sector that aren't the firmware's (no radio has them since the codec moved): a copy first
 				onKept: async (sec) => {
 					const file = `${S.board.id}_sector${sec.index}_${hex(sec.addr)}.bin`;
@@ -2419,19 +2420,34 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			prog.set(1, 1, t("flash.c7.write.verified"));
 			S.stubResult = t(r.written ? "flash.f4.ok" : "flash.f4.same", r);
 			log.add(S.stubResult);
-			await stub.resetChip();
+			await stub.restartFirmware();	// read from the radio first: never a restart without firmware
 			try { await stub.s.close?.(); } catch (e) { /* gone */ }
 			flashFinished(started);
 			onDone();
 		} catch (e) {
 			flashFinished(started, e);
-			// decided from the radio, not this visit: a loader left running, or a commit word that reads erased, means
-			// the radio may have no complete firmware, and nothing restarts it
-			const noFirmware = stub.touched || (await stub.committed().catch(() => true)) === false;
+			// decided from the radio, not this visit: a commit word that reads erased, or one that can't be read, means
+			// the radio may have no complete firmware, and nothing restarts it (fails closed)
+			const noFirmware = stub.touched || (await stub.committed().catch(() => null)) !== true;
+			if (e.keptNeeded) {
+				// the stopped install may have erased bytes that are not the firmware's: their saved copy, picked here,
+				// puts them back; nothing is written over them without it
+				const { index, addr } = e.keptNeeded;
+				const file = `${S.board.id}_sector${index}_${hex(addr)}.bin`;
+				status.replaceChildren(...h("div", {}, errorNotice(t("flash.f4.failed", { error: errorText(e) })),
+					h("div", { class: "notice action" }, h("p", {}, t("flash.f4.kept_pick", { file })),
+						filePicker(t("flash.f4.kept_pick_button"), ".bin", async (f) => {
+							keptFrom.set(index, f.data);
+							status.replaceChildren();
+							await install();
+						}))).childNodes);
+				S.forward(null);
+				return;
+			}
 			if (e.codecGuard && !noFirmware) {
 				// refused before any erase: the radio leaves the loader and runs its firmware as before
 				let restarted = true;
-				try { await stub.resetChip(); } catch (err) { restarted = false; }
+				try { await stub.restartFirmware(); } catch (err) { restarted = false; }
 				try { await stub.s.close?.(); } catch (err) { /* gone */ }
 				status.replaceChildren(...h("div", {}, errorNotice(t("flash.f4.failed", { error: errorText(e) })),
 					h("p", {}, t(restarted ? "flash.f4.guard_restarted" : "flash.f4.guard_leave")), helpLink()).childNodes);
@@ -2471,7 +2487,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			// doesn't answer is tried again
 			let restarted = false;
 			try {
-				await stub.resetChip();
+				await stub.restartFirmware();
 				restarted = true;
 			} catch (err) { /* gone: try again below */ }
 			if (restarted) {

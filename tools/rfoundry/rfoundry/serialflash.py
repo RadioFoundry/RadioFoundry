@@ -162,9 +162,16 @@ def stub_offered(dev, opener=None):
 
 
 def stub_left_running(dev, board_id, opener=None):
-    """Whether a stub an earlier install left running answers on the cable, configured for board_id (or not yet
-    configured): an install that stopped part way, whose radio has no firmware to answer the debug link. Read only."""
+    """Whether a stub an earlier install left running answers on the cable: an install that stopped part way, whose
+    radio has no firmware to answer the debug link (the caller asks only once the debug link is silent). Only a board
+    the stub serves is probed, with the stub's HELLO frame (02 01 00 00 00 03), which holds no byte the update loader
+    wakes on (0x52), so a radio waiting in update mode stays as it was. A configured stub must serve board_id; an
+    unconfigured one counts only when its HELLO is the universal stub's (the board's chip family) with its RAM inside
+    the chip's SRAM. Read only."""
     st = tool("stubtool")
+    want = st.C7_BOARDS.get(board_id)
+    if want is None:
+        return False
     try:
         port = (opener or open_port)(dev)
     except SerialError:
@@ -180,8 +187,12 @@ def stub_left_running(dev, board_id, opener=None):
             port.close()
         except Exception:
             pass
-    have = radio.v6 and radio.v6["board"]
-    return not have or have == st.C7_BOARDS.get(board_id, {}).get("id")
+    v6 = radio.v6
+    if not v6:
+        return False                            # an older stub: no board or RAM facts to match
+    if v6["board"]:
+        return v6["board"] == want["id"]
+    return st.SRAM[0] <= v6["run"] < v6["stack_top"] <= st.SRAM[1]
 
 
 def choose_route(requested, probe_result, offered, left_running=False):
@@ -264,8 +275,10 @@ def flash_stub(dev, raw, log=print, progress=None, opener=None, board_id=None):
     Returns (sectors written, sectors unchanged)."""
     st = tool("stubtool")
     port = (opener or open_port)(dev)
+    radio = None
     try:
-        radio = st.Radio(port, log=log)
+        # reopen: a USB serial cable that enumerated again mid-install is opened again (stubtool's reconnect)
+        radio = st.Radio(port, log=log, reopen=lambda: (opener or open_port)(dev))
         radio.rfoundry_enter(board=board_id)
         try:
             written, same = st.keep_installing(radio, lambda: radio.write_image(raw, progress=progress), log=log,
@@ -276,14 +289,15 @@ def flash_stub(dev, raw, log=print, progress=None, opener=None, board_id=None):
         except st.DumpError as e:
             raise SerialError("%s. The bootloader is never written: run the same command again, or put the radio in "
                               "update mode (PTT and SK1 at power-on) and use --route bootloader" % e)
-        radio.reset_chip()
+        radio.restart_firmware()               # read from the radio first: never a restart without firmware
     except st.DumpError as e:
         raise SerialError(str(e))
     finally:
-        try:
-            port.close()
-        except Exception:
-            pass
+        for p in {id(port): port, id(getattr(radio, "port", port)): getattr(radio, "port", port)}.values():
+            try:
+                p.close()
+            except Exception:
+                pass
     return written, same
 
 

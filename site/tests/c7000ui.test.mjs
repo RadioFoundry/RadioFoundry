@@ -342,7 +342,7 @@ test("restore: the write logs its range and that the bootloader is unchanged, as
 		errorText: (e) => e.message });
 	const boot = new Uint8Array(C.app_start).fill(0xA5);
 	state.c7 = { log: { add() {}, el: new El("div") }, stream: null,
-		stub: { dump: async () => boot.slice(), ledSequence: async () => {}, resetChip: async () => {},
+		stub: { dump: async () => boot.slice(), ledSequence: async () => {}, resetChip: async () => {}, restartFirmware: async () => {},
 			writeProgram: async (data, start, { onSector }) => {
 				onSector(C.app_start, "todo");
 				onSector(C.app_start, "written");
@@ -697,14 +697,26 @@ test("connect step: the radio's greeting read at the wrong rate is said as a cab
 	assert.equal([forwards.at(-1)].flat().filter(Boolean).at(-1).textContent, "Try Again");
 });
 
-// The page needs the DOM, so its restart path is checked in its source: a loader found left running counts as a stopped
-// install, and no restart reaches a radio whose application's start sector reads blank
-test("loader mode: a left-running loader is touched, and a restart waits for a committed application", () => {
+// The page needs the DOM, so its restart path is checked in its source: a loader found left running says nothing about
+// the flash (read from the radio instead), no restart reaches a radio whose application's start sector reads blank or
+// can't be read, and a refused restart offers Try Again or Install, never Continue, and nothing on a wrong radio
+test("loader mode: a restart waits for a committed application, fails closed, and a refusal has a way on", () => {
 	const src = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
-	assert.match(src, /c\.how = "attach";\s*\n\s*stub\.touched = true;/);
+	assert.doesNotMatch(src, /stub\.touched = true/, "a loader found running is not assumed to hold a stopped install");
 	const fn = src.slice(src.indexOf("async function restartRadio()"), src.indexOf("async function restartRadio()") + 500);
 	const gate = fn.indexOf("committed(C().app_start)"), reset = fn.indexOf("resetChip()");
 	assert.ok(gate > 0 && reset > gate, "the start sector checked before the reset");
-	assert.match(src, /if \(!\(await restartRadio\(\)\)\) return b\.replaceWith\(noFirmwareNotice\(\)\)/);
-	assert.match(src, /if \(await restartRadio\(\)\) return restarted\(\);/);
+	assert.match(fn, /\.catch\(\(\) => null\)\) !== true\) return false/, "a state that can't be read refuses the reset");
+	assert.doesNotMatch(src, /catch\(\(\) => true\)/);
+	const now = src.slice(src.indexOf("const restartNow = async"), src.indexOf("const ready = async"));
+	assert.match(now, /if \(await restartRadio\(\)\) return restarted\(\);/);
+	assert.match(now, /if \(!wrong\) act\(\.\.\.refusedRestartActions\(restartNow\)\)/);
+	assert.doesNotMatch(now, /onReady\(\)/, "a refused restart never continues to the next step");
+	assert.match(src, /wrong_radio[\s\S]{0,300}restartNow\(true\)[\s\S]{0,80}leaveLoaderButton\(undefined, null, true\)/);
+	const acts = src.slice(src.indexOf("function refusedRestartActions"), src.indexOf("function leaveLoaderButton"));
+	assert.match(acts, /flash\.c7\.connect\.try_again/);
+	assert.match(acts, /flash\.task\.install/);
+	const leave = src.slice(src.indexOf("function leaveLoaderButton"), src.indexOf("export function restartView"));
+	assert.match(leave, /if \(!wrong\) box\.append\(\.\.\.refusedRestartActions/);
+	assert.equal((src.match(/await c\.stub\.restartFirmware\(C\(\)\.app_start\)/g) || []).length, 2, "install and restore end through the checked restart");
 });

@@ -306,7 +306,15 @@ class StubRoute(unittest.TestCase):
         st, fake, old_slot, patch = self.radio()
         with patch:
             st.Radio(fake, log=lambda *a: None).rfoundry_enter()
-        self.assertTrue(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: fake))
+        real_hello = st.Radio.hello
+
+        def configured(radio, retries=0):              # the fake runs an older stub: give its HELLO the board
+            r = real_hello(radio, retries)
+            radio.v6 = {"board": st.C7_BOARDS[B.id]["id"], "run": st.SRAM[0], "stack_top": st.SRAM[1]}
+            return r
+        with mock.patch.object(st.Radio, "hello", configured):
+            self.assertTrue(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: fake))
+        self.assertFalse(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: fake), "an older stub: not taken")
         self.assertEqual(sf.choose_route("auto", None, False, True)[0], sf.STUB)
         self.assertEqual(sf.choose_route("bootloader", None, False, True)[0], sf.BOOTLOADER)
         class Silent:
@@ -324,6 +332,51 @@ class StubRoute(unittest.TestCase):
             def close(self):
                 pass
         self.assertFalse(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: Silent()))
+
+    def test_the_left_running_probe_is_narrow(self):
+        """Only a board the stub serves is probed, with a frame the update loader ignores, and an unconfigured stub
+        counts only when its HELLO is the universal stub's with RAM in the chip's SRAM"""
+        st = sf.tool("stubtool")
+        opened = []
+        self.assertFalse(sf.stub_left_running("/dev/fake", "dm1701", opener=lambda dev: opened.append(dev)))
+        self.assertEqual(opened, [], "a board the stub doesn't serve: the port is not even opened")
+        sent = []
+
+        class Port:
+            timeout, baudrate = 0.05, 115200
+
+            def read(self, n=1):
+                return b""
+
+            def write(self, b):
+                sent.append(bytes(b))
+                return len(b)
+
+            def reset_input_buffer(self):
+                pass
+
+            def close(self):
+                pass
+
+        def hello(v6):
+            def h(radio, retries=0):
+                radio.port.write(bytes([0x02, 0x01, 0, 0, 0, 0x03]))
+                radio.v6 = v6
+                return 7, 1024
+            return h
+        good = {"board": 0, "run": st.SRAM[0] + 0x1000, "stack_top": st.SRAM[0] + 0x8000}
+        with mock.patch.object(st.Radio, "hello", hello(good)):
+            self.assertTrue(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: Port()))
+        self.assertTrue(sent and all(0x52 not in b for b in sent), "the probe holds no byte the update loader wakes on")
+        with mock.patch.object(st.Radio, "hello", hello(None)):
+            self.assertFalse(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: Port()),
+                             "an older stub with no board facts: not taken")
+        with mock.patch.object(st.Radio, "hello", hello(dict(good, run=0x20000000, stack_top=0x20008000))):
+            self.assertFalse(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: Port()),
+                             "an unconfigured stub whose RAM is not the chip's: not taken")
+        other = next(b["id"] for k, b in st.C7_BOARDS.items() if b["id"] != st.C7_BOARDS[B.id]["id"])
+        with mock.patch.object(st.Radio, "hello", hello(dict(good, board=other))):
+            self.assertFalse(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: Port()))
 
     def test_a_failed_entry_is_a_serial_error(self):
         st = sf.tool("stubtool")

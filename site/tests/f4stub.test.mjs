@@ -274,7 +274,46 @@ test("a left-running loader: taken over for its own radio, refused for another, 
 	assert.equal(other.touched, false);
 	const same = new F4Stub(radio.serialStream(), { log: quiet, board: boards.dm1701 });
 	await same.takeLeftRunning();
-	assert.ok(same.touched, "a loader found left running counts as a stopped install");
+	assert.equal(same.touched, false, "taken over, the flash is judged from the radio, not assumed");
+	// a healthy radio (committed) whose loader was left running: a damaged link check is the cable notice, firmware intact
+	await same.configure();
+	radio.probeDamage = 1;
+	await assert.rejects(keepWriting(same, () => same.writeImage(fb.f4stub.boards.dm1701.owned, [[APP_BASE, app(6, 0x48000)]])),
+		(e) => e instanceof CableError && e.code === "unreliable");
+	assert.ok(!radio.events.some((e) => e.startsWith("erase")));
+});
+
+test("a refusal passes through keepWriting as itself, once, even on a radio whose install stopped", async () => {
+	const { radio } = await running("dm1701");
+	radio.flash.fill(0xFF, APP_BASE - 0x08000000, APP_BASE - 0x08000000 + 4);	// the commit word erased
+	const s = await enter(radio);
+	let runs = 0;
+	const e = await keepWriting(s, () => { runs++; return s.writeImage(fb.f4stub.boards.dm1701.owned, [[APP_BASE, new Uint8Array(0x1000)]]); }).catch((x) => x);
+	assert.ok(e.refusal && /stack pointer/.test(e.message) && !(e instanceof UncommittedError), String(e));
+	assert.equal(runs, 1);
+	// and the restart out of the loader reads the commit word first: erased, so refused with nothing sent
+	await assert.rejects(s.restartFirmware(), (x) => x.refusal);
+	assert.equal(radio.mode, "stub");
+});
+
+test("a new visit to a radio whose install stopped with a shared sector erased: refused without its saved copy, put back with it", async () => {
+	const owned = [[APP_BASE, 0x08050C44]];
+	const segs = [[APP_BASE, app(4, 0x44000)]];
+	const { radio } = await running("md380");
+	const sec6 = at(radio, 0x08040000, 0x20000).slice();
+	// what a stop right after sector 6's erase leaves: the commit word and sector 6 erased
+	radio.flash.fill(0xFF, APP_BASE - 0x08000000, APP_BASE - 0x08000000 + 4);
+	radio.flash.fill(0xFF, 0x40000, 0x60000);
+	const s = await enter(radio);
+	const err = await keepWriting(s, () => s.writeImage(owned, segs)).catch((e) => e);
+	assert.ok(err.refusal && err.keptNeeded?.index === 6, String(err));
+	assert.ok(!radio.events.some((e) => e.startsWith("erase")), "nothing erased: 0xFF never written over the codec bytes");
+	// another sector's copy (or a copy that doesn't fit the read-back) is refused as well
+	await assert.rejects(s.writeImage(owned, segs, { keptFrom: new Map([[6, new Uint8Array(0x1000)]]) }), (e) => !!e.keptNeeded);
+	await keepWriting(s, () => s.writeImage(owned, segs, { keptFrom: new Map([[6, sec6]]) }));
+	assert.ok(equal(at(radio, 0x08050C44, 0x08060000 - 0x08050C44), sec6.subarray(0x10C44)), "the bytes that are not the firmware's are back");
+	assert.ok(equal(at(radio, APP_BASE, 0x44000), segs[0][1]));
+	assert.equal(await s.committed(), true);
 });
 
 test("the link check reads the bootloader (full blocks even with the application erased) and counts the bytes on the cable", async () => {
@@ -312,8 +351,11 @@ test("install page: Try Again reconnects like the hand-over, and a radio that ma
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const at = src.indexOf("const noFirmware = stub.touched");
 	assert.ok(at > 0, "touched or a commit word that reads erased, from the radio");
-	assert.match(src.slice(at, at + 200), /await stub\.committed\(\)/);
-	assert.match(src.slice(at, at + 400), /if \(e\.codecGuard && !noFirmware\)/, "the codec guard's restart only with firmware in place");
+	assert.match(src.slice(at, at + 200), /await stub\.committed\(\)\.catch\(\(\) => null\)\) !== true/, "a commit word that can't be read counts as none (fails closed)");
+	assert.match(src.slice(at, at + 1600), /if \(e\.codecGuard && !noFirmware\)/, "the codec guard's restart only with firmware in place");
+	assert.match(src.slice(at, at + 1600), /if \(e\.keptNeeded\)[\s\S]*filePicker\(t\("flash\.f4\.kept_pick_button"\)[\s\S]*keptFrom\.set\(index, f\.data\)/, "the saved copy is picked, not guessed");
+	const panelSrc = src.slice(src.indexOf("function stubPanel("), src.indexOf("const repick = () =>"));
+	assert.doesNotMatch(panelSrc, /stub\.resetChip\(\)/, "every restart from the install panel goes through restartFirmware");
 	const again = src.slice(src.indexOf('button(t("flash.f4.again")', at), src.indexOf("{ primary: true }", at));
 	assert.match(again, /await stub\.reconnect\(\)/, "the loader's port again, or the one that came back");
 	assert.match(again, /return repick\(\)/, "a port the page can't open without asking: one click picks it");

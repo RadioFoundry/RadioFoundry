@@ -157,22 +157,27 @@ class RealStubtool(unittest.TestCase):
                 return getattr(time, name)
         fake_serial = type(sys)("serial")
         fake_serial.serial_for_url = lambda *a, **k: Silent()
-        attached = []
+        attached, helloed = [], []
 
         def attach(radio):
             attached.append(radio)
             raise f4stub.F4Error("the stub does not answer on this port")
+
+        def hello(radio, *a, **k):
+            helloed.append(radio)
+            raise stubtool.DumpError("silent")
         logs = []
         tmp = tempfile.mkdtemp()
         img = os.path.join(tmp, "x.bin")
         with mock.patch.dict(sys.modules, {"serial": fake_serial}), \
                 mock.patch.object(stubtool, "time", Clock()), mock.patch.object(f4stub, "time", Clock()), \
-                mock.patch.object(f4stub.F4Radio, "attach", attach), \
+                mock.patch.object(f4stub.F4Radio, "attach", attach), mock.patch.object(f4stub.F4Radio, "hello", hello), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc = stubroute.run(cli.boards.get(stubroute.BOARDS[0]), b"\x00" * 1024, "/dev/x", log=logs.append,
                                stubtool=stubtool)
         self.assertEqual(rc, 1)
-        self.assertEqual(len(attached), 1, logs)        # rfoundry_enter tried a stub an earlier run left running
+        # rfoundry_enter tried a stub an earlier run left running: one HELLO on the port, never the port search
+        self.assertEqual((len(helloed), len(attached)), (1, 0), logs)
         self.assertTrue(any("doesn't answer" in m or "no answer" in m for m in logs), logs)
         os.rmdir(tmp)
 

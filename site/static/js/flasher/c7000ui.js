@@ -319,8 +319,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		try {
 			const stub = mkStub();
 			if (await stub.attach()) {
-				c.how = "attach";
-				stub.touched = true;	// left running: an install may have stopped part way, so nothing restarts it unchecked
+				c.how = "attach";	// whether its flash is complete is read from the radio (committed), not assumed
 				return ready(t("flash.c7.connect.found_stub"), stub);
 			}
 			const link = new Link(c.stream, { timeout: 1200 });
@@ -545,13 +544,14 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		show({ led: "off", screen: c.rfoundry ? "rfoundry" : "any", knob: "cycle" }, notice(t("flash.c7.restart.done"), "ok"), h("p", {}, t(noScreen() ? "flash.c7.restart.wait_noscreen" : "flash.c7.restart.wait")));
 		act(button(t("flash.nav.finish"), () => ctx.reset(), { primary: true }));
 	};
-	// the actions go first: a second click, or Continue, would reach a radio that is already restarting
-	const restartNow = async () => {
+	// the actions go first: a second click, or Continue, would reach a radio that is already restarting.
+	// wrong: the radio is not the one the page was told; a refused restart then stops there, with nothing to go on to
+	const restartNow = async (wrong = false) => {
 		act();
 		if (await restartRadio()) return restarted();
-		// the application's start sector reads blank: an install stopped part way, so the radio stays in loader mode
+		// the application's start sector reads blank or can't be read: the radio stays in loader mode
 		show({ led: "wait", screen: "off" }, noFirmwareNotice());
-		act(button(t("flash.c7.connect.continue"), () => onReady(), { primary: true }));
+		if (!wrong) act(...refusedRestartActions(restartNow));
 	};
 
 	// The stub runs (st answered): the LED, both chips, which radio this is. From here the session holds it
@@ -575,7 +575,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			if (c.model && c.model !== boardId()) {
 				const other = Object.values(S().data.radios).find((r) => r.flash.board === c.model);
 				show({ led: "wait", screen }, notice(t("flash.c7.connect.wrong_radio", { name: S().radio.name, other: other?.name || c.model }), "bad"));
-				return act(restart ? button(t("flash.c7.leave"), restartNow, { primary: true }) : leaveLoaderButton());
+				return act(restart ? button(t("flash.c7.leave"), () => restartNow(true), { primary: true }) : leaveLoaderButton(undefined, null, true));
 			}
 			show({ led: "wait", screen }, h("p", { class: "c7-big" }, h("b", {}, how)),
 				h("dl", { class: "kv-list" },
@@ -625,20 +625,37 @@ function noFirmwareNotice() {
 }
 
 // Leave loader mode: the chip restarts into whatever firmware is in flash. The session forgets its loader and cable.
-// Never a radio whose application's start sector reads blank (an install stopped part way): false then, nothing sent
+// Never a radio whose application's start sector reads blank (an install stopped part way), nor one whose state can't
+// be read (fails closed): false then, nothing sent
 async function restartRadio() {
 	const st = S().c7.stub;
-	if (st && (await st.committed(C().app_start).catch(() => true)) === false) return false;
+	if (st && (await st.committed(C().app_start).catch(() => null)) !== true) return false;
 	try { await st?.resetChip(); } catch (e) { /* the radio may be gone already */ }
 	await dropC7();
 	return true;
 }
 
-// after: what the task records before the step is drawn again (the backup task's finished screen)
-function leaveLoaderButton(label = t("flash.c7.leave"), after = null) {
+// A restart refused (no complete firmware, or a state that can't be read): ask again, or install, which the loader
+// still running carries out. The install starts with this session's loader, so nothing is looked for again
+function refusedRestartActions(retry) {
+	return [button(t("flash.c7.connect.try_again"), () => retry(), { quiet: true }),
+		button(t("flash.task.install"), () => {
+			S().task = "install";
+			S().step = 0;
+			ctx.render();
+		}, { primary: true })];
+}
+
+// after: what the task records before the step is drawn again (the backup task's finished screen). wrong: the radio is
+// not the one the page was told: a refused restart stops there
+function leaveLoaderButton(label = t("flash.c7.leave"), after = null, wrong = false) {
 	const b = button(label, async () => {
 		b.disabled = true;	// one reset: a second click would reach a radio that is already restarting
-		if (!(await restartRadio())) return b.replaceWith(noFirmwareNotice());
+		if (!(await restartRadio())) {
+			const box = h("div", {}, noFirmwareNotice());
+			if (!wrong) box.append(...refusedRestartActions(() => { box.replaceWith(b); b.disabled = false; b.click(); }));
+			return b.replaceWith(box);
+		}
 		after?.();
 		ctx.render();
 	}, { primary: true });
@@ -1274,7 +1291,7 @@ export function writeView() {
 			top.set({ led: "done", screen: screenNow() });
 			fill(status, notice(t("flash.c7.write.ok", { written: res.written, same: res.same }), "ok"));
 			await sleep(1200);
-			await c.stub.resetChip();
+			await c.stub.restartFirmware(C().app_start);	// read from the radio first: never a restart without firmware
 			c.resetAt = Date.now();
 			await busy(false);
 			ctx.next();
@@ -1637,7 +1654,7 @@ export function restoreView() {
 			await c.stub.ledSequence(DONE_LED);
 			top.set({ led: "done", screen: "off" });
 			await sleep(1200);
-			await c.stub.resetChip();
+			await c.stub.restartFirmware(C().app_start);	// read from the radio first: never a restart without firmware
 			await dropC7();
 			// what was written and what was not, in words: a square left "unchanged" on the map alone reads as skipped
 			const slotKept = slotState.same > 0 && !slotState.todo && pm.subarray(slot0, slot1).some((b) => b !== 0xFF);

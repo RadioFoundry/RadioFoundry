@@ -863,6 +863,8 @@
  "flash.f4.repick": "电台在新的端口上重新连接。请再次选择它以继续。",
  "flash.f4.repick_button": "选择电台端口",
  "flash.f4.kept": "部分编解码器与固件共用闪存区域。该区域已先保存为 {file}，编解码器会原样写回。",
+ "flash.f4.kept_pick": "中断的安装可能已擦除此闪存区域中的编解码器字节。请加载 {file}（该次安装开始时保存的副本），安装将在恢复这些字节后继续。",
+ "flash.f4.kept_pick_button": "加载保存的副本",
  "flash.f4.ok": "安装完成并通过校验。电台正在重启。",
  "flash.f4.same": "电台已具有此固件。正在重启。",
  "flash.f4.bootloader": "改用更新模式",

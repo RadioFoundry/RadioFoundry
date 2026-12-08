@@ -863,6 +863,8 @@
  "flash.f4.repick": "La radio si è riconnessa su una nuova porta. Sceglila di nuovo per continuare.",
  "flash.f4.repick_button": "Scegli la porta della radio",
  "flash.f4.kept": "Una parte del codec condivide un'area flash con il firmware. Quell'area è stata prima salvata come {file} e il codec viene riscritto invariato.",
+ "flash.f4.kept_pick": "L'installazione interrotta potrebbe aver cancellato i byte del codec in quest'area flash. Carica {file}, la copia salvata all'inizio di quell'installazione, e l'installazione prosegue rimettendo quei byte al loro posto.",
+ "flash.f4.kept_pick_button": "Carica la copia salvata",
  "flash.f4.ok": "Installazione completata e verificata. La radio si sta riavviando.",
  "flash.f4.same": "La radio ha già questo firmware. Si sta riavviando.",
  "flash.f4.bootloader": "Usa invece la modalità aggiornamento",

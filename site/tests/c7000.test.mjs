@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { crc32, equal, sha256 } from "../static/js/flasher/bytes.js";
 import { decodeBlock, encodeBlock } from "../static/js/flasher/lz4.js";
-import { Stub, stubImages, StubError, DONE_LED, univFits, univLayout, romSignOffs, keepWriting, UncommittedError } from "../static/js/flasher/stub.js";
+import { Stub, stubImages, StubError, DONE_LED, univFits, univLayout, romSignOffs, keepWriting, UncommittedError, refusal, isTransport } from "../static/js/flasher/stub.js";
 import { CableError, Link, probe } from "../static/js/flasher/link.js";
 import * as c7 from "../static/js/flasher/c7000.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options } from "../static/js/flasher/fakec7000.js";
@@ -641,7 +641,7 @@ test("keepWriting: a failed reconnect uses a try, the count is real, and the err
 		let runs = 0, reconnects = 0;
 		const stub = { touched: true, reconnect: async () => { if (++reconnects <= fails) throw new StubError("connect the radio again, then switch it off and on"); } };
 		const logs = [];
-		const res = await keepWriting(stub, async () => { if (++runs === 1) throw new StubError("the device has been lost"); return "done"; },
+		const res = await keepWriting(stub, async () => { stub.runWrote = true; if (++runs === 1) throw new Error("the device has been lost"); return "done"; },
 			{ tries, log: (m) => logs.push(m) }).catch((e) => e);
 		if (want === "done") {
 			assert.equal(res, "done", "a second reconnect within the budget carries on");
@@ -654,6 +654,42 @@ test("keepWriting: a failed reconnect uses a try, the count is real, and the err
 		assert.doesNotMatch(res.message, /switch it off/, "no reconnect advice in the final message");
 		assert.match(res.cause.message, /device has been lost/);
 	}
+});
+
+test("keepWriting: a refusal passes through as itself, and only a link fault after this run's first write is tried again", async () => {
+	const stub = { touched: true, reconnect: async () => { reconnects++; } };
+	let reconnects = 0, runs = 0;
+	const refused = refusal("refusing to write outside the application area", { codecGuard: true });
+	const got = await keepWriting(stub, async () => { runs++; throw refused; }).catch((e) => e);
+	assert.ok(got === refused && got.codecGuard, "the refusal itself, its flags kept");
+	assert.equal(runs, 1);
+	// the link drops before this run erased anything: no retry, the radio may still have no firmware
+	runs = 0;
+	const early = await keepWriting(stub, async () => { runs++; throw new Error("the device has been lost"); }).catch((e) => e);
+	assert.ok(early instanceof UncommittedError && runs === 1 && reconnects === 0, String(early));
+	// a check that fails after a write (the radio's own answer, not the link): no retry either
+	runs = 0;
+	const answer = await keepWriting(stub, async () => { runs++; stub.runWrote = true; throw new StubError("0xc000: the sector reads back wrong after 3 writes"); }).catch((e) => e);
+	assert.ok(answer instanceof UncommittedError && runs === 1 && /reads back wrong/.test(answer.message), String(answer));
+	assert.ok(isTransport(new Error("the device has been lost")) && isTransport(Object.assign(new StubError("no clean reply"), { transport: true })));
+	assert.ok(!isTransport(new StubError("refused")));
+});
+
+test("the link check reads the bootloader area below the application, full sectors on a rerun too", async (t) => {
+	const { r } = await radio("rfoundry", { stubWrite: true });
+	t.after(() => r.stop());
+	r.powerOn();
+	await new Promise((ok) => setTimeout(ok, 800));
+	const s = new Stub(r.stream, { log: quiet });
+	await s.enterFromRFoundry(stubs.image);
+	await s.configure(C.boards.dm1801pro.stub_board, C.led);
+	r.progmem.fill(0xFF, C.app_start, C.app_start + 0x10000);	// a stopped install: the application's start reads blank
+	r.progmem.set(Uint8Array.from({ length: 0x8000 }, (_, i) => (i * 7 + 3) & 0xFF), 0x1000);
+	const moved = await s.linkBlocks(8);
+	assert.ok(moved >= 8 * 4096, `${moved} bytes for 8 sectors`);
+	// the restart out of the loader reads the start sector first: blank, so it is refused and nothing is sent
+	await assert.rejects(s.restartFirmware(C.app_start), (e) => e.refusal && /no complete firmware/.test(e.message));
+	assert.equal(r.state, "stub");
 });
 
 test("protocol 7 writes a sector in one request and checks its read-back CRC; protocol 6 keeps the SPI path", async (t) => {

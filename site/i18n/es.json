@@ -863,6 +863,8 @@
  "flash.f4.repick": "La radio se reconectó en un puerto nuevo. Selecciónalo de nuevo para continuar.",
  "flash.f4.repick_button": "Seleccionar puerto de la radio",
  "flash.f4.kept": "Parte del códec comparte un área de flash con el firmware. Esa área se guardó primero como {file}, y el códec se vuelve a escribir sin cambios.",
+ "flash.f4.kept_pick": "La instalación que se detuvo puede haber borrado los bytes del códec en esta área de flash. Cargue {file}, la copia guardada al empezar esa instalación, y la instalación continúa con esos bytes restaurados.",
+ "flash.f4.kept_pick_button": "Cargar la copia guardada",
  "flash.f4.ok": "Instalación completada y verificada. La radio se está reiniciando.",
  "flash.f4.same": "La radio ya tiene este firmware. Se está reiniciando.",
  "flash.f4.bootloader": "Usar el modo de actualización",

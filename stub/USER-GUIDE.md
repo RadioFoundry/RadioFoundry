@@ -96,7 +96,8 @@ works. Do not unplug the cable or remove the battery during the write. If the li
 reconnects to the loader and carries on from the last finished step, up to three tries. If the install still fails, the radio has no
 complete firmware: leave the radio on and connected (the loader holds its power) and run the same command again. The
 command finds the loader still running and finishes the install, with no keys and no power cycle. Only a radio that was
-switched off needs update mode and `tools/serial_loader.py`. A build for the **DM-1801 Pro** was
+switched off needs update mode and `tools/serial_loader.py`. A refusal (a wrong image, the wrong radio, a protected
+area) is never tried again: the tool stops with the reason at once. A build for the **DM-1801 Pro** was
 tested this way **[confirm on the DM-32UV, which also keeps codec data in the program flash]**. Use a raw RadioFoundry `.bin`
 (linked for 0x0300C000), not a stock firmware file.
 

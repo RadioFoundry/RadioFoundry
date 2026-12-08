@@ -359,19 +359,36 @@ reply stops the install with nothing erased or written, and the message names th
 the computer, with no USB extension cable or hub. The check is shared with the HR_C7000 stub (`stubtool.check_link`,
 `stub.js` `checkLink`).
 
-**Carrying on.** The stub runs from RAM and holds the power latch, and a lost link doesn't reset it, so a failure after
-the first erase is not the end. The host reconnects (HELLO, or the port that came back) and runs the same write again:
-the first run's plan stays (a sector the stop left erased would read wrong, so the bytes kept from a shared sector
-come from that plan, or on a new command from the copy saved before the first erase), only the sectors that still
-differ by SUMS are written, and the commit word stays last. Three
-tries in all, and a reconnect that fails uses one (`stubtool.keep_installing`, `stub.js` `keepWriting`). After the last the message says the radio has no
-complete firmware, not to switch it off, and to run the same command again. A rerun finds no debug link but a stub
-that answers HELLO: `rfoundry_enter` takes the stub over when the board in its record is the one `--board` names
-(another board is refused before anything is sent), and `rfoundry flash` takes the stub route. Whether the flash may be
-incomplete is read from the radio, never from the session alone: a stub found left running, or a commit word that
-reads erased, counts as a stopped install. Then a failed link check is no "nothing was erased" message, and nothing
-restarts the radio (the web flasher and `--boot reset` included) until the commit word is written. The web flasher
-keeps the stub running on such a failure and offers Try Again, which reconnects to the loader's port first.
+**Carrying on.** The stub runs from RAM and holds the power latch, and a lost link doesn't reset it, so a link fault
+after the first erase is not the end. The host reconnects (HELLO, or the port that came back) and runs the same write
+again: the first run's plan stays (a sector the stop left erased would read wrong, so the bytes kept from a shared
+sector come from that plan), only the sectors that still differ by SUMS are written, and the commit word stays last.
+Three tries in all, and a reconnect that fails uses one (`stubtool.keep_installing`, `stub.js` `keepWriting`).
+
+| Failure | Retried |
+|---|---|
+| A link fault (port gone, a frame lost or damaged, no clean reply) after this run's first erase | yes |
+| A refusal (wrong image or radio, a protected or codec sector, no board record), at any time | no, passed on with its own text |
+| Anything else on a radio that may have no complete firmware | no, reported as an uncommitted install |
+
+After the last try the message says the radio has no complete firmware, not to switch it off, and to run the same
+command again. A rerun finds no debug link and sends one short HELLO on the same port, with no port search: a stub
+that answers is taken over when the board in its record is the one `--board` names (another board is refused before
+anything is sent), and `rfoundry flash` takes the stub route. Whether the flash may be incomplete is read from the
+radio, never from the session or from a stub found running: a commit word that reads erased counts as a stopped
+install. Then a failed link check is no "nothing was erased" message, and nothing restarts the radio (the web flasher
+and `--boot reset` included) until the commit word is written. A commit word that can't be read refuses the restart
+too. The web flasher keeps the stub running on such a failure and offers Try Again, which reconnects to the loader's
+port first.
+
+**Saved sectors on a new command.** A copy saved in step 3 is named for the board, the chip's unique ID (12 bytes at
+0x1FFF7A10) and the sector, and never overwritten. Before the first erase the host writes an install marker beside the copy
+(`<board>_<uid>_install.json`, the copies this install saved) and removes the marker once the commit word verifies. A
+new command on an uncommitted radio takes a shared sector's bytes from the copy the marker names, and only when the
+flash differs from that copy in erased bytes alone. Without a marker, a copy for this radio that the flash would match
+is not taken by date: the host refuses before any erase and asks for the right file (`--kept FILE`). A `--kept` file
+named for another radio or sector is refused. The web flasher, which can't read the downloaded copy back, refuses to
+write over a shared sector on an uncommitted radio until the copy is picked.
 The radio's screen shows "Do Not Power Off" / "Exit with the PC" while the stub runs.
 
 A request in steps 5 and 6 that gets no clean reply (lost, cut or damaged, not a refusal) is not the end of the

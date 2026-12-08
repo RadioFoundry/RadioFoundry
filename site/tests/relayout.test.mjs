@@ -240,7 +240,7 @@ test("the page: a move takes a copy only when this browser keeps it, through the
 	assert.match(route, /codecMoves\(\)\)/);
 	assert.doesNotMatch(route, /stored/);
 	assert.match(src, /stockfw\.extract\(S\.stock\.data, await getKey\(S\.board\)/, "the loader route takes the codec from the stock file");
-	assert.match(src, /e\.codecGuard[\s\S]{0,200}resetChip/, "a codec guard refusal restarts the radio out of the loader");
+	assert.match(src, /e\.codecGuard && !noFirmware[\s\S]{0,200}restartFirmware\(\)/, "a codec guard refusal restarts the radio out of the loader, through the checked restart");
 	// the move's codec is settled before the radio is handed to the loader, so a refusal leaves it as it was
 	const go = src.slice(src.indexOf("const go = button(t(\"flash.f4.go\")"));
 	assert.ok(go.indexOf("stubSegments(") > 0 && go.indexOf("stubSegments(") < go.indexOf("enterFromRFoundry("));
