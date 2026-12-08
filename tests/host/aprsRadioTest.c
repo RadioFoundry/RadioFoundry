@@ -2409,6 +2409,8 @@ static void test_msg_poll(void)
 }
 #endif
 
+void input_switch_hold(uint16_t zone_index) { (void)zone_index; }
+
 // The serial port and KISS over TCP share one decoder: the source mid-frame keeps it, the other's bytes are dropped,
 // and a source taking it over never passes on part of a frame. TXDELAY frames: decoded, then ignored
 static void test_kiss_shared_decoder(void)

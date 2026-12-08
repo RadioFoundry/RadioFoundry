@@ -496,7 +496,7 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 		radio_req_channel_step((int8_t)a[0]);
 		break;
 	case DL_OP_ZONE_POS:
-		radio_req_zone_pos(get16(a));
+		radio_req_host_zone_pos(get16(a));
 		break;
 	case DL_OP_ZONE:
 		radio_req_zone(get16(a));
