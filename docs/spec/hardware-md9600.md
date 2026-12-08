@@ -797,6 +797,45 @@ test is in 19.3.
 models report V5, and it has the simplest IF path. V1/V2 come next (SKY72310: the driver exists from the MD-380). V4
 last (unidentified synthesizer, needs its power-on quirk).
 
+### 16.1 V4A / V5 as the aftermarket firmware drives it
+
+The open V4A / V5 reports are DMR transmit dropping out (#750) and only low power (#1535), and every radio
+RadioFoundry's RF timing was measured on is V1-V3 (19.8). The aftermarket firmware's V5 build
+(release R20260131, source read outside this repository; facts only, no code) is reported to transmit DMR without
+dropouts on V5 boards, including on the submitter's radio. This is how it drives the V5-specific parts, set against
+what RadioFoundry does today. None of it is measured here; each line is a candidate for the tests in 17 (rows 27-31).
+
+| Step | Aftermarket firmware, V5 build | RadioFoundry today (19.8) |
+|---|---|---|
+| LMX2571 on every tune (receive LO and transmit carrier) | the reset word (R0 = 0x2000) first, then R0 = 0x003E, R4, R1, R2, R3, R5, R6, R7, R8, R41, R42, then R0 = 0x003F and R0 = 0x003E (calibration). The same register values as 5.3. No wait anywhere: none after the reset, none after the calibration | the reset word once per power-up only (5.3), then the words without it; 2 ms receive settle, 12 ms transmit settle |
+| VCO supply lines on a tune | only the tuned band's VCO_VCC is written (low for TX, high for RX); the other band's line keeps its level | the band's line low for TX and the other band's set high |
+| IF route lines (PE13 / PE14) and bandwidth lines (PE11 / PE12) | written only by the receive IF set-up: the receiving band's route high, the other low. A transmission never touches them, so the receiving band's route stays high on air | both routes low for the whole transmission (as read from V26.45), back on in receive |
+| C5 supplies | both on from power-up, never switched for a transmission | the other band's C5 off while one band transmits (V4, V4A / V5) |
+| R5 supplies | both off for a transmission, both on in receive | the same |
+| First DMR burst | the whole transmit set-up runs inside the RF TX interrupt: the tune above (with its reset), both R5 off, the band's T5 on and the other off, RF_APC_SW on, DAC2 already at the level's drive. The PA comes up with the synthesizer still locking, with no settle time at all | the prepare hook tunes at the start of the transmission and the task waits the 12 ms transmit settle plus 1 ms |
+| Every later burst | at the RF TX interrupt itself: the band's T5 and RF_APC_SW on together, DAC2 left at the drive (no ramp, no floor). At the timeslot interrupt, once the burst has been on for at least 20 ms: RF_APC_SW off, both T5 off. The synthesizer stays on the carrier the key-up rule (`keyup_cfg`, `PA_KEYUP_FIXED`): T5 at `pa_us` before the first symbol (UHF 800 us, VHF 1236 us) and the loop 500 us before that, from the band's floor drive. The RF TX interrupt comes 2550 us before the first symbol, so T5 goes on about 1.75 ms (UHF) or 1.3 ms (VHF) later than in the aftermarket firmware. Timed ramp down at the last symbol's end |
+| HR_C6000 RF_TX_INTER (page 4, 0x12) | 0x0C from the page 4 burst at init (4.4), never changed | the same, 15 steps only while an SFR runs |
+| Return to receive | RF_APC_SW off, both T5 off, both R5 on, the receive tune above (with its reset), the IF lines, then the HR_C6000 reference tune offset written again: without it the receiver sits noticeably off frequency after a transmission | 19.8 receive column, no reset word |
+| PA drive per level | DAC2 straight from the factory rows on every revision: 5 W = row 0, 10 W = row 1, 25 W = row 2, 40 W = row 3, each interpolated between calibration points. The levels under 5 W are a fixed fraction of the row 0 drive (UHF about 0.41 to 0.64, VHF about 0.82 to 0.90). No floor, no check of the rows' shape | fixed drives under 25 W and a row shape measured on one V1-V3 radio (5.6); a level whose rows don't fit that shape is refused (#741) |
+| RSSI | -155 dBm + raw / 1.95 on both bands | the same (5.7) |
+
+What it suggests, still unverified on a radio:
+
+- **#750 (V5 DMR transmit drops out, FM transmit fine).** FM survives a slow or kicked synthesizer far better than
+  4FSK does, so the per-burst key-up is the first suspect. The aftermarket firmware switches T5 and the loop about
+  2.5 ms ahead of the first symbol in every burst, 1.3 to 1.75 ms earlier than RadioFoundry, which leaves the LMX2571
+  loop (external VCO) more time to settle after the transmitter supply step. RadioFoundry's key-up constants come from
+  a V1-V3 SKY72310 board; 19.8 already says the SFR's 0.6 ms holds for V1-V3 only. This one can be tried without a
+  build: RADIO op 37 (`rfoundry_debug.py radio pa-keyup`) sets `pa_us` in RAM, up to the board's limit
+  (`pa_keyup.limits`). The IF route lines are the second suspect: the working firmware leaves one high on air,
+  RadioFoundry drops both.
+- **#1535 (V4A only low power).** The aftermarket firmware takes every level from the radio's own factory rows and
+  checks nothing. RadioFoundry's levels from 25 W up depend on the rows fitting a shape measured on a V1-V3 radio. A
+  V4A / V5 board whose rows differ would get its higher levels refused, which matches "only low power".
+- The 12 ms transmit settle (from V26.45) is not what the aftermarket firmware needs: it keys the PA straight after
+  the words on the first burst. Shortening it is not a fix by itself, only a hint that the lock is fast and that the
+  trouble sits in the burst key-up or the lines around it.
+
 ---
 
 ## 17. Unknowns that need a radio
@@ -829,6 +868,11 @@ last (unidentified synthesizer, needs its power-on quirk).
 | 24 | The V1-V3 per-channel reference divider setting (5.3) | Retune across a band on V1-V3 |
 | 25 | Receiver probe thresholds per revision (section 19.3) | Noise readings per revision with the probe words |
 | 26 | Synthesizer settle times, the APC ramp, the PA drive rows and the squelch thresholds as RadioFoundry uses them (19.8) | Scope the synthesizer and PA lines on a retune and a key-up; power meter per level |
+| 27 | V4A / V5 DMR burst key-up (#750, 16.1): does T5 earlier in the burst cure the dropouts | V5 on UHF into an MMDVM hotspot at the lowest power: the BER and the voice frames per call with the board's `pa_us` (800), then 1300, 1800 and the limit (`rfoundry_debug.py radio pa-keyup`, RAM only). SDR: the carrier's frequency over each burst's first 2 ms. Then VHF |
+| 28 | V4A / V5 IF route lines on air (16.1): does one route high during a transmission change DMR transmit | The same BER test with the receiving band's route left high, as the aftermarket firmware does, against both low |
+| 29 | V4A / V5 LMX2571 reset on every tune (16.1): needed for a clean lock after a receive-to-transmit switch | The same BER test with the reset word ahead of each tune's words; SDR carrier error on the first burst |
+| 30 | V4A / V5 other band's C5 during a transmission (16.1) | The same BER test with both C5 on |
+| 31 | V4A / V5 factory PA rows against the V1-V3 shape (5.6, #1535) | The `power` view's `tx_drive` per level and the support file's PA rows from a V4A / V5 radio; which levels are refused; wattmeter per level with `tx_drive` |
 
 ## 18. Sources
 
@@ -840,6 +884,7 @@ last (unidentified synthesizer, needs its power-on quirk).
 | [passion-radio] | https://www.passion-radio.com/mobile/md9600-505.html | Retailer (F) |
 | [TYT] | https://www.tyt888.com/download.html (2026-10-12: CPS 1.27, 1.33, 1.43 and a product photo; no firmware) | Vendor |
 | | TYT stock firmware V06.09 and V16.45 ("firmware for PLL1590"), kept outside the repository; container headers and literal constants only | Vendor files |
+| | The aftermarket firmware's MD-9600 source, release R20260131 (V5 build), read outside this repository for 16.1; facts only, no code | Aftermarket firmware |
 | [FCC] | FCC ID POD-DMR3, https://fccid.io/POD-DMR3 |  |
 | [SKY] | Skyworks SKY72310-11 data sheet |  |
 | [ST] | STM32F405 data sheet, RM0090 |  |
