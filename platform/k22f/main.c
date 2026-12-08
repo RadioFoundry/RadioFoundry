@@ -18,6 +18,11 @@ int main(void)
 	NVIC_SetPriorityGrouping(0);	// all 4 bits preemption (FreeRTOS needs this)
 	k22f_time_init();
 #if CONFIG_WATCHDOG
+#if defined(K22F_BOOT_GUARD)
+	// Bench build: after a watchdog, lockup or software reset this start runs without the watchdog, so a reset loop
+	// ends after one round and the debug link can read why
+	if ((k22f_reset_cause() & ((1u << 5) | (1u << 9) | (1u << 10))) == 0)
+#endif
 	hal_watchdog_start();		// the LPO's clock: unaffected by the clock switch below
 #endif
 	board_early_init();		// the clock switch keeps the time base going (time.c)
