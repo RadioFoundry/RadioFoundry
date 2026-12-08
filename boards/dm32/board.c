@@ -33,10 +33,12 @@ static const band_t bands[] = {
 	{ 65000000, 108000000, false },		// the broadcast band, on the RDA5807M (airband-and-broadcast.md 4)
 #endif
 #if CONFIG_RX_EXT
-	// Receive only past the rated bands, while the user turns it on: the FD6818 band table (hardware-dm32.md 8.3). Keep these last
+	// Receive only past the rated bands, while the user turns it on: where 12 dB SINAD needs -85 dBm or less
+	// (hardware-dm32.md, Receive past the rated bands). Keep these last
 	{ 16000000, 65000000, false },
-	{ 174000000, 400000000, false },
-	{ 480000000, 740000000, false },
+	{ 174000000, 250000000, false },
+	{ 280000000, 400000000, false },
+	{ 480000000, 620000000, false },
 #endif
 };
 
@@ -104,7 +106,7 @@ const board_t board = {
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 #if CONFIG_RX_EXT
-	.rx_ext_count = 3,
+	.rx_ext_count = 4,
 	.rx_ext_on = &rx_ext_on,
 #endif
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
