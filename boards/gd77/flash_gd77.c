@@ -266,6 +266,11 @@ void gd77_flash_late_init(void)
 {
 	gd77_inplace_set_writes(false);
 #if CONFIG_GD77_CODEPLUG_WRITE
+#if defined(K22F_BOOT_GUARD)
+	if (k22f_reset_cause() & ((1u << 5) | (1u << 9) | (1u << 10))) {
+		return;		// bench build: see platform/k22f/main.c
+	}
+#endif
 	uint8_t b[GD77_EEPROM_PAGE];
 	if (!gd77_storage_inplace(gd77_flash.map) || !gd77_eeprom_present() ||
 	    !gd77_eeprom_read(GD77_REWRITE_PTR, b, 4) || (le32(b) != 0 && le32(b) != 0xFFFFFFFFu) ||

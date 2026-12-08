@@ -14,8 +14,22 @@
 #include "bus/spi_gpio/spi_gpio.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#if CONFIG_WATCHDOG
+#include "app/watchdog.h"
+#endif
 
 static k22f_status_t status[GD77_BUS_COUNT];
+
+// The software buses keep the CPU in busy waits: the start task's first storage reads over I2C bus A (the EEPROM at
+// 100 kHz) and the data flash hold it for several seconds before the idle task runs once (8 s measured on a radio,
+// 2026-12-08), past the watchdog's hang check. Each task-level transaction feeds it instead (watchdog.h
+// watchdog_kick), as the NAND drivers' long loops do; a transaction itself is milliseconds at most
+static void bus_busy(void)
+{
+#if CONFIG_WATCHDOG
+	watchdog_kick(hal_millis());
+#endif
+}
 
 // A set of choices the pins can't carry (bus_cfg.h) leaves every bus refusing
 static bool cfg_valid(void)
@@ -127,6 +141,7 @@ bool i2c_a_write(uint8_t addr7, const uint8_t *data, uint32_t n)
 	if (i2c_a == NULL || !lock()) {
 		return false;
 	}
+	bus_busy();
 	i2c_a_busy = true;
 	bool ok = i2c_a->write(i2c_a->ctx, addr7, data, n);
 	i2c_a_busy = false;
@@ -139,6 +154,7 @@ bool i2c_a_write_read(uint8_t addr7, const uint8_t *w, uint32_t wn, uint8_t *r, 
 	if (i2c_a == NULL || !lock()) {
 		return false;
 	}
+	bus_busy();
 	i2c_a_busy = true;
 	bool ok = i2c_a->write_read(i2c_a->ctx, addr7, w, wn, r, rn);
 	i2c_a_busy = false;
@@ -209,6 +225,7 @@ static bool nor_xfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
 	if (status[GD77_BUS_NOR] != K22F_OK) {
 		return false;
 	}
+	bus_busy();
 	spi_gpio_xfer(&soft_nor, tx, rx, len);
 	return true;
 }
