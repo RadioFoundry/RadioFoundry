@@ -52,9 +52,10 @@
 #ifndef GD88_TX_TONE_GAIN
 #define GD88_TX_TONE_GAIN	BK4819_TONE_GAIN_STOCK
 #endif
-// The main chip's PA gain (0..15) on a part that takes one per transmission (FD6818): the top, as a BK4819's fixed
-// level. The power is set by the PA after it (B's DAC B)
-#define MAIN_PA_GAIN		15u
+// The main chip's PA gain (0..15) on a part that takes one per transmission (FD6818): FM takes the page's value for the
+// frequency segment (gd88_cal_main_pa); DMR and a BK4819 the top, as the BK4819's fixed level. The power is set by the
+// PA after it (B's DAC B)
+#define MAIN_PA_GAIN		GD88_MAIN_PA_MAX
 // AFSK at level 50 on a BK4819 main: about 3 kHz peak (aprs.md 5.2) through 0x40's deviation scale
 // (bk4819_tone_deviation), not the tone's gain (the voice word gave 4.8 kHz at any gain from 13 to 48). The deviation
 // rises about 10 Hz per count from GD88_AFSK_DEV_ZERO (SDR bench, 0x448 to 0x4D9); level 50 adds GD88_AFSK_DEV_SPAN
@@ -727,7 +728,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	fm_off_us = plan.off_us;
 	fm_top = gd88_cal_tx_plan(hz, GD88_POWER_LEVELS - 1u, &top) ? top.pa : 0u;
 	// Deviation and sub-audio words while the chip still receives
-	rf_main->ops->tx_prepare(rf_main->chip, sh_tone(tone.type), tone.value, hz, MAIN_PA_GAIN);
+	rf_main->ops->tx_prepare(rf_main->chip, sh_tone(tone.type), tone.value, hz, main_is_bk4819() ? MAIN_PA_GAIN : gd88_cal_main_pa(hz));
 
 	// Receive audio muted at the chip, then the speaker off
 	rf_main->ops->af(rf_main->chip, SUPERHET_AF_MUTE);

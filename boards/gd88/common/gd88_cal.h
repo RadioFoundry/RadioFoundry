@@ -60,6 +60,10 @@ uint16_t gd88_cal_zero(uint32_t hz);
 #define GD88_APC_STEPS		180u
 #define GD88_APC_STEP_US	4u
 uint16_t gd88_apc_level(uint16_t target, uint16_t step);
+// An FD6818-family main chip's PA gain (0..15) at hz: the page's byte for the calibration point at or below hz (a step
+// at each point, no interpolation), clamped to GD88_MAIN_PA_MAX; that top without a page
+#define GD88_MAIN_PA_MAX	15u
+uint8_t gd88_cal_main_pa(uint32_t hz);
 // Squelch open threshold for level 0..9, in dB below 0 dBm at the main chip (bk4819_squelch_rssi(-v, 2))
 uint8_t gd88_cal_squelch_db(uint32_t hz, uint8_t level);
 // An FD6818-family main chip's readings as a noise value on the squelch's scale (radio_squelch.h). Its noise reading

@@ -203,6 +203,25 @@ static void test_squelch(void)
 
 }
 
+static void test_main_pa(void)
+{
+	gd88_cal_load(NULL, NULL);
+	CHECK(gd88_cal_main_pa(446000000) == GD88_MAIN_PA_MAX);	// no page: the top
+	build(flash_page, 1);
+	const uint8_t uhf[GD88_CAL_POINTS] = { 9, 10, 11, 12, 13, 14, 15, 0xFF }, vhf[GD88_CAL_POINTS] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+	memcpy(flash_page + 0x09C, uhf, sizeof(uhf));
+	memcpy(flash_page + 0x400 + 0x09C, vhf, sizeof(vhf));
+	gd88_cal_load(flash_page, NULL);
+	CHECK(gd88_cal_main_pa(400000000) == 9);		// below point 1: point 1's
+	CHECK(gd88_cal_main_pa(414174999) == 9);
+	CHECK(gd88_cal_main_pa(414175000) == 10);		// a step at each point, no interpolation
+	CHECK(gd88_cal_main_pa(469825000) == 15);
+	CHECK(gd88_cal_main_pa(478825000) == GD88_MAIN_PA_MAX);	// unwritten: the top
+	CHECK(gd88_cal_main_pa(136000000) == 1);
+	CHECK(gd88_cal_main_pa(152125000) == 4);
+	CHECK(gd88_cal_main_pa(174000000) == 8);
+}
+
 static void test_tx_plan(void)
 {
 	gd88_tx_plan_t p = { 11, 22, 33 };
@@ -341,6 +360,7 @@ int main(void)
 	test_interpolation();
 	test_limits();
 	test_squelch();
+	test_main_pa();
 	test_fd_squelch();
 	test_tx_plan();
 	test_power_drive();

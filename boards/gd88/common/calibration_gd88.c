@@ -18,6 +18,7 @@
 #define OFF_PA_HIGH		0x045u		// power level 1 of the factory set-up
 #define OFF_PA_LOW		0x056u		// every other level
 #define OFF_MOD			0x067u		// (u8, u8) pairs, the first byte used
+#define OFF_MAIN_PA		0x09Bu		// u8 per point: an FD6818-family main chip's PA gain
 #define OFF_TX_DELAY		0x0AEu		// (u16 on, u16 off) pairs in us
 #define OFF_SQUELCH		0x0CFu		// 8 segments x 9 levels x u16
 #define HALF			0x400u		// the VHF half
@@ -266,6 +267,20 @@ void gd88_cal_tx_delays(uint32_t hz, uint16_t *on_us, uint16_t *off_us)
 	}
 	*on_us = on > 0 && on <= (int32_t)TX_DELAY_MAX_US ? (uint16_t)on : 0;
 	*off_us = off > 0 && off <= (int32_t)TX_DELAY_MAX_US ? (uint16_t)off : 0;
+}
+
+uint8_t gd88_cal_main_pa(uint32_t hz)
+{
+	if (!valid) {
+		return GD88_MAIN_PA_MAX;
+	}
+	const uint32_t *pt = is_vhf(hz) ? points_vhf : points_uhf;
+	uint8_t p = 0;
+	while (p + 1u < GD88_CAL_POINTS && hz >= pt[p + 1u]) {
+		p++;
+	}
+	uint8_t v = at(hz, OFF_MAIN_PA)[1u + p];
+	return v > GD88_MAIN_PA_MAX ? GD88_MAIN_PA_MAX : v;	// an unwritten byte (0xFF) is the top
 }
 
 uint8_t gd88_cal_squelch_db(uint32_t hz, uint8_t level)
