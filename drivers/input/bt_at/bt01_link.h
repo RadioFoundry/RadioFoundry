@@ -296,6 +296,86 @@ static inline void bt01_clock_fill(uint8_t out[12], uint32_t date_ddmmyy, uint32
 	(void)bt01_sum(out, 11u);
 }
 
+// The GPS page (04 52, 94 bytes; docs/spec/bt01-mic.md 4): zero-padded ASCII fields the mic shows as they are.
+// Latitude at frame byte 2 ("30.716093N", 15 bytes), longitude at 17 ("097.939455W", 15), speed at 32 ("V:12.4mph",
+// 25), altitude at 57 ("H:970ft", 10), date at 67 ("yy-mm-dd", 10), time at 77 ("hh:mm:ss", 16), sum last. lat and lon
+// in 1e-7 degree; speed_kmh 0xFFFF and alt_m INT32_MIN leave theirs blank; date 0 or utc_hms 0xFFFFFFFF leave the
+// date and time blank. The date and time move by tz_min, as the clock's (bt01_clock_fill)
+#define BT01_GPS_LEN		94u
+static inline char *bt01_put_u(char *o, uint32_t v, uint8_t digits)
+{
+	char t[10];
+	uint8_t n = 0;
+	do {
+		t[n++] = (char)('0' + v % 10u);
+		v /= 10u;
+	} while ((v != 0u || n < digits) && n < sizeof(t));
+	while (n != 0u) {
+		*o++ = t[--n];
+	}
+	return o;
+}
+
+static inline void bt01_put_deg(char *o, int32_t v, uint8_t deg_digits, char pos, char neg)
+{
+	uint32_t a = v < 0 ? (uint32_t)(-(int64_t)v) : (uint32_t)v;	// 1e-7 degree
+	a = (a + 5u) / 10u;						// 1e-6
+	o = bt01_put_u(o, a / 1000000u, deg_digits);
+	*o++ = '.';
+	o = bt01_put_u(o, a % 1000000u, 6u);
+	*o = v < 0 ? neg : pos;
+}
+
+static inline void bt01_gps_fill(uint8_t out[BT01_GPS_LEN], int32_t lat, int32_t lon, uint16_t speed_kmh,
+				 int32_t alt_m, uint32_t date_ddmmyy, uint32_t utc_hms, int32_t tz_min)
+{
+	memset(out, 0, BT01_GPS_LEN);
+	out[0] = 0x04u;
+	out[1] = 0x52u;
+	bt01_put_deg((char *)out + 2, lat, 2u, 'N', 'S');
+	bt01_put_deg((char *)out + 17, lon, 3u, 'E', 'W');
+	if (speed_kmh != 0xFFFFu) {
+		uint32_t t = ((uint32_t)speed_kmh * 6214u + 500u) / 1000u;	// tenths of a mph
+		char *o = (char *)out + 32;
+		*o++ = 'V';
+		*o++ = ':';
+		o = bt01_put_u(o, t / 10u, 1u);
+		*o++ = '.';
+		o = bt01_put_u(o, t % 10u, 1u);
+		memcpy(o, "mph", 3);
+	}
+	if (alt_m != INT32_MIN) {
+		int32_t ft = (int32_t)(((int64_t)alt_m * 3281 + (alt_m < 0 ? -500 : 500)) / 1000);
+		char *o = (char *)out + 57;
+		*o++ = 'H';
+		*o++ = ':';
+		if (ft < 0) {
+			*o++ = '-';
+			ft = -ft;
+		}
+		o = bt01_put_u(o, (uint32_t)(ft > 99999 ? 99999 : ft), 1u);
+		memcpy(o, "ft", 2);
+	}
+	if (date_ddmmyy != 0u && utc_hms != 0xFFFFFFFFu) {
+		uint8_t c[12];
+		bt01_clock_fill(c, date_ddmmyy, utc_hms, tz_min);	// h m s 00 yearLE month day
+		uint32_t y = (uint32_t)(c[6] | c[7] << 8) % 100u;
+		char *o = (char *)out + 67;
+		o = bt01_put_u(o, y, 2u);
+		*o++ = '-';
+		o = bt01_put_u(o, c[8], 2u);
+		*o++ = '-';
+		(void)bt01_put_u(o, c[9], 2u);
+		o = (char *)out + 77;
+		o = bt01_put_u(o, c[2], 2u);
+		*o++ = ':';
+		o = bt01_put_u(o, c[3], 2u);
+		*o++ = ':';
+		(void)bt01_put_u(o, c[4], 2u);
+	}
+	(void)bt01_sum(out, BT01_GPS_LEN - 1u);
+}
+
 // 5A from the radio: its receiver status, 16 bytes (5A 04 00 1A 40 00 FF 8B ... for a signal on A, this idle one when
 // both bands are quiet; docs/spec/bt01-mic.md 5). The mic's lights follow it
 #define BT01_RX_LEN		16u

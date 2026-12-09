@@ -900,6 +900,22 @@ static void test_bt01(void)
 	      out[9] == 31 && out[11] == (uint8_t)(0x04 + 0x51 + 20 + 30 + 15 + 0xEA + 0x07 + 5 + 31));
 	bt01_clock_fill(out, 311226u, 220000u, 180);	// 31 Dec 2026 22:00 UTC + 3 h: 1 Jan 2027
 	CHECK(out[2] == 1 && out[6] == 0xEB && out[8] == 1 && out[9] == 1);
+	{	// the GPS page: 1 Jun 2026 02:30:15 UTC, 41.8781136 N 87.6297982 W, 20 km/h, 181 m
+		uint8_t g[BT01_GPS_LEN];
+		bt01_gps_fill(g, 418781136, -876297982, 20u, 181, 10626u, 23015u, 0);
+		CHECK(g[0] == 0x04 && g[1] == 0x52 && strcmp((char *)g + 2, "41.878114N") == 0);
+		CHECK(strcmp((char *)g + 17, "087.629798W") == 0 && strcmp((char *)g + 32, "V:12.4mph") == 0);
+		CHECK(strcmp((char *)g + 57, "H:594ft") == 0 && strcmp((char *)g + 67, "26-06-01") == 0);
+		CHECK(strcmp((char *)g + 77, "02:30:15") == 0);
+		uint8_t sum = 0;
+		for (unsigned i = 0; i < BT01_GPS_LEN - 1u; i++) {
+			sum = (uint8_t)(sum + g[i]);
+		}
+		CHECK(g[BT01_GPS_LEN - 1u] == sum);
+		bt01_gps_fill(g, -338688197, 1512092955, 0xFFFFu, INT32_MIN, 0u, 0xFFFFFFFFu, 0);	// no speed, height, time
+		CHECK(strcmp((char *)g + 2, "33.868820S") == 0 && strcmp((char *)g + 17, "151.209296E") == 0);
+		CHECK(g[32] == 0 && g[57] == 0 && g[67] == 0 && g[77] == 0);
+	}
 	uint8_t vfo[23] = {0x2F, 0x03, 0x00, 0x44, 0x70, 0x05};	// a frequency typed on the mic
 	static const uint8_t ack2f[] = {0x03, 0x2F, 0x00, 0x00, 0x32};
 	CHECK(bt01_reply(vfo, 23u, out) == 5u && memcmp(out, ack2f, 5u) == 0);
