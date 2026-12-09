@@ -5,7 +5,7 @@
 //
 // Each I2S frame carries two 32-bit slots with a 16-bit sample in the low half, and the DMA moves that half: one ring
 // holds 160 frames (320 halfwords, 20 ms), and its half and full interrupts each hand over 80 frames (10 ms). The
-// receive side keeps slot 0 of every frame and collects two halves into one 160-sample microphone block; the transmit
+// receive side keeps slot 1 of every frame (the microphone, GD77_PCM_MIC_SLOT) and collects two halves into one 160-sample microphone block; the transmit
 // side writes each speaker sample into both slots. Two blocks each way: the DMA side fills (or drains) one while the
 // audio task works on the other.
 //
@@ -40,8 +40,10 @@ typedef struct {
 
 void gd77_pcm_reset(gd77_pcm_t *p);
 
-// Slot 0 of each of frames interleaved frames
-void gd77_pcm_slot0(const int16_t *in, int16_t *out, uint16_t frames);
+// The microphone's slot: the second word of each frame, where OpenGD77 takes it (sound.c soundReceiveData: bytes 2-3
+// of every 4). Slot 0 held near silence on RR01 (a peak of 21 in a DMR transmission, nothing heard on the air)
+#define GD77_PCM_MIC_SLOT	1u
+void gd77_pcm_mic(const int16_t *in, int16_t *out, uint16_t frames);
 // Each sample into both slots of a frame
 void gd77_pcm_dup(const int16_t *in, int16_t *out, uint16_t frames);
 

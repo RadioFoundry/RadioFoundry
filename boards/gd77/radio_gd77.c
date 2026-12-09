@@ -30,6 +30,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
+#include "radio/ref_trim.h"
 
 #define AT1846S_ADDR		0x71u	// 7-bit (0xE2 / 0xE3 on the wire)
 #define C6K_PWD_HIGH_MS		10u	// the power-down line's high pulse at start-up
@@ -190,6 +191,28 @@ static void ramp(uint8_t drive, bool up)
 	drive_set(up ? drive : 0);
 }
 
+// The reference trim (hal_radio_t.ref_trim, Settings > Advanced > Freq trim): the AT1846S is programmed f x (1 + trim)
+// at every tune, at task level and in the DMR burst switch, so receive and transmit move together, FM and DMR. The
+// calibration's reference oscillator word (field 0x40) is a factory value that can be kHz off (RR01: its factory copy
+// put DMR off frequency, the copy OpenGD77 had adjusted did not): the trim corrects a radio without touching it.
+// Band, filter and calibration choices stay on the channel's own frequency
+static volatile int16_t trim_ppb;
+static int16_t tuned_ppb;	// the trim the AT1846S was last tuned with at task level
+
+static uint32_t synth_hz(uint32_t hz)
+{
+	return ref_trim_tune_hz(hz, trim_ppb);
+}
+
+#if CONFIG_REF_TRIM
+// Taken at the next tune, so the AT1846S's bus stays the radio task's: true asks the core for one
+static bool ref_trim(int16_t ppb)
+{
+	trim_ppb = ppb;
+	return true;
+}
+#endif
+
 // One sequence at task level through the AT1846S driver. chip: the transmit state for GD77_RF_CHIP_TX
 typedef struct {
 	uint32_t hz;
@@ -209,7 +232,10 @@ static void run_seq(const uint8_t *seq, uint32_t n, const seq_t *c)
 			break;
 		case GD77_RF_TX_PATH_OFF: lines_off(true); break;
 		case GD77_RF_TX_PATH_ON: k22f_pin_write(rf_line[c->band.tx_on], true); break;
-		case GD77_RF_TUNE: count(at1846s_set_freq(&r.rf, c->hz)); break;
+		case GD77_RF_TUNE:
+			tuned_ppb = trim_ppb;
+			count(at1846s_set_freq(&r.rf, synth_hz(c->hz)));
+			break;
 		case GD77_RF_CHIP_TX: count(at1846s_set_state(&r.rf, c->chip_tx)); break;
 		case GD77_RF_CHIP_RX: count(at1846s_set_state(&r.rf, AT1846S_STATE_RX)); break;
 		case GD77_RF_TX_EN_ON: k22f_pin_write(PIN_TX_EN, true); break;
@@ -244,7 +270,7 @@ static bool rf_isr_write(uint8_t reg, uint16_t val)
 
 static bool rf_isr_tune(uint32_t hz, at1846s_state_t then)
 {
-	uint32_t word = at1846s_freq_word(hz);
+	uint32_t word = at1846s_freq_word(synth_hz(hz));
 	return rf_isr_write(0x30, at1846s_ctrl_value(&r.rf, AT1846S_BW_12K5, AT1846S_STATE_IDLE)) &&
 	       rf_isr_write(0x05, at1846s_reg05_value(&r.rf, hz)) &&
 	       rf_isr_write(0x29, (uint16_t)((word >> 16) & 0x3FFFu)) &&
@@ -340,7 +366,8 @@ static void rf_resync(void)
 	r.rf_isr_dirty = false;
 	r.rf_rx_pending = false;
 	if (r.rx_valid) {
-		count(at1846s_set_freq(&r.rf, r.rx_hz));	// forced writes of 0x30 (idle), 0x05, 0x29, 0x2A
+		tuned_ppb = trim_ppb;
+		count(at1846s_set_freq(&r.rf, synth_hz(r.rx_hz)));	// forced writes of 0x30 (idle), 0x05, 0x29, 0x2A
 	}
 	count(at1846s_set_state(&r.rf, r.rx_valid ? AT1846S_STATE_RX : AT1846S_STATE_IDLE));
 }
@@ -365,6 +392,16 @@ static void speaker_apply(void)
 	if (pcm) {
 		count(gd77_c6k_pcm_out(&r.modem, r.mode == RADIO_MODE_DMR));
 	}
+#if CONFIG_BEEP || CONFIG_DMR
+	// In FM the codec's I2S PCM doesn't reach the line out (RR01: beeps heard on DMR channels, silent on FM ones), so
+	// a beep there goes through the prompt tone FIFO, as OpenGD77 plays its beeps (sound.c)
+	gd77_audio_prompt(pcm && r.mode != RADIO_MODE_DMR ? &r.modem : NULL);
+#endif
+	// The switch's AT1846S side: its audio to the amplifier, only while FM audio plays. Its other side feeds the
+	// AT1846S's audio into the HR_C6000 and the HR_C6000's line out to the amplifier (beeps, DMR voice): in DMR it
+	// stays there, as it carries the 4FSK baseband the HR_C6000 receives (OpenGD77 trx.c). With the switch left on
+	// the AT1846S, every beep played the receiver's noise and DMR received nothing
+	k22f_pin_write(PIN_RX_AUDIO_MUX, fm && r.mode != RADIO_MODE_DMR);
 	k22f_pin_write(PIN_AUDIO_EN, fm || pcm);	// the speaker amplifier (PTB0)
 	if (locked) {
 		xSemaphoreGive(speaker_lock);
@@ -423,6 +460,9 @@ static void init(void)
 		hal_delay_ms(1);
 	}
 	hrc6000_attach(&r.modem, &modem_bus);
+	// 4:0x01 = 0x70 in DMR, as OpenGD77 (HR-C6000.c): with bit 7 set (0xF0, the other radios' value) the two-point
+	// deviation came out inverted, and an OpenGD77 radio saw RR01's carrier and decoded nothing
+	r.modem.tx_dev_straight = true;
 	r.diag.c6k_ok = hrc6000_power_on_init_clock(&r.modem, DMR_MIC_GAIN, &hrc6000_clock_12m288) &&
 			gd77_c6k_board_init(&r.modem);
 	count(r.diag.c6k_ok);
@@ -455,6 +495,10 @@ static void set_mode(radio_mode_t mode)
 #if CONFIG_DMR
 	radio_mode_t prev = r.mode;
 	r.mode = mode;
+	k22f_pin_write(PIN_TX_AUDIO_MUX, mode == RADIO_MODE_DMR);	// the microphone to the HR_C6000 in DMR
+	if (mode == RADIO_MODE_DMR) {
+		k22f_pin_write(PIN_RX_AUDIO_MUX, false);	// the AT1846S's baseband to the HR_C6000 (speaker_apply)
+	}
 	if (mode == RADIO_MODE_DMR) {
 		count(at1846s_set_mode(&r.rf, AT1846S_MODE_DMR));
 		if (prev != RADIO_MODE_DMR) {
@@ -486,10 +530,26 @@ static void apply_rx_cal(uint32_t hz, at1846s_bw_t bw)
 {
 	gd77_cal_point_t cal;
 	(void)gd77_cal_at(hz, &cal);
-	count(at1846s_set_rx_volume(&r.rf, cal.rx_dac_gain, cal.rx_volume));
+	// In DMR the AT1846S's audio output is the HR_C6000's receive baseband: fixed, as OpenGD77 sets it
+	// (trxUpdateAT1846SCalibration: 0x0C each outside FM). The calibration's FM values (RR01: 15 and 15) drove it so hard
+	// that the chip still found the sync (outer symbols only) but decoded no header, slot type or embedded LC
+	if (r.mode == RADIO_MODE_DMR) {
+		count(at1846s_set_rx_volume(&r.rf, GD77_DMR_RX_DAC_GAIN, GD77_DMR_RX_VOLUME));
+	} else {
+		count(at1846s_set_rx_volume(&r.rf, cal.rx_dac_gain, cal.rx_volume));
+	}
 	count(at1846s_write(&r.rf, 0, 0x48, cal.sq_reg[bw][0]));
 	count(at1846s_write(&r.rf, 0, 0x60, cal.sq_reg[bw][1]));
 	count(at1846s_write(&r.rf, 0, 0x3F, cal.sq_reg[bw][2]));
+	// The HR_C6000's calibration in receive too, as OpenGD77 sets it at every channel and mode change
+	// (trxUpdateC6000Calibration): the two-point modulation bias (4:0x47/0x48) holds the reference oscillator on
+	// frequency, and was only written at transmit. FM didn't mind the drift; DMR heard voice syncs but never a header
+	// that decoded
+	if (cal.valid) {
+		r.c6k_mod1 = cal.c6k_mod1;
+		count(hrc_set_mod_gain(&r.modem, r.c6k_mod2, r.c6k_mod1));
+		count(hrc6000_set_mod_bias(&r.modem, cal.c6k_bias, cal.c6k_offset));
+	}
 }
 
 static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
@@ -504,7 +564,8 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
 	// Back from our DMR transmission on the same channel: the burst switch already put the AT1846S in RX on hz and
 	// the receive path on (the glue's flag). A retune now (idle, synthesizer words, RX) would hit a reply that comes
 	// in the next frame, 30 ms after our last burst
-	bool back = gd77_dmr_rf_on_rx() && same && r.mode == RADIO_MODE_DMR && !r.rf_rx_pending && !r.asleep;
+	bool back = gd77_dmr_rf_on_rx() && same && r.mode == RADIO_MODE_DMR && !r.rf_rx_pending && !r.asleep &&
+		    tuned_ppb == trim_ppb;	// a new trim retunes
 	r.asleep = false;
 	r.rx_hz = hz;
 	r.rx_bw = bw;
@@ -590,17 +651,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 
 	uint16_t tone_value;
 	at1846s_tone_t tone = rf_tone(tx_tone, &tone_value);
-	hrc6000_fm_tx_t fm = {
-		.uhf = gd77_rf_band(hz).uhf,
-		.wide = bw == RADIO_BW_25K,
-		.tone = tone == AT1846S_TONE_NONE ? HRC6000_TONE_NONE
-			: tone == AT1846S_TONE_CTCSS ? HRC6000_TONE_CTCSS : HRC6000_TONE_DCS,
-		.mod2 = r.c6k_mod2,
-		.mod1 = cal.c6k_mod1,
-		.ref_offset = 0,	// replaced by the calibration's bias and offset below
-		.mic_gain = FM_MIC_GAIN,
-	};
-	count(hrc6000_set_mode_fm_tx(&r.modem, &fm));
+	// FM is the AT1846S's alone, as in OpenGD77 (trx.c trxActivateTx): the microphone into it (PIN_TX_AUDIO_MUX low,
+	// reg 0x3A), its own CTCSS / DCS, tx_on without bit 7 (reg 0x30). The HR_C6000 stays in FM receive: the microphone
+	// doesn't reach it in FM, so its FM transmit path sent a silent carrier (RR01: a K5 heard nothing)
 	at1846s_bw_t abw = rf_bw(bw);
 	count(at1846s_set_bandwidth(&r.rf, abw));
 	count(at1846s_set_mode(&r.rf, AT1846S_MODE_FM));
@@ -704,4 +757,7 @@ const hal_radio_t gd77_radio = {
 	.status = status,
 	.audio = audio,
 	.rx_sleep = rx_sleep,
+#if CONFIG_REF_TRIM
+	.ref_trim = ref_trim,
+#endif
 };

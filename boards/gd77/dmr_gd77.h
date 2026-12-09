@@ -26,6 +26,9 @@ typedef struct {
 	uint32_t ticks, rx_voice, rx_data, rx_crc_err, tx_bursts;
 	uint32_t rf_skipped, rf_unarmed;
 	uint32_t voice_errors;	// voice port transfers that timed out
+	uint32_t by_class[4], by_r5f[4];	// the engine's received-data reports by 0x51 bits 1-0 and 0x5F bits 1-0
+	uint32_t restarts;
+	uint8_t last_r51, last_data_r51, last_r5f, last_cc;
 } gd77_dmr_stats_t;
 
 void gd77_dmr_stats(gd77_dmr_stats_t *out);

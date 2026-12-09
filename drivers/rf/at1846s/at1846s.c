@@ -343,9 +343,16 @@ bool at1846s_set_mode(at1846s_t *dev, at1846s_mode_t mode)
 	if (dev->mode == (int8_t)mode) {
 		return true;
 	}
-	if (dev->prof != NULL && dev->prof->no_mode_tables) {
-		dev->mode = (int8_t)mode;
-		return true;
+	const at1846s_profile_t *p = dev->prof;
+	const at1846s_step_t *steps = p == NULL ? NULL : mode == AT1846S_MODE_DMR ? p->dmr : p->fm;
+	if (steps != NULL) {
+		uint8_t n = mode == AT1846S_MODE_DMR ? p->dmr_len : p->fm_len;
+		bool ok = true;
+		for (uint8_t i = 0; i < n; i++) {
+			ok &= at1846s_write(dev, 0, steps[i].reg, steps[i].val);
+		}
+		dev->mode = ok ? (int8_t)mode : -1;
+		return ok;
 	}
 	bool ok = mode == AT1846S_MODE_DMR ? write_list(dev, dmr_regs, sizeof(dmr_regs) / sizeof(dmr_regs[0]))
 					   : write_list(dev, fm_regs, sizeof(fm_regs) / sizeof(fm_regs[0]));

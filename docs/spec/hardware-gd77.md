@@ -111,7 +111,8 @@ clock change; every plan has a whole number of cycles per millisecond.
 | PTA17 | out | low | TX / PA enable candidate | ? |
 | PTE2, PTE3, PTC13, PTC15 | out | low | RF switch candidates (PTC13 and PTC15 switch as a pair) | ? |
 | PTC14, PTB18 | out | low | LED candidates | ? |
-| PTC5, PTC6 | out | high, low | indicator pair candidates (PTC5 active low) | ? |
+| PTC5 | out | low | speaker amplifier input: high = AT1846S (FM audio), low = HR_C6000 (beeps, DMR voice), as OpenGD77 | R (PTC5 high: beeps were receiver noise) |
+| PTC6 | out | low | microphone: low = AT1846S (FM), high = HR_C6000 MIC_P (DMR), as OpenGD77 | U |
 | ADC0_DP1 | analog | | battery candidate | ? |
 | ADC0_DP2, ADC0_DP3 | analog | | roles open (DP3 is a level compared with thresholds) | ? |
 | DAC0_OUT | analog | 0 | TX power drive candidate | ? |
@@ -184,7 +185,7 @@ On I2C bus A at 7-bit 0x71. Register 0x04 = 0x0FD0, the 26 MHz reference setting
 | GPIO | 0x1F = 0x1000: GPIO6 is the squelch output, the others Hi-Z |
 | Bandwidth | 9 page 0 and 11 page 1 registers per bandwidth (0x15, 0x32, 0x3A, 0x3F, 0x3C, 0x48, 0x62, 0x65, 0x66; page 1 0x06..0x0F, 0x12) |
 | FM / DMR mode tables | none: both modes use the same AT1846S values |
-| Reg 0x30, 12.5 kHz | idle 0x4006, receive 0x4026, transmit 0x40C6 (FM and DMR) |
+| Reg 0x30, 12.5 kHz | idle 0x4006, receive 0x4026, transmit 0x4046 in FM (tx_on: the AT1846S modulates its microphone, as OpenGD77 does) and 0x40C6 in DMR (bit 7 as well: the HR_C6000 modulates the reference) |
 | Reg 0x30, 25 kHz | idle 0x7006, receive 0x7026, transmit 0x70C6 |
 | Reg 0x05 | 0x8763; 0x8543 at exactly 136.5, 147.875, 159.25, 409.5, 420.875, 432.25, 443.625, 466.375, 477.75, 489.125 and 500.5 MHz (multiples of 11.375 MHz); 0x8643 at 170.625, 504.63417 and 511.875 MHz |
 | Frequency | 0x29 / 0x2A = the frequency in 62.5 Hz units (MHz x 16000), as on the DM-1701 |
@@ -331,17 +332,38 @@ in `flash_gd77.c` route by address; an EEPROM "erase" writes 0xFF over the pages
 | Range | Area |
 |---|---|
 | 0x000000-0x0FFFFF | open-firmware flash image (the NOR itself, `openfw_flash` 0, `openfw_end` 0x100000) |
-| 0x00F000-0x00FFFF | factory calibration copy: never written |
+| 0x00F000-0x00FFFF | OpenGD77's working calibration copy (read first): never written |
 | 0x010000-0x017FFF | settings ring, 8 sectors (the vendor firmware's data on a radio as it came) |
 | 0x018000-0x019FFF | sector journal, 2 sectors |
-| 0x08F000-0x08FFFF | open firmware's calibration copy: never written |
+| 0x08F000-0x08FFFF | the factory calibration copy (OpenGD77 copies it to 0x00F000 once): never written |
 | 0x100000-0x10FFFF | open-firmware EEPROM image (the EEPROM itself) |
 
-The open firmware keeps its custom data at 0x000000, its DMR ID database at 0x030000-0x07AFFF and from 0x0B8000, and the
-flash part of its codeplug at 0x07B000-0x08EFFF; on a radio as it came the vendor firmware's data fills much of the rest.
-The settings ring overwrites the vendor firmware's data at 0x010000-0x019FFF: the region guard finds it foreign, and the
-debug link's `storage claim` saves and erases it. Going back to the vendor firmware then needs a full backup restored
-first. On this layout `hal_cps_t.radio_type` is 0 (GD-77), so qdmr takes its MK22 driver: `W` is the real write and
+The open firmware keeps its custom data at 0x000000, its DMR ID database at 0x030000-0x06FFFF and from 0x0B8000, its
+voice prompts from 0x08F400, and the flash part of its codeplug at 0x07B000-0x08EFFF; on a radio as it came the vendor
+firmware's data fills much of the rest.
+
+**First start** (`hal_flash_t.first_start`, `flash_gd77.c`; [settings-store.md](settings-store.md) 5). The settings ring
+overwrites the vendor firmware's data at 0x010000-0x019FFF. On this layout the core takes that region at start-up
+instead of finding it foreign and waiting for a claim, and whenever the region holds no record of ours (another
+firmware's data just erased, or a blank flash) the board clears everything RadioFoundry doesn't read before the
+ownership mark, so nothing of the firmware before it stays:
+
+| Kept | Where |
+|---|---|
+| both calibration copies | NOR 0x00F000, 0x08F000 (the writable guard refuses them anyway) |
+| settings ring and journal | NOR 0x010000-0x019FFF (the core's) |
+| the codeplug | NOR 0x07B000-0x08EFFF; EEPROM 0x0080-0x605F and 0x7500-0xAFFF (the two parts the CPS transfers; the EEPROM calibration place 0x7C00 is inside) |
+| RadioFoundry's codeplug settings area | EEPROM 0xE000-0xEFFF |
+| a DMR ID database RadioFoundry reads (header `Id` at 0x030000) | NOR 0x030000-0x06FFFF and 0x0B8000 to the end; format `n` from 0x090000 |
+
+Everything else is set blank: NOR sector by sector (blank ones skipped), the EEPROM's other bytes (0x0000-0x007F,
+0x6060-0x74FF, 0xB000-0xDFFF, 0xF000-0xFFFF) page by page. Gone with it: the custom data (`OpenGD77` header, boot melody;
+RadioFoundry doesn't read it), the voice prompts outside the calibration sector, the open firmware's and the vendor
+firmware's own settings and data. The green LED blinks while it runs, with the screen still dark: on a radio as it came
+some 20 s, once. A power cut inside it repeats it at the next start (the mark isn't written yet). Kept data that isn't
+the codeplug's or the database's format (a vendor codeplug is the same layout) is the codeplug check's to judge
+(`codeplug-native.md`, "Use anyway"). Going back to the vendor firmware or OpenGD77 needs a full backup restored first,
+so the installation guide has one made before RadioFoundry is flashed. On this layout `hal_cps_t.radio_type` is 0 (GD-77), so qdmr takes its MK22 driver: `W` is the real write and
 `W 4` writes the EEPROM (`hal_cps_t.eeprom_write`), all but RadioFoundry's codeplug settings area at EEPROM
 0xE000-0xEFFF.
 
@@ -371,14 +393,22 @@ spreads wear over 128 slots. At the bus's 100 kHz, reading even a 2-sector ring 
 
 ### 6.4 Factory calibration
 
-Two blocks in the EEPROM, one per band, 0x70 bytes each: an 8-byte header, 103 bytes of fields in table order and one
+Two blocks, one per band, 0x70 bytes each. RadioFoundry reads them from the data flash: first 0x00F000, OpenGD77's
+working copy (`calibration.c`: CALIBRATION_BASE, copied there from 0x08F000 once and read from there), then 0x08F000,
+the factory copy, and from the EEPROM only when neither block is good in either (RR01's EEPROM place was empty). On
+RR01 the two flash copies differ only in field 0x40, the reference oscillator's DAC word and the MOD2 offset: 29 / 0x1D
+at 0x00F000, 1002 / 0xEB at 0x08F000. With the latter DMR transmissions went out off frequency (an OpenGD77 radio saw
+the carrier and decoded nothing). The word is written in receive too (4:0x47/0x48), as OpenGD77 does. Since the factory
+copy can be that far off, Settings > Advanced > Freq trim corrects a radio without touching either copy: the GD-77
+programs the AT1846S at f x (1 + trim), at every tune and in the DMR burst switch (radio-features.md 6.1, a board
+with synthesizers only). Each block is: an 8-byte header, 103 bytes of fields in table order and one
 spare byte. RadioFoundry reads both at start-up (`board_init`, before the radio is set up), twice each and compared, and
 never writes them (`boards/gd77/cal_blocks_gd77.h`, on the generic loader `drivers/cal/cal_block`).
 
 | Block | EEPROM | Used for | Tag |
 |---|---|---|---|
-| UHF | 0x7C00 | 180 MHz and up | U |
-| VHF | 0x7C70 | below 180 MHz | U |
+| UHF | data flash 0x00F000, else 0x08F000, else EEPROM 0x7C00 | 180 MHz and up | R (data flash, RR01) |
+| VHF | data flash 0x00F070, else 0x08F070, else EEPROM 0x7C70 | below 180 MHz | R (data flash, RR01) |
 
 Header: two ranges of two 16-bit little-endian values in 100 kHz units, low then high. The range at +0 is the RX range
 and the one at +4 the TX range (I: the TX values are spread over +4's range and the squelch nodes over +0's). The
@@ -388,7 +418,7 @@ A block is used only when it reads the same twice, isn't all 0xFF or all 0x00, a
 
 | Check | Limit |
 |---|---|
-| field 0x50 bytes 0, 1, 2 | below 0x20, 0x40, 0x10 |
+| field 0x50 bytes 0, 1, 2, 3 | below 0x10, 0x20, 0x80, 0x10, the limits the conversion takes them at (R: RR01's blocks hold 0x0F/0x08, 0x0E, 0x31, 0x05) |
 | TX range, each value | 0x550-0x1450 (1360-5200), not 0xA29-0xF9F (2601-3999) |
 | TX range | low below high |
 
@@ -409,7 +439,7 @@ Fields (offsets from the block start), all U. "Per node" fields hold one value p
 | 0x33 | 0x60 | 2 | CTCSS deviation, 25 / 12.5 | AT1846S reg 0x59 bits 5:0 with CTCSS or no tone | 0x40 and up: 0x0B |
 | 0x34 | 0x62 | 2 | DCS deviation, 25 / 12.5 | AT1846S reg 0x59 bits 5:0 with DCS | 0x40 and up: 0x0B (I) |
 | 0x50 | 0x64 | 8 | PA driver current, microphone PGA gain, TX voice gain, gain after the TX ADC; then u16 LE FM deviation, 25 / 12.5 | AT1846S reg 0x0A bits 14:11, 0x0A bits 10:6, 0x41 bits 6:0, 0x44 bits 11:8; reg 0x59 bits 15:6 | 16 and up: 5; 0x20 and up: 0x10; 0x80 and up: 0x1E; 16 and up: 2; 0x400 and up: 0x3A |
-| 0x51 | 0x6C | 3 | RX DAC analog gain, RX digital volume, a third byte | AT1846S reg 0x44 bits 7:4, 3:0; the third byte not used (?) | 16 and up: 0xD, 0xC |
+| 0x51 | 0x6C | 3 | RX DAC analog gain, RX digital volume, a third byte | AT1846S reg 0x44 bits 7:4, 3:0, in FM only: in DMR 0x44's low byte is 0xCC, as OpenGD77 (the AT1846S's output is the HR_C6000's receive baseband; RR01's 0x0F / 0x0F there let the chip find syncs and decode nothing else); the third byte not used (?) | 16 and up: 0xD, 0xC |
 
 The register writes keep the other bits of each register. Reg 0x0A has no default in this radio's profile, so its
 other bits are read from the chip first. DMR transmits with the 12.5 kHz values. 4:0x45, the HR_C6000's other
@@ -466,7 +496,9 @@ the duty cycle (U, 4.2). The pin starts as a GPIO driven low; it moves to the FT
 ## 8. Audio path
 
 The HR_C6000's codec handles the speaker and the microphone, as on the DM-1701. For FM receive the chip passes audio
-through (`hrc6000_fm_audio`) and PTB0 switches the speaker amplifier (?). For PCM (beeps, DMR voice) the board sets
+through (`hrc6000_fm_audio`) and PTB0 switches the speaker amplifier (?). PTC5 picks the amplifier's input: the
+AT1846S while FM audio plays, the HR_C6000 otherwise; PTC6 sends the microphone to the HR_C6000 in DMR and to the
+AT1846S in FM (section 3). For PCM (beeps, DMR voice) the board sets
 0xE2 bit 1 (DAC to the line out) and 0xE0 bit 3 (LINEOUT2), and in DMR keeps 0x22 bits 1 and 2 set (U). The
 microphone is on MIC_P (U, section 5.2).
 
@@ -475,7 +507,7 @@ two 32-bit words a frame, MSB first, the 16-bit sample in the low half of each w
 clocks and the transmitter runs synchronous to it. DMA channel 0 (DMAMUX source 12) drains the receiver and channel 1
 (source 13) fills the transmitter (`platform/k22f/i2s.c`). An alternative I2S pin set is on PTC1, PTC5..PTC7 (?).
 
-Each ring is 320 halfwords (160 frames, 20 ms) with an interrupt at half and full. Receive keeps slot 0; transmit
+Each ring is 320 halfwords (160 frames, 20 ms) with an interrupt at half and full. Receive keeps slot 1, the microphone (OpenGD77 takes the same word; slot 0 held near silence on RR01); transmit
 writes the mono sample into both slots (`boards/gd77/pcm_gd77.c`). Two halves make one 160-sample block, handed to
 the core through `hal_audio` from an audio task, as on the DM-1701. A block the task hasn't taken when the next one
 completes is dropped and counted; a transmit half with no block is sent as silence. The stream start waits up to
@@ -539,7 +571,7 @@ Each needs a radio on the bench.
 | PTA13 | power knob switch, or an HR_C6000 interrupt | read it on the diagnostics page while turning the knob |
 | I2S0 pins | PTA12 / PTA14..PTA16, or PTC1 / PTC5..PTC7 | probe the bit clock |
 | Reference clock | 12.288 MHz external clock on EXTAL0 (section 2.2) | measure EXTAL0; the `clk` diagnostics line shows `pll` once the PLL locks |
-| LED pins | PTC14 / PTB18, or the PTC5 / PTC6 pair | drive each and look |
+| LED pins | PTC14 / PTB18 (PTC5 / PTC6 are the audio switches) | drive each and look |
 | PTT, side keys, top key | PTA1, PTB1, PTB9, PTA2 as in 9.1 | the `keys` diagnostics line |
 | Navigation keys | positions nav A..F | the `keys` diagnostics line |
 | PTE0 / PTE1 | which is reset, which is power-down | the HR_C6000 answering (`c6000 ok`) with each order |

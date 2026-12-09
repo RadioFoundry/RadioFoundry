@@ -33,6 +33,8 @@ static void give(void)
 	}
 }
 
+static void first_start(void);
+
 // A part too small for RadioFoundry's areas (or of unknown size) is still read for the diagnostics, but the core sees no flash
 static bool init(void)
 {
@@ -49,6 +51,7 @@ static bool init(void)
 	}
 	gd77_flash.size = m == NULL ? 0 : one_mb ? GD77_1MB_SIZE : nor.size;
 	gd77_flash.map = m;
+	gd77_flash.first_start = one_mb ? first_start : NULL;	// a larger part's areas are RadioFoundry's own
 	return m != NULL;
 }
 
@@ -171,6 +174,60 @@ static bool er(uint32_t addr)
 	return ok;
 }
 
+// RadioFoundry's first start on a 1 MB part (hal_flash_t.first_start; storage_gd77.h): what it doesn't read set blank,
+// NOR sector by sector and the EEPROM page by page, the parts already blank skipped. The green LED blinks meanwhile (a
+// radio as it came takes some 20 s, with the screen still empty). The writable guard keeps the calibration whatever
+static void blink(void)
+{
+	static bool on;
+	on = !on;
+	board.power->led(LED_GREEN, on);
+}
+
+static bool nor_blank(uint32_t addr, uint32_t len)
+{
+	static uint8_t buf[256];
+	for (uint32_t o = 0; o < len; o += sizeof(buf)) {
+		if (!gd77_flash_raw_read(addr + o, buf, sizeof(buf))) {
+			return false;
+		}
+		for (uint32_t i = 0; i < sizeof(buf); i++) {
+			if (buf[i] != 0xFFu) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+static void first_start(void)
+{
+	uint8_t h[3];
+	gd77_iddb_kind_t iddb = gd77_flash_raw_read(GD77_1MB_IDDB1, h, sizeof(h)) ? gd77_iddb_kind(h) : GD77_IDDB_NONE;
+	for (uint32_t a = 0; a < GD77_1MB_NOR_SIZE; a += SPI_NOR_SECTOR_SIZE) {
+		if (!gd77_first_start_keeps_sector(a, iddb) && !nor_blank(a, SPI_NOR_SECTOR_SIZE)) {
+			blink();
+			(void)er(a);
+		}
+	}
+	static uint8_t page[GD77_EEPROM_PAGE], ff[GD77_EEPROM_PAGE];
+	memset(ff, 0xFF, sizeof(ff));
+	uint32_t s, e;
+	for (uint8_t i = 0; gd77_first_start_ee_range(i, &s, &e); i++) {
+		while (s < e) {
+			// To the page's end or the range's: a write stays within one page
+			uint32_t n = GD77_EEPROM_PAGE - (s % GD77_EEPROM_PAGE);
+			n = n < e - s ? n : e - s;
+			if (gd77_eeprom_read(s, page, n) && memcmp(page, ff, n) != 0) {
+				blink();
+				(void)gd77_eeprom_write(s, ff, n);
+			}
+			s += n;
+		}
+	}
+	board.power->led(LED_GREEN, false);
+}
+
 hal_flash_t gd77_flash = {
 	.init = init,
 	.size = 0,		// set by init: the part's size when RadioFoundry's areas fit, else 0
@@ -179,4 +236,5 @@ hal_flash_t gd77_flash = {
 	.write = wr,
 	.erase = er,
 	.map = NULL,		// set by init (storage_gd77.c)
+	.first_start = NULL,	// set by init: a 1 MB part only
 };

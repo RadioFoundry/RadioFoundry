@@ -36,6 +36,10 @@ extern const hal_vocoder_t gd77_vocoder;	// vocoder_gd77.c, with CONFIG_DMR
 // PCM to the speaker (beeps, DMR voice) on top of the FM squelch request: radio_gd77.c combines the two. Callable
 // from the audio and radio tasks
 void gd77_speaker_pcm(bool on);
+// The HR_C6000 whose prompt tone FIFO the speaker blocks also go to, NULL: none (audio_gd77.c; radio_gd77.c sets it
+// while a beep plays in FM)
+struct hrc;
+void gd77_audio_prompt(struct hrc *chip);
 typedef struct {
 	bool running;
 	uint32_t blocks;	// 20 ms blocks handed to the callback

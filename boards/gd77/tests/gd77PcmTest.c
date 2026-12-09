@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 PCM framing (boards/gd77/pcm_gd77.c, docs/spec/hardware-gd77.md 8): slot 0 kept from the receive frames, the
+// GD-77 PCM framing (boards/gd77/pcm_gd77.c, docs/spec/hardware-gd77.md 8): slot 1 (the microphone) kept from the receive frames, the
 // speaker sample duplicated into both transmit slots, two 10 ms DMA halves per 20 ms block, the block hand-over
 // between the DMA side and the audio task, dropped blocks and transmit underruns
 #include <stdio.h>
@@ -15,12 +15,13 @@ static int failures;
 
 static gd77_pcm_t p;
 
-// One received half: slot 0 counts up from base, slot 1 holds a marker that must never reach the microphone block
+// One received half: slot 1 (the microphone) counts up from base, slot 0 holds a marker that must never reach the
+// microphone block
 static void rx_half(int16_t *half, int16_t base)
 {
 	for (uint16_t i = 0; i < GD77_I2S_HALF_FRAMES; i++) {
-		half[2 * i] = (int16_t)(base + i);
-		half[2 * i + 1] = -1;
+		half[2 * i] = -1;
+		half[2 * i + 1] = (int16_t)(base + i);
 	}
 }
 
@@ -34,8 +35,8 @@ static void test_geometry(void)
 static void test_slot_helpers(void)
 {
 	int16_t in[8] = { 1, 100, 2, 200, 3, 300, 4, 400 }, out[4];
-	gd77_pcm_slot0(in, out, 4);
-	CHECK(out[0] == 1 && out[1] == 2 && out[2] == 3 && out[3] == 4);
+	gd77_pcm_mic(in, out, 4);
+	CHECK(out[0] == 100 && out[1] == 200 && out[2] == 300 && out[3] == 400);
 	int16_t mono[3] = { 7, -8, 9 }, st[6];
 	gd77_pcm_dup(mono, st, 3);
 	CHECK(st[0] == 7 && st[1] == 7 && st[2] == -8 && st[3] == -8 && st[4] == 9 && st[5] == 9);
@@ -54,7 +55,7 @@ static void test_rx_blocks(void)
 	int8_t b = gd77_pcm_mic_take(&p);
 	CHECK(b == 0);
 	for (int i = 0; i < 160; i++) {
-		CHECK(p.mic[b][i] == i);				// slot 0 only, in order
+		CHECK(p.mic[b][i] == i);				// slot 1 only, in order
 	}
 	CHECK(gd77_pcm_mic_take(&p) == -1);
 	CHECK(p.blocks == 1 && p.dropped == 0);

@@ -115,11 +115,15 @@ static void test_at1846s_profile(void)
 	CHECK(rf_last(0, 0x32) == 0x7564 && rf_last(0, 0x3A) == 0x44C3 && rf_last(1, 0x0F) == 0x3F84);
 	CHECK(rf_last(0, 0x30) == 0x7006);
 
-	// Mode: no tables of its own
-	int before = rf_n;
+	// Mode: OpenGD77's sets. Reg 0x40 bit 0 set in DMR, clear in FM (else the FM audio stays silent), the AT1846S's
+	// filters and de-emphasis on in FM, off in DMR, the microphone in only in FM
 	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_DMR));
+	CHECK(rf_last(0, 0x40) == 0x0031 && rf_last(0, 0x58) == 0xBCFD && rf_last(0, 0x3A) == 0x00C2);
 	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_FM));
-	CHECK(rf_n == before);
+	CHECK(rf_last(0, 0x40) == 0x0030 && rf_last(0, 0x58) == 0xBC05 && rf_last(0, 0x3A) == 0x40CB);
+	int before = rf_n;
+	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_FM));
+	CHECK(rf_n == before);	// already in FM: nothing written
 
 	// Tune: idle, reg 0x05 by the rule, the words
 	CHECK(at1846s_set_bandwidth(&dev, AT1846S_BW_12K5));
@@ -136,7 +140,7 @@ static void test_at1846s_profile(void)
 
 	// Reg 0x30 per state
 	CHECK(at1846s_set_state(&dev, AT1846S_STATE_RX) && rf_last(0, 0x30) == 0x4026);
-	CHECK(at1846s_set_state(&dev, AT1846S_STATE_FM_TX) && rf_last(0, 0x30) == 0x40C6);
+	CHECK(at1846s_set_state(&dev, AT1846S_STATE_FM_TX) && rf_last(0, 0x30) == 0x4046);
 	CHECK(at1846s_ctrl_value(&dev, AT1846S_BW_25K, AT1846S_STATE_RX) == 0x7026);
 	CHECK(at1846s_ctrl_value(&dev, AT1846S_BW_12K5, AT1846S_STATE_DMR_TX) == 0x40C6);
 	CHECK(at1846s_reg05_value(&dev, 170625000) == 0x8643);

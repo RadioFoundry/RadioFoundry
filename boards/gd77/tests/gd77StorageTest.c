@@ -346,7 +346,56 @@ static void make_block(uint8_t *b, uint16_t lo, uint16_t hi, uint8_t seed)
 	b[0] = 0x50; b[1] = 0x05; b[2] = 0x40; b[3] = 0x06;	// type 0 range, not checked
 	b[4] = (uint8_t)lo; b[5] = (uint8_t)(lo >> 8);
 	b[6] = (uint8_t)hi; b[7] = (uint8_t)(hi >> 8);
-	b[0x64] = 0x1F; b[0x65] = 0x3F; b[0x66] = 0x0F;
+	b[0x64] = 0x0F; b[0x65] = 0x1F; b[0x66] = 0x7F; b[0x67] = 0x0F;	// field 0x50 at its limits
+}
+
+// The first start on a 1 MB part (storage_gd77.h): which NOR sectors and EEPROM bytes stay
+static void test_first_start_plan(void)
+{
+	static const uint8_t none[3] = { 0xFF, 0xFF, 0xFF }, n[3] = { 'I', 'd', 'N' }, vp[3] = { 'I', 'd', 'n' },
+			     old[3] = { 'I', 'D', 'N' }, c[3] = { 'I', 'd', 'C' };
+	CHECK(gd77_iddb_kind(none) == GD77_IDDB_NONE && gd77_iddb_kind(old) == GD77_IDDB_NONE);
+	CHECK(gd77_iddb_kind(n) == GD77_IDDB_AREAS && gd77_iddb_kind(c) == GD77_IDDB_AREAS);
+	CHECK(gd77_iddb_kind(vp) == GD77_IDDB_VP);
+
+	unsigned kept[3] = { 0, 0, 0 };
+	for (uint32_t a = 0; a < GD77_1MB_NOR_SIZE; a += 0x1000u) {
+		for (int k = 0; k < 3; k++) {
+			bool keep = gd77_first_start_keeps_sector(a, (gd77_iddb_kind_t)k);
+			kept[k] += keep;
+			// What the writable guard refuses (the calibration) is always kept; the settings ring, the journal and
+			// the codeplug's flash part too
+			if (!gd77_storage_writable_1mb(a, 0x1000u) || (a >= 0x10000u && a < 0x1A000u) ||
+			    (a >= 0x7B000u && a < 0x8F000u)) {
+				CHECK(keep);
+			}
+		}
+	}
+	// None: the two calibration sectors, 10 of ring and journal, 20 of codeplug
+	CHECK(kept[GD77_IDDB_NONE] == 2 + 10 + 20);
+	CHECK(gd77_first_start_keeps_sector(0x0F000u, GD77_IDDB_NONE) && gd77_first_start_keeps_sector(0x8F000u, GD77_IDDB_NONE));
+	CHECK(!gd77_first_start_keeps_sector(0x00000u, GD77_IDDB_NONE));	// the custom data ("OpenGD77"): not read
+	CHECK(!gd77_first_start_keeps_sector(0x30000u, GD77_IDDB_NONE) && !gd77_first_start_keeps_sector(0xB8000u, GD77_IDDB_NONE));
+	// A database: area 1 (64 sectors) and area 2 (72 sectors to the end), or in format 'n' from 0x90000 (112)
+	CHECK(kept[GD77_IDDB_AREAS] == kept[GD77_IDDB_NONE] + 64 + 72);
+	CHECK(kept[GD77_IDDB_VP] == kept[GD77_IDDB_NONE] + 64 + 112);
+	CHECK(!gd77_first_start_keeps_sector(0x70000u, GD77_IDDB_AREAS) && !gd77_first_start_keeps_sector(0x90000u, GD77_IDDB_AREAS));
+
+	// The EEPROM: the ranges cleared are in order, inside the EEPROM, and miss the codeplug's two parts and
+	// RadioFoundry's codeplug settings area; with those they cover all of it
+	uint32_t s, e, prev = 0, cleared = 0;
+	uint8_t i = 0;
+	for (; gd77_first_start_ee_range(i, &s, &e); i++) {
+		CHECK(s >= prev && s < e && e <= GD77_EEPROM_SIZE);
+		CHECK(e <= GD77_EE_CP1 || s >= GD77_EE_CP1_END);
+		CHECK(e <= GD77_EE_CP2 || s >= GD77_EE_CP2_END);
+		CHECK(e <= GD77_EE_KV_AREA || s >= GD77_EE_KV_AREA + 0x1000u);
+		CHECK(e <= 0x7C00u || s >= 0x7CE0u);	// the EEPROM calibration place
+		cleared += e - s;
+		prev = e;
+	}
+	CHECK(i == 4);
+	CHECK(cleared + (GD77_EE_CP1_END - GD77_EE_CP1) + (GD77_EE_CP2_END - GD77_EE_CP2) + 0x1000u == GD77_EEPROM_SIZE);
 }
 
 static void test_cal_layout(void)
@@ -385,16 +434,23 @@ static void test_cal_check(void)
 		make_block(b, r[i].lo, r[i].hi, 0);
 		CHECK(gd77_cal_check(b) == r[i].ok);
 	}
-	// Field 0x50's first three bytes
+	// Field 0x50's first four bytes, at the conversion's limits
 	make_block(b, 4000, 4800, 0);
-	b[0x64] = 0x20;
+	b[0x64] = 0x10;
 	CHECK(!gd77_cal_check(b));
 	make_block(b, 4000, 4800, 0);
-	b[0x65] = 0x40;
+	b[0x65] = 0x20;
 	CHECK(!gd77_cal_check(b));
 	make_block(b, 4000, 4800, 0);
-	b[0x66] = 0x10;
+	b[0x66] = 0x80;
 	CHECK(!gd77_cal_check(b));
+	make_block(b, 4000, 4800, 0);
+	b[0x67] = 0x10;
+	CHECK(!gd77_cal_check(b));
+	// RR01's factory UHF block's field 0x50 passes
+	make_block(b, 4000, 4800, 0);
+	b[0x64] = 0x0F; b[0x65] = 0x0E; b[0x66] = 0x31; b[0x67] = 0x05;
+	CHECK(gd77_cal_check(b));
 	// The range is little endian
 	make_block(b, 4000, 4800, 0);
 	uint8_t t = b[4]; b[4] = b[5]; b[5] = t;
@@ -471,6 +527,7 @@ int main(void)
 	test_foreign();
 	test_rewrite_cuts();
 	test_save_cuts();
+	test_first_start_plan();
 	test_cal_layout();
 	test_cal_check();
 	test_cal_load();

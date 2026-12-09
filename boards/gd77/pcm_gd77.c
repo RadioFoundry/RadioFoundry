@@ -9,10 +9,10 @@ void gd77_pcm_reset(gd77_pcm_t *p)
 	memset(p, 0, sizeof(*p));
 }
 
-void gd77_pcm_slot0(const int16_t *in, int16_t *out, uint16_t frames)
+void gd77_pcm_mic(const int16_t *in, int16_t *out, uint16_t frames)
 {
 	for (uint16_t i = 0; i < frames; i++) {
-		out[i] = in[GD77_I2S_SLOTS * i];
+		out[i] = in[GD77_I2S_SLOTS * i + GD77_PCM_MIC_SLOT];
 	}
 }
 
@@ -34,7 +34,7 @@ bool gd77_pcm_rx_half(gd77_pcm_t *p, const int16_t *half, uint16_t frames)
 	}
 	uint16_t room = (uint16_t)(GD77_PCM_BLOCK - p->mic_fill);
 	uint16_t n = frames < room ? frames : room;
-	gd77_pcm_slot0(half, &p->mic[p->mic_w][p->mic_fill], n);
+	gd77_pcm_mic(half, &p->mic[p->mic_w][p->mic_fill], n);
 	p->mic_fill = (uint16_t)(p->mic_fill + n);
 	if (p->mic_fill < GD77_PCM_BLOCK) {
 		return false;

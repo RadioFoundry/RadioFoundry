@@ -72,6 +72,8 @@ uint8_t gd77_cal_drive(const uint8_t *raw, uint32_t hz, uint8_t level);
 #define GD77_CAL_DEF_TONE_DEV	0x0Bu
 #define GD77_CAL_DEF_DAC_GAIN	0xDu
 #define GD77_CAL_DEF_VOLUME	0xCu
+#define GD77_DMR_RX_DAC_GAIN	0xCu	// AT1846S 0x44 bits 7-4 in DMR, not calibrated (OpenGD77)
+#define GD77_DMR_RX_VOLUME	0xCu	// ... bits 3-0
 #define GD77_CAL_DEF_SQ_48	0x213Fu
 #define GD77_CAL_DEF_SQ_60	0x1930u
 #define GD77_CAL_DEF_SQ_3F	0x29D0u

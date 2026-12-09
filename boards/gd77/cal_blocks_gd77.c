@@ -49,7 +49,9 @@ static bool range_value_ok(uint16_t v)
 bool gd77_cal_check(const uint8_t *raw)
 {
 	int f50 = cal_field_offset(&gd77_cal_layout, GD77_CAL_ID_50, NULL);
-	if (f50 < 0 || raw[f50] >= 0x20u || raw[f50 + 1] >= 0x40u || raw[f50 + 2] >= 0x10u) {
+	// Field 0x50's first four bytes within the limits the conversion takes them at (cal_gd77.c). RR01's factory blocks
+	// hold a TX voice gain of 0x31 there, which the earlier limit (0x10) refused
+	if (f50 < 0 || raw[f50] >= 0x10u || raw[f50 + 1] >= 0x20u || raw[f50 + 2] >= 0x80u || raw[f50 + 3] >= 0x10u) {
 		return false;
 	}
 	uint16_t lo = cal_le16(&raw[4]), hi = cal_le16(&raw[6]);
