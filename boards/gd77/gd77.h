@@ -65,6 +65,16 @@ bool i2c_a_write_isr(uint8_t addr7, const uint8_t *data, uint32_t n);
 // The EEPROM at a faster clock while the radio is down: on from board init, off at radio init (before the AT1846S's
 // soft reset), so the RF chip never sees the faster clock once set up
 void gd77_i2c_a_boot_fast(bool on);
+// Bytes moved over the EEPROM and the data flash and the time it took, since
+// reset (now) and up to radio init (boot): the debug link's bus.io / bus.io_boot
+typedef struct {
+	uint32_t ee_bytes, ee_ms, nor_bytes, nor_ms;
+} gd77_bus_io_t;
+void gd77_bus_io(gd77_bus_io_t *now, gd77_bus_io_t *boot);
+// The EEPROM's 400 kHz loop (fastbus_gd77.c), used until radio init once a read both ways matched; gd77_bus_fast: 0 not
+// tried, 1 in use, 2 check failed, 3 built off
+extern const i2c_bus_t gd77_ee_fast_bus;
+uint8_t gd77_bus_fast(void);
 // The HR_C6000 configuration port on SPI0: CS low, header, data, CS high
 void gd77_c6k_bus_init(void);
 bool gd77_c6k_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const uint8_t *tx, uint8_t *rx, uint16_t len);
