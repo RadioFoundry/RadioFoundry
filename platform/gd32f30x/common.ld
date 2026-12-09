@@ -22,14 +22,7 @@ SECTIONS
 	.text :
 	{
 		. = ALIGN(4);
-		/* Hot code first: only the first 256 KB of flash run without wait states */
-		*(.text.hot .text.hot.*)
-		/* The kernel's scheduling, queue and list code runs on every task switch, lock and wait, and the C library's
-		 * copies and 64-bit division in the sample paths: in the fast part too */
-		*(.text.vPort* .text.xPort* .text.pxPort* .text.xQueue* .text.prvCopy* .text.prvIsQueue* .text.prvUnlockQueue)
-		*(.text.xTask* .text.vTask* .text.uxTask* .text.ulTask* .text.prvAddCurrentTaskToDelayedList .text.prvIdleTask)
-		*(.text.prvCheckTasksWaitingTermination .text.prvResetNextTaskUnblockTime .text.vList* .text.uxList*)
-		*(.text.memcpy .text.memset .text.__udivmoddi4 .text.__aeabi_uldivmod .text.__aeabi_ldivmod)
+		INCLUDE text_hot.ld	/* only the first 256 KB of flash run without wait states */
 		*(.text) *(.text*) *(.glue_7) *(.glue_7t) *(.eh_frame)
 		KEEP(*(.init)) KEEP(*(.fini))
 		. = ALIGN(4);
@@ -86,5 +79,6 @@ SECTIONS
 	.ARM.attributes 0 : { *(.ARM.attributes) }
 
 	ASSERT(ORIGIN(KEPT) == ORIGIN(RAM) + LENGTH(RAM), "KEPT must follow RAM: the main stack starts below it")
+	ASSERT(__text_hot_end <= 0x08040000, "hot code past the zero-wait 256 KB of flash")
 	ASSERT(_sidata + SIZEOF(.data) <= ORIGIN(FLASH) + LENGTH(FLASH), "the image is larger than the board's FLASH region")
 }

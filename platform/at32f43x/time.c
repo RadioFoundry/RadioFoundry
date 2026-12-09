@@ -18,7 +18,7 @@
 static uint64_t cycles;
 static uint32_t last;
 
-static uint64_t cycles_now(void)
+__attribute__((hot)) static uint64_t cycles_now(void)
 {
 	uint32_t primask = __get_PRIMASK();
 	__disable_irq();
@@ -39,12 +39,12 @@ void at32_time_init(void)
 	cycles = 0;
 }
 
-uint32_t hal_millis(void)
+__attribute__((hot)) uint32_t hal_millis(void)
 {
 	return (uint32_t)(cycles_now() / (SystemCoreClock / 1000u));
 }
 
-uint32_t hal_micros(void)
+__attribute__((hot)) uint32_t hal_micros(void)
 {
 	return (uint32_t)(cycles_now() / (SystemCoreClock / 1000000u));
 }
