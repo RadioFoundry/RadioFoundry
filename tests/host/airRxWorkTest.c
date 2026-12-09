@@ -53,7 +53,7 @@ static void begin(receiver_t *r)
 	memset(r, 0, sizeof *r);
 	m17_rx_init(&r->rx, &hooks, r);
 	air_framer_init(&r->framer, &m17_air_mode, &r->rx, r->hard, r->soft, M17_FRAME_SYMS);
-	CHECK(air_softmodem_rx_open(&r->modem, &m17_air_mode.profile, RATE, 0, chunk, &r->framer));
+	CHECK(air_softmodem_rx_open(&r->modem, &m17_air_mode.profile, RATE, 0, 0, chunk, &r->framer));
 }
 
 static double uniform(uint32_t *seed)

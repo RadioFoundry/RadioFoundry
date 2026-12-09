@@ -375,7 +375,7 @@ static void test_modeled_tap(void)
 	int nsyms = LEAD + p.nframes * M17_FRAME_SYMS;
 	unsigned count = (unsigned)((nsyms + TAIL) * 5 / 3);
 
-	CHECK(air_softmodem_rx_open(&modem, &m17_air_mode.profile, 8000, 2000, modem_chunk, &r.fr));
+	CHECK(air_softmodem_rx_open(&modem, &m17_air_mode.profile, 8000, 2000, 0, modem_chunk, &r.fr));
 	for (unsigned at = 0; at < count; at += BLOCK) {
 		uint16_t n = (uint16_t)(count - at < BLOCK ? count - at : BLOCK);
 
@@ -542,7 +542,7 @@ static void noise_then_packet(double noise_ratio, double sig_scale)
 	make_packet(&p, 18, M17_ADDR_AB1CD);
 	nsyms = p.nframes * M17_FRAME_SYMS;
 	noise_rng = 1;
-	CHECK(air_softmodem_rx_open(&modem, &m17_air_mode.profile, 8000, 0, modem_chunk, &r.fr));
+	CHECK(air_softmodem_rx_open(&modem, &m17_air_mode.profile, 8000, 0, 0, modem_chunk, &r.fr));
 	while (at < NOISE_MAX && !modem.locked) {
 		for (int i = 0; i < BLOCK; i++) {
 			double v = AMP * noise_ratio * noise_gauss();

@@ -1242,7 +1242,7 @@ static void take_call(double clock_ppm)
 	m17_rx_init(&r, &hooks, NULL);
 	air_framer_init(&framer, &m17_air_mode, &r, hard, soft, M17_FRAME_SYMS);
 	tap_sample(8000, 5, 3600, 2000, 0, 0, clock_ppm);
-	air_softmodem_rx_open(&m, &m17_air_mode.profile, 8000, 2000, on_modem_chunk, &framer);
+	air_softmodem_rx_open(&m, &m17_air_mode.profile, 8000, 2000, 0, on_modem_chunk, &framer);
 	for (uint32_t at = 0; at < tap_sn;) {
 		uint16_t k = (uint16_t)(tap_sn - at < 256 ? tap_sn - at : 256);
 
@@ -1321,7 +1321,7 @@ static void test_noise_two_hours(void)
 	tap_rng_state = 0xC0FFEE;
 	m17_rx_init(&r, NULL, NULL);
 	air_framer_init(&framer, &mode, &r, hard, soft, M17_FRAME_SYMS);
-	air_softmodem_rx_open(&m, &m17_air_mode.profile, 8000, 0, on_noise_chunk, &framer);
+	air_softmodem_rx_open(&m, &m17_air_mode.profile, 8000, 0, 0, on_noise_chunk, &framer);
 	while (noise_syms < NOISE_SYMBOLS) {
 		for (uint16_t i = 0; i < 256; i++)
 			buf[i] = (int16_t)lround(3000 * tap_gauss());

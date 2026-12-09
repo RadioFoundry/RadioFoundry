@@ -696,7 +696,7 @@ static void test_pair_same_as_both(void)
 		air_stream(&pair, s, 2500, 80, 192);
 		modulate(&pair, 0);
 		sample_tap(8000, 7, 3600, 2000, 0, 0);
-		CHECK(air_softmodem_rx_open(&m, &pair, 8000, 2000, on_chunk, NULL), "pair open");
+		CHECK(air_softmodem_rx_open(&m, &pair, 8000, 2000, 0, on_chunk, NULL), "pair open");
 		out_reset();
 		feed(&m, 8000, 0, tap_n, 256);
 		memcpy(ref_hard, out_hard, out_n);
@@ -713,7 +713,7 @@ static void test_pair_same_as_both(void)
 		air_stream(&solo, 0, 2500, 80, 192);
 		modulate(&solo, 0);
 		sample_tap(8000, 7, 3600, 2000, 0, 0);
-		CHECK(air_softmodem_rx_open(&m, &solo, 8000, 2000, on_chunk, NULL), "solo open");
+		CHECK(air_softmodem_rx_open(&m, &solo, 8000, 2000, 0, on_chunk, NULL), "solo open");
 		out_reset();
 		feed(&m, 8000, 0, tap_n, 256);
 		CHECK(out_nsync >= 3, "solo %u: %u syncs", s, out_nsync);
@@ -763,7 +763,7 @@ static void test_lock_window_same_symbols(void)
 	air_stream(&p, 0, 5000, 100, NXDN_FRAME_SYMS_LOCK);
 	modulate(&p, 0);
 	sample_tap(8000, 9, 3600, 2000, 0, 0);
-	CHECK(air_softmodem_rx_open(&m, &p, 8000, 2000, on_chunk, NULL), "period open");
+	CHECK(air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL), "period open");
 	out_reset();
 	feed(&m, 8000, 0, tap_n, 256);
 	CHECK(compare(&p, 100, NXDN_FRAME_SYMS_LOCK, &nerr, &ncmp, &rms) && nerr == 0 && ncmp > 3000, "period clean %u err", nerr);
@@ -771,7 +771,7 @@ static void test_lock_window_same_symbols(void)
 	air_stream(&q, 0, 5000, 100, NXDN_FRAME_SYMS_LOCK);
 	modulate(&q, 0);
 	sample_tap(8000, 9, 3600, 2000, 0, 0);
-	CHECK(air_softmodem_rx_open(&m, &q, 8000, 2000, on_chunk, NULL), "no period open");
+	CHECK(air_softmodem_rx_open(&m, &q, 8000, 2000, 0, on_chunk, NULL), "no period open");
 	out_reset();
 	feed(&m, 8000, 0, tap_n, 256);
 	CHECK(compare(&q, 100, NXDN_FRAME_SYMS_LOCK, &nerr, &ncmp, &rms) && nerr == 0 && ncmp > 3000, "no period clean %u err", nerr);
@@ -787,7 +787,7 @@ static void test_lock_window_skips_middle(void)
 	air_stream(&p, 0, 3000, 100, NXDN_FRAME_SYMS_LOCK);
 	modulate(&p, 0);
 	sample_tap(8000, 11, 3600, 2000, 0, 0);
-	CHECK(air_softmodem_rx_open(&m, &p, 8000, 2000, on_chunk, NULL), "window skip open");
+	CHECK(air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL), "window skip open");
 	out_reset();
 	for (from = 0; from < tap_n / 3; from += 64)
 		air_softmodem_rx(&m, tap + from, 64, T0 + (uint32_t)(((uint64_t)from * 1000000) / 8000));
@@ -855,7 +855,7 @@ static void testNoiseSearchLoad(void)
 		uint32_t filtered = (uint32_t)mode->profile.sym_rate * AIR_SOFTMODEM_SPS * SECONDS;
 		air_softmodem_t m;
 
-		bool opened = air_softmodem_rx_open(&m, &mode->profile, RATE, 0, discard_chunk, NULL);
+		bool opened = air_softmodem_rx_open(&m, &mode->profile, RATE, 0, 0, discard_chunk, NULL);
 
 		CHECK(opened, "%s: open", mode->name);
 		if (!opened)
