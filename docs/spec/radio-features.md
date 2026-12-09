@@ -488,7 +488,10 @@ takes over from a beep's own stream (the talk permit, then the over) sets the sp
 while a call plays or a beep is mixed. The beep's stream leaves the route as it was, and an amplifier that follows the
 route stayed powered until the radio left DMR. A mixed beep the
 amplifier isn't ready for (more than one lead-in block, below) gets the same lead-in as silence mixed in with the speaker
-routed; otherwise its tone starts in the first block. A beep mixed while the radio transmits (the talk permit, which
+routed. Otherwise a mixed beep with the speaker not routed yet takes one silent lead-in block, so a board that drops its
+speaker queue when the route comes on loses silence, not the tone's start; within `BEEP_ROUTE_HOLD_BLOCKS` (80 ms) after
+the last mixed beep the route is still up and the tone starts in the first block. `beep_mix` keeps the route up for
+those blocks, so a short beep's queued tail plays out. A beep mixed while the radio transmits (the talk permit, which
 sounds once the voice is on air) reaches the microphone through the air: a handheld's speaker sits next to the mic. The
 voice layer mutes the mic for those blocks (`ambeVoiceSetMicGate`, `p25VoiceSetMicGate`, with `beep_mic_echo`): from
 the block after the first mixed one until `BEEP_ECHO_BLOCKS` (3, 60 ms) after the last, the encoder gets silence, so

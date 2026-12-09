@@ -98,10 +98,13 @@ void beep_service(bool shared, uint32_t now_ms);
 void beep_warm(uint32_t now_ms);
 // The amplifier is held powered (beep_warm)
 bool beep_warm_on(void);
-// From an audio block callback: add the beep to the block (saturating). True while the beep sounds
+// From an audio block callback: add the beep to the block (saturating). True while the beep sounds and for
+// BEEP_ROUTE_HOLD_BLOCKS after: the speaker stays routed until the queued tail has played (a board may drop its speaker
+// queue when the route goes off, and a short beep is all in that queue when the tone ends)
 bool beep_mix(int16_t *spk);
+#define BEEP_ROUTE_HOLD_BLOCKS	4	// 80 ms
 // The speaker's sound reaches the microphone (a handheld's speaker sits next to it): true from the block after
-// beep_mix first returned true until BEEP_ECHO_BLOCKS after it last did, the stream's delay from the speaker block to
+// beep_mix first added a tone until BEEP_ECHO_BLOCKS after it last did, the stream's delay from the speaker block to
 // the mic block that hears it, plus one. A voice layer that transmits while beeps mix into its stream mutes the mic
 // for these blocks (its mic gate, ambeVoiceSetMicGate), so a beep never goes on air with the voice. The same audio
 // task as beep_mix, before it in the block

@@ -970,19 +970,26 @@ static void test_beep_module(void)
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		blk[i] = 1000;
 	}
+	// The speaker isn't routed for a beep yet: one silent lead-in block first (a board may drop what is queued as the
+	// route turns on: the tone's start was cut on an NXDN channel)
+	CHECK(beep_mix(blk) && blk[20] == 1000 && !beep_mic_echo());
 	CHECK(beep_mix(blk));
 	CHECK(blk[0] == 1000 && blk[20] != 1000);
-	// 50+40+50 ms = 1120 samples = 7 blocks; the eighth is quiet
+	// 50+40+50 ms = 1120 samples = 7 blocks; the eighth is quiet, the speaker held routed BEEP_ROUTE_HOLD_BLOCKS more
+	// (a board's route off drops the tail still queued: a key beep was never heard on an NXDN channel)
 	for (int i = 0; i < 6; i++) {
 		CHECK(beep_mix(blk));
 	}
-	CHECK(!beep_mix(blk));
-	// The mic hears it: from the block after the first until BEEP_ECHO_BLOCKS after the last (the eighth was the first
-	// of them)
-	for (int i = 1; i < BEEP_ECHO_BLOCKS; i++) {
-		CHECK(beep_mic_echo());
-		CHECK(!beep_mix(blk));
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		blk[i] = 1000;
 	}
+	// The mic hears it: from the block after the first until BEEP_ECHO_BLOCKS after the last tone (the eighth was the
+	// first of them)
+	for (int i = 0; i < BEEP_ROUTE_HOLD_BLOCKS; i++) {
+		CHECK(beep_mix(blk) && blk[42] == 1000);
+		CHECK(beep_mic_echo() == (i + 1 < BEEP_ECHO_BLOCKS));
+	}
+	CHECK(!beep_mix(blk));
 	CHECK(!beep_mic_echo());
 	// Saturation
 	beep_play(BEEP_ERROR, 100, true);
@@ -1106,7 +1113,8 @@ static void test_beep_module(void)
 	beep_service(false, 3100);
 	CHECK(!beep_warm_on() && !warm_state && warm_calls == 2);
 	// Shared (a DMR call left the voice stream running) with the amplifier cold: the same lead-in, mixed in as silence
-	// with the speaker routed, then the tone; warm past the lead, the tone in the first block
+	// with the speaker routed, then the tone; warm past the lead, one block of lead-in (the route turns on), and none
+	// for a beep inside the route's hold
 	beep_reset_stats();
 	beep_play(BEEP_KEY, 100, true);		// powers the amplifier at 3100: the full lead
 	for (int b = 0; b < 4; b++) {
@@ -1125,11 +1133,17 @@ static void test_beep_module(void)
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		blk[i] = 1000;
 	}
+	CHECK(beep_mix(blk) && blk[42] == 1000);
+	CHECK(beep_mix(blk) && blk[42] != 1000);
+	beep_play(BEEP_KEY, 100, true);			// within the hold: the tone at once
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		blk[i] = 1000;
+	}
 	CHECK(beep_mix(blk) && blk[42] != 1000);
 	while (beep_mix(blk)) {
 	}
 	beep_get_stats(&ws);
-	CHECK(ws.leads == 3);
+	CHECK(ws.leads == 4);
 	beep_service(true, 5200);
 	CHECK(!beep_warm_on() && !warm_state);
 	// A board without the hook or with no hang: never warm
