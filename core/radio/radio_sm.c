@@ -5335,7 +5335,9 @@ static void dual_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
-	uint32_t dwell = sc->cfg.dwell_ms;
+	// Past the settle: a bench settle set live takes effect at once, the dwell only at the next start (scan_config),
+	// and a look that ended inside the settle would never read the other channel
+	uint32_t dwell = sc->cfg.dwell_ms < SCAN_SETTLE_NOW_MS ? SCAN_SETTLE_NOW_MS : sc->cfg.dwell_ms;
 	sc->cfg.delay_ms = sm->set.dual_delay_ms;	// a new setting applies at once
 	if (sm->dual_peek) {
 		uint32_t since = now_ms - sc->tuned_ms;

@@ -24,7 +24,9 @@ MCU_DEFS   += -DSCAN_SETTLE_MS=45 -DRADIO_SCAN_DWELL_MS=75
 ```
 
 A time left out keeps the default. The dwell is the board's, not the stored `scan_dwell_ms` setting, so a measured
-value also reaches radios whose settings were saved before it.
+value also reaches radios whose settings were saved before it. It is for scan stops only: dual watch on one receiver
+keeps its own, `RADIO_DUAL_DWELL_MS` (the board's dwell or 150 ms, whichever is longer;
+[radio-features.md](../spec/radio-features.md) 2.1), and the bench's dwell doesn't reach it either.
 
 - **One dwell serves every mode.** An empty stop costs the dwell whatever its mode, so the dwell is the raw scan rate:
   1000 / dwell stops per second, rounded up to the next 25 ms poll. 55, 60 and 75 ms cost the same.
