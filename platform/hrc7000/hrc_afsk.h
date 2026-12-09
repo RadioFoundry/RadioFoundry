@@ -19,6 +19,9 @@ typedef struct {
 	void (*listen)(bool on);
 	// PCM amplitude per level step (level 50 is the nominal 3 kHz peak; the modulator gain differs per board)
 	int16_t amp_per_level;
+	// The 1200 Hz tone's amplitude over the 2200 Hz tone's, Q12 (0: the same). A board whose transmit audio rises with
+	// frequency sends 2200 Hz louder; this evens the two out on the air (docs/spec/aprs.md 5.2)
+	uint16_t mark_q12;
 } hrc_afsk_board_t;
 
 #if CONFIG_APRS_AFSK

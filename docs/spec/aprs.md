@@ -183,7 +183,10 @@ path. The core checks `tx_ready` before keying up, so a refusal never leaves a b
 The radio core keys the transmitter in FM, then the board switches the tone at each symbol boundary (a timer at the
 baud rate), with phase continuity where the hardware allows, and keeps the RTOS out of its symbol interrupt. While
 AFSK runs, the radio core leaves the transmitter alone (`status()` returns its cached reading). The level (0-100, 50
-default) sets the deviation around the board's nominal (about 3 kHz peak at 25 kHz bandwidth). `tests/hil/test_aprs.py` measures on air the phase continuity across a tone change, the deviation the level
+default) sets the deviation around the board's nominal (about 3 kHz peak at 25 kHz bandwidth). A board whose transmit audio
+rises with frequency sends the 2200 Hz tone louder than the 1200 Hz one; it gives the mark tone's gain over the space
+tone's (`afsk_mod_mark_gain`, Q12, HR_C7000 boards `hrc_afsk_board_t.mark_q12`), so both tones deviate the same on the
+air. The level then sets the space tone's deviation. `tests/hil/test_aprs.py` measures on air the phase continuity across a tone change, the deviation the level
 gives, the mark / space flatness and the TX delay (section 13). Each board's tone path is on its hardware page (the table in
 section 1).
 
