@@ -133,6 +133,7 @@ const SEND_CHECK_BYTES = 8192, SEND_CHECK_CHUNK = 256;
 // going out took no data at all from then on, through every later open, until it was unplugged (that is how a cable
 // "got stuck" after the boot ROM wait, which keeps answers going out). No drain call does this: see sendsData
 const OUT_SETTLE = 150, OUT_WAIT_MAX = 3000;
+const PACE_CHUNK = 128;	// bytes per paced write: a burst at the cable's own rate stays in the radio's FIFOs
 // ms the bytes take on the line at baudRate (8N1: 10 bits a byte)
 const lineMs = (bytes, baudRate) => Math.ceil((bytes * 10 * 1000) / (baudRate || 115200));
 const LATE_GRACE = 500;
@@ -157,6 +158,8 @@ export class SerialStream {
 		this.closed = false;
 		this.lost = false;	// the pump ended without close(): the device is gone
 		this.fault = null;	// a CableError that ended the writing: every later write fails with it at once
+		this.passHome = null;	// the rate to go back to when a stub's pass-through ends (stub.js passRate)
+		this.pace = 0;	// bit/s the writes stay under while a stub passes the cable through (stub.js passRate); 0: none
 		this.lineErrors = 0;	// framing, parity and overrun errors and breaks since the port opened
 		// what came in since the port opened, for a report when nothing answered as expected (silence())
 		this.received = 0;
@@ -255,7 +258,20 @@ export class SerialStream {
 	// the adapter never takes (its driver hung, its USB endpoint stalled) ends as a cable fault after limits.write
 	// and its time on the line, instead of holding the page for good; what is still queued is dropped, and the
 	// stream takes no more writes: the cable is opened afresh
+	// While a stub passes the cable through (pace), in PACE_CHUNK pieces no faster than pace: some cable drivers keep
+	// 115200 when asked for the radio UARTs' 112500, and a long frame 2.3 % fast overflows their FIFOs
 	async write(data) {
+		if (!this.pace || data.length <= PACE_CHUNK) return this.writeNow(data);
+		let due = Date.now();
+		for (let i = 0; i < data.length; i += PACE_CHUNK) {
+			if (due > Date.now()) await sleep(due - Date.now());
+			const part = data.subarray(i, i + PACE_CHUNK);
+			await this.writeNow(part);
+			due = Math.max(due, Date.now()) + (part.length * 10 * 1000) / this.pace;	// never a catch-up burst
+		}
+	}
+
+	async writeNow(data) {
 		if (this.fault) throw this.fault;
 		if (!this.port.writable) throw new DOMException("The device has been lost.", "NetworkError");
 		const w = this.port.writable.getWriter();
@@ -293,6 +309,29 @@ export class SerialStream {
 		// a pump that never ends (a browser that doesn't settle the read) must not hang the page's close
 		await Promise.race([this.pumping, sleep(2000)]);
 		try { await this.port.close(); } catch (e) { note("serial port did not close", String(e?.message || e)); }
+	}
+
+	// Another line rate on the same port (a stub's pass-through, stub.js passTo): Web Serial sets the rate only when a
+	// port opens, so what was written leaves first, the pump lets go, and the port opens again at the new rate with
+	// what was already read kept
+	async setBaud(baudRate) {
+		const wait = Math.min(this.outUntil + OUT_SETTLE - Date.now(), OUT_WAIT_MAX);
+		if (wait > 0) await sleep(wait);
+		this.closed = true;
+		try { await this.reader?.cancel(); } catch (e) { /* gone */ }
+		await Promise.race([this.pumping, sleep(2000)]);
+		try {
+			await this.port.close();
+			await this.port.open({ baudRate, bufferSize: 65536 });
+		} catch (e) {
+			// no pump and no port: every later step fails with this at once, as a cable fault, not a silent radio
+			this.lost = true;
+			this.fault = new CableError("dropped", `the port did not open again at ${baudRate} baud (${e?.message || e})`);
+			throw this.fault;
+		}
+		this.closed = false;
+		this.baud = baudRate;
+		this.pumping = this.pump();
 	}
 }
 

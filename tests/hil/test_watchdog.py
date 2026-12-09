@@ -7,6 +7,7 @@ import time
 import pytest
 
 from rfoundry_hil import DebugLinkError, as_int, skip
+from rfoundry_debug import WATCHDOG, WDT_OP_TEST, WDT_TESTS
 
 
 def _view(radio):
@@ -45,7 +46,7 @@ def test_watchdog_running(radio):
 def test_watchdog_test_refused_without_token(radio):
     _view(radio)
     with pytest.raises(DebugLinkError) as e:
-        radio.link.request(0x1D, bytes([1, 1, 0, 0, 0, 0]))
+        radio.link.request(WATCHDOG, bytes([WDT_OP_TEST, WDT_TESTS["starve"], 0, 0, 0, 0]))
     assert e.value.status == 7     # refused: no starving the watchdog without the token
 
 
@@ -59,9 +60,9 @@ def test_watchdog_resets(radio, kind):
     t0 = time.monotonic()
     radio.link.watchdog_test(kind)
     radio.link.close()
-    # The feeds stop 100 ms after the reply (WDT_TEST_DELAY_MS), so the reset comes no sooner than that plus the timeout.
-    # A radio that answers at once on a direct UART otherwise still answers from before the reset
-    time.sleep(timeout_s + 0.5)
+    # The feeds stop 100 ms after the reply (WDT_TEST_DELAY_MS), and the reset comes up to a feed period past the
+    # timeout. A radio that answers at once on a direct UART otherwise still answers from before the reset
+    time.sleep(timeout_s + 1.5)
     radio.reconnect(timeout_s + 30.0, "the watchdog reset")
     back_s = time.monotonic() - t0
     up_after = as_int(radio.view(["link"])["uptime_ms"])

@@ -318,6 +318,8 @@ const sim_geom_t sim_geoms[] = {
 	// safe area only (boards/dm32/board.mk GFX_FB_SAFE_AREA)
 	{ "240x320i10x5", 240, 320, 4, 10, 5, true, true, true },
 	{ "240x320", 240, 320, 16, 0, 0, true, false, false },	// 240x320 class at full resolution, standard text size
+	{ "320x240", 320, 240, 4, 0, 0, true, true, false },	// GD-88: landscape, 16 colors, the larger text as its build
+	{ "220x176", 220, 176, 4, 0, 0, true, true, false },	// GD-88 with the 220x176 panel: the same build, found at start-up
 };
 const int sim_geom_count = sizeof sim_geoms / sizeof sim_geoms[0];
 
@@ -2685,6 +2687,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_gps = SIM_GPS_NONE;
 	board.bands = bands;
 	board.band_count = sizeof bands / sizeof bands[0];
+	board.power_count = sizeof power_names / sizeof power_names[0];
+	board.power_default = 4;
 	power.supply_mv = NULL;
 	board.variant_mismatch = NULL;
 	// The MD-9600's panel names its QUICK and CONTEXT keys in the hints
@@ -3991,6 +3995,14 @@ static bool run_token(char *t, char *err, size_t len)
 		changed();
 		advance(200);
 		return true;
+	}
+	if (strcmp(t, "powercfg") == 0 && arg != NULL) {	// powercfg:<count>,<default>
+		unsigned n = 0, d = 0;
+		if (sscanf(arg, "%u,%u", &n, &d) == 2 && n > 0 && n <= sizeof power_names / sizeof power_names[0]) {
+			board.power_count = (uint8_t)n;
+			board.power_default = (uint8_t)d;
+			return true;
+		}
 	}
 	if (strcmp(t, "expect") == 0 && arg != NULL)
 		return check(arg, err, len);

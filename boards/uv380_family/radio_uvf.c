@@ -1352,7 +1352,6 @@ static void rx_sleep(bool sleep)
 	}
 }
 
-// SFR only (hal_radio_t.dmr_direct_query): rf_key asks at each burst whether it may key straight from RX
 // Settings > Mic gain as a dB offset (hal_radio_t.mic_gain): only stored, since any task may call; the next FM TX
 // start, DMR entry or DMR TX start writes 0xE4 with it
 static void mic_gain(int8_t db)
@@ -1360,6 +1359,7 @@ static void mic_gain(int8_t db)
 	r.mic_offset_db = db;
 }
 
+// SFR only (hal_radio_t.dmr_direct_query): rf_key asks at each burst whether it may key straight from RX
 static void dmr_direct_query(bool (*sfr_repeats)(void))
 {
 	r.sfr_repeats = sfr_repeats;

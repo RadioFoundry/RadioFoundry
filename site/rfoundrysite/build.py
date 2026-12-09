@@ -161,7 +161,7 @@ class Site:
 		for b in self.boards:
 			r = {k: b[k] for k in ("id", "name", "maker", "model", "also", "kind", "order", "status", "bands",
 					       "power", "gallery", "cpu", "display", "docs", "flash", "backup", "unsupported",
-					       "unsupported_reasons", "not_written", "not_written_reasons", "default_off", "required", "config", "screens", "codeplug", "volts",
+					       "unsupported_reasons", "not_written", "not_written_reasons", "unconfirmed", "unconfirmed_reasons", "default_off", "required", "config", "screens", "codeplug", "volts",
 					       "clock", "variants", "variant_pattern", "variant_check")}
 			r["support"] = docsmod.plain(b["summary"])
 			r["image"] = "static/img/radios/%s.svg" % b["id"]
@@ -656,7 +656,9 @@ class Site:
 						     {"id": b["id"], "name": b["name"]}, lang),
 		       # the C7000 radios need no keys held: the page meets the chip's boot ROM when the radio is switched on
 		       "bootloader": "".join("<li>%s</li>" % html.escape(s) for s in (
-			       [self.t(lang, "radio.c7_step%d" % i) for i in (1, 2, 3)] if fl["backend"] == "c7000-stub"
+			       [self.t(lang, "radio.c7_step1"), self.t(lang, "radio.c7_step2"),
+				self.t(lang, "radio.c7_step3" if fl.get("led_hints", True) else "radio.c7_step3_noled")]
+			       if fl["backend"] == "c7000-stub"
 			       else [self.i18n.opt(lang, "flash.bootloader." + s, s) for s in fl.get("bootloader", [])]))}
 		self.page(lang, "radios/%s.html" % b["id"], b["name"], self.tpl.render("radio", ctx, lang), "radio",
 			  description=self.t(lang, "radio.description", name=b["name"]), nav="radios")
