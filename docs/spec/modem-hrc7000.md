@@ -827,9 +827,9 @@ No layer-3 BS activation: LAYER2_BS_MODE, BS_* registers and WORK_MODE values 0x
 |---|---|---|
 | 1 | PTT on a repeater channel with no repeater heard | codec reset; LAYER2_CONTROL = 0xC3 |
 | 2 | timeslot interrupt | TX RAM bytes 0–11: 0xB8 (last block, CSBKO 0x38 BS_Dwn_Act), FID 0, bytes 2–6 = 0 (BS address 0), bytes 7–9 = own ID big endian, bytes 10–11 = 0; SEND_TYPE = 0x30; TXRX_CTRL = 0x80; **start the PA one-shot**; red LED |
-| 3 | next timeslot interrupt | **SEND_TYPE = 0x30, TXRX_CTRL = 0x80 again**: the same CSBK in the immediately following slot; wake response timeout 600 ms |
+| 3 | next timeslot interrupt | **SEND_TYPE = 0x30, TXRX_CTRL = 0x80 again**: the same CSBK in the immediately following slot |
 | 4 | next | go to receive (5.2), count TC toggles |
-| 5 | while waiting | when the received TC has toggled correctly 4 times → repeater awake, start 6.1; otherwise retry from step 2 after 600 ms, give up after a few tries |
+| 5 | while waiting | when the received TC has toggled correctly 4 times → repeater awake, start 6.1; the [call stack](dmr-modem.md#27-bs-activation-repeater-wake-up) handles the response timeout and retries |
 
 One CSBK without keying the PA gives only an unmodulated carrier. The PA one-shot and the second consecutive CSBK
 make repeater wake work (which of the two matters is not known).

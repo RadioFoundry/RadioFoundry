@@ -91,8 +91,12 @@ static struct {
 	uint32_t last_rx_ms;	// last burst of the call (played or not)
 	uint32_t last_activity_ms;	// last non-idle burst on our slot with our CC
 	bool activity_seen;
-	uint32_t last_data_ms;	// last data or CSBK burst on our slot with our CC (an ACK, SMS, ARS, IP)
+	uint32_t last_data_ms;	// last data or CSBK burst accepted for receive (an ACK, SMS, ARS, IP)
 	bool data_seen;
+	uint32_t last_rpt_data_ms;	// repeater data matching the transmit CC and slot
+	bool rpt_data_seen;
+	uint32_t last_dmo_own_data_ms;
+	bool dmo_own_data_seen;
 	uint32_t last_any_ms;	// last burst of any kind / CC (polite to all)
 	bool any_seen;
 	uint32_t slots_ms;	// last burst whose sync gave its slot number (TS1 / TS2 / BS), our CC
@@ -164,7 +168,7 @@ static struct {
 	bool rewoken;		// this key-up woke the repeater again after a voice start the modem gave up (tx_rewake)
 	bool tx_listening;	// this over hears the repeater between its bursts (the modem's tx_listen)
 	uint32_t tx_heard_ms;	// listening: the repeater's last burst heard during the over, or the over's first burst
-	bool drop_wait;		// the repeater dropped under our over: ended, the repeater woken once the modem is done
+	bool drop_wait;		// the repeater dropped under our over: drain before re-waking or reporting failure
 	bool rpt_bursts;	// this channel's modem reports the repeater's bursts (BS sync), not only its slot numbers
 	bool rx_echo;		// the call heard (RXC_OTHER) is our own over echoed by the repeater (own_echo)
 	uint32_t permit_ms;	// the talk permit hold's start (TX_PERMIT)
@@ -1143,10 +1147,12 @@ static bool cc_other(const dmr_burst_t *b)
 
 static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
+	// Digital monitor widens RX, not the evidence that our repeater is up.
+	bool own_bs = b->sync == DMR_SYNC_BS && cc_known(b) && b->cc == s.cfg.cc;
+
 	if (transmitting()) {
 		stats.rx_in_tx++;
-		// Our repeater's: another color code's (a neighbor on the same frequency) would hide a drop under our over
-		if (b->sync == DMR_SYNC_BS && !cc_other(b)) {
+		if (own_bs) {
 			stats.rx_bs_in_tx++;
 			s.tx_heard_ms = now;
 			s.rpt_last_ms = now;	// listening: the repeater heard between our bursts
@@ -1163,7 +1169,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		TR_WHAT('x');
 		return;
 	}
-	if (b->sync == DMR_SYNC_BS) {
+	if (own_bs) {
 		s.rpt_last_ms = now;
 		s.rpt_seen = true;
 		s.rpt_bursts = true;
@@ -1281,6 +1287,13 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		if (b->kind >= DMR_BURST_CSBK && b->kind <= DMR_BURST_USBD && b->kind != DMR_BURST_IDLE) {
 			s.last_data_ms = now;	// the view shows RX for it (data_receiving)
 			s.data_seen = true;
+			if (s.cfg.rmo && b->cc == s.cfg.cc && b->ts == s.cfg.ts) {
+				s.last_rpt_data_ms = now;
+				s.rpt_data_seen = true;
+			} else if (!s.cfg.rmo && b->cc == s.cfg.cc && (!slot_known || b->ts == s.cfg.ts)) {
+				s.last_dmo_own_data_ms = now;
+				s.dmo_own_data_seen = true;
+			}
 			if (s.data_rx)
 				s.data_rx(b, now, s.data_rx_ctx);
 		}
@@ -1359,7 +1372,9 @@ static bool voice_channel_busy(uint32_t now)
 
 	switch (s.cfg.access) {
 	case DMR_ACCESS_POLITE_CC:
-		return call;
+		return call || (s.cfg.rmo ?
+				!elapsed(now, s.last_rpt_data_ms, s.rpt_data_seen, DMR_CALL_LBT_RMO_MS) :
+				!elapsed(now, s.last_dmo_own_data_ms, s.dmo_own_data_seen, DMR_CALL_LBT_DMO_MS));
 	case DMR_ACCESS_POLITE_ALL:
 		return call || !elapsed(now, s.last_any_ms, s.any_seen, DMR_CALL_LBT_DMO_MS);
 	default:
@@ -1419,7 +1434,7 @@ static void tx_superframe_lc(void)
 // time-out ends the over at once, and a tail that doesn't end is cut after DMR_CALL_TX_TAIL_HOLDS boundaries
 static bool tx_tail_hold(void)
 {
-	return !s.tot_hit && s.tail_holds < DMR_CALL_TX_TAIL_HOLDS && s.source && s.source->busy &&
+	return !s.drop_wait && !s.tot_hit && s.tail_holds < DMR_CALL_TX_TAIL_HOLDS && s.source && s.source->busy &&
 	       s.source->busy(s.source->ctx);
 }
 
@@ -1642,8 +1657,13 @@ static void tx_start_voice(uint32_t now)
 
 static void tx_wakeup(uint32_t now)
 {
+	uint8_t tries = s.cfg.wakeup_attempts ? s.cfg.wakeup_attempts : DMR_CALL_WAKEUP_ATTEMPTS;
 	uint8_t csbk[12];
 
+	if (s.wake_tries >= tries) {
+		tx_deny(DMR_TX_ERR_NO_REPEATER);
+		return;
+	}
 	dmr_csbk_bs_activation(s.cfg.own_id, csbk);
 	// Our own timing: no repeater is heard, so there is nothing to align to. On the timing the modem last had (a
 	// repeater that just dropped), the HR_C6000 sent nothing at all: no repeater left for its passive timing to follow
@@ -1828,7 +1848,10 @@ static void tx_finished(uint32_t now)
 	s.rx_cut = false;	// a reply with headers after our over is a new call, not the one before resumed
 	s.rx_sync_cut = false;
 	s.dirty = true;
-	if (s.tot_hit || s.ceased) {
+	if (s.drop_wait && s.rewoken) {
+		s.drop_wait = false;
+		tx_deny(DMR_TX_ERR_NO_REPEATER);
+	} else if (s.tot_hit || s.ceased) {
 		s.tx = s.ptt ? TX_DENIED : TX_NONE;
 		s.view.tx_error = s.ceased ? DMR_TX_ERR_CEASED : DMR_TX_ERR_TIMEOUT;
 	} else if (s.ptt) {
@@ -1858,14 +1881,8 @@ static void tx_poll(uint32_t now)
 			}
 			s.tx = TX_ACCESS;
 			tx_access(now);
-		} else if (!before(now, s.deadline)) {
-			uint8_t tries = s.cfg.wakeup_attempts ? s.cfg.wakeup_attempts : DMR_CALL_WAKEUP_ATTEMPTS;
-
-			if (s.wake_tries < tries)
-				tx_wakeup(now);
-			else
-				tx_deny(DMR_TX_ERR_NO_REPEATER);
-		}
+		} else if (!before(now, s.deadline))
+			tx_wakeup(now);
 		break;
 	case TX_PERMIT: {
 		uint32_t held = now - s.permit_ms;
@@ -1892,9 +1909,9 @@ static void tx_poll(uint32_t now)
 
 		// Listening through a repeater, no burst of its for DMR_CALL_TX_DROP_MS while our voice goes out: it dropped
 		// as we keyed (its hang ended, issue 538) and takes nothing but a wake-up now. End the over, wake it (at
-		// DMR_EV_TX_DONE, tx_rewake), start again; once per key-up, as tx_rewake. Ended with its terminator, not
-		// aborted: the HR_C5000's first burst after a voice burst cut short went out with a payload no receiver
-		// decoded, and the wake-up's CSBK was lost
+		// DMR_EV_TX_DONE, tx_rewake), and start again once per key-up. Another drop ends the over with an error.
+		// Ended with its terminator, not aborted: the HR_C5000's first burst after a voice burst cut short went out
+		// with a payload no receiver decoded, and the wake-up's CSBK was lost
 		// The same before our first burst: an aligned start waits for the repeater's slot, and a repeater that dropped
 		// as we keyed (its last bursts taken as the answer to our wake-up) gives none. Wake it again then, not at the
 		// modem's own timeout (1.5 s, longer than a short key-up). Later than under the over: after our wake-up the
@@ -1907,13 +1924,14 @@ static void tx_poll(uint32_t now)
 			if (tx_rewake(now))
 				break;
 		}
-		if (s.tx_listening && s.started != 0 && !s.rewoken && s.ptt && !s.stop_req &&
+		if (s.tx_listening && s.started != 0 && s.ptt && !s.stop_req &&
 		    elapsed(now, s.tx_heard_ms, true, DMR_CALL_TX_DROP_MS)) {
 			stats.tx_rpt_drops++;
 			s.tx_end_ms = now;	// what the repeater sends from our ID next is this over's echo (rx_accept)
 			s.tx_end_seen = true;
 			s.drop_wait = true;
-			tx_terminate(now, tx_inflight());
+			s.stop_req = true;
+			tx_fill(now);
 			break;
 		}
 		if (s.cfg.rmo && s.started == 0)
@@ -2169,6 +2187,8 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 			s.tx = s.ptt ? TX_DENIED : TX_NONE;
 		rx_end(s.now);
 		s.rpt_seen = s.rpt_bursts = false;
+		s.rpt_data_seen = false;
+		s.dmo_own_data_seen = false;
 	}
 	s.cfg = *cfg;
 	if (s.cfg.ts != 2)
@@ -2225,6 +2245,8 @@ void dmr_call_stop(void)
 		source_end();
 	s.tx = TX_NONE;
 	rx_end(s.now);
+	s.rpt_data_seen = false;
+	s.dmo_own_data_seen = false;
 	s.modem->stop();
 	s.running = false;
 	evq_reset();

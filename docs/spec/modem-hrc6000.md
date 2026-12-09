@@ -665,8 +665,7 @@ byte 2 and 6 characters), and FLCO 8 for GPS (7 bytes: longitude as 25-bit two's
 2. Next timeslot interrupt: arm the 29 ms PA-off timer, restart the receiver (passive).
 3. Wait for the repeater: the received TC must toggle correctly more than 3 times in a row. Then treat it as the
    "already receiving the repeater" case above.
-4. No answer in 600 ms (the retry period): send the CSBK again, up to the codeplug's wake attempt
-   count, then fail.
+4. The [call stack](dmr-modem.md#27-bs-activation-repeater-wake-up) handles the response timeout and retries.
 
 ### 6.6 Data transmission
 
