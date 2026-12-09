@@ -90,19 +90,49 @@ int main(void)
 
 	// The broadcast tuner: PTC18 low while it is powered, the amplifier on by the chain's bit alone
 	#define AMP_BITS	((1ull << BIT_AMP) | (1ull << (8u + BIT_AMP)))
-	gd88_path_speaker(true, false);
+	gd88_path_speaker(true, false, false);
 	CHECK(level[PIN_SPK_AMP & 0x7F] == 1);
 	gd88_bcast_power(true);
 	CHECK(level[PIN_SPK_AMP & 0x7F] == 0);
 	CHECK((chain & AMP_BITS) == AMP_BITS);
-	gd88_path_speaker(false, false);
+	gd88_path_speaker(false, false, false);
 	gd88_audio_bcast(true);
 	CHECK(level[PIN_SPK_AMP & 0x7F] == 0);
 	CHECK((chain & AMP_BITS) == AMP_BITS && (chain & (1ull << BIT_BCAST)) != 0);
 	gd88_audio_bcast(false);
-	gd88_path_speaker(true, false);
+	gd88_path_speaker(true, false, false);
 	CHECK(level[PIN_SPK_AMP & 0x7F] == 0);
 	gd88_bcast_power(false);
+	CHECK(level[PIN_SPK_AMP & 0x7F] == 1);
+	gd88_path_speaker(false, false, false);
+	gd88_path_service(1000);		// past AMP_OFF_MS
+
+	// Only the modem's samples (a beep): the route at once, the amplifier at their first sound, which a second
+	// route call (the stream's block) doesn't take back
+	gd88_path_speaker(true, true, true);
+	CHECK(level[PIN_SPK_AMP & 0x7F] == 0 && (chain & AMP_BITS) == 0);
+	CHECK((chain & (1ull << src_bit(true, VFO_A))) != 0);
+	gd88_path_sound(true);
+	CHECK(level[PIN_SPK_AMP & 0x7F] == 1 && (chain & AMP_BITS) == AMP_BITS);
+	gd88_path_speaker(true, true, true);
+	CHECK(level[PIN_SPK_AMP & 0x7F] == 1);
+	// Played out: the amplifier off at once, the route still up (its closing then is silent); a second sound
+	gd88_path_sound(false);
+	CHECK(level[PIN_SPK_AMP & 0x7F] == 0 && (chain & AMP_BITS) == 0 && !amp_off_pending);
+	CHECK((chain & (1ull << src_bit(true, VFO_A))) != 0);
+	gd88_path_sound(true);
+	CHECK(level[PIN_SPK_AMP & 0x7F] == 1);
+	gd88_path_speaker(false, true, true);
+	gd88_path_service(2000);
+	CHECK(level[PIN_SPK_AMP & 0x7F] == 0);
+	// A sound with the route off, then the route: the amplifier still waits for one
+	gd88_path_sound(true);
+	gd88_path_speaker(true, true, true);
+	CHECK(level[PIN_SPK_AMP & 0x7F] == 0);
+	// The squelch opens meanwhile: on at once, and the samples' quiet doesn't turn it off
+	gd88_path_speaker(true, true, false);
+	CHECK(level[PIN_SPK_AMP & 0x7F] == 1);
+	gd88_path_sound(false);
 	CHECK(level[PIN_SPK_AMP & 0x7F] == 1);
 
 	if (failures) {

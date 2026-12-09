@@ -75,6 +75,7 @@ void gd88_dmr_init(const superhet_main_t *main_chip, hrc7000_t *m)
 	modem = m;	// attached and powered on by the radio init (modem-hrc7000.md 4 steps 4-32)
 	hrc_dmr_board_init(modem, &dmr_board);
 	hrc_audio_pcm_attach(modem, speaker_pcm);
+	hrc_audio_pcm_on_sound(gd88_path_sound);
 	hrc_fm_rx_attach(modem);
 }
 

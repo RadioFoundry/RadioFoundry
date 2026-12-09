@@ -108,8 +108,11 @@ bool gd88_pa_drive_now(uint32_t hz, uint16_t pa, uint16_t on_us, uint16_t off_us
 void gd88_dmr_split(bool on);
 bool gd88_dmr_listen(uint32_t *hz, uint8_t *power);	// rx2_dmr_main_cfg_t.listen: A's DMR receive frequency
 #endif
-// The speaker: on or off, fed from the modem's line out (DMR voice, beeps) or the main chip's AF (FM)
-void gd88_path_speaker(bool on, bool from_modem);
+// The speaker: on or off, fed from the modem's line out (DMR voice, beeps) or the main chip's AF (FM). samples_only:
+// nothing but the modem's samples plays, so the amplifier waits for their first sound (gd88_path_sound)
+void gd88_path_speaker(bool on, bool from_modem, bool samples_only);
+// From the PCM stream's timer interrupt (hrc_audio_pcm_on_sound): the samples' sound starts or has played out
+void gd88_path_sound(bool on);
 // Volume step 0: the speaker amplifier stays off whatever plays, so it neither pops nor hisses. A no-op on SoC B, whose
 // audio goes to A
 void gd88_path_mute(bool muted);

@@ -79,7 +79,9 @@ static const hal_cps_t cps = {
 #endif
 
 #if CONFIG_DMR
-// The shared PCM audio; the core sets the beeps' level (hal_radio_t.volume_db10)
+// The shared PCM audio; the core sets the beeps' level (hal_radio_t.volume_db10). No amplifier hang
+// (hal_audio_t.speaker_warm): its own off pop, alone in the quiet after a beep, was louder than the beep's (**HW**, by
+// microphone); the amplifier comes on at the beep's first sound instead (gd88_path_sound)
 static const hal_audio_t audio = { HRC_AUDIO_PCM_OPS };
 #endif
 

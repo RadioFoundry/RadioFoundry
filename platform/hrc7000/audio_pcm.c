@@ -72,6 +72,11 @@ static bool spk_loud[SPK_BLOCKS];	// the queued block has a sample other than 0 
 static volatile uint32_t loud_pushed;	// hrc_micros() when the last chunk of a loud block went to the FIFO
 static volatile bool loud_recent;	// loud_pushed is set and less than FIFO_PLAY_MS old when last looked at
 static volatile uint8_t spk_gen;	// bumped by spk_drop: a block the task filled meanwhile is not queued
+// hrc_audio_pcm_on_sound: sound(false) after this many silent chunks (4 ms each) follow a loud one: the FIFO holds two
+#define SOUND_END_CHUNKS	3u
+static void (*sound_cb)(bool on);
+static bool pushed_loud;		// a loud chunk went to the FIFO since the last sound(false)
+static uint8_t quiet_chunks;		// silent chunks pushed since the last loud one
 static volatile bool fifo_settling;	// a room observation is waiting for its write; lifecycle changes cancel it
 static uint8_t fifo_gen;
 static uint32_t fifo_ready_at, fifo_poll_at;	// timer context: earliest write, next space check
@@ -176,6 +181,18 @@ static uint32_t fifo_feed(void)
 	if (spk_loud[spk_tail]) {
 		loud_pushed = hrc_micros();
 		loud_recent = true;
+		quiet_chunks = 0;
+		if (!pushed_loud) {
+			pushed_loud = true;
+			if (sound_cb != NULL) {
+				sound_cb(true);
+			}
+		}
+	} else if (pushed_loud && ++quiet_chunks >= SOUND_END_CHUNKS) {
+		pushed_loud = false;
+		if (sound_cb != NULL) {
+			sound_cb(false);
+		}
 	}
 	spk_pos = (uint8_t)(spk_pos + C7_PROMPT_CHUNK);
 	if (spk_pos >= AUDIO_BLOCK_SAMPLES) {
@@ -254,6 +271,11 @@ void hrc_audio_pcm_attach(hrc7000_t *m, void (*speaker_pcm)(bool on))
 	hrc7000_set_crit(m, hrc_irq_save, hrc_irq_restore);
 }
 
+void hrc_audio_pcm_on_sound(void (*sound)(bool on))
+{
+	sound_cb = sound;
+}
+
 void hrc_audio_pcm_spk_gain(uint16_t q15)
 {
 	spk_gain = q15;
@@ -276,6 +298,7 @@ static void spk_drop(void)
 	spk_head = spk_tail = 0;
 	spk_pos = 0;
 	spk_primed = false;
+	pushed_loud = false;
 	spk_gen++;
 	fifo_settling = false;
 }

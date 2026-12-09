@@ -37,6 +37,10 @@ static bool a_modem;		// A's speaker source is the modem's line out (DMR voice, 
 static bool bcast;		// the broadcast FM tuner has the speaker
 static bool tuner_on;		// the broadcast FM tuner is powered: PTC18 stays low (gd88_bcast_power)
 static bool muted;		// volume step 0 (gd88_path_mute): the amplifier off, B's speaker switch open
+// A's speaker plays only the modem's samples (beeps, DMR voice): the amplifier is on only while they sound
+// (gd88_path_sound), so its pops are heard against the sound, not 40 ms ahead of it as the route opens and 60-200 ms
+// after it as the route and then the amplifier close (**HW**, by microphone)
+static bool spk_wait, spk_heard;
 static volatile bool spk_any;	// the amplifier on: B closes the switch in the speaker's path (gd88_path_speaker_wanted)
 static bool amp_on, amp_off_pending;
 static uint32_t amp_off_at;
@@ -72,12 +76,13 @@ static void amp(bool on)
 	amp_off_pending = false;
 }
 
-// Both output groups: the sources that play now; the amplifier on at once, off AMP_OFF_MS after the last source
-// (gd88_path_service), or at once when muted
+// Both output groups: the sources that play now; the amplifier on at once (for samples alone, at their first sound),
+// off AMP_OFF_MS after the last source (gd88_path_service), or at once when muted
 static void outputs(void)
 {
 	bool want = spk_a || spk_b || bcast;
-	if (want && !muted && !amp_on) {
+	bool amp_want = (spk_a && (!spk_wait || spk_heard)) || spk_b || bcast;
+	if (amp_want && !muted && !amp_on) {
 		amp(true);
 	}
 	for (uint8_t g = BYTE_SPK; g <= BYTE_HEADSET; g++) {
@@ -90,9 +95,11 @@ static void outputs(void)
 	hrc_pin_write(PIN_DIG_AUDIO, spk_a && a_modem);
 	if (muted && amp_on) {
 		amp(false);
-	} else if (want) {
+	} else if (amp_want) {
 		amp_off_pending = false;
-	} else if (amp_on && !amp_off_pending) {
+	} else if (want && amp_on) {
+		amp(false);		// the samples went quiet: off now, so the route closing after them is silent
+	} else if (!want && amp_on && !amp_off_pending) {
 		amp_off_pending = true;
 		amp_off_at = hal_millis() + AMP_OFF_MS;
 	}
@@ -126,7 +133,8 @@ void gd88_path_init(void)
 	hrc_pin_out(PIN_TX_RX, false);
 	hrc_pin_out(PIN_DIG_AUDIO, false);
 	hrc_pin_out(PIN_SPK_AMP, false);
-	spk_a = spk_b = a_dmr = b_dmr = a_modem = bcast = tuner_on = spk_any = muted = amp_on = amp_off_pending = false;
+	spk_a = spk_b = a_dmr = b_dmr = a_modem = bcast = tuner_on = spk_any = muted = spk_wait = spk_heard = amp_on =
+		amp_off_pending = false;
 	mic_path();
 }
 
@@ -167,11 +175,25 @@ void gd88_path_tx_off(void)
 	hrc_pin_write(PIN_TX_RX, false);
 }
 
-void gd88_path_speaker(bool on, bool from_modem)
+void gd88_path_speaker(bool on, bool from_modem, bool samples_only)
 {
+	if (!on || !samples_only) {
+		spk_heard = false;
+	}
 	spk_a = on;
 	a_modem = from_modem;
+	spk_wait = samples_only;
 	outputs();
+}
+
+void gd88_path_sound(bool on)
+{
+	uint32_t s = hrc_irq_save();
+	if (spk_a && spk_wait && on != spk_heard) {
+		spk_heard = on;
+		outputs();
+	}
+	hrc_irq_restore(s);
 }
 
 void gd88_path_mute(bool on)

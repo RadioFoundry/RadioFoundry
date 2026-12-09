@@ -425,7 +425,7 @@ static void speaker(void)
 {
 	bool on = (audio_open || pcm_on) && !transmitting;
 	uint32_t s = hrc_irq_save();	// also called from the audio task (gd88_speaker_pcm)
-	gd88_path_speaker(on, mode == RADIO_MODE_DMR || pcm_on || aprs_on);
+	gd88_path_speaker(on, mode == RADIO_MODE_DMR || pcm_on || aprs_on, pcm_on && !audio_open && !aprs_on);
 	hrc_irq_restore(s);
 }
 

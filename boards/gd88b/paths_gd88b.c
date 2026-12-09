@@ -113,13 +113,19 @@ static void source(void)
 	hrc_pin_write(PIN_AUD_SRC1, on && spk_modem);
 }
 
-void gd88_path_speaker(bool on, bool from_modem)
+void gd88_path_speaker(bool on, bool from_modem, bool samples_only)
 {
+	(void)samples_only;	// the amplifier is A's
 	uint32_t s = hrc_irq_save();
 	spk_on = on;
 	spk_modem = from_modem;
 	source();
 	hrc_irq_restore(s);
+}
+
+void gd88_path_sound(bool on)
+{
+	(void)on;
 }
 
 void gd88_path_mute(bool on)
