@@ -46,6 +46,7 @@ typedef enum {
 	SCR_SATELLITE,			// selected satellite: live pass details and tracking controls
 	SCR_SATELLITE_TEXT,		// one 69-character TLE line
 	SCR_SIG_CHAIN,			// Settings > Signaling tones: one event's five steps (arg = sig_event_t)
+	SCR_APRS_SYMBOL,		// Settings > APRS > Symbol: the symbol picker
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
@@ -75,6 +76,10 @@ typedef struct {
 	bool saved;		// in the contacts
 	char name[CODEPLUG_NAME_LEN + 1];
 } ui_target_t;
+
+// The text entry for Settings > APRS > Comment (CONFIG_CHANNEL_EDIT, CONFIG_APRS_AFSK): done runs on OK, target
+// holding the text
+void ui_menus_comment_text(char *target, uint8_t max, void (*done)(void));
 
 #if CONFIG_SATELLITE_TLE
 void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void));

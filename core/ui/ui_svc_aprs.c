@@ -8,6 +8,7 @@
 #include "ui_svc.h"
 #include "board.h"
 #include "storage/storage.h"
+#include "codeplug/codeplug.h"
 #include "hal_time.h"
 #include <string.h>
 
@@ -39,6 +40,36 @@ void ui_svc_aprs_set_cfg(const aprs_cfg_t *c)
 		(void)storage_job_post(codeplug_job, NULL);	// busy with another job: the codeplug keeps its own
 	}
 }
+
+#if CONFIG_APRS_AFSK
+static char comment_buf[CODEPLUG_APRS_COMMENT + 1];
+
+bool ui_svc_aprs_comment(char out[24])
+{
+	codeplug_aprs_t cp;
+	out[0] = '\0';
+	if (!codeplug_aprs(1, &cp))
+		return false;
+	memcpy(out, cp.comment, sizeof cp.comment);
+	return true;
+}
+
+static void comment_job(void *ctx)
+{
+	(void)ctx;
+	(void)codeplug_set_aprs_comment(1, comment_buf);
+}
+
+bool ui_svc_aprs_set_comment(const char *text)
+{
+	codeplug_aprs_t cp;
+	if (!codeplug_aprs(1, &cp) || storage_job_busy())
+		return false;
+	strncpy(comment_buf, text, CODEPLUG_APRS_COMMENT);
+	comment_buf[CODEPLUG_APRS_COMMENT] = '\0';
+	return storage_job_post(comment_job, NULL);
+}
+#endif
 
 bool ui_svc_aprs_send_now(void)
 {

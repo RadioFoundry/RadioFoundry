@@ -250,7 +250,7 @@ stays on the last one. In 123 a digit types itself, and a held digit types itsel
 CONTEXT (`#`) cycles ABC → 123 → abc (ABC first). BACK deletes the last character and, on an empty field, leaves
 without changing the name (the phone convention, the one exception to P4); QUICK (`*`) and Left delete too, and in
 text entry QUICK doesn't open quick settings. OK keeps the name. Without a keypad (class F): Up / Down step the last character (down past the space deletes it), OK adds the next
-one, long OK keeps. Names stop at `CODEPLUG_NAME_LEN` (16).
+one, long OK keeps. Names stop at `CODEPLUG_NAME_LEN` (16); the same entry takes Settings > APRS > Comment, 23 characters (`CODEPLUG_APRS_COMMENT`).
 
 Typed rows (frequencies, the ID): BACK takes back the last digit, and with none typed closes the editor; OK keeps what
 is typed, and with nothing typed leaves the row as it was. A new RX frequency moves TX with it, keeping a repeater's

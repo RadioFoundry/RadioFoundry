@@ -769,6 +769,76 @@ msgctxt "ROAM_TOAST_MOVED_TO"
 msgid "Moved to "
 msgstr "已移至 "
 
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_PERSON"
+msgid "Person"
+msgstr "行人"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_CAR"
+msgid "Car"
+msgstr "小车"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_JEEP"
+msgid "Jeep"
+msgstr "吉普车"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_VAN"
+msgid "Van"
+msgstr "小巴"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_TRUCK"
+msgid "Truck"
+msgstr "卡车"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_RV"
+msgid "RV"
+msgstr "宿营车"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_MOTORCYCLE"
+msgid "Motorcycle"
+msgstr "机车"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_BICYCLE"
+msgid "Bicycle"
+msgstr "自行车"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_HOUSE"
+msgid "House"
+msgstr "家"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_CAMP"
+msgid "Campground"
+msgstr "营地"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_BOAT"
+msgid "Boat"
+msgstr "舟"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_AIRCRAFT"
+msgid "Aircraft"
+msgstr "航空器"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_BALLOON"
+msgid "Balloon"
+msgstr "探空"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_WEATHER"
+msgid "Weather station"
+msgstr "天象站"
+
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "VALUE_1_MIN"
 msgid "1 min"
@@ -974,6 +1044,16 @@ msgctxt "APRS_LABEL_MUTE"
 msgid "Mute APRS audio"
 msgstr "APRS静音"
 
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
+msgctxt "APRS_LABEL_COMMENT"
+msgid "Comment"
+msgstr "备注"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_SYMBOL"
+msgid "Symbol"
+msgstr "标志"
+
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
@@ -988,6 +1068,16 @@ msgstr "开"
 msgctxt "APRS_VALUE_AS_CHANNEL"
 msgid "As channel"
 msgstr "按信道"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_TOAST_COMMENT_SAVED"
+msgid "Comment saved"
+msgstr "备注已保存"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_TOAST_COMMENT_BUSY"
+msgid "Busy: try again"
+msgstr "忙:请重试"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_SENDING_POSITION"
@@ -1018,6 +1108,21 @@ msgstr "信标关"
 msgctxt "APRS_WHY_CANT_RECEIVE"
 msgid "This radio can't receive APRS"
 msgstr "本机无法接收 APRS"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_TOAST_NO_RECORD"
+msgid "No APRS record: add one with the CPS"
+msgstr "无APRS记录:请用CPS添加"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_VALUE_IN_USE"
+msgid "In use"
+msgstr "使用中"
+
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
+msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
+msgid "OK choose  Back cancel"
+msgstr "OK 选  返回取消"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TITLE_HEARD"
@@ -1073,11 +1178,6 @@ msgstr "速度"
 msgctxt "APRS_LABEL_COURSE"
 msgid "Course"
 msgstr "移动方位"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_LABEL_SYMBOL"
-msgid "Symbol"
-msgstr "标志"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_PACKETS"
@@ -2768,11 +2868,6 @@ msgstr "？信道保留。"
 msgctxt "ZONE_TITLE_DELETE"
 msgid "Delete Zone"
 msgstr "删除区域"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
-msgid "OK choose  Back cancel"
-msgstr "OK 选  返回取消"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TITLE_TX_CONTACT"

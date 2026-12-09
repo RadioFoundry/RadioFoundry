@@ -13,6 +13,12 @@
 bool ui_svc_aprs_view(aprs_view_t *v);
 void ui_svc_aprs_cfg(aprs_cfg_t *c);
 void ui_svc_aprs_set_cfg(const aprs_cfg_t *c);
+// The comment our positions carry, from the codeplug's APRS configuration 1 (aprs.md 4.1): false when the codeplug has
+// no such record (the CPS makes one; the radio can't make a new one)
+bool ui_svc_aprs_comment(char out[24]);
+// Write it there, as a storage job (the APRS engine takes it when the codeplug changes): false while another write
+// runs, or without the record
+bool ui_svc_aprs_set_comment(const char *text);
 bool ui_svc_aprs_send_now(void);
 bool ui_svc_aprs_send_message(const char *to, const char *text, uint8_t flags);
 uint8_t ui_svc_aprs_msg_count(void);
