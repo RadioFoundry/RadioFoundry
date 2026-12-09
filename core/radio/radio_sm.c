@@ -7469,7 +7469,7 @@ static void __attribute__((noinline)) m17_msg_sample(radio_sm_t *sm, const radio
 	int16_t rssi_busy = RADIO_DMR_SQL_L1_DBM + (RADIO_SQUELCH_DEFAULT - 1) * RADIO_SQL_DB_PER_STEP;
 	bool signal = !own_rx || !(sm->view.m17.fit & AIR_FIT_RX) ||
 		      sm->m17_rx_hz != sm->m17_msg.rx_hz || now_ms - sm->m17_rx_ms < M17_MSG_RX_SETTLE_MS ||
-		      st->noise == UINT8_MAX || st->noise < radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT) ||
+		      st->noise == UINT8_MAX || st->noise < radio_squelch_open_below(RADIO_SQUELCH_DEFAULT) ||
 		      st->carrier || st->rssi_dbm >= 0 || st->rssi_dbm == INT16_MIN || st->rssi_dbm > rssi_busy;
 	if (m17_csma_poll(&sm->m17_msg.csma, age, radio_m17_rx_locked(), signal, m17_msg_coin(sm, now_ms)) ==
 	    M17_CSMA_SEND)
