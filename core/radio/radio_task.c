@@ -216,7 +216,9 @@ static void publish(void)
 #endif
 	xSemaphoreGive(view_lock);
 	power_off_wanted = sm.view.power_off;
+#if CONFIG_THERMAL
 	thermal_off_wanted = sm.view.thermal_off;
+#endif
 	if (sm.power_off_req) {
 		power_off_busy = sm.power_off_busy;
 	}

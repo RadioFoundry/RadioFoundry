@@ -552,13 +552,15 @@ typedef struct {
 	uint16_t battery_mv;
 	uint16_t supply_mv;	// board.power->supply_mv() where the radio measures its supply (board_volts), else 0
 	bool power_off;		// the radio core asks to be switched off (critical battery, battery_off_s)
-	// Over-temperature monitor (CONFIG_THERMAL; radio-features.md 5.8)
+#if CONFIG_THERMAL
+	// Over-temperature monitor (radio-features.md 5.8)
 	uint8_t thermal;	// radio_therm_t: ok, warning, halted (holds until a reset)
 	uint8_t thermal_popups;	// counts each warning and reminder: the UI shows its banner when this moves
 	uint16_t thermal_warnings;	// times the warning level was entered since start-up
 	bool thermal_off;	// halted, the transmitter off and the audio muted: the housekeeping task switches off
 	bool thermal_test;	// the reading is the debug link's test value, not the sensor's
 	int16_t temp_c10;	// the last reading in 0.1 C, INT16_MIN = none (no sensor, or none yet)
+#endif
 	int8_t volume;		// percent last passed to hal_radio_t.volume (the knob, the override or the step), -1 = none yet
 	uint8_t volume_src;	// radio_volume_src_t: where that level comes from
 	uint8_t volume_step;	// the stored step (0..RADIO_VOLUME_MAX); in force when volume_src is RVOL_SOFT
