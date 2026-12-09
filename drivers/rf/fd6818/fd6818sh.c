@@ -115,7 +115,7 @@ static const uint16_t sect_word[SECTIONS][5] = {
 };
 
 // 0x53 by volume, quietest first: bits 9:5 the RX gain, the rest the coarse step. The VOL_HIGH coarse step is the
-// quieter one: every gain under it plays below the VOL_LOW gains from 0x03 (#1606, heard on a GD-88), so its gains
+// quieter one: every gain under it plays below the VOL_LOW gains from 0x03 (#1606), so its gains
 // come first. VOL_LOW 0x01 played no sound and is left out
 #define VOL_LOW		0x941Du
 #define VOL_HIGH	0xF41Du
