@@ -858,7 +858,7 @@ without audio:
 
 | WX4818N in | Refused |
 |---|---|
-| Side A's transceiver (slot 0) | 1750 Hz and other keyed tones, DTMF, APRS transmit, P25 and NXDN transmit. VOX doesn't key |
+| Side A's transceiver (slot 0) | 1750 Hz and other keyed tones, DTMF, APRS transmit. VOX doesn't key |
 | Side B's receiver or local oscillator (slot 1 or 3) | Air band AM |
 
 An AT32 radio can still get its original firmware back: `rfoundry restore-stock FW.CDD --board d578uva`, where the

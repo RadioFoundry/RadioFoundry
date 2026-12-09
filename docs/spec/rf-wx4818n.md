@@ -165,10 +165,11 @@ from the board in `wx4818n_board_t` (the band table, 0x48 by channel, the microp
 | `wx4818n_tx_run` | the frequency, band table, transmit path, mode, channel words, 0x5C = 1, microphone, sub-audio, drive (0x31), keyed |
 
 Analog transmit takes the calibrated drive with the tone's level. Digital transmit writes 0x31 = 0, as the QA4818N
-class does for DMR: the baseband modulates.
+class does for DMR: the baseband modulates. P25 and NXDN transmit the same way, with the soft modem's samples on the
+baseband's DAC.
 
-Not written yet for this class: the tone generator in FM transmit (1750 Hz, keyed tones), the audio input pin (DTMF,
-APRS, P25 and NXDN transmit) and the voice level for VOX. A board refuses those with a WX4818N in the
+Not written yet for this class: the tone generator in FM transmit (1750 Hz, keyed tones), the audio input pin (DTMF and
+APRS transmit) and the voice level for VOX. A board refuses those with a WX4818N in the
 slot instead of sending a carrier without its audio.
 
 As an air band LO, `wx4818n_lo_run` runs above the signal (137-166 MHz, inside the range its VHF LOs use). Below

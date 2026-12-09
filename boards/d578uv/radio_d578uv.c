@@ -1555,7 +1555,7 @@ static void a_tx_tone(superhet_tone_t type, uint16_t value, uint8_t level)
 #endif
 
 // Side A's audio sources written only for the QA4818N class so far: the tone generator in FM TX (1750 Hz, keyed
-// tones), the audio input pin (DTMF, APRS, P25 and NXDN), the microphone's level for VOX. With a WX4818N they are
+// tones), the audio input pin (DTMF, APRS), the microphone's level for VOX. With a WX4818N they are
 // refused, not sent as a carrier without their audio
 #define A_QA_ONLY		IS_QA(0)
 
@@ -2535,9 +2535,6 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 #else
 	bool air = false;
 #endif
-	if (air && !A_QA_ONLY) {
-		return false;	// the WX4818N's digital set-up isn't written for an air session
-	}
 #if CONFIG_DMR
 	burst_disarm();		// keyed again without tx_off(): no burst switches the PA of the new set-up
 #endif
@@ -2625,7 +2622,7 @@ static void mic_again(void)
 		d578uv_tone_stop();
 	}
 #endif
-	if (A_QA_ONLY) {	// aux is never set on a WX4818N (A_QA_ONLY)
+	if (A_QA_ONLY) {	// on a WX4818N only an air session sets aux, and it keys with no voice set-up
 		const uint8_t *mic = fm_mic_steps[fm_step];
 
 		qa4818_tx_mic(&chip_if, tx_r40, tx_level, mic[0], mic[1]);
