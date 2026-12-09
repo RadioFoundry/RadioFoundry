@@ -15,6 +15,11 @@ from . import boards, serialflash
 
 # The boards whose platform builds the STM32F4 stub (the board registry)
 BOARDS = tuple(b.id for b in boards.BOARDS.values() if "stub/stm32f4" in b.platform_stubs)
+# The radios behind a vendor update mode whose platform builds the GD32F30x or AT32F43x stub (stub-gd32f30x.md,
+# stub-at32f43x.md): the AT-D578UV. cli.py's AnyTone route takes the stub through run() when RadioFoundry runs on the
+# radio, else the update mode
+VENDOR_BOARDS = tuple(b.id for b in boards.BOARDS.values()
+                      if b.family == "anytone-update" and {"stub/gd32f30x", "stub/at32f43x"} & set(b.platform_stubs))
 
 
 class StubRouteError(Exception):
@@ -49,7 +54,7 @@ def _call(stubtool, args):
 def run(board, image, port=None, backup_dir=None, log=print, stubtool=None):
     """Write `image` (bytes from the board's application base) through the stub. Returns stubtool's exit code; an error
     is logged."""
-    if board.id not in BOARDS:
+    if board.id not in BOARDS + VENDOR_BOARDS:
         raise StubRouteError("the %s has no stub" % board.name)
     if port is None:
         from . import debuglink

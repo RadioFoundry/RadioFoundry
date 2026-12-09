@@ -1215,14 +1215,48 @@ def _anytone_write(args, board, man, radio, addr, data, what):
     return 0
 
 
+def anytone_route(args, board):
+    """(route, debug link port or None, why) for an AnyTone radio: the stub (stubroute.py) when RadioFoundry runs on the
+    radio and offers stub entry, so no keys are held; else the update mode. A running RadioFoundry of another board
+    (the other MCU's build) is refused, as the update mode refuses its model"""
+    sf = serialflash
+    if args.route == sf.BOOTLOADER or board.id not in stubroute.VENDOR_BOARDS:
+        if args.route == sf.STUB:
+            raise UsageError("the %s has no flash stub; use the update mode (leave --route out)" % board.name)
+        why = "asked for: the radio's update mode" if args.route == sf.BOOTLOADER else "the update mode"
+        return sf.BOOTLOADER, None, why
+    p = None if args.no_probe else debuglink.probe(args.port)
+    if p:
+        pb = boards.from_debuglink_name(p.get("board") or "")
+        if pb is None or pb.id != board.id:
+            raise UsageError("the radio on %s runs RadioFoundry for board %r, the image is for the %s: refusing"
+                             % (p.get("port"), p.get("board"), board.name))
+        offered = sf.stub_offered(p["port"])
+        say("radio    RadioFoundry running on %s: board %s, git %s, stub entry %s"
+            % (p["port"], p.get("board"), p.get("git"), "yes" if offered else "no"))
+        if offered:
+            return sf.STUB, p["port"], "RadioFoundry runs on the radio and offers stub entry: no keys to hold"
+    if args.route == sf.STUB:
+        raise UsageError("no RadioFoundry with stub entry answers%s, so the stub can't be entered: leave --route out "
+                         "to use the update mode" % (" on " + args.port if args.port else ""))
+    why = "RadioFoundry on the radio was built without CONFIG_STUB_ENTRY=y" if p else \
+        "no RadioFoundry answers on its debug link"
+    return sf.BOOTLOADER, None, why + ", so the update goes through the update mode"
+
+
 def cmd_flash_anytone(args, board, man, data):
-    """The AnyTone update mode (anytone.py): the radio is identified by its model answer, and an image for
-    another MCU is refused. The image goes in as it is: it needs nothing from the stock file."""
-    if args.simulate or args.key or args.stock_installed or args.route != serialflash.AUTO:
-        raise UsageError("the %s takes none of --simulate, --key, --stock-installed, --route" % board.name)
+    """The AnyTone update mode (anytone.py), or the stub when RadioFoundry runs on the radio (anytone_route): the radio
+    is identified by its model answer or its VERSION, and an image for another MCU is refused. The image goes in as it
+    is: it needs nothing from the stock file."""
+    if args.simulate or args.key or args.stock_installed:
+        raise UsageError("the %s takes none of --simulate, --key, --stock-installed" % board.name)
     if args.stock or args.codec != "auto":
         warn("the %s image needs nothing from the stock file: --stock and --codec are ignored" % board.name)
     atmod.check_fits(board, board.app_base, data)
+    route, dev, why = anytone_route(args, board)
+    say("route    %s: %s" % (route.upper(), why))
+    if route == serialflash.STUB:
+        return flash_anytone_stub(args, board, man, data, dev)
     say("")
     say("plan:")
     say("  write %d bytes at 0x%08X through the update mode (%d frames)"
@@ -1243,6 +1277,49 @@ def cmd_flash_anytone(args, board, man, data):
     if rc == 0:
         state.forget_probe()
     return rc
+
+
+def flash_anytone_stub(args, board, man, data, dev):
+    """An AnyTone radio running RadioFoundry: the stub writes the changed sectors and restarts it; then its VERSION is
+    read back"""
+    say("")
+    say("plan:")
+    say("  write the changed sectors of %d bytes at 0x%08X through the stub, then restart the radio"
+        % (len(data), board.app_base))
+    say("")
+    if args.dry_run:
+        say("dry run: nothing was written")
+        return 0
+    if not args.yes and not ask_yes("Write the changed sectors now?", default=True):
+        say("nothing done")
+        return 1
+    started = flash_started(args, board, man)
+    try:
+        rc = stubroute.run(board, data, dev, log=say)
+    except stubroute.StubRouteError as e:
+        flash_finished(started, e)
+        raise UsageError(str(e))
+    except BaseException as e:
+        flash_finished(started, e)
+        raise
+    flash_finished(started, None if rc == 0 else RuntimeError("stub exit %d" % rc))
+    if rc:
+        say("note     if the radio stays dark, install through its update mode: %s" % "; ".join(board.bootloader_steps))
+        return rc
+    state.forget_probe()
+    if args.no_verify:
+        return 0
+    say("checking the radio after the restart (up to 25 s; --no-verify skips this)...")
+    p = serialflash.wait_for_rfoundry(dev, 25)
+    want = man.get("git")
+    if p is None:
+        say("the radio did not answer on its debug link. If its screen shows RadioFoundry, all is well")
+    elif want and want != "unknown" and not (p.get("git") or "").startswith(want):
+        warn("the radio reports git %s, the image is %s" % (p.get("git"), want))
+        return 1
+    else:
+        say("radio    running RadioFoundry git %s" % p.get("git"))
+    return 0
 
 
 def cmd_restore_stock(args):
@@ -1536,8 +1613,9 @@ def build_parser():
     f.add_argument("--yes", "-y", action="store_true", help="don't ask")
     f.add_argument("--wait", type=int, default=120, help="seconds to wait for the bootloader (default 120)")
     f.add_argument("--route", choices=serialflash.ROUTES, default=serialflash.AUTO,
-                   help="DM-1801 Pro, DM-32UV: auto (default): the stub when the radio runs RadioFoundry with stub entry, else "
-                        "Baofeng's update mode; stub; bootloader (update mode, PTT and SK1 at power-on)")
+                   help="DM-1801 Pro, DM-32UV, AT-D578UV: auto (default): the stub when the radio runs RadioFoundry "
+                        "with stub entry, else the radio's update mode; stub; bootloader (the update mode: PTT and SK1 "
+                        "at power-on, MENU and EXIT on the AT-D578UV)")
     f.add_argument("--variant", metavar="CODE", help="radios with a vendor update mode: the hardware variant you know "
                    "the radio is (board.toml [hardware] variants); refused if the radio says otherwise")
     f.add_argument("--no-verify", action="store_true", help="don't check the radio after it restarts")

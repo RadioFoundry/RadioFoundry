@@ -739,7 +739,9 @@ The radio's own update mode takes the image over its USB cable, so the original 
 can go back the same way ([installing](02-installing.md#radios-installed-through-the-manufacturers-update-mode)). To
 start it, disconnect the radio's power cable, hold **MENU** and **EXIT**, and connect the power cable again while
 still holding them; then connect the USB cable. Switching the radio off and on with its power key while holding the
-keys often doesn't start it. The original
+keys often doesn't start it. A radio that already runs RadioFoundry needs none of this: with the radio on and its USB
+cable connected, `rfoundry flash IMAGE --board d578uva` (or `d578uv`) updates it through RadioFoundry itself, writes
+only what changed and restarts it (tried on an AT32 radio). The original
 firmware's other power-on screens, such as its own **UPDATE MODE**, are for fonts and icons, not the firmware: don't
 install from them.
 
