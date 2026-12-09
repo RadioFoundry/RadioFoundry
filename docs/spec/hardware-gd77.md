@@ -95,7 +95,7 @@ clock change; every plan has a whole number of cycles per millisecond.
 | PTB9, PTB1 | in, pull-up | | side keys, low = pressed (the pair held at power-on enters update mode) | U, ? |
 | PTA2 | in, pull-up | | top key candidate | ? |
 | PTA1 | in | | PTT candidate, no internal pull | ? |
-| PTA19 | in | | data flash chip select: driven low to select, released to deselect | U |
+| PTA19 | in | | data flash chip select: driven low to select, driven high then released to deselect | R |
 | PTE4, PTE5, PTE6 | out, out, in | high, low | data flash MOSI, SCK, MISO | U |
 | PTE24, PTE25 | out, open drain | high, released | I2C bus A clock and data | U |
 | PTB2, PTB3 | out, open drain | high, released | I2C bus B clock and data | U |
@@ -293,10 +293,14 @@ The initial stack pointer is 0x2000FEF0.
 | Commands | 0x9F JEDEC ID, 0x05 status, 0x06 write enable, 0x0B fast read (one dummy byte), 0x02 page program (256 bytes), 0x20 4 KB erase, 0xD8 64 KB erase, 0xC7 chip erase | U |
 | RadioFoundry's driver | `drivers/flash/spi_nor` with `fast_read` set, through `gd77_nor_bus` (section 4) | |
 
-The first megabyte holds the factory header (magic "TYT" at 0x000000) and the radio's codeplug as it came, the part
-above the EEPROM's share at 0x07B1B0-0x08FFFF (U). RadioFoundry never erases or programs below 0x100000: `flash_gd77.c`
-refuses it whatever asks, and counts the refusals (diagnostics line 8, `nor-`). Going back to the radio's original
-firmware therefore finds all of that as it was.
+Deselecting drives PTA19 high before releasing it, as OpenGD77 does (`SPI_Flash.c` spi_flash_disable). Released
+straight from low, the line stayed low on a GD-77 (RR01, JEDEC 0x684014): the part never saw the deselect, kept
+streaming the last read, and the next read came back 6 bytes on, its command and address bytes (R).
+
+On a part of 2 MB and up the first megabyte holds the factory header (magic "TYT" at 0x000000) and the radio's codeplug
+as it came, the part above the EEPROM's share at 0x07B1B0-0x08FFFF (U). RadioFoundry never erases or programs below
+0x100000 there: `flash_gd77.c` refuses it whatever asks, and counts the refusals (diagnostics line 8, `nor-`). Going
+back to the radio's original firmware therefore finds all of that as it was. A 1 MB part has its own layout (below).
 
 RadioFoundry's areas follow the STM32 radios' layout ([settings-store.md](settings-store.md) 1), moved up by 1 MB
 (`boards/gd77/storage_gd77.h`):
@@ -314,9 +318,32 @@ RadioFoundry's areas follow the STM32 radios' layout ([settings-store.md](settin
 
 The flash image is 128 KB after the EEPROM image, as on the STM32 radios, so RadioFoundry's own tools (fast CPS, TFTP) see the
 same image offsets. The core gets this map only when the probed part holds it: a part under 2 MB, or one whose JEDEC
-ID gives no size, gets no map, and the radio then runs its settings from RAM. The settings ring, the journal, the
+ID gives no size, gets no map, and the radio then runs its settings from RAM; a 1 MB part gets the 1 MB layout below.
+The settings ring, the journal, the
 foreign region guard, the first-boot ownership mark, record versions and CRCs are the core's
 ([settings-store.md](settings-store.md)); the board adds nothing to them.
+
+**1 MB layout** (`gd77_storage_map_1mb`, a part whose JEDEC ID gives exactly 1 MB; RR01, 0x684014, R). The codeplug stays
+where the radio's open firmware keeps it, so the PC tools read and write it in place (open-firmware-cps.md 3, MK22
+row). The core's flash space is the NOR at 0x000000-0x0FFFFF and the EEPROM at 0x100000-0x10FFFF (`rd`, `wr` and `er`
+in `flash_gd77.c` route by address; an EEPROM "erase" writes 0xFF over the pages that aren't blank):
+
+| Range | Area |
+|---|---|
+| 0x000000-0x0FFFFF | open-firmware flash image (the NOR itself, `openfw_flash` 0, `openfw_end` 0x100000) |
+| 0x00F000-0x00FFFF | factory calibration copy: never written |
+| 0x010000-0x017FFF | settings ring, 8 sectors (the vendor firmware's data on a radio as it came) |
+| 0x018000-0x019FFF | sector journal, 2 sectors |
+| 0x08F000-0x08FFFF | open firmware's calibration copy: never written |
+| 0x100000-0x10FFFF | open-firmware EEPROM image (the EEPROM itself) |
+
+The open firmware keeps its custom data at 0x000000, its DMR ID database at 0x030000-0x07AFFF and from 0x0B8000, and the
+flash part of its codeplug at 0x07B000-0x08EFFF; on a radio as it came the vendor firmware's data fills much of the rest.
+The settings ring overwrites the vendor firmware's data at 0x010000-0x019FFF: the region guard finds it foreign, and the
+debug link's `storage claim` saves and erases it. Going back to the vendor firmware then needs a full backup restored
+first. On this layout `hal_cps_t.radio_type` is 0 (GD-77), so qdmr takes its MK22 driver: `W` is the real write and
+`W 4` writes the EEPROM (`hal_cps_t.eeprom_write`), all but RadioFoundry's codeplug settings area at EEPROM
+0xE000-0xEFFF.
 
 ### 6.3 EEPROM
 
@@ -326,8 +353,9 @@ foreign region guard, the first-boot ownership mark, record versions and CRCs ar
 | Address | 7-bit 0x50 (0xA0 / 0xA1) on I2C bus A, shared with the AT1846S | U |
 | RadioFoundry's driver | `drivers/flash/i2c_eeprom`, acknowledge polling, reads in 64-byte transactions so the AT1846S never waits long | |
 
-RadioFoundry only reads the EEPROM: the factory calibration (6.4) and, for diagnostics and a future import, the radio's own
-logical codeplug space (`gd77_logical_read`):
+On a part of 2 MB and up RadioFoundry only reads the EEPROM: the factory calibration (6.4) and, for diagnostics and a
+future import, the radio's own logical codeplug space (`gd77_logical_read`). With the 1 MB layout (6.2) the EEPROM is
+the open-firmware EEPROM image, which the PC tools write:
 
 | Logical address | Stored in | Tag |
 |---|---|---|
@@ -517,7 +545,7 @@ Each needs a radio on the bench.
 | PTE0 / PTE1 | which is reset, which is power-down | the HR_C6000 answering (`c6000 ok`) with each order |
 | K22F package | 100-pin class, suffix unknown | read the part marking |
 | Battery divider | channel and scale | measure the pack against the raw reading (`bat raw`) |
-| Data flash chip select | PTA19 released to a pull-up | the `nor` diagnostics line shows a JEDEC ID |
+| Data flash chip select | PTA19 driven high, then released to a pull-up (6.2) | read on RR01 |
 | Transmit path | PTA17, RF switches, DAC0 as in 5.4 and 5.5 | with the radio on a dummy load, after the receive path works |
 | Microphone input | MIC_P (0xE0 bit 1) or LINEIN1 | speak into the microphone with the `pcm` line running; compare levels |
 | Voice port | SPI1 on PTB10, PTB11, PTB16, PTB17 | the `vp` count on the diagnostics page stays 0 during DMR receive |
@@ -527,7 +555,7 @@ Each needs a radio on the bench.
 | HSRUN target (2.2) | 95.232 MHz in HSRUN | `GD77_CLOCK_TARGET=1`: `board.clk.hsrun=1` and the core clock in the board view (14) |
 | USB clock (13) | IRC48M with clock recovery | enumeration, then `board.usb.trim_error=0` |
 | Crash record (15.4) | kept across a reset in SRAM_U | a test crash (`rfoundry_debug.py crash test`) and the record shown after the restart |
-| Data flash size | 16 to 128 Mbit; RadioFoundry needs 2 MB for its areas (6.2) | the `nor` diagnostics line's JEDEC ID |
+| Data flash size | 8 to 128 Mbit; 1 MB takes the 1 MB layout, 2 MB and up RadioFoundry's areas (6.2) | the `nor` diagnostics line's JEDEC ID |
 | EEPROM | 24C512 class at 0x50 | the `eep` diagnostics line |
 | Calibration blocks | 0x7C00 / 0x7C70 hold valid blocks on a factory radio | the `cal` diagnostics line shows `oo` |
 | Calibration fields | the field table in 6.4: power flag 0 = low, sub-index 0 = 25 kHz, +4 = TX range, +0 = RX range; ids 0x31, 0x42, 0x44 and byte 2 of 0x51 unused | with a factory block loaded, compare the AT1846S and HR_C6000 registers and DAC0 with the table at each power level and bandwidth, then measure power and deviation on a dummy load |
@@ -550,6 +578,7 @@ Each needs a radio on the bench.
 | DMR receive (interrupts, slot engine, voice port) | written, unverified |
 | DMR voice codec (5.6) | the radio's own codec run in place, merged on the user's machine ([codec-gd77.md](codec-gd77.md)); host checked, unverified |
 | Storage: settings and codeplug on the data flash (6.2), EEPROM read only (6.3) | written, host tested, unverified |
+| Storage, 1 MB layout: codeplug in place, settings ring, qdmr read and write (6.2) | on RR01: qdmr read byte-identical, write test, wipe and rewrite |
 | Factory calibration: both blocks loaded and checked, converted and applied (6.4) | written, host tested, unverified |
 | USB serial: host link, debug link, board view (13, 14) | written, unverified; the network adapter off |
 | Update image packaging and flashing (rfoundry, web flasher) | written and host tested; unverified on a radio |

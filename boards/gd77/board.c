@@ -17,6 +17,29 @@
 // The RTOS heap, with every task stack, in the upper SRAM; data and bss are in the lower half (platform/k22f/common.ld)
 uint8_t ucHeap[configTOTAL_HEAP_SIZE] RFOUNDRY_CPU_RAM_NOINIT __attribute__((aligned(8)));
 
+#if CONFIG_CPS_OPENFW
+// open-firmware-cps.md 4: type 0 is the GD-77, so the PC tools take the MK22 layout (EEPROM image = the EEPROM, flash
+// image at 0). Only with the 1 MB layout (storage_gd77.h), where the images are the radio's own: on a larger part they
+// are RadioFoundry's copies in the second megabyte, which the STM32 tools' type reaches
+static uint32_t cps_radio_type(void)
+{
+	return gd77_flash_one_mb() ? 0 : 6;
+}
+
+static bool cps_eeprom_write(uint32_t addr, const void *buf, uint32_t len)
+{
+	return gd77_flash_one_mb() && gd77_cps_eeprom_write(addr, buf, len);
+}
+
+static const hal_cps_t cps = {
+	.radio_type = cps_radio_type,
+	.rom_base = 0,
+	.rom_size = 512u * 1024u,
+	.security_read = NULL,
+	.eeprom_write = cps_eeprom_write,
+};
+#endif
+
 // Receive only unless built with CONFIG_GD77_TX (boards/gd77/config.mk); radio_gd77.c tx() also wants calibration
 static const band_t bands[] = {
 	{ 136000000, 174000000, CONFIG_GD77_TX != 0 },
@@ -42,6 +65,9 @@ const board_t board = {
 	.radio = &gd77_radio,
 	.power = &gd77_power,
 	.flash = &gd77_flash,
+#if CONFIG_CPS_OPENFW
+	.cps = &cps,
+#endif
 #if CONFIG_BEEP || CONFIG_DMR
 	.audio = &gd77_audio,
 #endif

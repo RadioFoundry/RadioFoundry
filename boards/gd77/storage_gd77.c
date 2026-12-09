@@ -37,6 +37,45 @@ static const hal_flash_map_t map_4mb = {
 	.staging_size = GD77_RFOUNDRY_STAGING_SIZE,
 };
 
+// A 1 MB part (storage_gd77.h): the radio's own codeplug places, the settings ring and journal in the vendor data's place. Through a
+// typedef so tools/boards.py's registry, which describes the layout of the larger parts, keeps reading only those maps
+// (the way it leaves the STM32 boards' .small_map out)
+typedef hal_flash_map_t gd77_small_map_t;
+static const gd77_small_map_t map_1mb = {
+	.settings_addr = GD77_1MB_SETTINGS,
+	.settings_size = GD77_1MB_SETTINGS_SIZE,
+	.journal_addr = GD77_1MB_JOURNAL,
+	.openfw_eeprom = GD77_1MB_EE_WINDOW,
+	.openfw_flash = 0,
+	.openfw_end = GD77_1MB_NOR_SIZE,
+	.calibration_addr = 0,
+	.calibration_size = 0,
+	.native_addr = 0,
+	.native_size = 0,
+	.staging_addr = 0,
+	.staging_size = 0,
+};
+
+const hal_flash_map_t *gd77_storage_map_1mb(void)
+{
+	return &map_1mb;
+}
+
+bool gd77_storage_writable_1mb(uint32_t addr, uint32_t len)
+{
+	if (len == 0 || addr + len < addr) {
+		return false;
+	}
+	if (addr >= GD77_1MB_EE_WINDOW) {
+		return addr + len <= GD77_1MB_SIZE;
+	}
+	if (addr + len > GD77_1MB_NOR_SIZE) {
+		return false;
+	}
+	return !(addr < GD77_1MB_CAL_FACTORY + 0x1000u && GD77_1MB_CAL_FACTORY < addr + len) &&
+	       !(addr < GD77_1MB_CAL_OPENFW + 0x1000u && GD77_1MB_CAL_OPENFW < addr + len);
+}
+
 const hal_flash_map_t *gd77_storage_map(uint32_t nor_size)
 {
 	if (nor_size >= GD77_RFOUNDRY_STAGING + GD77_RFOUNDRY_STAGING_SIZE) {

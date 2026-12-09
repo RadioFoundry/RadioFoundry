@@ -11,11 +11,13 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include <string.h>
 
 static spi_nor_t nor = { .bus = &gd77_nor_bus, .fast_read = true };
 static SemaphoreHandle_t lock;
 static bool probed;
 static uint32_t refusals;
+static bool one_mb;	// a 1 MB part: the codeplug in the radio's own places, the EEPROM in the flash space
 
 static void take(void)
 {
@@ -41,9 +43,29 @@ static bool init(void)
 	probed = spi_nor_probe(&nor);
 	give();
 	const hal_flash_map_t *m = probed ? gd77_storage_map(nor.size) : NULL;
-	gd77_flash.size = m != NULL ? nor.size : 0;
+	one_mb = probed && m == NULL && nor.size == GD77_1MB_NOR_SIZE;
+	if (one_mb) {
+		m = gd77_storage_map_1mb();
+	}
+	gd77_flash.size = m == NULL ? 0 : one_mb ? GD77_1MB_SIZE : nor.size;
 	gd77_flash.map = m;
 	return m != NULL;
+}
+
+bool gd77_flash_one_mb(void)
+{
+	return one_mb;
+}
+
+// The CPS's EEPROM writes (board.c), straight to the EEPROM as the open firmware writes it: anywhere but RadioFoundry's
+// codeplug settings area, which only the core writes (through the journal, codeplug-settings.md)
+bool gd77_cps_eeprom_write(uint32_t addr, const void *buf, uint32_t len)
+{
+	if (!one_mb || len == 0 || addr >= GD77_EEPROM_SIZE || len > GD77_EEPROM_SIZE - addr ||
+	    (addr < GD77_EE_KV_AREA + 0x1000u && GD77_EE_KV_AREA < addr + len)) {
+		return false;
+	}
+	return gd77_eeprom_write(addr, buf, len);
 }
 
 uint32_t gd77_flash_jedec(void)
@@ -69,12 +91,33 @@ bool gd77_flash_raw_read(uint32_t addr, void *buf, uint32_t len)
 
 static bool rd(uint32_t addr, void *buf, uint32_t len)
 {
-	return gd77_flash.size != 0 && gd77_flash_raw_read(addr, buf, len);
+	if (gd77_flash.size == 0) {
+		return false;
+	}
+	if (!one_mb) {
+		return gd77_flash_raw_read(addr, buf, len);
+	}
+	// The 1 MB space: NOR below the window, EEPROM above it; a read across the boundary in two pieces
+	uint8_t *p = buf;
+	if (addr < GD77_1MB_EE_WINDOW && len > GD77_1MB_EE_WINDOW - addr) {
+		uint32_t n = GD77_1MB_EE_WINDOW - addr;
+		if (!gd77_flash_raw_read(addr, p, n)) {
+			return false;
+		}
+		addr += n;
+		p += n;
+		len -= n;
+	}
+	if (addr < GD77_1MB_EE_WINDOW) {
+		return gd77_flash_raw_read(addr, p, len);
+	}
+	return addr + len <= GD77_1MB_SIZE && gd77_eeprom_read(addr - GD77_1MB_EE_WINDOW, p, len);
 }
 
 static bool writable(uint32_t addr, uint32_t len)
 {
-	if (gd77_flash.size == 0 || !gd77_storage_writable(addr, len, nor.size)) {
+	bool ok = one_mb ? gd77_storage_writable_1mb(addr, len) : gd77_storage_writable(addr, len, nor.size);
+	if (gd77_flash.size == 0 || !ok) {
 		refusals++;
 		return false;
 	}
@@ -86,6 +129,9 @@ static bool wr(uint32_t addr, const void *buf, uint32_t len)
 	if (!writable(addr, len)) {
 		return false;
 	}
+	if (one_mb && addr >= GD77_1MB_EE_WINDOW) {
+		return gd77_eeprom_write(addr - GD77_1MB_EE_WINDOW, buf, len);
+	}
 	take();
 	bool ok = spi_nor_program(&nor, addr, buf, len);
 	give();
@@ -94,8 +140,30 @@ static bool wr(uint32_t addr, const void *buf, uint32_t len)
 
 static bool er(uint32_t addr)
 {
-	if (!writable(addr & ~(SPI_NOR_SECTOR_SIZE - 1u), SPI_NOR_SECTOR_SIZE)) {
+	addr &= ~(SPI_NOR_SECTOR_SIZE - 1u);
+	if (!writable(addr, SPI_NOR_SECTOR_SIZE)) {
 		return false;
+	}
+	if (one_mb && addr >= GD77_1MB_EE_WINDOW) {
+		// The EEPROM has no erase: 0xFF written over the sector, a page at a time, the pages already blank skipped
+		static uint8_t page[GD77_EEPROM_PAGE];
+		uint32_t ee = addr - GD77_1MB_EE_WINDOW;
+		for (uint32_t o = 0; o < SPI_NOR_SECTOR_SIZE; o += GD77_EEPROM_PAGE) {
+			if (!gd77_eeprom_read(ee + o, page, sizeof(page))) {
+				return false;
+			}
+			bool blank = true;
+			for (uint32_t i = 0; i < sizeof(page); i++) {
+				blank = blank && page[i] == 0xFFu;
+			}
+			if (!blank) {
+				memset(page, 0xFF, sizeof(page));
+				if (!gd77_eeprom_write(ee + o, page, sizeof(page))) {
+					return false;
+				}
+			}
+		}
+		return true;
 	}
 	take();
 	bool ok = spi_nor_erase_sector(&nor, addr);

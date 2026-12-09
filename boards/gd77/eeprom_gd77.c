@@ -39,6 +39,12 @@ bool gd77_eeprom_read(uint32_t addr, void *buf, uint32_t len)
 	return i2c_eeprom_read(&eeprom, addr, buf, len);
 }
 
+// Only the 1 MB storage layout writes (flash_gd77.c): the codeplug's EEPROM image and the journal
+bool gd77_eeprom_write(uint32_t addr, const void *buf, uint32_t len)
+{
+	return i2c_eeprom_write(&eeprom, addr, buf, len);
+}
+
 bool gd77_eeprom_present(void)
 {
 	return present;
