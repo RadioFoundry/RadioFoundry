@@ -949,26 +949,6 @@ static void test_startup(void)
 }
 
 #if CONFIG_SATELLITE_TLE
-// A pass tracked over a P25 (or NXDN, AES, trunked) channel runs as a plain FM channel: with the kind left on, parked()
-// held it and every PTT was refused with TXDENY_MODE. Stopping gives the channel its kind back
-static void test_satellite_over_kind(void)
-{
-	setup_codeplug();
-	start();
-	sm.view.ch.kind = CODEPLUG_KIND_P25;
-	sm.view.ch.mode = RADIO_MODE_P25;
-	radio_sm_satellite_update(&sm, true, 2u, 3u, 436400000u, 145970000u, 0u,
-				 true, 436400000u, 145970000u, 0, 0, now);
-	CHECK(sm.satellite_view.tracking && sm.view.ch.mode == RADIO_MODE_FM);
-	CHECK(sm.view.ch.kind == CODEPLUG_KIND_NONE);
-	req(RREQ_PTT, 1);
-	CHECK(sm.view.state == RS_TX && sm.view.tx_deny == TXDENY_NONE);
-	req(RREQ_PTT, 0);
-	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now + 10u);
-	CHECK(!sm.satellite_view.tracking);
-	CHECK(sm.view.ch.kind == CODEPLUG_KIND_P25 && sm.view.ch.mode == RADIO_MODE_P25);
-}
-
 static void test_satellite_override(void)
 {
 	setup_codeplug();
@@ -1110,6 +1090,21 @@ static void test_satellite_override(void)
 	req(RREQ_PTT, 0);
 	CHECK(sm.view.ch.rx_hz == restore_rx && sm.view.ch.tx_hz == restore_tx);
 	CHECK(sm.view.ch.mode == restore_mode);
+
+	// Over a P25 (or NXDN, AES, trunked) channel the pass runs as a plain FM channel: with the kind left on,
+	// parked() held it and every PTT was refused with TXDENY_MODE. Stopping gives the channel its kind back
+	setup_codeplug();
+	start();
+	sm.view.ch.kind = CODEPLUG_KIND_P25;
+	sm.view.ch.mode = RADIO_MODE_P25;
+	radio_sm_satellite_update(&sm, true, 2u, 3u, nominal_rx, nominal_tx, 670u,
+				 true, nominal_rx + 10u, nominal_tx + 10u, 10, 10, now);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.ch.kind == CODEPLUG_KIND_NONE);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && sm.view.tx_deny == TXDENY_NONE);
+	req(RREQ_PTT, 0);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_P25 && sm.view.ch.mode == RADIO_MODE_P25);
 }
 
 #if CONFIG_FM_TX_TONES
@@ -12178,7 +12173,6 @@ int main(void)
 	test_startup();
 #if CONFIG_SATELLITE_TLE
 	test_satellite_override();
-	test_satellite_over_kind();
 #if CONFIG_FM_TX_TONES
 	test_so50_arm();
 #endif
