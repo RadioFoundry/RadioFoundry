@@ -43,6 +43,7 @@ typedef struct {
 	uint32_t ext_addr;
 	uint16_t *ext_map;			// ext_logical entries
 	uint8_t *ext_flags;			// ext_blocks entries
+	uint8_t *ext_page_buf;			// one page (2 KB) or NULL: nand_blocks_t.page_buf
 } nand_store_cfg_t;
 
 // Probe the chip (the board has set its pins up): its size from the ID where the part is known, then ready. Once,

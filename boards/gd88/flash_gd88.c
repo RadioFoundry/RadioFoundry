@@ -45,6 +45,8 @@ static uint32_t block_order[GD88_NAND_RFOUNDRY_BLOCKS];
 // The ID database's: 2 bytes per logical block, 1 per physical
 static uint16_t ext_map[GD88_NAND_IDDB_LOGICAL];
 static uint8_t ext_flags[GD88_NAND_IDDB_BLOCKS];
+// A database sent in pieces smaller than a page (TFTP: 512 bytes) fills a page here, not one block copy per piece
+static uint8_t ext_page[NAND_BLOCKS_PAGE];
 #endif
 
 const nand_store_cfg_t gd88_store = {
@@ -61,5 +63,6 @@ const nand_store_cfg_t gd88_store = {
 	.ext_addr = EXT,
 	.ext_map = ext_map,
 	.ext_flags = ext_flags,
+	.ext_page_buf = ext_page,
 #endif
 };

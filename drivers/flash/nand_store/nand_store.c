@@ -415,6 +415,7 @@ bool nand_store_mount(void)
 			ext.blocks = cfg->ext_logical;
 			ext.map = cfg->ext_map;
 			ext.flags = cfg->ext_flags;
+			ext.page_buf = cfg->ext_page_buf;
 			ext_up = ok && nand_blocks_mount(&ext);
 			map.openfw_end = ext_up ? cfg->map->openfw_end : cfg->ext_addr;
 			ext_bytes = ext_size();

@@ -44,18 +44,24 @@ typedef struct {
 } nand_blocks_stats_t;
 
 // One instance. The board fills in dev, blocks and the two arrays (RAM it owns: map has blocks entries, flags
-// dev->blocks); the rest is the layer's. The device is blocks x pages_per_block x 2 KB
+// dev->blocks), and optionally page_buf; the rest is the layer's. The device is blocks x pages_per_block x 2 KB
 typedef struct {
 	const nand_dev_t *dev;
 	uint16_t blocks;		// logical blocks (fewer than dev->blocks: the rest are spares)
 	uint16_t *map;			// per logical block: the physical block of its current copy, NONE if never written
 	uint8_t *flags;			// per physical block
+	// One page (2 KB), optional: the page written last is held here until a write moves on to another page, so
+	// writes smaller than a page fill it in place instead of each starting a new copy of the block. A held page that
+	// can't be programmed fails the next write, erase or sync instead. NULL: every write programs at once
+	uint8_t *page_buf;
 	// The layer's state
 	bool mounted;
 	uint16_t open_l;		// the logical block being copied, NONE for none
 	uint16_t open_p;		// the physical block it's copied into
 	uint16_t next;			// pages below this in the open copy are current; the rest are still the old copy's
 	uint16_t rotor;			// the block allocated last (wear goes round the region)
+	bool held;			// page_buf holds page held_p of the open copy, not programmed yet
+	uint16_t held_p;
 	uint32_t open_seq;
 	nand_blocks_stats_t stats;
 } nand_blocks_t;

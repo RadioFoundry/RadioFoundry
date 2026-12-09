@@ -35,6 +35,13 @@ written. Until the commit a power cut leaves the logical block as it was before 
 copy holds it. Never a mix of the two, and no other block is affected. A host writing a database sends each block's
 pages in address order, so each block is copied once.
 
+A board may give the layer one page of RAM (`nand_blocks_t.page_buf`). The page written last then stays in RAM until a
+write moves on to another page, the block's copy commits, or the sync. Writes smaller than a page (TFTP sends 512
+bytes at a time) fill it in place, so each block is still copied once. Reads see the held page. A held page that can't
+be programmed fails the next write, erase or sync, and the store syncs the range before any write to its other
+layer, so the ID database's header is never written over lost data. Without the buffer, a second write to the page
+written last copies the block again.
+
 The old copy isn't erased at the commit: blocks are erased when they are next taken, from the next free block after
 the last one taken (wear goes round the region; after a mount, from the block with the newest tag). One spare block is the least the layer needs; more ride out bad
 blocks.
@@ -82,7 +89,7 @@ Sequence numbers go on after the highest seen.
 
 | | |
 |---|---|
-| RAM | 2 bytes per logical block, 1 per physical block, about 24 bytes of state: 416 bytes for 128 logical blocks (16 MB) in 160 physical |
+| RAM | 2 bytes per logical block, 1 per physical block, about 28 bytes of state: 416 bytes for 128 logical blocks (16 MB) in 160 physical; 2 KB more with the page buffer |
 | Mount | 2 spare-area reads per block, and one page read per complete copy |
 | A block written whole, in order | One erase and its programmed pages |
 | One 4 KB sector changed | One erase, 2 programs, up to 62 internal moves |

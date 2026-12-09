@@ -332,6 +332,30 @@ static bool program(nand_blocks_t *nb, uint16_t p, uint32_t src, uint16_t col, c
 	return false;
 }
 
+static bool is_held(const nand_blocks_t *nb, uint16_t l, uint16_t p)
+{
+	return nb->held && nb->open_l != NONE && nb->open_l == l && nb->held_p == p;
+}
+
+// Program the held page (left erased if all 0xFF, as put_page does), then the copy goes on from the next page
+static bool flush_held(nand_blocks_t *nb)
+{
+	if (!nb->held || nb->open_l == NONE) {
+		nb->held = false;
+		return true;
+	}
+	nb->held = false;
+	bool blank = true;
+	for (uint32_t i = 0; i < P && blank; i++) {
+		blank = nb->page_buf[i] == 0xFFu;
+	}
+	if (blank) {
+		return true;
+	}
+	uint32_t dcrc = ~nand_sectors_crc(~0u, nb->page_buf, P);
+	return program(nb, nb->held_p, NAND_SECTORS_NO_PAGE, 0, nb->page_buf, P, dcrc, false);
+}
+
 // Where page q of the open copy's old copy is, to be moved (*src, its data CRC *dcrc). False: nothing to move, the
 // page stays erased: no old copy, a page it never programmed, or one that can't be read (lost either way, and left
 // erased so the block can still be written; the host's checksums show it and send it again)
@@ -378,6 +402,9 @@ static bool close_open(nand_blocks_t *nb)
 {
 	if (nb->open_l == NONE) {
 		return true;
+	}
+	if (!flush_held(nb)) {
+		return false;
 	}
 	uint16_t last = (uint16_t)(ppb(nb) - 1u);
 	if (!move_to(nb, last)) {
@@ -430,6 +457,7 @@ static bool open_at(nand_blocks_t *nb, uint16_t l, uint16_t p)
 		nb->open_l = l;
 		nb->open_p = b;
 		nb->next = 0;
+		nb->held = false;
 		nb->open_seq = nb->stats.seq++;
 	}
 	if (!move_to(nb, p)) {
@@ -443,6 +471,29 @@ static bool open_at(nand_blocks_t *nb, uint16_t l, uint16_t p)
 // all 0xFF is left erased
 static bool put_page(nand_blocks_t *nb, uint16_t l, uint16_t p, uint16_t col, const uint8_t *data, uint32_t len)
 {
+	if (is_held(nb, l, p)) {
+		memcpy(&nb->page_buf[col], data, len);	// the page written last: filled in place
+		return true;
+	}
+	if (nb->page_buf != NULL) {
+		if (!flush_held(nb) || !open_at(nb, l, p)) {
+			nb->open_l = NONE;
+			return false;
+		}
+		// The page's content now (from the old copy, or erased), with the new bytes: held until a write moves on
+		uint32_t src = len == P ? NAND_SECTORS_NO_PAGE : current(nb, l, p);
+		if (src == NAND_SECTORS_NO_PAGE) {
+			memset(nb->page_buf, 0xFF, P);
+		} else if (!nb->dev->read(nb->dev->ctx, src, 0, nb->page_buf, P)) {
+			nb->stats.errors++;
+			return false;		// the page's old bytes can't be read: this write fails, the open copy goes on
+		}
+		memcpy(&nb->page_buf[col], data, len);
+		nb->held = true;
+		nb->held_p = p;
+		nb->next = (uint16_t)(p + 1u);
+		return true;
+	}
 	if (!open_at(nb, l, p)) {
 		return false;
 	}
@@ -479,6 +530,7 @@ bool nand_blocks_mount(nand_blocks_t *nb)
 	memset(&nb->stats, 0, sizeof(nb->stats));
 	nb->mounted = false;
 	nb->open_l = NONE;
+	nb->held = false;
 	if (d == NULL || nb->map == NULL || nb->flags == NULL || d->pages_per_block < 2 || d->pages_per_block > 255 ||
 	    d->spare_size < TAG_SPARE + TAG_LEN || nb->blocks == 0 || nb->blocks >= d->blocks || d->blocks >= NONE ||
 	    (uint64_t)nb->blocks * d->pages_per_block * P > 0xFFFFFFFFull) {
@@ -563,7 +615,9 @@ bool nand_blocks_read(nand_blocks_t *nb, uint32_t addr, void *buf, uint32_t len)
 		uint16_t col = (uint16_t)(addr % P);
 		uint32_t n = P - col < len ? P - col : len;
 		uint32_t page = current(nb, l, p);
-		if (page == NAND_SECTORS_NO_PAGE) {
+		if (is_held(nb, l, p)) {
+			memcpy(out, &nb->page_buf[col], n);
+		} else if (page == NAND_SECTORS_NO_PAGE) {
 			memset(out, 0xFF, n);
 		} else {
 			busy(nb);
@@ -649,7 +703,15 @@ bool nand_blocks_erase(nand_blocks_t *nb, uint32_t addr)
 		if (blank) {
 			continue;		// already erased: nothing to write
 		}
+		if (is_held(nb, l, p)) {
+			memset(nb->page_buf, 0xFF, P);
+			continue;
+		}
 		// The page goes into the copy erased: left unprogrammed
+		if (nb->page_buf != NULL && !flush_held(nb)) {
+			nb->open_l = NONE;
+			return false;
+		}
 		if (!open_at(nb, l, p)) {
 			return false;
 		}
