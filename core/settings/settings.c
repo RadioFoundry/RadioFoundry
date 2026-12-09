@@ -15,6 +15,7 @@
 #include "config.h"
 #include "settings/settings.h"
 #include "storage/storage.h"
+#include "radio/spectrum.h"
 
 #define SLOT_SIZE	STORAGE_SLOT_SIZE	// the record format is storage.h's (the foreign region guard knows it)
 #define SLOTS		(STORAGE_SECTOR / SLOT_SIZE)
@@ -76,6 +77,8 @@ void settings_defaults(settings_t *s)
 	s->spectrum_squelch = 100;
 	s->spectrum_squelch_dbm = INT16_MIN;
 	s->spectrum_dwell_ms = 10;
+	s->spectrum_center_tuner = 1;
+	s->spectrum_keys = spectrum_keys_pack(SPECTRUM_KEY_SQL_UP, SPECTRUM_KEY_SQL_DOWN);
 }
 
 // Power levels stored against another level count (an older record, or a board whose levels changed) may name a

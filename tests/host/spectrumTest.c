@@ -48,7 +48,11 @@ static void test_key_assignments(void)
 {
 	spectrum_t s;
 	CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, 12500, 129, 0));
-	CHECK(s.hash_key == SPECTRUM_KEY_BANDWIDTH && s.star_key == SPECTRUM_KEY_CENTER_TUNER);
+	CHECK(s.center_tuner && s.auto_peak == SPECTRUM_AUTO_SWEEP);
+	CHECK(s.hash_key == SPECTRUM_KEY_SQL_UP && s.star_key == SPECTRUM_KEY_SQL_DOWN);
+	CHECK(strcmp(spectrum_key_name(s.hash_key), "sql_up") == 0);
+	CHECK(strcmp(spectrum_key_name(s.star_key), "sql_down") == 0);
+	CHECK(strcmp(spectrum_key_name(SPECTRUM_KEY_COUNT), "unknown") == 0);
 	CHECK(spectrum_sample(&s, -55, 10) && s.audio_open);
 	for (unsigned action = 0; action < SPECTRUM_KEY_COUNT; action++) {
 		CHECK(spectrum_adjust(&s, SPECTRUM_HASH_KEY, (int32_t)action, 20));
@@ -94,7 +98,7 @@ static void test_key_storage(void)
 	for (unsigned i = 0; i < sizeof invalid; i++) {
 		uint8_t hash, star;
 		spectrum_keys_unpack(invalid[i], &hash, &star);
-		CHECK(hash == SPECTRUM_KEY_BANDWIDTH && star == SPECTRUM_KEY_CENTER_TUNER);
+		CHECK(hash == SPECTRUM_KEY_SQL_UP && star == SPECTRUM_KEY_SQL_DOWN);
 	}
 }
 
@@ -107,6 +111,7 @@ static void test_edge_pan(void)
 			for (int dir = -1; dir <= 1; dir += 2) {
 				spectrum_t s;
 				CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, steps[k], counts[n], 0));
+				CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 				for (unsigned i = 0; i < s.bins / 2u; i++) CHECK(spectrum_adjust(&s, SPECTRUM_TUNER, dir, 0));
 				uint8_t edge = dir < 0 ? 0 : s.bins - 1;
 				CHECK(s.tuner == edge && s.center_hz == 446000000);
@@ -127,6 +132,7 @@ static void test_edge_pan(void)
 				// A window at the receiver's band limit cannot scroll beyond it.
 				CHECK(spectrum_start(&s, dir < 0 ? 400000000 : 480000000, 400000000, 480000000,
 						     steps[k], counts[n], 0));
+				CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 				for (unsigned i = 0; i < s.bins / 2u; i++) CHECK(spectrum_adjust(&s, SPECTRUM_TUNER, dir, 0));
 				before = s;
 				CHECK(!spectrum_adjust(&s, SPECTRUM_TUNER, dir, 10) && memcmp(&s, &before, sizeof s) == 0);
@@ -139,6 +145,7 @@ static void test_center_tuner(void)
 {
 	spectrum_t s;
 	CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, 12500, 129, 0));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(!s.center_tuner);
 	CHECK(spectrum_sample(&s, -55, 10) && s.audio_open);
 	CHECK(spectrum_adjust(&s, SPECTRUM_TUNER, 1, 20));
@@ -241,6 +248,7 @@ int main(void)
 	spectrum_t s = { 0 };
 	CHECK(spectrum_peak_level(&s, 0) == SPECTRUM_EMPTY);
 	CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, 12500, SPECTRUM_BINS, 0));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(spectrum_frequency(&s, 0) == 445200000);
 	CHECK(spectrum_frequency(&s, SPECTRUM_BINS - 1) == 446800000);
 	CHECK(spectrum_strongest(&s) == 0);
@@ -248,6 +256,7 @@ int main(void)
 	CHECK(spectrum_sample(&s, -160, 10));
 	CHECK(spectrum_strongest(&s) == SPECTRUM_BINS / 2);
 	CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, 12500, SPECTRUM_BINS, 0));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(s.tuner == SPECTRUM_BINS / 2 && spectrum_receiver_hz(&s) == 446000000);
 	CHECK(!spectrum_sample(&s, -120, 9));
 	CHECK(spectrum_sample(&s, -120, 10) && !s.listening && s.index == 0);
@@ -264,6 +273,7 @@ int main(void)
 
 	// Automatic tuning waits for the strongest bin of a full sweep and confirms the carrier before audio.
 	CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, 12500, SPECTRUM_BINS, 0));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(s.auto_peak == SPECTRUM_AUTO_SWEEP && s.dwell_ms == 10 && s.scale_db == 0);
 	CHECK(!s.narrow);
 	CHECK(s.squelch_dbm == -80 && spectrum_threshold_dbm(&s) == -80);
@@ -282,6 +292,7 @@ int main(void)
 
 	// Immediate mode holds the first settled bin at threshold and resumes at the following bin after release.
 	CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, 12500, 65, 0));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(spectrum_adjust(&s, SPECTRUM_AUTO_PEAK, SPECTRUM_AUTO_IMMEDIATE, 0));
 	CHECK(spectrum_sample(&s, -120, 10) && !s.listening);
 	CHECK(spectrum_sample(&s, -81, 20) && !s.audio_open && s.index == 1);
@@ -300,6 +311,7 @@ int main(void)
 	// The threshold is a direct signed dBm value, including zero: no unsigned wrap or special open-at-zero.
 	for (int threshold = -160; threshold <= 0; threshold++) {
 		CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, 12500, SPECTRUM_BINS, 0));
+		CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 		CHECK(spectrum_adjust(&s, SPECTRUM_SQUELCH, threshold, 0));
 		CHECK(spectrum_threshold_dbm(&s) == threshold);
 		CHECK(spectrum_sample(&s, -100, 10));
@@ -315,6 +327,7 @@ int main(void)
 	CHECK(spectrum_sample(&s, -160, 60) && s.audio_open);
 
 	CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, 12500, SPECTRUM_BINS, 0));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(spectrum_sample(&s, -65, 10) && s.listening && s.audio_open);
 	for (now = 20; now <= 1000; now += 10)
 		CHECK(spectrum_sample(&s, -65, now) && s.audio_open && s.index == 0);
@@ -347,20 +360,24 @@ int main(void)
 	CHECK(memcmp(&before, &s, sizeof s) == 0);
 
 	CHECK(spectrum_start(&s, 400000000, 400000000, 480000000, 100000, SPECTRUM_BINS, UINT32_MAX - 5));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(spectrum_frequency(&s, 0) == 400000000);
 	CHECK(!spectrum_sample(&s, -120, 3));
 	CHECK(spectrum_sample(&s, -120, 4));
 	CHECK(spectrum_start(&s, 480000000, 400000000, 480000000, 100000, SPECTRUM_BINS, 0));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(spectrum_frequency(&s, SPECTRUM_BINS - 1) == 480000000);
 	before = s;
 	CHECK(!spectrum_start(&s, 0, 400000000, 400010000, 12500, SPECTRUM_BINS, 0));
 	CHECK(memcmp(&before, &s, sizeof s) == 0);
 	CHECK(!spectrum_start(&s, 0, 0, UINT32_MAX, UINT32_MAX, SPECTRUM_BINS, 0));
 	CHECK(spectrum_start(&s, UINT32_MAX, UINT32_MAX - 20000000, UINT32_MAX, 100000, SPECTRUM_BINS, 0));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(spectrum_frequency(&s, SPECTRUM_BINS - 1) == UINT32_MAX);
 
 	// All three window sizes keep the spacing fixed and preserve an in-range listening frequency.
 	CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, 12500, 129, 0));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(spectrum_adjust(&s, SPECTRUM_TUNER, 1, 0));
 	static const unsigned counts[] = { 65, 97, 129 };
 	for (unsigned n = 0; n < 3; n++) {
@@ -377,6 +394,7 @@ int main(void)
 
 	// A weaker recent reading survives expiry of an older maximum; unvisited peaks also expire while listening.
 	CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, 12500, 129, 0));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(spectrum_adjust(&s, SPECTRUM_SQUELCH, -160, 0));
 	CHECK(spectrum_sample(&s, -40, 10));
 	CHECK(spectrum_adjust(&s, SPECTRUM_TUNER, 1, 20));
@@ -396,6 +414,7 @@ int main(void)
 	CHECK(spectrum_level_dbm(spectrum_peak_level(&s, 65)) == -105);
 
 	CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, 12500, 129, UINT32_MAX - 500));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(spectrum_sample(&s, -40, UINT32_MAX - 490));
 	CHECK(spectrum_sample(&s, -70, 1499));
 	CHECK(spectrum_level_dbm(spectrum_peak_level(&s, 64)) == -40);
@@ -404,6 +423,7 @@ int main(void)
 
 	// Dwell controls scan bins; listening still checks squelch at the short radio tick.
 	CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, 12500, 65, 0));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(spectrum_adjust(&s, SPECTRUM_DWELL, 100, 0));
 	CHECK(spectrum_sample(&s, -120, 10) && s.due_ms == 110);
 	CHECK(!spectrum_sample(&s, -60, 109) && s.index == 0);
@@ -441,6 +461,7 @@ int main(void)
 
 	// Auto off plots strong off-tuner signals without moving the manual tuner or opening their audio.
 	CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, 12500, 65, 0));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(spectrum_adjust(&s, SPECTRUM_AUTO_PEAK, 0, 0));
 	for (now = 10; now < 2000 && !s.sweeps; now += 10) {
 		CHECK(spectrum_sample(&s, s.listening || s.index == s.tuner ? -120 : -50, now));
@@ -452,6 +473,7 @@ int main(void)
 
 	// A cached peak that disappeared before confirmation never opens the speaker.
 	CHECK(spectrum_start(&s, 446000000, 400000000, 480000000, 12500, 65, 0));
+	CHECK(spectrum_adjust(&s, SPECTRUM_CENTER_TUNER, 0, 0));
 	CHECK(spectrum_sample(&s, -120, 10));
 	for (unsigned i = 0; i < s.bins; i++)
 		CHECK(spectrum_sample(&s, i == 5 ? -80 : -120, 20 + 10 * i));

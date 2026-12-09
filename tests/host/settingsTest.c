@@ -659,7 +659,7 @@ static void test_settings_spectrum_upgrade(void)
 	      s.spectrum_squelch == 100 && s.spectrum_bins == 97);
 	CHECK(s.spectrum_dwell_ms == 10 && s.spectrum_no_peak == 0 && s.spectrum_scale_db == 0);
 	CHECK(s.spectrum_narrow == 0 && s.spectrum_squelch_dbm == INT16_MIN && s.spectrum_peak_immediate == 0);
-	CHECK(s.spectrum_center_tuner == 0 && s.spectrum_keys == 0);
+	CHECK(s.spectrum_center_tuner == 1 && s.spectrum_keys == 0x34);
 	CHECK(s.spectrum_display == 0);
 	settings_t *st = settings_begin();
 	st->spectrum_center_hz = 145062500;
@@ -704,6 +704,7 @@ static void test_settings_spectrum_upgrade(void)
 	settings_read(&s);
 	settings_get_stats(&stats);
 	CHECK(stats.load == SETTINGS_UPGRADED && s.spectrum_center_hz == 145062500 && s.spectrum_squelch == 42);
+	CHECK(s.spectrum_center_tuner == 0 && s.spectrum_keys == 0);
 	CHECK(s.spectrum_dwell_ms == 10 && s.spectrum_no_peak == 0 && s.spectrum_scale_db == 0);
 	CHECK(s.spectrum_narrow == 0 && s.spectrum_squelch_dbm == INT16_MIN && s.spectrum_peak_immediate == 0);
 	// The 432-byte record preserves its scale and dwell, while the appended filter defaults to Wide.

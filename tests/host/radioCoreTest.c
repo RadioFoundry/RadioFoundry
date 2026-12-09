@@ -2189,6 +2189,7 @@ static void test_spectrum(void)
 	uint16_t channel = sm.view.channel_number;
 	int tx = hw.tx_calls;
 	spectrum_cmd(SPECTRUM_START, 0);
+	spectrum_cmd(SPECTRUM_CENTER_TUNER, 0);
 	CHECK(sm.view.spectrum.active && !sm.dmr_running && hw_mode == RADIO_MODE_FM);
 	CHECK(sm.view.ch.rx_hz == original && sm.view.channel_number == channel);
 	CHECK(hw.rx_hz == original && !hw.audio);
@@ -2431,11 +2432,13 @@ static void test_spectrum_persist(void)
 	uint32_t original = sm.view.ch.rx_hz;
 	spectrum_cmd(SPECTRUM_START, 0);
 	// Fresh settings select the middle window; saved preferences below must supersede every default.
+	CHECK(sm.view.spectrum.center_tuner && ui_svc_setting_get(UI_SET_SPECTRUM_DISPLAY) == 0);
 	CHECK(sm.view.spectrum.squelch_dbm == -60 && sm.view.spectrum.step_hz == 12500 && sm.view.spectrum.bins == 97);
 	CHECK(spectrum_view_frequency(&sm.view.spectrum, 96) - spectrum_view_frequency(&sm.view.spectrum, 0) == 1200000);
 	CHECK(sm.view.spectrum.dwell_ms == 10 && !sm.view.spectrum.narrow && sm.view.spectrum.auto_peak == SPECTRUM_AUTO_SWEEP);
-	CHECK(sm.view.spectrum.star_key == SPECTRUM_KEY_CENTER_TUNER && sm.view.spectrum.hash_key == SPECTRUM_KEY_BANDWIDTH);
+	CHECK(sm.view.spectrum.star_key == SPECTRUM_KEY_SQL_DOWN && sm.view.spectrum.hash_key == SPECTRUM_KEY_SQL_UP);
 
+	spectrum_cmd(SPECTRUM_CENTER_TUNER, 0);
 	spectrum_cmd(SPECTRUM_CENTER, 145062500);
 	spectrum_cmd(SPECTRUM_STEP, 6250);
 	spectrum_cmd(SPECTRUM_BANDWIDTH, 65);
@@ -2544,6 +2547,7 @@ static void test_spectrum_center_tuner(void)
 {
 	dmr_start(true);
 	spectrum_cmd(SPECTRUM_START, 0);
+	spectrum_cmd(SPECTRUM_CENTER_TUNER, 0);
 	spectrum_view_t *s = &sm.view.spectrum;
 	CHECK(!s->center_tuner);
 	spectrum_cmd(SPECTRUM_CENTER, 446000000);
@@ -2594,6 +2598,7 @@ static void test_spectrum_edge_pan(void)
 {
 	dmr_start(true);
 	spectrum_cmd(SPECTRUM_START, 0);
+	spectrum_cmd(SPECTRUM_CENTER_TUNER, 0);
 	spectrum_cmd(SPECTRUM_CENTER, 446000000);
 	spectrum_view_t *s = &sm.view.spectrum;
 	CHECK(!s->center_tuner);
@@ -2638,7 +2643,7 @@ static void test_spectrum_key_preferences(void)
 	dmr_start(true);
 	spectrum_cmd(SPECTRUM_START, 0);
 	spectrum_view_t *s = &sm.view.spectrum;
-	CHECK(s->hash_key == SPECTRUM_KEY_BANDWIDTH && s->star_key == SPECTRUM_KEY_CENTER_TUNER);
+	CHECK(s->hash_key == SPECTRUM_KEY_SQL_UP && s->star_key == SPECTRUM_KEY_SQL_DOWN);
 	spectrum_cmd(SPECTRUM_CENTER, 446000000);
 	spectrum_cmd(SPECTRUM_SQUELCH, -160);
 	run(20);
@@ -2671,7 +2676,7 @@ static void test_spectrum_key_preferences(void)
 	st->spectrum_keys = 0xff;
 	settings_end(now);
 	spectrum_cmd(SPECTRUM_START, 0);
-	CHECK(s->hash_key == SPECTRUM_KEY_BANDWIDTH && s->star_key == SPECTRUM_KEY_CENTER_TUNER);
+	CHECK(s->hash_key == SPECTRUM_KEY_SQL_UP && s->star_key == SPECTRUM_KEY_SQL_DOWN);
 	spectrum_cmd(SPECTRUM_STOP, 0);
 }
 #endif

@@ -123,7 +123,7 @@ Typing a digit starts center-frequency entry immediately. Reception and the wind
 confirms it. Entry uses the VFO's positional MHz digits; # is an optional separator after three digits. Back deletes
 one digit, then cancels an empty editor. Back outside entry closes the analyzer; long Back returns Home.
 
-On the graph, short `#` and `*` run their assigned actions. Defaults are Bandwidth for `#` and Center tuner
+On the graph, short `#` and `*` run their assigned actions. Defaults are SQL up for `#` and SQL down
 for `*`. Each key can independently control Bandwidth, Auto peak, Filter, Center tuner, SQL up or SQL down, including the same
 action on both keys. A press cycles or toggles the selected parameter and shows its new value in a toast. It uses
 the same range check and radio request as that parameter's menu row. SQL up raises the squelch threshold by 5 dB;
@@ -143,11 +143,11 @@ OK outside entry opens **Spectrum Settings** (`screen=spectrum-settings`), a sta
 | Dwell time | Empty numeric editor, digits then OK | 10..1000 ms |
 | Filter | Toggle | Wide (25 kHz, default) / Narrow (12.5 kHz) |
 | Auto peak | Cycle | After sweep (default) / Immediate / Off |
-| Center tuner | Toggle | Off (default) / On |
+| Center tuner | Toggle | On (default) / Off |
 | Show header | Cycle | Peak (default) / Tuner / Off |
 | Show squelch | Toggle the threshold marker | On (default) / Off |
-| * key | Cycle the assigned action | Bandwidth / Auto peak / Filter / Center tuner (default) / SQL up / SQL down |
-| # key | Cycle the assigned action | Bandwidth (default) / Auto peak / Filter / Center tuner / SQL up / SQL down |
+| * key | Cycle the assigned action | Bandwidth / Auto peak / Filter / Center tuner / SQL up / SQL down (default) |
+| # key | Cycle the assigned action | Bandwidth / Auto peak / Filter / Center tuner / SQL up (default) / SQL down |
 
 Up/down navigate that menu. Squelch entry accepts magnitude 0..160 and adds a minus to every nonzero value, including while editing. Zero displays as `0 dBm`, never `-0 dBm`. Numeric values outside their ranges are refused, never wrapped. Back in an editor
 deletes, then cancels; Back in the menu returns to the running graph. Long Back closes both. Global quick settings
@@ -162,13 +162,13 @@ active board band that can hold the window, excluding the separate broadcast rec
 limits. Optional mic digits switch the editor to direct numeric entry. Radios with a keypad retain their empty
 digit editors and the eleven-row settings menu.
 
-With **Center tuner** off (default), left/right and the encoder move the tuner one bin inside the window. At an
+With **Center tuner** off, left/right and the encoder move the tuner one bin inside the window. At an
 endpoint, the next outward step pans the window by one sweep spacing and leaves the tuner at that same endpoint,
 so reception advances by one spacing too. Overlapping readings and peaks retain their frequencies. Reversing
 direction moves the tuner back inside the current window. The window stops at the receiver band limits. Manual
 pans save both the new center and tuner frequency.
 
-With **Center tuner** on, manual tuning keeps the tuner at `bins / 2`. Left/right and the encoder pan the
+With **Center tuner** on (default), manual tuning keeps the tuner at `bins / 2`. Left/right and the encoder pan the
 center and endpoints by the selected sweep spacing, immediately checking that new center frequency. Enabling it
 centers the window on the current tuner where the board band permits; disabling it keeps the current window and
 listening state. Panning stops at the band limits so the full window remains receivable. Overlapping readings and
@@ -206,8 +206,8 @@ Opening the analyzer restores its settings; it does not start automatically on H
 Fresh settings use the defaults below. Valid saved preferences, including earlier -80 dBm / 129-point defaults,
 are restored unchanged; opening the analyzer never resets them.
 
-Records from before Spectrum retain their old fields and gain defaults: current-channel center, center tuner,
-12.50 kHz, 97 points (the middle choice, 1.2 MHz at the default spacing) and squelch -60 dBm. The previous 428-byte record gains 10 ms dwell, Auto peak on and zero
+Records from before Spectrum retain their old fields and gain defaults: current-channel center, Center tuner on,
+SQL up for `#`, SQL down for `*`, 12.50 kHz, 97 points (the middle choice, 1.2 MHz at the default spacing) and squelch -60 dBm. The previous 428-byte record gains 10 ms dwell, Auto peak on and zero
 dBm offset. The 432-byte record gains Wide filtering and a direct dBm threshold without changing the old field's
 meaning. When `spectrum_squelch_dbm` is unset (`INT16_MIN`) or invalid, a valid legacy level is imported as
 `legacy - 160`: old 80 becomes -80 dBm, old 40 becomes -120 dBm and old zero becomes -160 dBm (open).
@@ -215,10 +215,12 @@ An invalid legacy value uses 100 (-60 dBm). Manual edits save the direct thresho
 to the older build's 0..100 range, for a downgrade. `spectrum_peak_immediate` uses the former reserved byte at
 offset 433: zero retains After sweep, one selects Immediate. `spectrum_no_peak == 1` takes precedence and keeps
 Off. `spectrum_center_tuner` uses the zeroed byte at offset 426 (formerly `reserved12[0]`): only 1 enables it;
-zero and invalid values retain the independent tuner. `spectrum_keys` uses offset 427 (formerly `reserved12[1]`).
+zero and invalid values retain the independent tuner. Fresh settings use 1; stored Off choices remain Off.
+`spectrum_keys` uses offset 427 (formerly `reserved12[1]`).
 Bits 0..1 and bit 4 store the # action (0 Bandwidth, 1 Auto peak, 2 Filter, 3 Center tuner, 4 SQL up, 5 SQL down).
 Bits 2..3 and bit 5 store the * action with 0 Center tuner, 1 Bandwidth, 2 Auto peak, 3 Filter, 4 SQL up and 5 SQL down.
-The original low four bits keep their meaning, so all earlier assignments and the zero-byte defaults are unchanged.
+The original low four bits keep their meaning, including the zero-byte legacy assignments. Fresh settings use
+`0x34` (# SQL up, * SQL down).
 Bits 6..7 are reserved; either nonzero bit or an action code 6 or 7 restores both defaults. An older build reading
 a SQL assignment restores its default shortcuts. Assignment edits do not retune, mute, or activate the
 chosen action. Center, spacing, point-count and filter changes preserve the assignments. Earlier records and existing Off preferences retain their
@@ -233,7 +235,7 @@ inside the restored window, otherwise starts at the center. Existing -40, 0 and 
 
 GET_VIEW `channel` exposes `spectrum.active`, `listening`, `audio`, `center_hz`, `step_hz`, `index`, `tuner_hz`,
 `squelch`, `threshold_dbm`, `am` (the active analyzer receiver is in AM), `bins`, `sweeps`, `dwell_ms`, `auto_peak` (0 Off, 1 either enabled mode),
-`auto_peak_mode` (`after_sweep` / `immediate` / `off`), `scale_db`, `filter` (`wide` / `narrow`), `center_tuner` (0 / 1), `hash_key` and `star_key` (`bandwidth` / `auto_peak` / `filter` / `center_tuner`), `peak_hz` and `peak_dbm`
+`auto_peak_mode` (`after_sweep` / `immediate` / `off`), `scale_db`, `filter` (`wide` / `narrow`), `center_tuner` (0 / 1), `hash_key` and `star_key` (`bandwidth` / `auto_peak` / `filter` / `center_tuner` / `sql_up` / `sql_down`), `peak_hz` and `peak_dbm`
 (0 Hz / `INT16_MIN` for an empty peak).
 
 `spectrumTest` covers geometry, timing, dwell, full-sweep selection and confirmation, immediate capture and resume,

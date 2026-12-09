@@ -64,8 +64,8 @@ static inline uint8_t spectrum_keys_pack(uint8_t hash, uint8_t star)
 
 static inline void spectrum_keys_unpack(uint8_t keys, uint8_t *hash, uint8_t *star)
 {
-	*hash = SPECTRUM_KEY_BANDWIDTH;
-	*star = SPECTRUM_KEY_CENTER_TUNER;
+	*hash = SPECTRUM_KEY_SQL_UP;
+	*star = SPECTRUM_KEY_SQL_DOWN;
 	uint8_t h = (keys & 3u) | ((keys >> 2) & 4u);
 	uint8_t code = ((keys >> 2) & 3u) | ((keys >> 3) & 4u);
 	if ((keys & 0xc0u) || h >= SPECTRUM_KEY_COUNT || code >= SPECTRUM_KEY_COUNT)
@@ -88,6 +88,7 @@ bool spectrum_sample(spectrum_t *s, int16_t dbm, uint32_t now);
 bool spectrum_adjust(spectrum_t *s, uint8_t cmd, int32_t value, uint32_t now);
 unsigned spectrum_strongest(const spectrum_t *s);
 uint8_t spectrum_peak_level(const spectrum_t *s, unsigned bin);
+const char *spectrum_key_name(uint8_t action);
 
 void spectrum_read(const spectrum_t *s, spectrum_view_t *v);
 uint32_t spectrum_view_frequency(const spectrum_view_t *v, unsigned bin);

@@ -215,21 +215,19 @@ The radio core can also scan a VFO range set by two frequencies. There is no men
 
 ## Spectrum analyzer
 
-Open **Tools > 0 Spectrum analyzer** (**OK**, **6**, **0**). The main screen shows center frequency at the left,
-the listening tuner in a dim color at the right, Peak, and the graph. **Show header: Tuner** always hides the top-right
-tuner frequency because the information row already shows it. In the other header modes, **Center tuner** hides
-it while it matches the center and shows it during an Auto peak capture away from the center. With **Center tuner**
-off, it stays visible in those modes. Frequencies keep five decimal places,
+Open **Tools > 0 Spectrum analyzer** (**OK**, **6**, **0**). The main screen shows the center frequency, Peak, and
+the graph. With **Center tuner** on (default), a dim tuner frequency appears at the top right during an Auto peak
+capture away from the center. With **Center tuner** off, it stays visible. **Show header: Tuner** always hides
+the top-right tuner frequency because the information row already shows it. Frequencies keep five decimal places,
 for example 145.06250 MHz. Narrow screens omit repeated MHz units; small screens also omit the title.
 
 Type a new center frequency directly on the keypad, then press **OK** to apply it: `438250` means 438.25000 MHz.
-Reception stays where it was until confirmation. Back deletes a digit, then cancels an empty entry. The tuner is
-read only in the top row: move it with **Left / Right** or the channel knob. Its white marker moves without
-changing the graph's frequency range while it is inside the window. With **Center tuner** off, moving past
-either edge scrolls the whole window by one **Sweeping** step. The tuner stays at that edge and listens to the next
+Reception stays where it was until confirmation. Back deletes a digit, then cancels an empty entry.
+**Left / Right** or the channel knob moves the window with the tuner at its center by default. With **Center tuner**
+off, the white tuner marker moves inside the fixed window. Moving past either edge scrolls the whole window by one **Sweeping** step. The tuner stays at that edge and listens to the next
 frequency. Reverse direction to move it back inside the window; scrolling stops at the receiver band limits.
 
-On the graph, `#` runs **Bandwidth** and `*` runs **Center tuner** by default. Change either assignment in
+On the graph, `#` runs **SQL up** and `*` runs **SQL down** by default. Change either assignment in
 Spectrum Settings with `# key` and `* key`. **OK** cycles **Bandwidth / Auto peak / Filter / Center tuner / SQL up / SQL down**;
 both keys may use the same action. Choosing an assignment does not change that parameter until you press the key
 on the graph. A toast shows the result. Assignments and parameter values are remembered. While typing a number,
@@ -251,11 +249,11 @@ Press **OK** outside frequency entry for **Spectrum Settings**. **Up / Down** ch
 | Dwell time | OK, type milliseconds per scanned frequency, OK. Range 10..1000 ms; default 10. Higher is slower. |
 | Filter | OK switches **Wide (25 kHz)** / **Narrow (12.5 kHz)**. Wide by default. It applies to scanning and listening. |
 | Auto peak | OK cycles **After sweep** (default) / **Immediate** / **Off**. |
-| Center tuner | OK switches **Off** (default) / **On**. On keeps the tuner centered and moves the window with Left / Right or the knob. |
+| Center tuner | OK switches **On** (default) / **Off**. On keeps the tuner centered and moves the window with Left / Right or the knob. |
 | Show header | OK cycles **Peak** (default) / **Tuner** / **Off**. Tuner shows the arrow frequency and latest signal level, without peak hold; Off gives the row's height to the graph. |
 | Show squelch | OK switches **On** (default) / **Off**. Off hides the small threshold marker; compact screens use its left-hand space for the graph. |
-| * key | OK cycles the action for *. Default **Center tuner**. |
-| # key | OK cycles the action for #. Default **Bandwidth**. |
+| * key | OK cycles the action for *. Default **SQL down**. |
+| # key | OK cycles the action for #. Default **SQL up**. |
 
 Back in an editor deletes, then cancels. Back in the menu returns to the running graph. The menu leaves reception
 and scanning running. Back on the graph closes the analyzer; long Back returns Home from either screen.
@@ -266,7 +264,7 @@ These radios have **Center** (center frequency) as the first row in Spectrum Set
 spacing and skips gaps between available receiver bands. Reception changes only after OK. If a microphone provides
 digits, typing starts direct numeric entry instead. Keypad radios keep the eleven-row menu and digit entry above.
 
-With **Center tuner** on, **Left / Right** and the knob move the whole window by the **Sweeping** step.
+With **Center tuner** on (default), **Left / Right** and the knob move the whole window by the **Sweeping** step.
 The tuner normally stays in the middle and listens at the new center frequency. The graph's overlapping
 measurements slide with the window; the new edge fills as scanning continues. Movement stops before an endpoint
 leaves the receiver band. The option is remembered.

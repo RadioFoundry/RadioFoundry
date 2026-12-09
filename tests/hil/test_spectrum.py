@@ -128,14 +128,14 @@ def test_spectrum_shortcut_assignments(radio):
             radio.press(key)
         radio.wait_for(lambda v: v.get("ui.screen") == "spectrum-settings" and v.get("spectrum.active") == "1",
                        sections=("link", "channel"), what="spectrum settings")
-        for _ in range(8):
+        for _ in range(10):
             radio.press("down")
-        for _ in range(4):
+        for _ in range(6):
             if radio.view(["channel"])["spectrum.hash_key"] == "auto_peak":
                 break
             radio.press("ok")
         radio.press("up")
-        for _ in range(4):
+        for _ in range(6):
             if radio.view(["channel"])["spectrum.star_key"] == "filter":
                 break
             radio.press("ok")
@@ -224,7 +224,7 @@ def test_spectrum_refuses_active_diagnostic_detour(radio):
 @pytest.mark.needs_switch("SPECTRUM")
 @pytest.mark.parametrize("exit_key", ("back", "home"))
 def test_spectrum_dual_watch_restore(radio, exit_key):
-    if "DUAL_WATCH" not in radio.features():
+    if radio.view(["features"]).get("dual.built") != "1":
         skip("not_built", "needs dual watch")
     radio.go_home()
     before = radio.core()

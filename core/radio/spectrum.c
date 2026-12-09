@@ -5,6 +5,13 @@
 #include <string.h>
 #include "spectrum.h"
 
+const char *spectrum_key_name(uint8_t action)
+{
+	static const char *const names[] = { "bandwidth", "auto_peak", "filter", "center_tuner", "sql_up", "sql_down" };
+	_Static_assert(sizeof names / sizeof names[0] == SPECTRUM_KEY_COUNT, "every shortcut has a diagnostic name");
+	return action < SPECTRUM_KEY_COUNT ? names[action] : "unknown";
+}
+
 bool spectrum_start(spectrum_t *s, uint32_t center, uint32_t lo, uint32_t hi, uint32_t step, unsigned bins, uint32_t now)
 {
 	uint64_t span = (uint64_t)step * (bins - 1);
@@ -19,7 +26,9 @@ bool spectrum_start(spectrum_t *s, uint32_t center, uint32_t lo, uint32_t hi, ui
 	memset(s, 0, sizeof *s);
 	s->active = s->listening = true;
 	s->auto_peak = SPECTRUM_AUTO_SWEEP;
-	s->star_key = SPECTRUM_KEY_CENTER_TUNER;
+	s->center_tuner = true;
+	s->hash_key = SPECTRUM_KEY_SQL_UP;
+	s->star_key = SPECTRUM_KEY_SQL_DOWN;
 	s->dwell_ms = SPECTRUM_SETTLE_MS;
 	s->bins = (uint8_t)bins;
 	s->tuner = s->bins / 2;

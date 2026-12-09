@@ -2828,7 +2828,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	spectrum_preferences.squelch_dbm = -60;
 	spectrum_preferences.dwell_ms = 10;
 	spectrum_preferences.auto_peak = SPECTRUM_AUTO_SWEEP;
-	spectrum_preferences.star_key = SPECTRUM_KEY_CENTER_TUNER;
+	spectrum_preferences.center_tuner = true;
+	spectrum_preferences.hash_key = SPECTRUM_KEY_SQL_UP;
+	spectrum_preferences.star_key = SPECTRUM_KEY_SQL_DOWN;
 	ui_svc_setting_set(UI_SET_SPECTRUM_DISPLAY, 0);
 #endif
 #if CONFIG_DMR_AES
