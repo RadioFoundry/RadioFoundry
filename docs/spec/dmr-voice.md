@@ -218,6 +218,10 @@ encoder's bits as they are), on RX before the voice sink (after the FEC decode, 
 loaded our calls carry FID 0x10 and the privacy service option (0x40), and received calls with the privacy service
 option (or PI) are descrambled. Without a key such bursts are never played; they count as `rx_enc_dropped`.
 
+Burst F of a basic privacy over is a null single burst (all zero). Left to the HR-C7000's own filler, it decoded as a
+late entry naming ALG 0x21 and key ID 0xCE, and DSD-FME then took the call for ARC4 and stopped applying the key
+(measured on air). An AES or ARC4 over sends its own late-entry field there.
+
 The same key covers packet data where its scheme defines a data form (Motorola BP encrypts it, Anytone BP blocks
 data TX): [dmr-data.md](dmr-data.md) 13.
 

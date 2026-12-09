@@ -1563,17 +1563,23 @@ static void tx_start_voice(uint32_t now)
 		tx_deny(DMR_TX_ERR_CRYPT);
 		return;
 	}
-#if CONFIG_DMR_AES
 	if (s.modem->set_burst_f != NULL) {
 		// An encrypted over repeats its ALG / key ID in every burst F, as measured on air: a receiver reads it there
 		// (a receiver of another make played the first superframe and then noise without it). Given before
-		// tx_begin, which sets it up
+		// tx_begin, which sets it up. A basic privacy over (no PI header) sends a null single burst, all zero
+		// (dmrFecPrivacyField(0, 0)): the HR-C7000's own filler decodes as a late entry with ALG 0x21, key ID 0xCE,
+		// and DSD-FME then takes a basic privacy call for ARC4 and stops applying the privacy key
+		static const uint8_t null_f[4];
+		bool basic = s.cfg.privacy != NULL && (s.cfg.tx_svc & DMR_SVC_PRIVACY) != 0;
+#if CONFIG_DMR_AES
 		uint32_t f = dmrFecPrivacyField(s.cfg.tx_crypt_alg, s.cfg.tx_crypt_key_id);
 		uint8_t field[4] = { (uint8_t)(f >> 24), (uint8_t)(f >> 16), (uint8_t)(f >> 8), (uint8_t)f };
 
-		s.modem->set_burst_f(crypt ? field : NULL);
-	}
+		s.modem->set_burst_f(crypt ? field : basic ? null_f : NULL);
+#else
+		s.modem->set_burst_f(basic ? null_f : NULL);
 #endif
+	}
 	if (!s.modem->tx_begin(timing, (int8_t)s.cfg.ts, access)) {
 		tx_deny(DMR_TX_ERR_REJECTED);
 		return;
