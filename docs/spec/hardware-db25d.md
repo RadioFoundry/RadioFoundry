@@ -206,6 +206,10 @@ The firmware reads register 0 of each chip at boot and writes the letters into i
 | 0x4819 (BK4819) | 'B' | 'B' |
 | other | soft reset and read again | same |
 
+RadioFoundry finds the pair in the shared superhet layer (`drivers/rf/superhet/superhet_chips.c`). A 0x7813 main
+transceiver gets the FD6818's main set; no DB25-D with one has been seen, so that path is untested. 0x1846 is not
+driven.
+
 The debug link's CHIP_REG ([debuglink.md 3.24](debuglink.md#324-chip_reg)) reaches the main transceiver as chip 0 and
 the LO as chip 1, page 0, registers 0x00-0x7F: `rfoundry_debug.py reg 0 0x0C` reads the main chip's squelch and
 sub-audio status.
@@ -592,7 +596,7 @@ map, [hardware-dm32.md](hardware-dm32.md) 8). Page select 0x7F (1 = page 1).
 | 0x52 | 0x028F normal; 0x828F the tail (bit 15) |
 | 0x28 | PA gain: `(v >> 3 ? 0x38 : 0) \| (v & 7)`, v 0..15 from the calibration (0x09B, 6.3) |
 | 0x47 | AF output: 0x7040 mute, 0x7140 FM receive, 0x6140 DMR receive, 0x7840 the sidetone (a tone) |
-| 0x53 | Volume: `(T[v] << 5) \| (v < 9 ? 0x941D : 0xF41D)`, T = 0 1 3 6 10 14 17 19 21 4 7 9 11 13 15 17 19 21 23 25; 0x957D in the digital set |
+| 0x53 | Volume: `(G << 5) \| C`, quietest first: 0 with C = 0x941D; 4 7 9 11 13 15 17 19 21 23 25 with C = 0xF41D (the quieter coarse step, issue #1606); then 3 6 10 14 17 19 21 with C = 0x941D. 0x957D in the digital set |
 | 0x70 / 0x71 / 0x72 | Tones: 0x70 = 0x8000 \| gain << 8 (one tone) or 0x8989 (DTMF), 0x71 / 0x72 = `subaudio_tone_word` (truncated for one tone, rounded for DTMF) |
 | 0x25 / 0x26 / 0x27 | GPIO outputs; output selects, a nibble per pin |
 | 0x65 / 0x67 | Noise / RSSI, as on the BK4819 (4.3) |

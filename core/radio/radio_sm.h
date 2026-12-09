@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "radio/radio.h"
+#include "radio/radio_squelch.h"
 #include "radio/scan.h"
 #include "radio/battery.h"
 #include "radio/morse.h"
@@ -37,22 +38,10 @@
 #define RADIO_LED_DENY_STEP_MS	100
 #define RADIO_LED_DENY_STEPS	6
 #define RADIO_TOT_DEFAULT_S	180	// TX time-out
-#define RADIO_SQUELCH_DEFAULT	5
-#define RADIO_SQUELCH_MAX	9
 #define RADIO_VFO_STEP_HZ	12500
 
-// Software squelch on the chip's noise reading (1 dB units, larger = more noise). Level 0 is always open.
-// Level 1..9 opens when noise < RADIO_SQL_OPEN_L1 - (level - 1) * RADIO_SQL_DB_PER_STEP, so 1 = 64 (loose) .. 9 = 40 (tight),
-// and closes once noise rises RADIO_SQL_HYST_DB above that for RADIO_SQL_CLOSE_POLLS polls in a row.
-#define RADIO_SQL_OPEN_L1	64
-#define RADIO_SQL_DB_PER_STEP	3
-#define RADIO_SQL_HYST_DB	3
-#define RADIO_SQL_CLOSE_POLLS	2
-// A carrier that goes: the noise jumps far over the line at once, while a fade crosses it by a little. A reading this
-// far above the close line (open threshold + RADIO_SQL_HYST_DB) closes after one poll, which halves the squelch tail
-// (radio-features.md 3.5)
-#define RADIO_SQL_FAST_CLOSE_DB	12
-// A voice peak: on a 12.5 kHz channel, speech above about 2 kHz (fricatives) raises the noise reading over the close
+// The squelch levels and its close (RADIO_SQUELCH_*, RADIO_SQL_*): radio/radio_squelch.h. The core alone
+// holds through a voice peak: on a 12.5 kHz channel, speech above about 2 kHz (fricatives) raises the noise reading over the close
 // line for 100-300 ms, past the fast close line when the sender deviates wide, while the carrier stays as strong as it
 // was (#906). Noise over the line with the signal strength within RADIO_SQL_PEAK_RSSI_DB of the last poll the squelch
 // held closes only after RADIO_SQL_PEAK_POLLS polls (400 ms: the longest sibilant plus 100 ms; radio-features.md 3.5).
@@ -91,17 +80,29 @@
 #define RADIO_RSSI_HOLD_MS	120
 #define RADIO_RSSI_HOLD_POLLS	((RADIO_RSSI_HOLD_MS + RADIO_POLL_MS - 1) / RADIO_POLL_MS)
 
-// Scan defaults and per-stop timing (docs/spec/radio-features.md 2)
+// Scan defaults and per-stop timing (docs/spec/radio-features.md 2). Overridable board defines: a board whose receiver
+// was measured on the bench overrides them in its board.mk (MCU_DEFS); these are the defaults for one that wasn't
+#ifndef RADIO_SCAN_DWELL_MS
 #define RADIO_SCAN_DWELL_MS	150	// listen per channel (from the retune) with nothing heard
+#endif
+// Dual watch on one receiver: a stop, a look at the other channel and the time back between looks. Main's 150 ms, or
+// the board's dwell if longer: a board's measured dwell is for scan stops, and a shorter one wasn't checked here
+#define RADIO_DUAL_DWELL_MS	(RADIO_SCAN_DWELL_MS > 150 ? RADIO_SCAN_DWELL_MS : 150)
+#ifndef RADIO_SCAN_FM_PROBE_MS
 #define RADIO_SCAN_FM_PROBE_MS	350	// FM: a carrier without the RX tone yet (CTCSS detection takes 100-250 ms)
+#endif
+#ifndef RADIO_SCAN_DMR_PROBE_MS
 #define RADIO_SCAN_DMR_PROBE_MS	700	// DMR: a carrier, waiting for bursts with the channel's color code (they come
 					// within a superframe of the modem's lock)
+#endif
 #define RADIO_SCAN_DMR_SYNC_MS	1500	// DMR: such bursts heard, waiting for the call to play (a late entry takes its
 					// LC from the second complete superframe at worst: about 1.1 s from the retune)
 #define RADIO_SCAN_DMR_CARRIER_MS 150	// DMR: a carrier this recent still counts (direct mode: 30 ms on air in 60)
 #define RADIO_SCAN_DMR_SYNC_AGE_MS 400	// DMR: bursts this recent are sync (a superframe and a slot)
+#ifndef RADIO_SCAN_AIR_PROBE_MS
 #define RADIO_SCAN_AIR_PROBE_MS	700	// P25, NXDN: a carrier, waiting for a call of the channel's NAC or RAN (the engine
 					// starts at the retune; a P25 voice frame and its NID come every 180 ms)
+#endif
 #define RADIO_SCAN_AIR_SYNC_MS	1500	// P25, NXDN: such a call heard, waiting for the field its squelch needs (a P25
 					// late entry's link control comes every 360 ms, an NXDN VCALL in each SACCH superframe)
 // Dual watch with a second receiver (board.rx2): how often its settings go again (the link drops repeats), how long
@@ -677,8 +678,5 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 // site, docs/spec/dmr-roaming.md 4.9) it still shows the site the radio returns to. radio_task.c applies it when it
 // publishes
 void radio_sm_shown_view(const radio_sm_t *sm, radio_view_t *v);
-
-// Squelch thresholds for a level (exposed for the tests)
-uint8_t radio_sm_squelch_open_below(uint8_t level);
 
 #endif

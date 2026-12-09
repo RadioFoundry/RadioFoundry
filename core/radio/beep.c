@@ -16,7 +16,7 @@
 // for a few after: switching the amplifier and the speaker source while the tone plays pops, and turning the route off
 // drops the audio still queued (the tail and its fade out)
 #define LEAD_BLOCKS_MAX		10	// 200 ms
-#define ROUTE_HOLD_BLOCKS	4	// 80 ms
+#define ROUTE_HOLD_BLOCKS	BEEP_ROUTE_HOLD_BLOCKS
 #define IDLE_BLOCKS		ROUTE_HOLD_BLOCKS	// silent blocks after a pattern before the own stream stops
 #define STALL_POLLS	8		// beep_service polls (25 ms) without a block: the stream's clock stopped, give up
 
@@ -114,6 +114,7 @@ static uint8_t stall_polls;
 static uint8_t cb_lead;		// lead-in blocks played since the route turned on
 static uint8_t mix_lead;	// the voice stream's lead-in blocks for the pending pattern (beep_mix)
 static uint8_t mix_echo;	// blocks the mic may still hear the last mixed one (beep_mic_echo)
+static uint8_t mix_hold;	// blocks the voice stream keeps the speaker routed after the last mixed one
 
 void beep_init(const hal_audio_t *audio)
 {
@@ -402,33 +403,46 @@ static bool tone_mix(int16_t *spk)
 	return true;
 }
 
-static bool mix_block(int16_t *spk)
+// What mix_block put in the block
+enum { MIX_NONE, MIX_LEAD, MIX_TONE };
+
+static uint8_t mix_block(int16_t *spk)
 {
 	// A pattern the amplifier isn't ready for (cold, or only just powered): its lead-in in silence with the speaker
-	// routed, as on the own stream. A DMR call leaves the voice stream running until the radio leaves DMR, so most
-	// beeps on a DMR channel come this way. Warm, the route settling is the voice stream's: the tone at once
+	// routed, as on the own stream. A DMR call leaves the voice stream running until the radio leaves DMR, and an NXDN
+	// channel runs it all the time, so most beeps there come this way. Warm, the lead-in is one block unless the route
+	// is up for an earlier beep: the voice stream routes the speaker only while it plays, and a board may drop what is
+	// queued when the route turns on (the tone's start was cut)
 	if (LOAD(req_seq) == cb_seq) {
 		mix_lead = 0;		// nothing pending
 	} else if (!cb_active) {
 		uint8_t want = lead_target;
-		if (want > 1 && mix_lead < want) {
+		if ((want > 1 || mix_hold == 0) && mix_lead < want) {
 			mix_lead++;
 			stats.leads++;
-			return true;
+			return MIX_LEAD;
 		}
 	}
-	return tone_mix(spk);
+	return tone_mix(spk) ? MIX_TONE : MIX_NONE;
 }
 
 bool beep_mix(int16_t *spk)
 {
-	bool on = mix_block(spk);
-	if (on) {
-		mix_echo = BEEP_ECHO_BLOCKS;
+	uint8_t got = mix_block(spk);
+	if (got == MIX_TONE) {
+		mix_echo = BEEP_ECHO_BLOCKS;	// a silent lead-in is nothing for the mic to hear
 	} else if (mix_echo != 0) {
 		mix_echo--;
 	}
-	return on;
+	if (got != MIX_NONE) {
+		mix_hold = BEEP_ROUTE_HOLD_BLOCKS;
+		return true;
+	}
+	if (mix_hold != 0) {
+		mix_hold--;		// as the own stream's hold: the route off drops the tail still queued
+		return true;
+	}
+	return false;
 }
 
 bool beep_mic_echo(void)
