@@ -202,6 +202,9 @@ void d578uv_bt_init(void);
 uint32_t d578uv_bt_scan(void);		// key bits from the module, the probe while nothing has answered
 void d578uv_bt_stats(hal_bt_stats_t *st);
 bool d578uv_bt_supply(bool on);		// shift register bit 0x02, the module's supply, only while d578uv_bt_quiet
+bool d578uv_bt_linked(void);	// a BT01 linked over Bluetooth
+bool d578uv_bt_rx_audio(void);	// received audio playing (radio_d578uv.c)
+bool d578uv_bt_mic_keyed(void);	// the BT01 over Bluetooth holds PTT
 bool d578uv_bt_quiet(void);		// no audio path live (radio_d578uv.c)
 void d578uv_mic_send(const char *s, uint16_t n);	// bytes out on the cable microphone's line (a BT01 there)
 void d578uv_bt_tap(uint8_t c);			// a cable microphone byte: a BT01's frames, and the bench dump
