@@ -57,5 +57,7 @@ BOARD_NOT_WRITTEN += NET_USRP	# the host link stalls under USRP's PCM; another H
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the per-burst TX path has no continuous base-station outbound yet (above)
 BOARD_NOT_WRITTEN += AM_RX	# the air band isn't wired yet (board.radio->rx_am)
 BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe's audio tap (board.audio_tap) isn't written for this radio
+# Left out of tools/ci.sh's maximal configuration: M17's family (about 33 KB of flash), which the maximal set has no room for
+MAXIMAL_SKIP := M17 M17_PACKET M17_VOICE M17_CONTACTS M17_STATIC_CODEC
 # DMR needs the codec merged for voice, so FM stays the one mode every configuration needs
 BOARD_REQUIRED := FM

@@ -49,7 +49,7 @@ BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (a mobile)
 # bench tool; about 330 bytes); mDNS (about 430 bytes, which the maximal set's P25 and NXDN take); and PPP, which
 # stands in for the USB network adapter on radios without one
 MAXIMAL_SKIP := NET_PPP NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS SATELLITE_TLE \
-	SNMP P25_TRUNK SIG_TONES VOICE_CAPTURE MDNS
+	SNMP P25_TRUNK SIG_TONES VOICE_CAPTURE MDNS M17 M17_PACKET M17_VOICE M17_CONTACTS M17_STATIC_CODEC	# M17: the maximal set's RAM
 # (they follow the USB network, the IP gateway, the debug link and beeps by default, so the maximal configuration
 # turns them off by name)
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_SIG_TONES=n CONFIG_MDNS=n
