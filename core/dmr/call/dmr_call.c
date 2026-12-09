@@ -101,6 +101,8 @@ static struct {
 	bool any_seen;
 	uint32_t slots_ms;	// last burst whose sync gave its slot number (TS1 / TS2 / BS), our CC
 	bool slots_seen;
+	uint32_t slot_rx_ms;	// last burst of ours with a known slot, sync or inherited: SFR start timing
+	bool slot_rx_seen;
 #if CONFIG_SFR
 	sfrDedup_t sfr_dd;	// SFR user, both copies heard: the voice burst last taken, of either copy
 #endif
@@ -430,10 +432,14 @@ static bool cc_known(const dmr_burst_t *b)
 	return !(b->kind == DMR_BURST_VOICE && (b->voice_index % 6 == 0 || !b->crc_ok));
 }
 
-// The slot number is only known through a repeater (CACH) or from the TDMA direct mode sync
+// The slot number is known through a repeater (CACH), from TDMA direct mode sync, or for that superframe's
+// follow-on voice bursts whose slot timing came from its sync
 static bool ts_known(const dmr_burst_t *b)
 {
-	return b->ts != 0 && (s.cfg.rmo || b->sync == DMR_SYNC_BS || b->sync == DMR_SYNC_TS1 || b->sync == DMR_SYNC_TS2);
+	return b->ts != 0 &&
+	       (s.cfg.rmo || b->sync == DMR_SYNC_BS || b->sync == DMR_SYNC_TS1 || b->sync == DMR_SYNC_TS2 ||
+		(b->kind == DMR_BURST_VOICE && b->sync == DMR_SYNC_NONE &&
+		 !elapsed(s.now, s.slots_ms, s.slots_seen, 6 * VOICE_PERIOD_MS)));
 }
 
 // A burst of the talker's own copy, not the repeat. TS framing: the slot is in the sync, and the modem numbers the
@@ -458,7 +464,7 @@ static bool sfr_direct(const dmr_burst_t *b)
 static dmr_timing_t dmo_timing(uint32_t now, uint32_t align_ms)
 {
 	if (sfr_user())
-		return elapsed(now, s.slots_ms, s.slots_seen, DMR_CALL_ALIGN_MS) ? DMR_TIMING_OWN : DMR_TIMING_ALIGNED;
+		return elapsed(now, s.slot_rx_ms, s.slot_rx_seen, DMR_CALL_ALIGN_MS) ? DMR_TIMING_OWN : DMR_TIMING_ALIGNED;
 	return elapsed(now, s.last_activity_ms, s.activity_seen, align_ms) ? DMR_TIMING_OWN : DMR_TIMING_ALIGNED;
 }
 
@@ -1183,9 +1189,14 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		return;
 	bool slot_known = ts_known(b);
 
-	if (slot_known && b->sync != DMR_SYNC_MS) {
+	// Only a sync renews the slot numbers, so sync-less bursts inherit them for one superframe and no longer
+	if (slot_known && b->sync != DMR_SYNC_MS && b->sync != DMR_SYNC_NONE) {
 		s.slots_ms = now;
 		s.slots_seen = true;
+	}
+	if (slot_known && b->sync != DMR_SYNC_MS) {
+		s.slot_rx_ms = now;
+		s.slot_rx_seen = true;
 	}
 	// An SFR user hearing only the repeat drops the talker's own copy; one hearing both takes either slot
 	if (sfr_user() && !sfr_both() && sfr_direct(b)) {
@@ -1193,10 +1204,14 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		TR_WHAT('s');
 		return;
 	}
-	bool other_slot = !sfr_user() && !s.cfg.listen.both_ts && slot_known && b->ts != s.cfg.ts;
+	// Once a call is active, slot-counter parity is its physical slot. Some modems relabel that slot mid-call (#509).
+	bool have_call_phase = s.rx != RXC_NONE && s.rx_voice_heard && slot != 0 && s.last_voice_slot != 0;
+	bool other_slot = have_call_phase
+		? ((slot - s.last_voice_slot) & 1u) != 0
+		: (!sfr_user() && !s.cfg.listen.both_ts && slot_known && b->ts != s.cfg.ts) ||
+			  (s.rx != RXC_NONE && b->ts != 0 && s.call_ts != 0 && b->ts != s.call_ts);
 
-	if (!sfr_both() &&
-	    (other_slot || (s.rx != RXC_NONE && b->ts != 0 && s.call_ts != 0 && b->ts != s.call_ts))) {
+	if (!sfr_both() && other_slot) {
 		stats.rx_ts_dropped++;
 		TR_WHAT('s');
 		return;

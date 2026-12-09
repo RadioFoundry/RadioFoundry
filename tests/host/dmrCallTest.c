@@ -452,7 +452,7 @@ static void setup(const dmr_call_config_t *c)
 static const dmr_call_view_t *V(void) { return dmr_call_view(); }
 
 // Received bursts as a driver reports them
-static void rx_header(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator)
+static void rx_header_at(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator, uint32_t slot)
 {
 	dmr_burst_t b;
 
@@ -465,11 +465,17 @@ static void rx_header(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, 
 	b.in_step = true;
 	b.len = 12;
 	dmr_lc_encode_full(lc, terminator ? DMR_RS_MASK_TERMINATOR : DMR_RS_MASK_VOICE_HEADER, b.payload);
-	sim_rx(&b);
+	sim_rx_at(&b, slot);
+}
+
+static void rx_header(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator)
+{
+	rx_header_at(lc, cc, ts, sync, terminator, 0);
 }
 
 // Voice burst; frames numbered from *frame; lc != NULL: the modem reports an assembled embedded LC with it
-static void rx_voice(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc, bool pi)
+static void rx_voice_at(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc,
+			bool pi, uint32_t slot)
 {
 	dmr_burst_t b;
 
@@ -492,7 +498,12 @@ static void rx_voice(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigne
 		b.lc_valid = true;
 		memcpy(b.lc, lc, 9);
 	}
-	sim_rx(&b);
+	sim_rx_at(&b, slot);
+}
+
+static void rx_voice(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc, bool pi)
+{
+	rx_voice_at(index, cc, ts, sync, frame, lc, pi, 0);
 }
 
 // A call as heard: header (optional), superframes from burst `from`, embedded LC reported on each F, terminator
@@ -3002,6 +3013,55 @@ static void test_late_entry(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && sink_log.ends == 4);
 }
 
+static void test_dmo_other_slot_late_entry(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	unsigned frame = 1;
+
+	setup(&c);
+	mk_lc(lc, 0, 4444, 9997030);
+	rx_header(lc, 1, 2, DMR_SYNC_TS2, false);
+	run_ms(60);
+	for (int i = 0; i < 6; i++) {
+		rx_voice((uint8_t)i, 1, 2, DMR_SYNC_TS2, &frame, i == 5 ? lc : NULL, false);
+		run_ms(60);
+	}
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.begins == 0);
+}
+
+static void test_dmo_slot_label_flip(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t lc[9];
+	unsigned frame = 1, other_frame = 200;
+
+	setup(&c);
+	dmr_call_reset_stats();
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	rx_header_at(lc, 1, 1, DMR_SYNC_TS1, false, 100);
+	run_ms(60);
+	for (int i = 0; i < 4; i++) {
+		rx_voice_at((uint8_t)i, 1, 1, DMR_SYNC_TS1, &frame, NULL, false, (uint32_t)(102 + 2 * i));
+		run_ms(60);
+	}
+	// A burst between the call's physical slots is not its next burst, even when its modem label still matches.
+	rx_voice_at(4, 1, 1, DMR_SYNC_TS1, &other_frame, NULL, false, 109);
+	run_ms(30);
+	for (int i = 4; i < 6; i++) {
+		rx_voice_at((uint8_t)i, 1, 2, DMR_SYNC_TS1, &frame, i == 5 ? lc : NULL, false,
+			    (uint32_t)(102 + 2 * i));
+		run_ms(60);
+	}
+	rx_header_at(lc, 1, 2, DMR_SYNC_TS1, true, 114);
+	run_ms(60);
+	dmr_call_get_stats(&st);
+	CHECK(sink_log.begins == 1 && sink_log.frames == 18 && sink_log.ends == 1);
+	CHECK(sink_log.seq[12] == 13 && sink_log.seq[17] == 18 && st.rx_ts_dropped == 1);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+}
+
 static void test_alias_and_privacy(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -4341,6 +4401,51 @@ static void test_sfr_user(void)
 	CHECK(sink_log.begins == 1 && sink_log.frames == 18 && st.rx_cc_dropped == 1);
 }
 
+static void test_sfr_missed_sync_expires_slot_timing(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_burst_t b;
+	unsigned frame = 1;
+
+	c.sfr_user = true;
+	c.tx_sync = DMR_SYNC_TS1;
+	c.rx_sync = DMR_SYNC_TS2;
+	setup(&c);
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_IDLE;
+	b.sync = DMR_SYNC_TS2;
+	b.ts = 2;
+	b.cc = 1;
+	b.crc_ok = true;
+	b.in_step = true;
+	sim_rx(&b);
+	run_ms(60);
+	// A heard superframe keeps the slot timing through burst F, before the next burst A
+	rx_voice(0, 1, 2, DMR_SYNC_TS2, &frame, NULL, false);
+	run_ms(60);
+	for (int i = 1; i <= 5; i++) {
+		rx_voice((uint8_t)i, 1, 2, DMR_SYNC_NONE, &frame, NULL, false);
+		run_ms(60);
+	}
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(sim.tx_begins == 1 && sim.first_timing == DMR_TIMING_ALIGNED);
+	dmr_call_ptt(false);
+	run_ms(2000);
+
+	// Burst A missed twice: sync-less bursts inherit the slot for one superframe, not for ever
+	setup(&c);
+	sim_rx(&b);
+	run_ms(60);
+	for (int i = 1; i <= 12; i++) {
+		rx_voice((uint8_t)(i % 6), 1, 2, DMR_SYNC_NONE, &frame, NULL, false);
+		run_ms(60);
+	}
+	dmr_call_ptt(true);
+	run_ms(100);
+	CHECK(sim.tx_begins == 1 && sim.first_timing == DMR_TIMING_OWN);
+}
+
 // The channel's Accept invalid CRC: a voice LC header whose RS fails (the parity masked with neither the header's
 // mask nor none) starts a call only when the same LC failed lately; off, never
 static void rx_bad_header(const uint8_t lc[9])
@@ -4583,6 +4688,8 @@ int main(void)
 	test_rx_own_id_parrot();
 	test_rx_resumed_call();
 	test_late_entry();
+	test_dmo_other_slot_late_entry();
+	test_dmo_slot_label_flip();
 	test_alias_and_privacy();
 	test_privacy_hook();
 	test_emb_pi_not_privacy();
@@ -4601,6 +4708,7 @@ int main(void)
 	test_gps_lc();
 	test_gps_call();
 	test_sfr_user();
+	test_sfr_missed_sync_expires_slot_timing();
 #if CONFIG_SFR_DUALPATH_RX
 	test_sfr_dualpath_rx();
 #endif
