@@ -1131,6 +1131,10 @@ static const flow_t flows[] = {
 	{ "L latitude after a refused digit", "ok 7 5 down down ok", "1 9 5 ok", "pos_lat=900000000", 4, false },
 	{ "L latitude BACK takes a digit back", "ok 7 5 down down ok", "1 3 9 back 3 ok", "pos_lat=330000000", 6, false },
 	{ "L latitude BACK leaves unchanged", "ok 7 5 down down ok", "1 1 back back", "pos_lat=0 screen=fixed-pos", 4, false },
+	// The fixed position's altitude: satellite passes need it
+	{ "L no altitude yet", "ok 7 5 down down ok", "down down", "pos_alt=-32768 focus=Altitude shows=Not_set", 2, false },
+	{ "L fixed altitude", "ok 7 5 down down ok", "down down ok 1 2 0 ok", "pos_alt=120 shows=120_m screen=fixed-pos", 7, false },
+	{ "L altitude below sea level", "ok 7 5 down down ok", "down down ok 4 up ok", "pos_alt=-4", 6, false },
 	// Tools > Position's pages (CONFIG_GPS_SKY, ui_gps.c): Up / Down or the digits turn them
 	{ "G GPS status page", "", "ok 6 2", "shows=3D_Fix", 3, false },
 	{ "G GPS sky page", "ok 6 2", "down", "screen=gps shows=Sky", 1, false },

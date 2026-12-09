@@ -131,14 +131,17 @@ Settings > Location, with `CONFIG_POSITION`:
 | Save GPS position | copies the current fresh board fix to the fixed position (`CONFIG_GPS` only) |
 | Send in DMR calls | on: our position goes into every DMR voice call. Off: only on channels whose codeplug setting asks for it ([dmr-voice.md](dmr-voice.md) 3.1). "DMR position: not in this build" without `CONFIG_DMR_GPS` |
 
-Fixed position (`fixed-pos`, `ui_position.c`). Rows: Latitude and Longitude ("Not set" while both are 0). OK opens an
+Fixed position (`fixed-pos`, `ui_position.c`). Rows: Latitude and Longitude ("Not set" while both are 0), and
+Altitude (`UI_SET_POS_FIXED_ALT`, `aprs_alt_m`; "Not set" while it has none). OK opens an
 editor in decimal degrees to 4 places (about 11 m): the digits fill `DD.DDDD` or `DDD.DDDD` from the left (a
 longitude's first digit of 2-9 gets its leading zero by itself), a digit that would pass 90 or 180 degrees is refused
 with a toast, Up / Down or the knob switch N / S or E / W, BACK takes the last digit back (with none typed it closes
 the editor unchanged), OK saves with the places not typed as zeros. The editor starts with the stored value shown;
-the first digit starts over.
+the first digit starts over. Altitude takes whole metres up to 4 digits, Up / Down switches it below sea level, OK
+saves it; with no digit typed the stored value stays. Satellite passes need it: a fixed position without an altitude
+leaves their list unavailable ([satellite.md](satellite.md) 5).
 
-The altitude and the ambiguity are set over the debug link.
+The ambiguity is set over the debug link.
 
 ## 7. Debug link
 
