@@ -13,7 +13,7 @@ also = ["AnyTone AT-D578UV PRO", "AnyTone AT-D578UV PLUS"]
 variant_of = "d578uv"
 kind = "mobile"
 part_of = "d578uv"
-order = 9
+order = 11
 # the sixth character of the APRS tocall, APRDF5 (docs/spec/aprs.md 4.2): the radio's (part_of)
 aprs_tocall = "5"
 

@@ -162,6 +162,17 @@ typedef struct {
 enum { DMR_BS_CACH_NONE, DMR_BS_CACH_OURS, DMR_BS_CACH_CHIP, DMR_BS_CACH_UNKNOWN };
 #endif
 
+// The second transmitter's state (tx_split_stats), for the debug view
+typedef struct {
+	bool on;		// the split is on: tx_split(true) and neither turned off nor given up (fallbacks) since
+	bool ready;		// the other transmitter is armed and in the role: a transmission begun now goes out there
+	bool remote;		// the transmission begun last went out there
+	uint32_t events;	// its events heard back
+	uint32_t bursts;	// bursts sent to it
+	uint32_t ends_forced;	// transmissions ended here because it went quiet
+	uint32_t fallbacks;	// splits given up (never ready): this modem transmitted instead
+} dmr_split_stats_t;
+
 // tx_release, play_*, voice_frames, slot_verified, clears_crc9 and cach_ticks are read only where board.mk says
 // BOARD_PACKET_MODEM := y (hal_traits.h)
 typedef struct {
@@ -238,6 +249,12 @@ typedef struct {
 	// entries come after it, -1 when none is left (an SFR's repeat then goes out 90 ms after the inbound burst instead
 	// of behind the placeholders queued for the gap)
 	int8_t (*tx_fill)(const dmr_tx_burst_t *b);
+	// Optional (NULL: one transmitter). A radio with a second transmitter (another SoC's): on, the transmissions begun
+	// from here go out on that one while this modem goes on receiving, so the receiver never turns around for our
+	// bursts (an SFR's repeat, sfr.md 3 item 7). The tx_* calls and their events are the same. False: no second
+	// transmitter now (down). Off: back to this modem's own
+	bool (*tx_split)(bool on);
+	void (*tx_split_stats)(dmr_split_stats_t *s);	// optional, with tx_split
 	// Optional (NULL: not kept): lost modem interrupts found and recovered from since start
 	void (*health)(dmr_modem_health_t *h);
 	// The modem clears octet 0 bit 0 and octet 1 of each block after a data header with A set (it takes them for a

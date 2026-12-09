@@ -53,6 +53,17 @@ bool spi_nand_set_feature(spi_nand_t *nand, uint8_t addr, uint8_t value)
 	return command(nand, hdr, sizeof(hdr), NULL, 0);
 }
 
+// Feature 0xA0 with the protection bits replaced by prot, the bits lock_keep names as the chip holds them
+static bool set_lock(spi_nand_t *nand, uint8_t prot)
+{
+	uint8_t v = 0;
+	if (nand->lock_keep != 0 && !spi_nand_get_feature(nand, SPI_NAND_FEATURE_LOCK, &v)) {
+		return false;
+	}
+	return spi_nand_set_feature(nand, SPI_NAND_FEATURE_LOCK,
+				    (uint8_t)((v & nand->lock_keep) | (prot & (uint8_t)~nand->lock_keep)));
+}
+
 // Poll until the operation in progress ends; the last status in *status
 static bool wait_ready(spi_nand_t *nand, uint32_t polls, uint8_t *status)
 {
@@ -101,10 +112,31 @@ bool spi_nand_probe(spi_nand_t *nand)
 	// The configuration (a feature keeps its value until power off, through resets), and every block locked until a
 	// program or erase needs it open
 	if ((nand->config != 0 && !spi_nand_set_feature(nand, SPI_NAND_FEATURE_CONFIG, nand->config)) ||
-	    (nand->lock_all != 0 && !spi_nand_set_feature(nand, SPI_NAND_FEATURE_LOCK, nand->lock_all))) {
+	    (nand->lock_all != 0 && !set_lock(nand, nand->lock_all))) {
 		return false;
 	}
 	return true;
+}
+
+// From the makers' data sheets: Kioxia (0x98) TC58CVG0S3HRAIG / -RAIJ (1 Gbit), TC58CVG1S3HRAIG / -RAIJ (2 Gbit),
+// TC58CVG2S0HRAIG / -RAIJ (4 Gbit); GigaDevice (0xC8) GD5F1GQ4 / GD5F2GQ4 (1 and 2 Gbit)
+uint16_t spi_nand_blocks_of(uint8_t manufacturer, uint8_t device)
+{
+	static const struct {
+		uint8_t mfr, dev;
+		uint16_t blocks;
+	} parts[] = {
+		{ 0x98, 0xC2, 1024 }, { 0x98, 0xE2, 1024 },
+		{ 0x98, 0xCB, 2048 }, { 0x98, 0xEB, 2048 },
+		{ 0x98, 0xCD, 4096 }, { 0x98, 0xED, 4096 },
+		{ SPI_NAND_MFR_GIGADEVICE, 0xD1, 1024 }, { SPI_NAND_MFR_GIGADEVICE, 0xD2, 2048 },
+	};
+	for (unsigned i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+		if (parts[i].mfr == manufacturer && parts[i].dev == device) {
+			return parts[i].blocks;
+		}
+	}
+	return 0;
 }
 
 uint32_t spi_nand_size(const spi_nand_t *nand)
@@ -272,12 +304,12 @@ static bool load_buffer(const spi_nand_t *nand, uint8_t cmd, uint16_t column, co
 
 static bool unlock(spi_nand_t *nand)
 {
-	return nand->lock_all == 0 || spi_nand_set_feature(nand, SPI_NAND_FEATURE_LOCK, 0x00);
+	return nand->lock_all == 0 || set_lock(nand, 0x00);
 }
 
 static bool relock(spi_nand_t *nand)
 {
-	return nand->lock_all == 0 || spi_nand_set_feature(nand, SPI_NAND_FEATURE_LOCK, nand->lock_all);
+	return nand->lock_all == 0 || set_lock(nand, nand->lock_all);
 }
 
 // After a failure: lock again, but only if the chip is idle (while it's busy, only 0F and a reset may be sent). Left

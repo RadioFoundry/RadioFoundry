@@ -33,7 +33,7 @@ import cps_client  # noqa: E402  (transports, regions, image files)
 import rfoundry_debug  # noqa: E402  (debug link framing)
 import stubtool  # noqa: E402  (LZ4 block encoder and decoder)
 
-CMD = 0x1C
+CMD = rfoundry_debug.CODEPLUG
 OP_INFO, OP_SUMS, OP_READ, OP_BEGIN, OP_BLOCK, OP_DATA, OP_END, OP_COMMIT, OP_STATUS, OP_ABORT = range(10)
 FMT_LZ4, FMT_BLANK, FMT_PATCH = 1, 2, 3
 MODE_DIRECT, MODE_STAGED = 0, 1

@@ -130,13 +130,15 @@ def also_names(b):
 
 
 def ordered(boards):
-    return sorted(boards.values(), key=lambda b: b.data["order"])
+    """The radios in the site's order. A board that is part_of another (a second SoC's firmware) is that radio's, not
+    a radio of its own."""
+    return sorted((b for b in boards.values() if b.data.get("part_of") is None), key=lambda b: b.data["order"])
 
 
 def names_board(radio, boards):
     """The boards a survey row names (its model, as a whole word, among the row's radios). A board that is part_of
     another one the row names is that radio's other build, not a second radio: the row is the radio's."""
-    hits = [b for b in boards.values()
+    hits = [b for b in boards.values() if b.data.get("part_of") is None
             if re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(b.data["model"]), plain(radio))]
     ids = {b.id for b in hits}
     return [b for b in hits if b.data.get("part_of") not in ids]

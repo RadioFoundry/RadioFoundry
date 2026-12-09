@@ -16,6 +16,8 @@ static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
 static uint32_t delay_us;
+// Feature 0xA0's block protection bits (BP2..BP0, TB); the others (BRWD, and bits 1:0) are not protection
+#define LOCK_PROTECT	0x3Cu
 void hal_delay_ms(uint32_t ms) { delay_us += ms * 1000u; }
 void hal_delay_us(uint32_t us) { delay_us += us; }
 
@@ -82,7 +84,7 @@ static void bus_select(bool active)
 			uint32_t row = (uint32_t)chip.hdr[1] << 16 | chip.hdr[2] << 8 | chip.hdr[3];
 			uint32_t b = row / PPB;
 			CHECK(row < PAGES && (chip.status & SPI_NAND_STATUS_OIP) == 0);
-			bool ok = (chip.status & SPI_NAND_STATUS_WEL) && chip.lock == 0 && !chip.worn[b % BLOCKS];
+			bool ok = (chip.status & SPI_NAND_STATUS_WEL) && (chip.lock & LOCK_PROTECT) == 0 && !chip.worn[b % BLOCKS];
 			uint8_t fail = chip.hdr[0] == 0x10 ? SPI_NAND_STATUS_P_FAIL : SPI_NAND_STATUS_E_FAIL;
 			chip.status = (uint8_t)(ok ? 0 : fail);
 			if (ok && chip.hdr[0] == 0x10) {
@@ -511,8 +513,32 @@ static void test_uid(void)
 	CHECK(chip.violations == 0);
 }
 
+// A chip whose lock register holds bits besides the protection (bit 7, bits 1:0): lock_keep leaves them as they are
+static void test_lock_keep(void)
+{
+	chip_reset();
+	chip.lock = 0x83 | 0x38;
+	spi_nand_t n = writable(2, 4);
+	n.lock_keep = 0x83;
+	CHECK(spi_nand_probe(&n) && chip.lock == (0x83 | 0x38));
+	CHECK(spi_nand_erase(&n, 3) == SPI_NAND_DONE && chip.lock == (0x83 | 0x38) && chip.erases == 1);
+	chip.lock = 0x01 | 0x38;
+	CHECK(spi_nand_erase(&n, 3) == SPI_NAND_DONE && chip.lock == (0x01 | 0x38) && chip.erases == 2);
+}
+
+// The size from the ID: known parts, and 0 for the rest
+static void test_blocks_of(void)
+{
+	CHECK(spi_nand_blocks_of(0x98, 0xC2) == 1024);
+	CHECK(spi_nand_blocks_of(0x98, 0xCB) == 2048 && spi_nand_blocks_of(0x98, 0xEB) == 2048);
+	CHECK(spi_nand_blocks_of(SPI_NAND_MFR_GIGADEVICE, 0xD1) == 1024);
+	CHECK(spi_nand_blocks_of(0x98, 0x00) == 0 && spi_nand_blocks_of(0xEF, 0xC2) == 0);
+}
+
 int main(void)
 {
+	test_lock_keep();
+	test_blocks_of();
 	test_probe();
 	test_read();
 	test_ecc();

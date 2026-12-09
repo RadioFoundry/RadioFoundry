@@ -3,15 +3,18 @@
 // DL_CMD_CHIP_REG (docs/spec/debuglink.md 3.24): one register read, or written and then read back, for bench work
 // without a new build. The board's RF chips through board.chip_reg (the board's chip and page numbers, 8-bit register
 // addresses); the SoC's own 32-bit registers through board.system->reg (chip DL_CHIP_SOC, a 32-bit address inside the
-// platform's register windows). No driver knows about a write: its next set-up of that register overwrites it.
+// platform's register windows); and peek, poke and pins at any address once armed with a key (chip DL_CHIP_MEM,
+// dl_mem.c, CONFIG_DEBUG_MEM). No driver knows about a write: its next set-up of that register overwrites it.
 // With a length byte instead of a value, a read of up to DL_CHIP_REG_BYTES_MAX bytes through board.chip_reg_bytes;
 // with the length's DL_CHIP_REG_WRITE bit set and that many bytes after it, a write of them through the same hook.
 #include <string.h>
 
 #include "board.h"
+#include "config.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
 #include "debuglink/dlog.h"
+#include "debuglink/dl_mem.h"
 
 static uint32_t get32(const uint8_t *p)
 {
@@ -99,6 +102,29 @@ static size_t chip_write_bytes(const uint8_t *req, uint16_t len, uint8_t *out, s
 	return 1u + (size_t)got;
 }
 
+#if CONFIG_DEBUG_MEM
+// chip DL_CHIP_MEM, operation u8, its arguments (DL_MEM_OP_*): the guard and the log as for the SoC's registers, the rest
+// in dl_mem.c
+static size_t mem(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+{
+	uint8_t op = len >= 2u ? req[1] : 0xFFu;
+	bool write = op == DL_MEM_OP_WRITE || op == DL_MEM_OP_SET || op == DL_MEM_OP_CLEAR;
+	bool pin_change = op == DL_MEM_OP_PIN && len >= 4u && req[3] != DL_MEM_PIN_READ;
+	if ((write || pin_change) && debuglink_transmitting()) {
+		return answer(out, DL_ST_REFUSED, 0);
+	}
+	size_t n = debuglink_cmd_mem(req + 1, (uint16_t)(len - 1u), out, cap);
+	if (out[0] == DL_ST_OK && write && n == 5u) {
+		dlog("debuglink: mem %u 0x%08lX w%u = 0x%08lX", op, (unsigned long)(req[3] | (uint32_t)req[4] << 8 |
+		     (uint32_t)req[5] << 16 | (uint32_t)req[6] << 24), req[2], (unsigned long)(out[1] | (uint32_t)out[2] << 8 |
+		     (uint32_t)out[3] << 16 | (uint32_t)out[4] << 24));
+	} else if (out[0] == DL_ST_OK && pin_change) {
+		dlog("debuglink: pin %u action %u", req[2], req[3]);
+	}
+	return n;
+}
+#endif
+
 size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	if (cap < 5u) {
@@ -106,6 +132,13 @@ size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, si
 	}
 	if (len >= 1u && req[0] == DL_CHIP_SOC) {
 		return soc_reg(req, len, out);
+	}
+	if (len >= 1u && req[0] == DL_CHIP_MEM) {
+#if CONFIG_DEBUG_MEM
+		return mem(req, len, out, cap);
+#else
+		return answer(out, DL_ST_UNAVAILABLE, 0);
+#endif
 	}
 	if (len == 4u && (req[3] & DL_CHIP_REG_WRITE) == 0u) {
 		return chip_reg_bytes(req, out, cap);

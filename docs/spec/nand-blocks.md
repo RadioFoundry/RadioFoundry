@@ -11,7 +11,7 @@ under 300 bytes for 16 MB. It uses the sector layer's NAND interface (`nand_dev_
 
 A board maps it into its `hal_flash_t` after the open-firmware flash image's first 1 MB, so the image, and the ID
 database's room in it ([iddb-compact.md](iddb-compact.md) 2), runs on into it with no change to the code that reads or
-writes the image. The board's hardware page says where its range is.
+writes the image. The board's `nand_store_cfg_t` sets where its range is.
 
 ## 1. Copies
 
@@ -21,9 +21,11 @@ physical block; a logical block never written has none and reads 0xFF without to
 A write never changes a copy. It goes into the **open copy**: a fresh block, erased just before, filled in page
 order. Pages the writes pass over are moved from the current copy inside the chip (the chip's internal data move:
 the page never crosses the bus), and pages the current copy never programmed stay erased. A page whose new content is
-all 0xFF isn't programmed either. The open copy becomes current (**commits**) when its last page is programmed:
+all 0xFF isn't programmed either. An erase of pages the open copy hasn't reached leaves them erased and unprogrammed,
+so the writes that follow (a sector's new content, often in pieces) program them in the same copy. The open copy
+becomes current (**commits**) when its last page is programmed:
 
-- when a write reaches the last page,
+- when a write reaches the last page (without the page buffer below; with it, at the next of the other events),
 - when a write goes to another logical block, or to a page below the open copy's next one (the open copy commits,
   then a new one opens),
 - at `nand_blocks_sync`: the board's `hal_flash_t.sync`, which `codeplug_reload` calls after every codeplug or ID
@@ -34,6 +36,17 @@ The last page is always programmed, last, with the commit's tag. Reads see the o
 written. Until the commit a power cut leaves the logical block as it was before the copy began; after it, as the
 copy holds it. Never a mix of the two, and no other block is affected. A host writing a database sends each block's
 pages in address order, so each block is copied once.
+
+A board may give the layer one page of RAM (`nand_blocks_t.page_buf`). The page written last then stays in RAM until a
+write moves on to another page, the block's copy commits, or the sync. Writes smaller than a page (TFTP sends 512
+bytes at a time) fill it in place, so each block is still copied once. Reads see the held page, so a read-back
+check of a write doesn't reach the chip until the page is programmed. Without the buffer, a second write to the page
+written last copies the block again.
+
+A copy that fails (a held page or the commit can't be programmed, and the copy can't move to another block) is
+dropped: the old copy stays current and the dropped copy's earlier writes are lost, although those writes returned
+true. Every write and erase then fails until a sync, and that sync returns false. The store syncs the range before
+any write to its other layer, so the ID database's header is never written over lost data.
 
 The old copy isn't erased at the commit: blocks are erased when they are next taken, from the next free block after
 the last one taken (wear goes round the region; after a mount, from the block with the newest tag). One spare block is the least the layer needs; more ride out bad
@@ -82,7 +95,7 @@ Sequence numbers go on after the highest seen.
 
 | | |
 |---|---|
-| RAM | 2 bytes per logical block, 1 per physical block, about 24 bytes of state: 416 bytes for 128 logical blocks (16 MB) in 160 physical |
+| RAM | 2 bytes per logical block, 1 per physical block, about 28 bytes of state: 416 bytes for 128 logical blocks (16 MB) in 160 physical; 2 KB more with the page buffer |
 | Mount | 2 spare-area reads per block, and one page read per complete copy |
 | A block written whole, in order | One erase and its programmed pages |
 | One 4 KB sector changed | One erase, 2 programs, up to 62 internal moves |

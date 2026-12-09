@@ -24,6 +24,7 @@
 #include "settings/settings.h"
 #include "dmr/sfr.h"
 #include "input/input.h"
+#include "ui/ui.h"
 #if CONFIG_KEY_ASSIGN
 #include "input/keyassign.h"
 #include "codeplug/codeplug.h"
@@ -56,6 +57,8 @@ void debuglink_view_audio(dl_text_t *t)
 	if (beep_tone_route()) {
 		dl_text(t, "beep.lead_ms=%u\n", (unsigned)beep_tone_lead_ms());
 	}
+	// 0: no amplifier hang, and no beep.warm (a speaker test then has no cold start to wait for)
+	dl_text(t, "beep.hang_s=%u\n", beep_has_hang() ? (unsigned)board.audio->speaker_hang_s : 0u);
 	if (beep_has_hang()) {
 		dl_text(t, "beep.warm=%u\nbeep.warms=%u\n", beep_warm_on(), (unsigned)b.warms);
 	}
@@ -674,6 +677,13 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 				return DL_ST_UNAVAILABLE;
 			}
 			radio_set_mic_gain((uint8_t)v);
+			return DL_ST_OK;
+		}
+		if (a[0] == DL_SETTING_BRIGHTNESS) {	// not stored: a test holds a level, the user's setting stays
+			if (v != 0 && (v < 10 || v > 100)) {
+				return DL_ST_BAD_ARG;
+			}
+			ui_brightness_override((uint8_t)v);
 			return DL_ST_OK;
 		}
 		if (a[0] == DL_SETTING_REF_TRIM) {	// as the mic gain: the UI stores it, this sets it in RAM only

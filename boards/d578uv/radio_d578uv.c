@@ -1897,7 +1897,7 @@ static void b_status(rx2_status_t *st)
 			qa4818_status_t s;
 			chip_status(1, &chip_b, &s);
 			bool was = b_open;
-			uint8_t open_below = radio_sm_squelch_open_below(b_squelch);
+			uint8_t open_below = radio_squelch_open_below(b_squelch);
 			bool tone = qa4818_tone_heard(qa4818_tone_heard_as((qa4818_tone_t)chip_tone(b_tone.type), b_inverted),
 						      s.tone_flags);
 			uint8_t noise = qa4818_noise(s.noise);

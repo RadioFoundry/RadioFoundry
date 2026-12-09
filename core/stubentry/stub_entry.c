@@ -193,6 +193,9 @@ void stub_entry_service(void)
 	if (board.radio != NULL && board.radio->tx_off != NULL) {
 		board.radio->tx_off();
 	}
+	if (board.stub_entering != NULL) {
+		board.stub_entering();
+	}
 	if (staged(s)) {
 		// The banner is up since the load began, and drawing it now would land on the image
 		s->enter_stub_staged(stub.region, stub.total_len, enter_addr);

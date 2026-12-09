@@ -40,6 +40,9 @@ typedef struct {
 	// can't change the array in between (0: the blocks stay unlocked)
 	uint8_t config;
 	uint8_t lock_all;
+	// Bits of feature 0xA0 that aren't block protection on this chip and keep their value: read back and written
+	// unchanged when the driver locks and unlocks (0: the driver writes lock_all and 0x00 as they are)
+	uint8_t lock_keep;
 	// The only blocks program and erase may touch: write_blocks blocks from write_first (0: the chip is read only)
 	uint16_t write_first;
 	uint16_t write_blocks;
@@ -70,6 +73,9 @@ typedef struct {
 // Reset the chip and read its ID (9F and a dummy byte, then manufacturer and device). False if the bus fails, the chip
 // stays busy or nothing answers
 bool spi_nand_probe(spi_nand_t *nand);
+// The block count of a known part from its ID (manufacturer, device): 128 KB blocks of 64 pages of 2048 bytes. 0 for
+// a part not in the table: the board keeps the geometry it set
+uint16_t spi_nand_blocks_of(uint8_t manufacturer, uint8_t device);
 // Main-area bytes: page_size x pages_per_block x blocks
 uint32_t spi_nand_size(const spi_nand_t *nand);
 // The chip's 16-byte unique ID (the ID page: Kioxia; other vendors differ). False if no copy checks out or the bus fails
