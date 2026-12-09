@@ -12,8 +12,8 @@
 #include <string.h>
 #include "c2fx.h"
 #include "m17_rx.h"
-#if CONFIG_M17_STATIC_CODEC
 #include "dsp/miclimit.h"
+#if CONFIG_M17_STATIC_CODEC
 #include "../dsp/hpf1.h"
 #include "radio/mic_gain.h"
 #endif
@@ -69,6 +69,8 @@ static uint8_t cb_lead;
 static bool cb_voice_spk, cb_mixing;
 static m17_voice_mixer_t mixer;
 static m17_voice_mic_gate_t mic_gate;
+static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
+static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// m17VoiceSetSpkGainQ8
 
 #if CONFIG_M17_STATIC_CODEC
 static c2fx_enc_t *tx_enc;	// published by the radio task after resetting the idle TX queue
@@ -774,7 +776,11 @@ void m17VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 		tx_block(q, enc, mic, spk);
 	else
 #endif
+	{
 		rx_block(spk);
+		// the voice's gain before the beeps are mixed in, as DMR, NXDN and P25 do (radio/voice_gain.h)
+		miclimit_play_block(&cb_spk_limit, LOAD(spk_gain_q8), cb_voice_spk, spk, AUDIO_BLOCK_SAMPLES);
+	}
 	// Beeps: this stream owns the PCM audio, so they are mixed in here, as on DMR and P25 (radio/beep.h)
 	m17_voice_mixer_t mix = LOAD(mixer);
 	bool mixing = mix != NULL && mix(spk);
@@ -996,6 +1002,11 @@ bool m17VoiceStreaming(void)
 void m17VoiceSetMixer(m17_voice_mixer_t m)
 {
 	STORE(mixer, m);
+}
+
+void m17VoiceSetSpkGainQ8(uint16_t q8)
+{
+	STORE(spk_gain_q8, q8);
 }
 
 void m17VoiceSetMicGate(m17_voice_mic_gate_t g)

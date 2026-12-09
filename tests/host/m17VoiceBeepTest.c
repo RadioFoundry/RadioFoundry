@@ -255,6 +255,41 @@ static void test_call_takes_beep_stream(void *scratch, void *state, void *queues
 	m17VoiceEnd();
 }
 
+// The board's speaker voice gain (hal_radio_t.spk_voice_db, radio/voice_gain.h) applies to M17 receive audio as it does
+// to DMR, NXDN and P25: unset, or set to unity (a board value of 0), the level is the decoder's; 12 dB is about 4x
+static int16_t call_level(uint8_t a)
+{
+	int16_t level = 0;
+
+	hk->rx_start(&rx, NULL);
+	feed(1, a, a);
+	feed(2, a, a);
+	for (int i = 0; i < 40; i++) {
+		feed((uint16_t)(3 + i), a, a);
+		tick(0);
+		level = spk[0];
+	}
+	hk->rx_end(NULL);
+	for (int i = 0; i < 6; i++)
+		tick(0);
+	return level;
+}
+
+static void test_spk_gain(void *scratch, void *state, void *queues)
+{
+	begin(scratch, state, queues);
+	int16_t base = call_level(0x20);
+	CHECK(base == 0x20, "no gain set: the level changed to %d", base);
+	m17VoiceSetSpkGainQ8(MICLIMIT_UNITY);	// a board's 0 dB
+	CHECK(call_level(0x20) == base, "a gain of unity changed the level");
+	m17VoiceSetSpkGainQ8(miclimit_db_q8(12));
+	int16_t loud = call_level(0x20);
+	CHECK(loud > base * 3 && loud < base * 5, "12 dB gave %d for %d", loud, base);
+	m17VoiceSetSpkGainQ8(MICLIMIT_UNITY);
+	CHECK(call_level(0x20) == base, "back to unity: the level did not return");
+	m17VoiceEnd();
+}
+
 int main(void)
 {
 	static uint64_t scratch[8];
@@ -269,6 +304,7 @@ int main(void)
 	test_beep_between_calls(scratch, state, queues);
 	test_beep_during_tx(scratch, state, queues);
 	test_call_takes_beep_stream(scratch, state, queues);
+	test_spk_gain(scratch, state, queues);
 
 	printf("# m17VoiceBeepTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;

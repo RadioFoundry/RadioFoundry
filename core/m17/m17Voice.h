@@ -158,6 +158,10 @@ bool m17VoiceStreaming(void);
 // TX, and true while it sounds (the speaker route stays on for it). NULL = none
 typedef bool (*m17_voice_mixer_t)(int16_t *spk);
 void m17VoiceSetMixer(m17_voice_mixer_t mixer);
+// Decoded voice's gain on the speaker, Q8 (radio/voice_gain.h: the board's hal_radio_t.spk_voice_db), through a peak
+// limiter before beeps are mixed in, as ambeVoiceSetSpkGainQ8. MICLIMIT_UNITY (the default): as decoded. Any task; from
+// the next block
+void m17VoiceSetSpkGainQ8(uint16_t q8);
 // While transmitting, asked before each live mic block is encoded: true sends the block as silence (a beep on the
 // speaker is in the mic too), as ambeVoiceSetMicGate. NULL = none
 typedef bool (*m17_voice_mic_gate_t)(void);

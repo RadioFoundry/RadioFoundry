@@ -10,6 +10,7 @@
 #include "radio/radio_m17.h"
 #include "radio/radio_bands.h"
 #include "radio/radio_lend.h"
+#include "radio/voice_gain.h"
 #include "m17/m17_engine.h"
 #include "m17/m17_rx.h"
 #include "m17/m17_bert.h"
@@ -311,6 +312,7 @@ void radio_m17_init(void)
 	applied = defaults;
 #if CONFIG_M17_VOICE
 	m17VoiceInit(board.audio);
+	m17VoiceSetSpkGainQ8(radio_voice_gain_q8());
 #endif
 }
 
