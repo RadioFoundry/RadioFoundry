@@ -114,13 +114,20 @@ static const uint16_t sect_word[SECTIONS][5] = {
 	{ 0x1000, 0x9D8A, 0x38D0, 0x1F50, 0x22F2 },
 };
 
-// 0x53 by volume: bits 9:5 the RX gain, the rest picks the coarse step (the upper steps one higher)
-static const uint8_t vol_gain[] = { 0x00, 0x01, 0x03, 0x06, 0x0A, 0x0E, 0x11, 0x13, 0x15, 0x04, 0x07, 0x09, 0x0B,
-				    0x0D, 0x0F, 0x11, 0x13, 0x15, 0x17, 0x19 };
-#define VOL_STEPS	(sizeof(vol_gain) / sizeof(vol_gain[0]))
-#define VOL_COARSE_FROM	9u
+// 0x53 by volume, quietest first: bits 9:5 the RX gain, the rest the coarse step. The VOL_HIGH coarse step is the
+// quieter one: every gain under it plays below the VOL_LOW gains from 0x03 (#1606, heard on a GD-88), so its gains
+// come first. VOL_LOW 0x01 played no sound and is left out
 #define VOL_LOW		0x941Du
 #define VOL_HIGH	0xF41Du
+static const uint16_t vol_word[] = {
+	0x00 << 5 | VOL_LOW,
+	0x04 << 5 | VOL_HIGH, 0x07 << 5 | VOL_HIGH, 0x09 << 5 | VOL_HIGH, 0x0B << 5 | VOL_HIGH, 0x0D << 5 | VOL_HIGH,
+	0x0F << 5 | VOL_HIGH, 0x11 << 5 | VOL_HIGH, 0x13 << 5 | VOL_HIGH, 0x15 << 5 | VOL_HIGH, 0x17 << 5 | VOL_HIGH,
+	0x19 << 5 | VOL_HIGH,
+	0x03 << 5 | VOL_LOW, 0x06 << 5 | VOL_LOW, 0x0A << 5 | VOL_LOW, 0x0E << 5 | VOL_LOW, 0x11 << 5 | VOL_LOW,
+	0x13 << 5 | VOL_LOW, 0x15 << 5 | VOL_LOW,
+};
+#define VOL_STEPS	(sizeof(vol_word) / sizeof(vol_word[0]))
 #define VOL_DIGITAL	0x957Du
 
 static uint32_t mhz(uint32_t hz)
@@ -191,8 +198,7 @@ uint16_t fd6818sh_volume_word(uint8_t v)
 	if (v > 15) {
 		v = 15;
 	}
-	unsigned i = (unsigned)v * (VOL_STEPS - 1u) / 15u;
-	return (uint16_t)(vol_gain[i] << 5 | (i < VOL_COARSE_FROM ? VOL_LOW : VOL_HIGH));
+	return vol_word[(unsigned)v * (VOL_STEPS - 1u) / 15u];
 }
 
 uint8_t fd6818sh_7813_section(uint32_t hz)

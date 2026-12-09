@@ -119,7 +119,10 @@ static void test_words(void)
 	CHECK(fd6818sh_mic_word(99) == 0x3F06);
 
 	CHECK(fd6818sh_volume_word(0) == 0x941D);
-	CHECK(fd6818sh_volume_word(15) == (0x19 << 5 | 0xF41D));
+	CHECK(fd6818sh_volume_word(15) == (0x15 << 5 | 0x941D));
+	CHECK(fd6818sh_volume_word(8) == 0xF6BD);			// the RT10's fixed step: the word it always had
+	CHECK(fd6818sh_volume_word(1) == (0x04 << 5 | 0xF41D));	// the quieter coarse step first (#1606)
+	CHECK(fd6818sh_volume_word(9) == (0x17 << 5 | 0xF41D) && fd6818sh_volume_word(10) == (0x03 << 5 | 0x941D));
 	CHECK(fd6818sh_volume_word(200) == fd6818sh_volume_word(15));
 
 	// The working firmware's CTCSS words

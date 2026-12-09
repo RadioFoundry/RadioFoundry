@@ -107,7 +107,7 @@ uint16_t fd6818sh_tx_dev(uint32_t hz, bool subaudio);
 uint16_t fd6818sh_pa_word(uint8_t v);
 // Page-1 0x17 microphone gain word for a level 0..63
 uint16_t fd6818sh_mic_word(uint8_t v);
-// 0x53 audio gain word for a volume 0..15
+// 0x53 audio gain word for a volume 0..15, quietest to loudest (0: the lowest gain)
 uint16_t fd6818sh_volume_word(uint8_t v);
 // CTCSS and tone words: subaudio_ctcss_word() (truncated, as the working firmware's) and subaudio_tone_word()
 // (truncated for a tone, rounded for DTMF)
