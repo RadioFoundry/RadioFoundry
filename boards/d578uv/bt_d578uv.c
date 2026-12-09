@@ -51,6 +51,7 @@ typedef struct {
 	uint16_t replies;
 	uint32_t tx_ms;			// when the state frames last went
 	uint32_t heard;			// its last PTT frame or call ack
+	uint32_t ptt_ms;		// when its PTT went down (0 up)
 	bool shown;			// a channel record went: gen is what the mic shows
 	uint8_t gen;			// bt_ch_gen at that record
 	uint32_t z05;			// the modes, zones and main band record 05 last carried (bt01_z05)
@@ -64,6 +65,7 @@ typedef struct {
 static bt01_path_t p_bt, p_cab;
 typedef void (*bt01_out_t)(const uint8_t *f, uint16_t n);
 #define BT01_PTT_SILENT_MS	6000u	// the longest hold after a PTT frame
+#define BT01_PTT_MAX_MS		60000u	// the longest hold at all: the call acks alone keep a lost release held
 #endif
 
 void MCU_UART4_HANDLER(void)
@@ -149,6 +151,17 @@ static void bt01_take(bt01_path_t *p, bt_at_t *b, bool req, const uint8_t *rq, u
 	if (b->mic_ptt && p->on && now - p->heard > BT01_PTT_SILENT_MS) {
 		b->mic_ptt = false;
 	}
+	// The mic acks the call frames whether or not its PTT is down, so a release lost on the way would hold the
+	// transmitter for as long as the mic stays linked: a hold drops BT01_PTT_MAX_MS after the PTT went down. The mic's
+	// next press (56 01) keys again
+	if (!b->mic_ptt) {
+		p->ptt_ms = 0u;
+	} else if (p->ptt_ms == 0u) {
+		p->ptt_ms = now | 1u;
+	} else if (now - p->ptt_ms > BT01_PTT_MAX_MS) {
+		b->mic_ptt = false;
+		p->ptt_ms = 0u;
+	}
 }
 
 // The channel the mic is to show, copied into bt_cur while bt_ch_gen holds still (the key scan's own copy: off the
@@ -175,6 +188,13 @@ static uint32_t bt01_z05(void)
 }
 
 // An item's reply (frame, n long) with what the radio is on (bt_cur) over the defaults
+// The GPS page (04 52) from a fix. Its own frame, off bt01_run's (the input task's stack): position_fix is called
+// from bt01_run, not from here, so the two frames never stack
+static __attribute__((noinline)) void bt01_gps_reply(uint8_t *frame, const position_fix_t *g)
+{
+	bt01_gps_fill(frame, g->lat, g->lon, g->speed_kmh, g->alt_m, g->date, g->utc_hms, BT01_TZ_MIN);
+}
+
 static __attribute__((noinline)) void bt01_item_fill(uint8_t *frame, uint16_t n)
 {
 	const hal_bt_channel_t *c = &bt_cur[frame[1] == 0x2Au || frame[1] == 0x2Du ? 1 : 0];
@@ -294,6 +314,9 @@ static void bt01_run(bt01_path_t *p, const bt_at_t *b, const uint8_t *rq, uint16
 		if (n == 12u && rq[0] == 0x04u && rq[1] == 0x51u && position_fix(&fx, now) != POSITION_SRC_NONE &&
 		    fx.date != 0u && fx.utc_hms != 0xFFFFFFFFu) {
 			bt01_clock_fill(frame, fx.date, fx.utc_hms, BT01_TZ_MIN);	// the GPS time; the fixed one without a fix
+		}
+		if (n == BT01_GPS_LEN && rq[0] == 0x04u && rq[1] == 0x52u && position_fix(&fx, now) != POSITION_SRC_NONE) {
+			bt01_gps_reply(frame, &fx);	// the GPS page; blank without a fix
 		}
 		if (n > 3u && rq[0] == 0x04u) {
 			uint8_t g = bt01_now();
