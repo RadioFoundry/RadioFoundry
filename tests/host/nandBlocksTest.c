@@ -407,11 +407,14 @@ static void test_blank_pages(void)
 	memset(&model[5u * NAND_BLOCKS_SECTOR], 0xFF, NAND_BLOCKS_SECTOR);
 	CHECK(nand_blocks_sync(&nb));
 	CHECK(remount() && matches_model());
-	// The last sector of a block erased: the copy commits on its own
+	// The last sector of a block erased: the copy stays open (a write into the sector programs it there), the sync
+	// commits it
 	CHECK(replace(bsize() - NAND_BLOCKS_SECTOR, 7));
 	CHECK(nand_blocks_erase(&nb, bsize() - NAND_BLOCKS_SECTOR));
 	memset(&model[bsize() - NAND_BLOCKS_SECTOR], 0xFF, NAND_BLOCKS_SECTOR);
-	CHECK(nb.open_l == NAND_BLOCKS_NONE);
+	CHECK(matches_model());
+	CHECK(nb.open_l == 0);
+	CHECK(nand_blocks_sync(&nb) && nb.open_l == NAND_BLOCKS_NONE);
 	CHECK(remount() && matches_model());
 	CHECK(nand.violations == 0);
 }
@@ -622,8 +625,9 @@ static void test_worn_partway(void)
 	CHECK(matches_model());
 }
 
-// The commit (the last page, written erased) fails and the copy can't move: the write fails, the open copy is
-// dropped, and a sync after it keeps the old copy instead of committing a half-programmed last page
+// The commit (the last page, written erased) fails and the copy can't move: the write fails (buffered: the next one),
+// the open copy is dropped, every write fails until a sync reports the lost writes, and the old copy stays instead of
+// a half-programmed last page
 static void test_failed_commit(void)
 {
 	start(12, 8, 8);
@@ -642,8 +646,11 @@ static void test_failed_commit(void)
 	uint8_t last[NAND_BLOCKS_SECTOR];
 	fill(last, PAGE, 82);
 	memset(&last[PAGE], 0xFF, PAGE);		// page 7 erased: committed by close_open
-	CHECK(!written(nand_blocks_replace(&nb, bsize() - NAND_BLOCKS_SECTOR, last)));
+	CHECK(!nand_blocks_replace(&nb, bsize() - NAND_BLOCKS_SECTOR, last) || use_buf);
+	CHECK(!replace(0, 83));
+	CHECK(!replace(NAND_BLOCKS_SECTOR, 84));
 	CHECK(nb.open_l == NAND_BLOCKS_NONE);
+	CHECK(!nand_blocks_sync(&nb));
 	CHECK(nand_blocks_sync(&nb));
 	memcpy(model, before, sizeof(model));
 	CHECK(matches_model());
@@ -939,17 +946,19 @@ static void test_wear_across_mounts(void)
 }
 
 // With the page buffer: a database sent in 512-byte pieces (as TFTP sends one) after each sector's erase copies each
-// block once, not once per piece
-static void test_small_writes(void)
+// block once, not once per piece: on a blank device, and again over the database it wrote
+static void small_writes(uint32_t seed)
 {
-	start(12, 8, 8);
+	nb.stats.erases = 0;
 	uint32_t size = nand_blocks_size(&nb);
 	uint8_t w[512];
 	for (uint32_t a = 0; a < size; a += sizeof(w)) {
 		if (a % NAND_BLOCKS_SECTOR == 0) {
 			CHECK(nand_blocks_erase(&nb, a));
+			uint8_t c[4];
+			CHECK(nand_blocks_read(&nb, a + NAND_BLOCKS_SECTOR - 4u, c, 4) && c[0] == 0xFF && c[3] == 0xFF);
 		}
-		fill(w, sizeof(w), a);
+		fill(w, sizeof(w), a + seed);
 		CHECK(nand_blocks_write(&nb, a, w, sizeof(w)));
 		memcpy(&model[a], w, sizeof(w));
 		CHECK(nand_blocks_read(&nb, a, buf, sizeof(w)) && memcmp(buf, w, sizeof(w)) == 0);	// seen at once
@@ -958,6 +967,14 @@ static void test_small_writes(void)
 	CHECK(matches_model());
 	CHECK(nb.stats.erases <= nb.blocks);
 	CHECK(remount() && matches_model());
+}
+
+static void test_small_writes(void)
+{
+	start(12, 8, 8);
+	small_writes(1);
+	small_writes(2);
+	small_writes(3);
 }
 
 static void run_all(void)

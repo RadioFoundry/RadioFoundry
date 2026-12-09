@@ -25,7 +25,7 @@ typedef struct {
 	uint32_t last_pass_ms;	// the host link task's last loop pass (watchdog_task_pass)
 	bool passed;		// it has passed once: the stall check runs from then on
 	uint32_t link_limit_ms;	// the link watch: restart after this long without a debug frame, 0 off
-	uint32_t link_last_ms;	// its last frame
+	volatile uint32_t link_last_ms;	// its last frame (the tick interrupt reads it, set before link_busy clears)
 	volatile bool link_busy;	// a command from the link is running: the watch waits for its end
 } watchdog_state_t;
 

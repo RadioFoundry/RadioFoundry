@@ -21,9 +21,11 @@ physical block; a logical block never written has none and reads 0xFF without to
 A write never changes a copy. It goes into the **open copy**: a fresh block, erased just before, filled in page
 order. Pages the writes pass over are moved from the current copy inside the chip (the chip's internal data move:
 the page never crosses the bus), and pages the current copy never programmed stay erased. A page whose new content is
-all 0xFF isn't programmed either. The open copy becomes current (**commits**) when its last page is programmed:
+all 0xFF isn't programmed either. An erase of pages the open copy hasn't reached leaves them erased and unprogrammed,
+so the writes that follow (a sector's new content, often in pieces) program them in the same copy. The open copy
+becomes current (**commits**) when its last page is programmed:
 
-- when a write reaches the last page,
+- when a write reaches the last page (without the page buffer below; with it, at the next of the other events),
 - when a write goes to another logical block, or to a page below the open copy's next one (the open copy commits,
   then a new one opens),
 - at `nand_blocks_sync`: the board's `hal_flash_t.sync`, which `codeplug_reload` calls after every codeplug or ID
@@ -37,10 +39,14 @@ pages in address order, so each block is copied once.
 
 A board may give the layer one page of RAM (`nand_blocks_t.page_buf`). The page written last then stays in RAM until a
 write moves on to another page, the block's copy commits, or the sync. Writes smaller than a page (TFTP sends 512
-bytes at a time) fill it in place, so each block is still copied once. Reads see the held page. A held page that can't
-be programmed fails the next write, erase or sync, and the store syncs the range before any write to its other
-layer, so the ID database's header is never written over lost data. Without the buffer, a second write to the page
+bytes at a time) fill it in place, so each block is still copied once. Reads see the held page, so a read-back
+check of a write doesn't reach the chip until the page is programmed. Without the buffer, a second write to the page
 written last copies the block again.
+
+A copy that fails (a held page or the commit can't be programmed, and the copy can't move to another block) is
+dropped: the old copy stays current and the dropped copy's earlier writes are lost, although those writes returned
+true. Every write and erase then fails until a sync, and that sync returns false. The store syncs the range before
+any write to its other layer, so the ID database's header is never written over lost data.
 
 The old copy isn't erased at the commit: blocks are erased when they are next taken, from the next free block after
 the last one taken (wear goes round the region; after a mount, from the block with the newest tag). One spare block is the least the layer needs; more ride out bad

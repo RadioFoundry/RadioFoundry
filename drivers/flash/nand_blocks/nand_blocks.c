@@ -254,6 +254,9 @@ static uint32_t current(const nand_blocks_t *nb, uint16_t l, uint16_t p)
 	if (nb->open_l == l && p < nb->next) {
 		return page_of(nb, nb->open_p, p);
 	}
+	if (nb->open_l == l && p < nb->erased_to) {
+		return NAND_SECTORS_NO_PAGE;		// erased in the copy, not written yet
+	}
 	uint16_t b = nb->map[l];
 	return b == NONE ? NAND_SECTORS_NO_PAGE : page_of(nb, b, p);
 }
@@ -332,6 +335,14 @@ static bool program(nand_blocks_t *nb, uint16_t p, uint32_t src, uint16_t col, c
 	return false;
 }
 
+// A failed copy: the old copy stays current, and earlier writes into the dropped one (which returned true) are lost,
+// so the loss sticks until a sync reports it
+static void drop_open(nand_blocks_t *nb)
+{
+	nb->lost = nb->lost || (nb->open_l != NONE && nb->next > 0);
+	nb->open_l = NONE;
+}
+
 static bool is_held(const nand_blocks_t *nb, uint16_t l, uint16_t p)
 {
 	return nb->held && nb->open_l != NONE && nb->open_l == l && nb->held_p == p;
@@ -385,7 +396,7 @@ static bool move_to(nand_blocks_t *nb, uint16_t to)
 	while (nb->next < to) {
 		uint16_t q = nb->next;
 		uint32_t src, dcrc;
-		if (old_page(nb, q, &src, &dcrc) && !program(nb, q, src, 0, NULL, 0, dcrc, true)) {
+		if (q >= nb->erased_to && old_page(nb, q, &src, &dcrc) && !program(nb, q, src, 0, NULL, 0, dcrc, true)) {
 			return false;
 		}
 		nb->next = (uint16_t)(q + 1u);
@@ -413,7 +424,7 @@ static bool close_open(nand_blocks_t *nb)
 	if (nb->next == last) {
 		// The last page: moved from the old copy, or programmed erased, so the commit is always there
 		uint32_t src = NAND_SECTORS_NO_PAGE, dcrc = ff_crc();
-		if (!old_page(nb, last, &src, &dcrc)) {
+		if (last < nb->erased_to || !old_page(nb, last, &src, &dcrc)) {
 			src = NAND_SECTORS_NO_PAGE;
 			dcrc = ff_crc();
 		}
@@ -445,7 +456,7 @@ static bool open_at(nand_blocks_t *nb, uint16_t l, uint16_t p)
 {
 	if (nb->open_l != NONE && (nb->open_l != l || p < nb->next)) {
 		if (!close_open(nb)) {
-			nb->open_l = NONE;	// the old copy stays current; the block taken is free again
+			drop_open(nb);	// the old copy stays current; the block taken is free again
 			return false;
 		}
 	}
@@ -457,11 +468,12 @@ static bool open_at(nand_blocks_t *nb, uint16_t l, uint16_t p)
 		nb->open_l = l;
 		nb->open_p = b;
 		nb->next = 0;
+		nb->erased_to = 0;
 		nb->held = false;
 		nb->open_seq = nb->stats.seq++;
 	}
 	if (!move_to(nb, p)) {
-		nb->open_l = NONE;
+		drop_open(nb);
 		return false;
 	}
 	return true;
@@ -477,7 +489,7 @@ static bool put_page(nand_blocks_t *nb, uint16_t l, uint16_t p, uint16_t col, co
 	}
 	if (nb->page_buf != NULL) {
 		if (!flush_held(nb) || !open_at(nb, l, p)) {
-			nb->open_l = NONE;
+			drop_open(nb);
 			return false;
 		}
 		// The page's content now (from the old copy, or erased), with the new bytes: held until a write moves on
@@ -505,12 +517,12 @@ static bool put_page(nand_blocks_t *nb, uint16_t l, uint16_t p, uint16_t col, co
 	}
 	bool ok = blank || program(nb, p, src, col, data, len, dcrc, false);
 	if (!ok) {
-		nb->open_l = NONE;
+		drop_open(nb);
 		return false;
 	}
 	nb->next = (uint16_t)(p + 1u);
 	if (p + 1u == ppb(nb) && !close_open(nb)) {
-		nb->open_l = NONE;	// as a failed program: its last page may be half programmed, never committed
+		drop_open(nb);	// as a failed program: its last page may be half programmed, never committed
 		return false;
 	}
 	return true;
@@ -529,6 +541,7 @@ bool nand_blocks_mount(nand_blocks_t *nb)
 	const nand_dev_t *d = nb->dev;
 	memset(&nb->stats, 0, sizeof(nb->stats));
 	nb->mounted = false;
+	nb->lost = false;
 	nb->open_l = NONE;
 	nb->held = false;
 	if (d == NULL || nb->map == NULL || nb->flags == NULL || d->pages_per_block < 2 || d->pages_per_block > 255 ||
@@ -636,7 +649,7 @@ bool nand_blocks_read(nand_blocks_t *nb, uint32_t addr, void *buf, uint32_t len)
 bool nand_blocks_write(nand_blocks_t *nb, uint32_t addr, const void *buf, uint32_t len)
 {
 	const uint8_t *in = buf;
-	if (!in_range(nb, addr, len)) {
+	if (!in_range(nb, addr, len) || nb->lost) {
 		return false;
 	}
 	// NOR rule over the whole range first, so a refused write writes nothing
@@ -670,7 +683,7 @@ bool nand_blocks_write(nand_blocks_t *nb, uint32_t addr, const void *buf, uint32
 bool nand_blocks_replace(nand_blocks_t *nb, uint32_t addr, const void *buf)
 {
 	const uint8_t *in = buf;
-	if (addr % NAND_BLOCKS_SECTOR != 0 || !in_range(nb, addr, NAND_BLOCKS_SECTOR)) {
+	if (addr % NAND_BLOCKS_SECTOR != 0 || !in_range(nb, addr, NAND_BLOCKS_SECTOR) || nb->lost) {
 		return false;
 	}
 	for (uint32_t h = 0; h < NAND_BLOCKS_SECTOR; h += P) {
@@ -684,7 +697,7 @@ bool nand_blocks_replace(nand_blocks_t *nb, uint32_t addr, const void *buf)
 
 bool nand_blocks_erase(nand_blocks_t *nb, uint32_t addr)
 {
-	if (addr % NAND_BLOCKS_SECTOR != 0 || !in_range(nb, addr, NAND_BLOCKS_SECTOR)) {
+	if (addr % NAND_BLOCKS_SECTOR != 0 || !in_range(nb, addr, NAND_BLOCKS_SECTOR) || nb->lost) {
 		return false;
 	}
 	for (uint32_t h = 0; h < NAND_BLOCKS_SECTOR; h += P) {
@@ -707,19 +720,20 @@ bool nand_blocks_erase(nand_blocks_t *nb, uint32_t addr)
 			memset(nb->page_buf, 0xFF, P);
 			continue;
 		}
-		// The page goes into the copy erased: left unprogrammed
+		// The page goes into the copy erased: left unprogrammed, so a write into it later (the sector's new content,
+		// often in pieces) programs it in this copy instead of starting another. The erased pages run on from next
+		if (nb->open_l == l && p >= nb->next && (p == nb->next || p == nb->erased_to)) {
+			nb->erased_to = (uint16_t)(p + 1u);
+			continue;
+		}
 		if (nb->page_buf != NULL && !flush_held(nb)) {
-			nb->open_l = NONE;
+			drop_open(nb);
 			return false;
 		}
 		if (!open_at(nb, l, p)) {
 			return false;
 		}
-		nb->next = (uint16_t)(p + 1u);
-		if (p + 1u == ppb(nb) && !close_open(nb)) {
-			nb->open_l = NONE;
-			return false;
-		}
+		nb->erased_to = (uint16_t)(p + 1u);	// open_at left next at p
 	}
 	return true;
 }
@@ -730,10 +744,11 @@ bool nand_blocks_sync(nand_blocks_t *nb)
 		return false;
 	}
 	if (!close_open(nb)) {
-		nb->open_l = NONE;
-		return false;
+		drop_open(nb);
 	}
-	return true;
+	bool ok = !nb->lost && nb->open_l == NONE;
+	nb->lost = false;
+	return ok;
 }
 
 void nand_blocks_get_stats(const nand_blocks_t *nb, nand_blocks_stats_t *out)
