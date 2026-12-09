@@ -157,10 +157,13 @@ every transfer, shown on the diagnostics page (`bus` line) and in the debug link
 | `GD77_CLOCK_TARGET` | 0 | the HSRUN target plan first (section 2.2) |
 
 Bring-up drives each bus the way the wiring was designed to be driven, since those timings are the known ones. One
-exception: until the radio is set up, the EEPROM's transactions on bus A run at about 200 kHz instead of 100 kHz
-(`GD77_EE_BOOT_HALF_US`, `gd77_i2c_a_boot_fast`), as the start reads the settings ring and the codeplug index from it.
-The AT1846S's top clock is unconfirmed, so radio init turns this off before the chip's soft reset: once set up it only
-ever sees 100 kHz.
+exception: until the radio is set up, the EEPROM's transactions on bus A go through a tight loop on the GPIO registers
+timed for 400 kHz (`boards/gd77/fastbus_gd77.c`, `gd77_i2c_a_boot_fast`, `GD77_EE_FAST=0` turns it off), as the start
+reads the settings ring and the codeplug index from it: 39 KB in 1.8 s instead of 3.0 s, the start from 4.9 s to 3.7 s
+(R, 2026-12-09). It is used only after the same 64 bytes read alike at 100 kHz and through it. The AT1846S's top clock
+is unconfirmed, so radio init turns this off before the chip's soft reset: once set up it only ever sees 100 kHz. A
+loop like it for the data flash read wrong bits in both directions at every clock phase tried (R, 2026-12-09): the
+flash stays on `spi_gpio`, about 48 KB/s.
 
 ### 4.2 Improvement candidates
 
@@ -697,6 +700,8 @@ session on a radio needs, read without side effects. `boards/gd77/hil/test_gd77.
 | `board.i2c0.errors` | failed I2C0 transactions |
 | `board.usb.trim_error` | the clock recovery ran out of trim range |
 | `board.backlight.pwm` | the backlight runs on the FTM channel |
+| `board.bus.io`, `board.bus.io_boot` | EEPROM bytes, their ms, data flash bytes, their ms: since reset, and up to radio init (the start) |
+| `board.bus.ee_fast` | the start's 400 kHz EEPROM loop (4.1): 1 in use, 2 its check failed, 3 built off, 0 not tried |
 
 `CHIP_REG` ([debuglink.md](debuglink.md)) reaches chip 0, the AT1846S (page 0), and chip 1, the HR_C6000 (pages 1
 and 4) (`gd77_chip_reg`). Chip 0xFF reads and writes a 32-bit SoC word in these windows only: I2S0, SIM, PORTA..PORTE,

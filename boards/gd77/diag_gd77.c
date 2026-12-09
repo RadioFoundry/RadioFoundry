@@ -242,6 +242,20 @@ bool gd77_view_line(uint8_t i, char *buf, uint8_t len)
 	case 29:
 		snprintf(buf, len, "backlight.pwm=%u", gd77_backlight_pwm());
 		break;
+	case 32:
+		snprintf(buf, len, "bus.ee_fast=%u", gd77_bus_fast());	// 0 not tried, 1 in use, 2 check failed, 3 built off
+		break;
+	case 30:
+	case 31: {
+		// EEPROM bytes, its ms, data flash bytes, its ms
+		gd77_bus_io_t now, boot;
+		gd77_bus_io(&now, &boot);
+		const gd77_bus_io_t *x = i == 30 ? &now : &boot;
+		snprintf(buf, len, "%s=%lu,%lu,%lu,%lu", i == 30 ? "bus.io" : "bus.io_boot",
+			 (unsigned long)x->ee_bytes, (unsigned long)x->ee_ms, (unsigned long)x->nor_bytes,
+			 (unsigned long)x->nor_ms);
+		break;
+	}
 	default:
 		return false;
 	}
