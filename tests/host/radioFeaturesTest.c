@@ -731,6 +731,13 @@ static void test_battery_module(void)
 	CHECK(batt_backlight_pct(80, 30, 120, 120000, BATT_OK) == 0);
 	CHECK(batt_backlight_pct(80, 0, 0, 999999, BATT_OK) == 80);
 	CHECK(batt_backlight_pct(80, 30, 120, 0, BATT_LOW) == BATT_DIM_PCT);
+	// The keypad light: only at the set brightness
+	CHECK(batt_key_light(80, 80));
+	CHECK(!batt_key_light(16, 80));
+	CHECK(!batt_key_light(0, 80));
+	CHECK(!batt_key_light(BATT_DIM_PCT, 80));
+	CHECK(batt_key_light(100, 255));
+	CHECK(!batt_key_light(0, 0));
 }
 
 // ---- the beep engine on its own ----
@@ -963,13 +970,27 @@ static void test_beep_module(void)
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		blk[i] = 1000;
 	}
+	// The speaker isn't routed for a beep yet: one silent lead-in block first (a board may drop what is queued as the
+	// route turns on: the tone's start was cut on an NXDN channel)
+	CHECK(beep_mix(blk) && blk[20] == 1000 && !beep_mic_echo());
 	CHECK(beep_mix(blk));
 	CHECK(blk[0] == 1000 && blk[20] != 1000);
-	// 50+40+50 ms = 1120 samples = 7 blocks; the eighth is quiet
+	// 50+40+50 ms = 1120 samples = 7 blocks; the eighth is quiet, the speaker held routed BEEP_ROUTE_HOLD_BLOCKS more
+	// (a board's route off drops the tail still queued: a key beep was never heard on an NXDN channel)
 	for (int i = 0; i < 6; i++) {
 		CHECK(beep_mix(blk));
 	}
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		blk[i] = 1000;
+	}
+	// The mic hears it: from the block after the first until BEEP_ECHO_BLOCKS after the last tone (the eighth was the
+	// first of them)
+	for (int i = 0; i < BEEP_ROUTE_HOLD_BLOCKS; i++) {
+		CHECK(beep_mix(blk) && blk[42] == 1000);
+		CHECK(beep_mic_echo() == (i + 1 < BEEP_ECHO_BLOCKS));
+	}
 	CHECK(!beep_mix(blk));
+	CHECK(!beep_mic_echo());
 	// Saturation
 	beep_play(BEEP_ERROR, 100, true);
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
@@ -1092,7 +1113,8 @@ static void test_beep_module(void)
 	beep_service(false, 3100);
 	CHECK(!beep_warm_on() && !warm_state && warm_calls == 2);
 	// Shared (a DMR call left the voice stream running) with the amplifier cold: the same lead-in, mixed in as silence
-	// with the speaker routed, then the tone; warm past the lead, the tone in the first block
+	// with the speaker routed, then the tone; warm past the lead, one block of lead-in (the route turns on), and none
+	// for a beep inside the route's hold
 	beep_reset_stats();
 	beep_play(BEEP_KEY, 100, true);		// powers the amplifier at 3100: the full lead
 	for (int b = 0; b < 4; b++) {
@@ -1111,11 +1133,17 @@ static void test_beep_module(void)
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		blk[i] = 1000;
 	}
+	CHECK(beep_mix(blk) && blk[42] == 1000);
+	CHECK(beep_mix(blk) && blk[42] != 1000);
+	beep_play(BEEP_KEY, 100, true);			// within the hold: the tone at once
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		blk[i] = 1000;
+	}
 	CHECK(beep_mix(blk) && blk[42] != 1000);
 	while (beep_mix(blk)) {
 	}
 	beep_get_stats(&ws);
-	CHECK(ws.leads == 3);
+	CHECK(ws.leads == 4);
 	beep_service(true, 5200);
 	CHECK(!beep_warm_on() && !warm_state);
 	// A board without the hook or with no hang: never warm
@@ -1286,6 +1314,27 @@ static void test_zone_scan(void)
 	req(RREQ_SCAN, RSCAN_ZONE);
 	req(RREQ_CH_STEP, 1);
 	CHECK(sm.view.scan == SCAN_OFF);
+}
+
+// The scan's dwell is the board's (RADIO_SCAN_DWELL_MS), not the stored setting: a board's measured value reaches a
+// radio whose settings were saved before it (radio-features.md 2)
+static void test_scan_board_dwell(void)
+{
+	start();
+	sm.set.scan_dwell_ms = 1000;		// a stored value from before the board measured its own
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	CHECK(sm.scan.cfg.dwell_ms == RADIO_SCAN_DWELL_MS);
+	uint32_t steps = sm.scan.steps;
+	run(10 * (RADIO_SCAN_DWELL_MS + 25));	// at the board's dwell: ten stops, where the stored one gives one
+	CHECK(sm.scan.steps - steps >= 8);
+	CHECK(sm.set.scan_dwell_ms == 1000);	// the setting itself is kept
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	// Dual watch keeps its own dwell: the board's is for scan stops only
+	req(RREQ_ZONE_POS, 0);
+	req2(RREQ_SCAN, RSCAN_DUAL, 6);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.scan.cfg.dwell_ms == RADIO_DUAL_DWELL_MS);
+	req(RREQ_SCAN, RSCAN_STOP);
 }
 
 static void test_scan_ptt_and_modes(void)
@@ -2215,6 +2264,30 @@ static void test_dual_watch(void)
 	dual(home, other, 1);
 	dual(home, far, 1);
 	CHECK(wait_on(far, 2500) && sm.view.temp == 0);
+	// Talkaround stays with its channel over the hops, and so does a tone chosen for now under it (radio-features.md
+	// 6.3)
+	chans[8].tx_hz = 440900000;
+	dual(home, other, 1);
+	dual(home, far, 1);
+	CHECK(wait_on(far, 2500) && sm.view.split_ok);
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	subtone_t t885 = { TONE_CTCSS, 885 };
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t885));
+	CHECK(on_ref(far) && sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.ch.tx_tone.value == 885);
+	dual(home, far, 1);
+	for (int i = 0; i < 2; i++) {
+		CHECK(wait_on(home, 2500) && sm.view.split == RADIO_SPLIT_OFF);
+		CHECK(wait_on(far, 2500) && sm.view.split == RADIO_SPLIT_TALKAROUND && sm.view.ch.tx_hz == 445900000);
+		CHECK(sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 885);
+	}
+	chans[8].tx_hz = chans[8].rx_hz;	// the channel made simplex meanwhile: no split comes back on it
+	CHECK(wait_on(home, 2500));
+	CHECK(wait_on(far, 2500) && !sm.view.split_ok && sm.view.split == RADIO_SPLIT_OFF);
+	dual_stop();
+	req(RREQ_CLEAR_TEMP, 0);
+	dual(home, other, 1);
+	dual(home, far, 1);
+	CHECK(wait_on(far, 2500) && sm.view.temp == 0 && !sm.view.temporary);
 	// A talk target for now on the DMR channel, chosen while the receiver is on the other: set there, kept over hops
 	dual(dmr, home, 0);
 	CHECK(wait_on(home, 2500));
@@ -2562,6 +2635,85 @@ static void test_dual_rx2(void)
 	r2.active = false;
 	board.rx2 = NULL;
 }
+
+// Talking on either channel when the second receiver only receives (radio-features.md 2.2): PTT always goes out on the
+// selected channel, where the main receiver already is, and the second receiver is never asked to transmit (hal_rx2_t
+// has no transmit call). A new selection, the user's or talk back's after a call on the other channel, moves the main
+// receiver there and gives the second the old one. With the second receiver down, the main one alternates (2.1) and
+// PTT still goes out on the selected channel
+static void test_dual_rx2_talk(void)
+{
+	start();
+	chans[2].tx_hz = 146340000;	// Tone: a repeater pair, so its transmit frequency is its own
+	memset(&r2, 0, sizeof(r2));
+	r2.up = true;
+	board.rx2 = &fake_rx2;
+	const radio_dual_ref_t home = { false, 0, 0 }, tone = { false, 0, 1 };
+
+	dual(home, tone, 0);
+	CHECK(sm.view.rx2 && on_ref(home) && r2.t.rx_hz == 146940000);
+
+	// A call on the second receiver's channel: it has the speaker while the selected channel is quiet
+	r2.active = true;
+	run(100);
+	CHECK(r2.audio && !hw.audio && on_ref(home));
+	// The call ends and the selection moves to its channel (talk back, or the user): the main receiver retunes there
+	// and the second receiver gets the old channel
+	r2.active = false;
+	run(100);
+	int rx = hw.rx_calls;
+	dual(home, tone, 1);
+	CHECK(on_ref(tone) && hw.rx_calls > rx && hw.rx_hz == 146940000 && sm.view.rx2);
+	CHECK(r2.on && r2.t.rx_hz == 146520000);
+	// PTT answers there, on that channel's transmit frequency. The second receiver is muted and stays on its channel
+	r2.active = true;
+	run(100);
+	CHECK(r2.audio);
+	int tunes = r2.tunes, stops = r2.stops;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == 146340000 && !r2.audio && r2.on && r2.t.rx_hz == 146520000);
+	run(1000);
+	CHECK(sm.view.state == RS_TX && !r2.audio && r2.tunes == tunes && r2.stops == stops && sm.view.rx2);
+	req(RREQ_PTT, 0);
+	run(100);
+	CHECK(sm.view.state != RS_TX && on_ref(tone) && r2.audio && sm.view.rx2 && r2.t.rx_hz == 146520000);
+	r2.active = false;
+	run(100);
+
+	// The selection goes back (talk back's time is up): the receivers swap again and PTT goes out on the first channel
+	dual(home, tone, 0);
+	CHECK(on_ref(home) && r2.t.rx_hz == 146940000 && sm.view.rx2);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == 146520000);
+	req(RREQ_PTT, 0);
+	run(100);
+
+	// The second receiver goes down with the other channel selected: the main receiver alternates, and PTT taken
+	// while it is on the first channel goes back to the selected one
+	dual(home, tone, 1);
+	CHECK(sm.view.rx2 && on_ref(tone));
+	r2.up = false;
+	r2.on = false;
+	run(100);
+	CHECK(!sm.view.rx2 && sm.view.scan == SCAN_DUAL);
+	CHECK(wait_on(home, 1500));
+	req(RREQ_PTT, 1);
+	CHECK(on_ref(tone) && sm.view.state == RS_TX && hw.tx_hz == 146340000 && sm.view.scan == SCAN_DUAL);
+	req(RREQ_PTT, 0);
+	// ... and a new selection while it alternates: PTT on the first channel
+	dual(home, tone, 0);
+	CHECK(wait_on(tone, 2500));
+	req(RREQ_PTT, 1);
+	CHECK(on_ref(home) && sm.view.state == RS_TX && hw.tx_hz == 146520000);
+	req(RREQ_PTT, 0);
+	// Back up: it has the other channel again
+	r2.up = true;
+	run(RADIO_RX2_RETRY_MS + 200);
+	CHECK(sm.view.rx2 && on_ref(home) && r2.on && r2.t.rx_hz == 146940000);
+	dual_stop();
+	CHECK(!sm.view.rx2 && !r2.on);
+	board.rx2 = NULL;
+}
 #else
 // Without it: the debug link's dual watch in the current zone, which PTT ends as any scan; radio_req_dual does nothing
 static void test_dual_watch(void)
@@ -2818,6 +2970,45 @@ static void test_beep_volume_cap(void)
 	board.power = &fake_power;
 }
 
+// An analog knob the MCU only reads (no volume hook, hal_power_t.volume gives its position) with the knob's gain
+// curve (volume_db10): the knob scales the beep in the speaker path, so the core softens the beep past the cap step's
+// position by the gain the knob adds there; up to the cap, beep_level as it is
+static int8_t knob_pos = -1;
+static int8_t p_knob(void) { return knob_pos; }
+
+static void test_beep_knob_cap(void)
+{
+	hal_radio_t knob_radio = fake_radio;
+	hal_power_t knob_power = fake_power;
+	knob_radio.volume_db10 = r_volume_db10;
+	knob_power.volume = p_knob;
+	board.radio = &knob_radio;
+	board.power = &knob_power;
+	audio_mux_reset();
+	start();
+	req(RREQ_ZONE_POS, 6);
+	settings(set_beep_80);
+	knob_pos = -1;			// not read yet: beep_level
+	run(100);
+	int pk = beep_peak();
+	CHECK(pk > 11500 && pk <= 12900);
+	knob_pos = 30;			// under the cap step's 44 %
+	run(100);
+	pk = beep_peak();
+	CHECK(pk > 11500 && pk <= 12900);
+	knob_pos = 100;
+	run(100);
+	int lv = beep_level_expected(80, 100);
+	pk = beep_peak();
+	CHECK(pk > lv * 160 * 9 / 10 && pk <= lv * 160 + 20);
+	knob_radio.volume_db10 = NULL;	// no curve: beep_level at any position
+	pk = beep_peak();
+	CHECK(pk > 11500 && pk <= 12900);
+	knob_pos = -1;
+	board.radio = &fake_radio;
+	board.power = &fake_power;
+}
+
 // rx_open (hal_radio_t): receive audio from a signal, which a board's backlight follows (#544). A beep alone, with no
 // carrier, never sets it; an open FM squelch and a DMR call do, and it clears when they end
 static int rx_open_calls;
@@ -2941,6 +3132,33 @@ static void test_bcl_inhibit(void)
 	req(RREQ_PTT, 0);
 	CHECK(sm.view.state == RS_IDLE && !hw.audio);
 	run(100);
+	// The squelch holds open a little above the line it opens at. A reception whose last noise reading is in
+	// between is still a busy channel
+	hw.sig[0].hz = 146520000;
+	run(100);
+	hw.sig[0].noise = (uint8_t)(radio_squelch_open_below(sm.view.squelch) + 1);
+	run(200);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BUSY && hw.tx_calls == 0 && hw.audio);
+	req(RREQ_PTT, 0);
+	hw.sig[0].hz = 0;
+	hw.sig[0].noise = 30;
+	run(300);
+	CHECK(sm.view.state == RS_IDLE);
+	// Squelch level 0 is always open: it is no sign of a carrier, the noise reading alone decides
+	uint8_t sq = sm.view.squelch;
+	int keyed = hw.tx_calls;
+	req(RREQ_SQUELCH, -9);
+	run(100);
+	CHECK(sm.view.squelch == 0 && sm.view.state == RS_RX);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == keyed + 1);
+	req(RREQ_PTT, 0);
+	run(600);
+	req(RREQ_SQUELCH, sq);
+	run(300);
+	CHECK(sm.view.squelch == sq && sm.view.state == RS_IDLE);
 	// Another refusal still has its tone
 	settings(set_inhibit);
 	beep_get_stats(&b0);
@@ -3237,6 +3455,28 @@ static void test_channel_burst(void)
 	CHECK(sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ);
 	req(RREQ_PTT, 0);
 	run(300);
+	// Talkaround and reverse leave the repeater: no access burst (radio-features.md 6.3)
+	chans[1].tx_hz = 147120000;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	CHECK(sm.view.split_ok);
+	for (uint8_t s = RADIO_SPLIT_TALKAROUND; s <= RADIO_SPLIT_REVERSE; s++) {
+		req(RREQ_SPLIT, s);
+		CHECK(sm.view.split == s);
+		req(RREQ_PTT, 1);
+		run(50);
+		CHECK(sm.view.state == RS_TX && !sm.view.tone_burst && hw.tone_hz == 0);
+		req(RREQ_PTT, 0);
+		run(300);
+	}
+	req(RREQ_SPLIT, RADIO_SPLIT_OFF);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ);	// the repeater's own: the burst again
+	req(RREQ_PTT, 0);
+	run(300);
+	chans[1].tx_hz = chans[1].rx_hz;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
 
 	// The tone refused: the error beep warns that the repeater may not open, and the PTT's transmission goes on
 	hw.has_tx_tone = false;
@@ -3727,13 +3967,37 @@ static void test_dmr_beeps(void)
 	beep_get_stats(&b0);
 	CHECK(b0.played >= 1);
 	int starts = aud.starts;
-	// PTT: talk permit once on air
+	// PTT: talk permit once on air. The mic hears the speaker (issue 532): the blocks the permit plays in and its
+	// echo after it go to the encoder as silence, the voice around them as it is
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		mic[i] = (int16_t)(i & 1 ? 1000 : -1000);
+	}
+	v_enc_blocks = v_enc_tone = v_enc_first = v_enc_last = 0;
 	req(RREQ_PTT, 1);
 	run(600);
 	beep_get_stats(&b1);
 	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played + 1 && aud.starts == starts);
+	ambe_voice_stats_t vs;
+	ambeVoiceGetStats(&vs);
+	// The permit is 7 blocks (BEEP_TX_PERMIT, 140 ms): muted from the block after the first to BEEP_ECHO_BLOCKS
+	// after the last
+	CHECK(vs.tx_mic_muted == 6 + BEEP_ECHO_BLOCKS);
+	CHECK(v_enc_blocks - v_enc_tone == vs.tx_mic_muted && v_enc_blocks > vs.tx_mic_muted + 10);
+	CHECK(v_enc_first == 1 && v_enc_last == v_enc_blocks);
 	req(RREQ_PTT, 0);
 	run(1000);
+	// A host audio session's samples in place of the mic never hear the speaker: nothing is muted
+	audio_mux_host_tx(true, true);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	run(600);
+	beep_get_stats(&b1);
+	ambeVoiceGetStats(&vs);
+	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played + 1 && vs.tx_mic_muted == 0);
+	req(RREQ_PTT, 0);
+	run(1000);
+	audio_mux_host_tx(false, false);
+	memset(mic, 0, sizeof mic);
 	// No-beep channel
 	chans[6].no_beep = true;
 	req(RREQ_ZONE_POS, 0);
@@ -4295,6 +4559,36 @@ static void test_sig_dmr_end_gate(void)
 	board.audio = saved;
 }
 
+// The DMR mic gate holds a beep's echo off the air unless the board's audio path drops the speaker audio while DMR is
+// on air (speaker_blocked). CAP_BEEP_NOT_ON_AIR alone doesn't lift it: that board's speaker may only be quiet in TX
+static void test_dmr_mic_gate_board(void)
+{
+	static const hal_audio_t gated = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .speaker_blocked = a_blocked };
+	const hal_audio_t *saved = board.audio;
+	uint32_t caps = board.caps;
+	start();
+	ambe_voice_mic_gate_t gate = ambeVoiceMicGate();
+	CHECK(gate != NULL);
+	if (gate == NULL) {
+		return;
+	}
+	int16_t blk[AUDIO_BLOCK_SAMPLES] = { 0 };
+	beep_play(BEEP_KEY, 50, true);
+	CHECK(beep_mix(blk));
+	CHECK(beep_mix(blk));
+	CHECK(beep_mic_echo());		// the beep's echo: muted
+	CHECK(gate());
+	board.caps |= CAP_BEEP_NOT_ON_AIR;
+	CHECK(gate());			// a speaker only quiet in DMR TX: still muted
+	board.audio = &gated;
+	CHECK(!gate());			// the speaker audio is dropped on air: nothing to hear
+	board.audio = saved;
+	board.caps = caps;
+	for (int i = 0; i < 50 && (beep_mix(blk) || beep_mic_echo()); i++) {
+	}
+	CHECK(!beep_mic_echo());
+}
+
 // Signaling tones on air in DMR: the start tone is the first voice of the transmission, the end tone goes after the last
 // and holds the over open until the call stack has it all (the mic in this test is silent: a block that isn't is a tone)
 static void set_sig_dmr_begin_air_blip(radio_settings_t *s)
@@ -4779,6 +5073,7 @@ int main(void)
 	test_beep_custom();
 	test_vibe_module();
 	test_zone_scan();
+	test_scan_board_dwell();
 	test_scan_ptt_and_modes();
 	test_vfo_scan();
 	test_mixed_scan();
@@ -4793,10 +5088,12 @@ int main(void)
 	test_dual_wait();
 	test_dual_requests();
 	test_dual_rx2();
+	test_dual_rx2_talk();
 #endif
 	test_tot_and_beeps();
 	test_beep_follows_volume();
 	test_beep_volume_cap();
+	test_beep_knob_cap();
 	test_bcl_inhibit();
 	test_dmr_busy_quiet();
 	test_rx_open();
@@ -4824,6 +5121,7 @@ int main(void)
 	test_sig_fm();
 	test_sig_dmr();
 	test_sig_dmr_end_gate();
+	test_dmr_mic_gate_board();
 	test_sig_dmr_air();
 	test_tone_keys();
 	test_dmr_short_press_wake();

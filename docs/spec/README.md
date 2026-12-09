@@ -76,6 +76,8 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [nxdn-codeplug.md](nxdn-codeplug.md) | NXDN conventional channels in the codeplug |
 | [settings-store.md](settings-store.md) | Settings store and safe flash writes |
 | [nand-sectors.md](nand-sectors.md) | NOR-like 4 KB sectors over NAND, for the settings store on NAND radios |
+| [nand-blocks.md](nand-blocks.md) | A large block-mapped device over NAND, for the ID database: copies in address order, 2 bytes of RAM per 128 KB |
+| [spi-nand-lut.md](spi-nand-lut.md) | The factory block map over an SPI NAND, for reading factory data |
 
 ## Codecs
 
@@ -83,6 +85,8 @@ DMR voice needs each radio's own codec; the process is in [docs/dev](../dev/code
 
 | Spec | Covers |
 |---|---|
+| [mbe.md](mbe.md) | The MBE voice core: synthesis, analysis and concealment shared by the codecs written here |
+| [mbe-2400.md](mbe-2400.md) | The 2400 bit/s MBE codec: quantizer, dequantizer and the 72-bit frame with FEC |
 | [codec-placement.md](codec-placement.md) | Where RadioFoundry places the codec on each SoC family, descriptors, slots, codec maps |
 | `codec-<id>.md` | One radio's codec: the stock files accepted, their format, the code and table windows, entry points |
 

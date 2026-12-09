@@ -4,12 +4,15 @@
 switches, variants, the UI gallery, the flash layouts rfoundry uses. Nothing here is hand-copied into the site; when
 a source changes, the next build shows it (docs/dev/website.md "Sources").
 """
+import concurrent.futures
 import glob
 import json
 import os
 import re
 import subprocess
 import sys
+
+from . import cache
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -39,11 +42,15 @@ def make(board, target, variant=None):
 	cmd = ["make", "-s", "--no-print-directory", "BOARD=" + board, target]
 	if variant:
 		cmd.insert(3, "VARIANT=" + variant)
-	r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
-	if r.returncode:
-		raise SourceError("make %s for %s%s failed: %s" % (target, board, " " + variant if variant else "",
-								   r.stderr.strip()[-400:]))
-	return r.stdout
+
+	def run():
+		r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+		if r.returncode:
+			raise SourceError("make %s for %s%s failed: %s" % (target, board, " " + variant if variant else "",
+									   r.stderr.strip()[-400:]))
+		return r.stdout.encode()
+	inputs = [cache.tree_state(), cmd] if cache.directory() else []
+	return cache.memo("make", inputs, run).decode()
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -213,11 +220,15 @@ def registry(view="site"):
 	py = subprocess.run(["sh", path("tools", "rfoundry_python.sh")], cwd=ROOT, capture_output=True, text=True)
 	if py.returncode:
 		raise SourceError(py.stderr.strip())
-	r = subprocess.run([py.stdout.strip(), path("tools", "boards.py"), "json", "--for", view], cwd=ROOT,
-			   capture_output=True, text=True)
-	if r.returncode:
-		raise SourceError("tools/boards.py json --for %s failed: %s" % (view, r.stderr.strip()[-400:]))
-	return json.loads(r.stdout)
+
+	def run():
+		r = subprocess.run([py.stdout.strip(), path("tools", "boards.py"), "json", "--for", view], cwd=ROOT,
+				   capture_output=True, text=True)
+		if r.returncode:
+			raise SourceError("tools/boards.py json --for %s failed: %s" % (view, r.stderr.strip()[-400:]))
+		return r.stdout.encode()
+	inputs = [cache.tree_state(), view] if cache.directory() else []
+	return json.loads(cache.memo("registry", inputs, run))
 
 
 BOARD_STATUSES = ("supported", "testing", "in_progress", "planned")
@@ -227,6 +238,25 @@ def boards(feature_names, variant_ids):
 	"""The registry's boards with their status badge and the resolved switches per variant, and the survey's radios
 	without a board."""
 	out, reg = [], registry("site")
+	# the make queries take most of the load: all of them run side by side, each its own process
+	# a second chip's board (built with its radio) is queried with them
+	ids = [r["id"] for r in reg["boards"]]
+	ids += sorted({r["flash"]["second"]["board"] for r in reg["boards"] if r["flash"].get("second")} - set(ids))
+	with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+		required = {bid: pool.submit(make, bid, "print-required") for bid in ids}
+		configs = {(bid, v): pool.submit(make, bid, "print-config", None if v == "full" else v)
+			   for bid in ids for v in variant_ids}
+
+	def switches(bid):
+		"""A board's required switches and the ones each variant turns on: (required, {variant: [names]})."""
+		config = {}
+		for v in variant_ids:
+			cfg = dict(l.split("=", 1) for l in configs[bid, v].result().split())
+			unknown = set(cfg) - set(feature_names)
+			if unknown:
+				raise SourceError("make print-config for %s lists unknown switches %s" % (bid, sorted(unknown)))
+			config[v] = sorted(k for k, val in cfg.items() if val == "y")
+		return required[bid].result().split(), config
 	for r in reg["boards"]:
 		bid = r["id"]
 		r["status"] = LEVEL_STATUS[r["level"]]
@@ -240,14 +270,14 @@ def boards(feature_names, variant_ids):
 		# the hardware can, the board's code doesn't yet (config.mk BOARD_NOT_WRITTEN): never shown as unavailable
 		r["not_written_reasons"] = r["not_written"]
 		r["not_written"] = list(r["not_written"])
-		r["required"] = make(bid, "print-required").split()
-		r["config"] = {}
-		for v in variant_ids:
-			cfg = dict(l.split("=", 1) for l in make(bid, "print-config", None if v == "full" else v).split())
-			unknown = set(cfg) - set(feature_names)
-			if unknown:
-				raise SourceError("make print-config for %s lists unknown switches %s" % (bid, sorted(unknown)))
-			r["config"][v] = sorted(k for k, val in cfg.items() if val == "y")
+		# not known yet whether the radio has the part (board.toml [hardware] unconfirmed): not offered either
+		r["unconfirmed_reasons"] = r["unconfirmed"]
+		r["unconfirmed"] = list(r["unconfirmed"])
+		r["required"], r["config"] = switches(bid)
+		# a second chip is built with the radio, from its own board's switches: the page asks for both images at once
+		second = r["flash"].get("second")
+		if second:
+			second["required"], second["config"] = switches(second["board"])
 		out.append(r)
 	# the radio survey's radios without a board (docs/spec/radios.md Port cells, read by the registry)
 	return out, [dict(p, support=p["note"]) for p in reg["planned"]]
@@ -333,9 +363,14 @@ def c7000_flash():
 			       # and the board profile the universal stub gets (CONFIG). A stock console, the update mode and
 			       # the read rate are in radios.json flash
 			       "progmem_size": lay.get("progmem_size", dc.PROGMEM_SIZE), "data_flash": lay.get("data_flash", True),
+			       # the boards whose profiles give this board its codec, preferred first (hrc7000_codec.py
+			       # codec_boards: a second SoC that runs the first SoC's codec, then its own)
+			       "codec_boards": list(lay.get("codec_boards", (bid,))),
 			       "calibration": lay.get("calibration"),
-			       # (with its status LED pins, which also go into the stub's parameter block before it is sent)
-			       "stub_board": {k: st.C7_BOARDS[bid][k] for k in ("id", "latch", "key", "nand", "led")} if bid in st.C7_BOARDS
+			       # (with its status LED pins, which also go into the stub's parameter block before it is sent, and
+			       # for a SoC of a radio with two (pair) its UART, and the bridge that reaches a second SoC)
+			       "stub_board": {k: (list(v) if isinstance(v, tuple) else v) for k, v in st.C7_BOARDS[bid].items()
+					      if k in ("id", "latch", "key", "nand", "led", "uart", "bridge") or (k == "pair" and v)} if bid in st.C7_BOARDS
 			       else {k: st.GENERIC[k] for k in ("id", "latch", "key", "nand", "led")},
 			       # the board's [[flash.protect]] (progmem offsets are the stub's: from the program flash's base),
 			       # which every write and restore here checks first (protect.js)

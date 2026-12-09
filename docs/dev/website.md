@@ -10,7 +10,7 @@ a codeplug ([Installing](../user/02-installing.md)); this page is for people who
 
 ```
 python3 site/build.py                       # build/site/
-python3 site/build.py --serve               # build, then http://localhost:8000 (WebUSB needs localhost or https)
+python3 site/build.py --serve               # http://localhost:8000, rebuilt on changes (WebUSB needs localhost or https)
 python3 site/build.py --firmware build/dist # with release images for the flasher (tools/release.py --out)
 python3 site/build.py --strict              # any warning fails (CI)
 site/tests/run.sh                           # the flasher's and the editor's tests (Node 20+)
@@ -20,7 +20,9 @@ Use `--serve` to test the Satellite TLE Update page locally. A plain static serv
 
 The generator needs two Python packages, markdown-it-py and resvg_py (`pip install -r site/requirements.txt`, or prefix the
 command with `uv run --no-project --with-requirements site/requirements.txt`). The pages need no build step and no
-npm packages: plain HTML, CSS and ES modules. `tools/ci.sh` builds the site and runs the tests (Python step).
+npm packages: plain HTML, CSS and ES modules. The one outside library, Tom Select (the editor's searchable lists), is
+copied into `site/static/vendor/tom-select/`, whose README gives its version and how to update it.
+`tools/ci.sh` builds the site and runs the tests (Python step).
 
 Cloudflare Pages builds and deploys it (see [Hosting](#hosting)):
 
@@ -33,6 +35,26 @@ Cloudflare Pages builds and deploys it (see [Hosting](#hosting)):
 
 The pull request's unit tests job also builds the site (`--strict`) and runs the flasher's tests (`tools/ci.sh`'s
 Python step).
+
+## Serving while editing
+
+`python3 site/build.py --serve` builds, serves the site and builds it again when a file in the repository (or in
+`--firmware`'s directory) changes. Reload the page to see the result.
+
+| | |
+|---|---|
+| Not watched | `.git`, `.claude`, `build`, `codecs`, `third_party`, `node_modules`, `__pycache__`, dot files and `~` backups |
+| During a build | The last build stays up. The new one replaces it when it is complete |
+| A failed build | The error is printed and the last good build stays up. A failed first build exits |
+| `--strict` | A warning fails the build |
+
+These builds keep their slow results in `build/site-cache` (safe to delete). Other builds, CI's included, use no
+cache.
+
+| Kept | Computed again when |
+|---|---|
+| `make` queries and the board registry | A file outside `site/` and `docs/` changes, a file under `docs/` appears or goes, the radio survey ([radios.md](../spec/radios.md)) changes, or a `CONFIG_`, `RFOUNDRY_` or `MAKE` environment variable differs |
+| Screenshot copies, link preview image | Their source images or the code that draws them change |
 
 ## Hosting
 
@@ -129,6 +151,8 @@ a copy up a little, smoothly. `site/tests/shots_test.py` checks the scaling.
 | `site/rfoundrysite/docs.py` | `docs/` to HTML: GitHub heading ids, `.md` links to `.html`, links out of `docs/` to the repository |
 | `site/rfoundrysite/device.py` | Radio images: frame, overlay geometry, boot screen composite |
 | `site/rfoundrysite/shots.py` | The gallery screens' scaled copies ([Screenshot copies](#screenshot-copies)) |
+| `site/rfoundrysite/devserver.py` | `--serve`: serving, watching and rebuilding ([Serving while editing](#serving-while-editing)) |
+| `site/rfoundrysite/cache.py` | The slow results `--serve` builds keep |
 | `site/rfoundrysite/toolzip.py` | `downloads/rfoundry-tool.zip`: rfoundry from the site's commit for the flasher's manual install kit, with a launcher; `data/site.json` `tool` gives its path, size and SHA-256 ([web-flasher.md](web-flasher.md#the-manual-install-kit)). `site/tests/toolzip_test.py` runs it unpacked |
 | `site/rfoundrysite/social.py` | The link preview image (`static/img/social.png`, every page's `og:image`): each radio with a different screen, rasterized with resvg |
 | `site/rfoundrysite/tmpl.py`, `site/templates/` | Page markup (below) |
@@ -205,6 +229,11 @@ flasher, the Codeplug Editor and the Tools page get their strings from the same 
 reasons) is English at its source; a catalog can override it with `feature.<SWITCH>.title`, `feature.<SWITCH>.help`,
 `variant.<id>.title`, `variant.<id>.summary` or `group.<slug>`.
 
+A page embeds only the keys under the prefixes its builder gives `subset()` in `site/rfoundrysite/build.py`. A module
+several pages import (`flasher/dom.js`, `flasher/link.js`) asks for its own keys, so a page that imports one needs
+those prefixes too, or the visitor sees the key itself (#938). `site/tests/i18n_test.py` follows each page's imports
+and fails when a key written out in a `t()` call is not embedded; a key built from a variable is not checked.
+
 | `languages.json` field | Meaning |
 |---|---|
 | `code` | The URL prefix and `<html lang>`: `es`, `pt-BR` |
@@ -277,8 +306,8 @@ photos (the photos stay outside the repository: product photos are not ours to p
   and its body fills the card;
 - exactly one `<rect id="screen" x y width height/>`, black, transform-free and not covered by anything, on the
   display's visible area, with the aspect ratio of the radio's gallery (5:4 for 160x128 and 160x120i5, 22:31 for
-  240x320i10x5). A radio without a display (`board.toml` `display = "none"`) has none: its drawing is the radio as it
-  is, and the site shows no screenshots for it;
+  240x320i10x5, 4:3 for 320x240). A radio without a display (`board.toml` `display = "none"`) has none: its drawing is
+  the radio as it is, and the site shows no screenshots for it;
 - for the radio's web control page (`docs/spec/tcp-services.md` 5.1): each key it shows carries `id="key-<name>"`, the
   name being the board's `KEY_*` in lower case without `KEY_` (`key-fn_left`); the channel knob `id="encoder"` and a
   drawn LED `id="led"`. Keys whose shape doesn't match a key (a d-pad drawn as one piece) get transparent hit rects

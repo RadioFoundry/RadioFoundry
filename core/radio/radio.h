@@ -58,13 +58,17 @@ typedef enum {
 // key in band: HWOPT while a hardware option still needs a person's answer (board_hwopt_pending, hal_hwopt.h),
 // otherwise REFUSED. BENCH: the debug link's air interface bench holds the modem (CONFIG_AIR_RAW). TRUNK: a trunked
 // channel gave no voice channel (RADIO_TRUNK_WHY_* in radio_p25_view_t.twhy or radio_t3_brief_t.why says why). AIR_NO_TX: the board's air interface receives this
-// mode's profile but can't transmit it (NXDN at a rate the provider only receives)
+// mode's profile but can't transmit it (NXDN at a rate the provider only receives). Data only (radio_view_t data_deny,
+// packet_deny), never PTT: NOT_DMR the channel isn't DMR, DATA_ENCRYPTED the channel's encryption has no form for
+// packet data (text, positions), so none is sent; signaling still goes
 typedef enum {
 	TXDENY_NONE, TXDENY_RX_ONLY, TXDENY_BAND, TXDENY_TIMEOUT, TXDENY_NO_FREQ, TXDENY_MODE,
 	TXDENY_NO_CODEC, TXDENY_NO_DMR, TXDENY_BUSY, TXDENY_NO_REPEATER, TXDENY_REJECTED, TXDENY_HOTSPOT, TXDENY_NO_ID,
 	TXDENY_INHIBIT, TXDENY_BATTERY, TXDENY_AM, TXDENY_BCAST, TXDENY_SFR_RPT, TXDENY_HWOPT, TXDENY_REFUSED,
 	TXDENY_CEASED,	// the system stopped the over (DMR reverse channel)
-	TXDENY_BENCH, TXDENY_TRUNK, TXDENY_AIR_NO_TX,
+	TXDENY_BENCH, TXDENY_TRUNK, TXDENY_AIR_NO_TX, TXDENY_AES_KEY,
+	TXDENY_AES_WAIT,	// AES: the MI reservation is not saved yet (dmrAesSeq_t)
+	TXDENY_NOT_DMR, TXDENY_DATA_ENCRYPTED,
 } tx_deny_t;
 
 // Busy channel lockout (FM): CARRIER refuses PTT while anything is heard on the channel; WRONG_TONE only while a
@@ -243,7 +247,7 @@ typedef enum {
 // radio_roam_view_t.state (= roam_state_t in radio/roam.h)
 enum { RROAM_STATE_OFF, RROAM_STATE_WATCH, RROAM_STATE_SEARCH, RROAM_STATE_LOCKED, RROAM_STATE_SURVEY };
 
-// Roaming for the screens and the debug link
+// Roaming for the screens: what they show, in every view copy (radio_view_t.roam)
 typedef struct {
 	bool zone_on;		// the current zone is a roaming zone
 	uint8_t state;		// roam_state_t: 0 off (not active here), 1 watch, 2 search, 3 locked
@@ -255,20 +259,25 @@ typedef struct {
 	uint8_t home;		// the site the user picked
 	int16_t rssi_dbm;	// the current site's average, 0 = unknown
 	bool weak;		// that average is below the threshold
-	uint32_t searches, roams, stays, aborts, probes, triggers;
+	uint8_t visit;		// the site a survey visit or search is on, 0xFF = none
+	uint8_t win_conf;	// the shared beacon window: 0 unknown, 1 from one beacon, 2+ confirmed
+	uint8_t confirm;	// a confirm visit planned to this site + 1, 0 = none
+	uint32_t roams;		// moves to another site
+} radio_roam_view_t;
+
+// ... and the rest, for the debug link: radio_with_roam_detail, one copy (the view itself is copied by every task)
+typedef struct {
+	uint32_t searches, stays, aborts, probes, triggers;
 	uint16_t site_number[RADIO_ROAM_SITES];	// codeplug channel numbers
 	int16_t site_rssi[RADIO_ROAM_SITES];	// last measurement (the current site: its average), 0 = none
 	// The survey (docs/spec/dmr-roaming.md 4.8 - 4.10)
-	uint8_t visit;		// the site a survey visit or search is on, 0xFF = none
-	uint8_t win_conf;	// the shared beacon window: 0 unknown, 1 from one beacon, 2+ confirmed
 	uint32_t win_next_ms;	// ms until the next window, 0 = not known
-	uint8_t confirm;	// a confirm visit planned to this site + 1, 0 = none
 	uint32_t surveys, visits, cuts, beacons, confirms;
 	int16_t site_surv[RADIO_ROAM_SITES];	// the survey's average, 0 = none / not heard
 	uint16_t site_age_s[RADIO_ROAM_SITES];	// s since the survey measured it, 0xFFFF = never
 	uint32_t site_phase_ms[RADIO_ROAM_SITES];	// its last beacon's start in the interval (ms), UINT32_MAX = unknown
 	uint16_t site_fresh16;	// bit i: site i's survey data is fresh
-} radio_roam_view_t;
+} radio_roam_detail_t;
 #endif
 
 #if CONFIG_DMR_TRUNK
@@ -427,12 +436,41 @@ typedef struct {
 } radio_t3_view_t;
 #endif
 
+#if CONFIG_RADIO_DETOUR
+// A detour (docs/spec/debuglink.md 7.4): temporary settings the radio reverts by itself at a deadline. armed while one
+// runs; the rest is the last detour's summary, taken at its return
+typedef struct {
+	bool armed;		// the home state is kept, settings saves are held, the backstop runs
+	bool returning;		// the return waits for a transmission to end
+	bool restored;		// the last return found the home position, frequencies and settings back
+	uint8_t why;		// RADIO_DETOUR_WHY_*: what ended the last detour
+	uint16_t count;		// detours ended since start
+	uint8_t mode;		// radio_mode_t in force just before the last return
+	uint32_t rx_hz;		// ... and the receive frequency
+	uint32_t ms;		// the last detour's length
+	uint32_t rx_ms;		// ... its time receiving (RS_RX), and the receptions
+	uint16_t rx_count;
+	uint16_t tx_count;	// ... transmissions (RS_TX), refused ones (RS_TX_DENIED)
+	uint16_t tx_denied;
+	uint32_t tx_ms;
+	int16_t rssi_max;	// ... the strongest RSSI while receiving, dBm (0 = none)
+} radio_detour_view_t;
+
+#define RADIO_DETOUR_WHY_ASKED		1	// the debug link's deadline or its RETURN
+#define RADIO_DETOUR_WHY_BACKSTOP	2	// the radio core's own deadline: the debug link didn't end it in time
+#endif
+
 #define RADIO_LED_GREEN		0x01u	// radio_view_t.leds
 #define RADIO_LED_RED		0x02u
 
 typedef struct {
 	radio_state_t state;
 	uint8_t tx_deny;	// tx_deny_t, while RS_TX_DENIED
+	// Why the channel can't send DMR data now (tx_deny_t, TXDENY_NONE: it can), asked before a send so the user sees
+	// the reason instead of a send that never went: data_deny for signaling (radio check, call alert), packet_deny for
+	// packet data (text, positions), which the channel's encryption can also hold back
+	uint8_t data_deny;
+	uint8_t packet_deny;
 	uint8_t leds;		// RADIO_LED_* bits: what the radio core drives its LEDs to (board.power->led)
 	bool vfo;		// tuning a frequency by hand rather than a channel
 	uint8_t vfo_index;	// which VFO: 0, or 1 the second (dual watch gives each channel its own)
@@ -445,11 +483,16 @@ typedef struct {
 	uint8_t power;		// effective board power level index
 	bool temporary;		// a temporary change (P7) is in effect on this channel
 	uint8_t temp;		// which settings are temporary changes: RADIO_TEMP_* bits (temporary == (temp != 0))
+	uint8_t split;		// talkaround or reverse for now (RADIO_SPLIT_*, radio-features.md 6.3): ch has the
+				// frequencies and tones in effect, the channel keeps its own; temporary is set with it
+	bool split_ok;		// a duplex channel: radio_req_split can change split
 	uint8_t squelch;	// 0 = open .. 9 = tight
 	bool monitor;		// squelch held open by the user
 	bool tone_ok;		// the RX tone or code is heard (debounced; true when the channel has no RX tone)
 	int16_t rssi_dbm;
 	uint8_t noise;
+	uint8_t sql_close;	// polls over the close line the squelch's last close took (1 or 2 as a carrier goes, more
+				// after a voice peak hold); 0 none yet
 	uint32_t tx_elapsed_ms;	// time in TX, while RS_TX
 	bool tx_auto;		// that TX is the radio's own, not the user's: a data list (ARS, an ACK), a roaming probe, an
 				// APRS beacon. It doesn't light the screen (radio_view_wakes)
@@ -464,6 +507,7 @@ typedef struct {
 				// mode instead); 0 none. Set at power-up only
 	codeplug_source_t source;
 	bool hotspot;		// the radio is an MMDVM hotspot: the host link drives the modem, channel keys are off
+	uint8_t hs_power;	// the board power level the hotspot keys, while hotspot
 	// Scan (CONFIG_SCAN; all 0 otherwise)
 	uint8_t scan;		// scan_kind_t: 0 off, 1 zone, 2 VFO, 3 dual watch
 	uint8_t scan_phase;	// scan_phase_t: listen, probe, hold, resume, paused
@@ -498,7 +542,7 @@ typedef struct {
 	uint8_t volume_src;	// radio_volume_src_t: where that level comes from
 	uint8_t volume_step;	// the stored step (0..RADIO_VOLUME_MAX); in force when volume_src is RVOL_SOFT
 	int8_t volume_override;	// the debug link's step in force over the knob (RVOL_OVERRIDE), -1 = none
-	int8_t volume_knob;	// the volume knob's position 0..100 % in force or not, -1 = none read
+	int8_t volume_knob;	// where the volume knob is, 0..100 %, even when it isn't setting the volume; -1 = not read
 	// Air band (CONFIG_AM_RX; docs/spec/airband-and-broadcast.md 3): the receiver demodulates AM on this channel or
 	// VFO frequency (an FM channel in 108-137 MHz on a radio that can); receive only. noise then holds the AM
 	// squelch's value from the RSSI (radio/radio_am.h)
@@ -524,6 +568,9 @@ typedef struct {
 #if CONFIG_DMR_TRUNK
 	radio_t3_brief_t t3;
 #endif
+#if CONFIG_RADIO_DETOUR
+	radio_detour_view_t detour;
+#endif
 } radio_view_t;
 
 // view.temp bits
@@ -535,6 +582,12 @@ typedef struct {
 #define RADIO_TEMP_TS		0x20u	// DMR timeslot (radio_req_dmr_timeslot)
 #define RADIO_TEMP_CC		0x40u	// DMR color code (radio_req_dmr_color_code)
 #define RADIO_TEMP_MODE		0x80u	// FM <-> DMR <-> P25 <-> NXDN (radio_req_mode)
+
+// view.split: on a duplex channel, a transmit and receive frequency other than the channel's, for now
+#define RADIO_SPLIT_OFF		0u	// the channel's own: through the repeater
+#define RADIO_SPLIT_TALKAROUND	1u	// transmit on the receive frequency, the FM TX tone the RX tone
+#define RADIO_SPLIT_REVERSE	2u	// the two frequencies and FM tones swapped
+#define RADIO_SPLIT_COUNT	3u
 
 // Which tone radio_req_tone sets
 #define RADIO_TONE_TX		0x01u
@@ -566,11 +619,28 @@ bool radio_get_zone_pos(uint16_t *zone, uint16_t *pos, uint16_t *size);
 // must be short and take no other lock
 void radio_with_t3_view(void (*fn)(const radio_t3_view_t *x, void *ctx), void *ctx);
 #endif
+#if CONFIG_DMR_ROAMING
+// Roaming's detail (radio_roam_detail_t) to fn, under the view's lock: fn formats it, keeps no pointer
+void radio_with_roam_detail(void (*fn)(const radio_roam_detail_t *d, void *ctx), void *ctx);
+#endif
 // Bumped on every visible change, so the UI can redraw only when needed
 uint32_t radio_view_serial(void);
 
 // Requests taken by the radio task, and lost to a full queue, since start-up
 void radio_req_stats(uint32_t *handled, uint32_t *dropped);
+#if CONFIG_RADIO_DETOUR
+// A detour (docs/spec/debuglink.md 7.4). Mark: keep the home state (position, temporaries, talk target, the P25 and
+// NXDN settings), hold the settings saves and arm the backstop backstop_ms from now (a detour already armed: only the
+// backstop moves). Refused, so view.detour.armed stays false, while settings wait for their save or in hotspot mode.
+// Return: everything back as marked, the held settings changes dropped; while transmitting, at the transmission's end
+// (the PTT is released first). Both posted with a wait: a dropped return would leave the deadline to the backstop
+#define RADIO_DETOUR_MARK	1
+#define RADIO_DETOUR_RETURN	2
+bool radio_req_detour(uint8_t op, uint32_t backstop_ms);
+// The published view.detour.armed, without copying the view
+bool radio_detour_armed(void);
+void radio_get_detour(radio_detour_view_t *d);	// just the view's detour, for a caller short of stack
+#endif
 
 // Requests (queued, handled by the radio task)
 void radio_req_channel_step(int8_t dir);	// next / previous channel in the zone, wraps
@@ -612,6 +682,9 @@ void radio_req_monitor_held_up(void);
 void radio_req_power(int8_t dir);		// temporary change of power level, wraps
 void radio_req_squelch(int8_t dir);
 void radio_req_clear_temporary(void);		// BACK on Home: revert temporary changes
+// Talkaround, reverse or the channel's own frequencies (RADIO_SPLIT_*), a temporary change on a duplex channel
+// (view.split_ok). Refused while transmitting
+void radio_req_split(uint8_t split);
 void radio_req_retune(void);			// tune again now, or after the transmission (the reference trim changed)
 void radio_req_reload(void);			// the settings' preferences changed (squelch, master power, DMR ID)
 // FM bandwidth and sub-audio. On a channel these are temporary changes (P7); in the VFO they change the VFO itself.
@@ -727,7 +800,7 @@ bool radio_dtmf_ready(void);
 #define RADIO_VOLUME_DEFAULT	8
 #define RADIO_VOLUME_KNOB	0xFF	// the debug link's "back to the knob" (and, with no knob, back to the default)
 typedef enum {
-	RVOL_NONE,		// the board has no hook: the volume works in analog hardware (the MCU can't set it)
+	RVOL_NONE,		// no hook: an analog volume the MCU can't set (it may still read the knob)
 	RVOL_KNOB,		// the MCU reads the knob and passes it on
 	RVOL_SOFT,		// no knob: the stored step
 	RVOL_OVERRIDE,		// a knob radio with the debug link's level in force
@@ -739,8 +812,8 @@ void radio_req_volume_override(int8_t step);
 // Hold the level in force and ignore the knob (the keys are locked), or follow the knob again: it takes the knob's
 // level at once. RAM only. Does nothing without a knob
 void radio_req_volume_hold(bool hold);
-// Whether the MCU reads a volume knob (the level follows it): Settings > Key lock > Knob when locked is shown only then
-bool radio_volume_knob(void);
+// Whether the level follows a volume knob the MCU reads: Settings > Key lock > Knob when locked is shown only then
+bool radio_volume_follows_knob(void);
 bool radio_volume_soft(void);
 // Whether the MCU can set the speaker level at all (the board has the hook): knob radios accept an override
 bool radio_volume_settable(void);

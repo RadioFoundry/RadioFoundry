@@ -44,7 +44,9 @@ test_dmr_tx_permit_before_key: a 3 s over plays the talk permit (beep.played gre
 three voice LC headers from us that decode, each within 1.5 dB of the over's median burst level, with no burst 2 dB or
 more under it. On a board that holds its beeps off the air (the HR_C7000 TX gate, its "pg" diagnostics line) the
 permit plays before the key-up, and the gate closed (g + 1) and never found the beep still sounding (l) or ring play
-on (ra). Other boards play it once the voice is on air (radio-features.md 4), so the over must be whole around it.
+on (ra). Other boards play it once the voice is on air (radio-features.md 4), so the over must be whole around it, and
+the mic the board hands the vocoder is muted while it plays (the speaker reaches the mic, issue 532): at least
+PERMIT_MUTED_BLOCKS blocks of the over went out as silence (voice.tx_mic_muted).
 
 test_dmr_privacy_tx: Motorola basic privacy key 1 loaded (RADIO op 19), a 3 s over: every voice LC header and
 terminator from us that the SDR or the bench modem decoded carries the privacy service option (so & 0x40), every
@@ -406,10 +408,46 @@ def _gate(radio):
     return {"g": int(m.group(1)), "l": int(m.group(2)), "ra": int(m.group(3))} if m else None
 
 
+def _speaker_released(radio, timeout=3.0):
+    """A board's speaker path line ("spk a<amplifier> o<FM audio open> p<PCM route> r<ring play>") once the PCM route
+    is off, or the last one read after timeout s (the beeps after an over hold the route a few blocks), as a dict; None
+    on a board without the line. The talk permit's own stream once left the route on when the voice stream took over,
+    and the amplifier with it, until the radio left DMR."""
+    import re
+    end = time.monotonic() + timeout
+    while True:
+        line = rfoundry_hil.find(rfoundry_hil.diag_lines(radio), "spk ")
+        m = re.fullmatch(r"spk a(\d) o(\d) p(\d) r(\d)(?: .*)?", line.strip()) if line is not None else None
+        if m is None:
+            return None
+        spk = dict(zip("aopr", map(int, m.groups())))
+        if spk["p"] == 0 or time.monotonic() >= end:
+            return spk
+        time.sleep(0.5)
+
+
 PERMIT_LEVEL_DB = 1.5     # a header's level against the over's median (a beep on air or a late gate would dent it)
+PERMIT_MUTED_BLOCKS = 6   # the permit's blocks after its first (7 x 20 ms), at least: its echo after it adds 3 more
 
 
 @pytest.mark.feature("beep")
+@pytest.mark.feature("dmr_voice")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+def test_host_link_idle_after_tx(radio, sdr_bench, pytestconfig):
+    """An over leaves the host link in idle mode. Where the host UART's RXD is also the PTT line a transmit burst can
+    arrive as a character with a line error (docs/spec/gotchas.md 2.13), and one handed to the protocols put the link
+    in CPS mode."""
+    _dmr_tx_setup(radio, pytestconfig)
+    radio.wait_for(lambda v: v.get("hostlink") == "idle", timeout=12, sections=("hotspot",),
+                   what="host link idle before the over")
+    with sdr_bench.lease():
+        radio.ptt_for(2.0)
+        radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
+    mode = radio.link.view(["hotspot"]).get("hostlink")
+    assert mode == "idle", f"host link mode {mode!r} after the over"
+
+
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_or_modem
@@ -418,20 +456,39 @@ def test_dmr_tx_permit_before_key(radio, sdr_bench, pytestconfig):
     that decode, each at the over's level (within PERMIT_LEVEL_DB of the median burst), and no burst more than 2 dB
     below it. A board that holds its beeps off the air (CAP_BEEP_NOT_ON_AIR, the HR_C7000 TX gate) plays it before it
     keys (docs/spec/dmr-modem.md): the gate closes once and never finds the beep still sounding or ring play on. A
-    board without the gate (no "pg" line) plays it with the voice on air."""
+    board without the gate (no "pg" line) plays it with the voice on air, the mic muted meanwhile (the speaker
+    reaches the mic): voice.tx_mic_muted counts the blocks sent as silence."""
     gate = _gate(radio)
     freq, cc, _, d = _dmr_tx_setup(radio, pytestconfig)
     own = int(d["dmr.own_id"])
-    played = int(radio.view().get("beep.played", 0))
-    sdr, heard = _over(radio, sdr_bench, freq, cc, 3.0, "hil_dmr_permit")
-    after = _gate(radio)
-    played = int(radio.view().get("beep.played", 0)) - played
+    # A knob turned down drops the beep before it is counted (test_radio_features.py): hold a volume for the over
+    knob_down = radio.view(["features"]).get("volume.sent") == "0"
+    if knob_down:
+        radio.link.volume(3)
+    try:
+        played = int(radio.view().get("beep.played", 0))
+        sdr, heard = _over(radio, sdr_bench, freq, cc, 3.0, "hil_dmr_permit")
+        after = _gate(radio)
+        played = int(radio.view().get("beep.played", 0)) - played
+    finally:
+        if knob_down:
+            radio.link.volume("knob")
     print(f"beep.played +{played}; gate {gate} -> {after}")
     assert played >= 1, "no beep played for the over: is Settings > Talk permit off?"
     if gate is not None:
         assert after["g"] - gate["g"] >= 1, "the TX gate never closed for the over"
         assert after["l"] == gate["l"], f"the key-up found the beep still sounding ({gate['l']} -> {after['l']})"
         assert after["ra"] == gate["ra"], f"ring play was on while the gate was closed ({gate['ra']} -> {after['ra']})"
+    else:
+        muted = radio.view(["dmr"]).get("voice.tx_mic_muted")
+        print(f"voice.tx_mic_muted {muted}")
+        if muted is None:
+            warnings.warn("older firmware without voice.tx_mic_muted: the mic gate is not judged")
+        else:
+            assert int(muted) >= PERMIT_MUTED_BLOCKS, \
+                f"{muted} mic blocks muted for the permit: the speaker's beep reaches the air through the mic"
+    spk = _speaker_released(radio)
+    assert spk is None or spk["p"] == 0, f"the PCM speaker route stayed on after the over (amplifier {spk['a']})"
 
     bursts = sdr.get("bursts", [])
     ours = [b for b in bursts if (b.get("lc") or {}).get("src") == own]

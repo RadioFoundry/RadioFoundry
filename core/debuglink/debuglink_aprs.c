@@ -20,21 +20,6 @@ static const char *word(uint8_t v, const char *const *names, uint8_t n)
 	return v < n ? names[v] : "?";
 }
 
-static unsigned deg_int(int32_t e7)
-{
-	return (unsigned)((e7 < 0 ? -(int64_t)e7 : e7) / 10000000);
-}
-
-static unsigned deg_frac(int32_t e7)
-{
-	return (unsigned)((e7 < 0 ? -(int64_t)e7 : e7) % 10000000);
-}
-
-static void deg(dl_text_t *t, const char *key, int32_t e7)
-{
-	dl_text(t, "%s=%s%u.%07u\n", key, e7 < 0 ? "-" : "", deg_int(e7), deg_frac(e7));
-}
-
 static void view_settings(dl_text_t *t)
 {
 	static const char *const vias[] = { "rf", "dmr", "both" };
@@ -50,7 +35,8 @@ static void view_settings(dl_text_t *t)
 		"set.aprs_power=%u\n", c.boot, c.level, c.txdelay, word(c.via, vias, 3), (unsigned)c.dmr_dst, c.power);
 	dl_text(t, "set.aprs_dmr_udt=%u\nset.aprs_kiss=%u\nset.aprs_rx=%u\nset.aprs_igate=%u\n",
 		c.dmr_udt, c.kiss, c.rx_on, c.igate);
-	dl_text(t, "set.aprs_igate_tx=%u\nset.aprs_digi=%u\nset.aprs_to_is=%u\n", c.igate_tx, c.digi, c.to_is);
+	dl_text(t, "set.aprs_igate_tx=%u\nset.aprs_digi=%u\nset.aprs_to_is=%u\nset.aprs_mute=%u\n", c.igate_tx, c.digi, c.to_is,
+		c.mute);
 }
 
 void debuglink_view_aprs(uint8_t part, dl_text_t *t)
@@ -73,8 +59,8 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
 		(unsigned)v.freq_hz);
 	dl_text(t, "aprs.pos_src=%s\naprs.pos_valid=%u\n", word(v.pos_src, srcs, 4), v.pos_valid);
 	if (v.pos_valid) {
-		deg(t, "aprs.lat", v.lat);
-		deg(t, "aprs.lon", v.lon);
+		dl_text_deg(t, "aprs.lat", v.lat);
+		dl_text_deg(t, "aprs.lon", v.lon);
 		dl_text(t, "aprs.pos_age_s=%u\n", (unsigned)v.pos_age_s);
 	}
 	dl_text(t, "aprs.next_s=%d\naprs.last_why=%s\naprs.last_ms=%u\naprs.rf_active=%u\n",
@@ -83,9 +69,9 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
 	dl_text(t, "aprs.rf_sent=%u\naprs.rf_failed=%u\naprs.rf_fail=%s\naprs.rf_busy=%u\naprs.dmr_sent=%u\n"
 		"aprs.dmr_failed=%u\n", (unsigned)v.rf_sent, (unsigned)v.rf_failed, word(v.rf_fail, fails, 6),
 		(unsigned)v.rf_busy, (unsigned)v.dmr_sent, (unsigned)v.dmr_failed);
-	dl_text(t, "aprs.rx_frames=%u\naprs.rx_bad=%u\naprs.host_in=%u\naprs.host_out=%u\naprs.host_dropped=%u\n",
-		(unsigned)v.rx_frames, (unsigned)v.rx_bad, (unsigned)v.host_in, (unsigned)v.host_out,
-		(unsigned)v.host_dropped);
+	dl_text(t, "aprs.rx_frames=%u\naprs.rx_bad=%u\naprs.host_in=%u\naprs.host_out=%u\naprs.host_dropped=%u\n"
+		"aprs.txq_dropped=%u\n", (unsigned)v.rx_frames, (unsigned)v.rx_bad, (unsigned)v.host_in,
+		(unsigned)v.host_out, (unsigned)v.host_dropped, (unsigned)v.txq_dropped);
 	dl_text(t, "aprs.igated=%u\naprs.is_to_rf=%u\naprs.digi_sent=%u\naprs.stations=%u\naprs.messages=%u\n",
 		(unsigned)v.igated, (unsigned)v.is_to_rf, (unsigned)v.digi_sent, v.stations, v.messages);
 	dl_text(t, "aprs.msg_pending=%u\naprs.msg_tries=%u\naprs.msg_acked=%u\naprs.rx_listening=%u\n", v.msg_pending,
@@ -96,6 +82,11 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
 	dl_text(t, "aprs.rx_peak=%u\naprs.rx_bits=%u\naprs.rx_hdlc_frames=%u\naprs.rx_fcs_errors=%u\naprs.rx_aborts=%u\n"
 		"aprs.rx_start_fails=%u\n", rs.peak, (unsigned)rs.bits, (unsigned)rs.frames, (unsigned)rs.fcs_errors,
 		(unsigned)rs.aborts, (unsigned)rs.start_fails);
+	uint32_t src_blocks = 0, src_lost = 0;	// the board's receive audio (hal_afsk_t.rx_stats), 0 where not counted
+	if (board.afsk != NULL && board.afsk->rx_stats != NULL) {
+		board.afsk->rx_stats(&src_blocks, &src_lost);
+	}
+	dl_text(t, "aprs.rx_src_blocks=%u\naprs.rx_src_lost=%u\n", (unsigned)src_blocks, (unsigned)src_lost);
 	aprs_msg_t m;	// the newest message received (the inbox is small: its count stops at full)
 	if (aprs_msg_peek(0, &m)) {
 		dl_text_kv_str(t, "aprs.msg_from", m.from);
@@ -167,6 +158,7 @@ static uint8_t set_field(uint8_t field, uint32_t val)
 	case DL_APRS_F_IGATE_TX: c.igate_tx = val != 0; break;
 	case DL_APRS_F_DIGI: c.digi = (uint8_t)val; break;
 	case DL_APRS_F_TO_IS: c.to_is = val != 0; break;
+	case DL_APRS_F_MUTE: c.mute = val != 0; break;
 	case DL_APRS_F_POWER:
 		if (val > board.power_count) {
 			return DL_ST_BAD_ARG;
