@@ -307,10 +307,6 @@ static __attribute__((noinline)) void bt01_cmd(bt01_path_t *p, const uint8_t *rq
 static uint8_t frame[BT01_REPLY_MAX];
 static uint32_t bt_audio_off_ms;	// AT+AUDIO=0 due 12 s after the last voice, as stock (0 none)
 static bool bt_audio_open, bt_spk_on;	// AT+AUDIO=1 / AT+SPKEN=1 sent and not undone
-bool d578uv_bt_mic_keyed(void)
-{
-	return p_bt.on && bt.mic_ptt;
-}
 bool d578uv_bt_linked(void)
 {
 	return p_bt.on;

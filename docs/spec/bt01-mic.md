@@ -3,7 +3,8 @@
 
 Status: on the AT-D578UVIII Plus (board `d578uva`, and `d578uv` where it fits) the BT01 syncs over Bluetooth and on
 the microphone cable. It shows the radio's channel, zone, mode and power and follows changes live. PTT and the mic's
-channel, zone and band keys work. Voice goes both ways, on the cable and over Bluetooth (9). The code is `drivers/input/bt_at/bt01_link.h` (frames) and `boards/d578uv/bt_d578uv.c` (the link).
+channel, zone and band keys work. Voice goes both ways on the cable. Over Bluetooth, received audio plays on the mic;
+the mic's voice doesn't reach the transmitter yet (9). The code is `drivers/input/bt_at/bt01_link.h` (frames) and `boards/d578uv/bt_d578uv.c` (the link).
 
 Facts here come from the serial traffic between a radio and a BT01 (both directions, on the module's UART and on the
 microphone cable), from bench tests on an AT-D578UVIII Plus with a BT01 on its firmware 1.03, and from a study of
@@ -192,11 +193,13 @@ The module carries the mic's audio over its own Bluetooth voice link to its code
 in and gives out as analog. The radio opens and closes that link; the mic never does. What works on the AT-D578UVIII
 Plus (bench and on air, 446.000 FM to a DM-32):
 
-- **Mic to radio.** At the mic's PTT press the radio sends `AT+AUDIO=1` (if the link isn't open) and `AT+MICEN=1`; at
-  its release `AT+MICEN=0`, and `AT+AUDIO=0` 12 s after the last voice. While a BT01 keys, FM uses gain code 4, field
-  0x37: about 17 dB above the hand mic's level, as the module's audio is that much weaker. At the hand mic's level the
-  voice sits under the noise. The RF chip's mic level reading (chip 0 register 0x64) doesn't see the module's audio,
-  so only an on-air check judges this level. Voice reads a little low on the far radio still.
+- **Mic to radio: open.** At the mic's PTT press the radio sends `AT+AUDIO=1` (if the link isn't open) and
+  `AT+MICEN=1`; at its release `AT+MICEN=0`, and `AT+AUDIO=0` 12 s after the last voice. The module answers, but its
+  audio doesn't reach the transmitter: with the radio's wired hand mic unplugged, a far radio hears only a quiet
+  carrier. Voice heard in earlier tests came from the wired hand mic on the bench, which stays live during a BT01
+  key-up; with a raised FM mic level it also fed a nearby radio's speaker back into a howl. Chip 0's GPIO0 (the mic
+  mute) set during the key-up silences the hand mic and leaves nothing. The RF chip's mic level reading (chip 0
+  register 0x64) doesn't see the module either. Where the module's audio enters the radio is the open question.
 - **Radio to mic.** While a signal plays with a BT01 linked: chip 1's GPIO7 sends the received audio to the module,
   the shift register's receive audio gate (0x40) is off, and the radio's own speaker stays off. The mic gets
   `AT+AUDIO=1`, `AT+SPKEN=1` and the tunnel frame `5B 01`, which turns its speaker amplifier on; after the signal

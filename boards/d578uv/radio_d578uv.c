@@ -2531,19 +2531,6 @@ static const uint8_t fm_mic_steps[MIC_GAIN_STEPS + 1][2] = {
 // The FM step, one byte so a change can't pair one row's code with another's field; its row is read at each FM key-up
 // and after each tone. A WX4818N keeps its default level: its steps aren't measured
 static volatile uint8_t fm_step = MIC_GAIN_UNITY;
-// The Bluetooth module's audio is far weaker than a hand mic's: gain code 4, field 0x37 (about 17 dB up) while a BT01
-// keys, the level the stock firmware uses
-static const uint8_t *fm_mic(void)
-{
-	static const uint8_t bt_mic[2] = { 4, 0x37 };
-#if CONFIG_BT_PTT && D578UV_BT01
-	if (d578uv_bt_mic_keyed()) {
-		return bt_mic;
-	}
-#endif
-	(void)bt_mic;
-	return fm_mic_steps[fm_step];
-}
 
 // hal_radio_t.mic_gain: the FM code and field here, the digital modes' codec gain in the baseband's set-up
 static void mic_gain(int8_t db)
@@ -2613,7 +2600,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	}
 	bool uhf = hz > UHF_FROM_HZ;
 	bool wide = bw == RADIO_BW_25K && !air;
-	const uint8_t *mic = fm_mic();
+	const uint8_t *mic = fm_mic_steps[fm_step];
 	superhet_tx_t job = {
 		.hz = hz, .synth_hz = synth_hz(hz), .tone = t != NULL ? chip_tone(t->type) : SUPERHET_TONE_NONE,
 		.tone_value = t != NULL ? t->value : 0, .wide = wide,
@@ -2678,7 +2665,7 @@ static void mic_again(void)
 	} else
 #endif
 	{
-		const uint8_t *mic = fm_mic();
+		const uint8_t *mic = fm_mic_steps[fm_step];
 
 		qa4818_tx_mic(&chip_if, tx_r40, tx_level, mic[0], mic[1]);
 	}
