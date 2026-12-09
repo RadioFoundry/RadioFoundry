@@ -210,7 +210,7 @@ ifeq ($(CONFIG_DMR_PRIVACY),y)
 APP_SRC += core/dmr/dmrPrivacy.c
 endif
 ifeq ($(CONFIG_DMR_AES),y)
-APP_SRC += core/dmr/dmrAes.c
+APP_SRC += core/dmr/dmrAes.c core/dmr/dmrArc4.c
 else
 APP_SRC := $(filter-out core/radio/radio_aes.c,$(APP_SRC))
 endif

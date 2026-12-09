@@ -162,11 +162,15 @@ Ids are only appended and never reused. A kind and a system type that belong tog
 
 A conventional AES channel uses the normal DMR frequencies, contact, color code and timeslot. Its base record is receive-only.
 The type 5 system block starts with one identity byte. Provision each traffic key in the traffic-key family with its
-system index, algorithm 0x25, an eight-bit PI key ID in the low byte of the ID field, and exactly 32 key bytes.
-The channel tag parameter block starts with algorithm 0x25 and the PI key ID. Missing keys inhibit PTT. AES applies
-to voice. The editor keeps them in the system's traffic key table (`aesSystem.traffic`, masked until shown, with
-**Generate** filling a key from `crypto.getRandomValues()`) and omits traffic keys when saving an image without keys. On the radio the AES key row cycles
-through provisioned system number/key ID pairs and None. Save applies the selection.
+system index, its algorithm, an eight-bit PI key ID in the low byte of the ID field, and the key: algorithm 0x25
+(AES-256, [dmr-voice.md](dmr-voice.md) 5.1) with exactly 32 key bytes, or 0x21 (ARC4, 5.2) with exactly 5.
+The channel tag parameter block starts with the algorithm (0x25 or 0x21; another reads as no key) and the PI key ID.
+A missing key, or one of another algorithm or length, inhibits PTT. Encryption applies to voice. The editor keeps the
+keys in the system's traffic key table (`aesSystem.traffic`, masked until shown, with **Generate** filling a key of
+the row's algorithm from `crypto.getRandomValues()`), keeps key IDs unique in a system whatever their algorithm, writes
+a channel's tag with the algorithm of the key it names, and omits traffic keys when saving an image without keys. On
+the radio the AES key row cycles through provisioned system number/key ID pairs (AES-256 first, then ARC4, shown with
+"ARC4") and None. Save applies the selection.
 
 A mode claims an id by adding a row to all three in one change, with its spec: the parameter block, the type's
 system block and channel tail, its targets' address format, its traffic keys' algorithm ids and its radio-wide

@@ -376,7 +376,9 @@ export function modeEntries(m, entries, baseNames = () => new Map(), sizing = fa
 		const src = here && here.kind === c.kind ? here : read && read.kind === c.kind ? read : null;
 		const mod = kindRow(c.kind)?.module;
 		let params = src ? src.params : new Uint8Array(0);
-		if (mod && !(src && sameValue(mod.decode(src.params), c.params))) params = mod.encode(c.params, src?.params ?? null);
+		// a module may write the params with what they depend on elsewhere in the model (effectiveParams)
+		const want = mod?.effectiveParams ? mod.effectiveParams(c) : c.params;
+		if (mod && !(src && sameValue(mod.decode(src.params), want))) params = mod.encode(want, src?.params ?? null);
 		let flags = (src ? src.flags & (0xF0 | TAG.reserved) : 0) | (c.tagTx ? TAG.tx : 0) | (c.baseOwn ? TAG.baseOwn : 0);
 		for (const [k, bit] of Object.entries(mod?.flags ?? {})) flags = c[k] ? flags | bit : flags & ~bit;
 		const fb = fallbackOut(c.fallback, src?.fbChan, src?.fbCheck);
