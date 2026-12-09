@@ -636,6 +636,7 @@ typedef struct {
 	uint8_t satellite_saved_vfo_index;
 	uint16_t satellite_saved_zone, satellite_saved_pos, satellite_saved_channel;
 	uint8_t satellite_saved_mode, satellite_saved_bw;
+	uint8_t satellite_saved_kind;	// the channel's codeplug kind: FM tracking runs as a plain channel (parked())
 	subtone_t satellite_saved_rx_tone, satellite_saved_tx_tone;
 	uint16_t satellite_profile_tx_tone_tenths;
 	uint32_t satellite_restore_rx_hz, satellite_restore_tx_hz;
