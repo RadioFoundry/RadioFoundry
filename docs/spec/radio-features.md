@@ -31,7 +31,7 @@ quick changes therefore never reads back a value from before its own last change
 | `scan_resume` | carrier | time (move on after `scan_hold_s` on a signal, or when it ends), carrier (move on `scan_delay_ms` after it ends), stop (the scan ends on the first signal) |
 | `scan_hold_s` | 5 | time mode's hold |
 | `scan_delay_ms` | 2000 | wait after a signal ends before moving on (a pause between overs) |
-| `scan_dwell_ms` | 150 | listen time per channel with nothing heard (at least 50) |
+| `scan_dwell_ms` | the board's dwell (150) | stored and shown only: the scan uses its board's dwell (`RADIO_SCAN_DWELL_MS`, below), so a board's measured value reaches radios whose settings were saved before it |
 | `scan_priority` | off | zone scan: the start channel again after every 2 others |
 | `scan_beep` | off | a short beep when the scan stops on a signal |
 | `dual_delay_ms` | 1000 | dual watch on one receiver: its wait after a signal ends, in place of `scan_delay_ms` (0-10000; section 2.1) |
@@ -69,10 +69,15 @@ tuned channel or frequency is the core view's as usual.
   screens, the keys) is in [dual-watch.md](../ux/dual-watch.md).
 - **Priority** (zone scan): the start channel again after every 2 others.
 
-Each stop: 50 ms settle (readings from the previous frequency are ignored), then `scan_dwell_ms` listening. A signal
-is "active" when FM squelch opens (with the RX tone if the channel needs one) or DMR plays a call (`dmr.state` rx).
+Each stop lasts the dwell, 150 ms from the retune. Its first 50 ms are the settle: readings then belong to the previous
+frequency and are ignored. A signal is "active" when FM squelch opens (with the RX tone if the channel needs one) or DMR plays a call (`dmr.state` rx).
 A carrier that isn't active yet earns a probe: 350 ms on FM channels that need a tone (CTCSS detection takes 100 to
-250 ms), 700 ms on DMR; other FM channels move on at once. On DMR a carrier is the noise reading at the squelch level
+250 ms), 700 ms on DMR; other FM channels move on at once. These are defaults, as overridable board defines
+(`SCAN_SETTLE_MS`, `RADIO_SCAN_DWELL_MS`, `RADIO_SCAN_FM_PROBE_MS`, `RADIO_SCAN_DMR_PROBE_MS`,
+`RADIO_SCAN_AIR_PROBE_MS`): a board whose receiver was measured on the SDR bench overrides them in its `board.mk`. A value is
+measured, not estimated: the least that catches every call, most of them on the scan's first visit after the key-up,
+plus a margin. It may be slower than the default where the board's receiver decodes more slowly. The scan polls the
+receiver every 25 ms, so a dwell ends on the poll after it: 55, 60 and 75 ms cost the same. On DMR a carrier is the noise reading at the squelch level
 or the signal strength at the DMR scale (level 1 above -112 dBm, 3 dB a level: -100 dBm at the default level; some
 receivers' noise reading doesn't follow a DMR signal, [gotchas](gotchas.md) 17.3). Level 1 is also at least 6 dB above
 the floor: the lowest strength read past the settle on the last 8 stops (the first stop has none), since a strength
@@ -110,7 +115,9 @@ only when there is another channel to go to; it does not run in hotspot mode or 
 ### 2.1 Dual watch
 
 On a radio with one receiver, dual watch alternates it between two channels with the scan's timing (a pseudo dual
-watch). A radio with a second receiver (2.2) hears both at once. `radio_req_dual(ref, sel)` names the two, A and B: each a
+watch), but its own dwell (`RADIO_DUAL_DWELL_MS`): 150 ms, or the board's scan dwell if that is longer. A board's
+measured dwell is for scan stops, and a shorter one wasn't checked for dual watch. A radio with a second receiver (2.2)
+hears both at once. `radio_req_dual(ref, sel)` names the two, A and B: each a
 channel (zone index and position, any zone) or a VFO with its own settings. `ref[sel]` is the selected channel.
 `NULL` stops the watch on the selected channel. The view shows `scan=dual`, and the tuned channel as usual: its
 `zone_index`, `zone_pos` and zone name, or `vfo=1` and `vfo_index`, so the screens can tell which of the two the
@@ -155,7 +162,7 @@ P25 or NXDN call.
 
 ### 2.2 A second receiver
 
-A board with a second receiver sets `board.rx2` (`hal/hal_rx2.h`; the GD-88's second SoC, over the link in
+A board with a second receiver sets `board.rx2` (`hal/hal_rx2.h`; a second SoC, over the link in
 [rx2-link.md](rx2-link.md)). In dual watch the main receiver then stays on the selected channel and the second one gets
 the other. Nothing alternates, and the scan's hold and resume timing aren't used. It takes FM and DMR only: when the
 channel not selected is P25 or NXDN, the main receiver alternates as in 2.1. The view's `rx2` is 1 while this is
@@ -167,7 +174,8 @@ so (the debug link's `dual.both`).
 | Its settings change (a codeplug edit, the squelch) | Sent again every 2 s; the link drops repeats |
 | Audio | The selected channel's always wins. The second receiver has the speaker only while the main one plays nothing (FM squelch closed, no DMR call) and the radio isn't transmitting |
 | PTT | On the selected channel, where the main receiver already is. The second receiver keeps listening; its audio is muted while the radio transmits |
-| It doesn't answer, or isn't on its settings 1.5 s after them | The core falls back to alternating the main receiver (2.1) and tries the second receiver again every 10 s |
+| Talk back (the UI setting, [12-scan.md](../user/12-scan.md)) | A call that ends on the other channel makes it the selected one, so the main receiver retunes there, the second receiver gets the old channel, and PTT answers on the new one. The second receiver never transmits: `hal_rx2_t` has no transmit call, and a receive-only SoC's bands are all `tx = false` |
+| It doesn't answer, or isn't on its settings 1.5 s after them | The core falls back to alternating the main receiver (2.1) and tries the second receiver again every 10 s. PTT, a new selection and talk back work as in 2.1 meanwhile |
 | The watch ends | The second receiver stops and its audio goes off |
 
 `ui_svc_receivers()` is 2 on such a radio, and `ui_svc_dual_rx(pane)` reports each pane's own receiver while the
@@ -326,6 +334,11 @@ Squelch level 0 (always open) and the APRS hold (`RADIO_SQL_CLOSE_POLLS_APRS`) k
 (BK4819 receiver) the tail at the speaker went from 55 ms to 15-35 ms in three calls (measured,
 `test_fm_rx_speaker`); what is left is the poll and the chip's noise reading lag.
 
+A second receiver that runs its own squelch (`hal_rx2.h`) uses the same rule, `radio_squelch_read` and
+`radio_squelch_step` in `radio_squelch.h`: the same open line, hysteresis and fast close, and closing after
+`RADIO_SQL_CLOSE_MS` (50 ms) at whatever rate it polls. `test_fm_rx_speaker_second_receiver` checks its tail at the
+speaker.
+
 ### 3.6 Mic gain
 
 Settings > Talk & listen > Mic gain: a step 0-10, 2 dB a step, 5 = the board's own levels (`core/radio/mic_gain.c`).
@@ -470,9 +483,15 @@ from step 7 to the top). A radio with an analog knob the MCU only reads (`hal_po
 knob adds over 44 % (step 7's percent). A `volume_pcm` board without the hook has beeps follow the volume to the top. This holds for
 FM and DMR beeps alike. On a radio where the MCU sets the volume somewhere the PCM path doesn't pass, the core plays each beep at the
 volume percent last given to the board, capped at `beep_level` (`radio_beep_level`): volume 0 gives no beep. When the DMR voice stream runs, the beep is mixed into it (`ambeVoiceSetMixer`). A DMR call
-leaves that stream running until the radio leaves DMR, so most beeps on a DMR channel are mixed. A mixed beep the
+leaves that stream running until the radio leaves DMR, so most beeps on a DMR channel are mixed. A voice stream that
+takes over from a beep's own stream (the talk permit, then the over) sets the speaker route on its first block: on only
+while a call plays or a beep is mixed. The beep's stream leaves the route as it was, and an amplifier that follows the
+route stayed powered until the radio left DMR. A mixed beep the
 amplifier isn't ready for (more than one lead-in block, below) gets the same lead-in as silence mixed in with the speaker
-routed; otherwise its tone starts in the first block. A beep mixed while the radio transmits (the talk permit, which
+routed. Otherwise a mixed beep with the speaker not routed yet takes one silent lead-in block, so a board that drops its
+speaker queue when the route comes on loses silence, not the tone's start; within `BEEP_ROUTE_HOLD_BLOCKS` (80 ms) after
+the last mixed beep the route is still up and the tone starts in the first block. `beep_mix` keeps the route up for
+those blocks, so a short beep's queued tail plays out. A beep mixed while the radio transmits (the talk permit, which
 sounds once the voice is on air) reaches the microphone through the air: a handheld's speaker sits next to the mic. The
 voice layer mutes the mic for those blocks (`ambeVoiceSetMicGate`, `p25VoiceSetMicGate`, with `beep_mic_echo`): from
 the block after the first mixed one until `BEEP_ECHO_BLOCKS` (3, 60 ms) after the last, the encoder gets silence, so
@@ -558,7 +577,7 @@ hook; `hal_power_t.volume()` says where the level comes from (`radio_volume_src_
 | Override | `radio_req_volume_override(step)` (`RREQ_VOLUME_OVERRIDE`) holds a level over the knob until `-1`; RAM only, so a restart gives the knob back. Without a knob there is nothing to override, and the request changes nothing |
 | Hold | `radio_req_volume_hold(true)` (`RREQ_VOLUME_HOLD`, from the UI's key lock through `ui_svc_volume_hold`) keeps the level in force and ignores the knob; `false` follows the knob again, and its level goes out at once. RAM only; ignored without a knob or under an override |
 | Knob position | `radio_view_t.volume_knob`: the knob's 0..100 % with the same 2 % filter, in force or not (also while held), -1 without a knob the MCU reads. It needs no hook: a board whose `hal_power_t.volume()` reports the position of a knob that sets the level itself has it too. While held, a change shows the unlock hint, as a key does. `radio_volume_follows_knob()` (`UI_FEAT_VOLUME_KNOB`) says whether the level follows such a knob (a hook and a knob); Settings > Key lock > Knob when locked (`UI_SET_KNOB_WHEN_LOCKED`) is shown only then, and a radio without the feature shows no unlock hint for a turn: it can't hold the level |
-| Potentiometer mapping | `core/radio/volume_pot.c` for a board that reads the volume potentiometer on an ADC: two linear segments (min..mid is 0..50 %, mid..max 50..100 %, where mid is the reading at mid-rotation), an optional mute zone at the bottom with 5 counts of hysteresis; without it the position never reads 0. Test: `volumePotTest` |
+| Potentiometer mapping | `core/radio/volume_pot.c` for a board that reads the volume potentiometer on an ADC: two linear segments (min..mid is 0..50 %, mid..max 50..100 %, where mid is the reading at mid-rotation), an optional mute zone at the bottom with 5 counts of hysteresis; without it the position never reads 0. A knob measured at more points (`volume_pot_step_percent`): up to 8 readings at evenly spaced points of the turn, linear between them, read as a number of steps with a hysteresis in percent so a knob resting on a boundary holds its step; the stops give the end steps, the bottom step is 0 %. Test: `volumePotTest` |
 | Beeps | Key and status tones keep their own level (Tone volume, 4) and are mixed at the board's speaker path as before |
 
 **Debug link.** RADIO op 30 (`debuglink.md` 3.8) sets a step 0..16, or `0xFF` for "back to the knob". On a `soft` radio
@@ -584,6 +603,11 @@ radio, whose volume screen does the job. The bar asks for the backlight (`ui_app
 the radio. No new view field: `follow_volume` already filters the knob (2 %, the ends). Tests: `uiFlowTest`
 (`volume_bar_checks`, every display class, a seeded property run), `radioCoreTest` (`test_volume_step_of`), gallery
 `volume_bar`, `volume_bar_call`.
+
+**Decoded voice's gain.** A board whose speaker plays decoded digital voice quieter than its FM sets
+`hal_radio_t.spk_voice_db`: that many dB on DMR's, NXDN's and P25's decoded voice at every step, through the peak limiter
+of 3.6 (`core/dsp/miclimit.h`), so loud speech is held under full scale rather than clipped. The gain goes on before
+beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `p25VoiceTest` (`testSpkVoiceGain`).
 
 ### 4.3 Signaling tones (CONFIG_SIG_TONES)
 
@@ -701,7 +725,9 @@ switch.
 
 `radio_backlight_pct(brightness, idle_ms)`: the UI's brightness, dimmed to a fifth (at least 5 %) after
 `backlight_dim_s` without input, off after `backlight_off_s`, capped at 30 % while the battery is low or critical.
-The UI owns the backlight and calls it; the radio core doesn't drive the backlight itself.
+The UI owns the backlight and calls it; the radio core doesn't drive the backlight itself. A board's keypad light
+(`hal_display_t.set_key_light`) follows it: on only while the backlight is at the set brightness (`batt_key_light`), so
+off when it dims, goes off or is capped on a low battery.
 
 Either time 0 means never: `backlight_dim_s` 0 never dims, `backlight_off_s` 0 never turns the backlight off, so a
 dim time with off 0 dims and stays on. The UI's setting (`UI_SET_BACKLIGHT_S`, Settings > Display > Backlight

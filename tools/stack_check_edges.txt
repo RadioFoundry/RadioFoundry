@@ -30,6 +30,9 @@ file platform/hrc7000/vocoder.c @hrc_codec
 # with the stack doesn't matter
 extern flash_stub 0
 call enter_stub @flash_stub
+# A board's second SoC enters its first stage the same way for an update through the main one (RX2_STUB)
+extern boot_stage 0
+call enter_stage @boot_stage
 
 # A board whose EEPROM glue wraps I2C bus A's locked calls in an i2c_bus_t of its own (boards/gd77/eeprom_gd77.c): the
 # bus calls look like a cycle through i2c_bus_t. Bus A itself is the software master: there is no recursion

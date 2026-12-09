@@ -18,6 +18,8 @@
 //                           [{id, title, text, prepare()}] (string keys; prepare() runs once the install task is set up).
 //                           Optional choices: the shared ways back offered (default again, codec, backup, stock);
 //                           alias: {shared id: id offered in its place}; againText: the reinstall's string key
+//                           Optional iapSuffix(radio): the update-mode symptom's texts in the radio's own form
+//                           (flash.help.s.iap<suffix>, "_<radio id>")
 //   ownsBundle(bundle)      optional: this backend restores the backup bundle with its own view
 //   ownImage(fb, board, data)  optional: splits a user's own image file into {image, codec} (a merged codec slot)
 //   vendorRestore(radio, file, fb)  optional: a restore bundle from the radio's original firmware file (an
