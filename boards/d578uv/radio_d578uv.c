@@ -1479,6 +1479,12 @@ static uint32_t side_if_hz(uint8_t trx, const superhet_spur_t **spur)
 		*spur = !wx_lo ? NULL : wx_rev_b == 3u ? &wx_spur_b_rev3 : &wx_spur_b;
 		return wx_rev_b == 3u ? WX_IF_B_REV3_HZ : WX_IF_B_HZ;
 	}
+	if (IS_WX(trx + 2u)) {
+		// A QA4818N transceiver behind a WX4818N LO (diag "rf qa qa wx wx"): the WX IFs, 49.95 / 46.35 MHz; at the
+		// QA4818N's own IF the side hears about 57 dB low
+		*spur = trx == 0 ? &wx_spur_a : &wx_spur_b;
+		return trx == 0 ? WX_IF_A_HZ : WX_IF_B_HZ;
+	}
 #endif
 	return trx == 0 ? IF_A_HZ : IF_B_HZ;
 }
