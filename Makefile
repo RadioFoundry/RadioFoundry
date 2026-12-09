@@ -79,6 +79,10 @@ MCU_DEFS += $(OPTION_DEFS)
 # Hardware options (hal/hal_hwopt.h): a board that has some says BOARD_HWOPTS := y in its board.mk. The others build
 # none of the code that lists, asks for and stores them
 MCU_DEFS += -DRFOUNDRY_HWOPTS=$(if $(filter y,$(BOARD_HWOPTS)),1,0)
+# APRS receive from the shared PCM stream: a board whose audio tap gives FM receive audio (hal_audio_tap.h
+# AUDIO_TAP_FM_RX) says BOARD_APRS_TAP := y in its board.mk. The others receive through board.afsk and build no stream
+# for APRS (its buffers cost about 6.5 KB of RAM)
+MCU_DEFS += -DRFOUNDRY_APRS_TAP=$(if $(filter y,$(BOARD_APRS_TAP)),1,0)
 # The sixth character of the APRS tocall (APRDF?, docs/spec/aprs.md 4.2): board.toml aprs_tocall, one per radio
 # (tools/boards.py check validates the file; this only reads the value, and refuses a build without a valid one)
 APRS_TOCALL_ID := $(shell sed -n "s/^aprs_tocall[ 	]*=[ 	]*[\"']\([^\"']*\)[\"'].*/\1/p" boards/$(BOARD)/board.toml 2>/dev/null)
@@ -94,7 +98,10 @@ MCU_DEFS += -DAFSK_RATE_MAX=$(AFSK_RATE_MAX)u
 BUILD := build/$(BOARD)$(if $(VARIANT),-$(VARIANT))$(OPTION_SUFFIX)
 TARGET := $(BUILD)/rfoundry_$(BOARD)$(OPTION_SUFFIX)
 
-CORE_DIRS := core/app core/radio core/ui core/input core/codeplug core/settings core/storage
+# The radio core every radio runs. A board that runs none of it (a receiver-only second SoC with its own start-up in
+# its board directory, boards/gd88b) sets CORE_BASE_DIRS empty in its board.mk
+CORE_BASE_DIRS ?= core/app core/radio core/ui core/input core/codeplug core/settings core/storage
+CORE_DIRS := $(CORE_BASE_DIRS)
 ifeq ($(CONFIG_DMR),y)
 CORE_DIRS += core/dmr/call core/dmr/ambe core/dmr/fec
 endif
@@ -147,12 +154,18 @@ endif
 ifeq ($(CONFIG_CRASH_LOG),y)
 CORE_DIRS += core/crash
 endif
+# Core directories only some boards use (BOARD_CORE_DIRS in their board.mk: core/rx2 on a radio with two SoCs)
+CORE_DIRS += $(BOARD_CORE_DIRS)
 ifeq ($(CONFIG_SUPPORT_INFO),y)
 CORE_DIRS += core/support
 endif
 # The storage layer over SPI NAND, for the boards that list it (BOARD_NAND_DIRS in their board.mk)
 ifeq ($(CONFIG_NAND_STORAGE),y)
 BOARD_DIRS += $(BOARD_NAND_DIRS)
+# drivers/flash/nand_store's ID database range, on the boards that build its layer
+ifneq ($(filter drivers/flash/nand_blocks,$(BOARD_NAND_DIRS)),)
+MCU_DEFS += -DNAND_STORE_BLOCKS=1
+endif
 endif
 APP_DIRS := $(CORE_DIRS) $(PLATFORM_DIRS) $(BOARD_DIRS)
 # Sorted: the link order steers LTO's code, and $(wildcard)'s order depends on the make (gotchas 13.10)
@@ -253,7 +266,7 @@ NET_SRC-$(CONFIG_NET_USRP) += core/net/net.c core/usbaudio/usrp_net.c core/usbau
 APP_SRC += $(sort $(NET_SRC-y))
 # The PCM stream shared between the radio's users, a host audio session (USRP) and APRS receive
 MUX_SRC-$(CONFIG_NET_USRP) += core/usbaudio/audio_mux.c core/usbaudio/pcm_slip.c
-MUX_SRC-$(CONFIG_APRS_RX) += core/usbaudio/audio_mux.c core/usbaudio/pcm_slip.c
+MUX_SRC-$(if $(filter y,$(BOARD_APRS_TAP)),$(CONFIG_APRS_RX)) += core/usbaudio/audio_mux.c core/usbaudio/pcm_slip.c
 APP_SRC += $(sort $(MUX_SRC-y))
 # Their text formatting (key=value views, JSON, protocol lines) is the debug link's dl_fmt.c, built here without it.
 # The crash log's summary line uses it too
@@ -262,8 +275,11 @@ ifneq ($(CONFIG_DEBUGLINK),y)
 APP_SRC += core/debuglink/dl_fmt.c
 endif
 endif
+# Single core files a board takes without their whole directory (BOARD_CORE_FILES in its board.mk: the debug link's
+# text, log and crash view files for a second SoC's server, which runs without the debug link)
+APP_SRC += $(sort $(filter-out $(APP_SRC),$(BOARD_CORE_FILES)))	# after every other list: none twice
 
-INCLUDES := $(call TP_INCLUDES,-Ihal -Icore -Idrivers -Iboards/$(BOARD) -Iplatform/$(PLATFORM) -I$(BUILD)/gen $(PLATFORM_INC))
+INCLUDES := $(call TP_INCLUDES,-Ihal -Icore -Idrivers -Iboards/$(BOARD) $(addprefix -I,$(BOARD_INC)) -Iplatform/$(PLATFORM) -I$(BUILD)/gen $(PLATFORM_INC))
 
 # Firmware version: the commit, with -dirty when tracked files differ from it or untracked sources sit in the built
 # directories (both end up in the image). Only the files that use RFOUNDRY_GIT or RFOUNDRY_RELEASE get it, through

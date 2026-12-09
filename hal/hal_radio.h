@@ -111,6 +111,11 @@ typedef struct {
 	// limiter (radio/mic_gain.h), so a shout isn't clipped by it. 0 = as the board gives it. Not P25's yet: its voice
 	// path keeps the step alone
 	int8_t mic_pcm_db;
+	// Optional: dB of gain on decoded digital voice (DMR, NXDN, P25) before it reaches the speaker, for a board whose
+	// speaker path plays it quieter than its FM: a call's speech decodes well under full scale. The core applies it with
+	// a peak limiter (radio/voice_gain.h), so loud speech isn't clipped; beeps mixed in afterwards keep their level.
+	// 0 = as decoded
+	int8_t spk_voice_db;
 	// Optional: the reference oscillator trim, parts per billion (the Freq trim setting, -10000..+10000 in steps of
 	// 100; core/radio/ref_trim.h). Positive raises the reference. It moves receive and transmit together, FM and DMR. Any task may call it. The board applies
 	// it now (false) or at the next tune (true: the caller asks the radio task for one, radio_req_retune). NULL = the

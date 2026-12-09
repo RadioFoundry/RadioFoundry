@@ -50,6 +50,8 @@ static bool cb_speaker_unsent;
 static uint8_t cb_lead;			// silent blocks left before the first frame plays
 static uint32_t cb_call_frames;
 static miclimit_t cb_limit;		// the mic gain's limiter, for the transmission cb_tx_gen
+static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
+static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// p25VoiceSetSpkGainQ8
 
 static p25_voice_stats_t stats;
 static p25_voice_mixer_t mixer;
@@ -297,6 +299,8 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			imbe_dec_init(&dec);
 		}
 		rx_block(spk);
+		// the voice's gain before the beeps are mixed in
+		miclimit_play_block(&cb_spk_limit, LOAD(spk_gain_q8), cb_playing, spk, AUDIO_BLOCK_SAMPLES);
 	}
 	p25_voice_mixer_t mix = LOAD(mixer);
 	if (mix != NULL && mix(spk)) {
@@ -397,6 +401,11 @@ void p25VoiceSetMixer(p25_voice_mixer_t m)
 void p25VoiceSetMicGate(p25_voice_mic_gate_t g)
 {
 	STORE(mic_gate, g);
+}
+
+void p25VoiceSetSpkGainQ8(uint16_t q8)
+{
+	STORE(spk_gain_q8, q8);
 }
 
 const p25_engine_hooks_t *p25VoiceHooks(void)
