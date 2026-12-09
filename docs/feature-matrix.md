@@ -384,7 +384,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Beeps and alert tones | `BEEP` | 8,036 | 2,700 |  |
 | Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | 5,340 | 5,748* | Needs `BEEP` |
 | Vibration alerts (Settings > Sound > Vibrate) | `VIBRATE` | 520* | — | Needs a vibration motor (`hal_power_t.vibrate`): none of these radios has one RadioFoundry drives. On for the DM-1801 Pro. Measured with `CONFIG_SNMP=n`; 236 B with LTO |
-| Over-temperature monitor: a warning at 65 C, a halt and switch-off at 80 C ([radio-features.md](spec/radio-features.md) 5.8) | `THERMAL` | 2,136 | 1,560 | Needs the MCU's die temperature reading (`hal_power_t.temp_c10`); not written for the MD-9600, the HR_C7000 radios and the AT-D578UV. Measured 2026-11-30 on the default builds |
+| Over-temperature monitor: a warning at 65 C, a halt and switch-off at 80 C ([radio-features.md](spec/radio-features.md) 5.8) | `THERMAL` | 2,136 | 1,560 | Needs the MCU's die sensor in `board_t.temp` (`TEMP_KIND_MCU`, [temperature.md](spec/temperature.md) 4); not written for the MD-9600, the HR_C7000 radios and the AT-D578UV. Measured 2026-11-30 on the default builds |
 | Bluetooth PTT and keys: the module's PTT button and its hand mic | `BT_PTT` | — | — | Needs a Bluetooth module on a UART ([build-config](build-config.md)) |
 | GPS receiver: the module driver and its NMEA input (Settings > Location > GPS) | `GPS` | 9,568 | 9,556 | Needs a GPS receiver. Off, DMR GPS Info, LRRP and APRS send the fixed position when one is set ([position](spec/position.md)). The DM-1701 has none from the factory but listens for an owner-fitted one |
 

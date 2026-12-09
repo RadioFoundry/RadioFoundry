@@ -72,6 +72,7 @@ void uvf_speaker_pcm(bool on);
 // Extra analog readings (power_uvf.c)
 uint16_t uvf_mic_level_raw(void);
 int16_t uvf_temperature_c10(void);
+extern const hal_temp_t uvf_temp;	// board_t.temp: the die sensor
 
 // Ops each board file provides (display_uvf.c, input_uvf.c, radio_uvf.c, power_uvf.c)
 extern const hal_display_t uvf_display;

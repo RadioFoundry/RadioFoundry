@@ -935,9 +935,10 @@ A beep or other local PCM alone never sets `rx_open`.
 
 ### 5.8 Over-temperature (CONFIG_THERMAL)
 
-The radio core reads the MCU's die temperature once a second (`hal_power_t.temp_c10`, 0.1 C; `core/radio/thermal.c`
-decides, `radio_sm.c` `thermal_poll` acts). A board without the reading leaves the hook NULL and nothing happens; the
-[feature matrix](../feature-matrix.md) lists which radios have it (`THERMAL`).
+The radio core reads the MCU's die temperature once a second, from the board's sensor of kind `TEMP_KIND_MCU` in
+`board_t.temp` ([temperature.md](temperature.md) 4; 0.1 C; `core/radio/thermal.c` decides, `radio_sm.c` `thermal_poll`
+acts). The monitor does not read the sensor itself: the reading is the framework's. A board without that sensor has no
+reading and nothing happens; the [feature matrix](../feature-matrix.md) lists which radios have it (`THERMAL`).
 
 | Level | Enters | Leaves | What happens |
 |---|---|---|---|
@@ -968,8 +969,8 @@ reset loop from cooking the radio.
 
 #### 5.8.2 Debug link
 
-The `board` section ([debuglink.md](debuglink.md) 3.7) carries `board.mcu_temp_c10` (the board's reading) and the
-monitor's keys: `thermal` (`ok`, `warn`, `halt`), `thermal.c10` (the reading it last acted on), `thermal.warnings`
+The `sensors` section ([debuglink.md](debuglink.md) 3.7) carries the sensor's reading (`sensor.<i>.dc`, kind `mcu`) and,
+after the fan, the monitor's keys: `thermal` (`ok`, `warn`, `halt`), `thermal.c10` (the reading it last acted on), `thermal.warnings`
 (warnings entered since start-up), `thermal.popups` (banners: warnings and reminders), `thermal.halts` (0 or 1),
 `thermal.off` (parked) and `thermal.test` (a test value is in force).
 

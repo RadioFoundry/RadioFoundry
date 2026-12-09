@@ -253,8 +253,8 @@ CONFIG_BATTERY_SAVE ?= $(CONFIG_FM)
 # config.mk); a board without one shows the setting dimmed
 CONFIG_VIBRATE ?= n
 # over-temperature monitor: a warning at 65 C, and at 80 C the transmitter stops and the radio switches off (or parks
-# where it can't), from the MCU's die temperature (hal_power_t.temp_c10; core/radio/thermal.c,
-# docs/spec/radio-features.md 5.8). A board without the reading lists it in BOARD_NOT_WRITTEN
+# where it can't), from the MCU's die temperature (board_t.temp's TEMP_KIND_MCU sensor; core/radio/thermal.c,
+# docs/spec/radio-features.md 5.8). A board without that sensor lists it in BOARD_NOT_WRITTEN
 CONFIG_THERMAL ?= y
 # Bluetooth PTT and keys: the radio's Bluetooth module on a UART, its PTT button and its hand mic's PTT and keys
 # (drivers/input/bt_at, hal_input_t.bt_stats; docs/spec/radio-features.md 3.8). Audio stays with the module and isn't

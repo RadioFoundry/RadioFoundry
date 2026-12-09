@@ -65,7 +65,7 @@ static struct {
 	int status_asleep;	// status() calls while the receiver sleeps (must stay 0)
 	sig_t sig[MAX_SIG];
 	uint16_t battery_mv;
-	int16_t temp_c10;	// the die temperature (hal_power_t.temp_c10)
+	int16_t temp_c10;	// the die temperature (the MCU sensor in board_t.temp)
 	uint8_t mic;
 	bool has_tx_tone;
 	bool has_tail;		// tx_tail starts one (the board's TX tone is DCS)
@@ -203,7 +203,14 @@ static void p_led(uint8_t which, bool on) { hw.led[which] = on; }
 static uint16_t p_battery_mv(void) { return hw.battery_mv; }
 static uint8_t p_battery_pct(void) { return hw.battery_mv >= 7400 ? 50 : 5; }
 static uint8_t p_mic(void) { return hw.mic; }
-static int16_t p_temp(void) { return hw.temp_c10; }
+// The die sensor as board_t.temp lists it (docs/spec/temperature.md); the over-temperature monitor reads it
+static bool p_temp_dc(int16_t *dc)
+{
+	*dc = hw.temp_c10;
+	return true;
+}
+static const hal_temp_sensor_t fake_temp_sensors[] = { { .kind = TEMP_KIND_MCU, .read_dc = p_temp_dc } };
+static const hal_temp_t fake_temp = { .sensors = fake_temp_sensors, .count = 1 };
 static void p_vibrate(uint16_t ms)
 {
 	if (hw.vibes < 8) {
@@ -214,7 +221,7 @@ static void p_vibrate(uint16_t ms)
 }
 static const hal_power_t fake_power = {
 	.led = p_led, .battery_mv = p_battery_mv, .battery_pct = p_battery_pct, .mic_level = p_mic,
-	.vibrate = p_vibrate, .temp_c10 = p_temp,
+	.vibrate = p_vibrate,
 };
 // A mobile that measures its DC input (supply_mv) and has no battery; the battery hooks stay to show they aren't read
 static uint16_t p_supply_mv(void) { return hw.battery_mv; }
@@ -309,6 +316,7 @@ board_t board = {
 	.power_default = 1,
 	.radio = &fake_radio,
 	.power = &fake_power,
+	.temp = &fake_temp,
 	.dmr = &sim_modem,
 	.audio = &fake_audio,
 	.audio_tap = &fake_tap,

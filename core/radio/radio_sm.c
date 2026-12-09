@@ -7,6 +7,7 @@
 #include <string.h>
 #include "board.h"
 #include "radio/voice_gain.h"
+#include "app/temp.h"	// the MCU sensor the over-temperature monitor reads (CONFIG_THERMAL)
 #include "radio/radio_sm.h"
 #include "radio/tones.h"
 #include "settings/settings.h"
@@ -10827,9 +10828,13 @@ static bool thermal_poll(radio_sm_t *sm, uint32_t now_ms)
 		return false;
 	}
 	int16_t c10 = sm->thermal_fake;
-	if (c10 == THERM_NONE && board.power != NULL && board.power->temp_c10 != NULL) {
-		c10 = board.power->temp_c10();
+#if RFOUNDRY_TEMP
+	// The framework's reading (core/app/temp.c) of the MCU's own sensor; the monitor reads it and nothing else
+	int16_t dc;
+	if (c10 == THERM_NONE && temp_kind_dc(board.temp, TEMP_KIND_MCU, &dc)) {
+		c10 = dc;
 	}
+#endif
 	if (c10 == THERM_NONE) {
 		return false;	// no sensor, or no reading yet: the first one is taken as soon as there is one
 	}

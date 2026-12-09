@@ -19,4 +19,4 @@ MCU_DEFS += -DTCP_CONNS=$(TCP_CONNS)
 # wires it to a connector (docs/spec/hardware-dm32.md 3.11)
 BOARD_UNSUPPORTED += USB	# no USB data port: the host link runs on the programming cable's UART
 BOARD_UNSUPPORTED += USB_NETWORK	# no USB data port for the network adapter: PPP on the host UART stands in
-BOARD_NOT_WRITTEN += THERMAL	# no die temperature reading (hal_power_t.temp_c10) is written for the SoC
+BOARD_NOT_WRITTEN += THERMAL	# no MCU die sensor (TEMP_KIND_MCU in board_t.temp) is written for the SoC

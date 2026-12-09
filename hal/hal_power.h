@@ -39,11 +39,6 @@ typedef struct {
 	// supply, such as a mobile; NULL otherwise. Shown only: the battery warnings, charge level and
 	// power-off never act on it (board_volts)
 	uint16_t (*supply_mv)(void);
-	// Optional: the MCU's die temperature in 0.1 C, HAL_TEMP_NONE until the first reading has settled; NULL on a radio
-	// without a sensor. The over-temperature monitor (core/radio/thermal.c, CONFIG_THERMAL) and the debug link read it
-	int16_t (*temp_c10)(void);
 } hal_power_t;
-
-#define HAL_TEMP_NONE	INT16_MIN
 
 #endif

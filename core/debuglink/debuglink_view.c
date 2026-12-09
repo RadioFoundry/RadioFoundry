@@ -608,8 +608,10 @@ static void cps_section(dl_text_t *t)
 }
 
 // The temperature sensors and the fan (docs/spec/temperature.md): each sensor's kind, output in mV and temperature in
-// 0.1 degree C, "-" where the board has none
-static void sensors_section(dl_text_t *t)
+// 0.1 degree C, "-" where the board has none. A CONFIG_THERMAL build adds the over-temperature monitor, which acts on
+// the MCU sensor's reading (radio-features.md 5.8): its level, the reading it last acted on (the test value while one
+// is set), warnings entered, banners shown (warnings and reminders), halts, parked, test value in force
+static void sensors_section(const radio_view_t *v, dl_text_t *t)
 {
 #if !RFOUNDRY_TEMP
 	dl_text(t, "sensor.count=0\nfan.on=-\n");	// not read in this build
@@ -637,22 +639,7 @@ static void sensors_section(dl_text_t *t)
 		dl_text(t, "fan.on=-\n");
 	}
 #endif
-}
-
-// The board's name and its own keys, each prefixed "board." (bring-up readings a HIL test checks; docs/spec/debuglink.md
-// 3.7)
-static void board_section(const radio_view_t *v, dl_text_t *t)
-{
-	char line[80];
-
-	dl_text_kv_str(t, "board.name", board.name);
-	dl_text(t, "board.variant_mismatch=%u\n", board_variant_mismatch() ? 1u : 0u);
-	if (board.power != NULL && board.power->temp_c10 != NULL) {
-		dl_text(t, "board.mcu_temp_c10=%d\n", board.power->temp_c10());	// -32768 until the first reading settles
-	}
 #if CONFIG_THERMAL
-	// The over-temperature monitor (radio-features.md 5.8): its level, the reading it last acted on (the test value
-	// while one is set), warnings entered, banners shown (warnings and reminders), halts, parked, test value in force
 	static const char *const levels[] = { "ok", "warn", "halt" };
 	dl_text(t, "thermal=%s\nthermal.c10=%d\nthermal.warnings=%u\nthermal.popups=%u\n",
 		v->thermal < 3 ? levels[v->thermal] : "?", v->temp_c10, v->thermal_warnings, v->thermal_popups);
@@ -661,6 +648,16 @@ static void board_section(const radio_view_t *v, dl_text_t *t)
 #else
 	(void)v;
 #endif
+}
+
+// The board's name and its own keys, each prefixed "board." (bring-up readings a HIL test checks; docs/spec/debuglink.md
+// 3.7)
+static void board_section(dl_text_t *t)
+{
+	char line[80];
+
+	dl_text_kv_str(t, "board.name", board.name);
+	dl_text(t, "board.variant_mismatch=%u\n", board_variant_mismatch() ? 1u : 0u);
 	for (uint8_t i = 0; board.view_line != NULL && i < 0xFFu && !t->full; i++) {
 		if (!board.view_line(i, line, sizeof(line))) {
 			break;
@@ -787,7 +784,7 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		debuglink_view_watchdog(t);
 		break;
 	case DL_VIEW_BOARD:
-		board_section(v, t);
+		board_section(t);
 		break;
 	case DL_VIEW_RESET:
 		debuglink_view_reset(t);
@@ -811,7 +808,7 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		debuglink_view_audio(t);
 		break;
 	case DL_VIEW_SENSORS:
-		sensors_section(t);
+		sensors_section(v, t);
 		break;
 	case DL_VIEW_T3:
 		debuglink_view_t3(v, t);

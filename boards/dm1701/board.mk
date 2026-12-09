@@ -18,3 +18,5 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=9600u -DGFX_MAX_ROWS=120u
 MCU_DEFS   += -DUVF_LCD_HIDDEN_ROWS=8
 # APRS receives FM audio from the audio tap's stream (Makefile BOARD_APRS_TAP)
 BOARD_APRS_TAP := y
+# Hardware traits (hal/hal_traits.h): the board lists a temperature sensor, the MCU's own (board_t.temp)
+BOARD_TEMP := y

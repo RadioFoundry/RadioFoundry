@@ -114,6 +114,9 @@ const board_t board = {
 	.chip_reg = md380_chip_reg,
 	.hw_line = hw_line,
 	.power = &md380_power,
+#if RFOUNDRY_TEMP
+	.temp = &md380_temp,	// the die sensor: the over-temperature monitor, the sensors view
+#endif
 	.flash = &stm32_spi_flash,
 #if CONFIG_DIAG
 	.diag_line = md380_diag_line,

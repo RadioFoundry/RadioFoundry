@@ -185,11 +185,25 @@ int16_t uvf_temperature_c10(void)
 	return stm32_ts_read_c10(adc_read(CH_TEMP));
 }
 
-// The same for the core (hal_power_t.temp_c10), once the readings have settled
-static int16_t temp_c10(void)
+// The die sensor as board_t.temp lists it (docs/spec/temperature.md): the temperature once the readings have settled.
+// The calibration rule (factory points, TS_CAL1 alone, or the typical slope) is the platform's, stm32_ts_read_c10
+static bool mcu_dc(int16_t *dc)
 {
-	return settled() ? uvf_temperature_c10() : HAL_TEMP_NONE;
+	if (!settled()) {
+		return false;
+	}
+	*dc = uvf_temperature_c10();
+	return true;
 }
+
+static const hal_temp_sensor_t temp_sensors[] = {
+	{ .kind = TEMP_KIND_MCU, .read_dc = mcu_dc },
+};
+
+const hal_temp_t uvf_temp = {
+	.sensors = temp_sensors,
+	.count = sizeof(temp_sensors) / sizeof(temp_sensors[0]),
+};
 
 // Mic level 0..100 for VOX (hal_power_t.mic_level): the raw reading on the 12-bit ADC's 72 dB log scale.
 // Uncalibrated: the VOX thresholds want a bench check
@@ -207,7 +221,6 @@ const hal_power_t uvf_power = {
 	.switch_on = switch_on,
 	.led = led,
 	.mic_level = mic_level,
-	.temp_c10 = temp_c10,
 };
 
 uint16_t uvf_adc_raw(uint8_t ch)

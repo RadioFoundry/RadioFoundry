@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Over-temperature monitor (docs/spec/radio-features.md 5.8): the MCU's die temperature (hal_power_t.temp_c10)
+// Over-temperature monitor (docs/spec/radio-features.md 5.8): the MCU's die temperature (the board_t.temp sensor of kind TEMP_KIND_MCU, docs/spec/temperature.md)
 // against a warning and a halt level, each held for THERM_CONFIRM_MS before it counts, the warning with hysteresis and
 // a reminder while it lasts. Pure logic: the radio core feeds it a reading about once a second and acts on what it
 // returns (CONFIG_THERMAL).
@@ -21,7 +21,7 @@ typedef enum { THERM_EV_NONE, THERM_EV_WARN, THERM_EV_REMIND, THERM_EV_HALT } th
 #define THERM_CONFIRM_MS	3000	// readings at or above a level for this long in a row before it counts
 #define THERM_REMIND_MS		180000u	// the warning again every 3 min while it lasts (no tone)
 #define THERM_PERIOD_MS		1000u	// how often the radio core reads the sensor
-#define THERM_NONE		INT16_MIN	// no reading (HAL_TEMP_NONE)
+#define THERM_NONE		INT16_MIN	// no reading
 
 typedef struct {
 	uint8_t level;		// therm_level_t; THERM_HALT holds until a reset

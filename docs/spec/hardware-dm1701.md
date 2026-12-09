@@ -1469,8 +1469,8 @@ needed. The DM-1701 measured so far (IDCODE revision 0x0009, 1.1) has TS_CAL1 an
 point: the data sheet's typical slope through TS_CAL1 at 30 C, 3.1 counts per C, a little better than the typical slope
 alone and still coarse. A part with neither word plausible (0xFFFF, 0, TS_CAL1 outside 0.6-0.95 V: a clone, 14.1) gets
 the typical slope alone, 943 counts at 25 C (0.76 V and 2.5 mV/C at 3.3 V).
-The debug link says which (`board.mcu_temp_cal=factory`, `one_point` or `typical`, `board.mcu_temp_cal_raw`) and gives the reading
-(`board.mcu_temp_c10`); the diagnostics page shows it in whole degrees. The sensor reads the die, which runs warmer than
+The debug link says which (`board.mcu_temp_cal=factory`, `one_point` or `typical`, `board.mcu_temp_cal_raw`). The board lists the sensor in
+`board_t.temp` (`uvf_temp`, `TEMP_KIND_MCU`), so the reading is in the `sensors` view (`sensor.<i>.dc`); the diagnostics page shows it in whole degrees. The sensor reads the die, which runs warmer than
 the case. The over-temperature monitor acts on it ([radio-features.md](radio-features.md) 5.8).
 
 
