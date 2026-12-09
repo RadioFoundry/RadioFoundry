@@ -8990,6 +8990,58 @@ static void test_p25_conv_wacn_nogo(void)
 
 #endif
 
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+// A board with no PCM path of its own plays P25's voice on the modem's stream (hal_dmr_modem_t.pcm_start): its
+// speaker path opens for the call as for NXDN on a modem that plays the voice, else the amplifier stays shut
+static int16_t *mp_buf;
+static int mp_starts, mp_stops;
+static bool mp_start(int16_t *buf, audio_block_cb_t cb, void *ctx)
+{
+	(void)cb;
+	(void)ctx;
+	mp_buf = buf;
+	mp_starts++;
+	return true;
+}
+static void mp_stop(void) { mp_stops++; }
+
+static void test_p25_modem_pcm(void)
+{
+	const hal_audio_t *audio0 = board.audio;
+	const hal_dmr_modem_t *dmr0 = board.dmr;
+	static hal_dmr_modem_t mp_modem;
+	const radio_p25_view_t *v = &sm.view.p25;
+
+	mp_modem = sim_modem;
+	mp_modem.pcm_start = mp_start;
+	mp_modem.pcm_stop = mp_stop;
+	board.dmr = &mp_modem;
+	board.audio = NULL;
+	mp_starts = mp_stops = 0;
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	CHECK(radio_p25_modem_pcm());
+	req(RREQ_ZONE_POS, 2);
+	run(300);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	far_begin(P25_NAC_DEFAULT, 1001, false, 77);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(600);
+	CHECK(sm.view.state == RS_RX && (v->flags & RADIO_P25_PLAYED) && hw.led[LED_GREEN] && hw.audio);
+	CHECK(mp_starts >= 1);
+	p25_engine_tx_stop(&far_eng);
+	run(600);
+	CHECK(!far_tx && sm.view.state == RS_IDLE && !hw.audio);
+	board.audio = audio0;
+	board.dmr = dmr0;
+	setup_codeplug();
+	start();
+	CHECK(!radio_p25_modem_pcm());
+}
+#endif
+
 #if !CONFIG_IMBE
 // A build without the voice codec (BOARD_NO_PCM): P25 receives, and PTT is refused before anything is queued, since
 // an over would carry only silence
@@ -9031,6 +9083,9 @@ static void test_p25(void)
 	test_p25_leave();
 	test_p25_vfo();
 	test_air_bench();
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	test_p25_modem_pcm();
+#endif
 	// Off P25 for the tests after: an FM channel, nothing of P25 left running
 	setup_codeplug();
 	req(RREQ_RELOAD, 0);

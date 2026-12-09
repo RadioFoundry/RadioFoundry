@@ -126,6 +126,9 @@ void radio_p25_trunk_burst_drop(void);
 #endif
 
 void radio_p25_init(const hal_audio_t *audio);	// the PCM stream the voice plays on
+// The voice plays on the modem's PCM stream (a board with no PCM path of its own): the radio core opens the speaker
+// path for a call, as for NXDN on a modem that plays the voice
+bool radio_p25_modem_pcm(void);
 // The board's air interface can receive P25 (any task): what the UI offers P25 on
 bool radio_p25_fits(void);
 // A channel read from the codeplug, as the radio runs it: a live P25 conventional channel (kind 2), and with

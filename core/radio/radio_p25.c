@@ -200,6 +200,15 @@ static void modem_pcm_tx(bool on)
 #endif
 }
 
+bool radio_p25_modem_pcm(void)
+{
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	return modem_pcm_used;
+#else
+	return false;
+#endif
+}
+
 void radio_p25_init(const hal_audio_t *audio)
 {
 	set = defaults;

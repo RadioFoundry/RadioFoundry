@@ -373,7 +373,8 @@ out, corrupted the last two frames of a 9600 bit/s over.
 A board with no PCM path of its own (`BOARD_NO_PCM`) whose baseband can carry the microphone and the speaker as PCM
 sets `BOARD_MODEM_PCM` ([build-config.md](../build-config.md)). A voice codec on the MCU (P25's,
 [p25.md](p25.md)) then runs on the modem's optional `pcm_start` and `pcm_stop` hooks (`hal_dmr_modem_t`): the chip
-sends each 20 ms microphone block, the callback turns it into a speaker block, and the chip plays that. The driver
+sends each 20 ms microphone block, the callback turns it into a speaker block, and the chip plays that. The radio core
+opens the board's speaker path for a call heard (`radio_p25_modem_pcm`), as for NXDN on a modem that plays the voice. The driver
 accepts `pcm_start` only while its DMR engine is stopped, no playback or recording is on, and the chip is booted; a
 DMR start ends the stream first. A board gives the data memory word of the chip's PCM switch in `pcm_ctl`
 (`sct_dmr_port_t`); 0 means no stream.
