@@ -89,10 +89,11 @@ static int8_t volume(void)
 	return -1;	// the volume knob is analog, on the audio path
 }
 
-// The knob switch reads low for three polls in a row: the radio is being switched off
+// The knob switch reads high for three polls in a row: the radio is being switched off. Low is on, as OpenGD77 reads
+// it (main.c: GPIO_PinRead(GPIO_Power_Switch) != 0 starts the power-off); measured on a GD-77: PTA13 low while it runs
 static bool switch_on(void)
 {
-	if (!k22f_pin_read(PIN_POWER_SWITCH)) {
+	if (k22f_pin_read(PIN_POWER_SWITCH)) {
 		if (off_count < SWITCH_SAMPLES) {
 			off_count++;
 		}

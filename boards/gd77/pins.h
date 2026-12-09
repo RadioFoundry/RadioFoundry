@@ -10,7 +10,7 @@
 
 // Power
 #define PIN_POWER_HOLD		K22F_PIN(K22F_PORT_E, 26)	// high = stay on
-#define PIN_POWER_SWITCH	K22F_PIN(K22F_PORT_A, 13)	// power knob switch, high = on
+#define PIN_POWER_SWITCH	K22F_PIN(K22F_PORT_A, 13)	// power knob switch, low = on (high: switched off)
 
 // Display: UC1701 / ST7567-class 128x64 on a write-only bit-banged serial bus
 #define PIN_LCD_CS		K22F_PIN(K22F_PORT_C, 8)		// low = selected
@@ -75,8 +75,10 @@
 #define PIN_RF_SW4		K22F_PIN(K22F_PORT_C, 13)
 #define PIN_LED_A		K22F_PIN(K22F_PORT_C, 14)	// LED candidates: blinked by indicator patterns
 #define PIN_LED_B		K22F_PIN(K22F_PORT_B, 18)
-#define PIN_IND_C5		K22F_PIN(K22F_PORT_C, 5)		// indicator pair candidate, active low
-#define PIN_IND_C6		K22F_PIN(K22F_PORT_C, 6)		// indicator pair candidate, active high
+// The two audio switches, as OpenGD77 drives them (trx.c, sound.c): what feeds the speaker amplifier, and where the
+// microphone goes
+#define PIN_RX_AUDIO_MUX	K22F_PIN(K22F_PORT_C, 5)		// high: AT1846S -> amplifier (FM); low: HR_C6000 -> amplifier
+#define PIN_TX_AUDIO_MUX	K22F_PIN(K22F_PORT_C, 6)		// low: mic -> AT1846S (FM); high: mic -> HR_C6000 MIC_P (DMR)
 
 // Analog (dedicated pins): ADC0 differential-pair inputs read single-ended
 #define ADC_CH_BATTERY		1u	// ADC0_DP1: battery candidate

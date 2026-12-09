@@ -63,7 +63,11 @@ typedef struct {
 	const at1846s_bw_row_t *bw;	// written in order on a bandwidth change, then reg 0x30 idle
 	uint8_t bw_len;
 	uint16_t ctrl[AT1846S_STATE_COUNT][2];	// reg 0x30 per at1846s_state_t, 12.5 / 25 kHz
-	bool no_mode_tables;		// set_mode writes nothing: the init and bandwidth values serve FM and DMR
+	// The radio's own FM and DMR register sets for set_mode, page 0, in order; NULL: the driver's (5.5)
+	const at1846s_step_t *fm;
+	uint8_t fm_len;
+	const at1846s_step_t *dmr;
+	uint8_t dmr_len;
 	uint16_t (*reg05)(uint32_t hz);	// reg 0x05 for a frequency; NULL: 0x8763
 } at1846s_profile_t;
 

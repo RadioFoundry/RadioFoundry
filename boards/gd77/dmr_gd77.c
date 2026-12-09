@@ -373,6 +373,15 @@ void gd77_dmr_stats(gd77_dmr_stats_t *out)
 	out->rx_crc_err = m.rx_crc_err;
 	out->tx_bursts = m.tx_bursts;
 	out->voice_errors = cnt.voice_errors;
+	for (unsigned i = 0; i < 4; i++) {
+		out->by_class[i] = m.by_class[i];
+		out->by_r5f[i] = m.by_r5f[i];
+	}
+	out->restarts = m.rx_restarts;
+	out->last_r51 = m.last_r51;
+	out->last_data_r51 = m.last_data_r51;
+	out->last_r5f = m.last_r5f;
+	out->last_cc = m.last_cc;
 	gd77_rf_dmr_counters(&out->rf_skipped, &out->rf_unarmed);
 #endif
 }

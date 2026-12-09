@@ -89,6 +89,22 @@ bool gd77_diag_line(uint8_t i, char *buf, uint8_t len)
 			 (unsigned long)m.rx_crc_err, (unsigned long)m.voice_errors);
 		break;
 	}
+	case 13: {	// the chip's received-data reports by class (0x51 bits 1-0) and sync type (0x5F bits 1-0)
+		gd77_dmr_stats_t m;
+		gd77_dmr_stats(&m);
+		snprintf(buf, len, "K%lu/%lu/%lu/%lu S%lu/%lu/%lu/%lu", (unsigned long)m.by_class[0],
+			 (unsigned long)m.by_class[1], (unsigned long)m.by_class[2], (unsigned long)m.by_class[3],
+			 (unsigned long)m.by_r5f[0], (unsigned long)m.by_r5f[1], (unsigned long)m.by_r5f[2],
+			 (unsigned long)m.by_r5f[3]);
+		break;
+	}
+	case 14: {	// the last report's raw 0x51, the last non-voice one's, 0x5F, its color code; receiver restarts
+		gd77_dmr_stats_t m;
+		gd77_dmr_stats(&m);
+		snprintf(buf, len, "r51 %02x d51 %02x 5f %02x cc%u rs%lu", m.last_r51, m.last_data_r51, m.last_r5f,
+			 m.last_cc, (unsigned long)m.restarts);
+		break;
+	}
 	default:
 		return false;
 	}

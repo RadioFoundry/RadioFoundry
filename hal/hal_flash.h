@@ -94,6 +94,13 @@ typedef struct {
 	// Optional (NULL: not known): the chip's ID as init read it, manufacturer << 16 | device (SPI NOR: memory type << 8
 	// | capacity code; SPI NAND: the device byte), 0 when nothing answered. No bus transfer: the support info reads it
 	uint32_t (*jedec)(void);
+	// Optional (NULL: none): RadioFoundry's first start on this flash, for a board whose map puts RadioFoundry's areas
+	// among another firmware's data (the GD-77 with a 1 MB part). With it the core takes a foreign settings region at
+	// start-up (storage_init erases it, as a claim does) instead of waiting for a claim, and calls this whenever the
+	// region holds no record of ours (foreign and just erased, or blank), before it writes the ownership mark. The
+	// board clears what RadioFoundry doesn't use there and keeps what it reads (calibration, codeplug); the settings
+	// region and the journal are the core's. A power cut inside it repeats it at the next start (no mark yet)
+	void (*first_start)(void);
 } hal_flash_t;
 
 #endif

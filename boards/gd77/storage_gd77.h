@@ -39,6 +39,53 @@ const hal_flash_map_t *gd77_storage_map(uint32_t nor_size);
 // the first megabyte
 bool gd77_storage_writable(uint32_t addr, uint32_t len, uint32_t nor_size);
 
+// --- A 1 MB part: the codeplug where the radio's open firmware keeps it (open-firmware-cps.md 3, MK22 row) ---
+// The core sees one flash space: the NOR at 0..0xFFFFF and the EEPROM at GD77_1MB_EE_WINDOW.. (the EEPROM image's usual
+// place). The open-firmware images are the radio's own: EEPROM image = the EEPROM, flash image = the NOR from 0 (custom
+// data at 0, DMR ID database at 0x30000 and 0xB8000, codeplug at 0x7B000). RadioFoundry's settings ring and journal
+// take 0x10000..0x19FFF, which the open firmware leaves to the vendor firmware's data. Everything may be written but
+// the two calibration sectors: OpenGD77's working copy at 0x0F000 and the factory copy at 0x8F000
+#define GD77_1MB_NOR_SIZE	0x100000u
+#define GD77_1MB_EE_WINDOW	0x100000u	// core address of EEPROM byte 0
+#define GD77_1MB_SIZE		(GD77_1MB_EE_WINDOW + GD77_EEPROM_SIZE)
+#define GD77_1MB_SETTINGS	0x010000u	// settings ring, 8 sectors
+#define GD77_1MB_SETTINGS_SIZE	0x008000u
+#define GD77_1MB_JOURNAL	0x018000u	// sector journal, 2 sectors
+#define GD77_1MB_CAL_WORK	0x00F000u	// calibration sectors, never written: OpenGD77's working copy (read first)
+#define GD77_1MB_CAL_FACTORY	0x08F000u	// ... and the factory copy
+#define GD77_EE_KV_AREA		0x00E000u	// RadioFoundry's codeplug settings area in the EEPROM image, 4 KB
+// What the open-firmware CPS tools write, which RadioFoundry reads in place (open-firmware-cps.md 7.1, 7.5)
+#define GD77_1MB_CODEPLUG	0x07B000u	// the codeplug's flash part, to 0x8EE60
+#define GD77_1MB_CODEPLUG_END	0x08F000u
+#define GD77_1MB_IDDB1		0x030000u	// DMR ID database: header and area 1, 256 KB
+#define GD77_1MB_IDDB1_END	0x070000u
+#define GD77_1MB_IDDB2		0x0B8000u	// area 2, to the NOR's end
+#define GD77_1MB_IDDB2_VP	0x090000u	// format 'n': area 2 from the voice prompt header (0x8F400, in the calibration
+						// sector) on
+#define GD77_EE_CP1		0x0080u		// the EEPROM image's two parts
+#define GD77_EE_CP1_END		0x6060u
+#define GD77_EE_CP2		0x7500u		// (holds the EEPROM calibration place 0x7C00, gd77_cal)
+#define GD77_EE_CP2_END		0xB000u
+
+// The 1 MB map, and whether the core may erase or program [addr, addr + len) of its flash space
+const hal_flash_map_t *gd77_storage_map_1mb(void);
+bool gd77_storage_writable_1mb(uint32_t addr, uint32_t len);
+
+// RadioFoundry's first start on a 1 MB part (hal_flash_t.first_start, flash_gd77.c; hardware-gd77.md 6.2): every NOR
+// sector and EEPROM byte RadioFoundry doesn't read is set blank, so nothing of the firmware before it stays. Kept: both
+// calibration sectors, the settings ring and journal (the core's), the codeplug (both EEPROM parts and the flash part)
+// and a DMR ID database with a header RadioFoundry reads ("Id"). Pure, for the tests
+typedef enum {
+	GD77_IDDB_NONE,		// no database: its areas are cleared
+	GD77_IDDB_AREAS,	// areas 1 and 2 kept
+	GD77_IDDB_VP,		// format 'n': area 1 and area 2 in the voice prompt area kept
+} gd77_iddb_kind_t;
+gd77_iddb_kind_t gd77_iddb_kind(const uint8_t header[3]);
+// Whether the first start keeps the NOR sector at addr (4 KB aligned)
+bool gd77_first_start_keeps_sector(uint32_t addr, gd77_iddb_kind_t iddb);
+// The EEPROM ranges the first start clears: range i as [*start, *end); false past the last
+bool gd77_first_start_ee_range(uint8_t i, uint32_t *start, uint32_t *end);
+
 // --- The radio's own logical codeplug space (read only to RadioFoundry) ---
 // Logical addresses 0..0xB1AF are the EEPROM at the same address; 0xB1B0..0x1FFFF are the NOR at logical + 0x70000.
 // The four EEPROM bytes at 0xB1B0 are not logical: they hold the target of an interrupted NOR sector rewrite

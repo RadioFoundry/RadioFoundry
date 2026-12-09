@@ -395,11 +395,42 @@ static void ack(void)
 	send(r, 2);
 }
 
+// W / X 4 on a radio whose board writes a real EEPROM (hal_cps_t.eeprom_write); false: nothing to write that way
+static bool eeprom_write(void)
+{
+	if (board.cps == NULL || board.cps->eeprom_write == NULL) {
+		return false;
+	}
+	uint32_t addr = be32(&req[2]);
+	uint32_t len = be16(&req[6]);
+	if (len > req_len - 8u) {
+		len = (uint32_t)req_len - 8u;	// clipped to what came
+	}
+	storage_lock();
+	bool ok = board.cps->eeprom_write(addr, &req[8], len);
+	storage_unlock();
+	if (ok) {
+		stats.commits++;
+		image_written = true;
+		ack();
+	} else {
+		refuse();
+	}
+	return true;
+}
+
 static void cmd_write(void)
 {
 	uint8_t sub = req[1];
 
-	if (req[0] == 'W') {
+	if (sub == 4 && eeprom_write()) {
+		return;
+	}
+	// On a radio with a real EEPROM (the MK22 family) W is the real write (open-firmware-cps.md 2: qdmr sends W to
+	// radio types 0-4), handled below as X
+	bool mk22 = board.cps != NULL && board.cps->eeprom_write != NULL && board.cps->radio_type != NULL &&
+		    board.cps->radio_type() <= 4u;
+	if (req[0] == 'W' && !mk22) {
 		// The STM32 family's "fake write": acknowledged, nothing done (open-firmware-cps.md 2)
 		if (sub >= 1 && sub <= 4) {
 			ack();

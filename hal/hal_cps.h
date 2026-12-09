@@ -19,6 +19,9 @@ typedef struct {
 	uint32_t rom_size;
 	// Area 10 (flash security registers) by the chip's register address; NULL = area refused
 	bool (*security_read)(uint32_t addr, void *buf, uint32_t len);
+	// W / X 4 (EEPROM write) on a radio with a real EEPROM (the MK22 radios, open-firmware-cps.md 2.2): the EEPROM
+	// image address and the bytes; false refuses. NULL: acknowledged and nothing done (the image is in the flash)
+	bool (*eeprom_write)(uint32_t addr, const void *buf, uint32_t len);
 } hal_cps_t;
 
 #endif

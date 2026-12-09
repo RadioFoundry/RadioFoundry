@@ -404,7 +404,17 @@ static bool cc_known(const dmr_burst_t *b)
 // The slot number is only known through a repeater (CACH) or from the TDMA direct mode sync
 static bool ts_known(const dmr_burst_t *b)
 {
-	return b->ts != 0 && (s.cfg.rmo || b->sync == DMR_SYNC_BS || b->sync == DMR_SYNC_TS1 || b->sync == DMR_SYNC_TS2);
+	// On a direct channel only the TDMA direct mode syncs name a slot. BS sync there (OpenGD77 sends it in simplex:
+	// its HR_C6000 runs in repeater mode, 4:0x10 = 0x6E) has no repeater's CACH behind it, so the modem's number is
+	// its own guess: an OpenGD77 radio on TS2 was heard as TS1 half the time and dropped. OpenGD77 itself ignores the
+	// slot in DMO (HR-C6000.c)
+	if (b->ts == 0) {
+		return false;
+	}
+	if (b->sync == DMR_SYNC_TS1 || b->sync == DMR_SYNC_TS2) {
+		return true;
+	}
+	return s.cfg.rmo;
 }
 
 // A burst of the talker's own copy, not the repeat. TS framing: the slot is in the sync, and the modem numbers the

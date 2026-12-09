@@ -42,6 +42,37 @@ static const at1846s_step_t init_steps[] = {
 	{ 0x30, 0x4006, 10 },
 };
 
+// FM and DMR, as OpenGD77 sets them (AT1846S.c: AT1846FMSettings, AT1846DMRSettings), written after the bandwidth
+// rows. Reg 0x40 bit 0 is the one that matters: set (DMR's low-frequency baseband) the FM receiver's audio output stays
+// silent (RR01: squelch open, amplifier on, nothing heard). FM's 0x58 keeps the AT1846S's de-emphasis on: on the GD-77
+// its audio goes straight to the amplifier, not through the HR_C6000. Left out: 0x44 (the calibration's RX volume and
+// TX gain) and the squelch thresholds 0x48, 0x60, 0x3F that apply_rx_cal writes after these
+static const at1846s_step_t fm_steps[] = {
+	{ 0x33, 0x44A5, 0 },	// AGC number
+	{ 0x41, 0x4431, 0 },	// voice gain (bits 6:0 from the calibration at TX)
+	{ 0x42, 0x10F0, 0 },	// VOX shut threshold
+	{ 0x43, 0x00A9, 0 },	// FM deviation
+	{ 0x58, 0xBC05, 0 },	// filters on, pre- and de-emphasis included
+	{ 0x3A, 0x40CB, 0 },	// modu_det_sel, microphone in
+	{ 0x40, 0x0030, 0 },	// bit 0 clear: FM audio
+};
+
+static const at1846s_step_t dmr_steps[] = {
+	{ 0x15, 0x1100, 0 },	// IF tuning
+	{ 0x40, 0x0031, 0 },	// bit 0 set: low-frequency baseband for 4FSK
+	{ 0x32, 0x4495, 0 },	// AGC target power
+	{ 0x33, 0x45F5, 0 },	// AGC number
+	{ 0x3C, 0x0F1E, 0 },	// peak detect threshold
+	{ 0x3A, 0x00C2, 0 },	// modu_det_sel: no microphone (the HR_C6000 modulates the reference)
+	{ 0x41, 0x4731, 0 },	// voice gain
+	{ 0x42, 0x1036, 0 },	// VOX shut threshold
+	{ 0x43, 0x00BB, 0 },	// deviation
+	{ 0x58, 0xBCFD, 0 },	// filters off
+	{ 0x62, 0x1425, 0 },	// modu_det_th
+	{ 0x65, 0x2494, 0 },	// th_sif
+	{ 0x66, 0xEB2E, 0 },	// rssi_comp, AFC range
+};
+
 // 12.5 / 25 kHz. Page 1 rows are registers 0x86-0x8F and 0x92 (reg 0x7F = 1 selects them)
 static const at1846s_bw_row_t bw_rows[] = {
 	{ 0, 0x15, { 0x1100, 0x1F00 } },
@@ -100,15 +131,19 @@ const at1846s_profile_t gd77_at1846s = {
 	.bw = bw_rows,
 	.bw_len = sizeof(bw_rows) / sizeof(bw_rows[0]),
 	// Reg 0x30: bits 13:12 the bandwidth (00 12.5 kHz, 11 25 kHz), bit 14 xtal_mode, bit 2 pdn_reg, bit 1
-	// chip_cal_en; bit 5 rx_on; transmit sets bits 7:6 (tx_on with bit 7) in both modes
+	// chip_cal_en; bit 5 rx_on; bit 6 tx_on. DMR adds bit 7 (the HR_C6000 modulates the reference, no microphone), FM
+	// doesn't (OpenGD77 trx.c: 0x40 analog, 0xC0 digital)
 	.ctrl = {
 		[AT1846S_STATE_OFF] = { 0x4006, 0x7006 },
 		[AT1846S_STATE_IDLE] = { 0x4006, 0x7006 },
 		[AT1846S_STATE_RX] = { 0x4026, 0x7026 },
-		[AT1846S_STATE_FM_TX] = { 0x40C6, 0x70C6 },
+		[AT1846S_STATE_FM_TX] = { 0x4046, 0x7046 },	// tx_on alone: the AT1846S modulates its microphone input
 		[AT1846S_STATE_DMR_TX] = { 0x40C6, 0x70C6 },
 	},
-	.no_mode_tables = true,
+	.fm = fm_steps,
+	.fm_len = sizeof(fm_steps) / sizeof(fm_steps[0]),
+	.dmr = dmr_steps,
+	.dmr_len = sizeof(dmr_steps) / sizeof(dmr_steps[0]),
 	.reg05 = gd77_at1846s_reg05,
 };
 

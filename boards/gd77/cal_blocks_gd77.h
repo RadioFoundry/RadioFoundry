@@ -12,6 +12,11 @@
 
 #define GD77_CAL_UHF_ADDR	0x7C00u		// EEPROM address of the block for 180 MHz and up
 #define GD77_CAL_VHF_ADDR	0x7C70u		// below 180 MHz
+// Data flash: the UHF block, the VHF one 0x70 on. OpenGD77 reads its copy at 0x0F000 (calibration.c CALIBRATION_BASE,
+// copied there from 0x08F000 once) and keeps it up to date there; the two differ in the reference oscillator's DAC word
+// (field 0x40: RR01 29 at 0x0F000, 1002 at 0x08F000, which put DMR transmissions off frequency). Read in that order
+#define GD77_CAL_NOR_ADDR	0x00F000u
+#define GD77_CAL_NOR_ADDR2	0x08F000u
 #define GD77_CAL_BLOCK		0x70u		// bytes per block: 8 header, 103 field bytes, 1 spare
 #define GD77_CAL_HEADER		8u
 #define GD77_CAL_SPLIT_HZ	180000000u	// the band rule: the UHF block from here up
