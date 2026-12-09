@@ -28,6 +28,7 @@
 #include "mcu_io.h"
 #include "hal_time.h"
 #include "audio/sample_tap/sample_tap.h"
+#include "audio/sample_tap/tap_lend.h"
 #if CONFIG_AIR
 #include "air/air_tap.h"
 #endif
@@ -53,26 +54,19 @@ _Static_assert(sizeof ring_mem.tx <= sizeof ring_mem.rx, "the transmit side fits
 static uint16_t ring_buf[RING_LEN];
 #endif
 
+static const tap_lend_cfg_t lend_cfg = { { PIN_RX_AUDIO }, ADC_RX_AUDIO, ring_buf, RING_LEN };
+
 bool d578uv_rxtap_start(uint32_t hz)
 {
-	static bool pin_ready;
-
-	if (!pin_ready) {
-		mcu_pin_analog(PIN_RX_AUDIO);
-		pin_ready = true;
-	}
-	return sample_tap_rx_start(ADC_RX_AUDIO, hz, ring_buf, RING_LEN);
+	tap_lend_setup(&lend_cfg);
+	return tap_lend_rx_start(hz);
 }
 
 uint16_t d578uv_rxtap_read(int16_t *buf, uint16_t max, radio_mode_t mode)
 {
 	// Not receiving in the reader's mode: what is held goes. The next read starts after the hole, and
 	// d578uv_rxtap_time_us says where
-	if (!d578uv_rx_a(mode)) {
-		sample_tap_rx_flush();
-		return 0;
-	}
-	return sample_tap_rx_read(buf, max);
+	return tap_lend_rx_read(buf, max, d578uv_rx_a(mode));
 }
 
 uint32_t d578uv_rxtap_time_us(void)
@@ -82,7 +76,7 @@ uint32_t d578uv_rxtap_time_us(void)
 
 void d578uv_rxtap_stop(void)
 {
-	sample_tap_rx_stop();
+	tap_lend_rx_stop();
 }
 
 #if CONFIG_AIR
@@ -139,7 +133,7 @@ static const int16_t dec[DEC_TAPS] = {
 #define START_US		1000000u	// ... before the first: the baseband's session still starting
 
 #define ring			ring_mem.tx.ring
-static volatile bool owned;	// the ring's memory is the transmit side's (the receive tap stopped)
+static volatile bool owned;	// the ring's memory is lent to the transmit side (tap_lend_take)
 static volatile uint16_t ring_wr, ring_rd;
 static int16_t hist[DEC_TAPS];
 static uint8_t hist_at, phase;
@@ -198,7 +192,7 @@ static uint16_t tx_write(const int16_t *buf, uint16_t n)
 	if (!d578uv_air_keyed())
 		return 0;
 	if (!owned) {
-		if (sample_tap_rx_running())
+		if (!tap_lend_take())
 			return 0;	// the receive tap still runs
 		ring_rd = ring_wr = 0;
 		owned = true;
@@ -239,6 +233,8 @@ static bool tx_start(void)
 static void tx_stop(void)
 {
 	feeding = false;
+	if (owned)
+		tap_lend_give();
 	owned = false;
 	ring_rd = ring_wr;
 	memset(hist, 0, sizeof(hist));
