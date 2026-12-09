@@ -114,13 +114,20 @@ static const uint16_t sect_word[SECTIONS][5] = {
 	{ 0x1000, 0x9D8A, 0x38D0, 0x1F50, 0x22F2 },
 };
 
-// 0x53 by volume: bits 9:5 the RX gain, the rest picks the coarse step (the upper steps one higher)
-static const uint8_t vol_gain[] = { 0x00, 0x01, 0x03, 0x06, 0x0A, 0x0E, 0x11, 0x13, 0x15, 0x04, 0x07, 0x09, 0x0B,
-				    0x0D, 0x0F, 0x11, 0x13, 0x15, 0x17, 0x19 };
-#define VOL_STEPS	(sizeof(vol_gain) / sizeof(vol_gain[0]))
-#define VOL_COARSE_FROM	9u
+// 0x53 by volume, quietest first: bits 9:5 the RX gain, the rest the coarse step. The VOL_HIGH coarse step is the
+// quieter one: every gain under it plays below the VOL_LOW gains from 0x03 (#1606), so its gains
+// come first. VOL_LOW 0x01 played no sound and is left out
 #define VOL_LOW		0x941Du
 #define VOL_HIGH	0xF41Du
+static const uint16_t vol_word[] = {
+	0x00 << 5 | VOL_LOW,
+	0x04 << 5 | VOL_HIGH, 0x07 << 5 | VOL_HIGH, 0x09 << 5 | VOL_HIGH, 0x0B << 5 | VOL_HIGH, 0x0D << 5 | VOL_HIGH,
+	0x0F << 5 | VOL_HIGH, 0x11 << 5 | VOL_HIGH, 0x13 << 5 | VOL_HIGH, 0x15 << 5 | VOL_HIGH, 0x17 << 5 | VOL_HIGH,
+	0x19 << 5 | VOL_HIGH,
+	0x03 << 5 | VOL_LOW, 0x06 << 5 | VOL_LOW, 0x0A << 5 | VOL_LOW, 0x0E << 5 | VOL_LOW, 0x11 << 5 | VOL_LOW,
+	0x13 << 5 | VOL_LOW, 0x15 << 5 | VOL_LOW,
+};
+#define VOL_STEPS	(sizeof(vol_word) / sizeof(vol_word[0]))
 #define VOL_DIGITAL	0x957Du
 
 static uint32_t mhz(uint32_t hz)
@@ -191,8 +198,7 @@ uint16_t fd6818sh_volume_word(uint8_t v)
 	if (v > 15) {
 		v = 15;
 	}
-	unsigned i = (unsigned)v * (VOL_STEPS - 1u) / 15u;
-	return (uint16_t)(vol_gain[i] << 5 | (i < VOL_COARSE_FROM ? VOL_LOW : VOL_HIGH));
+	return vol_word[(unsigned)v * (VOL_STEPS - 1u) / 15u];
 }
 
 uint8_t fd6818sh_7813_section(uint32_t hz)
@@ -279,12 +285,17 @@ static void gpio_select(fd6818sh_t *dev, uint8_t pin, uint8_t sel)
 	unsigned shift = (pin & 3u) * 4u;
 	uint16_t v = rfbus_read(dev->bus, reg);
 	wr(dev, reg, (uint16_t)((v & ~(0xFu << shift)) | ((uint16_t)sel << shift)));
+	dev->gpio_sel |= (uint8_t)(1u << pin);
 }
 
 void fd6818sh_gpio(fd6818sh_t *dev, uint8_t pin, bool high)
 {
 	if (pin > 7) {
 		return;
+	}
+	// A pin the init gave no function: a plain output first, whatever its select was after the reset
+	if (!(dev->gpio_sel & (1u << pin))) {
+		gpio_select(dev, pin, 0);
 	}
 	// Bits 15:8 enable the outputs, low active
 	uint16_t v = (uint16_t)(dev->r25 & ~((1u << pin) | (1u << (pin + 8u))));
@@ -308,6 +319,7 @@ void fd6818sh_attach(fd6818sh_t *dev, rfbus_t *bus, fd6818sh_role_t role)
 	dev->freq_10hz = 0;
 	dev->state = FD6818SH_STATE_IDLE;
 	dev->r25 = 0;
+	dev->gpio_sel = 0;
 	dev->r7e = 0;
 	dev->r53 = fd6818sh_volume_word(0);
 	dev->tone_hz = 0;
@@ -326,6 +338,7 @@ static void reset_and_table(fd6818sh_t *dev, bool lo)
 {
 	wr(dev, 0x00, 0x8000);
 	wr(dev, 0x00, 0x0000);
+	dev->gpio_sel = 0;
 	rfbus_delay_ms(dev->bus, RESET_MS);
 	TABLE_OR(dev, page0, init_page0);
 	if (lo) {

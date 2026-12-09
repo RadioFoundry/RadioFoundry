@@ -16,6 +16,9 @@
 #include "debuglink/dlog.h"
 #include "hostlink/build_info.h"
 #include "hostlink/hostlink.h"
+#if CONFIG_WATCHDOG
+#include "app/watchdog.h"
+#endif
 #include "hostlink/hostlink_view.h"
 #include "stubentry/stub_entry.h"
 #if CONFIG_HOTSPOT
@@ -805,9 +808,41 @@ static size_t cmd_storage(const uint8_t *req, uint16_t len, uint8_t *out, size_t
 
 // --- dispatch ---
 
-static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+#define LINK_WATCH	(CONFIG_WATCHDOG && CONFIG_CRASH_LOG)	// the tick that acts on it needs both
+#define LINK_WATCH_MIN_S	5u	// a typo must not become a restart loop
+
+#if LINK_WATCH
+static uint32_t link_watch_cause(uint32_t now_ms)
 {
+	return hostlink_port_state(now_ms) | ((parser.bad_crc > 0xFFFFu) ? 0xFFFFu : parser.bad_crc);
+}
+#endif
+
+// A command from either transport: the host port's frames (handle) or over the air (debuglink_dispatch)
+static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+{
+	uint32_t frame_ms = hal_millis();
+
 	switch (cmd) {
+	case DL_CMD_LINK_HOLD: {
+		uint32_t watch_s = (len == 3) ? ((uint32_t)req[1] | ((uint32_t)req[2] << 8)) : 0u;
+
+		if (((len != 1) && (len != 3)) || ((watch_s != 0u) && (watch_s < LINK_WATCH_MIN_S))) {
+			out[0] = DL_ST_BAD_ARG;
+			return 1;
+		}
+#if LINK_WATCH
+		watchdog_link_watch(frame_ms, (req[0] != 0) ? (watch_s * 1000u) : 0u, link_watch_cause);
+#else
+		if (watch_s != 0u) {
+			out[0] = DL_ST_UNAVAILABLE;
+			return 1;
+		}
+#endif
+		hostlink_side_hold(req[0] != 0, frame_ms);
+		out[0] = DL_ST_OK;
+		return 1;
+	}
 	case DL_CMD_PING:
 		out[0] = DL_ST_OK;
 		memcpy(out + 1, req, len);
@@ -900,10 +935,27 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
 	}
 }
 
+// A frame from the host port: the port's owner (a CPS session waiting to answer) and the link watch see the host
+// alive. Only this port's frames: an over-the-air client polling must not keep a dead cable's watch fed
+static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+{
+	uint32_t frame_ms = hal_millis();
+
+	hostlink_side_frame(frame_ms);
+#if LINK_WATCH
+	watchdog_link_busy(true, frame_ms);
+	size_t n = serve(cmd, req, len, out, cap);
+	watchdog_link_busy(false, hal_millis());
+	return n;
+#else
+	return serve(cmd, req, len, out, cap);
+#endif
+}
+
 #if CONFIG_DEBUGLINK_DMRIP
 size_t debuglink_dispatch(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
-	return handle(cmd, req, len, out, cap);
+	return serve(cmd, req, len, out, cap);
 }
 
 static uint32_t reply_gen;

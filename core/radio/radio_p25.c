@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "board.h"
+#include "radio/voice_gain.h"
 #include "radio/radio_p25.h"
 #include "p25/p25_codeplug.h"
 #include "codeplug/codeplug_modes.h"
@@ -157,6 +158,7 @@ void radio_p25_init(const hal_audio_t *audio)
 	nogo_full = false;
 #if CONFIG_IMBE
 	p25VoiceInit(audio);
+	p25VoiceSetSpkGainQ8(radio_voice_gain_q8());
 #else
 	(void)audio;
 #endif
