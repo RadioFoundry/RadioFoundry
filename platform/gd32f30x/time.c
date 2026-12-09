@@ -21,7 +21,7 @@
 static time_fold_t clk;
 
 // Folded up to now; the caller's reads under the same mask
-static void fold(void)
+__attribute__((hot)) static void fold(void)
 {
 	time_fold(&clk, dwt_cycles(clk.last), SystemCoreClock / 1000000u);	// restarted if a debugger stopped it
 }
@@ -34,7 +34,7 @@ void gd32_time_init(void)
 	time_fold_init(&clk, 0);
 }
 
-uint32_t hal_millis(void)
+__attribute__((hot)) uint32_t hal_millis(void)
 {
 	uint32_t primask = __get_PRIMASK();
 	__disable_irq();
@@ -44,7 +44,7 @@ uint32_t hal_millis(void)
 	return ms;
 }
 
-uint32_t hal_micros(void)
+__attribute__((hot)) uint32_t hal_micros(void)
 {
 	uint32_t primask = __get_PRIMASK();
 	__disable_irq();

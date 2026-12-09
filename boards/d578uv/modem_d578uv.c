@@ -89,7 +89,7 @@ static void data_dir(bool out)
 
 // A write: CS low once for the whole transfer; per byte WR low, then the data, then WR high
 // (the chip latches on WR's rise, inferred). No handshake: the boot block's 2048 bytes go out back to back
-static bool hpi_write(const uint8_t *buf, uint16_t len, void *ctx)
+__attribute__((hot)) static bool hpi_write(const uint8_t *buf, uint16_t len, void *ctx)
 {
 	(void)ctx;
 	data_dir(true);
@@ -110,7 +110,7 @@ static bool hpi_write(const uint8_t *buf, uint16_t len, void *ctx)
 }
 
 // One byte, CS already low: RD low, the data, RD high
-static uint8_t read_byte(void)
+__attribute__((hot)) static uint8_t read_byte(void)
 {
 	mcu_pin_write(PIN_HPI_RD, false);
 	settle();
@@ -123,7 +123,7 @@ static uint8_t read_byte(void)
 
 // HOBIB low: the chip has a word waiting. Whole words only (16-bit mode). CS stays low across the run, as for a write
 // (the chip takes that on a radio, and it saves two pin writes a byte)
-static uint16_t hpi_read(uint8_t *buf, uint16_t max, void *ctx)
+__attribute__((hot)) static uint16_t hpi_read(uint8_t *buf, uint16_t max, void *ctx)
 {
 	(void)ctx;
 	uint16_t n = 0;
@@ -464,7 +464,7 @@ void d578uv_modem_unlock(void)
 
 #if CONFIG_AIR
 // Each pass, booted or not: the samples of an open P25 or NXDN session (rxtap_d578uv.c)
-static void air_pass(void)
+__attribute__((hot)) static void air_pass(void)
 {
 	(void)air_tap_poll();
 }

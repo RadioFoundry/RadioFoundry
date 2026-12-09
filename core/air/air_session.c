@@ -30,7 +30,7 @@ static void fill(air_session_t *s)
 		s->ops.tx_fill(s->ctx);
 }
 
-static void on_event(const air_event_t *ev, void *ctx)
+__attribute__((hot)) static void on_event(const air_event_t *ev, void *ctx)
 {
 	air_session_t *s = ctx;
 

@@ -158,7 +158,7 @@ void sct_rx_reset(sct_rx_t *rx)
 	rx->need = 0;
 }
 
-bool sct_rx_feed(sct_rx_t *rx, uint8_t b, uint16_t *len)
+__attribute__((hot)) bool sct_rx_feed(sct_rx_t *rx, uint8_t b, uint16_t *len)
 {
 	static const uint8_t sync[3] = { SCT_SYNC0, SCT_SYNC1, SCT_SYNC2 };
 

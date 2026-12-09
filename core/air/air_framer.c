@@ -147,7 +147,7 @@ static uint8_t sync_soft_errs(const air_framer_t *fr, const air_sync_t *s)
 // Is pattern s what just came in? With soft values: the signs must match first (they hold at any deviation), then
 // the fit sets the levels and the pattern must read right at them. track: move the levels a quarter of the way (a
 // sync where one was due) instead of taking the new ones whole. Without soft values: the dibits as given
-static bool sync_match(air_framer_t *fr, const air_sync_t *s, bool track, uint8_t *errs)
+__attribute__((hot)) static bool sync_match(air_framer_t *fr, const air_sync_t *s, bool track, uint8_t *errs)
 {
 	uint64_t x = (fr->reg ^ sync_pat(s)) & sync_mask(s);
 	int16_t lvl, off, lvl0 = fr->lvl, off0 = fr->off;
@@ -350,7 +350,7 @@ static bool lock(air_framer_t *fr, const air_sync_t *s, uint8_t errs)
 	return true;
 }
 
-static void rx_sym(air_framer_t *fr, uint8_t d, int8_t soft, bool search)
+__attribute__((hot)) static void rx_sym(air_framer_t *fr, uint8_t d, int8_t soft, bool search)
 {
 	const air_profile_t *p = &fr->mode->profile;
 	uint16_t due = 0;

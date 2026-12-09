@@ -24,6 +24,12 @@ SECTIONS
 		. = ALIGN(4);
 		/* Hot code first: only the first 256 KB of flash run without wait states */
 		*(.text.hot .text.hot.*)
+		/* The kernel's scheduling, queue and list code runs on every task switch, lock and wait, and the C library's
+		 * copies and 64-bit division in the sample paths: in the fast part too */
+		*(.text.vPort* .text.xPort* .text.pxPort* .text.xQueue* .text.prvCopy* .text.prvIsQueue* .text.prvUnlockQueue)
+		*(.text.xTask* .text.vTask* .text.uxTask* .text.ulTask* .text.prvAddCurrentTaskToDelayedList .text.prvIdleTask)
+		*(.text.prvCheckTasksWaitingTermination .text.prvResetNextTaskUnblockTime .text.vList* .text.uxList*)
+		*(.text.memcpy .text.memset .text.__udivmoddi4 .text.__aeabi_uldivmod .text.__aeabi_ldivmod)
 		*(.text) *(.text*) *(.glue_7) *(.glue_7t) *(.eh_frame)
 		KEEP(*(.init)) KEEP(*(.fini))
 		. = ALIGN(4);

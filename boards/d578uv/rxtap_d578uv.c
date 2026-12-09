@@ -105,7 +105,7 @@ static bool tap_start(void)
 	return d578uv_digital() && d578uv_rxtap_start(TAP_HZ);
 }
 
-static uint16_t tap_read(int16_t *buf, uint16_t max)
+__attribute__((hot)) static uint16_t tap_read(int16_t *buf, uint16_t max)
 {
 	uint16_t n = d578uv_rxtap_read(buf, max, RADIO_MODE_DMR);
 #if D578UV_TAP_INVERT
