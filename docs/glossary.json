@@ -712,13 +712,25 @@
   {
    "term": "Basic privacy",
    "aliases": [
-    "Basic Privacy",
-    "Enhanced privacy",
-    "Enhanced Privacy"
+    "Basic Privacy"
    ],
    "category": "Vendor terms",
    "scope": "user",
    "definition": "A fixed voice scrambling from Motorola and Anytone radios. Not encryption.",
+   "link": "",
+   "preview": true
+  },
+  {
+   "term": "ARC4",
+   "aliases": [
+    "RC4",
+    "Enhanced privacy",
+    "Enhanced Privacy",
+    "EP"
+   ],
+   "category": "Vendor terms",
+   "scope": "user",
+   "definition": "A 40-bit stream cipher some DMR radios use for voice, sold as Enhanced Privacy. Weak: use it only with radios that have nothing better.",
    "link": "",
    "preview": true
   },
