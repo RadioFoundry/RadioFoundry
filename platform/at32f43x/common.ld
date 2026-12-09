@@ -22,6 +22,10 @@ SECTIONS
 	.text :
 	{
 		. = ALIGN(4);
+		/* Hot code first (MBE_HOT, SM_HOT): the start of the flash is read through the zero-wait copy in SRAM
+		 * (docs/spec/stub-at32f43x.md), the rest with wait states. Left where the linker put it, P25's
+		 * demodulator and voice codec ran from the slow part, and a P25 call took the whole CPU */
+		*(.text.hot .text.hot.*)
 		*(.text) *(.text*) *(.glue_7) *(.glue_7t) *(.eh_frame)
 		KEEP(*(.init)) KEEP(*(.fini))
 		. = ALIGN(4);
