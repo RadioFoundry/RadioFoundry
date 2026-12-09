@@ -9,6 +9,7 @@
 #include "usb/usb_ncm.h"
 #endif
 #include "tusb.h"
+#include "device/usbd_pvt.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
@@ -45,7 +46,7 @@ static volatile usb_mode_t mode = USB_MODE_SERIAL;
 static volatile uint32_t rx_ms;		// the last bytes from the host (ms)
 static volatile uint32_t tx_pending_ms;	// since when bytes wait to go out without one taken, 0 = none waiting
 static volatile uint32_t tx_stalls, write_timeouts;
-#define SNAP_WORDS		16
+#define SNAP_WORDS		17
 static uint32_t snap[SNAP_WORDS];
 static uint8_t snap_n;
 static SemaphoreHandle_t rx_ready;
@@ -339,9 +340,12 @@ static void take_snapshot(void)
 {
 	uint8_t n = 0;
 	if (usb_port_snapshot != NULL) {
-		n = usb_port_snapshot(snap, SNAP_WORDS - 1u);
+		n = usb_port_snapshot(snap, SNAP_WORDS - 2u);
 	}
 	snap[n++] = tud_cdc_write_available();
+	// The stack's own view: an IN endpoint it still holds busy while the controller has no transfer for it is a
+	// completion the stack never got (2026-12-09: both IN descriptors idle, 26 bytes waiting)
+	snap[n++] = (uint32_t)usbd_edpt_busy(0, EP_CDC_IN) | ((uint32_t)usbd_edpt_busy(0, EP_CDC_OUT) << 1);
 	snap_n = n;
 }
 
