@@ -152,9 +152,9 @@ write always.
 frequency at an IF: below (frequency - IF) when that is at least 300 MHz, else above. Each IF has a spur band where the LO below lands on a spur: inside that band the LO goes above,
 and the board swaps the digital polarity (section 4). The board gives the IF and the spur band; the IF can depend on
 the revision code (section 3) and on which classes hold the transceiver and LO slots. A unit can mix the classes: one
-AT-D578UVIII PLUS reads `rf qa qa wx wx` (QA4818N transceivers behind WX4818N LOs). The stock firmware (AT V2.09) runs
-side A at 49.95 MHz and side B at 46.35 MHz whatever the classes, so the board does the same with a WX4818N LO; at the
-QA4818N's own 38.85 / 38.55 MHz that unit received about 57 dB low.
+AT-D578UVIII PLUS reads `rf qa qa wx wx` (QA4818N transceivers behind WX4818N LOs). Behind a WX4818N LO, side A runs
+at 49.95 MHz and side B at 46.35 MHz whatever the transceiver's class; at the QA4818N's own 38.85 / 38.55 MHz that unit
+received about 57 dB low.
 
 ## 9. Jobs
 

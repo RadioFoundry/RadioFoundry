@@ -1480,8 +1480,8 @@ static uint32_t side_if_hz(uint8_t trx, const superhet_spur_t **spur)
 		return wx_rev_b == 3u ? WX_IF_B_REV3_HZ : WX_IF_B_HZ;
 	}
 	if (IS_WX(trx + 2u)) {
-		// A QA4818N transceiver behind a WX4818N LO (an AT32 unit, diag "rf qa qa wx wx"): the stock firmware's IFs,
-		// 49.95 / 46.35 MHz, whatever the classes (D578UV2_AT_V2.09). At 38.85 MHz this radio heard ~57 dB low (bench)
+		// A QA4818N transceiver behind a WX4818N LO (diag "rf qa qa wx wx"): the WX IFs, 49.95 / 46.35 MHz; at the
+		// QA4818N's own IF the side hears about 57 dB low
 		*spur = trx == 0 ? &wx_spur_a : &wx_spur_b;
 		return trx == 0 ? WX_IF_A_HZ : WX_IF_B_HZ;
 	}
