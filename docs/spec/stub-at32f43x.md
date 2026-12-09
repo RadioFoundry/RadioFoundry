@@ -19,7 +19,8 @@ with the same 8-byte board record. A running RadioFoundry loads it through the d
 | Host tool test | `tests/host/at32stubSim.c` with `f4stub_wire_check.py --at32`: the host tool against the real engine; `f4stub.py --self-test`; `site/tests/f4stub.test.mjs` |
 | Switch | `CONFIG_STUB_ENTRY`, on by default (`config/features.mk`) |
 
-Status (2026-10-31): built and host tested, host tools included. Nothing has run on a radio.
+Status (2026-12-08): installs on an AT-D578UV (AT32F435, 4032 KB) entered from a running RadioFoundry: the hand-over
+with the USB adopted, the erase, the program and the CRC checks, and the restart (section 9).
 
 ## 1. Differences from the GD32F30x stub
 
@@ -146,11 +147,11 @@ carries this image under `targets.at32f43x`, but no flasher route offers the stu
 
 | Item | Why it matters |
 |---|---|
-| Hardware | nothing has run on a radio: the hand-over, the adopted and the cold USB start, the erase and program |
+| Hardware | ran on an AT-D578UV (2026-12-08): the hand-over with the adopted USB start, an install of 146 changed sectors (14 s), an install with none changed, and the restart. The cold USB start (network mode) has not run |
 | Sector size | the erase works with 2 KB or 4 KB sectors, but which one a part has is not confirmed on a part |
 | The zero-wait area | the first part of the flash is read through a zero-wait copy in SRAM. That the controller keeps the copy in step with an erase or a program is taken from the manual and not checked: the stub reads back each erased half and the host verifies every write by CRC, so a stale copy would show as a failed install, not a silent one |
 | The flash size and UID words | the stub reads them at 0x1FFFF7E0 and 0x1FFFF7E8, the platform's addresses, not checked on a part. A wrong size only narrows the map (it is cut to 1 MB either way) |
-| The vendor bootloader with an erased application | the interlock assumes a bootloader that finds the first application word erased stays in its update mode, as on the GD32F30x radios |
-| A flasher route | the web flasher's update backends for these radios use the vendor update mode only |
+| The vendor bootloader with an erased application | on an AT-D578UV it stays in its update mode, as the interlock assumes (#1585). The radio looks dead meanwhile while USB powers the processor: remove the supply and USB for 15 s, then MENU and EXIT at power-on |
+| A flasher route | `rfoundry flash` takes the stub when RadioFoundry runs on the radio (tools/rfoundry/README.md); the web flasher's update backends for these radios use the vendor update mode only |
 
 The switch is on: the code is written. What is untested is recorded in each radio's hardware page.
