@@ -353,6 +353,7 @@ bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid)
 	cp_serial++;
 	return true;
 }
+bool codeplug_set_aprs_comment(uint8_t n, const char *text) { (void)n; (void)text; return false; }
 static unsigned cp_hz_writes;
 static void (*cp_hz_hook)(void);	// once, after a frequency write: what another task does meanwhile
 bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz)

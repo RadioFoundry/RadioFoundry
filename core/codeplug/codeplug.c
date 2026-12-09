@@ -1451,6 +1451,13 @@ bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz)
 	put_freq(f, hz);
 	return aprs_patch(n, 0x37u, f, sizeof(f));
 }
+
+bool codeplug_set_aprs_comment(uint8_t n, const char *text)
+{
+	uint8_t c[CODEPLUG_APRS_COMMENT];
+	put_name(c, text, sizeof(c));
+	return aprs_patch(n, 0x1Fu, c, sizeof(c));
+}
 #endif
 
 bool codeplug_set_radio_name(const char *name)

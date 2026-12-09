@@ -767,6 +767,76 @@ msgctxt "ROAM_TOAST_MOVED_TO"
 msgid "Moved to "
 msgstr "Movido a "
 
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_PERSON"
+msgid "Person"
+msgstr "Persona"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_CAR"
+msgid "Car"
+msgstr "Coche"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_JEEP"
+msgid "Jeep"
+msgstr "Todoterreno"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_VAN"
+msgid "Van"
+msgstr "Furgoneta"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_TRUCK"
+msgid "Truck"
+msgstr "Camioneta"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_RV"
+msgid "RV"
+msgstr "Autocaravana"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_MOTORCYCLE"
+msgid "Motorcycle"
+msgstr "Moto"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_BICYCLE"
+msgid "Bicycle"
+msgstr "Bicicleta"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_HOUSE"
+msgid "House"
+msgstr "Casa"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_CAMP"
+msgid "Campground"
+msgstr "Camping"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_BOAT"
+msgid "Boat"
+msgstr "Barco"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_AIRCRAFT"
+msgid "Aircraft"
+msgstr "Avión"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_BALLOON"
+msgid "Balloon"
+msgstr "Globo"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYM_WEATHER"
+msgid "Weather station"
+msgstr "Est. meteorológica"
+
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "VALUE_1_MIN"
 msgid "1 min"
@@ -972,6 +1042,16 @@ msgctxt "APRS_LABEL_MUTE"
 msgid "Mute APRS audio"
 msgstr "Silenciar APRS"
 
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
+msgctxt "APRS_LABEL_COMMENT"
+msgid "Comment"
+msgstr "Comentario"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_SYMBOL"
+msgid "Symbol"
+msgstr "Símbolo"
+
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
@@ -986,6 +1066,16 @@ msgstr "Sí"
 msgctxt "APRS_VALUE_AS_CHANNEL"
 msgid "As channel"
 msgstr "Como canal"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_TOAST_COMMENT_SAVED"
+msgid "Comment saved"
+msgstr "Comentario guardado"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_TOAST_COMMENT_BUSY"
+msgid "Busy: try again"
+msgstr "Ocupado: inténtelo de nuevo"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_SENDING_POSITION"
@@ -1016,6 +1106,21 @@ msgstr "Balizas off"
 msgctxt "APRS_WHY_CANT_RECEIVE"
 msgid "This radio can't receive APRS"
 msgstr "Esta radio no recibe APRS"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_TOAST_NO_RECORD"
+msgid "No APRS record: add one with the CPS"
+msgstr "Sin registro APRS: añádalo con el CPS"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_VALUE_IN_USE"
+msgid "In use"
+msgstr "En uso"
+
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
+msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
+msgid "OK choose  Back cancel"
+msgstr "OK elegir  Atrás cancelar"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TITLE_HEARD"
@@ -1071,11 +1176,6 @@ msgstr "Velocidad"
 msgctxt "APRS_LABEL_COURSE"
 msgid "Course"
 msgstr "Rumbo"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_LABEL_SYMBOL"
-msgid "Symbol"
-msgstr "Símbolo"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_PACKETS"
@@ -2766,11 +2866,6 @@ msgstr "? Canales quedan."
 msgctxt "ZONE_TITLE_DELETE"
 msgid "Delete Zone"
 msgstr "Borrar zona"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
-msgid "OK choose  Back cancel"
-msgstr "OK elegir  Atrás cancelar"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TITLE_TX_CONTACT"

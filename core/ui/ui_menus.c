@@ -56,7 +56,7 @@
 #endif
 
 extern const ui_scr_def_t ui_find_screen;
-extern const ui_scr_def_t ui_aprs_screen, ui_aprs_heard_screen, ui_aprs_station_screen;	// ui_aprs.c
+extern const ui_scr_def_t ui_aprs_screen, ui_aprs_heard_screen, ui_aprs_station_screen, ui_aprs_symbol_screen;	// ui_aprs.c
 #if CONFIG_POSITION
 extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
 #endif
@@ -2136,7 +2136,8 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 static char *text_target;
 static void (*text_done)(void);		// called once the text is kept (NULL: none)
 static uint8_t text_max;
-static char text_name_buf[CODEPLUG_NAME_LEN + 1];
+#define TEXT_NAME_MAX	23		// a name (16), or the APRS comment (CODEPLUG_APRS_COMMENT)
+static char text_name_buf[TEXT_NAME_MAX + 1];
 static char *text_buf;
 static uint8_t text_len;
 static int8_t text_key = -1;		// the key that typed the last character, -1 = none to cycle
@@ -2147,7 +2148,7 @@ static uint8_t text_mode;
 #if CONFIG_SATELLITE_TLE
 static uint8_t satellite_text_line;
 #endif
-enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
+enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN, TEXT_COMMENT,
 #if CONFIG_SATELLITE_TLE
 	TEXT_SATELLITE,
 #endif
@@ -2163,10 +2164,10 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
 	if (screen == SCR_SATELLITE_TEXT)
 		text_buf = target;
 	text_max = screen == SCR_SATELLITE_TEXT ? max :
-		(screen == SCR_MESSAGE_TEXT ? max : (max < CODEPLUG_NAME_LEN ? max : CODEPLUG_NAME_LEN));
+		(screen == SCR_MESSAGE_TEXT ? max : (max < TEXT_NAME_MAX ? max : TEXT_NAME_MAX));
 #else
 	text_max = screen == SCR_MESSAGE_TEXT ? max :
-		(max < CODEPLUG_NAME_LEN ? max : CODEPLUG_NAME_LEN);
+		(max < TEXT_NAME_MAX ? max : TEXT_NAME_MAX);
 #endif
 	text_prefix = screen == SCR_MESSAGE_TEXT ? TEXT_MESSAGE :
 		screen == SCR_APRS_TO ? TEXT_CALLSIGN : TEXT_NAME;
@@ -2194,6 +2195,14 @@ static void ui_text_open_message(bool aprs)
 
 #if CONFIG_CHANNEL_EDIT
 static void ui_text_open(char *target, uint8_t max) { text_open(target, max, SCR_TEXT); }
+#endif
+#if CONFIG_CHANNEL_EDIT && CONFIG_APRS_AFSK
+void ui_menus_comment_text(char *target, uint8_t max, void (*done)(void))
+{
+	text_open(target, max, SCR_TEXT);
+	text_prefix = TEXT_COMMENT;
+	text_done = done;
+}
 #endif
 #if CONFIG_SATELLITE_TLE
 void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void))
@@ -2254,9 +2263,9 @@ static void text_draw(void)
 {
 	static const tr_id_t prefixes[TEXT_PREFIXES] = { TRN(LABEL_NAME, "Name"), TRN(WORD_MESSAGE, "Message"),
 #if CONFIG_SATELLITE_TLE
-		TRN(TEXT_TITLE_CALLSIGN, "Callsign"), TRN(SATELLITE_2, "Satellite") };
+		TRN(TEXT_TITLE_CALLSIGN, "Callsign"), TRN(APRS_LABEL_COMMENT, "Comment"), TRN(SATELLITE_2, "Satellite") };
 #else
-		TRN(TEXT_TITLE_CALLSIGN, "Callsign") };
+		TRN(TEXT_TITLE_CALLSIGN, "Callsign"), TRN(APRS_LABEL_COMMENT, "Comment") };
 #endif
 	static const char *const modes[TEXT_MODES] = { "ABC", "123", "abc" };
 #if CONFIG_SATELLITE_TLE
@@ -8257,7 +8266,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 	[SCR_DIAG] = &diag_screen, [SCR_EMERGENCY] = &emergency_screen, [SCR_SCAN] = &scan_screen,
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
-	[SCR_APRS_STATION] = &ui_aprs_station_screen,
+	[SCR_APRS_STATION] = &ui_aprs_station_screen, [SCR_APRS_SYMBOL] = &ui_aprs_symbol_screen,
 	[SCR_ABOUT] = &about_screen,
 #if CONFIG_POSITION
 	[SCR_FIXED_POS] = &ui_fixed_pos_screen,

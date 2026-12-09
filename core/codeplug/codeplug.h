@@ -192,6 +192,8 @@ bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2);
 bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid);
 // Rewrite configuration n's frequency, the same way
 bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz);
+// Rewrite configuration n's comment (up to CODEPLUG_APRS_COMMENT characters, "" for none), the same way
+bool codeplug_set_aprs_comment(uint8_t n, const char *text);
 #endif
 
 // Re-read everything after the image was written underneath (the CPS); bumps the serial

@@ -716,6 +716,16 @@ static void test_aprs_path(void)
 	CHECK(!codeplug_set_aprs_freq(2, 145570000u));	// no record: none made
 	sim_flash_data[EE + 0x1588u + 0x37] = 0x0A;	// not BCD: no frequency
 	CHECK(codeplug_aprs(1, &a) && a.tx_hz == 0);
+	// The comment at 0x1F, 23 bytes, 0xFF padded (Settings > APRS > Comment); the rest of the record kept
+	ser = codeplug_serial();
+	CHECK(codeplug_set_aprs_comment(1, "TA1XF Kesan") && codeplug_serial() == ser + 1u);
+	CHECK(codeplug_aprs(1, &a) && strcmp(a.comment, "TA1XF Kesan") == 0 && a.ssid == 12);
+	CHECK(sim_flash_data[EE + 0x1588u + 0x1F + 11] == 0xFF && sim_flash_data[EE + 0x1588u + 0x1F + 22] == 0xFF);
+	CHECK(sim_flash_data[EE + 0x1588u + 0x1E] != 0xFF);	// the symbol before it untouched
+	CHECK(codeplug_set_aprs_comment(1, "") && codeplug_aprs(1, &a) && a.comment[0] == '\0');
+	CHECK(codeplug_set_aprs_comment(1, "123456789012345678901234567") && codeplug_aprs(1, &a) &&
+	      strlen(a.comment) == CODEPLUG_APRS_COMMENT);	// cut to the field
+	CHECK(!codeplug_set_aprs_comment(2, "x"));	// no record: none made
 }
 #endif
 
