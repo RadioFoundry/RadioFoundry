@@ -128,8 +128,8 @@ def test_spectrum_shortcut_assignments(radio):
             radio.press(key)
         radio.wait_for(lambda v: v.get("ui.screen") == "spectrum-settings" and v.get("spectrum.active") == "1",
                        sections=("link", "channel"), what="spectrum settings")
-        for _ in range(10):
-            radio.press("down")
+        # The shortcut rows stay last, including when a keypad-free radio has a Center row first.
+        radio.press("up")
         for _ in range(6):
             if radio.view(["channel"])["spectrum.hash_key"] == "auto_peak":
                 break
