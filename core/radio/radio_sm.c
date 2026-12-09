@@ -2833,6 +2833,7 @@ static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		static const subtone_t none = { TONE_NONE, 0 };
 		dmr_call_key_listening();
 		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none)) {
+			dmr_call_key_refused();
 			deny(sm, board_refusal());
 			return;
 		}
@@ -2984,6 +2985,7 @@ static bool data_send(radio_sm_t *sm, const dmrBurst_t *bursts, int count)
 		const channel_t *ch = &sm->view.ch;
 		dmr_call_key_listening();
 		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none)) {
+			dmr_call_key_refused();
 			return false;
 		}
 		sm->dmr_keyed = true;

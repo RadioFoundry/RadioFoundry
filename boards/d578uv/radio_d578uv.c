@@ -2634,6 +2634,7 @@ static void mic_again(void)
 	if (IS_WX(0)) {
 		if (mode == RADIO_MODE_FM) {	// an air session keys with no voice set-up
 			wx4818n_line_in(&wx[0], false);
+			wx4818n_mic(&wx[0], false, wx_board.mic_word);	// line_in left 0x10 at the line's gain
 			wx4818n_tx_drive(&wx[0], wx_drive, wx_level);	// the APRS step (d578uv_line_in) undone
 		}
 	} else
@@ -2862,6 +2863,10 @@ static void tx_off(void)
 // radio could not hear the repeater answer
 static void dmr_wake_listen(bool listen)
 {
+	if (!listen && dmr_listen_first) {
+		dmr_listen_first = false;	// the key-up was refused before tx() (dmr_call_key_refused): nothing to key
+		return;
+	}
 	if (listen && !transmitting && !dmr_armed) {
 		dmr_listen_first = true;	// before tx() (dmr_call_key_listening): that tx() only arms
 		return;

@@ -1252,6 +1252,26 @@ static void test_slot_verify_listens(void)
 static unsigned restarts;
 static void count_restart(void) { restarts++; }
 
+// A key-up the radio task refused after dmr_call_key_listening (TX inhibit, low battery): the board is told to stop
+// listening, else it waits to arm on a later key-up and the next tx() never keys
+static void test_key_refused(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.rmo = true;
+	dmr_call_set_wake_listen(on_deaf_listen);
+	setup(&c);
+	run_ms(100);
+	listen_on = listen_off = 0;
+	dmr_call_key_listening();
+	CHECK(listen_on == 1 && deaf_listening);
+	dmr_call_key_refused();
+	CHECK(listen_off == 1 && !deaf_listening);
+	dmr_call_key_refused();	// told once
+	CHECK(listen_off == 1);
+	dmr_call_set_wake_listen(NULL);
+}
+
 static void test_key_listening(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -4467,6 +4487,7 @@ int main(void)
 	test_slot_verified();
 	test_slot_verify_listens();
 	test_key_listening();
+	test_key_refused();
 	test_data_slot_verified();
 	test_data_modem_fault();
 	test_rmo_air_slot_alignment();

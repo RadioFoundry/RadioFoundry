@@ -2595,6 +2595,11 @@ void dmr_call_key_listening(void)
 	}
 }
 
+void dmr_call_key_refused(void)
+{
+	wake_listen(false);
+}
+
 void dmr_call_set_wake(void (*fn)(void))
 {
 	wake_fn = fn;
