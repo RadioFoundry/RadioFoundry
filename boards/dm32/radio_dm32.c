@@ -338,10 +338,10 @@ static void burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 // The burst's TX off, after the task's hold to its last symbol: the drive to 0 and the loop's own fall (power_levels.h),
 // then the PA off, the FD6818 and the LNA back to RX, so the radio hears the other slot (the hotspot listens while
 // keyed)
-static void burst_off(void)
+static void burst_off(hrc_rfburst_wait_fn wait)
 {
 	DAC_DATA_B = 0;
-	hal_delay_us(DM32_DMR_FALL_US);
+	wait(DM32_DMR_FALL_US);
 	pa_off();
 	fd6818_dmr_burst_at(&fd, false, fd.variant->bw_dmr, synth_hz(rx_hz));
 	lna(rx_hz, true);

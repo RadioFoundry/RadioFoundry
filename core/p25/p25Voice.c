@@ -62,6 +62,8 @@ static hpf1_t cb_hpf;
 // first live block
 static bool cb_mic_live;
 static uint8_t cb_settle;
+static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
+static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// p25VoiceSetSpkGainQ8
 
 static p25_voice_stats_t stats;
 static p25_voice_mixer_t mixer;
@@ -238,17 +240,17 @@ static uint16_t tx_gain(void)
 }
 
 // One mic block into the transmission g: encoded and queued for the engine. mic NULL: a silent block (the mic gate,
-// or the key-up)
-static void tx_block(uint8_t g, const int16_t *mic)
+// or the key-up). scaled: the block's speaker half, free while transmitting (it may be mic itself, a stream with one
+// block), so no copy on the stack of the task the encoder runs on
+static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 {
-	int16_t scaled[AUDIO_BLOCK_SAMPLES];
 	uint16_t gain = tx_gain();
 	uint32_t peak = 0;
 
 	// The high-pass, then the gain with its limiter (as DMR's, ambeVoice.c): a gain that lifts a quiet mic must not
 	// clip a loud one, and IMBE codes a clipped edge as a buzz just as AMBE+2 does
 	if (mic == NULL) {
-		memset(scaled, 0, sizeof scaled);	// silence, and the filter and the limiter hold their state
+		silence(scaled);	// silence, and the filter and the limiter hold their state
 	} else {
 		if (!cb_mic_live) {
 			int32_t sum = 0;
@@ -259,6 +261,7 @@ static void tx_block(uint8_t g, const int16_t *mic)
 			miclimit_reset(&cb_limit, gain);
 			cb_mic_live = true;
 		}
+		// (in place when scaled is mic: each sample is read before it is written)
 		hpf1_block(&cb_hpf, TX_HPF_K12, mic, scaled, AUDIO_BLOCK_SAMPLES);
 		if (gain != MICLIMIT_UNITY) {
 			miclimit_block(&cb_limit, gain, scaled, scaled, AUDIO_BLOCK_SAMPLES);
@@ -323,7 +326,7 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			mic = NULL;	// a beep on the speaker is in the mic too: silence (tx_block)
 			stats.tx_mic_muted++;
 		}
-		tx_block(g, mic);
+		tx_block(g, mic, spk);
 		silence(spk);
 	} else {
 		if ((cb_tx_gen & 1u) != 0) {
@@ -332,6 +335,8 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			imbe_dec_init(&dec);
 		}
 		rx_block(spk);
+		// the voice's gain before the beeps are mixed in
+		miclimit_play_block(&cb_spk_limit, LOAD(spk_gain_q8), cb_playing, spk, AUDIO_BLOCK_SAMPLES);
 	}
 	p25_voice_mixer_t mix = LOAD(mixer);
 	if (mix != NULL && mix(spk)) {
@@ -386,7 +391,9 @@ void p25VoiceBegin(p25_voice_mem_t *m)
 
 void p25VoicePoll(void)
 {
-	if (!streaming && aud != NULL && LOAD(mem) != NULL && LOAD(rx_seq) != 0) {
+	// Started for the first call, or at once where the stream is slow to start (retried here until the provider
+	// takes it: right after P25 starts the modem may still be busy)
+	if (!streaming && aud != NULL && LOAD(mem) != NULL && (LOAD(rx_seq) != 0 || aud->slow_start)) {
 		stream_start();
 	}
 }
@@ -441,6 +448,11 @@ void p25VoiceSetMixer(p25_voice_mixer_t m)
 void p25VoiceSetMicGate(p25_voice_mic_gate_t g)
 {
 	STORE(mic_gate, g);
+}
+
+void p25VoiceSetSpkGainQ8(uint16_t q8)
+{
+	STORE(spk_gain_q8, q8);
 }
 
 const p25_engine_hooks_t *p25VoiceHooks(void)

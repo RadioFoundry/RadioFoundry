@@ -5,7 +5,7 @@
 #include "mbe_dsp.h"
 #include "../dsp/fxp.h"
 
-int32_t mbe_cos_i(uint32_t ph)
+MBE_HOT int32_t mbe_cos_i(uint32_t ph)
 {
 	uint32_t i = ph >> 22;
 	int32_t c0 = mbe_sin_idx(i + 256u), c1 = mbe_sin_idx(i + 257u);
@@ -14,7 +14,7 @@ int32_t mbe_cos_i(uint32_t ph)
 	return c0 + (((c1 - c0) * (int32_t)(ph & 0x3FFFFFu)) >> 22);
 }
 
-int32_t mbe_exp2_q11(int32_t x)
+MBE_HOT int32_t mbe_exp2_q11(int32_t x)
 {
 	int32_t ip = x >> 11;				// floor
 	uint32_t fr = (uint32_t)x & 2047u;		// 0..2047
@@ -32,7 +32,7 @@ int32_t mbe_exp2_q11(int32_t x)
 
 static int clz32(uint32_t x) { return x ? __builtin_clz(x) : 32; }
 
-int32_t mbe_log2_q11(uint32_t x)
+MBE_HOT int32_t mbe_log2_q11(uint32_t x)
 {
 	int e;
 	uint32_t m, fr, i, f, l;
@@ -48,7 +48,7 @@ int32_t mbe_log2_q11(uint32_t x)
 	return (e << 11) + (int32_t)(l >> 4);
 }
 
-int32_t mbe_log2_q11_64(uint64_t x)
+MBE_HOT int32_t mbe_log2_q11_64(uint64_t x)
 {
 	uint32_t h = (uint32_t)(x >> 32), l = (uint32_t)x;
 
@@ -77,7 +77,7 @@ MBE_INLINE void butterfly(int32_t *a, int32_t *b, int32_t tr, int32_t ti)
 }
 
 // Keep the twiddle and the two data cursors live across the butterflies that share them.
-static __attribute__((noinline)) void twiddled_butterflies(int32_t *a, int len, int32_t c, int32_t s)
+static MBE_HOT __attribute__((noinline)) void twiddled_butterflies(int32_t *a, int len, int32_t c, int32_t s)
 {
 	int32_t *b = a + len;
 	int remaining = MBE_FFT_N;
@@ -97,7 +97,7 @@ static __attribute__((noinline)) void twiddled_butterflies(int32_t *a, int len, 
 }
 
 // Complex FFT of N points, radix 2, decimation in time, no scaling; the inverse (e^{+i}) when inv.
-static void cfft(int32_t *z, int inv)
+static MBE_HOT void cfft(int32_t *z, int inv)
 {
 	static const uint8_t reverse4[] = { 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15 };
 	int32_t *end = z + 2 * MBE_FFT_N;
@@ -165,7 +165,7 @@ static void cfft(int32_t *z, int inv)
 	}
 }
 
-void mbe_irfft(int32_t *buf)
+MBE_HOT void mbe_irfft(int32_t *buf)
 {
 	// Fold X into Z, then IFFT(Z) gives x[2m] = Re z_m and x[2m+1] = Im z_m.
 	int32_t x0 = buf[0], xn = buf[1];
@@ -194,7 +194,7 @@ void mbe_irfft(int32_t *buf)
 	cfft(buf, 1);
 }
 
-void mbe_rfft(int32_t *buf)
+MBE_HOT void mbe_rfft(int32_t *buf)
 {
 	// FFT the even/odd sample pairs into Z, then unfold Z into the half spectrum X.
 	int32_t z0r, z0i;

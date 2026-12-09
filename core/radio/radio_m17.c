@@ -1222,9 +1222,15 @@ static void m17_tx_clear(void)
 	}
 }
 
+// At AIR_TX_DONE: the provider's path ended the transmission early (air_session_tx_failed)
+static bool m17_tx_failed(void)
+{
+	return blk != NULL && air_session_tx_failed(&blk->session);
+}
+
 const radio_air_ops_t radio_m17_air = {
 	radio_m17_running, m17_no_tx, m17_tx_prepare, m17_tx_go, m17_tx_stop, m17_tx_abort, m17_tx_state,
-	m17_tx_clear,
+	m17_tx_clear, m17_tx_failed,
 };
 
 void radio_m17_stats(radio_m17_stats_t *out)

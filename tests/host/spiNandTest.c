@@ -16,6 +16,8 @@ static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
 static uint32_t delay_us;
+// Feature 0xA0's block protection bits (BP2..BP0, TB); the others (BRWD, and bits 1:0) are not protection
+#define LOCK_PROTECT	0x3Cu
 void hal_delay_ms(uint32_t ms) { delay_us += ms * 1000u; }
 void hal_delay_us(uint32_t us) { delay_us += us; }
 
@@ -34,6 +36,7 @@ static struct {
 	uint32_t busy_after;		// polls a reset or page read stays busy
 	bool stuck_busy, bus_fail, floating;
 	uint8_t id[2];
+	bool gd;			// GigaDevice: read from cache takes a 3-byte address; ecc[] holds its 3-bit field
 	uint8_t lock, config;		// features 0xA0, 0xB0
 	uint8_t id_page[PAGE];		// what page 0 reads with IDR_E (0xB0 bit 6) set
 	uint16_t next[BLOCKS];		// the next page that may be programmed in each block
@@ -81,7 +84,7 @@ static void bus_select(bool active)
 			uint32_t row = (uint32_t)chip.hdr[1] << 16 | chip.hdr[2] << 8 | chip.hdr[3];
 			uint32_t b = row / PPB;
 			CHECK(row < PAGES && (chip.status & SPI_NAND_STATUS_OIP) == 0);
-			bool ok = (chip.status & SPI_NAND_STATUS_WEL) && chip.lock == 0 && !chip.worn[b % BLOCKS];
+			bool ok = (chip.status & SPI_NAND_STATUS_WEL) && (chip.lock & LOCK_PROTECT) == 0 && !chip.worn[b % BLOCKS];
 			uint8_t fail = chip.hdr[0] == 0x10 ? SPI_NAND_STATUS_P_FAIL : SPI_NAND_STATUS_E_FAIL;
 			chip.status = (uint8_t)(ok ? 0 : fail);
 			if (ok && chip.hdr[0] == 0x10) {
@@ -164,7 +167,14 @@ static uint8_t clock_byte(uint8_t in)
 		}
 		return 0x00;
 	case 0x03:
-		if (i >= 4) {
+		if (chip.gd && i >= 5) {
+			CHECK(chip.hdr[1] == 0x00);
+			uint32_t col = (uint32_t)(chip.hdr[2] & 0x1F) << 8 | chip.hdr[3];
+			uint32_t at = col + (i - 5);
+			CHECK((chip.status & SPI_NAND_STATUS_OIP) == 0);
+			return at < sizeof(chip.cache) ? chip.cache[at] : 0xFF;
+		}
+		if (!chip.gd && i >= 4) {
 			uint32_t col = (uint32_t)(chip.hdr[1] & 0x1F) << 8 | chip.hdr[2];
 			uint32_t at = col + (i - 4);
 			CHECK((chip.status & SPI_NAND_STATUS_OIP) == 0);
@@ -318,6 +328,39 @@ static void test_ecc(void)
 	chip.ecc[8] = SPI_NAND_ECC_FAILED;
 	uint8_t span[PAGE + 4];
 	CHECK(!spi_nand_read(&n, 7 * PAGE + 4, span, sizeof(span)));
+	// spi_nand_read_any passes it on as read and counts it; a clean page counts nothing
+	uint32_t failed = 0;
+	CHECK(spi_nand_read_any(&n, 7 * PAGE + 4, span, sizeof(span), &failed) && failed == 1);
+	CHECK(span[PAGE - 4] == chip.array[8][0] && span[PAGE + 3] == chip.array[8][7]);
+	failed = 0;
+	CHECK(spi_nand_read_any(&n, 5 * PAGE, buf, 4, &failed) && failed == 0 && buf[0] == chip.array[5][0]);
+	CHECK(spi_nand_read_any(&n, 8 * PAGE, buf, 4, NULL) && buf[0] == chip.array[8][0]);
+	chip.ecc[8] = SPI_NAND_ECC_OK;
+}
+
+// GigaDevice parts: the read from cache's 3-byte address and the 3-bit ECC field (0 clean, 7 uncorrectable)
+static void test_gigadevice(void)
+{
+	chip_reset();
+	chip.gd = true;
+	chip.id[0] = SPI_NAND_MFR_GIGADEVICE;
+	chip.id[1] = 0x52;
+	spi_nand_t n = fresh();
+	CHECK(spi_nand_probe(&n) && n.manufacturer == SPI_NAND_MFR_GIGADEVICE);
+	uint8_t buf[8];
+
+	CHECK(spi_nand_read(&n, 2 * PAGE + 9, buf, sizeof(buf)) && buf[0] == chip.array[2][9] &&
+	      buf[7] == chip.array[2][16] && n.ecc == SPI_NAND_ECC_OK);
+	chip.array[3][PAGE + 1] = 0xA5;
+	CHECK(spi_nand_read_page(&n, 3, PAGE + 1, buf, 1) && buf[0] == 0xA5);
+
+	chip.ecc[5] = 3;	// corrected, 3 bits
+	CHECK(spi_nand_read(&n, 5 * PAGE, buf, 4) && n.ecc == SPI_NAND_ECC_CORRECTED && n.corrected == 1);
+	chip.ecc[6] = 2;	// on a 2-bit part this would be the uncorrectable code
+	CHECK(spi_nand_read(&n, 6 * PAGE, buf, 4) && n.ecc == SPI_NAND_ECC_CORRECTED && n.corrected == 2);
+	chip.ecc[7] = 7;
+	CHECK(!spi_nand_read(&n, 7 * PAGE, buf, 4) && n.ecc == SPI_NAND_ECC_FAILED && n.cached == SPI_NAND_NO_PAGE);
+	CHECK(chip.violations == 0);
 }
 
 static void test_bad_blocks(void)
@@ -470,11 +513,36 @@ static void test_uid(void)
 	CHECK(chip.violations == 0);
 }
 
+// A chip whose lock register holds bits besides the protection (bit 7, bits 1:0): lock_keep leaves them as they are
+static void test_lock_keep(void)
+{
+	chip_reset();
+	chip.lock = 0x83 | 0x38;
+	spi_nand_t n = writable(2, 4);
+	n.lock_keep = 0x83;
+	CHECK(spi_nand_probe(&n) && chip.lock == (0x83 | 0x38));
+	CHECK(spi_nand_erase(&n, 3) == SPI_NAND_DONE && chip.lock == (0x83 | 0x38) && chip.erases == 1);
+	chip.lock = 0x01 | 0x38;
+	CHECK(spi_nand_erase(&n, 3) == SPI_NAND_DONE && chip.lock == (0x01 | 0x38) && chip.erases == 2);
+}
+
+// The size from the ID: known parts, and 0 for the rest
+static void test_blocks_of(void)
+{
+	CHECK(spi_nand_blocks_of(0x98, 0xC2) == 1024);
+	CHECK(spi_nand_blocks_of(0x98, 0xCB) == 2048 && spi_nand_blocks_of(0x98, 0xEB) == 2048);
+	CHECK(spi_nand_blocks_of(SPI_NAND_MFR_GIGADEVICE, 0xD1) == 1024);
+	CHECK(spi_nand_blocks_of(0x98, 0x00) == 0 && spi_nand_blocks_of(0xEF, 0xC2) == 0);
+}
+
 int main(void)
 {
+	test_lock_keep();
+	test_blocks_of();
 	test_probe();
 	test_read();
 	test_ecc();
+	test_gigadevice();
 	test_bad_blocks();
 	test_program();
 	test_uid();

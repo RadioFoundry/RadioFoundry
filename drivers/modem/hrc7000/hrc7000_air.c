@@ -85,7 +85,7 @@ uint32_t hrc7000_air_mod_bias(const air_profile_t *p, uint32_t dmr_mod_bias)
 
 // TX_SPACE events in a row are one (the count is tx_space's), and the last place is kept for TX_DONE: the core's TX
 // off waits on it
-static AIR_ISR void ev_push(hrc7000_air_t *a, uint8_t kind, uint32_t t, uint8_t arg)
+static AIR_ISR void ev_push_arg(hrc7000_air_t *a, uint8_t kind, uint32_t t, uint8_t arg)
 {
 	uint8_t used = (uint8_t)(a->ev_head - a->ev_tail);
 	if (kind == AIR_EV_TX_SPACE && used > 0 && a->evq[(uint8_t)(a->ev_head - 1u) % HRC7000_AIR_EVQ].kind == kind) {
@@ -101,6 +101,11 @@ static AIR_ISR void ev_push(hrc7000_air_t *a, uint8_t kind, uint32_t t, uint8_t 
 	e->t_us = t;
 	__atomic_thread_fence(__ATOMIC_RELEASE);
 	a->ev_head++;
+}
+
+static AIR_ISR void ev_push(hrc7000_air_t *a, uint8_t kind, uint32_t t)
+{
+	ev_push_arg(a, kind, t, 0);
 }
 
 static uint8_t txq_count(const hrc7000_air_t *a)
@@ -278,7 +283,7 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip, air_tx_end_
 	a->mod_saved = false;
 	a->tx = HRC7000_AIR_RX;
 	a->st.tx_done++;
-	ev_push(a, AIR_EV_TX_DONE, t, reason);
+	ev_push_arg(a, AIR_EV_TX_DONE, t, reason);
 }
 
 // A slot boundary: set up the slot that goes on air about 5 ms from now
@@ -318,10 +323,10 @@ static AIR_ISR void boundary(hrc7000_air_t *a, uint32_t t)
 		a->txq_tail++;
 		a->underrun = false;
 		if (a->tx == HRC7000_AIR_START) {
-			ev_push(a, AIR_EV_TX_STARTED, t + TX_AIR_DELAY_US + HALF_SYM_US, 0);
+			ev_push(a, AIR_EV_TX_STARTED, t + TX_AIR_DELAY_US + HALF_SYM_US);
 		}
 		a->tx = last ? HRC7000_AIR_LAST : HRC7000_AIR_RUN;
-		ev_push(a, AIR_EV_TX_SPACE, t, 0);
+		ev_push(a, AIR_EV_TX_SPACE, t);
 	} else if (a->end_req) {
 		write_half(a, NULL);	// the last chunk is on air in the slot now starting
 		a->tx = HRC7000_AIR_TAIL;
@@ -330,7 +335,7 @@ static AIR_ISR void boundary(hrc7000_air_t *a, uint32_t t)
 		a->st.tx_underruns++;
 		if (!a->underrun) {
 			a->underrun = true;
-			ev_push(a, AIR_EV_TX_UNDERRUN, t + TX_AIR_DELAY_US, 0);
+			ev_push(a, AIR_EV_TX_UNDERRUN, t + TX_AIR_DELAY_US);
 		}
 	}
 }
@@ -469,7 +474,7 @@ bool hrc7000_air_open(hrc7000_air_t *a, const air_profile_t *p, uint32_t fit, ai
 		return false;
 	}
 	if ((fit & AIR_FIT_RX) != 0
-	    && !air_softmodem_rx_open(a->sm, p, HRC7000_AIR_RATE_HZ, 0, sm_out, a)) {
+	    && !air_softmodem_rx_open(a->sm, p, HRC7000_AIR_RATE_HZ, 0, 0, sm_out, a)) {
 		return false;
 	}
 	lock(a);

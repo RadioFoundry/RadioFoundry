@@ -6,6 +6,7 @@
 #include "config.h"
 #include <string.h>
 #include "board.h"
+#include "crash/crash.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
 #include "radio/beep.h"
@@ -24,6 +25,7 @@
 #include "settings/settings.h"
 #include "dmr/sfr.h"
 #include "input/input.h"
+#include "ui/ui.h"
 #if CONFIG_KEY_ASSIGN
 #include "input/keyassign.h"
 #include "codeplug/codeplug.h"
@@ -63,8 +65,16 @@ void debuglink_view_audio(dl_text_t *t)
 #if CONFIG_BEEP
 	beep_stats_t b;
 	beep_get_stats(&b);
-	dl_text(t, "beep.shared=%u\nbeep.leads=%u\nbeep.warm=%u\nbeep.warms=%u\nbeep.last=%u\n", (unsigned)b.shared,
-		(unsigned)b.leads, beep_warm_on(), (unsigned)b.warms, (unsigned)b.last);
+	dl_text(t, "beep.shared=%u\nbeep.leads=%u\nbeep.tone=%u\nbeep.last=%u\n", (unsigned)b.shared, (unsigned)b.leads,
+		beep_tone_route(), (unsigned)b.last);
+	if (beep_tone_route()) {
+		dl_text(t, "beep.lead_ms=%u\n", (unsigned)beep_tone_lead_ms());
+	}
+	// 0: no amplifier hang, and no beep.warm (a speaker test then has no cold start to wait for)
+	dl_text(t, "beep.hang_s=%u\n", beep_has_hang() ? (unsigned)board.audio->speaker_hang_s : 0u);
+	if (beep_has_hang()) {
+		dl_text(t, "beep.warm=%u\nbeep.warms=%u\n", beep_warm_on(), (unsigned)b.warms);
+	}
 	radio_settings_t rs;	// the features section is full: the Sound tones' switches go here
 	radio_get_settings(&rs);
 	dl_text(t, "beep.tones_off=%u\n", rs.tones_off);
@@ -108,8 +118,8 @@ void debuglink_keyrun_service(void)
 		keyrun_restart = false;
 		keyrun_reattach = false;
 		hal_delay_ms(KEYRUN_RESTART_DELAY_MS);	// the reply on its way
-		if (board.system != NULL && board.system->reboot != NULL && radio_get_state() != RS_TX) {
-			(void)board.system->reboot(HAL_REBOOT_NORMAL);
+		if (radio_get_state() != RS_TX) {
+			(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_KEYRUN);
 		}
 	}
 	if (keyrun_reattach) {
@@ -308,6 +318,7 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 // SCAN's own command after the radio_scan_cmd_t ones: dual watch selects A (0) or B (1), the pair kept. The UI follows
 // (view.dual_sel), and the channel, zone and VFO requests then act on that one
 #define DL_SCAN_DUAL_SELECT	7u
+#define DL_SCAN_DUAL_VFO	8u	// dual watch of VFO A and VFO B, A selected
 
 #if CONFIG_M17
 // noinline: the message buffer and radio_view_t stay off every other op's stack in debuglink_radio_feature_op
@@ -431,6 +442,14 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 				return DL_ST_UNAVAILABLE;	// not built, or the watch is off
 			}
 			radio_req_dual(ref, a[1]);
+			return DL_ST_OK;
+		}
+		if (len >= 1 && a[0] == DL_SCAN_DUAL_VFO) {
+			if (!CONFIG_DUAL_WATCH) {
+				return DL_ST_UNAVAILABLE;
+			}
+			const radio_dual_ref_t vfos[2] = { { true, 0, 0 }, { true, 0, 1 } };
+			radio_req_dual(vfos, 0);
 			return DL_ST_OK;
 		}
 		if (len < 1 || a[0] > RSCAN_TOGGLE) {
@@ -800,6 +819,13 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 				return DL_ST_UNAVAILABLE;
 			}
 			radio_set_mic_gain((uint8_t)v);
+			return DL_ST_OK;
+		}
+		if (a[0] == DL_SETTING_BRIGHTNESS) {	// not stored: a test holds a level, the user's setting stays
+			if (v != 0 && (v < 10 || v > 100)) {
+				return DL_ST_BAD_ARG;
+			}
+			ui_brightness_override((uint8_t)v);
 			return DL_ST_OK;
 		}
 		if (a[0] == DL_SETTING_REF_TRIM) {	// as the mic gain: the UI stores it, this sets it in RAM only

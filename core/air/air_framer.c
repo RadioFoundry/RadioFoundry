@@ -158,7 +158,7 @@ static uint8_t sync_soft_errs(const air_framer_t *fr, const air_sync_t *s)
 // Is pattern s what just came in? With soft values: the signs must match first (they hold at any deviation), then
 // the fit sets the levels and the pattern must read right at them. track: move the levels a quarter of the way (a
 // sync where one was due) instead of taking the new ones whole. Without soft values: the dibits as given
-static bool sync_match(air_framer_t *fr, const air_sync_t *s, bool track, uint8_t *errs)
+__attribute__((hot)) static bool sync_match(air_framer_t *fr, const air_sync_t *s, bool track, uint8_t *errs)
 {
 	int16_t lvl, off, lvl0 = fr->lvl, off0 = fr->off;
 	uint8_t errors;
@@ -405,7 +405,7 @@ static uint8_t tail_signs(uint64_t reg)
 	return (uint8_t)(x | (x >> 4));
 }
 
-static void rx_sym(air_framer_t *fr, uint8_t d, int8_t soft, bool search)
+__attribute__((hot)) static void rx_sym(air_framer_t *fr, uint8_t d, int8_t soft, bool search)
 {
 	const air_profile_t *p = &fr->mode->profile;
 	uint8_t errs;
@@ -538,7 +538,7 @@ void air_framer_rx_reset(air_framer_t *fr)
 		fr->mode->rx_discontinuity(fr->ctx, 0);
 }
 
-void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
+__attribute__((hot)) void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
 {
 	if (c->flags & (AIR_CHUNK_GAP | AIR_CHUNK_NO_SIGNAL)) {
 		// The count from the last sync means nothing across a hole

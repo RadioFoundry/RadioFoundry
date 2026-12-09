@@ -156,7 +156,8 @@ typedef struct {
 	uint32_t audio_ctl;		// shadow of AUDIO_CONTROL (the CPU's bits)
 	uint32_t subvoice;		// SUBVOICE_COEF before a TX tone (hrc7000_tx_tone)
 	bool tone_on;
-	bool tone_dcs;			// DCS was on before the tone (hrc7000_tx_pair): back on after it
+	bool tail_mic_off : 1;		// the sub-audio tail muted the microphone (radio task, as tone_dcs)
+	bool tone_dcs : 1;		// DCS was on before the tone (hrc7000_tx_pair): back on after it
 	uint8_t subaudio_dev;		// SUBVOICE_COEF b15:8 at 12.5 kHz (SUBAUDIO_DEV_NARROW, set by power_on_init)
 	// How far the modem advances its TX data, RF_CONTROL b20:16 in 100 us steps: the board's RF TX path delay. A larger
 	// value puts the inbound burst earlier against the outbound. Set before power_on_init; 0 = HRC7000_TX_PRE_ON_DEF
@@ -238,8 +239,12 @@ void hrc7000_set_dac_gain(hrc7000_t *d, uint8_t code);
 uint8_t hrc7000_dac_code(int db);
 // A soft volume on the line out (radios without a knob, whose DMR voice and beeps play through the codec DAC): volume
 // step 1..steps as dB, 0 dB at def_step (the level before the volume reached the DAC), 3 dB a step below it and top_db
-// spread over the steps above. Step 0 gives the least gain; the board mutes it elsewhere
+// spread over the steps above. Step 0 gives HRC7000_VOL_MIN_DB; the board mutes it elsewhere. Below the DAC's floor the
+// DAC takes HRC7000_DAC_MIN_DB (hrc7000_dac_code clamps) and the samples the rest (hrc7000_sample_gain_q15)
+#define HRC7000_VOL_MIN_DB	(-60)
 int hrc7000_volume_db(unsigned step, unsigned def_step, unsigned steps, int top_db);
+// The part of a level in dB below the DAC's floor as a gain on the samples, Q15 (32768 = 1, at or above the floor)
+uint16_t hrc7000_sample_gain_q15(int db);
 
 // FM receive / transmit (8.2). wide = 25 kHz. FM receive turns the FM audio path to the speaker on
 void hrc7000_fm_rx(hrc7000_t *d, bool wide);
