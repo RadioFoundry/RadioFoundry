@@ -377,6 +377,20 @@ void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word)
 	}
 }
 
+#define R10_LINE	0xA0A3u		// the line's gain at its linear top
+#define R11_LINE	0x000Au
+#define R18_LINE	0x2068u
+
+void wx4818n_line_in(wx4818n_t *c, bool on)
+{
+	if (on) {
+		wr(c, WX4818N_REG_MIC, R10_LINE);
+	}
+	wr(c, 0x11, on ? R11_LINE : 0x0000u);
+	wr(c, 0x18, on ? R18_LINE : 0x0068u);
+	wr(c, 0x19, (uint16_t)(((R19_BASE | R19_ANALOG) & ~R19_DIGITAL) | (on ? R19_DIGITAL : 0u)));
+}
+
 void wx4818n_compander(wx4818n_t *c, bool on, bool tx)
 {
 	wr(c, 0x1A, on ? 0x60C1u : 0x64C1u);
@@ -526,13 +540,19 @@ void wx4818n_lo_run(wx4818n_t *c, uint32_t hz)
 	wx4818n_lo_on(c);
 }
 
+void wx4818n_tx_levels(const wx4818n_board_t *b, const superhet_tx_t *t, uint16_t *drive, uint16_t *level)
+{
+	*drive = t->drive;
+	*level = wx4818n_sub_level(superhet_tx_level(t), t->wide);
+	if (b->tx_cal != NULL && b->tx_cal[WX4818N_CAL_VALID] != 0) {
+		wx4818n_tx_words(b->tx_cal, t->hz, superhet_tone_dcs(t->tone), t->wide, drive, level);
+	}
+}
+
 void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t *t)
 {
-	uint16_t drive = t->drive;
-	uint16_t level = wx4818n_sub_level(superhet_tx_level(t), t->wide);
-	if (b->tx_cal != NULL && b->tx_cal[WX4818N_CAL_VALID] != 0) {
-		wx4818n_tx_words(b->tx_cal, t->hz, superhet_tone_dcs(t->tone), t->wide, &drive, &level);
-	}
+	uint16_t drive, level;
+	wx4818n_tx_levels(b, t, &drive, &level);
 	wx4818n_tune(c, t->synth_hz);
 	channel(c, b, true, t->digital, t->wide);
 	wx4818n_out(c, true);

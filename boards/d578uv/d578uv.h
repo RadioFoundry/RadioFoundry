@@ -148,9 +148,18 @@ void d578uv_diag_reset(void);
 // The DTMF pair on PB9 (tone_d578uv.c): start, or change to, low_hz + high_hz
 void d578uv_dtmf_start(uint16_t low_hz, uint16_t high_hz);
 #endif
-#if CONFIG_DTMF || CONFIG_APRS
-// PB9's audio off: DTMF, and the sample tap's AFSK; plain register writes (d578uv_rf_safe)
+// PB9's audio into side A's line input: DTMF, APRS, and on a WX4818N side A the FM transmit tones (1750 Hz)
+#define D578UV_PB9	(CONFIG_DTMF || CONFIG_APRS || (CONFIG_FM_TX_TONES && D578UV_RF_WX))
+#if CONFIG_FM_TX_TONES && D578UV_RF_WX
+// One tone on PB9 at hz (tone_d578uv.c); on false the tone at peak 0, its phase kept (a keyed tone's gap)
+void d578uv_tone_start(uint16_t hz, bool on);
+#endif
+#if D578UV_PB9
+// PB9's audio off: DTMF, the tones, and the sample tap's AFSK; plain register writes (d578uv_rf_safe)
 void d578uv_tone_stop(void);
+#endif
+#if CONFIG_APRS && D578UV_RF_WX
+bool d578uv_a_wx(void);		// side A's transceiver is a WX4818N (radio_d578uv.c)
 #endif
 
 // --- SPI NAND (nand_d578uv.c) ---

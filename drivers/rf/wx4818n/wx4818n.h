@@ -150,6 +150,10 @@ void wx4818n_tx_words(const uint16_t cal[], uint32_t hz, bool dcs, bool wide, ui
 // The analog microphone level (0x10 = 0xA380 | word) and the transmit audio words (0x11 = 0, 0x18 = 0x0068); digital
 // transmit has fixed values
 void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word);
+// The audio input pin into the modulator instead of the microphone, in FM transmit: the line's input words (0x10,
+// 0x11; 0x18 bit 13 takes it around the voice filters) and 0x19's bit 2. Off: 0x11, 0x18 and 0x19 back to the
+// analog microphone's; 0x10 keeps the line word, whose gain settles over hundreds of ms (wx4818n_mic sets it again)
+void wx4818n_line_in(wx4818n_t *c, bool on);
 // Compander (0x1A, 0x1B), receive or transmit
 void wx4818n_compander(wx4818n_t *c, bool on, bool tx);
 // A beep from the tone generator at hz, in receive; hz 0 stops it and puts back the receive audio words of a digital
@@ -193,6 +197,8 @@ void wx4818n_chan(wx4818n_t *c, const wx4818n_board_t *b, bool digital, bool wid
 void wx4818n_rx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_rx_t *r);
 // A local oscillator running at hz
 void wx4818n_lo_run(wx4818n_t *c, uint32_t hz);
+// The FM drive and sub-audio level wx4818n_tx_run writes for t: the factory's words when b has them, else t's
+void wx4818n_tx_levels(const wx4818n_board_t *b, const superhet_tx_t *t, uint16_t *drive, uint16_t *level);
 // A transceiver keyed on t->synth_hz: band, path, mode, channel words, output stage, microphone, sub-audio, the drive
 // (FM: t->drive with the tone's calibrated level; DMR: 0, the baseband modulates, as the QA4818N class takes it)
 void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t *t);

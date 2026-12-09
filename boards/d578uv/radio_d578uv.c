@@ -187,6 +187,7 @@ uint8_t d578uv_chip_kind(uint8_t chip)
 	return chip < 4u ? chip_kind[chip] : D578UV_CHIP_NONE;
 }
 #else
+#define IS_WX(i)		false
 #define IS_QA(i)		true
 #define CHIP_GPIO(i, qa, mask, val) qa4818_gpio(qa, mask, val)
 #endif
@@ -1523,10 +1524,16 @@ static bool side_rx(uint8_t trx, qa4818_t *qa_trx, qa4818_t *qa_lo, uint32_t hz,
 }
 
 // Side A's transmitter set up and keyed
+#if D578UV_RF_WX
+static uint16_t wx_drive, wx_level;	// a WX4818N's FM drive and sub-audio level (0x31, 0x2E) for this transmission
+#define WX_LINE_BOOST		0x0100u	// one coarse drive step
+#define WX_DRIVE_MAX		0x0FFFu
+#endif
 static void a_tx_run(const superhet_tx_t *t)
 {
 #if D578UV_RF_WX
 	if (IS_WX(0)) {
+		wx4818n_tx_levels(&wx_board, t, &wx_drive, &wx_level);
 		wx4818n_tx_run(&wx[0], &wx_board, t);
 		return;
 	}
@@ -1559,11 +1566,6 @@ static void a_tx_tone(superhet_tone_t type, uint16_t value, uint8_t level)
 	qa4818_tx_tone(&chip_if, (qa4818_tone_t)type, value, level, level);
 }
 #endif
-
-// Side A's audio sources written only for the QA4818N class so far: the tone generator in FM TX (1750 Hz, keyed
-// tones), the audio input pin (DTMF, APRS), the microphone's level for VOX. With a WX4818N they are
-// refused, not sent as a carrier without their audio
-#define A_QA_ONLY		IS_QA(0)
 
 // Side A's beep tone at hz (0: off). heard: the speaker's gate is open; before that the QA4818N runs the tone with its
 // AF output silent (beep_tone()), and a WX4818N, with no silent output known, starts the tone only then. The receive
@@ -1748,7 +1750,7 @@ static void rx_setup(void)
 	// The tone generator's first tone after power-up came out 6 dB low (measured by microphone): one silent tone of
 	// TONE_WARM_MS at the first set-up, the gate shut
 	static bool tone_warmed;
-	if (!tone_warmed && beep_hz == 0 && !main_audio && A_QA_ONLY) {
+	if (!tone_warmed && beep_hz == 0 && !main_audio && IS_QA(0)) {
 		tone_warmed = true;
 		qa4818_beep(&chip_if, 1000, beep_gain, qa4818_af_rx(digital, a_inverted));
 		vTaskDelay(pdMS_TO_TICKS(TONE_WARM_MS));
@@ -2552,7 +2554,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 		beep_quiet = false;
 		a_beep_cut();
 	}
-#if CONFIG_DTMF || CONFIG_APRS
+#if D578UV_PB9
 	d578uv_tone_stop();
 #endif
 	aux = AUX_NONE;
@@ -2623,12 +2625,20 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 // The microphone again after a tone: the chip's voice set-up first, then the mute bit
 static void mic_again(void)
 {
-#if CONFIG_DTMF || CONFIG_APRS
-	if (aux == AUX_LINE) {
+#if D578UV_PB9
+	if (aux == AUX_LINE || IS_WX(0)) {	// a WX4818N's tones come from PB9 too
 		d578uv_tone_stop();
 	}
 #endif
-	if (A_QA_ONLY) {	// on a WX4818N only an air session sets aux, and it keys with no voice set-up
+#if D578UV_RF_WX
+	if (IS_WX(0)) {
+		if (mode == RADIO_MODE_FM) {	// an air session keys with no voice set-up
+			wx4818n_line_in(&wx[0], false);
+			wx4818n_tx_drive(&wx[0], wx_drive, wx_level);	// the APRS step (d578uv_line_in) undone
+		}
+	} else
+#endif
+	{
 		const uint8_t *mic = fm_mic_steps[fm_step];
 
 		qa4818_tx_mic(&chip_if, tx_r40, tx_level, mic[0], mic[1]);
@@ -2642,8 +2652,15 @@ static bool fm_keyed(void)
 	return transmitting && mode == RADIO_MODE_FM;
 }
 
-// The 1750 Hz burst: tone drive by band, page 1 0x1B = 5, the microphone muted, then the generator. Any
-// tone the generator makes; the core sends 1750 Hz
+#if D578UV_PB9
+static void line_in(void);
+#endif
+#if CONFIG_FM_TX_TONES && D578UV_RF_WX
+static uint16_t wx_tone_hz;	// the tone a WX4818N side A plays from PB9, tx_tone_key keys it
+#endif
+
+// The 1750 Hz burst: on a QA4818N tone drive by band, page 1 0x1B = 5, the microphone muted, then the generator; on a
+// WX4818N the tone from PB9 through the line input. Any tone; the core sends 1750 Hz
 static bool tx_tone(uint16_t hz)
 {
 	if (!fm_keyed()) {
@@ -2655,9 +2672,17 @@ static bool tx_tone(uint16_t hz)
 		}
 		return true;
 	}
-	if (!A_QA_ONLY) {
-		return false;
+#if CONFIG_FM_TX_TONES && D578UV_RF_WX
+	if (IS_WX(0)) {
+		if (aux != AUX_TONE) {
+			line_in();
+			aux = AUX_TONE;
+		}
+		wx_tone_hz = hz;
+		d578uv_tone_start(hz, true);
+		return true;
 	}
+#endif
 	if (aux != AUX_TONE) {
 		if (aux != AUX_NONE) {
 			mic_again();
@@ -2696,21 +2721,35 @@ static bool tx_tone_key(bool down)
 	if (!fm_keyed() || aux != AUX_TONE) {
 		return false;
 	}
+#if CONFIG_FM_TX_TONES && D578UV_RF_WX
+	if (IS_WX(0)) {
+		d578uv_tone_start(wx_tone_hz, down);
+		return true;
+	}
+#endif
 	qa4818_tone_gen(&chip_if, down);
 	return true;
 }
 
-#if CONFIG_DTMF || CONFIG_APRS
-// The DTMF set-up: the chip's audio input pin at the calibrated DTMF drive, the microphone muted, for PB9's
-// audio (tone_d578uv.c). APRS sends its tones the same way; the deviation that gives them is inferred
+#if D578UV_PB9
+// The DTMF set-up: the chip's audio input pin, the microphone muted, for PB9's audio (tone_d578uv.c): on a QA4818N at
+// the calibrated DTMF drive, on a WX4818N the line words at the voice drive. APRS sends its tones the same way; the
+// deviation that gives them is inferred
 static void line_in(void)
 {
 	if (aux != AUX_LINE) {
 		if (aux != AUX_NONE) {
 			mic_again();
 		}
-		uint8_t level = cal_uhf[tx_hz > 200000000u ? BLK_DTMF_UHF : BLK_DTMF_VHF];
-		qa4818_tx_aux(&chip_if, true, qa4818_line_drive_word(tx_hz, tx_wide, level));
+#if D578UV_RF_WX
+		if (IS_WX(0)) {
+			wx4818n_line_in(&wx[0], true);
+		} else
+#endif
+		{
+			uint8_t level = cal_uhf[tx_hz > 200000000u ? BLK_DTMF_UHF : BLK_DTMF_VHF];
+			qa4818_tx_aux(&chip_if, true, qa4818_line_drive_word(tx_hz, tx_wide, level));
+		}
 		chip0_gpio(GPIO_MIC_MUTE, GPIO_MIC_MUTE);
 		aux = AUX_LINE;
 	}
@@ -2726,12 +2765,27 @@ bool d578uv_line_in(bool on)
 		}
 		return true;
 	}
-	if (!fm_keyed() || !A_QA_ONLY) {
+	if (!fm_keyed()) {
 		return false;
 	}
 	line_in();
+#if D578UV_RF_WX
+	// APRS's tones: one coarse drive step up on a WX4818N (AFSK_AMP_NOMINAL_WX is the level with it); mic_again()
+	// puts the drive back
+	if (IS_WX(0) && wx_drive != 0) {
+		uint16_t d = (uint16_t)(wx_drive + WX_LINE_BOOST);
+		wx4818n_tx_drive(&wx[0], d > WX_DRIVE_MAX ? WX_DRIVE_MAX : d, wx_level);
+	}
+#endif
 	return true;
 }
+
+#if D578UV_RF_WX
+bool d578uv_a_wx(void)
+{
+	return IS_WX(0);
+}
+#endif
 #endif
 
 #if CONFIG_DTMF
@@ -2748,7 +2802,7 @@ static bool tx_dtmf(char digit)
 		return true;
 	}
 	uint16_t lo, hi;
-	if (!A_QA_ONLY || !dtmf_pair(digit, &lo, &hi)) {
+	if (!dtmf_pair(digit, &lo, &hi)) {
 		return false;
 	}
 	line_in();
@@ -2855,7 +2909,7 @@ static void mic_poll(void)
 		mic_lvl = 0;
 		return;
 	}
-	uint16_t v = A_QA_ONLY ? qa4818_voice(&chip_if) : 0;	// no voice level known on a WX4818N: VOX never keys
+	uint16_t v = IS_QA(0) ? qa4818_voice(&chip_if) : 0;	// no voice level known on a WX4818N: VOX never keys
 	mic_lvl = miclevel_log(v > MIC_AMP_MAX ? MIC_AMP_MAX : v, MIC_AMP_BITS);
 }
 #endif
@@ -3157,7 +3211,7 @@ void d578uv_rf_safe(void)
 	mcu_exti_disable(BURST_LINE);
 #endif
 	mcu_pin_force(PIN_TX_ENABLE, false);
-#if CONFIG_DTMF || CONFIG_APRS
+#if D578UV_PB9
 	d578uv_tone_stop();
 #endif
 	if (mcu_dac_clocked()) {

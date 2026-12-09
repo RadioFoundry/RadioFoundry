@@ -476,6 +476,13 @@ static void test_tx(void)
 	wx4818n_mic(&c, false, 0x25);
 	wx4818n_mic(&c, true, 0);
 	SEQ(&f, n, { 0x10, 0xA3A5 }, { 0x11, 0x0000 }, { 0x18, 0x0068 }, { 0x10, 0xA3E0 }, { 0x11, 0x0423 });
+	// The audio input pin: the line words and 0x19 bit 2; off puts the microphone's 0x11, 0x18 and 0x19 back and
+	// leaves 0x10 at the line word
+	n = f.n;
+	wx4818n_line_in(&c, true);
+	wx4818n_line_in(&c, false);
+	SEQ(&f, n, { 0x10, 0xA0A3 }, { 0x11, 0x000A }, { 0x18, 0x2068 }, { 0x19, 0x03A5 }, { 0x11, 0x0000 },
+	    { 0x18, 0x0068 }, { 0x19, 0x03A1 });
 	n = f.n;
 	wx4818n_compander(&c, true, false);
 	wx4818n_compander(&c, true, true);
@@ -616,6 +623,12 @@ static void test_jobs(void)
 	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x046Du | 0x1000u) && f.regs[WX4818N_REG_SUB_DATA] == (0x02ADu | 0xC000u));
 	wx4818n_tx_run(&c, &job_board, &v);	// no calibration block: the bytes, as before
 	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x41u | 0x1000u) && f.regs[WX4818N_REG_SUB_DATA] == (0x2Cu | 0xC000u));
+	// wx4818n_tx_levels gives what the job wrote: a board puts the drive back after the line input's step with it
+	uint16_t jd = 0, jl = 0;
+	wx4818n_tx_levels(&fac, &t, &jd, &jl);
+	CHECK(jd == 0x046C && jl == 0x0253);
+	wx4818n_tx_levels(&job_board, &v, &jd, &jl);
+	CHECK((jd | 0x1000u) == (0x41u | 0x1000u) && (jl | 0xC000u) == (0x2Cu | 0xC000u));
 	// The pick itself, for boards that key the chip without the job sequence: the band edges and a 25 kHz octave
 	uint16_t dr = 0, lv = 0;
 	wx4818n_tx_words(cal, 300000001u, false, false, &dr, &lv);

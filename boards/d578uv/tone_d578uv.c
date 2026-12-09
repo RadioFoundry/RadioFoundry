@@ -13,7 +13,7 @@
 #include "pins.h"
 #include "mcu_io.h"
 
-#if CONFIG_DTMF || CONFIG_APRS
+#if D578UV_PB9
 #include "audio/sample_tap/sample_tap.h"
 #if CONFIG_APRS
 #include "aprs/afsk.h"
@@ -70,6 +70,22 @@ void d578uv_dtmf_start(uint16_t low_hz, uint16_t high_hz)
 }
 #endif
 
+#if CONFIG_FM_TX_TONES && D578UV_RF_WX
+// One tone's peak in duty steps: about 1.5 kHz of deviation for 1750 Hz through a WX4818N's line words (the same chip's
+// figure with the same PWM on another radio)
+#define TONE_AMP		73
+
+void d578uv_tone_start(uint16_t hz, bool on)
+{
+	if (sample_tap_tx_running() && !sample_tap_tones_playing()) {
+		sample_tap_tx_stop();
+	}
+	pwm_start();
+	sample_tap_out_t o = pwm_out(1 << 16);
+	(void)sample_tap_tones(&o, SystemCoreClock / SAMPLE_CLOCKS, hz, on ? TONE_AMP : 0, 0, 0);
+}
+#endif
+
 // Plain register writes (d578uv_rf_safe calls it): the sample tap's transmit stopped, PB9 back to analog between
 // tones
 void d578uv_tone_stop(void)
@@ -88,6 +104,9 @@ void d578uv_tone_stop(void)
 // 2.0 kHz peak, 108 2.34 kHz, 126 2.74 kHz, with the twist the same (no clipping). Full scale is 127, so the path tops
 // out near 2.75 kHz, short of the 3 kHz aimed for (aprs.md 13): level 50 sits there and a higher level changes nothing
 #define AFSK_AMP_NOMINAL	125
+// A WX4818N side A, with one coarse drive step up while the tones play (d578uv_line_in): 76 gave 3.25-3.34 kHz there
+// (the same chip and PWM on another radio, 446 MHz)
+#define AFSK_AMP_NOMINAL_WX	76
 
 // hal_afsk.h transmit. The core has keyed the transmitter in FM; the RF chip goes to its audio input (the DTMF set-up),
 // then the tones play from the sample tap. Bell 202 only, as the core sends
@@ -101,7 +120,12 @@ bool d578uv_afsk_tx_start(const uint8_t *tones, uint16_t nbits, uint16_t baud, u
 	if (!d578uv_line_in(true)) {
 		return false;
 	}
-	uint32_t a = (uint32_t)(level > 100u ? 100u : level) * AFSK_AMP_NOMINAL / 50u;
+#if D578UV_RF_WX
+	uint32_t nominal = d578uv_a_wx() ? AFSK_AMP_NOMINAL_WX : AFSK_AMP_NOMINAL;
+#else
+	uint32_t nominal = AFSK_AMP_NOMINAL;
+#endif
+	uint32_t a = (uint32_t)(level > 100u ? 100u : level) * nominal / 50u;
 	// A sample unit of 256 a duty step: Q24 gain 2^16
 	sample_tap_out_t o = pwm_out(1 << 16);
 	pwm_start();
