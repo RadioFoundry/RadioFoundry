@@ -9,6 +9,23 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+// --- Hand microphone speaker ---
+// Two of WX chip 1's output bits switch the speaker in the hand microphone (measured on a radio, a carrier on one
+// receiver: the speaker quiets with that receiver only when both are set as below):
+//   MIC_SPK_BIT: low, the speaker is connected; high, it is off. High at boot
+//   MIC_SPK_SEL_A: with the speaker connected, high, it plays the main receiver's route (in dual watch the selected
+//   channel's); low, the second receiver's (the other channel's)
+// The Mic speaker setting picks off, the selected channel (the default) or the other one; the speaker is off while
+// transmitting, so the microphone doesn't hear it
+#define MIC_SPK_BIT		0x0010u
+#define MIC_SPK_SEL_A		0x0080u
+#define MIC_SPK_BITS		(MIC_SPK_BIT | MIC_SPK_SEL_A)
+
+static inline uint16_t mic_speaker_out(bool transmitting, bool on, bool side_b)
+{
+	return transmitting || !on ? MIC_SPK_BIT : side_b ? 0u : MIC_SPK_SEL_A;
+}
+
 // --- Plain microphone (PA9, PA10; pull-ups, low = pulled by the microphone) ---
 // PA10 low alone is PTT, PA9 low alone the microphone's Up key, both low its Down key. Up and Down are inferred, not
 // checked on a microphone. A key that pulls both lines can show

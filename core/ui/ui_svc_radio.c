@@ -522,6 +522,10 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		rs.roam_probe = value != 0;
 		break;
 #endif
+	case UI_SET_MIC_SPK:		// the board's hand microphone speaker, now
+		if (board.radio != NULL && board.radio->mic_speaker != NULL)
+			board.radio->mic_speaker(value != 0, value == 2);
+		return;
 	case UI_SET_BLUETOOTH:		// use the Bluetooth module or ignore it, now (not a radio core setting)
 		board_bt_enable(value != 0);
 		return;

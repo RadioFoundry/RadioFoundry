@@ -6821,6 +6821,9 @@ static const tr_id_t n_sigout_local[] = { TRN(VALUE_DEFAULT, "Default"), TRN(VAL
 #define LIST(nm, syn_, sid, v, nms) { nm, syn_, ST_LIST, sid, sizeof v / sizeof v[0], { .values = v, .names = nms } }
 #define ACTION(nm, syn_, a) { nm, syn_, ST_ACTION, a, 0, { { 0, 0, 0, NULL } } }
 
+static const int16_t v_mic_spk[] = { 0, 1, 2 };
+static const tr_id_t n_mic_spk[] = { TRN(VALUE_OFF, "Off"), TRN(SET_VALUE_MIC_SPK_SELECTED, "Selected"), TRN(SET_VALUE_MIC_SPK_OTHER, "Other") };
+
 static const set_item_t s_sound[] = {
 	NUMBER(TRN(TITLE_VOLUME, "Volume"), "speaker loudness", UI_SET_VOLUME, 0, RADIO_VOLUME_MAX, 1, NULL),
 	TOGGLE(TRN(SET_LABEL_KEY_TONES, "Key tones"), "beep", UI_SET_KEY_TONES),
@@ -6837,6 +6840,7 @@ static const set_item_t s_sound[] = {
 #if CONFIG_VIBRATE
 	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
 #endif
+	LIST(TRN(SET_LABEL_MIC_SPEAKER, "Mic speaker"), "hand microphone speaker selected other A B", UI_SET_MIC_SPK, v_mic_spk, n_mic_spk),
 };
 #if CONFIG_SIG_TONES
 // Settings > Signaling tones: where each event sounds, then a row per event that opens its chain's steps (SCR_SIG_CHAIN:
@@ -7590,6 +7594,8 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_POS_FORMAT:
 	case UI_SET_POS_SEND_S:
 		return board_has_gps() ? NULL : TR(SET_WHY_NO_GPS_ON_RADIO, "No GPS on this radio");
+	case UI_SET_MIC_SPK:
+		return board.radio != NULL && board.radio->mic_speaker != NULL ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
 	case UI_SET_BLUETOOTH:
 		return board_has_bt() ? NULL : TR(SET_WHY_NO_BLUETOOTH_MODULE, "No Bluetooth module found");
 	case UI_SET_POS_DMR_CALLS:

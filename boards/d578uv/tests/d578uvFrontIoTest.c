@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The AT-D578UV's microphone key lines, backlight levels and speaker amplifier (front_io.h):
-// every line combination, the percent to register byte map at its edges, every amplifier input
+// the hand microphone speaker's bit, every line combination, the percent to register byte map at its edges, every amplifier input
 #include <stdio.h>
 #include "front_io.h"
 
@@ -15,6 +15,21 @@ static void test_mic(void)
 	CHECK(mic_key_decode(false, true) == MIC_KEY_PTT);
 	CHECK(mic_key_decode(true, false) == MIC_KEY_UP);
 	CHECK(mic_key_decode(true, true) == MIC_KEY_DOWN);
+}
+
+static void test_mic_speaker(void)
+{
+	CHECK(MIC_SPK_BIT == 0x0010u && MIC_SPK_SEL_A == 0x0080u);	// chip 1's output bits 4 and 7
+	CHECK(MIC_SPK_BITS == 0x0090u);
+	// Receive: connected (bit 4 low) and on side A's route (bit 7 high)
+	CHECK(mic_speaker_out(false, true, false) == MIC_SPK_SEL_A);
+	// Transmit: off (bit 4 high), the route bit low
+	CHECK(mic_speaker_out(true, true, false) == MIC_SPK_BIT);
+	// Only the two bits are ever driven
+	CHECK((mic_speaker_out(false, true, false) & ~MIC_SPK_BITS) == 0 && (mic_speaker_out(true, true, true) & ~MIC_SPK_BITS) == 0);
+	// The settings: off is off, side B is the route bit low, transmitting beats both
+	CHECK(mic_speaker_out(false, false, false) == MIC_SPK_BIT && mic_speaker_out(false, true, true) == 0);
+	CHECK(mic_speaker_out(true, true, true) == MIC_SPK_BIT);
 }
 
 static void test_backlight(void)
@@ -88,6 +103,7 @@ static void test_hang(void)
 int main(void)
 {
 	test_mic();
+	test_mic_speaker();
 	test_backlight();
 	test_amp();
 	test_hang();

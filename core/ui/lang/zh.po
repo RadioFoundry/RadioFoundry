@@ -3834,6 +3834,16 @@ msgctxt "SIG_VALUE_SPEAKER_AIR"
 msgid "Speaker + air"
 msgstr "扬声器+空中"
 
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_MIC_SPK_SELECTED"
+msgid "Selected"
+msgstr "所选"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_MIC_SPK_OTHER"
+msgid "Other"
+msgstr "另一个"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_VOLUME"
 msgid "Volume"
@@ -3898,6 +3908,11 @@ msgstr "消息提示音"
 msgctxt "SET_LABEL_VIBRATE"
 msgid "Vibrate"
 msgstr "振动"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_SPEAKER"
+msgid "Mic speaker"
+msgstr "麦克风扬声器"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DMR_START_TONE"

@@ -300,6 +300,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return SETTINGS_FIELD(gps) != 0;
 	case UI_SET_BLUETOOTH:
 		return SETTINGS_FIELD(bt_off) == 0;
+	case UI_SET_MIC_SPK: {
+		uint8_t m = (SETTINGS_FIELD(sound_flags) & SETTINGS_MIC_SPK_MASK) >> SETTINGS_MIC_SPK_SHIFT;	// 0 selected, 1 other, 2 off; 3 reads as selected
+		return m == 2 ? 0 : m == 1 ? 2 : 1;
+	}
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
 		return format <= 2 ? format : 0;
@@ -497,6 +501,12 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_BLUETOOTH:
 		st = settings_begin();
 		st->bt_off = value == 0;
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_MIC_SPK:
+		st = settings_begin();
+		st->sound_flags = (uint8_t)((st->sound_flags & ~SETTINGS_MIC_SPK_MASK) |
+					((value == 0 ? 2u : value == 2 ? 1u : 0u) << SETTINGS_MIC_SPK_SHIFT));
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_THEME:

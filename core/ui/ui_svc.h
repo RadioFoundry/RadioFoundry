@@ -463,6 +463,7 @@ typedef enum {
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
+	UI_SET_MIC_SPK,		// the hand microphone's speaker: 0 off, 1 the selected channel (the main receiver), 2 the other one (the second receiver) (hal_radio_t.mic_speaker; settings_t.sound_flags bits 1-2)
 	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT_PTT; bt_off inverted)
 	UI_SET_COUNT
 } ui_setting_t;
