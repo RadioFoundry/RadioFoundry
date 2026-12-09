@@ -57,6 +57,7 @@ BOARD_UNSUPPORTED += FONT_XL	# B has no display or keys: SoC A runs the user int
 BOARD_UNSUPPORTED += FONT_AA	# B has no display or keys: SoC A runs the user interface
 BOARD_UNSUPPORTED += FONT_BIG	# B has no display or keys: SoC A runs the user interface
 BOARD_UNSUPPORTED += DIAG	# B has no display or keys: SoC A runs the user interface
+BOARD_UNSUPPORTED += BACKLIGHT_TEST	# B has no display or keys: SoC A runs the user interface
 BOARD_UNSUPPORTED += BEEP	# B has no speaker path or transmitter of its own: SoC A does this
 BOARD_UNSUPPORTED += FM_TX_TONES	# B has no speaker path or transmitter of its own: SoC A does this
 BOARD_UNSUPPORTED += VOX	# B has no speaker path or transmitter of its own: SoC A does this

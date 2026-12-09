@@ -125,6 +125,22 @@ static void set_backlight(uint8_t percent)
 	}
 }
 
+#if CONFIG_BACKLIGHT_TEST
+// TIM8 is shared with sub-audio (CH2) and FM TX audio (CH3) at 28 kHz, so only raw duty is exposed here
+static void set_backlight_raw(uint16_t value)
+{
+	if (!ready) {
+		return;
+	}
+	TIM8->CCR1 = value > BL_ARR + 1u ? BL_ARR + 1u : value;
+}
+
+static uint16_t backlight_raw(void)
+{
+	return ready ? (uint16_t)TIM8->CCR1 : 0;
+}
+#endif
+
 const hal_display_t md9600_display = {
 	.inset_top = CONFIG_DISPLAY_INSET_TOP, .inset_bottom = CONFIG_DISPLAY_INSET_BOTTOM,
 	.inset_left = CONFIG_DISPLAY_INSET_LEFT, .inset_right = CONFIG_DISPLAY_INSET_RIGHT,
@@ -134,4 +150,9 @@ const hal_display_t md9600_display = {
 	.init = init,
 	.flush = flush,
 	.set_backlight = set_backlight,
+#if CONFIG_BACKLIGHT_TEST
+	.backlight_raw_max = BL_ARR + 1u,
+	.set_backlight_raw = set_backlight_raw,
+	.backlight_raw = backlight_raw,
+#endif
 };

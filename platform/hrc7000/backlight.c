@@ -16,14 +16,20 @@
 #define PWM_PIN(ch)		(0x0Fu + (ch))
 #define DIPLEX0_PWM_GPIO(ch)	(1u << (17u + (ch)))
 
-// 0 = off, 100 or more = fully on (GPIO), otherwise the duty in percent. FP is the on-time in counts of PER
-void hrc_backlight_pwm(const hrc_backlight_t *bl, uint8_t percent)
+static const hrc_backlight_t pwm0 = { .ch = 0, .cfg = 0x328u, .rpt = 0, .period = HRC_BACKLIGHT_PERIOD };
+
+// 0 = off, period or more = fully on (GPIO), otherwise FP = value in counts of PER
+void hrc_backlight_pwm_raw(const hrc_backlight_t *bl, uint16_t value)
 {
+	if (value > bl->period) {
+		value = (uint16_t)bl->period;
+	}
+	PWM_FP(bl->ch) = value;
 	uint32_t s = hrc_irq_save();
-	if (percent == 0 || percent >= 100) {
+	if (value == 0 || value >= bl->period) {
 		IO_DIPLEX0 |= DIPLEX0_PWM_GPIO(bl->ch);
 		hrc_irq_restore(s);
-		hrc_pin_out(PWM_PIN(bl->ch), percent > 0);
+		hrc_pin_out(PWM_PIN(bl->ch), value > 0);
 		return;
 	}
 	IO_DIPLEX0 &= ~DIPLEX0_PWM_GPIO(bl->ch);
@@ -33,14 +39,42 @@ void hrc_backlight_pwm(const hrc_backlight_t *bl, uint8_t percent)
 		PWM_RPT(bl->ch) = bl->rpt;
 	}
 	PWM_PER(bl->ch) = bl->period;
-	PWM_FP(bl->ch) = (uint32_t)percent * bl->period / 100u;
 	PWM_CFG(bl->ch) = bl->cfg | CFG_LOAD;
 	PWM_CFG(bl->ch) = bl->cfg | CFG_LOAD | CFG_EN;
+}
+
+uint16_t hrc_backlight_pwm_raw_get(const hrc_backlight_t *bl)
+{
+	uint32_t v = PWM_FP(bl->ch);
+	return v > bl->period ? (uint16_t)bl->period : (uint16_t)v;
+}
+
+// 0 = off, 100 or more = fully on (GPIO), otherwise the duty in percent. FP is the on-time in counts of PER
+void hrc_backlight_pwm(const hrc_backlight_t *bl, uint8_t percent)
+{
+	uint32_t fp;
+	if (percent == 0) {
+		fp = 0;
+	} else if (percent >= 100) {
+		fp = bl->period;
+	} else {
+		fp = (uint32_t)percent * bl->period / 100u;
+	}
+	hrc_backlight_pwm_raw(bl, (uint16_t)fp);
+}
+
+void hrc_backlight_raw(uint16_t value)
+{
+	hrc_backlight_pwm_raw(&pwm0, value);
+}
+
+uint16_t hrc_backlight_raw_get(void)
+{
+	return hrc_backlight_pwm_raw_get(&pwm0);
 }
 
 // The default: PWM0, PER 200 (hardware-dm32.md 3.6)
 void hrc_backlight(uint8_t percent)
 {
-	static const hrc_backlight_t pwm0 = { .ch = 0, .cfg = 0x328u, .rpt = 0, .period = 200u };
 	hrc_backlight_pwm(&pwm0, percent);
 }
