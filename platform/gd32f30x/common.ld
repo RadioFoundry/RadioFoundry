@@ -12,8 +12,9 @@ ENTRY(Reset_Handler)
 _estack = ORIGIN(RAM) + LENGTH(RAM);
 _Min_Heap_Size = 0;	/* no C heap: _sbrk refuses (syscalls.c); FreeRTOS has its own */
 /* Main stack: start-up and interrupts. 304-320 bytes were used on a radio after P25 calls (debug link tasks.irq_free);
- * the link fails if less than this is left above .bss, and the stack gets all that is left */
-_Min_Stack_Size = 0x380;
+ * the link fails if less than this is left above .bss, and the stack gets all that is left. 768 leaves room for
+ * the maximal configuration */
+_Min_Stack_Size = 0x300;
 
 SECTIONS
 {
