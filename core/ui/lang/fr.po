@@ -4443,6 +4443,11 @@ msgid "No GPS on this radio"
 msgstr "Pas de GPS sur radio"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
+msgid "No Bluetooth module found"
+msgstr "Pas de module Bluetooth"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_DMR_POSITION_NOT_IN_BUILD"
 msgid "DMR position: not in this build"
 msgstr "Pos. DMR non dispo."
@@ -4943,6 +4948,16 @@ msgid "Modem refused to send"
 msgstr "Refus émission modem"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_MODEM_RESTARTING"
+msgid "DMR modem is restarting"
+msgstr "Redémarrage modem DMR"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_BASEBAND_VERSION"
+msgid "Unsupported baseband version"
+msgstr "Version bande de base non prise en charge"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_HOTSPOT_MODE"
 msgid "Hotspot mode: PTT off"
 msgstr "Mode Hotspot: PTT off"
@@ -5091,6 +5106,11 @@ msgstr "Choisir canal utilis."
 msgctxt "DENY_FIX_END_BENCH_ON_PC"
 msgid "End the bench on the PC"
 msgstr "Arrêter le banc sur PC"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_REPORT_BASEBAND"
+msgid "Report the baseband version"
+msgstr "Signalez la version bande de base"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_CHECK_SYSTEM"
