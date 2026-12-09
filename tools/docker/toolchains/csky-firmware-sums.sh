@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 #
-# Builds every board on the csky toolchain in a C-SKY image (run.sh) and prints the SHA-256 of each firmware image,
-# one "<sum>  <board>/<file>" line per .bin, sorted. Two images that build the same code print the same lines:
-# publish.sh compares a new image's sums with the pinned image's before pushing it.
-#   tools/docker/csky-toolchain/firmware-sums.sh IMAGE > sums.txt
+# Builds every board on the csky toolchain in a C-SKY image (../csky-toolchain/run.sh) and prints the SHA-256 of each
+# firmware image, one "<sum>  <board>/<file>" line per .bin, sorted. Two images that build the same code print the
+# same lines: publish-csky-gcc.sh compares a new image's sums with the pinned image's before pushing it.
+#   tools/docker/toolchains/csky-firmware-sums.sh IMAGE > sums.txt
 # What the firmware says about its own build (version, dirty flag, release, source, time) is fixed, so a commit or an
 # edit to the docs between two runs, a dirty tree or a build an hour later prints the same sums: they change only with
-# the code and the compiler. The trees go to build/csky-sums/, removed afterwards. Exit status 3 when Docker or the image
-# isn't there (run.sh's), 1 when a build fails.
+# the code and the compiler. The trees go to build/csky-sums/, removed afterwards. Exit status 3 when Docker or the
+# image isn't there (run.sh's), 1 when a build fails.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 [ $# -eq 1 ] || { sed -n '5,11p' "$0"; exit 2; }

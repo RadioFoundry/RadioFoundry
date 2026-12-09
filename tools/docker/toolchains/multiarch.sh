@@ -6,14 +6,15 @@
 # host then pulls the image for its own architecture: an arm64 Mac runs its arm64 image natively instead of the amd64
 # one under emulation ("The requested image's platform (linux/amd64) does not match the detected host platform").
 # The sources' manifests are referenced, not rebuilt or copied: a host pulls exactly the image its source tag named.
-#   tools/docker/multiarch.sh TARGET SOURCE...
-#   tools/docker/multiarch.sh ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261202 \
-#       ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261130-arm64
-# Each SOURCE is one platform (as csky-toolchain/push.sh and toolchains/push.sh publish them), no two the same. Prints
+#   tools/docker/toolchains/multiarch.sh TARGET SOURCE...
+#   tools/docker/toolchains/multiarch.sh ghcr.io/radiofoundry/rfoundry-csky-gcc15:15.2.0-20261205 \
+#       ghcr.io/radiofoundry/rfoundry-csky-gcc15:15.2.0-20261205-amd64 \
+#       ghcr.io/radiofoundry/rfoundry-csky-gcc15:15.2.0-20261205-arm64
+# Each SOURCE is one platform (as push.sh publishes them), no two the same. Prints
 # TARGET@<digest>, the value for a platform's [toolchain] image. Needs docker buildx. Log in before and out after
 # (docs/dev/ci-runners.md): the script never handles a credential.
 set -eu
-[ $# -ge 3 ] || { sed -n '5,14p' "$0"; exit 2; }
+[ $# -ge 3 ] || { sed -n '5,15p' "$0"; exit 2; }
 TARGET=$1; shift
 case ${TARGET%%/*} in *.*|*:*|localhost) ;; *) echo "multiarch: $TARGET has no registry host" >&2; exit 2 ;; esac
 docker buildx version > /dev/null 2>&1 || { echo "multiarch: needs docker buildx" >&2; exit 3; }

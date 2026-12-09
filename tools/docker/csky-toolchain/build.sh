@@ -9,7 +9,7 @@
 #   tools/docker/csky-toolchain/build.sh [WORK] [TAG]
 # Defaults: /scratch/rfoundry-csky ($TMPDIR/rfoundry-csky without /scratch, as on a Mac), rfoundry/csky-gcc14:<date>,
 # with -arm64 on an arm64 host. The image is also tagged :latest in TAG's repository (:latest-arm64 on an arm64 host),
-# so an arm64 image never takes the tags push.sh and the x86_64 runners use by default.
+# so an arm64 image never takes the tags ../toolchains/push.sh and the x86_64 runners use by default.
 # KEEP=1 leaves WORK (the downloaded sources and the installed tree) and the builder image in place.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -53,9 +53,8 @@ docker run --rm --name "$NAME" --user "$(id -u):$(id -g)" -v "$WORK:/work" -e GV
 	-v "$ROOT/tools/build-csky-toolchain.sh:/build.sh:ro" rfoundry/csky-builder
 
 docker build -t "$TAG" -f "$HERE/Dockerfile" "$WORK"
-# :latest too (:latest-arm64 on an arm64 host), which push.sh (its default SRC), stub/build_db25d_stubs.sh and the CI
-# runner image start from. The repository is TAG up to its last ':', unless that ':' is a registry port
-# (registry:5000/name, no tag)
+# :latest too (:latest-arm64 on an arm64 host), which stub/build_db25d_stubs.sh and the CI runner image start from.
+# The repository is TAG up to its last ':', unless that ':' is a registry port (registry:5000/name, no tag)
 REPO=${TAG%:*}
 case ${TAG##*:} in */*) REPO=$TAG ;; esac
 docker tag "$TAG" "${REPO}:latest$SUFFIX"

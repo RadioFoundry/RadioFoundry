@@ -4,16 +4,16 @@
 # Publishes the C-SKY image for amd64 and arm64 hosts under one tag (docs/dev/ci-runners.md "The csky-elf image"). By
 # hand only (Actions, C-SKY image, Run workflow), when the toolchain changes: the pin carries the image's digest, so a
 # rebuild changes nothing until platform/hrc7000/platform.toml names it. Each architecture builds on a runner of its
-# own (tools/docker/csky-toolchain/publish.sh, the script a maintainer runs by hand), checked against the pinned
-# image's firmware, then tools/docker/multiarch.sh joins the two. The run's summary has the line to pin; pinning it is
-# a pull request like any other. GitHub only: Gitea has no arm64 runner.
+# own (tools/docker/toolchains/publish-csky-gcc.sh, the script a maintainer runs by hand), checked against the pinned
+# image's firmware, then tools/docker/toolchains/multiarch.sh joins the two. The run's summary has the line to pin;
+# pinning it is a pull request like any other. GitHub only: Gitea has no arm64 runner.
 name: C-SKY image
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The new tag (empty for today's date, yyyymmdd)
+        description: The new tag (empty for <[toolchain] version>-<yyyymmdd>, today's date)
         required: false
         default: ""
 
@@ -46,15 +46,16 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           set -eu
-          tag=${TAG:-$(date -u +%Y%m%d)}
-          printf '%s' "$tag" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9._-]{0,100}' || { echo "::error::$tag isn't a tag"; exit 1; }
           gv=$(tools/platform_toolchain.sh hrc7000 version)
+          # as the Arm images are tagged (tools/docker/toolchains/README.md)
+          tag=${TAG:-$gv-$(date -u +%Y%m%d)}
+          printf '%s' "$tag" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9._-]{0,100}' || { echo "::error::$tag isn't a tag"; exit 1; }
           # ghcr.io names are lower case
           repo=ghcr.io/$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')/rfoundry-csky-gcc${gv%%.*}
           echo "$repo:$tag"
           { echo "repo=$repo"; echo "tag=$tag"; } >> "$GITHUB_OUTPUT"
       - name: The pinned image's firmware
-        run: tools/docker/csky-toolchain/firmware-sums.sh "$(tools/platform_toolchain.sh hrc7000 image)" | tee csky-sums.txt
+        run: tools/docker/toolchains/csky-firmware-sums.sh "$(tools/platform_toolchain.sh hrc7000 image)" | tee csky-sums.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: csky-sums
@@ -89,7 +90,7 @@ jobs:
           set -u
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           rc=0
-          EXPECT=csky-sums.txt tools/docker/csky-toolchain/publish.sh "$REPO" "$TAG" || rc=$?
+          EXPECT=csky-sums.txt tools/docker/toolchains/publish-csky-gcc.sh "$REPO" "$TAG" || rc=$?
           docker logout ghcr.io
           exit "$rc"
 
@@ -113,7 +114,7 @@ jobs:
           set -u
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           rc=0
-          out=$(tools/docker/multiarch.sh "$REPO:$TAG" "$REPO:$TAG-amd64" "$REPO:$TAG-arm64") || rc=$?
+          out=$(tools/docker/toolchains/multiarch.sh "$REPO:$TAG" "$REPO:$TAG-amd64" "$REPO:$TAG-arm64") || rc=$?
           docker logout ghcr.io
           echo "$out"
           [ "$rc" = 0 ] || exit "$rc"
