@@ -517,6 +517,10 @@ static void set_mode(radio_mode_t mode)
 		}
 	}
 	apply_rx_tone();
+	// The speaker's path follows the mode: a beep that started on the other mode's path (the key's beep comes
+	// before the channel change it asked for) goes on through this one. Without this a key that went from a DMR
+	// channel to an FM one beeped through the codec's PCM, which doesn't reach the line out in FM: no beep
+	speaker_apply();
 #else
 	(void)mode;	// FM only in this build
 	r.mode = RADIO_MODE_FM;
