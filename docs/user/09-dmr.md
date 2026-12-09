@@ -69,6 +69,8 @@ A talk target has three lifetimes.
 A permanent talk target must be a contact in the codeplug. A typed number is used for now only. The radio shows
 "Not a stored contact: for now only".
 
+The talk target cannot be changed while transmitting. Release **PTT** before choosing the target for the next over.
+
 ### The talk target picker
 
 Press **Talk target** on a DMR channel (or **\***, **8**). The picker lists, in order:
