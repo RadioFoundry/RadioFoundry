@@ -60,8 +60,9 @@ static const st7567_t panel = {
 	.seg_reverse = true,
 	.com_reverse = false,
 	.regulator = 4,
-	.contrast = 0x11,
+	.contrast = 0x12,	// OpenGD77's GD-77 default (settings.c)
 	.bias = 0,
+	.uc1701_order = true,
 };
 
 static void backlight_init(void)

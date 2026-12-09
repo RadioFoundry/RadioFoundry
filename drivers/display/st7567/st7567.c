@@ -53,6 +53,26 @@ void st7567_init(const st7567_t *p)
 	b->delay_ms(10);
 	b->begin();
 	b->cmd(CMD_RESET);
+	if (p->uc1701_order) {
+		// The GD-77's UC1701 as OpenGD77 starts it (UC1701_transfer.c ucBegin): booster, regulator and follower
+		// on, electronic volume, bias, directions, display on; the regulator ratio stays the controller's default
+		b->cmd(CMD_POWER | 7u);
+		b->cmd(CMD_VOLUME);
+		b->cmd(p->contrast & 0x3Fu);
+		b->cmd(p->bias != 0 ? CMD_BIAS_1_7 : CMD_BIAS_1_9);
+		b->cmd(p->seg_reverse ? CMD_SEG_REVERSE : CMD_SEG_NORMAL);
+		b->cmd(p->com_reverse ? CMD_COM_REVERSE : CMD_COM_NORMAL);
+		b->cmd(CMD_ALL_PIXELS_OFF);
+		b->cmd(CMD_NORMAL);
+		static const uint8_t blank[ST7567_WIDTH];
+		for (uint8_t pg = 0; pg < ST7567_PAGES; pg++) {
+			go_to(p, pg);
+			b->data(blank, ST7567_WIDTH);
+		}
+		b->cmd(CMD_DISPLAY_ON);
+		b->end();
+		return;
+	}
 	b->cmd(p->bias != 0 ? CMD_BIAS_1_7 : CMD_BIAS_1_9);
 	b->cmd(p->seg_reverse ? CMD_SEG_REVERSE : CMD_SEG_NORMAL);
 	b->cmd(p->com_reverse ? CMD_COM_REVERSE : CMD_COM_NORMAL);

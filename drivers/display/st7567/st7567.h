@@ -31,6 +31,7 @@ typedef struct {
 	uint8_t regulator;	// internal regulator ratio, 0..7
 	uint8_t contrast;	// electronic volume, 0..63
 	uint8_t bias;		// 0 = 1/9, 1 = 1/7
+	bool uc1701_order;	// UC1701 start-up as OpenGD77 sends it: power on first, no regulator ratio
 } st7567_t;
 
 // Reset, configuration, clear the display memory, display on
