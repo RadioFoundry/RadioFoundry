@@ -249,7 +249,7 @@ static uint32_t tx_time(void)
 
 // The next symbol to modulate: a queued one, the tail after the last, or idle symbols when the queue ran dry. False:
 // nothing to send now (more may come), or the tail is out (state TX_DRAIN)
-static bool next_sym(uint8_t *dibit, int32_t ahead)
+__attribute__((hot)) static bool next_sym(uint8_t *dibit, int32_t ahead)
 {
 	if (tx.settle) {
 		tx.settle--;
@@ -296,7 +296,7 @@ static bool next_sym(uint8_t *dibit, int32_t ahead)
 }
 
 // Samples to the tap until it is AHEAD_US ahead of the air at now (or full)
-static void tx_fill(uint32_t now)
+__attribute__((hot)) static void tx_fill(uint32_t now)
 {
 	const hal_baseband_t *bb = cfg->bb;
 
@@ -368,7 +368,7 @@ static void tx_abort(void)
 }
 
 // Inside a poll, transmitting: the events, the samples, and the end
-static void tx_poll(void)
+__attribute__((hot)) static void tx_poll(void)
 {
 	const hal_baseband_t *bb = cfg->bb;
 	uint32_t now = bb->now_us();
@@ -403,7 +403,7 @@ static void tx_poll(void)
 	}
 }
 
-bool air_tap_poll(void)
+__attribute__((hot)) bool air_tap_poll(void)
 {
 	int16_t buf[READ_SAMPLES];
 	const hal_baseband_t *bb;

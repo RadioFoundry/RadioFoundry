@@ -51,7 +51,7 @@ int32_t mbe_log2_q11(uint32_t x);
 int32_t mbe_log2_q11_64(uint64_t x);
 
 // 32-bit xorshift noise
-static inline uint32_t mbe_rand(uint32_t *s)
+static inline MBE_HOT uint32_t mbe_rand(uint32_t *s)
 {
 	uint32_t x = *s;
 

@@ -47,7 +47,7 @@ bool tap_lend_rx_on(void)
 	return rx_hz != 0;
 }
 
-uint16_t tap_lend_rx_read(int16_t *buf, uint16_t max, bool ok)
+__attribute__((hot)) uint16_t tap_lend_rx_read(int16_t *buf, uint16_t max, bool ok)
 {
 	if (rx_hz == 0) {
 		return 0;

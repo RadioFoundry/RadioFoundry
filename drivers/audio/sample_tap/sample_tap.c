@@ -180,7 +180,7 @@ bool sample_tap_rx_start(uint8_t ch, uint32_t hz, uint16_t *buf, uint16_t len)
 	return true;
 }
 
-uint16_t sample_tap_rx_read(int16_t *buf, uint16_t max)
+__attribute__((hot)) uint16_t sample_tap_rx_read(int16_t *buf, uint16_t max)
 {
 	if (!rx_on) {
 		return 0;
@@ -213,7 +213,7 @@ void sample_tap_rx_flush(void)
 	}
 }
 
-uint32_t sample_tap_rx_time_us(void)
+__attribute__((hot)) uint32_t sample_tap_rx_time_us(void)
 {
 	uint32_t t, n;
 	do {

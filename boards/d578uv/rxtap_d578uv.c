@@ -62,14 +62,14 @@ bool d578uv_rxtap_start(uint32_t hz)
 	return tap_lend_rx_start(hz);
 }
 
-uint16_t d578uv_rxtap_read(int16_t *buf, uint16_t max, radio_mode_t mode)
+__attribute__((hot)) uint16_t d578uv_rxtap_read(int16_t *buf, uint16_t max, radio_mode_t mode)
 {
 	// Not receiving in the reader's mode: what is held goes. The next read starts after the hole, and
 	// d578uv_rxtap_time_us says where
 	return tap_lend_rx_read(buf, max, d578uv_rx_a(mode));
 }
 
-uint32_t d578uv_rxtap_time_us(void)
+__attribute__((hot)) uint32_t d578uv_rxtap_time_us(void)
 {
 	return sample_tap_rx_time_us();
 }
@@ -144,7 +144,7 @@ static uint32_t base_us;
 static volatile uint32_t pull_us;	// hal_micros() at the baseband's last pull
 static volatile bool pulled;		// ... one came since tx_start
 
-uint16_t d578uv_air_spk_pull(int16_t *out, uint16_t n, void *ctx)
+__attribute__((hot)) uint16_t d578uv_air_spk_pull(int16_t *out, uint16_t n, void *ctx)
 {
 	(void)ctx;
 	if (!owned || !feeding)
@@ -162,7 +162,7 @@ uint16_t d578uv_air_spk_pull(int16_t *out, uint16_t n, void *ctx)
 }
 
 // Time goes with the samples the baseband takes; never backwards
-static uint32_t tx_now_us(void)
+__attribute__((hot)) static uint32_t tx_now_us(void)
 {
 	static uint32_t last;
 
@@ -177,7 +177,7 @@ static uint32_t tx_now_us(void)
 
 // hal_baseband_t.tx_failed: no pulls (no record or PCM session in the baseband, or it restarted), so nothing
 // modulates the carrier
-static bool tx_failed(void)
+__attribute__((hot)) static bool tx_failed(void)
 {
 	uint32_t last = pull_us;	// read before the clock: a pull meanwhile cannot make the gap negative
 
@@ -185,7 +185,7 @@ static bool tx_failed(void)
 	return feeding && (int32_t)(hal_micros() - last) > (int32_t)(pulled ? STALL_US : START_US);
 }
 
-static uint16_t tx_write(const int16_t *buf, uint16_t n)
+__attribute__((hot)) static uint16_t tx_write(const int16_t *buf, uint16_t n)
 {
 	uint16_t i;
 

@@ -467,7 +467,7 @@ void air_framer_rx_reset(air_framer_t *fr)
 	fr->relock = false;
 }
 
-void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
+__attribute__((hot)) void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
 {
 	if (c->flags & (AIR_CHUNK_GAP | AIR_CHUNK_NO_SIGNAL)) {
 		// The count from the last sync means nothing across a hole

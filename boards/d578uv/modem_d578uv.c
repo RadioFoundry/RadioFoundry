@@ -391,7 +391,7 @@ static sct_link_t chip_link = { .host = &host, .rx = &rx };
 #define VOCODER_TASK_PRIORITY	(MODEM_TASK_PRIORITY - 1)
 static TaskHandle_t vocoder;
 
-static void vocoder_task(void *arg)
+__attribute__((hot)) static void vocoder_task(void *arg)
 {
 	(void)arg;
 	for (;;) {

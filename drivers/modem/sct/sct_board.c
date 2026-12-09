@@ -115,7 +115,7 @@ static __attribute__((noinline, hot)) void booted_pass(void)
 	sct_ident_step(&ident_slot, hal_millis());
 }
 
-void sct_board_task(void *arg)
+__attribute__((hot)) void sct_board_task(void *arg)
 {
 	(void)arg;
 	task_priority = uxTaskPriorityGet(NULL);

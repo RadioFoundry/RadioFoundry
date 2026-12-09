@@ -49,7 +49,7 @@ __attribute__((hot)) uint32_t hal_micros(void)
 	return (uint32_t)(cycles_now() / (SystemCoreClock / 1000000u));
 }
 
-void hal_delay_us(uint32_t us)
+__attribute__((hot)) void hal_delay_us(uint32_t us)
 {
 	uint64_t end = cycles_now() + (uint64_t)us * (SystemCoreClock / 1000000u);
 	while (cycles_now() < end) {
@@ -72,7 +72,7 @@ void hal_delay_ms(uint32_t ms)
 	}
 }
 
-void vApplicationTickHook(void)
+__attribute__((hot)) void vApplicationTickHook(void)
 {
 	// The interrupt handlers' stack (../cortexm/msp_stack.h): from the tick, which runs on it with room to spare
 	if (!msp_stack_canary_ok()) {
@@ -84,7 +84,7 @@ void vApplicationTickHook(void)
 // The tick interrupt: the hang check first (crash-log.md 1.1), as on the STM32F4 (platform/stm32f4/time.c has why)
 void xPortSysTickHandler(void);
 void SysTick_Handler(void);
-void SysTick_Handler(void)
+__attribute__((hot)) void SysTick_Handler(void)
 {
 #if CONFIG_WATCHDOG && CONFIG_CRASH_LOG
 	watchdog_tick();

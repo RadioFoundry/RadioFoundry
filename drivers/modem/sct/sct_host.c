@@ -22,12 +22,12 @@ int sct_ack_code(const uint8_t *pkt, uint16_t len)
 	return -1;
 }
 
-bool sct_host_send(const sct_host_t *h, const uint8_t *buf, uint16_t len)
+__attribute__((hot)) bool sct_host_send(const sct_host_t *h, const uint8_t *buf, uint16_t len)
 {
 	return len != 0 && (len & 1) == 0 && h->write(buf, len, h->ctx);
 }
 
-uint16_t sct_host_poll(const sct_host_t *h, sct_rx_t *rx, sct_packet_cb_t cb, void *ctx)
+__attribute__((hot)) uint16_t sct_host_poll(const sct_host_t *h, sct_rx_t *rx, sct_packet_cb_t cb, void *ctx)
 {
 	uint8_t buf[64];
 	uint16_t total = 0;
