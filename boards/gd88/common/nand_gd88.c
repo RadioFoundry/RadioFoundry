@@ -73,11 +73,13 @@ uint32_t gd88_nand_corrected(void)
 
 bool gd88_nand_read_factory(uint32_t addr, void *buf, uint32_t len)
 {
-	static uint8_t table[SPI_NAND_LUT_LEN(GD88_NAND_BLOCKS)];
+	// Sized for the largest part spi_nand_blocks_of knows: the chip's block count comes from its ID at start-up
+	static uint8_t table[SPI_NAND_LUT_LEN(4096u)];
 	const uint32_t block = (uint32_t)gd88_nand.page_size * gd88_nand.pages_per_block;
+	const uint32_t n = SPI_NAND_LUT_LEN(gd88_nand.blocks);
 	uint32_t phys;
-	if (addr % block + len > block || !nand_store_read(0, table, sizeof table)
-	    || !spi_nand_lut_map(table, sizeof table, gd88_nand.blocks, addr / block, &phys)) {
+	if (addr % block + len > block || n > sizeof table || !nand_store_read(0, table, n)
+	    || !spi_nand_lut_map(table, n, gd88_nand.blocks, addr / block, &phys)) {
 		return false;
 	}
 	return nand_store_read(phys * block + addr % block, buf, len);

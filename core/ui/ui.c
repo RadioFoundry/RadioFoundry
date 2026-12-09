@@ -56,6 +56,7 @@
 
 static radio_view_t view;	// static: too large for a modest task stack
 static uint8_t backlight_now = 0xFF;
+static uint8_t key_light_now = 0xFF;	// the level last given to set_key_light
 static volatile uint8_t brightness_override;	// one byte: written by the debug link's task, read here
 static uint32_t radio_active_ms;
 static ui_app_status_t status;
@@ -100,13 +101,19 @@ static void set_backlight(uint8_t pct)
 	if (hold >= 0)
 		pct = (uint8_t)hold;	// the backlight tests have it
 	if (ui_app_take_backlight_reapply())
-		backlight_now = 0xFF;
+		backlight_now = key_light_now = 0xFF;
 #endif
 	if (pct != backlight_now) {
 		backlight_now = pct;
 		board.display->set_backlight(pct);
-		if (board.display->set_key_light != NULL)	// lit at the level in effect, override included
-			board.display->set_key_light(batt_key_light(pct, brightness()));
+	}
+	if (board.display->set_key_light != NULL) {
+		// Lit at the level in effect, override included; it follows the brightness setting too
+		uint8_t k = batt_key_light(pct, brightness());
+		if (k != key_light_now) {
+			key_light_now = k;
+			board.display->set_key_light(k);
+		}
 	}
 }
 

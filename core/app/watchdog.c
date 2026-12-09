@@ -3,6 +3,7 @@
 // The idle task's watchdog feed (watchdog.h, docs/spec/watchdog.md). Built only with CONFIG_WATCHDOG, which also turns
 // on configUSE_IDLE_HOOK in every platform's FreeRTOSConfig.h.
 #include "config.h"
+#include <stdatomic.h>
 #include "app/watchdog.h"
 #include "hal_time.h"
 #include "hal_watchdog.h"
@@ -63,7 +64,8 @@ void watchdog_link_watch(uint32_t now_ms, uint32_t limit_ms, uint32_t (*cause)(u
 {
 	link_cause = cause;
 	st.link_last_ms = now_ms;
-	st.link_limit_ms = limit_ms;	// last: the tick interrupt reads it first
+	atomic_signal_fence(memory_order_seq_cst);	// the tick interrupt reads the limit first: it goes last
+	st.link_limit_ms = limit_ms;
 }
 
 void watchdog_link_busy(bool busy, uint32_t now_ms)

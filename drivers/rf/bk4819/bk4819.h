@@ -203,7 +203,7 @@ void bk4819_tone_start(bk4819_t *dev, uint16_t hz, uint8_t gain);
 // while nothing else uses the bus)
 void bk4819_tone_freq(bk4819_t *dev, uint16_t hz);
 // The TX deviation while a tone runs: 0x40 bits 11:0 (0x4D0 plain, 0x4A8 with CTCSS, 0x48A for DTMF), bits
-// 15:12 kept. A tone's deviation follows this, not the tone's gain (one radio's figures: its hardware page).
+// 15:12 0x3 as in the other TX deviation words. A tone's deviation follows this, not the tone's gain (one radio's figures: its hardware page).
 // bk4819_tone_stop() puts the plain word back
 void bk4819_tone_deviation(bk4819_t *dev, uint16_t scale);
 // Key the running tone: down = on, false = a silent carrier (the tone generator off, the microphone still out). No-op
