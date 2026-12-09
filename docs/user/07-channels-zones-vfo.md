@@ -55,6 +55,7 @@ nothing to save or discard. On a radio without **#**, hold **OK** wherever this 
   | 4 | Edit channel | opens the channel's settings ([Editing a channel](#editing-a-channel)) |
   | 5 | Share channel to... | sends the channel to another radio or a talkgroup ([Sharing a zone](#sharing-a-zone)) |
   | 6 | Remove from zone | takes it out of this zone. The channel stays in Channels and in any other zone |
+  | 7 | Delete channel | asks first, with "No, keep it" focused. Yes deletes the channel: it leaves every zone and Channels |
 
 - **Zone options** (the last row):
 

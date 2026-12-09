@@ -1195,6 +1195,7 @@ static const flow_t flows[] = {
 	// Delete zone (zone-share.md 7)
 #if CONFIG_ZONE_SHARE
 #define ZC_REMOVE_KEY	"6"
+#define ZC_DELETE_KEY	"7"
 #define ZO_DELETE_KEY	"4"
 	{ "Z share channel to... from Channel actions", "ok 4 ctx ctx", "5", "shows=Share_To zs_sends=0", 1, false },
 	{ "Z the channel goes, back on the zone's list", "ok 4 ctx ctx 5", "ok",
@@ -1203,6 +1204,7 @@ static const flow_t flows[] = {
 	  "screen=zone zs_sends=1 zs_one=0 zs_zone=0", 2, false },
 #else
 #define ZC_REMOVE_KEY	"5"
+#define ZC_DELETE_KEY	"6"
 #define ZO_DELETE_KEY	"3"
 #endif
 	{ "23 move the channel in use down", "", "ok 4 ctx ctx 2", "pos=4 writes=1 toast=Position_4_of_16 screen=zchannel",
@@ -1224,6 +1226,14 @@ static const flow_t flows[] = {
 	  "screen=zone writes=1 toast=Added_to focus=04_", 8, true },
 	{ "25 add channel offers only what the zone doesn't hold", "ok 4 ctx 2", "ok", "screen=zpick count=24", 1, false },
 	{ "25 remove from zone", "ok 4 ctx ctx", ZC_REMOVE_KEY, "screen=zone writes=1 toast=Removed_from_Local", 1, true },
+	// Delete channel (Channel actions, the last): asks with No focused, then the channel leaves the codeplug and its zones
+	{ "25 delete channel asks first, No focused", "ok 4 ctx ctx", ZC_DELETE_KEY,
+	  "screen=chdel focus=No shows=every_zone writes=0", 1, false },
+	{ "25 delete channel: No keeps it", "ok 4 ctx ctx " ZC_DELETE_KEY, "ok", "screen=zchannel writes=0", 1, false },
+	{ "25 delete channel", "ok 4 ctx ctx " ZC_DELETE_KEY, "down ok", "screen=zone writes=1 toast=Deleted_COUNTY_DMR", 2, true },
+	{ "25 the deleted channel leaves the zone's list", "ok 4 ctx ctx " ZC_DELETE_KEY " down ok", "wait:5000",
+	  "screen=zone hides=COUNTY_DMR", 0, true },
+	{ "25 delete a channel not in use", "ok 4 ctx down ctx " ZC_DELETE_KEY, "down ok", "screen=zone writes=1 toast=Deleted", 2, true },
 	{ "26 copy the zone in use", "", "ok 4 ctx up up up up ok 2",
 	  "screen=zones count=6 writes=1 toast=Copied_as_Local_repeater_2", 9, true },
 	{ "26 rename a zone", "ok 4 ctx up up up up ok 1", "back 2 ok", "screen=zoneedit writes=1 toast=Renamed shows=repeaterA",

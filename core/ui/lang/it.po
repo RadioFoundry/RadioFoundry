@@ -1287,7 +1287,7 @@ msgctxt "DUAL_TITLE"
 msgid "Dual Watch"
 msgstr "Doppio ascolto"
 
-#: core/ui/ui_dual.c core/ui/ui_menus.c
+#: core/ui/ui_dual.c
 msgctxt "HINT_1_5_PICK_BACK"
 msgid "1-5 pick  Back"
 msgstr "1-5 scegli  Indietro"
@@ -2628,6 +2628,11 @@ msgid "Remove from zone"
 msgstr "Rimuovi dalla zona"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_ROW_DELETE"
+msgid "Delete channel"
+msgstr "Elimina canale"
+
+#: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ALREADY_FIRST"
 msgid "Already first"
 msgstr "Già primo"
@@ -2651,6 +2656,11 @@ msgstr "Zona piena"
 msgctxt "ZONE_TOAST_REMOVED_FROM"
 msgid "Removed from "
 msgstr "Rimosso da "
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_1_7_PICK_BACK"
+msgid "1-7 pick  Back"
+msgstr "1-7 scegli  Indietro"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_6_PICK_BACK"
@@ -2771,6 +2781,21 @@ msgstr "Elimina zona"
 msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
 msgid "OK choose  Back cancel"
 msgstr "OK scegli  Indietro annulla"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_TOAST_DELETE_FAILED"
+msgid "Couldn't delete: try again"
+msgstr "Non eliminato: riprova"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_ASK_LEAVES_ZONES"
+msgid "? It leaves every zone."
+msgstr "? Esce da tutte le zone."
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_TITLE_DELETE"
+msgid "Delete Channel"
+msgstr "Elimina canale"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TITLE_TX_CONTACT"
@@ -3426,11 +3451,6 @@ msgstr "Bloccato su "
 msgctxt "ROAM_TOAST_ROAMING_AGAIN"
 msgid "Roaming again"
 msgstr "Di nuovo in roaming"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_1_7_PICK_BACK"
-msgid "1-7 pick  Back"
-msgstr "1-7 scegli  Indietro"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_VALUE_ASK"

@@ -865,6 +865,18 @@ uint16_t codeplug_channel_count(void)
 	return top;
 }
 
+// Built-in channels deleted (Delete channel, zone_edit_delete_channel); a channel written there later is back
+#define SIM_DELETED	8
+static uint16_t sim_deleted[SIM_DELETED];
+static uint8_t n_deleted;
+static bool sim_is_deleted(uint16_t number)
+{
+	for (uint8_t i = 0; i < n_deleted; i++)
+		if (sim_deleted[i] == number)
+			return true;
+	return false;
+}
+
 bool codeplug_channel(uint16_t number, channel_t *out)
 {
 	const channel_t *e = sim_edit(number);
@@ -872,6 +884,8 @@ bool codeplug_channel(uint16_t number, channel_t *out)
 		*out = *e;
 		return true;
 	}
+	if (sim_is_deleted(number))
+		return false;
 	if (full_channels && number > 40 && number <= CODEPLUG_CHANNELS_MAX) {
 		// "Far 41" ...: channel 1's settings at each number, none at 42, 45, 48 ...
 		if (number % 3u == 0 || !codeplug_channel(1, out))
@@ -1056,13 +1070,20 @@ bool codeplug_set_channel(uint16_t number, const channel_t *ch) { return ui_svc_
 // Only a channel the editor wrote (Copy here's rollback when its zone write fails)
 bool codeplug_delete_channel(uint16_t number)
 {
+	bool found = false;
 	for (uint8_t i = 0; i < n_edits; i++) {
 		if (sim_edits[i].number == number) {
 			sim_edits[i] = sim_edits[--n_edits];
-			return true;
+			found = true;
+			break;
 		}
 	}
-	return false;
+	channel_t c;
+	if (codeplug_channel(number, &c) && n_deleted < SIM_DELETED) {
+		sim_deleted[n_deleted++] = number;	// a built-in one under it goes too
+		found = true;
+	}
+	return found;
 }
 void storage_lock(void) { }
 void storage_unlock(void) { }
@@ -2740,6 +2761,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	t3_dial_digits[0] = t3_cli_digits[0] = 0;
 #endif
 	n_edits = 0;
+	n_deleted = 0;
 	n_ct_edits = 0;
 	sim_names_reset();
 	sim_cp_serial = 0;
