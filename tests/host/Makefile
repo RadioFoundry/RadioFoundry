@@ -560,6 +560,13 @@ ADCPCM  := adcPcmTest.c $(CORE)/aprs/ax25.c $(CORE)/aprs/hdlc.c $(CORE)/aprs/afs
 adcPcmTest: $(ADCPCM) $(ROOT)/drivers/audio/adc_pcm/adc_pcm.h $(CORE)/aprs/afsk.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ $(ADCPCM) -lm
 # The sample tap's codes (drivers/audio/sample_tap): the same levels as the boards' own formulas before it was shared
+# The receive tap's lending and the transmit line's air side and PA timing (drivers/audio/sample_tap/tap_lend.c,
+# drivers/audio/line_tap)
+TESTS   += lineTapTest
+lineTapTest: lineTapTest.c $(ROOT)/drivers/audio/sample_tap/tap_lend.c $(ROOT)/drivers/audio/sample_tap/tap_lend.h \
+	     $(ROOT)/drivers/audio/line_tap/line_tap.c $(ROOT)/drivers/audio/line_tap/line_tap.h stubs/mcu_io/mcu_io.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Istubs/mcu_io -DCONFIG_AIR=1 -DCONFIG_APRS=1 -DCONFIG_DTMF=1 -DCONFIG_FM_TX_TONES=1 \
+	      -Wshadow -o $@ lineTapTest.c
 TESTS   += sampleTapTest
 sampleTapTest: sampleTapTest.c $(ROOT)/drivers/audio/sample_tap/sample_tap.h $(ROOT)/drivers/audio/tone_synth/tone_synth.h $(ROOT)/drivers/audio/adc_pcm/adc_pcm.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ sampleTapTest.c
@@ -583,7 +590,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 
 run: run-core
 run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
-          adcPcmTest sampleTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest
+          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest
 	./aprsRadioTest
 	./afskTonegenTest
 	./radioCoreTest
@@ -611,6 +618,7 @@ run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreT
 	./miclevelTest
 	./adcPcmTest
 	./sampleTapTest
+	./lineTapTest
 	./resampleTest
 	./rx2LinkTest
 	./rx2DmrTest
