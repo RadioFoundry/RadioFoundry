@@ -7,10 +7,13 @@
 CONFIG_NAND_STORAGE ?= y
 CONFIG_DMR ?= y
 # Not written yet (the list below)
-CONFIG_NET_USRP ?= n
 # The split-duplex roles need a continuous base-station outbound that the per-burst TX path (B keys the PA per
 # burst) doesn't have
 CONFIG_HOTSPOT_SPLIT ?= n
+# Off by default for RAM: with USRP on (ADPCM on the PPP link) the build came 1,256 bytes over. A fixed USRP/ASL node
+# uses neither satellite tracking nor the GPS sky view (a view only); with both off 264 bytes are left
+CONFIG_SATELLITE_TLE ?= n
+CONFIG_GPS_SKY ?= n
 # The 320x240 panel takes the large fonts (they are for 240 px and wider)
 CONFIG_FONT_XL ?= y
 CONFIG_FONT_AA ?= y
@@ -53,7 +56,6 @@ CONFIG_AM_RX ?= n
 # Off by default (docs/build-config.md, "Unsupported, not written, unconfirmed"), one switch a line with the reason.
 # The hardware has each of these; the code for it on this radio isn't written yet. USB and USB_NETWORK are the
 # platform's (no USB data port)
-BOARD_NOT_WRITTEN += NET_USRP	# the host link stalls under USRP's PCM; another HR_C7000 board carries it at the same 115200 baud
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the per-burst TX path has no continuous base-station outbound yet (above)
 BOARD_NOT_WRITTEN += AM_RX	# the air band isn't wired yet (board.radio->rx_am)
 BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe's audio tap (board.audio_tap) isn't written for this radio
