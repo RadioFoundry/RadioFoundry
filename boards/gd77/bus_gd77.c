@@ -6,6 +6,7 @@
 // either two-wire bus (platform/k22f/i2c.c), SPI0 for the HR_C6000 port with its chip select by GPIO or as SPI0's
 // PCS0. A set of choices bus_cfg.h refuses leaves those buses refusing every transfer.
 #include "gd77.h"
+#include "storage_gd77.h"
 #include "bus_cfg.h"
 #include "pins.h"
 #include "platform.h"
@@ -61,6 +62,14 @@ static const i2c_gpio_t soft_i2c_a = { .scl = a_scl, .sda = a_sda, .sda_in = a_s
 				       .half_us = 5 };
 static const i2c_gpio_t soft_i2c_b = { .scl = b_scl, .sda = b_sda, .sda_in = b_sda_in, .delay_us = hal_delay_us,
 				       .half_us = 5 };
+// The EEPROM's transactions while the radio is still down (gd77_i2c_a_boot_fast): the start reads the settings ring and
+// the codeplug index from it, seconds at 100 kHz. The 24C512 takes 400 kHz; the AT1846S's top rate is unconfirmed, so
+// it only ever sees this before its soft reset (radio init), never once it is set up. 5 turns it off
+#ifndef GD77_EE_BOOT_HALF_US
+#define GD77_EE_BOOT_HALF_US	2
+#endif
+static const i2c_gpio_t soft_i2c_a_fast = { .scl = a_scl, .sda = a_sda, .sda_in = a_sda_in, .delay_us = hal_delay_us,
+					    .half_us = GD77_EE_BOOT_HALF_US };
 
 static bool refuse_write(void *ctx, uint8_t addr7, const uint8_t *data, size_t n)
 {
@@ -86,9 +95,11 @@ static bool refuse_write_read(void *ctx, uint8_t addr7, const uint8_t *w, size_t
 static const i2c_bus_t i2c_refused = { .write = refuse_write, .write_read = refuse_write_read };
 static const i2c_bus_t soft_bus_a = I2C_GPIO_BUS(&soft_i2c_a);
 static const i2c_bus_t soft_bus_b = I2C_GPIO_BUS(&soft_i2c_b);
+static const i2c_bus_t soft_bus_a_fast = I2C_GPIO_BUS(&soft_i2c_a_fast);
 
 static const i2c_bus_t *i2c_a, *i2c_b;
 static SemaphoreHandle_t i2c_a_lock;
+static bool i2c_a_fast;		// gd77_i2c_a_boot_fast
 static volatile bool i2c_a_busy;	// a task-level transaction is on the wire (i2c_a_write_isr stays off)
 
 #define I2C_HW_HZ	100000u		// the rate the software buses run at, until a radio shows the chips take more
@@ -124,6 +135,17 @@ void gd77_i2c_init(void)
 	i2c_b = i2c_setup(GD77_BUS_I2C_B, &soft_bus_b, &soft_i2c_b);
 }
 
+void gd77_i2c_a_boot_fast(bool on)
+{
+	i2c_a_fast = on && GD77_EE_BOOT_HALF_US < 5;
+}
+
+// The bus for a transaction to addr7: the fast timing only for the EEPROM, only before the radio starts, only in software
+static const i2c_bus_t *a_bus(uint8_t addr7)
+{
+	return (i2c_a_fast && addr7 == GD77_EEPROM_ADDR7 && i2c_a == &soft_bus_a) ? &soft_bus_a_fast : i2c_a;
+}
+
 static bool lock(void)
 {
 	return i2c_a_lock == NULL || xSemaphoreTake(i2c_a_lock, pdMS_TO_TICKS(100)) == pdTRUE;
@@ -143,7 +165,8 @@ bool i2c_a_write(uint8_t addr7, const uint8_t *data, uint32_t n)
 	}
 	bus_busy();
 	i2c_a_busy = true;
-	bool ok = i2c_a->write(i2c_a->ctx, addr7, data, n);
+	const i2c_bus_t *b = a_bus(addr7);
+	bool ok = b->write(b->ctx, addr7, data, n);
 	i2c_a_busy = false;
 	unlock();
 	return ok;
@@ -156,7 +179,8 @@ bool i2c_a_write_read(uint8_t addr7, const uint8_t *w, uint32_t wn, uint8_t *r, 
 	}
 	bus_busy();
 	i2c_a_busy = true;
-	bool ok = i2c_a->write_read(i2c_a->ctx, addr7, w, wn, r, rn);
+	const i2c_bus_t *b = a_bus(addr7);
+	bool ok = b->write_read(b->ctx, addr7, w, wn, r, rn);
 	i2c_a_busy = false;
 	unlock();
 	return ok;

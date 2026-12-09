@@ -17,6 +17,10 @@
 #ifndef CONFIG_GD77_TX
 #define CONFIG_GD77_TX		0
 #endif
+// The bench cap on the transmit drive, percent of the low power drive (config.mk); 100 is none
+#ifndef CONFIG_GD77_TX_DRIVE_PCT
+#define CONFIG_GD77_TX_DRIVE_PCT	100
+#endif
 // The HR_C6000 voice port on SPI1 (PTB10, PTB11, PTB16, PTB17); 0: page 3 over the configuration port instead
 #ifndef GD77_VSPI_ON_SPI1
 #define GD77_VSPI_ON_SPI1	1
@@ -65,6 +69,9 @@ bool i2c_a_write(uint8_t addr7, const uint8_t *data, uint32_t n);
 bool i2c_a_write_read(uint8_t addr7, const uint8_t *w, uint32_t wn, uint8_t *r, uint32_t rn);
 // From the modem interrupts only: one write, false at once when a task-level transaction is on the wire
 bool i2c_a_write_isr(uint8_t addr7, const uint8_t *data, uint32_t n);
+// The EEPROM at a faster clock while the radio is down: on from board init, off at radio init (before the AT1846S's
+// soft reset), so the RF chip never sees the faster clock once set up
+void gd77_i2c_a_boot_fast(bool on);
 // The HR_C6000 configuration port on SPI0: CS low, header, data, CS high
 void gd77_c6k_bus_init(void);
 bool gd77_c6k_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const uint8_t *tx, uint8_t *rx, uint16_t len);
