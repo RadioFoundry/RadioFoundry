@@ -862,7 +862,7 @@ static void test_abort_stall_suspend(void)
 	CHECK(got.n_done == 1);
 	t_us += 60000;
 	hrc6000_air_poll(AIR);
-	CHECK(got.n_done == 2 && rf_off == 2 && AIR->st.stalls == 1 && got.done_arg == 1);
+	CHECK(got.n_done == 2 && rf_off == 2 && AIR->st.stalls == 1 && got.done_arg == AIR_TX_END_STALLED);
 
 	// The chip leaves DMR under the session: the transmission ends, no chip writes, receive waits
 	CHECK(hrc6000_air_tx_queue(AIR, &c));
