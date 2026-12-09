@@ -99,7 +99,12 @@ const viaIap = () => session().how === "iap";
 // nothing after a boot ROM load
 // A radio without a display: what the page tells the user to look at can't be its screen
 const noScreen = () => hasNoScreen(S().radio);
-const screenNow = () => ({ rfoundry: "loader", usmart: "any" })[session().how] || "off";
+// A second SoC is reached through the first's stub, which RadioFoundry on the first started: the screen (the first's)
+// shows its loader screen whatever reached the second
+const screenNow = () => {
+	const how = session().how;
+	return bridged() && how !== "iap" && how !== "usmart" ? "loader" : ({ rfoundry: "loader", usmart: "any" })[how] || "off";
+};
 
 export function init(context) {
 	ctx = { ...context, next: () => chainNext(context), back: (n = 1) => chainBack(context, n) };
@@ -548,7 +553,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 	// The first SoC's stub (main) passes the cable to the second, whose RadioFoundry starts its first stage; that takes the
 	// stub as the boot ROM would. A second SoC still in a stub from an earlier visit answers at once instead
 	const passThrough = async (main) => {
-		show({ led: "off", screen: "on" }, h("p", { class: "c7-big" }, t("flash.second.bridge.asking")));
+		show({ led: "off", screen: "loader" }, h("p", { class: "c7-big" }, t("flash.second.bridge.asking")));
 		c.main = main;
 		const stub = mkStub();
 		try {
