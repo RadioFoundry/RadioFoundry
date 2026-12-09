@@ -42,6 +42,12 @@ release = "stable"
 # The Baofeng serial updater erases the whole application area before it writes (hardware-dm32.md 13.2 step 7), so
 # the codec can't be kept across an update: every flash merges it again. The platform's two "sectors", the application
 # and the codec slot (boards/dm32/memory.ld), let manifests say where the codec goes
+# The scan bench build (docs/dev/scan-timing.md): a developer tool, out of the maximal build, so ci builds it here
+[ci]
+extra = [
+	{ name = "scan-bench", make = ["CONFIG_SCAN_BENCH=y"] },
+]
+
 [flash]
 family = "serial-loader"
 keep_codec = false
