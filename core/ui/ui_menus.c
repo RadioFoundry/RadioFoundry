@@ -7031,6 +7031,10 @@ static const set_item_t s_location[] = {
 #if CONFIG_GPS && CONFIG_SATELLITE_TLE
 	ACTION(TRN(SAVE_GPS_POSITION, "Save GPS position"), "save current GPS fix as fixed fallback", SA_SAVE_GPS_POS),
 #endif
+	// The local time's offset from UTC (position_tz_min), for a clock shown in local time. After the rows above, so
+	// they keep their places
+	NUMBER(TRN(SET_LABEL_TIME_ZONE, "Time zone"), "UTC offset local time clock daylight saving", UI_SET_TIME_ZONE,
+		-720, 840, 30, NULL),	// UTC-12 to UTC+14 (POSITION_TZ_MIN_LO, _HI)
 #endif
 };
 static const set_item_t s_connections[] = {
@@ -7575,6 +7579,19 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 			break;
 		}
 #endif
+		if (s->id == UI_SET_TIME_ZONE) {	// UTC, UTC-6, UTC+5:30
+			sb_str(&b, "UTC");
+			if (v != 0) {
+				uint32_t m = (uint32_t)(v < 0 ? -v : v);
+				sb_chr(&b, v < 0 ? '-' : '+');
+				sb_u32(&b, m / 60u, 1);
+				if (m % 60u != 0u) {
+					sb_chr(&b, ':');
+					sb_u32(&b, m % 60u, 2);
+				}
+			}
+			break;
+		}
 		sb_i32(&b, v);
 		if (s->unit != NULL)
 			sb_str(&b, s->unit);

@@ -192,7 +192,7 @@ static uint32_t bt01_z05(void)
 // from bt01_run, not from here, so the two frames never stack
 static __attribute__((noinline)) void bt01_gps_reply(uint8_t *frame, const position_fix_t *g)
 {
-	bt01_gps_fill(frame, g->lat, g->lon, g->speed_kmh, g->alt_m, g->date, g->utc_hms, BT01_TZ_MIN);
+	bt01_gps_fill(frame, g->lat, g->lon, g->speed_kmh, g->alt_m, g->date, g->utc_hms, position_tz_min());
 }
 
 static __attribute__((noinline)) void bt01_item_fill(uint8_t *frame, uint16_t n)
@@ -313,7 +313,7 @@ static void bt01_run(bt01_path_t *p, const bt_at_t *b, const uint8_t *rq, uint16
 		static position_fix_t fx;	// off the input task's stack (stack_check: no room)
 		if (n == 12u && rq[0] == 0x04u && rq[1] == 0x51u && position_fix(&fx, now) != POSITION_SRC_NONE &&
 		    fx.date != 0u && fx.utc_hms != 0xFFFFFFFFu) {
-			bt01_clock_fill(frame, fx.date, fx.utc_hms, BT01_TZ_MIN);	// the GPS time; the fixed one without a fix
+			bt01_clock_fill(frame, fx.date, fx.utc_hms, position_tz_min());	// the GPS time; the fixed one without a fix
 		}
 		if (n == BT01_GPS_LEN && rq[0] == 0x04u && rq[1] == 0x52u && position_fix(&fx, now) != POSITION_SRC_NONE) {
 			bt01_gps_reply(frame, &fx);	// the GPS page; blank without a fix

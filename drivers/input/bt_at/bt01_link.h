@@ -250,9 +250,6 @@ static inline uint16_t bt01_state(uint8_t out[BT01_STATE_LEN], bool tx)
 
 // The clock record (04 51, 12 bytes: hour, minute, second, 00, year little-endian, month, day, 00, sum) from a GPS
 // date (ddmmyy) and UTC (hhmmss), moved by tz_min minutes. The mic shows it as local time
-#ifndef BT01_TZ_MIN
-#define BT01_TZ_MIN		0		// UTC: the radio has no time zone setting yet
-#endif
 static inline void bt01_clock_fill(uint8_t out[12], uint32_t date_ddmmyy, uint32_t utc_hms, int32_t tz_min)
 {
 	static const uint8_t mdays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
