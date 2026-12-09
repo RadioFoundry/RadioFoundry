@@ -7,6 +7,10 @@
 # and tx() keys only with a valid calibration point (docs/build-config.md, "Board build variables")
 CONFIG_GD77_TX ?= n
 MCU_DEFS += -DCONFIG_GD77_TX=$(if $(filter y,$(CONFIG_GD77_TX)),1,0)
+# Bench cap for a first transmit with no dummy load: every transmission drives this percentage of the calibrated LOW
+# power drive, whatever power the channel asks for. 100 (the default) is no cap
+CONFIG_GD77_TX_DRIVE_PCT ?= 100
+MCU_DEFS += -DCONFIG_GD77_TX_DRIVE_PCT=$(CONFIG_GD77_TX_DRIVE_PCT)
 # Codeplug writes in place on a radio with a 1 MB data flash (saving a channel, a CPS write): off until confirmed on a
 # radio. With y the core's journal goes into the EEPROM and the NOR's rewrite copy (docs/spec/hardware-gd77.md 6.3)
 CONFIG_GD77_CODEPLUG_WRITE ?= n

@@ -156,7 +156,11 @@ every transfer, shown on the diagnostics page (`bus` line) and in the debug link
 | `GD77_BACKLIGHT_PWM` | 1 | the backlight dimmed by an FTM channel (section 7); 0 switches it on and off |
 | `GD77_CLOCK_TARGET` | 0 | the HSRUN target plan first (section 2.2) |
 
-Bring-up drives each bus the way the wiring was designed to be driven, since those timings are the known ones.
+Bring-up drives each bus the way the wiring was designed to be driven, since those timings are the known ones. One
+exception: until the radio is set up, the EEPROM's transactions on bus A run at about 200 kHz instead of 100 kHz
+(`GD77_EE_BOOT_HALF_US`, `gd77_i2c_a_boot_fast`), as the start reads the settings ring and the codeplug index from it.
+The AT1846S's top clock is unconfirmed, so radio init turns this off before the chip's soft reset: once set up it only
+ever sees 100 kHz.
 
 ### 4.2 Improvement candidates
 
@@ -232,7 +236,8 @@ is dropped: one interrupt per 30 ms slot. Configuration port transactions mask i
 
 ### 5.4 Transmit path
 
-Written, off by default. Build variable `CONFIG_GD77_TX=y` marks both bands as transmit capable; without it `tx()`
+Written, off by default. Build variable `CONFIG_GD77_TX=y` marks both bands as transmit capable (for a first test with
+no dummy load `CONFIG_GD77_TX_DRIVE_PCT` caps every transmission at that percentage of the calibrated low power drive); without it `tx()`
 refuses and the transmit code isn't built. With it `tx()` still refuses unless the calibration point
 (`gd77_cal_at`, 6.4) is valid for the frequency: a valid block for the band and the frequency inside its TX range.
 

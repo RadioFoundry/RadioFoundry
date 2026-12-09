@@ -441,6 +441,7 @@ static void init(void)
 	if (speaker_lock == NULL) {
 		speaker_lock = xSemaphoreCreateMutex();
 	}
+	gd77_i2c_a_boot_fast(false);	// the AT1846S is set up from here: bus A at 100 kHz for good
 	gd77_i2c_init();
 	gd77_c6k_bus_init();
 	k22f_pin_write(PIN_TX_EN, false);
@@ -638,6 +639,10 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		power = GD77_CAL_POWER_LEVELS - 1u;
 	}
 	uint8_t drive = cal.power_drive[power];
+#if CONFIG_GD77_TX_DRIVE_PCT < 100
+	// The bench cap (config.mk): a fraction of the low power drive for any power level
+	drive = (uint8_t)(((uint32_t)cal.power_drive[0] * CONFIG_GD77_TX_DRIVE_PCT) / 100u);
+#endif
 
 	if (r.mode == RADIO_MODE_DMR) {
 		// Arm only: the receiver stays on the RX frequency until our first burst. The per-burst switching
