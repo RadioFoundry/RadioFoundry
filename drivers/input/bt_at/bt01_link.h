@@ -387,6 +387,33 @@ static inline uint16_t bt01_rx_idle(uint8_t out[BT01_RX_LEN])
 	return bt01_sum(out, BT01_RX_LEN - 1u);
 }
 
+// The status's byte 3 GPS bits (the mic's copy of it, its 0x2000C58C byte 2, the only thing its GPS Info goes by):
+// without BT01_GPS_ON it says "GPS not turned on", without BT01_GPS_FIX "No GPS Position", with both it asks 04 52.
+// Only the radio's 5A and its 04 5A reply set them, each the whole byte: a status without them shuts the page until
+// the next one with them. Every status the radio sends carries its GPS state (bt01_status_gps), the 0x18 above too
+#define BT01_GPS_ON		0x08u
+#define BT01_GPS_FIX		0x10u
+// Where a frame of n bytes carries the status byte 3: 3 in a 5A (16 bytes: the idle, the transmitting, the flip), 4
+// in the 04 5A reply (17 bytes: 04 5A, then the status's bytes 1-14), 0 in any other
+static inline uint16_t bt01_status_at(const uint8_t *f, uint16_t n)
+{
+	if (n == BT01_RX_LEN && f[0] == 0x5Au) {
+		return 3u;
+	}
+	return n == 17u && f[0] == 0x04u && f[1] == 0x5Au ? 4u : 0u;
+}
+
+// The radio's GPS state (BT01_GPS_ON, BT01_GPS_FIX) into a status frame, its sum redone. Any other frame stays as it is
+static inline void bt01_status_gps(uint8_t *f, uint16_t n, uint8_t gps)
+{
+	uint16_t at = bt01_status_at(f, n);
+	if (at == 0u) {
+		return;
+	}
+	f[at] = (uint8_t)((f[at] & ~(BT01_GPS_ON | BT01_GPS_FIX)) | (gps & (BT01_GPS_ON | BT01_GPS_FIX)));
+	(void)bt01_sum(f, (uint16_t)(n - 1u));
+}
+
 // The same with byte 3 bit 0 set: the radio transmitting. The mic then switches its audio to transmit (its speaker
 // off, its microphone on); without it the mic sends no voice on the cable
 static inline uint16_t bt01_rx_tx(uint8_t out[BT01_RX_LEN])
