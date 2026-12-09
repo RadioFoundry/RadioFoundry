@@ -565,6 +565,11 @@ typedef struct {
 #if CONFIG_NXDN
 	radio_nxdn_view_t nxdn;	// NXDN conventional (docs/spec/nxdn.md 6): the same
 #endif
+#if CONFIG_AIR && !CONFIG_DMR
+	// The P25 or NXDN caller's (p25.src / nxdn.src) codeplug contact name, "" for none: one for both, one mode runs.
+	// With DMR built it lives in dmr.call.src_name instead (RADIO_AIR_SRC_NAME)
+	char air_src_name[CODEPLUG_NAME_LEN + 1];
+#endif
 #if CONFIG_DMR_TRUNK
 	radio_t3_brief_t t3;
 #endif
@@ -572,6 +577,16 @@ typedef struct {
 	radio_detour_view_t detour;
 #endif
 } radio_view_t;
+
+#if CONFIG_AIR
+// The P25 or NXDN caller's contact name (#1141). With DMR built: DMR's caller name slot, free on a P25 or NXDN channel
+// (the DMR stack is stopped there and dmr_stop() clears dmr.call). Saves a name in every copy of the radio view
+#if CONFIG_DMR
+#define RADIO_AIR_SRC_NAME(v)	((v)->dmr.call.src_name)
+#else
+#define RADIO_AIR_SRC_NAME(v)	((v)->air_src_name)
+#endif
+#endif
 
 // view.temp bits
 #define RADIO_TEMP_POWER	0x01u
