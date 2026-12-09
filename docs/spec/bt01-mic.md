@@ -123,7 +123,12 @@ the record isn't known yet.
   `03 5A 00 00 5D`. A full status reply instead is resent by the mic every second.
 - The radio's own status `5A`, 16 bytes, sum last. Idle with both bands quiet: `5A 00 00 18 40 00 FF 8B 00 ...`.
   A signal on A: `5A 04 00 1A 40 00 FF 8B ...`. Byte 3 bit 0 set: the radio is transmitting (the mic then switches its
-  audio to transmit; on the cable it sends no voice without it). Byte 5: `FF` lights both RX badges on the mic. Byte
+  audio to transmit; on the cable it sends no voice without it). Byte 3 bit 3 (`08`): the radio's GPS is on; bit 4
+  (`10`): it has a position. The mic's GPS Info goes by these two bits alone, not by its own GPS setting: without bit
+  3 it shows "GPS not turned on", without bit 4 "No GPS Position", and with both it asks for the page (`04 52`). Only
+  the radio's `5A` and its `04 5A` reply (byte 4, the status's byte 3) set them, each as a whole byte, so every
+  status the radio sends carries them, the flip of 7 too. Ours: on while Settings > Location > GPS is or there is a
+  position, a position as of the mic's last `04 51` or `04 52`. Byte 5: `FF` lights both RX badges on the mic. Byte
   12: see 7.
 - PTT: `56 01 ...` down, `56 00 ...` up, 23 bytes each. The ack is `03 56 00 00 59` for both.
 - Around a transmission the radio sends its call (`58`) and its state (`5E`):

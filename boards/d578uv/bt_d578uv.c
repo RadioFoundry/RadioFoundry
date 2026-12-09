@@ -63,7 +63,7 @@ typedef struct {
 	uint8_t clears;			// how many more
 } bt01_path_t;
 static bt01_path_t p_bt, p_cab;
-typedef void (*bt01_out_t)(const uint8_t *f, uint16_t n);
+typedef void (*bt01_out_t)(uint8_t *f, uint16_t n);
 #define BT01_PTT_SILENT_MS	6000u	// the longest hold after a PTT frame
 #define BT01_PTT_MAX_MS		60000u	// the longest hold at all: the call acks alone keep a lost release held
 #endif
@@ -112,9 +112,26 @@ static void send(const char *s, size_t n)
 }
 
 #if D578UV_BT01
-// One frame into the module's tunnel to the BT01: its header, the frame, CR LF
-static void bt01_send(const uint8_t *f, uint16_t n)
+// A position at the mic's last clock or GPS page ask (04 51 every 18 s, and in its check before 04 5A): what its status
+// says about one. Looked up there and not here: a lookup under a send is 56 bytes past the input task's stack
+static bool bt01_fix;
+
+// A status going out (5A, or the 04 5A reply) with the radio's GPS state, which the mic's GPS Info goes by
+// (bt01_status_gps): on while Settings > Location > GPS is, or while there is any position for its GPS page (04 52)
+// to show; a position while there is one
+static void bt01_gps_mark(uint8_t *f, uint16_t n)
 {
+	bool on = bt01_fix;
+#if CONFIG_GPS
+	on = on || position_gps_enabled();
+#endif
+	bt01_status_gps(f, n, (uint8_t)((on ? BT01_GPS_ON : 0u) | (bt01_fix ? BT01_GPS_FIX : 0u)));
+}
+
+// One frame into the module's tunnel to the BT01: its header, the frame, CR LF
+static void bt01_send(uint8_t *f, uint16_t n)
+{
+	bt01_gps_mark(f, n);
 	char h[BT_AT_SEND_HEADER];
 	bt_at_send_header(&bt, h, n);
 	send(h, sizeof(h));
@@ -123,8 +140,9 @@ static void bt01_send(const uint8_t *f, uint16_t n)
 }
 
 // One frame to the BT01 on the cable: +ADATA:00,len CR LF, the frame, CR LF (docs/spec/bt01-mic.md 2)
-static void bt01_send_cab(const uint8_t *f, uint16_t n)
+static void bt01_send_cab(uint8_t *f, uint16_t n)
 {
+	bt01_gps_mark(f, n);
 	char h[15] = "+ADATA:00,";
 	h[10] = (char)('0' + n / 100u);
 	h[11] = (char)('0' + n / 10u % 10u);
@@ -311,12 +329,13 @@ static void bt01_run(bt01_path_t *p, const bt_at_t *b, const uint8_t *rq, uint16
 			(void)bt01_sum(frame, (uint16_t)(n - 1u));
 		}
 		static position_fix_t fx;	// off the input task's stack (stack_check: no room)
-		if (n == 12u && rq[0] == 0x04u && rq[1] == 0x51u && position_fix(&fx, now) != POSITION_SRC_NONE &&
-		    fx.date != 0u && fx.utc_hms != 0xFFFFFFFFu) {
-			bt01_clock_fill(frame, fx.date, fx.utc_hms, position_tz_min());	// the GPS time; the fixed one without a fix
-		}
-		if (n == BT01_GPS_LEN && rq[0] == 0x04u && rq[1] == 0x52u && position_fix(&fx, now) != POSITION_SRC_NONE) {
-			bt01_gps_reply(frame, &fx);	// the GPS page; blank without a fix
+		if (rq[0] == 0x04u && ((n == 12u && rq[1] == 0x51u) || (n == BT01_GPS_LEN && rq[1] == 0x52u))) {
+			bt01_fix = position_fix(&fx, now) != POSITION_SRC_NONE;
+			if (bt01_fix && rq[1] == 0x51u && fx.date != 0u && fx.utc_hms != 0xFFFFFFFFu) {
+				bt01_clock_fill(frame, fx.date, fx.utc_hms, position_tz_min());	// the GPS time; the fixed one
+			} else if (bt01_fix && rq[1] == 0x52u) {
+				bt01_gps_reply(frame, &fx);	// the GPS page; blank without a fix
+			}
 		}
 		if (n > 3u && rq[0] == 0x04u) {
 			uint8_t g = bt01_now();

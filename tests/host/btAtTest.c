@@ -922,6 +922,29 @@ static void test_bt01(void)
 	CHECK(bt01_reply(vfo, 22u, out) == 0);
 	static const uint8_t rx_idle[] = {0x5A, 0, 0, 0x18, 0x40, 0, 0xFF, 0x8B, 0, 0, 0, 0, 0, 0, 0, 0x3C};	// as on the wire
 	CHECK(bt01_rx_idle(out) == 16u && memcmp(out, rx_idle, 16u) == 0);
+	{	// The GPS bits the mic's GPS Info goes by, in every status: the 5A at byte 3, the 04 5A reply at byte 4
+		uint8_t st[BT01_REPLY_MAX];
+		(void)bt01_rx_idle(st);
+		bt01_status_gps(st, 16u, 0u);	// GPS off: "GPS not turned on"
+		CHECK(st[3] == 0x00 && st[15] == 0x24);
+		bt01_status_gps(st, 16u, BT01_GPS_ON);	// on, no position: "No GPS Position"
+		CHECK(st[3] == 0x08 && st[15] == 0x2C);
+		(void)bt01_rx_tx(st);
+		bt01_status_gps(st, 16u, BT01_GPS_ON);	// transmitting kept
+		CHECK(st[3] == 0x09 && st[15] == 0x2D);
+		CHECK(bt01_status_flip(st, true) == 16u && st[3] == 0x00);
+		bt01_status_gps(st, 16u, BT01_GPS_ON | BT01_GPS_FIX);	// the flip no longer shuts the page
+		CHECK(st[3] == 0x18 && st[12] == 0x01 && st[15] == (uint8_t)(0x5A + 0x18 + 0x01));
+		static const uint8_t ask5a[] = {0x04, 0x5A, 0x00, 0x00, 0x00, 0x00};
+		CHECK(bt01_reply(ask5a, 6u, st) == 17u && st[4] == 0x00);
+		bt01_status_gps(st, 17u, BT01_GPS_ON | BT01_GPS_FIX);	// a full sync's 04 5A carries it too
+		CHECK(st[4] == 0x18 && st[16] == (uint8_t)(0x04 + 0x5A + 0x18));
+		CHECK(bt01_reply(ask5, 6u, st) == 99u);
+		uint8_t was[99];
+		memcpy(was, st, sizeof was);
+		bt01_status_gps(st, 99u, BT01_GPS_ON);	// any other frame stays as it is
+		CHECK(bt01_status_at(st, 99u) == 0u && memcmp(st, was, sizeof was) == 0);
+	}
 
 	// A setting changed in the mic's menu (08 setting value, 23 bytes): 03 08 00 00 0B
 	uint8_t set[23] = {0x08, 0x3C, 0x01};
