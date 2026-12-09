@@ -534,7 +534,7 @@ serialmicTest: serialmicTest.c $(ROOT)/drivers/input/serialmic/serialmic.c $(ROO
 anytoneMicTest: anytoneMicTest.c $(ROOT)/drivers/input/anytone_mic/anytone_mic.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ anytoneMicTest.c
 
-btAtTest: btAtTest.c $(ROOT)/drivers/input/bt_at/bt_at.h $(ROOT)/drivers/input/bt_at/bt_at_session.h
+btAtTest: btAtTest.c $(ROOT)/drivers/input/bt_at/bt_at.h $(ROOT)/drivers/input/bt_at/bt_at_session.h $(ROOT)/drivers/input/bt_at/bt_at_raw.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ btAtTest.c
 
 # The VOX mic level (drivers/audio/miclevel): the boards' analog-tap scale and the level from PCM blocks

@@ -43,6 +43,7 @@ enum {
 	DL_CMD_DETOUR		= 0x27,	// temporary settings a deadline reverts (CONFIG_DEBUGLINK_DMRIP; dl_dmrip.h, 7.4)
 	DL_CMD_DMRIP		= 0x28,	// the debug link over the air: status, key (CONFIG_DEBUGLINK_DMRIP; 7.5)
 	DL_CMD_LINK_HOLD	= 0x29,	// hold the host port for this client, or let go (docs/spec/debuglink.md 3.31)
+	DL_CMD_BT		= 0x2A,	// a raw AT line to the Bluetooth module, its reply (CONFIG_BT_PTT; debuglink_bt.c, 3.32)
 };
 
 // DL_CMD_DMRIP operations (first payload byte; docs/spec/debuglink.md 7.5)
@@ -144,6 +145,15 @@ enum { DL_MEM_PIN_READ = 0, DL_MEM_PIN_INPUT = 1, DL_MEM_PIN_LOW = 2, DL_MEM_PIN
 // The arming key, little endian in the payload: bytes 'P' 'O' 'K' 'E'. The host tool sends it only when asked to
 // (rfoundry_debug.py --dangerous), so a write can't happen by accident
 #define DL_MEM_KEY		0x454B4F50u
+// DL_CMD_BT operations (first payload byte; docs/spec/debuglink.md 3.32)
+enum {
+	DL_BT_OP_SEND		= 0,	// the line (ASCII, no CR LF) -> none (busy: one waits; bad argument: not allowed)
+	DL_BT_OP_READ		= 1,	// none -> flags u8 (bit 0 waiting, bit 1 recording), got u16, the bytes kept
+	DL_BT_OP_BENCH		= 2,	// test u8, argument u8 -> key=value text (the board's wiring tests)
+};
+#define DL_BT_READ_WAITING	0x01u
+#define DL_BT_READ_RECORDING	0x02u
+
 // DL_CMD_SUPPORT operations (the only payload byte; docs/spec/debuglink.md 3.29)
 enum {
 	DL_SUPPORT_OP_INFO	= 0,	// -> key=value text: source, repo, hw.<part>, image.addr / size

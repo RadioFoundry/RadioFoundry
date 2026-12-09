@@ -112,6 +112,7 @@ typedef struct {
 	bool scanning;
 	uint8_t usb_net;	// UI_USB_NET_*: the status strip's USB network word and link arrows
 	uint8_t gps;		// UI_GPS_*: the status strip's GPS icon
+	uint8_t bt;		// UI_BT_*: the status strip's Bluetooth icon
 	bool hints;		// the hint row is shown (Settings > Display)
 	bool large_text;	// Home shows only the channel and the talk target (Settings > Display)
 	bool privacy;		// the next DMR transmission is encrypted
@@ -178,6 +179,10 @@ enum { UI_USB_NET_OFF, UI_USB_NET_WAIT, UI_USB_NET_UP };
 // detected after start-up gets it then); hollow while Settings > Location > GPS is off; solid while it is on without a
 // fix, silent included; with a fix, solid with its feed arm and two waves
 enum { UI_GPS_NONE, UI_GPS_OFF, UI_GPS_SEARCH, UI_GPS_FIX };
+
+// ui_state_t.bt: the status strip's Bluetooth rune. None without a module or with Settings > Connections > Bluetooth
+// off; blinking (UI_BT_SEARCH, then UI_BT_BLINK for its dark half) while nothing is connected; steady with a device
+enum { UI_BT_NONE, UI_BT_BLINK, UI_BT_SEARCH, UI_BT_LINK };
 
 // Colors carry meaning only (P5); every color cue also has a word. On 1 bpp panels everything is ink on paper and
 // pills are inverse video
