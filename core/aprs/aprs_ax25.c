@@ -626,6 +626,11 @@ void aprs_ax25_poll(uint32_t now_ms)
 
 void aprs_ax25_tick(uint32_t now_ms)
 {
+	// The wait after a busy or failed try ends here, once: an old rf_next_ms compared 24.8 days later would read as
+	// in the future
+	if (aprs_s.rf_wait && (int32_t)(now_ms - aprs_s.rf_next_ms) >= 0) {
+		aprs_s.rf_wait = false;
+	}
 	while (aprs_s.host_tokens < HOST_BURST && now_ms - aprs_s.host_refill_ms >= HOST_REFILL_MS) {
 		aprs_s.host_tokens++;
 		aprs_s.host_refill_ms += HOST_REFILL_MS;
@@ -1102,7 +1107,7 @@ bool aprs_rx_listening(void)
 bool aprs_rf_pending(void)
 {
 	LOCK();
-	bool p = aprs_s.qn > 0 && aprs_s.taken == 0 && aprs_s.block == APRS_OK && (int32_t)(aprs_s.now - aprs_s.rf_next_ms) >= 0;
+	bool p = aprs_s.qn > 0 && aprs_s.taken == 0 && aprs_s.block == APRS_OK && !aprs_s.rf_wait;
 	UNLOCK();
 	return p;
 }
@@ -1191,6 +1196,7 @@ void aprs_rf_done(aprs_rf_result_t r, uint32_t now_ms)
 		aprs_s.q_used = (uint16_t)wr;
 		aprs_s.qn = keep;
 		aprs_s.rf_next_ms = now_ms + RF_RETRY_MS;
+		aprs_s.rf_wait = true;
 	}
 	aprs_s.taken = 0;
 	aprs_s.v.rf_active = false;
