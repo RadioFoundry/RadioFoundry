@@ -319,6 +319,28 @@ zone_edit_result_t zone_edit_delete(uint16_t zone)
 	return r;
 }
 
+zone_edit_result_t zone_edit_delete_channel(uint16_t channel)
+{
+	storage_lock();
+	zone_edit_result_t r = codeplug_channel(channel, &probe) ? ZONE_EDIT_OK : ZONE_EDIT_NO_CHANNEL;
+	bool stored = codeplug_zones_stored();
+	for (uint16_t z = 0; r == ZONE_EDIT_OK && stored && z < codeplug_zone_count(); z++) {
+		if (load(z) != ZONE_EDIT_OK)
+			continue;
+		bool held = false;
+		for (int pos; (pos = zone_list_find(&work, channel)) >= 0;) {
+			(void)zone_list_remove(&work, (uint16_t)pos);
+			held = true;
+		}
+		if (held)
+			r = write_back(z);
+	}
+	if (r == ZONE_EDIT_OK && !codeplug_delete_channel(channel))
+		r = ZONE_EDIT_FAILED;
+	storage_unlock();
+	return r;
+}
+
 static uint32_t applied;
 static uint8_t last_result;
 
@@ -341,6 +363,7 @@ static zone_edit_result_t run(const zone_op_t *op, uint16_t *index)
 	case ZONE_OP_RENAME: return zone_edit_rename(op->zone, op->name);
 	case ZONE_OP_DELETE: return zone_edit_delete(op->zone);
 	case ZONE_OP_NEW: return zone_edit_new(op->name, index);
+	case ZONE_OP_DELETE_CHANNEL: return zone_edit_delete_channel(op->channel);
 	default: return ZONE_EDIT_FAILED;
 	}
 }

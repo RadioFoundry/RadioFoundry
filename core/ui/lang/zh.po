@@ -1289,7 +1289,7 @@ msgctxt "DUAL_TITLE"
 msgid "Dual Watch"
 msgstr "双守候"
 
-#: core/ui/ui_dual.c core/ui/ui_menus.c
+#: core/ui/ui_dual.c
 msgctxt "HINT_1_5_PICK_BACK"
 msgid "1-5 pick  Back"
 msgstr "1-5 选  返回"
@@ -2630,6 +2630,11 @@ msgid "Remove from zone"
 msgstr "从区域移除"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_ROW_DELETE"
+msgid "Delete channel"
+msgstr "删除信道"
+
+#: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ALREADY_FIRST"
 msgid "Already first"
 msgstr "已是最前"
@@ -2653,6 +2658,11 @@ msgstr "区域已满"
 msgctxt "ZONE_TOAST_REMOVED_FROM"
 msgid "Removed from "
 msgstr "已移出 "
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_1_7_PICK_BACK"
+msgid "1-7 pick  Back"
+msgstr "1-7 选  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_6_PICK_BACK"
@@ -2773,6 +2783,21 @@ msgstr "删除区域"
 msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
 msgid "OK choose  Back cancel"
 msgstr "OK 选  返回取消"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_TOAST_DELETE_FAILED"
+msgid "Couldn't delete: try again"
+msgstr "未能删除:请重试"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_ASK_LEAVES_ZONES"
+msgid "? It leaves every zone."
+msgstr "?会从所有区域移除。"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_TITLE_DELETE"
+msgid "Delete Channel"
+msgstr "删除信道"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TITLE_TX_CONTACT"
@@ -3428,11 +3453,6 @@ msgstr "已锁定 "
 msgctxt "ROAM_TOAST_ROAMING_AGAIN"
 msgid "Roaming again"
 msgstr "恢复漫游"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_1_7_PICK_BACK"
-msgid "1-7 pick  Back"
-msgstr "1-7 选  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_VALUE_ASK"

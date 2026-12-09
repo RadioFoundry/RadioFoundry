@@ -53,11 +53,15 @@ zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t numbe
 zone_edit_result_t zone_edit_copy(uint16_t zone, uint16_t *index);
 zone_edit_result_t zone_edit_rename(uint16_t zone, const char *name);
 zone_edit_result_t zone_edit_delete(uint16_t zone);
+// Delete channel from the codeplug: taken out of every stored zone that holds it, then the channel and its tag go.
+// Without stored zones (the virtual "All channels") only the channel goes, so no zone is made
+zone_edit_result_t zone_edit_delete_channel(uint16_t channel);
 
 // One of the calls above as data, for a caller that hands the work to another task (the storage job)
 typedef enum {
 	ZONE_OP_INSERT, ZONE_OP_REMOVE, ZONE_OP_MOVE, ZONE_OP_ADD_NEW, ZONE_OP_COPY, ZONE_OP_RENAME, ZONE_OP_DELETE,
 	ZONE_OP_NEW,
+	ZONE_OP_DELETE_CHANNEL,	// channel: the channel's number
 } zone_op_kind_t;
 
 typedef struct {
@@ -65,7 +69,7 @@ typedef struct {
 	int8_t dir;		// MOVE
 	uint16_t zone;		// the zone's index
 	uint16_t pos;		// INSERT, REMOVE, MOVE, ADD_NEW: the position
-	uint16_t channel;	// INSERT: the channel; ADD_NEW: the new channel's number
+	uint16_t channel;	// INSERT, DELETE_CHANNEL: the channel; ADD_NEW: the new channel's number
 	char name[CODEPLUG_NAME_LEN + 1];	// RENAME, NEW
 	uint16_t from;		// ADD_NEW: the channel ch is a copy of (a channel of a kind takes its tag), 0 = none
 	channel_t ch;		// ADD_NEW

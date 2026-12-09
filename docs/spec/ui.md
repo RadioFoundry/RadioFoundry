@@ -283,6 +283,7 @@ they show the change within a fraction of a second.
 | | 4 Edit channel | the channel editor on the channel |
 | | 5 Share channel to... | with `CONFIG_ZONE_SHARE`: Share To (`zone_share_to`) for this channel ([zone-share.md](zone-share.md) 7). Waits while a zone change is still being saved ("Saving the zone: try again"): the send reads the stored zone |
 | | 6 Remove from zone (5 without zone sharing) | takes it out of this zone at once, "Removed from <zone>". The channel stays in Channels and any other zone |
+| | 7 Delete channel (6 without zone sharing) | asks first (`chdel`): "Delete <name>? It leaves every zone." with "No, keep it" focused (P7). Yes runs `ZONE_OP_DELETE_CHANNEL` (`zone_edit_delete_channel`): the channel leaves every stored zone, then the codeplug, its tag with it; "Deleted <name>". With no zones stored only the channel goes |
 | Zone options | 1 Rename | text entry on the zone's name (2.1); OK writes it, an empty name is refused |
 | | 2 Copy as new zone | a new zone with the same channels, named with " 2" appended, then back to Zones |
 | | 3 Share zone to... | with `CONFIG_ZONE_SHARE`: Share To (`zone_share_to`) for the whole zone (zone-share.md 7) |

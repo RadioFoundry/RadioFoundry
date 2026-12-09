@@ -4169,7 +4169,9 @@ enum { ZC_UP, ZC_DOWN, ZC_COPY, ZC_EDIT,
 #if CONFIG_ZONE_SHARE
 	ZC_SEND,	// zone sharing (zone-share.md 7)
 #endif
-	ZC_REMOVE, ZC_COUNT };
+	ZC_REMOVE,
+	ZC_DELETE,	// from the codeplug, after a question (chdel_screen): last, so the digits above stay
+	ZC_COUNT };
 static char zc_name[CODEPLUG_NAME_LEN + 1];
 
 static void zchan_enter(void)
@@ -4193,10 +4195,11 @@ static void zchan_item(uint16_t i, ui_item_t *it)
 #if CONFIG_ZONE_SHARE
 		[ZC_SEND] = TRN(SHARE_ROW_CHANNEL_TO, GLYPH_SHARE " Share channel to..."),
 #endif
-		[ZC_REMOVE] = TRN(ZONE_ROW_REMOVE_CHANNEL, "Remove from zone") };
+		[ZC_REMOVE] = TRN(ZONE_ROW_REMOVE_CHANNEL, "Remove from zone"),
+		[ZC_DELETE] = TRN(CHAN_ROW_DELETE, "Delete channel") };
 	str_copy(it->label, sizeof it->label, tr(names[i]));
 	item_num(it, (uint16_t)(i + 1u));
-	if (i == ZC_REMOVE)
+	if (i == ZC_REMOVE || i == ZC_DELETE)
 		it->flags |= UI_ITEM_WARN;
 #if CONFIG_ZONE_SHARE
 	if (i == ZC_SEND && !(feats() & UI_FEAT_ZONE_SHARE))
@@ -4258,6 +4261,8 @@ static void zchan_select(uint16_t i, bool hold)
 			ui_pop();
 			ze_toast(TR(ZONE_TOAST_REMOVED_FROM, "Removed from "), ze_z.name);
 		}
+	} else if (i == ZC_DELETE) {
+		ui_push(SCR_CHDEL, num);
 	}
 }
 
@@ -4265,7 +4270,7 @@ static const char *zchan_title(void) { return zc_name; }
 
 static const ui_scr_def_t zchan_screen = {
 	.name = "zchannel", .flags = SF_LIST | SF_NUMBERED, .hint = CONFIG_ZONE_SHARE ?
-		TRN(HINT_1_6_PICK_BACK, "1-6 pick  Back") : TRN(HINT_1_5_PICK_BACK, "1-5 pick  Back"),
+		TRN(HINT_1_7_PICK_BACK, "1-7 pick  Back") : TRN(HINT_1_6_PICK_BACK, "1-6 pick  Back"),
 	.count = zchan_count, .item = zchan_item, .select = zchan_select, .title = zchan_title, .enter = zchan_enter,
 };
 
@@ -4554,6 +4559,54 @@ static const ui_scr_def_t zdel_screen = {
 	.name = "zonedel", .flags = SF_LIST, .prefix = TRN(ZONE_TITLE_DELETE, "Delete Zone"),
 	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
 	.count = zdel_count, .item = zdel_item, .select = zdel_select, .body = zdel_body,
+};
+
+// --- Delete channel (the zone's channel actions, the last; destructive: asks, defaults to No). The frame's arg is the
+// channel's number; it leaves every zone, then the codeplug (zone_edit_delete_channel) ---
+static char chdel_name[CODEPLUG_NAME_LEN + 1];
+
+static void chdel_enter(void)
+{
+	channel_t c;
+	if (!codeplug_channel(ui_frame()->arg, &c))
+		c.name[0] = '\0';
+	str_copy(chdel_name, sizeof chdel_name, c.name);
+}
+
+static void chdel_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	uint16_t number = ui_frame()->arg;
+	ui_pop();		// this question
+	if (i == 0)
+		return;
+	zone_op_t op;
+	memset(&op, 0, sizeof op);
+	op.kind = ZONE_OP_DELETE_CHANNEL;
+	op.channel = number;
+	if (!ui_svc_zone_edit(&op)) {
+		ui_toast(TR(CHAN_TOAST_DELETE_FAILED, "Couldn't delete: try again"));
+		return;
+	}
+	ui_pop();		// the channel's actions: its channel is gone
+	ze_toast(TR(ZONE_TOAST_DELETED, "Deleted "), chdel_name);
+}
+
+static const char *chdel_body(void)
+{
+	static char t[80];
+	sbuf_t b;
+	sb_init(&b, t, sizeof t);
+	sb_str(&b, TR(ZONE_ASK_DELETE, "Delete "));
+	sb_str(&b, chdel_name);
+	sb_str(&b, TR(CHAN_ASK_LEAVES_ZONES, "? It leaves every zone."));
+	return t;
+}
+
+static const ui_scr_def_t chdel_screen = {
+	.name = "chdel", .flags = SF_LIST, .prefix = TRN(CHAN_TITLE_DELETE, "Delete Channel"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+	.count = zdel_count, .item = zdel_item, .select = chdel_select, .body = chdel_body, .enter = chdel_enter,
 };
 #endif
 
@@ -8292,7 +8345,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_ZONE_EDIT
 	[SCR_ZCHANNEL] = &zchan_screen, [SCR_ZPICK] = &zpick_screen, [SCR_ZONEEDIT] = &zopt_screen,
-	[SCR_ZONEDEL] = &zdel_screen, [SCR_CHZONES] = &chz_screen,
+	[SCR_ZONEDEL] = &zdel_screen, [SCR_CHZONES] = &chz_screen, [SCR_CHDEL] = &chdel_screen,
 #endif
 #if CONFIG_DMR
 	[SCR_CHPICK] = &chpick_screen,
