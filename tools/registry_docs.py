@@ -16,7 +16,7 @@ a board is generated from the board's [status]. Every other row's Port cell says
 
     Planned[. note]                     Planned, ○ marks
     Planned, hardware needed[. note]    Planned, hardware needed
-    In progress, #N[, MARKS][. note]    In progress, linked to pull request N
+    In progress, #N[, MARKS][. note]    In progress, linked to pull request or issue N
     Not planned[. note]                 not listed outside the survey
 
 MARKS says what pull request N already has, as a comma list of builds, host tests and on the radio. The README shows
@@ -108,15 +108,18 @@ def pr_link(n):
 # ── the board side ──────────────────────────────────────────────────────────
 
 def board_page(b):
-    """The page a board's rows link to: its bring-up checklist when it has one, else its hardware page."""
-    return b.data["docs"].get("bringup") or b.data["docs"]["hardware"]
+    """The page a board's rows link to: its bring-up checklist when it has one, else its hardware page, else None
+    (a radio whose hardware notes are kept out of the repository)."""
+    docs = b.data.get("docs", {})
+    return docs.get("bringup") or docs.get("hardware")
 
 
 def board_title(b, dst_dir):
     """A board's name, linked to its page, then the names it is also sold as (the maker left off where it repeats)
     and "(mobile)" for a mobile radio."""
     d = b.data
-    link = "[%s](%s)" % (d["name"], os.path.relpath(board_page(b), dst_dir or "."))
+    page = board_page(b)
+    link = "[%s](%s)" % (d["name"], os.path.relpath(page, dst_dir or ".")) if page else d["name"]
     return link + "".join(", " + a for a in also_names(b)) + (" (mobile)" if d["kind"] == "mobile" else "")
 
 
@@ -127,12 +130,14 @@ def also_names(b):
 
 
 def ordered(boards):
-    return sorted(boards.values(), key=lambda b: b.data["order"])
+    """The radios in the site's order. A board that is part_of another (a second SoC's firmware) is that radio's, not
+    a radio of its own."""
+    return sorted((b for b in boards.values() if b.data.get("part_of") is None), key=lambda b: b.data["order"])
 
 
 def names_board(radio, boards):
     """The board a survey row names (its model, as a whole word, among the row's radios), or None."""
-    hits = [b for b in boards.values()
+    hits = [b for b in boards.values() if b.data.get("part_of") is None
             if re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(b.data["model"]), plain(radio))]
     return hits
 
@@ -148,8 +153,11 @@ def survey_table(text):
 
 def port_cell(b):
     """The survey's Port cell of a board's row."""
-    return "%s ([%s](%s))" % (LEVEL_WORD[b.data["status"]["level"]], os.path.basename(board_page(b)),
-                              os.path.relpath(board_page(b), os.path.dirname(SURVEY)))
+    page = board_page(b)
+    if page is None:
+        return LEVEL_WORD[b.data["status"]["level"]]
+    return "%s ([%s](%s))" % (LEVEL_WORD[b.data["status"]["level"]], os.path.basename(page),
+                              os.path.relpath(page, os.path.dirname(SURVEY)))
 
 
 def survey(root, boards):
@@ -198,8 +206,9 @@ def survey(root, boards):
 
 
 def planned(rows):
-    """The survey's radios without a board that are in progress, then those planned, each in the survey's order."""
-    return sorted((r for r in rows if r["board"] is None and r["status"]), key=lambda r: r["status"] != "in_progress")
+    """The survey's radios without a board that are in progress (most progress first), then those planned."""
+    return sorted((r for r in rows if r["board"] is None and r["status"]),
+                  key=lambda r: (r["status"] != "in_progress", -len(r["pr_marks"])))
 
 
 def planned_status(r, dst_dir):

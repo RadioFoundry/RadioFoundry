@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "radio/radio.h"
+#include "radio/radio_squelch.h"
 #include "radio/scan.h"
 #include "radio/battery.h"
 #include "radio/morse.h"
@@ -37,22 +38,10 @@
 #define RADIO_LED_DENY_STEP_MS	100
 #define RADIO_LED_DENY_STEPS	6
 #define RADIO_TOT_DEFAULT_S	180	// TX time-out
-#define RADIO_SQUELCH_DEFAULT	5
-#define RADIO_SQUELCH_MAX	9
 #define RADIO_VFO_STEP_HZ	12500
 
-// Software squelch on the chip's noise reading (1 dB units, larger = more noise). Level 0 is always open.
-// Level 1..9 opens when noise < RADIO_SQL_OPEN_L1 - (level - 1) * RADIO_SQL_DB_PER_STEP, so 1 = 64 (loose) .. 9 = 40 (tight),
-// and closes once noise rises RADIO_SQL_HYST_DB above that for RADIO_SQL_CLOSE_POLLS polls in a row.
-#define RADIO_SQL_OPEN_L1	64
-#define RADIO_SQL_DB_PER_STEP	3
-#define RADIO_SQL_HYST_DB	3
-#define RADIO_SQL_CLOSE_POLLS	2
-// A carrier that goes: the noise jumps far over the line at once, while a fade crosses it by a little. A reading this
-// far above the close line (open threshold + RADIO_SQL_HYST_DB) closes after one poll, which halves the squelch tail
-// (radio-features.md 3.5)
-#define RADIO_SQL_FAST_CLOSE_DB	12
-// A voice peak: on a 12.5 kHz channel, speech above about 2 kHz (fricatives) raises the noise reading over the close
+// The squelch levels and its close (RADIO_SQUELCH_*, RADIO_SQL_*): radio/radio_squelch.h. The core alone
+// holds through a voice peak: on a 12.5 kHz channel, speech above about 2 kHz (fricatives) raises the noise reading over the close
 // line for 100-300 ms, past the fast close line when the sender deviates wide, while the carrier stays as strong as it
 // was (#906). Noise over the line with the signal strength within RADIO_SQL_PEAK_RSSI_DB of the last poll the squelch
 // held closes only after RADIO_SQL_PEAK_POLLS polls (400 ms: the longest sibilant plus 100 ms; radio-features.md 3.5).
@@ -91,11 +80,14 @@
 #define RADIO_RSSI_HOLD_MS	120
 #define RADIO_RSSI_HOLD_POLLS	((RADIO_RSSI_HOLD_MS + RADIO_POLL_MS - 1) / RADIO_POLL_MS)
 
-// Scan defaults and per-stop timing (docs/spec/radio-features.md 2). A board whose receiver was measured on the bench
-// sets its own dwell and probes (its board.mk, MCU_DEFS); these are the defaults for one that wasn't
+// Scan defaults and per-stop timing (docs/spec/radio-features.md 2). Overridable board defines: a board whose receiver
+// was measured on the bench overrides them in its board.mk (MCU_DEFS); these are the defaults for one that wasn't
 #ifndef RADIO_SCAN_DWELL_MS
 #define RADIO_SCAN_DWELL_MS	150	// listen per channel (from the retune) with nothing heard
 #endif
+// Dual watch on one receiver: a stop, a look at the other channel and the time back between looks. Main's 150 ms, or
+// the board's dwell if longer: a board's measured dwell is for scan stops, and a shorter one wasn't checked here
+#define RADIO_DUAL_DWELL_MS	(RADIO_SCAN_DWELL_MS > 150 ? RADIO_SCAN_DWELL_MS : 150)
 #ifndef RADIO_SCAN_FM_PROBE_MS
 #define RADIO_SCAN_FM_PROBE_MS	350	// FM: a carrier without the RX tone yet (CTCSS detection takes 100-250 ms)
 #endif
@@ -208,6 +200,7 @@ typedef enum {
 	RREQ_AIR_BENCH,		// the air interface bench (CONFIG_AIR_RAW): arg 1 take the modem, 0 give it back
 	RREQ_AIR_TX,		// ... arg 1 key (arg2: the longest time in ms), 0 unkey
 	RREQ_NXDN_SET,		// radio_task.c: the pending NXDN settings were copied (radio_nxdn_set_settings); applied here
+	RREQ_SPLIT,		// arg: RADIO_SPLIT_*
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
@@ -269,6 +262,7 @@ typedef struct {
 	uint8_t power, squelch, temp_ts;
 	uint8_t bw, mode, color_code, timeslot;
 	subtone_t rx_tone, tx_tone;
+	uint8_t split;			// talkaround or reverse
 	bool manual, manual_private, hear_all_latch;	// DMR: a talk target for now, hear all latched
 	uint8_t manual_ts;
 	uint32_t manual_id;
@@ -326,6 +320,8 @@ typedef struct {
 	uint8_t base_ts;
 	uint8_t base_mode;
 	uint8_t temp_ts;		// a timeslot chosen for now (RREQ_DMR_TS), 0 = none
+	uint32_t base_rx_hz;		// the channel's own frequencies: talkaround and reverse (view.split) start from them
+	uint32_t base_tx_hz;
 	uint8_t ts_pending;		// RREQ_DMR_TS that came during a transmission without PTT: applied at its end
 	uint8_t board_mode;		// radio_mode_t the board was last put in
 	uint8_t vol_step;		// the volume step of a radio without a knob
@@ -682,8 +678,5 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 // site, docs/spec/dmr-roaming.md 4.9) it still shows the site the radio returns to. radio_task.c applies it when it
 // publishes
 void radio_sm_shown_view(const radio_sm_t *sm, radio_view_t *v);
-
-// Squelch thresholds for a level (exposed for the tests)
-uint8_t radio_sm_squelch_open_below(uint8_t level);
 
 #endif

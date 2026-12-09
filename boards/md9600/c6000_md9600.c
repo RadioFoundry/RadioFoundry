@@ -439,6 +439,9 @@ void md9600_c6000_mic_gain(int8_t db)
 #if CONFIG_MD9600_DMR_TX
 void md9600_c6000_dmr_tx(void)
 {
+	if (!diag.up || !diag.dmr) {
+		return;
+	}
 	count(hrc_set_mic_gain(&modem, hrc6000_mic_gain(DMR_MIC_GAIN, mic_offset_db)));
 }
 #endif
