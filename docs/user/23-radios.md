@@ -786,8 +786,10 @@ microphone works on a radio; the plain one is untested.
 | **D** (EXIT) | **Back** |
 
 In text entry **\*** (**P1** too) types a space, as on AnyTone's own microphones; held, it deletes. The **Key Lock**
-switch on the side has no effect yet. On the keypad microphone, **R/T** shows each side receiving or
-transmitting and **MAIN** the selected side.
+switch on the side of the keypad microphone locks the microphone's own keys: they send nothing while it is on, and
+**PTT** still transmits. The microphone doesn't tell the radio, so the radio's
+[key lock](05-keys-and-navigation.md#key-lock) is separate. On the keypad microphone, **R/T** shows each side
+receiving or transmitting and **MAIN** the selected side.
 
 A keypad microphone unplugged while the radio is on stops its PTT within 3 seconds.
 
