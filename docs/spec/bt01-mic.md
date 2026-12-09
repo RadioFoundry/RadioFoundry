@@ -86,7 +86,8 @@ A blank item (all data zero) is accepted, except item `02`: with it blank the mi
   "ZONE n" from record 05); byte 32 the zone's index and byte 33 the channel's position in it, both 0-based.
 - `2C`, `2D`: band A's and B's channel (4).
 - `51`: the clock (12 bytes): hour, minute, second, `00`, the year little-endian, month, day, `00`, sum. The mic shows
-  it as local time and asks for it again after each call and every 18 s or so.
+  it as it comes, so the radio sends local time: the GPS time moved by the time zone setting (`position_tz_min`,
+  [position.md](position.md) 5). It asks for it again after each call and every 18 s or so.
 - `52`: the GPS page (94 bytes), zero-padded ASCII fields the mic shows as they are: the latitude at frame byte 2
   (`30.716093N`, 15 bytes), the longitude at 17 (`097.939455W`, 15), the speed at 32 (`V:0.0ft/S`, 25), the altitude
   at 57 (`H:970ft`, 10), the date at 67 (`yy-mm-dd`, 10) and the time at 77 (`hh:mm:ss`, 16), sum last. The mic asks
