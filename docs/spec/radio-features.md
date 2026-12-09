@@ -43,7 +43,7 @@ quick changes therefore never reads back a value from before its own last change
 | `vox` | off | off, on channels whose codeplug entry allows it, on every FM channel (CONFIG_VOX) |
 | `vox_level` | 5 | sensitivity 1 (loud voice needed) to 10 |
 | `vox_tail_ms` | 1500 | stays keyed this long after the voice stops |
-| `rx_save` | 0 (off) | receiver battery saving: sleep 200, 400 or 800 ms per 100 ms awake (1-3) |
+| `rx_save` | 0 (off) | receiver battery saving: sleep 200, 400 or 800 ms per 125 ms awake (1-3; 125 ms gives three squelch readings, so a wake hears a DMR portable's carrier, on one slot of two) |
 | `rx_save_idle_s` | 10 | battery saving starts after this long without activity |
 | `battery_off_s` | 0 (never) | switch off after this long with the battery critical |
 | `backlight_dim_s`, `backlight_off_s` | 30, 120 | for the UI's backlight policy (`radio_backlight_pct`, 5.3) |
@@ -174,6 +174,7 @@ so (the debug link's `dual.both`).
 | Its settings change (a codeplug edit, the squelch) | Sent again every 2 s; the link drops repeats |
 | Audio | The selected channel's always wins. The second receiver has the speaker only while the main one plays nothing (FM squelch closed, no DMR call) and the radio isn't transmitting |
 | PTT | On the selected channel, where the main receiver already is. The second receiver keeps listening; its audio is muted while the radio transmits |
+| It only senses its channel (`rx2_status_t.sense`: a DMR channel on a board with one DMR decoder) | It reports a carrier there as `active`. While the selected channel is quiet (no signal or call, no DMR reply window, monitor off), a carrier there moves the main receiver to it to decode: a look, which runs as on one receiver (2.1): the scan holds the call and waits after it, then the main receiver goes back. The board can make the move without a retune (the DMR decoder switched to the second receiver's signal). A look that found no call for us is repeated only after the carrier drops or 5 s. During a look the main receiver doesn't look back at the selected channel |
 | Talk back (the UI setting, [12-scan.md](../user/12-scan.md)) | A call that ends on the other channel makes it the selected one, so the main receiver retunes there, the second receiver gets the old channel, and PTT answers on the new one. The second receiver never transmits: `hal_rx2_t` has no transmit call, and a receive-only SoC's bands are all `tx = false` |
 | It doesn't answer, or isn't on its settings 1.5 s after them | The core falls back to alternating the main receiver (2.1) and tries the second receiver again every 10 s. PTT, a new selection and talk back work as in 2.1 meanwhile |
 | The watch ends | The second receiver stops and its audio goes off |
@@ -267,10 +268,12 @@ of the carrier dropping.
 | Step | Behavior |
 |---|---|
 | PTT release (after the roger beep, if on) | the core calls the board's `tx_tail(true)`. True: the radio stays keyed `RADIO_SUBTONE_TAIL_MS` (300 ms), then `tx_tail(false)` and unkeys. False (no DCS, or no tail on the radio): unkeys at once |
-| PTT again during the tail | `tx_tail(false)`: the code again, the transmission goes on |
+| Microphone during the tail | off: PTT is up. Each board's `tx_tail` turns it off and back on |
+| PTT again during the tail | `tx_tail(false)`: the code again, the microphone back, the transmission goes on |
 | Time-out during the tail | the tail ends with the transmission |
 
-The board maps the hook to its chip; the core owns the timing.
+The board maps the hook to its chip; the core owns the timing. The screen shows the release at once
+(`radio_view_for_screen`), during the roger beep too; the LED follows the RF.
 
 | Chip | Tail | Measured (SDR bench, D023N, 12.5 kHz) |
 |---|---|---|
@@ -347,7 +350,7 @@ the debug link's SETTING op 29 sets it in RAM only.
 
 | Board | FM | DMR |
 |---|---|---|
-| with `hal_radio_t.mic_gain` (HR_C6000 and HR_C7000 boards) | the board's FM level (for the channel bandwidth, where the board has two) plus (step - 5) x 2 dB, rounded to the modem's gain step, written into the modem's mic gain at each FM transmit start | DMR: the board's DMR level plus the same offset, at each DMR entry and DMR transmit start; the PCM gain is the board's `mic_pcm_db` alone |
+| with `hal_radio_t.mic_gain` | the board's FM level (for the channel bandwidth, where the board has two) plus (step - 5) x 2 dB, rounded to the board's gain step (a board whose gains span less than the steps gives the lowest steps its lowest gain), at each FM transmit start (on an HR_C6000 or HR_C7000 board, written into the modem's mic gain) | DMR, and P25 and NXDN where the board's codec feeds their encoder: the board's digital level plus the same offset, at each digital transmission start (on an HR_C6000 or HR_C7000 board also at each DMR entry); the PCM gain is the board's `mic_pcm_db` alone |
 | without it | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
 
 **PCM gain.** The mic samples go to DMR's AMBE+2 encoder and P25's IMBE encoder (`ambeVoiceSetMicGainQ8` and
@@ -440,6 +443,71 @@ pre-emphasis reads 3 to 7 dB higher on the carrier than it is received. Measured
 None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) checks the received twist;
 `test_fm_tx_dtmf_stop` checks on air that a held digit ends with the carrier at PTT release and at the time-out.
 
+### 3.8 Bluetooth PTT and keys (CONFIG_BT_PTT)
+
+A board with a Bluetooth module on a UART reads its text lines (`drivers/input/bt_at`) and adds what they say to its
+key scan, so the core sees PTT and keys as from any other key. Which radios have a module:
+[feature-matrix.md](../feature-matrix.md); the module's lines are on each radio's hardware page.
+
+| Source | Held while |
+|---|---|
+| A PTT button (key fob) | its press line until its release line |
+| A hands-free button | latched: one press on, the next off |
+| A Bluetooth hand mic | its PTT press line until its release line, sent through the module's data tunnel |
+
+Any one held is PTT. A link that ends, or the module restarting, releases all three: a link lost mid-transmission
+doesn't hold the transmitter on, and the core's TX time-out still applies. A hand mic's knob steps and Monitor key
+are under **Keys** below. The parser also counts the links up (a connection line with an address adds one, a
+disconnection removes one, a restart clears them). A board whose module shares an audio line with a
+transmit path may power the module off for a transmission while no link is up, so the module starts clean after it.
+Present, PTT, the last key, the links, those power-offs and the counts are in the debug link's `input.bt_*` keys
+(`hal_input_t.bt_stats`). Pairing and Bluetooth audio aren't part of it.
+
+**Reading.** Lines up to 300 bytes are taken; the first 64 are kept for parsing. A data line that gives a payload
+length (the module's classic and LE data tunnels) is followed by that many bytes, read by count, not by line ends,
+so a payload may hold any byte. The hand mic's lines are parsed inside those payloads; other payloads are data for
+the host. An add-on board between the module and the UART may send AX.25 frames the board received itself, a fixed prefix
+then the frame between flags: these are read as binary, their FCS checked and counted, and not decoded (the core
+decodes APRS from its own receiver).
+
+**Keys.** Besides PTT, a hand mic sends four key codes: two step the channel knob one detent each way (added to the
+board's encoder count), two press and release Monitor (a key of its own, mapped to Monitor in the key map).
+
+**Session** (`bt_at_session.h`, pure, ticked from the key scan):
+
+| Step | What happens |
+|---|---|
+| Start | The module's supply is on from power-on; the module gets 1.1 s to start, or until it reports ready |
+| Probe | A version query every 200 ms, five times. Any line means a module (or a board in front of one) |
+| Restart | No line: the board cuts the module's supply for 400 ms and the probe runs once more after the start time. Still no line: no module, for good |
+| Set-up | With the setting on: a board in front gets its own module-on command first; then queries of the PIN, LE name and connection, a query of the role, the normal role set only when the answer isn't normal or there was none (the module restarts and reports ready), automatic reconnect, mid-range microphone and speaker gains, the headset speaker path off. These last four have no query form the radio uses, so they are sent each time. Each command waits for its reply and goes again a few times; an error reply ends the wait |
+| On | PTT, keys and data. A ready report nobody asked for (the module restarted) runs the set-up again |
+| Wake | The board cut the supply for a transmission and restored the supply after it. The module's ready report, or an answer to a version query 3 s on, resumes the set-up at the role query, so a module back in the normal role isn't restarted again. No answer: the restart above |
+| Off | The setting off: the module's lines are ignored (no PTT, keys or links). Nothing is sent and the supply stays on. On again runs the set-up |
+
+A module on a microphone line loads that line, so its supply and state move the transmit level. The session acts
+(sends a command, changes the supply) only while no audio path is live (not keyed or keying, no receive audio to the
+speaker) and 3 s after one last was; the board checks again right before each send and holds the command when audio
+went live since. What is left: a transmission keyed during the send itself (about 1.5 ms), and the module's own
+reaction to a command already sent, such as the restart after the role is set. The user's off leaves the module
+powered, so the levels the radio was calibrated with hold.
+
+A board may also cut the module's supply for a transmission of its own and restore the supply when the transmission
+ends, while the module serves no link. That transmission's samples are scaled for the module being off. The module
+then starts again by itself after the transmission, whatever the session does: a reply keyed in its first second
+meets a module starting up. The session only resumes the set-up from the role (Wake) and doesn't restart the module
+a second time when the role is already normal. A module that is off or not set up serves no link.
+
+**Setting.** Settings > Connections > Bluetooth (`UI_SET_BLUETOOTH`, `settings_t.bt_off`, 0 = on) calls
+`hal_input_t.bt_enable`. The row is dimmed while no module has answered (`hal_bt_stats_t.present`).
+
+**Data link.** The first payload from the module marks a data link up (a serial link prints no connection line); an
+error reply to a payload sent (the module's data send command, the length then the bytes) marks the link down. A
+restart clears the link. The link counts for `input.bt_links` and keeps the board from cutting the module's supply for a
+transmission. The board answers the hand mic's hello through the tunnel. No core service uses the data tunnel yet:
+a KISS bridge would add a decoder, an inbound ring and a send buffer, more RAM than the boards with a module have
+free.
+
 ## 4. Beeps (CONFIG_BEEP)
 
 | Beep | Sound | When |
@@ -517,10 +585,20 @@ block for 200 ms (8 radio polls), its clock has stopped: the beep stops the stre
 drops the pattern, so a codec that goes quiet can't leave the analog receive audio muted. A start that fails (no codec
 clock) is stopped the same way, in case a block already ran. Counters in the view:
 `beep.played` (started), `beep.no_stream` (no audio stream could be started: on a board that can't stream PCM in FM
-mode this counts instead; on an HR_C6000 board whose FM audio comes through the chip, the stream runs and the beep
+mode this counts instead; on the tone route, the sweep, which a tone hook can't play; on an HR_C6000 board whose FM audio comes through the chip, the stream runs and the beep
 plays through the chip's prompt FIFO, [modem-hrc6000.md](modem-hrc6000.md) 8), `beep.blocks` (audio blocks with beep in them), `beep.stalls` (streams given up that way),
 `beep.busy`; in the `audio` section, `beep.shared` (patterns mixed into the voice stream), `beep.leads` (lead-in blocks
-played), `beep.warm` (1: the amplifier is held warm) and `beep.warms` (times it was powered up for that).
+played), `beep.tone` (1: the beeps are the radio's own tones, with no stream or blocks) and, on a board with an
+amplifier hang, `beep.warm` (1: the amplifier is held warm) and `beep.warms` (times it was powered up for that).
+
+A board with no PCM speaker audio (no `board.audio`) can give `hal_radio_t.beep_tone(hz, level)` instead: the core
+then plays each segment of the pattern as one tone on the board's own tone generator, `hz` 0 for a silent segment and
+once at the end, timed by the radio poll: a segment ends on the first poll at or after its length, counted from the first poll after
+the pattern starts. The poll it starts in doesn't count, so a segment never plays shorter than its length (up to one poll
+longer). `level` is the
+same level a PCM beep would play at. A board whose tone needs time to settle sets `hal_radio_t.beep_lead_ms`: each
+tone first runs that long at level 0, and a silent segment before a tone shorter than the lead is stretched to it. The
+board ignores the hook while it transmits. `beep.played` counts these beeps too.
 
 To hear the beeps in context, `tools/beep_reel.py` makes a video of the UI simulator's screen in which every beep sounds
 in a scene that sounds it on a radio, captioned (`build/beep-reel/beep_reel.mp4`; needs ffmpeg built with libass). It
@@ -578,6 +656,7 @@ hook; `hal_power_t.volume()` says where the level comes from (`radio_volume_src_
 | Hold | `radio_req_volume_hold(true)` (`RREQ_VOLUME_HOLD`, from the UI's key lock through `ui_svc_volume_hold`) keeps the level in force and ignores the knob; `false` follows the knob again, and its level goes out at once. RAM only; ignored without a knob or under an override |
 | Knob position | `radio_view_t.volume_knob`: the knob's 0..100 % with the same 2 % filter, in force or not (also while held), -1 without a knob the MCU reads. It needs no hook: a board whose `hal_power_t.volume()` reports the position of a knob that sets the level itself has it too. While held, a change shows the unlock hint, as a key does. `radio_volume_follows_knob()` (`UI_FEAT_VOLUME_KNOB`) says whether the level follows such a knob (a hook and a knob); Settings > Key lock > Knob when locked (`UI_SET_KNOB_WHEN_LOCKED`) is shown only then, and a radio without the feature shows no unlock hint for a turn: it can't hold the level |
 | Potentiometer mapping | `core/radio/volume_pot.c` for a board that reads the volume potentiometer on an ADC: two linear segments (min..mid is 0..50 %, mid..max 50..100 %, where mid is the reading at mid-rotation), an optional mute zone at the bottom with 5 counts of hysteresis; without it the position never reads 0. A knob measured at more points (`volume_pot_step_percent`): up to 8 readings at evenly spaced points of the turn, linear between them, read as a number of steps with a hysteresis in percent so a knob resting on a boundary holds its step; the stops give the end steps, the bottom step is 0 %. Test: `volumePotTest` |
+| Second knob | A radio with a volume knob per side (side B's level set by the board itself; [feature matrix](../feature-matrix.md)) gives `hal_power_t.volume_b()`; `radio_view_t.volume_b` is its 0..100 % with the same filter, -1 without one. The UI only shows it: when either knob turns, the bar is two rows, "Vol A" over "Vol B" in the smallest font at the bottom of the screen, the side whose knob moved in the focus highlight (`ui_draw_volume_bar`). Home in dual watch shows one activity line less while they are up. A radio without one draws the one bar as before |
 | Beeps | Key and status tones keep their own level (Tone volume, 4) and are mixed at the board's speaker path as before |
 
 **Debug link.** RADIO op 30 (`debuglink.md` 3.8) sets a step 0..16, or `0xFF` for "back to the knob". On a `soft` radio
@@ -793,8 +872,16 @@ the network or the user sets it, the radio shows "no time", and records keep usi
 ### 5.7 LEDs
 
 The radio core drives the board's red and green LEDs (`board.power->led`); `view.leds` (debug link `leds`) is what it
-drives. Red: transmitting. Green: a reception that plays (FM squelch open, a DMR call played), but not a broadcast station. Two timed signals go
-over that (`radio_sm.c` `led_signals`, the times in `radio_sm.h`), for radios without a screen above all:
+drives. Red: transmitting. Green: a reception that plays (FM squelch open, a DMR call played), but not a broadcast station.
+
+Two capabilities change that, for a board that sets them ([feature matrix](../feature-matrix.md)):
+
+| Capability | What the core does |
+| --- | --- |
+| `CAP_LED_RGB` | The core also drives `LED_BLUE`. Green with blue (cyan): a DMR call played. Red with green (orange): an SFR repeater role is on and not transmitting |
+| `CAP_LED_SCAN_FLASH` | Green flashes, `RADIO_LED_SCAN_STEP_MS` (250 ms) on and off, while a zone or VFO scan runs and nothing else lights the LED. Dual watch doesn't flash |
+
+Two timed signals go over that (`radio_sm.c` `led_signals`, the times in `radio_sm.h`), for radios without a screen above all:
 
 | Signal | LEDs |
 | --- | --- |
@@ -818,7 +905,8 @@ a low fixed value or refuses to transmit; the board's hardware page says which. 
 (`board_hwopt_pending`, `hal/hal_hwopt.h`: unset, or stored and waiting for a restart) the core refuses PTT itself with
 `tx_deny=hwopt` (the screen names the option), before the board is asked: a board may still key while a restart is
 due. When the board's `tx` refuses a frequency inside its bands, the reason is `tx_deny=hwopt` while an option is
-pending, else `tx_deny=refused` ("Radio refused to send"); never `band`.
+pending, else `tx_deny=refused` ("Radio refused to send"); never `band`. A P25 or NXDN transmission whose provider path fails
+mid-call ends with `tx_deny=refused` too, while PTT is held ([air-interface.md](air-interface.md) 6.2).
 
 ### 6.1 Reference trim
 

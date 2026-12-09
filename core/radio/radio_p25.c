@@ -14,6 +14,9 @@
 #if CONFIG_IMBE
 #include "p25/p25Voice.h"
 #endif
+#if CONFIG_NXDN && !defined(HAL_VOCODER_LEND_BYTES)
+#include "nxdn/nxdn_engine.h"
+#endif
 #if CONFIG_P25_TRUNK
 #include "hal_time.h"
 #include "p25/p25_follow.h"
@@ -61,13 +64,23 @@ typedef struct {
 #elif CONFIG_IMBE
 	p25_voice_mem_t voice;
 #endif
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	int16_t pcm[HAL_DMR_PCM_WORDS];	// the DMR modem's PCM stream's block (modem_pcm)
+#endif
 } p25_mem_t;
 
 #ifdef HAL_VOCODER_LEND_BYTES
 // The platform's DMR vocoder lends its memory while P25 runs (hal_vocoder_t.lend): no copy here
 _Static_assert(sizeof(p25_mem_t) <= HAL_VOCODER_LEND_BYTES, "P25 does not fit the memory the vocoder lends");
 #else
-static p25_mem_t own_mem;
+// NXDN runs in this memory while P25 is idle (radio_p25_idle_mem): room for its engine too, which can be the larger
+// (a build without the voice decoder or trunking)
+static union {
+	p25_mem_t p25;
+#if CONFIG_NXDN
+	nxdn_engine_t nxdn;
+#endif
+} own_mem __attribute__((aligned(8)));
 #endif
 
 #if CONFIG_IMBE
@@ -131,9 +144,18 @@ static void conv_keep(void)
 		nogo_add(conv_hz);
 }
 
+// PTT refused: a build without the voice codec (BOARD_NO_PCM: no microphone samples to encode, so an over would
+// carry only silence), a receive-only provider (opened without AIR_FIT_TX), or a conventional channel on a blocked
+// system
 static bool p25_no_tx(void)
 {
-	if (mem == NULL || radio_p25_trunked())
+	if (mem == NULL)
+		return false;
+	if (!CONFIG_IMBE)
+		return true;
+	if ((mem->eng.session.fit & AIR_FIT_TX) == 0)
+		return true;
+	if (radio_p25_trunked())
 		return false;
 	conv_keep();
 	return nogo_full || nogo_has(conv_hz);
@@ -150,12 +172,55 @@ static void nogo_keep(p25_trunk_t *t)
 }
 #endif
 
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+// A board with no PCM path of its own whose DMR modem carries the microphone and the speaker as PCM
+// (hal_dmr_modem_t.pcm_start): the voice path's stream, its block in the memory P25 runs in. DMR is stopped while
+// P25 runs, so the modem is free
+static bool modem_pcm_start(audio_block_cb_t cb, void *ctx)
+{
+	return mem != NULL && board.dmr->pcm_start(mem->pcm, cb, ctx);
+}
+
+static void modem_pcm_stop(void)
+{
+	board.dmr->pcm_stop();
+}
+
+static const hal_audio_t modem_pcm = { .start = modem_pcm_start, .stop = modem_pcm_stop, .slow_start = true };
+static bool modem_pcm_used;
+#endif
+
+// A transmission on the modem stream's microphone, from before key-up to after release (hal_dmr_modem_t.pcm_tx)
+static void modem_pcm_tx(bool on)
+{
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	if (modem_pcm_used && board.dmr->pcm_tx != NULL)
+		board.dmr->pcm_tx(on);
+#else
+	(void)on;
+#endif
+}
+
+bool radio_p25_modem_pcm(void)
+{
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	return modem_pcm_used;
+#else
+	return false;
+#endif
+}
+
 void radio_p25_init(const hal_audio_t *audio)
 {
 	set = defaults;
 	mem = NULL;
 	nogo_n = 0;
 	nogo_full = false;
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	modem_pcm_used = audio == NULL && board.dmr != NULL && board.dmr->pcm_start != NULL && board.dmr->pcm_stop != NULL;
+	if (modem_pcm_used)
+		audio = &modem_pcm;
+#endif
 #if CONFIG_IMBE
 	p25VoiceInit(audio);
 	p25VoiceSetSpkGainQ8(radio_voice_gain_q8());
@@ -268,7 +333,7 @@ static p25_mem_t *mem_get(void)
 	stats.mem_lent++;
 	return m;
 #else
-	return &own_mem;
+	return &own_mem.p25;
 #endif
 }
 
@@ -621,7 +686,10 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 			stats.begin_fails++;
 			return false;
 		}
-		trunk_params(&mem->trunk, &mem->load, !ch->rx_only, ch->accept_bad_crc, &cfg);
+		// A receive-only provider, or no voice codec: listen only (no registration, no voice requests)
+		trunk_params(&mem->trunk, &mem->load,
+			     CONFIG_IMBE && !ch->rx_only && (p25_engine_fit(board.air) & AIR_FIT_TX) != 0,
+			     ch->accept_bad_crc, &cfg);
 		ttx = (mem->trunk.cfg.flags & P25_FOLLOW_TX) != 0;
 	} else
 #endif
@@ -696,6 +764,7 @@ static void count(const p25_engine_view_t *ev)
 	stats.rx_chunks += a->rx_chunks - air_base.rx_chunks;
 	stats.tx_underruns += a->tx_underruns - air_base.tx_underruns;
 	stats.tx_syms += a->tx_syms - air_base.tx_syms;
+	stats.tx_failed += a->tx_failed - air_base.tx_failed;
 	call_base = *c;
 	air_base = *a;
 }
@@ -865,6 +934,7 @@ bool radio_p25_tx_prepare(void)
 		return false;
 	}
 	voice_tx(true);
+	modem_pcm_tx(true);
 	return true;
 }
 
@@ -899,12 +969,18 @@ void radio_p25_tx_clear(void)
 	if (mem != NULL) {
 		voice_tx(false);
 		p25_engine_tx_clear(&mem->eng);
+		modem_pcm_tx(false);	// the engine is off the air: the board's tx_off has run
 	}
+}
+
+static bool p25_tx_failed(void)
+{
+	return mem != NULL && p25_engine_tx_failed(&mem->eng);
 }
 
 const radio_air_ops_t radio_p25_air = {
 	radio_p25_running, p25_no_tx, radio_p25_tx_prepare, radio_p25_tx_go, radio_p25_tx_stop, radio_p25_tx_abort,
-	radio_p25_tx_state, radio_p25_tx_clear,
+	radio_p25_tx_state, radio_p25_tx_clear, p25_tx_failed,
 };
 
 #ifndef HAL_VOCODER_LEND_BYTES

@@ -379,6 +379,7 @@ static struct {
 	uint32_t start_ms;
 	unsigned produced, taken, begins, ends;
 	bool starve;
+	bool unpaced;	// always a frame ready, as with a modem that makes the voice itself
 	bool busy;		// the source still has a tail to send (dmr_voice_source_t.busy)
 } src;
 
@@ -390,7 +391,7 @@ static bool src_next(uint8_t f[9], void *ctx)
 	if (!src.on || src.starve)
 		return false;
 	unsigned avail = (now - src.start_ms) / 20 + 1;	// first frame 0 ms after begin
-	if (src.taken >= avail)
+	if (src.taken >= avail && !src.unpaced)
 		return false;
 	f[0] = (uint8_t)(src.taken + 1);
 	for (int i = 1; i < 9; i++)
@@ -432,7 +433,7 @@ static dmr_call_config_t base_cfg(void)
 	return c;
 }
 
-static const hal_dmr_modem_t *modem = &sim_modem;	// sim_modem_gaps for test_rmo_listen_gaps
+static const hal_dmr_modem_t *modem_under_test = &sim_modem;	// sim_modem_gaps for test_rmo_listen_gaps
 
 static void setup(const dmr_call_config_t *c)
 {
@@ -441,7 +442,7 @@ static void setup(const dmr_call_config_t *c)
 	memset(&src, 0, sizeof(src));
 	now = 1000;
 	sub_ms = 0;
-	dmr_call_init(modem);
+	dmr_call_init(modem_under_test);
 	dmr_call_set_voice(&sink, &source);
 	dmr_call_configure(c);
 	CHECK(dmr_call_start());
@@ -578,12 +579,16 @@ static void test_tx_call(void)
 	CHECK(V()->caller.src == OWN_ID && V()->caller.dst == TG_TALK && V()->caller.group);
 	CHECK(src.begins == 1);
 	run_ms(1000);
+	CHECK(!V()->tx_released);
 	dmr_call_ptt(false);	// mid superframe
 	run_ms(10);
+	unsigned taken = src.taken;
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);	// finishing the superframe
+	CHECK(V()->tx_released && sim.tx_releases == 1);
 	run_ms(600);
 	CHECK(V()->state == DMR_CALL_STATE_IDLE && V()->phase == DMR_CALL_PHASE_IDLE);
 	CHECK(sim.tx_ends == 1 && sim.tx_aborts == 0 && sim.underflows == 0);
+	CHECK(src.taken == taken);	// nothing said after the release goes out
 	CHECK(src.ends == 1);
 	check_tx_burst_sequence(0, lc, &v);
 	CHECK(v >= 18);
@@ -599,11 +604,84 @@ static void test_tx_call(void)
 				expect++;
 			}
 		}
-	CHECK(silent == V()->tx_underruns);
-	CHECK(silent <= 3);
+	CHECK(expect - 1 == taken && silent == 3 * v - taken);	// the rest of the superframe is silence
+	CHECK(V()->tx_underruns <= 3);
 	printf("# TX: %u headers, %u voice bursts, %u silence frames, 1 terminator\n", DMR_CALL_TX_HEADERS, v, silent);
 	// The talk target was the channel's: no reply countdown
 	CHECK(!V()->reply_active && V()->tx_target.id == TG_TALK);
+}
+
+// Fewer bursts ahead of the air (a modem with its own voice) end the call sooner, and still on a whole superframe
+static unsigned release_ms(uint8_t ahead, unsigned hold_ms)
+{
+	dmr_call_config_t c = base_cfg();
+	unsigned v, ms = 0;
+	uint8_t lc[9];
+
+	c.tx_ahead = ahead;
+	setup(&c);
+	src.unpaced = true;
+	dmr_call_ptt(true);
+	run_ms(hold_ms);
+	dmr_call_ptt(false);
+	while (V()->state != DMR_CALL_STATE_IDLE && ms < 2000) {
+		run_ms(10);
+		ms += 10;
+	}
+	CHECK(sim.tx_ends == 1 && sim.underflows == 0);
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_TALK, OWN_ID);
+	check_tx_burst_sequence(0, lc, &v);
+	CHECK(v % 6 == 0);
+	return ms;
+}
+
+static void test_tx_ahead(void)
+{
+	unsigned full = 0, two = 0;
+
+	for (unsigned i = 0; i < 6; i++) {	// a release at each burst of the superframe: the longest wait
+		unsigned f = release_ms(0, 1000 + i * 60), t = release_ms(2, 1000 + i * 60);
+
+		full = f > full ? f : full;
+		two = t > two ? t : two;
+	}
+	printf("# release to idle, longest: %u ms with the default queue, %u ms with 2 bursts ahead\n", full, two);
+	CHECK(two + 100 <= full);
+}
+
+// Frames encoded before the release but still in the encoder (the queue full, waiting for a burst to go) go out in
+// what remains of the superframe; nothing encoded after the release does
+static void test_tx_release_keeps_said(void)
+{
+	dmr_call_config_t c = base_cfg();
+	unsigned v, said = 0;
+	uint8_t lc[9];
+
+	c.tx_ahead = 2;
+	setup(&c);
+	dmr_call_ptt(true);
+	run_ms(1000);
+	// The call sees the release at its next poll, 10 ms on: what the encoder has by then was said before it
+	for (int i = 0; i < 6 && src.taken >= (now + 10 - src.start_ms) / 20 + 1; i++)
+		run_ms(10);
+	said = (now + 10 - src.start_ms) / 20 + 1;
+	CHECK(src.taken < said && V()->phase == DMR_CALL_PHASE_TX_VOICE);
+	dmr_call_ptt(false);
+	run_ms(600);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && sim.tx_ends == 1 && sim.underflows == 0);
+	CHECK(src.taken == said);
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_TALK, OWN_ID);
+	check_tx_burst_sequence(0, lc, &v);
+	unsigned expect = 1;
+	for (unsigned i = DMR_CALL_TX_HEADERS; i < DMR_CALL_TX_HEADERS + v; i++)
+		for (int f = 0; f < 3; f++) {
+			const uint8_t *fr = &sim.air[i].payload[f * 9];
+			if (memcmp(fr, dmr_ambe_silence, 9) != 0) {
+				CHECK(fr[0] == (uint8_t)expect);
+				expect++;
+			}
+		}
+	CHECK(expect - 1 == said);
 }
 
 // A source with a tail (an end of transmission tone): the over goes on past PTT's release, superframe by superframe,
@@ -1001,6 +1079,478 @@ static void test_rmo_air_slot_alignment(void)
 	}
 }
 
+// The board's receiver follows the wake-up (dmr_call_set_wake_listen)
+static unsigned listen_on, listen_off;
+static void on_wake_listen(bool listen) { if (listen) listen_on++; else listen_off++; }
+
+// One burst of the repeater's outbound, so it counts as up
+static void repeater_outbound_keepalive(void)
+{
+	dmr_burst_t b;
+
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_IDLE;
+	b.cc = 1;
+	b.ts = 1;
+	b.sync = DMR_SYNC_BS;
+	b.crc_ok = true;
+	sim_rx(&b);
+}
+
+static bool slot_ok;
+static bool sim_slot_verified(void) { return slot_ok; }
+
+// An aligned start waits for the modem to settle the outbound's slots, and is denied if it never does
+static void test_slot_verified(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	m.slot_verified = sim_slot_verified;
+	m.cach_ticks = true;	// the modem with slot_verified (SCT): its ticks are CACHs, its idle outbound no bursts
+	modem_under_test = &m;
+	dmr_call_set_wake_listen(on_wake_listen);
+
+	// After a wake-up: held with the receiver still on, then the transmit set-up back and the voice
+	setup(&c);
+	slot_ok = false;
+	listen_on = listen_off = 0;
+	sim.wake_repeater_on_csbk = true;
+	dmr_call_ptt(true);
+	run_ms(500);
+	CHECK(V()->phase != DMR_CALL_PHASE_TX_VOICE && listen_on == 1 && listen_off == 0);
+	slot_ok = true;
+	run_ms(100);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && listen_off == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// The repeater up, keyed before the modem has verified: no burst until it has
+	slot_ok = false;
+	repeater_outbound_keepalive();
+	unsigned begins = sim.tx_begins;
+
+	dmr_call_ptt(true);
+	run_ms(200);
+	CHECK(sim.tx_begins == begins);
+	repeater_outbound_keepalive();
+	slot_ok = true;
+	run_ms(100);
+	CHECK(sim.tx_begins == begins + 1 && V()->phase == DMR_CALL_PHASE_TX_VOICE);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// The repeater idle: only its CACH is reported, as slot ticks. It stays up past the hold while the modem verifies,
+	// so no wake-up goes out to take the time the verify needs
+	slot_ok = false;
+	sim.repeater = true;
+	repeater_outbound_keepalive();
+	begins = sim.tx_begins;
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 300);
+	CHECK(sim.tx_begins == begins && V()->phase != DMR_CALL_PHASE_TX_VOICE && V()->phase != DMR_CALL_PHASE_TX_WAKEUP);
+	slot_ok = true;
+	run_ms(100);
+	CHECK(sim.tx_begins == begins + 1 && V()->phase == DMR_CALL_PHASE_TX_VOICE);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Never verified with the outbound up: denied, nothing keyed on a guess
+	slot_ok = false;
+	begins = sim.tx_begins;
+	dmr_call_ptt(true);
+	for (uint32_t t = 0; t < DMR_CALL_SLOT_VERIFY_MS + 200; t += 100) {
+		repeater_outbound_keepalive();
+		run_ms(100);
+	}
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_NO_REPEATER && sim.tx_begins == begins);
+	dmr_call_ptt(false);
+	run_ms(20);
+
+	dmr_call_set_wake_listen(NULL);
+	modem_under_test = &sim_modem;
+}
+
+// A board whose tx() leaves the receiver deaf (dmr_wake_listen), keyed on a repeater the modem has not verified yet
+// (just found): the hold listens, so the modem hears the outbound, settles the slots and the repeater stays up. Deaf
+// through the hold, the repeater counted as dropped and the key-up became a wake-up (0.7 s, the call's first bursts)
+// The modem modeled here hears the outbound again 320 ms after the receiver is back and verifies at 380 ms
+static bool deaf_listening;
+static void on_deaf_listen(bool listen) { deaf_listening = listen; if (listen) listen_on++; else listen_off++; }
+
+static void test_slot_verify_listens(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	m.slot_verified = sim_slot_verified;
+	m.cach_ticks = true;
+	modem_under_test = &m;
+	dmr_call_set_wake_listen(on_deaf_listen);
+	setup(&c);
+	slot_ok = false;
+	deaf_listening = false;
+	listen_on = listen_off = 0;
+	sim.repeater = true;
+	run_ms(100);	// just found: up, not verified
+
+	unsigned begins = sim.tx_begins, rx_ms = 0;
+	bool woke = false;
+
+	dmr_call_ptt(true);	// the radio task keys the board: deaf, except while listening
+	for (uint32_t t = 0; t < DMR_CALL_SLOT_VERIFY_MS && V()->phase != DMR_CALL_PHASE_TX_VOICE; t += 10) {
+		rx_ms = deaf_listening ? rx_ms + 10 : 0;	// deaf, the chip loses the outbound and starts over
+		sim.repeater = rx_ms >= 320;
+		slot_ok = rx_ms >= 380;
+		run_ms(10);
+		woke |= V()->phase == DMR_CALL_PHASE_TX_WAKEUP;
+	}
+	CHECK(!woke);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == begins + 1);
+	CHECK(listen_on == 1 && listen_off == 1 && !deaf_listening);	// back on the transmit set-up for the voice
+	dmr_call_ptt(false);
+	sim.repeater = true;
+	run_ms(600);
+
+	// PTT let go in the hold: the next key-up listens again, not on a stale "listening"
+	slot_ok = false;
+	listen_on = listen_off = 0;
+	dmr_call_ptt(true);
+	run_ms(100);
+	CHECK(listen_on == 1 && deaf_listening);
+	dmr_call_ptt(false);
+	run_ms(20);
+	deaf_listening = false;	// the radio task's tx_off with the phase
+	dmr_call_ptt(true);
+	run_ms(100);
+	CHECK(listen_on == 2 && deaf_listening);
+	dmr_call_ptt(false);
+	run_ms(20);
+
+	// The repeater gone at key-up: not heard within a wake-up's listen, it is woken, not held to the deny
+	deaf_listening = false;
+	sim.repeater = true;
+	run_ms(100);
+	sim.repeater = false;
+	slot_ok = false;
+	uint8_t woken = V()->wake_sent;
+
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_WAKEUP_LISTEN_MS + 100);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_WAKEUP && V()->wake_sent != woken);
+	dmr_call_ptt(false);
+	run_ms(3000);
+
+	dmr_call_set_wake_listen(NULL);
+	modem_under_test = &sim_modem;
+}
+
+// The radio task tells the call layer before it keys (dmr_call_key_listening): the board keeps receiving from the
+// key-up to the first burst, so the outbound is never lost and the modem needs no restart. Direct, the board keys
+static unsigned restarts;
+static void count_restart(void) { restarts++; }
+
+// A key-up the radio task refused after dmr_call_key_listening (TX inhibit, low battery): the board is told to stop
+// listening, else it waits to arm on a later key-up and the next tx() never keys
+static void test_key_refused(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.rmo = true;
+	dmr_call_set_wake_listen(on_deaf_listen);
+	setup(&c);
+	run_ms(100);
+	listen_on = listen_off = 0;
+	dmr_call_key_listening();
+	CHECK(listen_on == 1 && deaf_listening);
+	dmr_call_key_refused();
+	CHECK(listen_off == 1 && !deaf_listening);
+	dmr_call_key_refused();	// told once
+	CHECK(listen_off == 1);
+	dmr_call_set_wake_listen(NULL);
+}
+
+static void test_key_listening(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	m.slot_verified = sim_slot_verified;
+	m.rx_restart = count_restart;
+	m.tx_listen = NULL;	// deaf while keyed: nothing heard between our bursts
+	m.tx_listen_split = NULL;
+	m.cach_ticks = true;
+	modem_under_test = &m;
+	dmr_call_set_wake_listen(on_deaf_listen);
+	setup(&c);
+	slot_ok = false;
+	deaf_listening = false;
+	listen_on = listen_off = restarts = 0;
+	sim.repeater = true;
+	run_ms(100);
+
+	unsigned begins = sim.tx_begins, rx_ms = 0;
+	bool woke = false;
+
+	dmr_call_key_listening();
+	CHECK(listen_on == 1 && deaf_listening);	// before the board's tx()
+	dmr_call_ptt(true);
+	for (uint32_t t = 0; t < DMR_CALL_SLOT_VERIFY_MS && V()->phase != DMR_CALL_PHASE_TX_VOICE; t += 10) {
+		rx_ms = deaf_listening ? rx_ms + 10 : 0;
+		slot_ok = rx_ms >= 200;	// never deaf: the outbound stays heard
+		run_ms(10);
+		woke |= V()->phase == DMR_CALL_PHASE_TX_WAKEUP;
+	}
+	CHECK(!woke && restarts == 0);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == begins + 1);
+	CHECK(listen_on == 1 && listen_off == 1 && !deaf_listening);	// keyed at the first burst
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Verified already: keyed at once for the voice
+	slot_ok = true;
+	listen_on = listen_off = 0;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(listen_on == 1 && listen_off == 1 && !deaf_listening);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Keyed again as our over ends: deaf through that over, the radio last heard the repeater before it, but the
+	// repeater is still echoing the over. The key-up listens for it rather than waking it
+	slot_ok = true;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	run_ms(100);
+	sim.repeater = false;	// deaf from here: nothing heard through the over
+	run_ms(1400);
+	dmr_call_ptt(false);
+	for (int i = 0; i < 100 && V()->phase != DMR_CALL_PHASE_IDLE; i++)
+		run_ms(10);	// re-keyed as the over ends
+	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
+	begins = sim.tx_begins;
+	rx_ms = 0;
+	woke = false;
+	slot_ok = false;
+	listen_on = listen_off = 0;
+	uint8_t woken = V()->wake_sent;
+
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	for (uint32_t t = 0; t < DMR_CALL_SLOT_VERIFY_MS && V()->phase != DMR_CALL_PHASE_TX_VOICE; t += 10) {
+		rx_ms = deaf_listening ? rx_ms + 10 : 0;
+		sim.repeater = rx_ms >= 320;
+		slot_ok = rx_ms >= 380;
+		run_ms(10);
+		woke |= V()->phase == DMR_CALL_PHASE_TX_WAKEUP;
+	}
+	CHECK(!woke && V()->wake_sent == woken);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == begins + 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// The same, but the repeater dropped as the over ended: woken after a wake-up's listen
+	sim.repeater = false;
+	slot_ok = true;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	run_ms(1500);
+	dmr_call_ptt(false);
+	run_ms(400);
+	slot_ok = false;
+	woken = V()->wake_sent;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_OWN_ECHO_MS + DMR_CALL_WAKEUP_LISTEN_MS + 100);
+	CHECK(V()->wake_sent != woken);
+	dmr_call_ptt(false);
+	run_ms(3000);
+	sim.repeater = true;
+	run_ms(200);
+
+	// Direct: nothing to listen for, the board keys in tx()
+	c.rmo = false;
+	dmr_call_configure(&c);
+	listen_on = listen_off = 0;
+	deaf_listening = false;
+	dmr_call_key_listening();
+	CHECK(listen_on == 0 && !deaf_listening);
+	run_ms(100);
+
+	dmr_call_set_wake_listen(NULL);
+	modem_under_test = &sim_modem;
+}
+
+// A burst list of two data bursts (dmr_call_data_tx)
+static int dlist_left, dlist_err;	// dlist_err: the list's result
+static unsigned dlist_done;
+static bool dlist_next(dmr_tx_burst_t *out, void *ctx)
+{
+	(void)ctx;
+	if (dlist_left <= 0)
+		return false;
+	dlist_left--;
+	memset(out, 0, sizeof(*out));
+	out->kind = DMR_BURST_RATE_12_DATA;
+	out->sync_override = DMR_SYNC_NONE;
+	out->len = 12;
+	return true;
+}
+static void dlist_end(uint8_t err, void *ctx)
+{
+	(void)ctx;
+	dlist_err = err;
+	dlist_done++;
+}
+static bool dlist_send(void)
+{
+	dmr_data_source_t list = { .next = dlist_next, .done = dlist_end, .count = 2, .tag = "test" };
+	dlist_left = 2;
+	dlist_err = -1;
+	return dmr_call_data_tx(&list);
+}
+
+// A burst list through a repeater that is up waits for the modem's slot numbering as voice does; PTT pressed and let
+// go meanwhile doesn't drop it; never settled, it is dropped (its owner told, nothing keyed). A list that wakes the
+// repeater is a transmission of its own, not the last call's tail (dmr.tx_released)
+static void test_data_slot_verified(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	m.slot_verified = sim_slot_verified;
+	modem_under_test = &m;
+	setup(&c);
+
+	slot_ok = false;
+	repeater_outbound_keepalive();
+	run_ms(20);
+	unsigned begins = sim.tx_begins, done = dlist_done;
+	CHECK(dlist_send());
+	run_ms(200);
+	CHECK(sim.tx_begins == begins && dlist_done == done && dmr_call_data_busy());
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DATA);	// the list's wait, not a PTT access
+	dmr_call_ptt(true);	// pressed and let go while the list waits: the list goes on
+	run_ms(20);
+	dmr_call_ptt(false);
+	run_ms(20);
+	CHECK(dmr_call_data_busy() && dlist_done == done);
+	repeater_outbound_keepalive();
+	slot_ok = true;
+	run_ms(300);
+	CHECK(sim.tx_begins == begins + 1 && sim.last_timing == DMR_TIMING_ALIGNED);
+	CHECK(dlist_done == done + 1 && dlist_err == DMR_TX_OK && !dmr_call_data_busy());
+
+	// never settled: dropped after DMR_CALL_SLOT_VERIFY_MS, nothing keyed
+	slot_ok = false;
+	begins = sim.tx_begins;
+	CHECK(dlist_send());
+	for (uint32_t t = 0; t < DMR_CALL_SLOT_VERIFY_MS + 200; t += 100) {
+		repeater_outbound_keepalive();
+		run_ms(100);
+	}
+	CHECK(sim.tx_begins == begins && dlist_done == done + 2 && dlist_err == DMR_TX_ERR_NO_REPEATER);
+	CHECK(!dmr_call_data_busy() && V()->phase == DMR_CALL_PHASE_IDLE);
+
+	// the repeater drops while the list waits for the slot: woken again, not refused at the slot's time-out
+	repeater_outbound_keepalive();
+	run_ms(20);
+	unsigned keyed = sim.tx_begins;
+	CHECK(dlist_send());
+	run_ms(100);
+	CHECK(dmr_call_data_busy() && sim.tx_begins == keyed);
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 200);
+	CHECK(sim.tx_begins > keyed);	// the wake-up's CSBK
+	sim.repeater = true;
+	slot_ok = true;
+	for (uint32_t t = 0; t < 3000 && dmr_call_data_busy(); t += 100)
+		run_ms(100);
+	CHECK(!dmr_call_data_busy() && dlist_done == done + 3 && dlist_err == DMR_TX_OK);
+
+	// a voice call's release, then a list that wakes the repeater: not shown as the call's tail
+	slot_ok = true;
+	repeater_outbound_keepalive();
+	dmr_call_ptt(true);
+	run_ms(300);
+	dmr_call_ptt(false);
+	run_ms(600);
+	CHECK(V()->tx_released);
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 500);
+	CHECK(!V()->repeater_up && dlist_send());
+	run_ms(10);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DATA && !V()->tx_released);
+	run_ms(4000);
+
+	modem_under_test = &sim_modem;
+}
+
+// The modem's driver reports a fault (hal_dmr_modem_t.health): a burst list is refused as PTT is, nothing keyed
+static void test_data_modem_fault(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	setup(&c);
+	sim.fault = true;
+	CHECK(!dlist_send() && !dmr_call_data_busy() && sim.tx_begins == 0);
+	sim.fault = false;
+	CHECK(dlist_send());
+	run_ms(4000);
+	CHECK(sim.tx_begins == 1 && dlist_err == DMR_TX_OK && !dmr_call_data_busy());
+}
+
+static void test_wake_listen(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.rmo = true;
+	dmr_call_set_wake_listen(on_wake_listen);
+
+	// the repeater answers: receive for the answer, the transmit set-up back before the call
+	setup(&c);
+	listen_on = listen_off = 0;
+	sim.wake_repeater_on_csbk = true;
+	dmr_call_ptt(true);
+	run_ms(400);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && listen_on == 1 && listen_off == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// the repeater is up at the next key-up: no wake-up, nothing to switch
+	listen_on = listen_off = 0;
+	dmr_call_ptt(true);
+	run_ms(100);
+	CHECK(listen_on == 0 && listen_off == 0);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// no repeater: a listen after every try, transmit again only before the next try, and not after the last
+	setup(&c);
+	listen_on = listen_off = 0;
+	dmr_call_ptt(true);
+	run_ms(3000);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED);
+	CHECK(listen_on == DMR_CALL_WAKEUP_ATTEMPTS && listen_off == DMR_CALL_WAKEUP_ATTEMPTS - 1);
+	dmr_call_ptt(false);
+	run_ms(20);
+
+	// the next call starts keyed, so its first listen is told again
+	setup(&c);
+	listen_on = listen_off = 0;
+	dmr_call_ptt(true);
+	run_ms(400);
+	CHECK(listen_on == 1 && listen_off == 0);
+	dmr_call_ptt(false);
+	run_ms(3000);
+	dmr_call_set_wake_listen(NULL);
+}
+
 static void test_rmo_wakeup(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -1035,6 +1585,17 @@ static void test_rmo_wakeup(void)
 	CHECK(sim.air[before].kind == DMR_BURST_VOICE_LC_HEADER);
 	dmr_call_ptt(false);
 	run_ms(600);
+	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && V()->tx_released);	// until the next transmission starts
+
+	// The next press, once the repeater is down: the wake-up is a transmission of its own, not the last one's tail
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 500);
+	CHECK(!V()->repeater_up);
+	dmr_call_ptt(true);
+	run_ms(10);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_WAKEUP && !V()->tx_released);
+	dmr_call_ptt(false);
+	run_ms(3000);
 
 	// A short press: the wake-up goes on after the release, and nothing else is sent once the repeater is up
 	setup(&c);
@@ -1660,7 +2221,7 @@ static void test_rmo_listen_gaps(void)
 	unsigned d0;
 
 	dmr_call_set_tx_listen(true);
-	modem = &sim_modem_gaps;
+	modem_under_test = &sim_modem_gaps;
 	setup(&c);
 	sim.held_slot_numbers = true;
 	sim.listen_bursts = true;
@@ -1680,7 +2241,7 @@ static void test_rmo_listen_gaps(void)
 	dmr_call_ptt(false);
 	run_ms(600);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
-	modem = &sim_modem;
+	modem_under_test = &sim_modem;
 	dmr_call_set_tx_listen(DMR_CALL_TX_LISTEN);
 }
 
@@ -3308,6 +3869,8 @@ static void test_basic_privacy(void)
 		sim_air_t *a = &sim.air[i];
 		if (a->kind != DMR_BURST_VOICE)
 			continue;
+		if ((voice + 1) * 3 > src.taken)
+			break;	// the silence after the release
 		uint8_t clear[27], bits_air[49], bits_clear[49];
 		for (int f = 0; f < 3; f++) {
 			unsigned n = voice * 3 + (unsigned)f;
@@ -3910,6 +4473,8 @@ int main(void)
 	test_accept_bad_lc();
 	test_alias();
 	test_tx_call();
+	test_tx_ahead();
+	test_tx_release_keeps_said();
 	test_tx_tail_hold();
 	test_tx_permit_hold();
 	test_tx_timeout_and_starve();
@@ -3918,6 +4483,13 @@ int main(void)
 	test_tx_done_wake();
 	test_tx_modem_stalled();
 	test_rmo_wakeup();
+	test_wake_listen();
+	test_slot_verified();
+	test_slot_verify_listens();
+	test_key_listening();
+	test_key_refused();
+	test_data_slot_verified();
+	test_data_modem_fault();
 	test_rmo_air_slot_alignment();
 	test_rmo_hang_end();
 	test_rmo_up_from_bursts();

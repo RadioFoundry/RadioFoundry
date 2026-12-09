@@ -85,7 +85,8 @@ typedef struct {
 
 // The board's PCM audio (NULL: frames are counted, nothing plays). Once, at start-up
 void p25VoiceInit(const hal_audio_t *audio);
-// Start on mem (radio task, before p25_engine_begin); the stream starts with the first call (p25VoicePoll)
+// Start on mem (radio task, before p25_engine_begin); the stream starts with the first call, or at once when the
+// provider is slow to start (hal_audio_t.slow_start), in p25VoicePoll
 void p25VoiceBegin(p25_voice_mem_t *mem);
 // Radio task, every tick while P25 runs: starts the audio stream once a call is heard
 void p25VoicePoll(void);

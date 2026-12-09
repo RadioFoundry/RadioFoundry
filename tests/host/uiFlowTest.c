@@ -1634,6 +1634,20 @@ static const flow_t flows_s[] = {
 	{ "S the side key unlocks", "lockkey", "lockkey", "locked=0", 1, false },
 };
 
+// A board that locks with long Back (board.lock_on_back): its OK hold is held OK, so Home's long Back locks and unlocks
+// the keys, and long Back anywhere else still goes Home
+static const flow_t flows_lb[] = {
+	{ "B long Back on Home locks", "", "long:back", "locked=1", 1, false },
+	{ "B long Back while locked unlocks", "long:back", "long:back", "locked=0", 1, false },
+	{ "B long Back in a menu goes Home, no lock", "ok", "long:back", "screen=home locked=0", 1, false },
+};
+// The AnyTone keypad (board.text_star_space): * types a space, held it deletes; 0 starts at + (the signs printed on
+// the keys). The name is cleared with Back first, since * no longer deletes
+static const flow_t flows_ss[] = {
+	{ "T 0 starts at +", "ok 5 ok ok back back back back back back back back back back", "0", "showsraw=+_ screen=text", 1, false },
+	{ "T 0 twice is 0", "ok 5 ok ok back back back back back back back back back back", "0 0", "showsraw=0_", 2, false },
+	{ "T held * deletes", "ok 5 ok ok 4 6", "long:quick", "shows=COUNTY_DMRG screen=text", 1, false },
+};
 static void run_flow(const flow_t *f, const sim_geom_t *g, sim_map_t map, const char *mapname)
 {
 	char err[300];
@@ -2235,6 +2249,17 @@ static void volume_bar_checks(void)
 		{ "Home: in the hint row", "knob:50 knob:60", "volbar_at=bottom" },
 		{ "over Quick", "quick knob:50 knob:60", "volbar=10 screen=quick" },
 		{ "hints off: in the strip", "hints:off knob:50 knob:60", "volbar=10 volbar_at=top" },
+		// A second knob (side B's, "knobb"): both bars stacked when either turns, A over B, the side that moved marked
+		{ "one knob: one bar", "knob:50 knob:75", "volbar=12 volbar_b=-1" },
+		{ "side B's first reading: none", "knob:50 knobb:40", "volbar=-1 volbar_b=-1" },
+		{ "side B turned: both, B marked", "knob:50 knobb:40 knobb:62", "volbar=8 volbar_b=10 volbar_side=b shows=Vol wake=1" },
+		{ "side A turned: both, A marked", "knob:50 knobb:40 knob:75", "volbar=12 volbar_b=6 volbar_side=a" },
+		{ "side A turned while both show: A marked", "knob:50 knobb:40 knobb:62 knob:75", "volbar=12 volbar_b=10 volbar_side=a" },
+		{ "both gone at 3 s", "knob:50 knobb:40 knobb:62 wait:3000", "volbar=-1 volbar_b=-1 hides=Vol" },
+		{ "side B under the debug link's level", "knob:50 knobb:40 override:80 knobb:62", "volbar=13 volbar_b=10" },
+		{ "the debug link takes over while A shows: gone", "knob:50 knobb:40 knob:75 override:80", "volbar=-1 hides=Vol" },
+		{ "and while B shows: kept", "knob:50 knobb:40 knobb:62 override:80", "volbar=13 volbar_b=10" },
+		{ "both in the strip with hints off", "hints:off knob:50 knobb:40 knobb:0", "volbar_b=0 volbar_at=top" },
 	};
 	char err[300];
 	for (int g = 0; g < sim_geom_count; g++) {
@@ -2250,6 +2275,14 @@ static void volume_bar_checks(void)
 		printf("FAIL volume bar Quick 160x128 in the strip: %s\n", err);
 		fails++;
 	}
+#if CONFIG_DUAL_WATCH
+	// In dual watch side A's knob shows both too
+	if (!vol_run(sim_geom_find("160x128"), "quick 7 ctx 3 5 ok wait:3000 knob:50 knobb:40 knob:75",
+		     "volbar=12 volbar_b=6 volbar_side=a", err, sizeof err)) {
+		printf("FAIL volume bar dual watch: %s\n", err);
+		fails++;
+	}
+#endif
 	// Property: random turns and pauses against a model of the rule
 	uint32_t seed = 0x354u;
 	const sim_geom_t *g = sim_geom_find("160x128");
@@ -2506,6 +2539,14 @@ int main(void)
 		run_flow(&flows_f[i], gf, SIM_MAP_F, "F few keys");
 	for (size_t i = 0; i < sizeof flows_s / sizeof flows_s[0]; i++)
 		run_flow(&flows_s[i], sim_geom_find("128x64"), SIM_MAP_S, "S side keys");
+	sim_lock_on_back(true);
+	for (size_t i = 0; i < sizeof flows_lb / sizeof flows_lb[0]; i++)
+		run_flow(&flows_lb[i], gf, SIM_MAP_K, "B lock on Back");
+	sim_lock_on_back(false);
+	sim_star_space(true);
+	for (size_t i = 0; i < sizeof flows_ss / sizeof flows_ss[0]; i++)
+		run_flow(&flows_ss[i], sim_geom_find("160x120i5"), SIM_MAP_K, "T AnyTone keypad");
+	sim_star_space(false);
 	printf("# %d flows run\n", flows_run);
 	about_checks();
 	call_screen_checks();
