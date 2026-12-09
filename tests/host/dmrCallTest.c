@@ -2957,6 +2957,75 @@ static void test_rx_group_callback(void)
 	CHECK(sink_log.begins == 1);
 }
 
+#ifdef HRC5000_COLD_PROBE
+static void test_raw_late_entry(void)
+{
+	static const uint8_t emb[4][6] = {
+		{ 0x13, 0x05, 0x0f, 0x0c, 0x06, 0x91 },
+		{ 0x17, 0x0c, 0x0a, 0x05, 0x03, 0x74 },
+		{ 0x17, 0x09, 0x14, 0x1e, 0x00, 0x74 },
+		{ 0x15, 0x11, 0x05, 0x12, 0x05, 0x07 },
+	};
+	dmr_call_config_t c = base_cfg();
+	c.rmo = true;
+	c.ts = 2;
+	c.talk_target.id = 91;
+
+		for (int mode = 0; mode < 3; mode++) {
+		bool gap = mode == 1;
+		setup(&c);
+		for (unsigned i = 0; i < 4; i++) {
+			dmr_burst_t b = {
+				.kind = DMR_BURST_VOICE, .voice_index = (uint8_t)(i + 1),
+				.ts = 2, .cc = 1, .sync = DMR_SYNC_BS, .len = 27,
+				.crc_ok = true, .in_step = true, .emb_valid = true,
+				.cold_probe_emb = mode == 2,
+			};
+			memcpy(b.emb, emb[i], sizeof(b.emb));
+			sim_rx_at(&b, 100u + 2u * i + (gap && i >= 2 ? 2u : 0u));
+			run_ms(60);
+		}
+		if (gap) {
+			CHECK(sink_log.begins == 0);
+		} else {
+			CHECK(sink_log.begins == 1 && sink_log.frames > 0);
+			CHECK(sink_log.caller.late_entry && sink_log.caller.src == 3122516 && sink_log.caller.dst == 91);
+
+			if (mode == 2) {
+				// The conflicting modem LC from the TS2 overwrite capture.
+				dmr_burst_t update = {
+					.kind = DMR_BURST_VOICE, .voice_index = 5,
+					.ts = 2, .cc = 1, .sync = DMR_SYNC_BS, .len = 27,
+					.crc_ok = true, .in_step = true, .lc_valid = true,
+					.lc = { 0x00, 0x00, 0x00, 0x01, 0x6c, 0x0c, 0x2f, 0x06, 0x93 },
+				};
+				unsigned frames = sink_log.frames;
+				sim_rx_at(&update, 108u);
+				run_ms(60);
+				CHECK(V()->caller.src == 3122516 && V()->caller.dst == 91);
+				CHECK(sink_log.begins == 1 && sink_log.ends == 0);
+				CHECK(sink_log.frames == frames + DMR_AMBE_FRAMES_PER_BURST);
+				if (V()->caller.src != 3122516 || V()->caller.dst != 91)
+					printf("cold-probe overwrite: %u>%u\n",
+					       (unsigned)V()->caller.src, (unsigned)V()->caller.dst);
+
+				// A valid header starts a new identity and releases the guard.
+				uint8_t lc[9];
+				mk_lc(lc, 0, 91, 3118847);
+				rx_header(lc, 1, 2, DMR_SYNC_BS, false);
+				run_ms(60);
+				CHECK(V()->caller.src == 3118847 && V()->caller.dst == 91);
+				CHECK(!V()->caller.late_entry);
+				update.voice_index = 0;
+				sim_rx(&update);
+				run_ms(60);
+				CHECK(V()->caller.src == 3081875 && V()->caller.dst == 93196);
+			}
+		}
+	}
+}
+#endif
+
 static void test_late_entry(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -4707,6 +4776,9 @@ int main(void)
 	test_rx_group_callback();
 	test_rx_own_id_parrot();
 	test_rx_resumed_call();
+#ifdef HRC5000_COLD_PROBE
+	test_raw_late_entry();
+#endif
 	test_late_entry();
 	test_dmo_other_slot_late_entry();
 	test_dmo_slot_label_flip();
