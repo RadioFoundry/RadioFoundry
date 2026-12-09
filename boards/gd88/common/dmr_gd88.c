@@ -40,10 +40,12 @@ static const hrc_rfburst_board_t rf_board = {
 };
 #endif
 
-// air_verified: P25 conventional and NXDN at both rates checked both ways
+// air_verified_*: P25 conventional and NXDN at both rates checked both ways
 static const hrc_dmr_board_t dmr_board = {
 #if GD88_DMR_TX
-	.burst = &rf_board, .tx_end = gd88_dmr_tx_end, .air_verified = true,
+	.burst = &rf_board, .tx_end = gd88_dmr_tx_end,
+	.air_verified_rx = (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) | (1u << AIR_PROFILE_NXDN96),
+	.air_verified_tx = (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) | (1u << AIR_PROFILE_NXDN96),
 #endif
 };
 
