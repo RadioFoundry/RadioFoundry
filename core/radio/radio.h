@@ -176,7 +176,7 @@ typedef struct {
 	uint32_t src, dst;
 	bool group;		// group call, else private
 	bool to_us;		// private call to our ID
-	bool encrypted;		// privacy service option, PI or a PI header
+	bool encrypted;		// privacy service option or a PI header
 	bool emergency;		// the emergency service option
 	bool pi_header;		// a PI header was heard (an MI-based scheme: we can't decrypt it)
 	char src_name[CODEPLUG_NAME_LEN + 1];	// codeplug contact, else the DMR ID database's text cut short, "" if unknown

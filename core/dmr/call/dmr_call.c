@@ -837,8 +837,8 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	s.last_voice_ms = now;
 	s.last_voice_slot = slot;
 
-	// The PI bit is in the EMB: one that failed its check says nothing
-	bool enc = (b->pi && b->crc_ok) || (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
+	// Not the EMB PI bit: that is the pre-emption and power control indicator (a reverse channel), not privacy
+	bool enc = (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
 
 	if (enc && !s.view.caller.encrypted) {
 		s.view.caller.encrypted = true;
@@ -912,7 +912,7 @@ static void dual_flush(void)
 // A voice burst of the call to play. Encrypted voice can't be checked (the FEC is over the scrambled bits): played
 static void dual_take(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
-	bool enc = (b->pi && b->crc_ok) || (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
+	bool enc = (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
 	uint8_t bad = enc ? 0 : frames_bad(b->payload);
 
 	if (bad == 0 && s.vq_n == 0) {
