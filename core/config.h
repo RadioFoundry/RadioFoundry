@@ -148,6 +148,20 @@
 #ifndef CONFIG_TASK_STACKS
 #define CONFIG_TASK_STACKS		CONFIG_DEBUGLINK
 #endif
+// A second SoC's own debug link server, answering through the main SoC (core/rx2/rx2_dl.c, rx2-link.md 2.3). Only a
+// second SoC's board.mk turns it on; it has no host port, so it is that SoC's debug link
+#ifndef CONFIG_RX2_DL_SERVER
+#define CONFIG_RX2_DL_SERVER		0
+#endif
+// Peek and poke on the debug link (core/debuglink/dl_mem.c, debuglink.md 3.24): the debug link's, or a second SoC's
+// server's
+#ifndef CONFIG_DEBUG_MEM
+#define CONFIG_DEBUG_MEM		(CONFIG_DEBUGLINK || CONFIG_RX2_DL_SERVER)
+#endif
+// The log ring (core/debuglink/dlog.c): with the debug link or the server above. Not a feature switch: it follows those
+#ifndef CONFIG_DLOG
+#define CONFIG_DLOG			(CONFIG_DEBUGLINK || CONFIG_RX2_DL_SERVER)
+#endif
 // The debug link over the air (docs/spec/debuglink.md 7): a bench diagnostic, off by default. RADIO_DETOUR, derived
 // from it, is the radio core's and the settings store's part (temporary settings a deadline reverts), which host tests
 // build on its own
@@ -338,6 +352,13 @@
 #ifndef CONFIG_APRS_IGATE
 #define CONFIG_APRS_IGATE		(CONFIG_APRS_RX && CONFIG_HOSTLINK)
 #endif
+// APRS receive from the shared PCM stream, on a board whose audio tap gives FM receive audio (board.mk BOARD_APRS_TAP;
+// the Makefile defines it for every firmware build). Host builds have both receive paths
+#ifndef RFOUNDRY_APRS_TAP
+#define RFOUNDRY_APRS_TAP		1
+#endif
+// The shared PCM stream (core/usbaudio/audio_mux.c): a host audio session, or APRS receive from the audio tap
+#define AUDIO_MUX_BUILT			(CONFIG_NET_USRP || (CONFIG_APRS_RX && RFOUNDRY_APRS_TAP))
 // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
 // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
 // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
@@ -499,6 +520,9 @@
 #endif
 #if CONFIG_TASK_STACKS && !CONFIG_DEBUGLINK
 #error "CONFIG_TASK_STACKS needs CONFIG_DEBUGLINK"
+#endif
+#if CONFIG_DEBUG_MEM && !(CONFIG_DEBUGLINK || CONFIG_RX2_DL_SERVER)
+#error "CONFIG_DEBUG_MEM needs CONFIG_DEBUGLINK or CONFIG_RX2_DL_SERVER"
 #endif
 #if CONFIG_CPS_OPENFW && !CONFIG_HOSTLINK
 #error "CONFIG_CPS_OPENFW needs CONFIG_HOSTLINK"

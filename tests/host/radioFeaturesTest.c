@@ -731,6 +731,13 @@ static void test_battery_module(void)
 	CHECK(batt_backlight_pct(80, 30, 120, 120000, BATT_OK) == 0);
 	CHECK(batt_backlight_pct(80, 0, 0, 999999, BATT_OK) == 80);
 	CHECK(batt_backlight_pct(80, 30, 120, 0, BATT_LOW) == BATT_DIM_PCT);
+	// The keypad light: only at the set brightness
+	CHECK(batt_key_light(80, 80));
+	CHECK(!batt_key_light(16, 80));
+	CHECK(!batt_key_light(0, 80));
+	CHECK(!batt_key_light(BATT_DIM_PCT, 80));
+	CHECK(batt_key_light(100, 255));
+	CHECK(!batt_key_light(0, 0));
 }
 
 // ---- the beep engine on its own ----
@@ -963,19 +970,26 @@ static void test_beep_module(void)
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		blk[i] = 1000;
 	}
+	// The speaker isn't routed for a beep yet: one silent lead-in block first (a board may drop what is queued as the
+	// route turns on: the tone's start was cut on an NXDN channel)
+	CHECK(beep_mix(blk) && blk[20] == 1000 && !beep_mic_echo());
 	CHECK(beep_mix(blk));
 	CHECK(blk[0] == 1000 && blk[20] != 1000);
-	// 50+40+50 ms = 1120 samples = 7 blocks; the eighth is quiet
+	// 50+40+50 ms = 1120 samples = 7 blocks; the eighth is quiet, the speaker held routed BEEP_ROUTE_HOLD_BLOCKS more
+	// (a board's route off drops the tail still queued: a key beep was never heard on an NXDN channel)
 	for (int i = 0; i < 6; i++) {
 		CHECK(beep_mix(blk));
 	}
-	CHECK(!beep_mix(blk));
-	// The mic hears it: from the block after the first until BEEP_ECHO_BLOCKS after the last (the eighth was the first
-	// of them)
-	for (int i = 1; i < BEEP_ECHO_BLOCKS; i++) {
-		CHECK(beep_mic_echo());
-		CHECK(!beep_mix(blk));
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		blk[i] = 1000;
 	}
+	// The mic hears it: from the block after the first until BEEP_ECHO_BLOCKS after the last tone (the eighth was the
+	// first of them)
+	for (int i = 0; i < BEEP_ROUTE_HOLD_BLOCKS; i++) {
+		CHECK(beep_mix(blk) && blk[42] == 1000);
+		CHECK(beep_mic_echo() == (i + 1 < BEEP_ECHO_BLOCKS));
+	}
+	CHECK(!beep_mix(blk));
 	CHECK(!beep_mic_echo());
 	// Saturation
 	beep_play(BEEP_ERROR, 100, true);
@@ -1099,7 +1113,8 @@ static void test_beep_module(void)
 	beep_service(false, 3100);
 	CHECK(!beep_warm_on() && !warm_state && warm_calls == 2);
 	// Shared (a DMR call left the voice stream running) with the amplifier cold: the same lead-in, mixed in as silence
-	// with the speaker routed, then the tone; warm past the lead, the tone in the first block
+	// with the speaker routed, then the tone; warm past the lead, one block of lead-in (the route turns on), and none
+	// for a beep inside the route's hold
 	beep_reset_stats();
 	beep_play(BEEP_KEY, 100, true);		// powers the amplifier at 3100: the full lead
 	for (int b = 0; b < 4; b++) {
@@ -1118,11 +1133,17 @@ static void test_beep_module(void)
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		blk[i] = 1000;
 	}
+	CHECK(beep_mix(blk) && blk[42] == 1000);
+	CHECK(beep_mix(blk) && blk[42] != 1000);
+	beep_play(BEEP_KEY, 100, true);			// within the hold: the tone at once
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		blk[i] = 1000;
+	}
 	CHECK(beep_mix(blk) && blk[42] != 1000);
 	while (beep_mix(blk)) {
 	}
 	beep_get_stats(&ws);
-	CHECK(ws.leads == 3);
+	CHECK(ws.leads == 4);
 	beep_service(true, 5200);
 	CHECK(!beep_warm_on() && !warm_state);
 	// A board without the hook or with no hang: never warm
@@ -2614,6 +2635,85 @@ static void test_dual_rx2(void)
 	r2.active = false;
 	board.rx2 = NULL;
 }
+
+// Talking on either channel when the second receiver only receives (radio-features.md 2.2): PTT always goes out on the
+// selected channel, where the main receiver already is, and the second receiver is never asked to transmit (hal_rx2_t
+// has no transmit call). A new selection, the user's or talk back's after a call on the other channel, moves the main
+// receiver there and gives the second the old one. With the second receiver down, the main one alternates (2.1) and
+// PTT still goes out on the selected channel
+static void test_dual_rx2_talk(void)
+{
+	start();
+	chans[2].tx_hz = 146340000;	// Tone: a repeater pair, so its transmit frequency is its own
+	memset(&r2, 0, sizeof(r2));
+	r2.up = true;
+	board.rx2 = &fake_rx2;
+	const radio_dual_ref_t home = { false, 0, 0 }, tone = { false, 0, 1 };
+
+	dual(home, tone, 0);
+	CHECK(sm.view.rx2 && on_ref(home) && r2.t.rx_hz == 146940000);
+
+	// A call on the second receiver's channel: it has the speaker while the selected channel is quiet
+	r2.active = true;
+	run(100);
+	CHECK(r2.audio && !hw.audio && on_ref(home));
+	// The call ends and the selection moves to its channel (talk back, or the user): the main receiver retunes there
+	// and the second receiver gets the old channel
+	r2.active = false;
+	run(100);
+	int rx = hw.rx_calls;
+	dual(home, tone, 1);
+	CHECK(on_ref(tone) && hw.rx_calls > rx && hw.rx_hz == 146940000 && sm.view.rx2);
+	CHECK(r2.on && r2.t.rx_hz == 146520000);
+	// PTT answers there, on that channel's transmit frequency. The second receiver is muted and stays on its channel
+	r2.active = true;
+	run(100);
+	CHECK(r2.audio);
+	int tunes = r2.tunes, stops = r2.stops;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == 146340000 && !r2.audio && r2.on && r2.t.rx_hz == 146520000);
+	run(1000);
+	CHECK(sm.view.state == RS_TX && !r2.audio && r2.tunes == tunes && r2.stops == stops && sm.view.rx2);
+	req(RREQ_PTT, 0);
+	run(100);
+	CHECK(sm.view.state != RS_TX && on_ref(tone) && r2.audio && sm.view.rx2 && r2.t.rx_hz == 146520000);
+	r2.active = false;
+	run(100);
+
+	// The selection goes back (talk back's time is up): the receivers swap again and PTT goes out on the first channel
+	dual(home, tone, 0);
+	CHECK(on_ref(home) && r2.t.rx_hz == 146940000 && sm.view.rx2);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == 146520000);
+	req(RREQ_PTT, 0);
+	run(100);
+
+	// The second receiver goes down with the other channel selected: the main receiver alternates, and PTT taken
+	// while it is on the first channel goes back to the selected one
+	dual(home, tone, 1);
+	CHECK(sm.view.rx2 && on_ref(tone));
+	r2.up = false;
+	r2.on = false;
+	run(100);
+	CHECK(!sm.view.rx2 && sm.view.scan == SCAN_DUAL);
+	CHECK(wait_on(home, 1500));
+	req(RREQ_PTT, 1);
+	CHECK(on_ref(tone) && sm.view.state == RS_TX && hw.tx_hz == 146340000 && sm.view.scan == SCAN_DUAL);
+	req(RREQ_PTT, 0);
+	// ... and a new selection while it alternates: PTT on the first channel
+	dual(home, tone, 0);
+	CHECK(wait_on(tone, 2500));
+	req(RREQ_PTT, 1);
+	CHECK(on_ref(home) && sm.view.state == RS_TX && hw.tx_hz == 146520000);
+	req(RREQ_PTT, 0);
+	// Back up: it has the other channel again
+	r2.up = true;
+	run(RADIO_RX2_RETRY_MS + 200);
+	CHECK(sm.view.rx2 && on_ref(home) && r2.on && r2.t.rx_hz == 146940000);
+	dual_stop();
+	CHECK(!sm.view.rx2 && !r2.on);
+	board.rx2 = NULL;
+}
 #else
 // Without it: the debug link's dual watch in the current zone, which PTT ends as any scan; radio_req_dual does nothing
 static void test_dual_watch(void)
@@ -3036,7 +3136,7 @@ static void test_bcl_inhibit(void)
 	// between is still a busy channel
 	hw.sig[0].hz = 146520000;
 	run(100);
-	hw.sig[0].noise = (uint8_t)(radio_sm_squelch_open_below(sm.view.squelch) + 1);
+	hw.sig[0].noise = (uint8_t)(radio_squelch_open_below(sm.view.squelch) + 1);
 	run(200);
 	CHECK(sm.view.state == RS_RX && hw.audio);
 	req(RREQ_PTT, 1);
@@ -4988,6 +5088,7 @@ int main(void)
 	test_dual_wait();
 	test_dual_requests();
 	test_dual_rx2();
+	test_dual_rx2_talk();
 #endif
 	test_tot_and_beeps();
 	test_beep_follows_volume();
