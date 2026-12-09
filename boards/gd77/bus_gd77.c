@@ -190,6 +190,10 @@ static void nor_select(bool active)
 		k22f_pin_write(PIN_NOR_CS, false);
 		k22f_pin_dir(PIN_NOR_CS, true);
 	} else {
+		// Driven high first, then released, as OpenGD77 does (SPI_Flash.c spi_flash_disable): released straight
+		// from low, the line stays low on a GD-77 (RR01), the chip never sees the deselect and keeps streaming its
+		// last read, so the next read came back 6 bytes on (its 1 + 5 header bytes)
+		k22f_pin_write(PIN_NOR_CS, true);
 		k22f_pin_dir(PIN_NOR_CS, false);
 	}
 }
