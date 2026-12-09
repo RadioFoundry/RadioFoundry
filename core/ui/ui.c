@@ -19,6 +19,7 @@
 #include "ui_svc.h"
 #include "input/input.h"
 #include "radio/radio.h"
+#include "radio/battery.h"
 #include "config.h"
 #if CONFIG_WATCHDOG
 #include "app/watchdog.h"
@@ -55,6 +56,8 @@
 
 static radio_view_t view;	// static: too large for a modest task stack
 static uint8_t backlight_now = 0xFF;
+static uint8_t key_light_now = 0xFF;	// the level last given to set_key_light
+static volatile uint8_t brightness_override;	// one byte: written by the debug link's task, read here
 static uint32_t radio_active_ms;
 static ui_app_status_t status;
 static uint32_t rested;	// the last time this task waited (hal_millis)
@@ -80,6 +83,17 @@ static void ui_rest(void)
 void ui_crit_enter(void) { taskENTER_CRITICAL(); }
 void ui_crit_exit(void) { taskEXIT_CRITICAL(); }
 
+void ui_brightness_override(uint8_t pct)
+{
+	brightness_override = pct;
+}
+
+static uint8_t brightness(void)
+{
+	uint8_t o = brightness_override;
+	return o != 0 ? o : ui_app_brightness();
+}
+
 static void set_backlight(uint8_t pct)
 {
 #if CONFIG_BACKLIGHT_TEST
@@ -87,12 +101,27 @@ static void set_backlight(uint8_t pct)
 	if (hold >= 0)
 		pct = (uint8_t)hold;	// the backlight tests have it
 	if (ui_app_take_backlight_reapply())
-		backlight_now = 0xFF;
+		backlight_now = key_light_now = 0xFF;
 #endif
 	if (pct != backlight_now) {
 		backlight_now = pct;
 		board.display->set_backlight(pct);
 	}
+	if (board.display->set_key_light != NULL) {
+		// Lit at the level in effect, override included; it follows the brightness setting too
+		uint8_t k = batt_key_light(pct, brightness());
+		if (k != key_light_now) {
+			key_light_now = k;
+			board.display->set_key_light(k);
+		}
+	}
+}
+
+// What a key or start-up wakes the light to: the set brightness, or the low battery cap. Full first and the cap in
+// the same pass flashed the screen and the key light (on only at the set brightness, batt_key_light)
+static uint8_t backlight_wake(void)
+{
+	return radio_backlight_pct(brightness(), 0);
 }
 
 static uint8_t backlight_target(uint32_t now)
@@ -102,7 +131,7 @@ static uint8_t backlight_target(uint32_t now)
 	if (since_radio < idle)
 		idle = since_radio;
 	// Dim and off times from the radio's settings (Display > Backlight Dim/Off), dimmer on a low battery
-	return radio_backlight_pct(ui_app_brightness(), idle);
+	return radio_backlight_pct(brightness(), idle);
 }
 
 const char *ui_screen_name(void)
@@ -147,7 +176,7 @@ static void ui_task(void *arg)
 	ui_app_init();
 	rested = hal_millis();
 	gfx_set_rest(ui_rest);
-	set_backlight(ui_app_brightness());
+	set_backlight(backlight_wake());
 	vTaskDelay(pdMS_TO_TICKS(SPLASH_MS));
 	while (input_next(&ev, 0))
 		;	// keys pressed during the splash are dropped
@@ -180,7 +209,7 @@ static void ui_task(void *arg)
 #if CONFIG_BACKLIGHT_TEST
 			was_off = was_off && ui_app_backlight_hold() < 0;	// a key wakes the light, but not in the tests
 #endif
-			set_backlight(ui_app_brightness());
+			set_backlight(backlight_wake());
 			if (!was_off || ui_app_key_while_dark(&ev))
 				ui_app_key(&ev);
 			dirty = true;

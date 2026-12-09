@@ -342,8 +342,8 @@ static void test_helpers(void)
 		radio_bcast_khz(101125000) == 101150);
 	CHECK(radio_bcast_noise(97) == 0 && radio_bcast_noise(120) == 0 && radio_bcast_noise(45) == 52);
 	// Level 5 opens above 45 (the receiver's units): 46 opens, 45 doesn't
-	CHECK(radio_bcast_noise(46) < radio_sm_squelch_open_below(5) &&
-		!(radio_bcast_noise(45) < radio_sm_squelch_open_below(5)));
+	CHECK(radio_bcast_noise(46) < radio_squelch_open_below(5) &&
+		!(radio_bcast_noise(45) < radio_squelch_open_below(5)));
 	CHECK(radio_bcast_volume(-1) == RADIO_BCAST_VOLUME_FIXED);
 	CHECK(radio_bcast_volume(0) == 0 && radio_bcast_volume(100) == BCAST_VOLUME_MAX &&
 		radio_bcast_volume(50) == 8 && radio_bcast_volume(150) == BCAST_VOLUME_MAX);

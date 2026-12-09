@@ -969,7 +969,11 @@ static bool rx_by_board(void)
 
 static bool rx_by_stream(void)
 {
+#if RFOUNDRY_APRS_TAP
 	return board.audio != NULL && board.audio_tap != NULL && (board.audio_tap->caps & AUDIO_TAP_FM_RX) != 0;
+#else
+	return false;	// the stream isn't built for APRS on this board
+#endif
 }
 
 // A start the board refused (no memory, its audio path busy) is tried again this much later, not on every tick: each
@@ -989,7 +993,9 @@ void aprs_rx_release(void)
 			board.afsk->rx_stop();
 		}
 	} else {
+#if RFOUNDRY_APRS_TAP
 		audio_mux_aprs_rx(false);
+#endif
 	}
 	aprs_s.rx_running = false;
 }
@@ -1019,7 +1025,9 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 		if (ok && own) {
 			ok = h->rx_start();
 		} else if (ok) {
+#if RFOUNDRY_APRS_TAP
 			audio_mux_aprs_rx(true);
+#endif
 		}
 		aprs_s.rx_running = ok;
 		aprs_s.rx_retry_wait = !ok;
@@ -1039,7 +1047,9 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 		while ((k = h->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
 			aprs_rx_audio(buf, k, now_ms);
 		}
-	} else if (aprs_s.rx_running) {
+	}
+#if RFOUNDRY_APRS_TAP
+	else if (aprs_s.rx_running) {
 		const int16_t *pcm;
 		uint32_t k;
 		while ((k = audio_mux_aprs_peek(&pcm)) != 0) {
@@ -1048,6 +1058,7 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 			audio_mux_aprs_consume(k);
 		}
 	}
+#endif
 }
 #endif
 

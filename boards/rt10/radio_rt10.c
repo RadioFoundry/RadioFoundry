@@ -37,7 +37,7 @@
 #define FD_REG_ID	0x00u
 #define FD_REG_NOISE	0x65u
 #define FD_REG_RSSI	0x67u
-#define FD_VOLUME	14u	// fd6818sh_volume_word step: the radio's volume is the analog knob after the chip
+#define FD_VOLUME	8u	// fd6818sh_volume_word step (word 0xF6BD): the radio's volume is the analog knob after the chip
 #define TX_TONE_GAIN	48u	// FM TX tone generator level (0..127)
 #define RX_QUIET_MS	150u	// after an FM key-down the chip reads as a carrier for a moment: the squelch stays shut
 #define SPK_SWITCH_MS	10u	// the AF gate before the amplifier on, after it off
