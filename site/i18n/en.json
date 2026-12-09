@@ -1465,7 +1465,7 @@
  "flash.variant.no_backup_known": "This page hasn't backed up a radio on this version of the original firmware before, but can try. Choose one of these options:",
  "flash.variant.no_backup_known_one": "This page hasn't backed up a radio on this version of the original firmware before, but can try.",
  "flash.variant.try_title": "Try the backup anyway.",
- "flash.variant.try": "This page tries to switch the radio to update mode the same way it does on the versions it knows. It writes nothing to the radio's memory. If the switch fails, as is likely on this version, turn the radio off and on, then choose another option.",
+ "flash.variant.try": "This page tries to switch the radio to update mode the same way as on the versions this page knows, and writes nothing to the radio's memory. If the switch fails, as is likely on this version, turn the radio off and on, then choose another option.",
  "flash.variant.try_go": "Try Backup Anyway",
  "flash.variant.try_note": "This version of the original firmware is new to this page, so the switch to update mode may not work. Either way, this page writes nothing to the radio's memory.",
  "flash.variant.try_failed": "The radio didn't switch to update mode, as expected on this version of the original firmware. Nothing was written to its memory. Turn the radio off and on, then choose one of these options:",

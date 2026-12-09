@@ -278,7 +278,7 @@ test("stock console: a build without a proven stub load offers the try, then the
 	const { r, rt, seen, parts } = await stockRoute(t, { variant: "DBB" });
 	olderBuild(r);
 	await rt.routes.stockFound(parts);
-	assert.match(seen.shown.textContent, /has not backed up a radio running this version/);
+	assert.match(seen.shown.textContent, /hasn't backed up a radio on this version/);
 	assert.match(seen.shown.textContent, /Try the backup anyway/);
 	assert.match(seen.shown.textContent, /Update the original firmware first/);
 	assert.match(seen.shown.textContent, /Install without a backup/);
