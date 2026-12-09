@@ -643,6 +643,28 @@
     "DUAL_WATCH"
    ]
   },
+  "home_dual_p25": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "P25"
+   ]
+  },
+  "home_dual_nxdn": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "P25",
+    "NXDN"
+   ]
+  },
+  "home_dual_t3": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "DMR_TRUNK"
+   ]
+  },
   "home_dual_large_text": {
    "group": "home",
    "needs": [

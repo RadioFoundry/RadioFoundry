@@ -64,8 +64,11 @@ Two panes of the same size, A over B: neither channel is second class. Each pane
 | Tag | The letter in a box as tall as the pane; under the letter, an arrow (▶) on the selected pane only |
 | 1 | Channel number and name (the VFO: its frequency); at the right, the PTT pill (selected pane) or TX |
 | 2 | What PTT talks to (DMR: "TG 3100 USA"), or the frequency (FM); the VFO: "VFO" and its mode ("VFO FM", "VFO P25"). While a call comes in, the caller (without one: "FM signal", "AM signal", "P25 call", "NXDN call"), and the RX pill at the right |
-| 3 | Frequency, timeslot and color code, or tone and width; in AM "Air Band AM" (where there is room) |
+| 3 | Frequency, timeslot and color code, or tone and width; P25: the NAC; NXDN: the RAN and rate; a Tier III channel: its system's name (the slot and color code are the site's); in AM "Air Band AM" (where there is room) |
 | 4 | The zone (where there is room: B may be in another zone than A). Where row 3 has room, the zone sits at its right instead |
+
+On a display with no row 3, the chip moves to the right of row 2 and gives up words first, never the number ("RAN 1 9600",
+"RAN 1", "R1"; "NAC 293", "293").
 
 While a frequency is typed for the selected VFO pane, row 1 shows the digits so far and blanks for the remaining places
 in amber. The other pane keeps its frequency. Large text shows the same entry on the selected line. Back removes a

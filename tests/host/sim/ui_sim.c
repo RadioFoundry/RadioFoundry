@@ -3514,7 +3514,9 @@ static bool run_token(char *t, char *err, size_t len)
 		char k[8] = "";
 		channel_t c;
 		int end = 0;
-		if (arg == NULL || sscanf(arg, "%u,%7[^,]%n", &n, k, &end) != 2 ||
+		if (arg != NULL && sscanf(arg, "%u", &n) == 1 && worst && n < 985)
+			n += 982;	// the worst-case codeplug numbers its channels from 985
+		if (arg == NULL || sscanf(arg, "%*u,%7[^,]%n", k, &end) != 1 ||
 		    !codeplug_channel((uint16_t)n, &c)) {
 			snprintf(err, len, "bad %s", t);
 			return false;
