@@ -467,8 +467,9 @@ void db25d_burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 // supplies and PA selects off with PTA23 high, the main chip back to the IF and the LO on again, the RX path of the
 // band. The stock's waits between these steps (300, 300 and 200 us) are left out: they kept the receiver off for the
 // start of the next slot's burst, which an SFR repeater has to hear (hardware-db25d.md 4.5)
-void db25d_burst_off(void)
+void db25d_burst_off(hrc_rfburst_wait_fn wait)
 {
+	(void)wait;
 	apc_ramp(tx_pa, false);
 	tx_paths_off();
 	hrc_pin_write(PIN_RX_SUPPLY, true);
@@ -733,7 +734,8 @@ static void status(radio_status_t *st)
 	st->rssi_dbm = bk4819_rssi_dbm(last_rssi_raw);
 	st->noise = sql_noise(st->rssi_dbm);
 	st->carrier = false;
-	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type);
+	// may_clear: the FD6818 batches write the receive sub-audio set again to clear a held match, in analog receive only
+	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type, mode != RADIO_MODE_DMR && !transmitting);
 }
 
 // The stock audio-on and audio-off steps (hardware-db25d.md 3.3) with the body speaker only. The mic speaker stays off:

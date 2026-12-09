@@ -50,7 +50,10 @@
 #define START_TASK_PRIORITY	5
 // words: radio initialization and storage jobs share this task. Leave room for inlined UI work as the settings
 // and radio view grow; 640 words fell 32 bytes short of the safety margin in a spectrum build (make stack-check).
+// Boards with deeper startup paths can override this value.
+#ifndef START_TASK_STACK
 #define START_TASK_STACK	656
+#endif
 #define HOUSEKEEPING_MS		100
 #define POWER_OFF_TX_MS		200	// after the PTT release, before the latch drops
 #define POWER_OFF_DEREG_MS	3000	// at most this long for the ARS deregistration (gotcha 7.4)
@@ -99,6 +102,7 @@ static void startup_task(void *arg)
 	board_init();
 	board.display->init();
 	board.display->set_backlight(100);
+	ui_boot_splash();		// the backlight would show a blank panel until the UI task starts, seconds on some radios
 	board.input->init();
 	storage_init();			// finishes a codeplug sector rewrite a power cut interrupted
 	bool written = false;		// a commit below wrote a new codeplug
