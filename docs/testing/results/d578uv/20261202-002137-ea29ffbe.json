@@ -1,0 +1,371 @@
+{
+ "board": "d578uv",
+ "commit": "ea29ffbe9a06b38addddf064ec6da3aa4da19ed8",
+ "date": "2026-12-02T00:21:37Z",
+ "dirty": false,
+ "features": [
+  "fm",
+  "subtone",
+  "fm_tx_tones",
+  "tone_burst_key",
+  "dtmf"
+ ],
+ "firmware": {
+  "board": "AT-D578UV",
+  "codec": "d578uv-boot",
+  "display": "160x128x4",
+  "features": "P25,NXDN,NXDN_SCRAMBLER,FM,SUBTONE,DMR,DMR_TALKER_ALIAS,DMR_GPS,GPS,APRS,APRS_AFSK,APRS_DMR,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,DMR_ROAMING,DMR_UDP_COMPRESS,IDDB_COMPACT,VFO,VFO_FM,VFO_DMR,AM_RX,BCAST_FM,DIAG,UI_SETTINGS,CHANNEL_LIST,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,VOX,BATTERY_SAVE,CPS_FAST,USB,DEBUGLINK,HOSTLINK",
+  "git": "ea29ffbe",
+  "proto": "1",
+  "view": "5"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "delete_message",
+  "microphone",
+  "radio",
+  "rf"
+ ],
+ "kind": "run",
+ "options": {
+  "allow-rf": true,
+  "dmr-cc": 1,
+  "dmr-freq": 446.1,
+  "dmr-tg": 202,
+  "fm-mhz": 461.4625
+ },
+ "sources": {
+  "dtmf": {
+   "core/debuglink/debuglink_view_radio.c": "848d4e4f295162b852b18fbfb8eb2381c1d3ba22",
+   "core/hostlink/build_info.c": "32a6483af3769b92d96b35782e50f64bb099135f",
+   "core/input/input_task.c": "f5896b8901586484d136137f25b8f7a2f8473384",
+   "core/radio/radio.h": "a75888e81438168fa0efdf50d7a0217e84f14301",
+   "core/radio/radio_sm.c": "acd20ee65b70cb3cdb3bb6bc642784aed43356cc",
+   "core/radio/radio_sm.h": "fc047d0ac4d42ab37d449fbbfdc649b3fd989b20",
+   "core/radio/radio_task.c": "8b64e6c8e7f44b903e03db2e09213d4e3bb36b5c",
+   "docs/spec/radio-features.md": "4ea0a54cd4fc1d2c050b6d2c590c83136132894d",
+   "hal/hal_radio.h": "868496742584d3a939b53c04155bd98f595b7ee0"
+  },
+  "fm": {
+   "core/radio": "007e7b4412b96422f1a8eedf2b80347512c1edd6",
+   "docs/spec/radio-features.md": "4ea0a54cd4fc1d2c050b6d2c590c83136132894d",
+   "drivers/rf": "a591a9f0a8f34f767166fae1b7ad934101fb930f",
+   "hal/hal_audio.h": "468025730dc7a97ee5da62792ddeb2ae7aaebe81",
+   "hal/hal_radio.h": "868496742584d3a939b53c04155bd98f595b7ee0"
+  },
+  "fm_tx_tones": {
+   "core/debuglink/debuglink.c": "f1bd87b4d4c9e056f4f4a4b55b8f40601876efd3",
+   "core/debuglink/debuglink_view_radio.c": "848d4e4f295162b852b18fbfb8eb2381c1d3ba22",
+   "core/hostlink/build_info.c": "32a6483af3769b92d96b35782e50f64bb099135f",
+   "core/input/input_forward.c": "41990e218e0c5bdc73735743f2ffd733e24f2f67",
+   "core/input/keyassign.c": "4379189ac015a405020c9a59f40c49683623008f",
+   "core/radio/radio.h": "a75888e81438168fa0efdf50d7a0217e84f14301",
+   "core/radio/radio_sm.c": "acd20ee65b70cb3cdb3bb6bc642784aed43356cc",
+   "core/radio/radio_sm.h": "fc047d0ac4d42ab37d449fbbfdc649b3fd989b20",
+   "core/ui/ui_menus.c": "b6d2d69a36e10518d91a0d7f8747977d1b627ec8",
+   "docs/spec/radio-features.md": "4ea0a54cd4fc1d2c050b6d2c590c83136132894d"
+  },
+  "subtone": {
+   "core/hostlink/build_info.c": "32a6483af3769b92d96b35782e50f64bb099135f",
+   "core/radio/radio_sm.c": "acd20ee65b70cb3cdb3bb6bc642784aed43356cc",
+   "core/radio/radio_sm.h": "fc047d0ac4d42ab37d449fbbfdc649b3fd989b20",
+   "core/radio/tones.c": "16903a7457681d39d4424571e89a6c15502f8ec6",
+   "core/radio/tones.h": "c30292ff05c9d7f0a04f2556f6b5db4d1a8da0c9",
+   "core/ui/ui_menus.c": "b6d2d69a36e10518d91a0d7f8747977d1b627ec8",
+   "core/ui/ui_screens.c": "c84ba7e760de9dd973e687fe561151b4487beed6",
+   "docs/spec/radio-features.md": "4ea0a54cd4fc1d2c050b6d2c590c83136132894d"
+  },
+  "tone_burst_key": {
+   "core/debuglink": "263f8471f298776b93f5019e7746e5644e3271ac",
+   "core/input": "94e9f6920e1cedd9f8f79115d87333c7bdea7b25",
+   "core/radio": "007e7b4412b96422f1a8eedf2b80347512c1edd6",
+   "core/ui/ui_menus.c": "b6d2d69a36e10518d91a0d7f8747977d1b627ec8",
+   "core/ui/ui_svc_storage.c": "9b8ba7191b470b6e3eb7e36bd73ed3e90b8b3463",
+   "docs/spec/radio-features.md": "4ea0a54cd4fc1d2c050b6d2c590c83136132894d"
+  }
+ },
+ "tests": [
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_calibration_and_options_read",
+   "optional": [
+    "fm"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d578uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_pa_calibration",
+   "optional": [
+    "fm"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d578uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_receiver_tuned",
+   "optional": [
+    "fm"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d578uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_transmitter_held_off",
+   "optional": [
+    "fm"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d578uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "features": [
+    "fm"
+   ],
+   "id": "tests/hil/test_fm.py::test_fm_receive_bench",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "fm"
+   ],
+   "id": "tests/hil/test_fm.py::test_fm_receive_bench_vhf",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [],
+   "id": "tests/hil/test_fm.py::test_noaa_receive",
+   "optional": [
+    "fm"
+   ],
+   "outcome": "passed",
+   "required": false
+  },
+  {
+   "features": [
+    "subtone"
+   ],
+   "id": "tests/hil/test_fm.py::test_rx_tone_decode_bench[ctcss]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "subtone"
+   ],
+   "id": "tests/hil/test_fm.py::test_rx_tone_decode_bench[dcs]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [],
+   "id": "tests/hil/test_fm.py::test_rx_tone_squelch",
+   "optional": [
+    "subtone"
+   ],
+   "outcome": "passed",
+   "required": false
+  },
+  {
+   "features": [],
+   "id": "tests/hil/test_fm.py::test_wide_squelch_opens_like_narrow",
+   "optional": [
+    "fm"
+   ],
+   "outcome": "passed",
+   "required": false
+  },
+  {
+   "features": [
+    "fm"
+   ],
+   "id": "tests/hil/test_fm_squelch_peaks.py::test_fm_squelch_voice_peaks[2k]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "fm"
+   ],
+   "id": "tests/hil/test_fm_squelch_peaks.py::test_fm_squelch_voice_peaks[3k]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "fm"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_bandwidth",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "subtone"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_ctcss",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "subtone"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_dcs",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dtmf"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_dtmf",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_power_levels",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[bench] the receive board is near full scale (over -30.0 dBFS) and compresses: it can't order the power levels ([(0, '1W', 1.2), (1, '10W', 1.3), (2, '25W', 1.3)])",
+   "required": true,
+   "skip_kind": "bench"
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm_tx_tones"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_roger_beep",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[bench] the bench board can't do a session: the bench board at <host> doesn't answer (timed out)",
+   "required": true,
+   "skip_kind": "bench"
+  },
+  {
+   "features": [
+    "fm_tx_tones"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_tone_burst",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "tone_burst_key"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_tone_burst_key",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_mic_gain.py::test_mic_gain_deviation",
+   "optional": [
+    "fm"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] needs a person at the radio: run with --manual -s",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "fm_tx_tones"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_roger_beep",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "fm_tx_tones"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_tone_burst",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "fm_tx_tones"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_tone_burst_time_limit",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm"
+   ],
+   "id": "tests/hil/test_speaker.py::test_fm_rx_speaker",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[bench] the microphone isn't usable: arecord -D plughw:Device,0: ALSA lib confmisc.c:165:(snd_config_get_card) Cannot get card index for Device\narecord: main:850: audio open error: No such device",
+   "required": true,
+   "skip_kind": "bench"
+  },
+  {
+   "features": [
+    "fm"
+   ],
+   "id": "tests/hil/test_speaker_ear.py::test_speaker_fm_noise",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "arecord: main:850: audio open error: No such device",
+   "required": true
+  },
+  {
+   "features": [
+    "fm"
+   ],
+   "id": "tests/hil/test_ui.py::test_quick_monitor_latch",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  }
+ ],
+ "tools": {
+  "pytest": "9.1.1",
+  "python": "3.13.5"
+ }
+}

@@ -45,6 +45,7 @@
 #define DMR_CALL_WAKEUP_ATTEMPTS	3
 #define DMR_CALL_WAKEUP_LISTEN_MS	600	// after each BS_Dwn_Act
 #define DMR_CALL_REPEATER_HOLD_MS	300	// the repeater counts as up this long after its outbound was last seen
+#define DMR_CALL_SLOT_VERIFY_MS		1000	// an aligned key-up waits this long for hal_dmr_modem_t.slot_verified, then is denied
 #define DMR_CALL_LBT_DMO_MS		120	// machine traffic: quiet needed before sending (gotcha 3.6)
 #define DMR_CALL_LBT_RMO_MS		180
 #define DMR_CALL_RMO_HANG_MS		3000	// machine traffic waits this long after a call through a repeater
@@ -154,6 +155,9 @@ typedef struct {
 	// DMR_CALL_PERMIT_MAX_MS, then keys. Each hold counts in view.permit_seq: the tone's cue. 0 = keys at once
 	uint16_t permit_hold_ms;
 	bool (*permit_busy)(void);	// NULL = the minimum alone
+	// Bursts queued ahead of the air, 0 = DMR_CALL_TX_MAX_INFLIGHT. Each one is 60 ms more between the end being
+	// decided and it going out. A modem that makes the voice itself needs no audio buffered here, so it takes fewer
+	uint8_t tx_ahead;
 	// Receive both slots through a repeater (rmo): a trunked control channel (CONFIG_DMR_TRUNK). The stack still
 	// takes calls on ts only; the other slot reaches the RX tap (dmr_call_set_rx_tap)
 	bool both_slots;
@@ -227,6 +231,7 @@ typedef enum {
 	DMR_TX_ERR_STALLED,		// the modem took no burst for DMR_CALL_TX_STALL_MS (no slot timing)
 	DMR_TX_ERR_CEASED,		// the system stopped the over with the reverse channel
 	DMR_TX_ERR_CRYPT,		// tx_crypt_required and the over can't be encrypted (no hook, key or MI)
+	DMR_TX_ERR_MODEM_FAULT,		// the modem chip stopped answering; its driver is restarting it (health)
 } dmr_tx_error_t;
 
 typedef struct {
@@ -251,6 +256,7 @@ typedef struct {
 	uint32_t last_heard_ms;		// poll time of its last burst, 0 = none
 	uint32_t evq_overflows;		// diagnostics
 	uint32_t tx_underruns;		// voice frames replaced with silence
+	bool tx_released;		// PTT is up and the transmission runs on to its boundary; true until the next one starts
 	uint8_t wake_admits;		// counts repeater wake-ups answered after PTT was let go: the call would have been admitted
 	uint8_t permit_seq;		// counts talk permit holds (permit_hold_ms): play the talk permit now
 	uint8_t wake_sent;		// counts BS_Dwn_Act bursts sent (repeater wake-ups): the red LED blinks once per burst
@@ -285,6 +291,16 @@ void dmr_call_poll(uint32_t now_ms);
 // the modem's event callback, at task level (hal_dmr_modem.h): post, never poll or block. NULL: none. Kept across
 // dmr_call_init
 void dmr_call_set_wake(void (*fn)(void));
+
+// Called with true when a repeater wake-up burst has gone and the stack listens for the answer, and with false before
+// it sends again (another try, or the call once the repeater is up). For a board whose transmit set-up leaves it deaf
+// (hal_radio_t.dmr_wake_listen). NULL: none. Kept across dmr_call_init
+void dmr_call_set_wake_listen(void (*fn)(bool listen));
+// Just before tx() for a call or burst list: through a repeater on a board keyed deaf (dmr_wake_listen), tell the board
+// to keep receiving until the first burst, so the slot verify and the repeater's hold hear the outbound throughout
+void dmr_call_key_listening(void);
+// The key-up after dmr_call_key_listening was refused before the board's tx(): the board stops waiting to arm
+void dmr_call_key_refused(void);
 
 const dmr_call_view_t *dmr_call_view(void);
 
@@ -376,6 +392,9 @@ typedef struct {
 bool dmr_call_data_tx(const dmr_data_source_t *src);
 // A list is being sent (or its repeater woken)
 bool dmr_call_data_busy(void);
+// The modem's driver found its chip not answering and is restarting it: a transmission now would be refused
+// (DMR_TX_ERR_MODEM_FAULT). Asked before the transmitter keys, so the refusal names the modem
+bool dmr_call_modem_fault(void);
 
 // The RX tap (a trunked system, CONFIG_DMR_TRUNK): every burst heard, either slot, after the color code filter and
 // before the slot filter, never while we transmit, from dmr_call_poll(). True takes the burst: the stack doesn't look at
