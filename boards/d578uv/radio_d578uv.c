@@ -115,6 +115,7 @@
 // rxtap_d578uv.c), ahead of the squelch and the speaker gate; clear, PC0 is flat (measured on a radio). Set in receive,
 // cleared while transmitting
 #define GPIO_B_RX_TAP		0x0040u
+#define GPIO_B_BT_AUDIO		0x0080u	// received audio to the Bluetooth module (a BT01 linked)
 
 // Shift register bits (roles inferred)
 #define SR_BOOT			0x02u	// the Bluetooth module's supply, on from boot (bt_d578uv.c); off for a P25 or
@@ -568,6 +569,11 @@ bool d578uv_bt_quiet(void)
 	return bt_quiet();
 }
 
+bool d578uv_bt_rx_audio(void)
+{
+	return !transmitting && !bt_quiet();
+}
+
 // The Bluetooth module's supply (and the APRS add-on board's), from the input task (bt_d578uv.c); false, not now
 // (bt_quiet): the caller asks again. In a critical section: the radio task, of higher priority, also writes the
 // register, and a write it preempted would shift out a stale image
@@ -778,6 +784,25 @@ static void audio_route(void)
 	if (chips_ready && !transmitting) {
 		chip1_gpio(GPIO_B_A_AUDIO, a_rf ? GPIO_B_A_AUDIO : 0);
 	}
+#if CONFIG_BT_PTT && D578UV_BT01
+	// A BT01 linked plays the received audio: chip 1's GPIO7 sends it to the Bluetooth module, the receive audio gate
+	// is off and the radio's own speaker stays off, as the stock firmware's Bluetooth mode
+	static bool bt40;
+	bool to_bt = d578uv_bt_linked() && !transmitting && !bt_quiet();
+	if (to_bt) {
+		sr_set(0, SR_RX_AUDIO);	// again each time: a receive set-up in between sets it
+	} else if (bt40) {
+		sr_set(SR_RX_AUDIO, 0);
+	}
+	bt40 = to_bt;
+	if (chips_ready && !transmitting) {
+		chip1_gpio(GPIO_B_BT_AUDIO, to_bt ? GPIO_B_BT_AUDIO : 0);
+	}
+	if (to_bt) {
+		amp = false;
+		mcu_pin_write(PIN_SPK_MUTE, true);
+	}
+#endif
 	if (amp) {
 		mcu_pin_write(PIN_SPK_MUTE, false);
 	}
@@ -2506,6 +2531,19 @@ static const uint8_t fm_mic_steps[MIC_GAIN_STEPS + 1][2] = {
 // The FM step, one byte so a change can't pair one row's code with another's field; its row is read at each FM key-up
 // and after each tone. A WX4818N keeps its default level: its steps aren't measured
 static volatile uint8_t fm_step = MIC_GAIN_UNITY;
+// The Bluetooth module's audio is far weaker than a hand mic's: gain code 4, field 0x37 (about 17 dB up) while a BT01
+// keys, the level the stock firmware uses
+static const uint8_t *fm_mic(void)
+{
+	static const uint8_t bt_mic[2] = { 4, 0x37 };
+#if CONFIG_BT_PTT && D578UV_BT01
+	if (d578uv_bt_mic_keyed()) {
+		return bt_mic;
+	}
+#endif
+	(void)bt_mic;
+	return fm_mic_steps[fm_step];
+}
 
 // hal_radio_t.mic_gain: the FM code and field here, the digital modes' codec gain in the baseband's set-up
 static void mic_gain(int8_t db)
@@ -2575,7 +2613,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	}
 	bool uhf = hz > UHF_FROM_HZ;
 	bool wide = bw == RADIO_BW_25K && !air;
-	const uint8_t *mic = fm_mic_steps[fm_step];
+	const uint8_t *mic = fm_mic();
 	superhet_tx_t job = {
 		.hz = hz, .synth_hz = synth_hz(hz), .tone = t != NULL ? chip_tone(t->type) : SUPERHET_TONE_NONE,
 		.tone_value = t != NULL ? t->value : 0, .wide = wide,
@@ -2639,7 +2677,7 @@ static void mic_again(void)
 	} else
 #endif
 	{
-		const uint8_t *mic = fm_mic_steps[fm_step];
+		const uint8_t *mic = fm_mic();
 
 		qa4818_tx_mic(&chip_if, tx_r40, tx_level, mic[0], mic[1]);
 	}

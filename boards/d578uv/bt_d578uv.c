@@ -305,6 +305,25 @@ static __attribute__((noinline)) void bt01_cmd(bt01_path_t *p, const uint8_t *rq
 // Its answer and the radio's state frames around its PTT, out by send (bt01_link.h)
 // A request is rq_n bytes at rq (0: none). Few arguments: the input task's stack has no room for more
 static uint8_t frame[BT01_REPLY_MAX];
+static uint32_t bt_audio_off_ms;	// AT+AUDIO=0 due 12 s after the last voice, as stock (0 none)
+static bool bt_audio_open, bt_spk_on;	// AT+AUDIO=1 / AT+SPKEN=1 sent and not undone
+bool d578uv_bt_mic_keyed(void)
+{
+	return p_bt.on && bt.mic_ptt;
+}
+bool d578uv_bt_linked(void)
+{
+	return p_bt.on;
+}
+// The module's voice link to the mic, opened once and held for a while after the last voice
+static void bt_audio_up(void)
+{
+	if (!bt_audio_open) {
+		send("AT+AUDIO=1\r\n", 12);
+		bt_audio_open = true;
+	}
+	bt_audio_off_ms = 0;
+}
 static void bt01_run(bt01_path_t *p, const bt_at_t *b, const uint8_t *rq, uint16_t rq_n, uint32_t now)
 {
 	bool req = rq_n != 0u;
@@ -393,10 +412,44 @@ static void bt01_run(bt01_path_t *p, const bt_at_t *b, const uint8_t *rq, uint16
 	if (req && p->on && rq_n == 23u && rq[0] == 0x56u && rq[1] == 0x00u && !mic_tx) {
 		p->tx = true;		// its PTT up: idle goes out after it every time, even if the hold was cut before
 	}
+	// Received audio to the mic's speaker while a signal plays: the voice link, its speaker, and 5B 01 (5B 00 after),
+	// which turns the mic's speaker amplifier on
+	if (p == &p_bt) {
+		bool rx = p->on && !mic_tx && d578uv_bt_rx_audio();
+		if (rx && !bt_spk_on) {
+			bt_audio_up();
+			send("AT+SPKEN=1\r\n", 12);
+			bt_spk_on = true;
+			frame[0] = 0x5Bu;
+			frame[1] = 0x01u;
+			out(frame, bt01_sum(frame, 2u));
+		} else if (!rx && bt_spk_on) {
+			send("AT+SPKEN=0\r\n", 12);
+			bt_spk_on = false;
+			frame[0] = 0x5Bu;
+			frame[1] = 0x00u;
+			out(frame, bt01_sum(frame, 2u));
+			bt_audio_off_ms = (now + 12000u) | 1u;
+		}
+	}
+	if (p == &p_bt && !mic_tx && !bt_spk_on && bt_audio_off_ms != 0u && (int32_t)(now - bt_audio_off_ms) >= 0) {
+		send("AT+AUDIO=0\r\n", 12);
+		bt_audio_open = false;
+		bt_audio_off_ms = 0;
+	}
 	bool idle = false;
 	if (p->on && mic_tx != p->tx) {
 		p->tx = mic_tx;
 		p->tx_ms = now;
+		if (p == &p_bt) {	// the module's voice link and the mic's microphone, at each press and release
+			if (mic_tx) {
+				bt_audio_up();
+				send("AT+MICEN=1\r\n", 12);
+			} else {
+				send("AT+MICEN=0\r\n", 12);
+				bt_audio_off_ms = (now + 12000u) | 1u;
+			}
+		}
 		if (mic_tx) {
 			out(frame, bt01_call(frame, true));
 			out(frame, bt01_state(frame, true));
