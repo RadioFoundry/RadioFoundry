@@ -513,7 +513,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		// what answered is the first chip, not the one being installed (as throughFirst)
 		c.via = c.rfoundry;
 		c.rfoundry = null;
-		show({ led: "off", screen: "on" }, h("p", { class: "c7-big" }, h("b", {}, t("flash.c7.connect.rfoundry_found", { git: c.via.git }))),
+		show({ led: "off", screen: "rfoundry" }, h("p", { class: "c7-big" }, h("b", {}, t("flash.c7.connect.rfoundry_found", { git: c.via.git }))),
 			notice(t("flash.second.bridge.second_down"), "info"), h("p", {}, t("flash.second.bridge.second_down_iap")));
 		act(button(t("flash.iap.none.update_mode"), toIap, { primary: true }),
 			button(t("flash.second.bridge.try_anyway"), () => throughFirst(), { quiet: true }));
@@ -570,7 +570,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			}
 		} catch (e) {
 			await endPass({ restart: false });
-			show({ led: "off", screen: "on" }, notice(t("flash.second.bridge.failed", { error: ctx.errorText(e) }), "bad"),
+			show({ led: "off", screen: "rfoundry" }, notice(t("flash.second.bridge.failed", { error: ctx.errorText(e) }), "bad"),
 				toIap ? h("p", {}, t("flash.second.bridge.failed_iap")) : null);
 			return act(button(t("flash.c7.connect.try_again"), () => find(), { primary: true }),
 				toIap && button(t("flash.iap.none.update_mode"), toIap, { quiet: true }));
@@ -1693,7 +1693,7 @@ export function doneView() {
 		if (S().chain) S().chain.first = { git: p.git, good: firstGood };
 		parts?.first(t(firstGood ? "flash.second.part.first_done" : "flash.second.part.first_bad", { git: p.git }));
 		parts?.second(t(good ? "flash.second.part.second_ok" : "flash.second.part.second_failed"));
-		top.set({ led: "off", screen: "on" });
+		top.set({ led: "off", screen: "rfoundry" });
 		fill(status, h("dl", { class: "kv-list" }, h("dt", {}, t("flash.now.firmware")), h("dd", {}, p.git)),
 			notice(t(good ? "flash.second.done.second_up" : "flash.second.done.second_down"), good ? "ok" : "bad"), good ? null : ctx.helpLink());
 		S().forward(button(t("flash.nav.finish"), () => ctx.reset(), { primary: true }));
