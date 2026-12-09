@@ -7,6 +7,7 @@ import time
 import pytest
 
 from rfoundry_hil import DebugLinkError, as_int
+from rfoundry_debug import PING, UNUSED_COMMAND, frame
 
 
 @pytest.mark.feature("debuglink")
@@ -61,8 +62,11 @@ def test_view_sections(radio):
     v = radio.view()
     for k in ("view", "state", "rx_hz", "ch.name", "dmr.built", "hostlink", "ui.screen", "input.idle_ms"):
         assert k in v, k
-    # View 5: the CPS counters moved from the storage section to cps (debuglink.md 3.7)
-    assert v["view"] == "5"
+    # View 6: the power keys moved from the core section to power (debuglink.md 3.7)
+    assert v["view"] == "6"
+    # The core section fits one reply: a cut one drops its last keys (hotspot, hs_power, serial) without an error
+    core = radio.core()
+    assert core.get("truncated") != "1" and "serial" in core, core
 
 
 @pytest.mark.feature("debuglink")
@@ -90,11 +94,10 @@ def test_log_readable(radio):
 @pytest.mark.feature("debuglink")
 def test_unknown_command_and_bad_crc(radio):
     with pytest.raises(DebugLinkError) as e:
-        radio.link.request(0x7E)
+        radio.link.request(UNUSED_COMMAND)
     assert e.value.status == 1
     # A frame with a broken CRC gets an error frame (command 0xFF, status 5)
-    from rfoundry_debug import frame
-    f = bytearray(frame(0x01, 0x33, b"x"))
+    f = bytearray(frame(PING, 0x33, b"x"))
     f[-1] ^= 0xFF
     radio.link.s.write(bytes(f))
     r = radio.link._read_frame(time.monotonic() + 1.0)

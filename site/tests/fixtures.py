@@ -17,6 +17,7 @@ Python it was ported from (site/tests/flasher.test.mjs):
     made-up addresses, its profile, what hrc7000_codec.locate() finds and the slot hrc7000_codec.merge() builds from it
   - for the Baofeng updater: the bytes tools/serial_loader.py's Flasher sends to its FakeBootloader for a small image
     (block numbers wrapping, three blocks damaged on the line), so bfloader.js is checked byte for byte against it
+  - for the AnyTone update mode: frames and the bytes rfoundry's anytone.Radio sends its FakeRadio for a small write
   - for the STM32F4 loader: each radio's board record from stub/f4stub.py config_record(), and the HELLO replies its
     simulated stub (FakeF4) gives before and after CONFIG, so f4stub.js sends and parses the Python tool's bytes; and
     f4stub's test profile, a board with other SPI wiring
@@ -61,7 +62,8 @@ def codec_map_vectors(out):
 
 
 def f4_vectors(out):
-	"""stub/f4stub.py's board records, and HELLO from its FakeF4 before and after each radio's CONFIG"""
+	"""stub/f4stub.py's board records, and HELLO from its FakeF4 (of the board's target) before and after each radio's
+	CONFIG"""
 	f4 = repo._tool("stub", "f4stub.py")
 	st = f4.stubtool
 
@@ -71,11 +73,14 @@ def f4_vectors(out):
 		fake.out.clear()
 		return {"status": r[1], "body": r[6:].hex()}
 
-	doc = {"protocol": f4.VERSION, "records": {}, "hello": {}}
+	doc = {"protocol": f4.VERSION, "records": {}, "hello": {},
+	       "targets": {k: {"protocol": t.version, "rec_len": t.rec_len, "hello": t.hello.decode()}
+			   for k, t in f4.TARGETS.items()}}
 	for bid in f4.BOARDS:
 		rec = f4.config_record(bid)
 		doc["records"][bid] = rec.hex()
-		fake = f4.FakeF4(b"\xff" * 0x100000, spi=b"\xff" * 0x10000)
+		target = f4.BOARDS[bid]["target"]
+		fake = f4.FakeF4(b"\xff" * 0x100000, spi=b"\xff" * 0x10000 if target == "stm32f4" else None, target=target)
 		doc["hello"][bid] = {"before": ask(fake, f4.OP_HELLO), "config": ask(fake, f4.OP_CONFIG, rec),
 				     "after": ask(fake, f4.OP_HELLO)}
 	# a profile with other wiring than any board's (f4stub.test_board), in data/flash-boards.json's shape
@@ -205,6 +210,42 @@ def no_codec(out, rng):
 	return {"sha256": sha, "real_sha256": real, "message": msg}
 
 
+def anytone(out):
+	"""The AnyTone update mode's frames and the bytes rfoundry's anytone.Radio sends to its FakeRadio for a small
+	write, so anytone.js is checked byte for byte against the Python (site/tests/anytone.test.mjs)"""
+	from rfoundry import anytone as at
+
+	class Rec(at.FakeRadio):
+		def __init__(self, **k):
+			super().__init__(**k)
+			self.sent = b""
+
+		def write(self, b):
+			self.sent += bytes(b)
+			super().write(b)
+	data = bytes(random.Random(578).getrandbits(8) for _ in range(200))
+	fake = Rec(nak_every=3)
+	r = at.Radio(fake, log=lambda m: None, timeout=0.01)
+	r.hello()
+	ident = r.identify()
+	r.write(0x08006000, data)
+	# the radio's PC mode: a read of 40 bytes across a record the fake holds, then END
+	pc = Rec(memory={0x02600008: data[:24]})
+	p = at.Program(pc, log=lambda m: None, timeout=0.01)
+	p.hello()
+	got = p.read(0x02600000, 40)
+	p.end()
+	doc = {"frames": [[a, c.hex(), at.frame(a, c).hex()] for a, c in
+			  ((0x08006000, b"\x01\x02"), (0xFFFFFFE0, b"\xff" * 32), (0x0800C000, bytes(range(32))))],
+	       "data": data.hex(), "addr": 0x08006000, "host": fake.sent.hex(), "identify": list(ident), "model": fake.model,
+	       "program": {"addr": 0x02600000, "n": 40, "memory": [0x02600008, data[:24].hex()], "host": pc.sent.hex(),
+			   "read": got.hex(),
+			   "replies": [[a, d.hex(), at.read_reply(a, d).hex()] for a, d in ((0x02540000, b"\x01\x02"),
+											 (0xFFFFFFF0, bytes(range(16))))]}}
+	with open(os.path.join(out, "anytone.json"), "w") as f:
+		json.dump(doc, f, indent=1)
+
+
 def main(out):
 	os.makedirs(out, exist_ok=True)
 	codec_map_vectors(out)
@@ -252,8 +293,9 @@ def main(out):
 	variants = repo.variants()
 	radios, _ = repo.boards([f["name"] for f in feats], [v["id"] for v in variants])
 	# the synthetic codecs' maps go into the flash-boards data, as a real build's would (docs/spec/codec-placement.md)
-	test_maps = {**c7000(out, rng), **db25d(out, rng)}
+	test_maps = {**c7000(out, rng), **db25d(out, rng), **gd88(out, rng)}
 	bfloader(out)
+	anytone(out)
 	codeplug(out)
 	fb = repo.flash_boards()
 	fb["codec_maps"].update(test_maps)
@@ -282,8 +324,12 @@ def c7000(out, rng):
 	image = bytes(rng.getrandbits(8) for _ in range(300 * 1024 + 5))
 	maps = dc.synthetic_map(found, bytes(code))
 	merged = dc.merge(image, found, *dc.carve(bytes(dump), found), maps)
+	univ = st.stub_univ_image()
 	for name, data in (("lz4_plain.bin", sector), ("lz4_block.bin", st.lz4_encode(sector)), ("c7000_progmem.bin", dump),
-			   ("c7000_image.bin", image), ("c7000_merged.bin", merged)):
+			   ("c7000_image.bin", image), ("c7000_merged.bin", merged),
+			   # the stub image as stubtool patches it for the GD-88's two SoCs
+			   ("c7000_stub_gd88.bin", st.univ_for_board(univ, st.C7_BOARDS["gd88"])),
+			   ("c7000_stub_gd88b.bin", st.univ_for_board(univ, st.C7_BOARDS["gd88b"]))):
 		with open(os.path.join(out, name), "wb") as f:
 			f.write(data)
 	doc = {"profile": {"name": "synthetic", "board": "dm1801pro", "tag": prof["tag"], "code_len": len(code), "run": prof["code"][2],
@@ -333,6 +379,35 @@ def db25d(out, rng):
 			f.write(data)
 	with open(os.path.join(out, "db25d.json"), "w") as f:
 		json.dump(doc, f, indent=1)
+	return maps
+
+
+def gd88(out, rng):
+	"""The GD-88: a synthetic A file (plain, A's 021 profile's addresses, random codec bytes) and the slots
+	hrc7000_codec.py merges from it for SoC A (gd88) and SoC B (gd88b, which runs A's codec, [codec] from): the two must
+	be the same bytes, and the web flasher's the same again."""
+	import struct
+	dc = repo._tool("tools", "hrc7000_codec.py")
+	real = next(p for p in dc.PROFILES.values() if p["board"] == "gd88" and p["tag"] == 2501)
+	(caddr, clen, _), (taddr, tlen, _) = real["code"], real["tables"]
+	plain = bytearray(rng.getrandbits(8) for _ in range(real["size"]))
+	struct.pack_into("<2I", plain, dc.file_offset(caddr, 0), *dc.CODEC_SIG)
+	plain = bytes(plain)
+	code = plain[dc.file_offset(caddr, 0):dc.file_offset(caddr, 0) + clen]
+	tables = plain[dc.file_offset(taddr, 0):dc.file_offset(taddr, 0) + tlen]
+	prof = dict(real, code_sha256=dc.sha256(code), tables_sha256=dc.sha256(tables))
+	maps = dc.synthetic_map(prof, code)
+	slots = {}
+	for board in ("gd88", "gd88b"):
+		found, c, t = dc.extract(plain, {dc.sha256(plain): prof}, board=board)
+		slots[board] = dc.slot_bytes(found, c, t, maps)
+	assert slots["gd88"] == slots["gd88b"], "A's codec packs the same for both SoCs"
+	for name, data in (("gd88a_stock.bin", plain), ("gd88_slot.bin", slots["gd88"]), ("gd88b_slot.bin", slots["gd88b"])):
+		with open(os.path.join(out, name), "wb") as f:
+			f.write(data)
+	with open(os.path.join(out, "gd88.json"), "w") as f:
+		json.dump({"sha256": dc.sha256(plain), "tag": real["tag"], "code_sha256": prof["code_sha256"],
+			   "tables_sha256": prof["tables_sha256"]}, f, indent=1)
 	return maps
 
 

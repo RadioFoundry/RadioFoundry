@@ -6,6 +6,7 @@
 #define READ_BIT	0x80u
 #define BIT_US		1u	// clock low and high time
 #define READ_TURN_US	2u	// after releasing the data line, before clocking the reply in
+#define ADDR_GAP_US	1u	// fast: after the address's last falling edge, before the data's first rising one
 
 void rfbus_write_table(rfbus_t *bus, const rfbus_regval_t *t, size_t n)
 {
@@ -31,45 +32,83 @@ static void send_bits(const rfbus_3w_pins_t *p, uint32_t v, int n)
 	for (int i = n - 1; i >= 0; i--) {
 		p->clk(false);
 		p->data_out(((v >> i) & 1u) != 0);
-		p->delay_us(BIT_US);
+		if (!p->fast) {
+			p->delay_us(BIT_US);
+		}
 		p->clk(true);	// sampled by the chip on this edge
-		p->delay_us(BIT_US);
+		if (!p->fast) {
+			p->delay_us(BIT_US);
+		}
 	}
 }
 
-static void write_3w(rfbus_t *bus, uint8_t reg, uint16_t val)
+// One frame; addr is the address byte as sent (the read flag already in it). Inlined into each frame format's pair, so
+// the 7-bit format's code is what it was before the second format
+static inline __attribute__((always_inline)) void write_frame(rfbus_t *bus, uint32_t addr, uint16_t val)
 {
 	const rfbus_3w_pins_t *p = ((rfbus_3w_t *)bus)->pins;
 	uint32_t s = enter(p);
 	p->cs(false);
-	// Bit 7 of the address is the read flag: a write never sets it
-	send_bits(p, (uint32_t)(reg & 0x7Fu) << 16 | val, 24);
+	if (p->fast) {
+		send_bits(p, addr, 8);
+		p->clk(false);
+		p->delay_us(ADDR_GAP_US);
+		send_bits(p, val, 16);
+	} else {
+		send_bits(p, addr << 16 | val, 24);
+	}
 	p->clk(false);
 	p->cs(true);
 	leave(p, s);
 }
 
-static uint16_t read_3w(rfbus_t *bus, uint8_t reg)
+static inline __attribute__((always_inline)) uint16_t read_frame(rfbus_t *bus, uint32_t addr)
 {
 	const rfbus_3w_pins_t *p = ((rfbus_3w_t *)bus)->pins;
 	uint32_t s = enter(p);
 	p->cs(false);
-	send_bits(p, (reg & 0x7Fu) | READ_BIT, 8);
+	send_bits(p, addr, 8);
 	p->clk(false);
 	p->data_release();
 	p->delay_us(READ_TURN_US);
 	uint16_t v = 0;
 	for (int i = 0; i < 16; i++) {
 		p->clk(false);
-		p->delay_us(BIT_US);
+		if (!p->fast) {
+			p->delay_us(BIT_US);
+		}
 		p->clk(true);
 		v = (uint16_t)((v << 1) | (p->data_in() ? 1u : 0u));	// read while the clock is high
-		p->delay_us(BIT_US);
+		if (!p->fast) {
+			p->delay_us(BIT_US);
+		}
 	}
 	p->clk(false);
 	p->cs(true);
 	leave(p, s);
 	return v;
+}
+
+// Bit 7 of the address is the read flag: a write never sets it
+static void write_3w(rfbus_t *bus, uint8_t reg, uint16_t val)
+{
+	write_frame(bus, reg & 0x7Fu, val);
+}
+
+static uint16_t read_3w(rfbus_t *bus, uint8_t reg)
+{
+	return read_frame(bus, (reg & 0x7Fu) | READ_BIT);
+}
+
+// Bit 0 of the address is the read flag, the register in bits 7..1
+static void write_3w_lsb(rfbus_t *bus, uint8_t reg, uint16_t val)
+{
+	write_frame(bus, (reg & 0x7Fu) << 1, val);
+}
+
+static uint16_t read_3w_lsb(rfbus_t *bus, uint8_t reg)
+{
+	return read_frame(bus, (reg & 0x7Fu) << 1 | 1u);
 }
 
 void rfbus_3w_attach(rfbus_3w_t *b, const rfbus_3w_pins_t *pins)
@@ -81,4 +120,11 @@ void rfbus_3w_attach(rfbus_3w_t *b, const rfbus_3w_pins_t *pins)
 	b->pins = pins;
 	pins->cs(true);		// lines idle: deselected, clock low
 	pins->clk(false);
+}
+
+void rfbus_3w_attach_lsb(rfbus_3w_t *b, const rfbus_3w_pins_t *pins)
+{
+	rfbus_3w_attach(b, pins);
+	b->bus.write = write_3w_lsb;
+	b->bus.read = read_3w_lsb;
 }
