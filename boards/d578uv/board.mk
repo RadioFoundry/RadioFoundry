@@ -19,8 +19,12 @@ MCU_DEFS   += $(D578UV_DEFS)
 # spare. Start: a zone edit's write-back down to a NAND sector write, 2292 (maximal), 660 words
 MCU_DEFS   += -DRADIO_TASK_STACK=660 -DHOSTLINK_TASK_STACK=612 -DUI_TASK_STACK_WORDS=484 -DSTART_TASK_STACK=660
 MCU_DEFS   += -DINPUT_TASK_STACK=180 -DUSB_TASK_STACK=216
-# The debug log ring (core/debuglink/dlog.h): 768 B, about 11 lines, for RAM
-MCU_DEFS   += -DDLOG_RING_BYTES=768
+# The debug log ring (core/debuglink/dlog.h): 512 B, about 7 lines, for RAM (768 before Bluetooth's raw line and
+# Settings > Connections > Bluetooth took about 250 B)
+MCU_DEFS   += -DDLOG_RING_BYTES=512
+# The BT01 display hand mic (bt_d578uv.c, docs/spec/bt01-mic.md) doesn't fit: about 1.1 KB of RAM. Bluetooth PTT,
+# keys and Settings > Connections > Bluetooth stay; the module's raw line keeps 64 reply bytes, not 256
+MCU_DEFS   += -DD578UV_BT01=0 -DBT_AT_RAW_KEEP=64u
 # NXDN's receive filter in the soft modem (core/air/air_softmodem.h), on here first
 MCU_DEFS   += -DAIR_SOFTMODEM_NXDN_RX=1
 BOARD_DIRS := boards/d578uv drivers/display/st7735 drivers/flash/spi_nand drivers/input/quadrature drivers/modem/sct drivers/audio/sample_tap \

@@ -34,6 +34,12 @@ bool input_encoder_stats(hal_encoder_stats_t *st, uint32_t *deferred);
 bool input_hand_mic_stats(hal_hand_mic_stats_t *st);
 // The Bluetooth module's PTT and keys; false when the radio has none
 bool input_bt_stats(hal_bt_stats_t *st);
+// A raw AT line for the module (HAL_BT_RAW_*) and what came back since; *have false when the radio has no module
+uint8_t input_bt_raw_send(const char *line, uint16_t n, bool *have);
+uint16_t input_bt_raw_read(uint8_t *out, uint16_t cap, hal_bt_raw_t *st, bool *have);
+void input_bt_channel(const hal_bt_channel_t *ch);	// what the radio is on, for the hand mic's screen
+uint8_t input_bt_link(uint8_t op);	// HAL_BT_SEARCH / HAL_BT_DISCONNECT: HAL_BT_RAW_*
+size_t input_bt_bench(uint8_t sub, uint8_t arg, char *out, size_t cap, bool *have);	// the board's wiring test
 // Gesture timing (Settings > Keys): the long press threshold and the repeat period in ms, 0 = the defaults above.
 // Clamped to 200..3000 and 40..1000; in effect from the next scan
 void input_set_timing(uint16_t long_ms, uint16_t repeat_ms);

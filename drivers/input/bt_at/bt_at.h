@@ -71,8 +71,15 @@ typedef struct {
 	bool fob_ptt, hf_ptt, mic_ptt;	// the three PTT sources
 	bool monitor;			// the hand mic's Monitor key held (+KEY=03 until +KEY=04)
 	bool data_link;			// a tunnel payload came in since the last restart, and no send was refused
+	bool peer;			// a device is connected: +CONN:address (the BT01's form; also a query's answer), until
+					// +DISC: or +READY. For the status icon only
+	char peer_addr[13];		// the hand mic's address (the AG slot of +CONN:), "" with none: the Bluetooth
+					// screen shows it and Disconnect names it (AT+DISC=address)
 	bool send_wait;			// a send (bt_at_send_header) waits for its OK or ERR
 	bool mic_hello;			// the hand mic asked whether a radio is there (+BT MIC): the board answers
+	bool req_new;			// a binary payload came (the BT01's check, bt01_link.h): the board answers
+	uint8_t req[16];		// its first bytes (the BT01's hello is 16)
+	uint16_t req_n;			// its length
 	int8_t detents;			// knob steps from +KEY=01 / 02 not taken yet (bt_at_detents)
 	uint8_t key;			// the last +KEY code, 0 for none yet
 	uint8_t reply;			// bt_at_reply_t of the last reply
@@ -232,6 +239,15 @@ static inline void bt_at_payload(bt_at_t *b, bool mic)
 	uint16_t n = b->n < BT_AT_LINE_KEEP ? b->n : (uint16_t)(BT_AT_LINE_KEEP - 1u);
 	b->line[n] = '\0';
 	b->data_link = true;
+	if (mic && b->n > 0 && b->line[0] != '+') {	// binary, not the mic's lines
+		memcpy(b->req, b->line, sizeof(b->req));
+		b->req_n = b->n;
+		b->req_new = true;
+		if ((uint8_t)b->line[0] == 0x56u && b->n >= 2u) {	// the BT01 past its check: 56 01 PTT down, 56 00 up
+			b->mic_ptt = b->line[1] == 0x01;
+		}
+		return;
+	}
 	if (!mic || b->n >= BT_AT_LINE_KEEP) {
 		return;
 	}
@@ -306,6 +322,8 @@ static inline void bt_at_line(bt_at_t *b, const char *s)
 		bt_at_release(b);
 		b->links = 0;
 		b->data_link = false;
+		b->peer = false;
+		b->peer_addr[0] = '\0';
 		b->send_wait = false;
 		b->readies++;
 		b->aghf = 0;	// restarted: its role is asked again
@@ -332,7 +350,21 @@ static inline void bt_at_line(bt_at_t *b, const char *s)
 		}
 		bt_at_reply(b, BT_AT_R_CONN);
 	} else if (bt_at_starts(s, "+CONN:")) {
+		// address, then ",AG" for the hand mic's slot (the query lists every slot, the empty ones all '0')
+		bool ag = strlen(s) >= 18u && (s[18] == '\0' || strcmp(s + 18, ",AG") == 0);
+		if (strlen(s) >= 18u && !bt_at_no_address(s + 6)) {
+			b->peer = true;
+			if (ag) {
+				bt_at_copy(b->peer_addr, sizeof(b->peer_addr), s + 6, 12u);
+			}
+		} else if (ag) {
+			b->peer = false;
+			b->peer_addr[0] = '\0';
+		}
 		bt_at_reply(b, BT_AT_R_CONN);	// a query's answer, not an event
+	} else if (bt_at_starts(s, "+DISC:")) {
+		b->peer = false;
+		b->peer_addr[0] = '\0';
 	}
 }
 
@@ -397,7 +429,7 @@ static inline void bt_at_byte(bt_at_t *b, uint8_t c)
 		return;
 	}
 	if (b->n == 0 && c != '+' && c != 'O' && c != 'E') {
-		if (c != '\r' && c != '\n') {
+		if (c != '\r' && c != '\n' && c != 0x06u) {	// 0x06: the APRS board's ACK before its +READY
 			b->errors++;
 		}
 		return;

@@ -2580,6 +2580,56 @@ void ui_app_set_view(const radio_view_t *v)
 
 // noinline: LTO inlines it into ui_task or not by how the build's partitions fall, and inlined, its frame (the
 // events' banner text and buffers) sits under every key path as well
+#if CONFIG_BT_PTT
+// The hand mic's two bands (a BT01 reads them at its sync, and again when the board signals a change): in dual watch
+// A and B are its two channels, the selected one from the view; otherwise both are the channel on view, B the main
+// one. Static: the UI task's stack has no room for the record
+static __attribute__((noinline)) void bt_mic_channels(void)
+{
+	static hal_bt_channel_t bc;
+	for (uint8_t band = 0; band < 2u; band++) {
+		memset(&bc, 0, sizeof bc);
+		bc.band = band;
+		bc.main = band == 1u;
+		bc.power = view->power;
+		bc.bw = view->ch.bw;
+		uint16_t zones = codeplug_zone_count();
+		bc.zones = (uint8_t)(zones > 250u ? 250u : zones);
+#if CONFIG_DUAL_WATCH
+		const ui_dual_t *d = &ui_st.dual;
+		if (d->on && band != d->sel) {
+			const ui_dual_pane_t *p = &d->pane[band];
+			bc.main = false;
+			bc.rx_hz = bc.tx_hz = p->rx_hz;
+			bc.mode = p->mode;
+			bc.vfo = p->number == 0u;
+			if (!bc.vfo) {
+				memcpy(bc.name, p->name, sizeof bc.name - 1u);
+				memcpy(bc.zone, p->zone, sizeof bc.zone - 1u);
+				bc.channel_number = p->number;
+			}
+			input_bt_channel(&bc);
+			continue;
+		}
+		if (d->on)
+			bc.main = true;
+#endif
+		bc.rx_hz = view->ch.rx_hz;
+		bc.tx_hz = view->ch.tx_hz;
+		bc.mode = view->ch.mode;
+		bc.vfo = view->vfo;
+		if (!view->vfo) {
+			memcpy(bc.name, view->ch.name, sizeof bc.name - 1u);
+			memcpy(bc.zone, view->zone_name, sizeof bc.zone - 1u);
+			bc.zone_index = view->zone_index;
+			bc.zone_pos = view->zone_pos;
+			bc.channel_number = view->channel_number;
+		}
+		input_bt_channel(&bc);
+	}
+}
+#endif
+
 __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 {
 	static uint32_t serial_seen;
@@ -2753,6 +2803,22 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 			      ui_svc_position(&p) && p.fix ? UI_GPS_FIX : UI_GPS_SEARCH;
 		if (gps != ui_st.gps) {
 			ui_st.gps = gps;
+			dirty = true;
+		}
+	}
+#endif
+#if CONFIG_BT_PTT
+	// The Bluetooth icon: steady with a device connected, blinking (half a second each way) while it searches
+	static uint32_t bt_checked;
+	if (now - bt_checked >= 500u) {
+		bt_checked = now;
+		bt_mic_channels();
+		hal_bt_stats_t bs;
+		uint8_t bt = UI_BT_NONE;
+		if (input_bt_stats(&bs) && bs.present && bs.enabled)
+			bt = bs.peer ? UI_BT_LINK : ui_st.bt == UI_BT_SEARCH ? UI_BT_BLINK : UI_BT_SEARCH;
+		if (bt != ui_st.bt) {
+			ui_st.bt = bt;
 			dirty = true;
 		}
 	}
