@@ -3,8 +3,7 @@
 
 Status: on the AT-D578UVIII Plus (board `d578uva`, and `d578uv` where it fits) the BT01 syncs over Bluetooth and on
 the microphone cable. It shows the radio's channel, zone, mode and power and follows changes live. PTT and the mic's
-channel, zone and band keys work. Voice from the mic reaches the radio on the cable. Over Bluetooth it does not yet:
-see 9. The code is `drivers/input/bt_at/bt01_link.h` (frames) and `boards/d578uv/bt_d578uv.c` (the link).
+channel, zone and band keys work. Voice goes both ways, on the cable and over Bluetooth (9). The code is `drivers/input/bt_at/bt01_link.h` (frames) and `boards/d578uv/bt_d578uv.c` (the link).
 
 Facts here come from the serial traffic between a radio and a BT01 (both directions, on the module's UART and on the
 microphone cable), from bench tests on an AT-D578UVIII Plus with a BT01 on its firmware 1.03, and from a study of
@@ -187,9 +186,21 @@ Plugged into the radio's microphone jack the BT01 runs the same check and frames
 keys, the display and voice to the radio all work. The radio answers on whichever path a frame came by; both can be
 live.
 
-## 9. Audio over Bluetooth (open)
+## 9. Audio over Bluetooth
 
-The module carries the mic's audio over its own Bluetooth link to its codec, which the radio's audio path takes in as
-analog. With the radio's status byte 3 bit 0 set, `AT+AUDIO=1`, `AT+MICEN=1`, `AT+SPKEN=0` and the mic's microphone
-level non-zero, the mic's TX light comes on but no voice reaches the radio. Radio-to-mic audio plays with
-`AT+AUDIO=1`, `AT+SPKEN=1`, `AT+MICEN=0` sent by hand; the board doesn't do that by itself yet.
+The module carries the mic's audio over its own Bluetooth voice link to its codec, which the radio's audio path takes
+in and gives out as analog. The radio opens and closes that link; the mic never does. What works on the AT-D578UVIII
+Plus (bench and on air, 446.000 FM to a DM-32):
+
+- **Mic to radio.** At the mic's PTT press the radio sends `AT+AUDIO=1` (if the link isn't open) and `AT+MICEN=1`; at
+  its release `AT+MICEN=0`, and `AT+AUDIO=0` 12 s after the last voice. While a BT01 keys, FM uses gain code 4, field
+  0x37: about 17 dB above the hand mic's level, as the module's audio is that much weaker. At the hand mic's level the
+  voice sits under the noise. The RF chip's mic level reading (chip 0 register 0x64) doesn't see the module's audio,
+  so only an on-air check judges this level. Voice reads a little low on the far radio still.
+- **Radio to mic.** While a signal plays with a BT01 linked: chip 1's GPIO7 sends the received audio to the module,
+  the shift register's receive audio gate (0x40) is off, and the radio's own speaker stays off. The mic gets
+  `AT+AUDIO=1`, `AT+SPKEN=1` and the tunnel frame `5B 01`, which turns its speaker amplifier on; after the signal
+  `AT+SPKEN=0` and `5B 00`. Without `5B 01` the mic's speaker stays silent; with it but without GPIO7 the speaker
+  plays only the link's hiss. Whether the radio's volume knob sets the mic's level isn't checked yet.
+- Clearing the shift register's bits 0x40 and 0x04 at a Bluetooth key-up as well left the transmitter keyed after the
+  mic's release, twice: not done.
