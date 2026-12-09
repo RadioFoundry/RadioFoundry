@@ -180,7 +180,7 @@ The debug link's `cps` view section has `cpsf.state`, `cpsf.read`, `cpsf.written
 
 A host may send up to 8 DATA requests of one block before reading their answers. Nothing on the radio changes for it:
 the requests queue and are answered in order. 8 frames are at most 576 bytes: a UART host port's 1 KB receive ring
-holds them all, and USB holds back what its 512-byte CDC buffer can't take yet (an OUT packet isn't acknowledged
+holds them all, and USB holds back what its CDC buffer (512 bytes unless the radio sets less) can't take yet (an OUT packet isn't acknowledged
 until there is room), so nothing is lost on either. BLOCK and END are still sent alone, and END's answer waited for, since END writes the flash.
 
 A window that goes wrong (an answer missing, a refusal: a frame lost to an overrun leaves a gap, and the requests

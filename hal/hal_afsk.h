@@ -18,6 +18,18 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+// A board's receive rate, checked against the build's AFSK_RATE_MAX (Makefile; a board.mk may raise it), which sizes
+// the demodulator: a faster rate fails the build here, not the receiver's start on the radio
+#ifdef AFSK_RATE_MAX
+#define HAL_AFSK_RX_RATE(hz)                                                                                           \
+	((hz) + 0u * sizeof(struct {                                                                                   \
+		_Static_assert((hz) <= AFSK_RATE_MAX, "receive rate over AFSK_RATE_MAX: set AFSK_RATE_MAX in board.mk"); \
+		char c;                                                                                                \
+	}))
+#else
+#define HAL_AFSK_RX_RATE(hz) (hz)
+#endif
+
 typedef struct {
 	// Transmit (NULL tx_start, tx_busy and tx_stop when the board can only receive)
 	// Start sending nbits symbols of tones at baud, mark_hz for a 1 and space_hz for a 0. level 0-100 sets the
@@ -30,7 +42,7 @@ typedef struct {
 	// Stop (early or after the end) and give the transmitter its microphone back; the core unkeys after this
 	void (*tx_stop)(void);
 
-	// Optional receive path (NULL / 0 when there is none)
+	// Optional receive path (NULL / 0 when there is none). Set the rate with HAL_AFSK_RX_RATE()
 	uint32_t rx_rate_hz;
 	bool (*rx_start)(void);
 	// Up to max samples received since the last call; 0 when none
