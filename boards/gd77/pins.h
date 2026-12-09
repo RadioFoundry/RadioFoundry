@@ -10,7 +10,7 @@
 
 // Power
 #define PIN_POWER_HOLD		K22F_PIN(K22F_PORT_E, 26)	// high = stay on
-#define PIN_POWER_SWITCH	K22F_PIN(K22F_PORT_A, 13)	// power knob switch, high = on
+#define PIN_POWER_SWITCH	K22F_PIN(K22F_PORT_A, 13)	// power knob switch, low = on (high: switched off)
 
 // Display: UC1701 / ST7567-class 128x64 on a write-only bit-banged serial bus
 #define PIN_LCD_CS		K22F_PIN(K22F_PORT_C, 8)		// low = selected

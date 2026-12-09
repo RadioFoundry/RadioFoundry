@@ -83,7 +83,7 @@ clock change; every plan has a whole number of cycles per millisecond.
 | Port, pin | Dir | Level | Function | Tag |
 |---|---|---|---|---|
 | PTE26 | out | high | power hold: high keeps the radio on | U |
-| PTA13 | in | | power knob switch, high = on | U, ? |
+| PTA13 | in | | power knob switch, low = on | M (RR01, 2026-12-09) |
 | PTC8 | out | high | LCD chip select, low = selected | U |
 | PTC9 | out | low | LCD reset, low = in reset | U |
 | PTC10 | out | high | LCD A0: low = command, high = data | U |
@@ -482,7 +482,7 @@ direct keys at bits 20 to 23.
 
 ### 9.2 Power, battery, LEDs
 
-PTE26 holds power. The power knob switch on PTA13 reads high while on; three low polls in a row start the shutdown
+PTE26 holds power. The power knob switch on PTA13 reads low while on (as OpenGD77 has it); three high polls in a row start the shutdown
 (U). The battery reading takes ADC0_DP1 (channel 1) with a provisional 3:1 divider and a 3.3 V reference (?), so the
 board sets no low-battery thresholds yet. The LEDs are the PTC14 / PTB18 pair (?), red on PTB18 in the code. The
 power-off sequence is in 15.3.
