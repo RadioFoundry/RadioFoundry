@@ -9,16 +9,27 @@ of the 50 ms gate, the pattern that keyed a radio during PPP (2026-10-22, hardwa
 engine's PTT press count (`input.ptt_downs`) must not move and the radio must never show `tx`. TX inhibit is on for
 the run (RAM, put back after), so a press, if one came, transmits nothing. On a radio with no shared pin the test
 passes trivially, so it runs on every board.
+
+test_line_noise_no_ptt sends noise instead (issue #877): 0x55 at 6000 baud, a 3 kHz square the radio's UART at 115200
+receives only as flagged characters, never a good byte. The key scan, 30 cycles of it, can read the low half every
+time. Opt-in with --mic-inject (it drives the serial line at a low baud rate, as test_mic_uart_inject does), a local
+serial port, nothing else on it; the harness's test TX limit blocks transmission, so it never transmits.
 """
 import random
 import time
 
+import pytest
+
 from rfoundry_hil import skip
+from test_mic_uart_inject import resync
 
 POLL_S = 30.0               # the owner's first gate check was 30 s of polling (hardware-db25d.md); the PPP
                             # failure made about one press a minute
 GAP_MIN_S, GAP_MAX_S = 0.040, 0.120     # around the 50 ms gate
 BACK_TO_BACK = 0.15         # share of requests sent with no gap
+NOISE_BAUD = 6000           # 0x55: a 3 kHz square, exactly 30 cycles per 10 ms key scan
+NOISE_S = 2.0               # per run: 10 s of it hung a radio (issue #878), 2.5 s never did
+NOISE_RUNS = 8              # whether the scans land on the low half is chance (2 runs of 4 pressed before the fix)
 
 
 def ptt_downs(radio):
@@ -53,3 +64,30 @@ def test_host_traffic_no_ptt(radio):
     presses = [line for line in log.splitlines() if "input: PTT down" in line]
     assert after == downs, f"{after - downs} PTT press(es) during host traffic alone: {presses}"
     assert "tx" not in states, states
+
+
+@pytest.mark.feature("debuglink", optional=True)
+def test_line_noise_no_ptt(radio, pytestconfig):
+    if not pytestconfig.getoption("--mic-inject"):
+        skip("opt_in", "sends a 3 kHz square on the radio's serial line: run with --mic-inject")
+    import serial                       # pyserial: only this test needs it, for the local port's baud rate
+    port = str(radio.link.port)
+    if "://" in port or not isinstance(radio.link.s, serial.Serial):
+        skip("bench", f"the radio is on {port}: the noise needs a local serial port (run on the host the cable is "
+                      "plugged into, by its device path)")
+    # Nothing transmits: the harness's test TX limit (RAM only) blocks every transmission for a test that isn't radio_tx
+    s = radio.link.s
+    downs = ptt_downs(radio)
+    for _ in range(NOISE_RUNS):
+        time.sleep(0.1)                 # past the guard after the radio's reply, so the gate meets the noise open
+        s.baudrate = NOISE_BAUD
+        try:
+            s.write(b"\x55" * int(NOISE_BAUD / 10 * NOISE_S))
+            s.flush()                   # drained: the noise has been on the line
+        finally:
+            s.baudrate = 115200
+        time.sleep(0.3)
+        resync(radio)
+    after = ptt_downs(radio)
+    print(f"\n{NOISE_RUNS} x {NOISE_S:g} s of 0x55 at {NOISE_BAUD} baud, input.ptt_downs {downs} -> {after}")
+    assert after == downs, f"{after - downs} PTT press(es) from noise on the serial line alone"

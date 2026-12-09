@@ -64,6 +64,7 @@ static void *block_ctx;
 static volatile bool running;
 static volatile bool spk_routed;		// the last speaker_pcm() state
 static volatile bool fifo_held;	// another user (the board's AFSK) owns the FIFO: speaker PCM waits
+static volatile uint16_t spk_gain = 32768u;	// Q15, hrc_audio_pcm_spk_gain
 // underruns: pushes that emptied the queue while loud audio played and the FIFO still had room (it ran dry next)
 static volatile uint32_t blocks, overruns, underruns;
 static volatile bool spk_primed;		// SPK_PRIME_BLOCKS were queued since the last spk_drop: the pushes go on
@@ -71,6 +72,11 @@ static bool spk_loud[SPK_BLOCKS];	// the queued block has a sample other than 0 
 static volatile uint32_t loud_pushed;	// hrc_micros() when the last chunk of a loud block went to the FIFO
 static volatile bool loud_recent;	// loud_pushed is set and less than FIFO_PLAY_MS old when last looked at
 static volatile uint8_t spk_gen;	// bumped by spk_drop: a block the task filled meanwhile is not queued
+// hrc_audio_pcm_on_sound: sound(false) after this many silent chunks (4 ms each) follow a loud one: the FIFO holds two
+#define SOUND_END_CHUNKS	3u
+static void (*sound_cb)(bool on);
+static bool pushed_loud;		// a loud chunk went to the FIFO since the last sound(false)
+static uint8_t quiet_chunks;		// silent chunks pushed since the last loud one
 static volatile bool fifo_settling;	// a room observation is waiting for its write; lifecycle changes cancel it
 static uint8_t fifo_gen;
 static uint32_t fifo_ready_at, fifo_poll_at;	// timer context: earliest write, next space check
@@ -175,6 +181,18 @@ static uint32_t fifo_feed(void)
 	if (spk_loud[spk_tail]) {
 		loud_pushed = hrc_micros();
 		loud_recent = true;
+		quiet_chunks = 0;
+		if (!pushed_loud) {
+			pushed_loud = true;
+			if (sound_cb != NULL) {
+				sound_cb(true);
+			}
+		}
+	} else if (pushed_loud && ++quiet_chunks >= SOUND_END_CHUNKS) {
+		pushed_loud = false;
+		if (sound_cb != NULL) {
+			sound_cb(false);
+		}
 	}
 	spk_pos = (uint8_t)(spk_pos + C7_PROMPT_CHUNK);
 	if (spk_pos >= AUDIO_BLOCK_SAMPLES) {
@@ -222,8 +240,16 @@ static void audio_task(void *arg)
 		uint8_t gen = spk_gen;
 		cb(mic, q, block_ctx);
 		bool loud = false;
-		for (uint32_t i = 0; i < AUDIO_BLOCK_SAMPLES && !loud; i++) {
-			loud = q[i] != 0;
+		uint32_t g = spk_gain;
+		for (uint32_t i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			if (q[i] != 0) {
+				loud = true;	// before the gain: a quiet beep still counts as sound for the gate
+				if (g < 32768u) {
+					q[i] = (int16_t)(((int32_t)q[i] * (int32_t)g) >> 15);
+				}
+			} else if (loud && g >= 32768u) {
+				break;
+			}
 		}
 		// A gate edge emptied the queue during cb(): this block is stale. Otherwise publish if space is ready now.
 		s = hrc_irq_save();
@@ -245,6 +271,16 @@ void hrc_audio_pcm_attach(hrc7000_t *m, void (*speaker_pcm)(bool on))
 	hrc7000_set_crit(m, hrc_irq_save, hrc_irq_restore);
 }
 
+void hrc_audio_pcm_on_sound(void (*sound)(bool on))
+{
+	sound_cb = sound;
+}
+
+void hrc_audio_pcm_spk_gain(uint16_t q15)
+{
+	spk_gain = q15;
+}
+
 void hrc_audio_pcm_hold(bool on)
 {
 	uint32_t s = hrc_irq_save();
@@ -262,6 +298,7 @@ static void spk_drop(void)
 	spk_head = spk_tail = 0;
 	spk_pos = 0;
 	spk_primed = false;
+	pushed_loud = false;
 	spk_gen++;
 	fifo_settling = false;
 }

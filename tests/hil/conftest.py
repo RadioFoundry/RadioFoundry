@@ -65,14 +65,21 @@ def pytest_addoption(parser):
     g.addoption("--codeplug-image", default=os.environ.get("RFOUNDRY_HIL_CODEPLUG_IMAGE"),
                 help="the radio's codeplug as a file (env RFOUNDRY_HIL_CODEPLUG_IMAGE): the codeplug_write tests take it "
                      "as the backup instead of reading the radio, and restore and verify it afterwards")
+    g.addoption("--iddb-users", default=os.environ.get("RFOUNDRY_HIL_IDDB_USERS"), metavar="CSV",
+                help="RadioID's user list (user.csv, env RFOUNDRY_HIL_IDDB_USERS): test_iddb_whole_room writes it, "
+                     "each text as the editor's default (callsign, first name, city, state), instead of a synthetic one")
+    g.addoption("--iddb-whole-room", action="store_true",
+                help="run test_iddb_whole_room: the ID database's whole room written and read back (long: about 40 "
+                     "minutes on a radio with a NAND range); with --allow-codeplug-write")
     g.addoption("--firmware-image", default=os.environ.get("RFOUNDRY_HIL_FIRMWARE_IMAGE"),
                 help="the .bin the radio was flashed with (env RFOUNDRY_HIL_FIRMWARE_IMAGE; _install.bin for a board with a "
                      "first stage): test_support_info checks the radio's image hash against its SHA-256")
     g.addoption("--manual", action="store_true",
                 help="a person is at the radio: run the tests that ask for something done by hand (marker manual)")
     g.addoption("--mic-inject", action="store_true",
-                help="test_mic_uart_inject may send test tones on the radio's serial line at a low baud rate (its "
-                     "programming cable's line reaches the mic input on some radios); with --allow-rf")
+                help="test_mic_uart_inject (with --allow-rf) and test_line_noise_no_ptt may send test tones on the "
+                     "radio's serial line at a low baud rate (its programming cable's line reaches the mic input and "
+                     "the PTT pin on some radios)")
     g.addoption("--mic-inject-any", action="store_true",
                 help="test_mic_uart_inject on a board without a measured cable-to-mic path")
     g.addoption("--allow-reboot", action="store_true",
