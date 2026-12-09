@@ -320,6 +320,13 @@ defaults past it (no settings layout is 0) and the first real save gets sequence
 always exists, because saves never erase the sector with the newest record, so a power cut inside a journal
 rewrite (J0 erased, J1 full) can't make the region look foreign at the next boot.
 
+**First start.** A board whose map puts RadioFoundry's areas among another firmware's data (the GD-77 with a 1 MB part)
+sets `hal_flash_t.first_start`. With it, `storage_init()` erases a foreign region itself, as a claim does
+(`storage.claimed_at_start`), and whenever the region holds no record of ours it calls the hook before the ownership
+mark (`storage.first_start`): the board clears what RadioFoundry doesn't use and keeps what it reads. A cut inside the
+hook leaves no mark, so the next start runs it again; once the mark is there it never runs. Every other board keeps the
+guard and the claim below (`settingsTest.c` `test_first_start`).
+
 **Claim.** Only through the debug link, behind the chip UID token like REBOOT (`debuglink.md` 3.13). Two clients
 send it:
 
@@ -350,6 +357,8 @@ send it:
 | `tests/host/radioCoreTest.c` `test_persist` | the radio core saves the zone, the channel and the VFO and comes back to them after a reboot |
 | `tests/hil/test_cps.py` `test_settings_saved` | on the radio: a channel change is saved within 2 s (the debug link's `storage` view section, `debuglink.md` 3.7) |
 | `settingsTest.c` `test_foreign` | another firmware's bytes in the ring / J0 / J1: foreign, no flash operation at all, writes refused, RAM defaults, the read window's limits; claim erases and saves; junk beside our record, our J0 header beside junk, a cut inside a journal rewrite after the mark, a cut inside the first mark: ours |
+| `settingsTest.c` `test_first_start` | a board with `first_start`: a foreign region erased at start and the hook run once on the blank region before the mark, settings saved there; a blank flash runs it once; a cut before the mark runs it again; ours never |
+| `boards/gd77/tests/gd77StorageTest.c` `test_first_start_plan` | the GD-77 1 MB keep list: calibration, ring and journal, codeplug always; the ID database areas by header and format; the EEPROM ranges cleared miss the codeplug parts, the settings area and the calibration place, and cover the rest |
 | `cpsTest.c` `test_foreign` | a foreign region: reads answered, `X 1` and codeplug edits refused, flash unchanged; after a claim, CPS writes work |
 | `tests/hil/test_cps.py` `test_storage_region` | on the radio: the region state matches the view, reads inside the window work and outside it are refused (skips with instructions when foreign) |
 | `tests/hil/test_cps.py` `test_settings_survive_restart` | opt-in `--allow-reboot`: the channel position survives a restart |

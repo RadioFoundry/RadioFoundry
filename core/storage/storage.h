@@ -121,6 +121,8 @@ typedef struct {
 	uint32_t foreign_refusals;	// writes refused because the region is foreign
 	uint16_t foreign_slots;		// settings slots (and journal sectors) that were neither erased nor ours at boot
 	bool claim_pending;
+	bool claimed_at_start;		// this start: a foreign region erased by storage_init (hal_flash_t.first_start)
+	bool first_start;		// this start: the board's first-start clean-up ran (hal_flash_t.first_start)
 } storage_stats_t;
 
 void storage_get_stats(storage_stats_t *s);

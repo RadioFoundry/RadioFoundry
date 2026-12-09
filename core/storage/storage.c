@@ -330,6 +330,19 @@ static void mark(const hal_flash_map_t *m)
 	}
 }
 
+// Erase every settings sector and both journal sectors, each checked blank (a claim, or a board's first start)
+static bool erase_region(const hal_flash_map_t *m)
+{
+	bool ok = true;
+	for (uint32_t a = m->settings_addr; ok && a < m->settings_addr + m->settings_size; a += STORAGE_SECTOR) {
+		ok = er(a) && blank(a, STORAGE_SECTOR);
+	}
+	for (uint32_t a = m->journal_addr; ok && a < m->journal_addr + 2u * STORAGE_SECTOR; a += STORAGE_SECTOR) {
+		ok = er(a) && blank(a, STORAGE_SECTOR);
+	}
+	return ok;
+}
+
 // Classify the settings ring and the journal (storage.h "Foreign region guard")
 static storage_region_t scan_region(const hal_flash_map_t *m)
 {
@@ -369,9 +382,19 @@ static storage_region_t scan_region(const hal_flash_map_t *m)
 	}
 	stats.foreign_slots = other;
 	if (other != 0 && !ours) {
-		return STORAGE_REGION_FOREIGN;
+		// Another firmware's data: refused and left alone (a claim takes it), unless the board takes over the flash
+		// at its first start (hal_flash_t.first_start)
+		if (board.flash->first_start == NULL || !erase_region(m)) {
+			return STORAGE_REGION_FOREIGN;
+		}
+		stats.foreign_slots = 0;
+		stats.claimed_at_start = true;
 	}
 	if (!ours) {
+		if (board.flash->first_start != NULL) {
+			board.flash->first_start();
+			stats.first_start = true;
+		}
 		mark(m);
 	}
 	return STORAGE_REGION_OURS;
@@ -384,6 +407,8 @@ bool storage_init(void)
 	ready = false;
 	region = STORAGE_REGION_NONE;
 	claim_pending = false;
+	stats.claimed_at_start = false;
+	stats.first_start = false;
 	if (m == NULL || board.flash->size == 0 || board.flash->erase_size != STORAGE_SECTOR ||
 	    board.flash->write == NULL || board.flash->erase == NULL) {
 		return false;
@@ -425,7 +450,6 @@ bool storage_claim_pending(void)
 bool storage_claim(void)
 {
 	const hal_flash_map_t *m = storage_map();
-	bool ok = true;
 
 	storage_lock();
 	claim_pending = false;
@@ -433,12 +457,7 @@ bool storage_claim(void)
 		storage_unlock();
 		return false;
 	}
-	for (uint32_t a = m->settings_addr; ok && a < m->settings_addr + m->settings_size; a += STORAGE_SECTOR) {
-		ok = er(a) && blank(a, STORAGE_SECTOR);
-	}
-	for (uint32_t a = m->journal_addr; ok && a < m->journal_addr + 2u * STORAGE_SECTOR; a += STORAGE_SECTOR) {
-		ok = er(a) && blank(a, STORAGE_SECTOR);
-	}
+	bool ok = erase_region(m);
 	if (ok) {
 		region = STORAGE_REGION_OURS;
 		stats.foreign_slots = 0;

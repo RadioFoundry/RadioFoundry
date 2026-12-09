@@ -375,6 +375,74 @@ static bool boot_any(void)
 	return ok;
 }
 
+// The board's first-start hook (hal_flash_t.first_start): when it ran, and whether the region was blank then
+static int first_calls;
+static bool first_saw_blank;
+
+static void first_hook(void)
+{
+	first_calls++;
+	first_saw_blank = true;
+	for (uint32_t i = 0; i < map.settings_size; i++) {
+		first_saw_blank = first_saw_blank && sim_flash_data[map.settings_addr + i] == 0xFFu;
+	}
+	for (uint32_t i = 0; i < 2u * STORAGE_SECTOR; i++) {
+		first_saw_blank = first_saw_blank && sim_flash_data[map.journal_addr + i] == 0xFFu;
+	}
+}
+
+// A board with a first-start hook takes a foreign region at start-up and runs the hook once, before the mark; a cut
+// before the mark runs it again; a region that holds our record never runs it
+static void test_first_start(void)
+{
+	storage_stats_t ss;
+	const uint32_t ring = map.settings_addr, jr = map.journal_addr;
+	sim_flash.first_start = first_hook;
+
+	// Another firmware's data in the ring and J0: erased at start, the hook on the blank region, then ours
+	sim_flash_create(FLASH_SIZE, &map);
+	junk(ring + 2 * STORAGE_SECTOR, 3000, 7);
+	junk(jr, 100, 9);
+	junk(0x3000u, 500, 3);			// outside the region: the core leaves it to the board
+	first_calls = 0;
+	first_saw_blank = false;
+	CHECK(boot_any() && storage_region() == STORAGE_REGION_OURS && storage_ready());
+	storage_get_stats(&ss);
+	CHECK(ss.claimed_at_start && ss.first_start && ss.foreign_slots == 0);
+	CHECK(first_calls == 1 && first_saw_blank);
+	CHECK(sim_flash_data[0x3000u] == 3);
+	settings_begin()->squelch = 6;
+	settings_end(100);
+	settings_poll(5000);
+	CHECK(settings_flush());		// saved where the other firmware's data was
+	// The next start: ours, the hook doesn't run again, the setting is there
+	CHECK(boot_any() && first_calls == 1);
+	storage_get_stats(&ss);
+	CHECK(!ss.claimed_at_start && !ss.first_start);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.squelch == 6);
+
+	// A blank flash: the hook runs once, no claim
+	sim_flash_create(FLASH_SIZE, &map);
+	first_calls = 0;
+	CHECK(boot_any() && first_calls == 1);
+	storage_get_stats(&ss);
+	CHECK(ss.first_start && !ss.claimed_at_start);
+	CHECK(boot_any() && first_calls == 1);
+
+	// A cut inside the hook leaves the region without a mark (a blank one, or the other firmware's data partly
+	// erased): the next start runs it again
+	memset(&sim_flash_data[ring], 0xFF, map.settings_size);
+	CHECK(boot_any() && first_calls == 2);
+	sim_flash_create(FLASH_SIZE, &map);
+	junk(ring, 2 * STORAGE_SECTOR, 5);
+	first_calls = 0;
+	CHECK(boot_any() && first_calls == 1);
+
+	sim_flash.first_start = NULL;
+}
+
 static void test_foreign(void)
 {
 	uint8_t a[STORAGE_SECTOR];
@@ -1257,6 +1325,7 @@ int main(void)
 	test_settings_cuts();
 	test_settings_versions();
 	test_foreign();
+	test_first_start();
 	test_native_and_jobs();
 	test_settings_layout();
 	test_crash_bits();
