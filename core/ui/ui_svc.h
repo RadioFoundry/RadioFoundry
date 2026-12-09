@@ -462,8 +462,13 @@ typedef enum {
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
+	// The fixed position's altitude in metres, UI_ALT_NONE = not set (Settings > Location > Fixed position;
+	// position_cfg_t.fix_alt_m). Satellite passes need it
+	UI_SET_POS_FIXED_ALT,
 	UI_SET_COUNT
 } ui_setting_t;
+
+#define UI_ALT_NONE	(-32768)	// UI_SET_POS_FIXED_ALT: no altitude
 
 // The value of UI_SET_SIG_STEP: the frequency in bits 0-11, the length in 10 ms units in 12-18, the step in 19-22, the event in 23-24
 #define UI_SIG_STEP(ev, k, hz, ms)	((int32_t)(((hz) & 0xFFFu) | ((((ms) / 10u) & 0x7Fu) << 12) | (((k) & 15u) << 19) | (((ev) & 3u) << 23)))

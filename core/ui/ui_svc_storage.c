@@ -404,9 +404,12 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_POS_SOURCE:
 	case UI_SET_POS_FIXED_LAT:
 	case UI_SET_POS_FIXED_LON:
+	case UI_SET_POS_FIXED_ALT:
 	case UI_SET_POS_DMR_CALLS: {
 		position_cfg_t pc;
 		position_get_cfg(&pc);
+		if (id == UI_SET_POS_FIXED_ALT)
+			return pc.fix_alt_m == INT16_MIN ? UI_ALT_NONE : pc.fix_alt_m;
 		return id == UI_SET_POS_SOURCE ? pc.pref : id == UI_SET_POS_FIXED_LAT ? pc.fix_lat :
 		       id == UI_SET_POS_FIXED_LON ? pc.fix_lon : pc.dmr_gps;
 	}
@@ -733,10 +736,15 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_POS_SOURCE:
 	case UI_SET_POS_FIXED_LAT:
 	case UI_SET_POS_FIXED_LON:
+	case UI_SET_POS_FIXED_ALT:
 	case UI_SET_POS_DMR_CALLS: {
 		position_cfg_t pc;
 		position_get_cfg(&pc);
-		if (id == UI_SET_POS_SOURCE) {
+		if (id == UI_SET_POS_FIXED_ALT) {
+			if (value != UI_ALT_NONE && (value < -500 || value > 9999))
+				return false;
+			pc.fix_alt_m = value == UI_ALT_NONE ? INT16_MIN : (int16_t)value;
+		} else if (id == UI_SET_POS_SOURCE) {
 			if (value < 0 || value >= POSITION_PREF_COUNT)
 				return false;
 			pc.pref = (uint8_t)value;
