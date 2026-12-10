@@ -36,11 +36,14 @@ bool gd77_diag_line(uint8_t i, char *buf, uint8_t len)
 	case 4:
 		snprintf(buf, len, "rssi %u noise %u", d.rssi, d.noise);
 		break;
-	case 5:
-		// The NOR part, and codeplug writes in place (storage_gd77.h): cpw on, off, or - when not built
-		snprintf(buf, len, "nor %06lx cpw %s", (unsigned long)gd77_flash_jedec(),
-			 CONFIG_GD77_CODEPLUG_WRITE ? (gd77_flash_codeplug_writes() ? "on" : "off") : "-");
+	case 5: {
+		// The NOR part, codeplug writes in place (storage_gd77.h): cpw on, off, or - when not built; status 1 and 2
+		uint8_t s1 = 0xFF, s2 = 0xFF;
+		(void)gd77_flash_status(&s1, &s2);
+		snprintf(buf, len, "nor %06lx cpw %s sr %02x %02x", (unsigned long)gd77_flash_jedec(),
+			 CONFIG_GD77_CODEPLUG_WRITE ? (gd77_flash_codeplug_writes() ? "on" : "off") : "-", s1, s2);
 		break;
+	}
 	case 6:
 		snprintf(buf, len, "clk %lu %s%s rst %s", (unsigned long)(SystemCoreClock / 1000u),
 			 k22f_clock_on_pll() ? "pll" : "fll", k22f_clock_hsrun() ? " hs" : "",

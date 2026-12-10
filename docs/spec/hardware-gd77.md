@@ -388,6 +388,13 @@ EEPROM probe, `gd77_flash_late_init` turns the writes on only when the rewrite p
 
 A channel save costs about 1 s: J0's erase (64 EEPROM pages), J1 (one data flash sector), the changed bytes.
 
+Measured on a radio (2026-12-10): a CPS write of 9 codeplug sectors (3 in the EEPROM, 6 in the data flash) went
+through, every sector read back as written, `storage.sector_writes` 9, no errors. Before, every write had stopped
+at J1's check (`storage.last_fail` 3): the window read the journal's place as erased, so the check never matched.
+The window now reads J0 from the EEPROM and J1 from the data flash (`gd77_inplace_read_from`, `gd77StorageTest`).
+The diagnostics' `nor` line shows the data flash's status registers 1 and 2 (`sr`): 00 when nothing is
+protected.
+
 On a data flash of 2 MB and up the settings stay there, not in the EEPROM: the core's settings ring spreads wear over
 128 slots, and at the bus's 100 kHz reading even a 2-sector ring (8 KB) from the EEPROM takes about 0.75 s, twice at
 start-up (the region guard, then the settings load).

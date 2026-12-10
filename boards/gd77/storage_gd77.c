@@ -138,6 +138,18 @@ bool gd77_inplace_writes(void)
 	return writes;
 }
 
+gd77_read_from_t gd77_inplace_read_from(const gd77_inplace_piece_t *piece)
+{
+	switch (piece->kind) {
+	case GD77_INPLACE_IS_EEPROM:
+	case GD77_INPLACE_IS_SETTINGS:
+	case GD77_INPLACE_IS_JOURNAL0: return GD77_READ_EEPROM;
+	case GD77_INPLACE_IS_NOR:
+	case GD77_INPLACE_IS_JOURNAL1: return GD77_READ_NOR;
+	default: return GD77_READ_BLANK;
+	}
+}
+
 bool gd77_eeprom_codeplug_byte(uint32_t ee)
 {
 	return (ee < GD77_LOGICAL_EEPROM_END && !(ee >= GD77_EEPROM_CAL && ee < GD77_EEPROM_CAL_END)) ||
