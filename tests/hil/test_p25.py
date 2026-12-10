@@ -52,6 +52,11 @@ unit to that talk group (p25.src, p25.dst), at least the call's voice frames les
 MAX_RX_BAD of them bad, no link control failure, and voice frames played where the build has the decoder
 (p25v.frames).
 
+test_p25_rx_bench_framer (the same opt-ins; the bench transmits, the radio only receives): the same check as
+test_p25_rx_from_bench, but the bench's own P25 framer plays the call (its p25 mode, one FDMA carrier on --p25-mhz),
+and the radio must count the voice frames the bench reports sent (call_frames) less one LDU. Skipped where the bench
+has no p25 mode or doesn't report call_frames.
+
 test_p25_rx_speech (the same opt-ins; the bench transmits, the radio only receives): the same call with speech as its
 voice frames, the first RX_PAIRS * 18 (72) of tests/data/voice/test_transmission.imbe (104 full-rate frames, 11
 bytes each) or of the --imbe FILE given; a shorter file's last frame repeats to fill the LDU pairs. On the radio: one reception more from
@@ -512,10 +517,11 @@ MAX_RX_BAD = 0.05       # of the voice frames heard
 NAC_DEFAULT = 0x293
 
 
-def rx_call(radio, sdr_bench, pytestconfig, extra=()):
+def rx_call(radio, sdr_bench, pytestconfig, extra=(), framer=None):
     """The VFO on --p25-mhz in P25, every talk group, while the bench plays one call p25tool.py gen writes (RX_PAIRS
-    LDU pairs from RX_SRC to RX_TG, extra its other options). Returns the view's core and p25 sections before and
-    after."""
+    LDU pairs from RX_SRC to RX_TG, extra its other options). With framer (a dict), the bench's own P25 framer plays
+    the call instead, as one FDMA carrier, and framer gets its done record. Returns the view's core and p25 sections
+    before and after."""
     import p25tool
     mhz = rig(pytestconfig, "p25-mhz")
     hz = round(mhz * 1e6)
@@ -535,6 +541,17 @@ def rx_call(radio, sdr_bench, pytestconfig, extra=()):
                                 and x.get("p25.rx_tgid") == "0", 3.0, sections=("core", "p25"),
                                 what="P25 running on the VFO")
             with tempfile.TemporaryDirectory() as tmp, sdr_bench.lease():
+                if framer is not None:
+                    s = RX_PAIRS * 0.36 + 0.2       # RX_PAIRS LDU pairs of 360 ms; the bench counts what went out
+                    tx = sdr_bench.tx_start("p25", mhz, None, max_s=s + 4, seconds=s + 2, voice="pattern", nac=nac,
+                                            calls=[{"freq": mhz, "tg": RX_TG, "src": RX_SRC, "phase": 1,
+                                                    "start_s": 1.0, "s": s}],
+                                            carriers=[{"freq": mhz, "chan": "fdma"}])
+                    done = tx.wait(s + 30) or {}
+                    framer.update(done.get("done", done))
+                    v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1", 3.0, sections=("core", "p25"),
+                                        what="the reception ended")
+                    return v0, v1
                 path, exp = os.path.join(tmp, "call.dibits"), os.path.join(tmp, "call.json")
                 p25tool.run(["gen", path, exp, "--nac", f"{nac:x}", "--tg", RX_TG, "--src", RX_SRC, "--pairs", RX_PAIRS,
                              "--lead", 96, "--tail", 48] + list(extra))
@@ -578,6 +595,37 @@ def test_p25_rx_from_bench(radio, sdr_bench, pytestconfig):
     assert grew("p25.lc_fail") == 0, f"{grew('p25.lc_fail')} link control failures"
     if "p25v.frames" in v1 and v1.get("p25v.built") == "1":
         assert grew("p25v.frames") > 0, "no voice frame played"
+
+
+@pytest.mark.feature("p25")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.needs_switch("VFO")
+def test_p25_rx_bench_framer(radio, sdr_bench, pytestconfig):
+    """test_p25_rx_from_bench with the bench's own P25 framer (its p25 mode, one FDMA carrier) in place of a
+    p25tool.py file: the radio must count the frames the bench reports sent (call_frames)"""
+    p25_ready(radio)
+    done = {}
+    v0, v1 = rx_call(radio, sdr_bench, pytestconfig, framer=done)
+
+    def grew(key):
+        return (as_int(v1.get(key)) or 0) - (as_int(v0.get(key)) or 0)
+
+    sent_calls = [c for car in done.get("carriers", []) for c in car.get("call_frames") or []]
+    print(f"\np25 from the bench's framer: bench {sent_calls}; calls {grew('p25.rx_calls')}, voice frames "
+          f"{grew('p25.voice')} ({grew('p25.voice_bad')} bad, {grew('p25.voice_bits')} bits corrected), from "
+          f"{v1.get('p25.src')} to {v1.get('p25.dst')}, RSSI {v1.get('rssi_dbm')} dBm")
+    if len(sent_calls) != 1:
+        skip("bench", f"the bench reports calls {sent_calls or 'none'} (no call_frames: an older gateway)")
+    tg, src, _, sent = sent_calls[0]
+    assert (tg, src) == (RX_TG, RX_SRC), f"the bench sent {src} -> {tg}, asked {RX_SRC} -> {RX_TG}"
+    assert grew("p25.rx_calls") == 1, f"{grew('p25.rx_calls')} receptions counted"
+    assert v1.get("p25.src") == str(RX_SRC) and v1.get("p25.dst") == str(RX_TG), \
+        f"the call {v1.get('p25.src')} -> {v1.get('p25.dst')}, sent {RX_SRC} -> {RX_TG}"
+    assert grew("p25.voice") >= sent - 9, f"{grew('p25.voice')} voice frames of {sent}"
+    assert grew("p25.voice_bad") <= MAX_RX_BAD * grew("p25.voice"), f"{grew('p25.voice_bad')} voice frames bad"
+    assert grew("p25.lc_fail") == 0, f"{grew('p25.lc_fail')} link control failures"
 
 
 PEAK_MIN = 1000         # decoded speech peaks at thousands (test_dmr_voice.py); the test file's at about 15,000
@@ -666,6 +714,17 @@ def test_p25_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
         try:
             radio.wait_for(lambda x: x.get("scan") == kind, 1.0, sections=("features",), what=f"scan={kind}")
             with tempfile.TemporaryDirectory() as tmp, sdr_bench.lease():
+                if framer is not None:
+                    s = RX_PAIRS * 0.36 + 0.2       # RX_PAIRS LDU pairs of 360 ms; the bench counts what went out
+                    tx = sdr_bench.tx_start("p25", mhz, None, max_s=s + 4, seconds=s + 2, voice="pattern", nac=nac,
+                                            calls=[{"freq": mhz, "tg": RX_TG, "src": RX_SRC, "phase": 1,
+                                                    "start_s": 1.0, "s": s}],
+                                            carriers=[{"freq": mhz, "chan": "fdma"}])
+                    done = tx.wait(s + 30) or {}
+                    framer.update(done.get("done", done))
+                    v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1", 3.0, sections=("core", "p25"),
+                                        what="the reception ended")
+                    return v0, v1
                 path, exp = os.path.join(tmp, "call.dibits"), os.path.join(tmp, "call.json")
                 p25tool.run(["gen", path, exp, "--nac", f"{STORED_NAC:x}", "--tg", RX_TG, "--src", RX_SRC,
                              "--pairs", RX_PAIRS, "--lead", 96, "--tail", 48])
