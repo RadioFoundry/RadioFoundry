@@ -626,3 +626,8 @@ source = ["core/debuglink/debuglink_dmrip.c", "core/debuglink/dl_dmrip.c", "core
 [feature.audio_probe]
 switch = "AUDIO_PROBE"
 spec = "docs/spec/usb-audio.md"
+
+[feature.dmr_cold_acq]
+switch = "DMR_COLD_ACQ"
+spec = "docs/spec/hardware-md380.md"
+manual = "With both DMR timeslots already active, power on with a channel selected and verify that the radio joins the call on the selected slot."
