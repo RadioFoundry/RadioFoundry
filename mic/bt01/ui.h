@@ -10,6 +10,7 @@ void ui_poll(void);
 void ui_key(uint8_t k);
 void ui_orient(unsigned o);	// 0 upright, 1 sideways left, 2 sideways right, 3 upside down
 void ui_orient_next(void);
+void ui_installing(void);
 void ui_off(void);
 
 #endif

@@ -11,8 +11,11 @@
 #include "dlink.h"
 #include "ui.h"
 #include "usbdump.h"
+#include "console.h"
 
-#define FW_VERSION	"0.1 test"
+#define FW_STR2(x)	#x
+#define FW_STR(x)	FW_STR2(x)
+#define FW_VERSION	"Alpha " FW_STR(BUILD_NO)	// "Alpha 14": the build number, as the files (BT01_RF_alpha14)
 #define HINT_Y		(LCD_H - 22)
 #define WIDE		(LCD_W > LCD_H)
 #define P(tall, wide)	(WIDE ? (wide) : (tall))
@@ -323,6 +326,16 @@ void ui_poll(void)
 	bool tx = L.ptt || (L.status[3] & 1u) != 0u, rx = L.status[1] != 0u || L.audio;
 	led_set(tx ? 2 : rx ? 1 : 0);
 	amp_set(L.audio && !L.ptt);
+}
+
+// Shown while a new build is copied into place (a second or two), then the mic restarts
+void ui_installing(void)
+{
+	lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
+	const char *t = "Installing update";
+	lcd_text(&font_12x24, (LCD_W - lcd_text_w(&font_12x24, t)) / 2, LCD_H / 2 - 24, t, C_FG, C_BG, 0);
+	t = "Don't turn off";
+	lcd_text(&font_8x16, (LCD_W - lcd_text_w(&font_8x16, t)) / 2, LCD_H / 2 + 8, t, C_DIM, C_BG, 0);
 }
 
 void ui_off(void)

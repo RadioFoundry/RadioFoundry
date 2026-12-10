@@ -293,7 +293,7 @@ void con_init(void)
 	noinit.up_ms = 0;
 	char rc[80];
 	con_reset_cause(rc, sizeof rc);
-	con_log("RadioFoundry BT01 test firmware, build %d (%s %s)", BUILD_NO, __DATE__, __TIME__);
+	con_log("RadioFoundry BT01 test firmware, Alpha %d (%s %s)", BUILD_NO, __DATE__, __TIME__);
 	con_log("reset cause: %s (CTRLSTS %08lX), start %lu since power-on", rc, (unsigned long)rst_flags,
 		(unsigned long)boot_no);
 	print_prev(true);
@@ -346,7 +346,7 @@ static void cmd_ver(void)
 	extern uint32_t _sidata, _sdata, _edata;
 	uint32_t cdd = (uint32_t)&_sidata - 0x08004000u + (uint32_t)((char *)&_edata - (char *)&_sdata);
 	const volatile uint32_t *uid = (const volatile uint32_t *)0x1FFFF7E8u;
-	outf("RadioFoundry BT01 test firmware, build %d, built %s %s\r\n", BUILD_NO, __DATE__, __TIME__);
+	outf("RadioFoundry BT01 test firmware, Alpha %d, built %s %s\r\n", BUILD_NO, __DATE__, __TIME__);
 	outf("program %lu bytes at 0x08004000 (the 16 KB startup program below it is never written)\r\n",
 	     (unsigned long)cdd);
 	outf("chip ID %08lX, unique ID %08lX%08lX%08lX, flash %u KB\r\n", (unsigned long)REG32(0xE0042000u),
@@ -581,7 +581,7 @@ void con_poll(void)
 	}
 	if (open_ev && text_mode) {
 		open_ev = false;
-		outf("\r\n== RadioFoundry BT01 mic, build %d. Type help. ==\r\n", BUILD_NO);
+		outf("\r\n== RadioFoundry BT01 mic, Alpha %d. Type help. ==\r\n", BUILD_NO);
 		replay_end = log_total;
 		replay_at = log_total > LOGN ? log_total - LOGN : 0u;
 		replaying = true;

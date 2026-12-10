@@ -13,6 +13,7 @@
 #include "usbdump.h"
 #include "dlink.h"
 #include "ui.h"
+#include "selfupd.h"
 
 extern noinit_t con_prev;
 extern uint32_t _sidata, _sdata, _edata;
@@ -32,6 +33,7 @@ enum {
 	C_SUPPORT = 0x25, C_HOLD = 0x29, C_BT = 0x2A, C_ERROR = 0xFF,
 	C_TRACE = 0x40,		// the mic's own: the live trace's kinds (bt01_debug.py trace)
 	C_SCREEN = 0x41,	// the mic's own: which way the screen is turned (bt01_debug.py screen)
+	C_UPDATE = 0x42,	// the mic's own: a new build over USB (flash_mic.py; selfupd.c)
 };
 
 // ---- the frame parser ----
@@ -187,6 +189,7 @@ static uint32_t flash_bytes(void)
 static const char *const state_name[] = {"module", "hello", "sync", "run"};
 
 // ---- delayed actions, injected keys, timers ----
+static uint32_t apply_at;
 static uint32_t reboot_at, crash_at, key_busy_until, ptt_until, shot_hold_until, loop_ms, max_gap, starve_ms;
 static uint8_t crash_kind, wdg_kind, inj_key;
 static bool ptt_on, starving;
@@ -226,6 +229,15 @@ void dl_poll(void)
 	if (ptt_on && (int32_t)(now - ptt_until) >= 0) {
 		ptt_on = false;
 		con_log("debug link: injected PTT timed out");
+	}
+	if (apply_at != 0u && (int32_t)(now - apply_at) >= 0) {
+		apply_at = 0;
+		if (L.ptt || !su_ready()) {
+			con_log("debug link: update not installed (%s)", L.ptt ? "PTT" : "not checked");
+		} else {
+			ui_installing();
+			su_apply();		// doesn't return: the mic restarts into the new build
+		}
 	}
 	if (reboot_at != 0u && (int32_t)(now - reboot_at) >= 0) {
 		if (L.ptt) {
@@ -489,7 +501,7 @@ static unsigned handle(uint8_t c, const uint8_t *r, unsigned n, uint8_t *o)
 	case C_VERSION:
 		at = kv(o, at, "proto=1\nview=6\ngit=00000000\nboard=BT01\nfeatures=USB,DEBUGLINK,BT01_MIC\n"
 			"display=%ux%ux16\ninset=0,0,0,0\nuptime_ms=%lu\nreq_max=64\nreply_max=1024\n"
-			"inject_max_ms=10000\nsource=local\nbuild=BT01 mic test firmware build %d, %s %s\n", LCD_W, LCD_H,
+			"inject_max_ms=10000\nsource=local\nbuild=BT01 mic test firmware Alpha %d, %s %s\n", LCD_W, LCD_H,
 			(unsigned long)ms_now, BUILD_NO, __DATE__, __TIME__);
 		return at;
 	case C_DIAG: {
@@ -792,6 +804,33 @@ static unsigned handle(uint8_t c, const uint8_t *r, unsigned n, uint8_t *o)
 		}
 		o[at++] = con_get_trace();
 		return at;
+	case C_UPDATE: {
+		// 0 begin (size, CRC-32), 1 data (offset, bytes), 2 check, 3 install (the UID token, as REBOOT); the reply
+		// carries selfupd's result and the bytes received so far
+		unsigned res = SU_ORDER;
+		if (n == 9u && r[0] == 0u) {
+			res = su_begin(get32(r + 1), get32(r + 5));
+			con_log("debug link: update begins, %lu bytes: %u", (unsigned long)get32(r + 1), res);
+		} else if (n >= 5u && r[0] == 1u) {
+			res = su_data(get32(r + 1), r + 5, n - 5u);
+		} else if (n == 1u && r[0] == 2u) {
+			res = su_check();
+			con_log("debug link: update checked: %u", res);
+		} else if (n == 5u && r[0] == 3u) {
+			if (get32(r + 1) != uid[0] || L.ptt || !su_ready()) {
+				o[0] = ST_REFUSED;
+				return 1;
+			}
+			res = SU_OK;
+			apply_at = ms_now + 300u;
+			con_log("debug link: installing the update in 300 ms");
+		} else {
+			o[0] = ST_BAD_ARG;
+			return 1;
+		}
+		o[at++] = (uint8_t)res;
+		return put32(o, at, su_received());
+	}
 	case C_SCREEN:
 		if (n == 1u) {
 			if (r[0] >= ORIENT_N) {

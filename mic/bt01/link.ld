@@ -26,6 +26,7 @@ SECTIONS
 	.data : {
 		_sdata = .;
 		*(.data*)
+		*(.ramfunc*)	/* code run from RAM: selfupd.c copy_ram */
 		. = ALIGN(4);
 		_edata = .;
 	} > RAM AT > FLASH
