@@ -100,12 +100,14 @@ const at1846s_profile_t gd77_at1846s = {
 	.bw = bw_rows,
 	.bw_len = sizeof(bw_rows) / sizeof(bw_rows[0]),
 	// Reg 0x30: bits 13:12 the bandwidth (00 12.5 kHz, 11 25 kHz), bit 14 xtal_mode, bit 2 pdn_reg, bit 1
-	// chip_cal_en; bit 5 rx_on; transmit sets bits 7:6 (tx_on with bit 7) in both modes
+	// chip_cal_en; bit 5 rx_on; bit 6 tx_on. DMR transmit adds bit 7; FM transmit must not: with bit 7 set the chip's
+	// own modulation is off, and neither the microphone nor the 1750 Hz tone generator reached the air (radio,
+	// 2026-12-10: the tone went out only once bit 7 was cleared while keyed)
 	.ctrl = {
 		[AT1846S_STATE_OFF] = { 0x4006, 0x7006 },
 		[AT1846S_STATE_IDLE] = { 0x4006, 0x7006 },
 		[AT1846S_STATE_RX] = { 0x4026, 0x7026 },
-		[AT1846S_STATE_FM_TX] = { 0x40C6, 0x70C6 },
+		[AT1846S_STATE_FM_TX] = { 0x4046, 0x7046 },
 		[AT1846S_STATE_DMR_TX] = { 0x40C6, 0x70C6 },
 	},
 	.no_mode_tables = true,

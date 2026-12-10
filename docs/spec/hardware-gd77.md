@@ -255,6 +255,13 @@ refuses and the transmit code isn't built. With it `tx()` still refuses unless t
 
 The band split for the path lines is 188.74368 MHz (U). The other band's RX line is held low.
 
+Measured on a radio (2026-12-10, `CONFIG_GD77_TX_DRIVE_PCT=25`, PMR446 channel 7, a PMR radio as the receiver): FM
+transmit keys and releases cleanly and voice from the built-in microphone comes through. AT1846S reg 0x30 bit 7 must
+stay clear for FM transmit (0x4046 / 0x7046): with it set, as for DMR, the carrier went out unmodulated, and the AT1846S
+tone generator's 1750 Hz burst was heard only once the bit was cleared while keyed. Reg 0x3A voice_sel (bits 14:12)
+stays at 100 (the microphone). The programming cable sits in the accessory jack, which also carries the external
+microphone: with it plugged in the built-in microphone is cut off, so test voice transmit with the cable out.
+
 ### 5.5 RF switching order
 
 | To | Steps |
@@ -520,7 +527,7 @@ hiss and no beep, and on a DMR channel the HR_C6000 never synchronized: no slot 
 traffic at -86 to -93 dBm. Driven low over the debug link, the key beeps played (PTC6 at either level), and the
 chip synchronized at once, voice bursts with no CRC error (R, 2026-12-06). The board drives PTC5 high only for FM
 audio, in FM mode while no PCM plays, and low otherwise (`speaker_apply` in `boards/gd77/radio_gd77.c`, also run
-on every mode change), so a beep briefly replaces FM audio. The microphone is on MIC_P (U, section 5.2).
+on every mode change), so a beep briefly replaces FM audio. FM transmit voice from the built-in microphone works (R, 5.4); which codec input carries it (MIC_P, section 5.2) is still U.
 
 The HR_C6000 receives the AT1846S's 450 kHz IF (4:0x01 bits 3-2 = 00). The receive I/Q swap the driver sets by
 default (4:0x01 bit 6) is right on this radio. With I and Q straight the 4FSK symbols come out inverted, and an
@@ -651,7 +658,8 @@ Each needs a radio on the bench.
 | FM receive (AT1846S, HR_C6000 FM path) | written, unverified |
 | Audio: PCM stream, speaker amplifier, beeps (8) | written, host tested (framing), unverified |
 | AT1846S profile, RF switching order, DAC0 ramp (5.1, 5.5) | written, host tested, unverified |
-| Transmit (FM and DMR) | written; refused unless built with `CONFIG_GD77_TX=y` and calibrated |
+| Transmit (FM and DMR) | written; refused unless built with `CONFIG_GD77_TX=y` and calibrated. FM voice transmit verified at the 25 % bench cap (5.4); DMR transmit and power not measured |
+| FM TX tones: 1750 Hz burst, roger beep, Morse, DTMF, DCS turn-off tail (the AT1846S tone generator, `at1846s_tonegen_*`) | written, host tested, unverified; the deviation is the MD-UV380's measured value |
 | DMR receive (interrupts, slot engine, voice port) | written, unverified |
 | DMR voice codec (5.6) | the radio's own codec run in place, merged on the user's machine ([codec-gd77.md](codec-gd77.md)); host checked, unverified |
 | Storage: settings and codeplug on the data flash (6.2), EEPROM read only (6.3) | written, host tested, unverified |

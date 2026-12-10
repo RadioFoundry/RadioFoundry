@@ -136,7 +136,8 @@ static void test_at1846s_profile(void)
 
 	// Reg 0x30 per state
 	CHECK(at1846s_set_state(&dev, AT1846S_STATE_RX) && rf_last(0, 0x30) == 0x4026);
-	CHECK(at1846s_set_state(&dev, AT1846S_STATE_FM_TX) && rf_last(0, 0x30) == 0x40C6);
+	CHECK(at1846s_set_state(&dev, AT1846S_STATE_FM_TX) && rf_last(0, 0x30) == 0x4046);	// bit 7 only for DMR (5.4)
+	CHECK(at1846s_ctrl_value(&dev, AT1846S_BW_25K, AT1846S_STATE_FM_TX) == 0x7046);
 	CHECK(at1846s_ctrl_value(&dev, AT1846S_BW_25K, AT1846S_STATE_RX) == 0x7026);
 	CHECK(at1846s_ctrl_value(&dev, AT1846S_BW_12K5, AT1846S_STATE_DMR_TX) == 0x40C6);
 	CHECK(at1846s_reg05_value(&dev, 170625000) == 0x8643);
