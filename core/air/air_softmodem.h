@@ -148,8 +148,11 @@ bool air_softmodem_rx_hp(air_softmodem_t *m, uint16_t hp_hz);
 // Equalize the tap's path (hal_baseband_t.rx_eq), after rx_open: n taps at the tap's rate, Q14, the board's measured
 // inverse of its receive path, 1 at 1 kHz; tap at is time 0, the taps after it the samples before. NULL: flat. The
 // table is the caller's and must outlive the session. False (nothing changed): more than AIR_SOFTMODEM_EQ_MAX taps,
-// or at out of range
+// at out of range, or the taps' magnitudes summing to 4.0 or more
 bool air_softmodem_rx_eq(air_softmodem_t *m, const int16_t *taps, uint8_t n, uint8_t at);
+// The tap's path as bb gives it (rx_hp_hz, rx_eq), after rx_open: every provider opening a tap's copy calls this, so
+// each gets the same stages
+bool air_softmodem_rx_path(air_softmodem_t *m, const hal_baseband_t *bb);
 // The integrator's leak for a slope tap at rate_hz: the sum loses 1 / 2^leak a sample, the power of two nearest the
 // corner slope_hz asks for. *corner_hz (may be NULL) the corner that gives. 0: no slope, or none in range
 uint8_t air_softmodem_leak(uint32_t rate_hz, uint16_t slope_hz, uint16_t *corner_hz);

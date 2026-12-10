@@ -188,6 +188,30 @@ uint8_t air_softmodem_leak(uint32_t rate_hz, uint16_t slope_hz, uint16_t *corner
 // still sit on the call's first frame
 #define HP_SEARCH_FASTER	3
 
+// The undo's gain for corner hp_hz at rate_hz, 2 pi hp_hz / rate x 4096; 0: out of range
+static uint32_t hp_gain(uint32_t rate_hz, uint16_t hp_hz)
+{
+	uint32_t g;
+
+	if (hp_hz <= AIR_SOFTMODEM_HP_UNDO_HZ || !rate_hz)
+		return 0;
+	g = (uint32_t)(((uint64_t)hp_hz * 6283u * 4096u / 1000u + rate_hz / 2) / rate_hz);
+	return g > HP_GAIN_MAX ? 0 : g;
+}
+
+// An equalizer table the per-sample sum takes: its taps' magnitudes sum to under 2^16 (4.0 in Q14), so the sum over
+// 16-bit samples stays in 32 bits
+static bool eq_ok(const int16_t *taps, uint8_t n, uint8_t at)
+{
+	uint32_t sum = 0;
+
+	if (!n || n > AIR_SOFTMODEM_EQ_MAX || at >= n)
+		return false;
+	for (uint8_t k = 0; k < n; k++)
+		sum += (uint32_t)(taps[k] < 0 ? -taps[k] : taps[k]);
+	return sum < 65536u;
+}
+
 bool air_softmodem_rx_hp(air_softmodem_t *m, uint16_t hp_hz)
 {
 	uint32_t g;
@@ -200,8 +224,8 @@ bool air_softmodem_rx_hp(air_softmodem_t *m, uint16_t hp_hz)
 	if (m->leak)
 		return false;
 	leak = air_softmodem_leak(m->rate_hz, AIR_SOFTMODEM_HP_UNDO_HZ, NULL);
-	g = (uint32_t)(((uint64_t)hp_hz * 6283u * 4096u / 1000u + m->rate_hz / 2) / m->rate_hz);
-	if (leak < LEAK_MIN + HP_SEARCH_FASTER || !g || g > HP_GAIN_MAX || hp_hz <= AIR_SOFTMODEM_HP_UNDO_HZ)
+	g = hp_gain(m->rate_hz, hp_hz);
+	if (leak < LEAK_MIN + HP_SEARCH_FASTER || !g)
 		return false;
 	m->hp_leak = leak;
 	m->hp_gain = (uint16_t)g;
@@ -215,7 +239,7 @@ bool air_softmodem_rx_eq(air_softmodem_t *m, const int16_t *taps, uint8_t n, uin
 		m->eq = NULL;
 		return true;
 	}
-	if (!n || n > AIR_SOFTMODEM_EQ_MAX || at >= n)
+	if (!eq_ok(taps, n, at))
 		return false;
 	memset(m->eq_in, 0, sizeof m->eq_in);
 	m->eq = taps;
@@ -223,6 +247,11 @@ bool air_softmodem_rx_eq(air_softmodem_t *m, const int16_t *taps, uint8_t n, uin
 	m->eq_at = at;
 	m->eq_pos = 0;
 	return true;
+}
+
+bool air_softmodem_rx_path(air_softmodem_t *m, const hal_baseband_t *bb)
+{
+	return air_softmodem_rx_hp(m, bb->rx_hp_hz) && air_softmodem_rx_eq(m, bb->rx_eq, bb->rx_eq_n, bb->rx_eq_at);
 }
 
 uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
@@ -242,10 +271,9 @@ uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 		return 0;
 	lo = bb->rx_lo_hz;
 	below = p->levels == 4 ? 100 : 20;
-	if (bb->rx_hp_hz && (bb->rx_slope_hz || bb->rx_hp_hz <= AIR_SOFTMODEM_HP_UNDO_HZ ||
-			     (uint64_t)bb->rx_hp_hz * 6283u * 4096u / 1000u > (uint64_t)HP_GAIN_MAX * bb->rx_rate_hz))
+	if (bb->rx_hp_hz && (bb->rx_slope_hz || !hp_gain(bb->rx_rate_hz, bb->rx_hp_hz)))
 		return 0;	// as air_softmodem_rx_hp refuses
-	if (bb->rx_eq && (!bb->rx_eq_n || bb->rx_eq_n > AIR_SOFTMODEM_EQ_MAX || bb->rx_eq_at >= bb->rx_eq_n))
+	if (bb->rx_eq && !eq_ok(bb->rx_eq, bb->rx_eq_n, bb->rx_eq_at))
 		return 0;	// as air_softmodem_rx_eq refuses
 	if (bb->rx_slope_hz) {
 		if (!RFOUNDRY_SLOPE_TAP)

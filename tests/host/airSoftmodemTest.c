@@ -698,6 +698,8 @@ static void testEq(void)
 
 	CHECK(!air_softmodem_rx_eq(&m, eq_smear, AIR_SOFTMODEM_EQ_MAX + 1, 0), "too many taps taken");
 	CHECK(!air_softmodem_rx_eq(&m, eq_smear, 7, 7), "time 0 past the taps taken");
+	static const int16_t eq_loud[3] = { -16384, 32767, -16385 };
+	CHECK(!air_softmodem_rx_eq(&m, eq_loud, 3, 1), "taps summing to 4.0 taken: the sum could overflow");
 	air_stream(&p, 0, 11000, 500, 864);
 	modulate(&p, 0);
 	for (uint8_t k = 0; k < 3; k++) {
@@ -723,6 +725,63 @@ static void testEq(void)
 	CHECK(nerr[2] * 10 <= ncmp[2] / 100 + 10 * nerr[0] * 3 / 2, "equalized %u errors, flat %u", nerr[2], nerr[0]);
 }
 
+// A flat tap behind a 100 Hz first-order high-pass (rx_hp_hz): four levels lose their low end, and the undo takes the
+// symbol errors back to a flat tap's. The fit and the undo refuse a corner they can't take
+static void testHp(void)
+{
+	air_profile_t p = p25_air_mode.profile;
+	hal_baseband_t bb;
+	air_softmodem_t m;
+	uint32_t nerr[3], ncmp[3];
+	double rms;
+
+	memset(&bb, 0, sizeof bb);
+	bb.rx_rate_hz = 8000;
+	bb.rx_channels = 1;
+	bb.rx_hi_hz = 3400;
+	bb.rx_start = (bool (*)(void))abort;
+	bb.rx_read = (uint16_t (*)(int16_t *, uint16_t))abort;
+	bb.rx_hp_hz = 100;
+	CHECK(air_softmodem_rx_fit(&p, &bb) != 0, "a 100 Hz corner undone at 8 kHz fits");
+	bb.rx_hp_hz = 200;
+	CHECK(air_softmodem_rx_fit(&p, &bb) == 0, "a 200 Hz corner at 8 kHz: past the undo's gain");
+	bb.rx_hp_hz = AIR_SOFTMODEM_HP_UNDO_HZ;
+	CHECK(air_softmodem_rx_fit(&p, &bb) == 0, "a corner at the undo's own");
+	air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL);
+	CHECK(!air_softmodem_rx_hp(&m, 200) && !air_softmodem_rx_hp(&m, AIR_SOFTMODEM_HP_UNDO_HZ) && m.hp_leak == 0,
+	      "the undo refuses what the fit does");
+
+	air_stream(&p, 0, 11000, 500, 864);
+	modulate(&p, 0);
+	for (uint8_t k = 0; k < 3; k++) {
+		sample_tap(8000, 17, 3600, 2000, 400, 300);
+		if (k) {
+			double a = exp(-2 * M_PI * 100 / 8000), xp = tap[0], yp = 0;
+
+			for (uint32_t i = 0; i < tap_n; i++) {
+				double y = a * (yp + tap[i] - xp);
+
+				xp = tap[i];
+				yp = y;
+				tap[i] = (int16_t)lround(y);
+			}
+		}
+		air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL);
+		CHECK(air_softmodem_rx_hp(&m, k == 2 ? 100 : 0), "undo refused");
+		out_reset();
+		feed(&m, 8000, 0, tap_n, 256);
+		// Through the high-pass alone the sync may not be found at all: every symbol counts as lost
+		if (!compare(&p, 500, 864, &nerr[k], &ncmp[k], &rms)) {
+			CHECK(k == 1, "hp %u: no sync", k);
+			nerr[k] = ncmp[k] = 10500;
+		}
+		printf("  %s: symbol errors %u of %u (%.2f %%)\n", k == 0 ? "flat tap" : k == 1 ? "100 Hz high-pass" : "high-pass undone",
+		       nerr[k], ncmp[k], ncmp[k] ? 100.0 * nerr[k] / ncmp[k] : 0);
+	}
+	CHECK(nerr[1] > 4 * (nerr[0] + 5), "the high-pass costs little: %u against %u", nerr[1], nerr[0]);
+	CHECK(nerr[2] * 10 <= ncmp[2] / 100 + 10 * nerr[0] * 3 / 2, "undone %u errors, flat %u", nerr[2], nerr[0]);
+}
+
 int main(void)
 {
 	testFit();
@@ -734,6 +793,7 @@ int main(void)
 	testCall();
 	testHole();
 	testEq();
+	testHp();
 	printf("airSoftmodemTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

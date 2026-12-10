@@ -209,10 +209,10 @@ bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const 
 		m->lf_odd = (uint8_t)(m->lf_step == 2 && (bb->tx_lf_at & 1u));
 		m->lead = (uint8_t)(m->lead + bb->tx_lf_at / m->lf_step);
 	}
-	// The high-pass corner's integrator: 2 pi fc / symbol rate a symbol, Q16 (41175 = 2 pi x 65536 / 10, fc in 0.1 Hz)
+	// The high-pass corner's integrator: 2 pi fc / symbol rate a symbol, Q16 (41178 = 2 pi x 65536 / 10, fc in 0.1 Hz)
 	if (bb->tx_hp_dhz) {
-		m->hp_k = (uint16_t)div_round(41175 * (int64_t)bb->tx_hp_dhz, p->sym_rate);
-		m->hp_leak = (uint16_t)div_round(41175 * (int64_t)bb->tx_hp_hold_dhz, p->sym_rate);
+		m->hp_k = (uint16_t)div_round(41178 * (int64_t)bb->tx_hp_dhz, p->sym_rate);
+		m->hp_leak = (uint16_t)div_round(41178 * (int64_t)bb->tx_hp_hold_dhz, p->sym_rate);
 	}
 	return true;
 }

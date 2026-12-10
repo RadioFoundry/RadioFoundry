@@ -85,7 +85,7 @@ typedef struct hrc7000_air {
 	const hrc7000_dmr_ops_t *ops;
 	hrc7000_air_buf_t *buf;
 	air_softmodem_t *sm;
-	const hal_baseband_t *tap_desc;	// the copy's path as the board gives it (its equalizer), NULL: flat
+	const hal_baseband_t *tap_desc;	// the copy's path as the board gives it (rx_hp_hz, rx_eq), NULL: flat
 
 	// The receive copy (a tap or a session's receiver)
 	bool tap;		// the hal_baseband_t tap is open (no session)

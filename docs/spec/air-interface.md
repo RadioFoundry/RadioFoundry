@@ -140,7 +140,8 @@ never taken as known: the level is tracked.
 
 A receive path that loses the top of the band (a steep filter just past the tap's `rx_hi_hz`) smears each symbol into
 the next. The board gives its measured inverse as `rx_eq`: up to `AIR_SOFTMODEM_EQ_MAX` (8) taps at the tap's rate,
-Q14, 1 at 1 kHz, tap `rx_eq_at` time 0. The table stays fixed for the board, as `tx_eq` does for transmit.
+Q14, 1 at 1 kHz, tap `rx_eq_at` time 0, the taps' magnitudes summing to under 4.0. The table stays fixed for the
+board, as `tx_eq` does for transmit.
 
 A transmit tap names its path's low end for the soft modem to undo: high-pass corners within a few milliseconds by a
 low-end filter on the symbol levels (`tx_lf`), and one first-order corner with a longer time constant (an AC-coupled
