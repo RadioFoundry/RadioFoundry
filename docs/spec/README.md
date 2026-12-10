@@ -79,6 +79,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [nand-sectors.md](nand-sectors.md) | NOR-like 4 KB sectors over NAND, for the settings store on NAND radios |
 | [nand-blocks.md](nand-blocks.md) | A large block-mapped device over NAND, for the ID database: copies in address order, 2 bytes of RAM per 128 KB |
 | [spi-nand-lut.md](spi-nand-lut.md) | The factory block map over an SPI NAND, for reading factory data |
+| [spi-nand-bbt.md](spi-nand-bbt.md) | A per-block bad-block substitution table over an SPI NAND, for reading factory data |
 
 ## Codecs
 

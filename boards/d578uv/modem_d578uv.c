@@ -264,7 +264,8 @@ static bool cal_current(uint32_t base)
 {
 	uint8_t m[8];
 
-	if (!d578uv_nand_read(base + CAL_MARKS, m, sizeof(m)))
+	// Through the bad-block table (d578uv_nand_read_factory, spi-nand-bbt.md)
+	if (!d578uv_nand_read_factory(base + CAL_MARKS, m, sizeof(m)))
 		return false;
 	bool superseded = m[0] == 0xAA && m[1] == 0xAA && m[2] == 0x55 && m[3] == 0x55;
 	bool written = m[4] == 0x55 && m[5] == 0x55 && m[6] == 0xAA && m[7] == 0xAA;
@@ -319,7 +320,7 @@ static void cal_values(void)
 	uint8_t v[sizeof(cal_audio_default)];
 	uint32_t base = !d578uv_nand_ready() ? 0 : cal_current(CAL_A) ? CAL_A : cal_current(CAL_B) ? CAL_B : 0;
 
-	if (base == 0 || !d578uv_nand_read_any(base + CAL_AUDIO, v, sizeof(v), NULL))
+	if (base == 0 || !d578uv_nand_read_factory_any(base + CAL_AUDIO, v, sizeof(v), NULL))
 		memcpy(v, cal_audio_default, sizeof(v));
 	static const uint8_t cal_at[4] = { 1, 2, 4, 0 };	// codec_writes' index of each calibrated level
 	for (int i = 0; i < 4; i++)
@@ -329,11 +330,11 @@ static void cal_values(void)
 #endif
 	memcpy(spk_gain, &v[CAL_SPK], sizeof(spk_gain));
 	memcpy(mic_gain, &v[CAL_MIC], sizeof(mic_gain));
-	if (base == 0 || !d578uv_nand_read_any(base + CAL_OFFSET, dmr_offset, sizeof(dmr_offset), NULL))
+	if (base == 0 || !d578uv_nand_read_factory_any(base + CAL_OFFSET, dmr_offset, sizeof(dmr_offset), NULL))
 		memcpy(dmr_offset, cal_offset_default, sizeof(dmr_offset));
 	for (int b = 0; b < 2; b++) {
 		uint8_t m[CAL_MOD_WORD + 2];
-		bool ok = base != 0 && d578uv_nand_read_any(base + (b ? CAL_MOD_UHF : CAL_MOD_VHF), m, sizeof(m), NULL);
+		bool ok = base != 0 && d578uv_nand_read_factory_any(base + (b ? CAL_MOD_UHF : CAL_MOD_VHF), m, sizeof(m), NULL);
 		mod_word[b] = 0;
 		if (!ok)
 			continue;
