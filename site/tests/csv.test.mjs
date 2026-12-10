@@ -117,6 +117,31 @@ test("a partial file changes only its columns", () => {
 	assert.equal(ch.power, 9);
 });
 
+test("a new channel without a TX frequency in the file transmits where it listens, or not at all", () => {
+	// no TX column: simplex on the row's frequency, never the blank channel's default
+	let m = empty();
+	let r = importTable(m, "Name,RX Frequency\nCalling,145.500\n");
+	assert.equal(r.added, 1);
+	assert.equal(m.channels[0].rxHz, 145500000);
+	assert.equal(m.channels[0].txHz, 145500000);
+	assert.equal(m.channels[0].rxOnly, false);
+	// a TX cell that is empty or can't be read: listed, and the channel is receive only
+	for (const cell of ["", "abc"]) {
+		m = empty();
+		r = importTable(m, `Name,RX Frequency,TX Frequency,RX Only\nCalling,145.500,${cell},No\n`);
+		assert.deepEqual(r.problems.map((p) => [p.code, !!p.skipped]), [["bad_freq", false]]);
+		assert.equal(m.channels[0].txHz, 145500000);
+		assert.equal(m.channels[0].rxOnly, true);
+	}
+	// an existing channel keeps its TX frequency either way
+	m = empty();
+	const ch = newChannel({ number: 1, name: "Rpt", rxHz: 444000000, txHz: 449000000 });
+	m.channels.push(ch);
+	importTable(m, "Name,RX Frequency,TX Frequency\nRpt,444.1,\n");
+	assert.equal(ch.txHz, 449000000);
+	assert.equal(ch.rxOnly, false);
+});
+
 test("references by name, '#n' for duplicate names, and problems for unknown ones", () => {
 	const m = empty();
 	const c1 = newChannel({ number: 1, name: "Same" }), c2 = newChannel({ number: 2, name: "Same" }), c3 = newChannel({ number: 3, name: "Other" });

@@ -51,7 +51,7 @@ typedef enum { DB25D_CAL_NONE, DB25D_CAL_FLASH, DB25D_CAL_NAND } db25d_cal_sourc
 // Which copy the stock rule picks: "TUNE" and the higher save counter. Either pointer may be NULL; only the first 8
 // bytes are read
 db25d_cal_source_t db25d_cal_choose(const uint8_t *flash_copy, const uint8_t *nand_copy);
-// Reads NAND main-area bytes (db25d_nand_read)
+// Reads NAND main-area bytes (nand_store_read)
 typedef bool (*db25d_cal_read_fn)(uint32_t addr, void *buf, uint32_t len);
 // Copy the chosen page (DB25D_CAL_LEN bytes) into RAM. Either argument may be NULL. A NAND copy that wins on its header
 // but can't be read whole gives way to the flash copy. False if neither copy is usable
@@ -117,24 +117,11 @@ static inline uint32_t db25d_dmr_off_at_us(uint8_t lead)
 // 1920, far above every stock area and below the stock firmware's scratch blocks at the top of the chip
 #define DB25D_NAND_RFOUNDRY_FIRST	1920u
 #define DB25D_NAND_RFOUNDRY_BLOCKS	32u
+// The lock, the reads and the core's storage (board.flash = nand_store_flash, hardware-db25d.md 6.6) are the shared
+// store's (drivers/flash/nand_store); this file sets the bus up and gives it the geometry and the map
+#include "flash/nand_store/nand_store.h"
 bool db25d_nand_init(void);
-bool db25d_nand_ready(void);
-uint16_t db25d_nand_id(void);		// manufacturer << 8 | device, 0 if nothing answered
 uint32_t db25d_nand_corrected(void);	// pages read with corrected bit errors
-bool db25d_nand_read(uint32_t addr, void *buf, uint32_t len);
-// The NAND's mutex (recursive): taken by every function here, and by the storage around each whole operation
-void db25d_nand_lock(void);
-void db25d_nand_unlock(void);
-// CONFIG_NAND_STORAGE: RadioFoundry's range for the sector layer, and how many programs and erases the chip reported failed
-extern const nand_dev_t db25d_nand_dev;
-uint32_t db25d_nand_program_fails(void);
-
-// --- Data flash (flash_db25d.c, hardware-db25d.md 6.6; CONFIG_NAND_STORAGE): the core's storage as 4 KB sectors
-// over RadioFoundry's NAND range ---
-extern hal_flash_t db25d_flash;
-// Mount the sector layer (after db25d_nand_init). False leaves db25d_flash with size 0: nothing is stored
-bool db25d_flash_init(void);
-void db25d_flash_stats(nand_sectors_stats_t *st);
 
 // --- Diagnostics (diag_db25d.c) ---
 uint32_t db25d_input_raw(void);		// the last key scan before debouncing
