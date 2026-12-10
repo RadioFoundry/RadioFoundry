@@ -103,7 +103,7 @@ static void forget(void)
 	memset(cache_c, 0xFF, sizeof cache_c);
 }
 
-static void centred(int id, const font_t *f, int y, const char *s, color_t fg)
+static void centered(int id, const font_t *f, int y, const char *s, color_t fg)
 {
 	int w = lcd_text_w(f, s);
 	if (w > LCD_W) {
@@ -159,7 +159,7 @@ static void boot_screen(void)
 		lcd_text(&font_16x32, x, y, "Radio", C_AMBER, C_BG, 0);
 		lcd_text(&font_16x32, x + w1, y, "Foundry", C_FG, C_BG, 0);
 		lcd_fill(x, y + 36, w, 2, C_ORANGE);
-		centred(F_MODE, &font_8x16, P(196, 144), "BT01 mic firmware " FW_VERSION, C_DIM);
+		centered(F_MODE, &font_8x16, P(196, 144), "BT01 mic firmware " FW_VERSION, C_DIM);
 		lcd_fill(0, HINT_Y, LCD_W, 22, C_HINT_BG);
 		boot_drawn = true;
 		home_drawn = false;
@@ -178,11 +178,11 @@ static void boot_screen(void)
 		snprintf(s, sizeof s, "Checking data %u/%u", L.sync_done, L.sync_total);
 		break;
 	}
-	centred(F_BOOT1, &font_8x16, P(244, 180), s, c);
+	centered(F_BOOT1, &font_8x16, P(244, 180), s, c);
 	snprintf(s, sizeof s, "%s%s%s", L.module ? L.module_ver : "", systick_ok ? "" : "  (timer polled)",
 		 hclk_hz == 120000000u ? "" : "  (no crystal: 8 MHz)");
-	centred(F_BOOT2, &font_8x16, P(268, 198), s, C_DIM);
-	centred(F_USB, &font_8x16, P(220, 162), usb_status(), usb_status_good() ? C_RX : C_FOCUS);
+	centered(F_BOOT2, &font_8x16, P(268, 198), s, C_DIM);
+	centered(F_USB, &font_8x16, P(220, 162), usb_status(), usb_status_good() ? C_RX : C_FOCUS);
 	hint_bar(last_key ? "" : WIDE ? "Hold power 1 s: off" : "Hold power: off", "");
 	if (last_key) {
 		char k[24];

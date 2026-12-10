@@ -59,7 +59,7 @@ int lcd_text(const font_t *f, int x, int y, const char *s, color_t fg, color_t b
 // The same, padded with background to exactly w pixels (a field that is redrawn in place)
 void lcd_field(const font_t *f, int x, int y, int w, const char *s, color_t fg, color_t bg);
 int lcd_text_w(const font_t *f, const char *s);
-// A pill: a rounded box of height h with the text centred in it; its width
+// A pill: a rounded box of height h with the text centered in it; its width
 int lcd_pill(const font_t *f, int x, int y, int h, int pad, const char *s, color_t fg, color_t bg, color_t under);
 
 #endif

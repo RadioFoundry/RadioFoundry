@@ -388,7 +388,7 @@ void hw_init(void)
 	pin_mode(GPIOC, 5, PM_PULL);		// PTT
 	nr_pins();			// the noise-reduction chip's bus, idle low (nr.c)
 	pin_mode(GPIOC, 13, PM_PULL);
-	// (the LED keeps its start-up colour until the screen code takes it over)
+	// (the LED keeps its start-up color until the screen code takes it over)
 
 	adc_init();
 

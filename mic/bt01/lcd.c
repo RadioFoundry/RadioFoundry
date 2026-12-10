@@ -197,7 +197,7 @@ void lcd_fill(int x, int y, int w, int h, color_t c)
 }
 
 // RadioFoundry's mark, as core/ui/ui_screens.c draws it (same project, MIT): a hexagon with a skyline behind a
-// handheld radio, signal arcs either side of its antenna, from shapes on a 1024 grid, so no bitmap. Colour panels only
+// handheld radio, signal arcs either side of its antenna, from shapes on a 1024 grid, so no bitmap. Color panels only
 static const color_t M_ORANGE = RGB565(242, 96, 31), M_SKY = RGB565(203, 74, 24), M_CREAM = RGB565(255, 243, 220),
 	M_BROWN = RGB565(59, 23, 9), M_AMBER = RGB565(255, 179, 71), M_PEACH = RGB565(255, 217, 168);
 
@@ -211,7 +211,7 @@ static bool in_rrect(int px_, int py, int x, int y, int w, int h, int r)
 	return (px_ - cx) * (px_ - cx) + (py - cy) * (py - cy) <= r * r;
 }
 
-// The colour at one point of the 1024 grid, or -1 outside the hexagon
+// The color at one point of the 1024 grid, or -1 outside the hexagon
 static int mark_color(int X, int Y)
 {
 	int ax = X > 512 ? X - 512 : 512 - X, ay = Y > 512 ? Y - 512 : 512 - Y;
@@ -256,7 +256,7 @@ static int mark_color(int X, int Y)
 	return M_ORANGE;
 }
 
-// The mark, r = the hexagon's radius in pixels (1.73 r wide, 2 r tall), centred on cx, cy: one window, streamed
+// The mark, r = the hexagon's radius in pixels (1.73 r wide, 2 r tall), centered on cx, cy: one window, streamed
 void lcd_mark(int cx, int cy, int r, color_t bg)
 {
 	window(cx - r, cy - r, 2 * r, 2 * r);

@@ -57,7 +57,7 @@ all work [live]. Memory reads are limited to flash, RAM, ID/option bytes and NVI
 | USB | PA11/PA12, USB full speed device | [fw] |
 | Keys | matrix PB4-7 (shared with display data) × PC0-5, PC13; PTT PC5 (low = pressed); side keys PF1-3 on an ADC (PA6); power key PA0 | [fw] |
 | Power latch | PA15 (high = stay on) | [fw] |
-| LED | PC12, two colours (high = red, low = green, input = off) | [fw] |
+| LED | PC12, two colors (high = red, low = green, input = off) | [fw] |
 | Speaker amp | PA8 (low = on) | [stock] |
 | Audio enable | PA13 | [stock] |
 | Noise-reduction chip | In the microphone's path: no voice leaves the mic until it is woken and put in transmit mode. Bit-banged I2C, PC6 clock, PC7 data, address 0x78, both lines low when idle; PC8 (pulled down) high while the chip is awake, so a sleeping chip reads low until woken. Single-byte commands: 0x51 wake (twice, 50 ms apart), 0x50 sleep, 0x10+n level, transmit 0x25 on / 0x26 off, receive 0x23 on / 0x24 off, each mode command twice 1 ms apart. It acknowledges every write (`nr.c`) | [stock] [live] |
