@@ -811,14 +811,15 @@ static void volume(uint8_t percent)
 static bool cal_read(uint32_t off, void *buf, uint32_t len)
 {
 	// The factory wrote the calibration's first page with the chip's ECC off: it reads back as an ECC failure
-	// (measured on a radio, both blocks), so the failure is passed on
-	return cal_base != 0 && d578uv_nand_read_any(cal_base + off, buf, len, NULL);
+	// (measured on a radio, both blocks), so the failure is passed on. Through the bad-block table
+	// (d578uv_nand_read_factory_any, spi-nand-bbt.md)
+	return cal_base != 0 && d578uv_nand_read_factory_any(cal_base + off, buf, len, NULL);
 }
 
 static bool cal_current(uint32_t base)
 {
 	uint8_t m[8];
-	if (!d578uv_nand_read(base + CAL_MARKS, m, sizeof(m))) {
+	if (!d578uv_nand_read_factory(base + CAL_MARKS, m, sizeof(m))) {
 		return false;
 	}
 	bool superseded = m[0] == 0xAA && m[1] == 0xAA && m[2] == 0x55 && m[3] == 0x55;
