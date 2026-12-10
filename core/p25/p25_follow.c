@@ -7,8 +7,9 @@
 
 #include <string.h>
 
-// It sits in memory the caller places, with the engine; the tightest radio lends both from its vocoder
-_Static_assert(sizeof(p25_follow_t) <= 480, "the trunking follower grew past its budget");
+// It sits in memory the caller places, with the engine; the tightest radio lends both from its vocoder. The budget is
+// the 32-bit radios': a host build's three pointers take 4 bytes more each
+_Static_assert(sizeof(p25_follow_t) <= 480 + 3 * (sizeof(void *) - 4), "the trunking follower grew past its budget");
 
 #define IDEN_VALID	0x01
 #define IDEN_PROG	0x02	// programmed: never replaced off air
@@ -20,7 +21,7 @@ _Static_assert(sizeof(p25_follow_t) <= 480, "the trunking follower grew past its
 
 enum { PH_DWELL, PH_IDENT, PH_BACKOFF };
 // Why a voice channel is left
-enum { LEAVE_TERM, LEAVE_ENC, LEAVE_OTHER };
+enum { LEAVE_TERM, LEAVE_ENC, LEAVE_DEAD, LEAVE_OTHER };
 
 static bool elapsed(uint32_t now, uint32_t since, uint32_t ms)
 {
@@ -154,14 +155,36 @@ static void cc_learn(p25_follow_t *f, uint16_t ch)
 // ── Hunt ──
 static void hunt_try(p25_follow_t *f, uint32_t now);
 
+// In a hunt's first pass the last good control channel is looked at again every P25_FOLLOW_BACK_EVERY others: one look
+// at it is easily missed (a fade, a key-up nearby), and the rest of the list can take ten seconds. Later passes are
+// plain, so a radio that left its site searches the others at full speed
+static bool look_back(const p25_follow_t *f)
+{
+	return f->backoff == P25_FOLLOW_BACKOFF_MS && f->others >= P25_FOLLOW_BACK_EVERY && f->good < cc_count(f) &&
+	       f->tried < cc_count(f) && f->view.cc != f->good && cc_hz(f, f->good) != 0;
+}
+
 static void hunt_next(p25_follow_t *f, uint32_t now)
 {
 	uint8_t n = cc_count(f);
 
+	if (f->resume != 0xFF && n) {
+		// The last good one did not answer this time either: on with the pass
+		f->view.cc = f->resume < n ? f->resume : 0;
+		f->resume = 0xFF;
+		f->others = 0;
+		hunt_try(f, now);
+		return;
+	}
 	f->tried++;
 	if (!n)
 		return;
+	f->others = f->view.cc == f->good ? 0 : f->others + 1;
 	f->view.cc = (uint8_t)(f->view.cc + 1 >= n ? 0 : f->view.cc + 1);
+	if (look_back(f)) {
+		f->resume = f->view.cc;
+		f->view.cc = f->good;
+	}
 	hunt_try(f, now);
 }
 
@@ -198,6 +221,8 @@ static void acc_lost(p25_follow_t *f);
 static void hunt_start(p25_follow_t *f, uint32_t now)
 {
 	acc_lost(f);
+	f->resume = 0xFF;
+	f->others = 0;
 	f->view.state = P25_FOLLOW_HUNT;
 	count(&f->view.hunts);
 	f->t_nocc = now;
@@ -209,6 +234,7 @@ static void hunt_start(p25_follow_t *f, uint32_t now)
 
 static void accept(p25_follow_t *f, uint16_t nac, uint32_t now)
 {
+	f->resume = 0xFF;
 	f->view.state = P25_FOLLOW_CONTROL;
 	f->view.nac = nac;
 	f->view.fallback = false;
@@ -265,6 +291,12 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 		// we don't hold (its answer to our request is acc_grant's), or another unit with our identity
 		return false;
 	}
+	// A channel granted that was silent when followed (the site keeps granting or updating a call we can't hear: a
+	// stale grant, or a transmitter out of reach): not again for a while, then one more look
+	if (f->left_dead && ch == f->left_ch && tg == f->left_tg && !elapsed(now, f->t_left, P25_FOLLOW_DEAD_MS)) {
+		refuse(f, P25_REFUSE_DEAD, tg);
+		return false;
+	}
 	// The call just left on its terminator: its updates go on a little while, and so do the grants of our own call
 	// (we talked, the site repeats them). An encrypted call skipped: its grants repeated and its updates (which carry
 	// no service options) are skipped for as long as they come
@@ -310,15 +342,16 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 // not joined again on its updates
 static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
 {
-	bool keep = why == LEAVE_TERM || why == LEAVE_ENC;
+	bool keep = why == LEAVE_TERM || why == LEAVE_ENC || why == LEAVE_DEAD;
 
-	if (!f->view.unit_call && f->cfg->hold_ms && why != LEAVE_ENC) {
+	if (!f->view.unit_call && f->cfg->hold_ms && why != LEAVE_ENC && why != LEAVE_DEAD) {
 		f->hold_tg = f->view.tg;
 		f->t_hold = now;
 	}
 	f->left_tg = keep ? f->view.tg : 0;
 	f->left_ch = keep ? f->left_ch : 0;
 	f->left_enc = why == LEAVE_ENC;
+	f->left_dead = why == LEAVE_DEAD;
 	f->t_left = now;
 	f->view.cc = f->good;
 	f->view.cc_hz = cc_hz(f, f->good);
@@ -777,7 +810,7 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 	f->cfg = cfg;
 	f->hooks = hooks;
 	f->ctx = ctx;
-	f->good = 0xFF;
+	f->good = f->resume = 0xFF;
 	f->view.wacn = UINT32_MAX;
 	f->view.sysid = UINT16_MAX;
 	f->view.rfss = f->view.site = 0xFF;
@@ -892,9 +925,14 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 		if (p25_block_get(u->air, 0, blk) < 0) {
 			f->view.crc_fail++;
 		} else if (p25_mbt_parse(blk, &h)) {
-			// Explicit status is validated before entering the common identity path.
+			// The status packets are decoded and validated before the common identity path; any other is counted
+			// only. A good header on the control channel held is the channel heard, as a block is: on a site whose
+			// signaling is mostly multi-block, counting only single blocks let a second pass without one and the
+			// control channel was taken as lost
 			count(&f->view.mbt);
 			f->view.mbt_op = h.opcode;
+			if (f->view.state == P25_FOLLOW_CONTROL && u->nac == f->view.nac)
+				f->t_good = now;
 			if (p25_mbt_status(u, blk)) {
 				f->view.blocks++;
 				on_block(f, blk, u->nac, now);
@@ -984,8 +1022,9 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
 				leave(f, LEAVE_OTHER, now);
 			}
 		} else if (elapsed(now, f->t_good, c->voice_lost_ms ? c->voice_lost_ms : P25_FOLLOW_VOICE_LOST_MS)) {
+			// Nothing at all since the receiver got there (t_good moves only with a voice unit): a silent channel
 			count(&f->view.voice_lost);
-			leave(f, LEAVE_OTHER, now);
+			leave(f, f->t_good == f->t_call ? LEAVE_DEAD : LEAVE_OTHER, now);
 		} else if (elapsed(now, f->t_call, c->call_max_ms ? c->call_max_ms : P25_FOLLOW_CALL_MAX_MS)) {
 			leave(f, LEAVE_OTHER, now);
 		}

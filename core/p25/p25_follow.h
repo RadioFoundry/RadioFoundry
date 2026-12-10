@@ -26,9 +26,13 @@
 // Timers, ms
 #define P25_FOLLOW_DWELL_MS	600	// a control channel candidate with nothing decoded: the next
 #define P25_FOLLOW_ID_MS	4000	// ... with signaling but not yet the system's identity
-#define P25_FOLLOW_CC_LOST_MS	1000	// nothing decoded on the control channel held: hunt again
+#define P25_FOLLOW_CC_LOST_MS	3000	// nothing decoded on the control channel held: hunt again (a weak one still
+					// decoding most blocks can go a second without one)
+#define P25_FOLLOW_BACK_EVERY	2	// in a hunt's first pass, the last good one is looked at again after this many others
 #define P25_FOLLOW_BACKOFF_MS	2000	// after a pass with no control channel, the wait on the first, doubled each pass
 #define P25_FOLLOW_BACKOFF_MAX	30000
+#define P25_FOLLOW_DEAD_MS	10000	// a granted channel with no voice at all while there: its grants and updates
+					// (same channel and group) not followed again for this long
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
 #define P25_FOLLOW_VOICE_LOST_MS 1000	// defaults for the cfg's 0
 #define P25_FOLLOW_CALL_MAX_MS	120000
@@ -115,6 +119,7 @@ enum {
 	P25_REFUSE_ENC,		// encrypted, and cfg says skip
 	P25_REFUSE_TDMA,	// a two-slot (TDMA) voice channel: not playable here
 	P25_REFUSE_NO_IDEN,	// its channel identifier is not known (yet)
+	P25_REFUSE_DEAD,	// its channel was silent when followed: not again for P25_FOLLOW_DEAD_MS
 };
 // Registration and affiliation (view.reg)
 enum {
@@ -221,7 +226,10 @@ typedef struct {
 	uint8_t good;		// the last control channel that answered, 0xFF none
 	uint8_t tried;		// candidates tried in this pass
 	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
+	uint8_t resume;		// looking at the last good one again in a pass: the candidate to go on with, 0xFF not
+	uint8_t others;		// candidates tried since the last good one was
 	bool left_enc;		// left_ch / left_tg is an encrypted call skipped
+	bool left_dead;		// ... a channel that was silent (P25_FOLLOW_DEAD_MS)
 	bool tuning;		// a tune was asked: units are of the old channel until p25_follow_retuned
 	bool have_id;		// the candidate's system identity matched
 	volatile uint8_t seq;	// odd while view is written
