@@ -81,6 +81,7 @@ const board_t board = {
 	// No thresholds until the battery channel's scale is measured (power_gd77.c)
 	.battery_low_mv = 0,
 	.battery_critical_mv = 0,
+	.rssi_full_dbm = -82,	// the AT1846S reading stops at 70 (hardware-gd77.md 5.1)
 };
 
 // The power hold first, so the radio stays on once the knob is let go; then every other pin, then the clocks. A
