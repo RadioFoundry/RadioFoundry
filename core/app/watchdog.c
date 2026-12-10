@@ -41,6 +41,19 @@ void watchdog_kick(uint32_t now_ms)
 	st.last_fed_ms = now_ms;
 }
 
+uint32_t watchdog_rest_ms(uint32_t now_ms)
+{
+	if (!st.seen) {
+		return 0;
+	}
+	uint32_t out = now_ms - st.last_idle_ms;
+	if (out < WATCHDOG_REST_FROM_MS) {
+		return 0;
+	}
+	uint32_t rest = out / 50u;
+	return rest > WATCHDOG_REST_MAX_MS ? WATCHDOG_REST_MAX_MS : rest;
+}
+
 bool watchdog_hung(uint32_t now_ms, uint32_t timeout_ms)
 {
 	if (!st.seen || st.starving || timeout_ms == 0) {

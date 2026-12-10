@@ -355,7 +355,7 @@ static void test_am_channel(void)
 {
 	start();
 	// Position 0: Tower 118.100, an FM channel in the codeplug, received in AM
-	CHECK(sm.view.am && hw.am && hw.rx_hz == 118100000 && hw.am_bw == RADIO_BW_25K);
+	CHECK(sm.view.am && !sm.view.am_fault && hw.am && hw.rx_hz == 118100000 && hw.am_bw == RADIO_BW_25K);
 	CHECK(hw.am_calls >= 1);
 	CHECK(sm.view.ch.mode == RADIO_MODE_FM);	// the channel itself stays as stored
 
@@ -464,7 +464,7 @@ static void test_board_refuses(void)
 	hw.am_refuse = true;
 	req(RREQ_ZONE_POS, 1);	// ATIS: the board can't, so FM as before, and still no transmit
 	run(50);
-	CHECK(!sm.view.am && hw.rx_hz == 127850000);
+	CHECK(!sm.view.am && sm.view.am_fault && hw.rx_hz == 127850000);
 	ptt(true);
 	CHECK(sm.view.tx_deny == TXDENY_AM && hw.tx_calls == 0);
 	ptt(false);
