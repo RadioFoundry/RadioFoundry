@@ -193,13 +193,14 @@ The module carries the mic's audio over its own Bluetooth voice link to its code
 in and gives out as analog. The radio opens and closes that link; the mic never does. What works on the AT-D578UVIII
 Plus (bench and on air, 446.000 FM to a DM-32):
 
-- **Mic to radio: open.** At the mic's PTT press the radio sends `AT+AUDIO=1` (if the link isn't open) and
-  `AT+MICEN=1`; at its release `AT+MICEN=0`, and `AT+AUDIO=0` 12 s after the last voice. The module answers, but its
-  audio doesn't reach the transmitter: with the radio's wired hand mic unplugged, a far radio hears only a quiet
-  carrier. Voice heard in earlier tests came from the wired hand mic on the bench, which stays live during a BT01
-  key-up; with a raised FM mic level it also fed a nearby radio's speaker back into a howl. Chip 0's GPIO0 (the mic
-  mute) set during the key-up silences the hand mic and leaves nothing. The RF chip's mic level reading (chip 0
-  register 0x64) doesn't see the module either. Where the module's audio enters the radio is the open question.
+- **Mic to radio.** At the mic's PTT press the radio sends `AT+AUDIO=1` (if the link isn't open) and `AT+MICEN=1`;
+  at its release `AT+MICEN=0`, and `AT+AUDIO=0` 12 s after the last voice. On an FM channel the radio sends the mic
+  only the 16-byte 5A status (byte 3 bit 0 set while transmitting), as a stock radio does: no 58 call frame and no
+  5E state frame. With the 58 and 5E at the press the mic sends only hiss over the link, no voice (bench: 0 of 5
+  presses with voice); without them its voice goes out (5 of 5, repeated). A press right after the mic restarts
+  could carry voice either way, which hid the cause for a while. A DMR transmission still sends the 58 and 5E for
+  the mic's call screen. Tested with the BT01's stock firmware 1.03, wired hand mic unplugged, 446.000 FM to a
+  DM-32 and an SDR.
 - **Radio to mic.** While a signal plays with a BT01 linked: chip 1's GPIO7 sends the received audio to the module,
   the shift register's receive audio gate (0x40) is off, and the radio's own speaker stays off. The mic gets
   `AT+AUDIO=1`, `AT+SPKEN=1` and the tunnel frame `5B 01`, which turns its speaker amplifier on; after the signal
