@@ -2760,6 +2760,46 @@ static void testPrivacy(void)
 }
 #endif
 
+#if CONFIG_NXDN_TEXT
+#include "radio/nxdn_text.h"
+
+static void testNxdnTextProfile(void)
+{
+	uint8_t payload[RADIO_NXDN_TEXT_MAX + sizeof nxdn_text_prefix + 1];
+
+	memcpy(payload, nxdn_text_prefix, sizeof nxdn_text_prefix);
+	memset(payload + sizeof nxdn_text_prefix, ' ', sizeof payload - sizeof nxdn_text_prefix);
+	CHECK(nxdn_text_payload_valid(payload, sizeof payload - 1));
+	CHECK(!nxdn_text_payload_valid(payload, sizeof payload));
+	CHECK(!nxdn_text_payload_valid(payload, sizeof nxdn_text_prefix));
+	payload[sizeof nxdn_text_prefix] = 0x7F;
+	CHECK(!nxdn_text_payload_valid(payload, sizeof nxdn_text_prefix + 1));
+	payload[0] = 0x06;
+	payload[sizeof nxdn_text_prefix] = 'A';
+	CHECK(!nxdn_text_payload_valid(payload, sizeof nxdn_text_prefix + 1));
+}
+
+static void testCombinedInbox(void)
+{
+	uint16_t first = sms_inbox_add_nxdn(309, 100, "first");
+	uint16_t second = sms_inbox_add_nxdn(310, 200, "second");
+	dmrDataMessage_t message;
+
+	CHECK(sms_inbox_handle(0) == second && sms_inbox_handle(1) == first);
+	CHECK(sms_inbox_get(first, &message) && message.format == SMS_INBOX_NXDN_FORMAT &&
+	      message.src == 309 && strcmp(message.text, "first") == 0);
+	int unread = sms_inbox_total(true);
+	sms_inbox_mark_read(first);
+	CHECK(sms_inbox_total(true) == unread - 1);
+	CHECK(sms_inbox_delete(second) && !sms_inbox_get(second, &message));
+	for (uint16_t i = 0; i < DMR_DATA_INBOX_SIZE; i++)
+		sms_inbox_add_nxdn(309, 300 + i, "replacement");
+	CHECK(sms_inbox_total(false) == DMR_DATA_INBOX_SIZE && sms_inbox_count() == 0 &&
+	      !sms_inbox_get(first, &message));
+	CHECK(!sms_inbox_get(0, &message) && sms_inbox_get(sms_inbox_handle(0), &message));
+}
+#endif
+
 int main(void)
 {
 	testNoRate34();
@@ -2811,6 +2851,10 @@ int main(void)
 	testTmsOff();
 #endif
 
+#if CONFIG_NXDN_TEXT
+	testNxdnTextProfile();
+	testCombinedInbox();
+#endif
 	printf(failures ? "# FAILED (%d failures)\n" : "# PASSED (%d failures)\n", failures);
 	return failures ? 1 : 0;
 }

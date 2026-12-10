@@ -27,8 +27,11 @@
 
 // With P25 or NXDN the task also runs the air tap's poll, and the framer and the mode's receive hooks under it: an
 // NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, 1568 bytes at worst (make
-// stack-check, the AT32 build). With the overhead and margin, 478 words, 8 bytes to spare
-#if CONFIG_AIR
+// stack-check, the AT32 build). With NXDN data enabled that chain reaches 1664 bytes. Allow 128 more bytes
+// for the modem task in both builds, with matching space in each board's RTOS heap.
+#if CONFIG_NXDN_DATA
+#define MODEM_TASK_STACK	510
+#elif CONFIG_AIR
 #define MODEM_TASK_STACK	478
 #else
 #define MODEM_TASK_STACK	288

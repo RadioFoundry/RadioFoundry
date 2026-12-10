@@ -231,7 +231,8 @@ static void act_item(uint16_t i, ui_item_t *it)
 		break;
 	case A_MESSAGE:
 		sb_str(&b, TR(WORD_MESSAGE, "Message"));
-		if (!(feats() & UI_FEAT_SMS))
+		if (!(feats() & UI_FEAT_SMS) &&
+		    !(CONFIG_NXDN_TEXT && ui_view()->ch.mode == RADIO_MODE_NXDN))
 			it->flags |= UI_ITEM_DIM;
 		break;
 	case A_CHECK:
@@ -276,6 +277,28 @@ static void act_item(uint16_t i, ui_item_t *it)
 	}
 }
 
+#if CONFIG_NXDN_TEXT
+static bool nxdn_sms_target_valid(const ui_target_t *target)
+{
+	if (target->id && target->id <= (target->group ? UINT16_MAX : RADIO_NXDN_UNIT_MAX))
+		return true;
+	ui_toast(TR(MSG_TOAST_INVALID_NXDN_ID, "Invalid NXDN target ID"));
+	return false;
+}
+
+static bool nxdn_sms_reply_valid(const ui_target_t *target, bool nxdn)
+{
+	if (!nxdn_sms_target_valid(target))
+		return false;
+	if (nxdn)
+		return true;
+	static char why[40];
+
+	ui_toast(ui_deny_text(ui_view(), TXDENY_NOT_DMR, why, sizeof why));
+	return false;
+}
+
+#endif
 // The channel can send DMR data now (packet: text, else signaling); otherwise the reason is shown, as PTT shows it, and
 // nothing is sent: never a "No answer" for a send that didn't go. buf: the caller's toast buffer (static)
 static bool data_ready(bool packet, char *buf, size_t len)
@@ -314,6 +337,15 @@ static void act_select(uint16_t i, bool hold)
 		ui_talk(&ui_target, true);
 		break;
 	case A_MESSAGE:
+#if CONFIG_NXDN_TEXT
+		if (ui_view()->ch.mode == RADIO_MODE_NXDN) {
+			if (ui_target.group && ui_target.id == 0xFFFFFFu)
+				ui_target.id = UINT16_MAX;	// codeplug AllCall uses the DMR ID width
+			if (nxdn_sms_target_valid(&ui_target))
+				ui_push(SCR_COMPOSE, 2);
+			break;
+		}
+#endif
 		if (!(feats() & UI_FEAT_SMS))
 			ui_toast(TR(WHY_MESSAGES_NOT_IN_BUILD, "Messages: not in this build"));
 		else if (data_ready(true, msg, sizeof msg))
@@ -417,9 +449,21 @@ static bool aprs_composing;
 #if CONFIG_APRS_AFSK
 static void ui_text_open_to(char *target, uint8_t max);
 #endif
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_NXDN_TEXT
 static void ui_text_open_message(bool aprs);
 #endif
+#if CONFIG_NXDN_TEXT
+static bool nxdn_composing;
+#endif
+
+static bool compose_nxdn(void)
+{
+#if CONFIG_NXDN_TEXT
+	return nxdn_composing;
+#else
+	return false;
+#endif
+}
 static bool compose_aprs(void) { return aprs_composing; }
 
 void ui_aprs_compose(const char *call)
@@ -459,7 +503,7 @@ static void compose_item(uint16_t i, ui_item_t *it)
 	}
 }
 
-static void send_text(const char *text, bool aprs, int reply_index)
+static void send_text(const char *text, bool aprs, bool nxdn, int reply_index)
 {
 	static char msg[40];
 	char name[24];
@@ -477,10 +521,23 @@ static void send_text(const char *text, bool aprs, int reply_index)
 	} else {
 		ui_sb_target(name, sizeof name, &ui_target);
 	}
+#if CONFIG_NXDN_TEXT
+	bool nxdn_channel = ui_view()->ch.mode == RADIO_MODE_NXDN;
+	if (!aprs && nxdn_channel &&
+	    (reply_index >= 0 ? !nxdn_sms_reply_valid(&ui_target, nxdn) :
+	     nxdn && !nxdn_sms_target_valid(&ui_target)))
+		return;
+	if (!aprs && (nxdn ? !nxdn_channel : !data_ready(true, msg, sizeof msg)))
+#else
+	(void)nxdn;
 	if (!aprs && !data_ready(true, msg, sizeof msg))
+#endif
 		return;	// the channel changed since the message was opened
 	bool sent = aprs ? ui_svc_aprs_send_message(aprs_to, text, aprs_message_flags) :
 		reply_index >= 0 ? ui_svc_msg_reply((uint16_t)reply_index, text) :
+#if CONFIG_NXDN_TEXT
+		nxdn ? ui_svc_nxdn_send(ui_target.id, ui_target.group, text) :
+#endif
 		ui_svc_msg_send(ui_target.id, ui_target.group, text);
 	if (!sent) {
 		ui_toast(TR(MSG_TOAST_SEND_FAILED, "Couldn't send: try again"));
@@ -508,10 +565,10 @@ static void compose_select(uint16_t i, bool hold)
 	}
 	if (i < CANNED_N) {
 		bool aprs = compose_aprs();
-		send_text(tr(canned[i]), aprs, -1);
+		send_text(tr(canned[i]), aprs, compose_nxdn(), -1);
 	}
 	else if (i == CANNED_N) {
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_NXDN_TEXT
 		ui_text_open_message(compose_aprs());
 	#endif
 	} else if (compose_aprs()) {
@@ -532,6 +589,9 @@ static const char *compose_title(void)
 static void compose_enter(void)
 {
 	aprs_composing = ui_frame()->arg == 1u;
+#if CONFIG_NXDN_TEXT
+	nxdn_composing = ui_frame()->arg == 2u;
+#endif
 	str_copy(aprs_to, sizeof aprs_to, compose_aprs() ? aprs_compose_to : "");
 	aprs_compose_to[0] = 0;
 	aprs_message_flags = APRS_MSG_ACK;
@@ -770,7 +830,15 @@ static bool aprs_new_available(void)
 
 static uint16_t msgs_count(void)
 {
-	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
+	uint16_t n = ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
+#if CONFIG_NXDN_TEXT
+	uint16_t dst;
+	bool group;
+
+	if (ui_view()->ch.mode == RADIO_MODE_NXDN && ui_svc_nxdn_target(&dst, &group))
+		n++;
+#endif
+	return n;
 }
 
 // Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
@@ -799,11 +867,21 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
 		*aprs = take_aprs;
 		*index = take_aprs ? a++ : d++;
 	}
+#if CONFIG_NXDN_TEXT
+	if (!*aprs)
+		*index = ui_svc_msg_handle(*index);
+#endif
 	return true;
 }
 
 static void msgs_item(uint16_t i, ui_item_t *it)
 {
+#if CONFIG_NXDN_TEXT
+	if (i == ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u)) {
+		str_copy(it->label, sizeof it->label, TR(MSG_ROW_WRITE, "Write..."));
+		return;
+	}
+#endif
 	uint16_t dmr_count = ui_svc_msg_count();
 	uint16_t aprs_count = ui_svc_aprs_msg_count();
 	if (aprs_new_available() && i == dmr_count + aprs_count) {
@@ -851,6 +929,19 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 static void msgs_select(uint16_t i, bool hold)
 {
 	(void)hold;
+#if CONFIG_NXDN_TEXT
+	uint16_t dst;
+	bool group;
+
+	if (i == ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u) &&
+	    ui_view()->ch.mode == RADIO_MODE_NXDN && ui_svc_nxdn_target(&dst, &group)) {
+		memset(&ui_target, 0, sizeof ui_target);
+		ui_target.id = dst;
+		ui_target.group = group;
+		ui_push(SCR_COMPOSE, 2);
+		return;
+	}
+#endif
 	if (aprs_new_available() && i == ui_svc_msg_count() + ui_svc_aprs_msg_count())
 		ui_aprs_compose("");
 	else {
@@ -861,7 +952,7 @@ static void msgs_select(uint16_t i, bool hold)
 	}
 }
 
-static void msg_target_of(uint16_t i, ui_target_t *t)
+static bool msg_target_of(uint16_t i, ui_target_t *t)
 {
 	ui_msg_t m;
 	memset(t, 0, sizeof *t);
@@ -869,7 +960,31 @@ static void msg_target_of(uint16_t i, ui_target_t *t)
 		t->id = m.src;
 		strcpy(t->name, m.name);
 		t->saved = m.name[0] != 0;
+#if CONFIG_NXDN_TEXT
+		return m.nxdn;
+#endif
 	}
+	return false;
+}
+
+static void msg_reply_context(uint16_t index)
+{
+	ui_target_t target;
+	bool nxdn = msg_target_of(index, &target);
+
+#if CONFIG_NXDN_TEXT
+	if (!target.id)
+		return;
+	if (ui_view()->ch.mode == RADIO_MODE_NXDN) {
+		if (nxdn_sms_reply_valid(&target, nxdn)) {
+			ui_target = target;
+			ui_push(SCR_COMPOSE, 2);
+		}
+		return;
+	}
+#endif
+	if (!nxdn)
+		ui_open_actions(&target);
 }
 
 static void msgs_context(uint16_t i)
@@ -884,9 +999,7 @@ static void msgs_context(uint16_t i)
 			ui_aprs_compose(m.from);
 		return;
 	}
-	ui_target_t t;
-	msg_target_of(index, &t);
-	ui_open_actions(&t);
+	msg_reply_context(index);
 }
 
 static const ui_scr_def_t messages_screen = {
@@ -942,9 +1055,15 @@ static void msg_item(uint16_t i, ui_item_t *it)
 		TRN(MSG_ROW_CALL, "Call"), TRN(MSG_ROW_DELETE, "Delete") };
 	uint8_t a = msg_action(i);
 	str_copy(it->label, sizeof it->label, tr(names[a]));
-	if ((a == MV_REPLY_OK || a == MV_REPLY_WAY) && !message_aprs() && !(feats() & UI_FEAT_SMS))
+	bool nxdn = false;
+#if CONFIG_NXDN_TEXT
+	static ui_msg_t message;
+	nxdn = !message_aprs() && ui_svc_msg_get(message_index(), &message) && message.nxdn;
+#endif
+	if ((a == MV_REPLY_OK || a == MV_REPLY_WAY) && !message_aprs() &&
+	    (nxdn ? ui_view()->ch.mode != RADIO_MODE_NXDN : !(feats() & UI_FEAT_SMS)))
 		it->flags |= UI_ITEM_DIM;
-	if (a == MV_CALL && message_aprs())
+	if (a == MV_CALL && (message_aprs() || nxdn))
 		it->flags |= UI_ITEM_DIM;
 }
 
@@ -957,8 +1076,7 @@ static void msg_select(uint16_t i, bool hold)
 		return;
 	}
 	i = a;
-	if (!message_aprs())
-		msg_target_of(message_index(), &ui_target);
+	bool nxdn = !message_aprs() && msg_target_of(message_index(), &ui_target);
 	switch (i) {
 	case MV_REPLY_OK:
 	case MV_REPLY_WAY:
@@ -967,14 +1085,14 @@ static void msg_select(uint16_t i, bool hold)
 			if (ui_svc_aprs_msg(message_aprs_index(), &m, false)) {
 				str_copy(aprs_to, sizeof aprs_to, m.from);
 				aprs_message_flags = APRS_MSG_ACK;
-				send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), true, -1);
+				send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), true, false, -1);
 			}
-		} else {
-			send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), false, message_index());
+		} else if (!CONFIG_NXDN_TEXT || (ui_target.id && (!nxdn || ui_view()->ch.mode == RADIO_MODE_NXDN))) {
+			send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), false, nxdn, message_index());
 		}
 		break;
 	case MV_CALL:
-		if (!message_aprs())
+		if (!message_aprs() && !nxdn && ui_target.id)
 			ui_talk(&ui_target, false);
 		break;
 	case MV_DELETE:
@@ -996,8 +1114,7 @@ static bool msg_target(uint16_t i, ui_target_t *t)
 	(void)i;
 	if (message_aprs())
 		return false;
-	msg_target_of(message_index(), t);
-	return t->id != 0;
+	return !msg_target_of(message_index(), t) && t->id != 0;
 }
 
 static void msg_context(uint16_t i)
@@ -1008,9 +1125,7 @@ static void msg_context(uint16_t i)
 		if (ui_svc_aprs_msg(message_aprs_index(), &m, false))
 			ui_aprs_compose(m.from);
 	} else {
-		ui_target_t t;
-		msg_target_of(message_index(), &t);
-		ui_open_actions(&t);
+		msg_reply_context(message_index());
 	}
 }
 
@@ -2122,7 +2237,7 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 }
 #endif
 
-#if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE
+#if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_NXDN_TEXT || CONFIG_SATELLITE_TLE
 // ======================= Text entry: keypad letters (ui.md 2.1) =======================
 // Phone keypad: in ABC / abc, 2-9 cycle their letters, the digit, then the letters in the other case (ABC: A B C 2 a b
 // c); 1 cycles punctuation and 0 a space, 0 and a few signs (+, 0 and a few signs where * is the space). The same key
@@ -2178,17 +2293,18 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
 	ui_push(screen, 0);
 }
 
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_NXDN_TEXT
 static void message_text_kept(void)
 {
 	if (message_buffer[0] != '\0')
-		send_text(message_buffer, compose_aprs(), -1);
+		send_text(message_buffer, compose_aprs(), compose_nxdn(), -1);
 }
 
 static void ui_text_open_message(bool aprs)
 {
 	message_buffer[0] = '\0';
-	text_open(message_buffer, aprs ? APRS_MSG_TEXT_MAX : UI_MSG_TEXT_MAX, SCR_MESSAGE_TEXT);
+	text_open(message_buffer, aprs ? APRS_MSG_TEXT_MAX :
+		  compose_nxdn() ? UI_MSG_NXDN_MAX : UI_MSG_TEXT_MAX, SCR_MESSAGE_TEXT);
 	text_done = message_text_kept;
 }
 #endif
@@ -2430,7 +2546,7 @@ static const ui_scr_def_t aprs_to_screen = {
 };
 #endif
 
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_NXDN_TEXT
 static const ui_scr_def_t message_text_screen = {
 	.name = "message-text", .flags = 0, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
 };
@@ -7547,7 +7663,7 @@ static const char *set_why_not(const set_item_t *s)
 			feats() & UI_FEAT_EMERGENCY ? NULL :
 				TR(WHY_EMERGENCY_NOT_IN_BUILD, "Emergency: not in this build");
 	case UI_SET_MESSAGE_TONE:
-		return (feats() & UI_FEAT_SMS) || CONFIG_APRS_AFSK ? NULL :
+		return (feats() & UI_FEAT_SMS) || CONFIG_APRS_AFSK || CONFIG_NXDN_TEXT ? NULL :
 			TR(WHY_MESSAGES_NOT_IN_BUILD, "Messages: not in this build");
 	case UI_SET_MASTER_POWER:
 		return board.power_count > 1 ? NULL : TR(SET_WHY_ONE_POWER_LEVEL, "This radio has one power level");
@@ -8293,7 +8409,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_APRS_AFSK
 	[SCR_APRS_TO] = &aprs_to_screen,
 #endif
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_NXDN_TEXT
 	[SCR_MESSAGE_TEXT] = &message_text_screen,
 #endif
 #if CONFIG_CHANNEL_LIST

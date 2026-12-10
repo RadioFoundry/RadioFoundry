@@ -471,6 +471,18 @@ transmission until burst off, `max_ms` or the TX time-out (see [radio-features.m
 
 Ops 15-18 last until the channel changes (`dmr.target_manual`); in the DMR VFO ops 15 and 16 set the VFO's own target, which is kept. Unavailable ops answer UNAVAILABLE.
 
+#### NXDN text
+
+With [NXDN text](nxdn-text.md) enabled, use RADIO operation 44 with 1–100 printable ASCII
+bytes in the request. The firmware adds the Kenwood prefix. The host command is
+`rfoundry_debug.py radio nxdn-text "MESSAGE"`. The request uses the active channel's destination.
+`OK` means queued. `BAD_ARG` means invalid text, `BUSY` means no request slot, and `UNAVAILABLE` means the
+feature is disabled.
+
+| Key in the `nxdn` view | Meaning |
+|---|---|
+| `nxdn.data_tx` | 0 idle, 1 sending, 2 burst complete, 3 refused or aborted, 4 queued. Completion describes local transmission. |
+
 ### 3.9 INFO_CHIP
 
 INFO_CHIP, READ_MEM (3.10) and REBOOT (3.11) go through `board.system` (`hal/hal_system.h`). The fields, ranges and
