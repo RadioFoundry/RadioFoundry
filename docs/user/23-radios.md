@@ -825,7 +825,7 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
   left with DMR on. The AT32 image has it. RadioFoundry decodes the receive audio itself and doesn't use
   the radio's APRS add-on board.
 - The backlight has five levels: **Brightness** picks one per 20 % (10-20 % the dimmest,
-  90-100 % the brightest). By default it dims after 30 s and never goes off (**Backlight Dim/Off** 30s/dim). RadioFoundry doesn't control the status light yet, so its colors don't follow the radio's manual.
+  90-100 % the brightest). By default it stays on: it runs from vehicle power, so there is no battery to save (**Backlight Dim/Off** Never). RadioFoundry doesn't control the status light yet, so its colors don't follow the radio's manual.
 - The hotspot, single frequency repeating, privacy, the USB network and zone sharing are left out: the
   radio's memory is too small for all of them, and the vocoder runs in the DMR chip, out of the processor's reach.
 - NXDN ([NXDN channels](07-channels-zones-vfo.md#nxdn-channels)) receives and transmits voice: the DMR chip

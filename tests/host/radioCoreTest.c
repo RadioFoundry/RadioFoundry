@@ -5799,6 +5799,22 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_get(UI_SET_KEY_TONES) == 1 && ui_svc_setting_get(UI_SET_TONE_VOLUME) == 7);
 	CHECK(ui_svc_setting_get(UI_SET_TOT_S) == 90 && ui_svc_setting_get(UI_SET_BACKLIGHT_S) == 20);
 	CHECK(ui_svc_setting_get(UI_SET_BATTERY_SAVER) == 1);
+	// The defaults a radio starts from (radio_settings_default): a radio on vehicle power (CAP_NO_BATTERY) leaves its
+	// screen on, because it is read at a glance while driving and has no battery to save; a handheld dims after 30 s
+	// and goes dark after 2 minutes
+	uint32_t caps_was = board.caps;
+	radio_settings_t def;
+	board.caps = caps_was & ~(uint32_t)CAP_NO_BATTERY;
+	radio_settings_default(&def);
+	CHECK(def.backlight_dim_s == 30 && def.backlight_off_s == 120);
+	// The menu shows a handheld's pair as its dim time, and a mobile's as "Never" (0)
+	board.caps = caps_was | CAP_NO_BATTERY;
+	radio_settings_default(&def);
+	CHECK(def.backlight_dim_s == 0 && def.backlight_off_s == 0);
+	// Never dims and never goes dark: full brightness however long the radio sits untouched
+	CHECK(batt_backlight_pct(100, def.backlight_dim_s, def.backlight_off_s, 0xFFFFFFFFu, BATT_OK) == 100);
+	board.caps = caps_was;
+
 	// Backlight (EP): > 0 dims then goes off at 4x, 0 always on, < 0 dims after -value and never goes off
 	static const struct { int32_t v; uint16_t dim, off; int32_t back; } bl[] = {
 		{ 30, 30, 120, 30 }, { 0, 0, 0, 0 }, { -30, 30, 0, -30 },
