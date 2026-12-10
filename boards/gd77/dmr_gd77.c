@@ -449,10 +449,24 @@ const hal_dmr_modem_t gd77_dmr = {
 //
 // All of it unverified on this radio: every fit carries AIR_FIT_UNTESTED
 
-// The FM copy's band (no tap of the board's own: the copy serves sessions only)
+// The FM copy's band. The copy serves sessions only, which read it inside hrc6000_air.c, so there is no tap to start;
+// the soft modem's fit still asks for the two functions: without them a session only transmits
+static bool no_tap_start(void)
+{
+	return false;
+}
+
+static uint16_t no_tap_read(int16_t *buf, uint16_t max)
+{
+	(void)buf;
+	(void)max;
+	return 0;
+}
+
 static const hal_baseband_t copy_band = {
 	.rx_rate_hz = HRC6000_AIR_COPY_HZ, .rx_channels = 1, .rx_lo_hz = HRC6000_AIR_COPY_LO_HZ,
 	.rx_hi_hz = HRC6000_AIR_COPY_HI_HZ, .rx_counts_per_khz = HRC6000_AIR_COPY_COUNTS_PER_KHZ,
+	.rx_start = no_tap_start, .rx_read = no_tap_read,
 };
 
 static void air_event(const air_event_t *ev, void *ctx)
