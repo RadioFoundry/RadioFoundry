@@ -106,9 +106,9 @@ static void test_addr_conformance(void)
 		"ABCDEFGHIJ",	// reject-ten-chars
 	};
 	static const struct { const char *hex, *text; m17_addr_cat_t cat; } dec[] = {
-		{ "ee6b28001311", "#ABC", M17_ADDR_CAT_HASH },		// callsign/decode/hash-abc
-		{ "ee6b28000001", "#A", M17_ADDR_CAT_HASH },		// callsign/decode/hash-min
-		{ "f46108ffffff", "#........", M17_ADDR_CAT_HASH },	// callsign/decode/hash-max
+		{ "ee6b28001311", "#ABC", M17_ADDR_CAT_EXTENDED },		// callsign/decode/hash-abc
+		{ "ee6b28000001", "#A", M17_ADDR_CAT_EXTENDED },		// callsign/decode/hash-min
+		{ "f46108ffffff", "#........", M17_ADDR_CAT_EXTENDED },	// callsign/decode/hash-max
 		{ "ee6b27ffffff", ".........", M17_ADDR_CAT_STANDARD },	// callsign/decode/standard-max
 		{ "000000000001", "A", M17_ADDR_CAT_STANDARD },		// callsign/decode/shortest-a
 		{ "000000000000", NULL, M17_ADDR_CAT_RESERVED },	// callsign/decode/reserved-zero

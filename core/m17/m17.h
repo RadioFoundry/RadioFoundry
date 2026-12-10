@@ -130,8 +130,8 @@ uint16_t m17_puncture_drop_last(const uint8_t *pat, uint8_t plen, const uint8_t 
 typedef enum {
 	M17_ADDR_CAT_RESERVED,		// 0 and 40^9
 	M17_ADDR_CAT_STANDARD,		// a callsign, 1 to 40^9 - 1
-	M17_ADDR_CAT_HASH,		// "#" and 1-8 characters; a destination only
-	M17_ADDR_CAT_EXTENDED,		// the rest below broadcast
+	M17_ADDR_CAT_EXTENDED,		// 40^9 + 1 up to broadcast; its first 40^8 - 1 values are hash addresses ("#" and 1-8
+					// characters, a destination only), the rest undefined
 	M17_ADDR_CAT_BROADCAST,		// 0xFFFFFFFFFFFF, "@ALL"
 } m17_addr_cat_t;
 

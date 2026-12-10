@@ -1106,7 +1106,7 @@ scheduling, and flash stalls. See [m17.md](m17.md).
 **18.4 M17 addresses from 40^9 up are not base-40 text.**
 Symptom: a destination `#ABC` (a room) showed as the callsign `ABC`. Cause: the decoder read every value as nine
 base-40 digits, but 40^9 and above are hash, reserved and extended addresses (M17 A.3). Rule: classify with
-`m17_addr_category` first. Only the standard category and the hash category (shown with a leading `#`) have text; a
+`m17_addr_category` first. Only the standard category and the hash addresses inside the extended one (shown with a leading `#`) have text; a
 hash address is never a source, so an own or received SRC goes through `m17_addr_encode_station` or a standard check
 ([m17.md](m17.md#7-addresses-callsigns)).
 
