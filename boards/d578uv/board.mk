@@ -19,8 +19,8 @@ MCU_DEFS   += $(D578UV_DEFS)
 # spare. Start: a zone edit's write-back down to a NAND sector write, 2292 (maximal), 660 words
 MCU_DEFS   += -DRADIO_TASK_STACK=660 -DHOSTLINK_TASK_STACK=612 -DUI_TASK_STACK_WORDS=484 -DSTART_TASK_STACK=660
 MCU_DEFS   += -DINPUT_TASK_STACK=180 -DUSB_TASK_STACK=216
-# The debug log ring (core/debuglink/dlog.h): 768 B, about 11 lines, for RAM
-MCU_DEFS   += -DDLOG_RING_BYTES=768
+# Keep a shorter debug log when NXDN data needs RAM for its receive mailbox and modem stack.
+MCU_DEFS   += -DDLOG_RING_BYTES=$(if $(filter y,$(CONFIG_NXDN_DATA)),256,768)
 # NXDN's receive filter in the soft modem (core/air/air_softmodem.h), on here first
 MCU_DEFS   += -DAIR_SOFTMODEM_NXDN_RX=1
 BOARD_DIRS := boards/d578uv drivers/display/st7735 drivers/flash/spi_nand drivers/input/quadrature drivers/modem/sct drivers/audio/sample_tap \

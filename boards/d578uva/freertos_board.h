@@ -15,7 +15,12 @@
 // share send: 21 KB keeps about 3.1 KB, above the 2 KB tests/hil/test_task_stacks.py asks for, with 1 KB to spare
 // until a radio measures it
 #undef configTOTAL_HEAP_SIZE
+#if CONFIG_NXDN_DATA
+// Pay for the larger modem task stack out of main RAM.
+#define configTOTAL_HEAP_SIZE	(21 * 1024 + 128)
+#else
 #define configTOTAL_HEAP_SIZE	(21 * 1024)
+#endif
 #elif CONFIG_DMR
 // 256 bytes less than the GD32's: this platform's GPS task stack is 320 bytes smaller (platform/at32f43x/gps_uart:
 // hardware floating point), so the heap still has about 60 bytes more spare than the GD32 sizing gives this build

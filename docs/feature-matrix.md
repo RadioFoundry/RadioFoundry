@@ -373,14 +373,15 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 
 ### NXDN data transport builds
 
-Paired default firmware builds at `6ea24a3c` change only `CONFIG_NXDN_DATA`. They use Arm GCC 13.3.1 and C-SKY
-GCC 14.2.0. The figures are linker `FLASH` and `RAM` usage in bytes, with enabled minus disabled in parentheses.
+Paired default firmware builds change only `CONFIG_NXDN_DATA`. The baseline is `6ea24a3c`, with the two D578
+targets remeasured after their RAM and stack adjustments. The builds use Arm GCC 13.3.1 and C-SKY GCC 14.2.0.
+The figures are linker `FLASH` and `RAM` usage in bytes, with enabled minus disabled in parentheses.
 Other linker regions had the same reported usage in each pair. Pass means the image built and `make stack-check` passed.
 
 | Board | Flash off | Flash on (delta) | RAM off | RAM on (delta) | Checks off / on |
 |---|---:|---:|---:|---:|---|
-| `d578uv` | 483,912 | 485,928 (+2,016) | 97,824 | 98,160 (+336) | Pass / RAM over by 128 B |
-| `d578uva` | 590,696 | 592,856 (+2,160) | 124,104 | 124,440 (+336) | Pass / modem stack short by 88 B |
+| `d578uv` | 483,952 | 485,888 (+1,936) | 97,824 | 97,776 (-48) | Pass / Pass |
+| `d578uva` | 590,724 | 592,900 (+2,176) | 124,104 | 124,568 (+464) | Pass / Pass |
 | `db25d` | 738,600 | 740,912 (+2,312) | 172,456 | 173,704 (+1,248) | Pass / Pass |
 | `dm1701` | 714,264 | 716,280 (+2,016) | 124,720 | 125,056 (+336) | Pass / Pass |
 | `dm1801pro` | 745,508 | 747,824 (+2,316) | 167,008 | 168,256 (+1,248) | Pass / Pass |
@@ -390,9 +391,11 @@ Other linker regions had the same reported usage in each pair. Pass means the im
 | `mduv380` | 715,636 | 717,652 (+2,016) | 125,400 | 125,736 (+336) | Pass / Pass |
 | `rt10` | 511,776 | 514,088 (+2,312) | 126,952 | 128,200 (+1,248) | Pass / Pass |
 
-The `d578uv` enabled figures are linker diagnostics from a failed link. On `d578uva`, the image links and the
-stack check reports an 88-byte shortfall against the required modem-task margin. `md380` and `gd88b` were excluded
-because their firmware does not implement NXDN.
+With data enabled, both D578 targets add 128 bytes to the modem stack and the FreeRTOS heap that backs it.
+`d578uv` offsets that cost and the receive mailbox by reducing its debug-log ring from 768 to 256 bytes.
+The enabled default builds leave 256 bytes of main RAM on `d578uv` and 6,232 bytes on `d578uva`.
+The maximal builds also pass with data enabled, leaving 24 and 5,576 bytes of main RAM, respectively.
+`md380` and `gd88b` were excluded because their firmware does not implement NXDN.
 
 ## DMR data
 
