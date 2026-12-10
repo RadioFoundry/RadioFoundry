@@ -381,6 +381,23 @@ static void test_sync_late_mi(void)
 		dmrAesCallSync(v, &pos, &entry, &st);
 		CHECK(entry.mi == 0, "key ID 9: no MI");
 	}
+
+	// Burst F naming the short AES-256 ID 0x05: the provisioned 0x25 key, as with a PI header
+	dmrAesStateInit(&st);
+	dmrAesSetKey(&st, 0, DMR_AES_ALG_AES256, 1, key);
+	got_at = -1;
+	for (unsigned n = 0; n < N_BCAP1 && got_at < 0; n++) {
+		uint8_t v[27];
+		struct dmr_crypt_pos pos = { .alg = 0x05, .key_id = 1, .superframe = n / 6,
+					     .voice_index = (uint8_t)(n % 6) };
+
+		hex(BCAP1[n], v, 27);
+		dmrAesCallSync(v, &pos, &entry, &st);
+		if (entry.mi != 0)
+			got_at = (int)n;
+	}
+	CHECK(got_at >= 0 && entry.alg == DMR_AES_ALG_AES256 && entry.key_id == 1,
+	      "ALG 0x05: MI at burst %d, alg 0x%02X", got_at, entry.alg);
 }
 
 // A call with its MI: a burst placed where its field isn't is moved to the one place it is, once the call's field has

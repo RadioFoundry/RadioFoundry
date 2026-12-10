@@ -496,6 +496,14 @@ int8_t dmrAesFindKey(const dmrAesState_t *st, uint8_t alg, uint8_t key_id)
 	return -1;
 }
 
+// A received call's algorithm as the keys hold it. Some senders put the short ALG value in their PI header or burst F.
+// Only RX aliases it: provisioned keys and our PI headers keep the full AES-256 ID, and unrelated algorithms still
+// fail closed
+static uint8_t rx_alg(uint8_t alg)
+{
+	return alg == 0x05 ? DMR_AES_ALG_AES256 : alg;
+}
+
 // The cached IV made that of superframe sf of the call with this MI
 static void iv_at(dmrAesState_t *st, uint32_t mi, uint32_t sf)
 {
@@ -523,10 +531,7 @@ bool dmrAesCallHook(uint8_t ambe27[27], const struct dmr_crypt_pos *pos, bool tx
 	if (st == NULL || pos == NULL || pos->voice_index >= 6 || pos->superframe >= DMR_AES_SF_MAX)
 		return false;
 
-	// Some senders put the short ALG value in their PI header. Only RX aliases it: provisioned keys and our PI
-	// headers keep the full AES-256 ID, and unrelated algorithms still fail closed.
-	uint8_t alg = !tx && pos->alg == 0x05 ? DMR_AES_ALG_AES256 : pos->alg;
-	int8_t slot = dmrAesFindKey(st, alg, pos->key_id);
+	int8_t slot = dmrAesFindKey(st, tx ? pos->alg : rx_alg(pos->alg), pos->key_id);
 
 	if (slot < 0)
 		return false;
@@ -584,7 +589,7 @@ static void le_collect(dmrAesState_t *st, const struct dmr_crypt_pos *pos, uint1
 	st->le_pending = 0;
 
 	// The call's key: the one burst F named, else the channel's (a repeater may replace burst F's field)
-	int8_t slot = pos->alg != 0 ? dmrAesFindKey(st, pos->alg, pos->key_id) : st->tx_slot;
+	int8_t slot = pos->alg != 0 ? dmrAesFindKey(st, rx_alg(pos->alg), pos->key_id) : st->tx_slot;
 
 	for (int k = 0; slot < 0 && pos->alg == 0 && k < DMR_AES_KEY_SLOTS; k++)
 		if (st->keys[k].alg != 0)
