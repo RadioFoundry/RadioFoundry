@@ -2619,5 +2619,16 @@
  "editor.sig.empty": "No steps: the standard sound",
  "flash.second.part.intro": "This radio installs in two parts. Receiver A is backed up and programmed first. Receiver B's backup and programming then start automatically.",
  "flash.second.part.first": "Receiver A",
- "flash.second.done.lead": "Next, this page confirms that RadioFoundry is running on both receivers."
+ "flash.second.done.lead": "Next, this page confirms that RadioFoundry is running on both receivers.",
+ "screen.emergency_hold": "Emergency key held: the countdown",
+ "screen.emergency_sent": "Emergency sent",
+ "screen.emergency_mic": "Emergency: the open mic, Back turns it off",
+ "screen.emergency_on": "Still in emergency: how to end it",
+ "screen.settings_emergency": "Emergency key settings",
+ "editor.general.em_key": "Emergency key",
+ "editor.general.em_key_help": "0 = off, 1 = on. Empty keeps the radio’s own setting.",
+ "editor.general.em_alert": "Emergency alert",
+ "editor.general.em_alert_help": "0 = beep and vibrate, 1 = silent. Empty keeps the radio’s own setting.",
+ "editor.general.em_hold": "Emergency hold (seconds)",
+ "editor.general.em_hold_help": "1–10 seconds. Empty keeps the radio’s own setting."
 }

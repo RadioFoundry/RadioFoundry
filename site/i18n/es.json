@@ -2619,5 +2619,16 @@
  "editor.sig.empty": "Sin pasos: el sonido estándar",
  "flash.second.part.intro": "Esta radio se instala en dos partes. Primero se hace la copia de seguridad del receptor A y se programa. Después, la copia de seguridad y la programación del receptor B empiezan automáticamente.",
  "flash.second.part.first": "Receptor A",
- "flash.second.done.lead": "A continuación, esta página confirma que RadioFoundry funciona en los dos receptores."
+ "flash.second.done.lead": "A continuación, esta página confirma que RadioFoundry funciona en los dos receptores.",
+ "screen.emergency_hold": "Tecla de emergencia pulsada: la cuenta atrás",
+ "screen.emergency_sent": "Emergencia enviada",
+ "screen.emergency_mic": "Emergencia: micro abierto, Atrás lo apaga",
+ "screen.emergency_on": "Sigue en emergencia: cómo terminarla",
+ "screen.settings_emergency": "Ajustes de la tecla de emergencia",
+ "editor.general.em_key": "Tecla de emergencia",
+ "editor.general.em_key_help": "0 = desactivada, 1 = activada. Vacío conserva el ajuste de la radio.",
+ "editor.general.em_alert": "Aviso de emergencia",
+ "editor.general.em_alert_help": "0 = sonido y vibración, 1 = silencioso. Vacío conserva el ajuste de la radio.",
+ "editor.general.em_hold": "Pulsación de emergencia (segundos)",
+ "editor.general.em_hold_help": "1–10 segundos. Vacío conserva el ajuste de la radio."
 }
