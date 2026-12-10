@@ -7,7 +7,7 @@ close relatives, from public sources only. It also says which RadioFoundry platf
 suggests an order for the ports. Register-level facts live in the per-radio specs
 ([hardware-dm1701.md](hardware-dm1701.md), [hardware-dm32.md](hardware-dm32.md),
 [hardware-md380.md](hardware-md380.md), [hardware-mduv380.md](hardware-mduv380.md),
-[hardware-gd88.md](hardware-gd88.md), [hardware-db25d.md](hardware-db25d.md),
+[hardware-db25d.md](hardware-db25d.md),
 [hardware-dm1801pro.md](hardware-dm1801pro.md), [hardware-anytone.md](hardware-anytone.md)).
 This page is the overview.
 
@@ -40,7 +40,7 @@ on the radio`, any of the three. The README marks each ◐ until the board merge
 | TYT MD-9600, Retevis RT90 (mobile) | STM32F405VG | HR_C6000 | 2x SKY72310 (V1-V3), "PLL1590" (V4), LMX2571 (V4A/V5, unverified) PLLs; AK2365A IF x2 on V1-V4 | 128x64 mono, ST7567 | 25Q128FV, 16 MB | optional, JS-M710 (unverified) | USB DFU on the MCU | Supported ([hardware-md9600.md](hardware-md9600.md)) |
 | TYT MD-380 / MD-390, Retevis RT3 | STM32F405VGT6 (unverified) | HR_C5000 (unverified) | SKY72310 PLL + GT3136 receiver (unverified) | 160x128 color, HX8302A (unverified, controller ?) | W25Q128FV 16 MB; some early VHF 1 MB (unverified) | optional "G" models (unverified, module ?) | USB DFU, encrypted images (unverified) | Supported ([md380-bringup.md](../testing/md380-bringup.md)) |
 | Radioddity GD-77 / GD-77S, TYT MD-760, Baofeng DM-1801 v1 / DM-860, RD-5R | NXP MK22FN512 | HR_C6000 | AT1846S | 128x64 mono, UC1701 | 25Q80BV 1 MB + AT24C512 64 KB EEPROM (unverified) | none | USB HID bootloader, .sgl files (unverified) | In progress, #111, builds, host tests, on the radio. 128x64 UI, keys, power, FM receive and DMR data work. Open: transmit, codec and update path on a radio (newer DM-1801 and DR-1801 are different hardware) |
-| Radioddity GD-88 | two HR_C7000 class SoCs, A and B | HR_C7000 on each SoC | an RF pair on each SoC, parts vary by unit: main BK4819 or FD6818, LO BK4819, FD6818, WX4818N or AT1141 | 320x240 color, 8080 bus, four init variants | SPI NAND on each SoC; 2 MB program flash each | yes, on SoC A, module ? | IAP loader over the K-plug cable | In progress, #132, builds, host tests, on the radio. FM, DMR voice and data, P25 and NXDN voice, dual watch on the second receiver, transmit, settings and host link work on the radio. Open: power-level wattmeter check |
+| Radioddity GD-88 | two HR_C7000 class SoCs, A and B | HR_C7000 on each SoC | an RF pair on each SoC, parts vary by unit: main BK4819 or FD6818, LO BK4819, FD6818, WX4818N or AT1141 | 320x240 color, 8080 bus, four init variants | SPI NAND on each SoC; 2 MB program flash each | yes, on SoC A, module ? | IAP loader over the K-plug cable | Bring-up |
 | Baofeng DM-32UV | HR_C7000 SoC, C-SKY CK803S core (unverified) | HR_C7000 (unverified) | FD6818 (unverified) | 240x320 color, ST7789 class | 16 MB data flash (unverified); program flash size ? | yes, ATGM336H | Baofeng bootloader over UART cable (unverified) | Supported ([dm32-bringup.md](../testing/dm32-bringup.md)) |
 | Baofeng DM-36 | HR_C7000 SoC (photo) | HR_C7000 | FD6818B (photo) | 2.0" 240x320 color, ST7789 class | 16 MB data flash | no | Boot ROM serial stub over the cable | Bring-up ([hardware-dm36.md](hardware-dm36.md)) |
 | Baofeng DM-1801 Pro, DM-1801 (current) | HR_C7000 class SoC (the HR_C7000 from the FCC photo; the MCU part ?) | HR_C7000 (FCC photo) | ? | 1.77", type and controller ? | ? | none | ? | Supported ([dm1801pro-bringup.md](../testing/dm1801pro-bringup.md)) |
@@ -50,7 +50,7 @@ on the radio`, any of the three. The README marks each ◐ until the board merge
 | TYT MD-2017 / Retevis RT82 | STM32F405VG | HR_C6000 | 2x AT1846S, one receive only | 160x128 color, the MD-UV380's panels | 16 MB SPI NOR (unverified) | optional (unverified) | USB DFU on the MCU, XOR-keyed images | In progress, #297, builds, host tests. Builds on the UV380 family with the MD-2017's pins, keys, navigation ring and second AT1846S; second receiver rests. Open: every function on air |
 | AnyTone AT-D868UV (64 KB RAM) | GD32F303VET6 (512 KB, 64 KB RAM) (unverified) | SCT3258 with built-in AMBE+2 | AT1846S | 160x128 color | ? | none | USB CDC update mode | Planned. Follows the AT-D878UV port; needs a build that fits 64 KB RAM |
 | BTECH DMR-6X2 / DMR-6X2 PRO, Alinco DJ-MD5, Radioddity GD-AT10G | ? | ? | ? | ? | ? | yes | ? (built on the AT-D878UV / AT-D878UVII Plus, unverified, [miklor](https://miklor.com/COM/Review_DMR6X2.php)) | Planned. Follows the AT-D878UV port |
-| AnyTone AT-D578UV (mobile) | GD32F303VKT6; AT32F435/437 from about mid-2022, with separate firmware | SCT3258 | 4x QA4818N / WX4818N: two receivers, two LOs; true dual receive | 160x128 color TFT, ST7735S class, 8080 bus | 2 Gbit SPI NAND, Kioxia or GigaDevice | yes, ATGM336H | Vendor update mode over the radio's USB | In progress, #291, builds, host tests, on the radio. FM, DMR voice, SMS, positions, dual watch, GPS, APRS RX, P25 and NXDN voice and the flash stub work on GD32F303; beta builds exist for all variants. Open: air band AM on KTMicro ([hardware-anytone.md](hardware-anytone.md)) |
+| Anytone AT-D578UV (mobile) | GD32F303VKT6; AT32F435/437 from about mid-2022, with separate firmware | SCT3258 | 4x QA4818N / WX4818N: two receivers, two LOs; true dual receive | 160x128 color TFT, ST7735S class, 8080 bus | 2 Gbit SPI NAND, Kioxia or GigaDevice | yes, ATGM336H | Vendor update mode over the radio's USB | Testing |
 | AnyTone AT-D890UV, BTECH DA-7X2 / DA-7X2 PRO, BridgeCom Maverick / Maverick Pro | ? | ? | ? | ? | ? | yes | USB-C | In progress, #700. DA-7X2 (#639) and Maverick (#871) are the same radio |
 | AnyTone AT-D168UV / AT-D168UV PRO, Radioddity GD-168 / GD-168 PRO | ? | ? | ? | 1.77" color TFT | ? | none | USB-C | In progress, #439. GD-168 (#743) is the same radio |
 | Retevis RT10 (902-928 MHz) | HR_C7000 SoC (board photos) | HR_C7000 | FD6818, on a two-wire bus | none | 2 MB SPI NOR data flash, 2 MB program flash | none | the SoC's boot ROM over the UART cable | Supported ([hardware-rt10.md](hardware-rt10.md)) |
@@ -173,14 +173,15 @@ A forum thread reports a 2023+ HD1 v2 on the HR_C7000, but posters contradict ea
 - "2 separate transceivers both usable at same time, even on same band"
   ([Radioddity blog](https://www.radioddity.com/blogs/all/radioddity-gd-88-review)).
 - Uses "the new C7000, DMR and combined CPU chip" (unverified).
-  No public source confirms two HR_C7000 chips ([hardware-gd88.md](hardware-gd88.md)). The RF chip and display controller aren't confirmed; the FCC internal
+  No public source confirms two HR_C7000 chips. The RF chip and display controller aren't confirmed; the FCC internal
   photos are the next thing to read.
 - Shares a CPS with the Retevis RT73 / Kydera CDR-300UV / Radioddity DB25-D and DB40-D, which points to one OEM
   platform (unverified) ([codeplugs.rats.net](https://codeplugs.rats.net/help/cps)).
 - Programming and updates go over a USB-serial cable (FTDI-class chip in the cable) into the K1 jack, to SoC A's
-  UART1 at 115200. The radio has no USB port ([hardware-gd88.md](hardware-gd88.md)).
-- **RadioFoundry:** reuses `platform/hrc7000` and `drivers/modem/hrc7000` from the DM-32UV. New: the RF chip(s), the display,
-  and core support for two simultaneous receivers if the hardware really has two independent DMR paths.
+  UART1 at 115200. The radio has no USB port.
+- **RadioFoundry:** in development (`make BOARD=gd88`, `boards/gd88`). It reuses `platform/hrc7000` and `drivers/modem/hrc7000`
+  from the DM-32UV. New: the RF chip(s), the display, and core support for two simultaneous receivers (SoC B is a real
+  second receiver; the link is in [rx2-link.md](rx2-link.md)). Not yet run on a radio.
 
 ### Baofeng DM-32UV
 
@@ -354,7 +355,7 @@ The Retevis RT73 is reported as the same radio (unverified) ([kydera-ham forum](
 | Ailunce HD1 (v1) | MK22FN512, HR_C6000, AT1846S, 160x128 color, GPS (unverified) | GD-77 port + 160x128 class | Out of production, so used units only. Encrypted vendor firmware (unverified) |
 | Connect Systems CS7000-M17 | STM32F405VG, HR_C6000, SKY72310, HX8302A, 25Q128FV (unverified) | stm32f4, hrc6000, SKY72310 driver from the MD-9600 / MD-380 | Free once the SKY72310 driver exists. The Plus model has an STM32H743 |
 | TYT MD-9800 | HR_C7000 (unverified) | hrc7000 platform and modem | Relation to the Kydera platform unverified. The RT73 / CDR-300UV / DB25-D and the DB40-D have their own sections above. The GD-73 is a handheld, not part of that family |
-| Anytone AT-D868UV / AT-D878UV / 878UVII, BTECH DMR-6X2, Alinco DJ-MD5, Radioddity GD-AT10G | GD32F303VGT6; early 868UVs GD32F303VET6 (512 KB, 64 KB RAM) (unverified), **SCT3258 DMR baseband with built-in AMBE+2, not an HR_C6000** (unverified), AT1846S, TLV320AIC3204 codec, 1-2 Gbit SPI NAND, 160x128 color (unverified) ([VK7ZJA mods guide](https://pnwdigital.net/wp-content/files/documents/Anytone/Mods_868_878_878-II_information_VK7ZJA(sk)-4-2-23_.pdf)) | at1846s | Native USB CDC update mode; encryption and signing not documented, images not examined (unverified). SWD with no read-out protection on documented units (unverified). The SCT3258 runs DMR layers 1-2 and the vocoder, so the MCU never sees AMBE bits (no privacy or hotspot voice unless a bypass exists) and needs a Sicomm boot block at every reset. New: a GD32F30x platform, an SCT3258 driver, SPI NAND. Details: [hardware-anytone.md](hardware-anytone.md). The 878 and DMR-6X2 are the same hardware (unverified) |
+| Anytone AT-D868UV / AT-D878UV / 878UVII, BTECH DMR-6X2, Alinco DJ-MD5, Radioddity GD-AT10G | GD32F303VGT6; early 868UVs GD32F303VET6 (512 KB, 64 KB RAM) (unverified), **SCT3258 DMR baseband with built-in AMBE+2, not an HR_C6000** (unverified), AT1846S, TLV320AIC3204 codec, 1-2 Gbit SPI NAND, 160x128 color (unverified) ([VK7ZJA mods guide](https://pnwdigital.net/wp-content/files/documents/Anytone/Mods_868_878_878-II_information_VK7ZJA(sk)-4-2-23_.pdf)) | at1846s | Native USB CDC update mode; encryption and signing not documented, images not examined (unverified). SWD with no read-out protection on documented units (unverified). The SCT3258 runs DMR layers 1-2 and the vocoder, so the MCU never sees AMBE bits (no privacy or hotspot voice unless a bypass exists) and needs a boot block at every reset (RadioFoundry sends its own, [modem-sct.md](modem-sct.md) 2). New: a GD32F30x platform, an SCT3258 driver, SPI NAND. Details: [hardware-anytone.md](hardware-anytone.md). The 878 and DMR-6X2 are the same hardware (unverified) |
 | Anytone AT-D578UV (mobile) | GD32F303VKT6, AT32F435/437 after 2022-07 (separate firmware per MCU), SCT3258, 4x QA4818N (AT1846S-compatible), true dual receive (unverified) | as the 878 | MCU change mid-run: two platforms. [hardware-anytone.md](hardware-anytone.md) |
 
 Not DMR candidates: the BK4819 and BK4829 are analog FM transceivers, and the BK4829 adds only an FSK modem
@@ -371,7 +372,7 @@ different architecture from anything in RadioFoundry. The Retevis C62 and Quansh
 | `drivers/modem/hrc6000` | yes | every HR_C6000 radio above |
 | `drivers/modem/hrc7000` | yes | the HR_C7000 radios |
 | `drivers/rf/at1846s` | yes | DM-1701, MD-UV380, GD-77 family, HD1, Anytone |
-| `drivers/rf/fd6818` | yes | DM-32UV (GD-88 ?) |
+| `drivers/rf/fd6818` | yes | DM-32UV, DB25-D (older batches), GD-88 (some units) |
 | `drivers/display/st7735` | yes | 160x128 color radios (HX8302A compatibility per radio ?) |
 | `drivers/display/st7789` | yes | DM-32UV |
 | `platform/mk22` | **new** | GD-77 family, HD1 |
@@ -380,7 +381,7 @@ different architecture from anything in RadioFoundry. The Retevis C62 and Quansh
 | UC1701 / ST7567 mono display driver | **new** | GD-77 family (UC1701), MD-9600 (ST7567). Both are 128x64-class page-addressed controllers, so one driver may cover both |
 | I2C EEPROM | **new** | GD-77 family |
 | GPS NMEA reader on a UART | yes (`drivers/gps/nmea_line`; the UART in the board) | MD-UV380G, MD-9600G, MD-380G, DM-32UV, GD-88, DB25-D, DB40-D |
-| BK4819 transceiver | **new** | DB25-D PRO (two per radio) |
+| BK4819 transceiver | yes | DB25-D PRO (two per radio), GD-88 (some units) |
 | SPI NAND + storage adapter | **new** | DB25-D, DB40-D (Kioxia TC58CVG1S3, bad-block handling) |
 | `drivers/bcast/rda5807m` | yes | DM-32UV; the RDA5802 in the DB25-D and DB40-D is a close relative (register compatibility ?) |
 | Dual-SoC (A/B) core support | **new** | GD-88, DB40-D |
