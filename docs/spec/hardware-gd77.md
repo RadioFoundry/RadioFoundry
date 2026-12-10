@@ -706,7 +706,11 @@ The radio's own update mode (section 10) is a different USB device, from the boo
 A long run of debug link requests lost an answer after some 20000 of them, and no more came until the port was held open
 for 3 s, when the stack starts again by itself (R, 2026-12-11). The registers kept at that moment fit a host that
 halted the endpoint after bad packets and cleared it: TinyUSB then drops the packet in flight and keeps the endpoint
-claimed. `platform/k22f/usb.c` hands such a packet to the controller again (unverified).
+claimed. The snapshot of a later stall shows it: both IN descriptors idle with their data toggles swapped, which only
+the clear does, and a 64-byte packet not sent. The clear with no packet in flight has its own fault: the driver returns
+before it resets the toggle, and the host drops the next packet as a repeat (answers of 169 bytes came without their
+first 64, R). `platform/k22f/usb.c` hands a waiting packet to the controller again and resets the toggles in both cases
+(unverified on a radio).
 
 ## 14. Debug link board view
 

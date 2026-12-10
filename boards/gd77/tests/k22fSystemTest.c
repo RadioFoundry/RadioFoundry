@@ -179,6 +179,9 @@ static void usb_unsent(void)
 	CHECK(!k22f_usb_bd_unsent(armed, armed));				// never taken back
 	uint32_t stalled = USB_BD_OWN | USB_BD_DTS | USB_BD_STALL;
 	CHECK(!k22f_usb_bd_unsent(stalled, USB_BD_DTS));
+	CHECK(k22f_usb_bd_toggle(armed, false) == (armed & ~USB_BD_DATA1));	// the toggle alone changes
+	CHECK(k22f_usb_bd_toggle(armed & ~USB_BD_DATA1, true) == armed);
+	CHECK(k22f_usb_bd_toggle(armed, true) == armed);
 }
 
 static void board_choices(void)

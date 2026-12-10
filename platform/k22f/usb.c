@@ -106,7 +106,9 @@ uint8_t usb_port_snapshot(uint32_t *out, uint8_t max)
 // its busy flag, but nothing reports the transfer done and its claim on the endpoint stays: nothing more goes out (or
 // comes in) until the stack is started again. Seen as lost answers after some 20000 requests in a row on a bench radio
 // (2026-12-11; both IN descriptors idle, the transmit FIFO full). So a transfer that was still waiting is handed to the
-// controller again, from DATA0 as the request asks; its completion then clears the claim
+// controller again, from DATA0 as the request asks; its completion then clears the claim.
+// With no transfer waiting the driver returns before it resets the data toggle. The next packet then goes out as DATA1
+// half of the time, and the host, waiting for DATA0, drops it as a repeat: the toggles are set here in that case too
 void __real_dcd_edpt_clear_stall(uint8_t rhport, uint8_t ep_addr);
 void __wrap_dcd_edpt_clear_stall(uint8_t rhport, uint8_t ep_addr);
 void __wrap_dcd_edpt_clear_stall(uint8_t rhport, uint8_t ep_addr)
@@ -117,11 +119,15 @@ void __wrap_dcd_edpt_clear_stall(uint8_t rhport, uint8_t ep_addr)
 	uint32_t s = k22f_irq_save();
 	const uint32_t odd = (*(const volatile uint32_t *)(bdt + EP_STATES + ep * 8u) >> 16) & 1u;
 	volatile uint32_t *bd = (volatile uint32_t *)(bdt + ep * 16u + odd * 8u);
+	volatile uint32_t *sibling = (volatile uint32_t *)(bdt + ep * 16u + (odd ^ 1u) * 8u);
 	const uint32_t before = *bd;
 	__real_dcd_edpt_clear_stall(rhport, ep_addr);
 	const uint32_t after = *bd;
 	if (k22f_usb_bd_unsent(before, after)) {
 		*bd = after | USB_BD_OWN;
+	} else if ((before & USB_BD_OWN) == 0u && (ep_addr & 0xFu) != 0u) {
+		*bd = k22f_usb_bd_toggle(before, false);
+		*sibling = k22f_usb_bd_toggle(*sibling, true);
 	}
 	k22f_irq_restore(s);
 }
