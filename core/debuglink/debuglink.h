@@ -64,7 +64,8 @@ void debuglink_start(void);
 	X(P25_TRUNK, 37, "p25_trunk")	/* a trunked P25 channel's follower: system, channels, call followed, counters (the same file) */ \
 	X(NXDN, 38, "nxdn")		/* NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c) */ \
 	X(POWER, 39, "power")		/* the power levels' drives and the DMR PA key-up (were in DL_VIEW_CORE until view version 6) */ \
-	X(DMRIP, 40, "dmrip")		/* the debug link over the air: its counters and the detour (debuglink_dmrip.c) */
+	X(DMRIP, 40, "dmrip")		/* the debug link over the air: its counters and the detour (debuglink_dmrip.c) */ \
+	X(DSTAR, 41, "dstar")		/* D-STAR: heard, PTT's header, voice path counters, calibration (debuglink_dstar.c) */
 
 typedef enum {
 #define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
@@ -172,6 +173,9 @@ size_t debuglink_cmd_satellite(const uint8_t *req, uint16_t len, uint8_t *out, s
 void debuglink_view_dmr_ext(dl_text_t *t);
 // The roam section (debuglink_view_roam.c); built without CONFIG_DMR_ROAMING it says "roam.built=0"
 void debuglink_view_roam(const radio_view_t *v, dl_text_t *t);
+// D-STAR (debuglink_dstar.c): the dstar section and the D-STAR command; without CONFIG_DSTAR "dstar.built=0" / unavailable
+void debuglink_view_dstar(const radio_view_t *v, dl_text_t *t);
+size_t debuglink_cmd_dstar(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // APRS (debuglink_aprs.c): the aprs section and the APRS command; without CONFIG_APRS "aprs.built=0" / unavailable
 void debuglink_view_aprs(uint8_t part, dl_text_t *t);	// part 0: state and counters, 1: settings
 size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);

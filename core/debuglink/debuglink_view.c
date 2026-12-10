@@ -798,6 +798,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_NXDN:
 		debuglink_view_nxdn(v, t);
 		break;
+	case DL_VIEW_DSTAR:
+		debuglink_view_dstar(v, t);
+		break;
 	case DL_VIEW_DMRIP:
 #if CONFIG_DEBUGLINK_DMRIP
 		debuglink_view_dmrip(t);

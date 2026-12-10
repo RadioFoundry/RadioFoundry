@@ -961,8 +961,19 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, sig_fm), 403 },
 		{ offsetof(settings_t, reserved11), 406 },
 		{ offsetof(settings_t, aes_mi_res), 408 },
+#if CONFIG_DSTAR && CONFIG_FM_FLAT
+		{ offsetof(settings_t, dstar_my), 412 },	// only in builds with D-STAR (settingsNoDstarTest: without)
+		{ offsetof(settings_t, dstar_suffix), 420 },
+		{ offsetof(settings_t, dstar_msg), 424 },
+		{ offsetof(settings_t, flat_tx_hpf), 444 },
+		{ offsetof(settings_t, flat_rx_hpf), 446 },
+		{ offsetof(settings_t, flat_tx_1khz), 448 },
+		{ offsetof(settings_t, flat_flags), 450 },
+		{ offsetof(settings_t, reserved12), 451 },
+#endif
 	};
-	CHECK(sizeof(settings_t) == 412);
+	// A radio without D-STAR keeps main's size: the 40 bytes are D-STAR's alone
+	CHECK(sizeof(settings_t) == (CONFIG_DSTAR ? 452u : 412u));
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1280,6 +1291,144 @@ static void test_read_field(void)
 	      settings_zs_accept_of(s.zs_offers) == settings_zs_accept(&s));
 }
 
+// A record's page 1 as the flash holds it after the last save: the slot before page 0's (both in one sector here)
+static const uint8_t *saved_page1(uint16_t *n)
+{
+	settings_stats_t st;
+	settings_get_stats(&st);
+	const uint8_t *r = &sim_flash_data[map.settings_addr + st.sector * STORAGE_SECTOR + (st.slot - 1u) * 256u];
+	CHECK(st.slot > 0 && (r[8] | (r[9] << 8)) == (SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT)));
+	memcpy(n, &r[10], 2);
+	return &r[12];
+}
+
+// Our fork's earlier D-STAR builds stored a 448-byte settings_t under layout 1, its D-STAR fields at 408 where main
+// has aes_mi_res since. Their page 1 (212 bytes) moves those fields 4 bytes up. This one also carries what a radio
+// on 7 Dec had at 396-403: callsign text left over from a still older build, whose 'M' in t3_kill read as a Tier III
+// kill: it reads as none now (t3_check), and the rest of the text stays where it was
+static void test_settings_fork_dstar(void)
+{
+	uint8_t old[448];
+	settings_t d, s;
+	settings_stats_t st;
+
+	settings_defaults(&d);
+	d.squelch = 4;
+	d.vfo2_rx_hz = 446006250u;
+	d.sig_dmr[0] = 2;
+	memcpy(old, &d, 408);				// every field before aes_mi_res is where it was
+	memcpy(&old[396], "QM0TST  ", 8);		// the leftover text over t3_stun .. sig_dmr[1]
+	memcpy(&old[408], "QM0TST  ", 8);		// dstar_my
+	memcpy(&old[416], "  A ", 4);			// dstar_suffix
+	memcpy(&old[420], "a slow data message.", 20);	// dstar_msg
+	old[440] = 0x2D; old[441] = 0x01;		// flat_tx_hpf 301
+	old[442] = 0x01; old[443] = 0x00;		// flat_rx_hpf 1
+	old[444] = 0x2E; old[445] = 0xFB;		// flat_tx_1khz -1234
+	old[446] = 0x05; old[447] = 0x00;		// flat_flags, reserved12
+	sim_flash_create(FLASH_SIZE, &map);
+	put_record(&map, 0, 0, 4, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), 212, &old[236], true, true);
+	put_record(&map, 0, 1, 5, SETTINGS_LAYOUT, 236, old, true, true);
+	boot();
+	settings_read(&s);
+	settings_get_stats(&st);
+	CHECK(st.load == SETTINGS_UPGRADED && st.seq == 5);
+	CHECK(s.squelch == 4 && s.vfo2_rx_hz == 446006250u && s.power_levels == 5);
+	CHECK(s.t3_stun == 0 && s.t3_kill == 0);				// 'Q' and 'M': neither is ours
+	CHECK(memcmp((const uint8_t *)&s + 236, &old[236], 396 - 236) == 0);	// page 1 to t3_stun, in place
+	CHECK(s.satellite_index == '0' && s.aprs_cp_freq == 'T' && s.sig_dmr[0] == 'S' && s.sig_dmr[1] == 'T');
+	CHECK(s.aes_mi_res == 0);					// that firmware reserved no MI position
+#if CONFIG_DSTAR
+	CHECK(memcmp(s.dstar_my, "QM0TST  ", 8) == 0 && memcmp(s.dstar_suffix, "  A ", 4) == 0 &&
+	      memcmp(s.dstar_msg, "a slow data message.", 20) == 0);
+#endif
+#if CONFIG_FM_FLAT
+	CHECK(s.flat_tx_hpf == 301 && s.flat_rx_hpf == 1 && s.flat_tx_1khz == -1234 && s.flat_flags == 0x05 &&
+	      s.reserved12[0] == 0);
+#endif
+	// Saved in this tree's shape, it loads whole and the same
+	settings_begin()->squelch = 6;
+	settings_end(1);
+	CHECK(settings_flush());
+	uint16_t n1;
+	saved_page1(&n1);
+	CHECK(n1 == sizeof(settings_t) - SETTINGS_PAGE_BYTES);
+	settings_t again;
+	boot();
+	settings_read(&again);
+	settings_get_stats(&st);
+	s.squelch = 6;
+	CHECK(st.load == SETTINGS_LOADED && memcmp(&again, &s, sizeof s) == 0);
+
+	// A record main writes (412 bytes, page 1 176) is not the fork's: aes_mi_res and the rest load as stored
+	uint8_t m[412];
+	settings_defaults(&d);
+	d.squelch = 3;
+	d.t3_stun = 0x95;
+	d.sig_fm[2] = 1;
+	d.aes_mi_res = 0x12345678u;
+	memcpy(m, &d, sizeof m);
+	sim_flash_create(FLASH_SIZE, &map);
+	put_record(&map, 0, 0, 7, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), 176, &m[236], true, true);
+	put_record(&map, 0, 1, 8, SETTINGS_LAYOUT, 236, m, true, true);
+	boot();
+	settings_read(&s);
+	settings_get_stats(&st);
+	CHECK(st.load == (sizeof(settings_t) == 412u ? SETTINGS_LOADED : SETTINGS_UPGRADED) && st.seq == 8);
+	CHECK(memcmp(&s, m, sizeof m) == 0 && s.aes_mi_res == 0x12345678u && s.t3_stun == 0x95);
+#if CONFIG_DSTAR
+	CHECK(s.dstar_my[0] == 0 && s.dstar_msg[19] == 0);
+#endif
+	CHECK(sim_flash_violations() == 0);
+}
+
+// t3_kill counts only as exactly SETTINGS_T3_KILLED, and t3_stun only as 0 or a word with SETTINGS_T3_STUN set: what
+// radio_sm.c writes. A real kill and stun survive a restart; other bytes there read as neither, and the next save
+// writes 0 over them
+static void test_settings_t3_strict(void)
+{
+	settings_t s, d;
+	settings_stats_t st;
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	settings_t *w = settings_begin();
+	w->t3_kill = SETTINGS_T3_KILLED;
+	w->t3_stun = (uint8_t)(SETTINGS_T3_STUN | (2u << 4) | 0x0Au);
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	boot();						// and another restart, saving nothing in between
+	settings_read(&s);
+	settings_get_stats(&st);
+	CHECK(st.load == SETTINGS_LOADED && s.t3_kill == SETTINGS_T3_KILLED && s.t3_stun == 0xAA);
+
+	static const uint8_t junk[][2] = {	// t3_stun, t3_kill
+		{ 'G', 'M' }, { 0x01, 0x03 }, { 0x7F, 0xFF }, { 0x00, 0x02 }, { 0x40, 0x81 },
+	};
+	for (unsigned i = 0; i < sizeof junk / sizeof junk[0]; i++) {
+		settings_defaults(&d);
+		d.squelch = 5;
+		d.t3_stun = junk[i][0];
+		d.t3_kill = junk[i][1];
+		sim_flash_create(FLASH_SIZE, &map);
+		put_record(&map, 0, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), sizeof d - SETTINGS_PAGE_BYTES,
+			   (const uint8_t *)&d + SETTINGS_PAGE_BYTES, true, true);
+		put_record(&map, 0, 1, 2, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &d, true, true);
+		boot();
+		settings_read(&s);
+		CHECK(s.squelch == 5 && s.t3_stun == 0 && s.t3_kill == 0);
+		CHECK(SETTINGS_FIELD(t3_kill) == 0);
+		// corrected on the next save, whatever it is for
+		settings_begin()->squelch = 6;
+		settings_end(2);
+		CHECK(settings_flush());
+		uint16_t n1;
+		const uint8_t *p1 = saved_page1(&n1);
+		CHECK(p1[396 - SETTINGS_PAGE_BYTES] == 0 && p1[397 - SETTINGS_PAGE_BYTES] == 0);
+	}
+	CHECK(sim_flash_violations() == 0);
+}
+
 int main(void)
 {
 	test_journal_basic();
@@ -1300,6 +1449,8 @@ int main(void)
 	test_settings_pages();
 	test_settings_gateway_upgrade();
 	test_settings_power_levels();
+	test_settings_fork_dstar();
+	test_settings_t3_strict();
 	test_settings_bad_records();
 	test_settings_worn_sector();
 	test_write_across_sectors();
