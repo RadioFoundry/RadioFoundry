@@ -1708,8 +1708,6 @@
  "editor.qdmr.note.encryption": "Encryption keys.",
  "editor.qdmr.note.too_many_channels.one": "{n} channel beyond the 1024 the radio holds.",
  "editor.qdmr.note.too_many_channels.other": "{n} channels beyond the 1024 the radio holds.",
- "editor.qdmr.note.channels_not_read.one": "{n} channel past the first 84 that couldn't be read.",
- "editor.qdmr.note.channels_not_read.other": "{n} channels past the first 84 that couldn't be read.",
  "editor.qdmr.note.too_many_contacts.one": "{n} contact beyond the 1024 the radio holds.",
  "editor.qdmr.note.too_many_contacts.other": "{n} contacts beyond the 1024 the radio holds.",
  "editor.qdmr.note.too_many_rxLists": "{n} RX group lists beyond the 76 the radio holds.",

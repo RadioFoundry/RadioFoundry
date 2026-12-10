@@ -54,7 +54,8 @@ Block 0x12: +0x00 the channel count (u16), records of 48 bytes from +0x10, chann
 
 Channels 85 and up continue in blocks 0x13, 0x14, ... in the same layout as block 0x12, records from +0x10, 84 a
 block. The count at block 0x12 +0x00 says how many channels there are: the converter reads that many, with no upper
-bound of its own. A missing block ends the read, and the channels it didn't reach are reported (`channels_not_read`).
+bound of its own. Blocks need not all be present: a block with no page holds no channel in use, and the read goes on
+past it.
 
 | Offset | Field |
 |---|---|
@@ -123,7 +124,7 @@ end of the area).
 ## 4. Conversion
 
 `importStock` fills the editing model as the TYT converter does ([codeplug-stock-tyt.md](codeplug-stock-tyt.md) 4),
-with the same note codes, plus `channels_not_read` (2.2).
+with the same note codes.
 
 | Stock | Open-firmware |
 |---|---|
@@ -134,8 +135,6 @@ with the same note codes, plus `channels_not_read` (2.2).
 | RX group lists | Lists with members or used by a channel. A member ID without a contact becomes a group contact named by its ID |
 | Zones | Zones |
 | Scan lists, roaming, everything else | Not converted. Scan lists are reported |
-
-Channels the read stops short of (2.2) are reported as `channels_not_read`.
 
 The web installer runs the conversion as its last step (`c7000ui.js` `bringChannels`, [web-flasher.md](../dev/web-flasher.md)):
 from the stock area its check step read, or read through RadioFoundry's CPS at physical addresses, then written at

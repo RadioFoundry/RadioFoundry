@@ -2,8 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The stock Baofeng DM-32UV codeplug (docs/spec/dm32-stock-codeplug.md): 4 KB pages in the data flash, each tagged
 // with the logical block it holds. Builds the logical image from a data flash read, recognizes a codeplug in it,
-// reads its records, and fills the editing model (model.js) from it as stock_tyt.js does, with the same note codes
-// plus channels_not_read.
+// reads its records, and fills the editing model (model.js) from it as stock_tyt.js does, with the same note codes.
 
 import { getFreq } from "./fields.js";
 import { LIMITS, POWER_NAMES } from "./records.js";
@@ -92,17 +91,16 @@ function readChannel(r) {
 const record = (b, i) => b.subarray(0x10 + i * CH, 0x10 + (i + 1) * CH);
 
 // The channels up to the count in block 0x12's header, decoded (readChannel: null for a record not in use), with their
-// 1-based numbers: block 0x12's, then each following block's in the same layout, until a block is missing.
-// {records: [{index, c}], slots}: slots is how many channel numbers were read, in use or not
-function channelRecords(m, count) {
+// 1-based numbers: block 0x12's, then each following block's in the same layout. A block with no page holds no channel
+// in use, and the read goes on past it
+function channelRecords(blk, count) {
 	const records = [];
-	let slots = 0;
-	for (let id = BLK.channels; slots < count && m.has(id); id++) {
-		const b = m.get(id), n = Math.min(CH_PER_BLOCK, count - slots);
+	for (let id = BLK.channels, slots = 0; slots < count; id++) {
+		const b = blk(id), n = Math.min(CH_PER_BLOCK, count - slots);
 		for (let i = 0; i < n; i++) records.push({ index: slots + i + 1, c: readChannel(record(b, i)) });
 		slots += n;
 	}
-	return { records, slots };
+	return records;
 }
 
 // The logical image's blocks, or null: a page map holding a channel block (detect, spec 3)
@@ -137,7 +135,7 @@ export function readStock(bytes) {
 	if (!m) throw new Error("no stock DM-32UV codeplug");
 	const blank = new Uint8Array(PAGE).fill(0xFF);
 	const blk = (id) => m.get(id) || blank;
-	const out = { general: { dmrId: 0, radioName: "", bootLine1: "", bootLine2: "" }, channelCount: 0, channelSlots: 0, channels: [], contacts: [], rxLists: [], zones: [] };
+	const out = { general: { dmrId: 0, radioName: "", bootLine1: "", bootLine2: "" }, channelCount: 0, channels: [], contacts: [], rxLists: [], zones: [] };
 
 	const s = blk(BLK.settings);
 	out.general.bootLine1 = okName(s, 0x01, 14);
@@ -156,9 +154,7 @@ export function readStock(bytes) {
 
 	const ch = blk(BLK.channels), tx = blk(BLK.txContacts);
 	out.channelCount = u16(ch, 0);
-	const { records, slots } = channelRecords(m, out.channelCount);
-	out.channelSlots = slots;
-	for (const { index, c } of records) {
+	for (const { index, c } of channelRecords(blk, out.channelCount)) {
 		if (c) out.channels.push({ index, ...c, contact: c.mode === "dmr" && 2 * index - 1 < BLOCK_DATA ? tx[2 * index - 1] : 0 });
 	}
 
@@ -225,8 +221,6 @@ export function importStock(m, bytes) {
 		return t.slice(0, max);
 	};
 
-	// channels the read stopped short of (spec 2.2): not a capacity limit, so not too_many_channels
-	if (s.channelCount > s.channelSlots) note("channels_not_read", s.channelCount - s.channelSlots);
 	let stockChannels = s.channels.filter((c) => {
 		if (c.rxHz && c.txHz) return true;
 		note("bad_frequency");
