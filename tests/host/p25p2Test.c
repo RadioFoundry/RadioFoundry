@@ -599,6 +599,8 @@ static struct {
 	p25p2_call_t call;
 	int voice;
 	int voice_wrong;
+	int voice_bits;		// bits off the frame each should be, the first one's closest sent frame its anchor
+	int voice_far;		// frames too far off any to be the one they should be
 	p25p2_why_t whys[64];
 	int nwhy;
 } got;
@@ -609,6 +611,15 @@ static void s_end(p25p2_why_t why, void *ctx) { (void)ctx; got.ends++; got.end_w
 static void s_why(p25p2_why_t why, void *ctx) { (void)ctx; if (got.nwhy < 64) got.whys[got.nwhy++] = why; }
 static void s_msg(const uint8_t *m, uint8_t len, void *ctx) { (void)ctx; (void)m; (void)len; got.msgs++; }
 
+static int voice_dist(const uint8_t a[9], const uint8_t b[9])
+{
+	int d = 0;
+
+	for (int i = 0; i < 9; i++)
+		d += __builtin_popcount((unsigned)(a[i] ^ b[i]));
+	return d;
+}
+
 // The first frame handed on may be any sent one (the receiver came in late); every later one follows it
 static int voice_first;
 static void s_voice(const uint8_t frame[9], uint8_t errs, void *ctx)
@@ -616,11 +627,28 @@ static void s_voice(const uint8_t frame[9], uint8_t errs, void *ctx)
 	(void)ctx;
 	(void)errs;
 	if (!got.voice) {
-		for (voice_first = 0; voice_first < exp_n && memcmp(frame, exp_voice[voice_first], 9); voice_first++)
-			;
+		int best = 9 * 8 + 1;
+
+		voice_first = exp_n;
+		for (int k = 0; k < exp_n; k++) {
+			int d = voice_dist(frame, exp_voice[k]);
+
+			if (d < best) {
+				best = d;
+				voice_first = k;
+			}
+		}
 	}
-	if (voice_first + got.voice >= exp_n || memcmp(frame, exp_voice[voice_first + got.voice], 9))
+	if (voice_first + got.voice >= exp_n) {
 		got.voice_wrong++;
+		got.voice_far++;
+	} else {
+		int d = voice_dist(frame, exp_voice[voice_first + got.voice]);
+
+		got.voice_wrong += d != 0;
+		got.voice_far += d > 8;
+		got.voice_bits += d;
+	}
 	got.voice++;
 }
 
@@ -897,6 +925,7 @@ static void testMac(void)
 #define FS_MOD		240000
 #define OSR		(FS_MOD / P25P2_SYM_RATE)
 #define FIR_HALF	(4 * OSR)
+#define LP_N		961	// the 8 kHz copy's low-pass, taps at FS_MOD
 static uint8_t sm_hard[P25P2_BURST_BYTES];
 static int8_t sm_soft[P25P2_BURST_SYMS];
 static air_framer_t *sm_framer;
@@ -906,11 +935,15 @@ static void sm_out(const air_chunk_t *c, void *ctx)
 	air_framer_rx(sm_framer, c);
 }
 
-static void testSoftmodem(void)
+// rate: the tap's, 48 kHz, or a radio's 8 kHz FM copy, band-limited near its Nyquist frequency. A copy whose band
+// ends lower (3.4 kHz) leaves no frame: the board's rx_eq has to lift it back
+static void testSoftmodem(uint32_t rate)
 {
 	static air_softmodem_t m;
 	static double hi[FIR_HALF * 2 + 1];
 	static int16_t samp[48000 / P25P2_SYM_RATE * 200 + 16];
+	static double lp[LP_N], lp_in[LP_N];
+	int lp_at = 0;
 	double hsum = 0;
 	uint32_t nsym;
 	int first = 2;
@@ -935,9 +968,14 @@ static void testSoftmodem(void)
 		hi[i + FIR_HALF] = v;
 		hsum += v;
 	}
+	for (int i = 0; i < LP_N; i++) {
+		double x = i - (LP_N - 1) / 2.0, fc = 3800.0 / FS_MOD;
+
+		lp[i] = (x ? sin(2 * M_PI * fc * x) / (M_PI * x) : 2 * fc) * (0.54 - 0.46 * cos(2 * M_PI * i / (LP_N - 1)));
+	}
 	start_rx(&sys);
 	sm_framer = &fr;
-	CHECK(air_softmodem_rx_open(&m, &p25p2_air_mode.profile, 48000, 100, 0, sm_out, NULL), "soft modem opens");
+	CHECK(air_softmodem_rx_open(&m, &p25p2_air_mode.profile, rate, 100, 0, sm_out, NULL), "soft modem opens at %u Hz", rate);
 	{
 		// Phase per model sample: steps of I pi/4 at each symbol's time; IQ filtered; frequency by the phase difference
 		double phase = 0, prev_ang = 0;
@@ -975,14 +1013,24 @@ static void testSoftmodem(void)
 				d -= 2 * M_PI;
 			while (d < -M_PI)
 				d += 2 * M_PI;
-			freq_acc += d * FS_MOD / (2 * M_PI);
-			if (++acc_n == FS_MOD / 48000) {
+			// The 8 kHz copy's low-pass ahead of its sampling, a windowed sinc
+			double y = d * FS_MOD / (2 * M_PI);
+
+			if (rate < 48000) {
+				lp_in[lp_at] = y;
+				lp_at = (lp_at + 1) % LP_N;
+				y = 0;
+				for (int i = 0; i < LP_N; i++)
+					y += lp[i] * lp_in[(lp_at + i) % LP_N];
+			}
+			freq_acc += y;
+			if (++acc_n == (int)(FS_MOD / rate)) {
 				samp[ns++] = (int16_t)lround(freq_acc / acc_n / 1000 * 100);	// 100 counts per kHz
 				freq_acc = 0;
 				acc_n = 0;
 				if (ns == sizeof samp / sizeof samp[0]) {
 					air_softmodem_rx(&m, samp, (uint16_t)ns, tus);
-					tus += ns * 1000000u / 48000;
+					tus += ns * 1000000u / rate;
 					ns = 0;
 				}
 			}
@@ -993,10 +1041,13 @@ static void testSoftmodem(void)
 	(void)hsum;
 	(void)sm_hard;
 	(void)sm_soft;
-	CHECK(got.voice >= exp_n - 24 && !got.voice_wrong && rx.stats.ess >= 2,
-	      "through the soft modem: %d of %d voice frames, %d wrong, %u ESS", got.voice, exp_n, got.voice_wrong,
-	      rx.stats.ess);
-	printf("  soft modem: %d of %d voice frames from a modeled H-DQPSK signal\n", got.voice, exp_n);
+	// At 8 kHz a symbol is 1.33 samples: a few bits of the 64 frames come out wrong (11), none at 48 kHz
+	CHECK(got.voice >= exp_n - 24 && !got.voice_far && got.voice_bits <= (rate < 48000 ? got.voice / 2 : 0) &&
+		      rx.stats.ess >= 2,
+	      "through the soft modem at %u Hz: %d of %d voice frames, %d bits off, %d far off, %u ESS", rate, got.voice,
+	      exp_n, got.voice_bits, got.voice_far, rx.stats.ess);
+	printf("  soft modem at %u Hz: %d of %d voice frames from a modeled H-DQPSK signal, %d bits off\n", rate,
+	       got.voice, exp_n, got.voice_bits);
 }
 
 int main(void)
@@ -1014,7 +1065,8 @@ int main(void)
 	testSeed();
 	testEncrypted();
 	testWeakAndLost();
-	testSoftmodem();
+	testSoftmodem(48000);
+	testSoftmodem(8000);
 	printf("p25p2Test: %d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;
 }

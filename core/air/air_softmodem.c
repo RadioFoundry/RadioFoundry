@@ -150,9 +150,10 @@ static bool rate_ok(const air_profile_t *p, uint32_t rate_hz, uint16_t *step, ui
 {
 	uint32_t out = (uint32_t)p->sym_rate * SPS, g;
 
-	// Below 8 kHz a 4800 symbol/s signal does not fit; above twice the filtered rate the interpolator (which does
-	// not filter for the lower rate) would fold noise in
-	if (!p->sym_rate || rate_hz < 8000 || rate_hz > 2 * out || rate_hz > 48000 || rate_hz < (uint32_t)p->sym_rate * 5 / 3)
+	// Below 8 kHz a 4800 symbol/s signal does not fit, nor one whose symbol rate is past three quarters of the rate
+	// (6000 symbols/s at 8 kHz: a band to about 3.6 kHz, under the 4 kHz Nyquist frequency); above twice the filtered
+	// rate the interpolator (which does not filter for the lower rate) would fold noise in
+	if (!p->sym_rate || rate_hz < 8000 || rate_hz > 2 * out || rate_hz > 48000 || rate_hz < (uint32_t)p->sym_rate * 4 / 3)
 		return false;
 	g = gcd32(rate_hz, out);
 	if (rate_hz / g + out / g > 0xFFFF)

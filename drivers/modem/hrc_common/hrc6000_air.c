@@ -191,8 +191,9 @@ uint32_t hrc6000_air_fit_tap(const air_profile_t *p, const hrc_chip_t *chip, con
 {
 	uint32_t f = chip_fit(p, chip);
 
-	// The copy receives what the correlator can't; transmit stays the chip's, so a profile it can't send gets nothing
-	if (f != 0 && (f & AIR_FIT_RX) == 0 && tap != NULL) {
+	// The copy receives what the correlator can't; transmit stays the chip's, so a profile it can't send gets nothing,
+	// unless no provider sends it (a receive-only shape)
+	if ((f != 0 || (p != NULL && air_shape_rx_only(p->shape))) && (f & AIR_FIT_RX) == 0 && tap != NULL) {
 		f |= air_softmodem_rx_fit(p, tap);
 	}
 	return f;

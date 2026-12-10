@@ -19,6 +19,8 @@
 
 // AIR_SHAPE_HDQPSK: a phase step of n x pi/4 a symbol (n = +-1, +-3), received as the frequency it takes (receive only)
 typedef enum { AIR_SHAPE_RRC, AIR_SHAPE_C4FM, AIR_SHAPE_GAUSS, AIR_SHAPE_NRZ, AIR_SHAPE_HDQPSK } air_shape_t;
+// A shape no provider transmits: a provider may offer receive alone for it
+static inline bool air_shape_rx_only(uint8_t shape) { return shape == AIR_SHAPE_HDQPSK; }
 typedef enum { AIR_TIMING_CONTINUOUS, AIR_TIMING_TDMA } air_timing_t;
 
 // air_sync_t.flags
