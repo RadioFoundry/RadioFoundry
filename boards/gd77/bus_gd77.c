@@ -294,13 +294,14 @@ static void cs_none(bool active)
 	(void)active;
 }
 
-// Data flash: software, mode 0. Selected = driven low; deselected = released to its external pull-up (PTA19 is also
-// XTAL0, so it is never driven high). The pull-up is slow: a command right after the release still found the chip
-// selected on a radio (2026-12-06), so the next read went on from the last one, 6 bytes on (a 1-byte read, then the
-// 5-byte fast read header). The release therefore waits until the line reads high, then a few reads more for the
-// chip's deselect time
+// Data flash: software, mode 0. Selected = driven low; deselected = released to its pull-ups, the external one and the
+// pin's own (pin_table.h; PTA19 is also XTAL0, so it is never driven high). The external one alone is slow: a command
+// right after the release still found the chip selected on a radio (2026-12-06), so the next read went on from the
+// last one, 6 bytes on (a 1-byte read, then the 5-byte fast read header). The release therefore waits until the line
+// reads high, and then on: the MCU sees the rising line high before the chip does. A few port reads were too short for
+// that, and which builds could write the chip hung on their timing (2026-12-10)
 #define NOR_CS_RISE_POLLS	20000u	// about 1 ms at most: a line that never rises still lets the radio run
-#define NOR_CS_HIGH_POLLS	8u
+#define NOR_CS_HIGH_US		5u
 static void nor_sck(bool high) { k22f_pin_write(PIN_NOR_SCK, high); }
 static void nor_mosi(bool high) { k22f_pin_write(PIN_NOR_MOSI, high); }
 static bool nor_miso(void) { return k22f_pin_read(PIN_NOR_MISO); }
@@ -315,9 +316,7 @@ static void nor_select(bool active)
 		k22f_pin_dir(PIN_NOR_CS, false);
 		for (uint32_t i = 0; i < NOR_CS_RISE_POLLS && !k22f_pin_read(PIN_NOR_CS); i++) {
 		}
-		for (uint32_t i = 0; i < NOR_CS_HIGH_POLLS; i++) {
-			(void)k22f_pin_read(PIN_NOR_CS);
-		}
+		hal_delay_us(NOR_CS_HIGH_US);
 	}
 }
 

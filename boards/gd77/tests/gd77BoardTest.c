@@ -61,7 +61,7 @@ static void pin_table(void)
 	// Chip selects idle inactive; the data flash's is released (an input), never driven high (it is also XTAL0)
 	CHECK(out_level(PIN_LCD_CS, true));
 	CHECK(out_level(PIN_C6K_CS, true));
-	CHECK(flags_of(PIN_NOR_CS) == GPIO_IN);
+	CHECK(flags_of(PIN_NOR_CS) == GPIO_IN_PU);
 
 	// The HR_C6000 stays powered down until the radio code starts it; the LCD stays in reset
 	CHECK(out_level(PIN_C6K_PWD, true));
