@@ -21,7 +21,7 @@ import posixpath
 import re
 import shutil
 
-from . import device, docs as docsmod, i18n, repo, shots, social, tmpl, toolzip
+from . import device, docs as docsmod, i18n, offline, repo, shots, social, tmpl, toolzip
 
 
 def _release_version():
@@ -378,6 +378,7 @@ class Site:
 			b["look_renders"] = {lk["id"]: device.render(b, lk["name"], lk["id"]) for lk in b["looks"]}
 		with open(os.path.join(self.out, "static", "img", "social.png"), "wb") as f:
 			f.write(social.png(social.card(self.boards)))
+		self.app_icons()
 		self.tool = toolzip.write(os.path.join(self.out, "downloads"))
 		data = self.json_data()
 		for name, obj in data.items():
@@ -408,6 +409,7 @@ class Site:
 		scales = self.shots.write(self.out)
 		self.log("screenshots: " + ", ".join("%s x%d" % gk for gk in scales.items()))
 		self.write(".nojekyll", "")
+		self.offline_worker()
 		self.check_screenshots()
 		self.check_links()
 		for problem in i18n.check(self.i18n_dir):
@@ -843,8 +845,43 @@ class Site:
 			   '<script type="module" src="{{root}}static/js/editor/app.js?v=%s"></script>' % (strings, self.asset_version, self.asset_version))
 		# ahead of site.css, whose rules give the lists the site's look
 		styles = '<link rel="stylesheet" href="{{root}}static/vendor/tom-select/tom-select.default.css?v=%s">\n' % self.asset_version
+		# what lets a browser install the editor as an app (Offline editor in docs/dev/website.md): one per language,
+		# beside its page, so the app opens in the language it was installed from
+		styles += '<link rel="manifest" href="%s">\n' % offline.MANIFEST
+		prefix = self.i18n.prefix(lang)
+		meta = next(l for l in self.i18n.languages if l["code"] == lang)
+		title = self.t(lang, "editor.title")
+		self.write(prefix + "codeplug/" + offline.MANIFEST, json.dumps(offline.manifest(
+			title + " · RadioFoundry", title, self.t(lang, "editor.lead"), lang, meta.get("dir", "ltr"),
+			posixpath.relpath(".", prefix + "codeplug") + "/", self.asset_version, self.app_colors()), indent=1, ensure_ascii=False) + "\n")
 		self.page(lang, "codeplug/index.html", self.t(lang, "editor.title"), self.tpl.render("codeplug", {}, lang),
 			  "codeplug", description=self.t(lang, "editor.lead"), scripts=scripts, styles=styles, nav="codeplug", footer=self.reports_footer(lang))
+
+	def app_icons(self):
+		"""The icon at the sizes a browser asks of an installed app, drawn from the site's icon so there is one drawing."""
+		with open(repo.path("site", "static", "img", "icon.svg"), encoding="utf-8") as f:
+			svg = f.read()
+		for size in offline.ICON_SIZES:
+			with open(os.path.join(self.out, "static", "img", "icon-%d.png" % size), "wb") as f:
+				f.write(social.rasterize(svg, width=size, height=size))
+
+	def app_colors(self):
+		"""The installed editor's window colors: the page background of the light theme (static/css/tokens.css)."""
+		with open(repo.path("site", "static", "css", "tokens.css"), encoding="utf-8") as f:
+			m = re.search(r"--bg:\s*(#[0-9a-fA-F]{6})\b", f.read())
+		if m is None:
+			raise repo.SourceError("site/static/css/tokens.css: no --bg color for the editor's manifest")
+		return {"background": m.group(1), "theme": m.group(1)}
+
+	def offline_worker(self):
+		"""sw.js, the service worker that keeps the Codeplug Editor's files for a load with no network: written last,
+		from the pages and files this build wrote (rfoundrysite/offline.py)."""
+		pages = [self.i18n.prefix(lang) + "codeplug/index.html" for lang in self.i18n.codes]
+		urls = offline.assets(self.out, pages)
+		for url in offline.missing(self.out, urls):
+			self.warn("offline editor: %s is loaded by the editor but not in the build" % url)
+		with open(repo.path("site", "templates", offline.WORKER), encoding="utf-8") as f:
+			self.write(offline.WORKER, offline.worker(f.read(), self.out, urls, self.asset_version))
 
 	def errors_paragraph(self, lang):
 		"""The error tracker's note, folded into the flasher's one privacy note: only when the build has an address."""
