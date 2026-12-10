@@ -3,6 +3,7 @@
 // The radio features for the debug link (docs/spec/debuglink.md 3.7, 3.8): the "features" view section (scan, FM
 // extras, battery, beeps, settings) and the RADIO operations that drive them (scan, beep, tone burst, one setting,
 // roaming)
+#include <string.h>
 #include "config.h"
 #include "board.h"
 #include "crash/crash.h"
@@ -10,6 +11,7 @@
 #include "debuglink/debuglink_proto.h"
 #include "radio/speaker_out.h"
 #include "radio/beep.h"
+#include "radio/scan.h"
 #include "radio/spk_aux.h"
 #include "radio/vibe.h"
 #include "radio/mic_gain.h"
@@ -314,6 +316,10 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 // (view.dual_sel), and the channel, zone and VFO requests then act on that one
 #define DL_SCAN_DUAL_SELECT	7u
 #define DL_SCAN_DUAL_VFO	8u	// dual watch of VFO A and VFO B, A selected
+// ... and the scan bench's times (CONFIG_SCAN_BENCH, docs/dev/scan-timing.md): the time (scan_time_t), its ms (16
+// bits, 0 = the board's); the time 0xFF clears them all
+#define DL_SCAN_TIMING		9u
+#define DL_SCAN_TIMING_CLEAR	0xFFu
 
 uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 {
@@ -338,6 +344,25 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			const radio_dual_ref_t vfos[2] = { { true, 0, 0 }, { true, 0, 1 } };
 			radio_req_dual(vfos, 0);
 			return DL_ST_OK;
+		}
+		if (len >= 1 && a[0] == DL_SCAN_TIMING) {
+#if CONFIG_SCAN_BENCH
+			if (len >= 2 && a[1] == DL_SCAN_TIMING_CLEAR) {
+				memset(scan_bench_ms, 0, sizeof(scan_bench_ms));
+				return DL_ST_OK;
+			}
+			if (len < 4 || a[1] >= SCAN_T_COUNT) {
+				return DL_ST_BAD_ARG;
+			}
+			uint16_t ms = (uint16_t)(a[2] | (a[3] << 8));
+			if (ms > SCAN_T_MAX_MS) {
+				return DL_ST_BAD_ARG;
+			}
+			scan_bench_ms[a[1]] = ms;	// the dwell from the next scan's start, the others at once
+			return DL_ST_OK;
+#else
+			return DL_ST_UNAVAILABLE;
+#endif
 		}
 		if (len < 1 || a[0] > RSCAN_TOGGLE) {
 			return DL_ST_BAD_ARG;

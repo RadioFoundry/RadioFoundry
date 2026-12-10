@@ -1442,7 +1442,7 @@ static void test_scan_board_dwell(void)
 	sm.set.scan_dwell_ms = 1000;		// a stored value from before the board measured its own
 	req(RREQ_SCAN, RSCAN_ZONE);
 	CHECK(sm.view.scan == SCAN_ZONE);
-	CHECK(sm.scan.cfg.dwell_ms == RADIO_SCAN_DWELL_MS);
+	CHECK(sm.scan.cfg.dwell_ms == RADIO_SCAN_DWELL_MS);	// radio_sm.c asserts it covers the settle
 	uint32_t steps = sm.scan.steps;
 	run(10 * (RADIO_SCAN_DWELL_MS + 25));	// at the board's dwell: ten stops, where the stored one gives one
 	CHECK(sm.scan.steps - steps >= 8);
@@ -1453,6 +1453,27 @@ static void test_scan_board_dwell(void)
 	req2(RREQ_SCAN, RSCAN_DUAL, 6);
 	CHECK(sm.view.scan == SCAN_DUAL && sm.scan.cfg.dwell_ms == RADIO_DUAL_DWELL_MS);
 	req(RREQ_SCAN, RSCAN_STOP);
+#if CONFIG_SCAN_BENCH
+	// The scan bench's dwell (docs/dev/scan-timing.md) reaches the scan, not dual watch; a settle set above a dwell
+	// stretches the dwell to cover it
+	scan_bench_ms[SCAN_T_DWELL] = 400;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.scan.cfg.dwell_ms == 400);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	req(RREQ_ZONE_POS, 0);
+	req2(RREQ_SCAN, RSCAN_DUAL, 6);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.scan.cfg.dwell_ms == RADIO_DUAL_DWELL_MS);
+	req(RREQ_SCAN, RSCAN_STOP);
+	scan_bench_ms[SCAN_T_SETTLE] = 500;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.scan.cfg.dwell_ms == 500);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	req(RREQ_ZONE_POS, 0);
+	req2(RREQ_SCAN, RSCAN_DUAL, 6);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.scan.cfg.dwell_ms == 500);
+	req(RREQ_SCAN, RSCAN_STOP);
+	memset(scan_bench_ms, 0, sizeof(scan_bench_ms));	// the board's again, for the tests after this one
+#endif
 }
 
 static void test_scan_ptt_and_modes(void)

@@ -279,7 +279,7 @@ DTMF_DIGITS = "0123456789*#ABCD"
 VOLUME_KNOB = 0xFF
 OP_PPP = 28
 ROAM_CMDS = {"zone_off": 0, "zone_on": 1, "zone_toggle": 2, "now": 3, "lock": 4, "unlock": 5, "lock_toggle": 6}
-SCAN_CMDS = {"stop": 0, "zone": 1, "vfo": 2, "dual": 3, "cancel": 4, "nuisance": 5, "toggle": 6, "select": 7, "dual_vfo": 8}
+SCAN_CMDS = {"stop": 0, "zone": 1, "vfo": 2, "dual": 3, "cancel": 4, "nuisance": 5, "toggle": 6, "select": 7, "dual_vfo": 8, "timing": 9}
 BEEPS = {"key": 1, "error": 2, "tx_permit": 3, "tx_deny": 4, "call_end": 5, "tot_warn": 6, "battery_low": 7,
          "battery_crit": 8, "scan_hold": 9}
 SWEEP = 13      # the speaker test's sweep (beep.h BEEP_SWEEP): not a beep a user hears, so not in BEEPS
@@ -1531,6 +1531,14 @@ class DebugLink:
             self.radio(OP_SCAN, bytes([c, pos]))
         else:
             self.radio(OP_SCAN, bytes([c]))
+
+    def scan_timing(self, which, ms=0):
+        """A bench build's stop time set live (CONFIG_SCAN_BENCH, docs/dev/scan-timing.md): which is 0 settle, 1
+        dwell, 2 FM probe, 3 DMR probe, 4 P25/NXDN probe; ms 0 = the board's own. which None clears them all."""
+        if which is None:
+            self.radio(OP_SCAN, bytes([SCAN_CMDS["timing"], 0xFF]))
+        else:
+            self.radio(OP_SCAN, bytes([SCAN_CMDS["timing"], which]) + struct.pack("<H", int(ms)))
 
     def scan_vfo(self, lo_hz, hi_hz):
         """Band scan of the VFO from lo to hi in its step."""

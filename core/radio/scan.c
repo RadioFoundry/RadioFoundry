@@ -3,6 +3,10 @@
 // The scan engine (scan.h)
 #include <string.h>
 #include "radio/scan.h"
+
+#if CONFIG_SCAN_BENCH
+uint16_t scan_bench_ms[SCAN_T_COUNT];
+#endif
 #include "config.h"
 
 #if CONFIG_SCAN
@@ -60,7 +64,7 @@ void scan_tuned(scan_t *s, uint32_t now_ms)
 
 void scan_level(scan_t *s, uint32_t now_ms, int16_t dbm)
 {
-	if (now_ms - s->tuned_ms < SCAN_SETTLE_MS) {
+	if (now_ms - s->tuned_ms < SCAN_SETTLE_NOW_MS) {
 		return;
 	}
 	if (!s->stop_min_ok || dbm < s->stop_min_dbm) {
@@ -118,7 +122,7 @@ scan_act_t scan_poll(scan_t *s, uint32_t now_ms, bool active, bool carrier, bool
 	}
 	uint32_t since_tune = now_ms - s->tuned_ms;
 	uint32_t in_phase = now_ms - s->phase_ms;
-	if (since_tune < SCAN_SETTLE_MS) {
+	if (since_tune < SCAN_SETTLE_NOW_MS) {
 		return SCAN_ACT_NONE;
 	}
 	if (carrier || sync) {
