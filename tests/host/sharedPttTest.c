@@ -187,6 +187,63 @@ int main(void)
 	CHECK(press_after(&r, true, 790000, 860010, 10, 100) == SHARED_PTT_HOLD_MS);
 	CHECK(!gate(&r, false, true, 790000, 860200));
 
+	// Noise on the cable's line with the radio idle (issue #877): a 3 kHz square, each half too long for a character at
+	// the radio's baud rate, gives about 3 flagged characters a millisecond and no good byte. The key scan, in step with
+	// the square, reads the low half every time. A held key grounds the line: after its break and bounce the UART
+	// receives nothing more. So the hold counts only quiet low time, and noise never presses, late scans or not
+	shared_ptt_t n = { 0 };
+	idle(&n, true, 0, 1000000, IDLE_FROM_START);
+	CHECK(!gate(&n, false, true, 0, 1000400));
+	uint32_t last = 1000400;
+	for (uint32_t t = 1000410; t < 1003000; ) {
+		flagged += 3u * (t - last);
+		last = t;
+		uint32_t scans = rnd(10) == 0 ? 2u + rnd(3) : 1u;	// a late task catches up in the same millisecond
+		for (uint32_t i = 0; i < scans; i++) {
+			CHECK(!gate(&n, true, true, 0, t));
+		}
+		t += 10u + (rnd(4) == 0 ? rnd(10) : 0u);
+	}
+	// The same at one flagged character a scan, from a high read of its own
+	CHECK(!gate(&n, false, true, 0, 1003000));
+	for (uint32_t t = 1003010; t < 1005000; t += 10) {
+		flagged++;
+		CHECK(!gate(&n, true, true, 0, t));
+	}
+	CHECK(n.noise_releases == 0u);	// never pressed, so never released by noise
+	CHECK(n.ignored > 400u);	// each scan the noise held back counts as ignored (ptt ign)
+	// The noise ends with the line idle high; a press then keys at once
+	CHECK(!gate(&n, false, true, 0, 1005000));
+	CHECK(press_after(&n, true, 0, 1005010, 10, 100) == SHARED_PTT_HOLD_MS);
+	CHECK(!gate(&n, false, true, 0, 1005200));
+
+	// A press with contact bounce, the cable in but silent (a host connected long ago, the radio's answer long ago):
+	// the break before the first low scan, bounce characters 5 ms in. It keys once the line has been quiet for the
+	// hold, and stays keyed while the radio transmits
+	tx_seen = true;
+	tx_ms = 1004000;
+	CHECK(!gate(&n, false, true, 1003500, 1005900));	// idle high, both long after the exchange
+	flagged++;	// the break
+	CHECK(!gate(&n, true, true, 1003500, 1006000));
+	flagged += 2u;	// bounce
+	CHECK(!gate(&n, true, true, 1003500, 1006010));
+	CHECK(!gate(&n, true, true, 1003500, 1006020));
+	CHECK(gate(&n, true, true, 1003500, 1006010 + SHARED_PTT_HOLD_MS));
+	keyed = true;
+	for (uint32_t t = 1006040; t < 1066040; t += 10) {
+		CHECK(gate(&n, true, true, 1003500, t));
+	}
+	keyed = false;
+	CHECK(!gate(&n, false, true, 1003500, 1066050));
+	// Cable in and silent, a clean press: the break lands just after the first low scan, one scan more
+	CHECK(!gate(&n, true, true, 1003500, 1066100));
+	flagged++;
+	CHECK(!gate(&n, true, true, 1003500, 1066110));
+	CHECK(!gate(&n, true, true, 1003500, 1066120));
+	CHECK(gate(&n, true, true, 1003500, 1066130));
+	CHECK(!gate(&n, false, true, 1003500, 1066200));
+	tx_seen = false;
+
 	// A press held when the radio keys stays held while it transmits: the key grounds the line, nothing arrives. Its own
 	// break, and the key's bounce, while it settles, are not noise
 	shared_ptt_t k = { 0 };

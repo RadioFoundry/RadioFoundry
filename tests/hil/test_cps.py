@@ -228,6 +228,21 @@ def pick_channel(radio, image):
     return number
 
 
+def stored_channel(radio, image):
+    """The number of the stored channel on view. From the VFO, or a channel the image doesn't hold, the first stored DMR
+    channel is selected first (find_channel; the radio fixture puts the zone and the VFO back), so a test that edits a
+    stored channel never depends on where the last test left the radio. Fails if the codeplug holds no DMR channel."""
+    v = radio.core()
+    number = as_int(v.get("channel_number"), 0) if v.get("vfo") != "1" else 0
+    if number == 0 or cps_client.decode_channel(image, number) is None:
+        radio.find_channel(None, mode="dmr")
+        v = radio.core()
+        number = as_int(v.get("channel_number"), 0) if v.get("vfo") != "1" else 0
+        assert number and cps_client.decode_channel(image, number) is not None, \
+            f"no stored channel on view after selecting one: {v}"
+    return number
+
+
 @pytest.mark.feature("cps_openfw")
 def test_cps_write_dry_run(radio, backup_dir):
     """Radio only, nothing written: everything test_cps_write_restore relies on, checked before any write. Two reads
