@@ -80,8 +80,8 @@ CONFIG_DMR_TRUNK ?= n
 # build of its own with less of the rest (board.toml's czech-p25 and czech-nxdn builds)
 CONFIG_P25 ?= n
 CONFIG_NXDN ?= n
-# YSF the same: with the soft modem's options about 36 KB, the size of the debug link it takes the place of
-# (board.toml's czech-ysf build)
+# YSF the same: with the soft modem's options about 36 KB, the size of the debug link it takes the place of. English
+# only: the Czech strings and font don't fit beside it (board.toml's ysf build)
 CONFIG_YSF ?= n
 # DMR roaming (about 11 KB) and AES privacy (about 5 KB) don't fit with the rest either: the image was 9 KB over the
 # codec slot with them. A build without the debug link (about 16 KB) has room for one of them, or for the MMDVM hotspot
