@@ -1102,3 +1102,17 @@ In the Cortex-M4 instruction model, the busiest text half is about 620,000 cycle
 558,000 cycles (24.2%) and averages 326,000 (14.2%). The budget is 30% for the busiest half and 15% on average
 in noise. Confirm timing and the ring overrun count on a radio, since the model omits interrupts, task
 scheduling, and flash stalls. See [m17.md](m17.md).
+
+**18.4 M17 addresses from 40^9 up are not base-40 text.**
+Symptom: a destination `#ABC` (a room) showed as the callsign `ABC`. Cause: the decoder read every value as nine
+base-40 digits, but 40^9 and above are hash, reserved and extended addresses (M17 A.3). Rule: classify with
+`m17_addr_category` first. Only the standard category and the hash category (shown with a leading `#`) have text; a
+hash address is never a source, so an own or received SRC goes through `m17_addr_encode_station` or a standard check
+([m17.md](m17.md#7-addresses-callsigns)).
+
+**18.5 M17's PRBS9 has a fixed phase.**
+Symptom: a BERT frame from a conforming transmitter and ours differ from the first bit, and nothing fails on air
+because the receiver locks from the bits it gets. Cause: the sequence started from the all-ones register. M17 G.1
+fixes it: cell 1 = 1 and the first 32 bits `0x08C272AC`, which is register `0x110` in `m17_bert.h`'s convention
+(`M17_PRBS9_SEED`). A new generator is judged against those 32 bits, not against its own receiver
+([m17.md](m17.md#81-bert)).
