@@ -28,7 +28,7 @@
 #   0. registry: boards/*/board.toml and platform/*/platform.toml (tools/boards.py) are well formed and agree
 #      with board.mk, the linker scripts and board_t; tools/rfoundry/rfoundry/registry.json is current; the loader's
 #      self-test
-#   1. host tests (make -C tests/host, with each board's boards/<b>/tests/host.mk), and with RFOUNDRY_CI_SANITIZE=1 again
+#   1. host tests (make -C tests/host -j, with each board's boards/<b>/tests/host.mk), and with RFOUNDRY_CI_SANITIZE=1 again
 #      under ASan and UBSan
 #   1b. bench: each bench tool under tools/bench/*/ (its Makefile builds it from core/ sources, e.g. the P25 and NXDN
 #      tools), with zero warnings, so a core change that breaks a bench tool fails here and not on the bench
@@ -169,7 +169,7 @@ fi
 # ── 1. host tests ────────────────────────────────────────────────────────────
 if step host; then
 echo "== host tests"
-if make -C tests/host > "$OUT/host-tests.log" 2>&1; then
+if make -C tests/host -j"$JOBS" > "$OUT/host-tests.log" 2>&1; then
 	ok "host tests ($(grep -cE 'PASS|passed' "$OUT/host-tests.log") suites reported passing)"
 else
 	tail -30 "$OUT/host-tests.log"
