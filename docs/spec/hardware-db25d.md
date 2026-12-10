@@ -374,7 +374,7 @@ With the set and word above (2026-10-16, same bench call, 191 bursts): 180 voice
 no CRC errors, the call decoded (source, the test talkgroup, group), and 540 of 540 AMBE frames with none lost or concealed (measured). With
 the BK4819 digital set, b15 set is right; b15 clear (0x034C1860) syncs but deframes no usable burst.
 
-The diagnostics page (CONFIG_DIAG) lists the modem counters after the TX line 11 and the storage lines 12-15 (from line 12 when
+The diagnostics page (CONFIG_DIAG) lists the modem counters after the TX line 11 and the storage lines 12-16 (from line 12 when
 `CONFIG_NAND_STORAGE` is off): ticks, slot interrupts, bursts by type, CRC errors, and last the codec in the slot with the AF phase
 range (HR_C7000 PHASE_OUT, 0x128).
 
@@ -831,13 +831,13 @@ range against the rest of the chip:
 | Scratch blocks | The top 10 good blocks of the chip: 2038-2047 on a chip with no bad blocks, never below about 1998 with the most bad blocks the data sheet allows (40) |
 | RadioFoundry | 1776-1951: at the top of the recordings area, below the scratch blocks |
 
-Recordings that reach the range, or anything else not written by RadioFoundry, are kept by the layer's foreign-data guard
-([nand-sectors.md](nand-sectors.md) 4): a block whose first or last page reads back clean, isn't erased and carries no
-RadioFoundry record makes the mount fail. Then nothing in the range is programmed or erased, the radio runs without stored
-settings, and the diagnostics page names the block. Clearing it is the owner's call. RadioFoundry never programs or erases
-outside the range, and never touches the factory bad blocks in it. The layer uses spare bytes 8-23 of each page and
-leaves 0-7 alone (the factory mark and the vendor marks at 4-5). A block the vendor firmware marked bad at bytes 4-5
-counts as foreign.
+Recordings that reach the sector layer's blocks, or anything else not written by RadioFoundry, are kept by the layer's
+foreign-data guard ([nand-sectors.md](nand-sectors.md) 4): a block whose first or last page reads back clean, isn't
+erased and carries no RadioFoundry record makes the mount fail. Then nothing in 1776-1951 is programmed or erased, the
+radio runs without stored settings, and the diagnostics page names the block. Clearing it is the owner's call.
+RadioFoundry never programs or erases outside the range, and never touches the factory bad blocks in it. The layer uses
+spare bytes 8-23 of each page and leaves 0-7 alone (the factory mark and the vendor marks at 4-5). A block the vendor
+firmware marked bad at bytes 4-5 counts as foreign.
 
 The ID database's range has the same guard ([nand-blocks.md](nand-blocks.md)): data RadioFoundry didn't write in it
 leaves the range unmounted and untouched, and the image ends at 0x120000 as it did before the range existed.
@@ -874,9 +874,11 @@ blocks 1776-1951, so neither NAND block 20 nor the program flash copy is ever wr
 (flash image 0x10000, wire 0x30000) is plain stored data that nothing reads. Speed on the radio is not measured; the
 UART (115200 baud, 32-byte blocks) is the limit, not the NAND: a qdmr write is about 20 s.
 
-The region holds the device twice over (each sector can need two copies while garbage collection runs) plus the
-reserve. RAM: 2 bytes per sector and 6 per block, about 1.5 KB in all, no page buffer. The mount reads every
-programmed page's spare area and the data of every current record, so it takes longer as more data is stored.
+The region holds the device twice over (each sector can need two copies while garbage collection runs) plus the reserve.
+RAM: 2 bytes per sector and 6 per block, about 1.5 KB in all, no page buffer. The ID database's range takes 2 bytes per
+logical block, 1 per physical block and a 2 KB page buffer (TFTP's 512-byte pieces fill a page in RAM, not one block
+copy each), about 2.4 KB. The mount reads every programmed page's spare area and the data of every current record, so it
+takes longer as more data is stored.
 
 The diagnostics page (`CONFIG_DIAG`) shows the storage on lines 12-16, after the TX line 11 and before any DMR lines:
 
@@ -887,7 +889,7 @@ The diagnostics page (`CONFIG_DIAG`) shows the storage on lines 12-16, after the
 | `nst st<status>` | Without storage, line 13 shows this instead: the mount status (0 never mounted, no NAND; 2 bad set-up; 3 foreign data) |
 | `nst t<torn> r<retired> #<seq>` | Torn pages the mount set aside, blocks retired this session, the next sequence number |
 | `set <state> #<seq> s<saves> f<failures>` | Where the settings came from (`ram`, `dflt`, `load`, `upgr`, `frgn`), the settings record's sequence, saves and failed saves this session |
-| `iddb <used> free <free> bad <bad> lost <lost>` | The ID database's range: logical blocks holding data, spare blocks, bad blocks, pages lost when copied. `iddb off <status> <block>`: the range didn't mount (the status, and the first physical block holding data RadioFoundry didn't write) |
+| `iddb <used> free <free> bad <bad> lost <lost>` | The ID database's range: logical blocks holding data, spare blocks, bad blocks, pages lost when copied. `iddb off <status> [<block>]`: the range didn't mount (the status: 0 not mounted, as when the sector layer didn't mount; 2 bad set-up; 3 foreign data, then the first physical block holding data RadioFoundry didn't write) |
 
 ## 7. PC link, update and recovery
 

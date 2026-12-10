@@ -3,8 +3,8 @@
 // DB25-D PRO SPI NAND: Kioxia TC58CVG1S3HRAIJ (2 Gbit) on SPI0, chip select PTA18 by GPIO, set up as the stock firmware
 // does (docs/spec/hardware-db25d.md 3.2, 6.5). The factory calibration copy is read at boot; with CONFIG_NAND_STORAGE
 // the core's storage and the ID database live in RadioFoundry's own block ranges (6.6), the only blocks the driver will
-// program or erase. The
-// locking and the storage are shared (drivers/flash/nand_store); this file is the wiring, the geometry and the map.
+// program or erase. The locking and the storage are shared (drivers/flash/nand_store); this file is the wiring, the
+// geometry and the map.
 #include "db25d.h"
 #include "config.h"
 #include "pins.h"
@@ -86,6 +86,8 @@ static uint32_t block_order[DB25D_NAND_RFOUNDRY_BLOCKS];
 // The ID database's: 2 bytes per logical block, 1 per physical
 static uint16_t ext_map[DB25D_NAND_IDDB_LOGICAL];
 static uint8_t ext_flags[DB25D_NAND_IDDB_BLOCKS];
+// A database sent in pieces smaller than a page (TFTP: 512 bytes) fills a page here, not one block copy per piece
+static uint8_t ext_page[NAND_BLOCKS_PAGE];
 #endif
 
 static const nand_store_cfg_t store = {
@@ -102,6 +104,7 @@ static const nand_store_cfg_t store = {
 	.ext_addr = EXT,
 	.ext_map = ext_map,
 	.ext_flags = ext_flags,
+	.ext_page_buf = ext_page,
 #endif
 };
 
