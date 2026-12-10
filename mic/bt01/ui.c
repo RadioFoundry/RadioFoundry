@@ -24,7 +24,7 @@
 
 // A field redrawn only when its text or colors change
 enum { F_PILL, F_MODE, F_LINK, F_CLOCK, F_ZONE, F_CHNUM, F_NAME, F_FREQ, F_MHZ, F_INFO, F_BNAME, F_BFREQ, F_CALL,
-       F_BADGE, F_HINT_L, F_HINT_R, F_BOOT1, F_BOOT2, F_USB, F_COUNT };
+       F_BADGE, F_HINT_L, F_HINT_R, F_HINT_C, F_BOOT1, F_BOOT2, F_USB, F_COUNT };
 static char cache[F_COUNT][40];
 static uint32_t cache_c[F_COUNT];
 static bool home_drawn, boot_drawn;
@@ -127,6 +127,19 @@ static void hint_bar(const char *left, const char *right)
 	snprintf(r, sizeof r, "%*s", (int)rw, right);
 	field(F_HINT_L, &font_8x16, 6, HINT_Y + 4, P(120, 160), left, C_DIM, C_HINT_BG);
 	field(F_HINT_R, &font_8x16, P(130, 166), HINT_Y + 4, P(104, 148), r + strlen(r) - rw, C_DIM, C_HINT_BG);
+}
+
+// The home screen's hint row: what MENU (left, under it) and EXIT (right) do now, a short line between them
+static void hint_keys(const char *left, const char *mid, const char *right)
+{
+	const int kw = 48, cw = LCD_W - 2 * kw - 12;
+	char m[32], r[8];
+	unsigned n = (unsigned)cw / 8u, ml = (unsigned)strlen(mid);
+	snprintf(m, sizeof m, "%*s", (int)(ml < n ? (n + ml) / 2u : ml), mid);
+	snprintf(r, sizeof r, "%6s", right);
+	field(F_HINT_L, &font_8x16, 6, HINT_Y + 4, kw, left, C_RX, C_HINT_BG);	// MENU has a green line
+	field(F_HINT_C, &font_8x16, 6 + kw, HINT_Y + 4, cw, m, C_DIM, C_HINT_BG);
+	field(F_HINT_R, &font_8x16, LCD_W - 6 - kw, HINT_Y + 4, kw, r, C_TX, C_HINT_BG);	// EXIT a red one
 }
 
 void ui_init(void)
@@ -361,15 +374,17 @@ static void home_screen(void)
 		field(F_CALL, &font_8x16, 4, P(236, 198), LCD_W - 8, s, L.call[0] != '\0' ? C_FG : C_DIM, C_BG);
 	}
 
-	// Hint row: a note (volume, zone change), the CH keys' mode, else the last key (with its code, for the bench)
+	// Hint row: MENU's and EXIT's labels at the ends (over the keys); between them a note (volume, zone change), the
+	// lock, the CH keys' mode, else the radio's supply voltage (a radio running RadioFoundry) or this build
 	char k[24];
-	if (entry_n != 0u && ms_now - entry_ms <= 5000u) {
+	bool typing = entry_n != 0u && ms_now - entry_ms <= 5000u;
+	if (typing) {
 		if (entry_vfo()) {
 			char d[8] = "______";
 			memcpy(d, entry, entry_n);
-			snprintf(k, sizeof k, "VFO %.3s.%.3s MHz", d, d + 3);
+			snprintf(k, sizeof k, "%.3s.%.3s MHz", d, d + 3);
 		} else {
-			snprintf(k, sizeof k, "Go to ch %s_", entry);
+			snprintf(k, sizeof k, "Ch %s_", entry);
 		}
 	} else if (note[0] != '\0' && (int32_t)(ms_now - note_ms) < 0) {
 		snprintf(k, sizeof k, "%s", note);
@@ -378,19 +393,13 @@ static void home_screen(void)
 	} else if (S.lock) {
 		snprintf(k, sizeof k, "Keys locked");
 	} else if (S.updn_vol) {
-		snprintf(k, sizeof k, "Top keys: Vol %u", link_volume());
-	} else if (last_key != 0u && ms_now - last_key_ms < 5000u) {
-		snprintf(k, sizeof k, "Key %u %s", last_key, key_name(last_key));
+		snprintf(k, sizeof k, "Vol %u", link_volume());
+	} else if (rf && L.rfi.supply_mv != 0u) {
+		snprintf(k, sizeof k, "%u.%u V", L.rfi.supply_mv / 1000u, L.rfi.supply_mv % 1000u / 100u);
 	} else {
-		snprintf(k, sizeof k, "PTT to talk");
+		snprintf(k, sizeof k, "RF %s", FW_VERSION);
 	}
-	char r[16];
-	if (rf && L.rfi.supply_mv != 0u) {
-		snprintf(r, sizeof r, "%u.%u V", L.rfi.supply_mv / 1000u, L.rfi.supply_mv % 1000u / 100u);
-	} else {
-		snprintf(r, sizeof r, "%s", WIDE ? "RF mic " FW_VERSION : "RF " FW_VERSION);
-	}
-	hint_bar(k, r);
+	hint_keys(S.lock ? "" : typing ? "Go" : "Menu", k, S.lock ? "" : typing ? "Clear" : "Exit");	// locked: neither works
 }
 
 // Turn the screen and draw it again from scratch. Held # steps through the four ways; not kept after power-off yet

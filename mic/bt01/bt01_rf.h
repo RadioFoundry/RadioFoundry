@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Fork: RadioFoundry's own frames between a radio and a BT01 mic running RadioFoundry's mic firmware (CONFIG_BT01_RF).
+// RadioFoundry's own frames between a radio running RadioFoundry and a BT01 mic running this firmware (the radio's
+// side is a separate change).
 // A stock mic never sends the hello, so it never gets them; a stock radio doesn't answer the hello with 'R', so our
 // mic never waits for them there.
 //
