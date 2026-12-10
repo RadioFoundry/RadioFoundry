@@ -215,7 +215,8 @@ int main(void)
 	radio_m17_packet_stats(&stats);
 	CHECK(stats.crc_ok == 11 && stats.can_reject == 1 && stats.crc_fail == 1 && stats.fec_reject == 1);
 	CHECK(stats.fec_peak == 21);
-	CHECK(stats.unsupported_type == 2 && stats.bad_address == 1 && stats.malformed_text == 1);
+	// The encrypted packet never reaches the consumer: the shared receiver discards it (M17 3.1.2)
+	CHECK(stats.unsupported_type == 1 && stats.bad_address == 1 && stats.malformed_text == 1);
 
 	// An in-flight one-frame packet cannot finish after retune. Its FEC sample carries forward.
 	frames = packet(addr("AB3CD"), 5, 5, 6);

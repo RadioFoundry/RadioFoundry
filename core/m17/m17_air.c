@@ -144,6 +144,13 @@ static bool packet_crc_ok(const m17_rx_t *rx)
 	return m17_crc16(rx->pkt, (uint16_t)(rx->pkt_len - 2)) == got;
 }
 
+static bool packet_encrypted(const m17_rx_t *rx)
+{
+	uint16_t type = (uint16_t)((rx->lsf[M17_LSF_TYPE_OFFSET] << 8) | rx->lsf[M17_LSF_TYPE_OFFSET + 1]);
+
+	return rx->type_known && (type & M17_TYPE_ENC_MASK) != 0;
+}
+
 // Type byte first, the two CRC bytes removed. The buffer stays until the caller has read it.
 static bool give_packet(m17_rx_t *rx)
 {
@@ -156,6 +163,8 @@ static bool give_packet(m17_rx_t *rx)
 	rx->pkt_stats.crc_ok++;
 	if (!m17_rx_can_passes(rx))
 		rx->pkt_stats.can_reject++;
+	else if (packet_encrypted(rx))
+		return true;	// spec 3.1.2: discarded here, for every consumer
 	else if (rx->hooks && rx->hooks->rx_packet)
 		rx->hooks->rx_packet(rx->pkt, (uint16_t)(rx->pkt_len - 2), rx->ctx);
 	return true;

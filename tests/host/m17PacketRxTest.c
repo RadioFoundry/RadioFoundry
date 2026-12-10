@@ -207,6 +207,27 @@ static void test_provenance(void)
 	expect_packet(&r, &p, 18, M17_ADDR_AB1CD + 1, 1);
 }
 
+// m17-conformance packet/decode (spec 3.1.2): a packet whose Encryption Type is not none is discarded
+static void test_encrypted_discarded(void)
+{
+	receiver_t r;
+	packet_t p;
+	uint8_t lsf[M17_LSF_BYTES], pay[M17_PAYLOAD_BYTES];
+
+	make_packet(&p, 18, M17_ADDR_AB1CD);
+	begin(&r);
+	feed(&r, p.air, p.nframes);
+	expect_packet(&r, &p, 18, M17_ADDR_AB1CD, 1);
+
+	CHECK(m17_lsf_decode(frame(&p, 1) + 2, &r.rx.work, lsf) >= 0);
+	lsf[M17_LSF_TYPE_OFFSET + 1] |= (uint8_t)(1u << M17_TYPE_ENC_SHIFT);
+	m17_lsf_encode(lsf, pay);
+	memcpy(frame(&p, 1) + 2, pay, sizeof pay);
+	begin(&r);
+	feed(&r, p.air, p.nframes);
+	CHECK(r.delivered == 0 && r.rx.pkt_stats.crc_ok == 1);
+}
+
 static void test_bad_crc_and_can(void)
 {
 	receiver_t r;
@@ -596,6 +617,7 @@ int main(void)
 {
 	test_delivery();
 	test_provenance();
+	test_encrypted_discarded();
 	test_bad_crc_and_can();
 	test_eot_word();
 	test_sequence();
