@@ -36,6 +36,9 @@ RIG = {
                              "(test_p25_trunk_tx)", True),
     "p25-voice-mhz": (float, "MHz: where the radio transmits on the voice channel the bench's control channel grants "
                              "(its inbound side; test_p25_trunk_tx)", True),
+    "p25-site-mhz": (float, "MHz: the lowest of four channels 12.5 kHz apart where one bench transmitter plays a whole "
+                            "P25 site: control channel, Phase 1 voice, two Phase 2 voice (test_p25_trunk_phase_mix)",
+                     True),
     "p25-voice-out-mhz": (float, "MHz: where a second bench transmitter plays the call the bench's control channel "
                                  "grants (the voice channel's outbound side; test_p25_trunk_rx)", True),
     "nxdn-mhz": (float, "MHz: the NXDN test frequency (the radio's VFO; test_nxdn_tx_off_air; default --dmr-freq)", True),
@@ -83,7 +86,7 @@ RIG = {
 # the transmit frequencies among the other options (None when not given)
 TX_OPTIONS = ("dmr-freq", "fm-mhz", "p25-mhz", "aprs-test-mhz", "sfr-freq", "roam-rx", "roam-tx", "split-out-mhz",
               "split-tx-mhz", "outbound-mhz", "am-mhz", "vhf-fm-mhz", "repeater-in-mhz", "t3-tx-mhz", "p25-cc-mhz",
-              "p25-cc-in-mhz", "p25-voice-mhz", "p25-voice-out-mhz", "nxdn-mhz")
+              "p25-cc-in-mhz", "p25-voice-mhz", "p25-voice-out-mhz", "p25-site-mhz", "nxdn-mhz")
 
 
 def add_options(g):

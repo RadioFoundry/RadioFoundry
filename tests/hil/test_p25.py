@@ -831,11 +831,13 @@ def bcd_hz(hz):
     return out
 
 
-def make_p25_trunk(img, number, plan, cc_hz, in_hz, tx=True, wacn=SITE_WACN, sysid=SITE_SYSID):
+def make_p25_trunk(img, number, plan, cc_hz, in_hz, tx=True, wacn=SITE_WACN, sysid=SITE_SYSID, iden=True,
+                   sysn=0, entry=0):
     """Channel number of img made a stored P25 trunked channel: the stand-in record on the control channel pair (the
     frequencies the views show before the follower runs), system 0 with its control channel and one identifier, then
     the channel's tag. tx: transmit on in the system and the tag (off: a listen-only system, the radio never keys).
-    wacn, sysid: the system's, hex ("FFFFFF", "FFFF": any)"""
+    wacn, sysid: the system's, hex ("FFFFFF", "FFFF": any). iden False: no identifier, the radio learns the plan from
+    the control channel. sysn, entry: the system's number and its first entry's (trunk_slot's free ones)"""
     import cps_client
     base, off, cc, _ = plan
     _, a = cps_client.channel_addr(number)
@@ -849,14 +851,15 @@ def make_p25_trunk(img, number, plan, cc_hz, in_hz, tx=True, wacn=SITE_WACN, sys
     system = bytes([3, 0x02 if tx else 0, 0, 5]) + bytes(8) + b"HIL P25T".ljust(16, b"\0") \
         + int(wacn, 16).to_bytes(3, "little") + int(sysid, 16).to_bytes(2, "little") \
         + (0x8000 | int(SITE_NAC, 16)).to_bytes(2, "little") + bytes(3)
-    area = area_with(area, KEY_SYSTEM, system)
+    area = area_with(area, KEY_SYSTEM + sysn, system)
     # 7.2: system 0's control channel (class 0), then its identifier 0 (class 2)
-    area = area_with(area, KEY_SYS_ENTRY, bytes([0, 0, 0, 0x01]) + cc.to_bytes(2, "little")
+    area = area_with(area, KEY_SYS_ENTRY + entry, bytes([sysn, 0, 0, 0x01]) + (cc if iden else 0).to_bytes(2, "little")
                      + cc_hz.to_bytes(4, "little") + in_hz.to_bytes(4, "little"))
-    area = area_with(area, KEY_SYS_ENTRY + 1, bytes([0, 2, 1, 0]) + base.to_bytes(4, "little")
-                     + SPACING_HZ.to_bytes(4, "little") + off.to_bytes(4, "little", signed=True)
-                     + (12500).to_bytes(4, "little") + bytes(2))
-    tag = bytes([KIND_P25_TRUNK, 0]) + name_check(img[a:a + 16]).to_bytes(2, "little") + bytes([0x01 if tx else 0, 0])
+    if iden:
+        area = area_with(area, KEY_SYS_ENTRY + entry + 1, bytes([sysn, 2, 1, 0]) + base.to_bytes(4, "little")
+                         + SPACING_HZ.to_bytes(4, "little") + off.to_bytes(4, "little", signed=True)
+                         + (12500).to_bytes(4, "little") + bytes(2))
+    tag = bytes([KIND_P25_TRUNK, sysn]) + name_check(img[a:a + 16]).to_bytes(2, "little") + bytes([0x01 if tx else 0, 0])
     img[lo:hi] = area_with(area, KEY_CH_TAG + number - 1, tag)
 
 
@@ -884,10 +887,11 @@ def play_cc(sdr_bench, mhz, path, nsyms, seconds):
                               clip_hz=4064, repeat=max(1, int(seconds * 4800 / nsyms)))
 
 
-def trunk_slot(radio, backup_dir):
+def trunk_slot(radio, backup_dir, free=False):
     """Where a test writes its trunked channel: (the stored channel on view, the CPS regions with the settings area,
     where the system and the tag go). Skip where the area isn't valid, or the
-    codeplug holds system 0 or the channel's tag already"""
+    codeplug holds system 0 or the channel's tag already. free: take the first free system number and two free entry
+    numbers instead of system 0 (a codeplug with systems of its own), returned as a third and fourth value"""
     import cps_client
     from test_cps import read_backup, stored_channel
     regions = cps_client.REGIONS["radio"]
@@ -897,7 +901,16 @@ def trunk_slot(radio, backup_dir):
         skip("state", "the codeplug settings area isn't valid: the restore couldn't take the system back")
     number = stored_channel(radio, probe)
     core = radio.core()
-    used = {KEY_SYSTEM, KEY_SYS_ENTRY, KEY_SYS_ENTRY + 1, KEY_CH_TAG + number - 1} & set(area_keys(probe[lo:hi]))
+    keys = set(area_keys(probe[lo:hi]))
+    if free:
+        if KEY_CH_TAG + number - 1 in keys:
+            skip("state", f"channel {number} has a tag already")
+        sysn = next((n for n in range(255) if KEY_SYSTEM + n not in keys), None)
+        entry = next((n for n in range(255) if not {KEY_SYS_ENTRY + n, KEY_SYS_ENTRY + n + 1} & keys), None)
+        if sysn is None or entry is None:
+            skip("state", "the codeplug has no free system or entry number")
+        return number, regions, sysn, entry
+    used = {KEY_SYSTEM, KEY_SYS_ENTRY, KEY_SYS_ENTRY + 1, KEY_CH_TAG + number - 1} & keys
     if used:
         skip("state", f"the codeplug holds a system or this channel's tag already (keys {sorted(used)})")
     return number, regions
@@ -1205,3 +1218,103 @@ def test_p25_trunk_rx(radio, sdr_bench, sdr_bench_2, backup_dir, pytestconfig):
     assert grew("p25.tx_calls") == 0 and grew("p25t.bursts") == 0, "the radio sent something"
     if "p25v.frames" in v1 and v1.get("p25v.built") == "1":
         assert grew("p25v.frames") > 0, "no voice frame played"
+
+
+# --- Phase 1 and Phase 2 grants in turn on one site (p25-trunking.md 4): one bench transmitter plays the whole site ---
+
+SITE_CARRIERS = ("cc", "fdma", "tdma", "tdma")  # 12.5 kHz apart from --p25-site-mhz up
+MIX_CALL_S, MIX_GAP_S = 4.0, 3.0
+
+
+@pytest.mark.feature("p25_trunk")
+@pytest.mark.rf
+@pytest.mark.codeplug_write
+@pytest.mark.bench_service
+def test_p25_trunk_phase_mix(radio, sdr_bench, backup_dir, pytestconfig):
+    """A site whose grants alternate between Phase 1 (FDMA) and Phase 2 (TDMA, each slot on its own carrier), all to
+    the channel's talk group. Every Phase 1 call is followed, after a Phase 2 grant as well as before one. A build that
+    follows Phase 2 (p25t.tdma_rx=1) tunes each TDMA call's carrier and slot and counts its reception; any other build
+    counts the TDMA grants, stays on the control channel through them and shows the skipped-call notice"""
+    site_mhz = rig(pytestconfig, "p25-site-mhz")
+    if "P25_TRUNK" not in radio.features():
+        skip("not_built", "built without CONFIG_P25_TRUNK")
+    p25_ready(radio)
+    from test_cps import codeplug_edited
+    freqs = [round(site_mhz * 1e6) + 12500 * k for k in range(len(SITE_CARRIERS))]
+    cc_hz, fdma_hz, tdma_hz = freqs[0], freqs[1], freqs[2:]
+    plan = site_plan(cc_hz, cc_hz, fdma_hz)
+    number, regions, sysn, entry = trunk_slot(radio, backup_dir, free=True)
+    with codeplug_edited(radio, backup_dir, lambda img: make_p25_trunk(img, number, plan, cc_hz, cc_hz, tx=False,
+                                                                      iden=False, sysn=sysn, entry=entry),
+                         "p25tmix", regions):
+        v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25_TRUNK) and x.get("p25t.on") == "1", 6.0,
+                           sections=("core", "channel", "p25", "p25_trunk"), what="the trunked channel running")
+        if v.get("mode") != "p25":
+            skip("no_hw", "the channel is parked: the board's air interface can't carry P25")
+        tg = as_int(v.get("p25.run.tx_dst")) or 0
+        if not tg:
+            skip("state", "the channel has no talk group to grant")
+        follows_p2 = v.get("p25t.tdma_rx") == "1"
+        # P2 slot 0, P1, P2 slot 1 on the second carrier, P1
+        step = MIX_CALL_S + MIX_GAP_S
+        calls = [{"freq": tdma_hz[0] / 1e6, "tg": tg, "slot": 0},
+                 {"freq": fdma_hz / 1e6, "tg": tg, "phase": 1},
+                 {"freq": tdma_hz[1] / 1e6, "tg": tg, "slot": 1},
+                 {"freq": fdma_hz / 1e6, "tg": tg, "phase": 1}]
+        for k, c in enumerate(calls):
+            c.update({"src": RX_SRC, "start_s": 3.0 + k * step, "s": MIX_CALL_S})
+        seconds = calls[-1]["start_s"] + MIX_CALL_S + 2.0
+        center = fdma_hz / 1e6         # the job's own frequency: a plan channel, every carrier within 25 kHz
+        for f in freqs:
+            sdr_bench._tx_check(f / 1e6)
+        v0 = radio.view(["core", "p25", "p25_trunk"])
+        with sdr_bench.lease():
+            for f in freqs:
+                sdr_bench._api_claim(f / 1e6)
+            tx = sdr_bench.tx_start("p25", center, None, max_s=seconds + 1, seconds=seconds, voice="pattern",
+                                    nac=int(SITE_NAC, 16), wacn=int(SITE_WACN, 16), sysid=int(SITE_SYSID, 16),
+                                    calls=calls, carriers=[{"freq": f / 1e6, "chan": c}
+                                                           for f, c in zip(freqs, SITE_CARRIERS)])
+            t0, seen = time.monotonic(), []
+            try:
+                while time.monotonic() < t0 + seconds:
+                    x = radio.view(["core", "p25", "p25_trunk"])
+                    seen.append((time.monotonic() - t0, x.get("p25t.state"), as_int(x.get("p25t.voice_hz")),
+                                 as_int(x.get("p25t.slot"))))
+                    time.sleep(0.05)
+            finally:
+                done = tx.wait(seconds + 20)
+        v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1", 3.0, sections=("core", "p25", "p25_trunk"),
+                            what="the reception ended")
+    radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("p25t.on") != "1", 6.0,
+                   sections=("core", "channel", "p25_trunk"), what="the channel back as it was, the follower stopped")
+
+    def grew(key):
+        return (as_int(v1.get(key)) or 0) - (as_int(v0.get(key)) or 0)
+
+    def window(c):
+        # the bench keyed after the request: the call's window from its grant to the next one, anchored on t0
+        return [s for s in seen if c["start_s"] - 1.0 <= s[0] < c["start_s"] + step - 1.0]
+
+    tuned = [{(s[2], s[3]) for s in window(c) if s[1] == P25T_VOICE} for c in calls]
+    print(f"\ntalk group {tg}; Phase 2 followed: {follows_p2}; per call (voice Hz, slot): {tuned}; grants "
+          f"{grew('p25t.grants')}, follows {grew('p25t.follows')}, TDMA {grew('p25t.tdma')}, refused "
+          f"{grew('p25t.refused')}; calls {grew('p25.rx_calls')}, voice frames {grew('p25.voice')}; bench {done}")
+    assert any(s[1] == P25T_CONTROL for s in seen), \
+        "the control channel never held: " + ", ".join(f"{k[5:]} {v1.get(k)}" for k in TRUNK_KEYS)
+    for k in (1, 3):
+        assert fdma_hz in {f for f, _ in tuned[k]}, \
+            f"Phase 1 call {k} (after a Phase 2 grant) not followed to {fdma_hz} Hz: {sorted(tuned[k], key=str)}"
+    if follows_p2:
+        for k, slot in ((0, 0), (2, 1)):
+            assert (round(calls[k]["freq"] * 1e6), slot) in tuned[k], \
+                f"Phase 2 call {k} not followed to {calls[k]['freq']} MHz slot {slot}: {sorted(tuned[k], key=str)}"
+        assert grew("p25.rx_calls") >= 4, f"{grew('p25.rx_calls')} receptions counted for 4 calls"
+    else:
+        for k in (0, 2):
+            assert not tuned[k], f"Phase 2 call {k} tuned on a build that can't follow it: {sorted(tuned[k], key=str)}"
+        assert grew("p25t.tdma") >= 2, f"{grew('p25t.tdma')} TDMA grants counted for 2 calls"
+        # what the skipped-call notice on the home screen reads
+        assert v1.get("p25t.refused") == "2" and v1.get("p25t.refused_tg") == str(tg), \
+            f"last refusal {v1.get('p25t.refused')} for talk group {v1.get('p25t.refused_tg')}, not TDMA (2) for {tg}"
+        assert grew("p25.rx_calls") >= 2, f"{grew('p25.rx_calls')} receptions counted for the 2 Phase 1 calls"
