@@ -19,13 +19,8 @@ const BLK = { settings: 0x04, lists: 0x0F, channels: 0x12, txContacts: 0x42, con
 const CH = 0x30, CONTACT = 0x18, LIST = 0x6D, ZONE = 0x91, RADIO_ID = 0x10;
 const N_LISTS = 32, LIST_MEMBERS = 32, ZONE_CHANNELS = 64, N_IDS = 255;
 const BLOCK_DATA = PAGE - 1;	// the last byte is the block number
+// Channels a block: block 0x12's, and blocks 0x13 and up continue in the same layout (spec 2.2)
 const CH_PER_BLOCK = Math.floor((BLOCK_DATA - 0x10) / CH);
-// Channels past the first block's (spec 2.2, 5): no read has shown them yet. A later block is taken as the next
-// channels when, in exactly one of these layouts, it holds a record in use and every record in use is a channel in the
-// radio's bands: records from +0x10 as in block 0x12, or from +0x00. Otherwise reading stops before that block
-const CH_LAYOUTS = [{ at: 0x10, n: CH_PER_BLOCK }, { at: 0x00, n: Math.floor(BLOCK_DATA / CH) }];
-// The DM-32UV's receive bands (spec 2.2)
-const BANDS = [[136000000, 174000000], [400000000, 480000000]];
 
 const power = (name) => Number(Object.keys(POWER_NAMES).find((k) => POWER_NAMES[k] === name));
 const POWER = [power("Low"), power("Mid"), power("High")];
@@ -93,30 +88,19 @@ function readChannel(r) {
 	};
 }
 
-const inBand = (hz) => BANDS.some(([lo, hi]) => hz >= lo && hz <= hi);
-// Record i of a block whose records start at `at`
-const record = (b, at, i) => b.subarray(at + i * CH, at + (i + 1) * CH);
+// Record i of a block, records from +0x10
+const record = (b, i) => b.subarray(0x10 + i * CH, 0x10 + (i + 1) * CH);
 
 // The channels up to the count in block 0x12's header, decoded (readChannel: null for a record not in use), with their
-// 1-based numbers: block 0x12's, then each following block's while it decodes in one layout (CH_LAYOUTS).
+// 1-based numbers: block 0x12's, then each following block's in the same layout, until a block is missing.
 // {records: [{index, c}], slots}: slots is how many channel numbers were read, in use or not
 function channelRecords(m, count) {
-	const records = [], first = m.get(BLK.channels);
-	let slots = Math.min(count, CH_PER_BLOCK);
-	for (let i = 0; i < slots; i++) records.push({ index: i + 1, c: readChannel(record(first, 0x10, i)) });
-	for (let id = BLK.channels + 1; slots < count && id < BLK.txContacts && m.has(id); id++) {
-		const b = m.get(id);
-		const fits = CH_LAYOUTS.map(({ at, n }) => {
-			const recs = [];
-			for (let i = 0; i < Math.min(n, count - slots); i++) recs.push(record(b, at, i));
-			// a record is empty only when its name starts with an end; anything else must be a good channel
-			const inUse = (r) => r[0] !== 0x00 && r[0] !== 0xFF, cs = recs.map(readChannel);
-			const good = (c) => c && c.nameOk && inBand(c.rxHz) && inBand(c.txHz);
-			return recs.some(inUse) && recs.every((r, i) => !inUse(r) || good(cs[i])) ? cs : null;
-		}).filter(Boolean);
-		if (fits.length !== 1) break;
-		fits[0].forEach((c, i) => records.push({ index: slots + i + 1, c }));
-		slots += fits[0].length;
+	const records = [];
+	let slots = 0;
+	for (let id = BLK.channels; slots < count && m.has(id); id++) {
+		const b = m.get(id), n = Math.min(CH_PER_BLOCK, count - slots);
+		for (let i = 0; i < n; i++) records.push({ index: slots + i + 1, c: readChannel(record(b, i)) });
+		slots += n;
 	}
 	return { records, slots };
 }
@@ -134,7 +118,7 @@ export function stockEvidence(bytes) {
 	const ch = m.get(BLK.channels), n = u16(ch, 0);
 	let good = 0, bad = 0;
 	for (let i = 0; i < Math.min(n, CH_PER_BLOCK); i++) {
-		const c = readChannel(record(ch, 0x10, i));
+		const c = readChannel(record(ch, i));
 		if (c && c.nameOk && c.rxHz && c.txHz) good++;
 		else bad++;
 	}
