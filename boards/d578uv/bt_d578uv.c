@@ -433,6 +433,9 @@ static void bt01_run(bt01_path_t *p, const bt_at_t *b, const uint8_t *rq, uint16
 		bt_audio_open = false;
 		bt_audio_off_ms = 0;
 	}
+	// The call frames (58, 5E) only for a digital call: on FM a stock radio sends the mic none, only the 5A, and with
+	// them the mic sends no voice over Bluetooth, only hiss (bench 2026-12-09: 0 of 5 presses with them, 5 of 5 without)
+	bool call = bt_cur[bt_cur[1].main ? 1 : 0].mode != RADIO_MODE_FM;
 	bool idle = false;
 	if (p->on && mic_tx != p->tx) {
 		p->tx = mic_tx;
@@ -447,8 +450,10 @@ static void bt01_run(bt01_path_t *p, const bt_at_t *b, const uint8_t *rq, uint16
 			}
 		}
 		if (mic_tx) {
-			out(frame, bt01_call(frame, true));
-			out(frame, bt01_state(frame, true));
+			if (call) {
+				out(frame, bt01_call(frame, true));
+				out(frame, bt01_state(frame, true));
+			}
 			out(frame, bt01_rx_tx(frame));
 		} else {
 			idle = true;
@@ -456,8 +461,10 @@ static void bt01_run(bt01_path_t *p, const bt_at_t *b, const uint8_t *rq, uint16
 		}
 	} else if (mic_tx && now - p->tx_ms >= BT01_TX_REPEAT_MS) {
 		p->tx_ms = now;
-		out(frame, bt01_state(frame, true));
-		out(frame, bt01_call(frame, false));
+		if (call) {
+			out(frame, bt01_state(frame, true));
+			out(frame, bt01_call(frame, false));
+		}
 		out(frame, bt01_rx_tx(frame));
 	} else if (!mic_tx && p->idle_left != 0u && now - p->tx_ms >= BT01_TX_REPEAT_MS) {
 		p->tx_ms = now;		// again: one can be lost on the way
