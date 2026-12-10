@@ -271,12 +271,14 @@ test("backup: Stop during the read saves nothing, shows no error, and the next r
 	forwards.at(-1).click();
 	for (let i = 0; i < 100 && !reading; i++) await sleep(10);
 	assert.equal(stopBtn().hidden, false, "while the read runs: Stop is offered");
+	assert.match(box.textContent, /Transfer in progress/, "while the read runs: the radio's picture says a transfer is running");
 	stopBtn().click();
 	assert.equal(stopBtn().disabled, true, "pressed: it says it is stopping until the read gives up");
 	for (let i = 0; i < 100 && !finished.length; i++) await sleep(10);
 	await sleep(20);
 	assert.equal(saved, 0, "nothing is saved");
 	assert.match(box.textContent, /backup was stopped/);
+	assert.doesNotMatch(box.textContent, /Transfer in progress/, "the radio's picture no longer says a transfer is running");
 	assert.doesNotMatch(box.textContent, /fail|error|stopped before it finished/i, "no error is shown");
 	assert.equal(state.c7.stub !== null, true, "the loader is still held");
 	assert.equal(rendered, 0, "the step is not sent back to the connect step");

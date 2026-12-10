@@ -1868,6 +1868,7 @@ export function backupView() {
 				// the user's word, not a failure: nothing was saved, no error is shown, the loader is idle between requests and the
 				// step runs again at once (a loader that went away meanwhile sends Back Up to the connect step: stale)
 				prog.el.hidden = true;	// laid out once: the next run's begin() shows it again
+				top.set({ led: "wait", screen: screenNow() });	// the picture stops saying a transfer is running
 				fill(status, notice(t("flash.backup.stopped"), "info"));
 				S().readout = null;
 				await stale(c);
