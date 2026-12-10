@@ -19,13 +19,16 @@ import pytest
 DEFAULT_FILE = "~/.config/rfoundry/hil.toml"
 TX_TOL_MHZ = 1e-6
 
+# The digital modes' test frequencies that default to --dmr-freq
+DMR_FREQ_DEFAULT = ("p25-mhz", "nxdn-mhz")
+
 # option name -> (type, help, the radio or the bench transmits on it)
 RIG = {
     "dmr-freq": (float, "MHz: the DMR test channel (simplex, the radio's channel or VFO on it)", True),
     "dmr-cc": (int, "the DMR test channel's color code", False),
     "dmr-tg": (int, "the talkgroup the bench transmitter calls (in the radio channel's RX group list)", False),
     "fm-mhz": (float, "MHz: the FM test frequency (the radio's VFO)", True),
-    "p25-mhz": (float, "MHz: the P25 test frequency (the radio's VFO; test_p25_tx_off_air)", True),
+    "p25-mhz": (float, "MHz: the P25 test frequency (the radio's VFO; test_p25_tx_off_air; default --dmr-freq)", True),
     "p25-trunk-channel": (str, "the name of a stored P25 trunked channel (kind 3) whose system's control channel is "
                                "heard at the rig (test_p25_trunk_follow; receive only)", False),
     "p25-cc-mhz": (float, "MHz: where the bench plays a P25 control channel for test_p25_trunk_tx", True),
@@ -35,7 +38,7 @@ RIG = {
                              "(its inbound side; test_p25_trunk_tx)", True),
     "p25-voice-out-mhz": (float, "MHz: where a second bench transmitter plays the call the bench's control channel "
                                  "grants (the voice channel's outbound side; test_p25_trunk_rx)", True),
-    "nxdn-mhz": (float, "MHz: the NXDN test frequency (the radio's VFO; test_nxdn_tx_off_air)", True),
+    "nxdn-mhz": (float, "MHz: the NXDN test frequency (the radio's VFO; test_nxdn_tx_off_air; default --dmr-freq)", True),
     "noaa-mhz": (float, "MHz: a NOAA weather radio station heard at the rig (test_fm; receive only)", False),
     "vhf-fm-mhz": (float, "MHz: a VHF FM frequency the bench transmits on (test_fm: receive in the VHF band)", True),
     "aprs-test-mhz": (float, "MHz: test_aprs's AFSK frequency, an amateur simplex frequency that is not an APRS "
@@ -174,6 +177,11 @@ def configure(config):
         if v is None and dest in data:
             v, where = data[dest], f"{path}"
         setattr(config.option, dest, None if v is None else _parse(name, v, typ, where))
+    # Every digital voice mode runs on the DMR test channel unless the rig names a frequency of its own: one leased
+    # simplex frequency serves them all, so no protocol's tests skip for want of one
+    for name in DMR_FREQ_DEFAULT:
+        if getattr(config.option, key(name)) is None:
+            setattr(config.option, key(name), config.option.dmr_freq)
     if config.option.callsign is not None:
         config.option.callsign = config.option.callsign.strip().upper()
     if config.getoption("--allow-rf"):
