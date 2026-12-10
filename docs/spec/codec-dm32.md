@@ -199,7 +199,9 @@ How RadioFoundry runs it ([codec-placement.md](codec-placement.md), "HR_C7000 ra
    is simplex, and each half of the init sequence above touches only its own block, so the first encode after a
    decode runs the encoder's steps (its parameters, encoder init, FEC init(E+0x16E0), encoder set) and the first decode after an encode runs
    the decoder's (decoder init, FEC init(D+0xFD0), the first decode, decoder set). P25 borrows the block while it
-   runs (`hal_vocoder_t.lend`).
+   runs (`hal_vocoder_t.lend`). The decoder keeps to the block's first 0x1400 bytes: a decode leaves the top 0x800
+   bytes as they were, so P25 keeps its trunking state there while Phase 2 voice plays through the decoder
+   (`HAL_VOCODER_DECODE_BYTES`).
 
 ## Open items
 

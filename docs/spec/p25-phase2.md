@@ -15,7 +15,7 @@ State:
 |---|---|
 | Bursts, ISCH, DUID, scrambling, the RS codes, CRC-12, voice frames, ESS, MAC PDUs | written, host tested (`tests/host/p25p2Test.c`) |
 | The engine (`p25p2_rx`), with its reasons for silence (7) | written, host tested on channels the test builds (slot 0 followed beside a busy slot 1), through the framer and through the soft modem on a modeled H-DQPSK signal |
-| The follower tuning a Phase 2 grant, the radio core, the UI, the debug link view (7.2) | written, host tested (`radioCoreTestP25T2`, a fake site with a TDMA carrier). Boards whose vocoder lends its memory refuse Phase 2 grants for now |
+| The follower tuning a Phase 2 grant, the radio core, the UI, the debug link view (7.2) | written, host tested (`radioCoreTestP25T2`, a fake site with a TDMA carrier; `radioCoreTestP25T2Lend` with a vocoder that lends its memory) |
 | On air | not run on a radio. Whether a radio's FM receive path passes H-DQPSK well enough is not measured |
 | Transmit (inbound, H-CPM) | not planned |
 
@@ -189,14 +189,20 @@ of these hold; otherwise the grant is refused and the reason shows in the view (
 | Condition | Reason when not met |
 |---|---|
 | `CONFIG_P25_PHASE2` is on | 1, not built |
-| The board's vocoder doesn't lend its memory (`HAL_VOCODER_LEND_BYTES`), and `board.air` receives `p25p2_air_mode` (`air_session_fit`, `AIR_FIT_RX`) | 2, the radio can't receive Phase 2 |
+| `board.air` receives `p25p2_air_mode` (`air_session_fit`, `AIR_FIT_RX`) | 2, the radio can't receive Phase 2 |
 | The DMR vocoder can play: the modem's voice playback or the MCU vocoder present | 3, no codec |
 
 | Step | What happens |
 |---|---|
-| Grant | The follower gives the slot (`view.slot`) with the tune. The radio task ends the Phase 1 engine and voice path, then opens `p25p2_rx` on the slot in their memory, with the WACN, system ID and NAC the control channel gave (NULL when any is unknown: the engine waits for a network status broadcast), an air session on `p25p2_air_mode` and the DMR voice playback (`core/radio/voice_play.c`, shared with NXDN) |
+| Grant | The follower gives the slot (`view.slot`) with the tune. The radio task ends the Phase 1 engine and voice path, then opens `p25p2_rx` on the slot in their memory (below), keeping the engine's set-up for its restart, with the WACN, system ID and NAC the control channel gave (NULL when any is unknown: the engine waits for a network status broadcast), an air session on `p25p2_air_mode` and the DMR voice playback (`core/radio/voice_play.c`, shared with NXDN) |
 | Call | The engine's hooks run in the provider's task and leave news for the radio task, which feeds the follower (`p25_follow_slot`: voice, encrypted, end). Voice plays only once the call's ALGID or service options are known and clear |
 | Return | Leaving the slot (the call's end, the follower's timers, another grant) closes the engine and the playback, adds its calls and voice frames to `p25.rx_calls`, `p25.voice`, `p25.voice_bad`, then starts the Phase 1 voice path and engine again on the control channel |
+
+Memory. The slot's receiver shares P25's memory with the Phase 1 engine and voice path (`p25_mem_t`), so the engine's
+view, counters and transmit calls are closed to the rest of the radio core while it runs (`engine()` is NULL). Where
+the DMR vocoder lends P25 its memory (`hal_vocoder_t.lend`), the vocoder decodes the Phase 2 voice in that same
+memory: its decoder uses the first `HAL_VOCODER_DECODE_BYTES`, so the receiver and the follower sit above them, and
+the radio core lends the memory again after the receiver closes, so the vocoder rebuilds its state at its next decode.
 
 The view during a Phase 2 call: `p25.trunk` VOICE, the call flags (RX, PLAYED, ENC, UNIT), source and destination
 (the grant's until the call's own come in), and `p25.p2` 4 (following), 5 (encrypted), 6 (weak) or 7 (no seed). Idle
@@ -220,7 +226,6 @@ off" for reason 3. The debug link's `p25_trunk` section adds `p25t.tdma_rx` (1: 
 
 ## 9. Not written
 
-- Phase 2 on boards whose vocoder lends its memory: the engine and the follower don't fit beside each other there yet.
 - The message indicator of MAC_PTT and of the ESS is not used (no decryption).
 - The control channel on a TDMA carrier (CCH S-ISCH, LCCH).
 - Inbound (H-CPM) transmit.

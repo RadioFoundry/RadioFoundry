@@ -21,9 +21,12 @@
 #include "hal_time.h"
 #include "p25/p25_follow.h"
 
-// Phase 2 voice channels (docs/spec/p25-phase2.md 7.2): built, on a board whose vocoder doesn't lend P25 its memory
-// (the follower sits there, and Phase 2 voice needs that vocoder: such boards can't follow yet)
-#if CONFIG_P25_PHASE2 && !defined(HAL_VOCODER_LEND_BYTES)
+// Phase 2 voice channels (docs/spec/p25-phase2.md 7.2). A vocoder that lends P25 its memory decodes their voice in
+// the first HAL_VOCODER_DECODE_BYTES of it, so what runs then sits above (p25_mem_t)
+#if CONFIG_P25_PHASE2 && defined(HAL_VOCODER_LEND_BYTES) && !defined(HAL_VOCODER_DECODE_BYTES)
+#error "a lending vocoder says how much of its memory a decode uses (HAL_VOCODER_DECODE_BYTES)"
+#endif
+#if CONFIG_P25_PHASE2
 #define P25_P2_RX	1
 #include "p25/p25p2_rx.h"
 #include "radio/voice_play.h"
@@ -44,6 +47,9 @@ typedef struct {
 	uint16_t voice_seen;		// the radio task's
 	uint8_t ends_seen;
 	bool enc_seen;
+	// The Phase 1 engine's set-up, for its start after: its memory is this receiver's and the vocoder's meanwhile
+	p25_engine_cfg_t cfg;
+	p25_engine_hooks_t hooks;
 } p25_p2_t;
 #endif
 
@@ -85,26 +91,43 @@ _Static_assert(RADIO_P25_TRUNK_HUNT == P25_FOLLOW_HUNT && RADIO_P25_TRUNK_CONTRO
 
 // What runs while P25 is on: the engine and, with the decoder, the voice path's queue and decoder memory. On a
 // trunked channel the follower too, and its set-up as the codeplug gives it, read before the voice path starts
+// On a Phase 2 voice channel the slot's receiver takes the engine's and the voice path's place (both stopped), above
+// what the vocoder's decoder uses of lent memory; the follower stays above it too
 typedef struct {
-	p25_engine_t eng;
 #if CONFIG_P25_TRUNK
-	p25_trunk_t trunk;
 	union {
+		struct {
+			p25_engine_t eng;
+			union {
 #if CONFIG_IMBE
-		p25_voice_mem_t voice;
+				p25_voice_mem_t voice;
 #endif
-		p25_trunk_cfg_t load;
+				p25_trunk_cfg_t load;
+			};
+		};
 #if P25_P2_RX
-		p25_p2_t p2;			// on a Phase 2 voice channel, instead of the voice path
+		struct {
+#ifdef HAL_VOCODER_LEND_BYTES
+			uint8_t p2_decoder[HAL_VOCODER_DECODE_BYTES];	// the vocoder's, while Phase 2 voice plays
+#endif
+			p25_p2_t p2;
+		};
 #endif
 	};
-#elif CONFIG_IMBE
+	p25_trunk_t trunk;
+#else
+	p25_engine_t eng;
+#if CONFIG_IMBE
 	p25_voice_mem_t voice;
+#endif
 #endif
 #if CONFIG_IMBE && RFOUNDRY_NO_PCM
 	int16_t pcm[HAL_DMR_PCM_WORDS];	// the DMR modem's PCM stream's block (modem_pcm)
 #endif
 } p25_mem_t;
+#if P25_P2_RX && defined(HAL_VOCODER_LEND_BYTES)
+_Static_assert(offsetof(p25_mem_t, trunk) >= HAL_VOCODER_DECODE_BYTES, "the follower is above the vocoder's decoder");
+#endif
 
 #ifdef HAL_VOCODER_LEND_BYTES
 // The platform's DMR vocoder lends its memory while P25 runs (hal_vocoder_t.lend): no copy here
@@ -148,6 +171,29 @@ static bool p2_on;			// the Phase 2 receiver runs (mem->p2)
 static p25p2_stats_t p2_total;		// its counters, kept between voice channels
 #endif
 #endif
+#if P25_P2_RX
+#define P2_ON	p2_on
+#else
+#define P2_ON	false
+#endif
+
+// The Phase 1 engine: NULL while P25 is off or on a Phase 2 voice channel (its memory is the slot's receiver's then)
+static p25_engine_t *engine(void)
+{
+	p25_mem_t *m = mem;
+
+	return m != NULL && !P2_ON ? &m->eng : NULL;
+}
+
+// The engine's set-up in force, kept by the slot's receiver while that runs
+static const p25_engine_cfg_t *engine_cfg(const p25_mem_t *m)
+{
+#if P25_P2_RX
+	if (p2_on)
+		return &m->p2.cfg;
+#endif
+	return &m->eng.cfg;
+}
 
 // Frequencies of systems heard naming a blocked WACN or system ID since power on (RAM only, cleared by
 // radio_p25_init): a trunked channel with any of them as a control channel starts with its transmit side blocked
@@ -192,8 +238,8 @@ static bool p25_no_tx(void)
 {
 	if (mem == NULL)
 		return false;
-	if (!CONFIG_IMBE)
-		return true;
+	if (!CONFIG_IMBE || P2_ON)
+		return true;	// (a Phase 2 voice channel: received only)
 	if ((mem->eng.session.fit & AIR_FIT_TX) == 0)
 		return true;
 	if (radio_p25_trunked())
@@ -351,7 +397,7 @@ bool radio_p25_in_force(radio_p25_settings_t *out)
 
 	if (m == NULL)
 		return false;
-	cfg_settings(&m->eng.cfg, out);
+	cfg_settings(engine_cfg(m), out);
 	return true;
 }
 
@@ -604,23 +650,32 @@ static const p25p2_sink_t p2_sink = { p2_start, p2_update, p2_voice, p2_end, p2_
 static const air_session_ops_t p2_ops = { NULL, NULL };	// receive only
 
 // Radio task: the Phase 1 engine and voice path stop for a Phase 2 voice channel (stopped already when coming from
-// another), the slot's receiver opens there
-// with the system's identity (its scrambler's seed) as the control channel gave it
-static void p2_open(p25_mem_t *m, uint8_t slot)
+// another: from_p2), the slot's receiver opens there with the system's identity (its scrambler's seed) as the control
+// channel gave it. cfg: the engine's set-up, kept for its start after
+static void p2_open(p25_mem_t *m, uint8_t slot, const p25_engine_cfg_t *cfg, bool from_p2)
 {
 	p25_p2_t *p = &m->p2;
-	p25_engine_view_t ev;
+	p25_engine_hooks_t hooks;
 	const p25_follow_view_t *v = &tview.v;
 	p25p2_sys_t sys = { v->wacn, v->sysid, v->nac };
 	bool known = v->wacn <= 0xFFFFFu && v->sysid <= 0xFFFu && v->nac != 0 && v->nac != P25_NAC_ANY;
 
-	p25_engine_end(&m->eng);
-	p25_engine_view(&m->eng, &ev);
-	count(&ev);
+	if (from_p2) {
+		hooks = p->hooks;
+	} else {
+		p25_engine_view_t ev;
+
+		p25_engine_end(&m->eng);
+		p25_engine_view(&m->eng, &ev);
+		count(&ev);
+		hooks = m->eng.hooks;
 #if CONFIG_IMBE
-	p25VoiceEnd();
+		p25VoiceEnd();
 #endif
-	memset(p, 0, sizeof *p);
+	}
+	memset(p, 0, sizeof *p);	// (over the engine)
+	p->cfg = *cfg;
+	p->hooks = hooks;
 	p25p2_rx_init(&p->rx, &p2_sink, p);
 	p->rx.stats = p2_total;
 	p25p2_rx_open(&p->rx, slot, known ? &sys : NULL);
@@ -644,6 +699,10 @@ static void p2_close(p25_mem_t *m)
 	stats.voice_bad += (uint16_t)(p->rx.stats.voice_bad - p2_total.voice_bad);
 	p2_total = p->rx.stats;
 	voice_play_close();
+#ifdef HAL_VOCODER_LEND_BYTES
+	size_t len;
+	(void)board.vocoder->lend(&len);	// its decoder's state is P25's again: the vocoder builds it anew after
+#endif
 	p2_on = false;
 }
 
@@ -651,7 +710,7 @@ static void p2_close(p25_mem_t *m)
 // squelch)
 static void p1_again(p25_mem_t *m, const p25_engine_cfg_t *cfg)
 {
-	p25_engine_hooks_t h = m->eng.hooks;
+	p25_engine_hooks_t h = m->p2.hooks;	// (before the voice path's memory covers it)
 	p25_engine_cfg_t c = *cfg;
 
 #if CONFIG_IMBE
@@ -737,7 +796,7 @@ static void trunk_service(p25_mem_t *m)
 
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		uint32_t hz = t->hz;
-		p25_engine_cfg_t c = m->eng.cfg;
+		p25_engine_cfg_t c = *engine_cfg(m);
 
 		c.rx_tgid = t->what == P25_FOLLOW_TUNE_GROUP || t->what == P25_FOLLOW_TUNE_TALK ? (uint16_t)t->id : 0u;
 #if P25_P2_RX
@@ -758,7 +817,7 @@ static void trunk_service(p25_mem_t *m)
 		stats.trunk_retunes++;
 #if P25_P2_RX
 		if (slot != 0xFF) {
-			p2_open(m, slot);
+			p2_open(m, slot, &c, was_p2);
 		} else if (was_p2) {
 			p1_again(m, &c);
 		} else
@@ -1075,12 +1134,15 @@ void radio_p25_end(void)
 		return;
 	}
 #if P25_P2_RX
-	if (p2_on)
-		p2_close(mem);
+	if (p2_on) {
+		p2_close(mem);	// (the engine stopped, and was counted, when the receiver opened)
+	} else
 #endif
-	p25_engine_end(&mem->eng);	// the provider calls nothing after its close
-	p25_engine_view(&mem->eng, &ev);
-	count(&ev);
+	{
+		p25_engine_end(&mem->eng);	// the provider calls nothing after its close
+		p25_engine_view(&mem->eng, &ev);
+		count(&ev);
+	}
 	if (!radio_p25_trunked())
 		conv_keep();
 #if CONFIG_P25_TRUNK
@@ -1120,11 +1182,13 @@ void radio_p25_apply(const channel_t *ch, uint16_t number, uint32_t own_id)
 {
 	p25_engine_cfg_t cfg;
 
-	if (mem == NULL || p25_engine_tx_state(&mem->eng) != AIR_TX_IDLE || radio_p25_trunked()) {
+	p25_engine_t *e = engine();
+
+	if (e == NULL || radio_p25_trunked() || p25_engine_tx_state(e) != AIR_TX_IDLE) {
 		return;		// (a trunked channel's parameters are its system's, and the follower sets the squelch)
 	}
 	radio_p25_params(ch, number, own_id, &cfg);
-	p25_engine_set(&mem->eng, &cfg);
+	p25_engine_set(e, &cfg);
 }
 
 // What the screen shows of the parameters: the NAC heard and what PTT calls. Those in force while the engine runs (a
@@ -1134,7 +1198,7 @@ static void settings_view(radio_p25_view_t *n)
 	radio_p25_settings_t s = set;
 
 	if (mem != NULL)
-		cfg_settings(&mem->eng.cfg, &s);
+		cfg_settings(engine_cfg(mem), &s);
 	n->rx_nac = s.rx_nac;
 	n->talk = s.tx_dst;
 	if (s.unit_call)
@@ -1164,8 +1228,12 @@ bool radio_p25_poll(radio_p25_view_t *v)
 #if CONFIG_IMBE
 	p25VoicePoll();
 #endif
-	p25_engine_view(&mem->eng, &ev);
-	count(&ev);
+	memset(&ev, 0, sizeof(ev));
+	ev.tx = AIR_TX_IDLE;
+	if (!P2_ON) {
+		p25_engine_view(&mem->eng, &ev);
+		count(&ev);
+	}
 	memset(&n, 0, sizeof(n));
 	n.flags = RADIO_P25_ON;
 	n.tx = ev.tx;
@@ -1260,7 +1328,7 @@ bool radio_p25_trunked(void)
 
 bool radio_p25_tx_prepare(void)
 {
-	if (mem == NULL) {
+	if (engine() == NULL) {
 		return false;
 	}
 #if CONFIG_P25_TRUNK
@@ -1282,42 +1350,54 @@ bool radio_p25_tx_prepare(void)
 
 bool radio_p25_tx_go(void)
 {
-	return mem != NULL && p25_engine_tx_go(&mem->eng);
+	p25_engine_t *e = engine();
+
+	return e != NULL && p25_engine_tx_go(e);
 }
 
 void radio_p25_tx_stop(void)
 {
-	if (mem != NULL) {
+	p25_engine_t *e = engine();
+
+	if (e != NULL) {
 		voice_tx(false);	// the engine fills the LDU on air with silence
-		p25_engine_tx_stop(&mem->eng);
+		p25_engine_tx_stop(e);
 	}
 }
 
 void radio_p25_tx_abort(void)
 {
-	if (mem != NULL) {
+	p25_engine_t *e = engine();
+
+	if (e != NULL) {
 		voice_tx(false);
-		p25_engine_tx_abort(&mem->eng);
+		p25_engine_tx_abort(e);
 	}
 }
 
 uint8_t radio_p25_tx_state(void)
 {
-	return mem != NULL ? (uint8_t)p25_engine_tx_state(&mem->eng) : (uint8_t)AIR_TX_IDLE;
+	p25_engine_t *e = engine();
+
+	return e != NULL ? (uint8_t)p25_engine_tx_state(e) : (uint8_t)AIR_TX_IDLE;
 }
 
 void radio_p25_tx_clear(void)
 {
-	if (mem != NULL) {
+	p25_engine_t *e = engine();
+
+	if (e != NULL) {
 		voice_tx(false);
-		p25_engine_tx_clear(&mem->eng);
+		p25_engine_tx_clear(e);
 		modem_pcm_tx(false);	// the engine is off the air: the board's tx_off has run
 	}
 }
 
 static bool p25_tx_failed(void)
 {
-	return mem != NULL && p25_engine_tx_failed(&mem->eng);
+	p25_engine_t *e = engine();
+
+	return e != NULL && p25_engine_tx_failed(e);
 }
 
 const radio_air_ops_t radio_p25_air = {
