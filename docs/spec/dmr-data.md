@@ -623,6 +623,10 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
   flags 0 (`ip.rx_sacks_sent`); the blocks stay held for the retry (F clear, same source, destination, SAP and N(S)).
   Every block good and the CRC-32 wrong: a NACK (class 1 type 1, `ip.rx_nacks_sent`). Blocks that stop coming before
   the header's count (lost bursts): the selective ACK 300 ms after the last one.
+- Every response (ACK, NACK, selective ACK) goes with one preamble CSBK in front (`DMR_DATA_REPLY_PREAMBLES`). An
+  AT-D578UV's modem (SCT3258), back on receive after its packet, missed most lone response headers sent 120-300 ms
+  later: 4 ACKs heard for 8 packets on the bench (2026-12-09, both radios at 1 W or less), every one of 9 with the
+  preamble. A DM-32 heard every lone header. Spacing the response 100 ms further from the packet did not help.
 - A selective retry for a packet we don't hold (another packet came between): a NACK, so the sender sends it whole.
 - The packet again with the N(S) and the data (a 16-bit fold of its CRC-32) we ACKed last from that radio, within
   20 s of the last copy: ACKed, not passed on (`ip.rx_duplicates`). The standard keys on N(S) alone; BrandMeister

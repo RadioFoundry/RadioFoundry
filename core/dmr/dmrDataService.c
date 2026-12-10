@@ -2155,8 +2155,11 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 		}
 		if (reply.response != 0)
 		{
-			queueReply(dmrDataBuildResponse(reply.sap, reply.dst, channel.ownId, reply.response, reply.sack ? reply.flags : NULL,
-											txBursts));
+			// A preamble CSBK ahead of it: an AT-D578UV's modem, back from its own transmission, misses a lone header
+			// (dmr-data.md 12.3)
+			int n = dmrDataBuildResponse(reply.sap, reply.dst, channel.ownId, reply.response, reply.sack ? reply.flags : NULL,
+										 txBursts + DMR_DATA_REPLY_PREAMBLES);
+			queueReply(dmrDataBuildPreambles(false, reply.dst, channel.ownId, DMR_DATA_REPLY_PREAMBLES, n, txBursts) + n);
 			stats.responsesSent++;
 		}
 		break;
