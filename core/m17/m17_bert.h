@@ -21,17 +21,34 @@ typedef struct {
 void m17_prbs9_init(m17_prbs9_t *g);
 void m17_prbs9_bits(m17_prbs9_t *g, uint8_t *bits, uint16_t n);
 
-// One decoded frame against the sequence locked from its first 9 bits. A later flipped bit counts once.
-// lost is a frame placed by counting: no bits, the Viterbi output was never there.
+// The receiver of M17 G.2 (docs/spec/m17.md 8.1). One shift register of the last nine bits and one run of correct
+// predictions: unsynced, it takes the received bits in and syncs when M17_BERT_SYNC_RUN predictions (b[n-5] ^ b[n-9])
+// in a row came true; synced, it steps on its own prediction and counts every received bit that differs. A sliding
+// window of the last 128 compared bits holds the errors; when it reaches M17_BERT_RESYNC_ERRS the receiver starts
+// anew, and what arrives while it syncs is not counted. A frame is 197 bits, one stream: the sequence runs on
+// across frames.
+// lost is a frame placed by counting: no bits, the sequence is advanced past it.
+#define M17_BERT_SYNC_RUN	18
+#define M17_BERT_WINDOW		128
+#define M17_BERT_RESYNC_ERRS	25
+
 typedef struct {
-	uint32_t bits;
-	uint32_t errors;
+	uint32_t bits;		// compared while synced
+	uint32_t errors;	// differing bits, the one that triggers a resync included
 	uint32_t frames;
 	uint32_t lost;
+	uint16_t reg;		// the last nine bits, newest in bit 0
+	uint8_t run;		// consecutive true predictions while unsynced
+	uint8_t synced;
+	uint8_t pos;		// next slot of the window
+	uint8_t win_errs;	// errors now in the window
+	uint8_t win[M17_BERT_WINDOW / 8];
 } m17_bert_count_t;
 
 void m17_bert_count_init(m17_bert_count_t *c);
+void m17_bert_count_bit(m17_bert_count_t *c, uint8_t bit);
 void m17_bert_count_frame(m17_bert_count_t *c, const uint8_t *bits);
+void m17_bert_count_lost(m17_bert_count_t *c);
 
 #endif
 #endif

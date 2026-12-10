@@ -154,6 +154,11 @@ TESTS   += m17FrameTest
 m17FrameTest: m17FrameTest.c $(M17FEC) $(wildcard $(CORE)/m17/*.h) $(CORE)/fec/conv.h $(CORE)/fec/golay.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ m17FrameTest.c $(M17FEC)
 
+# M17 BERT receiver (G.2): sync, window and resync, from the conformance suite's robust/bert-receive cases
+TESTS   += m17BertTest
+m17BertTest: m17BertTest.c $(CORE)/m17/m17_bert.c $(wildcard $(CORE)/m17/*.h)
+	$(CC) $(CFLAGS) -DCONFIG_M17=1 -Wshadow -o $@ m17BertTest.c $(CORE)/m17/m17_bert.c
+
 # M17 engine: sync confirmation, a call rebuilt from the LICH, and a transmission (core/m17)
 M17ENG  := $(M17FEC) $(CORE)/m17/m17_air.c $(CORE)/m17/m17_rx.c $(CORE)/m17/m17_engine.c \
 	$(CORE)/m17/m17_bert.c $(CORE)/m17/m17_packet.c $(CORE)/air/air_framer.c
@@ -442,6 +447,7 @@ run: $(TESTS)
 	./p25EngineTest
 	./nxdnTest | tail -1
 	./m17FrameTest
+	./m17BertTest
 	./m17EngineTest
 	./m17PacketRxTest
 	./airRxWorkTest

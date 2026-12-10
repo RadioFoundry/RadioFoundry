@@ -352,7 +352,7 @@ static void rx_frame(const air_frame_t *f, void *ctx)
 	if (f->flags & AIR_FRAME_NO_SYNC) {
 		m17_rx_on_gap(rx);
 		if (rx->bert_run > 0)
-			rx->bert.lost++;
+			m17_bert_count_lost(&rx->bert);
 		else if (rx->hooks && rx->hooks->rx_lost && m17_rx_can_passes(rx))
 			rx->hooks->rx_lost(rx->ctx);
 		return;

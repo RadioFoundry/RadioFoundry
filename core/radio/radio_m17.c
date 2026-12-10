@@ -561,6 +561,7 @@ static void bert_sum(const m17_bert_count_t *live)
 	stats.bert_errors = bert_done.errors + (live != NULL ? live->errors : 0);
 	stats.bert_frames = bert_done.frames + (live != NULL ? live->frames : 0);
 	stats.bert_lost = bert_done.lost + (live != NULL ? live->lost : 0);
+	stats.bert_synced = live != NULL && live->synced;
 }
 
 static m17_block_t *place_engine(const radio_lend_t *blocks, uint8_t n)

@@ -80,6 +80,7 @@ typedef struct {
 	uint32_t begins, begin_fails;	// engine starts, and the ones refused (no provider, no fit, no memory)
 	uint32_t rx_chunks, tx_underruns, tx_syms;
 	uint32_t bert_bits, bert_errors, bert_frames, bert_lost;
+	bool bert_synced;	// the open session's receiver is locked on the sequence (M17 G.2)
 } radio_m17_stats_t;
 
 #if CONFIG_M17

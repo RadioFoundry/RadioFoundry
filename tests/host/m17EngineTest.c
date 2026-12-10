@@ -794,11 +794,12 @@ static void test_bert_count(void)
 	CHECK(errs >= 0, "BERT decodes");
 	m17_bert_count_init(&c);
 	m17_bert_count_frame(&c, dec);
-	CHECK(c.bits == 197 && c.errors == 0, "clean frame bits %u errors %u", c.bits, c.errors);
+	// G.2: the receiver syncs on the first 27 bits (nine to fill, 18 predictions in a row) and counts the rest
+	CHECK(c.synced && c.bits == 197 - 27 && c.errors == 0, "clean frame bits %u errors %u", c.bits, c.errors);
 	dec[40 >> 3] = (uint8_t)(dec[40 >> 3] ^ (uint8_t)(0x80u >> (40 & 7)));
 	m17_bert_count_init(&c);
 	m17_bert_count_frame(&c, dec);
-	CHECK(c.bits == 197 && c.errors == 1, "flipped bit bits %u errors %u", c.bits, c.errors);
+	CHECK(c.synced && c.bits == 197 - 27 && c.errors == 1, "flipped bit bits %u errors %u", c.bits, c.errors);
 }
 
 static void test_bert_prbs_recurrence(void)
@@ -1103,7 +1104,7 @@ static void test_rx_bert_count(void)
 	emit_bert(false);
 	emit_bert(false);
 	feed();
-	CHECK(rx.bert.bits == 591 && rx.bert.errors == 0, "clean bits %u errors %u", rx.bert.bits, rx.bert.errors);
+	CHECK(rx.bert.synced && rx.bert.bits == 591 - 27 && rx.bert.errors == 0, "clean bits %u errors %u", rx.bert.bits, rx.bert.errors);
 	CHECK(rx.bert.lost == 0, "clean lost %u", rx.bert.lost);
 
 	begin_hooks();
@@ -1114,7 +1115,7 @@ static void test_rx_bert_count(void)
 	emit_bert(false);
 	feed();
 	CHECK(rx.bert.lost == 1, "coasted lost %u", rx.bert.lost);
-	CHECK(rx.bert.bits == 394 && rx.bert.errors == 0, "coasted bits %u errors %u", rx.bert.bits, rx.bert.errors);
+	CHECK(rx.bert.synced && rx.bert.bits == 394 - 27 && rx.bert.errors == 0, "coasted bits %u errors %u", rx.bert.bits, rx.bert.errors);
 }
 
 // ── The soft modem's tap, copied from airSoftmodemTest.c. Sizes fit one call; the noise run never builds a wave. ──

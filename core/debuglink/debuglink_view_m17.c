@@ -80,8 +80,8 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 			s.can, s.can_squelch, dst, s.callsign);
 	}
 	radio_m17_stats(&c);
-	dl_text(t, "m17.bert.on=%u\nm17.bert.bits=%u\nm17.bert.errs=%u\nm17.bert.frames=%u\n", radio_m17_bert_on(),
-		(unsigned)c.bert_bits, (unsigned)c.bert_errors, (unsigned)c.bert_frames);
+	dl_text(t, "m17.bert.on=%u\nm17.bert.sync=%u\nm17.bert.bits=%u\nm17.bert.errs=%u\nm17.bert.frames=%u\n",
+		radio_m17_bert_on(), c.bert_synced, (unsigned)c.bert_bits, (unsigned)c.bert_errors, (unsigned)c.bert_frames);
 	dl_text(t, "m17.begins=%u\nm17.begin_fails=%u\n", (unsigned)c.begins, (unsigned)c.begin_fails);
 #if CONFIG_M17_PACKET
 	{
