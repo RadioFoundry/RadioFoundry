@@ -18,6 +18,10 @@
 #include "batlog.h"
 #include "keyfn.h"
 
+// The power key: held 2 s turns the mic off (a notice from 0.5 s); a shorter press is the short press
+#define POWER_WARN_MS	500u
+#define POWER_OFF_MS	2000u
+
 void power_off(void)
 {
 	con_stage(ST_OFF, "");
@@ -66,7 +70,7 @@ int main(void)
 	con_stage(ST_USB, "pull-up on, clock %lu MHz", (unsigned long)(hclk_hz / 1000000u));
 	con_stage(ST_LOOP, "");
 	uint32_t late_ms = ms_now + 1500u, pwr_ms = 0, hash_ms = 0;
-	bool pwr_armed = false;		// the key that turned the mic on is still held at first
+	bool pwr_armed = false, pwr_warned = false;		// the key that turned the mic on is still held at first
 	for (;;) {
 		wdg_kick();
 		if (!keys_late && (int32_t)(ms_now - late_ms) >= 0) {
@@ -88,6 +92,9 @@ int main(void)
 		}
 		if (k != 0u) {
 			con_trace(TR_KEYS, "key press %u %s", k, key_name(k));
+			if (real && k == K_STAR) {
+				keyfn_star_down();
+			}
 			if (!ui_key(k)) {	// not taken by the menu, the lock or the screen waking
 				keyfn_press(k, real);
 			}
@@ -96,7 +103,7 @@ int main(void)
 		// # held 1 s: the screen turns to the next way (upright, sideways left, sideways right, upside down)
 		if (keys_held() == K_HASH && !S.lock && !menu_active()) {
 			if (hash_ms == 0u) {
-				hash_ms = ms_now | 1u;
+				hash_ms = MS_STAMP();
 			} else if (hash_ms != 1u && ms_now - hash_ms > 1000u) {
 				ui_orient_next();
 				con_log("screen turned: %s", orient_name[lcd_orientation()]);
@@ -114,15 +121,21 @@ int main(void)
 			pwr_armed = !key_power();
 		} else if (key_power()) {
 			if (pwr_ms == 0u) {
-				pwr_ms = ms_now | 1u;
-			} else if (ms_now - pwr_ms > 1000u) {
+				pwr_ms = MS_STAMP();
+			} else if (ms_now - pwr_ms >= POWER_OFF_MS) {
 				power_off();
+			} else if (!pwr_warned && ms_now - pwr_ms >= POWER_WARN_MS) {
+				pwr_warned = true;
+				ui_banner("Turning off", "Keep holding, or let go", POWER_OFF_MS);
 			}
 		} else {
-			if (pwr_ms != 0u) {
-				ui_power_short();	// let go within the second: CH keys between channel and volume
+			if (pwr_ms != 0u && !pwr_warned) {
+				ui_power_short();	// a short press: CH keys between channel and volume
+			} else if (pwr_warned) {
+				ui_banner_end();	// let go in time: the mic stays on
 			}
 			pwr_ms = 0;
+			pwr_warned = false;
 		}
 		ui_poll();
 		settings_poll();

@@ -26,6 +26,7 @@ extern const char *const pair_name[3];
 
 void keyfn_press(uint8_t k, bool held);	// a key the screens didn't take; held: a real key (it can be held), not a link one
 void keyfn_poll(void);
+void keyfn_star_down(void);	// * pressed (a real key, before the menu or the lock take it): the lock's hold starts
 uint8_t keyfn_effective(uint8_t slot);	// the function a P slot runs now (FN_DEFAULT resolved)
 void keyfn_run(uint8_t fn);
 

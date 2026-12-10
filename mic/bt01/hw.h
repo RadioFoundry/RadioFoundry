@@ -36,6 +36,9 @@ static inline void pin_lo(gpio_t *g, unsigned p) { g->BRR = 1u << p; }
 static inline bool pin_get(gpio_t *g, unsigned p) { return ((g->IDR >> p) & 1u) != 0u; }
 
 extern volatile uint32_t ms_now;
+// A time stamp that is never 0 and never ahead of ms_now ("ms_now | 1" was 1 ms ahead half the time: "now - then"
+// came out as 49 days, and a tap of a key counted as held)
+#define MS_STAMP()	((ms_now - 1u) | 1u)
 extern uint32_t hclk_hz;
 extern bool systick_ok;		// the SysTick interrupt runs (else ms_now is polled)
 

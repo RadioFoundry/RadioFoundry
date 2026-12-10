@@ -567,7 +567,7 @@ static void item(const uint8_t *f, uint16_t n)
 	case 0x52:
 		if (n == 94u) {
 			memcpy(L.gps, d, sizeof L.gps);
-			L.gps_ms = ms_now | 1u;
+			L.gps_ms = MS_STAMP();
 		}
 		break;
 	case 0x51:
@@ -685,7 +685,7 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 				heard_new = true;
 			}
 			L.rf = true;
-			L.rf_ms = ms_now | 1u;
+			L.rf_ms = MS_STAMP();
 			L.gen++;
 		}
 		break;

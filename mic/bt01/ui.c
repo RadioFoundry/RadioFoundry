@@ -484,6 +484,58 @@ void ui_note(const char *s)
 	seen_gen = 0xFFFFFFFFu;
 }
 
+static char ban_big[20], ban_small[28];
+static uint32_t ban_ms;		// 0: no notice
+static bool ban_drawn;
+
+void ui_banner(const char *big, const char *small, uint32_t ms)
+{
+	snprintf(ban_big, sizeof ban_big, "%s", big);
+	snprintf(ban_small, sizeof ban_small, "%s", small);
+	ban_ms = (ms_now + ms) | 1u;
+	ban_drawn = false;
+	wake();
+	seen_gen = 0xFFFFFFFFu;
+}
+
+void ui_banner_end(void)
+{
+	if (ban_ms != 0u) {
+		ban_ms = MS_STAMP();
+		seen_gen = 0xFFFFFFFFu;
+	}
+}
+
+// The notice, while it lasts: drawn once, over whatever is on the screen; true while it is up. When it ends, the
+// screen under it is drawn again in full
+static bool banner_poll(void)
+{
+	if (ban_ms == 0u) {
+		return false;
+	}
+	if ((int32_t)(ms_now - ban_ms) >= 0) {
+		ban_ms = 0;
+		if (menu_active()) {
+			menu_draw(true);
+		} else {
+			home_again();
+		}
+		return false;
+	}
+	if (!ban_drawn) {
+		ban_drawn = true;
+		int w = LCD_W - 24, h = ban_small[0] != '\0' ? 84 : 60, x = 12, y = (LCD_H - h) / 2;
+		lcd_fill(x, y, w, h, C_WARN);
+		lcd_fill(x + 3, y + 3, w - 6, h - 6, C_HINT_BG);
+		lcd_text(&font_16x32, x + (w - lcd_text_w(&font_16x32, ban_big)) / 2, y + 14, ban_big, C_FG, C_HINT_BG, w - 8);
+		if (ban_small[0] != '\0') {
+			lcd_text(&font_8x16, x + (w - lcd_text_w(&font_8x16, ban_small)) / 2, y + 54, ban_small, C_DIM, C_HINT_BG,
+				 w - 8);
+		}
+	}
+	return true;
+}
+
 void ui_refresh(void)
 {
 	home_again();
@@ -508,7 +560,7 @@ bool ui_key(uint8_t k)
 		return true;		// the first key only lights the screen
 	}
 	if (S.lock && !menu_active()) {
-		ui_note(k == K_STAR ? "Hold * to unlock" : "Keys locked: hold *");
+		ui_banner("Keys locked", "Hold * for 1 s to unlock", 2000u);
 		return true;		// only * held 1 s (keyfn.c) and PTT work
 	}
 	if (menu_active()) {
@@ -583,7 +635,9 @@ void ui_poll(void)
 		dimmed = true;
 		backlight(bright_level(1) / 4u);
 	}
-	if (menu_active()) {
+	if (banner_poll()) {
+		next_ms = ms_now + 100u;
+	} else if (menu_active()) {
 		if (!menu_draw(false)) {
 			home_again();
 		}

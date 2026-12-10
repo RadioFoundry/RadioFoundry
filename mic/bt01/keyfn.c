@@ -94,7 +94,7 @@ void keyfn_run(uint8_t fn)
 	case FN_LOCK:
 		S.lock = !S.lock;
 		settings_changed();
-		ui_note(S.lock ? "Keys locked" : "Keys unlocked");
+		ui_banner(S.lock ? "Keys locked" : "Keys unlocked", S.lock ? "Hold * for 1 s to unlock" : "", 2000u);
 		break;
 	case FN_ROTATE:
 		ui_orient_next();
@@ -201,14 +201,17 @@ void keyfn_poll(void)
 		}
 	}
 	// * held 1 s: the keys locked or unlocked (the only key that works while they are locked, with PTT)
-	if (h == K_STAR) {
-		if (star_ms == 0u) {
-			star_ms = ms_now | 1u;
-		} else if (star_ms != 1u && ms_now - star_ms >= LOCK_HOLD_MS) {
-			keyfn_run(FN_LOCK);
-			star_ms = 1u;	// once per hold
-		}
-	} else {
+	// (timed from the press itself, keyfn_star_down: a tap can never count as a hold)
+	if (h != K_STAR) {
 		star_ms = 0;
+	} else if (star_ms > 1u && ms_now - star_ms >= LOCK_HOLD_MS) {
+		con_trace(TR_KEYS, "* held %lu ms", (unsigned long)(ms_now - star_ms));
+		keyfn_run(FN_LOCK);
+		star_ms = 1u;	// once per hold
 	}
+}
+
+void keyfn_star_down(void)
+{
+	star_ms = MS_STAMP();
 }

@@ -10,6 +10,9 @@ void ui_init(void);
 void ui_poll(void);
 bool ui_key(uint8_t k);		// true when the key was taken (the menu, the volume, waking the screen)
 void ui_power_short(void);
+// A large notice over the middle of the screen for ms (key lock, turning off); small may be ""
+void ui_banner(const char *big, const char *small, uint32_t ms);
+void ui_banner_end(void);	// the notice gone now (the power key let go)
 void ui_note(const char *s);	// a short note on the hint row for 2 s
 void ui_refresh(void);		// draw the home screen again from scratch (a theme, a view changed)
 void ui_backlight_toggle(void);	// the screen dark until a key, or lit again	// a short press of the power key: CH+/CH- between channel and volume
