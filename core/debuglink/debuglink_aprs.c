@@ -82,6 +82,11 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
 	dl_text(t, "aprs.rx_peak=%u\naprs.rx_bits=%u\naprs.rx_hdlc_frames=%u\naprs.rx_fcs_errors=%u\naprs.rx_aborts=%u\n"
 		"aprs.rx_start_fails=%u\n", rs.peak, (unsigned)rs.bits, (unsigned)rs.frames, (unsigned)rs.fcs_errors,
 		(unsigned)rs.aborts, (unsigned)rs.start_fails);
+	uint32_t src_blocks = 0, src_lost = 0;	// the board's receive audio (hal_afsk_t.rx_stats), 0 where not counted
+	if (board.afsk != NULL && board.afsk->rx_stats != NULL) {
+		board.afsk->rx_stats(&src_blocks, &src_lost);
+	}
+	dl_text(t, "aprs.rx_src_blocks=%u\naprs.rx_src_lost=%u\n", (unsigned)src_blocks, (unsigned)src_lost);
 	aprs_msg_t m;	// the newest message received (the inbox is small: its count stops at full)
 	if (aprs_msg_peek(0, &m)) {
 		dl_text_kv_str(t, "aprs.msg_from", m.from);

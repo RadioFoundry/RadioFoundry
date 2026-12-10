@@ -4,7 +4,7 @@
 #include "mbe.h"
 #include "../dsp/fxp.h"
 
-void mbe_predict(mbe_pred_t *s, int L, int32_t rho, int32_t pr[MBE_MAXL + 1])
+MBE_HOT void mbe_predict(mbe_pred_t *s, int L, int32_t rho, int32_t pr[MBE_MAXL + 1])
 {
 	int32_t rcp, sum = 0, S;
 	int rem = 0, ik = 0;
