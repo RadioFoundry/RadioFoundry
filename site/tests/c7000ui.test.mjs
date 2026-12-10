@@ -282,8 +282,10 @@ test("backup: Stop during the read saves nothing, shows no error, and the next r
 	assert.doesNotMatch(box.textContent, /fail|error|stopped before it finished/i, "no error is shown");
 	assert.equal(state.c7.stub !== null, true, "the loader is still held");
 	assert.equal(rendered, 0, "the step is not sent back to the connect step");
-	// the step is usable at once
+	// the step is usable at once, and the note about the stopped run is gone while this one reads
 	forwards.at(-1).click();
+	await sleep(0);
+	assert.doesNotMatch(box.textContent, /backup was stopped/, "a new run does not show the last run's note");
 	for (let i = 0; i < 100 && dumps < 2; i++) await sleep(10);
 	for (let i = 0; i < 100 && !saved; i++) await sleep(10);
 	assert.equal(dumps, 2, "the second run read again");

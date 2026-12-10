@@ -1836,6 +1836,7 @@ export function backupView() {
 		// the loader went away after the step was drawn (a failed try below dropped it): the connect step finds it again
 		if (await stale(c)) return ctx.render();
 		go.disabled = true;
+		fill(status);	// what the last run said (stopped, failed) is not about this one
 		await busy(true);
 		top.set({ led: "busy", screen: screenNow() });
 		S().readout = null;	// this use's own readout, not an earlier one's
