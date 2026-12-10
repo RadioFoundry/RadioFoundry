@@ -12,6 +12,7 @@ CFLAGS  := -std=gnu99 -O2 -Wall -Wextra -Wshadow -I$(CORE) -I$(ROOT)/hal '-D__at
            -DCONFIG_AIR=1 -DCONFIG_YSF=1
 SRC     := $(HERE)/ysftool.c $(CORE)/ysf/ysf_frame.c $(CORE)/ysf/ysf_rx.c $(CORE)/ysf/ysf_call.c $(CORE)/ysf/ysf_wx.c \
            $(CORE)/air/air_framer.c $(CORE)/fec/conv.c $(CORE)/fec/golay.c $(CORE)/fec/crc16.c \
+           $(CORE)/fec/voice_fr.c $(CORE)/fec/hamming.c \
            $(CORE)/dmr/ambe/ambeFec.c
 HDRS    := $(wildcard $(CORE)/ysf/*.h $(CORE)/air/*.h $(CORE)/fec/*.h) $(ROOT)/hal/hal_air.h
 
