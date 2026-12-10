@@ -95,6 +95,9 @@ static const char features[] =
 #if CONFIG_DMR_ROAMING
 	"DMR_ROAMING,"
 #endif
+#if CONFIG_DMR_AES
+	"DMR_AES,"
+#endif
 #if CONFIG_DMR_TRUNK
 	"DMR_TRUNK,"
 #endif
@@ -134,8 +137,8 @@ static const char features[] =
 #if CONFIG_NET_HTTP_GZIP
 	"NET_HTTP_GZIP,"
 #endif
-#if CONFIG_NET_RADIO_UDP
-	"NET_RADIO_UDP,"
+#if CONFIG_NET_WEBCTL
+	"NET_WEBCTL,"
 #endif
 #if CONFIG_NET_RIGCTL
 	"NET_RIGCTL,"
@@ -187,6 +190,9 @@ static const char features[] =
 #endif
 #if CONFIG_CHANNEL_LIST
 	"CHANNEL_LIST,"
+#endif
+#if CONFIG_KEY_ASSIGN
+	"KEY_ASSIGN,"
 #endif
 #if CONFIG_CRASH_LOG
 	"CRASH_LOG,"

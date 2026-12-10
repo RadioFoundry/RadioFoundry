@@ -50,6 +50,10 @@ The scan actions:
 | 2 | Stay here | Stops the scan on this channel |
 | 3 | Always skip | Not built yet. Edit scan lists in qdmr |
 
+A noisy channel takes two presses this way (**#**, then **1**). Set a side key to **Scan skip** in
+[Settings > Keys](17-settings.md), on its press or its long press, and one press does what action 1 does.
+With no scan running the key only says "Not scanning".
+
 ## Dual watch
 
 Dual watch listens on two channels, A and B, and you talk on one of them. Each can be any channel of any zone, or the
@@ -104,6 +108,11 @@ then the zones. Pick a zone to see its channels, or **VFO** to watch a VFO frequ
 
 Each channel has a letter, its name, what **PTT** talks to (the talkgroup, or the frequency on FM), its frequency and
 its zone. The selected channel has an arrow under its letter.
+
+DMR AES-256 channels show **DMR**, with their timeslot and color code. When caller details are not available, an
+incoming call says **DMR call**. For AES reception, the radio must hear the opening privacy header; alternating
+between channels can miss the header. If AES calls remain silent, stop dual watch and stay on the AES channel before
+the next call ([DMR privacy](09-dmr.md#privacy)).
 
 | You see | It means |
 |---|---|

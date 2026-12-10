@@ -54,6 +54,7 @@ typedef struct {
 
 typedef struct {
 	uint8_t kind;		// air_event_kind_t
+	uint8_t arg;		// TX_DONE: 1 after a stall
 	uint32_t t_us;
 } hrc7000_air_ev_t;
 
@@ -67,6 +68,7 @@ typedef struct {
 	uint32_t tx_underruns;	// ... of those, idle for want of a chunk mid-transmission
 	uint32_t tx_done;
 	uint32_t stalls;	// no slot boundary for 200 ms while transmitting: dropped
+	uint32_t copy_restarts;	// no copy half for 200 ms while receiving: the copy set up again
 	uint32_t modem_us;	// time in the soft modem ...
 	uint32_t modem_span_us;	// ... for this much signal
 } hrc7000_air_stats_t;
@@ -93,6 +95,7 @@ typedef struct hrc7000_air {
 	uint32_t t_half[2];	// the time of each ring half's first sample
 	bool gap;		// the next half taken does not follow the ring's last (lost or a new set-up)
 	bool gap_half[2];	// ... per ring half as taken: the session's receiver starts over there
+	uint32_t t_copy;	// the last half that came (taken or dropped for a full ring) or the set-up: the watchdog's start
 
 	// The session
 	bool open;
@@ -112,6 +115,7 @@ typedef struct hrc7000_air {
 	uint8_t last_half;
 	uint8_t last_byte;
 	volatile uint8_t txq_head, txq_tail;
+	bool stalled;		// the next tx_stop is a stall's: its TX_DONE says the path failed
 	bool end_req;		// tx_end with nothing queued: the transmission ends with what went
 	bool underrun;		// idle sent since the last chunk
 	bool pa;

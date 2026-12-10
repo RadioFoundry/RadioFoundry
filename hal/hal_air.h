@@ -42,6 +42,7 @@ typedef struct {
 	uint8_t levels;			// 2 or 4
 	uint8_t shape;			// air_shape_t
 	uint8_t shape_param;		// roll-off or BT, x 100
+	uint8_t shaper;			// 1: the pulse also carries the shaper sin(pi f T) / (pi f T) (NXDN, TS 1-A 3.4)
 	uint16_t dev_outer_hz;		// deviation of the outer symbol; the inner one is a third of it (4 levels)
 	uint8_t timing;			// air_timing_t
 	uint8_t bw;			// radio_bw_t the mode wants
@@ -105,7 +106,8 @@ typedef enum {
 	AIR_EV_RX,		// chunk
 	AIR_EV_TX_STARTED,	// t_us = the first queued symbol on air
 	AIR_EV_TX_UNDERRUN,	// the queue ran dry before an AIR_TX_LAST chunk: idle symbols went out
-	AIR_EV_TX_DONE,		// the AIR_TX_LAST chunk has left the air (or tx_abort is through); receiving again
+	AIR_EV_TX_DONE,		// the AIR_TX_LAST chunk has left the air (or tx_abort is through); receiving again. arg 1:
+				// the provider's path failed and ended the transmission early
 	AIR_EV_TX_SPACE,	// a chunk left the queue for the air: tx_space grew
 	AIR_EV_SLOT,		// TDMA: a slot boundary, arg = its counter, t_us = its time
 } air_event_kind_t;
@@ -128,7 +130,40 @@ typedef struct {
 	uint32_t halves;	// FM copy halves taken (a tap provider)
 	uint32_t overruns;	// ... dropped: the task was behind
 	uint32_t chunks;	// chunks handed to the framer (AIR_EV_RX)
+	uint32_t copy_restarts;	// the copy set up again after no half came for a while (a tap provider)
+	uint32_t lost_ms;	// ... the first since start-up or a stats reset: its uptime (0: none) and four words the
+	uint32_t lost_regs[4];	// platform took around the poll that found it, as its provider's spec lists them
 } air_rx_counts_t;
+
+// A tap provider receiving this long with no copy half (one comes every few tens of ms), in a session or for the
+// board's baseband tap, sets the copy up again and counts it in copy_restarts: a copy that stopped would otherwise stay
+// deaf until the session or the tap ends
+#define AIR_COPY_STALL_US	200000u
+
+// The platform's record of the first copy restart (air_rx_counts_t.lost_ms, lost_regs), one copy for every platform
+typedef struct {
+	uint32_t seen;		// copy_restarts at the last note (0 again when a session or the tap starts)
+	uint32_t ms;
+	uint32_t regs[4];
+} air_lost_rec_t;
+
+// After the provider's poll, atomic against every other task (the stats reset and the view run in others; a lock
+// that masks only the modem's sources is not enough): true when copy_restarts rose since the last note, keeping
+// regs and the time when it is the first
+static inline bool air_lost_note(air_lost_rec_t *r, uint32_t restarts, const uint32_t regs[4], uint32_t now_ms)
+{
+	if (restarts == r->seen) {
+		return false;
+	}
+	r->seen = restarts;
+	if (r->ms == 0) {
+		for (unsigned i = 0; i < 4u; i++) {
+			r->regs[i] = regs[i];
+		}
+		r->ms = now_ms | 1u;
+	}
+	return true;
+}
 
 // A provider. One session at a time: open ... close. The core stops the board's DMR stack before open (the provider
 // may run on its chip, interrupts and task) and starts it again after close. What every provider keeps while a

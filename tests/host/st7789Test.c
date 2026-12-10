@@ -68,7 +68,7 @@ static void f_pixels(const uint16_t *px, uint32_t n)
 static void f_reset(bool level) { if (n_resets < 8) resets[n_resets++] = level; }
 static void f_delay(uint32_t ms) { delay_total += ms; }
 
-static const st7789_bus_t bus = { f_begin, f_end, f_cmd, f_data, f_pixels, f_reset, f_delay };
+static const st7789_bus_t bus = { f_begin, f_end, f_cmd, f_data, f_pixels, f_reset, f_delay, NULL };
 
 static void clear_log(void)
 {
@@ -190,6 +190,88 @@ static void test_rows_indexed(void)
 	CHECK(n_e == 0 && begins == 0);
 }
 
+// A bus with the 16-color row hook: rows at scale 1 go through it, expanded here as a board would, and send what the
+// line buffer sends; a scaled panel still uses the line buffer
+static int rows4;
+static void f_pixels4(const uint8_t *row, const uint16_t *palette, uint32_t n)
+{
+	uint16_t px[320];
+	rows4++;
+	for (uint32_t x = 0; x < n; x++)
+		px[x] = palette[(row[x >> 1] >> ((x & 1u) ? 0 : 4)) & 0x0Fu];
+	f_pixels(px, n);
+}
+static const st7789_bus_t bus4 = { f_begin, f_end, f_cmd, f_data, f_pixels, f_reset, f_delay, f_pixels4 };
+
+static void test_rows_pixels4(void)
+{
+	static uint8_t fb[120 * 320];
+	uint16_t pal[16];
+	for (int i = 0; i < 16; i++)
+		pal[i] = (uint16_t)(0x0F01u * (unsigned)i);
+	for (size_t i = 0; i < sizeof fb; i++)
+		fb[i] = (uint8_t)(i * 13u + 5u);
+	const st7789_t p = { &bus, 240, 320, 0xC0, true, 1 }, p4 = { &bus4, 240, 320, 0xC0, true, 1 };
+	static uint16_t want[1024];
+	clear_log();
+	st7789_write_rows_indexed(&p, fb, pal, 10, 14);
+	uint32_t n_want = n_px_log;
+	memcpy(want, px_log, sizeof want);
+	clear_log();
+	rows4 = 0;
+	st7789_write_rows_indexed(&p4, fb, pal, 10, 14);
+	CHECK(rows4 == 4 && depth == 0);
+	CHECK(n_px_log == n_want && memcmp(px_log, want, n_want * sizeof want[0]) == 0);
+	const st7789_t s2 = { &bus4, 240, 320, 0xC0, true, 2 };
+	rows4 = 0;
+	clear_log();
+	st7789_write_rows_indexed(&s2, fb, pal, 0, 2);
+	CHECK(rows4 == 0 && log_e[find(0x2C)].n_px == 240u * 4u);
+}
+
+// A frame buffer of the safe area only (hal_display_t fb_safe_area): its rows go to the window inside the insets,
+// row r of the buffer to panel row y + r, w pixels each from its own stride
+static void test_window_indexed(void)
+{
+	const st7789_t p = { &bus, 240, 320, 0xC0, true, 1 };
+	static uint8_t fb[110 * 310];	// 220 x 310: insets 10 left and right, 5 top and bottom
+	uint16_t pal[16];
+	for (int i = 0; i < 16; i++) {
+		pal[i] = (uint16_t)(0x1000u * (unsigned)i + 7u);
+	}
+	for (int y = 0; y < 310; y++) {
+		for (int b = 0; b < 110; b++) {
+			fb[y * 110 + b] = (uint8_t)((y & 0x0F) << 4 | (b & 0x0F));
+		}
+	}
+	clear_log();
+	st7789_write_window_indexed(&p, fb, pal, 10, 5, 220, 3, 5);
+	CHECK(depth == 0 && begins == 1);
+	int ca = find(0x2A), ra = find(0x2B), wr = find(0x2C);
+	CHECK(ca >= 0 && log_e[ca].data[1] == 10 && log_e[ca].data[3] == 229);		// columns 10 .. 229
+	CHECK(ra >= 0 && log_e[ra].data[1] == 8 && log_e[ra].data[3] == 9);		// rows 3, 4 at 5 + 3
+	CHECK(wr >= 0 && log_e[wr].n_px == 220u * 2u);
+	CHECK(px_log[0] == pal[3] && px_log[1] == pal[0] && px_log[219] == pal[109 & 15] && px_log[220] == pal[4]);
+	// The buffer's last rows (310 of them) to the panel's last
+	clear_log();
+	st7789_write_window_indexed(&p, fb, pal, 10, 5, 220, 300, 310);
+	ra = find(0x2B);
+	wr = find(0x2C);
+	CHECK(ra >= 0 && (log_e[ra].data[0] << 8 | log_e[ra].data[1]) == 305 &&
+	      (log_e[ra].data[2] << 8 | log_e[ra].data[3]) == 314 && log_e[wr].n_px == 220u * 10u);
+	// A window lower down: clipped to the panel, never past its bottom
+	clear_log();
+	st7789_write_window_indexed(&p, fb, pal, 10, 15, 220, 300, 310);
+	ra = find(0x2B);
+	wr = find(0x2C);
+	CHECK(ra >= 0 && (log_e[ra].data[2] << 8 | log_e[ra].data[3]) == 319 && log_e[wr].n_px == 220u * 5u);
+	// A window that doesn't fit the panel, or nothing to send
+	clear_log();
+	st7789_write_window_indexed(&p, fb, pal, 30, 5, 220, 0, 10);
+	st7789_write_window_indexed(&p, fb, pal, 10, 5, 220, 7, 7);
+	CHECK(n_e == 0 && begins == 0);
+}
+
 static void test_misc(void)
 {
 	const st7789_t p = { &bus, 240, 320, 0xC0, true, 2 };
@@ -208,6 +290,8 @@ int main(void)
 	test_init();
 	test_rows();
 	test_rows_indexed();
+	test_rows_pixels4();
+	test_window_indexed();
 	test_misc();
 	if (failures) {
 		printf("st7789Test: %d failures\n", failures);

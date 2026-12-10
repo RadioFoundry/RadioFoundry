@@ -25,13 +25,17 @@ uint32_t input_raw_keys(void);
 int32_t input_encoder_total(void);
 // The channel switch's settled position (hal_input_t.position), -1: none or not settled
 int8_t input_switch_pos(void);
-// A host chose the zone and position (core/net/radio_udp.c): a channel switch leaves them, in that zone, until it moves
+// A host chose the zone and position (core/net/radio_ctl.c): a channel switch leaves them, in that zone, until it moves
 void input_switch_hold(uint16_t zone);
 // PTT presses the key engine produced since start, the blocked ones included (each is also in the debug log)
 uint32_t input_ptt_downs(void);
 // The board's encoder decoder counts (false: none) and how often the UI's queue was full and detents waited for the
 // next scan (debug link: input.enc_*)
 bool input_encoder_stats(hal_encoder_stats_t *st, uint32_t *deferred);
+// The serial hand mic's decoder state; false when the radio has none
+bool input_hand_mic_stats(hal_hand_mic_stats_t *st);
+// The Bluetooth module's PTT and keys; false when the radio has none
+bool input_bt_stats(hal_bt_stats_t *st);
 // Gesture timing (Settings > Keys): the long press threshold and the repeat period in ms, 0 = the defaults above.
 // Clamped to 200..3000 and 40..1000; in effect from the next scan
 void input_set_timing(uint16_t long_ms, uint16_t repeat_ms);

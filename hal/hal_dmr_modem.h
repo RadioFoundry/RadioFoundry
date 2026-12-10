@@ -8,6 +8,14 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "hal_traits.h"
+#include "hal_audio.h"
+
+// pcm_start's buffer: a block and room for the modem's packet framing around it
+#define HAL_DMR_PCM_WORDS	(AUDIO_BLOCK_SAMPLES + 8)
+
+// hal_dmr_modem_t.voice_frames
+typedef enum { HAL_VF_OFF, HAL_VF_RELAY, HAL_VF_CODEC } hal_vf_mode_t;
 
 typedef enum { DMR_SYNC_NONE, DMR_SYNC_MS, DMR_SYNC_BS, DMR_SYNC_TS1, DMR_SYNC_TS2 } dmr_sync_family_t;
 
@@ -53,7 +61,7 @@ typedef struct {
 	uint8_t cc;
 	int8_t ts;		// 1 or 2, 0 = unknown
 	bool crc_ok;
-	bool pi;
+	bool pi;		// EMB pre-emption and power control indicator (RC in burst F's field), not privacy
 	bool in_step;		// reported in time to be trusted (HR_C6000: unreliable while we transmit)
 	bool lc_valid;		// lc[] holds a complete embedded LC (voice F) or the header / terminator LC
 	int16_t rssi_dbm;	// 0 = unknown
@@ -115,12 +123,17 @@ typedef struct {
 } dmr_tx_burst_t;
 
 // Modem interrupts the driver found lost and recovered from (health). The first one's state is kept for the debug
-// link: the time and four words the driver's source names (its interrupt controller's)
+// link: the time and four words the driver's source names (its interrupt controller's). The caller zeroes the struct:
+// a driver fills only what it keeps
 typedef struct {
 	uint32_t stalls;	// transmissions dropped: no slot interrupt came while sending
 	uint32_t stuck;		// requests found pending with no handler run, dropped
 	uint32_t first_ms;	// hal_millis at the first of either, 0 none yet
 	uint32_t first_regs[4];
+	// A modem chip that runs its own firmware can stop answering: fault while it doesn't and the driver restarts it
+	// (no transmission can start then), recovers the restarts that brought it back
+	bool fault;
+	uint32_t recovers;
 } dmr_modem_health_t;
 
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
@@ -149,6 +162,19 @@ typedef struct {
 enum { DMR_BS_CACH_NONE, DMR_BS_CACH_OURS, DMR_BS_CACH_CHIP, DMR_BS_CACH_UNKNOWN };
 #endif
 
+// The second transmitter's state (tx_split_stats), for the debug view
+typedef struct {
+	bool on;		// the split is on: tx_split(true) and neither turned off nor given up (fallbacks) since
+	bool ready;		// the other transmitter is armed and in the role: a transmission begun now goes out there
+	bool remote;		// the transmission begun last went out there
+	uint32_t events;	// its events heard back
+	uint32_t bursts;	// bursts sent to it
+	uint32_t ends_forced;	// transmissions ended here because it went quiet
+	uint32_t fallbacks;	// splits given up (never ready): this modem transmitted instead
+} dmr_split_stats_t;
+
+// tx_release, play_*, voice_frames, slot_verified, clears_crc9 and cach_ticks are read only where board.mk says
+// BOARD_PACKET_MODEM := y (hal_traits.h)
 typedef struct {
 	// Chip on and in DMR mode (after the board's RF side is in DMR mode); events start flowing to cb
 	bool (*start)(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx);
@@ -165,12 +191,51 @@ typedef struct {
 	uint8_t (*tx_queue_space)(void);
 	void (*tx_end)(void);		// send what is queued, then DMR_EV_TX_DONE
 	void (*tx_abort)(void);
+	// Optional. The call is ending but runs to its superframe boundary: a modem that takes the voice from the
+	// microphone itself sends silence from here on (the stack does that for the voice it gives the modem)
+	void (*tx_release)(void);
+	// Optional (NULL: can't), a modem with its own vocoder (CAP_MODEM_VOICE): it plays voice frames the MCU gives it
+	// while its DMR side is stopped, for an air mode whose voice is the DMR air frame's AMBE+2 (NXDN). play_begin sets
+	// the vocoder up (false: the modem can't now, as while started); play_frame takes one 72-bit air frame (9 bytes, as
+	// a DMR voice burst carries it) at the air's pace, 20 ms each; play_end plays what is held and stops
+	bool (*play_begin)(void);
+	void (*play_frame)(const uint8_t ambe72[9]);
+	void (*play_end)(void);
+	// Optional (NULL: can't), the reverse for transmit: the modem's vocoder encodes the microphone with its DMR side
+	// stopped and hands the MCU its 72-bit air frames. rec_begin starts the encoder (false: can't now); rec_frame
+	// takes the oldest frame made (false: none yet), one each 20 ms; rec_end stops the encoder
+	bool (*rec_begin)(void);
+	bool (*rec_frame)(uint8_t ambe72[9]);
+	void (*rec_end)(void);
+	// Optional (NULL: can't), for a board with no PCM path of its own (RFOUNDRY_NO_PCM): the modem's microphone and
+	// speaker as PCM while its DMR side is stopped, for an air mode whose voice the MCU codes (P25's IMBE). pcm_start
+	// (false: can't now) takes buf, HAL_DMR_PCM_WORDS words the modem may also frame its packets in, and calls
+	// cb(block, block, ctx) from its own task every 20 ms: block (AUDIO_BLOCK_SAMPLES, inside buf) holds the
+	// microphone's samples, and what cb leaves there plays on the speaker. pcm_stop returns once no call of cb runs
+	bool (*pcm_start)(int16_t *buf, audio_block_cb_t cb, void *ctx);
+	void (*pcm_stop)(void);
+	// Optional (NULL: nothing to do): the stream's microphone feeds a transmission that another chip sends, from
+	// before key-up to after release. The modem keeps its own outputs off that chip's modulation meanwhile; pcm_stop
+	// ends it too
+	void (*pcm_tx)(bool on);
+	// Optional (NULL: can't), a modem with its own vocoder (CAP_MODEM_VOICE): the voice through the MCU (hal_vf_mode_t).
+	// HAL_VF_RELAY, for a role that relays it (the hotspot): the voice bursts it reports carry the frames heard, as a
+	// burst modem's do, and the voice bursts queued go out with their frames, not the encoder's. HAL_VF_CODEC, for
+	// a stack that changes the frames (privacy): the same, and in a call the decoder plays only the frames given to
+	// play_frame, and from tx_begin rec_frame gives the encoder's. HAL_VF_OFF (at start): its own vocoder alone
+	void (*voice_frames)(uint8_t mode);
 	void (*set_embedded_lc)(const uint8_t lc[9]);	// spread over B-E from the next superframe
+	// Optional (NULL: the driver can't): voice burst F's 32-bit embedded field from the next tx_begin on, TX(31) first
+	// in field[0] bit 7 (an encrypted over's late-entry ALG / key ID, dmrFecPrivacyField); NULL: the chip's own filler
+	void (*set_burst_f)(const uint8_t field[4]);
 	// The receive filter: -1 = any, else the configured code (the call layer passes nothing else, so a driver that
 	// writes it to the chip's one CC register leaves the TX code as configured). configure() keeps any-CC listening:
 	// callers set the filter after start() and configure()
 	void (*set_cc_filter)(int8_t cc);
 	bool (*is_transmitting)(void);	// slot state, never the PA
+	// Optional (NULL: at once). A repeater's outbound being received: true once the modem has settled which of its
+	// slots is which, so an aligned tx_begin lands on the slot asked and not the other one
+	bool (*slot_verified)(void);
 	// Optional (NULL: the driver can't). For the transmission begun last: receive in the slots between our bursts and
 	// report what is heard there, with the RF switched back to receive per burst (an SFR's inbound slot, sfr.md 3)
 	void (*tx_listen)(void);
@@ -184,8 +249,20 @@ typedef struct {
 	// entries come after it, -1 when none is left (an SFR's repeat then goes out 90 ms after the inbound burst instead
 	// of behind the placeholders queued for the gap)
 	int8_t (*tx_fill)(const dmr_tx_burst_t *b);
+	// Optional (NULL: one transmitter). A radio with a second transmitter (another SoC's): on, the transmissions begun
+	// from here go out on that one while this modem goes on receiving, so the receiver never turns around for our
+	// bursts (an SFR's repeat, sfr.md 3 item 7). The tx_* calls and their events are the same. False: no second
+	// transmitter now (down). Off: back to this modem's own
+	bool (*tx_split)(bool on);
+	void (*tx_split_stats)(dmr_split_stats_t *s);	// optional, with tx_split
 	// Optional (NULL: not kept): lost modem interrupts found and recovered from since start
 	void (*health)(dmr_modem_health_t *h);
+	// The modem clears octet 0 bit 0 and octet 1 of each block after a data header with A set (it takes them for a
+	// confirmed block's CRC-9): the data stack may then solve them from the CRC-32 (dmrDataSetClearedBitsRepair)
+	bool clears_crc9;
+	// Its DMR_EV_SLOT_TICKs are CACHs heard (a repeater's idle outbound gives it no frames), never slot numbers kept
+	// running on the timing it last had: they keep a repeater up even where its bursts are reported too
+	bool cach_ticks;
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
 	// Split duplex (docs/spec/split-duplex.md), all optional (NULL: the driver can't; the role is not offered).
 	// The modem clock: free-running microseconds (wraps), the clock slot_clock is stamped in. RX half and TIME

@@ -21,11 +21,22 @@ export function kitRoute(radio) {
 // The browser API an install step needs that this browser lacks: "usb" or "serial", else null. step: the step about
 // to be drawn; stub: the install goes through the STM32F4 loader (serial) rather than the bootloader (USB)
 export function missingApi(radio, task, step, { usb, serial, stub = false }) {
-	if (task !== "install") return null;
 	const backend = radio?.flash?.backend;
+	// an AnyTone radio's update goes through its update mode, as its install does
+	if (backend === "anytone-update" && task === "update" && step === "connect") return serial ? null : "serial";
+	if (task !== "install") return null;
 	if (backend === "anyroad-dfu" && step === "write") return stub ? (serial ? null : "serial") : usb ? null : "usb";
 	if (backend === "c7000-stub" && step === "connect") return serial ? null : "serial";
+	if (backend === "anytone-update" && (step === "connect" || step === "at_channels")) return serial ? null : "serial";
 	return null;
+}
+
+// The start page's banner, as [i18n key, notice level] pairs: nothing with both APIs, one line with neither. Without
+// WebUSB alone (Firefox has Web Serial) radios on a programming cable still install here, so it is a warning, not a
+// stop: only the radios that install over USB (DFU) need another browser
+export function supportNotices({ usb, serial }) {
+	if (!usb && !serial) return [["flash.support.none", "bad"]];
+	return [!usb && ["flash.support.usb", "warn"], !serial && ["flash.support.serial", "bad"]].filter(Boolean);
 }
 
 // The image's file name without .bin: the manifest's, else rfoundry_<board> (a local build's manifest says "local")

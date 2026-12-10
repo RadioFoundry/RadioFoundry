@@ -11,6 +11,8 @@
 //   p25tool cc     OUT.dibits EXPECT.json [options]	a trunked system's control channel: signaling blocks (TSDU)
 //
 // decode and disc --trunk also take trunking signaling and multi-block trunking packets, and print their blocks.
+// disc --slope-hz HZ: the samples are the derivative of the deviation (hal_baseband_t.rx_slope_hz), integrated with a
+// leak at about HZ.
 // Dibit files: four symbols to a byte, the first in bits 7-6; 01 = +3, 00 = +1, 10 = -1, 11 = -3 (hal/hal_air.h).
 // --unpacked: one symbol a byte, in its low two bits.
 #include <math.h>
@@ -431,7 +433,7 @@ static int cmd_cc(const char *out_path, const char *exp_path, const opts_t *o)
 {
 	static uint8_t unit[P25_UNIT_BYTES_MAX];
 	uint16_t nac = (uint16_t)opt_long(o, "--nac", P25_NAC_DEFAULT, 16);
-	uint32_t wacn = (uint32_t)opt_long(o, "--wacn", 0xBEE00, 16);
+	uint32_t wacn = (uint32_t)opt_long(o, "--wacn", 0xA4C21, 16);
 	uint16_t sysid = (uint16_t)opt_long(o, "--sysid", 0x2F3, 16);
 	uint8_t rfss = (uint8_t)opt_long(o, "--rfss", 1, 10), site = (uint8_t)opt_long(o, "--site", 1, 10);
 	long units = opt_long(o, "--units", 40, 10), grant_at = 10;
@@ -600,7 +602,7 @@ static int cmd_inbound(const char *out_path, const char *exp_path, const opts_t 
 	m[1].opcode = P25_ISP_GRP_AFF_REQ;
 	m[2].opcode = P25_ISP_GRP_V_REQ;
 	for (int i = 0; i < 3; i++) {
-		m[i].wacn = (uint32_t)opt_long(o, "--wacn", 0xBEE00, 16);
+		m[i].wacn = (uint32_t)opt_long(o, "--wacn", 0xA4C21, 16);
 		m[i].sysid = (uint16_t)opt_long(o, "--sysid", 0x2F3, 16);
 		m[i].tg = (uint16_t)opt_long(o, "--tg", 1, 10);
 		m[i].src = (uint32_t)opt_long(o, "--src", 1, 10);
@@ -1013,7 +1015,8 @@ static int cmd_disc(const char *in, const opts_t *o)
 	cpk16 = (uint16_t)lround(g_cpk);
 	g_cpk = cpk16;
 	rx_setup(o);
-	if (!air_softmodem_rx_open(&g_m, &p25_air_mode.profile, (uint32_t)rate, cpk16, sm_out, NULL))
+	if (!air_softmodem_rx_open(&g_m, &p25_air_mode.profile, (uint32_t)rate, cpk16,
+				   (uint16_t)opt_double(o, "--slope-hz", 0), sm_out, NULL))
 		die("the soft modem takes 8 to 48 kHz", NULL);
 	g_gain0 = g_m.gain;
 	{

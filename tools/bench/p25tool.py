@@ -11,13 +11,13 @@ than its sources).
                [--ber P --seed S] [--emergency] [--unpacked]
     p25tool.py decode IN.dibits [--expect EXP.json] [--unpacked | --air-jsonl] [--soft FILE] [--nac 293]
     p25tool.py disc IN.raw --rate HZ [--full HZ | --counts-per-khz N] [--invert] [--bits 8 --shift S] [--skip S]
-               [--meta IN.json] [--expect EXP.json]
-    p25tool.py cc OUT.dibits --expect EXP.json [--nac 293] [--wacn BEE00] [--sysid 2F3] [--rfss N] [--site N]
+               [--slope-hz HZ] [--meta IN.json] [--expect EXP.json]
+    p25tool.py cc OUT.dibits --expect EXP.json [--nac 293] [--wacn A4C21] [--sysid 2F3] [--rfss N] [--site N]
                [--units N] [--ch 1004] [--base HZ] [--spacing HZ] [--tx-offset HZ]
                [--grant TG:CH[:SRC[:SVC]] [--grant-at FIRST[:COUNT[:EVERY]]]] [--reg UNIT[:RV] [--reg-at FIRST[:COUNT[:EVERY]]]]
                [--aff UNIT:TG[:GAV] [--aff-at ...]] [--deny UNIT[:REASON[:SVC]] [--deny-at ...]]
                [--queue UNIT[:REASON[:SVC]] [--queue-at ...]]
-    p25tool.py inbound OUT.dibits --expect EXP.json [--nac 293] [--src N] [--tg N] [--wacn BEE00] [--sysid 2F3]
+    p25tool.py inbound OUT.dibits --expect EXP.json [--nac 293] [--src N] [--tg N] [--wacn A4C21] [--sysid 2F3]
                [--svc N] [--gap SYMS] [--reps N]
     p25tool.py mod IN.dibits OUT.raw [--rate HZ] [--full HZ] [--dev-scale PCT] [--offset HZ] [--noise HZ] [--ppm P]
                [--invert] [--carrier-gap S] [--carrier-lead S] [--seed S]
@@ -415,7 +415,7 @@ def cmd_disc(a):
         args = ["disc", inp, "--rate", int(round(float(rate)))]
         if full:
             args += ["--full", full]
-        lines = run(args + pass_opts(a, ["counts-per-khz", "invert", "bits", "shift", "skip", "nac", "trunk", "inbound"]))
+        lines = run(args + pass_opts(a, ["counts-per-khz", "slope-hz", "invert", "bits", "shift", "skip", "nac", "trunk", "inbound"]))
     return report(lines, a, True)
 
 
@@ -621,6 +621,8 @@ def main(argv=None):
     s.add_argument("--rate", type=float, default=None, help="Hz, 8000 to 48000")
     s.add_argument("--full", type=float, default=None, help="Hz of deviation at full scale")
     s.add_argument("--counts-per-khz", type=float, default=None, help="the tap's scale (16-bit counts)")
+    s.add_argument("--slope-hz", type=int, default=None,
+                   help="the samples are the deviation's derivative: integrate with a leak at about this corner")
     s.add_argument("--invert", action="store_true", help="the discriminator's sense is the other way")
     s.add_argument("--bits", type=int, choices=(8, 16), default=None)
     s.add_argument("--shift", type=int, default=None, help="--bits 8: the shift the tap applied (8)")
@@ -633,7 +635,7 @@ def main(argv=None):
     c.add_argument("out")
     c.add_argument("--expect", required=True)
     c.add_argument("--nac", default=None, help="hex (293)")
-    c.add_argument("--wacn", default=None, help="hex (BEE00)")
+    c.add_argument("--wacn", default=None, help="hex (A4C21)")
     c.add_argument("--sysid", default=None, help="hex (2F3)")
     c.add_argument("--rfss", type=int, default=None)
     c.add_argument("--site", type=int, default=None)
@@ -661,7 +663,7 @@ def main(argv=None):
     i.add_argument("--nac", default=None, help="hex (293)")
     i.add_argument("--src", type=int, default=None, help="the unit (1)")
     i.add_argument("--tg", type=int, default=None, help="the talk group (1)")
-    i.add_argument("--wacn", default=None, help="hex (BEE00)")
+    i.add_argument("--wacn", default=None, help="hex (A4C21)")
     i.add_argument("--sysid", default=None, help="hex (2F3)")
     i.add_argument("--svc", type=int, default=None, help="the voice request's service options (0)")
     i.add_argument("--gap", type=int, default=None, help="idle symbols between bursts (480)")
