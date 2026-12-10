@@ -30,12 +30,12 @@ static uint16_t step(uint16_t s)
 
 void m17_prbs9_init(m17_prbs9_t *g)
 {
-	g->reg = 0x1FF;
+	g->reg = M17_PRBS9_SEED;
 }
 
 void m17_prbs9_bits(m17_prbs9_t *g, uint8_t *bits, uint16_t n)
 {
-	uint16_t s = g->reg ? g->reg : 0x1FF;
+	uint16_t s = g->reg ? g->reg : M17_PRBS9_SEED;
 
 	memset(bits, 0, (size_t)(n + 7) / 8);
 	for (uint16_t i = 0; i < n; i++) {

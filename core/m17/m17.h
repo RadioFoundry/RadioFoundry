@@ -103,6 +103,10 @@
 #define M17_ADDR_BASE		40
 #define M17_ADDR_BROADCAST	0xFFFFFFFFFFFFull
 
+// PRBS9 start, spec 2.2.0 G.1: cell 1 = 1, first 32 bits 0x08C272AC. In the register convention of m17_bert.h
+// (low bit out) that is 0x110, not all ones.
+#define M17_PRBS9_SEED		0x110u
+
 // Example from the spec (7): AB1CD
 #define M17_ADDR_AB1CD		0x0000009FDD51ull
 
@@ -122,7 +126,18 @@ uint16_t m17_puncture(const uint8_t *pat, uint8_t plen, const uint8_t *coded, ui
 uint16_t m17_puncture_drop_last(const uint8_t *pat, uint8_t plen, const uint8_t *coded, uint16_t ncoded,
 				uint8_t *out);
 
+// Address categories (spec 2.2.0 A.3)
+typedef enum {
+	M17_ADDR_CAT_RESERVED,		// 0 and 40^9
+	M17_ADDR_CAT_STANDARD,		// a callsign, 1 to 40^9 - 1
+	M17_ADDR_CAT_HASH,		// "#" and 1-8 characters; a destination only
+	M17_ADDR_CAT_EXTENDED,		// the rest below broadcast
+	M17_ADDR_CAT_BROADCAST,		// 0xFFFFFFFFFFFF, "@ALL"
+} m17_addr_cat_t;
+
 bool m17_addr_encode(const char *text, uint8_t out[M17_ADDR_BYTES]);
+bool m17_addr_encode_station(const char *text, uint8_t out[M17_ADDR_BYTES]);
+m17_addr_cat_t m17_addr_category(const uint8_t in[M17_ADDR_BYTES]);
 bool m17_addr_decode(const uint8_t in[M17_ADDR_BYTES], char *out, size_t outsz);
 
 void m17_lsf_encode(uint8_t lsf[M17_LSF_BYTES], uint8_t payload[M17_PAYLOAD_BYTES]);

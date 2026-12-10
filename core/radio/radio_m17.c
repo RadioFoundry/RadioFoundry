@@ -335,7 +335,7 @@ void radio_m17_set_settings(const radio_m17_settings_t *s)
 	set.callsign[sizeof set.callsign - 1] = '\0';
 	if (set.can > RADIO_M17_CAN_MAX)
 		set.can = 0;
-	if (set.callsign[0] != '\0' && !m17_addr_encode(set.callsign, raw))
+	if (set.callsign[0] != '\0' && !m17_addr_encode_station(set.callsign, raw))
 		set.callsign[0] = '\0';
 	if (set.dst == 0)
 		set.dst = M17_ADDR_BROADCAST;
@@ -380,7 +380,7 @@ static uint64_t own_addr(const char *call)
 	uint8_t raw[M17_ADDR_BYTES];
 	uint64_t v = 0;
 
-	if (call == NULL || call[0] == '\0' || !m17_addr_encode(call, raw))
+	if (call == NULL || call[0] == '\0' || !m17_addr_encode_station(call, raw))
 		return 0;
 	for (uint8_t i = 0; i < M17_ADDR_BYTES; i++)
 		v = (v << 8) | raw[i];
@@ -428,7 +428,7 @@ static bool callsign_ok(void)
 {
 	uint8_t raw[M17_ADDR_BYTES];
 
-	return applied.callsign[0] != '\0' && m17_addr_encode(applied.callsign, raw);
+	return applied.callsign[0] != '\0' && m17_addr_encode_station(applied.callsign, raw);
 }
 
 #if CONFIG_M17_PACKET
@@ -990,7 +990,8 @@ static void received_meta(const m17_rx_t *rx, uint16_t type, radio_m17_view_t *v
 		const uint8_t *raw = rx->lsf + M17_LSF_META_OFFSET;
 
 		show_addr(raw, origin);
-		if (origin[0] && strcmp(origin, "ALL") != 0 && m17_addr_encode(origin, encoded) &&
+		if (m17_addr_category(raw) == M17_ADDR_CAT_STANDARD && origin[0] && strcmp(origin, "ALL") != 0 &&
+		    m17_addr_encode(origin, encoded) &&
 		    memcmp(raw, encoded, sizeof encoded) == 0 &&
 		    strcmp(origin, v->caller) != 0) {
 			strcpy(v->via, v->caller);

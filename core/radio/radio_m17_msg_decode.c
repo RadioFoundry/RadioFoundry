@@ -12,8 +12,9 @@ static bool usable(const uint8_t *addr)
 {
 	char call[M17_ADDR_CHARS_MAX + 1];
 	uint8_t encoded[M17_ADDR_BYTES];
-	return m17_addr_decode(addr, call, sizeof call) && call[0] && strcmp(call, "ALL") != 0 &&
-		m17_addr_encode(call, encoded) && memcmp(addr, encoded, sizeof encoded) == 0;
+	return m17_addr_category(addr) == M17_ADDR_CAT_STANDARD && m17_addr_decode(addr, call, sizeof call) &&
+		call[0] && strcmp(call, "ALL") != 0 && m17_addr_encode(call, encoded) &&
+		memcmp(addr, encoded, sizeof encoded) == 0;
 }
 
 static bool addressed(const uint8_t *dst, const uint8_t *own)

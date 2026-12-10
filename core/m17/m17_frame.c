@@ -90,10 +90,9 @@ static void unpuncture_soft(const m17_conv_path_t *path, const uint8_t *keep, ui
 {
 	uint16_t y = 0;
 
-	(void)nkeep;
-
 	for (uint16_t i = 0; i < path->ncoded; i++) {
-		if (path->pat[i % path->plen]) {
+		// A pattern can keep one bit more than the frame carries (BERT: 369 of 402); that one is an erasure
+		if (path->pat[i % path->plen] && y < nkeep) {
 			soft[i] = bit_get(keep, y++) ? 32 : -32;
 		} else {
 			soft[i] = 0;
@@ -203,16 +202,43 @@ static uint64_t pow40(unsigned n)
 	return p;
 }
 
+// "@ALL" in any case, trailing spaces allowed (spec 2.2.0 A.3)
+static bool text_is_broadcast(const char *t)
+{
+	static const char all[] = "@ALL";
+	unsigned i;
+
+	for (i = 0; i < 4; i++) {
+		char c = t[i];
+
+		if (c >= 'a' && c <= 'z')
+			c = (char)(c - 'a' + 'A');
+		if (c != all[i])
+			return false;
+	}
+	while (t[i] == ' ')
+		i++;
+	return t[i] == '\0';
+}
+
+// Spec 2.2.0 A.2-A.3: "@ALL" is the broadcast address; "#" and up to 8 characters is a hash address (40^9 plus
+// the same base-40 value); anything else is a standard callsign of up to 9. An empty or blank text has no address.
 bool m17_addr_encode(const char *text, uint8_t out[M17_ADDR_BYTES])
 {
 	uint64_t v = 0;
 	unsigned n = 0;
+	bool hash;
 
 	if (!text)
 		return false;
-	for (const char *p = text; *p; p++) {
-		if (n >= M17_ADDR_CHARS_MAX)
-			return false;
+	if (text_is_broadcast(text)) {
+		memset(out, 0xFF, M17_ADDR_BYTES);
+		return true;
+	}
+	if (strlen(text) > M17_ADDR_CHARS_MAX)
+		return false;
+	hash = text[0] == '#';
+	for (const char *p = text + hash; *p; p++) {
 		int d = addr_val(*p);
 
 		if (d < 0)
@@ -220,27 +246,66 @@ bool m17_addr_encode(const char *text, uint8_t out[M17_ADDR_BYTES])
 		v += (uint64_t)d * pow40(n);
 		n++;
 	}
+	if (v == 0)
+		return false;
+	if (hash)
+		v += pow40(9);
 	for (uint8_t i = 0; i < M17_ADDR_BYTES; i++)
 		out[i] = (uint8_t)(v >> (8 * (M17_ADDR_BYTES - 1 - i)));
 	return true;
 }
 
-bool m17_addr_decode(const uint8_t in[M17_ADDR_BYTES], char *out, size_t outsz)
+static uint64_t addr_read(const uint8_t in[M17_ADDR_BYTES])
 {
 	uint64_t v = 0;
 
-	if (!out || outsz < 2)
-		return false;
 	for (uint8_t i = 0; i < M17_ADDR_BYTES; i++)
 		v = (v << 8) | in[i];
-	if (v == M17_ADDR_BROADCAST) {
+	return v;
+}
+
+m17_addr_cat_t m17_addr_category(const uint8_t in[M17_ADDR_BYTES])
+{
+	uint64_t v = addr_read(in);
+
+	if (v == M17_ADDR_BROADCAST)
+		return M17_ADDR_CAT_BROADCAST;
+	if (v == 0 || v == pow40(9))
+		return M17_ADDR_CAT_RESERVED;
+	if (v < pow40(9))
+		return M17_ADDR_CAT_STANDARD;
+	return v < pow40(9) + pow40(8) ? M17_ADDR_CAT_HASH : M17_ADDR_CAT_EXTENDED;
+}
+
+// A station's own address is a standard callsign: a hash address is a destination only (A.3), and "@ALL" is
+// never a source.
+bool m17_addr_encode_station(const char *text, uint8_t out[M17_ADDR_BYTES])
+{
+	return m17_addr_encode(text, out) && m17_addr_category(out) == M17_ADDR_CAT_STANDARD;
+}
+
+// Text for standard, hash ("#...") and broadcast ("ALL") addresses. Reserved and extended values have none: false
+// with "" (a base-40 reading of them would show some other callsign).
+bool m17_addr_decode(const uint8_t in[M17_ADDR_BYTES], char *out, size_t outsz)
+{
+	uint64_t v = addr_read(in);
+	m17_addr_cat_t cat = m17_addr_category(in);
+	unsigned n = 0;
+	char rev[M17_ADDR_CHARS_MAX + 1];
+
+	if (!out || outsz < 2)
+		return false;
+	out[0] = '\0';
+	if (cat == M17_ADDR_CAT_BROADCAST) {
 		if (outsz < 4)
 			return false;
 		strcpy(out, "ALL");
 		return true;
 	}
-	unsigned n = 0;
-	char rev[M17_ADDR_CHARS_MAX + 1];
+	if (cat == M17_ADDR_CAT_HASH)
+		v -= pow40(9);
+	else if (cat != M17_ADDR_CAT_STANDARD)
+		return false;
 	while (v && n < sizeof(rev) - 1) {
 		char c = val_addr((int)(v % 40u));
 
@@ -249,8 +314,10 @@ bool m17_addr_decode(const uint8_t in[M17_ADDR_BYTES], char *out, size_t outsz)
 		rev[n++] = c;
 		v /= 40u;
 	}
-	if (n >= outsz)
+	if (n + (cat == M17_ADDR_CAT_HASH) >= outsz)
 		return false;
+	if (cat == M17_ADDR_CAT_HASH)
+		*out++ = '#';
 	for (unsigned i = 0; i < n; i++)
 		out[i] = rev[i];
 	out[n] = '\0';
@@ -260,7 +327,7 @@ bool m17_addr_decode(const uint8_t in[M17_ADDR_BYTES], char *out, size_t outsz)
 // ── PRBS9 (BERT) ──
 static void prbs9_bits(uint8_t *bits, uint16_t n, uint16_t seed)
 {
-	uint16_t s = seed ? seed : 0x1FF;
+	uint16_t s = seed ? seed : M17_PRBS9_SEED;
 
 	for (uint16_t i = 0; i < n; i++) {
 		bit_put(bits, i, (uint8_t)(s & 1));
@@ -536,7 +603,7 @@ void m17_bert_encode(uint8_t payload[M17_PAYLOAD_BYTES])
 {
 	uint8_t in[28] = { 0 };
 
-	prbs9_bits(in, M17_BERT_BITS, 0x1FF);
+	prbs9_bits(in, M17_BERT_BITS, M17_PRBS9_SEED);
 	m17_bert_encode_bits(in, payload);
 }
 

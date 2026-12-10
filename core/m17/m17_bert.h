@@ -12,7 +12,7 @@
 
 #include "m17.h"
 
-// Register 0x1FF, low bit out, feedback (r ^ (r >> 4)) & 1 into bit 8. Every output bit then obeys
+// Register M17_PRBS9_SEED (0x110: spec G.1's phase), low bit out, feedback (r ^ (r >> 4)) & 1 into bit 8. Every output bit then obeys
 // b[n] = b[n-5] XOR b[n-9]. The receiver locks from the bits it got, so the fill only has to be this one.
 typedef struct {
 	uint16_t reg;

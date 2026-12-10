@@ -68,6 +68,94 @@ static void test_addr(void)
 	}
 }
 
+static void hex6(const char *hex, uint8_t out[M17_ADDR_BYTES])
+{
+	for (int i = 0; i < M17_ADDR_BYTES; i++) {
+		unsigned v;
+
+		sscanf(hex + 2 * i, "%2x", &v);
+		out[i] = (uint8_t)v;
+	}
+}
+
+// Expected values are the M17 conformance suite's (spec 2.2.0 A.1-A.3); the ids are in the comments.
+static void test_addr_conformance(void)
+{
+	static const struct { const char *text, *hex; } enc[] = {
+		{ "@ALL", "ffffffffffff" },		// callsign/encode/broadcast-all
+		{ "@all", "ffffffffffff" },		// callsign/encode/broadcast-all-lowercase
+		{ "#ABC", "ee6b28001311" },		// callsign/encode/hash-abc
+		{ "#a", "ee6b28000001" },		// callsign/encode/hash-lowercase
+		{ "#A", "ee6b28000001" },		// callsign/encode/hash-min
+		{ "#........", "f46108ffffff" },	// callsign/encode/hash-max
+		{ ".........", "ee6b27ffffff" },	// callsign/encode/longest-dots
+		{ "ABC      ", "000000001311" },	// callsign/encode/trailing-spaces
+		{ "A B", "000000000c81" },		// callsign/encode/embedded-space
+	};
+	static const char *const reject[] = {
+		"",		// callsign/encode/reject-empty
+		" ",		// reject-only-space
+		"         ",	// reject-nine-spaces
+		"#",		// reject-hash-empty
+		"# ",		// reject-hash-space
+		"##A",		// reject-hash-hash
+		"#AB!",		// reject-hash-invalid
+		"#ABCDEFGHI",	// reject-hash-nine
+		"@ALLX",	// reject-all-suffix
+		"A@B",		// reject-invalid-middle
+		"ABCDEFGHIJ",	// reject-ten-chars
+	};
+	static const struct { const char *hex, *text; m17_addr_cat_t cat; } dec[] = {
+		{ "ee6b28001311", "#ABC", M17_ADDR_CAT_HASH },		// callsign/decode/hash-abc
+		{ "ee6b28000001", "#A", M17_ADDR_CAT_HASH },		// callsign/decode/hash-min
+		{ "f46108ffffff", "#........", M17_ADDR_CAT_HASH },	// callsign/decode/hash-max
+		{ "ee6b27ffffff", ".........", M17_ADDR_CAT_STANDARD },	// callsign/decode/standard-max
+		{ "000000000001", "A", M17_ADDR_CAT_STANDARD },		// callsign/decode/shortest-a
+		{ "000000000000", NULL, M17_ADDR_CAT_RESERVED },	// callsign/decode/reserved-zero
+		{ "ee6b28000000", NULL, M17_ADDR_CAT_RESERVED },	// callsign/decode/reserved-40-9
+		{ "f46109000000", NULL, M17_ADDR_CAT_EXTENDED },	// callsign/decode/extended-min
+		{ "fffffffffffe", NULL, M17_ADDR_CAT_EXTENDED },	// callsign/decode/extended-max
+		{ "ffffffffffff", "ALL", M17_ADDR_CAT_BROADCAST },	// callsign/decode/broadcast
+	};
+	uint8_t b[M17_ADDR_BYTES], want[M17_ADDR_BYTES];
+	char text[16];
+
+	for (unsigned i = 0; i < sizeof enc / sizeof enc[0]; i++) {
+		hex6(enc[i].hex, want);
+		CHECK(m17_addr_encode(enc[i].text, b) && !memcmp(b, want, sizeof b), "encode \"%s\"", enc[i].text);
+	}
+	for (unsigned i = 0; i < sizeof reject / sizeof reject[0]; i++)
+		CHECK(!m17_addr_encode(reject[i], b), "reject \"%s\"", reject[i]);
+	for (unsigned i = 0; i < sizeof dec / sizeof dec[0]; i++) {
+		hex6(dec[i].hex, b);
+		CHECK(m17_addr_category(b) == dec[i].cat, "category %s", dec[i].hex);
+		if (dec[i].text) {
+			CHECK(m17_addr_decode(b, text, sizeof text) && !strcmp(text, dec[i].text), "decode %s: \"%s\"",
+			      dec[i].hex, text);
+		} else {
+			CHECK(!m17_addr_decode(b, text, sizeof text) && text[0] == '\0', "no text for %s", dec[i].hex);
+		}
+	}
+	// A hash address or "@ALL" is never a station's own source (A.3); a callsign is
+	CHECK(!m17_addr_encode_station("#ABC", b) && !m17_addr_encode_station("@ALL", b), "station: no hash, no @ALL");
+	CHECK(m17_addr_encode_station("N0CALL", b) && m17_addr_category(b) == M17_ADDR_CAT_STANDARD, "station: callsign");
+	// Short buffers refuse rather than truncate
+	hex6("ee6b28001311", b);
+	CHECK(!m17_addr_decode(b, text, 4), "hash in 4 bytes");
+	CHECK(m17_addr_decode(b, text, 5), "hash in 5 bytes");
+}
+
+// m17-conformance prbs9/sequence: the first 32 bits are 0x08C272AC (G.1); bert/encode/first-3 starts with them
+static void test_prbs9_phase(void)
+{
+	uint8_t pay[M17_PAYLOAD_BYTES], got[M17_BERT_BYTES];
+	m17_fec_work_t w;
+
+	m17_bert_encode(pay);
+	CHECK(m17_bert_decode(pay, &w, got) == 0, "clean BERT frame has no corrections");
+	CHECK(got[0] == 0x08 && got[1] == 0xC2 && got[2] == 0x72 && got[3] == 0xAC, "BERT frame 1 starts with it");
+}
+
 static void test_interleave(void)
 {
 	uint8_t in[46], out[46];
@@ -221,6 +309,8 @@ int main(void)
 {
 	test_crc();
 	test_addr();
+	test_addr_conformance();
+	test_prbs9_phase();
 	test_interleave();
 	test_puncture();
 	test_golay_rows();

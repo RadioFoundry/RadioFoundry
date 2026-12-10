@@ -418,7 +418,7 @@ static __attribute__((noinline)) uint8_t debuglink_radio_m17_op(const uint8_t *a
 				n++;
 			}
 			call[n] = '\0';
-			if (!m17_addr_encode(call, raw))
+			if (!m17_addr_encode_station(call, raw))
 				return DL_ST_BAD_ARG;
 			memcpy(s.callsign, call, n + 1);
 		}
