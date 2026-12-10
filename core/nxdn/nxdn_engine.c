@@ -314,7 +314,8 @@ static void tx_done(void *ctx)
 	nxdn_data_reset(&e->data_rx);
 	if (e->data_sending) {
 		// Only the provider publishes the terminal result for an accepted burst.
-		bool complete = !__atomic_load_n(&e->data_cancelled, __ATOMIC_ACQUIRE) &&
+		bool complete = !e->session.failed &&
+			!__atomic_load_n(&e->data_cancelled, __ATOMIC_ACQUIRE) &&
 			e->session.finished && nxdn_engine_data_queued(e) &&
 			e->session.stats.tx_chunks_started != e->data_starts &&
 			e->session.stats.tx_underruns == e->data_underruns;
@@ -453,6 +454,11 @@ void nxdn_engine_tx_abort(nxdn_engine_t *e)
 air_tx_state_t nxdn_engine_tx_state(const nxdn_engine_t *e)
 {
 	return air_session_tx_state(&e->session);
+}
+
+bool nxdn_engine_tx_failed(const nxdn_engine_t *e)
+{
+	return air_session_tx_failed(&e->session);
 }
 
 void nxdn_engine_tx_clear(nxdn_engine_t *e)

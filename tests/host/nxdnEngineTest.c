@@ -34,7 +34,7 @@ static uint32_t rng(void)
 typedef struct {
 	air_event_cb_t cb;
 	void *ctx;
-	bool open, on, begun_ev;
+	bool open, on, begun_ev, fail_done;
 	uint16_t chunk;
 	air_tx_chunk_t q[DEPTH];
 	uint8_t qn;
@@ -46,7 +46,8 @@ static prov_t prov[2];
 
 static void ev(prov_t *p, uint8_t kind, const air_chunk_t *c)
 {
-	air_event_t e = { .kind = kind, .t_us = p->now_us, .chunk = c };
+	air_event_t e = { .kind = kind, .t_us = p->now_us, .chunk = c,
+			  .arg = kind == AIR_EV_TX_DONE && p->fail_done };
 
 	if (p->cb)
 		p->cb(&e, p->ctx);
@@ -568,10 +569,12 @@ static double gauss(void)
 	return sqrt(-2 * log(u)) * cos(2 * M_PI * w);
 }
 
-// The transmit pulse: root raised cosine (3.4's H(f); its sinc shaper P(f) is left out), DC gain 1
+// The transmit pulse: root raised cosine (3.4's H(f)), DC gain 1. With NXDN's receive filter in the soft modem
+// (AIR_SOFTMODEM_NXDN_RX) the sinc shaper P(f) too, as 3.4 has it: a moving average over a symbol in time. Without
+// it, root raised cosine alone, as before the filter (the short integrate and dump loses the eye to the shaper)
 static void modulate(const air_profile_t *p)
 {
-	static double h[2 * SPAN * 100 + 1];
+	static double h[2 * SPAN * 100 + 1], rrc[2 * SPAN * 100 + 1];
 	int osr = FS / p->sym_rate, n = 2 * SPAN * osr + 1;
 	double a = p->shape_param / 100.0, sum = 0;
 
@@ -589,6 +592,17 @@ static void modulate(const air_profile_t *p)
 	}
 	for (int i = 0; i < n; i++)
 		h[i] *= osr / sum;
+	if (AIR_SOFTMODEM_NXDN_RX && p->shaper) {
+		memcpy(rrc, h, n * sizeof(double));
+		for (int i = 0; i < n; i++) {
+			double v = 0;
+
+			for (int j = i - osr / 2; j < i - osr / 2 + osr; j++)
+				if (j >= 0 && j < n)
+					v += rrc[j];
+			h[i] = v / osr;
+		}
+	}
 	wave_n = LEAD + air_n * (uint32_t)osr + LEAD;
 	memset(wave, 0, wave_n * sizeof(double));
 	for (uint32_t k = 0; k < air_n; k++) {
@@ -658,6 +672,14 @@ static void out_chunk(const air_chunk_t *c, void *ctx)
 	air_framer_rx(ctx, c);
 }
 
+// The tap's low-pass (a windowed sinc, its -6 dB point): with NXDN's receive filter, flat over the band as a tap with
+// a 3 kHz band is; before it, at 1800 Hz, where its slow roll-off already takes some of the band's top
+#if AIR_SOFTMODEM_NXDN_RX
+#define TAP_HI		3500
+#else
+#define TAP_HI		1800
+#endif
+
 static void testSoftModem(void)
 {
 	static const double sigmas[] = { 0, 100, 200, 300, 400, 500, 600, 700, 800 };
@@ -709,7 +731,7 @@ static void testSoftModem(void)
 			air_framer_t fr;
 			uint32_t n = 0;
 
-			sample_tap(8000, 1800, 2000, 300, sigmas[si]);
+			sample_tap(8000, TAP_HI, 2000, 300, sigmas[si]);
 			for (uint32_t j = 0; j < 8000; j++)	// 1 s without carrier: discriminator noise
 				all[n++] = (int16_t)lround(300 + 5000 * gauss());
 			for (uint32_t j = 0; j < tap_n; j++)
@@ -719,7 +741,7 @@ static void testSoftModem(void)
 			memset(&sm, 0, sizeof sm);
 			nxdn_call_rx_init(&c, 5, &sm_sink, NULL);
 			air_framer_init(&fr, &nxdn_air_mode, &c.rx, fbuf, fsoft, NXDN_FRAME_SYMS);
-			CHECK(air_softmodem_rx_open(&m, p, 8000, 2000, out_chunk, &fr), "open");
+			CHECK(air_softmodem_rx_open(&m, p, 8000, 2000, 0, out_chunk, &fr), "open");
 			for (uint32_t from = 0; from < n; from += 256)
 				air_softmodem_rx(&m, all + from, (uint16_t)(n - from < 256 ? n - from : 256), 0x10000000u + from * 125u);
 			whole += sm.starts == 1 && !sm.late && sm.voice >= 48 && sm.ends == 1;
@@ -800,6 +822,13 @@ static void testDataCall(bool rate9600, uint16_t delay)
 	ev(&prov[0], AIR_EV_TX_UNDERRUN, NULL);
 	steps(60);
 	CHECK(nxdn_engine_data_result(&r[0].e) == NXDN_DATA_TX_FAILED, "underrun cannot complete");
+	nxdn_engine_tx_clear(&r[0].e);
+	CHECK(nxdn_engine_data_stage_to(&r[0].e, data_bytes, sizeof data_bytes, 77, true), "stage provider failure");
+	CHECK(nxdn_engine_tx_prepare(&r[0].e) && nxdn_engine_tx_go(&r[0].e), "start request for provider failure");
+	prov[0].fail_done = true;
+	steps(60);
+	CHECK(nxdn_engine_tx_failed(&r[0].e), "provider reports failure even after the final chunk");
+	CHECK(nxdn_engine_data_result(&r[0].e) == NXDN_DATA_TX_FAILED, "provider failure cannot complete");
 	nxdn_engine_end(&r[1].e);
 	nxdn_engine_end(&r[0].e);
 }
