@@ -72,7 +72,13 @@ export async function readRadio(link, board, radio, { what = {}, progress = () =
 	}
 	if (internalFirst) {
 		const base = board.app_base, size = board.flash_end - board.app_base;
-		const r = await debugLinkReader(link).read("internal", base, size, { progress: step("internal"), signal });
+		let r;
+		try {
+			r = await debugLinkReader(link).read("internal", base, size, { progress: step("internal"), signal });
+		} catch (e) {
+			await debugLinkReader(link).abort();	// a stop or a failure here would leave the CPS session open
+			throw e;
+		}
 		parts.push({ file: "internal-flash.bin", what: "internal-flash", addr: base, data: r.data, complete: r.complete });
 	}
 	let reader = debugLinkReader(link);

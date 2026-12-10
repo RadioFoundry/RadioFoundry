@@ -126,6 +126,46 @@ export function progressBar({ stay = true } = {}) {
 	};
 }
 
+// A read that stops on the user's word: every thing below that checks a signal (cpsDump, readFlash, the loader's dump) throws
+// an error saying "stopped" at its next block
+export const isStopped = (e) => e?.message === "stopped" || e?.code === "stopped" || e?.name === "AbortError";
+
+// A progress bar with a Stop button, for a read that takes minutes (a backup, a channel read). begin() arms it for one run and
+// returns that run's AbortSignal; Stop aborts it, the read throws (isStopped) at its next block, and the button says it is
+// stopping until then (a loader hand-over answers only after a few seconds). end() takes the button away. el and set are the
+// bar's own (progressBar). label: the button's wording, where a step has its own ("Stop Reading")
+export function stoppableProgress({ label = t("flash.stop"), stay } = {}) {
+	const bar = progressBar({ stay });
+	let ctl = null;
+	const stop = h("button", { class: "btn btn-quiet", type: "button", onclick: () => {
+		if (!ctl) return;
+		stop.disabled = true;
+		stop.textContent = t("flash.stopping");
+		ctl.abort();
+	} }, label);
+	stop.hidden = true;
+	const el = h("div", {}, bar.el, h("p", { class: "actions" }, stop));
+	return {
+		el,
+		set: bar.set,
+		stop,
+		begin() {
+			ctl = new AbortController();
+			el.hidden = false;
+			stop.textContent = label;
+			stop.disabled = false;
+			stop.hidden = false;
+			return ctl.signal;
+		},
+		// the same as the button: for a step that is left while the read runs
+		abort() { ctl?.abort(); },
+		end() {
+			stop.hidden = true;
+			ctl = null;
+		},
+	};
+}
+
 export function logBox() {
 	const el = h("pre", { class: "log", "aria-live": "off" });
 	return { el, add(line) { el.textContent += line + "\n"; el.scrollTop = el.scrollHeight; note(line); } };
