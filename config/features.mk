@@ -356,7 +356,7 @@ CONFIG_P25_TRUNK ?= $(CONFIG_P25)
 # P25 Phase 2 (TDMA) receive: the outbound voice channel's bursts, its MAC signaling and voice decoded for one of its
 # two slots (core/p25/p25p2*.c, docs/spec/p25-phase2.md), where the follower takes a grant on such a carrier. Needs
 # P25_TRUNK and DMR (the voice is the DMR vocoder's)
-CONFIG_P25_PHASE2 ?= n
+CONFIG_P25_PHASE2 ?= $(CONFIG_P25_TRUNK)
 # the GPS status screen: satellites on a sky plot and signal bars, fix quality, grid locator (core/position/nmea_sky.c,
 # core/ui/ui_gps.c, docs/spec/position.md 3). Needs GPS; off, Tools > Position is a page of text
 CONFIG_GPS_SKY ?= $(CONFIG_GPS)
