@@ -107,15 +107,12 @@ channel while that still plays. The backup is written back afterwards. Skipped a
 second transmitter.
 
 Skipped without CONFIG_P25, on a channel in a listen-only band, and in hotspot mode."""
-import array
 import json
-import math
 import os
 import statistics
 import subprocess
 import tempfile
 import time
-import wave
 import zlib
 
 import pytest
@@ -1284,16 +1281,6 @@ MIX_PEAK_MIN = 1000     # decoded speech peaks at thousands; silence or a gain-0
 MIX_HEARD_DB = 6.0      # the microphone: a call's loud 10 % of 100 ms windows over the room before the first grant
 
 
-def _mic_levels(path):
-    """dBFS of each 100 ms of a recording"""
-    with wave.open(path) as w:
-        rate = w.getframerate()
-        s = array.array("h", w.readframes(w.getnframes()))
-    n = rate // 10
-    return [20 * math.log10(max(1.0, math.sqrt(sum(x * x for x in s[i:i + n]) / n)) / 32768)
-            for i in range(0, len(s) - n + 1, n)]
-
-
 @pytest.mark.feature("p25_trunk")
 @pytest.mark.feature("p25_phase2")
 @pytest.mark.rf
@@ -1306,16 +1293,19 @@ def test_p25_trunk_phase_mix(radio, sdr_bench, backup_dir, pytestconfig, tmp_pat
     Every Phase 1 call is followed and its speech decoded (p25v.peak), after a Phase 2 call as well as before one. A
     build that follows Phase 2 (p25t.tdma_rx=1) tunes each TDMA call's carrier and slot and decodes its speech through
     the DMR vocoder (voice.rx_peak); any other build counts the TDMA grants, stays on the control channel through them
-    and shows the skipped-call notice. With --microphone at the speaker of a radio
-    that plays with the programming cable in, every call is heard at least MIX_HEARD_DB over the room"""
+    and shows the skipped-call notice. With --microphone at the speaker of a radio that plays with the programming
+    cable in, every call is heard at least MIX_HEARD_DB over the room and scores as the countdown
+    (audio_check.match_speech: its syllables at their times, its sounds)"""
     site_mhz = rig(pytestconfig, "p25-site-mhz")
     if "P25_TRUNK" not in radio.features():
         skip("not_built", "built without CONFIG_P25_TRUNK")
     p25_ready(radio)
     from test_cps import codeplug_edited
-    with open(speech_file(pytestconfig, "--imbe", 11, long=True), "rb") as f:
+    imbe_path = speech_file(pytestconfig, "--imbe", 11, long=True)
+    ambe_path = speech_file(pytestconfig, "--ambe", 9, long=True)
+    with open(imbe_path, "rb") as f:
         imbe = f.read()
-    with open(speech_file(pytestconfig, "--ambe", 9, long=True), "rb") as f:
+    with open(ambe_path, "rb") as f:
         ambe = f.read()
     speech_s = max(len(imbe) // 11, len(ambe) // 9) * 0.02
     call_s = speech_s + MIX_HANG_S
@@ -1394,20 +1384,23 @@ def test_p25_trunk_phase_mix(radio, sdr_bench, backup_dir, pytestconfig, tmp_pat
     peaks = [peak(c) for c in calls]
     heard = []
     if rec is not None and os.path.isfile(rec_path) and os.path.getsize(rec_path) > 44:
-        lv = _mic_levels(rec_path)
+        import audio_check
+        x, fs = audio_check.load_wav(rec_path)
+        refs = {}
+        for kind, path, tail in (("P1", imbe_path, "_imbe_decoded.wav"), ("P2", ambe_path, "_decoded.wav")):
+            ref = os.path.splitext(path)[0] + tail
+            refs[kind] = audio_check.load_wav(ref) if os.path.isfile(ref) else None
         off = t0 - rec_t0
-
-        def at(a, b):
-            return lv[max(0, int((a + off) * 10)):max(0, int((b + off) * 10))]
-
-        room = statistics.median(at(0.0, calls[0]["start_s"]) or [-90.0])
         for c in calls:
-            w = sorted(at(c["start_s"] + 1.0, c["start_s"] + call_s))
-            heard.append(round((w[int(len(w) * 0.9)] if w else -90.0) - room, 1))
+            ref = refs["P2" if "slot" in c else "P1"]
+            # the radio joins a moment after the grant: the speech starts up to a few seconds into the call's window
+            heard.append(ref and audio_check.match_speech(x, fs, ref[0], ref[1], c["start_s"] + off - 0.5,
+                                                          c["start_s"] + off + 2.5))
     kinds = ["P2" if "slot" in c else "P1" for c in calls]
     print(f"\ntalk group {tg}; Phase 2 followed: {follows_p2}; {len(calls)} calls of {speech_s:.1f} s speech "
-          f"{kinds}; per call (voice Hz, slot): {tuned}; decoded peak per call: {peaks}; heard (dB over the room, "
-          f"--microphone): {heard or 'n/a'}; grants {grew('p25t.grants')}, follows {grew('p25t.follows')}, TDMA "
+          f"{kinds}; per call (voice Hz, slot): {tuned}; decoded peak per call: {peaks}; heard at "
+          f"the microphone: {[str(m) for m in heard] or 'n/a'} ({rec_path if heard else ''}); "
+          f"grants {grew('p25t.grants')}, follows {grew('p25t.follows')}, TDMA "
           f"{grew('p25t.tdma')}, refused {grew('p25t.refused')}; calls {grew('p25.rx_calls')}, voice frames "
           f"{grew('p25.voice')} ({grew('p25.voice_bad')} bad); bench {done}")
     p1 = [k for k, c in enumerate(calls) if "slot" not in c]
@@ -1447,4 +1440,6 @@ def test_p25_trunk_phase_mix(radio, sdr_bench, backup_dir, pytestconfig, tmp_pat
         f"{grew('p25.voice_bad')} of {grew('p25.voice')} voice frames bad"
     assert grew("p25.tx_calls") == 0 and grew("p25t.bursts") == 0, "the radio sent something"
     for k in (range(len(calls)) if follows_p2 else p1) if heard else ():
-        assert heard[k] >= MIX_HEARD_DB, f"{kinds[k]} call {k} heard {heard[k]} dB over the room at the microphone"
+        m = heard[k]
+        assert m and m.level_db >= MIX_HEARD_DB, f"{kinds[k]} call {k} not heard at the microphone: {m}"
+        assert m.ok, f"{kinds[k]} call {k} heard at the microphone, but not as the countdown sent: {m}"
