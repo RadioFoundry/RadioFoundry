@@ -53,8 +53,11 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_MIC_7, ACT_DIGIT_7, ACT_DIGIT_7, false, false, 0 },
 	{ KEY_MIC_8, ACT_DIGIT_8, ACT_DIGIT_8, false, false, 0 },
 	{ KEY_MIC_9, ACT_DIGIT_9, ACT_DIGIT_9, false, false, 0 },
-	{ KEY_MIC_STAR, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, '*' },
-	{ KEY_MIC_HASH, ACT_NAV_UP, ACT_NAV_UP, false, true, '#' },
+	// The mic has no arrow keys, so * and # step Down and Up on a tap. Held, they give what * and # do on a
+	// handheld's keypad: Quick and Context. No key repeat on them: a repeating key sends its long action again on
+	// every tick (input_engine.c), which would fire Quick or Context over and over while held
+	{ KEY_MIC_STAR, ACT_NAV_DOWN, ACT_QUICK, false, false, '*' },
+	{ KEY_MIC_HASH, ACT_NAV_UP, ACT_CONTEXT, false, false, '#' },
 	{ KEY_MIC_P4, ACT_USER_3, ACT_USER_3, false, false, 'A' },
 	{ KEY_MIC_P5, ACT_USER_4, ACT_USER_4, false, false, 'B' },
 	{ KEY_MIC_P6, ACT_QUICK, ACT_QUICK, false, false, 'C' },
@@ -77,9 +80,11 @@ static const hal_cps_t cps = {
 };
 #endif
 
-// Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the keys with a function of their own. P1, P2 and the mic's P6, P7 are QUICK and CONTEXT, which the menus need
-static const uint8_t side_keys[] = { KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5 };
-static const char *const side_key_names[] = { "P3", "TONE", "Mic P4", "Mic P5" };
+// Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the keys with a function of their own,
+// which is all four of the mic's programmable keys. The menus need QUICK and CONTEXT, and the body's P1 and P2 keep
+// them whatever the mic's P6 and P7 are set to; held * and # give them from the mic itself
+static const uint8_t side_keys[] = { KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5, KEY_MIC_P6, KEY_MIC_P7 };
+static const char *const side_key_names[] = { "P3", "TONE", "Mic P4", "Mic P5", "Mic P6", "Mic P7" };
 
 // The support info (docs/spec/support-info.md 2): each RF chain's part and ID register as detection read them, then the
 // batch code the pair gives (hardware-db25d.md 4.8); the HR_C7000 is the MCU line

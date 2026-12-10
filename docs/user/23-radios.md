@@ -54,12 +54,12 @@ These are the defaults. **Settings > Keys** can give other jobs to every key the
 | MD-380 | SK1, SK2 |
 | MD-UV380 | SK1, SK2 |
 | DM-32UV | SK1, SK2, and P1, P2 on Home |
-| DB25-D PRO | P3, TONE/T.SEL, the microphone's P4 and P5 |
+| DB25-D PRO | P3, TONE/T.SEL, and the microphone's P4, P5, P6 and P7 |
 | DM-1801 Pro | SK1, SK2, SOS, A/B, VFO/MR |
 
 OK, Back, the arrows, the number keys, **\***, **#**, PTT and the volume stay as they are. Where the arrows are
-printed P1 and P2 (DM-32UV), what you set for them works on Home only: in the menus they stay left and right. On the DB25-D PRO that
-includes P1, P2 and the microphone's P6 and P7, which are **\*** and **#** there.
+printed P1 and P2 (DM-32UV), what you set for them works on Home only: in the menus they stay left and right. The
+DB25-D PRO's P1 and P2 are its **\*** and **#**, so they stay as they are too.
 
 The hints at the bottom of the screen use these names. A radio that knows its own name for a key shows that instead
 (the MD-9600 shows "P1 Quick", not "\* Quick"), and a radio without number keys leaves out hints that need them.
@@ -568,8 +568,8 @@ backup; back them up with the manufacturer's programming software or `tools/cps_
 
 ### DB25-D PRO keys
 
-The front keys' positions in the key matrix are provisional until checked on a radio. The hand microphone's keys
-aren't decoded yet, so there are no number keys.
+The front keys' positions in the key matrix are provisional until checked on a radio. The radio has no number keys
+and no arrow keys of its own: the hand microphone supplies them.
 
 | Key | Role |
 |---|---|
@@ -583,6 +583,20 @@ aren't decoded yet, so there are no number keys.
 | **PTT** on the microphone | **PTT** |
 | Front knob | Channel knob, and **Up** / **Down** in lists |
 | Power key | Press to switch on. Hold 2 s to switch off. Hold P1 while you press it to start the bootloader (the red LED lights and the screen stays blank) |
+
+#### The microphone's keys
+
+| Key | Press | Hold |
+|---|---|---|
+| **0**-**9** | the digit, and DTMF while PTT is held on an FM channel | the same |
+| **\*** | **Down** in lists | **Quick** |
+| **#** | **Up** in lists | **Context** |
+| **P4**, **P5** | set them in Settings > Keys | the same |
+| **P6**, **P7** | **Quick**, **Context** until you set them | the same |
+
+The radio has no arrow keys, so **\*** and **#** move through lists. Held, they give **Quick** and **Context**, which
+is what those keys do on a handheld, so you can reach the menus from the microphone alone. Neither key repeats while
+held, so step through a long list with taps or the front knob.
 
 The microphone's PTT works with the microphone plugged in before or after the radio is switched on. A PTT held while
 the radio switches on doesn't transmit: release PTT, then press PTT again. Switch the radio off before plugging in or
