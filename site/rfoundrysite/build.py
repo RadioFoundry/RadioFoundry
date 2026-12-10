@@ -496,9 +496,9 @@ class Site:
 
 	def bands(self, lang, b):
 		"""The board's transmit bands, then the receive-only ones its hardware can have: air band AM and broadcast FM
-		unless the board lists the switch unsupported (a part the board's code doesn't drive yet still counts)."""
+		unless the board lists the switch unsupported or its code isn't written yet."""
 		extra = [self.t(lang, "radio.bands_" + k) for sw, k in (("AM_RX", "am"), ("BCAST_FM", "bcast"))
-			 if sw not in b["unsupported"]]
+			 if sw not in b["unsupported"] and sw not in b["not_written"]]
 		return " · ".join([b["bands"]] + extra)
 
 	def modes(self, lang, b):
