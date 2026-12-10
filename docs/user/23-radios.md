@@ -365,7 +365,8 @@ A 160 x 128 color screen, every row visible. The controller type is unconfirmed.
 ## TYT MD-UV380
 
 Covers the TYT MD-UV380, the MD-UV390, the Retevis RT3S and the MD-UV390 Plus 10 W, with or without GPS. **In
-bring-up: nothing has run on a radio yet.** It is the DM-1701's board design, and the image is built from the
+bring-up: the radio-side tests pass on a Retevis RT3S GPS; FM and DMR on air are not checked yet.** It is the
+DM-1701's board design, and the image is built from the
 DM-1701's code with this radio's keys, display, power tables and GPS ([bring-up checklist](../testing/mduv380-bringup.md)).
 
 Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level
@@ -422,7 +423,8 @@ A 160 x 128 color screen, every row visible.
 - GPS only on the G models. The radio powers the module for 5 s at start-up and hides the GPS features if it hears
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
-- Nothing is checked on a radio yet: treat every function as untested.
+- Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;
+  FM and DMR voice on air are not yet: treat those as untested.
 
 ## Baofeng DM-32UV
 
