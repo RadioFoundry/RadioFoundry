@@ -225,7 +225,7 @@ TESTS   += vpromptTest
 VPROMPT := $(CORE)/radio/vprompt.c $(CORE)/dsp/ima_adpcm.c $(CORE)/radio/beep.c
 vpromptTest: vpromptTest.c $(VPROMPT) $(CORE)/radio/vprompt.h $(CORE)/radio/vprompt_phrases.h $(CORE)/dsp/ima_adpcm.h $(CORE)/radio/beep.h \
              out/vp/vp_test.rfvp
-	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ vpromptTest.c $(VPROMPT) -lm
+	$(CC) $(CFLAGS) -Wshadow -DCONFIG_VOICE_PROMPTS=1 -I$(ROOT)/hal -o $@ vpromptTest.c $(VPROMPT) -lm  # the switch is off by default
 # The pack tools/voice_pack.py builds, which vpromptTest plays: the tool's format and the firmware's agree
 out/vp/vp_test.rfvp: $(ROOT)/tools/voice_pack.py $(CORE)/radio/vprompt_phrases.h
 	python3 $(ROOT)/tools/voice_pack.py vectors out/vp
