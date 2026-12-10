@@ -43,6 +43,12 @@ void watchdog_starve(uint32_t now_ms);
 void watchdog_kick(uint32_t now_ms);
 // Restart the longest-gap measurement
 void watchdog_clear_gap(void);
+// How long a task that can keep the idle task out with work the host asks for (the host link) should sleep now, in ms:
+// 0 while the idle task runs, else longer the longer it has been out (WATCHDOG_REST_FROM_MS on), at most
+// WATCHDOG_REST_MAX_MS. Such work is endless, so no feed of its own would say the system is alive
+#define WATCHDOG_REST_FROM_MS	250u
+#define WATCHDOG_REST_MAX_MS	50u
+uint32_t watchdog_rest_ms(uint32_t now_ms);
 // The host link's task, on every pass of its loop (5 ms at most apart while it works)
 void watchdog_task_pass(uint32_t now_ms);
 // The stall check's test: true once the host link's task last passed WATCHDOG_STALL_MS ago or more, after its first

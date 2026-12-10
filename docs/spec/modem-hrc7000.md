@@ -303,7 +303,7 @@ embedded LC fragments correctly is unverified; follow the datasheet.
 | 21:20 | cach_lcss | CACH LCSS |
 | 19 | current_rx_slot | slot number |
 | 18 | save_soft_finish | soft information stored |
-| 17 | pi | privacy indicator of the received voice burst |
+| 17 | pi | EMB PI of the received voice burst: the pre-emption and power control indicator (a reverse channel), not privacy |
 | 16:15 | lcss | voice burst LCSS |
 | 14:12 | current_voice_burst | voice burst number, **1–6 = A–F** (0 when not voice) |
 | 11:8 | data_type | slot type data type |
