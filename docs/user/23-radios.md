@@ -345,6 +345,17 @@ turn off. When RadioFoundry switches itself off (auto power off), it drops its p
 
 A 160 x 128 color screen, every row visible. The controller type is unconfirmed.
 
+### MD-380 DMR late entry at power-on
+
+With the cold-boot probe enabled, the MD-380 can join an ongoing call on
+the selected DMR timeslot when both timeslots are already active at
+power-on. The radio can recover the caller and talkgroup and play the
+call without a channel change if the call matches the channel's receive
+settings.
+
+To enable the probe when building MD-380 firmware, add
+`MD380_DEFS="-DHRC5000_COLD_PROBE"` to the make command.
+
 ### What the MD-380 lacks
 
 - CTCSS works on air both ways. DCS isn't checked on a radio yet. A build with `CONFIG_SUBTONE=n` ([build switches](../build-config.md)) opens a channel with a tone on any carrier and sends no tone.
