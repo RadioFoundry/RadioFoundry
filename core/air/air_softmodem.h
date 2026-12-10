@@ -59,9 +59,10 @@ typedef struct {
 	// Input: offset, level, the interpolator
 	int32_t dc;				// slow average of the input, x 1024: the tap's own offset
 	int32_t env;				// slow average of its magnitude, x 1024 (a tap of unknown scale only)
-	int32_t env_fast;			// the same over 2^TRACK_SHIFT_MIN samples: a step in the level
+	int32_t env_fast;			// the same over 2^fast_shift samples: a step in the level
 	uint32_t gain;				// summed input counts to line units, x 65536 (GAIN_MAX at most)
 	uint8_t track_shift;			// their time constant: 2^shift samples
+	uint8_t fast_shift;			// the fast one's, and the tracking's start: about 10 symbols (from the open)
 	bool gain_known;			// the tap gave counts_per_khz: the level is not tracked, only fitted on syncs
 	bool running;				// samples have come since the open or the last reset
 	bool locked;				// a sync set the timing and levels not long ago: the averages hold

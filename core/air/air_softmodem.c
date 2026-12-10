@@ -43,6 +43,22 @@ _Static_assert((EQ_MAX & (EQ_MAX - 1)) == 0, "the equalizer's ring is a power of
 #define OFF_MAX		(LINE_LVL * 3 / 2 * 256)	// half the outer level
 #define TRACK_SHIFT_MIN	4
 #define TRACK_SHIFT_MAX	10
+// The fast magnitude average (a step in the level) and the tracking's start span this many symbols, as 16 samples are
+// at 8 kHz
+#define TRACK_SYMS	10
+
+// The shift of a window of TRACK_SYMS symbols at rate_hz: 2^k samples nearest by ratio, TRACK_SHIFT_MIN at least. In
+// samples the window would be 1.6 symbols at 48 kHz, short enough for two inner symbols to look like a step in the
+// level, and the lock dropped each time
+static uint8_t track_shift_for(const air_profile_t *p, uint32_t rate_hz)
+{
+	uint8_t k = TRACK_SHIFT_MIN;
+
+	// 2^(k+1) x sym_rate <= rate x TRACK_SYMS x sqrt 2 (1.41), the next k being nearer
+	while (k < TRACK_SHIFT_MAX && ((uint64_t)p->sym_rate << (k + 1)) * 100u <= (uint64_t)rate_hz * TRACK_SYMS * 141u)
+		k++;
+	return k;
+}
 #define HOLE_US		2000			// input time off by more: samples were lost
 #define GAIN_MAX	(1u << 20)		// 16 line units per summed count
 // A slope tap: the leak's range (the sum stays in 32 bits: 2^16 x 2^LEAK_MAX), the offset average ahead of the
@@ -309,8 +325,8 @@ void air_softmodem_rx_reset(air_softmodem_t *m)
 	memset(m->steps, 0, sizeof m->steps);
 	m->phase = 0;
 	m->fitted = false;
-	m->track_shift = TRACK_SHIFT_MIN;
-	m->track_n = 1u << TRACK_SHIFT_MIN;
+	m->track_shift = m->fast_shift;
+	m->track_n = 1u << m->fast_shift;
 	m->locked = false;
 	m->running = false;
 	m->cand_q = m->cand_prev_q = m->last_q = Q_NONE;
@@ -342,6 +358,7 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	m->out = out;
 	m->ctx = ctx;
 	m->rate_hz = (uint16_t)rate_hz;
+	m->fast_shift = track_shift_for(p, rate_hz);
 	m->step = step;
 	m->den = den;
 	// The integrate and dump over a symbol is the receive filter the C4FM pulse is made for, and close to a matched
@@ -800,7 +817,7 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 				int32_t mag = v < 0 ? -v : v;
 
 				m->env += (mag * 1024 - m->env) >> m->track_shift;
-				m->env_fast += (mag * 1024 - m->env_fast) >> TRACK_SHIFT_MIN;
+				m->env_fast += (mag * 1024 - m->env_fast) >> m->fast_shift;
 				if (m->env < 1024)
 					m->env = 1024;
 				// The level stepped by half or double (a signal after a quiet carrier, or the other way): the
@@ -808,8 +825,8 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 				// meanwhile. They start over at their fastest
 				if (m->env_fast > 2 * m->env || 2 * m->env_fast < m->env) {
 					m->env = m->env_fast < 1024 ? 1024 : m->env_fast;
-					m->track_shift = TRACK_SHIFT_MIN;
-					m->track_n = 1u << TRACK_SHIFT_MIN;
+					m->track_shift = m->fast_shift;
+					m->track_n = 1u << m->fast_shift;
 				}
 				m->gain = (((uint32_t)target << 26) / (uint32_t)m->env) / box;
 			}
