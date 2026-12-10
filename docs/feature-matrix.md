@@ -338,7 +338,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | DMR Tier II voice (modem, call stack, AMBE FEC, vocoder) | `DMR` | 377,332 | 275,716 | Includes every DMR feature and everything on IP over DMR |
 | P25 Phase 1 conventional: the air interface (framer, soft modem, shared FEC), the engine, the P25 channel mode and the full-rate voice decoder on the MBE core | `P25` | 40,588 | 24,640* | Needs a board with an air interface provider (`board.air`); without one nothing runs ([air-interface.md](spec/air-interface.md)). Off on the MD-380 until receive is written ([hardware-md380.md](spec/hardware-md380.md) 4.11). Receive and transmit checked on air against the SDR bench on the DM-32UV and the DM-1701, receive, zone scan and dual watch on the MD-9600. The D578UV has no PCM path on the MCU: its baseband carries the voice codec's microphone and speaker as PCM ([modem-sct.md](spec/modem-sct.md) 7.3), receive and transmit checked against the SDR bench; the VFO's mode tile, the debug link or a stored P25 channel sets it ([p25.md](spec/p25.md)). RAM: 6,640 B on the DM-1701, 424 B on the MD-380 |
 | NXDN conventional voice, 4800 and 9600 bit/s: the frame codec, receive, the call layer, the engine and the NXDN mode in the radio core | `NXDN` | 10,512 | — | Needs `DMR` (its voice goes through the DMR vocoder path) and a board with an air interface provider (`board.air`); where the provider only receives a rate, PTT is refused at that rate. The VFO's mode tile, the debug link or a stored NXDN channel sets it ([nxdn.md](spec/nxdn.md) 6, [nxdn-codeplug.md](spec/nxdn-codeplug.md)). On the DM-1701 and the DM-32UV transmit is checked off air at both rates and receive with a bench transmitter, speech frames through the vocoder included (DM-1701); on the HR_C6000 radios the speaker plays NXDN speech through the chip's prompt tone FIFO, checked by ear on the DM-1701 and the MD-9600 ([modem-hrc6000.md](spec/modem-hrc6000.md) 10.6). On the D578UV the SCT baseband plays received NXDN speech, checked with a bench transmitter ([modem-sct.md](spec/modem-sct.md) 7.1), and the baseband encodes the microphone on transmit, checked off air at 4800 bit/s (7.2). RAM: 2,184 B on the DM-1701; with `P25` also on it shares P25's engine memory (9,464 B flash, 256 B RAM on top of P25) |
-| NXDN conventional data transport | `NXDN_DATA` | — | — | Experimental and off by default. Requires a provider that can carry NXDN. Supports clear calls and the 15-bit scrambler when enabled. See [NXDN data transport](spec/nxdn-data.md). |
+| NXDN conventional data transport | `NXDN_DATA` | 2,016* | — | Experimental and off by default. Requires a provider that can carry NXDN. Supports clear calls and the 15-bit scrambler when enabled. See the [build measurements below](#nxdn-data-transport-builds) and [NXDN data transport](spec/nxdn-data.md). |
 | NXDN Scrambler (15-bit) | `NXDN_SCRAMBLER` | 448 | — | Needs `NXDN`; supports conventional voice calls and data calls with `NXDN_DATA`. The NXDN air interface must support the requested direction. Checked on air against another radio running RadioFoundry and a commercial portable ([bring-up record](testing/dm32-bringup.md#nxdn-scrambler-interoperability)). |
 | The 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames | `MBE2400` | ~0* | ~0* | No mode uses the codec yet, so the link leaves the codec out; the code is about 6 KB, more without P25 (the MBE core) ([mbe-2400.md](spec/mbe-2400.md)) |
 | Basic privacy, 8-bit and 16-bit keys | `DMR_PRIVACY` | 6,260 | 7,340 |  |
@@ -370,6 +370,29 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Vibration alerts (Settings > Sound > Vibrate) | `VIBRATE` | 520* | — | Needs a vibration motor (`hal_power_t.vibrate`): none of these radios has one RadioFoundry drives. On for the DM-1801 Pro. Measured with `CONFIG_SNMP=n`; 236 B with LTO |
 | Bluetooth PTT and keys: the module's PTT button and its hand mic | `BT_PTT` | — | — | Needs a Bluetooth module on a UART ([build-config](build-config.md)) |
 | GPS receiver: the module driver and its NMEA input (Settings > Location > GPS) | `GPS` | 9,568 | 9,556 | Needs a GPS receiver. Off, DMR GPS Info, LRRP and APRS send the fixed position when one is set ([position](spec/position.md)). The DM-1701 has none from the factory but listens for an owner-fitted one |
+
+### NXDN data transport builds
+
+Paired default firmware builds at `6ea24a3c` change only `CONFIG_NXDN_DATA`. They use Arm GCC 13.3.1 and C-SKY
+GCC 14.2.0. The figures are linker `FLASH` and `RAM` usage in bytes, with enabled minus disabled in parentheses.
+Other linker regions had the same reported usage in each pair. Pass means the image built and `make stack-check` passed.
+
+| Board | Flash off | Flash on (delta) | RAM off | RAM on (delta) | Checks off / on |
+|---|---:|---:|---:|---:|---|
+| `d578uv` | 483,912 | 485,928 (+2,016) | 97,824 | 98,160 (+336) | Pass / RAM over by 128 B |
+| `d578uva` | 590,696 | 592,856 (+2,160) | 124,104 | 124,440 (+336) | Pass / modem stack short by 88 B |
+| `db25d` | 738,600 | 740,912 (+2,312) | 172,456 | 173,704 (+1,248) | Pass / Pass |
+| `dm1701` | 714,264 | 716,280 (+2,016) | 124,720 | 125,056 (+336) | Pass / Pass |
+| `dm1801pro` | 745,508 | 747,824 (+2,316) | 167,008 | 168,256 (+1,248) | Pass / Pass |
+| `dm32` | 789,372 | 791,704 (+2,332) | 188,568 | 189,808 (+1,240) | Pass / Pass |
+| `gd88` | 800,496 | 802,808 (+2,312) | 209,624 | 210,872 (+1,248) | Pass / Pass |
+| `md9600` | 692,844 | 694,824 (+1,980) | 118,520 | 118,856 (+336) | Pass / Pass |
+| `mduv380` | 715,636 | 717,652 (+2,016) | 125,400 | 125,736 (+336) | Pass / Pass |
+| `rt10` | 511,776 | 514,088 (+2,312) | 126,952 | 128,200 (+1,248) | Pass / Pass |
+
+The `d578uv` enabled figures are linker diagnostics from a failed link. On `d578uva`, the image links and the
+stack check reports an 88-byte shortfall against the required modem-task margin. `md380` and `gd88b` were excluded
+because their firmware does not implement NXDN.
 
 ## DMR data
 
