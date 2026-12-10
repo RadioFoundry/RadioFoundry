@@ -626,6 +626,41 @@ static void test_busy_channel(void)
 	CHECK(hw.starts == 1);
 }
 
+// The wait after a busy or failed try is only for the try that follows it. Its time stamp is not compared again
+// later: half the clock's range on (24.8 days) it would read as still to come, and nothing would be sent
+static void test_retry_wait_uptime(void)
+{
+	// Never a failed try: the stamp is still 0 when the clock passes 2^31 ms
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	CHECK(wait_start(1, 70000));
+	wait_idle();
+	now = 0x80000000u + 1000u;
+	CHECK(wait_start(2, 70000));
+	wait_idle();
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 2);
+	// A busy try, then the next one sent: 2^31 ms after that wait the gate is open
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	hw.noise_on_aprs = 30;
+	run(71u * 1000u);
+	aprs_get_view(&v);
+	CHECK(v.rf_busy == 1 && hw.starts == 0);
+	hw.noise_on_aprs = 120;
+	uint32_t t0 = now;
+	CHECK(wait_start(1, 30000));
+	wait_idle();
+	now = t0 + 0x80000000u + 20000u;
+	CHECK(wait_start(2, 70000));
+	wait_idle();
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 2);
+}
+
 // On a broadcast channel the beacon's carrier sense reads the channel receiver on 144.390, not the broadcast one
 static void test_bcast_channel(void)
 {
@@ -1183,6 +1218,34 @@ static void test_message_replaces_pending(void)
 	run(28u * 1000u);
 	CHECK(wait_start(3, 6000));
 	CHECK(strstr(frames[2], "::K1ABC-9  :Second{") != NULL);
+}
+
+// The last try's ack wait runs out while APRS is blocked (the call taken away): the message still ends
+static void test_message_ends_while_blocked(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	run(30u * 1000u);
+	CHECK(wait_start(2, 6000));
+	wait_idle();
+	aprs_set_test_call("");		// blocked: no try goes out now
+	run(70u * 1000u);
+	CHECK(hw.starts == 2);
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.msg_pending && v.block != APRS_OK);
+	aprs_set_test_call("Q1TST");	// the third try goes out once the call is back
+	CHECK(wait_start(3, 6000));
+	wait_idle();
+	aprs_set_test_call("");
+	run(130u * 1000u);		// past the last try's 120 s ack wait, still blocked
+	aprs_get_view(&v);
+	CHECK(!v.msg_pending && !v.msg_acked && v.msg_tries == APRS_MSG_TRIES);
+	CHECK(hw.starts == 3);
 }
 
 #if CONFIG_APRS_RX
@@ -2509,6 +2572,7 @@ int main(void)
 	test_afsk_not_ready();
 	test_min_interval();
 	test_busy_channel();
+	test_retry_wait_uptime();
 	test_bcast_channel();
 	test_ptt_cuts();
 #if CONFIG_DUAL_WATCH
@@ -2529,6 +2593,7 @@ int main(void)
 	test_third_party_messages();
 	test_message_options();
 	test_message_replaces_pending();
+	test_message_ends_while_blocked();
 #if CONFIG_APRS_RX
 	test_message_rejection();
 	test_msg_poll();

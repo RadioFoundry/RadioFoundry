@@ -261,18 +261,16 @@ bool aprs_to_codeplug(void)
 
 // Who we are: the debug link's test call, the settings' radio name, the codeplug's callsign; its first word, upper
 // case, without an SSID (ours comes from the configuration). Reads storage: outside the lock
-void aprs_ax25_identity(void)
+void aprs_ax25_identity_from(const settings_t *st)
 {
 	char name[CODEPLUG_NAME_LEN + 1];
-	settings_t st;
 	codeplug_aprs_t cp;
-	settings_read(&st);
 	bool have_cp = codeplug_aprs(1, &cp);
 	LOCK();
 	memcpy(name, aprs_s.test_call, sizeof(aprs_s.test_call));
 	UNLOCK();
 	if (name[0] == '\0') {
-		memcpy(name, st.radio_name, SETTINGS_NAME_LEN);
+		memcpy(name, st->radio_name, SETTINGS_NAME_LEN);
 		name[SETTINGS_NAME_LEN] = '\0';
 	}
 	if (name[0] == '\0') {
@@ -311,8 +309,15 @@ void aprs_ax25_identity(void)
 	}
 	aprs_s.cp_serial = codeplug_serial();
 	if (have_cp) {
-		take_codeplug(&st, &cp);
+		take_codeplug(st, &cp);
 	}
+}
+
+void aprs_ax25_identity(void)
+{
+	settings_t st;
+	settings_read(&st);
+	aprs_ax25_identity_from(&st);
 }
 
 // --- Small helpers (lock held) ---
@@ -621,6 +626,11 @@ void aprs_ax25_poll(uint32_t now_ms)
 
 void aprs_ax25_tick(uint32_t now_ms)
 {
+	// The wait after a busy or failed try ends here, once: an old rf_next_ms compared 24.8 days later would read as
+	// in the future
+	if (aprs_s.rf_wait && (int32_t)(now_ms - aprs_s.rf_next_ms) >= 0) {
+		aprs_s.rf_wait = false;
+	}
 	while (aprs_s.host_tokens < HOST_BURST && now_ms - aprs_s.host_refill_ms >= HOST_REFILL_MS) {
 		aprs_s.host_tokens++;
 		aprs_s.host_refill_ms += HOST_REFILL_MS;
@@ -666,6 +676,8 @@ void aprs_ax25_service(void)
 		aprs_changed();
 		return;
 	}
+	// Blocked (no call, no frequency ...): the next try waits; the message's end above doesn't, or a message whose
+	// last ack wait ran out while blocked stays pending for good
 	if (aprs_s.block != APRS_OK) {
 		return;
 	}
@@ -1095,7 +1107,7 @@ bool aprs_rx_listening(void)
 bool aprs_rf_pending(void)
 {
 	LOCK();
-	bool p = aprs_s.qn > 0 && aprs_s.taken == 0 && aprs_s.block == APRS_OK && (int32_t)(aprs_s.now - aprs_s.rf_next_ms) >= 0;
+	bool p = aprs_s.qn > 0 && aprs_s.taken == 0 && aprs_s.block == APRS_OK && !aprs_s.rf_wait;
 	UNLOCK();
 	return p;
 }
@@ -1184,6 +1196,7 @@ void aprs_rf_done(aprs_rf_result_t r, uint32_t now_ms)
 		aprs_s.q_used = (uint16_t)wr;
 		aprs_s.qn = keep;
 		aprs_s.rf_next_ms = now_ms + RF_RETRY_MS;
+		aprs_s.rf_wait = true;
 	}
 	aprs_s.taken = 0;
 	aprs_s.v.rf_active = false;

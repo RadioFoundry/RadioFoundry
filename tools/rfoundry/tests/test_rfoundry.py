@@ -315,6 +315,14 @@ class SectorMap(unittest.TestCase):
         self.assertIn("__codec_slot = 0x030E8000;", ld)
         self.assertIs(boards.from_debuglink_name("DM-1801 Pro"), b)
 
+    def test_modem_voice_codec_id(self):
+        """A board with no codec in flash (the modem plays the voice) reports the modem's version as codec="""
+        b = boards.get("d578uv")
+        self.assertIsNone(b.codec_tool)
+        self.assertTrue(b.codec_present("sct3258-V2.01.07BA"))
+        for bad in ("sct3258-unknown", "none", "absent", None, "V2.01.07BA"):
+            self.assertFalse(b.codec_present(bad), bad)
+
     def test_gd88_boards(self):
         """Both SoCs: the DB25-D's map (loader below 0x0300C000, first stage, codec slot), each with its own codec
         maps, and only A answers on the debug link"""

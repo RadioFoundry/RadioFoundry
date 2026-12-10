@@ -163,6 +163,8 @@ class Site:
 					       "power", "gallery", "cpu", "display", "docs", "flash", "backup", "unsupported",
 					       "unsupported_reasons", "not_written", "not_written_reasons", "unconfirmed", "unconfirmed_reasons", "default_off", "required", "config", "screens", "codeplug", "volts",
 					       "clock", "variants", "variant_pattern", "variant_check")}
+			if b.get("variant_boards"):
+				r["variant_boards"] = b["variant_boards"]
 			r["support"] = docsmod.plain(b["summary"])
 			r["image"] = "static/img/radios/%s.svg" % b["id"]
 			r["frame_image"] = "static/img/radios/%s-frame.svg" % b["id"]
@@ -282,9 +284,10 @@ class Site:
 
 	def has_screen(self, board, name):
 		"""The board's build shows this gallery screen: its gallery has the shot and the full build has every switch
-		the screen needs."""
+		the screen needs; a screen with "knobs" (a knob per side, which no switch says) only on a board with as many."""
 		s = self.screen(name)
-		return name in board["screens"] and s is not None and all(x in board["config"]["full"] for x in s["needs"])
+		return (name in board["screens"] and s is not None and all(x in board["config"]["full"] for x in s["needs"])
+			and board.get("knobs", 1) >= s.get("knobs", 1))
 
 	def screen_caption(self, lang, name):
 		page, _, color = name.partition("__")
@@ -323,10 +326,22 @@ class Site:
 		rows = "".join("<li><code>%s</code> %s: <b>%s</b>%s</li>" % (
 			html.escape(v["code"]), html.escape(v["name"]), html.escape(state(v)),
 			" " + html.escape(v["notice"]) if v.get("notice") else "") for v in b["variants"])
+		# "How do I identify my hardware version?": a dialog (site.js data-dialog) with how to read the code, each
+		# variant's identify line and the flasher's Auto-detect
+		ids = "".join("<dt>%s: %s</dt><dd>%s</dd>" % (html.escape(v["code"]), html.escape(v["name"]),
+			html.escape(v.get("identify") or self.t(lang, "flash.identify.no_text"))) for v in b["variants"])
+		dlg_id = "identify-" + b["id"]
 		return ('<div class="radio-variants"><h3>%s</h3><ul class="small">%s</ul>'
-			'<details class="small"><summary>%s</summary><p>%s</p></details></div>'
-			% (html.escape(self.t(lang, "radio.variants_title")), rows, html.escape(self.t(lang, "radio.variant_how")),
-			   html.escape(b["variant_check"] or "")))
+			'<p class="small"><button type="button" class="link-button" data-dialog="%s">%s</button></p>'
+			'<dialog class="confirm" id="%s" aria-labelledby="%s-title"><h2 id="%s-title">%s</h2><p>%s</p>'
+			'<dl class="kv-list">%s</dl><p>%s</p><div class="confirm-actions">'
+			'<a class="btn" href="{{home}}flash/index.html#radio=%s">%s</a>'
+			'<button type="button" class="btn btn-primary" data-dialog-close>%s</button></div></dialog></div>'
+			% (html.escape(self.t(lang, "radio.variants_title")), rows, dlg_id,
+			   html.escape(self.t(lang, "flash.identify.link")), dlg_id, dlg_id, dlg_id,
+			   html.escape(self.t(lang, "flash.identify.title")), html.escape(b["variant_check"] or ""), ids,
+			   html.escape(self.t(lang, "radio.identify_detect")), html.escape(b["id"]),
+			   html.escape(self.t(lang, "radio.identify_detect_go")), html.escape(self.t(lang, "flash.identify.close"))))
 
 	def board_note(self, lang, b):
 		"""A board's line for visitors: board.toml [status] summary. A catalog may translate it (radio.note.<id>)."""
@@ -627,8 +642,7 @@ class Site:
 				     % (docsmod.site_path(p), html.escape(self.t(lang, "radio.doc." + k)))
 				     for k, p in sorted(b["docs"].items(), key=lambda kv: DOC_ORDER.index(kv[0])))
 		fl = b["flash"]
-		can_flash = ((fl["backend"] == "anyroad-dfu" and bool(self.flash["boards"].get(fl["board"], {}).get("key_sha256")))
-			     or (fl["backend"] == "c7000-stub" and fl["board"] in self.flash["c7000"]["boards"]))
+		can_flash = repo.can_flash(fl, self.flash)
 		g = b["frame_geometry"]
 		pct = g["screen_pct"]
 		# the boot screen over the drawing's display, a note that a click on a shot shows it there, and the shots

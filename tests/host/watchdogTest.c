@@ -275,6 +275,31 @@ static void test_link_watch(void)
 	watchdog_clear_gap();
 }
 
+// The rest for work the host asks for without end: none while the idle task runs, longer the longer it is out, bounded,
+// none again once it ran
+static void test_rest(void)
+{
+	uint32_t saved_now = now_ms;
+	now_ms = 500000;
+	watchdog_idle(now_ms);
+	CHECK(watchdog_rest_ms(now_ms) == 0);
+	CHECK(watchdog_rest_ms(now_ms + WATCHDOG_REST_FROM_MS - 1u) == 0);
+	uint32_t last = 0;
+	for (uint32_t out = WATCHDOG_REST_FROM_MS; out < 10000u; out += 10u) {
+		uint32_t r = watchdog_rest_ms(now_ms + out);
+		CHECK(r > 0 && r >= last && r <= WATCHDOG_REST_MAX_MS);
+		last = r;
+	}
+	CHECK(last == WATCHDOG_REST_MAX_MS);
+	watchdog_kick(now_ms + 9000u);		// a long job's feed isn't the idle task running
+	CHECK(watchdog_rest_ms(now_ms + 9000u) == WATCHDOG_REST_MAX_MS);
+	watchdog_idle(now_ms + 9000u);
+	CHECK(watchdog_rest_ms(now_ms + 9001u) == 0);
+	now_ms = saved_now;
+	watchdog_idle(now_ms);
+	watchdog_clear_gap();
+}
+
 // The view: the keys a HIL test reads
 static void test_view(void)
 {
@@ -367,6 +392,7 @@ static void test_load_then_starve(void)
 
 int main(void)
 {
+	CHECK(watchdog_rest_ms(1000000u) == 0);	// the idle task has not run yet
 	test_idle_feeds();
 	test_view();
 	test_refusals();
@@ -374,6 +400,7 @@ int main(void)
 	test_hang_check();
 	test_stall_check();
 	test_link_watch();
+	test_rest();
 	test_load_then_starve();	// last: the starve is for good
 	printf("watchdogTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
