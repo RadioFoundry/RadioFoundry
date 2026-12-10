@@ -104,6 +104,16 @@ either: the radio keeps its own unless the software writes them in RadioFoundry'
 The page keeps the working codeplug in the browser, so closing or reloading the page doesn't lose edits. **New** starts
 over.
 
+### Without an internet connection
+
+After you open the Codeplug Editor once, the browser keeps a copy of it, so the page also opens with no internet
+connection. You can read the radio, edit the codeplug and write it back as usual. Features that fetch data, such as
+importing contacts from RadioID.net, need a connection.
+
+In Chrome or Edge you can also install the editor as an app. Open the editor, then choose the install icon in the
+address bar, or **Install** in the browser's menu. The app opens in its own window and updates itself when you are
+online.
+
 ### Digital modes and systems
 
 Besides FM and DMR, a channel can be of another digital mode, such as a trunked system. The channel form's **Mode**
