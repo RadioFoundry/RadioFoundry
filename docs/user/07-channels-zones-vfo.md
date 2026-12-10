@@ -386,7 +386,7 @@ The configured system identity still has to match; receive-only operation never 
 | Finding system | Trying the system's control channels in turn |
 | RX only | On the control channel of a system the radio can't transmit on (set to listen only, or a blocked network ID), waiting for a call to the channel's talkgroup |
 | Following TG 201 | On the voice channel of a call. It goes back to the control channel when the call ends |
-| Phase 2 call skipped | The system put a call you follow on a Phase 2 voice channel, which this radio can't play (its firmware is built without Phase 2). The notice stays while the call lasts. Smaller screens say "Phase 2 skipped" |
+| Phase 2 call skipped | The system put a call you follow on a Phase 2 voice channel, that this radio can't play, because its firmware is built without Phase 2, the radio model can't receive Phase 2, or the voice channel doesn't carry two calls side by side. The notice stays while the call lasts. Smaller screens say "Phase 2 skipped" |
 | Control channel | Transmit is on, but this control channel has no inbound frequency: the radio waits for a call |
 | Registering | Transmit is on: registering with the system and joining the talkgroup |
 | TG 201 | Registered. PTT asks the system for a voice channel |

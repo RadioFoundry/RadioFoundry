@@ -51,7 +51,8 @@ typedef struct {
 	// A voice frame of a clear call, in the DMR vocoder's layout. errs: bits its Golay codes corrected, 7 when C0
 	// failed (ambeFec.h)
 	void (*voice)(const uint8_t frame[P25P2_VOICE_BYTES], uint8_t errs, void *ctx);
-	// The call is over: P25P2_WHY_END_PTT, _IDLE, _HANGTIME or _NO_SIGNAL
+	// The call is over: P25P2_WHY_END_PTT, _IDLE, _HANGTIME or _NO_SIGNAL, or _NONE when another talker's MAC_PTT
+	// replaced it on a channel still held
 	void (*end)(p25p2_why_t why, void *ctx);
 	void (*why)(p25p2_why_t why, void *ctx);		// the reason changed (NULL: none)
 	// Every MAC message of a CRC-checked PDU (grant updates, paging...), NULL for none

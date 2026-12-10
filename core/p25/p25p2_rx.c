@@ -136,7 +136,7 @@ static void signaling(p25p2_rx_t *rx, uint8_t *b, uint8_t pos, int duid)
 	switch (P25P2_OPCODE(pdu)) {
 	case P25P2_MAC_PTT:
 		if (rx->active && rx->call.have_src && in.src != rx->call.src)
-			call_end(rx, P25P2_WHY_END_PTT);	// another talker without an end between: a new call
+			call_end(rx, P25P2_WHY_NONE);	// another talker without an end between: a new call, the channel kept
 		call_merge(rx, &in);
 		call_start(rx);
 		set_why(rx, p25p2_call_encrypted(&rx->call) ? P25P2_WHY_ENCRYPTED : P25P2_WHY_NONE);

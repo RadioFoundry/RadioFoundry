@@ -635,8 +635,10 @@ static void p2_end(p25p2_why_t why, void *ctx)
 		voice_play_end();
 	p->tried = p->begun = false;
 	p->active = false;
-	if (why != P25P2_WHY_NO_SIGNAL)
-		p->ends++;	// a lost signal is the follower's voice-lost timer's to judge
+	// Only the channel's own word ends the follow: a lost signal is the voice-lost timer's to judge, and a new talker
+	// (P25P2_WHY_NONE) holds the channel
+	if (why == P25P2_WHY_END_PTT || why == P25P2_WHY_IDLE || why == P25P2_WHY_HANGTIME)
+		p->ends++;
 }
 
 static void p2_why(p25p2_why_t why, void *ctx)

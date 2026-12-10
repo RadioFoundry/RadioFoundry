@@ -496,7 +496,7 @@ static void pdu_active(uint8_t *pdu, uint8_t svc, uint32_t src, uint16_t grp, bo
 	}
 }
 
-enum { T_IDLE, T_PTT, T_V4, T_V2, T_ACTIVE, T_ACTIVE_NSB, T_END, T_HANG, T_PTT_ENC, T_ACTIVE_ENC };
+enum { T_IDLE, T_PTT, T_V4, T_V2, T_ACTIVE, T_ACTIVE_NSB, T_END, T_HANG, T_PTT_ENC, T_ACTIVE_ENC, T_PTT2 };
 
 // One burst at position pos: its content (ISCH left for later)
 static void tx_burst(uint8_t *b, uint8_t pos, int type, bool scramble_sig)
@@ -534,6 +534,7 @@ static void tx_burst(uint8_t *b, uint8_t pos, int type, bool scramble_sig)
 	switch (type) {
 	case T_PTT: pdu_ptt(pdu, P25_ALGID_CLEAR, 1234567, 100); break;
 	case T_PTT_ENC: pdu_ptt(pdu, 0x84, 1234567, 100); break;
+	case T_PTT2: pdu_ptt(pdu, P25_ALGID_CLEAR, 7654321, 100); break;
 	case T_ACTIVE: pdu_active(pdu, 0, 1234567, 100, false, P25P2_MAC_ACTIVE); break;
 	case T_ACTIVE_ENC: pdu_active(pdu, P25_SVC_PROTECTED, 1234567, 100, false, P25P2_MAC_ACTIVE); break;
 	case T_ACTIVE_NSB: pdu_active(pdu, 0, 1234567, 100, true, P25P2_MAC_ACTIVE); break;
@@ -595,6 +596,8 @@ static void tx_isch(int first_pos)
 // ── What the engine says ──
 static struct {
 	int starts, updates, ends, msgs;
+	int ends_none;		// ends of a call another talker replaced
+	uint32_t start_src;	// the source the last call started with
 	p25p2_why_t end_why;
 	p25p2_call_t call;
 	int voice;
@@ -605,9 +608,9 @@ static struct {
 	int nwhy;
 } got;
 
-static void s_start(const p25p2_call_t *c, void *ctx) { (void)ctx; got.starts++; got.call = *c; }
+static void s_start(const p25p2_call_t *c, void *ctx) { (void)ctx; got.starts++; got.call = *c; got.start_src = c->src; }
 static void s_update(const p25p2_call_t *c, void *ctx) { (void)ctx; got.updates++; got.call = *c; }
-static void s_end(p25p2_why_t why, void *ctx) { (void)ctx; got.ends++; got.end_why = why; }
+static void s_end(p25p2_why_t why, void *ctx) { (void)ctx; got.ends++; got.ends_none += why == P25P2_WHY_NONE; got.end_why = why; }
 static void s_why(p25p2_why_t why, void *ctx) { (void)ctx; if (got.nwhy < 64) got.whys[got.nwhy++] = why; }
 static void s_msg(const uint8_t *m, uint8_t len, void *ctx) { (void)ctx; (void)m; (void)len; got.msgs++; }
 
@@ -759,6 +762,31 @@ static void testCall(void)
 }
 
 // No identity from the grant: no voice until the channel's own network status broadcast, then hang time
+// Another talker's MAC_PTT with no end between: a new call on the channel, the old one ended without an end of the
+// channel's own (P25P2_WHY_NONE), so the follower stays
+static void testTalker(void)
+{
+	static const int sf0[6] = { T_IDLE, T_IDLE, T_PTT, T_PTT, T_V4, T_ACTIVE };
+	static const int sfv[6] = { T_V4, T_V4, T_V4, T_V2, T_V4, T_ACTIVE };
+	static const int sf2[6] = { T_PTT2, T_PTT2, T_V4, T_V2, T_V4, T_ACTIVE };
+	static const int sfe[6] = { T_V4, T_V4, T_V2, T_END, T_END, T_IDLE };
+
+	new_channel(p25p2_seed(sys.wacn, sys.sysid, sys.nac));
+	ess_make(P25_ALGID_CLEAR, 0);
+	tx_superframe(sf0);
+	tx_superframe(sfv);
+	tx_superframe(sf2);
+	tx_superframe(sfv);
+	tx_superframe(sfe);
+	tx_isch(0);
+	start_rx(&sys);
+	run(0, 0, 300, 0);
+	CHECK(got.starts == 2 && got.start_src == 7654321, "talker change: %d starts, src %u", got.starts, got.start_src);
+	CHECK(got.ends == 2 && got.ends_none == 1 && got.end_why == P25P2_WHY_END_PTT, "talker change: %d ends, %d replaced",
+	      got.ends, got.ends_none);
+	CHECK(rx.stats.why[P25P2_WHY_END_PTT] == 1, "talker change: one END_PTT");
+}
+
 static void testSeed(void)
 {
 	static const int sfv[6] = { T_V4, T_V4, T_V4, T_V2, T_V4, T_ACTIVE_NSB };
@@ -1062,6 +1090,7 @@ int main(void)
 	testVoice();
 	testMac();
 	testCall();
+	testTalker();
 	testSeed();
 	testEncrypted();
 	testWeakAndLost();
