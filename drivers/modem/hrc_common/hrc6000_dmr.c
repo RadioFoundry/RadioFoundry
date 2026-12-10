@@ -48,6 +48,16 @@
 #define CTL_NONE	0x00
 #define CTL_SYNC_FAIL	0x20	// drop sync, search again
 #define CTL_CC_ANY	0x08	// CC_Match_Ctrl: deframe whatever the color code (5.4)
+#define CTL_RX_OPEN	0x40	// receive in the next slot, without beginning voice in layer 2 (bit 4)
+
+// A board whose receiver must never have a slot closed (HRC6000_DMR_OPEN_SLOTS): the slot not locked gets CTL_RX_OPEN instead of
+// CTL_NONE, a restart goes 0x41 = 0x20, 0x40 = 0xC3, 0x41 = receive with the ADC words 0x26-0x29 set first, and a
+// quiet receiver is restarted every REARM_TICKS. On the bench radio a closed slot left the chip mute on a repeater
+// within seconds (bench 2026-12-07; the board's hardware spec, DMR receive)
+#ifndef HRC6000_DMR_OPEN_SLOTS
+#define HRC6000_DMR_OPEN_SLOTS	0
+#endif
+#define REARM_TICKS		13u	// HRC6000_DMR_OPEN_SLOTS: no burst taken for this many ticks (390 ms), restart
 
 // 0x82
 #define INT_REJECTED	0x80
@@ -85,6 +95,7 @@
 #define HOLD_REPORT_US		8000u	// a slot's report comes this long after the tick that ends it, if at all
 #define RX_LOST_TICKS		13u	// a reception is over (390 ms)
 #define RX_IDLE_TICKS		20u	// nothing taken while idle: restart the receiver
+#define RX_MUTE_TICKS		100u	// no system interrupt at all for this long (3 s): restart again, at most this often
 #define RX_RESUME_TICKS		50u	// a call with no terminator can come back this long after its voice (1.5 s, 5.6)
 #define CC_MATCH_US		200000u
 #define CC_SET_MATCHES		2u
@@ -153,10 +164,20 @@ bool hrc6000_dmr_enter(hrc_t *dev, uint8_t mod2, uint8_t mod1, uint8_t mic_gain)
 
 bool hrc6000_dmr_chip_rx_restart(hrc_t *dev, uint8_t rx_ctl)
 {
+#if HRC6000_DMR_OPEN_SLOTS
+	static const uint8_t adc[4] = { 0x7D, 0x40, 0x7D, 0x40 };
+	bool ok = true;
+	for (uint8_t i = 0; i < 4u; i++) {
+		ok &= w(dev, (uint8_t)(0x26u + i), adc[i]);
+	}
+	ok &= w(dev, R_SLOT_CTL, CTL_SYNC_FAIL);
+	ok &= w(dev, R_L2_CTL, L2_PASSIVE);
+#else
 	bool ok = w(dev, R_L2_CTL, L2_PASSIVE);
 	ok &= w(dev, R_SLOT_CTL, CTL_SYNC_FAIL);
 	ok &= w(dev, R_SLOT_CTL, CTL_NONE);
 	ok &= w(dev, R_SLOT_CTL, CTL_SYNC_FAIL);
+#endif
 	ok &= w(dev, R_SLOT_CTL, rx_ctl != 0 ? rx_ctl : CTL_RX);
 	return ok;
 }
@@ -2026,18 +2047,31 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 		} else if (e->rx_any && quiet > RX_LOST_TICKS) {
 			do_restart(e, HRC6000_RS_LOST);		// a reception is over (5.5)
 			e->idle_restarted = true;
+		} else if (HRC6000_DMR_OPEN_SLOTS && !e->rx_any && quiet > REARM_TICKS) {
+			do_restart(e, HRC6000_RS_IDLE);		// sets rx_tick: again REARM_TICKS later while nothing is taken
+			e->idle_restarted = true;
 		} else if (!e->rx_any && !e->idle_restarted && quiet > RX_IDLE_TICKS) {
 			// Once per quiet period, not every 600 ms: a restart drops the sync, and one landing in a call's
 			// header phase cost the headers (bench 2026-10-09: 43 restarts in 21 s, no header taken). A chip that
 			// locked to noise is caught by the out-of-step rule instead
 			do_restart(e, HRC6000_RS_IDLE);
 			e->idle_restarted = true;
+		} else if (!e->rx_any && e->idle_restarted && e->tick - e->sys_tick > RX_MUTE_TICKS &&
+			   e->tick - e->mute_tick > RX_MUTE_TICKS) {
+			// A chip that has gone mute: not one report or flag for 3 s. The quiet-period restart above is done once,
+			// and on a repeater the chip then stopped reporting within seconds and stayed so with the carrier
+			// back, until a retune restarted it (bench 2026-12-07: chip reports in 78 % of the carrier seconds in the
+			// first 10 s after a retune, 26 % after; issue 1177 looks the same on another radio). A chip that hears
+			// anything reports at every slot, so this never lands in a call
+			do_restart(e, HRC6000_RS_IDLE);
+			e->mute_tick = e->tick;
+			e->sys_tick = e->tick;
 		} else {
 			uint8_t ctl = rx_ctl(e);
 			if (e->lock_ts > 0 && !e->dev->chip->tc_last_rx) {	// closing a slot would freeze the HR_C5000's TC
 				int8_t nts = e->phase_ts[ph ^ 1u];
 				if (nts != 0 && nts != e->lock_ts) {
-					ctl = CTL_NONE;
+					ctl = HRC6000_DMR_OPEN_SLOTS ? (uint8_t)(CTL_RX_OPEN | (ctl & CTL_CC_ANY)) : CTL_NONE;
 				}
 			}
 			set_ctl(e, ctl);
@@ -2140,6 +2174,7 @@ void hrc6000_dmr_isr_sys(hrc6000_dmr_t *e)
 	BS_HOOK(hrc6000_bs_isr_sys(e));
 	uint32_t t = now(e);
 	e->st.sys_ints++;
+	e->sys_tick = e->tick;
 	sys_service(e, t, false);
 	isr_done(e);
 }

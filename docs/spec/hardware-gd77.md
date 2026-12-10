@@ -3,14 +3,14 @@
 
 The GD-77 (also sold as the TYT MD-760) pairs an NXP Kinetis K22F microcontroller with the HR_C6000 DMR chip and the
 AT1846S transceiver, the same two radio chips as the DM-1701 ([hardware-dm1701.md](hardware-dm1701.md)). This page
-records the hardware facts the port uses. RadioFoundry has not run on a GD-77 yet, so every fact here is unverified until a
-radio is on the bench. The family and its rebadges are in [radios.md](radios.md#radioddity-gd-77-family).
+records the hardware facts the port uses. RadioFoundry first ran on a GD-77 on 2026-12-06; facts not tagged R are still
+unverified. The family and its rebadges are in [radios.md](radios.md#radioddity-gd-77-family).
 
 | Tag | Meaning |
 |---|---|
 | **U** | Unverified: the port relies on it, nobody has checked it on a radio running RadioFoundry |
 | **I** | Inferred from other facts on this page or from a datasheet; the reasoning is stated |
-| **R** | Checked on a radio running RadioFoundry (none yet) |
+| **R** | Checked on a radio running RadioFoundry (first radio 2026-12-06) |
 | **?** | Open: two readings conflict, or the role isn't known (section 11) |
 
 ## 1. Block diagram
@@ -83,7 +83,7 @@ clock change; every plan has a whole number of cycles per millisecond.
 | Port, pin | Dir | Level | Function | Tag |
 |---|---|---|---|---|
 | PTE26 | out | high | power hold: high keeps the radio on | U |
-| PTA13 | in | | power knob switch, high = on | U, ? |
+| PTA13 | in | | power knob switch, low = on on the first radio (the level read at start-up is taken as on) | R |
 | PTC8 | out | high | LCD chip select, low = selected | U |
 | PTC9 | out | low | LCD reset, low = in reset | U |
 | PTC10 | out | high | LCD A0: low = command, high = data | U |
@@ -95,7 +95,7 @@ clock change; every plan has a whole number of cycles per millisecond.
 | PTB9, PTB1 | in, pull-up | | side keys, low = pressed (the pair held at power-on enters update mode) | U, ? |
 | PTA2 | in, pull-up | | top key candidate | ? |
 | PTA1 | in | | PTT candidate, no internal pull | ? |
-| PTA19 | in | | data flash chip select: driven low to select, released to deselect | U |
+| PTA19 | in | | data flash chip select: driven low to select, released to deselect; the release waits for the pull-up to raise it (a command right after it found the chip still selected) | R |
 | PTE4, PTE5, PTE6 | out, out, in | high, low | data flash MOSI, SCK, MISO | U |
 | PTE24, PTE25 | out, open drain | high, released | I2C bus A clock and data | U |
 | PTB2, PTB3 | out, open drain | high, released | I2C bus B clock and data | U |
@@ -110,8 +110,10 @@ clock change; every plan has a whole number of cycles per millisecond.
 | PTB0 | out | low | speaker amplifier candidate | ? |
 | PTA17 | out | low | TX / PA enable candidate | ? |
 | PTE2, PTE3, PTC13, PTC15 | out | low | RF switch candidates (PTC13 and PTC15 switch as a pair) | ? |
-| PTC14, PTB18 | out | low | LED candidates | ? |
-| PTC5, PTC6 | out | high, low | indicator pair candidates (PTC5 active low) | ? |
+| PTC14 | out | low | red LED, high = on | R |
+| PTB18 | out | low | green LED, high = on | R |
+| PTC5 | out | high | AT1846S audio route: high to the speaker (FM), low to the HR_C6000 (DMR demodulator); low, the speaker plays the HR_C6000 line out | R |
+| PTC6 | out | low | role open; not the speaker source | ? |
 | ADC0_DP1 | analog | | battery candidate | ? |
 | ADC0_DP2, ADC0_DP3 | analog | | roles open (DP3 is a level compared with thresholds) | ? |
 | DAC0_OUT | analog | 0 | TX power drive candidate | ? |
@@ -151,10 +153,17 @@ every transfer, shown on the diagnostics page (`bus` line) and in the debug link
 | `GD77_I2C_A_HW` | 0 | I2C bus A on I2C0 (`platform/k22f/i2c.c`), 100 kHz, open drain with the pull-ups |
 | `GD77_I2C_B_HW` | 0 | I2C bus B on I2C0 (refused together with bus A) |
 | `GD77_C6K_HW_CS` | 0 | the HR_C6000 port's chip select as SPI0 PCS0 on PTD0, 1 µs select setup, hold and idle time |
-| `GD77_BACKLIGHT_PWM` | 0 | the backlight dimmed by an FTM channel (section 7) |
+| `GD77_BACKLIGHT_PWM` | 1 | the backlight dimmed by an FTM channel (section 7); 0 switches it on and off |
 | `GD77_CLOCK_TARGET` | 0 | the HSRUN target plan first (section 2.2) |
 
-Bring-up drives each bus the way the wiring was designed to be driven, since those timings are the known ones.
+Bring-up drives each bus the way the wiring was designed to be driven, since those timings are the known ones. One
+exception: until the radio is set up, the EEPROM's transactions on bus A go through a tight loop on the GPIO registers
+timed for 400 kHz (`boards/gd77/fastbus_gd77.c`, `gd77_i2c_a_boot_fast`, `GD77_EE_FAST=0` turns it off), as the start
+reads the settings ring and the codeplug index from it: 39 KB in 1.8 s instead of 3.0 s, the start from 4.9 s to 3.7 s
+(R, 2026-12-09). It is used only after the same 64 bytes read alike at 100 kHz and through it. The AT1846S's top clock
+is unconfirmed, so radio init turns this off before the chip's soft reset: once set up it only ever sees 100 kHz. A
+loop like it for the data flash read wrong bits in both directions at every clock phase tried (R, 2026-12-09): the
+flash stays on `spi_gpio`, about 48 KB/s.
 
 ### 4.2 Improvement candidates
 
@@ -166,7 +175,7 @@ on the bench.
 | I2C bus A (PTE24, PTE25) | I2C0 on ALT5 (`GD77_I2C_A_HW`) | I2C0 is also the only controller on PTB2 / PTB3 (ALT2), so only one of the two buses can have it | U |
 | I2C bus B (PTB2, PTB3) | I2C0 on ALT2 (`GD77_I2C_B_HW`) | as above; bus B has no radio function, so bus A is the better use of I2C0 | U |
 | HR_C6000 configuration (PTD0..PTD3) | SPI0 PCS0 on PTD0 (ALT2), the chip select in hardware (`GD77_C6K_HW_CS`) | each byte but a transaction's last carries CONT, so the select stays low across header and data | U |
-| Backlight (PTC4) | FTM0 channel 3 on ALT4 (`GD77_BACKLIGHT_PWM`) | the alternate number is unverified; check it against the data sheet before turning it on | U |
+| Backlight (PTC4) | FTM0 channel 3 on ALT4 (`GD77_BACKLIGHT_PWM`) | ALT4 as in the K22 family's pin mux table; unverified on the radio. If the backlight stays dark, build with `GD77_BACKLIGHT_PWM=0` | U |
 | Data flash (PTE4..PTE6, PTA19) | none | PTE4..PTE6 carry SPI1 chip selects, not its clock and data; PTA19 is XTAL0 | U |
 | LCD (PTC8..PTC12) | none | no SPI function on these pins | U |
 
@@ -193,6 +202,12 @@ On I2C bus A at 7-bit 0x71. Register 0x04 = 0x0FD0, the 26 MHz reference setting
 CTCSS and DCS use the shared driver's tone registers. The RSSI scale (reg 0x1B high byte) is the DM-1701's: UHF
 rssi - 151 dBm, VHF -164 + rssi x 32 / 27 dBm (U). Squelch is the core's, on RSSI and noise from reg 0x1B.
 
+The reading stops at 70 (R, 2026-12-10, 446.08125 MHz): no signal gives 31 to 36, and a PMR radio gives exactly 70 both
+next to the radio and from another room. The AGC target (reg 0x32 bits 11:6) at 8, 12, 18, 24, 30 and 36 didn't move
+it, and the HR_C6000's level (4:0x43, 4:0x44) reads 0 in FM. 70 is -81 dBm on the UHF scale and -82 on the VHF one, so
+the board sets `rssi_full_dbm` to -82 and the signal meter is full there (10 of 10 segments on the radio with the PMR
+radio keyed, R); stronger signals all show as -81 dBm.
+
 ### 5.2 HR_C6000 control
 
 PTE0 and PTE1 both start high. PTE1 goes low after 10 ms and the chip runs; PTE0 stays high (U). Which of the two is
@@ -210,7 +225,7 @@ After the shared power-on sequence the board sets (`boards/gd77/c6k_gd77.c`, all
 | 0x2A..0x2F | 0x0B, 0x0B, 0x17, 0x05, 0x04, 0x0B | 0x2B Sql_l, 0x2C Sql_h, 0x2E tx_pre_on, 0x2F I2S bit clock 512 kHz |
 | 0x32, 0x33 | 0x02, 0xFF | I2S frame sync 8 kHz |
 | 0x4B | 0x1B | |
-| 0xE0 | 0x8B with the microphone on | codec under MCU control, LINEOUT2, microphone on MIC_P |
+| 0xE0 | 0x8B with the microphone on | codec under MCU control, LINEOUT2, microphone on MIC_P; PCM adds LINEOUT1 (8) |
 | 0xE1..0xE3, 0xE5 | 0x0F, 0x06, 0x52, 0x1A | codec |
 | 0xE4 | 0x40 + mic gain | LINEOUT +2 dB, first mic stage 0 dB |
 | page 1 0x10, 0x30, 0x40, 0x51 | 32, 16, 7 and 5 bytes | auxiliary tables (0x10 as the shared table but byte 24 = 0x10) |
@@ -230,7 +245,8 @@ is dropped: one interrupt per 30 ms slot. Configuration port transactions mask i
 
 ### 5.4 Transmit path
 
-Written, off by default. Build variable `CONFIG_GD77_TX=y` marks both bands as transmit capable; without it `tx()`
+Written, off by default. Build variable `CONFIG_GD77_TX=y` marks both bands as transmit capable (for a first test with
+no dummy load `CONFIG_GD77_TX_DRIVE_PCT` caps every transmission at that percentage of the calibrated low power drive); without it `tx()`
 refuses and the transmit code isn't built. With it `tx()` still refuses unless the calibration point
 (`gd77_cal_at`, 6.4) is valid for the frequency: a valid block for the band and the frequency inside its TX range.
 
@@ -244,6 +260,13 @@ refuses and the transmit code isn't built. With it `tx()` still refuses unless t
 | DAC0 | power drive: 8-bit drive value x 16 | U |
 
 The band split for the path lines is 188.74368 MHz (U). The other band's RX line is held low.
+
+Measured on a radio (2026-12-10, `CONFIG_GD77_TX_DRIVE_PCT=25`, PMR446 channel 7, a PMR radio as the receiver): FM
+transmit keys and releases cleanly and voice from the built-in microphone comes through. AT1846S reg 0x30 bit 7 must
+stay clear for FM transmit (0x4046 / 0x7046): with it set, as for DMR, the carrier went out unmodulated, and the AT1846S
+tone generator's 1750 Hz burst was heard only once the bit was cleared while keyed. Reg 0x3A voice_sel (bits 14:12)
+stays at 100 (the microphone). The programming cable sits in the accessory jack, which also carries the external
+microphone: with it plugged in the built-in microphone is cut off, so test voice transmit with the cable out.
 
 ### 5.5 RF switching order
 
@@ -318,6 +341,25 @@ ID gives no size, gets no map, and the radio then runs its settings from RAM. Th
 foreign region guard, the first-boot ownership mark, record versions and CRCs are the core's
 ([settings-store.md](settings-store.md)); the board adds nothing to them.
 
+A 1 MB part (JEDEC capacity code 0x14, measured on a GD-77 that ran the open firmware) has no room for these areas.
+There the core gets a window over the open firmware's codeplug where that firmware keeps it, the MK22 mapping of
+[open-firmware-cps.md](open-firmware-cps.md) 7.1 (`storage_gd77.c` `map_inplace`, `flash_gd77.c` `rd_inplace`), with
+the settings ring in the EEPROM (6.3):
+
+| Window | Reads |
+|---|---|
+| 0x100000-0x10FFFF | the EEPROM, address - 0x100000 (the open-firmware EEPROM image) |
+| 0x110000-0x111FFF | erased bytes (the journal's place: no rewrite pending); with codeplug writes in place (below) the journal: J0 the EEPROM at 0xF000-0xFFFF, J1 the NOR at 0x00D000-0x00DFFF |
+| 0x112000-0x113FFF | the settings ring: the EEPROM at 0xC000-0xDFFF, written and erased (0xFF) by the core |
+| 0x114000-0x11FFFF | erased bytes |
+| 0x120000-0x21FFFF | the NOR, address - 0x120000 (the open-firmware flash image) |
+
+The driver writes and erases only the settings ring (`gd77_inplace_writable`, and `gd77_eeprom_write` checks the
+EEPROM range again). The codeplug stays read only: the channels, zones and contacts the open firmware's CPS wrote are
+used as they are, a channel edited on the radio is not stored, and going back to that firmware finds them untouched.
+Before 2026-12-07 the window had no settings ring and the settings ran from RAM: the VFO frequency, the channel and
+every setting were lost at power off.
+
 ### 6.3 EEPROM
 
 | Item | Value | Tag |
@@ -326,8 +368,9 @@ foreign region guard, the first-boot ownership mark, record versions and CRCs ar
 | Address | 7-bit 0x50 (0xA0 / 0xA1) on I2C bus A, shared with the AT1846S | U |
 | RadioFoundry's driver | `drivers/flash/i2c_eeprom`, acknowledge polling, reads in 64-byte transactions so the AT1846S never waits long | |
 
-RadioFoundry only reads the EEPROM: the factory calibration (6.4) and, for diagnostics and a future import, the radio's own
-logical codeplug space (`gd77_logical_read`):
+RadioFoundry reads the factory calibration (6.4) and, for diagnostics and a future import, the radio's own logical
+codeplug space (`gd77_logical_read`). It writes the EEPROM only on a radio with a 1 MB data flash, and only its settings
+ring at 0xC000-0xDFFF (below):
 
 | Logical address | Stored in | Tag |
 |---|---|---|
@@ -335,16 +378,55 @@ logical codeplug space (`gd77_logical_read`):
 | 0x0B1B0-0x1FFFF | data flash at logical + 0x70000 (0x07B1B0-0x08FFFF) | U |
 
 EEPROM 0x0B1B0-0x0B1B3 holds the target address of an interrupted rewrite of a data flash sector of that codeplug (0 or
-0xFFFFFFFF when none), to be rebuilt from the copy at data flash 0x00D000 (U). RadioFoundry leaves both alone.
+0xFFFFFFFF when none), to be rebuilt from the copy at data flash 0x00D000 (U). RadioFoundry never writes the pointer.
 
-Settings stay on the data flash, not in the EEPROM's free top (0xB1B4-0xFFFF). The core's settings ring already
-spreads wear over 128 slots. At the bus's 100 kHz, reading even a 2-sector ring (8 KB) from the EEPROM takes about
-0.75 s, and start-up reads the ring twice (the region guard, then the settings load).
+**Codeplug writes in place** (build variable `CONFIG_GD77_CODEPLUG_WRITE=y`, off by default until confirmed on a radio).
+On a 1 MB data flash the codeplug is otherwise read only: saving a channel or a CPS write fails. With the variable the
+core's sector journal moves into the window's journal place: J0 in the EEPROM at 0xF000-0xFFFF (measured erased; on
+this radio the codeplug settings area's first continuation, [codeplug-settings.md](codeplug-settings.md) 2.4, goes
+elsewhere), J1 in the data flash at 0x00D000, the open firmware's own rewrite copy. Every codeplug sector rewrite and
+record write is then the core's journaled transaction, so a power cut leaves the old or the new content
+(`gd77StorageTest`, a cut at every unit, in the EEPROM and across two data flash sectors). At start-up, after the
+EEPROM probe, `gd77_flash_late_init` turns the writes on only when the rewrite pointer is clear (else the copy at
+0x00D000 is the open firmware's) and J0 is erased or holds the core's journal. Writable then:
+
+| Where | What | How |
+|---|---|---|
+| EEPROM 0x0000-0xB1AF, 0xE000-0xEFFF | the logical codeplug, the codeplug settings area | only the bytes that change are written; an erase leaves the EEPROM as it is |
+| EEPROM 0x7C00-0x7CDF, 0xB1B0-0xBFFF | the calibration blocks, the rewrite pointer | never: a write that would change one byte there is refused whole |
+| EEPROM 0xF000-0xFFFF | J0 | erased (0xFF) and programmed by the core |
+| Data flash 0x00D000-0x00DFFF | J1 | erased and programmed by the core |
+| Data flash 0x07B000-0x08EFFF | the codeplug's sectors | erased and programmed from J1 |
+| Data flash elsewhere (the factory header, the working calibration at 0x00F000, the factory calibration at 0x08F000, the DMR ID database) | | never |
+
+A channel save costs about 1 s: J0's erase (64 EEPROM pages), J1 (one data flash sector), the changed bytes.
+
+Measured on a radio (2026-12-10): a CPS write of 9 codeplug sectors (3 in the EEPROM, 6 in the data flash) went
+through, every sector read back as written, `storage.sector_writes` 9, no errors. Before, every write had stopped
+at J1's check (`storage.last_fail` 3): the window read the journal's place as erased, so the check never matched.
+The window now reads J0 from the EEPROM and J1 from the data flash (`gd77_inplace_read_from`, `gd77StorageTest`).
+The diagnostics' `nor` line shows the data flash's status registers 1 and 2 (`sr`): 00 when nothing is
+protected.
+
+On a data flash of 2 MB and up the settings stay there, not in the EEPROM: the core's settings ring spreads wear over
+128 slots, and at the bus's 100 kHz reading even a 2-sector ring (8 KB) from the EEPROM takes about 0.75 s, twice at
+start-up (the region guard, then the settings load).
+
+A 1 MB data flash has no room for them, so the settings ring is 2 sectors of the EEPROM at 0xC000-0xDFFF (32 slots of
+256 bytes; a save writes 2). Measured on the bench GD-77 (ran the open firmware, then an earlier RadioFoundry):
+0xB000-0xBFFF and 0xE000-0xFFFF erased, 0xC000-0xDFFF holding "OSET" settings slots in RadioFoundry's format, so an
+earlier RadioFoundry already kept its ring there; the core takes those records only when their layout is the current
+one. Not 0xE000-0xEFFF: in the EEPROM image that is the codeplug's own settings area
+([codeplug-settings.md](codeplug-settings.md)). An erase writes 64 pages of 0xFF (about 0.35 s), a slot 4 pages; the
+driver lets go of the bus between pages, so the AT1846S waits at most one write cycle. Start-up reads the ring from the
+EEPROM, about 1.5 s more than from the NOR.
 
 ### 6.4 Factory calibration
 
 Two blocks in the EEPROM, one per band, 0x70 bytes each: an 8-byte header, 103 bytes of fields in table order and one
-spare byte. RadioFoundry reads both at start-up (`board_init`, before the radio is set up), twice each and compared, and
+spare byte. A radio whose EEPROM holds neither has them in the NOR's first megabyte at 0x8F000 (UHF) and 0x8F070
+(VHF), read only; the open firmware keeps a working copy at 0x00F000 (measured on one GD-77: the EEPROM blank at
+0x7C00, both NOR blocks passing the check below and giving drive values that fall smoothly over each band). RadioFoundry reads both at start-up (`board_init`, before the radio is set up), twice each and compared, and
 never writes them (`boards/gd77/cal_blocks_gd77.h`, on the generic loader `drivers/cal/cal_block`).
 
 | Block | EEPROM | Used for | Tag |
@@ -360,7 +442,7 @@ A block is used only when it reads the same twice, isn't all 0xFF or all 0x00, a
 
 | Check | Limit |
 |---|---|
-| field 0x50 bytes 0, 1, 2 | below 0x20, 0x40, 0x10 |
+| field 0x50 bytes 0, 1, 2 | below 0x20, 0x40, 0x80 (the third as the conversion takes it; one radio's blocks hold 0x31) |
 | TX range, each value | 0x550-0x1450 (1360-5200), not 0xA29-0xF9F (2601-3999) |
 | TX range | low below high |
 
@@ -431,16 +513,49 @@ read failed, `b` blank, `r` rejected).
 128x64 monochrome, UC1701 / ST7567 class controller on the shared driver (`drivers/display/st7567`). Init: 0x2F
 (regulator, follower and booster on), 0x81 0x11 (electronic volume), 0xE3, 0xA2 (bias 1/9), 0xA1 (segment
 reverse), 0xC0 (common normal), 0xA4, 0xA7, 0xAF; column offset 4 (U). Whether the panel needs 0xA7 (inverse) is open
-(?); the driver's default (normal) is used. The backlight on PTC4 is on or off. A build with `GD77_BACKLIGHT_PWM`
-dims it instead: FTM0 channel 3 on the pin's ALT4, edge-aligned at 1 kHz from the bus clock, the brightness setting as
+(?); the driver's default (normal) is used. The backlight on PTC4 is dimmed (`GD77_BACKLIGHT_PWM`, on by default; 0 makes it on or off): FTM0 channel 3 on the pin's ALT4, edge-aligned at 1 kHz from the bus clock, the brightness setting as
 the duty cycle (U, 4.2). The pin starts as a GPIO driven low; it moves to the FTM only once the timer runs at 0 %.
 
 ## 8. Audio path
 
-The HR_C6000's codec handles the speaker and the microphone, as on the DM-1701. For FM receive the chip passes audio
-through (`hrc6000_fm_audio`) and PTB0 switches the speaker amplifier (?). For PCM (beeps, DMR voice) the board sets
-0xE2 bit 1 (DAC to the line out) and 0xE0 bit 3 (LINEOUT2), and in DMR keeps 0x22 bits 1 and 2 set (U). The
-microphone is on MIC_P (U, section 5.2).
+FM receive audio doesn't pass through the HR_C6000: it goes from the AT1846S to the speaker amplifier, which PTB0
+switches. With the squelch open the hiss stayed the same with 4:0x36 (the chip's FM feed-through) at 0 (R, first run
+2026-12-06). The HR_C6000's codec plays PCM (beeps, prompts, DMR voice) on its line out, which also reaches the
+amplifier. For PCM the board sets 0xE2 bit 1 (DAC to the line out) and 0xE0 bits 4 and 3 (LINEOUT1 and LINEOUT2,
+`GD77_LINEOUT_BITS`), and in DMR keeps 0x22 bits 1 and 2 set (U). With LINEOUT2 alone the keys still gave hiss and
+no tone on the radio while the I2S stream, the beep blocks, PTB0 and the codec registers all checked out (R,
+2026-12-06): the missing piece was PTC5, below. Which of the two outputs feeds the amplifier is still open; both
+stay on.
+
+PTC5 routes the AT1846S's audio: high to the speaker amplifier, low to the HR_C6000, and the amplifier then gets
+the HR_C6000's line out. With PTC5 high (as the pin table had it, taking the pin for an indicator) every key gave
+hiss and no beep, and on a DMR channel the HR_C6000 never synchronized: no slot or system interrupt in minutes of
+traffic at -86 to -93 dBm. Driven low over the debug link, the key beeps played (PTC6 at either level), and the
+chip synchronized at once, voice bursts with no CRC error (R, 2026-12-06). The board drives PTC5 high only for FM
+audio, in FM mode while no PCM plays, and low otherwise (`speaker_apply` in `boards/gd77/radio_gd77.c`, also run
+on every mode change), so a beep briefly replaces FM audio. FM transmit voice from the built-in microphone works (R, 5.4); which codec input carries it (MIC_P, section 5.2) is still U.
+
+The HR_C6000 receives the AT1846S's 450 kHz IF (4:0x01 bits 3-2 = 00). The receive I/Q swap the driver sets by
+default (4:0x01 bit 6) is right on this radio. With I and Q straight the 4FSK symbols come out inverted, and an
+inverted BS data sync is a BS voice sync: the repeater's idle bursts then show as class 1 reports (voice sync) and
+no class 2 report (data) arrives. A/B on a VHF repeater (155.6125 MHz, about -86 dBm), 4:0x01 alternated every
+minute for 16 minutes: B0 and 30 (straight) gave 192 class 1 and 0 class 2 reports; 70 and F0 (swapped) gave 3 class
+1 and 39 class 2, with idle bursts, CSBKs and a terminator decoded (R, 2026-12-07). An earlier test that counted
+only class 1 reports had picked the straight setting for its "voice syncs" (2026-12-06). The board keeps the swap
+(`hrc6000_rx_iq_swap`). UHF is not checked.
+
+In DMR the AT1846S needs 0x44 = 0x06CC (receive level into the HR_C6000) and 0x5A = 0x0ADD; the init values
+(0x06FF, 0x4935) stay in FM. With them a repeater's carrier gave about 30 class 2 reports a second instead of 0.6,
+and calls formed (A/B 2026-12-07, about 2 minutes with a carrier each: 4063 data syncs against 62, 3582 idle bursts
+against 53, 313 CSBKs against 5). Writing 4:0x0D-0x0F = 10 8E B8 again, or 4:0x5F = 0x40 (BS sync only) instead of
+0xC0, changed nothing measurable (`gd77_at1846s_mode` in `boards/gd77/rf_gd77.c`).
+
+In FM mode (4:0x10 bit 7 set) the line out carries only the chip's own FM receive audio, so PCM is silent, as on the
+MD-9600. Every beep was silent on FM channels until the board put the modulator back to DMR after the FM receive
+set-up (`hrc6000_fm_rx_pcm`, `fm_rx_mode` in `boards/gd77/radio_gd77.c`). Then a test sweep played on an FM channel
+(R, 2026-12-06). FM transmit still switches the chip to FM mode. The radio has no other audio switch on a GPIO: weak
+pull-ups and pull-downs on the unconfigured pins PTA5, PTC19 and PTD4..PTD7 didn't change the beeps. The DM-1801 Pro's
+audio switch pins PTB14 / PTB15 don't exist on this package, and their PCRs read 0 and ignore writes (R).
 
 Digital audio runs over I2S0 with the HR_C6000 as master (U): a 512 kHz bit clock, an 8 kHz frame sync one bit early,
 two 32-bit words a frame, MSB first, the 16-bit sample in the low half of each word. The K22F's receiver takes the
@@ -461,29 +576,33 @@ The matrix reads as 4 driven lines (PTC0..PTC3) by 5 read lines (PTB19..PTB23).
 
 | Driven | PTB19 | PTB20 | PTB21 | PTB22 | PTB23 |
 |---|---|---|---|---|---|
-| PTC0 | 1 | 2 | 3 | nav A | nav E |
-| PTC1 | 4 | 5 | 6 | nav B | nav F |
-| PTC2 | 7 | 8 | 9 | nav C | |
-| PTC3 | * | 0 | # | nav D | |
+| PTC0 | 1 | 2 | 3 | nav A: green | nav E |
+| PTC1 | 4 | 5 | 6 | nav B: up | nav F |
+| PTC2 | 7 | 8 | 9 | nav C: down | |
+| PTC3 | * | 0 | # | nav D: red | |
 
-The digit positions follow the keypad layout (U). The six navigation keys (green, red, up, down and the two
-left / right keys) haven't been matched to their positions (?), so the board's key map is provisional: A select, B
-back, C up, D down, E left, F right (`boards/gd77/keymap_gd77.h`, the only file that changes when a radio shows
-otherwise). The scan drives one line low at a time, waits 5 µs and reads the rows; a change
+Checked with a key test on a radio over the debug link (2026-12-06, each key held in turn, `board.keys.raw`): the
+digits and * # sit as in the table, and nav A is green (select), B up, C down, D red (back). Nav E and F gave no
+press: that radio has no left / right keys, so they stay mapped to left / right for a radio that has them
+(`boards/gd77/keymap_gd77.h`). The scan drives one line low at a time, waits 5 µs and reads the rows; a change
 counts after two equal scans 10 ms apart. The diagnostics page shows the raw bits (`keys`): bit = column x 5 + row,
 direct keys at bits 20 to 23.
 
-| Direct key | Pin | Provisional role | Tag |
+| Direct key | Pin | Role | Tag |
 |---|---|---|---|
-| Side key 1 | PTB1 | monitor | ? |
-| Side key 2 | PTB9 | talk target; held: scan | ? |
-| Top key | PTA2 | power level; held: emergency where it is built, else speak status | ? |
-| PTT | PTA1 | PTT | ? |
+| Side key 1 (upper) | PTB1 | monitor | R |
+| Side key 2 (lower) | PTB9 | talk target; held: scan | R |
+| Top key (orange) | PTA2 | power level; held: emergency where it is built, else speak status | R |
+| PTT | PTA1 | PTT | R |
+
+The pins of the four direct keys were checked in the same key test; the roles are the board's choice.
 
 ### 9.2 Power, battery, LEDs
 
-PTE26 holds power. The power knob switch on PTA13 reads high while on; three low polls in a row start the shutdown
-(U). The battery reading takes ADC0_DP1 (channel 1) with a provisional 3:1 divider and a 3.3 V reference (?), so the
+PTE26 holds power. The power knob switch is on PTA13 (R). Its on level is not assumed: the level read at start-up,
+when the knob is necessarily on, is taken as on, and three polls in a row at the other level start the shutdown. With
+a fixed high = on, a first radio (2026-12-06) switched itself off right after start-up, restarted once and stayed
+dark. The battery reading takes ADC0_DP1 (channel 1) with a provisional 3:1 divider and a 3.3 V reference (?), so the
 board sets no low-battery thresholds yet. The LEDs are the PTC14 / PTB18 pair (?), red on PTB18 in the code. The
 power-off sequence is in 15.3.
 
@@ -511,7 +630,6 @@ Each needs a radio on the bench.
 | PTA13 | power knob switch, or an HR_C6000 interrupt | read it on the diagnostics page while turning the knob |
 | I2S0 pins | PTA12 / PTA14..PTA16, or PTC1 / PTC5..PTC7 | probe the bit clock |
 | Reference clock | 12.288 MHz external clock on EXTAL0 (section 2.2) | measure EXTAL0; the `clk` diagnostics line shows `pll` once the PLL locks |
-| LED pins | PTC14 / PTB18, or the PTC5 / PTC6 pair | drive each and look |
 | PTT, side keys, top key | PTA1, PTB1, PTB9, PTA2 as in 9.1 | the `keys` diagnostics line |
 | Navigation keys | positions nav A..F | the `keys` diagnostics line |
 | PTE0 / PTE1 | which is reset, which is power-down | the HR_C6000 answering (`c6000 ok`) with each order |
@@ -523,7 +641,7 @@ Each needs a radio on the bench.
 | Voice port | SPI1 on PTB10, PTB11, PTB16, PTB17 | the `vp` count on the diagnostics page stays 0 during DMR receive |
 | Time slot edges | both edges of PTC18 | the `ts` counts: one accepted per 30 ms, the other edge dropped |
 | Bus pin mux (4.2) | the hardware options listed | check against the K22F data sheet's pin mux table, then try one |
-| Backlight PWM (4.2, 7) | FTM0 channel 3 on PTC4 ALT4, or another timer | the data sheet's pin mux table, then `GD77_BACKLIGHT_PWM=1` |
+| Backlight PWM (4.2, 7) | FTM0 channel 3 on PTC4 ALT4 (on by default) | Settings > Display > Brightness at 10 % and 100 % on the radio |
 | HSRUN target (2.2) | 95.232 MHz in HSRUN | `GD77_CLOCK_TARGET=1`: `board.clk.hsrun=1` and the core clock in the board view (14) |
 | USB clock (13) | IRC48M with clock recovery | enumeration, then `board.usb.trim_error=0` |
 | Crash record (15.4) | kept across a reset in SRAM_U | a test crash (`rfoundry_debug.py crash test`) and the record shown after the restart |
@@ -543,15 +661,16 @@ Each needs a radio on the bench.
 | SoC: I2C controller, DSPI chip select, FTM PWM (4.1) | written, off by default, unverified |
 | SoC: HSRUN target, RUN step, crash capture (2.2, 15) | written, target off by default, unverified |
 | Display, keys, power hold, power switch, backlight, LEDs | written, unverified |
-| FM receive (AT1846S, HR_C6000 FM path) | written, unverified |
-| Audio: PCM stream, speaker amplifier, beeps (8) | written, host tested (framing), unverified |
+| FM receive (AT1846S, HR_C6000 FM path) | works on a radio (8); sensitivity not measured |
+| Audio: PCM stream, speaker amplifier, beeps (8) | works on a radio |
 | AT1846S profile, RF switching order, DAC0 ramp (5.1, 5.5) | written, host tested, unverified |
-| Transmit (FM and DMR) | written; refused unless built with `CONFIG_GD77_TX=y` and calibrated |
-| DMR receive (interrupts, slot engine, voice port) | written, unverified |
-| DMR voice codec (5.6) | the radio's own codec run in place, merged on the user's machine ([codec-gd77.md](codec-gd77.md)); host checked, unverified |
-| Storage: settings and codeplug on the data flash (6.2), EEPROM read only (6.3) | written, host tested, unverified |
+| Transmit (FM and DMR) | written; refused unless built with `CONFIG_GD77_TX=y` and calibrated. FM voice transmit verified at the 25 % bench cap (5.4); DMR transmit and power not measured |
+| FM TX tones: 1750 Hz burst, roger beep, Morse, DTMF, DCS turn-off tail (the AT1846S tone generator, `at1846s_tonegen_*`) | written, host tested, unverified; the deviation is the MD-UV380's measured value |
+| DMR receive (interrupts, slot engine, voice port) | works on a radio: voice calls from a VHF repeater (8); UHF unverified |
+| DMR voice codec (5.6) | the radio's own codec run in place, merged on the user's machine ([codec-gd77.md](codec-gd77.md)); receive voice works on a radio with the V4.3.6 codec, transmit voice unverified |
+| Storage: settings and codeplug on the data flash (6.2), the EEPROM (6.3) | 1 MB data flash: works on a radio, codeplug writes in place behind `CONFIG_GD77_CODEPLUG_WRITE`. 2 MB and up: written, host tested, unverified |
 | Factory calibration: both blocks loaded and checked, converted and applied (6.4) | written, host tested, unverified |
-| USB serial: host link, debug link, board view (13, 14) | written, unverified; the network adapter off |
+| USB serial: host link, debug link, board view (13, 14) | works on a radio; now and then an IN endpoint stops and the stack reattaches itself, cause open. The network adapter off |
 | Update image packaging and flashing (rfoundry, web flasher) | written and host tested; unverified on a radio |
 | Flash stub entry and the K22F stub (10, 16) | written, host tested, unverified; `CONFIG_STUB_ENTRY` on by default |
 
@@ -596,6 +715,13 @@ session on a radio needs, read without side effects. `boards/gd77/hil/test_gd77.
 | `board.i2c0.errors` | failed I2C0 transactions |
 | `board.usb.trim_error` | the clock recovery ran out of trim range |
 | `board.backlight.pwm` | the backlight runs on the FTM channel |
+| `board.bus.io`, `board.bus.io_boot` | EEPROM bytes, their ms, data flash bytes, their ms: since reset, and up to radio init (the start) |
+| `board.bus.ee_fast` | the start's 400 kHz EEPROM loop (4.1): 1 in use, 2 its check failed, 3 built off, 0 not tried |
+
+`CHIP_REG` ([debuglink.md](debuglink.md)) reaches chip 0, the AT1846S (page 0), and chip 1, the HR_C6000 (pages 1
+and 4) (`gd77_chip_reg`). Chip 0xFF reads and writes a 32-bit SoC word in these windows only: I2S0, SIM, PORTA..PORTE,
+DAC0 and GPIO (`platform/k22f/system.c`). A word that raises a bus fault fails the request. Debug builds only
+(`CONFIG_DEBUGLINK`).
 
 ## 15. System
 

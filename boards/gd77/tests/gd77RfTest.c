@@ -136,7 +136,8 @@ static void test_at1846s_profile(void)
 
 	// Reg 0x30 per state
 	CHECK(at1846s_set_state(&dev, AT1846S_STATE_RX) && rf_last(0, 0x30) == 0x4026);
-	CHECK(at1846s_set_state(&dev, AT1846S_STATE_FM_TX) && rf_last(0, 0x30) == 0x40C6);
+	CHECK(at1846s_set_state(&dev, AT1846S_STATE_FM_TX) && rf_last(0, 0x30) == 0x4046);	// bit 7 only for DMR (5.4)
+	CHECK(at1846s_ctrl_value(&dev, AT1846S_BW_25K, AT1846S_STATE_FM_TX) == 0x7046);
 	CHECK(at1846s_ctrl_value(&dev, AT1846S_BW_25K, AT1846S_STATE_RX) == 0x7026);
 	CHECK(at1846s_ctrl_value(&dev, AT1846S_BW_12K5, AT1846S_STATE_DMR_TX) == 0x40C6);
 	CHECK(at1846s_reg05_value(&dev, 170625000) == 0x8643);
@@ -295,10 +296,10 @@ static void test_c6k(void)
 	CHECK(hrc6000_set_mode_fm_rx(&dev));
 	CHECK(c_last(4, 0xE0) == 0x89);		// receive: microphone off
 
-	// PCM out: the DAC to the line out and LINEOUT2 (reads return 0 here, so both are written)
+	// PCM out: the DAC to the line out and both line outputs (reads return 0 here, so both are written)
 	c_n = 0;
 	CHECK(gd77_c6k_pcm_out(&dev, true));
-	CHECK(c_last(4, 0xE2) == 0x02 && c_last(4, 0xE0) == 0x08 && c_last(4, 0x22) == 0x06);
+	CHECK(c_last(4, 0xE2) == 0x02 && c_last(4, 0xE0) == 0x18 && c_last(4, 0x22) == 0x06);
 }
 
 // The calibration's values (cal_gd77.h) in their register fields: the other bits of each register keep their value

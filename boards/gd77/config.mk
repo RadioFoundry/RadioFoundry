@@ -7,6 +7,14 @@
 # and tx() keys only with a valid calibration point (docs/build-config.md, "Board build variables")
 CONFIG_GD77_TX ?= n
 MCU_DEFS += -DCONFIG_GD77_TX=$(if $(filter y,$(CONFIG_GD77_TX)),1,0)
+# Bench cap for a first transmit with no dummy load: every transmission drives this percentage of the calibrated LOW
+# power drive, whatever power the channel asks for. 100 (the default) is no cap
+CONFIG_GD77_TX_DRIVE_PCT ?= 100
+MCU_DEFS += -DCONFIG_GD77_TX_DRIVE_PCT=$(CONFIG_GD77_TX_DRIVE_PCT)
+# Codeplug writes in place on a radio with a 1 MB data flash (saving a channel, a CPS write): off until confirmed on a
+# radio. With y the core's journal goes into the EEPROM and the NOR's rewrite copy (docs/spec/hardware-gd77.md 6.3)
+CONFIG_GD77_CODEPLUG_WRITE ?= n
+MCU_DEFS += -DCONFIG_GD77_CODEPLUG_WRITE=$(if $(filter y,$(CONFIG_GD77_CODEPLUG_WRITE)),1,0)
 # USB serial (CDC-ACM) with the host link, the debug link and the open-firmware CPS (docs/spec/hardware-gd77.md 13)
 # The radio's languages: off, as the image doesn't fit the flash below the codec slot with them (11 KB over with
 # Spanish); the maximal configuration leaves them off too
@@ -34,8 +42,6 @@ CONFIG_CRASH_REPORT ?= n
 CONFIG_ZONE_SHARE ?= n
 CONFIG_USB_NETWORK ?= n
 CONFIG_APRS ?= n
-CONFIG_DTMF ?= n
-CONFIG_FM_TX_TONES ?= n
 CONFIG_VOX ?= n
 BOARD_NOT_WRITTEN += HOTSPOT	# with the CPS on, its buffers overflow the 64 KB SRAM_L; nothing moves them to SRAM_U yet
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# needs the hotspot (above)
@@ -60,8 +66,6 @@ BOARD_NOT_WRITTEN += SNMP	# a service of the USB network adapter (above)
 BOARD_NOT_WRITTEN += APRS	# board.afsk (AFSK through the FM transmitter) isn't written for this radio
 BOARD_NOT_WRITTEN += APRS_RX	# needs APRS (above)
 BOARD_NOT_WRITTEN += APRS_IGATE	# needs APRS receive (above)
-BOARD_NOT_WRITTEN += DTMF	# board.radio->tx_dtmf isn't written for this radio
-BOARD_NOT_WRITTEN += FM_TX_TONES	# board.radio->tx_tone isn't written for this radio
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
 BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe's audio tap (board.audio_tap) isn't written for this radio
 BOARD_NOT_WRITTEN += GPS	# no receiver from the factory; the UART wiring for one fitted by a modification isn't written
@@ -78,9 +82,13 @@ CONFIG_GPS ?= n
 CONFIG_SATELLITE_TLE ?= n
 # DMR trunking (about 39 KB) doesn't fit with the rest of the default image
 CONFIG_DMR_TRUNK ?= n
+# DMR roaming (about 13 KB) and AES privacy (about 5 KB) don't fit with the rest either: the image was 9 KB over the
+# codec slot with them, and a translation needs the room
+CONFIG_DMR_ROAMING ?= n
+CONFIG_DMR_AES ?= n
 # Single frequency repeating transmits: off while transmit is (CONFIG_GD77_TX above)
 CONFIG_SFR ?= n
 # The maximal configuration leaves these off too: with them on, the image doesn't fit
-MAXIMAL_SKIP += DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
+MAXIMAL_SKIP += DMR_ROAMING DMR_AES DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
 # FM is the one mode this build has
 BOARD_REQUIRED := FM

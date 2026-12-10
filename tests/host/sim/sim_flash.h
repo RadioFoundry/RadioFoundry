@@ -32,6 +32,8 @@ uint32_t sim_flash_reads(void);
 void sim_flash_bad_range(uint32_t addr, uint32_t len);
 // An unreadable range: reads that touch it fail. len 0 clears it
 void sim_flash_bad_read(uint32_t addr, uint32_t len);
+// Write len bytes as given, any bits (an EEPROM write, no erase needed): one unit a byte, torn at a cut, no violation
+bool sim_flash_overwrite(uint32_t addr, const void *buf, uint32_t len);
 // Count an operation that programs a 1 where the flash holds a 0 (a missing erase), as an error
 uint32_t sim_flash_violations(void);
 

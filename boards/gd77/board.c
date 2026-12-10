@@ -25,6 +25,21 @@ static const band_t bands[] = {
 
 static const char *const power_names[] = { "L", "H" };
 
+#if CONFIG_CPS_OPENFW
+// open-firmware-cps.md 4: type 0, the first MK22 radio, as the open firmware reports this one, so qdmr picks its MK22
+// driver: W writes, the EEPROM through W 4 and R 2, flash image addresses from 0 (7.1). On a 1 MB data flash the
+// window's images are above those addresses (storage_gd77.h), which RadioFoundry's own tools keep using with X
+static uint32_t cps_radio_type(void)
+{
+	return 0;
+}
+
+static const hal_cps_t cps = {
+	.radio_type = cps_radio_type,
+	.mk22 = true,
+};
+#endif
+
 const board_t board = {
 	.name = "GD-77",
 	.caps = CAP_KEYPAD | (CONFIG_DMR ? CAP_DMR : 0),
@@ -42,6 +57,9 @@ const board_t board = {
 	.radio = &gd77_radio,
 	.power = &gd77_power,
 	.flash = &gd77_flash,
+#if CONFIG_CPS_OPENFW
+	.cps = &cps,
+#endif
 #if CONFIG_BEEP || CONFIG_DMR
 	.audio = &gd77_audio,
 #endif
@@ -54,6 +72,7 @@ const board_t board = {
 #endif
 #if CONFIG_DEBUGLINK
 	.view_line = gd77_view_line,
+	.chip_reg = gd77_chip_reg,
 #endif
 	.system = &k22f_system,
 #if CONFIG_USB
@@ -62,6 +81,7 @@ const board_t board = {
 	// No thresholds until the battery channel's scale is measured (power_gd77.c)
 	.battery_low_mv = 0,
 	.battery_critical_mv = 0,
+	.rssi_full_dbm = -82,	// the AT1846S reading stops at 70 (hardware-gd77.md 5.1)
 };
 
 // The power hold first, so the radio stays on once the knob is let go; then every other pin, then the clocks. A
@@ -86,5 +106,7 @@ void board_init(void)
 	gd77_power.init();
 	(void)gd77_flash.init();	// before storage_init: the core's flash map comes from the probed size
 	gd77_i2c_init();
+	gd77_i2c_a_boot_fast(true);	// the start's EEPROM reads, until radio init
 	gd77_eeprom_init();		// the factory calibration, before the radio is set up
+	gd77_flash_late_init();		// needs the EEPROM; before storage_init
 }

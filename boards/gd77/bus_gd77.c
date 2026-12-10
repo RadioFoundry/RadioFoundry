@@ -6,6 +6,8 @@
 // either two-wire bus (platform/k22f/i2c.c), SPI0 for the HR_C6000 port with its chip select by GPIO or as SPI0's
 // PCS0. A set of choices bus_cfg.h refuses leaves those buses refusing every transfer.
 #include "gd77.h"
+#include <string.h>
+#include "storage_gd77.h"
 #include "bus_cfg.h"
 #include "pins.h"
 #include "platform.h"
@@ -14,8 +16,22 @@
 #include "bus/spi_gpio/spi_gpio.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#if CONFIG_WATCHDOG
+#include "app/watchdog.h"
+#endif
 
 static k22f_status_t status[GD77_BUS_COUNT];
+
+// The software buses keep the CPU in busy waits: the start task's first storage reads over I2C bus A (the EEPROM at
+// 100 kHz) and the data flash hold it for several seconds before the idle task runs once (8 s measured on a radio,
+// 2026-12-08), past the watchdog's hang check. Each task-level transaction feeds it instead (watchdog.h
+// watchdog_kick), as the NAND drivers' long loops do; a transaction itself is milliseconds at most
+static void bus_busy(void)
+{
+#if CONFIG_WATCHDOG
+	watchdog_kick(hal_millis());
+#endif
+}
 
 // A set of choices the pins can't carry (bus_cfg.h) leaves every bus refusing
 static bool cfg_valid(void)
@@ -47,6 +63,13 @@ static const i2c_gpio_t soft_i2c_a = { .scl = a_scl, .sda = a_sda, .sda_in = a_s
 				       .half_us = 5 };
 static const i2c_gpio_t soft_i2c_b = { .scl = b_scl, .sda = b_sda, .sda_in = b_sda_in, .delay_us = hal_delay_us,
 				       .half_us = 5 };
+// The EEPROM's transactions while the radio is still down (gd77_i2c_a_boot_fast) go through the 400 kHz loop of
+// fastbus_gd77.c: the start reads the settings ring and the codeplug index from it, seconds at 100 kHz. The 24C512 takes
+// 400 kHz; the AT1846S's top rate is unconfirmed, so it only ever sees this before its soft reset (radio init), never
+// once it is set up. GD77_EE_FAST=0 keeps 100 kHz throughout
+#ifndef GD77_EE_FAST
+#define GD77_EE_FAST		1
+#endif
 
 static bool refuse_write(void *ctx, uint8_t addr7, const uint8_t *data, size_t n)
 {
@@ -75,6 +98,15 @@ static const i2c_bus_t soft_bus_b = I2C_GPIO_BUS(&soft_i2c_b);
 
 static const i2c_bus_t *i2c_a, *i2c_b;
 static SemaphoreHandle_t i2c_a_lock;
+static bool i2c_a_fast;		// gd77_i2c_a_boot_fast
+static uint8_t ee_fast_check;	// gd77_bus_fast: 0 not tried, 1 passed (in use), 2 failed, 3 built off
+// What the EEPROM and the data flash cost (gd77_bus_io): bytes and core cycles, since reset and up to radio init
+typedef struct {
+	uint32_t ee_bytes, nor_bytes;
+	uint64_t ee_cycles, nor_cycles;
+} bus_io_t;
+static bus_io_t io_now, io_boot;
+static uint32_t io_hz;		// SystemCoreClock when io_boot was taken
 static volatile bool i2c_a_busy;	// a task-level transaction is on the wire (i2c_a_write_isr stays off)
 
 #define I2C_HW_HZ	100000u		// the rate the software buses run at, until a radio shows the chips take more
@@ -110,6 +142,77 @@ void gd77_i2c_init(void)
 	i2c_b = i2c_setup(GD77_BUS_I2C_B, &soft_bus_b, &soft_i2c_b);
 }
 
+static bool lock(void);
+static void unlock(void);
+
+// The same 64 bytes from the EEPROM at 100 kHz and through the fast loop: the fast one is used only if they match
+static bool ee_fast_ok(void)
+{
+	static const uint8_t at[2] = { 0, 0 };
+	uint8_t slow[64], fast[64];
+	if (i2c_a != &soft_bus_a || !soft_bus_a.write_read(soft_bus_a.ctx, GD77_EEPROM_ADDR7, at, 2, slow, sizeof(slow))) {
+		return false;
+	}
+	memset(fast, 0, sizeof(fast));
+	return gd77_ee_fast_bus.write_read(NULL, GD77_EEPROM_ADDR7, at, 2, fast, sizeof(fast)) &&
+	       memcmp(slow, fast, sizeof(slow)) == 0;
+}
+
+void gd77_i2c_a_boot_fast(bool on)
+{
+	if (!on) {
+		if (i2c_a_fast || ee_fast_check != 1) {
+			io_boot = io_now;	// the start's reads end here (radio init)
+			io_hz = SystemCoreClock;
+		}
+		i2c_a_fast = false;
+		return;
+	}
+	if (!GD77_EE_FAST) {
+		ee_fast_check = 3;
+		return;
+	}
+	if (ee_fast_check == 0) {
+		ee_fast_check = 2;
+		if (lock()) {
+			bus_busy();
+			ee_fast_check = ee_fast_ok() ? 1 : 2;
+			unlock();
+		}
+	}
+	i2c_a_fast = ee_fast_check == 1;
+}
+
+uint8_t gd77_bus_fast(void)
+{
+	return ee_fast_check;
+}
+
+static uint32_t cyc_to_ms(uint64_t cycles, uint32_t hz)
+{
+	return hz >= 1000u ? (uint32_t)(cycles / (hz / 1000u)) : 0u;
+}
+
+static void io_out(const bus_io_t *in, uint32_t hz, gd77_bus_io_t *out)
+{
+	out->ee_bytes = in->ee_bytes;
+	out->ee_ms = cyc_to_ms(in->ee_cycles, hz);
+	out->nor_bytes = in->nor_bytes;
+	out->nor_ms = cyc_to_ms(in->nor_cycles, hz);
+}
+
+void gd77_bus_io(gd77_bus_io_t *now, gd77_bus_io_t *boot)
+{
+	io_out(&io_now, SystemCoreClock, now);
+	io_out(&io_boot, io_hz, boot);
+}
+
+// The bus for a transaction to addr7: the fast timing only for the EEPROM, only before the radio starts, only in software
+static const i2c_bus_t *a_bus(uint8_t addr7)
+{
+	return (i2c_a_fast && addr7 == GD77_EEPROM_ADDR7 && i2c_a == &soft_bus_a) ? &gd77_ee_fast_bus : i2c_a;
+}
+
 static bool lock(void)
 {
 	return i2c_a_lock == NULL || xSemaphoreTake(i2c_a_lock, pdMS_TO_TICKS(100)) == pdTRUE;
@@ -127,8 +230,15 @@ bool i2c_a_write(uint8_t addr7, const uint8_t *data, uint32_t n)
 	if (i2c_a == NULL || !lock()) {
 		return false;
 	}
+	bus_busy();
 	i2c_a_busy = true;
-	bool ok = i2c_a->write(i2c_a->ctx, addr7, data, n);
+	const i2c_bus_t *b = a_bus(addr7);
+	uint32_t c0 = DWT->CYCCNT;
+	bool ok = b->write(b->ctx, addr7, data, n);
+	if (addr7 == GD77_EEPROM_ADDR7) {
+		io_now.ee_bytes += n;
+		io_now.ee_cycles += DWT->CYCCNT - c0;
+	}
 	i2c_a_busy = false;
 	unlock();
 	return ok;
@@ -139,8 +249,15 @@ bool i2c_a_write_read(uint8_t addr7, const uint8_t *w, uint32_t wn, uint8_t *r, 
 	if (i2c_a == NULL || !lock()) {
 		return false;
 	}
+	bus_busy();
 	i2c_a_busy = true;
-	bool ok = i2c_a->write_read(i2c_a->ctx, addr7, w, wn, r, rn);
+	const i2c_bus_t *b = a_bus(addr7);
+	uint32_t c0 = DWT->CYCCNT;
+	bool ok = b->write_read(b->ctx, addr7, w, wn, r, rn);
+	if (addr7 == GD77_EEPROM_ADDR7) {
+		io_now.ee_bytes += wn + rn;
+		io_now.ee_cycles += DWT->CYCCNT - c0;
+	}
 	i2c_a_busy = false;
 	unlock();
 	return ok;
@@ -178,7 +295,12 @@ static void cs_none(bool active)
 }
 
 // Data flash: software, mode 0. Selected = driven low; deselected = released to its external pull-up (PTA19 is also
-// XTAL0, so it is never driven high)
+// XTAL0, so it is never driven high). The pull-up is slow: a command right after the release still found the chip
+// selected on a radio (2026-12-06), so the next read went on from the last one, 6 bytes on (a 1-byte read, then the
+// 5-byte fast read header). The release therefore waits until the line reads high, then a few reads more for the
+// chip's deselect time
+#define NOR_CS_RISE_POLLS	20000u	// about 1 ms at most: a line that never rises still lets the radio run
+#define NOR_CS_HIGH_POLLS	8u
 static void nor_sck(bool high) { k22f_pin_write(PIN_NOR_SCK, high); }
 static void nor_mosi(bool high) { k22f_pin_write(PIN_NOR_MOSI, high); }
 static bool nor_miso(void) { return k22f_pin_read(PIN_NOR_MISO); }
@@ -191,6 +313,11 @@ static void nor_select(bool active)
 		k22f_pin_dir(PIN_NOR_CS, true);
 	} else {
 		k22f_pin_dir(PIN_NOR_CS, false);
+		for (uint32_t i = 0; i < NOR_CS_RISE_POLLS && !k22f_pin_read(PIN_NOR_CS); i++) {
+		}
+		for (uint32_t i = 0; i < NOR_CS_HIGH_POLLS; i++) {
+			(void)k22f_pin_read(PIN_NOR_CS);
+		}
 	}
 }
 
@@ -199,11 +326,16 @@ static bool nor_xfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
 	if (status[GD77_BUS_NOR] != K22F_OK) {
 		return false;
 	}
+	bus_busy();
+	uint32_t c0 = DWT->CYCCNT;
 	spi_gpio_xfer(&soft_nor, tx, rx, len);
+	io_now.nor_bytes += len;
+	io_now.nor_cycles += DWT->CYCCNT - c0;
 	return true;
 }
 
 const spi_bus_t gd77_nor_bus = { .select = nor_select, .xfer = nor_xfer };
+
 
 // Display: software, write only, data set while the clock is low and taken on the rising edge (mode 3). The A0
 // (command / data) line stays with the display code

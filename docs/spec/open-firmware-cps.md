@@ -328,6 +328,15 @@ again after every write.
 | STM32 (radio types 5-10) | Flash address = EEPROM image address (offset 0; this occupies flash 0x00000..0x0FFFF) | Flash address = flash image address + 0x20000 (the "128 KB offset") | `R` 1 or 2 / `X` 1-3 (flash sector writes). qdmr's OpenUV380 driver puts everything in its flash bank |
 | HR_C7000 | As STM32 at the physical offset EEPROM image + 0x700000 (7.4) | flash image + 0x20000 + 0x700000, the STM32 mapping | `R` 1 or 2 / `X` 1-3 |
 
+RadioFoundry on an MK22 radio with a 1 MB data flash (`hal_cps_t.mk22`, [feature-matrix.md](../feature-matrix.md)) offers both mappings at once: its
+window has the EEPROM image at 0x100000 and the flash image at 0x120000 (the STM32 mapping plus 1 MB, which its own
+tools use with `X` and that offset), so everything below 0x100000 is free for the MK22 mapping. There it reports radio
+type 0, so qdmr picks its MK22 driver: `R` 1 below 0x100000 reads the flash image from 0, `W` 1-3 write flash image
+sectors by their MK22 addresses, and `W` 4 writes the EEPROM image. `W` 4 data goes into a pending 4 KB sector, which is
+committed when a `W` 4 lands in another sector, at the next request of another kind, after a quiet stall, and at the
+session's end. Writes succeed only where the radio's storage takes them (its board's hardware page says which: there, the custom
+data at flash image 0x00000 can stay read only, so a qdmr write that includes it fails).
+
 The rest of this section gives flash image addresses without the offset. For the STM32 family, add 0x20000 to get
 the address on the wire.
 

@@ -71,6 +71,22 @@ static bool sim_write(uint32_t addr, const void *buf, uint32_t len)
 	return true;
 }
 
+// EEPROM-like: any bits, a unit a byte, torn at a cut like a program (sim_flash.h)
+bool sim_flash_overwrite(uint32_t addr, const void *buf, uint32_t len)
+{
+	const uint8_t *p = buf;
+	if (cut || !in_range(addr, len)) {
+		return false;
+	}
+	for (uint32_t i = 0; i < len; i++) {
+		if (!spend()) {
+			return false;
+		}
+		sim_flash_data[addr + i] = p[i];
+	}
+	return true;
+}
+
 static bool sim_erase(uint32_t addr)
 {
 	uint32_t base = addr & ~(SIM_FLASH_SECTOR - 1u);

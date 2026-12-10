@@ -36,9 +36,14 @@ bool gd77_diag_line(uint8_t i, char *buf, uint8_t len)
 	case 4:
 		snprintf(buf, len, "rssi %u noise %u", d.rssi, d.noise);
 		break;
-	case 5:
-		snprintf(buf, len, "nor %06lx", (unsigned long)gd77_flash_jedec());
+	case 5: {
+		// The NOR part, codeplug writes in place (storage_gd77.h): cpw on, off, or - when not built; status 1 and 2
+		uint8_t s1 = 0xFF, s2 = 0xFF;
+		(void)gd77_flash_status(&s1, &s2);
+		snprintf(buf, len, "nor %06lx cpw %s sr %02x %02x", (unsigned long)gd77_flash_jedec(),
+			 CONFIG_GD77_CODEPLUG_WRITE ? (gd77_flash_codeplug_writes() ? "on" : "off") : "-", s1, s2);
 		break;
+	}
 	case 6:
 		snprintf(buf, len, "clk %lu %s%s rst %s", (unsigned long)(SystemCoreClock / 1000u),
 			 k22f_clock_on_pll() ? "pll" : "fll", k22f_clock_hsrun() ? " hs" : "",
@@ -89,6 +94,49 @@ bool gd77_diag_line(uint8_t i, char *buf, uint8_t len)
 			 (unsigned long)m.rx_crc_err, (unsigned long)m.voice_errors);
 		break;
 	}
+#if CONFIG_DMR
+	case 13:	// DMR: voice LC headers, terminators, idle, CSBK / MBC delivered
+	case 14:	// ... reports dropped: unusable or reverse channel, duplicates, 22 ms or more after the tick
+	case 15:	// ... every report by 0x51 sync class (bits 1-0), before filtering
+	case 16:	// ... last burst: CC, sync family, slot; raw 0x51 of the last report and the last non-voice one, 0x5F
+	case 17:	// ... voice dropped: no superframe on the slot, stale number, lone voice sync
+	case 18:	// ... embedded LC at burst F: new, stale, CRC error; at the next A; kept for the next voice burst
+	case 19:	// ... post-access (late entry) interrupts and LCs from them, LCs held back as the other slot's
+	case 20: {	// ... the last reception's LC trace: captures so far, how and source ID, <ev><res><ticks>/<voice> per look
+		hrc6000_dmr_stats_t e;
+		gd77_dmr_engine_stats(&e);
+		if (i == 13) {
+			snprintf(buf, len, "H%lu T%lu I%lu C%lu", (unsigned long)e.rx_lc_header,
+				 (unsigned long)e.rx_terminator, (unsigned long)e.rx_idle, (unsigned long)e.rx_csbk);
+		} else if (i == 14) {
+			snprintf(buf, len, "rc%lu dup%lu oos%lu", (unsigned long)e.rx_rc, (unsigned long)e.rx_dup,
+				 (unsigned long)e.rx_out_of_step);
+		} else if (i == 15) {
+			snprintf(buf, len, "cls %lu/%lu/%lu/%lu", (unsigned long)e.by_class[0],
+				 (unsigned long)e.by_class[1], (unsigned long)e.by_class[2], (unsigned long)e.by_class[3]);
+		} else if (i == 16) {
+			snprintf(buf, len, "cc%u s%u ts%d %02X %02X %02X", e.last_cc, e.last_sync, e.last_ts, e.last_r51,
+				 e.last_data_r51, e.last_r5f);
+		} else if (i == 17) {
+			snprintf(buf, len, "nc%lu st%lu ln%lu", (unsigned long)e.rx_no_call, (unsigned long)e.rx_stale,
+				 (unsigned long)e.rx_lone);
+		} else if (i == 18) {
+			snprintf(buf, len, "lcf %lu/%lu/%lu a%lu k%lu", (unsigned long)e.lc_f_new, (unsigned long)e.lc_f_stale,
+				 (unsigned long)e.lc_f_crc, (unsigned long)e.lc_a_new, (unsigned long)e.lc_kept);
+		} else if (i == 19) {
+			snprintf(buf, len, "le%lu pa%lu os%lu", (unsigned long)e.late_entry, (unsigned long)e.lc_pa_new,
+				 (unsigned long)e.lc_other_slot);
+		} else {
+			int n = snprintf(buf, len, "lt%u %c%lu", e.lc_cap_seq, e.lc_cap_how != 0 ? e.lc_cap_how : '?',
+					 (unsigned long)e.lc_cap_src);
+			for (uint8_t k = 0; k < e.lc_n && k < HRC6000_LC_TRACE_N && n > 0 && n < (int)len; k++) {
+				const hrc6000_lc_trace_t *x = &e.lc_tr[k];
+				n += snprintf(buf + n, len - (size_t)n, " %c%c%u/%u", x->ev, x->res, x->tk, x->vss);
+			}
+		}
+		break;
+	}
+#endif
 	default:
 		return false;
 	}
@@ -197,6 +245,20 @@ bool gd77_view_line(uint8_t i, char *buf, uint8_t len)
 	case 29:
 		snprintf(buf, len, "backlight.pwm=%u", gd77_backlight_pwm());
 		break;
+	case 32:
+		snprintf(buf, len, "bus.ee_fast=%u", gd77_bus_fast());	// 0 not tried, 1 in use, 2 check failed, 3 built off
+		break;
+	case 30:
+	case 31: {
+		// EEPROM bytes, its ms, data flash bytes, its ms
+		gd77_bus_io_t now, boot;
+		gd77_bus_io(&now, &boot);
+		const gd77_bus_io_t *x = i == 30 ? &now : &boot;
+		snprintf(buf, len, "%s=%lu,%lu,%lu,%lu", i == 30 ? "bus.io" : "bus.io_boot",
+			 (unsigned long)x->ee_bytes, (unsigned long)x->ee_ms, (unsigned long)x->nor_bytes,
+			 (unsigned long)x->nor_ms);
+		break;
+	}
 	default:
 		return false;
 	}

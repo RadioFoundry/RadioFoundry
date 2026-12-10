@@ -19,6 +19,11 @@ typedef struct {
 	uint32_t rom_size;
 	// Area 10 (flash security registers) by the chip's register address; NULL = area refused
 	bool (*security_read)(uint32_t addr, void *buf, uint32_t len);
+	// The MK22 family's wire mapping too (open-firmware-cps.md 7.1), for a map whose open-firmware images sit above
+	// the MK22 addresses (openfw_eeprom at 1 MB or more): W writes for real (sub 4 into the EEPROM image), and area 1
+	// reads and W sector addresses below openfw_eeprom are flash image addresses (+ openfw_flash). X and addresses
+	// from openfw_eeprom up keep the STM32 mapping, which RadioFoundry's own tools use with the map's offset
+	bool mk22;
 } hal_cps_t;
 
 #endif

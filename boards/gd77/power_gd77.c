@@ -24,13 +24,22 @@ static uint16_t dp2_raw = 0xFFFFu, dp3_raw = 0xFFFFu;	// the two open analog rol
 static uint32_t bat_ms;
 static bool bat_valid;
 static uint8_t off_count;
+static bool on_level;	// the knob switch level that means on: the level read at start-up
 
 static void init(void)
 {
 	k22f_pin_write(PIN_POWER_HOLD, true);
+	// The radio runs, so the knob is on now: whatever PTA13 reads here is the on level. The doc said high = on (U),
+	// but a first radio (2026-12-06) switched itself off at once with that, so the level is not taken on trust
+	on_level = k22f_pin_read(PIN_POWER_SWITCH);
 	adc_ok = k22f_adc_init(0) == K22F_OK;
 	bat_valid = false;
 	off_count = 0;
+}
+
+static bool knob_on(void)
+{
+	return k22f_pin_read(PIN_POWER_SWITCH) == on_level;
 }
 
 // Off: the hold line low. With the knob off that cuts the supply; if something still powers the radio after
@@ -40,11 +49,11 @@ static void init(void)
 static void latch(bool on)
 {
 	k22f_pin_write(PIN_POWER_HOLD, on);
-	if (on || k22f_pin_read(PIN_POWER_SWITCH)) {
+	if (on || knob_on()) {
 		return;
 	}
 	hal_delay_ms(OFF_RESET_MS);
-	if (!k22f_pin_read(PIN_POWER_SWITCH) && (k22f_reset_cause() & RCM_SRS1_SW) == 0) {
+	if (!knob_on() && (k22f_reset_cause() & RCM_SRS1_SW) == 0) {
 		k22f_reset();
 	}
 }
@@ -89,10 +98,10 @@ static int8_t volume(void)
 	return -1;	// the volume knob is analog, on the audio path
 }
 
-// The knob switch reads low for three polls in a row: the radio is being switched off
+// The knob switch reads the other level than at start-up for three polls in a row: the radio is being switched off
 static bool switch_on(void)
 {
-	if (!k22f_pin_read(PIN_POWER_SWITCH)) {
+	if (!knob_on()) {
 		if (off_count < SWITCH_SAMPLES) {
 			off_count++;
 		}
@@ -104,7 +113,7 @@ static bool switch_on(void)
 
 static void led(uint8_t which, bool on)
 {
-	k22f_pin_write(which == LED_RED ? PIN_LED_B : PIN_LED_A, on);
+	k22f_pin_write(which == LED_RED ? PIN_LED_RED : PIN_LED_GREEN, on);
 }
 
 const hal_power_t gd77_power = {

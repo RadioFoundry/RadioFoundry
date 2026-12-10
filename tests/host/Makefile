@@ -804,6 +804,16 @@ ambeVoiceCaptureTest: ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/a
 	$(CC) $(CFLAGS) -DCONFIG_VOICE_CAPTURE=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c \
 	      $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c
 
+# The signal meter's scale (core/ui/ui_meter.h)
+TESTS   += uiMeterTest
+uiMeterTest: uiMeterTest.c $(CORE)/ui/ui_meter.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ uiMeterTest.c
+
+run: run-uimeter
+run-uimeter: uiMeterTest
+	./uiMeterTest
+.PHONY: run-uimeter
+
 # The mic gain setting (core/radio/mic_gain.c): to the board's hook or to DMR's sample scaling, never both
 TESTS   += micGainTest
 micGainTest: micGainTest.c $(CORE)/radio/mic_gain.c $(CORE)/radio/mic_gain.h $(ROOT)/hal/hal_radio.h

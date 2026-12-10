@@ -506,13 +506,18 @@ bool storage_sector_write(uint32_t addr, const uint8_t *data)
 	put32(&h[8], crc);
 	put32(&h[12], storage_crc32(0, h, 12));
 	uint32_t check;
-	uint8_t done = 0;
-	if (er(j1) && wr(j1, data, STORAGE_SECTOR) && flash_crc(j1, STORAGE_SECTOR, 0, &check) && check == crc &&
-	    er(m->journal_addr) && wr(m->journal_addr, h, sizeof(h)) &&
-	    er(addr) && wr(addr, data, STORAGE_SECTOR) && same(addr, data, STORAGE_SECTOR) &&
+	uint8_t done = 0, step = 1;
+	// Steps, for stats.last_fail: 1 erase J1, 2 copy, 3 its check, 4 erase J0, 5 header, 6 erase the target,
+	// 7 program it, 8 its check, 9 done mark
+	if (er(j1) && ++step && wr(j1, data, STORAGE_SECTOR) && ++step &&
+	    flash_crc(j1, STORAGE_SECTOR, 0, &check) && check == crc && ++step &&
+	    er(m->journal_addr) && ++step && wr(m->journal_addr, h, sizeof(h)) && ++step &&
+	    er(addr) && ++step && wr(addr, data, STORAGE_SECTOR) && ++step && same(addr, data, STORAGE_SECTOR) && ++step &&
 	    wr(m->journal_addr + J_DONE, &done, 1)) {
 		stats.sector_writes++;
 		ok = true;
+	} else {
+		stats.last_fail = step;	// a failed operation is in errors already; a failed check only here
 	}
 	storage_unlock();
 	return ok;

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 EEPROM: a 24C512-class part at 0x50 on I2C bus A, shared with the AT1846S (docs/spec/hardware-gd77.md 6.3).
-// RadioFoundry only reads it: the factory calibration (6.4) and the radio's own logical codeplug space. Reads go in 64-byte
-// transactions so the AT1846S never waits long for the bus.
+// RadioFoundry reads the factory calibration (6.4) and the radio's own logical codeplug space, and writes only the
+// settings ring of a 1 MB part (storage_gd77.h). Reads go in 64-byte transactions and writes one page at a time, so the
+// AT1846S never waits long for the bus.
 #include "gd77.h"
 #include "storage_gd77.h"
 #include "cal_blocks_gd77.h"
@@ -39,6 +40,16 @@ bool gd77_eeprom_read(uint32_t addr, void *buf, uint32_t len)
 	return i2c_eeprom_read(&eeprom, addr, buf, len);
 }
 
+bool gd77_eeprom_write(uint32_t addr, const void *buf, uint32_t len)
+{
+	// The settings ring; with codeplug writes in place also J0 and the codeplug's bytes. The calibration, the rewrite
+	// pointer and everything else are never written (storage_gd77.h)
+	if (!gd77_eeprom_writable(addr, len)) {
+		return false;
+	}
+	return i2c_eeprom_write(&eeprom, addr, buf, len);
+}
+
 bool gd77_eeprom_present(void)
 {
 	return present;
@@ -70,9 +81,21 @@ bool gd77_logical_read(uint32_t logical, void *buf, uint32_t len)
 	return true;
 }
 
-// After the bus lock exists; before the radio is set up, so it can apply the calibration from the start
+// The blocks' copy in the NOR's first megabyte (GD77_CAL_NOR_ADDR), at the EEPROM addresses the loader asks for
+static bool cal_read_nor(void *ctx, uint32_t addr, void *buf, uint32_t len)
+{
+	(void)ctx;
+	return addr >= GD77_CAL_UHF_ADDR && gd77_flash_raw_read(addr - GD77_CAL_UHF_ADDR + GD77_CAL_NOR_ADDR, buf, len);
+}
+
+// After the bus lock exists; before the radio is set up, so it can apply the calibration from the start. The EEPROM's
+// blocks first; a radio with neither there has them in the NOR (measured on a GD-77 running the open firmware: the
+// EEPROM blank at 0x7C00, the blocks at NOR 0x8F000)
 void gd77_eeprom_init(void)
 {
 	present = i2c_eeprom_probe(&eeprom);
 	gd77_cal_load(cal_read, NULL);
+	if (gd77_cal_state(GD77_CAL_UHF) != CAL_BLOCK_OK && gd77_cal_state(GD77_CAL_VHF) != CAL_BLOCK_OK) {
+		gd77_cal_load(cal_read_nor, NULL);
+	}
 }

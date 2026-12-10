@@ -2,8 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 display: a UC1701 / ST7567-class 128x64 monochrome LCD on a write-only serial bus on port C (chip select PTC8,
 // reset PTC9, A0 PTC10, clock PTC11, data PTC12; docs/spec/hardware-gd77.md 7), reached through gd77_lcd_bus. The
-// controller driver is the shared one (drivers/display/st7567). The backlight on PTC4 is on or off; a build with
-// GD77_BACKLIGHT_PWM (bus_cfg.h) dims it with an FTM channel on the same pin instead (unverified pin mux).
+// controller driver is the shared one (drivers/display/st7567). The backlight on PTC4 is on or off unless
+// GD77_BACKLIGHT_PWM (bus_cfg.h, on by default) dims it with an FTM channel on the same pin (unverified on the radio).
 #include "gd77.h"
 #include "bus_cfg.h"
 #include "config.h"
@@ -52,15 +52,15 @@ static const st7567_bus_t bus = {
 };
 
 // Column offset 4 (132-column RAM, 128 visible) with the segment order reversed and the common order normal; bias 1/9,
-// electronic volume 0x11. Unverified on a radio: the orientation and contrast are the first things to check
-// (hardware-gd77.md 7). The regulator ratio isn't known; 4 is a starting value
+// electronic volume 0x1E, regulator ratio 4. Checked on a first radio (2026-12-06): 0x11 was too faint, 0x1A readable
+// but light; 0x1E is the owner's pick (hardware-gd77.md 7)
 static const st7567_t panel = {
 	.bus = &bus,
 	.col_offset = 4,
 	.seg_reverse = true,
 	.com_reverse = false,
 	.regulator = 4,
-	.contrast = 0x11,
+	.contrast = 0x1E,
 	.bias = 0,
 };
 

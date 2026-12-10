@@ -429,6 +429,65 @@ bool at1846s_tx_tail(at1846s_t *dev, bool on)
 	return at1846s_modify(dev, 0, 0x4E, TX_DCS_KEEP, dev->tx_tone == AT1846S_TONE_DCS_INV ? TX_DCS_INV : TX_DCS_NORMAL);
 }
 
+bool at1846s_tonegen_start(at1846s_t *dev, at1846s_tonegen_t *g, uint16_t hz, uint16_t high, uint16_t dev10)
+{
+	if (hz == 0) {
+		return at1846s_tonegen_stop(dev, g);
+	}
+	bool ok = true;
+	if (g->hz == 0) {
+		uint16_t v;
+		g->r59 = at1846s_read(dev, 0, 0x59, &v) ? v : 0;
+		g->r79 = at1846s_read(dev, 0, 0x79, &v) ? v : 0;
+		g->r3a = at1846s_read(dev, 0, 0x3A, &v) ? v : 0;
+		g->r7a = at1846s_read(dev, 0, 0x7A, &v) ? v : 0;
+	}
+	ok &= at1846s_write(dev, 0, 0x35, (uint16_t)(hz * 10u));		// tone1 = Hz x 10
+	if (high != 0) {
+		ok &= at1846s_write(dev, 0, 0x36, (uint16_t)(high * 10u));	// tone2 = Hz x 10
+	}
+	// Single tone mode (0x79 bits 15:14: direct, tone generator; 0x7A bit 14) sends tone1 and tone2 for as long as it
+	// is on
+	ok &= at1846s_write(dev, 0, 0x79, 0xC000);
+	ok &= at1846s_write(dev, 0, 0x59, (uint16_t)((dev10 << 6) | (g->r59 & 0x3Fu)));	// tone deviation
+	ok &= at1846s_modify(dev, 0, 0x7A, 0xBFFF, 0x4000);				// single tone enable
+	// voice_sel, 0x3A bits 14:12 = 001: TX the tone1 frequency, 011: tone1 and tone2. Bits 6:4 are squelch and
+	// sub-audio detect enables, not the voice source: left at 000 the voice source is nothing, an unmodulated carrier
+	ok &= at1846s_modify(dev, 0, 0x3A, 0x8FFF, high != 0 ? 0x3000 : 0x1000);
+	g->hz = hz;
+	return ok;
+}
+
+bool at1846s_tonegen_stop(at1846s_t *dev, at1846s_tonegen_t *g)
+{
+	if (g->hz == 0) {
+		return true;
+	}
+	bool ok = at1846s_modify(dev, 0, 0x3A, 0x8FFF, (uint16_t)(g->r3a & 0x7000u));	// voice source back
+	ok &= at1846s_write(dev, 0, 0x7A, g->r7a);
+	ok &= at1846s_write(dev, 0, 0x59, g->r59);
+	ok &= at1846s_write(dev, 0, 0x79, g->r79);
+	g->hz = 0;
+	return ok;
+}
+
+bool at1846s_tonegen_key(at1846s_t *dev, at1846s_tonegen_t *g, uint16_t dev10)
+{
+	if (g->hz == 0) {
+		return false;
+	}
+	return at1846s_write(dev, 0, 0x59, (uint16_t)((dev10 << 6) | (g->r59 & 0x3Fu)));
+}
+
+bool at1846s_tonegen_retune(at1846s_t *dev, at1846s_tonegen_t *g, uint16_t hz)
+{
+	if (g->hz == 0 || hz == 0) {
+		return false;
+	}
+	g->hz = hz;
+	return at1846s_write(dev, 0, 0x35, (uint16_t)(hz * 10u));
+}
+
 bool at1846s_set_rx_tone(at1846s_t *dev, at1846s_tone_t type, uint16_t value)
 {
 	bool ok;

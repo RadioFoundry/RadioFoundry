@@ -215,7 +215,7 @@ static void test_invalid(void)
 	memset(b, 0xFF, sizeof b);
 	CHECK(!gd77_cal_convert(b, 446000000u, &p) && !p.valid && !p.rx_valid);
 	block(b, 4000, 4700, 4000, 4700);
-	b[0x66] = 0x10;		// id 0x50 byte 2 at the check's limit
+	b[0x66] = 0x80;		// id 0x50 byte 2 at the check's limit (the conversion's)
 	CHECK(!gd77_cal_convert(b, 446000000u, &p) && !p.valid && !p.rx_valid);
 }
 

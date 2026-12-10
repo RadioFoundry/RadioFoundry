@@ -17,6 +17,10 @@
 #ifndef CONFIG_GD77_TX
 #define CONFIG_GD77_TX		0
 #endif
+// The bench cap on the transmit drive, percent of the low power drive (config.mk); 100 is none
+#ifndef CONFIG_GD77_TX_DRIVE_PCT
+#define CONFIG_GD77_TX_DRIVE_PCT	100
+#endif
 // The HR_C6000 voice port on SPI1 (PTB10, PTB11, PTB16, PTB17); 0: page 3 over the configuration port instead
 #ifndef GD77_VSPI_ON_SPI1
 #define GD77_VSPI_ON_SPI1	1
@@ -36,6 +40,7 @@ extern const hal_vocoder_t gd77_vocoder;	// vocoder_gd77.c, with CONFIG_DMR
 // PCM to the speaker (beeps, DMR voice) on top of the FM squelch request: radio_gd77.c combines the two. Callable
 // from the audio and radio tasks
 void gd77_speaker_pcm(bool on);
+bool gd77_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);	// CHIP_REG, debug link builds
 typedef struct {
 	bool running;
 	uint32_t blocks;	// 20 ms blocks handed to the callback
@@ -57,6 +62,19 @@ bool i2c_a_write(uint8_t addr7, const uint8_t *data, uint32_t n);
 bool i2c_a_write_read(uint8_t addr7, const uint8_t *w, uint32_t wn, uint8_t *r, uint32_t rn);
 // From the modem interrupts only: one write, false at once when a task-level transaction is on the wire
 bool i2c_a_write_isr(uint8_t addr7, const uint8_t *data, uint32_t n);
+// The EEPROM at a faster clock while the radio is down: on from board init, off at radio init (before the AT1846S's
+// soft reset), so the RF chip never sees the faster clock once set up
+void gd77_i2c_a_boot_fast(bool on);
+// Bytes moved over the EEPROM and the data flash and the time it took, since
+// reset (now) and up to radio init (boot): the debug link's bus.io / bus.io_boot
+typedef struct {
+	uint32_t ee_bytes, ee_ms, nor_bytes, nor_ms;
+} gd77_bus_io_t;
+void gd77_bus_io(gd77_bus_io_t *now, gd77_bus_io_t *boot);
+// The EEPROM's 400 kHz loop (fastbus_gd77.c), used until radio init once a read both ways matched; gd77_bus_fast: 0 not
+// tried, 1 in use, 2 check failed, 3 built off
+extern const i2c_bus_t gd77_ee_fast_bus;
+uint8_t gd77_bus_fast(void);
 // The HR_C6000 configuration port on SPI0: CS low, header, data, CS high
 void gd77_c6k_bus_init(void);
 bool gd77_c6k_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const uint8_t *tx, uint8_t *rx, uint16_t len);
@@ -71,15 +89,20 @@ uint16_t gd77_adc_raw(uint8_t ch);	// the last reading of ADC_CH_BATTERY, _DP2 o
 bool gd77_backlight_pwm(void);		// the backlight runs on the FTM channel (GD77_BACKLIGHT_PWM)
 
 // --- Data flash (flash_gd77.c) ---
+bool gd77_flash_status(uint8_t *s1, uint8_t *s2);	// the NOR's status registers 1 and 2 (write protection)
 uint32_t gd77_flash_jedec(void);	// manufacturer << 16 | device, 0 when nothing answered
 uint32_t gd77_flash_refusals(void);	// erases and programs refused outside RadioFoundry's areas
 // Any part of the chip, the first megabyte included (read only: diagnostics, the logical space below)
 bool gd77_flash_raw_read(uint32_t addr, void *buf, uint32_t len);
+void gd77_flash_late_init(void);	// codeplug writes in place on or off; after gd77_eeprom_init
+bool gd77_flash_codeplug_writes(void);	// whether codeplug writes in place are on
 
 // --- EEPROM and calibration (eeprom_gd77.c, cal_blocks_gd77.h) ---
 void gd77_eeprom_init(void);		// probe, then load the calibration; after gd77_i2c_init
 bool gd77_eeprom_present(void);
 bool gd77_eeprom_read(uint32_t addr, void *buf, uint32_t len);
+// Only inside the settings ring of a 1 MB part (GD77_EEPROM_SETTINGS, storage_gd77.h); false anywhere else
+bool gd77_eeprom_write(uint32_t addr, const void *buf, uint32_t len);
 // The radio's own logical codeplug space across both chips (storage_gd77.h), read only
 bool gd77_logical_read(uint32_t logical, void *buf, uint32_t len);
 

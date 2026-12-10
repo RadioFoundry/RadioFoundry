@@ -46,6 +46,59 @@ bool k22f_usb_trim_error(void)
 	return (USB0_CLK_RECOVER_INT_STATUS & USB_CLK_RECOVER_OVF_ERROR) != 0;
 }
 
+// TinyUSB's ci_fs driver has no dcd_deinit, and the stack's weak one fails: tud_deinit then stopped after the pull-up
+// went off, the stack still counted as running, so the next tusb_init did nothing and a reattach (usb_device.c) left
+// the radio off the bus for good (bench radio, 2026-12-08). This one stops the controller as a reset leaves it; the
+// stack's tud_deinit has already masked its interrupt, and dcd_init sets it up again from here
+#define USB0_USBTRC0		K22F_REG8(USB0_BASE + 0x10C)
+#define USB_USBTRC0_USBRESET	0x80u
+
+bool dcd_deinit(uint8_t rhport);
+bool dcd_deinit(uint8_t rhport)
+{
+	(void)rhport;
+	NVIC_DisableIRQ(USB0_IRQn);
+	USB0_USBTRC0 |= USB_USBTRC0_USBRESET;	// clears itself once the controller is in reset state
+	for (uint32_t i = 0; i < 100000u && (USB0_USBTRC0 & USB_USBTRC0_USBRESET); i++) {
+	}
+	NVIC_ClearPendingIRQ(USB0_IRQn);
+	return true;
+}
+
+// The stuck-IN snapshot (usb_port.h): the buffer descriptor table (where BDT_PAGE1-3 point; TinyUSB's ci_fs driver
+// keeps its endpoint states right after it, 8 bytes each by [endpoint][out, in]) for endpoint 1 both ways, then the
+// controller's registers. Words: IN even head, addr, IN odd head, addr, IN state, IN length | remaining << 16, OUT
+// even head, OUT odd head, OUT state, OUT length | remaining << 16, ENDPT1, CTL, STAT, ISTAT | INTEN << 8 | ERRSTAT
+// << 16, the USB0 interrupt's NVIC enable | pending << 1
+uint8_t usb_port_snapshot(uint32_t *out, uint8_t max)
+{
+	if (max < 15u) {
+		return 0;
+	}
+	const uintptr_t bdt = ((uintptr_t)(USB0_BDTPAGE1 & 0xFEu) << 8) | ((uintptr_t)USB0_BDTPAGE2 << 16) |
+			      ((uintptr_t)USB0_BDTPAGE3 << 24);
+	const volatile uint32_t *b = (const volatile uint32_t *)bdt;
+	const volatile uint32_t *ep = (const volatile uint32_t *)(bdt + 512u);
+	uint32_t s = k22f_irq_save();
+	out[0] = b[12];		// bdt[1][IN][even]: (1 * 2 + 1) * 2 descriptors of 2 words in
+	out[1] = b[13];
+	out[2] = b[14];		// odd
+	out[3] = b[15];
+	out[4] = ep[6];		// endpoint[1][IN]: (1 * 2 + 1) entries of 2 words in
+	out[5] = ep[7];
+	out[6] = b[8];		// bdt[1][OUT][even] head
+	out[7] = b[10];		// odd head
+	out[8] = ep[4];		// endpoint[1][OUT]
+	out[9] = ep[5];
+	out[10] = USB0_ENDPT(1);
+	out[11] = USB0_CTL;
+	out[12] = USB0_STAT;
+	out[13] = (uint32_t)USB0_ISTAT | ((uint32_t)USB0_INTEN << 8) | ((uint32_t)USB0_ERRSTAT << 16);
+	out[14] = (uint32_t)NVIC_GetEnableIRQ(USB0_IRQn) | ((uint32_t)NVIC_GetPendingIRQ(USB0_IRQn) << 1);
+	k22f_irq_restore(s);
+	return 15;
+}
+
 void USB0_IRQHandler(void)
 {
 	tud_int_handler(0);

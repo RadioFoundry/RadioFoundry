@@ -1899,7 +1899,9 @@
     "spi_floor": 1048576
    },
    "build_options": [],
-   "cps_radio_types": []
+   "cps_radio_types": [
+    0
+   ]
   },
   "md380": {
    "id": "md380",
