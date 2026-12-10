@@ -3840,6 +3840,11 @@ msgid "Volume"
 msgstr "音量"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HANDSET_SPK"
+msgid "Hand mic speaker"
+msgstr "手咪扬声器"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KEY_TONES"
 msgid "Key tones"
 msgstr "按键音"

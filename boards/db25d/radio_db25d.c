@@ -225,6 +225,7 @@ static void volume_apply(void);
 
 static volatile bool pcm_on;	// the modem plays CPU samples (a beep, DMR voice): db25d_speaker_pcm()
 static volatile bool warm_on;	// the core's amplifier hang (hal_audio_t.speaker_warm): the amplifier on, the source muted
+static volatile uint8_t spk_outputs;	// Settings > Sound > Hand mic speaker (hal_radio_t.speaker_select): SPK_OUT_*
 
 // PTC18 picks what the speaker amplifier hears (3.3): high for the main chip's AF (FM), low for the modem's line out
 // (DMR voice and beeps, as the stock firmware's call start and beeps do)
@@ -237,21 +238,26 @@ static void speaker_source(void)
 // squelch path (the radio core leaves the speaker to the PCM stream), so without the PCM term a call played silently.
 // Volume step 0 keeps the amplifier off: the line out's least gain (-31 dB) isn't silent.
 // Off: the amplifier first, so the source switch isn't heard; on: the source first. Warm (the amplifier hang) keeps
-// the amplifier on with the source muted: its enable pops (3.3), so within the hang a beep or call adds no pop
+// the amplifier on with the source muted: its enable pops (3.3), so within the hang a beep or call adds no pop.
+// The hand mic speaker's enable goes with the body one: on the radio it is silent unless PTA24 is low as well, so it
+// is switched in the same two places and pops no more often than the body speaker does (3.3)
 static void speaker_pins(void)
 {
 	bool allowed = !(transmitting && mode != RADIO_MODE_DMR) && !vol_muted;
 	bool on = (audio_open || pcm_on) && allowed;
 	bool amp = (on || warm_on) && allowed;
+	bool handset = (spk_outputs & SPK_OUT_HANDSET) != 0;
 	uint32_t s = hrc_irq_save();	// also called from the audio task (db25d_speaker_pcm): the pin writes are read-modify-write
 	if (!amp) {
 		hrc_pin_write(PIN_SPK_BODY, true);
+		hrc_pin_write(PIN_SPK_MIC, true);
 	}
 	speaker_source();
 	hrc_pin_write(PIN_SPK_SOURCE, !on);
 	hrc_pin_write(PIN_MIC_PATH, on);
 	if (amp) {
 		hrc_pin_write(PIN_SPK_BODY, false);
+		hrc_pin_write(PIN_SPK_MIC, !handset);
 	}
 	hrc_irq_restore(s);
 }
@@ -263,6 +269,18 @@ void db25d_speaker_pcm(bool on)
 		speaker_pins();
 	}
 }
+
+#if CONFIG_SPEAKER_SELECT
+// Settings > Sound > Hand mic speaker (radio/speaker_out.h): the speaker in the hand microphone, on RJ-45 pin 8,
+// plays beside the body speaker. Checked on the owner's radio 2026-12-10: with PTA24 low, PTA15 low adds the hand mic
+// speaker and PTA15 high leaves the body speaker alone; PTA15 low with PTA24 high is silent, so the body speaker's
+// enable gates both (3.3)
+static void speaker_select(uint8_t outputs)
+{
+	spk_outputs = outputs;
+	speaker_pins();		// a sound already playing moves without a gap
+}
+#endif
 
 #if CONFIG_DMR
 static void speaker_warm(bool on)
@@ -512,6 +530,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	db25d_main_af(DB25D_AF_MUTE);
 	hrc_pin_write(PIN_SPK_SOURCE, true);
 	hrc_pin_write(PIN_SPK_BODY, true);
+	hrc_pin_write(PIN_SPK_MIC, true);	// both enables high with the audio off (3.3); speaker_pins() puts it back
 	hrc_pin_write(PIN_MIC_PATH, false);
 	// RX paths off (PTA23 stays high until the PA is selected)
 	hrc_pin_write(PIN_RX_FRONT_END, false);
@@ -738,8 +757,8 @@ static void status(radio_status_t *st)
 	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type, mode != RADIO_MODE_DMR && !transmitting);
 }
 
-// The stock audio-on and audio-off steps (hardware-db25d.md 3.3) with the body speaker only. The mic speaker stays off:
-// its pin low also darkens the backlight
+// The stock audio-on and audio-off steps (hardware-db25d.md 3.3). The body speaker always plays; the hand mic
+// speaker follows Settings > Sound > Hand mic speaker (speaker_select)
 static void audio(bool on)
 {
 	audio_open = on;
@@ -831,6 +850,10 @@ const hal_radio_t db25d_radio = {
 #endif
 	.status = status,
 	.audio = audio,
+#if CONFIG_SPEAKER_SELECT
+	.speaker_outputs = SPK_OUT_HANDSET,	// the hand microphone's speaker (3.3)
+	.speaker_select = speaker_select,
+#endif
 	.volume = volume,
 	.volume_pcm = true,	// the modem's line out gain scales DMR voice and beeps (vol_dac)
 	.volume_db10 = volume_db10,

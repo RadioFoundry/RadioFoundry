@@ -6823,6 +6823,10 @@ static const tr_id_t n_sigout_local[] = { TRN(VALUE_DEFAULT, "Default"), TRN(VAL
 
 static const set_item_t s_sound[] = {
 	NUMBER(TRN(TITLE_VOLUME, "Volume"), "speaker loudness", UI_SET_VOLUME, 0, RADIO_VOLUME_MAX, 1, NULL),
+#if CONFIG_SPEAKER_SELECT
+	TOGGLE(TRN(SET_LABEL_HANDSET_SPK, "Hand mic speaker"), "speaker mic handset hand microphone external",
+	       UI_SET_HANDSET_SPK),
+#endif
 	TOGGLE(TRN(SET_LABEL_KEY_TONES, "Key tones"), "beep", UI_SET_KEY_TONES),
 	NUMBER(TRN(SET_LABEL_TONE_VOLUME, "Tone volume"), NULL, UI_SET_TONE_VOLUME, 0, 10, 1, NULL),
 	TOGGLE(TRN(SET_LABEL_TALK_PERMIT_TONE, "Talk permit tone"), NULL, UI_SET_TALK_PERMIT),
@@ -7123,6 +7127,10 @@ static bool set_hidden(const set_item_t *s)
 		return !(feats() & UI_FEAT_VOLUME);	// a knob sets the volume on the other radios
 	if (s->type != ST_ACTION && s->id == UI_SET_KNOB_WHEN_LOCKED)
 		return !(feats() & UI_FEAT_VOLUME_KNOB);	// only where the MCU reads the knob
+#if CONFIG_SPEAKER_SELECT
+	if (s->type != ST_ACTION && s->id == UI_SET_HANDSET_SPK)
+		return !(feats() & UI_FEAT_SPEAKER_SELECT);	// only a radio with a speaker besides its own
+#endif
 	if (s->type != ST_ACTION && s->id == UI_SET_BCAST_STEP)
 		return !(feats() & UI_FEAT_BCAST);
 #if CONFIG_RX_EXT

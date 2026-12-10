@@ -123,7 +123,7 @@ the radio stopped before the display was lit, until a power cycle; that fault is
 | PTA17 (17) | Unused, set high at init |
 | PTB0, PTB1 (32, 33) | Status LEDs, high = on: PTB0 green, PTB1 red (measured) |
 | PTB14, PTB15 (46, 47) | Audio path selects: audio on = PTB14 high, PTB15 low; off = PTB14 low, PTB15 high |
-| PTA15, PTA24 (15, 24) | Speaker enables, low = on: PTA24 the body speaker, PTA15 the mic speaker. Both high when audio is off. IO_DIPLEX1 bits 11 and 12 set (GPIO). **PTA15 low also darkens the LCD backlight** on the owner's radio, so RadioFoundry keeps it high and drives the body speaker only (measured) |
+| PTA15, PTA24 (15, 24) | Speaker enables, low = on: PTA24 the body speaker, PTA15 the hand mic speaker (RJ-45 pin 8). Both high when audio is off. IO_DIPLEX1 bits 11 and 12 set (GPIO) for PTA24; PTA15 is also PWM0's pad, so `io_init` sets IO_DIPLEX0 bit 17 to keep it a GPIO whatever the loader left. **PTA24 low is needed for either speaker**: PTA15 low alone, with PTA24 high, is silent, so the body speaker's enable gates both. The bring-up (#57) recorded PTA15 low darkening the backlight; re-measured 2026-12-10 on the owner's radio it does not, at any brightness (measured, 3.3a) |
 | PTC18 (82) | Speaker source: high next to every main-chip AF on and side tone (analog squelch open, tone burst), low for the modem's audio (DMR call start, beeps, call end). Taken to select the main chip's AF (high) or the modem's line out (low) for the amplifier. RadioFoundry drives it low in DMR, high otherwise |
 | PTA19 (19) | FM broadcast audio enable |
 | ADC 2 | Board ID: display bus mode |
@@ -149,6 +149,32 @@ after a key, PTT, reception or beep, PTA24 stays low with the source muted (PTB1
 calls in that time play without the enable's pop. Only the first sound after a quiet spell still pops. On the radio
 the debug link's `beep.warm` went to 1 on a key and on a beep and back to 0 after 5 s, and the warm beeps carried no
 pop at the amplifier's turn-on (measured; `test_speaker_beeps`, a microphone at the speaker).
+
+### 3.3a Hand microphone speaker
+
+The speaker in a speaker microphone is on RJ-45 pin 8, enabled by PTA15 low. Settings > Sound > Hand mic speaker
+turns it on beside the body speaker (`hal_radio_t.speaker_select`, [radio-features.md](radio-features.md) 4.2a); off
+is the default and the behavior of every build before it. The board switches PTA15 in `speaker_pins()` next to
+PTA24, so it follows the amplifier hang and pops no more often than the body speaker does.
+
+Measured on the owner's radio 2026-12-10, FM squelch opened with the monitor key, a speaker microphone in the front
+RJ-45 and the programming cable in the side jack:
+
+| PTA24 | PTA15 | Heard |
+|---|---|---|
+| low | high | the body speaker only |
+| low | low | both, the hand mic speaker loud |
+| high | low | nothing |
+| high | high | nothing |
+
+So PTA15 adds the hand mic speaker and never moves the audio: with both low both play, and there is no pin known to
+mute the body speaker, so "hand mic only" is not offered.
+
+**The backlight.** The bring-up left this speaker off because PTA15 low was recorded as darkening the LCD backlight
+(#57). It does not on the owner's radio: with the backlight held on as a static GPIO at full (IO_DIPLEX0 bit 18 set,
+PTA16 high) PTA15 low changed nothing, and with PWM1 driving PTA16 the duty made no difference to the brightness
+either, from 10 % to 90 %. The pad's mux was already a GPIO (IO_DIPLEX0 read 0x800FF1E0, bit 17 set), so the GPIO
+writes always reached the pin (measured). Whether another radio of this model behaves differently is not known.
 
 The front keys are power (PTB12), P1, P2, P3, VOL/SQL, TONE/T.SEL, B/E and the encoder push; there's no separate
 Menu/OK key (measured). Their matrix positions, found by pressing each key on the radio, with the key code the vendor firmware uses
@@ -1066,6 +1092,7 @@ State on a radio:
 | Power | No battery (`CAP_NO_BATTERY`): a mobile on a fixed 13.8 V supply with no supply reading (3.3). The core shows no battery icon, percentage, Battery saver or Low battery warning setting, and has no battery monitor, so it never warns or refuses to transmit for the battery. `hal_power_t` has no `battery_mv` or `battery_pct`. The diagnostics page shows the raw ADC channels |
 | Keys | Matrix and encoder positions checked on the radio. VOL/SQL is `ACT_VOLUME`: the volume screen, then the encoder (`radio-features.md` 4.2) |
 | Volume | No knob (`hal_power_t.volume()` is -1): the stored step (0..16) goes to `hal_radio_t.volume()` and sets the BK4819 AF DAC gain (3.3) for FM and the HR_C7000 line out gain for DMR voice and beeps; the debug link sets it too (op 30). Checked on the radio in FM: the steps change the level and step 0 is silent. DMR: not yet checked on the radio |
+| Hand mic speaker | `CONFIG_SPEAKER_SELECT` (default on): Settings > Sound > Hand mic speaker adds the speaker microphone's speaker (PTA15) to the body speaker's (3.3a). Off by default. Heard on the owner's radio in FM; the volume is the one speaker volume, which has no separate step for this output |
 | Storage | `CONFIG_NAND_STORAGE` (on): settings kept in NAND blocks 1920-1951 through `drivers/flash/nand_sectors` (6.6). On the owner's radio the region mounted clean (no foreign data, no bad blocks) and the VFO frequency survived a chip reset |
 | Codeplug over the cable | `CONFIG_CPS_OPENFW` (on): the open-firmware CPS on the host link (UART1, 115200) over the codeplug areas of 6.6, at the STM32 radios' addresses (EEPROM part at 0, flash part at 0x20000, no `--offset`). Radio info reports type 6; no MCU ROM or flash security register area; no calibration window. `tools/cps_client.py --port /dev/ttyUSB1 read / write / verify`, qdmr should work as well (not tried). The channels and zones come from the stored codeplug (`core/codeplug`), which the radio re-reads at the end of a session. Host-tested on a simulated NAND with power cuts; read, write and verify run on the owner's radio (read 63 s, write 76 s). `CONFIG_APRS_RX` and `CONFIG_APRS_IGATE` are off (no FM receive PCM on this radio) |
 | Codec | Profiles for three 018 vendor firmware files and the 020 program flash read (8); `make` merges one into `rfoundry_db25d_codec.bin` when its file is in `codecs/`. On the owner's radio (2026-10-19), with the code moved to the codec window: the 020 read and the 2024-09-23 file each give VERSION `codec=db25d-020` / `db25d-2409` and decode a bench voice call with every one of its 234 AMBE frames |
