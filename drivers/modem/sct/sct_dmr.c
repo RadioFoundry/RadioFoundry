@@ -111,6 +111,7 @@ static struct {
 		uint8_t lc[LC_BYTES];	// its LC
 		uint32_t next_ms;
 		uint32_t hold_ms;	// none reported before this: after a header, until the next one is clearly not coming
+		uint32_t lc_ms;		// the chip last reported its header or an LC of it
 	} rv[2];
 	uint32_t counter;	// burst counter for event args, never 0
 	uint32_t now;
@@ -123,6 +124,7 @@ static struct {
 	bool cr_late;		// a carrier came up SCT_DMR_CR_LATE_MS or more after it: lost, then ready
 	uint32_t cr_due;
 	uint32_t cr_heard;	// the chip last reported a sync, a slot or a frame, or CARRIER_READY last said ready
+	uint32_t cr_check;	// a re-arm during a call went out then (never 0): the call ends unless reported again
 
 	uint8_t option[5];	// DMR_CALL_OPTION: the port's, unless a bench poke changed a byte
 
@@ -274,12 +276,36 @@ static bool carrier_restart(void)
 	return true;
 }
 
+// Every call the chip plays: nothing of it (header or LC) reported for ms
+static bool call_quiet(uint32_t ms)
+{
+	for (uint8_t i = 0; i < 2; i++)
+		if (s.rv[i].on && (int32_t)(s.now - s.rv[i].lc_ms) < (int32_t)ms)
+			return false;
+	return true;
+}
+
 // CARRIER_READY when the board's value differs from the chip's, in receive only. After a transmission, nothing until
 // the receiver has settled, then the port's rx_ready (the chip calibrates on what it hears from there)
 static void carrier_step(void)
 {
 	if (!s.running || s.tx != TX_IDLE)
 		return;
+	bool call = s.rv[0].on || s.rv[1].on;
+	if (s.cr_check != 0 && (int32_t)(s.now - s.cr_check) >= SCT_DMR_CR_CALL_CHECK_MS) {
+		// The re-arm below: a real call is reported again (a late entry), one set up on noise isn't
+		bool again = false;
+		for (uint8_t i = 0; i < 2; i++)
+			again |= s.rv[i].on && (int32_t)(s.rv[i].lc_ms - s.cr_check) >= 0;
+		s.cr_check = 0;
+		if (call && !again) {
+			rx_voice_clear();
+			emit(DMR_EV_SYNC_LOST, s.ts, next_counter(), NULL);
+			s.sync = DMR_SYNC_NONE;
+			s.st.rx_calls_noise++;
+			call = false;
+		}
+	}
 	if (s.cr_settling) {
 		if ((int32_t)(s.now - s.cr_due) < 0)
 			return;
@@ -294,7 +320,15 @@ static void carrier_step(void)
 		if (carrier_restart())
 			s.cr_late = false;
 		return;
-	} else if (s.cr_used && s.cr_want != 0 && s.cr_sent == s.cr_want && !s.rv[0].on && !s.rv[1].on &&
+	} else if (s.cr_used && s.cr_want != 0 && s.cr_sent == s.cr_want && call && s.cr_check == 0 &&
+		   call_quiet(SCT_DMR_CR_CALL_REARM_MS)) {
+		// A call playing this long with nothing of it from the chip, which says nothing during a call: on a board
+		// whose carrier reading stood on noise, a call the chip set up on noise ran for hours and left it deaf
+		// (2026-12-10). Lost, then ready: a real call comes back as a late entry, checked above
+		if (carrier_restart())
+			s.cr_check = s.now | 1u;
+		return;
+	} else if (s.cr_used && s.cr_want != 0 && s.cr_sent == s.cr_want && !call &&
 		   (int32_t)(s.now - s.cr_heard) >= SCT_DMR_CR_REARM_MS) {
 		// Ready this long and the chip heard nothing: it may have set itself up on what it heard when ready went out
 		// (modem-sct.md 3) and miss a call that came later
@@ -769,6 +803,7 @@ static void rx_voice_start(uint8_t slot, int8_t ts)
 	// count again, were too many too. The ones due by then go together. The embedded LC path sets its own times
 	s.rv[slot].next_ms = s.now + SCT_DMR_SLOT_MS + SCT_DMR_SLOT_MS / 2;
 	s.rv[slot].hold_ms = s.now + SCT_DMR_HDR_HOLD_MS;
+	s.rv[slot].lc_ms = s.now;
 }
 
 static void rx_frame(const uint8_t *f, uint8_t flen)
@@ -802,8 +837,10 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			return;
 		uint8_t slot = b.ts == 2 ? 1 : 0;
 
-		if (embedded && s.rv[slot].on && memcmp(data, s.rv[slot].lc, LC_BYTES) == 0)
+		if (embedded && s.rv[slot].on && memcmp(data, s.rv[slot].lc, LC_BYTES) == 0) {
+			s.rv[slot].lc_ms = s.now;
 			return;	// the running call's own LC from a superframe: nothing new
+		}
 		// An LC after an FEC error starts no call and isn't kept as the call's: the stack takes no LC with its CRC
 		// failed, and kept, it would hold back the chip's next report of the same LC as a repeat, so the call would
 		// never show. A superframe's is dropped; a header goes to the stack with its CRC failed, and the call
@@ -822,6 +859,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		memcpy(b.lc, data, LC_BYTES);
 		b.lc_valid = true;
 		memcpy(s.rv[slot].lc, data, LC_BYTES);
+		s.rv[slot].lc_ms = s.now;
 		if (embedded) {
 			// To the stack the next voice burst, with the LC embedded as a burst modem reports it, so the call is
 			// taken as a late entry (a header here was a call heard from its start). A late entry's LC came with

@@ -133,7 +133,13 @@ transmitting counts as lost. Once ready has stood for `SCT_DMR_CR_REARM_MS` (2 s
 slot found, frame or color code) and no call playing, the engine sends lost and then ready again: the chip seems to
 set itself up on what it hears when ready goes out (below), and a ready sent on noise left it deaf to a later call
 until a transmission. The chip says nothing during a call it plays, so only the board's loss ends one, and a board
-still reports its carrier. A board that never calls it gets no CARRIER_READY and sets bit 6. The chip's squelch then
+still reports its carrier. A carrier reading that stands on noise never says lost, though, and the chip, set up on
+noise, can report a call that isn't there: on an AT-D578UV one ran from 01:00 to 07:00 (2026-12-10), its paced voice
+bursts on color code 0, and the chip heard nothing else, the net's data and a real call included. So a call with no
+header or LC of it from the chip for `SCT_DMR_CR_CALL_REARM_MS` (30 s) gets lost, then ready too: a real one is
+reported again as a late entry (its LC within a superframe or two); one not reported within
+`SCT_DMR_CR_CALL_CHECK_MS` (1.5 s) ends with sync lost (`rx_calls_noise`). A real call longer than 30 s loses a
+superframe or so of voice at each such re-arm. A board that never calls it gets no CARRIER_READY and sets bit 6. The chip's squelch then
 works with SQ_LEVEL's thresholds, its defaults unless the board sends its own.
 
 After a transmission the chip looks for sync only once CARRIER_READY says ready, and a direct-mode reply (a link ACK,
