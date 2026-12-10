@@ -1111,17 +1111,22 @@ static void rx_embedded(const dmr_burst_t *b, uint32_t now)
 	if (dmr_lc_is_voice(b->lc)) {
 		if (memcmp(b->lc, s.call_lc, DMR_LC_BYTES) != 0) {
 #if CONFIG_DMR_COLD_ACQ
-			// LC bytes 3 through 8 hold the destination and source IDs.
-			if (s.rx_cold_raw &&
-			    (flco != (s.call_lc[0] & 0x3F) ||
-			     memcmp(b->lc + 3, s.call_lc + 3, DMR_LC_BYTES - 3) != 0)) {
+			if (s.rx_cold_raw) {
+				dmr_lc_t active, candidate;
+				dmr_lc_unpack(s.call_lc, &active);
+				dmr_lc_unpack(b->lc, &candidate);
+				if (active.src != candidate.src || active.dst != candidate.dst ||
+				    active.flco != candidate.flco) {
 #if DMR_RX_TRACE
-				if (!s.rx_cold_guard_logged) {
-					dlog("cle guard ts%d", b->ts);
-					s.rx_cold_guard_logged = true;
-				}
+					if (!s.rx_cold_guard_logged) {
+						dlog("cle guard ts%d %u>%u held %u>%u", b->ts,
+						     (unsigned)candidate.src, (unsigned)candidate.dst,
+						     (unsigned)active.src, (unsigned)active.dst);
+						s.rx_cold_guard_logged = true;
+					}
 #endif
-				return;
+					return;
+				}
 			}
 #endif
 			rx_lc(b->lc, b, true, now);	// a new talker without a header (repeater)
