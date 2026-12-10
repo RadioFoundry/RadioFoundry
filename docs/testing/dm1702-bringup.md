@@ -365,16 +365,16 @@ The HackRF replaying an FM recording (2 s with 100 Hz CTCSS, the first second si
   amplifier (the speaker line, or the microphone hearing the speaker); loud speech gave about 20. VOX stays out.
 - The flash stub: the stub's host tools (`stub/f4stub.py`, the web flasher's `f4stub.js`) took 0x0800C000 as every
   radio's application base and sector 3 as the commit sector. They now take the base from the board's record and commit
-  in the sector it starts, sector 2 here (self-tests for a sector 2 board in both). The board record: id 6, SPI1 mode
-  0 at 4.5 MHz, the `PIN_FLASH_*` pins, the 8 MHz crystal, base 0x08008000; `HSE_VALUE` is 8000000 now, with the PLL
-  plan the measuring start-up chose (M 8, N 336, P 2, Q 7). On the radio (b39883ba, flashed through the vendor update):
-  USB and the debug link up on the fixed clock. `stubtool.py --rfoundry-enter --board dm1702 --progmem` loaded the stub
-  over the debug link (USB adopted), took the record (SPI flash 16 MB, JEDEC ef4018) and read the 1 MB program flash in
-  5 s, the application byte for byte the flashed image. `rfoundry flash --route stub`, no keys held: an image differing
-  in one constant (`BATT_DIV_X1000` 3067) went in with 3 sectors written, 5 unchanged, verified by CRC, in 5 s, and the
-  board view showed `div_x1000=3067` after the restart; the normal image back the same way (4 s, 3066). Not known:
-  whether the vendor bootloader stays in its update mode with the commit word erased (an install cut short); # at
-  power-on reaches it either way.
+  in the sector it starts, sector 2 here (self-tests for a sector 2 board in both). The board record: id 6 (8 since
+  2026-12-10, when the AT-D578UV took 6), SPI1 mode 0 at 4.5 MHz, the `PIN_FLASH_*` pins, the 8 MHz crystal, base
+  0x08008000; `HSE_VALUE` is 8000000 now, with the PLL plan the measuring start-up chose (M 8, N 336, P 2, Q 7). On the
+  radio (b39883ba, flashed through the vendor update): USB and the debug link up on the fixed clock. `stubtool.py
+  --rfoundry-enter --board dm1702 --progmem` loaded the stub over the debug link (USB adopted), took the record (SPI
+  flash 16 MB, JEDEC ef4018) and read the 1 MB program flash in 5 s, the application byte for byte the flashed image.
+  `rfoundry flash --route stub`, no keys held: an image differing in one constant (`BATT_DIV_X1000` 3067) went in with 3
+  sectors written, 5 unchanged, verified by CRC, in 5 s, and the board view showed `div_x1000=3067` after the restart;
+  the normal image back the same way (4 s, 3066). Not known: whether the vendor bootloader stays in its update mode with
+  the commit word erased (an install cut short); # at power-on reaches it either way.
 
 ## Voice prompts (2026-11-22)
 

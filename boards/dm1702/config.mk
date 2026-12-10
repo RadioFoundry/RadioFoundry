@@ -17,9 +17,13 @@ BOARD_REQUIRED += FM
 MAXIMAL_VARS := LTO=1
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_ZH LANG_DEFAULT_ZH
 
+# voice prompts: the flash map has a voice area (flash_dm1702.c; docs/spec/voice-prompts.md)
+CONFIG_VOICE_PROMPTS ?= y
+
 # What the hardware can't do
 BOARD_UNSUPPORTED += FONT_XL	# the 160 px panel is too small for the large font (it is for 240 px and wider; hardware-dm1702.md 6)
 BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is a 16 MB SPI NOR (hardware-dm1702.md 3)
+BOARD_UNSUPPORTED += BT_PTT	# no Bluetooth module
 
 # Not known yet whether the radio has the part: board.toml [hardware] unconfirmed says what is missing
 CONFIG_AM_RX ?= n

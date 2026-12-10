@@ -293,7 +293,7 @@ Read 0x51 and 0x5F (and 0x52 already read):
 | sync class | 0x51 bits 1-0 | 0 none (EMB report), 1 voice, 2 data, 3 RC |
 | data type / voice burst | 0x51 bits 7-4 | data: the ETSI data type 0..15. voice: low 3 bits 1..6 = A..F |
 | CRC error | 0x51 bit 2 | for voice it reflects the EMB / embedded checks; for data the burst CRC |
-| PI | 0x51 bit 3 | the privacy indicator; bursts with it set are dropped by the voice path |
+| PI | 0x51 bit 3 | the EMB pre-emption and power control indicator (a reverse channel, not privacy); cleared for voice |
 | color code | 0x52 bits 7-4 | |
 | sync type | 0x5F bits 1-0 | MS / BS / TS1 direct / TS2 direct |
 

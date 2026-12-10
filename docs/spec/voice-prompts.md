@@ -7,9 +7,10 @@ The radio speaks short sentences (the channel, the zone, a frequency, the status
 and not in this repository (recordings are never committed). `tools/voice_pack.py` builds one on the user's computer
 from a speech engine they have, or from their own recordings, and writes it to the radio.
 
-Built with `CONFIG_VOICE_PROMPTS` (needs `CONFIG_BEEP`). A board takes part by giving its flash map a voice area
-(`hal_flash_map_t.voice_addr`, `voice_size`); a board without one reports "no room" and the setting stays dimmed.
-Which radios have the area is in [the feature matrix](../feature-matrix.md).
+Built with `CONFIG_VOICE_PROMPTS` (needs `CONFIG_BEEP`; off by default, on in the `config.mk` of a radio that has a
+voice area). A board takes part by giving its flash map a voice area (`hal_flash_map_t.voice_addr`, `voice_size`); a
+board without one reports "no room" and the setting stays dimmed. Which radios have the area is in [the feature
+matrix](../feature-matrix.md).
 
 ## 1. The phrase pack
 

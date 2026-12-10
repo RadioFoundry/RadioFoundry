@@ -38,7 +38,7 @@ def entry():
         e = next(e for e in json.load(f)["boards"].values() if e["app_base"] == 0x08008000)
     e = dict(e, id="ymtest", name="Test radio", family="usb-ymodem", link="usb", ymodem=json.loads(json.dumps(TABLE)),
              spi_size=0x1000000, protect=[], debuglink_names=["Test radio"], codec_stock=[],
-             codec={"id": None, "windows": None, "installed": [], "sources": []}, codec_code=None)
+             codec={"id": None, "windows": [], "installed": [], "sources": []}, codec_code=None)
     return e
 
 

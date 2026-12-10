@@ -13,6 +13,7 @@ kind = "handheld"
 order = 21
 # the sixth character of the APRS tocall, APRDFX (docs/spec/aprs.md 4.2): one per radio, never reused
 aprs_tocall = "X"
+iddb_small = "RadioFoundry writes only the data flash's top 3 MB, above the stock recordings store (hardware-dm1702.md 11.1)"
 
 [docs]
 hardware = "docs/spec/hardware-dm1702.md"
@@ -97,7 +98,7 @@ refuse_firmware = { "L05" = "the firmware of the radios with the MD1706-V2 bootl
 # the vendor bootloader stays in its update mode by itself is unknown (hardware-dm1702.md 10.2); holding # at power-on
 # reaches it either way, so an install cut short is finished through the bootloader route
 [flash.stub]
-id = 6
+id = 8
 tested = true
 spi = { bus = 1, mode = 0, hz = 4500000 }
 

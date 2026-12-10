@@ -11,9 +11,12 @@ import { BLOCK, FIRST_BLOCK } from "./plan.js";
 import { concat, crc32, equal, fromHex, le32, sha256, u16be, u32le } from "./bytes.js";
 import { frame, parseFrames } from "./link.js";
 import { STUB_MAGIC } from "./stub.js";
-import { APP_BASE, F4_MAGIC, commitSector, f405Sectors } from "./f4stub.js";
+import { APP_BASE, F4_MAGIC, f405Sectors } from "./f4stub.js";
 import { moveCode, moveBranches, putBl, relocate } from "./codecmap.js";
 import { carve, descAddr, descriptor, forms, place, placedWindows } from "./stockfw.js";
+
+// The end of the sector an application base starts (the commit sector: the stub's interlock, stub/common/stubeng.c)
+const commitEnd = (base) => { const s = f405Sectors().find((x) => x.index > 0 && x.addr === base); return s ? s.addr + s.size : 0; };
 
 const FLASH_BASE = 0x08000000, FLASH_SIZE = 0x100000;
 const sum8 = (b) => b.reduce((a, x) => (a + x) & 0xFF, 0);
@@ -516,7 +519,7 @@ export class FakeRadio {
 			reply(OK);
 		} else if (op === 0x11) {
 			const a = u32be(p, 0), data = p.subarray(4), o = a - FLASH_BASE;
-			if (a < appBase || (a + data.length > commitSector(appBase).addr + commitSector(appBase).size && !appBlank())) return reply(REFUSED);
+			if (a < appBase || (a + data.length > commitEnd(appBase) && !appBlank())) return reply(REFUSED);
 			if (!this.flash.subarray(o, o + data.length).every((x) => x === 0xFF)) return reply(REFUSED);
 			this.flash.set(data, o);
 			this.programs++;
@@ -729,3 +732,35 @@ export class FakeRadio {
 	}
 }
 
+
+// A radio running RadioFoundry that answers the debug link's VERSION alone, as the board named `name`, and refuses every
+// other command as a build without it does (status 1): what the page needs to recognize a radio it has no fuller
+// simulation for (the practice Update of an AnyTone radio, which then goes on through its update mode), and the page's
+// tests. answer(bytes) is what the radio sends back; stream() is a link.js stream to it
+export class FakeVersionRadio {
+	constructor(name, { git = "1a2b3c4d", preset = "full" } = {}) {
+		Object.assign(this, { name, git, preset });
+		this.asked = [];	// the commands received, in order
+	}
+
+	answer(req) {
+		return concat(...parseFrames(req).map((f) => {
+			this.asked.push(f.cmd);
+			if (f.cmd !== 0x02) return frame(f.cmd | 0x80, f.seq, new Uint8Array([1]));
+			const text = `proto=1\ngit=${this.git}\nboard=${this.name}\nfeatures=FM,DMR\ndisplay=160x128x16\npreset=${this.preset}\noff=\n`;
+			return frame(0x82, f.seq, concat(new Uint8Array([0]), new TextEncoder().encode(text)));
+		}), new Uint8Array(0));
+	}
+
+	stream() {
+		const radio = this;
+		const s = {
+			buf: new Uint8Array(0),
+			clear() { s.buf = new Uint8Array(0); },
+			take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
+			async write(data) { s.buf = concat(s.buf, radio.answer(data)); },
+			async close() {},
+		};
+		return s;
+	}
+}

@@ -28,6 +28,9 @@ def _on_dmr_channel(radio, pytestconfig):
     time.sleep(1.0)
 
 
+MODEM_EXTRA = 1     # modem-voice radios: bursts counted past a late entry's 20 (test_late_entry)
+
+
 def _bench_call(radio, sdr_bench, pytestconfig, **kw):
     """One bench call with the given a bench_tx voice job options; returns (counter deltas, dmr + dmr_call view)."""
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
@@ -151,14 +154,17 @@ def test_late_entry(radio, sdr_bench, pytestconfig):
     burst A after the reception's first whole superframe, 12 or 13 bursts (HIL 2026-11-14: 8 on the HR_C5000 while
     the driver waited for the second F). HIL 2026-10-10: 7 on aa79493 (the stack waited a superframe more on top of
     the driver's rule), 13 for the new LC on c8c9b23 (the page still held the old LC at F's report).
-    The modem's LC trace (dle log lines, lc / lc2 / lt diagnostics) is printed for each late call."""
+    The modem's LC trace (dle log lines, lc / lc2 / lt diagnostics) is printed for each late call.
+    A radio whose modem plays the voice itself (dmr.modem_voice=1) counts bursts its driver paces by time up to the
+    terminator, which can come a burst late: up to MODEM_EXTRA more (the D578: 20, now and then 21)."""
     _on_dmr_channel(radio, pytestconfig)
+    extra = MODEM_EXTRA if radio.view(["dmr"]).get("dmr.modem_voice") == "1" else 0
     _bench_call(radio, sdr_bench, pytestconfig, src=BENCH_SRC + 1)    # another LC first: the next one is new
     radio.log()                                                        # empty the log ring
     d, v = _bench_call(radio, sdr_bench, pytestconfig, late=8, superframes=6)
     _print_lc_trace(radio)
     assert d["call.rx_calls"] == 1 and d["call.rx_late_entries"] == 1 and d["call.rx_calls_played"] == 1, d
-    assert 18 <= d["call.rx_voice_bursts"] <= 20, d
+    assert 18 <= d["call.rx_voice_bursts"] <= 20 + extra, d
     assert v["call.late_entry"] == "1" and v["last.src"] == str(BENCH_SRC), v
     radio.log()
     d, v = _bench_call(radio, sdr_bench, pytestconfig, late=8, superframes=6)    # the same LC again
@@ -166,7 +172,7 @@ def test_late_entry(radio, sdr_bench, pytestconfig):
     assert d["call.rx_calls"] == 1 and d["call.rx_late_entries"] == 1 and d["call.rx_calls_played"] == 1, d
     # 12-13 with a sticky LC buffer (HR_C6000, HR_C5000); a modem that hands over only LCs it assembled has no stale
     # LC to wait out
-    assert 12 <= d["call.rx_voice_bursts"] <= 14 or 18 <= d["call.rx_voice_bursts"] <= 20, d
+    assert 12 <= d["call.rx_voice_bursts"] <= 14 or 18 <= d["call.rx_voice_bursts"] <= 20 + extra, d
     assert v["last.src"] == str(BENCH_SRC), v
 
 
@@ -197,12 +203,17 @@ def test_privacy_service_option(radio, sdr_bench, pytestconfig):
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-def test_pi_bit(radio, sdr_bench, pytestconfig):
-    """The EMB PI bit on B-F. The HR_C6000 reports PI unreliably for voice, so its driver clears it (gotcha 6.4):
-    on the DM-1701 the call plays as clear. Recorded, not asserted beyond one call heard."""
+@pytest.mark.parametrize("family", ["ms", "bs"])
+def test_pi_bit(radio, sdr_bench, pytestconfig, family):
+    """The EMB PI bit on B-F, in a clear call, with MS sync (simplex) and BS sync (a repeater's downlink, as issue #1436
+    reports). The bit is the pre-emption and power control indicator (a reverse
+    channel, ETSI TS 102 361-1 9.3.2), not privacy (dmr-modem.md 3): the call plays whole and is never shown
+    encrypted, whatever the modem reports."""
     _on_dmr_channel(radio, pytestconfig)
-    d, _ = _bench_call(radio, sdr_bench, pytestconfig, pi=True)
-    assert d["call.rx_calls"] == 1, d
+    d, v = _bench_call(radio, sdr_bench, pytestconfig, pi=True, **({} if family == "ms" else {"family": family}))
+    assert d["call.rx_calls"] == 1 and d["call.rx_encrypted_calls"] == 0, d
+    assert d["call.rx_enc_dropped"] == 0 and d["call.rx_voice_bursts"] >= 22, d
+    assert v["last.encrypted"] == "0", v
 
 
 @pytest.mark.feature("dmr_voice")
@@ -249,7 +260,9 @@ def test_call_end_tone_setting(radio, sdr_bench, pytestconfig):
     f = _features(radio)
     if f.get("beep.built") != "1":
         skip("not_built", "built without the beeps")
-    tones = radio.view(["audio"]).get("beep.tones_off")
+    if f.get("volume.sent") == "0":
+        skip("state", "volume 0 (a knob turned down): the tone follows it and is dropped before it is counted")
+    tones =radio.view(["audio"]).get("beep.tones_off")
     if tones is None:
         skip("not_built", "firmware without the Settings > Sound tone settings (beep.tones_off)")
     was_off, was_level = int(tones), int(f["set.beep_level"])

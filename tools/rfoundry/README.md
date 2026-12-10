@@ -182,6 +182,25 @@ rfoundry stock-restore ~/private/app.bin --board BOARD [--dry-run] [--skip-firmw
 It cuts the trailing 0xFF (erased flash, which the update writes again) and refuses a readout with data past the
 table's largest image, or larger than the area from `load_base`. Every gate of `flash` applies.
 
+### The vendor update mode (family `anytone-update`)
+
+These radios are written through the manufacturer's own update mode on the radio's USB serial port (921600 baud;
+`rfoundry/anytone.py`, the same code as `tools/anytone_update.py`). Start the update mode with the board's keys held at
+power-on, then:
+
+```
+rfoundry detect --board BOARD                                  the model the radio reports, and its variant
+rfoundry flash IMAGE --board BOARD                             install
+rfoundry restore-stock FIRMWARE.CDD --board BOARD              the stock firmware back (its .CDI and .spi beside it)
+```
+
+The radio answers its model, and the model differs by MCU (board.toml `[flash.anytone] models`, per `[hardware]`
+variants code). rfoundry writes RadioFoundry only to a variant that runs the board's image, a stock set only to a radio
+whose model the set's `.spi` names, and with `--variant CODE` only when the radio is that
+variant. The image goes in as built or released: it needs nothing from the stock file, and `--stock` and `--codec` are
+ignored. A frame the radio refuses is sent again (3 times); a failed or
+stopped write leaves the radio in update mode, and the same command writes again.
+
 ### USB access
 
 | System | Once |
@@ -206,6 +225,7 @@ table's largest image, or larger than the area from `load_base`. Every gate of `
 | `rfoundry/usbymodem.py` | the vendor USB protocol (family `usb-ymodem`): the stock firmware's read-only session, the bootloader's YMODEM-like update, the write gates, the stock readout trim, the usblp check |
 | `rfoundry/fakeymodem.py` | a fake radio for it (normal mode and update mode, any bootloader name), for the tests and `--simulate` |
 | `rfoundry/serialflash.py` | the HR_C7000 radios over the programming cable: the route choice, the codec slot, and the calls into `stub/stubtool.py` and `tools/serial_loader.py` |
+| `rfoundry/anytone.py` | the vendor update mode: frames, the identity, the variant checks, the vendor firmware set, a simulated radio |
 | `rfoundry/release.py`, `state.py`, `cli.py` | GitHub downloads, the remembered probe, the commands |
 
 Tests: `python3 -m unittest discover -s tools/rfoundry/tests -v` (no USB, no serial port; `tools/ci.sh` runs them).
