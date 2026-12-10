@@ -214,11 +214,12 @@ keys its front panel lacks; each sends its own DTMF digit while PTT is held on F
 | 0-9 | the digit (`ACT_DIGIT_0`..`9`) | the same |
 | `*` | Down (`ACT_NAV_DOWN`) | Quick (`ACT_QUICK`) |
 | `#` | Up (`ACT_NAV_UP`) | Context (`ACT_CONTEXT`) |
-| P4, P5 | `ACT_USER_3`, `ACT_USER_4` | the same |
+| P4, P5 | OK (`ACT_SELECT`), Back (`ACT_BACK`) | the same |
 | P6, P7 | Quick, Context | the same |
 
 The radio has no arrow keys, so `*` and `#` step a list on a tap. Their hold gives what `*` and `#` do on a
-handheld's keypad, so the menus can be reached from the microphone alone. Neither repeats: a repeating key sends its
+handheld's keypad, and P4 and P5 are OK and Back, so the whole UI can be worked one-handed from the microphone:
+digits, Up, Down, OK, Back, Quick and Context without reaching for the front panel. Neither repeats: a repeating key sends its
 *long* action again on every repeat tick (`core/input/input_engine.c`), which would fire Quick or Context over and
 over while held, so the choice is hold-to-Quick or auto-repeat scrolling, not both.
 

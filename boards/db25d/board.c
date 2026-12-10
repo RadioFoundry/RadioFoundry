@@ -58,8 +58,11 @@ static const keymap_entry_t keymap[] = {
 	// every tick (input_engine.c), which would fire Quick or Context over and over while held
 	{ KEY_MIC_STAR, ACT_NAV_DOWN, ACT_QUICK, false, false, '*' },
 	{ KEY_MIC_HASH, ACT_NAV_UP, ACT_CONTEXT, false, false, '#' },
-	{ KEY_MIC_P4, ACT_USER_3, ACT_USER_3, false, false, 'A' },
-	{ KEY_MIC_P5, ACT_USER_4, ACT_USER_4, false, false, 'B' },
+	// P4 and P5 are OK and Back so the radio can be worked one-handed from the microphone: with the digits, * and #
+	// for Down and Up, and held * and # for Quick and Context, every key the menus need is on the mic. Both are
+	// reassignable in Settings > Keys for anyone who wants the spare user slots back
+	{ KEY_MIC_P4, ACT_SELECT, ACT_SELECT, false, false, 'A' },
+	{ KEY_MIC_P5, ACT_BACK, ACT_BACK, false, false, 'B' },
 	{ KEY_MIC_P6, ACT_QUICK, ACT_QUICK, false, false, 'C' },
 	{ KEY_MIC_P7, ACT_CONTEXT, ACT_CONTEXT, false, false, 'D' },
 	{ KEY_PTT, ACT_PTT, ACT_PTT, true, false, 0 },
