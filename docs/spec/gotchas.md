@@ -278,6 +278,22 @@ plays 4 ms early or late until the halves line up again. No samples are lost, so
 every push waits 200 µs after it saw the bit clear (`platform/hrc7000/prompt_fifo.h`, `modem-hrc7000.md` 8.4); check
 speaker audio with the sweep (`test_speaker_sweep`), not with steady tones alone. Radios: the HR_C7000 boards.
 
+**2.12 Don't spin on a full UART TX FIFO in a task.** At 115200 a 1 KB debug link reply takes about 90 ms, and a writer
+that spins keeps the CPU the whole time. A host polling the debug link through a 3 s DMR transmission (an emergency
+call's hot mic) kept the idle task out for about 3 s, and the watchdog's hang check reset the radio. The host UART
+sends by interrupt, and the other UARTs' `hrc_uart_write` sleeps a tick while the FIFO is full when called from a task
+with interrupts on, and spins only in an interrupt, a fault handler or a section with interrupts off. A CPS read is no
+slower.
+
+**2.13 A character with a line error is not data.** Where the host UART's RXD is also the PTT line, a transmit burst can
+disturb the line, and the UART then delivers a 0x00 with a framing error, about one per burst. Handed to the protocols,
+that byte read as the start of a CPS request and put the host link in CPS mode. The host UART's receive interrupt counts
+a flagged character (`rx_line_errors`, and the receive tap still sees it) and drops it. A real PTT press is read from
+the pin by the shared PTT gate. The disturbance can still corrupt a host request sent during the burst, so a host polling
+through a transmission retries. The line can also deliver clean bytes: a short low pulse reads as 0xE0 or 0xC0, so an idle
+port changes protocol only for a plausible request (mmdvm-protocol.md 5.1), and a debug client can hold it
+([debuglink.md](debuglink.md) 3.31).
+
 ## 3. TX/RX state and PA handling
 
 **2.6 HR_C5000 register differences.** Configuration page 0 (page 4 on the HR_C6000); reg 0x10 = 0x6B simplex,
@@ -404,6 +420,14 @@ chip driver turns the sub-audio off when it enters DMR (`fd6818_set_mode`; `fd68
 each board's tune path; a radio's own counters can't show a transmission that doesn't decode, so a HIL check of a TX
 path asserts what the bench heard. Radios: boards with the FD6818 as the transceiver. Test: `fd6818Test`
 (`test_dmr_tone_off`, tests/host), `test_dmr_tx_after_toned_fm_channel` (tests/hil).
+
+**3.20 An FD6818 sub-audio match holds.** Symptom: an FM channel with a receive CTCSS tone played every carrier and
+noise, as with carrier squelch. Cause: the chip's compare result (the GPIO output for it) stays high after the carrier
+and through the next one, even one with another tone, until the sub-audio set (0x51) is written again; a board that
+read the line alone kept the tone squelch open after its first match. Rule: read the gate through
+`fd6818sh_rx_tone_gate`, which counts a match only with the chip's squelch line open and writes the set again when
+it finds the squelch closed and the match held, in analog receive only. Radios: boards with the FD6818 as the
+transceiver that read the compare line. Test: `fd6818shTest` (`test_rx_tone_gate`, tests/host).
 
 ## 4. AMBE codec calling
 
@@ -766,7 +790,8 @@ from the call's LC; hold data calls and repeat them whole after 130 ms quiet.
 
 **14.2 Own echo and phantom voice.** The chip reports voice in empty inbound slots with what we sent. Drop voice or
 data matching anything we sent in the last 250 ms; voice counts only within a voice call; after a terminator, ignore
-headerless voice for 10 s; a stale voice A after F with recent AMBE is dropped.
+headerless voice for 10 s; a stale voice A after F with recent AMBE is dropped. Only the sending chip echoes: with
+the repeat on a second transmitter (`tx_split`) there is no check, else a call of silence repeated 180 ms late is lost.
 
 **14.3 Repeat timing.** A burst is ready just after the timeslot interrupt that sets up the next outbound slot, so the
 repeat goes out 90 ms later (measured 90.02-90.05 ms). Read bursts at their Sys interrupt (deferred reads found reg 0x51
@@ -904,7 +929,11 @@ check every new radio (adding-a-radio.md, bring-up order). The gate alone still 
 presses in 100 s (2026-10-22). A key scan that ran late caught up with two scans in the same millisecond, and both
 read the low bits of the first byte of a burst 65 ms after the last one, before the UART had reported it. Rule:
 debounce the shared pin by time, not by scan count. The pin must read low, and not gated, for 20 ms
-(`SHARED_PTT_HOLD_MS`). `tests/hil/test_ptt_host_traffic.py` checks it on the radio. The radio's own transmission,
+(`SHARED_PTT_HOLD_MS`). Noise on the line with the radio idle (issue #877, a 3 kHz square too slow for the UART's baud
+rate) still pressed: a scan in step with the square read the low half every time, and the UART received only flagged
+characters, no good byte. Rule: the 20 ms counts only time low with no flagged character; each one starts the hold over.
+A held key gives its break and bounce, then nothing, so a press waits only for its contact to settle.
+`tests/hil/test_ptt_host_traffic.py` checks it on the radio. The radio's own transmission,
 picked up on a coiled cable, also reads as a press: the line goes low with flagged characters and no good byte, and
 the press keeps the radio keyed, a latch (measured: a minute keyed, nothing touched). Rule: while the radio
 transmits, no new press starts on the shared line, and a held press ends at a flagged character after its own break,

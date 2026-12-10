@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// The flasher page walked step by step in Node (flasherpage.mjs), in its practice mode: the simulated radio is the only
+// one it reaches. Run with site/tests/run.sh.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { openPage, fixture } from "./flasherpage.mjs";
+import { FakeVersionRadio } from "../static/js/flasher/fake.js";
+
+const NO_RADIO = /Practice mode has no simulated radio for this step, so nothing was connected/;
+// the browser's serial and USB calls the page made (the page counts the USB network-mode check as none: it asks first)
+const portCalls = (p) => p.calls.filter((c) => /^(serial|usb|port)\./.test(c));
+
+// A card that covers another board (board.toml variant_of): each board it covers, by the name its build reports on the
+// debug link, and the variant that runs it
+const RADIOS = fixture("radios.json").radios, FB = fixture("flash-boards.json");
+const CARD = RADIOS.find((r) => r.variant_boards?.length);
+const COVERED = [CARD.flash.board, ...CARD.variant_boards.map((vb) => vb.id)].map((id) => ({ id, name: FB.boards[id].debuglink_names[0],
+	code: CARD.variants.find((v) => v.runs?.board === id).code }));
+const builtFor = (p) => p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((b) => JSON.parse(b).board);
+
+// the variant that runs the card's own board, and a radio flashed through the C7 stub (practice on its stock firmware)
+const OWN = COVERED.find((b) => b.id === CARD.flash.board);
+const C7 = RADIOS.find((r) => r.flash.backend === "c7000-stub");
+
+
+test("practice mode: an install of the card with variants through Write Channels touches no port the browser granted", async () => {
+	const p = await openPage(`#sim=${CARD.id}`);
+	await p.press("Install");
+	await p.press(CARD.name);
+	await p.press(`${OWN.code}: `);
+	await p.press("Next", 300);
+	await p.press("Read Channels", 50);
+	await p.until(/channels, \d+ zones/, 20000);
+	await p.press("Continue");
+	await p.press("Connect", 300);
+	await p.until(/can run RadioFoundry/);
+	await p.press("Continue");
+	await p.press("Write", 50);
+	await p.until(/Continue/, 30000);
+	await p.press("Continue");
+	await p.press("Write Channels", 300);
+	// nothing written anywhere: the step says the radio could not be read
+	await p.until(/channels could not be read from the radio/);
+	assert.doesNotMatch(p.text(), /channels from the original firmware are on the radio/);
+	assert.deepEqual(portCalls(p), []);
+});
+
+test("practice mode: Detect Radio connects nothing on a radio the practice run has no running simulation for", async () => {
+	for (const hash of [`#sim=${CARD.id}`, `#sim=${C7.id}-stock`]) {
+		const p = await openPage(hash);
+		await p.press("Install");
+		await p.press("Detect Radio", 200);
+		await p.until(NO_RADIO);
+		assert.deepEqual(portCalls(p), [], hash);
+	}
+});
+
+test("a running radio of each board a card covers is recognized by Update > Connect and Detect Radio, and its board is built", async () => {
+	for (const b of COVERED) {
+		const radio = new FakeVersionRadio(b.name);
+		let p = await openPage("#update", { radio });
+		await p.press("Connect", 300);
+		await p.until(new RegExp(CARD.name));
+		assert.doesNotMatch(p.text(), /does not know/, b.name);
+		await p.press("Update", 300);
+		assert.deepEqual(builtFor(p), [b.id], b.name);
+
+		p = await openPage("", { radio });
+		await p.press("Install");
+		await p.press("Detect Radio", 300);
+		await p.until(/Which variant is your radio/);
+		assert.deepEqual(p.find(`${b.code}: `).map((x) => x.attrs["aria-pressed"]), ["true"], `${b.name}: the variant is picked`);
+		await p.press("Build Firmware", 300);
+		assert.deepEqual(builtFor(p), [b.id], b.name);
+	}
+});
+
+test("practice Update of each board a card covers: the running radio names its variant, then the update mode takes the write", async () => {
+	for (const b of COVERED) {
+		const p = await openPage(`#sim=${b.id}&update`);
+		const { keyLabel } = await import("../static/js/flasher/radiotop.js");
+		await p.press("Connect", 300);
+		await p.until(new RegExp(CARD.name));
+		await p.press("Update", 300);
+		await p.until(/Connect in Update Mode/);
+		// the keys from the radio's data, and no variant to pick: the running radio named the board
+		const keys = new Intl.ListFormat("en", { type: "conjunction" }).format(CARD.flash.bootloader_hold.map((k) => keyLabel(k)));
+		assert.ok(keys && p.text().includes(`hold ${keys} as the steps below describe`), b.id);
+		assert.deepEqual(p.find(`${b.code}: `), [], `${b.id}: no variant choice`);
+		await p.press("Connect", 300);
+		await p.until(/can run RadioFoundry/);
+		assert.match(p.text(), new RegExp(`Variant${b.code} \\(`));
+		await p.press("Continue");
+		await p.press("Write", 100);
+		// a variant that asks for a confirmation asks it before an update as before an install
+		if (CARD.variants.find((v) => v.code === b.code).confirm) {
+			await p.until(/I understand/);
+			const box = p.body.all().find((e) => e.tagName === "INPUT" && e.attrs.type === "checkbox");
+			box.checked = true;
+			await box.fire("change");
+			await p.press("Install");
+		}
+		await p.until(/Written\. The radio installs RadioFoundry/, 30000);
+		await p.press("Continue");
+		assert.equal(p.step(), "Done");
+		assert.deepEqual(portCalls(p), [], b.id);
+	}
+});
+
+// the variant that runs another board than the card's own
+const OTHER = COVERED.find((b) => b.id !== CARD.flash.board);
+
+test("a variant picked, then Back and the same card again: the pick and its board stay, and that board is built", async () => {
+	const p = await openPage("");
+	await p.press("Install");
+	await p.press(CARD.name);
+	await p.press(`${OTHER.code}: `);
+	await p.press("← Back");
+	await p.press(CARD.name);
+	assert.deepEqual(p.find(`${OTHER.code}: `).map((x) => x.attrs["aria-pressed"]), ["true"]);
+	assert.doesNotMatch(p.text(), /Start Over and select|Start over and select/);
+	await p.press("Build Firmware", 300);
+	assert.deepEqual(builtFor(p), [OTHER.id]);
+	// another card's radio: the pick goes with it
+	await p.press("← Back");
+	await p.press(RADIOS.find((r) => r.id !== CARD.id && !r.variants?.length && r.flash.backend !== "none").name);
+	await p.press("← Back");
+	await p.press(CARD.name);
+	assert.deepEqual(p.find(`${OTHER.code}: `).map((x) => x.attrs["aria-pressed"]), ["false"]);
+});
+
+test("the variant corrected at Connect: the page builds again for its board, then installs", async () => {
+	const p = await openPage(`#sim=${OTHER.id}`);
+	await p.press("Install");
+	await p.press(CARD.name);
+	await p.press(`${OWN.code}: `);
+	await p.press("Next", 300);
+	await p.press("Skip: Start Without Channels");
+	await p.press("Connect", 300);
+	await p.until(/The variant selected is not the radio's/);
+	assert.doesNotMatch(p.text(), /I don't know/);
+	// the radio's variant, as the message asks: back to the build step, the pick made
+	await p.press(`${OTHER.code}: `, 200);
+	assert.equal(p.step(), "Build");
+	assert.deepEqual(p.find(`${OTHER.code}: `).map((x) => x.attrs["aria-pressed"]), ["true"]);
+	assert.doesNotMatch(p.text(), /Start Over and select|Start over and select/);
+	await p.press("Next", 300);
+	await p.press("Skip: Start Without Channels");
+	await p.press("Connect", 300);
+	await p.until(/can run RadioFoundry/);
+	assert.match(p.text(), new RegExp(`Variant${OTHER.code} \\(`));
+	assert.deepEqual(portCalls(p), []);
+});

@@ -143,7 +143,7 @@ Names are the manual's. Only the bits we rely on are listed.
 | 0xE0 | codec control (MCU control, line in, mic, line out, I2S slave) | **0xC9** in DMR and FM TX (mic on); 0x89 FM RX (mic off). bit 6 = mic input enable |
 | 0xE1, 0xE3, 0xE5 | codec defaults (unexplained) | 0x0F, 0x52, 0x1A |
 | 0xE2 | codec config; bit 1 = DAC to line-out | 0x06 at init; bit 1 cleared mutes the line out |
-| 0xE4 | line-out gain (7-6) / mic gain | 0x20 + mic gain (0..31) |
+| 0xE4 | line-out gain (7-6) / mic gain | 0x20 + mic gain (0..15, 3 dB a step: bits 3-0, the second stage, over the first stage's -12 dB). Above 15, bit 4 is set: the first stage stays at -12 dB and the steps start again, so the driver clamps to 15 |
 
 Page 1 0x04-0x09 holds the 6-byte **data** sync pattern the chip transmits. The chip sends the voice sync as its
 bitwise inverse. Write the MS-sourced data sync for normal operation. The values are the ETSI ones, and the voice syncs
@@ -293,7 +293,7 @@ Read 0x51 and 0x5F (and 0x52 already read):
 | sync class | 0x51 bits 1-0 | 0 none (EMB report), 1 voice, 2 data, 3 RC |
 | data type / voice burst | 0x51 bits 7-4 | data: the ETSI data type 0..15. voice: low 3 bits 1..6 = A..F |
 | CRC error | 0x51 bit 2 | for voice it reflects the EMB / embedded checks; for data the burst CRC |
-| PI | 0x51 bit 3 | the privacy indicator; bursts with it set are dropped by the voice path |
+| PI | 0x51 bit 3 | the EMB pre-emption and power control indicator (a reverse channel, not privacy); cleared for voice |
 | color code | 0x52 bits 7-4 | |
 | sync type | 0x5F bits 1-0 | MS / BS / TS1 direct / TS2 direct |
 
