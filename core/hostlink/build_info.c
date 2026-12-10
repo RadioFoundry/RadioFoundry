@@ -40,10 +40,18 @@ const char *build_start_now(void) { return lang_code(lang_find(0)); }
 #else
 #define NXDN_F	""
 #endif
-#if CONFIG_M17 && CONFIG_M17_CONTACTS
-#define M17_F	"M17,M17_CONTACTS,"
-#elif CONFIG_M17
-#define M17_F	"M17,"
+#if CONFIG_M17_PACKET
+#define M17_PACKET_F	"M17_PACKET,"
+#else
+#define M17_PACKET_F	""
+#endif
+#if CONFIG_M17_CONTACTS
+#define M17_CONTACTS_F	"M17_CONTACTS,"
+#else
+#define M17_CONTACTS_F	""
+#endif
+#if CONFIG_M17
+#define M17_F	"M17," M17_CONTACTS_F M17_PACKET_F
 #else
 #define M17_F	""
 #endif
@@ -207,6 +215,9 @@ static const char features[] =
 #endif
 #if CONFIG_CHANNEL_LIST
 	"CHANNEL_LIST,"
+#endif
+#if CONFIG_CHANNEL_EDIT
+	"CHANNEL_EDIT,"
 #endif
 #if CONFIG_KEY_ASSIGN
 	"KEY_ASSIGN,"
