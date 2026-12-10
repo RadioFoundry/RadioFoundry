@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""The board's hardware clock (docs/spec/radio-features.md 5.6, debuglink.md 3.31). Nothing transmits.
+"""The board's hardware clock (docs/spec/radio-features.md 5.6, debuglink.md 3.32). Nothing transmits.
 
 The test sets the clock to this computer's UTC time, reads it back after the radio's settle time and again after a few
 seconds, and checks that it counts in step with this computer. It leaves the clock set to the right time. Skips on a

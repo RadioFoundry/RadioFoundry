@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DL_CMD_RTC (core/debuglink/debuglink_rtc.c, docs/spec/debuglink.md 3.31): read the board's hardware clock and set
+// DL_CMD_RTC (core/debuglink/debuglink_rtc.c, docs/spec/debuglink.md 3.32): read the board's hardware clock and set
 // it, the request lengths, a clock that holds no time, a bus that does not answer, a board without a clock. The board
 // and the log are faked
 #include <stdarg.h>

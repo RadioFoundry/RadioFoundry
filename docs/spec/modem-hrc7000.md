@@ -303,7 +303,7 @@ embedded LC fragments correctly is unverified; follow the datasheet.
 | 21:20 | cach_lcss | CACH LCSS |
 | 19 | current_rx_slot | slot number |
 | 18 | save_soft_finish | soft information stored |
-| 17 | pi | privacy indicator of the received voice burst |
+| 17 | pi | EMB PI of the received voice burst: the pre-emption and power control indicator (a reverse channel), not privacy |
 | 16:15 | lcss | voice burst LCSS |
 | 14:12 | current_voice_burst | voice burst number, **1–6 = A–F** (0 when not voice) |
 | 11:8 | data_type | slot type data type |
@@ -328,7 +328,9 @@ mode, AUDIO_CONTROL b0 = 1); 0x4B–0x50 embedded RC; 0x495–0x4AF send voice k
 
 **RX RAM (0x160004B0)**, datasheet table 53: the deframed control burst at 0x00 (LC header / terminator 9 + 3, CSBK / headers
 10 + 2, data blocks 12 / 18 / 24, idle 12, C_RC 7 + 2). Embedded LC after late entry also appears at 0x00–0x08; the
-chip keeps the previous call's LC there until a new one is decoded (measured).
+chip keeps the previous call's LC there until a new one is decoded (measured). The LC belongs to the
+chip slot RX_TYPE_INFO shows at its interrupt: through a repeater with a call on each slot, the next burst heard is the
+other slot's, so the driver holds one LC per chip slot and hands each to the next voice burst of that slot.
 0x2B–0x2F: the CACH short LC of a BS signal, 28 bits and the CRC-8 received, the low 4 bits of 0x2F unused; new
 at system interrupt bit 4. The interrupt only counts it, and only while a BS signal is heard (the RAM keeps the last
 one); the event task reads it (`hrc7000_dmr_short_lc`, in flash: a new one comes every 120 ms at most) and reports it
@@ -901,10 +903,12 @@ Standard CTCSS addresses (datasheet table 59; RX uses the same addresses in CTCS
 
 The address order is not ascending; map from frequency, not from a list index. Other tones: USER_DEFINE_CTC. TX
 sub-audio deviation via SUBVOICE_COEF b15:8 (typical 350 Hz narrow, 600 Hz wide). The FM_BANDWIDTH bits don't scale
-it: the reset value 0x28 gives 300 Hz CTCSS at both bandwidths, and RadioFoundry writes 0x50 at 25 kHz (600 Hz) (measured, UHF). DCS gets a third of the deviation from the same value (0x28: 100 Hz), and reads the field as signed:
-0xF0 sent the code inverted at about 40 Hz. RadioFoundry writes three times the CTCSS value for DCS, capped at 0x7F: 0x78 at
-12.5 kHz (305 Hz) and 0x7F at 25 kHz (323 Hz) (measured, UHF). The boot stub's restart doesn't reset the modem, so the field
-keeps the last transmission's value; RadioFoundry's init writes 0x28 rather than reading it back (one board read 0xFF there
+the sub-audio deviation: the reset value 0x28 gives 300 Hz CTCSS at both bandwidths, on both bands (measured).
+RadioFoundry writes 0x32 at 12.5 kHz (375 Hz, 15 % of 2.5 kHz; measured 374-392 Hz on two boards, UHF and VHF) and 0x64
+at 25 kHz (750 Hz expected, unmeasured; 0x50 gave 600 Hz, UHF). DCS gets a third of the deviation from the same value
+(0x28: 100 Hz), and reads the field as signed: 0xF0 sent the code inverted at about 40 Hz. RadioFoundry writes three times the CTCSS value for DCS, capped at 0x7F: 0x7F at
+both bandwidths (323 Hz, measured, UHF; 0x78 gave 305 Hz). The boot stub's restart doesn't reset the modem, so the field
+keeps the last transmission's value; RadioFoundry's init writes 0x32 rather than reading it back (one board read 0xFF there
 after a 25 kHz transmission and sent CTCSS at 1.9 kHz deviation, measured). When FM_PTT drops, the chip sends
 the reverse burst / turn-off code before stopping. FM_MOD b9 (reset 1) enables the CDCSS turn-off: a 134.4 Hz
 tone. RadioFoundry sets b9 with DCS and, for the core's tail (`radio-features.md` 3.3a), drops FM_PTT while the RF stays
@@ -919,7 +923,7 @@ detection uses FM_FUNCTION_COEF1 = 0x7F499D (134.4 Hz).
 |---|---|
 | Tone step | round(f × 2.048) (= f × 65536 / 32000) |
 | Default tone registers | FM_TONE1 = 697 / 770 Hz (0x0593 / 0x0629), FM_TONE2 = 852 / 941 (0x06D1 / 0x0787), FM_TONE3 = 1209 / 1336 (0x09AC / 0x0AB0), FM_TONE4 = 1477 / 1633 (0x0BD1 / 0x0D10); high half = first tone |
-| DTMF deviation (SUBVOICE_COEF b15:8) | Measured (UHF, 1750 Hz single tone): about 5.8 Hz per step, 0x60 = 559 Hz, 0xC0 = 1117 Hz; a value of 0x12 gives about 100 Hz. RadioFoundry uses 0xC0 at 12.5 kHz and 0xFF (the most, about 1.5 kHz) at 25 kHz, on both bands. VHF is unmeasured (a VHF value about 3.25 times the UHF one would match the ratio of the VHF to the UHF modulation calibration bytes, unverified; RadioFoundry applies those bytes per band and keeps the UHF values) |
+| DTMF deviation (SUBVOICE_COEF b15:8) | Measured (UHF, 1750 Hz single tone): about 5.8 Hz per step, 0x60 = 559 Hz, 0xC0 = 1117 Hz; a value of 0x12 gives about 100 Hz. VHF gives the same per step (0xC0: 1107-1124 Hz on two boards). RadioFoundry uses 0xFF, the most the field holds, at both bandwidths and on both bands: 1464-1494 Hz for 1750 Hz on two boards, UHF and VHF (measured), near the 1.5 kHz a 12.5 kHz repeater expects |
 | Send sequence | FM_MOD b1 = 1; FM_PTT = 1; TONE_SEND_CTRL b6 = 0 (mute voice); AUDIO_CONTROL b3 = 1 for sidetone; TONE_SEND_CTRL b3:0 = digit; b7 = 1 to start the digit, b7 = 0 to end it; repeat per digit; finally b6 = 1 to restore voice |
 | Sidetone (`hrc7000_tx_tone_side`) | AUDIO_CONTROL b3 set while a tone is sent: the codec plays the tone the generator sends, so the speaker (amplifier on, source = codec) hears the start tone on air without the prompt path, which would reach the modulator. Used for the FM start tone set to speaker + air. Untested on the radio |
 | Arbitrary single tone | write the tone step into the high halves of FM_TONE1 and FM_TONE3 and send DTMF digit "1" (697 + 1209 pair), restore the defaults after. On air at 1750 Hz (measured): TONE_SEND_CTRL = 0x81 (digit 1 on, voice muted) with FM_MOD b1 set, 0 afterwards (the reset value) |

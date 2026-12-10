@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DL_CMD_RTC (docs/spec/debuglink.md 3.31): read or set the board's hardware clock (board.rtc, hal_rtc.h). This task
+// DL_CMD_RTC (docs/spec/debuglink.md 3.32): read or set the board's hardware clock (board.rtc, hal_rtc.h). This task
 // is the only caller of the clock's bus, so a read or a write never meets another.
 #include "config.h"
 
