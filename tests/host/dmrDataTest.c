@@ -896,6 +896,28 @@ static void testConfirmedTx(void)
 	b[2].payload[1] = c9 & 0xFF;
 	CHECK(feed(b, n) == DMR_DATA_RX_NACK);
 
+	// A modem that clears every block's CRC-9 (hal_dmr_modem_t.clears_crc9): blocks go by their serial numbers, a
+	// lost one alone is asked for and its retry completes the packet; every block in with the CRC-32 wrong, a NACK
+	{
+		dmrDataSetClearedBitsRepair(true);
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 7, true, 0, 0, b, DMR_DATA_MAX_BURSTS);
+		for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
+		n = dropBurst(b, n, 3);// block 2
+		CHECK(feed(b, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
+		dmrDataRxRetryFlags(flags);
+		CHECK(flags[0] == 0xFB && flags[1] == 0xFF);
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 7, false, 1ULL << 2, 0, b, DMR_DATA_MAX_BURSTS);
+		for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
+		CHECK(feed(b, n) == DMR_DATA_RX_PACKET && dmrDataRxPacket.length == sizeof(big) &&
+		      memcmp(dmrDataRxPacket.data, big, sizeof(big)) == 0);
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 0, true, 0, 0, b, DMR_DATA_MAX_BURSTS);
+		for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
+		b[4].payload[7] ^= 0x40;
+		CHECK(feed(b, n) == DMR_DATA_RX_NACK);
+		dmrDataSetClearedBitsRepair(false);
+		dmrDataRxReset();
+	}
+
 	// A selective retry for a packet we don't hold (another packet came between): a NACK asks for the whole packet
 	n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 6, false, 1ULL << 5, 0, b, DMR_DATA_MAX_BURSTS);
 	CHECK(feed(b, n) == DMR_DATA_RX_NACK);
