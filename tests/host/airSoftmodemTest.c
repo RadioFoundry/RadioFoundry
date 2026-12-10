@@ -310,7 +310,8 @@ static void testFit(void)
 	bb.rx_rate_hz = 96000;
 	CHECK(air_softmodem_rx_fit(&p, &bb) == 0, "96 kHz needs a decimator the board must do");
 	CHECK(!air_softmodem_rx_open(&m, &p, 96000, 0, 0, on_chunk, NULL) && air_softmodem_rx_open(&m, &p, 8000, 0, 0, on_chunk, NULL), "open follows the rate");
-	CHECK(sizeof(air_softmodem_t) <= 400, "state is %zu bytes", sizeof(air_softmodem_t));	// (three 8-byte pointers here)
+	// The firmware slot is 32-bit: take off what the host's wider pointers add (the state holds three)
+	CHECK(sizeof(air_softmodem_t) - 3 * (sizeof(void *) - 4) <= 400, "state is %zu bytes", sizeof(air_softmodem_t));
 }
 
 // A stream of P25-shaped symbols at every tap phase and a few tap rates: no symbol wrong, soft values on their
