@@ -17,7 +17,7 @@ and not confirmed on a radio, in a datasheet or in a filing; `?` means not found
 port starts.
 
 **FCC internal photos.** FCC IDs are listed per radio, but the fccid.io and fcc.report exhibit PDFs couldn't be
-fetched by script for this survey. Opened in a browser, they download fine. So far the DB25-D PRO, DB40-D, DM-1801 (2026) and
+fetched by script for this survey. Opened in a browser, they download fine. So far the DB25-D PRO, DB40-D, DM-1801 Pro and
 DR-1801 chips below are confirmed from FCC photos. Reading the internal-photo exhibits by hand is the cheapest way to confirm the unverified chips, and it should happen
 before a port starts.
 
@@ -39,12 +39,12 @@ on the radio`, any of the three. The README marks each ◐ until the board merge
 | TYT MD-UV380 / MD-UV390, Retevis RT3S | STM32F405VG | HR_C6000 | AT1846S | 160x128 color, HX8302A (unverified) | 25Q128FV, 16 MB (unverified) | optional, JS-H210 (unverified) | USB DFU on the MCU, XOR-keyed images | Supported ([mduv380-bringup.md](../testing/mduv380-bringup.md)) |
 | TYT MD-9600, Retevis RT90 (mobile) | STM32F405VG | HR_C6000 | 2x SKY72310 (V1-V3), "PLL1590" (V4), LMX2571 (V4A/V5, unverified) PLLs; AK2365A IF x2 on V1-V4 | 128x64 mono, ST7567 | 25Q128FV, 16 MB | optional, JS-M710 (unverified) | USB DFU on the MCU | Supported ([hardware-md9600.md](hardware-md9600.md)) |
 | TYT MD-380 / MD-390, Retevis RT3 | STM32F405VGT6 (unverified) | HR_C5000 (unverified) | SKY72310 PLL + GT3136 receiver (unverified) | 160x128 color, HX8302A (unverified, controller ?) | W25Q128FV 16 MB; some early VHF 1 MB (unverified) | optional "G" models (unverified, module ?) | USB DFU, encrypted images (unverified) | Supported ([md380-bringup.md](../testing/md380-bringup.md)) |
-| Radioddity GD-77 / GD-77S, TYT MD-760, Baofeng DM-1801 v1 / DM-860, RD-5R | NXP MK22FN512 | HR_C6000 | AT1846S | 128x64 mono, UC1701 | 25Q80BV 1 MB + AT24C512 64 KB EEPROM (unverified) | none | USB HID bootloader, .sgl files (unverified) | In progress, #111, builds, host tests, on the radio. 128x64 UI, keys, power, FM receive and DMR data work. Open: transmit, codec and update path on a radio (newer DM-1801 and DR-1801 are different hardware) |
+| Radioddity GD-77 / GD-77S, TYT MD-760, Baofeng DM-1801 (2018-2021) / DM-860, RD-5R | NXP MK22FN512 | HR_C6000 | AT1846S | 128x64 mono, UC1701 | 25Q80BV 1 MB + AT24C512 64 KB EEPROM (unverified) | none | USB HID bootloader, .sgl files (unverified) | In progress, #111, builds, host tests, on the radio. 128x64 UI, keys, power, FM receive and DMR data work. Open: transmit, codec and update path on a radio (the DM-1801 v2 / DR-1801UV and the DM-1801 Pro are different hardware) |
 | Radioddity GD-88 | two HR_C7000 class SoCs, A and B | HR_C7000 on each SoC | an RF pair on each SoC, parts vary by unit: main BK4819 or FD6818, LO BK4819, FD6818, WX4818N or AT1141 | 320x240 color, 8080 bus, four init variants | SPI NAND on each SoC; 2 MB program flash each | yes, on SoC A, module ? | IAP loader over the K-plug cable | Bring-up |
 | Baofeng DM-32UV | HR_C7000 SoC, C-SKY CK803S core (unverified) | HR_C7000 (unverified) | FD6818 (unverified) | 240x320 color, ST7789 class | 16 MB data flash (unverified); program flash size ? | yes, ATGM336H | Baofeng bootloader over UART cable (unverified) | Supported ([dm32-bringup.md](../testing/dm32-bringup.md)) |
 | Baofeng DM-36 | HR_C7000 SoC (photo) | HR_C7000 | FD6818B (photo) | 2.0" 240x320 color, ST7789 class | 16 MB data flash | no | Boot ROM serial stub over the cable | In progress, #607. FM, display, keys and programming work. Open: DMR voice on air and power levels |
-| Baofeng DM-1801 Pro, DM-1801 (current) | HR_C7000 class SoC (the HR_C7000 from the FCC photo; the MCU part ?) | HR_C7000 (FCC photo) | ? | 1.77", type and controller ? | ? | none | ? | Supported ([dm1801pro-bringup.md](../testing/dm1801pro-bringup.md)) |
-| Baofeng DR-1801 / DR-1801UV | ? (inside the AM6102 module ?) | Auctus AM6102 module (FCC photo) | ? | ? | ? | ? | ? | Not planned. Looks like a DM-1801 |
+| Baofeng DM-1801 Pro (Sept 2026) | HR_C7000 class SoC (the DM-32UV platform; the MCU part ?) | HR_C7000 (FCC photo) | FD6818 | 1.77", type and controller ? | ? | none | ? | Supported ([dm1801pro-bringup.md](../testing/dm1801pro-bringup.md)) |
+| Baofeng DM-1801 v2 (2021-2022) / DR-1801UV (2022-2024) | ? (inside the AM6102 module ?) | Auctus AM6102 module (FCC photo) | ? | ? | ? | ? | K1 USB-to-serial cable | Not planned |
 | Radioddity DB25-D / DB25-D PRO, Retevis RT73, Kydera CDR-300UV (mobile) | HR_C7000 SoC (FCC photo) | HR_C7000 | 2x BK4819 on the PRO; FD6818 on earlier batches | 1.77" color TFT, ST7735S class, serial bus | 2 Gbit SPI NAND, Kioxia TC58CVG1S3 (FCC photo) | yes, module ? | Vendor IAP loader over a UART cable, plain images | Supported ([hardware-db25d.md](hardware-db25d.md)) |
 | Radioddity DB40-D, Kydera CDR-700UV (mobile) | two processors "A" and "B", likely two HR_C7000 (two, from the photos; ? for the part) | HR_C7000 | ? (separate VHF and UHF chains and PA modules) | 2.4" color TFT, controller ? | SPI NAND, TC58 family | yes, module ? | Vendor IAP loader over RJ-45 only, two plain images | Planned, hardware needed. Dual HR_C7000-class SoCs (A and B); follows the GD-88 port |
 | TYT MD-2017 / Retevis RT82 | STM32F405VG | HR_C6000 | 2x AT1846S, one receive only | 160x128 color, the MD-UV380's panels | 16 MB SPI NOR (unverified) | optional (unverified) | USB DFU on the MCU, XOR-keyed images | In progress, #297, builds, host tests. Builds on the UV380 family with the MD-2017's pins, keys, navigation ring and second AT1846S; second receiver rests. Open: every function on air |
@@ -155,11 +155,12 @@ A forum thread reports a 2023+ HD1 v2 on the HR_C7000, but posters contradict ea
 - Update mode: hold S1 + Fn at power-on. Firmware updates over USB HID, no driver. Images are .sgl files (unverified). No public description
   of the .sgl encryption was found.
 - Rebadges: the TYT MD-760 is the GD-77 (three sources agree). The GD-77S is the TYT MD-750 (keyless, no display).
-  The DM-1801 is also sold as the DM-860, and only its version 1 hardware is in this family; the 2022 DM-1801 and
-  DM-1801A are reported different, and the DM-1801 sold in 2026 is an HR_C7000 radio
-  ([Baofeng DM-1801 Pro and DM-1801 (current)](#baofeng-dm-1801-pro-and-dm-1801-current)). The DR-1801 has the same
-  case but no part of this platform ([Baofeng DR-1801](#baofeng-dr-1801--dr-1801uv)). The RD-5R is the DM-5R Tier II in a new case (unverified). Sources contradict each other on the
-  DM-1801A.
+  The DM-1801 is also sold as the DM-860, and only this first DM-1801 (2018-2021) is in this family. Baofeng
+  redesigned it as the DM-1801 v2 (2021-2022), then renamed that to the DR-1801UV (2022-2024) (user); DM-1801A is
+  reported different again, and sources contradict each other on it
+  ([Baofeng DM-1801 v2 / DR-1801UV](#baofeng-dm-1801-v2--dr-1801uv)). The unrelated DM-1801 Pro (Sept 2026) is the
+  DM-32UV platform and has never itself been sold as a plain "DM-1801" (user;
+  [Baofeng DM-1801 Pro](#baofeng-dm-1801-pro)). The RD-5R is the DM-5R Tier II in a new case (unverified).
 - **RadioFoundry:** reuses `drivers/modem/hrc6000`, `drivers/rf/at1846s`, `drivers/flash/spi_nor` and the 128x64 display
   class. New: a `platform/mk22` (Kinetis start-up, clocks, SPI, I2C, USB device for TinyUSB), a UC1701 display driver,
   an I2C EEPROM driver for settings, and an .sgl image tool. The 512 KB of internal flash is half the STM32 radios'
@@ -199,49 +200,42 @@ A forum thread reports a 2023+ HD1 v2 on the HR_C7000, but posters contradict ea
   flash part and size are unconfirmed**.
 - FD6818 RF, ST7789-class 240x320 panel and ATGM336H GPS are in [hardware-dm32.md](hardware-dm32.md). No public teardown ties them to the radio.
 
-### Baofeng DM-1801 Pro and DM-1801 (current)
+### Baofeng DM-1801 Pro
 
-Two listings sold new in 2026 under the DM-1801 name. Neither is the DM-1801 v1 of the GD-77 family.
-
-| | DM-1801 Pro | DM-1801 (current listing) |
-|---|---|---|
-| Power | 7 / 4 / 1 W | 5 W (unverified) |
-| Memory | 4000 channels, 250 zones, 800 contacts plus 50,000 by CSV import | 1024 channels and zones, 1024 contacts (unverified) |
-| Programmable keys | 5: SK1, SK2, the top key and the left and right arrows | 3: SK1, SK2 and the top key (unverified) |
-
-- **DM-1801 Pro:**
-  - TX 136–174 / 400–470 MHz; RX adds AM air band 108–136 MHz and FM broadcast 65–108 MHz.
-  - 1.77" display, 7.4 V 2200 mAh battery, Kenwood 2-pin accessory jack, no GPS, no USB-C charging.
-  - Records DMR calls (about 10 hours) and exports them as WAV through the CPS (V1.60).
-  - FCC ID 2AJGM-DM1801PRO; the English manual is dated 2026-09-16
-    ([baofengradio.com](https://www.baofengradio.com/products/dm-1801-pro),
-    [manual](https://baofeng.s3.amazonaws.com/Baofeng_DM-1801_Pro_User_Manual_EN_20260916.pdf),
-    [fccid.io](https://fccid.io/2AJGM-DM1801PRO)).
-- **Chips:** an HR_C7000 is on the PCB in the FCC internal photos. The RF chip, the broadcast receiver,
-  the flash and the display controller aren't identified yet.
-- **Same hardware as the DM-1801:** the filing includes an attestation that the DM-1801 and the DM-1801 Pro are
-  identical except for color and distributor (FCC filing). The listings' different power, memory and key counts
-  don't fit "identical" unless they're firmware and marketing differences.
-- **Which DM-1801 revision this is:** the hardware matches neither v1 (MK22 + HR_C6000) nor the 2022 redesign
-  described as a single module (unverified).
-  It may be a third revision, or the 2022 redesign may already have used the HR_C7000. Buying "a DM-1801" new
-  doesn't get the v1 board.
-- **Telling them apart:** v1 has a 128x64 mono display. The model and FCC ID label under the battery is the
-  reliable check; the case alone isn't (see the DR-1801 below).
+- Sold from Sept 2026. TX 136–174 / 400–470 MHz; RX adds AM air band 108–136 MHz and FM broadcast 65–108 MHz.
+  7 / 4 / 1 W.
+- 1.77" display, 7.4 V 2200 mAh battery, Kenwood 2-pin accessory jack, no GPS, no USB-C charging.
+- 4000 channels, 250 zones, 800 contacts plus 50,000 by CSV import. 5 programmable keys: SK1, SK2, the top key and
+  the left and right arrows.
+- Records DMR calls (about 10 hours) and exports them as WAV through the CPS (V1.60).
+- FCC ID 2AJGM-DM1801PRO; the English manual is dated 2026-09-16
+  ([baofengradio.com](https://www.baofengradio.com/products/dm-1801-pro),
+  [manual](https://baofeng.s3.amazonaws.com/Baofeng_DM-1801_Pro_User_Manual_EN_20260916.pdf),
+  [fccid.io](https://fccid.io/2AJGM-DM1801PRO)).
+- **Chips:** the DM-32UV platform, HR_C7000 and FD6818 (user). The MCU part inside the HR_C7000 class SoC, the
+  broadcast receiver, the flash and the display controller aren't identified yet.
+- **Never sold as a "DM-1801":** despite the FCC filing's attestation that the DM-1801 and the DM-1801 Pro are
+  identical except for color and distributor, the DM-1801 Pro has never itself been sold as a plain "DM-1801"
+  (user). It is unrelated to every radio called "DM-1801": not the 2018-2021 original of the GD-77 family
+  ([Radioddity GD-77](#radioddity-gd-77-family)), and not the DM-1801 v2 that Baofeng renamed to the DR-1801UV
+  ([Baofeng DM-1801 v2 / DR-1801UV](#baofeng-dm-1801-v2--dr-1801uv)).
 - **RadioFoundry:** reuses `platform/hrc7000`, `drivers/modem/hrc7000`, the FD6818 driver (own register set) and the shared
   factory calibration reader. New: the ST7567 display driver and the board. The hardware is in
   [hardware-dm1801pro.md](hardware-dm1801pro.md); the radio is not yet run on a bench. Needs: the key map, the update
   path and the codec's location.
 
-### Baofeng DR-1801 / DR-1801UV
+### Baofeng DM-1801 v2 / DR-1801UV
 
+Baofeng's redesign of the DM-1801 (2021-2022), renamed to the DR-1801UV (2022-2024) (user). Unrelated to the
+DM-1801 Pro above; not planned, and no DM-1801 of any revision is supported.
+
+- A K1 USB-to-serial cable, unlike the original DM-1801's passive/direct USB cable (user).
 - FCC ID 2AJGM-DR1801 ([fccid.io](https://fccid.io/2AJGM-DR1801)).
 - **Chips:** one large LCC module marked "Auctus AM6102". Under the module's RF shield is an IC marked
   "EP8277 ABE10" (FCC internal photos). What the AM6102 integrates (MCU, DMR baseband, RF) and what the
   EP8277 is are not documented. Auctus also makes the AT1846S.
-- **Easily mistaken for a DM-1801:** the case looks identical (FCC photos). A forum
-  claim that the DR-1801 is completely different hardware from the DM-1801, and that Baofeng renamed the redesigned
-  DM-1801 to DR-1801, is unverified.
+- **Easily mistaken for the 2018-2021 DM-1801:** the case looks identical (FCC photos); the model and FCC ID
+  label under the battery is the reliable check.
 - **RadioFoundry:** not planned. Nothing in RadioFoundry drives an Auctus DMR module, and no public documentation for it was found.
 
 ### Radioddity DB25-D / DB25-D PRO / Retevis RT73 / Kydera CDR-300UV
@@ -368,7 +362,7 @@ different architecture from anything in RadioFoundry. The Retevis C62 and Quansh
 | Building block | In RadioFoundry now | Needed by |
 |---|---|---|
 | `platform/stm32f4` | yes | DM-1701, MD-UV380, MD-9600, MD-380, MD-2017, CS7000 |
-| `platform/hrc7000` | yes | DM-32UV, GD-88, DB25-D family, DB40-D, DM-1801 Pro / DM-1801 (2026) |
+| `platform/hrc7000` | yes | DM-32UV, GD-88, DB25-D family, DB40-D, DM-1801 Pro |
 | `drivers/modem/hrc6000` | yes | every HR_C6000 radio above |
 | `drivers/modem/hrc7000` | yes | the HR_C7000 radios |
 | `drivers/rf/at1846s` | yes | DM-1701, MD-UV380, GD-77 family, HD1, Anytone |
