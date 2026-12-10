@@ -288,7 +288,7 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 		return false;
 	}
 	if (i->flags & IDEN_TDMA) {
-		count(&f->view.tdma);
+		f->view.tdma++;	// wraps, never sticks: the radio task's Phase 2 notice watches it move
 		refuse(f, P25_REFUSE_TDMA, tg);
 		return false;
 	}

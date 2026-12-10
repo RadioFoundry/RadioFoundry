@@ -4843,6 +4843,11 @@ msgid "Registering"
 msgstr "Registrazione"
 
 #: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_PHASE2"
+msgid "{Phase 2 call skipped|Phase 2 skipped}"
+msgstr "{Chiamata Fase 2 saltata|Fase 2 saltata}"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_CONTROL"
 msgid "Control channel"
 msgstr "Canale di controllo"
