@@ -359,11 +359,11 @@ static bool lcd_xfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
 
 const spi_bus_t gd77_lcd_bus = { .select = lcd_select, .xfer = lcd_xfer };
 
-// HR_C6000 port: SPI0, mode 1, about 770 kHz at a 49 MHz bus (bus / 2 / 64 x 2, clock_math.h k22f_dspi_hz), the chip
+// HR_C6000 port: SPI0, mode 1, about 1.5 MHz at a 49 MHz bus (bus / 2 / 32 x 2, clock_math.h k22f_dspi_hz), the chip
 // select by GPIO, or SPI0's PCS0 on the same pin with the GPIO version's 1 us setup and hold. Each transaction masks
 // interrupts up to the RTOS syscall level, where the modem interrupts run (dmr_gd77.c), so they never land inside one
 // (modem-hrc6000.md 1)
-static const k22f_dspi_cfg_t c6k_spi = { .inst = 0, .cpol = false, .cpha = true, .pbr = 0, .br = 6, .dbr = true,
+static const k22f_dspi_cfg_t c6k_spi = { .inst = 0, .cpol = false, .cpha = true, .pbr = 0, .br = 5, .dbr = true,
 					 .cs_ns = 1000 };
 #define C6K_PCS		0u	// PTD0 = SPI0_PCS0
 

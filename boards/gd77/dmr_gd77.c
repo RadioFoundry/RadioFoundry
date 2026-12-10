@@ -311,6 +311,15 @@ static void dmr_task(void *arg)
 
 // --- radio_gd77.c interface ---
 
+hrc_t *gd77_copy_chip(void)
+{
+#if AIR_CODE
+	return air_on && AIR->copy ? eng.dev : NULL;
+#else
+	return NULL;
+#endif
+}
+
 void gd77_dmr_board_init(hrc_t *modem)
 {
 	hrc6000_dmr_init(&eng, modem, &ops);

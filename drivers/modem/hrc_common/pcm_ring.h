@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // A single producer, single consumer ring of PCM samples between the audio task (whole blocks in) and the prompt FIFO
-// feeder (chunks out), for i2s_pcm.c, and the choice of chip it feeds. Pure, so the host tests run it
+// feeder (chunks out), for the boards' I2S audio (platform/stm32f4/hrc/i2s_pcm.c, boards/gd77/audio_gd77.c), and the
+// choice of chip it feeds. Pure, so the host tests run it
 // (tests/host/promptFifoTest.c).
 //
 // The indices run free and wrap at 2^32; the size is a power of two, so index & mask stays continuous across the wrap.

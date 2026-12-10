@@ -45,6 +45,9 @@ void gd77_dmr_rx_restart(void);	// new channel in DMR
 // last burst, and a retune then misses it. It stays true for a second rx() and is cleared by the next burst, a new
 // channel (gd77_dmr_rx_restart) and entering or leaving DMR, as in the shared glues
 bool gd77_dmr_rf_on_rx(void);
+// The chip while a receive through its FM copy holds it (a session without the correlator, the sample tap): it is in FM
+// mode then, where the I2S stream doesn't reach its line out (audio_gd77.c). NULL otherwise
+hrc_t *gd77_copy_chip(void);
 bool gd77_dmr_tx_active(void);	// the engine's slot state says a transmission is in progress
 void gd77_dmr_tx_drop(void);	// abort a transmission now
 // The voice port (V_SPI) as the HR_C6000 driver's hrc_bus_t.voice
@@ -64,6 +67,7 @@ static inline void gd77_dmr_enter(void) {}
 static inline void gd77_dmr_leave(void) {}
 static inline void gd77_dmr_rx_restart(void) {}
 static inline bool gd77_dmr_rf_on_rx(void) { return false; }
+static inline hrc_t *gd77_copy_chip(void) { return NULL; }
 static inline bool gd77_dmr_tx_active(void) { return false; }
 static inline void gd77_dmr_tx_drop(void) {}
 #endif

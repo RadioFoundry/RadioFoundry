@@ -134,7 +134,7 @@ clock change; every plan has a whole number of cycles per millisecond.
 | I2C bus B | PTB2 SCL, PTB3 SDA | one device at 0x3D, authentication, no radio function | 100 kHz | software, idle |
 | Data flash | PTE4 MOSI, PTE5 SCK, PTE6 MISO, PTA19 CS | SPI NOR | mode 0 | software |
 | LCD | PTC8..PTC12 | UC1701 / ST7567 class controller | write only, mode 3 | software |
-| HR_C6000 configuration | PTD1..PTD3, CS PTD0 | HR_C6000 U_SPI | mode 1, about 770 kHz | SPI0, chip select by GPIO |
+| HR_C6000 configuration | PTD1..PTD3, CS PTD0 | HR_C6000 U_SPI | mode 1, about 1.5 MHz | SPI0, chip select by GPIO |
 | HR_C6000 vocoder | PTB10, PTB11, PTB16, PTB17 | HR_C6000 V_SPI | mode 1 | not set up (DMR) |
 | I2S0 | PTA12, PTA14..PTA16 | HR_C6000 codec | slave (section 8) | driver written, not started |
 

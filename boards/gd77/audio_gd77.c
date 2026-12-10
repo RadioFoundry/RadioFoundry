@@ -10,6 +10,12 @@
 // receive frames into 160-sample blocks, speaker samples into both transmit slots) and wakes the audio task once a
 // microphone block is complete. The task runs the block callback, never the interrupt. One block of latency each way.
 //
+// While the FM copy holds the chip (YSF, NXDN, D-STAR) the chip is in FM mode and its line out plays no I2S PCM
+// (gotchas.md 1.14). The speaker blocks then also go into a ring, which a feeder task keeps the chip's 64-sample (8 ms)
+// prompt tone FIFO filled from, as on the STM32 radios (platform/stm32f4/hrc/i2s_pcm.c). Both run on the chip's clock.
+// The copy's interrupt reads 512 bytes with interrupts masked every 32 ms: at the port's 1.5 MHz (bus_gd77.c) that is
+// 3 ms, less than the FIFO still holds when its next 32 samples are due
+//
 // Unverified: the pins (hardware-gd77.md 11), and which slot the codec fills with the microphone.
 #include "gd77.h"
 #include "config.h"
@@ -17,12 +23,20 @@
 #if CONFIG_BEEP || CONFIG_DMR	// the PCM stream's only users
 #include <string.h>
 #include "pcm_gd77.h"
+#include "dmr_gd77.h"
+#include "modem/hrc_common/pcm_ring.h"
+#include "debuglink/dlog.h"
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
 
 #define AUDIO_TASK_PRIORITY	5	// above the radio task: a late block is an audible gap
 #define AUDIO_TASK_STACK	640	// words: the block callbacks (beeps, the DMR voice path)
+#define COPY_FIFO		(CONFIG_AIR || CONFIG_FM_FLAT)	// builds that receive through the FM copy
+#define FIFO_TASK_PRIORITY	(configMAX_PRIORITIES - 1)	// a feeder below the audio task misses its 8 ms
+#define FIFO_TASK_STACK		192	// words
+#define FIFO_PRIME		(2u * GD77_PCM_BLOCK)	// in the ring before the first write: 40 ms in hand
+#define FIFO_POLL_CHUNKS	((uint32_t)(HRC_PROMPT_DEPTH / HRC_PROMPT_CHUNK) + 1u)	// writes a poll at most
 #define CLOCK_WAIT_MS		25u	// a half interrupt comes every 10 ms once the codec clocks run
 
 static int16_t rx_ring[GD77_I2S_RING_HALFWORDS] __attribute__((aligned(4)));
@@ -65,6 +79,96 @@ static void dma_half(bool rx, bool second_half)
 	}
 }
 
+#if COPY_FIFO
+_Static_assert(PCM_RING_CHUNK == HRC_PROMPT_CHUNK, "the feeder moves a ring chunk a write");
+_Static_assert(FIFO_PRIME + GD77_PCM_BLOCK <= PCM_RING_SAMPLES, "a block fits on top of the priming");
+static pcm_ring_t ring;
+static TaskHandle_t feeder;
+static hrc_t *volatile fifo_chip;	// the chip whose FIFO plays the speaker blocks, NULL: none
+static volatile bool fifo_spk;		// the PCM route is on: silence otherwise, as the FIFO goes past that switch
+static volatile uint32_t fifo_chunks, fifo_gaps, fifo_full;	// stream_stats
+
+// Writes page 3 only while the copy still holds this chip: back in DMR that page is the vocoder's. A chunk the ring
+// hasn't got is a gap (silence written)
+static void feeder_task(void *arg)
+{
+	(void)arg;
+	int16_t buf[PCM_RING_CHUNK];
+	bool primed = false;
+	for (;;) {
+		hrc_t *chip = fifo_chip;
+		if (chip == NULL) {
+			primed = false;
+			ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+			continue;
+		}
+		if (!primed) {
+			primed = pcm_ring_level(&ring) >= FIFO_PRIME;
+		}
+		for (uint32_t n = 0; n < FIFO_POLL_CHUNKS && primed && fifo_chip == chip && gd77_copy_chip() == chip
+				     && hrc_prompt_room(chip); n++) {
+			if (!pcm_ring_pop(&ring, buf)) {
+				fifo_gaps++;
+			}
+			(void)hrc_prompt_write(chip, buf);
+			fifo_chunks++;
+		}
+		vTaskDelay(1);
+	}
+}
+
+// fifo_chip first: the feeder runs above any caller, and one let in between would write with the prompt bit clear
+static void fifo_off(void)
+{
+	hrc_t *chip = fifo_chip;
+	if (chip != NULL) {
+		fifo_chip = NULL;
+		(void)hrc_prompt_on(chip, false);
+	}
+}
+
+// Once a block, in the audio task
+static void fifo_follow(void)
+{
+	hrc_t *chip = gd77_copy_chip();
+	if (chip == fifo_chip) {
+		return;
+	}
+	if (fifo_chip != NULL) {
+		fifo_off();
+		vTaskDelay(2);	// the feeder sees it stopped before the ring is reset below
+	}
+	if (chip == NULL || !running) {
+		return;
+	}
+	if (feeder == NULL &&
+	    xTaskCreate(feeder_task, "fifo", FIFO_TASK_STACK, NULL, FIFO_TASK_PRIORITY, &feeder) != pdPASS) {
+		feeder = NULL;
+		static bool told;	// tried again each block; said once
+		if (!told) {
+			told = true;
+			dlog("audio: no memory for the prompt FIFO, speaker silent in the FM copy");
+		}
+		return;
+	}
+	pcm_ring_reset(&ring);
+	(void)hrc_prompt_on(chip, true);
+	fifo_chip = chip;
+	xTaskNotifyGive(feeder);
+}
+
+static void fifo_block(const int16_t *s)
+{
+	if (fifo_chip != NULL && !pcm_ring_push(&ring, fifo_spk ? s : NULL, GD77_PCM_BLOCK)) {
+		fifo_full++;
+	}
+}
+#else
+static void fifo_off(void) {}
+static void fifo_follow(void) {}
+static void fifo_block(const int16_t *s) { (void)s; }
+#endif
+
 static void process(void)
 {
 	for (;;) {
@@ -74,6 +178,7 @@ static void process(void)
 		if (b < 0 || !running) {
 			return;
 		}
+		fifo_follow();
 		memcpy(mic, pcm.mic[b], sizeof mic);	// the receive side writes the other block meanwhile
 		audio_block_cb_t cb = block_cb;
 		if (cb != NULL) {
@@ -81,6 +186,7 @@ static void process(void)
 		} else {
 			memset(spk, 0, sizeof spk);
 		}
+		fifo_block(spk);
 		taskENTER_CRITICAL();
 		int8_t s = gd77_pcm_spk_slot(&pcm);
 		taskEXIT_CRITICAL();
@@ -144,10 +250,14 @@ static void stop(void)
 	running = false;
 	k22f_i2s_stop();
 	block_cb = NULL;
+	fifo_off();
 }
 
 static void speaker_pcm(bool on)
 {
+#if COPY_FIFO
+	fifo_spk = on;
+#endif
 	gd77_speaker_pcm(on);
 }
 
@@ -160,6 +270,25 @@ void gd77_audio_stats(gd77_audio_stats_t *out)
 	out->running = running;
 }
 
-const hal_audio_t gd77_audio = { .start = start, .stop = stop, .speaker_pcm = speaker_pcm };
+#if CONFIG_DEBUGLINK
+static void stream_stats(audio_stream_stats_t *out)
+{
+	out->blocks = processed;
+	out->late = pcm.underruns;
+	out->dropped = pcm.dropped;
+#if COPY_FIFO
+	out->fifo_chunks = fifo_chunks;
+	out->fifo_gaps = fifo_gaps;
+	out->fifo_full = fifo_full;
+#endif
+}
+#endif
+
+const hal_audio_t gd77_audio = {
+	.start = start, .stop = stop, .speaker_pcm = speaker_pcm,
+#if CONFIG_DEBUGLINK
+	.stream_stats = stream_stats,
+#endif
+};
 
 #endif	// CONFIG_BEEP || CONFIG_DMR
