@@ -714,17 +714,6 @@ def test_p25_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
         try:
             radio.wait_for(lambda x: x.get("scan") == kind, 1.0, sections=("features",), what=f"scan={kind}")
             with tempfile.TemporaryDirectory() as tmp, sdr_bench.lease():
-                if framer is not None:
-                    s = RX_PAIRS * 0.36 + 0.2       # RX_PAIRS LDU pairs of 360 ms; the bench counts what went out
-                    tx = sdr_bench.tx_start("p25", mhz, None, max_s=s + 4, seconds=s + 2, voice="pattern", nac=nac,
-                                            calls=[{"freq": mhz, "tg": RX_TG, "src": RX_SRC, "phase": 1,
-                                                    "start_s": 1.0, "s": s}],
-                                            carriers=[{"freq": mhz, "chan": "fdma"}])
-                    done = tx.wait(s + 30) or {}
-                    framer.update(done.get("done", done))
-                    v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1", 3.0, sections=("core", "p25"),
-                                        what="the reception ended")
-                    return v0, v1
                 path, exp = os.path.join(tmp, "call.dibits"), os.path.join(tmp, "call.json")
                 p25tool.run(["gen", path, exp, "--nac", f"{STORED_NAC:x}", "--tg", RX_TG, "--src", RX_SRC,
                              "--pairs", RX_PAIRS, "--lead", 96, "--tail", 48])
@@ -1288,6 +1277,7 @@ MIX_CALL_S, MIX_GAP_S = 4.0, 3.0
 
 
 @pytest.mark.feature("p25_trunk")
+@pytest.mark.feature("p25_phase2")
 @pytest.mark.rf
 @pytest.mark.codeplug_write
 @pytest.mark.bench_service

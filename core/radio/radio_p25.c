@@ -38,7 +38,6 @@ typedef struct {
 	p25p2_rx_t rx;
 	uint8_t frame[(P25P2_BURST_SYMS + 3) / 4];
 	volatile uint32_t src, dst;
-	volatile uint16_t voice;	// frames heard
 	volatile uint8_t ends;		// calls the channel ended (END_PTT, IDLE, HANGTIME)
 	volatile uint8_t why;		// p25p2_why_t
 	volatile bool active, enc, unit;
@@ -626,7 +625,6 @@ static void p2_voice(const uint8_t frame[P25P2_VOICE_BYTES], uint8_t errs, void 
 	p2_play(p);
 	if (p->begun)
 		voice_play_frame(frame);
-	p->voice++;
 }
 
 static void p2_end(p25p2_why_t why, void *ctx)
@@ -678,6 +676,7 @@ static void p2_open(p25_mem_t *m, uint8_t slot, const p25_engine_cfg_t *cfg, boo
 	p->hooks = hooks;
 	p25p2_rx_init(&p->rx, &p2_sink, p);
 	p->rx.stats = p2_total;
+	p->voice_seen = p2_total.voice;
 	p25p2_rx_open(&p->rx, slot, known ? &sys : NULL);
 	p->why = P25P2_WHY_NO_SIGNAL;
 	voice_play_open();
@@ -728,7 +727,7 @@ static void p2_follow(p25_mem_t *m, uint32_t now)
 {
 	p25_p2_t *p = &m->p2;
 	p25_follow_t *f = &m->trunk.f;
-	uint16_t voice = p->voice;
+	uint16_t voice = *(volatile uint16_t *)&p->rx.stats.voice;	// every frame heard, encrypted ones too
 	uint8_t ends = p->ends;
 
 	if (voice != p->voice_seen) {
@@ -791,6 +790,16 @@ static void trunk_service(p25_mem_t *m)
 	p25_trunk_t *t = &m->trunk;
 	uint32_t now = hal_millis();
 
+#if P25_P2_RX
+	// An engine that failed to reopen after a Phase 2 call tries again, or the control channel stays unheard
+	if (!p2_on && !air_session_is_open(&m->eng.session)) {
+		p25_engine_cfg_t c = m->eng.cfg;
+		p25_engine_hooks_t h = m->eng.hooks;
+
+		if (p25_engine_begin(&m->eng, board.air, &c, &h, NULL))
+			p25_engine_retuned(&m->eng);
+	}
+#endif
 	if (t->done != t->want) {
 		uint8_t want = t->want;
 

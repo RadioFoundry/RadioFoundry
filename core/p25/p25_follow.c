@@ -287,7 +287,8 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 		refuse(f, P25_REFUSE_NO_IDEN, tg);
 		return false;
 	}
-	if ((i->flags & IDEN_TDMA) && !c->phase2) {
+	// Phase 2 receive takes two-slot carriers only; other TDMA channel types stay refused
+	if ((i->flags & IDEN_TDMA) && (!c->phase2 || i->slots != 2)) {
 		f->view.tdma++;	// wraps, never sticks: the radio task's Phase 2 notice watches it move
 		refuse(f, P25_REFUSE_TDMA, tg);
 		return false;

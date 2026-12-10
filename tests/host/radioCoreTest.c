@@ -473,10 +473,16 @@ static uint32_t air_fit(uint8_t i, const air_profile_t *pr)
 	return pr->sym_rate == 4800 ? air_fit4800 : pr->sym_rate == 2400 ? air_fit2400[i] :
 	       pr->sym_rate == 6000 && i == 0 ? air_fit6000 : 0;
 }
+static uint8_t air_open_fails;		// this many opens fail first
 static bool air_open(uint8_t i, air_event_cb_t cb, void *ctx)
 {
 	fake_air_t *p = &fair[i];
 	uint32_t opens = p->opens, closes = p->closes;
+
+	if (air_open_fails != 0) {
+		air_open_fails--;
+		return false;
+	}
 	memset(p, 0, sizeof(*p));
 	p->opens = opens + 1;
 	p->closes = closes;
@@ -9129,7 +9135,9 @@ static void test_p25_phase2(void)
 	p25t_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25t.slot=0\np25t.p2_why=4\n") != NULL);
 	site.grant_tg = 0;
+	air_open_fails = 1;	// the engine's first reopen fails: it tries again
 	run(4000);
+	CHECK(air_open_fails == 0 && fair[0].open);
 	// Back on the control channel at the call's end (the TDMA carrier's sender stops with the radio's listening)
 	CHECK(p2s.sf_n == p2s.sfs && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
 	CHECK(radio_p25_running() && v->p2 == RADIO_P25_P2_NONE);
@@ -9158,7 +9166,7 @@ static void test_p25_phase2(void)
 
 	// An encrypted call on slot 1 (encryption skip off): followed, shown encrypted, not played
 	ambeVoiceResetStats();
-	p2_call(1, 0x84, 10);
+	p2_call(1, 0x84, 20);
 	site.grant_tg = 201;
 	site.grant_ch = 0x3019;
 	run(1500);
@@ -9166,6 +9174,15 @@ static void test_p25_phase2(void)
 	CHECK(!(v->flags & RADIO_P25_PLAYED) && v->p2 == RADIO_P25_P2_ENCRYPTED);
 	p25t_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25t.slot=1\np25t.p2_why=5\n") != NULL);
+	// Its voice, though not played, keeps the call: no retune for as long as it lasts
+	{
+		radio_p25_stats_t s0, s1;
+
+		radio_p25_stats(&s0);
+		run(3000);
+		radio_p25_stats(&s1);
+		CHECK(hw.rx_hz == TS_P2 && v->trunk == RADIO_P25_TRUNK_VOICE && s1.trunk_retunes == s0.trunk_retunes);
+	}
 	// Leaving the channel on the voice channel: the receiver closes with the rest
 	req(RREQ_ZONE_POS, 0);
 	CHECK(!radio_p25_running() && v->trunk == RADIO_P25_TRUNK_OFF && fair[0].open == false);

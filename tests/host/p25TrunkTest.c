@@ -628,6 +628,17 @@ static void testFollowPhase2(void)
 	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 100);
 	v = view(&f);
 	CHECK(v.state == P25_FOLLOW_CONTROL && v.voice_lost == 1 && v.slot == 0xFF, "phase 2: silent call ends");
+	retune(&f);
+	// A four-slot carrier (identifier 4, channel type 4) is not Phase 2's: refused as TDMA
+	run_ms(&f, P25_FOLLOW_REJOIN_MS + 100);
+	mk_iden(b, P25_OP_IDEN_UP_TDMA, 4, 4, 770006250, 100);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	n = ntunes;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x4006, 100, 79);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.tdma == 1 && v.refused == P25_REFUSE_TDMA && ntunes == n,
+	      "phase 2: four-slot grant refused (state %u tdma %u)", v.state, v.tdma);
 	cc_alive = false;
 	p25_follow_end(&f);
 #endif
