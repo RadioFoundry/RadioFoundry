@@ -243,8 +243,8 @@ static void radio_info(void)
 	memcpy(&b[10], &t[3], 2);
 	memcpy(&b[12], &t[6], 2);
 	// Flash part id: 0x40 << 8 | log2(size), as the W25Q JEDEC capacity code
-	const hal_flash_map_t *m = map();
-	uint32_t size = mk22(m) ? m->openfw_end - m->openfw_flash : flash_size(), code = 0;
+	const hal_flash_map_t *fm = map();
+	uint32_t size = mk22(fm) ? fm->openfw_end - fm->openfw_flash : flash_size(), code = 0;
 	while (code < 31 && (1u << code) < size) {
 		code++;
 	}

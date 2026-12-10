@@ -206,7 +206,8 @@ static void test_store(uint32_t size)
 		CHECK(storage_native_erase() == STORAGE_NATIVE_BLANK);
 	} else {
 		CHECK(storage_staging_size() == 0);
-		CHECK(storage_native_erase() == STORAGE_NATIVE_FAILED);
+		// no native area in this map: nothing to empty, so a factory reset goes on (storage.h)
+		CHECK(storage_native_erase() == STORAGE_NATIVE_BLANK);
 	}
 	CHECK(factory_intact());
 	sim_flash_free();

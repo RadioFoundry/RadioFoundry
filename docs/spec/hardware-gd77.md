@@ -661,16 +661,16 @@ Each needs a radio on the bench.
 | SoC: I2C controller, DSPI chip select, FTM PWM (4.1) | written, off by default, unverified |
 | SoC: HSRUN target, RUN step, crash capture (2.2, 15) | written, target off by default, unverified |
 | Display, keys, power hold, power switch, backlight, LEDs | written, unverified |
-| FM receive (AT1846S, HR_C6000 FM path) | written, unverified |
-| Audio: PCM stream, speaker amplifier, beeps (8) | written, host tested (framing), unverified |
+| FM receive (AT1846S, HR_C6000 FM path) | works on a radio (8); sensitivity not measured |
+| Audio: PCM stream, speaker amplifier, beeps (8) | works on a radio |
 | AT1846S profile, RF switching order, DAC0 ramp (5.1, 5.5) | written, host tested, unverified |
 | Transmit (FM and DMR) | written; refused unless built with `CONFIG_GD77_TX=y` and calibrated. FM voice transmit verified at the 25 % bench cap (5.4); DMR transmit and power not measured |
 | FM TX tones: 1750 Hz burst, roger beep, Morse, DTMF, DCS turn-off tail (the AT1846S tone generator, `at1846s_tonegen_*`) | written, host tested, unverified; the deviation is the MD-UV380's measured value |
-| DMR receive (interrupts, slot engine, voice port) | written, unverified |
-| DMR voice codec (5.6) | the radio's own codec run in place, merged on the user's machine ([codec-gd77.md](codec-gd77.md)); host checked, unverified |
-| Storage: settings and codeplug on the data flash (6.2), EEPROM read only (6.3) | written, host tested, unverified |
+| DMR receive (interrupts, slot engine, voice port) | works on a radio: voice calls from a VHF repeater (8); UHF unverified |
+| DMR voice codec (5.6) | the radio's own codec run in place, merged on the user's machine ([codec-gd77.md](codec-gd77.md)); receive voice works on a radio with the V4.3.6 codec, transmit voice unverified |
+| Storage: settings and codeplug on the data flash (6.2), the EEPROM (6.3) | 1 MB data flash: works on a radio, codeplug writes in place behind `CONFIG_GD77_CODEPLUG_WRITE`. 2 MB and up: written, host tested, unverified |
 | Factory calibration: both blocks loaded and checked, converted and applied (6.4) | written, host tested, unverified |
-| USB serial: host link, debug link, board view (13, 14) | written, unverified; the network adapter off |
+| USB serial: host link, debug link, board view (13, 14) | works on a radio; now and then an IN endpoint stops and the stack reattaches itself, cause open. The network adapter off |
 | Update image packaging and flashing (rfoundry, web flasher) | written and host tested; unverified on a radio |
 | Flash stub entry and the K22F stub (10, 16) | written, host tested, unverified; `CONFIG_STUB_ENTRY` on by default |
 
