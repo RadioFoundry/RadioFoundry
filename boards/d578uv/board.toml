@@ -71,6 +71,12 @@ FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS 
 Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build."""
 release = "testing"
 
+# Spectrum fits beside DMR and NXDN when the P25 codec and its buffers are left out (config.mk).
+[ci]
+extra = [
+	{ name = "spectrum", make = ["CONFIG_SPECTRUM=y", "CONFIG_P25=n"] },
+]
+
 # The vendor bootloader (0x08000000..0x08005FFF) is never written; the image goes to 0x08006000 through the factory
 # update mode
 [flash]
