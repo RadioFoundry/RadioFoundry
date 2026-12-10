@@ -865,6 +865,16 @@ run: run-aes
 run-aes: dmrAesTest
 	./dmrAesTest
 
+# The signal meter's scale (core/ui/ui_meter.h)
+TESTS   += uiMeterTest
+uiMeterTest: uiMeterTest.c $(CORE)/ui/ui_meter.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ uiMeterTest.c
+
+run: run-uimeter
+run-uimeter: uiMeterTest
+	./uiMeterTest
+.PHONY: run-uimeter
+
 # The mic gain setting (core/radio/mic_gain.c): to the board's hook or to DMR's and P25's sample scaling, never both
 TESTS   += micGainTest
 micGainTest: micGainTest.c $(CORE)/radio/mic_gain.c $(CORE)/radio/mic_gain.h $(ROOT)/hal/hal_radio.h \

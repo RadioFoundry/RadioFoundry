@@ -202,6 +202,12 @@ On I2C bus A at 7-bit 0x71. Register 0x04 = 0x0FD0, the 26 MHz reference setting
 CTCSS and DCS use the shared driver's tone registers. The RSSI scale (reg 0x1B high byte) is the DM-1701's: UHF
 rssi - 151 dBm, VHF -164 + rssi x 32 / 27 dBm (U). Squelch is the core's, on RSSI and noise from reg 0x1B.
 
+The reading stops at 70 (R, 2026-12-10, 446.08125 MHz): no signal gives 31 to 36, and a PMR radio gives exactly 70 both
+next to the radio and from another room. The AGC target (reg 0x32 bits 11:6) at 8, 12, 18, 24, 30 and 36 didn't move
+it, and the HR_C6000's level (4:0x43, 4:0x44) reads 0 in FM. 70 is -81 dBm on the UHF scale and -82 on the VHF one, so
+the board sets `rssi_full_dbm` to -82 and the signal meter is full there (10 of 10 segments on the radio with the PMR
+radio keyed, R); stronger signals all show as -81 dBm.
+
 ### 5.2 HR_C6000 control
 
 PTE0 and PTE1 both start high. PTE1 goes low after 10 ms and the chip runs; PTE0 stays high (U). Which of the two is

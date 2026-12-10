@@ -5,6 +5,7 @@
 #include <string.h>
 #include "board.h"
 #include "ui_screens.h"
+#include "ui_meter.h"
 #include "fmt.h"
 #include "i18n.h"
 #include "ui_svc.h"
@@ -1338,11 +1339,7 @@ static void draw_meter(int x, int y, int w, int h, int16_t dbm)
 {
 	int seg = 10;
 	int pitch = w / seg;
-	int lit = (dbm + 120) * seg / 60;
-	if (lit < 0) lit = 0;
-	if (lit > seg) lit = seg;
-	if (dbm > -120 && lit == 0)
-		lit = 1;
+	int lit = ui_meter_lit(dbm, board.rssi_full_dbm, seg);
 	for (int i = 0; i < seg; i++) {
 		if (i < lit)
 			gfx_fill(x + i * pitch, y, pitch - 1, h, ui_col.rx);
