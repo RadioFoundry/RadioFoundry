@@ -2,13 +2,15 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The two RF chips of a superheterodyne radio, whichever parts a board has: the main transceiver (receives at the IF,
 // transmits on the channel) and the local oscillator. A chip driver that can fill a role provides the ops for it
-// (bk4819_superhet_main, fd6818sh_superhet_lo, at1141_superhet_lo, ...); the board detects its chips, binds each to
-// its ops with the driver's device, and calls only these. Generic: no radio, no pin, no IF frequency in here.
+// (bk4819_superhet_main, fd6818sh_superhet_lo, at1141_superhet_lo, ...); superhet_chips.h detects a radio's chips and
+// binds each to its ops with the driver's device, and the board calls only these. Generic: no radio, no pin, no IF
+// frequency in here.
 #ifndef SUPERHET_H
 #define SUPERHET_H
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 typedef enum { SUPERHET_TONE_NONE, SUPERHET_TONE_CTCSS, SUPERHET_TONE_DCS, SUPERHET_TONE_DCS_INV } superhet_tone_t;
 typedef enum { SUPERHET_AF_MUTE, SUPERHET_AF_FM, SUPERHET_AF_DMR } superhet_af_t;
@@ -71,6 +73,69 @@ static inline void superhet_lo_gpio(const superhet_lo_t *lo, uint8_t pin, bool h
 	if (lo->ops->gpio != NULL) {
 		lo->ops->gpio(lo->chip, pin, high);
 	}
+}
+
+// ---- The receive plan and whole set-ups, for chips a board drives a job at a time ----
+
+// A band where the LO's usual side lands on a spur of the IF (from_hz 0: none)
+typedef struct {
+	uint32_t from_hz, to_hz;
+} superhet_spur_t;
+
+typedef struct {
+	uint32_t lo_hz;
+	bool lo_above;		// the LO above the signal: the IF spectrum reversed
+	bool flipped;		// the spur moved the LO off its usual side
+} superhet_rx_plan_t;
+
+// Where the LO goes for receiving hz at if_hz: below (hz - IF) when that is at least split_hz, else above. Inside spur
+// (NULL: none) the LO goes above instead, or below again where above would be under split_hz
+static inline void superhet_rx_plan(uint32_t hz, uint32_t if_hz, uint32_t split_hz, const superhet_spur_t *spur,
+				    superhet_rx_plan_t *p)
+{
+	bool below = hz >= if_hz && hz - if_hz >= split_hz;
+	p->flipped = false;
+	if (below && spur != NULL && spur->from_hz != 0 && hz >= spur->from_hz && hz <= spur->to_hz) {
+		p->flipped = true;
+		below = hz + if_hz < split_hz;
+	}
+	p->lo_hz = below ? hz - if_hz : hz + if_hz;
+	p->lo_above = !below;
+}
+
+// A transceiver's whole receive set-up at its IF
+typedef struct {
+	uint32_t if_hz;
+	superhet_tone_t tone;	// NONE on a digital channel
+	uint16_t tone_value;	// Hz x 10, or the 9-bit DCS code
+	bool digital;
+	bool wide;		// 25 kHz
+	bool inverted;		// the plan's lo_above: a DMR demodulator takes the other polarity
+	uint8_t gain;		// the board's receive gain code
+} superhet_rx_t;
+
+// A transceiver's whole transmit set-up, keyed at its end
+typedef struct {
+	uint32_t hz;		// the channel: the band's choices
+	uint32_t synth_hz;	// what the synthesizer is set to (the channel with the reference trim)
+	superhet_tone_t tone;	// NONE on a digital channel
+	uint16_t tone_value;
+	bool digital;
+	bool wide;
+	uint8_t drive;		// FM: the calibrated drive level
+	uint8_t cal_ctcss, cal_dcs;	// the calibrated sub-audio levels
+	uint8_t mic_gain, mic_cal;	// the analog microphone's gain step and calibration
+} superhet_tx_t;
+
+static inline bool superhet_tone_dcs(superhet_tone_t type)
+{
+	return type == SUPERHET_TONE_DCS || type == SUPERHET_TONE_DCS_INV;
+}
+
+// The sub-audio's calibrated level for t: cal_dcs for a DCS code, else cal_ctcss
+static inline uint8_t superhet_tx_level(const superhet_tx_t *t)
+{
+	return superhet_tone_dcs(t->tone) ? t->cal_dcs : t->cal_ctcss;
 }
 
 #endif

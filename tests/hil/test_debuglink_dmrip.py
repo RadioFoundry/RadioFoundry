@@ -11,14 +11,15 @@ lowest power, the key learned over the cable, then PING, VERSION and a paged vie
 channel: a radio in USB network mode or a bench IP gateway (--dmrip-relay route: the host's own route to 12.0.0.0/8;
 HOST[:PORT]: a relay that forwards each datagram to the DMR ID in its header). A command the air may not send is
 refused, a datagram under another key gets no answer, and the radio's counters agree. Every reply the radio sends is a
-short data transmission on that channel."""
+short data transmission on that channel. With --allow-reboot too: a cable client's link watch still restarts the radio
+while a client polls over the air."""
 import struct
 import time
 
 import pytest
 
-from rfoundry_hil import DebugLink, DebugLinkError, skip
-from rfoundry_debug import OP_TX_LIMIT, RADIO, ST_REFUSED
+from rfoundry_hil import DebugLink, DebugLinkError, as_int, skip
+from rfoundry_debug import LINK_HOLD, OP_TX_LIMIT, RADIO, ST_REFUSED
 from hil_config import rig
 
 
@@ -137,3 +138,53 @@ def test_dmrip_over_the_air(radio, pytestconfig):
     after = radio.link.dmrip_status()
     assert after["answered"] >= before["answered"] + 4
     assert after["bad_auth"] >= before["bad_auth"] + 1
+
+
+@pytest.mark.feature("debuglink_dmrip")
+@pytest.mark.rf
+@pytest.mark.radio_tx
+@pytest.mark.reboot
+def test_dmrip_air_does_not_feed_link_watch(radio, pytestconfig):
+    """The link watch follows the cable only (debuglink.md 3.31): a client that armed it and went silent restarts the
+    radio even while another client polls over the air. Opt-in like the test above, and --allow-reboot."""
+    _setup(radio)
+    relay = pytestconfig.getoption("--dmrip-relay")
+    if not relay:
+        skip("opt_in", "needs --dmrip-relay route|HOST[:PORT]: an IP gateway on the rig's DMR channel")
+    if "CRASH_LOG" not in radio.features():
+        skip("not_built", "built without CONFIG_CRASH_LOG")
+    freq = rig(pytestconfig, "dmr-freq")
+    radio.go_home()
+    radio.find_channel(round(freq * 1e6), "dmr")
+    radio.lowest_power()
+    assert int(radio.core()["tx_hz"]) == round(freq * 1e6)
+    v = radio.view(["dmrip"])
+    rid = int(v["dmrip.id"])
+    if not rid or v["dmrip.key"] != "uid":
+        skip("state", f"the radio has no DMR ID or its key is {v['dmrip.key']}")
+    import rfoundry_debug
+    key = rfoundry_debug.dmrip_module().kdf(b"".join(struct.pack("<I", u) for u in radio.link.chip()["uid"]))
+    spec = f"dmrip:{rid}" + ("" if relay == "route" else f"@{relay}")
+    radio.link.crash_clear()
+    up_before = as_int(radio.view(["link"])["uptime_ms"])
+    t_before = time.monotonic()
+    L = radio.link
+    L.request(LINK_HOLD, bytes([1]) + struct.pack("<H", 8))
+    L._held = False                     # close without letting go: the cable client is gone
+    L.close()
+    answered = 0
+    with DebugLink(spec, dmrip_key=key.hex()) as air:
+        air.s.timeout, air.s.tries = 3.0, 1
+        end = time.monotonic() + 14.0
+        while time.monotonic() < end:
+            try:
+                answered += air.ping(b"air") is not None
+            except DebugLinkError:
+                pass                    # the radio restarting
+            time.sleep(1.0)
+    assert answered > 0, "no air reply before the restart: the test proves nothing"
+    radio.reconnect(30.0, "the link watch")
+    assert as_int(radio.view(["link"])["uptime_ms"]) < up_before + (time.monotonic() - t_before) * 1000 - 500, \
+        "the radio didn't restart: the air requests fed the cable's watch"
+    assert as_int(radio.view(["crash"])["crash.kind"]) == 7, "not the link watch"     # CRASH_KIND_LINK
+    radio.link.crash_clear()
