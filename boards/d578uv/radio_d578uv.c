@@ -770,6 +770,9 @@ static void audio_route(void)
 	// A beep sounds while either knob is up (beep_level_code())
 	bool beep_loud = (beeping || lead) && !(vol_zero && vol_b_zero);
 	bool want = !spk_amp_off(transmitting, beeping || lead || kt_out || main_audio || b, !zero_a || b_loud || beep_loud);
+#if D578UV_LEVEL_IC
+	want = want && spk_level_ready(level_code_vol, beeping || lead);
+#endif
 	bool amp = spk_hang(&amp_hang, want, beeping || lead, !transmitting && (!vol_zero || beep_loud), hal_millis());
 	// Off before the gate shuts, on after it opens: the gate never switches with the amplifier coming on or going off
 	if (!amp) {
