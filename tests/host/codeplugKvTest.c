@@ -408,6 +408,22 @@ static void test_walk(void)
 	CHECK(codeplug_kv_get(0x705F, v, sizeof(v)) == 8);
 	uint32_t get = sim_flash_reads() - at;
 	CHECK(walk < 4u * get);		// 15 more entries for less than four lookups' reads
+
+	// An area found sound isn't checked whole again until something is written: the first lookup after a write is the
+	// dear one, the next a header and the entries up to its key
+	CHECK(codeplug_kv_set(0x7000, "\x01\x00\x00\x00\x00\x00\x00\x00", 8));
+	at = sim_flash_reads();
+	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) == 8 && v[0] == 1);
+	uint32_t first = sim_flash_reads() - at;
+	at = sim_flash_reads();
+	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) == 8 && v[0] == 1);
+	uint32_t again = sim_flash_reads() - at;
+	CHECK(again <= 4u && first > 100u);
+	// Other bytes under it without a write of ours, as another program's image: another header, checked again
+	sim_flash_data[AREA + 8] ^= 1;
+	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) == -1);
+	sim_flash_data[AREA + 8] ^= 1;
+	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) == 8);
 }
 
 // The raw write rule every transfer path applies (docs/spec/codeplug-settings.md 6)
