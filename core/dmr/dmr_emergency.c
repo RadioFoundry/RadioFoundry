@@ -41,7 +41,7 @@ static uint32_t last_call_src, last_call_at;	// the last emergency call reported
 static struct {
 	uint32_t src, at_ms;
 } recent[RECENT_SOURCES];
-static unsigned recent_count;
+static uint8_t recent_count;
 static dmr_emergency_stats_t stats;
 
 // Shared with the API (under the lock)
