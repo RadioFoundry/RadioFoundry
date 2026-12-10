@@ -26,6 +26,7 @@ import { CodecError } from "./c7000.js";
 import { errorNotice, reportLine } from "../report.js";
 import { radioPicture, holdKeys } from "./radiotop.js";
 import { confirmNoCodec } from "./nocodec.js";
+import { acceptVariant, identifyLink } from "./variantdialogs.js";
 
 const ERASE_TAU_MS = 4000;	// the erase bar's time constant: about 60 % of its way in 4 s
 const LISTEN_MS = 180000;	// how long the page waits for update mode
@@ -151,7 +152,7 @@ export function makeStockRoutes(host) {
 		const g = groups(radio);
 		const line = (key, vs) => (vs.length ? h("li", {}, t(key, { codes: vs.map((v) => `${v.code} (${v.name})`).join(", ") })) : null);
 		return h("details", { class: "small", open: open || null }, h("summary", {}, t("flash.variant.how_title")),
-			h("p", {}, radio.variant_check),
+			h("p", {}, radio.variant_check), identifyLink(radio),
 			h("ul", {}, line("flash.variant.list_supported", g.supported), line("flash.variant.list_dev", g.dev), line("flash.variant.list_none", g.none)));
 	}
 
@@ -177,7 +178,7 @@ export function makeStockRoutes(host) {
 			fill(say, writable(vd) ? variantWarning(vd) : variantStop(vd));
 			onChange(writable(vd));
 		}
-		out.append(h("p", {}, h("b", {}, t("flash.variant.pick_title"))), h("p", {}, radio.variant_check),
+		out.append(h("p", {}, h("b", {}, t("flash.variant.pick_title"))), h("p", {}, radio.variant_check), identifyLink(radio),
 			h("div", { class: "choice-grid" }, buttons), say);
 		onChange(false);
 		return out;
@@ -389,7 +390,8 @@ export function makeStockRoutes(host) {
 		};
 		return iapPanel({ title: t("flash.c7.write.title"), image, restore: false, gate, allowed,
 			notices: d.mode === "none" ? [noCodecNotice(true)] : [],
-			confirm: d.mode === "none" ? () => confirmNoCodec(() => { S().c7none = false; ctx.back(); }) : null,
+			confirm: async () => (await acceptVariant(variantVerdict(S(), boardId())))
+				&& (d.mode !== "none" || confirmNoCodec(() => { S().c7none = false; ctx.back(); })),
 			rows: [[t("flash.c7.write.firmware"), `${fw.source} (${Math.round(fw.image.length / 1024)} KB)`], [t("flash.c7.write.codec"), what]],
 			report: { task: "install", source: fw.origin || "", radio: boardId(), firmware: String(fw.manifest.version || ""),
 				variant: fw.variant || fw.manifest.variant || (fw.manifest.dev_build ? "dev" : ""), features: fw.manifest.features || "", build: fw.build || null },

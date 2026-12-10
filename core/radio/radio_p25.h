@@ -72,6 +72,7 @@ typedef struct {
 	uint8_t trunk;		// RADIO_P25_TRUNK_*
 	uint8_t treg, treq;	// a trunked channel's registration and voice request (P25_REG_*, P25_REQ_* of p25_follow.h)
 	uint8_t twhy;		// RADIO_TRUNK_WHY_* of the last PTT refused or request failed
+	bool phase2;		// on the control channel, a wanted call skipped lately: its voice channel is TDMA (Phase 2)
 	uint32_t src;		// the caller's unit ID, 0 not known yet
 	uint32_t dst;		// the talk group or the unit called
 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT
@@ -82,6 +83,7 @@ typedef struct {
 	uint32_t rx_calls, tx_calls, tx_filler;
 	uint32_t units, voice, voice_bad, voice_bits, lc_fail, es_fail;	// the call layer's (p25_call_stats_t)
 	uint32_t rx_chunks, tx_underruns, tx_syms;			// the session's
+	uint32_t tx_failed;						// ... transmissions the path ended early
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit)
 	uint32_t mem_lent;		// starts that ran in memory lent by the vocoder
 	// A trunked channel's: retunes the follower asked, the ones to a frequency the radio can't receive, units and
@@ -125,6 +127,9 @@ void radio_p25_trunk_burst_drop(void);
 #endif
 
 void radio_p25_init(const hal_audio_t *audio);	// the PCM stream the voice plays on
+// The voice plays on the modem's PCM stream (a board with no PCM path of its own): the radio core opens the speaker
+// path for a call, as for NXDN on a modem that plays the voice
+bool radio_p25_modem_pcm(void);
 // The board's air interface can receive P25 (any task): what the UI offers P25 on
 bool radio_p25_fits(void);
 // A channel read from the codeplug, as the radio runs it: a live P25 conventional channel (kind 2), and with
