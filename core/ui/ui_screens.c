@@ -185,7 +185,8 @@ void ui_layout_init(void)
 
 	// Display classes (P10): about 128 px wide, about 160 px wide, 240 px and wider. A narrow portrait panel (120x160)
 	// keeps the narrow class's small font, so lists and labels keep their 24 characters a line, and has the rows for
-	// the larger channel and talk target fonts of the 160 px class
+	// the larger channel and talk target fonts of the 160 px class. The 240 px class also needs UI_TALL_PX rows: a
+	// wide but short panel (220x176) has large pixels and the rows of the 160 px class, so it takes that class's fonts
 	// Anti-aliased fonts on color panels (CONFIG_FONT_AA, font.h); a mono panel keeps the bitmap ones
 	bool aa = gfx_bpp() != 1;
 #if CONFIG_FONT_AA && defined(FONT_BOTH)
@@ -194,7 +195,8 @@ void ui_layout_init(void)
 	const font_t *f6 = aa ? &font_aa_6x12 : &font_6x12, *f8 = aa ? &font_aa_8x16 : &font_8x16;
 	const font_t *f12 = aa ? &font_aa_12x24 : &font_12x24;
 	font_largest = aa ? FONT_AA_LARGEST : FONT_LARGEST;
-	if (w >= 220) {
+	bool wide = w >= 220 && h >= UI_TALL_PX;
+	if (wide) {
 		L->tiny = f6; L->small = f8; L->medium = f12; L->large = font_largest;
 #if CONFIG_FONT_BIG
 		// One size up for lists, labels and the status strip (CONFIG_FONT_BIG): 9 px characters instead of 8
@@ -259,7 +261,7 @@ void ui_layout_init(void)
 	}
 	L->activity_y = y;
 	L->activity_h = L->hint_y - y;
-	L->row_h = L->small->h + (w >= 220 ? 6 : tall ? 3 : h >= 100 ? 1 : 0);
+	L->row_h = L->small->h + (wide ? 6 : tall ? 3 : h >= 100 ? 1 : 0);
 }
 
 // --- shared pieces ---
@@ -698,7 +700,7 @@ static bool board_has_digits(void)
 
 // Hints and toasts are written for a keypad: "*" and "#" name the QUICK and CONTEXT keys, and a hint group may start
 // with a digit ("0-9 find"). On a radio without them (ui.md 1) a "*" or "#" standing alone becomes the board's own
-// key name (board.quick_label / context_label: "P1 Quick"), and in a hint (not a toast, whose numbers are values) a
+// key name (board.quick_label / context_label: "P1 Quick"; "hold *" is the key lock, board.lock_label when set), and in a hint (not a toast, whose numbers are values) a
 // group that starts with a digit goes, so no hint names a key the radio doesn't have. Text for a keypad radio comes
 // back unchanged
 static const char *key_names(const char *text, char *out, size_t cap, bool hint)
@@ -720,7 +722,9 @@ static const char *key_names(const char *text, char *out, size_t cap, bool hint)
 			continue;
 		}
 		bool alone = (p == text || p[-1] == ' ' || alt_mark(p[-1])) && (p[1] == 0 || p[1] == ' ' || alt_mark(p[1]));
-		const char *sub = !alone ? NULL : *p == '*' ? board.quick_label : *p == '#' ? board.context_label : NULL;
+		bool held = p - text >= 5 && memcmp(p - 5, "hold ", 5) == 0 && board.lock_label != NULL;
+		const char *sub = !alone ? NULL : *p == '*' ? (held ? board.lock_label : board.quick_label) :
+			*p == '#' ? board.context_label : NULL;
 		if (sub == NULL) {
 			out[n++] = *p;
 			continue;
@@ -1160,6 +1164,12 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 			   v->p25.treg != P25_REG_OFF && v->p25.treg != P25_REG_NO_TX) {
 			sb_str(&b, TR(HOME_STATE_P25T_REG, "Registering"));
 			c = ui_col.dim;
+		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && v->p25.phase2) {
+			// A call we want on a TDMA voice channel: the voice path plays Phase 1 only, so say why none plays. The
+			// long form is cut on the narrower layouts (the arrow takes a column)
+			sb_str(&b, TR(HOME_STATE_P25T_PHASE2, TEXT_ALT_OPEN "Phase 2 call skipped" TEXT_ALT_NEXT "Phase 2 skipped"
+				      TEXT_ALT_CLOSE));
+			c = ui_col.warn;
 		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg != P25_REG_NO_TX) {
 			sb_str(&b, "TG ");
 			sb_u32(&b, v->p25.talk, 1);
@@ -1416,6 +1426,8 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
 	case TXDENY_BUSY: sb_str(&b, TR(DENY_WHY_CHANNEL_BUSY, "Channel busy")); break;
 	case TXDENY_NO_REPEATER: sb_str(&b, TR(DENY_WHY_NO_REPEATER, "No repeater answered")); break;
 	case TXDENY_REJECTED: sb_str(&b, TR(DENY_WHY_MODEM_REFUSED, "Modem refused to send")); break;
+	case TXDENY_MODEM_FAULT: sb_str(&b, TR(DENY_WHY_MODEM_RESTARTING, "DMR modem is restarting")); break;
+	case TXDENY_MODEM_VERSION: sb_str(&b, TR(DENY_WHY_BASEBAND_VERSION, "Unsupported baseband version")); break;
 	case TXDENY_HOTSPOT: sb_str(&b, TR(DENY_WHY_HOTSPOT_MODE, "Hotspot mode: PTT off")); break;
 	case TXDENY_NO_ID: sb_str(&b, TR(DENY_WHY_NO_DMR_ID, "No DMR ID in codeplug")); break;
 	case TXDENY_AM: sb_str(&b, TR(WHY_AIR_BAND_RX_ONLY, "Air band: receive only")); break;
@@ -1468,6 +1480,7 @@ static const char *deny_action(const radio_view_t *v)
 	case TXDENY_BUSY: return TR(DENY_FIX_WAIT_FOR_CALL_END, "Wait for the call to end");
 	case TXDENY_NO_REPEATER: return TR(DENY_FIX_CHECK_CC_AND_RANGE, "Check CC and range");
 	case TXDENY_REJECTED:
+	case TXDENY_MODEM_FAULT:
 	case TXDENY_NO_DMR: return TR(DENY_FIX_RELEASE_AND_RETRY, "Release PTT, try again");
 	case TXDENY_HOTSPOT: return TR(HOTSPOT_HINT_OK_STOPS, "OK stop hotspot");
 	case TXDENY_NO_ID: return TR(DENY_FIX_SET_DMR_ID, "Set your DMR ID in qdmr");
@@ -1478,6 +1491,7 @@ static const char *deny_action(const radio_view_t *v)
 	case TXDENY_HWOPT: return hwopt_action();
 	case TXDENY_REFUSED: return TR(DENY_FIX_RELEASE_AND_RETRY, "Release PTT, try again");
 	case TXDENY_BENCH: return TR(DENY_FIX_END_BENCH_ON_PC, "End the bench on the PC");
+	case TXDENY_MODEM_VERSION: return TR(DENY_FIX_REPORT_BASEBAND, "Report the baseband version");
 #if CONFIG_P25_TRUNK || CONFIG_DMR_TRUNK
 	case TXDENY_TRUNK:
 		if (trunk_why(v) == RADIO_TRUNK_WHY_OTHER_SYS || trunk_why(v) == RADIO_TRUNK_WHY_UNMAPPED)
@@ -3046,8 +3060,13 @@ void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
 		dual_pane(v, s, 0, top, ph, pad, ft);
 		gfx_hline(0, top + ph + gap / 2, w, ui_col.line);
 		dual_pane(v, s, 1, top + ph + gap, ph, pad, ft);
-		int ay = top + 2 * ph + gap + 2;
-		dual_activity(v, s, ay, ft->act ? (L->hint_y - ay) / sm->h : 0);
+		int ay = top + 2 * ph + gap + 2, bottom = L->hint_y;
+#if CONFIG_VOLUME_BAR
+		// The two volume bars on the bottom reach above the hint row: a line less, not a line cut
+		if (RFOUNDRY_VOLUME_B && s->volbar_b >= 0 && ui_volume_bars_y() < bottom)
+			bottom = ui_volume_bars_y();
+#endif
+		dual_activity(v, s, ay, ft->act ? (bottom - ay) / sm->h : 0);
 	}
 	ui_draw_banner(s);
 	ui_draw_bottom(s, dual_hint(v, s));
@@ -3549,27 +3568,47 @@ static void volume_segments(int x, int y, int w, int h, int step)
 }
 
 #if CONFIG_VOLUME_BAR
+int ui_volume_bars_y(void)
+{
+	return gfx_height() - 2 * (ui_layout.tiny->h + 1);
+}
+
 // noinline: inlined into the frame code, its locals land in ui_task's deepest path, which has 8 bytes to spare on
 // the boards with the tightest UI stack (make stack-check)
 __attribute__((noinline)) void ui_draw_volume_bar(const ui_state_t *s, bool top)
 {
 	const ui_layout_t *L = &ui_layout;
-	const font_t *f = L->small;
-	int w = gfx_width();
+	// Two knobs (s->volbar_b): two rows in the smallest font, so on the bottom they fit under the last line Home lays
+	// out on every display class
+	bool two = RFOUNDRY_VOLUME_B && s->volbar_b >= 0;
+	const font_t *f = two ? L->tiny : L->small;
+	int w = gfx_width(), pitch = f->h + 1;
 	// Rows no screen lays its content in, so nothing is cut on any display class: the hint row (its keys and toasts
 	// come back with it), or on a screen that fills the bottom (Quick's tiles, a list with hints off) the status strip
-	int y = top ? 0 : L->hint_y, y0 = top ? 0 : y - 1, bh = top ? L->strip_h : gfx_height() - y0;
-	char num[4];
-	sbuf_t b;
-	sb_init(&b, num, sizeof num);
-	sb_u32(&b, (uint32_t)s->volbar, 1);
+	int y = top ? 0 : two ? ui_volume_bars_y() + 1 : L->hint_y, y0 = top ? 0 : y - 1;
+	int bh = top ? (two ? 2 * pitch : L->strip_h) : gfx_height() - y0;
 	const char *label = TR(VOL_LABEL_SHORT, "Vol");
-	int lw = gfx_text_width(f, label), nw = gfx_text_width(f, "16");
+	int lw = gfx_text_width(f, label) + (two ? gfx_text_width(f, " A") : 0), nw = gfx_text_width(f, "16");
 	gfx_fill(0, y0, w, bh, ui_col.bg);
 	gfx_hline(0, top ? y0 + bh - 1 : y0, w, ui_col.line);
-	gfx_text(f, 2, y, label, ui_col.fg);
-	gfx_text(f, w - 2 - gfx_text_width(f, num), y, num, ui_col.fg);
-	volume_segments(lw + 6, y + 1, w - lw - nw - 12, f->h - 2, s->volbar);
+	for (int i = 0; i <= two; i++, y += pitch) {
+		int step = i == 0 ? s->volbar : s->volbar_b;
+		color_t c = ui_col.fg;
+		if (two && i == s->volbar_side) {
+			// The side the last turn moved, in the focus highlight (inverse video on a 1 bpp panel)
+			gfx_fill(0, y, lw + 4, f->h, ui_col.focus);
+			c = gfx_bpp() == 1 ? ui_col.bg : ui_col.focus_fg;
+		}
+		int x = gfx_text(f, 2, y, label, c);
+		if (two)
+			gfx_text(f, x, y, i == 0 ? " A" : " B", c);
+		char num[4];
+		sbuf_t b;
+		sb_init(&b, num, sizeof num);
+		sb_u32(&b, (uint32_t)step, 1);
+		gfx_text(f, w - 2 - gfx_text_width(f, num), y, num, ui_col.fg);
+		volume_segments(lw + 6, y + 1, w - lw - nw - 12, f->h - 2, step);
+	}
 }
 #endif
 
