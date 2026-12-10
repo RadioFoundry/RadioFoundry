@@ -14,6 +14,9 @@
 // A flat tap behind a first-order high-pass (hal_baseband_t.rx_hp_hz) gets it undone first: its samples plus their
 // leaky sum, scaled by the corner (air_softmodem_rx_hp).
 //
+// A tap whose path loses the top of the band (hal_baseband_t.rx_eq) gets the board's measured inverse next, a short
+// filter at the tap's rate (air_softmodem_rx_eq).
+//
 // It holds its output back by the length of a sync pattern, so a sync found is already sampled on the timing it
 // gave: the framer (air_framer.h) sees every sync it could have seen. No RTOS or board call: the provider owns the
 // tap, calls air_softmodem_rx with what it read, and passes the chunks on as AIR_EV_RX events.
@@ -30,6 +33,7 @@
 #define AIR_SOFTMODEM_CHUNK	48			// symbols per chunk handed out, at most
 #define AIR_SOFTMODEM_LINE	((AIR_SYNC_SYMS_MAX + 4) * AIR_SOFTMODEM_SPS)	// the delay line: a sync and some
 #define AIR_SOFTMODEM_TAPS	8			// interpolator taps per phase (input samples of history)
+#define AIR_SOFTMODEM_EQ_MAX	8			// receive equalizer taps at the tap's rate, at most (a power of two)
 // NXDN's receive filter (TS 1-A 3.5) in place of the short integrate and dump, for its profile (air_profile_t.shaper). A
 // board turns it on with -DAIR_SOFTMODEM_NXDN_RX=1 in its board.mk, until every soft modem radio has been checked with it
 #ifndef AIR_SOFTMODEM_NXDN_RX
@@ -97,6 +101,11 @@ typedef struct {
 	uint8_t leak;				// a slope tap's: the sum loses 1 / 2^leak a sample (0: a flat tap)
 	uint8_t hp_leak;			// a high-pass undone (rx_hp): its sum's leak (0: none) ...
 	uint16_t hp_gain;			// ... and the sum's share, 2 pi corner / rate, x 4096
+	// The receive equalizer (rx_eq): its taps (NULL none), their count, time 0, and its input, a ring with the newest
+	// at eq_pos (the state lives in memory lent from the slot engine: a single ring, not a doubled one)
+	const int16_t *eq;
+	uint8_t eq_n, eq_at, eq_pos;
+	int16_t eq_in[AIR_SOFTMODEM_EQ_MAX];
 	// The sync search: the best fit so far of the peak being climbed
 	uint16_t cand_q, cand_prev_q, last_q;	// fit errors (0xFFFF none): the candidate's, the sample's before it
 	int16_t cand_lvl, cand_off;		// x 256
@@ -136,6 +145,11 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 // a corner out of range for the rate
 #define AIR_SOFTMODEM_HP_UNDO_HZ	5
 bool air_softmodem_rx_hp(air_softmodem_t *m, uint16_t hp_hz);
+// Equalize the tap's path (hal_baseband_t.rx_eq), after rx_open: n taps at the tap's rate, Q14, the board's measured
+// inverse of its receive path, 1 at 1 kHz; tap at is time 0, the taps after it the samples before. NULL: flat. The
+// table is the caller's and must outlive the session. False (nothing changed): more than AIR_SOFTMODEM_EQ_MAX taps,
+// or at out of range
+bool air_softmodem_rx_eq(air_softmodem_t *m, const int16_t *taps, uint8_t n, uint8_t at);
 // The integrator's leak for a slope tap at rate_hz: the sum loses 1 / 2^leak a sample, the power of two nearest the
 // corner slope_hz asks for. *corner_hz (may be NULL) the corner that gives. 0: no slope, or none in range
 uint8_t air_softmodem_leak(uint32_t rate_hz, uint16_t slope_hz, uint16_t *corner_hz);

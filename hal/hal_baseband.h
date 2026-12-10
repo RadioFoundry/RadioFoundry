@@ -30,6 +30,11 @@ typedef struct {
 	// the undo's own corner (about 5 Hz): a 4-level run sags through a high-pass far less than its phase smears the
 	// symbols near it. rx_lo_hz is the band's edge after the undo. Not with rx_slope_hz
 	uint16_t rx_hp_hz;
+	// The path's equalizer (NULL: flat): rx_eq_n taps (AIR_SOFTMODEM_EQ_MAX at most) at rx_rate_hz, Q14, the board's
+	// measured inverse of its receive path, 1 at 1 kHz; tap rx_eq_at is time 0. A path that loses the top of the band
+	// smears each symbol into the next; rx_hi_hz is the band's edge with it
+	const int16_t *rx_eq;
+	uint8_t rx_eq_n, rx_eq_at;
 	bool (*rx_start)(void);
 	// Up to max samples (frames x rx_channels) received since the last call; the board buffers 60 ms or more
 	uint16_t (*rx_read)(int16_t *buf, uint16_t max);

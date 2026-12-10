@@ -27,6 +27,8 @@
 #define SPS		AIR_SOFTMODEM_SPS
 #define LINE		AIR_SOFTMODEM_LINE
 #define TAPS		AIR_SOFTMODEM_TAPS
+#define EQ_MAX		AIR_SOFTMODEM_EQ_MAX
+_Static_assert((EQ_MAX & (EQ_MAX - 1)) == 0, "the equalizer's ring is a power of two");
 #define PHASES		12			// interpolator phases per input sample
 #define LINE_LVL	16			// line units per symbol level at nominal: +3 is 48, headroom to 127
 #define EMIT_AT		(LINE - 2 * SPS)	// a symbol leaves when its center is this far back
@@ -207,6 +209,22 @@ bool air_softmodem_rx_hp(air_softmodem_t *m, uint16_t hp_hz)
 	return true;
 }
 
+bool air_softmodem_rx_eq(air_softmodem_t *m, const int16_t *taps, uint8_t n, uint8_t at)
+{
+	if (!taps) {
+		m->eq = NULL;
+		return true;
+	}
+	if (!n || n > AIR_SOFTMODEM_EQ_MAX || at >= n)
+		return false;
+	memset(m->eq_in, 0, sizeof m->eq_in);
+	m->eq = taps;
+	m->eq_n = n;
+	m->eq_at = at;
+	m->eq_pos = 0;
+	return true;
+}
+
 uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 {
 	uint16_t step, den, lo;
@@ -227,6 +245,8 @@ uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 	if (bb->rx_hp_hz && (bb->rx_slope_hz || bb->rx_hp_hz <= AIR_SOFTMODEM_HP_UNDO_HZ ||
 			     (uint64_t)bb->rx_hp_hz * 6283u * 4096u / 1000u > (uint64_t)HP_GAIN_MAX * bb->rx_rate_hz))
 		return 0;	// as air_softmodem_rx_hp refuses
+	if (bb->rx_eq && (!bb->rx_eq_n || bb->rx_eq_n > AIR_SOFTMODEM_EQ_MAX || bb->rx_eq_at >= bb->rx_eq_n))
+		return 0;	// as air_softmodem_rx_eq refuses
 	if (bb->rx_slope_hz) {
 		if (!RFOUNDRY_SLOPE_TAP)
 			return 0;	// no board in this build has one (hal_traits.h)
@@ -250,6 +270,7 @@ uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 void air_softmodem_rx_reset(air_softmodem_t *m)
 {
 	memset(m->in, 0, sizeof m->in);
+	memset(m->eq_in, 0, sizeof m->eq_in);
 	memset(m->sum, 0, sizeof m->sum);
 	m->acc = 0;
 	m->in_at = m->sum_at = 0;
@@ -683,13 +704,14 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 	uint32_t us_q = 1000000u / m->rate_hz, us_r = 1000000u % m->rate_hz, us_acc = 0;
 	uint32_t out_rate = (uint32_t)m->p->sym_rate * SPS;
 	// From the newest input sample back to the newest filtered one: the interpolator's 47.5 / 12 input samples
-	// (less the phase, below) and half the receive filter
+	// (less the phase, below), half the receive filter and the equalizer's time 0
 #if AIR_SOFTMODEM_NXDN_RX
 	unsigned span = m->fir ? AIR_SOFTMODEM_NXDN_TAPS : m->box;
 #else
 	unsigned span = m->box;
 #endif
-	uint32_t delay_us = (uint32_t)((47500000ull / 12) / m->rate_hz) + (uint32_t)(span - 1) * 500000u / out_rate;
+	uint32_t delay_us = (uint32_t)((47500000ull / 12) / m->rate_hz) + (uint32_t)(span - 1) * 500000u / out_rate +
+			    (m->eq ? (uint32_t)m->eq_at * 1000000u / m->rate_hz : 0);
 	int32_t target = (m->p->levels == 4 ? 2 : 3) * LINE_LVL;
 	unsigned box = m->box, den = m->den;
 	// What a filtered sample's step adds to the interpolator phase: whole phases, and the rest in 1/den
@@ -730,6 +752,16 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 				m->integ += d - (m->integ >> (m->locked ? hp_leak : hp_leak - HP_SEARCH_FASTER));
 				x = fxp_sat16(d + (((m->integ >> HP_SHIFT) * (int32_t)m->hp_gain) >> (12 - HP_SHIFT)));
 			}
+		}
+		if (m->eq) {
+			// The taps run from the newest sample back
+			unsigned q = m->eq_pos = (uint8_t)((m->eq_pos + 1u) & (EQ_MAX - 1u));
+			int32_t a = 0;
+
+			m->eq_in[q] = (int16_t)x;
+			for (unsigned k = 0; k < m->eq_n; k++)
+				a += (int32_t)m->eq[k] * m->eq_in[(q - k) & (EQ_MAX - 1u)];
+			x = fxp_sat16(a >> 14);
 		}
 		v = x - (m->dc >> 10);
 

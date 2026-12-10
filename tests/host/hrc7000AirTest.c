@@ -93,6 +93,14 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	return rate_hz == HRC7000_AIR_RATE_HZ;
 }
 
+bool air_softmodem_rx_eq(air_softmodem_t *m, const int16_t *taps, uint8_t n, uint8_t at)
+{
+	m->eq = taps;
+	m->eq_n = n;
+	m->eq_at = at;
+	return taps == NULL || (n && n <= AIR_SOFTMODEM_EQ_MAX && at < n);
+}
+
 void air_softmodem_rx_reset(air_softmodem_t *m)
 {
 	if (nresets < (int)(sizeof(reset_at) / sizeof(reset_at[0]))) {
@@ -247,7 +255,7 @@ static void setup(void)
 	REG(C7_WORK_MODE) = C7_WORK_MODE_DMR;
 	REG(C7_RF_MOD_BIAS) = DMR_MOD_BIAS;
 	hrc7000_audio_bits(&dev, C7_AUDIO_FM_PLAY | 1u, 0);
-	hrc7000_air_init(A, &dev, &ops, B, SM);
+	hrc7000_air_init(A, &dev, &ops, B, SM, NULL);
 
 	memset(&prof, 0, sizeof prof);
 	prof.sym_rate = 4800;

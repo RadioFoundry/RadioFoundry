@@ -140,7 +140,8 @@ static bool rx_begin(void)
 	if (bb->rx_start == NULL)
 		return false;
 	if (!air_softmodem_rx_open(cfg->sm, prof, bb->rx_rate_hz, bb->rx_counts_per_khz, bb->rx_slope_hz, sm_out, NULL) ||
-	    !air_softmodem_rx_hp(cfg->sm, bb->rx_hp_hz))
+	    !air_softmodem_rx_hp(cfg->sm, bb->rx_hp_hz) ||
+	    !air_softmodem_rx_eq(cfg->sm, bb->rx_eq, bb->rx_eq_n, bb->rx_eq_at))
 		return false;
 	have_next = false;
 	restart = false;

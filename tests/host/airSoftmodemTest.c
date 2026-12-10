@@ -306,7 +306,7 @@ static void testFit(void)
 	bb.rx_rate_hz = 96000;
 	CHECK(air_softmodem_rx_fit(&p, &bb) == 0, "96 kHz needs a decimator the board must do");
 	CHECK(!air_softmodem_rx_open(&m, &p, 96000, 0, 0, on_chunk, NULL) && air_softmodem_rx_open(&m, &p, 8000, 0, 0, on_chunk, NULL), "open follows the rate");
-	CHECK(sizeof(air_softmodem_t) <= 400, "state is %zu bytes", sizeof(air_softmodem_t));	// (three 8-byte pointers here)
+	CHECK(sizeof(air_softmodem_t) <= 480, "state is %zu bytes", sizeof(air_softmodem_t));	// (four 8-byte pointers here)
 }
 
 // A stream of P25-shaped symbols at every tap phase and a few tap rates: no symbol wrong, soft values on their
@@ -684,6 +684,45 @@ static void testHole(void)
 	CHECK(out_gap_chunks == 3 && out_nsync == 6, "reset: gaps %u syncs %u", out_gap_chunks, out_nsync);
 }
 
+// A path that loses the top of the band (a 3-tap smear at 8 kHz, -4.3 dB at 2.4 kHz) smears each symbol into the
+// next; the board's inverse of it (rx_eq, a least squares fit over 0-3.4 kHz) takes the symbol errors back to a flat
+// tap's
+static const int16_t eq_smear[7] = { -226, 1239, -5754, 25826, -5754, 1239, -226 };
+
+static void testEq(void)
+{
+	air_profile_t p = p25_air_mode.profile;
+	air_softmodem_t m;
+	uint32_t nerr[3], ncmp[3];
+	double rms;
+
+	CHECK(!air_softmodem_rx_eq(&m, eq_smear, AIR_SOFTMODEM_EQ_MAX + 1, 0), "too many taps taken");
+	CHECK(!air_softmodem_rx_eq(&m, eq_smear, 7, 7), "time 0 past the taps taken");
+	air_stream(&p, 0, 11000, 500, 864);
+	modulate(&p, 0);
+	for (uint8_t k = 0; k < 3; k++) {
+		sample_tap(8000, 17, 3600, 2000, 400, 300);
+		if (k) {
+			int16_t prev = tap[0], cur;
+
+			for (uint32_t i = 0; i + 1 < tap_n; i++) {
+				cur = tap[i];
+				tap[i] = (int16_t)lround(0.15 * prev + 0.7 * cur + 0.15 * tap[i + 1]);
+				prev = cur;
+			}
+		}
+		air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL);
+		CHECK(air_softmodem_rx_eq(&m, k == 2 ? eq_smear : NULL, 7, 3), "eq refused");
+		out_reset();
+		feed(&m, 8000, 0, tap_n, 256);
+		CHECK(compare(&p, 500, 864, &nerr[k], &ncmp[k], &rms), "eq %u: no sync", k);
+		printf("  %s: symbol errors %u of %u (%.2f %%)\n", k == 0 ? "flat tap" : k == 1 ? "smeared" : "smeared, equalized",
+		       nerr[k], ncmp[k], ncmp[k] ? 100.0 * nerr[k] / ncmp[k] : 0);
+	}
+	CHECK(nerr[1] > 4 * (nerr[0] + 5), "the smear costs little: %u against %u", nerr[1], nerr[0]);
+	CHECK(nerr[2] * 10 <= ncmp[2] / 100 + 10 * nerr[0] * 3 / 2, "equalized %u errors, flat %u", nerr[2], nerr[0]);
+}
+
 int main(void)
 {
 	testFit();
@@ -694,6 +733,7 @@ int main(void)
 	testShapes();
 	testCall();
 	testHole();
+	testEq();
 	printf("airSoftmodemTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

@@ -156,6 +156,14 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	return !smg.refuse && rate_hz == HRC6000_AIR_COPY_HZ;
 }
 
+bool air_softmodem_rx_eq(air_softmodem_t *m, const int16_t *taps, uint8_t n, uint8_t at)
+{
+	m->eq = taps;
+	m->eq_n = n;
+	m->eq_at = at;
+	return taps == NULL || (n && n <= AIR_SOFTMODEM_EQ_MAX && at < n);
+}
+
 void air_softmodem_rx_reset(air_softmodem_t *m)
 {
 	(void)m;
