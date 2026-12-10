@@ -56,6 +56,8 @@ instead.
 The DB25-D writes `build/db25d/rfoundry_db25d_codec.bin`: the first stage, the application and the codec in one file, the one
 to flash (DMR on that radio is a receive-only build option, `CONFIG_DMR=y`, hardware-db25d.md 9).
 
+The AT-D578UV needs nothing here: its DMR chip holds the vocoder, and the plain image runs DMR.
+
 The GD-88 has two SoCs, A and B, each with its own firmware and its own copy of the codec. Both run A's codec, so
 only the A file is needed: `make BOARD=gd88` merges it into `build/gd88/rfoundry_gd88_codec.bin` and `make BOARD=gd88b`
 into `build/gd88b/rfoundry_gd88b_codec.bin`, and the two codec slots are the same bytes. A program flash read of A

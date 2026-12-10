@@ -50,7 +50,9 @@
 #include "task.h"
 
 #define HOSTLINK_TASK_PRIORITY	3	// with input and USB; above the UI (core/app/app.c task table)
-#if CONFIG_DEBUGLINK
+#ifdef HOSTLINK_TASK_STACK
+// the board's (board.mk), for a deeper chain on its platform
+#elif CONFIG_DEBUGLINK
 // words: MMDVM frames on the stack; debug link replies format diagnostics lines. The deepest chain (a hotspot frame
 // on air > the radio view copied, with the trunked system's view in it, or an HTTP request > a debug link view) reads
 // up to 2648 bytes with the CI's toolchain on the deepest board, and stack-check.md's overhead and margin come on top.
@@ -645,6 +647,19 @@ void hostlink_settings_changed(void)
 #endif
 }
 
+// The host can keep this task busy for as long as it likes (a codeplug read), and the idle task feeds the watchdog: with
+// the CPU nearly full (P25 trunking on a soft modem), the hang check restarted the radio in the middle of one
+static void rest_if_idle_starved(void)
+{
+#if CONFIG_WATCHDOG
+	uint32_t ms = watchdog_rest_ms(hal_millis());
+
+	if (ms != 0) {
+		vTaskDelay(pdMS_TO_TICKS(ms));
+	}
+#endif
+}
+
 static void hostlink_task(void *arg)
 {
 	(void)arg;
@@ -687,6 +702,7 @@ static void hostlink_task(void *arg)
 	}
 
 	for (;;) {
+		rest_if_idle_starved();
 		bool more = port->wait_rx(POLL_MS);
 		uint32_t now = hal_millis();
 		bool exit_now = exit_requested;
@@ -715,6 +731,7 @@ static void hostlink_task(void *arg)
 #else
 			dispatch(buf, n, now);
 #endif
+			rest_if_idle_starved();
 			now = hal_millis();
 		}
 #if CONFIG_DMR_IP_GATEWAY

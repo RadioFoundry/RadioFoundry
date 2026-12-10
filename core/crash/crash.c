@@ -102,7 +102,10 @@ void crash_init(void)
 	uint8_t chip = hal_crash_reset_flags(&reset.flags);
 	boot = hal_crash_boot();
 	bool kept = boot != NULL && boot->magic == CRASH_BOOT_MAGIC;
-	reset.cause = crash_reset_cause(chip, kept, kept && boot->soft == CRASH_BOOT_SOFT);
+	const bool soft = kept && crash_soft_tagged(boot->soft);
+	reset.cause = crash_reset_cause(chip, kept, soft);
+	// The chip's flag can outrank the mark (a watchdog between the mark and the reset): then nobody asked for it
+	reset.why = soft && reset.cause == CRASH_RESET_SOFTWARE ? (uint8_t)boot->soft : CRASH_WHY_NONE;
 	if (kept) {
 		reset.uptime_ms = boot->uptime_ms;
 		reset.warm = boot->warm + 1u;
@@ -138,6 +141,44 @@ const char *crash_reset_name(uint8_t cause)
 const crash_reset_t *crash_reset(void)
 {
 	return &reset;
+}
+
+const char *crash_why_name(uint8_t why)
+{
+	switch (why) {
+	case CRASH_WHY_NONE: return "none";
+	case CRASH_WHY_DEBUGLINK: return "debuglink";
+	case CRASH_WHY_KEYRUN: return "keyrun";
+	case CRASH_WHY_CPS: return "cps";
+	case CRASH_WHY_SETTINGS_RESET: return "settings_reset";
+	case CRASH_WHY_CRASH: return "crash";
+	case CRASH_WHY_CAPTURE_FAULT: return "capture_fault";
+	case CRASH_WHY_POWER_KEY: return "power_key";
+	case CRASH_WHY_POWER_OFF: return "power_off";
+	default: return "other";
+	}
+}
+
+void crash_why(uint8_t why)
+{
+	if (boot != NULL)
+		boot->soft = why == CRASH_WHY_NONE ? 0 : CRASH_BOOT_SOFT_TAG | why;
+}
+
+void crash_why_undo(uint8_t why)
+{
+	if (boot != NULL && boot->soft == (CRASH_BOOT_SOFT_TAG | why))
+		boot->soft = 0;
+}
+
+bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why)
+{
+	if (sys == NULL || sys->reboot == NULL)
+		return false;
+	crash_why(why);
+	(void)sys->reboot(mode);	// returns only when it failed
+	crash_why_undo(why);
+	return false;
 }
 
 void crash_alive(uint32_t now_ms)

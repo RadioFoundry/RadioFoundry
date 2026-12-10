@@ -79,6 +79,7 @@
 #define T3_DATA_LINGER_MS	3000	// the radio's data item went through: a reply may come this long before it leaves
 #define T3_PROTECT_ONE_MS	1000	// EN_PTT_ONE_MS for another radio holds PTT off this long after the last one
 #define T3_TRAND_TC_MS		10000	// TRand_TC, 2-60 s: the longest a random access may take
+#define T3_DEREG_MS		2000	// T_Dereg, 0.2-2 s (Annex A)
 #define T3_TP_MS		20000	// TP_Timer: after a progress acknowledgement to a call request
 #define T3_ANSWER_CALL_MS	20000	// T_AnswerCall: restarted by each page from the caller
 #define T3_TNP_MS		10000	// TNP_Timer: after one to a request without a payload channel
