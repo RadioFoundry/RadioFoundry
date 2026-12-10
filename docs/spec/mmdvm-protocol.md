@@ -254,6 +254,9 @@ Rules:
   the user never touched) keeps the radio's own power setting, and a power change on the radio applies at once while the
   level stays FF. The hotspot screen shows the step in use. RadioFoundry retunes at once. A new power step that arrives
   while the radio transmits applies when that transmission ends.
+- Keying: RadioFoundry keeps the DMR keying armed on the TX frequency for the whole session, and the modem keys each
+  burst the host sends. A board whose DMR keying takes its receiver (`hal_radio_t.dmr_tx_deaf`) is keyed only while
+  the modem transmits and receives on the RX frequency in between, so the hotspot still hears the air.
 - SET_FREQ resets the hotspot's call state (gotchas 8.6): anything buffered for TX is dropped and the RF uplink call
   is closed. If an uplink call was open, send DMR_LOST2 before the ACK (a host may otherwise keep such a call open,
   3.7). After the ACK, every frame sent up must have been heard on the new frequency.

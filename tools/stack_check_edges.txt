@@ -44,3 +44,7 @@ lib two_way_long_needle 0
 # Floating point conversions (%e %f %g) only: RadioFoundry formats with %d and %s (snprintf in core/dmr). Without them the
 # C-SKY newlib's snprintf needs about 0.6 KB, with them 2 KB
 lib _dtoa_r 0
+
+# The SCT modem's PCM stream (sct_dmr.c pcm_start) calls the P25 voice path's block callback, on the board's task
+# (sct_dmr_pcm_run) or the modem's
+ptr pcm_cb p25VoiceAudioBlock

@@ -29,6 +29,7 @@ import { makeBundle, describeFirmware, bundleName } from "./backup.js";
 import { register } from "./backends.js";
 import { makeStockRoutes, variantVerdict, noCodecNotice } from "./iapui.js";
 import { confirmNoCodec } from "./nocodec.js";
+import { acceptVariant } from "./variantdialogs.js";
 import { versionText, writable } from "./variant.js";
 import { Usmart, stockVersion, stockName } from "./usmart.js";
 import { Iap, socPages, checkInstallImage } from "./iap.js";
@@ -1517,6 +1518,7 @@ function writeOne() {
 	// no codec: asked once more where the click is, with the way back to the check step's file picker (which shows only
 	// while "install without the codec" isn't chosen)
 	const go = button(t("flash.c7.write.go"), async () => {
+		if (!(await acceptVariant(variantVerdict(S(), boardId())))) return;
 		if (d.mode === "none" && !(await confirmNoCodec(() => { S().c7none = false; ctx.back(); }))) return;
 		write();
 	}, { primary: true });
