@@ -180,8 +180,9 @@ bool hostlink_network_mode(void)
 // How long a pass waits for input. 20 ms when the serial port is idle or carries PPP, whose bytes wake the wait. The 5 ms
 // pass stays where the pass itself does the work: hotspot mode (MMDVM timing), CPS (a request without a length ends at
 // a gap), a codeplug commit by the fast protocol or TFTP (one sector a pass, while the client only polls or waits) and
-// a USB network link (its frames don't wake the wait, the pass collects them)
-static uint32_t poll_ms(hostlink_mode_t m)
+// a USB network link (its frames don't wake the wait, the pass collects them). Out of line: inlined, the codeplug
+// protocol's stats copy added 24 bytes to hostlink_task's frame, which is under every deep chain of the task
+static uint32_t __attribute__((noinline)) poll_ms(hostlink_mode_t m)
 {
 	if (m != HOSTLINK_IDLE) {
 		return POLL_MS;
