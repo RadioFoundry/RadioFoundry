@@ -329,6 +329,19 @@ again after every write.
 | STM32 (radio types 5-10) | Flash address = EEPROM image address (offset 0; this occupies flash 0x00000..0x0FFFF) | Flash address = flash image address + 0x20000 (the "128 KB offset") | `R` 1 or 2 / `X` 1-3 (flash sector writes). qdmr's OpenUV380 driver puts everything in its flash bank |
 | HR_C7000 | As STM32 at the physical offset EEPROM image + 0x700000 (7.4) | flash image + 0x20000 + 0x700000, the STM32 mapping | `R` 1 or 2 / `X` 1-3 |
 
+A board whose image lies higher in the flash (`hal_flash_map_t.openfw_eeprom` not 0) sets
+`hal_flash_map_t.openfw_wire_image` when PC tools that know only the STM32 layout must reach it: area 1 and `X` 1-2 then
+take wire addresses below the image's span (`openfw_end - openfw_eeprom`) as image addresses and add `openfw_eeprom`;
+addresses from `openfw_eeprom` up stay physical, as RadioFoundry's tools send them. The chip's first bytes below the
+image (a stock codeplug) can't be read raw through area 1 then. Only where the image lies above its own span, so the
+two ranges never meet.
+
+Reads through areas 1 and 2 present the in-use tables as the radio reads them (`codeplug_bitmap_overlay`): a channel
+bank's or the zone table's bitmap has a bit only where the record checks out, and an RX group list count that is
+erased (0xFF) or past 32 members reads 0. A codeplug edited on the radio from an erased image keeps 0xFF around the
+bits it set, which says every slot is in use; a tool that trusts the tables alone (qdmr) then decodes erased records and
+stops. The flash keeps its bytes; a write from the tool puts clean tables there.
+
 The rest of this section gives flash image addresses without the offset. For the STM32 family, add 0x20000 to get
 the address on the wire.
 

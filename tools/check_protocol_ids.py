@@ -35,9 +35,12 @@ SCAN = ("tests", "tools", "boards")      # boards/<b>/hil: a radio's own HIL tes
 PACKAGE = "tools/rfoundry/rfoundry"
 SEND_CALLS = {"request", "frame", "split_request"}
 # Other protocols with a command byte of their own, outside this check: the boot stub's (stub/) and the radio's
-# serial bootloader's (serial_loader.py), and the AnyTone update loader's, whose frame() takes a flash address
+# serial bootloader's (serial_loader.py), the AnyTone update loader's, whose frame() takes a flash address, and the
+# vendor USB protocol's (rfoundry/usbymodem.py: the stock firmware's read commands, 'G', 'R', 'V')
 SKIP_DIRS = {"stub", "__pycache__", "node_modules", ".venv"}
-SKIP_FILES = {"tools/serial_loader.py", "tools/anytone_update.py", "tools/rfoundry/tests/test_anytone.py"}
+SKIP_FILES = {"tools/serial_loader.py", "tools/anytone_update.py", "tools/rfoundry/tests/test_anytone.py",
+              "tools/rfoundry/rfoundry/usbymodem.py", "tools/rfoundry/rfoundry/fakeymodem.py",
+              "tools/rfoundry/tests/test_usbymodem.py"}
 # KISS (tools/aprs_gate.py) has command numbers from its own standard
 KISS_FILES = {"tools/aprs_gate.py"}
 CMD_NAME = re.compile(r"(^|_)(CMD|COMMAND)(_|$)")

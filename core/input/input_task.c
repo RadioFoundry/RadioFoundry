@@ -146,6 +146,11 @@ static void input_task(void *arg)
 		if (board.input->position != NULL) {
 			switch_poll(now);
 		}
+#if CONFIG_VOX
+		if (keys != raw_keys) {
+			radio_note_key();	// a key's click is next to the microphone
+		}
+#endif
 		raw_keys = keys;
 		enc_total += enc;
 		if ((keys != 0) || (enc != 0)) {

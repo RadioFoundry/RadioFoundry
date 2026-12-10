@@ -52,7 +52,12 @@ def main():
               "channel 2 read")
         cps = cps_client.Cps(link.t)        # the CPS shim on the same stream
         ref = cps.read_image(regions, block=1024)
-        check(not cps_client.compare(ref, img, regions), "fast read = CPS read")
+        # The CPS reads the RX group lists' counts as the radio runs them (codeplug_bitmap_overlay: an erased count is
+        # 0); the fast read moves the stored bytes. The rest the same
+        counts = (0xAD620, 0xAD620 + 76)
+        check(not cps_client.compare(ref, img, regions, skip=[counts]), "fast read = CPS read")
+        check(not any(ref[counts[0]:counts[1]]) and img[counts[0]:counts[1]] == b"\xff" * 76,
+              "the group lists' counts: the CPS as the radio runs them, the fast read as stored")
         cps_reads = sum((e - s + 31) // 32 for s, e in regions)     # 8-byte request, 3-byte header, 32 bytes each
         cps_wire = sum(e - s for s, e in regions) + 11 * cps_reads
         print(f"# full read: {full_moved} blocks moved, {full_wire} bytes on the wire in {full_requests} requests "

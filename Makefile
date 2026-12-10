@@ -242,6 +242,10 @@ APP_SRC := $(filter-out core/crash/crash_trace.c,$(APP_SRC))
 ifeq ($(CONFIG_FAULT_TRACE),y)
 APP_SRC += core/crash/crash_trace.c
 endif
+# Voice prompts' ADPCM decoder (core/radio/vprompt.c plays the phrase pack; docs/spec/voice-prompts.md)
+ifeq ($(CONFIG_VOICE_PROMPTS),y)
+APP_SRC += core/dsp/ima_adpcm.c
+endif
 # Zone sharing over DMR data: the record, the sender and the offers (its codeplug side is core/codeplug/zone_import.c)
 ifeq ($(CONFIG_ZONE_SHARE),y)
 APP_SRC += core/dmr/zoneShare.c core/dmr/zoneShareSvc.c

@@ -99,6 +99,7 @@ typedef struct {
 	// Beeps (CONFIG_BEEP)
 	uint8_t beep_level;	// 0 = silent .. 100: the loudest a beep gets (it follows the volume up to this)
 	bool key_beep;		// radio_req_beep(BEEP_KEY) sounds
+	bool voice_prompts;	// radio_req_say speaks (docs/spec/voice-prompts.md; a pack must be loaded too)
 	bool talk_permit;	// DMR: the talk permit tone when the voice goes on air (channels without no_beep)
 	uint8_t tones_off;	// Settings > Sound tones off, bit n for radio_tone_rows[n] (radio_keys.h); a key of the
 				// codeplug's settings area holds over it (docs/spec/codeplug-settings.md 5.2)
@@ -797,9 +798,15 @@ void radio_req_t3_poll(uint32_t dst);
 void radio_req_t3_dial(const char *digits);
 // A beep (radio/beep.h beep_t) at the settings' level: key beeps only when key_beep is set (CONFIG_BEEP)
 void radio_req_beep(uint8_t beep);
+// Speak the sentence just given to vprompt_say (radio/vprompt.h), when voice prompts are on and a pack is loaded
+// (CONFIG_VOICE_PROMPTS; docs/spec/voice-prompts.md 3)
+void radio_req_say(void);
 // The same delay_ms later (0 = now): a speaker test can start on a radio whose cable mutes the speaker, after the
 // cable is out. A later request replaces one not yet played
 void radio_req_beep_after(uint8_t beep, uint32_t delay_ms);
+// A key went down or up (the input task, CONFIG_VOX): VOX doesn't key up on its click for a while. Not a request: a
+// time the radio task takes at its next poll, so it costs no queue slot and never waits
+void radio_note_key(void);
 // A vibration pattern (radio/vibe.h vibe_t) on the board's motor (CONFIG_VIBRATE; nothing on a radio without
 // hal_power_t.vibrate). Whether an alert vibrates is the caller's setting
 void radio_req_vibrate(uint8_t pattern);

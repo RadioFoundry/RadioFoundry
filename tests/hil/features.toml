@@ -226,6 +226,13 @@ switch = "SIG_TONES"
 spec = "docs/spec/radio-features.md"
 source = ["core/radio/sigtone.c", "core/radio/sigtone.h", "core/radio/beep.c", "core/radio/radio_sm.c"]
 
+[feature.voice_prompts]
+switch = "VOICE_PROMPTS"
+spec = "docs/spec/voice-prompts.md"
+source = ["core/radio/vprompt.c", "core/radio/vprompt.h", "core/radio/vprompt_phrases.h", "core/dsp/ima_adpcm.c",
+          "core/ui/ui_speak.c", "core/radio/beep.c", "tools/voice_pack.py"]
+manual = ["Build a pack (tools/voice_pack.py build), write it (voice_pack.py write), switch Settings > Sound > Voice prompts on: the radio says \"voice prompts on\"", "Change the channel and the zone with the keys: each is spoken; start a scan: its stops are not", "Speak status (long USER_3 or the Actions): channel, mode, power and battery; PTT during a sentence stops it"]
+
 [feature.vibrate]
 switch = "VIBRATE"
 hardware = "a vibration motor"
@@ -291,6 +298,7 @@ switch = "DMR_UDP_COMPRESS"
 spec = "docs/spec/dmr-data.md"
 
 [feature.dmr_confirmed]
+requires = "DMR"
 spec = "docs/spec/dmr-data.md"
 
 [feature.sfr]

@@ -764,8 +764,10 @@ bit 1 switches it on (the manual: in FM mode, receive opens the voice channel's 
 doesn't reach the line out then, with the bit set or clear. A board whose FM audio comes from elsewhere puts 0x10 back
 to DMR after the FM receive rows (`hrc6000_fm_rx_pcm()`), so PCM plays in FM receive as it does in DMR. Where the
 chip must stay in FM, the prompt tone FIFO (8.1) carries the speaker's PCM instead: the FIFO reaches the line out in FM mode
-([gotchas.md](gotchas.md) 1.14). That is the FM copy (10.6), which plays every block there, and FM receive on a board
-whose FM audio comes through the chip, which plays a beep there only while the PCM route is on. The FM feed-through
+([gotchas.md](gotchas.md) 1.14). That is the FM copy (10.6) and FM receive on a board whose FM audio comes through the chip, and
+either plays there only while the PCM route is on (a call's voice, a beep): with it off nothing is written, the FIFO
+run dry is silent, and the configuration bus is left alone (writing silence nonstop for as long as the copy ran kept a
+GPS receiver beside one radio's bit-banged bus from a fix). The FM feed-through
 (0x36) is off for that time, so the beep and the FM audio take turns on the line out. The board reports its chip in
 FM receive (`stm32_i2s_pcm_fm_chip`), and clears that report before a DMR set-up or a transmission: a beep while keyed stays
 off the speaker, and the FIFO doesn't reach the modulator (8.1).
@@ -798,7 +800,7 @@ What the manual documents about where FM audio can come from and go to, beyond t
 and filters, one half per 32 ms with 0x82 bit 1 (once 0x81 unmasks it); keyed, 0x82 bit 7 comes every 32 ms and the
 codec writes its samples into the TX buffers (read back through page 6, U_SPI OPMode 110): they are a tap, and no
 setting tried (525, with the MCU rewriting each half within 4 ms) makes them the modulation source. MCU audio goes on
-air through the MOD1 offset 0x04 instead (section 2 table), and 0x06 bit 2 does switch the FM chain's input to the
+air through the MOD1 offset 0x04 instead (section 2 table; APRS AFSK uses it, aprs.md 5.2), and 0x06 bit 2 does switch the FM chain's input to the
 external codec port. The prompt tone FIFO drains at 8000 samples a second
 whether 0x06 bit 1 is set or not, and doesn't reach the modulator either, with or without 0xE3 bit 0. LINEIN2 (0xE0
 bit 5) puts a 2.5-2.6 kHz tone of its own on air when enabled during FM TX: keep it off.
@@ -1090,7 +1092,11 @@ voice goes to the codec's DAC as in DMR. Checked on air: NXDN calls at 4800 and 
 every frame decoded and every voice frame of a speech recording decoded by the vocoder, none counted bad
 (`test_nxdn_rx_from_bench`, `test_nxdn_rx_speech`); a DMR call received right after sessions of both kinds. Not
 checked: the sensitivity, the receive delay for t_us. Decoded voice reaches the speaker through the prompt tone FIFO
-(8.1; the chip's FM mode keeps I2S PCM off the line out): checked by ear and by microphone with NXDN 4800 speech.
+(8.1; the chip's FM mode keeps I2S PCM off the line out): checked by ear and by microphone with NXDN 4800 speech. 0x37 doesn't act on the FIFO path, so a board whose volume is
+its 0x37 gain gives the driver the same gain for the FIFO's samples (`stm32_i2s_pcm_fifo_gain_db`). The feeder task and its
+ring (about 1.9 KB of heap) are made on the FIFO's first use; on a board that reports no chip in FM receive, so that only
+the copy uses the FIFO, they go back to the heap when the FIFO path ends (the copy closed, or the stream stopped), so DMR's
+soft combiner (dmr-modem.md 2.2.1) finds that room. A board that reports one keeps them, for its next beep.
 
 ### 10.7 The HR_C5000
 

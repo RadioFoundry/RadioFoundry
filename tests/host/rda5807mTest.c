@@ -447,7 +447,7 @@ static void p_scl(bool high) { edge(high, pin.sda_m); }
 static void p_sda(bool high) { edge(pin.scl, high); }
 static bool p_sda_in(void) { return line(); }
 static void p_delay(uint32_t us) { (void)us; }
-static const i2c_gpio_t gpio = { p_scl, p_sda, p_sda_in, p_delay, 5 };
+static const i2c_gpio_t gpio = { .scl = p_scl, .sda = p_sda, .sda_in = p_sda_in, .delay_us = p_delay, .half_us = 5 };
 
 static bool g_write(void *ctx, uint8_t reg, uint16_t val)
 {

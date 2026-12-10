@@ -4578,6 +4578,7 @@ bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at)
 }
 void radio_req_roam(uint8_t cmd) { req(RREQ_ROAM, cmd); }
 void radio_req_beep(uint8_t b) { req(RREQ_BEEP, b); }
+void radio_req_say(void) { req(RREQ_SAY, 0); }
 void radio_req_beep_after(uint8_t b, uint32_t delay_ms)
 {
 	radio_req_t r = { RREQ_BEEP, b, delay_ms };
@@ -5515,6 +5516,21 @@ static void test_ui_glue(void)
 	ui_svc_apply(UI_SET_TALK_PERMIT, 1);
 	run(20);
 	CHECK(sm.set.talk_permit);
+	// Voice prompts (voice-prompts.md): off until set, the radio core's, saved as an rs_flags bit (0 = off, as an older
+	// record reads); with no phrase pack a sentence asked for is dropped
+	CHECK(ui_svc_setting_get(UI_SET_VOICE_PROMPTS) == 0 && !sm.set.voice_prompts);
+	CHECK(ui_svc_setting_set(UI_SET_VOICE_PROMPTS, 1));
+	ui_svc_apply(UI_SET_VOICE_PROMPTS, 1);
+	run(0);
+	CHECK(sm.set.voice_prompts && ui_svc_setting_get(UI_SET_VOICE_PROMPTS) == 1);
+	settings_read(&sv);
+	CHECK(sv.rs_flags & SETTINGS_RS_VOICE_PROMPTS);
+	CHECK(!ui_svc_voice_ready());
+	ui_svc_apply(UI_SET_VOICE_PROMPTS, 0);
+	run(0);
+	CHECK(!sm.set.voice_prompts);
+	settings_read(&sv);
+	CHECK(!(sv.rs_flags & SETTINGS_RS_VOICE_PROMPTS));
 	// Signaling tones (Settings > Sound, sigtone.h): the default until set; a set reaches the radio core, which clamps
 	// it (no on air copy of a reception's end), saves it in settings_t and gives it back; an old record reads default
 	for (int ev = 0; ev < SIG_EV_COUNT; ev++) {
@@ -5958,9 +5974,6 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_get(UI_SET_LONG_PRESS_MS) == 777 && ui_svc_setting_get(UI_SET_REPEAT_MS) == 111);
 	CHECK(ui_svc_setting_get(UI_SET_POS_FORMAT) == 0 && ui_svc_setting_get(UI_SET_UPDOWN_HOME) == 0);
 	CHECK(ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == DMR_PRIVACY_OFF);
-	// Settings nobody stores: the RAM table
-	CHECK(ui_svc_setting_set(UI_SET_VOICE_PROMPTS, 1) && ram[UI_SET_VOICE_PROMPTS] == 1 &&
-	      ui_svc_setting_get(UI_SET_VOICE_PROMPTS) == 1);
 
 	// The data service's answers and message format
 	CHECK(ui_svc_setting_set(UI_SET_CHECK_REPLY, 0) && ui_svc_setting_get(UI_SET_CHECK_REPLY) == 0);

@@ -34,6 +34,8 @@
 #include "radio/radio_aes.h"
 #endif
 #include "radio/beep.h"	// beep_t (beep_play only with CONFIG_BEEP)
+#include "radio/vprompt.h"
+#include "storage/storage.h"	// storage_map, storage_crc32 (the voice prompts' area)
 #include "radio/spk_aux.h"
 #include "radio/sigtone.h"
 #include "radio/vibe.h"	// vibe_t (vibe_play only with CONFIG_VIBRATE)
@@ -6385,6 +6387,11 @@ static bool dtmf_allowed(const radio_sm_t *sm)
 			sm->hotspot || sm->host_audio) {
 		return false;
 	}
+#if CONFIG_VOX
+	if (sm->vox_keyed) {
+		return false;	// PTT only: with VOX the hands are free, and a key pressed then is rarely meant as a tone
+	}
+#endif
 #if CONFIG_FM_TX_TONES
 	if (sm->roger_ms != 0 || sm->view.tone_burst || sm->burst_keyed) {
 		return false;
@@ -8286,6 +8293,7 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 	s->scan_priority = (st->rs_flags & SETTINGS_RS_SCAN_PRIORITY) != 0;
 	s->scan_beep = (st->rs_flags & SETTINGS_RS_SCAN_BEEP) != 0;
 	s->key_beep = (st->rs_flags & SETTINGS_RS_KEY_BEEP) != 0;
+	s->voice_prompts = (st->rs_flags & SETTINGS_RS_VOICE_PROMPTS) != 0;
 	s->talk_permit = (st->rs_flags & SETTINGS_RS_NO_TALK_PERMIT) == 0;
 	s->scan_resume = st->rs_scan_resume;
 	s->scan_hold_s = st->rs_scan_hold_s;
@@ -8313,7 +8321,8 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_flags = (uint8_t)((s->roger_beep ? SETTINGS_RS_ROGER_BEEP : 0) | (s->tx_inhibit ? SETTINGS_RS_TX_INHIBIT : 0) |
 				 (s->scan_priority ? SETTINGS_RS_SCAN_PRIORITY : 0) |
 				 (s->scan_beep ? SETTINGS_RS_SCAN_BEEP : 0) | (s->key_beep ? SETTINGS_RS_KEY_BEEP : 0) |
-				 (s->talk_permit ? 0 : SETTINGS_RS_NO_TALK_PERMIT));
+				 (s->talk_permit ? 0 : SETTINGS_RS_NO_TALK_PERMIT) |
+				 (s->voice_prompts ? SETTINGS_RS_VOICE_PROMPTS : 0));
 	st->rs_scan_resume = s->scan_resume;
 	st->rs_scan_hold_s = s->scan_hold_s;
 	st->rs_scan_delay_ms = s->scan_delay_ms;
@@ -8830,6 +8839,14 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	beep_init_tone(pcm_audio() == NULL && board.radio != NULL ? board.radio->beep_tone : NULL,
 		       board.radio != NULL ? board.radio->beep_lead_ms : 0);
 #endif
+#if CONFIG_VOICE_PROMPTS
+	{
+		const hal_flash_map_t *m = storage_map();
+		vprompt_init(board.flash != NULL ? board.flash->read : NULL, storage_crc32, m != NULL ? m->voice_addr : 0,
+			     m != NULL && board.flash != NULL ? m->voice_size : 0);
+		(void)vprompt_open();
+	}
+#endif
 	step_update(sm);
 	sm->view.source = codeplug_source();
 	sm->codeplug_serial = codeplug_serial();
@@ -8991,6 +9008,7 @@ enum {
 
 static const uint8_t req_flags[RREQ_COUNT] = {
 	[RREQ_BEEP] = RQ_ALERT,
+	[RREQ_SAY] = RQ_ALERT,
 	[RREQ_VIBRATE] = RQ_ALERT,
 	[RREQ_VOLUME] = RQ_ALERT,
 	[RREQ_VOLUME_OVERRIDE] = RQ_ALERT,
@@ -9553,6 +9571,7 @@ static void reload_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
 
 static void beep_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
+	radio_sm_vox_sound(sm, now_ms);	// a key press (every one asks for its beep) or a beep: VOX waits
 	if (req->arg == BEEP_KEY && !sm->set.key_beep) {
 		return;
 	}
@@ -9568,6 +9587,20 @@ static void beep_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 #endif
 	beep(sm, (uint8_t)req->arg);
 }
+
+#if CONFIG_VOICE_PROMPTS
+static void say_request(radio_sm_t *sm)
+{
+	// Off, or transmitting: the sentence is taken and dropped, so an old one never plays later
+	if (vprompt_begin()) {
+		if (!sm->set.voice_prompts || sm->view.state == RS_TX || sm->ptt) {
+			vprompt_stop();
+		} else {
+			beep_play_source(vprompt_pull, beep_level_now(sm), voice_streaming());
+		}
+	}
+}
+#endif
 
 #if CONFIG_FM_TX_TONES
 static void tone_burst_key_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
@@ -9778,6 +9811,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		break;
 #endif
 	case RREQ_BEEP: beep_request(sm, req, now_ms); break;
+#if CONFIG_VOICE_PROMPTS
+	case RREQ_SAY: say_request(sm); break;
+#endif
 #if CONFIG_VIBRATE
 	case RREQ_VIBRATE:
 		vibe_play((vibe_t)req->arg);	// dropped at the next poll on a radio without a motor
@@ -10098,6 +10134,16 @@ static uint8_t close_polls(void)
 	return RADIO_SQL_CLOSE_POLLS;
 }
 
+void radio_sm_vox_sound(radio_sm_t *sm, uint32_t at_ms)
+{
+#if CONFIG_VOX
+	sm->vox_sound_ms = at_ms != 0 ? at_ms : 1u;
+#else
+	(void)sm;
+	(void)at_ms;
+#endif
+}
+
 // sql_rssi on a poll the squelch holds: the strength when the noise held it, none (INT16_MAX) when level 0 or a
 // broadcast listen did, so a squelch raised over a noise-only channel closes as before
 static int16_t held_rssi(const radio_status_t *st, uint8_t sq, uint8_t open_below)
@@ -10158,7 +10204,13 @@ static void vox_poll(radio_sm_t *sm, uint32_t now_ms)
 		bool rx_audio = sm->view.state == RS_RX || sm->view.monitor ||
 			(sm->view.last_rx_ms != 0 && now_ms - sm->view.last_rx_ms < RADIO_VOX_RX_GUARD_MS);
 		uint8_t level = board.power->mic_level();
-		if (rx_audio || level < 100u - 8u * sm->set.vox_level) {
+#if CONFIG_BEEP
+		if (beep_busy()) {
+			radio_sm_vox_sound(sm, now_ms);	// a beep or a sentence in the speaker: the guard runs from its end
+		}
+#endif
+		bool sound = sm->vox_sound_ms != 0 && now_ms - sm->vox_sound_ms < RADIO_VOX_SOUND_GUARD_MS;
+		if (rx_audio || sound || level < 100u - 8u * sm->set.vox_level) {
 			sm->vox_count = 0;
 			return;
 		}
@@ -10236,6 +10288,11 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	// codeplug_serial() before zone_edit_busy(): a zone write that moved indexes has its log entry by then
 	if ((sm->reload_pending || codeplug_serial() != sm->codeplug_serial || ZONES_MOVED(sm)) && !ZONE_WRITE_BUSY() &&
 	    !sm->hotspot && !BENCH_HELD(sm) && !sm->ptt && sm->view.state != RS_TX) {
+#if CONFIG_VOICE_PROMPTS
+		if (codeplug_serial() != sm->codeplug_serial) {
+			(void)vprompt_open();	// a CPS session wrote: maybe a new phrase pack (voice-prompts.md 5)
+		}
+#endif
 		reload(sm, now_ms);
 		persist(sm, now_ms);
 	}
@@ -10256,6 +10313,12 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		sm->beep_due = BEEP_NONE;
 		beep(sm, b);
 	}
+#if CONFIG_VOICE_PROMPTS
+	if (sm->view.state == RS_TX || sm->ptt || !sm->set.voice_prompts) {
+		vprompt_stop();		// PTT, or the setting switched off, ends the sentence
+	}
+	vprompt_service();
+#endif
 	beep_service(shared, now_ms);
 #endif
 #if CONFIG_VIBRATE

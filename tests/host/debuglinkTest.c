@@ -433,6 +433,11 @@ static void test_chip(void)
 	CHECK(!stm32_reg_allowed(0x40000002u) && !stm32_reg_allowed(0x20000000u) && !stm32_reg_allowed(0x10000000u) &&
 	      !stm32_reg_allowed(0x08000000u) && !stm32_reg_allowed(0x60000000u) && !stm32_reg_allowed(0xA0001000u) &&
 	      !stm32_reg_allowed(0x3FFFFFFCu) && !stm32_reg_allowed(0xE0100000u), "reg: memory, unaligned, outside refused");
+	// Writes: the same windows but the flash key registers, so no register write can unlock flash or option bytes
+	CHECK(stm32_reg_allowed(0x40023C04u) && stm32_reg_allowed(0x40023C08u), "reg: flash keys readable");
+	CHECK(!stm32_reg_write_allowed(0x40023C04u) && !stm32_reg_write_allowed(0x40023C08u), "reg: flash keys not writable");
+	CHECK(stm32_reg_write_allowed(0x40023C00u) && stm32_reg_write_allowed(0x40023C14u) &&
+	      stm32_reg_write_allowed(0x40020014u) && !stm32_reg_write_allowed(0x08000000u), "reg: other writes as reads");
 	CHECK(!dl_mem_allowed(0xFFFFFFF0u, 0x20, stm1024) && !dl_mem_allowed(0x08000010u, 0xFFFFFFF8u, stm1024),
 	      "wrap-around refused");
 

@@ -21,6 +21,7 @@
 #include "ui_screens.h"		// ui_layout_init: a line of Chinese needs a taller font
 #include "fmt.h"
 #include "i18n.h"
+#include "ui_speak.h"
 #include "input/input.h"
 #include "radio/tones.h"
 #include "config.h"
@@ -81,7 +82,8 @@ static const char *home_hint_keys(void)
 static bool hs_diag;	// hotspot mode: the diagnostics page instead of the Hotspot screen
 #endif
 static uint32_t emerg_id;
-static uint32_t last_key_ms;		// the last key press (auto lock)
+static uint32_t last_key_ms;		// the last key press (auto lock, and what voice prompts follow)
+#define SPEAK_AFTER_KEY_MS	1500u	// a channel or zone change this soon after a key is the user's: spoken
 static bool lock_armed;			// last_key_ms holds a time (from the first tick)
 static uint32_t last_use_ms;		// the last key press or call (auto power off)
 static bool off_warned;			// the "switching off in 1 min" banner is up for this idle spell
@@ -2379,7 +2381,11 @@ void ui_app_key(const input_event_t *ev)
 		return;
 	}
 	if (ev->action == ACT_USER_3 && ev->gesture == GESTURE_LONG) {
-		ui_toast(TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build"));
+		const char *why = ui_speak_why_not(true);	// long USER_3 speaks the status (docs/spec/voice-prompts.md 4)
+		if (why != NULL)
+			ui_toast(why);
+		else
+			ui_speak_status(view);
 		return;
 	}
 	// In text entry * and # are the typewriter's keys, not quick settings or a banner's
@@ -2587,6 +2593,8 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	ui_app_set_view(v);
 	now = now_ms;
 	ui_st.now_ms = now_ms;
+	// A channel, zone or VFO step the user made just now is spoken (voice prompts; never a scan's or dual watch's)
+	ui_speak_follow(view, lock_armed && now - last_key_ms < SPEAK_AFTER_KEY_MS);
 #if CONFIG_VOLUME_BAR
 	knob_tick(v);
 #endif

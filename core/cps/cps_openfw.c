@@ -93,6 +93,18 @@ static uint32_t flash_size(void)
 	return board.flash != NULL ? board.flash->size : 0;
 }
 
+// A flash (area 1, X 1-2) address on the wire to the chip's: an image address on a board with openfw_wire_image, below
+// the image's span; the rest as sent. Only where the image lies above that span, so the two ranges never meet
+static uint32_t wire_flash(uint32_t addr)
+{
+	const hal_flash_map_t *m = map();
+	if (m != NULL && m->openfw_wire_image && m->openfw_end > m->openfw_eeprom &&
+	    m->openfw_eeprom >= m->openfw_end - m->openfw_eeprom && addr < m->openfw_end - m->openfw_eeprom) {
+		return addr + m->openfw_eeprom;
+	}
+	return addr;
+}
+
 static void drop_sector(void)
 {
 	if (sector != NULL) {
@@ -255,6 +267,7 @@ static void read_flash(uint32_t addr, uint16_t len)
 		if (overlay) {
 			overlay_vfo(addr + off, c + h, n, vfo);
 		}
+		codeplug_bitmap_overlay(addr + off, c + h, n);	// the radio's view of the in-use bitmaps
 		send(c, h + n);
 		h = 0;
 	}
@@ -302,7 +315,8 @@ static void cmd_read(void)
 		len = CPS_REPLY_MAX;
 	}
 	switch (area) {
-	case 1:		// flash: physical addresses (the STM32 family's tools add the 128 KB offset themselves)
+	case 1:		// flash: physical addresses (the STM32 family's tools add the 128 KB offset themselves), image addresses
+			// below the image's span on a board with openfw_wire_image (wire_flash)
 	case 2:		// EEPROM image: the first 64 KB of the open-firmware layout
 		// A chip too small for the board's map has no layout (no area 2), but its bytes still read for a backup
 		if ((area == 2 && m == NULL) || board.flash == NULL || len == 0) {
@@ -315,6 +329,13 @@ static void cmd_read(void)
 				return;
 			}
 			addr += m->openfw_eeprom;
+		} else {
+			uint32_t phys = wire_flash(addr);
+			if (phys != addr && len > m->openfw_end - phys) {
+				refuse();	// a read that would run from the image into the chip's first bytes past its span
+				return;
+			}
+			addr = phys;
 		}
 		if (addr >= flash_size() || len > flash_size() - addr) {
 			refuse();
@@ -398,7 +419,7 @@ static void cmd_write(void)
 	}
 	switch (sub) {
 	case 1: {
-		uint32_t addr = (((uint32_t)req[2] << 16) | ((uint32_t)req[3] << 8) | req[4]) * STORAGE_SECTOR;
+		uint32_t addr = wire_flash((((uint32_t)req[2] << 16) | ((uint32_t)req[3] << 8) | req[4]) * STORAGE_SECTOR);
 		bool cal;
 		if (sector != NULL || !writable(addr, &cal)) {
 			drop_sector();
@@ -418,7 +439,7 @@ static void cmd_write(void)
 		return;
 	}
 	case 2: {
-		uint32_t addr = be32(&req[2]);
+		uint32_t addr = wire_flash(be32(&req[2]));
 		uint32_t len = be16(&req[6]);
 		if (sector == NULL) {
 			refuse();

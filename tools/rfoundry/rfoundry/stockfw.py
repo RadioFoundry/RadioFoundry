@@ -52,6 +52,7 @@ MD380_CODEC = "md380-d2032-s11v2"
 MD380_CODEC_S11 = "md380-d2032-s11"	# the MD-380 layout before the application took sectors 8-10
 MD9600_CODEC = "md9600-s11v2"
 MD9600_CODEC_S11 = "md9600-s11"		# the MD-9600 layout before the application took sector 9
+DM1702_CODEC = "dm1702-v020223-s10"
 # The count word of the single-segment container form (the MD-380 D002.032 file: one segment, count 0xFFFFFFFF)
 SINGLE_SEGMENT = 0xFFFFFFFF
 
@@ -2378,6 +2379,31 @@ PROFILES = {
             "placed": {"code": (0x9980744B, "77305ad9e631390a069d5026979679dc81c1f63ad08d1a39c36be2804baa3969"),
                        "tables": (0x9F244E33, "fdfabc8c26120a696e18cc5553e9cf222c2f92f8365ee57e80365969176ba03d")}}],
     },
+    # Baofeng DM-1702 V02.02.023 (docs/spec/hardware-dm1702.md 8.2, 15.16): no vendor file, only a readout of the
+    # radio's own flash. Its vendor update takes plain images (10.3), so the source is the application area as read from
+    # the radio with the stock firmware's program flash read (rfoundry stock-read), 0x08008000 to the end of flash
+    # ("plain_base"), unencrypted ("key_sha256" None). The update pads every image over the stock table window and can't
+    # write the last 4 KB of flash (registry ymodem "image"), so every install writes the codec again (no keep), moved:
+    # the table window as one block to the start of sector 10 (0x080C0000 plus its stock address modulo 16), the code
+    # after it in sector 11 and the descriptor behind the code, at this board's own address ("desc"), all below the
+    # update's limit (boards/dm1702/memory.ld, boards/dm1702/vocoder_dm1702.c). The application starts at 0x08008000
+    # ("app_base")
+    "f76bd53c6d4dae86d84efb6fde17343376c3813dfbfbb3a2b70ef9fb7c3bbd1a": {
+        "name": "dm1702-app-V02.02.023.bin",
+        "version": "V02.02.023",
+        "board": "dm1702",
+        "key_sha256": None,
+        "codec_profile": DM1702_CODEC,
+        "size": 0xF8000,
+        "segments": [(0x08008000, 0xF8000)],
+        "plain_base": 0x08008000,
+        "app_base": 0x08008000,
+        "code": (0x0806BED0, 0xF15C, "12ca37a1116fe49c3da5df5030d9ba4b7ec9dd8979f586ae4554e0e86518f06d"),
+        "tables": (0x0808423C, 0x25C93, "2498f67bbdc2f09f769dd924a9a8b716f36022d710cfe2cbf0c3c2ac222dfc6a"),
+        "placement": {"code": 0x080E6000, "tables": 0x080C000C, "tag": 0x17020223, "desc": 0x080F6000},
+        "placed": {"code": (0x1EF55879, "854da38438e9f54fcf866c75fff710560909c190612e77875b9a3c5e148c85fb"),
+                   "tables": (0xB7965456, "a2b74ac615a611d01e70a1475fa925788b47708ef8899cf09cf8777c78460a22")},
+    },
 }
 
 # Stock files that are not codec donors but are known DM-1701 files: the key can be derived from them (any of them;
@@ -2550,6 +2576,17 @@ def windows(prof):
     return [prof["code"], prof["tables"]] + list(prof.get("extra", ()))
 
 
+def app_base(prof):
+    """Where the radio's application starts, which a merge puts the image at: the profile's own, else the DM-1701's"""
+    return prof.get("app_base", APP_BASE)
+
+
+def desc_addr(prof, form=None):
+    """Where a placement's descriptor goes: its own address ("desc"), else the end of sector 11 (DESC_ADDR)"""
+    form = _form(prof, form)
+    return (form["placement"].get("desc", DESC_ADDR) if form is not None else None) or DESC_ADDR
+
+
 def code_map(prof, code=None):
     """The codec map for a profile's code (a synthetic profile carries its own, "map"), or None"""
     if prof.get("map"):
@@ -2621,7 +2658,7 @@ def layout(prof, form=None):
     if form is None:
         return windows(prof)
     desc = descriptor(prof, form)
-    return placed_windows(prof, form) + [(DESC_ADDR, DESC_LEN, sha256(desc))]
+    return placed_windows(prof, form) + [(desc_addr(prof, form), DESC_LEN, sha256(desc))]
 
 
 def _crcs(form):
@@ -2704,7 +2741,7 @@ def place(prof, segments):
             raise StockError("the moved %s doesn't match the profile (sha256 %s)" % (what, sha256(got)))
         if want is None and zlib.crc32(got) != crcs[i]:
             raise StockError("the moved %s doesn't match the profile (crc32 0x%08X)" % (what, zlib.crc32(got)))
-    return [(pl["code"], moved), (tab_addr, tab)] + extra + [(DESC_ADDR, descriptor(prof))]
+    return [(pl["code"], moved), (tab_addr, tab)] + extra + [(desc_addr(prof), descriptor(prof))]
 
 
 def from_form(prof, form, parts):
@@ -2714,7 +2751,7 @@ def from_form(prof, form, parts):
     if not check_form(prof, form, parts):
         return None
     if form is not None and form.get("current"):
-        return list(parts) + [(DESC_ADDR, descriptor(prof))]
+        return list(parts) + [(desc_addr(prof), descriptor(prof))]
     stock = parts if form is None else unplace(prof, form, parts)
     if stock is None:
         return None
@@ -2842,6 +2879,18 @@ def from_flash(flash, base=FLASH_BASE, profiles=None):
     return None
 
 
+def from_plain(data, profiles=None):
+    """The codec in a profile's plain readout ("plain_base": a radio whose vendor update takes plain images, its flash
+    read from there), found by the file's SHA-256 and placed as the merge writes it: (profile, segments), or None for
+    any other file. Every window is checked by from_flash"""
+    profiles = PROFILES if profiles is None else profiles
+    digest = sha256(data)
+    prof = profiles.get(digest)
+    if prof is None or not prof.get("plain_base") or len(data) != prof["size"]:
+        return None
+    return from_flash(data, base=prof["plain_base"], profiles={digest: prof})
+
+
 def from_moved(flash, base=FLASH_BASE, profiles=None):
     """The codec in a readout where another firmware moved it (an open firmware runs it at an address of its own):
     (profile, segments in layout() order, code address), or None. Every word-aligned CODEC_SIG is a candidate start;
@@ -2907,24 +2956,24 @@ def codec_segments(prof, segments):
 
 
 def merge(image, prof, segments):
-    """The built application image (plain, from 0x0800C000) with every codec segment (extract()) written at its
-    address, as one contiguous image (0xFF between the parts)."""
+    """The built application image (plain, from the radio's application base: app_base()) with every codec segment
+    (extract()) written at its address, as one contiguous image (0xFF between the parts)."""
     if image.startswith(MAGIC):
         raise StockError("the image is an official firmware file; pass the RadioFoundry build (rfoundry_%s.bin)"
                          % prof.get("board", "dm1701"))
+    base = app_base(prof)
     first = min(a for a, _ in segments)
-    if APP_BASE + len(image) > first:
+    if base + len(image) > first:
         raise StockError("the application image ends at 0x%08X, inside the codec window at 0x%08X: rebuild with "
-                         "the window reserved (boards/%s/%s.ld)" % (APP_BASE + len(image), first,
-                                                                    prof.get("board", "dm1701"),
+                         "the window reserved (boards/%s/memory.ld)" % (base + len(image), first,
                                                                     prof.get("board", "dm1701")))
     end = max(a + len(d) for a, d in segments)
     if end > FLASH_END:
         raise StockError("merged image would pass the end of flash")
-    out = bytearray(b"\xFF" * (end - APP_BASE))
+    out = bytearray(b"\xFF" * (end - base))
     out[0:len(image)] = image
     for a, d in segments:
-        out[a - APP_BASE:a - APP_BASE + len(d)] = d
+        out[a - base:a - base + len(d)] = d
     return bytes(out)
 
 
@@ -2938,27 +2987,28 @@ def split_merged(image, profiles=None):
     candidates = []
     for prof in profiles.values():
         wins = layout(prof)
+        base = app_base(prof)
         first = min(a for a, _, _ in wins)
-        if APP_BASE + len(image) <= first:
+        if base + len(image) <= first:
             continue
-        code = wins[0][0] - APP_BASE
+        code = wins[0][0] - base
         if len(image) >= code + 4 and struct.unpack_from("<I", image, code)[0] == CODEC_SIG:
             candidates.append(prof)	# looks merged: a mismatch below is an error, not a plain image
-        if APP_BASE + len(image) < max(a + n for a, n, _ in wins):
+        if base + len(image) < max(a + n for a, n, _ in wins):
             continue
-        segs = [(a, image[a - APP_BASE:a - APP_BASE + n]) for a, n, _ in wins]
+        segs = [(a, image[a - base:a - base + n]) for a, n, _ in wins]
         if prof.get("placement"):
             if sha256(segs[-1][1]) != wins[-1][2] or not check_form(prof, forms(prof)[0], segs[:-1]):
                 continue
         elif any(sha256(d) != want for (_, d), (_, _, want) in zip(segs, wins)):
             continue
-        rest = bytearray(image[first - APP_BASE:])
+        rest = bytearray(image[first - base:])
         for a, d in segs:
             rest[a - first:a - first + len(d)] = b"\xFF" * len(d)
         if rest.count(0xFF) != len(rest):
             raise StockError("the image holds the %s codec, but also other data between or after its windows: not "
                              "an image rfoundry merge (or the build's codec step) wrote" % prof["codec_profile"])
-        return image[:first - APP_BASE].rstrip(b"\xFF"), prof, segs
+        return image[:first - base].rstrip(b"\xFF"), prof, segs
     if candidates:
         raise StockError("the image has a codec at 0x%08X, but not the one from %s: a merged image must be made from "
                          "a supported stock file" % (layout(candidates[0])[0][0], candidates[0]["name"]))

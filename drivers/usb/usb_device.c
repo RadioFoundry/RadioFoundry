@@ -295,7 +295,7 @@ static void usb_task(void *arg)
 	(void)arg;
 	const tusb_rhport_init_t init = { .role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_FULL };
 
-	tusb_init(0, &init);	// in the task that runs tud_task (TinyUSB's rule with an RTOS)
+	tusb_init(USB_PORT_RHPORT, &init);	// in the task that runs tud_task (TinyUSB's rule with an RTOS)
 	live = true;
 	started = true;
 	uint8_t tries = 0;
@@ -317,10 +317,10 @@ static void usb_task(void *arg)
 			xSemaphoreTake(stack_lock, portMAX_DELAY);	// a CDC call still running ends first
 			live = false;
 			xSemaphoreGive(stack_lock);
-			tud_deinit(0);
+			tud_deinit(USB_PORT_RHPORT);
 			vTaskDelay(pdMS_TO_TICKS(REATTACH_GAP_MS));
 			usb_port_init();
-			tusb_init(0, &init);
+			tusb_init(USB_PORT_RHPORT, &init);
 			live = true;
 		}
 	}

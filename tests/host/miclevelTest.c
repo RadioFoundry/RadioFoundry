@@ -88,6 +88,26 @@ static void test_peak(void)
 	CHECK(miclevel_peak(b, HALF) == 32767);
 }
 
+// One channel of interleaved stereo (the STM32F4's I2S halves, platform/stm32f4/hrc/i2s_pcm.c): the other channel,
+// at another level and offset, doesn't count
+static void test_stereo_step(void)
+{
+	enum { N = 160 };
+	int16_t mono[N], lr[2 * N];
+	sine(mono, N, 2000.0, 700.0, 300, 0);
+	for (int i = 0; i < N; i++) {
+		lr[2 * i] = mono[i];
+		lr[2 * i + 1] = (int16_t)(i & 1 ? 20000 : -20000);
+	}
+	CHECK(miclevel_peak_step(lr, N, 2) == miclevel_peak(mono, N));
+	CHECK(miclevel_peak_step(lr + 1, N, 2) == 20000);	// the right channel alone
+	miclevel_t a = { 0 }, b = { 0 };
+	miclevel_block(&a, mono, N);
+	miclevel_block_step(&b, lr, N, 2);
+	CHECK(a.level == b.level && a.peak == b.peak && b.blocks == 1);
+	CHECK(b.level == miclevel_of_peak(miclevel_peak(mono, N)));
+}
+
 static void test_envelope(void)
 {
 	miclevel_t m = { 0 };
@@ -158,6 +178,7 @@ int main(void)
 {
 	test_log_scale();
 	test_peak();
+	test_stereo_step();
 	test_envelope();
 	test_vox_thresholds();
 	if (failures) {

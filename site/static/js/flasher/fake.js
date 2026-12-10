@@ -13,7 +13,10 @@ import { frame, parseFrames } from "./link.js";
 import { STUB_MAGIC } from "./stub.js";
 import { APP_BASE, F4_MAGIC, f405Sectors } from "./f4stub.js";
 import { moveCode, moveBranches, putBl, relocate } from "./codecmap.js";
-import { carve, descriptor, forms, place, placedWindows } from "./stockfw.js";
+import { carve, descAddr, descriptor, forms, place, placedWindows } from "./stockfw.js";
+
+// The end of the sector an application base starts (the commit sector: the stub's interlock, stub/common/stubeng.c)
+const commitEnd = (base) => { const s = f405Sectors().find((x) => x.index > 0 && x.addr === base); return s ? s.addr + s.size : 0; };
 
 const FLASH_BASE = 0x08000000, FLASH_SIZE = 0x100000;
 const sum8 = (b) => b.reduce((a, x) => (a + x) & 0xFF, 0);
@@ -106,7 +109,7 @@ export async function simulation(fbReal, boardId, seed = 1701) {
 	if (prof.former?.length) {
 		const f = forms(prof)[1], wins = carve(prof, f);
 		const out = relocate(prof.map, wins, wins.map(([, n], i) => stockSegments[i][1].slice(0, n)), wins.map(([a]) => a), placedWindows(prof, f).map(([a]) => a));
-		formerSegments = [...placedWindows(prof, f).map(([a], i) => [a, out[i]]), [fb.descriptor.addr, descriptor(prof, fb, f)]];
+		formerSegments = [...placedWindows(prof, f).map(([a], i) => [a, out[i]]), [descAddr(prof, fb, f), descriptor(prof, fb, f)]];
 	}
 	return { fb, board, key, stock, codecSegments, stockSegments, formerSegments, profile: prof };
 }
@@ -441,7 +444,7 @@ export class FakeRadio {
 		const base = u32be(p, 8), hse = u32be(p, 4);
 		const pins = [p[16], p[17], p[18]];
 		return p.length === 24 && p[0] !== 0 && p[1] === 1 && p[2] <= 3 && p[3] <= 3 && hse >= 4e6 && hse <= 26e6
-			&& base >= 0x0800C000 && f405Sectors().some((sec) => sec.index > 0 && sec.addr === base) && u32be(p, 12) >= 100000
+			&& base >= 0x08004000 && f405Sectors().some((sec) => sec.index > 0 && sec.addr === base) && u32be(p, 12) >= 100000
 			&& pins.every(port) && p[19] <= 15 && port(p[20]) && !pins.includes(p[20])
 			&& [p[21], p[22]].every((x) => x === 0xFF || port(x)) && p[23] === 0;
 	}
@@ -467,7 +470,7 @@ export class FakeRadio {
 		const spiSize = this.stubSpiSize();
 		const isSpi = (baseLen) => p.length > baseLen && p[baseLen] === 1;
 		const mem = (baseLen, addr) => (isSpi(baseLen) ? [this.spi, addr] : [this.flash, addr - FLASH_BASE]);
-		const appBlank = () => this.word(APP_BASE) === 0xFFFFFFFF;
+		const appBlank = () => this.word(appBase || APP_BASE) === 0xFFFFFFFF;	// the commit word
 		if ([0x10, 0x11, 0x12, 0x13].includes(op) && !rec) return reply(NOCONFIG);
 		if (((op === 0x07 || op === 0x09) && isSpi(6)) || op === 0x12 || op === 0x13) {
 			if (!spiSize) return reply(BADARG);	// no chip answered, or not configured
@@ -516,7 +519,7 @@ export class FakeRadio {
 			reply(OK);
 		} else if (op === 0x11) {
 			const a = u32be(p, 0), data = p.subarray(4), o = a - FLASH_BASE;
-			if (a < appBase || (a + data.length > 0x08010000 && !appBlank())) return reply(REFUSED);
+			if (a < appBase || (a + data.length > commitEnd(appBase) && !appBlank())) return reply(REFUSED);
 			if (!this.flash.subarray(o, o + data.length).every((x) => x === 0xFF)) return reply(REFUSED);
 			this.flash.set(data, o);
 			this.programs++;
@@ -548,7 +551,7 @@ export class FakeRadio {
 	// A reset or power cycle: the bootloader stays in DFU while the application's first word is erased
 	powerOn() {
 		this.port++;
-		if (this.word(APP_BASE) === 0xFFFFFFFF) { this.mode = "bootloader"; this.resetDfu(); return; }
+		if (this.word(this.board?.app_base ?? APP_BASE) === 0xFFFFFFFF) { this.mode = "bootloader"; this.resetDfu(); return; }
 		this.mode = "normal";
 		this.running = this.codecReport() === "absent" ? "rfoundry-nocodec" : "rfoundry";
 	}

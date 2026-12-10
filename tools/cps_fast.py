@@ -210,6 +210,8 @@ class FastLink:
                  "read_max": struct.unpack_from("<H", d, 6)[0]}
             v["ee_size"], v["flash_start"], v["end"], v["base"] = struct.unpack_from("<IIII", d, 8)
             v["stage_max"] = struct.unpack_from("<H", d, 24)[0]
+            # the voice prompts' area (voice-prompts.md 5): its offset and size, 0 0 for none or an older radio
+            v["voice"], v["voice_size"] = struct.unpack_from("<II", d, 26) if len(d) >= 34 else (0, 0)
             if v["block"] != BLOCK:
                 raise FastError(f"block size {v['block']}")
             self.info_ = v

@@ -80,15 +80,17 @@ static inline bool pcm_ring_pop(pcm_ring_t *r, int16_t out[PCM_RING_CHUNK])
 	return true;
 }
 
-// The chip whose prompt FIFO the speaker blocks go to, NULL: none. The FM copy's chip (copy) takes every block, as
-// a receive through the copy (NXDN) plays its voice there. A chip in FM receive (fm) takes them only while the speaker's
-// PCM route is on (spk, a beep): FM audio and PCM take turns on the line out, and the FM audio stays untouched
+// The chip whose prompt FIFO the speaker blocks go to, NULL: none. Only while the speaker's PCM route is on (spk: a
+// call's voice, a beep): the FM copy's chip (copy), as a receive through the copy (NXDN) plays its voice there, else a
+// chip in FM receive (fm), where FM audio and PCM take turns on the line out and the FM audio stays untouched. With the
+// route off nothing is written: the FIFO run dry is silent, and the writes went over the chip's configuration bus
+// nonstop for as long as the copy ran (on one radio a bit-banged bus whose traffic kept the GPS beside it from a fix)
 static inline void *pcm_fifo_chip(void *copy, void *fm, bool spk)
 {
-	if (copy != NULL) {
-		return copy;
+	if (!spk) {
+		return NULL;
 	}
-	return spk ? fm : NULL;
+	return copy != NULL ? copy : fm;
 }
 
 #endif

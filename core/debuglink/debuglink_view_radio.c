@@ -9,6 +9,7 @@
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
 #include "radio/beep.h"
+#include "radio/vprompt.h"
 #include "radio/spk_aux.h"
 #include "radio/vibe.h"
 #include "radio/mic_gain.h"
@@ -65,6 +66,16 @@ void debuglink_view_audio(dl_text_t *t)
 	radio_settings_t rs;	// the features section is full: the Sound tones' switches go here
 	radio_get_settings(&rs);
 	dl_text(t, "beep.tones_off=%u\n", rs.tones_off);
+#endif
+	// Voice prompts (voice-prompts.md): the pack (why: vprompt_why_t, 0 good) and what was spoken
+#if CONFIG_VOICE_PROMPTS
+	vprompt_stats_t vs;
+	vprompt_get_stats(&vs);
+	dl_text(t, "voice.built=1\nvoice.pack=%u\nvoice.phrases=%u\nvoice.why=%u\nvoice.sentences=%u\nvoice.skipped=%u\n"
+		"voice.underruns=%u\n", vprompt_present(), vprompt_count(), vs.why, (unsigned)vs.sentences,
+		(unsigned)vs.skipped, (unsigned)vs.underruns);
+#else
+	dl_text(t, "voice.built=0\n");
 #endif
 	const hal_audio_t *a = board.audio;
 	if (a != NULL && a->stream_stats != NULL) {

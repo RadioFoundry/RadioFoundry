@@ -8,6 +8,7 @@
 #include "board.h"
 #include "radio/radio.h"
 #include "radio/beep.h"
+#include "radio/vprompt.h"
 #include "radio/vibe.h"
 #include "radio/mic_gain.h"
 #include "radio/ref_trim.h"
@@ -356,6 +357,33 @@ bool ui_svc_vfo_get(uint8_t index, channel_t *out)
 }
 #endif
 
+#if CONFIG_VOICE_PROMPTS
+void ui_svc_say(const uint8_t *ids, uint8_t n)
+{
+	if (n == 0 || !vprompt_present()) {
+		return;
+	}
+	vprompt_say(ids, n);
+	radio_req_say();
+}
+
+bool ui_svc_voice_ready(void)
+{
+	return vprompt_present();
+}
+#else
+void ui_svc_say(const uint8_t *ids, uint8_t n)
+{
+	(void)ids;
+	(void)n;
+}
+
+bool ui_svc_voice_ready(void)
+{
+	return false;
+}
+#endif
+
 #if CONFIG_BEEP
 void ui_svc_beep(uint8_t beep)
 {
@@ -433,6 +461,9 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	switch (id) {
 	case UI_SET_KEY_TONES:
 		rs.key_beep = value != 0;
+		break;
+	case UI_SET_VOICE_PROMPTS:
+		rs.voice_prompts = value != 0;
 		break;
 	case UI_SET_TALK_PERMIT:
 		rs.talk_permit = value != 0;
@@ -546,4 +577,10 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		return;
 	}
 	rs_send(&was);
+#if CONFIG_VOICE_PROMPTS
+	if (id == UI_SET_VOICE_PROMPTS && rs.voice_prompts && !was.voice_prompts) {
+		static const uint8_t on[] = { VP_VOICE_PROMPTS, VP_ON };	// after the setting: the radio takes requests in order
+		ui_svc_say(on, sizeof(on));
+	}
+#endif
 }

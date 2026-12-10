@@ -337,7 +337,9 @@ HELLO_LEN = 26                         # HELLO v4 without the record echo
 REC_LEN, REC_LAYOUT = 24, 1            # the board record (stub/stm32f4/f4stub.h)
 BLOCK = 4096
 FLASH_BASE = 0x08000000
-APP_BASE = 0x0800C000                  # sector 3: the bootloader starts the application here; 0-2 are never written
+APP_BASE = 0x0800C000                  # sector 3: the base built into a stub before protocol 4 (V2_WIRING), and the
+                                       # test profiles'; a board's own is its profile's boot_end
+MIN_APP_BASE = 0x08004000              # the STM32F4 stub opens nothing below it (stub/stm32f4/f4stub.h F4_MIN_APP_BASE)
 SUM_MAX = 800                          # SUMS records per request (the stub allows 820)
 READ_PACK = 16                         # blocks per READ request
 ERASE_TIMEOUT = 6.0                    # 128 KB: 2 s worst case in the data sheet, the stub gives up at 4 s
@@ -1593,12 +1595,10 @@ class FakeF4:
         return sector_of(self.t.sectors(self.flash_kb), self.app_base())
 
     def base_ok(self, base):
-        """CONFIG's application base rule: the STM32F4 stub takes only sector 3; the GD32F30x and AT32F43x stubs any
-        sector start from their MIN_APP_BASE (0x08001000) inside the map"""
-        if self.t.key == "stm32f4":
-            return base == APP_BASE
+        """CONFIG's application base rule: any sector start above sector 0 from the target's MIN_APP_BASE inside the map
+        (STM32F4 0x08004000, stub/stm32f4/f4stub.h F4_MIN_APP_BASE; GD32F30x and AT32F43x 0x08001000)"""
         s = sector_of(self.t.sectors(self.flash_kb), base)
-        return s is not None and base >= 0x08001000
+        return s is not None and s[0] > 0 and base >= (MIN_APP_BASE if self.t.key == "stm32f4" else 0x08001000)
 
     def handle(self, op, p):
         self.seen[op] = self.seen.get(op, 0) + 1
@@ -2065,6 +2065,44 @@ def self_test():
     except F4Error:
         pass
     del BOARDS[TEST_BOARD]
+
+    # A board whose bootloader starts the application at sector 2 (0x08008000): sectors 0 and 1 are never touched,
+    # sector 2 is the commit sector (erased first, its first word written last), the image and the codec split as before
+    low = "sector2test"
+    BOARDS[low] = dict(test_board(), name="sector 2 test board", id=0xFD, boot_end=0x08008000,
+                       owned=[(0x08008000, 0x08080000)])
+    check(config_record(low)[8:12] == (0x08008000).to_bytes(4, "big"), "sector2test: the record's base")
+    f = stock(13)
+    f[0x8000:0xC000] = bytes((i * 7 + 1) & 0xFF for i in range(0x4000))    # sector 2: the old application's start
+    f[0x8000:0x8004] = (0x2001FFFC).to_bytes(4, "little")
+    fake = FakeF4(f)
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure(low)
+    check(r.app_base == 0x08008000, "sector2test: the stub echoes 0x08008000")
+    check(r.commit_sector(low) == 2, "sector2test: sector 2 is the commit sector")
+    segs = [(0x08008000, app(300000, 9))]
+    order = []
+    fake.handle_orig = fake.handle
+    fake.handle = lambda op, p: (order.extend([("E", p[0])] if op == OP_ERASE else [("P", int.from_bytes(p[:4], "big"))]
+                                              if op == OP_PROGRAM else []), fake.handle_orig(op, p))[1]
+    r.write_image(low, segs, backup_dir=tmp)
+    fake.handle = fake.handle_orig
+    check(order[0] == ("E", 2) and order[-1] == ("P", 0x08008000) and ("P", 0x08008000) not in order[:-1]
+          and sorted(fake.erased) == [2, 3, 4, 5, 6, 7], "sector2test: sector 2 erased first, committed last %s"
+          % fake.erased)
+    check(bytes(fake.flash[:0x8000]) == bytes(f[:0x8000]) and bytes(fake.flash[0x8000:0x8000 + 300000]) == segs[0][1]
+          and bytes(fake.flash[0x80000:]) == bytes(f[0x80000:]),
+          "sector2test: sectors 0-1 and the codec untouched, the application in place")
+    try:
+        r.write_image(low, [(APP_BASE, app(5000, 3))], backup_dir=tmp)
+        check(False, "sector2test: an image for 0x0800C000 refused")
+    except F4Error:
+        check(True, "sector2test: an image for 0x0800C000 refused")
+    pl = os.path.join(tmp, "rfoundry_sector2test.bin")
+    open(pl, "wb").write(app(5000, 3))
+    check(load_segments(pl, low) == [(0x08008000, app(5000, 3))], "sector2test: a plain image loads at 0x08008000")
+    del BOARDS[low]
 
     # A sector shared with other data (no radio has one since the codec moved; the rule stays): the bytes after the
     # owned range are read back and kept, and the sector saved first
