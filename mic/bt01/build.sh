@@ -8,7 +8,7 @@ mkdir -p build
 CFLAGS="-I../../core/ui -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -std=c11 -Wall -Wextra -Wno-unused-parameter -Wno-format-zero-length \
 	-ffunction-sections -fdata-sections -ffreestanding -fno-common -fno-tree-loop-distribute-patterns -g -fstack-usage"
 ${CROSS}gcc $CFLAGS -c startup.c -o build/startup.o
-for f in minilibc hw lcd keys link ui usbdump console dlink selfupd audiotest nr main; do
+for f in minilibc hw lcd keys link ui usbdump console dlink selfupd audiotest nr settings menu keyfn batlog main; do
 	${CROSS}gcc $CFLAGS -c $f.c -o build/$f.o
 done
 ${CROSS}gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -nostdlib \

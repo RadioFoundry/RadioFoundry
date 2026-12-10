@@ -13,6 +13,10 @@
 #include "console.h"
 #include "dlink.h"
 #include "nr.h"
+#include "menu.h"
+#include "settings.h"
+#include "batlog.h"
+#include "keyfn.h"
 
 void power_off(void)
 {
@@ -47,9 +51,14 @@ int main(void)
 {
 	hw_init();
 	lcd_init();
+	settings_load();
+	lcd_theme(S.theme);
 	con_stage(ST_LCD, "");
-	backlight(200);
 	ui_init();
+	if (S.orient != ORIENT_UPRIGHT) {
+		ui_orient(S.orient);
+	}
+	backlight(bright_level(S.bright));
 	con_stage(ST_UI, "");
 	link_init();
 	con_stage(ST_LINK, "");
@@ -73,20 +82,19 @@ int main(void)
 		con_poll();
 		dl_poll();
 		uint8_t k = keys_poll();
+		bool real = k != 0u;
 		if (k == 0u) {
 			k = dl_key_take();	// a key from the debug link
 		}
 		if (k != 0u) {
 			con_trace(TR_KEYS, "key press %u %s", k, key_name(k));
-			ui_key(k);
-			if (k == K_CHUP || k == K_CHDN) {
-				link_channel_step(k == K_CHUP);
-			} else if (k == K_UP || k == K_DOWN) {
-				link_zone_step(k == K_UP);
+			if (!ui_key(k)) {	// not taken by the menu, the lock or the screen waking
+				keyfn_press(k, real);
 			}
 		}
+		keyfn_poll();
 		// # held 1 s: the screen turns to the next way (upright, sideways left, sideways right, upside down)
-		if (keys_held() == K_HASH) {
+		if (keys_held() == K_HASH && !S.lock && !menu_active()) {
 			if (hash_ms == 0u) {
 				hash_ms = ms_now | 1u;
 			} else if (hash_ms != 1u && ms_now - hash_ms > 1000u) {
@@ -111,8 +119,13 @@ int main(void)
 				power_off();
 			}
 		} else {
+			if (pwr_ms != 0u) {
+				ui_power_short();	// let go within the second: CH keys between channel and volume
+			}
 			pwr_ms = 0;
 		}
 		ui_poll();
+		settings_poll();
+		batlog_poll();
 	}
 }

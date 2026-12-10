@@ -45,7 +45,8 @@ void delay_ms(uint32_t ms);
 void delay_us(uint32_t us);
 void wdg_kick(void);
 uint16_t adc_read(unsigned ch);
-void backlight(uint8_t level);	// 0 off .. 255
+void backlight(uint8_t level);
+extern volatile uint8_t test_tone;	// a 500 Hz square on DAC1 (PA4) with the speaker amp on: the bench tone, the key beep	// 0 off .. 255
 void led_set(int mode);		// 0 off, 1 green, 2 red
 void amp_set(bool on);
 void power_hold(bool on);

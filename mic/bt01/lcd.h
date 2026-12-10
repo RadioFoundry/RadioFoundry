@@ -18,19 +18,28 @@ extern const char *const orient_name[ORIENT_N];
 typedef uint16_t color_t;
 #define RGB565(r, g, b)	((color_t)((((r) & 0xF8u) << 8) | (((g) & 0xFCu) << 3) | ((b) >> 3)))
 
-// RadioFoundry's dark theme (core/ui/ui_screens.c, ui_theme_set)
-#define C_BG		RGB565(0, 0, 0)
-#define C_FG		RGB565(255, 255, 255)
-#define C_DIM		RGB565(168, 168, 168)
-#define C_LINE		RGB565(72, 72, 72)
-#define C_TX		RGB565(224, 32, 32)
-#define C_RX		RGB565(40, 184, 72)
-#define C_WARN		RGB565(240, 168, 0)
-#define C_IDLE		RGB565(96, 96, 96)
-#define C_FOCUS		RGB565(32, 96, 200)
-#define C_HINT_BG	RGB565(32, 32, 32)
-#define C_PRIV		RGB565(64, 140, 255)
-#define C_STRIP		RGB565(216, 216, 216)
+// The colors, from the theme in use (lcd_theme): RadioFoundry's dark theme (core/ui/ui_screens.c, ui_theme_set) first
+typedef struct {
+	color_t bg, fg, dim, line, tx, rx, warn, idle, focus, hint_bg, priv, strip, amber, orange;
+} theme_t;
+enum { THEME_DARK, THEME_LIGHT, THEME_NIGHT, THEME_CONTRAST, THEME_N };
+extern const theme_t *th;
+extern const char *const theme_name[THEME_N];
+void lcd_theme(unsigned t);
+#define C_BG		(th->bg)
+#define C_FG		(th->fg)
+#define C_DIM		(th->dim)
+#define C_LINE		(th->line)
+#define C_TX		(th->tx)
+#define C_RX		(th->rx)
+#define C_WARN		(th->warn)
+#define C_IDLE		(th->idle)
+#define C_FOCUS		(th->focus)
+#define C_HINT_BG	(th->hint_bg)
+#define C_PRIV		(th->priv)
+#define C_STRIP		(th->strip)
+#define C_AMBER		(th->amber)
+#define C_ORANGE	(th->orange)
 
 typedef struct {
 	uint8_t w, h, ascent, bpp;
@@ -45,8 +54,6 @@ unsigned lcd_orientation(void);
 void lcd_read(unsigned pos, unsigned n, uint8_t *out);	// the screenshot: n pixels from pos, RGB565 LE
 void lcd_fill(int x, int y, int w, int h, color_t c);
 void lcd_mark(int cx, int cy, int r, color_t bg);	// RadioFoundry's mark (the orange hexagon), radius r
-#define C_AMBER		RGB565(255, 179, 71)
-#define C_ORANGE	RGB565(242, 96, 31)
 // Text in cells of f->w x f->h on a plain background, clipped at maxw pixels (0: the screen's edge); the width drawn
 int lcd_text(const font_t *f, int x, int y, const char *s, color_t fg, color_t bg, int maxw);
 // The same, padded with background to exactly w pixels (a field that is redrawn in place)

@@ -7,7 +7,37 @@
 #include "hw.h"
 #include "lcd.h"
 
-// The fonts: RadioFoundry's JetBrains Mono Bold, 2 bits a pixel (core/ui/fonts, OFL-1.1, LICENSES/OFL-1.1.txt). ASCII only
+// The themes. The pill colors keep their meaning in each (TX red, RX green or amber, a warning orange or yellow), and
+// text on them stays readable: RX and NO LINK draw in the background color, IDLE and TX in the text color
+#define T(bg, fg, dim, line, tx, rx, warn, idle, focus, hint, priv, strip, amber, orange) 	{bg, fg, dim, line, tx, rx, warn, idle, focus, hint, priv, strip, amber, orange}
+static const theme_t themes[THEME_N] = {
+	// RadioFoundry dark
+	T(RGB565(0, 0, 0), RGB565(255, 255, 255), RGB565(168, 168, 168), RGB565(72, 72, 72), RGB565(224, 32, 32),
+	  RGB565(40, 184, 72), RGB565(240, 168, 0), RGB565(96, 96, 96), RGB565(32, 96, 200), RGB565(32, 32, 32),
+	  RGB565(64, 140, 255), RGB565(216, 216, 216), RGB565(255, 179, 71), RGB565(242, 96, 31)),
+	// Light, for daylight
+	T(RGB565(255, 255, 255), RGB565(0, 0, 0), RGB565(88, 88, 88), RGB565(190, 190, 190), RGB565(200, 0, 0),
+	  RGB565(0, 128, 40), RGB565(200, 110, 0), RGB565(150, 150, 150), RGB565(150, 190, 255), RGB565(224, 224, 224),
+	  RGB565(0, 80, 200), RGB565(40, 40, 40), RGB565(190, 90, 0), RGB565(210, 70, 10)),
+	// Night: red on black, nothing bright
+	T(RGB565(0, 0, 0), RGB565(230, 50, 30), RGB565(140, 30, 20), RGB565(60, 0, 0), RGB565(255, 0, 0),
+	  RGB565(200, 110, 0), RGB565(230, 140, 0), RGB565(80, 16, 8), RGB565(100, 0, 0), RGB565(24, 0, 0),
+	  RGB565(150, 40, 80), RGB565(180, 40, 20), RGB565(220, 90, 20), RGB565(200, 50, 10)),
+	// High contrast
+	T(RGB565(0, 0, 0), RGB565(255, 255, 255), RGB565(230, 230, 230), RGB565(255, 255, 255), RGB565(255, 0, 0),
+	  RGB565(0, 255, 0), RGB565(255, 255, 0), RGB565(0, 0, 220), RGB565(0, 0, 220), RGB565(0, 0, 0),
+	  RGB565(0, 200, 255), RGB565(255, 255, 255), RGB565(255, 255, 0), RGB565(255, 140, 0)),
+};
+#undef T
+const theme_t *th = &themes[THEME_DARK];
+const char *const theme_name[THEME_N] = {"Dark", "Light", "Night", "Contrast"};
+
+void lcd_theme(unsigned t)
+{
+	th = &themes[t < THEME_N ? t : THEME_DARK];
+}
+
+// The fonts: RadioFoundry's JetBrains Mono Bold, 2 bits a pixel (core/ui/fonts, OFL-1.1, fonts/OFL-1.1.txt). ASCII only
 #define FONT_LATIN1 0
 #include "fonts/jbmono_8x16.inc"
 #include "fonts/jbmono_12x24.inc"

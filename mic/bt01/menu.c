@@ -1,0 +1,652 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// RadioFoundry BT01 mic firmware: the mic's menu, in RadioFoundry's style (a title bar, a list with the focused row in
+// its blue, a hint row). Up / down (or CH+ / CH-) move, MENU picks, EXIT backs out, digits 1-9 jump to a row; it closes
+// itself after 15 s without a key. A value is changed in place: up / down step it (it takes effect at once), MENU or
+// EXIT leave it, and it is kept across power-off (settings.c)
+#include <stdio.h>
+#include <string.h>
+#include "hw.h"
+#include "lcd.h"
+#include "keys.h"
+#include "link.h"
+#include "menu.h"
+#include "ui.h"
+#include "settings.h"
+#include "console.h"
+#include "keyfn.h"
+
+#define FW_STR2(x)	#x
+#define FW_STR(x)	FW_STR2(x)
+#define TITLE_H		30
+#define ROW_H		(S.text_small == TEXT_SMALL ? 20 : S.text_small == TEXT_LARGE ? 60 : 30)
+#define ROW_FONT	(S.text_small == TEXT_SMALL ? &font_8x16 : S.text_small == TEXT_LARGE ? &font_16x32 : &font_12x24)
+#define HINT_H		22
+#define ROWS		((LCD_H - TITLE_H - HINT_H) / ROW_H)
+#define IDLE_MS		15000u
+#define MAX_ROWS	24
+
+enum { M_TOP, M_ZONES, M_BAND, M_MIC, M_GPS, M_ABOUT, M_DISPLAY, M_KEYS, M_HEARD, M_ZERO };
+enum { V_NONE, V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS, V_TOP, V_FRONT,
+       V_LOCK, V_PF };		// V_PF + 0..8: P1 short, long, extra long, P2, P3
+#define V_GO	0xF0u		// a row that opens a page: V_GO | page
+
+static bool open;
+static uint8_t page, sel, top, depth;
+static uint8_t stack_page[4], stack_sel[4];
+static uint8_t editing;		// V_*: the focused row's value is being changed
+static bool dirty, all_dirty;
+static uint32_t key_ms, gps_ms;
+static uint8_t zlist[255];	// the zones listed, in order
+static uint8_t zn;
+
+uint8_t bright_level(uint8_t step)
+{
+	static const uint8_t lv[6] = {0, 40, 80, 130, 190, 255};
+	return lv[step <= 5u ? step : 4u];
+}
+
+bool menu_active(void)
+{
+	return open;
+}
+
+static void go(uint8_t p)
+{
+	if (depth < 4u) {
+		stack_page[depth] = page;
+		stack_sel[depth] = sel;
+		depth++;
+	}
+	page = p;
+	sel = top = 0;
+	editing = V_NONE;
+	all_dirty = true;
+	if (p == M_ZONES) {
+		uint8_t b = link_main_band();
+		zn = 0;
+		for (unsigned z = 0; z < 256u && zn < (unsigned)sizeof zlist; z++) {
+			bool there = (L.zones[z >> 3] >> (z & 7u)) & 1u, hidden = (L.zones[32u + (z >> 3)] >> (z & 7u)) & 1u;
+			if (there && !hidden) {
+				if (z == L.zidx[b]) {
+					sel = zn;
+				}
+				zlist[zn++] = (uint8_t)z;
+			}
+		}
+	} else if (p == M_BAND) {
+		sel = link_main_band();
+	} else if (p == M_GPS) {
+		link_gps_ask();
+		gps_ms = ms_now + 2000u;
+	}
+}
+
+void menu_open(void)
+{
+	open = true;
+	depth = 0;
+	page = M_TOP;
+	sel = top = 0;
+	editing = V_NONE;
+	all_dirty = true;
+	key_ms = ms_now;
+	con_trace(TR_KEYS, "menu open");
+}
+
+void menu_close(void)
+{
+	if (editing != V_NONE) {
+		settings_changed();
+	}
+	open = false;
+	editing = V_NONE;
+}
+
+static void back(void)
+{
+	if (editing != V_NONE) {
+		editing = V_NONE;
+		settings_changed();
+		dirty = true;
+		return;
+	}
+	if (depth == 0u) {
+		menu_close();
+		return;
+	}
+	depth--;
+	page = stack_page[depth];
+	sel = stack_sel[depth];
+	top = 0;
+	all_dirty = true;
+}
+
+// ---- the rows of each page ----
+static const char *const top_rows[] = {"Mic settings", "Zone", "Main band", "Last heard", "GPS", "About",
+				      "Zeroize keys"};
+static const uint8_t top_go[] = {M_MIC, M_ZONES, M_BAND, M_HEARD, M_GPS, M_ABOUT, M_ZERO};
+// The mic's own settings, first in the menu: they act at once and are kept across power-off
+static const char *const mic_rows[] = {"Volume", "Mic gain", "NR level", "Key beep", "Display", "Keys"};
+static const uint8_t mic_v[] = {V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_GO | M_DISPLAY, V_GO | M_KEYS};
+static const char *const display_rows[] = {"Brightness", "Dim after", "Rotate", "Theme", "Text size", "Bands"};
+static const uint8_t display_v[] = {V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS};
+static const char *const keys_rows[] = {"Top keys", "Front keys", "P1", "P1 long", "P1 3 s", "P2", "P2 long",
+					"P2 3 s", "P3", "P3 long", "P3 3 s", "Key lock"};
+static const uint8_t keys_v[] = {V_TOP, V_FRONT, V_PF, V_PF + 1, V_PF + 2, V_PF + 3, V_PF + 4, V_PF + 5, V_PF + 6,
+				 V_PF + 7, V_PF + 8, V_LOCK};
+static const char *const bands_name[BANDS_N] = {"Dual", "Single", "A only", "B only"};
+#define N_OF(a)		(sizeof (a) / sizeof (a)[0])
+static const uint8_t dim_steps[] = {0, 10, 30, 60};
+
+static uint8_t rows(void)
+{
+	switch (page) {
+	case M_TOP:
+		return sizeof top_rows / sizeof top_rows[0];
+	case M_ZONES:
+		return zn;
+	case M_BAND:
+		return 2;
+	case M_MIC:
+		return N_OF(mic_rows);
+	case M_DISPLAY:
+		return N_OF(display_rows);
+	case M_KEYS:
+		return N_OF(keys_rows);
+	default:
+		return 0;
+	}
+}
+
+static uint8_t row_value(uint8_t i)
+{
+	return page == M_MIC ? mic_v[i] : page == M_DISPLAY ? display_v[i] : page == M_KEYS ? keys_v[i] : V_NONE;
+}
+
+// A value's text: "Radio 5" while the radio's own level is used
+static void value_text(uint8_t v, char *o, size_t n)
+{
+	switch (v) {
+	case V_VOLUME:
+		if (link_volume() == 0u) {
+			snprintf(o, n, S.volume == SET_RADIO ? "Radio off" : "Off");
+		} else {
+			snprintf(o, n, S.volume == SET_RADIO ? "Radio %u" : "%u", link_volume());
+		}
+		break;
+	case V_BEEP:
+		snprintf(o, n, S.beep_off ? "Off" : "On");
+		break;
+	case V_MIC:
+		snprintf(o, n, S.mic_gain == SET_RADIO ? "Radio %u" : "%u", link_mic_gain());
+		break;
+	case V_CHIP:
+		snprintf(o, n, S.nr_tx == SET_RADIO ? "Radio %u" : "%u", link_nr_tx());
+		break;
+	case V_BRIGHT:
+		snprintf(o, n, "%u", S.bright);
+		break;
+	case V_DIM:
+		if (S.dim_s == 0u) {
+			snprintf(o, n, "Never");
+		} else {
+			snprintf(o, n, "%u s", S.dim_s);
+		}
+		break;
+	case V_TURN:
+		snprintf(o, n, "%s", orient_name[S.orient < ORIENT_N ? S.orient : 0]);
+		break;
+	case V_THEME:
+		snprintf(o, n, "%s", theme_name[S.theme < THEME_N ? S.theme : 0]);
+		break;
+	case V_TEXT:
+		snprintf(o, n, "%s", S.text_small == TEXT_SMALL ? "Small" : S.text_small == TEXT_LARGE ? "Large" : "Normal");
+		break;
+	case V_BANDS:
+		snprintf(o, n, "%s", bands_name[S.bands < BANDS_N ? S.bands : 0]);
+		break;
+	case V_TOP:
+	case V_FRONT: {
+		uint8_t pr = v == V_TOP ? S.top_pair : S.front_pair;
+		snprintf(o, n, "%s", pair_name[pr < 3u ? pr : 0]);
+		break;
+	}
+	case V_LOCK:
+		snprintf(o, n, S.lock ? "On" : "Off");
+		break;
+	default:
+		if (v >= V_PF && v < V_PF + 9u) {
+			uint8_t slot = (uint8_t)(v - V_PF);
+			if (S.pf[slot] == FN_DEFAULT) {
+				snprintf(o, n, "(%s)", fn_name[keyfn_effective(slot)]);	// the radio's choice
+			} else {
+				snprintf(o, n, "%s", fn_name[S.pf[slot] < FN_N ? S.pf[slot] : FN_NONE]);
+			}
+			break;
+		}
+		if ((v & V_GO) == V_GO) {
+			snprintf(o, n, ">");
+			break;
+		}
+		o[0] = '\0';
+		break;
+	}
+}
+
+// One step of a value; "Radio" sits below the lowest number
+static uint8_t step_level(uint8_t cur, uint8_t now, uint8_t lo, uint8_t hi, bool up)
+{
+	if (cur == SET_RADIO) {
+		return up ? (uint8_t)(now < hi ? now + 1u : hi) : (uint8_t)(now > lo ? now - 1u : lo);
+	}
+	if (up) {
+		return cur < hi ? (uint8_t)(cur + 1u) : hi;
+	}
+	return cur > lo ? (uint8_t)(cur - 1u) : SET_RADIO;
+}
+
+static void value_step(uint8_t v, bool up)
+{
+	switch (v) {
+	case V_VOLUME:
+		S.volume = step_level(S.volume, link_volume(), 0, 10, up);
+		link_levels();
+		break;
+	case V_MIC:
+		S.mic_gain = step_level(S.mic_gain, link_mic_gain(), 1, 16, up);
+		link_levels();
+		break;
+	case V_CHIP:
+		S.nr_tx = step_level(S.nr_tx, link_nr_tx(), 0, 15, up);
+		link_levels();
+		break;
+	case V_BEEP:
+		S.beep_off = !S.beep_off;
+		break;
+	case V_BRIGHT:
+		S.bright = up ? (S.bright < 5u ? S.bright + 1u : 5u) : (S.bright > 1u ? S.bright - 1u : 1u);
+		backlight(bright_level(S.bright));
+		break;
+	case V_DIM: {
+		unsigned i = 0;
+		while (i < sizeof dim_steps - 1u && dim_steps[i] != S.dim_s) {
+			i++;
+		}
+		i = up ? (i + 1u < sizeof dim_steps ? i + 1u : i) : (i > 0u ? i - 1u : 0u);
+		S.dim_s = dim_steps[i];
+		break;
+	}
+	case V_TURN:
+		S.orient = (uint8_t)((S.orient + (up ? 1u : ORIENT_N - 1u)) % ORIENT_N);
+		lcd_orient(S.orient);
+		all_dirty = true;
+		break;
+	case V_THEME:
+		S.theme = (uint8_t)((S.theme + (up ? 1u : THEME_N - 1u)) % THEME_N);
+		lcd_theme(S.theme);
+		all_dirty = true;
+		break;
+	case V_TEXT:
+		S.text_small = (uint8_t)((S.text_small + (up ? 1u : TEXT_N - 1u)) % TEXT_N);
+		top = 0;
+		all_dirty = true;
+		break;
+	case V_BANDS:
+		S.bands = (uint8_t)((S.bands + (up ? 1u : BANDS_N - 1u)) % BANDS_N);
+		break;
+	case V_TOP:
+		S.top_pair = (uint8_t)((S.top_pair + (up ? 1u : PAIR_N - 1u)) % PAIR_N);
+		break;
+	case V_FRONT:
+		S.front_pair = (uint8_t)((S.front_pair + (up ? 1u : PAIR_N - 1u)) % PAIR_N);
+		break;
+	case V_LOCK:
+		S.lock = !S.lock;
+		break;
+	default:
+		if (v >= V_PF && v < V_PF + 9u) {
+			uint8_t *f = &S.pf[v - V_PF];
+			*f = (uint8_t)((*f + (up ? 1u : FN_N - 1u)) % FN_N);
+		}
+		break;
+	}
+	dirty = true;
+}
+
+static void pick(void)
+{
+	switch (page) {
+	case M_ZERO:
+		// The mic's confirmation done: the radio opens its own (OK there wipes), so a slip on the mic wipes nothing
+		if (link_rf()) {
+			link_radio_fn(BT01_RF_FN_ZEROIZE, false);
+			menu_close();
+			ui_note("Confirm on the radio");
+		}
+		break;
+	case M_TOP:
+		go(top_go[sel]);
+		break;
+	case M_ZONES:
+		if (sel < zn) {
+			link_zone_goto(zlist[sel]);
+			menu_close();
+		}
+		break;
+	case M_BAND:
+		link_band_set(sel);
+		menu_close();
+		break;
+	case M_MIC:
+	case M_DISPLAY:
+	case M_KEYS: {
+		uint8_t v = row_value(sel);
+		if (editing == V_NONE && (v & V_GO) == V_GO) {
+			go((uint8_t)(v & 0x0Fu));
+			break;
+		}
+		if (editing != V_NONE) {
+			editing = V_NONE;
+			settings_changed();
+		} else {
+			editing = v;
+		}
+		dirty = true;
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+void menu_key(uint8_t k)
+{
+	key_ms = ms_now;
+	bool up = k == K_UP || k == K_CHDN, down = k == K_DOWN || k == K_CHUP;
+	if (k == K_EXIT) {
+		back();
+	} else if (k == K_MENU) {
+		pick();
+	} else if (editing != V_NONE && (up || down)) {
+		value_step(editing, up);
+	} else if (up || down) {
+		uint8_t n = rows();
+		if (n != 0u) {
+			sel = up ? (uint8_t)(sel == 0u ? n - 1u : sel - 1u) : (uint8_t)(sel + 1u >= n ? 0u : sel + 1u);
+			dirty = true;
+		}
+	} else if (k >= 1u && k <= 9u && editing == V_NONE && k <= rows()) {
+		sel = (uint8_t)(k - 1u);
+		pick();
+	}
+}
+
+// ---- drawing ----
+static void title(const char *t)
+{
+	lcd_fill(0, 0, LCD_W, TITLE_H, C_HINT_BG);
+	lcd_text(&font_12x24, 8, 3, t, C_FG, C_HINT_BG, LCD_W - 16);
+	lcd_fill(0, TITLE_H - 1, LCD_W, 1, C_LINE);
+}
+
+static void hint(const char *l, const char *r)
+{
+	int y = LCD_H - HINT_H;
+	lcd_fill(0, y, LCD_W, HINT_H, C_HINT_BG);
+	lcd_text(&font_8x16, 6, y + 4, l, C_DIM, C_HINT_BG, LCD_W / 2);
+	lcd_text(&font_8x16, LCD_W - 6 - lcd_text_w(&font_8x16, r), y + 4, r, C_DIM, C_HINT_BG, 0);
+}
+
+static void row_text(uint8_t i, char *l, size_t ln, char *v, size_t vn)
+{
+	v[0] = '\0';
+	switch (page) {
+	case M_TOP:
+		snprintf(l, ln, "%u %s", i + 1u, top_rows[i]);
+		if (top_go[i] == M_ZONES) {
+			uint8_t b = link_main_band();
+			snprintf(v, vn, "%u", L.zidx[b] + 1u);
+		} else if (top_go[i] == M_BAND) {
+			snprintf(v, vn, "%c", link_main_band() ? 'B' : 'A');
+		}
+		break;
+	case M_ZONES: {
+		uint8_t z = zlist[i], b = link_main_band();
+		if (z == L.zidx[b] && L.zname[b][0] != '\0') {
+			snprintf(l, ln, "%s", L.zname[b]);
+		} else {
+			snprintf(l, ln, "Zone %u", z + 1u);
+		}
+		if (z == L.zidx[b]) {
+			snprintf(v, vn, "now");
+		}
+		break;
+	}
+	case M_BAND:
+		snprintf(l, ln, "Band %c", i ? 'B' : 'A');
+		if (i == link_main_band()) {
+			snprintf(v, vn, "now");
+		}
+		break;
+	case M_MIC:
+		snprintf(l, ln, "%u %s", i + 1u, mic_rows[i]);
+		value_text(mic_v[i], v, vn);
+		break;
+	case M_DISPLAY:
+		snprintf(l, ln, "%u %s", i + 1u, display_rows[i]);
+		value_text(display_v[i], v, vn);
+		break;
+	case M_KEYS:
+		if (i < 9u) {
+			snprintf(l, ln, "%u %s", i + 1u, keys_rows[i]);
+		} else {
+			snprintf(l, ln, "%s", keys_rows[i]);	// past 9: no digit jumps to it
+		}
+		value_text(keys_v[i], v, vn);
+		break;
+	default:
+		l[0] = '\0';
+		break;
+	}
+}
+
+static void list_draw(const char *t)
+{
+	uint8_t n = rows();
+	if (sel < top) {
+		top = sel;
+	} else if (sel >= top + ROWS) {
+		top = (uint8_t)(sel - ROWS + 1);
+		all_dirty = true;
+	}
+	if (all_dirty) {
+		lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
+		title(t);
+	}
+	for (int r = 0; r < ROWS; r++) {
+		uint8_t i = (uint8_t)(top + r);
+		int y = TITLE_H + r * ROW_H;
+		if (i >= n) {
+			if (all_dirty) {
+				lcd_fill(0, y, LCD_W, ROW_H, C_BG);
+			}
+			continue;
+		}
+		char l[36], v[20];
+		row_text(i, l, sizeof l, v, sizeof v);
+		bool focus = i == sel, edit = focus && editing != V_NONE;
+		color_t bg = focus ? C_FOCUS : C_BG, vfg = edit ? C_AMBER : focus ? C_FG : C_DIM;
+		const font_t *f = ROW_FONT;
+		lcd_fill(0, y, LCD_W, ROW_H, bg);
+		if (S.text_small == TEXT_LARGE) {
+			// Large: the label on a line of its own, the value under it at the right (a smaller font), so neither
+			// is cut
+			const font_t *vf = &font_12x24;
+			lcd_text(f, 6, y + 2, l, C_FG, bg, LCD_W - 8);
+			if (v[0] != '\0') {
+				lcd_text(vf, LCD_W - 8 - lcd_text_w(vf, v), y + ROW_H - vf->h - 3, v, vfg, bg, 0);
+			}
+			continue;
+		}
+		int vw = lcd_text_w(f, v), ty = y + (ROW_H - f->h) / 2;
+		lcd_text(f, 8, ty, l, C_FG, bg, v[0] != '\0' ? LCD_W - 24 - vw : LCD_W - 12);
+		if (v[0] != '\0') {
+			lcd_text(f, LCD_W - 8 - vw, ty, v, vfg, bg, 0);
+		}
+	}
+	if (editing != V_NONE) {
+		hint("Up/Dn: change", "MENU: done");
+	} else if (page == M_TOP) {
+		hint("MENU: open", "EXIT: close");
+	} else {
+		hint("MENU: pick", "EXIT: back");
+	}
+}
+
+static void lines(const char *t, const char *const *l, unsigned n)
+{
+	lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
+	title(t);
+	for (unsigned i = 0; i < n; i++) {
+		lcd_text(&font_8x16, 8, TITLE_H + 8 + (int)i * 22, l[i], i == 0u ? C_FG : C_DIM, C_BG, LCD_W - 16);
+	}
+	hint("", "EXIT: back");
+}
+
+static void field_copy(char *o, size_t on, const char *s, size_t n)
+{
+	size_t k = 0;
+	for (; k < n && k + 1u < on && s[k] != '\0'; k++) {
+		o[k] = s[k];
+	}
+	o[k] = '\0';
+}
+
+static void gps_draw(void)
+{
+	char a[6][34];
+	const char *l[6];
+	unsigned n;
+	uint8_t st = L.status[3];
+	if ((st & 0x08u) == 0u) {
+		snprintf(a[0], sizeof a[0], "GPS is off on the radio");
+		n = 1;
+	} else if ((st & 0x10u) == 0u || L.gps_ms == 0u) {
+		snprintf(a[0], sizeof a[0], "No GPS position yet");
+		n = 1;
+	} else {
+		// docs/spec/bt01-mic.md 3.2: latitude, longitude, speed, altitude, date, time, as the radio wrote them
+		static const uint8_t at[6] = {0, 15, 30, 55, 65, 75}, len[6] = {15, 15, 25, 10, 10, 16};
+		for (n = 0; n < 6u; n++) {
+			field_copy(a[n], sizeof a[n], L.gps + at[n], len[n]);
+		}
+	}
+	for (unsigned i = 0; i < n; i++) {
+		l[i] = a[i];
+	}
+	lines("GPS", l, n);
+}
+
+static void heard_draw(void)
+{
+	const char *l[6];
+	unsigned n = L.heard_n;
+	for (unsigned i = 0; i < n; i++) {
+		l[i] = L.heard[i];
+	}
+	if (n == 0u) {
+		l[0] = link_rf() ? "No calls heard yet" : "Needs a RadioFoundry radio";
+		n = 1;
+	}
+	lines("Last heard", l, n);
+}
+
+static void about_draw(void)
+{
+	static char a[6][34];
+	snprintf(a[0], sizeof a[0], "RadioFoundry mic Alpha %d", BUILD_NO);
+	snprintf(a[1], sizeof a[1], "Built %s", __DATE__);
+	snprintf(a[2], sizeof a[2], "Radio %s", L.radio_ver[0] != '\0' ? L.radio_ver : "-");
+	snprintf(a[3], sizeof a[3], "Link %s", L.port == PORT_BT ? "Bluetooth" : L.port == PORT_CABLE ? "cable" : "none");
+	snprintf(a[4], sizeof a[4], "BT %s", L.module ? L.module_ver : "-");
+	snprintf(a[5], sizeof a[5], "Up %lu min", (unsigned long)(ms_now / 60000u));
+	const char *l[6] = {a[0], a[1], a[2], a[3], a[4], a[5]};
+	lines("About", l, 6);
+}
+
+bool menu_draw(bool all)
+{
+	if (!open) {
+		return false;
+	}
+	if (ms_now - key_ms > IDLE_MS && editing == V_NONE) {
+		menu_close();
+		return false;
+	}
+	static uint32_t seen;
+	if (page == M_GPS && (int32_t)(ms_now - gps_ms) >= 0) {
+		link_gps_ask();
+		gps_ms = ms_now + 2000u;
+	}
+	static uint32_t drawn_gps;
+	static uint8_t drawn_st;
+	if ((page == M_ZONES || page == M_TOP || page == M_HEARD) && seen != L.gen) {
+		dirty = true;	// the radio's state changed under the page
+	}
+	if (page == M_GPS && (L.gps_ms != drawn_gps || (L.status[3] & 0x18u) != drawn_st)) {
+		drawn_gps = L.gps_ms;
+		drawn_st = L.status[3] & 0x18u;
+		dirty = true;
+	}
+	seen = L.gen;
+	if (all) {
+		all_dirty = true;
+	}
+	if (!dirty && !all_dirty) {
+		return true;
+	}
+	switch (page) {
+	case M_TOP:
+		list_draw("Menu");
+		break;
+	case M_ZONES:
+		list_draw("Zone");
+		break;
+	case M_BAND:
+		list_draw("Main band");
+		break;
+	case M_MIC:
+		list_draw("Mic settings");
+		break;
+	case M_DISPLAY:
+		list_draw("Display");
+		break;
+	case M_KEYS:
+		list_draw("Keys");
+		break;
+	case M_GPS:
+		gps_draw();
+		break;
+	case M_ABOUT:
+		about_draw();
+		break;
+	case M_HEARD:
+		heard_draw();
+		break;
+	case M_ZERO: {
+		const char *zl[4] = {"Zeroize all keys?", "The radio asks again:", "OK there wipes them.", ""};
+		if (!link_rf()) {
+			zl[1] = "Needs a RadioFoundry radio";
+			zl[2] = "";
+		}
+		lines("Zeroize keys", zl, 3);
+		hint(link_rf() ? "MENU: yes" : "", "EXIT: no");
+		break;
+	}
+	default:
+		break;
+	}
+	dirty = all_dirty = false;
+	return true;
+}

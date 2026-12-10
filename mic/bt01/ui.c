@@ -12,6 +12,8 @@
 #include "ui.h"
 #include "usbdump.h"
 #include "console.h"
+#include "menu.h"
+#include "settings.h"
 
 #define FW_STR2(x)	#x
 #define FW_STR(x)	FW_STR2(x)
@@ -22,12 +24,66 @@
 
 // A field redrawn only when its text or colors change
 enum { F_PILL, F_MODE, F_LINK, F_CLOCK, F_ZONE, F_CHNUM, F_NAME, F_FREQ, F_MHZ, F_INFO, F_BNAME, F_BFREQ, F_CALL,
-       F_HINT_L, F_HINT_R, F_BOOT1, F_BOOT2, F_USB, F_COUNT };
+       F_BADGE, F_HINT_L, F_HINT_R, F_BOOT1, F_BOOT2, F_USB, F_COUNT };
 static char cache[F_COUNT][40];
 static uint32_t cache_c[F_COUNT];
 static bool home_drawn, boot_drawn;
 static uint32_t seen_gen = 0xFFFFFFFFu, next_ms;
 static uint8_t last_key;
+static uint32_t last_key_ms;
+// Keypad entry on Home (a radio running RadioFoundry, bt01_rf.h 72): the zone's channel by its position, or in the VFO
+// its frequency (digits from the 100 MHz place: 46955 is 469.550 MHz). MENU goes, EXIT clears, 5 s idle drops it
+static char entry[8];
+static uint8_t entry_n;
+static uint32_t entry_ms;
+static bool entry_vfo(void)
+{
+	uint8_t b = S.bands == BANDS_A ? 0u : S.bands == BANDS_B ? 1u : L.rec05[35] != 0u ? 1u : 0u;
+	return L.rec05[13 + b] != 0u;
+}
+static bool entry_key(uint8_t k)
+{
+	if (entry_n != 0u && ms_now - entry_ms > 5000u) {
+		entry_n = 0;
+	}
+	if (k >= 1u && k <= 10u && link_rf()) {
+		unsigned max = entry_vfo() ? 6u : 3u;
+		if (entry_n < max) {
+			entry[entry_n++] = (char)(k == 10u ? '0' : '0' + k);
+			entry[entry_n] = '\0';
+		}
+		entry_ms = ms_now;
+		return true;
+	}
+	if (entry_n == 0u) {
+		return false;
+	}
+	if (k == K_EXIT) {
+		entry_n = 0;
+		return true;
+	}
+	if (k == K_MENU) {
+		unsigned long v = 0;
+		for (unsigned i = 0; i < entry_n; i++) {
+			v = v * 10u + (unsigned long)(entry[i] - '0');
+		}
+		if (entry_vfo()) {
+			for (unsigned i = entry_n; i < 6u; i++) {
+				v *= 10u;	// kHz
+			}
+			link_go(1, (uint32_t)v * 1000u);
+		} else if (v != 0u) {
+			link_go(0, (uint32_t)(v - 1u));
+		}
+		entry_n = 0;
+		return true;
+	}
+	return false;
+}	// when (Home shows it for 5 s)
+static uint32_t act_ms;		// the last key, call or PTT: the backlight dims S.dim_s after it
+static bool dimmed;
+static char note[32];		// a short note on the hint row (the volume, a zone change) until note_ms
+static uint32_t note_ms;
 
 static void field(int id, const font_t *f, int x, int y, int w, const char *s, color_t fg, color_t bg)
 {
@@ -151,14 +207,32 @@ static void home_screen(void)
 		boot_drawn = false;
 	}
 	bool linked = L.state == L_RUN;
-	uint8_t mb = L.rec05[35] != 0u ? 1u : 0u, ob = (uint8_t)(1u - mb);
+	// mb: the band drawn large (the radio's main band, or the one the Bands view fixes), ob the other one
+	uint8_t mb = S.bands == BANDS_A ? 0u : S.bands == BANDS_B ? 1u : L.rec05[35] != 0u ? 1u : 0u;
+	// Single: the band receiving, while it does and 5 s after (our own radio firmware says which, bt01_rf.h)
+	static uint8_t follow = 0xFFu;
+	static uint32_t follow_ms;
+	if (link_rf() && L.rfi.rx_band < 2u) {
+		follow = L.rfi.rx_band;
+		follow_ms = ms_now;
+	} else if (follow != 0xFFu && ms_now - follow_ms > 5000u) {
+		follow = 0xFFu;
+	}
+	if (S.bands == BANDS_SINGLE && follow != 0xFFu) {
+		mb = follow;
+	}
+	uint8_t ob = (uint8_t)(1u - mb);
+	bool single = S.bands != BANDS_DUAL;
 	const chan_t *m = &L.ch[mb], *o = &L.ch[ob];
 	char s[40];
 
 	// The strip: state pill, the main band's mode, the link, the clock
 	const char *word = "IDLE";
 	color_t pbg = C_IDLE, pfg = C_FG;
-	bool tx = L.ptt || (L.status[3] & 1u) != 0u, rx = L.status[1] != 0u || L.audio;
+	bool rf = link_rf();
+	bool tx = L.ptt || (L.status[3] & 1u) != 0u || (rf && (L.rfi.flags & BT01_RF_TX) != 0u);
+	bool rx = L.status[1] != 0u || L.audio || (rf && (L.rfi.flags & BT01_RF_RX) != 0u);
+	char sig[12];
 	if (!linked) {
 		word = "NO LINK";
 		pbg = C_WARN;
@@ -168,6 +242,16 @@ static void home_screen(void)
 		pbg = C_TX;
 	} else if (rx) {
 		word = "RX";
+		if (rf && L.rfi.rssi_dbm < 0) {	// S units: S9 at -93 dBm, 6 dB each
+			int db = L.rfi.rssi_dbm + 93;
+			if (db > 0) {
+				snprintf(sig, sizeof sig, "RX S9+%d", db);
+			} else {
+				int su = 9 + (db - 5) / 6;
+				snprintf(sig, sizeof sig, "RX S%d", su < 0 ? 0 : su);
+			}
+			word = sig;
+		}
 		pbg = C_RX;
 		pfg = C_BG;
 	}
@@ -226,10 +310,20 @@ static void home_screen(void)
 	} else {
 		s[0] = '\0';
 	}
-	field(F_INFO, &font_8x16, 4, P(132, 124), LCD_W - 8, s, C_DIM, C_BG);
+	// The encryption badge from our own radio firmware, at the end of the details line
+	const char *bd = rf ? L.rfi.badge : "";
+	field(F_INFO, &font_8x16, 4, P(132, 124), LCD_W - 8 - (bd[0] != '\0' ? 64 : 0), s, C_DIM, C_BG);
+	field(F_BADGE, &font_8x16, LCD_W - 4 - 56, P(132, 124), 56, bd,
+	      (L.rfi.flags & BT01_RF_NO_KEY) != 0u ? C_WARN : C_PRIV, C_BG);
 
-	// The other band
-	if (L.rec05[13 + ob] != 0u) {
+	// The other band; in a single band view the last call in its place, larger
+	if (single) {
+		if (L.call[0] != '\0') {
+			snprintf(s, sizeof s, "%s", L.call);
+		} else {
+			snprintf(s, sizeof s, S.bands == BANDS_SINGLE ? "Band %c" : "%c only", mb ? 'B' : 'A');
+		}
+	} else if (L.rec05[13 + ob] != 0u) {
 		snprintf(s, sizeof s, "%c  VFO", ob ? 'B' : 'A');
 	} else if (o->valid) {
 		snprintf(s, sizeof s, "%c  %s", ob ? 'B' : 'A', o->name[0] != '\0' ? o->name : "Channel");
@@ -237,7 +331,9 @@ static void home_screen(void)
 		s[0] = '\0';
 	}
 	field(F_BNAME, &font_12x24, 4, P(168, 154), LCD_W - 8, s, C_FG, C_BG);
-	if (o->valid) {
+	if (single) {
+		s[0] = '\0';
+	} else if (o->valid) {
 		char f[16];
 		freq_text(f, sizeof f, o->freq10);
 		if (WIDE) {
@@ -251,9 +347,11 @@ static void home_screen(void)
 	field(F_BFREQ, &font_8x16, 4, P(196, 180), LCD_W - 8, s, C_DIM, C_BG);
 
 	// The last call, or the USB dump while there is one to show
-	const char *u = usb_status_home() ? usb_status() : "";
+	const char *u = usb_status_home() && L.call[0] == '\0' ? usb_status() : "";
 	if (u[0] != '\0') {
 		field(F_CALL, &font_8x16, 4, P(236, 198), LCD_W - 8, u, usb_status_good() ? C_RX : C_FOCUS, C_BG);
+	} else if (single) {
+		s[0] = '\0';
 	} else if (L.call[0] != '\0') {
 		snprintf(s, sizeof s, "Call %s", L.call);
 	} else {
@@ -263,14 +361,36 @@ static void home_screen(void)
 		field(F_CALL, &font_8x16, 4, P(236, 198), LCD_W - 8, s, L.call[0] != '\0' ? C_FG : C_DIM, C_BG);
 	}
 
-	// Hint row: the last key (with its code, for the bench), and the firmware
+	// Hint row: a note (volume, zone change), the CH keys' mode, else the last key (with its code, for the bench)
 	char k[24];
-	if (last_key != 0u) {
+	if (entry_n != 0u && ms_now - entry_ms <= 5000u) {
+		if (entry_vfo()) {
+			char d[8] = "______";
+			memcpy(d, entry, entry_n);
+			snprintf(k, sizeof k, "VFO %.3s.%.3s MHz", d, d + 3);
+		} else {
+			snprintf(k, sizeof k, "Go to ch %s_", entry);
+		}
+	} else if (note[0] != '\0' && (int32_t)(ms_now - note_ms) < 0) {
+		snprintf(k, sizeof k, "%s", note);
+	} else if (link_zone_going()) {
+		snprintf(k, sizeof k, "Changing zone");
+	} else if (S.lock) {
+		snprintf(k, sizeof k, "Keys locked");
+	} else if (S.updn_vol) {
+		snprintf(k, sizeof k, "Top keys: Vol %u", link_volume());
+	} else if (last_key != 0u && ms_now - last_key_ms < 5000u) {
 		snprintf(k, sizeof k, "Key %u %s", last_key, key_name(last_key));
 	} else {
 		snprintf(k, sizeof k, "PTT to talk");
 	}
-	hint_bar(k, WIDE ? "RF mic " FW_VERSION : "RF " FW_VERSION);
+	char r[16];
+	if (rf && L.rfi.supply_mv != 0u) {
+		snprintf(r, sizeof r, "%u.%u V", L.rfi.supply_mv / 1000u, L.rfi.supply_mv % 1000u / 100u);
+	} else {
+		snprintf(r, sizeof r, "%s", WIDE ? "RF mic " FW_VERSION : "RF " FW_VERSION);
+	}
+	hint_bar(k, r);
 }
 
 // Turn the screen and draw it again from scratch. Held # steps through the four ways; not kept after power-off yet
@@ -286,17 +406,143 @@ void ui_orient(unsigned o)
 
 void ui_orient_next(void)
 {
-	ui_orient((lcd_orientation() + 1u) % ORIENT_N);
+	S.orient = (uint8_t)((lcd_orientation() + 1u) % ORIENT_N);
+	settings_changed();
+	ui_orient(S.orient);
 }
 
-void ui_key(uint8_t k)
+static void wake(void)
 {
-	last_key = k;
+	act_ms = ms_now;
+	if (dimmed) {
+		dimmed = false;
+		backlight(bright_level(S.bright));
+	}
+}
+
+static void home_again(void)
+{
+	lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
+	forget();
+	home_drawn = false;
 	seen_gen = 0xFFFFFFFFu;
+	next_ms = ms_now;
+}
+
+// Beeps: the bench tone (500 Hz on DAC1, the amp on) in a pattern of on / off times; none while transmitting. A key
+// gives one short beep (unless Key beep is off); the link lost three long ones, the link back two short ones
+static const uint16_t *beep_pat;
+static uint8_t beep_i;
+static uint32_t beep_next;
+static const uint16_t pat_key[] = {40, 0};
+static const uint16_t pat_lost[] = {250, 150, 250, 150, 250, 0};
+static const uint16_t pat_back[] = {70, 80, 70, 0};
+
+static void beep_play(const uint16_t *p)
+{
+	if (L.ptt || (L.status[3] & 1u) != 0u) {
+		return;
+	}
+	beep_pat = p;
+	beep_i = 0;
+	test_tone = 3;
+	amp_set(true);
+	beep_next = ms_now + p[0];
+}
+
+static void beep_poll(void)
+{
+	if (beep_pat == 0) {
+		return;
+	}
+	if ((int32_t)(ms_now - beep_next) < 0) {
+		return;
+	}
+	beep_i++;
+	uint16_t d = beep_pat[beep_i];
+	if (d == 0u) {			// done
+		beep_pat = 0;
+		test_tone = 0;
+		amp_set(L.audio && !L.ptt);
+		return;
+	}
+	test_tone = (beep_i & 1u) != 0u ? 0u : 3u;	// odd steps silent, even ones the tone
+	beep_next = ms_now + d;
+}
+
+static void beep(void)
+{
+	if (!S.beep_off) {
+		beep_play(pat_key);
+	}
+}
+
+void ui_note(const char *s)
+{
+	snprintf(note, sizeof note, "%s", s);
+	note_ms = ms_now + 2000u;
+	seen_gen = 0xFFFFFFFFu;
+}
+
+void ui_refresh(void)
+{
+	home_again();
+}
+
+static bool dark;		// the screen turned off by a key (FN_BACKLIGHT) until the next key
+void ui_backlight_toggle(void)
+{
+	dark = !dark;
+	backlight(dark ? 0u : bright_level(S.bright));
+}
+
+bool ui_key(uint8_t k)
+{
+	beep();
+	bool was_dim = dimmed || dark;
+	dark = false;
+	wake();
+	seen_gen = 0xFFFFFFFFu;
+	if (was_dim) {
+		backlight(bright_level(S.bright));
+		return true;		// the first key only lights the screen
+	}
+	if (S.lock && !menu_active()) {
+		ui_note(k == K_STAR ? "Hold * to unlock" : "Keys locked: hold *");
+		return true;		// only * held 1 s (keyfn.c) and PTT work
+	}
+	if (menu_active()) {
+		menu_key(k);
+		if (!menu_active()) {
+			home_again();
+		}
+		return true;
+	}
+	last_key = k;
+	last_key_ms = ms_now;
+	if (L.state == L_RUN && entry_key(k)) {
+		return true;
+	}
+	if (k == K_MENU && L.state == L_RUN) {
+		menu_open();
+		return true;
+	}
+	return false;		// the home screen's keys: keyfn.c
+}
+
+void ui_power_short(void)
+{
+	wake();
+	if (menu_active() || S.lock) {
+		return;
+	}
+	S.updn_vol = !S.updn_vol;
+	ui_note(S.updn_vol ? "Top keys: volume" : "Top keys: as set");
 }
 
 void ui_poll(void)
 {
+	beep_poll();
 	if (dl_ui_held()) {
 		return;		// a screenshot is being read
 	}
@@ -313,11 +559,36 @@ void ui_poll(void)
 	}
 	next_ms = ms_now + 500u;
 	seen_gen = L.gen;
-	static bool ever_linked;
-	if (L.state == L_RUN) {
+	static bool ever_linked, was_linked;
+	bool now_linked = L.state == L_RUN;
+	if (now_linked) {
 		ever_linked = true;
 	}
-	if (ever_linked) {
+	// The link lost (three long beeps, "Link lost" on the screen) and back (two short beeps)
+	if (ever_linked && now_linked != was_linked) {
+		beep_play(now_linked ? pat_back : pat_lost);
+		ui_note(now_linked ? "Link back" : "Link lost");
+		wake();
+		if (!now_linked && menu_active()) {
+			menu_close();
+			home_again();
+		}
+	}
+	was_linked = now_linked;
+	// The backlight dims after S.dim_s without a key, a call or PTT
+	bool tx0 = L.ptt || (L.status[3] & 1u) != 0u, rx0 = L.status[1] != 0u || L.audio;
+	if ((tx0 || rx0 || act_ms == 0u) && !dark) {
+		wake();
+	} else if (!dimmed && S.dim_s != 0u && ms_now - act_ms > S.dim_s * 1000u) {
+		dimmed = true;
+		backlight(bright_level(1) / 4u);
+	}
+	if (menu_active()) {
+		if (!menu_draw(false)) {
+			home_again();
+		}
+		next_ms = ms_now + 200u;
+	} else if (ever_linked) {
 		home_screen();
 	} else {
 		boot_screen();

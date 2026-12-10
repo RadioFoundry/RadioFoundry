@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// RadioFoundry BT01 mic test firmware: RadioFoundry's debug link (docs/spec/debuglink.md) on the
+// RadioFoundry BT01 mic test firmware: RadioFoundry's debug link (RadioFoundry-d578 docs/spec/debuglink.md) on the
 // mic's USB serial port, beside the text console: frames start with A5 5A, which typing never sends. The commands
 // that mean something on a mic answer as the radio's do, so tools/rfoundry_debug.py --port COMx works against it
 // (ping, version, diag, view, log, screenshot, key, ptt, chip, peek, dump, reboot, crash, watchdog, support, bt);

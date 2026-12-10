@@ -3,19 +3,35 @@
 Our own firmware for the BT01 Bluetooth hand mic of the AT-D578UV III Plus. It replaces only the mic's program: the
 mic's own 16 KB startup program (its update mode) is never written, so stock firmware can always go back on.
 
-**Alpha 20.** Builds are named Alpha and a number, on the mic's start screen and in the file names. What works today:
+**Alpha 24.** Builds are named Alpha and a number, on the mic's start screen and in the file names. What works today:
 
 - start-up with RadioFoundry's splash, then a home screen in RadioFoundry's style (status strip, main band large, the
   other band, the last call, a hint bar);
 - the link to the radio over Bluetooth or the cable: sync, channel and zone up/down, PTT;
 - your voice over Bluetooth (Alpha 20): the mic's noise-reduction chip is woken and switched to transmit at
   each press, without which no voice leaves the mic (`nr.c`);
-- the screen upright, sideways either way or upside down: hold `#` for 1 s (not kept after power-off yet);
+- a menu (Alpha 21-22): MENU opens it, up / down move, MENU picks, EXIT backs out, digits jump to a row. First Mic
+  settings: speaker volume, mic gain (never 0 from the menu), the noise-reduction chip's level (each "Radio" until
+  changed), key beep, brightness, dim after, rotate (portrait or landscape for a car mount). Then Zone (a list of
+  the radio's zones; the mic steps the radio there one zone key at a time), Main band A/B, GPS (the radio's position
+  page) and About (`menu.c`);
+- (Alpha 23-24) the P1-P3 keys (press, long, 3 s) and the top and front keys, each set in Keys; key lock; three long
+  beeps when the link is lost, two short ones when it is back; themes (dark, light, night, high contrast); text size
+  (normal, small, large); a Bands view (dual, single, A or B); a battery log kept in RAM (`batlog.c`);
+- with a radio running RadioFoundry (its own frames, `bt01_rf.h`; a stock radio just acks them): the signal in S
+  units, the channel's encryption badge, the caller's ID and name, a Last heard list, the radio's supply voltage, the
+  receiving band in the single view, a channel or VFO frequency typed on the keypad, radio functions on the P keys
+  (monitor, dual watch, A/B, power and more) and Zeroize keys (confirmed on the radio);
+- volume on the CH keys: a short press of the power key switches CH+ / CH- between channel and volume, as on the
+  stock mic;
+- the mic's own settings kept across power-off, in the last 2 KB of its flash (`settings.c`);
+- the screen dims after 30 s without a key or a call (the first key only lights it);
+- the screen upright, sideways either way or upside down: hold `#` for 1 s, or Display > Rotate;
 - a USB port (1209:0001) with a text console and RadioFoundry's debug link (`tools/rfoundry_debug.py`);
 - updates over USB with no keys to hold (Alpha 14 and later): `python flash_mic.py` with the mic on and plugged in.
 
-Not yet: menus and the other keys (MENU only shows its code), settings kept across power-off, battery level, a mic gain
-setting. Not checked yet with Alpha 20: radio audio on the mic's speaker, cable mode, voice level next to stock. The
+Not yet: the book, the radio's own settings from the mic, battery level (the battery log measures the curve first). Not checked yet: radio audio on the mic's speaker, cable mode, voice
+level next to stock. The
 radio side of the BT01 link is RadioFoundry/RadioFoundry#1660.
 
 ## Install
@@ -24,14 +40,14 @@ The first time (or from stock firmware), through the mic's update mode:
 
 1. Mic off. Hold **PTT + PF3**, then press **power**; keep holding until the red light blinks. The mic shows up on USB
    as a serial port (2E3C:5740).
-2. Write `beta/BT01_RF_alpha20.spi` (with the `.CDI` and `.CDD` beside it) with AnyTone's firmware updater, as for a stock
+2. Write `beta/BT01_RF_alpha24.spi` (with the `.CDI` and `.CDD` beside it) with AnyTone's firmware updater, as for a stock
    BT01 update, or with
    ```
-   python flash_mic.py --keys beta/BT01_RF_alpha20.CDD
+   python flash_mic.py --keys beta/BT01_RF_alpha24.CDD
    ```
    (needs pyserial; it checks the device says `BT-MIC` first, and writes from 0x08004000 only). About 2 s.
 3. Turn the mic off and on: RadioFoundry's splash, then the home screen once it has synced with the radio. The
-   build ("Alpha 20") is on the start screen, in `python bt01_debug.py version` and the console's first line
+   build ("Alpha 24") is on the start screen, in `python bt01_debug.py version` and the console's first line
    (`python bt01_console.py`).
 
 After that, with the mic running Alpha 14 or later and on USB, no keys: `python flash_mic.py FILE.CDD` (or no file:

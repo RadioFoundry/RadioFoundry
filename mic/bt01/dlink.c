@@ -400,6 +400,8 @@ static unsigned view(unsigned sec, uint8_t *o, unsigned at)
 		at = kv(o, at, "mic.radio_ver=%s\nmic.rx_frames=%lu\nmic.tx_frames=%lu\nmic.sync=%u/%u\nmic.ptt=%d\n",
 			L.radio_ver, (unsigned long)L.rx_frames, (unsigned long)L.tx_frames, L.sync_done, L.sync_total,
 			L.ptt);
+		at = kv(o, at, "mic.rf=%d\nmic.rf_live=%d\nmic.rf_age=%lu\nmic.rf_flags=0x%02x\nmic.rf_mv=%u\nmic.rf_rx_band=%u\nmic.rf_dual=%u\n", L.rf, link_rf(),
+			(unsigned long)(L.rf_ms != 0u ? ms_now - L.rf_ms : 0u), L.rfi.flags, L.rfi.supply_mv, L.rfi.rx_band, L.rfi.dual);
 		at = kv(o, at, "mic.call=%s\nmic.audio=%d\nmic.usb=%s\nmic.trace=%u\n", L.call, L.audio, usb_status(),
 			con_get_trace());
 		at = kv(o, at, "mic.nr=%d\nmic.nr_asleep=%d\nmic.nr_tx=%u\nmic.nr_rx=%u\nmic.nr_writes=%lu\nmic.nr_acks=%lu\n"
@@ -749,7 +751,7 @@ static unsigned handle(uint8_t c, const uint8_t *r, unsigned n, uint8_t *o)
 		return 1;
 	case C_SUPPORT:
 		if (n == 1u && r[0] == 0u) {
-			return kv(o, at, "source=local\nrepo=RadioFoundry mic/bt01\nhw.mcu=AT32F403A\n"
+			return kv(o, at, "source=local\nrepo=RadioFoundry-drafts/bt01-mic-fw\nhw.mcu=AT32F403A\n"
 				  "hw.display=240x320 RGB565 (turnable), 8080 bus\nhw.board=AnyTone BT01 hand mic\nimage.addr=0x08004000\n"
 				  "image.size=%lu\n", (unsigned long)image_size());
 		}

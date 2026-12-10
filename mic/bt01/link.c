@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // RadioFoundry BT01 mic test firmware: the radio link, written from RadioFoundry's own description of it
-// (docs/spec/bt01-mic.md and drivers/input/bt_at/bt01_link.h, the radio's side).
+// (RadioFoundry-d578 docs/spec/bt01-mic.md and drivers/input/bt_at/bt01_link.h, the radio's side).
 //   mic 01 "D578UV COM MODE" (hello)      radio 03 01 00 00 04
 //   mic 04 nn ii 00 00 00 (item nn)       radio 04 nn data... sum
 //   mic 64 "COM CHECK END"                radio 03 64 00 00 67
@@ -10,12 +10,14 @@
 //   radio 58 / 5E / 5F / ...              mic 03 op 00 00 sum
 // Framing: to the module AT+ADATA=00,NNN CR LF, the payload, CR LF; on the cable +ADATA:00,NNN CR LF, payload, CR LF.
 // From the radio: +ADATA:nn,len (or +DATA:nn,len) CR LF, then len bytes. The radio's frames end in a sum byte
+#include <stdio.h>
 #include <string.h>
 #include "hw.h"
 #include "link.h"
 #include "console.h"
 #include "dlink.h"
 #include "nr.h"
+#include "settings.h"
 
 link_t L;
 bool link_bt_conn;
@@ -35,6 +37,7 @@ typedef struct {
 static rx_t rx[2];
 
 static void on_frame(int port, const uint8_t *f, uint16_t n);
+static void zone_poll(void);
 static void on_line(int port, const char *s);
 
 static int num_after(const char *s, char c)
@@ -236,7 +239,7 @@ static const uint8_t sync_items[][2] = {
 #define SYNC_N	(sizeof sync_items / sizeof sync_items[0])
 static uint8_t sync_i;
 static bool end_sent;
-static uint8_t mic_level = 16, spk_level = 2;
+static uint8_t mic_level = 16, spk_level = 2, nr_tx_radio, nr_rx_radio;
 
 // ---- PTT ----
 static uint8_t ptt_step;	// 1..3 +PTT=P lines, 4 the 56 frame; 0 none
@@ -279,6 +282,8 @@ static void restart_hello(void)
 {
 	L.state = L_HELLO;
 	L.port = -1;
+	L.rf = false;
+	L.rf_ms = 0;
 	jobs_clear();
 	misses = 0;
 	L.gen++;
@@ -348,6 +353,10 @@ void link_poll(void)
 			L.sync_done = sync_i;
 			L.gen++;
 		} else if (!end_sent) {
+			// Our own radio firmware answers this with 'R' and sends its state frames (bt01_rf.h); a stock one acks 00
+			uint8_t h[23] = {BT01_RF_HELLO, 'R', 'F', BT01_RF_VERSION};
+			h[22] = (uint8_t)(BT01_RF_HELLO + 'R' + 'F' + BT01_RF_VERSION);
+			queue(h, sizeof h, 0x03, BT01_RF_HELLO);
 			static const uint8_t e[14] = {0x64, 'C', 'O', 'M', ' ', 'C', 'H', 'E', 'C', 'K', ' ', 'E', 'N', 'D'};
 			queue(e, sizeof e, 0x03, 0x64);
 			end_sent = true;
@@ -356,18 +365,13 @@ void link_poll(void)
 			L.sync_done = L.sync_total;
 			last_rx_ms = alive_ms = now;
 			clock_ms = now + 18000u;
-			if (L.port == PORT_BT) {	// the module's levels from item 09, as the radio set them
-				char b[12] = "SPKGAIN=";
-				at(mic_level == 0u ? "MICGAIN=0" : "MICGAIN=255");
-				put3(b + 8, 165u + 10u * (spk_level > 4u ? 4u : spk_level));
-				b[11] = '\0';
-				at(b);
-			}
+			link_levels();
 			L.gen++;
 		}
 	}
 	if (L.state >= L_SYNC) {
 		jobs_run(now);
+		zone_poll();
 	}
 	if (L.state == L_RUN) {
 		// Keep-alive: a 61 after a second without a radio frame; six unanswered and the link is gone
@@ -402,6 +406,36 @@ void link_poll(void)
 			ptt_step = 0;
 		}
 	}
+}
+
+void link_radio_fn(uint8_t keyfn, bool long_press)
+{
+	if (!link_rf()) {
+		return;
+	}
+	uint8_t f[23] = {BT01_RF_FN, keyfn, long_press ? 1u : 0u};
+	f[22] = (uint8_t)(f[0] + f[1] + f[2]);
+	queue(f, sizeof f, 0x03, BT01_RF_FN);
+}
+
+void link_go(uint8_t kind, uint32_t value)
+{
+	if (!link_rf()) {
+		return;
+	}
+	uint8_t f[23] = {BT01_RF_GO, kind, (uint8_t)value, (uint8_t)(value >> 8), (uint8_t)(value >> 16),
+			 (uint8_t)(value >> 24)};
+	uint8_t s = 0;
+	for (unsigned i = 0; i < 22u; i++) {
+		s = (uint8_t)(s + f[i]);
+	}
+	f[22] = s;
+	queue(f, sizeof f, 0x03, BT01_RF_GO);
+}
+
+bool link_rf(void)
+{
+	return L.rf && L.rf_ms != 0u && ms_now - L.rf_ms < 6000u && L.state == L_RUN;
 }
 
 void link_ptt(bool down)
@@ -503,7 +537,11 @@ static void item(const uint8_t *f, uint16_t n)
 		if (n == 163u) {
 			spk_level = d[69];
 			mic_level = d[70];
-			nr_levels(d[83], d[78]);
+			memcpy(L.side, d + 63, 3);
+			memcpy(L.side + 3, d + 80, 3);
+			nr_tx_radio = d[83];
+			nr_rx_radio = d[78];
+			nr_levels(link_nr_tx(), nr_rx_radio);
 		}
 		break;
 	case 0x11:
@@ -526,6 +564,12 @@ static void item(const uint8_t *f, uint16_t n)
 			channel(f[1] == 0x2Du, f, n);
 		}
 		break;
+	case 0x52:
+		if (n == 94u) {
+			memcpy(L.gps, d, sizeof L.gps);
+			L.gps_ms = ms_now | 1u;
+		}
+		break;
 	case 0x51:
 		if (n == 12u) {
 			L.hour = d[0];
@@ -540,6 +584,30 @@ static void item(const uint8_t *f, uint16_t n)
 		break;
 	default:
 		break;
+	}
+}
+
+// A call heard goes first on the list, once per call: again for the same call (its name or alias filled in later)
+// it replaces the entry
+static bool heard_new = true;	// the receiver went quiet since the last entry
+static void heard_add(const bt01_rf_info_t *ri)
+{
+	if (heard_new || L.heard_n == 0u) {	// else the same call: its entry is rewritten
+		memmove(L.heard[1], L.heard[0], sizeof L.heard[0] * 5u);
+		if (L.heard_n < 6u) {
+			L.heard_n++;
+		}
+	}
+	heard_new = false;
+	memmove(L.heard[1], L.heard[0], sizeof L.heard[0] * 5u);
+	char t[8] = "";
+	if (L.have_clock) {
+		snprintf(t, sizeof t, "%02u:%02u ", L.hour % 24u, L.minute % 60u);
+	}
+	if (ri->caller_id != 0u) {
+		snprintf(L.heard[0], sizeof L.heard[0], "%s%lu %s", t, (unsigned long)ri->caller_id, ri->caller);
+	} else {
+		snprintf(L.heard[0], sizeof L.heard[0], "%s%s", t, ri->caller);
 	}
 }
 
@@ -580,6 +648,9 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 			if (f[1] == 0x56u) {
 				ptt_acked = true;
 			}
+			if (f[1] == BT01_RF_HELLO) {
+				L.rf = f[2] == 'R';
+			}
 			answered(0x03, f[1]);
 		}
 		break;
@@ -596,6 +667,25 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 			if (was != is) {	// the radio's "look again": its main band's channel, long form
 				request(main_band() ? 0x2D : 0x2C, 1);
 			}
+			L.gen++;
+		}
+		break;
+	case BT01_RF_INFO:
+		if (bt01_rf_info_parse(f, n, &L.rfi)) {
+			const bt01_rf_info_t *ri = &L.rfi;
+			if ((ri->flags & BT01_RF_RX) != 0u && (ri->caller_id != 0u || ri->caller[0] != '\0')) {
+				heard_add(ri);
+				if (ri->caller_id != 0u) {
+					snprintf(L.call, sizeof L.call, "%lu %s", (unsigned long)ri->caller_id, ri->caller);
+				} else {
+					snprintf(L.call, sizeof L.call, "%s", ri->caller);
+				}
+			}
+			if ((ri->flags & BT01_RF_RX) == 0u) {
+				heard_new = true;
+			}
+			L.rf = true;
+			L.rf_ms = ms_now | 1u;
 			L.gen++;
 		}
 		break;
@@ -663,4 +753,114 @@ static void on_line(int port, const char *s)
 		link_bt_conn = false;
 		L.gen++;
 	}
+}
+
+// ---- the menus' commands (menu.c) ----
+uint8_t link_main_band(void)
+{
+	return main_band();
+}
+
+void link_band_set(uint8_t b)
+{
+	if (L.state != L_RUN || b == main_band()) {
+		return;
+	}
+	uint8_t f[23] = {0x08, 0x19, b};
+	queue(f, sizeof f, 0x03, 0x08);
+	request(0x05, 0);
+	request(b ? 0x2A : 0x29, 0);
+	request(b ? 0x2D : 0x2C, 1);
+}
+
+// Our radio takes 08 39 as one zone key (up when it names the next zone, else down), as a stock radio's mic does, so a
+// zone further away is reached one key at a time: a step, then 1.8 s for the radio to move and say so
+static int16_t zone_target = -1;
+static uint8_t zone_steps;
+static uint32_t zone_ms;
+
+void link_zone_goto(uint8_t z)
+{
+	zone_target = z;
+	zone_steps = 0;
+	zone_ms = ms_now;
+}
+
+bool link_zone_going(void)
+{
+	return zone_target >= 0;
+}
+
+static void zone_poll(void)
+{
+	if (zone_target < 0 || (int32_t)(ms_now - zone_ms) < 0 || !idle()) {
+		return;
+	}
+	uint8_t b = main_band();
+	if (L.state != L_RUN || L.zidx[b] == zone_target || zone_steps >= 64u) {
+		zone_target = -1;
+		return;
+	}
+	// the shorter way round, counted over the zones listed (item 11), as the zone keys skip the others
+	int fwd = 0, back = 0;
+	for (int z = L.zidx[b], i = 0; z != zone_target && i < 256; i++) {
+		z = (z + 1) & 255;
+		fwd += (L.zones[z >> 3] >> (z & 7)) & 1u;
+	}
+	for (int z = L.zidx[b], i = 0; z != zone_target && i < 256; i++) {
+		z = (z + 255) & 255;
+		back += (L.zones[z >> 3] >> (z & 7)) & 1u;
+	}
+	link_zone_step(fwd <= back);
+	zone_steps++;
+	zone_ms = ms_now + 1800u;
+}
+
+void link_gps_ask(void)
+{
+	if (L.state == L_RUN) {
+		request(0x52, 0xFF);
+	}
+}
+
+uint8_t link_volume(void)
+{
+	return S.volume != SET_RADIO ? S.volume : (uint8_t)((spk_level > 4u ? 4u : spk_level) + 1u);
+}
+
+uint8_t link_mic_gain(void)
+{
+	return S.mic_gain != SET_RADIO ? S.mic_gain : (mic_level > 16u ? 16u : mic_level);
+}
+
+uint8_t link_nr_tx(void)
+{
+	return S.nr_tx != SET_RADIO ? S.nr_tx : (uint8_t)(nr_tx_radio & 15u);
+}
+
+static bool muted;
+void link_mute(bool on)
+{
+	muted = on;
+	link_levels();
+}
+
+// The module's levels: the speaker 0 (off) or 165-255 in steps of 10 (the radio's 0-4 are 1-5), the microphone 15-255
+// in steps of 16 (the radio's level 16 is the module's 255, 0 silent); the chip's level goes at its next wake
+void link_levels(void)
+{
+	nr_levels(link_nr_tx(), nr_rx_radio);
+	if (L.port != PORT_BT || L.state != L_RUN) {
+		return;
+	}
+	char b[16] = "SPKGAIN=";
+	uint8_t v = muted ? 0u : link_volume();
+	put3(b + 8, v == 0u ? 0u : 155u + 10u * v);
+	b[11] = '\0';
+	at(b);
+	uint8_t m = link_mic_gain();
+	memcpy(b, "MICGAIN=", 8);
+	put3(b + 8, m == 0u ? 0u : 16u * m - 1u);
+	b[11] = '\0';
+	at(b);
 }

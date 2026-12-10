@@ -4,10 +4,15 @@
 #define UI_H
 
 #include <stdint.h>
+#include <stdbool.h>
 
 void ui_init(void);
 void ui_poll(void);
-void ui_key(uint8_t k);
+bool ui_key(uint8_t k);		// true when the key was taken (the menu, the volume, waking the screen)
+void ui_power_short(void);
+void ui_note(const char *s);	// a short note on the hint row for 2 s
+void ui_refresh(void);		// draw the home screen again from scratch (a theme, a view changed)
+void ui_backlight_toggle(void);	// the screen dark until a key, or lit again	// a short press of the power key: CH+/CH- between channel and volume
 void ui_orient(unsigned o);	// 0 upright, 1 sideways left, 2 sideways right, 3 upside down
 void ui_orient_next(void);
 void ui_installing(void);

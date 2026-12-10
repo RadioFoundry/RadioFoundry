@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// RadioFoundry BT01 mic test firmware: the link to the radio (docs/spec/bt01-mic.md), on the
+// RadioFoundry BT01 mic test firmware: the link to the radio (RadioFoundry-d578 docs/spec/bt01-mic.md), on the
 // Bluetooth module (USART2, the module's serial tunnel) or the microphone cable (USART1), whichever answers first
 #ifndef LINK_H
 #define LINK_H
 
 #include <stdint.h>
+#include "bt01_rf.h"
 #include <stdbool.h>
 
 enum { L_MODULE, L_HELLO, L_SYNC, L_RUN };
@@ -41,16 +42,38 @@ typedef struct {
 	bool ptt;		// our PTT is down (sent)
 	uint32_t gen;		// bumped at every change the screen shows
 	uint32_t rx_frames, tx_frames;
+	char gps[92];		// item 52, the radio's GPS page (docs/spec/bt01-mic.md 3.2), as it came
+	uint32_t gps_ms;	// when it came (0 never)
+	bool rf;		// the radio runs RadioFoundry and sends its state frames (bt01_rf.h)
+	uint32_t rf_ms;		// when the last one came (0 never)
+	bt01_rf_info_t rfi;
+	char heard[6][30];	// the last calls from the state frames, newest first: "12:56 4674131 Joe"
+	uint8_t heard_n;	// the last (bt01_rf.h); link_rf() says whether it is fresh
+	uint8_t side[6];	// item 09: the side keys P1-P3 short press, then long press, as the radio numbers them
 } link_t;
 
 extern link_t L;
 extern bool link_bt_conn;	// the module reported a Bluetooth link (+CONN), until +DISC
 
 void link_init(void);
+bool link_rf(void);
+void link_go(uint8_t kind, uint32_t value);	// a keypad entry (bt01_rf.h 72): 0 zone position, 1 VFO Hz
+void link_radio_fn(uint8_t keyfn, bool long_press);	// a radio key function (bt01_rf.h 71)	// a state frame from our own radio firmware in the last 6 s (L.rfi)
 void link_poll(void);
 void link_ptt(bool down);
 void link_channel_step(bool up);
 void link_zone_step(bool up);
-void link_at_raw(const char *line);	// the console's "at": a line to the BT module as given
+void link_at_raw(const char *line);
+// The menus (menu.c)
+void link_band_set(uint8_t b);		// 08 19 b: the radio's main band
+void link_zone_goto(uint8_t z);		// one zone key at a time (08 39) until the radio is on zone z
+bool link_zone_going(void);
+void link_gps_ask(void);		// 04 52: the GPS page
+void link_levels(void);			// the module's MICGAIN / SPKGAIN and the chip's level, from the radio or the mic's own
+uint8_t link_volume(void);		// the speaker level in use, 0-10
+uint8_t link_mic_gain(void);		// the mic level in use, 0-16
+uint8_t link_nr_tx(void);		// the chip's transmit level in use, 0-15
+uint8_t link_main_band(void);
+void link_mute(bool on);		// the mic speaker silent (SPKGAIN=0), the volume kept	// the console's "at": a line to the BT module as given
 
 #endif
