@@ -1222,7 +1222,9 @@ def test_p25_trunk_rx(radio, sdr_bench, sdr_bench_2, backup_dir, pytestconfig):
 
 # --- Phase 1 and Phase 2 grants in turn on one site (p25-trunking.md 4): one bench transmitter plays the whole site ---
 
-SITE_CARRIERS = ("cc", "fdma", "tdma", "tdma")  # 12.5 kHz apart from --p25-site-mhz up
+SITE_CARRIERS = ("cc", "fdma", "tdma", "tdma")
+# Hz above --p25-site-mhz: 50 kHz wide (one bench mix), the control channel 37.5 kHz from the TDMA carriers
+SITE_OFFSETS = (0, 12500, 37500, 50000)
 MIX_CALL_S, MIX_GAP_S = 4.0, 3.0
 
 
@@ -1240,7 +1242,7 @@ def test_p25_trunk_phase_mix(radio, sdr_bench, backup_dir, pytestconfig):
         skip("not_built", "built without CONFIG_P25_TRUNK")
     p25_ready(radio)
     from test_cps import codeplug_edited
-    freqs = [round(site_mhz * 1e6) + 12500 * k for k in range(len(SITE_CARRIERS))]
+    freqs = [round(site_mhz * 1e6) + d for d in SITE_OFFSETS]
     cc_hz, fdma_hz, tdma_hz = freqs[0], freqs[1], freqs[2:]
     plan = site_plan(cc_hz, cc_hz, fdma_hz)
     number, regions, sysn, entry = trunk_slot(radio, backup_dir, free=True)
@@ -1264,7 +1266,7 @@ def test_p25_trunk_phase_mix(radio, sdr_bench, backup_dir, pytestconfig):
         for k, c in enumerate(calls):
             c.update({"src": RX_SRC, "start_s": 3.0 + k * step, "s": MIX_CALL_S})
         seconds = calls[-1]["start_s"] + MIX_CALL_S + 2.0
-        center = fdma_hz / 1e6         # the job's own frequency: a plan channel, every carrier within 25 kHz
+        center = fdma_hz / 1e6         # the job's own frequency: a plan channel; the bench centers its mix on the site
         for f in freqs:
             sdr_bench._tx_check(f / 1e6)
         v0 = radio.view(["core", "p25", "p25_trunk"])
