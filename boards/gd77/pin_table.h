@@ -25,8 +25,8 @@ static const k22f_pin_cfg_t gd77_pin_table[] = {
 	{ PIN_KEY_ROW0 + 3, GPIO_IN_PU }, { PIN_KEY_ROW0 + 4, GPIO_IN_PU },
 	{ PIN_KEY_B9, GPIO_IN_PU }, { PIN_KEY_B1, GPIO_IN_PU }, { PIN_KEY_A2, GPIO_IN_PU }, { PIN_KEY_A1, GPIO_IN },
 	{ PIN_POWER_SWITCH, GPIO_IN },
-	// Data flash: deselected (released to its pull-up), clock low (mode 0)
-	{ PIN_NOR_CS, GPIO_IN }, { PIN_NOR_MOSI, GPIO_OUT_HIGH }, { PIN_NOR_SCK, GPIO_OUT_LOW },
+	// Data flash: deselected (released to its pull-ups), clock low (mode 0)
+	{ PIN_NOR_CS, GPIO_IN_PU }, { PIN_NOR_MOSI, GPIO_OUT_HIGH }, { PIN_NOR_SCK, GPIO_OUT_LOW },
 	{ PIN_NOR_MISO, GPIO_IN_PU },
 	// The two I2C buses idle: clock high, data released
 	{ PIN_I2CA_SCL, GPIO_OUT_HIGH }, { PIN_I2CA_SDA, GPIO_IN_PU },

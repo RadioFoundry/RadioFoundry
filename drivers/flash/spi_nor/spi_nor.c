@@ -78,11 +78,14 @@ static bool wait_ready(const spi_nor_t *nor, uint32_t polls)
 	return false;
 }
 
+// Set and idle: an undriven bus reads 0xFF, which has the latch's bit too (a chip that missed the deselect after the
+// command answers nothing, and would drop the erase or program that follows as well)
 static bool write_enable(const spi_nor_t *nor)
 {
 	static const uint8_t cmd = CMD_WRITE_ENABLE;
 	uint8_t st;
-	return command(nor, &cmd, 1, NULL, NULL, 0) && spi_nor_status(nor, 1, &st) && (st & STATUS1_WEL) != 0;
+	return command(nor, &cmd, 1, NULL, NULL, 0) && spi_nor_status(nor, 1, &st) &&
+	       (st & (STATUS1_WEL | STATUS1_BUSY)) == STATUS1_WEL;
 }
 
 bool spi_nor_probe(spi_nor_t *nor)
