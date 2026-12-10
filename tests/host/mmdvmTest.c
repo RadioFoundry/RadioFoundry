@@ -1384,6 +1384,79 @@ static void test_trial(void)
 }
 
 // A-2 / T-USB-2: hotspot mode never depends on DTR being set, only on it dropping
+// A low pulse on a disturbed line reads as 0xE0, and the bytes around it are as arbitrary
+static void test_hostlink_first_frame(void)
+{
+	CHECK(hostlink_mmdvm_first_frame(3, MMDVM_GET_VERSION));
+	CHECK(hostlink_mmdvm_first_frame(3, MMDVM_GET_STATUS));
+	CHECK(hostlink_mmdvm_first_frame(26, MMDVM_SET_CONFIG));
+	CHECK(hostlink_mmdvm_first_frame(4, MMDVM_SET_MODE));
+	CHECK(hostlink_mmdvm_first_frame(37, MMDVM_DMR_DATA2));
+	CHECK(!hostlink_mmdvm_first_frame(0, MMDVM_GET_VERSION));	// E0 00 00
+	CHECK(!hostlink_mmdvm_first_frame(2, MMDVM_GET_VERSION));
+	CHECK(!hostlink_mmdvm_first_frame(0xE0, MMDVM_GET_VERSION));	// E0 E0 00
+	CHECK(!hostlink_mmdvm_first_frame(0xF0, MMDVM_GET_STATUS));
+	CHECK(!hostlink_mmdvm_first_frame(3, 0xE0));			// E0 03 E0
+	CHECK(!hostlink_mmdvm_first_frame(0xFC, 0xF0));
+	CHECK(!hostlink_mmdvm_first_frame(200, MMDVM_SET_CONFIG));
+}
+
+// The MMDVM probe on a UART port: a stray 0xE0 must not swallow a CPS request that starts right after it
+static void test_hostlink_probe(void)
+{
+	hostlink_probe_t p = { 0 };
+	uint32_t noise = 0;
+	size_t taken;
+	const uint8_t e0 = MMDVM_FRAME_START, cps[] = { 'R', 0x00, 0x10, 0x00 };
+	const uint8_t ver[] = { MMDVM_FRAME_START, 3, MMDVM_GET_VERSION };
+
+	// A lone 0xE0 (a PTT pulse), then a CPS read 5 ms later: the 0xE0 is noise and the request's first bytes come
+	// back to go on as a new request, not lost with it
+	CHECK(hostlink_probe_feed(&p, &e0, 1, 1000, true, -1, &taken, &noise) == HOSTLINK_PROBE_HELD && taken == 1);
+	CHECK(hostlink_probe_feed(&p, cps, sizeof(cps), 1005, false, -1, &taken, &noise) == HOSTLINK_PROBE_NOISE);
+	CHECK(taken == 2 && p.b[1] == 'R' && p.b[2] == 0x00 && noise == 1);
+	CHECK(p.n == 0);
+	// The same request after more than HOSTLINK_PROBE_MS: the held 0xE0 was dropped, the request isn't the probe's
+	noise = 0;
+	CHECK(hostlink_probe_feed(&p, &e0, 1, 2000, true, -1, &taken, &noise) == HOSTLINK_PROBE_HELD);
+	CHECK(hostlink_probe_feed(&p, cps, sizeof(cps), 2000 + HOSTLINK_PROBE_MS + 1, true, -1, &taken, &noise) ==
+	      HOSTLINK_PROBE_NONE);
+	CHECK(taken == 0 && noise == 1 && p.n == 0);
+	// A real frame, split across chunks: a frame, its first bytes held for the caller
+	CHECK(hostlink_probe_feed(&p, ver, 1, 3000, true, -1, &taken, &noise) == HOSTLINK_PROBE_HELD);
+	CHECK(hostlink_probe_feed(&p, &ver[1], 2, 3001, false, -1, &taken, &noise) == HOSTLINK_PROBE_FRAME);
+	CHECK(taken == 2 && memcmp(p.b, ver, sizeof(ver)) == 0);
+	// A side protocol frame right after a 0xE0: the 0xE0 was noise, the side frame isn't taken
+	noise = 0;
+	const uint8_t side[] = { 0xA5, 0x01 };
+	CHECK(hostlink_probe_feed(&p, &e0, 1, 4000, true, 0xA5, &taken, &noise) == HOSTLINK_PROBE_HELD);
+	CHECK(hostlink_probe_feed(&p, side, sizeof(side), 4001, false, 0xA5, &taken, &noise) == HOSTLINK_PROBE_NONE);
+	CHECK(taken == 0 && noise == 1 && p.n == 0);
+	// Not at a request boundary, or not a 0xE0: not the probe's
+	CHECK(hostlink_probe_feed(&p, ver, sizeof(ver), 5000, false, -1, &taken, &noise) == HOSTLINK_PROBE_NONE);
+	CHECK(hostlink_probe_feed(&p, cps, sizeof(cps), 5000, true, -1, &taken, &noise) == HOSTLINK_PROBE_NONE);
+}
+
+static void test_hostlink_side_hold(void)
+{
+	hostlink_side_hold_t h = { false, 0 };
+
+	CHECK(hostlink_kiss_second(0x00) && hostlink_kiss_second(0xC0) && hostlink_kiss_second(0x06));
+	CHECK(!hostlink_kiss_second(0x07) && !hostlink_kiss_second(0xFC) && !hostlink_kiss_second(0xF0));
+
+	hostlink_side_hold_frame(&h, 100);			// opt-in: a frame alone doesn't hold
+	CHECK(!hostlink_side_hold_active(&h, 101));
+	hostlink_side_hold_set(&h, true, 1000);
+	CHECK(hostlink_side_hold_active(&h, 1000 + HOSTLINK_SIDE_HOLD_MS - 1));
+	hostlink_side_hold_frame(&h, 1000 + HOSTLINK_SIDE_HOLD_MS - 1);
+	CHECK(hostlink_side_hold_active(&h, 1000 + (2 * HOSTLINK_SIDE_HOLD_MS) - 2));
+	CHECK(!hostlink_side_hold_active(&h, 1000 + (2 * HOSTLINK_SIDE_HOLD_MS) - 1));	// the client went away
+	CHECK(!hostlink_side_hold_active(&h, 1000 + (2 * HOSTLINK_SIDE_HOLD_MS)));	// and it stays ended
+	hostlink_side_hold_set(&h, true, 5000);
+	hostlink_side_hold_set(&h, false, 5001);
+	CHECK(!hostlink_side_hold_active(&h, 5002));
+}
+
 static void test_hostlink_dtr(void)
 {
 	hostlink_session_t hs;
@@ -1515,6 +1588,9 @@ int main(void)
 	test_cwid();
 	test_morse();
 	test_ext_space();
+	test_hostlink_first_frame();
+	test_hostlink_probe();
+	test_hostlink_side_hold();
 	test_hostlink_dtr();
 	test_trial();
 	test_end();
