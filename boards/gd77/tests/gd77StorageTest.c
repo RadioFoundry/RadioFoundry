@@ -225,6 +225,15 @@ static void test_inplace_pieces(void)
 	CHECK(gd77_inplace_piece(GD77_INPLACE_BLANK - 16u, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_EEPROM &&
 	      pc.addr == 0xFFF0u && pc.len == 16);
 	CHECK(gd77_inplace_piece(GD77_INPLACE_BLANK, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_BLANK && pc.len == 64);
+	CHECK(gd77_inplace_read_from(&pc) == GD77_READ_BLANK);
+	// The journal with writes on reads back what was written: J0 from the EEPROM, J1 from the NOR scratch sector
+	gd77_inplace_set_writes(true);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_JOURNAL + 0x10u, 16, nor, &pc) && pc.kind == GD77_INPLACE_IS_JOURNAL0 &&
+	      pc.addr == GD77_EEPROM_JOURNAL + 0x10u && gd77_inplace_read_from(&pc) == GD77_READ_EEPROM);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_JOURNAL + 0x1000u, 4096, nor, &pc) && pc.kind == GD77_INPLACE_IS_JOURNAL1 &&
+	      pc.addr == GD77_REWRITE_SCRATCH && pc.len == 4096 && gd77_inplace_read_from(&pc) == GD77_READ_NOR);
+	gd77_inplace_set_writes(false);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_JOURNAL + 0x1000u, 16, nor, &pc) && gd77_inplace_read_from(&pc) == GD77_READ_BLANK);
 	// The settings ring: EEPROM addresses, split at both of its ends
 	CHECK(gd77_inplace_piece(GD77_INPLACE_SETTINGS - 16u, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_BLANK &&
 	      pc.len == 16);

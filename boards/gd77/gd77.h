@@ -96,6 +96,7 @@ uint16_t gd77_adc_raw(uint8_t ch);	// the last reading of ADC_CH_BATTERY, _DP2 o
 bool gd77_backlight_pwm(void);		// the backlight runs on the FTM channel (GD77_BACKLIGHT_PWM)
 
 // --- Data flash (flash_gd77.c) ---
+bool gd77_flash_status(uint8_t *s1, uint8_t *s2);	// the NOR's status registers 1 and 2 (write protection)
 uint32_t gd77_flash_jedec(void);	// manufacturer << 16 | device, 0 when nothing answered
 uint32_t gd77_flash_refusals(void);	// erases and programs refused outside RadioFoundry's areas
 // Any part of the chip, the first megabyte included (read only: diagnostics, the logical space below)

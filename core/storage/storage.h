@@ -120,6 +120,7 @@ typedef struct {
 	uint32_t sector_skips;		// rewrites skipped (same content)
 	uint32_t replays;		// interrupted rewrites finished at boot
 	uint32_t errors;		// flash operations that failed
+	uint8_t last_fail;		// the step of the last failed sector rewrite (storage_sector_write), 0 none
 	uint32_t foreign_refusals;	// writes refused because the region is foreign
 	uint16_t foreign_slots;		// settings slots (and journal sectors) that were neither erased nor ours at boot
 	bool claim_pending;

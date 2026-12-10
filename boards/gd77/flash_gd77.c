@@ -64,6 +64,17 @@ uint32_t gd77_flash_jedec(void)
 	return probed ? ((uint32_t)nor.manufacturer << 16) | nor.device : 0;
 }
 
+bool gd77_flash_status(uint8_t *s1, uint8_t *s2)
+{
+	if (!probed) {
+		return false;
+	}
+	take();
+	bool ok = spi_nor_status(&nor, 1, s1) && spi_nor_status(&nor, 2, s2);
+	give();
+	return ok;
+}
+
 uint32_t gd77_flash_refusals(void)
 {
 	return refusals;
@@ -89,11 +100,12 @@ static bool rd_inplace(uint32_t addr, void *buf, uint32_t len)
 		if (!gd77_inplace_piece(addr, len, nor.size, &piece)) {
 			return false;
 		}
+		// The journal too (writes on): J0 from the EEPROM, J1 from the NOR. Read as erased, J1's copy failed its
+		// check after every program and no codeplug write got through (radio, 2026-12-10)
 		bool ok = true;
-		switch (piece.kind) {
-		case GD77_INPLACE_IS_EEPROM:
-		case GD77_INPLACE_IS_SETTINGS: ok = gd77_eeprom_read(piece.addr, p, piece.len); break;
-		case GD77_INPLACE_IS_NOR: ok = gd77_flash_raw_read(piece.addr, p, piece.len); break;
+		switch (gd77_inplace_read_from(&piece)) {
+		case GD77_READ_EEPROM: ok = gd77_eeprom_read(piece.addr, p, piece.len); break;
+		case GD77_READ_NOR: ok = gd77_flash_raw_read(piece.addr, p, piece.len); break;
 		default: memset(p, 0xFF, piece.len); break;
 		}
 		if (!ok) {

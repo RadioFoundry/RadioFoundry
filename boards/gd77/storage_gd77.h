@@ -88,6 +88,10 @@ typedef struct {
 // The first piece of a window read [addr, addr + len) on a NOR of nor_size bytes: a read across a window boundary comes
 // back in pieces, call again with the rest. False (kind NONE) outside the window or for len 0
 bool gd77_inplace_piece(uint32_t addr, uint32_t len, uint32_t nor_size, gd77_inplace_piece_t *out);
+// Where a piece's bytes are read from: the EEPROM (the image, the settings ring, J0), the NOR (the flash image, J1), or
+// nowhere (reads as erased)
+typedef enum { GD77_READ_BLANK, GD77_READ_EEPROM, GD77_READ_NOR } gd77_read_from_t;
+gd77_read_from_t gd77_inplace_read_from(const gd77_inplace_piece_t *piece);
 // Whether [addr, addr + len) of the window may be erased or programmed: the settings ring, and with writes on the
 // journal and the codeplug sectors above (an EEPROM sector with any codeplug byte; its other bytes must not change)
 bool gd77_inplace_writable(uint32_t addr, uint32_t len);
