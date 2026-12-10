@@ -1928,8 +1928,16 @@ static void test_space_when_role_ends(void)
 
 static void test_tx_embedded_superframe(void)
 {
-	static const uint8_t LC_A[9] = { 0x00, 0x00, 0x00, 0x72, 0x63, 0x5C, 0x35, 0x63, 0x4F };
+	// B of LC_A followed by C-E of LC_TA decodes as a third LC with a good checksum
+	static const uint8_t LC_A[9] = { 0x00, 0x00, 0x00, 0xA0, 0xD9, 0xEE, 0x44, 0x22, 0x7C };
 	static const uint8_t LC_TA[9] = { 0x04, 0x00, 0x51, 0x50, 0x55, 0x4C, 0x53, 0x45, 0x00 };
+	uint8_t a_bits[16], ta_bits[16], mixed_bits[16], mixed[9];
+
+	dmr_emb_lc_encode_bits(LC_A, a_bits);
+	dmr_emb_lc_encode_bits(LC_TA, ta_bits);
+	memcpy(mixed_bits, a_bits, 4);
+	memcpy(mixed_bits + 4, ta_bits + 4, 12);
+	CHECK(dmr_emb_lc_decode_bits(mixed_bits, mixed) && memcmp(mixed, LC_A, 9) != 0 && memcmp(mixed, LC_TA, 9) != 0);
 
 	for (int lose_boundary = 0; lose_boundary <= 1; lose_boundary++) {
 		uint8_t f[33];
@@ -1940,7 +1948,8 @@ static void test_tx_embedded_superframe(void)
 		net(MMDVM_DMR_DATA1, 0x41, f);
 		for (int sf = 0; sf < 4; sf++) {
 			for (uint8_t i = 0; i < 6; i++) {
-				// Lose C-E of the first superframe and B of the second, with or without F and A between.
+				// Lose C-E of the first superframe and B of the second, with or without F and A between: B of
+				// the first and C-E of the second must not make an LC.
 				if (!((sf == 0 && i >= 2 && i <= 4) || (sf == 1 && i == 1) ||
 				      (lose_boundary && ((sf == 0 && i == 5) || (sf == 1 && i == 0))))) {
 					voice_frame(i, (uint8_t)(0x10 * (sf + 1) + i), sf == 0 ? LC_A : LC_TA, f);
@@ -1954,7 +1963,9 @@ static void test_tx_embedded_superframe(void)
 		while (a >= 0 && ssim.air[a].b.payload[0] != 0x30) {
 			a = air_find((unsigned)a + 1, 1, DMR_BURST_VOICE, 0);
 		}
+		// The third superframe's A keeps the header's LC, not the mixed one
 		CHECK(a >= 0 && ssim.air[a].emb_lc_valid && memcmp(ssim.air[a].emb_lc, LC_A, 9) == 0);
+		CHECK(a >= 0 && memcmp(ssim.air[a].emb_lc, mixed, 9) != 0);
 		if (a >= 0) {
 			a = air_find((unsigned)a + 1, 1, DMR_BURST_VOICE, 0);
 		}
