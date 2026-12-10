@@ -266,9 +266,9 @@ uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 		return 0;
 	if (!rate_ok(p, bb->rx_rate_hz, &step, &den))
 		return 0;
-	// The band: up to a little past half the symbol rate, and down to where a run of one level still holds (four
-	// levels have no room for a sagging baseline)
-	if (bb->rx_hi_hz < (uint32_t)p->sym_rate * 11 / 20)
+	// The band: up to a little past half the symbol rate (H-DQPSK decodes from about 0.52 of it on air), and down to
+	// where a run of one level still holds (four levels have no room for a sagging baseline)
+	if (bb->rx_hi_hz < (uint32_t)p->sym_rate * (p->shape == AIR_SHAPE_HDQPSK ? 31u : 33u) / 60)
 		return 0;
 	lo = bb->rx_lo_hz;
 	below = p->levels == 4 ? 100 : 20;

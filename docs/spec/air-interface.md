@@ -148,10 +148,10 @@ low-end filter on the symbol levels (`tx_lf`), and one first-order corner with a
 line input) by an integrator on them (`tx_hp_dhz`), which leaks at `tx_hp_hold_dhz` so a long run of one level stays
 bounded.
 
-`air_softmodem` turns a receive tap into the receive half of a provider, for any 2- or 4-level profile the tap's
-band carries (`air_softmodem_rx_fit`: the band must reach a little past half the symbol rate and, for four levels,
-down to a hundredth of it; on a slope tap a fiftieth, from the tap's low edge or the integrator's corner, whichever
-is higher).
+`air_softmodem` turns a receive tap into the receive half of a provider, for any 2- or 4-level profile the tap's band
+carries (`air_softmodem_rx_fit`: the band's -3 dB edge must reach 0.55 of the symbol rate, 31/60 for H-DQPSK, and, for
+four levels, down to a hundredth of it; on a slope tap a fiftieth, from the tap's low edge or the integrator's corner,
+whichever is higher).
 
 | Step | What |
 |---|---|

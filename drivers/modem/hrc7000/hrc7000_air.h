@@ -41,7 +41,7 @@
 #define HRC7000_AIR_TIME_US	2000	// t_us accuracy: interrupt latency; the receive delay through the chips is not measured
 #define HRC7000_AIR_RATE_HZ	8000u
 #define HRC7000_AIR_RX_LO_HZ	0u	// with the band-pass off (10.1: not measured)
-#define HRC7000_AIR_RX_HI_HZ	3000u	// the copy's low-pass (10.1: not measured)
+#define HRC7000_AIR_RX_HI_HZ	2650u	// the copy's -3 dB edge through the RF chip, flat (10.1)
 #define HRC7000_AIR_DMR_DEV_HZ	1820u	// outer deviation the board's DMR modulation bytes give (measured, 10.3), not
 					// DMR's nominal 1944 Hz
 

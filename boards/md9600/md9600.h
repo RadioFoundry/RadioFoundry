@@ -213,4 +213,10 @@ uint8_t md9600_mic_key(void);
 // A DMA stream's memory address must be in main SRAM (0x2000_0000): the DMA controllers can't reach the CCM
 #define DMA_RAM_OK(p)	configASSERT(((uintptr_t)(p) >> 24) == 0x20u)
 
+#if CONFIG_AIR
+#include "hal_baseband.h"
+// c6000_md9600.c: the HR_C6000's FM copy with its measured inverse (board.baseband, the glue's air_tap)
+extern const hal_baseband_t md9600_copy;
+#endif
+
 #endif

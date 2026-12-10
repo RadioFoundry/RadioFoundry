@@ -33,6 +33,11 @@ The receiver is the soft modem on an FM discriminator ([air-interface.md](air-in
 that symbol's phase step. The soft modem's box filter of one symbol does that sum; levels, timing and slicing are the
 same as for C4FM. The outbound carrier is continuous (`AIR_TIMING_CONTINUOUS`).
 
+The tap's band must reach 31/60 of the symbol rate (3100 Hz at 6000 symbols/s) at its -3 dB edge. An FM receive copy
+through a radio's RF chip falls off near 2.7 kHz, so a board gives its measured inverse of the copy (`rx_eq`) and the
+edge it reaches with it. Without one, bursts don't decode on air, while C4FM at 4800 symbols/s decodes the same either
+way.
+
 ## 2. Bursts and the superframe (BBAC 3.3, 4)
 
 A burst is 180 symbols (30 ms). Twelve bursts are a superframe (360 ms); four superframes are an ultraframe.
