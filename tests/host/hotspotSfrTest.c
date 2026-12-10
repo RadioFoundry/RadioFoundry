@@ -563,12 +563,13 @@ static void silent_call(void)
 	slots(6);
 	hotspot_sfr_get_view(&v);
 	CHECK(v.stats.rx_bad_crc == 0 && v.stats.rx_lc_rebuilt == 1);
-	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) > 1);
+	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) >= 1);	// the late second-transmitter copy has no hang terminator yet
 	CHECK(v.stats.rx_echo == 0);
 	CHECK(v.stats.rx_repeated == 20);
 	CHECK(count_out(MMDVM_DMR_DATA1, o) == 20);	// the terminator too
 	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 18);
 	slots(60);
+	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) > 1);	// the hang repeats the terminator
 }
 
 static void test_silent_call(void)
