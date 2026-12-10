@@ -105,6 +105,7 @@ _Static_assert(TWO_K * SPS <= EMIT_AT, "the symbols ahead are in the line when o
 
 #if AIR_SOFTMODEM_NXDN_RX
 #define NXDN_TAPS	AIR_SOFTMODEM_NXDN_TAPS
+#define FIR(m)		((m)->box == 1)	// NXDN's filter in place of the box (no box sums a single sample)
 // NXDN's receive filter at five samples a symbol, Q14, summing to 16384 (a held level passes as it is). TS 1-A 3.5 gives
 // root raised cosine 0.2 times the inverse of the transmit shaper; these taps are the least squares fit, over 31
 // taps, of that pair's aim: the transmit pulse (3.4) through them crosses zero at every other symbol. With 3.4's pulse
@@ -366,9 +367,8 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	m->box = (p->shape == AIR_SHAPE_C4FM || p->shape == AIR_SHAPE_NRZ) ? SPS : 3;
 #if AIR_SOFTMODEM_NXDN_RX
 	// NXDN's pulse gets its own filter, which gives the level itself
-	m->fir = p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper;
-	if (m->fir)
-		m->box = 1;
+	if (p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper)
+		m->box = 1;	// FIR(m)
 #endif
 	if (leak) {
 		m->leak = leak;
@@ -901,7 +901,7 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 	// From the newest input sample back to the newest filtered one: the interpolator's 47.5 / 12 input samples
 	// (less the phase, below), half the receive filter and the equalizer's time 0
 #if AIR_SOFTMODEM_NXDN_RX
-	unsigned span = m->fir ? AIR_SOFTMODEM_NXDN_TAPS : m->box;
+	unsigned span = FIR(m) ? AIR_SOFTMODEM_NXDN_TAPS : m->box;
 #else
 	unsigned span = m->box;
 #endif
@@ -1003,17 +1003,24 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 				m->gain = (((uint32_t)target << 26) / (uint32_t)m->env) / box;
 			}
 		}
-		// Twice, TAPS apart: the last TAPS samples are in[at + 1 ..], oldest first, whatever at is
-		m->in[at] = m->in[at + TAPS] = fxp_sat16(v);
+		// The ring holds the last TAPS samples, in[at + 1] the oldest. The interpolator reads it in place, a tap at a
+		// time: a ring written twice would be one run for the dot product, at 16 bytes more of the state, and a copy
+		// of it 16 more of a modem task's stack
+		m->in[at] = fxp_sat16(v);
 		m->in_at = (uint8_t)at;
 		while (pos < den) {
 			// (a row read backward is the mirror phase's row: the table is symmetric)
-			int32_t y = fxp_sat16(fxp_dot16_8(interp[PHASES - 1 - ph], &m->in[at + 1]) >> 14);
+			const int16_t *row = interp[PHASES - 1 - ph];
+			uint32_t dot = 0;	// (wraps as fxp_dot16_8 does; the taps keep it in range)
+
+			for (unsigned k = 0; k < TAPS; k++)
+				dot += FXP_P(row[k], m->in[(at + 1u + k) & (TAPS - 1u)]);
+			int32_t y = fxp_sat16((int32_t)dot >> 14);
 			unsigned sa = m->sum_at;
 
 			AIR_RX_ADD(filter_macs, TAPS);
 #if AIR_SOFTMODEM_NXDN_RX
-			if (m->fir) {
+			if (FIR(m)) {
 				m->sum[sa] = (int16_t)y;
 				m->acc = nxdn_filter(m->sum, sa);
 				m->sum_at = (uint8_t)(sa + 1 == NXDN_TAPS ? 0 : sa + 1);

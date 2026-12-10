@@ -44,7 +44,8 @@
 typedef void (*air_softmodem_out_t)(const air_chunk_t *c, void *ctx);
 
 // The receiver's state: the caller's memory (a provider with no RAM to spare lays it over buffers its idle DMR
-// engine does not use during a session). About 380 bytes
+// engine does not use during a session). About 400 bytes; the fields are ordered so that no padding falls between
+// them, and the words come first (that slot fits it with a few bytes to spare: air_softmodem_t's size check)
 typedef struct {
 	const air_profile_t *p;
 	air_softmodem_out_t out;
@@ -52,6 +53,8 @@ typedef struct {
 	uint16_t rate_hz;			// of the tap (rx_open takes 48 kHz at most)
 	uint16_t track_n;			// samples until the averages slow down a step
 	uint32_t t_next_us;			// time of the next input sample, to see a hole in them
+	const int16_t *eq;			// the receive equalizer's taps (rx_eq; NULL none: its state is below)
+	int32_t acc;				// the receive filter's running sum (below)
 	// A slope tap's integrator: the tap's own offset (x 1024; its average's window, slope_shift and slope_n, below)
 	// and the sum (its leak and the baseline below: their fields sit where the others leave room)
 	int32_t slope_dc;
@@ -67,13 +70,14 @@ typedef struct {
 	bool gain_known;			// the tap gave counts_per_khz: the level is not tracked, only fitted on syncs
 	bool running;				// samples have come since the open or the last reset
 	bool locked;				// a sync set the timing and level; a half or double magnitude step drops it
-	int16_t in[2 * AIR_SOFTMODEM_TAPS];	// the newest input samples, each written twice, TAPS apart: the last TAPS
-	uint8_t in_at;				// are always one run, in[in_at + 1] the oldest
+	int16_t in[AIR_SOFTMODEM_TAPS];		// the newest input samples, a ring: in[in_at] the newest, in[in_at + 1] the
+	uint8_t in_at;				// oldest (a single ring: the interpolator reads it through a copy)
 	uint8_t slope_shift;			// the slope tap offset's window, 2^shift samples, from an open ...
+	uint8_t slope_n;			// ... which doubles each time this wraps (256 samples), to 2^10
+	uint8_t sum_at;				// the receive filter's newest sample, sum[sum_at - 1] (below)
 	uint16_t step, den;			// input samples per filtered sample, as a fraction
 	uint16_t pos;				// the next filtered sample's place between two input samples, in 1/den
-	uint8_t slope_n;			// slope_shift doubles each time this wraps (256 samples), to 2^10
-	// The receive filter (an integrate and dump over box samples, or NXDN's, fir) and its output, the line
+	// The receive filter (an integrate and dump over box samples, or NXDN's) and its output, the line
 #if AIR_SOFTMODEM_NXDN_RX
 	int16_t sum[AIR_SOFTMODEM_NXDN_TAPS];	// the box's samples, or the filter's: the newest at sum_at - 1
 #else
@@ -81,11 +85,7 @@ typedef struct {
 #endif
 	int16_t two_past;			// a slope tap's two-sided sum (TWO_K, air_softmodem.c): the next symbol's past half
 						// less its line value, x8 line units
-	int32_t acc;
-	uint8_t sum_at, box;		// box: the samples summed, 1 with the filter (its output is the level)
-#if AIR_SOFTMODEM_NXDN_RX
-	bool fir;
-#endif
+	uint8_t box;				// the samples summed; 1: NXDN's filter, whose output is the level
 	int8_t line[AIR_SOFTMODEM_LINE];	// line units (16 per symbol level at nominal), a ring: the newest at line_at - 1
 	uint8_t line_at;
 	uint8_t line_n;				// valid samples in it (saturates)
@@ -102,12 +102,11 @@ typedef struct {
 	uint8_t short_gate;			// bit i: an 8-symbol sign-gated pattern
 	uint8_t sign_gate;			// bit i: pattern i is all outer and has too few large steps
 	uint8_t leak;				// a slope tap's: the sum loses 1 / 2^leak a sample (0: a flat tap)
-	uint8_t hp_leak;			// a high-pass undone (rx_hp): its sum's leak (0: none) ...
-	uint16_t hp_gain;			// ... and the sum's share, 2 pi corner / rate, x 4096
-	// The receive equalizer (rx_eq): its taps (NULL none), their count, time 0, and its input, a ring with the newest
-	// at eq_pos (the state lives in memory lent from the slot engine: a single ring, not a doubled one)
-	const int16_t *eq;
+	uint8_t hp_leak;			// a high-pass undone (rx_hp): its sum's leak (0: none; its share is hp_gain)
+	// The receive equalizer (rx_eq, its taps eq): their count, time 0, and its input, a ring with the newest at eq_pos
+	// (the state lives in memory lent from the slot engine: a single ring, not a doubled one)
 	uint8_t eq_n, eq_at, eq_pos;
+	uint16_t hp_gain;			// the high-pass sum's share, 2 pi corner / rate, x 4096
 	int16_t eq_in[AIR_SOFTMODEM_EQ_MAX];
 	// The sync search: the best fit so far of the peak being climbed
 	uint16_t cand_q, cand_prev_q;	// fit errors (0xFFFF none): the candidate's, the sample's before it

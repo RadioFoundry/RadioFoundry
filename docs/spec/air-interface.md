@@ -198,7 +198,7 @@ Between syncs the timing and offset hold, and so does the level until the magnit
 a mode whose syncs recur gets every frame on fresh timing. Chunks say `AIR_CHUNK_FREE_RUN` when no sync was seen
 within the profile's spacing, and `AIR_CHUNK_GAP` after a hole in the samples (the modem starts over).
 
-Cost: 3.3 KB of code and about 380 bytes of state, which the provider places. The transmit half is in section 6.2.
+Cost: 3.3 KB of code and about 400 bytes of state, which the provider places. The transmit half is in section 6.2.
 
 ### 6.1 A provider on a tap alone
 
