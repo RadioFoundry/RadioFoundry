@@ -349,6 +349,7 @@ static void testTransmit(void)
 // gain reached the encoder, not just the samples
 #define LOOP_BLOCKS	36
 #define LOOP_SETTLE	8	// decoded frames skipped: the encoder's and the decoder's predictions start from none
+static int loop_spk_peak;	// loopback_rms: the largest speaker sample played
 static double loopback_rms(uint16_t q8, int amp, p25_voice_stats_t *tx)
 {
 	static uint8_t frames[LOOP_BLOCKS][P25_IMBE_BYTES];
@@ -361,6 +362,7 @@ static double loopback_rms(uint16_t q8, int amp, p25_voice_stats_t *tx)
 	p25VoiceSetMicGainQ8(q8);
 	p25VoiceTx(true);
 	mic_n = 0;
+	loop_spk_peak = 0;
 	for (int i = 0; i < LOOP_BLOCKS; i++) {
 		tx_blocks(1, amp);
 		while (n < LOOP_BLOCKS && hk->tx_voice(frames[n], NULL))
@@ -383,8 +385,11 @@ static double loopback_rms(uint16_t q8, int amp, p25_voice_stats_t *tx)
 		p25VoiceAudioBlock(mic, spk, NULL);
 		p25VoiceGetStats(&s);
 		if (s.rx_frames != before && before >= LOOP_SETTLE)
-			for (int k = 0; k < AUDIO_BLOCK_SAMPLES; k++, count++)
+			for (int k = 0; k < AUDIO_BLOCK_SAMPLES; k++, count++) {
 				sum += (double)spk[k] * spk[k];
+				int a = spk[k] < 0 ? -spk[k] : spk[k];
+				loop_spk_peak = a > loop_spk_peak ? a : loop_spk_peak;
+			}
 		if (s.rx_frames == (uint32_t)n)
 			break;
 	}
@@ -429,6 +434,22 @@ static void testMicGainLimiter(void)
 	CHECK(db > -0.5 && db < 3, "the held voice came out %.1f dB over unity", db);
 }
 
+// The decoded voice's gain on the speaker (hal_radio_t.spk_voice_db): quiet speech comes out 9 dB louder; loud speech
+// is held under the limiter's ceiling instead of clipping
+static void testSpkVoiceGain(void)
+{
+	p25_voice_stats_t s;
+	double quiet = loopback_rms(MICLIMIT_UNITY, 500, &s);
+	p25VoiceSetSpkGainQ8(miclimit_db_q8(9));
+	double lifted = loopback_rms(MICLIMIT_UNITY, 500, &s);
+	double db = 20 * log10(lifted / quiet);
+	CHECK(db > 8 && db < 10, "9 dB on the speaker came out as %.1f dB", db);
+	(void)loopback_rms(miclimit_db_q8(12), 7000, &s);
+	CHECK(loop_spk_peak <= MICLIMIT_CEILING && loop_spk_peak > MICLIMIT_CEILING / 2, "loud voice at +9 dB: peak %d",
+	      loop_spk_peak);
+	p25VoiceSetSpkGainQ8(MICLIMIT_UNITY);
+}
+
 // A beep's own stream left the speaker route on and the transmission took the running stream over (#705): the
 // first block gives the route back
 static void testRouteTakeover(void)
@@ -452,6 +473,7 @@ int main(void)
 	testMixerAndTx();
 	testTransmit();
 	testMicGainLimiter();
+	testSpkVoiceGain();
 	testRouteTakeover();
 	printf("p25VoiceTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

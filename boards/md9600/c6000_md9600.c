@@ -312,6 +312,13 @@ static void inject_stop(void)
 }
 #endif
 
+void md9600_c6000_mic(bool on)
+{
+	if (fm_tx) {
+		count(hrc_mic(&modem, on));
+	}
+}
+
 void md9600_c6000_fm_tx_end(void)
 {
 	if (!fm_tx) {
@@ -439,6 +446,9 @@ void md9600_c6000_mic_gain(int8_t db)
 #if CONFIG_MD9600_DMR_TX
 void md9600_c6000_dmr_tx(void)
 {
+	if (!diag.up || !diag.dmr) {
+		return;
+	}
 	count(hrc_set_mic_gain(&modem, hrc6000_mic_gain(DMR_MIC_GAIN, mic_offset_db)));
 }
 #endif

@@ -153,7 +153,7 @@ const board_t board = {
 	.system = &hrc_system,
 	.hw_line = hw_line,
 #if CONFIG_NAND_STORAGE
-	.flash = &db25d_flash,
+	.flash = &nand_store_flash,
 #endif
 #if CONFIG_CPS_OPENFW
 	.cps = &cps,
@@ -256,10 +256,10 @@ void board_init(void)
 #endif
 	// Both calibration copies, the higher save counter wins (hardware-db25d.md 6.1). Without the NAND, the flash copy
 	bool nand = db25d_nand_init();
-	db25d_cal_load((const uint8_t *)DB25D_CAL_FLASH_ADDR, nand ? db25d_nand_read : NULL);
+	db25d_cal_load((const uint8_t *)DB25D_CAL_FLASH_ADDR, nand ? nand_store_read : NULL);
 #if CONFIG_NAND_STORAGE
 	// The core's storage (hardware-db25d.md 6.6): mounted before storage_init reads it. Without it the radio runs on
 	// the default settings, as before
-	db25d_flash.init();
+	nand_store_flash.init();
 #endif
 }

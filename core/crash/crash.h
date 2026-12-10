@@ -12,7 +12,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "config.h"
 #include "hal_crash.h"
+#include "hal_system.h"
 
 // --- After the restart ---
 
@@ -31,6 +33,7 @@ typedef struct {
 	uint32_t flags;			// the chip's reset flags register, 0 on a chip without one
 	uint32_t uptime_ms;		// how long the run before lasted, 0 when the memory was lost
 	uint32_t warm;			// starts since the memory last lost its contents (power-on: 0)
+	uint8_t why;			// CRASH_WHY_*: who asked for it, CRASH_WHY_NONE when software didn't
 } crash_reset_t;
 const crash_reset_t *crash_reset(void);
 // The cause from the chip's flags (CRASH_RESET_*), whether the memory was kept and whether software marked the reset.
@@ -40,6 +43,34 @@ uint8_t crash_reset_cause(uint8_t chip, bool kept, bool soft);
 const char *crash_reset_name(uint8_t cause);
 // From the tick: the uptime, kept for the next start
 void crash_alive(uint32_t now_ms);
+// reset.why's word, one per CRASH_WHY_* (crash-log.md 1.3); "other" for a byte with none
+const char *crash_why_name(uint8_t why);
+// Right before a restart software asks for: who asks (CRASH_WHY_*), for the next start's reset.why.
+// crash_why_undo(why) takes it back after a restart that returned, unless another caller's reason replaced it, so a
+// later watchdog reset isn't read as software's
+// crash_reboot is the one way core and board code restart the radio: names the reason, then the platform's reboot
+// (mode HAL_REBOOT_*). Returns false when the reboot didn't happen (no reboot, or the platform refused)
+#if CONFIG_CRASH_LOG
+void crash_why(uint8_t why);
+void crash_why_undo(uint8_t why);
+bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why);
+#else
+static inline void crash_why(uint8_t why)
+{
+	(void)why;
+}
+static inline void crash_why_undo(uint8_t why)
+{
+	(void)why;
+}
+static inline bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why)
+{
+	(void)why;
+	if (sys != NULL && sys->reboot != NULL)
+		(void)sys->reboot(mode);	// returns only when it failed
+	return false;
+}
+#endif
 
 // --- Capture (firmware only: crash_capture.c) ---
 

@@ -1076,9 +1076,16 @@ static void test_dac_gain(void)
 	CHECK(hrc7000_dac_code(-40) == 31 && hrc7000_dac_code(1) == 63 && hrc7000_dac_code(16) == 48);
 	CHECK(hrc7000_dac_code(32) == 32 && hrc7000_dac_code(50) == 32);
 	CHECK(hrc7000_volume_db(8, 8, 16, 12) == 0 && hrc7000_volume_db(7, 8, 16, 12) == -3);
-	CHECK(hrc7000_volume_db(1, 8, 16, 12) == -21 && hrc7000_volume_db(0, 8, 16, 12) == HRC7000_DAC_MIN_DB);
+	CHECK(hrc7000_volume_db(1, 8, 16, 12) == -21 && hrc7000_volume_db(0, 8, 16, 12) == HRC7000_VOL_MIN_DB);
 	CHECK(hrc7000_volume_db(12, 8, 16, 12) == 6 && hrc7000_volume_db(16, 8, 16, 12) == 12);
-	CHECK(hrc7000_volume_db(40, 8, 16, 12) == 12 && hrc7000_volume_db(1, 16, 16, 0) == HRC7000_DAC_MIN_DB);
+	CHECK(hrc7000_volume_db(40, 8, 16, 12) == 12 && hrc7000_volume_db(1, 16, 16, 0) == -45);
+	// Below the DAC's floor the samples take the rest: 1 at or above it, half 6 dB below, a quarter 12 dB below
+	CHECK(hrc7000_sample_gain_q15(0) == 32768u && hrc7000_sample_gain_q15(HRC7000_DAC_MIN_DB) == 32768u);
+	CHECK(hrc7000_sample_gain_q15(HRC7000_DAC_MIN_DB - 6) == 16384u && hrc7000_sample_gain_q15(HRC7000_DAC_MIN_DB - 12) == 8192u);
+	CHECK(hrc7000_sample_gain_q15(HRC7000_DAC_MIN_DB - 1) == 29205u && hrc7000_sample_gain_q15(-200) > 0u);
+	for (int db = HRC7000_DAC_MIN_DB; db > HRC7000_VOL_MIN_DB; db--) {
+		CHECK(hrc7000_sample_gain_q15(db - 1) < hrc7000_sample_gain_q15(db));	// every dB is quieter
+	}
 	for (unsigned s = 2; s <= 16; s++) {
 		CHECK(hrc7000_volume_db(s, 8, 16, 12) > hrc7000_volume_db(s - 1u, 8, 16, 12));	// every step is louder
 	}
@@ -1181,7 +1188,7 @@ static void test_tx_tone(void)
 	hrc7000_tx_tone(&dev, 1750, hrc7000_dtmf_dev(453625000u, false));
 	CHECK(REG(C7_FM_TONE1) >> 16 == 3584u && REG(C7_FM_TONE3) >> 16 == 3584u);	// round(1750 x 2.048)
 	CHECK((REG(C7_FM_TONE1) & 0xFFFFu) == 0x0629u && (REG(C7_FM_TONE3) & 0xFFFFu) == 0x0AB0u);
-	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0C030u);
+	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0FF30u);
 	CHECK(REG(C7_FM_MOD) & 0x2u);
 	CHECK(REG(C7_TONE_SEND_CTRL) == 0x81u);	// digit 1 on, voice muted
 	hrc7000_tx_tone(&dev, 1200, 0xC0);	// a new tone keeps the saved deviation
@@ -1195,7 +1202,8 @@ static void test_tx_tone(void)
 	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D00930u && !dev.tone_on);
 	hrc7000_tx_tone_key(&dev, true);	// no tone: nothing
 	CHECK(REG(C7_TONE_SEND_CTRL) == 0);
-	CHECK(hrc7000_dtmf_dev(446000000u, false) == 0xC0u && hrc7000_dtmf_dev(446000000u, true) == 0xFFu);
+	CHECK(hrc7000_dtmf_dev(446000000u, false) == 0xFFu && hrc7000_dtmf_dev(446000000u, true) == 0xFFu);
+	CHECK(hrc7000_dtmf_dev(146000000u, false) == 0xFFu && hrc7000_dtmf_dev(146000000u, true) == 0xFFu);
 
 	// DTMF (radio-features.md 3.7): the low tone's step in FM_TONE1, the high one's in FM_TONE3, digit 1 sent with
 	// the voice muted (b6 = 0) while it sounds; another digit retunes; 0 ends it with the microphone back and the
@@ -1212,6 +1220,20 @@ static void test_tx_tone(void)
 	CHECK(REG(C7_TONE_SEND_CTRL) == 0 && (REG(C7_FM_MOD) & 0x2u) == 0 && !dev.tone_on);
 	CHECK(REG(C7_FM_TONE1) == 0x05930629u && REG(C7_FM_TONE3) == 0x09AC0AB0u && REG(C7_SUBVOICE_COEF) == 0x07D00930u);
 	CHECK(hrc7000_tx_dtmf(&dev, 0, 0) && REG(C7_TONE_SEND_CTRL) == 0);	// no tone: nothing
+
+	// DCS goes off for a tone (the chip reads the deviation as signed with DCS on) and back on after; CTCSS stays
+	setup();
+	hrc7000_set_subtone(&dev, true, HRC7000_TONE_DCS, 0023);
+	hrc7000_tx_tone(&dev, 1750, 0xFF);
+	CHECK((REG(C7_FM_MOD) & 0x4u) == 0 && (REG(C7_FM_MOD) & 0x2u));
+	hrc7000_tx_tone(&dev, 1200, 0xFF);	// a second tone keeps the saved state
+	hrc7000_tx_tone(&dev, 0, 0);
+	CHECK((REG(C7_FM_MOD) & 0x4u) && (REG(C7_FM_MOD) & 0x2u) == 0);
+	hrc7000_set_subtone(&dev, true, HRC7000_TONE_CTCSS, 1000);
+	hrc7000_tx_tone(&dev, 1750, 0xFF);
+	CHECK((REG(C7_FM_MOD) & 0x8u) && (REG(C7_FM_MOD) & 0x4u) == 0);
+	hrc7000_tx_tone(&dev, 0, 0);
+	CHECK((REG(C7_FM_MOD) & 0x8u) && (REG(C7_FM_MOD) & 0x4u) == 0);
 }
 
 // Sub-audio: DCS TX code in CDCSS_ADDR b8:0 and RX in b24:16 (the guide); the sub-audio deviation doubles at 25 kHz
@@ -1248,11 +1270,13 @@ static void test_subtone(void)
 	dev.subaudio_dev = 0x90;
 	hrc7000_fm_tx(&dev, true);	// capped at the field's top
 	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0FF10u);
-	// A warm restart finds the last 25 kHz value in the register: the init sets the reset value, not that
+	// A warm restart finds the last 25 kHz value in the register: the init sets 375 Hz (0x32), not that
 	hrc7000_power_on_init(&dev, 128, 20);
-	CHECK(dev.subaudio_dev == 0x28 && REG(C7_SUBVOICE_COEF) == 0x07D02810u);
+	CHECK(dev.subaudio_dev == 0x32 && REG(C7_SUBVOICE_COEF) == 0x07D03210u);
 	hrc7000_fm_tx(&dev, false);
-	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D02810u);
+	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D03210u);
+	hrc7000_fm_tx(&dev, true);
+	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D06410u);
 }
 
 // FM receive audio (8.5): the half FM_ADDR_SW names, high byte first; the interrupt bit in the mask; the engine's
@@ -1782,6 +1806,51 @@ static void test_tx_empty_and_fill(void)
 	count_kind(0xFF, NULL);
 }
 
+// Through a repeater with a call on each slot, an embedded LC goes with the next voice burst of its own chip slot: the
+// next burst heard is the other call's, and an LC given to it changed the talker of the call being heard
+static void late_lc(uint8_t chip_slot, uint8_t first)
+{
+	for (int i = 0; i < 9; i++) {
+		buf[C7_RX_RAM + i] = (uint8_t)(first + i);
+	}
+	REG(C7_RX_TYPE_INFO) = rti(6, 0, 1, 1, chip_slot, 0);
+	REG(C7_SYS_INTERP_LIST) = 1u << 2;
+	hrc7000_dmr_isr_sys(&eng);
+	REG(C7_SYS_INTERP_LIST) = 0;
+}
+
+static void voice_burst(uint8_t chip_slot, uint8_t vb, dmr_burst_t *b)
+{
+	REG(C7_RX_TYPE_INFO) = rti(vb, 0, 1, 1, chip_slot, 0);
+	REG(C7_SYS_INTERP_LIST) = 1u << 3;
+	hrc7000_dmr_isr_sys(&eng);
+	REG(C7_SYS_INTERP_LIST) = 0;
+	CHECK(count_kind(DMR_EV_BURST_RX, b) == 1);
+}
+
+static void test_rx_emb_lc_per_slot(void)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	dmr_burst_t b;
+
+	// Slot 0's LC, then the other slot's burst F: it takes nothing
+	late_lc(0, 0xA0);
+	voice_burst(1, 6, &b);
+	CHECK(!b.lc_valid);
+	// Slot 1's LC comes in before slot 0's next burst: neither overwrites the other
+	late_lc(1, 0xB0);
+	voice_burst(0, 1, &b);
+	CHECK(b.lc_valid && b.lc[0] == 0xA0 && b.lc[8] == 0xA8);
+	voice_burst(1, 1, &b);
+	CHECK(b.lc_valid && b.lc[0] == 0xB0 && b.lc[8] == 0xB8);
+	// Each is handed over once
+	voice_burst(0, 2, &b);
+	CHECK(!b.lc_valid);
+	voice_burst(1, 2, &b);
+	CHECK(!b.lc_valid);
+}
+
 // A received burst's arg is the tick of the slot after its own (hrc7000_dmr.h): a deframe late in a slot belongs to
 // that slot, one early in a slot to the one before. The split duplex RX half times its labels from it; the slot clock
 // gives the last boundary
@@ -2045,6 +2114,7 @@ int main(void)
 	test_pure();
 	test_rx();
 	test_rx_sfr_both_copies();
+	test_rx_emb_lc_per_slot();
 	test_rx_slot_arg();
 	test_rx_voice_ram_call();
 	test_rx_late_entry_slots();
