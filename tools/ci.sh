@@ -64,6 +64,8 @@
 #      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default and the
 #      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
 #      deepest call chain fits its stack with the margin.
+#      The no-<FEATURE>, fm-minimal, option value and extra configurations build with DEBUG_INFO=-g0 (the image is the
+#      same at every level); default and maximal keep -g3.
 #   4. tools/license_grep.sh, and `reuse lint` (skipped with a notice when reuse isn't installed: pipx install reuse)
 #   5. tools/similarity_scan.py against the trees in $RFOUNDRY_SIMILARITY_REFS (space separated), only when it is set:
 #      the reference trees are never part of this repository or of public CI
@@ -460,6 +462,10 @@ tobytes() {
 	esac
 }
 
+# The configurations nobody debugs or stack-checks (no-<FEATURE>, fm-minimal, the build option values and extras) build
+# without debug info: the image is the same, and the compile is cheaper (Makefile DEBUG_INFO). default and maximal keep -g3.
+DBG0="DEBUG_INFO=-g0"
+
 build() {
 	b=$1; name=$2; shift 2
 	dir="$OUT/$b-$name"
@@ -527,7 +533,7 @@ builds() {
 	reg builds "$@" > "$OUT/$1.builds" || bad "$1: tools/boards.py builds $*"
 	while read -r bname bargs <&3; do
 		# shellcheck disable=SC2086
-		build "$1" "$bname" $bargs
+		build "$1" "$bname" $bargs $DBG0
 	done 3< "$OUT/$1.builds"
 	rm -f "$OUT/$1.builds"
 }
@@ -575,12 +581,12 @@ for bm in boards/*/board.mk boards/*/; do
 		case "$unsupported" in *" $f "*) ;; *) all_on="$all_on CONFIG_$f=y" ;; esac
 		[ "$QUICK" = 1 ] && continue
 		case "$required" in *" $f "*) continue ;; esac
-		[ "${kv#*=}" = y ] && build "$b" "no-$f" "CONFIG_$f=n"
+		[ "${kv#*=}" = y ] && build "$b" "no-$f" "CONFIG_$f=n" $DBG0
 	done
 	if [ "$QUICK" = 0 ]; then
 		# The board's [ci] extra configurations (a diagnostic only one board carries, with what it needs to fit)
 		builds "$b" --extra
-		build "$b" fm-minimal CONFIG_DMR=n CONFIG_USB=n CONFIG_VFO=n CONFIG_DIAG=n CONFIG_SUBTONE=n CONFIG_FONT_XL=n
+		build "$b" fm-minimal CONFIG_DMR=n CONFIG_USB=n CONFIG_VFO=n CONFIG_DIAG=n CONFIG_SUBTONE=n CONFIG_FONT_XL=n $DBG0
 	fi
 	# A switch whose parent is left out (everything that needs DMR on a board where DMR isn't written) is left out too:
 	# config/features.mk's checks name one such switch per pass, until the set passes them

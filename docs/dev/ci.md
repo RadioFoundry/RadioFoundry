@@ -199,6 +199,12 @@ one board's builds anyway. Nobody waits on the nightly, so the fewer jobs win.
 recorded and it built clean (the logs and images stay; a configuration that failed keeps its tree), so a run holds one
 tree at a time, not about 65 MB per configuration. `RFOUNDRY_CI_PRUNE=0` keeps them all.
 
+The configurations nobody debugs or stack-checks build with `DEBUG_INFO=-g0` instead of the default `-g3`: each switch
+off alone, `fm-minimal`, the build option values and the `[ci]` extras. These are the `--matrix` builds, and the option
+value and extra builds that `--quick` also makes. The image is byte-identical (the debug level doesn't change code
+generation or diagnostics) and the compile takes about 14 % less CPU. The default and maximal configurations keep `-g3`:
+they carry the static stack check, and their ELF is the one people debug.
+
 **Only when something changed.** A successful run saves a cache entry named `nightly-ok-<commit>` that holds its
 commit. A scheduled run restores the newest such entry and diffs the default branch against that commit:
 
