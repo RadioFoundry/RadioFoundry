@@ -5698,11 +5698,6 @@ msgid "Data"
 msgstr "Datos"
 
 #: core/ui/ui_screens.c
-msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
-msgid "Squelch open"
-msgstr "Squelch abierto"
-
-#: core/ui/ui_screens.c
 msgctxt "STATE_RECEIVING"
 msgid "Receiving"
 msgstr "Recibiendo"
@@ -5711,6 +5706,11 @@ msgstr "Recibiendo"
 msgctxt "DSTAR_HINT_ACTIONS"
 msgid "# D-STAR  PTT replies"
 msgstr "# D-STAR  PTT responde"
+
+#: core/ui/ui_screens.c
+msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
+msgid "Squelch open"
+msgstr "Squelch abierto"
 
 #: core/ui/ui_screens.c
 msgctxt "STATE_SENDING"
