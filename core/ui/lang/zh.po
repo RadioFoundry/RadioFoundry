@@ -4846,8 +4846,8 @@ msgstr "正在注册"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_PHASE2"
-msgid "Phase 2 call skipped"
-msgstr "跳过 Phase 2 呼叫"
+msgid "{Phase 2 call skipped|Phase 2 skipped}"
+msgstr "{跳过 Phase 2 呼叫|跳过 Phase 2}"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_CONTROL"

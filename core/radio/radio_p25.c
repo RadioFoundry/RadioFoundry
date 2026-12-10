@@ -453,6 +453,7 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 	c->hold_ms = (uint32_t)l->sys.hold_s * 1000u;	// 0: no hold
 	t->nogo_kept = false;
 	t->tdma_seen = 0;	// the follower's counts start again
+	t->t_tdma = (uint16_t)((hal_millis() >> 6) - 0x8000u);	// no Phase 2 call skipped yet
 	if (nogo_full)
 		c->flags |= P25_FOLLOW_BLOCKED;
 	for (uint8_t i = 0; i < c->ncc; i++)
@@ -467,7 +468,8 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 	cfg->trunk = true;
 }
 
-#define RADIO_P25_PHASE2_MS	3000	// a skipped Phase 2 call stays on the screen this long after its last grant
+// A skipped Phase 2 call stays on the screen this long after its last grant, in t_tdma's 64 ms steps
+#define RADIO_P25_PHASE2_STEPS	((3000 + 63) / 64)
 
 // Radio task: a retune the follower asked is carried out (the receiver, the engine's squelch for a group call, the
 // engine told), then the follower is told and ticked. From begin and every tick
@@ -523,6 +525,9 @@ static void trunk_service(p25_mem_t *m)
 	if ((uint8_t)tview.v.tdma != t->tdma_seen) {
 		t->tdma_seen = (uint8_t)tview.v.tdma;
 		t->t_tdma = (uint16_t)(now >> 6);
+	} else if ((uint16_t)((now >> 6) - t->t_tdma) >= RADIO_P25_PHASE2_STEPS) {
+		// Expired: held half the range back, so the 16-bit stamp never wraps round to look recent (every 70 min)
+		t->t_tdma = (uint16_t)((now >> 6) - 0x8000u);
 	}
 	if (tview.v.reg == P25_REG_BLOCKED && !t->nogo_kept)
 		nogo_keep(t);
@@ -892,9 +897,10 @@ bool radio_p25_poll(radio_p25_view_t *v)
 		n.treg = tview.v.reg;
 		n.treq = tview.v.req;
 		n.twhy = twhy;
-		// Grants and updates of a Phase 2 call repeat while it lasts: the notice stays that long, then a moment
-		n.phase2 = n.trunk == RADIO_P25_TRUNK_CONTROL && tview.v.refused == P25_REFUSE_TDMA &&
-			   (uint16_t)((hal_millis() >> 6) - mem->trunk.t_tdma) < RADIO_P25_PHASE2_MS / 64;
+		// Grants and updates of a Phase 2 call repeat while it lasts: the notice stays that long, then a moment. Not
+		// the view's last refusal: another wanted call refused for another reason would make the notice flicker
+		n.phase2 = n.trunk == RADIO_P25_TRUNK_CONTROL &&
+			   (uint16_t)((hal_millis() >> 6) - mem->trunk.t_tdma) < RADIO_P25_PHASE2_STEPS;
 		// On the voice channel before the call's fields are in: the grant's
 		if (n.trunk == RADIO_P25_TRUNK_VOICE && !ev.rx_active) {
 			n.dst = tview.v.unit_call ? tview.v.dst : tview.v.tg;
