@@ -18,9 +18,9 @@ Each fact is in one file. A value another file already holds is derived from it,
 |---|---|
 | `boards/<id>/board.toml` | Identity, status, build option text, CI extras, flashing family, bootloader and stub data, codec route, the site's data |
 | `platform/<p>/platform.toml` | ISA, CPU, toolchain, platform stubs, flash base, sector geometries, codec symbols |
-| `boards/<id>/board.mk` | `PLATFORM`, `APP_BASE` (the image address), `HSE_VALUE` (the crystal, for the STM32F4 stub), `BOOT_*`, `BOARD_DIRS`, `BUILD_OPTIONS` and each option's `<NAME>_VALUES`, read with `make print-vars` so the board's and the platform's `config.mk` and their conditionals count. `LDSCRIPT` defaults to `memory.ld`. `BOARD_HWOPTS := y` on a board with hardware options (`board_t.hwopts`, `hal/hal_hwopt.h`: the others build none of that code) is for the build alone: the registry doesn't read it |
+| `boards/<id>/board.mk` | `PLATFORM`, `APP_BASE` (the image address), `HSE_VALUE` (the crystal, for the STM32F4 stub), `BOOT_*`, `BOARD_DIRS`, `BUILD_OPTIONS` and each option's `<NAME>_VALUES`, read with `make print-vars` so the board's and the platform's `config.mk` and their conditionals count. `LDSCRIPT` defaults to `memory.ld`. `BOARD_HWOPTS := y` on a board with hardware options (`board_t.hwopts`, `hal/hal_hwopt.h`: the others build none of that code) is for the build alone: the registry doesn't read it. The hardware traits (`BOARD_PACKET_MODEM`, `BOARD_SLOPE_TAP`, `BOARD_VOLUME_B`, `BOARD_TEMP`, `hal/hal_traits.h`, [build-config.md](../build-config.md)) work the same way |
 | `boards/<id>/memory.ld` | The application region (`MEMORY FLASH`, from `__app_start`) and the codec symbols (`__codec_*`). Every `*.ld` in the board directory is read for the codec symbols |
-| `boards/<id>/*.c` | The `board_t` `.name` values: the names the debug link reports |
+| `boards/<id>/*.c` | The `board_t` `.name` values: the names the debug link reports. `.name = BOARD_T_NAME` takes the name from `board.mk`'s `BOARD_T_NAME`, so two boards that build one `board_t` (`part_of`) each report their own |
 | `boards/<id>/pins.h` | The pins the stub uses: the power latch and key (HR_C7000), the SPI flash's `PIN_FLASH_SCK`, `_MISO`, `_MOSI`, `_CS` and the `idle_cs` pins (STM32F4), each as `GPIOx, GPIO_PIN_n` on STM32F4 |
 
 Derived values:
@@ -54,9 +54,11 @@ neighbor on the same platform.
 | `also` | list of strings | The same radio sold under other names |
 | `kind` | `handheld` or `mobile` | |
 | `aprs_tocall` | one character, `1`-`9` or `A`-`Z` | The sixth character of the radio's APRS tocall `APRDF?` ([aprs.md](../spec/aprs.md) 4.2). Unique, except that a `part_of` board has its radio's; `0` is the host tests'. Never change or reuse one: it is meant to name the radio's model in the device identifier list |
-| `part_of` | string, optional | The radio this board is a second SoC of. The generated tables and the site list only that radio, which flashes this board through its own stub (`[flash.stub] bridge`). The board keeps no codeplug and draws no screen, so the flash map and frame buffer checks are the radio's |
+| `part_of` | string, optional | The radio this board is part of: a second SoC of the radio (`[flash.stub] bridge`), or another build of the same radio (with `variant_of`). The generated tables and the site list only that radio. A second SoC is flashed through the radio's own stub, keeps no codeplug and draws no screen, so the flash map and frame buffer checks are the radio's |
 | `debuglink_aliases` | list, optional | Names older firmware reported on the debug link |
 | `looks` | list of tables, optional | Other bodies the board ships in that look too different to share its picture: `{ id, name, also }`. Each is its own radio card on the site, drawn in `site/static/img/radios/src/<id>-<look id>.svg` (the site build refuses a missing drawing), and links to the board's page. `name` and every entry of `also` (the radios in that body) must be in the board's `also`; the board's own card lists the rest |
+| `variant_of` | string, optional | The board whose radio this board's image is one hardware variant of (its `runs.board` names this board). Only that board is listed on the site, in the README and in the manual's index. The web flasher reads what differs per board from the card (`variant_boards` in `radios.json`: id, flash entry, switches) and switches to it once the variant is picked or detected, or once a running radio reports one of this board's debug link names (Update, Detect Radio). The pick stays with the card (Back to the radio list and the same card again) and goes when another card is picked. A pick or detection at an install's Connect step that changes the board returns to the build step, so the image is built again. Those names are never the card's `debuglink_aliases` |
+| `iddb_small` | string, optional | Why the DMR ID database's room (area 1 and area 2 up to the flash map's `openfw_end`, [iddb-compact.md](../spec/iddb-compact.md) 2) is under half the data memory and under 16 MB. `check` refuses such a board without a reason, and a reason on a board whose room is large enough. Checked before a release: a radio isn't held to a database far smaller than its memory |
 
 ### [docs]
 
@@ -138,6 +140,7 @@ to the build directory and the image: `make BOARD=<id> BAND=vhf` writes `build/<
 | `family` | The flashing route, by protocol: `usb-dfu`, `serial-loader` or `serial-iap` |
 | `keep_codec` | True when an update leaves the codec in place |
 | `sectors` | Optional: a geometry of the platform other than its `default_sectors` |
+| `restore_end` | Optional: where a restored original firmware may end, when it is larger than `flash_end`; defaults to `flash_end` |
 | `stock_download` | Optional: where the stock firmware can be downloaded |
 | `stock_versions` | The stock versions the tools know |
 | `backup` | `{ stock, rfoundry, spi_size }`: what a backup reads from stock firmware and from RadioFoundry (`none` or `full`), and the SPI flash size |
@@ -199,12 +202,14 @@ original firmware's or the bootloader's DFU device before an install (`origbacku
 | `loader_spi` | The SPI bytes the bootloader reads |
 
 `[flash.stub]` (a board on a platform with `board_stub`): `id` (the board id the stub echoes, unique per stub; 0xFE is reserved for the stub tools' test profiles) and
-`tested` (flashed through the stub on a radio), then the keys the platform's `board_stub` names:
+`tested` (flashed through the stub on a radio), then the keys the platform's `board_stub` names. The `f4stub` tool serves
+all of its targets; the platform's `stubs` entry says which stub a board's record is for:
 
 | Platform stub | Required | Optional |
 |---|---|---|
 | `stubtool` (HR_C7000) | `hold_power` (the stub drives the power latch), `progmem` (program flash size), `calibration` | `stock_console` (the original firmware answers a console the web flasher reads), `read_rate`, `uart` (the UART the stub answers on before CONFIG), `bridge` (reached through the main SoC's stub, for a `part_of` board: `uart`, the main SoC's UART to it, and `mux`, `[address, bits]` set in that word to give the UART its pins), `nand` (SPI NAND the build has no driver for), `write_test` (the data flash offset of the 16 KB `--write-test` erases and programs; the check refuses one that overlaps the flash map, a protected region or the chip's end, or a NAND. Without it the tool writes no data flash), `rom_entry` (the boot ROM starts the application itself: the flag sector at program flash 0 names this entry) |
 | `f4stub` (STM32F4) | `spi = { bus, mode, hz }` (the SPI flash's bus 1-3, SPI mode 0-3, fastest clock) | `idle_cs` (up to two `pins.h` names of other chip selects on that bus, held high) |
+| `f4stub` (GD32F30x, AT32F43x) | none: the record is the board id and the application base, from the linker script | none |
 
 A key of another platform's stub fails the check.
 

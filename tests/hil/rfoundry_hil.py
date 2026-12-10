@@ -256,6 +256,7 @@ SKIP_KINDS = {
     "opt_in": "an opt-in option was not given (an --allow-* flag, a frequency, a file, a second radio)",
     "bench": "the radio, the SDR bench or the test host's tools (a program, git history) are missing, unreachable or busy",
     "other_board": "a board-specific test on another board",
+    "inconclusive": "the result sits between the pass and fail limits, where the bench receiver's own noise can explain it",
 }
 
 
@@ -1237,6 +1238,14 @@ def host_network(radio, own_id, timeout=30.0):
         yield link
 
 
+def scan_calls(kind, zone_size, calls=4):
+    """How many bench calls a scan test sends before it gives up: calls for dual watch (two channels); for a zone scan
+    enough more that they span several passes over the zone. With nothing heard a pass takes about 150 ms per
+    channel (RADIO_SCAN_DWELL_MS plus the retune), and a test call is on air about 1.5 s of every 12 s, so one call
+    per four channels."""
+    return calls if kind == "dual" else max(calls, zone_size // 4)
+
+
 def counter_deltas(before, after, keys):
     return {k: after.get(k, 0) - before.get(k, 0) for k in keys}
 
@@ -1308,6 +1317,20 @@ class SdrBench:
         """The longest single key-up the TX board allows (its info's tx.max_key_s), at most want s"""
         limit = (self._api_info().get("tx") or {}).get("max_key_s")
         return float(want) if limit is None else min(float(want), float(limit))
+
+    def fit_speech(self, path, headers=8, terminators=3):
+        """A voice call's AMBE file (9-byte frames) cut to the whole superframes that fit one key-up of this bench
+        (max_key_s) with the headers and terminators: (file, frames), path itself when the speech fits. The cut copy
+        is a temporary file. A call past max_key_s would be cut short on the air"""
+        import tempfile
+        frames = os.path.getsize(path) // 9
+        room = int((self.max_key_s(1e9) - (headers + terminators) * 0.06) / 0.36) * 18
+        if frames <= room:
+            return path, frames
+        out = os.path.join(tempfile.mkdtemp(prefix="hil-speech-"), os.path.basename(path))
+        with open(path, "rb") as f, open(out, "wb") as g:
+            g.write(f.read(room * 9))
+        return out, room
 
     def hears_while_keyed(self):
         """True when the receive board decodes while the TX board keys: a second board, or one board that runs duplex
@@ -1682,16 +1705,17 @@ class SdrBench:
         self._run_dirs = []
 
     # ── the bench modem ──
-    def transmit(self, args, freq, cc, timeout=300, expect_s=None, background=False):
+    def transmit(self, args, freq, cc, timeout=300, expect_s=None, background=False, key_s=None):
         """A bench_tx job with args (a string) on freq (MHz) / cc, which the board builds and sends (a --listen-after
         listens on its receiver); returns its JSON records. Needs the lease and --allow-rf. expect_s: about how long
         it keys up. No --power: the board's own level, unless --bench-api-level gives one. background: return the
-        job once it started (wait() / kill() it; the lease's end kills it too)."""
+        job once it started (wait() / kill() it; the lease's end kills it too). key_s: the longest single key-up,
+        refused here when past the board's max_key_s (the board would cut the transmission short)."""
         if not self.allow_rf:
             raise RigError("the bench transmitter keys up: needs --allow-rf")
         self._tx_check(freq)
         self._need_lease()
-        p = self._api_job("bench_tx", f"--freq {freq} --cc {cc} {args}", expect_s)
+        p = self._api_job("bench_tx", f"--freq {freq} --cc {cc} {args}", expect_s, key_s=key_s)
         if background:
             return p
         try:
@@ -1754,9 +1778,12 @@ class SdrBench:
             a += f" --family {family}"
         if lead_ms:
             a += f" --lead-ms {int(lead_ms)} --lead carrier"
+        if ambe and not offset_sweep and os.path.isfile(ambe):
+            superframes = -(-(os.path.getsize(ambe) // 9) // 18)   # the file's frames, padded to superframes
         bursts = (0 if late is not None else headers) + 6 * superframes + terminators
-        expect_s = calls * (bursts * 0.06 + lead_ms / 1000) + (calls - 1) * gap_ms / 1000
-        return self.transmit(a, freq, cc, expect_s=expect_s, background=background)
+        key_s = bursts * 0.06 + lead_ms / 1000
+        expect_s = calls * key_s + (calls - 1) * gap_ms / 1000
+        return self.transmit(a, freq, cc, expect_s=expect_s, background=background, key_s=key_s)
 
     def csbk(self, freq, cc, dst, opcode=None, fid=0, octet3=0, src=None, count=4, listen_after=0):
         """A preamble CSBK train, then optionally one CSBK (a bench_tx csbk job); listen_after: then listen that many
