@@ -119,6 +119,7 @@ typedef struct {
 	// Here, in the byte before auto_lock_s that was padding: the radio with the least RAM has none to spare in its
 	// maximal build
 	bool label_first;	// Home's talk line: the talkgroup's name before its number (Settings > Display, a side key)
+	bool em_quiet;		// Alert Silent: the emergency bar in the hint row's colors, not red (in the next padding byte)
 	uint16_t auto_lock_s;	// lock the keys after this long without a key press, 0 = never (Settings > Keys)
 	bool alias_show;	// show received talker aliases (Settings > Talk & listen)
 	bool ptt_locked;	// PTT works while the keys are locked (Settings > Privacy)
@@ -136,7 +137,6 @@ typedef struct {
 	uint16_t unread;	// unread messages
 	const char *home_hint;	// the hint for Home's idle state, built from the board's keys ("OK Menu *Quick #Joe")
 	const char *em_bar;	// our emergency is on: Home's hint row is a red bar saying so and how to end it, else NULL
-	bool em_quiet;		// Alert Silent: the bar in the hint row's colors, not red
 	ui_banner_t banner;
 #if CONFIG_DUAL_WATCH
 	ui_dual_t dual;

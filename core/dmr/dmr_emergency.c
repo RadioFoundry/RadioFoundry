@@ -48,7 +48,7 @@ static volatile uint8_t result;
 
 // Requests from other tasks
 static struct {
-	bool start, cancel, dismiss, settings, mic_off;
+	bool start : 1, cancel : 1, dismiss : 1, settings : 1, mic_off : 1;	// one byte: all under the lock
 	dmr_emergency_settings_t set;
 } mbox;
 

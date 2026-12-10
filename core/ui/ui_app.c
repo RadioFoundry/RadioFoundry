@@ -1989,9 +1989,11 @@ static struct {
 	uint8_t hold_s;		// Settings > Keys > Emergency: Hold
 	uint8_t secs;		// the seconds left last signalled
 	uint8_t done;		// DMR_EM_RESULT_*
-	bool key_off, silent;	// ... Key Off, Alert Silent
-	bool holding, cancel, alarm, private_call, drop_press, back_armed;
-	bool timed;		// t0 set (at the first tick after the LONG: the key's time can be a wait old)
+	// One bit each (RAM: the radio with the least has none to spare); private_call is a whole bool, its address is taken
+	bool key_off : 1, silent : 1;	// ... Key Off, Alert Silent
+	bool holding : 1, cancel : 1, alarm : 1, drop_press : 1, back_armed : 1;
+	bool timed : 1;		// t0 set (at the first tick after the LONG: the key's time can be a wait old)
+	bool private_call;
 	char name[CODEPLUG_NAME_LEN + 1];
 } em;
 
