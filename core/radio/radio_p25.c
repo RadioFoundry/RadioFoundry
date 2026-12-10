@@ -43,6 +43,8 @@ typedef struct {
 	bool ptt, talk_end;
 	uint8_t ptt_seq, ptt_done;
 	bool nogo_kept;			// this system's control channels are in nogo_hz
+	uint8_t tdma_seen;		// the follower's TDMA refusal count (low byte) last seen
+	uint16_t t_tdma;		// ... when it last moved: hal_millis() in 64 ms steps
 } p25_trunk_t;
 _Static_assert(P25_CP_IDEN_MAX == P25_FOLLOW_IDENS, "one identifier plan size");
 _Static_assert(RADIO_P25_TRUNK_HUNT == P25_FOLLOW_HUNT && RADIO_P25_TRUNK_CONTROL == P25_FOLLOW_CONTROL &&
@@ -450,6 +452,7 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 	c->iden = t->iden;
 	c->hold_ms = (uint32_t)l->sys.hold_s * 1000u;	// 0: no hold
 	t->nogo_kept = false;
+	t->tdma_seen = 0;	// the follower's counts start again
 	if (nogo_full)
 		c->flags |= P25_FOLLOW_BLOCKED;
 	for (uint8_t i = 0; i < c->ncc; i++)
@@ -463,6 +466,8 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 	talk_lc(&cfg->tx_lc, false, l->talk_group);
 	cfg->trunk = true;
 }
+
+#define RADIO_P25_PHASE2_MS	3000	// a skipped Phase 2 call stays on the screen this long after its last grant
 
 // Radio task: a retune the follower asked is carried out (the receiver, the engine's squelch for a group call, the
 // engine told), then the follower is told and ticked. From begin and every tick
@@ -515,6 +520,10 @@ static void trunk_service(p25_mem_t *m)
 	p25_follow_view(&t->f, &tview.v);
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	tview.seq++;
+	if ((uint8_t)tview.v.tdma != t->tdma_seen) {
+		t->tdma_seen = (uint8_t)tview.v.tdma;
+		t->t_tdma = (uint16_t)(now >> 6);
+	}
 	if (tview.v.reg == P25_REG_BLOCKED && !t->nogo_kept)
 		nogo_keep(t);
 }
@@ -883,6 +892,9 @@ bool radio_p25_poll(radio_p25_view_t *v)
 		n.treg = tview.v.reg;
 		n.treq = tview.v.req;
 		n.twhy = twhy;
+		// Grants and updates of a Phase 2 call repeat while it lasts: the notice stays that long, then a moment
+		n.phase2 = n.trunk == RADIO_P25_TRUNK_CONTROL && tview.v.refused == P25_REFUSE_TDMA &&
+			   (uint16_t)((hal_millis() >> 6) - mem->trunk.t_tdma) < RADIO_P25_PHASE2_MS / 64;
 		// On the voice channel before the call's fields are in: the grant's
 		if (n.trunk == RADIO_P25_TRUNK_VOICE && !ev.rx_active) {
 			n.dst = tview.v.unit_call ? tview.v.dst : tview.v.tg;
