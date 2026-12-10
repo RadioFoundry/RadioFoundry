@@ -224,14 +224,21 @@ same call is back, that takes one superframe instead of two, and it counts as on
 
 ## 5. Privacy
 
-Basic privacy (`CONFIG_DMR_PRIVACY`): Motorola BP (key 1-255) and Anytone 16-bit BP (`dmrPrivacy.c`). The keystream
+Basic privacy (`CONFIG_DMR_PRIVACY`): Motorola BP (key 1-255), Anytone 16-bit BP (key 0-65535) and the Kenwood 15-bit
+Digital Bit Scrambler (key 1-32767) (`dmrPrivacy.c`). The keystream
 is XORed onto the 49 AMBE+2 parameter bits of each frame by superframe position: on TX as the burst is queued (the
 encoder's bits as they are), on RX before the voice sink (after the FEC decode, `core/dmr/ambe/ambeFec.c`). With a key
 loaded our calls carry FID 0x10 and the privacy service option (0x40), and received calls with the privacy service
 option are descrambled. Without a key such bursts are never played; they count as `rx_enc_dropped`.
 
-The same key covers packet data where its scheme defines a data form (Motorola BP encrypts it, Anytone BP blocks
-data TX): [dmr-data.md](dmr-data.md) 13.
+The Kenwood scrambler (NX-series radios, RadioFoundry issue #1034) is the NXDN TS 1-D 15-bit scrambler (the same LFSR
+as `core/nxdn/nxdn_scramble.c`) applied to DMR, as DSD-FME decodes it (lwvmobile/dsd-fme#303). The 15-bit LFSR restarts
+at the key each superframe; frame f (0-17 across bursts A-F) takes its keystream from offset `f*49`, so a lost burst
+never shifts the next. A wrong key gives scrambled audio rather than an error, and no packet-data form is defined
+(voice only, data blocked as for Anytone BP).
+
+The same key covers packet data where its scheme defines a data form (Motorola BP encrypts it, Anytone BP and the
+Kenwood scrambler block data TX): [dmr-data.md](dmr-data.md) 13.
 
 The key is set over the debug link (RADIO op 19, `radio_req_dmr_privacy`). The radio core saves it in settings slot 1
 and loads the active slot at boot (`settings-store.md` 3.1); the open-firmware codeplug has no key storage, so qdmr can't
