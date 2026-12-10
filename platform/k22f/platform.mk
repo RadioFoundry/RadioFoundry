@@ -44,4 +44,8 @@ PLATFORM_3P_SRC := $(RTOS)/tasks.c $(RTOS)/queue.c $(RTOS)/list.c $(RTOS)/timers
 	$(if $(filter y,$(CONFIG_USB)),$(TUSB_SRC))
 
 # The image starts with the vector table (startup.c, .isr_vector)
+# A host's CLEAR_FEATURE(HALT) goes through the platform (usb.c): TinyUSB drops the transfer in flight otherwise
 LDSPECS := --specs=nano.specs --specs=nosys.specs -Wl,--no-warn-rwx-segments
+ifeq ($(CONFIG_USB),y)
+LDSPECS += -Wl,--wrap=dcd_edpt_clear_stall
+endif

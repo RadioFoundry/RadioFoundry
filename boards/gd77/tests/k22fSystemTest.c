@@ -10,6 +10,7 @@
 #include "ftfa_math.h"
 #include "periph_math.h"
 #include "k22f_mux.h"
+#include "k22f_usb_regs.h"
 #include "clock_gd77.h"
 #include "pin_table.h"
 #include "bus_cfg.h"
@@ -167,6 +168,19 @@ static void mux_table(void)
 	CHECK(!k22f_mux_allowed(K22F_PIN(K22F_PORT_E, 4), 2, K22F_FN_SPI1_SCK));	// PTE4..6: chip selects only
 }
 
+// A transfer taken back by CLEAR_FEATURE(HALT) goes out again only when the controller hadn't done it
+static void usb_unsent(void)
+{
+	uint32_t armed = k22f_usb_bd_word(41, true, true);
+	CHECK(k22f_usb_bd_unsent(armed, armed & ~(USB_BD_OWN | USB_BD_DATA1)));
+	CHECK(!k22f_usb_bd_unsent(armed & ~USB_BD_OWN, armed & ~USB_BD_OWN));	// none waiting
+	CHECK(!k22f_usb_bd_unsent(armed, (41u << USB_BD_BC_SHIFT) | (0x9u << 2)));	// sent meanwhile: IN's PID
+	CHECK(!k22f_usb_bd_unsent(armed, (41u << USB_BD_BC_SHIFT) | (0x1u << 2)));	// received meanwhile: OUT's
+	CHECK(!k22f_usb_bd_unsent(armed, armed));				// never taken back
+	uint32_t stalled = USB_BD_OWN | USB_BD_DTS | USB_BD_STALL;
+	CHECK(!k22f_usb_bd_unsent(stalled, USB_BD_DTS));
+}
+
 static void board_choices(void)
 {
 	gd77_bus_cfg_t c[GD77_BUS_COUNT];
@@ -194,6 +208,7 @@ int main(void)
 	dspi_delays();
 	pwm();
 	mux_table();
+	usb_unsent();
 	board_choices();
 	if (failures) {
 		printf("k22fSystemTest: %d failures\n", failures);

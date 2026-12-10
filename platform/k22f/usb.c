@@ -7,6 +7,7 @@
 #include "config.h"
 #if CONFIG_USB	// the whole file
 #include "platform.h"
+#include "k22f_usb_regs.h"
 #include "usb/usb_port.h"
 #include "tusb.h"
 
@@ -50,6 +51,7 @@ bool k22f_usb_trim_error(void)
 // went off, the stack still counted as running, so the next tusb_init did nothing and a reattach (usb_device.c) left
 // the radio off the bus for good (bench radio, 2026-12-08). This one stops the controller as a reset leaves it; the
 // stack's tud_deinit has already masked its interrupt, and dcd_init sets it up again from here
+#define EP_STATES		1024u	// TinyUSB's dcd_data_t: the table shares its space with uint16_t bda[512]
 #define USB0_USBTRC0		K22F_REG8(USB0_BASE + 0x10C)
 #define USB_USBTRC0_USBRESET	0x80u
 
@@ -66,7 +68,7 @@ bool dcd_deinit(uint8_t rhport)
 }
 
 // The stuck-IN snapshot (usb_port.h): the buffer descriptor table (where BDT_PAGE1-3 point; TinyUSB's ci_fs driver
-// keeps its endpoint states right after it, 8 bytes each by [endpoint][out, in]) for endpoint 1 both ways, then the
+// keeps its endpoint states EP_STATES after it, 8 bytes each by [endpoint][out, in]) for endpoint 1 both ways, then the
 // controller's registers. Words: IN even head, addr, IN odd head, addr, IN state, IN length | remaining << 16, OUT
 // even head, OUT odd head, OUT state, OUT length | remaining << 16, ENDPT1, CTL, STAT, ISTAT | INTEN << 8 | ERRSTAT
 // << 16, the USB0 interrupt's NVIC enable | pending << 1
@@ -78,7 +80,7 @@ uint8_t usb_port_snapshot(uint32_t *out, uint8_t max)
 	const uintptr_t bdt = ((uintptr_t)(USB0_BDTPAGE1 & 0xFEu) << 8) | ((uintptr_t)USB0_BDTPAGE2 << 16) |
 			      ((uintptr_t)USB0_BDTPAGE3 << 24);
 	const volatile uint32_t *b = (const volatile uint32_t *)bdt;
-	const volatile uint32_t *ep = (const volatile uint32_t *)(bdt + 512u);
+	const volatile uint32_t *ep = (const volatile uint32_t *)(bdt + EP_STATES);
 	uint32_t s = k22f_irq_save();
 	out[0] = b[12];		// bdt[1][IN][even]: (1 * 2 + 1) * 2 descriptors of 2 words in
 	out[1] = b[13];
@@ -97,6 +99,31 @@ uint8_t usb_port_snapshot(uint32_t *out, uint8_t max)
 	out[14] = (uint32_t)NVIC_GetEnableIRQ(USB0_IRQn) | ((uint32_t)NVIC_GetPendingIRQ(USB0_IRQn) << 1);
 	k22f_irq_restore(s);
 	return 15;
+}
+
+// A host that saw three bad packets in a row halts the endpoint on its side and sends CLEAR_FEATURE(HALT), with our
+// transfer still waiting in the controller. TinyUSB's ci_fs driver then takes the descriptor back and the stack clears
+// its busy flag, but nothing reports the transfer done and its claim on the endpoint stays: nothing more goes out (or
+// comes in) until the stack is started again. Seen as lost answers after some 20000 requests in a row on a bench radio
+// (2026-12-11; both IN descriptors idle, the transmit FIFO full). So a transfer that was still waiting is handed to the
+// controller again, from DATA0 as the request asks; its completion then clears the claim
+void __real_dcd_edpt_clear_stall(uint8_t rhport, uint8_t ep_addr);
+void __wrap_dcd_edpt_clear_stall(uint8_t rhport, uint8_t ep_addr);
+void __wrap_dcd_edpt_clear_stall(uint8_t rhport, uint8_t ep_addr)
+{
+	const uintptr_t bdt = ((uintptr_t)(USB0_BDTPAGE1 & 0xFEu) << 8) | ((uintptr_t)USB0_BDTPAGE2 << 16) |
+			      ((uintptr_t)USB0_BDTPAGE3 << 24);
+	const uint32_t ep = ((uint32_t)(ep_addr & 0xFu) << 1) | (ep_addr >> 7);
+	uint32_t s = k22f_irq_save();
+	const uint32_t odd = (*(const volatile uint32_t *)(bdt + EP_STATES + ep * 8u) >> 16) & 1u;
+	volatile uint32_t *bd = (volatile uint32_t *)(bdt + ep * 16u + odd * 8u);
+	const uint32_t before = *bd;
+	__real_dcd_edpt_clear_stall(rhport, ep_addr);
+	const uint32_t after = *bd;
+	if (k22f_usb_bd_unsent(before, after)) {
+		*bd = after | USB_BD_OWN;
+	}
+	k22f_irq_restore(s);
 }
 
 void USB0_IRQHandler(void)

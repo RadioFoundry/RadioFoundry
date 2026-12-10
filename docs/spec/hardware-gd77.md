@@ -703,6 +703,11 @@ The selector the USB clock uses (PLLFLLSEL) also feeds the I2S master clock, whi
 HR_C6000 drives the I2S clocks (section 8). The clock switch at start-up leaves the selector alone once USB has it.
 The radio's own update mode (section 10) is a different USB device, from the bootloader.
 
+A long run of debug link requests lost an answer after some 20000 of them, and no more came until the port was held open
+for 3 s, when the stack starts again by itself (R, 2026-12-11). The registers kept at that moment fit a host that
+halted the endpoint after bad packets and cleared it: TinyUSB then drops the packet in flight and keeps the endpoint
+claimed. `platform/k22f/usb.c` hands such a packet to the controller again (unverified).
+
 ## 14. Debug link board view
 
 The debug link's `board` view section ([debuglink.md](debuglink.md) 3.7, section 23) carries the readings a first
