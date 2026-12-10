@@ -729,3 +729,35 @@ export class FakeRadio {
 	}
 }
 
+
+// A radio running RadioFoundry that answers the debug link's VERSION alone, as the board named `name`, and refuses every
+// other command as a build without it does (status 1): what the page needs to recognize a radio it has no fuller
+// simulation for (the practice Update of an AnyTone radio, which then goes on through its update mode), and the page's
+// tests. answer(bytes) is what the radio sends back; stream() is a link.js stream to it
+export class FakeVersionRadio {
+	constructor(name, { git = "1a2b3c4d", preset = "full" } = {}) {
+		Object.assign(this, { name, git, preset });
+		this.asked = [];	// the commands received, in order
+	}
+
+	answer(req) {
+		return concat(...parseFrames(req).map((f) => {
+			this.asked.push(f.cmd);
+			if (f.cmd !== 0x02) return frame(f.cmd | 0x80, f.seq, new Uint8Array([1]));
+			const text = `proto=1\ngit=${this.git}\nboard=${this.name}\nfeatures=FM,DMR\ndisplay=160x128x16\npreset=${this.preset}\noff=\n`;
+			return frame(0x82, f.seq, concat(new Uint8Array([0]), new TextEncoder().encode(text)));
+		}), new Uint8Array(0));
+	}
+
+	stream() {
+		const radio = this;
+		const s = {
+			buf: new Uint8Array(0),
+			clear() { s.buf = new Uint8Array(0); },
+			take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
+			async write(data) { s.buf = concat(s.buf, radio.answer(data)); },
+			async close() {},
+		};
+		return s;
+	}
+}

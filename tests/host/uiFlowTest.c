@@ -403,6 +403,16 @@ static const flow_t flows[] = {
 	  0, false },
 	{ "11 dual watch modes: DMR call", "dlvfo:438800000 dlmode:dmr quick 7 tune:a", "fmrx",
 	  "dual=1 shows=DMR_call hides=FM_signal", 0, false },
+#if CONFIG_DMR_AES
+	{ "11 dual watch modes: AES channel stays DMR", "chkind:0,aes up down quick 7", "",
+	  "dual=1 sel=A shows=DMR hides=P25 hides=NXDN", 0, false },
+	{ "11 dual watch modes: AES with worst-case channel numbers", "worst chkind:0,aes up down quick 7 tune:a", "fmrx",
+	  "dual=1 shows=DMR_call hides=P25_call hides=FM_signal", 0, false },
+	{ "11 dual watch modes: AES call stays DMR", "chkind:3,aes up down quick 7 tune:a", "fmrx",
+	  "dual=1 shows=DMR_call hides=P25_call hides=FM_signal", 0, false },
+	{ "11 dual watch modes: AES on B stays DMR", "chkind:4,aes quick 7 tune:b", "fmrx",
+	  "dual=1 sel=A shows=DMR_call hides=P25_call hides=FM_signal", 0, false },
+#endif
 #if CONFIG_AM_RX
 	{ "11 dual watch modes: AM VFO", "am dlvfo:129700000 quick 7", "", "dual=1 sel=A shows=AM shows=VFO_AM hides=VFO_FM",
 	  0, false },
@@ -486,6 +496,25 @@ static const flow_t flows[] = {
 	  "dual=1 sel=A", 0, false },
 	{ "11 dual watch talk back: # 1 goes back at once", TALK_BACK "tune:b call:9991234,91,g wait:4000", "ctx 1",
 	  "dual=1 sel=A", 2, false },
+	// Talk back with a receiver per channel (radio-features.md 2.2): the second receiver's call ends, its channel becomes
+	// the selected one so PTT answers there; each reply or call restarts the 10 s, then the selection goes back
+	{ "11 dual watch talk back, two receivers: B's call ends", "receivers:2 " TALK_BACK,
+	  "rxb:3107777,3100,g wait:300 rxbend wait:300", "dual=1 sel=B toast=Talk_back_on_B", 0, false },
+	{ "11 dual watch talk back, two receivers: PTT answers on B", "receivers:2 " TALK_BACK
+	  "rxb:3107777,3100,g wait:300 rxbend wait:300", "ptt", "dual=1 sel=B tx=1", 1, false },
+	{ "11 dual watch talk back, two receivers: back on A after 10 s", "receivers:2 " TALK_BACK
+	  "rxb:3107777,3100,g wait:300 rxbend wait:300", "wait:10500", "dual=1 sel=A", 0, false },
+	{ "11 dual watch talk back, two receivers: a reply restarts the time", "receivers:2 " TALK_BACK
+	  "rxb:3107777,3100,g wait:300 rxbend wait:300", "wait:8000 ptt wait:8000", "dual=1 sel=B tx=1", 1, false },
+	{ "11 dual watch talk back, two receivers: after the reply's 10 s, A", "receivers:2 " TALK_BACK
+	  "rxb:3107777,3100,g wait:300 rxbend wait:300", "wait:8000 ptt wait:10500", "dual=1 sel=A", 1, false },
+	{ "11 dual watch talk back, two receivers: B's next call restarts the time", "receivers:2 " TALK_BACK
+	  "rxb:3107777,3100,g wait:300 rxbend wait:300", "wait:8000 rxb:3107777,3100,g wait:1000 rxbend wait:8000",
+	  "dual=1 sel=B", 0, false },
+	{ "11 dual watch talk back, two receivers: A's call never moves PTT", "receivers:2 " TALK_BACK,
+	  "rxa:3101234,91,g wait:300 rxaend wait:300", "dual=1 sel=A", 0, false },
+	{ "11 dual watch talk back off, two receivers: B's call never moves PTT", "receivers:2 quick 7 ctx 3 5 ok",
+	  "rxb:3107777,3100,g wait:300 rxbend wait:300 ptt", "dual=1 sel=A tx=1", 1, false },
 	// A reply target lapses with its window: B's pane shows B's own talk group once the receiver has gone back to A
 	{ "11 dual watch: no stale reply target on B", "quick 7 ctx 3 5 ok wait:3000",
 	  "tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000", "dual=1 sel=A hides=World", 0, false },
@@ -631,9 +660,10 @@ static const flow_t flows[] = {
 	{ "21 discard goes back to Channels", "ok 5 ok down down down down down down down down ok back", "down ok", "screen=channels", 2, false },
 	{ "21 the name opens text entry", "ok 5 ok", "ok", "screen=text", 1, false },
 	{ "21 text entry counts the characters", "ok 5 ok", "ok", "screen=text shows=10/16 hides=010", 1, false },
+	// Long enough to wrap on the widest panel (320 pixels)
 	{ "21 a long message wraps", "5 6 3 ctx 3 down down down down ok ctx",
-	  "1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1",
-	  "screen=message-text shows=31/143 hides=1234567890123456789012345678901", 31, false },
+	  "1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7",
+	  "screen=message-text shows=47/143 hides=12345678901234567890123456789012345678901234567", 47, false },
 	// Back deletes in text entry, and leaves once the field is empty (principles 4's one exception)
 	{ "21 Back deletes in text entry", "ok 5 ok ok 4 6", "back", "screen=text shows=COUNTY_DMRG", 1, false },
 	{ "21 Back on an empty name leaves", "ok 5 ok ok", "back back back back back back back back back back back",
@@ -770,7 +800,8 @@ static const flow_t flows[] = {
 	  "freq=146000000 txfreq=146600000", 7, false },
 	{ "18 VFO split on 2 m: Up again 1 MHz", "ok 4 up ok", "quick 5 up up ok", "txfreq=147520000 shows=+1M", 5,
 	  false },
-	{ "18 VFO split: the hint says Up/Dn and the digits", "ok 4 up ok", "quick 5", "shows=Up/Dn shows=0-9", 2,
+	// Up/Dn and the typed TX frequency in every form of the hint: a wide screen's says "Type", a narrow one's "0-9"
+	{ "18 VFO split: the hint says Up/Dn and the TX frequency", "ok 4 up ok", "quick 5", "shows=Up/Dn shows=TX_freq", 2,
 	  false },
 	{ "18 VFO split: the typed TX frequency whole in the hint", "ok 4 up ok", "quick 5 1 4 7 0 2",
 	  "shows=TX_147.02 shows=<TX>", 7, false },
@@ -1623,6 +1654,20 @@ static const flow_t flows_s[] = {
 	{ "S the side key unlocks", "lockkey", "lockkey", "locked=0", 1, false },
 };
 
+// A board that locks with long Back (board.lock_on_back): its OK hold is held OK, so Home's long Back locks and unlocks
+// the keys, and long Back anywhere else still goes Home
+static const flow_t flows_lb[] = {
+	{ "B long Back on Home locks", "", "long:back", "locked=1", 1, false },
+	{ "B long Back while locked unlocks", "long:back", "long:back", "locked=0", 1, false },
+	{ "B long Back in a menu goes Home, no lock", "ok", "long:back", "screen=home locked=0", 1, false },
+};
+// The AnyTone keypad (board.text_star_space): * types a space, held it deletes; 0 starts at + (the signs printed on
+// the keys). The name is cleared with Back first, since * no longer deletes
+static const flow_t flows_ss[] = {
+	{ "T 0 starts at +", "ok 5 ok ok back back back back back back back back back back", "0", "showsraw=+_ screen=text", 1, false },
+	{ "T 0 twice is 0", "ok 5 ok ok back back back back back back back back back back", "0 0", "showsraw=0_", 2, false },
+	{ "T held * deletes", "ok 5 ok ok 4 6", "long:quick", "shows=COUNTY_DMRG screen=text", 1, false },
+};
 static void run_flow(const flow_t *f, const sim_geom_t *g, sim_map_t map, const char *mapname)
 {
 	char err[300];
@@ -2224,6 +2269,17 @@ static void volume_bar_checks(void)
 		{ "Home: in the hint row", "knob:50 knob:60", "volbar_at=bottom" },
 		{ "over Quick", "quick knob:50 knob:60", "volbar=10 screen=quick" },
 		{ "hints off: in the strip", "hints:off knob:50 knob:60", "volbar=10 volbar_at=top" },
+		// A second knob (side B's, "knobb"): both bars stacked when either turns, A over B, the side that moved marked
+		{ "one knob: one bar", "knob:50 knob:75", "volbar=12 volbar_b=-1" },
+		{ "side B's first reading: none", "knob:50 knobb:40", "volbar=-1 volbar_b=-1" },
+		{ "side B turned: both, B marked", "knob:50 knobb:40 knobb:62", "volbar=8 volbar_b=10 volbar_side=b shows=Vol wake=1" },
+		{ "side A turned: both, A marked", "knob:50 knobb:40 knob:75", "volbar=12 volbar_b=6 volbar_side=a" },
+		{ "side A turned while both show: A marked", "knob:50 knobb:40 knobb:62 knob:75", "volbar=12 volbar_b=10 volbar_side=a" },
+		{ "both gone at 3 s", "knob:50 knobb:40 knobb:62 wait:3000", "volbar=-1 volbar_b=-1 hides=Vol" },
+		{ "side B under the debug link's level", "knob:50 knobb:40 override:80 knobb:62", "volbar=13 volbar_b=10" },
+		{ "the debug link takes over while A shows: gone", "knob:50 knobb:40 knob:75 override:80", "volbar=-1 hides=Vol" },
+		{ "and while B shows: kept", "knob:50 knobb:40 knobb:62 override:80", "volbar=13 volbar_b=10" },
+		{ "both in the strip with hints off", "hints:off knob:50 knobb:40 knobb:0", "volbar_b=0 volbar_at=top" },
 	};
 	char err[300];
 	for (int g = 0; g < sim_geom_count; g++) {
@@ -2239,6 +2295,14 @@ static void volume_bar_checks(void)
 		printf("FAIL volume bar Quick 160x128 in the strip: %s\n", err);
 		fails++;
 	}
+#if CONFIG_DUAL_WATCH
+	// In dual watch side A's knob shows both too
+	if (!vol_run(sim_geom_find("160x128"), "quick 7 ctx 3 5 ok wait:3000 knob:50 knobb:40 knob:75",
+		     "volbar=12 volbar_b=6 volbar_side=a", err, sizeof err)) {
+		printf("FAIL volume bar dual watch: %s\n", err);
+		fails++;
+	}
+#endif
 	// Property: random turns and pauses against a model of the rule
 	uint32_t seed = 0x354u;
 	const sim_geom_t *g = sim_geom_find("160x128");
@@ -2469,6 +2533,7 @@ int main(void)
 		{ SIM_MAP_M, "M GD-77", "128x64" },
 		{ SIM_MAP_V, "V MD-9600 + mic", "128x64" },
 		{ SIM_MAP_K, "K 240x320", "240x320" },
+		{ SIM_MAP_K, "K 320x240", "320x240" },
 	};
 	for (size_t r = 0; r < sizeof runs / sizeof runs[0]; r++) {
 		const sim_geom_t *g = sim_geom_find(runs[r].geom);
@@ -2494,6 +2559,14 @@ int main(void)
 		run_flow(&flows_f[i], gf, SIM_MAP_F, "F few keys");
 	for (size_t i = 0; i < sizeof flows_s / sizeof flows_s[0]; i++)
 		run_flow(&flows_s[i], sim_geom_find("128x64"), SIM_MAP_S, "S side keys");
+	sim_lock_on_back(true);
+	for (size_t i = 0; i < sizeof flows_lb / sizeof flows_lb[0]; i++)
+		run_flow(&flows_lb[i], gf, SIM_MAP_K, "B lock on Back");
+	sim_lock_on_back(false);
+	sim_star_space(true);
+	for (size_t i = 0; i < sizeof flows_ss / sizeof flows_ss[0]; i++)
+		run_flow(&flows_ss[i], sim_geom_find("160x120i5"), SIM_MAP_K, "T AnyTone keypad");
+	sim_star_space(false);
 	printf("# %d flows run\n", flows_run);
 	about_checks();
 	call_screen_checks();
