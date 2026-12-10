@@ -51,8 +51,8 @@ on the radio`, any of the three. The README marks each ◐ until the board merge
 | AnyTone AT-D868UV (64 KB RAM) | GD32F303VET6 (512 KB, 64 KB RAM) (unverified) | SCT3258 with built-in AMBE+2 | AT1846S | 160x128 color | ? | none | USB CDC update mode | Planned. Follows the AT-D878UV port; needs a build that fits 64 KB RAM |
 | BTECH DMR-6X2 / DMR-6X2 PRO, Alinco DJ-MD5, Radioddity GD-AT10G | ? | ? | ? | ? | ? | yes | ? (built on the AT-D878UV / AT-D878UVII Plus, unverified, [miklor](https://miklor.com/COM/Review_DMR6X2.php)) | Planned. Follows the AT-D878UV port |
 | Anytone AT-D578UV (mobile) | GD32F303VKT6; AT32F435/437 from about mid-2022, with separate firmware | SCT3258 | 4x QA4818N / WX4818N: two receivers, two LOs; true dual receive | 160x128 color TFT, ST7735S class, 8080 bus | 2 Gbit SPI NAND, Kioxia or GigaDevice | yes, ATGM336H | Vendor update mode over the radio's USB | Testing |
-| AnyTone AT-D890UV, BTECH DA-7X2 / DA-7X2 PRO, BridgeCom Maverick / Maverick Pro | ? | ? | ? | ? | ? | yes | USB-C | In progress, #700. DA-7X2 (#639) and Maverick (#871) are the same radio |
-| AnyTone AT-D168UV / AT-D168UV PRO, Radioddity GD-168 / GD-168 PRO | ? | ? | ? | 1.77" color TFT | ? | none | USB-C | In progress, #439. GD-168 (#743) is the same radio |
+| AnyTone AT-D890UV, BTECH DA-7X2 / DA-7X2 PRO, BridgeCom Maverick / Maverick Pro | ? | ? | ? | ? | ? | yes | USB-C | In progress, #700, on the radio. Partly tested on a radio. DA-7X2 (#639) and Maverick (#871) are the same radio |
+| AnyTone AT-D168UV / AT-D168UV PRO, Radioddity GD-168 / GD-168 PRO | ? | ? | ? | 1.77" color TFT | ? | none | USB-C | In progress, #439, on the radio. Partly tested on a radio. GD-168 (#743) is the same radio |
 | Retevis RT10 (902-928 MHz) | HR_C7000 SoC (board photos) | HR_C7000 | FD6818, on a two-wire bus | none | 2 MB SPI NOR data flash, 2 MB program flash | none | the SoC's boot ROM over the UART cable | Supported ([hardware-rt10.md](hardware-rt10.md)) |
 
 ## Per-radio notes
