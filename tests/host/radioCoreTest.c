@@ -9340,6 +9340,27 @@ static void test_p25_trunk(void)
 	site.iden2 = false;
 	run(1500);
 	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
+	CHECK(!v->phase2);
+
+	// A wanted call on a TDMA (Phase 2) voice channel: not followed, and the screen says why while its grants come
+	stored_trunk.iden_set |= 1u << 3;
+	stored_trunk.iden[3] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_TDMA, .slots = 2 };
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && !v->phase2);
+	site.grant_tg = 201;
+	site.grant_ch = 0x300A;
+	run(1000);
+	CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && v->phase2);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.refused=2\np25t.refused_tg=201\n") != NULL && strstr(buf, "p25t.follows=0\n") != NULL);
+	// Another talk group's Phase 2 call is not ours: no notice once ours ends
+	site.grant_tg = 300;
+	run(3500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && !v->phase2);
+	site.grant_tg = 0;
+	stored_trunk.iden_set &= (uint16_t)~(1u << 3);
 
 	// The primary goes quiet and the site moves to its other control channel (programmed by number): found
 	site.cc_hz = TS_CC2;

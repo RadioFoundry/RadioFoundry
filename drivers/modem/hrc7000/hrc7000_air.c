@@ -394,9 +394,10 @@ AIR_ISR void hrc7000_air_isr_rftx(hrc7000_air_t *a)
 // --- Task side ---
 
 void hrc7000_air_init(hrc7000_air_t *a, hrc7000_t *dev, const hrc7000_dmr_ops_t *ops, hrc7000_air_buf_t *buf,
-		      air_softmodem_t *sm)
+		      air_softmodem_t *sm, const hal_baseband_t *tap_desc)
 {
 	memset(a, 0, sizeof(*a));
+	a->tap_desc = tap_desc;
 	a->dev = dev;
 	a->ops = ops;
 	a->buf = buf;
@@ -474,7 +475,8 @@ bool hrc7000_air_open(hrc7000_air_t *a, const air_profile_t *p, uint32_t fit, ai
 		return false;
 	}
 	if ((fit & AIR_FIT_RX) != 0
-	    && !air_softmodem_rx_open(a->sm, p, HRC7000_AIR_RATE_HZ, 0, 0, sm_out, a)) {
+	    && (!air_softmodem_rx_open(a->sm, p, HRC7000_AIR_RATE_HZ, 0, 0, sm_out, a)
+		|| (a->tap_desc != NULL && !air_softmodem_rx_path(a->sm, a->tap_desc)))) {
 		return false;
 	}
 	lock(a);

@@ -487,7 +487,7 @@
  "flash.update.from_to": "{from} → {to}",
  "flash.update.build": "Build",
  "flash.update.build_unknown": "Sconosciuta",
- "flash.update.unknown_text": "Questo firmware è troppo vecchio per dire quale build esegue. Controlla la build nel passo successivo. Parte dalla più simile, {variant}.",
+ "flash.update.unknown_text": "Controlla le funzioni nella schermata successiva. Siamo partiti da {variant}, che sembra la più simile a ciò che la tua radio ha ora. I prossimi aggiornamenti ricorderanno la tua scelta.",
  "flash.update.edit_build": "Modifica build",
  "flash.update.keep_build": "Mantieni la build della radio",
  "flash.update.new_title": "Nuove funzioni.",

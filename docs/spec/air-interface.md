@@ -138,6 +138,16 @@ A receive tap gives the deviation (a flat discriminator) or its derivative: a sl
 samples rise 6 dB an octave across its band, as an FM chip's demodulator output for a DMR baseband can. Its scale is
 never taken as known: the level is tracked.
 
+A receive path that loses the top of the band (a steep filter just past the tap's `rx_hi_hz`) smears each symbol into
+the next. The board gives its measured inverse as `rx_eq`: up to `AIR_SOFTMODEM_EQ_MAX` (8) taps at the tap's rate,
+Q14, 1 at 1 kHz, tap `rx_eq_at` time 0, the taps' magnitudes summing to under 4.0. The table stays fixed for the
+board, as `tx_eq` does for transmit.
+
+A transmit tap names its path's low end for the soft modem to undo: high-pass corners within a few milliseconds by a
+low-end filter on the symbol levels (`tx_lf`), and one first-order corner with a longer time constant (an AC-coupled
+line input) by an integrator on them (`tx_hp_dhz`), which leaks at `tx_hp_hold_dhz` so a long run of one level stays
+bounded.
+
 `air_softmodem` turns a receive tap into the receive half of a provider, for any 2- or 4-level profile the tap's
 band carries (`air_softmodem_rx_fit`: the band must reach a little past half the symbol rate and, for four levels,
 down to a hundredth of it; on a slope tap a fiftieth, from the tap's low edge or the integrator's corner, whichever
@@ -146,6 +156,8 @@ is higher).
 | Step | What |
 |---|---|
 | Integrator | slope taps only. The tap's offset comes off first (an average over 1024 samples, which starts at 16 and doubles, so a signal from the first sample is not lost while it settles), then a leaky sum: it loses 1/2^k a sample, k the power of two that puts the corner nearest `rx_slope_hz` (k = 7 at 16 kHz and 25 Hz: about 20 Hz). The sum is shifted back to 16 bits by the samples a symbol takes |
+| High-pass undo | flat taps behind a first-order high-pass (`rx_hp_hz`) only. The tap's offset comes off first, as on a slope tap, then each sample gets its leaky sum times 2 pi `rx_hp_hz` / rate added. Locked, the sum leaks near `AIR_SOFTMODEM_HP_UNDO_HZ` (5 Hz); unlocked, 8 times faster, so the noise ahead of a call leaves no wander on its first frames |
+| Equalizer | taps with `rx_eq` only, after the slope or high-pass stage: each sample is replaced by the dot product of the taps and the last `rx_eq_n` samples, newest first. The symbol times account for the `rx_eq_at` samples of delay |
 | Offset | a slow average of the input is taken off; it holds while a signal is locked |
 | Resampling | a polyphase interpolator (12 phases, 8 taps) to five samples per symbol |
 | Receive filter | an integrate and dump over one symbol for C4FM and square pulses, a shorter one otherwise. With `AIR_SOFTMODEM_NXDN_RX` (a board's `board.mk` sets it), a profile whose pulse carries the shaper (`air_profile_t.shaper`, NXDN) gets TS 1-A 3.5's filter instead: 31 taps over three symbols each side, a least-squares fit of root raised cosine 0.2 times `pi f T / sin(pi f T)`, which leaves the 3.4 pulse about 0.5% of a level of interference at 82% of the box's noise bandwidth |
