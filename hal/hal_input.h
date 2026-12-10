@@ -180,6 +180,12 @@ typedef struct {
 	// The PTT line is stuck low and only a power cycle can release it (docs/spec/gotchas.md 16.5). The core flashes the
 	// LEDs to ask for one. NULL: the board can't tell
 	bool (*ptt_line_stuck)(void);
+	// CONFIG_BT01_RF (drivers/input/bt_at/bt01_rf.h): the radio's state frame for a BT01 mic running
+	// RadioFoundry's mic firmware, from the UI task; and what it asked the radio to do, taken once: a key function
+	// (KEYFN_*, bit 8 a long press), or 0x200 | kind with *arg the value of a keypad entry (bt01_rf.h 72); 0 none.
+	// NULL: no such mic
+	void (*bt_rf_info)(const uint8_t *frame, uint16_t n);
+	uint16_t (*bt_rf_take)(uint32_t *arg);
 } hal_input_t;
 
 #endif

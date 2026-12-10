@@ -214,6 +214,13 @@ uint8_t d578uv_bt_link(uint8_t op);		// Settings > Connections > Bluetooth: sear
 void d578uv_bt_channel(const hal_bt_channel_t *ch);	// what the radio is on, for the BT01 mic (hal_input_t.bt_channel)
 uint16_t d578uv_bt_raw_read(uint8_t *out, uint16_t cap, hal_bt_raw_t *st);	// hal_input_t.bt_raw_read
 size_t d578uv_bt_bench(uint8_t sub, uint8_t arg, char *out, size_t cap);	// hal_input_t.bt_bench
+#if D578UV_BT01 && CONFIG_BT01_RF
+// RadioFoundry's frames to our own mic firmware (bt01_rf_d578uv.c, drivers/input/bt_at/bt01_rf.h)
+void d578uv_bt_rf_info(const uint8_t *f, uint16_t n);	// hal_input_t.bt_rf_info, the UI task
+uint16_t d578uv_bt_rf_take(uint32_t *arg);			// hal_input_t.bt_rf_take, the UI task
+uint16_t d578uv_bt_rf_req(const uint8_t *rq, uint16_t n, bool *rf, uint8_t *out);	// its hello and keys: a reply
+uint16_t d578uv_bt_rf_due(bool rf, uint8_t *sent, uint8_t *out);	// a new state frame for it, 0 none
+#endif
 // The diagnostics line: the module's state (bt_at_session.h), versions, the APRS board's frames, supply restarts
 typedef struct {
 	const char *state, *module, *board;

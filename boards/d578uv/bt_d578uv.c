@@ -61,6 +61,10 @@ typedef struct {
 	uint32_t rq_ms;			// its last frame other than the idle clock ask (0 none)
 	uint32_t clear_ms;		// the flip's clear again then (0 none)
 	uint8_t clears;			// how many more
+#if CONFIG_BT01_RF
+	bool rf;			// our own mic firmware (bt01_rf.h), and the state frame it last got
+	uint8_t rf_sent;
+#endif
 } bt01_path_t;
 static bt01_path_t p_bt, p_cab;
 typedef void (*bt01_out_t)(uint8_t *f, uint16_t n);
@@ -328,6 +332,9 @@ static void bt01_run(bt01_path_t *p, const bt_at_t *b, const uint8_t *rq, uint16
 		p->on = true;		// a BT01: its check is answered from here on
 		p->shown = false;
 		p->again_ms = p->key_ms = p->rq_ms = p->clear_ms = 0;
+#if CONFIG_BT01_RF
+		p->rf = false;
+#endif
 	}
 	if (req && p->on) {
 		bt01_cmd(p, rq, rq_n, now);
@@ -338,7 +345,13 @@ static void bt01_run(bt01_path_t *p, const bt_at_t *b, const uint8_t *rq, uint16
 	// The BT01 is answered during a transmission too: its PTT up and the radio's state frames go then
 	bool mic_tx = p->on && b->mic_ptt;
 	if (req && p->on) {
+#if CONFIG_BT01_RF
+		uint16_t n = d578uv_bt_rf_req(rq, rq_n, &p->rf, frame);
+		if (n == 0u)
+			n = bt01_reply(rq, rq_n, frame);
+#else
 		uint16_t n = bt01_reply(rq, rq_n, frame);
+#endif
 		if (mic_tx && n == BT01_RX_LEN && frame[0] == 0x5Au) {
 			frame[3] |= 0x01u;	// a status reply mid-transmission says transmitting too (bt01_rx_tx)
 			(void)bt01_sum(frame, (uint16_t)(n - 1u));
@@ -367,6 +380,13 @@ static void bt01_run(bt01_path_t *p, const bt_at_t *b, const uint8_t *rq, uint16
 			p->replies++;
 		}
 	}
+#if CONFIG_BT01_RF
+	if (p->on) {
+		uint16_t rn = d578uv_bt_rf_due(p->rf, &p->rf_sent, frame);
+		if (rn != 0u)
+			out(frame, rn);
+	}
+#endif
 	// The power changed since the mic's channel record: the status flip makes it ask for its channel again and redraw
 	// (bt01_link.h, bt01_status_flip). The mic's re-request records the new level, so this goes once
 	if (p->on && p->shown && p->gen != bt_ch_gen) {

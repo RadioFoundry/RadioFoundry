@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// The radio's state frame for a BT01 mic running RadioFoundry's mic firmware (drivers/input/bt_at/bt01_rf.h): every
+// field at its place and back, the sum, negative signal, frames that aren't one, and names that fill their field
+#include <stdio.h>
+#include "input/bt_at/bt01_rf.h"
+
+static int failures;
+
+#define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
+
+static void round_trip(void)
+{
+	bt01_rf_info_t in = {0}, out;
+	in.flags = BT01_RF_RX | BT01_RF_ENC | BT01_RF_DIGITAL;
+	in.rssi_dbm = -93;
+	in.supply_mv = 13105;
+	in.caller_id = 4674719u;
+	strcpy(in.badge, "AES256");
+	strcpy(in.caller, "ALPHA 1");
+	in.rx_band = 1;
+	in.dual = 3;
+	uint8_t f[BT01_RF_INFO_LEN];
+	CHECK(bt01_rf_info_frame(&in, f) == BT01_RF_INFO_LEN);
+	CHECK(f[0] == BT01_RF_INFO && f[1] == BT01_RF_VERSION && f[2] == 0x45u);
+	CHECK(f[3] == 0xA3u);				// -93 dBm
+	CHECK(f[4] == 0x31u && f[5] == 0x33u);	// 13105 mV, low byte first
+	CHECK(f[6] == 0x9Fu && f[7] == 0x54u && f[8] == 0x47u && f[9] == 0x00u);	// 4674719
+	CHECK(memcmp(f + 10, "AES256", 7) == 0 && memcmp(f + 18, "ALPHA 1", 8) == 0);
+	CHECK(f[42] == 1u && f[43] == 3u);
+	uint8_t s = 0;
+	for (unsigned k = 0; k + 1u < BT01_RF_INFO_LEN; k++) {
+		s = (uint8_t)(s + f[k]);
+	}
+	CHECK(f[BT01_RF_INFO_LEN - 1u] == s);
+	for (unsigned k = 44; k + 1u < BT01_RF_INFO_LEN; k++) {
+		CHECK(f[k] == 0u);		// spare, zero
+	}
+	memset(&out, 0x5A, sizeof out);
+	CHECK(bt01_rf_info_parse(f, BT01_RF_INFO_LEN, &out));
+	CHECK(out.flags == in.flags && out.rssi_dbm == -93 && out.supply_mv == 13105u && out.caller_id == 4674719u);
+	CHECK(strcmp(out.badge, "AES256") == 0 && strcmp(out.caller, "ALPHA 1") == 0);
+	CHECK(out.rx_band == 1u && out.dual == 3u);
+}
+
+static void not_a_frame(void)
+{
+	bt01_rf_info_t in = {0}, out;
+	uint8_t f[BT01_RF_INFO_LEN];
+	bt01_rf_info_frame(&in, f);
+	CHECK(!bt01_rf_info_parse(f, BT01_RF_INFO_LEN - 1u, &out));	// short
+	f[1] = BT01_RF_VERSION + 1u;
+	CHECK(!bt01_rf_info_parse(f, BT01_RF_INFO_LEN, &out));		// a later version
+	f[1] = BT01_RF_VERSION;
+	f[0] = BT01_RF_FN;
+	CHECK(!bt01_rf_info_parse(f, BT01_RF_INFO_LEN, &out));		// another frame
+}
+
+// Names that fill their fields come back cut by one, always ended
+static void full_names(void)
+{
+	bt01_rf_info_t in, out;
+	memset(&in, 'X', sizeof in);
+	uint8_t f[BT01_RF_INFO_LEN];
+	bt01_rf_info_frame(&in, f);
+	CHECK(bt01_rf_info_parse(f, BT01_RF_INFO_LEN, &out));
+	CHECK(strlen(out.badge) == sizeof out.badge - 1u && strlen(out.caller) == sizeof out.caller - 1u);
+}
+
+int main(void)
+{
+	round_trip();
+	not_a_frame();
+	full_names();
+	if (failures) {
+		printf("# bt01RfTest FAILED (%d)\n", failures);
+		return 1;
+	}
+	printf("# bt01RfTest PASSED\n");
+	return 0;
+}

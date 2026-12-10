@@ -315,6 +315,20 @@ void input_bt_channel(const hal_bt_channel_t *ch)
 		board.input->bt_channel(ch);
 }
 
+// CONFIG_BT01_RF (core/ui/ui_bt01_rf.c)
+void input_bt_rf_info(const uint8_t *frame, uint16_t n)
+{
+	if (CONFIG_BT_PTT && board.input != NULL && board.input->bt_rf_info != NULL)
+		board.input->bt_rf_info(frame, n);
+}
+
+uint16_t input_bt_rf_take(uint32_t *arg)
+{
+	if (!CONFIG_BT_PTT || board.input == NULL || board.input->bt_rf_take == NULL)
+		return 0u;
+	return board.input->bt_rf_take(arg);
+}
+
 uint8_t input_bt_link(uint8_t op)
 {
 	if (!CONFIG_BT_PTT || board.input == NULL || board.input->bt_link == NULL)

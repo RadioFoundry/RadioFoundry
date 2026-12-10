@@ -39,6 +39,8 @@ uint8_t input_bt_raw_send(const char *line, uint16_t n, bool *have);
 uint16_t input_bt_raw_read(uint8_t *out, uint16_t cap, hal_bt_raw_t *st, bool *have);
 void input_bt_channel(const hal_bt_channel_t *ch);	// what the radio is on, for the hand mic's screen
 uint8_t input_bt_link(uint8_t op);	// HAL_BT_SEARCH / HAL_BT_DISCONNECT: HAL_BT_RAW_*
+void input_bt_rf_info(const uint8_t *frame, uint16_t n);	// CONFIG_BT01_RF's state frame
+uint16_t input_bt_rf_take(uint32_t *arg);	// what the mic asked (hal_input_t.bt_rf_take), 0 none
 size_t input_bt_bench(uint8_t sub, uint8_t arg, char *out, size_t cap, bool *have);	// the board's wiring test
 // Gesture timing (Settings > Keys): the long press threshold and the repeat period in ms, 0 = the defaults above.
 // Clamped to 200..3000 and 40..1000; in effect from the next scan

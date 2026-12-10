@@ -310,6 +310,10 @@ const hal_input_t d578uv_input = {
 	.bt_link = d578uv_bt_link,
 #if D578UV_BT01
 	.bt_channel = d578uv_bt_channel,
+#if CONFIG_BT01_RF
+	.bt_rf_info = d578uv_bt_rf_info,
+	.bt_rf_take = d578uv_bt_rf_take,
+#endif
 #endif
 	.bt_raw_read = d578uv_bt_raw_read,
 	.bt_bench = d578uv_bt_bench,

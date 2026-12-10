@@ -14,6 +14,7 @@
 // (information-architecture.md 7.5).
 #include <string.h>
 #include "board.h"
+#include "ui_bt01_rf.h"
 #include "ui_app.h"
 #include "ui_nav.h"
 #include "ui_svc.h"
@@ -2822,6 +2823,10 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 			dirty = true;
 		}
 	}
+#endif
+#if CONFIG_BT01_RF
+	// A BT01 mic running RadioFoundry's mic firmware: the radio's state for its screen, its radio key functions
+	ui_bt01_rf_tick(v, now_ms);
 #endif
 	bool scanning = v->scan != 0 && v->scan != 3;	// 3: dual watch, which Home shows on its own (ui_dual.c)
 #if CONFIG_DUAL_WATCH
