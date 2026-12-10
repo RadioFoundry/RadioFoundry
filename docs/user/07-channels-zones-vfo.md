@@ -386,6 +386,7 @@ The configured system identity still has to match; receive-only operation never 
 | Finding system | Trying the system's control channels in turn |
 | RX only | On the control channel of a system the radio can't transmit on (set to listen only, or a blocked network ID), waiting for a call to the channel's talkgroup |
 | Following TG 201 | On the voice channel of a call. It goes back to the control channel when the call ends |
+| Phase 2 call skipped | The system put a call you follow on a Phase 2 voice channel, which the radio can't play. The notice stays while the call lasts. Smaller screens say "Phase 2 skipped" |
 | Control channel | Transmit is on, but this control channel has no inbound frequency: the radio waits for a call |
 | Registering | Transmit is on: registering with the system and joining the talkgroup |
 | TG 201 | Registered. PTT asks the system for a voice channel |
@@ -401,8 +402,8 @@ The configured system identity still has to match; receive-only operation never 
 - A system whose control messages fail their checksum is heard with the channel's **Accept Invalid CRC** on
   ([Accept invalid CRC](09-dmr.md#accept-invalid-crc)).
 - Calls to one unit and emergency are not there yet.
-- Phase 2 (TDMA) voice channels are not followed, and are unlikely ever to be: the radios' RF transceiver components
-  can't send or receive Phase 2's modulation (H-CPM, H-DQPSK).
+- Phase 2 (TDMA) voice channels are not followed. Many systems carry some or all of their calls on Phase 2 channels,
+  so on these systems the radio shows "Phase 2 call skipped" instead of playing the call.
 - Scan skips these channels and dual watch doesn't take them: a trunked channel follows its system instead.
 - Explicit network/site status acquisition has also been checked on a live system in receive-only mode.
 - The editor treats a system with a blocked network ID as listen only as soon as its WACN or system ID is typed. A
