@@ -562,7 +562,10 @@ twice, on the bench. A real press holds the line low, which UART0 reads as a bre
 byte. So the key scan counts the pin low as PTT only once no good byte has arrived for 50 ms
 (`drivers/input/sharedptt`, `hrc_host_uart_last_rx`), and the pin has read low that way for 20 ms
 (`SHARED_PTT_HOLD_MS`) with no flagged character (`hrc_host_uart_line_errors`) in that time: each one starts the
-hold over. The diag line `ptt ign N` counts the low scans ignored.
+hold over. The diag line `ptt ign N st S nr R` counts the low scans ignored, and gives the gate's state (0 up, 1 low,
+2 pressed, 3 released by noise until the pin reads high) and the held presses a flagged character ended. Read before
+and after one press, it tells what ended the press: `nr` one higher is a flagged character, `ign` higher with state 3
+a good byte while the radio transmitted, state 0 the pin read high.
 
 **Noise on the cable with the radio idle (issue #877).** 0x55 at 6000 baud, a 3 kHz square, while UART0 runs at 115200:
 every character is a framing error, never a good byte, so the quiet-time gate stays open. A 10 ms key scan is exactly 30
