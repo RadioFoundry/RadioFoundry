@@ -45,6 +45,7 @@ CONFIG_APRS_RX ?= n
 CONFIG_NET_USRP ?= n
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed")
+BOARD_UNSUPPORTED += DMR_COLD_ACQ	# the modem lacks the tick-read voice port used by the startup probe
 BOARD_UNSUPPORTED += FONT_XL	# the 160x128 panel is too small for the large font (it is for 240 px and wider)
 BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (a mobile)
 # Left out of tools/ci.sh's maximal configuration: what doesn't fit the RAM with DMR on (above). The USB network adapter

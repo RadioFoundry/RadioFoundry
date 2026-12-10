@@ -42,6 +42,7 @@ CONFIG_BCAST_FM ?= n
 CONFIG_VFO ?= n
 CONFIG_DUAL_WATCH ?= n
 CONFIG_DTMF ?= n
+BOARD_UNSUPPORTED += DMR_COLD_ACQ	# the modem lacks the tick-read voice port used by the startup probe
 BOARD_UNSUPPORTED += VFO	# no display or keypad: the knob picks programmed channels only
 BOARD_UNSUPPORTED += VFO_FM	# the VFO (above)
 BOARD_UNSUPPORTED += VFO_DMR	# the VFO (above)
