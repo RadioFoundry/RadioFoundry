@@ -16,6 +16,9 @@ CONFIG_APRS_IGATE ?= n
 # the maximal image keeps it
 CONFIG_M17_CONTACTS ?= n
 BOARD_DEFAULT_OFF += M17_CONTACTS	# Off by default on this radio (with M17 on) for lack of flash and RAM: M17 stations in the contact list and the Talk to picker built on them. M17 itself stays. Turn it on in a custom build if you need it.
+# Stored uncompressed, web control's page and drawing take about 15 KB more flash, and this image has no room
+# for them (4.7 KB over): CONFIG_NET_HTTP_GZIP=n builds the plain status page instead
+CONFIG_NET_WEBCTL ?= $(CONFIG_NET_HTTP_GZIP)
 # The maximal image needs third-party LTO to fit alongside M17 text. Keep the default build's recipe.
 MAXIMAL_VARS := LTO=1 LTO_3P=1
 # The decoder fits with the existing lend, split duplex off and conventional P25 retained.

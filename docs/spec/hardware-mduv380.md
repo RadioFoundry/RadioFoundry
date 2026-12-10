@@ -276,6 +276,10 @@ Same OTG_FS core and descriptors as the DM-1701. The open-firmware CPS radio typ
 image cannot reliably tell a Plus 10 W radio from a 5 W one: section 4's security register byte gives only a warning.
 Nor can an image tell an MD-UV380 from an RT3S or UV390 (no known model byte) (?).
 
+`CONFIG_NET_WEBCTL` follows `CONFIG_NET_HTTP_GZIP` on this radio (`boards/mduv380/config.mk`): web control's files, stored
+uncompressed, need more flash than the application region leaves free. With gzip off the radio serves the plain status
+page.
+
 ---
 
 ## 11. Bootloader and stock images

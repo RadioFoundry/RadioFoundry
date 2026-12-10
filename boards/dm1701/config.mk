@@ -16,6 +16,9 @@ CONFIG_APRS_IGATE ?= n
 # Recursive, so it reads CONFIG_M17_VOICE after config/features.mk sets its default; STM32_SYSCLK_MHZ=72 on the
 # command line still wins
 STM32_SYSCLK_MHZ ?= $(if $(filter y,$(CONFIG_M17_VOICE)),144,72)
+# Stored uncompressed, web control's page and drawing take about 15 KB more flash, and this image has no room
+# for them (4.3 KB over): CONFIG_NET_HTTP_GZIP=n builds the plain status page instead
+CONFIG_NET_WEBCTL ?= $(CONFIG_NET_HTTP_GZIP)
 # The maximal image needs third-party LTO to fit alongside M17 text. Keep the default build's recipe.
 MAXIMAL_VARS := LTO=1 LTO_3P=1
 # The decoder fits with the existing lend, split duplex off and conventional P25 retained.
