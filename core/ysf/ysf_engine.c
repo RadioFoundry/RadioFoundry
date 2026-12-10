@@ -14,10 +14,15 @@ uint32_t ysf_engine_fit(const hal_air_t *air)
 }
 
 // ── Receive (provider's task) ──
-// DN voice whose DG-ID is ours, or every call with ours at 0 (ysf.md 5.1)
+bool ysf_engine_plays(uint8_t dt)
+{
+	return dt == YSF_DT_VD2 || (CONFIG_YSF_VW && dt == YSF_DT_VW);
+}
+
+// Voice we can play whose DG-ID is ours, or every call with ours at 0 (ysf.md 5.1)
 static bool wanted(const ysf_engine_t *e, const ysf_call_t *c)
 {
-	return c->dt == YSF_DT_VD2 && (e->cfg.rx_dgid == YSF_DGID_ALL || c->dgid == e->cfg.rx_dgid);
+	return ysf_engine_plays(c->dt) && (e->cfg.rx_dgid == YSF_DGID_ALL || c->dgid == e->cfg.rx_dgid);
 }
 
 static void notify(ysf_engine_t *e, const ysf_call_t *c, air_voice_event_t ev)
@@ -55,6 +60,18 @@ static void on_voice(const uint8_t v[YSF_VOICE_BYTES], void *ctx)
 		e->hooks.rx_voice(v, e->ctx);
 }
 
+#if CONFIG_YSF_VW
+static void on_voice_fr(const uint8_t v[FEC_VOICE_FR_BYTES], uint8_t errs, void *ctx)
+{
+	ysf_engine_t *e = ctx;
+
+	if (air_voice_recheck_due(&e->av))
+		rx_fields(e, &e->rx.call, false);
+	if (air_voice_rx_voice(&e->av) && e->hooks.rx_voice_fr)
+		e->hooks.rx_voice_fr(v, errs, e->ctx);
+}
+#endif
+
 static void on_end(void *ctx)
 {
 	ysf_engine_t *e = ctx;
@@ -70,7 +87,12 @@ static void on_wx(const ysf_wx_t *w, void *ctx)
 		e->hooks.rx_wx(w, e->ctx);
 }
 
-static const ysf_call_sink_t sink = { on_start, on_update, on_voice, on_end, on_wx };
+static const ysf_call_sink_t sink = {
+	.start = on_start, .update = on_update, .voice = on_voice, .end = on_end, .wx = on_wx,
+#if CONFIG_YSF_VW
+	.voice_fr = on_voice_fr,
+#endif
+};
 
 // ── Transmit: the call layer behind air_voice's tx_fill ──
 static uint16_t t_ready(void *t, uint16_t *first) { return ysf_call_tx_ready(t, first); }

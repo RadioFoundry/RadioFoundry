@@ -24,7 +24,8 @@ State:
 | Codeplug channels, the site's Codeplug Editor ([ysf-codeplug.md](ysf-codeplug.md)) | written, host tested |
 | On air | not checked with this code; see the radio's bring-up record |
 | Rooms: status, connect, disconnect, room list, search (9) | written, host tested |
-| VW (full rate voice), Group Monitor, positions, news, V/D mode 1 | not supported in this first version (8). A VW call shows on Home, not played |
+| VW (full rate voice) | received with `CONFIG_YSF_VW` (5.5), which is off by default; without it a VW call shows on Home, not played. Never sent |
+| Group Monitor, positions, news, V/D mode 1 | not supported in this first version (8) |
 
 ## 1. On air
 
@@ -190,7 +191,7 @@ Commercial radios have lower case letters in theirs; ours never does (6.3).
 |---|---|
 | Header | A new call (one already running ends: its terminator was lost); the callsigns from CSD1 |
 | Communications frame, no call | A late entry: the call starts, its fields come from the DCH as the FNs pass |
-| Communications frame | The DG-ID, DT and MR from the FICH; the DCH by FN; five voice frames if DT is 2, else none (shown as not DN voice) |
+| Communications frame | The DG-ID, DT and MR from the FICH; the DCH by FN; five voice frames if DT is 2, or 3 with `CONFIG_YSF_VW` (5.5), else none (shown as not DN voice) |
 | A frame whose FICH fails | Taken as the communications frame due, for up to three in a row: its DCH as the next FN, its voice played |
 | Terminator, or 400 ms without a sync | The call ends |
 
@@ -265,6 +266,28 @@ and their automatic mode select then finds the C4FM and switches to it. Whatever
 the 4FSK from the discriminator sees the tone as a slow error on every symbol's level: the notch takes it out. With
 the equalizer and the notch the voice bit errors through that repeater fell from 5.6 % to about 1.7 % in the
 recordings (measured with the proof of concept's receiver, the same two methods).
+
+### 5.5 VW voice
+
+`CONFIG_YSF_VW` (off by default) receives VW calls. The vocoder chips don't run VW's full-rate voice, so the MCU decodes
+it with the decoder P25 uses (`core/mbe/imbe.h`). Transmit stays DN, which every YSF radio hears.
+
+| Step | Where |
+|---|---|
+| A frame's five 144-bit voice frames, their FEC and scrambling ([ysf-air.md](ysf-air.md) 8.1) | `core/fec/voice_fr.c`, shared with P25 |
+| The frame right after the header: CSD3 (the caller's radio ID), voice in its last two blocks only | `core/ysf/ysf_call.c`. One whose FICH is lost is placed by VW's own order, not DN's cycle |
+| A call joined late: its callsign from the terminator, the only place left that has it | `core/ysf/ysf_call.c` |
+| The voice path: the DMR side's queue and its clock, with the full-rate decoder in the vocoder's place | `ambeVoiceSetAlt`, `ambeVoiceAltFrame` (`core/dmr/ambe/ambeVoice.h`) |
+| Bad and missing frames | the decoder's own rules: the last good frame again, up to four times, then silence |
+
+The DG-ID squelch, Home and Recent treat a VW call as a DN one. Counters: `ysf.voice_fr` (frames handed on) and
+`ysf.vfr_fixed` (the bits their codes corrected). Tests: `tests/host/ysfVwTest.c` (the vectors of ysf-air.md 12, a call, a
+lost FICH at each place, late entry), `ambeVoiceAltTest`.
+
+The cost on a Cortex-M4, counted instruction by instruction in an emulator over made-up voiced frames (no flash wait
+states): 256,000 cycles a frame on average and 458,000 for the worst, 26 % and 47 % of a 49 MHz core. On the MK22 radios
+the decoder's two hottest loops and the soft modem's run from RAM (`RFOUNDRY_HOT_CODE`). About 10 KB of flash and 3.5 KB of RAM. Not yet heard from a
+commercial radio on the air.
 
 ## 6. The radio ID (RID)
 
@@ -348,7 +371,7 @@ repeaters with callsign, radio ID and DG-ID, and the room basics (9). Not suppor
 
 | Function | Why |
 |---|---|
-| VW (voice at full rate) | Its full-rate voice is not what the radios' vocoder chips run: they carry DMR's half-rate AMBE+2 only. Shown on Home as "Not DN voice", not played. (The software full-rate codec P25 uses, `core/mbe`, decodes recorded VW and encoded a VW transmission that other radios received, on a computer: [ysf-air.md](ysf-air.md) 8. Not in the firmware) |
+| VW (voice at full rate), sent | The encoder takes more of the MCU than the decoder and DN reaches the same radios. Received with `CONFIG_YSF_VW` (5.5) |
 | Group Monitor (GM) | Not written |
 | Positions (GPS) in the frames | Our transmissions carry none |
 | News, voice messages and pictures from a repeater or node | Not written |
@@ -360,7 +383,7 @@ channel until then):
 1. Positions from the GPS in the frames sent to a repeater (Send GPS).
 2. Group Monitor.
 3. A repeater's or node's news: voice messages and pictures.
-4. VW, if its voice can be carried (above).
+4. VW sent, if there's a use for it (above).
 
 ## 9. Rooms (node commands)
 

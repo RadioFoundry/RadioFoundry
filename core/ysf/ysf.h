@@ -14,8 +14,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "../config.h"
 #include "../air/air_framer.h"
 #include "../dmr/ambe/ambeFec.h"
+#include "../fec/voice_fr.h"
 #include "ysf_wx.h"
 
 // ── The frame ──
@@ -82,7 +84,9 @@ void ysf_fich_put(uint8_t *frame, const ysf_fich_t *f);
 // Bits the decoders corrected (0..), or -1: a Golay word or the CRC failed
 int ysf_fich_get(const uint8_t *hard, const int8_t *soft, ysf_fec_work_t *w, ysf_fich_t *f);
 // Header and terminator: CSD1 (destination, source) and CSD2 (downlink, uplink). Data mode carries its 20-byte
-// pieces in the same two channels
+// pieces in the same two channels. get: which 0 or 1, or YSF_CSD3 of a VW call's first frame, whose place is its own
+// (ysf-air.md 8.3)
+#define YSF_CSD3		2
 void ysf_csd_put(uint8_t *frame, const uint8_t csd1[YSF_CSD_BYTES], const uint8_t csd2[YSF_CSD_BYTES]);
 int ysf_csd_get(const uint8_t *hard, const int8_t *soft, uint8_t which, ysf_fec_work_t *w, uint8_t out[YSF_CSD_BYTES]);
 // DN mode: the DCH (its content by the FICH's FN) and VCH n = 0..4
@@ -92,6 +96,10 @@ int ysf_dch_get(const uint8_t *hard, const int8_t *soft, ysf_fec_work_t *w, uint
 // repeated bits whose copies disagreed (0..27)
 void ysf_vch_put(uint8_t *frame, uint8_t n, const uint8_t bits[AMBE_PARAM_BITS]);
 int ysf_vch_get(const uint8_t *hard, const int8_t *soft, uint8_t n, uint8_t bits[AMBE_PARAM_BITS]);
+
+// VW: the full-rate voice frame n = 0..4 of a frame, the whole of payload block n (voice_fr.h). get returns what the
+// codes corrected (FEC_VOICE_FR_ERRS)
+int ysf_vfr_get(const uint8_t *hard, uint8_t n, uint8_t v[FEC_VOICE_FR_BYTES]);
 
 // The parts of the codec, for tests and tools
 uint8_t ysf_pn(uint16_t i);				// the whitening sequence's bit i
@@ -140,12 +148,20 @@ typedef struct {
 	void (*end)(void *ctx);
 	// A room reply heard (a data transmission, ysf.md 9): valid during the call. NULL: data is ignored
 	void (*wx)(const ysf_wx_t *w, void *ctx);
+#if CONFIG_YSF_VW
+	// A VW voice frame and what its codes corrected (FEC_VOICE_FR_ERRS)
+	void (*voice_fr)(const uint8_t v[FEC_VOICE_FR_BYTES], uint8_t errs, void *ctx);
+#endif
 } ysf_call_sink_t;
 
 typedef struct {
 	uint32_t calls, frames, fich_fail, csd_fail, dch_fail;
 	uint32_t voice;		// VCH handed on
-	uint32_t voice_held;	// VCH of another data type
+	uint32_t voice_held;	// VCH of a data type not decoded
+#if CONFIG_YSF_VW
+	uint32_t voice_fr;	// VW voice frames handed on
+	uint32_t vfr_fixed;	// the bits their codes corrected
+#endif
 	uint32_t fec_bits;	// bits the FICH, CSD and DCH decoders corrected
 	uint32_t vch_fixed;	// VCH bits the vote corrected
 	uint32_t data_frames, wx_replies;	// frames of data transmissions; room replies parsed from them
@@ -159,6 +175,9 @@ typedef struct {
 	ysf_call_t call;
 	uint8_t next_fn;		// the FN a frame placed without its FICH takes
 	uint8_t ft;			// the call's last FN: 6, or 7 with a position, in DN
+#if CONFIG_YSF_VW
+	bool vw_first;			// the header came last: a VW call's next frame is the one with CSD3
+#endif
 	ysf_call_stats_t stats;
 	ysf_wx_rx_t wx;			// a data transmission being received
 } ysf_call_rx_t;

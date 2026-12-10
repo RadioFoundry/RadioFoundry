@@ -145,6 +145,7 @@ below are for an STM32F4 radio.
 | `CONFIG_NXDN` | = DMR | NXDN conventional voice at 4800 and 9600 bit/s (`docs/spec/nxdn.md`): the frame codec, receive, the call layer and its engine, and the air interface under them. The radio core's NXDN mode (the VFO's mode tile, a temporary mode change, the debug link), RAM settings, the home screen; NXDN conventional channels in the codeplug (`docs/spec/nxdn-codeplug.md`); voice through the DMR side's vocoder path. Needs `DMR`. With P25 on and no lending vocoder it shares P25's engine memory |
 | `CONFIG_NXDN_SCRAMBLER` | = NXDN | 15-bit NXDN Scrambler for conventional voice calls. Needs `NXDN`. |
 | `CONFIG_YSF` | = DMR | YSF (C4FM) DN voice (`docs/spec/ysf.md`): the frame codec, receive, the call layer and its engine, and the air interface under them. The radio core's YSF mode (the VFO's mode tile, a temporary mode change, the debug link), RAM DG-IDs, the home screen, the radio ID made from the MCU's unique ID; YSF channels in the codeplug (`docs/spec/ysf-codeplug.md`); voice through the DMR side's vocoder path. Needs `DMR`. Runs in P25's memory, or with no lending vocoder in a block it shares with NXDN |
+| `CONFIG_YSF_VW` | n | YSF's VW (full-rate) voice received, decoded on the MCU by the full-rate decoder (`docs/spec/ysf.md` 5.5): about 10 KB of flash, 3.5 KB of RAM and a quarter to half of a 49 MHz core while it plays. Off until its on-air pass. Needs YSF |
 | `CONFIG_AIR_RAW` | n | diagnostics: debug link commands that open an air interface session and move raw symbols and tap samples, for bench tests (`docs/spec/debuglink.md`). Needs P25 or NXDN (an air-framed mode) and DEBUGLINK |
 | `CONFIG_AIR_RX_ADAPT` | = YSF | the soft modem's adaptive receive options: an equalizer and a CTCSS / DCS remover that a mode's profile asks for in `rx_opts`, in memory its engine lends (`docs/spec/air-interface.md` 6.1). On with YSF, the mode that asks for them; P25 and NXDN don't. Needs P25, NXDN or YSF (an air-framed mode) and `SUBTONE` (the standard tone and code lists) |
 | `CONFIG_SFR` | = DMR (n where the modem can't) | single frequency repeater: MMDVM SFR (the hotspot, duplex with RX = TX) and Standalone SFR (the repeater and user roles of a channel, `docs/spec/sfr.md`) |
@@ -210,7 +211,7 @@ below are for an STM32F4 radio.
 Derived (not set by hand): `CONFIG_DMR_DATA_CORE`, the shared packet data / CSBK code, on when any data feature is;
 `CONFIG_DMR_AIR_QUEUE`, the data service's TX queue (`docs/spec/dmr-data.md` 12.6), on with `CONFIG_DMR_IP_GATEWAY` or
 `CONFIG_ZONE_SHARE`. `CONFIG_AIR` (the air interface) is on with `CONFIG_P25`, `CONFIG_NXDN` or `CONFIG_YSF`; `CONFIG_IMBE` (the
-full-rate voice decoder) follows `CONFIG_P25`, `CONFIG_MBE2400` (the 2400 bit/s MBE voice codec, compatible with D-STAR's voice
+full-rate voice decoder) follows `CONFIG_P25` or `CONFIG_YSF_VW`, `CONFIG_MBE2400` (the 2400 bit/s MBE voice codec, compatible with D-STAR's voice
 frames, `docs/spec/mbe-2400.md`) the first mode that uses it (none yet: off in every firmware build, built by the
 host tests), `CONFIG_MBE` (the MBE core) `CONFIG_IMBE` or `CONFIG_MBE2400`; a command
 line or a board's `config.mk` that sets one stops the build. `CONFIG_MBE_OPTS` (the MBE core's per-frame options,

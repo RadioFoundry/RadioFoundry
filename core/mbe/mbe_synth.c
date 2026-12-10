@@ -159,7 +159,7 @@ static void regen_phases(mbe_frame_t *f)
 // (4,096 in PCM units). Only worth the extra branch and loop body where fxp_mulshr16 is the two-multiply halves
 // version (FXP_HALVES): on Arm it is already one SMMULR, so the split bought nothing and cost flash for no gain
 #define OSC_NARROW	65534
-static void osc(int32_t *acc, uint32_t ph, uint32_t inc, uint32_t dinc, const int32_t *k)
+RFOUNDRY_HOT_CODE static void osc(int32_t *acc, uint32_t ph, uint32_t inc, uint32_t dinc, const int32_t *k)
 {
 	ph += 0x200000u;
 	for (int j = 0; j < N / SEG; j++) {

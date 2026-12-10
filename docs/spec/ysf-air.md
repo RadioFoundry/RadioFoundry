@@ -6,7 +6,7 @@
 YSF (C4FM) as it is sent: modulation, frame, channels, and every data type (DN, VW, V/D mode 1, data at full rate),
 whatever RadioFoundry sends or receives of it today. The voice codecs, positions, messages and rooms are in
 [ysf-app.md](ysf-app.md). What the firmware does is in [ysf.md](ysf.md); the codeplug records are in
-[ysf-codeplug.md](ysf-codeplug.md). VW isn't in the firmware.
+[ysf-codeplug.md](ysf-codeplug.md). VW is received with `CONFIG_YSF_VW` ([ysf.md](ysf.md) 5.5) and not sent.
 
 ## 1. Sources and evidence
 

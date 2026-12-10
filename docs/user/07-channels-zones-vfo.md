@@ -451,8 +451,8 @@ On a radio that runs YSF, YSF is one of the VFO's modes, after NXDN ("VFO: YSF")
 digital voice in DN mode (C4FM, 12.5 kHz), through the radio's DMR voice codec. Other YSF radios, repeaters
 and room nodes hear it as they hear a commercial portable.
 
-- It hears DN voice calls with every DG-ID. A call in VW (full rate) or data mode shows on Home but stays silent
-  ("Not DN voice: not played").
+- It hears DN voice calls with every DG-ID. A data transmission shows on Home but has nothing to play, and so does
+  a call in VW (full rate) ("Not DN voice: not played"), unless the firmware was built to receive it.
 - PTT sends with DG-ID 0, your callsign and your radio ID. The callsign is the one set for YSF, in **Settings > My radio > YSF
   callsign** or the Codeplug Editor. The radio name isn't used. Without one, Home says "No callsign", and PTT shows
   "No callsign set".
@@ -473,8 +473,7 @@ and room nodes hear it as they hear a commercial portable.
 - Through a hotspot or a gateway, leave RX DG-ID at 00: many answer on DG-ID 00 whatever DG-ID called them, and an
   RX DG-ID of the group would keep the answer silent.
 
-Not in this first version: VW (full-rate voice, which the radio's voice chip doesn't run), Group Monitor, sending
-your position, and a repeater's news (voice messages, pictures). They are planned for later.
+Not in this first version: sending VW (full-rate voice), Group Monitor, sending your position, and a repeater's news (voice messages, pictures). They are planned for later.
 
 ### YSF channels
 

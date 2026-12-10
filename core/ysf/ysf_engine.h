@@ -23,6 +23,10 @@ typedef struct {
 	bool (*tx_voice)(uint8_t v[YSF_VOICE_BYTES], void *ctx);
 	// A room reply heard, from the provider's task (ysf.md 9.3)
 	void (*rx_wx)(const ysf_wx_t *w, void *ctx);
+#if CONFIG_YSF_VW
+	// A VW voice frame of a call being played, and what its codes corrected (voice_fr.h)
+	void (*rx_voice_fr)(const uint8_t v[FEC_VOICE_FR_BYTES], uint8_t errs, void *ctx);
+#endif
 } ysf_engine_hooks_t;
 
 typedef struct {
@@ -56,6 +60,8 @@ typedef struct {
 #endif
 } ysf_engine_t;
 
+// Whether voice of this data type (YSF_DT_xxx) is decoded: DN, and VW with CONFIG_YSF_VW
+bool ysf_engine_plays(uint8_t dt);
 // What the board's provider gives YSF: AIR_FIT_xxx, 0 = this board can't
 uint32_t ysf_engine_fit(const hal_air_t *air);
 // Start on the tuned channel (the board in its digital mode, its DMR stack stopped). False: no provider, no fit

@@ -104,6 +104,9 @@ static void call_start(ysf_call_rx_t *c, const ysf_rx_frame_t *f, bool late)
 	c->call.mr = f->fich.mr;
 	c->call.rssi_dbm = f->rssi_dbm;
 	c->ft = f->fich.ft;
+#if CONFIG_YSF_VW
+	c->vw_first = !late;
+#endif
 	c->next_fn = 0;		// whatever the last call left, and whether the header's fields decode or not
 	c->active = true;
 	c->stats.calls++;
@@ -175,6 +178,35 @@ static void voice(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 	}
 }
 
+#if CONFIG_YSF_VW
+// A VW call's frame (ysf-air.md 8.3): five full-rate voice frames, but the one right after the header has CSD3 (the
+// caller's radio ID last), a gap, and voice in the last two blocks only. sub: it is that one
+static void vw_frame(ysf_call_rx_t *c, const ysf_rx_frame_t *f, bool sub)
+{
+	c->vw_first = false;
+	if (sub) {
+		uint8_t d[YSF_CSD_BYTES];
+		int errs = ysf_csd_get(f->hard, f->soft, YSF_CSD3, &c->rx.work, d);
+
+		if (errs < 0) {
+			c->stats.csd_fail++;
+		} else {
+			c->stats.fec_bits += (uint32_t)errs;
+			if (id_get(c->call.src_id, d + YSF_CS_LEN))
+				changed(c);
+		}
+	}
+	for (uint8_t n = sub ? 3 : 0; n < YSF_VCH_PER_FRAME; n++) {
+		uint8_t v[FEC_VOICE_FR_BYTES], errs = (uint8_t)ysf_vfr_get(f->hard, n, v);
+
+		c->stats.voice_fr++;
+		c->stats.vfr_fixed += errs & 15u;
+		if (c->sink->voice_fr)
+			c->sink->voice_fr(v, errs, c->ctx);
+	}
+}
+#endif
+
 static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 {
 	uint8_t c1[YSF_CSD_BYTES], c2[YSF_CSD_BYTES], ok = 0;
@@ -245,6 +277,12 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 		c->wx.broken = true;
 		if (!c->active)
 			return;
+#if CONFIG_YSF_VW
+		if (c->call.dt == YSF_DT_VW) {
+			vw_frame(c, f, c->vw_first);	// not by DN's cycle: voice would be read as CSD3
+			return;
+		}
+#endif
 		errs = ysf_dch_get(f->hard, f->soft, w, buf);
 		if (errs >= 0 && c->call.dt == YSF_DT_VD2)
 			on_dch(c, c->next_fn, buf);
@@ -295,9 +333,25 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 				on_dch(c, f->fich.fn, buf);
 			}
 		}
+#if CONFIG_YSF_VW
+		if (f->fich.dt == YSF_DT_VW) {
+			vw_frame(c, f, f->fich.fn == 0 && f->fich.ft != 0);
+			break;
+		}
+#endif
 		voice(c, f);
 		break;
 	case YSF_FI_TERM:
+#if CONFIG_YSF_VW
+		// A VW call joined late says who it was only here
+		if (c->active && c->call.dt == YSF_DT_VW && !c->call.src[0] &&
+		    ysf_csd_get(f->hard, f->soft, 0, w, buf) >= 0) {
+			bool td = take_dst(c, buf), ts = field_get(c->call.src, buf + YSF_CS_LEN);
+
+			if (td || ts)
+				changed(c);
+		}
+#endif
 		call_end(c);
 		break;
 	default:

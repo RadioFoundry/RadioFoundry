@@ -90,6 +90,17 @@ bool ambeVoiceStreaming(void);
 // block, adds into it and returns true while it sounds (the speaker route is kept on for it). NULL = none
 typedef bool (*ambe_voice_mixer_t)(int16_t *spk);
 void ambeVoiceSetMixer(ambe_voice_mixer_t mixer);
+#if CONFIG_YSF_VW
+// A call in another voice coding on the same path: its frames (up to AMBE_VOICE_ALT_BYTES, any layout) go through the
+// receive queue in order and are decoded by alt, in the audio callback, in place of the vocoder. frame NULL: none came in
+// time. fresh: the call's first, the decoder starts over. It conceals what is bad or missing by itself and returns how
+// many such blocks it has made in a row, 0 for a good one. Set while the stream is stopped
+#define AMBE_VOICE_ALT_BYTES	16u
+typedef int (*ambe_voice_alt_t)(const uint8_t *frame, bool fresh, int16_t *spk);
+void ambeVoiceSetAlt(ambe_voice_alt_t alt);
+// Call task, between the sink's begin and end, in place of its frame
+void ambeVoiceAltFrame(const uint8_t *frame, uint8_t len);
+#endif
 // While transmitting, asked before each mic block is encoded: true sends the block as silence. The speaker's sound
 // reaches the mic, so a beep the mixer plays during a transmission would go on air with the voice (issue 532); the
 // gate (radio/beep.h beep_mic_echo) covers the beep and its way back. The test signal and signaling tones go out as

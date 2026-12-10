@@ -90,7 +90,8 @@ typedef struct {
 
 static const chan_t fich_ch = { 5, YSF_FICH_SYM, false };
 static const chan_t dch_ch = { 5, 0, true };
-static const chan_t csd_ch[2] = { { 9, 0, true }, { 9, 36, true } };
+// CSD1, CSD2, and the CSD3 of a VW call's first frame: in one piece from the payload's start (ysf-air.md 8.3)
+static const chan_t csd_ch[3] = { { 9, 0, true }, { 9, 36, true }, { 9, YSF_BLOCK_SYM(0), false } };
 
 // The frame symbol of channel position p
 static uint16_t chan_sym(const chan_t *c, uint16_t p)
@@ -253,7 +254,7 @@ void ysf_csd_put(uint8_t *frame, const uint8_t csd1[YSF_CSD_BYTES], const uint8_
 
 int ysf_csd_get(const uint8_t *hard, const int8_t *soft, uint8_t which, ysf_fec_work_t *w, uint8_t out[YSF_CSD_BYTES])
 {
-	return data_get(&csd_ch[which & 1], hard, soft, w, out, YSF_CSD_BYTES);
+	return data_get(&csd_ch[which <= YSF_CSD3 ? which : 0], hard, soft, w, out, YSF_CSD_BYTES);
 }
 
 void ysf_dch_put(uint8_t *frame, const uint8_t in[YSF_DCH_BYTES])
@@ -264,6 +265,12 @@ void ysf_dch_put(uint8_t *frame, const uint8_t in[YSF_DCH_BYTES])
 int ysf_dch_get(const uint8_t *hard, const int8_t *soft, ysf_fec_work_t *w, uint8_t out[YSF_DCH_BYTES])
 {
 	return data_get(&dch_ch, hard, soft, w, out, YSF_DCH_BYTES);
+}
+
+// ── VW voice (ysf-air.md 8): a payload block is one full-rate voice frame, its bits in air order, not whitened ──
+int ysf_vfr_get(const uint8_t *hard, uint8_t n, uint8_t v[FEC_VOICE_FR_BYTES])
+{
+	return fec_voice_fr_get(hard + YSF_BLOCK_SYM(n) / 4, v);
 }
 
 // ── VCH (ysf.md 3.4): parameter bits 0-26 sent three times in a row, 27-48 once, a zero bit; whitened; written 4 to

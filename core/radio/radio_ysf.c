@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// YSF DN on a channel, the radio core's side (radio_ysf.h)
+// YSF voice on a channel, the radio core's side (radio_ysf.h)
 #include "config.h"
 #if CONFIG_YSF	// the whole file
 #include <stddef.h>
@@ -14,6 +14,9 @@
 #include "codeplug/codeplug_modes.h"
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/call/dmr_call.h"
+#if CONFIG_YSF_VW
+#include "mbe/imbe.h"
+#endif
 
 // The voice frame YSF hands on is the one the DMR side's voice path takes and gives (ysf.h)
 _Static_assert(YSF_VOICE_BYTES == DMR_AMBE_FRAME_BYTES, "one voice frame size");
@@ -199,7 +202,48 @@ static void v_wx(const ysf_wx_t *w, void *ctx)
 	wx_seq++;
 }
 
-static const ysf_engine_hooks_t voice_hooks = { v_start, NULL, v_voice, v_end, v_tx, v_wx };
+#if CONFIG_YSF_VW
+// VW: the same voice path with the full-rate decoder (core/mbe/imbe.h) in the vocoder's place. A frame goes through the
+// path's queue with what its codes corrected behind it
+_Static_assert(FEC_VOICE_FR_BYTES == IMBE_BYTES && IMBE_BYTES < AMBE_VOICE_ALT_BYTES, "a VW frame fits the voice path's");
+_Static_assert(FEC_VOICE_FR_ERRS(11, 2, 1) == IMBE_ERRS(11, 2, 1) && FEC_VOICE_FR_ERRS(15, 3, 1) != IMBE_ERRS_LOST,
+	       "the voice error byte's layouts differ");
+
+static struct {
+	imbe_dec_state_t st;
+	mbe_params_t pr;
+	mbe_state_t ms;
+	mbe_frame_t prev, cur;
+	int32_t buf[MBE_BUF_WORDS];
+} fr RFOUNDRY_CPU_RAM;		// the audio callback's
+static const imbe_mem_t fr_dec = { &fr.st, &fr.pr, { &fr.ms, &fr.prev, &fr.cur, fr.buf } };
+
+static int fr_decode(const uint8_t *frame, bool fresh, int16_t *spk)
+{
+	if (fresh)
+		imbe_dec_init(&fr_dec);
+	if (frame == NULL)
+		return imbe_dec_frame(&fr_dec, imbe_silence, IMBE_ERRS_LOST, spk);
+	return imbe_dec_frame(&fr_dec, frame, frame[IMBE_BYTES], spk);
+}
+
+static void v_voice_fr(const uint8_t v[FEC_VOICE_FR_BYTES], uint8_t errs, void *ctx)
+{
+	uint8_t e[IMBE_BYTES + 1];
+
+	(void)ctx;
+	memcpy(e, v, IMBE_BYTES);
+	e[IMBE_BYTES] = errs;
+	ambeVoiceAltFrame(e, sizeof e);
+}
+#endif
+
+static const ysf_engine_hooks_t voice_hooks = {
+	.rx_start = v_start, .rx_voice = v_voice, .rx_end = v_end, .tx_voice = v_tx, .rx_wx = v_wx,
+#if CONFIG_YSF_VW
+	.rx_voice_fr = v_voice_fr,
+#endif
+};
 
 bool radio_ysf_wx_arm(uint8_t cmd, uint32_t arg, const char *text)
 {
@@ -276,6 +320,9 @@ bool radio_ysf_begin(const channel_t *ch, uint16_t number)
 		stats.begin_fails++;
 		return false;
 	}
+#if CONFIG_YSF_VW
+	ambeVoiceSetAlt(fr_decode);
+#endif
 	ambeVoiceStart();
 	if (!ysf_engine_begin(eng, board.air, &cfg, &voice_hooks, NULL)) {
 		ambeVoiceStop();
@@ -332,6 +379,10 @@ static void count(const ysf_engine_view_t *ev)
 	stats.dch_fail += c->dch_fail - call_base.dch_fail;
 	stats.voice += c->voice - call_base.voice;
 	stats.voice_held += c->voice_held - call_base.voice_held;
+#if CONFIG_YSF_VW
+	stats.voice_fr += c->voice_fr - call_base.voice_fr;
+	stats.vfr_fixed += c->vfr_fixed - call_base.vfr_fixed;
+#endif
 	stats.fec_bits += c->fec_bits - call_base.fec_bits;
 	stats.vch_fixed += c->vch_fixed - call_base.vch_fixed;
 	call_base = *c;
@@ -361,7 +412,7 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 				n.flags |= RADIO_YSF_PLAYED;
 			if (ev.rx.late)
 				n.flags |= RADIO_YSF_LATE;
-			if (ev.rx.dt != YSF_DT_VD2)
+			if (!ysf_engine_plays(ev.rx.dt))
 				n.flags |= RADIO_YSF_NOT_DN;
 			if (ev.rx.dt == YSF_DT_DATA)
 				n.flags |= RADIO_YSF_DATA;
