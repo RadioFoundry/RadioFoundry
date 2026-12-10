@@ -131,8 +131,8 @@ bool db25d_diag_line(uint8_t i, char *buf, uint8_t len)
 	case 8:
 		// The NAND's ID (98 then the device) and how many page reads needed ECC corrections
 		put(&o, "nand ");
-		if (db25d_nand_ready()) {
-			put_x(&o, db25d_nand_id(), 4);
+		if (nand_store_ready()) {
+			put_x(&o, nand_store_id(), 4);
 			put(&o, " ecc ");
 			put_u(&o, db25d_nand_corrected());
 		} else {
@@ -191,9 +191,9 @@ bool db25d_diag_line(uint8_t i, char *buf, uint8_t len)
 		// written, block erases, blocks emptied by garbage collection and pages that read back wrong since boot;
 		// then torn pages the mount set aside, blocks retired since boot and the next sequence number
 		nand_sectors_stats_t st;
-		db25d_flash_stats(&st);
+		nand_store_stats(&st);
 		put(&o, "nst ");
-		if (db25d_flash.size == 0) {
+		if (nand_store_flash.size == 0) {
 			if (st.status == NAND_SECTORS_FOREIGN && i == 12) {
 				// Data RadioFoundry didn't write in its range: nothing touched, no storage. The physical block and how many
 				put(&o, "foreign ");
