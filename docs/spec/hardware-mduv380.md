@@ -197,7 +197,7 @@ the application (they come from the codeplug).
 | Battery, 0.1 V | raw / 40.3 | raw / 40.3 | raw / 40.3 |
 | Volume pot min / max / break | 22 / 2070 / 309 | 23 / 2020 / 317 | 19 / 2054 / 308 |
 
-PA0 is reported at 0-1600 mV and PA1 through a 1:3 divider (unverified, ?). The RT3S reading is unstable at the bottom of the pot. Power-off threshold (5.5 V, switch sensed through the battery line) and the
+PA0 is reported at 0-1600 mV and PA1 through a 1:3 divider (unverified, ?). The RT3S reading is unstable at the bottom of the pot; one RT3S GPS read 19-20 at the stop, 2106 at the top and 313-315 at the break (section 14, row 7). Power-off threshold (5.5 V, switch sensed through the battery line) and the
 temperature sensor: as the DM-1701.
 
 The images (images): ADC1 scans six ranks (IN9, IN1, IN0, IN3, IN0, IN1), as in the DM-1701 image; the battery is IN1
@@ -348,23 +348,24 @@ Addresses, tags and checksums, and the extraction recipe: [codec-mduv380.md](cod
 
 ## 14. Unknowns that need a radio
 
-The 19.26 images settled what the vendor software does; nothing has run on a radio, so every row is still unverified
-there.
+The 19.26 images settled what the vendor software does. The first radio, a Retevis RT3S GPS (2026-12-07, build
+a4b7d594, [the record](../testing/results/mduv380/)), settled rows 1, 2, 4, 5, 7 and 8 over the debug link; the rows
+that need the bench or a meter are still open.
 
 | # | Unknown | State | How to settle it |
 |---|---|---|---|
-| 1 | HSE crystal or bypass | images: crystal, bypass off; the port tries crystal first | USB enumerates on HSE; read which mode started |
-| 2 | Panel types 0-3: MADCTL, RGB / BGR | images: init table and MADCTL per type (section 4); the BGR bit and type 2 orientation open | the boot screen is upright, not mirrored and the right colors; read sec. reg 3 byte 0x1D |
+| 1 | HSE crystal or bypass | **settled: crystal.** `diag` "hse xtal" on the RT3S GPS, USB enumerates | USB enumerates on HSE; read which mode started |
+| 2 | Panel types 0-3: MADCTL, RGB / BGR | **type 1 settled**: the RT3S GPS reads type 1, upright, not mirrored, right colors. Types 0, 2 and 3 still open | the boot screen is upright, not mirrored and the right colors; read sec. reg 3 byte 0x1D |
 | 3 | 10 W detection by sec. reg 3 byte 0x1C | open: the marker is unconfirmed, and one 5 W radio reads 0xF4 (#773), so the byte only warns a 5 W image | find a second marker that differs between 5 W and 10 W radios; read sec. reg 3 on both kinds |
-| 4 | Key matrix and side key order | images: matrix as section 5; red / green and the side key order inferred from the DM-1701 image | press each key, compare with section 5 |
-| 5 | Encoder direction | images: same direction as the DM-1701; clockwise and edges per detent open | clockwise = next channel |
-| 6 | Battery divider (40.3) | open: no scale in the images; thresholds are raw counts | compare against a meter |
-| 7 | Volume pot ranges per model | open | read the raw value at both ends |
-| 8 | GPS on PA10 / PA9, 9600 baud; PA9 on non-GPS radios | images: 9600 on the wire, PA9 driven only in the GPS images | G model: sentences arrive; non-G: nothing breaks |
+| 4 | Key matrix and side key order | **settled** on the RT3S GPS: every key of section 5 reports its own bit (`input.raw_keys`), SK1 the upper side key, SK2 the lower | press each key, compare with section 5 |
+| 5 | Encoder direction | **settled** on the RT3S GPS: one clockwise detent is the next channel (`input.encoder_total` +1, `zone_pos` +1) | clockwise = next channel |
+| 6 | Battery divider (40.3) | open: no scale in the images; thresholds are raw counts. The RT3S GPS reads 8.16-8.19 V on a full pack, plausible but not metered | compare against a meter |
+| 7 | Volume pot ranges per model | one RT3S GPS read: 19-20 at the stop (unsteady, as section 6 says), 2106 at the top, 313-315 at the break; the top is above the 2020 in section 6, which clamps to 100 % early. More radios before the table moves | read the raw value at both ends |
+| 8 | GPS on PA10 / PA9, 9600 baud; PA9 on non-GPS radios | **G model settled**: sentences arrive on the RT3S GPS (`pos.gps_heard=1`); a non-G radio still open | G model: sentences arrive; non-G: nothing breaks |
 | 9 | AT1846S DMR AF gain, receive offset and AGC | open: 0x07EF, UHF offset 0 and 0x32 = 0x4490, the DM-1701's values | `test_dmr_audio_rx_deviation`, `test_dmr_audio_rx_offset_wide`, `test_dmr_audio_rx_strong`; `tools/dmr_rx_sweep.py --reg 0:0x44` (`--detune` for offsets) for the window, `--reg 0:0x32 --field 2:0` at -75 to -45 dBm for the AGC |
 | 10 | Power fractions and k factors | open; the images' power rows are averaged between points (section 8) | power meter at each level, band edges |
 | 11 | Bootloader entry check and stack rule | open; the application has no entry code | dump the loader (RDP 1 allows the application to read it) |
-| 12 | Codec voice on air | open: bit-identical in the emulator for every build ([codec-mduv380.md](codec-mduv380.md)) | DMR TX and RX through the placed codec |
+| 12 | Codec voice on air | **settled** on the RT3S GPS with the 19.26 codec: a DM-1701's call plays (`voice.rx_peak` over 1000, 162 of 162 frames) and the RT3S's own call plays on the DM-1701 (`tests/hil/test_dmr_voice_peer.py`, lowest power, a meter apart) | DMR TX and RX through the placed codec |
 | 13 | PB1 / PB2 (AT1846S GPIO0 / GPIO6) | open; not needed for a port | scope while the squelch opens |
 | 14 | HR_C6000 differences (section 2) and AT1846S reg 0x05 cases | images only | DMR and FM TX / RX at the band edges |
 | 15 | USB VID / PID of the application | not in the images | enumerate on a radio |

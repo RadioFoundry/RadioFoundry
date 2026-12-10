@@ -603,6 +603,10 @@ def check(feats, boards, records, found, all_switches):
         where = f"feature {e['id']}"
         for k in sorted(set(e) - FIELDS - {"id"}):
             errs.append(f"{where}: unknown field {k}")
+        for k in ("source", "planned_tests", "manual"):
+            # A bare string is iterated letter by letter by the owner-action lists
+            if not isinstance(e[k], list):
+                errs.append(f"{where}: {k} must be a list of strings")
         if not e.get("spec"):
             errs.append(f"{where}: no spec")
         if not re.fullmatch(r"[a-z][a-z0-9_]*", e["id"]):

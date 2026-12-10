@@ -22,9 +22,13 @@ change when one fails.
 
 ## Status
 
-Runs on radios (community testers). The codec builds were checked on a host: TYT 19.26; TYT 19.74 and
-219.74, 5 W and 10 W; TYT and Retevis 18.11 and 18.16; Retevis RT3S 19.06 and 219.60. A first DMR test
-should use a 19.26 file and one whose code goes to the start of sector 10 (RT3S 219.60, any 219.74, S19.74).
+Runs on radios (community testers). First recorded run: a Retevis RT3S GPS on 2026-12-07, build a4b7d594
+([the record](results/mduv380/)): every radio-only HIL test passes (stages 1-4 below, plus keys, encoder, pot ends and
+GPS sentences by hand, [hardware-mduv380.md](../spec/hardware-mduv380.md) section 14). Nothing has run against the SDR
+bench or on air yet (stages 5-9), so FM and DMR voice stay untested there. The codec builds were checked on a host:
+TYT 19.26; TYT 19.74 and 219.74, 5 W and 10 W; TYT and Retevis 18.11 and 18.16; Retevis RT3S 19.06 and 219.60. A
+first DMR test should use a 19.26 file and one whose code goes to the start of sector 10 (RT3S 219.60, any 219.74,
+S19.74).
 
 ## Chinese image
 
@@ -37,7 +41,7 @@ region. That is a compile check, not a radio check.
 |---|---|
 | `lang_zh`, `lang_default_zh` | off in the default build; no bring-up record. Untested on a radio |
 
-Nothing on this radio has run yet (Status above). A run needs a Chinese image and a check that a list, a menu label,
+No Chinese image has run on this radio yet. A run needs a Chinese image and a check that a list, a menu label,
 the status strip and the About page draw whole glyphs with no cropped rows, and that Home still draws without its zone
 line. Until then nothing claims a pass ([features.toml](../../tests/hil/features.toml)).
 
@@ -101,10 +105,13 @@ The lowest power first. `tests/hil` FM transmit cases with `--allow-rf`.
 
 The codec needs the merged image (`_codec.bin`). `diag` DMR counters, `tests/hil` DMR receive cases from the bench HAT.
 
+Without the bench, a second RadioFoundry radio is the transmitter: `tests/hil/test_dmr_voice_peer.py` with `--allow-rf --peer-port`, both radios on the same simplex DMR channel. Done on the RT3S GPS with a DM-1701 a meter away, stock antennas, lowest power: 162 of 162 frames, 0 lost, the call played.
+
 ## 8. DMR transmit (dummy load, then a hotspot or repeater)
 
 | Check | Pass | If not |
 |---|---|---|
+| A second RadioFoundry radio decodes our call | `test_dmr_voice_peer.py::test_own_call_reaches_peer` (`--peer-port`). Done on the RT3S GPS: a DM-1701 played it, 162 of 162 frames, 0 lost | unknown 9: AT1846S 0x44 AF gain; unknown 12: the codec descriptor (`vocoder_mduv380.c` profile) |
 | The bench decodes our bursts and voice | `tests/hil -m radio_tx` DMR cases | unknown 9: AT1846S 0x44 AF gain; unknown 12: the codec descriptor (`vocoder_mduv380.c` profile) |
 
 ## 9. GPS

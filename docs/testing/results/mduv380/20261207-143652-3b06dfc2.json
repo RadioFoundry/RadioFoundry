@@ -1,0 +1,217 @@
+{
+ "board": "mduv380",
+ "commit": "3b06dfc212530d7e4535aaffd10659a8bce311fc",
+ "date": "2026-12-07T14:36:52Z",
+ "dirty": false,
+ "features": [
+  "aprs",
+  "aprs_afsk"
+ ],
+ "firmware": {
+  "board": "MD-UV380",
+  "codec": "mduv380-1926-s11",
+  "display": "160x128x4",
+  "features": "P25,P25_TRUNK,NXDN,NXDN_SCRAMBLER,FM,SUBTONE,DMR,DMR_PRIVACY,DMR_TALKER_ALIAS,DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_DMR,APRS_RX,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,DMR_ROAMING,DMR_AES,DMR_TRUNK,DMR_TRUNK_TX,SFR,HOTSPOT,HOTSPOT_SPLIT,USB_NETWORK,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,NET_KISS,NET_HTTP,NET_HTTP_GZIP,NET_RIGCTL,NET_APRSIS,NET_USRP,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,VFO_FM,VFO_DMR,DIAG,UI_SETTINGS,CHANNEL_LIST,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,VOX,BATTERY_SAVE,CPS_FAST,USB,DEBUGLINK,HOSTLINK",
+  "git": "a4b7d594",
+  "proto": "1",
+  "view": "6"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "radio",
+  "rf"
+ ],
+ "kind": "run",
+ "options": {
+  "allow-rf": true,
+  "dmr-cc": 1,
+  "dmr-freq": 446.5,
+  "dmr-tg": 99,
+  "fm-mhz": 446.05
+ },
+ "sources": {
+  "aprs": {
+   "core/aprs": "c7c5ac00f982d641fa4e09f21357247cf45474af",
+   "docs/spec/aprs.md": "b58c683ef104145ea7999e6f2049930e0d43d0b7"
+  },
+  "aprs_afsk": {
+   "core/aprs/aprs.c": "3636393f64f8813d08b028841d61cee123d1acde",
+   "core/aprs/aprs.h": "78aa752447c9f3b3e423d80cc53d82a1a438bb46",
+   "core/aprs/aprs_ax25.c": "cc9918099d12f4654a801956be12fc5b6efe67f6",
+   "core/aprs/aprs_host.c": "35b828f7b39983adfe45fa31e6dbf4252d12a897",
+   "core/aprs/aprs_int.h": "f200f4a318137bc727fc8fc0f5abe84bdd02a734",
+   "core/codeplug/codeplug.c": "d2f2aed09d029e02daf5f8ab9b75e4ec71e5f04c",
+   "core/codeplug/codeplug.h": "4253e772efc4ac38de661c79da9e2eca46ab027d",
+   "core/debuglink/debuglink_aprs.c": "8f9a7d7d91dfc020e1f4f1998df33e8713dd9112",
+   "core/hostlink/build_info.c": "32a6483af3769b92d96b35782e50f64bb099135f",
+   "core/radio/radio_sm.c": "260d68f8568b6d53b008e96588d532b37417d78f",
+   "core/radio/radio_sm.h": "456413ed78565b91949a604cab34e751c9b6bfad",
+   "core/ui/ui_aprs.c": "25aaa47f8ecb9a38e7da3e75b153f6fbca4d8a39",
+   "core/ui/ui_menus.c": "b4cf2e09330198ca98710ed36e8b08cd42cf3f50",
+   "docs/spec/aprs.md": "b58c683ef104145ea7999e6f2049930e0d43d0b7",
+   "platform/hrc7000/hrc_afsk.c": "dbdb2ebae2612938d07ddc5a2d48ce8c4c10f930",
+   "platform/hrc7000/hrc_afsk.h": "bb07118c90a3ce4d9c85b4c6f3b32f424256606a"
+  }
+ },
+ "tests": [
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_aprs.py::test_aprs_dmr_position[lrrp]",
+   "optional": [
+    "aprs"
+   ],
+   "outcome": "skipped",
+   "reason": "[bench] no bench board: give --bench-api HOST[:PORT] (no bench test runs, the DMR audio smoke neither)",
+   "required": false,
+   "skip_kind": "bench"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_aprs.py::test_aprs_dmr_position[udt]",
+   "optional": [
+    "aprs"
+   ],
+   "outcome": "skipped",
+   "reason": "[bench] no bench board: give --bench-api HOST[:PORT] (no bench test runs, the DMR audio smoke neither)",
+   "required": false,
+   "skip_kind": "bench"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_on_air_message",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[bench] no bench board: give --bench-api HOST[:PORT] (no bench test runs, the DMR audio smoke neither)",
+   "required": true,
+   "skip_kind": "bench"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_on_air_position[channel]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[bench] no bench board: give --bench-api HOST[:PORT] (no bench test runs, the DMR audio smoke neither)",
+   "required": true,
+   "skip_kind": "bench"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_on_air_position[fm_vfo]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[bench] no bench board: give --bench-api HOST[:PORT] (no bench test runs, the DMR audio smoke neither)",
+   "required": true,
+   "skip_kind": "bench"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_on_air_status",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[bench] no bench board: give --bench-api HOST[:PORT] (no bench test runs, the DMR audio smoke neither)",
+   "required": true,
+   "skip_kind": "bench"
+  },
+  {
+   "features": [
+    "aprs"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_test_call_and_nmea",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_tx_link_answers[kiss_tcp]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_tx_link_answers[network]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_tx_link_answers[serial]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_view_and_settings",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs_mic.py::test_aprs_tx_microphone_muted",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] needs a person at the radio: run with --manual -s",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs"
+   ],
+   "id": "tests/hil/test_usb_network_services.py::test_net_kiss",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  }
+ ],
+ "tools": {
+  "pytest": "9.2.0",
+  "python": "3.15.2"
+ }
+}
