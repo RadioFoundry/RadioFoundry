@@ -3649,11 +3649,12 @@ __attribute__((noinline)) void ui_draw_volume_bar(const ui_state_t *s, bool top)
 #endif
 #if CONFIG_DMR_EMERGENCY
 // The emergency hold: what holding does, the seconds left in the volume screen's large digits over a bar that fills,
-// the target and how to stop; at the end the outcome in large type. Static buffers and noinline: the UI task has
-// little stack to spare, and this stays out of the frame of the screens drawn next to it
+// the target and how to stop; at the end the outcome in large type. Noinline: the UI task has little stack to spare,
+// and these frames stay out of the screens drawn next to it (their buffers are locals: this chain is far from the
+// UI task's deepest, so they cost no stack where statics cost RAM)
 static void __attribute__((noinline)) em_line(const font_t *f, int y, const char *text, color_t col)
 {
-	static char fit[48];
+	char fit[48];
 	int w = gfx_width();
 	gfx_text_fit(f, text, w, fit, sizeof fit);
 	gfx_text(f, (w - gfx_text_width(f, fit)) / 2, y, fit, col);
@@ -3661,7 +3662,7 @@ static void __attribute__((noinline)) em_line(const font_t *f, int y, const char
 
 static void __attribute__((noinline)) em_target(const ui_em_hold_t *h, int y, color_t ink)
 {
-	static char buf[48];
+	char buf[48];
 	sbuf_t b;
 	sb_init(&b, buf, sizeof buf);
 	sb_str(&b, h->alarm ? TR(EMERG_ALARM_TO, "Alarm to ") : TR(EMERG_CALL_TO, "Call to "));
@@ -3745,7 +3746,7 @@ static int __attribute__((noinline)) em_big(const char *text, int y, int room_h,
 void __attribute__((noinline)) ui_draw_em_hold(const radio_view_t *v, const ui_state_t *s, const ui_em_hold_t *h)
 {
 	const ui_layout_t *L = &ui_layout;
-	static char buf[16];
+	char buf[4];	// the seconds left: at most "66" (left_ms is 16 bits)
 	sbuf_t b;
 	int w = gfx_width();
 	bool mono = gfx_bpp() == 1;
