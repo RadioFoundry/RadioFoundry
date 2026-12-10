@@ -153,8 +153,9 @@ static uint8_t tmsAckSeq;
 #endif
 
 // Two call alert or radio check replies can wait behind the one staged for TX.
+// Kept as the CSBK's 10 octets: the burst is rebuilt at TX (RAM is tight)
 static uint8_t csbkAnswerCount;
-static dmrBurst_t csbkAnswers[2];
+static uint8_t csbkAnswers[2][10];
 static uint32_t lastCallAlertSrc = 0;
 static uint32_t lastCallAlertTime;
 static uint32_t lastBlockWindow;		// last header / CSBK / block (gotcha 5.4)
@@ -164,12 +165,12 @@ static bool blockWindowValid;
 static struct
 {
 	uint8_t kind;						// 0 none, DMR_DATA_EV_CALL_ALERT_ACKED (alert), DMR_DATA_EV_RADIO_CHECK_OK (check)
-	uint32_t dst;
 	uint8_t state;						// dmr_req_state_t
 	uint8_t tries;
 	bool waiting;						// sent, waiting for the answer until due
 	bool replySent;						// we sent the peer a reply that could look like its swapped reply
-	uint8_t lastReplyKind;
+	uint8_t lastReplyKind;				// the octets together, ahead of the words (RAM is tight)
+	uint32_t dst;
 	uint32_t lastReplyDst;
 	uint32_t lastReplyAt;
 	uint32_t due;
@@ -180,10 +181,13 @@ typedef struct
 {
 	uint32_t dst;
 	uint32_t lastTx;
-	uint8_t kind;
 } signalHold_t;
-static signalHold_t signalHolds[4];
-static signalHold_t *signalTxHold;
+#define SIGNAL_HOLDS			4
+#define SIGNAL_NO_HOLD			0xFF
+// Each hold's kind beside it, not in it, and the hold on air as an index: no padding (RAM is tight)
+static signalHold_t signalHolds[SIGNAL_HOLDS];
+static uint8_t signalHoldKinds[SIGNAL_HOLDS];
+static uint8_t signalTxHold = SIGNAL_NO_HOLD;
 
 // Our own SMS
 static struct
@@ -1377,7 +1381,7 @@ static bool signalReplyCanEcho(const uint8_t *csbk)
 static bool signalTransmit(void)
 {
 	uint8_t buf[10];
-	signalHold_t *hold = NULL;
+	uint8_t hold = SIGNAL_NO_HOLD;
 
 	if (dmrDataServiceIsBusy() || !canTransmit())
 	{
@@ -1387,28 +1391,28 @@ static bool signalTransmit(void)
 	if (!channel.trunked)
 	{
 		// A reply has no request ID. Don't reuse its key or evict a live entry to make room.
-		for (unsigned i = 0; i < sizeof(signalHolds) / sizeof(signalHolds[0]); i++)
+		for (uint8_t i = 0; i < SIGNAL_HOLDS; i++)
 		{
-			signalHold_t *entry = &signalHolds[i];
+			const signalHold_t *entry = &signalHolds[i];
 
 			if ((entry->dst == 0) || ((now - entry->lastTx) >= SIGNAL_HOLDOFF_MS))
 			{
-				if (hold == NULL)
+				if (hold == SIGNAL_NO_HOLD)
 				{
-					hold = entry;
+					hold = i;
 				}
 			}
-			else if ((entry->dst == sig.dst) && (entry->kind == sig.kind))
+			else if ((entry->dst == sig.dst) && (signalHoldKinds[i] == sig.kind))
 			{
 				if (sig.tries == 0)
 				{
 					return false;
 				}
-				hold = entry;
+				hold = i;
 				break;
 			}
 		}
-		if (hold == NULL)
+		if (hold == SIGNAL_NO_HOLD)
 		{
 			return false;
 		}
@@ -1432,9 +1436,10 @@ static bool signalTransmit(void)
 		dmrDataBuildRadioCheck(sig.dst, channel.ownId, settings.radioCheckEtsi, buf);// form per the setting
 		stats.radioChecksSent++;
 	}
-	if (queueTx(dmrDataBuildCSBK(buf, txBursts), TXK_SIGNAL) && (hold != NULL))
+	if (queueTx(dmrDataBuildCSBK(buf, txBursts), TXK_SIGNAL) && (hold != SIGNAL_NO_HOLD))
 	{
-		*hold = (signalHold_t){ .dst = sig.dst, .lastTx = now, .kind = sig.kind };
+		signalHolds[hold] = (signalHold_t){ .dst = sig.dst, .lastTx = now };
+		signalHoldKinds[hold] = sig.kind;
 		signalTxHold = hold;
 	}
 	sig.tries++;
@@ -2205,7 +2210,7 @@ static void txGiveUp(void)
 			smsTxDone(false);
 			break;
 		case TXK_SIGNAL:
-			signalTxHold = NULL;
+			signalTxHold = SIGNAL_NO_HOLD;
 			signalTxDone(false);
 			break;
 		case TXK_EMERGENCY:
@@ -2232,12 +2237,12 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 		txEndStamp = false;
 		txEnded = true;
 		txEndedAt = now;
-		if (CONFIG_DMR_SIGNALING && (signalTxHold != NULL))
+		if (CONFIG_DMR_SIGNALING && (signalTxHold != SIGNAL_NO_HOLD))
 		{
-			signalTxHold->lastTx = now;
+			signalHolds[signalTxHold].lastTx = now;
 			if (!txPending || (txKind != TXK_SIGNAL))
 			{
-				signalTxHold = NULL;
+				signalTxHold = SIGNAL_NO_HOLD;
 			}
 		}
 	}
@@ -2251,10 +2256,10 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 
 	if ((csbkAnswerCount != 0) && !dmrDataServiceIsBusy() && canTransmit())
 	{
-		txBursts[0] = csbkAnswers[0];
+		dmrDataBuildCSBK(csbkAnswers[0], &txBursts[0]);
 		if (--csbkAnswerCount != 0)
 		{
-			csbkAnswers[0] = csbkAnswers[1];
+			memcpy(csbkAnswers[0], csbkAnswers[1], sizeof(csbkAnswers[0]));
 		}
 		queueReply(1);
 		stats.csbkAnswersSent++;
@@ -2819,7 +2824,7 @@ static void queueCsbkAnswer(const dmrBurst_t *answer)
 {
 	if (csbkAnswerCount < sizeof(csbkAnswers) / sizeof(csbkAnswers[0]))
 	{
-		csbkAnswers[csbkAnswerCount++] = *answer;
+		memcpy(csbkAnswers[csbkAnswerCount++], answer->payload, sizeof(csbkAnswers[0]));
 	}
 }
 
