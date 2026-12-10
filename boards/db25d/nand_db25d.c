@@ -37,7 +37,7 @@ static spi_nand_t nand = {
 	// or erase. Writes only in RadioFoundry's range
 	.config = 0x10,
 	.lock_all = 0x38,
-	.write_first = DB25D_NAND_RFOUNDRY_FIRST,
+	.write_from_top = DB25D_NAND_RFOUNDRY_FROM_TOP,	// the store sets write_first from the part fitted (db25d.h)
 	.write_blocks = DB25D_NAND_RFOUNDRY_BLOCKS,
 #endif
 };
@@ -99,6 +99,11 @@ bool db25d_nand_init(void)
 	}
 	nand_store_unlock();
 	return ready;
+}
+
+uint16_t db25d_nand_first_block(void)
+{
+	return nand.write_first;
 }
 
 uint32_t db25d_nand_corrected(void)

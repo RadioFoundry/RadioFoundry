@@ -46,6 +46,11 @@ typedef struct {
 	// The only blocks program and erase may touch: write_blocks blocks from write_first (0: the chip is read only)
 	uint16_t write_first;
 	uint16_t write_blocks;
+	// Optional: put the window this many blocks below the end of the chip rather than at a fixed write_first, which
+	// the store works out once the part fitted is known (spi_nand_blocks_of). A radio built with a 1 Gbit NAND and
+	// one built with a 2 Gbit NAND then run the same image, each keeping its window inside its own chip.
+	// 0 = write_first as the board gave it
+	uint16_t write_from_top;
 	// Filled in by spi_nand_probe and the reads
 	uint8_t manufacturer;
 	uint8_t device;

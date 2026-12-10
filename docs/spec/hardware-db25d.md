@@ -859,7 +859,10 @@ lock serializes every NAND user (calibration read, storage).
 
 ### 6.6 RadioFoundry storage on the NAND
 
-RadioFoundry keeps its own data in physical blocks **1920-1951** (32 blocks, 4 MB), through `drivers/flash/nand_sectors`
+RadioFoundry keeps its own data in the **32 blocks (4 MB) ending 96 blocks below the end of the chip**: 1920-1951 on
+a 2 Gbit NAND (2048 blocks), 896-927 on a 1 Gbit one (1024). The range is counted from the top because the radios are
+fitted with either part, and the store works the first block out once the part is known
+(`spi_nand_t.write_from_top`, `DB25D_NAND_RFOUNDRY_FROM_TOP`). It runs through `drivers/flash/nand_sectors`
 ([nand-sectors.md](nand-sectors.md)), which turns the region into 4 KB sectors that behave like NOR flash. Why these
 blocks are safe from the vendor firmware and the calibration:
 
@@ -867,8 +870,8 @@ blocks are safe from the vendor firmware and the calibration:
 |---|---|
 | Calibration | Block 20 |
 | Vendor data (codeplug, contacts, resources) | Logical addresses up to about 0x5000000: block 640, a few blocks higher after the bad-block skip |
-| Vendor scratch blocks | The top 10 good blocks of the chip: 2038-2047 on a chip with no bad blocks, never below about 1998 with the most bad blocks the data sheet allows (40) (datasheet) |
-| RadioFoundry | 1920-1951: far above the vendor data, below the lowest place the scratch blocks can reach (unverified) |
+| Vendor scratch blocks | The top 10 good blocks of the chip: 2038-2047 on a 2 Gbit chip with no bad blocks, never below about 1998 with the most bad blocks the data sheet allows (40) (datasheet) |
+| RadioFoundry | The 32 blocks ending 96 below the top (1920-1951 of 2048, 896-927 of 1024): far above the vendor data, below the lowest place the scratch blocks can reach (unverified) |
 
 The vendor firmware's use of this range is unverified: only its logical data area and its scratch blocks are known. What makes the range safe is the layer's foreign-data guard
 ([nand-sectors.md](nand-sectors.md) 4): a block whose first or last page reads back clean, isn't erased and carries no
@@ -903,7 +906,7 @@ about 11 page programs per sector here. The host test (`tests/host/nandSectorsTe
 | The whole open-firmware image (the 64 KB EEPROM part and the 1 MB flash part, 271 sectors) | 542 | 8 to 10, with garbage collection |
 
 A sector whose content doesn't change programs nothing. The calibration can't be reached: the layer works only inside
-blocks 1920-1951, so neither NAND block 20 nor the program flash copy is ever written, and the CPS window in the image
+its own block range (6.6), so neither NAND block 20 nor the program flash copy is ever written, and the CPS window in the image
 (flash image 0x10000, wire 0x30000) is plain stored data that nothing reads. Speed on the radio is not measured; the
 UART (115200 baud, 32-byte blocks) is the limit, not the NAND: a qdmr write is about 20 s.
 
@@ -1113,8 +1116,8 @@ State on a radio:
 | Power | No battery (`CAP_NO_BATTERY`): a mobile on a fixed 13.8 V supply with no supply reading (3.3). The core shows no battery icon, percentage, Battery saver or Low battery warning setting, and has no battery monitor, so it never warns or refuses to transmit for the battery. `hal_power_t` has no `battery_mv` or `battery_pct`. The diagnostics page shows the raw ADC channels |
 | Keys | Matrix and encoder positions checked on the radio. VOL/SQL is `ACT_VOLUME`: the volume screen, then the encoder (`radio-features.md` 4.2) |
 | Volume | No knob (`hal_power_t.volume()` is -1): the stored step (0..16) goes to `hal_radio_t.volume()` and sets the BK4819 AF DAC gain (3.3) for FM and the HR_C7000 line out gain for DMR voice and beeps; the debug link sets it too (op 30). Checked on the radio in FM: the steps change the level and step 0 is silent. DMR: not yet checked on the radio |
-| Hand mic speaker | `CONFIG_SPEAKER_SELECT` (default on): Settings > Sound > Hand mic speaker adds the speaker microphone's speaker (PTA15) to the body speaker's (3.3a). Off by default. Heard on the owner's radio in FM; the volume is the one speaker volume, which has no separate step for this output |
-| Storage | `CONFIG_NAND_STORAGE` (on): settings kept in NAND blocks 1920-1951 through `drivers/flash/nand_sectors` (6.6). On the owner's radio the region mounted clean (no foreign data, no bad blocks) and the VFO frequency survived a chip reset |
+| Hand mic speaker | `CONFIG_SPEAKER_SELECT` (default on): Settings > Sound > Hand mic speaker adds the speaker microphone's speaker (PTA15) to the body speaker's (3.3a). Off by default. Checked on the owner's radio 2026-12-10 with the firmware driving it, FM squelch open: the hand mic speaker follows the setting and the body speaker plays throughout (`test_speaker_select.py` passes, and a listen). The volume is the one speaker volume; there is no separate step for this output |
+| Storage | `CONFIG_NAND_STORAGE` (on): settings kept in our block range through `drivers/flash/nand_sectors` (6.6). The range is placed from the top of the chip, so a radio with either NAND part keeps it inside its own flash; a fixed first block of 1920 left a 1 Gbit radio with no storage at all (`storage.region=none`, settings in RAM, the CPS shim refusing reads and writes), which is what the owner's radio showed on 2026-12-10. Earlier runs that reported the region mounting clean and the VFO surviving a reset predate the chip's real block count being read (#183), so they were writing to blocks past the end of a 1 Gbit part and are not evidence |
 | Codeplug over the cable | `CONFIG_CPS_OPENFW` (on): the open-firmware CPS on the host link (UART1, 115200) over the codeplug areas of 6.6, at the STM32 radios' addresses (EEPROM part at 0, flash part at 0x20000, no `--offset`). Radio info reports type 6; no MCU ROM or flash security register area; no calibration window. `tools/cps_client.py --port /dev/ttyUSB1 read / write / verify`, qdmr should work as well (not tried). The channels and zones come from the stored codeplug (`core/codeplug`), which the radio re-reads at the end of a session. Host-tested on a simulated NAND with power cuts; read, write and verify run on the owner's radio (read 63 s, write 76 s). `CONFIG_APRS_RX` and `CONFIG_APRS_IGATE` are off (no FM receive PCM on this radio) |
 | Codec | Profiles for three 018 vendor firmware files and the 020 program flash read (8); `make` merges one into `rfoundry_db25d_codec.bin` when its file is in `codecs/`. On the owner's radio (2026-10-19), with the code moved to the codec window: the 020 read and the 2024-09-23 file each give VERSION `codec=db25d-020` / `db25d-2409` and decode a bench voice call with every one of its 234 AMBE frames |
 | DMR | `CONFIG_DMR=y` (default on): the shared HR_C7000 glue of the DM-32UV with the main BK4819's digital set (4.5). Receive works on the radio: a bench voice call decodes with every AMBE frame, and a bench SMS arrives (4.5). Speaker audio for DMR not yet heard. Transmit (`DB25D_DMR_TX=1`, default on): the per-burst TX sequence from an RF task (4.5), checked on the SDR bench; `DB25D_DMR_TX=0` builds receive only. Builds clean with every DMR feature, the network ones included (the next rows) |
