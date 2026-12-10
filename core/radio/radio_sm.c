@@ -10172,6 +10172,11 @@ static bool save_allowed(const radio_sm_t *sm, uint32_t now_ms)
 			sm->view.state != RS_IDLE || sm->view.monitor || sm->ptt || sm->view.ch.no_eco || sm->view.bcast) {
 		return false;
 	}
+#if CONFIG_DSTAR
+	if (radio_dstar_running()) {
+		return false;	// its modem needs the samples without a gap, and no squelch would wake the receiver for a header
+	}
+#endif
 #if CONFIG_APRS_AFSK
 	if (sm->aprs_phase != APRS_RF_OFF || aprs_rf_pending() || aprs_rx_listening()) {
 		return false;	// a sleeping receiver misses packets
