@@ -1,0 +1,664 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// RadioFoundry BT01 mic test firmware: the radio link, written from RadioFoundry's own description of it
+// (docs/spec/bt01-mic.md and drivers/input/bt_at/bt01_link.h, the radio's side).
+//   mic 01 "D578UV COM MODE" (hello)      radio 03 01 00 00 04
+//   mic 04 nn ii 00 00 00 (item nn)       radio 04 nn data... sum
+//   mic 64 "COM CHECK END"                radio 03 64 00 00 67
+//   mic 61 (keep-alive)                   radio 03 61 00 00 64
+//   mic 56 01|00 + 21 bytes (PTT)         radio 03 56 00 00 59
+//   radio 58 / 5E / 5F / ...              mic 03 op 00 00 sum
+// Framing: to the module AT+ADATA=00,NNN CR LF, the payload, CR LF; on the cable +ADATA:00,NNN CR LF, payload, CR LF.
+// From the radio: +ADATA:nn,len (or +DATA:nn,len) CR LF, then len bytes. The radio's frames end in a sum byte
+#include <string.h>
+#include "hw.h"
+#include "link.h"
+#include "console.h"
+#include "dlink.h"
+
+link_t L;
+bool link_bt_conn;
+
+#define RETRY_MS	1000u
+#define TRIES		4u
+#define FRAME_MAX	200u
+
+// ---- receive: one parser per port ----
+typedef struct {
+	char line[72];
+	uint8_t ln;
+	uint16_t need, n;	// payload bytes still to come
+	bool skip_lf;		// the LF after a tunnel header's CR
+	uint8_t buf[FRAME_MAX];
+} rx_t;
+static rx_t rx[2];
+
+static void on_frame(int port, const uint8_t *f, uint16_t n);
+static void on_line(int port, const char *s);
+
+static int num_after(const char *s, char c)
+{
+	const char *p = strchr(s, c);
+	if (p == NULL) {
+		return -1;
+	}
+	int v = 0, d = 0;
+	for (p++; *p >= '0' && *p <= '9'; p++, d++) {
+		v = v * 10 + (*p - '0');
+	}
+	return d != 0 ? v : -1;
+}
+
+static void rx_byte(int port, uint8_t c)
+{
+	rx_t *r = &rx[port];
+	if (port == PORT_BT) {
+		dl_bt_rx(c);	// the debug link's BT SEND records the module's answer
+	}
+	if (r->skip_lf) {
+		r->skip_lf = false;
+		if (c == '\n') {
+			return;
+		}
+	}
+	if (r->need != 0u) {
+		r->buf[r->n++] = c;
+		if (r->n == r->need) {
+			r->need = 0;
+			on_frame(port, r->buf, r->n);
+		}
+		return;
+	}
+	if (c == '\r' || c == '\n') {
+		if (r->ln == 0u) {
+			return;
+		}
+		r->line[r->ln] = '\0';
+		r->ln = 0;
+		if (strncmp(r->line, "+ADATA:", 7) == 0 || strncmp(r->line, "+DATA:", 6) == 0) {
+			int len = num_after(r->line, ',');
+			if (len > 0 && len <= (int)FRAME_MAX) {
+				r->need = (uint16_t)len;
+				r->n = 0;
+				r->skip_lf = c == '\r';
+			}
+			return;
+		}
+		on_line(port, r->line);
+		return;
+	}
+	if (r->ln < sizeof r->line - 1u) {
+		r->line[r->ln++] = (char)c;
+	}
+}
+
+// ---- send ----
+static void put3(char *o, unsigned v)
+{
+	o[0] = (char)('0' + v / 100u % 10u);
+	o[1] = (char)('0' + v / 10u % 10u);
+	o[2] = (char)('0' + v % 10u);
+}
+
+static void send_on(int port, const void *p, uint16_t n)
+{
+	char h[18];
+	unsigned k;
+	if (port == PORT_BT) {
+		memcpy(h, "AT+ADATA=00,", 12);
+		k = 12;
+	} else {
+		memcpy(h, "+ADATA:00,", 10);
+		k = 10;
+	}
+	put3(h + k, n);
+	h[k + 3] = '\r';
+	h[k + 4] = '\n';
+	uart_put(port, h, k + 5u);
+	uart_put(port, p, n);
+	uart_put(port, "\r\n", 2);
+	L.tx_frames++;
+	con_hex(TR_LINK, port == PORT_BT ? "link > bt" : "link > cable", p, n);
+}
+
+static void send(const void *p, uint16_t n)
+{
+	if (L.port >= 0) {
+		send_on(L.port, p, n);
+	}
+}
+
+static void at(const char *cmd)
+{
+	uart_put(PORT_BT, "AT+", 3);
+	uart_put(PORT_BT, cmd, (unsigned)strlen(cmd));
+	uart_put(PORT_BT, "\r\n", 2);
+	con_trace(TR_AT, "bt > AT+%s", cmd);
+}
+
+void link_at_raw(const char *line)
+{
+	uart_put(PORT_BT, line, (unsigned)strlen(line));
+	uart_put(PORT_BT, "\r\n", 2);
+	con_trace(TR_AT, "bt > %s", line);
+}
+
+static void ack(uint8_t op)
+{
+	uint8_t a[5] = {0x03, op, 0, 0, 0};
+	a[4] = (uint8_t)(a[0] + a[1]);
+	send(a, 5);
+}
+
+// ---- requests and commands that wait for an answer: one at a time, from a small queue ----
+typedef struct {
+	uint8_t f[24];
+	uint8_t n;
+	uint8_t op;		// answered by: 04 item (op 0x04) or 03 op
+	uint8_t item;
+} job_t;
+#define JOBS 8u
+static job_t jobs[JOBS];
+static uint8_t jh, jt;
+static job_t cur;
+static bool busy;
+static uint8_t tries;
+static uint32_t job_ms;
+
+static void queue(const uint8_t *f, uint8_t n, uint8_t op, uint8_t item)
+{
+	uint8_t nh = (uint8_t)((jh + 1u) % JOBS);
+	if (nh == jt) {
+		return;		// full: dropped
+	}
+	memcpy(jobs[jh].f, f, n);
+	jobs[jh].n = n;
+	jobs[jh].op = op;
+	jobs[jh].item = item;
+	jh = nh;
+}
+
+static void request(uint8_t item, uint8_t flag)
+{
+	uint8_t f[6] = {0x04, item, flag, 0, 0, 0};
+	queue(f, 6, 0x04, item);
+}
+
+static void jobs_clear(void)
+{
+	jh = jt = 0;
+	busy = false;
+}
+
+static void jobs_run(uint32_t now)
+{
+	if (busy) {
+		if ((int32_t)(now - job_ms) < 0) {
+			return;
+		}
+		if (++tries >= TRIES) {
+			busy = false;	// no answer: given up
+		} else {
+			send(cur.f, cur.n);
+			job_ms = now + RETRY_MS;
+			return;
+		}
+	}
+	if (jt == jh) {
+		return;
+	}
+	cur = jobs[jt];
+	jt = (uint8_t)((jt + 1u) % JOBS);
+	busy = true;
+	tries = 0;
+	send(cur.f, cur.n);
+	job_ms = now + RETRY_MS;
+}
+
+static void answered(uint8_t op, uint8_t item)
+{
+	if (busy && cur.op == op && cur.item == item) {
+		busy = false;
+	}
+}
+
+static bool idle(void)
+{
+	return !busy && jt == jh;
+}
+
+// ---- the start-up check ----
+static const uint8_t sync_items[][2] = {
+	{0x02, 0}, {0x05, 0}, {0x06, 0}, {0x09, 0}, {0x11, 0}, {0x29, 0},
+	{0x2A, 0}, {0x2C, 1}, {0x2D, 1}, {0x51, 0}, {0x5A, 0},
+};
+#define SYNC_N	(sizeof sync_items / sizeof sync_items[0])
+static uint8_t sync_i;
+static bool end_sent;
+static uint8_t mic_level = 16, spk_level = 2;
+
+// ---- PTT ----
+static uint8_t ptt_step;	// 1..3 +PTT=P lines, 4 the 56 frame; 0 none
+static bool ptt_want;
+static uint32_t ptt_ms;
+static uint8_t ptt_tries;
+static bool ptt_acked;
+
+static void ptt_frame(bool down)
+{
+	uint8_t f[23] = {0x56, down ? 0x01 : 0x00};
+	send(f, sizeof f);
+}
+
+// ---- module and link timing ----
+static uint8_t mod_step;
+static uint32_t mod_ms;
+static uint32_t hello_ms, alive_ms, last_rx_ms, clock_ms;
+static uint8_t misses;
+
+void link_init(void)
+{
+	memset(&L, 0, sizeof L);
+	L.port = -1;
+	L.state = L_MODULE;
+	L.sync_total = (uint8_t)(SYNC_N + 1u);
+	L.ch[0].number = L.ch[1].number = 0xFFFFu;
+	mod_step = 0;
+	mod_ms = ms_now + 100u;
+	hello_ms = ms_now + 500u;
+}
+
+static void hello(int port)
+{
+	static const uint8_t h[16] = {0x01, 'D', '5', '7', '8', 'U', 'V', ' ', 'C', 'O', 'M', ' ', 'M', 'O', 'D', 'E'};
+	send_on(port, h, sizeof h);
+}
+
+static void restart_hello(void)
+{
+	L.state = L_HELLO;
+	L.port = -1;
+	jobs_clear();
+	misses = 0;
+	L.gen++;
+}
+
+static void module_step(uint32_t now)
+{
+	if ((int32_t)(now - mod_ms) < 0) {
+		return;
+	}
+	if (mod_step == 0u) {
+		pin_hi(GPIOA, 7);	// the module on
+		mod_step = 1;
+		mod_ms = now + 600u;
+	} else if (mod_step <= 8u) {
+		if (L.module) {
+			mod_step = 20;
+			mod_ms = now + 100u;
+			return;
+		}
+		at("VER?");
+		mod_step++;
+		mod_ms = now + 900u;
+	} else if (mod_step < 20u) {
+		L.state = L_HELLO;	// no module answer: the cable may still have a radio
+		L.gen++;
+	} else {
+		static const char *const init[] = {"AGHF=1", "MICGAIN=255", "AUTOCONN=1", "HFDISCOVER=1"};
+		unsigned i = mod_step - 20u;
+		if (i < sizeof init / sizeof init[0]) {
+			at(init[i]);
+			mod_step++;
+			mod_ms = now + 200u;
+		} else {
+			L.state = L_HELLO;
+			L.gen++;
+		}
+	}
+}
+
+void link_poll(void)
+{
+	for (int p = 0; p < 2; p++) {
+		for (int k = 0; k < 256; k++) {
+			int c = uart_get(p);
+			if (c < 0) {
+				break;
+			}
+			rx_byte(p, (uint8_t)c);
+		}
+	}
+	uint32_t now = ms_now;
+	if (L.state == L_MODULE) {
+		module_step(now);
+	}
+	if (L.state <= L_HELLO && L.port < 0 && (int32_t)(now - hello_ms) >= 0) {
+		hello_ms = now + 1000u;
+		hello(PORT_CABLE);
+		if (L.state == L_HELLO && L.module) {
+			hello(PORT_BT);
+		}
+	}
+	if (L.state == L_SYNC && idle()) {
+		if (sync_i < SYNC_N) {
+			request(sync_items[sync_i][0], sync_items[sync_i][1]);
+			sync_i++;
+			L.sync_done = sync_i;
+			L.gen++;
+		} else if (!end_sent) {
+			static const uint8_t e[14] = {0x64, 'C', 'O', 'M', ' ', 'C', 'H', 'E', 'C', 'K', ' ', 'E', 'N', 'D'};
+			queue(e, sizeof e, 0x03, 0x64);
+			end_sent = true;
+		} else {
+			L.state = L_RUN;	// answered or not: carry on
+			L.sync_done = L.sync_total;
+			last_rx_ms = alive_ms = now;
+			clock_ms = now + 18000u;
+			if (L.port == PORT_BT) {	// the module's levels from item 09, as the radio set them
+				char b[12] = "SPKGAIN=";
+				at(mic_level == 0u ? "MICGAIN=0" : "MICGAIN=255");
+				put3(b + 8, 165u + 10u * (spk_level > 4u ? 4u : spk_level));
+				b[11] = '\0';
+				at(b);
+			}
+			L.gen++;
+		}
+	}
+	if (L.state >= L_SYNC) {
+		jobs_run(now);
+	}
+	if (L.state == L_RUN) {
+		// Keep-alive: a 61 after a second without a radio frame; six unanswered and the link is gone
+		if (now - last_rx_ms > 1000u && now - alive_ms > 1000u) {
+			alive_ms = now;
+			uint8_t k = 0x61;
+			send(&k, 1);
+			if (++misses >= 6u) {
+				restart_hello();
+			}
+		}
+		if ((int32_t)(now - clock_ms) >= 0 && idle()) {
+			clock_ms = now + 18000u;
+			request(0x51, 0);
+		}
+	}
+	// PTT: +PTT=P three times 100 ms apart, then 56 01, resent each second until the radio acks; the release the same
+	// way with one +PTT=R
+	if (L.state == L_RUN && ptt_step != 0u && (int32_t)(now - ptt_ms) >= 0) {
+		if (ptt_want && ptt_step <= 3u) {
+			send("+PTT=P", 6);
+			ptt_step++;
+			ptt_ms = now + 100u;
+		} else if (!ptt_acked && ptt_tries < TRIES) {
+			if (!ptt_want && ptt_tries == 0u) {
+				send("+PTT=R", 6);
+			}
+			ptt_frame(ptt_want);
+			ptt_tries++;
+			ptt_ms = now + RETRY_MS;
+		} else {
+			ptt_step = 0;
+		}
+	}
+}
+
+void link_ptt(bool down)
+{
+	if (down == ptt_want) {
+		return;
+	}
+	ptt_want = down;
+	L.ptt = down;
+	ptt_step = down ? 1u : 4u;
+	ptt_tries = 0;
+	ptt_acked = false;
+	ptt_ms = ms_now;
+	L.gen++;
+}
+
+static uint8_t main_band(void)
+{
+	return L.rec05[35] != 0u ? 1u : 0u;
+}
+
+void link_channel_step(bool up)
+{
+	if (L.state != L_RUN) {
+		return;
+	}
+	uint8_t b = main_band();
+	uint8_t f[6] = {0x04, b ? 0x2D : 0x2C, 0x01, 0x55, L.ch[b].pos, up ? 1u : 0u};
+	queue(f, 6, 0x04, f[1]);
+}
+
+void link_zone_step(bool up)
+{
+	if (L.state != L_RUN) {
+		return;
+	}
+	uint8_t b = main_band();
+	int z = L.zidx[b];
+	for (int i = 0; i < 256; i++) {
+		z = (z + (up ? 1 : 255)) & 255;
+		bool there = (L.zones[z >> 3] >> (z & 7)) & 1u, hidden = (L.zones[32 + (z >> 3)] >> (z & 7)) & 1u;
+		if (there && !hidden) {
+			break;
+		}
+		if (i == 255) {
+			return;		// no zone listed
+		}
+	}
+	uint8_t f[23] = {0x08, 0x39, (uint8_t)z};
+	queue(f, sizeof f, 0x03, 0x08);
+	request(b ? 0x2A : 0x29, 0);
+	request(b ? 0x2D : 0x2C, 1);
+}
+
+// ---- what comes in ----
+static void copy_str(char *d, const uint8_t *s, unsigned n)
+{
+	unsigned i = 0;
+	for (; i < n && s[i] != 0u; i++) {
+		d[i] = (s[i] >= 0x20u && s[i] < 0x7Fu) ? (char)s[i] : '?';
+	}
+	d[i] = '\0';
+}
+
+static void channel(uint8_t b, const uint8_t *f, uint16_t n)
+{
+	chan_t *c = &L.ch[b];
+	const uint8_t *d = f + 2;
+	uint32_t v = 0;
+	for (int i = 0; i < 4; i++) {
+		v = v * 100u + (uint32_t)(d[i] >> 4) * 10u + (d[i] & 15u);
+	}
+	c->freq10 = v;
+	c->flags = d[8];
+	copy_str(c->name, d + 35, 16);
+	if (n >= 120u) {
+		c->pos = f[72];
+		c->number = (uint16_t)(f[73] << 8 | f[74]);
+	}
+	c->valid = true;
+}
+
+static void item(const uint8_t *f, uint16_t n)
+{
+	const uint8_t *d = f + 2;
+	switch (f[1]) {
+	case 0x02:
+		copy_str(L.radio_ver, d, n > 3u && n - 3u < 7u ? n - 3u : 7u);
+		break;
+	case 0x05:
+		if (n == 99u) {
+			memcpy(L.rec05, d, 96);
+			L.have05 = true;
+			L.zidx[0] = d[23];
+			L.zidx[1] = d[24];
+		}
+		break;
+	case 0x09:
+		if (n == 163u) {
+			spk_level = d[69];
+			mic_level = d[70];
+		}
+		break;
+	case 0x11:
+		if (n == 67u) {
+			memcpy(L.zones, d, 64);
+		}
+		break;
+	case 0x29:
+	case 0x2A:
+		if (n == 37u) {
+			uint8_t b = f[1] == 0x2Au;
+			copy_str(L.zname[b], d, 32);
+			L.zidx[b] = d[32];
+			L.ch[b].pos = d[33];
+		}
+		break;
+	case 0x2C:
+	case 0x2D:
+		if (n >= 73u) {
+			channel(f[1] == 0x2Du, f, n);
+		}
+		break;
+	case 0x51:
+		if (n == 12u) {
+			L.hour = d[0];
+			L.minute = d[1];
+			L.have_clock = true;
+		}
+		break;
+	case 0x5A:
+		if (n == 17u) {
+			memcpy(L.status + 1, d, 14);
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+static void on_frame(int port, const uint8_t *f, uint16_t n)
+{
+	con_hex(TR_LINK, port == PORT_BT ? "link < bt" : "link < cable", f, n);
+	if (n == 0u || f[0] == '+') {
+		return;		// a text line in the tunnel (+RADIO OK)
+	}
+	uint8_t s = 0;
+	for (uint16_t i = 0; i + 1u < n; i++) {
+		s = (uint8_t)(s + f[i]);
+	}
+	if (n < 2u || s != f[n - 1u]) {
+		return;		// garbled
+	}
+	if (L.port < 0) {
+		if (f[0] == 0x03u && f[1] == 0x01u) {
+			L.port = port;	// a radio answered the hello here
+			L.state = L_SYNC;
+			sync_i = 0;
+			end_sent = false;
+			jobs_clear();
+			L.gen++;
+		}
+		return;
+	}
+	if (port != L.port) {
+		return;
+	}
+	L.rx_frames++;
+	last_rx_ms = ms_now;
+	misses = 0;
+	uint8_t op = f[0];
+	switch (op) {
+	case 0x03:
+		if (n >= 5u) {
+			if (f[1] == 0x56u) {
+				ptt_acked = true;
+			}
+			answered(0x03, f[1]);
+		}
+		break;
+	case 0x04:
+		item(f, n);
+		answered(0x04, f[1]);
+		L.gen++;
+		break;
+	case 0x5A:
+		if (n == 16u) {
+			bool was = L.status[12] != 0u && L.status[12] != 4u;
+			bool is = f[12] != 0u && f[12] != 4u;
+			memcpy(L.status, f, 16);
+			if (was != is) {	// the radio's "look again": its main band's channel, long form
+				request(main_band() ? 0x2D : 0x2C, 1);
+			}
+			L.gen++;
+		}
+		break;
+	case 0x5B:
+		L.audio = f[1] != 0u;
+		L.gen++;
+		break;
+	case 0x5E:
+		L.radio_tx = n >= 3u && f[1] != 0u;
+		ack(op);
+		L.gen++;
+		break;
+	case 0x58:
+		if (n >= 30u) {
+			if ((f[1] & 0x7Fu) == 0u) {
+				L.call[0] = '\0';
+			} else {
+				char *o = L.call;
+				for (int i = 6; i < 10; i++) {	// the ID, BCD
+					if ((f[i] >> 4) != 0u || o != L.call) {
+						*o++ = (char)('0' + (f[i] >> 4));
+					}
+					if ((f[i] & 15u) != 0u || o != L.call) {
+						*o++ = (char)('0' + (f[i] & 15u));
+					}
+				}
+				*o++ = ' ';
+				copy_str(o, f + 10, (unsigned)(sizeof L.call - 1u - (unsigned)(o - L.call)));
+			}
+		}
+		ack(op);
+		L.gen++;
+		break;
+	case 0x52:
+	case 0x53:
+	case 0x59:
+	case 0x5C:
+	case 0x5F:
+	case 0x60:
+		ack(op);
+		break;
+	case 0x62:		// the radio went away
+		ack(op);
+		restart_hello();
+		break;
+	default:
+		break;
+	}
+}
+
+static void on_line(int port, const char *s)
+{
+	con_trace(TR_AT, "%s < %s", port == PORT_BT ? "bt" : "cable", s);
+	if (port != PORT_BT) {
+		return;
+	}
+	if (strncmp(s, "+VER", 4) == 0) {
+		L.module = true;
+		copy_str(L.module_ver, (const uint8_t *)s + (s[4] == ':' || s[4] == '=' ? 5 : 4), sizeof L.module_ver - 1u);
+		L.gen++;
+	} else if (strncmp(s, "+CONN", 5) == 0 && strchr(s, '?') == NULL) {
+		link_bt_conn = true;
+		L.gen++;
+	} else if (strncmp(s, "+DISC", 5) == 0) {
+		link_bt_conn = false;
+		L.gen++;
+	}
+}
