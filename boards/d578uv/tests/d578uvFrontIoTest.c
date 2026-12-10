@@ -45,6 +45,11 @@ static void test_amp(void)
 	CHECK(spk_amp_off(false, true, false));		// the knob at 0
 	CHECK(spk_amp_off(true, true, true));		// transmitting
 	CHECK(spk_amp_off(true, false, false));
+	// held for the RAM monitor: off whatever the route wants (the monitor leaves the pin as it is for its whole session)
+	CHECK(!spk_amp_allowed(true, true));
+	CHECK(spk_amp_allowed(true, false));		// not held: the route decides
+	CHECK(!spk_amp_allowed(false, false));
+	CHECK(!spk_amp_allowed(false, true));
 }
 
 static void test_hang(void)
