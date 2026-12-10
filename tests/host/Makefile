@@ -290,6 +290,7 @@ run: $(TESTS)
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
 	./airSoftmodemTest | tail -1
 	./airSoftmodemTxTest | tail -1
+	./airSoftmodemLevelTest | tail -1
 	./airTapTest | tail -1
 	./p25EngineTest
 	./nxdnTest | tail -1
