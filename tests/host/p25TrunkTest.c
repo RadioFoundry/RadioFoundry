@@ -550,6 +550,89 @@ static void testInbound(void)
 	CHECK(p25_tsbk_parse(b, &q) && q.kind == P25_TSBK_QUEUED && q.opcode == 0x21 && q.u.rsp.reason == 0x59, "queued response");
 }
 
+// Phase 2 (cfg.phase2): a two-slot channel's grant is followed on its carrier with view.slot set; the slot's events
+// keep the call, end it, or skip it encrypted
+static void testFollowPhase2(void)
+{
+#if CONFIG_P25_PHASE2
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .site = 3 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_SKIP_ENC, .unit_id = OUR_UNIT,
+				 .talk_group = 100, .ncc = 1, .cc = cc, .phase2 = true };
+	uint8_t b[P25_TSBK_BYTES];
+	p25_follow_view_t v;
+	unsigned n;
+
+	ntunes = nfallback = 0;
+	now_ms = 1000;
+	cc_alive = false;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).slot == 0xFF, "phase 2: control channel held");
+	cc_alive = true;
+	// Identifier 2: two slots a carrier, 12.5 kHz. Channel 3 is the second carrier's slot 1
+	mk_iden(b, P25_OP_IDEN_UP_TDMA, 2, 3, 769006250, 100);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	n = ntunes;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2003, 100, 4321);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_VOICE && v.slot == 1 && v.voice_hz == 769018750 && v.tg == 100 && v.tdma == 0 &&
+	      v.refused == P25_REFUSE_NONE && ntunes == n + 1 && tunes[n].hz == 769018750 &&
+	      tunes[n].what == P25_FOLLOW_TUNE_GROUP && tunes[n].id == 100, "phase 2: grant followed, slot %u hz %u",
+	      v.slot, v.voice_hz);
+	// Ignored until the receiver is there
+	p25_follow_slot(&f, P25_FOLLOW_SLOT_END, 0, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "phase 2: events of the old channel ignored");
+	retune(&f);
+	// Voice keeps the call past the voice-lost time
+	for (unsigned k = 0; k < 4; k++) {
+		run_ms(&f, P25_FOLLOW_VOICE_LOST_MS / 2);
+		p25_follow_slot(&f, P25_FOLLOW_SLOT_VOICE, 4321, now_ms);
+	}
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).src == 4321, "phase 2: voice keeps the call");
+	// The call's end: back at once, slot cleared, its updates not followed again
+	p25_follow_slot(&f, P25_FOLLOW_SLOT_END, 0, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.slot == 0xFF && ntunes == n + 2 && tunes[n + 1].hz == HZ_CC1,
+	      "phase 2: the end brings it back");
+	retune(&f);
+	mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x2003, 100, 0);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 2, "phase 2: the ended call's updates skipped");
+	// A slot event on the control channel does nothing
+	p25_follow_slot(&f, P25_FOLLOW_SLOT_END, 0, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 2, "phase 2: no slot event off a voice channel");
+	// Slot 0 of the same carrier; the call is encrypted: skipped, and its updates with it
+	run_ms(&f, P25_FOLLOW_REJOIN_MS + 100);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2002, 100, 77);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_VOICE && v.slot == 0 && v.voice_hz == 769018750 && ntunes == n + 3, "phase 2: slot 0");
+	retune(&f);
+	p25_follow_slot(&f, P25_FOLLOW_SLOT_ENC, 0, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.enc && v.enc_skip == 1 && v.refused == P25_REFUSE_ENC && ntunes == n + 4,
+	      "phase 2: encrypted call skipped");
+	retune(&f);
+	mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x2002, 100, 0);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 4, "phase 2: its updates skipped");
+	// A call that never gives voice (too weak, or not yet descrambled): the voice-lost time ends it
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2000, 100, 78);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).slot == 0 && view(&f).voice_hz == 769006250, "phase 2: carrier 0");
+	retune(&f);
+	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 100);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.voice_lost == 1 && v.slot == 0xFF, "phase 2: silent call ends");
+	cc_alive = false;
+	p25_follow_end(&f);
+#endif
+}
+
 static void testFollowHand(void)
 {
 	static const uint16_t groups[] = { 200 };
@@ -2415,6 +2498,7 @@ int main(void)
 	testBlocks();
 	testChannels();
 	testFollowHand();
+	testFollowPhase2();
 	testFollowOptions();
 	testAccess();
 	testAccessEarlyAnswers();
