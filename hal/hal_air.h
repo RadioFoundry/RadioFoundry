@@ -17,7 +17,8 @@
 #define AIR_CHUNK_SYMS_MAX	144	// one 30 ms record at 4800 symbols/s: the most a chunk holds, either direction
 #define AIR_SOFT_OUTER		96	// soft value of a +3 symbol at the profile's deviation; +1 is a third of it
 
-typedef enum { AIR_SHAPE_RRC, AIR_SHAPE_C4FM, AIR_SHAPE_GAUSS, AIR_SHAPE_NRZ } air_shape_t;
+// AIR_SHAPE_HDQPSK: a phase step of n x pi/4 a symbol (n = +-1, +-3), received as the frequency it takes (receive only)
+typedef enum { AIR_SHAPE_RRC, AIR_SHAPE_C4FM, AIR_SHAPE_GAUSS, AIR_SHAPE_NRZ, AIR_SHAPE_HDQPSK } air_shape_t;
 typedef enum { AIR_TIMING_CONTINUOUS, AIR_TIMING_TDMA } air_timing_t;
 
 // air_sync_t.flags

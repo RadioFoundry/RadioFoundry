@@ -345,8 +345,9 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	m->step = step;
 	m->den = den;
 	// The integrate and dump over a symbol is the receive filter the C4FM pulse is made for, and close to a matched
-	// one for a 2-level square pulse. A root raised cosine or Gaussian pulse gets a shorter one: it only smooths
-	m->box = (p->shape == AIR_SHAPE_C4FM || p->shape == AIR_SHAPE_NRZ) ? SPS : 3;
+	// one for a 2-level square pulse. For a differential phase pulse it sums the frequency over the symbol, which is
+	// the symbol's phase step. A root raised cosine or Gaussian pulse gets a shorter one: it only smooths
+	m->box = (p->shape == AIR_SHAPE_C4FM || p->shape == AIR_SHAPE_NRZ || p->shape == AIR_SHAPE_HDQPSK) ? SPS : 3;
 #if AIR_SOFTMODEM_NXDN_RX
 	// NXDN's pulse gets its own filter, which gives the level itself
 	m->fir = p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper;
