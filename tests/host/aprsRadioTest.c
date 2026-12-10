@@ -1604,6 +1604,35 @@ static void test_stale_fix_uptime(void)
 	CHECK(position_gps(&g, t0 + 0xC0000000u) && g.fix);
 }
 
+// A stamp nothing reads goes out of date for good too (position_tick, from the radio's poll): a host position taken
+// once is not back as new when the board GPS, in use for 30 days since, loses its fix. The same for the GPS last heard,
+// which only the Position screen asks about
+static void test_unread_fix_uptime(void)
+{
+	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
+	position_fix_t fx;
+	position_gps_t g;
+
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	position_nmea(rmc, strlen(rmc), false, now);
+	for (int day = 0; day < 30; day++) {
+		position_nmea(rmc, strlen(rmc), true, now);
+		run(RADIO_POLL_MS);
+		CHECK(position_fix(&fx, now) == POSITION_SRC_GPS);
+		now += 86400000u;
+	}
+	run(RADIO_POLL_MS);
+	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+	for (int day = 0; day < 30; day++) {
+		now += 86400000u;
+		run(RADIO_POLL_MS);
+	}
+	CHECK(!position_gps(&g, now));
+	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+}
+
 // DMR destination: EP the default and stored values (a stored 5057 is kept as stored), BVA at the ends of the
 // 24-bit range (0 and above 16777215 load as the default), PBT random IDs survive store and reload
 static uint32_t dst_after_reload(uint32_t id)
@@ -2520,6 +2549,7 @@ int main(void)
 	test_gps_setting();
 	test_gps_status();
 	test_stale_fix_uptime();
+	test_unread_fix_uptime();
 	test_cfg_store();
 	test_dmr_dst();
 	test_codeplug_path();
