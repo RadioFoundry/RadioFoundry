@@ -117,6 +117,12 @@ static void dirty(void)
 
 // --- calibration ---
 
+// A board without the flat transmit path receives only: PTT is refused, nothing else changes
+static bool tx_path_ok(void)
+{
+	return tap != NULL && (tap->caps & AUDIO_TAP_FM_TX_FLAT) != 0 && tap->fm_tx_inject != NULL;
+}
+
 // The board's flat paths with the bench's settings over them (settings_t flat_*: 0 = the board's)
 void radio_dstar_cal_reload(void)
 {
@@ -132,7 +138,7 @@ void radio_dstar_cal_reload(void)
 	path.tx_hpf_hz = c.tx_hpf_hz;
 	path.rx_hpf_hz = c.rx_hpf_hz;
 	if (running) {
-		view.fault = path.tx_amp == 0 ? RDSTAR_NO_CAL : view.fault == RDSTAR_NO_CAL ? RDSTAR_OK : view.fault;
+		view.fault = path.tx_amp == 0 && tx_path_ok() ? RDSTAR_NO_CAL : view.fault == RDSTAR_NO_CAL ? RDSTAR_OK : view.fault;
 		dirty();
 	}
 }
@@ -634,9 +640,8 @@ bool radio_dstar_kind(const channel_t *ch)
 
 static bool path_ok(void)
 {
-	uint32_t need = AUDIO_TAP_FM_RX_RAW | AUDIO_TAP_FM_TX_FLAT;
-	return tap != NULL && (tap->caps & need) == need && tap->fm_rx_flat_start != NULL &&
-	       tap->fm_rx_flat_read != NULL && tap->fm_rx_flat_stop != NULL && tap->fm_tx_inject != NULL;
+	return tap != NULL && (tap->caps & AUDIO_TAP_FM_RX_RAW) != 0 && tap->fm_rx_flat_start != NULL &&
+	       tap->fm_rx_flat_read != NULL && tap->fm_rx_flat_stop != NULL;
 }
 
 static void rx_flat_on(void)
@@ -703,7 +708,7 @@ bool radio_dstar_start(uint16_t number, const channel_t *ch, uint32_t now_ms)
 		dirty();
 		return false;
 	}
-	if (path.tx_amp == 0) {
+	if (path.tx_amp == 0 && tx_path_ok()) {
 		view.fault = RDSTAR_NO_CAL;	// receive still runs: only transmit needs the scale
 	}
 	codec_take();
@@ -779,6 +784,9 @@ uint8_t radio_dstar_tx_check(void)
 {
 	if (!running || eng == NULL || view.fault == RDSTAR_NO_PATH) {
 		return TXDENY_MODE;
+	}
+	if (!tx_path_ok()) {
+		return TXDENY_RX_ONLY;
 	}
 	if (path.tx_amp == 0) {
 		return TXDENY_REFUSED;		// no deviation scale: never guess at the deviation on air

@@ -624,6 +624,37 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
 	return true;
 }
 
+#if CONFIG_FM_FLAT
+// Flat receive (hal_audio_tap_t fm_rx_flat_*): the discriminator's samples reach the MCU through the HR_C6000, which gets
+// them from the AT1846S only in the DMR set-up (rx_volume, PTC5 low). So the board goes to DMR on the channel with the
+// slot engine halted under the tap, while the core still sees an FM channel; off puts the FM channel back
+bool gd77_flat_rx(bool on)
+{
+	static radio_bw_t bw;
+	static subtone_t tone;
+	static bool is_on;
+	if (on) {
+		if (is_on || r.mode != RADIO_MODE_FM || r.tx_on || !r.rx_valid) {
+			return false;
+		}
+		bw = r.rx_bw;
+		tone = r.rx_tone;
+		set_mode(RADIO_MODE_DMR);
+		is_on = rx(r.rx_hz, RADIO_BW_12K5, NULL) && gd77_tap_start();
+		if (is_on) {
+			return true;
+		}
+	} else if (!is_on) {
+		return false;
+	}
+	is_on = false;
+	gd77_tap_stop();
+	set_mode(RADIO_MODE_FM);
+	(void)rx(r.rx_hz, bw, &tone);
+	return !on;
+}
+#endif
+
 #if CONFIG_GD77_TX
 // The calibration's transmit values: the AT1846S gains, PA driver current and deviation (the tone deviation for the
 // tone being sent), then the HR_C6000 modulation amplitude, bias and offset (the same in FM and DMR)

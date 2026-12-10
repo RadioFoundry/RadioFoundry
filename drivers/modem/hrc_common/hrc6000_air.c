@@ -5,7 +5,7 @@
 #include <string.h>
 #include "hrc6000_air.h"
 
-#if CONFIG_AIR	// the whole file
+#if CONFIG_AIR || CONFIG_FM_FLAT	// the whole file: the sessions, or the tap alone (no soft modem built)
 
 // Page 4 registers
 #define R_MODE		0x10
@@ -193,7 +193,9 @@ uint32_t hrc6000_air_fit_tap(const air_profile_t *p, const hrc_chip_t *chip, con
 
 	// The copy receives what the correlator can't; transmit stays the chip's, so a profile it can't send gets nothing
 	if (f != 0 && (f & AIR_FIT_RX) == 0 && tap != NULL) {
+#if CONFIG_AIR
 		f |= air_softmodem_rx_fit(p, tap);
+#endif
 	}
 	return f;
 }
@@ -748,7 +750,7 @@ void hrc6000_air_init(hrc6000_air_t *a, hrc_t *dev, const hrc6000_dmr_ops_t *ops
 	a->ops = ops;
 	a->buf = buf;
 	a->sm = sm;
-	a->tap_desc = sm != NULL ? tap : NULL;
+	a->tap_desc = sm != NULL || !CONFIG_AIR ? tap : NULL;
 }
 
 bool hrc6000_air_tap_start(hrc6000_air_t *a)
@@ -802,6 +804,7 @@ void hrc6000_air_tap_stop(hrc6000_air_t *a, bool chip)
 	unlock(a);
 }
 
+#if CONFIG_AIR
 // The soft modem's chunks to the session's callback (task level, inside hrc6000_air_poll)
 static void sm_out(const air_chunk_t *c, void *ctx)
 {
@@ -836,6 +839,9 @@ static void rx_samples(hrc6000_air_t *a)
 		a->rtail = t + HALF;
 	}
 }
+#else
+static void rx_samples(hrc6000_air_t *a) { (void)a; }
+#endif
 
 bool hrc6000_air_open(hrc6000_air_t *a, const air_profile_t *p, air_event_cb_t cb, void *ctx)
 {
@@ -845,9 +851,11 @@ bool hrc6000_air_open(hrc6000_air_t *a, const air_profile_t *p, air_event_cb_t c
 		return false;
 	}
 	bool copy = (chip_fit(p, a->dev->chip) & AIR_FIT_RX) == 0 && (f & AIR_FIT_RX) != 0;
+#if CONFIG_AIR
 	if (copy && !air_softmodem_rx_open(a->sm, p, HRC6000_AIR_COPY_HZ, a->tap_desc->rx_counts_per_khz, sm_out, a)) {
 		return false;
 	}
+#endif
 	lock(a);
 	a->rx_copy = copy;
 	a->rhead = a->rtail = 0;
@@ -1107,4 +1115,4 @@ bool hrc6000_air_tx_active(const hrc6000_air_t *a)
 	return a->open && a->tx != HRC6000_AIR_RX;
 }
 
-#endif	// CONFIG_AIR
+#endif	// CONFIG_AIR || CONFIG_FM_FLAT

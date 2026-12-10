@@ -80,7 +80,7 @@ static uint16_t rx_read(int16_t *buf, uint16_t max)
 
 static const audio_tap_flat_cal_t *flat_cal(void) { return &cal; }
 
-static const hal_audio_tap_t tap = {
+static hal_audio_tap_t tap = {
 	.caps = AUDIO_TAP_FM_RX_RAW | AUDIO_TAP_FM_TX_FLAT, .fm_tx_inject = fm_tx_inject, .fm_rx_flat_rate_hz = 8000,
 	.fm_rx_flat_start = rx_start, .fm_rx_flat_read = rx_read, .fm_rx_flat_stop = rx_stop, .flat_cal = flat_cal,
 };
@@ -571,6 +571,25 @@ static void test_mic_gain(void)
 	mic_q8 = 256u;
 }
 
+// A board with the receive path only (no samples to its modulator): it receives without a fault, PTT says receive only
+static void test_receive_only(void)
+{
+	reset();
+	channel_t ch = dstar_channel();
+	tap.caps = AUDIO_TAP_FM_RX_RAW;
+	cal.tx_1khz = 0;
+	CHECK(radio_dstar_start(5, &ch, clock_ms) && rx_flat_on);
+	radio_dstar_view_t v;
+	radio_dstar_view(&v);
+	CHECK(v.on && v.fault == RDSTAR_OK && v.voice_off == RDSTAR_VOICE_OK);
+	CHECK(radio_dstar_tx_check() == TXDENY_RX_ONLY);
+	radio_dstar_cal_reload();
+	radio_dstar_view(&v);
+	CHECK(v.fault == RDSTAR_OK);
+	radio_dstar_stop();
+	tap.caps |= AUDIO_TAP_FM_TX_FLAT;
+}
+
 static void test_calibration(void)
 {
 	reset();
@@ -790,6 +809,7 @@ int main(void)
 	test_ur_choices();
 	test_no_codec_ram();
 	test_mic_gain();
+	test_receive_only();
 	test_calibration();
 	test_tone();
 	test_tone_cal_mid_over();

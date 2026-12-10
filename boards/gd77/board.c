@@ -73,6 +73,9 @@ const board_t board = {
 #if CONFIG_AIR
 	.air = &gd77_air,	// the HR_C6000 physical layer mode (dmr_gd77.c)
 #endif
+#if CONFIG_FM_FLAT
+	.audio_tap = &gd77_audio_tap,	// flat FM receive (tap_gd77.c)
+#endif
 #if CONFIG_DIAG
 	.diag_line = gd77_diag_line,
 #endif

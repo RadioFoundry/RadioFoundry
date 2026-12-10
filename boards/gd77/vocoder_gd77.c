@@ -183,8 +183,17 @@ static const char *profile(void)
 	return present() ? "gd77-p1" : NULL;
 }
 
+// The encoder's state to another codec while DMR voice is off (hal_vocoder.h): the next call starts the codec afresh
+static void *lend(size_t *len)
+{
+	ready = false;
+	*len = sizeof enc_state;
+	return enc_state;
+}
+
 const hal_vocoder_t gd77_vocoder = {
 	.present = present, .reset = reset, .encode = encode, .decode = decode, .profile = profile,
+	.lend = lend,
 };
 
 #endif	// CONFIG_DMR

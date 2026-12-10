@@ -29,7 +29,7 @@ The modem is audio. A board carries it through two taps of `hal/hal_audio_tap.h`
 
 | Direction | Capability | What it is |
 |---|---|---|
-| Transmit | `AUDIO_TAP_FM_TX_FLAT`, `fm_tx_inject(pull, AUDIO_TAP_FLAT)` | samples straight into the FM modulator: no pre-emphasis, voice band-pass, compressor or limiter in the way. 1 is a positive deviation (JARL appendix 1.5) |
+| Transmit (a board without it receives only: PTT is refused) | `AUDIO_TAP_FM_TX_FLAT`, `fm_tx_inject(pull, AUDIO_TAP_FLAT)` | samples straight into the FM modulator: no pre-emphasis, voice band-pass, compressor or limiter in the way. 1 is a positive deviation (JARL appendix 1.5) |
 | Receive | `AUDIO_TAP_FM_RX_RAW` | the discriminator's output before de-emphasis and the voice filter, squelch open (the demodulator works below squelch) |
 
 8 kHz, 16-bit samples each way are enough (2.6). Higher rates work and help a little (`DSTAR_RATE_MAX` 96 kHz). The
@@ -69,6 +69,11 @@ pulls each 256-sample half straight from the board's `pull` into the modem's RAM
 receive reads the RX RAM ring APRS uses, one of the two at a time. Each register choice in the table above is a
 run-time bench setting on the board (`hal_audio_tap_t.flat_knob`), the path's calibration a copy the core can replace
 (`flat_cal`, `set_flat_cal`); what is still unverified is listed on the radio's hardware page.
+
+On a radio with an HR_C6000 the samples come from the chip's FM receive RAM in the copy set-up
+([modem-hrc6000.md](modem-hrc6000.md) 10.6), which needs the board in its DMR set-up: the board switches to it under an FM
+channel when flat receive starts and back when it stops. Transmit has no route there for samples, so such a board
+receives only.
 
 ### 1.3 Cost
 
@@ -392,7 +397,7 @@ narrow FM without sub-audio and hands it over.
 | Receive | `fm_rx_flat_start` after `rx()`; the radio task reads the board's ring every poll (25 ms) into `dstar_engine_rx`. A header, or a late entry the deframer confirmed, is the squelch (`RS_RX`); the end pattern or a lost carrier closes it. Voice frames go into a ring of 16; the audio task decodes one per 20 ms block once four are queued (the halves come every 32 ms, the poll every 25 ms, so up to 57 ms can pass between deliveries) |
 | Transmit | PTT keys as FM (`tx()`), then `fm_tx_inject(pull, AUDIO_TAP_FLAT)`: the board's interrupt pulls samples from `dstar_engine_tx`, whose voice source is a ring of 16 frames the audio task encodes into from the microphone. A frame the encoder hasn't made yet goes out as the silence frame. 640 bits of preamble (133 ms) cover the key-up: a board whose FM transmit keys without waiting for its synthesizer and PA has a carrier still moving then (the first board on the Pluto: up to +770 Hz for the first 80-100 ms, and power climbing for 100-200 ms from 15-30 dB under its level). With the 128 bits sent before, the frame sync and half the header went out inside that; our decoder read them, an MMDVM hotspot did not, and ran the overs as late entries with the last header it had heard (PR #809). PTT release lets the ring play out, then the end pattern; the core unkeys `tx_latency_ms` (the board's buffers) after the last sample, or `RADIO_DSTAR_DRAIN_MS` plus that after the release if the board stops pulling. PTT pressed again before the end cuts the over (no end pattern) and starts from receive |
 | The header | flag 1 via a repeater from the channel; RPT2, RPT1 from the channel (blank: `DIRECT`, what other radios send on a simplex over); UR: a one-over gateway command, else a choice for now, else the channel's; MY and suffix: set on the radio, else the codeplug's record, else the radio name. PTT is refused without a MY (`TXDENY_NO_CALL`) |
-| The calibration | `dstar_path_t` from the board's `flat_cal`, with the settings' `flat_*` over it (the bench, [debuglink.md](debuglink.md) 3.31) |
+| The calibration | `dstar_path_t` from the board's `flat_cal`, with the settings' `flat_*` over it (the bench, [debuglink.md](debuglink.md) 3.32) |
 | The codec's RAM | its working memory from `hal_vocoder_t.lend` at the start (nothing is given back: the vocoder rebuilds its own state at its next call, and the radio core starts DMR only after D-STAR stopped), its state in the mode area |
 | Beeps | mixed into the D-STAR stream (`beep_mix`), as into DMR's |
 | Left out | Scans and dual watch skip D-STAR channels (a dwell is too short to start the engine and judge); APRS takes the receiver only off a D-STAR channel (one consumer of the ring), and a beacon stops D-STAR for its job; the hotspot stops it |

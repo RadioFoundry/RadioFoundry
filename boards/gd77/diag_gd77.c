@@ -248,6 +248,14 @@ bool gd77_view_line(uint8_t i, char *buf, uint8_t len)
 	case 32:
 		snprintf(buf, len, "bus.ee_fast=%u", gd77_bus_fast());	// 0 not tried, 1 in use, 2 check failed, 3 built off
 		break;
+#if CONFIG_FM_FLAT
+	case 33: {
+		uint32_t h, o, c;
+		gd77_tap_stats(&h, &o, &c);	// halves taken, dropped for a late reader, restarts
+		snprintf(buf, len, "tap=%lu,%lu,%lu", (unsigned long)h, (unsigned long)o, (unsigned long)c);
+		break;
+	}
+#endif
 	case 30:
 	case 31: {
 		// EEPROM bytes, its ms, data flash bytes, its ms

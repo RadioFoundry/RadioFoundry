@@ -181,7 +181,7 @@ typedef struct hrc6000_air {
 	hrc6000_air_stats_t st;
 } __attribute__((may_alias)) hrc6000_air_t;
 
-#if CONFIG_AIR
+#if CONFIG_AIR || CONFIG_FM_FLAT	// without CONFIG_AIR only the tap: nothing calls the sessions
 
 // Pure: what the chip can do with a profile (hal_air_t.fit, without AIR_FIT_UNTESTED: the board adds that)
 uint32_t hrc6000_air_fit(const air_profile_t *p);

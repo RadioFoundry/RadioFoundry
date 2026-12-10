@@ -85,6 +85,7 @@ extra = [
 	{ name = "czech-p25", make = ["CONFIG_LANG_CS=y", "CONFIG_LANG_DEFAULT_CS=y", "CONFIG_DEBUGLINK=n", "CONFIG_DUAL_WATCH=n", "CONFIG_GD77_TX=y", "CONFIG_P25=y", "CONFIG_P25_TRUNK=y", "CONFIG_CHANNEL_EDIT=n", "CONFIG_ZONE_EDIT=n", "CONFIG_DIAG=n"] },
 	{ name = "czech-nxdn", make = ["CONFIG_LANG_CS=y", "CONFIG_LANG_DEFAULT_CS=y", "CONFIG_DEBUGLINK=n", "CONFIG_DUAL_WATCH=n", "CONFIG_GD77_TX=y", "CONFIG_NXDN=y"] },
 	{ name = "czech-digi", make = ["CONFIG_LANG_CS=y", "CONFIG_LANG_DEFAULT_CS=y", "CONFIG_DEBUGLINK=n", "CONFIG_DUAL_WATCH=n", "CONFIG_GD77_TX=y", "CONFIG_P25=y", "CONFIG_P25_TRUNK=n", "CONFIG_NXDN=y", "CONFIG_CHANNEL_EDIT=n", "CONFIG_ZONE_EDIT=n", "CONFIG_DIAG=n"] },
+	{ name = "dstar", make = ["CONFIG_DEBUGLINK=n", "CONFIG_DSTAR=y"] },
 	{ name = "tx", make = ["CONFIG_GD77_TX=y"] },
 ]
 

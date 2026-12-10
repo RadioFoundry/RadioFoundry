@@ -49,6 +49,15 @@ bool gd77_dmr_tx_active(void);	// the engine's slot state says a transmission is
 void gd77_dmr_tx_drop(void);	// abort a transmission now
 // The voice port (V_SPI) as the HR_C6000 driver's hrc_bus_t.voice
 bool gd77_vspi_xfer(void *ctx, bool write, uint8_t *buf, uint8_t len);
+#if CONFIG_FM_FLAT
+// The discriminator's samples (hal_audio_tap_t fm_rx_flat_*), the board in DMR: radio_gd77.c gd77_flat_rx starts and
+// stops them, the radio task reads
+bool gd77_tap_start(void);
+uint16_t gd77_tap_read(int16_t *buf, uint16_t max);
+void gd77_tap_stop(void);
+// Sample halves (32 ms) taken since the start, dropped for a late reader, and restarts of a copy that stopped
+void gd77_tap_stats(uint32_t *halves, uint32_t *overruns, uint32_t *restarts);
+#endif
 #else
 static inline void gd77_dmr_board_init(hrc_t *modem) { (void)modem; }
 static inline void gd77_dmr_enter(void) {}

@@ -80,6 +80,8 @@ CONFIG_DMR_TRUNK ?= n
 # build of its own with less of the rest (board.toml's czech-p25 and czech-nxdn builds)
 CONFIG_P25 ?= n
 CONFIG_NXDN ?= n
+# D-STAR (about 34 KB, receive only: board.audio_tap, tap_gd77.c) the same: a build without the debug link holds it
+CONFIG_DSTAR ?= n
 # DMR roaming (about 11 KB) and AES privacy (about 5 KB) don't fit with the rest either: the image was 9 KB over the
 # codec slot with them. A build without the debug link (about 16 KB) has room for one of them, or for the MMDVM hotspot
 # (about 12 KB; board.toml's ci builds)
@@ -93,6 +95,6 @@ CONFIG_CRASH_REPORT ?= n
 # Single frequency repeating transmits: off while transmit is (CONFIG_GD77_TX above)
 CONFIG_SFR ?= n
 # The maximal configuration leaves these off too: with them on, the image doesn't fit
-MAXIMAL_SKIP += P25 P25_TRUNK NXDN NXDN_SCRAMBLER HOTSPOT CRASH_REPORT APRS DMR_ROAMING DMR_AES DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
+MAXIMAL_SKIP += DSTAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER HOTSPOT CRASH_REPORT APRS DMR_ROAMING DMR_AES DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
 # FM is the one mode this build has
 BOARD_REQUIRED := FM

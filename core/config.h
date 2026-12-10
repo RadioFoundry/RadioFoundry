@@ -139,6 +139,14 @@
 #ifndef CONFIG_HOTSPOT_SPLIT
 #define CONFIG_HOTSPOT_SPLIT		0
 #endif
+// D-STAR DV (core/dstar, radio_dstar.c): on here like the rest; in firmware only where a board turns it on
+#ifndef CONFIG_DSTAR
+#define CONFIG_DSTAR			CONFIG_FM
+#endif
+// The flat FM paths' board glue (hal_audio_tap.h), shared by the data modems with a waveform of their own
+#ifndef CONFIG_FM_FLAT
+#define CONFIG_FM_FLAT			(CONFIG_DSTAR)
+#endif
 #ifndef CONFIG_DEBUGLINK
 #define CONFIG_DEBUGLINK		CONFIG_HOSTLINK
 #endif
@@ -442,6 +450,16 @@
 #else
 #define RFOUNDRY_CPU_DATA
 #endif
+// Hot code: in RAM where the platform runs code from RAM faster than from its flash and gives a section for it
+// (RFOUNDRY_HOT_CODE_SECTION), else where all code goes. Only for small functions on a per-sample or per-symbol path:
+// each costs RAM as well as flash, and is never inlined into a caller left in flash. Not inlined where it stays in
+// flash either: inlined, its locals sit in the caller's frame for as long as the caller runs (the soft modem's
+// options took a task that calls it 360 B deeper on every path, not only while samples are worked)
+#ifdef RFOUNDRY_HOT_CODE_SECTION
+#define RFOUNDRY_HOT_CODE		__attribute__((section(RFOUNDRY_HOT_CODE_SECTION), noinline))
+#else
+#define RFOUNDRY_HOT_CODE		__attribute__((noinline))
+#endif
 // Large, cold state can go in RAM the board sets apart that is slower or shared with another bus master, so it costs
 // no main RAM: zeroed at start-up like .bss. Only for buffers task code uses now and then (a flash sector, a request
 // being assembled): never one an interrupt, the audio or the modem touches, a stack, or one on a per-sample path.
@@ -514,6 +532,9 @@
 #endif
 #if (CONFIG_SFR_DUALPATH_RX || CONFIG_SFR_CWID) && !CONFIG_SFR
 #error "CONFIG_SFR_DUALPATH_RX and CONFIG_SFR_CWID need CONFIG_SFR"
+#endif
+#if CONFIG_DSTAR && !CONFIG_FM
+#error "CONFIG_DSTAR needs CONFIG_FM"
 #endif
 #if CONFIG_HOTSPOT_SPLIT && !CONFIG_HOTSPOT
 #error "CONFIG_HOTSPOT_SPLIT needs CONFIG_HOTSPOT"

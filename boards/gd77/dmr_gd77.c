@@ -24,10 +24,12 @@
 #include "config.h"
 
 #if CONFIG_DMR	// the whole file: DMR only
+// The air code: a session (P25, NXDN) or the sample tap alone (the flat receive path, D-STAR)
+#define AIR_CODE	(CONFIG_AIR || CONFIG_FM_FLAT)
 #include "pins.h"
 #include "platform.h"
 #include "modem/hrc_common/hrc6000_dmr.h"
-#if CONFIG_AIR
+#if AIR_CODE
 #include "modem/hrc_common/hrc6000_air.h"
 #endif
 #include "FreeRTOS.h"
@@ -55,7 +57,7 @@ static struct {
 	uint32_t last_slot_us;
 	bool have_slot;
 } cnt;
-#if CONFIG_AIR
+#if AIR_CODE
 // An air interface session (gd77_air: P25, NXDN) holds the chip: the modem lines and the task go to it, and its state
 // lives in the halted engine's event queue, its soft modem (the FM copy receive) in the engine's transmit state, as on
 // the STM32 radios (platform/stm32f4/hrc/dmr_glue.c). No RAM of its own
@@ -64,6 +66,7 @@ typedef struct {
 	hrc6000_air_buf_t b;
 } __attribute__((may_alias)) air_mem_t;
 _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer fits the slot engine's event queue");
+#if CONFIG_AIR
 #define AIR_SM_ALIGN	(_Alignof(air_softmodem_t))
 #define AIR_SM_SPAN	(offsetof(hrc6000_dmr_t, last_hdr) + sizeof(eng.last_hdr) - offsetof(hrc6000_dmr_t, txq))
 _Static_assert(offsetof(hrc6000_dmr_t, last_hdr) > offsetof(hrc6000_dmr_t, txq),
@@ -72,10 +75,13 @@ _Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= AIR_SM_SPAN,
 	       "the soft modem no longer fits the slot engine's TX state");
 #define AIR_SM \
 	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.txq + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
+#endif
 #define AIR		(&((air_mem_t *)(void *)eng.evq)->a)
 static volatile bool air_on;
+#if CONFIG_AIR
 static air_event_cb_t air_cb;
 static void *air_ctx;
+#endif
 #define AIR_ON()	air_on
 #else
 #define AIR_ON()	false
@@ -235,7 +241,7 @@ void PORTC_IRQHandler(void)
 			cnt.last_slot_us = t;
 			cnt.have_slot = true;
 			gd77_rf_dmr_service();
-#if CONFIG_AIR
+#if AIR_CODE
 			if (air_on) {
 				hrc6000_air_isr_timeslot(AIR);
 			} else
@@ -246,7 +252,7 @@ void PORTC_IRQHandler(void)
 		}
 	}
 	if (pend & k22f_pin_bit(PIN_C6K_SYS)) {
-#if CONFIG_AIR
+#if AIR_CODE
 		if (air_on) {
 			hrc6000_air_isr_sys(AIR);
 		} else
@@ -254,7 +260,7 @@ void PORTC_IRQHandler(void)
 		hrc6000_dmr_isr_sys(&eng);
 	}
 	if (pend & k22f_pin_bit(PIN_C6K_RF_TX)) {
-#if CONFIG_AIR
+#if AIR_CODE
 		if (air_on) {
 			hrc6000_air_isr_rftx(AIR);
 		} else
@@ -288,7 +294,7 @@ static void dmr_task(void *arg)
 				NVIC_SetPendingIRQ(PORTC_IRQn);
 			}
 		}
-#if CONFIG_AIR
+#if AIR_CODE
 		if (air_on) {
 			hrc6000_air_poll(AIR);	// the engine is halted: nothing of its own to pop
 			continue;
@@ -319,7 +325,7 @@ void gd77_dmr_board_init(hrc_t *modem)
 void gd77_dmr_enter(void)
 {
 	rf_on_rx = false;
-#if CONFIG_AIR
+#if AIR_CODE
 	if (air_on) {
 		// Back in DMR under a session (the radio wrote the chip's DMR set-up): its receive set-up again
 		active = true;
@@ -337,7 +343,7 @@ void gd77_dmr_leave(void)
 {
 	irq_enable(false);
 	active = false;
-#if CONFIG_AIR
+#if AIR_CODE
 	if (air_on) {
 		hrc6000_air_suspend(AIR);	// a transmission ends (TX_DONE); the engine is halted already
 		rf_on_rx = false;
@@ -356,7 +362,7 @@ bool gd77_dmr_rf_on_rx(void)
 void gd77_dmr_rx_restart(void)
 {
 	rf_on_rx = false;
-#if CONFIG_AIR
+#if AIR_CODE
 	if (air_on) {
 		hrc6000_air_rx_restart(AIR);
 		return;
@@ -367,7 +373,7 @@ void gd77_dmr_rx_restart(void)
 
 bool gd77_dmr_tx_active(void)
 {
-#if CONFIG_AIR
+#if AIR_CODE
 	if (air_on) {
 		return active && hrc6000_air_tx_active(AIR);
 	}
@@ -380,7 +386,7 @@ void gd77_dmr_tx_drop(void)
 	if (!active) {
 		return;
 	}
-#if CONFIG_AIR
+#if AIR_CODE
 	if (air_on) {
 		hrc6000_air_tx_abort(AIR);	// PA off now, TX_DONE to the session, receiving
 		return;
@@ -436,6 +442,80 @@ const hal_dmr_modem_t gd77_dmr = {
 	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_fill = tx_fill,
 };
+
+#if CONFIG_FM_FLAT
+// --- The sample tap (hal_audio_tap_t fm_rx_flat_*, tap_gd77.c): the chip's FM receive RAM in the copy set-up
+// (modem-hrc6000.md 10.6), read by the radio task while the slot engine is halted ---
+
+// The driver takes the band only with the soft modem's memory where sessions are built too (the tap never uses it)
+#if CONFIG_AIR
+#define TAP_SM	AIR_SM
+#else
+#define TAP_SM	NULL
+#endif
+
+static const hal_baseband_t tap_band = {
+	.rx_rate_hz = HRC6000_AIR_COPY_HZ, .rx_channels = 1, .rx_lo_hz = HRC6000_AIR_COPY_LO_HZ,
+	.rx_hi_hz = HRC6000_AIR_COPY_HI_HZ, .rx_counts_per_khz = HRC6000_AIR_COPY_COUNTS_PER_KHZ,
+};
+
+static void sys_line_check(void)
+{
+	if (!k22f_pin_read(PIN_C6K_SYS)) {
+		sys_poke = true;	// a flag left behind holds the line low: no edge will come
+		NVIC_SetPendingIRQ(PORTC_IRQn);
+	}
+}
+
+// The chip in DMR (gd77_flat_rx), no session
+bool gd77_tap_start(void)
+{
+	if (!active || air_on || hrc6000_dmr_is_transmitting(&eng)) {
+		return false;
+	}
+	hrc6000_dmr_halt(&eng);
+	lock(NULL);
+	eng.evq_tail = eng.evq_head;	// what the engine left is dropped: its queue is the tap's memory now
+	hrc6000_air_init(AIR, eng.dev, &ops, &((air_mem_t *)(void *)eng.evq)->b, TAP_SM, &tap_band);
+	bool ok = hrc6000_air_tap_start(AIR);
+	air_on = ok;
+	unlock(NULL);
+	if (!ok) {
+		hrc6000_dmr_run(&eng);
+		return false;
+	}
+	sys_line_check();
+	return true;
+}
+
+uint16_t gd77_tap_read(int16_t *buf, uint16_t max)
+{
+	return air_on ? hrc6000_air_tap_read(AIR, buf, max) : 0;
+}
+
+void gd77_tap_stop(void)
+{
+	if (!air_on || !AIR->tap) {
+		return;
+	}
+	lock(NULL);
+	hrc6000_air_tap_stop(AIR, active);
+	air_on = false;
+	unlock(NULL);
+	if (active) {
+		hrc6000_dmr_run(&eng);
+		sys_line_check();
+	}
+}
+
+void gd77_tap_stats(uint32_t *halves, uint32_t *overruns, uint32_t *restarts)
+{
+	bool on = air_on && AIR->tap;
+	*halves = on ? AIR->st.halves : 0;
+	*overruns = on ? AIR->st.overruns : 0;
+	*restarts = on ? AIR->st.copy_restarts : 0;
+}
+#endif
 
 #if CONFIG_AIR
 // --- hal_air_t: the HR_C6000 physical layer mode (hrc6000_air.c, modem-hrc6000.md 10) ---

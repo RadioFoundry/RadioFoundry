@@ -24,9 +24,9 @@ static const uint8_t HOST_MAC[6] = { 0x02, 0x44, 0x01, 0x02, 0x03, 0x04 };
 static const uint8_t RADIO_MAC[6] = { 0x02, 0x44, 0x01, 0x02, 0x03, 0x05 };
 
 // ---- time ----
-uint32_t now_ms = 10000;
-uint32_t hal_millis(void) { return now_ms; }
-void hal_delay_ms(uint32_t ms) { now_ms += ms; }
+uint32_t clock_ms = 10000;
+uint32_t hal_millis(void) { return clock_ms; }
+void hal_delay_ms(uint32_t ms) { clock_ms += ms; }
 
 // ---- pcap ----
 static FILE *pcap;
@@ -37,7 +37,7 @@ static void pcap_write(const uint8_t *f, int len)
 	if (!net_capture) {
 		return;
 	}
-	uint32_t rec[4] = { now_ms / 1000, (now_ms % 1000) * 1000, (uint32_t)len, (uint32_t)len };
+	uint32_t rec[4] = { clock_ms / 1000, (clock_ms % 1000) * 1000, (uint32_t)len, (uint32_t)len };
 	fwrite(rec, sizeof(rec), 1, pcap);
 	fwrite(f, (size_t)len, 1, pcap);
 }
@@ -295,7 +295,7 @@ static void udp_take(const uint8_t *f, int len)
 void pump(void)
 {
 	for (int round = 0; round < 200; round++) {
-		net_poll(now_ms, true);
+		net_poll(clock_ms, true);
 		if (qn == 0) {
 			return;
 		}
@@ -316,7 +316,7 @@ void pump(void)
 void run_for(uint32_t ms)
 {
 	for (uint32_t t = 0; t < ms; t += 5) {
-		now_ms += 5;
+		clock_ms += 5;
 		pump();
 	}
 }

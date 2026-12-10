@@ -11,7 +11,7 @@
 extern int failures, checks;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
-extern uint32_t now_ms;
+extern uint32_t clock_ms;
 extern bool net_capture;	// frames go to netSvcTest.pcap (off for the fuzz loop: tshark sees good traffic only)
 
 typedef struct {
