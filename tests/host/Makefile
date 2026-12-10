@@ -290,7 +290,7 @@ run: $(TESTS)
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
 	./airSoftmodemTest | tail -1
 	./airSoftmodemTxTest | tail -1
-	./airSoftmodemLevelTest | tail -1
+	./airSoftmodemLevelTest > airSoftmodemLevelTest.out; status=$$?; grep -E "^FAIL" airSoftmodemLevelTest.out; tail -1 airSoftmodemLevelTest.out; exit $$status
 	./airTapTest | tail -1
 	./p25EngineTest
 	./nxdnTest | tail -1
@@ -321,7 +321,7 @@ clean:
 	rm -f mdnsTest.pcap tftpTest.pcap netTest.expert hrc7000_test_slot.bin codec_desc_test.bin codec_desc_md380.bin \
 		codec_desc_md9600.bin codec_desc_md9600own.bin
 	rm -rf gen
-	rm -f $(TESTS) dmrDataTest.out ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap \
+	rm -f $(TESTS) dmrDataTest.out airSoftmodemLevelTest.out ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap \
 		ipGatewayTest.expert
 	rm -rf *.dSYM out
 	rm -f *.gcda *.gcno
