@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { holdKeys, keyLabel, holdCaption, keyMarks } from "../static/js/flasher/radiotop.js";
+import { holdKeys, keyLabel, keyList, holdCaption, keyMarks } from "../static/js/flasher/radiotop.js";
 
 const en = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
 const tr = (key, fmt = {}) => (en[key] || key).replace(/\{(\w+)\}/g, (_, k) => (k in fmt ? fmt[k] : `{${k}}`));
@@ -24,6 +24,8 @@ test("the caption names the keys by their labels, in a list", () => {
 	assert.equal(holdCaption(["p1"], tr, "en"), "Hold P1");
 	assert.equal(holdCaption(["ptt", "sk1", "p1"], tr, "en"), "Hold PTT, SK1, and P1");
 	assert.equal(holdCaption([], tr, "en"), "");
+	assert.equal(keyList(["ptt", "sk1"], tr, "en"), "PTT and SK1");
+	assert.equal(keyList([], tr, "en"), "");
 	// a key without a label of its own reads as its name in capitals
 	assert.equal(keyLabel("vfo_mr", tr), "VFO_MR");
 	assert.equal(keyLabel("ptt", tr), "PTT");
@@ -43,7 +45,9 @@ test("every update mode step list marks the keys to hold", () => {
 	const app = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	assert.match(app, /function withPicture\(steps\) \{\n\tconst pic = radioPicture\(S\.radio, \{ keys: holdKeys\(S\.radio\) \}\);/);
 	const iap = readFileSync(new URL("../static/js/flasher/iapui.js", import.meta.url), "utf8");
-	assert.match(iap, /radioPicture\(S\(\)\.radio, \{ keys: holdKeys\(S\(\)\.radio\) \}\)/);
+	assert.match(iap, /radioPicture\(S\(\)\.radio, \{ keys: keys \? holdKeys\(S\(\)\.radio\) : \[\], screen \}\)/);
+	// keys are left off only beside a write's progress bar, when nothing is held
+	assert.deepEqual([...iap.matchAll(/withPicture\([^\n]*, false\)/g)].map((m) => m[0]), ["withPicture(prog.el, p.screen, false)"]);
 	const lists = [...iap.matchAll(/\.\.\.steps\.map\(/g)].length;
 	assert.ok(lists >= 1);
 	assert.equal([...iap.matchAll(/withPicture\(h\("ol", \{ class: "steps[^"]*" \},[^\n]*\.\.\.steps\.map\(/g)].length, lists);
@@ -74,7 +78,7 @@ test("a radio without a display gets no screen line", async () => {
 	assert.match(ui, /const noScreen = \(\) => hasNoScreen\(S\(\)\.radio\);/);
 	const app = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	assert.match(app, /const noScreen = \(\) => hasNoScreen\(S\.radio\);/);
-	assert.match(ui, /noScreen\(\) \? "flash\.c7\.connect\.no_keys_dark" : "flash\.c7\.connect\.no_keys"/);
+	assert.match(ui, /noScreen\(\) \? "flash\.c7\.connect\.no_keys_dark" : hasLed\(\) \? "flash\.c7\.connect\.no_keys"/);
 	for (const [k, v] of Object.entries(en)) if (k.includes("_noscreen")) assert.ok(!/screen|display/i.test(v), `${k} names a screen`);
 	assert.ok(en["flash.c7.connect.no_keys_dark"] && !/screen/i.test(en["flash.c7.connect.no_keys_dark"]));
 });
