@@ -51,7 +51,8 @@ typedef struct m17_rx {
 	uint8_t lsf[M17_LSF_BYTES];	// bytes filled where have[] says, or the whole frame after an LSF
 	uint8_t lich[M17_LSF_BYTES];	// candidate for the current superframe
 	bool have[6];			// LICH chunk n (LSF bytes 5n..5n+4) is in lsf; never from the frame number
-	uint8_t lich_next;		// next consecutive LICH counter; 0 starts a superframe
+	uint8_t lich_next;		// the LICH counter that continues the run
+	uint8_t lich_run;		// consecutive chunks in lich (6 = a full LSF to check)
 	uint8_t meta_text[M17_META_TEXT_BYTES];
 	uint8_t meta_mask, meta_have;	// declared and received text blocks
 	bool link;			// LSF or stream accepted, as opposed to BERT or packet lock alone

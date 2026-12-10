@@ -300,6 +300,8 @@ static void test_receive_snapshot(void)
 	inject_stream(b, 0, 1, &fn);
 	inject_stream(b, 3, 6, &fn);
 	CHECK(!radio_m17_poll(&v));
+	// Chunk 1 after 5 is a gap: the chunks above must not join the run below (any six consecutive would be an LSF)
+	inject_stream(b, 1, 2, &fn);
 	b[M17_LSF_BYTES - 1] ^= 1;
 	inject_stream(b, 0, 6, &fn);
 	CHECK(!radio_m17_poll(&v));

@@ -42,6 +42,7 @@ static void finish(m17_rx_t *rx)
 	rx->meta_mask = 0;
 	rx->meta_have = 0;
 	rx->lich_next = 0;
+	rx->lich_run = 0;
 #if CONFIG_M17_PACKET
 	rx->pkt_phase = M17_PKT_NONE;
 #endif
@@ -145,10 +146,11 @@ void m17_rx_on_lich(m17_rx_t *rx, uint8_t counter, const uint8_t chunk[5])
 
 	if (counter == 2 && rx->type_known &&
 	    memcmp(chunk + (M17_LSF_TYPE_OFFSET - offset), rx->lsf + M17_LSF_TYPE_OFFSET, 2) != 0) {
-		uint8_t next = rx->lich_next;
+		uint8_t next = rx->lich_next, run = rx->lich_run;
 
 		finish(rx);
 		rx->lich_next = next;
+		rx->lich_run = run;
 	}
 	bool was = rx->in_call;
 	if (!rx->crc_ok) {
@@ -163,15 +165,17 @@ void m17_rx_on_lich(m17_rx_t *rx, uint8_t counter, const uint8_t chunk[5])
 	rx->link = true;
 	if (!was)
 		call_start(rx);
-	// A gap breaks assembly. Only a new chunk 0 can start another candidate.
-	if (counter != 0 && counter != rx->lich_next) {
-		rx->lich_next = 0;
-		return;
-	}
+	// Spec 2.8.2: any six consecutive chunks (wrapping: 2, 3, 4, 5, 0, 1) hold one LSF. A gap starts a new run, so
+	// two LSFs are never mixed; the CRC is the proof.
+	if (rx->lich_run != 0 && counter != rx->lich_next)
+		rx->lich_run = 0;
 	memcpy(rx->lich + offset, chunk, 5);
 	rx->lich_next = counter == M17_LICH_COUNT_MAX ? 0 : (uint8_t)(counter + 1);
-	if (rx->lich_next != 0 || m17_crc16(rx->lich, M17_LSF_BYTES) != 0)
+	if (rx->lich_run <= M17_LICH_COUNT_MAX)
+		rx->lich_run++;
+	if (rx->lich_run <= M17_LICH_COUNT_MAX || m17_crc16(rx->lich, M17_LSF_BYTES) != 0)
 		return;
+	rx->lich_run = 0;
 	// A new set of addresses can also be the first evidence of a new call if its LSF was missed.
 	bool new_link = rx->crc_ok && memcmp(rx->lsf, rx->lich, M17_LSF_TYPE_OFFSET) != 0;
 	if (new_link) {
@@ -189,7 +193,7 @@ void m17_rx_on_lich(m17_rx_t *rx, uint8_t counter, const uint8_t chunk[5])
 
 void m17_rx_on_gap(m17_rx_t *rx)
 {
-	rx->lich_next = 0;
+	rx->lich_run = 0;
 #if CONFIG_M17_PACKET
 	m17_rx_packet_end(rx);
 #endif

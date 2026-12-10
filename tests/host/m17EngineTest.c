@@ -365,6 +365,51 @@ static void test_late_entry(void)
 	CHECK(!rx.crc_ok, "hole: no CRC");
 }
 
+// m17-conformance late entry (spec 2.8.2): any six consecutive chunks, wrapping, make the LSF
+static void test_late_entry_wrap(void)
+{
+	static const uint8_t order[] = { 2, 3, 4, 5, 0, 1 };
+	uint8_t lsf[M17_LSF_BYTES], other[M17_LSF_BYTES], pay[M17_PAYLOAD_BYTES];
+
+	begin();
+	make_lsf(lsf, "AB1CD", 0x42);
+	m17_lsf_encode(lsf, pay);
+	for (uint8_t i = 0; i < 6; i++)
+		emit_stream(lsf, order[i], (uint16_t)(20 + i));
+	feed();
+	CHECK(rx.crc_ok && !memcmp(rx.lsf, lsf, M17_LSF_BYTES), "2,3,4,5,0,1 gives the LSF");
+
+	// Two LSFs are never mixed: the run 3,4,5 of one then 0,1,2 of another fails the CRC
+	begin();
+	make_lsf(lsf, "AB1CD", 0x42);
+	m17_lsf_encode(lsf, pay);
+	make_lsf(other, "AB2CD", 0x42);
+	m17_lsf_encode(other, pay);
+	for (uint8_t n = 3; n < 6; n++)
+		emit_stream(lsf, n, n);
+	for (uint8_t n = 0; n < 3; n++)
+		emit_stream(other, n, (uint16_t)(6 + n));
+	feed();
+	CHECK(!rx.crc_ok, "mixed LSFs give no CRC");
+
+	// A lost frame in the run starts a new one; six clean chunks after it are enough
+	begin();
+	make_lsf(lsf, "AB1CD", 0x42);
+	m17_lsf_encode(lsf, pay);
+	emit_stream(lsf, 4, 0);
+	emit_stream(lsf, 5, 1);
+	emit_stream(lsf, 1, 2);
+	emit_stream(lsf, 2, 3);
+	emit_stream(lsf, 3, 4);
+	emit_stream(lsf, 4, 5);
+	emit_stream(lsf, 5, 6);
+	feed();
+	CHECK(!rx.crc_ok, "five after a gap: not yet");
+	emit_stream(lsf, 0, 7);
+	feed();
+	CHECK(rx.crc_ok && !memcmp(rx.lsf, lsf, M17_LSF_BYTES), "six after the gap: LSF");
+}
+
 static void test_new_lsf_ends_call(void)
 {
 	uint8_t a[M17_LSF_BYTES], b[M17_LSF_BYTES], pay[M17_PAYLOAD_BYTES];
@@ -588,6 +633,25 @@ static void test_bert_order(void)
 			CHECK(0, "BERT end marker at %d", i);
 			break;
 		}
+}
+
+// m17-conformance prbs9/sequence (spec 2.2.0 G.1): cell 1 = 1, the first 32 bits are 0x08C272AC
+static void test_prbs9_phase(void)
+{
+	m17_prbs9_t g;
+	uint8_t bits[8];
+
+	m17_prbs9_init(&g);
+	m17_prbs9_bits(&g, bits, 64);
+	CHECK(bits[0] == 0x08 && bits[1] == 0xC2 && bits[2] == 0x72 && bits[3] == 0xAC, "PRBS9 starts %02X%02X%02X%02X",
+	      bits[0], bits[1], bits[2], bits[3]);
+	// b[n] = b[n-5] ^ b[n-9] for the 64 bits
+	for (int n = 9; n < 64; n++) {
+		int b = (bits[n >> 3] >> (7 - (n & 7))) & 1, b5 = (bits[(n - 5) >> 3] >> (7 - ((n - 5) & 7))) & 1,
+		    b9 = (bits[(n - 9) >> 3] >> (7 - ((n - 9) & 7))) & 1;
+
+		CHECK(b == (b5 ^ b9), "PRBS9 recurrence at %d", n);
+	}
 }
 
 static void test_silence_fill(void)
@@ -1342,11 +1406,13 @@ int main(void)
 	test_stream_lich_ok();
 	test_stream_lich_three_bits();
 	test_late_entry();
+	test_late_entry_wrap();
 	test_new_lsf_ends_call();
 	test_eot_while_locked();
 	test_stream_order();
 	test_stop_drain();
 	test_bert_order();
+	test_prbs9_phase();
 	test_silence_fill();
 	test_packet_crc();
 	test_packet_bounds();
