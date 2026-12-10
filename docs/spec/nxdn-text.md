@@ -4,7 +4,8 @@
 # NXDN text messages
 
 Enable `CONFIG_NXDN_TEXT` to use experimental Kenwood text messages on a conventional NXDN channel.
-It defaults off and requires `CONFIG_NXDN_DATA`. Kenwood calls the user-facing feature **Short Message**.
+It defaults off. Enabling it also enables `CONFIG_NXDN_DATA` unless explicitly set, and explicitly turning the
+transport off with text enabled is a configuration error. Kenwood calls the user-facing feature **Short Message**.
 The captured text uses a conventional Data Call on UDCH. See the [shared transport](nxdn-data.md).
 
 ## Format and addressing

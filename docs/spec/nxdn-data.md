@@ -3,7 +3,8 @@
 
 # NXDN data transport
 
-`CONFIG_NXDN_DATA` enables the experimental conventional data transport and defaults off.
+`CONFIG_NXDN_DATA` enables the experimental conventional data transport. It defaults on when NXDN text messaging
+is enabled and otherwise defaults off. Set `CONFIG_NXDN_DATA=y` to build the transport on its own.
 It requires `CONFIG_NXDN`. See [NXDN](nxdn.md) for channel selection and the common air interface.
 The transport carries opaque user bytes for future application handlers.
 

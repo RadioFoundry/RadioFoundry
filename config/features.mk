@@ -332,8 +332,9 @@ CONFIG_P25 ?= $(CONFIG_DMR)
 # on the air interface, and the NXDN channel mode. Voice frames go to and from the vocoder the board already hosts for
 # DMR, through the DMR voice path; nothing of the vocoder is in it. Needs DMR
 CONFIG_NXDN ?= $(CONFIG_DMR)
-CONFIG_NXDN_DATA ?= n
 CONFIG_NXDN_TEXT ?= n
+# Include transport when a consumer is enabled. An explicit setting permits transport-only builds.
+CONFIG_NXDN_DATA ?= $(if $(filter y,$(CONFIG_NXDN_TEXT)),y,n)
 CONFIG_NXDN_SCRAMBLER ?= $(CONFIG_NXDN)
 # Derived, never set by hand (a command line or a board's config.mk that sets one stops the build): AIR the air
 # interface, on with any air-framed mode (P25, NXDN); IMBE the full-rate voice decoder, with P25; MBE2400 the 2400
