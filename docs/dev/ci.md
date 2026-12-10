@@ -205,6 +205,14 @@ value and extra builds that `--quick` also makes. The image is byte-identical (t
 generation or diagnostics) and the compile takes about 14 % less CPU. The default and maximal configurations keep `-g3`:
 they carry the static stack check, and their ELF is the one people debug.
 
+`tools/ci.sh` puts ccache in front of the compiles of the firmware step when it is installed (`RFOUNDRY_CI_CCACHE=0`
+turns it off), and prints `ci: ccache on` or `ci: ccache off` and, at the end, the hits and misses of the run. A hit
+replays the stored object and its warnings, so the zero-warning gate sees what a compile shows. The matrix builds at
+`-g0` for this reason: `-g3` puts every `-DCONFIG_*` into the preprocessed text, so no two configurations would share
+an object. A workflow doesn't have to install it, and no cache is restored between jobs: with `$CI` set, ci.sh keeps
+the cache in `build/ci/ccache`, empty at the start of the job, so hits come only from earlier configurations of the
+same run. See [Compiler cache](building.md#compiler-cache).
+
 **Only when something changed.** A successful run saves a cache entry named `nightly-ok-<commit>` that holds its
 commit. A scheduled run restores the newest such entry and diffs the default branch against that commit:
 

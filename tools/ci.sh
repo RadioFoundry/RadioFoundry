@@ -16,6 +16,9 @@
 #                                     similarity; default all)
 #   JOBS=8 tools/ci.sh          parallel make jobs (default: the CPU count)
 #   RFOUNDRY_CI_SANITIZE=1 tools/ci.sh   the host step also runs the host tests under ASan and UBSan (make SANITIZE=1)
+#   RFOUNDRY_CI_CCACHE=0 tools/ci.sh  build without ccache. By default the firmware step puts ccache in front of every
+#                               compile when it is installed (docs/dev/building.md); the output is the same, and a
+#                               replayed compile reports its warnings again
 #   RFOUNDRY_CI_PRUNE=0 tools/ci.sh  keep every build tree (about 65 MB per configuration). By default each tree is
 #                               removed once its size is in the report and it built clean (the log and the .bin stay;
 #                               a configuration that failed keeps its tree to debug)
@@ -539,6 +542,20 @@ builds() {
 }
 
 if step firmware; then
+# ccache is optional: used when installed, unless RFOUNDRY_CI_CCACHE=0. Under CI ($CI is set by the runners) a cache
+# directory of its own in $OUT, so a runner that keeps its home between jobs restores nothing (docs/dev/ci.md). The
+# stats are the difference between before and after, so a shared cache dir and a concurrent run don't distort them
+ccache_stat() { ccache --print-stats 2> /dev/null | awk -v k="$1" '$1 == k { print $2 }'; }
+if [ "${RFOUNDRY_CI_CCACHE:-1}" != 0 ] && command -v ccache > /dev/null 2>&1; then
+	[ -n "${CI:-}" ] && [ -z "${CCACHE_DIR:-}" ] && export CCACHE_DIR="$PWD/$OUT/ccache"
+	export CCACHE=ccache
+	cc_before="$(ccache_stat direct_cache_hit) $(ccache_stat preprocessed_cache_hit) $(ccache_stat cache_miss)"
+	echo "ci: ccache on ($(ccache --version | head -1), cache $(ccache --get-config cache_dir))"
+else
+	unset CCACHE
+	cc_before=""
+	echo "ci: ccache off ($([ "${RFOUNDRY_CI_CCACHE:-1}" = 0 ] && echo 'RFOUNDRY_CI_CCACHE=0' || echo 'not installed'))"
+fi
 [ -n "$REG_PY" ] || bad "firmware: $(cat "$OUT/rfoundry-python.log") (the build options, extras and stubs come from it)"
 {
 	echo "# Image sizes ($(git rev-parse --short=8 HEAD 2>/dev/null), $(date '+%Y-%m-%d %H:%M'))"
@@ -664,6 +681,12 @@ else
 	git worktree remove --force "$tp_wt" 2>> "$tp_log" || true
 	if [ -z "$tp_fail" ]; then ok "shared third_party: a worktree without submodules builds $tb from $tp_dir"
 	else bad "shared third_party: $tp_fail (see $tp_log)"; fi
+fi
+if [ -n "$cc_before" ]; then
+	set -- $cc_before
+	cc_hit=$(( $(ccache_stat direct_cache_hit) - $1 + $(ccache_stat preprocessed_cache_hit) - $2 ))
+	cc_miss=$(( $(ccache_stat cache_miss) - $3 ))
+	echo "ci: ccache: $cc_hit hits, $cc_miss misses ($(awk "BEGIN { t = $cc_hit + $cc_miss; printf \"%.1f\", t ? 100 * $cc_hit / t : 0 }") % hit rate)"
 fi
 echo
 cat "$REPORT"
