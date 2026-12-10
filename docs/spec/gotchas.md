@@ -157,7 +157,8 @@ microphone: NXDN 4800 speech, every frame played, no gaps. The view keys `audio.
 `audio.fifo_full` count the path. The same cause made every beep silent in FM receive on a board whose FM audio comes
 through the chip: the board reports its chip in FM receive (`stm32_i2s_pcm_fm_chip`), and a beep goes through the
 FIFO while its PCM route is on (`audio.fifo_fm`, `test_beep_fm_fifo`). Radios: HR_C6000; the HR_C5000's FIFO is not
-known, so a board turns the path on with `prompt_fifo`.
+known, so a board turns the path on with `prompt_fifo`. A board with an I2S
+driver of its own needs the same feeder there; the ring is shared (`drivers/modem/hrc_common/pcm_ring.h`).
 
 **1.15 The HR_C5000 hears BS sync only in repeater mode.** Symptom: on a direct channel, a call framed with BS sync, one
 burst every 60 ms and no CACH (as a simplex hotspot sends), was not heard at all: 0 of 8 calls, no timeslot interrupt,

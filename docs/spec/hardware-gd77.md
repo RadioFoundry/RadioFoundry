@@ -553,7 +553,11 @@ against 53, 313 CSBKs against 5). Writing 4:0x0D-0x0F = 10 8E B8 again, or 4:0x5
 In FM mode (4:0x10 bit 7 set) the line out carries only the chip's own FM receive audio, so PCM is silent, as on the
 MD-9600. Every beep was silent on FM channels until the board put the modulator back to DMR after the FM receive
 set-up (`hrc6000_fm_rx_pcm`, `fm_rx_mode` in `boards/gd77/radio_gd77.c`). Then a test sweep played on an FM channel
-(R, 2026-12-06). FM transmit still switches the chip to FM mode. The radio has no other audio switch on a GPIO: weak
+(R, 2026-12-06). FM transmit still switches the chip to FM mode. A receive through the FM copy (YSF, NXDN, D-STAR)
+needs the chip in FM mode, so there the speaker blocks go to its prompt tone FIFO ([gotchas.md](gotchas.md) 1.14,
+`feeder_task` in `boards/gd77/audio_gd77.c`), over a configuration port at 1.5 MHz: a 512-byte read of the copy masks
+interrupts for about 3 ms, and the FIFO holds 8 ms. Before that a D-STAR time announcement showed its text with the
+speaker silent (R, 2026-12-10); the FIFO path is unverified on this radio. The radio has no other audio switch on a GPIO: weak
 pull-ups and pull-downs on the unconfigured pins PTA5, PTC19 and PTD4..PTD7 didn't change the beeps. The DM-1801 Pro's
 audio switch pins PTB14 / PTB15 don't exist on this package, and their PCRs read 0 and ignore writes (R).
 
@@ -671,7 +675,7 @@ Each needs a radio on the bench.
 | APRS: positions over DMR, AFSK beacons on FM (`afsk_gd77.c`: the tone generator retuned from PIT channel 1 at each symbol) | builds without the debug link and dual watch (flash); unverified. No APRS receive: the received FM audio isn't sampled |
 | DMR Tier III trunking (`CONFIG_DMR_TRUNK`, receive and transmit) | builds without the debug link, dual watch and roaming (flash); unverified |
 | P25 and NXDN (`board.air`: the HR_C6000 physical layer mode in `dmr_gd77.c`; P25 through the chip's correlator, NXDN through the FM copy and the soft modem; transmit keys the PA once) | builds without the debug link and dual watch: P25 with its trunking, or P25 conventional with NXDN, both without on-radio channel and zone editing and the diagnostics screen (flash); NXDN alone keeps them. Unverified: every fit carries `AIR_FIT_UNTESTED` |
-| D-STAR receive (`board.audio_tap`, `tap_gd77.c`: the FM copy read by the core's GMSK demodulator, the board in its DMR set-up under an FM channel; the voice codec's memory lent by the DMR encoder) | a build without the debug link. Receive only: no route for samples to the modulator. Written, unverified |
+| D-STAR receive (`board.audio_tap`, `tap_gd77.c`: the FM copy read by the core's GMSK demodulator, the board in its DMR set-up under an FM channel; the voice codec's memory lent by the DMR encoder) | fits beside the debug link with features left out. Receive only: no route for samples to the modulator. A repeater's overs decoded with their header, message and every voice frame (R, 2026-12-10); the voice not yet heard from the speaker |
 | DMR receive (interrupts, slot engine, voice port) | written, unverified |
 | DMR voice codec (5.6) | the radio's own codec run in place, merged on the user's machine ([codec-gd77.md](codec-gd77.md)); host checked, unverified |
 | Storage: settings and codeplug on the data flash (6.2), EEPROM read only (6.3) | written, host tested, unverified |

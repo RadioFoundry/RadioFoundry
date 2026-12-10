@@ -533,8 +533,8 @@ void gd77_tap_stats(uint32_t *halves, uint32_t *overruns, uint32_t *restarts)
 // the soft modem (NXDN, YSF): the AT1846S gives the HR_C6000 its discriminator in the DMR set-up, as on the other
 // AT1846S + HR_C6000 radios where the copy is checked on air. Transmit keys the PA once through the per-burst switch
 // (gd77_rf_dmr_switch, armed by the radio's tx() as for DMR) and the session drops it after its last chunk. The decoded
-// voice reaches the speaker through the codec's DAC, which drives the line out in FM as in DMR (radio_gd77.c
-// speaker_apply).
+// voice reaches the speaker through the I2S stream, and through the chip's prompt tone FIFO while the FM copy receives
+// (audio_gd77.c).
 //
 // All of it unverified on this radio: every fit carries AIR_FIT_UNTESTED
 

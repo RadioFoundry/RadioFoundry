@@ -19,7 +19,7 @@ MCU_DEFS += -DCONFIG_GD77_CODEPLUG_WRITE=$(if $(filter y,$(CONFIG_GD77_CODEPLUG_
 # The radio's languages: off, as the image doesn't fit the flash below the codec slot with them (11 KB over with
 # Spanish); the maximal configuration leaves them off too
 CONFIG_LANG_ES ?= n
-MAXIMAL_SKIP := LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH
+MAXIMAL_SKIP := LANG_ES LANG_IT LANG_FR LANG_CS LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_CS LANG_DEFAULT_ZH
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): off by default, and off in ci's maximal configuration
 CONFIG_AM_RX ?= n
@@ -94,11 +94,14 @@ CONFIG_DMR_AES ?= n
 CONFIG_HOTSPOT ?= n
 # APRS (positions over DMR, beacons on FM through the tone generator) the same: about 12 KB
 CONFIG_APRS ?= n
+# Editing zones on the radio (about 8 KB) the same: the default image was 5 KB over the codec slot with it. Zones come
+# from the codeplug
+CONFIG_ZONE_EDIT ?= n
 # The crash report goes out over DMR: off while transmit is (CONFIG_GD77_TX above)
 CONFIG_CRASH_REPORT ?= n
 # Single frequency repeating transmits: off while transmit is (CONFIG_GD77_TX above)
 CONFIG_SFR ?= n
 # The maximal configuration leaves these off too: with them on, the image doesn't fit
-MAXIMAL_SKIP += DSTAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT HOTSPOT CRASH_REPORT APRS DMR_ROAMING DMR_AES DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
+MAXIMAL_SKIP += ZONE_EDIT VOICE_CAPTURE DSTAR DSTAR_TX P25 P25_TRUNK NXDN NXDN_SCRAMBLER YSF YSF_VW AIR_RX_ADAPT HOTSPOT CRASH_REPORT APRS DMR_ROAMING DMR_AES DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
 # FM is the one mode this build has
 BOARD_REQUIRED := FM
