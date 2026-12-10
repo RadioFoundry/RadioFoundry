@@ -937,8 +937,10 @@ A held key gives its break and bounce, then nothing, so a press waits only for i
 picked up on a coiled cable, also reads as a press: the line goes low with flagged characters and no good byte, and
 the press keeps the radio keyed, a latch (measured: a minute keyed, nothing touched). Rule: while the radio
 transmits, no new press starts on the shared line, and a held press ends at a flagged character after its own break,
-since a grounded line receives nothing. RF that holds a released line steadily low, with no character, still reads
-as held, and the transmit time-out ends it.
+since a grounded line receives nothing. A good byte that ends a held press while the radio transmits is the radio's
+own RF as well. The press then counts as released until the pin reads high, so the radio neither keys again into its
+own RF nor reads the line as latched. RF that holds a released line steadily low, with no character, still reads as
+held, and the transmit time-out ends it.
 
 **16.3 PTT on an empty mic jack.**
 Symptom: a radio powered on without its hand mic transmitted at once (RadioFoundry, issue #230). Cause: the PTT pin's

@@ -1058,7 +1058,7 @@ def load(root=ROOT, only=None):
         srcs = [bdir] + shared_board_dirs(root, bid, mk)
         # .name = BOARD_T_NAME: the Makefile defines it from board.mk, so its value is the board's literal
         names = [(mk["BOARD_T_NAME"], None) if macro == "BOARD_T_NAME" and mk.get("BOARD_T_NAME") else (lit, macro)
-                 for lit, macro in board_t_names(srcs)]
+                 for lit, macro in (board_t_names(bdir) or board_t_names(srcs))]
         out[bid] = Board(data, plat, mk, _layout(root, bid, mk), names,
                          pin_defines(os.path.join(bdir, "pins.h")),
                          # config/features.mk lists the switches a build rules out for every board (FONT_BIG on a
@@ -1066,7 +1066,7 @@ def load(root=ROOT, only=None):
                          # the board's reason wins for a switch both list
                          {**unsupported_reasons(os.path.join(root, "config", "features.mk")),
                           **unsupported_reasons(os.path.join(root, "platform", plat.id, "config.mk")),
-                          **unsupported_reasons(os.path.join(bdir, "config.mk"))}, flash_map(srcs))
+                          **unsupported_reasons(os.path.join(bdir, "config.mk"))}, flash_map(bdir) or flash_map(srcs))
         out[bid].write_floor = write_floor(srcs)
         out[bid].volts = source_volts(srcs)
         out[bid].nand_geo = nand_geometry(srcs) if out[bid].nand else None
