@@ -271,6 +271,9 @@ CONFIG_RX_EXT ?= y
 # it turns on). Off by default: a board whose glue runs it turns it on in its config.mk where it fits (one board so
 # far, without the IP gateway; feature matrix). Needs FM and MBE2400
 CONFIG_DSTAR ?= n
+# D-STAR's transmit side: the voice encoder, the header and the modulator (about 6 KB). A board without a flat FM transmit
+# path never sends, so its config.mk turns it off
+CONFIG_DSTAR_TX ?= $(CONFIG_DSTAR)
 # audio path probe: debug link command 0x10 to read / write the audio chip's registers and watch the PCM stream's
 # levels, for the USB audio feasibility tests on the bench (docs/spec/hardware-dm1701.md 21.3; needs DEBUGLINK and DMR, whose
 # PCM stream it borrows). A diagnostic, never for a release
@@ -338,19 +341,30 @@ CONFIG_P25 ?= $(CONFIG_DMR)
 # DMR, through the DMR voice path; nothing of the vocoder is in it. Needs DMR
 CONFIG_NXDN ?= $(CONFIG_DMR)
 CONFIG_NXDN_SCRAMBLER ?= $(CONFIG_NXDN)
+# YSF (C4FM) DN voice (core/ysf, docs/spec/ysf.md): frames, the call layer and its engine on the air
+# interface, and the YSF channel mode. Voice frames go to and from the vocoder the board already hosts for DMR, through
+# the DMR voice path, as NXDN's do. Needs DMR
+CONFIG_YSF ?= $(CONFIG_DMR)
+# YSF VW (full-rate) voice received, decoded in software by the full-rate decoder P25 uses (docs/spec/ysf.md 5.5). Off
+# until its on-air pass; needs YSF, about 10 KB of flash, 3.5 KB of RAM and a quarter to half of a 48 MHz core
+CONFIG_YSF_VW ?= n
 # Derived, never set by hand (a command line or a board's config.mk that sets one stops the build): AIR the air
-# interface, on with any air-framed mode (P25, NXDN); IMBE the full-rate voice decoder, with P25; MBE2400 the 2400
-# bit/s MBE voice codec (core/mbe/mbe2400*, docs/spec/mbe-2400.md), compatible with D-STAR's voice frames, with
+# interface, on with any air-framed mode (P25, NXDN, YSF); IMBE the full-rate voice decoder, with P25 and YSF_VW; MBE2400 the
+# 2400 bit/s MBE voice codec (core/mbe/mbe2400*, docs/spec/mbe-2400.md), compatible with D-STAR's voice frames, with
 # DSTAR; MBE the MBE core, with IMBE or MBE2400
 $(foreach f,AIR IMBE MBE2400 MBE,$(if $(filter-out undefined,$(origin CONFIG_$(f))),$(error CONFIG_$(f) is derived \
-	from CONFIG_P25, CONFIG_NXDN and CONFIG_DSTAR ($(origin CONFIG_$(f))): set those instead)))
-CONFIG_AIR := $(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN)),y,n)
-CONFIG_IMBE := $(CONFIG_P25)
+	from CONFIG_P25, CONFIG_NXDN, CONFIG_YSF and CONFIG_DSTAR ($(origin CONFIG_$(f))): set those instead)))
+CONFIG_AIR := $(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN) $(CONFIG_YSF)),y,n)
+CONFIG_IMBE := $(if $(filter y,$(CONFIG_P25) $(CONFIG_YSF_VW)),y,n)
 CONFIG_MBE2400 := $(CONFIG_DSTAR)
 CONFIG_MBE := $(if $(filter y,$(CONFIG_IMBE) $(CONFIG_MBE2400)),y,n)
 # diagnostics: debug link commands that open an air interface session and move raw symbols, for bench tests (needs an
-# air-framed mode such as P25 or NXDN, and DEBUGLINK; docs/spec/debuglink.md)
+# air-framed mode such as P25, NXDN or YSF, and DEBUGLINK; docs/spec/debuglink.md)
 CONFIG_AIR_RAW ?= n
+# the soft modem's adaptive receive options (air_profile_t.rx_opts, docs/spec/air-interface.md 6.1): an equalizer and
+# a CTCSS / DCS remover a mode's profile may ask for, in memory the mode's engine lends. On with YSF, the mode that
+# asks for them (needs an air-framed mode, and SUBTONE for the tone and code lists: without it YSF runs without them)
+CONFIG_AIR_RX_ADAPT ?= $(if $(filter y,$(CONFIG_SUBTONE)),$(CONFIG_YSF),n)
 # P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), a control channel decoded and voice
 # channel grants followed, and where the system allows it registration, voice requests and transmit on the grant
 # (core/p25/p25_follow.c, docs/spec/p25-trunking.md). Needs P25
@@ -366,7 +380,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
 
 FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_CS LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_CS LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER DSTAR AIR_RAW
+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER YSF YSF_VW AIR_RX_ADAPT DSTAR DSTAR_TX AIR_RAW
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -434,17 +448,22 @@ ifneq ($(call feature_on,DSTAR),)
     $(error CONFIG_DSTAR=y needs CONFIG_MBE2400=y)
   endif
 endif
+$(if $(and $(call feature_on,DSTAR_TX),$(if $(call feature_on,DSTAR),,x)),$(error CONFIG_DSTAR_TX=y needs CONFIG_DSTAR=y))
 ifneq ($(call feature_on,HOTSPOT_SPLIT),)
   ifeq ($(call feature_on,HOTSPOT),)
     $(error CONFIG_HOTSPOT_SPLIT=y needs CONFIG_HOTSPOT=y)
   endif
 endif
 $(if $(and $(call feature_on,NXDN_SCRAMBLER),$(if $(call feature_on,NXDN),,x)),$(error CONFIG_NXDN_SCRAMBLER=y needs CONFIG_NXDN=y))
-$(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,AIR),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_P25=y or CONFIG_NXDN=y (an air-framed mode)))
+$(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,AIR),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_P25=y, CONFIG_NXDN=y or CONFIG_YSF=y (an air-framed mode)))
 $(if $(and $(call feature_on,P25_TRUNK),$(if $(call feature_on,P25),,x)),$(error CONFIG_P25_TRUNK=y needs CONFIG_P25=y))
 $(if $(and $(call feature_on,P25),$(if $(call feature_on,DMR),,x)),$(error CONFIG_P25=y needs CONFIG_DMR=y (its talk groups are the codeplug's contacts)))
 $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,DMR),,x)),$(error CONFIG_NXDN=y needs CONFIG_DMR=y (its voice is the DMR vocoder's)))
+$(if $(and $(call feature_on,YSF_VW),$(if $(call feature_on,YSF),,x)),$(error CONFIG_YSF_VW=y needs CONFIG_YSF=y (its voice at full rate)))
+$(if $(and $(call feature_on,YSF),$(if $(call feature_on,DMR),,x)),$(error CONFIG_YSF=y needs CONFIG_DMR=y (its voice is the DMR vocoder's)))
 $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,DEBUGLINK),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_DEBUGLINK=y))
+$(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,AIR),,x)),$(error CONFIG_AIR_RX_ADAPT=y needs CONFIG_P25=y, CONFIG_NXDN=y or CONFIG_YSF=y (an air-framed mode)))
+$(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,SUBTONE),,x)),$(error CONFIG_AIR_RX_ADAPT=y needs CONFIG_SUBTONE=y (the standard tone and code lists, core/radio/tones.c)))
 ifneq ($(call feature_on,DEBUGLINK),)
   ifeq ($(call feature_on,HOSTLINK),)
     $(error CONFIG_DEBUGLINK=y needs CONFIG_HOSTLINK=y)

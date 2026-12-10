@@ -203,6 +203,8 @@ typedef enum {
 	RREQ_SPLIT,		// arg: RADIO_SPLIT_*
 	RREQ_DSTAR_UR,		// D-STAR UR (CONFIG_DSTAR): arg = mode | ref[0..2] << 8, arg2 = ref[3..6] (radio_req_dstar_ur)
 	RREQ_DSTAR_RELOAD,	// D-STAR: the station and the bench calibration from the settings again
+	RREQ_YSF_SET,		// radio_task.c: the same for YSF (radio_ysf_set_settings)
+	RREQ_YSF_WX,		// radio_task.c: a room command was armed (radio_ysf_wx_arm): send it as a short transmission
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
@@ -291,6 +293,9 @@ typedef struct {
 #endif
 #if CONFIG_NXDN
 	radio_nxdn_settings_t nxdn;
+#endif
+#if CONFIG_YSF
+	radio_ysf_settings_t ysf;
 #endif
 } radio_detour_home_t;
 #endif

@@ -58,8 +58,8 @@ static struct {
 	bool have_slot;
 } cnt;
 #if AIR_CODE
-// An air interface session (gd77_air: P25, NXDN) holds the chip: the modem lines and the task go to it, and its state
-// lives in the halted engine's event queue, its soft modem (the FM copy receive) in the engine's transmit state, as on
+// An air interface session (gd77_air: P25, NXDN, YSF) holds the chip: the modem lines and the task go to it, and its
+// state lives in the halted engine's event queue, its soft modem (the FM copy receive) in the engine's transmit state, as on
 // the STM32 radios (platform/stm32f4/hrc/dmr_glue.c). No RAM of its own
 typedef struct {
 	hrc6000_air_t a;
@@ -521,8 +521,8 @@ void gd77_tap_stats(uint32_t *halves, uint32_t *overruns, uint32_t *restarts)
 // --- hal_air_t: the HR_C6000 physical layer mode (hrc6000_air.c, modem-hrc6000.md 10) ---
 //
 // Receive through the chip's correlator where the profile's 24-symbol sync allows (P25), else through the FM copy and
-// the soft modem (NXDN): the AT1846S gives the HR_C6000 its discriminator in the DMR set-up, as on the other AT1846S +
-// HR_C6000 radios where the copy is checked on air. Transmit keys the PA once through the per-burst switch
+// the soft modem (NXDN, YSF): the AT1846S gives the HR_C6000 its discriminator in the DMR set-up, as on the other
+// AT1846S + HR_C6000 radios where the copy is checked on air. Transmit keys the PA once through the per-burst switch
 // (gd77_rf_dmr_switch, armed by the radio's tx() as for DMR) and the session drops it after its last chunk. The decoded
 // voice reaches the speaker through the codec's DAC, which drives the line out in FM as in DMR (radio_gd77.c
 // speaker_apply).
@@ -658,10 +658,36 @@ static uint32_t air_now_us(void)
 	return now_us(NULL);
 }
 
+// Only a session that receives through the FM copy costs the MCU a modem; the chip's correlator does the others'
+static bool air_rx_load(uint32_t *work_us, uint32_t *span_us)
+{
+	lock(NULL);	// as air_rx_counts: a session closing now is not read
+	bool copy = air_on && AIR->rx_copy;
+	*work_us = copy ? AIR->st.modem_us : 0;
+	*span_us = copy ? AIR->st.modem_span_us : 0;
+	unlock(NULL);
+	return copy;
+}
+
+static bool air_rx_counts(air_rx_counts_t *c)
+{
+	lock(NULL);	// air_close clears air_on under the lock: a session closing now is not read
+	if (!air_on) {
+		unlock(NULL);
+		return false;
+	}
+	*c = (air_rx_counts_t){ .records = AIR->st.records, .synced = AIR->st.synced, .halves = AIR->st.halves,
+				.overruns = AIR->st.overruns + AIR->st.rx_overflow, .chunks = AIR->st.chunks,
+				.copy_restarts = AIR->st.copy_restarts };
+	unlock(NULL);
+	return true;
+}
+
 const hal_air_t gd77_air = {
 	.fit = air_fit, .open = air_open, .close = air_close, .rx_restart = air_rx_restart, .tx_begin = air_tx_begin,
 	.tx_queue = air_tx_queue, .tx_space = air_tx_space, .tx_end = air_tx_end, .tx_abort = air_tx_abort,
-	.now_us = air_now_us, .tx_chunk_syms = HRC6000_AIR_SYMS, .tx_queue_depth = HRC6000_AIR_TXQ,
+	.now_us = air_now_us, .rx_load = air_rx_load, .rx_counts = air_rx_counts,
+	.tx_chunk_syms = HRC6000_AIR_SYMS, .tx_queue_depth = HRC6000_AIR_TXQ,
 	.tx_lead_ms = HRC6000_AIR_TX_LEAD_MS, .time_accuracy_us = HRC6000_AIR_TIME_US,
 };
 #endif

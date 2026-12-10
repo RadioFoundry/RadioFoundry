@@ -19,7 +19,7 @@
 
 typedef struct {
 	uint8_t seq;		// call it belongs to
-	uint8_t bad;		// 1 uncorrectable, 2 lost
+	uint8_t bad;		// 1 uncorrectable, 2 lost, RX_ALT a frame for alt_decode in bits
 	uint8_t bits[VOCODER_BITS];
 } rx_entry_t;
 
@@ -27,6 +27,13 @@ typedef struct {
 	uint8_t seq;
 	uint8_t frame[AMBE_FRAME_BYTES];
 } tx_entry_t;
+
+#define RX_ALT		3
+#if CONFIG_YSF_VW
+_Static_assert(AMBE_VOICE_ALT_BYTES <= VOCODER_BITS, "another coding's frame fits a queue entry");
+static ambe_voice_alt_t alt_decode;	// ambeVoiceSetAlt: while the stream is stopped
+static bool cb_alt, cb_alt_fresh;	// audio callback: the call's frames are alt_decode's; its next one is the first
+#endif
 
 static const hal_audio_t *aud;
 static const hal_vocoder_t *voc;
@@ -205,6 +212,25 @@ static void sink_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
 	rx_place = (uint8_t)((rx_place + 1u) % 3u);
 }
 
+#if CONFIG_YSF_VW
+void ambeVoiceSetAlt(ambe_voice_alt_t alt)
+{
+	alt_decode = alt;
+}
+
+void ambeVoiceAltFrame(const uint8_t *frame, uint8_t len)
+{
+	uint8_t e[VOCODER_BITS] = { 0 };
+
+	if (rx_end_seq == rx_seq) {
+		sink_begin(NULL, NULL);	// frames with no call open: a new call
+	}
+	stats.rx_in++;
+	memcpy(e, frame, len < AMBE_VOICE_ALT_BYTES ? len : AMBE_VOICE_ALT_BYTES);
+	rx_push(e, RX_ALT);
+}
+#endif
+
 static void sink_lost(void *ctx)
 {
 	(void)ctx;
@@ -351,6 +377,35 @@ static void conceal(int16_t *spk)
 	}
 }
 
+static void rx_peak(const int16_t *spk)
+{
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		uint32_t a = (uint32_t)(spk[i] < 0 ? -spk[i] : spk[i]);
+		if (a > stats.rx_peak) {
+			stats.rx_peak = a;
+		}
+	}
+}
+
+#if CONFIG_YSF_VW
+// A block of a call in another coding (frame NULL: none came in time); silence while transmitting, as decode()
+static void alt_block(const uint8_t *frame, int16_t *spk)
+{
+	if (cb_tx_on || alt_decode == NULL) {
+		cb_alt_fresh = true;
+		memset(spk, 0, AUDIO_BLOCK_SAMPLES * sizeof(int16_t));
+		return;
+	}
+	if (alt_decode(frame, cb_alt_fresh, spk) != 0) {
+		stats.rx_concealed++;
+	} else {
+		stats.rx_frames++;
+		rx_peak(spk);
+	}
+	cb_alt_fresh = false;
+}
+#endif
+
 static void rx_block(int16_t *spk)
 {
 	uint8_t seq = LOAD(rx_seq);
@@ -364,6 +419,10 @@ static void rx_block(int16_t *spk)
 		cb_bad_run = 0;
 		cb_call_frames = 0;
 		have_last = false;
+#if CONFIG_YSF_VW
+		cb_alt = false;
+		cb_alt_fresh = true;
+#endif
 		stats.rx_peak = 0;
 		if (voc_ok()) {
 			if (cb_tx_on) {
@@ -409,11 +468,26 @@ static void rx_block(int16_t *spk)
 		} else {
 			stats.rx_underruns++;
 			stats.rx_underrun_at = cb_call_frames;
+#if CONFIG_YSF_VW
+			if (cb_alt) {
+				alt_block(NULL, spk);
+				return;
+			}
+#endif
 			conceal(spk);
 		}
 		return;
 	}
 	const rx_entry_t *e = &rxq[t & (AMBE_VOICE_QUEUE - 1)];
+#if CONFIG_YSF_VW
+	cb_alt = e->bad == RX_ALT;
+	if (cb_alt) {
+		cb_call_frames++;
+		alt_block(e->bits, spk);
+		STORE(rx_tail, (uint8_t)(t + 1));	// after the decoder has read the entry
+		return;
+	}
+#endif
 	if (e->bad == 0) {
 		memcpy(last_bits, e->bits, VOCODER_BITS);
 		have_last = true;
@@ -424,12 +498,7 @@ static void rx_block(int16_t *spk)
 		if (voc_ok()) {
 			decode(last_bits, spk);
 			// A decoder fed the wrong bits plays silence with every counter clean (a codec reading stale voice RAM)
-			for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
-				uint32_t a = (uint32_t)(spk[i] < 0 ? -spk[i] : spk[i]);
-				if (a > stats.rx_peak) {
-					stats.rx_peak = a;
-				}
-			}
+			rx_peak(spk);
 		} else {
 			memset(spk, 0, AUDIO_BLOCK_SAMPLES * sizeof(int16_t));
 		}

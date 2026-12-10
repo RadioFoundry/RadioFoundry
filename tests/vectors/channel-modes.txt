@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# Test vectors of docs/spec/channel-modes.md, p25-codeplug.md, nxdn-codeplug.md and dstar-codeplug.md, read by the host
-# tests (C) and the Codeplug Editor's tests (JS). One vector a line, fields split on spaces; "-" is no bytes; numbers
-# are hex without 0x.
+# Test vectors of docs/spec/channel-modes.md, p25-codeplug.md, nxdn-codeplug.md, ysf-codeplug.md and dstar-codeplug.md,
+# read by the host tests (C) and the Codeplug Editor's tests (JS). One vector a line, fields split on spaces; "-" is no
+# bytes; numbers are hex without 0x.
 #
 # check <name check> <name: the rest of the line>
 check 706C
@@ -137,3 +137,28 @@ dstarstation 4E3043414C4C20204D4F424C48656C6C6F2066726F6D207468652062656E6368 N0
 dstarstation 6E3063616C6C2F7061622D314C696E650774776F0000FFFFFFFFFFFFFFFF N0CALL/P AB_1 Line_two____________
 dstarstation 4E30 N0______ ____ ____________________
 dstarstation 4E3043414C4C2020000000006D7367 N0CALL__ ____ msg_________________
+
+# ysfchan <block> <TX DG-ID> <RX DG-ID>: decoding a YSF channel's block (ysf-codeplug.md 2)
+ysfchan - 0 0
+ysfchan 0000 0 0
+ysfchan 0C 0C 0
+ysfchan 0C0C 0C 0C
+ysfchan 0700 7 0
+ysfchan 6363 63 63
+ysfchan 6400 0 0
+ysfchan FF05 0 5
+ysfchan 0102AABBCC 1 2
+# ysfenc <TX DG-ID> <RX DG-ID> <block>: encoding
+ysfenc 0 0 0000
+ysfenc 0C 0 0C00
+ysfenc 63 63 6363
+ysfenc 1 2 0102
+# ysfcall <record> <callsign, "-" for none>: the radio-wide record (ysf-codeplug.md 1)
+ysfcall - -
+ysfcall 4E3043414C4C N0CALL
+ysfcall 4E3043414C00000000 N0CAL
+ysfcall 4E3043414C4C2020202020 N0CALL
+ysfcall 5350352F50 SP5/P
+ysfcall 6E3063616C6C -
+ysfcall 4E3043414C4C21 -
+ysfcall 4E3043414C4C2D3132 N0CALL-12

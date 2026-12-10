@@ -120,7 +120,7 @@ static void dirty(void)
 // A board without the flat transmit path receives only: PTT is refused, nothing else changes
 static bool tx_path_ok(void)
 {
-	return tap != NULL && (tap->caps & AUDIO_TAP_FM_TX_FLAT) != 0 && tap->fm_tx_inject != NULL;
+	return CONFIG_DSTAR_TX && tap != NULL && (tap->caps & AUDIO_TAP_FM_TX_FLAT) != 0 && tap->fm_tx_inject != NULL;
 }
 
 // The board's flat paths with the bench's settings over them (settings_t flat_*: 0 = the board's)
@@ -471,7 +471,9 @@ void radio_dstar_audio_block(const int16_t *mic, int16_t *spk, void *ctx)
 	(void)ctx;
 	stats.blocks++;
 	// Half duplex: transmit first (a fresh over takes the codec's RAM for the encoder), then playback
-	tx_block(mic);
+	if (CONFIG_DSTAR_TX) {
+		tx_block(mic);
+	}
 	rx_block(spk);
 	bool voice = cb_playing && cb_primed && !cb_tx;
 	view.playing = voice;
@@ -800,7 +802,7 @@ uint8_t radio_dstar_tx_check(void)
 bool radio_dstar_tx_start(uint32_t now_ms)
 {
 	(void)now_ms;
-	if (!running || eng == NULL) {
+	if (!running || eng == NULL || !tx_path_ok()) {
 		return false;
 	}
 	rx_flat_off();

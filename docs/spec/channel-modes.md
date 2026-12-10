@@ -152,6 +152,7 @@ Ids are only appended and never reused. A kind and a system type that belong tog
 | 4 | NXDN conventional | NXDN | `CONFIG_NXDN` and a board whose air interface carries NXDN (`radio_nxdn_fits`) | [nxdn-codeplug.md](nxdn-codeplug.md) |
 | 5 | Conventional DMR AES-256 | AES | `CONFIG_DMR_AES` | See below |
 | 6 | D-STAR DV | DV | `CONFIG_DSTAR` | [dstar-codeplug.md](dstar-codeplug.md) |
+| 103 | YSF (C4FM), DN voice | YSF | `CONFIG_YSF` and a board whose air interface carries YSF (`radio_ysf_fits`) | [ysf-codeplug.md](ysf-codeplug.md) |
 
 | System type | Name | Short | Built when | Spec |
 |---|---|---|---|---|
