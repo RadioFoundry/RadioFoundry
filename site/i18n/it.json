@@ -378,6 +378,7 @@
  "screen.incoming-call": "Chiamata in arrivo",
  "screen.scan_actions": "Scansione",
  "screen.home_dual": "Doppio ascolto: A e B, PTT su A",
+ "screen.home_dual_aes": "Doppio ascolto su un canale DMR AES-256",
  "screen.home_dual_rx_b": "Doppio ascolto: una chiamata in arrivo su B",
  "screen.home_dual_heard": "Doppio ascolto: le ultime chiamate, con il loro canale",
  "screen.home_dual_busy": "Doppio ascolto: occupato su A durante l'attesa dopo una chiamata su B",

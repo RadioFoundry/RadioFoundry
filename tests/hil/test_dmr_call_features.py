@@ -203,12 +203,17 @@ def test_privacy_service_option(radio, sdr_bench, pytestconfig):
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-def test_pi_bit(radio, sdr_bench, pytestconfig):
-    """The EMB PI bit on B-F. The HR_C6000 reports PI unreliably for voice, so its driver clears it (gotcha 6.4):
-    on the DM-1701 the call plays as clear. Recorded, not asserted beyond one call heard."""
+@pytest.mark.parametrize("family", ["ms", "bs"])
+def test_pi_bit(radio, sdr_bench, pytestconfig, family):
+    """The EMB PI bit on B-F, in a clear call, with MS sync (simplex) and BS sync (a repeater's downlink, as issue #1436
+    reports). The bit is the pre-emption and power control indicator (a reverse
+    channel, ETSI TS 102 361-1 9.3.2), not privacy (dmr-modem.md 3): the call plays whole and is never shown
+    encrypted, whatever the modem reports."""
     _on_dmr_channel(radio, pytestconfig)
-    d, _ = _bench_call(radio, sdr_bench, pytestconfig, pi=True)
-    assert d["call.rx_calls"] == 1, d
+    d, v = _bench_call(radio, sdr_bench, pytestconfig, pi=True, **({} if family == "ms" else {"family": family}))
+    assert d["call.rx_calls"] == 1 and d["call.rx_encrypted_calls"] == 0, d
+    assert d["call.rx_enc_dropped"] == 0 and d["call.rx_voice_bursts"] >= 22, d
+    assert v["last.encrypted"] == "0", v
 
 
 @pytest.mark.feature("dmr_voice")

@@ -969,7 +969,7 @@ answers unavailable (4). Each op answers OK or bad argument (2), with no reply b
 | 7 | PLAN | the fixed plan: base Hz u32, first LCN u16, separation code u8, MS TX low u8, split Hz u32 |
 | 8 | START | select the staged system |
 | 9 | STOP | leave it: back to the channel or VFO |
-| 10 | DEREG | de-register, staying on the system (`CONFIG_DMR_TRUNK_TX`) |
+| 10 | DEREG | de-register, staying on the system. If the request goes unanswered, register again (`CONFIG_DMR_TRUNK_TX`) |
 | 11 | END | end the call being followed (`CONFIG_DMR_TRUNK_TX`) |
 | 12 | STATUS | send a status: to u32 (an MS, or a talkgroup), group u8, status u8 (0-126; 127 polls an MS) (`CONFIG_DMR_TRUNK_TX`) |
 | 13 | SDATA | send UDT short data: to u32, group u8, UDT_Format u8 (4: ISO 8-bit text, 0: binary), then 1-46 octets (`CONFIG_DMR_TRUNK_TX`) |

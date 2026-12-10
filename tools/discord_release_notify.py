@@ -110,7 +110,7 @@ def build_payload(event, event_name="push", sha_fallback="", actor_fallback=""):
 			other_count = 1
 
 	desc_lines = [
-		f"A new firmware release is available now on **[{FLASH_LABEL}]({flash_url})**."
+		f"A new firmware release is available now at **[{FLASH_LABEL}]({flash_url})**."
 	]
 
 	what_changed_lines = []
