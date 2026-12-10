@@ -2957,7 +2957,7 @@ static void test_rx_group_callback(void)
 	CHECK(sink_log.begins == 1);
 }
 
-#ifdef HRC5000_COLD_PROBE
+#if CONFIG_DMR_COLD_ACQ
 static void test_raw_late_entry(void)
 {
 	static const uint8_t emb[4][6] = {
@@ -4776,7 +4776,7 @@ int main(void)
 	test_rx_group_callback();
 	test_rx_own_id_parrot();
 	test_rx_resumed_call();
-#ifdef HRC5000_COLD_PROBE
+#if CONFIG_DMR_COLD_ACQ
 	test_raw_late_entry();
 #endif
 	test_late_entry();

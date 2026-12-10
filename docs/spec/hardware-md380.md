@@ -479,8 +479,8 @@ sending ([dmr-modem.md](dmr-modem.md), reverse channel).
 
 ### 4.9.2 DMR late entry at power-on
 
-An MD-380 build with `MD380_DEFS="-DHRC5000_COLD_PROBE"` arms a receive
-probe at startup. When both DMR timeslots are already carrying voice and
+MD-380 firmware with DMR enabled arms a receive probe at startup by
+default. Set `CONFIG_DMR_COLD_ACQ=n` to compile it out. When both DMR timeslots are already carrying voice and
 the selected slot has no fresh voice header, the probe can recover the
 call's embedded link control (LC) from raw voice bursts.
 

@@ -386,7 +386,7 @@ typedef struct {
 	uint8_t tr_last[27];
 	uint8_t tr_port[DMR_VOICE_BYTES];	// the port as read on entry to this tick's interrupt (tr_tick takes it)
 	bool tr_port_ok;	// read, without a bus error
-#ifdef HRC5000_COLD_PROBE
+#if CONFIG_DMR_COLD_ACQ
 	bool tr_probe_done, tr_probe_baseline, tr_probe_raw;
 	uint32_t tr_probe_tick;
 #endif

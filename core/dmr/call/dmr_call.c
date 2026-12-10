@@ -86,7 +86,7 @@ static struct {
 	// RX
 	uint8_t rx;
 	uint8_t call_lc[DMR_LC_BYTES];
-#ifdef HRC5000_COLD_PROBE
+#if CONFIG_DMR_COLD_ACQ
 	bool le_held_cold_raw, rx_cold_raw, rx_cold_guard_logged;
 #endif
 	int8_t call_ts;
@@ -123,7 +123,7 @@ static struct {
 	bool term_seen;
 	dmr_ta_t ta;
 	// late entry
-#ifdef HRC5000_COLD_PROBE
+#if CONFIG_DMR_COLD_ACQ
 	dmr_emb_rx_t le_emb;
 	uint32_t le_emb_slot;
 	int8_t le_emb_ts;
@@ -573,7 +573,7 @@ static void le_reset(void)
 	s.le_active = false;
 	s.le_pair = false;
 	s.le_held = false;
-#ifdef HRC5000_COLD_PROBE
+#if CONFIG_DMR_COLD_ACQ
 	dmr_emb_rx_reset(&s.le_emb);
 	s.le_emb_slot = 0;
 #endif
@@ -638,7 +638,7 @@ static void rx_end(uint32_t now)
 	s.rx_cut = true;
 	s.rx_sync_cut = false;
 	s.rx = RXC_NONE;
-#ifdef HRC5000_COLD_PROBE
+#if CONFIG_DMR_COLD_ACQ
 	s.rx_cold_raw = false;
 #endif
 	s.have_index = false;
@@ -1002,7 +1002,7 @@ static void rx_voice(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 // a voice burst is an LC of this reception (docs/spec/dmr-modem.md 2.4, 6.1). Checking again here against the
 // previous call's LC cost a whole superframe more whenever the same talker called again (HIL 2026-10-10: a late entry
 // played from the fourth superframe heard instead of the third)
-#ifdef HRC5000_COLD_PROBE
+#if CONFIG_DMR_COLD_ACQ
 static bool rx_late_emb(const dmr_burst_t *b, uint32_t slot, uint8_t lc[DMR_LC_BYTES])
 {
 	if (!b->emb_valid || !ts_known(b) || b->ts != s.cfg.ts || slot == 0) {
@@ -1046,7 +1046,7 @@ static void rx_late_entry(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	s.le_last_index = i;
 	s.le_last_ms = now;
 
-#ifdef HRC5000_COLD_PROBE
+#if CONFIG_DMR_COLD_ACQ
 	dmr_burst_t decoded;
 	uint8_t lc[DMR_LC_BYTES];
 	bool cold_raw = false;
@@ -1080,14 +1080,14 @@ static void rx_late_entry(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	if (!s.le_pair) {
 		s.le_burst = *b;
 		s.le_burst_slot = slot;
-#ifdef HRC5000_COLD_PROBE
+#if CONFIG_DMR_COLD_ACQ
 		s.le_held_cold_raw = cold_raw;
 #endif
 		s.le_held = true;
 		return;
 	}
 	rx_lc(from->lc, from, true, now);
-#ifdef HRC5000_COLD_PROBE
+#if CONFIG_DMR_COLD_ACQ
 	s.rx_cold_raw = s.rx != RXC_NONE && (from == b ? cold_raw : s.le_held_cold_raw);
 	s.rx_cold_guard_logged = false;
 #endif
@@ -1110,7 +1110,7 @@ static void rx_embedded(const dmr_burst_t *b, uint32_t now)
 
 	if (dmr_lc_is_voice(b->lc)) {
 		if (memcmp(b->lc, s.call_lc, DMR_LC_BYTES) != 0) {
-#ifdef HRC5000_COLD_PROBE
+#if CONFIG_DMR_COLD_ACQ
 			if (s.rx_cold_raw) {
 				dmr_lc_t active, candidate;
 				dmr_lc_unpack(s.call_lc, &active);
@@ -1315,7 +1315,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		if (rx_header_lc(b, DMR_RS_MASK_VOICE_HEADER, lc)) {
 			bool was = s.rx != RXC_NONE && memcmp(lc, s.call_lc, DMR_LC_BYTES) == 0;
 
-#ifdef HRC5000_COLD_PROBE
+#if CONFIG_DMR_COLD_ACQ
 			if (dmr_lc_is_voice(lc))
 				s.rx_cold_raw = false;
 #endif
@@ -2424,7 +2424,7 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 		if (s.tx != TX_NONE)
 			s.tx = s.ptt ? TX_DENIED : TX_NONE;
 		rx_end(s.now);
-#ifdef HRC5000_COLD_PROBE
+#if CONFIG_DMR_COLD_ACQ
 		le_reset();
 #endif
 		s.rpt_seen = s.rpt_bursts = false;
