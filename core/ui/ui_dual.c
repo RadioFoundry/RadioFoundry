@@ -735,7 +735,7 @@ bool ui_dual_home_key(const input_event_t *ev)
 	case ACT_NAV_LEFT:
 	case ACT_NAV_RIGHT:
 		// A board with an A/B key switches there, so its arrows stay the zone keys, as on the single Home (#1434)
-		if (!press || ui_svc_key_has_action(ACT_AB))
+		if (!press || ui_svc_ab_key())
 			return false;
 		ui_dual_select(ev->action == ACT_NAV_RIGHT ? 1 : 0);
 		return true;
