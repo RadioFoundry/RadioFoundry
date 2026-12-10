@@ -14,6 +14,8 @@
 #include "dlink.h"
 #include "ui.h"
 #include "selfupd.h"
+#include "audiotest.h"
+#include "nr.h"
 
 extern noinit_t con_prev;
 extern uint32_t _sidata, _sdata, _edata;
@@ -33,6 +35,7 @@ enum {
 	C_SUPPORT = 0x25, C_HOLD = 0x29, C_BT = 0x2A, C_ERROR = 0xFF,
 	C_TRACE = 0x40,		// the mic's own: the live trace's kinds (bt01_debug.py trace)
 	C_SCREEN = 0x41,	// the mic's own: which way the screen is turned (bt01_debug.py screen)
+	C_AUDIO = 0x43,		// the mic's own: microphone-path bench controls (audiotest.c)
 	C_UPDATE = 0x42,	// the mic's own: a new build over USB (flash_mic.py; selfupd.c)
 };
 
@@ -399,6 +402,10 @@ static unsigned view(unsigned sec, uint8_t *o, unsigned at)
 			L.ptt);
 		at = kv(o, at, "mic.call=%s\nmic.audio=%d\nmic.usb=%s\nmic.trace=%u\n", L.call, L.audio, usb_status(),
 			con_get_trace());
+		at = kv(o, at, "mic.nr=%d\nmic.nr_asleep=%d\nmic.nr_tx=%u\nmic.nr_rx=%u\nmic.nr_writes=%lu\nmic.nr_acks=%lu\n"
+			"mic.nr_last=0x%02lx\n",
+			nr_stat.present, nr_stat.asleep, nr_stat.tx_mode, nr_stat.rx_mode, (unsigned long)nr_stat.writes,
+			(unsigned long)nr_stat.addr_acks, (unsigned long)nr_stat.last_cmd);
 	} else if (sec == 21u) {
 		const noinit_t *p = &con_prev;
 		bool valid = p->magic == NOINIT_MAGIC && p->fmagic == FAULT_MAGIC;
@@ -831,6 +838,43 @@ static unsigned handle(uint8_t c, const uint8_t *r, unsigned n, uint8_t *o)
 		o[at++] = (uint8_t)res;
 		return put32(o, at, su_received());
 	}
+	case C_AUDIO:
+		// 0 state; 1 PA13 level; 2 bytes to the audio chip (I2C 0xF0). Reply: PC8, PA13, acknowledged count
+		if (n == 2u && r[0] == 1u) {
+			at_set_pa13(r[1] != 0u);
+			con_log("audio test: PA13 %u", r[1] != 0u);
+		} else if (n >= 2u && n <= 17u && r[0] == 2u) {
+			o[3] = (uint8_t)at_i2c_write(r + 1, n - 1u);
+			con_log("audio test: chip write %u bytes, %u acknowledged", n - 1u, o[3]);
+		} else if (n == 2u && r[0] == 4u) {
+			at_i2c_speed(r[1]);
+			con_log("audio test: I2C half period %u us", r[1]);
+		} else if (n == 1u && r[0] == 5u) {
+			uint8_t lines[2];
+			unsigned k = at_i2c_scan(o + 6, 16u, lines);
+			o[1] = at_present();
+			o[2] = at_pa13();
+			o[3] = (uint8_t)k;
+			o[4] = lines[0];
+			o[5] = lines[1];
+			con_log("audio test: I2C scan, %u answer", k);
+			return 6u + (k < 16u ? k : 16u);
+		} else if (n == 2u && r[0] == 6u) {
+			at_i2c_idle_low(r[1]);
+			con_log("audio test: I2C lines low %u ms", r[1]);
+		} else if (n == 2u && r[0] == 3u) {
+			at_tone(r[1]);
+			con_log("audio test: tone %u", r[1]);
+		} else if (!(n == 1u && r[0] == 0u)) {
+			o[0] = ST_BAD_ARG;
+			return 1;
+		}
+		o[1] = at_present();
+		o[2] = at_pa13();
+		if (!(n >= 2u && r[0] == 2u)) {
+			o[3] = 0;
+		}
+		return 4;
 	case C_SCREEN:
 		if (n == 1u) {
 			if (r[0] >= ORIENT_N) {

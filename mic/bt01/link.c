@@ -15,6 +15,7 @@
 #include "link.h"
 #include "console.h"
 #include "dlink.h"
+#include "nr.h"
 
 link_t L;
 bool link_bt_conn;
@@ -502,6 +503,7 @@ static void item(const uint8_t *f, uint16_t n)
 		if (n == 163u) {
 			spk_level = d[69];
 			mic_level = d[70];
+			nr_levels(d[83], d[78]);
 		}
 		break;
 	case 0x11:

@@ -3,17 +3,20 @@
 Our own firmware for the BT01 Bluetooth hand mic of the AT-D578UV III Plus. It replaces only the mic's program: the
 mic's own 16 KB startup program (its update mode) is never written, so stock firmware can always go back on.
 
-**Alpha 14.** Builds are named Alpha and a number, on the mic's start screen and in the file names. What works today:
+**Alpha 20.** Builds are named Alpha and a number, on the mic's start screen and in the file names. What works today:
 
 - start-up with RadioFoundry's splash, then a home screen in RadioFoundry's style (status strip, main band large, the
   other band, the last call, a hint bar);
 - the link to the radio over Bluetooth or the cable: sync, channel and zone up/down, PTT;
+- your voice over Bluetooth (Alpha 20): the mic's noise-reduction chip is woken and switched to transmit at
+  each press, without which no voice leaves the mic (`nr.c`);
 - the screen upright, sideways either way or upside down: hold `#` for 1 s (not kept after power-off yet);
 - a USB port (1209:0001) with a text console and RadioFoundry's debug link (`tools/rfoundry_debug.py`);
 - updates over USB with no keys to hold (Alpha 14 and later): `python flash_mic.py` with the mic on and plugged in.
 
-Not yet: menus and the other keys (MENU only shows its code), settings kept across power-off, battery level, the
-noise-reduction chip. The radio side of the BT01 link is RadioFoundry/RadioFoundry#1660.
+Not yet: menus and the other keys (MENU only shows its code), settings kept across power-off, battery level, a mic gain
+setting. Not checked yet with Alpha 20: radio audio on the mic's speaker, cable mode, voice level next to stock. The
+radio side of the BT01 link is RadioFoundry/RadioFoundry#1660.
 
 ## Install
 
@@ -21,14 +24,14 @@ The first time (or from stock firmware), through the mic's update mode:
 
 1. Mic off. Hold **PTT + PF3**, then press **power**; keep holding until the red light blinks. The mic shows up on USB
    as a serial port (2E3C:5740).
-2. Write `beta/BT01_RF_alpha14.spi` (with the `.CDI` and `.CDD` beside it) with AnyTone's firmware updater, as for a stock
+2. Write `beta/BT01_RF_alpha20.spi` (with the `.CDI` and `.CDD` beside it) with AnyTone's firmware updater, as for a stock
    BT01 update, or with
    ```
-   python flash_mic.py --keys beta/BT01_RF_alpha14.CDD
+   python flash_mic.py --keys beta/BT01_RF_alpha20.CDD
    ```
    (needs pyserial; it checks the device says `BT-MIC` first, and writes from 0x08004000 only). About 2 s.
 3. Turn the mic off and on: RadioFoundry's splash, then the home screen once it has synced with the radio. The
-   build ("Alpha 14") is on the start screen, in `python bt01_debug.py version` and the console's first line
+   build ("Alpha 20") is on the start screen, in `python bt01_debug.py version` and the console's first line
    (`python bt01_console.py`).
 
 After that, with the mic running Alpha 14 or later and on USB, no keys: `python flash_mic.py FILE.CDD` (or no file:

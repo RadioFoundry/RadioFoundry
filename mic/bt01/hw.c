@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // RadioFoundry BT01 mic test firmware: clocks, pins, timers, UARTs, ADC, DAC (register level, no vendor library)
 #include "hw.h"
+#include "nr.h"
 #include "console.h"
 #include "dlink.h"
 
@@ -22,6 +23,9 @@ static uint32_t apb1_hz = 8000000u, apb2_hz = 8000000u;
 #define IWDG_SR		REG32(0x4000300Cu)
 #define DAC_CR		REG32(0x40007400u)
 #define DAC_DHR12R2	REG32(0x40007414u)
+#define DAC_DHR12R1	REG32(0x40007408u)
+
+volatile uint8_t test_tone;	// bench: a 500 Hz square on DAC1 (PA4), the speaker amp held on (audiotest.c)
 #define ADC1_SR		REG32(0x40012400u)
 #define ADC1_CR2	REG32(0x40012408u)
 #define ADC1_SMPR2	REG32(0x40012410u)
@@ -119,6 +123,9 @@ bool systick_ok;
 void SysTick_Handler(void)
 {
 	ms_now++;
+	if (test_tone != 0u) {
+		DAC_DHR12R1 = (ms_now & 1u) != 0u ? 2048u + 64u * test_tone : 2048u - 64u * test_tone;
+	}
 }
 
 void delay_us(uint32_t us)
@@ -271,7 +278,7 @@ void led_set(int mode)
 
 void amp_set(bool on)
 {
-	if (on) {
+	if (on || test_tone != 0u) {
 		pin_lo(GPIOA, 8);
 	} else {
 		pin_hi(GPIOA, 8);
@@ -379,9 +386,7 @@ void hw_init(void)
 	}
 	pin_mode(GPIOC, 4, PM_ANA);
 	pin_mode(GPIOC, 5, PM_PULL);		// PTT
-	pin_mode(GPIOC, 6, PM_OUT);		// noise-reduction chip's I2C lines, idle high (not used)
-	pin_mode(GPIOC, 7, PM_OUT);
-	pin_mode(GPIOC, 8, PM_PULL);
+	nr_pins();			// the noise-reduction chip's bus, idle low (nr.c)
 	pin_mode(GPIOC, 13, PM_PULL);
 	// (the LED keeps its start-up colour until the screen code takes it over)
 

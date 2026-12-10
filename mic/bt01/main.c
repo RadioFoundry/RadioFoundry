@@ -12,6 +12,7 @@
 #include "usbdump.h"
 #include "console.h"
 #include "dlink.h"
+#include "nr.h"
 
 void power_off(void)
 {
@@ -61,9 +62,13 @@ int main(void)
 		wdg_kick();
 		if (!keys_late && (int32_t)(ms_now - late_ms) >= 0) {
 			hw_late();
+			nr_detect();
 			keys_late = true;
 		}
 		link_poll();
+		if (keys_late) {
+			nr_poll(L.ptt || (L.status[3] & 1u) != 0u, L.status[1] != 0u || L.audio);
+		}
 		usb_poll();
 		con_poll();
 		dl_poll();

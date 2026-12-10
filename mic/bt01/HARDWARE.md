@@ -60,7 +60,7 @@ all work [live]. Memory reads are limited to flash, RAM, ID/option bytes and NVI
 | LED | PC12, two colours (high = red, low = green, input = off) | [fw] |
 | Speaker amp | PA8 (low = on) | [stock] |
 | Audio enable | PA13 | [stock] |
-| Noise-reduction chip | bit-banged I2C on PC6/PC7, address 0x78, presence on PC8 | [stock] |
+| Noise-reduction chip | In the microphone's path: no voice leaves the mic until it is woken and put in transmit mode. Bit-banged I2C, PC6 clock, PC7 data, address 0x78, both lines low when idle; PC8 (pulled down) high while the chip is awake, so a sleeping chip reads low until woken. Single-byte commands: 0x51 wake (twice, 50 ms apart), 0x50 sleep, 0x10+n level, transmit 0x25 on / 0x26 off, receive 0x23 on / 0x24 off, each mode command twice 1 ms apart. It acknowledges every write (`nr.c`) | [stock] [live] |
 | Battery | ADC (PA1, PC4 read ~2580 / ~2970 counts on USB power) | [live, scaling unknown] |
 | Charger | no firmware control found: a stand-alone charger IC | [guess] |
 
