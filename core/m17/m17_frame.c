@@ -249,7 +249,7 @@ bool m17_addr_encode(const char *text, uint8_t out[M17_ADDR_BYTES])
 	if (v == 0)
 		return false;
 	if (hash)
-		v += pow40(9);
+		v += M17_ADDR_HASH_BASE;
 	for (uint8_t i = 0; i < M17_ADDR_BYTES; i++)
 		out[i] = (uint8_t)(v >> (8 * (M17_ADDR_BYTES - 1 - i)));
 	return true;
@@ -264,21 +264,24 @@ static uint64_t addr_read(const uint8_t in[M17_ADDR_BYTES])
 	return v;
 }
 
-m17_addr_cat_t m17_addr_category(const uint8_t in[M17_ADDR_BYTES])
+static m17_addr_cat_t addr_cat(uint64_t v)
 {
-	uint64_t v = addr_read(in);
-
 	if (v == M17_ADDR_BROADCAST)
 		return M17_ADDR_CAT_BROADCAST;
-	if (v == 0 || v == pow40(9))
+	if (v == 0 || v == M17_ADDR_HASH_BASE)
 		return M17_ADDR_CAT_RESERVED;
-	return v < pow40(9) ? M17_ADDR_CAT_STANDARD : M17_ADDR_CAT_EXTENDED;
+	return v < M17_ADDR_HASH_BASE ? M17_ADDR_CAT_STANDARD : M17_ADDR_CAT_EXTENDED;
+}
+
+m17_addr_cat_t m17_addr_category(const uint8_t in[M17_ADDR_BYTES])
+{
+	return addr_cat(addr_read(in));
 }
 
 // Within the extended range, the first 40^8 - 1 values are hash addresses (a room name after "#")
 static bool addr_is_hash(uint64_t v)
 {
-	return v > pow40(9) && v < pow40(9) + pow40(8);
+	return v > M17_ADDR_HASH_BASE && v < M17_ADDR_HASH_END;
 }
 
 // A station's own address is a standard callsign: a hash address is a destination only (A.3), and "@ALL" is
@@ -293,7 +296,7 @@ bool m17_addr_encode_station(const char *text, uint8_t out[M17_ADDR_BYTES])
 bool m17_addr_decode(const uint8_t in[M17_ADDR_BYTES], char *out, size_t outsz)
 {
 	uint64_t v = addr_read(in);
-	m17_addr_cat_t cat = m17_addr_category(in);
+	m17_addr_cat_t cat = addr_cat(v);
 	bool hash = addr_is_hash(v);
 	unsigned n = 0;
 	char rev[M17_ADDR_CHARS_MAX + 1];
@@ -308,7 +311,7 @@ bool m17_addr_decode(const uint8_t in[M17_ADDR_BYTES], char *out, size_t outsz)
 		return true;
 	}
 	if (hash)
-		v -= pow40(9);
+		v -= M17_ADDR_HASH_BASE;
 	else if (cat != M17_ADDR_CAT_STANDARD)
 		return false;
 	while (v && n < sizeof(rev) - 1) {

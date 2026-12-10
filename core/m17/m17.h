@@ -102,6 +102,8 @@
 #define M17_ADDR_CHARS_MAX	9
 #define M17_ADDR_BASE		40
 #define M17_ADDR_BROADCAST	0xFFFFFFFFFFFFull
+#define M17_ADDR_HASH_BASE	0xEE6B28000000ull	// 40^9: reserved; hash addresses follow it (A.3)
+#define M17_ADDR_HASH_END	0xF46109000000ull	// 40^9 + 40^8: the first extended value that is not a hash
 
 // PRBS9 start, spec 2.2.0 G.1: cell 1 = 1, first 32 bits 0x08C272AC. In the register convention of m17_bert.h
 // (low bit out) that is 0x110, not all ones.
