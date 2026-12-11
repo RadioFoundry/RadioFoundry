@@ -138,6 +138,7 @@ typedef struct {
 	uint32_t vf_tx_short;	// ... frames in them the stack hadn't queued: silence in their place
 	uint32_t vf_lost;	// frames dropped with the ring full
 	uint8_t vf_io;		// the vocoder route sent (VOCODER_IO_SET), bit 7 set while voice_frames is on
+	uint32_t rx_calls_noise; // calls ended after a re-arm the chip didn't report again (SCT_DMR_CR_CALL_REARM_MS)
 	uint32_t pcm_mic;	// microphone blocks the chip sent (pcm_start), each given to the callback
 	uint32_t pcm_spk;	// speaker blocks sent to the chip, each on its request
 	uint32_t pcm_spk_lost;	// ... made but never sent: no request came before the next block replaced it
@@ -158,6 +159,11 @@ typedef struct {
 #define SCT_DMR_CR_HOLD_MS	360
 // CARRIER_READY ready this long with nothing heard (no sync, slot or frame): lost, then ready again (modem-sct.md 3)
 #define SCT_DMR_CR_REARM_MS	2000
+// A call the chip plays with no header or LC of it this long, ready standing: lost, then ready again. A real call is
+// reported again as a late entry; one not reported within SCT_DMR_CR_CALL_CHECK_MS was set up on noise and ends
+// (modem-sct.md 3)
+#define SCT_DMR_CR_CALL_REARM_MS	30000
+#define SCT_DMR_CR_CALL_CHECK_MS	1500
 // The ready after a transmission covers a reply this soon; a carrier first heard later gets lost, then ready again
 #define SCT_DMR_CR_LATE_MS	100
 // The start's last field unanswered this long: the chip doesn't take the mode (a fault, sct_health.h). It answers in

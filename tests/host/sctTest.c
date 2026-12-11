@@ -1437,6 +1437,58 @@ static void test_dmr_carrier_ends_call(void)
 	CHECK(nev == n);
 }
 
+// A call the chip plays with nothing of it reported for SCT_DMR_CR_CALL_REARM_MS, the board's carrier standing (on
+// noise): lost, then ready. Not reported again within SCT_DMR_CR_CALL_CHECK_MS, it ends with SYNC_LOST (a call set up
+// on noise ran for hours on a D578 and left it deaf, 2026-12-10); a real one, reported again as a late entry, goes on
+static void test_dmr_call_on_noise(void)
+{
+	static const uint8_t hdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09, 0x2F,
+					 0x52, 0x5C };
+	static const uint8_t emb[16] = { 0x43, SCT_PROP_VOICE | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	sct_dmr_stats_t st;
+
+	for (int real = 0; real < 2; real++) {
+		start();
+		sct_dmr_poll(1000);
+		sct_dmr_carrier(2);
+		chip_packet(hdr, 12, 0x30, 1000);
+		uint32_t rearm = 0, lost = 0, t;
+		int lost_n = 0;
+		for (t = 1025; t < 1000 + SCT_DMR_CR_CALL_REARM_MS + 3 * SCT_DMR_CR_CALL_CHECK_MS; t += 25) {
+			nsent = 0;
+			nev = 0;
+			sct_dmr_poll(t);
+			sct_dmr_carrier(2);	// the board's reading at each status poll, on noise
+			const uint8_t *d = sent_field(0, SCT_F_CARRIER_READY, NULL);
+			if (d != NULL && d[0] == 0 && rearm == 0)
+				rearm = t;
+			if (real && rearm != 0 && t == rearm + 400)
+				chip_packet(emb, 12, 0x30, t);	// the call again, as a late entry: its LC
+			if (count_ev(DMR_EV_SYNC_LOST) != 0) {
+				lost_n++;
+				if (lost == 0)
+					lost = t;
+			}
+		}
+		CHECK(rearm >= 1000 + SCT_DMR_CR_CALL_REARM_MS && rearm < 1000 + SCT_DMR_CR_CALL_REARM_MS + 100);
+		sct_dmr_get_stats(&st);
+		if (real) {
+			CHECK(lost_n == 0 && st.rx_calls_noise == 0);
+			nev = 0;
+			sct_dmr_poll(t + 200);
+			CHECK(count_ev(DMR_EV_BURST_RX) != 0);	// its bursts go on
+		} else {
+			CHECK(lost_n == 1 && lost >= rearm + SCT_DMR_CR_CALL_CHECK_MS &&
+			      lost < rearm + SCT_DMR_CR_CALL_CHECK_MS + 100);
+			CHECK(st.rx_calls_noise == 1);
+			nev = 0;
+			sct_dmr_poll(t + 2000);
+			CHECK(nev == 0);	// no more paced bursts
+		}
+		m->stop();
+	}
+}
+
 // The health keys (hal_dmr_modem_t.health): a transmission whose drain hears nothing from the chip, and a received
 // voice burst skipped because the poll came too late to catch up
 static void test_dmr_health(void)
@@ -3197,6 +3249,7 @@ int main(void)
 	test_dmr_carrier();
 	test_dmr_carrier_rearm();
 	test_dmr_carrier_ends_call();
+	test_dmr_call_on_noise();
 	test_dmr_health();
 	test_health_tracker();
 	test_board_answer();
