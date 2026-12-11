@@ -79,6 +79,7 @@ static uint32_t air_rx_hz;
 static radio_bw_t air_rx_bw;
 static subtone_t air_rx_tone;
 static bool air_retuned, air_last;
+static bool air_invert;			// path.tx_invert as the over started: a calibration set mid-over waits for the next
 static uint8_t air_events;
 static uint32_t air_progress_ms;
 #define AIR_TX_DONE_EVENT      0x01u
@@ -785,7 +786,7 @@ static bool air_refill(uint32_t now_ms, uint8_t space)
 	}
 	while (!air_last && space-- > 0) {
 		air_tx_chunk_t chunk;
-		if (!dstar_air_tx_chunk(&eng->u.tx.fr, &chunk, tx_air->tx_chunk_syms) ||
+		if (!dstar_air_tx_chunk(&eng->u.tx.fr, &chunk, tx_air->tx_chunk_syms, air_invert) ||
 		    !tx_air->tx_queue(&chunk)) {
 			return false;	// The framer has advanced. Stop rather than send a stream with missing bits.
 		}
@@ -912,7 +913,10 @@ bool radio_dstar_poll(uint32_t now_ms)
 			view.heard_ms = now_ms != 0 ? now_ms : 1;
 		}
 	}
-	bool was = view_dirty;
+	static bool playing;		// as last published: the audio callback ends the playback after the over's last event
+	bool now_playing = view.playing;
+	bool was = view_dirty || now_playing != playing;
+	playing = now_playing;
 	view_dirty = false;
 	return was;
 }
@@ -991,6 +995,7 @@ bool radio_dstar_tx_prepare(const channel_t *ch)
 	}
 	tx_air = air;
 	air_last = false;
+	air_invert = path.tx_invert;
 	tx_done = tx_released = false;
 	STORE(tx_tail, LOAD(tx_head));
 	tx_kind = kind;

@@ -32,7 +32,7 @@ const air_profile_t dstar_air_profile = {
 	},
 };
 
-bool dstar_air_tx_chunk(dstar_tx_t *tx, air_tx_chunk_t *chunk, uint16_t chunk_syms)
+bool dstar_air_tx_chunk(dstar_tx_t *tx, air_tx_chunk_t *chunk, uint16_t chunk_syms, bool invert)
 {
 	if (chunk_syms == 0 || chunk_syms > AIR_CHUNK_SYMS_MAX)
 		return false;
@@ -42,8 +42,8 @@ bool dstar_air_tx_chunk(dstar_tx_t *tx, air_tx_chunk_t *chunk, uint16_t chunk_sy
 		int bit = dstar_tx_bit(tx);
 		if (bit < 0)
 			break;
-		// JARL Ap1.5: bit 1 raises the carrier. Use the outer dibits of the AIR provider.
-		unsigned symbol = bit ? 1u : 3u;
+		// The outer dibits: 01 raises the carrier, 11 lowers it. 1 raises it (dstar-modem.md 2.1) unless inverted
+		unsigned symbol = (bit != 0) != invert ? 1u : 3u;
 		chunk->syms[i / 4u] |= (uint8_t)(symbol << (6u - 2u * (i % 4u)));
 		chunk->nsyms++;
 	}

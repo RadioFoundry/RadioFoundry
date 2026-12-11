@@ -272,7 +272,7 @@ static size_t model_air_tx(dstar_tx_t *tx, double *pcm, size_t cap)
 		if ((chunk.flags & AIR_TX_LAST) != 0) {
 			chunk.nsyms = 0;
 			last = true;
-		} else if (!dstar_air_tx_chunk(tx, &chunk, half)) {
+		} else if (!dstar_air_tx_chunk(tx, &chunk, half, false)) {
 			free(levels);
 			return 0;
 		}
@@ -438,9 +438,9 @@ static void test_air_chunks(void)
 		unsigned sent = 0, mismatches = 0;
 		bool last = false;
 
-		CHECK(!dstar_air_tx_chunk(&tx, &chunk, 0) && !dstar_air_tx_chunk(&tx, &chunk, AIR_CHUNK_SYMS_MAX + 1),
+		CHECK(!dstar_air_tx_chunk(&tx, &chunk, 0, false) && !dstar_air_tx_chunk(&tx, &chunk, AIR_CHUNK_SYMS_MAX + 1, false),
 		      "invalid provider chunk size accepted");
-		while (dstar_air_tx_chunk(&tx, &chunk, size)) {
+		while (dstar_air_tx_chunk(&tx, &chunk, size, false)) {
 			CHECK(!last && chunk.nsyms <= size && chunk.at_slot == 0, "invalid continuous AIR chunk");
 			last = (chunk.flags & AIR_TX_LAST) != 0;
 			for (uint16_t i = 0; i < chunk.nsyms; i++) {

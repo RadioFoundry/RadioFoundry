@@ -131,10 +131,13 @@ static void flat_stop(void)
 
 static uint16_t flat_read(int16_t *buf, uint16_t max) { (void)buf; (void)max; return 0; }
 
+static audio_tap_flat_cal_t flat;
+static const audio_tap_flat_cal_t *flat_cal(void) { return &flat; }
+
 static const hal_audio_tap_t tap = {
 	.caps = AUDIO_TAP_FM_RX_RAW,
 	.fm_rx_flat_rate_hz = 8000, .fm_rx_flat_start = flat_start,
-	.fm_rx_flat_stop = flat_stop, .fm_rx_flat_read = flat_read,
+	.fm_rx_flat_stop = flat_stop, .fm_rx_flat_read = flat_read, .flat_cal = flat_cal,
 };
 
 static uint32_t fit(const air_profile_t *profile)
@@ -400,7 +403,7 @@ static void test_over(enum inject fail)
 		CHECK(!radio_dstar_tx_done(hw.now_ms));
 	}
 	CHECK(hw.decoded.headers == 1 && memcmp(hw.header.my, "Q1ABC   ", DSTAR_CALL_LEN) == 0);
-	CHECK(hw.decoded.polarity == 1 && hw.decoded.frames != 0 && hw.voiced_frames != 0);
+	CHECK(hw.decoded.polarity == (flat.tx_invert ? -1 : 1) && hw.decoded.frames != 0 && hw.voiced_frames != 0);
 	radio_dstar_tx_release();
 	for (unsigned chunk = 0; chunk < 40 && hw.started; chunk++) {
 		consume_chunk();
@@ -505,6 +508,9 @@ static void test_provider_stall(bool released)
 int main(void)
 {
 	test_over(NORMAL);
+	flat.tx_invert = true;	// the board's: a 1 as the lower frequency
+	test_over(NORMAL);
+	flat.tx_invert = false;
 	test_over(AUDIO_RETRY);
 	test_refusals();
 	test_audio_refusal(AUDIO_FAIL);

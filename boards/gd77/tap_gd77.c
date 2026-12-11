@@ -20,11 +20,21 @@ static void flat_stop(void)
 	(void)gd77_flat_rx(false);
 }
 
+// A repeater's D-STAR signal comes with its 1 as the lower frequency, on the same receive path that gives C4FM the right
+// way up (hardware-gd77.md 8), so it is sent that way too. tx_invert is for the symbols of hal_air.h here
+static const audio_tap_flat_cal_t cal = { .tx_invert = true, .rx_invert = true };
+
+static const audio_tap_flat_cal_t *flat_cal(void)
+{
+	return &cal;
+}
+
 const hal_audio_tap_t gd77_audio_tap = {
 	.caps = AUDIO_TAP_FM_RX_RAW,
 	.fm_rx_flat_rate_hz = HRC6000_AIR_COPY_HZ,
 	.fm_rx_flat_start = flat_start,
 	.fm_rx_flat_read = gd77_tap_read,
 	.fm_rx_flat_stop = flat_stop,
+	.flat_cal = flat_cal,
 };
 #endif

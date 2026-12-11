@@ -42,7 +42,7 @@ the restorer (2.4) at a cost of about 2 dB; without it a 300 Hz high-pass leaves
 
 With `CONFIG_DSTAR_AIR_TX`, the transmitter feeds the same DV framer's bits to the raw symbol provider at 4800 symbols/s.
 The provider must accept the requested binary profile at nominal ±1200 Hz. A `1` maps to the positive outer symbol
-and a `0` to the negative outer symbol. The receive path continues to use the flat FM input. The HR_C6000 uses its DMR
+and a `0` to the negative outer symbol; `tx_invert` swaps them. The receive path continues to use the flat FM input. The HR_C6000 uses its DMR
 pulse shape for those symbols. The host model uses a root-raised-cosine pulse at roll-off 0.2 and decodes the DV header,
 voice bits, slow data and end marker. RF deviation, polarity and interoperability require a measurement on the radio.
 
@@ -243,6 +243,11 @@ floor, the less wander is left for the demodulator's DC loop.
 
 Transmit: `tx_invert` flips the bits before the modulator. Receive: the deframer finds the frame sync or the resync
 pattern in either polarity and decodes the rest that way; `rx_invert` only saves it the search.
+
+Off air, a multi-mode repeater's D-STAR signal had its 1 as the *lower* frequency (2026-12-11, GD-77: the time call and a
+commercial radio's over through the repeater). The receive path's own sense is known there: the soft modem, which takes a
+sync in one polarity only, decodes C4FM on it. That is the opposite of 2.1, so a board sets `tx_invert` by what its
+repeaters and radios send, not by the table.
 
 ### 2.6 Measured on a simulated link
 

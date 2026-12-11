@@ -548,6 +548,10 @@ The transmit symbol polarity is 4:0x01 bit 7. This radio's own firmware runs wit
 deviation. The driver's default (0xF0) sends every symbol inverted: with it two C4FM repeaters answered no room command
 (2026-12-11). The board clears the bit (`hrc6000_tx_straight`). Not checked on air yet.
 
+D-STAR comes the other way up: a repeater's overs have their 1 as a negative sample on the FM copy (R, 2026-12-11, two
+overs), where C4FM's +3 is a positive one. The board's `flat_cal` (`tap_gd77.c`) inverts D-STAR both ways. The transmit
+half follows from the receive half and is not checked on air.
+
 In DMR the AT1846S needs 0x44 = 0x06CC (receive level into the HR_C6000) and 0x5A = 0x0ADD; the init values
 (0x06FF, 0x4935) stay in FM. With them a repeater's carrier gave about 30 class 2 reports a second instead of 0.6,
 and calls formed (A/B 2026-12-07, about 2 minutes with a carrier each: 4063 data syncs against 62, 3582 idle bursts

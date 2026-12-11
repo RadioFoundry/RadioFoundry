@@ -16,8 +16,8 @@ enum { DSTAR_AIR_SYNC_RESYNC = 0, DSTAR_AIR_SYNC_FRAME = 1 };
 
 extern const air_profile_t dstar_air_profile;
 
-// Pack the next bits from an initialized framer into a continuous AIR chunk. The final chunk carries
-// AIR_TX_LAST, including when it is full. Returns false when no symbols remain.
-bool dstar_air_tx_chunk(dstar_tx_t *tx, air_tx_chunk_t *chunk, uint16_t chunk_syms);
+// Pack the next bits from an initialized framer into a continuous AIR chunk, invert: a 1 as the lower frequency. The
+// final chunk carries AIR_TX_LAST, including when it is full. Returns false when no symbols remain.
+bool dstar_air_tx_chunk(dstar_tx_t *tx, air_tx_chunk_t *chunk, uint16_t chunk_syms, bool invert);
 
 #endif
