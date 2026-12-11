@@ -6,10 +6,9 @@ import struct
 
 import pytest
 
+from mmdvm_cmd import GET_VERSION, GET_STATUS, SET_CONFIG, SET_FREQ
 from rfoundry_hil import skip
 from hil_config import rig
-
-GET_VERSION, GET_STATUS, SET_CONFIG, SET_FREQ = 0x00, 0x01, 0x02, 0x04
 
 
 def config(flags=0x40, cc=1):

@@ -113,6 +113,9 @@ static const char features[] =
 #if CONFIG_HOTSPOT_SPLIT
 	"HOTSPOT_SPLIT,"
 #endif
+#if CONFIG_HOTSPOT_MS
+	"HOTSPOT_MS,"
+#endif
 #if CONFIG_USB_NETWORK
 	"USB_NETWORK,"
 #endif
