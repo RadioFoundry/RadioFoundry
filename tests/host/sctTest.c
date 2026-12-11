@@ -1138,6 +1138,45 @@ static void test_dmr_rx_voice_count(void)
 	}
 }
 
+// Slot counts across the ms clock's wrap, and through a stall the driver gives up catching up on: a call's bursts
+// step one burst apart from its header, and a repeated header during the call takes the call's next count
+static void test_dmr_rx_slot_count(void)
+{
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	uint8_t sync[2] = { SCT_F_DMR_SLOT_FOUND, 0xC4 };	// base station sync, TS2
+	uint8_t hdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	const uint32_t t0 = 0xFFFFFF00u;	// 256 ms before the wrap
+	bool step = true;
+
+	start();
+	m->configure(&rmo);
+	sct_dmr_poll(t0);
+	chip_packet(sync, 2, 0x30, t0 + 5u);
+	nev = 0;
+	chip_packet(hdr, 12, 0x30, t0 + 10u);
+	CHECK(nev == 1 && ev_bursts[0].kind == DMR_BURST_VOICE_LC_HEADER && (evs[0].arg & 1u) == 1u);
+	for (uint32_t t = t0 + 200u; t != t0 + 700u; t += 20u)
+		sct_dmr_poll(t);	// across the wrap: A at 100 ms, one every 60 ms
+	CHECK(nev == 11);
+	sct_dmr_poll(t0 + 1700u);	// a second's stall: a few, then on from now
+	CHECK(nev == 15);
+	for (int i = 1; i < nev; i++)
+		step = step && evs[i].arg == evs[i - 1].arg + 2u && ev_bursts[i].kind == DMR_BURST_VOICE;
+	CHECK(step);
+	chip_packet(hdr, 12, 0x30, t0 + 1710u);
+	CHECK(nev == 16 && ev_bursts[15].kind == DMR_BURST_VOICE_LC_HEADER && evs[15].arg == evs[14].arg + 2u);
+	sct_dmr_poll(t0 + 1920u);
+	CHECK(nev > 16 && ev_bursts[16].voice_index == 0 && evs[16].arg == evs[15].arg + 2u);
+	// The call ends; a new one a second later counts from its air time, well past the wrap
+	uint8_t term[16] = { 0x43, DMR_BURST_TERMINATOR_LC | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+
+	chip_packet(term, 12, 0x30, t0 + 1930u);
+	int n0 = nev;
+
+	chip_packet(hdr, 12, 0x30, t0 + 2930u);
+	CHECK(nev == n0 + 1 && evs[n0].arg - evs[n0 - 1].arg >= 30u && evs[n0].arg - evs[n0 - 1].arg <= 36u);
+}
+
 static void test_dmr_rx(void)
 {
 	start();
@@ -3201,6 +3240,7 @@ int main(void)
 	test_dmr_pi_header_tx();
 	test_dmr_tx_answer_on_air();
 	test_dmr_rx();
+	test_dmr_rx_slot_count();
 	test_dmr_rx_outbound();
 	test_dmr_rx_bs_direct();
 	test_dmr_rx_voice_count();

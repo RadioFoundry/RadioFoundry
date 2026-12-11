@@ -115,6 +115,8 @@ static struct {
 	} rv[2];
 	uint32_t counter;	// event counter for event args other than DMR_EV_BURST_RX, never 0
 	uint32_t slot_last[2];	// the last DMR_EV_BURST_RX slot count given on each parity (TS1/none, TS2), 0 none
+	uint32_t clk_n;		// slots (30 ms) counted to clk_ms: a running count, so the ms clock's wrap moves nothing
+	uint32_t clk_ms;
 	uint32_t now;
 	bool cr_used;		// the board reports its carrier (sct_dmr_carrier)
 	uint8_t cr_want;	// ... its last CARRIER_READY value
@@ -185,12 +187,27 @@ static void emit(uint8_t kind, int8_t ts, uint32_t arg, const dmr_burst_t *b)
 }
 
 // Received bursts' slot counts (DMR_EV_BURST_RX's arg). The chip counts no slots, and the stack reads a count's parity
-// as the physical slot and its gaps as bursts lost (issue 1731), so the driver keeps one: two per 60 ms burst period,
-// odd on TS2, rising on each parity. A call's voice bursts step by exactly one burst from the header or LC that
-// started them, whenever they go (a batch after a stalled task); a frame the chip reports counts from its air time
-static uint32_t air_slot(uint32_t ms, int8_t ts)
+// as the physical slot and its gaps as bursts lost (issue 1731), so the driver keeps one: a slot per 30 ms, odd on
+// TS2, rising on each parity. A call's voice bursts, and any frame on its slot while it runs, step by exactly one
+// burst from the header or LC that started it, whenever they go (a batch after a stalled task); other frames count
+// from their air time. Only steps on one parity mean bursts: the clock's phase is not the air's
+static void slot_clock(void)
 {
-	return (ms / SCT_DMR_SLOT_MS) * 2u + 2u + (ts == 2 ? 1u : 0u);	// never 0, the HAL's "none"
+	uint32_t k = (s.now - s.clk_ms) / (SCT_DMR_SLOT_MS / 2);
+
+	s.clk_n += k;
+	s.clk_ms += k * (SCT_DMR_SLOT_MS / 2);
+}
+
+static uint32_t air_slot(int8_t ts)
+{
+	uint32_t n;
+
+	slot_clock();
+	n = s.clk_n + 2u;	// never 0, the HAL's "none"
+	if ((n & 1u) != (ts == 2 ? 1u : 0u))
+		n++;
+	return n;
 }
 
 // The count for a burst on ts: want, or the next one on ts's parity after the last given, whichever is later
@@ -206,7 +223,13 @@ static uint32_t slot_take(int8_t ts, uint32_t want)
 
 static uint32_t air_slot_take(int8_t ts)
 {
-	return slot_take(ts, air_slot(s.now, ts));
+	uint8_t i = ts == 2 ? 1 : 0;
+
+	if (s.rv[i].on) {	// in the call's count: ahead of it, the call's next bursts would read as lost
+		s.rv[i].slot_n = slot_take(ts, s.rv[i].slot_n + 2u);
+		return s.rv[i].slot_n;
+	}
+	return slot_take(ts, air_slot(ts));
 }
 
 static uint32_t next_counter(void)
@@ -967,7 +990,7 @@ static void rx_slot_found(uint8_t v)
 		s.ts = cach_on_air() ? (int8_t)((v & 0x04) ? 2 : 1) : 0;	// TC: the outbound burst after the CACH
 		// A repeater's idle output reports no frames: the stack sees its CACH this way, or it would wake a
 		// repeater that is up while a key-up waits for the verified report
-		emit(DMR_EV_SLOT_TICK, s.ts, air_slot(s.now, s.ts), NULL);	// the received bursts' count space
+		emit(DMR_EV_SLOT_TICK, s.ts, air_slot(s.ts), NULL);	// the received bursts' count space
 	} else {
 		switch (v & 0x03) {
 		case 1:
@@ -2033,6 +2056,7 @@ void sct_dmr_poll(uint32_t now_ms)
 {
 	lock();
 	s.now = now_ms;
+	slot_clock();	// often enough that the ms clock never wraps between two counts
 	if (s.restart && s.running && (int32_t)(now_ms - s.restart_ms) >= SCT_DMR_RESTART_MS) {
 		dmr_config_t c = s.cfg;
 		bool retried = s.start_retried;
