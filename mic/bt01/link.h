@@ -74,6 +74,7 @@ typedef struct {
 	char value[BT01_RF_PROW_VALUE + 1u];
 	uint8_t flags;
 	bool have;
+	bool fresh;		// from the radio since the screen opened (else the store's copy: asked for again)
 } pg_row_t;
 void link_page_open(uint8_t page);		// the page's rows from the first (the copy dropped)
 void link_page_more(uint16_t from);		// its rows from `from` (scrolled down past what came)

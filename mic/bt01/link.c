@@ -830,6 +830,7 @@ static void pg_frame(const uint8_t *f, uint16_t n)
 			memcpy(o->value, r.value, sizeof o->value);
 			o->flags = r.flags;
 			o->have = true;
+			o->fresh = true;
 		}
 		if (pg_page == BT01_RF_P_MENU && r.kind == BT01_RF_PK_ROW && r.index < MC_ROWS) {
 			mn_keep();

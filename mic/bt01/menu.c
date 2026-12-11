@@ -1079,7 +1079,11 @@ static bool rm_tick(void)
 	(void)link_page_body(&whole);
 	if (whole && rm_lines == 0u && wrapped != link_page_gen()) {
 		wrapped = link_page_gen();
+		uint8_t was = rm_lines;
 		rm_wrap();
+		if (rm_lines != was && sel >= was) {
+			sel = (uint16_t)(sel + rm_lines - was);	// the text came above the rows: the focus stays on its row
+		}
 		all_dirty = true;
 	}
 	return false;
@@ -1146,7 +1150,8 @@ bool menu_draw(bool all)
 		}
 		if (page != M_MSG && n > 0 && ms_now - pg_more_ms > 700u && !(page == M_RM && rm_wait)) {
 			for (uint16_t i = first; i < (uint16_t)n && (page == M_RM || i < PG_MAX) && i <= want; i++) {
-				if (link_page_row(i) == NULL) {
+				const pg_row_t *pr = link_page_row(i);
+				if (pr == NULL || (page == M_RM && !pr->fresh)) {
 					pg_more_ms = ms_now;	// past what came: the rows from there
 					link_page_more(i);
 					break;
