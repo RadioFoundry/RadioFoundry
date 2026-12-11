@@ -220,6 +220,13 @@ typedef struct {
 
 extern const board_t board;
 
+// No key lock, the mic's held * and # being Quick and Context (board_t.no_key_lock): constant false in a build
+// without the HELD_STAR_QUICK trait (hal_traits.h), so none of that path is built
+static inline bool board_no_key_lock(void)
+{
+	return RFOUNDRY_HELD_STAR_QUICK && board.no_key_lock;
+}
+
 // The DMR modem plays the voice itself (CAP_MODEM_VOICE): constant false in a build without a packet modem
 // (hal_traits.h), so none of that path is built
 static inline bool board_modem_voice(void)

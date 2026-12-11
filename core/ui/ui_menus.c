@@ -7138,9 +7138,9 @@ static bool set_hidden(const set_item_t *s)
 	if (s->type != ST_ACTION && s->id == UI_SET_VOLUME)
 		return !(feats() & UI_FEAT_VOLUME);	// a knob sets the volume on the other radios
 	if (s->type != ST_ACTION && s->id == UI_SET_KNOB_WHEN_LOCKED)
-		return board.no_key_lock || !(feats() & UI_FEAT_VOLUME_KNOB);	// only where the MCU reads the knob
+		return board_no_key_lock() || !(feats() & UI_FEAT_VOLUME_KNOB);	// only where the MCU reads the knob
 	if (s->type != ST_ACTION && (s->id == UI_SET_AUTO_LOCK_S || s->id == UI_SET_PTT_LOCKED))
-		return board.no_key_lock;	// a radio with no key lock (board.no_key_lock)
+		return board_no_key_lock();	// a radio with no key lock (board.no_key_lock)
 #if CONFIG_SPEAKER_SELECT
 	if (s->type != ST_ACTION && s->id == UI_SET_HANDSET_SPK)
 		return !(feats() & UI_FEAT_SPEAKER_SELECT);	// only a radio with a speaker besides its own
@@ -7208,7 +7208,7 @@ void ui_open_setting(uint8_t g, uint8_t i)
 // Key lock on a radio with no key lock (board.no_key_lock): the group keeps its number (the user docs count the
 // groups, and the digits open them by number), dimmed as the Privacy placeholder is, and OK says why. Its rows are
 // hidden (set_hidden), so Find doesn't offer them either
-static bool group_absent(uint8_t g) { return board.no_key_lock && groups[g].items == s_lock; }
+static bool group_absent(uint8_t g) { return board_no_key_lock() && groups[g].items == s_lock; }
 
 static uint16_t settings_count(void) { return GROUPS; }
 

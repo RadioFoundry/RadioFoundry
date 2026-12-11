@@ -197,7 +197,8 @@ The hand mic's keys don't use the matrix (3.4).
 The 16-key hand mic has its own MCU. Its PTT is a plain contact on PTC11 (3.3). Its keys are serial: while a key
 is held the mic sends three ASCII bytes, "K" and the key number as two digits, on PTA9 at 115200 baud 8N1, every few
 milliseconds (a frame takes about 300 us). Nothing is sent when the key is let go. PTA9 is also the PC link's RXD, so
-the host UART receives the frames, and the mic and the PC cable can't be used at the same time (measured).
+the host UART receives the frames. With the programming cable in the side jack, the hand mic's microphone and its
+speaker still work (DMR, owner's radio, 2026-12-11).
 
 | Key | 0-9 | * (DWN) | # (UP) | P4 | P5 | P6 | P7 |
 |---|---|---|---|---|---|---|---|
@@ -1165,7 +1166,7 @@ carrier: try `DB25D_DMR_TX_INVERT=1`. Low deviation: compare the page's modulati
 | 10 | Supply voltage: no ADC channel known (3.3). ADC 7 read at two supply voltages would show whether it follows the supply | No, then a meter |
 | 11 | Which NAND address ranges the vendor bad-block skip covers (6.5) | Yes |
 | 12 | Answered (4.5): the digital set with RF_MODE 0x034C9860 decodes every frame | - |
-| 13 | The modem's input is the main chip's AF output (4.5, decodes on the radio). The voice output's speaker route (PTC18 low) still needs a listen | Yes, a listen |
+| 13 | Answered: the voice output's speaker route (PTC18 low) plays DMR calls from the SDR bench clean on the speaker (2026-12-11). The level is low: at step 11 of 16 the radio was about 3 dB quieter than a commercial radio at 2 of 10, and quieter than the stock firmware. The decoded level doesn't depend on the modem's AF gain (0x48, 4 or 8: the same peak) | - |
 | 14 | Answered (4.5): single-point modulation on the TCXO, the per-burst sequence, decoded on the SDR bench; deviation 101 % of nominal | - |
 | 15 | The 020 codec's windows, entry points and a RAM layout for its run address (a separate compile at 0x030C142C, 8.1) | A 020 vendor firmware file, or a read of 0x0300C000-0x0300CFFF |
 | 16 | The FD6818 batches (4.8) on a radio: FM receive and transmit, the PTB27 tone-heard flag, the PA gain from 0x09B, DMR | Yes, a D64, D66 or D6T radio |

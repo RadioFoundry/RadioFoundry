@@ -41,3 +41,6 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u
 # the P25 / NXDN probe is unmeasured and keeps its default. The run also recommends squelch 2 (the loosest shut on
 # the band's noise), left to the core's default as on the other radios
 MCU_DEFS   += -DSCAN_SETTLE_MS=35 -DRADIO_SCAN_DWELL_MS=110 -DRADIO_SCAN_FM_PROBE_MS=675
+# The hand mic's held * and # are Quick and Context, and the radio has no key lock (board.no_key_lock in board.c):
+# the UI builds those paths only for a board with this trait (hal/hal_traits.h)
+BOARD_HELD_STAR_QUICK := y

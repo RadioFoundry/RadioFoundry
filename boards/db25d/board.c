@@ -13,6 +13,10 @@
 #include "hostlink/hostlink_ppp.h"
 #endif
 
+#if !RFOUNDRY_HELD_STAR_QUICK
+#error "set BOARD_HELD_STAR_QUICK := y in board.mk: without it the UI ignores .no_key_lock"
+#endif
+
 #if CONFIG_RX_EXT
 static bool rx_ext_on;
 #endif

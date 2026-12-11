@@ -2252,7 +2252,7 @@ void ui_app_key(const input_event_t *ev)
 		lock_key = true;
 	// A radio with no key lock (board.no_key_lock, a mobile): no hold locks, and those holds reach the screen as presses
 	// below. A side key set to key lock still does
-	if (board.no_key_lock)
+	if (board_no_key_lock())
 		lock_key = false;
 	// A side key set to key lock (keyassign.h) locks and unlocks on a press or a long press, as long QUICK does
 	if (ev->action == ACT_LOCK && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
@@ -2275,7 +2275,7 @@ void ui_app_key(const input_event_t *ev)
 	// a keypad with Down and Up on * and # (a mobile's hand mic) reaches Quick and Context from their holds. On a DMR
 	// channel a held CONTEXT stays the talk target picker, as everywhere. Not while typing, where a held * deletes
 	input_event_t held;
-	if (board.no_key_lock && ev->gesture == GESTURE_LONG && !typing &&
+	if (board_no_key_lock() && ev->gesture == GESTURE_LONG && !typing &&
 			(ev->action == ACT_QUICK || (ev->action == ACT_CONTEXT && !(CONFIG_DMR && view->ch.mode == RADIO_MODE_DMR)))) {
 		held = *ev;
 		held.gesture = GESTURE_PRESS;
@@ -2818,7 +2818,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		last_key_ms = now;
 		last_use_ms = now;
 	}
-	if (ui_st.auto_lock_s != 0 && has_unlock_key && !board.no_key_lock && !ui_st.locked && v->state != RS_TX &&
+	if (ui_st.auto_lock_s != 0 && has_unlock_key && !board_no_key_lock() && !ui_st.locked && v->state != RS_TX &&
 			now - last_key_ms >= (uint32_t)ui_st.auto_lock_s * 1000u) {
 		set_locked(true);
 	}
@@ -2946,7 +2946,7 @@ void ui_app_status(ui_app_status_t *s)
 	s->count = (d->flags & SF_LIST) && d->count != NULL ? d->count() : 0;
 	s->locked = ui_st.locked;
 	s->gps = ui_st.gps;
-	s->unlock_key = board.no_key_lock ? "none" : has_quick_key ? "quick" : has_unlock_key ? "back" : "none";
+	s->unlock_key = board_no_key_lock() ? "none" : has_quick_key ? "quick" : has_unlock_key ? "back" : "none";
 	s->ab_key = ui_svc_ab_key();
 	s->field_use = (d->flags & SF_FIELD) != 0;
 	s->banner = ui_st.banner.kind != UI_BANNER_NONE ? ui_st.banner.title : "";
