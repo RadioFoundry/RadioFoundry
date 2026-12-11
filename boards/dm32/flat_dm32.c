@@ -33,15 +33,13 @@ dm32_flat_bench_t dm32_flat_bench = {
 // The board's best values (hal_audio_tap.h). tx_1khz is a guess from another route: through the prompt FIFO at 25 kHz
 // a PCM amplitude of 2750 gave 2.2 kHz on the 1200 Hz tone (9.1), about 1250 for 1 kHz, but that route kept
 // pre-emphasis in front of the modulator and the TX RAM's scale is unmeasured. Polarity unknown both ways (the
-// receive copy may follow RF_MODE bit 15, which the two RF set-ups set differently), so not inverted. No high-pass to
-// compensate until the bench measures one: the 290 Hz another project found was the prompt FIFO's, not this route's.
-// Latency: the half playing and the half filled, 64 ms at 8 kHz (fm_flat_tx.c), the modulator's own unmeasured
+// receive copy may follow RF_MODE bit 15, which the two RF set-ups set differently), so not inverted. A high-pass in
+// the route, once the bench measures one, is described in board.baseband (dm32_copy's tx_hp_dhz), where the soft
+// modem's transmitter undoes it; none is set yet: the 290 Hz another project found was the prompt FIFO's. Latency: the half playing and the half filled, 64 ms at 8 kHz (fm_flat_tx.c), the modulator's own unmeasured
 static const audio_tap_flat_cal_t cal_default = {
-	.tx_1khz = 1250,
+	.tx_1khz = DM32_FLAT_TX_1KHZ,
 	.tx_invert = false,
 	.rx_invert = false,
-	.tx_hpf_hz = 0,
-	.rx_hpf_hz = 0,
 	.tx_latency_ms = 2u * HRC7000_FM_TX_SAMPLES * 1000u / HRC7000_FM_RX_RATE,
 };
 static audio_tap_flat_cal_t cal = cal_default;
@@ -63,6 +61,18 @@ static bool fm_tx_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
 		return false;
 	}
 	return dm32_flat_tx(pull);
+}
+
+// board.baseband's transmit half: the queue empty, then the route with the queue as its pull
+bool dm32_flat_tap_tx_start(void)
+{
+	hrc_fm_flat_tap_reset();
+	return dm32_flat_tx(hrc_fm_flat_tap_pull);
+}
+
+void dm32_flat_tap_tx_stop(void)
+{
+	dm32_flat_tx(NULL);
 }
 
 // Only while flat receive owns the ring: APRS shares it and must not lose samples to a stray read

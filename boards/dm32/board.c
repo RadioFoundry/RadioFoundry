@@ -138,7 +138,9 @@ const board_t board = {
 	.vocoder = &hrc_vocoder,
 #if CONFIG_AIR
 	.air = &hrc_air,		// the physical layer and the receive copy (modem-hrc7000.md 10)
-	.baseband = &dm32_copy,
+#endif
+#if CONFIG_AIR || CONFIG_FM_FLAT
+	.baseband = &dm32_copy,		// the receive copy, the flat transmit route
 #endif
 #endif
 #if CONFIG_APRS_AFSK

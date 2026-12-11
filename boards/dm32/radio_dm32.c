@@ -372,7 +372,24 @@ static void dmr_tx_end(void);
 #if CONFIG_AIR
 // The receive copy through this radio's RF chip: flat to about 2.7 kHz, and to 3.2 kHz with this measured inverse
 static const int16_t copy_eq[8] = { -711, 2291, -7732, 26366, -3784, 54, 342, -442 };
-const hal_baseband_t dm32_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
+#endif
+#if CONFIG_AIR || CONFIG_FM_FLAT
+// board.baseband. Receive: the copy (CONFIG_AIR). Transmit: the flat FM route through the HR_C7000's TX RAM
+// (hardware-dm32.md 9.3, fm_flat_tx.h), with the flat paths (CONFIG_FM_FLAT): 8 kHz, the scale the flat paths'
+// calibration starts from, the two TX RAM halves (64 ms) between a sample and the air. Its band is the samples' own
+// and its low end flat: the route's response is unmeasured. A high-pass the bench measures goes in tx_hp_dhz, where
+// the soft modem's transmitter undoes it for every mode that sends through it (D-STAR's GMSK)
+const hal_baseband_t dm32_copy = {
+#if CONFIG_AIR
+	HRC_BASEBAND_RX(3200u, copy_eq, 8, 3),
+#endif
+#if CONFIG_FM_FLAT
+	.tx_rate_hz = HRC7000_FM_RX_RATE, .tx_lo_hz = 0, .tx_hi_hz = HRC7000_FM_RX_RATE / 2u,
+	.tx_counts_per_khz = DM32_FLAT_TX_1KHZ, .tx_hp_dhz = 0, .tx_hp_hold_dhz = 0,
+	.tx_delay_us = 2u * HRC7000_FM_TX_SAMPLES * 1000000u / HRC7000_FM_RX_RATE,
+	.tx_start = dm32_flat_tap_tx_start, .tx_write = hrc_fm_flat_tap_write, .tx_stop = dm32_flat_tap_tx_stop,
+#endif
+};
 #endif
 
 // air_verified: P25 (conventional and trunked) and NXDN at both rates checked both ways (hardware-dm32.md 17.3)
