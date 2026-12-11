@@ -117,10 +117,19 @@ static void dirty(void)
 
 // --- calibration ---
 
-// A board without the flat transmit path receives only: PTT is refused, nothing else changes
+static uint32_t tx_flat_rate(void)
+{
+	return tap->fm_tx_flat_rate_hz != 0 ? tap->fm_tx_flat_rate_hz : FLAT_RATE_DEF;
+}
+
+// A board without a usable flat transmit path receives only: PTT is refused.
 static bool tx_path_ok(void)
 {
-	return CONFIG_DSTAR_TX && tap != NULL && (tap->caps & AUDIO_TAP_FM_TX_FLAT) != 0 && tap->fm_tx_inject != NULL;
+	if (!CONFIG_DSTAR_TX || tap == NULL || (tap->caps & AUDIO_TAP_FM_TX_FLAT) == 0 || tap->fm_tx_inject == NULL) {
+		return false;
+	}
+	uint32_t rate = tx_flat_rate();
+	return rate >= DSTAR_RATE_MIN && rate <= DSTAR_RATE_MAX;
 }
 
 // The board's flat paths with the bench's settings over them (settings_t flat_*: 0 = the board's)
@@ -812,11 +821,8 @@ bool radio_dstar_tx_start(uint32_t now_ms)
 	tx_done_ms = tx_drain_ms = 0;
 	STORE(tx_tail, LOAD(tx_head));	// nothing left over from the last over
 	tx_kind = test_kind;
-	tx_rate = path.rate;
+	tx_rate = tx_flat_rate();
 	tx_amp_1khz = (int32_t)(path.tx_amp * 5 / 6) * test_level / 100;	// the 1 kHz scale
-	if (tx_rate == 0) {
-		return false;	// never seen (cal_reload sets a rate), but step_of divides by it
-	}
 	if (tx_kind == RDSTAR_TEST_OFF || tx_kind == RDSTAR_TEST_SILENT) {
 		uint8_t mode;
 		const char *ur = ur_now(&mode);
@@ -838,7 +844,9 @@ bool radio_dstar_tx_start(uint32_t now_ms)
 		memcpy(msg, view_msg_tx, RADIO_DSTAR_MSG);
 		msg[RADIO_DSTAR_MSG] = '\0';
 		bool silent = tx_kind == RDSTAR_TEST_SILENT;
-		if (!dstar_engine_tx_start(eng, &path, &h, field_blank(msg, RADIO_DSTAR_MSG) ? NULL : msg,
+		dstar_path_t tx_path = path;
+		tx_path.rate = tx_rate;
+		if (!dstar_engine_tx_start(eng, &tx_path, &h, field_blank(msg, RADIO_DSTAR_MSG) ? NULL : msg,
 					   RADIO_DSTAR_PREAMBLE, silent ? NULL : voice_pull, NULL)) {
 			engine_rx();
 			rx_flat_on();
@@ -855,7 +863,7 @@ bool radio_dstar_tx_start(uint32_t now_ms)
 		test_sweep_dir = 1;
 		test_step = step_of(tx_kind == RDSTAR_TEST_SWEEP ? SWEEP_LO_HZ : test_hz);
 		if (tx_kind == RDSTAR_TEST_DOTS &&
-		    !dstar_gmsk_mod_init(&eng->u.tx.mod, path.rate, path.tx_amp, dots_bit, NULL)) {
+		    !dstar_gmsk_mod_init(&eng->u.tx.mod, tx_rate, path.tx_amp, dots_bit, NULL)) {
 			engine_rx();
 			rx_flat_on();
 			return false;

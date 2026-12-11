@@ -3,8 +3,8 @@
 /*
  * Host tests for D-STAR in the radio core (core/radio/radio_dstar.c, docs/spec/dstar-modem.md 5) with the real engine,
  * framing, codeplug codec and the 2400 bit/s MBE codec (core/mbe), on a fake board: its flat transmit path is an interrupt the test
- * calls every 32 ms for 256 samples, as the HR_C7000's TX RAM asks for halves, and what it collects is what the flat
- * receive path hands back. The audio stream is a 20 ms block callback the test calls, with a voiced test signal as
+ * calls every 32 ms for a block at the transmit rate, as the HR_C7000's TX RAM asks for halves. What it collects
+ * is what the flat receive path hands back. The audio stream is a 20 ms block callback with a voiced test signal as
  * the microphone. So an over goes out the way the radio sends one and comes back the way it receives one:
  *
  *   - a whole over: header (MY, suffix, UR, RPT1, RPT2, flag), message, voice and end, decoded on the way back with the
@@ -14,7 +14,7 @@
  *   - the radio's mic gain through the core's limiter before the encoder
  *   - the bench's settings over the board's calibration: the deviation scale and an inverted transmit path (the
  *     receiver finds the polarity), and PTT refused without a scale or a callsign
- *   - the bench's test signals: a tone at the 1 kHz deviation scale
+ *   - the bench's test signals: a tone at the 1 kHz deviation scale and an independent 24 kHz transmit path
  *   - a transmit interrupt that stops pulling: the over still ends after PTT release, within the drain bound
  *   - the debug link's reset of the counters, preempted by the audio task: the counters stay consistent
  */
@@ -31,6 +31,7 @@
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/codeplug_records.h"
 #include "dstar/dstar_codeplug.h"
+#include "dstar/dstar_gmsk.h"
 #include "dsp/miclimit.h"
 #include "debuglink/dl_frame.h"
 #include "storage/storage.h"
@@ -41,7 +42,9 @@ static int failures = 0;
 
 // --- the fake board ---
 
-#define CAPTURE_MAX	(8000u * 12u)	// 12 s of flat transmit samples
+#define CAPTURE_MAX	(8000u * 12u)	// 12 s of flat transmit samples at the default rate
+#define FAST_TX_RATE_HZ	24000u
+#define TX_PERIOD_MS	32u
 static int16_t capture[CAPTURE_MAX];
 static uint32_t captured, rx_pos, rx_avail;	// rx_avail: what the board's ring holds by now (8 samples a ms)
 static audio_tap_pull_t tx_pull_fn;
@@ -200,12 +203,14 @@ static void step(uint32_t ms)
 				spk_loud_blocks++;
 			}
 		}
-		if (clock_ms % 32u == 0 && tx_flat && tx_pull_fn != NULL && !tx_stalled) {
-			int16_t half[256];
-			tx_pull_fn(half, 256);
-			if (captured + 256u <= CAPTURE_MAX) {
-				memcpy(&capture[captured], half, sizeof half);
-				captured += 256u;
+		if (clock_ms % TX_PERIOD_MS == 0 && tx_flat && tx_pull_fn != NULL && !tx_stalled) {
+			uint32_t rate = tap.fm_tx_flat_rate_hz != 0 ? tap.fm_tx_flat_rate_hz : 8000u;
+			uint16_t n = (uint16_t)(rate * TX_PERIOD_MS / 1000u);
+			int16_t half[DSTAR_RATE_MAX * TX_PERIOD_MS / 1000u];
+			tx_pull_fn(half, n);
+			if (captured + n <= CAPTURE_MAX) {
+				memcpy(&capture[captured], half, n * sizeof half[0]);
+				captured += n;
 			}
 		}
 		if (clock_ms % 25u == 0) {
@@ -234,6 +239,7 @@ static void reset(void)
 	tx_stalled = false;
 	tx_pull_fn = NULL;
 	lend_ok = true;
+	tap.fm_tx_flat_rate_hz = 0;
 	cal = (audio_tap_flat_cal_t){ .tx_1khz = 9000, .tx_latency_ms = 64 };
 	chan_len = station_len = -1;
 	strcpy(radio_name, "Q1RAD");
@@ -664,6 +670,64 @@ static void test_tone(void)
 	radio_dstar_stop();
 }
 
+// An independent 24 kHz transmitter: the bench tone and the framed DV both run at its rate.
+static void test_flat_tx_rate(void)
+{
+	reset();
+	strcpy(radio_name, "Q1FAST");
+	tap.fm_tx_flat_rate_hz = FAST_TX_RATE_HZ;
+	channel_t ch = dstar_channel();
+	CHECK(radio_dstar_start(5, &ch, clock_ms));
+	radio_dstar_test(RDSTAR_TEST_TONE, 1000, 50);
+	over(400);
+	uint32_t n = FAST_TX_RATE_HZ / 5u, crossings = 0;
+	CHECK(captured >= n);
+	for (uint32_t i = 1; i < n; i++) {
+		crossings += (capture[i] >= 0) != (capture[i - 1] >= 0);
+	}
+	CHECK(crossings >= 398u && crossings <= 401u);	// 1 kHz for 200 ms at 24 kHz
+
+	radio_dstar_test(RDSTAR_TEST_DOTS, 0, 0);
+	captured = crossings = 0;
+	over(400);
+	CHECK(captured >= n);
+	for (uint32_t i = 1; i < n; i++) {
+		crossings += (capture[i] >= 0) != (capture[i - 1] >= 0);
+	}
+	CHECK(crossings >= 955u && crossings <= 961u);	// GMSK preamble: one crossing per bit
+
+	radio_dstar_test(RDSTAR_TEST_OFF, 0, 0);
+	captured = 0;
+	over(400);
+	captured /= 3u;
+	for (uint32_t i = 0; i < captured; i++) {
+		capture[i] = capture[i * 3u];	// present the same clean GMSK waveform to the 8 kHz RX tap
+	}
+	hear();
+	radio_dstar_view_t v;
+	radio_dstar_view(&v);
+	CHECK(v.heard && !v.heard_slow && strcmp(v.my, "Q1FAST") == 0);
+	radio_dstar_stats_t s;
+	radio_dstar_stats(&s);
+	CHECK(s.rx_overs == 1 && s.rx_frames >= 18u && s.rx_bad == 0);
+	radio_dstar_stop();
+}
+
+static void test_invalid_flat_tx_rate(void)
+{
+	const uint32_t invalid[] = { DSTAR_RATE_MIN - 1u, DSTAR_RATE_MAX + 1u };
+	for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+		reset();
+		tap.fm_tx_flat_rate_hz = invalid[i];
+		channel_t ch = dstar_channel();
+		CHECK(radio_dstar_start(5, &ch, clock_ms));
+		CHECK(radio_dstar_tx_check() == TXDENY_RX_ONLY);
+		CHECK(!radio_dstar_tx_start(clock_ms));
+		CHECK(rx_flat_on && !tx_flat);
+		radio_dstar_stop();
+	}
+}
+
 // The bench changes the deviation scale mid-over (the debug link's calibration command reloads it in RS_TX too): the
 // tone on air keeps the level it started with. The interrupt read the live calibration, which the reload zeroes before
 // refilling, so a sample in between divided by a zero rate (a fault in the radio's interrupt) and the rest of the over
@@ -821,6 +885,8 @@ int main(void)
 	test_repeater_as_typed();
 	test_ur_commands();
 	test_link_typed();
+	test_flat_tx_rate();
+	test_invalid_flat_tx_rate();
 	printf("# radioDstarTest: %s\n", failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;
 }

@@ -38,8 +38,8 @@ typedef enum {
 	AUDIO_TAP_FLAT	= 1,	// RX the discriminator; TX straight to the modulator (limiter kept)
 } audio_tap_mode_t;
 
-// Transmit audio for fm_tx_inject: n samples at 8 kHz into pcm. Called from the board's interrupt or audio task
-// every few ms; must not block
+// Transmit audio for fm_tx_inject: n samples into pcm at 8 kHz for voice, or at fm_tx_flat_rate_hz for flat
+// audio (8 kHz if unset). Called from the board's interrupt or audio task every few ms; must not block
 typedef void (*audio_tap_pull_t)(int16_t *pcm, uint16_t n);
 
 // The flat paths' calibration (AUDIO_TAP_FM_TX_FLAT / AUDIO_TAP_FM_RX_RAW): what a data modem with its own waveform
@@ -62,6 +62,8 @@ typedef struct {
 	// AUDIO_TAP_VOICE keeps its pre-emphasis and voice filter. Only between hal_radio_t.tx() and tx_off(), in the
 	// radio task. False if the board can't (or not in that mode). NULL without AUDIO_TAP_FM_TX
 	bool (*fm_tx_inject)(audio_tap_pull_t pull, audio_tap_mode_t mode);
+	// Sample rate of AUDIO_TAP_FLAT transmit audio; 0 = 8 kHz. Independent of the receive rate
+	uint32_t fm_tx_flat_rate_hz;
 	// Sample rate of AUDIO_TAP_FLAT receive audio when it doesn't come through the 8 kHz stream (an MCU ADC on the
 	// discriminator); 0 = it rides the stream
 	uint32_t fm_rx_flat_rate_hz;

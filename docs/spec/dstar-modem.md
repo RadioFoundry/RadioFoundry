@@ -32,9 +32,10 @@ The modem is audio. A board carries it through two taps of `hal/hal_audio_tap.h`
 | Transmit (a board without it receives only: PTT is refused) | `AUDIO_TAP_FM_TX_FLAT`, `fm_tx_inject(pull, AUDIO_TAP_FLAT)` | samples straight into the FM modulator: no pre-emphasis, voice band-pass, compressor or limiter in the way. 1 is a positive deviation (JARL appendix 1.5) |
 | Receive | `AUDIO_TAP_FM_RX_RAW` | the discriminator's output before de-emphasis and the voice filter, squelch open (the demodulator works below squelch) |
 
-8 kHz, 16-bit samples each way are enough (2.6). Higher rates work and help a little (`DSTAR_RATE_MAX` 96 kHz). The
-board also gives its path's calibration (`dstar_path_t`, 5.2): the sample value for 1200 Hz, the polarity each way, and
-any high-pass it can't switch off.
+8 kHz, 16-bit samples each way are enough (2.6). The board can declare higher rates independently through
+`fm_rx_flat_rate_hz` and `fm_tx_flat_rate_hz`. An unset rate means 8 kHz. D-STAR accepts rates through 96 kHz.
+Transmit uses its own rate for both DV and the bench waveforms. The board also gives its path's calibration
+(`dstar_path_t`, 5.2): the sample value for 1200 Hz, the polarity each way, and any high-pass it can't switch off.
 
 A path that keeps a first-order high-pass (a coupling capacitor, a voice filter without a bypass) is usable through
 the restorer (2.4) at a cost of about 2 dB; without it a 300 Hz high-pass leaves an error floor near 2 % (2.6).
@@ -381,7 +382,7 @@ side at a time: receive and transmit share their state.
 
 | Field | Meaning |
 |---|---|
-| `rate` | sample rate both ways |
+| `rate` | sample rate for the engine direction being started |
 | `tx_amp` | the sample value for +1200 Hz |
 | `tx_invert`, `rx_invert` | the paths' polarity |
 | `tx_hpf_hz`, `rx_hpf_hz` | a first-order high-pass to restore in each path, 0 when flat |
