@@ -15,6 +15,7 @@
 #include "nr.h"
 #include "menu.h"
 #include "settings.h"
+#include "mcache.h"
 #include "batlog.h"
 #include "keyfn.h"
 
@@ -56,6 +57,7 @@ int main(void)
 	hw_init();
 	lcd_init();
 	settings_load();
+	mc_init();
 	lcd_theme(S.theme);
 	con_stage(ST_LCD, "");
 	ui_init();

@@ -18,6 +18,7 @@
 #include "dlink.h"
 #include "nr.h"
 #include "settings.h"
+#include "mcache.h"
 #include "ui.h"
 
 link_t L;
@@ -550,16 +551,28 @@ static void rs_frame(const uint8_t *f, uint16_t n)
 static uint8_t pg_page;
 static int pg_count = -1;
 static pg_row_t pg_rows[PG_MAX];
+static uint16_t pg_base;	// the first row kept: a window of PG_MAX rows that moves as the list scrolls
 static char pg_body[PG_TEXT + 1u];
 static uint8_t pg_parts, pg_got;	// the text's parts, and those that came (bit k: part k)
 static uint32_t pg_gen;
+static struct {
+	bool head, go;
+	bool pre, live;		// its copy came from the store; its head came from the radio
+	uint8_t key_scr;	// the screen as the mic knows it (the store's key): asked for, or opened by OK
+	uint16_t key_arg;
+	uint32_t kept;		// what the store's record says (mc_sum), 0 none
+	uint8_t scr, flags, go_kind, go_scr;
+	uint16_t arg, go_arg;
+	char title[BT01_RF_PROW_LABEL + 1u];
+	char name[BT01_RF_PROW_LABEL + 1u];
+} mn;
 
-static void pg_send(uint8_t page, uint8_t op, uint16_t index)
+static void pg_send4(uint8_t page, uint8_t op, uint8_t b3, uint8_t b4, uint8_t b5)
 {
 	if (!link_rf()) {
 		return;
 	}
-	uint8_t f[23] = {BT01_RF_PAGE, page, op, (uint8_t)index, (uint8_t)(index >> 8)};
+	uint8_t f[23] = {BT01_RF_PAGE, page, op, b3, b4, b5};
 	uint8_t s = 0;
 	for (unsigned k = 0; k < 22u; k++) {
 		s = (uint8_t)(s + f[k]);
@@ -568,10 +581,128 @@ static void pg_send(uint8_t page, uint8_t op, uint16_t index)
 	queue(f, sizeof f, 0x03, BT01_RF_PAGE);
 }
 
+static void pg_send(uint8_t page, uint8_t op, uint16_t index)
+{
+	pg_send4(page, op, (uint8_t)index, (uint8_t)(index >> 8), 0);
+}
+
+// A new screen's copy: nothing of the last one
+static void mn_clear(void)
+{
+	pg_page = BT01_RF_P_MENU;
+	pg_count = -1;
+	pg_base = 0;
+	memset(pg_rows, 0, sizeof pg_rows);
+	pg_body[0] = '\0';
+	pg_parts = pg_got = 0;
+	mn.head = false;
+	mn.pre = mn.live = false;
+	mn.kept = 0;
+	mn.title[0] = '\0';
+	pg_gen++;
+}
+
+// A screen opened: its copy from the store, at once (the radio's rows then bring it up to date)
+static void mn_key(uint8_t scr, uint16_t arg)
+{
+	mn_clear();
+	mn.key_scr = scr;
+	mn.key_arg = arg;
+	const mc_rec_t *r = mc_get(scr, arg);
+	if (r == NULL) {
+		return;
+	}
+	memcpy(mn.title, r->title, sizeof mn.title);
+	mn.title[sizeof mn.title - 1u] = '\0';
+	mn.flags = r->flags;
+	pg_count = r->count;
+	for (unsigned i = 0; i < r->n && i < MC_ROWS && i < PG_MAX; i++) {
+		memcpy(pg_rows[i].label, r->row[i].label, sizeof pg_rows[i].label);
+		memcpy(pg_rows[i].value, r->row[i].value, sizeof pg_rows[i].value);
+		pg_rows[i].label[sizeof pg_rows[i].label - 1u] = '\0';
+		pg_rows[i].value[sizeof pg_rows[i].value - 1u] = '\0';
+		pg_rows[i].flags = r->row[i].flags;
+		pg_rows[i].have = true;
+	}
+	mn.head = mn.pre = true;
+	mn.kept = r->sum;
+}
+
+// The screen's first rows all came from the radio: into the store if what they say changed
+static void mn_keep(void)
+{
+	static mc_rec_t r;
+	if (!mn.live || pg_count < 0 || pg_base != 0u || pg_parts != 0u) {
+		return;		// not whole yet, scrolled, or a text above its rows (a message: not kept)
+	}
+	unsigned n = (unsigned)pg_count < MC_ROWS ? (unsigned)pg_count : MC_ROWS;
+	for (unsigned i = 0; i < n; i++) {
+		if (!pg_rows[i].have) {
+			return;
+		}
+	}
+	memset(&r, 0, sizeof r);
+	r.scr = mn.key_scr;
+	r.arg = mn.key_arg;
+	r.flags = mn.flags;
+	r.count = (uint16_t)pg_count;
+	r.n = (uint8_t)n;
+	memcpy(r.title, mn.title, sizeof r.title - 1u);
+	for (unsigned i = 0; i < n; i++) {
+		memcpy(r.row[i].label, pg_rows[i].label, MC_LABEL - 1u);
+		memcpy(r.row[i].value, pg_rows[i].value, MC_VALUE - 1u);
+		r.row[i].flags = pg_rows[i].flags;
+	}
+	if (mc_sum(&r) != mn.kept) {
+		mc_put(&r);
+		mn.kept = mc_sum(&r);
+	}
+}
+
+void link_menu_node(uint8_t scr, uint16_t arg)
+{
+	mn_key(scr, arg);
+	mn.go = false;
+	pg_send4(BT01_RF_P_MENU, BT01_RF_PO_NODE, scr, (uint8_t)arg, (uint8_t)(arg >> 8));
+}
+
+void link_menu_pick(uint16_t index)
+{
+	mn.go = false;
+	pg_send(BT01_RF_P_MENU, BT01_RF_PO_PICK, index);
+}
+
+const char *link_menu_title(void)
+{
+	return mn.title;
+}
+
+bool link_menu_head(uint8_t *scr, uint16_t *arg, uint8_t *flags)
+{
+	*scr = mn.scr;
+	*arg = mn.arg;
+	*flags = mn.flags;
+	return mn.head;
+}
+
+bool link_menu_go(uint8_t *kind, uint8_t *scr, uint16_t *arg, const char **name)
+{
+	if (!mn.go) {
+		return false;
+	}
+	mn.go = false;
+	*kind = mn.go_kind;
+	*scr = mn.go_scr;
+	*arg = mn.go_arg;
+	*name = mn.name;
+	return true;
+}
+
 void link_page_open(uint8_t page)
 {
 	pg_page = page;
 	pg_count = -1;
+	pg_base = 0;
 	memset(pg_rows, 0, sizeof pg_rows);
 	pg_gen++;
 	pg_send(page, BT01_RF_PO_LIST, 0);
@@ -579,6 +710,11 @@ void link_page_open(uint8_t page)
 
 void link_page_more(uint16_t from)
 {
+	if (from < pg_base || from + BT01_RF_PAGE_ROWS > pg_base + PG_MAX) {
+		// past the window: it moves, so the rows asked for and those around them fit
+		pg_base = from > PG_MAX / 2u ? (uint16_t)(from - PG_MAX / 2u) : 0u;
+		memset(pg_rows, 0, sizeof pg_rows);
+	}
 	pg_send(pg_page, BT01_RF_PO_LIST, from);
 }
 
@@ -607,12 +743,12 @@ int link_page_count(void)
 
 const pg_row_t *link_page_row(uint16_t i)
 {
-	return i < PG_MAX && pg_rows[i].have ? &pg_rows[i] : NULL;
+	return i >= pg_base && (unsigned)(i - pg_base) < PG_MAX && pg_rows[i - pg_base].have ? &pg_rows[i - pg_base] : NULL;
 }
 
 const char *link_page_body(bool *whole)
 {
-	*whole = pg_parts != 0u && pg_got == (uint8_t)((1u << pg_parts) - 1u);
+	*whole = pg_parts != 0u && pg_got == (uint8_t)((1u << pg_parts) - 1u);	// PG_PARTS 8: a byte's bits
 	return pg_body;
 }
 
@@ -628,25 +764,75 @@ static void pg_frame(const uint8_t *f, uint16_t n)
 		return;
 	}
 	L.rf_ms = MS_STAMP();
+	if (r.kind == BT01_RF_PK_GO) {
+		mn.go_kind = r.part;
+		mn.go_scr = (uint8_t)r.index;
+		mn.go_arg = r.count;
+		memcpy(mn.name, r.label, sizeof mn.name);
+		if (r.part == BT01_RF_GO_OPEN) {
+			mn_key((uint8_t)r.index, r.count);	// the screen opened: its copy at once
+		}
+		mn.go = true;
+		pg_gen++;
+		return;
+	}
+	if (r.kind == BT01_RF_PK_HEAD) {
+		if (mn.key_scr == BT01_RF_SCR_MENU) {
+			// The main menu's head says whose it is: "<radio> <build>"; another radio: the store's copy isn't its
+			uint32_t w = 0, b = 2166136261u;
+			unsigned k = 0;
+			for (; k < 8u && r.value[k] != '\0'; k++) {
+				char c = r.value[k];
+				w = w << 4 | (uint32_t)(c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10);
+			}
+			for (; r.value[k] != '\0'; k++) {
+				b = (b ^ (uint8_t)r.value[k]) * 16777619u;
+			}
+			if (w != 0u && !mc_same(w, b)) {
+				mc_radio(w, b);
+				mn_key(mn.key_scr, mn.key_arg);
+			}
+		}
+		if (!mn.pre) {
+			uint8_t ks = mn.key_scr;
+			uint16_t ka = mn.key_arg;
+			mn_clear();
+			mn.key_scr = ks;
+			mn.key_arg = ka;
+		}
+		mn.scr = (uint8_t)r.index;
+		mn.arg = r.count;
+		mn.flags = r.flags;
+		pg_parts = r.part;
+		pg_got = 0;
+		pg_body[0] = '\0';
+		memcpy(mn.title, r.label, sizeof mn.title);
+		mn.head = mn.live = true;
+		pg_gen++;
+		return;
+	}
 	if (r.kind == BT01_RF_PK_TEXT) {
-		if (r.part < 4u) {
+		if (r.part < PG_PARTS) {
 			// label then value, BT01_RF_PAGE_TEXT bytes a part (the value starts where a full label ends)
 			char *o = pg_body + (size_t)r.part * BT01_RF_PAGE_TEXT;
 			memset(o, 0, BT01_RF_PAGE_TEXT);
 			memcpy(o, r.label, strlen(r.label));
 			memcpy(o + BT01_RF_PROW_LABEL, r.value, strlen(r.value));
-			pg_parts = (uint8_t)(r.count <= 4u ? r.count : 4u);
+			pg_parts = (uint8_t)(r.count <= PG_PARTS ? r.count : PG_PARTS);
 			pg_got |= (uint8_t)(1u << r.part);
 			pg_body[PG_TEXT] = '\0';
 		}
 	} else {
 		pg_count = r.count;
-		if (r.kind == BT01_RF_PK_ROW && r.index < PG_MAX) {
-			pg_row_t *o = &pg_rows[r.index];
+		if (r.kind == BT01_RF_PK_ROW && r.index >= pg_base && (unsigned)(r.index - pg_base) < PG_MAX) {
+			pg_row_t *o = &pg_rows[r.index - pg_base];
 			memcpy(o->label, r.label, sizeof o->label);
 			memcpy(o->value, r.value, sizeof o->value);
 			o->flags = r.flags;
 			o->have = true;
+		}
+		if (pg_page == BT01_RF_P_MENU && r.kind == BT01_RF_PK_ROW && r.index < MC_ROWS) {
+			mn_keep();
 		}
 	}
 	pg_gen++;

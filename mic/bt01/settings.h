@@ -38,5 +38,8 @@ void settings_load(void);
 void settings_changed(void);	// saved a couple of seconds after the last change
 void settings_poll(void);
 uint32_t settings_saves(void);	// records written since start (the bench)
+// Bank 2's flash: a 2 KB sector erased, words programmed (and read back); the settings' and the menu store's (mcache.c)
+bool flash2_erase(uint32_t a);
+bool flash2_program(uint32_t a, const uint32_t *w, unsigned n);
 
 #endif

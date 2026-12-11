@@ -105,11 +105,11 @@ static void unlock(void)
 	}
 }
 
-static bool erase(void)
+bool flash2_erase(uint32_t a)
 {
 	unlock();
 	FL_CTRL |= 1u << 1;
-	FL_ADDR = SEC;
+	FL_ADDR = a;
 	FL_CTRL |= 1u << 6;
 	bool ok = fl_wait();
 	FL_CTRL &= ~(1u << 1);
@@ -117,7 +117,7 @@ static bool erase(void)
 	return ok;
 }
 
-static bool program(uint32_t a, const uint32_t *w, unsigned n)
+bool flash2_program(uint32_t a, const uint32_t *w, unsigned n)
 {
 	unlock();
 	FL_CTRL |= 1u;
@@ -145,14 +145,14 @@ static void save(void)
 		a += ((const rec_t *)a)->ver == 1u ? REC_V1 : REC;
 	}
 	if (a + REC > SEC + SEC_SIZE || ((const rec_t *)a)->magic != 0xFFFFu) {
-		if (!erase()) {
+		if (!flash2_erase(SEC)) {
 			return;
 		}
 		a = SEC;
 	}
 	uint32_t w[REC / 4u];
 	memcpy(w, &r, REC);
-	if (program(a, w, REC / 4u)) {
+	if (flash2_program(a, w, REC / 4u)) {
 		saves++;
 	}
 }

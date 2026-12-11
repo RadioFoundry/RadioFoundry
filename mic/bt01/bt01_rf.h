@@ -36,6 +36,16 @@
 //                                          (Net: a line of its text, in label), _TEXT part `part` of message index's
 //                                          text (label then value, BT01_RF_PAGE_TEXT bytes a part, count the parts),
 //                                          _EMPTY nothing there (count 0). flags BT01_RF_PF_*
+//   mic   79 04 op ...                     page _MENU, the radio's own menus as its screen has them: op _NODE (03) scr
+//                                          arg(2): that screen (the main menu: BT01_RF_SCR_MENU, arg 0) from its
+//                                          first row; _LIST index(2): its rows from index; _PICK (04) index(2): OK on
+//                                          that row, as on the radio (its screen stays as it was)
+//   radio 7A ... page _MENU                kind _HEAD (index the screen, count its arg, part the parts of the text
+//                                          above its rows, label its title), _TEXT those parts, _ROW its rows (count
+//                                          the rows, flags _DIM / _INFO / _WARN); after a _PICK first kind _GO, part
+//                                          BT01_RF_GO_* (_OPEN: index / count the screen opened, its _HEAD and rows
+//                                          follow; _STAY: the rows again; _BACK, _HOME; _RADIO: it is open on the radio, label
+//                                          its name)
 #ifndef BT01_RF_H
 #define BT01_RF_H
 
@@ -63,16 +73,22 @@ enum { BT01_RF_ST_TOGGLE, BT01_RF_ST_LIST, BT01_RF_ST_NUMBER, BT01_RF_ST_ACTION 
 #define BT01_RF_SF_DIM		0x01u	// can't be used now (the radio says why when it is tried)
 #define BT01_RF_SF_LOCKED	0x02u	// behind the key PIN: set on the radio
 #define BT01_RF_PAGE		0x79u
-enum { BT01_RF_P_RECENT = 1, BT01_RF_P_MSGS, BT01_RF_P_NET };
-enum { BT01_RF_PO_LIST, BT01_RF_PO_OPEN, BT01_RF_PO_TALK };
+enum { BT01_RF_P_RECENT = 1, BT01_RF_P_MSGS, BT01_RF_P_NET, BT01_RF_P_MENU };
+enum { BT01_RF_PO_LIST, BT01_RF_PO_OPEN, BT01_RF_PO_TALK, BT01_RF_PO_NODE, BT01_RF_PO_PICK };
 #define BT01_RF_PROW		0x7Au
-enum { BT01_RF_PK_ROW, BT01_RF_PK_TEXT, BT01_RF_PK_EMPTY };
+enum { BT01_RF_PK_ROW, BT01_RF_PK_TEXT, BT01_RF_PK_EMPTY, BT01_RF_PK_HEAD, BT01_RF_PK_GO };
+enum { BT01_RF_GO_STAY, BT01_RF_GO_OPEN, BT01_RF_GO_BACK, BT01_RF_GO_HOME, BT01_RF_GO_RADIO };
+#define BT01_RF_SCR_MENU	0xFFu	// _NODE: the radio's main menu, whatever its number
 #define BT01_RF_PAGE_ROWS	8u	// rows sent for a LIST
 #define BT01_RF_PROW_LABEL	26u
 #define BT01_RF_PROW_VALUE	27u
 #define BT01_RF_PAGE_TEXT	(BT01_RF_PROW_LABEL + BT01_RF_PROW_VALUE)
 #define BT01_RF_PF_NEW		0x01u	// unread, or a call to this radio
 #define BT01_RF_PF_OUT		0x02u	// one this radio sent or made
+#define BT01_RF_PF_DIM		0x04u	// a menu row not available now (OK says why)
+#define BT01_RF_PF_INFO		0x08u	// a menu row that is a line of text, not picked
+#define BT01_RF_PF_WARN		0x10u	// a menu row that warns
+#define BT01_RF_PF_SETS		0x20u	// a menu head: Settings (the mic shows its copy, frames 77 / 78)
 #define BT01_RF_VERSION		1u
 #define BT01_RF_FN_ZEROIZE	0xF0u
 #define BT01_RF_INFO_LEN	64u

@@ -67,7 +67,8 @@ void link_set_put(const bt01_rf_set_t *r, uint8_t op, int32_t v);	// a change: B
 uint32_t link_set_gen(void);		// counts each setting that came (a redraw)
 // The radio's pages (bt01_rf.h 79 / 7A): Recent, Messages, Net. A page's rows come as asked, PG_MAX at most kept
 #define PG_MAX		40u
-#define PG_TEXT		(4u * BT01_RF_PAGE_TEXT)
+#define PG_PARTS	8u	// a text's parts kept (a message's, a menu's text above its rows)
+#define PG_TEXT		(PG_PARTS * BT01_RF_PAGE_TEXT)
 typedef struct {
 	char label[BT01_RF_PROW_LABEL + 1u];
 	char value[BT01_RF_PROW_VALUE + 1u];
@@ -83,6 +84,14 @@ int link_page_count(void);			// its rows (-1 not known yet)
 const pg_row_t *link_page_row(uint16_t i);	// NULL until it came
 const char *link_page_body(bool *whole);	// the message text as it came, *whole when every part did
 uint32_t link_page_gen(void);			// counts each row that came (a redraw)
+// The radio's own menus (page MENU): a screen by its number and arg (BT01_RF_SCR_MENU: the main menu); its head
+// (title, number, arg) comes first, then the text above its rows, then the rows as for a page
+void link_menu_node(uint8_t scr, uint16_t arg);
+void link_menu_pick(uint16_t index);		// OK on row index, as on the radio: link_menu_go says where it went
+const char *link_menu_title(void);		// "" until the head came
+bool link_menu_head(uint8_t *scr, uint16_t *arg, uint8_t *flags);	// false until it came
+// A PICK's answer, once per answer (false: none new): kind BT01_RF_GO_*, the screen opened, the name (RADIO)
+bool link_menu_go(uint8_t *kind, uint8_t *scr, uint16_t *arg, const char **name);
 void link_radio_fn(uint8_t keyfn, bool long_press);	// a radio key function (bt01_rf.h 71)	// a state frame from our own radio firmware in the last 6 s (L.rfi)
 void link_poll(void);
 void link_ptt(bool down);

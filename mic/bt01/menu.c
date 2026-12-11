@@ -27,14 +27,16 @@
 #define MAX_ROWS	24
 
 enum { M_TOP, M_ZONES, M_BAND, M_MIC, M_GPS, M_ABOUT, M_DISPLAY, M_KEYS, M_ZERO, M_RSET, M_RGRP,
-       M_RECENT, M_MSGS, M_MSG, M_NET, M_NETG, M_TOOLS };
+       M_RECENT, M_MSGS, M_MSG, M_NET, M_NETG, M_TOOLS, M_RM };
 enum { V_NONE, V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS, V_TOP, V_FRONT,
        V_LOCK, V_RSET, V_PF };	// V_PF + 0..8: P1 short, long, extra long, P2, P3; V_RSET a radio setting
 #define V_GO	0xF0u		// a row that opens a page: V_GO | page
 
 static bool open;
-static uint8_t page, sel, top, depth;
-static uint8_t stack_page[4], stack_sel[4];
+static uint8_t page, depth;
+static uint16_t sel, top;
+static uint8_t stack_page[4];
+static uint16_t stack_sel[4];
 static uint8_t editing;		// V_*: the focused row's value is being changed
 static bool dirty, all_dirty;
 static uint32_t key_ms, gps_ms;
@@ -56,6 +58,18 @@ static bool row_dim;		// row_text: the row can't be changed from here
 static uint32_t pg_drawn, pg_ka, pg_more_ms;
 static uint16_t pg_msg;		// the message open
 static uint8_t pg_scroll;	// the message's (or the Net's) first line shown
+// The radio's own menus (bt01_rf.h 79 / 7A page MENU), as its screen has them: the screens opened from its main menu
+// (a path, EXIT goes back along it), each one's rows as the radio sends them. Its text above the rows (a message's)
+// is lines before them that aren't picked. Settings is the mic's own copy of them, with the mic's own group (M_RSET)
+#define RM_DEPTH	9u
+#define RM_WAIT_MS	2500u
+#define RM_LINES	12u
+static uint8_t rm_scr[RM_DEPTH], rm_n;
+static uint16_t rm_arg[RM_DEPTH], rm_sel[RM_DEPTH];
+static bool rm_wait;		// OK sent, its answer not here yet
+static uint32_t rm_wait_ms;
+static char rm_line[RM_LINES][34];	// the text above the rows, wrapped
+static uint8_t rm_lines;
 
 static uint8_t pg_of(uint8_t p)
 {
@@ -74,7 +88,7 @@ static void rs_groups(void)
 }
 
 // A row's label with its digit (1-9: the key that jumps to it)
-static void numbered(char *l, size_t ln, uint8_t i, const char *s)
+static void numbered(char *l, size_t ln, uint16_t i, const char *s)
 {
 	if (i < 9u) {
 		snprintf(l, ln, "%u %s", i + 1u, s);
@@ -119,7 +133,7 @@ static void go(uint8_t p)
 				zlist[zn++] = (uint8_t)z;
 			}
 		}
-		sel = zv != 0u && link_vfo(b) ? 0u : (uint8_t)(sel + zv);	// VFO first, as on the radio
+		sel = zv != 0u && link_vfo(b) ? 0u : (uint16_t)(sel + zv);	// VFO first, as on the radio
 	} else if (p == M_BAND) {
 		sel = link_main_band();
 	} else if (p == M_GPS) {
@@ -142,11 +156,26 @@ static void go(uint8_t p)
 	}
 }
 
+static void rm_node(void)
+{
+	rm_lines = 0;
+	rm_wait = false;
+	link_menu_node(rm_scr[rm_n - 1u], rm_arg[rm_n - 1u]);
+}
+
 void menu_open(void)
 {
 	open = true;
 	depth = 0;
 	page = M_TOP;
+	if (link_rf()) {
+		// Our radio: its own main menu
+		page = M_RM;
+		rm_n = 1;
+		rm_scr[0] = BT01_RF_SCR_MENU;
+		rm_arg[0] = 0;
+		rm_node();
+	}
 	sel = top = 0;
 	editing = V_NONE;
 	all_dirty = true;
@@ -171,6 +200,14 @@ static void back(void)
 		dirty = true;
 		return;
 	}
+	if (depth == 0u && page == M_RM && rm_n > 1u) {
+		rm_n--;
+		sel = rm_sel[rm_n - 1u];
+		top = 0;
+		rm_node();
+		all_dirty = true;
+		return;
+	}
 	if (depth == 0u) {
 		menu_close();
 		return;
@@ -179,6 +216,9 @@ static void back(void)
 	page = stack_page[depth];
 	sel = stack_sel[depth];
 	top = 0;
+	if (page == M_RM) {
+		rm_node();	// its rows again (another screen's came meanwhile)
+	}
 	all_dirty = true;
 }
 
@@ -205,7 +245,7 @@ static const char *const bands_name[BANDS_N] = {"Dual", "Single", "A only", "B o
 #define N_OF(a)		(sizeof (a) / sizeof (a)[0])
 static const uint8_t dim_steps[] = {0, 10, 30, 60};
 
-static uint8_t rows(void)
+static uint16_t rows(void)
 {
 	switch (page) {
 	case M_TOP:
@@ -234,6 +274,10 @@ static uint8_t rows(void)
 	case M_MSGS: {
 		int n = link_page_count();
 		return n <= 0 ? 0u : n > (int)PG_MAX ? (uint8_t)PG_MAX : (uint8_t)n;
+	}
+	case M_RM: {
+		int n = link_page_count();
+		return (uint16_t)(rm_lines + (n > 0 ? (unsigned)n : 0u));
 	}
 	default:
 		return 0;
@@ -433,6 +477,23 @@ static void value_step(uint8_t v, bool up)
 static void pick(void)
 {
 	switch (page) {
+	case M_RM: {
+		// OK on the row, as on the radio: it answers where that went (menu_draw)
+		if (sel < rm_lines || rm_wait) {
+			break;
+		}
+		uint16_t i = (uint16_t)(sel - rm_lines);
+		const pg_row_t *r = link_page_row(i);
+		if (r == NULL || (r->flags & BT01_RF_PF_INFO) != 0u) {
+			break;
+		}
+		rm_sel[rm_n - 1u] = sel;
+		rm_wait = true;
+		rm_wait_ms = ms_now;
+		link_menu_pick(i);
+		dirty = true;
+		break;
+	}
 	case M_RSET:
 		if (sel < gn) {
 			rs_g = glist[sel];
@@ -540,13 +601,13 @@ void menu_key(uint8_t k)
 	} else if (editing != V_NONE && (up || down)) {
 		value_step(editing, up);
 	} else if (up || down) {
-		uint8_t n = rows();
+		uint16_t n = rows();
 		if (n != 0u) {
-			sel = up ? (uint8_t)(sel == 0u ? n - 1u : sel - 1u) : (uint8_t)(sel + 1u >= n ? 0u : sel + 1u);
+			sel = up ? (uint16_t)(sel == 0u ? n - 1u : sel - 1u) : (uint16_t)(sel + 1u >= n ? 0u : sel + 1u);
 			dirty = true;
 		}
 	} else if (k >= 2u && k <= 10u && editing == V_NONE && k - 1u <= rows()) {
-		sel = (uint8_t)(k - 2u);	// the 1 key (code 2): the first row
+		sel = (uint16_t)(k - 2u);	// the 1 key (code 2): the first row
 		pick();
 	}
 }
@@ -567,11 +628,37 @@ static void hint(const char *l, const char *r)
 	lcd_text(&font_8x16, LCD_W - 6 - lcd_text_w(&font_8x16, r), y + 4, r, C_DIM, C_HINT_BG, 0);
 }
 
-static void row_text(uint8_t i, char *l, size_t ln, char *v, size_t vn)
+static void row_text(uint16_t i, char *l, size_t ln, char *v, size_t vn)
 {
 	v[0] = '\0';
 	row_dim = false;
 	switch (page) {
+	case M_RM: {
+		if (i < rm_lines) {
+			snprintf(l, ln, "%s", rm_line[i]);	// the text above the rows
+			break;
+		}
+		const pg_row_t *r = link_page_row((uint16_t)(i - rm_lines));
+		if (r == NULL) {
+			snprintf(l, ln, "...");	// still coming
+			break;
+		}
+		// The radio's arrow (a call it made) isn't in the mic's font: "> " instead
+		char a[BT01_RF_PROW_LABEL + 3u];
+		const char *lb = r->label;
+		if ((uint8_t)lb[0] == 0x82u) {
+			snprintf(a, sizeof a, "> %s", lb + 1);
+			lb = a;
+		}
+		if ((r->flags & BT01_RF_PF_INFO) != 0u) {
+			snprintf(l, ln, "%s", lb);
+		} else {
+			numbered(l, ln, (uint16_t)(i - rm_lines), lb);
+		}
+		snprintf(v, vn, "%s", rm_wait && i == sel ? "..." : r->value);
+		row_dim = (r->flags & (BT01_RF_PF_DIM | BT01_RF_PF_INFO)) != 0u;
+		break;
+	}
 	case M_RSET: {
 		const bt01_rf_set_t *h = i < gn ? link_set_head(glist[i]) : NULL;
 		numbered(l, ln, i, i >= gn ? "Mic" : h != NULL ? h->label : "");
@@ -679,8 +766,9 @@ static void row_text(uint8_t i, char *l, size_t ln, char *v, size_t vn)
 
 static void list_draw(const char *t)
 {
-	static uint8_t was_n, was_page;
-	uint8_t n = rows();
+	static uint16_t was_n;
+	static uint8_t was_page;
+	uint16_t n = rows();
 	if (n != was_n || page != was_page) {
 		all_dirty = true;	// rows came or went: the screen whole (no word left of "Asking the radio...")
 		was_n = n;
@@ -689,7 +777,7 @@ static void list_draw(const char *t)
 	if (sel < top) {
 		top = sel;
 	} else if (sel >= top + ROWS) {
-		top = (uint8_t)(sel - ROWS + 1);
+		top = (uint16_t)(sel - ROWS + 1);
 		all_dirty = true;
 	}
 	if (all_dirty) {
@@ -697,7 +785,7 @@ static void list_draw(const char *t)
 		title(t);
 	}
 	for (int r = 0; r < ROWS; r++) {
-		uint8_t i = (uint8_t)(top + r);
+		uint16_t i = (uint16_t)(top + r);
 		int y = TITLE_H + r * ROW_H;
 		if (i >= n) {
 			if (all_dirty) {
@@ -728,6 +816,11 @@ static void list_draw(const char *t)
 			lcd_text(f, LCD_W - 8 - vw, ty, v, vfg, bg, 0);
 		}
 	}
+	if (n == 0u && page == M_RM) {
+		const char *m = link_page_count() < 0 ? "Asking the radio..." : "Nothing here";
+		lcd_fill(0, TITLE_H + 4, LCD_W, 24, C_BG);
+		lcd_text(&font_8x16, 8, TITLE_H + 8, m, C_DIM, C_BG, LCD_W - 16);
+	}
 	if (n == 0u && (page == M_RECENT || page == M_MSGS)) {
 		const char *m = !link_rf() ? "Needs a RadioFoundry radio" : link_page_count() < 0 ?
 				"Asking the radio..." : page == M_MSGS ? "No messages" : "No calls heard yet";
@@ -740,7 +833,7 @@ static void list_draw(const char *t)
 		hint("MENU: talk to", "EXIT: back");
 	} else if (page == M_MSGS) {
 		hint("MENU: read", "EXIT: back");
-	} else if (page == M_TOP) {
+	} else if (page == M_TOP || (page == M_RM && rm_n <= 1u)) {
 		hint("MENU: open", "EXIT: close");
 	} else {
 		hint("MENU: pick", "EXIT: back");
@@ -896,6 +989,102 @@ static uint32_t text_sum(uint32_t s, const char *t)
 	return s * 31u;
 }
 
+// The text above a radio screen's rows, wrapped at words into rm_line (once all of it came)
+static void rm_wrap(void)
+{
+	bool whole;
+	const char *s = link_page_body(&whole);
+	rm_lines = 0;
+	if (!whole) {
+		return;
+	}
+	const font_t *f = ROW_FONT;
+	int per = (LCD_W - 16) / f->w;
+	if (per > 33) {
+		per = 33;
+	}
+	while (*s != '\0' && rm_lines < RM_LINES) {
+		int k = 0;
+		while (s[k] != '\0' && s[k] != '\n' && k < per) {
+			k++;
+		}
+		int cut = k;
+		if (s[k] != '\0' && s[k] != '\n') {
+			while (cut > 0 && s[cut] != ' ') {
+				cut--;
+			}
+			if (cut == 0) {
+				cut = k;
+			}
+		}
+		memcpy(rm_line[rm_lines], s, (size_t)cut);
+		rm_line[rm_lines][cut] = '\0';
+		rm_lines++;
+		s += cut;
+		if (*s == ' ' || *s == '\n') {
+			s++;
+		}
+	}
+}
+
+// The radio's menus: its answer to OK, its Settings (the mic's copy), the text above the rows. True: the page left
+static bool rm_tick(void)
+{
+	uint8_t kind, scr, flags;
+	uint16_t arg;
+	const char *name;
+	if (link_menu_go(&kind, &scr, &arg, &name)) {
+		rm_wait = false;
+		dirty = true;
+		if (kind == BT01_RF_GO_OPEN) {
+			if (rm_n < RM_DEPTH) {
+				rm_n++;
+			}
+			rm_scr[rm_n - 1u] = scr;
+			rm_arg[rm_n - 1u] = arg;
+			rm_sel[rm_n - 1u] = 0;
+			rm_lines = 0;
+			sel = top = 0;
+			all_dirty = true;
+		} else if (kind == BT01_RF_GO_BACK) {
+			back();
+		} else if (kind == BT01_RF_GO_HOME) {
+			menu_close();
+			return true;
+		} else if (kind == BT01_RF_GO_RADIO) {
+			if (strcmp(name, "gps") == 0) {
+				go(M_GPS);	// the mic's own position page
+				return true;
+			}
+			menu_close();
+			ui_note("Open on the radio");
+			return true;
+		}
+	}
+	if (rm_wait && ms_now - rm_wait_ms > RM_WAIT_MS) {
+		rm_wait = false;
+		ui_note("No answer from the radio");
+		dirty = true;
+	}
+	if (link_menu_head(&scr, &arg, &flags) && (flags & BT01_RF_PF_SETS) != 0u) {
+		// The radio's Settings: the mic's copy (it opens at once), then the mic's own group
+		if (rm_n > 1u) {
+			rm_n--;
+		}
+		go(M_RSET);
+		return true;
+	}
+	static uint32_t wrapped;
+	bool whole;
+	(void)link_page_body(&whole);
+	if (whole && rm_lines == 0u && wrapped != link_page_gen()) {
+		wrapped = link_page_gen();
+		rm_wrap();
+		all_dirty = true;
+	}
+	return false;
+}
+
 bool menu_draw(bool all)
 {
 	if (!open) {
@@ -931,7 +1120,7 @@ bool menu_draw(bool all)
 		rs_wait_i = 0xFFu;
 		dirty = true;
 	}
-	if (page == M_RECENT || page == M_MSGS || page == M_MSG || page == M_NET) {
+	if (page == M_RECENT || page == M_MSGS || page == M_MSG || page == M_NET || page == M_RM) {
 		if (link_page_gen() != pg_drawn) {
 			pg_drawn = link_page_gen();
 			// a text page is drawn whole: only when what it says changed (no flicker as lines come again)
@@ -942,15 +1131,21 @@ bool menu_draw(bool all)
 				dirty = true;
 			}
 		}
-		if (page != M_MSG && ms_now - pg_ka >= PG_KEEP_MS) {
+		if (page != M_MSG && ms_now - pg_ka >= PG_KEEP_MS && !(page == M_RM && rm_wait)) {
 			// fresh rows from the radio, the ones in view (a call or a message came)
 			pg_ka = ms_now;
-			link_page_more(page == M_NET ? 0u : top);
+			link_page_more(page == M_NET ? 0u : page == M_RM ? (top > rm_lines ? (uint16_t)(top - rm_lines) : 0u) :
+				       top);
 		}
 		int n = link_page_count();
 		uint16_t want = page == M_NET ? 0xFFFFu : sel;	// the Net: every line; a list: the row focused
-		if (page != M_MSG && n > 0 && ms_now - pg_more_ms > 700u) {
-			for (uint16_t i = 0; i < (uint16_t)n && i < PG_MAX && i <= want; i++) {
+		uint16_t first = 0;
+		if (page == M_RM) {
+			want = sel >= rm_lines ? (uint16_t)(sel - rm_lines + ROWS) : (uint16_t)ROWS;	// the rows in view
+			first = top > rm_lines ? (uint16_t)(top - rm_lines) : 0u;
+		}
+		if (page != M_MSG && n > 0 && ms_now - pg_more_ms > 700u && !(page == M_RM && rm_wait)) {
+			for (uint16_t i = first; i < (uint16_t)n && (page == M_RM || i < PG_MAX) && i <= want; i++) {
 				if (link_page_row(i) == NULL) {
 					pg_more_ms = ms_now;	// past what came: the rows from there
 					link_page_more(i);
@@ -958,6 +1153,9 @@ bool menu_draw(bool all)
 				}
 			}
 		}
+	}
+	if (page == M_RM && rm_tick()) {
+		return open;	// left the page: a screen of the mic's own (drawn next), or closed (Home drawn whole)
 	}
 	if (page == M_GPS && (L.gps_ms != drawn_gps || (L.status[3] & 0x18u) != drawn_st)) {
 		drawn_gps = L.gps_ms;
@@ -975,6 +1173,11 @@ bool menu_draw(bool all)
 	case M_TOP:
 		list_draw("Menu");
 		break;
+	case M_RM: {
+		const char *t = link_menu_title();
+		list_draw(t[0] != '\0' ? t : rm_n <= 1u ? "Menu" : "...");
+		break;
+	}
 	case M_ZONES:
 		list_draw("Zones");
 		break;
