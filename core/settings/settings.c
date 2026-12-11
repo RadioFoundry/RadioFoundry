@@ -32,26 +32,6 @@ _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is ali
 _Static_assert(sizeof(settings_t) == 412u + (CONFIG_DSTAR ? 32u : 0u) + (CONFIG_FM_FLAT ? 8u : 0u),
 	       "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
-// Our fork's earlier D-STAR builds (to 0392f1a59) stored a 448-byte settings_t under this same layout 1: main's fields
-// to reserved11 (offset 407), then the D-STAR station and the flat path calibration at 408-447. Main appended
-// aes_mi_res at 408 since, so here those 40 bytes sit at 412-451, and such a record loaded as it stands puts the
-// callsign in aes_mi_res and every D-STAR field 4 bytes off. Bumping SETTINGS_LAYOUT instead would reset every
-// main radio's settings to fix a handful of ours, so the old shape is told by its page 1 length, which no build of
-// this tree writes (the assert below keeps it so: a settings_t that grows to 448 bytes must drop this first)
-#define FORK_DSTAR_SIZE		448u
-#define FORK_DSTAR_TAIL		408u	// where its D-STAR fields began
-#define FORK_DSTAR_PAGE1	((uint16_t)(FORK_DSTAR_SIZE - SETTINGS_PAGE_BYTES))
-_Static_assert(sizeof(settings_t) != FORK_DSTAR_SIZE, "settings_t is the old fork D-STAR size: its records would migrate");
-_Static_assert(offsetof(settings_t, aes_mi_res) == FORK_DSTAR_TAIL, "the fork's D-STAR fields began where aes_mi_res is");
-#if CONFIG_DSTAR
-_Static_assert(offsetof(settings_t, dstar_my) == FORK_DSTAR_TAIL + 4u && sizeof(((settings_t *)0)->dstar_my) +
-	       sizeof(((settings_t *)0)->dstar_suffix) + sizeof(((settings_t *)0)->dstar_msg) == 32u,
-	       "the D-STAR station moved by aes_mi_res alone");
-#endif
-#if CONFIG_FM_FLAT
-_Static_assert(sizeof(settings_t) - offsetof(settings_t, flat_tx_hpf) == 8u, "the flat calibration is the last 8 bytes");
-#endif
-
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
 static settings_t before;		// live at settings_begin
@@ -106,22 +86,6 @@ static void power_levels_check(settings_t *s)
 	s->master_power = SETTINGS_UNSET8;
 	s->aprs_power = 0u;	// the radio's current level
 	s->power_levels = board.power_count;
-}
-
-// Page 1 of an old fork D-STAR record (FORK_DSTAR_PAGE1 bytes at p) into s: the fields both share in place, the
-// D-STAR station and calibration 4 bytes up past aes_mi_res, which keeps its default (0: no MI position reserved, as
-// that firmware had none). A build without D-STAR or the flat paths drops those bytes, as it would its own
-static void fork_dstar_page1(settings_t *s, const uint8_t *p)
-{
-	uint8_t *b = (uint8_t *)s;
-
-	memcpy(b + SETTINGS_PAGE_BYTES, p, FORK_DSTAR_TAIL - SETTINGS_PAGE_BYTES);
-#if CONFIG_DSTAR
-	memcpy(s->dstar_my, p + (FORK_DSTAR_TAIL - SETTINGS_PAGE_BYTES), 32u);
-#endif
-#if CONFIG_FM_FLAT
-	memcpy(b + offsetof(settings_t, flat_tx_hpf), p + (FORK_DSTAR_TAIL + 32u - SETTINGS_PAGE_BYTES), 8u);
-#endif
 }
 
 // Page k of a settings_t: its offset and length
@@ -265,14 +229,8 @@ settings_load_t settings_init(void)
 			}
 			if (found && read_slot(sk, lk, r) == SLOT_VALID) {
 				uint16_t nk = (uint16_t)(r[10] | (r[11] << 8));
-				if (k == 1u && nk == FORK_DSTAR_PAGE1) {
-					fork_dstar_page1(&live, &r[HDR]);
-					whole = false;	// upgraded: a save writes this tree's shape, each boot till then migrates again
-				} else {
-					memcpy((uint8_t *)&live + k * SETTINGS_PAGE_BYTES, &r[HDR],
-					       nk < page_len(k) ? nk : page_len(k));
-					whole = whole && nk == page_len(k) && qk == seq0 - k;
-				}
+				memcpy((uint8_t *)&live + k * SETTINGS_PAGE_BYTES, &r[HDR], nk < page_len(k) ? nk : page_len(k));
+				whole = whole && nk == page_len(k) && qk == seq0 - k;
 				valid_mask |= 1u << sk;	// part of the set in force: saves must not erase it either
 			} else {
 				whole = false;
