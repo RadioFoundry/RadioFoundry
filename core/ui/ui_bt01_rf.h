@@ -4,5 +4,12 @@
 #ifndef UI_BT01_RF_H
 #define UI_BT01_RF_H
 #include "radio/radio.h"
+#include "input/bt_at/bt01_rf.h"
+#include "ui_screens.h"
 void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now);
+// The mic's copy of the settings (ui_menus.c): a row as Settings lists it, and a change from the mic
+const ui_item_t *ui_set_row(uint8_t g, uint8_t i, bt01_rf_set_t *r);
+bool ui_set_row_put(uint8_t g, uint8_t i, uint8_t id, uint8_t op, int32_t v);
+uint8_t ui_set_group_count(void);
+uint8_t ui_set_item_count(uint8_t g);
 #endif

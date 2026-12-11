@@ -214,7 +214,7 @@ static bool mr_tick(uint32_t now, uint8_t *f)
 		mr.more = true;
 	}
 	if (now - mr.sent < MR_PACE_MS || (!mr.more && now - mr.scan < MR_SCAN_MS))
-		return mr.more;
+		return false;
 	mr.scan = now;
 	mr.more = false;
 	static bt01_rf_row_t r;
@@ -237,6 +237,113 @@ static bool mr_tick(uint32_t now, uint8_t *f)
 	return false;
 }
 
+// --- The settings on the mic: a copy of its own, kept current (bt01_rf.h 77 / 78) ---
+#define SY_MAX		192u	// group heads and rows followed (past it: not sent)
+#define SY_READS	4u	// rows read for a change at each tick
+
+static struct {
+	bool on;		// the mic asked (a SYNC): rows go to it from then on
+	bool hot;		// the mic changed hot_g / hot_i: that row first
+	uint8_t gen;
+	uint8_t g, i;		// the next row read: group g, row i (BT01_RF_SET_HEAD: the group's head)
+	uint8_t hot_g, hot_i;
+	uint16_t k, total;	// the row's place in the pass, and the last pass's rows
+	uint16_t sum[SY_MAX];	// what each place last sent (0: send it)
+} sy;
+
+static uint16_t frame_sum(const uint8_t *f)
+{
+	uint16_t s = 1u;
+	for (unsigned i = 0; i + 1u < BT01_RF_INFO_LEN; i++)
+		s = (uint16_t)(s * 31u + f[i]);
+	return s != 0u ? s : 1u;
+}
+
+// Row i of group g as frame 78 in f, false past the group's end
+static bool sy_frame(uint8_t g, uint8_t i, uint8_t *f)
+{
+	static bt01_rf_set_t r;
+	const ui_item_t *it = ui_set_row(g, i, &r);
+	if (it == NULL)
+		return false;
+	r.gen = sy.gen;
+	alt_put(r.label, sizeof r.label, it->label, BT01_RF_SET_LABEL);
+	alt_put(r.text, sizeof r.text, it->value, BT01_RF_SET_TEXT);
+	bt01_rf_set_frame(&r, f);
+	return true;
+}
+
+// Row i of group g's place in a pass
+static uint16_t sy_place(uint8_t g, uint8_t i)
+{
+	uint16_t k = 0;
+	for (uint8_t x = 0; x < g; x++)
+		k = (uint16_t)(k + 1u + ui_set_item_count(x));
+	return (uint16_t)(k + (i == BT01_RF_SET_HEAD ? 0u : 1u + i));
+}
+
+static void sy_op(uint32_t a, uint8_t id)
+{
+	uint8_t op = (uint8_t)(a >> 30), g = (uint8_t)((a >> 25) & 0x1Fu), i = (uint8_t)((a >> 18) & 0x7Fu);
+	int32_t v = (int32_t)(a << 14) >> 14;	// 18 bits, signed
+	sy.on = true;
+	if (op == BT01_RF_S_SYNC) {
+		memset(sy.sum, 0, sizeof sy.sum);	// every row again
+		sy.g = 0;
+		sy.i = BT01_RF_SET_HEAD;
+		sy.k = 0;
+		return;
+	}
+	(void)ui_set_row_put(g, i, id, op, v);
+	sy.hot = true;		// the row back at once, as it stands now (changed or not: the mic waits on it)
+	sy.hot_g = g;
+	sy.hot_i = i;
+}
+
+// True when a row is in f to send
+static bool sy_tick(uint8_t *f)
+{
+	if (!sy.on)
+		return false;
+	if (sy.hot) {
+		sy.hot = false;
+		uint16_t k = sy_place(sy.hot_g, sy.hot_i);
+		if (k < SY_MAX && sy_frame(sy.hot_g, sy.hot_i, f)) {
+			sy.sum[k] = frame_sum(f);
+			return true;
+		}
+	}
+	for (uint8_t n = 0; n < SY_READS; n++) {
+		if (sy.g >= ui_set_group_count()) {
+			// A pass done: rows came or went (a GPS found, a key slot): a new copy on the mic
+			if (sy.total != 0u && sy.k != sy.total) {
+				sy.gen++;
+				memset(sy.sum, 0, sizeof sy.sum);
+			}
+			sy.total = sy.k;
+			sy.g = 0;
+			sy.i = BT01_RF_SET_HEAD;
+			sy.k = 0;
+			continue;
+		}
+		uint8_t g = sy.g, i = sy.i;
+		uint16_t k = sy.k;
+		if (!sy_frame(g, i, f)) {
+			sy.g++;		// past the group's last row: the next group's head
+			sy.i = BT01_RF_SET_HEAD;
+			continue;
+		}
+		sy.i = i == BT01_RF_SET_HEAD ? 0u : (uint8_t)(i + 1u);
+		sy.k++;
+		uint16_t s = frame_sum(f);
+		if (k < SY_MAX && s != sy.sum[k]) {
+			sy.sum[k] = s;
+			return true;
+		}
+	}
+	return false;
+}
+
 void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now)
 {
 	static uint32_t last;
@@ -248,6 +355,10 @@ void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now)
 	if (fn == 0x400u) {
 		zones(arg, f);	// zone names, in the state frame's place this time
 		return;
+	}
+	if ((fn & 0xF00u) == 0x800u) {
+		sy_op(arg, (uint8_t)fn);
+		fn = 0;
 	}
 	if ((fn & 0xF00u) == 0x500u) {
 		mr_op((uint8_t)fn, now);
@@ -282,8 +393,12 @@ void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now)
 		}
 	}
 	// The state frame on time, between the menu's rows (the mic counts the radio gone after 6 s without one)
-	if (now - last < (v->state == RS_RX ? RF_RX_MS : RF_IDLE_MS) || (mr.on && now - mr.sent < MR_PACE_MS)) {
-		(void)mr_tick(now, f);
+	if (now - last < (v->state == RS_RX ? RF_RX_MS : RF_IDLE_MS) || ((mr.on || sy.on) && now - mr.sent < MR_PACE_MS)) {
+		// the menu's rows first, then the settings' (one frame a pace)
+		if (!mr_tick(now, f) && now - mr.sent >= MR_PACE_MS && sy_tick(f)) {
+			input_bt_rf_info(f, BT01_RF_INFO_LEN);
+			mr.sent = now;
+		}
 		return;
 	}
 	last = now;

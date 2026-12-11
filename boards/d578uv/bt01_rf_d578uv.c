@@ -78,6 +78,23 @@ uint16_t d578uv_bt_rf_req(const uint8_t *rq, uint16_t n, bool *rf, uint8_t *out)
 		out[3] = 0;
 		return bt01_sum(out, 4u);
 	}
+	if (rq[0] == BT01_RF_SET && *rf) {
+		// A setting from the mic, or the whole copy again: the UI task does it. fn_want 0x800 | the setting's id;
+		// go_arg the value (18 bits, signed), the row (7), the group (5), the op (2)
+		bool busy = fn_want != 0u;
+		if (!busy && rq[1] <= BT01_RF_S_STEP) {
+			uint32_t v = (uint32_t)rq[5] | (uint32_t)rq[6] << 8 | (uint32_t)rq[7] << 16 | (uint32_t)rq[8] << 24;
+			go_arg = (v & 0x3FFFFu) | (uint32_t)(rq[3] & 0x7Fu) << 18 | (uint32_t)(rq[2] & 0x1Fu) << 25 |
+				 (uint32_t)rq[1] << 30;
+			__atomic_thread_fence(__ATOMIC_SEQ_CST);
+			fn_want = (uint16_t)(0x800u | rq[4]);
+		}
+		out[0] = 0x03u;
+		out[1] = BT01_RF_SET;
+		out[2] = busy ? 1u : 0u;
+		out[3] = 0;
+		return bt01_sum(out, 4u);
+	}
 	if (rq[0] == BT01_RF_ZONES && *rf) {
 		// Zone names: the UI task reads them (the codeplug) and sends them as a state frame does
 		bool busy = fn_want != 0u;
@@ -100,7 +117,7 @@ uint16_t d578uv_bt_rf_due(bool rf, uint8_t *sent, uint8_t *out)
 	uint8_t g = info_gen;
 	if (!rf || (g & 1u) != 0u || g == *sent ||
 	    (info[0] != BT01_RF_INFO && info[0] != BT01_RF_ZONES && info[0] != BT01_RF_NOTE &&
-	     info[0] != BT01_RF_ROW))
+	     info[0] != BT01_RF_ROW && info[0] != BT01_RF_SETTING))
 		return 0;
 	__atomic_thread_fence(__ATOMIC_SEQ_CST);
 	memcpy(out, info, BT01_RF_INFO_LEN);

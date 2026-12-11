@@ -31,6 +31,9 @@
 #include "radio/radio_bands.h"
 #include "input/keyassign.h"
 #include "input/input.h"
+#if CONFIG_BT_PTT && CONFIG_BT01_RF
+#include "ui_bt01_rf.h"
+#endif
 #if CONFIG_HOTSPOT || CONFIG_USB_NETWORK
 #include "hostlink/hostlink.h"
 #endif
@@ -7718,13 +7721,10 @@ static void set_range(const set_item_t *s, int32_t *lo, int32_t *hi)
 	}
 }
 
-static void group_item(uint16_t i, ui_item_t *it)
+// A row as its group's list shows it (edit: its value being typed); a BT01 mic's copy too (ui_set_row)
+static void set_row_item(const set_item_t *s, bool edit, ui_item_t *it)
 {
-	const set_item_t *s = set_item_at(i);
-	if (s == NULL)
-		return;
 	str_copy(it->label, sizeof it->label, set_name(s, false));
-	bool edit = set_editing && i == ui_frame()->focus;
 	if (s->type != ST_ACTION)
 		set_value_text(s, edit ? set_value : ui_svc_setting_get(s->id), it->value, sizeof it->value);
 	else if (s->id == SA_LANGUAGE)
@@ -7743,6 +7743,13 @@ static void group_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_DIM;
 }
 
+static void group_item(uint16_t i, ui_item_t *it)
+{
+	const set_item_t *s = set_item_at(i);
+	if (s != NULL)
+		set_row_item(s, set_editing && i == ui_frame()->focus, it);
+}
+
 static void set_store(const set_item_t *s, int32_t v)
 {
 	if (ui_svc_setting_set(s->id, v)) {
@@ -7752,6 +7759,135 @@ static void set_store(const set_item_t *s, int32_t v)
 		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 	}
 }
+
+// A list's next value (dir 1) or previous (-1) from v. A key's slot skips what it can't hold (a home key: Monitor,
+// Tone burst)
+static int32_t set_list_next(const set_item_t *s, int32_t v, int dir)
+{
+	uint8_t k = 0;
+	while (k < s->n && s->values[k] != v)
+		k++;
+	uint8_t step = dir < 0 ? (uint8_t)(s->n - 1u) : 1u;
+	uint8_t next = (uint8_t)((k + step) % s->n);
+#if CONFIG_KEY_ASSIGN
+	if (s->id >= UI_SET_KEY_FIRST && s->id <= UI_SET_KEY_LAST) {
+		for (uint8_t t = 0; t < s->n && !ui_svc_key_offered(s->id, s->values[next]); t++)
+			next = (uint8_t)((next + step) % s->n);
+	}
+#endif
+	return s->values[next];
+}
+
+#if CONFIG_BT_PTT && CONFIG_BT01_RF
+// A BT01 mic's copy of the settings (ui_bt01_rf.c, drivers/input/bt_at/bt01_rf.h 77 / 78)
+_Static_assert((int)ST_TOGGLE == (int)BT01_RF_ST_TOGGLE && (int)ST_LIST == (int)BT01_RF_ST_LIST &&
+	       (int)ST_NUMBER == (int)BT01_RF_ST_NUMBER && (int)ST_ACTION == (int)BT01_RF_ST_ACTION,
+	       "bt01_rf.h's setting types");
+
+// Group g locked on the radio (a firmware with a PIN before a group, BT01_RF_SF_LOCKED): the mic shows it and leaves
+// it to the radio. None here
+static bool set_locked(uint8_t g)
+{
+	(void)g;
+	return false;
+}
+
+// Row i of group g (i BT01_RF_SET_HEAD: the group itself) into r, its label and value as the list shows them (their
+// text alternates for the caller to resolve); NULL past the end
+const ui_item_t *ui_set_row(uint8_t g, uint8_t i, bt01_rf_set_t *r)
+{
+	static ui_item_t it;	// static: the UI task's stack has no room
+	memset(&it, 0, sizeof it);
+	if (g >= GROUPS)
+		return NULL;
+	r->g = g;
+	r->i = i;
+	r->count = ui_set_item_count(g);
+	r->flags = set_locked(g) ? BT01_RF_SF_LOCKED : 0u;
+	r->type = BT01_RF_ST_ACTION;
+	r->value = r->min = r->max = r->step = 0;
+	r->id = 0;
+	if (i == BT01_RF_SET_HEAD) {
+		str_copy(it.label, sizeof it.label, tr(groups[g].name));
+		r->value = GROUPS;
+		return &it;
+	}
+	const set_item_t *s = set_nth(g, i);
+	if (s == NULL)
+		return NULL;
+	set_row_item(s, false, &it);
+	r->type = s->type;
+	r->id = s->id;
+	if (it.flags & UI_ITEM_DIM)
+		r->flags |= BT01_RF_SF_DIM;
+	if (s->type == ST_ACTION)
+		return &it;
+#if CONFIG_REF_TRIM
+	if (s->id == UI_SET_REF_TRIM) {
+		r->type = BT01_RF_ST_ACTION;	// its own screen, on the radio
+		return &it;
+	}
+#endif
+	int32_t v = ui_svc_setting_get(s->id);
+	switch (s->type) {
+	case ST_TOGGLE:
+		r->value = v != 0;
+		r->max = r->step = 1;
+		break;
+	case ST_LIST:
+		r->value = -1;
+		for (uint8_t k = 0; k < s->n; k++) {
+			if (s->values[k] == v)
+				r->value = k;
+		}
+		r->max = s->n - 1;
+		r->step = 1;
+		break;
+	default:
+		r->value = v;
+		set_range(s, &r->min, &r->max);
+		r->step = s->step;
+		break;
+	}
+	return &it;
+}
+
+// The mic changed row i of group g (id: its setting, the mic's copy being current): PUT a toggle or a number to v,
+// STEP a list or a number one step (v > 0 up, < 0 down), as OK and the editor do here. False when it can't (the
+// radio says why)
+bool ui_set_row_put(uint8_t g, uint8_t i, uint8_t id, uint8_t op, int32_t v)
+{
+	const set_item_t *s = set_nth(g, i);
+	if (s == NULL || s->id != id || s->type == ST_ACTION || set_locked(g))
+		return false;
+#if CONFIG_REF_TRIM
+	if (s->id == UI_SET_REF_TRIM)
+		return false;
+#endif
+	const char *why = set_why_not(s);
+	if (why != NULL) {
+		ui_toast(why);
+		return false;
+	}
+	int32_t now = ui_svc_setting_get(s->id);
+	if (s->type == ST_LIST) {
+		if (op != BT01_RF_S_STEP)
+			return false;
+		v = set_list_next(s, now, v < 0 ? -1 : 1);
+	} else if (s->type == ST_TOGGLE) {
+		v = v != 0;
+	} else {
+		int32_t lo, hi;
+		set_range(s, &lo, &hi);
+		if (op == BT01_RF_S_STEP)
+			v = now + (v < 0 ? -s->step : s->step);
+		v = v < lo ? lo : v > hi ? hi : v;
+	}
+	if (v != now)
+		set_store(s, v);
+	return true;
+}
+#endif
 
 static void group_select(uint16_t i, bool hold)
 {
@@ -7775,21 +7911,9 @@ static void group_select(uint16_t i, bool hold)
 	case ST_TOGGLE:
 		set_store(s, !v);
 		break;
-	case ST_LIST: {
-		uint8_t k = 0;
-		while (k < s->n && s->values[k] != v)
-			k++;
-		uint8_t next = (uint8_t)((k + 1u) % s->n);
-#if CONFIG_KEY_ASSIGN
-		// A key's slot skips what it can't hold (a home key: Monitor, Tone burst)
-		if (s->id >= UI_SET_KEY_FIRST && s->id <= UI_SET_KEY_LAST) {
-			for (uint8_t t = 0; t < s->n && !ui_svc_key_offered(s->id, s->values[next]); t++)
-				next = (uint8_t)((next + 1u) % s->n);
-		}
-#endif
-		set_store(s, s->values[next]);
+	case ST_LIST:
+		set_store(s, set_list_next(s, v, 1));
 		break;
-	}
 	case ST_NUMBER:
 		if (set_editing) {
 			set_editing = false;
@@ -8044,6 +8168,14 @@ static const ui_scr_def_t confirm_screen = {
 uint8_t ui_set_group_count(void) { return 0; }
 tr_id_t ui_set_group_name(uint8_t g) { (void)g; return TR_NONE; }
 uint8_t ui_set_item_count(uint8_t g) { (void)g; return 0; }
+#if CONFIG_BT_PTT && CONFIG_BT01_RF
+const ui_item_t *ui_set_row(uint8_t g, uint8_t i, bt01_rf_set_t *r) { (void)g; (void)i; (void)r; return NULL; }
+bool ui_set_row_put(uint8_t g, uint8_t i, uint8_t id, uint8_t op, int32_t v)
+{
+	(void)g; (void)i; (void)id; (void)op; (void)v;
+	return false;
+}
+#endif
 const char *ui_set_item_name(uint8_t g, uint8_t i, bool english, const char **synonyms)
 {
 	(void)g; (void)i; (void)english;

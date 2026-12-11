@@ -163,6 +163,54 @@ static void menu_rows(void)
 	CHECK(!bt01_rf_row_parse(f, BT01_RF_INFO_LEN, &out));		// a state frame
 }
 
+// The setting frame: every field at its place and back (a negative value, a negative minimum), texts that fill their
+// fields cut and ended, not taken for another frame
+static void settings(void)
+{
+	bt01_rf_set_t in, out;
+	memset(&in, 0, sizeof in);
+	in.gen = 3u;
+	in.g = 4u;
+	in.i = 11u;
+	in.id = 0x5Au;
+	in.type = BT01_RF_ST_NUMBER;
+	in.flags = BT01_RF_SF_DIM;
+	in.count = 9u;
+	in.value = -360;
+	in.min = -720;
+	in.max = 840;
+	in.step = 30;
+	strcpy(in.label, "Time zone");
+	strcpy(in.text, "UTC-6");
+	uint8_t f[BT01_RF_INFO_LEN];
+	CHECK(bt01_rf_set_frame(&in, f) == BT01_RF_INFO_LEN);
+	CHECK(f[0] == BT01_RF_SETTING && f[1] == BT01_RF_VERSION && f[2] == 3u && f[3] == 4u && f[4] == 11u);
+	CHECK(f[5] == 0x5Au && f[6] == BT01_RF_ST_NUMBER && f[7] == BT01_RF_SF_DIM && f[8] == 9u);
+	CHECK(f[9] == 0x98u && f[10] == 0xFEu && f[11] == 0xFFu && f[12] == 0xFFu);	// -360
+	CHECK(f[17] == 0x48u && f[18] == 0x03u && f[21] == 30u && f[22] == 0u);
+	CHECK(memcmp(f + 23, "Time zone", 9) == 0 && memcmp(f + 23 + BT01_RF_SET_LABEL, "UTC-6", 5) == 0);
+	uint8_t s = 0;
+	for (unsigned k = 0; k + 1u < BT01_RF_INFO_LEN; k++) {
+		s = (uint8_t)(s + f[k]);
+	}
+	CHECK(f[BT01_RF_INFO_LEN - 1u] == s);
+	CHECK(bt01_rf_set_parse(f, BT01_RF_INFO_LEN, &out));
+	CHECK(out.gen == 3u && out.g == 4u && out.i == 11u && out.id == 0x5Au && out.type == BT01_RF_ST_NUMBER);
+	CHECK(out.flags == BT01_RF_SF_DIM && out.count == 9u && out.value == -360 && out.min == -720);
+	CHECK(out.max == 840 && out.step == 30);
+	CHECK(strcmp(out.label, "Time zone") == 0 && strcmp(out.text, "UTC-6") == 0);
+	memset(in.label, 'L', sizeof in.label - 1u);
+	memset(in.text, 'T', sizeof in.text - 1u);
+	in.i = BT01_RF_SET_HEAD;
+	bt01_rf_set_frame(&in, f);
+	CHECK(bt01_rf_set_parse(f, BT01_RF_INFO_LEN, &out) && out.i == BT01_RF_SET_HEAD);
+	CHECK(strlen(out.label) == BT01_RF_SET_LABEL && strlen(out.text) == BT01_RF_SET_TEXT);
+	CHECK(!bt01_rf_set_parse(f, BT01_RF_INFO_LEN - 1u, &out));	// short
+	bt01_rf_info_t i = {0};
+	bt01_rf_info_frame(&i, f);
+	CHECK(!bt01_rf_set_parse(f, BT01_RF_INFO_LEN, &out));		// a state frame
+}
+
 int main(void)
 {
 	round_trip();
@@ -171,6 +219,7 @@ int main(void)
 	zone_names();
 	note();
 	menu_rows();
+	settings();
 	if (failures) {
 		printf("# bt01RfTest FAILED (%d)\n", failures);
 		return 1;
