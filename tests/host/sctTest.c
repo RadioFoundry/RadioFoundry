@@ -1149,7 +1149,7 @@ static void test_dmr_rx(void)
 	CHECK(nev == 1 && evs[0].kind == DMR_EV_BURST_RX);
 	const dmr_burst_t *b = &ev_bursts[0];
 	CHECK(b->kind == DMR_BURST_CSBK && b->len == 12 && b->crc_ok && b->cc == 2 && b->ts == 2);
-	CHECK(b->sync == DMR_SYNC_TS2 && evs[0].arg != 0);
+	CHECK(b->sync == DMR_SYNC_TS2 && evs[0].arg == 0);	// no slot counter (issue 1731)
 	uint16_t crc = (uint16_t)(ref_crc(b->payload, 10) ^ 0xA5A5);
 	CHECK(b->payload[10] == (crc >> 8) && b->payload[11] == (crc & 0xFF));
 
@@ -1158,7 +1158,6 @@ static void test_dmr_rx(void)
 	chip_packet(r2, 17, 0x30, 160);
 	CHECK(nev == 2 && ev_bursts[1].kind == DMR_BURST_RATE_12_DATA && ev_bursts[1].len == 12);
 	CHECK(!ev_bursts[1].crc_ok);
-	CHECK(evs[1].arg != evs[0].arg);
 
 	// A superframe's LC (late entry) reaches the stack as voice burst A with the LC embedded, as from a burst modem.
 	// On a repeater channel, under base station sync each frame's PROP bit 7 is its slot (TS 2 here)
@@ -1180,7 +1179,7 @@ static void test_dmr_rx(void)
 	CHECK(nev == 4 && evs[3].kind == DMR_EV_BURST_RX && ev_bursts[3].kind == DMR_BURST_VOICE);
 	CHECK(ev_bursts[3].voice_index == 1 && ev_bursts[3].len == 27 && ev_bursts[3].ts == 2 && ev_bursts[3].crc_ok);
 	sct_dmr_poll(520);
-	CHECK(nev == 5 && ev_bursts[4].voice_index == 2 && evs[4].arg != evs[3].arg);
+	CHECK(nev == 5 && ev_bursts[4].voice_index == 2 && evs[3].arg == 0 && evs[4].arg == 0);
 
 	// Sync lost ends it, and the chip has no sync after it (sct_dmr_synced)
 	CHECK(sct_dmr_synced());

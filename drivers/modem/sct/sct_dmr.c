@@ -112,7 +112,7 @@ static struct {
 		uint32_t next_ms;
 		uint32_t hold_ms;	// none reported before this: after a header, until the next one is clearly not coming
 	} rv[2];
-	uint32_t counter;	// burst counter for event args, never 0
+	uint32_t counter;	// event counter for event args other than DMR_EV_BURST_RX, never 0
 	uint32_t now;
 	bool cr_used;		// the board reports its carrier (sct_dmr_carrier)
 	uint8_t cr_want;	// ... its last CARRIER_READY value
@@ -181,6 +181,10 @@ static void emit(uint8_t kind, int8_t ts, uint32_t arg, const dmr_burst_t *b)
 
 	s.cb(&ev, s.cb_ctx);
 }
+
+// A burst's arg is a slot counter to the stack, which reads its parity as the physical slot and its gaps as air
+// time. The chip reports no slot count, and it voices a call as one burst per 60 ms, so it says none (issue 1731)
+#define BURST_NO_SLOT	0u
 
 static uint32_t next_counter(void)
 {
@@ -816,7 +820,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			b.lc_valid = true;
 			memcpy(b.payload, data, LC_BYTES);
 			b.len = LC_BYTES;
-			emit(DMR_EV_BURST_RX, b.ts, next_counter(), &b);
+			emit(DMR_EV_BURST_RX, b.ts, BURST_NO_SLOT, &b);
 			return;
 		}
 		memcpy(b.lc, data, LC_BYTES);
@@ -867,7 +871,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			b.len = 12;
 		}
 	}
-	emit(DMR_EV_BURST_RX, b.ts, next_counter(), &b);
+	emit(DMR_EV_BURST_RX, b.ts, BURST_NO_SLOT, &b);
 }
 
 // The voice bursts of a call the chip plays, one per 60 ms: no payload, or with voice_frames on the frames the chip
@@ -895,7 +899,7 @@ static void rx_voice_step(void)
 			s.rv[i].index = (uint8_t)((s.rv[i].index + 1) % 6);
 			s.rv[i].next_ms += SCT_DMR_SLOT_MS;
 			s.st.rx_voice++;
-			emit(DMR_EV_BURST_RX, b.ts, next_counter(), &b);
+			emit(DMR_EV_BURST_RX, b.ts, BURST_NO_SLOT, &b);
 		}
 		if (s.rv[i].on && (int32_t)(s.now - s.rv[i].next_ms) >= (s.vf ? VF_RX_WAIT_MS : 0)) {
 			s.rv[i].next_ms = s.now + SCT_DMR_SLOT_MS;	// fell behind (a stalled task): no burst storm
