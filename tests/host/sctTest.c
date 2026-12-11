@@ -1949,6 +1949,68 @@ static void test_dmr_voice_frames(void)
 	m->stop();
 }
 
+// Issue 1731: an AES call's lead-in is headers, then a PI header, then burst A a burst later. The voice bursts must
+// still take the chip's frames in order: A the first three, B the next three, with no silence put in between. The
+// times are the ones measured on a radio: three headers 60 ms apart, the PI header 60 ms after the last, the
+// chip's first block of four frames 300 ms after the first header, then one every 80 ms
+static void voice_frames_pi(uint32_t first_block)
+{
+	static const uint8_t hdr[12] = { 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	static const uint8_t pi[13] = { 0x43, DMR_BURST_PI_HEADER, 10, 0x25, 0x00, 0x05, 0x12, 0x34, 0x56, 0x78, 0, 0,
+					0x01 };
+	uint8_t rep[2 + 36];
+	sct_dmr_stats_t st;
+	const uint32_t t = 5000;
+
+	start();
+	m->voice_frames(HAL_VF_CODEC);
+	answer_start(t - 100);
+	nev = 0;
+	chip_packet(hdr, sizeof(hdr), 0x30, t);
+	sct_dmr_poll(t + 30);
+	chip_packet(hdr, sizeof(hdr), 0x30, t + 60);
+	sct_dmr_poll(t + 90);
+	chip_packet(hdr, sizeof(hdr), 0x30, t + 120);
+	sct_dmr_poll(t + 150);
+	chip_packet(pi, sizeof(pi), 0x30, t + 180);
+	rep[0] = SCT_F_CHAN_D;
+	rep[1] = 36;
+	uint8_t k = 0;
+	for (uint32_t q = t + 185; q <= t + first_block + 80 * 11 + 40; q += 5) {
+		if (q >= t + first_block && (q - t - first_block) % 80 == 0 && k < 48) {
+			for (uint8_t i = 0; i < 4; i++, k++)
+				memset(&rep[2 + 9 * i], 0x10 + k, 9);
+			chip_packet(rep, sizeof(rep), 0x30, q);
+		}
+		sct_dmr_poll(q);
+	}
+	int voice = 0, first_bad = -1;
+	for (int i = 0; i < nev && i < EV_MAX; i++) {
+		if (evs[i].kind != DMR_EV_BURST_RX || ev_bursts[i].kind != DMR_BURST_VOICE)
+			continue;
+		for (int f = 0; f < 3 && voice < 16; f++)
+			if (first_bad < 0 && ev_bursts[i].payload[9 * f] != 0x10 + 3 * voice + f)
+				first_bad = 3 * voice + f;
+		if (voice < 16 && ev_bursts[i].voice_index != voice % 6 && first_bad < 0)
+			first_bad = 1000 + voice;
+		voice++;
+	}
+	sct_dmr_get_stats(&st);
+	if (first_bad >= 0 || st.vf_rx_short != 0)
+		printf("# voice_frames_pi(%u): %d voice bursts, first frame out of place %d, vf_rx_short %u\n",
+		       (unsigned)first_block, voice, first_bad, (unsigned)st.vf_rx_short);
+	CHECK(voice >= 16 && first_bad < 0 && st.vf_rx_short == 0 && st.vf_lost == 0);
+	m->voice_frames(HAL_VF_OFF);
+	m->stop();
+}
+
+static void test_dmr_voice_frames_pi(void)
+{
+	voice_frames_pi(300);	// as measured: the chip's first block 120 ms after the PI header
+	voice_frames_pi(340);	// a chip 40 ms slower
+	voice_frames_pi(260);	// and one 40 ms quicker
+}
+
 // The frames through the MCU for a stack that changes them (HAL_VF_CODEC, privacy). Receive: the decoder also takes
 // the MCU's frames, four to a block. Transmit: the encoder's frames to the MCU too, given by rec_frame in order
 static void test_dmr_voice_codec(void)
@@ -3256,6 +3318,7 @@ int main(void)
 	test_dmr_carrier_settle();
 	test_dmr_carrier_late();
 	test_dmr_voice_frames();
+	test_dmr_voice_frames_pi();
 	test_dmr_voice_codec();
 	test_dmr_tx_early_end();
 	test_dmr_tx_fields();

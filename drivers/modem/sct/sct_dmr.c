@@ -30,7 +30,11 @@
 #define VF_BURST		(DMR_VOICE_BYTES / PLAY_FRAME_BYTES)
 #define VF_BLOCK_MS		80	// a CHAN_D block: PLAY_FRAMES frames of 20 ms
 #define VF_TX_PRIME		2	// blocks the modulator gets at the first voice burst, then one each VF_BLOCK_MS
-#define VF_RX_WAIT_MS		60	// a voice burst waits this long past its time for the block with its frames
+// A voice burst waits this long past its time for the block with its frames. The chip reports four frames per 80 ms
+// block and a burst takes three per 60 ms, so a burst's last frame comes up to a block after its time, plus the
+// chip's delay: 70 ms measured on a radio (issue 1731). Less, and a burst that gave up took silence, and every
+// burst after it carried frames from an earlier position
+#define VF_RX_WAIT_MS		(VF_BLOCK_MS + 40)
 // The host PCM stream (pcm_start, modem-sct.md 7.3). A block is field 0x00: `00 A0` (160 words) and the samples. The
 // chip sends the microphone's in a report (TYPE 0x20), samples LSB first; the MCU sends the speaker's as a control
 // write (TYPE 0), samples MSB first
@@ -112,6 +116,7 @@ static struct {
 		uint32_t next_ms;
 		uint32_t hold_ms;	// none reported before this: after a header, until the next one is clearly not coming
 		uint32_t slot_n;	// the slot count of its last burst to the stack
+		bool voiced;		// a voice burst of the call has gone to the stack
 	} rv[2];
 	uint32_t counter;	// event counter for event args other than DMR_EV_BURST_RX, never 0
 	uint32_t slot_last[2];	// the last DMR_EV_BURST_RX slot count given on each parity (TS1/none, TS2), 0 none
@@ -824,6 +829,23 @@ static void rx_voice_start(uint8_t slot, int8_t ts, uint32_t slot_n)
 	s.rv[slot].next_ms = s.now + SCT_DMR_SLOT_MS + SCT_DMR_SLOT_MS / 2;
 	s.rv[slot].hold_ms = s.now + SCT_DMR_HDR_HOLD_MS;
 	s.rv[slot].slot_n = slot_n;	// the header's or LC's: burst A comes one burst after it
+	s.rv[slot].voiced = false;
+}
+
+// A PI header in a call's lead-in (an encrypted call: headers, the PI header, then burst A). Burst A is on air a burst
+// after it, not after the last header, so the voice count starts again from it as from a header. Counted from the
+// header, the bursts went out a burst early: each waited for frames the chip hadn't reported yet, the ones the wait
+// gave up on took silence, and from there every burst carried frames from an earlier position. Basic privacy plays
+// that as a short delay; AES, whose keystream is per frame, plays noise (issue 1731)
+static void rx_pi_lead_in(int8_t ts)
+{
+	uint8_t slot = ts == 2 ? 1 : 0;
+
+	if (!s.rv[slot].on || s.rv[slot].voiced)
+		return;
+	s.rv[slot].next_ms = s.now + SCT_DMR_SLOT_MS + SCT_DMR_SLOT_MS / 2;
+	if ((int32_t)(s.rv[slot].hold_ms - s.rv[slot].next_ms) < 0)
+		s.rv[slot].hold_ms = s.rv[slot].next_ms;
 }
 
 static void rx_frame(const uint8_t *f, uint8_t flen)
@@ -897,6 +919,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			s.rv[slot].index = (uint8_t)((s.rv[slot].index + 1) % 6);
 			s.rv[slot].next_ms = s.now + SCT_DMR_SLOT_MS;
 			s.rv[slot].hold_ms = s.now;
+			s.rv[slot].voiced = true;
 			s.st.rx_voice++;
 		} else {
 			b.kind = prop & SCT_PROP_TYPE;
@@ -914,6 +937,8 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		}
 	} else {
 		b.kind = prop & SCT_PROP_TYPE;
+		if (b.kind == DMR_BURST_PI_HEADER)
+			rx_pi_lead_in(b.ts);
 		if (n > DMR_PAYLOAD_MAX)
 			n = DMR_PAYLOAD_MAX;
 		memcpy(b.payload, data, n);
@@ -957,6 +982,7 @@ static void rx_voice_step(void)
 			s.rv[i].index = (uint8_t)((s.rv[i].index + 1) % 6);
 			s.rv[i].next_ms += SCT_DMR_SLOT_MS;
 			s.rv[i].slot_n = slot_take(b.ts, s.rv[i].slot_n + 2u);
+			s.rv[i].voiced = true;
 			s.st.rx_voice++;
 			emit(DMR_EV_BURST_RX, b.ts, s.rv[i].slot_n, &b);
 		}
