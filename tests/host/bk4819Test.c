@@ -458,6 +458,22 @@ static void test_sequences(void)
 	bk4819_mic_off(&m, false);
 	CHECK(c->n == 0 && m.state == BK4819_STATE_TX_TONE);
 	bk4819_tx_tail_end(&m);
+	CHECK(m.state == BK4819_STATE_TX_MAIN);
+	// Held off under a tone or the tail: their end goes to the tone state (0xC3FA), not back to the microphone
+	bk4819_tone_start(&m, 1750, 0x30);
+	bk4819_mic_off(&m, true);
+	CHECK(m.state == BK4819_STATE_TX_TONE && m.tone_hz == 1750);
+	bk4819_tone_stop(&m);
+	CHECK(m.state == BK4819_STATE_TX_TONE && m.tone_hz == 0 && m.mic_muted);
+	bk4819_mic_off(&m, false);
+	CHECK(m.state == BK4819_STATE_TX_MAIN);
+	CHECK(bk4819_tx_tail_start(&m));
+	bk4819_mic_off(&m, true);
+	bk4819_tx_tail_end(&m);
+	CHECK(m.state == BK4819_STATE_TX_TONE && !m.tail_on);
+	// The next transmission starts with the microphone on
+	bk4819_tx_tune(&m, 446000000);
+	CHECK(m.state == BK4819_STATE_TX_MAIN && !m.mic_muted);
 	// Outside the TX state it writes nothing: a state write there would key the transmitter
 	bk4819_tx_end(&m);
 	chips[0].n = 0;

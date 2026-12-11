@@ -384,8 +384,32 @@ static void test_board_set(void)
 	from = nlog;
 	fd6818sh_mic_off(&c, false);	// a tone running: left alone
 	CHECK(nlog == from);
+	// Held off under a tone: its stop goes to the tone state, not back to the microphone
+	fd6818sh_mic_off(&c, true);
+	CHECK(nlog == from);
+	fd6818sh_tone_start(&c, 0, 0);
+	CHECK(regs[0][0x03] == 0xC1FA && regs[0][0x70] == 0 && c.tone_hz == 0);
 	fd6818sh_tx_end(&c);
-	CHECK(regs[0][0x03] == 0xBFF1);
+	CHECK(regs[0][0x03] == 0xBFF1 && !c.mic_muted);
+	// Outside the TX state it writes nothing: a state write there would key the transmitter
+	from = nlog;
+	fd6818sh_mic_off(&c, true);
+	fd6818sh_mic_off(&c, false);
+	CHECK(nlog == from && !c.mic_muted);
+	// The tail: mic_off(false) under it doesn't turn the microphone on, and held off, the tail's end keeps it off. The
+	// next transmission starts with the microphone on
+	fd6818sh_tx_prepare(&c, FD6818SH_TONE_CTCSS, 1000, 446000000, 3);
+	fd6818sh_tx_tune(&c, 446000000);
+	CHECK(fd6818sh_tx_tail(&c, true));
+	from = nlog;
+	fd6818sh_mic_off(&c, false);
+	CHECK(nlog == from && regs[0][0x03] == FD6818SH_STATE_TX_TONE);
+	fd6818sh_mic_off(&c, true);
+	fd6818sh_tx_tail(&c, false);
+	CHECK(regs[0][0x03] == FD6818SH_STATE_TX_TONE && !c.tail_on);
+	fd6818sh_tx_tune(&c, 446000000);
+	CHECK(!c.mic_muted && regs[0][0x03] != FD6818SH_STATE_TX_TONE);
+	fd6818sh_tx_end(&c);
 
 	// DMR bursts take the same encoding
 	fd6818sh_dmr_mode(&c);
