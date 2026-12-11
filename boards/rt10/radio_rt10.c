@@ -37,7 +37,7 @@
 #define FD_REG_ID	0x00u
 #define FD_REG_NOISE	0x65u
 #define FD_REG_RSSI	0x67u
-#define FD_VOLUME	14u	// fd6818sh_volume_word step: the radio's volume is the analog knob after the chip
+#define FD_VOLUME	8u	// fd6818sh_volume_word step (word 0xF6BD): the radio's volume is the analog knob after the chip
 #define TX_TONE_GAIN	48u	// FM TX tone generator level (0..127)
 #define RX_QUIET_MS	150u	// after an FM key-down the chip reads as a carrier for a moment: the squelch stays shut
 #define SPK_SWITCH_MS	10u	// the AF gate before the amplifier on, after it off
@@ -440,8 +440,9 @@ void rt10_burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 // 100 us, the FD6818 back to the receive frequency, 100 us, the RX supply on. The key-down delay
 // counts from its RF RX interrupt; the hold to the burst's end takes its place. Returns how late the ramp down
 // started, in us
-void rt10_burst_off(void)
+void rt10_burst_off(hrc_rfburst_wait_fn wait)
 {
+	(void)wait;
 	apc_ramp(plan.dac, false);
 	DAC_DATA_B = 0;
 	hrc_pin_write(PIN_TX_SUPPLY, false);
