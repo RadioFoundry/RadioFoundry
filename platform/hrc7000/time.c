@@ -72,9 +72,18 @@ uint32_t hal_micros(void)
 
 void hal_delay_us(uint32_t n)
 {
+	// Under a millisecond the cycle counter alone: fold() divides twice with interrupts masked, about as long as the
+	// 1 us a bit-banged bus asks for between edges, and the tick folds the clock often enough that a wait this short
+	// misses no wrap. Measured on a radio with an FD6818: its 24-bit frames ran at 9 us a bit with the fold, 4.5 without
+	if (n < 1000u) {
+		uint32_t start = hrc_cycles();	// the cycle counter itself: hal_micros() counts whole microseconds, a 1 us delay could end at once
+		while (hrc_cycles() - start < n * CYCLES_PER_US) {
+		}
+		return;
+	}
 	while (n > 0) {
 		uint32_t step = n < 1000u ? n : 1000u;	// in steps: the count can't overflow, and the fold sees every wrap
-		uint32_t start = hrc_cycles();	// the cycle counter itself: hal_micros() counts whole microseconds, a 1 us delay could end at once
+		uint32_t start = hrc_cycles();
 		while (hrc_cycles() - start < step * CYCLES_PER_US) {
 		}
 		n -= step;
@@ -131,6 +140,30 @@ void hrc_timer_stop(uint8_t n)
 {
 	TMR_CTRL(n) = TMR_CTRL_INT_MASK;
 	hrc_timer_ack(n);
+}
+
+static void (*volatile symbol_fn)(void);
+
+static void symbol_isr(void)
+{
+	hrc_timer_ack(TIMER_AFSK);
+	if (symbol_fn != NULL) {	// set before the interrupt is enabled and never cleared
+		symbol_fn();
+	}
+}
+
+void hrc_symbol_timer_start(uint32_t us, void (*fn)(void))
+{
+	symbol_fn = fn;
+	hrc_irq_register(IRQ_TIMER4, symbol_isr);
+	hrc_irq_enable(IRQ_TIMER4, true);
+	hrc_timer_periodic(TIMER_AFSK, us);
+}
+
+void hrc_symbol_timer_stop(void)
+{
+	hrc_timer_stop(TIMER_AFSK);
+	hrc_irq_enable(IRQ_TIMER4, false);
 }
 
 void vApplicationTickHook(void)

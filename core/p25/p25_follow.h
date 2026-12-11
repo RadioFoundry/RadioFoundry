@@ -70,7 +70,7 @@ typedef struct {
 	uint32_t spacing_hz;	// a multiple of 5 Hz, at most 327675
 	int32_t tx_off_hz;	// the subscriber's transmit frequency minus its receive frequency
 	uint8_t slots;		// channels per carrier (TDMA), 0 or 1 = FDMA
-	bool tdma;		// not playable here: grants on it are refused
+	bool tdma;		// a two-slot (Phase 2) identifier: followed only with cfg.phase2
 } p25_follow_iden_t;
 
 typedef struct {
@@ -90,10 +90,13 @@ typedef struct {
 	uint32_t voice_lost_ms;	// no voice for this long on a voice channel: back; 0 default
 	uint32_t call_max_ms;	// on a voice channel at most; 0 default
 	uint32_t fallback_ms;	// no control channel for this long: the fallback hook; 0 never
+	bool phase2;		// the caller receives two-slot (Phase 2) voice channels: their grants are followed
+				// (view.slot says which slot), else refused (P25_REFUSE_TDMA)
 } p25_follow_cfg_t;
 
 // Tune: a control channel (id 0), a group call (id = talk group), a unit to unit call (id = the called unit), or the
-// voice channel granted to us (id = talk group; view.talk_hz is where we transmit)
+// voice channel granted to us (id = talk group; view.talk_hz is where we transmit). A call on a two-slot channel has
+// view.slot set (0 or 1) before the hook runs, 0xFF on a one-slot channel
 enum { P25_FOLLOW_TUNE_CONTROL, P25_FOLLOW_TUNE_GROUP, P25_FOLLOW_TUNE_UNIT, P25_FOLLOW_TUNE_TALK };
 
 typedef struct {
@@ -113,7 +116,7 @@ enum { P25_FOLLOW_OFF, P25_FOLLOW_HUNT, P25_FOLLOW_CONTROL, P25_FOLLOW_VOICE };
 enum {
 	P25_REFUSE_NONE,
 	P25_REFUSE_ENC,		// encrypted, and cfg says skip
-	P25_REFUSE_TDMA,	// a two-slot (TDMA) voice channel: not playable here
+	P25_REFUSE_TDMA,	// a two-slot (TDMA) voice channel, and cfg.phase2 off
 	P25_REFUSE_NO_IDEN,	// its channel identifier is not known (yet)
 };
 // Registration and affiliation (view.reg)
@@ -163,7 +166,7 @@ typedef struct {
 	uint16_t crc_taken;	// blocks taken with a failed CRC (P25_FOLLOW_BAD_CRC)
 	bool unverified;	// ... and the last block taken was one
 	bool sys_ok;		// a network status broadcast verified the control channel held: nothing is sent before
-	uint16_t mfr, mbt, pdu_other, grants, follows, enc_skip, tdma, no_iden, wrong_sys, hunts, cc_lost, voice_lost,
+	uint16_t mfr, mbt, pdu_other, grants, follows, enc_skip, tdma /* refused */, no_iden, wrong_sys, hunts, cc_lost, voice_lost,
 		 wrong_call;
 	uint8_t op[P25_OPCODES];	// blocks of the standard's table by opcode (saturating at 255)
 	// The transmit side
@@ -173,6 +176,7 @@ typedef struct {
 	uint16_t aff_tg;	// the talk group affiliated, 0 none
 	uint32_t talk_hz;	// our voice channel's transmit frequency
 	uint8_t reg_tx, reg_ok, aff_tx, aff_ok, req_tx, req_grant, denials, queued, timeouts, send_fail, inb_busy;
+	uint8_t slot;		// the voice channel's slot on a two-slot carrier; 0xFF a one-slot channel, or none
 } p25_follow_view_t;
 
 typedef struct {
@@ -240,6 +244,12 @@ void p25_follow_retuned(p25_follow_t *f, uint32_t now);
 // A unit the receiver took (p25_engine_hooks_t.rx_unit), and a call's fields (rx_call)
 void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now);
 void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now);
+// What the caller's two-slot receiver heard on the slot followed (cfg.phase2): voice (keeps the call; src, when not 0,
+// the talker), the call's end (MAC_END_PTT, MAC_IDLE, MAC_HANGTIME: back as on a terminator) or an encrypted call
+// (skipped as P25_FOLLOW_SKIP_ENC says). Bursts too weak or still unscrambled send nothing: the voice-lost timer ends
+// such a call
+enum { P25_FOLLOW_SLOT_VOICE, P25_FOLLOW_SLOT_END, P25_FOLLOW_SLOT_ENC };
+void p25_follow_slot(p25_follow_t *f, uint8_t ev, uint32_t src, uint32_t now);
 // One block whose CRC held, from a control channel of this NAC (p25_follow_unit calls it for each)
 void p25_follow_tsbk(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_t nac, uint32_t now);
 // Timers: call at least every 100 ms

@@ -21,8 +21,9 @@ MIN_FREE = int(os.environ.get("RFOUNDRY_HIL_STACK_MIN_FREE", "64"))
 # The RTOS heap holds every stack; a radio short of RAM sets it smaller (boards/<radio>/freertos_board.h), so its least
 # free since start must keep this much for the stacks and buffers made later (a DMR call's audio task, an FM ring)
 HEAP_MIN_FREE = int(os.environ.get("RFOUNDRY_HIL_HEAP_MIN_FREE", "2048"))
-# Created on every radio: the kernel's own two, the core's five (the board's audio, dmr, usb, gps vary)
-EXPECTED = ("IDLE", "Tmr_Svc", "start", "radio", "input", "ui", "host")
+# Created on every radio: the kernel's idle task, the core's five (the board's audio, dmr, usb, gps vary, and the
+# kernel's timer task, Tmr_Svc, runs only on a platform with software timers: configUSE_TIMERS)
+EXPECTED = ("IDLE", "start", "radio", "input", "ui", "host")
 
 
 def tasks_section(radio):

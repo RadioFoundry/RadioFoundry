@@ -190,4 +190,10 @@ int8_t uvf_ref_trimmed(int8_t ref_offset, int32_t ppb);
 // RFOUNDRY_CPU_RAM state and every task stack live. Stops here, at set-up, instead of a silent transfer error later
 #define DMA_RAM_OK(p)	configASSERT(((uintptr_t)(p) >> 24) == 0x20u)
 
+#if CONFIG_AIR
+#include "hal_baseband.h"
+// radio_uvf.c: the HR_C6000's FM copy with its measured inverse (board.baseband, the glue's air_tap)
+extern const hal_baseband_t uvf_copy;
+#endif
+
 #endif

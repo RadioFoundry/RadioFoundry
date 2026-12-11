@@ -20,6 +20,7 @@
 #include "settings/settings.h"
 #include "radio/ref_trim.h"
 #include "storage/storage.h"
+#include "crash/crash.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_kv.h"
 #include "radio/radio_keys.h"
@@ -297,6 +298,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	}
 	case UI_SET_GPS:
 		return SETTINGS_FIELD(gps) != 0;
+	case UI_SET_BLUETOOTH:
+		return SETTINGS_FIELD(bt_off) == 0;
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
 		return format <= 2 ? format : 0;
@@ -489,6 +492,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st = settings_begin();
 		st->ui_flags = (uint8_t)(value != 0 ? st->ui_flags & ~SETTINGS_UI_NO_VIBRATE :
 					 st->ui_flags | SETTINGS_UI_NO_VIBRATE);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_BLUETOOTH:
+		st = settings_begin();
+		st->bt_off = value == 0;
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_THEME:
@@ -1507,7 +1515,7 @@ static void factory_reset_job(void *ctx)
 		return;
 	}
 	if (board.system != NULL && board.system->reboot != NULL) {
-		board.system->reboot(HAL_REBOOT_NORMAL);	// does not return when it works
+		(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_SETTINGS_RESET);	// returns only when it failed
 	}
 	radio_req_reload();	// no restart: the radio core takes the defaults now
 }
@@ -1572,6 +1580,7 @@ static uint16_t key_slots[KEYASSIGN_SLOTS];
 static uint16_t key_job_slots[KEYASSIGN_SLOTS];	// what the job writes (filled only while no job is pending)
 static uint32_t key_serial;
 static bool key_loaded, key_dirty;
+static bool key_ab;	// the map key_apply handed the input task has an A/B key
 
 static void key_apply(void)
 {
@@ -1580,6 +1589,19 @@ static void key_apply(void)
 	keyassign_build(board.keymap, n, board.side_keys, board.side_key_count, key_slots, map);
 	keyassign_build_home(map, n, board.home_keys, board.home_key_count, board.side_key_count, key_slots);
 	input_set_keymap(map);
+	key_ab = false;
+	for (uint8_t i = 0; i < n; i++)
+		key_ab = key_ab || map[i].short_action == ACT_AB || map[i].long_action == ACT_AB;
+}
+
+bool ui_svc_ab_key(void)
+{
+	if (key_loaded)
+		return key_ab;
+	for (uint8_t i = 0; i < board.keymap_len; i++)	// not loaded yet: the board's
+		if (board.keymap[i].short_action == ACT_AB || board.keymap[i].long_action == ACT_AB)
+			return true;
+	return false;
 }
 
 static void key_load(void)
