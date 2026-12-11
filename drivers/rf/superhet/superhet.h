@@ -35,6 +35,9 @@ typedef struct {
 	bool (*tone_on)(void *chip);
 	void (*tone_key)(void *chip, bool down);
 	void (*dtmf)(void *chip, uint16_t low_hz, uint16_t high_hz);	// low 0 = stop
+	// FM transmit with the microphone off (true) or back (false): the carrier and its sub-audio stay, for a modulator
+	// outside the chip (APRS AFSK on the reference oscillator). Ignored while a tone runs
+	void (*mic_off)(void *chip, bool off);
 	// DMR: the digital set (af_gain = the AF gain the modem hears), its end, the TX words, the per-burst tune
 	void (*dmr_enter)(void *chip, uint8_t af_gain);
 	void (*dmr_leave)(void *chip);

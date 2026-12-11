@@ -211,6 +211,10 @@ void bk4819_tone_deviation(bk4819_t *dev, uint16_t scale);
 void bk4819_tone_key(bk4819_t *dev, bool down);
 // Tone off and the microphone back (TX state 0xC3FE, 0x40 as with CTCSS). No-op without a tone
 void bk4819_tone_stop(bk4819_t *dev);
+// During the TX state: the microphone ADC off (0xC3FA, the tone state with no tone generator on) or back on
+// (0xC3FE), straight from one TX state to the other as the DCS tail does. The carrier and its sub-audio stay, so
+// another source can modulate the carrier (APRS AFSK on the reference oscillator). No-op while a tone or the tail runs
+void bk4819_mic_off(bk4819_t *dev, bool off);
 // A DTMF pair during the TX state, the stock DTMF sequence (hardware-db25d.md 4.4): tone 1 at low, tone 2 at high,
 // both at the stock DTMF gain (0x70 = 0x9090), 0x40 = 0x348A, the microphone ADC off. A second start retunes; stop
 // with bk4819_tone_stop. low = 0 is a stop

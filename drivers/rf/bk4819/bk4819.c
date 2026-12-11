@@ -439,6 +439,15 @@ void bk4819_tone_stop(bk4819_t *dev)
 	dev->tone_hz = 0;
 }
 
+void bk4819_mic_off(bk4819_t *dev, bool off)
+{
+	if (dev->tone_hz != 0 || dev->tail_on) {
+		return;
+	}
+	bk4819_write(dev, BK4819_REG_TONE_CTRL, 0x0000);
+	bk4819_write(dev, BK4819_REG_ENABLES, off ? BK4819_STATE_TX_TONE : BK4819_STATE_TX_MAIN);
+}
+
 #define CSS_DETECT_DEF	0x028Fu		// the thresholds every channel set writes
 #define CSS_TAIL	0x8000u
 
