@@ -87,7 +87,8 @@ uint16_t d578uv_bt_rf_req(const uint8_t *rq, uint16_t n, bool *rf, uint8_t *out)
 uint16_t d578uv_bt_rf_due(bool rf, uint8_t *sent, uint8_t *out)
 {
 	uint8_t g = info_gen;
-	if (!rf || (g & 1u) != 0u || g == *sent || (info[0] != BT01_RF_INFO && info[0] != BT01_RF_ZONES))
+	if (!rf || (g & 1u) != 0u || g == *sent ||
+	    (info[0] != BT01_RF_INFO && info[0] != BT01_RF_ZONES && info[0] != BT01_RF_NOTE))
 		return 0;
 	__atomic_thread_fence(__ATOMIC_SEQ_CST);
 	memcpy(out, info, BT01_RF_INFO_LEN);

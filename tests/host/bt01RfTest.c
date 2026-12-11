@@ -97,12 +97,37 @@ static void zone_names(void)
 	CHECK(bt01_rf_zones_parse(f, BT01_RF_INFO_LEN, &first, out) < 0);		// a state frame
 }
 
+// The radio's message frame: the text back whole, one too long cut to fit and ended, not taken for another frame
+static void note(void)
+{
+	uint8_t f[BT01_RF_INFO_LEN];
+	char t[BT01_RF_NOTE_LEN + 1u];
+	CHECK(bt01_rf_note_frame("Radio silence off", f) == BT01_RF_INFO_LEN);
+	CHECK(f[0] == BT01_RF_NOTE && f[1] == BT01_RF_VERSION && memcmp(f + 2, "Radio silence off", 18) == 0);
+	uint8_t s = 0;
+	for (unsigned k = 0; k + 1u < BT01_RF_INFO_LEN; k++) {
+		s = (uint8_t)(s + f[k]);
+	}
+	CHECK(f[BT01_RF_INFO_LEN - 1u] == s);
+	CHECK(bt01_rf_note_parse(f, BT01_RF_INFO_LEN, t) && strcmp(t, "Radio silence off") == 0);
+	char big[100];
+	memset(big, 'Y', sizeof big - 1u);
+	big[sizeof big - 1u] = '\0';
+	bt01_rf_note_frame(big, f);
+	CHECK(bt01_rf_note_parse(f, BT01_RF_INFO_LEN, t) && strlen(t) == BT01_RF_NOTE_LEN);
+	CHECK(!bt01_rf_note_parse(f, BT01_RF_INFO_LEN - 1u, t));	// short
+	bt01_rf_info_t i = {0};
+	bt01_rf_info_frame(&i, f);
+	CHECK(!bt01_rf_note_parse(f, BT01_RF_INFO_LEN, t));		// a state frame
+}
+
 int main(void)
 {
 	round_trip();
 	not_a_frame();
 	full_names();
 	zone_names();
+	note();
 	if (failures) {
 		printf("# bt01RfTest FAILED (%d)\n", failures);
 		return 1;

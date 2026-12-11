@@ -114,6 +114,19 @@ void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now)
 		if (a != 0u)
 			(void)input_inject_action(a, (fn >> 8) != 0u ? GESTURE_LONG : GESTURE_PRESS, 0);
 	}
+	// The radio's toast, as it shows: the mic shows it too (the state frame waits its turn, the slot is one)
+	static const char *toast;
+	static char said[BT01_RF_NOTE_LEN + 1u];
+	if (ui_st.toast != toast || (toast != NULL && strncmp(toast, said, BT01_RF_NOTE_LEN) != 0)) {
+		toast = ui_st.toast;
+		said[0] = '\0';
+		if (toast != NULL) {
+			put(said, sizeof said, toast);
+			input_bt_rf_info(f, bt01_rf_note_frame(said, f));
+			last = now;
+			return;
+		}
+	}
 	if (now - last < (v->state == RS_RX ? RF_RX_MS : RF_IDLE_MS))
 		return;
 	last = now;

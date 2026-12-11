@@ -16,9 +16,12 @@
 //   mic   73 first(2) 00 ...               zone names from zone first (0-based), 23 bytes. 03 73 busy 00 sum, then
 //   radio 73 ver first(2) count names ...  BT01_RF_ZONES_N names of BT01_RF_ZONE_NAME bytes at most, padded with
 //                                          zeros, BT01_RF_INFO_LEN bytes, sum last; count 0: past the last zone
+//   radio 74 ver text ...                  the radio's own one-line message (its toast: "Radio silence off"), zero
+//                                          padded, BT01_RF_INFO_LEN bytes, sum last; once, as it shows. Not acknowledged
 #ifndef BT01_RF_H
 #define BT01_RF_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -30,6 +33,8 @@ enum { BT01_RF_GO_POS, BT01_RF_GO_HZ };
 #define BT01_RF_ZONES		0x73u
 #define BT01_RF_ZONES_N		3u	// names in one frame
 #define BT01_RF_ZONE_NAME	16u	// a name's bytes (the codeplug's name length)
+#define BT01_RF_NOTE		0x74u
+#define BT01_RF_NOTE_LEN	(BT01_RF_INFO_LEN - 3u)	// the text's bytes at most
 #define BT01_RF_VERSION		1u
 #define BT01_RF_FN_ZEROIZE	0xF0u
 #define BT01_RF_INFO_LEN	64u
@@ -133,6 +138,33 @@ static inline int bt01_rf_zones_parse(const uint8_t *f, uint16_t n, uint16_t *fi
 		names[k][BT01_RF_ZONE_NAME] = '\0';
 	}
 	return f[4];
+}
+
+// The radio's message frame: text cut to BT01_RF_NOTE_LEN
+static inline uint16_t bt01_rf_note_frame(const char *text, uint8_t out[BT01_RF_INFO_LEN])
+{
+	memset(out, 0, BT01_RF_INFO_LEN);
+	out[0] = BT01_RF_NOTE;
+	out[1] = BT01_RF_VERSION;
+	size_t n = strlen(text);
+	memcpy(out + 2, text, n < BT01_RF_NOTE_LEN ? n : BT01_RF_NOTE_LEN);
+	uint8_t s = 0;
+	for (unsigned k = 0; k + 1u < BT01_RF_INFO_LEN; k++) {
+		s = (uint8_t)(s + out[k]);
+	}
+	out[BT01_RF_INFO_LEN - 1u] = s;
+	return BT01_RF_INFO_LEN;
+}
+
+// The mic's side: the text back, zero-terminated (text holds BT01_RF_NOTE_LEN + 1), or false (not one)
+static inline bool bt01_rf_note_parse(const uint8_t *f, uint16_t n, char *text)
+{
+	if (n != BT01_RF_INFO_LEN || f[0] != BT01_RF_NOTE || f[1] != BT01_RF_VERSION) {
+		return false;
+	}
+	memcpy(text, f + 2, BT01_RF_NOTE_LEN);
+	text[BT01_RF_NOTE_LEN] = '\0';
+	return true;
 }
 
 #endif
