@@ -30,7 +30,7 @@ unconfirmed = { VIBRATE = "no source names a vibration motor or a pin for one", 
 [status]
 level = "bring-up"
 summary = """\
-Analog FM, DMR voice and data, P25 and NXDN voice, dual watch on the second receiver, transmit, saved settings and the \
+Analog FM, DMR voice and data, P25 Phase 1+2 and NXDN voice, dual watch on the second receiver, transmit, saved settings and the \
 host link work on the radio. Open: a wattmeter check of the power levels."""
 release = "testing"
 

@@ -403,7 +403,7 @@ The configured system identity still has to match; receive-only operation never 
   ([Accept invalid CRC](09-dmr.md#accept-invalid-crc)).
 - Calls to one unit and emergency are not there yet.
 - Calls on Phase 2 (TDMA) voice channels are followed and played, on radios whose firmware includes Phase 2
-  ([feature matrix](../feature-matrix.md)). The radio does not transmit on a Phase 2 voice channel yet.
+  ([feature matrix](../feature-matrix.md)). The radio transmits on Phase 1 voice channels only.
 - Scan skips these channels and dual watch doesn't take them: a trunked channel follows its system instead.
 - Explicit network/site status acquisition has also been checked on a live system in receive-only mode.
 - The editor treats a system with a blocked network ID as listen only as soon as its WACN or system ID is typed. A
