@@ -815,7 +815,8 @@ static void outputs(radio_sm_t *sm)
 	    (sm->view.p25.flags & RADIO_P25_PLAYED) != 0) {
 		green = true;
 		digital_rx = true;
-		open = radio_p25_modem_pcm();	// the modem's stream reaches the speaker through the board's path
+		// The modem's stream (or, on a Phase 2 voice channel, its voice) reaches the speaker through the board's path
+		open = radio_p25_speaker_path(sm->view.p25.p2);
 	}
 #endif
 #if CONFIG_NXDN
@@ -9714,11 +9715,25 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		one_shot_end(sm);
 		break;
 	case RREQ_DMR_TARGET:
-		dmr_set_manual(sm, (uint32_t)req->arg & DMR_ID_MAX, ((uint32_t)req->arg >> 24) & 1u, 0, true);
+		if (!busy) {
+			dmr_set_manual(sm, (uint32_t)req->arg & DMR_ID_MAX, ((uint32_t)req->arg >> 24) & 1u, 0, true);
+		}
 		break;
-	case RREQ_DMR_CONTACT: dmr_contact_request(sm, req); break;
-	case RREQ_DMR_CALL_BACK: dmr_call_back_request(sm); break;
-	case RREQ_DMR_TARGET_CLEAR: dmr_target_clear_request(sm); break;
+	case RREQ_DMR_CONTACT:
+		if (!busy) {
+			dmr_contact_request(sm, req);
+		}
+		break;
+	case RREQ_DMR_CALL_BACK:
+		if (!busy) {
+			dmr_call_back_request(sm);
+		}
+		break;
+	case RREQ_DMR_TARGET_CLEAR:
+		if (!busy) {
+			dmr_target_clear_request(sm);
+		}
+		break;
 	case RREQ_DMR_TS: dmr_set_timeslot(sm, req->arg, busy); break;
 	case RREQ_DMR_CC: dmr_cc_request(sm, req, busy); break;
 #if CONFIG_SFR

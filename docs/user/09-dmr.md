@@ -69,6 +69,8 @@ A talk target has three lifetimes.
 A permanent talk target must be a contact in the codeplug. A typed number is used for now only. The radio shows
 "Not a stored contact: for now only".
 
+The talk target cannot be changed while transmitting. Release **PTT** before choosing the target for the next over.
+
 ### The talk target picker
 
 Press **Talk target** on a DMR channel (or **\***, **8**). The picker lists, in order:
@@ -289,7 +291,8 @@ privacy is a fixed scrambling of the voice. It keeps casual listeners out but is
 been checked against another radio yet ([Radio reference](23-radios.md)).
 
 - The radio plays an encrypted call only when it has the matching key. Without the key the call shows as
-  "Encrypted: not played".
+  "Encrypted: not played". A call counts as encrypted only by its privacy setting or privacy header: a clear call
+  through a repeater that sends reverse channel signaling plays normally.
 - On builds with AES-256 enabled, the radio can play a call when it receives the opening privacy header and has the matching AES key. AES transmissions repeat the message indicator during the call for receivers joining late.
 - Text messages and other data follow the key too. With an 8-bit key they are scrambled the same way, and the
   radio reads scrambled data sent with its key. Messages in the **ETSI short** format can't be scrambled, so they
@@ -308,6 +311,8 @@ Add each traffic key with its on-air PI key ID (0–255). **Generate** fills the
 digits from your browser; use it rather than typing a key, since typed keys tend to be weak. **Show AES keys**
 shows the digits. On the channel, choose **DMR AES-256**, select the system and PI key ID, then write the codeplug
 to the radio. Both radios must have the same key bytes and ID. The system and channel must both allow transmit.
+
+Reception accepts AES-256 PI algorithm IDs **0x25** and **0x05** with that key ID. Transmissions use **0x25**.
 
 On the handset, open the DMR channel editor and press **OK** on **AES key** to cycle through the provisioned
 system number/key ID pairs. **None** removes channel AES. Save the channel to keep the choice across restarts.
@@ -445,6 +450,9 @@ When a Tier III private call rings, you can release **PTT** while the other pers
 the call while **PTT** is released, press it again to speak. The screen shows **Calling** while the
 other radio rings. Press **Back** to cancel the pending call.
 
+On a busy Tier III system, a call request may go out just before the access timer runs out. The radio still waits
+through that request's full reply window before reporting a timeout.
+
 For an incoming private call, the radio beeps every two seconds and shows who is calling. Press **Back** to
 reject or **PTT** to answer. Release it, then
 press again to speak once the system grants the call.
@@ -490,6 +498,9 @@ Select the channel. Home shows the system's name and what the radio is doing the
 | Fallback | No control channel found: on the fallback channel |
 | System not set up | The channel's system is missing, has no control channel or lacks its key. The channel is receive only |
 
+If none of the six registration requests gets an answer, or if the registration timer expires first, the radio
+resumes searching for a control channel.
+
 If PTT says **Unknown channel N**, the system granted your call on channel N and the system's channel list doesn't
 have it. Add channel N with its frequencies; on a site with one carrier, give the control channel the number N. The
 number is the one the control channel sends. A site tool or scanner that counts each timeslot as a channel shows
@@ -497,8 +508,9 @@ number is the one the control channel sends. A site tool or scanner that counts 
 
 Hold **PTT**: the radio asks the system for a channel and talks once the system grants it. When the system refuses or
 doesn't answer, PTT is refused, and the screen says why: no control channel, another system heard, not registered yet,
-denied by the system, or no answer. The talk target is the channel's contact, or one you pick as on any DMR channel
-([Choosing a talk target](#choosing-a-talk-target)).
+denied by the system, or no answer. If the system temporarily bars the request, the radio picks a later slot at
+random to spread waiting radios across slots. The talk target is the channel's contact, or one you pick as on any
+DMR channel ([Choosing a talk target](#choosing-a-talk-target)).
 
 Zone and channel lists name a trunked channel's system where the frequency would be. A channel whose system isn't set
 up is dimmed, and channel stepping passes it. Scan passes trunked channels by.

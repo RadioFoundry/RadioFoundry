@@ -101,6 +101,8 @@ static struct {
 	bool any_seen;
 	uint32_t slots_ms;	// last burst whose sync gave its slot number (TS1 / TS2 / BS), our CC
 	bool slots_seen;
+	uint32_t slot_rx_ms;	// last burst of ours with a known slot, sync or inherited: SFR start timing
+	bool slot_rx_seen;
 #if CONFIG_SFR
 	sfrDedup_t sfr_dd;	// SFR user, both copies heard: the voice burst last taken, of either copy
 #endif
@@ -430,10 +432,14 @@ static bool cc_known(const dmr_burst_t *b)
 	return !(b->kind == DMR_BURST_VOICE && (b->voice_index % 6 == 0 || !b->crc_ok));
 }
 
-// The slot number is only known through a repeater (CACH) or from the TDMA direct mode sync
+// The slot number is known through a repeater (CACH), from TDMA direct mode sync, or for that superframe's
+// follow-on voice bursts whose slot timing came from its sync
 static bool ts_known(const dmr_burst_t *b)
 {
-	return b->ts != 0 && (s.cfg.rmo || b->sync == DMR_SYNC_BS || b->sync == DMR_SYNC_TS1 || b->sync == DMR_SYNC_TS2);
+	return b->ts != 0 &&
+	       (s.cfg.rmo || b->sync == DMR_SYNC_BS || b->sync == DMR_SYNC_TS1 || b->sync == DMR_SYNC_TS2 ||
+		(b->kind == DMR_BURST_VOICE && b->sync == DMR_SYNC_NONE &&
+		 !elapsed(s.now, s.slots_ms, s.slots_seen, 6 * VOICE_PERIOD_MS)));
 }
 
 // A burst of the talker's own copy, not the repeat. TS framing: the slot is in the sync, and the modem numbers the
@@ -458,7 +464,7 @@ static bool sfr_direct(const dmr_burst_t *b)
 static dmr_timing_t dmo_timing(uint32_t now, uint32_t align_ms)
 {
 	if (sfr_user())
-		return elapsed(now, s.slots_ms, s.slots_seen, DMR_CALL_ALIGN_MS) ? DMR_TIMING_OWN : DMR_TIMING_ALIGNED;
+		return elapsed(now, s.slot_rx_ms, s.slot_rx_seen, DMR_CALL_ALIGN_MS) ? DMR_TIMING_OWN : DMR_TIMING_ALIGNED;
 	return elapsed(now, s.last_activity_ms, s.activity_seen, align_ms) ? DMR_TIMING_OWN : DMR_TIMING_ALIGNED;
 }
 
@@ -837,8 +843,8 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	s.last_voice_ms = now;
 	s.last_voice_slot = slot;
 
-	// The PI bit is in the EMB: one that failed its check says nothing
-	bool enc = (b->pi && b->crc_ok) || (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
+	// Not the EMB PI bit: that is the pre-emption and power control indicator (a reverse channel), not privacy
+	bool enc = (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
 
 	if (enc && !s.view.caller.encrypted) {
 		s.view.caller.encrypted = true;
@@ -912,7 +918,7 @@ static void dual_flush(void)
 // A voice burst of the call to play. Encrypted voice can't be checked (the FEC is over the scrambled bits): played
 static void dual_take(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
-	bool enc = (b->pi && b->crc_ok) || (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
+	bool enc = (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
 	uint8_t bad = enc ? 0 : frames_bad(b->payload);
 
 	if (bad == 0 && s.vq_n == 0) {
@@ -1183,9 +1189,14 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		return;
 	bool slot_known = ts_known(b);
 
-	if (slot_known && b->sync != DMR_SYNC_MS) {
+	// Only a sync renews the slot numbers, so sync-less bursts inherit them for one superframe and no longer
+	if (slot_known && b->sync != DMR_SYNC_MS && b->sync != DMR_SYNC_NONE) {
 		s.slots_ms = now;
 		s.slots_seen = true;
+	}
+	if (slot_known && b->sync != DMR_SYNC_MS) {
+		s.slot_rx_ms = now;
+		s.slot_rx_seen = true;
 	}
 	// An SFR user hearing only the repeat drops the talker's own copy; one hearing both takes either slot
 	if (sfr_user() && !sfr_both() && sfr_direct(b)) {
@@ -1193,10 +1204,14 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		TR_WHAT('s');
 		return;
 	}
-	bool other_slot = !sfr_user() && !s.cfg.listen.both_ts && slot_known && b->ts != s.cfg.ts;
+	// Once a call is active, slot-counter parity is its physical slot. Some modems relabel that slot mid-call (#509).
+	bool have_call_phase = s.rx != RXC_NONE && s.rx_voice_heard && slot != 0 && s.last_voice_slot != 0;
+	bool other_slot = have_call_phase
+		? ((slot - s.last_voice_slot) & 1u) != 0
+		: (!sfr_user() && !s.cfg.listen.both_ts && slot_known && b->ts != s.cfg.ts) ||
+			  (s.rx != RXC_NONE && b->ts != 0 && s.call_ts != 0 && b->ts != s.call_ts);
 
-	if (!sfr_both() &&
-	    (other_slot || (s.rx != RXC_NONE && b->ts != 0 && s.call_ts != 0 && b->ts != s.call_ts))) {
+	if (!sfr_both() && other_slot) {
 		stats.rx_ts_dropped++;
 		TR_WHAT('s');
 		return;
@@ -2112,11 +2127,13 @@ static void tx_poll(uint32_t now)
 
 // --- Events (consumer) ---
 
-// The reverse channel (ETSI TS 102 361-4 6.4.14, 6.4.15.2): while our voice goes out, a cease command or cease request
-// heard twice within DMR_CALL_RC_CONFIRM_MS ends the over after burst F with a terminator (tx_fill's stop_req), and
-// PTT must be released before the next. Twice, because a voice burst F's null fragment passes the 7-bit CRC once in
-// 128; the site repeats it every 360 ms. A request is always accepted. Power commands are only counted: the radio
-// keeps the power it was set to
+// The reverse channel (ETSI TS 102 361-2 6.3; TS 102 361-4 6.4.14, 6.4.15.2): while our voice goes out, a cease command
+// or cease request ends the over after burst F with a terminator (tx_fill's stop_req), and PTT must be released before
+// the next. A dedicated RC burst (BPTC, CRC-7 and color code checked) is obeyed the first time: the sender may send it
+// only once (-2 6.3.5). One embedded in a voice burst F is checked by its 7-bit CRC alone, which an ordinary burst F's
+// null fragment passes once in 128, so it needs a second within DMR_CALL_RC_CONFIRM_MS; the site repeats it every
+// 360 ms. A cease request is handled like a cease command, under the same rule. Power commands are only counted:
+// the radio keeps the power it was set to
 static void rc_heard(uint32_t arg, uint32_t now)
 {
 	int c = dmrFecRcInfoDecode((uint16_t)(arg & 0x7FFu));
@@ -2129,7 +2146,9 @@ static void rc_heard(uint32_t arg, uint32_t now)
 	stats.rc_last = (uint8_t)c;
 	if ((c != DMR_RC_CEASE && c != DMR_RC_CEASE_REQUEST) || s.tx != TX_ON || s.stop_req)
 		return;
-	if (s.rc_cease_ms != 0 && (uint32_t)(now - s.rc_cease_ms) <= DMR_CALL_RC_CONFIRM_MS) {
+	bool embedded = ((arg >> 16) & DMR_RC_EMBEDDED) != 0;
+
+	if (!embedded || (s.rc_cease_ms != 0 && (uint32_t)(now - s.rc_cease_ms) <= DMR_CALL_RC_CONFIRM_MS)) {
 		s.stop_req = true;
 		s.ceased = true;
 		stats.rc_ceased++;

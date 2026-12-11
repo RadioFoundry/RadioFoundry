@@ -50,6 +50,7 @@ typedef struct {
 	uint8_t qn;
 	uint8_t taken;		// frames in the transmission under way
 	uint32_t rf_next_ms;	// no transmission before
+	bool rf_wait;		// the last try was busy or failed: wait for rf_next_ms
 	uint8_t tones[TONES_BYTES];
 	struct {
 		bool active;

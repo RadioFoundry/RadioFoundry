@@ -127,7 +127,7 @@ typedef struct {
 	uint16_t fade_ms;		// 0 = DMR_CALL_FADE_MS
 	uint8_t tx_fid;			// voice LC FID (privacy schemes: 0x10)
 	uint8_t tx_svc;			// voice LC service options (privacy bit, emergency, priority)
-	dmr_privacy_fn privacy;		// NULL = none: bursts with PI set are not played
+	dmr_privacy_fn privacy;		// NULL = none: calls with the privacy service option and no PI header are not played
 	void *privacy_ctx;
 	dmr_crypt_fn crypt;		// NULL = none: calls with a PI header are not played
 	void *crypt_ctx;
@@ -328,7 +328,7 @@ typedef struct {
 	uint32_t rx_term_dropped;	// late-entry starts refused: the call a terminator just ended (its late reports)
 	uint32_t rx_private_calls;	// rx_calls that were private (FLCO 3), to us or not
 	uint32_t rx_emergency_calls;	// rx_calls with the emergency service option
-	uint32_t rx_encrypted_calls;	// rx_calls marked private by the service options, PI or a PI header
+	uint32_t rx_encrypted_calls;	// rx_calls marked private by the service options or a PI header
 	uint32_t rx_pi_headers;		// PI headers with a good CRC on our call's slot
 	uint32_t tx_pi_headers;		// PI headers sent (encrypted overs, tx_crypt_alg)
 	uint32_t rx_alias_complete;	// talker aliases completed

@@ -303,7 +303,7 @@ embedded LC fragments correctly is unverified; follow the datasheet.
 | 21:20 | cach_lcss | CACH LCSS |
 | 19 | current_rx_slot | slot number |
 | 18 | save_soft_finish | soft information stored |
-| 17 | pi | privacy indicator of the received voice burst |
+| 17 | pi | EMB PI of the received voice burst: the pre-emption and power control indicator (a reverse channel), not privacy |
 | 16:15 | lcss | voice burst LCSS |
 | 14:12 | current_voice_burst | voice burst number, **1–6 = A–F** (0 when not voice) |
 | 11:8 | data_type | slot type data type |
@@ -1118,7 +1118,9 @@ output. Whether 4FSK reaches it whole (de-emphasis, the band's edges, the level)
 | Undo | Mask, band and coefficient back; TXRX 0, WORK_MODE 0x80 then 0x6E, LAYER2_CONTROL 0xC0, TXRX 0xC00000 then 0. A mode change before the undo leaves the band and coefficient to the next FM entry and puts back only the mask (only power-on writes it otherwise) |
 
 FM playback off keeps the copy off the speaker (hal_air.h rule 1); in DMR the speaker carries the codec's PCM.
-`hrc_baseband` reports 8000 Hz, one channel, 0-3000 Hz, counts per kHz unknown (10.4).
+`hrc_baseband` reports 8000 Hz, one channel, 0-2650 Hz (the -3 dB edge through the RF chip), counts per kHz unknown
+(10.4). A board that measured its copy gives its own (`HRC_BASEBAND`, the hook `copy`) with its inverse (`rx_eq`) and the
+wider edge it reaches.
 
 ### 10.2 Transmit: the physical layer
 

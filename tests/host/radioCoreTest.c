@@ -20,6 +20,7 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #include "radio/tones.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
+#include "dmr/fec/dmrFec.h"
 #include "dmr/ambe/ambeVoice.h"
 #include "sim/dmr_sim_modem.h"
 #include "radio/radio_hotspot.h"
@@ -198,11 +199,17 @@ static void v_reset(void) {}
 static void v_encode(const int16_t *pcm, uint8_t *bits) { (void)pcm; memset(bits, 0, VOCODER_BITS); }
 // Each frame the decoder is given, to a test that looks (the NXDN voice path's check)
 static void (*v_decode_hook)(const uint8_t *bits);
+#ifdef HAL_VOCODER_DECODE_BYTES
+static uint64_t lend_mem[HAL_VOCODER_LEND_BYTES / 8];
+#endif
 static void v_decode(const uint8_t *bits, int16_t *pcm)
 {
 	if (v_decode_hook != NULL) {
 		v_decode_hook(bits);
 	}
+#ifdef HAL_VOCODER_DECODE_BYTES
+	memset(lend_mem, 0xA5, HAL_VOCODER_DECODE_BYTES);	// the decoder's part of the lent memory is its own again
+#endif
 	memset(pcm, 0, VOCODER_FRAME_SAMPLES * 2);
 }
 static uint32_t v_options(void) { return VOCODER_OPT_NOISE_REDUCTION | VOCODER_OPT_TONE_FRAMES | VOCODER_OPT_AGC; }
@@ -214,7 +221,9 @@ static uint32_t lends;
 #ifdef HAL_VOCODER_LEND_BYTES
 // As the HR_C7000 platform's: the codec's memory lent while no DMR voice runs (P25 runs in it)
 #define LENDS	1u		// what a P25 start borrows
+#ifndef HAL_VOCODER_DECODE_BYTES
 static uint64_t lend_mem[HAL_VOCODER_LEND_BYTES / 8];
+#endif
 static void *v_lend(size_t *len)
 {
 	lends++;
@@ -339,6 +348,10 @@ static struct {
 enum { SITE_ANS_ACCEPT, SITE_ANS_DENY, SITE_ANS_NONE, SITE_ANS_QUEUE };
 static void site_chunk(uint8_t *syms);
 static void site_inbound(const uint8_t *syms, uint16_t n, bool last);
+#if CONFIG_P25_PHASE2
+static uint32_t p2_hz;			// a Phase 2 (TDMA) carrier of the site on air there, 0 none (test_p25_phase2)
+static void p2_syms(uint8_t *syms, uint16_t n);
+#endif
 #endif
 
 static bool far_carrier;	// a carrier on far_hz without the far radio (test_scan_every_mode: FM, or DMR's bursts)
@@ -372,6 +385,19 @@ static void air_step1(uint8_t i)
 #if CONFIG_P25_TRUNK
 	if (i == 0 && !p->on && site.on && (hw.rx_hz == site.cc_hz || hw.rx_hz != site.voice_hz || !far->on)) {
 		uint8_t syms[AIR_CHUNK / 4];
+		bool was = site.on;
+#if CONFIG_P25_PHASE2
+		if (p2_hz != 0 && hw.rx_hz == p2_hz) {
+			// 6000 symbols/s: 180 a period, in two chunks
+			for (int h = 0; h < 2; h++) {
+				p2_syms(syms, 90);
+				site.on = false;
+				air_deliver(p, syms, 90);
+				site.on = was;
+			}
+			return;
+		}
+#endif
 		if (hw.rx_hz == site.cc_hz) {
 			site_chunk(syms);
 		} else {
@@ -382,7 +408,6 @@ static void air_step1(uint8_t i)
 				syms[k] = (uint8_t)air_rng;
 			}
 		}
-		bool was = site.on;
 		site.on = false;	// (past air_deliver's filter)
 		air_deliver(p, syms, AIR_CHUNK);
 		site.on = was;
@@ -438,18 +463,26 @@ static void air_step1(uint8_t i)
 // 2400 symbols/s (NXDN at 4800 bit/s): what air_fit2400 says for each provider (a provider that transmits a profile
 // only, or receives it only)
 static uint32_t air_fit4800 = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
+static uint32_t air_fit6000;		// 6000 symbols/s (P25 Phase 2): none, unless a test says
 static uint32_t air_fit2400[2] = { AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT, AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT };
 static uint32_t air_fit(uint8_t i, const air_profile_t *pr)
 {
 	if (air_nofit) {
 		return 0;
 	}
-	return pr->sym_rate == 4800 ? air_fit4800 : pr->sym_rate == 2400 ? air_fit2400[i] : 0;
+	return pr->sym_rate == 4800 ? air_fit4800 : pr->sym_rate == 2400 ? air_fit2400[i] :
+	       pr->sym_rate == 6000 && i == 0 ? air_fit6000 : 0;
 }
+static uint8_t air_open_fails;		// this many opens fail first
 static bool air_open(uint8_t i, air_event_cb_t cb, void *ctx)
 {
 	fake_air_t *p = &fair[i];
 	uint32_t opens = p->opens, closes = p->closes;
+
+	if (air_open_fails != 0) {
+		air_open_fails--;
+		return false;
+	}
 	memset(p, 0, sizeof(*p));
 	p->opens = opens + 1;
 	p->closes = closes;
@@ -3664,6 +3697,33 @@ static void test_dmr_voice_features(void)
 	const radio_dmr_view_t *d = &sm.view.dmr;
 	dmr_lc_t l;
 
+	// The talk target is fixed for an over: every target change is refused until PTT is released
+	dmr_start(true);
+	hear_call(false, 9996543, 9995555, 2, 1, true);
+	req(RREQ_REPLY_CANCEL, 0);
+	req(RREQ_DMR_TARGET, 3100);
+	run(20);
+	unsigned first = sim.air_count;
+	req(RREQ_PTT, 1);
+	run(600);
+	CHECK(sm.view.state == RS_TX && d->call.dst == 3100 && d->call.group);
+	req(RREQ_DMR_TARGET, 9);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 3100 && d->call.dst == 3100);
+	req(RREQ_DMR_CONTACT, 2);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 3100 && d->call.dst == 3100);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 3100 && d->call.dst == 3100);
+	req(RREQ_DMR_CALL_BACK, 0);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 3100 && d->call.dst == 3100);
+	air_lc(first, &l);
+	CHECK(sim.air[first].kind == DMR_BURST_VOICE_LC_HEADER && l.dst == 3100);
+	req(RREQ_PTT, 0);
+	run(1000);
+
 	// A typed private ID: PTT calls it, its name comes from the DMR ID database (cut to the name field)
 	dmr_start(true);
 	CHECK(!d->target_manual && !d->alias_tx && !d->privacy);
@@ -3671,7 +3731,7 @@ static void test_dmr_voice_features(void)
 	run(20);
 	CHECK(d->target_manual && d->target_id == 9995555 && d->target_private);
 	CHECK(strcmp(d->target_name, "QD9XYZ Robert Lo") == 0);
-	unsigned first = sim.air_count;
+	first = sim.air_count;
 	tx_once();
 	air_lc(first, &l);
 	CHECK(sim.air[first].kind == DMR_BURST_VOICE_LC_HEADER && l.flco == DMR_FLCO_UNIT_VOICE && l.dst == 9995555 &&
@@ -3865,6 +3925,50 @@ static void test_dmr_voice_features(void)
 			      ((uint32_t)sim.air[i].payload[5] << 8) | sim.air[i].payload[6];
 		}
 	CHECK(pi && mi1 != 0);
+	// The configured channel receives AES through the DMR stack too, with P25/NXDN built or absent. Replay its
+	// protected PI and voice as another station; the vocoder must get decrypted frames rather than lost frames.
+	uint8_t rx_lc[9];
+	l.src = 9991234;
+	dmr_lc_pack(&l, rx_lc);
+	aud.feed = true;
+	for (unsigned short_alg = 0; short_alg < 2; short_alg++) {
+		burst_lc(rx_lc, 2, false);
+		run(60);
+		dmr_call_stats_t rx0, rx1;
+		ambe_voice_stats_t voice0, voice1;
+		dmr_call_get_stats(&rx0);
+		ambeVoiceGetStats(&voice0);
+		unsigned rx_bursts = 0;
+		for (unsigned i = first; i < sim.air_count; i++) {
+			const sim_air_t *a = &sim.air[i];
+			if (a->kind != DMR_BURST_PI_HEADER && a->kind != DMR_BURST_VOICE)
+				continue;
+			dmr_burst_t b = { .kind = a->kind, .voice_index = a->voice_index, .sync = DMR_SYNC_MS,
+				.cc = 2, .crc_ok = true, .in_step = true, .len = a->len };
+			memcpy(b.payload, a->payload, a->len);
+			if (short_alg && b.kind == DMR_BURST_PI_HEADER) {
+				b.payload[0] = 0x05;
+				uint16_t crc = (uint16_t)(dmr_crc_ccitt(b.payload, 10) ^ DMR_CRC_MASK_PI);
+				b.payload[10] = (uint8_t)(crc >> 8);
+				b.payload[11] = (uint8_t)crc;
+			}
+			sim_rx(&b);
+			run(60);
+			rx_bursts += a->kind == DMR_BURST_VOICE;
+		}
+		dmr_call_get_stats(&rx1);
+		ambeVoiceGetStats(&voice1);
+		CHECK(sm.view.ch.mode == RADIO_MODE_DMR && d->state == RDMR_RX && d->call.encrypted);
+		CHECK(dmr_call_view()->caller.pi_alg == (short_alg ? 0x05 : 0x25));
+		CHECK(d->call.pi_header && rx1.rx_pi_headers == rx0.rx_pi_headers + 1);
+		CHECK(rx_bursts > 0 && rx1.rx_voice_bursts == rx0.rx_voice_bursts + rx_bursts);
+		CHECK(rx1.rx_enc_dropped == rx0.rx_enc_dropped);
+		CHECK(voice1.rx_in == voice0.rx_in + rx_bursts * 3 && voice1.rx_frames > voice0.rx_frames);
+		CHECK(voice1.rx_bad == voice0.rx_bad);
+		burst_lc(rx_lc, 2, true);
+		run(100);
+	}
+	aud.feed = false;
 	// The next over's MI is the word after the last superframe the first sent: its positions follow on
 	unsigned sfs = 0;
 	for (unsigned i = first; i < sim.air_count; i++)
@@ -8754,6 +8858,27 @@ static void test_p25_trunk(void)
 	site.iden2 = false;
 	run(1500);
 	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
+	CHECK(v->p2 == RADIO_P25_P2_NONE);
+
+	// A wanted call on a TDMA (Phase 2) voice channel: not followed, and the screen says why while its grants come
+	stored_trunk.iden_set |= 1u << 3;
+	stored_trunk.iden[3] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_TDMA, .slots = 2 };
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->p2 == RADIO_P25_P2_NONE);
+	site.grant_tg = 201;
+	site.grant_ch = 0x300A;
+	run(1000);
+	CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && v->p2 == RADIO_P25_P2_NOT_BUILT);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.refused=2\np25t.refused_tg=201\n") != NULL && strstr(buf, "p25t.follows=0\n") != NULL);
+	// Another talk group's Phase 2 call is not ours: no notice once ours ends
+	site.grant_tg = 300;
+	run(3500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->p2 == RADIO_P25_P2_NONE);
+	site.grant_tg = 0;
+	stored_trunk.iden_set &= (uint16_t)~(1u << 3);
 
 	// The primary goes quiet and the site moves to its other control channel (programmed by number): found
 	site.cc_hz = TS_CC2;
@@ -8793,6 +8918,319 @@ static void test_p25_trunk(void)
 	far_stop();
 	site.on = false;
 }
+
+#if CONFIG_P25_PHASE2
+// ---- P25 Phase 2 (docs/spec/p25-phase2.md 7.2): a TDMA carrier of the site on p2_hz, a call on one of its slots ----
+#include "p25/p25p2.h"
+#include "p25/p25_tsbk.h"
+#include "air/air_syms.h"
+#include "fec/rs63.h"
+#include "dmr/ambe/ambeFec.h"
+
+#define TS_P2		451150000u	// identifier 3 (TDMA, two slots): channels 0x3018 (slot 0) and 0x3019 (slot 1)
+
+// What the slot followed carries, superframe by superframe (the other slot idles)
+enum { P2_IDLE, P2_PTT, P2_V4, P2_V2, P2_ACTIVE, P2_END };
+static struct {
+	uint64_t seed;
+	uint8_t slot;			// the call's slot
+	uint8_t algid;			// the call's: clear, or encrypted
+	uint16_t sfs;			// superframes of voice to send, then the end; 0: idle
+	uint16_t sf_n;			// superframes of the call sent
+	uint32_t sf;			// superframes sent
+	uint8_t pos;			// the next burst's place in its superframe
+	uint8_t burst[P25P2_BURST_BYTES];
+	uint16_t at;			// symbols of burst sent
+	uint8_t ess[P25P2_ESS_HEX + P25P2_ESS_PAR], ess_n;
+	uint32_t rng;
+	uint16_t frames;		// voice frames sent
+} p2s;
+
+static uint8_t p2_rand(void)
+{
+	p2s.rng ^= p2s.rng << 13;
+	p2s.rng ^= p2s.rng >> 17;
+	p2s.rng ^= p2s.rng << 5;
+	return (uint8_t)p2s.rng;
+}
+
+// A call on slot `slot` for `sfs` superframes from the next one, with the system's seed
+static void p2_call(uint8_t slot, uint8_t algid, uint16_t sfs)
+{
+	uint8_t info[12] = { algid, 0x12, 0x34 };
+
+	p2s.slot = slot;
+	p2s.algid = algid;
+	p2s.sfs = sfs;
+	p2s.sf_n = 0;
+	p2s.ess_n = 0;
+	for (int h = 0; h < 16; h++) {
+		p2s.ess[h] = 0;
+		for (int b = 0; b < 6; b++)
+			p2s.ess[h] = (uint8_t)(p2s.ess[h] << 1 | ((info[(h * 6 + b) / 8] >> (7 - (h * 6 + b) % 8)) & 1));
+	}
+	fec_rs63_encode(FEC_RS_44_16_29, p2s.ess);
+}
+
+// The MAC PDU of a signaling burst
+static void p2_pdu(uint8_t *pdu, uint8_t type)
+{
+	memset(pdu, 0, P25P2_PDU_BYTES);
+	if (type == P2_PTT) {
+		pdu[0] = P25P2_MAC_PTT << 5 | 1 << 2;
+		pdu[10] = p2s.algid;
+		pdu[13] = 0;
+		pdu[14] = (uint8_t)(1001 >> 8);
+		pdu[15] = (uint8_t)1001;
+		pdu[17] = 201;
+	} else if (type == P2_ACTIVE) {
+		pdu[0] = P25P2_MAC_ACTIVE << 5;
+		pdu[1] = P25P2_MSG_GRP_VCU;
+		pdu[2] = p2s.algid != P25_ALGID_CLEAR ? P25_SVC_PROTECTED : 0;
+		pdu[4] = 201;
+		pdu[6] = (uint8_t)(1001 >> 8);
+		pdu[7] = (uint8_t)1001;
+	} else if (type == P2_END) {
+		pdu[0] = P25P2_MAC_END_PTT << 5 | P25P2_OFFSET_NONE << 2;
+		pdu[2] = (uint8_t)(TS_NAC >> 8);
+		pdu[3] = (uint8_t)TS_NAC;
+		memset(pdu + 13, 0xFF, 3);
+		pdu[17] = 201;
+	} else {
+		pdu[0] = P25P2_MAC_IDLE << 5 | P25P2_OFFSET_NONE << 2;
+	}
+}
+
+// The burst at place pos: its content, then the ISCH halves at both ends
+static void p2_burst(uint8_t pos)
+{
+	static const uint8_t first[6] = { P2_PTT, P2_PTT, P2_V4, P2_V4, P2_V4, P2_ACTIVE };
+	static const uint8_t voice[6] = { P2_V4, P2_V4, P2_V4, P2_V2, P2_V4, P2_ACTIVE };
+	static const uint8_t last[6] = { P2_V4, P2_V4, P2_V2, P2_END, P2_END, P2_IDLE };
+	uint8_t *b = p2s.burst, type = P2_IDLE;
+	bool sacch = pos >= 10;
+
+	for (int i = 0; i < P25P2_BURST_BYTES; i++)
+		b[i] = p2_rand();
+	if (p25p2_lch_of(pos) == p2s.slot && p2s.sfs != 0) {
+		// The burst's index among the slot's six: SACCH last
+		uint8_t n = sacch ? 5 : (uint8_t)(pos / 2);
+		type = p2s.sf_n == 0 ? first[n] : p2s.sf_n < p2s.sfs ? voice[n] : last[n];
+	}
+	if (type == P2_V4 || type == P2_V2) {
+		for (uint8_t n = 0; n < (type == P2_V4 ? 4 : 2); n++) {
+			uint8_t bits[49], frame[P25P2_VOICE_BYTES];
+
+			for (int i = 0; i < 49; i++)
+				bits[i] = p2_rand() & 1u;
+			ambeFecEncode(bits, frame);
+			p25p2_voice_put(b, n, frame);
+			p2s.frames++;
+		}
+		if (type == P2_V4) {
+			p25p2_ess_b_put(b, p2s.ess + P25P2_ESS_B_HEX * (p2s.ess_n & 3));
+			p2s.ess_n++;
+		} else {
+			p25p2_ess_a_put(b, p2s.ess + P25P2_ESS_HEX);
+			p2s.ess_n = 0;
+		}
+		p25p2_scramble(b, p2s.seed, pos, false);
+		p25p2_duid_put(b, type == P2_V4 ? P25P2_DUID_4V : P25P2_DUID_2V);
+	} else {
+		uint8_t pdu[P25P2_PDU_BYTES];
+		bool scramble = type != P2_IDLE && type != P2_END;	// the end and the idle slot go out clear
+
+		p2_pdu(pdu, type);
+		p25p2_pdu_crc_set(pdu, !sacch);
+		p25p2_oemi_encode(b, !sacch, pdu);
+		if (!sacch)
+			for (uint16_t i = 0; i < 21; i++)
+				air_sym_put(b, (uint16_t)(79 + i), (uint8_t)(P25P2_S_OEMI_SYNC >> (40 - 2 * i)));
+		if (scramble)
+			p25p2_scramble(b, p2s.seed, pos, !sacch);
+		p25p2_duid_put(b, sacch ? (scramble ? P25P2_DUID_SACCH_S : P25P2_DUID_SACCH) :
+					 (scramble ? P25P2_DUID_FACCH_S : P25P2_DUID_FACCH));
+	}
+	// The ISCH ahead of this burst (its second half) and ahead of the next (its first): an I-ISCH ahead of bursts 0,
+	// 1, 4, 5, 8 and 9, else the S-ISCH
+	for (int k = 0; k < 2; k++) {
+		uint8_t at = (uint8_t)((pos + k) % P25P2_SF_BURSTS);
+		uint32_t sf = p2s.sf + (pos + k) / P25P2_SF_BURSTS;
+		uint64_t w = P25P2_S_ISCH;
+
+		if (at == 0 || at == 1 || at == 4 || at == 5 || at == 8 || at == 9)
+			w = p25p2_isch_encode((uint16_t)((at & 3) << 5 | (at / 4) << 3 | (sf & 3)));
+		for (int i = 0; i < 10; i++) {
+			if (k == 0)
+				air_sym_put(b, (uint16_t)i, (uint8_t)(w >> (18 - 2 * i)));
+			else
+				air_sym_put(b, (uint16_t)(170 + i), (uint8_t)(w >> (38 - 2 * i)));
+		}
+	}
+}
+
+static void p2_syms(uint8_t *syms, uint16_t n)
+{
+	for (uint16_t i = 0; i < n; i++) {
+		if (p2s.at == 0)
+			p2_burst(p2s.pos);
+		air_sym_put(syms, i, air_sym_get(p2s.burst, p2s.at));
+		if (++p2s.at == P25P2_BURST_SYMS) {
+			p2s.at = 0;
+			if (++p2s.pos == P25P2_SF_BURSTS) {
+				p2s.pos = 0;
+				p2s.sf++;
+				if (p2s.sfs != 0 && ++p2s.sf_n > p2s.sfs)
+					p2s.sfs = 0;	// the call's end went out: idle
+			}
+		}
+	}
+}
+
+static void test_p25_phase2(void)
+{
+	static char buf[4096];
+	const radio_p25_view_t *v = &sm.view.p25;
+	radio_p25_stats_t st;
+	ambe_voice_stats_t as;
+
+	setup_codeplug_p25();
+	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, true, 2);
+	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+	chans[3].system = 0;
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.unit_id = 4321;
+	stored_trunk.ctl_count = 1;
+	stored_trunk.ctl[0] = (p25_ctl_t){ .chan = 0x1001, .rx_hz = TS_CC1 };
+	stored_trunk.ctl_site[0] = 7;
+	stored_trunk.iden_set = 1u << 1 | 1u << 3;
+	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_FDMA };
+	stored_trunk.iden[3] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_TDMA, .slots = 2 };
+	stored_trunk.talk_group = 201;
+	memset(&site, 0, sizeof site);
+	site.cc_hz = TS_CC1;
+	site.voice_hz = TS_VOICE;
+	site.on = true;
+	memset(&p2s, 0, sizeof p2s);
+	p2s.rng = 0x2F2F2F;
+	p2s.seed = p25p2_seed(TS_WACN, TS_SYSID, TS_NAC);
+	p2_hz = TS_P2;
+	air_fit6000 = AIR_FIT_RX | AIR_FIT_SOFT;
+	codec_present = true;
+	start();
+	p25_defaults();
+	aud.feed = true;
+
+	// The board receives Phase 2 and plays the DMR vocoder's frames: it follows
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && hw.rx_hz == TS_CC1 && v->p2 == RADIO_P25_P2_NONE);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.tdma_rx=1\np25t.slot=255\np25t.p2_why=0\n") != NULL);
+
+	// A grant for our talk group on slot 0 of the TDMA carrier: the slot's receiver plays the call, then back
+	radio_p25_reset_stats();
+	ambeVoiceResetStats();
+	p2_call(0, P25_ALGID_CLEAR, 12);
+	site.grant_tg = 201;
+	site.grant_ch = 0x3018;
+	run(1500);
+	CHECK(hw.rx_hz == TS_P2 && v->trunk == RADIO_P25_TRUNK_VOICE && sm.view.state == RS_RX);
+	CHECK((v->flags & RADIO_P25_PLAYED) && !(v->flags & RADIO_P25_ENC) && v->dst == 201 && v->src == 1001);
+	CHECK(v->p2 == RADIO_P25_P2_FOLLOWING && hw.led[LED_GREEN]);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.slot=0\np25t.p2_why=4\n") != NULL);
+	site.grant_tg = 0;
+	air_open_fails = 1;	// the engine's first reopen fails: it tries again
+	run(4000);
+	CHECK(air_open_fails == 0 && fair[0].open);
+	// Back on the control channel at the call's end (the TDMA carrier's sender stops with the radio's listening)
+	CHECK(p2s.sf_n == p2s.sfs && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
+	CHECK(radio_p25_running() && v->p2 == RADIO_P25_P2_NONE);
+	ambeVoiceGetStats(&as);
+	radio_p25_stats(&st);
+	CHECK(as.rx_calls == 1 && as.rx_in >= 100 && as.rx_frames > 0 && as.rx_bad == 0);
+	// Every frame sent is counted; those ahead of the call's encryption news (one superframe at most) aren't played
+	CHECK(st.rx_calls == 1 && st.voice == p2s.frames && st.voice_bad == 0);
+	CHECK(as.rx_in <= st.voice && as.rx_in + 24 >= st.voice);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.slot=255\n") != NULL && strstr(buf, "p25t.p2_calls=1\n") != NULL);
+	CHECK(strstr(buf, "p25t.p2_rs_fail=0\np25t.p2_crc_fail=0\n") != NULL && strstr(buf, "p25t.follows=1\n") != NULL);
+	// The control channel's engine runs again: the next Phase 1 grant is followed as before
+	far_begin(TS_NAC, 1001, false, 201);
+	site.grant_tg = 201;
+	site.grant_ch = 0x100A;
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(1200);
+	CHECK(hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE && (v->flags & RADIO_P25_PLAYED) &&
+	      v->p2 == RADIO_P25_P2_NONE);
+	p25_engine_tx_stop(&far_eng);
+	site.grant_tg = 0;
+	run(1000);
+	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+
+	// An encrypted call on slot 1 (encryption skip off): followed, shown encrypted, not played
+	ambeVoiceResetStats();
+	p2_call(1, 0x84, 20);
+	site.grant_tg = 201;
+	site.grant_ch = 0x3019;
+	run(1500);
+	CHECK(hw.rx_hz == TS_P2 && v->trunk == RADIO_P25_TRUNK_VOICE && (v->flags & RADIO_P25_ENC));
+	CHECK(!(v->flags & RADIO_P25_PLAYED) && v->p2 == RADIO_P25_P2_ENCRYPTED);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.slot=1\np25t.p2_why=5\n") != NULL);
+	// Its voice, though not played, keeps the call: no retune for as long as it lasts
+	{
+		radio_p25_stats_t s0, s1;
+
+		radio_p25_stats(&s0);
+		run(3000);
+		radio_p25_stats(&s1);
+		CHECK(hw.rx_hz == TS_P2 && v->trunk == RADIO_P25_TRUNK_VOICE && s1.trunk_retunes == s0.trunk_retunes);
+	}
+	// Leaving the channel on the voice channel: the receiver closes with the rest
+	req(RREQ_ZONE_POS, 0);
+	CHECK(!radio_p25_running() && v->trunk == RADIO_P25_TRUNK_OFF && fair[0].open == false);
+	ambeVoiceGetStats(&as);
+	CHECK(as.rx_in == 0);
+	site.grant_tg = 0;
+	p2s.sfs = 0;
+
+	// A board whose air interface can't receive Phase 2: the grant is skipped, and the home screen says so
+	air_fit6000 = 0;
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.tdma_rx=0\np25t.slot=255\np25t.p2_why=2\n") != NULL);
+	site.grant_tg = 201;
+	site.grant_ch = 0x3018;
+	run(1000);
+	CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && v->p2 == RADIO_P25_P2_MODEL);
+	site.grant_tg = 0;
+	run(3500);
+	CHECK(v->p2 == RADIO_P25_P2_NONE);
+	// ... or one that receives it but has no codec to play it
+	air_fit6000 = AIR_FIT_RX | AIR_FIT_SOFT;
+	codec_present = false;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	site.grant_tg = 201;
+	run(1000);
+	CHECK(hw.rx_hz == TS_CC1 && v->p2 == RADIO_P25_P2_NO_CODEC);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.tdma_rx=0\n") != NULL && strstr(buf, "p25t.p2_why=3\n") != NULL);
+	site.grant_tg = 0;
+	codec_present = true;
+	req(RREQ_ZONE_POS, 0);
+	far_stop();
+	site.on = false;
+	p2_hz = 0;
+	air_fit6000 = 0;
+}
+#endif
 #endif
 
 #if CONFIG_P25_TRUNK
@@ -12652,6 +13090,11 @@ int main(void)
 	test_modem_voice_codec();
 #endif
 	printf("# radioCoreTestModemVoice: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+	return failures != 0;
+#endif
+#if CONFIG_P25_PHASE2
+	test_p25_phase2();
+	printf("# radioCoreTestP25T2: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 #endif
 #if CONFIG_P25 && !CONFIG_IMBE

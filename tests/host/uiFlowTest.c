@@ -180,6 +180,14 @@ static const flow_t flows[] = {
 	  "screen=home shows=RX_only hides=Blocked_system hides=Registering hides=Control_channel", 0, false },
 	{ "P25 trunked home: blocked, following a call", "dlmode:p25", "p25t:3,201,8",
 	  "screen=home shows=Following_TG_201 hides=RX_only hides=Blocked_system", 0, false },
+	// A wanted call skipped as Phase 2: said over the idle text (listen only, or what PTT calls), never over a
+	// registration state
+	{ "P25 trunked home: Phase 2 call skipped, listen only", "dlmode:p25", "p25t:2,0,0,0,0,1",
+	  "screen=home shows=Phase_2 hides=RX_only", 0, false },
+	{ "P25 trunked home: Phase 2 call skipped, transmit on", "dlmode:p25", "p25t:2,0,4,1,0,1",
+	  "screen=home shows=Phase_2 hides=TG_1", 0, false },
+	{ "P25 trunked home: registering over Phase 2 call skipped", "dlmode:p25", "p25t:2,0,3,1,0,1",
+	  "screen=home shows=Registering hides=Phase_2", 0, false },
 	// PTT on a blocked system: the reason, and nothing to retry (no setting and no second press changes it)
 	{ "P25 trunked: PTT refused on a blocked system", "dlmode:p25", "p25t:2,0,8,1,11",
 	  "shows=RX-only_system:_no_TX shows=Pick_another_channel hides=Release_PTT", 0, false },
@@ -403,6 +411,16 @@ static const flow_t flows[] = {
 	  0, false },
 	{ "11 dual watch modes: DMR call", "dlvfo:438800000 dlmode:dmr quick 7 tune:a", "fmrx",
 	  "dual=1 shows=DMR_call hides=FM_signal", 0, false },
+#if CONFIG_DMR_AES
+	{ "11 dual watch modes: AES channel stays DMR", "chkind:0,aes up down quick 7", "",
+	  "dual=1 sel=A shows=DMR hides=P25 hides=NXDN", 0, false },
+	{ "11 dual watch modes: AES with worst-case channel numbers", "worst chkind:0,aes up down quick 7 tune:a", "fmrx",
+	  "dual=1 shows=DMR_call hides=P25_call hides=FM_signal", 0, false },
+	{ "11 dual watch modes: AES call stays DMR", "chkind:3,aes up down quick 7 tune:a", "fmrx",
+	  "dual=1 shows=DMR_call hides=P25_call hides=FM_signal", 0, false },
+	{ "11 dual watch modes: AES on B stays DMR", "chkind:4,aes quick 7 tune:b", "fmrx",
+	  "dual=1 sel=A shows=DMR_call hides=P25_call hides=FM_signal", 0, false },
+#endif
 #if CONFIG_AM_RX
 	{ "11 dual watch modes: AM VFO", "am dlvfo:129700000 quick 7", "", "dual=1 sel=A shows=AM shows=VFO_AM hides=VFO_FM",
 	  0, false },

@@ -61,7 +61,7 @@ typedef struct {
 	uint8_t cc;
 	int8_t ts;		// 1 or 2, 0 = unknown
 	bool crc_ok;
-	bool pi;
+	bool pi;		// EMB pre-emption and power control indicator (RC in burst F's field), not privacy
 	bool in_step;		// reported in time to be trusted (HR_C6000: unreliable while we transmit)
 	bool lc_valid;		// lc[] holds a complete embedded LC (voice F) or the header / terminator LC
 	int16_t rssi_dbm;	// 0 = unknown

@@ -626,6 +626,41 @@ static void test_busy_channel(void)
 	CHECK(hw.starts == 1);
 }
 
+// The wait after a busy or failed try is only for the try that follows it. Its time stamp is not compared again
+// later: half the clock's range on (24.8 days) it would read as still to come, and nothing would be sent
+static void test_retry_wait_uptime(void)
+{
+	// Never a failed try: the stamp is still 0 when the clock passes 2^31 ms
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	CHECK(wait_start(1, 70000));
+	wait_idle();
+	now = 0x80000000u + 1000u;
+	CHECK(wait_start(2, 70000));
+	wait_idle();
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 2);
+	// A busy try, then the next one sent: 2^31 ms after that wait the gate is open
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	hw.noise_on_aprs = 30;
+	run(71u * 1000u);
+	aprs_get_view(&v);
+	CHECK(v.rf_busy == 1 && hw.starts == 0);
+	hw.noise_on_aprs = 120;
+	uint32_t t0 = now;
+	CHECK(wait_start(1, 30000));
+	wait_idle();
+	now = t0 + 0x80000000u + 20000u;
+	CHECK(wait_start(2, 70000));
+	wait_idle();
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 2);
+}
+
 // On a broadcast channel the beacon's carrier sense reads the channel receiver on 144.390, not the broadcast one
 static void test_bcast_channel(void)
 {
@@ -2537,6 +2572,7 @@ int main(void)
 	test_afsk_not_ready();
 	test_min_interval();
 	test_busy_channel();
+	test_retry_wait_uptime();
 	test_bcast_channel();
 	test_ptt_cuts();
 #if CONFIG_DUAL_WATCH

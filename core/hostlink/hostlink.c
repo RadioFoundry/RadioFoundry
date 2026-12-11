@@ -647,6 +647,19 @@ void hostlink_settings_changed(void)
 #endif
 }
 
+// The host can keep this task busy for as long as it likes (a codeplug read), and the idle task feeds the watchdog: with
+// the CPU nearly full (P25 trunking on a soft modem), the hang check restarted the radio in the middle of one
+static void rest_if_idle_starved(void)
+{
+#if CONFIG_WATCHDOG
+	uint32_t ms = watchdog_rest_ms(hal_millis());
+
+	if (ms != 0) {
+		vTaskDelay(pdMS_TO_TICKS(ms));
+	}
+#endif
+}
+
 static void hostlink_task(void *arg)
 {
 	(void)arg;
@@ -689,6 +702,7 @@ static void hostlink_task(void *arg)
 	}
 
 	for (;;) {
+		rest_if_idle_starved();
 		bool more = port->wait_rx(POLL_MS);
 		uint32_t now = hal_millis();
 		bool exit_now = exit_requested;
@@ -717,6 +731,7 @@ static void hostlink_task(void *arg)
 #else
 			dispatch(buf, n, now);
 #endif
+			rest_if_idle_starved();
 			now = hal_millis();
 		}
 #if CONFIG_DMR_IP_GATEWAY
