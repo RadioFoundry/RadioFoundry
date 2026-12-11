@@ -40,10 +40,19 @@ static const hrc_rfburst_board_t rf_board = {
 };
 #endif
 
+#if CONFIG_AIR
+// The receive copy through this radio's RF chip: flat to about 2.7 kHz, and to 3.2 kHz with this measured inverse
+static const int16_t copy_eq[8] = { -670, 2117, -7779, 29690, -8398, 2015, -404, -186 };
+const hal_baseband_t gd88_copy = HRC_BASEBAND(3250u, copy_eq, 8, 3);
+#endif
+
 // air_verified: P25 conventional and NXDN at both rates checked both ways
 static const hrc_dmr_board_t dmr_board = {
 #if GD88_DMR_TX
 	.burst = &rf_board, .tx_end = gd88_dmr_tx_end, .air_verified = true,
+#endif
+#if CONFIG_AIR
+	.copy = &gd88_copy,
 #endif
 };
 

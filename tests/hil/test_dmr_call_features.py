@@ -34,7 +34,9 @@ MODEM_EXTRA = 1     # modem-voice radios: bursts counted past a late entry's 20 
 def _bench_call(radio, sdr_bench, pytestconfig, **kw):
     """One bench call with the given a bench_tx voice job options; returns (counter deltas, dmr + dmr_call view)."""
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
-    kw.setdefault("dst", tg)
+    cc, dst, private = radio.dmr_call_target(cc, tg)
+    if "dst" not in kw:
+        kw.update(dst=dst, private=private)
     kw.setdefault("src", BENCH_SRC)
     kw.setdefault("superframes", 4)
     radio.reset_counters()

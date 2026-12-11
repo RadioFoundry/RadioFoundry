@@ -133,6 +133,9 @@ void gd88_dmr_lo_side(bool high);
 void gd88_speaker_pcm(bool on);		// radio_gd88.c: the speaker on while the modem plays CPU samples
 uint32_t gd88_dmr_phase(void);		// HR_C7000 PHASE_OUT: b29:16 / b13:0, the largest / smallest AF phase
 bool gd88_dmr_ring_play(void);		// the modem plays its prompt FIFO (AUDIO_CONTROL ring play)
+#if CONFIG_AIR
+extern const hal_baseband_t gd88_copy;	// dmr_gd88.c: the receive copy with its measured inverse (board.baseband)
+#endif
 
 #if GD88_DMR_TX
 void gd88_dmr_tx_arm(void);	// RF_MODE's TX polarity, then hrc_rfburst_arm

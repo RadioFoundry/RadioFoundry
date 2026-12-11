@@ -739,6 +739,7 @@ def test_scan_stops_on_dmr_call(radio, sdr_bench, pytestconfig):
     hz = round(freq * 1e6)
     radio.go_home()
     pos = radio.find_channel(hz, "dmr")
+    cc, dst, private = radio.dmr_call_target(cc, tg)
     if as_int(radio.core().get("zone_size"), 0) < 2:
         skip("state", "the DMR test channel's zone has one channel")
     # start somewhere else so the scan has to find it
@@ -766,7 +767,7 @@ def test_scan_stops_on_dmr_call(radio, sdr_bench, pytestconfig):
             wait_features(radio, lambda v: v.get("scan") == "zone", 1.0, "scan=zone")
             t.start()
             with sdr_bench.lease():
-                sdr_bench.voice_call(freq, cc, tg, superframes=20, calls=1)
+                sdr_bench.voice_call(freq, cc, dst, private=private, superframes=20, calls=1)
         finally:
             done.set()
             t.join(2)
@@ -1151,12 +1152,13 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
 BENCH_FM_CALL_S = 6.0      # the FM signal's length, as long as the DMR call and under the 10 s key limit
 
 
-def _bench_call_watch(radio, sdr_bench, pytestconfig, keys=("core", "features"), fm_mhz=None):
+def _bench_call_watch(radio, sdr_bench, pytestconfig, call=None, keys=("core", "features"), fm_mhz=None):
     """The bench sends a 20 superframe group call on the DMR test channel, or with fm_mhz a 1 kHz FM tone as long,
     while a thread records the view; returns (views with their monotonic time, the time the bench started). An FM
     receiver gets the FM tone: the bench's DMR call keys one slot, so its carrier comes and goes every 30 ms, and a
-    noise squelch reads that as noise (whether it opens depends on the receiver chip)."""
-    freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
+    noise squelch reads that as noise (whether it opens depends on the receiver chip). call: (cc, dst, private) of
+    the DMR call, dmr_call_target's answer while the radio was on the test channel."""
+    freq = pytestconfig.getoption("--dmr-freq")
     seen, done = [], threading.Event()
 
     def watch():
@@ -1173,7 +1175,8 @@ def _bench_call_watch(radio, sdr_bench, pytestconfig, keys=("core", "features"),
                 tone = [{"kind": "tone", "hz": 1000, "s": BENCH_FM_CALL_S, "level": 0.6}]
                 sdr_bench.fm_tx_start(fm_mhz, tone).wait(BENCH_FM_CALL_S + 15)
             else:
-                sdr_bench.voice_call(freq, cc, tg, superframes=20, calls=1)
+                cc, dst, private = call
+                sdr_bench.voice_call(freq, cc, dst, private=private, superframes=20, calls=1)
         finally:
             done.set()
             t.join(2)
@@ -1225,6 +1228,7 @@ def test_dual_watch_stops_on_call(radio, sdr_bench, pytestconfig):
     hz = round(rig(pytestconfig, "dmr-freq") * 1e6)
     radio.go_home()
     pos = radio.find_channel(hz, "dmr")
+    call = radio.dmr_call_target(pytestconfig.getoption("--dmr-cc"), pytestconfig.getoption("--dmr-tg"))
     size = as_int(radio.core().get("zone_size"), 0)
     if size < 2:
         skip("state", "the DMR test channel's zone has one channel")
@@ -1247,7 +1251,7 @@ def test_dual_watch_stops_on_call(radio, sdr_bench, pytestconfig):
             if two:
                 wait_features(radio, lambda v: v.get("dual.both") == "1", 12.0,
                               "the second receiver on the test channel (the core tries it every 10 s)")
-            seen, _ = _bench_call_watch(radio, sdr_bench, pytestconfig,
+            seen, _ = _bench_call_watch(radio, sdr_bench, pytestconfig, call,
                                        keys=("core", "channel") if two else ("core", "features"))
         finally:
             scan_off(radio)
@@ -1280,6 +1284,8 @@ def test_dual_watch_second_receiver_dmr_bench(radio, sdr_bench, pytestconfig):
     cc = int(pytestconfig.getoption("--dmr-cc"))
     radio.go_home()
     pos = radio.find_channel(hz, "dmr")
+    call = radio.dmr_call_target(cc, pytestconfig.getoption("--dmr-tg"))
+    cc = call[0]
     size = as_int(radio.core().get("zone_size"), 0)
     other = None
     for p in (p for p in range(size) if p != pos):
@@ -1305,7 +1311,7 @@ def test_dual_watch_second_receiver_dmr_bench(radio, sdr_bench, pytestconfig):
                 radio.wait_for(lambda v: v.get("rx2.tuned") == "1", 3.0, what="the second receiver on B")
                 sense = radio.core().get("rx2.sense") == "1"
                 calls0 = as_int(radio.link.view(["dmr_stats"]).get("call.rx_calls_played"), 0)
-                seen, t0 = _bench_call_watch(radio, sdr_bench, pytestconfig, keys=("core", "features", "dmr"))
+                seen, t0 = _bench_call_watch(radio, sdr_bench, pytestconfig, call, keys=("core", "features", "dmr"))
                 back = None
                 t_end = time.monotonic()
                 while time.monotonic() - t_end < 6.0:

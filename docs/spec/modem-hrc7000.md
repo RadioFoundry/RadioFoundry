@@ -1127,7 +1127,9 @@ output. Whether 4FSK reaches it whole (de-emphasis, the band's edges, the level)
 | Undo | Mask, band and coefficient back; TXRX 0, WORK_MODE 0x80 then 0x6E, LAYER2_CONTROL 0xC0, TXRX 0xC00000 then 0. A mode change before the undo leaves the band and coefficient to the next FM entry and puts back only the mask (only power-on writes it otherwise) |
 
 FM playback off keeps the copy off the speaker (hal_air.h rule 1); in DMR the speaker carries the codec's PCM.
-`hrc_baseband` reports 8000 Hz, one channel, 0-3000 Hz, counts per kHz unknown (10.4).
+`hrc_baseband` reports 8000 Hz, one channel, 0-2650 Hz (the -3 dB edge through the RF chip), counts per kHz unknown
+(10.4). A board that measured its copy gives its own (`HRC_BASEBAND`, the hook `copy`) with its inverse (`rx_eq`) and the
+wider edge it reaches.
 
 ### 10.2 Transmit: the physical layer
 
