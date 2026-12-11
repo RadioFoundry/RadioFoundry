@@ -30,10 +30,10 @@ typedef struct
 	uint32_t src;
 	uint32_t dst;
 	uint32_t receivedAt;					// the service's clock (ms)
-	uint16_t inboxId;					// preserved while newest-first positions move
-	bool     group;
+	uint16_t inboxId : 14;					// preserved while newest-first positions move (bit fields: RAM)
+	uint16_t group : 1;
+	uint16_t unread : 1;					// not shown on the radio yet
 	uint8_t  seq;							// TMS sequence number, to spot a sender's retries
-	bool     unread;						// not shown on the radio yet
 	uint8_t  format;						// dmr_sms_format_t it came in (a reply goes the same way)
 	char     text[sizeof(((dmrDataTMS_t *)0)->text)];
 } dmrDataMessage_t;
