@@ -78,7 +78,7 @@ to IF mode only.
 ahead of a limit in the RF chip's audio path must leave room for both: a 6 dB gain right after the RF chip's FM
 demodulator clipped the outer symbols about 1 kHz off, and the modem lost sync on every burst. Put the gain after the
 limit instead (the RF chip's AF output gain). With the AF unclipped, PHASE_OUT's center follows the carrier offset;
-clipped, it stays put. The boards' pages give each RF chip's words.
+clipped, PHASE_OUT's center stays put. The boards' pages give each RF chip's words.
 
 **Reference oscillator control (MOD1, datasheet).** In receive the MOD1 level is RF_MOD_BIAS_CTRL b25:16 over 0-3.3 V, which
 holds only while DAC_CONTROL keeps that DAC powered. In TX it is SIG_CENTER b31:24, ±422 mV around 1.65 V in 3.3 mV

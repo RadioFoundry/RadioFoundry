@@ -47,7 +47,8 @@ test_dmr_audio_rx_offset_wide: the same call with the bench carrier OFFSET_WIDE_
 RSSI_DBM, as from a handheld or repeater that far off frequency, and the pass criteria of test_dmr_audio_rx. They are
 loose on purpose: a receiver whose window is centered on its channel has room to spare there, and one tuned off center
 by a fixed offset, or with a receive gain that clips, loses the call on one side (docs/spec/dmr-voice.md, "Receive
-level"). Skips when the bench can't bring its level near RSSI_DBM.
+level"). When the bench can't bring its level near RSSI_DBM, it runs at the bench's own level and warns: a receive
+gain that clips loses the carrier at any level.
 
 On a radio whose modem plays the voice itself (dmr.modem_voice=1) the deviation, wide offset and strong signal tests
 count the call's voice bursts instead (no frame, bit count or audio reaches the host side): the call heard, and at least the share of
@@ -65,6 +66,7 @@ the board delivered during the over (voice.tx_mic_peak) is printed: with a speak
 """
 import os
 import time
+import warnings
 
 import pytest
 
@@ -83,7 +85,7 @@ OFFSET_WIDE_HZ = 2500       # a transmitter well off frequency (the bench's limi
 # - at DEV_LOW / DEV_HIGH: every frame and 0.05-0.6 bits a frame (DM-1701); 1 dB too much AF gain gives 1.1-1.5 at
 #   DEV_HIGH, 2 dB too little loses frames at DEV_LOW.
 DEV_LOW, DEV_HIGH = 0.85, 1.15  # transmitters 15 % under and over the standard's deviation
-RSSI_DBM = -100             # the level the deviation and wide offset tests run at: some 20 dB over the sensitivity of a DMR radio
+RSSI_DBM = -100             # the level the deviation and wide offset tests aim for: some 20 dB over the sensitivity of a DMR radio
 BITS_DEV = 0.8              # FEC corrections a frame near sensitivity: 0.6 or less inside the window, 1-1.5 past its edge
 STRONG_DBM = (-75, -55)     # strong simplex signals at the radio
 BITS_STRONG = 0.2           # a settled AGC: 0.01 or less a frame; a slow one 1-1.5 (DM-1701)
@@ -336,7 +338,7 @@ def test_dmr_audio_rx_offset_wide(radio, sdr_bench, pytestconfig):
         if not near_level(radio, sdr_bench, freq, cc, dst, private, remote, RSSI_DBM):
             sdr_bench.power_dbm = saved
             level = "the bench's own level"
-            print(f"the bench level doesn't bring the radio near {RSSI_DBM} dBm: {level}")
+            warnings.warn(f"wide offset checked at {level}: the bench level doesn't bring the radio near {RSSI_DBM} dBm")
         bad = []
         for off in (-OFFSET_WIDE_HZ, OFFSET_WIDE_HZ):
             quiet(radio)

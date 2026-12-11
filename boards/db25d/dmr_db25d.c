@@ -29,7 +29,8 @@
 #define DB25D_DMR_RF_MODE	0x034C9860u
 #endif
 // The main chip's AF DAC gain in DMR (0x48 bits 3:0): the modem's input level, whatever the speaker volume. 8 makes up
-// the 6 dB BK4819_BW_DMR leaves out after the demodulator (4 with it). make DB25D_DMR_AF_GAIN=N replaces it
+// the 6 dB BK4819_BW_DMR leaves out after the demodulator (4 with it), and
+// received from -2500 to +2500 Hz off. make DB25D_DMR_AF_GAIN=N replaces it
 #ifndef DB25D_DMR_AF_GAIN
 #define DB25D_DMR_AF_GAIN	8u
 #endif

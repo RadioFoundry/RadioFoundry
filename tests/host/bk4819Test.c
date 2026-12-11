@@ -547,8 +547,8 @@ static void test_dmr_rx(void)
 		CHECK(c->log[i].reg == want[i].reg && c->log[i].val == want[i].val);
 	}
 	CHECK(m.af_gain == BK4819_AF_GAIN_DMR);
-	bk4819_set_af_gain(&m, 4);		// the board's DMR gain keeps the digital word's upper bits
-	CHECK(c->log[c->n - 1].reg == 0x48 && c->log[c->n - 1].val == 0xB174);
+	bk4819_set_af_gain(&m, 8);		// a board's DMR gain keeps the digital word's upper bits
+	CHECK(c->log[c->n - 1].reg == 0x48 && c->log[c->n - 1].val == 0xB178);
 
 	chips[0].n = 0;
 	bk4819_dmr_rx_enter(&m);		// a second enter must not save the DMR values over the analog ones
