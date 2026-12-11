@@ -88,6 +88,10 @@ The image is one `.bin` from 0x0800C000, and an update erases and writes only th
 the codec in sectors 10 and 11 are 0xFF after a merge and are never executed. The DM-1701's settings and codeplug live
 in the external SPI flash, so nothing else writes internal flash.
 
+The default build includes Spectrum and P25 Phase 2. The maximal CI configuration disables `CONFIG_P25_PHASE2`
+to keep Spectrum and its other enabled options within the 720 KB application region.
+The Chinese CI profile keeps both features, with Spanish and satellite tracking disabled to make room for Chinese.
+
 The manufacturer's firmware, and RadioFoundry builds from before the codec moved, keep the codec code in sectors 7 and 8, which the
 application now covers. A release or manifest with two ranges (the application and a sector 9 data part) is from
 before the move and is refused. Moving a radio to this layout writes the codec once, from the manufacturer's firmware file or from a

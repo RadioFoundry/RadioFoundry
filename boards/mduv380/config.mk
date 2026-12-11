@@ -12,13 +12,14 @@ CONFIG_DISPLAY_INSET_LEFT ?= 2
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
-MAXIMAL_VARS := LTO=1
+MAXIMAL_VARS := LTO=1 CONFIG_P25_PHASE2=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by
 # default, so that the maximal build keeps satellite tracking and still fits the app region. Spectrum leaves
 # too little room for Italian alongside every feature too; its ci extra covers it without satellite tracking.
-# Chinese stays out (its glyph table does not fit beside the rest); its own extra covers it.
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH
+# Chinese stays out (its glyph table does not fit beside the rest); its own extra covers it. Phase 2 stays on in
+# the default build, but does not fit beside Spectrum and every maximal option in the 720 KB app region.
+MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH P25_PHASE2
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off
@@ -36,4 +37,5 @@ BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, and 
 # Chinese (CONFIG_LANG_ZH): a 160x128 panel is the 160 px class, whose layout moves its words up to the 8x16 font while
 # a wide language is in use (core/ui/ui_screens.c, docs/spec/ui.md 2.5), so a 16 px CJK glyph fits; Home then has no
 # zone line and a list shows 5 rows instead of 7. Off by default like on every radio. Its glyph table (about 27 KB,
-# docs/feature-matrix.md) is far smaller than the old GB2312 one: the `chinese` CI extra builds it beside the default build
+# docs/feature-matrix.md) is far smaller than the old GB2312 one. The `chinese` CI extra leaves Spanish and satellite
+# tracking off so it fits alongside Spectrum and P25 Phase 2.

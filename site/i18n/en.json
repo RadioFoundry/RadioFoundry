@@ -1081,7 +1081,7 @@
  "home.cta_manual": "User Manual",
  "home.codec": "Free forever. Installs on your radio directly from your browser, using any operating system; no software download required.",
  "home.f_voice": "Voice",
- "home.f_voice_text": "DMR Tier II and III, P25 (conventional and trunked), NXDN, Analog FM, Airband AM, Broadcast FM, CTCSS/DCS, VOX, DTMF, Scan, VFO, Dual watch, Privacy, Roaming, Single-Frequency Repeater",
+ "home.f_voice_text": "DMR Tier II and III, P25 Phase 1 (conventional and trunked) and Phase 2 (trunked receive), NXDN, Analog FM, Airband AM, Broadcast FM, CTCSS/DCS, VOX, DTMF, Scan, VFO, Dual watch, Privacy, Roaming, Single-Frequency Repeater",
  "home.f_data": "Data",
  "home.f_data_text": "Text messages, wireless zone & channel sharing, talker alias, ARS, location (LRRP, DMR GPS, T/A, NMEA), emergency, call alert, radio check, ARP, ICMP ping, UDP",
  "home.f_network": "Network",

@@ -1173,8 +1173,12 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 			   v->p25.treg != P25_REG_OFF && v->p25.treg != P25_REG_NO_TX) {
 			sb_str(&b, TR(HOME_STATE_P25T_REG, "Registering"));
 			c = ui_col.dim;
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && v->p25.phase2) {
-			// A call we want on a TDMA voice channel: the voice path plays Phase 1 only, so say why none plays. The
+		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && v->p25.p2 == RADIO_P25_P2_NO_CODEC) {
+			// A call we want on a TDMA voice channel, which this radio follows but can't play: as DMR says it
+			sb_str(&b, TR(WHY_NO_CODEC, "No codec: voice off"));
+			c = ui_col.warn;
+		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && RADIO_P25_P2_SKIPPED(v->p25.p2)) {
+			// A call we want on a TDMA voice channel this build or radio doesn't receive: say why none plays. The
 			// long form is cut on the narrower layouts (the arrow takes a column)
 			sb_str(&b, TR(HOME_STATE_P25T_PHASE2, TEXT_ALT_OPEN "Phase 2 call skipped" TEXT_ALT_NEXT "Phase 2 skipped"
 				      TEXT_ALT_CLOSE));
