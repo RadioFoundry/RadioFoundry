@@ -68,7 +68,9 @@ def check_no_codec(board, image):
     that), and the codec must not be where a merged image puts it: an STM32 radio's code window (its first word), or
     the stock address, where merges from before the codec moved put it (the stock code, by its SHA-256: the image's
     own code reaches past those addresses now, and the codec's first word, a push, is common there), an HR_C7000
-    radio's codec slot (the build's _codec.bin)."""
+    radio's codec slot (the build's _codec.bin). A radio that needs no codec in flash has nothing to check."""
+    if not board.codec.windows:
+        return
     off = board.codec.windows[0][0] - board.app_base
     if board.codec_slot is None:	# a codec merged from a stock file at the stock placement
         stock = {(p["code"][0] - board.app_base, p["code"][1], p["code"][2]) for p in stockfw.PROFILES.values() if p["board"] == board.id}
@@ -167,8 +169,9 @@ def main(argv=None):
         f.writelines(old)
         f.write(mf.sha256sums_line(bin_name, whole))
         f.write(mf.sha256sums_line(json_name, text.encode("utf-8")))
-    print("release: %s (%d bytes, sectors %s; codec %s in sectors %s, not included)"
-          % (bin_name, len(whole), man["sectors"], man["codec"]["profile"], man["codec"]["sectors"]))
+    print("release: %s (%d bytes, sectors %s; %s)"
+          % (bin_name, len(whole), man["sectors"], "codec %s in sectors %s, not included"
+             % (man["codec"]["profile"], man["codec"]["sectors"]) if man["codec"]["profile"] else "no codec"))
     print("release: %s, SHA256SUMS in %s" % (json_name, args.out))
     return 0
 

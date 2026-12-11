@@ -221,10 +221,11 @@ static void rx_block(int16_t *spk)
 	}
 }
 
-// One mic block into the transmission g: encoded and queued for the engine. mic NULL: a silent block (the mic gate)
-static void tx_block(uint8_t g, const int16_t *mic)
+// One mic block into the transmission g: encoded and queued for the engine. mic NULL: a silent block (the mic gate).
+// scaled: the block's speaker half, free while transmitting (it may be mic itself, a stream with one block), so no
+// copy on the stack of the task the encoder runs on
+static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 {
-	int16_t scaled[AUDIO_BLOCK_SAMPLES];
 	uint16_t gain = LOAD(mic_gain_q8);
 	uint32_t peak = 0;
 
@@ -232,12 +233,12 @@ static void tx_block(uint8_t g, const int16_t *mic)
 	// IMBE codes a clipped edge as a buzz just as AMBE+2 does. Skipped at unity: a board at its own level encodes the
 	// samples as delivered
 	if (mic == NULL) {
-		memset(scaled, 0, sizeof scaled);	// the mic gate: silence, and the limiter holds its state
+		silence(scaled);	// the mic gate: silence, and the limiter holds its state
 	} else if (gain != MICLIMIT_UNITY) {
 		miclimit_block(&cb_limit, gain, mic, scaled, AUDIO_BLOCK_SAMPLES);
 		stats.tx_mic_low_q8 = cb_limit.low_q8;
-	} else {
-		memcpy(scaled, mic, sizeof scaled);
+	} else if (scaled != mic) {
+		memcpy(scaled, mic, AUDIO_BLOCK_SAMPLES * sizeof(int16_t));
 	}
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		int32_t v = scaled[i];
@@ -290,7 +291,7 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			mic = NULL;	// a beep on the speaker is in the mic too: silence (tx_block)
 			stats.tx_mic_muted++;
 		}
-		tx_block(g, mic);
+		tx_block(g, mic, spk);
 		silence(spk);
 	} else {
 		if ((cb_tx_gen & 1u) != 0) {
@@ -355,7 +356,9 @@ void p25VoiceBegin(p25_voice_mem_t *m)
 
 void p25VoicePoll(void)
 {
-	if (!streaming && aud != NULL && LOAD(mem) != NULL && LOAD(rx_seq) != 0) {
+	// Started for the first call, or at once where the stream is slow to start (retried here until the provider
+	// takes it: right after P25 starts the modem may still be busy)
+	if (!streaming && aud != NULL && LOAD(mem) != NULL && (LOAD(rx_seq) != 0 || aud->slow_start)) {
 		stream_start();
 	}
 }

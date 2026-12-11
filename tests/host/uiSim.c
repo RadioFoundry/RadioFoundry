@@ -185,6 +185,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "dual_pick", "quick 7 ctx 3" },
 	{ "dual_zones", "quick 7 ctx 3 up up up up ok" },
 	{ "home_dual", "quick 7 ctx 3 5 ok wait:3000" },
+#if CONFIG_DMR_AES
+	{ "home_dual_aes", "chkind:0,aes up down quick 7 wait:3000 tune:a fmrx" },
+#endif
 	{ "home_dual_rx_b", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 tune:b rx:9991234,91,g wait:2500" },
 	{ "home_dual_heard", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000" },
 	// The wait after a call on B: a look at A found a signal there
@@ -216,6 +219,11 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "volume_bar_quick", "quick knob:50 knob:62" },	// Quick's tiles fill the bottom at 160x128: the strip
 #if CONFIG_DMR
 	{ "volume_bar_call", "rx:9991234,3100,g wait:500 knob:50 knob:31" },
+#endif
+	// A knob per side (hal_power_t.volume_b): side B's turned, both stacked, B marked; side A's in dual watch, A marked
+	{ "volume_bar_ab", "knob:50 knobb:40 knobb:62" },
+#if CONFIG_DUAL_WATCH
+	{ "volume_bar_ab_dual", "quick 7 ctx 3 5 ok wait:3000 knob:50 knobb:40 knob:75" },
 #endif
 #endif
 #if CONFIG_DMR

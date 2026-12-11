@@ -257,6 +257,11 @@ air_tx_state_t p25_engine_tx_state(const p25_engine_t *e)
 	return air_session_tx_state(&e->session);
 }
 
+bool p25_engine_tx_failed(const p25_engine_t *e)
+{
+	return air_session_tx_failed(&e->session);
+}
+
 void p25_engine_tx_clear(p25_engine_t *e)
 {
 	air_session_tx_clear(&e->session);

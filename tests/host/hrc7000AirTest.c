@@ -82,7 +82,7 @@ uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 }
 
 bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t rate_hz, uint16_t counts_per_khz,
-			   air_softmodem_out_t out, void *ctx)
+			   uint16_t slope_hz, air_softmodem_out_t out, void *ctx)
 {
 	memset(m, 0, sizeof(*m));
 	m->p = p;
@@ -91,6 +91,14 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	m->rate_hz = rate_hz;
 	sm_opens++;
 	return rate_hz == HRC7000_AIR_RATE_HZ;
+}
+
+bool air_softmodem_rx_path(air_softmodem_t *m, const hal_baseband_t *bb)
+{
+	m->eq = bb->rx_eq;
+	m->eq_n = bb->rx_eq_n;
+	m->eq_at = bb->rx_eq_at;
+	return bb->rx_eq == NULL || (bb->rx_eq_n && bb->rx_eq_n <= AIR_SOFTMODEM_EQ_MAX && bb->rx_eq_at < bb->rx_eq_n);
 }
 
 void air_softmodem_rx_reset(air_softmodem_t *m)
@@ -247,7 +255,7 @@ static void setup(void)
 	REG(C7_WORK_MODE) = C7_WORK_MODE_DMR;
 	REG(C7_RF_MOD_BIAS) = DMR_MOD_BIAS;
 	hrc7000_audio_bits(&dev, C7_AUDIO_FM_PLAY | 1u, 0);
-	hrc7000_air_init(A, &dev, &ops, B, SM);
+	hrc7000_air_init(A, &dev, &ops, B, SM, NULL);
 
 	memset(&prof, 0, sizeof prof);
 	prof.sym_rate = 4800;
@@ -570,7 +578,7 @@ static void test_abort_watchdog_suspend(void)
 	CHECK(!rf_state && !hrc7000_air_tx_active(A) && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && copy_set_up());
 	CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ);
 	hrc7000_air_poll(A);
-	CHECK(count_ev(AIR_EV_TX_DONE) == 1);
+	CHECK(count_ev(AIR_EV_TX_DONE) == 1 && evs[nevs - 1].arg == 0);	// a normal end
 
 	// Never keyed (no RF TX interrupt): dropped after 200 ms
 	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));
@@ -580,6 +588,7 @@ static void test_abort_watchdog_suspend(void)
 	now += 200000;
 	hrc7000_air_poll(A);
 	CHECK(!hrc7000_air_tx_active(A) && A->st.stalls == 1 && rf_on == 1 && count_ev(AIR_EV_TX_DONE) == 2);
+	CHECK(evs[nevs - 1].kind == AIR_EV_TX_DONE && evs[nevs - 1].arg == 1);	// a stall's end: the path failed
 
 	// Keyed, then the slot clock stops: dropped after 200 ms
 	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));
