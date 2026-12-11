@@ -1072,7 +1072,7 @@ class _LineTx:
             raise subprocess.TimeoutExpired(f"bench board {self.req_op}", timeout)    # the caller's time ran out
         if self.done is None:
             raise RigError(f"bench board {self.req_op}: no done record ({self.req.replies[-3:]})")
-        if self.on_fault is not None:
+        if self.on_fault is not None and not self.req.canceled:     # we ended it: a cut key-up is no fault
             self.on_fault(self.req.tx_fault, self.req_op)
         return self.done
 

@@ -337,7 +337,11 @@ def main(argv=None):
         if not a.rest:
             ap.error("run: bench_tx ARGS... or bench_repeater ARGS...")
         job = job_from_args(a.rest[0], a.rest[1:])
-        if fault(tx_stuck_text(request(where, {"op": "status"})), 0):
+        try:
+            status = request(where, {"op": "status"})
+        except BenchLineError:
+            status = None       # no status: the stuck check is unknown here, as on a board without counters
+        if fault(tx_stuck_text(status), 0):
             return EX_TX_FAULT
         rc = [1]
 
