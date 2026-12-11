@@ -3653,9 +3653,9 @@ static uint32_t crypt_mi_none(uint32_t now_ms, void *ctx)
 	return 0;	// no position usable
 }
 
-// A modem that voices a call itself (SCT) gives the stack its bursts late and in batches after a stalled task, each
-// with the slot count of its time on air, two a burst (issue 1731). Every burst plays, at its own superframe: a batch
-// isn't taken as bursts lost, nor a step of two as the other slot
+// A modem that voices a call itself (SCT) gives the stack its bursts late and in batches after a stalled task, their
+// slot counts one burst (two slots) apart from the header, whenever they arrive (issue 1731). Every burst plays, at its
+// own superframe: a batch isn't taken as bursts lost, nor a step of two as the other slot
 static void test_crypt_batched(void)
 {
 	dmr_call_config_t c = base_cfg();

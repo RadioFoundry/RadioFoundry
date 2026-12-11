@@ -193,6 +193,8 @@ static void emit(uint8_t kind, int8_t ts, uint32_t arg, const dmr_burst_t *b)
 // from their air time. Only steps on one parity mean bursts: the clock's phase is not the air's
 static void slot_clock(void)
 {
+	if ((int32_t)(s.now - s.clk_ms) < 0)
+		return;		// a caller's time a little behind another's
 	uint32_t k = (s.now - s.clk_ms) / (SCT_DMR_SLOT_MS / 2);
 
 	s.clk_n += k;
@@ -204,10 +206,10 @@ static uint32_t air_slot(int8_t ts)
 	uint32_t n;
 
 	slot_clock();
-	n = s.clk_n + 2u;	// never 0, the HAL's "none"
+	n = s.clk_n;
 	if ((n & 1u) != (ts == 2 ? 1u : 0u))
 		n++;
-	return n;
+	return n != 0 ? n : 2u;	// never 0, the HAL's "none"
 }
 
 // The count for a burst on ts: want, or the next one on ts's parity after the last given, whichever is later
@@ -217,6 +219,8 @@ static uint32_t slot_take(int8_t ts, uint32_t want)
 
 	if (s.slot_last[p] != 0 && (int32_t)(want - s.slot_last[p]) <= 0)
 		want = s.slot_last[p] + 2u;
+	if (want == 0)
+		want = 2u;	// past the wrap: 0 is "none"
 	s.slot_last[p] = want;
 	return want;
 }
