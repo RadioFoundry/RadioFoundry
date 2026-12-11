@@ -3840,11 +3840,6 @@ msgid "Volume"
 msgstr "音量"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_HANDSET_SPK"
-msgid "Hand mic speaker"
-msgstr "麦克风扬声器"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KEY_TONES"
 msgid "Key tones"
 msgstr "按键音"
@@ -3903,6 +3898,11 @@ msgstr "消息提示音"
 msgctxt "SET_LABEL_VIBRATE"
 msgid "Vibrate"
 msgstr "振动"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HANDSET_SPK"
+msgid "Hand mic speaker"
+msgstr "麦克风扬声器"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DMR_START_TONE"
@@ -4305,6 +4305,11 @@ msgid "Advanced"
 msgstr "高级"
 
 #: core/ui/ui_menus.c
+msgctxt "WHY_NOT_ON_THIS_RADIO"
+msgid "Not on this radio"
+msgstr "本机不支持"
+
+#: core/ui/ui_menus.c
 msgctxt "HINT_0_9_OPEN_BACK"
 msgid "0-9 open  Back"
 msgstr "0-9 打开  返回"
@@ -4418,11 +4423,6 @@ msgstr "麦克风 AGC 设定电平"
 msgctxt "WHY_NOISE_REDUCTION_NOT_IN_BUILD"
 msgid "Noise reduction: not in this build"
 msgstr "降噪：本版本无"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_NOT_ON_THIS_RADIO"
-msgid "Not on this radio"
-msgstr "本机不支持"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"

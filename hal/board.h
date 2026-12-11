@@ -125,6 +125,11 @@ typedef struct {
 	// The key lock is long BACK from Home (long BACK unlocks it, as long QUICK still does), for a radio whose OK key's
 	// hold is held OK (the save) rather than long QUICK; long BACK elsewhere still goes Home. false: long QUICK only
 	bool lock_on_back;
+	// No key lock at all (a mobile: nothing presses its keys in a pocket, and its hand mic may be its only keypad). No
+	// hold locks and auto lock never fires; a held QUICK is a QUICK press and a held CONTEXT off a DMR channel a CONTEXT
+	// press (on a DMR channel it stays the talk target picker), so a mic with Down and Up on * and # reaches Quick and
+	// Context from their holds. Settings > Key lock is dimmed and says so. A side key set to key lock still locks
+	bool no_key_lock;
 	// In text entry * types a space and 0 starts at + (the AnyTone keypads' printed signs), held * deletes; false:
 	// * deletes and 0 starts at the space
 	bool text_star_space;

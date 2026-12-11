@@ -53,11 +53,11 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_MIC_7, ACT_DIGIT_7, ACT_DIGIT_7, false, false, 0 },
 	{ KEY_MIC_8, ACT_DIGIT_8, ACT_DIGIT_8, false, false, 0 },
 	{ KEY_MIC_9, ACT_DIGIT_9, ACT_DIGIT_9, false, false, 0 },
-	// The mic has no arrow keys, so * and # step Down and Up on a tap. Held, they send what a held * and # send on a
-	// handheld's keypad: long QUICK, the key lock from Home (ui_app.c), and long CONTEXT, the talk target picker from
-	// any screen. Quick and Context on a press are the mic's P6 and P7. No key repeat on these two: a repeating key
-	// sends its long action again on every tick (input_engine.c), which would fire the lock or the picker over and
-	// over while held
+	// The mic has no arrow keys, so * and # step Down and Up on a tap. Held, they are Quick and Context, what * and #
+	// are on every keypad: this radio has no key lock (board.no_key_lock below), so the UI takes a held QUICK as the
+	// Quick menu and a held CONTEXT as the talk target picker on a DMR channel and Context on any other. One hand on
+	// the mic reaches everything. No key repeat on these two: a repeating key sends its long action again on every
+	// tick (input_engine.c), which would reopen Quick or the picker while held
 	{ KEY_MIC_STAR, ACT_NAV_DOWN, ACT_QUICK, false, false, '*' },
 	{ KEY_MIC_HASH, ACT_NAV_UP, ACT_CONTEXT, false, false, '#' },
 	// P4 and P5 are OK and Back so the radio can be worked one-handed from the microphone: with the digits, * and #
@@ -87,8 +87,7 @@ static const hal_cps_t cps = {
 
 // Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the keys with a function of their own,
 // which is all four of the mic's programmable keys. The menus need QUICK and CONTEXT, and the body's P1 and P2 keep
-// them whatever the mic's P6 and P7 are set to (a held * or # on the mic is the key lock or the talk target picker,
-// as on a handheld, not Quick or Context: the keymap)
+// them whatever the mic's P6 and P7 are set to, and so do the holds on the mic's * and # (the keymap)
 static const uint8_t side_keys[] = { KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5, KEY_MIC_P6, KEY_MIC_P7 };
 static const char *const side_key_names[] = { "P3", "TONE", "Mic P4", "Mic P5", "Mic P6", "Mic P7" };
 
@@ -136,6 +135,9 @@ const board_t board = {
 	.side_keys = side_keys,
 	.side_key_names = side_key_names,
 	.side_key_count = sizeof(side_keys),
+	// A mobile: nothing presses its keys in a pocket, and the hand mic is worked one-handed on the road, so the holds on
+	// its * and # are Quick and Context rather than the key lock (the keymap)
+	.no_key_lock = true,
 	.radio = &db25d_radio,
 	.chip_reg = db25d_chip_reg,
 	.power = &db25d_power,

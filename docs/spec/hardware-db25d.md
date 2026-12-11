@@ -212,18 +212,20 @@ keys its front panel lacks; each sends its own DTMF digit while PTT is held on F
 | Key | Tap | Hold |
 |---|---|---|
 | 0-9 | the digit (`ACT_DIGIT_0`..`9`) | the same |
-| `*` | Down (`ACT_NAV_DOWN`) | the key lock, from Home (`ACT_QUICK` held) |
-| `#` | Up (`ACT_NAV_UP`) | the talk target picker (`ACT_CONTEXT` held) |
+| `*` | Down (`ACT_NAV_DOWN`) | Quick (`ACT_QUICK` held) |
+| `#` | Up (`ACT_NAV_UP`) | the talk target picker on a DMR channel, Context on any other (`ACT_CONTEXT` held) |
 | P4, P5 | OK (`ACT_SELECT`), Back (`ACT_BACK`) | the same |
 | P6, P7 | Quick, Context | the same |
 
-The radio has no arrow keys, so `*` and `#` step a list on a tap. Held, they send what a held `*` and `#` send on a
-handheld's keypad, `ACT_QUICK` and `ACT_CONTEXT` with `GESTURE_LONG`: the key lock from Home and the talk target
-picker from any screen (`ui_app.c`). With P4 and P5 as OK and Back and P6 and P7 as Quick and Context, the whole UI
-can be worked one-handed from the microphone: digits, Up, Down, OK, Back, Quick, Context and the talk target without
-reaching for the front panel. Neither key repeats: a repeating key sends its *long* action again on every repeat tick
-(`core/input/input_engine.c`), which would lock the keys or reopen the picker over and over, so a long list is stepped
-with taps or the front knob.
+The radio has no arrow keys, so `*` and `#` step a list on a tap. Held, they are Quick and Context, what `*` and `#`
+mean on every keypad. The UI's general rule makes a held QUICK the key lock and a held CONTEXT the talk target picker
+only; this radio is a mobile with no key lock (`board.no_key_lock`, [ui.md](ui.md)), so the UI takes a held `*` as
+the Quick menu and a held `#` as the talk target picker on a DMR channel and Context on any other. With P4 and P5 as
+OK and Back and P6 and P7 as Quick and Context on a press, the whole UI can be worked one-handed from the microphone:
+digits, Up, Down, OK, Back, Quick, Context and the talk target without reaching for the front panel. Neither key
+repeats: a repeating key sends its *long* action again on every repeat tick (`core/input/input_engine.c`), which would
+reopen Quick or the picker over and over, so a long list is stepped with taps or the front knob. Settings > Key lock
+is dimmed, and OK on it says "Not on this radio".
 
 All four programmable keys are reassignable in Settings > Keys and the codeplug
 (`board_t.side_keys`, `core/input/keyassign.h`): P4, P5, P6 and P7, beside the body's P3 and TONE. P6 and P7 keep
