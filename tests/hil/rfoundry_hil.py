@@ -691,9 +691,14 @@ class Radio:
     def long_press(self, name):
         self.press(name, LONG)
 
+    def bands(self):
+        """The radio's bands, "lo-hi,..." in Hz: board.bands, or the core section's bands before view 7. None: neither"""
+        return self.link.view(["board"]).get("board.bands") or self.core().get("bands")
+
     def in_band(self, hz):
-        """True if hz is inside one of the radio's bands (core view bands=). Firmware without the key: True."""
-        bands = self.core().get("bands")
+        """True if hz is inside one of the radio's bands (board view board.bands=, core bands= before view 7).
+        Firmware without the key: True."""
+        bands = self.bands()
         if bands is None:
             return True
         for r in filter(None, bands.split(",")):
@@ -705,7 +710,7 @@ class Radio:
     def skip_out_of_band(self, hz):
         """Skip the test (no_hw) when hz is outside the radio's bands."""
         if not self.in_band(hz):
-            skip("no_hw", f"{hz / 1e6:.4f} MHz is outside the radio's bands ({self.core().get('bands')})")
+            skip("no_hw", f"{hz / 1e6:.4f} MHz is outside the radio's bands ({self.bands()})")
 
     def unlock_key(self, v=None):
         """The key held to unlock: "quick", "back" or "none" (a key map with neither; auto lock never locks it). Firmware
