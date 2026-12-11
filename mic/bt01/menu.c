@@ -756,35 +756,52 @@ static void about_draw(void)
 	lines("About", l, 6);
 }
 
-// The radio's screen: its title, the rows it sent around its focus (its numbers, dim rows dim, text rows plain)
+// The radio's screen: its title, the rows it sent around its focus (its numbers, dim rows dim, text rows plain).
+// The whole screen is cleared only when the radio shows another screen; otherwise only a row that changed is drawn
+// again, so rows streaming in don't flicker
+static uint32_t text_sum(uint32_t s, const char *t)
+{
+	while (*t != '\0') {
+		s = s * 31u + (uint8_t)*t++;
+	}
+	return s * 31u;
+}
+
 static void radio_draw(void)
 {
+	static uint32_t screen;			// what the screen as a whole shows (title, kind, rows): 0 none yet
+	static uint32_t slot[BT01_RF_ROWS];	// what each row slot shows
 	const bt01_rf_row_t *h = link_menu_head();
-	lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
-	if (!link_rf()) {
-		title("Radio screen");
-		lcd_text(&font_8x16, 8, TITLE_H + 8, "Needs a RadioFoundry radio", C_DIM, C_BG, LCD_W - 16);
-		hint("", "EXIT: back");
-		return;
+	uint32_t sc = !link_rf() ? 1u : h == NULL ? 2u :
+		      text_sum(((uint32_t)h->gen << 16 | (uint32_t)h->kind << 8 | 3u) ^ h->count, h->label);
+	if (sc == 0u) {
+		sc = 3u;
 	}
-	if (h == NULL) {
-		title("Radio screen");
-		lcd_text(&font_8x16, 8, TITLE_H + 8, "Asking the radio...", C_DIM, C_BG, LCD_W - 16);
-		hint("", "EXIT: back");
-		return;
+	if (sc != screen || all_dirty) {
+		screen = sc;
+		for (unsigned k = 0; k < BT01_RF_ROWS; k++) {
+			slot[k] = 0;
+		}
+		lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
+		const char *msg = NULL;
+		if (!link_rf()) {
+			msg = "Needs a RadioFoundry radio";
+		} else if (h == NULL) {
+			msg = "Asking the radio...";
+		} else if (h->kind == BT01_RF_SCR_OTHER) {
+			msg = "Use the radio for this";
+		} else if (h->kind == BT01_RF_SCR_LIST && h->count == 0u) {
+			msg = "Nothing here";
+		}
+		title(h != NULL && link_rf() && h->label[0] != '\0' ? h->label : "Radio screen");
+		if (msg != NULL) {
+			lcd_text(&font_8x16, 8, TITLE_H + 8, msg, C_DIM, C_BG, LCD_W - 16);
+		}
+		bool list = h != NULL && link_rf() && h->kind == BT01_RF_SCR_LIST;
+		hint(list ? "MENU: pick" : "", "EXIT: back");
 	}
-	title(h->label[0] != '\0' ? h->label : "Radio screen");
-	if (h->kind == BT01_RF_SCR_OTHER) {
-		lcd_text(&font_8x16, 8, TITLE_H + 8, "Use the radio for this", C_DIM, C_BG, LCD_W - 16);
-		hint("", "EXIT: back");
+	if (!link_rf() || h == NULL || h->kind != BT01_RF_SCR_LIST) {
 		return;
-	}
-	if (h->kind == BT01_RF_SCR_HOME) {
-		hint("", "EXIT: back");
-		return;
-	}
-	if (h->count == 0u) {
-		lcd_text(&font_8x16, 8, TITLE_H + 8, "Nothing here", C_DIM, C_BG, LCD_W - 16);
 	}
 	uint16_t top = h->focus > BT01_RF_ROWS / 2u ? (uint16_t)(h->focus - BT01_RF_ROWS / 2u) : 0u;
 	if (h->count > BT01_RF_ROWS && top > h->count - BT01_RF_ROWS) {
@@ -795,8 +812,19 @@ static void radio_draw(void)
 	for (unsigned k = 0; k < BT01_RF_ROWS && top + k < h->count; k++) {
 		uint16_t i = (uint16_t)(top + k);
 		const bt01_rf_row_t *r = link_menu_row(i);
-		int y = TITLE_H + (int)k * rh;
 		bool focus = i == h->focus;
+		uint32_t sum = ((uint32_t)i << 2 | (focus ? 2u : 0u) | (r != NULL ? 1u : 0u)) + 7u;
+		if (r != NULL) {
+			sum = text_sum(text_sum(sum * 31u + r->flags * 257u + (uint8_t)r->num, r->label), r->value);
+		}
+		if (sum == 0u) {
+			sum = 1u;
+		}
+		if (sum == slot[k]) {
+			continue;	// as drawn
+		}
+		slot[k] = sum;
+		int y = TITLE_H + (int)k * rh;
 		color_t bg = focus ? C_FOCUS : C_BG;
 		lcd_fill(0, y, LCD_W, rh, bg);
 		if (r == NULL) {
@@ -815,7 +843,6 @@ static void radio_draw(void)
 			lcd_text(&font_8x16, LCD_W - 8 - vw, y + (rh - 16) / 2, r->value, focus ? C_FG : C_DIM, bg, 0);
 		}
 	}
-	hint("MENU: pick", "EXIT: back");
 }
 
 bool menu_draw(bool all)
