@@ -250,8 +250,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `USB_NETWORK` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ○ | ✕ |
 | `NET_PPP` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ |
 | `HOTSPOT` | ● | ● | ● | ● | ● | ● | ● | ● | … | ○ |
-| `HOTSPOT_SPLIT` | ● | ● | ● | … | … | ● | ● | … | … | … |
 | `HOTSPOT_MS` | ○ | ○ | ○ | ○ | … | ○ | ○ | ○ | ○ | ○ |
+| `HOTSPOT_SPLIT` | ● | ● | ● | … | … | ● | ● | … | … | … |
 | `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `DEBUG_MEM` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
