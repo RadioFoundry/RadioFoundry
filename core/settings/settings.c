@@ -124,21 +124,6 @@ static void fork_dstar_page1(settings_t *s, const uint8_t *p)
 #endif
 }
 
-// The Tier III kill and stun as stored hold only what radio_sm.c writes: t3_kill exactly SETTINGS_T3_KILLED, t3_stun 0
-// or a word with SETTINGS_T3_STUN set. Anything else is not ours (another layout's bytes: an old fork record put a
-// callsign's 'M' in t3_kill, whose bit 0 alone used to mean "killed", and DMR stopped until a factory reset), so it
-// reads as no kill and no stun, and the next save writes that. A kill must not be taken lightly from stray bytes:
-// it is the one setting the owner can't undo
-static void t3_check(settings_t *s)
-{
-	if (s->t3_kill != SETTINGS_T3_KILLED) {
-		s->t3_kill = 0;
-	}
-	if ((s->t3_stun & SETTINGS_T3_STUN) == 0) {
-		s->t3_stun = 0;
-	}
-}
-
 // Page k of a settings_t: its offset and length
 static uint16_t page_len(unsigned k)
 {
@@ -295,7 +280,6 @@ settings_load_t settings_init(void)
 		}
 		stats.load = whole ? SETTINGS_LOADED : SETTINGS_UPGRADED;
 		power_levels_check(&live);
-		t3_check(&live);
 	}
 	storage_unlock();
 	saved = live;
