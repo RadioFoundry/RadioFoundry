@@ -35,8 +35,7 @@ typedef struct {
 	uint16_t info_len;
 } ax25_frame_t;
 
-// CRC-16 of HDLC / AX.25 (ISO 3309, X.25: reflected 0x1021, init 0xFFFF, final complement). Appended low byte first
-uint16_t ax25_fcs(const uint8_t *p, size_t n);
+// The FCS of HDLC / AX.25 is fec_crc_x25 (fec/crc16.h), shared with D-STAR's header. Appended low byte first
 
 // "Q0TST-7" -> address. Accepts 1..6 letters / digits (lower case is folded), an optional -0..-15. False otherwise
 bool ax25_addr_parse(const char *s, size_t n, ax25_addr_t *a);

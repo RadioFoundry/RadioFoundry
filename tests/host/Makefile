@@ -262,7 +262,7 @@ sfrTest: $(SFRSRC) $(CORE)/dmr/sfr.h
 TESTS   += aprsTest
 NMEALIB := $(CORE)/position/nmea.c $(CORE)/position/nmea_sky.c
 POSLIB  := $(CORE)/position/position.c $(NMEALIB)
-APRSLIB := $(CORE)/aprs/ax25.c $(CORE)/aprs/hdlc.c $(CORE)/aprs/afsk.c $(CORE)/aprs/kiss.c $(CORE)/aprs/aprs_fmt.c \
+APRSLIB := $(CORE)/fec/crc16.c $(CORE)/aprs/ax25.c $(CORE)/aprs/hdlc.c $(CORE)/aprs/afsk.c $(CORE)/aprs/kiss.c $(CORE)/aprs/aprs_fmt.c \
            $(CORE)/aprs/aprs_beacon.c $(CORE)/aprs/aprs_igate.c
 
 aprsTest: aprsTest.c $(APRSLIB) $(NMEALIB) $(wildcard $(CORE)/aprs/*.h)
@@ -583,7 +583,7 @@ miclevelTest: miclevelTest.c $(ROOT)/drivers/audio/miclevel/miclevel.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ miclevelTest.c -lm
 # ADC audio as PCM for the APRS demodulator (drivers/audio/adc_pcm): the ring, the bias, a packet through the demodulator
 TESTS   += adcPcmTest
-ADCPCM  := adcPcmTest.c $(CORE)/aprs/ax25.c $(CORE)/aprs/hdlc.c $(CORE)/aprs/afsk.c
+ADCPCM  := adcPcmTest.c $(CORE)/fec/crc16.c $(CORE)/aprs/ax25.c $(CORE)/aprs/hdlc.c $(CORE)/aprs/afsk.c
 adcPcmTest: $(ADCPCM) $(ROOT)/drivers/audio/adc_pcm/adc_pcm.h $(CORE)/aprs/afsk.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ $(ADCPCM) -lm
 # The sample tap's codes (drivers/audio/sample_tap): the same levels as the boards' own formulas before it was shared
@@ -2230,7 +2230,7 @@ run-mbe-halves: fxpHalvesTest fxpHalvesSplitTest mbeExactTest mbeExactSplitTest 
 # D-STAR DV (core/dstar, docs/spec/dstar-modem.md): the header coding against tools/dstar_ref.py's vectors, the soft
 # Viterbi decoder, slow data, whole transmissions through the deframer
 TESTS   += dstarTest
-DSTARFR := $(CORE)/dstar/dstar_fec.c $(CORE)/dstar/dstar_frame.c $(CORE)/fec/conv.c
+DSTARFR := $(CORE)/dstar/dstar_fec.c $(CORE)/dstar/dstar_frame.c $(CORE)/fec/conv.c $(CORE)/fec/crc16.c
 
 dstarTest: dstarTest.c $(DSTARFR) $(wildcard $(CORE)/dstar/*.h) $(CORE)/fec/conv.h ../vectors/dstar.txt
 	$(CC) $(CFLAGS) -I. -Wshadow -o $@ dstarTest.c $(DSTARFR)

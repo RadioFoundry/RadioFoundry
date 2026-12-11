@@ -4,31 +4,18 @@
 #include <string.h>
 #include "dstar/dstar_fec.h"
 #include "fec/conv.h"
-
-// Its own copy, not core/aprs's ax25_fcs (the same CRC): D-STAR builds without APRS, and ten lines aren't worth a
-// shared module between two protocol layers that are switched separately
-uint16_t dstar_crc(const uint8_t *p, size_t n)
-{
-	uint16_t crc = 0xFFFFu;
-	while (n--) {
-		crc ^= *p++;
-		for (int b = 0; b < 8; b++) {
-			crc = (crc & 1u) ? (uint16_t)((crc >> 1) ^ 0x8408u) : (uint16_t)(crc >> 1);
-		}
-	}
-	return (uint16_t)~crc;
-}
+#include "fec/crc16.h"
 
 void dstar_header_crc_set(uint8_t hdr[DSTAR_HEADER_BYTES])
 {
-	uint16_t crc = dstar_crc(hdr, DSTAR_HEADER_BYTES - 2u);
+	uint16_t crc = fec_crc_x25(hdr, DSTAR_HEADER_BYTES - 2u);
 	hdr[39] = (uint8_t)crc;
 	hdr[40] = (uint8_t)(crc >> 8);
 }
 
 bool dstar_header_crc_ok(const uint8_t hdr[DSTAR_HEADER_BYTES])
 {
-	uint16_t crc = dstar_crc(hdr, DSTAR_HEADER_BYTES - 2u);
+	uint16_t crc = fec_crc_x25(hdr, DSTAR_HEADER_BYTES - 2u);
 	return hdr[39] == (uint8_t)crc && hdr[40] == (uint8_t)(crc >> 8);
 }
 

@@ -18,6 +18,7 @@
 #include "fec/bch63.h"
 #include "fec/trellis.h"
 #include "fec/conv.h"
+#include "fec/crc16.h"
 
 static int g_checks;
 static int g_fail;
@@ -1115,6 +1116,30 @@ static void test_conv_k3(void)
 	}
 }
 
+// The X.25 FCS (crc16.h), the one APRS's AX.25 frames and D-STAR's header both append: the CRC catalog's check value,
+// the register's preset over no data, the fixed residue over data and its FCS (low byte first), and a single bit
+// flipped anywhere in a frame changes it
+static void test_crc_x25(void)
+{
+	uint8_t buf[64];
+
+	CHECK(fec_crc_x25((const uint8_t *)"123456789", 9) == 0x906Eu);
+	CHECK(fec_crc_x25(buf, 0) == 0x0000u);	// no data: the preset, complemented
+	for (unsigned i = 0; i < 62; i++)
+		buf[i] = (uint8_t)(i * 37u + 11u);
+	uint16_t f = fec_crc_x25(buf, 62);
+	buf[62] = (uint8_t)f;
+	buf[63] = (uint8_t)(f >> 8);
+	CHECK(fec_crc_x25(buf, 64) == 0x0F47u);
+	int missed = 0;
+	for (unsigned bit = 0; bit < 64 * 8; bit++) {
+		buf[bit >> 3] ^= (uint8_t)(1u << (bit & 7));
+		missed += fec_crc_x25(buf, 64) == 0x0F47u;
+		buf[bit >> 3] ^= (uint8_t)(1u << (bit & 7));
+	}
+	CHECK(missed == 0);
+}
+
 int main(void)
 {
 	test_gf();
@@ -1125,6 +1150,7 @@ int main(void)
 	test_trellis();
 	test_conv();
 	test_conv_k3();
+	test_crc_x25();
 	printf("fecTest: %d checks, %d failed\n", g_checks, g_fail);
 	return g_fail ? 1 : 0;
 }

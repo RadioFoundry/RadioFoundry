@@ -34,12 +34,11 @@ static inline void dstar_bit_put(uint8_t *buf, uint32_t i, bool v)
 	}
 }
 
-// CRC-CCITT over the header's first 39 bytes. The standard names the polynomial (x^16 + x^12 + x^5 + 1) and its
-// bit-reversed form 0x8408 but not the preset or the final inversion; this is the ISO 3309 / X.25 FCS (preset 0xFFFF,
-// complemented), the CRC-CCITT the standard's data packets pair with their ISO 3309 CRC-32. dstar-modem.md 3.1 says
-// what settles it on air
-uint16_t dstar_crc(const uint8_t *p, size_t n);
-// The FCS goes low byte first, like every other field, least significant bit first
+// The header's CRC-CCITT over its first 39 bytes. The standard names the polynomial (x^16 + x^12 + x^5 + 1) and its
+// bit-reversed form 0x8408 but not the preset or the final inversion; it is the ISO 3309 / X.25 FCS (preset 0xFFFF,
+// complemented: fec_crc_x25, the one APRS's AX.25 frames use), the CRC-CCITT the standard's data packets pair with
+// their ISO 3309 CRC-32. dstar-modem.md 3.1 says what settles it on air. The FCS goes low byte first, like every other
+// field, least significant bit first
 void dstar_header_crc_set(uint8_t hdr[DSTAR_HEADER_BYTES]);
 bool dstar_header_crc_ok(const uint8_t hdr[DSTAR_HEADER_BYTES]);
 

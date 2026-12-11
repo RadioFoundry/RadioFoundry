@@ -184,6 +184,12 @@ APP_ASM := $(foreach d,$(APP_DIRS),$(sort $(wildcard $(d)/*.S)))
 ifeq ($(CONFIG_DSTAR)$(CONFIG_AIR),yn)
 APP_SRC += core/fec/conv.c core/air/air_softmodem_tx.c
 endif
+# The X.25 FCS (core/fec/crc16.c), shared by APRS's AX.25 frames and D-STAR's header: by name without the air interface
+ifneq ($(CONFIG_AIR),y)
+ifneq ($(filter y,$(CONFIG_APRS) $(CONFIG_DSTAR)),)
+APP_SRC += core/fec/crc16.c
+endif
+endif
 # The stub entry without the debug link: its listener uses the debug link's framing (dl_frame.c, no RTOS or board)
 ifeq ($(CONFIG_STUB_ENTRY)$(CONFIG_DEBUGLINK),yn)
 APP_SRC += core/debuglink/dl_frame.c

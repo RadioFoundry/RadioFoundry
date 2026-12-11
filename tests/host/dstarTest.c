@@ -15,6 +15,7 @@
 #include <string.h>
 #include "dstar/dstar_fec.h"
 #include "dstar/dstar_frame.h"
+#include "fec/crc16.h"
 #include "fuzz.h"
 
 static int failures = 0;
@@ -71,7 +72,7 @@ static void test_vectors(void)
 			size_t n = unhex(a, x, sizeof(x));
 			unsigned want;
 			sscanf(b, "%x", &want);
-			CHECK(dstar_crc(x, n) == want, "crc %s: %04X, want %04X", a, dstar_crc(x, n), want);
+			CHECK(fec_crc_x25(x, (uint16_t)n) == want, "crc %s: %04X, want %04X", a, fec_crc_x25(x, (uint16_t)n), want);
 			n_crc++;
 		} else if (strcmp(kind, "pn") == 0) {
 			size_t n = unhex(a, x, sizeof(x));
@@ -586,7 +587,7 @@ static void test_icom_headers(void)
 		CHECK(unhex(icom[k].air, air, sizeof air) == DSTAR_HEADER_AIR_BYTES, "%s air length", icom[k].what);
 		// The CRC as the radio sent it: the FCS low byte first (byte 39), and a swapped pair is refused
 		CHECK(dstar_header_crc_ok(hdr), "%s CRC", icom[k].what);
-		uint16_t fcs = dstar_crc(hdr, DSTAR_HEADER_BYTES - 2u);
+		uint16_t fcs = fec_crc_x25(hdr, DSTAR_HEADER_BYTES - 2u);
 		CHECK(hdr[39] == (uint8_t)fcs && hdr[40] == (uint8_t)(fcs >> 8), "%s FCS byte order", icom[k].what);
 		uint8_t swapped[DSTAR_HEADER_BYTES];
 		memcpy(swapped, hdr, sizeof swapped);
