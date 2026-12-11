@@ -7,6 +7,7 @@
 #include "config.h"
 #include "radio/beep.h"
 #include "board.h"
+#include "crash/crash.h"
 #include "hal_time.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
@@ -16,6 +17,9 @@
 #include "debuglink/dlog.h"
 #include "hostlink/build_info.h"
 #include "hostlink/hostlink.h"
+#if CONFIG_WATCHDOG
+#include "app/watchdog.h"
+#endif
 #include "hostlink/hostlink_view.h"
 #include "stubentry/stub_entry.h"
 #if CONFIG_HOTSPOT
@@ -52,21 +56,6 @@
 #define RADIO_OP_GAP_MS		20u	// radio requests at most this often (the radio core's queue holds 16)
 #define REBOOT_DELAY_MS		250u	// the REBOOT reply goes out over USB before the reset
 
-// Radio operations (DL_CMD_RADIO, first payload byte)
-enum {
-	OP_CHANNEL_STEP = 1, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH,
-	OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT,
-	OP_DMR_TARGET, OP_DMR_CONTACT, OP_DMR_CALL_BACK, OP_DMR_TARGET_CLEAR, OP_DMR_PRIVACY,
-	// 20-24: the radio features' (DL_OP_SCAN .. DL_OP_SETTING, debuglink_view_radio.c)
-	OP_USB_NETWORK = 25,
-	// 26: DMR roaming (DL_OP_ROAM, debuglink_view_radio.c)
-	OP_USB_NET_SETTINGS = 27,	// flags u8, link IP u32 (stored; docs/spec/usb-network.md 5)
-	OP_PPP = 28,			// on u8: PPP on the serial host port (docs/spec/ppp.md; CONFIG_NET_PPP builds)
-	// 29: a vibration pattern (DL_OP_VIBRATE, debuglink_view_radio.c)
-	// 30: the speaker volume (DL_OP_VOLUME, debuglink_view_radio.c)
-	// 31, 32: DMR fields, Copy to VFO (DL_OP_DMR_FIELDS, DL_OP_VFO_COPY, debuglink_view_radio.c)
-	// 33, 34: the DMR voice test signal, a DTMF key down or up (DL_OP_VOICE_TEST, DL_OP_DTMF, debuglink_view_radio.c)
-};
 
 static dl_parser_t parser;
 static uint8_t reply[DL_HDR + DL_REPLY_MAX + 2u];
@@ -244,7 +233,7 @@ static size_t cmd_version(uint8_t *out, size_t cap)
 	}
 	dl_text_kv_str(&t, "board", board.name);
 	dl_text(&t, "features=%s%s\n", build_modes_now(), build_features_now());
-	dl_text_kv_str(&t, "codec", debuglink_codec_id(board.vocoder));
+	dl_text_kv_str(&t, "codec", board_codec_id());
 	if (d != NULL) {
 		dl_text(&t, "display=%ux%ux%u\ninset=%u,%u,%u,%u\n", d->width, d->height, d->bpp, d->inset_top,
 			d->inset_bottom, d->inset_left, d->inset_right);
@@ -476,13 +465,13 @@ void debuglink_link_counters(uint32_t out[DL_LINK_COUNTERS])
 static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 {
 	static const uint8_t arg_len[] = {
-		[OP_CHANNEL_STEP] = 1, [OP_ZONE_POS] = 2, [OP_ZONE] = 2, [OP_VFO] = 1, [OP_VFO_SET] = 4, [OP_VFO_STEP] = 1,
-		[OP_POWER] = 1, [OP_SQUELCH] = 1, [OP_BANDWIDTH] = 1, [OP_TONE] = 4, [OP_MONITOR] = 1, [OP_CLEAR_TEMP] = 0,
-		[OP_REPLY_CANCEL] = 0, [OP_HOTSPOT_EXIT] = 0,
-		[OP_DMR_TARGET] = 4, [OP_DMR_CONTACT] = 2, [OP_DMR_CALL_BACK] = 0, [OP_DMR_TARGET_CLEAR] = 0,
-		[OP_DMR_PRIVACY] = 3, [OP_USB_NETWORK] = 1, [OP_USB_NET_SETTINGS] = 5,
+		[DL_OP_CHANNEL_STEP] = 1, [DL_OP_ZONE_POS] = 2, [DL_OP_ZONE] = 2, [DL_OP_VFO] = 1, [DL_OP_VFO_SET] = 4, [DL_OP_VFO_STEP] = 1,
+		[DL_OP_POWER] = 1, [DL_OP_SQUELCH] = 1, [DL_OP_BANDWIDTH] = 1, [DL_OP_TONE] = 4, [DL_OP_MONITOR] = 1, [DL_OP_CLEAR_TEMP] = 0,
+		[DL_OP_REPLY_CANCEL] = 0, [DL_OP_HOTSPOT_EXIT] = 0,
+		[DL_OP_DMR_TARGET] = 4, [DL_OP_DMR_CONTACT] = 2, [DL_OP_DMR_CALL_BACK] = 0, [DL_OP_DMR_TARGET_CLEAR] = 0,
+		[DL_OP_DMR_PRIVACY] = 3, [DL_OP_USB_NETWORK] = 1, [DL_OP_USB_NET_SETTINGS] = 5,
 #if CONFIG_NET_PPP
-		[OP_PPP] = 1,
+		[DL_OP_PPP] = 1,
 #endif
 	};
 	uint32_t now = hal_millis();
@@ -507,37 +496,37 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 	}
 	const uint8_t *a = req + 1;
 	switch (req[0]) {
-	case OP_CHANNEL_STEP:
+	case DL_OP_CHANNEL_STEP:
 		radio_req_channel_step((int8_t)a[0]);
 		break;
-	case OP_ZONE_POS:
+	case DL_OP_ZONE_POS:
 		radio_req_zone_pos(get16(a));
 		break;
-	case OP_ZONE:
+	case DL_OP_ZONE:
 		radio_req_zone(get16(a));
 		break;
-	case OP_VFO:
+	case DL_OP_VFO:
 		radio_req_vfo(a[0] != 0);
 		break;
-	case OP_VFO_SET:
+	case DL_OP_VFO_SET:
 		radio_req_vfo_set(get32(a));
 		break;
-	case OP_VFO_STEP:
+	case DL_OP_VFO_STEP:
 		radio_req_vfo_step((int8_t)a[0]);
 		break;
-	case OP_POWER:
+	case DL_OP_POWER:
 		radio_req_power((int8_t)a[0]);
 		break;
-	case OP_SQUELCH:
+	case DL_OP_SQUELCH:
 		radio_req_squelch((int8_t)a[0]);
 		break;
-	case OP_BANDWIDTH:
+	case DL_OP_BANDWIDTH:
 		if (a[0] > RADIO_BW_25K) {
 			return status_only(out, DL_ST_BAD_ARG);
 		}
 		radio_req_bandwidth((radio_bw_t)a[0]);
 		break;
-	case OP_TONE: {
+	case DL_OP_TONE: {
 		subtone_t tone = { .type = a[1], .value = get16(a + 2) };
 		if ((a[0] & RADIO_TONE_BOTH) == 0 || a[0] > RADIO_TONE_BOTH || tone.type > TONE_DCS_INV) {
 			return status_only(out, DL_ST_BAD_ARG);
@@ -545,60 +534,60 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 		radio_req_tone(a[0], tone);
 		break;
 	}
-	case OP_MONITOR:
+	case DL_OP_MONITOR:
 		radio_req_monitor(a[0] != 0);
 		break;
-	case OP_CLEAR_TEMP:
+	case DL_OP_CLEAR_TEMP:
 		radio_req_clear_temporary();
 		break;
-	case OP_REPLY_CANCEL:
+	case DL_OP_REPLY_CANCEL:
 #if CONFIG_DMR
 		radio_req_reply_cancel();
 		break;
 #else
 		return status_only(out, DL_ST_UNAVAILABLE);
 #endif
-	case OP_HOTSPOT_EXIT:
+	case DL_OP_HOTSPOT_EXIT:
 		hostlink_hotspot_exit();
 		break;
 #if CONFIG_DMR
-	case OP_DMR_TARGET:	// u32 LE: ID in bits 23:0, bit 24 private
+	case DL_OP_DMR_TARGET:	// u32 LE: ID in bits 23:0, bit 24 private
 		radio_req_dmr_target(get32(a) & 0xFFFFFFu, (get32(a) >> 24) & 1u);
 		break;
-	case OP_DMR_CONTACT:
+	case DL_OP_DMR_CONTACT:
 		radio_req_dmr_contact(get16(a));
 		break;
-	case OP_DMR_CALL_BACK:
+	case DL_OP_DMR_CALL_BACK:
 		radio_req_dmr_call_back();
 		break;
-	case OP_DMR_TARGET_CLEAR:
+	case DL_OP_DMR_TARGET_CLEAR:
 		radio_req_dmr_target_clear();
 		break;
 #else
-	case OP_DMR_TARGET:
-	case OP_DMR_CONTACT:
-	case OP_DMR_CALL_BACK:
-	case OP_DMR_TARGET_CLEAR:
+	case DL_OP_DMR_TARGET:
+	case DL_OP_DMR_CONTACT:
+	case DL_OP_DMR_CALL_BACK:
+	case DL_OP_DMR_TARGET_CLEAR:
 		return status_only(out, DL_ST_UNAVAILABLE);
 #endif
-	case OP_DMR_PRIVACY:	// type u8, key u16 LE (RAM only, never stored)
+	case DL_OP_DMR_PRIVACY:	// type u8, key u16 LE (RAM only, never stored)
 #if CONFIG_DMR_PRIVACY
 		radio_req_dmr_privacy(a[0], get16(a + 1));
 		break;
 #else
 		return status_only(out, DL_ST_UNAVAILABLE);
 #endif
-	case OP_USB_NETWORK:
+	case DL_OP_USB_NETWORK:
 		if (!hostlink_request_usb_network(a[0] != 0)) {
 			return status_only(out, DL_ST_UNAVAILABLE);
 		}
 		break;
 #if CONFIG_NET_PPP
-	case OP_PPP:
+	case DL_OP_PPP:
 		hostlink_request_ppp(a[0] != 0);
 		break;
 #endif
-	case OP_USB_NET_SETTINGS: {	// bit 0 network at power-on, 1 passthrough, 2 fixed link; the link IP (0 = default)
+	case DL_OP_USB_NET_SETTINGS: {	// bit 0 network at power-on, 1 passthrough, 2 fixed link; the link IP (0 = default)
 #if CONFIG_USB_NETWORK
 		uint32_t ip = (uint32_t)a[1] | ((uint32_t)a[2] << 8) | ((uint32_t)a[3] << 16) | ((uint32_t)a[4] << 24);
 		settings_t *st = settings_begin();
@@ -741,7 +730,7 @@ static void reboot_now(void)
 		return;
 	}
 	settings_flush();	// a change still in its save delay (a mode picked just before) survives the restart
-	if (!board.system->reboot(reboot_mode)) {
+	if (!crash_reboot(board.system, reboot_mode, CRASH_WHY_DEBUGLINK)) {
 		dlog("debuglink: reboot %u failed (%u)", reboot_mode, DL_REBOOT_ARM_FAILED);
 	}
 }
@@ -820,9 +809,41 @@ static size_t cmd_storage(const uint8_t *req, uint16_t len, uint8_t *out, size_t
 
 // --- dispatch ---
 
-static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+#define LINK_WATCH	(CONFIG_WATCHDOG && CONFIG_CRASH_LOG)	// the tick that acts on it needs both
+#define LINK_WATCH_MIN_S	5u	// a typo must not become a restart loop
+
+#if LINK_WATCH
+static uint32_t link_watch_cause(uint32_t now_ms)
 {
+	return hostlink_port_state(now_ms) | ((parser.bad_crc > 0xFFFFu) ? 0xFFFFu : parser.bad_crc);
+}
+#endif
+
+// A command from either transport: the host port's frames (handle) or over the air (debuglink_dispatch)
+static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+{
+	uint32_t frame_ms = hal_millis();
+
 	switch (cmd) {
+	case DL_CMD_LINK_HOLD: {
+		uint32_t watch_s = (len == 3) ? ((uint32_t)req[1] | ((uint32_t)req[2] << 8)) : 0u;
+
+		if (((len != 1) && (len != 3)) || ((watch_s != 0u) && (watch_s < LINK_WATCH_MIN_S))) {
+			out[0] = DL_ST_BAD_ARG;
+			return 1;
+		}
+#if LINK_WATCH
+		watchdog_link_watch(frame_ms, (req[0] != 0) ? (watch_s * 1000u) : 0u, link_watch_cause);
+#else
+		if (watch_s != 0u) {
+			out[0] = DL_ST_UNAVAILABLE;
+			return 1;
+		}
+#endif
+		hostlink_side_hold(req[0] != 0, frame_ms);
+		out[0] = DL_ST_OK;
+		return 1;
+	}
 	case DL_CMD_PING:
 		out[0] = DL_ST_OK;
 		memcpy(out + 1, req, len);
@@ -915,10 +936,27 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
 	}
 }
 
+// A frame from the host port: the port's owner (a CPS session waiting to answer) and the link watch see the host
+// alive. Only this port's frames: an over-the-air client polling must not keep a dead cable's watch fed
+static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+{
+	uint32_t frame_ms = hal_millis();
+
+	hostlink_side_frame(frame_ms);
+#if LINK_WATCH
+	watchdog_link_busy(true, frame_ms);
+	size_t n = serve(cmd, req, len, out, cap);
+	watchdog_link_busy(false, hal_millis());
+	return n;
+#else
+	return serve(cmd, req, len, out, cap);
+#endif
+}
+
 #if CONFIG_DEBUGLINK_DMRIP
 size_t debuglink_dispatch(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
-	return handle(cmd, req, len, out, cap);
+	return serve(cmd, req, len, out, cap);
 }
 
 static uint32_t reply_gen;

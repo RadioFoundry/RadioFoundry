@@ -2,9 +2,11 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 """Helpers for the hardware-in-the-loop tests: the radio over its USB debug link (Radio), and the SDR bench with its
 bench board (SdrBench). See README.md."""
+import array
 import collections
 import contextlib
 import json
+import math
 import os
 import re
 import shlex
@@ -20,6 +22,10 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.join(ROOT, "tools", "bench"))
 
+import rfoundry_debug
+rfoundry_debug.DebugLink.hold_session = True    # noise from a transmission must not take the port during a test
+rfoundry_debug.DebugLink.hold_watch_s = 120     # and a link that dies restarts the radio, with a record of why
+from hil_run import RigError  # noqa: E402 (the tests import it from here too)
 from rfoundry_debug import (DebugLink, DebugLinkError, as_int, find_network_radios, find_ports,  # noqa: E402
                        parse_counters,
                        to_rgb, write_png, ACTIONS, PRESS, LONG, UP, APRS, APRS_OP_MESSAGE, APRS_OP_SEND_NOW,
@@ -128,10 +134,26 @@ def tx_freqs(link, where):
         afsk = int(a.get("aprs.freq_hz") or 0) / 1e6 if a.get("aprs.block") == "ok" else 0     # else no AFSK goes out
         out += [afsk] if afsk else []
     if via != "rf":
-        core = link.view(["core"])
+        core = _core_for_guard(link)
         if where == "channel" or core.get("mode") == "dmr":   # positions over DMR go on the DMR channel
             out.append(int(core.get("tx_hz") or 0) / 1e6)
     return out
+
+
+# Over the air each read is a data burst each way (seconds): the guard reuses a core view read this recently, so a
+# test can read the TX frequency before it starts a timed recording and the run's check costs nothing. A RADIO or
+# DETOUR request may move the radio, so each one drops the reading (_guarded_request)
+AIR_CORE_FRESH_S = 10.0
+
+
+def _core_for_guard(link):
+    if not getattr(link, "air", False):
+        return link.view(["core"])
+    at, core = getattr(link, "_guard_core", (None, None))
+    if at is None or time.monotonic() - at > AIR_CORE_FRESH_S:
+        core = link.view(["core"])
+        link._guard_core = (time.monotonic(), core)
+    return core
 
 
 _request = DebugLink.request
@@ -157,12 +179,66 @@ def _guarded_request(self, cmd, payload=b"", *args, **kwargs):
         if where is not None or detour:
             for mhz in freqs if detour else tx_freqs(self, where):
                 if not hil_config.tx_allowed(None, mhz):
-                    raise RuntimeError(f"TX refused: this request keys on {mhz:.5f} MHz, not one of the rig's "
+                    raise RigError(f"TX refused: this request keys on {mhz:.5f} MHz, not one of the rig's "
                                        f"transmit frequencies (tx_mhz)")
+    if cmd in (RADIO, DETOUR):
+        self.__dict__.pop("_guard_core", None)      # checked above; the radio may be elsewhere after this
     return _request(self, cmd, payload, *args, **kwargs)
 
 
 DebugLink.request = _guarded_request
+
+
+
+# ── detour plans: many steps for three round trips ────────────────────────────
+# A test that keys and plays sounds over the air (the debug link over DMR IP, debuglink.md 7.4) can't afford a round
+# trip per step: each is a data burst each way on the channel. A plan records the steps as one DETOUR RUN, which the
+# radio runs on its own clock: the guard's read of the TX frequency, the run and one DETOUR STATUS once the plan's time
+# is up. The plan's marks give each step's time from the run's reply, for a recording made around it.
+
+class DetourPlan:
+    """Steps for one detour: any DebugLink call that makes RADIO or PTT requests (beep, ptt, setting, ...) is recorded
+    as an item; wait(ms) adds a pause; mark(name) notes the time (s) the next step starts"""
+
+    def __init__(self):
+        from rfoundry_debug import ItemRecorder
+        self._rec = ItemRecorder()
+        self.ms = 0
+        self.marks = {}
+
+    def wait(self, ms):
+        self._rec.items.append((0, int(ms)))
+        self.ms += int(ms)
+
+    def mark(self, name):
+        self.marks[name] = self.ms / 1000
+
+    @property
+    def items(self):
+        return self._rec.items
+
+    def __getattr__(self, name):
+        return getattr(self._rec, name)
+
+
+def run_detour(link, plan, slack_s=5.0, on_start=None):
+    """Runs plan as one detour and waits it out without asking the radio while it runs (over the air the radio can't
+    answer while keyed). on_start(t0) is called with the monotonic time the run's reply came back, which the plan's
+    marks count from (the radio starts the items as it sends the reply, so they run a little before t0). Returns
+    (t0, the detour's status once idle)"""
+    from rfoundry_debug import detour_status_until
+    seconds = math.ceil(plan.ms / 1000 + slack_s)
+    link.detour_run(seconds, plan.items)
+    t0 = time.monotonic()
+    if on_start is not None:
+        on_start(t0)
+    time.sleep(plan.ms / 1000)
+    end = t0 + seconds + 10
+    st = detour_status_until(link, end)
+    while st["phase"] != "idle" and time.monotonic() < end:
+        time.sleep(0.5)
+        st = detour_status_until(link, end)
+    return t0, st
 
 
 # ── skips ───────────────────────────────────────────────────────────────────
@@ -180,6 +256,7 @@ SKIP_KINDS = {
     "opt_in": "an opt-in option was not given (an --allow-* flag, a frequency, a file, a second radio)",
     "bench": "the radio, the SDR bench or the test host's tools (a program, git history) are missing, unreachable or busy",
     "other_board": "a board-specific test on another board",
+    "inconclusive": "the result sits between the pass and fail limits, where the bench receiver's own noise can explain it",
 }
 
 
@@ -434,6 +511,12 @@ class Radio:
         what the radio sends by itself (data replies, registration, beacons, roaming probes) can't go out either. The
         firmware sets it before it answers. False: firmware without the limit (no txlim in the core view)."""
         import hil_config
+        if self._txlim is None and getattr(self.link, "air", False):
+            # Over the air (debuglink.md 7.3) the radio takes reads and detours only: the limit can't be set, so the
+            # request check (layer 1) guards each detour's keying alone, and every write a test makes is refused
+            print("rfoundry-hil: debug link over the air: the test TX limit can't be set; only the request check "
+                  "guards TX")
+            self._txlim = False
         if self._txlim is None:
             self._txlim = "txlim" in self.view(["core"])
             if not self._txlim:
@@ -561,12 +644,25 @@ class Radio:
         write_png(path, w, h, rows, scale)
         return path
 
-    def wait_for(self, pred, timeout=3.0, interval=0.1, sections=("core",), what="condition"):
-        """Poll the view until pred(view) is true; returns that view. AssertionError with the last view if not."""
+    def wait_for(self, pred, timeout=3.0, interval=0.1, sections=("core",), what="condition", quiet_s=0.0):
+        """Poll the view until pred(view) is true; returns that view. AssertionError with the last view if not.
+        quiet_s: while the radio keys up for that long (a CW ID), unanswered requests for up to that many seconds."""
         end = time.monotonic() + timeout
         v = {}
+        missed = None   # when the first unanswered request in a row was sent
         while True:
-            v = self.link.view(list(sections))
+            sent = time.monotonic()
+            try:
+                v = self.link.view(list(sections))
+            except DebugLinkError as e:
+                # One unanswered request is no fault: a key-up or burst can disturb a cable line shared with the PTT
+                # (docs/spec/gotchas.md 2.13). A second in a row (or quiet_s of them) is a radio that stopped answering
+                if e.status is not None or (missed is not None and sent - missed >= quiet_s):
+                    raise
+                if missed is None:
+                    missed = sent
+                continue
+            missed = None
             if pred(v):
                 return v
             if time.monotonic() > end:
@@ -595,9 +691,14 @@ class Radio:
     def long_press(self, name):
         self.press(name, LONG)
 
+    def bands(self):
+        """The radio's bands, "lo-hi,..." in Hz: board.bands, or the core section's bands before view 7. None: neither"""
+        return self.link.view(["board"]).get("board.bands") or self.core().get("bands")
+
     def in_band(self, hz):
-        """True if hz is inside one of the radio's bands (core view bands=). Firmware without the key: True."""
-        bands = self.core().get("bands")
+        """True if hz is inside one of the radio's bands (board view board.bands=, core bands= before view 7).
+        Firmware without the key: True."""
+        bands = self.bands()
         if bands is None:
             return True
         for r in filter(None, bands.split(",")):
@@ -609,7 +710,7 @@ class Radio:
     def skip_out_of_band(self, hz):
         """Skip the test (no_hw) when hz is outside the radio's bands."""
         if not self.in_band(hz):
-            skip("no_hw", f"{hz / 1e6:.4f} MHz is outside the radio's bands ({self.core().get('bands')})")
+            skip("no_hw", f"{hz / 1e6:.4f} MHz is outside the radio's bands ({self.bands()})")
 
     def unlock_key(self, v=None):
         """The key held to unlock: "quick", "back" or "none" (a key map with neither; auto lock never locks it). Firmware
@@ -715,7 +816,10 @@ class Radio:
         return lang
 
     def ptt_for(self, seconds):
-        self.link.ptt_for(seconds)
+        try:
+            self.link.ptt_for(seconds)
+        except DebugLinkError:          # a key-up can disturb a cable line shared with the PTT and lose the reply: it is
+            time.sleep(seconds + 0.5)   # keyed anyway, and asking again would be lost too. The caller checks what went out
 
     # ── radio state: every test leaves the radio as it found it ──
     def snapshot(self):
@@ -870,6 +974,25 @@ class Radio:
             self._req_until(lambda: L.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")
         return self.core()
 
+    def dmr_call_target(self, cc=None, tg=None):
+        """After find_channel: (cc, dst, private) of a bench call the selected DMR channel plays. The channel's own
+        color code; a group call to its group talk target (always listened to), else a private call to the radio's own
+        ID, else the rig's tg (all call without one). A talk group outside the channel's receive list is seen
+        (call.rx_calls) but never played, so a rig value that differs from the channel is printed, not used."""
+        d = self.view(["dmr", "channel"])
+        ch_cc, target, own = d.get("ch.color_code"), int(d.get("dmr.target_id") or 0), int(d.get("dmr.own_id") or 0)
+        use_cc = int(ch_cc) if ch_cc is not None else cc
+        if target and d.get("dmr.target_private") != "1":
+            dst, private = target, False
+        elif own:
+            dst, private = own, True
+        else:
+            dst, private = (tg if tg is not None else 0xFFFFFF), False
+        if (cc is not None and use_cc != cc) or (tg is not None and (private or dst != tg)):
+            print(f"the channel ({d.get('ch.name')!r}) plays CC {use_cc} {'private ' if private else 'TG '}{dst}: the "
+                  f"bench calls that, not the rig's CC {cc} TG {tg}")
+        return use_cc, dst, private
+
     def find_channel(self, rx_hz, mode=None, duplex=None, simplex=False):
         """Select the first channel receiving on rx_hz (None: any frequency), in mode 'fm' / 'dmr' and, with duplex
         True / False, transmitting on another / the same frequency (simplex=True is duplex=False): the current zone
@@ -906,7 +1029,7 @@ class _LineTx:
     """A bench board's tx or rx op (bench_line Request) as one of SdrBench's background jobs: .started once the board
     keyed (its "started" line) or started receiving (its rx header), .records an rx op's records, .done the done record ({"mode", "freq", "on_air_s", "cut", "dev_hz", "peak_hz", ...}) once it's over."""
 
-    def __init__(self, line, where, req):
+    def __init__(self, line, where, req, data=None):
         self.started = threading.Event()
         self.over = threading.Event()      # the done record came (the stream may stay open after it)
         self.done = None
@@ -914,7 +1037,7 @@ class _LineTx:
         self.records = []
         self.pcm = {}               # an rx op's audio streams: name -> int16 LE bytes
         self.req_op = f"{req.get('op')} {req.get('mode', '')}".strip()                  # an rx op's records ({"block": ...})
-        self.req = line.Request(where, req, self._on)
+        self.req = line.Request(where, req, self._on, data=data)
 
     def _on(self, d, data):
         # A tx op's header comes before it waits for the modem: only its "started" line says it keyed. An rx op's
@@ -943,9 +1066,11 @@ class _LineTx:
         while not self.over.wait(0.2) and not self.req.done.is_set() and time.monotonic() < end:
             pass
         if self.req.error is not None:
-            raise RuntimeError(f"bench board {self.req_op} failed: {self.req.error}")
+            SdrBench._api_fail(self.req.error, self.req_op)
+        if self.done is None and not self.over.is_set() and not self.req.done.is_set():
+            raise subprocess.TimeoutExpired(f"bench board {self.req_op}", timeout)    # the caller's time ran out
         if self.done is None:
-            raise RuntimeError(f"bench board {self.req_op}: no done record ({self.req.replies[-3:]})")
+            raise RigError(f"bench board {self.req_op}: no done record ({self.req.replies[-3:]})")
         return self.done
 
     def poll(self):
@@ -1137,6 +1262,14 @@ def host_network(radio, own_id, timeout=30.0):
         yield link
 
 
+def scan_calls(kind, zone_size, calls=4):
+    """How many bench calls a scan test sends before it gives up: calls for dual watch (two channels); for a zone scan
+    enough more that they span several passes over the zone. With nothing heard a pass takes about 150 ms per
+    channel (RADIO_SCAN_DWELL_MS plus the retune), and a test call is on air about 1.5 s of every 12 s, so one call
+    per four channels."""
+    return calls if kind == "dual" else max(calls, zone_size // 4)
+
+
 def counter_deltas(before, after, keys):
     return {k: after.get(k, 0) - before.get(k, 0) for k in keys}
 
@@ -1195,6 +1328,11 @@ class SdrBench:
             setattr(self, key, L.request(L.address(self.api_rx if rx else self.api), {"op": "info"}))
         return getattr(self, key)
 
+    def max_key_s(self, default):
+        """The TX board's longest single key-up (its info's tx.max_key_s); default when it states none"""
+        v = (self._api_info().get("tx") or {}).get("max_key_s")
+        return default if v is None else float(v)
+
     def has(self, feature):
         """Whether the TX board says it can do feature (its info's features, e.g. "dev_scale")"""
         return feature in (self._api_info().get("features") or {})
@@ -1204,27 +1342,45 @@ class SdrBench:
         limit = (self._api_info().get("tx") or {}).get("max_key_s")
         return float(want) if limit is None else min(float(want), float(limit))
 
+    def fit_speech(self, path, headers=8, terminators=3):
+        """A voice call's AMBE file (9-byte frames) cut to the whole superframes that fit one key-up of this bench
+        (max_key_s) with the headers and terminators: (file, frames), path itself when the speech fits. The cut copy
+        is a temporary file. A call past max_key_s would be cut short on the air"""
+        import tempfile
+        frames = os.path.getsize(path) // 9
+        room = int((self.max_key_s(1e9) - (headers + terminators) * 0.06) / 0.36) * 18
+        if frames <= room:
+            return path, frames
+        out = os.path.join(tempfile.mkdtemp(prefix="hil-speech-"), os.path.basename(path))
+        with open(path, "rb") as f, open(out, "wb") as g:
+            g.write(f.read(room * 9))
+        return out, room
+
     def hears_while_keyed(self):
         """True when the receive board decodes while the TX board keys: a second board, or one board that runs duplex
         jobs (a half-duplex board says why it can't in info.jobs.bench_repeater)"""
         return self.api_rx != self.api or not (self._api_info().get("jobs") or {}).get("bench_repeater")
 
-    def _api_fail(self, e, what):
-        """A BenchLineError from the board: a wait that ran out or a request the board can't serve is a skip."""
+    @staticmethod
+    def _api_fail(e, what):
+        """A BenchLineError from the board: a request the board can't serve is a skip, no_signal the test's failure
+        (the radio may not have sent), anything else (a wait that ran out, the board gone) a RigError."""
         if e.code in ("timeout", "busy", "deadlock"):
-            self._busy(f"{what}: {e}")
-        if e.code in ("unsupported", "refused", "unavailable"):
+            SdrBench._busy(f"{what}: {e}")
+        if e.code in ("unsupported", "refused"):
             skip("bench", f"the bench board can't do {what}: {e}")
-        if e.code == "lost":
-            skip("bench", f"the bench board stopped answering during {what}: {e}")
-        raise RuntimeError(f"bench board {what} failed: {e}")
+        if e.code in ("unavailable", "lost"):    # the board is gone: every bench test after this one would fail too
+            raise RigError(f"the bench board stopped answering during {what}: {e}")
+        if e.code == "no_signal":          # nothing heard: maybe the radio's fault, the test's failure
+            raise RuntimeError(f"bench board {what} failed: {e}")
+        raise RigError(f"bench board {what} failed: {e}")
 
     @staticmethod
     def _tx_check(freq):
         """Refuse to key on a frequency outside the rig's tx_mhz (hil_config.py), in a pytest run"""
         import hil_config
         if hil_config.CONFIG is not None and not hil_config.tx_allowed(None, float(freq)):
-            raise RuntimeError(f"{freq} MHz is not one of the rig's transmit frequencies (tx_mhz)")
+            raise RigError(f"{freq} MHz is not one of the rig's transmit frequencies (tx_mhz)")
 
     def _api_claim(self, freq):
         L = self._line()
@@ -1281,7 +1437,7 @@ class SdrBench:
         max_key = ((self._api_info(rx).get("tx") or {}).get("max_key_s")) if key_s and not rx else None
         if max_key is not None and float(key_s) > float(max_key):
             # The board refuses a key-up longer than this; a test asking for one needs a shorter job, not a skip
-            raise RuntimeError(f"{tool} keys {float(key_s):g} s at once, past this bench's max_key_s {max_key} s "
+            raise RigError(f"{tool} keys {float(key_s):g} s at once, past this bench's max_key_s {max_key} s "
                                "(info.tx)")
         req = {"op": "run", "job": job, "label": self.label or tool,
                "wait_max": self.wait_max}
@@ -1299,24 +1455,25 @@ class SdrBench:
         if wait_start and not p.started.is_set():
             # Still queued (or the board never said started): a test going on now would judge a radio with nothing sent
             p.kill()
-            raise RuntimeError(f"the bench board never started {tool} {job.get('cmd', '')}: {''.join(p.lines)[-400:]}")
+            raise RigError(f"the bench board never started {tool} {job.get('cmd', '')}: {''.join(p.lines)[-400:]}")
         if wait_start and expect_s and p.req.done.wait(0.2) and p.wait(5) not in (None, 0):
             # Said started, then ended at once (a board that checks max_key_s only after starting): nothing is on
             # air, and a test going on would judge the radio against a silent bench
-            raise RuntimeError(f"the bench board ended {tool} {job.get('cmd', '')} right after starting it "
+            raise RigError(f"the bench board ended {tool} {job.get('cmd', '')} right after starting it "
                                f"(exit {p.returncode}): {''.join(p.lines)[-400:]}")
         return p
 
     # ── a bench board's transmitter (the line protocol's tx op, the gateway's bench-api.md 14.6) ──
-    def tx_start(self, mode, freq, program, max_s=10.0, **fields):
+    def tx_start(self, mode, freq, program, max_s=10.0, audio=None, **fields):
         """The TX board's signal mode (fm, am: its info's signal_modes) on freq (MHz), started in the background:
         program is a list of segments ({"kind": "tone", "hz": 1000, "s": 2}, "fsk", "dtmf", "sweep", "noise",
         "silence"), fields the mode's others (FM: ctcss, dcs, dev_hz, sub_dev_hz, lead_s, tail_s, repeat; AM: depth
-        ...; None left out). Returns once the board keyed: a _LineTx whose wait() gives the board's done record. Needs
+        ...; None left out). audio (FM): (rate, int16 samples) sent as the input, played where the program has a
+        {"kind": "pcm"} segment, or as the whole program when program is None. Returns once the board keyed: a _LineTx whose wait() gives the board's done record. Needs
         the lease (tests mark it bench_service and rf). A board without the mode skips."""
         name = mode.upper()
         if not self.allow_rf:
-            raise RuntimeError(f"the bench board's {name} transmitter keys up: needs --allow-rf")
+            raise RigError(f"the bench board's {name} transmitter keys up: needs --allow-rf")
         self._tx_check(freq)
         self._need_lease()
         modes = (self._api_info().get("signal_modes") or {}).get("tx", [])
@@ -1326,15 +1483,21 @@ class SdrBench:
         self._api_reach(freq)
         self._api_claim(freq)
         req = {"op": "tx", "mode": mode, "freq": freq, "session": self._api_session, "max_s": max_s,
-               "program": program, "wait_max": self.wait_max,
-               "label": self.label or mode}
+               "wait_max": self.wait_max, "label": self.label or mode}
+        if program is not None:
+            req["program"] = program
+        data = None
+        if audio is not None:
+            rate, samples = audio
+            data = bytes(samples) if isinstance(samples, (bytes, bytearray)) else array.array("h", samples).tobytes()
+            req["pcm"] = {"rate": int(rate), "samples": len(data) // 2}
         if self.api_level is not None:
             req["power"] = self.api_level
         if mode == "fsk4":
             # A bench board can lose about the first 30 ms of a keying: lead with carrier so no symbols go there
             fields.setdefault("lead_s", 0.04)
         req.update({k: v for k, v in fields.items() if v is not None})
-        t = _LineTx(L, L.address(self.api), req)
+        t = _LineTx(L, L.address(self.api), req, data)
         self.bg.append(t)
         end = time.monotonic() + self.wait_max + 30      # it may queue behind another session's job
         while not t.started.wait(0.2) and not t.req.done.is_set() and time.monotonic() < end:
@@ -1346,12 +1509,12 @@ class SdrBench:
             self._api_fail(e, f"{name} on {freq} MHz")
         if not t.started.is_set():
             t.terminate()
-            raise RuntimeError(f"the bench board never keyed {name} on {freq} MHz: {t.req.replies[-3:]}")
+            raise RigError(f"the bench board never keyed {name} on {freq} MHz: {t.req.replies[-3:]}")
         return t
 
-    def fm_tx_start(self, freq, program, max_s=10.0, **fields):
-        """tx_start of FM"""
-        return self.tx_start("fm", freq, program, max_s, **fields)
+    def fm_tx_start(self, freq, program, max_s=10.0, audio=None, **fields):
+        """tx_start of FM; audio (rate, int16 samples) as tx_start's"""
+        return self.tx_start("fm", freq, program, max_s, audio=audio, **fields)
 
     def fm_transmit(self, freq, program, max_s=10.0, **fields):
         """fm_tx_start, then its done record once the last sample went out"""
@@ -1373,7 +1536,7 @@ class SdrBench:
         to, from: bench-api.md). It holds the board's transmitter until mssim_disarm() or `seconds`. Needs the lease and
         --allow-rf; a board without the responder skips."""
         if not self.allow_rf:
-            raise RuntimeError("the bench board's confirmed data responder keys up: needs --allow-rf")
+            raise RigError("the bench board's confirmed data responder keys up: needs --allow-rf")
         self._tx_check(freq)
         self._need_lease()
         L = self._line()
@@ -1519,7 +1682,7 @@ class SdrBench:
         s.first.wait(30)
         if s.error is not None or not s.replies or "session" not in s.replies[0]:
             s.cancel()
-            raise RuntimeError(f"the bench board gave no session: {s.error or s.replies}")
+            raise RigError(f"the bench board gave no session: {s.error or s.replies}")
         self._api_session = s.replies[0]["session"]
         self._api_tx_reach = None
         self.leased = True
@@ -1536,11 +1699,11 @@ class SdrBench:
 
     def _need_lease(self):
         if not self.leased:
-            raise RuntimeError("the bench board needs a session: take the lease first")
+            raise RigError("the bench board needs a session: take the lease first")
 
     @staticmethod
     def _busy(e):
-        skip("bench", f"the bench board stayed busy: {e}")
+        raise RigError(f"the bench board stayed busy past --bench-wait-max (another session's jobs?): {e}")
 
     def upload(self, local, name):
         return os.path.abspath(local)       # a job's input is read here and sent to the board
@@ -1566,41 +1729,43 @@ class SdrBench:
         self._run_dirs = []
 
     # ── the bench modem ──
-    def transmit(self, args, freq, cc, timeout=300, expect_s=None, background=False):
+    def transmit(self, args, freq, cc, timeout=300, expect_s=None, background=False, key_s=None):
         """A bench_tx job with args (a string) on freq (MHz) / cc, which the board builds and sends (a --listen-after
         listens on its receiver); returns its JSON records. Needs the lease and --allow-rf. expect_s: about how long
         it keys up. No --power: the board's own level, unless --bench-api-level gives one. background: return the
-        job once it started (wait() / kill() it; the lease's end kills it too)."""
+        job once it started (wait() / kill() it; the lease's end kills it too). key_s: the longest single key-up,
+        refused here when past the board's max_key_s (the board would cut the transmission short)."""
         if not self.allow_rf:
-            raise RuntimeError("the bench transmitter keys up: needs --allow-rf")
+            raise RigError("the bench transmitter keys up: needs --allow-rf")
         self._tx_check(freq)
         self._need_lease()
-        p = self._api_job("bench_tx", f"--freq {freq} --cc {cc} {args}", expect_s)
+        p = self._api_job("bench_tx", f"--freq {freq} --cc {cc} {args}", expect_s, key_s=key_s)
         if background:
             return p
         try:
             p.wait(timeout)
         except subprocess.TimeoutExpired:
             p.kill()
-            raise RuntimeError(f"bench_tx {args!r} on the bench board didn't end in {timeout} s")
+            raise RigError(f"bench_tx {args!r} on the bench board didn't end in {timeout} s")
         if p.req.error is not None:
             self._api_fail(p.req.error, f"bench_tx {args!r}")
         if p.returncode != 0:
-            raise RuntimeError(f"bench_tx {args!r} on the bench board failed ({p.returncode}): "
+            raise RigError(f"bench_tx {args!r} on the bench board failed ({p.returncode}): "
                                f"{''.join(p.lines)[-1500:]}")
         return jsonl("".join(p.out))
 
     def voice_call(self, freq, cc, dst, superframes=3, calls=1, headers=8, terminators=3, gap_ms=500, ambe=None,
                    private=False, src=None, late=None, talker_alias=None, pi=False, emergency=False,
                    service_options=None, gps=None, offset_hz=0, offset_sweep=None, superframes_per_step=1,
-                   family=None, background=False):
+                   family=None, lead_ms=0, background=False):
         """One or more voice calls from the bench (a bench_tx voice job). late=K: no header, the first K bursts left out;
         talker_alias: text in odd superframes; pi: the EMB PI bit on B-F; service_options: hex byte in the LC;
         gps: (lat, lon[, error code]) as an ETSI GPS Info LC in the odd superframes. offset_hz: the carrier that far
         from freq (+-2500 Hz; the lease stays on freq). offset_sweep=(from, to, step) Hz: one call stepping through
         the offsets, superframes_per_step superframes each (superframes ignored), with a "step" record a step.
         family: the bursts' sync ("ms", the default, or "bs": base station sync, still one burst every 60 ms with no
-        CACH, as a simplex hotspot may send). background: the started job, as transmit()'s"""
+        CACH, as a simplex hotspot may send). lead_ms: a steady carrier that long before each call's first burst, as a
+        hotspot keys up. background: the started job, as transmit()'s"""
         if offset_sweep:
             lo, hi, st = offset_sweep
             superframes = (int((hi - lo) / st + 1e-9) + 1) * superframes_per_step
@@ -1635,9 +1800,14 @@ class SdrBench:
             a += f" --service-options {service_options:02x}"
         if family:
             a += f" --family {family}"
+        if lead_ms:
+            a += f" --lead-ms {int(lead_ms)} --lead carrier"
+        if ambe and not offset_sweep and os.path.isfile(ambe):
+            superframes = -(-(os.path.getsize(ambe) // 9) // 18)   # the file's frames, padded to superframes
         bursts = (0 if late is not None else headers) + 6 * superframes + terminators
-        return self.transmit(a, freq, cc, expect_s=calls * bursts * 0.06 + (calls - 1) * gap_ms / 1000,
-                             background=background)
+        key_s = bursts * 0.06 + lead_ms / 1000
+        expect_s = calls * key_s + (calls - 1) * gap_ms / 1000
+        return self.transmit(a, freq, cc, expect_s=expect_s, background=background, key_s=key_s)
 
     def csbk(self, freq, cc, dst, opcode=None, fid=0, octet3=0, src=None, count=4, listen_after=0):
         """A preamble CSBK train, then optionally one CSBK (a bench_tx csbk job); listen_after: then listen that many
@@ -1708,7 +1878,7 @@ class SdrBench:
         repeater_result() collects its JSON events. extra: more of the job's arguments (e.g. --beacon). Needs the lease
         and --allow-rf. A half-duplex bench board refuses the job: a skip."""
         if not self.allow_rf:
-            raise RuntimeError("the bench repeater keys up: needs --allow-rf")
+            raise RigError("the bench repeater keys up: needs --allow-rf")
         self._tx_check(tx)
         self._need_lease()
         self._api_claim(rx)
@@ -1722,7 +1892,7 @@ class SdrBench:
         receiving freq locks to it. Its records (start, one per burst with slot, sc, t; summary) are collected as the
         job's lines; repeater_result() waits for them. Needs the lease and --allow-rf."""
         if not self.allow_rf:
-            raise RuntimeError("the bench outbound keys up: needs --allow-rf")
+            raise RigError("the bench outbound keys up: needs --allow-rf")
         self._need_lease()
         return self._api_job("bench_tx", f"--freq {freq} --cc {cc} outbound "
                                          f"--seconds {seconds}", seconds, key_s=seconds)
@@ -1909,8 +2079,9 @@ class SdrBench:
     def aprs_rx_start(self, freq, seconds, bw=APRS_RX_BW):
         """The receive board's own Bell 202 / AX.25 decode (an FM rx job with "aprs": true, the gateway's
         bench-api.md 14.6) on freq (MHz) for `seconds` from now, in the background; returns once the board receives,
-        so the radio can key next. No raw I/Q comes back. Finish with aprs_rx_result()."""
-        job = self.fm_rx_start(freq, seconds, bw=bw, aprs=True)
+        so the radio can key next. No raw I/Q comes back. Finish with aprs_rx_result(). The FM tests' squelch: the
+        board's default (10 dB over the floor) shut out a radio on its lowest power."""
+        job = self.fm_rx_start(freq, seconds, bw=bw, aprs=True, squelch_over_db=FM_SQUELCH_DB)
         job.seconds = float(seconds)
         return job
 

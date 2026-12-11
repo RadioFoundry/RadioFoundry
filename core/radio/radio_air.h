@@ -20,6 +20,7 @@ typedef struct {
 	void (*tx_abort)(void);
 	uint8_t (*tx_state)(void);	// air_tx_state_t
 	void (*tx_clear)(void);		// after AIR_TX_DONE and hal_radio_t.tx_off()
+	bool (*tx_failed)(void);	// at AIR_TX_DONE: the provider's path ended it early (air_session_tx_failed)
 } radio_air_ops_t;
 
 #endif

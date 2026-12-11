@@ -23,6 +23,9 @@
 
 // Once, from the radio init, with the modem (already powered on by the radio init): the shared glue and the PCM audio
 void db25d_dmr_init(hrc7000_t *modem);
+#if CONFIG_AIR
+extern const hal_baseband_t db25d_copy;	// the receive copy with its measured inverse (board.baseband)
+#endif
 // The main chip to its digital receive set and the modem into DMR; leave undoes both. The radio retunes afterwards
 void db25d_dmr_enter(uint32_t rx_hz);
 void db25d_dmr_leave(void);
@@ -36,7 +39,7 @@ uint32_t db25d_dmr_phase(void);		// HR_C7000 PHASE_OUT: b29:16 / b13:0, the larg
 void db25d_dmr_tx_arm(void);
 // The per-burst RF sequences (radio_db25d.c), from the RF task (hrc_rfburst_board_t)
 void db25d_burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait);
-void db25d_burst_off(void);
+void db25d_burst_off(hrc_rfburst_wait_fn wait);
 void db25d_dmr_tx_end(void);	// radio_db25d.c: hrc_dmr_board_t.tx_end
 #endif
 #endif

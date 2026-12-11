@@ -316,18 +316,16 @@ static void test_helpers(void)
 	CHECK(radio_am_channel(&ch));
 	ch.mode = RADIO_MODE_DMR;
 	CHECK(!radio_am_channel(&ch));
-	// 8.33 kHz: the exact 25/3 kHz grid, snapping first; other steps add
-	CHECK(radio_am_step(118000000, 1, RADIO_AM_STEP_833) == 118008333);
-	CHECK(radio_am_step(118008333, 1, RADIO_AM_STEP_833) == 118016667);
-	CHECK(radio_am_step(118016667, 1, RADIO_AM_STEP_833) == 118025000);
-	CHECK(radio_am_step(118025000, -1, RADIO_AM_STEP_833) == 118016667);
-	CHECK(radio_am_step(118010000, 1, RADIO_AM_STEP_833) == 118016667);	// 118.010 snaps to 118.00833 first
-	CHECK(radio_am_step(118100000, 1, RADIO_AM_STEP_25K) == 118125000);
-	CHECK(radio_am_step(146520000, -1, 12500) == 146507500);
+	// 8.33 kHz: the exact 25/3 kHz grid, snapping first
+	CHECK(radio_am_step_833(118000000, 1) == 118008333);
+	CHECK(radio_am_step_833(118008333, 1) == 118016667);
+	CHECK(radio_am_step_833(118016667, 1) == 118025000);
+	CHECK(radio_am_step_833(118025000, -1) == 118016667);
+	CHECK(radio_am_step_833(118010000, 1) == 118016667);	// 118.010 snaps to 118.00833 first
 	// Many 8.33 steps don't drift: 30 up lands on 118.250 exactly
 	uint32_t hz = 118000000;
 	for (int i = 0; i < 30; i++) {
-		hz = radio_am_step(hz, 1, RADIO_AM_STEP_833);
+		hz = radio_am_step_833(hz, 1);
 	}
 	CHECK(hz == 118250000);
 
@@ -344,8 +342,8 @@ static void test_helpers(void)
 		radio_bcast_khz(101125000) == 101150);
 	CHECK(radio_bcast_noise(97) == 0 && radio_bcast_noise(120) == 0 && radio_bcast_noise(45) == 52);
 	// Level 5 opens above 45 (the receiver's units): 46 opens, 45 doesn't
-	CHECK(radio_bcast_noise(46) < radio_sm_squelch_open_below(5) &&
-		!(radio_bcast_noise(45) < radio_sm_squelch_open_below(5)));
+	CHECK(radio_bcast_noise(46) < radio_squelch_open_below(5) &&
+		!(radio_bcast_noise(45) < radio_squelch_open_below(5)));
 	CHECK(radio_bcast_volume(-1) == RADIO_BCAST_VOLUME_FIXED);
 	CHECK(radio_bcast_volume(0) == 0 && radio_bcast_volume(100) == BCAST_VOLUME_MAX &&
 		radio_bcast_volume(50) == 8 && radio_bcast_volume(150) == BCAST_VOLUME_MAX);
@@ -357,7 +355,7 @@ static void test_am_channel(void)
 {
 	start();
 	// Position 0: Tower 118.100, an FM channel in the codeplug, received in AM
-	CHECK(sm.view.am && hw.am && hw.rx_hz == 118100000 && hw.am_bw == RADIO_BW_25K);
+	CHECK(sm.view.am && !sm.view.am_fault && hw.am && hw.rx_hz == 118100000 && hw.am_bw == RADIO_BW_25K);
 	CHECK(hw.am_calls >= 1);
 	CHECK(sm.view.ch.mode == RADIO_MODE_FM);	// the channel itself stays as stored
 
@@ -466,7 +464,7 @@ static void test_board_refuses(void)
 	hw.am_refuse = true;
 	req(RREQ_ZONE_POS, 1);	// ATIS: the board can't, so FM as before, and still no transmit
 	run(50);
-	CHECK(!sm.view.am && hw.rx_hz == 127850000);
+	CHECK(!sm.view.am && sm.view.am_fault && hw.rx_hz == 127850000);
 	ptt(true);
 	CHECK(sm.view.tx_deny == TXDENY_AM && hw.tx_calls == 0);
 	ptt(false);
@@ -537,11 +535,24 @@ static void test_bcast_channel(void)
 	run(100);
 	CHECK(sm.view.state == RS_RX && bc.audio && !hw.audio && sm.view.rssi_dbm == 35 + RADIO_BCAST_DBUV_DBM);
 
-	// Receive only, whatever the codeplug says
+	// Receive only, whatever the codeplug says. The refusal silences the station while PTT is held, as it silences an
+	// open squelch on a receive-only FM channel (#1130), and the station plays again after
 	ptt(true);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BCAST && hw.tx_calls == 0);
+	CHECK(!bc.audio && !hw.audio);
 	ptt(false);
-	CHECK(!hw.audio);
+	run(100);
+	CHECK(sm.view.state == RS_RX && bc.audio && !hw.audio);
+	// ... but Monitor keeps it playing through the refusal, as it keeps an FM channel's squelch open
+	req(RREQ_MONITOR, 1);
+	run(50);
+	ptt(true);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BCAST && hw.tx_calls == 0);
+	CHECK(bc.audio && !hw.audio);
+	ptt(false);
+	req(RREQ_MONITOR, 0);
+	run(100);
+	CHECK(sm.view.state == RS_RX && bc.audio && !hw.audio);
 
 	// A 2 m channel: the receiver is switched off and the channel receiver tuned again
 	req(RREQ_ZONE_POS, 2);
