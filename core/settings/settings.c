@@ -87,6 +87,21 @@ static void power_levels_check(settings_t *s)
 	s->power_levels = board.power_count;
 }
 
+// The Tier III kill and stun as stored hold only what radio_sm.c writes: t3_kill exactly SETTINGS_T3_KILLED, t3_stun 0
+// or a word with SETTINGS_T3_STUN set. Anything else was not written as a kill or stun (bytes another layout or
+// firmware left there: a callsign's 'M' in t3_kill, whose bit 0 alone used to mean "killed", stopped DMR until a
+// factory reset), so it reads as neither, and the next save writes that. A kill is the one setting the owner can't
+// undo, so it is never taken from stray bytes
+static void t3_check(settings_t *s)
+{
+	if (s->t3_kill != SETTINGS_T3_KILLED) {
+		s->t3_kill = 0;
+	}
+	if ((s->t3_stun & SETTINGS_T3_STUN) == 0) {
+		s->t3_stun = 0;
+	}
+}
+
 // Page k of a settings_t: its offset and length
 static uint16_t page_len(unsigned k)
 {
@@ -237,6 +252,7 @@ settings_load_t settings_init(void)
 		}
 		stats.load = whole ? SETTINGS_LOADED : SETTINGS_UPGRADED;
 		power_levels_check(&live);
+		t3_check(&live);
 	}
 	storage_unlock();
 	saved = live;

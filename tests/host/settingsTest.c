@@ -1281,6 +1281,67 @@ static void test_read_field(void)
 	      settings_zs_accept_of(s.zs_offers) == settings_zs_accept(&s));
 }
 
+// The page 1 payload of the record just saved, and its length
+static const uint8_t *saved_page1(uint16_t *n)
+{
+	settings_stats_t st;
+	settings_get_stats(&st);
+	const uint8_t *r = &sim_flash_data[map.settings_addr + st.sector * STORAGE_SECTOR + (st.slot - 1u) * 256u];
+	CHECK(st.slot > 0 && (r[8] | (r[9] << 8)) == (SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT)));
+	memcpy(n, &r[10], 2);
+	return &r[12];
+}
+
+// t3_kill counts only as exactly SETTINGS_T3_KILLED, and t3_stun only as 0 or a word with SETTINGS_T3_STUN set: what
+// radio_sm.c writes. A real kill and stun survive a restart; other bytes there read as neither, and the next save
+// writes 0 over them
+static void test_settings_t3_strict(void)
+{
+	settings_t s, d;
+	settings_stats_t st;
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	settings_t *w = settings_begin();
+	w->t3_kill = SETTINGS_T3_KILLED;
+	w->t3_stun = (uint8_t)(SETTINGS_T3_STUN | (2u << 4) | 0x0Au);
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	boot();						// and another restart, saving nothing in between
+	settings_read(&s);
+	settings_get_stats(&st);
+	CHECK(st.load == SETTINGS_LOADED && s.t3_kill == SETTINGS_T3_KILLED && s.t3_stun == 0xAA);
+
+	static const uint8_t junk[][2] = {	// t3_stun, t3_kill: text, and bit patterns near the real ones
+		{ 'Q', 'M' }, { 0x01, 0x03 }, { 0x7F, 0xFF }, { 0x00, 0x02 }, { 0x40, 0x81 },
+	};
+	for (unsigned i = 0; i < sizeof junk / sizeof junk[0]; i++) {
+		settings_defaults(&d);
+		d.squelch = 5;
+		d.t3_stun = junk[i][0];
+		d.t3_kill = junk[i][1];
+		sim_flash_create(FLASH_SIZE, &map);
+		put_record(&map, 0, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), sizeof d - SETTINGS_PAGE_BYTES,
+			   (const uint8_t *)&d + SETTINGS_PAGE_BYTES, true, true);
+		put_record(&map, 0, 1, 2, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &d, true, true);
+		boot();
+		settings_read(&s);
+		CHECK(s.squelch == 5 && s.t3_stun == 0 && s.t3_kill == 0);
+		CHECK(SETTINGS_FIELD(t3_kill) == 0);
+		// corrected on the next save, whatever it is for
+		settings_begin()->squelch = 6;
+		settings_end(2);
+		CHECK(settings_flush());
+		uint16_t n1;
+		const uint8_t *p1 = saved_page1(&n1);
+		CHECK(n1 == sizeof(settings_t) - SETTINGS_PAGE_BYTES);
+		CHECK(p1[offsetof(settings_t, t3_stun) - SETTINGS_PAGE_BYTES] == 0 &&
+		      p1[offsetof(settings_t, t3_kill) - SETTINGS_PAGE_BYTES] == 0);
+	}
+	CHECK(sim_flash_violations() == 0);
+}
+
 int main(void)
 {
 	test_journal_basic();
@@ -1304,6 +1365,7 @@ int main(void)
 	test_settings_bad_records();
 	test_settings_worn_sector();
 	test_write_across_sectors();
+	test_settings_t3_strict();
 	sim_flash_free();
 	printf("# %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
 	return failures ? 1 : 0;
