@@ -29,7 +29,6 @@
 #endif
 #if CONFIG_APRS_AFSK
 #include "hrc_afsk.h"
-#include "audio_pcm.h"
 #include "fm_rx_audio.h"
 #endif
 
@@ -688,9 +687,9 @@ static bool afsk_tx_route(bool on)
 	afsk_tx = on;
 	if (on) {
 		fd6818sh_mic_off(&fd, true);
-		hrc_afsk_modem_tx(true, tx_wide, pcm_on);
+		hrc_afsk_modem_tx(true, tx_wide);
 	} else {
-		hrc_afsk_modem_tx(false, tx_wide, pcm_on);
+		hrc_afsk_modem_tx(false, tx_wide);
 		modem_fm();
 		fd6818sh_mic_off(&fd, false);
 	}

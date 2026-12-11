@@ -89,14 +89,14 @@ void hrc_afsk_attach(hrc7000_t *m, const hrc_afsk_board_t *b)
 	hrc_fm_rx_listen_hook(b->listen);
 }
 
-void hrc_afsk_modem_tx(bool on, bool wide, bool ring)
+void hrc_afsk_modem_tx(bool on, bool wide)
 {
 	if (on) {
 		hrc7000_fm_tx(modem, wide);
 		hrc7000_codec_dac_to_tx(modem, true);	// ring play alone sent no tones; the mic's input is zeroed in the mix
-		hrc_audio_pcm_ring(modem, true);
+		hrc_audio_pcm_ring_tones(modem, true);
 	} else {
-		hrc_audio_pcm_ring(modem, ring);
+		hrc_audio_pcm_ring_tones(modem, false);	// back to what the speaker PCM last asked for
 		hrc7000_codec_dac_to_tx(modem, false);
 	}
 }

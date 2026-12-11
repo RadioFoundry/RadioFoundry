@@ -32,9 +32,10 @@ void hrc_afsk_attach(hrc7000_t *modem, const hrc_afsk_board_t *board);
 extern const hal_afsk_t hrc_afsk;
 
 // For a modem_tx board, the modem's half of tx_route (task level). On: the modem's FM transmitter (wide: 25 kHz) plays
-// the prompt FIFO, the microphone's input zeroed in the codec's mix. Off: ring play as the speaker PCM last asked for it
-// (ring) and the codec back; the board then puts the modem back in FM with hrc_afsk_modem_fm()
-void hrc_afsk_modem_tx(bool on, bool wide, bool ring);
+// the prompt FIFO, the microphone's input zeroed in the codec's mix, ring play held on for the tones whatever the
+// speaker PCM asks (hrc_audio_pcm_ring_tones). Off: ring play back to the speaker PCM's and the codec back; the board
+// then puts the modem back in FM with hrc_afsk_modem_fm()
+void hrc_afsk_modem_tx(bool on, bool wide);
 // The modem in FM outside the tones: receiving while APRS listens (wide: 25 kHz; its FM playback off, the board's
 // speaker route decides), else idle
 void hrc_afsk_modem_fm(bool listen, bool wide);

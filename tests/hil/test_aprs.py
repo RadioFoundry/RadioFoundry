@@ -457,6 +457,28 @@ def test_aprs_on_air_status(radio, sdr_bench, aprs_air):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
+def test_aprs_on_air_beep(radio, sdr_bench, aprs_air):
+    """A key beep that starts and ends while the tones play doesn't cut the frame. The beep's end turned the prompt
+    FIFO's playback off on boards whose speaker PCM sets it directly, and the rest of the frame went out without tones.
+    A status at the longest the firmware sends (APRS_STATUS_MAX) keeps the tones on for about 0.7 s."""
+    text = "RadioFoundry HIL beep test 0123456789AB"[:40]
+
+    def send():
+        radio.link.aprs_status(text)
+        radio.wait_for(lambda x: x.get("aprs.rf_active") == "1", timeout=12, interval=0.02, sections=("aprs",),
+                       what="APRS keyed")
+        time.sleep(0.15)        # into the TX delay's flags: the beep ends before the last of the tones
+        radio.link.beep("key")
+    f = send_and_capture(radio, sdr_bench, aprs_air, send)
+    assert f["info"] == ">" + text, f
+    check_tones(f)
+
+
+@pytest.mark.feature("aprs")
+@pytest.mark.feature("aprs_afsk")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
 def test_aprs_on_air_message(radio, sdr_bench, aprs_air):
     """A message with a message number; then its two retries (no ack can come back to the DM-1701)."""
     to, text = f"{aprs_air.call}-1", "RadioFoundry HIL message test"

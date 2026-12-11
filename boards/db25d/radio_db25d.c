@@ -38,7 +38,6 @@
 #include "modem/hrc7000/hrc7000.h"
 #if CONFIG_APRS_AFSK
 #include "hrc_afsk.h"
-#include "audio_pcm.h"
 #include "fm_rx_audio.h"
 #endif
 
@@ -223,12 +222,17 @@ static bool ref_trim(int16_t ppb)
 // The C7000 modem's DC bias, as the stock firmware writes it at every receive set-up, in FM too (4.6): the TX center byte
 // of the page in SIG_CENTER and the two-point bias level with the modulation balance in RF_MOD_BIAS_CTRL. It is the
 // voltage on the TCXO's control pin, so it sets the frequency of both RF chips (the factory's tune; the user's trim
-// retunes instead: synth_hz)
+// retunes instead: synth_hz). write_mod_bias() alone moves only the modulation balance, to a transmission's frequency
+// (DMR bursts, APRS tones) and back
+static void write_mod_bias(uint32_t hz)
+{
+	hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias_dc(db25d_cal_tx_center(), db25d_cal_mod(hz)));
+}
+
 static void write_bias(uint32_t hz)
 {
-	uint8_t c = db25d_cal_tx_center();
-	hrc7000_wr(&modem, C7_SIG_CENTER, hrc7000_sig_center_dc(c));
-	hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias_dc(c, db25d_cal_mod(hz)));
+	hrc7000_wr(&modem, C7_SIG_CENTER, hrc7000_sig_center_dc(db25d_cal_tx_center()));
+	write_mod_bias(hz);
 }
 
 static void init(void)
@@ -480,7 +484,7 @@ static bool dmr_tx(uint32_t hz, uint8_t power)
 	ku = pa_keyup_plan(tx_pa, top, ref);
 	tx_lead = db25d_dmr_rf_tx_lead(ku.boost != 0u ? ku.boost_us : ku.pa_us, plan.on_us);
 	tx_hz = hz;
-	hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias_dc(db25d_cal_tx_center(), db25d_cal_mod(hz)));
+	write_mod_bias(hz);
 	hrc7000_set_rf_tx_lead(&modem, tx_lead);
 	db25d_main_dmr_tx_prepare(hz);
 	DAC_DATA_B = 0;
@@ -779,15 +783,14 @@ static bool afsk_tx_route(bool on)
 		return true;
 	}
 	afsk_tx = on;
-	uint8_t c = db25d_cal_tx_center();
 	if (on) {
 		db25d_main_mic_off(true);
-		hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias_dc(c, db25d_cal_mod(tx_hz)));
-		hrc_afsk_modem_tx(true, tx_wide, pcm_on);
+		write_mod_bias(tx_hz);
+		hrc_afsk_modem_tx(true, tx_wide);
 	} else {
-		hrc_afsk_modem_tx(false, tx_wide, pcm_on);
+		hrc_afsk_modem_tx(false, tx_wide);
 		modem_fm();
-		hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias_dc(c, db25d_cal_mod(have_rx ? rx_hz : BIAS_DEFAULT_HZ)));
+		write_mod_bias(have_rx ? rx_hz : BIAS_DEFAULT_HZ);
 		db25d_main_mic_off(false);
 	}
 	return true;
