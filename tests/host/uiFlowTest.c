@@ -1386,6 +1386,16 @@ static const flow_t flows[] = {
 	  "screen=message shows=Hello_APRS", 1, false },
 	{ "A newer DMR message sorts before APRS", "aprs:message wait:1100 msg:9991234,Newer wait:9000 ok 2", "ok",
 	  "screen=message shows=Newer", 1, false },
+	{ "DMR arrivals keep the open reply target",
+	  "msg:9991234,Opened wait:9000 ok 2 ok msg:9995678,Newer msg:9992222,Newest wait:9000", "ok",
+	  "sent=1 txid=9991234 text=OK", 1, false },
+	{ "DMR arrivals keep the open delete target",
+	  "msg:9991234,Opened wait:9000 ok 2 ok msg:9995678,Newer msg:9992222,Newest wait:9000",
+	  "down down down ok ok", "screen=message shows=Newest", 5, false },
+	{ "Deleting an evicted DMR message returns to Messages",
+	  "msg:9991234,Opened wait:9000 ok 2 ok msg:1,One msg:2,Two msg:3,Three msg:4,Four "
+	  "msg:5,Five msg:6,Six msg:7,Seven msg:8,Eight wait:9000",
+	  "down down down ok", "screen=messages toast=Message_deleted", 4, false },
 	{ "A new DMR message does not change an open APRS reply", "aprs:message ok 2 ok msg:9991234,Newer wait:9000", "ok",
 	  "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
 	{ "A not in this build", "aprs:off", "ok 6 8 2", "toast=APRS:_not aprs_auto=0", 4, false },
@@ -1595,6 +1605,12 @@ static const flow_t flows_mono[] = {
 	LONG_MESSAGE_FLOWS
 	{ "2 Right steps to the next zone on Home", "", "right", "zone=1 screen=home", 1, false },
 	{ "2 Left steps back a zone", "right", "left", "zone=0 screen=home", 1, false },
+	// Dual watch with an A/B key on the board (SK2): the arrows step the selected channel's zone, as on the single
+	// Home, instead of picking A or B (#1434)
+	{ "11 dual watch: Right moves A to the next zone", "quick 7 ctx 3 5 ok", "right",
+	  "dual=1 sel=A azone=1 apos=1 bzone=0 bpos=5 toast=A_zone:_Simplex", 1, false },
+	{ "11 dual watch: Left moves B to the previous zone", "quick 7 ctx 3 5 ok ctx 1", "left",
+	  "dual=1 sel=B bzone=2 bpos=1 azone=0 apos=3", 1, false },
 	// The talk line on the smallest display (#336): an icon, not "PTT->" or "Reply->", so the label keeps its room
 	{ "2 the talk line: an arrow, no PTT word", "", "", "screen=home shows=TG_3100_USA hides=PTT", 0, false },
 	{ "4 reply window: a long label is cut, not dropped", "call:3101234,201,g", "", "shows=TG_201_Main_O hides=Reply", 0, false },

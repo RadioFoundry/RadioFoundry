@@ -55,7 +55,7 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_RIGHT, ACT_NAV_RIGHT, ACT_USER_4, false, true, 0 },
 	{ KEY_VFO_MR, ACT_VFO_TOGGLE, ACT_COPY_VFO, false, false, 0 },
 #if CONFIG_DUAL_WATCH
-	{ KEY_AB, ACT_AB, ACT_DUAL_WATCH, false, false, 0 },	// zones: hold Left / Right, or Zones
+	{ KEY_AB, ACT_AB, ACT_DUAL_WATCH, false, false, 0 },	// zones: Left / Right, or Zones
 #else
 	{ KEY_AB, ACT_ZONE_UP, ACT_ZONE_UP, false, false, 0 },
 #endif

@@ -621,6 +621,7 @@
  "flash.build.second_differs": "Las dos imágenes de firmware se compilaron a partir de versiones distintas. Inténtalo de nuevo.",
  "flash.build.image_ready_both": "Listo: {what}, con el firmware del receptor B ({second}).",
  "flash.build.image_ready_first_only": "Listo: {what}. Sin un archivo de firmware para el receptor B, esta página instala solo el receptor A. Para instalar ambos, selecciona también abajo el archivo del receptor B.",
+ "flash.build.left_out": "La versión {version} no incluye estas funciones, así que esta compilación no las lleva:",
  "flash.build.own_second": "Archivo de firmware del receptor B (.bin)",
  "flash.build.own_second_first": "Selecciona primero el archivo de firmware del receptor A.",
  "flash.build.stock_kept": "Ese es el archivo de firmware original del {radio}, no una imagen de RadioFoundry. El paso del códec lo usará, así que no lo pedirá otra vez. Para el firmware, elige una compilación arriba.",
