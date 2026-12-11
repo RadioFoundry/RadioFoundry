@@ -13,6 +13,9 @@
 #include "settings/settings.h"
 #include "codeplug/codeplug_modes.h"
 #include "dstar/dstar_engine.h"
+#if CONFIG_DSTAR_AIR_TX
+#include "dstar/dstar_air.h"
+#endif
 #include "dstar/dstar_codeplug.h"
 #include "dsp/miclimit.h"
 #include "radio/mic_gain.h"
@@ -60,7 +63,7 @@ static uint8_t ur_temp_mode, ur_once_mode;
 static uint16_t cur_number = 0xFFFFu;	// the channel they were chosen on (0: the VFO)
 
 // Voice frames. RX: producer the radio task (the deframer's callback), consumer the audio callback. TX: producer the
-// audio callback (the encoder), consumer the board's interrupt (the modulator's voice pull)
+// audio callback (the encoder), consumer the modulator's voice pull in the radio task (AIR) or board interrupt
 static uint8_t rxq[RADIO_DSTAR_VOICE_Q][DSTAR_VOICE_BYTES];
 static uint8_t rx_head, rx_tail;
 static uint8_t txq[RADIO_DSTAR_VOICE_Q][DSTAR_VOICE_BYTES];
@@ -70,8 +73,22 @@ static uint8_t tx_head, tx_tail;
 // callback sees an over's edges without a lock; tx_on and tx_released are the radio task's, read by the others
 static uint8_t rx_seq, rx_end_seq;
 static volatile bool tx_on, tx_released, tx_done;
+#if CONFIG_DSTAR_AIR_TX
+static const hal_air_t *tx_air;
+static uint32_t air_rx_hz;
+static radio_bw_t air_rx_bw;
+static subtone_t air_rx_tone;
+static bool air_retuned, air_last;
+static uint8_t air_events;
+static uint32_t air_progress_ms;
+#define AIR_TX_DONE_EVENT      0x01u
+#define AIR_TX_UNDERRUN_EVENT  0x02u
+// Refill every radio poll. Allow the provider's 30 ms slots, lead-in and tail before declaring stalled hardware.
+#define AIR_TX_STALL_MS        350u
+#else
 static uint32_t tx_done_ms;		// when the radio task first saw tx_done, 0 = not yet
 static uint32_t tx_drain_ms;		// when the radio task first saw the release, 0 = not yet
+#endif
 
 // The audio callback's own state
 static uint8_t cb_rx_seq;
@@ -83,7 +100,8 @@ static enum { CB_VOICE_NONE, CB_VOICE_ENC, CB_VOICE_DEC } cb_voice;
 static miclimit_t cb_limit;		// the mic gain's limiter, for the over being sent
 
 // The bench's test signal (radio_dstar_test): set by another task between transmissions
-static uint8_t test_kind;
+static uint8_t test_kind, tx_kind;
+#if !CONFIG_DSTAR_AIR_TX
 static uint16_t test_hz;
 static uint8_t test_level = 100;
 // What the interrupt reads, copied by radio_dstar_tx_start before the pull is hooked and left alone until the next
@@ -91,12 +109,12 @@ static uint8_t test_level = 100;
 // on another task (the radio task could key in between, and a switch from TONE to DOTS sent the interrupt into a
 // modulator the tone path never set up), and radio_dstar_cal_reload, which runs in RS_TX too, zeroes path before
 // refilling it (a sample in that window divided by path.rate = 0 in step_of)
-static uint8_t tx_kind;
 static uint32_t tx_rate;
 static int32_t tx_amp_1khz;
 static uint32_t test_phase, test_step;	// a 2^32 turn per cycle
 static int32_t test_sweep_dir;
 static uint32_t test_n;
+#endif
 
 // --- small helpers ---
 
@@ -117,6 +135,21 @@ static void dirty(void)
 
 // --- calibration ---
 
+#if CONFIG_DSTAR_AIR_TX
+static bool air_test_ok(uint8_t kind)
+{
+	return kind == RDSTAR_TEST_OFF || kind == RDSTAR_TEST_SILENT;
+}
+
+static bool tx_path_ok(void)
+{
+	const hal_air_t *air = board.air;
+	return CONFIG_DSTAR_TX && board.radio != NULL && board.radio->set_mode != NULL && board.radio->rx != NULL &&
+	       air != NULL && air->fit != NULL && air->open != NULL && air->close != NULL &&
+	       air->tx_begin != NULL && air->tx_queue != NULL && air->tx_space != NULL && air->tx_abort != NULL &&
+	       air->tx_chunk_syms > 0 && air->tx_chunk_syms <= AIR_CHUNK_SYMS_MAX && air->tx_queue_depth > 0;
+}
+#else
 static uint32_t tx_flat_rate(void)
 {
 	return tap->fm_tx_flat_rate_hz != 0 ? tap->fm_tx_flat_rate_hz : FLAT_RATE_DEF;
@@ -131,6 +164,7 @@ static bool tx_path_ok(void)
 	uint32_t rate = tx_flat_rate();
 	return rate >= DSTAR_RATE_MIN && rate <= DSTAR_RATE_MAX;
 }
+#endif
 
 // The board's flat paths with the bench's settings over them (settings_t flat_*: 0 = the board's)
 void radio_dstar_cal_reload(void)
@@ -147,16 +181,20 @@ void radio_dstar_cal_reload(void)
 	path.tx_hpf_hz = c.tx_hpf_hz;
 	path.rx_hpf_hz = c.rx_hpf_hz;
 	if (running) {
+#if !CONFIG_DSTAR_AIR_TX
 		view.fault = path.tx_amp == 0 && tx_path_ok() ? RDSTAR_NO_CAL : view.fault == RDSTAR_NO_CAL ? RDSTAR_OK : view.fault;
+#endif
 		dirty();
 	}
 }
 
+#if !CONFIG_DSTAR_AIR_TX
 static uint16_t tx_latency_ms(void)
 {
 	const audio_tap_flat_cal_t *c = tap != NULL && tap->flat_cal != NULL ? tap->flat_cal() : NULL;
 	return c != NULL ? c->tx_latency_ms : 0;
 }
+#endif
 
 // --- the header we send ---
 
@@ -373,7 +411,7 @@ static void speaker(bool on)
 // Transmit side of a block: the mic into a frame for the modulator's queue
 static void tx_block(const int16_t *mic)
 {
-	if (!LOAD(tx_on) || LOAD(tx_released)) {
+	if (!LOAD(tx_on) || LOAD(tx_released) || (CONFIG_DSTAR_AIR_TX && tx_kind == RDSTAR_TEST_SILENT)) {
 		cb_tx = false;
 		return;
 	}
@@ -522,13 +560,19 @@ static void stream_stop(void)
 	view.playing = false;
 }
 
-// --- transmit: the modulator's sources (the board's interrupt) ---
+// --- transmit: the modulator's sources ---
 
 // The voice pull: the next encoded frame. The silence frame covers a late encoder; after PTT release the queue is
 // played out, then the end pattern
 static bool voice_pull(void *ctx, uint8_t frame[DSTAR_VOICE_BYTES])
 {
 	(void)ctx;
+#if CONFIG_DSTAR_AIR_TX
+	if (tx_kind == RDSTAR_TEST_SILENT) {
+		memcpy(frame, dstar_voice_silence, DSTAR_VOICE_BYTES);
+		return !LOAD(tx_released);
+	}
+#endif
 	uint8_t t = tx_tail;
 	if (t != LOAD(tx_head)) {
 		memcpy(frame, txq[t & QMASK], DSTAR_VOICE_BYTES);
@@ -543,6 +587,30 @@ static bool voice_pull(void *ctx, uint8_t frame[DSTAR_VOICE_BYTES])
 	return true;
 }
 
+static void tx_dv_header(dstar_header_t *header, char msg[RADIO_DSTAR_MSG + 1])
+{
+	uint8_t mode;
+	const char *ur = ur_now(&mode);
+	char urs[RADIO_DSTAR_CALL + 1], r1s[RADIO_DSTAR_CALL + 1], r2s[RADIO_DSTAR_CALL + 1];
+	memcpy(urs, ur, RADIO_DSTAR_CALL);
+	rpt_field(r1s, chan.rpt1);
+	rpt_field(r2s, chan.rpt2);
+	urs[RADIO_DSTAR_CALL] = r1s[RADIO_DSTAR_CALL] = r2s[RADIO_DSTAR_CALL] = '\0';
+	uint8_t flag1 = via_repeater() ? DSTAR_FLAG1_REPEATER : 0;
+	dstar_header_set(header, flag1, r2s, r1s, urs, view.no_call ? "NOCALL" : view.tx_my, view.tx_suffix);
+	memcpy(msg, view_msg_tx, RADIO_DSTAR_MSG);
+	msg[RADIO_DSTAR_MSG] = '\0';
+}
+
+static void tx_dv_consume_ur(void)
+{
+	if (ur_once[0] != 0) {
+		ur_once[0] = 0;
+		routing_view();
+	}
+}
+
+#if !CONFIG_DSTAR_AIR_TX
 // One period of a sine, Q15 (64 points; the tone is interpolated between them)
 static const int16_t sine64[64] = {
 	0, 3212, 6393, 9512, 12539, 15446, 18204, 20787, 23170, 25329, 27245, 28898, 30273, 31356, 32137, 32609,
@@ -634,6 +702,7 @@ static void tx_pull(int16_t *pcm, uint16_t n)
 		return;
 	}
 }
+#endif
 
 // --- the radio core's calls ---
 
@@ -683,6 +752,63 @@ static void rx_queue_reset(void)
 	STORE(rx_end_seq, LOAD(rx_seq));
 }
 
+#if CONFIG_DSTAR_AIR_TX
+static void air_event(const air_event_t *ev, void *ctx)
+{
+	(void)ctx;
+	if (ev->kind == AIR_EV_TX_DONE) {
+		__atomic_fetch_or(&air_events, AIR_TX_DONE_EVENT, __ATOMIC_RELEASE);
+	} else if (ev->kind == AIR_EV_TX_UNDERRUN) {
+		__atomic_fetch_or(&air_events, AIR_TX_UNDERRUN_EVENT, __ATOMIC_RELEASE);
+	}
+}
+
+// The raw session has borrowed the board's digital modem. Close it before going back to the D-STAR sample tap.
+static bool air_restore(void)
+{
+	if (tx_air != NULL) {
+		tx_air->close();
+		tx_air = NULL;
+	}
+	if (!air_retuned) {
+		return true;
+	}
+	air_retuned = false;
+	board.radio->set_mode(RADIO_MODE_FM);
+	return board.radio->rx(air_rx_hz, air_rx_bw, &air_rx_tone);
+}
+
+static bool air_refill(uint32_t now_ms, uint8_t space)
+{
+	if (space > tx_air->tx_queue_depth) {
+		space = tx_air->tx_queue_depth;
+	}
+	while (!air_last && space-- > 0) {
+		air_tx_chunk_t chunk;
+		if (!dstar_air_tx_chunk(&eng->u.tx.fr, &chunk, tx_air->tx_chunk_syms) ||
+		    !tx_air->tx_queue(&chunk)) {
+			return false;	// The framer has advanced. Stop rather than send a stream with missing bits.
+		}
+		air_progress_ms = now_ms;
+		air_last = (chunk.flags & AIR_TX_LAST) != 0;
+	}
+	return true;
+}
+
+static void air_poll(uint32_t now_ms)
+{
+	uint8_t events = LOAD(air_events);
+	if ((events & AIR_TX_UNDERRUN_EVENT) != 0) {
+		stats.tx_underruns++;	// idle symbols went out: the receiver has lost the bit count, so the over ends here
+		radio_dstar_tx_abort();
+	} else if ((events & AIR_TX_DONE_EVENT) != 0) {
+		tx_done = true;
+	} else if (!air_refill(now_ms, tx_air->tx_space()) || now_ms - air_progress_ms >= AIR_TX_STALL_MS) {
+		radio_dstar_tx_abort();
+	}
+}
+#endif
+
 bool radio_dstar_start(uint16_t number, const channel_t *ch, uint32_t now_ms)
 {
 	(void)now_ms;
@@ -719,9 +845,11 @@ bool radio_dstar_start(uint16_t number, const channel_t *ch, uint32_t now_ms)
 		dirty();
 		return false;
 	}
+#if !CONFIG_DSTAR_AIR_TX
 	if (path.tx_amp == 0 && tx_path_ok()) {
 		view.fault = RDSTAR_NO_CAL;	// receive still runs: only transmit needs the scale
 	}
+#endif
 	codec_take();
 	rx_queue_reset();
 	engine_rx();
@@ -739,6 +867,9 @@ void radio_dstar_stop(void)
 	if (tx_on) {
 		radio_dstar_tx_abort();
 	}
+#if CONFIG_DSTAR_AIR_TX
+	(void)air_restore();
+#endif
 	rx_flat_off();
 	stream_stop();
 	if (eng != NULL) {
@@ -761,6 +892,11 @@ bool radio_dstar_running(void)
 
 bool radio_dstar_poll(uint32_t now_ms)
 {
+#if CONFIG_DSTAR_AIR_TX
+	if (tx_on && !tx_done) {
+		air_poll(now_ms);
+	}
+#endif
 	if (running && rx_on && !tx_on) {
 		int16_t buf[RX_CHUNK];
 		uint16_t n;
@@ -799,17 +935,91 @@ uint8_t radio_dstar_tx_check(void)
 	if (!tx_path_ok()) {
 		return TXDENY_RX_ONLY;
 	}
+#if CONFIG_DSTAR_AIR_TX
+	uint8_t kind = LOAD(test_kind);
+	if (!air_test_ok(kind) || (kind == RDSTAR_TEST_OFF && vmem == NULL)) {
+		return TXDENY_REFUSED;
+	}
+	if (view.no_call) {
+#else
 	if (path.tx_amp == 0) {
 		return TXDENY_REFUSED;		// no deviation scale: never guess at the deviation on air
 	}
 	if (view.no_call && test_kind == RDSTAR_TEST_OFF) {
+#endif
 		return TXDENY_NO_CALL;
 	}
 	return TXDENY_NONE;
 }
 
+#if CONFIG_DSTAR_AIR_TX
+bool radio_dstar_tx_prepare(const channel_t *ch)
+{
+	uint8_t kind = LOAD(test_kind);
+	if (air_retuned || ch == NULL || !air_test_ok(kind) || radio_dstar_tx_check() != TXDENY_NONE) {
+		return false;
+	}
+	rx_flat_off();
+	rx_queue_reset();
+	air_rx_hz = ch->rx_hz;
+	air_rx_bw = (radio_bw_t)ch->bw;
+	air_rx_tone = ch->rx_tone;
+	air_retuned = true;
+	board.radio->set_mode(RADIO_MODE_DMR);
+	static const subtone_t no_tone = { TONE_NONE, 0 };
+	if (!board.radio->rx(air_rx_hz, RADIO_BW_12K5, &no_tone)) {
+		radio_dstar_rx_again(0);
+		return false;
+	}
+	if (kind == RDSTAR_TEST_OFF && !streaming) {
+		// Retry with the modem in its digital setup if the audio clock was absent on channel entry.
+		stream_start();
+		if (!streaming) {
+			radio_dstar_rx_again(0);
+			return false;
+		}
+		view.voice_off = RDSTAR_VOICE_OK;
+	}
+
+	const hal_air_t *air = board.air;
+	uint32_t fit = air->fit(&dstar_air_profile);
+	STORE(air_events, 0);
+	if ((fit & AIR_FIT_TX) == 0 || (fit & (AIR_FIT_DEV_APPROX | AIR_FIT_RATE_DOUBLED)) != 0 ||
+	    !air->open(&dstar_air_profile, air_event, NULL)) {
+		radio_dstar_rx_again(0);
+		return false;
+	}
+	tx_air = air;
+	air_last = false;
+	tx_done = tx_released = false;
+	STORE(tx_tail, LOAD(tx_head));
+	tx_kind = kind;
+
+	dstar_header_t header;
+	char msg[RADIO_DSTAR_MSG + 1];
+	tx_dv_header(&header, msg);
+	dstar_tx_init(&eng->u.tx.fr, &header, field_blank(msg, RADIO_DSTAR_MSG) ? NULL : msg,
+		      RADIO_DSTAR_PREAMBLE, voice_pull, NULL);
+	eng->mode = DSTAR_ENGINE_TX;
+	uint8_t space = air->tx_space();
+	if (space == 0 || !air_refill(0, space)) {
+		radio_dstar_rx_again(0);
+		return false;
+	}
+	return true;
+}
+#endif
+
 bool radio_dstar_tx_start(uint32_t now_ms)
 {
+#if CONFIG_DSTAR_AIR_TX
+	if (tx_air == NULL || tx_on || !tx_air->tx_begin()) {
+		return false;
+	}
+	air_progress_ms = now_ms;
+	STORE(tx_on, true);
+	tx_dv_consume_ur();
+#else
 	(void)now_ms;
 	if (!running || eng == NULL || !tx_path_ok()) {
 		return false;
@@ -824,25 +1034,9 @@ bool radio_dstar_tx_start(uint32_t now_ms)
 	tx_rate = tx_flat_rate();
 	tx_amp_1khz = (int32_t)(path.tx_amp * 5 / 6) * test_level / 100;	// the 1 kHz scale
 	if (tx_kind == RDSTAR_TEST_OFF || tx_kind == RDSTAR_TEST_SILENT) {
-		uint8_t mode;
-		const char *ur = ur_now(&mode);
-		char r1[RADIO_DSTAR_CALL], r2[RADIO_DSTAR_CALL], my[RADIO_DSTAR_CALL + 1];
-		rpt_field(r1, chan.rpt1);
-		rpt_field(r2, chan.rpt2);
-		char urs[RADIO_DSTAR_CALL + 1], r1s[RADIO_DSTAR_CALL + 1], r2s[RADIO_DSTAR_CALL + 1];
-		memcpy(urs, ur, RADIO_DSTAR_CALL);
-		urs[RADIO_DSTAR_CALL] = '\0';
-		memcpy(r1s, r1, RADIO_DSTAR_CALL);
-		r1s[RADIO_DSTAR_CALL] = '\0';
-		memcpy(r2s, r2, RADIO_DSTAR_CALL);
-		r2s[RADIO_DSTAR_CALL] = '\0';
-		strcpy(my, view.no_call ? "NOCALL" : view.tx_my);
 		dstar_header_t h;
-		uint8_t flag1 = via_repeater() ? DSTAR_FLAG1_REPEATER : 0;
-		dstar_header_set(&h, flag1, r2s, r1s, urs, my, view.tx_suffix);
 		char msg[RADIO_DSTAR_MSG + 1];
-		memcpy(msg, view_msg_tx, RADIO_DSTAR_MSG);
-		msg[RADIO_DSTAR_MSG] = '\0';
+		tx_dv_header(&h, msg);
 		bool silent = tx_kind == RDSTAR_TEST_SILENT;
 		dstar_path_t tx_path = path;
 		tx_path.rate = tx_rate;
@@ -852,10 +1046,7 @@ bool radio_dstar_tx_start(uint32_t now_ms)
 			rx_flat_on();
 			return false;
 		}
-		if (ur_once[0] != 0) {
-			ur_once[0] = 0;		// a reflector command goes out once: the next over is the for-now or channel UR
-			routing_view();
-		}
+		tx_dv_consume_ur();
 	} else {
 		// the bench's signals go round the framer; the dots still need the modulator
 		test_phase = 0;
@@ -877,6 +1068,7 @@ bool radio_dstar_tx_start(uint32_t now_ms)
 		rx_flat_on();
 		return false;
 	}
+#endif
 	stats.tx_overs++;
 	dirty();
 	return true;
@@ -885,15 +1077,21 @@ bool radio_dstar_tx_start(uint32_t now_ms)
 void radio_dstar_tx_release(void)
 {
 	if (tx_on) {
-		tx_released = true;
+		STORE(tx_released, true);
+#if !CONFIG_DSTAR_AIR_TX
 		if (tx_kind == RDSTAR_TEST_SILENT) {
 			dstar_engine_tx_stop(eng);
 		}
+#endif
 	}
 }
 
 bool radio_dstar_tx_done(uint32_t now_ms)
 {
+#if CONFIG_DSTAR_AIR_TX
+	(void)now_ms;
+	return !tx_on || tx_done;
+#else
 	if (!tx_on) {
 		return true;
 	}
@@ -918,6 +1116,7 @@ bool radio_dstar_tx_done(uint32_t now_ms)
 		tx_done_ms = now_ms != 0 ? now_ms : 1;
 	}
 	return now_ms - tx_done_ms >= tx_latency_ms();
+#endif
 }
 
 void radio_dstar_tx_abort(void)
@@ -926,8 +1125,12 @@ void radio_dstar_tx_abort(void)
 		return;
 	}
 	tx_done = true;
-	tx_released = true;
+	STORE(tx_released, true);
+#if CONFIG_DSTAR_AIR_TX
+	tx_air->tx_abort();
+#else
 	tap->fm_tx_inject(NULL, AUDIO_TAP_FLAT);
+#endif
 	STORE(tx_on, false);
 }
 
@@ -937,10 +1140,19 @@ void radio_dstar_rx_again(uint32_t now_ms)
 	if (!running) {
 		return;
 	}
+#if CONFIG_DSTAR_AIR_TX
+	STORE(tx_on, false);
+	if (!air_restore()) {
+		view.fault = RDSTAR_RX_REFUSED;
+		dirty();
+		return;
+	}
+#else
 	if (tx_on) {
 		tap->fm_tx_inject(NULL, AUDIO_TAP_FLAT);
 		STORE(tx_on, false);
 	}
+#endif
 	if (eng == NULL) {
 		return;		// started without a path or the area: nothing to receive with
 	}
@@ -1111,13 +1323,19 @@ void radio_dstar_test(uint8_t kind, uint16_t hz, uint8_t level_pct)
 	if (tx_on || kind >= RDSTAR_TEST_COUNT) {
 		return;		// not mid-over (the over keeps the kind it started with: tx_kind)
 	}
+#if CONFIG_DSTAR_AIR_TX
+	STORE(test_kind, kind);
+	(void)hz;
+	(void)level_pct;
+#else
 	test_kind = kind;
 	test_hz = hz != 0 ? hz : 1000u;
 	test_level = level_pct == 0 ? 100u : level_pct > 100u ? 100u : level_pct;
+#endif
 }
 
 uint8_t radio_dstar_test_kind(void)
 {
-	return test_kind;
+	return LOAD(test_kind);
 }
 #endif

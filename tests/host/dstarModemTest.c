@@ -8,7 +8,8 @@
  * pseudo-random bits, so the voice bits the deframer hands back give the bit error rate.
  *
  * Then D-STAR on the soft modem (core/air): its transmitter is the modulator, sample for sample, and its receiver on
- * D-STAR's profile (dstar_air.h) reads a whole transmission bit for bit.
+ * D-STAR's profile (dstar_air.h) reads a whole transmission bit for bit. A second transmit path packs the
+ * framer into two-level AIR chunks and models the HR_C6000's DMR frequency pulse instead of GMSK.
  *
  * Impairments: carrier offset, the transmitter's bit clock off by some ppm, an inverted discriminator, a first-order
  * high-pass in the transmit or receive audio path (with and without the low-frequency restorer), the modulator run
@@ -108,6 +109,7 @@ typedef struct {
 	uint16_t rx_lfr_hz;	// the demodulator's
 	uint16_t lfr_floor_hz;	// the restorers' floor (0: 60 Hz)
 	bool tx_8k;		// run the modulator at 8 kHz and interpolate, as the radio does
+	bool tx_rrc;		// use the physical-layer transmit chunks and a DMR pulse model
 	uint32_t frames;	// voice frames to send
 	uint32_t seed;
 } link_t;
@@ -117,6 +119,7 @@ typedef struct {
 	uint32_t next;		// the next voice frame expected
 	int32_t ppm;
 	bool counting;
+	bool header_matches, message_matches;
 } result_t;
 
 static uint8_t voice_byte(uint32_t frame, uint32_t i, uint32_t seed)
@@ -150,7 +153,10 @@ typedef struct {
 	dstar_gmsk_demod_t dm;
 	result_t res;
 	uint32_t seed;
+	dstar_header_t expected_header;
 } rx_side_t;
+
+static const char link_message[DSTAR_MSG_LEN + 1] = "Modem test          ";
 
 static void on_header(void *ctx, const dstar_header_t *h, bool from_slow)
 {
@@ -160,6 +166,7 @@ static void on_header(void *ctx, const dstar_header_t *h, bool from_slow)
 		return;
 	}
 	r->res.headers++;
+	r->res.header_matches = memcmp(h, &r->expected_header, sizeof *h) == 0;
 	r->res.counting = true;
 	r->res.next = 0;
 }
@@ -176,6 +183,13 @@ static void on_voice(void *ctx, const uint8_t v[DSTAR_VOICE_BYTES], uint8_t fram
 	}
 	r->res.bits += DSTAR_VOICE_BITS;
 	r->res.next++;
+}
+
+static void on_message(void *ctx, const char msg[DSTAR_MSG_LEN])
+{
+	rx_side_t *r = ctx;
+
+	r->res.message_matches |= memcmp(msg, link_message, DSTAR_MSG_LEN) == 0;
 }
 
 static void on_end(void *ctx, dstar_end_t why)
@@ -210,6 +224,87 @@ static int tx_bit(void *ctx)
 	return dstar_tx_bit(ctx);
 }
 
+static unsigned air_dibit(const uint8_t *bytes, uint16_t i)
+{
+	return (unsigned)(bytes[i / 4u] >> (6u - 2u * (i % 4u))) & 3u;
+}
+
+// Model the DMR transmit frequency pulse (ETSI TS 102 361-1 10.2.2.2), a root raised cosine with
+// roll-off 0.2. This is a nominal chip model, not an impulse response measured on the board.
+static double dmr_pulse(double t)
+{
+	const double alpha = 0.2;
+	double x = 4 * alpha * t;
+
+	if (t == 0)
+		return 1 - alpha + 4 * alpha / M_PI;
+	if (fabs(fabs(x) - 1) < 1e-10)
+		return alpha / sqrt(2) * ((1 + 2 / M_PI) * sin(M_PI / (4 * alpha)) +
+					  (1 - 2 / M_PI) * cos(M_PI / (4 * alpha)));
+	return (sin(M_PI * t * (1 - alpha)) + x * cos(M_PI * t * (1 + alpha))) / (M_PI * t * (1 - x * x));
+}
+
+static size_t model_air_tx(dstar_tx_t *tx, double *pcm, size_t cap)
+{
+	enum { SPS = 10, SPAN = 10 };
+	const uint16_t half = AIR_CHUNK_SYMS_MAX;
+	const uint8_t idle = dstar_air_profile.idle;
+	const size_t max_symbols = cap / SPS;
+	int8_t *levels = malloc(max_symbols * sizeof *levels);
+	air_tx_chunk_t chunk = { 0 };
+	size_t symbols = 0;
+
+	if (!levels)
+		return 0;
+	// The chip sends an idle half first, pads a partial last half, then sends one more idle half.
+	bool last = false;
+	do {
+		if (symbols + half > max_symbols) {
+			free(levels);
+			return 0;
+		}
+		for (uint16_t i = 0; i < half; i++) {
+			unsigned symbol = i < chunk.nsyms ? air_dibit(chunk.syms, i) : air_dibit(&idle, i % 4u);
+			levels[symbols++] = symbol == 1u ? 1 : -1;
+		}
+		if (last)
+			break;
+		if ((chunk.flags & AIR_TX_LAST) != 0) {
+			chunk.nsyms = 0;
+			last = true;
+		} else if (!dstar_air_tx_chunk(tx, &chunk, half)) {
+			free(levels);
+			return 0;
+		}
+	} while (true);
+
+	// Truncate the model in time, normalizing each sample phase for unity on a long run of one symbol.
+	double pulse[SPS][2 * SPAN + 1];
+	for (unsigned phase = 0; phase < SPS; phase++) {
+		double dc = 0;
+		for (int tap = -SPAN; tap <= SPAN; tap++) {
+			double value = dmr_pulse((double)phase / SPS - tap);
+			pulse[phase][tap + SPAN] = value;
+			dc += value;
+		}
+		for (int tap = 0; tap <= 2 * SPAN; tap++)
+			pulse[phase][tap] /= dc;
+	}
+	size_t n = symbols * SPS;
+	for (size_t i = 0; i < n; i++) {
+		ptrdiff_t center = (ptrdiff_t)(i / SPS);
+		double sum = 0;
+		for (int tap = -SPAN; tap <= SPAN; tap++) {
+			ptrdiff_t at = center + tap;
+			if (at >= 0 && (size_t)at < symbols)
+				sum += levels[at] * pulse[i % SPS][tap + SPAN];
+		}
+		pcm[i] = sum;
+	}
+	free(levels);
+	return n;
+}
+
 static result_t run_link(const link_t *L)
 {
 	rng_s = 0x1234567ull + L->seed * 7919ull;
@@ -217,23 +312,26 @@ static result_t run_link(const link_t *L)
 	dstar_header_set(&h, 0, "DIRECT", "DIRECT", "CQCQCQ", "N0CALL", "TEST");
 	src_t src = { 0, L->frames, L->seed };
 	static dstar_tx_t tx;
-	dstar_tx_init(&tx, &h, "Modem test", 240, pull_voice, &src);
+	dstar_tx_init(&tx, &h, link_message, 240, pull_voice, &src);
 
 	// The modulator's full deviation, with headroom for a restorer's low-frequency gain (a radio's flat path has far
 	// more: for APRS 2750 counts gave 3.1 kHz, and it reached 5.1 kHz)
 	const int16_t amp = 4000;
 	dstar_gmsk_mod_t mod;
 	uint32_t mrate = L->tx_8k ? 8000u : (uint32_t)FS;
-	dstar_gmsk_mod_init(&mod, mrate, amp, tx_bit, &tx);
-	dstar_gmsk_mod_trim(&mod, L->ppm);
-	if (L->tx_lfr_hz) {
-		dstar_lfr_init(&mod.lfr, mrate, L->tx_lfr_hz, L->lfr_floor_hz ? L->lfr_floor_hz : 60);
+	if (!L->tx_rrc) {
+		dstar_gmsk_mod_init(&mod, mrate, amp, tx_bit, &tx);
+		dstar_gmsk_mod_trim(&mod, L->ppm);
+		if (L->tx_lfr_hz) {
+			dstar_lfr_init(&mod.lfr, mrate, L->tx_lfr_hz, L->lfr_floor_hz ? L->lfr_floor_hz : 60);
+		}
 	}
 
 	static rx_side_t r;
 	memset(&r, 0, sizeof(r));
 	r.seed = L->seed;
-	dstar_rx_cb_t cb = { on_header, on_voice, NULL, on_end, &r };
+	r.expected_header = h;
+	dstar_rx_cb_t cb = { on_header, on_voice, on_message, on_end, &r };
 	dstar_rx_init(&r.rx, &cb);
 	dstar_gmsk_demod_init(&r.dm, RX_RATE, push_bit, &r);
 	r.dm.invert = false;
@@ -249,7 +347,9 @@ static result_t run_link(const link_t *L)
 	fir_init(&chan, 65, 6000, FS);
 	fir_init(&audio, 97, 3400, FS);
 	fir_init(&interp, 97, 3600, FS);
-	for (;;) {
+	if (L->tx_rrc)
+		ntx = model_air_tx(&tx, txa, cap);
+	while (!L->tx_rrc) {
 		int16_t m[64];
 		size_t got = dstar_gmsk_mod(&mod, m, 64);
 		for (size_t i = 0; i < got; i++) {
@@ -319,6 +419,51 @@ static result_t run_link(const link_t *L)
 	free(txa);
 	dstar_gmsk_demod(&r.dm, out8, n8);
 	return r.res;
+}
+
+static void test_air_chunks(void)
+{
+	// With no voice frames this preamble makes the end pattern finish exactly at a 144-symbol boundary.
+	enum { PREAMBLE = 141, TOTAL = PREAMBLE + DSTAR_FRAME_SYNC_BITS + DSTAR_HEADER_BITS + DSTAR_END_BITS };
+	static const uint16_t chunk_sizes[] = { AIR_CHUNK_SYMS_MAX, 37 };
+	dstar_header_t h;
+	dstar_header_set(&h, 0, "DIRECT", "DIRECT", "CQCQCQ", "N0CALL", "TEST");
+	for (size_t j = 0; j < sizeof chunk_sizes / sizeof chunk_sizes[0]; j++) {
+		dstar_tx_t tx;
+		src_t empty = { 0 };
+		uint16_t size = chunk_sizes[j];
+		dstar_tx_init(&tx, &h, NULL, PREAMBLE, pull_voice, &empty);
+		dstar_tx_t reference = tx;
+		air_tx_chunk_t chunk;
+		unsigned sent = 0, mismatches = 0;
+		bool last = false;
+
+		CHECK(!dstar_air_tx_chunk(&tx, &chunk, 0) && !dstar_air_tx_chunk(&tx, &chunk, AIR_CHUNK_SYMS_MAX + 1),
+		      "invalid provider chunk size accepted");
+		while (dstar_air_tx_chunk(&tx, &chunk, size)) {
+			CHECK(!last && chunk.nsyms <= size && chunk.at_slot == 0, "invalid continuous AIR chunk");
+			last = (chunk.flags & AIR_TX_LAST) != 0;
+			for (uint16_t i = 0; i < chunk.nsyms; i++) {
+				int bit = dstar_tx_bit(&reference);
+				mismatches += bit < 0 || air_dibit(chunk.syms, i) != (bit ? 1u : 3u);
+			}
+			sent += chunk.nsyms;
+			CHECK(last == (sent == TOTAL) && (last || chunk.nsyms == size), "incorrect ending for chunk size %u", size);
+		}
+		CHECK(last && sent == TOTAL && mismatches == 0 && dstar_tx_bit(&reference) == -1,
+		      "chunk size %u: sent %u, mismatches %u, last %d", size, sent, mismatches, last);
+	}
+}
+
+static void test_air_tx(void)
+{
+	// The nominal waveform with the chip's pulse must survive the existing GMSK receiver and DV deframer.
+	const link_t link = { .ebn0_db = 99, .frames = 50, .seed = 3, .tx_rrc = true };
+	result_t r = run_link(&link);
+	CHECK(r.headers == 1 && r.header_matches && r.message_matches && r.voices == link.frames &&
+	      r.bit_errors == 0 && r.ends == 1 && r.losts == 0,
+	      "DMR pulse: h %u, match %d, msg %d, v %u, err %u, end %u, lost %u",
+	      r.headers, r.header_matches, r.message_matches, r.voices, r.bit_errors, r.ends, r.losts);
 }
 
 static double ber(const result_t *r)
@@ -696,6 +841,8 @@ int main(int argc, char **argv)
 	test_mod_shape();
 	test_lfr();
 	test_link();
+	test_air_chunks();
+	test_air_tx();
 	test_engine();
 	test_demod_guard();
 	test_softmodem();

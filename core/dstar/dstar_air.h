@@ -8,11 +8,16 @@
 #ifndef RFOUNDRY_DSTAR_AIR_H
 #define RFOUNDRY_DSTAR_AIR_H
 
+#include "dstar/dstar_frame.h"
 #include "../../hal/hal_air.h"
 
 // air_sync_t.id of the two patterns
 enum { DSTAR_AIR_SYNC_RESYNC = 0, DSTAR_AIR_SYNC_FRAME = 1 };
 
 extern const air_profile_t dstar_air_profile;
+
+// Pack the next bits from an initialized framer into a continuous AIR chunk. The final chunk carries
+// AIR_TX_LAST, including when it is full. Returns false when no symbols remain.
+bool dstar_air_tx_chunk(dstar_tx_t *tx, air_tx_chunk_t *chunk, uint16_t chunk_syms);
 
 #endif

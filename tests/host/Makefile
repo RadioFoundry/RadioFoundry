@@ -2161,11 +2161,19 @@ radioDstarTest: radioDstarTest.c $(DSTARRC) $(CORE)/radio/radio_dstar.c $(wildca
                 $(wildcard $(CORE)/mbe/*.h) $(ROOT)/hal/hal_audio_tap.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_DSTAR=1 -DCONFIG_MBE2400=1 -o $@ radioDstarTest.c $(DSTARRC) -lm
 
+# Opt-in D-STAR transmit on an AIR provider. Keep radioDstarTest on the default flat paths.
+TESTS   += radioDstarRawTest
+DSTARRAW := $(filter-out radioDstarSeam.c,$(DSTARRC)) $(CORE)/radio/radio_dstar.c
+radioDstarRawTest: radioDstarRawTest.c $(DSTARRAW) $(wildcard $(CORE)/dstar/*.h $(CORE)/radio/radio_dstar.h) \
+                   $(wildcard $(CORE)/mbe/*.h) $(ROOT)/hal/hal_air.h $(ROOT)/hal/hal_audio_tap.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_DSTAR=1 -DCONFIG_DSTAR_AIR_TX=1 -DCONFIG_MBE2400=1 -o $@ $< $(DSTARRAW) -lm
+
 run: run-dstar
-run-dstar: dstarTest dstarModemTest radioDstarTest
+run-dstar: dstarTest dstarModemTest radioDstarTest radioDstarRawTest
 	./dstarTest
 	./dstarModemTest
 	./radioDstarTest
+	./radioDstarRawTest
 ifneq ($(PYTHON),)
 	$(PYTHON) -B $(ROOT)/tools/dstar_ref.py --self-test
 	$(PYTHON) -B $(ROOT)/tools/dstar_bench.py --self-test

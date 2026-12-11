@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // D-STAR DV as an air interface profile (dstar_air.h)
+#include <string.h>
 #include "dstar/dstar_air.h"
-#include "dstar/dstar_frame.h"
 #include "dstar/dstar_gmsk.h"
 #include "../../hal/hal_radio.h"
 
@@ -31,3 +31,23 @@ const air_profile_t dstar_air_profile = {
 		  .frame_at = DSTAR_FRAME_SYNC_BITS, .syms = { 0x57, 0x5F, 0x77, 0xFC } },
 	},
 };
+
+bool dstar_air_tx_chunk(dstar_tx_t *tx, air_tx_chunk_t *chunk, uint16_t chunk_syms)
+{
+	if (chunk_syms == 0 || chunk_syms > AIR_CHUNK_SYMS_MAX)
+		return false;
+
+	memset(chunk, 0, sizeof *chunk);
+	for (uint16_t i = 0; i < chunk_syms; i++) {
+		int bit = dstar_tx_bit(tx);
+		if (bit < 0)
+			break;
+		// JARL Ap1.5: bit 1 raises the carrier. Use the outer dibits of the AIR provider.
+		unsigned symbol = bit ? 1u : 3u;
+		chunk->syms[i / 4u] |= (uint8_t)(symbol << (6u - 2u * (i % 4u)));
+		chunk->nsyms++;
+	}
+	if (tx->state == DSTAR_TX_DONE || (tx->state == DSTAR_TX_END && tx->bit == DSTAR_END_BITS))
+		chunk->flags = AIR_TX_LAST;
+	return chunk->nsyms != 0;
+}

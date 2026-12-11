@@ -29,7 +29,7 @@ The modem is audio. A board carries it through two taps of `hal/hal_audio_tap.h`
 
 | Direction | Capability | What it is |
 |---|---|---|
-| Transmit (a board without it receives only: PTT is refused) | `AUDIO_TAP_FM_TX_FLAT`, `fm_tx_inject(pull, AUDIO_TAP_FLAT)` | samples straight into the FM modulator: no pre-emphasis, voice band-pass, compressor or limiter in the way. 1 is a positive deviation (JARL appendix 1.5) |
+| Transmit | `AUDIO_TAP_FM_TX_FLAT`, `fm_tx_inject(pull, AUDIO_TAP_FLAT)` | samples straight into the FM modulator: no pre-emphasis, voice band-pass, compressor or limiter in the way. 1 is a positive deviation (JARL appendix 1.5) |
 | Receive | `AUDIO_TAP_FM_RX_RAW` | the discriminator's output before de-emphasis and the voice filter, squelch open (the demodulator works below squelch) |
 
 8 kHz, 16-bit samples each way are enough (2.6). The board can declare higher rates independently through
@@ -39,6 +39,12 @@ Transmit uses its own rate for both DV and the bench waveforms. The board also g
 
 A path that keeps a first-order high-pass (a coupling capacitor, a voice filter without a bypass) is usable through
 the restorer (2.4) at a cost of about 2 dB; without it a 300 Hz high-pass leaves an error floor near 2 % (2.6).
+
+With `CONFIG_DSTAR_AIR_TX`, the transmitter feeds the same DV framer's bits to the raw symbol provider at 4800 symbols/s.
+The provider must accept the requested binary profile at nominal ±1200 Hz. A `1` maps to the positive outer symbol
+and a `0` to the negative outer symbol. The receive path continues to use the flat FM input. The HR_C6000 uses its DMR
+pulse shape for those symbols. The host model uses a root-raised-cosine pulse at roll-off 0.2 and decodes the DV header,
+voice bits, slow data and end marker. RF deviation, polarity and interoperability require a measurement on the radio.
 
 ### 1.2 On an HR_C7000 with a separate FM RF chip
 
@@ -73,8 +79,8 @@ run-time bench setting on the board (`hal_audio_tap_t.flat_knob`), the path's ca
 
 On a radio with an HR_C6000 the samples come from the chip's FM receive RAM in the copy set-up
 ([modem-hrc6000.md](modem-hrc6000.md) 10.6), which needs the board in its DMR set-up: the board switches to it under an FM
-channel when flat receive starts and back when it stops. Transmit has no route there for samples, so such a board
-receives only.
+channel when flat receive starts and back when it stops. On these boards, transmission requires the experimental raw
+symbol path described in 1.1.
 
 ### 1.3 Cost
 

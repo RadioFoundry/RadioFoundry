@@ -147,6 +147,12 @@
 #ifndef CONFIG_DSTAR_TX
 #define CONFIG_DSTAR_TX			CONFIG_DSTAR
 #endif
+#ifndef CONFIG_DSTAR_AIR_TX
+#define CONFIG_DSTAR_AIR_TX		0
+#endif
+#if CONFIG_DSTAR_AIR_TX && (!CONFIG_DSTAR_TX || !CONFIG_DMR)
+#error "CONFIG_DSTAR_AIR_TX needs CONFIG_DSTAR_TX and CONFIG_DMR"
+#endif
 // The flat FM paths' board glue (hal_audio_tap.h), shared by the data modems with a waveform of their own
 #ifndef CONFIG_FM_FLAT
 #define CONFIG_FM_FLAT			(CONFIG_DSTAR)
@@ -400,7 +406,7 @@
 #define CONFIG_YSF_VW			0
 #endif
 #ifndef CONFIG_AIR
-#define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF)
+#define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR_AIR_TX)
 #endif
 // P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), the control channel decoded, voice
 // channel grants followed and, where the system allows it, registration and transmit on a grant (core/p25/p25_follow.c)

@@ -7145,6 +7145,18 @@ static void air_poll_tx(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_DSTAR
 // --- D-STAR (radio_dstar.h): the core keys and times out, the module fills the transmission and the squelch ---
 
+static void dstar_tx_end(radio_sm_t *sm, uint32_t now_ms)
+{
+#if CONFIG_DSTAR_AIR_TX
+	board.radio->tx_off();
+	radio_dstar_rx_again(now_ms);
+	fm_tx_end(sm, true, now_ms);
+#else
+	fm_tx_end(sm, false, now_ms);
+	radio_dstar_rx_again(now_ms);
+#endif
+}
+
 static void dstar_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 {
 	uint8_t why = radio_dstar_tx_check();
@@ -7152,6 +7164,13 @@ static void dstar_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		deny(sm, why);
 		return;
 	}
+	const channel_t *ch = &sm->view.ch;
+#if CONFIG_DSTAR_AIR_TX
+	if (!radio_dstar_tx_prepare(ch)) {
+		deny(sm, TXDENY_REFUSED);
+		return;
+	}
+#endif
 	sm->view.state = RS_TX;		// speaker off, red LED on, before keying
 	sm->view.tx_auto = false;
 	sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
@@ -7159,11 +7178,20 @@ static void dstar_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	sm->view.tx_elapsed_ms = 0;
 	sm->tx_start_ms = now_ms;
 	outputs(sm);
-	const channel_t *ch = &sm->view.ch;
+#if CONFIG_DSTAR_AIR_TX
+	// As air_key: the modem modulates, so the board's 12.5 kHz set-up whatever the channel says, and no sub-audio tone
+	static const subtone_t none = { TONE_NONE, 0 };
+	if (!key_tx(sm, ch->tx_hz, RADIO_BW_12K5, sm->view.power, &none)) {
+		radio_dstar_rx_again(now_ms);
+		deny(sm, board_refusal());
+		return;
+	}
+#else
 	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone)) {
 		deny(sm, board_refusal());
 		return;
 	}
+#endif
 	if (!radio_dstar_tx_start(now_ms)) {
 		board.radio->tx_off();
 		radio_dstar_rx_again(now_ms);
@@ -7191,9 +7219,13 @@ static void dstar_service(radio_sm_t *sm, uint32_t now_ms)
 			deny(sm, TXDENY_TIMEOUT);	// until PTT is released
 			return;
 		}
-		if (!sm->ptt && radio_dstar_tx_done(now_ms)) {
-			fm_tx_end(sm, false, now_ms);	// unkeys
-			radio_dstar_rx_again(now_ms);
+		if ((!sm->ptt || CONFIG_DSTAR_AIR_TX) && radio_dstar_tx_done(now_ms)) {
+			dstar_tx_end(sm, now_ms);
+#if CONFIG_DSTAR_AIR_TX
+			if (sm->ptt) {
+				deny(sm, TXDENY_REFUSED);	// The air provider ended early. Wait for release.
+			}
+#endif
 		}
 		return;
 	}
@@ -7227,8 +7259,7 @@ static void dv_drain_cut(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (sm->view.state == RS_TX && radio_dstar_running()) {
 		radio_dstar_tx_abort();		// the pull stopped before the board unkeys
-		fm_tx_end(sm, false, now_ms);
-		radio_dstar_rx_again(now_ms);
+		dstar_tx_end(sm, now_ms);
 	}
 }
 #else

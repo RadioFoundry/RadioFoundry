@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // D-STAR DV in the radio core (CONFIG_DSTAR; docs/spec/dstar-modem.md 5, docs/spec/dstar-codeplug.md): a channel of the
-// D-STAR kind is received and sent through the board's flat FM paths (hal_audio_tap.h) by the engine of core/dstar, with
-// the 2400 bit/s MBE codec (core/mbe/mbe2400.h, docs/spec/mbe-2400.md) in the board's audio stream. The radio core (radio_sm.c) tunes the channel
+// D-STAR kind is received through the board's flat FM path (hal_audio_tap.h) by the engine of core/dstar. Transmit
+// uses either a flat FM tap or a raw AIR provider. Both use the 2400 bit/s MBE codec in the board's audio stream. The radio core (radio_sm.c) tunes the channel
 // as FM and hands over to this module for the squelch, the speaker and the transmission's content; it keeps PTT, the
 // time-out and the keying.
 //
 // Threading: everything here runs in the radio task, except the audio block callback (the board's audio task: the
 // codec) and the transmit pull (the board's interrupt: the modulator). Voice frames cross between them through single
-// producer, single consumer rings; the engine is touched by the interrupt only between tx_start and the radio task
-// seeing tx_done, and by the radio task only outside that.
+// producer, single consumer rings. In flat transmit the interrupt owns the engine between tx_start and tx_done;
+// in raw AIR transmit the radio task owns it and the provider callback reports completion or an underrun.
 //
 // Memory: the codec's state and scratch are not static. Only one mode runs at a time, so they live in the RAM the
 // board's DMR vocoder lends while DMR is off (hal_vocoder_t.lend); without a loan D-STAR runs with no voice (headers,
@@ -174,8 +174,13 @@ bool radio_dstar_receiving(void);
 bool radio_dstar_playing(void);
 // PTT would be refused for a reason of D-STAR's own: TXDENY_* or TXDENY_NONE
 uint8_t radio_dstar_tx_check(void);
+#if CONFIG_DSTAR_AIR_TX
+// Before hal_radio_t.tx(): tune the digital modem, open the raw AIR session and queue its first chunks.
+// False leaves receive restored. Once prepared, the caller must use rx_again after refusing or ending the over.
+bool radio_dstar_tx_prepare(const channel_t *ch);
+#endif
 // Keyed (after hal_radio_t.tx() succeeded): the over starts (preamble, header, voice). False when the board refused
-// the flat path; the caller unkeys
+// the path; the caller unkeys and calls rx_again.
 bool radio_dstar_tx_start(uint32_t now_ms);
 // PTT released: the end pattern follows the voice still queued
 void radio_dstar_tx_release(void);
@@ -184,7 +189,7 @@ void radio_dstar_tx_release(void);
 bool radio_dstar_tx_done(uint32_t now_ms);
 // Cut short (time-out, a refusal after keying): no more samples
 void radio_dstar_tx_abort(void);
-// Back to receive after the caller's tx_off() (the board's tx_off restores its normal FM receive)
+// Back to flat receive after the caller's tx_off(). The raw AIR build restores the board's FM configuration here.
 void radio_dstar_rx_again(uint32_t now_ms);
 // The audio stream is ours: beeps are mixed into it (beep_play's shared)
 bool radio_dstar_streaming(void);
