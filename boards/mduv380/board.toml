@@ -7,7 +7,7 @@ id = "mduv380"
 name = "TYT MD-UV380"
 maker = "TYT"
 model = "MD-UV380"
-also = ["TYT MD-UV390", "Retevis RT3S", "TYT MD-UV390 Plus 10 W"]
+also = ["TYT MD-UV390", "Retevis RT3S", "TYT MD-UV390 Plus 5 W", "TYT MD-UV390 Plus 10 W"]
 kind = "handheld"
 # where the radio appears in the site's lists (the lowest: the home page's radio)
 order = 6
@@ -23,7 +23,7 @@ bringup = "docs/testing/mduv380-bringup.md"
 # One-line summaries for the site and the generated tables; the facts are in docs.hardware
 [hardware]
 bands = "136-174 / 400-480 MHz"
-power = "1 / 2 / 5 W (Plus: 10 W)"
+power = "1 / 2 / 5 W (10 W for some MD-UV390 Plus)"
 display = "1.77\" color, 160 × 128"
 gallery = "160x128"
 clock = { rtc = "unknown", note = "STM32 RTC on a 32.768 kHz crystal, as on the UV380 family; no backup supply known (docs/spec/hardware-mduv380.md)" }
@@ -41,9 +41,9 @@ release = "stable"
 [[build_options]]
 name = "POWER"
 title = "Power"
-help = "The MD-UV380, MD-UV390 and RT3S are 5 W radios. Choose 10 W only for an MD-UV390 Plus, whose box and label say 10 W."
+help = "The MD-UV380, MD-UV390, RT3S, and some MD-UV390 Plus are 5 W radios. Choose 10 W only if your MD-UV390 Plus says Output: 10 W behind the battery."
 values = [
-	{ id = "5w", title = "5 W", text = "MD-UV380, MD-UV390, RT3S", board_name = "MD-UV380" },
+	{ id = "5w", title = "5 W", text = "MD-UV380, MD-UV390, RT3S, MD-UV390 Plus 5 W", board_name = "MD-UV380" },
 	{ id = "10w", title = "10 W", text = "MD-UV390 Plus 10 W", board_name = "MD-UV380 10W" },
 ]
 
