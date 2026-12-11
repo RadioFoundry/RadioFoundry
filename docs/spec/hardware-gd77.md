@@ -546,11 +546,13 @@ only class 1 reports had picked the straight setting for its "voice syncs" (2026
 
 The transmit symbol polarity is 4:0x01 bit 7. This radio's own firmware runs with it clear (0x70, U): +3 as a positive
 deviation. The driver's default (0xF0) sends every symbol inverted: with it two C4FM repeaters answered no room command
-(2026-12-11). The board clears the bit (`hrc6000_tx_straight`). Not checked on air yet.
+(2026-12-11). The board clears the bit (`hrc6000_tx_straight`): with it clear a repeater took two C4FM overs, and the
+radio ID in what it sent back was this radio's (R, 2026-12-11, low power).
 
-D-STAR comes the other way up: a repeater's overs have their 1 as a negative sample on the FM copy (R, 2026-12-11, two
-overs), where C4FM's +3 is a positive one. The board's `flat_cal` (`tap_gd77.c`) inverts D-STAR both ways. The transmit
-half follows from the receive half and is not checked on air.
+D-STAR receive is the other way up: a repeater's overs have their 1 as a negative sample on the FM copy (R, 2026-12-11,
+two overs). Transmit is not: with a 1 as the higher frequency the repeater's echo service sent the over back (151 frames,
+none bad); with it as the lower one, two overs got no answer and no carrier (R, 2026-12-11). Hence `rx_invert` set and
+`tx_invert` clear in the board's `flat_cal` (`tap_gd77.c`). Why the two differ is not known.
 
 In DMR the AT1846S needs 0x44 = 0x06CC (receive level into the HR_C6000) and 0x5A = 0x0ADD; the init values
 (0x06FF, 0x4935) stay in FM. With them a repeater's carrier gave about 30 class 2 reports a second instead of 0.6,

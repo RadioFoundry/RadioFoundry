@@ -508,7 +508,7 @@ static void test_provider_stall(bool released)
 int main(void)
 {
 	test_over(NORMAL);
-	flat.tx_invert = true;	// the board's: a 1 as the lower frequency
+	flat.tx_invert = true;	// a board whose path inverts: a 1 as the lower frequency
 	test_over(NORMAL);
 	flat.tx_invert = false;
 	test_over(AUDIO_RETRY);

@@ -244,10 +244,9 @@ floor, the less wander is left for the demodulator's DC loop.
 Transmit: `tx_invert` flips the bits before the modulator. Receive: the deframer finds the frame sync or the resync
 pattern in either polarity and decodes the rest that way; `rx_invert` only saves it the search.
 
-Off air, a multi-mode repeater's D-STAR signal had its 1 as the *lower* frequency (2026-12-11, GD-77: the time call and a
-commercial radio's over through the repeater). The receive path's own sense is known there: the soft modem, which takes a
-sync in one polarity only, decodes C4FM on it. That is the opposite of 2.1, so a board sets `tx_invert` by what its
-repeaters and radios send, not by the table.
+The receive path's sense says nothing about transmit: on the GD-77 a repeater's 1 arrives as a negative sample, yet the
+same repeater answers only overs sent as in 2.1, a 1 as the higher frequency (2026-12-11, its echo service). Check
+`tx_invert` with a receiver or an echo, not from what is received.
 
 ### 2.6 Measured on a simulated link
 
