@@ -53,11 +53,13 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_MIC_7, ACT_DIGIT_7, ACT_DIGIT_7, false, false, 0 },
 	{ KEY_MIC_8, ACT_DIGIT_8, ACT_DIGIT_8, false, false, 0 },
 	{ KEY_MIC_9, ACT_DIGIT_9, ACT_DIGIT_9, false, false, 0 },
-	// The mic has no arrow keys, so * and # step Down and Up, and they repeat while held like a handheld's arrows.
-	// They are not Quick and Context on a hold: the UI takes those only as a press (ui_app.c), and long QUICK is the
-	// key lock. Quick and Context come from the mic's P6 and P7 instead
-	{ KEY_MIC_STAR, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, '*' },
-	{ KEY_MIC_HASH, ACT_NAV_UP, ACT_NAV_UP, false, true, '#' },
+	// The mic has no arrow keys, so * and # step Down and Up on a tap. Held, they send what a held * and # send on a
+	// handheld's keypad: long QUICK, the key lock from Home (ui_app.c), and long CONTEXT, the talk target picker from
+	// any screen. Quick and Context on a press are the mic's P6 and P7. No key repeat on these two: a repeating key
+	// sends its long action again on every tick (input_engine.c), which would fire the lock or the picker over and
+	// over while held
+	{ KEY_MIC_STAR, ACT_NAV_DOWN, ACT_QUICK, false, false, '*' },
+	{ KEY_MIC_HASH, ACT_NAV_UP, ACT_CONTEXT, false, false, '#' },
 	// P4 and P5 are OK and Back so the radio can be worked one-handed from the microphone: with the digits, * and #
 	// for Down and Up and P6 and P7 for Quick and Context, every key the menus need is on the mic. Both are
 	// reassignable in Settings > Keys for anyone who wants the spare user slots back
@@ -85,7 +87,8 @@ static const hal_cps_t cps = {
 
 // Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the keys with a function of their own,
 // which is all four of the mic's programmable keys. The menus need QUICK and CONTEXT, and the body's P1 and P2 keep
-// them whatever the mic's P6 and P7 are set to (the mic's * and # are Down and Up, not a hold for them: the keymap)
+// them whatever the mic's P6 and P7 are set to (a held * or # on the mic is the key lock or the talk target picker,
+// as on a handheld, not Quick or Context: the keymap)
 static const uint8_t side_keys[] = { KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5, KEY_MIC_P6, KEY_MIC_P7 };
 static const char *const side_key_names[] = { "P3", "TONE", "Mic P4", "Mic P5", "Mic P6", "Mic P7" };
 
