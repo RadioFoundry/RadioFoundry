@@ -17,7 +17,7 @@
 #   JOBS=8 tools/ci.sh          parallel make jobs (default: the CPU count)
 #   RFOUNDRY_CI_SANITIZE=1 tools/ci.sh   the host step also runs the host tests under ASan and UBSan (make SANITIZE=1)
 #   RFOUNDRY_CI_CCACHE=0 tools/ci.sh  build without ccache. By default the firmware step puts ccache in front of every
-#                               compile when it is installed (docs/dev/building.md); the output is the same, and a
+#                               compile when version 4.10 or later is installed (docs/dev/building.md); the output is the same, and a
 #                               replayed compile reports its warnings again
 #   RFOUNDRY_CI_PRUNE=0 tools/ci.sh  keep every build tree (about 65 MB per configuration). By default each tree is
 #                               removed once its size is in the report and it built clean (the log and the .bin stay;
@@ -545,8 +545,18 @@ if step firmware; then
 # ccache is optional: used when installed, unless RFOUNDRY_CI_CCACHE=0. Under CI ($CI is set by the runners) a cache
 # directory of its own in $OUT, so a runner that keeps its home between jobs restores nothing (docs/dev/ci.md). The
 # stats are the difference between before and after, so a shared cache dir and a concurrent run don't distort them
-ccache_stat() { ccache --print-stats 2> /dev/null | awk -v k="$1" '$1 == k { print $2 }'; }
-if [ "${RFOUNDRY_CI_CCACHE:-1}" != 0 ] && command -v ccache > /dev/null 2>&1; then
+ccache_stat() { ccache --print-stats 2> /dev/null | awk -v k="$1" '$1 == k { v = $2 } END { print v + 0 }'; }
+# From 4.10 ccache stores the -fcallgraph-info output (the .ci files the stack check reads); an older one restores the
+# object on a hit and not its .ci, which weakens the check without failing it. Gets "major minor" of "ccache version X.Y[.Z]"
+cc_ver="$(command -v ccache > /dev/null 2>&1 && ccache --version 2> /dev/null | head -1 | sed -n 's/^[^0-9]*\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')"
+cc_old=0
+if [ -n "$cc_ver" ]; then
+	set -- $cc_ver
+	{ [ "$1" -lt 4 ] || { [ "$1" -eq 4 ] && [ "$2" -lt 10 ]; }; } && cc_old=1
+else
+	cc_old=1
+fi
+if [ "${RFOUNDRY_CI_CCACHE:-1}" != 0 ] && command -v ccache > /dev/null 2>&1 && [ "$cc_old" = 0 ]; then
 	[ -n "${CI:-}" ] && [ -z "${CCACHE_DIR:-}" ] && export CCACHE_DIR="$PWD/$OUT/ccache"
 	export CCACHE=ccache
 	cc_before="$(ccache_stat direct_cache_hit) $(ccache_stat preprocessed_cache_hit) $(ccache_stat cache_miss)"
@@ -554,7 +564,10 @@ if [ "${RFOUNDRY_CI_CCACHE:-1}" != 0 ] && command -v ccache > /dev/null 2>&1; th
 else
 	unset CCACHE
 	cc_before=""
-	echo "ci: ccache off ($([ "${RFOUNDRY_CI_CCACHE:-1}" = 0 ] && echo 'RFOUNDRY_CI_CCACHE=0' || echo 'not installed'))"
+	if [ "${RFOUNDRY_CI_CCACHE:-1}" = 0 ]; then cc_why='RFOUNDRY_CI_CCACHE=0'
+	elif ! command -v ccache > /dev/null 2>&1; then cc_why='not installed'
+	else cc_why="$(ccache --version 2> /dev/null | head -1) is older than 4.10: it doesn't cache -fcallgraph-info output"; fi
+	echo "ci: ccache off ($cc_why)"
 fi
 [ -n "$REG_PY" ] || bad "firmware: $(cat "$OUT/rfoundry-python.log") (the build options, extras and stubs come from it)"
 {
@@ -684,8 +697,8 @@ else
 fi
 if [ -n "$cc_before" ]; then
 	set -- $cc_before
-	cc_hit=$(( $(ccache_stat direct_cache_hit) - $1 + $(ccache_stat preprocessed_cache_hit) - $2 ))
-	cc_miss=$(( $(ccache_stat cache_miss) - $3 ))
+	cc_hit=$(( $(ccache_stat direct_cache_hit) - ${1:-0} + $(ccache_stat preprocessed_cache_hit) - ${2:-0} ))
+	cc_miss=$(( $(ccache_stat cache_miss) - ${3:-0} ))
 	echo "ci: ccache: $cc_hit hits, $cc_miss misses ($(awk "BEGIN { t = $cc_hit + $cc_miss; printf \"%.1f\", t ? 100 * $cc_hit / t : 0 }") % hit rate)"
 fi
 echo

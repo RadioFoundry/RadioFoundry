@@ -82,7 +82,7 @@ command there.
 | `make BOARD=<b> BUILD=dir` | Builds into another directory (ci.sh does this for each configuration) |
 | `make ... OPT=-O0` | Changes the optimization level (default `-Os`) |
 | `make ... DEBUG_INFO=-g0` | Changes the debug info level (default `-g3`). The image is the same at every level; `tools/ci.sh` builds its matrix at `-g0`. Set it on the command line or in the environment |
-| `make ... CCACHE=ccache` | Puts [ccache](https://ccache.dev) in front of every compile (not the link). Empty by default, so a plain `make` needs nothing installed. `tools/ci.sh` sets it when `ccache` is on the `PATH`, unless `RFOUNDRY_CI_CCACHE=0` ([Compiler cache](#compiler-cache)) |
+| `make ... CCACHE=ccache` | Puts [ccache](https://ccache.dev) in front of every compile (not the link). Empty by default, so a plain `make` needs nothing installed. `tools/ci.sh` sets it when `ccache` 4.10 or later is on the `PATH`, unless `RFOUNDRY_CI_CCACHE=0` ([Compiler cache](#compiler-cache)) |
 | `make ... LTO=1 [LTO_3P=1]` | Link time optimization, third-party code too with `LTO_3P` (a board's `config.mk` or `board.mk` turns it on; [build-config.md](../build-config.md#board-build-variables)) |
 
 Every `*.c` and `*.S` file in the directories a build lists is compiled, so a new file needs no Makefile change. The
@@ -98,16 +98,17 @@ in the built directories, and with the release name when the commit carries a re
 
 `CCACHE=ccache make ...` compiles through ccache, which serves an object it has built before from the same preprocessed
 source and flags. The image is byte-identical, and a replayed compile prints the warnings it printed the first time, so
-the zero-warning rule holds. Nothing needs it: without ccache the build is the same as ever.
+the zero-warning rule holds. Nothing needs it; use 4.10 or later. Without ccache the build is the same as ever.
 
 - A configuration only hits when its flags stay out of the preprocessed text, so the matrix builds with `-g0`
   (`-g3` prints every `-DCONFIG_*` define into it). A normal `make` at `-g3` hits on a rebuild of the same
-  configuration, not on another switch.
+  configuration in the same build directory, not on another switch or directory.
 - Linking (and the LTO partitions it compiles) and the TR key scan are not cached.
 - An LTO build's compiles leave out `-fcallgraph-info=su`: they write no `.ci` file (the LTO partitions do, at the
   link, where the flag stays), and ccache refuses a compile whose expected output is missing. The stack check reads the
   same `.ci` files either way.
-- `tools/ci.sh` uses ccache by default when installed and prints one line for it at the start of the firmware step
+- `tools/ci.sh` uses ccache by default when version 4.10 or later is installed (from 4.10 it caches the
+  `-fcallgraph-info` output the stack check reads; an older one is left off, with a line saying so) and prints one line for it at the start of the firmware step
   and its hit rate at the end. `RFOUNDRY_CI_CCACHE=0` turns it off. The cache is ccache's own directory
   (`CCACHE_DIR`, `~/.cache/ccache`); under CI (`$CI` set) it is `build/ci/ccache`, a fresh one for the run
   ([CI](ci.md)).

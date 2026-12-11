@@ -60,6 +60,16 @@ application region, also put in the job summary on GitHub) and fails when the ap
 images and logs are workflow artifacts (`firmware-arm`, `firmware-csky`), as are the unit test logs with the screen gallery
 (`host-logs`) and the coverage report (`coverage-report`).
 
+This applies to every run, `--quick` included. `tools/ci.sh` puts ccache in front of the compiles of the firmware step
+when version 4.10 or later is installed (`RFOUNDRY_CI_CCACHE=0` turns it off; an older one stays off, because it
+doesn't cache the `-fcallgraph-info` output the stack check reads), and prints `ci: ccache on` or `ci: ccache off
+(<why>)` and, at the end, the hits and misses of the run. A hit replays the stored object and its warnings, so the
+zero-warning gate sees what a compile shows. The matrix builds at `-g0` for this reason: `-g3` puts every `-DCONFIG_*`
+into the preprocessed text, so no two configurations would share an object. A workflow doesn't have to install it, and
+no cache is restored between jobs: with `$CI` set, ci.sh keeps the cache in `build/ci/ccache`, empty at the start of
+the job, so hits come only from earlier configurations of the same run. See [Compiler
+cache](building.md#compiler-cache).
+
 `reuse lint` is part of the `checks` job only when the repository variable `RFOUNDRY_CI_REUSE` is `true`. The tree
 passes it; with the variable set, a pull request that adds a file without an SPDX header (or a `REUSE.toml` entry)
 fails the job. Without the variable the nightly reports it as a warning.
@@ -204,14 +214,6 @@ off alone, `fm-minimal`, the build option values and the `[ci]` extras. These ar
 value and extra builds that `--quick` also makes. The image is byte-identical (the debug level doesn't change code
 generation or diagnostics) and the compile takes about 14 % less CPU. The default and maximal configurations keep `-g3`:
 they carry the static stack check, and their ELF is the one people debug.
-
-`tools/ci.sh` puts ccache in front of the compiles of the firmware step when it is installed (`RFOUNDRY_CI_CCACHE=0`
-turns it off), and prints `ci: ccache on` or `ci: ccache off` and, at the end, the hits and misses of the run. A hit
-replays the stored object and its warnings, so the zero-warning gate sees what a compile shows. The matrix builds at
-`-g0` for this reason: `-g3` puts every `-DCONFIG_*` into the preprocessed text, so no two configurations would share
-an object. A workflow doesn't have to install it, and no cache is restored between jobs: with `$CI` set, ci.sh keeps
-the cache in `build/ci/ccache`, empty at the start of the job, so hits come only from earlier configurations of the
-same run. See [Compiler cache](building.md#compiler-cache).
 
 **Only when something changed.** A successful run saves a cache entry named `nightly-ok-<commit>` that holds its
 commit. A scheduled run restores the newest such entry and diffs the default branch against that commit:
