@@ -107,7 +107,8 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 #ifndef DM32_DMR_AF_RX_GAIN
 #define DM32_DMR_AF_RX_GAIN	0x4Cu
 #endif
-#define C7_AF_GAIN_A		((uint32_t)DM32_DMR_AF_RX_GAIN << 16)
+#define C7_AF_GAIN_A		(((uint32_t)DM32_DMR_AF_RX_GAIN << 16) & C7_RF_MODE_AF_GAIN)
+#define C7_AF_GAIN_INIT		(0x26u << 16)	// the gain hrc7000_init() writes, put back for FM
 #ifndef DM32_DMR_AF_LEVEL
 #define DM32_DMR_AF_LEVEL	0x8u
 #endif
@@ -484,7 +485,7 @@ static void set_mode(radio_mode_t m)
 		hrc7000_dmr_enter(&modem, hrc7000_mod_bias(bf_cal_tx_center(), bf_cal_modcal(rx_hz)), MIC_GAIN_DB);
 		if (!rf_b) {	// set-up B keeps its own words (0x48 = 0xB2FF) and the default gain
 			hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_A);
-			fd6818_write(&fd, 0x48, (uint16_t)((fd6818_read(&fd, 0x48) & ~0xFu) | DM32_DMR_AF_LEVEL));
+			fd6818_write(&fd, FD6818_REG_VOLUME, (uint16_t)((fd6818_read(&fd, FD6818_REG_VOLUME) & ~0xFu) | (DM32_DMR_AF_LEVEL & 0xFu)));
 		}
 		mode = RADIO_MODE_DMR;
 		hrc_dmr_enter();
@@ -494,6 +495,7 @@ static void set_mode(radio_mode_t m)
 		pa_off();
 		fd6818_set_mode(&fd, FD6818_MODE_FM);
 		hrc7000_fm_idle(&modem);
+		hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_INIT);	// FM as at start-up
 		mode = RADIO_MODE_FM;
 	}
 	have_rx = false;	// the next rx() retunes everything
