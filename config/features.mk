@@ -245,7 +245,7 @@ CONFIG_VOX ?= $(CONFIG_FM)
 # hal_radio_t.ref_trim; docs/spec/radio-features.md 6.1)
 CONFIG_REF_TRIM ?= y
 # a speaker the radio has besides the one in its body: Settings > Sound > Hand mic speaker turns it on beside it
-# (needs the board's hal_radio_t.speaker_select; docs/spec/radio-features.md 3.8)
+# (needs the board's hal_radio_t.speaker_select; docs/spec/radio-features.md 4.2a)
 CONFIG_SPEAKER_SELECT ?= y
 # receiver battery saving: FM receiver duty cycling while idle (needs FM)
 CONFIG_BATTERY_SAVE ?= $(CONFIG_FM)
@@ -254,7 +254,7 @@ CONFIG_BATTERY_SAVE ?= $(CONFIG_FM)
 # config.mk); a board without one shows the setting dimmed
 CONFIG_VIBRATE ?= n
 # Bluetooth PTT and keys: the radio's Bluetooth module on a UART, its PTT button and its hand mic's PTT and keys
-# (drivers/input/bt_at, hal_input_t.bt_stats; docs/spec/radio-features.md 3.8). Audio stays with the module and isn't
+# (drivers/input/bt_at, hal_input_t.bt_stats; docs/spec/radio-features.md 4.2a). Audio stays with the module and isn't
 # written. On for radios with such a module (their config.mk)
 CONFIG_BT_PTT ?= n
 # the GPS receiver: the board's module driver and its NMEA parsing (drivers/gps, platform/*/gps*, CAP_GPS). Off, the

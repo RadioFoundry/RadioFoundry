@@ -54,9 +54,15 @@ bool nand_store_init(const nand_store_cfg_t *c)
 		if (blocks != 0) {
 			cfg->nand->blocks = blocks;
 		}
-		// A board that asked for a top-relative window gets it from the part fitted, before the check below
-		if (cfg->nand->write_from_top != 0 && cfg->nand->write_from_top <= cfg->nand->blocks) {
-			cfg->nand->write_first = (uint16_t)(cfg->nand->blocks - cfg->nand->write_from_top);
+		// A board that asked for a top-relative window gets it from the part fitted, before the check below. A
+		// window taller than the chip makes it read only: falling through would leave write_first as the board
+		// gave it, which for such a board is 0, and put the window on the vendor's own first blocks
+		if (cfg->nand->write_from_top != 0) {
+			if (cfg->nand->write_from_top <= cfg->nand->blocks) {
+				cfg->nand->write_first = (uint16_t)(cfg->nand->blocks - cfg->nand->write_from_top);
+			} else {
+				cfg->nand->write_blocks = 0;
+			}
 		}
 		if ((uint32_t)cfg->nand->write_first + cfg->nand->write_blocks > cfg->nand->blocks) {
 			cfg->nand->write_blocks = 0;	// read only

@@ -53,13 +53,13 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_MIC_7, ACT_DIGIT_7, ACT_DIGIT_7, false, false, 0 },
 	{ KEY_MIC_8, ACT_DIGIT_8, ACT_DIGIT_8, false, false, 0 },
 	{ KEY_MIC_9, ACT_DIGIT_9, ACT_DIGIT_9, false, false, 0 },
-	// The mic has no arrow keys, so * and # step Down and Up on a tap. Held, they give what * and # do on a
-	// handheld's keypad: Quick and Context. No key repeat on them: a repeating key sends its long action again on
-	// every tick (input_engine.c), which would fire Quick or Context over and over while held
-	{ KEY_MIC_STAR, ACT_NAV_DOWN, ACT_QUICK, false, false, '*' },
-	{ KEY_MIC_HASH, ACT_NAV_UP, ACT_CONTEXT, false, false, '#' },
+	// The mic has no arrow keys, so * and # step Down and Up, and they repeat while held like a handheld's arrows.
+	// They are not Quick and Context on a hold: the UI takes those only as a press (ui_app.c), and long QUICK is the
+	// key lock. Quick and Context come from the mic's P6 and P7 instead
+	{ KEY_MIC_STAR, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, '*' },
+	{ KEY_MIC_HASH, ACT_NAV_UP, ACT_NAV_UP, false, true, '#' },
 	// P4 and P5 are OK and Back so the radio can be worked one-handed from the microphone: with the digits, * and #
-	// for Down and Up, and held * and # for Quick and Context, every key the menus need is on the mic. Both are
+	// for Down and Up and P6 and P7 for Quick and Context, every key the menus need is on the mic. Both are
 	// reassignable in Settings > Keys for anyone who wants the spare user slots back
 	{ KEY_MIC_P4, ACT_SELECT, ACT_SELECT, false, false, 'A' },
 	{ KEY_MIC_P5, ACT_BACK, ACT_BACK, false, false, 'B' },

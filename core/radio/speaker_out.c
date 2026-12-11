@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Speaker outputs besides the body speaker (speaker_out.h; docs/spec/radio-features.md 3.8)
+// Speaker outputs besides the body speaker (speaker_out.h; docs/spec/radio-features.md 4.2a)
 #include "radio/speaker_out.h"
 #if CONFIG_SPEAKER_SELECT
 

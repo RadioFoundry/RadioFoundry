@@ -24,13 +24,16 @@ static bool xfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
 }
 
 static const spi_bus_t bus = { .select = chip_select, .xfer = xfer };
-// 2 KB pages with 64 spare bytes while the on-die ECC is on (its default), 64 pages per block, 2048 blocks
+// 2 KB pages with 64 spare bytes while the on-die ECC is on (its default), 64 pages per block. The radios carry
+// either a 1 Gbit NAND (1024 blocks, the 98 C2 seen on the owner's radio) or a 2 Gbit one (2048), so the count here
+// is the smaller: spi_nand_blocks_of raises it for a part it knows, and a part it doesn't keeps the safe figure
+// rather than one that would put our block range past the end of the chip (db25d.h, hardware-db25d.md 6.6)
 static spi_nand_t nand = {
 	.bus = &bus,
 	.page_size = 2048,
 	.spare_size = 64,
 	.pages_per_block = 64,
-	.blocks = 2048,
+	.blocks = 1024,
 #if CONFIG_NAND_STORAGE
 	// Feature 0xB0: ECC on, high speed read off (the internal data move needs it off, and random page reads are
 	// faster without it), block protection commands off. Every block locked (0xA0 = 0x38) except during a program
