@@ -3,32 +3,34 @@
 Our own firmware for the BT01 Bluetooth hand mic of the AT-D578UV III Plus. It replaces only the mic's program: the
 mic's own 16 KB startup program (its update mode) is never written, so stock firmware can always go back on.
 
-**Alpha 49.** Builds are named Alpha and a number, on the mic's start screen and in the file names. What works today:
+**Alpha 50.** Builds are named Alpha and a number, on the mic's start screen and in the file names. What works today:
 
 - start-up with RadioFoundry's splash, then a home screen in RadioFoundry's style (status strip, main band large, the
   other band, the last call, a hint bar);
 - the link to the radio over Bluetooth or the cable: sync, channel and zone up/down, PTT;
 - your voice over Bluetooth (Alpha 20): the mic's noise-reduction chip is woken and switched to transmit at
   each press, without which no voice leaves the mic (`nr.c`);
-- a menu (Alpha 21-22): MENU opens it, up / down move, MENU picks, EXIT backs out, digits jump to a row. First Mic
-  settings: speaker volume, mic gain (never 0 from the menu), the noise-reduction chip's level (each "Radio" until
-  changed), key beep, brightness, dim after, rotate (portrait or landscape for a car mount). Then Zone (a list of
-  the radio's zones; the mic steps the radio there one zone key at a time), Main band A/B, Tools > Position (the radio's position
-  page) and About (`menu.c`);
+- a menu laid out as the radio's own main menu (Alpha 50): Messages, Recent, Zones, Tools, Settings (Contacts and
+  Channels not on the mic yet). Settings holds the radio's own Settings groups, then Mic, the mic's own settings.
+  MENU opens it, up / down move, MENU picks, EXIT backs out, digits jump to a row (Alpha 21-22). Settings > Mic:
+  speaker volume, mic gain (never 0 from the menu), the noise-reduction chip's level (each "Radio" until
+  changed), key beep, brightness, dim after, rotate (portrait or landscape for a car mount), About. Zones (a list of
+  the radio's zones; the mic steps the radio there one zone key at a time); Tools > Position (the radio's position
+  page), Tools > Main band A/B (`menu.c`);
 - (Alpha 23-24) the P1-P3 keys (press, long, 3 s) and the top and front keys, each set in Keys; key lock; three long
   beeps when the link is lost, two short ones when it is back; themes (dark, light, night, high contrast); text size
   (normal, small, large); a Bands view (dual, single, A or B); a battery log kept in RAM (`batlog.c`);
 - with a radio running RadioFoundry (its own frames, `bt01_rf.h`; a stock radio just acks them): the signal in S
   units, the channel's encryption badge, the caller's ID and name, the radio's supply voltage, the
-  receiving band in the single view, the radio's zone names in Zone, VFO as its first row (as on the radio), a channel or VFO frequency
+  receiving band in the single view, the radio's zone names in Zones, VFO as its first row (as on the radio), a channel or VFO frequency
   typed on the keypad (a frequency in the big frequency line), radio functions on the P keys
   (monitor, dual watch, A/B, power and more) and Menu > Tools > Net > Zeroize keys (confirmed on the radio); the radio's own messages
-  ("Radio silence off") small on the bottom row (Alpha 33-34); Menu > Radio settings, a copy of the radio's own
+  ("Radio silence off") small on the bottom row (Alpha 33-34); Menu > Settings, a copy of the radio's own
   Settings kept on the mic (Alpha 40): the radio sends them all when the mic connects and a setting again whenever it
   changes, so a change on either side shows on both and the menu opens at once; Menu > Messages (the radio's texts, "N new" in the menu, read on
-  the mic and marked read on the radio; MENU on one talks back to its sender), Recent calls (MENU on one: PTT talks
+  the mic and marked read on the radio; MENU on one talks back to its sender), Recent (MENU on one: PTT talks
   to that station) and Menu > Tools > Net > Status (a radio with a net: its net and keys) (Alpha 44-49; Tools holds Position and Net, as
-  on the radio, Alpha 49). The mic's own settings stay in Mic settings;
+  on the radio, Alpha 49). The mic's own settings are Settings > Mic;
 - the bottom row labels the keys under it: MENU (green) on the left, EXIT (red) on the right, a note or the radio's
   voltage between them; the power key turns the mic off after a 2 s hold, with a notice from 0.5 s (Alpha 25-26);
 - volume on the CH keys: a short press of the power key switches CH+ / CH- between channel and volume, as on the
@@ -49,14 +51,14 @@ The first time (or from stock firmware), through the mic's update mode:
 
 1. Mic off. Hold **PTT + PF3**, then press **power**; keep holding until the red light blinks. The mic shows up on USB
    as a serial port (2E3C:5740).
-2. Write `beta/BT01_RF_alpha49.spi` (with the `.CDI` and `.CDD` beside it) with AnyTone's firmware updater, as for a stock
+2. Write `beta/BT01_RF_alpha50.spi` (with the `.CDI` and `.CDD` beside it) with AnyTone's firmware updater, as for a stock
    BT01 update, or with
    ```
-   python flash_mic.py --keys beta/BT01_RF_alpha49.CDD
+   python flash_mic.py --keys beta/BT01_RF_alpha50.CDD
    ```
    (needs pyserial; it checks the device says `BT-MIC` first, and writes from 0x08004000 only). About 2 s.
 3. Turn the mic off and on: RadioFoundry's splash, then the home screen once it has synced with the radio. The
-   build ("Alpha 49") is on the start screen, in `python bt01_debug.py version` and the console's first line
+   build ("Alpha 50") is on the start screen, in `python bt01_debug.py version` and the console's first line
    (`python bt01_console.py`).
 
 After that, with the mic running Alpha 14 or later and on USB, no keys: `python flash_mic.py FILE.CDD` (or no file:

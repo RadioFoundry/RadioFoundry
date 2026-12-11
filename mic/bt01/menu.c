@@ -183,18 +183,18 @@ static void back(void)
 }
 
 // ---- the rows of each page ----
-static const char *const top_rows[] = {"Messages", "Recent calls", "Zone", "Main band", "Tools", "Radio settings",
-				      "Mic settings", "About"};
-static const uint8_t top_go[] = {M_MSGS, M_RECENT, M_ZONES, M_BAND, M_TOOLS, M_RSET, M_MIC, M_ABOUT};
-// Tools, as on the radio (its Tools menu): the position, the net
-static const char *const tools_rows[] = {"Position", "Net"};
-static const uint8_t tools_go[] = {M_GPS, M_NETG};
+// The main menu, as the radio's (core/ui main menu): Contacts and Channels aren't on the mic yet
+static const char *const top_rows[] = {"Messages", "Recent", "Zones", "Tools", "Settings"};
+static const uint8_t top_go[] = {M_MSGS, M_RECENT, M_ZONES, M_TOOLS, M_RSET};
+// Tools, as on the radio (its Tools menu): the position, the net; then the mic's main band (A / B)
+static const char *const tools_rows[] = {"Position", "Net", "Main band"};
+static const uint8_t tools_go[] = {M_GPS, M_NETG, M_BAND};
 // Net: what the radio's net does, from the mic (its status, the keys' zeroize)
 static const char *const net_rows[] = {"Status", "Zeroize keys"};
 static const uint8_t net_go[] = {M_NET, M_ZERO};
-// The mic's own settings, first in the menu: they act at once and are kept across power-off
-static const char *const mic_rows[] = {"Volume", "Mic gain", "NR level", "Key beep", "Display", "Keys"};
-static const uint8_t mic_v[] = {V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_GO | M_DISPLAY, V_GO | M_KEYS};
+// Settings > Mic: the mic's own settings, after the radio's groups. They act at once and are kept across power-off
+static const char *const mic_rows[] = {"Volume", "Mic gain", "NR level", "Key beep", "Display", "Keys", "About"};
+static const uint8_t mic_v[] = {V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_GO | M_DISPLAY, V_GO | M_KEYS, V_GO | M_ABOUT};
 static const char *const display_rows[] = {"Brightness", "Dim after", "Rotate", "Theme", "Text size", "Bands"};
 static const uint8_t display_v[] = {V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS};
 static const char *const keys_rows[] = {"Top keys", "Front keys", "P1", "P1 long", "P1 3 s", "P2", "P2 long",
@@ -225,7 +225,7 @@ static uint8_t rows(void)
 	case M_KEYS:
 		return N_OF(keys_rows);
 	case M_RSET:
-		return gn;
+		return (uint8_t)(gn + 1u);	// the radio's groups, then Mic
 	case M_RGRP: {
 		const bt01_rf_set_t *h = link_set_head(rs_g);
 		return h != NULL ? h->count : 0u;
@@ -437,6 +437,8 @@ static void pick(void)
 		if (sel < gn) {
 			rs_g = glist[sel];
 			go(M_RGRP);
+		} else {
+			go(M_MIC);
 		}
 		break;
 	case M_RGRP:
@@ -571,8 +573,8 @@ static void row_text(uint8_t i, char *l, size_t ln, char *v, size_t vn)
 	row_dim = false;
 	switch (page) {
 	case M_RSET: {
-		const bt01_rf_set_t *h = link_set_head(glist[i]);
-		numbered(l, ln, i, h != NULL ? h->label : "");
+		const bt01_rf_set_t *h = i < gn ? link_set_head(glist[i]) : NULL;
+		numbered(l, ln, i, i >= gn ? "Mic" : h != NULL ? h->label : "");
 		snprintf(v, vn, ">");
 		break;
 	}
@@ -607,8 +609,6 @@ static void row_text(uint8_t i, char *l, size_t ln, char *v, size_t vn)
 		if (top_go[i] == M_ZONES) {
 			uint8_t b = link_main_band();
 			snprintf(v, vn, "%u", L.zidx[b] + 1u);
-		} else if (top_go[i] == M_BAND) {
-			snprintf(v, vn, "%c", link_main_band() ? 'B' : 'A');
 		} else if (top_go[i] == M_MSGS && link_rf() && L.rfi.unread != 0u) {
 			snprintf(v, vn, "%u new", L.rfi.unread);
 		}
@@ -649,7 +649,11 @@ static void row_text(uint8_t i, char *l, size_t ln, char *v, size_t vn)
 		break;
 	case M_TOOLS:
 		numbered(l, ln, i, tools_rows[i]);
-		snprintf(v, vn, ">");
+		if (tools_go[i] == M_BAND) {
+			snprintf(v, vn, "%c", link_main_band() ? 'B' : 'A');
+		} else {
+			snprintf(v, vn, ">");
+		}
 		break;
 	case M_MIC:
 		snprintf(l, ln, "%u %s", i + 1u, mic_rows[i]);
@@ -724,8 +728,8 @@ static void list_draw(const char *t)
 			lcd_text(f, LCD_W - 8 - vw, ty, v, vfg, bg, 0);
 		}
 	}
-	if (n == 0u && (page == M_RSET || page == M_RECENT || page == M_MSGS)) {
-		const char *m = !link_rf() ? "Needs a RadioFoundry radio" : page == M_RSET || link_page_count() < 0 ?
+	if (n == 0u && (page == M_RECENT || page == M_MSGS)) {
+		const char *m = !link_rf() ? "Needs a RadioFoundry radio" : link_page_count() < 0 ?
 				"Asking the radio..." : page == M_MSGS ? "No messages" : "No calls heard yet";
 		lcd_fill(0, TITLE_H + 4, LCD_W, 24, C_BG);
 		lcd_text(&font_8x16, 8, TITLE_H + 8, m, C_DIM, C_BG, LCD_W - 16);
@@ -908,7 +912,7 @@ bool menu_draw(bool all)
 	}
 	static uint32_t drawn_gps;
 	static uint8_t drawn_st;
-	if ((page == M_ZONES || page == M_TOP) && seen != L.gen) {
+	if ((page == M_ZONES || page == M_TOP || page == M_TOOLS) && seen != L.gen) {
 		dirty = true;	// the radio's state changed under the page
 	}
 	if ((page == M_RSET || page == M_RGRP) && link_set_gen() != rs_drawn) {
@@ -972,13 +976,13 @@ bool menu_draw(bool all)
 		list_draw("Menu");
 		break;
 	case M_ZONES:
-		list_draw("Zone");
+		list_draw("Zones");
 		break;
 	case M_BAND:
 		list_draw("Main band");
 		break;
 	case M_MIC:
-		list_draw("Mic settings");
+		list_draw("Mic");
 		break;
 	case M_NETG:
 		list_draw("Net");
@@ -993,18 +997,18 @@ bool menu_draw(bool all)
 		list_draw("Keys");
 		break;
 	case M_RSET:
-		list_draw("Radio settings");
+		list_draw("Settings");
 		break;
 	case M_RGRP: {
 		const bt01_rf_set_t *h = link_set_head(rs_g);
-		list_draw(h != NULL ? h->label : "Radio settings");
+		list_draw(h != NULL ? h->label : "Settings");
 		break;
 	}
 	case M_GPS:
 		gps_draw();
 		break;
 	case M_RECENT:
-		list_draw("Recent calls");
+		list_draw("Recent");
 		break;
 	case M_MSGS:
 		list_draw("Messages");
