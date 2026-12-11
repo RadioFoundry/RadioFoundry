@@ -74,6 +74,12 @@ Document 1 says the AF bias is set through SIG_CENTER instead. A DC step on eith
 which the DMR receiver reads as a frequency offset. AF mode has no frequency offset compensation: RX_IF_FREQ applies
 to IF mode only.
 
+**Offset headroom.** A carrier off frequency adds DC to the AF, on top of the 4FSK's ±1944 Hz outer symbols. Every gain
+ahead of a limit in the RF chip's audio path must leave room for both: a 6 dB gain right after the RF chip's FM
+demodulator clipped the outer symbols about 1 kHz off, and the modem lost sync on every burst. Put the gain after the
+limit instead (the RF chip's AF output gain). With the AF unclipped, PHASE_OUT's center follows the carrier offset;
+clipped, PHASE_OUT's center stays put. The boards' pages give each RF chip's words.
+
 **Reference oscillator control (MOD1, datasheet).** In receive the MOD1 level is RF_MOD_BIAS_CTRL b25:16 over 0-3.3 V, which
 holds only while DAC_CONTROL keeps that DAC powered. In TX it is SIG_CENTER b31:24, ±422 mV around 1.65 V in 3.3 mV
 steps; RF_MODE b9 sets where the ramp starts (0 = 1.65 V). With cal + 384 in b25:16 both states give about the same
