@@ -1149,7 +1149,7 @@ static void test_dmr_rx(void)
 	CHECK(nev == 1 && evs[0].kind == DMR_EV_BURST_RX);
 	const dmr_burst_t *b = &ev_bursts[0];
 	CHECK(b->kind == DMR_BURST_CSBK && b->len == 12 && b->crc_ok && b->cc == 2 && b->ts == 2);
-	CHECK(b->sync == DMR_SYNC_TS2 && evs[0].arg == 0);	// no slot counter (issue 1731)
+	CHECK(b->sync == DMR_SYNC_TS2 && evs[0].arg != 0 && (evs[0].arg & 1u) == 1u);	// TS2: an odd slot count
 	uint16_t crc = (uint16_t)(ref_crc(b->payload, 10) ^ 0xA5A5);
 	CHECK(b->payload[10] == (crc >> 8) && b->payload[11] == (crc & 0xFF));
 
@@ -1179,7 +1179,10 @@ static void test_dmr_rx(void)
 	CHECK(nev == 4 && evs[3].kind == DMR_EV_BURST_RX && ev_bursts[3].kind == DMR_BURST_VOICE);
 	CHECK(ev_bursts[3].voice_index == 1 && ev_bursts[3].len == 27 && ev_bursts[3].ts == 2 && ev_bursts[3].crc_ok);
 	sct_dmr_poll(520);
-	CHECK(nev == 5 && ev_bursts[4].voice_index == 2 && evs[3].arg == 0 && evs[4].arg == 0);
+	CHECK(nev == 5 && ev_bursts[4].voice_index == 2);
+	// The slot counter steps by two per voice burst on its slot's parity: the stack reads parity as the slot (issue
+	// 1731: a counter stepping by one dropped every other burst as the other slot's)
+	CHECK(evs[4].arg == evs[3].arg + 2u && (evs[3].arg & 1u) == 1u);
 
 	// Sync lost ends it, and the chip has no sync after it (sct_dmr_synced)
 	CHECK(sct_dmr_synced());
@@ -1200,6 +1203,8 @@ static void test_dmr_rx(void)
 	sct_dmr_poll(1210);
 	CHECK(nev == 10 && ev_bursts[7].voice_index == 0 && ev_bursts[8].voice_index == 1 &&
 	      ev_bursts[9].voice_index == 2);
+	// The ones due by then went together, each with its own due slot, not the time it went (issue 1731)
+	CHECK(evs[8].arg == evs[7].arg + 2u && evs[9].arg == evs[8].arg + 2u && (evs[7].arg & 1u) == 1u);
 	sct_dmr_poll(3000);
 	CHECK(nev == 14);
 	sct_dmr_poll(3059);
