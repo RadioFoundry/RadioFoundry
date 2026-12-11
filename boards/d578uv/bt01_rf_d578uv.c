@@ -67,17 +67,6 @@ uint16_t d578uv_bt_rf_req(const uint8_t *rq, uint16_t n, bool *rf, uint8_t *out)
 		out[3] = 0;
 		return bt01_sum(out, 4u);
 	}
-	if (rq[0] == BT01_RF_MENU && *rf) {
-		// The radio's menu from the mic: the UI task does the step and sends the screen
-		bool busy = fn_want != 0u;
-		if (!busy && rq[1] != 0u)
-			fn_want = (uint16_t)(0x500u | rq[1]);
-		out[0] = 0x03u;
-		out[1] = BT01_RF_MENU;
-		out[2] = busy ? 1u : 0u;
-		out[3] = 0;
-		return bt01_sum(out, 4u);
-	}
 	if (rq[0] == BT01_RF_SET && *rf) {
 		// A setting from the mic, or the whole copy again: the UI task does it. fn_want 0x800 | the setting's id;
 		// go_arg the value (18 bits, signed), the row (7), the group (5), the op (2)
@@ -131,7 +120,7 @@ uint16_t d578uv_bt_rf_due(bool rf, uint8_t *sent, uint8_t *out)
 	uint8_t g = info_gen;
 	if (!rf || (g & 1u) != 0u || g == *sent ||
 	    (info[0] != BT01_RF_INFO && info[0] != BT01_RF_ZONES && info[0] != BT01_RF_NOTE &&
-	     info[0] != BT01_RF_ROW && info[0] != BT01_RF_SETTING &&
+	     info[0] != BT01_RF_SETTING &&
 	     info[0] != BT01_RF_PROW))
 		return 0;
 	__atomic_thread_fence(__ATOMIC_SEQ_CST);

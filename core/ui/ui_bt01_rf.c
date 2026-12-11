@@ -95,62 +95,10 @@ static __attribute__((noinline)) void zones(uint32_t first, uint8_t f[BT01_RF_IN
 	input_bt_rf_info(f, bt01_rf_zones_frame((uint16_t)first, n, (const char (*)[BT01_RF_ZONE_NAME + 1u])names, f));
 }
 
-// --- The radio's menu on the mic: its list screens mirrored, its keys from the mic's ---
-#define MR_PACE_MS	50u	// a row frame at most this often (the frame slot is one)
-#define MR_SCAN_MS	300u	// the rows read again for changes this often
-#define MR_IDLE_MS	15000u	// no REFRESH from the mic this long: it went (out of range, off)
-#define MR_SLOTS	(1u + BT01_RF_ROWS)
-
-static struct {
-	bool on;
-	bool more;		// a row went last pass: look again at once
-	uint8_t gen, scr, depth;
-	uint32_t seen, sent, scan;
-	uint16_t sum[MR_SLOTS];	// what each slot last sent (0: send it)
-} mr;
-
-static void mr_op(uint8_t op, uint32_t now)
-{
-	mr.seen = now;
-	if (op == BT01_RF_M_CLOSE) {
-		mr.on = false;
-		ui_go_home();
-		return;
-	}
-	if (op == BT01_RF_M_OPEN || op == BT01_RF_M_REFRESH || !mr.on) {
-		mr.on = true;
-		memset(mr.sum, 0, sizeof mr.sum);
-	}
-	uint8_t a = 0, g = GESTURE_PRESS;
-	switch (op) {
-	case BT01_RF_M_OPEN:
-		if (ui_depth() == 0u)
-			a = ACT_SELECT;	// the main menu, as the radio's own key opens it
-		break;
-	case BT01_RF_M_UP:
-		a = ACT_NAV_UP;
-		break;
-	case BT01_RF_M_DOWN:
-		a = ACT_NAV_DOWN;
-		break;
-	case BT01_RF_M_SELECT:
-		a = ACT_SELECT;
-		break;
-	case BT01_RF_M_HOLD:
-		a = ACT_SELECT;
-		g = GESTURE_LONG;
-		break;
-	case BT01_RF_M_BACK:
-		a = ACT_BACK;
-		break;
-	default:
-		if (op >= BT01_RF_M_DIGIT && op <= BT01_RF_M_DIGIT + 9u)
-			a = (uint8_t)(ACT_DIGIT_0 + (op - BT01_RF_M_DIGIT));
-		break;
-	}
-	if (a != 0u)
-		(void)input_inject_action(a, g, 0);
-}
+// A frame other than the state frame (zone names, a toast, a page's row, a setting): at most one this often (the
+// frame slot is one)
+#define PACE_MS		50u
+static uint32_t sent;
 
 // A row's text with its alternates (font.h) resolved: the longest that is at most fit long, else the shortest
 static void alt_put(char *d, size_t cap, const char *s, size_t fit)
@@ -161,86 +109,6 @@ static void alt_put(char *d, size_t cap, const char *s, size_t fit)
 		if (n <= fit)
 			break;
 	}
-}
-
-// Slot 0 the head, 1.. the rows around the focus
-static void mr_row(uint8_t slot, bt01_rf_row_t *r)
-{
-	const ui_frame_t *f = ui_frame();
-	const ui_scr_def_t *d = ui_scr[f->scr];
-	memset(r, 0, sizeof *r);
-	r->gen = mr.gen;
-	bool list = ui_depth() != 0u && (d->flags & SF_LIST) && d->count != NULL && d->item != NULL && d->draw == NULL;
-	r->kind = ui_depth() == 0u ? BT01_RF_SCR_HOME : list ? BT01_RF_SCR_LIST : BT01_RF_SCR_OTHER;
-	r->count = list ? d->count() : 0u;
-	r->focus = f->focus;
-	if (slot == 0u) {
-		r->row = BT01_RF_ROW_HEAD;
-		const char *p = tr(d->prefix), *t = d->title != NULL ? d->title() : NULL;
-		snprintf(r->label, sizeof r->label, "%s%s%s", p != NULL ? p : "",
-			 p != NULL && p[0] != '\0' && t != NULL && t[0] != '\0' ? " " : "", t != NULL ? t : "");
-		return;
-	}
-	uint16_t top = r->focus > BT01_RF_ROWS / 2u ? (uint16_t)(r->focus - BT01_RF_ROWS / 2u) : 0u;
-	if (r->count <= BT01_RF_ROWS)
-		top = 0;	// a short list: every row in view
-	else if (top > r->count - BT01_RF_ROWS)
-		top = (uint16_t)(r->count - BT01_RF_ROWS);
-	r->row = (uint16_t)(top + slot - 1u);
-	if (r->row >= r->count) {
-		r->flags = 0x80u;	// past the last row: an empty slot
-		return;
-	}
-	static ui_item_t it;	// static: the UI task's stack has no room
-	memset(&it, 0, sizeof it);
-	d->item(r->row, &it);
-	r->flags = it.flags;
-	r->num = it.num;
-	alt_put(r->label, sizeof r->label, it.label, 26u);
-	alt_put(r->value, sizeof r->value, it.value, 14u);
-}
-
-// True when a row frame went (the state frame waits)
-static bool mr_tick(uint32_t now, uint8_t *f)
-{
-	if (!mr.on)
-		return false;
-	if (now - mr.seen > MR_IDLE_MS) {
-		mr.on = false;
-		if (ui_depth() != 0u)
-			ui_go_home();	// the mic went mid-menu (out of range, off): the radio isn't left in it
-		return false;
-	}
-	const ui_frame_t *fr = ui_frame();
-	if (fr->scr != mr.scr || ui_depth() != mr.depth) {
-		mr.scr = fr->scr;
-		mr.depth = ui_depth();
-		mr.gen++;
-		memset(mr.sum, 0, sizeof mr.sum);
-		mr.more = true;
-	}
-	if (now - mr.sent < MR_PACE_MS || (!mr.more && now - mr.scan < MR_SCAN_MS))
-		return false;
-	mr.scan = now;
-	mr.more = false;
-	static bt01_rf_row_t r;
-	for (uint8_t k = 0; k < MR_SLOTS; k++) {
-		mr_row(k, &r);
-		bt01_rf_row_frame(&r, f);
-		uint16_t s = 1u;
-		for (unsigned i = 0; i + 1u < BT01_RF_INFO_LEN; i++)
-			s = (uint16_t)(s * 31u + f[i]);
-		if (s == 0u)
-			s = 1u;
-		if (s != mr.sum[k]) {
-			mr.sum[k] = s;
-			input_bt_rf_info(f, BT01_RF_INFO_LEN);
-			mr.sent = now;
-			mr.more = true;
-			return true;
-		}
-	}
-	return false;
 }
 
 // --- The settings on the mic: a copy of its own, kept current (bt01_rf.h 77 / 78) ---
@@ -516,10 +384,6 @@ void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now)
 		sy_op(arg, (uint8_t)fn);
 		fn = 0;
 	}
-	if ((fn & 0xF00u) == 0x500u) {
-		mr_op((uint8_t)fn, now);
-		fn = 0;
-	}
 	if ((fn & 0x200u) != 0u) {
 		// A keypad entry: the zone's channel at a position, or the VFO's frequency (in the VFO only)
 		if ((fn & 0xFFu) == BT01_RF_GO_POS && !v->vfo && arg < v->zone_size)
@@ -537,29 +401,29 @@ void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now)
 	static const char *toast;
 	static char said[BT01_RF_NOTE_LEN + 1u];
 	if ((ui_st.toast != toast || (toast != NULL && strncmp(toast, said, BT01_RF_NOTE_LEN) != 0)) &&
-	    now - mr.sent >= MR_PACE_MS) {
+	    now - sent >= PACE_MS) {
 		toast = ui_st.toast;
 		said[0] = '\0';
 		if (toast != NULL) {
 			put(said, sizeof said, toast);
 			input_bt_rf_info(f, bt01_rf_note_frame(said, f));
 			last = now;
-			mr.sent = now;
+			sent = now;
 			return;
 		}
 	}
-	// The state frame on time, between the menu's rows (the mic counts the radio gone after 6 s without one)
+	// The state frame on time, between the other frames (the mic counts the radio gone after 6 s without one)
 	if (now - last < (v->state == RS_RX ? RF_RX_MS : RF_IDLE_MS) ||
-	    ((mr.on || sy.on || pg.on) && now - mr.sent < MR_PACE_MS)) {
-		// the menu's rows first, then the settings' (one frame a pace)
-		if (now - mr.sent >= MR_PACE_MS && (pg_tick(f) || (!mr_tick(now, f) && sy_tick(f)))) {
+	    ((sy.on || pg.on) && now - sent < PACE_MS)) {
+		// a page's rows first, then the settings' (one frame a pace)
+		if (now - sent >= PACE_MS && (pg_tick(f) || sy_tick(f))) {
 			input_bt_rf_info(f, BT01_RF_INFO_LEN);
-			mr.sent = now;
+			sent = now;
 		}
 		return;
 	}
 	last = now;
-	mr.sent = now;
+	sent = now;
 	fill(v, now, &info);
 	input_bt_rf_info(f, bt01_rf_info_frame(&info, f));
 }
