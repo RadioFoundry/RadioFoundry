@@ -611,6 +611,112 @@ static void rs_frame(const uint8_t *f, uint16_t n)
 	rs_gen++;
 }
 
+// --- The radio's pages (bt01_rf.h 79 / 7A) ---
+static uint8_t pg_page;
+static int pg_count = -1;
+static pg_row_t pg_rows[PG_MAX];
+static char pg_body[PG_TEXT + 1u];
+static uint8_t pg_parts, pg_got;	// the text's parts, and those that came (bit k: part k)
+static uint32_t pg_gen;
+
+static void pg_send(uint8_t page, uint8_t op, uint16_t index)
+{
+	if (!link_rf()) {
+		return;
+	}
+	uint8_t f[23] = {BT01_RF_PAGE, page, op, (uint8_t)index, (uint8_t)(index >> 8)};
+	uint8_t s = 0;
+	for (unsigned k = 0; k < 22u; k++) {
+		s = (uint8_t)(s + f[k]);
+	}
+	f[22] = s;
+	queue(f, sizeof f, 0x03, BT01_RF_PAGE);
+}
+
+void link_page_open(uint8_t page)
+{
+	pg_page = page;
+	pg_count = -1;
+	memset(pg_rows, 0, sizeof pg_rows);
+	pg_gen++;
+	pg_send(page, BT01_RF_PO_LIST, 0);
+}
+
+void link_page_more(uint16_t from)
+{
+	pg_send(pg_page, BT01_RF_PO_LIST, from);
+}
+
+void link_page_text(uint16_t index)
+{
+	pg_body[0] = '\0';
+	pg_parts = pg_got = 0;
+	pg_gen++;
+	pg_send(pg_page, BT01_RF_PO_OPEN, index);
+}
+
+void link_page_talk(uint16_t index)
+{
+	pg_send(pg_page, BT01_RF_PO_TALK, index);
+}
+
+uint8_t link_page(void)
+{
+	return pg_page;
+}
+
+int link_page_count(void)
+{
+	return pg_count;
+}
+
+const pg_row_t *link_page_row(uint16_t i)
+{
+	return i < PG_MAX && pg_rows[i].have ? &pg_rows[i] : NULL;
+}
+
+const char *link_page_body(bool *whole)
+{
+	*whole = pg_parts != 0u && pg_got == (uint8_t)((1u << pg_parts) - 1u);
+	return pg_body;
+}
+
+uint32_t link_page_gen(void)
+{
+	return pg_gen;
+}
+
+static void pg_frame(const uint8_t *f, uint16_t n)
+{
+	static bt01_rf_prow_t r;
+	if (!bt01_rf_prow_parse(f, n, &r) || r.page != pg_page) {
+		return;
+	}
+	L.rf_ms = MS_STAMP();
+	if (r.kind == BT01_RF_PK_TEXT) {
+		if (r.part < 4u) {
+			// label then value, BT01_RF_PAGE_TEXT bytes a part (the value starts where a full label ends)
+			char *o = pg_body + (size_t)r.part * BT01_RF_PAGE_TEXT;
+			memset(o, 0, BT01_RF_PAGE_TEXT);
+			memcpy(o, r.label, strlen(r.label));
+			memcpy(o + BT01_RF_PROW_LABEL, r.value, strlen(r.value));
+			pg_parts = (uint8_t)(r.count <= 4u ? r.count : 4u);
+			pg_got |= (uint8_t)(1u << r.part);
+			pg_body[PG_TEXT] = '\0';
+		}
+	} else {
+		pg_count = r.count;
+		if (r.kind == BT01_RF_PK_ROW && r.index < PG_MAX) {
+			pg_row_t *o = &pg_rows[r.index];
+			memcpy(o->label, r.label, sizeof o->label);
+			memcpy(o->value, r.value, sizeof o->value);
+			o->flags = r.flags;
+			o->have = true;
+		}
+	}
+	pg_gen++;
+}
+
 void link_radio_fn(uint8_t keyfn, bool long_press)
 {
 	if (!link_rf()) {
@@ -854,30 +960,6 @@ static void item(const uint8_t *f, uint16_t n)
 	}
 }
 
-// A call heard goes first on the list, once per call: again for the same call (its name or alias filled in later)
-// it replaces the entry
-static bool heard_new = true;	// the receiver went quiet since the last entry
-static void heard_add(const bt01_rf_info_t *ri)
-{
-	if (heard_new || L.heard_n == 0u) {	// else the same call: its entry is rewritten
-		memmove(L.heard[1], L.heard[0], sizeof L.heard[0] * 5u);
-		if (L.heard_n < 6u) {
-			L.heard_n++;
-		}
-	}
-	heard_new = false;
-	memmove(L.heard[1], L.heard[0], sizeof L.heard[0] * 5u);
-	char t[8] = "";
-	if (L.have_clock) {
-		snprintf(t, sizeof t, "%02u:%02u ", L.hour % 24u, L.minute % 60u);
-	}
-	if (ri->caller_id != 0u) {
-		snprintf(L.heard[0], sizeof L.heard[0], "%s%lu %s", t, (unsigned long)ri->caller_id, ri->caller);
-	} else {
-		snprintf(L.heard[0], sizeof L.heard[0], "%s%s", t, ri->caller);
-	}
-}
-
 static void on_frame(int port, const uint8_t *f, uint16_t n)
 {
 	con_hex(TR_LINK, port == PORT_BT ? "link < bt" : "link < cable", f, n);
@@ -924,7 +1006,7 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 				}
 			}
 			bool ours = f[1] == BT01_RF_FN || f[1] == BT01_RF_GO || f[1] == BT01_RF_ZONES || f[1] == BT01_RF_MENU ||
-				    f[1] == BT01_RF_SET;
+				    f[1] == BT01_RF_SET || f[1] == BT01_RF_PAGE;
 			if (ours && f[2] != 0u && busy && cur.op == 0x03u && cur.item == f[1]) {
 				job_ms = MS_STAMP() + BUSY_MS;	// the radio still had the last one: again shortly
 				break;
@@ -957,6 +1039,9 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 	case BT01_RF_SETTING:
 		rs_frame(f, n);
 		break;
+	case BT01_RF_PROW:
+		pg_frame(f, n);
+		break;
 	case BT01_RF_NOTE: {
 		static char t[BT01_RF_NOTE_LEN + 1u];
 		if (bt01_rf_note_parse(f, n, t) && t[0] != '\0') {
@@ -969,15 +1054,11 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 		if (bt01_rf_info_parse(f, n, &L.rfi)) {
 			const bt01_rf_info_t *ri = &L.rfi;
 			if ((ri->flags & BT01_RF_RX) != 0u && (ri->caller_id != 0u || ri->caller[0] != '\0')) {
-				heard_add(ri);
 				if (ri->caller_id != 0u) {
 					snprintf(L.call, sizeof L.call, "%lu %s", (unsigned long)ri->caller_id, ri->caller);
 				} else {
 					snprintf(L.call, sizeof L.call, "%s", ri->caller);
 				}
-			}
-			if ((ri->flags & BT01_RF_RX) == 0u) {
-				heard_new = true;
 			}
 			L.rf = true;
 			L.rf_ms = MS_STAMP();

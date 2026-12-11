@@ -47,8 +47,6 @@ typedef struct {
 	bool rf;		// the radio runs RadioFoundry and sends its state frames (bt01_rf.h)
 	uint32_t rf_ms;		// when the last one came (0 never)
 	bt01_rf_info_t rfi;
-	char heard[6][30];	// the last calls from the state frames, newest first: "12:56 4674131 Joe"
-	uint8_t heard_n;	// the last (bt01_rf.h); link_rf() says whether it is fresh
 	uint8_t side[6];	// item 09: the side keys P1-P3 short press, then long press, as the radio numbers them
 } link_t;
 
@@ -73,6 +71,24 @@ const bt01_rf_set_t *link_set_head(uint8_t g);	// group g: its name, its rows (c
 const bt01_rf_set_t *link_set_row(uint8_t g, uint8_t i, uint32_t *ms);	// row i, when it came; NULL until it did
 void link_set_put(const bt01_rf_set_t *r, uint8_t op, int32_t v);	// a change: BT01_RF_S_PUT / _STEP
 uint32_t link_set_gen(void);		// counts each setting that came (a redraw)
+// The radio's pages (bt01_rf.h 79 / 7A): Recent, Messages, Net. A page's rows come as asked, PG_MAX at most kept
+#define PG_MAX		40u
+#define PG_TEXT		(4u * BT01_RF_PAGE_TEXT)
+typedef struct {
+	char label[BT01_RF_PROW_LABEL + 1u];
+	char value[BT01_RF_PROW_VALUE + 1u];
+	uint8_t flags;
+	bool have;
+} pg_row_t;
+void link_page_open(uint8_t page);		// the page's rows from the first (the copy dropped)
+void link_page_more(uint16_t from);		// its rows from `from` (scrolled down past what came)
+void link_page_text(uint16_t index);		// message index's text (link_page_body)
+void link_page_talk(uint16_t index);		// PTT talks to row index's station
+uint8_t link_page(void);			// the page asked for (0 none)
+int link_page_count(void);			// its rows (-1 not known yet)
+const pg_row_t *link_page_row(uint16_t i);	// NULL until it came
+const char *link_page_body(bool *whole);	// the message text as it came, *whole when every part did
+uint32_t link_page_gen(void);			// counts each row that came (a redraw)
 void link_radio_fn(uint8_t keyfn, bool long_press);	// a radio key function (bt01_rf.h 71)	// a state frame from our own radio firmware in the last 6 s (L.rfi)
 void link_poll(void);
 void link_ptt(bool down);

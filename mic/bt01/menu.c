@@ -27,7 +27,8 @@
 #define RADIO_IDLE_MS	60000u	// the Radio page: its settings take reading
 #define MAX_ROWS	24
 
-enum { M_TOP, M_ZONES, M_BAND, M_MIC, M_GPS, M_ABOUT, M_DISPLAY, M_KEYS, M_HEARD, M_ZERO, M_RADIO, M_RSET, M_RGRP };
+enum { M_TOP, M_ZONES, M_BAND, M_MIC, M_GPS, M_ABOUT, M_DISPLAY, M_KEYS, M_ZERO, M_RADIO, M_RSET, M_RGRP,
+       M_RECENT, M_MSGS, M_MSG, M_NET };
 enum { V_NONE, V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS, V_TOP, V_FRONT,
        V_LOCK, V_RSET, V_PF };	// V_PF + 0..8: P1 short, long, extra long, P2, P3; V_RSET a radio setting
 #define V_GO	0xF0u		// a row that opens a page: V_GO | page
@@ -57,6 +58,16 @@ static uint32_t rs_drawn;
 static uint8_t rs_wait_i = 0xFFu;	// the row changed, waiting for the radio (0xFF none)
 static uint32_t rs_wait_ms;
 static bool row_dim;		// row_text: the row can't be changed from here
+// Recent, Messages and Net: the radio's own pages (bt01_rf.h 79 / 7A), as it sends their rows
+#define PG_KEEP_MS	4000u	// asked again this often while open: a call or message that came shows
+static uint32_t pg_drawn, pg_ka, pg_more_ms;
+static uint16_t pg_msg;		// the message open
+static uint8_t pg_scroll;	// the message's (or the Net's) first line shown
+
+static uint8_t pg_of(uint8_t p)
+{
+	return p == M_RECENT ? BT01_RF_P_RECENT : p == M_MSGS || p == M_MSG ? BT01_RF_P_MSGS : BT01_RF_P_NET;
+}
 
 static void rs_groups(void)
 {
@@ -128,6 +139,13 @@ static void go(uint8_t p)
 		}
 	} else if (p == M_RGRP) {
 		rs_wait_i = 0xFFu;
+	} else if (p == M_RECENT || p == M_MSGS || p == M_NET) {
+		link_page_open(pg_of(p));
+		pg_ka = ms_now;
+		pg_scroll = 0;
+	} else if (p == M_MSG) {
+		pg_scroll = 0;
+		link_page_text(pg_msg);
 	} else if (p == M_RADIO) {
 		link_menu_reset();
 		radio_seen = false;
@@ -183,9 +201,10 @@ static void back(void)
 }
 
 // ---- the rows of each page ----
-static const char *const top_rows[] = {"Radio settings", "Zone", "Main band", "Last heard", "GPS", "Mic settings",
-				      "Radio screen", "About", "Zeroize keys"};
-static const uint8_t top_go[] = {M_RSET, M_ZONES, M_BAND, M_HEARD, M_GPS, M_MIC, M_RADIO, M_ABOUT, M_ZERO};
+static const char *const top_rows[] = {"Messages", "Recent calls", "Net status", "Radio settings", "Zone",
+				      "Main band", "GPS", "Mic settings", "Radio screen", "About", "Zeroize keys"};
+static const uint8_t top_go[] = {M_MSGS, M_RECENT, M_NET, M_RSET, M_ZONES, M_BAND, M_GPS, M_MIC, M_RADIO, M_ABOUT,
+				 M_ZERO};
 // The mic's own settings, first in the menu: they act at once and are kept across power-off
 static const char *const mic_rows[] = {"Volume", "Mic gain", "NR level", "Key beep", "Display", "Keys"};
 static const uint8_t mic_v[] = {V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_GO | M_DISPLAY, V_GO | M_KEYS};
@@ -219,6 +238,11 @@ static uint8_t rows(void)
 	case M_RGRP: {
 		const bt01_rf_set_t *h = link_set_head(rs_g);
 		return h != NULL ? h->count : 0u;
+	}
+	case M_RECENT:
+	case M_MSGS: {
+		int n = link_page_count();
+		return n <= 0 ? 0u : n > (int)PG_MAX ? (uint8_t)PG_MAX : (uint8_t)n;
 	}
 	default:
 		return 0;
@@ -427,6 +451,24 @@ static void pick(void)
 	case M_RGRP:
 		rs_change(0);
 		break;
+	case M_RECENT:
+		// The station: PTT talks to it now (as OK on the radio's Recent), the radio says who
+		if (link_page_row(sel) != NULL) {
+			link_page_talk(sel);
+			menu_close();
+		}
+		break;
+	case M_MSGS:
+		if (link_page_row(sel) != NULL) {
+			pg_msg = sel;
+			go(M_MSG);
+		}
+		break;
+	case M_MSG:
+		// Reply by voice: PTT talks to the sender
+		link_page_talk(pg_msg);
+		menu_close();
+		break;
 	case M_ZERO:
 		// The mic's confirmation done: the radio opens its own (OK there wipes), so a slip on the mic wipes nothing
 		if (link_rf()) {
@@ -506,6 +548,16 @@ void menu_key(uint8_t k)
 		return;
 	}
 	bool up = k == K_UP || k == K_CHDN, down = k == K_DOWN || k == K_CHUP;
+	if ((page == M_MSG || page == M_NET) && (up || down)) {
+		// a text: up / down scroll it
+		if (up && pg_scroll > 0u) {
+			pg_scroll--;
+		} else if (down) {
+			pg_scroll++;	// held at its end by the drawing
+		}
+		dirty = true;
+		return;
+	}
 	if (k == K_EXIT) {
 		back();
 	} else if (k == K_MENU) {
@@ -553,6 +605,19 @@ static void row_text(uint8_t i, char *l, size_t ln, char *v, size_t vn)
 		snprintf(v, vn, ">");
 		break;
 	}
+	case M_RECENT:
+	case M_MSGS: {
+		const pg_row_t *r = link_page_row(i);
+		if (r == NULL) {
+			snprintf(l, ln, "...");	// still coming
+			break;
+		}
+		bool out = (r->flags & BT01_RF_PF_OUT) != 0u, nw = (r->flags & BT01_RF_PF_NEW) != 0u;
+		snprintf(l, ln, "%s%s", page == M_MSGS && nw ? "* " : out ? "> " : "", r->label);
+		snprintf(v, vn, "%s", r->value);
+		row_dim = page == M_MSGS && !nw;
+		break;
+	}
 	case M_RGRP: {
 		uint32_t at = 0;
 		const bt01_rf_set_t *r = link_set_row(rs_g, i, &at);
@@ -567,12 +632,14 @@ static void row_text(uint8_t i, char *l, size_t ln, char *v, size_t vn)
 		break;
 	}
 	case M_TOP:
-		snprintf(l, ln, "%u %s", i + 1u, top_rows[i]);
+		numbered(l, ln, i, top_rows[i]);
 		if (top_go[i] == M_ZONES) {
 			uint8_t b = link_main_band();
 			snprintf(v, vn, "%u", L.zidx[b] + 1u);
 		} else if (top_go[i] == M_BAND) {
 			snprintf(v, vn, "%c", link_main_band() ? 'B' : 'A');
+		} else if (top_go[i] == M_MSGS && link_rf() && L.rfi.unread != 0u) {
+			snprintf(v, vn, "%u new", L.rfi.unread);
 		}
 		break;
 	case M_ZONES: {
@@ -629,7 +696,13 @@ static void row_text(uint8_t i, char *l, size_t ln, char *v, size_t vn)
 
 static void list_draw(const char *t)
 {
+	static uint8_t was_n, was_page;
 	uint8_t n = rows();
+	if (n != was_n || page != was_page) {
+		all_dirty = true;	// rows came or went: the screen whole (no word left of "Asking the radio...")
+		was_n = n;
+		was_page = page;
+	}
 	if (sel < top) {
 		top = sel;
 	} else if (sel >= top + ROWS) {
@@ -672,12 +745,18 @@ static void list_draw(const char *t)
 			lcd_text(f, LCD_W - 8 - vw, ty, v, vfg, bg, 0);
 		}
 	}
-	if (n == 0u && page == M_RSET) {
-		lcd_text(&font_8x16, 8, TITLE_H + 8, link_rf() ? "Asking the radio..." : "Needs a RadioFoundry radio",
-			 C_DIM, C_BG, LCD_W - 16);
+	if (n == 0u && (page == M_RSET || page == M_RECENT || page == M_MSGS)) {
+		const char *m = !link_rf() ? "Needs a RadioFoundry radio" : page == M_RSET || link_page_count() < 0 ?
+				"Asking the radio..." : page == M_MSGS ? "No messages" : "No calls heard yet";
+		lcd_fill(0, TITLE_H + 4, LCD_W, 24, C_BG);
+		lcd_text(&font_8x16, 8, TITLE_H + 8, m, C_DIM, C_BG, LCD_W - 16);
 	}
 	if (editing != V_NONE) {
 		hint("Up/Dn: change", "MENU: done");
+	} else if (page == M_RECENT) {
+		hint("MENU: talk to", "EXIT: back");
+	} else if (page == M_MSGS) {
+		hint("MENU: read", "EXIT: back");
 	} else if (page == M_TOP) {
 		hint("MENU: open", "EXIT: close");
 	} else {
@@ -729,20 +808,6 @@ static void gps_draw(void)
 	lines("GPS", l, n);
 }
 
-static void heard_draw(void)
-{
-	const char *l[6];
-	unsigned n = L.heard_n;
-	for (unsigned i = 0; i < n; i++) {
-		l[i] = L.heard[i];
-	}
-	if (n == 0u) {
-		l[0] = link_rf() ? "No calls heard yet" : "Needs a RadioFoundry radio";
-		n = 1;
-	}
-	lines("Last heard", l, n);
-}
-
 static void about_draw(void)
 {
 	static char a[6][34];
@@ -754,6 +819,89 @@ static void about_draw(void)
 	snprintf(a[5], sizeof a[5], "Up %lu min", (unsigned long)(ms_now / 60000u));
 	const char *l[6] = {a[0], a[1], a[2], a[3], a[4], a[5]};
 	lines("About", l, 6);
+}
+
+// A text over the page, wrapped at words, from line pg_scroll (held so the last line stays at the bottom)
+static void text_draw(const char *t, const char *s, const char *hl, const char *hr)
+{
+	const font_t *f = &font_8x16;
+	int per = (LCD_W - 16) / 8, rows = (LCD_H - TITLE_H - HINT_H - 8) / 20;
+	static char ln[40][34];
+	int n = 0;
+	while (*s != '\0' && n < 40) {
+		const char *e = s;
+		int k = 0;
+		while (e[k] != '\0' && e[k] != '\n' && k < per && k < 33) {
+			k++;
+		}
+		int cut = k;
+		if (e[k] != '\0' && e[k] != '\n') {
+			while (cut > 0 && e[cut] != ' ') {
+				cut--;
+			}
+			if (cut == 0) {
+				cut = k;	// one long word: cut where it fills the line
+			}
+		}
+		memcpy(ln[n], s, (size_t)cut);
+		ln[n][cut] = '\0';
+		n++;
+		s += cut;
+		if (*s == ' ' || *s == '\n') {
+			s++;
+		}
+	}
+	int most = n > rows ? n - rows : 0;
+	if (pg_scroll > most) {
+		pg_scroll = (uint8_t)most;
+	}
+	lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
+	title(t);
+	for (int i = 0; i < rows && pg_scroll + i < n; i++) {
+		lcd_text(f, 8, TITLE_H + 6 + i * 20, ln[pg_scroll + i], C_FG, C_BG, LCD_W - 16);
+	}
+	if (most > 0) {
+		// where in the text: a bar at the right
+		int h = LCD_H - TITLE_H - HINT_H, bh = h * rows / n, by = TITLE_H + (h - bh) * pg_scroll / most;
+		lcd_fill(LCD_W - 3, by, 3, bh, C_DIM);
+	}
+	hint(hl, hr);
+}
+
+// The message open, or the Net's lines, as one text
+static const char *page_text(void)
+{
+	static char t[PG_MAX * (BT01_RF_PROW_LABEL + 1u) + 1u];
+	if (page == M_MSG) {
+		bool whole;
+		const char *b = link_page_body(&whole);
+		const pg_row_t *r = link_page_row(pg_msg);
+		snprintf(t, sizeof t, "%s  %s\n%s", r != NULL ? r->label : "", r != NULL ? r->value : "",
+			 whole ? b : link_rf() ? "..." : "Needs a RadioFoundry radio");
+		return t;
+	}
+	size_t o = 0;
+	int n = link_page_count();
+	t[0] = '\0';
+	for (uint16_t i = 0; n > 0 && i < (uint16_t)n && i < PG_MAX && o < sizeof t; i++) {
+		const pg_row_t *r = link_page_row(i);
+		o += (size_t)snprintf(t + o, sizeof t - o, "%s%s", i != 0u ? "\n" : "", r != NULL ? r->label : "...");
+	}
+	if (n <= 0) {
+		snprintf(t, sizeof t, "%s", !link_rf() ? "Needs a RadioFoundry radio" : n < 0 ? "Asking the radio..." :
+			 "Not in a net");
+	}
+	return t;
+}
+
+static void msg_draw(void)
+{
+	text_draw("Message", page_text(), "MENU: talk to", "EXIT: back");
+}
+
+static void net_draw(void)
+{
+	text_draw("Net status", page_text(), "Up/Dn: scroll", "EXIT: back");
 }
 
 // The radio's screen: its title, the rows it sent around its focus (its numbers, dim rows dim, text rows plain).
@@ -871,7 +1019,7 @@ bool menu_draw(bool all)
 	}
 	static uint32_t drawn_gps;
 	static uint8_t drawn_st;
-	if ((page == M_ZONES || page == M_TOP || page == M_HEARD) && seen != L.gen) {
+	if ((page == M_ZONES || page == M_TOP) && seen != L.gen) {
 		dirty = true;	// the radio's state changed under the page
 	}
 	if ((page == M_RSET || page == M_RGRP) && link_set_gen() != rs_drawn) {
@@ -889,6 +1037,34 @@ bool menu_draw(bool all)
 		}
 		rs_wait_i = 0xFFu;
 		dirty = true;
+	}
+	if (page == M_RECENT || page == M_MSGS || page == M_MSG || page == M_NET) {
+		if (link_page_gen() != pg_drawn) {
+			pg_drawn = link_page_gen();
+			// a text page is drawn whole: only when what it says changed (no flicker as lines come again)
+			uint32_t h = page == M_MSG || page == M_NET ? text_sum(7u, page_text()) : pg_drawn;
+			static uint32_t was;
+			if (h != was) {
+				was = h;
+				dirty = true;
+			}
+		}
+		if (page != M_MSG && ms_now - pg_ka >= PG_KEEP_MS) {
+			// fresh rows from the radio, the ones in view (a call or a message came)
+			pg_ka = ms_now;
+			link_page_more(page == M_NET ? 0u : top);
+		}
+		int n = link_page_count();
+		uint16_t want = page == M_NET ? 0xFFFFu : sel;	// the Net: every line; a list: the row focused
+		if (page != M_MSG && n > 0 && ms_now - pg_more_ms > 700u) {
+			for (uint16_t i = 0; i < (uint16_t)n && i < PG_MAX && i <= want; i++) {
+				if (link_page_row(i) == NULL) {
+					pg_more_ms = ms_now;	// past what came: the rows from there
+					link_page_more(i);
+					break;
+				}
+			}
+		}
 	}
 	if (page == M_GPS && (L.gps_ms != drawn_gps || (L.status[3] & 0x18u) != drawn_st)) {
 		drawn_gps = L.gps_ms;
@@ -949,11 +1125,20 @@ bool menu_draw(bool all)
 	case M_GPS:
 		gps_draw();
 		break;
+	case M_RECENT:
+		list_draw("Recent calls");
+		break;
+	case M_MSGS:
+		list_draw("Messages");
+		break;
+	case M_MSG:
+		msg_draw();
+		break;
+	case M_NET:
+		net_draw();
+		break;
 	case M_ABOUT:
 		about_draw();
-		break;
-	case M_HEARD:
-		heard_draw();
 		break;
 	case M_RADIO:
 		radio_draw();
