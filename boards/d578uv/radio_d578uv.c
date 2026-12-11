@@ -314,6 +314,7 @@ static uint8_t beep_pct = 100;		// the beep level setting's percent, the loudest
 static bool knobs_swapped;		// dual watch with chip 0 on side B: chip 0 takes knob B, chip 1 knob A
 #if D578UV_LEVEL_IC
 static int16_t level_last[2] = { -1, -1 };	// level codes written, side A and B; -1 = none
+#define BC_SETTLE_MS	250u	// kt_level() waits this long after the broadcast receiver's mute is released
 #endif
 // The FM transmission tx() set up, for the tones: the voice drive word and its 0x51 level to restore
 static uint32_t tx_hz;
@@ -2059,6 +2060,9 @@ static void kt_level(void)
 		if (bc_on && want != rda_heard) {
 			rda5807m_hal.audio(want != 0);
 			rda_heard = want;
+			if (want != 0) {
+				hal_delay_ms(BC_SETTLE_MS);	// before the amplifier is unmuted (the callers' audio_route())
+			}
 		}
 		return;
 	}
@@ -2076,7 +2080,13 @@ static void kt_level(void)
 	}
 #endif
 	if (want != kt_level_out) {
+		bool released = want != KTAMFM_VOL_MUTE && kt_level_out == KTAMFM_VOL_MUTE;
 		kt_level_out = ktamfm_volume(&kt, want) ? want : 0xFFu;	// a refused write is tried again
+		if (released && kt_level_out == want) {
+			// The output steps when the mute is released: the callers' audio_route() unmutes the amplifier after it
+			// has settled, so the step is not heard (the pop at start-up)
+			hal_delay_ms(BC_SETTLE_MS);
+		}
 	}
 }
 
