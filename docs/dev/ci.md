@@ -196,8 +196,12 @@ repeats the checkout, the submodules and the toolchain set-up for every board, a
 one board's builds anyway. Nobody waits on the nightly, so the fewer jobs win.
 
 `--matrix` leaves out the default builds the per-push run already made. Each build tree is removed once its size is
-recorded and it built clean (the logs and images stay; a configuration that failed keeps its tree), so a run holds one
-tree at a time, not about 65 MB per configuration. `RFOUNDRY_CI_PRUNE=0` keeps them all.
+recorded and it built clean (the logs and images stay; a configuration that failed keeps its tree), so a run holds at
+most `JOBS` trees at a time, not about 65 MB per configuration. `RFOUNDRY_CI_PRUNE=0` keeps them all.
+
+The firmware step builds all configurations of all boards as targets of one `make -j"$JOBS"`, each through
+`tools/ci_build_one.sh`, so one build's link and checks overlap the next one's compiles. Results print in plan order;
+the pool's own output is in `build/ci/pool.log`.
 
 The configurations nobody debugs or stack-checks build with `DEBUG_INFO=-g0` instead of the default `-g3`: each switch
 off alone, `fm-minimal`, the build option values and the `[ci]` extras. These are the `--matrix` builds, and the option

@@ -6,7 +6,7 @@
 #
 #   tools/ci_build_one.sh OUT BOARD NAME [make variables...]
 #
-# ci.sh runs many of these as the targets of one `make -k -j` (a `+` recipe, so the make below shares that make's job
+# ci.sh runs many of these as the targets of one `make -j` (a `+` recipe, so the make below shares that make's job
 # slots: no -j here). The result goes to OUT/BOARD-NAME.result, one line per thing ci.sh prints, in order:
 #
 #   raw TEXT                       printed as is (the first lines of the compiler's complaint, the stack check's offenders)
@@ -15,7 +15,7 @@
 #   failed                         the size report's "build failed" row
 #
 # ci.sh prints them in plan order, adds the delta against the board's default, and fails on a bad. This script exits 0
-# whenever it got to write the result: a configuration that fails must not stop the others (make -k is a second net).
+# whenever it got to write the result: a configuration that fails must not stop the others.
 # A tree that built clean is removed once its image is copied out (RFOUNDRY_CI_PRUNE=0 keeps it).
 set -u
 OUT=$1; b=$2; name=$3; shift 3
