@@ -76,7 +76,7 @@
 #define PIN_LED_RED		K22F_PIN(K22F_PORT_C, 14)	// red LED, high = on (checked on the radio)
 #define PIN_LED_GREEN		K22F_PIN(K22F_PORT_B, 18)	// green LED, high = on (checked on the radio)
 #define PIN_AUDIO_SEL		K22F_PIN(K22F_PORT_C, 5)		// AT1846S audio: high = the speaker (FM), low = the HR_C6000 (DMR demodulator; the speaker plays the codec)
-#define PIN_IND_C6		K22F_PIN(K22F_PORT_C, 6)		// role open (not the speaker source)
+#define PIN_MIC_SEL		K22F_PIN(K22F_PORT_C, 6)		// microphone: high = the HR_C6000's codec (digital voice), low = the AT1846S (FM)
 
 // Analog (dedicated pins): ADC0 differential-pair inputs read single-ended
 #define ADC_CH_BATTERY		1u	// ADC0_DP1: battery candidate

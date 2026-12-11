@@ -113,7 +113,7 @@ clock change; every plan has a whole number of cycles per millisecond.
 | PTC14 | out | low | red LED, high = on | R |
 | PTB18 | out | low | green LED, high = on | R |
 | PTC5 | out | high | AT1846S audio route: high to the speaker (FM), low to the HR_C6000 (DMR demodulator); low, the speaker plays the HR_C6000 line out | R |
-| PTC6 | out | low | role open; not the speaker source | ? |
+| PTC6 | out | low | microphone route: high to the HR_C6000's codec (DMR, D-STAR, YSF), low to the AT1846S (FM) | R |
 | ADC0_DP1 | analog | | battery candidate | ? |
 | ADC0_DP2, ADC0_DP3 | analog | | roles open (DP3 is a level compared with thresholds) | ? |
 | DAC0_OUT | analog | 0 | TX power drive candidate | ? |
@@ -533,7 +533,12 @@ hiss and no beep, and on a DMR channel the HR_C6000 never synchronized: no slot 
 traffic at -86 to -93 dBm. Driven low over the debug link, the key beeps played (PTC6 at either level), and the
 chip synchronized at once, voice bursts with no CRC error (R, 2026-12-06). The board drives PTC5 high only for FM
 audio, in FM mode while no PCM plays, and low otherwise (`speaker_apply` in `boards/gd77/radio_gd77.c`, also run
-on every mode change), so a beep briefly replaces FM audio. FM transmit voice from the built-in microphone works (R, 5.4); which codec input carries it (MIC_P, section 5.2) is still U.
+on every mode change), so a beep briefly replaces FM audio. FM transmit voice from the built-in microphone works (R, 5.4).
+
+PTC6 routes the microphone: low to the AT1846S, high to the HR_C6000's codec. With PTC6 low the codec's PCM stayed at
+its own noise (4 RMS) whatever the input or gain, and digital voice went out silent. With it high, speech at
+0xE4 = 0x4F measured 1460 RMS on MIC_P, at either level of PTC5, and nothing on LINEIN1 (R, 2026-12-11, no
+transmission). The board drives it high in DMR mode, which the D-STAR and YSF channels use too.
 
 The HR_C6000 receives the AT1846S's 450 kHz IF (4:0x01 bits 3-2 = 00). The receive I/Q swap the driver sets by
 default (4:0x01 bit 6) is right on this radio. With I and Q straight the 4FSK symbols come out inverted, and an
@@ -654,7 +659,6 @@ Each needs a radio on the bench.
 | Battery divider | channel and scale | measure the pack against the raw reading (`bat raw`) |
 | Data flash chip select | PTA19 released to a pull-up | the `nor` diagnostics line shows a JEDEC ID |
 | Transmit path | PTA17, RF switches, DAC0 as in 5.4 and 5.5 | with the radio on a dummy load, after the receive path works |
-| Microphone input | MIC_P (0xE0 bit 1) or LINEIN1 | speak into the microphone with the `pcm` line running; compare levels |
 | Voice port | SPI1 on PTB10, PTB11, PTB16, PTB17 | the `vp` count on the diagnostics page stays 0 during DMR receive |
 | Time slot edges | both edges of PTC18 | the `ts` counts: one accepted per 30 ms, the other edge dropped |
 | Bus pin mux (4.2) | the hardware options listed | check against the K22F data sheet's pin mux table, then try one |

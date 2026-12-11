@@ -37,7 +37,10 @@
 #define C6K_PWD_HIGH_MS		10u	// the power-down line's high pulse at start-up
 #define C6K_PWD_WAIT_MS		10u	// PWD low to the first configuration access (modem-hrc6000.md 1)
 #define FM_MIC_GAIN		7u	// 0..31
-#define DMR_MIC_GAIN		7u
+#define DMR_MIC_GAIN		GD77_MIC_GAIN	// the codec's, as the board's power-on set-up
+// Digital gain on the microphone PCM before the encoders (hal_radio_t.mic_pcm_db, with the core's limiter): speech at
+// the codec's 0x4F, 12 dB above DMR_MIC_GAIN, measured 1460 RMS over the pauses and 6020 in its loudest 10 ms
+#define MIC_PCM_DB		12
 #define C6K_MOD_FALLBACK	0x80u	// 4:0x45 / 4:0x46 when the power-on values can't be read
 
 _Static_assert(AT1846S_BW_12K5 == 0 && AT1846S_BW_25K == 1 && GD77_CAL_BWS == 2, "cal_gd77.h bandwidth index");
@@ -424,6 +427,7 @@ static void speaker_apply(void)
 	}
 	k22f_pin_write(PIN_AUDIO_SEL, r.mode != RADIO_MODE_DMR && !pcm);	// the AT1846S's audio route (PTC5)
 	k22f_pin_write(PIN_AUDIO_EN, fm || pcm);	// the speaker amplifier (PTB0)
+	k22f_pin_write(PIN_MIC_SEL, r.mode == RADIO_MODE_DMR);	// the microphone: codec or AT1846S (PTC6)
 	if (locked) {
 		xSemaphoreGive(speaker_lock);
 	}
@@ -557,7 +561,7 @@ static void set_mode(radio_mode_t mode)
 		}
 	}
 	apply_rx_tone();
-	speaker_apply();	// PTC5 follows the mode
+	speaker_apply();	// PTC5 and PTC6 follow the mode
 #else
 	(void)mode;	// FM only in this build
 	r.mode = RADIO_MODE_FM;
@@ -926,6 +930,7 @@ void gd77_radio_diag(gd77_radio_diag_t *d)
 }
 
 const hal_radio_t gd77_radio = {
+	.mic_pcm_db = MIC_PCM_DB,
 	.init = init,
 	.set_mode = set_mode,
 	.rx = rx,
