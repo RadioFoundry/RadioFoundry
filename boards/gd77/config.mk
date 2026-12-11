@@ -103,5 +103,7 @@ CONFIG_CRASH_REPORT ?= n
 CONFIG_SFR ?= n
 # The maximal configuration leaves these off too: with them on, the image doesn't fit
 MAXIMAL_SKIP += ZONE_EDIT VOICE_CAPTURE DSTAR DSTAR_TX P25 P25_TRUNK NXDN NXDN_SCRAMBLER YSF YSF_VW AIR_RX_ADAPT HOTSPOT CRASH_REPORT APRS DMR_ROAMING DMR_AES DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW SATELLITE_TLE SFR SFR_DUALPATH_RX SFR_CWID
+# Keep room for build provenance in the maximal image. The backlight test is a bench screen.
+MAXIMAL_SKIP += BACKLIGHT_TEST
 # FM is the one mode this build has
 BOARD_REQUIRED := FM
