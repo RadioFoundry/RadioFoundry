@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from rfoundry_hil import DebugLinkError, as_int
+from rfoundry_hil import DebugLink, DebugLinkError, as_int, skip
 from rfoundry_debug import PING, UNUSED_COMMAND, frame
 
 
@@ -112,3 +112,30 @@ def test_oversized_request_rejected(radio):
     r = radio.link._read_frame(time.monotonic() + 1.0)
     assert r is not None and r[0] == 0xFF and r[2][0] == 6, r
     radio.ping()
+
+
+@pytest.mark.feature("debuglink")
+def test_reopen_loses_no_reply(radio):
+    """Open the port, one PING, close it, 20 times: every reply arrives. An AT32 radio lost every second one on a Linux
+    xHCI host until it sent an empty packet when DTR rose (its IN toggle fell out of step with the host's at each open)."""
+    if "USB" not in radio.features():
+        skip("no_hw", "the debug link is on a UART here, not a USB port")
+    lost = 0
+    hold = DebugLink.hold_session
+    # The harness holds the port at every open (a LINK_HOLD request first), and that request would take the lost reply
+    # and hide the loss: here the PING is the first request
+    DebugLink.hold_session = False
+    try:
+        with radio.released() as port:
+            for _ in range(20):
+                link = DebugLink(port, timeout=1.5)
+                try:
+                    link.ping()
+                except DebugLinkError:
+                    lost += 1
+                finally:
+                    link.close()
+                time.sleep(0.1)
+    finally:
+        DebugLink.hold_session = hold
+    assert lost == 0, f"{lost} of 20 opens lost their reply"

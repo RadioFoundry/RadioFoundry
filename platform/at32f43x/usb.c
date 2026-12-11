@@ -9,6 +9,7 @@
 #include "platform.h"
 #include "usb/usb_port.h"
 #include "tusb.h"
+#include "device/usbd_pvt.h"
 
 #define OTGFS_PRIORITY		6	// at or below the RTOS max syscall level 4
 #define OTGFS_AF		10u
@@ -49,6 +50,16 @@ void usb_port_soft_disconnect(bool disconnect)
 		tud_disconnect();
 	} else {
 		tud_connect();
+	}
+}
+
+// On a Linux xHCI host the toggle the host expects restarts at DATA0 at each open while the endpoint's carries on, so
+// every second reply carried the wrong one and was dropped (#291). One empty packet at DTR rise puts the two in step
+// again; resetting the endpoint's toggle to DATA0 instead cures xHCI and breaks hosts that keep theirs
+void usb_port_dtr_rise(uint8_t ep)
+{
+	if (usbd_edpt_claim(0, ep)) {
+		usbd_edpt_xfer(0, ep, NULL, 0, false);
 	}
 }
 
