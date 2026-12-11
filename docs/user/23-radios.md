@@ -17,6 +17,7 @@ and what has been checked on it.
 | [TYT MD-UV380](#tyt-md-uv380) | TYT MD-UV390, Retevis RT3S, TYT MD-UV390 Plus 10 W | Built on the UV380 family code, with the MD-UV380's keys, display, power tables and GPS. Run on radios by community testers. |
 | [TYT MD-9600](#tyt-md-9600) | Retevis RT90 | One image serves every board revision. On a V1-V3 radio, FM and DMR on both bands, DMR voice and data, text messages, roaming, scan, dual watch, APRS, the hotspot, each split duplex half and the USB network services work on air, with every power level checked on a wattmeter on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision once. Open: V4 boards have not run on a radio, one V4A/V5 report has DMR transmit dropping out (#750), and SFR loses inbound voice frames. |
 | [Radioddity GD-88](#radioddity-gd-88) | Kydera DR-880UV | Analog FM, DMR voice and data, P25 and NXDN voice, dual watch on the second receiver, transmit, saved settings and the host link work on the radio. Open: a wattmeter check of the power levels. |
+| [AnyTone AT-D578UV](#anytone-at-d578uv) | AnyTone AT-D578UV PRO, AnyTone AT-D578UV PLUS | FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS and the flash stub work on the GD32F303 radios. Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build. |
 | [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio. |
 <!-- end generated -->
 
@@ -96,8 +97,10 @@ DM-1801 Pro's A/B key does both: a press switches A / B, a hold starts and stops
 A and B can be any channel of any zone, or the VFO ([how the core does it](../spec/radio-features.md#21-dual-watch)).
 Nothing about this dual watch has been checked on the air on any radio.
 
-The Anytone AT-D578UV is the radio the two-receiver case is for: its hardware has two receiver chips
-([Anytone hardware notes](../spec/hardware-anytone.md)). RadioFoundry has no board for it, so there is no support.
+The AnyTone AT-D578UV has two receivers. When the other channel is FM, its second receiver stays on it, so dual watch
+hears both channels at once instead of in turn. When it is DMR, the second receiver watches it for a signal, and
+while the selected channel is quiet the radio goes over to decode the call and comes back after it
+([AT-D578UV](#what-the-at-d578uv-lacks-today)).
 
 ## The volume bar
 
@@ -110,6 +113,11 @@ and a PC can't set the volume. The bar goes down to 0 only where the bottom of t
 otherwise its lowest step is 1.
 
 <img src="../ux/screens/160x128/volume_bar.png" width="200" alt="The volume bar at the bottom of Home after turning the knob">
+
+On a radio with a volume knob per side (the AT-D578UV), turning either knob shows two bars: **Vol A** over **Vol B**,
+each with its step, and the side whose knob you turned highlighted.
+
+<img src="../ux/screens/160x128/volume_bar_ab_dual.png" width="200" alt="Vol A over Vol B at the bottom of Home in dual watch, Vol A highlighted">
 
 ## Setting the volume from a PC
 
@@ -625,7 +633,7 @@ python3 tools/cps_client.py --port /dev/ttyUSB1 verify cp.bin
 ```
 
 `test-channels` makes channel 1 an FM channel (12.5 kHz, simplex, no tones), channel 2 a DMR channel on the same
-frequency (color code 1, timeslot 1, talk target group 91), and zone 1 holding both. It replaces those channels,
+frequency (color code 1, timeslot 1, talk target group 91), and zone 1 holding both. With `--repeater MHz` it adds channel 3 to the zone: the same DMR channel as a repeater pair, receiving that frequency and transmitting on `--rx`; a second frequency after `--repeater` adds channel 5 the same way, a second roaming site. With `--watch MHz` it adds channel 4, last in the zone: FM, receive only, on that frequency (a channel off the test frequency for dual watch). `--zone2` adds zone 2, holding channel 1. It replaces those channels,
 the first contact and the first zone and leaves everything else in the file. A DMR channel needs a build with
 `CONFIG_DMR=y` (the default); without it the radio lists only its FM channels. `verify` compares the regions the tool
 transfers. The write replaces whole 4 KB sectors, each in one step: a
@@ -709,6 +717,151 @@ The radio vibrates for messages, call alerts and emergencies (**Settings > Sound
 - No audio linking (USRP): its received audio needs about 17.6 KB/s, more than the programming cable's PPP link
   carries (about 11.5 KB/s).
 
+## AnyTone AT-D578UV
+
+A mobile radio for 136-174 and 400-480 MHz with a color screen, a front knob, front keys and a hand microphone.
+The 220-225 MHz band receives on every AT-D578UV. Transmitting there works only on radios built and calibrated for
+220 MHz, at the two lowest power levels; other radios refuse to transmit on 220 MHz. Receive on a radio without the
+220 MHz filters is weak.
+This section is the radios with a GigaDevice GD32F303 processor; the radios with an AT32 processor take their own
+image ([AT-D578UV (AT32)](#anytone-at-d578uv-at32)). It runs on the radio.
+
+**Which AT-D578UV.** Open the radio's version screen. A radio that shows `GD_Ver` has the GD32F303 and takes the
+`d578uv` image. A radio that shows `AT_Ver` has the AT32 processor and takes the
+`d578uva` test build ([AT-D578UV (AT32)](#anytone-at-d578uv-at32)). Or press
+**Auto-Detect Now** on the installer's build step and connect the radio as it is: on with its original firmware, in
+update mode, or running RadioFoundry. The installer checks the radio's model again just before it writes, and refuses
+the other variant's image.
+
+### Installing on the AT-D578UV
+
+The radio's own update mode takes the image over its USB cable, so the original firmware's loader stays and the original firmware
+can go back the same way ([installing](02-installing.md#radios-installed-through-the-manufacturers-update-mode)). To
+start it, disconnect the radio's power cable, hold **MENU** and **EXIT**, and connect the power cable again while
+still holding them; then connect the USB cable. Switching the radio off and on with its power key while holding the
+keys often doesn't start it. The original
+firmware's other power-on screens, such as its own **UPDATE MODE**, are for fonts and icons, not the firmware: don't
+install from them.
+
+| Task | Web installer | rfoundry |
+|---|---|---|
+| Check the radio, write nothing | **Connect**: the page asks the radio its model | `rfoundry detect --board d578uv` |
+| Install | **Install**, **Connect**, **Install** | `rfoundry flash IMAGE --board d578uv` |
+| Back to the original firmware | **Help**, restore, pick the original firmware's `.CDD`, `.CDI` and `.spi` | `rfoundry restore-stock FW.CDD --board d578uv` |
+
+The install needs no original firmware file: the image runs DMR as released. The installer refuses a radio whose
+model doesn't match, and an AT32 radio (`AT_Ver`) given this image: it names
+the `d578uva` image instead. The `rfoundry` route has installed on a radio; the web installer hasn't yet.
+
+### AT-D578UV keys
+
+| Front key | Press | Hold |
+|---|---|---|
+| **P1** | **\*** (quick settings) | **Next zone** |
+| **P2** | **#** (actions) | **Talk target** |
+| **P3** | **Monitor** | **Monitor** |
+| **P4** | **A/B** | dual watch on or off |
+| **P5** | **Power level** | emergency (hold 1.5 s) |
+| **P6** | between the channel and the VFO | copy the channel to the VFO |
+| **MENU** | **OK** | held OK: saves (a channel being edited, quick settings) |
+| **EXIT** | **Back** | Home; on Home, lock the keys (held again, unlock) |
+| Knob push | **OK** | scan on or off |
+
+**Settings > Keys** and the codeplug set the press and the hold of **P3** to **P6** and the knob push; the table gives
+the defaults. **Up** and **Down** are the front knob and the microphone's **Up** and **Down**: the knob steps the
+channel, and in a list moves the focus. The two knobs on the left set the volume of channel A (top) and B.
+
+PTT is on the hand microphone. Both kinds work without a setting: the radio tells the keypad microphone from the plain
+one by the messages it sends. (The original firmware's **Hand Type** setting chooses between them.) The keypad
+microphone works on a radio; the plain one is untested.
+
+| Microphone key | Role |
+|---|---|
+| **PTT** | **PTT** |
+| **Up**, **Down** (both microphones) | as the front **Up** and **Down** |
+| **0**-**9** (keypad microphone) | digits |
+| **\*** / **#** | **\*** / **#**, as **P1** / **P2** |
+| **SUBPTT A/B** (beside **PTT**) | **A/B**; held, dual watch on or off |
+| **A** (MENU) | **OK**; held, as **MENU** held |
+| **B**, **C** (ZONE) | next zone, previous zone |
+| **D** (EXIT) | **Back** |
+
+In text entry **\*** (**P1** too) types a space, as on AnyTone's own microphones; held, it deletes. **0** starts at
+`+`, the sign printed on it. The **Key Lock** switch on the side of the keypad microphone locks the microphone's own
+keys: they send nothing while it is on, and **PTT** still transmits. The microphone doesn't tell the radio, so the
+radio's [key lock](05-keys-and-navigation.md#key-lock) is separate. On the keypad microphone, **R/T** shows each side
+receiving or transmitting and **MAIN** the selected side.
+
+A keypad microphone unplugged while the radio is on stops its PTT within 3 seconds.
+
+**Mic gain** (Settings > Talk & listen) sets the microphone level for FM, DMR, P25 and NXDN. The digital modes move
+2 dB a step. FM follows the radio's own steps: about 6 dB lower at 0 and 10 dB higher at 10.
+
+### What the AT-D578UV lacks today
+
+- DMR voice, text messages, positions, the ID database, talker alias, emergency calls and roaming work on the radio.
+  A text message with a response requested longer than 32 characters is lost: the DMR chip clears part of each
+  data block ([DMR data](../spec/modem-sct.md)).
+- Dual watch hears both channels at once only when the other channel is FM: the second receiver has no DMR decoder.
+  With a DMR channel there it watches for a signal, and while the selected channel is quiet the radio goes over to
+  decode the call and comes back after it.
+- FM transmit, DTMF, VOX and APRS beacons work on the radio.
+- Air band receive (108-137 MHz, AM) needs the KTMicro receiver. Some radios carry an RDA5807 in its place, which
+  has FM broadcast only: on those the air band stays silent
+  ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)). While the air band plays, dual
+  watch pauses: it uses the second receiver's parts. FM broadcast receive (87.5-108 MHz) works; stereo isn't
+  written.
+- A Bluetooth PTT button or Bluetooth hand mic paired before installing RadioFoundry keys the radio. The hand
+  mic's channel keys step the channel and its Monitor key opens the squelch while held. **Settings > Connections >
+  Bluetooth** off makes the radio ignore the module. A module that doesn't answer at power-on is restarted once.
+  A P25 or NXDN transmission made while no Bluetooth device is connected powers the module off; the module starts
+  again after the transmission, and a PTT button or hand mic reconnects a few seconds after the channel goes quiet.
+  The PLUS models' APRS board passes the module through and receives APRS itself; RadioFoundry counts its frames
+  but decodes APRS on its own. Pairing and Bluetooth audio aren't written: the microphone and speaker stay the
+  radio's own. The built-in GPS works.
+- For VOX, RadioFoundry reads the microphone's level from the RF
+  chip, and how loud a voice must be to key it may need a different **VOX level** than on other radios.
+- APRS receive is written and untested, but this image leaves it out: it needs more memory than the GD32F303 has
+  left with DMR on. The AT32 image has it. RadioFoundry decodes the receive audio itself and doesn't use
+  the radio's APRS add-on board.
+- The backlight has five levels: **Brightness** picks one per 20 % (10-20 % the dimmest,
+  90-100 % the brightest). By default it dims after 30 s and never goes off (**Backlight Dim/Off** 30s/dim). RadioFoundry doesn't control the status light yet, so its colors don't follow the radio's manual.
+- The hotspot, single frequency repeating, privacy, the USB network and zone sharing are left out: the
+  radio's memory is too small for all of them, and the vocoder runs in the DMR chip, out of the processor's reach.
+- NXDN ([NXDN channels](07-channels-zones-vfo.md#nxdn-channels)) receives and transmits voice: the DMR chip
+  plays and encodes the speech, and the processor handles the rest of the signal.
+- P25 ([P25 channels](07-channels-zones-vfo.md#p25-channels)) receives and transmits voice: the DMR chip passes
+  the microphone and speaker samples to the processor, which runs P25's voice codec. P25 trunking is left out: it
+  doesn't fit the memory.
+
+## AnyTone AT-D578UV (AT32)
+
+The AT-D578UV with an AT32F435 or AT32F437 processor (version screen `AT_Ver`). The radio around it is the
+same as on the GD32F303 radios, and so is RadioFoundry's code for it: keys, functions and what is missing are as in
+[AnyTone AT-D578UV](#anytone-at-d578uv). Only the image differs, and the AT32 processor's larger memory leaves
+room for what the GD32F303 image leaves out:
+
+- Zone sharing.
+- APRS receive ([Receiving](13-aprs.md#receiving)). The radio decodes the receive audio while you listen on the APRS
+  frequency, whether or not the squelch is open.
+- The USB network ([USB network mode](15-usb-network.md)) with IP over DMR, finding the radio by name, TFTP
+  programming, SNMP and the control station mode. The TCP services (the status page, rig control, KISS over TCP and
+  APRS-IS) don't fit beside them and are left out, and network audio (AllStarLink, DVSwitch) isn't written: the
+  voice stays in the DMR chip.
+
+**The AT32 image is a test build.** No AT32 radio has run RadioFoundry yet. The image is the GD32 build's code set up
+for the AT32F435, and the list above is what the build includes. The web installer and `rfoundry` both show this
+warning before writing. The factory update mode is never written, so a radio that doesn't start can still be put back.
+Please report what works and what doesn't.
+
+**Radios with the WX4818N RF chip.** Some AT32 radios have WX4818N RF chips in place of the QA4818N. RadioFoundry
+finds the chip in each of the four slots at start-up (line 13 of the diagnostics screen: `qa`, `wx` or `no` per
+slot). Everything works with either chip except VOX, which doesn't key with a WX4818N in side A's transceiver slot
+(slot 0). With the WX4818N, the 1750 Hz burst, DTMF and APRS transmit are new and haven't been checked on the air yet.
+The air band's signal scale and AM squelch aren't calibrated for the WX4818N yet.
+
+An AT32 radio can still get its original firmware back: `rfoundry restore-stock FW.CDD --board d578uva`, where the
+`.CDD` is an AT32 build, or the installer's restore task on the AT-D578UV.
 ## Retevis RT10
 
 A handheld for 902-928 MHz with a 16-position channel knob, two side keys and no display. FM receive with CTCSS
@@ -881,7 +1034,6 @@ models it covers.
 |---|---|
 | AnyTone AT-D878UV, AT-D878UV Plus, AT-D878UVII Plus, AT-D868UV v2b (96 KB RAM) | In progress ([#391](https://github.com/radiofoundry/radiofoundry/pull/391)). FM, DMR, GPS, APRS, display, keys, settings, codeplug, USB programming and beeps work on the AT-D878UV; AT-D868UV v2b is untested. Open: Bluetooth. |
 | Radioddity GD-77 / GD-77S, TYT MD-760, Baofeng DM-1801 v1 / DM-860, RD-5R | In progress ([#111](https://github.com/radiofoundry/radiofoundry/pull/111)). 128x64 UI, keys, power, FM receive and DMR data work. Open: transmit, codec and update path on a radio (newer DM-1801 and DR-1801 are different hardware). |
-| AnyTone AT-D578UV (mobile) | In progress ([#291](https://github.com/radiofoundry/radiofoundry/pull/291)). FM, DMR voice, SMS, positions, dual watch, GPS, APRS RX, P25 and NXDN voice and the flash stub work on GD32F303; beta builds exist for all variants. Open: air band AM on KTMicro ([hardware-anytone.md](../spec/hardware-anytone.md)). |
 | TYT MD-2017 / Retevis RT82 | In progress ([#297](https://github.com/radiofoundry/radiofoundry/pull/297)). Builds on the UV380 family with the MD-2017's pins, keys, navigation ring and second AT1846S; second receiver rests. Open: every function on air. |
 | Baofeng DM-36 | In progress ([#607](https://github.com/radiofoundry/radiofoundry/pull/607)). FM, display, keys and programming work. Open: DMR voice on air and power levels. |
 | AnyTone AT-D890UV, BTECH DA-7X2 / DA-7X2 PRO, BridgeCom Maverick / Maverick Pro | In progress ([#700](https://github.com/radiofoundry/radiofoundry/pull/700)). DA-7X2 (#639) and Maverick (#871) are the same radio. |

@@ -25,7 +25,7 @@ display = "color, 320 × 240"
 gallery = "320x240"
 clock = { rtc = "unknown", note = "an RTC on SoC A's internal I2C2 (0x70); whether a backup supply keeps it through power-off is not known" }
 # hardware switches whose part no source confirms or rules out yet
-unconfirmed = { VIBRATE = "no source names a vibration motor or a pin for one" }
+unconfirmed = { VIBRATE = "no source names a vibration motor or a pin for one", BT_PTT = "whether a Bluetooth module is fitted is not known" }
 
 [status]
 level = "bring-up"

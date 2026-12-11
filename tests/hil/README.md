@@ -105,13 +105,13 @@ skips (kind `opt_in`) and names the three ways to give it. `tests/hil/hil_config
 |---|---|
 | `--dmr-freq` / `--dmr-cc` / `--dmr-tg` | the DMR test channel: MHz (simplex, a channel in the radio's codeplug), color code, the talkgroup the bench calls |
 | `--fm-mhz` | the FM test frequency (the radio's VFO) |
-| `--p25-mhz` | the P25 test frequency (the radio's VFO; `test_p25_tx_off_air`, `test_p25_stored_channel_tx`, and `test_p25_rx_from_bench`, where the bench transmits) |
+| `--p25-mhz` | the P25 test frequency (the radio's VFO; `test_p25_tx_off_air`, `test_p25_stored_channel_tx`, and `test_p25_rx_from_bench`, where the bench transmits); default `--dmr-freq` |
 | `--p25-trunk-channel` | the name of a stored P25 trunked channel whose system's control channel is heard at the rig (`test_p25_trunk_follow`, receive only) |
 | `--p25-cc-mhz` | where the bench plays a P25 control channel (`test_p25_trunk_tx`; the bench transmits) |
 | `--p25-cc-in-mhz` | that control channel's inbound frequency, where the radio sends its requests (`test_p25_trunk_tx`) |
 | `--p25-voice-mhz` | where the radio transmits on the voice channel the bench's control channel grants (`test_p25_trunk_tx`) |
 | `--p25-voice-out-mhz` | where a second bench transmitter (`--bench-api-2`) plays the call the bench's control channel grants (`test_p25_trunk_rx`; the bench transmits) |
-| `--nxdn-mhz` | the NXDN test frequency (the radio's VFO; `test_nxdn_tx_off_air`, `test_nxdn_stored_channel_tx`, and `test_nxdn_rx_from_bench` and `test_nxdn_scan_from_bench`, where the bench transmits) |
+| `--nxdn-mhz` | the NXDN test frequency (the radio's VFO; `test_nxdn_tx_off_air`, `test_nxdn_stored_channel_tx`, and `test_nxdn_rx_from_bench` and `test_nxdn_scan_from_bench`, where the bench transmits); default `--dmr-freq` |
 | `--noaa-mhz` | a NOAA weather radio station heard at the rig (`test_fm`, receive only; optional tests) |
 | `--vhf-fm-mhz` | a VHF FM frequency the bench transmits on (`test_fm`: receive in the VHF band) |
 | `--aprs-test-mhz` | `test_aprs`'s AFSK frequency: an amateur simplex frequency that is not an APRS one |
@@ -198,6 +198,7 @@ bring-up run counts a skip as a failure unless its kind is one the feature and t
 | `opt_in` | An opt-in option was not given: an `--allow-*` flag, a frequency, a file, a second radio | run with --allow-rf |
 | `bench` | The radio, the SDR bench or the test host's tools (a program, git history) are missing, unreachable or busy | the shared SDR bench stayed busy; the tree is not a git checkout |
 | `other_board` | A board-specific test on another board | a wiring check run on a board it doesn't cover |
+| `inconclusive` | The result sits between the test's pass and fail limits, where the bench receiver's own noise can explain it. Rerun with a cleaner receiver | 2 of 153 P25 voice frames bad off air |
 
 ### Bring-up mode
 
@@ -248,9 +249,10 @@ excuse it:
 - `opt_in`: excused when the test needs something the run didn't allow (`--allow-rf` for `rf`, `--manual` for a
   `manual` test and so on). With every need allowed, a missing option such as `--dmr-freq` fails.
 - `not_built`: excused when the test carries `@pytest.mark.needs_switch("X")` and the board leaves switch `X` out
-  (`n/a`, `not written` or `off`; `run` passes them as `--bringup-absent`). A test of a built feature that also
-  needs another switch says so with this marker. Never excused otherwise.
-- `no_hw`, `state`: never excused.
+  (`n/a`, `not written` or `off`; `run` passes them as `--bringup-absent`). A switch the build derives counts too:
+  `IMBE` is off on a board without a PCM path, so P25 transmit and speech tests skip there excused. A test of a built
+  feature that also needs another switch says so with this marker. Never excused otherwise.
+- `no_hw`, `state`, `inconclusive`: never excused.
 
 An excused skip is recorded but doesn't verify the feature, and an optional test never fails the run. A feature that
 depends on hardware glue has a capability gate, its one test marked `gate=True` (`test_split_capability`): it checks
@@ -379,8 +381,10 @@ There are two phrases: `test_transmission` (104 frames, 2.08 s) and `ten_second_
 | `test_boot.py` | version / features, ping latency, screenshot geometry (in the packed form), firmware clock vs wall clock (no stalls), view sections, diagnostics clock, error replies (unknown command, bad CRC, oversized request), log ring | radio |
 | `test_debug_mem.py` | the debug link's peek and poke (debuglink.md 3.24): reads at each width match READ_MEM, an unaligned read fails, writes and pin changes are refused without the key (and after an arm and a disarm), the same read on a second SoC through RX2 FORWARD. Changes nothing | radio, firmware with `CONFIG_DEBUG_MEM` |
 | `test_task_stacks.py` | after every view section and a screenshot, the `tasks` view section: every task has at least 64 bytes of stack left since it started (`RFOUNDRY_HIL_STACK_MIN_FREE` overrides), none untracked, the core's and the kernel's tasks present; prints each task's least free stack. Skipped without the section | radio, firmware with `CONFIG_TASK_STACKS` |
-| `test_ptt_host_traffic.py` | Host traffic never makes a PTT press (radios whose PTT pin is also the cable's serial line, [gotchas](../../docs/spec/gotchas.md) 16.2; trivially passes elsewhere): 30 s of polling with gaps of 40 to 120 ms around the 50 ms gate and some requests back to back, TX inhibit on (RAM, put back): `input.ptt_downs` unchanged, the state never `tx` | |
+| `test_ptt_host_traffic.py` | Host traffic never makes a PTT press (radios whose PTT pin is also the cable's serial line, [gotchas](../../docs/spec/gotchas.md) 16.2; trivially passes elsewhere): 30 s of polling with gaps of 40 to 120 ms around the 50 ms gate and some requests back to back, TX inhibit on (RAM, put back): `input.ptt_downs` unchanged, the state never `tx`. `test_line_noise_no_ptt`: 8 runs of 2 s of 0x55 at 6000 baud (a 3 kHz square the UART takes only as flagged characters, issue #877), `input.ptt_downs` unchanged; the harness's test TX limit blocks transmission | `test_line_noise_no_ptt`: `--mic-inject`, a local serial port, nothing else on it |
 | `test_ui.py` | UP / DOWN change the channel on Home; OK opens the Hub (6 rows), digits open its destinations, BACK goes up, long BACK goes Home from depth 3; Quick settings open and close (BACK and QUICK); digits on Home start Find (`ui.query`); long QUICK locks and unlocks; long # opens Recent; diagnostics through Tools (Hub 5, 7); screenshots `ui_quick.png` and `ui_find.png`; injected keys count as activity; the Quick tiles for now (DMR: slot `dmr.ts` + temp 0x20, color code `dmr.cc` + 0x40, hear all `dmr.hear_all_latch`; FM: monitor latch, VOX `vox_on`), each undone by BACK on Home or a second press; Quick 4 on a DMR channel copies it to the VFO (`vfo`, `mode`, the toast; the channel unchanged, the VFO's own values put back); the picker's focus row (`dmr.focus_id`, cleared by long BACK); Settings long press time (`input.long_ms`, set back) and auto lock 30 s (`ui.locked` after 30 s, set back to Off); opt-in: the timeslot saved to the channel and back (`storage.job_busy`, `temporary`), the zone editor's Move down and Move up on the channel in use (`zone.edits`, `zone.edit_last`, `zone_pos`; the zone ends as it was), deleting the newest message (on an isolated receiver with `RFOUNDRY_HIL_DELETE_MESSAGE=hil`, only a message starting `RadioFoundry HIL `; `RFOUNDRY_HIL_DELETE_MESSAGE=1` permits deleting any message in a disposable inbox), factory reset with a restart (`$RFOUNDRY_HIL_FACTORY_RESET=1`). State is read from the link section (`ui.screen`, `ui.depth`, `ui.count`, `ui.locked`, `ui.query`, `ui.toast`) | radio; `--allow-codeplug-write`, `--allow-reboot` |
+| `test_bluetooth.py` | Bluetooth PTT and keys (`input.bt_*`): nothing held at rest, and on a radio with the module it answered the start-up probe with few bytes dropped; with `--manual`, asks for four keys on a paired Bluetooth hand mic and prints each code (never PTT) | radio built with `CONFIG_BT_PTT` (skips `no_hw` otherwise); `--manual -s`, a paired hand mic and a person for the second test |
+| `test_hand_mic.py` | A serial hand mic (`input.hmic_*`): with no mic none is seen; with one, frames keep coming and nothing is held at rest; with `--manual`, asks for the mic, each keypad key in turn (prints each key's code and checks it reaches a key bit) and the unplug, and (`test_hand_mic_under_load`) for 10 presses of a key while whole views and screen captures run back to back: no byte dropped, every release seen | radio with a serial hand mic (skips `no_hw` otherwise); `--manual -s` and a person for the second test |
 | `test_encoder.py` | The channel knob: injected detents move to the next channel on Home and down a list (forward), back the other way; with `--manual`, asks for 10 clicks each way and a wobble and checks the decoder's counts (`input.enc_detents` = clicks, `input.enc_transitions` = clicks x `input.enc_steps`, `input.enc_illegal` near 0, no count from the wobble) | radio; a zone of 3+ channels; `--manual -s` and a person for the second test |
 | `test_vfo_copy.py` | Copy to VFO (`dmr-voice.md` 2.2), nothing transmitted: RADIO op 32 puts the first FM channel of the zone into the VFO (frequencies, mode, bandwidth, tones), the channel stays as it was, a second copy in the VFO is refused, the VFO keeps the values over a channel and back, then its own values are put back | radio with the FM VFO |
 | `test_vfo_dmr.py` | the DMR VFO (`dmr-voice.md` 2.1), nothing transmitted: mode, color code, slot and talk target set over the debug link (RADIO ops 31 and 15) show in the `core` / `dmr` views with no temporary flag, survive a channel and back, and the VFO goes back to FM with the defaults | radio with the DMR and FM VFO |
@@ -414,7 +418,7 @@ There are two phrases: `test_transmission` (104 frames, 2.08 s) and `ten_second_
 | `test_crash.py` | the crash log (`docs/spec/crash-log.md`): the `crash` view section, CRASH TEST refused without its token; opt-in: a trap instruction and a failed assertion each restart the radio and leave a record (kind, pc, the host task, the build's commit) the next start shows, then cleared | radio; `--allow-reboot` for the crash tests; firmware with `CONFIG_CRASH_LOG` |
 | `test_dmr_aes.py` | DMR AES-256 (`docs/spec/dmr-voice.md` 5.1): the simplex DMR channel on `--dmr-freq` written over CPS as an AES channel whose key ID no traffic key holds; PTT is refused with `tx_deny=aes_key` and the state never shows tx; the records removed again. No second radio or bench | `--allow-rf --allow-codeplug-write` `--dmr-freq` (a guard: in `tx_mhz`), firmware with `CONFIG_DMR_AES` |
 | `test_dmr_call_features.py` | bench sends a private call to us and to another ID, an emergency call, a talker alias, an ETSI GPS Info (after an alias), a late entry (no header, 8 bursts left out), a call with the privacy service option (without and with a key), a call with the PI bit, a call with the call end tone off and on (`beep.played`); plus the talk target / privacy key requests (radio only) | `--allow-rf --allow-service-stop` (the last test: radio) |
-| `test_speaker.py` | the speaker by microphone ([Speaker tests](#speaker-tests)): every beep, a cold amplifier's key click, the sweep, FM receive tone pulses from the bench board, AM receive of a 1 kHz tone (`test_am_rx_speaker`) | `--microphone`; the FM and AM tests `--allow-rf` and a bench board (AM also `--am-mhz`) |
+| `test_speaker.py` | the speaker by microphone ([Speaker tests](#speaker-tests)): every beep, beeps in FM and DMR alike, a cold amplifier's key click, the sweep, FM receive tone pulses from the bench board, AM receive of a 1 kHz tone (`test_am_rx_speaker`) | `--microphone`; the FM and AM tests `--allow-rf` and a bench board (AM also `--am-mhz`) |
 | `test_speaker_route.py` | the speaker amplifier goes off after the first DMR key-up after a restart, and after a visit to the FM VFO (three times): a 1.5 s over at the lowest power on the DMR test channel, then the board's `board.amp_users` reads 0x00 on every sample 1-4 s after it (issue 705: the talk permit beep's speaker route was left on). A board without the key skips | `--allow-rf` (`radio_tx`), `--dmr-freq` |
 | `test_audio_check.py` | the speaker tests' analysis (`audio_check.py`) on synthetic recordings: cut starts and ends, a level step, a dropout, pops, a squelch tail, a filled silence, a sweep that breaks up, a broken capture must be found; a room's echo and swell must pass | numpy (tools/ci.sh runs it) |
 | `test_fm_measure.py` | `fm_measure.py` on made-up records of a bench board's FM job: keyed segments and drop-outs, carrier, CTCSS and DCS, DTMF twist, tone runs and voice figures from the audio stream, lost samples as a bench fault | none: no radio (`tools/ci.sh` runs it when numpy is installed) |
@@ -442,8 +446,9 @@ to go quiet and skip `state` if it doesn't, or if a reception starts during a re
 | Test | Plays | Needs |
 |---|---|---|
 | `test_speaker_beeps` | every beep the debug link can ask for, one recording each; the patterns are read from `core/radio/beep.c` | radio |
+| `test_speaker_beep_modes` | the key, timeout warning and call end beeps in the FM VFO, then in the DMR VFO on the same frequency: each checked as above and heard in both modes; each tone of 800 Hz and up with its 2nd to 5th harmonics at least 3 dB under it (`audio_check.harmonics_db`: a clean beep 6-19 dB, a stepped one near 0); each tone in DMR at most 4 dB more distorted than in FM and within 5 dB of its FM level. Without the DMR VFO, FM only | radio |
 | `test_speaker_beep_cold` | the key click after the amplifier hang ran out (`beep.warm` 0): the lead-in must cover the amplifier's start | a board with a speaker hang (`beep.hang_s` above 0, else skips `no_hw`) |
-| `test_speaker_sweep` | the speaker test's sweep (`BEEP_SWEEP`: 150 Hz to 3.8 kHz over 4 s, after 400 ms of silence); prints the speaker's response in third octaves and fails when the sweep breaks up | radio |
+| `test_speaker_sweep` | the speaker test's sweep (`BEEP_SWEEP`: 150 Hz to 3.8 kHz over 4 s, after 400 ms of silence); prints the speaker's response in third octaves and fails when the sweep breaks up. Skips (`no_hw`) where the beeps are the radio's own tones (`beep.tone` 1): those play fixed pitches, and the radio drops the sweep (`beep.no_stream`) | radio |
 | `test_fm_rx_speaker` | the bench board's FM transmitter on `--fm-mhz`: 0.5 s of carrier, then 1000 Hz 300 ms, 600 Hz 150 ms, 1500 Hz 80 ms and 1000 Hz 500 ms with silences of 200 to 300 ms, the carrier ending with the last tone | `--allow-rf`, a bench board with FM |
 | `test_fm_rx_speaker_second_receiver` | the same on the second receiver: dual watch with the `--fm-mhz` channel as its other channel, so the second receiver hears it and its squelch tail is judged | `--allow-rf`, a bench board with FM, a second receiver, an FM zone channel on `--fm-mhz` |
 
@@ -484,10 +489,11 @@ that time and check the file.
 ### Pass criteria and tolerances
 
 `test_dmr_rx`: voice bursts exactly 120; voice LC headers 14 to 16 (the first header of a call can fall in the
-receiver's acquisition); terminators 5 to 6; CRC errors 0; the call stack saw exactly 2 calls. A build without
-the board's diagnostics lines (`CONFIG_DIAG` off) has no modem counters: the call stack's voice bursts are 120 with no
-frame lost. `test_dmr_rx_bs_direct` sends the same two calls with BS sync (3 headers each) and no CACH: the call stack plays
-120 voice bursts with no frame lost, 2 calls, no late entry.
+receiver's acquisition); terminators 5 to 6; CRC errors 0; the call stack saw exactly 2 calls. A radio whose baseband
+plays the voice, or a build without the board's diagnostics lines (`CONFIG_DIAG` off) has no modem counters: the call
+stack's voice bursts (`call.rx_voice_bursts`) are 120 with no frame lost. `test_dmr_rx_bs_direct` sends the same two
+calls with BS sync (3 headers each) and no CACH: the call stack plays 120 voice bursts with no frame lost, 2 calls, no
+late entry.
 
 `test_dmr_audio_smoke`: RX: the call played (`call.rx_calls_played` +1); frames into the voice layer at least 90 % of
 the frames sent; `voice.rx_peak` at least 1000; `voice.rx_repeats` at most the recording's own repeats + the superframe padding
@@ -517,7 +523,7 @@ call stack (`call.rx_voice_bursts`, `call.rx_lost_frames`), voice layer (`voice.
 each module's docstring (`dmr_bench.check_tx` for DMR TX; CTCSS within 0.5 Hz and 200-900 Hz deviation at 12.5
 kHz, DCS with the right polarity, the 25 / 12.5 kHz deviation ratio 1.5-2.6 for FM; for the radio features: warning
 2.5-4.5 s and time-out 5.5-7.5 s with tot_s 6 / tot_warn_s 3, roger=1 seen after release while still on air,
-beep.blocks grows when beep.played does).
+beep.blocks grows when beep.played does, except where the beeps are the radio's own tones, beep.tone 1).
 
 Screenshots: every SCREENSHOT request freezes the UI's redraws for a moment (`docs/spec/debuglink.md` 3.3), so a
 capture taken right after a key can still show the old screen. `Radio.screenshot()` waits out the previous
@@ -531,8 +537,8 @@ Talker alias: `call.alias` equals the text sent, `call.rx_alias_complete` 1. GPS
 another ID): `call.rx_late_entries` 1, 18 to 20 voice bursts played of the 28 sent after the gap (voice is taken from
 the first burst A, the embedded LC is complete at the next F, burst 18 of 36); the same late call again (same LC as the
 last one, so the modem's sticky LC rule waits one superframe more): 12 to 14. Privacy option without a key: 0 bursts played, 20 or more
-dropped as encrypted; with a key: none dropped, 22 or more played. PI bit: only that one call is heard (the
-DM-1701's modem driver clears PI on voice, so it plays as clear). Call end tone: no tone counted after the call with the tone off (`beep.tones_off` bit 0), at least one
+dropped as encrypted; with a key: none dropped, 22 or more played. PI bit on B-F: a clear call, not
+encrypted (`call.rx_encrypted_calls` 0, `last.encrypted=0`), none dropped, 22 or more played. Call end tone: no tone counted after the call with the tone off (`beep.tones_off` bit 0), at least one
 with it on.
 
 `test_dmr_data` (counters from the `dmr_data` section, `docs/spec/debuglink.md` 3.7): unconfirmed data:
