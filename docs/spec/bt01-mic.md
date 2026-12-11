@@ -214,7 +214,7 @@ Plus (bench and on air, 446.000 FM to a DM-32):
 A BT01 running RadioFoundry's mic firmware (`mic/bt01`) asks for more than the stock link carries, in frames of
 its own in the same framing (section 2). A stock mic never sends the hello, so a stock mic sees nothing new; a radio
 without this answers the hello as an unknown command and the mic carries on as with stock. The layout is in
-`drivers/input/bt_at/bt01_rf.h`; `tests/host/bt01RfTest.c` checks the state frame.
+`drivers/input/bt_at/bt01_rf.h`; `tests/host/bt01RfTest.c` checks the state and zone name frames.
 
 | Frame | From | What |
 |---|---|---|
@@ -222,6 +222,7 @@ without this answers the hello as an unknown command and the mic carries on as w
 | `70 ver ...`, 64 bytes | radio | The radio's state: receiving / transmitting, the signal in dBm while receiving, the supply in mV, the channel's encryption (a short badge: `AES256` on an AES-256 channel, else `Priv` with a privacy key loaded), the caller's DMR ID and name (talker alias, else the contact), the band receiving in dual watch. Once a second, four times a second while receiving; not acknowledged |
 | `71 fn gesture`, 23 bytes | mic | A radio key function (`core/input/keyassign.h` KEYFN_*), a press or a long press, run as that key would. Answer `03 71 busy`. A function the radio doesn't have is ignored |
 | `72 kind value(4)`, 23 bytes | mic | Typed on the mic's keypad: kind 0 the zone's channel at that position (0-based, not in the VFO), kind 1 the VFO's frequency in Hz (in the VFO only). Answer `03 72 busy` |
+| `73 first(2)`, 23 bytes | mic | Zone names, for the mic's Zone list: answer `03 73 busy`, then a `73 ver first(2) count names` frame, 64 bytes, with up to three 16-byte names from zone `first` (0-based); count 0 past the last zone. The mic asks while its Zone list is open and keeps the names until the link restarts |
 
-The state is filled by the UI task (`core/ui/ui_bt01_rf.c`) and sent by the board's link at the next quiet moment.
+The state and the zone names are filled by the UI task (`core/ui/ui_bt01_rf.c`) and sent by the board's link at the next quiet moment.
 A hello again (the mic restarted) or a lost link stops the state frames until the next hello.

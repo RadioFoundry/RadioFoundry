@@ -13,6 +13,9 @@
 //                                          key-wipe confirmation; this radio has none and ignores it
 //   mic   72 kind value(4) 00 ...          typed on the keypad, 23 bytes: kind 0 the zone's channel at position value
 //                                          (0-based), kind 1 the VFO's frequency in Hz (in the VFO only). 03 72 busy
+//   mic   73 first(2) 00 ...               zone names from zone first (0-based), 23 bytes. 03 73 busy 00 sum, then
+//   radio 73 ver first(2) count names ...  BT01_RF_ZONES_N names of BT01_RF_ZONE_NAME bytes at most, padded with
+//                                          zeros, BT01_RF_INFO_LEN bytes, sum last; count 0: past the last zone
 #ifndef BT01_RF_H
 #define BT01_RF_H
 
@@ -24,6 +27,9 @@
 #define BT01_RF_FN		0x71u
 #define BT01_RF_GO		0x72u
 enum { BT01_RF_GO_POS, BT01_RF_GO_HZ };
+#define BT01_RF_ZONES		0x73u
+#define BT01_RF_ZONES_N		3u	// names in one frame
+#define BT01_RF_ZONE_NAME	16u	// a name's bytes (the codeplug's name length)
 #define BT01_RF_VERSION		1u
 #define BT01_RF_FN_ZEROIZE	0xF0u
 #define BT01_RF_INFO_LEN	64u
@@ -89,6 +95,44 @@ static inline int bt01_rf_info_parse(const uint8_t *f, uint16_t n, bt01_rf_info_
 	i->badge[sizeof i->badge - 1u] = '\0';
 	i->caller[sizeof i->caller - 1u] = '\0';
 	return 1;
+}
+
+// The zone names frame: count names from zone first (names[k] zero-terminated or BT01_RF_ZONE_NAME long)
+static inline uint16_t bt01_rf_zones_frame(uint16_t first, uint8_t count,
+					   const char names[BT01_RF_ZONES_N][BT01_RF_ZONE_NAME + 1u],
+					   uint8_t out[BT01_RF_INFO_LEN])
+{
+	memset(out, 0, BT01_RF_INFO_LEN);
+	out[0] = BT01_RF_ZONES;
+	out[1] = BT01_RF_VERSION;
+	out[2] = (uint8_t)first;
+	out[3] = (uint8_t)(first >> 8);
+	out[4] = count <= BT01_RF_ZONES_N ? count : BT01_RF_ZONES_N;
+	for (unsigned k = 0; k < out[4]; k++) {
+		size_t n = strlen(names[k]);
+		memcpy(out + 5 + k * BT01_RF_ZONE_NAME, names[k], n < BT01_RF_ZONE_NAME ? n : BT01_RF_ZONE_NAME);
+	}
+	uint8_t s = 0;
+	for (unsigned k = 0; k + 1u < BT01_RF_INFO_LEN; k++) {
+		s = (uint8_t)(s + out[k]);
+	}
+	out[BT01_RF_INFO_LEN - 1u] = s;
+	return BT01_RF_INFO_LEN;
+}
+
+// The mic's side: the names back (each zero-terminated), their count, or -1 (not one)
+static inline int bt01_rf_zones_parse(const uint8_t *f, uint16_t n, uint16_t *first,
+				      char names[BT01_RF_ZONES_N][BT01_RF_ZONE_NAME + 1u])
+{
+	if (n != BT01_RF_INFO_LEN || f[0] != BT01_RF_ZONES || f[1] != BT01_RF_VERSION || f[4] > BT01_RF_ZONES_N) {
+		return -1;
+	}
+	*first = (uint16_t)(f[2] | f[3] << 8);
+	for (unsigned k = 0; k < f[4]; k++) {
+		memcpy(names[k], f + 5 + k * BT01_RF_ZONE_NAME, BT01_RF_ZONE_NAME);
+		names[k][BT01_RF_ZONE_NAME] = '\0';
+	}
+	return f[4];
 }
 
 #endif

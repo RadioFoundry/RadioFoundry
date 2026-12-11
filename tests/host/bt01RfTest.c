@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The radio's state frame for a BT01 mic running RadioFoundry's mic firmware (drivers/input/bt_at/bt01_rf.h): every
-// field at its place and back, the sum, negative signal, frames that aren't one, and names that fill their field
+// field at its place and back, the sum, negative signal, frames that aren't one, and names that fill their field;
+// the zone names frame the same way
 #include <stdio.h>
 #include "input/bt_at/bt01_rf.h"
 
@@ -67,11 +68,41 @@ static void full_names(void)
 	CHECK(strlen(out.badge) == sizeof out.badge - 1u && strlen(out.caller) == sizeof out.caller - 1u);
 }
 
+// The zone names frame: three names at their places, one that fills its field, none past the last zone
+static void zone_names(void)
+{
+	char in[BT01_RF_ZONES_N][BT01_RF_ZONE_NAME + 1u] = {"AES TEST", "ENCRYPTED", "ABCDEFGHIJKLMNOP"};
+	char out[BT01_RF_ZONES_N][BT01_RF_ZONE_NAME + 1u];
+	uint8_t f[BT01_RF_INFO_LEN];
+	CHECK(bt01_rf_zones_frame(258u, 3u, (const char (*)[BT01_RF_ZONE_NAME + 1u])in, f) == BT01_RF_INFO_LEN);
+	CHECK(f[0] == BT01_RF_ZONES && f[1] == BT01_RF_VERSION && f[2] == 2u && f[3] == 1u && f[4] == 3u);
+	CHECK(memcmp(f + 5, "AES TEST", 9) == 0 && memcmp(f + 21, "ENCRYPTED", 10) == 0);
+	CHECK(memcmp(f + 37, "ABCDEFGHIJKLMNOP", 16) == 0);
+	uint8_t s = 0;
+	for (unsigned k = 0; k + 1u < BT01_RF_INFO_LEN; k++) {
+		s = (uint8_t)(s + f[k]);
+	}
+	CHECK(f[BT01_RF_INFO_LEN - 1u] == s);
+	uint16_t first = 0;
+	CHECK(bt01_rf_zones_parse(f, BT01_RF_INFO_LEN, &first, out) == 3);
+	CHECK(first == 258u && strcmp(out[0], "AES TEST") == 0 && strcmp(out[1], "ENCRYPTED") == 0);
+	CHECK(strcmp(out[2], "ABCDEFGHIJKLMNOP") == 0);
+	CHECK(bt01_rf_zones_frame(13u, 0u, (const char (*)[BT01_RF_ZONE_NAME + 1u])in, f) == BT01_RF_INFO_LEN);
+	CHECK(bt01_rf_zones_parse(f, BT01_RF_INFO_LEN, &first, out) == 0 && first == 13u);
+	CHECK(bt01_rf_zones_parse(f, BT01_RF_INFO_LEN - 1u, &first, out) < 0);	// short
+	f[4] = BT01_RF_ZONES_N + 1u;
+	CHECK(bt01_rf_zones_parse(f, BT01_RF_INFO_LEN, &first, out) < 0);		// more names than fit
+	bt01_rf_info_t i = {0};
+	bt01_rf_info_frame(&i, f);
+	CHECK(bt01_rf_zones_parse(f, BT01_RF_INFO_LEN, &first, out) < 0);		// a state frame
+}
+
 int main(void)
 {
 	round_trip();
 	not_a_frame();
 	full_names();
+	zone_names();
 	if (failures) {
 		printf("# bt01RfTest FAILED (%d)\n", failures);
 		return 1;

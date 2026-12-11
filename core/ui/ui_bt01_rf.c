@@ -9,6 +9,7 @@
 #include <string.h>
 #include "board.h"
 #include "radio/radio.h"
+#include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "input/input.h"
 #include "input/keyassign.h"
@@ -78,6 +79,16 @@ static __attribute__((noinline)) void fill(const radio_view_t *v, uint32_t now, 
 #endif
 }
 
+// The mic's Zone list: up to BT01_RF_ZONES_N zone names from zone first (none past the last zone)
+static __attribute__((noinline)) void zones(uint32_t first, uint8_t f[BT01_RF_INFO_LEN])
+{
+	static char names[BT01_RF_ZONES_N][BT01_RF_ZONE_NAME + 1u];
+	uint8_t n = 0;
+	while (n < BT01_RF_ZONES_N && first + n < 0xFFFFu && codeplug_zone_name((uint16_t)(first + n), names[n]))
+		n++;
+	input_bt_rf_info(f, bt01_rf_zones_frame((uint16_t)first, n, (const char (*)[BT01_RF_ZONE_NAME + 1u])names, f));
+}
+
 void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now)
 {
 	static uint32_t last;
@@ -86,6 +97,10 @@ void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now)
 	// The mic's radio key functions: one at a time, through the key map (as the debug link's keys)
 	uint32_t arg = 0;
 	uint16_t fn = input_bt_rf_take(&arg);
+	if (fn == 0x400u) {
+		zones(arg, f);	// zone names, in the state frame's place this time
+		return;
+	}
 	if ((fn & 0x200u) != 0u) {
 		// A keypad entry: the zone's channel at a position, or the VFO's frequency (in the VFO only)
 		if ((fn & 0xFFu) == BT01_RF_GO_POS && !v->vfo && arg < v->zone_size)
