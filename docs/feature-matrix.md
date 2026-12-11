@@ -398,6 +398,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Host link: hotspot, CPS, debug link on the host port | `HOSTLINK` | 199,640 | 171,960 | Includes its children |
 | MMDVM hotspot | `HOTSPOT` | 33,868 | 12,700 | Includes split duplex and MMDVM SFR where built. MD-380: size estimated |
 | Split duplex repeater (two radios, one duplex modem) | `HOTSPOT_SPLIT` | 18,356 | — | MD-380: HR_C6000-only glue. DM-1701, DM-32UV, DM-1801 Pro: each half checked alone on the SDR bench; one pair (DM-1801 Pro TX, DM-32UV RX) with a subscriber: 29 of 31 calls on the right slot |
+| Hotspot MS mode: the host drives the radio as a mobile station on a repeater | `HOTSPOT_MS` | — | — | Both slots, driven by an MMDVM host ([mmdvm-protocol.md](spec/mmdvm-protocol.md) 3.6.1). Needs `HOTSPOT` and a modem with the MS outbound path; a modem without it refuses SET_CONFIG. About 0.5 KB RAM |
 | Debug link | `DEBUGLINK` | 88,944 | 80,128 |  |
 | Task stacks in the debug link view | `TASK_STACKS` | 976 | 944 | Each task's least free stack, the `tasks` view section ([debuglink](spec/debuglink.md) 3.7) |
 | Open-firmware CPS protocol (qdmr) | `CPS_OPENFW` | 6,696 | 6,840 |  |
