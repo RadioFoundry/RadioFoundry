@@ -275,7 +275,9 @@ the answer is never taken as a frame's answer or a NAK, OK or not.
   mask 0x6969). A frame with PROP bit 6 (or after NEW_EVENT 1) goes up with its CRC failed, the CRC rebuilt inverted
   so the stack's own check fails too and the same octets give the same 12 bytes. Without byte 3 bit 5 the chip drops
   such a frame with no report: a trunked control channel whose CSBKs all fail the standard CRC looked silent, so
-  Accept invalid CRC had nothing to accept.
+  Accept invalid CRC had nothing to accept. Of the PROP bit 6 frames only a CSBK or MBC block goes up, and only while
+  no call plays; the engine drops the rest, as the chip did. Framed with base station sync and no CACH, the empty slot
+  between a direct mode call's bursts comes up as such frames, and passed up they stepped the call's burst count.
 - The chip reports a voice call by its header (each repeat, when the board has DMR_CALL_OPTION report them), or by
   the first superframe's LC on a late entry. From there the engine reports a voice burst without payload every
   60 ms, from burst A (a late entry's LC is burst A itself), at most 4 catching up at once, until the terminator,

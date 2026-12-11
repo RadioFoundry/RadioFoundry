@@ -1323,9 +1323,25 @@ static void test_dmr_rx_bad_crc(void)
 	for (uint32_t t = 165; t < 400; t += 5)
 		sct_dmr_poll(t);
 	CHECK(nev == 2);
+	// Junk from an empty slot (base station sync without CACH): a failed data block or header is dropped
+	static const uint8_t blk[16] = { 0x43, 7 | SCT_PROP_BAD | SCT_PROP_TS2, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+	static const uint8_t bhdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_BAD, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52,
+					  0x5C };
+	chip_packet(blk, 15, 0x30, 400);
+	chip_packet(bhdr, 12, 0x30, 430);
+	CHECK(nev == 2);
+	// In a call, a failed CSBK is dropped too: it would step the call's burst count
+	static const uint8_t hdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	chip_packet(hdr, 12, 0x30, 460);
+	int ncall = nev;
+	chip_packet(r, 13, 0x30, 470);
+	bool csbk = false;
+	for (int i = ncall; i < nev; i++)
+		csbk |= ev_bursts[i].kind == DMR_BURST_CSBK;
+	CHECK(ncall == 3 && !csbk);
 	sct_dmr_stats_t st;
 	sct_dmr_get_stats(&st);
-	CHECK(st.rx_frames == 3 && st.rx_fec == 3);
+	CHECK(st.rx_frames == 7 && st.rx_fec == 6);
 	sct_dmr_modem.stop();
 }
 

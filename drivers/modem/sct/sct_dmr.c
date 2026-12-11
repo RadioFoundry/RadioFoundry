@@ -830,6 +830,19 @@ static void rx_voice_start(uint8_t slot, int8_t ts, uint32_t slot_n)
 	s.rv[slot].slot_n = slot_n;	// the header's or LC's: burst A comes one burst after it
 }
 
+// A frame the chip reports only because byte 3 bit 5 is set: kept for the control channels that need Accept invalid
+// CRC (a CSBK or a multiple block one) while no call is playing. Everything else it reports goes, as with the bit
+// clear: in a call, or framed with base station sync and no CACH, the empty slot between bursts comes up as junk
+// that would step the call's burst count
+static bool bad_frame_wanted(uint8_t prop)
+{
+	uint8_t kind = prop & SCT_PROP_TYPE;
+
+	if ((prop & SCT_PROP_VOICE) || s.rv[0].on || s.rv[1].on)
+		return false;
+	return kind == DMR_BURST_CSBK || kind == DMR_BURST_MBC_HEADER || kind == DMR_BURST_MBC_CONT;
+}
+
 static void rx_frame(const uint8_t *f, uint8_t flen)
 {
 	uint8_t prop = f[0];
@@ -846,6 +859,11 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 	if (s.sync == DMR_SYNC_BS && cach_on_air())
 		b.ts = (int8_t)((prop & SCT_PROP_TS2) ? 2 : 1);	// each frame's own slot: both slots come in turn
 	b.in_step = true;
+	if ((prop & SCT_PROP_BAD) && !bad_frame_wanted(prop)) {
+		s.st.rx_fec++;
+		s.st.rx_frames++;
+		return;
+	}
 	b.crc_ok = !s.fec_err && !(prop & SCT_PROP_BAD);
 	if (!b.crc_ok)
 		s.st.rx_fec++;
