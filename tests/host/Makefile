@@ -194,7 +194,7 @@ fxpTest: fxpTest.c $(CORE)/dsp/fxp.h
 
 # The soft modem's receiver on a modeled tap, alone and under the framer and the P25 receive hooks
 TESTS   += airSoftmodemTest
-airSoftmodemTest: airSoftmodemTest.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem.h $(CORE)/air/air_tx_ring.h $(CORE)/dsp/fxp.h $(CORE)/air/air_framer.c $(P25) $(FEC) $(ROOT)/hal/hal_baseband.h
+airSoftmodemTest: airSoftmodemTest.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem.h $(CORE)/dsp/fxp.h $(CORE)/air/air_framer.c $(P25) $(FEC) $(ROOT)/hal/hal_baseband.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ airSoftmodemTest.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_framer.c $(P25) $(FEC) -lm
 
 airFramerTest: airFramerTest.c $(CORE)/air/air_framer.c $(CORE)/air/air_framer.h $(CORE)/air/air_syms.h $(ROOT)/hal/hal_air.h
@@ -1975,7 +1975,7 @@ dstarTest: dstarTest.c $(DSTARFR) $(wildcard $(CORE)/dstar/*.h) $(CORE)/fec/conv
 # The GMSK modem on a simulated radio link (noise, offset, clock error, high-passed paths) and the engine
 TESTS   += dstarModemTest
 DSTARMD := $(DSTARFR) $(CORE)/dstar/dstar_gmsk.c $(CORE)/dstar/dstar_engine.c $(CORE)/dstar/dstar_air.c \
-	   $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_softmodem.c
+	   $(CORE)/air/air_softmodem.c
 
 dstarModemTest: dstarModemTest.c $(DSTARMD) $(wildcard $(CORE)/dstar/*.h $(CORE)/air/*.h)
 	$(CC) $(CFLAGS) -I. -Wshadow -o $@ dstarModemTest.c $(DSTARMD) -lm
@@ -1986,7 +1986,6 @@ dstarModemTest: dstarModemTest.c $(DSTARMD) $(wildcard $(CORE)/dstar/*.h $(CORE)
 # the middle of the reset
 TESTS   += radioDstarTest
 DSTARRC := $(CORE)/dstar/dstar_fec.c $(CORE)/dstar/dstar_frame.c $(MBE) $(MBE2400) $(FEC) radioDstarSeam.c $(CORE)/radio/radio_mode_ram.c $(CORE)/radio/radio_flat.c $(CORE)/dstar/dstar_gmsk.c \
-	   $(CORE)/dstar/dstar_air.c $(CORE)/air/air_softmodem_tx.c \
 	   $(CORE)/dstar/dstar_engine.c $(CORE)/dstar/dstar_codeplug.c
 radioDstarTest: radioDstarTest.c $(DSTARRC) $(CORE)/radio/radio_dstar.c $(wildcard $(CORE)/dstar/*.h $(CORE)/radio/radio_dstar.h) \
                 $(wildcard $(CORE)/mbe/*.h) $(ROOT)/hal/hal_audio_tap.h
