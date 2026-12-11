@@ -255,9 +255,7 @@ static void init(void)
 	// is opened at both bandwidths: the default 4 capped the tones near 1.6 kHz, the louder space tone most (4.9)
 	modem.fm_tx_limit[0] = modem.fm_tx_limit[1] = 0x0Fu;
 	hrc_afsk_attach(&modem, &afsk_board);
-#if CONFIG_APRS_RX
-	hrc_fm_rx_attach(&modem);
-#endif
+	hrc_fm_rx_attach(&modem);	// a no-op without CONFIG_APRS_RX (fm_rx_audio.h)
 #endif
 
 	supported = db25d_rf_init();
@@ -279,8 +277,6 @@ static bool fm_af_on(void);
 static volatile bool pcm_on;	// the modem plays CPU samples (a beep, DMR voice): db25d_speaker_pcm()
 static volatile bool warm_on;	// the core's amplifier hang (hal_audio_t.speaker_warm): the amplifier on, the source muted
 
-// PTC18 picks what the speaker amplifier hears (3.3): high for the main chip's AF (FM), low for the modem's line out
-// (DMR voice and beeps, as the stock firmware's call start and beeps do)
 // APRS listening in FM (aprs_listen_route): the speaker hears the modem's line out, which plays the FM audio
 static bool fm_listen(void)
 {
@@ -291,6 +287,8 @@ static bool fm_listen(void)
 #endif
 }
 
+// PTC18 picks what the speaker amplifier hears (3.3): high for the main chip's AF (FM), low for the modem's line out
+// (DMR voice and beeps, as the stock firmware's call start and beeps do, and FM while APRS listens)
 static void speaker_source(void)
 {
 	hrc_pin_write(PIN_AUDIO_SWITCH, (mode != RADIO_MODE_DMR && !pcm_on && !fm_listen()) || DB25D_DMR_SPK_SWITCH != 0);
@@ -311,11 +309,12 @@ static void speaker_pins(void)
 		hrc_pin_write(PIN_SPK_BODY, true);
 	}
 	speaker_source();
+#if CONFIG_APRS_RX
 	if (fm_listen() && !transmitting) {
 		// The modem's FM playback for an open squelch; a beep has the codec to itself (as the DMR glue's speaker_pcm)
-		bool play = audio_open && !pcm_on;
-		hrc7000_audio_bits(&modem, play ? C7_AUDIO_FM_PLAY : 0, play ? 0 : C7_AUDIO_FM_PLAY);
+		hrc_fm_rx_play(audio_open && !pcm_on);
 	}
+#endif
 	hrc_pin_write(PIN_SPK_SOURCE, !on);
 	hrc_pin_write(PIN_MIC_PATH, on);
 	if (amp) {
@@ -645,6 +644,9 @@ static bool tx_stop(void)
 	hrc_pin_write(PIN_RX_SUPPLY, true);
 	hrc_dac_b_power(false);
 	transmitting = false;
+#if CONFIG_APRS_RX
+	volume_apply();		// the AF gain: APRS listening may have started or ended during the transmission
+#endif
 	audio(audio_open);
 	return true;
 }
@@ -805,7 +807,8 @@ static void modem_fm(void)
 	}
 #if CONFIG_APRS_RX
 	if (aprs_listen) {
-		hrc7000_fm_rx(&modem, rx_bw == RADIO_BW_25K);	// its FM playback as the squelch says (speaker_pins)
+		// FM receive with its playback off in the same step (no FM under a beep), then on as the squelch says
+		hrc_fm_rx_copy(true, rx_bw == RADIO_BW_25K);
 		speaker_pins();
 		return;
 	}
@@ -816,7 +819,7 @@ static void modem_fm(void)
 #if CONFIG_APRS_RX
 // APRS listens (hrc_afsk.c): the modem copies the main chip's FM audio to the CPU (fm_rx_audio.c), so the chip's AF
 // stays on with the squelch shut and at volume 0, at the decoder's gain; the speaker plays the modem's line out, and
-// its amplifier stays off for those (speaker_pins). During a transmission nothing moves: tx_stop() runs audio()
+// its amplifier stays off for those (speaker_pins). During a transmission the gain doesn't move: tx_stop() applies it
 static void aprs_listen_route(bool on)
 {
 	aprs_listen = on;

@@ -458,6 +458,12 @@ static void test_sequences(void)
 	bk4819_mic_off(&m, false);
 	CHECK(c->n == 0 && m.state == BK4819_STATE_TX_TONE);
 	bk4819_tx_tail_end(&m);
+	// Outside the TX state it writes nothing: a state write there would key the transmitter
+	bk4819_tx_end(&m);
+	chips[0].n = 0;
+	bk4819_mic_off(&m, false);
+	bk4819_mic_off(&m, true);
+	CHECK(c->n == 0 && m.state == BK4819_STATE_RX);
 	CHECK(bk4819_pa_reg(0) == 0 && bk4819_pa_reg(15) == BK4819_PA_MAX && bk4819_pa_reg(99) == BK4819_PA_MAX);
 	CHECK(subaudio_tone_word(697, true) == 7196 && subaudio_tone_word(852, true) == 8796 && subaudio_tone_word(1209, true) == 12482 &&
 	      subaudio_tone_word(1336, true) == 13793 && subaudio_tone_word(1477, true) == 15249 && subaudio_tone_word(1633, true) == 16860);

@@ -441,7 +441,9 @@ void bk4819_tone_stop(bk4819_t *dev)
 
 void bk4819_mic_off(bk4819_t *dev, bool off)
 {
-	if (dev->tone_hz != 0 || dev->tail_on) {
+	// Outside the TX state the state write would key the transmitter
+	bool tx = dev->state == BK4819_STATE_TX_MAIN || dev->state == BK4819_STATE_TX_TONE;
+	if (dev->tone_hz != 0 || dev->tail_on || !tx) {
 		return;
 	}
 	bk4819_write(dev, BK4819_REG_TONE_CTRL, 0x0000);

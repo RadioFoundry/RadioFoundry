@@ -660,7 +660,6 @@ later carrier and on noise. Untested on an FD6818 DB25-D.
 calibration point at or below it (point 1's below the first), not interpolated, capped at 15. The BK4819 batch doesn't
 use it.
 
-
 ### 4.9 APRS AFSK transmit
 
 The main chip modulates only its microphone (4.4), so APRS tones can't go in as audio. They take the DMR 4FSK's
