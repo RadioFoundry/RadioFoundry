@@ -79,11 +79,15 @@ function profilesChunkPayload(transaction, total, start, profiles) {
 	return payload;
 }
 
-async function radioBands(link) {
-	const reply = await link.request(CMD.GET_VIEW, new Uint8Array([0]));
+async function viewKey(link, section, re) {
+	const reply = await link.request(CMD.GET_VIEW, new Uint8Array([section]));
 	if (reply.length < 5) throw new Error("Radio returned an invalid supported-band view");
-	const text = new TextDecoder().decode(reply.subarray(5));
-	const match = /^bands=([^\r\n]*)$/m.exec(text);
+	return re.exec(new TextDecoder().decode(reply.subarray(5)));
+}
+
+async function radioBands(link) {
+	// The board section's board.bands (28); the core section's bands (0) before view version 7
+	const match = await viewKey(link, 28, /^board\.bands=([^\r\n]*)$/m) ?? await viewKey(link, 0, /^bands=([^\r\n]*)$/m);
 	if (!match || !match[1]) throw new Error("Radio did not report its supported frequency bands");
 	// The view includes RX-only ranges; no catalog satellite uplink currently falls in one.
 	return match[1].split(",").map((range) => {

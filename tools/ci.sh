@@ -39,7 +39,8 @@
 #      (tools/stack_check.py); every relative link, image and anchor in the Markdown resolves (tools/check_doc_links.py);
 #      the codeplug settings area's keys agree in the spec, the firmware and the Codeplug Editor (tools/check_keys.py);
 #      the channel-mode kinds and system types agree in the spec, the firmware and the Codeplug Editor
-#      (tools/check_modes.py);
+#      (tools/check_modes.py); host tools and tests name every debug link and MMDVM command and the names agree with
+#      the firmware (tools/check_protocol_ids.py);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
 #      pass against rfoundry (site/tests/run.sh, needs Node 20+)
 #   3. firmware, for every boards/<b>/board.mk whose compiler is installed (a board without one is skipped with a
@@ -362,6 +363,12 @@ for f in sys.argv[1:]:
 	else
 		head -20 "$OUT/modes.log"
 		bad "channel-mode registry (see $OUT/modes.log)"
+	fi
+	if python3 tools/check_protocol_ids.py > "$OUT/protocol-ids.log" 2>&1; then
+		ok "protocol command numbers: $(tail -1 "$OUT/protocol-ids.log" | sed 's/^check_protocol_ids: //')"
+	else
+		head -20 "$OUT/protocol-ids.log"
+		bad "protocol command numbers (see $OUT/protocol-ids.log)"
 	fi
 	if python3 tools/glossary.py --check > "$OUT/glossary.log" 2>&1; then
 		ok "glossary: $(tail -1 "$OUT/glossary.log" | sed 's/^glossary: //')"

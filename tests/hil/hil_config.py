@@ -19,13 +19,18 @@ import pytest
 DEFAULT_FILE = "~/.config/rfoundry/hil.toml"
 TX_TOL_MHZ = 1e-6
 
+# The digital modes' test frequencies that default to --dmr-freq
+DMR_FREQ_DEFAULT = ("p25-mhz", "nxdn-mhz")
+
 # option name -> (type, help, the radio or the bench transmits on it)
 RIG = {
     "dmr-freq": (float, "MHz: the DMR test channel (simplex, the radio's channel or VFO on it)", True),
-    "dmr-cc": (int, "the DMR test channel's color code", False),
-    "dmr-tg": (int, "the talkgroup the bench transmitter calls (in the radio channel's RX group list)", False),
+    "dmr-cc": (int, "the DMR test channel's color code; the bench calls use the channel's own color code instead",
+               False),
+    "dmr-tg": (int, "the talkgroup the bench transmitter calls (in the radio channel's RX group list); the bench calls "
+               "go to the channel's own group talk target instead, else a private call to the radio's ID", False),
     "fm-mhz": (float, "MHz: the FM test frequency (the radio's VFO)", True),
-    "p25-mhz": (float, "MHz: the P25 test frequency (the radio's VFO; test_p25_tx_off_air)", True),
+    "p25-mhz": (float, "MHz: the P25 test frequency (the radio's VFO; test_p25_tx_off_air; default --dmr-freq)", True),
     "p25-trunk-channel": (str, "the name of a stored P25 trunked channel (kind 3) whose system's control channel is "
                                "heard at the rig (test_p25_trunk_follow; receive only)", False),
     "p25-cc-mhz": (float, "MHz: where the bench plays a P25 control channel for test_p25_trunk_tx", True),
@@ -33,9 +38,12 @@ RIG = {
                              "(test_p25_trunk_tx)", True),
     "p25-voice-mhz": (float, "MHz: where the radio transmits on the voice channel the bench's control channel grants "
                              "(its inbound side; test_p25_trunk_tx)", True),
+    "p25-site-mhz": (float, "MHz: the control channel of a P25 site one bench transmitter plays whole; Phase 1 voice "
+                            "12.5 kHz above, two Phase 2 carriers 37.5 and 50 kHz above (test_p25_trunk_phase_mix)",
+                     True),
     "p25-voice-out-mhz": (float, "MHz: where a second bench transmitter plays the call the bench's control channel "
                                  "grants (the voice channel's outbound side; test_p25_trunk_rx)", True),
-    "nxdn-mhz": (float, "MHz: the NXDN test frequency (the radio's VFO; test_nxdn_tx_off_air)", True),
+    "nxdn-mhz": (float, "MHz: the NXDN test frequency (the radio's VFO; test_nxdn_tx_off_air; default --dmr-freq)", True),
     "noaa-mhz": (float, "MHz: a NOAA weather radio station heard at the rig (test_fm; receive only)", False),
     "vhf-fm-mhz": (float, "MHz: a VHF FM frequency the bench transmits on (test_fm: receive in the VHF band)", True),
     "aprs-test-mhz": (float, "MHz: test_aprs's AFSK frequency, an amateur simplex frequency that is not an APRS "
@@ -80,7 +88,7 @@ RIG = {
 # the transmit frequencies among the other options (None when not given)
 TX_OPTIONS = ("dmr-freq", "fm-mhz", "p25-mhz", "aprs-test-mhz", "sfr-freq", "roam-rx", "roam-tx", "split-out-mhz",
               "split-tx-mhz", "outbound-mhz", "am-mhz", "vhf-fm-mhz", "repeater-in-mhz", "t3-tx-mhz", "p25-cc-mhz",
-              "p25-cc-in-mhz", "p25-voice-mhz", "p25-voice-out-mhz", "nxdn-mhz")
+              "p25-cc-in-mhz", "p25-voice-mhz", "p25-voice-out-mhz", "p25-site-mhz", "nxdn-mhz")
 
 
 def add_options(g):
@@ -174,6 +182,11 @@ def configure(config):
         if v is None and dest in data:
             v, where = data[dest], f"{path}"
         setattr(config.option, dest, None if v is None else _parse(name, v, typ, where))
+    # Every digital voice mode runs on the DMR test channel unless the rig names a frequency of its own: one leased
+    # simplex frequency serves them all, so no protocol's tests skip for want of one
+    for name in DMR_FREQ_DEFAULT:
+        if getattr(config.option, key(name)) is None:
+            setattr(config.option, key(name), config.option.dmr_freq)
     if config.option.callsign is not None:
         config.option.callsign = config.option.callsign.strip().upper()
     if config.getoption("--allow-rf"):
