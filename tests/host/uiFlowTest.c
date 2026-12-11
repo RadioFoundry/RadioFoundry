@@ -180,6 +180,14 @@ static const flow_t flows[] = {
 	  "screen=home shows=RX_only hides=Blocked_system hides=Registering hides=Control_channel", 0, false },
 	{ "P25 trunked home: blocked, following a call", "dlmode:p25", "p25t:3,201,8",
 	  "screen=home shows=Following_TG_201 hides=RX_only hides=Blocked_system", 0, false },
+	// A wanted call skipped as Phase 2: said over the idle text (listen only, or what PTT calls), never over a
+	// registration state
+	{ "P25 trunked home: Phase 2 call skipped, listen only", "dlmode:p25", "p25t:2,0,0,0,0,1",
+	  "screen=home shows=Phase_2 hides=RX_only", 0, false },
+	{ "P25 trunked home: Phase 2 call skipped, transmit on", "dlmode:p25", "p25t:2,0,4,1,0,1",
+	  "screen=home shows=Phase_2 hides=TG_1", 0, false },
+	{ "P25 trunked home: registering over Phase 2 call skipped", "dlmode:p25", "p25t:2,0,3,1,0,1",
+	  "screen=home shows=Registering hides=Phase_2", 0, false },
 	// PTT on a blocked system: the reason, and nothing to retry (no setting and no second press changes it)
 	{ "P25 trunked: PTT refused on a blocked system", "dlmode:p25", "p25t:2,0,8,1,11",
 	  "shows=RX-only_system:_no_TX shows=Pick_another_channel hides=Release_PTT", 0, false },
@@ -1380,6 +1388,12 @@ static const flow_t flows_mono[] = {
 	LONG_MESSAGE_FLOWS
 	{ "2 Right steps to the next zone on Home", "", "right", "zone=1 screen=home", 1, false },
 	{ "2 Left steps back a zone", "right", "left", "zone=0 screen=home", 1, false },
+	// Dual watch with an A/B key on the board (SK2): the arrows step the selected channel's zone, as on the single
+	// Home, instead of picking A or B (#1434)
+	{ "11 dual watch: Right moves A to the next zone", "quick 7 ctx 3 5 ok", "right",
+	  "dual=1 sel=A azone=1 apos=1 bzone=0 bpos=5 toast=A_zone:_Simplex", 1, false },
+	{ "11 dual watch: Left moves B to the previous zone", "quick 7 ctx 3 5 ok ctx 1", "left",
+	  "dual=1 sel=B bzone=2 bpos=1 azone=0 apos=3", 1, false },
 	// The talk line on the smallest display (#336): an icon, not "PTT->" or "Reply->", so the label keeps its room
 	{ "2 the talk line: an arrow, no PTT word", "", "", "screen=home shows=TG_3100_USA hides=PTT", 0, false },
 	{ "4 reply window: a long label is cut, not dropped", "call:3101234,201,g", "", "shows=TG_201_Main_O hides=Reply", 0, false },

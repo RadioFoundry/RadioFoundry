@@ -47,7 +47,7 @@ def fm_source(radio, pytestconfig, request):
         skip("opt_in", f"NOAA ({mhz:g} MHz) is outside the radio's bands; the bench FM fallback transmits: run with "
                        "--allow-rf")
     fm = rig(pytestconfig, "fm-mhz", "NOAA is outside the radio's bands: the bench FM fallback needs")
-    print(f"FALLBACK: NOAA ({mhz:g} MHz) is outside the radio's bands ({radio.core().get('bands')}): the bench "
+    print(f"FALLBACK: NOAA ({mhz:g} MHz) is outside the radio's bands ({radio.bands()}): the bench "
           f"board's FM on {fm:g} MHz stands in. Not NOAA coverage")
     return fm, request.getfixturevalue("sdr_bench")
 

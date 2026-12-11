@@ -1964,12 +1964,12 @@
      "d578uva",
      null,
      "bring-up",
-     "Beta: AT-D578UVIII Plus radios run this build. Receive, FM transmit with CTCSS and DCS, and DMR on channels work. Open on these radios: DMR receive in VFO mode before the first transmit, the signal strength in dBm (reads too high), and on their RF chips 1750 Hz and DTMF tones, APRS, P25 and NXDN transmit, and VOX. Other AT32 radios have not been reported yet. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not.",
+     "Beta: AT-D578UVIII Plus radios run this build. Receive, FM transmit with CTCSS and DCS, and DMR on channels and in VFO mode work. Open on these radios: the signal strength in dBm (reads too high), and on their RF chips 1750 Hz and DTMF tones, APRS, P25 and NXDN transmit, and VOX. Other AT32 radios have not been reported yet. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not.",
      {
       "title": "Beta firmware for AT32 radios",
       "points": [
        "AT-D578UVIII Plus radios run RadioFoundry: receive, FM transmit with CTCSS and DCS, and DMR on channels work.",
-       "Not yet on these radios: DMR receive in VFO mode before the first transmit, 1750 Hz and DTMF tones, APRS, P25 and NXDN transmit, and VOX. The signal strength in dBm reads too high.",
+       "Not yet on these radios: 1750 Hz and DTMF tones, APRS, P25 and NXDN transmit, and VOX. The signal strength in dBm reads too high.",
        "Other AT32 radios have not been reported yet. Expect problems.",
        "The factory update mode is never written. To go back, write the manufacturer's firmware file through the factory update mode."
       ],
@@ -4585,12 +4585,12 @@
      "d578uva",
      null,
      "bring-up",
-     "Beta: AT-D578UVIII Plus radios run this build. Receive, FM transmit with CTCSS and DCS, and DMR on channels work. Open on these radios: DMR receive in VFO mode before the first transmit, the signal strength in dBm (reads too high), and on their RF chips 1750 Hz and DTMF tones, APRS, P25 and NXDN transmit, and VOX. Other AT32 radios have not been reported yet. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not.",
+     "Beta: AT-D578UVIII Plus radios run this build. Receive, FM transmit with CTCSS and DCS, and DMR on channels and in VFO mode work. Open on these radios: the signal strength in dBm (reads too high), and on their RF chips 1750 Hz and DTMF tones, APRS, P25 and NXDN transmit, and VOX. Other AT32 radios have not been reported yet. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not.",
      {
       "title": "Beta firmware for AT32 radios",
       "points": [
        "AT-D578UVIII Plus radios run RadioFoundry: receive, FM transmit with CTCSS and DCS, and DMR on channels work.",
-       "Not yet on these radios: DMR receive in VFO mode before the first transmit, 1750 Hz and DTMF tones, APRS, P25 and NXDN transmit, and VOX. The signal strength in dBm reads too high.",
+       "Not yet on these radios: 1750 Hz and DTMF tones, APRS, P25 and NXDN transmit, and VOX. The signal strength in dBm reads too high.",
        "Other AT32 radios have not been reported yet. Expect problems.",
        "The factory update mode is never written. To go back, write the manufacturer's firmware file through the factory update mode."
       ],

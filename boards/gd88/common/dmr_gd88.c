@@ -25,10 +25,11 @@
 #ifndef GD88_DMR_RF_MODE
 #define GD88_DMR_RF_MODE	0x034C9860u
 #endif
-// A BK4819 main chip's AF DAC gain in DMR (0x48 bits 3:0): the modem's input level, whatever the speaker volume. The
-// digital set's value is 4. make GD88_DMR_AF_GAIN=N replaces it. An FD6818 keeps its digital set's own gain
+// A BK4819 main chip's AF DAC gain in DMR (0x48 bits 3:0): the modem's input level, whatever the speaker volume. 9 makes
+// up the 6 dB BK4819_BW_DMR leaves out after the demodulator (4 with it): 8 lost a carrier 2.5 kHz low, 12 clips the
+// modem's ADC. make GD88_DMR_AF_GAIN=N replaces it. An FD6818 keeps its digital set's own gain
 #ifndef GD88_DMR_AF_GAIN
-#define GD88_DMR_AF_GAIN	4u
+#define GD88_DMR_AF_GAIN	9u
 #endif
 
 static hrc7000_t *modem;
@@ -40,10 +41,19 @@ static const hrc_rfburst_board_t rf_board = {
 };
 #endif
 
+#if CONFIG_AIR
+// The receive copy through this radio's RF chip: flat to about 2.7 kHz, and to 3.2 kHz with this measured inverse
+static const int16_t copy_eq[8] = { -670, 2117, -7779, 29690, -8398, 2015, -404, -186 };
+const hal_baseband_t gd88_copy = HRC_BASEBAND(3250u, copy_eq, 8, 3);
+#endif
+
 // air_verified: P25 conventional and NXDN at both rates checked both ways
 static const hrc_dmr_board_t dmr_board = {
 #if GD88_DMR_TX
 	.burst = &rf_board, .tx_end = gd88_dmr_tx_end, .air_verified = true,
+#endif
+#if CONFIG_AIR
+	.copy = &gd88_copy,
 #endif
 };
 
