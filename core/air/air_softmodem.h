@@ -206,6 +206,11 @@ typedef struct {
 uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb);
 // Build the table for profile p on the tap; the history starts empty. False when the fit is 0
 bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *bb);
+// The same for a caller that sends the samples by a route of its own (D-STAR's: a board's interrupt pulls them), so
+// bb is only the path's description and its tx_start, tx_write and tx_stop may be NULL; cpk is the scale in counts
+// a kHz (the caller's calibration over bb's tx_counts_per_khz). fit_path is the fit without the calls
+uint32_t air_softmodem_tx_fit_path(const air_profile_t *p, const hal_baseband_t *bb, uint16_t cpk);
+bool air_softmodem_tx_open_path(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *bb, uint16_t cpk);
 // One symbol in (a dibit; AIR_SOFTMODEM_TX_NONE: no symbol, the carrier's center), its samples out to out[]: the
 // symbol lead symbols back. Returns how many: sps, or with decimation sps / dec rounded either way (at most sps)
 #define AIR_SOFTMODEM_TX_NONE	0xFF

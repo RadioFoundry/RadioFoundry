@@ -27,10 +27,11 @@ static int next_dibit(dstar_gmsk_mod_t *m)
 	return --m->tail ? AIR_SOFTMODEM_TX_NONE : -1;
 }
 
-bool dstar_gmsk_mod_open(dstar_gmsk_mod_t *m, const hal_baseband_t *bb, dstar_bit_pull_t pull, void *ctx)
+bool dstar_gmsk_mod_open(dstar_gmsk_mod_t *m, const hal_baseband_t *bb, uint16_t cpk, dstar_bit_pull_t pull,
+			 void *ctx)
 {
 	memset(m, 0, sizeof(*m));
-	if (!air_softmodem_tx_open(&m->tx, &dstar_air_profile, bb)) {
+	if (!air_softmodem_tx_open_path(&m->tx, &dstar_air_profile, bb, cpk)) {
 		return false;
 	}
 	m->pull = pull;

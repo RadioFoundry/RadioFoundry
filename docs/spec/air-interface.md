@@ -220,7 +220,7 @@ number.
 
 | Fit (`air_softmodem_tx_fit`) | What the tap must give |
 |---|---|
-| Calls | `tx_start`, `tx_write`, `tx_stop`, and `tx_counts_per_khz` not 0 |
+| Calls | `tx_start`, `tx_write`, `tx_stop`, and `tx_counts_per_khz` not 0. A caller that sends the samples by its own route (D-STAR, through a board's flat tap) uses `air_softmodem_tx_fit_path` and `air_softmodem_tx_open_path` with its own scale: the path's description alone, no calls |
 | Profile | 2 or 4 levels, continuous timing, a pulse the transmitter has (C4FM, NXDN's, Gaussian at BT 0.5: D-STAR's) |
 | Rate | `tx_rate_hz` 5 or 10 samples a symbol; or, without `tx_eq`, a rate of which 2 to 5 times is (`AIR_SOFTMODEM_TX_DEC_MAX`): the table is built at that rate and every 2nd to 5th sample goes out, the response at its own instant (8 kHz for 4800 symbols/s: 5 a symbol, every third) |
 | Band | `tx_hi_hz` at least 0.55 of the symbol rate; `tx_lo_hz` at most a hundredth of it (four levels) or a twentieth (two) |

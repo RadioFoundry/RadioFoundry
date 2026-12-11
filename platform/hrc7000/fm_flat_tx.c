@@ -13,7 +13,6 @@
 #include "fm_flat_tx.h"
 #include "dmr_glue.h"
 #include "platform.h"
-#include "air/air_tx_ring.h"
 
 static hrc7000_t *modem;
 static audio_tap_pull_t volatile pull;	// non-NULL while the route is on: the interrupt's go-ahead
@@ -92,21 +91,4 @@ void hrc_fm_flat_tx_stats(uint32_t *h, uint32_t *m)
 	*m = misses;
 }
 
-// The transmit tap's queue: 1 KB, only in builds with a flat route
-static air_tx_ring_t tap_ring;
-
-void hrc_fm_flat_tap_reset(void)
-{
-	air_tx_ring_reset(&tap_ring);
-}
-
-HRC_RAMFUNC void hrc_fm_flat_tap_pull(int16_t *pcm, uint16_t n)
-{
-	air_tx_ring_pull(&tap_ring, pcm, n);
-}
-
-uint16_t hrc_fm_flat_tap_write(const int16_t *buf, uint16_t n)
-{
-	return hrc_fm_flat_tx_active() ? air_tx_ring_write(&tap_ring, buf, n) : 0;
-}
 #endif

@@ -63,18 +63,6 @@ static bool fm_tx_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
 	return dm32_flat_tx(pull);
 }
 
-// board.baseband's transmit half: the queue empty, then the route with the queue as its pull
-bool dm32_flat_tap_tx_start(void)
-{
-	hrc_fm_flat_tap_reset();
-	return dm32_flat_tx(hrc_fm_flat_tap_pull);
-}
-
-void dm32_flat_tap_tx_stop(void)
-{
-	dm32_flat_tx(NULL);
-}
-
 // Only while flat receive owns the ring: APRS shares it and must not lose samples to a stray read
 static uint16_t rx_read(int16_t *buf, uint16_t max)
 {

@@ -15,13 +15,14 @@
 #include "dstar/dstar_frame.h"
 #include "dstar/dstar_gmsk.h"
 
-// A board's paths (dstar-modem.md 5.2): receive from its flat tap's samples, transmit on its baseband's transmit half
+// A board's paths (dstar-modem.md 5.2): receive from its flat tap's samples, transmit as its baseband describes
 typedef struct {
 	uint32_t rate;		// the receive samples' rate (8000 on the PCM taps)
 	bool tx_invert, rx_invert;
-	// The transmit path as the soft modem's transmitter takes it: rate, scale, band and any high-pass corner to undo
-	// (the board's board.baseband, the bench's scale over it). Read at dstar_engine_tx_start only
+	// The transmit path as the soft modem's transmitter takes it (the board's board.baseband: rate, band, any
+	// high-pass corner to undo) and its scale in counts a kHz (the calibration's). Read at dstar_engine_tx_start only
 	const hal_baseband_t *tx;
+	uint16_t tx_cpk;
 } dstar_path_t;
 
 typedef enum {

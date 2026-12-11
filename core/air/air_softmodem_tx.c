@@ -115,12 +115,13 @@ static uint32_t dec_of(const air_profile_t *p, const hal_baseband_t *bb, uint32_
 	return 0;
 }
 
-uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb)
+// The path's part of the fit, at a scale of cpk counts a kHz: everything but the tap's calls
+uint32_t air_softmodem_tx_fit_path(const air_profile_t *p, const hal_baseband_t *bb, uint16_t cpk)
 {
 	uint32_t sps;
 	uint8_t pspan;
 
-	if (!bb || !bb->tx_start || !bb->tx_write || !bb->tx_stop || !bb->tx_counts_per_khz || !p->sym_rate)
+	if (!bb || !cpk || !p->sym_rate)
 		return 0;
 	if ((p->levels != 2 && p->levels != 4) || p->timing != AIR_TIMING_CONTINUOUS || !pulse_of(p, &pspan))
 		return 0;
@@ -144,6 +145,13 @@ uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 	if (bb->tx_hi_hz < (uint32_t)p->sym_rate * 11 / 20 || bb->tx_lo_hz > p->sym_rate / (p->levels == 4 ? 100 : 20))
 		return 0;
 	return AIR_FIT_TX;
+}
+
+uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb)
+{
+	if (!bb || !bb->tx_start || !bb->tx_write || !bb->tx_stop)
+		return 0;
+	return air_softmodem_tx_fit_path(p, bb, bb->tx_counts_per_khz);
 }
 
 // The response at output sample tau (0: the symbol's center), Q28
@@ -174,13 +182,18 @@ static inline int32_t shr_round(int32_t a, uint8_t s)
 
 bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *bb)
 {
+	return air_softmodem_tx_fit(p, bb) && air_softmodem_tx_open_path(m, p, bb, bb->tx_counts_per_khz);
+}
+
+bool air_softmodem_tx_open_path(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *bb, uint16_t cpk)
+{
 	resp_t r;
 	int32_t tau_min, tau_max, b0, nbins, best_lead = 0;
 	uint32_t best = 0, sps = 0;
 	uint8_t pspan;
 	int64_t scale;
 
-	if (!air_softmodem_tx_fit(p, bb))
+	if (!air_softmodem_tx_fit_path(p, bb, cpk))
 		return false;
 	memset(m, 0, sizeof *m);
 	m->dec = (uint8_t)dec_of(p, bb, &sps);
@@ -230,7 +243,7 @@ bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const 
 	scale = (int64_t)3000 << 28;
 	for (int32_t ph = 0; ph < m->sps; ph++)
 		for (int32_t i = 0; i < m->span; i++) {
-			int64_t v = div_round(resp(&r, (i - m->lead) * m->sps + ph) * p->dev_outer_hz * bb->tx_counts_per_khz,
+			int64_t v = div_round(resp(&r, (i - m->lead) * m->sps + ph) * p->dev_outer_hz * cpk,
 					      scale);
 
 			m->coef[ph * m->span + i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);

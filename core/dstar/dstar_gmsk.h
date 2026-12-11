@@ -5,7 +5,7 @@
 // an I/Q path carries it. 1 is a positive deviation (JARL D-STAR standard, appendix 1.5); the board says whether its
 // paths invert.
 //   - the modulator is the soft modem's transmitter (core/air/air_softmodem.h) on D-STAR's profile (dstar_air.h),
-//     opened on the board's transmit path as a hal_baseband_t: its rate, scale and any high-pass corner to undo
+//     opened on the board's transmit path as a hal_baseband_t: its rate, band and any high-pass corner to undo
 //     (tx_hp_dhz) are the board's description, and the transmitter undoes the corner. Here: bits to its symbols, and
 //     its samples handed out as a board's pull asks for them
 //   - the demodulator takes discriminator samples at 8 to 96 kHz and hands soft bits to the deframer: the bit clock
@@ -42,9 +42,11 @@ typedef struct {
 	uint32_t bits, samples;
 } dstar_gmsk_mod_t;
 
-// Start a transmission on the board's transmit path bb (its tx_* fields, read here only). False when D-STAR's profile
-// doesn't fit it (air_softmodem_tx_fit: no transmit half or scale, a rate it can't make, a band too narrow)
-bool dstar_gmsk_mod_open(dstar_gmsk_mod_t *m, const hal_baseband_t *bb, dstar_bit_pull_t pull, void *ctx);
+// Start a transmission on the board's transmit path bb (its tx_* description, read here only: the samples go by the
+// caller's route) at cpk counts a kHz. False when D-STAR's profile doesn't fit it (air_softmodem_tx_fit_path: no
+// scale, a rate it can't make, a band too narrow)
+bool dstar_gmsk_mod_open(dstar_gmsk_mod_t *m, const hal_baseband_t *bb, uint16_t cpk, dstar_bit_pull_t pull,
+			 void *ctx);
 // Up to max samples. Returns the number written; fewer than max (0 at last) once the bits ran out and the last
 // pulse is out
 size_t dstar_gmsk_mod(dstar_gmsk_mod_t *m, int16_t *out, size_t max);

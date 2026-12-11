@@ -63,7 +63,7 @@ bool dstar_engine_tx_start(dstar_engine_t *e, const dstar_path_t *path, const ds
 	} else {
 		dstar_tx_init(&e->u.tx.fr, h, msg, preamble_bits, silence_until_stop, e);
 	}
-	if (path->tx == NULL || !dstar_gmsk_mod_open(&e->u.tx.mod, path->tx, pull_bit, e)) {
+	if (path->tx == NULL || !dstar_gmsk_mod_open(&e->u.tx.mod, path->tx, path->tx_cpk, pull_bit, e)) {
 		return false;
 	}
 	e->mode = DSTAR_ENGINE_TX;

@@ -167,6 +167,18 @@ static void testFit(void)
 	bb = tap_of(24000);
 	bb.tx_start = NULL;
 	CHECK(air_softmodem_tx_fit(&p, &bb) == 0, "no transmit tap");
+	// A path described without the tap's calls, for a caller that sends by its own route: fit_path and open_path take
+	// it at the caller's scale, tx_fit and tx_open don't
+	{
+		static air_softmodem_tx_t m;
+
+		bb.tx_write = NULL;
+		bb.tx_stop = NULL;
+		CHECK(air_softmodem_tx_fit_path(&p, &bb, CPK) == AIR_FIT_TX, "the path alone fits");
+		CHECK(air_softmodem_tx_fit_path(&p, &bb, 0) == 0, "the path alone, no scale");
+		CHECK(!air_softmodem_tx_open(&m, &p, &bb), "tx_open without the calls");
+		CHECK(air_softmodem_tx_open_path(&m, &p, &bb, CPK), "open_path without the calls");
+	}
 	bb = tap_of(24000);
 	bb.tx_hi_hz = 2500;
 	CHECK(air_softmodem_tx_fit(&p, &bb) == 0, "a path cut at 2.5 kHz can't carry 4800 symbols/s");

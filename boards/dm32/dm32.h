@@ -53,8 +53,8 @@ void dm32_bcast_audio(bool on);	// the broadcast receiver's audio path (CONFIG_B
 uint8_t dm32_amp_users(void);
 #if CONFIG_AIR || CONFIG_FM_FLAT
 #include "hal_baseband.h"
-// radio_dm32.c, board.baseband: the receive copy with its measured inverse (CONFIG_AIR) and the flat FM transmit
-// route through the TX RAM (CONFIG_FM_FLAT)
+// radio_dm32.c, board.baseband: the receive copy with its measured inverse (CONFIG_AIR) and the description of the flat
+// FM transmit route through the TX RAM (CONFIG_FM_FLAT)
 extern const hal_baseband_t dm32_copy;
 #endif
 
@@ -81,9 +81,6 @@ void dm32_flat_rx_stop(void);
 bool dm32_flat_rx_on(void);
 // The flat transmit route's scale, the board's best value (flat_dm32.c): the sample value that deviates 1 kHz
 #define DM32_FLAT_TX_1KHZ	1250
-// The route as board.baseband's transmit half (flat_dm32.c): tx_start and tx_stop
-bool dm32_flat_tap_tx_start(void);
-void dm32_flat_tap_tx_stop(void);
 #endif
 
 // --- Diagnostics (diag_dm32.c) ---

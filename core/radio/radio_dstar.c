@@ -36,9 +36,7 @@ static const hal_audio_tap_t *tap;
 static radio_dstar_area_t *area;
 static dstar_engine_t *eng;
 static dstar_path_t path;
-// The board's transmit path (board.baseband's transmit half) with the bench's scale and polarity over it: path.tx.
-// tx_ok: D-STAR's profile fits it (a scale, a rate the soft modem's transmitter makes)
-static hal_baseband_t tx_path;
+// D-STAR's profile fits the board's transmit path at path.tx_cpk (a scale, a rate the soft modem's transmitter makes)
 static bool tx_ok;
 // The voice codec (radio_dstar_voice_mem_t) while the vocoder lends its RAM; NULL: no voice. dec and enc point into it
 static radio_dstar_voice_mem_t *vmem;
@@ -128,7 +126,6 @@ void radio_dstar_cal_reload(void)
 	audio_tap_flat_cal_t c;
 	radio_flat_cal(tap, &c);
 	memset(&path, 0, sizeof path);
-	memset(&tx_path, 0, sizeof tx_path);
 	path.rate = tap != NULL && tap->fm_rx_flat_rate_hz != 0 ? tap->fm_rx_flat_rate_hz : FLAT_RATE_DEF;
 	// The scale is the calibration's when it has one (the bench's, else the board's best value), the baseband's own
 	// otherwise; a negative one is the other polarity
@@ -138,14 +135,9 @@ void radio_dstar_cal_reload(void)
 		k = -k;
 		inv = !inv;
 	}
-	if (board.baseband != NULL && board.baseband->tx_start != NULL) {
-		tx_path = *board.baseband;
-		if (k != 0) {
-			tx_path.tx_counts_per_khz = (uint16_t)(k > 32000 ? 32000 : k);
-		}
-	}
-	tx_ok = air_softmodem_tx_fit(&dstar_air_profile, &tx_path) != 0;
-	path.tx = &tx_path;
+	path.tx = board.baseband;
+	path.tx_cpk = k != 0 ? (uint16_t)(k > 32000 ? 32000 : k) : path.tx != NULL ? path.tx->tx_counts_per_khz : 0u;
+	tx_ok = air_softmodem_tx_fit_path(&dstar_air_profile, path.tx, path.tx_cpk) != 0;
 	path.tx_invert = inv;
 	path.rx_invert = c.rx_invert;
 	if (running) {
@@ -819,8 +811,8 @@ bool radio_dstar_tx_start(uint32_t now_ms)
 	tx_done_ms = tx_drain_ms = 0;
 	STORE(tx_tail, LOAD(tx_head));	// nothing left over from the last over
 	tx_kind = test_kind;
-	tx_rate = tx_path.tx_rate_hz;
-	tx_amp_1khz = (int32_t)tx_path.tx_counts_per_khz * test_level / 100;	// the 1 kHz scale
+	tx_rate = path.tx != NULL ? path.tx->tx_rate_hz : 0u;
+	tx_amp_1khz = (int32_t)path.tx_cpk * test_level / 100;	// the 1 kHz scale
 	if (tx_rate == 0) {
 		return false;	// never seen (cal_reload sets a rate), but step_of divides by it
 	}
@@ -862,7 +854,7 @@ bool radio_dstar_tx_start(uint32_t now_ms)
 		test_sweep_dir = 1;
 		test_step = step_of(tx_kind == RDSTAR_TEST_SWEEP ? SWEEP_LO_HZ : test_hz);
 		if (tx_kind == RDSTAR_TEST_DOTS &&
-		    !dstar_gmsk_mod_open(&eng->u.tx.mod, &tx_path, dots_bit, NULL)) {
+		    !dstar_gmsk_mod_open(&eng->u.tx.mod, path.tx, path.tx_cpk, dots_bit, NULL)) {
 			engine_rx();
 			rx_flat_on();
 			return false;

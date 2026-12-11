@@ -68,7 +68,7 @@ void debuglink_view_dstar(const radio_view_t *v, dl_text_t *t)
 			"dstar.board_tx_latency_ms=%u\n", c->tx_1khz, c->tx_invert, c->rx_invert, c->tx_latency_ms);
 	}
 	// The transmit path's high-pass the soft modem's transmitter undoes, as the board describes it (0.1 Hz; 0 none)
-	if (board.baseband != NULL && board.baseband->tx_start != NULL) {
+	if (board.baseband != NULL && board.baseband->tx_rate_hz != 0) {
 		dl_text(t, "dstar.board_tx_hp_dhz=%u\n", (unsigned)board.baseband->tx_hp_dhz);
 	}
 	settings_t *st = settings_begin();

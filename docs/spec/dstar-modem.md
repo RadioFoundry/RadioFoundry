@@ -34,8 +34,8 @@ The modem is audio. A board carries it through two taps of `hal/hal_audio_tap.h`
 
 8 kHz, 16-bit samples each way are enough (2.6). Higher rates work and help a little (`DSTAR_RATE_MAX` 96 kHz). The
 board also gives its path's calibration (`dstar_path_t`, 5.2): the scale, the polarity each way. It describes its
-transmit path in its `hal_baseband_t` (`board.baseband`'s transmit half: rate, scale, band), which D-STAR's modulator
-is made for (2.2).
+transmit path in its `hal_baseband_t` (`board.baseband`'s transmit fields: rate, scale, band; a description only, the
+samples still go by `fm_tx_inject`), which D-STAR's modulator is made for (2.2).
 
 A path that keeps a first-order high-pass (a coupling capacitor, a voice filter without a bypass) leaves an error
 floor near 2 % at 300 Hz (2.6). The board describes it in its `hal_baseband_t` (`tx_hp_dhz`, `rx_hp_hz`) and the soft
@@ -381,7 +381,7 @@ side at a time: receive and transmit share their state.
 |---|---|
 | `rate` | the receive samples' rate |
 | `tx_invert`, `rx_invert` | the paths' polarity |
-| `tx` | the transmit path, a `hal_baseband_t` (the board's `board.baseband`, the bench's scale over its `tx_counts_per_khz`): the modulator is made for it (2.2); D-STAR's transmit is refused when the profile doesn't fit it |
+| `tx`, `tx_cpk` | the transmit path, the board's `board.baseband` (its transmit fields; no `tx_start`, `tx_write`, `tx_stop` needed: `air_softmodem_tx_open_path`), and the scale in counts a kHz (the calibration's, else its `tx_counts_per_khz`): the modulator is made for it (2.2); D-STAR's transmit is refused when the profile doesn't fit it |
 
 ### 5.3 In the radio core
 

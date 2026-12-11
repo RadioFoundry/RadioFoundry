@@ -37,11 +37,8 @@ static int failures = 0;
 #define RX_RATE		8000u
 #define DISC_SCALE	8000.0	// discriminator samples per 1200 Hz (a radio's RX path gives some such level)
 
-// --- the transmit path the modulator is made for: a board's hal_baseband_t transmit half (its calls are never made) ---
-
-static bool tx_start(void) { return true; }
-static uint16_t tx_write(const int16_t *b, uint16_t n) { (void)b; return n; }
-static void tx_stop(void) { }
+// --- the transmit path the modulator is made for: its description in a board's hal_baseband_t, without the tap's
+// calls (the samples go by the caller's route, as on the radio) ---
 
 // rate, the sample value for +1200 Hz, and a high-pass corner the transmitter undoes (0.1 Hz; 0 none)
 static hal_baseband_t tx_path(uint32_t rate, int32_t amp_1200, uint16_t hp_dhz)
@@ -53,9 +50,6 @@ static hal_baseband_t tx_path(uint32_t rate, int32_t amp_1200, uint16_t hp_dhz)
 	bb.tx_counts_per_khz = (uint16_t)((amp_1200 * 5 + 3) / 6);
 	bb.tx_hp_dhz = hp_dhz;
 	bb.tx_hp_hold_dhz = hp_dhz ? 200u : 0u;	// the undo's leak at 20 Hz: a long run's growth bounded
-	bb.tx_start = tx_start;
-	bb.tx_write = tx_write;
-	bb.tx_stop = tx_stop;
 	return bb;
 }
 
@@ -245,7 +239,7 @@ static result_t run_link(const link_t *L)
 	static dstar_gmsk_mod_t mod;
 	uint32_t mrate = L->tx_8k ? 8000u : (uint32_t)FS;
 	hal_baseband_t bb = tx_path(mrate, amp, L->tx_undo ? (uint16_t)lrint(L->tx_hpf_hz * 10) : 0);
-	CHECK(dstar_gmsk_mod_open(&mod, &bb, tx_bit, &tx), "modulator at %u Hz", (unsigned)mrate);
+	CHECK(dstar_gmsk_mod_open(&mod, &bb, bb.tx_counts_per_khz, tx_bit, &tx), "modulator at %u Hz", (unsigned)mrate);
 
 	static rx_side_t r;
 	memset(&r, 0, sizeof(r));
@@ -380,7 +374,7 @@ static void test_mod_shape(void)
 		memcpy(iso_bits, pat, sizeof(pat));
 		static dstar_gmsk_mod_t m;
 		hal_baseband_t bb = tx_path(rate, 30000, 0);
-		CHECK(dstar_gmsk_mod_open(&m, &bb, iso_pull, NULL), "open at %u Hz", (unsigned)rate);
+		CHECK(dstar_gmsk_mod_open(&m, &bb, bb.tx_counts_per_khz, iso_pull, NULL), "open at %u Hz", (unsigned)rate);
 		int16_t out[1200];
 		size_t n = dstar_gmsk_mod(&m, out, 1200);
 		CHECK(n > (24u + m.tx.lead) * rate / DSTAR_BAUD && n < 1200, "%u Hz: length %zu", (unsigned)rate, n);
@@ -403,9 +397,9 @@ static void test_mod_shape(void)
 	// A path the transmitter can't make: no scale, or a rate it has no whole fraction of 5 or 10 samples a bit for
 	hal_baseband_t bb = tx_path(8000, 0, 0);
 	static dstar_gmsk_mod_t m;
-	CHECK(!dstar_gmsk_mod_open(&m, &bb, iso_pull, NULL), "a path with no scale taken");
+	CHECK(!dstar_gmsk_mod_open(&m, &bb, bb.tx_counts_per_khz, iso_pull, NULL), "a path with no scale taken");
 	bb = tx_path(11025, 30000, 0);
-	CHECK(!dstar_gmsk_mod_open(&m, &bb, iso_pull, NULL), "11.025 kHz taken");
+	CHECK(!dstar_gmsk_mod_open(&m, &bb, bb.tx_counts_per_khz, iso_pull, NULL), "11.025 kHz taken");
 }
 
 static void test_link(void)
@@ -473,7 +467,8 @@ static void test_engine(void)
 	static dstar_engine_t tx, rx;
 	static hal_baseband_t bb;
 	bb = tx_path(8000, 1100, 2900);
-	dstar_path_t path = { .rate = 8000, .tx_invert = true, .rx_invert = true, .tx = &bb };
+	dstar_path_t path = { .rate = 8000, .tx_invert = true, .rx_invert = true, .tx = &bb,
+			      .tx_cpk = bb.tx_counts_per_khz };
 	dstar_header_t h;
 	dstar_header_set(&h, 0, "DIRECT", "DIRECT", "CQCQCQ", "N0CALL", "");
 	eng_log_t l = { 0 };
@@ -640,7 +635,7 @@ static void softmodem_run(uint16_t hp_hz)
 	dstar_header_set(&h, 0, "DIRECT", "DIRECT", "CQCQCQ", "N0CALL", "TEST");
 	src_t src = { 0, 50, 3 };
 	dstar_tx_init(&sm_tx, &h, "Soft modem", 240, pull_voice, &src);
-	CHECK(dstar_gmsk_mod_open(&mod, &tap, sm_pull, NULL), "mod open");
+	CHECK(dstar_gmsk_mod_open(&mod, &tap, tap.tx_counts_per_khz, sm_pull, NULL), "mod open");
 	static air_softmodem_t rx;
 	CHECK(air_softmodem_rx_open(&rx, &dstar_air_profile, 8000, 2000, 0, sm_out, NULL), "rx open");
 	CHECK(air_softmodem_rx_path(&rx, &tap), "rx path");

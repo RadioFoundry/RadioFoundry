@@ -109,16 +109,10 @@ static void a_stop(void) { stream_cb = NULL; }
 static void a_speaker(bool on) { speaker_on = on; }
 static const hal_audio_t audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_speaker };
 
-// The transmit path as the board describes it (board.baseband's transmit half: D-STAR's modulator is made for it). Its
-// calls are never made here: the samples go through the flat tap's pull, as on the radio. No scale of its own, so the
-// flat paths' calibration gives it
-static bool bb_start(void) { return true; }
-static uint16_t bb_write(const int16_t *b, uint16_t n) { (void)b; return n; }
-static void bb_stop(void) { }
-static const hal_baseband_t baseband = {
-	.tx_rate_hz = 8000, .tx_hi_hz = 4000, .tx_counts_per_khz = 0, .tx_start = bb_start, .tx_write = bb_write,
-	.tx_stop = bb_stop,
-};
+// The transmit path as the board describes it (board.baseband, D-STAR's modulator is made for it): a description
+// only, no calls, as on the radio, where the samples go through the flat tap's pull. No scale of its own, so the flat
+// paths' calibration gives it
+static const hal_baseband_t baseband = { .tx_rate_hz = 8000, .tx_hi_hz = 4000, .tx_counts_per_khz = 0 };
 
 const board_t board = { .name = "test", .audio_tap = &tap, .vocoder = &vocoder, .audio = &audio, .baseband = &baseband };
 

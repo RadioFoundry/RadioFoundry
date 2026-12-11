@@ -26,14 +26,6 @@ void hrc_fm_flat_tx_stop(void);
 bool hrc_fm_flat_tx_active(void);
 // Halves filled by the interrupt, and requests that named neither half (bench counters, since boot)
 void hrc_fm_flat_tx_stats(uint32_t *halves, uint32_t *misses);
-
-// The route as a sample tap's transmit half (hal_baseband_t tx_*, modem-hrc7000.md 8.6): a 64 ms queue the caller
-// writes at task level and the interrupt pulls each half from. A board's tx_start empties it (reset) and starts its
-// route with tap_pull as the pull; tx_write is tap_write; tx_stop stops the route. Single writer, single reader; dry,
-// the last sample is held (hal_baseband.h)
-void hrc_fm_flat_tap_reset(void);
-void hrc_fm_flat_tap_pull(int16_t *pcm, uint16_t n);
-uint16_t hrc_fm_flat_tap_write(const int16_t *buf, uint16_t n);
 #else
 static inline void hrc_fm_flat_tx_attach(hrc7000_t *modem) { (void)modem; }
 #endif
