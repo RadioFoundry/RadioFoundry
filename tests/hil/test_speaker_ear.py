@@ -183,13 +183,14 @@ def _call_heard(radio, ear, sdr_bench, pytestconfig, what):
     """A bench call of speech on the DMR test channel (the countdown, cut to what one key-up of the bench holds: 9 s
     on a 10 s bench) while the person listens."""
     freq, cc, tg = (rig(pytestconfig, o) for o in ("dmr-freq", "dmr-cc", "dmr-tg"))
+    cc, dst, private = radio.dmr_call_target(cc, tg)
     ambe = sdr_bench.upload(sdr_bench.fit_speech(speech_file(pytestconfig, "--ambe", 9, long=True))[0],
                             "hil_speech.ambe")
     res = {}
 
     def call():
         try:
-            sdr_bench.voice_call(freq, cc, tg, superframes=20, calls=1, ambe=ambe)
+            sdr_bench.voice_call(freq, cc, dst, private=private, superframes=20, calls=1, ambe=ambe)
         except Exception as e:  # noqa: BLE001 (reported below, after the answer)
             res["error"] = e
 
