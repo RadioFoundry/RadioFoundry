@@ -39,7 +39,7 @@ import { suggestPack, packCode, startCode, startLanguages, startLanguage, setSta
 import { readBootKey } from "./bootkey.js";
 import { codecSegments, loadCodec, readCodec, saveCodec } from "./codecsave.js";
 import { FakeRadio, FakeVersionRadio, simulation, randomBytes, rng } from "./fake.js";
-import { t, tOr, num, LANG, ROOT, HOME, h, download, filePicker, progressBar, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning } from "./dom.js";
+import { t, tOr, num, LANG, ROOT, HOME, h, download, filePicker, progressBar, stoppableProgress, isStopped, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning } from "./dom.js";
 import { stepHistory } from "./stephistory.js";
 import * as c7ui from "./c7000ui.js";
 import * as atui from "./anytoneui.js";
@@ -1826,17 +1826,15 @@ function originalBackupPanel() {
 	const spec = S.board.original_backup;
 	const box = h("div", { class: "notice info" });
 	const status = h("div");
-	const prog = progressBar();
-	let choice = "full", abort = null;
+	const prog = stoppableProgress();
+	let choice = "full";
 	const mins = (n) => Math.max(1, Math.round(spiSeconds(n) / 60));
 	const radio = (value, text) => h("label", { class: "small" }, h("input", { type: "radio", name: "orig-backup", value, checked: choice === value,
 		onchange: () => { choice = value; } }), " ", text);
-	const stop = button(t("flash.origbackup.stop"), () => abort?.abort(), { quiet: true });
 	const run = button(t("flash.origbackup.run"), async () => {
 		run.disabled = true;
 		status.replaceChildren(h("p", { class: "muted" }, t("flash.now.connecting")));
 		let tr = null;
-		abort = new AbortController();
 		try {
 			if (S.fakeRadio) tr = S.fakeRadio.dfuTransport();
 			else {
@@ -1846,9 +1844,9 @@ function originalBackupPanel() {
 			}
 			const kind = deviceKind(S.board, await tr.fingerprint?.());
 			if (!kind) throw new Error(t("flash.origbackup.unknown_device"));
-			status.replaceChildren(prog.el, h("p", {}, stop),
+			status.replaceChildren(prog.el,
 				kind === "bootloader" ? notice(t("flash.origbackup.loader_note", { mb: spec.loader_spi / 0x100000 })) : "");
-			const res = await readOriginal(tr, S.board, kind, { spi: choice, signal: abort.signal,
+			const res = await readOriginal(tr, S.board, kind, { spi: choice, signal: prog.begin(),
 				log: (m) => diag.note("original backup", { m }),
 				progress: (what, d, n) => prog.set(d, n, t(`flash.origbackup.reading_${what}`)) });
 			if (res.programMode) loaderProgramMode = S.fakeRadio || tr.device;
@@ -1874,7 +1872,7 @@ function originalBackupPanel() {
 			status.replaceChildren(e?.name === "NotFoundError" ? h("div") : errorNotice(errorText(e)));
 		} finally {
 			run.disabled = false;
-			abort = null;
+			prog.end();
 			if (!S.fakeRadio) await tr?.close?.();
 		}
 	}, { primary: true });
@@ -1972,7 +1970,7 @@ const codecText = (c) => (codecPresent(S.board, c) ? t("flash.now.codec_ok") : !
 // actions(run): where the "save a backup" button goes (the nav bar); without it, in the panel
 function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 	const box = h("div", { class: "panel" });
-	const prog = progressBar();
+	const prog = stoppableProgress();
 	const status = h("div");	// what the last run said: a new run replaces it
 	const internalSize = S.board.flash_end - S.board.app_base;
 	// what each choice reads, in bytes, and what readRadio is told
@@ -1997,6 +1995,7 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 		runBtn.disabled = true;
 		status.replaceChildren();
 		box.append(prog.el, status);
+		const signal = prog.begin();
 		let started = null, bulk = null;
 		try {
 			const link = await connectSerial();
@@ -2006,7 +2005,10 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 			const t0 = performance.now();
 			bulk = viaLoader() ? f4LoaderReader(link, { stubJson: f4StubJson, reopen: reopenRFoundryPort, board: f4Board(), onHandOver: () => { S.link = null; } }) : null;
 			S.backupParts = await readRadio(link, S.board, S.radio, {
-				what: choices[pick].what, readers: bulk ? [bulk] : [], progress: (part, d, total) => prog.set(d, total, t(`flash.backup.part.${part}`)) });
+				what: choices[pick].what, readers: bulk ? [bulk] : [], signal, progress: (part, d, total) => prog.set(d, total, t(`flash.backup.part.${part}`)) });
+			prog.end();
+			// Stop pressed as the last block came in: the user's word still stands, nothing is saved
+			if (signal.aborted) throw new Error("stopped");
 			// only a read long enough to time says how fast the memory reads: the calibration is mostly round trips. The
 			// bytes the parts hold, not the choice's: a memory chip smaller than the board's reads less
 			const got = S.backupParts.reduce((n, x) => n + x.data.length, 0);
@@ -2047,11 +2049,20 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 			if (pick === "all") await prepareStorage(status);
 			onDone?.();
 		} catch (e) {
+			prog.end();
 			flashFinished(started, e);
-			if (bulk?.used) await waitForRFoundry();	// readRadio restarted the radio
+			const back = bulk?.used ? await waitForRFoundry() : true;	// readRadio restarted the radio
 			await dropSerial();	// the next try opens the port afresh
-			status.replaceChildren(errorNotice(t("flash.backup.failed", { error: errorText(e) }),
-				{ next: t(`flash.backup.${pick === "calibration" ? "retry_how_small" : "retry_how"}${noScreen() ? "_noscreen" : ""}`), retry: run }));
+			if (isStopped(e)) {
+				// the user's word, not a failure: nothing was saved and no error is shown. The radio answers again (a loader was
+				// restarted into RadioFoundry by readRadio) and this step runs again at once
+				prog.el.remove();
+				status.replaceChildren(notice(t("flash.backup.stopped"), "info"),
+					back ? "" : notice(t(noScreen() ? "flash.backup.not_back_noscreen" : "flash.backup.not_back"), "action"));
+			} else {
+				status.replaceChildren(errorNotice(t("flash.backup.failed", { error: errorText(e) }),
+					{ next: t(`flash.backup.${pick === "calibration" ? "retry_how_small" : "retry_how"}${noScreen() ? "_noscreen" : ""}`), retry: run }));
+			}
 			box.querySelectorAll("button, input").forEach((b) => { b.disabled = false; });
 			runBtn.disabled = false;
 		}
@@ -2133,7 +2144,7 @@ const openfwFound = () => (!S.openfwFound ? [] : [
 // the same button continues; what was read can be saved meanwhile
 function openfwBackupNow({ onDone = null, actions = null } = {}) {
 	const box = h("div", { class: "panel" });
-	const prog = progressBar();
+	const prog = stoppableProgress({ label: t("flash.openfw.stop") });
 	const status = h("div");
 	const bytes = openfw.backupBytes(S.board, S.radio);
 	const saveBundle = async (st) => {
@@ -2178,14 +2189,16 @@ function openfwBackupNow({ onDone = null, actions = null } = {}) {
 	const run = async () => {
 		runBtn.disabled = true;
 		// leaving the step (Back, Skip, Start Over: render()) stops the read too, keeping what was read
-		const stop = S.openfwAbort = new AbortController();
-		status.replaceChildren(h("div", { class: "actions" }, button(t("flash.openfw.stop"), () => stop.abort(), { quiet: true })));
+		const signal = prog.begin();
+		S.openfwAbort = prog;
+		status.replaceChildren();
 		box.append(prog.el);
 		const started = flashStarted({ task: "backup", source: "openfw", radio: S.board.id, firmware: S.now?.git || "", features: "" });
 		try {
 			const link = await connectSerial();
-			S.openfwRead = await openfw.readBackup(link, S.board, S.radio, { state: S.openfwRead, signal: stop.signal,
+			S.openfwRead = await openfw.readBackup(link, S.board, S.radio, { state: S.openfwRead, signal,
 				progress: (part, d, total) => prog.set(d, total, t(`flash.backup.part.${part}`)) });
+			prog.end();
 			const st = S.openfwRead;
 			const found = await take(st);
 			if (st.stopped) {
@@ -2206,6 +2219,7 @@ function openfwBackupNow({ onDone = null, actions = null } = {}) {
 			status.replaceChildren(notice(t("flash.backup.saved", { name: s.name, size: s.size }), "ok"), ...found);
 			onDone?.();
 		} catch (e) {
+			prog.end();
 			flashFinished(started, e);
 			await dropSerial();
 			const key = e instanceof openfw.OpenFwError ? (e.code === "type" ? "flash.openfw.wrong_type" : "flash.openfw.no_info") : null;

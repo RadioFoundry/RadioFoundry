@@ -232,6 +232,64 @@ test("backup: a backup made through an untried stock build offers its program me
 	assert.match(box.textContent, /send the program memory read/);
 });
 
+// Issue 1625: Stop on the loader backup aborts the program memory read through its signal. Nothing is saved, no error is
+// shown, the loader is still held, and the next run completes
+test("backup: Stop during the read saves nothing, shows no error, and the next run completes", async (t) => {
+	globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
+	globalThis.location ??= { origin: "http://test" };
+	const made = URL.createObjectURL;
+	let saved = 0;
+	URL.createObjectURL = () => { saved++; return "blob:test"; };
+	El.prototype.remove ??= function () {};
+	t.after(() => { URL.createObjectURL = made; });
+	const forwards = [], finished = [];
+	let rendered = 0;
+	const state = { radio, task: "backup", forward: (b) => forwards.push(b), data: { fb, site: { git: "test" } } };
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, noteReadout: async () => {}, render: () => rendered++,
+		flashStarted: () => 0, flashFinished: (s, e) => finished.push(e), errorText: (e) => e.message });
+	const progmem = new Uint8Array(fb.c7000.progmem_size).fill(0xFF);
+	let dumps = 0, reading = null;
+	state.c7 = { log: { add() {}, el: new El("div") }, stream: { lost: false, close: async () => {} }, size: {}, stopSizing: true,
+		stub: { size: {}, attach: async () => true, ledSequence: async () => {},
+			// the first read runs until it is stopped, as a slow cable does; the next read comes back whole
+			dump: (mem, start, end, { signal, progress } = {}) => {
+				dumps++;
+				if (dumps > 1) return Promise.resolve(progmem.slice());
+				progress?.(1, 4);
+				return new Promise((_, reject) => { reading = true; signal.addEventListener("abort", () => reject(new Error("stopped")), { once: true }); });
+			} } };
+	const box = c7ui.backupView();
+	const all = (el) => [el, ...(el.children || []).filter((c) => c instanceof El).flatMap(all)];
+	// the program memory only: the other parts need a radio
+	for (const cb of all(box).filter((e) => e.tagName === "INPUT" && e.attrs.type === "checkbox").slice(1)) {
+		cb.checked = false;
+		for (const f of cb.listeners.change || []) f({ target: cb });
+	}
+	const stopBtn = () => all(box).find((e) => e.tagName === "BUTTON" && /^Stop/.test(e.textContent));
+	assert.ok(stopBtn(), "the step has a Stop button");
+	assert.equal(stopBtn().hidden, true, "idle: Stop is not offered");
+	forwards.at(-1).click();
+	for (let i = 0; i < 100 && !reading; i++) await sleep(10);
+	assert.equal(stopBtn().hidden, false, "while the read runs: Stop is offered");
+	assert.match(box.textContent, /Transfer in progress/, "while the read runs: the radio's picture says a transfer is running");
+	stopBtn().click();
+	assert.equal(stopBtn().disabled, true, "pressed: it says it is stopping until the read gives up");
+	for (let i = 0; i < 100 && !finished.length; i++) await sleep(10);
+	await sleep(20);
+	assert.equal(saved, 0, "nothing is saved");
+	assert.match(box.textContent, /backup was stopped/);
+	assert.doesNotMatch(box.textContent, /Transfer in progress/, "the radio's picture no longer says a transfer is running");
+	assert.doesNotMatch(box.textContent, /fail|error|stopped before it finished/i, "no error is shown");
+	assert.equal(state.c7.stub !== null, true, "the loader is still held");
+	assert.equal(rendered, 0, "the step is not sent back to the connect step");
+	// the step is usable at once
+	forwards.at(-1).click();
+	for (let i = 0; i < 100 && dumps < 2; i++) await sleep(10);
+	for (let i = 0; i < 100 && !saved; i++) await sleep(10);
+	assert.equal(dumps, 2, "the second run read again");
+	assert.equal(saved, 1, "and its backup was saved");
+});
+
 test("backup: a connection lost after the step was drawn goes back to the connect step, which says why", async () => {
 	globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
 	const forwards = [];

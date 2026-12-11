@@ -15,7 +15,7 @@
 // it is written, and a second pass checks them all; a failed or interrupted install is resumed by running it again
 // (only what still differs is written).
 
-import { h, t, HOME, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames, spinner } from "./dom.js";
+import { h, t, HOME, notice, button, panel, progressBar, stoppableProgress, isStopped, logBox, download, filePicker, localTime, partNames, spinner } from "./dom.js";
 import { hex, sha256, sleep } from "./bytes.js";
 import { SerialStream, Link, CableError, probe, serialSupported, serialApi, knownRadioPort, grantedPorts, CABLES } from "./link.js";
 import { Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, RX2_F, ROM_REPEAT, hasRomFlag } from "./stub.js";
@@ -916,7 +916,7 @@ export function connectView() {
 // parts it gives; c.calFound: whether a copy is the calibration. A data flash radio's is the page the stock codeplug area
 // names (c.calArea keeps that area for a backup without the whole data memory); a NAND radio's are the two sectors its
 // profile names, each a copy when it starts with the profile's magic.
-async function readCalibration(c, prog) {
+async function readCalibration(c, prog, signal) {
 	const progress = (d, n) => prog.set(d, n, t("flash.c7.check.cal"));
 	const lay = calLayout();
 	if (!lay) {
@@ -925,13 +925,13 @@ async function readCalibration(c, prog) {
 		return;
 	}
 	if (lay.area) {
-		c.calArea = c.q128 ? c.q128.subarray(0, lay.area) : await c.stub.dump("q128", 0, lay.area, { progress });
+		c.calArea = c.q128 ? c.q128.subarray(0, lay.area) : await c.stub.dump("q128", 0, lay.area, { progress, signal });
 		const at = c7.findCalibration(c.calArea, lay);
 		c.calFound = at >= 0;
 		c.calCopies = c.calFound ? [{ file: "calibration.bin", what: "c7000-calibration", addr: at, data: c.calArea.slice(at, at + 0x1000) }] : [];
 		return;
 	}
-	const sector = async (mem, addr, whole) => (whole ? whole.slice(addr, addr + 0x1000) : await c.stub.dump(mem, addr, addr + 0x1000, { progress }));
+	const sector = async (mem, addr, whole) => (whole ? whole.slice(addr, addr + 0x1000) : await c.stub.dump(mem, addr, addr + 0x1000, { progress, signal }));
 	const inNand = await c7.findNandCalibration((a) => sector("nand", a, c.q128), lay);
 	const copies = [
 		{ where: "nand", file: "calibration.bin", what: "c7000-calibration-nand", ...inNand },
@@ -1172,7 +1172,7 @@ export function checkView() {
 			} else say("q128", "skip", t("flash.c7.check.q128_skipped"));
 			if (want.cal || want.q128) {
 				say("cal", "run", t("flash.c7.check.reading"));
-				await readCalibration(c, prog);
+				await readCalibration(c, prog, left.signal);
 				say("cal", c.calFound ? "ok" : "bad", !c.calFound ? t("flash.c7.check.cal_missing")
 					: c.calMissing ? t("flash.c7.check.cal_one_copy", { where: t(`flash.c7.cal_where_${c.calMissing}`) }) : t("flash.c7.check.cal_done"));
 			} else say("cal", "skip", t("flash.c7.check.q128_skipped"));
@@ -1828,7 +1828,7 @@ export function backupView() {
 		return out;
 	}
 	const top = radioTop(S().radio, { led: "wait", screen: screenNow() }, { hasLed: hasLed() });
-	const prog = progressBar();
+	const prog = stoppableProgress();
 	const status = h("div");
 	const want = { progmem: true, cal: hasCal(), q128: true };
 	const options = backupOptions(want);
@@ -1840,15 +1840,19 @@ export function backupView() {
 		top.set({ led: "busy", screen: screenNow() });
 		S().readout = null;	// this use's own readout, not an earlier one's
 		const started = ctx.flashStarted({ task: "backup", source: Object.keys(want).filter((k) => want[k]).join("+"), radio: boardId(), firmware: c.rfoundry?.git || "", features: c.rfoundry?.features || "" });
+		const signal = prog.begin();
 		try {
 			await quiet(c);
-			if (want.progmem) c.progmem = await c.stub.dump("progmem", 0, progSize(), { progress: (d, n) => prog.set(d, n, t("flash.c7.check.progmem")) });
+			if (want.progmem) c.progmem = await c.stub.dump("progmem", 0, progSize(), { signal, progress: (d, n) => prog.set(d, n, t("flash.c7.check.progmem")) });
 			if (want.progmem) await ctx.noteReadout(c.progmem);
 			if (want.q128) {
-				c.q128 = await c.stub.dump(dataMem(), 0, dataSize(), { progress: (d, n) => prog.set(d, n, t("flash.c7.check.q128")) });
+				c.q128 = await c.stub.dump(dataMem(), 0, dataSize(), { signal, progress: (d, n) => prog.set(d, n, t("flash.c7.check.q128")) });
 				c.nandEcc = c.stub.ecc;
 			}
-			if (want.cal || want.q128) await readCalibration(c, prog);
+			if (want.cal || want.q128) await readCalibration(c, prog, signal);
+			// Stop pressed as the last block came in: the user's word still stands, nothing is saved
+			if (signal.aborted) throw new Error("stopped");
+			prog.end();
 			if (c.progmem) c.analysis = await c7.analyze(c.progmem, C(), boardId());
 			await saveBundle();
 			ctx.flashFinished(started);
@@ -1858,10 +1862,21 @@ export function backupView() {
 				c.calCopies && !c.calFound ? notice(t("flash.c7.backup.cal_missing"), "bad") : calOneCopy(c), untriedOffer(c));
 			S().forward(leaveLoaderButton(t("flash.c7.backup.leave"), () => { c.backupDone = S().radio.id; }));
 		} catch (e) {
+			prog.end();
 			ctx.flashFinished(started, e);
-			fill(status, errorNotice(ctx.errorText(e)), retryHelp());
-			// Try Again with a loader that no longer answers goes to the connect step instead
-			await stale(c, { ask: true });
+			if (isStopped(e)) {
+				// the user's word, not a failure: nothing was saved, no error is shown, the loader is idle between requests and the
+				// step runs again at once (a loader that went away meanwhile sends Back Up to the connect step: stale)
+				prog.el.hidden = true;	// laid out once: the next run's begin() shows it again
+				top.set({ led: "wait", screen: screenNow() });	// the picture stops saying a transfer is running
+				fill(status, notice(t("flash.backup.stopped"), "info"));
+				S().readout = null;
+				await stale(c);
+			} else {
+				fill(status, errorNotice(ctx.errorText(e)), retryHelp());
+				// Try Again with a loader that no longer answers goes to the connect step instead
+				await stale(c, { ask: true });
+			}
 			go.disabled = false;
 		} finally {
 			await busy(false);

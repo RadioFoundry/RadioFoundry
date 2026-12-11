@@ -200,6 +200,12 @@ that keeps a calibration copy in its program memory, that option is named **Prog
 whose channels and settings are in NAND memory, **All channels and settings** reads the whole NAND, which can take
 several minutes.
 
+**Stop** ends a backup while it reads. A stopped backup saves no file and shows no error, only a note that it was
+stopped. The radio is left usable: a radio that was reading through its loader restarts into RadioFoundry, and **Back
+Up Now** works again at once, without unplugging the radio or reloading the page. Two backups keep what they had read
+instead: the one through another open firmware (**Stop Reading**, then **Save What Was Read** or **Continue Reading**)
+and the one of a radio's original firmware, which saves a partial file and says so.
+
 Without the program memory, a backup can't be restored to your initial radio firmware using these tools. Restore
 writes back the program memory only; a backup's calibration and data memory are kept for the record. When you pick
 such a backup, Restore says so and offers **Select a Firmware File**: pick a manufacturer firmware file for your

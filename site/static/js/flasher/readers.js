@@ -30,7 +30,8 @@ export function debugLinkReader(link) {
 			? link.cpsDump(CPS_MCU, addr - MCU_BASE, n, { progress, signal })
 			: link.cpsDump(CPS_SPI, addr, n, { progress, signal })),
 		close: () => link.cpsClose(),
-		abort: async () => {},
+		// a read that was stopped or failed leaves the CPS session open: ended here, so the radio is free for the next try
+		abort: async () => { try { await link.cpsClose(); } catch (e) { /* the link is gone: nothing to end */ } },
 	};
 }
 
@@ -70,8 +71,8 @@ export function f4LoaderReader(link, { stubJson, reopen, board, log = () => {}, 
 			holding = true;
 			return true;
 		},
-		read: async (mem, addr, n, { progress } = {}) =>
-			({ data: await stub.readFlash(addr, n, { mem: mem === "spi" ? MEM_SPI : MEM_INTERNAL, progress }), complete: true }),
+		read: async (mem, addr, n, { progress, signal } = {}) =>
+			({ data: await stub.readFlash(addr, n, { mem: mem === "spi" ? MEM_SPI : MEM_INTERNAL, progress, signal }), complete: true }),
 		// the SPI flash's security registers through the stub (SREAD), CRC-checked; null where the stub can't
 		security: () => stub.sregReadAll(),
 		close: async () => {

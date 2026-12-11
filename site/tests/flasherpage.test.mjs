@@ -5,8 +5,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openPage, fixture } from "./flasherpage.mjs";
-import { FakeVersionRadio } from "../static/js/flasher/fake.js";
+import { openPage, fixture, sleep } from "./flasherpage.mjs";
+import { FakeRadio, FakeVersionRadio } from "../static/js/flasher/fake.js";
 
 const NO_RADIO = /Practice mode has no simulated radio for this step, so nothing was connected/;
 // the browser's serial and USB calls the page made (the page counts the USB network-mode check as none: it asks first)
@@ -152,4 +152,43 @@ test("the variant corrected at Connect: the page builds again for its board, the
 	await p.until(/can run RadioFoundry/);
 	assert.match(p.text(), new RegExp(`Variant${OTHER.code} \\(`));
 	assert.deepEqual(portCalls(p), []);
+});
+
+// Issue 1625: Stop on the RadioFoundry backup. Pressed in the middle of the read (the simulated radio answers in a few
+// milliseconds, so the page presses it from inside the Nth request), it saves nothing, shows no error, and the step runs again
+test("practice mode: Stop in the middle of a RadioFoundry backup saves nothing, shows no error, and the next backup completes", async (t) => {
+	// a radio the page backs up over the debug link (not through a loader stub of its own)
+	const R = RADIOS.find((r) => r.backup?.rfoundry === "full" && r.flash.backend !== "c7000-stub");
+	let saved = 0, writes = 0, armed = false, stop = null;
+	const made = URL.createObjectURL, serialStream = FakeRadio.prototype.serialStream;
+	URL.createObjectURL = () => { saved++; return "blob:test"; };
+	t.after(() => { URL.createObjectURL = made; FakeRadio.prototype.serialStream = serialStream; });
+	FakeRadio.prototype.serialStream = function () {
+		const s = serialStream.call(this), write = s.write.bind(s);
+		s.write = async (d) => { if (armed && ++writes === 12) stop?.(); return write(d); };
+		return s;
+	};
+	const p = await openPage(`#sim=${R.id}`);
+	await p.press("Back Up");
+	await p.press(R.name);
+	await p.press("RadioFoundry", 300);
+	await p.press("Connect", 300);
+	const stopButton = () => p.find("Stop").concat(p.find("Stopping"))[0];
+	assert.equal(stopButton(), undefined, "before the run there is no Stop");
+	stop = () => {
+		assert.equal(stopButton().hidden, false, "while the read runs Stop is offered");
+		stopButton().fire("click");
+		assert.equal(stopButton().disabled, true, "pressed, it says it is stopping until the read gives up");
+	};
+	armed = true;
+	await p.press("Back Up Now", 400);
+	await p.until(/The backup was stopped/);
+	armed = false;
+	assert.equal(saved, 0, "nothing is saved");
+	assert.doesNotMatch(p.text(), /stopped before it finished|Try Again|failed/i, "no error is shown");
+	assert.equal(stopButton(), undefined, "Stop is gone again");
+	// the step is usable at once
+	await p.press("Back Up Now", 400);
+	await p.until(/Backup saved as/, 20000);
+	assert.equal(saved, 1, "the second backup was saved");
 });

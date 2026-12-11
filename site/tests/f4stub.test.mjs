@@ -397,6 +397,42 @@ test("a read that fails inside the loader restarts the radio before the error go
 });
 
 
+// Issue 1625: Stop reaches a read that goes through the loader (f4LoaderReader used to drop the signal). The read ends at its
+// next block, the radio is restarted into RadioFoundry as after a failure, and the next backup completes
+test("a backup stopped inside the loader restarts the radio, and the next backup completes", async () => {
+	for (const mem of ["internal", "spi"]) {
+		const { sim, radio } = await running("dm1701");
+		const link = new Link(radio.serialStream());
+		const loader = f4LoaderReader(link, { stubJson: async () => stubJson, reopen: async () => radio.serialStream(), board: fb.f4stub.boards.dm1701 });
+		const ctl = new AbortController();
+		const read = loader.read;
+		// Stop pressed after the first block of the memory under test came in
+		loader.read = (m, addr, n, opts = {}) => read(m, addr, n, { ...opts, progress: (d, total) => { opts.progress?.(d, total); if (m === mem) ctl.abort(); } });
+		const spec = { backup: { spi_size: radio.spi.length } };
+		await assert.rejects(readRadio(link, sim.board, spec, { readers: [loader], signal: ctl.signal }), /stopped/, mem);
+		assert.deepEqual(radio.events, ["stub (from RadioFoundry)", "reset"], `${mem}: the loader was left and the radio restarted`);
+		assert.equal(radio.mode, "normal", `${mem}: the radio runs RadioFoundry again`);
+		const again = await backupVia(radio, sim, {});
+		assert.ok(again.get("spi-flash").complete, `${mem}: a second backup completes`);
+		assert.deepEqual(again.get("spi-flash").data, radio.spi);
+	}
+});
+
+test("a backup stopped over the debug link ends the codeplug session, and the next backup completes", async () => {
+	const { sim, radio } = await running("dm1701");
+	const link = new Link(radio.serialStream());
+	let closed = 0;
+	const cpsClose = link.cpsClose.bind(link);
+	link.cpsClose = () => { closed++; return cpsClose(); };
+	const ctl = new AbortController();
+	const spec = { backup: { spi_size: radio.spi.length } };
+	const progress = (what, d) => { if (what === "spi" && d > 0) ctl.abort(); };
+	await assert.rejects(readRadio(link, sim.board, spec, { what: { internal: false, spi: "full", security: false }, signal: ctl.signal, progress }), /stopped/);
+	assert.equal(closed, 1, "the codeplug session was ended, not left open");
+	const parts = await readRadio(new Link(radio.serialStream()), sim.board, spec, { what: { internal: false, spi: "full", security: false } });
+	assert.deepEqual(parts.find((x) => x.what === "spi-flash").data, radio.spi);
+});
+
 // ---- protocol 4: the board record
 
 // A stream that answers each request op with a fixed reply frame (stub/f4stub.py's FakeF4 bytes)
