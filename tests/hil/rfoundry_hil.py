@@ -969,6 +969,20 @@ class Radio:
             self._req_until(lambda: L.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")
         return self.core()
 
+    def dmr_call_target(self, cc=None, tg=None):
+        """After find_channel: the color code and talk group a bench group call to the selected DMR channel carries. The
+        channel's own color code, and its group talk target (always listened to); the rig's tg only when the channel
+        has none or a private one. A talk group outside the channel's receive list is seen (call.rx_calls) but never
+        played, so a rig value that differs from the channel is printed, not used."""
+        d = self.view(["dmr", "channel"])
+        ch_cc, target = d.get("ch.color_code"), int(d.get("dmr.target_id") or 0)
+        use_cc = int(ch_cc) if ch_cc is not None else cc
+        use_tg = target if target and d.get("dmr.target_private") != "1" else tg
+        if (cc is not None and use_cc != cc) or (tg is not None and use_tg != tg):
+            print(f"the channel ({d.get('ch.name')!r}) is CC {use_cc} TG {use_tg}: the bench calls that, not the rig's "
+                  f"CC {cc} TG {tg}")
+        return use_cc, use_tg
+
     def find_channel(self, rx_hz, mode=None, duplex=None, simplex=False):
         """Select the first channel receiving on rx_hz (None: any frequency), in mode 'fm' / 'dmr' and, with duplex
         True / False, transmitting on another / the same frequency (simplex=True is duplex=False): the current zone

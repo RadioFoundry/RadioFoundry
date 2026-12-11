@@ -30,6 +30,7 @@ def test_dmr_rx_counters(radio, sdr_bench, pytestconfig):
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
     radio.go_home()
     radio.find_channel(round(freq * 1e6), "dmr")
+    cc, tg = radio.dmr_call_target(cc, tg)
     time.sleep(1.0)                      # the call stack settles on the channel
     radio.reset_counters()
     _, before = radio.counters()
@@ -69,6 +70,7 @@ def test_dmr_rx_bs_direct(radio, sdr_bench, pytestconfig):
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
     radio.go_home()
     radio.find_channel(round(freq * 1e6), "dmr")
+    cc, tg = radio.dmr_call_target(cc, tg)
     time.sleep(1.0)
     _, before = radio.counters()
     with sdr_bench.lease():
@@ -114,6 +116,7 @@ def test_dmr_rx_sender_change(radio, sdr_bench, pytestconfig):
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
     radio.go_home()
     radio.find_channel(round(freq * 1e6), "dmr")
+    cc, tg = radio.dmr_call_target(cc, tg)
     time.sleep(1.0)
     keys = ["call.rx_calls", "call.rx_voice_bursts", "call.rx_late_entries"]
     short = []
