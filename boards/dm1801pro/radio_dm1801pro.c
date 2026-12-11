@@ -430,8 +430,8 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 	if (!board_in_band(hz, true) || !bf_cal_valid()) {
 		return false;
 	}
-	// Levels 0..2 are the factory's low, mid and high rows, as the radio's own power setting picks them
-	// (hardware-dm1801pro.md 6.4)
+	// Levels 2..4 are the factory's low, mid and high rows, as the radio's own power setting picks them; 0 and 1 are
+	// parts of the low row (power_levels.h, hardware-dm1801pro.md 6.4)
 	tx_drive = dm1801pro_pa_drive(hz, power);
 	if (drive_override != 0u) {
 		tx_drive = drive_override;
