@@ -52,10 +52,14 @@ Power levels use the radio's factory calibration. Use the lowest power that reac
 On some radios a dimmed screen goes to full brightness while transmitting or receiving a signal, to keep the
 backlight out of the audio, and returns to its set level when idle. Key beeps leave the brightness as set.
 
-**Settings > Display > Backlight Dim/Off** sets two times: when the backlight dims to a fifth of the brightness, and
-when it goes off. `30s/2m` dims after 30 s and goes off after 2 minutes. `30s/dim` dims after 30 s and stays on,
-readable at a glance (on a desk or a bench), at the cost of some battery. Any key brings it back; with the
-backlight off, that key only turns it on, except PTT, Monitor and Emergency, which act at once.
+In **Settings > Display**, set **Dim after** to lower the backlight to a fifth of its brightness and **Turn off
+after** to turn it off. Both times count from the last activity. The defaults are 30 seconds to dim and 2 minutes to
+turn off. Enter 1 to 600 seconds with the keypad or use the arrow keys to adjust by one second at a time. Set either row
+to 0 (**Never**) to skip that step. To keep the display dimmed on a desk, set a dim time and choose **Never** for
+**Turn off after**. When the off time comes first, the backlight goes straight off.
+
+Any key brings the light back. With the backlight off, the first key wakes it. PTT, Monitor and Emergency also
+perform their usual action on that first press.
 
 The backlight also comes on for what needs you:
 

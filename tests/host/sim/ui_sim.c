@@ -2327,8 +2327,10 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		sim_rec.long_press_ms = (uint32_t)value;
 	else if (id == UI_SET_TOT_S)
 		sim_rec.tot_s = (uint32_t)value;
-	else if (id == UI_SET_BACKLIGHT_S)
-		sim_rec.backlight_s = value;
+	else if (id == UI_SET_BACKLIGHT_DIM_S)
+		sim_rec.backlight_dim_s = value;
+	else if (id == UI_SET_BACKLIGHT_OFF_S)
+		sim_rec.backlight_off_s = value;
 	else if (id == UI_SET_VFO_STEP) {
 		sim_step = value;
 		changed();
@@ -3036,7 +3038,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
 	ui_svc_setting_set(UI_SET_BRIGHTNESS, 100);
 	ui_svc_setting_set(UI_SET_TOT_S, 180);
-	ui_svc_setting_set(UI_SET_BACKLIGHT_S, 30);
+	ui_svc_setting_set(UI_SET_BACKLIGHT_DIM_S, 30);
+	ui_svc_setting_set(UI_SET_BACKLIGHT_OFF_S, 120);
+	ui_svc_apply(UI_SET_BACKLIGHT_DIM_S, 30);
+	ui_svc_apply(UI_SET_BACKLIGHT_OFF_S, 120);
 	ui_svc_setting_set(UI_SET_REF_TRIM, 0);
 	ui_svc_setting_set(UI_SET_POS_SOURCE, 0);
 	ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 0);
@@ -3354,7 +3359,8 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strncmp(key, "set", 3) == 0 && key[3] >= '0' && key[3] <= '9')	// set<N>: ui_setting_t N's value
 		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)atoi(key + 3)));
 	else if (strcmp(key, "radio_tot") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tot_s);
-	else if (strcmp(key, "radio_backlight") == 0) snprintf(got, sizeof got, "%ld", (long)sim_rec.backlight_s);
+	else if (strcmp(key, "radio_backlight") == 0) snprintf(got, sizeof got, "%ld", (long)sim_rec.backlight_dim_s);
+	else if (strcmp(key, "radio_backlight_off") == 0) snprintf(got, sizeof got, "%ld", (long)sim_rec.backlight_off_s);
 	else if (strcmp(key, "count") == 0) snprintf(got, sizeof got, "%u", s.count);
 	else if (strcmp(key, "depth") == 0) snprintf(got, sizeof got, "%u", s.depth);
 	else if (strcmp(key, "hotspot") == 0) snprintf(got, sizeof got, "%u", hotspot_on);

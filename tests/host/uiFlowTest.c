@@ -614,7 +614,7 @@ static const flow_t flows[] = {
 	  "dual=1 sel=B entry=1465 showsraw=146.5__", 4, false },
 	{ "11 dual watch: B VFO shows a deleted digit", "quick 7 ctx 1 vfokey tune:a", "1 4 6 5 back",
 	  "dual=1 sel=B entry=146 showsraw=146.___", 5, false },
-	{ "11 dual watch: Large text shows typed B VFO frequency", "ok 7 2 down down down down down ok long:back quick 7 ctx 1 vfokey",
+	{ "11 dual watch: Large text shows typed B VFO frequency", "ok 7 2 down down down down down down ok long:back quick 7 ctx 1 vfokey",
 	  "1 4 6 5", "dual=1 sel=B entry=1465 showsraw=146.5__", 4, false },
 	// Up / Down with nothing to step to says why
 	{ "11 dual watch: one channel in the zone", "zonesize:1,1 quick 7 ctx 1 zone+", "up",
@@ -914,8 +914,10 @@ static const flow_t flows[] = {
 	  "vfo=1 toast=VFO_settings_save_automatically writes=0", 3, false },
 	// Settings the radio core acts on reach it (ui_svc_apply), key presses ask for a key beep
 	{ "S TX timeout to the radio", "", "ok 7 3 down ok", "radio_tot=300", 5, false },
-	{ "S backlight time to the radio", "", "ok 7 2 down ok", "radio_backlight=60", 5, false },
-	{ "S backlight dim only to the radio", "", "ok 7 2 down ok ok ok ok", "radio_backlight=-30", 8, false },
+	{ "S backlight dim time leaves the off time alone", "", "ok 7 2 down ok 1 7 up ok",
+	  "radio_backlight=18 radio_backlight_off=120", 9, false },
+	{ "S backlight off can be disabled independently", "ok 7 2 down ok 1 7 ok", "down ok 0 ok",
+	  "radio_backlight=17 radio_backlight_off=0 shows=Never", 4, false },
 	{ "S key beep", "", "up", "beeps=1", 1, false },
 	{ "S long press time to input", "", "ok 7 8 ok up ok", "longpress=700", 6, false },
 	{ "S auto lock after 30 s", "ok 7 9 ok long:back", "wait:31000", "locked=1", 0, false },
@@ -950,7 +952,7 @@ static const flow_t flows[] = {
 	{ "S mic gain while AGC is on", "ok 7 3 down down down down down down ok", "up ok", "toast=Mic_AGC_sets set13=5", 2, false },
 	{ "S message tone", "", "msg:9991234,Hi", "beep=2", 0, false },
 	// Settings > Signaling tones (the group before Advanced): six outputs, then a row per event that opens its steps
-	// (screen sig-chain). Start 1 is set100 (Hz) and set130 (ms), step 2 set101 and set131. A step: OK, the frequency,
+	// (screen sig-chain). Start 1 is set101 (Hz) and set131 (ms), step 2 set102 and set132. A step: OK, the frequency,
 	// OK, the length, OK; a value off the 10 steps or past the range is refused with what fits
 	{ "S signaling tones group opens", "", "ok 7 up up ok down down down down down down",
 	  "screen=group shows=Start_steps", 11, false },
@@ -960,17 +962,17 @@ static const flow_t flows[] = {
 	{ "S signaling tones: a chain's steps open", "ok 7 up up ok down down down down down down", "ok",
 	  "screen=sig-chain shows=Step_1", 1, false },
 	{ "S signaling tones: a step typed and saved", "ok 7 up up ok down down down down down down ok down",
-	  "ok 1 5 7 0 ok 4 0 ok", "set102=1570 set132=40 shows=1570_Hz__40_ms", 9, false },
+	  "ok 1 5 7 0 ok 4 0 ok", "set103=1570 set133=40 shows=1570_Hz__40_ms", 9, false },
 	{ "S signaling tones: BACK from the steps goes to the group", "ok 7 up up ok down down down down down down ok",
-	  "ok 1 5 7 0 ok 4 0 ok back", "set101=1570 set131=40 screen=group", 10, false },
+	  "ok 1 5 7 0 ok 4 0 ok back", "set102=1570 set132=40 screen=group", 10, false },
 	{ "S signaling tones: a new step starts at 40 ms", "ok 7 up up ok down down down down down down ok down down",
-	  "ok 0 ok 0 ok ok 9 5 0 ok ok", "set103=950 set133=40", 12, false },
+	  "ok 0 ok 0 ok ok 9 5 0 ok ok", "set104=950 set134=40", 12, false },
 	{ "S signaling tones: BACK leaves the step as it was", "ok 7 up up ok down down down down down down ok",
-	  "ok 1 5 7 0 ok 4 0 ok ok 1 2 3 back", "set101=1570 screen=sig-chain", 15, false },
+	  "ok 1 5 7 0 ok 4 0 ok ok 1 2 3 back", "set102=1570 screen=sig-chain", 15, false },
 	{ "S signaling tones: a value off the steps is refused", "ok 7 up up ok down down down down down down ok down down down",
-	  "ok 4 5 ok", "set104=0 toast=Not_changed screen=sig-chain", 4, false },
+	  "ok 4 5 ok", "set105=0 toast=Not_changed screen=sig-chain", 4, false },
 	{ "S signaling tones: Up and Down step the value", "ok 7 up up ok down down down down down down ok down down down down",
-	  "ok 5 0 0 up up ok 6 0 down ok", "set105=520 set135=50", 12, false },
+	  "ok 5 0 0 up up ok 6 0 down ok", "set106=520 set136=50", 12, false },
 	// The own DMR ID (Settings > My radio, set76, the codeplug's): digits type it, OK saves, BACK takes the last digit
 	// back and with none typed leaves it; 0 is refused
 	{ "S DMR ID opens", "", "ok 7 0 ok", "screen=dmr-id shows=DMR_ID", 4, false },
@@ -997,16 +999,16 @@ static const flow_t flows[] = {
 	{ "S DMR ID: past the last is refused", "ok 7 0 ok", "1 6 7 7 6 4 1 6", "toast=IDs_go_up", 8, false },
 	{ "S DMR ID: the refused digit isn't kept", "ok 7 0 ok", "1 6 7 7 6 4 1 6 ok", "set76=1677641", 9, false },
 	{ "S DMR ID 0 is refused", "ok 7 0 ok 3 1 ok", "0 ok", "set76=31 toast=IDs_start screen=dmr-id", 2, false },
-	// Data services (Settings > Connections, the last row; set86 ARS server, set87 IP gateway, the codeplug's settings
+	// Data services (Settings > Connections, the last row; set88 ARS server, set89 IP gateway, the codeplug's settings
 	// area): typed as the DMR ID, 0 turns the service off
 	{ "S data services opens", "", "ok 7 6 up ok", "screen=data-services shows=ARS_server shows=IP_gateway shows=Off", 5,
 	  false },
-	{ "S ARS server typed and saved", "ok 7 6 up ok", "3 1 0 0 9 9 9 ok", "set87=3100999 toast=Saved shows=3100999", 8,
+	{ "S ARS server typed and saved", "ok 7 6 up ok", "3 1 0 0 9 9 9 ok", "set88=3100999 toast=Saved shows=3100999", 8,
 	  false },
-	{ "S IP gateway typed and saved", "ok 7 6 up ok", "down 3 1 0 0 5 0 0 ok", "set88=3100500 set87=0 toast=Saved", 9,
+	{ "S IP gateway typed and saved", "ok 7 6 up ok", "down 3 1 0 0 5 0 0 ok", "set89=3100500 set88=0 toast=Saved", 9,
 	  false },
-	{ "S ARS server 0 turns it off", "ok 7 6 up ok 3 1 ok", "0 ok", "set87=0 shows=Off", 2, false },
-	{ "S ARS server: BACK with none typed leaves it", "ok 7 6 up ok 3 1 ok", "3 back back", "set87=31 screen=data-services",
+	{ "S ARS server 0 turns it off", "ok 7 6 up ok 3 1 ok", "0 ok", "set88=0 shows=Off", 2, false },
+	{ "S ARS server: BACK with none typed leaves it", "ok 7 6 up ok 3 1 ok", "3 back back", "set88=31 screen=data-services",
 	  3, false },
 	{ "S ARS server: past the last ID is refused", "ok 7 6 up ok", "1 6 7 7 6 4 1 6", "toast=IDs_go_up", 8, false },
 	// My radio's names (the codeplug's radio name and boot lines): OK types the row's text, OK saves it
@@ -1481,11 +1483,11 @@ static const flow_t flows_mono[] = {
 	{ "4 kept, and pressed again: the number first", "call:3101234,201,g", "labelkey",
 	  "shows=TG_201_Main toast=Talkgroup_number_first", 1, false },
 #if CONFIG_UI_COLOR
-	{ "S theme on a monochrome screen: dimmed", "", "ok 7 2 down down ok", "toast=Colors_are_for set7=0", 6, false },
-	{ "S highlight color on a monochrome screen: dimmed", "", "ok 7 2 down down down ok",
-	  "toast=Colors_are_for set61=0", 7, false },
-	{ "S filled status bar on a monochrome screen: dimmed", "", "ok 7 2 down down down down ok",
-	  "toast=Colors_are_for set62=1", 8, false },	// unchanged: on by default
+	{ "S theme on a monochrome screen: dimmed", "", "ok 7 2 down down down ok", "toast=Colors_are_for set7=0", 7, false },
+	{ "S highlight color on a monochrome screen: dimmed", "", "ok 7 2 down down down down ok",
+	  "toast=Colors_are_for set61=0", 8, false },
+	{ "S filled status bar on a monochrome screen: dimmed", "", "ok 7 2 down down down down down ok",
+	  "toast=Colors_are_for set62=1", 9, false },	// unchanged: on by default
 #else
 	{ "S no color rows on a monochrome screen", "", "ok 7 2", "hides=Theme hides=Highlight hides=Filled", 3, false },
 #endif
@@ -1505,17 +1507,17 @@ static const flow_t flows_k[] = {
 		{ "11 dual watch: Up/Down on zone, the knob still steps", "ok 7 8 down down ok long:back quick 7 ctx 3 5 ok", "enc+",
 	  "dual=1 azone=0 apos=4", 1, false },
 #if CONFIG_UI_COLOR
-	{ "S theme light (color screens)", "", "ok 7 2 down down ok", "set7=1", 6, false },
-	{ "S highlight color red (the first after Default)", "", "ok 7 2 down down down ok", "set61=1", 7, false },
-	{ "S filled status bar off (on by default)", "", "ok 7 2 down down down down ok", "set62=0", 8, false },
-	{ "S theme night, the last", "", "ok 7 2 down down ok ok ok", "set7=3", 8, false },
+	{ "S theme light (color screens)", "", "ok 7 2 down down down ok", "set7=1", 7, false },
+	{ "S highlight color red (the first after Default)", "", "ok 7 2 down down down down ok", "set61=1", 8, false },
+	{ "S filled status bar off (on by default)", "", "ok 7 2 down down down down down ok", "set62=0", 9, false },
+	{ "S theme night, the last", "", "ok 7 2 down down down ok ok ok", "set7=3", 9, false },
 	// Night shows red only: its highlight is its own red, so the row is dimmed and says why
-	{ "S night: the highlight color is red only", "theme:night ok 7 2 down down down", "ok",
+	{ "S night: the highlight color is red only", "theme:night ok 7 2 down down down down", "ok",
 	  "toast=Night_theme set61=0", 1, false },
 #else
-	// Built without CONFIG_UI_COLOR: Display has no color rows; the third row is Large text
+	// Built without CONFIG_UI_COLOR: Display has no color rows; the fourth row is Large text
 	{ "S no color rows in this build", "", "ok 7 2", "hides=Theme hides=Highlight hides=Filled", 3, false },
-	{ "S large text is the third row", "", "ok 7 2 down down ok", "set8=1", 6, false },
+	{ "S large text is the fourth row", "", "ok 7 2 down down down ok", "set8=1", 7, false },
 #endif
 #if CONFIG_SUBTONE && CONFIG_CHANNEL_EDIT
 	{ "E TX tone spinner, the knob", "ok 5 up up ok down down down down down down down down down", "ok enc+ enc+ ok",
@@ -2431,7 +2433,7 @@ static void night_checks(void)
 {
 	static const char *const scripts[] = {
 		"", "strip:off", "rx:9991234,91,g,Q1ABC_Joe", "pttdown", "quick", "long:quick 5", "ok 5", "ok 7 2",
-		"ok 6 2 2", "ok 6 2 3", "emergency:9991234", "msg:9991234,Meet_at_the_north_lot", "ok 7 2 down down down ok",
+		"ok 6 2 2", "ok 6 2 3", "emergency:9991234", "msg:9991234,Meet_at_the_north_lot", "ok 7 2 down down down down ok",
 	};
 	char err[300], buf[200];
 	for (int g = 0; g < sim_geom_count; g++) {

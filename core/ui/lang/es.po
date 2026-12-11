@@ -3748,31 +3748,6 @@ msgid "Serial"
 msgstr "Serie"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
-msgid "10s/dim"
-msgstr "10s/tenue"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_BACKLIGHT_30S_DIM"
-msgid "30s/dim"
-msgstr "30s/tenue"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_BACKLIGHT_1M_DIM"
-msgid "1m/dim"
-msgstr "1m/tenue"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_BACKLIGHT_2M_DIM"
-msgid "2m/dim"
-msgstr "2m/tenue"
-
-#: core/ui/ui_menus.c
-msgctxt "VALUE_NEVER"
-msgid "Never"
-msgstr "Nunca"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_THEME_DARK"
 msgid "Dark"
 msgstr "Oscuro"
@@ -4103,9 +4078,14 @@ msgid "Brightness"
 msgstr "Brillo"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_BACKLIGHT_DIM_OFF"
-msgid "Backlight Dim/Off"
-msgstr "Luz tenue/apagada"
+msgctxt "SET_LABEL_BACKLIGHT_DIM_AFTER"
+msgid "Dim after"
+msgstr "Atenuar tras"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_BACKLIGHT_OFF_AFTER"
+msgid "Turn off after"
+msgstr "Apagar tras"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_THEME"
@@ -4521,6 +4501,11 @@ msgstr " paso"
 msgctxt "SIG_UNIT_STEPS"
 msgid " steps"
 msgstr " pasos"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_NEVER"
+msgid "Never"
+msgstr "Nunca"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"

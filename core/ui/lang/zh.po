@@ -3750,31 +3750,6 @@ msgid "Serial"
 msgstr "串口"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
-msgid "10s/dim"
-msgstr "10秒/暗"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_BACKLIGHT_30S_DIM"
-msgid "30s/dim"
-msgstr "30秒/暗"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_BACKLIGHT_1M_DIM"
-msgid "1m/dim"
-msgstr "1分/暗"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_BACKLIGHT_2M_DIM"
-msgid "2m/dim"
-msgstr "2分/暗"
-
-#: core/ui/ui_menus.c
-msgctxt "VALUE_NEVER"
-msgid "Never"
-msgstr "从不"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_THEME_DARK"
 msgid "Dark"
 msgstr "深色"
@@ -4105,9 +4080,14 @@ msgid "Brightness"
 msgstr "亮度"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_BACKLIGHT_DIM_OFF"
-msgid "Backlight Dim/Off"
-msgstr "背光变暗/关闭"
+msgctxt "SET_LABEL_BACKLIGHT_DIM_AFTER"
+msgid "Dim after"
+msgstr "变暗延时"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_BACKLIGHT_OFF_AFTER"
+msgid "Turn off after"
+msgstr "关闭延时"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_THEME"
@@ -4523,6 +4503,11 @@ msgstr " 步"
 msgctxt "SIG_UNIT_STEPS"
 msgid " steps"
 msgstr " 步"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_NEVER"
+msgid "Never"
+msgstr "从不"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"

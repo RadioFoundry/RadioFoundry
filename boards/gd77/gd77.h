@@ -97,7 +97,7 @@ uint32_t gd77_key_raw(void);
 uint16_t gd77_battery_raw(void);	// the last ADC reading of the battery candidate channel
 uint16_t gd77_adc_raw(uint8_t ch);	// the last reading of ADC_CH_BATTERY, _DP2 or _DP3; 0xFFFF = none yet
 // --- Display (display_gd77.c) ---
-bool gd77_backlight_pwm(void);		// the backlight runs on the FTM channel (GD77_BACKLIGHT_PWM)
+bool gd77_backlight_pwm(void);		// the FTM channel is available to dim the backlight (GD77_BACKLIGHT_PWM)
 
 // --- Data flash (flash_gd77.c) ---
 bool gd77_flash_status(uint8_t *s1, uint8_t *s2);	// the NOR's status registers 1 and 2 (write protection)

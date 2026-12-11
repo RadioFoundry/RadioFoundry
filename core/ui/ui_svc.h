@@ -398,7 +398,7 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 // --- Settings persistence (storage-cps). The stub keeps them in RAM (lost at power off) ---
 typedef enum {
 	UI_SET_KEY_TONES, UI_SET_TONE_VOLUME, UI_SET_TALK_PERMIT, UI_SET_VOICE_PROMPTS, UI_SET_MESSAGE_TONE,
-	UI_SET_BRIGHTNESS, UI_SET_BACKLIGHT_S, UI_SET_THEME, UI_SET_LARGE_TEXT, UI_SET_HINTS,
+	UI_SET_BRIGHTNESS, UI_SET_BACKLIGHT_DIM_S, UI_SET_THEME, UI_SET_LARGE_TEXT, UI_SET_HINTS,
 	UI_SET_REPLY_S, UI_SET_TOT_S, UI_SET_SQUELCH, UI_SET_MIC_GAIN, UI_SET_HEAR_ALL_DEFAULT, UI_SET_ALIAS_SHOW,
 	UI_SET_AUTO_LOCK_S, UI_SET_PTT_LOCKED,
 	UI_SET_GPS, UI_SET_POS_FORMAT, UI_SET_POS_SEND_S, UI_SET_POS_REPLY,
@@ -457,6 +457,7 @@ typedef enum {
 	// The power of channels set to the radio's (Settings > Talk; settings_t.master_power): a board power level index,
 	// board.power_default when not set
 	UI_SET_MASTER_POWER,
+	UI_SET_BACKLIGHT_OFF_S,	// seconds since activity, 0 = never
 	UI_SET_RAM_COUNT,	// the ids up to here have a slot in ui_svc_ram_get/set's table; those after live elsewhere only
 	// Home's talk line: the talkgroup's name first, 1 on (Settings > Display; updown_home bit 7, ui_svc_storage.c)
 	UI_SET_LABEL_FIRST = UI_SET_RAM_COUNT,

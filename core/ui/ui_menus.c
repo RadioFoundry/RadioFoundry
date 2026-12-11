@@ -6801,14 +6801,6 @@ typedef struct {
 	uint8_t count;
 } set_group_t;
 
-static const int16_t v_backlight[] = { 5, 10, 30, 60, 120, -10, -30, -60, -120, 0 };	// < 0: dims, never off
-// Dim after / off after (four times as long): both times shown, so that the dim step isn't taken for the time-out
-static const tr_id_t n_backlight[] = { TRX(SET_VALUE_BACKLIGHT_5S_20S, "5s/20s"),
-	TRX(SET_VALUE_BACKLIGHT_10S_40S, "10s/40s"), TRX(SET_VALUE_BACKLIGHT_30S_2M, "30s/2m"),
-	TRX(SET_VALUE_BACKLIGHT_1M_4M, "1m/4m"), TRX(SET_VALUE_BACKLIGHT_2M_8M, "2m/8m"),
-	TRN(SET_VALUE_BACKLIGHT_10S_DIM, "10s/dim"), TRN(SET_VALUE_BACKLIGHT_30S_DIM, "30s/dim"),
-	TRN(SET_VALUE_BACKLIGHT_1M_DIM, "1m/dim"), TRN(SET_VALUE_BACKLIGHT_2M_DIM, "2m/dim"), TRN(VALUE_NEVER, "Never")
-};
 #if CONFIG_UI_COLOR
 static const int16_t v_theme[] = { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT };
 static const tr_id_t n_theme[] = { TRN(SET_VALUE_THEME_DARK, "Dark"), TRN(SET_VALUE_THEME_LIGHT, "Light"),
@@ -7074,8 +7066,10 @@ static const set_item_t s_sigtones[] = {
 #endif
 static const set_item_t s_display[] = {
 	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
-	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
-		n_backlight),
+	NUMBER(TRN(SET_LABEL_BACKLIGHT_DIM_AFTER, "Dim after"), "backlight dim timeout",
+		UI_SET_BACKLIGHT_DIM_S, 0, 600, 1, " s"),
+	NUMBER(TRN(SET_LABEL_BACKLIGHT_OFF_AFTER, "Turn off after"), "backlight off timeout",
+		UI_SET_BACKLIGHT_OFF_S, 0, 600, 1, " s"),
 #if CONFIG_UI_COLOR	// a radio whose only screen is monochrome has no colors to set: no rows for them
 	LIST(TRN(SET_LABEL_THEME, "Theme"), "contrast", UI_SET_THEME, v_theme, n_theme),
 	LIST(TRN(SET_LABEL_HIGHLIGHT_COLOR, "Highlight color"), "accent", UI_SET_ACCENT, v_accent, n_accent),
@@ -7686,6 +7680,10 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 		sb_i32(&b, v);
 		break;
 	case ST_NUMBER:
+		if (v == 0 && (s->id == UI_SET_BACKLIGHT_DIM_S || s->id == UI_SET_BACKLIGHT_OFF_S)) {
+			sb_str(&b, TR(VALUE_NEVER, "Never"));
+			break;
+		}
 		if (s->id == UI_SET_MASTER_POWER) {	// the level's name on the current channel's band
 			sb_str(&b, ui_power_name((uint8_t)v, ui_view()->ch.tx_hz));
 			break;

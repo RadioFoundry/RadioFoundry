@@ -164,7 +164,8 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 	case UI_SET_KEY_TONES:
 	case UI_SET_TONE_VOLUME:
 	case UI_SET_TOT_S:
-	case UI_SET_BACKLIGHT_S:
+	case UI_SET_BACKLIGHT_DIM_S:
+	case UI_SET_BACKLIGHT_OFF_S:
 	case UI_SET_BATTERY_SAVER:
 		radio_get_settings(&rs);
 		if (id == UI_SET_KEY_TONES)
@@ -173,9 +174,10 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 			return (rs.beep_level + 5) / 10;
 		if (id == UI_SET_TOT_S)
 			return rs.tot_s;
-		if (id == UI_SET_BACKLIGHT_S)	// < 0: dims, never goes off
-			return rs.backlight_off_s == 0 && rs.backlight_dim_s != 0 ? -(int32_t)rs.backlight_dim_s
-										    : rs.backlight_dim_s;
+		if (id == UI_SET_BACKLIGHT_DIM_S)
+			return rs.backlight_dim_s;
+		if (id == UI_SET_BACKLIGHT_OFF_S)
+			return rs.backlight_off_s;
 		return rs.rx_save != 0;
 	case UI_SET_REPLY_S:
 		radio_get_settings(&rs);
@@ -443,7 +445,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_KEY_TONES:
 	case UI_SET_TONE_VOLUME:
 	case UI_SET_TOT_S:
-	case UI_SET_BACKLIGHT_S:
+	case UI_SET_BACKLIGHT_DIM_S:
+	case UI_SET_BACKLIGHT_OFF_S:
 	case UI_SET_BATTERY_SAVER:
 	case UI_SET_REPLY_S:
 	case UI_SET_TALK_PERMIT:

@@ -6,8 +6,8 @@
 //
 // Backlight: full on any key, a banner or an emergency, and while the radio does something the user would want to see
 // (radio_view_wakes: a call that plays, an open FM squelch, their own transmission; never ARS, ACKs or other data the
-// radio sends or takes on its own); dims to a fifth after the time-out (Settings > Display, default 30 s), off after
-// four times that. When it is off, the first key only wakes the screen (PTT and MONITOR still work: the input layer
+// radio sends or takes on its own); dims to a fifth and turns off at separate times (Settings > Display). When it
+// is off, the first key only wakes the screen (PTT and MONITOR still work: the input layer
 // sends them to the radio directly).
 #include "board.h"
 #include "hal_time.h"
@@ -130,7 +130,7 @@ static uint8_t backlight_target(uint32_t now)
 	uint32_t since_radio = now - radio_active_ms;
 	if (since_radio < idle)
 		idle = since_radio;
-	// Dim and off times from the radio's settings (Display > Backlight Dim/Off), dimmer on a low battery
+	// Dim and off times from Display settings, dimmer on a low battery
 	return radio_backlight_pct(brightness(), idle);
 }
 

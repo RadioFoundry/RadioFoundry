@@ -47,7 +47,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_vfo", "ok 4 up ok" },
 	{ "home_vfo_entry", "ok 4 up ok 4 4 6" },
 	{ "home_vfo_dmr", "ok 4 up ok quick 4 back" },
-	{ "home_large_text", "ok 7 2 down down down down down ok long:back" },
+	{ "home_large_text", "ok 7 2 down down down down down down ok long:back" },
 	{ "home_monitor", "down mondown" },
 	{ "home_plain", "strip:off" },	// Settings > Display > Filled status bar off
 	{ "home_locked", "long:quick 5" },
@@ -208,17 +208,17 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_dual_tx", "quick 7 ctx 3 5 ok wait:3000 pttdown" },
 	{ "home_dual_vfo", "quick 7 ctx 1 vfokey ctx 1 wait:3000" },
 	{ "home_dual_vfo_entry", "quick 7 ctx 1 vfokey tune:a 1 4 6 5" },
-	{ "home_dual_vfo_entry_large_text", "ok 7 2 down down down down down ok long:back quick 7 ctx 1 vfokey 1 4 6 5" },
+	{ "home_dual_vfo_entry_large_text", "ok 7 2 down down down down down down ok long:back quick 7 ctx 1 vfokey 1 4 6 5" },
 	// A name that needs row 1 whole beside the PTT pill: the pill moves to row 3 where there is one
 	{ "home_dual_pill_row3", "quick 7 ctx 1 wait:3000" },
 	{ "home_dual_other_zone", "quick 7 ctx 1 zone+ ctx 1 wait:3000 tune:b fmrx" },
 	{ "home_dual_fm", "quick 7 ctx 3 2 ok wait:3000" },
-	{ "home_dual_large_text", "ok 7 2 down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b rx:9991234,91,g" },
+	{ "home_dual_large_text", "ok 7 2 down down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b rx:9991234,91,g" },
 	// A radio with a receiver per channel: calls on both at once, the second one muted
 	{ "home_dual_two_rx", "receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
 	// Talking on B while a call arrives on A
 	{ "home_dual_tx_b", "receivers:2 quick 7 ctx 3 5 ok wait:3000 ctx 1 wait:500 rxa:9991234,3100,g wait:1000 pttdown" },
-	{ "home_dual_two_rx_large_text", "ok 7 2 down down down down down ok long:back receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
+	{ "home_dual_two_rx_large_text", "ok 7 2 down down down down down down ok long:back receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
 	{ "home_dual_talk_back", "ok 7 3 down down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g wait:4000" },
 	{ "dual_actions", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 ctx" },
 #endif
@@ -317,8 +317,8 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_temporary", "quick 1 2 3 1 5 ok back" },
 	{ "w_scan", "ok 6 1" },
 	{ "w_lock_toast", "long:quick 5" },
-	{ "w_large", "ok 7 2 down down down down down ok long:back" },
-	{ "w_large_fm", "ok 7 2 down down down down down ok long:back down" },
+	{ "w_large", "ok 7 2 down down down down down down ok long:back" },
+	{ "w_large_fm", "ok 7 2 down down down down down down ok long:back down" },
 	{ "w_off_banner", "offfailed" },
 	{ "w_low_battery", "battery:5" },
 	{ "w_hub_unread", "msg:9999999,OK msg:9998765,OK wait:9000 ok 6 1 ok" },

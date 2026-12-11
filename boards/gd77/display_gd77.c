@@ -13,7 +13,7 @@
 #include "display/st7567/st7567.h"
 
 static bool ready;
-static bool pwm;	// the backlight runs on the FTM channel
+static uint8_t pwm_alt;	// 0 when the FTM channel is unavailable
 
 static void bus_begin(void)
 {
@@ -70,16 +70,13 @@ static void backlight_init(void)
 	if (!GD77_BACKLIGHT_PWM || gd77_backlight_cfg_check(true) != 0 || m == 0) {
 		return;
 	}
-	// Off on the GPIO until the FTM runs, then the pin moves to the channel (which starts at 0 %)
-	if (k22f_pwm_start(GD77_BACKLIGHT_FTM, GD77_BACKLIGHT_CH, GD77_BACKLIGHT_HZ)) {
-		k22f_pin_config(PIN_BACKLIGHT, K22F_MUX(m->alt));
-		pwm = true;
-	}
+	if (k22f_pwm_start(GD77_BACKLIGHT_FTM, GD77_BACKLIGHT_CH, GD77_BACKLIGHT_HZ))
+		pwm_alt = m->alt;
 }
 
 bool gd77_backlight_pwm(void)
 {
-	return pwm;
+	return pwm_alt != 0;
 }
 
 static void init(void)
@@ -99,10 +96,12 @@ static void flush(const void *fb, uint16_t y0, uint16_t y1)
 
 static void set_backlight(uint8_t percent)
 {
-	if (pwm) {
-		k22f_pwm_set(GD77_BACKLIGHT_FTM, GD77_BACKLIGHT_CH, percent > 100u ? 100u : percent);
+	if (percent != 0 && pwm_alt != 0) {
+		k22f_pwm_set(GD77_BACKLIGHT_FTM, GD77_BACKLIGHT_CH, percent);
+		k22f_pin_config(PIN_BACKLIGHT, K22F_MUX(pwm_alt));
 	} else {
-		k22f_pin_write(PIN_BACKLIGHT, percent > 0);
+		// At zero brightness, hold the LED pin at a steady low level.
+		k22f_pin_config(PIN_BACKLIGHT, K22F_MUX_GPIO | K22F_OUT | (percent != 0 ? K22F_HIGH : 0u));
 	}
 }
 

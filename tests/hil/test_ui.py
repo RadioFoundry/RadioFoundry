@@ -555,13 +555,13 @@ def test_theme_is_kept(home):
     if r.version().get("display", "").endswith("x1"):
         skip("no_hw", "a monochrome screen has no themes (the radio says so)")
     _, before = r.shot_until(lambda d: True, what="Home")
-    settings_keys(r, "ok 7 2 down down ok")
+    settings_keys(r, "ok 7 2 down down down ok")
     try:
         r.wait_for(lambda x: x.get("settings.theme") == "1", sections=("storage",), what="theme Light stored")
         r.shot_until(lambda d: diff_fraction(before, d) > 0.2, what="Home in the light theme")
     finally:
         # OK steps the theme on: Light, High contrast, Night, then Dark again
-        settings_keys(r, "ok 7 2 down down ok ok ok")
+        settings_keys(r, "ok 7 2 down down down ok ok ok")
     r.wait_for(lambda x: x.get("settings.theme") == "0", sections=("storage",), what="theme Dark again")
 
 

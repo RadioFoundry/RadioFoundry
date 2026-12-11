@@ -514,7 +514,8 @@ read failed, `b` blank, `r` rejected).
 (regulator, follower and booster on), 0x81 0x11 (electronic volume), 0xE3, 0xA2 (bias 1/9), 0xA1 (segment
 reverse), 0xC0 (common normal), 0xA4, 0xA7, 0xAF; column offset 4 (U). Whether the panel needs 0xA7 (inverse) is open
 (?); the driver's default (normal) is used. The backlight on PTC4 is dimmed (`GD77_BACKLIGHT_PWM`, on by default; 0 makes it on or off): FTM0 channel 3 on the pin's ALT4, edge-aligned at 1 kHz from the bus clock, the brightness setting as
-the duty cycle (U, 4.2). The pin starts as a GPIO driven low; it moves to the FTM only once the timer runs at 0 %.
+the duty cycle (U, 4.2). The pin starts as a GPIO driven low. It switches to FTM at nonzero brightness and returns to
+GPIO driven low when the light turns off.
 
 ## 8. Audio path
 
@@ -750,7 +751,7 @@ session on a radio needs, read without side effects. `boards/gd77/hil/test_gd77.
 | `board.bus.i2c_a`, `i2c_b`, `nor`, `lcd`, `c6000` | `soft` or `hw`, then the bus state (`ok`, `refused`, `not_implemented`, ...) |
 | `board.i2c0.errors` | failed I2C0 transactions |
 | `board.usb.trim_error` | the clock recovery ran out of trim range |
-| `board.backlight.pwm` | the backlight runs on the FTM channel |
+| `board.backlight.pwm` | the FTM channel is available for dimming |
 | `board.bus.io`, `board.bus.io_boot` | EEPROM bytes, their ms, data flash bytes, their ms: since reset, and up to radio init (the start) |
 | `board.bus.ee_fast` | the start's 400 kHz EEPROM loop (4.1): 1 in use, 2 its check failed, 3 built off, 0 not tried |
 

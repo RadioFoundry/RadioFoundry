@@ -729,10 +729,10 @@ The UI owns the backlight and calls it; the radio core doesn't drive the backlig
 (`hal_display_t.set_key_light`) follows it: on only while the backlight is at the set brightness (`batt_key_light`), so
 off when it dims, goes off or is capped on a low battery.
 
-Either time 0 means never: `backlight_dim_s` 0 never dims, `backlight_off_s` 0 never turns the backlight off, so a
-dim time with off 0 dims and stays on. The UI's setting (`UI_SET_BACKLIGHT_S`, Settings > Display > Backlight
-Dim/Off) carries both in one value: a time T > 0 dims after T and goes off after 4T, 0 is always on, and -T dims after
-T and never goes off (the "T/dim" choices).
+Settings > Display exposes the two thresholds separately as **Dim after** and **Turn off after**. Both are
+elapsed seconds since the last activity. Either threshold can be 0, shown as **Never**. With a dim time and no off
+time, the backlight dims and stays on. When the off time expires first or at the same time, the backlight goes
+straight off. Each row updates its own field in the existing settings record, so saved times keep their values.
 
 Idle time restarts on input and while `radio_view_wakes(view)` holds: something the user would want to see. With the
 backlight off, a key only wakes it, except the ones `ui_app_key_while_dark` lets through (PTT, Monitor, Emergency).
