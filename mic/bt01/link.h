@@ -74,6 +74,7 @@ uint8_t link_volume(void);		// the speaker level in use, 0-10
 uint8_t link_mic_gain(void);		// the mic level in use, 0-16
 uint8_t link_nr_tx(void);		// the chip's transmit level in use, 0-15
 uint8_t link_main_band(void);
+bool link_vfo(uint8_t band);	// the band is in its VFO (record 05)
 void link_mute(bool on);		// the mic speaker silent (SPKGAIN=0), the volume kept	// the console's "at": a line to the BT module as given
 
 #endif

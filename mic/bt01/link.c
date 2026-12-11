@@ -756,6 +756,11 @@ static void on_line(int port, const char *s)
 }
 
 // ---- the menus' commands (menu.c) ----
+bool link_vfo(uint8_t band)
+{
+	return L.rec05[13u + (band & 1u)] != 0u;
+}
+
 uint8_t link_main_band(void)
 {
 	return main_band();

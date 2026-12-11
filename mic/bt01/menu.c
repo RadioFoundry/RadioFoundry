@@ -39,6 +39,8 @@ static bool dirty, all_dirty;
 static uint32_t key_ms, gps_ms;
 static uint8_t zlist[255];	// the zones listed, in order
 static uint8_t zn;
+static uint8_t zv;		// 1: the zone list starts with VFO (our radio firmware: it takes the VFO key function)
+#define KEYFN_VFO_TOGGLE	17u	// RadioFoundry core/input/keyassign.h
 
 uint8_t bright_level(uint8_t step)
 {
@@ -65,6 +67,7 @@ static void go(uint8_t p)
 	if (p == M_ZONES) {
 		uint8_t b = link_main_band();
 		zn = 0;
+		zv = link_rf() ? 1u : 0u;
 		for (unsigned z = 0; z < 256u && zn < (unsigned)sizeof zlist; z++) {
 			bool there = (L.zones[z >> 3] >> (z & 7u)) & 1u, hidden = (L.zones[32u + (z >> 3)] >> (z & 7u)) & 1u;
 			if (there && !hidden) {
@@ -74,6 +77,7 @@ static void go(uint8_t p)
 				zlist[zn++] = (uint8_t)z;
 			}
 		}
+		sel = zv != 0u && link_vfo(b) ? 0u : (uint8_t)(sel + zv);	// VFO first, as on the radio
 	} else if (p == M_BAND) {
 		sel = link_main_band();
 	} else if (p == M_GPS) {
@@ -145,7 +149,7 @@ static uint8_t rows(void)
 	case M_TOP:
 		return sizeof top_rows / sizeof top_rows[0];
 	case M_ZONES:
-		return zn;
+		return (uint8_t)(zn + zv);
 	case M_BAND:
 		return 2;
 	case M_MIC:
@@ -329,8 +333,14 @@ static void pick(void)
 		go(top_go[sel]);
 		break;
 	case M_ZONES:
-		if (sel < zn) {
-			link_zone_goto(zlist[sel]);
+		if (sel < zv) {
+			link_radio_fn(KEYFN_VFO_TOGGLE, false);	// VFO on, or back to the channel
+			menu_close();
+		} else if (sel < zn + zv) {
+			if (zv != 0u && link_vfo(link_main_band())) {
+				link_radio_fn(KEYFN_VFO_TOGGLE, false);	// a zone: out of the VFO first
+			}
+			link_zone_goto(zlist[sel - zv]);
 			menu_close();
 		}
 		break;
@@ -412,7 +422,23 @@ static void row_text(uint8_t i, char *l, size_t ln, char *v, size_t vn)
 		}
 		break;
 	case M_ZONES: {
-		uint8_t z = zlist[i], b = link_main_band();
+		uint8_t b = link_main_band();
+		bool vfo = zv != 0u && link_vfo(b);
+		if (i < zv) {
+			snprintf(l, ln, "VFO");
+			if (vfo) {
+				snprintf(v, vn, "now");
+			}
+			break;
+		}
+		uint8_t z = zlist[i - zv];
+		if (vfo) {
+			snprintf(l, ln, "%s", z == L.zidx[b] && L.zname[b][0] != '\0' ? L.zname[b] : "");
+			if (l[0] == '\0') {
+				snprintf(l, ln, "Zone %u", z + 1u);
+			}
+			break;
+		}
 		if (z == L.zidx[b] && L.zname[b][0] != '\0') {
 			snprintf(l, ln, "%s", L.zname[b]);
 		} else {

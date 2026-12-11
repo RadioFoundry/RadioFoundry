@@ -310,12 +310,18 @@ static void home_screen(void)
 		s[0] = '\0';
 	}
 	field(F_NAME, &font_16x32, 4, P(56, 54), LCD_W - 8, s, tx ? C_TX : C_FG, C_BG);
-	if (m->valid) {
+	// A frequency being typed in the VFO goes in the big frequency line, as a DM-32 shows it: 460.8__ in amber
+	bool typing = entry_n != 0u && ms_now - entry_ms <= 5000u, vfo_typing = typing && entry_vfo();
+	if (vfo_typing) {
+		char d[8] = "______";
+		memcpy(d, entry, entry_n);
+		snprintf(s, sizeof s, "%.3s.%.3s", d, d + 3);
+	} else if (m->valid) {
 		freq_text(s, sizeof s, m->freq10);
 	} else {
 		s[0] = '\0';
 	}
-	field(F_FREQ, &font_16x32, 4, P(92, 88), P(160, 176), s, C_FG, C_BG);
+	field(F_FREQ, &font_16x32, 4, P(92, 88), P(160, 176), s, vfo_typing ? C_AMBER : C_FG, C_BG);
 	field(F_MHZ, &font_12x24, P(168, 184), P(99, 95), 48, m->valid ? "MHz" : "", C_DIM, C_BG);
 	if (m->valid) {
 		snprintf(s, sizeof s, "%s  %s  %s", (m->flags & 0x10u) ? "25k" : "12.5k", power_name(m->flags),
@@ -377,12 +383,9 @@ static void home_screen(void)
 	// Hint row: MENU's and EXIT's labels at the ends (over the keys); between them a note (volume, zone change), the
 	// lock, the CH keys' mode, else the radio's supply voltage (a radio running RadioFoundry) or this build
 	char k[24];
-	bool typing = entry_n != 0u && ms_now - entry_ms <= 5000u;
 	if (typing) {
-		if (entry_vfo()) {
-			char d[8] = "______";
-			memcpy(d, entry, entry_n);
-			snprintf(k, sizeof k, "%.3s.%.3s MHz", d, d + 3);
+		if (vfo_typing) {
+			snprintf(k, sizeof k, "Frequency");	// the digits are in the frequency line
 		} else {
 			snprintf(k, sizeof k, "Ch %s_", entry);
 		}
