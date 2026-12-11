@@ -1138,19 +1138,41 @@ static uint8_t power_from_byte_legacy(uint8_t count, uint8_t n)
 	return count >= 9u ? power_direct(count, n) : power_spread(count, n);
 }
 
-bool codeplug_power_migrate(uint8_t saved_levels)
+codeplug_migrate_t codeplug_power_migrate(uint8_t saved_levels)
 {
 	uint8_t old = board.power_legacy_count;
 	if (board.power_legacy == NULL || old == 0 || board.power_count == 0 || old == board.power_count ||
 	    (saved_levels != old && saved_levels != 0u)) {
-		return false;
+		return CODEPLUG_MIGRATE_NONE;
 	}
-	bool changed = false;
 	storage_lock();
-	// Only the bytes whose level differs are written: on most codeplugs a few channels, each one storage write
-	for (uint16_t n = 1; source == CODEPLUG_OPENFW && n <= channel_max; n++) {
-		uint8_t b;
-		if (!is_used(n) || !flash_read(channel_addr(n) + CH_POWER, &b, 1) || b == 0) {
+	uint8_t *buf = storage_buffer_acquire();
+	bool ok = buf != NULL;
+	bool changed = false;
+	uint32_t base = 0;
+	bool loaded = false, patched = false;
+	// Each sector read once and written once with all its channels: a journaled write per channel would cost two erases
+	for (uint16_t n = 1; ok && source == CODEPLUG_OPENFW && n <= channel_max; n++) {
+		if (!is_used(n)) {
+			continue;
+		}
+		uint32_t addr = channel_addr(n) + CH_POWER;
+		uint32_t sec = addr & ~(uint32_t)(STORAGE_SECTOR - 1u);
+		if (!loaded || sec != base) {
+			if (patched) {
+				ok = storage_sector_write(base, buf);
+				changed = changed || ok;
+				patched = false;
+			}
+			base = sec;
+			loaded = true;
+			ok = ok && flash_read(base, buf, STORAGE_SECTOR);
+			if (!ok) {
+				break;
+			}
+		}
+		uint8_t b = buf[addr - base];
+		if (b == 0) {
 			continue;
 		}
 		uint8_t level = board.power_legacy[power_from_byte_legacy(old, b)];
@@ -1158,15 +1180,22 @@ bool codeplug_power_migrate(uint8_t saved_levels)
 			level = (uint8_t)(board.power_count - 1u);
 		}
 		if (power_from_byte(b) != level) {
-			b = power_to_byte(level);
-			changed = flash_write(channel_addr(n) + CH_POWER, &b, 1) || changed;
+			buf[addr - base] = power_to_byte(level);
+			patched = true;
 		}
+	}
+	if (ok && patched) {
+		ok = storage_sector_write(base, buf);
+		changed = changed || ok;
+	}
+	if (buf != NULL) {
+		storage_buffer_release();
 	}
 	if (changed) {
 		serial++;
 	}
 	storage_unlock();
-	return true;
+	return ok ? CODEPLUG_MIGRATE_DONE : CODEPLUG_MIGRATE_FAILED;
 }
 
 bool codeplug_base_copy(uint16_t from, uint16_t to)

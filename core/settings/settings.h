@@ -520,6 +520,9 @@ settings_load_t settings_init(void);
 // The power level count the loaded record was saved under (0: a record from before the count was stored); the board's
 // count when no record was loaded
 uint8_t settings_power_levels_loaded(void);
+// After a channel power migration that failed (codeplug_power_migrate): saves keep the loaded count, so the next start
+// runs the migration again
+void settings_power_levels_keep_loaded(void);
 
 // A consistent copy
 void settings_read(settings_t *out);

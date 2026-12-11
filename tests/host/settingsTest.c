@@ -686,6 +686,15 @@ static void test_settings_power_levels(void)
 	CHECK(settings_flush());
 	boot();
 	CHECK(settings_power_levels_loaded() == 5);
+	// A migration that failed keeps the old count in every save until a start migrates again
+	power_record(1, 2);
+	settings_power_levels_keep_loaded();
+	settings_begin()->squelch = 4;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(settings_power_levels_loaded() == 2 && s.squelch == 4);
 	// A level chosen after the reset is saved with the count, and kept
 	power_record(1, 0);
 	settings_begin()->master_power = 1;
