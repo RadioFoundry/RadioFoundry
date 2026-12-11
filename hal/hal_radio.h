@@ -70,7 +70,7 @@ typedef struct {
 	// reaching a decoder. A board whose decoder reads that audio through the path audio() gates (an I2S tap behind the
 	// FM feed-through) needs it; without it the core mutes with audio(false)
 	void (*speaker_mute)(bool mute);
-	// Optional: speakers the radio has besides its own, which the user switches on beside it (SPK_OUT_* below). The
+	// Optional: speakers the radio has besides its own, which the user switches on beside it (SPK_OUT_* above). The
 	// radio's own speaker is never in the set and always plays. 0 with speaker_select NULL: only its own speaker
 	uint8_t speaker_outputs;
 	// With speaker_outputs: the ones that play now, a subset of it. Called from the UI and at start-up, and the board

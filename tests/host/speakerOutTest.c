@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Speaker outputs besides the body speaker (core/radio/speaker_out.c, docs/spec/radio-features.md 3.8): the set is
+// Speaker outputs besides the body speaker (core/radio/speaker_out.c, docs/spec/radio-features.md 4.2a): the set is
 // masked to the ones the board says it has and handed to hal_radio_t.speaker_select; a radio without the hook has
 // no outputs and nothing is called, so a setting stored on another radio does nothing here
 #include <stdio.h>

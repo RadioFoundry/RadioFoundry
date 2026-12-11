@@ -597,8 +597,7 @@ and no arrow keys of its own: the hand microphone supplies them.
 The radio has no arrow keys, so **\*** and **#** move through lists, repeating while you hold them. With **P4** as
 **OK**, **P5** as **Back** and **P6** and **P7** as **Quick** and **Context**, every key the menus need is on the
 microphone, so you can work the radio one-handed without reaching for the front panel. All four P keys can be changed
-in Settings > Keys. Neither key repeats while
-held, so step through a long list with taps or the front knob.
+in Settings > Keys.
 
 The microphone's PTT works with the microphone plugged in before or after the radio is switched on. A PTT held while
 the radio switches on doesn't transmit: release PTT, then press PTT again. Switch the radio off before plugging in or

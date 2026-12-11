@@ -85,7 +85,7 @@ static const hal_cps_t cps = {
 
 // Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the keys with a function of their own,
 // which is all four of the mic's programmable keys. The menus need QUICK and CONTEXT, and the body's P1 and P2 keep
-// them whatever the mic's P6 and P7 are set to; held * and # give them from the mic itself
+// them whatever the mic's P6 and P7 are set to (the mic's * and # are Down and Up, not a hold for them: the keymap)
 static const uint8_t side_keys[] = { KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5, KEY_MIC_P6, KEY_MIC_P7 };
 static const char *const side_key_names[] = { "P3", "TONE", "Mic P4", "Mic P5", "Mic P6", "Mic P7" };
 

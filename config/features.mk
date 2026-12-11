@@ -254,7 +254,7 @@ CONFIG_BATTERY_SAVE ?= $(CONFIG_FM)
 # config.mk); a board without one shows the setting dimmed
 CONFIG_VIBRATE ?= n
 # Bluetooth PTT and keys: the radio's Bluetooth module on a UART, its PTT button and its hand mic's PTT and keys
-# (drivers/input/bt_at, hal_input_t.bt_stats; docs/spec/radio-features.md 4.2a). Audio stays with the module and isn't
+# (drivers/input/bt_at, hal_input_t.bt_stats; docs/spec/radio-features.md 3.8). Audio stays with the module and isn't
 # written. On for radios with such a module (their config.mk)
 CONFIG_BT_PTT ?= n
 # the GPS receiver: the board's module driver and its NMEA parsing (drivers/gps, platform/*/gps*, CAP_GPS). Off, the

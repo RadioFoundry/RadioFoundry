@@ -218,8 +218,9 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 #if CONFIG_SPEAKER_SELECT
 	// The speakers besides the body one (radio/speaker_out.h): what this radio has and which of them play. Sent only
 	// where it has any, so the reply keeps its room on every other radio
-	if (speaker_out_available() != 0) {
-		dl_text(t, "speaker.have=%u\nspeaker.outputs=%u\n", speaker_out_available(), radio_speaker_out());
+	uint8_t spk_have = speaker_out_available();
+	if (spk_have != 0) {
+		dl_text(t, "speaker.have=%u\nspeaker.outputs=%u\n", spk_have, radio_speaker_out());
 	}
 #endif
 #if CONFIG_BEEP

@@ -28,6 +28,7 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #include "hotspot/mmdvm.h"
 #include "settings/settings.h"
 #include "radio/ref_trim.h"
+#include "radio/speaker_out.h"
 #include "dmr/dmr_data_api.h"
 #include "dmr/dmr_emergency.h"
 #include "ui/ui_svc.h"
@@ -5900,11 +5901,28 @@ static void test_ui_settings(void)
 		CHECK(ui_svc_setting_get(UI_SET_THEME) == 3 && ui_svc_setting_get(UI_SET_UPDOWN_HOME) == 0);
 		CHECK(ui_svc_setting_get(UI_SET_KNOB_WHEN_LOCKED) == 0 && ui_svc_setting_get(UI_SET_LOW_BATTERY) == 17);
 		CHECK(ui_svc_setting_get(UI_SET_ACCENT) == 5 && ui_svc_setting_get(UI_SET_STRIP) == 0);
+		// The hand mic speaker shares sound_flags with the knob lock (SETTINGS_SOUND_HANDSET_SPK beside
+		// SETTINGS_KNOB_LOCK): an older record (bit clear) reads as off, and setting one leaves the other alone
+		CHECK(ui_svc_setting_get(UI_SET_HANDSET_SPK) == 0);
+		CHECK(ui_svc_setting_set(UI_SET_HANDSET_SPK, 1) && ui_svc_setting_get(UI_SET_HANDSET_SPK) == 1 &&
+		      ui_svc_setting_get(UI_SET_KNOB_WHEN_LOCKED) == 0);
+		settings_t stored;
+		settings_read(&stored);
+		CHECK(stored.sound_flags == (SETTINGS_KNOB_LOCK | SETTINGS_SOUND_HANDSET_SPK));
 		raw = settings_begin();
 		raw->vfo_step_hz = 25000;
 		raw->sound_flags = 0;
 		settings_end(0);
 		CHECK(ui_svc_setting_get(UI_SET_VFO_STEP) == 2500 && ui_svc_setting_get(UI_SET_KNOB_WHEN_LOCKED) == 1);
+		CHECK(ui_svc_setting_get(UI_SET_HANDSET_SPK) == 0);
+#if CONFIG_SPEAKER_SELECT
+		// The fake radio has no speaker besides its own: no Sound row, and the debug link's switch answers unavailable
+		CHECK(speaker_out_available() == 0 && !(ui_svc_feat_radio() & UI_FEAT_SPEAKER_SELECT));
+		CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_HANDSET_SPK, 1, 0 }, 3) ==
+		      DL_ST_UNAVAILABLE);
+		CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_HANDSET_SPK, 2, 0 }, 3) ==
+		      DL_ST_BAD_ARG);
+#endif
 		raw = settings_begin();
 		*raw = keep;
 		settings_end(0);
