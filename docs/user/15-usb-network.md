@@ -250,8 +250,28 @@ codeplug has one. The radio takes the database from it only when the client send
 Otherwise, and with any older `codeplug.bin`, the radio keeps the database it has. The codeplug part is written as
 above.
 
-To stop writes over the network (`codeplug.bin` and `iddb.bin`), turn off **Settings > Connections > TFTP codeplug
-write**. Reading stays possible.
+The wider Chinese character face (the 3,700+ common characters the radio reads from its data flash, so Chinese
+channel names draw) has its own file, on radios built with it:
+
+```
+curl -T cjkfont.bin tftp://rfoundry-9991234.local/cjkfont.bin         # write the face
+curl tftp://rfoundry-9991234.local/cjkfont.bin -o cjkfont.bin         # read it back
+```
+
+`cjkfont.bin` is built by `tools/cjkfont.py --out-bin` from an outline font whose license allows it. The radio drops
+the stored face as a new one starts arriving and draws from it once the whole file is in; until then, and without a
+face, the built-in table draws the menus and the punctuation. A transfer that stops leaves no face, never a half one.
+
+`tools/cjkfont_upload.py` in the source tree does the write with one command and needs nothing installed: it checks
+the image, shows the radio's board and firmware, writes `cjkfont.bin`, and reads it back to compare. `--check` only
+checks the image; `--backup PATH` saves the stored face first:
+
+```
+python3 tools/cjkfont_upload.py --host rfoundry-9991234.local build/cjkfont.bin
+```
+
+To stop writes over the network (`codeplug.bin`, `iddb.bin` and `cjkfont.bin`), turn off **Settings > Connections >
+TFTP codeplug write**. Reading stays possible.
 
 ## Monitoring the radio with SNMP
 

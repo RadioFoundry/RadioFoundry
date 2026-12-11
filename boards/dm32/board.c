@@ -255,11 +255,15 @@ static const hal_flash_map_t flash_map = {
 	.satellite_size = CONFIG_SATELLITE_TLE ? 0x003000u : 0u,	// 3 sectors; 8 KB remains for the stub write test
 	.openfw_eeprom = 0x700000u,
 	.openfw_flash = 0x720000u,
-	.openfw_end = 0xF00000u,
+	// With the flash CJK face, the open-firmware area stops at the 14 MB mark the DMR ID database may reach
+	// (as on the STM32 radios) and the face takes the room between it and the native codeplug
+	.openfw_end = CONFIG_CJK_FONT_FLASH ? 0xE00000u : 0xF00000u,
 	.calibration_addr = 0,
 	.calibration_size = 0,
 	.native_addr = 0xF00000u,
 	.native_size = 0x100000u,
+	.cjk_font_addr = CONFIG_CJK_FONT_FLASH ? 0xE00000u : 0u,	// core/ui/cjk_font.h, docs/spec/ui.md 2.5
+	.cjk_font_size = CONFIG_CJK_FONT_FLASH ? 0x0A5000u : 0u,
 };
 static const hrc_flash_cfg_t flash_cfg = {
 	.cs_pin = PIN_FLASH_CS,
