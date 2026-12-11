@@ -504,7 +504,7 @@ static void key_timer_setup(void)
 {
 	__HAL_RCC_TIM7_CLK_ENABLE();
 	TIM7->CR1 = 0;
-	TIM7->PSC = (uint16_t)(2u * HAL_RCC_GetPCLK1Freq() / 1000000u - 1u);
+	TIM7->PSC = (uint16_t)stm32_timer_psc(stm32_tim_apb1_hz(), 1000000u);
 	TIM7->ARR = 0xFFFFu;
 	TIM7->EGR = TIM_EGR_UG;		// load the prescaler
 	TIM7->SR = 0;
@@ -640,9 +640,10 @@ static const stm32_hrc_dmr_board_t dmr_board = {
 	// The AT1846S's DMR set-up gives the HR_C6000 the low-frequency baseband with its audio filters off
 	// (hardware-dm1701.md, Air interface)
 	.air_tap = true,
-	// P25 and NXDN checked on air both ways on a radio of the family (hardware-dm1701.md, Air interface): the same
-	// chips and code on every one
-	.air_verified = true,
+	// P25, NXDN 4800 and 9600 checked on air both ways on a radio of the family (hardware-dm1701.md, Air
+	// interface): the same chips and code on every one
+	.air_verified_rx = (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) | (1u << AIR_PROFILE_NXDN96),
+	.air_verified_tx = (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) | (1u << AIR_PROFILE_NXDN96),
 #endif
 	// rf_to_rx() puts the AT1846S on the RX frequency after every burst and rf_key() back on TX for the next, so the
 	// slots between hear the repeater's outbound on a split channel too

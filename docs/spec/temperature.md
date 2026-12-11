@@ -13,7 +13,7 @@ The readings are built only for radios whose board lists sensors (the `BOARD_TEM
 rows.
 
 What a board does with a reading itself (running a fan, cutting the TX power back) stays in the board. The core only
-reports.
+reports, apart from one consumer: the over-temperature monitor (section 4), which acts on the MCU's own sensor.
 
 ## 1. A sensor
 
@@ -40,4 +40,19 @@ so a sensor is useful before it is calibrated: a curve is two or more readings a
 | Debug link view `sensors` ([debuglink.md](debuglink.md) 3.7) | `sensor.count`, then per sensor `sensor.<i>.kind` (`pa board mcu battery`), `sensor.<i>.mv`, `sensor.<i>.dc`, `-` where there is none; `fan.on` (`-` without a fan hook) |
 | SNMP ([snmp.md](snmp.md) 4) | rfoundryTempTable: a row per sensor (the first four) with kind, mV and 0.1 degree C, a cell missing where the sensor has none; rfoundryFanState |
 
-Code: `hal/hal_temp.h`, `core/app/temp.c`; tests in `tests/host/tempTest.c`.
+## 4. The over-temperature monitor
+
+The monitor ([radio-features.md](radio-features.md) 5.8, `CONFIG_THERMAL`) is a consumer of this framework, not a second
+reader of the sensor. Once a second the radio core asks `temp_kind_dc` for the first sensor of kind `TEMP_KIND_MCU` in
+`board_t.temp` that has a temperature now, and hands that reading to `core/radio/thermal.c`. The thresholds, the TX halt
+and the UI are the monitor's, behind the switch; this page and `temp.c` know nothing of them.
+
+| Rule | Meaning |
+| --- | --- |
+| Where the reading comes from | the board lists a `TEMP_KIND_MCU` sensor with `read_dc` (`BOARD_TEMP`). Without one the monitor has no reading and the board lists `THERMAL` in `BOARD_NOT_WRITTEN`. A board whose only sensor is a PA thermistor has none |
+| The calibration | the sensor's, in the board's provider. An STM32F4 board's `read_dc` answers false until its ADC readings have settled, then gives `stm32_ts_read_c10` (`platform/stm32f4/temp_sensor.c`): the factory points, or TS_CAL1 alone with the data sheet slope, or the typical slope ([debuglink.md](debuglink.md) 3.7) |
+| One view of the reading | the `sensors` view carries the MCU sensor's `sensor.<i>.dc` and, in a `CONFIG_THERMAL` build, the monitor's keys after `fan.on`: `thermal`, `thermal.c10` (the reading it last acted on, the test value while one is set), `thermal.warnings`, `thermal.popups`, `thermal.halts`, `thermal.off`, `thermal.test` |
+| The test hook | RADIO op 45 puts a temperature in the monitor's input in place of the sensor's; it does not change what the sensors view reports for the sensor |
+
+Code: `hal/hal_temp.h`, `core/app/temp.c`; tests in `tests/host/tempTest.c` (an STM32F4 board's reading and levels through
+the framework).

@@ -6,6 +6,7 @@
 #include "config.h"
 #include "radio/sigtone.h"
 #include "dsp/miclimit.h"
+#include "dsp/hpf1.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -68,6 +69,17 @@ static bool cb_mixing;
 static bool cb_tx_on, cb_dec_fresh;
 static uint16_t mic_gain_q8 = MICLIMIT_UNITY;	// ambeVoiceSetMicGainQ8: the mic samples times this / 256 before encoding
 static miclimit_t cb_limit;		// its limiter (audio callback)
+// Key-up (MICLIMIT_KEYUP_BLOCKS): the board keyed just before the call task began this transmission, and with the
+// stream already running the first blocks can carry its mic route's step. The encoder gets silence in their place and
+// the limiter starts after them, at the set gain. The mic statistics count them (they are the board's samples)
+static uint8_t cb_keyup;
+// The high-pass before the limiter (M17's: 120 Hz, one pole). A board's ADC can sit on a standing offset (about 2750
+// on one radio), and through the gain the offset takes the limiter's headroom: at +18 dB it alone is 21.8k of the
+// 28000 ceiling, so speech peaks over about 780 cut the gain. Seeded on the first live block's mean, the offset:
+// seeded on a sample, the speech on it would start the filter with a step of its own
+#define TX_HPF_K12		HPF1_K12(120, 8000)
+static hpf1_t cb_hpf;
+static bool cb_hpf_live;
 static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
 static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// ambeVoiceSetSpkGainQ8
 static bool test_signal;		// ambeVoiceSetTestSignal
@@ -523,6 +535,8 @@ static void tx_block(const int16_t *mic)
 		stats.tx_mic_muted = 0;
 		miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
 		stats.tx_mic_low_q8 = cb_limit.low_q8;
+		cb_keyup = MICLIMIT_KEYUP_BLOCKS;
+		cb_hpf_live = false;
 		tx_have_prev = false;
 		test_blocks = 0;
 #if CONFIG_SIG_TONES
@@ -569,25 +583,50 @@ static void tx_block(const int16_t *mic)
 	}
 	uint8_t bits[VOCODER_BITS];
 	static int16_t scaled[AUDIO_BLOCK_SAMPLES];	// the audio callback only (off its stack)
+	bool keyup = cb_keyup != 0;
+	bool test = LOAD(test_signal);
+	if (keyup) {
+		cb_keyup--;
+	}
 	// A beep on the speaker is in the mic's samples too: the block goes out as silence. Not a block the test signal or
 	// a signaling tone replaces (below): that one isn't the mic's, so it isn't counted either
-	bool replaced = LOAD(test_signal);
+	bool replaced = test;
 #if CONFIG_SIG_TONES
 	replaced = replaced || tone_active || tone_mute;
 #endif
 	ambe_voice_mic_gate_t gate = LOAD(mic_gate);
-	if (!replaced && gate != NULL && gate()) {
+	bool muted = !replaced && gate != NULL && gate();
+	if (muted) {
 		memset(scaled, 0, sizeof(scaled));
 		mic = scaled;
 		stats.tx_mic_muted++;
 	}
-	if (LOAD(test_signal)) {
+	if (test) {
 		test_block(scaled);
 		mic = scaled;
+		keyup = false;	// a signal of its own, not the mic
+	} else if (keyup) {
+		memset(scaled, 0, sizeof(scaled));
+		mic = scaled;
 	}
-	// The gain with its limiter; skipped at unity, so a board at its own level encodes the samples as delivered
+	// The gain with its limiter; skipped at unity, so a board at its own level encodes the samples as delivered. Not
+	// in the key-up: the limiter's first block is the first live one. Nor in a block the mic gate muted: its silence
+	// would seed or step the high-pass, which keeps its state for the next live block. The live mic goes through the
+	// high-pass first
 	uint16_t g = LOAD(mic_gain_q8);
-	if (g != MICLIMIT_UNITY) {
+	if (g != MICLIMIT_UNITY && !keyup && !muted) {
+		if (!test) {
+			if (!cb_hpf_live) {
+				int32_t sum = 0;
+				for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+					sum += mic[i];
+				}
+				hpf1_reset(&cb_hpf, (int16_t)(sum / AUDIO_BLOCK_SAMPLES));
+				cb_hpf_live = true;
+			}
+			hpf1_block(&cb_hpf, TX_HPF_K12, mic, scaled, AUDIO_BLOCK_SAMPLES);
+			mic = scaled;
+		}
 		miclimit_block(&cb_limit, g, mic, scaled, AUDIO_BLOCK_SAMPLES);
 		stats.tx_mic_low_q8 = cb_limit.low_q8;
 		mic = scaled;

@@ -143,6 +143,9 @@ endif
 ifeq ($(CONFIG_NXDN),y)
 CORE_DIRS += core/nxdn
 endif
+ifeq ($(CONFIG_M17),y)
+CORE_DIRS += core/m17
+endif
 ifeq ($(CONFIG_MBE),y)
 CORE_DIRS += core/mbe
 endif
@@ -203,6 +206,10 @@ endif
 # turns on the kernel's trace hooks in the platforms' FreeRTOSConfig.h
 ifneq ($(CONFIG_TASK_STACKS),y)
 APP_SRC := $(filter-out core/app/task_stack.c,$(APP_SRC))
+endif
+# Bench profiling has its own view to detect support and is opt-in on every build.
+ifneq ($(CONFIG_TASK_CPU),y)
+APP_SRC := $(filter-out core/app/task_cpu.c,$(APP_SRC))
 endif
 # The idle task's watchdog feed (core/app is always globbed): only with its switch, which also turns on the idle hook in
 # the platforms' FreeRTOSConfig.h
@@ -380,7 +387,17 @@ endif
 BIN_SECTIONS ?= .isr_vector .text .rodata .ARM.extab .ARM .preinit_array .init_array .fini_array .data .ccmdata
 
 APP_OBJ := $(APP_SRC:%.c=$(BUILD)/%.o) $(APP_ASM:%.S=$(BUILD)/%.o)
-TP_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(filter %.c,$(PLATFORM_3P_SRC))) $(patsubst %.s,$(BUILD)/%.o,$(filter %.s,$(PLATFORM_3P_SRC)))
+# c2fx, the M17 codec: its source lists come from the pin's c2fx.mk (names stable across 1.x). The decoder always, the
+# encoder with the static codec, never its DSP kernels: core/mbe supplies them (-DC2FX_EXTERNAL_DSP, m17_codec_port.c).
+# A query goal without submodules finds no c2fx.mk; a build stops at TP_CHECK first
+ifeq ($(CONFIG_M17_VOICE),y)
+-include $(if $(filter c2fx,$(TP_FROM_SHARED)),$(TP_SHARED),third_party)/c2fx/c2fx.mk
+M17_CODEC_FLAGS := $(if $(filter y,$(CONFIG_M17_STATIC_CODEC)),,-DC2FX_NO_ENCODER) $(call TP_INCLUDES,-Ithird_party/c2fx/include)
+M17_CODEC_SRC := $(addprefix third_party/c2fx/,$(C2FX_SRCS_DECODER) \
+	$(if $(filter y,$(CONFIG_M17_STATIC_CODEC)),$(C2FX_SRCS_ENCODER)))
+M17_CODEC_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(M17_CODEC_SRC))
+endif
+TP_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(filter %.c,$(PLATFORM_3P_SRC))) $(patsubst %.s,$(BUILD)/%.o,$(filter %.s,$(PLATFORM_3P_SRC))) $(M17_CODEC_OBJ)
 OBJ := $(APP_OBJ) $(TP_OBJ)
 # The text keys each source compiles in this configuration (tools/i18n.py --used): the language tables hold only those
 # keys' strings, so a switch that is off leaves its text out. i18n.c includes the tables, so it is not scanned
@@ -390,7 +407,7 @@ TR_USED := $(if $(strip $(foreach f,$(filter LANG_%,$(FEATURES)),$(call feature_
 
 # No built-in suffix rules (the .S -> .s rule deletes sources on case-insensitive file systems, gotchas 13.3)
 .SUFFIXES:
-.PHONY: all codec clean size stack-check test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars
+.PHONY: all codec clean size stack-check test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars print-maximal-m17-vars
 all: $(REGISTRY_JSON) $(TARGET).bin $(if $(BOOT_STAGE),$(TARGET)_install.bin) codec
 
 # The codec: merged into $(TARGET)_codec.bin when the radio's stock firmware is in codecs/ (codecs/README.md)
@@ -402,8 +419,9 @@ codec: $(TARGET).bin $(if $(BOOT_STAGE),$(TARGET)_install.bin)
 # The switches this radio could have that the build left off (neither BOARD_UNSUPPORTED nor BOARD_NOT_WRITTEN): the
 # VERSION off= (either listener), so an installer updating the radio knows its exact build (features= names only some). A
 # change of either rebuilds build_info.o (the preset can change while the flags stay: a switch set to its default)
+# TASK_CPU is a bench option kept out of VERSION off= to preserve the default images.
 RFOUNDRY_EMPTY :=
-RFOUNDRY_OFF := $(subst $(RFOUNDRY_EMPTY) ,$(strip ,),$(sort $(foreach f,$(filter-out $(BOARD_UNSUPPORTED) $(BOARD_NOT_WRITTEN),$(FEATURES)),\
+RFOUNDRY_OFF := $(subst $(RFOUNDRY_EMPTY) ,$(strip ,),$(sort $(foreach f,$(filter-out $(BOARD_UNSUPPORTED) $(BOARD_NOT_WRITTEN) TASK_CPU,$(FEATURES)),\
 	$(if $(call feature_on,$(f)),,$(f)))))
 # The build's preset, VERSION preset=: the release variant (VARIANT, full without one), or custom when a
 # switch is set on the command line. The build service sets every switch, and passes RFOUNDRY_PRESET=<variant> when
@@ -420,10 +438,10 @@ VERSION_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(shell grep -lE 'RFOUNDRY_(GIT|RELEA
 # Their text-key scans (TR_USED) take the same extra defines: a mark under #ifdef RFOUNDRY_RELEASE counts
 VERSION_TR := $(filter $(VERSION_OBJ:.o=.tr),$(TR_USED))
 BUILD_INFO_TR := $(filter $(BUILD)/core/hostlink/build_info.tr,$(TR_USED))
-ifeq ($(filter clean test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars \
+ifeq ($(filter clean test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars print-maximal-m17-vars \
 	print-vars,$(MAKECMDGOALS)),)
-$(shell mkdir -p $(BUILD); echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' | cmp -s - $(BUILD)/flags || \
-	{ echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' > $(BUILD)/flags; \
+$(shell mkdir -p $(BUILD); echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(M17_CODEC_PLATFORM_FLAGS) $(C2FX_OPT)' | cmp -s - $(BUILD)/flags || \
+	{ echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(M17_CODEC_PLATFORM_FLAGS) $(C2FX_OPT)' > $(BUILD)/flags; \
 	rm -f $(OBJ) $(TR_USED); })
 VERSION_STAMP := $(RFOUNDRY_VERSION) $(RFOUNDRY_RELEASE) $(RFOUNDRY_GIT_TIME) $(RFOUNDRY_GIT_SOURCE) $(RFOUNDRY_GIT_REPO)
 $(shell echo '$(VERSION_STAMP)' | cmp -s - $(BUILD)/version || { echo '$(VERSION_STAMP)' > $(BUILD)/version; \
@@ -460,6 +478,16 @@ $(shell python3 tools/gen_http_assets.py $(if $(filter y,$(CONFIG_NET_HTTP_GZIP)
 endif
 endif
 $(APP_OBJ) $(TP_OBJ) $(TR_USED): $(BUILD)/flags
+# Unlike the other third-party code, c2fx builds with firmware warnings enabled. M17_CODEC_PLATFORM_FLAGS is the
+# platform's code generation for these objects alone (platform/<platform>/platform.mk); C2FX_OPT, a bench experiment,
+# comes last. C2FX_INCLUDE_DIRS (c2fx.mk) are the directories c2fx's own files need
+$(M17_CODEC_OBJ): CFLAGS_3P = $(CFLAGS_APP) $(M17_CODEC_FLAGS) -DC2FX_EXTERNAL_DSP \
+	$(call TP_INCLUDES,$(addprefix -Ithird_party/c2fx/,$(C2FX_INCLUDE_DIRS))) $(M17_CODEC_PLATFORM_FLAGS) $(C2FX_OPT)
+$(BUILD)/core/mbe/m17_codec_port.o $(BUILD)/core/mbe/mbe_dsp.o $(BUILD)/core/mbe/mbe_tab.o: CFLAGS_APP += $(C2FX_OPT)
+# The sources that include the codec's header; their text-key scans need the same include directory and defines
+M17_CODEC_USERS := $(addprefix $(BUILD)/core/,radio/radio_m17.o m17/m17_bench.o m17/m17Voice.o debuglink/debuglink_m17_bench.o \
+	debuglink/debuglink_view_m17.o debuglink/debuglink_view_m17_rx.o)
+$(M17_CODEC_USERS) $(filter $(M17_CODEC_USERS:.o=.tr),$(TR_USED)): CFLAGS_APP += $(M17_CODEC_FLAGS)
 $(BUILD)/core/hostlink/build_info.o $(BUILD_INFO_TR): CFLAGS_APP += -DRFOUNDRY_FEATURES_OFF=\"$(RFOUNDRY_OFF)\" -DRFOUNDRY_PRESET=\"$(RFOUNDRY_PRESET)\"
 $(VERSION_OBJ) $(VERSION_TR): $(BUILD)/version
 $(VERSION_OBJ) $(VERSION_TR): CFLAGS_APP += -DRFOUNDRY_GIT=\"$(RFOUNDRY_VERSION)\" -DRFOUNDRY_GIT_ID=$(RFOUNDRY_GIT_ID) -DRFOUNDRY_GIT_DIRTY=$(RFOUNDRY_GIT_DIRTY) \
@@ -474,6 +502,7 @@ endif
 $(TARGET).elf: $(OBJ) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
 	@rm -f $@.ltrans*.ci	# LTO's call graphs, one per partition: none left from a link with more partitions
 	$(CC) $(LDFLAGS) -o $@ $(OBJ) -lm
+	$(if $(ELF_CHECK),@$(ELF_CHECK) || { rm -f $@; exit 1; })
 $(TARGET).bin: $(TARGET).elf
 	$(OBJCOPY) -O binary $(addprefix -j ,$(BIN_SECTIONS)) $< $@
 	@echo "image $@: $$(wc -c < $@ | tr -d ' ') bytes, version $(RFOUNDRY_VERSION)$(if $(RFOUNDRY_RELEASE), ($(RFOUNDRY_RELEASE)))"
@@ -482,6 +511,13 @@ $(TARGET).bin: $(TARGET).elf
 ifneq ($(BOOT_STAGE),)
 include boot/boot.mk
 endif
+
+# Extra optimization for the c2fx decoder and its MBE glue (bench experiments; empty leaves default flags).
+C2FX_OPT ?=
+# The platform's flags for the c2fx objects and a check of the linked image (platform.mk); empty on most platforms. A
+# failed ELF_CHECK removes the image
+M17_CODEC_PLATFORM_FLAGS ?=
+ELF_CHECK ?=
 
 # Hot code builds $(OPT_HOT) where the rest is $(OPT): DSP and FEC kernels that run per sample or per burst, where
 # unrolling and scheduling pay for their flash. LTO keeps each function's level
@@ -560,6 +596,8 @@ print-maximal-skip:
 # Make variables ci's maximal configuration adds for this board (boards/<board>/config.mk MAXIMAL_VARS)
 print-maximal-vars:
 	@echo '$(MAXIMAL_VARS)'
+print-maximal-m17-vars:
+	@echo '$(MAXIMAL_M17_VARS)'
 # NAME=value for each make variable in VARS, as this build resolves it (tools/boards.py reads board.mk through it, so
 # conditionals and config.mk count)
 print-build-options:

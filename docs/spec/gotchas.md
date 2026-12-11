@@ -21,6 +21,7 @@ Status words: "on air" means verified with an SDR or a second radio; "built" mea
 | 10, 11, 12 | Flash and storage, calibration, memory and RAM limits |
 | 13, 14 | Build and toolchain, SFR |
 | 15, 16, 17 | Testing practice, input, scan |
+| 18 | Air interface |
 
 ## 1. DMR modem timing: HR_C6000
 
@@ -460,6 +461,20 @@ percent used. Each radio must use the codec from its own vendor firmware.
 **4.7 MK22 .sgl container truncation.** The old bin2sgl header (from 3.1.8) stops at 0x77001 bytes and cuts off
 the end of the codec section (to 0x7C090); the V4.3.6 header allows 0x78801.
 
+**4.8 The mic route can switch with the PCM stream running.** A board's `tx()` may move its mic switch, and the PCM
+stream (receive playback, or M17's capture started in transmit preparation) is already running, so the first blocks an
+encoder gets can carry a large step (about 20k on one radio). Through a software mic gain it cuts the peak limiter for
+half a second, and a high-pass turns it into a click on air. Rule: an encoder ignores its first blocks after the board
+keyed (`MICLIMIT_KEYUP_BLOCKS`, [radio-features.md](radio-features.md) 3.6) and seeds its filters and limiter after
+them.
+
+**4.9 DMR's codec is louder than ours.** The radio's AMBE+2 encoder decodes about 14 dB over its PCM input; Codec 2
+and the full-rate codec decode at theirs. A board's `mic_pcm_db` is set against DMR, so the same PCM fed to M17 or P25
+decoded 8 to 20 dB under DMR off air until each got its codec input gain (`M17_VOICE_CODEC_DB`,
+`P25_VOICE_CODEC_DB`). Rule: a new digital mode on a codec of ours gets its own input gain, held to DMR's level by a
+host test (`tests/host/voiceLevel.h`); `mic_pcm_db` is never the fix, and a level test with our own decoder alone
+can't show it, since both ends of our codec agree.
+
 ## 5. Data bursts, CRCs and rates
 
 **5.1 Send data with CRC_MCU_Control (HR_C6000 reg 0x40 bit 3).** With the bit set the chip sends the 96 info bits as
@@ -678,6 +693,10 @@ key, and fast typing kept the idle task out for 1.8 s. Scans read blocks (`codep
 `codeplug_channel_names_each`), a search by name reads the name alone (`codeplug_channel_name`, `codeplug_zone_name`),
 and a scan per drawn row is a scan per frame ([ui.md](ui.md) 2, [watchdog.md](watchdog.md) 4).
 
+**10.6 A contact slot with a type above 2 is not empty.** An M17 contact (type `0x86`, [m17-codeplug.md](m17-codeplug.md) 5)
+reads as no contact through `codeplug_contact`, but a scan passes it, and a callback that takes `NULL` for "free" must
+take it as used, or New contact overwrites it. A callback that reads `id` must skip it: the field holds address octets.
+
 ## 11. Calibration
 
 **11.1 Reference oscillator sign (HR_C5000 board).** regs 0x47 / 0x48 / 0x04 = 0x7F minus the calibration value, DAC2 =
@@ -779,6 +798,19 @@ libm (several KB) and is slow; LTO only drops it when every caller is dead. A 64
 on every read of a hot clock. Rule: integer fixed point (1e-7 degree, x10 units, carried remainders); float only where
 a single-precision FPU does it in hardware. `tools/ci.sh` warns when a default or maximal image links double or libm
 code.
+
+**13.13 The C-SKY HI/LO unit is not saved on a context switch.** On `ck803s` without `-mdsp`, every 32 x 32 -> 64
+product is a `__muldi3` call at any `-O`. With `-mdsp`, GCC 14 makes them inline in the core's HI/LO multiply unit
+(`muls`, `mulu`, `mulsa` and friends, read back with `mfhi` and `mflo`), 64 x 64 products too. The `hrc7000` port's
+context switch and interrupt entry save r0-r13, r15, PSR and PC, not HI and LO (`platform/hrc7000/freertos/portasm.S`),
+so two users of the unit corrupt each other's products silently. Rule: `-mdsp` goes only on objects whose code runs
+in one task, with no interrupt handler among their callers: today the c2fx objects (`M17_CODEC_PLATFORM_FLAGS` in
+`platform/hrc7000/platform.mk`), which run in the audio task alone, as does the stock AMBE codec, which uses the unit
+too but is not part of the image. Never as a platform-wide flag. After every link `tools/csky_hilo_check.py` (the
+platform's `ELF_CHECK`) fails the build if any other input section holds a HI/LO instruction. Trap for anyone reading
+the image: the linker keeps the first object's `Tag_CSKY_ISA_FLAGS` (no DSP), so `objdump -d` of the ELF prints every
+HI/LO instruction as `.long`. Disassemble a copy with the DSP bits set in that attribute, as the check does, or the
+objects themselves.
 
 ## 14. SFR (single frequency repeater)
 
@@ -1039,3 +1071,48 @@ level), so every stop counted a carrier and probed for 700 ms instead of the 150
 took about 12 s. Rule: the scale also sits above the floor the scan reads, the lowest strength past the settle on the
 last 8 stops, by 6 dB plus 3 dB a level (`scan_floor`, `RADIO_DMR_SQL_L1_FLOOR_DB`). A call 20 dB over that floor
 still holds the scan, by the noise reading or by the strength alone (`test_scan_dmr_high_floor`).
+
+## 18. Air interface
+
+**18.1 Short all-outer sync patterns let noise through the step gate.**
+M17's eight-symbol sync patterns have only two or three large steps, so their step gate alone starts a fit on
+about 95% of filtered samples in Gaussian noise. That fit rate can starve the idle task on a receiver using the
+soft modem. Require every symbol-spaced sample to have the expected sign relative to the tracked offset when an
+all-outer pattern has fewer than four large steps in the step gate. The sign check works before a reliable level
+is available. See [air-interface.md](air-interface.md#6-sample-taps-and-the-soft-modem).
+
+**18.2 A noise sync holds its level, and the link setup never matches.**
+Symptom: with no traffic the receiver counts short syncs, and a packet from a transmitter whose voice
+shows its callsign never counts a link setup. Cause: discriminator noise is a different magnitude from
+the carrier. A chance sync froze the soft modem's level at the noise, so the carrier clipped or starved
+on that line. The link-setup word needs its real steps to start a fit; the short syncs are gated on sign
+and still match. Rule: a fast average of the magnitude keeps running while locked, and a step of half or
+double drops the lock and starts the level averages again
+([air-interface.md](air-interface.md#6-sample-taps-and-the-soft-modem)).
+
+**18.3 The copy ring can overrun while a preamble repeatedly passes the step gate.**
+An 8 kHz copy half holds 256 samples. At 72 MHz the 32 ms half gives the modem task 2,304,000 cycles. Before
+the fix, the longest measured call with noise was 37.4 ms and the longest with a text packet was 59.4 ms.
+The alternating preamble opened the gate for a long sync at hundreds of sample phases, and each gate hit
+started fits for every pattern. Framer sync checks and replays also ran in the same call.
+
+The modem now fits only the patterns that pass their own gates. An equal-level pair bound rejects fits that
+cannot reach the required error. The framer filters candidates by sign before checking the full pattern.
+In the Cortex-M4 instruction model, the busiest text half is about 620,000 cycles (26.9%). Noise peaks at
+558,000 cycles (24.2%) and averages 326,000 (14.2%). The budget is 30% for the busiest half and 15% on average
+in noise. Confirm timing and the ring overrun count on a radio, since the model omits interrupts, task
+scheduling, and flash stalls. See [m17.md](m17.md).
+
+**18.4 M17 addresses from 40^9 up are not base-40 text.**
+Symptom: a destination `#ABC` (a room) showed as the callsign `ABC`. Cause: the decoder read every value as nine
+base-40 digits, but 40^9 and above are hash, reserved and extended addresses (M17 A.3). Rule: classify with
+`m17_addr_category` first. Only the standard category and the hash addresses inside the extended one (shown with a leading `#`) have text; a
+hash address is never a source, so an own or received SRC goes through `m17_addr_encode_station` or a standard check
+([m17.md](m17.md#7-addresses-callsigns)).
+
+**18.5 M17's PRBS9 has a fixed phase.**
+Symptom: a BERT frame from a conforming transmitter and ours differ from the first bit, and nothing fails on air
+because the receiver locks from the bits it gets. Cause: the sequence started from the all-ones register. M17 G.1
+fixes it: cell 1 = 1 and the first 32 bits `0x08C272AC`, which is register `0x110` in `m17_bert.h`'s convention
+(`M17_PRBS9_SEED`). A new generator is judged against those 32 bits, not against its own receiver
+([m17.md](m17.md#81-bert)).

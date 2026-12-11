@@ -55,6 +55,8 @@
 #                           and the bench diagnostics (MAXIMAL_SKIP here: AUDIO_PROBE, AIR_RAW, DEBUGLINK_DMRIP), with the board's MAXIMAL_VARS
 #                           (the DM-1701: LTO=1). A switch that needs one of those is off too (config/features.mk's
 #                           checks: all of DMR's family where DMR isn't written)
+#        maximal-m17       if the board sets MAXIMAL_M17_VARS, build a second maximal profile with M17 and those
+#                           overrides and leave the M17 feature family out of the first maximal profile
 #        <value>            each build option value but the first (board.toml [[build_options]], e.g. a band),
 #                           default config; not with --matrix
 #        <extra>            each board.toml [ci] extra configuration (e.g. a bench diagnostic with the variables it
@@ -71,7 +73,7 @@
 # Build trees: build/ci/<board>-<config>/ (logs next to them). The exit status is 0 only when nothing failed.
 set -u
 # Switches the maximal configuration leaves off on every board: bench diagnostics, never in a release
-MAXIMAL_SKIP="AUDIO_PROBE AIR_RAW DEBUGLINK_DMRIP"
+MAXIMAL_SKIP="AUDIO_PROBE AIR_RAW DEBUGLINK_DMRIP TASK_CPU"
 cd "$(dirname "$0")/.." || exit 2
 
 QUICK=0
@@ -468,7 +470,7 @@ build() {
 	target=$(make -s BOARD="$b" BUILD="$dir" "$@" print-vars VARS=TARGET | sed 's/^TARGET=//')	# build options name it
 	rm -f "$target.elf"		# always relink: the size report reads the linker's memory-usage lines
 	if ! make BOARD="$b" BUILD="$dir" -j"$JOBS" "$@" > "$log" 2>&1; then
-		grep -E 'error|undefined' "$log" | head -10
+		grep -E 'error|undefined|will not fit|overflow' "$log" | head -10
 		bad "$b $name: build failed ($*; see $log)"
 		echo "| $b | $name | build failed | | | | |" >> "$REPORT"
 		return
@@ -477,8 +479,8 @@ build() {
 		grep -i 'warning:' "$log" | sort -u | head -10
 		bad "$b $name: warnings ($*; see $log)"
 	fi
-	# the static stack check (docs/dev/stack-check.md) on the default and the maximal configuration
-	if [ "$name" = default ] || [ "$name" = maximal ]; then
+	# the static stack check (docs/dev/stack-check.md) on the default and maximal configurations
+	if [ "$name" = default ] || [ "$name" = maximal ] || [ "$name" = maximal-m17 ]; then
 		if make -s BOARD="$b" BUILD="$dir" "$@" stack-check > "$dir.stack.log" 2>&1; then
 			ok "$b $name: $(grep -E '^stack check .*: every task fits' "$dir.stack.log" | sed 's/^stack check [^:]*: //')"
 		else
@@ -487,7 +489,7 @@ build() {
 		fi
 	fi
 	# double and libm in a release image: a warning, not a failure (docs/spec/gotchas.md 13.12)
-	if [ "$name" = default ] || [ "$name" = maximal ]; then
+	if [ "$name" = default ] || [ "$name" = maximal ] || [ "$name" = maximal-m17 ]; then
 		cross=$(make -s BOARD="$b" BUILD="$dir" "$@" print-vars VARS=CROSS | sed 's/^CROSS=//')
 		soft=$("${cross}nm" "$target.elf" 2>/dev/null | awk '$2 ~ /^[TtWw]$/ { print $3 }' |
 			grep -E '^(__aeabi_(d[a-z]+|[iu]?l?2d|f2d|d2[a-z]+)|__(add|sub|mul|div|extendsf|truncdf|float[a-z]*|fix[a-z]*)df[0-9]?|(sin|cos|tan|asin|acos|atan2?|sqrt|pow|exp|log|log10|floor|ceil|fmod|round|hypot)f?)$' |
@@ -596,8 +598,18 @@ for bm in boards/*/board.mk boards/*/; do
 	done
 	[ -n "$dropped" ] && echo "ci: $b maximal: off, their parent left out:$dropped"
 	# Maximal with --quick too: its flash and the stack check's deepest chains are where a pull request runs out first
-	# shellcheck disable=SC2086
-	build "$b" maximal $all_on $maximal_vars
+	maximal_m17_vars=$(make -s BOARD="$b" print-maximal-m17-vars)
+	if [ -n "$maximal_m17_vars" ]; then
+		# Put the M17 feature family in the companion build. Keep the other features in maximal.
+		# shellcheck disable=SC2086
+		build "$b" maximal $all_on $maximal_vars \
+			CONFIG_M17=n CONFIG_M17_PACKET=n CONFIG_M17_VOICE=n CONFIG_M17_CONTACTS=n CONFIG_M17_STATIC_CODEC=n
+		# shellcheck disable=SC2086
+		build "$b" maximal-m17 $all_on $maximal_vars $maximal_m17_vars
+	else
+		# shellcheck disable=SC2086
+		build "$b" maximal $all_on $maximal_vars
+	fi
 done
 # Each platform's flash stubs (platform.toml stubs), once, when any board on the platform was built: one image serves
 # every board on it. Built with that platform's compiler (the first board's print-cc), then the stub's own check target

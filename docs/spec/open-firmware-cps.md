@@ -508,6 +508,10 @@ Channels" zone after the real ones.
 | 0x16 | 1 | Ring style (vendor) |
 | 0x17 | 1 | Timeslot override: bit 0 set = no override; otherwise bit 1 is the timeslot minus 1. 0xFF = no override |
 
+A type with bit 7 set is a contact of a mode, not a DMR one: the type is `0x80 | kind`, and the six bytes 0x10-0x13 and
+0x15-0x16 are the kind's address ([m17-codeplug.md](m17-codeplug.md) 5 for M17, kind 6). Other readers take a type
+above 2 as an empty slot, so a tool that rewrites the table must keep such a record byte for byte.
+
 #### 7.3.6 RX group lists (TG lists)
 
 | Address | Size | Content |

@@ -15,10 +15,16 @@
 #include "fmt.h"
 #include "text_edit.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/codeplug_kv.h"
 #include "codeplug/codeplug_modes.h"
 #include "codeplug/codeplug_tag.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
+#endif
+#if CONFIG_M17
+#include "m17/m17.h"
+#include "m17/m17_codeplug.h"
+#include "m17/m17_contact.h"
 #endif
 #include "dmr/dmrDataService.h"
 #include "config.h"
@@ -409,15 +415,44 @@ static const tr_id_t canned[] = { TRN(MSG_BODY_CANNED_OK, "OK"), TRN(MSG_BODY_CA
 	TRN(MSG_BODY_CANNED_CALL_ME, "Call me"), TRN(MSG_BODY_CANNED_CANT_TALK, "Can't talk now") };
 #define CANNED_N	(sizeof canned / sizeof canned[0])
 // The inbox body and composer cannot be on screen at the same time.
+#if CONFIG_M17_PACKET
+// Prefix fits the longest current translations, nine-byte call, maximum age and cut marker, plus NUL.
+static char message_buffer[UI_MSG_TEXT_MAX + 64];
+#else
 static char message_buffer[UI_MSG_TEXT_MAX + 48];
+#endif
+#if CONFIG_M17
+// The Talk to picker (m17-talk-to) opened from Quick, the channel editor or the message's To (M17_PICK_*)
+enum { M17_PICK_QUICK, M17_PICK_EDITOR, M17_PICK_MESSAGE };
+static void m17_pick_open(uint8_t mode);
+static const char *pk_text(uint64_t dst, char out[RADIO_M17_CALL_LEN]);
+#endif
+#if CONFIG_M17_CONTACTS
+static bool ct_kinds;		// the Contacts list and Find read M17 contacts too: no numeric picker does
+#endif
 static char aprs_to[AX25_CALL_LEN + 4];
 static char aprs_compose_to[AX25_CALL_LEN + 4];
 static uint8_t aprs_message_flags;
 static bool aprs_composing;
+#if CONFIG_M17_PACKET
+// Destination and generation captured when compose or reply opens. The reply id is the
+// inbox entry's stable id, so a newer arrival cannot retarget the send.
+static bool m17_composing;
+static bool m17_detail_reply;
+static char m17_to[RADIO_M17_CALL_LEN];
+static char m17_dest_edit[RADIO_M17_CALL_LEN];
+static uint32_t m17_generation;
+static uint32_t m17_reply_id;
+static void m17_submit(const char *text);
+static void m17_dest_open(void);
+static void m17_reply_open(uint32_t id);
+static bool m17_tx_ready(void);
+static bool m17_context(uint32_t *generation);
+#endif
 #if CONFIG_APRS_AFSK
 static void ui_text_open_to(char *target, uint8_t max);
 #endif
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_M17_PACKET
 static void ui_text_open_message(bool aprs);
 #endif
 static bool compose_aprs(void) { return aprs_composing; }
@@ -459,9 +494,11 @@ static void compose_item(uint16_t i, ui_item_t *it)
 	}
 }
 
+// One toast for DMR, APRS and M17 sends. A translation plus a callsign fits; it is not on the stack.
+static char sending_toast[40];
+
 static void send_text(const char *text, bool aprs, int reply_index)
 {
-	static char msg[40];
 	char name[24];
 	if (aprs) {
 		str_copy(name, sizeof name, aprs_to);
@@ -477,7 +514,7 @@ static void send_text(const char *text, bool aprs, int reply_index)
 	} else {
 		ui_sb_target(name, sizeof name, &ui_target);
 	}
-	if (!aprs && !data_ready(true, msg, sizeof msg))
+	if (!aprs && !data_ready(true, sending_toast, sizeof sending_toast))
 		return;	// the channel changed since the message was opened
 	bool sent = aprs ? ui_svc_aprs_send_message(aprs_to, text, aprs_message_flags) :
 		reply_index >= 0 ? ui_svc_msg_reply((uint16_t)reply_index, text) :
@@ -487,11 +524,11 @@ static void send_text(const char *text, bool aprs, int reply_index)
 		return;
 	}
 	sbuf_t b;
-	sb_init(&b, msg, sizeof msg);
+	sb_init(&b, sending_toast, sizeof sending_toast);
 	sb_str(&b, TR(TOAST_SENDING_TO, "Sending to "));
 	sb_str(&b, name);
 	ui_go_home();
-	ui_toast(msg);
+	ui_toast(sending_toast);
 }
 
 static void compose_select(uint16_t i, bool hold)
@@ -507,11 +544,23 @@ static void compose_select(uint16_t i, bool hold)
 		i--;
 	}
 	if (i < CANNED_N) {
+#if CONFIG_M17_PACKET
+		if (m17_composing) {
+			m17_submit(tr(canned[i]));
+			return;
+		}
+#endif
 		bool aprs = compose_aprs();
 		send_text(tr(canned[i]), aprs, -1);
 	}
 	else if (i == CANNED_N) {
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_M17_PACKET
+		if (m17_composing) {
+			ui_text_open_message(false);
+			return;
+		}
+#endif
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_M17_PACKET
 		ui_text_open_message(compose_aprs());
 	#endif
 	} else if (compose_aprs()) {
@@ -522,6 +571,10 @@ static void compose_select(uint16_t i, bool hold)
 static const char *compose_title(void)
 {
 	static char t[32];
+#if CONFIG_M17_PACKET
+	if (m17_composing)
+		return m17_to[0] != '\0' ? m17_to : TR(QUICK_VALUE_ALL, "All");
+#endif
 	if (compose_aprs())
 		str_copy(t, sizeof t, aprs_to[0] ? aprs_to : TR(TEXT_TITLE_CALLSIGN, "Callsign"));
 	else
@@ -532,6 +585,11 @@ static const char *compose_title(void)
 static void compose_enter(void)
 {
 	aprs_composing = ui_frame()->arg == 1u;
+#if CONFIG_M17_PACKET
+	m17_composing = ui_frame()->arg == 2u;
+	if (!m17_composing)
+		m17_reply_id = 0;
+#endif
 	str_copy(aprs_to, sizeof aprs_to, compose_aprs() ? aprs_compose_to : "");
 	aprs_compose_to[0] = 0;
 	aprs_message_flags = APRS_MSG_ACK;
@@ -545,6 +603,10 @@ static const ui_scr_def_t compose_screen = {
 
 // ======================= Contacts (type to find) =======================
 
+// The Contacts list opened from the DMR talk target picker's "Select contact" (this arg) lists numeric contacts only: it
+// picks a DMR target, which an M17 contact is not
+#define CONTACTS_NUMERIC	1u
+
 #if CONFIG_DMR
 static uint16_t contacts_raw_count(void) { return CODEPLUG_CONTACTS_MAX; }
 
@@ -553,17 +615,56 @@ static void contact_label(const contact_t *c, char *buf, uint8_t len, bool with_
 	sbuf_t b;
 	sb_init(&b, buf, len);
 	sb_str(&b, c->name);
+#if CONFIG_M17_CONTACTS
+	uint64_t a;
+	if ((c->type & CONTACT_OF_KIND) && m17_contact_addr(c, &a)) {
+		char call[RADIO_M17_CALL_LEN];
+		sb_chr(&b, ' ');
+		sb_str(&b, ui_m17_destination(a, call));	// digits find by callsign too
+		return;
+	}
+#endif
 	if (with_id) {
 		sb_chr(&b, ' ');
 		sb_u32(&b, c->id, 1);	// digits find by ID too
 	}
 }
 
+#if CONFIG_M17_CONTACTS
+bool ui_m17_slot(uint16_t slot, contact_t *c, uint64_t *addr)
+{
+	return codeplug_kind_contact(slot, M17_CONTACT_KIND, c) && m17_contact_addr(c, addr);
+}
+
+// OK on an M17 contact: the temporary Talk to of an M17 channel or VFO, else a word why not
+void ui_m17_contact_talk(uint64_t addr)
+{
+	const radio_m17_selected_t *sel = ui_m17_selected(ui_view());
+	if (sel == NULL) {
+		ui_toast(TR(M17_TOAST_CONTACT_M17_ONLY, "M17 contact: M17 channels only"));
+		return;
+	}
+	if (!radio_req_m17_talk_to(sel->generation, addr)) {
+		ui_toast(TR(M17_TOAST_TALK_TO_FAILED, "Couldn't queue Talk to"));
+		return;
+	}
+	ui_go_home();
+}
+#endif
+
 static bool contacts_raw_label(uint16_t raw, char *buf, uint8_t len)
 {
 	contact_t c;
-	if (!codeplug_contact((uint16_t)(raw + 1u), &c))
+	if (!codeplug_contact((uint16_t)(raw + 1u), &c)) {
+#if CONFIG_M17_CONTACTS
+		uint64_t a;
+		if (ct_kinds && ui_m17_slot((uint16_t)(raw + 1u), &c, &a)) {
+			contact_label(&c, buf, len, true);
+			return true;
+		}
+#endif
 		return false;
+	}
 	contact_label(&c, buf, len, true);
 	return true;
 }
@@ -580,6 +681,15 @@ static bool ct_row(uint16_t index, const contact_t *c, void *p)
 {
 	ct_rows_t *r = p;
 	char label[40];
+	if (c != NULL && (c->type & CONTACT_OF_KIND)) {
+		// a kind contact is no numeric row (its slot keeps its place in the raw numbering), but an M17 one is a row
+		// of the Contacts list
+#if CONFIG_M17_CONTACTS
+		uint64_t a;
+		if (!(ct_kinds && m17_contact_addr(c, &a)))
+#endif
+			c = NULL;
+	}
 	if (c != NULL)
 		contact_label(c, label, sizeof label, r->with_id);
 	r->stopped = !r->fn((uint16_t)(r->first + index - 1u), c != NULL ? label : NULL, r->ctx);
@@ -654,6 +764,13 @@ static void contacts_item(uint16_t i, ui_item_t *it)
 static bool contacts_is_new(uint16_t i) { return CONFIG_CONTACT_EDIT && i < ui_filter_count() && ui_filter_raw(i) == 0; }
 static uint16_t contacts_list_raw_count(void) { return (uint16_t)(contacts_raw_count() + CONTACTS_NEW); }
 
+#if CONFIG_M17_CONTACTS
+static bool contacts_with_kinds(void)
+{
+	return !(ui_frame()->scr == SCR_CONTACTS && ui_frame()->arg == CONTACTS_NUMERIC);
+}
+#endif
+
 static bool contacts_list_raw_label(uint16_t raw, char *buf, uint8_t len)
 {
 #if CONFIG_CONTACT_EDIT
@@ -662,7 +779,14 @@ static bool contacts_list_raw_label(uint16_t raw, char *buf, uint8_t len)
 		return true;
 	}
 #endif
+#if CONFIG_M17_CONTACTS
+	ct_kinds = contacts_with_kinds();
+	bool ok = contacts_raw_label((uint16_t)(raw - CONTACTS_NEW), buf, len);
+	ct_kinds = false;
+	return ok;
+#else
 	return contacts_raw_label((uint16_t)(raw - CONTACTS_NEW), buf, len);
+#endif
 }
 
 static void contacts_list_raw_each(ui_raw_fn fn, void *ctx, bool labels)
@@ -672,8 +796,23 @@ static void contacts_list_raw_each(ui_raw_fn fn, void *ctx, bool labels)
 	if (!fn(0, TR(CONTACT_ROW_NEW, "New contact"), ctx))
 		return;
 #endif
+#if CONFIG_M17_CONTACTS
+	ct_kinds = contacts_with_kinds();
+#endif
 	contacts_rows(CONTACTS_NEW, fn, ctx, true);
+#if CONFIG_M17_CONTACTS
+	ct_kinds = false;
+#endif
 }
+
+#if CONFIG_M17_CONTACTS
+// The row i is an M17 contact: its record and address
+static bool contacts_m17(uint16_t i, contact_t *c, uint64_t *a)
+{
+	return i < ui_filter_count() && !contacts_is_new(i) &&
+		ui_m17_slot((uint16_t)(ui_filter_raw(i) - CONTACTS_NEW + 1u), c, a);
+}
+#endif
 
 static bool contacts_list_target(uint16_t i, ui_target_t *t)
 {
@@ -689,6 +828,17 @@ static void contacts_list_item(uint16_t i, ui_item_t *it)
 		str_copy(it->label, sizeof it->label, TR(CONTACT_ROW_NEW, "New contact"));
 	else if (contacts_list_target(i, &t))
 		contact_row(&t, it);
+#if CONFIG_M17_CONTACTS
+	else {
+		contact_t c;
+		uint64_t a;
+		char call[RADIO_M17_CALL_LEN];
+		if (contacts_m17(i, &c, &a)) {
+			str_copy(it->label, sizeof it->label, c.name);
+			str_copy(it->value, sizeof it->value, ui_m17_destination(a, call));
+		}
+	}
+#endif
 }
 
 static void contacts_select(uint16_t i, bool hold)
@@ -699,6 +849,14 @@ static void contacts_select(uint16_t i, bool hold)
 		memset(&t, 0, sizeof t);
 		t.group = true;		// the editor starts empty, on a talkgroup
 		ui_new_contact(&t);
+		return;
+	}
+#endif
+#if CONFIG_M17_CONTACTS
+	contact_t c;
+	uint64_t a;
+	if (contacts_m17(i, &c, &a)) {
+		ui_m17_contact_talk(a);	// hold does the same
 		return;
 	}
 #endif
@@ -768,117 +926,178 @@ static bool aprs_new_available(void)
 #endif
 }
 
-static uint16_t msgs_count(void)
+#if CONFIG_M17_PACKET
+#define MSG_SCRATCH_DECL ui_msg_t *scratch = &ui_message_scratch
+#else
+#define MSG_SCRATCH_DECL ui_msg_t local_message; ui_msg_t *scratch = &local_message
+#endif
+
+enum { MSG_DMR, MSG_APRS, MSG_M17 };
+
+static uint16_t m17_count(void)
 {
-	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
+#if CONFIG_M17_PACKET
+	ui_m17_msg_summary_t summary;
+	ui_svc_m17_msg_summary(&summary);
+	return summary.count;
+#else
+	return 0;
+#endif
 }
 
-// Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
-static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
+static bool m17_new_available(void)
 {
-	uint16_t d = 0, a = 0;
-	uint16_t nd = ui_svc_msg_count(), na = ui_svc_aprs_msg_count();
-	if (row >= nd + na)
+#if CONFIG_M17_PACKET
+	return m17_tx_ready();
+#else
+	return false;
+#endif
+}
+
+static uint16_t msgs_received(void)
+{
+	return (uint16_t)(ui_svc_msg_count() + ui_svc_aprs_msg_count() + m17_count());
+}
+
+static uint16_t msgs_count(void)
+{
+	return (uint16_t)(msgs_received() + (aprs_new_available() ? 1u : 0u) + (m17_new_available() ? 1u : 0u));
+}
+
+static bool msgs_new_m17(uint16_t i)
+{
+	return m17_new_available() && i == (uint16_t)(msgs_received() + (aprs_new_available() ? 1u : 0u));
+}
+
+// Strictly younger wins: DMR precedes APRS on a tie, then M17.
+static bool msg_row(uint16_t row, uint8_t *via, uint16_t *index, uint32_t *id)
+{
+	MSG_SCRATCH_DECL;
+	uint16_t d = 0, a = 0, m = 0;
+	uint16_t nd = ui_svc_msg_count(), na = ui_svc_aprs_msg_count(), nm = m17_count();
+	if (row >= nd + na + nm)
 		return false;
 	for (uint16_t n = 0; n <= row; n++) {
-		bool take_aprs = d == nd;
-		if (!take_aprs && a < na) {
-			// One message at a time: both copies at once put this list on the UI task's deepest chain
-			uint32_t dmr_age;
-			{
-				ui_msg_t dm;
-				if (!ui_svc_msg_get(d, &dm))
-					return false;
-				dmr_age = dm.age_ms;
-			}
-			aprs_msg_t am;
-			if (!ui_svc_aprs_msg((uint8_t)a, &am, false))
-				return false;
-			take_aprs = ui_st.now_ms - am.ms < dmr_age;
+		uint32_t age = UINT32_MAX, mid = 0;
+		uint8_t choice = MSG_DMR;
+		bool found = false;
+		if (d < nd) {
+			if (!ui_svc_msg_get(d, scratch)) return false;
+			age = scratch->age_ms;
+			found = true;
 		}
-		*aprs = take_aprs;
-		*index = take_aprs ? a++ : d++;
+		if (a < na) {
+			aprs_msg_t am;
+			if (!ui_svc_aprs_msg((uint8_t)a, &am, false)) return false;
+			uint32_t aa = ui_st.now_ms - am.ms;
+			if (!found || aa < age) { choice = MSG_APRS; age = aa; found = true; }
+		}
+		if (m < nm) {
+			if (!ui_svc_m17_msg_get_at(m, &mid, scratch)) return false;
+			if (!found || scratch->age_ms < age) choice = MSG_M17;
+		}
+		*via = choice;
+		*id = choice == MSG_M17 ? mid : 0;
+		*index = choice == MSG_DMR ? d++ : choice == MSG_APRS ? a++ : m++;
 	}
 	return true;
 }
 
 static void msgs_item(uint16_t i, ui_item_t *it)
 {
-	uint16_t dmr_count = ui_svc_msg_count();
-	uint16_t aprs_count = ui_svc_aprs_msg_count();
-	if (aprs_new_available() && i == dmr_count + aprs_count) {
+	if (aprs_new_available() && i == msgs_received()) {
 		str_copy(it->label, sizeof it->label, TR(MSG_ROW_NEW_APRS, "New APRS message"));
 		return;
 	}
-	bool aprs;
-	uint16_t index;
-	if (!msg_row(i, &aprs, &index))
-		return;
-	if (aprs) {
-		aprs_msg_t m;
-		if (!ui_svc_aprs_msg((uint8_t)index, &m, false))
-			return;
-		sbuf_t b;
-		sb_init(&b, it->label, sizeof it->label);
-		sb_str(&b, m.from);
-		sb_str(&b, ": ");
-		sb_str(&b, m.text);
-		ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - m.ms);
-		it->flags |= UI_ITEM_PREVIEW;
-		if (!m.read)
-			it->flags |= UI_ITEM_WARN;
+	if (msgs_new_m17(i)) {
+		str_copy(it->label, sizeof it->label, TR(MSG_ROW_NEW_M17, "New M17 message"));
 		return;
 	}
-	ui_msg_t m;
-	if (!ui_svc_msg_get(index, &m))
+	uint8_t via;
+	uint16_t index;
+	uint32_t id;
+	if (!msg_row(i, &via, &index, &id)) return;
+	if (via == MSG_APRS) {
+		aprs_msg_t m;
+		if (!ui_svc_aprs_msg((uint8_t)index, &m, false)) return;
+		sbuf_t b;
+		sb_init(&b, it->label, sizeof it->label);
+		sb_str(&b, m.from); sb_str(&b, ": "); sb_str(&b, m.text);
+		ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - m.ms);
+		it->flags |= UI_ITEM_PREVIEW;
+		if (!m.read) it->flags |= UI_ITEM_WARN;
 		return;
+	}
+	MSG_SCRATCH_DECL;
+	ui_msg_t *m = scratch;
+	if (!(via == MSG_M17 ? ui_svc_m17_msg_get(id, m) : ui_svc_msg_get(index, m))) return;
 	sbuf_t b;
 	sb_init(&b, it->label, sizeof it->label);
-	if (m.sent)
-		sb_str(&b, GLYPH_ARROW);
-	if (m.name[0])
-		sb_str(&b, m.name);
+	if (m->sent) sb_str(&b, GLYPH_ARROW);
+#if CONFIG_M17_PACKET
+	if (via == MSG_M17)
+		sb_str(&b, m->call);
 	else
-		sb_u32(&b, m.src, 1);
-	sb_str(&b, ": ");
-	sb_str(&b, m.text);
-	ui_sb_age(it->value, sizeof it->value, m.age_ms);
-	it->flags |= UI_ITEM_PREVIEW;	// the start of the message: cut at its end
-	if (m.unread)
-		it->flags |= UI_ITEM_WARN;
+#endif
+	if (m->name[0])
+		sb_str(&b, m->name);
+	else
+		sb_u32(&b, m->src, 1);
+	sb_str(&b, ": "); sb_str(&b, m->text);
+	ui_sb_age(it->value, sizeof it->value, m->age_ms);
+	it->flags |= UI_ITEM_PREVIEW;
+	if (m->unread) it->flags |= UI_ITEM_WARN;
 }
 
 static void msgs_select(uint16_t i, bool hold)
 {
 	(void)hold;
-	if (aprs_new_available() && i == ui_svc_msg_count() + ui_svc_aprs_msg_count())
+	if (aprs_new_available() && i == msgs_received()) {
 		ui_aprs_compose("");
-	else {
-		bool aprs;
-		uint16_t index;
-		if (msg_row(i, &aprs, &index))
-			ui_push(SCR_MESSAGE, aprs ? (uint16_t)(MSG_APRS_ARG | index) : index);
+		return;
 	}
+	if (msgs_new_m17(i)) {
+#if CONFIG_M17_PACKET
+		m17_dest_open();
+#endif
+		return;
+	}
+	uint8_t via;
+	uint16_t index;
+	uint32_t id;
+	if (!msg_row(i, &via, &index, &id)) return;
+#if CONFIG_M17_PACKET
+	if (via == MSG_M17) { ui_push_m17_message(SCR_MESSAGE, 0, id); return; }
+#endif
+	ui_push(SCR_MESSAGE, via == MSG_APRS ? (uint16_t)(MSG_APRS_ARG | index) : index);
 }
 
 static void msg_target_of(uint16_t i, ui_target_t *t)
 {
-	ui_msg_t m;
+	MSG_SCRATCH_DECL;
+	ui_msg_t *m = scratch;
 	memset(t, 0, sizeof *t);
-	if (ui_svc_msg_get(i, &m)) {
-		t->id = m.src;
-		strcpy(t->name, m.name);
-		t->saved = m.name[0] != 0;
+	if (ui_svc_msg_get(i, m)) {
+		t->id = m->src;
+		strcpy(t->name, m->name);
+		t->saved = m->name[0] != 0;
 	}
 }
 
 static void msgs_context(uint16_t i)
 {
-	bool aprs;
+	uint8_t via;
 	uint16_t index;
-	if (!msg_row(i, &aprs, &index))
+	uint32_t id;
+	if (!msg_row(i, &via, &index, &id))
 		return;
-	if (aprs) {
+	if (via == MSG_M17) {
+#if CONFIG_M17_PACKET
+		m17_reply_open(id);
+#endif
+		return;
+	}
+	if (via == MSG_APRS) {
 		aprs_msg_t m;
 		if (ui_svc_aprs_msg((uint8_t)index, &m, false))
 			ui_aprs_compose(m.from);
@@ -900,7 +1119,16 @@ static const ui_scr_def_t messages_screen = {
 // first, which shows all of it on a page of its own
 
 enum { MV_READ, MV_REPLY_OK, MV_REPLY_WAY, MV_CALL, MV_DELETE, MV_COUNT };
+#define MV_WRITE	MV_COUNT	// M17 free-text reply; not one of the DMR rows
 
+static uint32_t message_m17_id(void)
+{
+#if CONFIG_M17_PACKET
+	return ui_frame()->m17_msg_id;
+#else
+	return 0;
+#endif
+}
 static bool message_aprs(void) { return (ui_frame()->arg & MSG_APRS_ARG) != 0; }
 static uint16_t message_index(void) { return MSG_INDEX(ui_frame()->arg); }
 static uint8_t message_aprs_index(void) { return (uint8_t)message_index(); }
@@ -912,12 +1140,29 @@ static const char *msg_body(void);
 // decided at each draw, a row would appear or go when "9m ago" became "10m ago", and OK on Call could land on Delete
 static uint8_t msg_action(uint16_t i)
 {
+#if CONFIG_M17_PACKET
+	if (message_m17_id()) {
+		bool full = (ui_frame()->arg & MSG_LONG_ARG) != 0;
+		static const uint8_t reply[] = { MV_REPLY_OK, MV_REPLY_WAY, MV_WRITE, MV_DELETE };
+		if (!m17_detail_reply)
+			return full && i == 0 ? (uint8_t)MV_READ : (uint8_t)MV_DELETE;
+		if (full && i == 0)
+			return MV_READ;
+		i = (uint16_t)(i - (full ? 1u : 0u));
+		return i < 4 ? reply[i] : (uint8_t)MV_DELETE;
+	}
+#else
+	if (message_m17_id())
+		return (ui_frame()->arg & MSG_LONG_ARG) && i == 0 ? MV_READ : MV_DELETE;
+#endif
 	return (uint8_t)(i + ((ui_frame()->arg & MSG_LONG_ARG) ? MV_READ : MV_REPLY_OK));
 }
 
 static void msg_enter(void)
 {
-	if (message_aprs()) {
+	if (message_m17_id()) {
+		(void)ui_svc_m17_msg_read(message_m17_id());
+	} else if (message_aprs()) {
 		aprs_msg_t m;
 		(void)ui_svc_aprs_msg(message_aprs_index(), &m, true);
 	} else {
@@ -929,11 +1174,37 @@ static void msg_enter(void)
 	l.name = msg_title();
 	l.body = msg_body();
 	l.count = MV_COUNT;
-	if (!ui_list_body_fits(&ui_st, &l))
+	bool full = !ui_list_body_fits(&ui_st, &l);
+#if CONFIG_M17_PACKET
+	if (message_m17_id() && ui_svc_m17_msg_get(message_m17_id(), &ui_message_scratch) &&
+	    ui_message_scratch.cut)
+		full = true;
+#endif
+	if (full)
 		ui_frame()->arg |= MSG_LONG_ARG;
+#if CONFIG_M17_PACKET
+	m17_detail_reply = false;
+	if (message_m17_id())
+		m17_reply_id = 0;
+	if (message_m17_id() && m17_tx_ready()) {
+		m17_detail_reply = true;
+		m17_reply_id = message_m17_id();
+		(void)m17_context(&m17_generation);
+		if (ui_svc_m17_msg_get(m17_reply_id, &ui_message_scratch))
+			str_copy(m17_to, sizeof m17_to, ui_message_scratch.call);
+	}
+#endif
 }
 
-static uint16_t msg_count(void) { return (uint16_t)(MV_COUNT - msg_action(0)); }
+static uint16_t msg_count(void)
+{
+#if CONFIG_M17_PACKET
+	if (message_m17_id())
+		return (uint16_t)((m17_detail_reply ? 4u : 1u) + ((ui_frame()->arg & MSG_LONG_ARG) ? 1u : 0u));
+#endif
+	return message_m17_id() ? (uint16_t)(1 + !!(ui_frame()->arg & MSG_LONG_ARG)) :
+		(uint16_t)(MV_COUNT - msg_action(0));
+}
 
 static void msg_item(uint16_t i, ui_item_t *it)
 {
@@ -941,8 +1212,12 @@ static void msg_item(uint16_t i, ui_item_t *it)
 		TRN(MSG_ROW_REPLY_OK, "Reply \"OK\""), TRN(MSG_ROW_REPLY_ON_MY_WAY, "Reply \"On my way\""),
 		TRN(MSG_ROW_CALL, "Call"), TRN(MSG_ROW_DELETE, "Delete") };
 	uint8_t a = msg_action(i);
-	str_copy(it->label, sizeof it->label, tr(names[a]));
-	if ((a == MV_REPLY_OK || a == MV_REPLY_WAY) && !message_aprs() && !(feats() & UI_FEAT_SMS))
+	if (a == MV_WRITE)
+		str_copy(it->label, sizeof it->label, TR(MSG_ROW_WRITE, "Write..."));
+	else
+		str_copy(it->label, sizeof it->label, tr(names[a]));
+	if ((a == MV_REPLY_OK || a == MV_REPLY_WAY) && !message_aprs() && !message_m17_id() &&
+	    !(feats() & UI_FEAT_SMS))
 		it->flags |= UI_ITEM_DIM;
 	if (a == MV_CALL && message_aprs())
 		it->flags |= UI_ITEM_DIM;
@@ -953,11 +1228,28 @@ static void msg_select(uint16_t i, bool hold)
 	(void)hold;
 	uint8_t a = msg_action(i);
 	if (a == MV_READ) {
+		#if CONFIG_M17_PACKET
+		if (message_m17_id()) {
+			ui_push_m17_message(SCR_MESSAGE_READ, ui_frame()->arg, message_m17_id());
+			return;
+		}
+#endif
 		ui_push(SCR_MESSAGE_READ, ui_frame()->arg);
 		return;
 	}
+#if CONFIG_M17_PACKET
+	if (message_m17_id() && (a == MV_REPLY_OK || a == MV_REPLY_WAY || a == MV_WRITE)) {
+		if (a == MV_WRITE) {
+			m17_composing = true;
+			ui_text_open_message(false);
+		} else {
+			m17_submit(tr(a == MV_REPLY_OK ? canned[0] : canned[1]));
+		}
+		return;
+	}
+#endif
 	i = a;
-	if (!message_aprs())
+	if (!message_aprs() && !message_m17_id())
 		msg_target_of(message_index(), &ui_target);
 	switch (i) {
 	case MV_REPLY_OK:
@@ -978,7 +1270,8 @@ static void msg_select(uint16_t i, bool hold)
 			ui_talk(&ui_target, false);
 		break;
 	case MV_DELETE:
-		if (message_aprs() ? ui_svc_aprs_msg_delete(message_aprs_index()) :
+		if (message_m17_id() ? ui_svc_m17_msg_delete(message_m17_id()) :
+		    message_aprs() ? ui_svc_aprs_msg_delete(message_aprs_index()) :
 		    ui_svc_msg_delete(message_index())) {
 			ui_pop();
 			ui_toast(TR(MSG_TOAST_DELETED, "Message deleted"));
@@ -994,7 +1287,7 @@ static void msg_select(uint16_t i, bool hold)
 static bool msg_target(uint16_t i, ui_target_t *t)
 {
 	(void)i;
-	if (message_aprs())
+	if (message_aprs() || message_m17_id())
 		return false;
 	msg_target_of(message_index(), t);
 	return t->id != 0;
@@ -1003,6 +1296,12 @@ static bool msg_target(uint16_t i, ui_target_t *t)
 static void msg_context(uint16_t i)
 {
 	(void)i;
+	if (message_m17_id()) {
+#if CONFIG_M17_PACKET
+		m17_reply_open(message_m17_id());
+#endif
+		return;
+	}
 	if (message_aprs()) {
 		aprs_msg_t m;
 		if (ui_svc_aprs_msg(message_aprs_index(), &m, false))
@@ -1020,13 +1319,17 @@ static const char *msg_title(void)
 	sbuf_t b;
 	sb_init(&b, t, sizeof t);
 	uint16_t row = 0, index;
-	bool aprs;
-	while (msg_row(row, &aprs, &index) &&
-	       (aprs != message_aprs() || index != message_index()))
+	uint8_t via;
+	uint32_t id;
+	while (msg_row(row, &via, &index, &id) &&
+	       (message_m17_id() ? via != MSG_M17 || id != message_m17_id() :
+	        via != (message_aprs() ? MSG_APRS : MSG_DMR) || index != message_index()))
 		row++;
+	uint16_t total = ui_svc_msg_count() + ui_svc_aprs_msg_count() + m17_count();
+	if (row >= total) return TR(MSG_TOAST_DELETED, "Message deleted");
 	sb_u32(&b, row + 1u, 1);
 	sb_str(&b, TR(PART_OF, " of "));
-	sb_u32(&b, ui_svc_msg_count() + ui_svc_aprs_msg_count(), 1);
+	sb_u32(&b, total, 1);
 	return t;
 }
 
@@ -1046,27 +1349,48 @@ static const char *msg_body(void)
 		sb_str(&b, m.text);
 		return message_buffer;
 	}
-	ui_msg_t m;
-	if (!ui_svc_msg_get(message_index(), &m))
+	MSG_SCRATCH_DECL;
+	ui_msg_t *m = scratch;
+	if (!(message_m17_id() ? ui_svc_m17_msg_get(message_m17_id(), m) : ui_svc_msg_get(message_index(), m)))
 		return TR(MSG_TOAST_DELETED, "Message deleted");
-	// "From Joe Smith, 2m ago" (the ID where there is no name; # gives the station's actions), then the text
 	sbuf_t b;
 	sb_init(&b, message_buffer, sizeof message_buffer);
-	sb_str(&b, m.sent ? TR(MSG_BODY_TO, "To ") : TR(MSG_BODY_FROM, "From "));
-	if (m.name[0])
-		sb_str(&b, m.name);
+	sb_str(&b, m->sent ? TR(MSG_BODY_TO, "To ") : TR(MSG_BODY_FROM, "From "));
+#if CONFIG_M17_PACKET
+	if (message_m17_id())
+		sb_str(&b, m->call);
 	else
-		sb_u32(&b, m.src, 1);
+#endif
+	if (m->name[0])
+		sb_str(&b, m->name);
+	else
+		sb_u32(&b, m->src, 1);
 	sb_str(&b, ", ");
-	sb_age_long(&b, m.age_ms);
+	sb_age_long(&b, m->age_ms);
 	sb_chr(&b, '\n');
-	sb_str(&b, m.text);
+#if CONFIG_M17_PACKET
+	if (message_m17_id() && m->cut) {
+		sb_str(&b, TR(MSG_M17_BODY_STORED_CUT, "[Stored text truncated]"));
+		sb_chr(&b, '\n');
+	}
+#endif
+	sb_str(&b, m->text);
 	return message_buffer;
 }
 
+static const char *msg_hint(void)
+{
+#if CONFIG_M17_PACKET
+	if (message_m17_id() && !m17_detail_reply)
+		return TR(HINT_OK_CHOOSE_BACK, "OK choose  Back");
+#endif
+	return message_m17_id() ? TR(HINT_OK_CHOOSE_MORE_BACK, "OK choose  # more  Back") :
+		TR(HINT_OK_CHOOSE_MORE_BACK, "OK choose  # more  Back");
+}
+
 static const ui_scr_def_t message_screen = {
-	.name = "message", .flags = SF_LIST | SF_FIELD, .prefix = TRN(WORD_MESSAGE, "Message"),
-	.hint = TRN(HINT_OK_CHOOSE_MORE_BACK, "OK choose  # more  Back"),
+	.name = "message", .flags = SF_LIST | SF_FIELD | SF_HINT_FN, .prefix = TRN(WORD_MESSAGE, "Message"),
+	.hint_fn = msg_hint,
 	.count = msg_count, .item = msg_item, .select = msg_select, .context = msg_context, .target = msg_target,
 	.title = msg_title, .body = msg_body, .enter = msg_enter,
 };
@@ -1333,6 +1657,12 @@ static bool ced_is_p25(const channel_t *ch)
 }
 
 #if CONFIG_CHANNEL_LIST
+// Whether ch is a stored M17 channel (the channel editor's only callers are under the channel list)
+static bool ced_is_m17(const channel_t *ch)
+{
+	return CONFIG_M17 && ch->kind == CODEPLUG_KIND_M17;
+}
+
 // The same for NXDN
 static bool ced_is_nxdn(const channel_t *ch)
 {
@@ -2122,7 +2452,7 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 }
 #endif
 
-#if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE
+#if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE || CONFIG_M17
 // ======================= Text entry: keypad letters (ui.md 2.1) =======================
 // Phone keypad: in ABC / abc, 2-9 cycle their letters, the digit, then the letters in the other case (ABC: A B C 2 a b
 // c); 1 cycles punctuation and 0 a space, 0 and a few signs (+, 0 and a few signs where * is the space). The same key
@@ -2152,8 +2482,25 @@ enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
 #if CONFIG_SATELLITE_TLE
 	TEXT_SATELLITE,
 #endif
+#if CONFIG_M17
+	TEXT_M17,
+	TEXT_M17_DST,
+#if CONFIG_M17_PACKET
+	TEXT_M17_MSG,
+#endif
+#endif
 	TEXT_PREFIXES };
 static uint8_t text_prefix;
+#if CONFIG_M17
+enum { TEXT_PROFILE_FREE, TEXT_PROFILE_M17_CALL, TEXT_PROFILE_M17_DST };
+static uint8_t text_profile;
+#endif
+#if CONFIG_M17 && CONFIG_UI_SETTINGS
+static char m17_edit[10];
+static char m17_shown[10];
+static uint8_t m17_kv_at;
+static bool m17_pending;
+#endif
 
 static void text_open(char *target, uint8_t max, uint8_t screen)
 {
@@ -2175,14 +2522,191 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
 	if (screen == SCR_SATELLITE_TEXT)
 		text_prefix = TEXT_SATELLITE;
 #endif
+#if CONFIG_M17
+	text_profile = TEXT_PROFILE_FREE;
+#if CONFIG_UI_SETTINGS
+	if (screen == SCR_M17_CALL) {
+		text_prefix = TEXT_M17;
+		text_profile = TEXT_PROFILE_M17_CALL;
+		text_max = max;
+	}
+#endif
+	if (screen == SCR_M17_CHAN_DST || screen == SCR_M17_TALK_TO_OTHER) {
+		text_prefix = TEXT_M17_DST;
+		text_profile = TEXT_PROFILE_M17_DST;
+		text_max = max;
+	}
+#if CONFIG_M17_PACKET
+	if (screen == SCR_M17_MESSAGE_TO) {
+		text_prefix = TEXT_M17_MSG;
+		text_profile = TEXT_PROFILE_M17_DST;
+		text_max = max;
+	}
+#endif
+#endif
 	ui_push(screen, 0);
 }
 
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_M17_PACKET
+static bool m17_context(uint32_t *generation)
+{
+	const radio_view_t *v = ui_view();
+	const radio_m17_selected_t *sel = ui_m17_selected(v);
+	if (sel == NULL || (feats() & UI_FEAT_M17_PACKET) == 0)
+		return false;
+	if (generation != NULL)
+		*generation = sel->generation;
+	return true;
+}
+
+static bool m17_tx_ready(void)
+{
+	const radio_view_t *v = ui_view();
+	return m17_context(NULL) && !v->ch.rx_only && (v->m17.fit & AIR_FIT_TX) != 0;
+}
+
+static const char *m17_block_reason(void)
+{
+	const radio_view_t *v = ui_view();
+	char call[RADIO_M17_CALL_LEN];
+	if (!m17_context(NULL))
+		return TR(MSG_M17_TOAST_UNAVAILABLE, "M17 message: not available");
+	if (v->ch.rx_only)
+		return TR(DENY_WHY_RX_ONLY, "This channel is RX only");
+	if ((v->m17.fit & AIR_FIT_TX) == 0)
+		return TR(M17_DENY_RX_ONLY, "M17: receive only");
+	if (!ui_svc_m17_call_show(call, NULL))
+		return TR(M17_DENY_CALLSIGN, "M17: set your callsign");
+	return NULL;
+}
+
+static bool m17_generation_ok(void)
+{
+	uint32_t gen = 0;
+	if (!m17_context(&gen) || gen != m17_generation) {
+		ui_toast(TR(M17_TOAST_CHANNEL_CHANGED, "Channel changed"));
+		return false;
+	}
+	return true;
+}
+
+static void m17_submit(const char *text)
+{
+	uint64_t dst = 0;
+	const char *why;
+	char dest[RADIO_M17_CALL_LEN];
+	sbuf_t b;
+
+	if (text == NULL || text[0] == '\0')
+		return;
+	if (m17_reply_id != 0) {
+		if (!ui_svc_m17_msg_get(m17_reply_id, &ui_message_scratch) || ui_message_scratch.call[0] == '\0') {
+			ui_toast(TR(MSG_TOAST_DELETED, "Message deleted"));
+			return;
+		}
+		str_copy(m17_to, sizeof m17_to, ui_message_scratch.call);
+	}
+	if (!m17_generation_ok())
+		return;
+	why = m17_block_reason();
+	if (why != NULL) {
+		ui_toast(why);
+		return;
+	}
+	str_copy(dest, sizeof dest, m17_to);
+	if (!m17_dst_parse(dest, &dst)) {
+		ui_toast(TR(M17_TOAST_DST, "Not an M17 address"));
+		return;
+	}
+	// A reply goes to the verified source, never to broadcast.
+	if (m17_reply_id != 0 && dst == M17_ADDR_BROADCAST) {
+		ui_toast(TR(MSG_M17_TOAST_UNAVAILABLE, "M17 message: not available"));
+		return;
+	}
+	if (!ui_svc_m17_msg_send(dst == M17_ADDR_BROADCAST ? "ALL" : dest, text)) {
+		ui_toast(TR(MSG_M17_RESULT_BUSY, "Channel busy: try again"));
+		return;
+	}
+	sb_init(&b, sending_toast, sizeof sending_toast);
+	sb_str(&b, TR(TOAST_SENDING_TO, "Sending to "));
+	sb_str(&b, dst == M17_ADDR_BROADCAST ? TR(QUICK_VALUE_ALL, "All") : dest);
+	ui_go_home();
+	ui_toast(sending_toast);
+}
+
+static void m17_compose_open(const char *dest, uint32_t generation, uint32_t reply_id)
+{
+	str_copy(m17_to, sizeof m17_to, dest != NULL ? dest : "");
+	m17_generation = generation;
+	m17_reply_id = reply_id;
+	ui_push(SCR_COMPOSE, 2);
+}
+
+static void m17_dest_kept(void)
+{
+	uint32_t gen = 0;
+	if (!m17_context(&gen) || gen != m17_generation) {
+		ui_toast(TR(M17_TOAST_CHANNEL_CHANGED, "Channel changed"));
+		return;
+	}
+	m17_compose_open(m17_dest_edit, gen, 0);
+}
+
+static void m17_dest_open(void)
+{
+	const char *why;
+
+	if (!m17_tx_ready()) {
+		why = m17_block_reason();
+		ui_toast(why != NULL ? why : TR(MSG_M17_TOAST_UNAVAILABLE, "M17 message: not available"));
+		return;
+	}
+	if (!m17_context(&m17_generation))
+		return;
+	m17_pick_open(M17_PICK_MESSAGE);
+}
+
+// Type a callsign: the text entry, starting from the channel's destination
+static void m17_dest_text_open(void)
+{
+	const radio_m17_selected_t *sel = ui_m17_selected(ui_view());
+	char tmp[RADIO_M17_CALL_LEN];
+	const char *shown = sel != NULL ? ui_m17_destination(sel->base_dst, tmp) : "";
+	str_copy(m17_dest_edit, sizeof m17_dest_edit, shown != NULL ? shown : "");
+	text_open(m17_dest_edit, M17_ADDR_CHARS_MAX, SCR_M17_MESSAGE_TO);
+	text_done = m17_dest_kept;
+}
+
+static void m17_reply_open(uint32_t id)
+{
+	uint32_t gen = 0;
+	const char *why;
+
+	if (!ui_svc_m17_msg_get(id, &ui_message_scratch) || ui_message_scratch.call[0] == '\0') {
+		ui_toast(TR(MSG_TOAST_DELETED, "Message deleted"));
+		return;
+	}
+	why = m17_block_reason();
+	if (why != NULL || !m17_context(&gen)) {
+		ui_toast(why != NULL ? why : TR(MSG_M17_TOAST_UNAVAILABLE, "M17 message: not available"));
+		return;
+	}
+	m17_compose_open(ui_message_scratch.call, gen, id);
+}
+#endif
+
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_M17_PACKET
 static void message_text_kept(void)
 {
-	if (message_buffer[0] != '\0')
-		send_text(message_buffer, compose_aprs(), -1);
+	if (message_buffer[0] == '\0')
+		return;
+#if CONFIG_M17_PACKET
+	if (m17_composing) {
+		m17_submit(message_buffer);
+		return;
+	}
+#endif
+	send_text(message_buffer, compose_aprs(), -1);
 }
 
 static void ui_text_open_message(bool aprs)
@@ -2206,6 +2730,35 @@ void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void))
 #endif
 #if CONFIG_APRS_AFSK
 static void ui_text_open_to(char *target, uint8_t max) { text_open(target, max, SCR_APRS_TO); }
+#endif
+#if CONFIG_M17 && CONFIG_UI_SETTINGS
+static void m17_call_kept(void)
+{
+	m17_kv_at = codeplug_kv_serial();
+	strncpy(m17_shown, m17_edit, sizeof m17_shown - 1u);
+	m17_shown[sizeof m17_shown - 1u] = '\0';
+	m17_pending = true;
+	if (!ui_svc_m17_call_set(m17_edit)) {
+		m17_pending = false;
+		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		return;
+	}
+	ui_toast(TR(TOAST_SAVED, "Saved"));
+}
+
+static void m17_call_open(void)
+{
+	char shown[10];
+	bool stored = false;
+
+	m17_edit[0] = '\0';
+	if (ui_svc_m17_call_show(shown, &stored) && stored) {
+		strncpy(m17_edit, shown, sizeof m17_edit - 1u);
+		m17_edit[sizeof m17_edit - 1u] = '\0';
+	}
+	text_open(m17_edit, 9, SCR_M17_CALL);
+	text_done = m17_call_kept;
+}
 #endif
 
 static void text_enter(void)
@@ -2251,14 +2804,93 @@ static void text_append(char c)
 	text_buf[text_len] = 0;
 }
 
+#if CONFIG_M17
+// Callsign: A-Z, 0-9, - / . Fold a-z. A destination also allows a space inside.
+static bool text_m17_ok(char c)
+{
+	if (c >= 'a' && c <= 'z')
+		c = (char)(c - 'a' + 'A');
+	if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '/' || c == '.')
+		return true;
+	return text_profile == TEXT_PROFILE_M17_DST && c == ' ';
+}
+
+static char text_m17_fold(char c)
+{
+	return c >= 'a' && c <= 'z' ? (char)(c - 'a' + 'A') : c;
+}
+
+static bool text_m17_commit(void)
+{
+	for (uint8_t i = 0; i < text_len; i++) {
+		char c = text_m17_fold(text_buf[i]);
+		if (!text_m17_ok(c))
+			return false;
+		text_buf[i] = c;
+	}
+	return true;
+}
+
+static void text_m17_step(int dir)
+{
+	static const char alpha_call[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/.";
+	static const char alpha_dst[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/. ";
+	const char *alpha = text_profile == TEXT_PROFILE_M17_DST ? alpha_dst : alpha_call;
+	size_t n = strlen(alpha);
+
+	if (text_len == 0) {
+		text_append(alpha[0]);
+		return;
+	}
+	char c = text_m17_fold(text_buf[text_len - 1]);
+	const char *p = strchr(alpha, c);
+	if (p == NULL) {
+		text_buf[text_len - 1] = alpha[0];
+		return;
+	}
+	size_t i = (size_t)(p - alpha);
+	if (dir < 0 && i == 0) {
+		text_buf[--text_len] = 0;
+		return;
+	}
+	i = (i + (dir > 0 ? 1u : n - 1u)) % n;
+	text_buf[text_len - 1] = alpha[i];
+}
+
+// Insert c, or replace the last character. A character the profile refuses is left out and said so.
+static bool text_m17_take(char c, bool replace)
+{
+	c = text_m17_fold(c);
+	if (!text_m17_ok(c)) {
+		ui_toast(TR(M17_TOAST_CHAR, "Letters, digits and - / ."));
+		return false;
+	}
+	if (replace) {
+		if (text_len == 0)
+			return false;
+		text_buf[text_len - 1] = c;
+		return true;
+	}
+	text_append(c);
+	return true;
+}
+#endif
+
 static void text_draw(void)
 {
 	static const tr_id_t prefixes[TEXT_PREFIXES] = { TRN(LABEL_NAME, "Name"), TRN(WORD_MESSAGE, "Message"),
+		TRN(TEXT_TITLE_CALLSIGN, "Callsign"),
 #if CONFIG_SATELLITE_TLE
-		TRN(TEXT_TITLE_CALLSIGN, "Callsign"), TRN(SATELLITE_2, "Satellite") };
-#else
-		TRN(TEXT_TITLE_CALLSIGN, "Callsign") };
+		TRN(SATELLITE_2, "Satellite"),
 #endif
+#if CONFIG_M17
+		TRN(M17_LABEL_CALLSIGN, TEXT_ALT_OPEN "M17 callsign" TEXT_ALT_NEXT "M17 call" TEXT_ALT_CLOSE),
+		TRN(M17_LABEL_TALK_TO, "Talk to"),
+#if CONFIG_M17_PACKET
+		TRN(MSG_TITLE_TO, "To"),
+#endif
+#endif
+	};
 	static const char *const modes[TEXT_MODES] = { "ABC", "123", "abc" };
 #if CONFIG_SATELLITE_TLE
 	static const tr_id_t satellite_titles[2][TEXT_MODES] = {
@@ -2335,6 +2967,24 @@ static bool text_key_fn(const input_event_t *ev)
 		int8_t k = (int8_t)(ev->action - ACT_DIGIT_0);
 		// The AnyTone keypad prints + on 0 and the space on * (board.text_star_space): 0 starts at +
 		const char *set = k == 0 && board.text_star_space ? "+0#*" : keys[k];
+#if CONFIG_M17
+		if (text_profile != TEXT_PROFILE_FREE) {
+			if (text_mode == TEXT_DIGITS || ev->gesture == GESTURE_LONG) {
+				text_m17_take((char)('0' + k), false);
+				text_key = -1;
+			} else if (k == text_key && text_len > 0 && now - text_ms < TEXT_MULTI_MS) {
+				text_idx = (uint8_t)((text_idx + 1u) % text_cycle_len(set));
+				text_m17_take(text_char(set, text_idx), true);
+				text_key = k;
+			} else {
+				text_idx = 0;
+				text_key = text_m17_take(text_char(set, 0), false) ? k : -1;
+			}
+			text_ms = now;
+			ui_dirty();
+			return true;
+		}
+#endif
 		if (text_mode == TEXT_DIGITS || ev->gesture == GESTURE_LONG) {
 			text_append((char)('0' + k));	// 123, or a held digit: the digit itself
 			text_key = -1;
@@ -2354,6 +3004,14 @@ static bool text_key_fn(const input_event_t *ev)
 	int dir = ev->action == ACT_NAV_UP ? 1 : ev->action == ACT_NAV_DOWN ? -1 :
 		ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
 	if (dir != 0 && ev->gesture != GESTURE_UP) {
+#if CONFIG_M17
+		if (text_profile != TEXT_PROFILE_FREE) {
+			text_m17_step(dir);	// the allowed alphabet only; down from its first character deletes
+			text_key = -1;
+			ui_dirty();
+			return true;
+		}
+#endif
 		// Step the last character through the printable ones (the way in without a keypad); down past the space
 		// deletes it
 		if (text_len == 0) {
@@ -2399,8 +3057,28 @@ static bool text_key_fn(const input_event_t *ev)
 	}
 	if (ev->action == ACT_SELECT && press) {
 		if (!(board.caps & CAP_KEYPAD) && ev->gesture == GESTURE_PRESS) {
-			text_append(text_len > 0 ? text_buf[text_len - 1] : 'A');	// the next character, started as this one
+#if CONFIG_M17
+			if (text_profile != TEXT_PROFILE_FREE)
+				text_m17_take(text_len > 0 ? text_buf[text_len - 1] : 'A', false);
+			else
+#endif
+				text_append(text_len > 0 ? text_buf[text_len - 1] : 'A');	// the next character, started as this one
 		} else {
+#if CONFIG_M17
+			if (text_profile != TEXT_PROFILE_FREE && !text_m17_commit()) {
+				ui_toast(TR(M17_TOAST_CHAR, "Letters, digits and - / ."));
+				ui_dirty();
+				return true;
+			}
+			if (text_profile == TEXT_PROFILE_M17_DST) {
+				uint64_t dst;
+				if (!m17_dst_parse(text_buf, &dst)) {
+					ui_toast(TR(M17_TOAST_DST, "Not an M17 address"));
+					ui_dirty();
+					return true;
+				}
+			}
+#endif
 			if (text_target != text_buf)
 				strcpy(text_target, text_buf);
 			ui_pop();
@@ -2430,12 +3108,24 @@ static const ui_scr_def_t aprs_to_screen = {
 };
 #endif
 
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_M17_PACKET
 static const ui_scr_def_t message_text_screen = {
 	.name = "message-text", .flags = 0, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
 };
 #endif
+#if CONFIG_M17 && CONFIG_UI_SETTINGS
+static const ui_scr_def_t m17_call_screen = {
+	.name = "m17-callsign", .flags = 0, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
+};
+#endif
 
+#endif
+
+#if CONFIG_CHANNEL_LIST || CONFIG_M17
+static void sb_onoff(sbuf_t *b, bool on)
+{
+	sb_str(b, on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+}
 #endif
 
 #if CONFIG_CHANNEL_LIST
@@ -2627,7 +3317,7 @@ static const ui_scr_def_t chlist_screen = {
 // ======================= One channel's settings, edited in place (ui.md 2.1) =======================
 // Without CONFIG_CHANNEL_EDIT the rows are read only and OK goes to the channel
 
-enum { CE_NAME, CE_NUMBER, CE_MODE, CE_CODE, CE_RATE, CE_RX, CE_TX, CE_POWER, CE_RX_ONLY, CE_BW, CE_RX_TONE, CE_TX_TONE, CE_VOX,
+enum { CE_NAME, CE_NUMBER, CE_MODE, CE_CODE, CE_RATE, CE_M17_CAN, CE_M17_SQ, CE_M17_DST, CE_RX, CE_TX, CE_POWER, CE_RX_ONLY, CE_BW, CE_RX_TONE, CE_TX_TONE, CE_VOX,
        CE_BURST, CE_AES, CE_CC, CE_TS, CE_CONTACT, CE_LIST, CE_ID, CE_DMO, CE_BEEP, CE_ALIAS1, CE_ALIAS2, CE_TOT, CE_SCAN, CE_ECO,
        CE_ZONES, CE_GO, CE_SHARE, CE_SAVE, CE_SAVE_NEW, CE_COUNT, CE_NONE = 0xFF };
 
@@ -2636,12 +3326,19 @@ static uint16_t ced_num;		// its number, 0 = no such channel
 #if CONFIG_CHANNEL_EDIT
 static uint16_t ced_src;		// the stored channel it was read from (a copy's source), 0 = none (the VFO)
 #endif
-#if CONFIG_P25 || CONFIG_NXDN
-static ui_air_conv_t ced_air;		// a P25 or NXDN channel's own settings, read once on entry (the list redraws often)
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_M17
+static ui_air_conv_t ced_air;		// a P25, NXDN or M17 channel's own settings, read once on entry (the list redraws often)
 #if CONFIG_CHANNEL_EDIT
 static ui_air_conv_t ced_air_orig;	// as stored
 #endif
+#if CONFIG_M17
+static char ced_m17_text[M17_ADDR_CHARS_MAX + 1];	// Talk to, as text
+#if CONFIG_CHANNEL_EDIT
+static char ced_m17_text_orig[M17_ADDR_CHARS_MAX + 1];
+#endif
+#endif
 
+#if CONFIG_P25 || CONFIG_NXDN
 // A P25 or NXDN channel's settings where none are stored: the default NAC both ways; NXDN at 9600 bit/s on RAN 1
 static void ced_air_default(uint8_t mode)
 {
@@ -2661,6 +3358,7 @@ static void ced_air_default(uint8_t mode)
 #endif
 	(void)mode;
 }
+#endif
 #endif
 static bool ced_keys_available;
 static uint8_t ced_rows[CE_COUNT];
@@ -2713,7 +3411,7 @@ static const struct { uint8_t off, len, bit; } ced_fields[CE_ZONES] = {
 // The Mode row's steps, in the order OK goes through them (channel-modes.md 2.4): the plain modes, the air modes, then
 // a kind of its own (a trunked channel). Each is offered where it can run; the step back to the one the channel was
 // opened with restores it as stored (its system, its NAC or RAN), so a slip never costs a channel its mode
-enum { CED_FM, CED_DMR, CED_P25, CED_NXDN, CED_KIND, CED_STEPS };
+enum { CED_FM, CED_DMR, CED_P25, CED_NXDN, CED_M17, CED_KIND, CED_STEPS };
 
 static uint8_t ced_step_of(const channel_t *ch)
 {
@@ -2721,6 +3419,8 @@ static uint8_t ced_step_of(const channel_t *ch)
 		return CED_P25;
 	if (ced_is_nxdn(ch))
 		return CED_NXDN;
+	if (ced_is_m17(ch))
+		return CED_M17;
 	if (ch->kind != CODEPLUG_KIND_NONE)
 		return CED_KIND;
 	return CONFIG_DMR && ch->mode == RADIO_MODE_DMR ? CED_DMR : CED_FM;
@@ -2744,6 +3444,8 @@ static bool ced_step_ok(uint8_t s, bool listen)
 		return !listen && (orig || (!into && (feats() & UI_FEAT_P25) != 0));
 	case CED_NXDN:
 		return !listen && (orig || (!into && (feats() & UI_FEAT_NXDN) != 0));
+	case CED_M17:
+		return CONFIG_M17 && !listen && (orig || (!into && (feats() & UI_FEAT_M17) != 0));
 	default:
 		return !listen && orig;
 	}
@@ -2757,8 +3459,11 @@ static void ced_step_set(channel_t *c, uint8_t s)
 		c->kind = ced_orig.kind;
 		c->system = ced_orig.system;
 		c->mode = ced_orig.mode;
-#if CONFIG_P25 || CONFIG_NXDN
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_M17
 		ced_air = ced_air_orig;
+#endif
+#if CONFIG_M17
+		strcpy(ced_m17_text, ced_m17_text_orig);
 #endif
 		return;
 	}
@@ -2777,6 +3482,18 @@ static void ced_step_set(channel_t *c, uint8_t s)
 		c->kind = CODEPLUG_KIND_NXDN;
 		c->mode = RADIO_MODE_NXDN;
 		ced_air_default(RADIO_MODE_NXDN);
+	}
+#endif
+#if CONFIG_M17
+	if (s == CED_M17) {
+		c->kind = CODEPLUG_KIND_M17;
+		c->mode = RADIO_MODE_DMR;
+		c->system = 0xFFu;
+		c->bw = RADIO_BW_12K5;
+		ced_air.m17.can = 0;
+		ced_air.m17.can_squelch = true;
+		ced_air.m17.dst = M17_ADDR_BROADCAST;
+		strcpy(ced_m17_text, "ALL");
 	}
 #endif
 }
@@ -2826,6 +3543,20 @@ static bool ced_changed(uint8_t r)
 	if (r == CE_CODE || r == CE_RATE)
 		return ced_air_changed(r);
 #endif
+#if CONFIG_M17
+	if (r == CE_M17_CAN || r == CE_M17_SQ || r == CE_M17_DST) {
+		if (ced_step_of(&ced_ch) != ced_step_of(&ced_orig))
+			return true;
+		// CE_COUNT checks hidden rows too. The union holds M17 fields only for an M17 channel.
+		if (!ced_is_m17(&ced_ch))
+			return false;
+		if (r == CE_M17_CAN)
+			return ced_air.m17.can != ced_air_orig.m17.can;
+		if (r == CE_M17_SQ)
+			return ced_air.m17.can_squelch != ced_air_orig.m17.can_squelch;
+		return strcmp(ced_m17_text, ced_m17_text_orig) != 0;
+	}
+#endif
 	const uint8_t *a = (const uint8_t *)&ced_ch + ced_fields[r].off, *b = (const uint8_t *)&ced_orig + ced_fields[r].off;
 	// The Mode row shows the kind: a kind's channel made plain is a change also where the record's mode is the same
 	if (r == CE_MODE && (ced_ch.kind != ced_orig.kind || ced_ch.system != ced_orig.system))
@@ -2849,7 +3580,7 @@ static void ced_rx_band(channel_t *c)
 	c->rx_only = true;
 	c->tx_hz = c->rx_hz;
 	if (radio_listen_band(c->rx_hz)) {
-		if (ced_is_p25(c) || ced_is_nxdn(c)) {
+		if (ced_is_p25(c) || ced_is_nxdn(c) || ced_is_m17(c)) {
 			c->kind = CODEPLUG_KIND_NONE;
 			c->system = CODEPLUG_SYSTEM_NONE;
 		}
@@ -2878,6 +3609,10 @@ static void ced_from_view(void)
 }
 #endif
 
+#if CONFIG_M17
+static void ced_m17_show(const m17_chan_t *m);
+#endif
+
 // ced_air for ch: a stored channel's block, read at number (before a copy's rename: the tag is the source's name's); a
 // plain channel in P25 or NXDN, the radio's settings from its view
 static void ced_air_read(uint16_t number, const channel_t *ch)
@@ -2887,9 +3622,11 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 	ui_svc_next_aes_key(&first);
 	ced_keys_available = first.kind == CODEPLUG_KIND_DMR_AES;
 #endif
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_M17
 #if CONFIG_P25 || CONFIG_NXDN
 	const radio_view_t *v = ui_view();
 	bool here = ch->kind == CODEPLUG_KIND_NONE && (v->vfo ? number == 0 : v->channel_number == number);
+#endif
 	memset(&ced_air, 0, sizeof ced_air);
 #if CONFIG_P25
 	if (ced_is_p25(ch)) {
@@ -2918,8 +3655,22 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 		}
 	}
 #endif
+#if CONFIG_M17
+	strcpy(ced_m17_text, "ALL");
+	if (ced_is_m17(ch)) {
+		if (!m17_chan_load(number, ch, &ced_air.m17)) {
+			ced_air.m17.can = 0;
+			ced_air.m17.can_squelch = true;
+			ced_air.m17.dst = M17_ADDR_BROADCAST;
+		}
+		ced_m17_show(&ced_air.m17);
+	}
+#endif
 #if CONFIG_CHANNEL_EDIT
 	ced_air_orig = ced_air;
+#if CONFIG_M17
+	strcpy(ced_m17_text_orig, ced_m17_text);
+#endif
 #endif
 #else
 	(void)number;
@@ -2927,10 +3678,26 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 #endif
 }
 
+#if CONFIG_M17
+static void ced_m17_show(const m17_chan_t *m)
+{
+	uint8_t b[M17_ADDR_BYTES];
+	uint64_t v = m->dst;
+
+	for (int i = (int)M17_ADDR_BYTES - 1; i >= 0; i--) {
+		b[i] = (uint8_t)v;
+		v >>= 8;
+	}
+	if (!m17_addr_decode(b, ced_m17_text, sizeof ced_m17_text))
+		strcpy(ced_m17_text, "ALL");
+}
+#endif
+
 static void ced_build(void)
 {
 	bool listen = radio_listen_band(ced_ch.rx_hz);
-	bool p25 = ced_is_p25(&ced_ch), nxdn = ced_is_nxdn(&ced_ch), air = p25 || nxdn;
+	bool p25 = ced_is_p25(&ced_ch), nxdn = ced_is_nxdn(&ced_ch), m17 = ced_is_m17(&ced_ch);
+	bool air = p25 || nxdn || m17;
 	bool dmr = CONFIG_DMR && ced_ch.mode == RADIO_MODE_DMR && !listen && !air;
 	bool edit = CONFIG_CHANNEL_EDIT;
 	bool fresh = false, changed = false, into = false;
@@ -2950,8 +3717,11 @@ static void ced_build(void)
 		bool tone = r == CE_RX_TONE || r == CE_TX_TONE;
 		// P25 and NXDN: no sub-audio tones or width; of the digital rows the talk target and unit ID, P25's
 		// talkaround; the NAC or RAN, NXDN's rate
-		bool air_row = air && ((r == CE_CONTACT && CONFIG_DMR) || r == CE_ID || (r == CE_DMO && p25) ||
+		bool m17_row = m17 && !into && (r == CE_M17_CAN || r == CE_M17_SQ || r == CE_M17_DST);
+		bool air_row = (p25 || nxdn) && ((r == CE_CONTACT && CONFIG_DMR) || r == CE_ID || (r == CE_DMO && p25) ||
 				       (r == CE_CODE && !into) || (r == CE_RATE && nxdn && !into));
+		if ((r == CE_M17_CAN || r == CE_M17_SQ || r == CE_M17_DST) && !m17_row)
+			continue;
 		if (r == CE_CODE || r == CE_RATE ? !air_row : air && (fm_only || (dmr_only && !air_row)))
 			continue;
 		if (!air_row && ((fm_only && dmr) || (tone && listen) || (dmr_only && !dmr) || (r == CE_MODE && !CONFIG_DMR)))
@@ -3070,11 +3840,6 @@ static void sb_chinfo_zones(sbuf_t *b, uint16_t num)
 	sb_str(b, TEXT_ALT_CLOSE);
 }
 
-static void sb_onoff(sbuf_t *b, bool on)
-{
-	sb_str(b, on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
-}
-
 static void sb_ced_power(sbuf_t *b, int32_t level, uint32_t tx_hz)
 {
 	sb_str(b, level < 0 || level >= board.power_count ? TR(CHAN_VALUE_RADIO_DEFAULT, "Radio's") :
@@ -3142,8 +3907,10 @@ static void sb_ced_code(sbuf_t *b, const channel_t *ch, bool editing)
 
 static void chinfo_item(uint16_t i, ui_item_t *it)
 {
-	static const tr_id_t labels[CE_COUNT] = { TRN(LABEL_NAME, "Name"), TRN(CHAN_LABEL_NUMBER, "Number"),
-		TRN(LABEL_MODE, "Mode"), TRX(CHAN_LABEL_NAC, "NAC"), TRN(CHAN_LABEL_RATE, "Rate"), TRX(CHAN_LABEL_RX, "RX"), TRX(CHAN_LABEL_TX, "TX"), TRN(LABEL_POWER, "Power"),
+	static const tr_id_t labels[CE_COUNT] = { 		TRN(LABEL_NAME, "Name"), TRN(CHAN_LABEL_NUMBER, "Number"),
+		TRN(LABEL_MODE, "Mode"), TRX(CHAN_LABEL_NAC, "NAC"), TRN(CHAN_LABEL_RATE, "Rate"),
+		TRN(M17_LABEL_CAN, "CAN"), TRN(M17_LABEL_CAN_SQUELCH, "CAN squelch"), TRN(M17_LABEL_TALK_TO, "Talk to"),
+		TRX(CHAN_LABEL_RX, "RX"), TRX(CHAN_LABEL_TX, "TX"), TRN(LABEL_POWER, "Power"),
 		TRN(WORD_RX_ONLY, "RX only"), TRN(CHAN_LABEL_BANDWIDTH, "Bandwidth"),
 		TRN(CHAN_LABEL_RX_TONE, "RX CTCSS/DCS"), TRN(CHAN_LABEL_TX_TONE, "TX CTCSS/DCS"), TRX(WORD_VOX, "VOX"),
 		TRN(WORD_TONE_BURST, "Tone burst"), TRN(CHAN_AES_KEY, "AES key"), TRN(CHAN_LABEL_COLOR_CODE, "Color code"),
@@ -3216,6 +3983,32 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		sb_str(&b, ced_air.nxdn.rate9600 ? "9600 bit/s" : "4800 bit/s");
 #endif
 		break;
+#endif
+#if CONFIG_M17
+	case CE_M17_CAN:
+#if CONFIG_CHANNEL_EDIT
+		sb_u32(&b, editing && ced_edit == CE_M17_CAN ? (uint32_t)ced_val : ced_air.m17.can, 1);
+#else
+		sb_u32(&b, ced_air.m17.can, 1);
+#endif
+		break;
+	case CE_M17_SQ:
+		sb_onoff(&b, ced_air.m17.can_squelch);
+		break;
+	case CE_M17_DST:
+	{
+#if CONFIG_M17_CONTACTS
+		uint64_t dst;
+		char who[CODEPLUG_NAME_LEN + 1];
+		// a contact's name, else the callsign as typed; blank is broadcast
+		if (ced_m17_text[0] != '\0' && m17_dst_parse(ced_m17_text, &dst) && dst != M17_ADDR_BROADCAST) {
+			sb_str(&b, ui_m17_who(dst, who));
+			break;
+		}
+#endif
+		sb_str(&b, ced_m17_text[0] != '\0' ? ced_m17_text : "ALL");
+		break;
+	}
 #endif
 	case CE_RX:
 		sb_freq(&b, ch->rx_hz);
@@ -3365,7 +4158,8 @@ static const char *ced_problem(void)
 		return TR(CHAN_WHY_RX_ONLY_BAND_SET_FM, "Receive only band: set FM");
 	// The contact is whom PTT calls, so a channel that never transmits needs none
 	// (P25 and NXDN: none is talk group 1)
-	if (CONFIG_DMR && c->mode == RADIO_MODE_DMR && !c->rx_only && c->contact == 0 && !ced_is_p25(c) && !ced_is_nxdn(c))
+	if (CONFIG_DMR && c->mode == RADIO_MODE_DMR && !c->rx_only && c->contact == 0 && !ced_is_p25(c) &&
+	    !ced_is_nxdn(c) && !ced_is_m17(c))
 		return TR(CHAN_WHY_PICK_TX_CONTACT, "Pick a TX contact first");
 #if CONFIG_NXDN
 	// A DMR channel's own ID kept when the Mode row made it NXDN: past NXDN's range, as the ID row refuses it
@@ -3396,6 +4190,10 @@ static bool ced_write(uint16_t num, bool as_new)
 	// NXDN; unchanged, the tag is written as without the editor (a plain channel in P25 or NXDN takes the radio's
 	// settings, a copy its source's tag)
 	if ((ced_is_p25(&ced_ch) || ced_is_nxdn(&ced_ch)) && (ced_air_changed(CE_CODE) || ced_air_changed(CE_RATE)))
+		return ui_svc_write_channel_air(num, &ced_ch, ced_src, &ced_air);
+#endif
+#if CONFIG_M17
+	if (ced_is_m17(&ced_ch))
 		return ui_svc_write_channel_air(num, &ced_ch, ced_src, &ced_air);
 #endif
 	return ui_svc_write_channel(num, &ced_ch, ced_src);
@@ -3434,8 +4232,11 @@ static void ced_save(bool as_new)
 	ced_src = num;
 	ui_frame()->arg = num;
 	ced_orig = ced_ch;
-#if CONFIG_P25 || CONFIG_NXDN
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_M17
 	ced_air_orig = ced_air;
+#endif
+#if CONFIG_M17
+	strcpy(ced_m17_text_orig, ced_m17_text);
 #endif
 	sbuf_t b;
 	sb_init(&b, msg, sizeof msg);
@@ -3499,6 +4300,15 @@ static void ced_spin(int dir)
 		ced_len = 0;
 		ced_tone = tones_step(&ced_tone, dir);
 		break;
+#if CONFIG_M17
+	case CE_M17_CAN:
+		ced_val += dir;
+		if (ced_val < 0)
+			ced_val = 0;
+		if (ced_val > (int32_t)M17_CP_CAN_MAX)
+			ced_val = (int32_t)M17_CP_CAN_MAX;
+		break;
+#endif
 	default:
 		break;
 	}
@@ -3555,6 +4365,18 @@ static void ced_digit(char d)
 		ced_typed = true;
 		break;
 	}
+#if CONFIG_M17
+	case CE_M17_CAN:
+		if (!ced_typed)
+			v = d - '0';
+		if (v > (int32_t)M17_CP_CAN_MAX) {
+			ui_toast(TR(M17_TOAST_CAN, "CAN is 0 to 15"));
+			break;
+		}
+		ced_val = v;
+		ced_typed = true;
+		break;
+#endif
 	default:
 		break;
 	}
@@ -3639,6 +4461,15 @@ static void ced_commit(void)
 	case CE_CC:
 		c->color_code = (uint8_t)ced_val;
 		break;
+#if CONFIG_M17
+	case CE_M17_CAN:
+		if (ced_val > (int32_t)M17_CP_CAN_MAX) {
+			ui_toast(TR(M17_TOAST_CAN, "CAN is 0 to 15"));
+			return;
+		}
+		ced_air.m17.can = (uint8_t)ced_val;
+		break;
+#endif
 	case CE_TOT:
 		if (ced_val % CE_TOT_STEP != 0) {
 			ui_toast(TR(CHAN_TOAST_TIMEOUT_RANGE, "Not changed: 0 to 495, steps of 15"));
@@ -3663,6 +4494,32 @@ static void ced_commit(void)
 	}
 	ced_edit = CE_NONE;
 }
+
+#if CONFIG_M17 && CONFIG_CHANNEL_EDIT
+static void m17_dst_kept(void)
+{
+	uint64_t dst;
+
+	if (m17_dst_parse(ced_m17_text, &dst))
+		ced_air.m17.dst = dst;
+}
+
+static void m17_dst_open(void)
+{
+	text_open(ced_m17_text, M17_ADDR_CHARS_MAX, SCR_M17_CHAN_DST);
+	text_done = m17_dst_kept;
+}
+
+// The editor's Talk to row: the picker, which sets the working copy's destination
+static void m17_dst_pick(void)
+{
+	m17_pick_open(M17_PICK_EDITOR);
+}
+
+static const ui_scr_def_t m17_dst_screen = {
+	.name = "m17-channel-destination", .flags = 0, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
+};
+#endif
 
 static bool chinfo_key(const input_event_t *ev)
 {
@@ -3765,6 +4622,19 @@ static void chinfo_select(uint16_t i, bool hold)
 		ced_val = c->power < board.power_count ? c->power : board.power_count;
 		break;
 	case CE_RX_ONLY: c->rx_only = !c->rx_only; break;
+#if CONFIG_M17
+	case CE_M17_CAN:
+		ced_edit = r;
+		ced_val = ced_air.m17.can;
+		ced_typed = false;
+		break;
+	case CE_M17_SQ:
+		ced_air.m17.can_squelch = !ced_air.m17.can_squelch;
+		break;
+	case CE_M17_DST:
+		m17_dst_pick();
+		break;
+#endif
 	case CE_BW: c->bw = c->bw == RADIO_BW_25K ? RADIO_BW_12K5 : RADIO_BW_25K; break;
 	case CE_RX_TONE:
 	case CE_TX_TONE:
@@ -3928,6 +4798,12 @@ enum { CT_NAME, CT_ID, CT_TYPE, CT_TS, CT_SAVE, CT_COUNT, CT_NONE = 0xFF };
 
 static contact_t ct;			// the contact being made
 static uint8_t ct_edit = CT_NONE;	// the row whose editor is open (the ID)
+#if CONFIG_M17_CONTACTS
+static char ct_call[M17_ADDR_CHARS_MAX + 1];	// an M17 contact's callsign, as text
+#define CT_IS_M17	(ct.type == M17_CONTACT_TYPE)
+#else
+#define CT_IS_M17	false
+#endif
 // The ID being typed goes in the channel editor's ced_digits, ced_len and ced_val: the two editors are never open at
 // once, and RAM is short
 _Static_assert(CT_ID_DIGITS <= CE_DIGITS, "the ID's digits fit ced_digits");
@@ -3950,15 +4826,34 @@ void ui_new_contact(const ui_target_t *t)
 	ui_push(SCR_CONTACT_EDIT, 0);
 }
 
-static uint16_t ct_count(void) { return CT_COUNT; }
+#if CONFIG_M17_CONTACTS
+// A new M17 contact: from the Talk to picker's Save as contact. The name starts as the callsign
+void ui_new_m17_contact(uint64_t addr)
+{
+	memset(&ct, 0, sizeof ct);
+	ct.type = M17_CONTACT_TYPE;
+	ct.id = (uint32_t)(addr >> 16);
+	ct.id_lo = (uint16_t)addr;
+	char tmp[RADIO_M17_CALL_LEN];
+	str_copy(ct_call, sizeof ct_call, pk_text(addr, tmp));
+	str_copy(ct.name, sizeof ct.name, ct_call);
+	ct_edit = CT_NONE;
+	ui_push(SCR_CONTACT_EDIT, 0);
+}
+#endif
+
+// With an M17 contact there is no timeslot row: the rows after Type move up
+static uint16_t ct_count(void) { return CT_IS_M17 ? CT_COUNT - 1u : CT_COUNT; }
+static uint16_t ct_row_of(uint16_t i) { return CT_IS_M17 && i >= CT_TS ? (uint16_t)(i + 1u) : i; }
 
 static void ct_item(uint16_t i, ui_item_t *it)
 {
+	i = ct_row_of(i);
 	static const tr_id_t labels[CT_COUNT] = { TRN(LABEL_NAME, "Name"), TRX(CONTACT_LABEL_ID, "ID"),
 		TRN(CONTACT_LABEL_TYPE, "Type"), TRN(LABEL_TIMESLOT, "Timeslot"), TRN(ROW_SAVE, "Save") };
 	if (i >= CT_COUNT)
 		return;
-	str_copy(it->label, sizeof it->label, tr(labels[i]));
+	str_copy(it->label, sizeof it->label, i == CT_ID && CT_IS_M17 ? TR(TEXT_TITLE_CALLSIGN, "Callsign") : tr(labels[i]));
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 	switch (i) {
@@ -3966,7 +4861,11 @@ static void ct_item(uint16_t i, ui_item_t *it)
 		sb_str(&b, ct.name);
 		break;
 	case CT_ID:
-		if (ct_edit == CT_ID) {
+		if (CT_IS_M17) {
+#if CONFIG_M17_CONTACTS
+			sb_str(&b, ct_call);
+#endif
+		} else if (ct_edit == CT_ID) {
 			it->flags |= UI_ITEM_EDIT;
 			sb_str(&b, ced_digits);
 			sb_chr(&b, '_');
@@ -3975,7 +4874,7 @@ static void ct_item(uint16_t i, ui_item_t *it)
 		}
 		break;
 	case CT_TYPE:
-		sb_str(&b, ct.type == CONTACT_PRIVATE ? TR(VALUE_PRIVATE, "Private") :
+		sb_str(&b, CT_IS_M17 ? "M17" : ct.type == CONTACT_PRIVATE ? TR(VALUE_PRIVATE, "Private") :
 			TR(CONTACT_VALUE_TALKGROUP, "Talkgroup"));
 		break;
 	case CT_TS:
@@ -3995,6 +4894,7 @@ typedef struct {
 	bool group, dup_found;
 	uint16_t free;		// the first empty slot, 0 for none
 	contact_t *dup;
+	uint64_t addr;		// an M17 contact being made: its address (0 for a numeric one)
 } ct_scan_t;
 
 static bool ct_scan(uint16_t index, const contact_t *c, void *ctx)
@@ -4005,6 +4905,19 @@ static bool ct_scan(uint16_t index, const contact_t *c, void *ctx)
 			sc->free = index;
 		return true;
 	}
+	if (c->type & CONTACT_OF_KIND) {	// its slot is taken, and its octets are no ID
+#if CONFIG_M17_CONTACTS
+		uint64_t a;
+		if (sc->addr != 0 && m17_contact_addr(c, &a) && a == sc->addr) {
+			*sc->dup = *c;
+			sc->dup_found = true;
+			return false;
+		}
+#endif
+		return true;
+	}
+	if (sc->addr != 0)
+		return true;	// a numeric contact never repeats an M17 one
 	if (c->id == ct.id && (c->type != CONTACT_PRIVATE) == sc->group) {
 		*sc->dup = *c;
 		sc->dup_found = true;
@@ -4019,15 +4932,32 @@ static const char *ct_problem(uint16_t *slot)
 {
 	contact_t c;
 	bool group = ct.type != CONTACT_PRIVATE;
+	uint64_t addr = 0;
 	if (ct.name[0] == 0)
 		return TR(TOAST_NAME_FIRST, "Give it a name first");
-	if (ct.id == 0)
-		return TR(CONTACT_WHY_ID_FIRST, "Type its ID first");
-	if (!group && ct.id > CT_PRIVATE_MAX)
-		return TR(CONTACT_WHY_PRIVATE_ID_MAX, "Private IDs go up to 16776415");
-	if (group && ct.id > CT_GROUP_MAX)
-		return TR(CONTACT_WHY_TALKGROUP_MAX, "Talkgroups go up to 16777214");
-	ct_scan_t sc = { .group = group, .dup = &c };
+#if CONFIG_M17_CONTACTS
+	if (CT_IS_M17) {
+		if (ct_call[0] == '\0')
+			return TR(CONTACT_WHY_CALLSIGN_FIRST, "Type its callsign first");
+		if (!m17_dst_parse(ct_call, &addr))
+			return TR(M17_TOAST_DST, "Not an M17 address");
+		if (addr == M17_ADDR_BROADCAST)
+			return TR(CONTACT_WHY_NOT_ALL, "ALL can't be a contact");
+		if (!m17_contact_make(&c, ct.name, addr))
+			return TR(M17_TOAST_DST, "Not an M17 address");
+		ct.id = c.id;
+		ct.id_lo = c.id_lo;
+	} else
+#endif
+	{
+		if (ct.id == 0)
+			return TR(CONTACT_WHY_ID_FIRST, "Type its ID first");
+		if (!group && ct.id > CT_PRIVATE_MAX)
+			return TR(CONTACT_WHY_PRIVATE_ID_MAX, "Private IDs go up to 16776415");
+		if (group && ct.id > CT_GROUP_MAX)
+			return TR(CONTACT_WHY_TALKGROUP_MAX, "Talkgroups go up to 16777214");
+	}
+	ct_scan_t sc = { .group = group, .dup = &c, .addr = addr };
 	bool read = codeplug_contacts_each(ct_scan, &sc);
 	*slot = sc.free;
 	if (sc.dup_found) {
@@ -4060,10 +4990,11 @@ static void ct_save(void)
 	sb_str(&b, TR(CONTACT_TOAST_SAVED, "Saved contact "));
 	sb_str(&b, ct.name);
 	ui_pop();
-	if (ui_frame()->scr == SCR_ACTIONS && ui_target.id == ct.id && ui_target.group == (ct.type != CONTACT_PRIVATE)) {
+	if (!CT_IS_M17 && ui_frame()->scr == SCR_ACTIONS && ui_target.id == ct.id &&
+	    ui_target.group == (ct.type != CONTACT_PRIVATE)) {
 		ui_target.saved = true;		// the actions it came from: In contacts, under its new name
 		strcpy(ui_target.name, ct.name);
-	} else if (ui_frame()->scr != SCR_CONTACTS) {
+	} else if (ui_frame()->scr != SCR_CONTACTS && !(CT_IS_M17 && ui_frame()->scr == SCR_M17_TALK_TO)) {
 		ui_go_home();	// Find: its rows are the number's, not the contact (written by the storage job, later)
 	}	// Contacts lists it once the job has written it (the codeplug's change rebuilds the list)
 	ui_toast(toast_msg);
@@ -4075,17 +5006,37 @@ static void ct_select(uint16_t i, bool hold)
 		ct_save();
 		return;
 	}
+	i = ct_row_of(i);
 	switch (i) {
 	case CT_NAME:
 		ui_text_open(ct.name, CODEPLUG_NAME_LEN);
 		break;
 	case CT_ID:
+#if CONFIG_M17_CONTACTS
+		if (CT_IS_M17) {
+			text_open(ct_call, M17_ADDR_CHARS_MAX, SCR_M17_CHAN_DST);
+			text_prefix = TEXT_CALLSIGN;
+			break;
+		}
+#endif
 		ct_edit = CT_ID;
 		ced_len = 0;
 		ced_val = 0;
 		ced_digits[0] = 0;
 		break;
 	case CT_TYPE:
+#if CONFIG_M17_CONTACTS
+		// Talkgroup, private, then M17 where the radio runs it; the address starts again whichever way it goes
+		if (CT_IS_M17) {
+			ct.type = CONTACT_GROUP;
+			ct.id = ct.id_lo = 0;
+		} else if (ct.type == CONTACT_PRIVATE && (feats() & UI_FEAT_M17)) {
+			ct.type = M17_CONTACT_TYPE;
+			ct.id = ct.id_lo = 0;
+			ct.timeslot = 0;
+			ct_call[0] = '\0';
+		} else
+#endif
 		ct.type = ct.type == CONTACT_PRIVATE ? CONTACT_GROUP : CONTACT_PRIVATE;
 		break;
 	case CT_TS:
@@ -4938,6 +5889,9 @@ void ui_menus_save_failed(void)
 	zones_new_pending = false;	// nothing to focus
 #endif
 	my_text_row = MY_COUNT;		// the stored name shows again
+#if CONFIG_M17 && CONFIG_UI_SETTINGS
+	m17_pending = false;
+#endif
 #if CONFIG_DMR
 	dmr_id_saved = 0;
 #endif
@@ -6578,7 +7532,8 @@ static const ui_scr_def_t tools_screen = {
 
 typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
-	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// signaling tone steps, by sig_event_t
+	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE,	// signaling tone steps, by sig_event_t
+	SA_M17_CALL };
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -7032,8 +7987,12 @@ static const set_item_t s_keys[] = {
 };
 static const set_item_t s_my_radio[] = {
 	ACTION(TRN(SET_ROW_DMR_ID_AND_NAME, "DMR ID and name"), "callsign", SA_MY_RADIO),
-	// Also in Advanced, where users didn't look for it
+	// Also in Advanced, where users didn't look for it. The M17 row is after it so "down ok" still opens About
 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version release build date", SA_FIRMWARE),
+#if CONFIG_M17
+	ACTION(TRN(M17_LABEL_CALLSIGN, TEXT_ALT_OPEN "M17 callsign" TEXT_ALT_NEXT "M17 call" TEXT_ALT_CLOSE),
+		"m17 callsign", SA_M17_CALL),
+#endif
 };
 static const set_item_t s_advanced[] = {
 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version license authors", SA_FIRMWARE),
@@ -7517,9 +8476,14 @@ static bool mic_agc_on(void)
 // Why a setting can't be used on this radio or in this build (the row is dimmed and OK says it), NULL if it can
 static const char *set_why_not(const set_item_t *s)
 {
-	if (s->type == ST_ACTION)
+	if (s->type == ST_ACTION) {
+#if CONFIG_M17
+		if (s->id == SA_M17_CALL && !(feats() & UI_FEAT_M17))
+			return TR(M17_WHY_NOT_ON_RADIO, "M17: not on this radio");
+#endif
 		return s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE && !(CONFIG_BEEP && CONFIG_SIG_TONES) ?
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build") : NULL;
+	}
 	switch (s->id) {
 	case UI_SET_VOICE_PROMPTS:
 		return TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build");
@@ -7547,7 +8511,7 @@ static const char *set_why_not(const set_item_t *s)
 			feats() & UI_FEAT_EMERGENCY ? NULL :
 				TR(WHY_EMERGENCY_NOT_IN_BUILD, "Emergency: not in this build");
 	case UI_SET_MESSAGE_TONE:
-		return (feats() & UI_FEAT_SMS) || CONFIG_APRS_AFSK ? NULL :
+		return (feats() & (UI_FEAT_SMS | UI_FEAT_M17_PACKET)) || CONFIG_APRS_AFSK ? NULL :
 			TR(WHY_MESSAGES_NOT_IN_BUILD, "Messages: not in this build");
 	case UI_SET_MASTER_POWER:
 		return board.power_count > 1 ? NULL : TR(SET_WHY_ONE_POWER_LEVEL, "This radio has one power level");
@@ -7629,6 +8593,22 @@ static void group_item(uint16_t i, ui_item_t *it)
 	else if (s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE)
 		sc_summary(it->value, sizeof it->value, (uint8_t)(s->id - SA_SIG_BEGIN));
 #endif
+#if CONFIG_M17
+	else if (s->id == SA_M17_CALL) {
+		char call[10];
+		bool stored = false;
+		if (m17_pending && codeplug_kv_serial() == m17_kv_at) {
+			str_copy(it->value, sizeof it->value, m17_shown);
+			stored = true;	// what was just kept, including a clear, until the write lands
+		} else {
+			m17_pending = false;
+			if (ui_svc_m17_call_show(call, &stored))
+				str_copy(it->value, sizeof it->value, call);
+		}
+		if (!stored)
+			it->flags |= UI_ITEM_DIM;	// the radio-name fallback, still editable
+	}
+#endif
 	if (s->id == UI_SET_PRIVACY_KEY && s->type == ST_NUMBER && !edit && ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == 0)
 		strcpy(it->value, "-");
 	if (s->type == ST_NUMBER && s->id == UI_SET_MIC_GAIN && !edit && mic_agc_on())
@@ -7707,6 +8687,9 @@ static void group_select(uint16_t i, bool hold)
 		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
 		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
 		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
+#if CONFIG_M17
+		case SA_M17_CALL: m17_call_open(); break;
+#endif
 		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
 		case SA_LANGUAGE: ui_push(SCR_LANGUAGE, 0); break;
 #if CONFIG_SIG_TONES
@@ -8086,7 +9069,7 @@ static bool picker_target(uint16_t i, ui_target_t *t)
 static void picker_select(uint16_t i, bool hold)
 {
 	if (i > n_picks) {
-		ui_push(SCR_CONTACTS, 0);	// PTT, OK, hold OK and # work there as here
+		ui_push(SCR_CONTACTS, CONTACTS_NUMERIC);	// PTT, OK, hold OK and # work there as here
 		return;
 	}
 	if (i == n_picks) {
@@ -8115,6 +9098,466 @@ static const ui_scr_def_t picker_screen = {
 	.count = picker_count, .item = picker_item, .select = picker_select, .context = picker_context,
 	.target = picker_target, .enter = picker_enter, .title = picker_title,
 };
+
+#if CONFIG_M17
+// ---- The Talk to picker: the fixed rows, the M17 contacts, then Type a callsign ----
+// Raw rows: Default (Quick only), ALL, ECHO, INFO, UNLINK (the last three not for a message), a row for each contact slot
+// (empty unless the slot holds an M17 contact), then Type a callsign. Digits filter by name or callsign
+static const char *const m17_presets[] = { "ALL", "ECHO", "INFO", "UNLINK" };
+#define PK_HAS_SAVE	(CONFIG_M17_CONTACTS && CONFIG_CONTACT_EDIT)
+enum { PK_DEFAULT, PK_ALL, PK_ECHO, PK_INFO, PK_UNLINK, PK_FIRST,
+       PK_SLOTS = CONFIG_M17_CONTACTS ? CODEPLUG_CONTACTS_MAX : 0, PK_SAVE = PK_FIRST + PK_SLOTS,
+       PK_TYPE = PK_SAVE + (PK_HAS_SAVE ? 1 : 0) };
+static uint32_t m17_talk_generation;
+static uint64_t m17_talk_base;
+static uint64_t pk_dst;		// the destination in force: the row with it is marked and focused
+static uint8_t pk_mode;
+static char m17_talk_text[M17_ADDR_CHARS_MAX + 1];
+
+static void m17_talk_prepare(void);
+
+// The picker's state is set before the push: the list is built then, and Save as contact depends on it
+static void m17_pick_open(uint8_t mode)
+{
+	pk_mode = mode;
+	m17_talk_prepare();
+	ui_push(SCR_M17_TALK_TO, 0);
+}
+
+void ui_m17_pick_quick(void)
+{
+	m17_pick_open(M17_PICK_QUICK);
+}
+
+// A destination as text, "ALL" for broadcast
+static const char *pk_text(uint64_t dst, char out[RADIO_M17_CALL_LEN])
+{
+	if (dst == M17_ADDR_BROADCAST)
+		return "ALL";
+	return ui_m17_destination(dst, out);
+}
+
+#if CONFIG_M17_CONTACTS
+static bool pk_contact(const contact_t *c, uint64_t *addr)
+{
+	return c != NULL && m17_contact_addr(c, addr);
+}
+
+// "Name CALLSIGN", what digits match
+static void pk_label(const contact_t *c, uint64_t addr, char *buf, uint8_t len)
+{
+	char call[RADIO_M17_CALL_LEN];
+	sbuf_t b;
+	sb_init(&b, buf, len);
+	sb_str(&b, c->name);
+	sb_chr(&b, ' ');
+	sb_str(&b, pk_text(addr, call));
+}
+#endif
+
+static bool pk_fixed_shown(uint16_t raw)
+{
+	return raw == PK_ALL || (raw <= PK_UNLINK && pk_mode != M17_PICK_MESSAGE);
+}
+
+#if PK_HAS_SAVE
+// The destination in force was typed: not a fixed row, no contact has it. Save as contact is then offered
+static bool pk_save_ok(void)
+{
+	char name[CODEPLUG_NAME_LEN + 1];
+	uint64_t a;
+	if (pk_mode == M17_PICK_MESSAGE || pk_dst == M17_ADDR_BROADCAST || pk_dst == 0)
+		return false;
+	// The contact editor and, over it, a text entry must fit above the picker: a full stack replaces its newest screen,
+	// which would drop the editor under the picker (and, from the channel editor, its Discard question)
+	if (!ui_stack_room(2))
+		return false;
+	for (uint16_t raw = PK_ECHO; raw <= PK_UNLINK; raw++)
+		if (m17_dst_parse(m17_presets[raw - 1u], &a) && a == pk_dst)
+			return false;
+	return !ui_m17_contact_name(pk_dst, name);
+}
+#endif
+
+#if CONFIG_M17_CONTACTS
+static bool pk_raw_label(uint16_t raw, char *buf, uint8_t len)
+{
+#if PK_HAS_SAVE
+	if (raw == PK_SAVE) {
+		if (!pk_save_ok())
+			return false;
+		str_copy(buf, len, TR(ACT_ROW_SAVE_AS_CONTACT, "Save as contact"));
+		return true;
+	}
+#endif
+	if (raw == PK_DEFAULT) {
+		if (pk_mode != M17_PICK_QUICK)
+			return false;
+		str_copy(buf, len, TR(VALUE_DEFAULT, "Default"));
+	} else if (raw <= PK_UNLINK) {
+		if (!pk_fixed_shown(raw))
+			return false;
+		str_copy(buf, len, m17_presets[raw - 1u]);
+	} else if (raw == PK_TYPE) {
+		str_copy(buf, len, TR(M17_ROW_TYPE_CALLSIGN, "Type a callsign" GLYPH_ELLIPSIS));
+	} else {
+#if CONFIG_M17_CONTACTS
+		contact_t c;
+		uint64_t a;
+		if (raw >= PK_SAVE || !codeplug_kind_contact((uint16_t)(raw - PK_FIRST + 1u), M17_CONTACT_KIND, &c) ||
+		    !pk_contact(&c, &a))
+			return false;
+		pk_label(&c, a, buf, len);
+#else
+		return false;
+#endif
+	}
+	return true;
+}
+
+#if CONFIG_M17_CONTACTS
+typedef struct {
+	ui_raw_fn fn;
+	void *ctx;
+	bool stopped;
+} pk_rows_t;
+
+static bool pk_row(uint16_t index, const contact_t *c, void *p)
+{
+	pk_rows_t *r = p;
+	char label[40];
+	uint64_t a;
+	bool ok = pk_contact(c, &a);
+	if (ok)
+		pk_label(c, a, label, sizeof label);
+	r->stopped = !r->fn((uint16_t)(PK_FIRST + index - 1u), ok ? label : NULL, r->ctx);
+	return !r->stopped;
+}
+#endif
+
+static void pk_raw_each(ui_raw_fn fn, void *ctx, bool labels)
+{
+	(void)labels;
+	char label[40];
+	for (uint16_t raw = 0; raw < PK_FIRST; raw++) {
+		if (!fn(raw, pk_raw_label(raw, label, sizeof label) ? label : NULL, ctx))
+			return;
+	}
+#if CONFIG_M17_CONTACTS
+	pk_rows_t r = { .fn = fn, .ctx = ctx };
+	codeplug_contacts_each(pk_row, &r);
+	if (r.stopped)
+		return;
+#endif
+#if PK_HAS_SAVE
+	if (!fn(PK_SAVE, pk_raw_label(PK_SAVE, label, sizeof label) ? label : NULL, ctx))
+		return;
+#endif
+	fn(PK_TYPE, pk_raw_label(PK_TYPE, label, sizeof label) ? label : NULL, ctx);
+}
+
+static uint16_t pk_raw_count(void) { return PK_TYPE + 1u; }
+
+static const ui_filter_def_t pk_filter = { .raw_count = pk_raw_count, .raw_label = pk_raw_label, .raw_each = pk_raw_each };
+#endif
+
+// The raw row of list row i, and how many rows there are. Without contacts the list is only the rows that show
+#if !CONFIG_M17_CONTACTS
+static bool pk_visible(uint16_t raw)
+{
+	return raw == PK_DEFAULT ? pk_mode == M17_PICK_QUICK : raw <= PK_UNLINK ? pk_fixed_shown(raw) : raw == PK_TYPE;
+}
+#endif
+
+static uint16_t m17_talk_count(void)
+{
+#if CONFIG_M17_CONTACTS
+	return ui_filter_count();
+#else
+	uint16_t n = 0;
+	for (uint16_t raw = 0; raw <= PK_TYPE; raw++)
+		n = (uint16_t)(n + (pk_visible(raw) ? 1u : 0u));
+	return n;
+#endif
+}
+
+static uint16_t pk_at(uint16_t i)
+{
+#if CONFIG_M17_CONTACTS
+	return ui_filter_raw(i);
+#else
+	for (uint16_t raw = 0; raw <= PK_TYPE; raw++) {
+		if (pk_visible(raw) && i-- == 0)
+			return raw;
+	}
+	return PK_TYPE;
+#endif
+}
+
+// The raw row of the destination in force, set when the picker opens: a fixed row, a contact, Default (Quick, the
+// channel's own destination), else Type a callsign (the destination was typed). Marked, and where the picker opens
+static uint16_t pk_force;
+
+// The dot before the row of the destination in force. It is the row's key mark, so it shows on a row with no value
+// and on a 1-bit display, where a color change would not
+#define PK_MARK		GLYPH_DOT[0]
+
+static uint16_t pk_raw_in_force(void)
+{
+	for (uint16_t raw = PK_ALL; raw <= PK_UNLINK; raw++) {
+		uint64_t a;
+		if (pk_fixed_shown(raw) && m17_dst_parse(m17_presets[raw - 1u], &a) && a == pk_dst)
+			return raw;
+	}
+#if CONFIG_M17_CONTACTS
+	uint16_t slot = m17_contact_find(pk_dst, NULL);
+	if (slot != 0)
+		return (uint16_t)(PK_FIRST + slot - 1u);
+#endif
+	return pk_mode == M17_PICK_QUICK && pk_dst == m17_talk_base ? PK_DEFAULT : PK_TYPE;
+}
+
+static void m17_talk_prepare(void)
+{
+	const radio_m17_selected_t *sel = ui_m17_selected(ui_view());
+	m17_talk_generation = sel != NULL ? sel->generation : 0;
+	m17_talk_base = sel != NULL ? sel->base_dst : 0;
+	pk_dst = sel != NULL ? sel->effective_dst : M17_ADDR_BROADCAST;
+#if CONFIG_M17_PACKET
+	if (pk_mode == M17_PICK_MESSAGE)
+		pk_dst = m17_talk_base;
+#endif
+#if CONFIG_CHANNEL_EDIT
+	if (pk_mode == M17_PICK_EDITOR && !m17_dst_parse(ced_m17_text, &pk_dst))
+		pk_dst = M17_ADDR_BROADCAST;
+#endif
+	pk_force = pk_raw_in_force();
+}
+
+// Opens on the row of the destination in force, whichever row it is
+static void m17_talk_enter(void)
+{
+	for (uint16_t i = 0; i < m17_talk_count(); i++) {
+		if (pk_at(i) == pk_force) {
+			ui_frame()->focus = i;
+			return;
+		}
+	}
+}
+
+static void m17_talk_item(uint16_t i, ui_item_t *it)
+{
+	uint16_t raw = pk_at(i);
+	char name[CODEPLUG_NAME_LEN + 1];
+	if (raw == PK_DEFAULT) {
+		str_copy(it->label, sizeof it->label, TR(VALUE_DEFAULT, "Default"));
+		str_copy(it->value, sizeof it->value, ui_m17_who(m17_talk_base, name));
+		if (pk_force == PK_DEFAULT)
+			it->num = PK_MARK;
+	} else if (raw == PK_TYPE) {
+		str_copy(it->label, sizeof it->label, TR(M17_ROW_TYPE_CALLSIGN, "Type a callsign" GLYPH_ELLIPSIS));
+#if PK_HAS_SAVE
+	} else if (raw == PK_SAVE) {
+		char call[RADIO_M17_CALL_LEN];
+		str_copy(it->label, sizeof it->label, TR(ACT_ROW_SAVE_AS_CONTACT, "Save as contact"));
+		str_copy(it->value, sizeof it->value, pk_text(pk_dst, call));
+#endif
+	} else if (raw <= PK_UNLINK) {
+		str_copy(it->label, sizeof it->label, m17_presets[raw - 1u]);
+		if (pk_force == raw)
+			it->num = PK_MARK;
+	}
+#if CONFIG_M17_CONTACTS
+	else {
+		contact_t c;
+		uint64_t a;
+		if (codeplug_kind_contact((uint16_t)(raw - PK_FIRST + 1u), M17_CONTACT_KIND, &c) && pk_contact(&c, &a)) {
+			char call[RADIO_M17_CALL_LEN];
+			str_copy(it->label, sizeof it->label, c.name);
+			str_copy(it->value, sizeof it->value, pk_text(a, call));
+			if (a == pk_dst)
+				it->num = PK_MARK;
+		}
+	}
+#endif
+}
+
+static const radio_m17_selected_t *m17_talk_current(void)
+{
+	const radio_m17_selected_t *sel = ui_m17_selected(ui_view());
+	if (sel == NULL || sel->generation != m17_talk_generation) {
+		ui_toast(TR(M17_TOAST_CHANNEL_CHANGED, "Channel changed"));
+		return NULL;
+	}
+	return sel;
+}
+
+// CAN and its squelch use the same selection generation as Talk to. These screens cannot nest.
+static bool m17_can_is_squelch(void)
+{
+	return ui_frame()->scr == SCR_M17_CAN_SQUELCH;
+}
+
+static void m17_can_enter(void)
+{
+	const radio_m17_selected_t *sel = ui_m17_selected(ui_view());
+	m17_talk_generation = sel != NULL ? sel->generation : 0;
+	if (sel != NULL)
+		ui_frame()->focus = m17_can_is_squelch() ? sel->can_squelch : sel->can;
+}
+
+static uint16_t m17_can_count(void)
+{
+	return m17_can_is_squelch() ? 2 : RADIO_M17_CAN_MAX + 1;
+}
+
+static void m17_can_item(uint16_t i, ui_item_t *it)
+{
+	sbuf_t b;
+	sb_init(&b, it->label, sizeof it->label);
+	if (m17_can_is_squelch())
+		sb_onoff(&b, i != 0);
+	else
+		sb_u32(&b, i, 1);
+}
+
+static void m17_can_select(uint16_t i, bool hold)
+{
+	if (hold || m17_talk_current() == NULL)
+		return;
+	if (radio_req_m17_vfo_can(m17_talk_generation, m17_can_is_squelch(), (uint8_t)i))
+		ui_pop();
+	else
+		ui_toast(TR(MSG_M17_RESULT_BUSY, "Channel busy: try again"));
+}
+
+static const ui_scr_def_t m17_can_screen = {
+	.name = "m17-can", .flags = SF_LIST | SF_FIELD, .prefix = TRN(M17_LABEL_CAN, "CAN"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+	.count = m17_can_count, .item = m17_can_item, .select = m17_can_select, .enter = m17_can_enter,
+};
+
+static const ui_scr_def_t m17_can_squelch_screen = {
+	.name = "m17-can-squelch", .flags = SF_LIST | SF_FIELD, .prefix = TRN(M17_LABEL_CAN_SQUELCH, "CAN squelch"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+	.count = m17_can_count, .item = m17_can_item, .select = m17_can_select, .enter = m17_can_enter,
+};
+
+// Queue a temporary destination (0: back to the channel's own)
+static bool m17_talk_queue(uint64_t dst)
+{
+	if (m17_talk_current() == NULL)
+		return false;
+	if (!radio_req_m17_talk_to(m17_talk_generation, dst)) {
+		ui_toast(TR(M17_TOAST_TALK_TO_FAILED, "Couldn't queue Talk to"));
+		return false;
+	}
+	return true;
+}
+
+static void m17_talk_other_kept(void)
+{
+	uint64_t dst;
+	if (m17_dst_parse(m17_talk_text, &dst))
+		m17_talk_queue(dst);
+}
+
+// A destination chosen: Quick queues it, the editor and the message take it
+static void pk_choose(uint64_t dst, bool channel_default)
+{
+#if CONFIG_CHANNEL_EDIT || CONFIG_M17_PACKET
+	char tmp[RADIO_M17_CALL_LEN];
+#endif
+	if (pk_mode == M17_PICK_QUICK) {
+		if (!m17_talk_queue(channel_default ? 0 : dst))
+			return;
+#if CONFIG_CHANNEL_EDIT
+	} else if (pk_mode == M17_PICK_EDITOR) {
+		str_copy(ced_m17_text, sizeof ced_m17_text, pk_text(dst, tmp));
+		m17_dst_kept();
+#endif
+#if CONFIG_M17_PACKET
+	} else {
+		// broadcast is a blank To: the composer shows it as "All", as after a blank typed entry
+		str_copy(m17_dest_edit, sizeof m17_dest_edit, dst == M17_ADDR_BROADCAST ? "" : pk_text(dst, tmp));
+		ui_pop();
+		m17_dest_kept();
+		return;
+#endif
+	}
+	ui_pop();
+}
+
+static void m17_talk_select(uint16_t i, bool hold)
+{
+	if (hold)
+		return;
+	uint16_t raw = pk_at(i);
+	uint64_t a;
+	if (raw == PK_DEFAULT) {
+		pk_choose(0, true);
+	} else if (raw <= PK_UNLINK) {
+		if (m17_dst_parse(m17_presets[raw - 1u], &a))
+			pk_choose(a, false);
+#if PK_HAS_SAVE
+	} else if (raw == PK_SAVE) {
+		if (pk_save_ok())
+			ui_new_m17_contact(pk_dst);
+#endif
+	} else if (raw == PK_TYPE) {
+		const radio_m17_selected_t *sel = m17_talk_current();
+		if (pk_mode == M17_PICK_QUICK) {
+			if (sel == NULL)
+				return;
+			if (sel->effective_dst == M17_ADDR_BROADCAST)
+				m17_talk_text[0] = '\0';
+			else
+				ui_m17_destination(sel->effective_dst, m17_talk_text);
+		}
+		ui_pop();	// the text entry takes the picker's place: OK or Back returns to where it came from
+#if CONFIG_CHANNEL_EDIT
+		if (pk_mode == M17_PICK_EDITOR) {
+			m17_dst_open();
+			return;
+		}
+#endif
+#if CONFIG_M17_PACKET
+		if (pk_mode == M17_PICK_MESSAGE) {
+			m17_dest_text_open();
+			return;
+		}
+#endif
+		text_open(m17_talk_text, M17_ADDR_CHARS_MAX, SCR_M17_TALK_TO_OTHER);
+		text_done = m17_talk_other_kept;
+	}
+#if CONFIG_M17_CONTACTS
+	else {
+		contact_t c;
+		if (codeplug_kind_contact((uint16_t)(raw - PK_FIRST + 1u), M17_CONTACT_KIND, &c) && pk_contact(&c, &a))
+			pk_choose(a, false);
+	}
+#endif
+}
+
+static const ui_scr_def_t m17_talk_other_screen = {
+	.name = "m17-talk-to-other", .flags = SF_FIELD, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
+};
+
+#if CONFIG_M17_PACKET
+static const ui_scr_def_t m17_message_to_screen = {
+	.name = "m17-message-to", .flags = SF_FIELD, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
+};
+#endif
+
+static const ui_scr_def_t m17_talk_screen = {
+	.name = "m17-talk-to", .flags = SF_LIST | SF_FIELD | (CONFIG_M17_CONTACTS ? SF_FILTER : 0), .prefix = TRN(M17_LABEL_TALK_TO, "Talk to"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+	.count = m17_talk_count, .item = m17_talk_item, .select = m17_talk_select, .enter = m17_talk_enter,
+#if CONFIG_M17_CONTACTS
+	.filter = &pk_filter,
+#endif
+};
+#endif
 
 // ======================= Scan: what to do with the channel that stopped it =======================
 
@@ -8175,6 +9618,11 @@ static const ui_scr_def_t incoming_call_screen = {
 static const ui_scr_def_t emergency_screen = {
 	.name = "emergency", .flags = SF_FIELD, .key = ui_emergency_key, .draw = ui_emergency_draw,
 };
+#if CONFIG_THERMAL
+static const ui_scr_def_t overheat_screen = {
+	.name = "overheat", .flags = SF_FIELD, .key = ui_overheat_key, .draw = ui_overheat_draw,
+};
+#endif
 
 // ======================= Settings > Display > Language =======================
 // Every language a catalog exists for, each in its own name; one this image was built without is dimmed and says so
@@ -8269,6 +9717,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_INCOMING_CALL] = &incoming_call_screen,
 #endif
 	[SCR_DIAG] = &diag_screen, [SCR_EMERGENCY] = &emergency_screen, [SCR_SCAN] = &scan_screen,
+#if CONFIG_THERMAL
+	[SCR_OVERHEAT] = &overheat_screen,
+#endif
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
 	[SCR_ABOUT] = &about_screen,
@@ -8293,7 +9744,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_APRS_AFSK
 	[SCR_APRS_TO] = &aprs_to_screen,
 #endif
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_M17_PACKET
 	[SCR_MESSAGE_TEXT] = &message_text_screen,
 #endif
 #if CONFIG_CHANNEL_LIST
@@ -8319,6 +9770,21 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_SATELLITE_PASSES] = &ui_satellite_passes_screen,
 	[SCR_SATELLITE] = &ui_satellite_screen,
 	[SCR_SATELLITE_TEXT] = &satellite_text_screen,
+#endif
+#if CONFIG_M17 && CONFIG_UI_SETTINGS
+	[SCR_M17_CALL] = &m17_call_screen,
+#endif
+#if CONFIG_M17 && CONFIG_CHANNEL_EDIT
+	[SCR_M17_CHAN_DST] = &m17_dst_screen,
+#endif
+#if CONFIG_M17
+	[SCR_M17_TALK_TO] = &m17_talk_screen,
+	[SCR_M17_TALK_TO_OTHER] = &m17_talk_other_screen,
+	[SCR_M17_CAN] = &m17_can_screen,
+	[SCR_M17_CAN_SQUELCH] = &m17_can_squelch_screen,
+#if CONFIG_M17_PACKET
+	[SCR_M17_MESSAGE_TO] = &m17_message_to_screen,
+#endif
 #endif
 #if CONFIG_CRASH_SCREEN
 	[SCR_CRASH] = &crash_screen,

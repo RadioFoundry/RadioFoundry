@@ -49,6 +49,8 @@ byte, `AIR_SOFT_OUTER` (96) for a +3 symbol at the profile's deviation.
 | `sync[]` | the fixed patterns the mode puts on air, most useful first: symbols, length (8 to 24), errors tolerated, where the frame starts relative to the pattern, whether it is only at the start of a transmission |
 | `sync_every_syms` | the longest run of symbols between two 24-symbol patterns inside a transmission; 0 when none recurs |
 | `sync_any_syms` | the longest run between two patterns of any length (a mode whose recurring sync is shorter than 24 symbols); 0 = `sync_every_syms`. The soft modem holds its timing this long |
+| `sync_period_syms` | symbols from one sync to the next when every unit is that long; 0 when there is no fixed period. The soft modem may search only near those boundaries while locked |
+| `id` | which standard profile this is (`AIR_PROFILE_xxx` in `hal/hal_air.h`); 0 on a bench or host-built profile |
 | `idle` | four dibits a provider sends when a continuous transmission runs dry |
 
 ## 3. The provider (`hal_air_t`)
@@ -81,8 +83,14 @@ Events:
 | `AIR_EV_TX_STARTED` | the first queued symbol is on air, with its time |
 | `AIR_EV_TX_SPACE` | a chunk left the queue |
 | `AIR_EV_TX_UNDERRUN` | the queue ran dry before the last chunk: idle symbols went out |
-| `AIR_EV_TX_DONE` | the last chunk has left the air, or the abort is through; receiving again. Argument 1: the provider's path failed and ended the transmission early |
+| `AIR_EV_TX_DONE` | the provider stopped transmitting: the last chunk has left the air, the abort is through, or the provider's path failed and ended the transmission early; receiving again. `arg` gives the end reason (`air_tx_end_reason_t`; `AIR_TX_END_STALLED`: the path failed) |
 | `AIR_EV_SLOT` | TDMA: a slot boundary, with its counter and time |
+
+The provider reports `AIR_TX_END_DRAINED` (1) on a confirmed tail after the last chunk. An owner stop (abort,
+suspend, or close) reports `AIR_TX_END_ABORTED` (2) when it ends an active transmission. The transmit watchdog or a
+missed PA key reports `AIR_TX_END_STALLED` (3). The first stop sets the reason, and a missed key takes precedence
+over a later tail. Providers that supply no reason report `AIR_TX_END_UNKNOWN` (0). Close discards pending
+callbacks, and abort may simply drop chunks queued before key-up.
 
 A chunk starts wherever the provider's record does, never at a frame boundary. The framer finds the frames.
 
@@ -162,17 +170,35 @@ is higher).
 | Resampling | a polyphase interpolator (12 phases, 8 taps) to five samples per symbol |
 | Receive filter | an integrate and dump over one symbol for C4FM and square pulses, a shorter one otherwise. With `AIR_SOFTMODEM_NXDN_RX` (a board's `board.mk` sets it), a profile whose pulse carries the shaper (`air_profile_t.shaper`, NXDN) gets TS 1-A 3.5's filter instead: 31 taps over three symbols each side, a least-squares fit of root raised cosine 0.2 times `pi f T / sin(pi f T)`, which leaves the 3.4 pulse about 0.5% of a level of interference at 82% of the box's noise bandwidth |
 | Sync fit | the newest symbol-spaced samples are fitted to each pattern (level and offset, least squares). Where the error passes through a minimum under the limit, that sample is a symbol center; a parabola through the neighbors places it between samples |
-| Gate | the fit runs only where a pattern can be: per sample phase the modem keeps one bit per symbol (this sample was above the one a symbol before), and a pattern is fitted when the steps of four levels or more among its last 17 symbols are all there but one. Two missing steps put a fit over the limit whatever the rest does, so the gate changes no output; it removes the fit from all but a few percent of the samples of noise or data |
+| Step gate | per sample phase the modem keeps one bit per symbol (this sample was above the one a symbol before). A pattern can start its own fit when the steps of four levels or more among its last 17 symbols are all there but one |
 | Output | symbols leave from the far end of a delay line 26 symbols long, sampled on the latest sync's timing and scaled by its level and offset, so a sync is sampled on the timing it gave |
 | Two-sided sum | slope taps only. Three quarters of each symbol's value come from both halves of the integral, averaged: the sum up to the symbol, at a corner a 64th of the symbol rate (75 Hz at 4800 symbols a second), and the sum from it to 26 symbols ahead (the delay line holds them), taken off. The noise the integrator lifts below that corner, most of what a slope tap leaves, comes in from two independent halves, and the corner takes it; the signal adds up in both. The other quarter is the line's own sum: it keeps more of the signal's low end, and still holds a symbol whose look-ahead runs past the end of the signal. On recordings of a slope tap this halves the symbol errors |
 | Baseline | slope taps only. The integrator's leak is a high-pass near 20 Hz, which a run of one level sags through. Each symbol's distance from the level it is nearest is averaged over about 4 symbols and taken off the next, which also takes out the slow wander the integrator makes of noise at the bottom of the band. A symbol half a level or more past an outer level counts double: no symbol is sent there, so its distance is the baseline's own. Without that weight, a baseline one level off slices every inner symbol one level wrong at no distance, and the inner symbols hold it there |
-| Level | a tap of known scale starts at the profile's deviation. A tap of unknown scale follows the input's average magnitude until the first sync gives the level. The averages start fast and slow down; when a 16-sample average of the magnitude is off the slow one by half or double (a signal after an unmodulated carrier, which leaves the discriminator quiet), both start fast again |
+| Level | a tap of known scale starts at the profile's deviation. A tap of unknown scale follows the input's average magnitude until a sync gives the level, and the averages hold while that lock stands. They start fast and slow down. When a fast average of the magnitude is off the held one by half or double — a carrier after discriminator noise, or the carrier leaving — the lock is dropped and both averages start fast again. A chance sync must not keep the noise level across that step: the next sync would be fitted on a clipped or starved line. The fast average and the start are sized in symbols, not samples: about 10, rounded to a power of two samples when the receiver opens (16 samples at 8 kHz for 4800 symbols/s, 32 at 16 kHz, 128 at 48 kHz). While a sync's lock stands the average runs over twice that window (about 20 symbols): a run of inner symbols in a frame is not a step. A fixed 16 samples would be 1.6 symbols at 48 kHz, short enough for two inner symbols to read as a halving and drop the lock every frame |
 
-Between syncs the timing, level and offset hold. Two crystal clocks do not move a fifth of a symbol in a second, so
+An all-outer sync pattern with fewer than four large steps also needs an exact sign match relative to the
+tracked offset. The eight-symbol gate keeps that sign history for each phase and rebuilds it when a sync
+changes the offset or rescales the line. For a long all-outer pattern that passes the step gate, disjoint
+pairs of equal expected levels bound the least-squares error. The squared difference in each pair contributes
+at least half that amount to the error. If their total rules out a fit, the modem skips it. This matters on
+alternating preambles, which regularly pass the step-direction check. The samples on either side of a timing
+candidate still use the full fit to locate the peak.
+
+The earlier sign-gate measurements count search calls per second over 60 seconds of fixed-seed Gaussian noise at 300 counts RMS, with an
+8 kHz tap and unknown scale.
+
+| Profile | Step gate alone | With sign check |
+|---|---:|---:|
+| P25 | 2,164 | 2,164 |
+| NXDN 4800 | 1,233 | 1,233 |
+| NXDN 9600 | 2,518 | 2,518 |
+| M17 | 22,860 | 1,225 |
+
+Between syncs the timing and offset hold, and so does the level until the magnitude steps as the table says. Two crystal clocks do not move a fifth of a symbol in a second, so
 a mode whose syncs recur gets every frame on fresh timing. Chunks say `AIR_CHUNK_FREE_RUN` when no sync was seen
 within the profile's spacing, and `AIR_CHUNK_GAP` after a hole in the samples (the modem starts over).
 
-Cost: 3.3 KB of code and about 380 bytes of state, which the provider places. The transmit half is in section 6.2.
+Cost: 3.3 KB of code and about 400 bytes of state, which the provider places. The transmit half is in section 6.2.
 
 ### 6.1 A provider on a tap alone
 
@@ -200,7 +226,8 @@ steps, 64-bit products for the voice codecs), each in plain C and with a core's 
 | No 64-bit product, no divide, no `%` on a ring index | a library call or a divide instruction per sample on a core without a long multiply |
 | `int` or `unsigned` counters and indexes | a narrower one costs an extend on every step on some cores |
 | The input history written twice, a filter's length apart | the interpolator reads its samples as one run, so a core with paired 16 x 16 multiply-accumulates takes them two at a time |
-| The fit behind the gate | it was nine tenths of the work |
+| Fits restricted to patterns that pass their own gates | an alternating preamble can repeatedly pass the step gate for a long pattern |
+| Timing and phase increments held within each block | the interpolator keeps its phase without dividing at every sample |
 
 Measured on the `hrc7000` platform (no paired multiplies, no long multiply without its HI/LO unit) with an 8 kHz
 tap and the P25 profile, receiving noise: 8.5 % of the CPU (`rx_load`), against 33 % with the fit at every sample,
@@ -233,7 +260,7 @@ The table is built once per transmission.
 | Settle | `tx_settle_ms` (0: none): the profile's idle symbols go out that long before the first queued symbol, for a path whose deviation ramps up after key-up. `AIR_EV_TX_STARTED` gives the first queued symbol's time, after them |
 | Fill | each poll writes samples until the tap is 30 ms ahead of `now_us`. A queue that runs dry sends idle symbols once the tap is less than 8 ms ahead, with `AIR_EV_TX_UNDERRUN`. A poll that finds the tap behind its clock moves the time base on and reports an underrun |
 | End | after the last chunk, the transmitter's tail (the pulse's look-ahead), then `tx_stop` once `now_us` is `tx_delay_us` past the last sample's time; receive starts again and `AIR_EV_TX_DONE` follows |
-| Failure | `tx_failed` (NULL: never) true at a poll: the path stopped taking samples, so the carrier would go out unmodulated. The tap calls `tx_stop` at once, receive starts again and `AIR_EV_TX_DONE` follows with argument 1. The radio core switches the transmitter off and refuses PTT (`TXDENY_REFUSED`) until it is released. A chip provider (HR_C6000, HR_C7000) whose slot clock stalls ends the same way. Counted in `p25.tx_failed` and `nxdn.tx_failed` |
+| Failure | `tx_failed` (NULL: never) true at a poll: the path stopped taking samples, so the carrier would go out unmodulated. The tap calls `tx_stop` at once, receive starts again and `AIR_EV_TX_DONE` follows with `AIR_TX_END_STALLED`. The radio core switches the transmitter off and refuses PTT (`TXDENY_REFUSED`) until it is released. A chip provider (HR_C6000, HR_C7000) whose slot clock stalls ends the same way. Counted in `p25.tx_failed` and `nxdn.tx_failed`; M17 refuses PTT the same way |
 
 The board's `now_us` is the sample clock: a board whose output is taken in blocks by another processor counts the
 samples taken, so the tap's time follows what left, not what was written. `tx_delay_us` covers the way from that
@@ -252,7 +279,11 @@ Before `air_session_tx_go` only the radio core's task touches the transmit side,
 A mode that has nothing ready in `tx_fill` adds nothing and is asked again one chunk later; it must add something
 before the queue falls under the provider's lead, or the provider sends idle symbols and reports an underrun.
 
-Transmit states: idle, priming, on, ending (the last symbol is queued), done.
+Transmit states are idle, priming, on, ending (the last symbol is queued), and done.
+The session stores the provider's reason in `tx_end_reason` before publishing `AIR_TX_DONE` and keeps it through
+`air_session_tx_clear`. A fresh prime resets the reason to unknown. A refused start can set done with no provider
+event. The owner switches the board transmitter off for every done state. For packet success it must additionally
+require a confirmed drain, no underrun, and completion of the board's `tx_off()`.
 
 In the radio core each mode on the air interface fills one table of these steps (`radio_air_ops_t`,
 `core/radio/radio_air.h`: running, no TX, prepare, go, stop, abort, state, clear), so PTT, the time-out and the
@@ -267,6 +298,7 @@ version that can't carry the air modes' voice (`board_t.modem_version_unsupporte
 |---|---|
 | P25 Phase 1 conventional voice | written, host tested ([p25.md](p25.md)) |
 | NXDN conventional voice, 4800 and 9600 bit/s | written, host tested, in the radio core ([nxdn.md](nxdn.md) 6) |
+| M17 conventional (stream, packet, BERT) | frame codec written, host tested ([m17.md](m17.md)) |
 | A DMR engine on symbols | not written. The interface carries TDMA (slot length, slot events, the slot clock, per-slot transmit chunks, syncs inside the burst); today's DMR runs on the modem chip's own layer 2 |
 | 2-level modes | carried (the dibit map, the soft modem's fit) |
 | AFSK (APRS) | not a symbol mode: its tones ride the audio band. The sample taps can feed a demodulator for it; nothing uses them for that yet |
@@ -283,8 +315,10 @@ version that can't carry the air modes' voice (`board_t.modem_version_unsupporte
 |---|---|
 | `tests/host/fecTest.c` | the shared codes against the standard's matrices |
 | `tests/host/airFramerTest.c` | sync search, levels, head hook, pieces, history, coasting, transmit packing |
-| `tests/host/airSoftmodemTest.c` | the soft modem on a modeled tap: every tap phase, 8 to 48 kHz, scale and offset errors, noise, other pulse shapes, a P25 call end to end; the same output with the gate and with every sample fitted |
+| `tests/host/airRxWorkTest.c` | 256-sample receive workload ceilings, the M17 sign table, and text delivery at two deviations with or without the first preamble half |
+| `tests/host/airSoftmodemTest.c` | the soft modem on a modeled tap: every tap phase, 8 to 48 kHz, scale and offset errors, noise, other pulse shapes, a P25 call end to end, step gate equivalence, and a noise fit rate below 15% for each shipped profile |
 | `tests/host/airTapTest.c` | `air_tap` on a modeled slope tap at 16 kHz (band-limited, differentiated, offset, discriminator and tap noise): P25 and NXDN 4800 symbol error rates, P25 with a slope tap's wander under 150 Hz, a P25 call through the framer, the fit, open, close, restart, a hole in the samples, the lock, a tap of the wrong polarity. Transmit: a P25 stream received back without errors, event order and times, a delayed path (`tx_delay_us`), settling symbols (`tx_settle_ms`), a failing path (`tx_failed`), an underrun |
+| `tests/host/airSoftmodemLevelTest.c` | the soft modem with no level published: P25 and NXDN through a slope tap at 8, 16, 24 and 48 kHz, symbol errors and syncs found, and the fast average's window in symbols |
 | `tests/host/fxpTest.c` | the shared fixed-point kernels against wide arithmetic |
 | `tests/host/p25EngineTest.c` | the session under two P25 engines on made-up providers |
 | `tests/host/nxdnEngineTest.c` | the session under two NXDN engines; an NXDN call through the soft modem at 2400 symbols/s |

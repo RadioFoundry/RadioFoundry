@@ -11,6 +11,8 @@
 
 #include "p25/p25Voice.h"
 #include "dsp/miclimit.h"
+#include "mbe/mbe_est.h"
+#include "voiceLevel.h"
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -220,15 +222,19 @@ static void testMixerAndTx(void)
 	CHECK(!block(), "sound after the end");
 }
 
-// A vowel-like mic block: harmonics of 125 Hz (a 64-sample period), the phase running on from block to block
+// A vowel-like mic block: harmonics of 125 Hz (a 64-sample period), the phase running on from block to block. amp
+// is the level the encoder gets at the board's unity gain: the mic is that under the codec's input gain
+// (P25_VOICE_CODEC_DB)
 static int mic_n;
 static void mic_block(int16_t *mic, int amp)
 {
+	const double codec_x = miclimit_db_q8(P25_VOICE_CODEC_DB) / 256.0;
+
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++, mic_n++) {
 		double v = 0;
 		for (int h = 1; h <= 20; h++)
 			v += sin(2 * M_PI * h * mic_n / 64.0 + h * h * 0.3) / (1 + 0.2 * h);
-		mic[i] = (int16_t)(amp * v);
+		mic[i] = (int16_t)(amp * v / codec_x);
 	}
 }
 
@@ -251,6 +257,22 @@ static void tx_blocks(int n, int amp)
 	}
 }
 
+// The board keyed (p25VoiceTxKeyed): the key-up's MICLIMIT_KEYUP_BLOCKS silent blocks, their frames taken and
+// dropped, and the statistics cleared, so a test counts from the first live block
+static void keyup(void)
+{
+	int16_t mic[AUDIO_BLOCK_SAMPLES] = { 0 }, spk[AUDIO_BLOCK_SAMPLES];
+	uint8_t f[P25_IMBE_BYTES];
+
+	p25VoiceTxKeyed();
+	for (unsigned i = 0; i < MICLIMIT_KEYUP_BLOCKS; i++) {
+		p25VoiceAudioBlock(mic, spk, NULL);
+		while (hk->tx_voice(f, NULL))
+			;
+	}
+	p25VoiceResetStats();
+}
+
 static void testTransmit(void)
 {
 	static mbe_params_t pr;
@@ -265,6 +287,7 @@ static void testTransmit(void)
 	CHECK(running && starts == 1, "the transmission did not start the stream");
 	p25VoiceTx(true);
 	CHECK(starts == 1, "a second start");
+	keyup();
 	// The engine takes each frame as it is made: all of them arrive, and they say what the mic heard
 	imbe_state_reset(&st);
 	for (int i = 0; i < 30; i++) {
@@ -296,6 +319,7 @@ static void testTransmit(void)
 	CHECK(!hk->tx_voice(f, NULL), "a frame after the end");
 	p25VoiceTx(true);
 	CHECK(!hk->tx_voice(f, NULL), "a frame of the last transmission in a new one");
+	keyup();
 	// An all-zero mic (the route off) gives silence frames
 	{
 		int16_t mic[AUDIO_BLOCK_SAMPLES] = { 0 }, spk[AUDIO_BLOCK_SAMPLES];
@@ -317,6 +341,7 @@ static void testTransmit(void)
 	// The mic gain: 6 dB up doubles what the encoder sees
 	p25VoiceTx(false);
 	p25VoiceTx(true);
+	keyup();
 	mic_n = 0;
 	tx_blocks(2, 1000);
 	p25VoiceGetStats(&s);
@@ -324,12 +349,14 @@ static void testTransmit(void)
 	p25VoiceTx(false);
 	p25VoiceSetMicGainQ8(miclimit_db_q8(6));
 	p25VoiceTx(true);
+	keyup();
 	mic_n = 0;
 	tx_blocks(2, 1000);
 	p25VoiceGetStats(&s);
-	CHECK(unity > 1000 && s.tx_mic_peak >= 2 * unity - 16 && s.tx_mic_peak <= 2 * unity, "mic peak %u, with gain %u",
+	CHECK(unity > 1000 && s.tx_mic_peak >= 2 * unity * 0.99 && s.tx_mic_peak <= 2 * unity, "mic peak %u, with gain %u",
 	      (unsigned)unity, (unsigned)s.tx_mic_peak);
-	CHECK(s.tx_mic_low_q8 == miclimit_db_q8(6), "the limiter cut a quiet mic: lowest %u", (unsigned)s.tx_mic_low_q8);
+	CHECK(s.tx_mic_low_q8 == miclimit_add_db(miclimit_db_q8(6), P25_VOICE_CODEC_DB),
+	      "the limiter cut a quiet mic: lowest %u", (unsigned)s.tx_mic_low_q8);
 	p25VoiceSetMicGainQ8(MICLIMIT_UNITY);
 	p25VoiceTx(false);
 	// Reception after it: a call plays as before (the decoder starts over)
@@ -361,6 +388,7 @@ static double loopback_rms(uint16_t q8, int amp, p25_voice_stats_t *tx)
 	begin();
 	p25VoiceSetMicGainQ8(q8);
 	p25VoiceTx(true);
+	keyup();
 	mic_n = 0;
 	loop_spk_peak = 0;
 	for (int i = 0; i < LOOP_BLOCKS; i++) {
@@ -411,12 +439,13 @@ static void testMicGainLimiter(void)
 	double quiet = loopback_rms(MICLIMIT_UNITY, 500, &s);
 	uint32_t quiet_peak = s.tx_mic_peak;
 	CHECK(quiet > 50, "the quiet voice decoded silent: rms %.1f", quiet);
-	CHECK(s.tx_mic_low_q8 == MICLIMIT_UNITY, "unity: lowest gain %u", (unsigned)s.tx_mic_low_q8);
+	CHECK(s.tx_mic_low_q8 == miclimit_db_q8(P25_VOICE_CODEC_DB), "unity: lowest gain %u", (unsigned)s.tx_mic_low_q8);
 
 	double lifted = loopback_rms(g12, 500, &s);
 	double db = 20 * log10(lifted / quiet);
 	CHECK(db > 11 && db < 13, "12 dB of gain came out as %.1f dB (rms %.1f against %.1f)", db, lifted, quiet);
-	CHECK(s.tx_mic_low_q8 == g12, "the limiter cut a quiet voice: lowest %u of %u", (unsigned)s.tx_mic_low_q8, g12);
+	CHECK(s.tx_mic_low_q8 == miclimit_add_db(g12, P25_VOICE_CODEC_DB), "the limiter cut a quiet voice: lowest %u",
+	      (unsigned)s.tx_mic_low_q8);
 	CHECK(s.tx_mic_peak > 3 * quiet_peak && s.tx_mic_peak <= MICLIMIT_CEILING, "lifted peak %u, unity %u",
 	      (unsigned)s.tx_mic_peak, (unsigned)quiet_peak);
 
@@ -427,7 +456,7 @@ static void testMicGainLimiter(void)
 	double held = loopback_rms(g12, 7000, &s);
 	CHECK(s.tx_mic_peak <= MICLIMIT_CEILING && s.tx_mic_peak > MICLIMIT_CEILING - 2000, "loud at +12 dB: peak %u",
 	      (unsigned)s.tx_mic_peak);
-	CHECK(s.tx_mic_low_q8 < g12 && miclimit_q8_db((uint16_t)s.tx_mic_low_q8) <= 2, "the limiter's lowest gain %d dB",
+	CHECK(miclimit_q8_db((uint16_t)s.tx_mic_low_q8) <= 2 + P25_VOICE_CODEC_DB, "the limiter's lowest gain %d dB",
 	      miclimit_q8_db((uint16_t)s.tx_mic_low_q8));
 	db = 20 * log10(held / loud);
 	// Held to the 1-2 dB its peak allows, not the 12 asked for, and not pumped down below unity
@@ -463,6 +492,124 @@ static void testRouteTakeover(void)
 	p25VoiceEnd();
 }
 
+// Key-up on a board whose mic route steps when it keys and then stands on an offset (2749 on one radio, a 20k step):
+// the blocks before p25VoiceTxKeyed and MICLIMIT_KEYUP_BLOCKS after it go to the encoder as silence, and the high-pass,
+// seeded on the first live block, keeps the offset off the limiter, which holds the set gain from the first live block
+static void testKeyupOffset(void)
+{
+	const uint16_t set = miclimit_add_db(miclimit_db_q8(12), P25_VOICE_CODEC_DB);
+	int16_t mic[AUDIO_BLOCK_SAMPLES], spk[AUDIO_BLOCK_SAMPLES];
+	uint8_t f[P25_IMBE_BYTES];
+	p25_voice_stats_t s;
+	int silent = 0, live = 0;
+
+	begin();
+	p25VoiceSetMicGainQ8(miclimit_db_q8(12));
+	p25VoiceTx(true);
+	for (int b = 0; b < 4 + (int)MICLIMIT_KEYUP_BLOCKS + 30; b++) {
+		if (b == 4)
+			p25VoiceTxKeyed();
+		mic_block(mic, 300);
+		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			int off = b < 4 ? (i < 97 ? 0 : 20000) : b == 4 ? 20000 + (2749 - 20000) * i / AUDIO_BLOCK_SAMPLES : 2749;
+			mic[i] = (int16_t)(mic[i] + off);
+		}
+		p25VoiceAudioBlock(mic, spk, NULL);
+		while (hk->tx_voice(f, NULL)) {
+			if (memcmp(f, imbe_silence, sizeof f) == 0)
+				silent++;
+			else
+				live++;
+		}
+		if (b == 3 + (int)MICLIMIT_KEYUP_BLOCKS) {
+			p25VoiceGetStats(&s);
+			CHECK(s.tx_mic_peak == 0 && silent == b + 1 && live == 0, "the key-up reached the encoder: peak %u, "
+			      "%d silent", (unsigned)s.tx_mic_peak, silent);
+		}
+	}
+	p25VoiceGetStats(&s);
+	CHECK(s.tx_mic_low_q8 == set, "the limiter cut to %d dB", miclimit_q8_db((uint16_t)s.tx_mic_low_q8));
+	CHECK(live >= 28 && s.tx_mic_peak < MICLIMIT_CEILING / 2, "%d live frames, peak %u", live,
+	      (unsigned)s.tx_mic_peak);
+	p25VoiceTx(false);
+	p25VoiceSetMicGainQ8(MICLIMIT_UNITY);
+	p25VoiceEnd();
+}
+
+// ── The level against DMR's (voiceLevel.h) ──
+#define LEVEL_FRAMES	128
+static int16_t speech[LEVEL_FRAMES * AUDIO_BLOCK_SAMPLES];
+static uint8_t level_frames[LEVEL_FRAMES][P25_IMBE_BYTES];
+
+// The test speech at in_db dBFS through the transmit path with the board's gain (as radio_set_mic_gain sets it) and
+// the frames through the full-rate decoder: the decoded level less the input and the board's gain. The peaks out
+static double level_lift(double in_db, int board_db, int *peak, uint32_t *enc_peak)
+{
+	static int16_t pcm[LEVEL_FRAMES * AUDIO_BLOCK_SAMPLES];
+	static imbe_dec_state_t ds;
+	static mbe_params_t dp;
+	static mbe_state_t ms;
+	static mbe_frame_t prev, cur;
+	static int32_t dbuf[MBE_BUF_WORDS];
+	imbe_mem_t d = { &ds, &dp, { &ms, &prev, &cur, dbuf } };
+	int n = voice_load(VOICE_PCM, 1.0, speech, LEVEL_FRAMES), got = 0;
+	double scale = pow(10, (in_db - voice_speech_dbfs(speech, (long)n * AUDIO_BLOCK_SAMPLES)) / 20);
+	p25_voice_stats_t s;
+
+	CHECK(n >= 100, "test speech: %d frames", n);
+	voice_load(VOICE_PCM, scale, speech, LEVEL_FRAMES);
+	begin();
+	p25VoiceSetMicGainQ8(miclimit_db_q8(board_db));
+	p25VoiceTx(true);
+	keyup();
+	for (int f = 0; f < n; f++) {
+		int16_t spk[AUDIO_BLOCK_SAMPLES];
+
+		p25VoiceAudioBlock(speech + f * AUDIO_BLOCK_SAMPLES, spk, NULL);
+		while (got < LEVEL_FRAMES && hk->tx_voice(level_frames[got], NULL))
+			got++;
+	}
+	p25VoiceGetStats(&s);
+	*enc_peak = s.tx_mic_peak;
+	p25VoiceTx(false);
+	p25VoiceSetMicGainQ8(MICLIMIT_UNITY);
+	p25VoiceEnd();
+	CHECK(got == n, "frames taken %d of %d", got, n);
+	imbe_dec_init(&d);
+	for (int f = 0; f < got; f++)
+		imbe_dec_frame(&d, level_frames[f], 0, pcm + f * AUDIO_BLOCK_SAMPLES);
+	*peak = voice_peak(pcm, (long)got * AUDIO_BLOCK_SAMPLES);
+	return voice_speech_dbfs(pcm, (long)got * AUDIO_BLOCK_SAMPLES) - in_db - board_db;
+}
+
+// P25 against DMR, as M17's (m17VoiceHpfTest): a quiet mic on a board without gain, one lifted 12 and 24 dB, and a
+// loud one the limiter holds at its ceiling. The lift is the codec's input gain (p25Voice.h) plus what the full-rate
+// codec adds, and lands on AMBE+2's
+static void testLevel(void)
+{
+	static const struct { double in_db; int board_db; bool held; } cases[] = {
+		{ -47, 0, false }, { -45, 12, false }, { -58, 24, false }, { -35, 24, true },
+	};
+
+	for (unsigned k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+		int peak;
+		uint32_t enc_peak;
+		double lift = level_lift(cases[k].in_db, cases[k].board_db, &peak, &enc_peak);
+
+		printf("# level: speech %.0f dBFS, board %+d dB: decoded %+.1f dB over input and board gain (target %+.1f), "
+		       "peak %d, encoder's peak %u\n", cases[k].in_db, cases[k].board_db, lift,
+		       VOICE_LEVEL_AMBE2_DB + VOICE_LEVEL_P25_OVER_DMR_DB, peak,
+		       (unsigned)enc_peak);
+		CHECK(enc_peak <= MICLIMIT_CEILING, "case %u: the encoder got %u, over the ceiling", k, (unsigned)enc_peak);
+		if (!cases[k].held) {
+			CHECK(peak <= VOICE_LEVEL_PEAK_MAX, "case %u: decoded peak %d is over -1 dBFS", k, peak);
+			CHECK(fabs(lift - VOICE_LEVEL_AMBE2_DB - VOICE_LEVEL_P25_OVER_DMR_DB) <= VOICE_LEVEL_TOL_DB,
+			      "case %u: P25 decodes %+.1f dB over its input and gain, target %+.1f", k, lift,
+			      VOICE_LEVEL_AMBE2_DB + VOICE_LEVEL_P25_OVER_DMR_DB);
+		}
+	}
+}
+
 int main(void)
 {
 	p25VoiceInit(&audio);
@@ -475,6 +622,8 @@ int main(void)
 	testMicGainLimiter();
 	testSpkVoiceGain();
 	testRouteTakeover();
+	testKeyupOffset();
+	testLevel();
 	printf("p25VoiceTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

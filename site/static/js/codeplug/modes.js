@@ -11,6 +11,7 @@ import { t3Kind, t3System } from "./mode_t3.js";
 import { p25Kind, p25TrunkKind, p25System } from "./mode_p25.js";
 import { aesKind, aesSystem } from "./mode_aes.js";
 import { nxdnKind, nxdnSystem } from "./mode_nxdn.js";
+import { m17Kind } from "./mode_m17.js";
 
 // id, the C token, the short name the radio shows, the feature that runs it, its module
 export const KINDS = [
@@ -19,6 +20,7 @@ export const KINDS = [
 	{ id: 3, token: "P25_TRUNK", short: "P25T", feature: "P25_TRUNK", module: p25TrunkKind },
 	{ id: 4, token: "NXDN", short: "NXDN", feature: "NXDN", module: nxdnKind },
 	{ id: 5, token: "DMR_AES", short: "AES", feature: "DMR_AES", module: aesKind },
+	{ id: 6, token: "M17", short: "M17", feature: "M17", module: m17Kind },
 ];
 
 export const SYSTEM_TYPES = [
@@ -52,6 +54,9 @@ export function offeredTypes(m, features) {
 	return SYSTEM_TYPES.filter((s) => have.includes(s.feature) || kinds.some((k) => k.module.systemType === s.id) ||
 		(m.systems ?? []).some((x) => x.type === s.id));
 }
+
+// Whether a radio's features name a token (null features: no radio to ask)
+export const radioHas = (features, token) => features == null || featureList(features).includes(token);
 
 // Whether a radio with these features runs a kind (null features: no radio to ask)
 export const radioRuns = (features, id) => features == null || featureList(features).includes(kindRow(id)?.feature);

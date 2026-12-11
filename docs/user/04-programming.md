@@ -80,7 +80,7 @@ TFTP ([USB network](15-usb-network.md#programming-over-the-network)).
 | Radio | DMR ID, radio name (callsign), boot text, group and private call hang times, ARS server, IP gateway |
 | Channels | Every channel. The pencil button opens the full form: FM, DMR, scan and power, location, single frequency repeater |
 | Zones | Zones and their channels |
-| Contacts | Talkgroups and private-call contacts |
+| Contacts | Talkgroups and private-call contacts, and M17 contacts (a name and a callsign, [M17](24-m17.md#m17-contacts)) |
 | RX Group Lists | The talkgroups each channel listens to |
 | DTMF Contacts, APRS | DTMF contacts and APRS configurations |
 | Systems | Trunked systems and the identity of other digital modes: sites, control channels, channel plans and keys. Shown when the radio reports such a mode, or the codeplug has one ([below](#digital-modes-and-systems)) |
@@ -220,6 +220,19 @@ plan entry the radio uses the plan the control channel sends.
 **P25 trunked channel:** pick the **System** and the talk group (**TX contact**). **Follow every group of the system**
 follows calls to every talk group, not just the channel's. **Fallback channel** is kept in the codeplug; the radio
 doesn't use it yet and keeps hunting for a control channel. A trunked channel has no frequencies of its own.
+
+### M17
+
+Pick **M17** in the channel form's **Mode**. **Talk to** sets the destination in place of a contact.
+
+| Field | Meaning |
+|---|---|
+| CAN | Channel access number to send, 0–15. Blank uses 0. |
+| Play only this CAN | Filter received speech and packet data by the channel's CAN. Clear the setting to accept every CAN. |
+| Talk to | A callsign or reflector, up to 9 characters from A–Z, 0–9, `-`, `/` and `.`, with spaces allowed inside. Blank or `ALL` calls everyone. |
+
+A new M17 channel starts at CAN 0, with squelch on and a broadcast destination. Set your **M17 callsign** on the
+**Radio** tab. For on-radio editing, callsign fallback, and temporary destinations, see [M17](24-m17.md).
 
 ### Files
 

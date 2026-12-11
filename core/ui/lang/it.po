@@ -177,6 +177,41 @@ msgctxt "MSG_BANNER_NOT_DELIVERED"
 msgid "Not delivered: send again"
 msgstr "Non consegnato: invia ancora"
 
+#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_ALL"
+msgid "All"
+msgstr "Tutti"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "MSG_M17_RESULT_BUSY"
+msgid "Channel busy: try again"
+msgstr "Canale occupato: riprova"
+
+#: core/ui/ui_app.c
+msgctxt "MSG_M17_RESULT_REFUSED"
+msgid "Radio refused the message"
+msgstr "La radio ha rifiutato il messaggio"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "M17_TOAST_CHANNEL_CHANGED"
+msgid "Channel changed"
+msgstr "Canale cambiato"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "M17_DENY_CALLSIGN"
+msgid "M17: set your callsign"
+msgstr "M17: imposta il nominativo"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "M17_DENY_RX_ONLY"
+msgid "M17: receive only"
+msgstr "M17: solo ricezione"
+
+#: core/ui/ui_app.c
+msgctxt "MSG_M17_RESULT_FAILED"
+msgid "Message was not sent"
+msgstr "Il messaggio non è stato inviato"
+
 #: core/ui/ui_app.c
 msgctxt "ALERT_BANNER_FROM"
 msgid "Call alert from "
@@ -748,6 +783,11 @@ msgid "%: charge soon"
 msgstr "%: ricarica presto"
 
 #: core/ui/ui_app.c
+msgctxt "HEAT_BANNER_TOO_HOT"
+msgid "Radio too hot: let it cool"
+msgstr "Radio troppo calda: lasciala raffreddare"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_BACK_ON"
 msgid "Back on "
 msgstr "Di nuovo su "
@@ -1082,7 +1122,7 @@ msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "Pacchetti"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK scegli  Indietro"
@@ -1753,6 +1793,16 @@ msgid "OK send  Back"
 msgstr "OK invia  Indietro"
 
 #: core/ui/ui_menus.c
+msgctxt "M17_TOAST_CONTACT_M17_ONLY"
+msgid "M17 contact: M17 channels only"
+msgstr "Contatto M17: solo canali M17"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_TOAST_TALK_TO_FAILED"
+msgid "Couldn't queue Talk to"
+msgstr "Impossibile impostare la destinazione"
+
+#: core/ui/ui_menus.c
 msgctxt "VALUE_NO_NAME"
 msgid "(no name)"
 msgstr "(senza nome)"
@@ -1786,6 +1836,11 @@ msgstr "Contatti: non in questa build"
 msgctxt "MSG_ROW_NEW_APRS"
 msgid "New APRS message"
 msgstr "Nuovo messaggio APRS"
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_ROW_NEW_M17"
+msgid "New M17 message"
+msgstr "Nuovo messaggio M17"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_HINT_LIST"
@@ -1841,6 +1896,11 @@ msgstr "Da "
 msgctxt "MSG_BODY_TO"
 msgid "To "
 msgstr "A "
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_M17_BODY_STORED_CUT"
+msgid "[Stored text truncated]"
+msgstr "[Testo salvato troncato]"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_OK_CHOOSE_MORE_BACK"
@@ -2133,9 +2193,34 @@ msgid "Empty zone"
 msgstr "Zona vuota"
 
 #: core/ui/ui_menus.c
+msgctxt "MSG_M17_TOAST_UNAVAILABLE"
+msgid "M17 message: not available"
+msgstr "Messaggio M17: non disponibile"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "DENY_WHY_RX_ONLY"
+msgid "This channel is RX only"
+msgstr "Questo canale è solo RX"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_TOAST_DST"
+msgid "Not an M17 address"
+msgstr "Non è un indirizzo M17"
+
+#: core/ui/ui_menus.c
+msgctxt "TOAST_SAVED"
+msgid "Saved"
+msgstr "Salvato"
+
+#: core/ui/ui_menus.c
 msgctxt "TEXT_TOAST_FULL"
 msgid "That's the most it can hold"
 msgstr "Non ne entrano di più"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_TOAST_CHAR"
+msgid "Letters, digits and - / ."
+msgstr "Lettere, cifre e - / ."
 
 #: core/ui/ui_menus.c
 msgctxt "LABEL_NAME"
@@ -2146,6 +2231,16 @@ msgstr "Nome"
 msgctxt "SATELLITE_2"
 msgid "Satellite"
 msgstr "Satellite"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_LABEL_CALLSIGN"
+msgid "{M17 callsign|M17 call}"
+msgstr "{Nominativo M17|M17}"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_LABEL_TALK_TO"
+msgid "Talk to"
+msgstr "Parla a"
 
 #: core/ui/ui_menus.c
 msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
@@ -2246,6 +2341,16 @@ msgstr "Modo"
 msgctxt "CHAN_LABEL_RATE"
 msgid "Rate"
 msgstr "Velocità"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "M17_LABEL_CAN"
+msgid "CAN"
+msgstr "CAN"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_LABEL_CAN_SQUELCH"
+msgid "CAN squelch"
+msgstr "Squelch CAN"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "WORD_RX_ONLY"
@@ -2433,6 +2538,11 @@ msgid "DCS codes use digits 0-7"
 msgstr "Codici DCS: cifre 0-7"
 
 #: core/ui/ui_menus.c
+msgctxt "M17_TOAST_CAN"
+msgid "CAN is 0 to 15"
+msgstr "CAN va da 0 a 15"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_NAC_REPEATER"
 msgid "F7F is for repeaters"
 msgstr "F7F è per i ripetitori"
@@ -2561,6 +2671,16 @@ msgstr "Gruppo"
 msgctxt "CONTACT_VALUE_CHANNEL_DEFAULT"
 msgid "Channel's"
 msgstr "Del canale"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_WHY_CALLSIGN_FIRST"
+msgid "Type its callsign first"
+msgstr "Digita prima il suo nominativo"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_WHY_NOT_ALL"
+msgid "ALL can't be a contact"
+msgstr "ALL non può essere un contatto"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_WHY_ID_FIRST"
@@ -3076,11 +3196,6 @@ msgstr "Salvato nel codeplug"
 msgctxt "BODY_RADIO"
 msgid "Radio: "
 msgstr "Radio: "
-
-#: core/ui/ui_menus.c
-msgctxt "TOAST_SAVED"
-msgid "Saved"
-msgstr "Salvato"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_IDS_START_AT_1"
@@ -4368,6 +4483,11 @@ msgid " steps"
 msgstr " passi"
 
 #: core/ui/ui_menus.c
+msgctxt "M17_WHY_NOT_ON_RADIO"
+msgid "M17: not on this radio"
+msgstr "M17: non su questa radio"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"
 msgid "Talk permit tone: not in this build"
 msgstr "Tono via libera: non in questa build"
@@ -4546,6 +4666,11 @@ msgstr "Parla a"
 msgctxt "PICKER_HINT"
 msgid "{PTT once  OK use  Hold OK set|OK use  Hold OK set}"
 msgstr "{PTT una volta  OK usa  Tieni OK imposta|OK usa  Tieni OK imposta}"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_ROW_TYPE_CALLSIGN"
+msgid "Type a callsign…"
+msgstr "Digita un nominativo…"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_ROW_SKIP_FOR_NOW"
@@ -4888,11 +5013,6 @@ msgid "Settings>Advanced>Hardware"
 msgstr "Impostazioni>Avanzate>Hardware"
 
 #: core/ui/ui_screens.c
-msgctxt "DENY_WHY_RX_ONLY"
-msgid "This channel is RX only"
-msgstr "Questo canale è solo RX"
-
-#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_BANDS"
 msgid "Bands "
 msgstr "Bande "
@@ -4996,6 +5116,11 @@ msgstr "Questo modo: solo RX"
 msgctxt "DENY_WHY_DATA_ENCRYPTED"
 msgid "Encrypted channels can't send text"
 msgstr "Niente testo su canali cifrati"
+
+#: core/ui/ui_screens.c
+msgctxt "M17_STATE_NO_MEM"
+msgid "No memory for voice"
+msgstr "Nessuna memoria per la voce"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_P25T_NO_CC"
@@ -5378,6 +5503,36 @@ msgid "MON: digital monitor"
 msgstr "MON: monitor digitale"
 
 #: core/ui/ui_screens.c
+msgctxt "M17_STATE_OTHER_CAN"
+msgid "Other CAN"
+msgstr "Altro CAN"
+
+#: core/ui/ui_screens.c
+msgctxt "M17_STATE_ENCRYPTED"
+msgid "Encrypted"
+msgstr "Cifrato"
+
+#: core/ui/ui_screens.c
+msgctxt "M17_STATE_VOICE_DATA"
+msgid "Voice + data"
+msgstr "Voce + dati"
+
+#: core/ui/ui_screens.c
+msgctxt "M17_STATE_DATA"
+msgid "Data"
+msgstr "Dati"
+
+#: core/ui/ui_screens.c
+msgctxt "M17_STATE_VOICE"
+msgid "Voice"
+msgstr "Voce"
+
+#: core/ui/ui_screens.c
+msgctxt "M17_BODY_VIA"
+msgid "via "
+msgstr "via "
+
+#: core/ui/ui_screens.c
 msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
 msgid "Squelch open"
 msgstr "Squelch aperto"
@@ -5558,6 +5713,11 @@ msgid "OK acknowledge  Back hide"
 msgstr "OK conferma  Indietro nascondi"
 
 #: core/ui/ui_screens.c
+msgctxt "HEAT_STATE_POWERING_OFF"
+msgid "Overheating, powering off"
+msgstr "Surriscaldata, spegnimento"
+
+#: core/ui/ui_screens.c
 msgctxt "VOL_LABEL_SHORT"
 msgid "Vol"
 msgstr "Vol"
@@ -5668,6 +5828,11 @@ msgid "{Talk to|Talk}"
 msgstr "{Parla a|Parla}"
 
 #: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_CAN_SQUELCH"
+msgid "{CAN squelch|CAN sq}"
+msgstr "{Squelch CAN|Sq CAN}"
+
+#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_COPY_TO_VFO"
 msgid "{Copy to VFO|To VFO}"
 msgstr "{Copia su VFO|Su VFO}"
@@ -5691,11 +5856,6 @@ msgstr "Tono RX"
 msgctxt "QUICK_VALUE_COPY"
 msgid "Copy"
 msgstr "Copia"
-
-#: core/ui/ui_screens.c
-msgctxt "QUICK_VALUE_ALL"
-msgid "All"
-msgstr "Tutti"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_HINT_SPLIT"

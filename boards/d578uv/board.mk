@@ -17,7 +17,7 @@ MCU_DEFS   += $(D578UV_DEFS)
 # name, down to a NAND read, 2300 bytes. Host: a debug link key store down to a NAND page move, 2100. UI: 1588. Input 364,
 # USB 520. With make stack-check's overhead and margin (336 bytes): 660, 612, 484, 180 and 216 words, 4 to 16 bytes to
 # spare. Start: a zone edit's write-back down to a NAND sector write, 2292 (maximal), 660 words
-MCU_DEFS   += -DRADIO_TASK_STACK=660 -DHOSTLINK_TASK_STACK=612 -DUI_TASK_STACK_WORDS=484 -DSTART_TASK_STACK=660
+MCU_DEFS   += -DRADIO_TASK_STACK=660 -DHOSTLINK_TASK_STACK=612 -DUI_TASK_STACK_WORDS=504 -DSTART_TASK_STACK=660
 MCU_DEFS   += -DINPUT_TASK_STACK=180 -DUSB_TASK_STACK=216
 # The debug log ring (core/debuglink/dlog.h): 768 B, about 11 lines, for RAM
 MCU_DEFS   += -DDLOG_RING_BYTES=768

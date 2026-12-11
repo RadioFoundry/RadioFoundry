@@ -5,6 +5,7 @@
 #if CONFIG_P25 && CONFIG_IMBE	// the whole file
 #include "p25Voice.h"
 #include "dsp/miclimit.h"
+#include "dsp/hpf1.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -37,6 +38,7 @@ static uint8_t rx_seq, rx_end_seq;
 // Transmit. The radio task counts transmissions (odd while one is on); the queue's producer is the audio callback
 // (head), its consumer the provider's task (tail). Frames of an earlier transmission are dropped by their count
 static uint8_t tx_gen;
+static uint8_t tx_keyed;		// the transmission (tx_gen) the board has keyed for (p25VoiceTxKeyed)
 static uint8_t tx_head, tx_tail;
 static uint16_t mic_gain_q8 = MICLIMIT_UNITY;	// p25VoiceSetMicGainQ8: the mic samples times this / 256 before encoding
 
@@ -50,6 +52,16 @@ static bool cb_speaker_unsent;
 static uint8_t cb_lead;			// silent blocks left before the first frame plays
 static uint32_t cb_call_frames;
 static miclimit_t cb_limit;		// the mic gain's limiter, for the transmission cb_tx_gen
+// The mic's high-pass, before the gain (as DMR's and M17's): a standing offset in the board's PCM would otherwise take
+// the limiter's headroom at the gain P25 runs at (the board's and P25_VOICE_CODEC_DB), and the full-rate encoder's own
+// DC blocker comes after the limiter. 120 Hz: -0.06 dB at 1 kHz
+static hpf1_t cb_hpf;
+#define TX_HPF_K12		HPF1_K12(120, 8000)
+// Key-up: the encoder gets silence until the board has keyed and MICLIMIT_KEYUP_BLOCKS more blocks have passed, so
+// the step of a mic route switched in tx() reaches neither the limiter nor the encoder; the high-pass starts on the
+// first live block
+static bool cb_mic_live;
+static uint8_t cb_settle;
 static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
 static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// p25VoiceSetSpkGainQ8
 
@@ -221,24 +233,40 @@ static void rx_block(int16_t *spk)
 	}
 }
 
-// One mic block into the transmission g: encoded and queued for the engine. mic NULL: a silent block (the mic gate).
-// scaled: the block's speaker half, free while transmitting (it may be mic itself, a stream with one block), so no
-// copy on the stack of the task the encoder runs on
+// The gain a transmission runs at: the board's (p25VoiceSetMicGainQ8) raised by the codec's
+static uint16_t tx_gain(void)
+{
+	return miclimit_add_db(LOAD(mic_gain_q8), P25_VOICE_CODEC_DB);
+}
+
+// One mic block into the transmission g: encoded and queued for the engine. mic NULL: a silent block (the mic gate,
+// or the key-up). scaled: the block's speaker half, free while transmitting (it may be mic itself, a stream with one
+// block), so no copy on the stack of the task the encoder runs on
 static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 {
-	uint16_t gain = LOAD(mic_gain_q8);
+	uint16_t gain = tx_gain();
 	uint32_t peak = 0;
 
-	// The gain with its limiter (as DMR's, ambeVoice.c): a gain that lifts a quiet mic must not clip a loud one, and
-	// IMBE codes a clipped edge as a buzz just as AMBE+2 does. Skipped at unity: a board at its own level encodes the
-	// samples as delivered
+	// The high-pass, then the gain with its limiter (as DMR's, ambeVoice.c): a gain that lifts a quiet mic must not
+	// clip a loud one, and IMBE codes a clipped edge as a buzz just as AMBE+2 does
 	if (mic == NULL) {
-		silence(scaled);	// the mic gate: silence, and the limiter holds its state
-	} else if (gain != MICLIMIT_UNITY) {
-		miclimit_block(&cb_limit, gain, mic, scaled, AUDIO_BLOCK_SAMPLES);
+		silence(scaled);	// silence, and the filter and the limiter hold their state
+	} else {
+		if (!cb_mic_live) {
+			int32_t sum = 0;
+			for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+				sum += mic[i];
+			}
+			hpf1_reset(&cb_hpf, (int16_t)(sum / AUDIO_BLOCK_SAMPLES));
+			miclimit_reset(&cb_limit, gain);
+			cb_mic_live = true;
+		}
+		// (in place when scaled is mic: each sample is read before it is written)
+		hpf1_block(&cb_hpf, TX_HPF_K12, mic, scaled, AUDIO_BLOCK_SAMPLES);
+		if (gain != MICLIMIT_UNITY) {
+			miclimit_block(&cb_limit, gain, scaled, scaled, AUDIO_BLOCK_SAMPLES);
+		}
 		stats.tx_mic_low_q8 = cb_limit.low_q8;
-	} else if (scaled != mic) {
-		memcpy(scaled, mic, AUDIO_BLOCK_SAMPLES * sizeof(int16_t));
 	}
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		int32_t v = scaled[i];
@@ -282,12 +310,19 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			cb_tx_gen = g;
 			stats.tx_mic_peak = 0;
 			stats.tx_mic_muted = 0;
-			miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
+			miclimit_reset(&cb_limit, tx_gain());
 			stats.tx_mic_low_q8 = cb_limit.low_q8;
 			imbe_enc_init(&enc);
+			cb_mic_live = false;
+			cb_settle = MICLIMIT_KEYUP_BLOCKS;
 		}
 		p25_voice_mic_gate_t gate = LOAD(mic_gate);
-		if (gate != NULL && gate()) {
+		if (!cb_mic_live && (LOAD(tx_keyed) != g || cb_settle != 0)) {
+			if (LOAD(tx_keyed) == g) {
+				cb_settle--;
+			}
+			mic = NULL;	// the key-up: the board's mic route is not settled yet
+		} else if (gate != NULL && gate()) {
 			mic = NULL;	// a beep on the speaker is in the mic too: silence (tx_block)
 			stats.tx_mic_muted++;
 		}
@@ -337,7 +372,7 @@ void p25VoiceBegin(p25_voice_mem_t *m)
 	rx_head = rx_tail = 0;
 	rx_seq = rx_end_seq = 0;
 	tx_head = tx_tail = 0;
-	tx_gen = cb_tx_gen = 0;
+	tx_gen = cb_tx_gen = tx_keyed = 0;
 	cb_seq = 0;
 	cb_live = cb_primed = cb_playing = cb_speaker = cb_mixing = false;
 	dec.s = &m->st;
@@ -371,6 +406,15 @@ void p25VoiceTx(bool on)
 	STORE(tx_gen, (uint8_t)(tx_gen + 1));
 	if (on && !streaming && aud != NULL) {
 		stream_start();
+	}
+}
+
+void p25VoiceTxKeyed(void)
+{
+	uint8_t g = tx_gen;
+
+	if (LOAD(mem) != NULL && (g & 1u) != 0) {
+		STORE(tx_keyed, g);
 	}
 }
 

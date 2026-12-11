@@ -392,7 +392,7 @@ __attribute__((hot)) static void tx_poll(void)
 	if (bb->tx_failed != NULL && bb->tx_failed()) {
 		tx_halt();
 		rx_begin();
-		emit_arg(AIR_EV_TX_DONE, bb->now_us(), 1);	// the clock after tx_stop: a stalled one lags the air
+		emit_arg(AIR_EV_TX_DONE, bb->now_us(), AIR_TX_END_STALLED);	// the clock after tx_stop: a stalled one lags the air
 		return;
 	}
 	tx_fill(now);
@@ -400,7 +400,7 @@ __attribute__((hot)) static void tx_poll(void)
 		bb->tx_stop();
 		tx_reset();
 		rx_begin();
-		emit(AIR_EV_TX_DONE, now);
+		emit_arg(AIR_EV_TX_DONE, now, AIR_TX_END_DRAINED);
 	}
 }
 
@@ -419,7 +419,7 @@ __attribute__((hot)) bool air_tap_poll(void)
 	bb = cfg->bb;
 	if (tx.done) {
 		tx.done = false;
-		emit(AIR_EV_TX_DONE, bb->now_us());
+		emit_arg(AIR_EV_TX_DONE, bb->now_us(), AIR_TX_END_ABORTED);
 	}
 	if (tx.state >= TX_RUN) {
 		tx_poll();

@@ -12,12 +12,22 @@ CONFIG_DISPLAY_INSET_LEFT ?= 2
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
-MAXIMAL_VARS := LTO=1
+# Left out of an M17 build: its flash and RAM have no room for M17 contacts beside M17. Builds, and
+# the maximal image keeps it
+CONFIG_M17_CONTACTS ?= n
+BOARD_DEFAULT_OFF += M17_CONTACTS	# Off by default on this radio (with M17 on) for lack of flash and RAM: M17 stations in the contact list and the Talk to picker built on them. M17 itself stays. Turn it on in a custom build if you need it.
+# Stored uncompressed, web control's page and drawing take about 15 KB more flash, and this image has no room
+# for them (4.7 KB over): CONFIG_NET_HTTP_GZIP=n builds the plain status page instead
+CONFIG_NET_WEBCTL ?= $(CONFIG_NET_HTTP_GZIP)
+# The maximal image needs third-party LTO to fit alongside M17 text. Keep the default build's recipe.
+MAXIMAL_VARS := LTO=1 LTO_3P=1
+# The decoder fits with the existing lend, split duplex off and conventional P25 retained.
+MAXIMAL_M17_VARS := CONFIG_M17_STATIC_CODEC=n CONFIG_HOTSPOT_SPLIT=n CONFIG_P25_TRUNK=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by
 # default, so that the maximal build keeps satellite tracking and the second receiver's code and still fits the app
-# region, and Italian (off by default too) since that build came within 100 bytes of the region; Chinese stays out too
-# (its glyph table does not fit beside the rest)
+# region, and Italian (off by default too) since that build came within 100 bytes of the region and keeps M17 only
+# without it; Chinese stays out too (its glyph table does not fit beside the rest)
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;

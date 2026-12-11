@@ -54,7 +54,7 @@ typedef struct {
 
 typedef struct {
 	uint8_t kind;		// air_event_kind_t
-	uint8_t arg;		// TX_DONE: 1 after a stall
+	uint8_t arg;		// air_tx_end_reason_t for AIR_EV_TX_DONE
 	uint32_t t_us;
 } hrc7000_air_ev_t;
 
@@ -116,7 +116,6 @@ typedef struct hrc7000_air {
 	uint8_t last_half;
 	uint8_t last_byte;
 	volatile uint8_t txq_head, txq_tail;
-	bool stalled;		// the next tx_stop is a stall's: its TX_DONE says the path failed
 	bool end_req;		// tx_end with nothing queued: the transmission ends with what went
 	bool underrun;		// idle sent since the last chunk
 	bool pa;

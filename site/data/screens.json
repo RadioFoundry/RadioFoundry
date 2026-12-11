@@ -70,6 +70,66 @@
     "DMR"
    ]
   },
+  "m17_home": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_home_name": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_tx_denied": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_rx": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_rx_name": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_rx_encrypted": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_rx_late": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_rx_meta": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_rx_other_can": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_rx_via": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
   "home_vfo": {
    "group": "home",
    "needs": [
@@ -198,6 +258,27 @@
     "VFO_DMR"
    ]
   },
+  "m17_vfo_quick": {
+   "group": "home",
+   "needs": [
+    "M17",
+    "VFO"
+   ]
+  },
+  "m17_vfo_can": {
+   "group": "home",
+   "needs": [
+    "M17",
+    "VFO"
+   ]
+  },
+  "m17_vfo_can_squelch": {
+   "group": "home",
+   "needs": [
+    "M17",
+    "VFO"
+   ]
+  },
   "tx": {
    "group": "calls",
    "needs": []
@@ -254,6 +335,63 @@
    "group": "calls",
    "needs": [
     "VFO_DMR"
+   ]
+  },
+  "m17_channel_talk_to": {
+   "group": "channels",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_contact_edit": {
+   "group": "channels",
+   "needs": [
+    "M17_CONTACTS",
+    "CONTACT_EDIT"
+   ]
+  },
+  "m17_contacts": {
+   "group": "channels",
+   "needs": [
+    "M17_CONTACTS"
+   ]
+  },
+  "m17_message_talk_to": {
+   "group": "messages",
+   "needs": [
+    "M17_PACKET",
+    "M17_CONTACTS"
+   ]
+  },
+  "m17_talk_to_save": {
+   "group": "calls",
+   "needs": [
+    "M17_CONTACTS",
+    "CONTACT_EDIT"
+   ]
+  },
+  "overheat": {
+   "group": "settings",
+   "needs": [
+    "THERMAL"
+   ]
+  },
+  "banner_overheat": {
+   "group": "settings",
+   "needs": [
+    "THERMAL"
+   ]
+  },
+  "m17_talk_to": {
+   "group": "calls",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_talk_to_other": {
+   "group": "calls",
+   "needs": [
+    "M17"
    ]
   },
   "recent": {
@@ -428,6 +566,36 @@
    "needs": [
     "CHANNEL_LIST",
     "CHANNEL_EDIT"
+   ]
+  },
+  "m17_channel": {
+   "group": "channels",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_channel_destination": {
+   "group": "channels",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_message_reply": {
+   "group": "messages",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_message_to": {
+   "group": "messages",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_message_view": {
+   "group": "messages",
+   "needs": [
+    "M17"
    ]
   },
   "channel_discard": {
@@ -852,6 +1020,18 @@
    "group": "settings",
    "needs": [
     "DMR"
+   ]
+  },
+  "m17_callsign": {
+   "group": "settings",
+   "needs": [
+    "M17"
+   ]
+  },
+  "m17_callsign_fallback": {
+   "group": "settings",
+   "needs": [
+    "M17"
    ]
   },
   "volume_muted": {

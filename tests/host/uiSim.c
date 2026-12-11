@@ -211,6 +211,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "dual_actions", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 ctx" },
 #endif
 	{ "emergency", "emergency:9991234" },
+#if CONFIG_THERMAL
+	{ "banner_overheat", "heat:warn" },
+	{ "overheat", "heat:halt" },
+#endif
 	{ "incoming-call", "t3 dlpos:3 t3ring:101125" },
 	{ "volume", "softvol volkey up up" },
 #if CONFIG_VOLUME_BAR
@@ -229,6 +233,35 @@ static const struct { const char *name, *script; } gallery[] = {
 #if CONFIG_DMR
 	{ "dmr_id", "ok 7 0 ok" },		// Settings > My radio
 	{ "dmr_id_entry", "ok 7 0 ok 3 1 0 9" },
+#endif
+#if CONFIG_M17
+	{ "m17_callsign", "m17 ok 7 0 down down ok 9 long:1 2 9" },
+	{ "m17_callsign_fallback", "m17 ok 7 0" },
+	{ "m17_channel", "m17 ok 5 ok down down ok down" },
+	{ "m17_contacts", SIM_M17_STORED_ECHO " m17contacts ok 1 7 2" },
+	{ "m17_contact_edit", "m17 m17contacts ok 1 ok ok 2 ok down down ok ok" },
+	{ "m17_talk_to_save", "m17 m17stored:3,AB1CD m17contacts quick 8 down down down down down down down" },
+	{ "m17_channel_talk_to", "m17 m17contacts ok 5 ok down down ok down down down ok" },
+	{ "m17_channel_destination", "m17 ok 5 ok down down ok down down down ok up ok back back back 2 2" },
+	{ "m17_home", "m17 dlmode:m17 m17tx:3,M17-M17_A" },
+	{ "m17_home_name", "m17 dlmode:m17 m17tx:3,M17-M17_A m17contacts" },
+	{ "m17_vfo_quick", "m17 dlvfo:438800000 dlmode:m17 m17vfo:ECHO quick" },
+	{ "m17_vfo_can", "m17 dlvfo:438800000 dlmode:m17 m17vfo:ECHO quick 2 down down down" },
+	{ "m17_vfo_can_squelch", "m17 dlvfo:438800000 dlmode:m17 m17vfo:ECHO quick 3 down" },
+	{ "m17_talk_to", SIM_M17_STORED_ECHO " m17contacts quick 8 down down down" },
+	{ "m17_rx", SIM_M17_STORED_ECHO " m17rx:AB1CD,ALL,3,voice" },
+	{ "m17_rx_name", SIM_M17_STORED_ECHO " m17contacts m17rx:MM9PDY,ALL,3,voice" },
+	{ "m17_rx_late", SIM_M17_STORED_ECHO " m17rx:AB1CD,ALL,7,late m17type:7" },
+	{ "m17_rx_other_can", SIM_M17_STORED_ECHO " m17rx:AB1CD,REF001,7,other" },
+	{ "m17_rx_encrypted", SIM_M17_STORED_ECHO " m17rx:AB1CD,REF001,3,encrypted" },
+	{ "m17_rx_meta", SIM_M17_STORED_ECHO " m17rx:AB1CD,ALL,3,voice m17meta:Meet_at_the_north_lot." },
+	{ "m17_rx_via", SIM_M17_STORED_ECHO " m17rx:AB1CD,REF001,3,voice m17via:GW1ABC" },
+	{ "m17_talk_to_other", SIM_M17_STORED_ECHO " quick 8 down down down ok back back back back 6 long:1 long:7 1 1 6 long:1 long:7 0 2" },
+	{ "m17_tx_denied", "m17 dlmode:m17 m17deny:call" },
+	{ "m17_message_view", SIM_M17_MSG_SETUP " m17msg:AB1CD,Meet_at_north,1 wait:9000 ok 2 ok" },
+	{ "m17_message_to", SIM_M17_MSG_SETUP " ok 2 ok ok" },
+	{ "m17_message_talk_to", SIM_M17_MSG_SETUP " m17contacts ok 2 ok" },
+	{ "m17_message_reply", SIM_M17_MSG_SETUP " m17msg:AB1CD,Hello,0 wait:9000 ok 2 ctx" },
 #endif
 	{ "volume_muted", "softvol volkey down down down down down down down down" },
 	{ "hotspot", "hotspot:on" },

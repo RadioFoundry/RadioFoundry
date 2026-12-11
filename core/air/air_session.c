@@ -56,7 +56,9 @@ __attribute__((hot)) static void on_event(const air_event_t *ev, void *ctx)
 	case AIR_EV_TX_DONE:
 		if (s->tx == AIR_TX_IDLE)
 			break;
-		s->failed = ev->arg != 0;	// before the state: the owner's task reads failed once it sees DONE
+		s->tx_end_reason = ev->arg <= AIR_TX_END_STALLED ? (uint8_t)ev->arg : AIR_TX_END_UNKNOWN;
+		// before the state: the owner's task reads failed once it sees DONE
+		s->failed = s->tx_end_reason == AIR_TX_END_STALLED;
 		if (s->failed)
 			s->stats.tx_failed++;
 		__atomic_thread_fence(__ATOMIC_RELEASE);
@@ -123,6 +125,7 @@ bool air_session_tx_prime(air_session_t *s)
 	if (!s->air || !(s->fit & AIR_FIT_TX) || (s->tx != AIR_TX_IDLE && s->tx != AIR_TX_PRIMING))
 		return false;
 	if (s->tx == AIR_TX_IDLE) {
+		s->tx_end_reason = AIR_TX_END_UNKNOWN;
 		s->finish = s->finished = s->failed = false;
 		air_framer_tx_start(&s->fr, s->fit);
 		s->tx = AIR_TX_PRIMING;
@@ -149,7 +152,7 @@ void air_session_tx_abort(air_session_t *s)
 	if (!s->air || s->tx == AIR_TX_IDLE || s->tx == AIR_TX_DONE)
 		return;
 	if (s->tx == AIR_TX_PRIMING) {
-		// Never keyed, but chunks sit in the provider's queue: it drops them, and says done
+		// Never keyed, but chunks sit in the provider's queue: it drops them
 		s->tx = AIR_TX_ON;
 	}
 	s->air->tx_abort();

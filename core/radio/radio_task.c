@@ -11,6 +11,9 @@
 #include "radio/radio_trunk.h"
 #include "hal_time.h"
 #include "config.h"
+#if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
+#include "radio/radio_m17.h"
+#endif
 #if CONFIG_HOTSPOT
 #include "hotspot/hotspot.h"
 #include "radio/radio_hotspot.h"
@@ -82,6 +85,9 @@ static radio_p25_settings_t pending_p25;	// radio_req_p25_settings -> the radio 
 #if CONFIG_NXDN
 static radio_nxdn_settings_t pending_nxdn;	// radio_req_nxdn_settings -> the radio task, under view_lock
 #endif
+#if CONFIG_M17
+static radio_m17_settings_t pending_m17;	// radio_req_m17_settings -> the radio task, under view_lock
+#endif
 #if CONFIG_AIR_RAW
 static volatile bool bench_held, bench_keyed;	// published sm.air_bench, sm.bench_keyed
 static volatile uint8_t bench_ack;		// published sm.bench_seq
@@ -107,10 +113,23 @@ static bool shared_dual_on;
 static volatile uint32_t shared_serial;
 static volatile bool power_off_busy;	// radio_req_power_off until the radio core is done
 static volatile bool power_off_wanted;	// published view.power_off
+static volatile bool thermal_off_wanted;	// published view.thermal_off
 static SemaphoreHandle_t view_lock;
 static QueueHandle_t requests;
 
 static volatile uint32_t req_handled, req_dropped;
+#if CONFIG_M17_PACKET
+// One copied request, shared by submitters and the radio owner under the scheduler gate.
+static radio_m17_msg_tx_t m17_msg_tx;
+
+static void m17_msg_complete(uint64_t serial, uint8_t reason)
+{
+	vTaskSuspendAll();
+	(void)radio_m17_msg_tx_complete(&m17_msg_tx, serial, reason);
+	radio_m17_packet_tx_snap_note(serial, reason);
+	(void)xTaskResumeAll();
+}
+#endif
 
 static bool send(const radio_req_t *req, TickType_t wait)
 {
@@ -197,6 +216,9 @@ static void publish(void)
 #endif
 	xSemaphoreGive(view_lock);
 	power_off_wanted = sm.view.power_off;
+#if CONFIG_THERMAL
+	thermal_off_wanted = sm.view.thermal_off;
+#endif
 	if (sm.power_off_req) {
 		power_off_busy = sm.power_off_busy;
 	}
@@ -344,9 +366,28 @@ static void radio_task(void *arg)
 					radio_nxdn_set_settings(&n);
 					radio_sm_request(&sm, &req, hal_millis());
 #endif
+#if CONFIG_M17
+				} else if (req.type == RREQ_M17_SET) {
+					radio_m17_settings_t m;
+					xSemaphoreTake(view_lock, portMAX_DELAY);
+					m = pending_m17;
+					xSemaphoreGive(view_lock);
+					radio_m17_set_settings(&m);
+					radio_sm_request(&sm, &req, hal_millis());
+#endif
 				} else if (req.type == RREQ_SETTINGS) {
 					apply_pending_settings();
 				}
+#if CONFIG_M17_PACKET
+				else if (req.type == RREQ_M17_MSG_SEND) {
+					uint64_t serial = (uint32_t)req.arg | ((uint64_t)req.arg2 << 32);
+					vTaskSuspendAll();
+					const radio_m17_msg_tx_request_t *request = radio_m17_msg_tx_consume(&m17_msg_tx, serial);
+					(void)xTaskResumeAll();
+					if (request)
+						radio_sm_m17_msg_accept(&sm, request, m17_msg_complete, hal_millis());
+				}
+#endif
 #if CONFIG_SATELLITE_TLE
 				else if (req.type == RREQ_SATELLITE_TRACK) {
 					satellite_request(req.arg != 0, (uint8_t)req.arg2, hal_millis());
@@ -374,6 +415,9 @@ static void radio_task(void *arg)
 		#endif
 		if ((int32_t)(now - next_poll) >= 0) {
 			radio_sm_poll(&sm, hal_millis());
+#if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
+			radio_m17_bench_service();
+#endif
 #if CONFIG_HOTSPOT
 			radio_hs_watch(&sm, hal_millis());
 #endif
@@ -409,8 +453,18 @@ static void satellite_set_locked(bool locked)
 }
 #endif
 
+#if CONFIG_M17_PACKET
+// The RX hook runs in task context and can publish without waiting or taking the view mutex.
+static void m17_inbox_lock(void) { vTaskSuspendAll(); }
+static void m17_inbox_unlock(void) { (void)xTaskResumeAll(); }
+static const radio_m17_inbox_ops_t m17_inbox_ops = { m17_inbox_lock, m17_inbox_unlock, hal_millis };
+#endif
+
 void radio_core_start(void)
 {
+#if CONFIG_M17_PACKET
+	radio_m17_inbox_bind(&m17_inbox_ops);
+#endif
 #if CONFIG_APRS
 	aprs_set_lock(copy_lock, copy_unlock);
 #endif
@@ -822,6 +876,92 @@ void radio_req_nxdn_settings(const radio_nxdn_settings_t *s)
 	post(RREQ_NXDN_SET, 0, pdMS_TO_TICKS(50));
 }
 #endif
+#if CONFIG_M17_PACKET
+static uint64_t m17_msg_submit(uint64_t serial)
+{
+	if (!serial)
+		return 0;
+	const radio_req_t req = { .type = RREQ_M17_MSG_SEND, .arg = (int32_t)(uint32_t)serial,
+		.arg2 = (uint32_t)(serial >> 32) };
+	if (!send(&req, 0)) {
+		vTaskSuspendAll();
+		(void)radio_m17_msg_tx_rollback(&m17_msg_tx, serial);
+		(void)xTaskResumeAll();
+		return 0;
+	}
+	vTaskSuspendAll();
+	radio_m17_packet_tx_snap_arm(serial, m17_msg_tx.request.destination);
+	(void)xTaskResumeAll();
+	return serial;
+}
+
+uint64_t radio_req_m17_msg_send(uint32_t generation, uint64_t destination, const char *text, size_t length)
+{
+	if (requests == NULL || !radio_m17_msg_tx_validate(text, length))
+		return 0;
+	vTaskSuspendAll();
+	uint64_t serial = radio_m17_msg_tx_reserve(&m17_msg_tx, generation, destination, text, length);
+	(void)xTaskResumeAll();
+	return m17_msg_submit(serial);
+}
+
+uint64_t radio_req_m17_msg_send_display(uint32_t generation, uint64_t destination, const char *text)
+{
+	if (requests == NULL)
+		return 0;
+	vTaskSuspendAll();
+	uint64_t serial = radio_m17_msg_tx_reserve_display(&m17_msg_tx, generation, destination, text);
+	(void)xTaskResumeAll();
+	return m17_msg_submit(serial);
+}
+
+bool radio_get_m17_msg_tx_result(radio_m17_msg_tx_result_t *out)
+{
+	if (!out)
+		return false;
+	vTaskSuspendAll();
+	*out = radio_m17_msg_tx_result(&m17_msg_tx);
+	(void)xTaskResumeAll();
+	return out->serial != 0;
+}
+#endif
+
+#if CONFIG_M17
+static bool m17_selection_request(uint8_t type, uint32_t generation, int32_t arg, uint32_t arg2)
+{
+	if (requests == NULL || generation == 0)
+		return false;
+	const radio_req_t req = { .type = type, .arg = arg, .arg2 = arg2, .generation = generation };
+	return send(&req, pdMS_TO_TICKS(50));
+}
+
+bool radio_req_m17_talk_to(uint32_t generation, uint64_t dst)
+{
+	return dst >> 48 == 0 &&
+		m17_selection_request(RREQ_M17_TALK_TO, generation, (int32_t)(uint32_t)dst, (uint32_t)(dst >> 32));
+}
+
+bool radio_req_m17_vfo_can(uint32_t generation, bool squelch, uint8_t value)
+{
+	return m17_selection_request(RREQ_M17_VFO_CAN, generation, value, squelch);
+}
+
+void radio_req_m17_settings(const radio_m17_settings_t *s)
+{
+	if (view_lock == NULL) {
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	pending_m17 = *s;
+	xSemaphoreGive(view_lock);
+	post(RREQ_M17_SET, 0, pdMS_TO_TICKS(50));
+}
+
+void radio_req_m17_bert(uint8_t cmd)
+{
+	post(RREQ_M17_BERT, cmd, pdMS_TO_TICKS(50));
+}
+#endif
 
 #if CONFIG_AIR_RAW
 // The air interface bench's way to the radio (debuglink_air_core_t), from the debug link task. Enter and keying wait
@@ -995,6 +1135,16 @@ bool radio_power_off_busy(void)
 bool radio_power_off_wanted(void)
 {
 	return power_off_wanted;
+}
+
+bool radio_thermal_off_wanted(void)
+{
+	return thermal_off_wanted;
+}
+
+void radio_req_thermal_test(int16_t c10)
+{
+	post(RREQ_THERMAL_TEST, c10, pdMS_TO_TICKS(50));
 }
 
 uint8_t radio_backlight_pct(uint8_t brightness, uint32_t idle_ms)

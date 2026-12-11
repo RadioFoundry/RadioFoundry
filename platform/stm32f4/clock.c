@@ -58,3 +58,51 @@ bool stm32_clock_init(const stm32_clock_t *c)
 	SystemCoreClockUpdate();
 	return true;
 }
+
+static uint32_t hclk_hz(void)
+{
+	return SystemCoreClock;	// HCLK: SystemCoreClockUpdate divides SYSCLK by the AHB prescaler
+}
+
+static uint32_t apb_div(uint32_t ppre_mask, uint32_t ppre_pos)
+{
+	return stm32_ppre_div((RCC->CFGR & ppre_mask) >> ppre_pos);
+}
+
+uint32_t stm32_tim_apb1_hz(void)
+{
+	uint32_t div = apb_div(RCC_CFGR_PPRE1, RCC_CFGR_PPRE1_Pos);
+	return stm32_timer_hz(hclk_hz() / div, div);
+}
+
+uint32_t stm32_tim_apb2_hz(void)
+{
+	uint32_t div = apb_div(RCC_CFGR_PPRE2, RCC_CFGR_PPRE2_Pos);
+	return stm32_timer_hz(hclk_hz() / div, div);
+}
+
+void stm32_clocks_read(stm32_clocks_t *c)
+{
+	uint32_t cfgr = RCC->CFGR, pll = RCC->PLLCFGR, cr = RCC->CR;
+	uint32_t sws = (cfgr & RCC_CFGR_SWS) >> RCC_CFGR_SWS_Pos;
+	uint32_t hse = (pll & RCC_PLLCFGR_PLLSRC) != 0;
+	uint32_t m = pll & RCC_PLLCFGR_PLLM;
+	uint32_t n = (pll & RCC_PLLCFGR_PLLN) >> RCC_PLLCFGR_PLLN_Pos;
+	uint32_t p = (pll & RCC_PLLCFGR_PLLP) >> RCC_PLLCFGR_PLLP_Pos;
+	uint32_t q = (pll & RCC_PLLCFGR_PLLQ) >> RCC_PLLCFGR_PLLQ_Pos;
+	uint32_t d1 = apb_div(RCC_CFGR_PPRE1, RCC_CFGR_PPRE1_Pos), d2 = apb_div(RCC_CFGR_PPRE2, RCC_CFGR_PPRE2_Pos);
+
+	c->sysclk_hz = stm32_sysclk_hz(sws, hse, m, n, p, HSE_VALUE);
+	c->hclk_hz = c->sysclk_hz / stm32_hpre_div((cfgr & RCC_CFGR_HPRE) >> RCC_CFGR_HPRE_Pos);
+	c->pclk1_hz = c->hclk_hz / d1;
+	c->pclk2_hz = c->hclk_hz / d2;
+	c->tim_apb1_hz = stm32_timer_hz(c->pclk1_hz, d1);
+	c->tim_apb2_hz = stm32_timer_hz(c->pclk2_hz, d2);
+	c->pllq_hz = (cr & RCC_CR_PLLRDY) ? stm32_pllq_hz(hse, m, n, q, HSE_VALUE) : 0u;
+	c->flash_ws = (uint8_t)(FLASH->ACR & FLASH_ACR_LATENCY);
+	if (sws == 2u) {
+		c->source = !hse ? "hsi_pll" : (cr & RCC_CR_HSEBYP) ? "bypass" : "crystal";
+	} else {
+		c->source = sws == 1u ? "hse" : "hsi";
+	}
+}

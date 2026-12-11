@@ -8,6 +8,7 @@
 #include "app/temp.h"
 #include "hal_time.h"
 #include "debuglink/debuglink.h"
+#include "debuglink/debuglink_m17_bench.h"
 #include "hostlink/hostlink.h"
 #include "input/input.h"
 #include "ui/ui.h"
@@ -64,7 +65,7 @@ static const char *state_key(uint8_t s)
 // The channel's mode (radio_mode_t) as the view names it
 static const char *mode_key(uint8_t m)
 {
-	static const char *const names[] = { "fm", "dmr", "p25", "nxdn" };
+	static const char *const names[] = { "fm", "dmr", "p25", "nxdn", "m17" };
 	return m < sizeof(names) / sizeof(names[0]) ? names[m] : "?";
 }
 
@@ -74,7 +75,10 @@ static const char *deny_key(uint8_t d)
 					     "no_dmr", "busy", "no_repeater", "rejected", "hotspot", "no_id", "inhibit",
 					     "battery", "am", "bcast", "sfr_rpt", "hwopt", "refused", "ceased", "bench",
 					     "trunk", "air_no_tx", "aes_key", "aes_wait", "not_dmr",
-					     "data_encrypted", "modem_fault", "modem_version" };
+					     "data_encrypted", "modem_fault", "modem_version", "m17_call", "m17_no_mem" };
+	// One name per tx_deny_t, in its order (m17_no_mem is the last, built only with M17 voice): a code appended to the
+	// enum without a name here printed "?"
+	_Static_assert(sizeof(names) / sizeof(names[0]) == TXDENY_M17_CALL + 2u, "a name for every tx_deny_t");
 	return d < sizeof(names) / sizeof(names[0]) ? names[d] : "?";
 }
 
@@ -604,8 +608,10 @@ static void cps_section(dl_text_t *t)
 }
 
 // The temperature sensors and the fan (docs/spec/temperature.md): each sensor's kind, output in mV and temperature in
-// 0.1 degree C, "-" where the board has none
-static void sensors_section(dl_text_t *t)
+// 0.1 degree C, "-" where the board has none. A CONFIG_THERMAL build adds the over-temperature monitor, which acts on
+// the MCU sensor's reading (radio-features.md 5.8): its level, the reading it last acted on (the test value while one
+// is set), warnings entered, banners shown (warnings and reminders), halts, parked, test value in force
+static void sensors_section(const radio_view_t *v, dl_text_t *t)
 {
 #if !RFOUNDRY_TEMP
 	dl_text(t, "sensor.count=0\nfan.on=-\n");	// not read in this build
@@ -632,6 +638,15 @@ static void sensors_section(dl_text_t *t)
 	} else {
 		dl_text(t, "fan.on=-\n");
 	}
+#endif
+#if CONFIG_THERMAL
+	static const char *const levels[] = { "ok", "warn", "halt" };
+	dl_text(t, "thermal=%s\nthermal.c10=%d\nthermal.warnings=%u\nthermal.popups=%u\n",
+		v->thermal < 3 ? levels[v->thermal] : "?", v->temp_c10, v->thermal_warnings, v->thermal_popups);
+	dl_text(t, "thermal.halts=%u\nthermal.off=%u\nthermal.test=%u\n", v->thermal == RADIO_THERM_HALT ? 1u : 0u,
+		v->thermal_off, v->thermal_test);
+#else
+	(void)v;
 #endif
 }
 
@@ -793,7 +808,7 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		debuglink_view_audio(t);
 		break;
 	case DL_VIEW_SENSORS:
-		sensors_section(t);
+		sensors_section(v, t);
 		break;
 	case DL_VIEW_T3:
 		debuglink_view_t3(v, t);
@@ -831,6 +846,29 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 #else
 		dl_text(t, "dmrip.built=0\n");
 #endif
+		break;
+	case DL_VIEW_M17:
+		debuglink_view_m17(v, t);
+		break;
+	case DL_VIEW_M17_CAL:
+#if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
+		// The bench result lives here, not in the m17 view: with the packet keys that one outgrew a reply and cut
+		// them off (truncated=1). Both together are under 1,000 bytes at their widest values.
+		debuglink_m17_cal_view(t);
+		debuglink_m17_bench_view(t);
+#else
+		dl_text(t, "m17_cal.built=0\n");
+#endif
+		break;
+	case DL_VIEW_TASKS_CPU:
+#if CONFIG_TASK_CPU
+		debuglink_view_tasks_cpu(t);
+#else
+		dl_text(t, "tasks_cpu.built=0\n");
+#endif
+		break;
+	case DL_VIEW_M17_RX:
+		debuglink_view_m17_rx(t);
 		break;
 	case DL_VIEW_USRP:
 #if CONFIG_NET_USRP

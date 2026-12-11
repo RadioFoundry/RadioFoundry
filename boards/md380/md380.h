@@ -71,6 +71,7 @@ bool md380_subtone_tx_tail(bool on);
 uint32_t md380_subtone_samples(void);
 #endif
 int16_t md380_temperature_c10(void);
+extern const hal_temp_t md380_temp;	// board_t.temp: the die sensor
 
 
 // Physical key bits returned by md380_input.scan() (matrix positions in docs/spec/hardware-md380.md 9.1)

@@ -61,9 +61,12 @@ BOARD_REQUIRED := FM
 # (docs/spec/ppp.md), and this one has the adapter. The all-feature image exceeds app FLASH with satellite tracking
 # enabled, so only the maximal build turns it off; the default build keeps it on.
 MAXIMAL_SKIP := NET_PPP LANG_ES LANG_IT LANG_FR LANG_ZH
-MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n
+# The all-feature image is 84 B over RAM with the static Codec 2 workspace: the maximal build leaves it out (the default
+# build has no encoder either)
+MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_M17_STATIC_CODEC=n
 # English only (the owner's choice, 2026-11-03)
 CONFIG_LANG_ES ?= n
 # The maximal configuration leaves the other languages and their fonts (about 110 KB) out of its flash check.
 CONFIG_RX_EXT ?= n
 BOARD_NOT_WRITTEN += RX_EXT	# no receive range in its chip documents (a PLL and an IF chain, no single receiver chip)
+BOARD_NOT_WRITTEN += THERMAL	# the ADC code doesn't sample the MCU's temperature sensor (no TEMP_KIND_MCU in board_t.temp)

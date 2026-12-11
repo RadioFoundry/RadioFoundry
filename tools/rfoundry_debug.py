@@ -8,6 +8,7 @@
     rfoundry_debug.py version
     rfoundry_debug.py diag [--watch N] [--raw]       radio summary + voice path + board diagnostics lines, with rates
     rfoundry_debug.py view [--section NAME] [--json] the radio state as key=value (all sections)
+    rfoundry_debug.py tasks cpu [--window S]          per-task CPU share over S seconds (default 2)
     rfoundry_debug.py reset                          zero the diagnostics counters
     rfoundry_debug.py screenshot -o FILE.png [--scale N] [--crop] [--tries N]
     rfoundry_debug.py key NAME [--long | --hold MS | --repeat N | --down | --up | --steps N]
@@ -15,7 +16,7 @@
     rfoundry_debug.py wake                           backlight on without a key event
     rfoundry_debug.py ptt --seconds S                key PTT for S seconds (at most 10; the firmware also times out)
     rfoundry_debug.py radio OP [ARG...]              channel +1, pos 3, zone 0, vfo on, freq MHZ, power lowest|LEVEL|+1, copy-vfo, ...
-    rfoundry_debug.py radio mode fm|dmr|p25|nxdn     the channel's mode for now (the VFO's own in the VFO)
+    rfoundry_debug.py radio mode fm|dmr|p25|nxdn|m17  the channel's mode for now (the VFO's own in the VFO)
     rfoundry_debug.py radio p25 [nac=N] [tg=N|unit=N] [rx_tgid=N] [talkaround=auto|on|off] [unit_id=N]
                                                 the P25 settings (CONFIG_P25; RAM only, view section p25)
     rfoundry_debug.py radio nxdn [rate=9600|4800] [ran=N] [rx_ran=N] [tx_ran=N] [rx_gid=N] [tg=N|unit=N]
@@ -242,7 +243,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "storage", "dmr_ext", "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power", "dmrip",
-                 "sensors"]
+                 "sensors", "m17", "m17_cal", "tasks_cpu", "m17_rx"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -267,8 +268,10 @@ OP_PA_KEYUP = 37
 OP_VFO_SFR = 38
 OP_P25 = 42
 OP_NXDN = 43
+OP_M17 = 44
+OP_THERMAL_TEST = 45
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
-CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3}
+CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "m17": 4}
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
 SFR_ROLES = {"off": 0, "user": 1, "user-erdm": 2, "rpt": 3, "rpt-erdm": 4}
 OP_PA_SWEEP = 39
@@ -385,7 +388,7 @@ def find_cables():
 
 
 # Commands (and their ops) that only read: everything else restarts the radio or changes it
-READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
+READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "tasks": None, "screenshot": None, "log": None, "chip": None,
              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
              "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
              "aprobe": ("status", "reg", "samples", "ram", "watch")}
@@ -1548,13 +1551,18 @@ class DebugLink:
         """A vibration pattern on the board's motor (CONFIG_VIBRATE): message | call | emergency."""
         self.radio(OP_VIBRATE, bytes([VIBES[which] if isinstance(which, str) else which]))
 
+    def thermal_test(self, c10=None):
+        """TEST HOOK: a die temperature in 0.1 C in place of the sensor's for the over-temperature monitor (RAM only, a
+        reset clears it); None gives the sensor back. A halt it causes holds until a reset (radio-features.md 5.8)."""
+        self.radio(OP_THERMAL_TEST, b"" if c10 is None else struct.pack("<h", int(c10)))
+
     def volume(self, step):
         """The speaker volume: a step 0 (mute) .. volume.max, or "knob" to give a knob radio's knob back (a radio with
         no knob goes back to its default step). Raises DebugLinkError "unavailable" on a radio whose MCU can't set it."""
         self.radio(OP_VOLUME, bytes([VOLUME_KNOB if step == "knob" else int(step)]))
 
     def dmr_fields(self, mode=None, cc=None, ts=None):
-        """Mode ("fm" / "dmr" / "p25" / "nxdn"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
+        """Mode ("fm" / "dmr" / "p25" / "nxdn" / "m17"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
         are temporary changes, in the VFO the VFO's own settings (RADIO op 31). A mode the build lacks raises
         DebugLinkError "unavailable"."""
         m = 0xFF if mode is None else CHANNEL_MODES[mode]
@@ -1608,6 +1616,98 @@ class DebugLink:
                "emergency": v["nxdn.tx_emergency"] == "1"}
         cur.update(kw)
         self.nxdn_settings(**cur)
+
+    @staticmethod
+    def _m17_addr(text):
+        """Six base-40 bytes, the same coding as m17_addr_encode. All-0xFF (the broadcast address) is sent as six
+        zero bytes: the radio stores 0 as broadcast, and six 0xFF bytes mean 'keep'."""
+        alpha = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/."
+        if len(text) > 9:
+            raise ValueError("m17 address is at most 9 characters")
+        v = 0
+        for i, c in enumerate(text.upper()):
+            d = alpha.find(c)
+            if d < 0:
+                raise ValueError("m17 address: A-Z, 0-9, space, - / .")
+            v += d * (40 ** i)
+        raw = v.to_bytes(6, "big")
+        return b"\x00" * 6 if raw == b"\xff" * 6 else raw
+
+    def m17_settings(self, can=None, squelch=None, dst=None, call=None):
+        """The M17 settings (RADIO op 44, cmd 0; debuglink.md 3.8; RAM only). Each argument None keeps the radio's
+        value: CAN 0..15, squelch, destination callsign (ALL is broadcast), our callsign. The engine takes them when
+        it isn't transmitting."""
+        if can is not None and not 0 <= int(can) <= 15:
+            raise ValueError("m17_settings: CAN 0..15")
+        if squelch is not None and squelch not in (0, 1, False, True):
+            raise ValueError("m17_settings: squelch 0 or 1")
+        payload = bytearray([0, 0xFF if can is None else int(can), 0xFF if squelch is None else (1 if squelch else 0)])
+        payload += b"\xff" * 6 if dst is None else (self._m17_addr(dst) if isinstance(dst, str) else bytes(dst))
+        if call is None:
+            payload += b"\x00" * 9
+        else:
+            raw = call.encode("ascii")
+            if len(raw) > 9 or any(c not in " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/." for c in call.upper()):
+                raise ValueError("m17_settings: callsign is at most 9 of A-Z, 0-9, space, - / .")
+            payload += raw + b"\x00" * (9 - len(raw))
+        self.radio(OP_M17, bytes(payload))
+
+    def m17_bert(self, which):
+        """BERT on the M17 channel (RADIO op 44): 'rx' counts, 'tx' keys a BERT transmission, 'stop' releases it."""
+        cmd = {"rx": 1, "tx": 2, "stop": 3}[which]
+        self.radio(OP_M17, bytes([cmd]))
+
+    def m17_message(self, dst, text):
+        """Queue an M17 text message (RADIO op 44, cmd 4): dst is a callsign or ALL, text is UTF-8 up to 56 bytes.
+        OK means the radio accepted the request; read m17.packet.tx_seq on the m17 view for the request serial."""
+        if not text:
+            raise ValueError("m17_message: text required")
+        raw = text.encode("utf-8")
+        if len(raw) > 56:
+            raise ValueError("m17_message: text is at most 56 UTF-8 bytes")
+        payload = bytearray([4])
+        payload += self._m17_addr(dst) if isinstance(dst, str) else bytes(dst)
+        payload += raw
+        self.radio(OP_M17, bytes(payload))
+
+    def m17_bench_views(self):
+        """The m17 and m17_cal views merged: the bench keys moved to m17_cal, older firmware has them in m17 and may
+        lack m17_cal"""
+        v = self.view(["m17"])
+        try:
+            v.update(self.view(["m17_cal"]))
+        except DebugLinkError as e:
+            if e.status not in (ST_BAD_ARG, ST_UNAVAILABLE):
+                raise
+        return v
+
+    def m17_bench(self):
+        """Run the receive codec bench (RADIO op 44 cmd 5) and read its result."""
+        v = self.m17_bench_views()
+        if "c2.scratch" not in v:
+            raise DebugLinkError("M17 codec bench is unavailable", ST_UNAVAILABLE)
+        if v.get("m17.on") != "1":
+            raise DebugLinkError("M17 is not running on the selected channel", ST_REFUSED)
+        if v.get("m17.voice_mem") != "1":
+            raise DebugLinkError("M17 has no codec memory", ST_UNAVAILABLE)
+        try:
+            self.request(RADIO, bytes([OP_M17, 5]), timeout=max(self.timeout, 7.0))	# the radio waits 6 s
+        except DebugLinkError as e:
+            if e.status == ST_UNAVAILABLE:
+                raise DebugLinkError("M17 has no codec memory", e.status) from e
+            if e.status == ST_REFUSED:
+                raise DebugLinkError("M17 codec bench did not complete on the audio task", e.status) from e
+            raise
+        v = self.m17_bench_views()
+        keys = ("c2.dec_cycles", "c2.dec_crc", "c2.audio_free", "c2.scratch", "c2.dec_bytes", "c2.enc",
+                "c2.dec_mean", "c2.prof_total", "c2.probe_cycles", "c2.cos_cycles", "c2.cos_calls",
+                "c2.exp2_cycles", "c2.exp2_calls", "c2.log2_cycles", "c2.log2_calls", "c2.rfft_cycles",
+                "c2.rfft_calls", "c2.irfft_cycles", "c2.irfft_calls", "m17.voice_mem")
+        result = {key: v[key] for key in keys}
+        for key in ("c2.loop_cycles", "c2.dec_nosched", "c2.dec_masked", "c2.enc_cycles", "c2.enc_mean", "c2.enc_frame"):
+            if key in v:
+                result[key] = v[key]
+        return result
 
     def vfo_sfr(self, role, inbound_ts=1, framing=0, hang=0):
         """The VFO's SFR role (RADIO op 38; sfr.md 4), saved with the VFO: role a SFR_ROLES name or 0..4, the inbound
@@ -2068,6 +2168,29 @@ def parse_counters(lines):
 
 # ── command line ────────────────────────────────────────────────────────────
 
+def cmd_tasks_cpu(link, window):
+    try:
+        _, _, first = link.view_section("tasks_cpu")
+    except DebugLinkError as e:
+        if e.status == ST_BAD_ARG:  # firmware from before the section's fixed number
+            raise DebugLinkError("tasks_cpu unavailable (build with CONFIG_TASK_CPU=y)", e.status) from e
+        raise
+    if first.get("tasks_cpu.built") == "0":
+        raise DebugLinkError("tasks_cpu unavailable (build with CONFIG_TASK_CPU=y)", ST_UNAVAILABLE)
+    time.sleep(window)
+    _, _, sample = link.view_section("tasks_cpu")
+    cycles = int(sample["tasks_cpu.cycles"])
+    if cycles == 0:
+        raise DebugLinkError("empty or expired tasks_cpu window")
+    if sample.get("truncated") or int(sample["tasks_cpu.omitted"]):
+        raise DebugLinkError("incomplete tasks_cpu sample")
+    rows = [(key.removeprefix("tcpu."), int(value)) for key, value in sample.items() if key.startswith("tcpu.")]
+    print(f"Window {cycles:,} cycles")
+    print(f"{'Task':<12} {'CPU':>7} {'Run-time cycles (low 32 bits)':>29}")
+    for name, share in sorted(rows, key=lambda row: (-row[1], row[0])):
+        print(f"{name:<12} {share / 10:6.1f}% {int(sample['tcycles.' + name]):29d}")
+
+
 def cmd_diag(link, a):
     prev = None
     while True:
@@ -2335,9 +2458,13 @@ def cmd_radio(link, a):
         link.beep(args[0] if args else "key", num(1) if len(args) > 1 else 0)
     elif op == "vibrate":             # vibrate message|call|emergency
         link.vibrate(args[0] if args else "message")
+    elif op == "thermal-test":        # thermal-test C10|clear: the over-temperature test hook (a reset clears it)
+        if not args:
+            raise SystemExit("thermal-test C10|clear (0.1 C: 860 is 86 C)")
+        link.thermal_test(None if args[0] == "clear" else num(0))
     elif op == "copy-vfo":            # the channel's settings into the VFO, and open it
         link.vfo_copy()
-    elif op == "mode":                # mode fm|dmr|p25|nxdn (the VFO's own in the VFO, else temporary)
+    elif op == "mode":                # mode fm|dmr|p25|nxdn|m17 (the VFO's own in the VFO, else temporary)
         if not args or args[0] not in CHANNEL_MODES:
             raise SystemExit("mode " + "|".join(CHANNEL_MODES))
         link.dmr_fields(mode=args[0])
@@ -2378,6 +2505,35 @@ def cmd_radio(link, a):
             else:
                 raise SystemExit(usage)
         link.nxdn_settings_update(**kw)
+    elif op == "m17":
+        usage = ("m17 [can=N] [squelch=0|1] [dst=CALL] [call=CALL] | m17 bert rx|tx|stop | "
+                 "m17 message DST TEXT... | m17 bench")
+        if args[:1] == ["bert"]:
+            if len(args) != 2 or args[1] not in ("rx", "tx", "stop"):
+                raise SystemExit(usage)
+            link.m17_bert(args[1])
+        elif args[:1] == ["message"]:
+            if len(args) < 3:
+                raise SystemExit(usage)
+            link.m17_message(args[1], " ".join(args[2:]))
+        elif args[:1] == ["bench"]:
+            if len(args) != 1:
+                raise SystemExit(usage)
+            for key, value in link.m17_bench().items():
+                print(f"{key}={value}")
+        else:
+            kw = {}
+            for a in args:
+                k, _, val = a.partition("=")
+                if k == "can":
+                    kw["can"] = int(val, 0)
+                elif k == "squelch" and val in ("0", "1"):
+                    kw["squelch"] = int(val)
+                elif k in ("dst", "call"):
+                    kw[k] = val
+                else:
+                    raise SystemExit(usage)
+            link.m17_settings(**kw)
     elif op == "cc":                  # cc 0..15
         link.dmr_fields(cc=num(0))
     elif op == "ts":                  # ts 1|2
@@ -3295,7 +3451,7 @@ def self_test_rx2():
 
 
 def self_test():
-    """The packed screenshot reader against a simulated radio (the firmware's side is tests/host/debuglinkTest)."""
+    """Check packed screenshots, port selection and M17 bench replies with simulated radios."""
     stubtool = stubtool_module()
     ok = True
 
@@ -3422,6 +3578,43 @@ def self_test():
         if saved[3] is not None:
             os.environ["RFOUNDRY_PORT"] = saved[3]
 
+    class BenchRadio(DebugLink):
+        timeout = 1.0
+
+        def __init__(self, calibration, bench_in_cal=False):
+            self.calibration = calibration
+            self.bench_in_cal = bench_in_cal
+
+        def request(self, cmd, payload=b"", timeout=None):
+            if cmd == RADIO and payload == bytes([OP_M17, 5]):
+                return ST_OK, b""
+            assert cmd == GET_VIEW
+            keys = ("dec_cycles dec_crc audio_free scratch dec_bytes enc dec_mean prof_total probe_cycles "
+                    "cos_cycles cos_calls exp2_cycles exp2_calls log2_cycles log2_calls rfft_cycles rfft_calls "
+                    "irfft_cycles irfft_calls").split()
+            bench = "".join(f"c2.{key}=1\n" for key in keys)
+            m17, m17_cal = VIEW_SECTIONS.index("m17"), VIEW_SECTIONS.index("m17_cal")
+            if payload == bytes([m17]):
+                text = "m17.on=1\nm17.voice_mem=1\n" + ("truncated=1\n" if self.bench_in_cal else bench)
+                return ST_OK, struct.pack("<IB", 0, m17_cal) + text.encode("ascii")
+            assert payload == bytes([m17_cal])
+            if self.calibration is None:
+                raise DebugLinkError("unknown view", ST_BAD_ARG)
+            text = self.calibration + (bench.encode("ascii") if self.bench_in_cal else b"")
+            return ST_OK, struct.pack("<IB", 0, 0xFF) + text
+
+    legacy = BenchRadio(None).m17_bench()
+    check(len(legacy) == 20 and legacy["c2.dec_mean"] == "1", "M17 bench accepts firmware without m17_cal")
+    check(BenchRadio(b"section=m17_cal\n").m17_bench() == legacy, "M17 bench accepts an empty m17_cal view")
+    partial = BenchRadio(b"c2.dec_masked=2\n").m17_bench()
+    check(len(partial) == 21 and partial["c2.dec_masked"] == "2", "M17 bench accepts partial calibration results")
+    check(BenchRadio(b"c2.loop_cycles=5\nc2.dec_nosched=3\nc2.dec_masked=2\n").m17_bench() ==
+          dict(legacy, **{"c2.loop_cycles": "5", "c2.dec_nosched": "3", "c2.dec_masked": "2"}),
+          "M17 bench reads calibration from the m17_cal view")
+    check(BenchRadio(b"c2.loop_cycles=5\nc2.dec_nosched=3\nc2.dec_masked=2\n", bench_in_cal=True).m17_bench() ==
+          dict(legacy, **{"c2.loop_cycles": "5", "c2.dec_nosched": "3", "c2.dec_masked": "2"}),
+          "M17 bench reads its result from the m17_cal view when the m17 view lacks it")
+
     # A detour's steps (debuglink.md 7.4): the RADIO and PTT requests the radio command would make, and waits
     items = detour_steps(["radio freq 461.0875", "wait 500", "ptt 2"])
     check(items == [(RADIO, bytes([5]) + struct.pack("<I", 461087500)), (0, 500), (PTT, struct.pack("<BH", 1, 2300)),
@@ -3470,6 +3663,9 @@ def main(argv=None):
     p.add_argument("--section", choices=VIEW_SECTIONS, action="append")
     p.add_argument("--prefix", help="only the keys that start with this, paged (one --section)")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("tasks", help="per-task CPU share (CONFIG_TASK_CPU builds)")
+    p.add_argument("op", choices=["cpu"])
+    p.add_argument("--window", type=float, metavar="S", default=2, help="sample seconds (default 2)")
     sub.add_parser("reset")
     p = sub.add_parser("screenshot")
     p.add_argument("-o", "--output", required=True)
@@ -3507,8 +3703,12 @@ def main(argv=None):
                                   "monitor", "clear", "reply-cancel", "hotspot-exit", "target", "contact", "call-back",
                                   "target-clear", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
-                                  "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn"])
+                                  "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "m17",
+                                  "thermal-test"])
     p.add_argument("args", nargs="*")
+    p = sub.add_parser("m17", help="M17 codec bench (selected M17 channel, receive only)")
+    p.add_argument("op", choices=["bench"])
+    p.set_defaults(args=[])
     p = sub.add_parser("data", help="DMR data: sms, call alert, radio check, settings, inbox")
     p.add_argument("op", choices=["sms", "alert", "check", "settings", "inbox", "read", "emergency", "em-settings",
                                   "ip-settings", "ip-send", "tx-spacing"])
@@ -3637,6 +3837,8 @@ def main(argv=None):
         ap.error("--rx2 rx2: the second SoC has no SoC behind it (rx2 info|restart go to the first)")
     if a.cmd == "ptt" and not 0 < a.seconds <= INJECT_MAX_S:
         ap.error(f"--seconds must be > 0 and <= {INJECT_MAX_S:g}")
+    if a.cmd == "tasks" and not 0 < a.window < float("inf"):
+        ap.error("--window must be a positive, finite number of seconds")
     try:
         port = a.port if a.port else pick_port(None, changes_radio(a))
         with DebugLink(port, a.timeout, rx2=a.rx2, dmrip_key=a.dmrip_key) as link:
@@ -3659,6 +3861,8 @@ def main(argv=None):
             elif a.cmd == "view":
                 v = link.view(a.section)
                 print(json.dumps(v, indent=1) if a.json else "\n".join(f"{k}={x}" for k, x in v.items()))
+            elif a.cmd == "tasks":
+                cmd_tasks_cpu(link, a.window)
             elif a.cmd == "reset":
                 print(f"counters reset at t={link.reset() / 1000:.3f} s")
             elif a.cmd == "screenshot":
@@ -3672,6 +3876,8 @@ def main(argv=None):
                 print(f"PTT held {a.seconds:g} s, released")
             elif a.cmd == "radio":
                 return cmd_radio(link, a)
+            elif a.cmd == "m17":
+                return cmd_radio(link, argparse.Namespace(op="m17", args=[a.op]))
             elif a.cmd == "volume":
                 return cmd_volume(link, a)
             elif a.cmd == "data":

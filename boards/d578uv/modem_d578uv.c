@@ -29,7 +29,7 @@
 // NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, 1568 bytes at worst (make
 // stack-check, the AT32 build). With the overhead and margin, 478 words, 8 bytes to spare
 #if CONFIG_AIR
-#define MODEM_TASK_STACK	478
+#define MODEM_TASK_STACK	486
 #else
 #define MODEM_TASK_STACK	288
 #endif

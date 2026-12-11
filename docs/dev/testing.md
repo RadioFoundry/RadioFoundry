@@ -44,6 +44,10 @@ The Makefile groups the tests into `run-*` targets (`run-core`, `run-ui`, `run-c
 compiler, so a test exercises the code that ships. Test vectors come from the standards or are recorded from real
 radios and the stock codec, never from other firmware.
 
+A recipe line that shortens a test's output must keep its exit status: `./xTest | tail -1` returns `tail`'s status, so a failing test
+passes (airTapTest failed this way unseen). Write the output to a file and exit with the test's own status, as the existing lines do:
+`./xTest > xTest.out; status=$$?; grep -E "^FAIL" xTest.out; tail -1 xTest.out; exit $$status`, and add `xTest.out` to `clean`.
+
 To add a test: write `tests/host/<area>Test.c`, add its rule and a `run-<area>` target to `tests/host/Makefile`, and
 hook it into `run` (`run: run-<area>`). Groups are named by the area or directory they test, never by a radio or
 platform. `make -C tests/host check-run` (part of `run`) fails when a test in `TESTS` has no `./<test>` line in any

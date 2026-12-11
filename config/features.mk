@@ -153,6 +153,8 @@ CONFIG_DEBUGLINK_DMRIP ?= n
 # every task's least free stack in the debug link's tasks view: the kernel's task create / delete trace hooks keep a
 # table of the tasks (core/app/task_stack.c, docs/spec/debuglink.md 3.7; needs DEBUGLINK). About 0.6 KB
 CONFIG_TASK_STACKS ?= $(CONFIG_DEBUGLINK)
+# Per-task cycle counters for bench profiling (needs DEBUGLINK)
+CONFIG_TASK_CPU ?= n
 # peek and poke on the debug link: memory and register reads, and, armed with a key, writes and pin changes
 # (docs/spec/debuglink.md 3.24; needs DEBUGLINK or a second SoC's debug link server). About 1 KB
 CONFIG_DEBUG_MEM ?= $(CONFIG_DEBUGLINK)
@@ -250,6 +252,10 @@ CONFIG_BATTERY_SAVE ?= $(CONFIG_FM)
 # Settings > Sound > Vibrate (core/radio/vibe.c, docs/spec/radio-features.md 4.1). On for radios with a motor (their
 # config.mk); a board without one shows the setting dimmed
 CONFIG_VIBRATE ?= n
+# over-temperature monitor: a warning at 65 C, and at 80 C the transmitter stops and the radio switches off (or parks
+# where it can't), from the MCU's die temperature (board_t.temp's TEMP_KIND_MCU sensor; core/radio/thermal.c,
+# docs/spec/radio-features.md 5.8). A board without that sensor lists it in BOARD_NOT_WRITTEN
+CONFIG_THERMAL ?= y
 # Bluetooth PTT and keys: the radio's Bluetooth module on a UART, its PTT button and its hand mic's PTT and keys
 # (drivers/input/bt_at, hal_input_t.bt_stats; docs/spec/radio-features.md 3.8). Audio stays with the module and isn't
 # written. On for radios with such a module (their config.mk)
@@ -333,19 +339,31 @@ CONFIG_P25 ?= $(CONFIG_DMR)
 # DMR, through the DMR voice path; nothing of the vocoder is in it. Needs DMR
 CONFIG_NXDN ?= $(CONFIG_DMR)
 CONFIG_NXDN_SCRAMBLER ?= $(CONFIG_NXDN)
+# M17 conventional (core/m17, docs/spec/m17.md): stream, packet and BERT on the air interface, the engine and the M17
+# channel mode. Off by default on every board (opt-in: CONFIG_M17=y); the sub-switches below follow it. Needs DMR (the
+# vocoder path and the pool). A board whose receive path is not written lists it in BOARD_NOT_WRITTEN
+CONFIG_M17 ?= n
+CONFIG_M17_PACKET ?= $(CONFIG_M17)
+CONFIG_M17_VOICE ?= n
+# M17 contacts: a contact that is an M17 station (a name and a callsign) in the contact list, and the Talk to picker
+# built on them (core/m17/m17_contact.c, docs/spec/m17-codeplug.md 5). Needs M17. Off, the picker is the six fixed rows;
+# M17 contacts in the codeplug are kept and never listed. The contact editor's M17 type also needs CONTACT_EDIT
+CONFIG_M17_CONTACTS ?= $(CONFIG_M17)
+# Reserve the full codec workspace in static RAM for the experimental bench.
+CONFIG_M17_STATIC_CODEC ?= n
 # Derived, never set by hand (a command line or a board's config.mk that sets one stops the build): AIR the air
-# interface, on with any air-framed mode (P25, NXDN); IMBE the full-rate voice decoder, with P25; MBE2400 the 2400
+# interface, on with any air-framed mode (P25, NXDN, M17); IMBE the full-rate voice decoder, with P25; MBE2400 the 2400
 # bit/s MBE voice codec (core/mbe/mbe2400*, docs/spec/mbe-2400.md), compatible with D-STAR's voice frames, with the
-# first mode that uses it (none yet; the host tests build it); MBE the MBE core, with IMBE or MBE2400
+# first mode that uses it (none yet; the host tests build it); MBE the MBE core, with IMBE, MBE2400 or M17 voice
 $(foreach f,AIR IMBE MBE2400 MBE,$(if $(filter-out undefined,$(origin CONFIG_$(f))),$(error CONFIG_$(f) is derived \
-	from CONFIG_P25 and CONFIG_NXDN ($(origin CONFIG_$(f))): set those instead)))
-CONFIG_AIR := $(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN)),y,n)
+	from CONFIG_P25, CONFIG_NXDN, CONFIG_M17 and CONFIG_M17_VOICE ($(origin CONFIG_$(f))): set those instead)))
+CONFIG_AIR := $(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN) $(CONFIG_M17)),y,n)
 # A board with no PCM path from the MCU to its speaker (BOARD_NO_PCM := y in its config.mk) has nothing to play the
 # decoder's audio on: P25 receives and shows calls there, without the decoder. Unless its DMR modem carries the
 # microphone and the speaker as PCM (BOARD_MODEM_PCM := y, hal_dmr_modem_t.pcm_start): P25 voice runs on that
 CONFIG_IMBE := $(if $(filter y,$(BOARD_NO_PCM)),$(if $(filter y,$(BOARD_MODEM_PCM)),$(CONFIG_P25),n),$(CONFIG_P25))
 CONFIG_MBE2400 := n
-CONFIG_MBE := $(if $(filter y,$(CONFIG_IMBE) $(CONFIG_MBE2400)),y,n)
+CONFIG_MBE := $(if $(filter y,$(CONFIG_IMBE) $(CONFIG_MBE2400) $(CONFIG_M17_VOICE)),y,n)
 # diagnostics: debug link commands that open an air interface session and move raw symbols, for bench tests (needs an
 # air-framed mode such as P25 or NXDN, and DEBUGLINK; docs/spec/debuglink.md)
 CONFIG_AIR_RAW ?= n
@@ -362,9 +380,9 @@ CONFIG_GPS_SKY ?= $(CONFIG_GPS)
 CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
 
 
-FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS TASK_CPU \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE BT_PTT GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW
+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE BT_PTT THERMAL GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER M17 M17_PACKET M17_VOICE M17_CONTACTS M17_STATIC_CODEC AIR_RAW
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -429,10 +447,15 @@ ifneq ($(call feature_on,HOTSPOT_SPLIT),)
   endif
 endif
 $(if $(and $(call feature_on,NXDN_SCRAMBLER),$(if $(call feature_on,NXDN),,x)),$(error CONFIG_NXDN_SCRAMBLER=y needs CONFIG_NXDN=y))
-$(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,AIR),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_P25=y or CONFIG_NXDN=y (an air-framed mode)))
+$(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,AIR),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_P25=y, CONFIG_NXDN=y or CONFIG_M17=y (an air-framed mode)))
 $(if $(and $(call feature_on,P25_TRUNK),$(if $(call feature_on,P25),,x)),$(error CONFIG_P25_TRUNK=y needs CONFIG_P25=y))
 $(if $(and $(call feature_on,P25),$(if $(call feature_on,DMR),,x)),$(error CONFIG_P25=y needs CONFIG_DMR=y (its talk groups are the codeplug's contacts)))
 $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,DMR),,x)),$(error CONFIG_NXDN=y needs CONFIG_DMR=y (its voice is the DMR vocoder's)))
+$(if $(and $(call feature_on,M17_PACKET),$(if $(call feature_on,M17),,x)),$(error CONFIG_M17_PACKET=y needs CONFIG_M17=y))
+$(if $(and $(call feature_on,M17_VOICE),$(if $(call feature_on,M17),,x)),$(error CONFIG_M17_VOICE=y needs CONFIG_M17=y))
+$(if $(and $(call feature_on,M17_CONTACTS),$(if $(call feature_on,M17),,x)),$(error CONFIG_M17_CONTACTS=y needs CONFIG_M17=y))
+$(if $(and $(call feature_on,M17_STATIC_CODEC),$(if $(call feature_on,M17_VOICE),,x)),$(error CONFIG_M17_STATIC_CODEC=y needs CONFIG_M17_VOICE=y))
+$(if $(and $(call feature_on,M17),$(if $(call feature_on,DMR),,x)),$(error CONFIG_M17=y needs CONFIG_DMR=y (its voice is the DMR vocoder's)))
 $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,DEBUGLINK),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_DEBUGLINK=y))
 ifneq ($(call feature_on,DEBUGLINK),)
   ifeq ($(call feature_on,HOSTLINK),)
@@ -449,6 +472,7 @@ ifneq ($(call feature_on,TASK_STACKS),)
     $(error CONFIG_TASK_STACKS=y needs CONFIG_DEBUGLINK=y)
   endif
 endif
+$(if $(and $(call feature_on,TASK_CPU),$(if $(call feature_on,DEBUGLINK),,x)),$(error CONFIG_TASK_CPU=y needs CONFIG_DEBUGLINK=y))
 ifneq ($(call feature_on,CPS_OPENFW),)
   ifeq ($(call feature_on,HOSTLINK),)
     $(error CONFIG_CPS_OPENFW=y needs CONFIG_HOSTLINK=y)

@@ -8,6 +8,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "config.h"
 
 #define AUDIO_RATE_HZ		8000
 #define AUDIO_BLOCK_SAMPLES	160	// 20 ms
@@ -77,6 +78,14 @@ typedef struct {
 	const hal_spk_aux_t *spk_aux;
 	// Optional: the stream's timing (debug link view audio.*). NULL: not counted
 	void (*stream_stats)(audio_stream_stats_t *out);
+	// Optional: times since boot the speaker queue ran out during a stream (a block came late or was lost) and was
+	// primed again before playing on, one block of silence (m17v.spk_reprimes). NULL: not counted
+	uint32_t (*spk_reprimes)(void);
+#if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
+	// Optional: queue work from the radio task on the higher-priority audio task, even with PCM stopped.
+	// The job must not block. False means the task could not start or already has a job.
+	bool (*defer)(void (*job)(void));
+#endif
 	// The stream's first block comes tens of milliseconds after start (a modem chip set up over its host link): a voice
 	// path that starts it only for a call keeps it running for the whole session instead, so a transmission's first
 	// frames are encoded in time

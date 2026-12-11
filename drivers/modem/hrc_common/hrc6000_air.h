@@ -168,7 +168,6 @@ typedef struct hrc6000_air {
 	uint8_t tail;		// idle slots set up after the last chunk
 	bool rx_paused;		// the chip left DMR under the session (suspend): no receive until rx_restart
 	volatile uint8_t txq_head, txq_tail;
-	bool stalled;		// the next tx_stop is a stall's: its TX_DONE says the path failed
 	bool end_req;		// tx_end with nothing queued: the transmission ends with what went
 	bool underrun;		// idle sent since the last chunk
 	bool pa;
@@ -178,6 +177,7 @@ typedef struct hrc6000_air {
 	bool mod_saved;
 	uint8_t mod2, mod1;	// the pair before tx_begin
 	uint8_t tx_mod2, tx_mod1;	// ... and the one written for the profile
+	bool key_failed;	// the queue advances even if the PA did not key in time
 
 	hrc6000_air_stats_t st;
 } __attribute__((may_alias)) hrc6000_air_t;

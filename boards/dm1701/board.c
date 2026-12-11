@@ -163,12 +163,18 @@ const board_t board = {
 	.side_key_count = sizeof(side_keys),
 	.radio = &uvf_radio,
 	.power = &uvf_power,
+#if RFOUNDRY_TEMP
+	.temp = &uvf_temp,	// the die sensor: the over-temperature monitor, the sensors view
+#endif
 	.flash = &stm32_spi_flash,
 	.chip_reg = uvf_chip_reg,
 	.hw_line = uvf_hw_line,
 #if CONFIG_DIAG
 	.diag_line = uvf_diag_line,
 	.diag_reset = uvf_diag_reset,
+#endif
+#if CONFIG_DEBUGLINK
+	.view_line = stm32_view_line,	// the clocks as the registers say (board.clock, ...), the temperature calibration
 #endif
 #if CONFIG_DMR
 	.dmr = &stm32_hrc_dmr,

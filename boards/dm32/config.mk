@@ -42,3 +42,8 @@ BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q128 class (d
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
 BOARD_NOT_WRITTEN += AUDIO_PROBE	# no board.audio_tap yet
 BOARD_NOT_WRITTEN += NET_USRP	# USRP's 8 kHz PCM both ways needs more than the host link's 115200 baud
+
+# Static Codec 2 storage fits the maximal voice build with DMR Tier III and P25 trunking off (with upstream's power
+# levels in watts it was 2.7 KB over with P25 trunking on; 14 KB free without)
+MAXIMAL_M17_VARS := CONFIG_DMR_TRUNK=n CONFIG_DMR_TRUNK_TX=n CONFIG_DMR_TRUNK_SUPL=n CONFIG_DMR_TRUNK_GW=n \
+	CONFIG_P25_TRUNK=n

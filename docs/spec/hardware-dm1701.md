@@ -29,6 +29,7 @@ Register-level HR_C6000 behavior is in `modem-hrc6000.md` and is not repeated he
 | Item | Value |
 |---|---|
 | MCU | STM32F405VGTx, LQFP100, Cortex-M4F, 1 MB flash, 128 KB SRAM (0x20000000), 64 KB CCM RAM (0x10000000), 4 KB backup SRAM (unused) |
+| IDCODE | `0x0009A413` read from a DM-1701: device 0x413 (STM32F405/407), revision field 0x0009, which is not one of the revision codes ST documents for this device (they are 0x1000 and up). TS_CAL1 reads a valid word and TS_CAL2 reads blank (0xFFFF): one factory temperature point (11.4). It may be a compatible part from another maker. 144 MHz is under the F405's 168 MHz rating, but a compatible part's limits are not known, so the heat and current at 144 MHz are checked on the radio (1.2.1) |
 | FPU | single precision, hard float ABI (fpv4-sp-d16) |
 | NVIC priority bits | 4 (16 levels); priority grouping 4 (all preemption) |
 | RTOS tick | 1 kHz (SysTick); a separate 1 kHz HAL time base runs on TIM14 at priority 3 |
@@ -52,6 +53,55 @@ Register-level HR_C6000 behavior is in `modem-hrc6000.md` and is not repeated he
 Boot gotcha: the bootloader leaves the system running from HSE/PLL. The HSE configuration cannot be changed
 while it is the system clock, so the application first switches SYSCLK to HSI, then reprograms HSE/PLL, then switches
 back to the PLL.
+
+#### 1.2.1 RadioFoundry's clock profiles
+
+RadioFoundry builds the table above (72 MHz, the default) or a 144 MHz profile, chosen at build time with
+`STM32_SYSCLK_MHZ` ([build-config.md](../build-config.md#board-build-variables); `platform/stm32f4/clock_math.h`). The
+board keeps its HSE order (bypass first on the DM-1701, crystal first on the MD-UV380, `boards/uv380_family/system_uvf.c`).
+The 144 MHz profile is the one M17 voice needs on this radio (below); the 72 MHz default is kept as the recovery build.
+
+Why M17 needs 144 MHz: the voice codec's decode of one 20 ms frame took 18.3 ms on average at 72 MHz with peaks of 22 to
+23 ms (the build's `-O2`), too long for live receive, and 8.6 ms on average with peaks of 15.1 ms at 144 MHz. A build with
+`CONFIG_M17_VOICE=y` runs at 144 MHz on its own (`boards/dm1701/config.mk`); `STM32_SYSCLK_MHZ=72` on the command line
+overrides it. The core runs at about twice the 72 MHz default and heats the die more, so the
+over-temperature monitor ([radio-features.md](radio-features.md) 5.8) stays on in these builds, reading the sensor
+as 11.4 describes. The battery current at 144 MHz is not yet measured against 72 MHz.
+
+| Item | 72 MHz | 144 MHz |
+|---|---|---|
+| PLL M / N / P / Q | 4 / 72 / 2 / 3 (VCO 144 MHz) | 4 / 144 / 2 / 6 (VCO 288 MHz) |
+| AHB / APB1 / APB2 | /1, /2, /1 | /1, /4, /2 |
+| HCLK, PCLK1, PCLK2 | 72, 36, 72 MHz | 144, 36, 72 MHz |
+| APB1 / APB2 timer clock | 72 / 72 MHz | 72 / 144 MHz |
+| 48 MHz domain | 144 / 3 | 288 / 6 |
+| Flash wait states | 3 | 4 |
+| Voltage scale | 1 | 1 |
+
+Both APB clocks stay where they were, so SPI1 (flash, /16 = 4.5 MHz), SPI2 (HR_C6000 voice, /8 = 4.5 MHz), I2C3
+(AT1846S, 400 kHz from PCLK1), USART1 (GPS, BRR from PCLK2), ADC1 (PCLK2 / 8 = 9 MHz) and the APB1 timers (TIM6
+AFSK, TIM7 DMR key-up points) are unchanged. What follows the clock:
+
+| Site | At 144 MHz |
+|---|---|
+| TIM1 (backlight PWM, 9.4), TIM8 (PC8 PWM audio and probe tones) | APB2 timer clock 144 MHz: the prescaler is derived from it (`stm32_timer_psc`), so both still count at 72 MHz (PSC 1) and the probe tone at 1 MHz (PSC 143). Periods, duty tables and DMA cadence unchanged |
+| FSMC (LCD) | fields from nanosecond targets and HCLK, rounded up: address setup 4, NWE low 8, turnaround 2 HCLK (2 / 4 / 1 at 72 MHz, the same times). The FSMC's own NWE-high cycle at the end of a write is one HCLK at any clock: 6.9 ns at 144 MHz, 13.9 ns at 72 |
+| LCD posted-write settle | the spin is scaled with the profile (8 turns at 72 MHz, 16 at 144) |
+| HR_C6000 configuration port (4.2) | each phase of a bit is at least as long as at 72 MHz: the NOPs cover the fixed GPIO, loop and call cycles too (8 at 72 MHz, 46 at 144), and one more delay at each chip-select edge keeps CS setup and the CS-high gap. A bit is about 0.94 µs at 144 MHz against 0.83 µs at 72 |
+| SysTick, DWT time base, µs delays | from `SystemCoreClock`; the cycle counter wraps every 29.8 s (the tick folds it every 1 ms) |
+| Raw cycle counts (M17 bench `c2.*_cycles`, task CPU) | in CPU cycles: convert with `board.sysclk_hz`, not 72 MHz |
+
+The application's debug link `board` section ([debuglink.md](debuglink.md) 3.7) reads the clocks back from the RCC and
+flash registers:
+
+| Key | Value |
+|---|---|
+| `board.clock` | `bypass` or `crystal` (PLL from the HSE in that mode), `hse`, `hsi_pll`, `hsi` (both HSE modes failed: no USB) |
+| `board.clock.build_mhz` | the profile the image was built for (72 or 144) |
+| `board.sysclk_hz`, `board.hclk_hz`, `board.pclk1_hz`, `board.pclk2_hz` | the clocks in Hz |
+| `board.tim_apb1_hz`, `board.tim_apb2_hz` | what the timers on each APB count at |
+| `board.pllq_hz` | the 48 MHz domain (0 with the PLL off) |
+| `board.flash_ws` | FLASH_ACR latency |
 
 ### 1.3 Reduced-power ("eco") clock
 
@@ -87,6 +137,14 @@ A flash sector can only be erased whole, so `boards/dm1701/memory.ld` gives the 
 The image is one `.bin` from 0x0800C000, and an update erases and writes only the sectors it covers. The bytes around
 the codec in sectors 10 and 11 are 0xFF after a merge and are never executed. The DM-1701's settings and codeplug live
 in the external SPI flash, so nothing else writes internal flash.
+
+`CONFIG_NET_WEBCTL` follows `CONFIG_NET_HTTP_GZIP` on this radio (`boards/dm1701/config.mk`): web control's files, stored
+uncompressed, need more flash than the 720 KB application region leaves free. With gzip off the radio serves the plain
+status page.
+
+The default image is 678,008 bytes (59,272 free, link time optimization, 2273e30e). M17 is off by default. To leave room
+for M17 voice, the M17 build (`MAXIMAL_M17_VARS` in `boards/dm1701/config.mk`) leaves out the split duplex repeater
+(`HOTSPOT_SPLIT`, 19,424 B) and P25 trunking (`P25_TRUNK`, 14,124 B); both are on in the default image.
 
 The manufacturer's firmware, and RadioFoundry builds from before the codec moved, keep the codec code in sectors 7 and 8, which the
 application now covers. A release or manifest with two ranges (the application and a sector 9 data part) is from
@@ -1399,8 +1457,25 @@ reading over the ADC's 72 dB, from the shared scale in `drivers/audio/miclevel/m
 
 ### 11.4 Temperature
 
-Internal sensor: 943 counts at 25 C, 3.1 counts per C (datasheet nominal 0.76 V and 2.5 mV/C at
-3.3 V reference). Uncalibrated, coarse.
+Internal sensor on ADC1_IN16, sampled with the other channels (480 cycles, more than the 10 µs it needs). The
+STM32F405 stores two factory readings of it in system memory, taken at VDDA = 3.3 V (DS8626, temperature sensor
+calibration values):
+
+| Word | Address | Meaning |
+|---|---|---|
+| TS_CAL1 | 0x1FFF7A2C | sensor reading at 30 C |
+| TS_CAL2 | 0x1FFF7A2E | sensor reading at 110 C |
+| VREFINT_CAL | 0x1FFF7A2A | internal reference at 30 C (not used) |
+
+RadioFoundry reads the temperature from these words by the rule in [radio-features.md](radio-features.md) 5.8
+(`platform/stm32f4/temp_math.h`). The ADC's reference is VDDA, 3.3 V on this radio, as at calibration, so VREFINT isn't
+needed. The DM-1701 measured so far (IDCODE revision 0x0009, 1.1) has TS_CAL1 and a blank TS_CAL2, so it reads one
+point: the data sheet's typical slope through TS_CAL1 at 30 C, 3.1 counts per C, a little better than the typical slope
+alone and still coarse. A part with neither word plausible (0xFFFF, 0, TS_CAL1 outside 0.6-0.95 V: a clone, 14.1) gets
+the typical slope alone, 943 counts at 25 C (0.76 V and 2.5 mV/C at 3.3 V).
+The debug link says which (`board.mcu_temp_cal=factory`, `one_point` or `typical`, `board.mcu_temp_cal_raw`). The board lists the sensor in
+`board_t.temp` (`uvf_temp`, `TEMP_KIND_MCU`), so the reading is in the `sensors` view (`sensor.<i>.dc`); the diagnostics page shows it in whole degrees. The sensor reads the die, which runs warmer than
+the case. The over-temperature monitor acts on it ([radio-features.md](radio-features.md) 5.8).
 
 
 ---
@@ -1626,7 +1701,7 @@ can't tell the two apart that way. The differences that matter here:
 | Difference | APM32F407 | Effect on RadioFoundry |
 |---|---|---|
 | NVIC priority bits | 3 (8 levels; Geehy datasheet V1.1, 4.3.1) | Each priority keeps its top 3 bits: 4 and 5, 6 and 7 share a level. The RTOS syscall level must be even, or the kernel's start-up check fails every boot ([gotchas.md](gotchas.md) 13.11) |
-| ADC and temperature calibration in system memory | missing (user reports) | none: nothing reads them |
+| ADC and temperature calibration in system memory | missing (user reports) | the temperature reading checks the words and falls back to the typical slope (11.4, `board.mcu_temp_cal=one_point` or `typical`) |
 | Internal flash programming | differs (user reports) | the application never writes internal flash; the vendor bootloader programs it |
 | ST-LINK | doesn't recognize the part (user reports) | debug probes only |
 
@@ -2182,7 +2257,7 @@ against the SDR bench, at the lowest power:
 | P25 conventional transmit ([p25.md](p25.md) 9, `test_p25_tx_off_air`) | 19 units, 153 voice frames, none bad, no voice bit corrected; outer deviation 1924 Hz, carrier 75 Hz low |
 | P25 conventional receive (`test_p25_rx_from_bench`) | at -117 dBm: 72 of 72 voice frames, 1 bad, played |
 | A stored P25 or NXDN channel written over CPS | runs the mode on its own parameters, plain again after the restore. One that transmits, keyed: P25 with the channel's NAC, 153 voice frames, none bad; NXDN at 4800 bit/s with the channel's RAN, unit and group, 40 frames, no CRC failure |
-| P25 trunked ([p25-trunking.md](p25-trunking.md), `test_p25_trunk_tx`) | the bench's control channel held; registration, affiliation and voice requests heard off air; two calls keyed on the granted channel, each a header, 5 pairs of voice units and a terminator; back on the control channel after. A call granted to another unit followed to a second transmitter and played (by hand) |
+| P25 trunked ([p25-trunking.md](p25-trunking.md), `test_p25_trunk_tx` (a `CONFIG_P25_TRUNK=y` build)) | the bench's control channel held; registration, affiliation and voice requests heard off air; two calls keyed on the granted channel, each a header, 5 pairs of voice units and a terminator; back on the control channel after. A call granted to another unit followed to a second transmitter and played (by hand) |
 | NXDN transmit ([nxdn.md](nxdn.md), `test_nxdn_tx_off_air`) | 9600 bit/s: 78 frames, outer deviation 2399 Hz; 4800 bit/s: 40 frames, 1012 Hz; no CRC failure |
 | NXDN receive (`test_nxdn_rx_from_bench`, `test_nxdn_rx_speech`) | through the FM copy, at both rates: a call's frames and its 40 voice frames, no CRC failure; a speech recording's frames, 64 of 64 at 9600 bit/s and 136 of 136 at 4800 bit/s into the vocoder, none bad, decoded PCM peak 15,400 and 16,700. A DMR call right after is received whole |
 

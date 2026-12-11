@@ -31,8 +31,8 @@ from rfoundry_debug import (DebugLink, DebugLinkError, as_int, find_network_radi
                        to_rgb, write_png, ACTIONS, PRESS, LONG, UP, APRS, APRS_OP_MESSAGE, APRS_OP_SEND_NOW,
                        APRS_OP_STATUS, DATA_OP_CALL_ALERT, DATA_OP_EMERGENCY, DATA_OP_IP_SEND,
                        DATA_OP_RADIO_CHECK, DATA_OP_SMS, DETOUR, DMR_DATA, KEY, OP_CHANNEL_STEP, OP_CLEAR_TEMP,
-                       OP_DMR_FIELDS, OP_NXDN, OP_P25, OP_SETTING, OP_TONE_BURST, OP_VFO, OP_VFO_COPY, OP_VFO_SET,
-                       OP_VFO_STEP, OP_ZONE, OP_ZONE_POS, PTT, RADIO, T3)
+                       OP_DMR_FIELDS, OP_M17, OP_NXDN, OP_P25, OP_SETTING, OP_TONE_BURST, OP_VFO, OP_VFO_COPY,
+                       OP_VFO_SET, OP_VFO_STEP, OP_ZONE, OP_ZONE_POS, PTT, RADIO, T3)
 
 
 # Layer 1 of the TX guard (README.md, "Transmit frequencies"): with --allow-rf, every debug link request that keys the
@@ -65,6 +65,10 @@ def keys_tx(cmd, payload):
             return "channel"
         return None
     if cmd == RADIO and p[:2] == bytes([OP_TONE_BURST, 1]):
+        return "channel"
+    if cmd == RADIO and p[:2] == bytes([OP_M17, 2]):
+        return "channel"
+    if cmd == RADIO and len(p) >= 2 and p[0] == OP_M17 and p[1] == 4:
         return "channel"
     if cmd == DMR_DATA and p:
         if p[0] in (DATA_OP_SMS, DATA_OP_CALL_ALERT, DATA_OP_RADIO_CHECK, DATA_OP_IP_SEND) or \

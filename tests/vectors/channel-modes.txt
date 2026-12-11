@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# Test vectors of docs/spec/channel-modes.md, p25-codeplug.md and nxdn-codeplug.md, read by the host tests (C) and the Codeplug
+# Test vectors of docs/spec/channel-modes.md, p25-codeplug.md, nxdn-codeplug.md and m17-codeplug.md, read by the host tests (C) and the Codeplug
 # Editor's tests (JS). One vector a line, fields split on spaces; "-" is no bytes; numbers are hex without 0x.
 #
 # check <name check> <name: the rest of the line>
@@ -96,3 +96,91 @@ nxdnunit 3930 3E8 3039
 nxdnunit EFFF 3E8 FFEF
 nxdnunit F0FF 3E8 3E8
 nxdnunit 30 3E8 3E8
+#
+# m17conv <block> <CAN> <CAN squelch: 1 on, 0 off> <destination, 12 hex digits; FFFFFFFFFFFF = all>: decoding (m17-codeplug.md 2)
+m17conv - 0 1 FFFFFFFFFFFF
+m17conv 00000000000000 0 1 FFFFFFFFFFFF
+m17conv 03 3 1 FFFFFFFFFFFF
+m17conv 0F F 1 FFFFFFFFFFFF
+m17conv 10 0 0 FFFFFFFFFFFF
+m17conv 1F F 0 FFFFFFFFFFFF
+m17conv E5 5 1 FFFFFFFFFFFF
+m17conv 030000009FDD51 3 1 0000009FDD51
+m17conv 130000000ED87D 3 0 0000000ED87D
+m17conv 000616FACECAED 0 1 0616FACECAED
+m17conv 00EE6B27FFFFFF 0 1 EE6B27FFFFFF
+m17conv 00EE6B28000000 0 1 FFFFFFFFFFFF
+m17conv 00FFFFFFFFFFFE 0 1 FFFFFFFFFFFF
+m17conv 07FFFFFFFFFFFF 7 1 FFFFFFFFFFFF
+m17conv 030000009FDD 3 1 FFFFFFFFFFFF
+m17conv 05000000000001AA 5 1 000000000001
+#
+# m17enc <CAN> <CAN squelch> <block> <destination text: the rest of the line; none = all>: encoding (2, 2.1)
+m17enc 0 1 00000000000000
+m17enc F 0 1F000000000000
+m17enc 10 1 00000000000000
+m17enc 3 1 030000009FDD51 AB1CD
+m17enc 3 1 030000009FDD51 ab1cd
+m17enc 3 0 130000009FDD51 AB1CD
+m17enc 3 1 03000000000000 ALL
+m17enc 3 1 03000000000000 @all
+m17enc 7 1 070000000ED87D ECHO
+m17enc 7 1 070000000ECDB9 INFO
+m17enc 0 1 000000454F7745 UNLINK
+m17enc 0 1 000616FACECAED M17-M17 A
+m17enc 0 1 0000102ACEDD51 AB1CD/P
+m17enc 0 1 0030BFE75C5D51 AB1CDEFGH
+m17enc 0 1 00EE6B27FFFFFF .........
+#
+# m17dstbad <text: the rest of the line>: not a destination (2.1)
+m17dstbad AB1CDEFGHI
+m17dstbad AB*CD
+m17dstbad @ECHO
+m17dstbad M17_M17
+#
+# m17rec <record> <callsign; - = none>: the radio-wide record (1, 1.1)
+m17rec - -
+m17rec 00000000000000000000 -
+m17rec FFFFFFFFFFFFFFFFFFFF -
+m17rec 20202020202020202020 -
+m17rec 41423143440000000000 AB1CD
+m17rec 41423143442020202020 AB1CD
+m17rec 61623163640000000000 AB1CD
+m17rec 4142314344 AB1CD
+m17rec 4142314344FFFFFFFFFF AB1CD
+m17rec 41423143442F50000000 AB1CD/P
+m17rec 41423143444546474800 AB1CDEFGH
+m17rec 41423143444546474849 -
+m17rec 20414231434400000000 -
+m17rec 41422043440000000000 -
+m17rec 41422A43440000000000 -
+m17rec 41420043440000000000 AB
+m17rec 4142314344000000000001 AB1CD
+#
+# m17call <record> <callsign; - = none> <radio name: the rest of the line>: the callsign the radio uses (1.2)
+m17call - Q0TEST Q0TEST
+m17call - Q0TEST q0test
+m17call - Q0TEST Q0TEST home
+m17call - M0ABC M0ABC-1
+m17call - AB1CD/P AB1CD/P
+m17call 4142314344 AB1CD Q0TEST
+m17call 41422A4344 Q0TEST Q0TEST
+m17call FFFFFFFFFFFFFFFFFFFF Q0TEST Q0TEST
+m17call - -
+m17call - - Bob's
+m17call 41422A4344 - A*B
+m17call - - ABCDEFGHIJ
+#
+# m17contact <bytes 0x10-0x17 of a contact record, 16 hex digits> <address, 12 hex digits; - = not an M17 contact>
+# <callsign: the rest of the line, left out after ->: an M17 contact (m17-codeplug.md 5.1). The address octets 0-3 are
+# at 0x10, the type 0x86 at 0x14, octets 4-5 at 0x15 and 0x01 (no timeslot override) at 0x17
+m17contact 0000994386431501 000099434315 MM9PDY
+m17contact 0616FACE86CAED01 0616FACECAED M17-M17 A
+m17contact 00000000860C8101 000000000C81 A B
+m17contact EE6B27FF86FFFF01 EE6B27FFFFFF .........
+m17contact 0000000086000001 -
+m17contact 0000000086002801 -
+m17contact EE6B280086000001 -
+m17contact FFFFFFFF86FFFF01 -
+m17contact 0000994385431501 -
+m17contact 0000994306431501 -

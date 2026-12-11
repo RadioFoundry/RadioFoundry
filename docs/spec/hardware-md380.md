@@ -1052,6 +1052,11 @@ on it only showed the battery running down. `switch_on()` now reads the knob fro
 ADC1 scans IN0 (volume), IN1 (battery), IN3 (mic), IN8 (RSSI), IN9 (noise) and IN16 (temperature sensor) continuously at
 480 cycles each into a DMA ring of 8 scans; readings are averages over the ring (`power_md380.c`).
 
+The temperature reading uses the STM32F405's factory calibration in system memory, with the data sheet's typical slope
+when the words are missing or implausible (TS_CAL1 at 0x1FFF7A2C for 30 C, TS_CAL2 at 0x1FFF7A2E for 110 C, read at
+VDDA = 3.3 V; `platform/stm32f4/temp_math.h`). The board lists it in `board_t.temp` as the MCU sensor (`md380_temp`): the `sensors` view gives the reading, and the debug link's board section `board.mcu_temp_cal` and `board.mcu_temp_cal_raw`; the over-temperature monitor acts on
+it ([radio-features.md](radio-features.md) 5.8).
+
 ---
 
 ## 11. Calibration

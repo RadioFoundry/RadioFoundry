@@ -62,6 +62,9 @@ As the DM-1701: an 8 MHz HSE, PLL M 8, N 288, P 4, Q 6, SYSCLK 72 MHz, AHB /1, A
 tries the crystal first and falls back to bypass when it never starts (`UVF_HSE_XTAL_FIRST`), and the diagnostics
 page says which mode started.
 
+RadioFoundry's clock profiles (72 MHz by default, 144 MHz with `STM32_SYSCLK_MHZ=144`, untested on this radio) and
+the debug link's `board.*` clock keys are the UV380 family's, as in [hardware-dm1701.md](hardware-dm1701.md) 1.2.1.
+
 The vendor clock library assumes a 12 MHz crystal (SYSCLK 108 MHz, APB2 108 MHz, APB1 54 MHz); the real clocks are the
 72 / 72 / 36 MHz above. Only the I2C setup (it asks for 100 kHz, which comes out near 66.7 kHz on the real APB1) and
 the GPS UART use the library's numbers; the timers use fixed constants (images). The GPS consequence is in section 9.
@@ -272,6 +275,10 @@ drives PA9 low, on drives it high and restarts USART1 at the rate found. `boards
 Same OTG_FS core and descriptors as the DM-1701. The open-firmware CPS radio type is 6 (the DM-1701 reports 8 or 10 by panel color order). RadioFoundry's `tools/cps_client.py` already maps type 6 to "MD-UV380". A single RadioFoundry
 image cannot reliably tell a Plus 10 W radio from a 5 W one: section 4's security register byte gives only a warning.
 Nor can an image tell an MD-UV380 from an RT3S or UV390 (no known model byte) (?).
+
+`CONFIG_NET_WEBCTL` follows `CONFIG_NET_HTTP_GZIP` on this radio (`boards/mduv380/config.mk`): web control's files, stored
+uncompressed, need more flash than the application region leaves free. With gzip off the radio serves the plain status
+page.
 
 ---
 

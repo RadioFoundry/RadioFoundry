@@ -1533,15 +1533,25 @@ bool codeplug_set_dmr_id(uint32_t id)
 	return ok;
 }
 
-// One contact record decoded; false for an empty or unusable slot
-static bool contact_decode(const uint8_t *r, contact_t *out)
+// One contact record decoded; false for an empty or unusable slot. kinds: a kind contact (type bit 7, the address
+// octets split around the type byte, docs/spec/m17-codeplug.md 5.1) decodes too, the way a scan lists it; else it reads
+// as an empty slot, the way every numeric reader sees it
+static bool contact_decode(const uint8_t *r, contact_t *out, bool kinds)
 {
-	if (r[0] == 0xFF || r[0x14] > CONTACT_ALL_CALL) {
+	// The kind is bits 0-6, 1 to 0x7E (codeplug.h): 0x80 and 0xFF are no kind, so an empty slot like any other type
+	// above the numeric ones
+	bool kind = (r[0x14] & CONTACT_OF_KIND) && (r[0x14] & 0x7Fu) != 0 && (r[0x14] & 0x7Fu) != 0x7Fu;
+	if (r[0] == 0xFF || (r[0x14] > CONTACT_ALL_CALL && !(kinds && kind))) {
 		return false;
 	}
 	memset(out, 0, sizeof(*out));
 	copy_name(out->name, r, CODEPLUG_NAME_LEN);
 	out->type = r[0x14];
+	if (out->type & CONTACT_OF_KIND) {
+		out->id = (uint32_t)r[0x10] << 24 | (uint32_t)r[0x11] << 16 | (uint32_t)r[0x12] << 8 | r[0x13];
+		out->id_lo = (uint16_t)(r[0x15] << 8 | r[0x16]);
+		return true;
+	}
 	out->id = out->type == CONTACT_ALL_CALL ? 0xFFFFFFu : bcd_id(&r[0x10]);
 	if (out->id == 0) {
 		return false;
@@ -1560,18 +1570,28 @@ static bool contacts_shown(void)
 	return source == CODEPLUG_OPENFW || (source == CODEPLUG_BUILTIN && !codeplug_foreign());
 }
 
-bool codeplug_contact(uint16_t index, contact_t *out)
+static bool contact_read(uint16_t index, contact_t *out, bool kinds)
 {
 	uint8_t r[CONTACT_SIZE];
 	storage_lock();
 	bool ok = contacts_shown() && index >= 1 && index <= CODEPLUG_CONTACTS_MAX &&
 		  flash_read(CONTACT_BASE + (index - 1u) * CONTACT_SIZE, r, sizeof(r));
 	storage_unlock();
-	return ok && contact_decode(r, out);
+	return ok && contact_decode(r, out, kinds);
+}
+
+bool codeplug_contact(uint16_t index, contact_t *out)
+{
+	return contact_read(index, out, false);
+}
+
+bool codeplug_kind_contact(uint16_t index, uint8_t kind, contact_t *out)
+{
+	return contact_read(index, out, true) && out->type == (CONTACT_OF_KIND | kind);
 }
 
 
-bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
+static inline __attribute__((always_inline)) bool contacts_each(codeplug_contact_fn fn, void *ctx)
 {
 	if (source == CODEPLUG_BUILTIN && codeplug_foreign()) {
 		// Another firmware's contacts: none shown, every slot free (the first edit clears them)
@@ -1594,7 +1614,7 @@ bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 		ok = nested || flash_read(CONTACT_BASE + first * CONTACT_SIZE, scan_blk, n * CONTACT_SIZE);
 		for (unsigned i = 0; i < n && ok && go; i++) {
 			uint16_t index = (uint16_t)(first + i + 1u);
-			bool have = nested ? codeplug_contact(index, &c) : contact_decode(&scan_blk[i * CONTACT_SIZE], &c);
+			bool have = nested ? contact_read(index, &c, true) : contact_decode(&scan_blk[i * CONTACT_SIZE], &c, true);
 			go = fn(index, have ? &c : NULL, ctx);
 		}
 		in_scan = nested;
@@ -1603,19 +1623,43 @@ bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 	return ok;
 }
 
+bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
+{
+	return contacts_each(fn, ctx);
+}
+
 bool codeplug_set_contact(uint16_t index, const contact_t *c)
 {
 	uint8_t r[CONTACT_SIZE];
-	if (index < 1 || index > CODEPLUG_CONTACTS_MAX || c->type > CONTACT_ALL_CALL || c->name[0] == '\0' ||
-	    (c->type != CONTACT_ALL_CALL && (c->id == 0 || c->id > 0xFFFFFFu)) || c->timeslot > 2) {
+	bool kind = (c->type & CONTACT_OF_KIND) != 0;
+	if (index < 1 || index > CODEPLUG_CONTACTS_MAX || c->name[0] == '\0') {
+		return false;
+	}
+	if (kind) {
+		// The kind 1-0x7E (0 and 0x7F are not kinds); the address is the mode's own, so any value goes
+		if ((c->type & ~CONTACT_OF_KIND) == 0 || c->type == 0xFFu || c->timeslot != 0) {
+			return false;
+		}
+	} else if (c->type > CONTACT_ALL_CALL || (c->type != CONTACT_ALL_CALL && (c->id == 0 || c->id > 0xFFFFFFu)) ||
+		   c->timeslot > 2) {
 		return false;
 	}
 	put_name(r, c->name, CODEPLUG_NAME_LEN);
-	put_bcd_id(&r[0x10], c->type == CONTACT_ALL_CALL ? 0xFFFFFFu : c->id);
+	if (kind) {
+		r[0x10] = (uint8_t)(c->id >> 24);
+		r[0x11] = (uint8_t)(c->id >> 16);
+		r[0x12] = (uint8_t)(c->id >> 8);
+		r[0x13] = (uint8_t)c->id;
+		r[0x15] = (uint8_t)(c->id_lo >> 8);
+		r[0x16] = (uint8_t)c->id_lo;
+		r[0x17] = 0x01u;	// no timeslot override, as a numeric contact's (bits 1-7 are 0)
+	} else {
+		put_bcd_id(&r[0x10], c->type == CONTACT_ALL_CALL ? 0xFFFFFFu : c->id);
+		r[0x15] = 0;
+		r[0x16] = 0;
+		r[0x17] = c->timeslot == 0 ? 0x01u : (uint8_t)((c->timeslot - 1u) << 1);
+	}
 	r[0x14] = c->type;
-	r[0x15] = 0;
-	r[0x16] = 0;
-	r[0x17] = c->timeslot == 0 ? 0x01u : (uint8_t)((c->timeslot - 1u) << 1);
 	storage_lock();
 	bool ok = materialize() && flash_write(CONTACT_BASE + (index - 1u) * CONTACT_SIZE, r, sizeof(r));
 	if (ok) {
@@ -1720,7 +1764,7 @@ typedef struct {
 static bool find_one(uint16_t index, const contact_t *c, void *ctx)
 {
 	find_t *f = ctx;
-	if (c == NULL || c->id != f->id || (c->type == CONTACT_PRIVATE) == f->group) {
+	if (c == NULL || (c->type & CONTACT_OF_KIND) || c->id != f->id || (c->type == CONTACT_PRIVATE) == f->group) {
 		return true;
 	}
 	if (f->out != NULL) {
@@ -1730,14 +1774,16 @@ static bool find_one(uint16_t index, const contact_t *c, void *ctx)
 	return false;
 }
 
-uint16_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out)
+// Keep the scan frame out of callers and specialize its callback here. Otherwise the stack checker can
+// follow other contact visitors (including the UI lists) from a lookup that only calls find_one.
+__attribute__((noinline)) uint16_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out)
 {
 	if (id == 0 || id > 0xFFFFFFu) {
 		return 0;
 	}
 	// Locked like every other reader: the radio task and the UI task both search, and an edit may be writing
 	find_t f = { .id = id, .group = group, .out = out };
-	codeplug_contacts_each(find_one, &f);
+	contacts_each(find_one, &f);
 	return f.index;
 }
 

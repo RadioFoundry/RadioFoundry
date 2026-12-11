@@ -255,6 +255,29 @@ static void test_contacts_unread(void)
 	CHECK(r.contacts_added == 1 && used_contacts() == 2);
 }
 
+// An M17 contact holds its slot: the import adds its contacts in the lowest free slots after it, and a talkgroup whose
+// number is the M17 contact's octets is no match for it
+static void test_kind_contacts_kept(void)
+{
+	zone_import_result_t r;
+	contact_t c;
+
+	fresh();
+	with_zones();
+	contact_t paddy = contact("Paddy", 91, CONTACT_OF_KIND | 6u);
+	paddy.id_lo = 0x4315;
+	contact_t hotspot = contact("GB7 hotspot", 3100, CONTACT_OF_KIND | 6u);
+	CHECK(codeplug_set_contact(1, &paddy) && codeplug_set_contact(2, &hotspot));
+	int len = build_record(0x11223344, "Club", recbuf);
+
+	CHECK(zone_import_zone(recbuf, len, 9996543, imports, &r) == ZI_OK);
+	CHECK(r.contacts_added == 2 && r.contacts_matched == 0);
+	CHECK(codeplug_kind_contact(1, 6, &c) && strcmp(c.name, "Paddy") == 0 && c.id == 91 && c.id_lo == 0x4315);
+	CHECK(codeplug_kind_contact(2, 6, &c) && strcmp(c.name, "GB7 hotspot") == 0 && c.id == 3100);
+	CHECK(codeplug_contact(3, &c) && c.id == 91 && c.type == CONTACT_GROUP);
+	CHECK(codeplug_contact(4, &c) && c.id == 3100 && c.type == CONTACT_GROUP);
+}
+
 static void test_update(void)
 {
 	zone_import_result_t r;
@@ -952,6 +975,7 @@ int main(void)
 {
 	test_import();
 	test_contacts_unread();
+	test_kind_contacts_kept();
 	test_update();
 	test_update_user_changes();
 	test_default_names();

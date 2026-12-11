@@ -274,7 +274,8 @@ Tested on one DM-1701, on air against the SDR bench where RF is involved:
 | USB network | The switch to network mode, the address from the computer (macOS) and ping |
 
 Partly checked: VOX. Silence and the radio's own beeps don't key it. Keying on a voice hasn't been checked.
-Each half of the split duplex repeater passes on air with one radio; a real pair of radios hasn't been tested.
+With split duplex built in (a custom build), each half of the split duplex repeater passes on air with one radio;
+a real pair of radios hasn't been tested.
 Host-tested only: IP over DMR to another radio and the services in USB network mode, control station mode, roaming,
 ARS and LRRP.
 

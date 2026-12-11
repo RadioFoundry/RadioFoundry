@@ -355,9 +355,10 @@ static const hrc_rfburst_board_t rf_board = { .on = burst_on, .off = burst_off, 
 static void dmr_tx_end(void);
 
 // burst_off() puts the FD6818 back on the RX frequency: the slots between our bursts hear a repeater's outbound
-// air_verified: P25 (conventional and trunked) and NXDN at both rates checked both ways (hardware-dm32.md 17.3)
+// air_verified_*: P25, NXDN 4800 and 9600 checked both ways (hardware-dm32.md 17.3)
 static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_end, .listen_split = true,
-	.air_verified = true };
+	.air_verified_rx = (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) | (1u << AIR_PROFILE_NXDN96),
+	.air_verified_tx = (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) | (1u << AIR_PROFILE_NXDN96) };
 
 // Per-burst keying off (task level): waits for the RF task to finish the burst it is in and leave the RF receiving
 static void dmr_disarm(void)
@@ -572,6 +573,16 @@ static void keyup_plan(uint32_t hz)
 }
 #endif
 
+// PTB14 (the mic route) for a digital transmission (DMR, M17, P25, NXDN: the DMR branch of tx()). The stock firmware
+// writes 0 ("Enter DMR TX", hardware-dm32.md 8.5), and with it the vocoders get the mic quiet, on a standing offset
+// (MIC_PCM_DB makes up the level). Another board with the same chips and switches keeps it high for DMR as for FM
+// (hardware-dm1801pro.md 3.1). True was tried on air on 2026-11-29 and is wrong here: it put the mic on the carrier
+// (the FD6818's FM input modulated the 4FSK: M17 eye 0.61 to 0.07, BER 0.6 %, the codec ADC silent; DMR the same).
+// Kept as a switch for the bench, not to be turned on without a new measurement
+#ifndef DIGITAL_TX_MIC_PATH
+#define DIGITAL_TX_MIC_PATH	false
+#endif
+
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 {
 	if (!board_in_band(hz, true) || rf_unlocked) {
@@ -601,7 +612,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		// 8.5 "Enter DMR TX": the PA select and drive wait for each burst's sequence. Between bursts the radio
 		// receives: the FD6818 in RX and the LNA on until the RF task switches to the first burst (burst_on). In TX
 		// here, the hotspot, which keys to listen, heard nothing until its first burst
-		hrc_pin_write(PIN_MIC_PATH, false);
+		hrc_pin_write(PIN_MIC_PATH, DIGITAL_TX_MIC_PATH);
 		lna(have_rx ? rx_hz : hz, true);
 		fd6818_set_bandwidth(&fd, fd.variant->bw_dmr);
 		fd6818_set_state(&fd, FD6818_STATE_RX);
@@ -947,13 +958,16 @@ bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 	return true;
 }
 
-// Digital gain on the mic PCM before the AMBE+2 encoder (hal_radio_t.mic_pcm_db, with the core's limiter). Measured
-// off air: speech from this radio's AMBE+2 encoder decoded at -31 dBFS (rms of the loudest 30 % of 100 ms blocks)
-// against -18 dBFS for another maker's handheld decoded the same way, while the encoder itself reaches full scale (a
-// speech clip on DMR). 12 dB brings normal speech to about that radio's level. Digital rather than the codec's
-// analogue gain (GCR_ADCL, 11 dB): that register also feeds the VOX meter and every other use of the mic ADC, and a
-// 16-bit PCM at -31 dBFS still has 60 dB and more over its quantization, so the analogue gain buys nothing audible
-#define MIC_PCM_DB		12
+// Digital gain on the mic PCM before the vocoders' encoders (DMR's AMBE+2, NXDN through the same path, M17's Codec 2;
+// hal_radio_t.mic_pcm_db, with the core's high-pass and limiter). P25 and FM don't read it. First 12 dB, from DMR off
+// air on 2026-11-19 (speech decoded at -31 dBFS against another maker's handheld's -18). On air with M17 on 2026-11-29
+// (PTB14 low, cable out) +12 left the decoded voice at -46 dBFS RMS at step 5 and -37 / -19 peak at step 10 (+22, the
+// top of the setting, the limiter never cutting) against about -16 / -1.5 for a normal M17 radio. 24 puts step 5 near
+// what step 10 gave and step 10 at +34. Provisional, pending a bench sweep. The idle mic is safe at +34: the high-pass
+// takes off the standing offset (about 2750), which would otherwise hold the limiter near +20 dB. Digital rather than
+// the codec's analogue gain (GCR_ADCL, 11 dB): that register also feeds the VOX meter and every other use of the mic
+// ADC
+#define MIC_PCM_DB		24
 
 const hal_radio_t dm32_radio = {
 	.mic_pcm_db = MIC_PCM_DB,

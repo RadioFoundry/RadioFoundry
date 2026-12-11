@@ -7,10 +7,23 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 
-// About 110 ns at 72 MHz on top of the GPIO writes, keeping the clock near the 1-2 MHz the chip is known to take
+// The bit keeps the 72 MHz waveform at any clock profile (docs/spec/hardware-dm1701.md 1.2.1). At 72 MHz each half
+// bit is 8 NOPs (111 ns) plus the GPIO writes, the MISO read and the loop and call overhead, keeping the clock near
+// the 1-2 MHz the chip is known to take. That overhead is a fixed number of CPU cycles, so at a faster clock only
+// scaling the NOPs would shorten every phase. BUS_STEP_CYCLES is the most non-NOP cycles between two pin events in
+// a bit (clock high: after the clock rises, the loop tail, the call and return and the next MOSI write), counted
+// from the cfg_byte disassembly with a 3-cycle pipeline refill per branch. The NOPs then make every phase at least
+// its 72 MHz length: exactly 8 at 72, 46 at 144 (a slower fallback clock only makes it longer)
+#define BUS_BASE_MHZ		72u
+#define BUS_BASE_NOPS		8u
+#define BUS_STEP_CYCLES		30u
+#define BUS_DELAY_NOPS		(((BUS_STEP_CYCLES + BUS_BASE_NOPS) * STM32_SYSCLK_MHZ + BUS_BASE_MHZ - 1u) / \
+				 BUS_BASE_MHZ - BUS_STEP_CYCLES)
+_Static_assert(BUS_DELAY_NOPS >= BUS_BASE_NOPS, "the HR_C6000 bus runs only at 72 MHz or faster");
+
 static inline void bus_delay(void)
 {
-	__NOP(); __NOP(); __NOP(); __NOP(); __NOP(); __NOP(); __NOP(); __NOP();
+	__asm volatile (".rept %c0\n\tnop\n\t.endr" : : "i" (BUS_DELAY_NOPS) : "memory");
 }
 
 static inline void line(GPIO_TypeDef *port, uint16_t pin, bool level)
@@ -41,8 +54,16 @@ static bool cfg_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const u
 	const stm32_hrc_bus_cfg_t *c = ctx;
 	UBaseType_t mask = portSET_INTERRUPT_MASK_FROM_ISR();
 	line(c->port, c->clk, true);
+#if STM32_SYSCLK_MHZ > 72
+	// Above 72 MHz the call overhead around chip select halves too: one more delay keeps CS high between two
+	// transfers and CS low before the first clock at least as long as at 72 (absent at 72, so that code is unchanged)
+	bus_delay();
+#endif
 	line(c->port, c->cs, false);
 	bus_delay();
+#if STM32_SYSCLK_MHZ > 72
+	bus_delay();
+#endif
 	for (uint8_t i = 0; i < hdr_len; i++) {
 		cfg_byte(c, hdr[i]);
 	}

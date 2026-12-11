@@ -257,7 +257,7 @@ static AIR_ISR void write_half(hrc7000_air_t *a, const air_tx_chunk_t *c)
 
 // The transmission ends now: PA off, the queue dropped, the modulation bytes back, receiving (chip: the registers may
 // be written)
-static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
+static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip, air_tx_end_reason_t reason)
 {
 	if (chip) {
 		w(a, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
@@ -283,8 +283,7 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
 	a->mod_saved = false;
 	a->tx = HRC7000_AIR_RX;
 	a->st.tx_done++;
-	ev_push_arg(a, AIR_EV_TX_DONE, t, a->stalled ? 1u : 0u);
-	a->stalled = false;
+	ev_push_arg(a, AIR_EV_TX_DONE, t, reason);
 }
 
 // A slot boundary: set up the slot that goes on air about 5 ms from now
@@ -306,7 +305,8 @@ static AIR_ISR void boundary(hrc7000_air_t *a, uint32_t t)
 	}
 	switch (a->tx) {
 	case HRC7000_AIR_TAIL:
-		tx_stop(a, t, true);	// the idle slot after the last chunk is on air: the PA ramps down in it
+		// The idle slot after the last chunk is on air: the PA ramps down in it
+		tx_stop(a, t, true, AIR_TX_END_DRAINED);
 		return;
 	case HRC7000_AIR_LAST:
 		write_half(a, NULL);
@@ -509,7 +509,7 @@ void hrc7000_air_close(hrc7000_air_t *a, bool chip)
 	if (a->open) {
 		if (a->tx != HRC7000_AIR_RX) {
 			bool mod = a->mod_saved;
-			tx_stop(a, now(a), false);	// its TX_DONE goes nowhere: the session ends
+			tx_stop(a, now(a), false, AIR_TX_END_ABORTED);	// its TX_DONE goes nowhere: the session ends
 			if (chip) {
 				w(a, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
 				if (mod) {
@@ -545,7 +545,7 @@ void hrc7000_air_suspend(hrc7000_air_t *a)
 	lock(a);
 	if (a->open || a->tap) {
 		if (a->tx != HRC7000_AIR_RX) {
-			tx_stop(a, now(a), false);
+			tx_stop(a, now(a), false, AIR_TX_END_ABORTED);
 		}
 		a->copy = false;	// the saved registers stay: they are put back at the end
 		a->suspended = true;
@@ -596,8 +596,7 @@ void hrc7000_air_poll(hrc7000_air_t *a)
 		uint32_t last = a->tick_any ? a->t_tick : a->t_begin;
 		if ((uint32_t)(t - last) > STALL_US || (!a->pa && (uint32_t)(t - a->t_begin) > NO_KEY_US)) {
 			a->st.stalls++;		// no slot clock or no RF TX interrupt: never leave the PA up without them
-			a->stalled = true;
-			tx_stop(a, t, true);
+			tx_stop(a, t, true, AIR_TX_END_STALLED);
 		}
 	}
 	// A copy request lost for good (modem-hrc7000.md 3.3): a request line still high after the interrupt took the
@@ -700,7 +699,7 @@ void hrc7000_air_tx_abort(hrc7000_air_t *a)
 	lock(a);
 	if (a->open) {
 		if (a->tx != HRC7000_AIR_RX) {
-			tx_stop(a, now(a), true);
+			tx_stop(a, now(a), true, AIR_TX_END_ABORTED);
 		} else {
 			a->txq_tail = a->txq_head;
 			a->end_req = false;

@@ -10,6 +10,9 @@
 #if CONFIG_NXDN
 #include "radio/radio_nxdn.h"
 #endif
+#if CONFIG_M17
+#include "radio/radio_m17.h"
+#endif
 
 #ifndef RFOUNDRY_PRESET
 #define RFOUNDRY_PRESET "unknown"
@@ -26,13 +29,35 @@ const char *build_start_now(void) { return lang_code(lang_find(0)); }
 
 // The air-framed modes, each only where the board runs it (build_modes_now)
 #if CONFIG_P25_TRUNK
-#define P25_FEATURES	"P25,P25_TRUNK,"
+#define P25_F	"P25,P25_TRUNK,"
 #elif CONFIG_P25
-#define P25_FEATURES	"P25,"
+#define P25_F	"P25,"
+#else
+#define P25_F	""
 #endif
-#if CONFIG_P25 && CONFIG_NXDN
-static const char modes_both[] = P25_FEATURES "NXDN,";
+#if CONFIG_NXDN
+#define NXDN_F	"NXDN,"
+#else
+#define NXDN_F	""
 #endif
+#if CONFIG_M17_PACKET
+#define M17_PACKET_F	"M17_PACKET,"
+#else
+#define M17_PACKET_F	""
+#endif
+#if CONFIG_M17_CONTACTS
+#define M17_CONTACTS_F	"M17_CONTACTS,"
+#else
+#define M17_CONTACTS_F	""
+#endif
+#if CONFIG_M17
+#define M17_F	"M17," M17_CONTACTS_F M17_PACKET_F
+#else
+#define M17_F	""
+#endif
+static const char *const modes[8] = {
+	"", P25_F, NXDN_F, P25_F NXDN_F, M17_F, P25_F M17_F, NXDN_F M17_F, P25_F NXDN_F M17_F,
+};
 
 static const char features[] =
 #if CONFIG_NXDN_SCRAMBLER
@@ -191,6 +216,9 @@ static const char features[] =
 #if CONFIG_CHANNEL_LIST
 	"CHANNEL_LIST,"
 #endif
+#if CONFIG_CHANNEL_EDIT
+	"CHANNEL_EDIT,"
+#endif
 #if CONFIG_KEY_ASSIGN
 	"KEY_ASSIGN,"
 #endif
@@ -229,20 +257,24 @@ static const char features[] =
 #endif
 	"HOSTLINK";	// both listeners run on the host link (USB CDC or a UART)
 
-// P25 and NXDN run where the board's air interface carries them: the Codeplug Editor offers their channels only there
+// P25, NXDN and M17 run where the board's air interface carries them: the Codeplug Editor offers their channels only there
 const char *build_modes_now(void)
 {
-#if CONFIG_P25 && CONFIG_NXDN
-	bool p25 = radio_p25_fits(), nxdn = radio_nxdn_fits();
+	unsigned i = 0;
 
-	return p25 && nxdn ? modes_both : p25 ? P25_FEATURES : nxdn ? "NXDN," : "";
-#elif CONFIG_P25
-	return radio_p25_fits() ? P25_FEATURES : "";
-#elif CONFIG_NXDN
-	return radio_nxdn_fits() ? "NXDN," : "";
-#else
-	return "";
+#if CONFIG_P25
+	if (radio_p25_fits())
+		i |= 1u;
 #endif
+#if CONFIG_NXDN
+	if (radio_nxdn_fits())
+		i |= 2u;
+#endif
+#if CONFIG_M17
+	if (radio_m17_fits())
+		i |= 4u;
+#endif
+	return modes[i];
 }
 
 const char *build_features_now(void)

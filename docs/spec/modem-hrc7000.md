@@ -954,6 +954,13 @@ with a fourth reserved for the producer: variable decode time can finish a third
 has drained. The occupancy check occurs after decoding, so space freed during decoding can be used. The `un` field
 of the `pg` diagnostics line (below) counts run-outs and stays 0.
 
+A block that is lost (the task had not taken the previous mic block: an overrun, `ov` in the board's `aud` line) or
+comes later than the lead costs the queue that lead for the rest of the stream: it then plays at no lead and the FIFO
+runs dry at every block edge, as above. So a push that empties the queue mid-stream primes it again: nothing more is
+pushed until two blocks are queued. One block of silence replaces a gap every 20 ms. A stream on time never empties
+the queue, so DMR, P25 and beeps play as before; FM receive audio does not pass through the queue.
+`hal_audio_t.spk_reprimes` counts these since boot (`m17v.spk_reprimes` in the `m17` view).
+
 The FIFO is two halves of one push (32 samples, 4 ms) each. b31 clears exactly every 4.00 ms, as the modem moves on to
 play the other half, and the next push sets it again at once (measured). Write the 64 bytes as byte writes: with
 halfword or word writes the FIFO counts one entry per bus access and plays nothing usable (measured).

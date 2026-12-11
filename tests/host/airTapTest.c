@@ -1061,7 +1061,7 @@ static void testTransmit(void)
 	path_failed = true;
 	tclock += 2000;
 	air_tap_poll();
-	CHECK(count_ev(AIR_EV_TX_DONE) == 1 && done_arg == 1, "failing path: TX_DONE with arg 1");
+	CHECK(count_ev(AIR_EV_TX_DONE) == 1 && done_arg == AIR_TX_END_STALLED, "failing path: TX_DONE with AIR_TX_END_STALLED");
 	CHECK(!tx_on && !air_tap_transmitting() && started, "failing path: the transmit tap stopped, the receive tap runs");
 	air_tap.close();
 	path_failed = false;
