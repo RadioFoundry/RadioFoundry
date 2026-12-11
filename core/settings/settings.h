@@ -504,13 +504,13 @@ typedef enum {
 typedef struct {
 	uint8_t load;		// settings_load_t
 	bool dirty;		// changes not saved yet
+	uint16_t skipped;	// unusable slots seen at load (torn writes); here, as padding after the bytes would cost RAM
 	uint32_t seq;		// sequence number of the newest page 0 record, the set in force (0 = none)
 	uint32_t saves;		// records written since boot
 	uint32_t erases;	// sectors erased since boot
 	uint32_t failures;	// saves that failed
 	uint16_t sector;	// ring sector holding the newest record (of any page: where the next save follows)
 	uint16_t slot;		// its slot in the sector
-	uint16_t skipped;	// unusable slots seen at load (torn writes)
 } settings_stats_t;
 
 void settings_defaults(settings_t *s);
