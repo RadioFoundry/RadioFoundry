@@ -165,12 +165,17 @@ bool ysf_engine_tx_prepare(ysf_engine_t *e)
 	return air_voice_tx_prime(&e->av);
 }
 
-bool ysf_engine_tx_prepare_data(ysf_engine_t *e, const uint8_t *data, uint8_t len)
+bool ysf_engine_tx_prepare_data(ysf_engine_t *e, const uint8_t *data, uint8_t len, uint8_t cmd)
 {
 	if (e->cfg.tx_inhibit || !len || !air_voice_tx_can(&e->av, false))
 		return false;
-	if (air_voice_tx_begin(&e->av))
-		ysf_call_tx_begin_data(&e->tx, &e->cfg.tx, data, len);
+	if (air_voice_tx_begin(&e->av)) {
+		ysf_tx_id_t id = e->cfg.tx;
+
+		if (cmd == YSF_WX_DX && id.dgid == 0)
+			id.dgid = YSF_WX_DX_AUTO_DGID;
+		ysf_call_tx_begin_data(&e->tx, &id, data, len);
+	}
 	return air_voice_tx_prime(&e->av);
 }
 

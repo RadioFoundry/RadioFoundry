@@ -9984,7 +9984,7 @@ static void yfar_list(void)
 	for (unsigned i = 0; i < 30; i++)
 		sum = (uint8_t)(sum + d[i]);
 	d[30] = sum;
-	CHECK(ysf_engine_tx_prepare_data(&yfar, d, sizeof d) && ysf_engine_tx_go(&yfar));
+	CHECK(ysf_engine_tx_prepare_data(&yfar, d, sizeof d, YSF_WX_NONE) && ysf_engine_tx_go(&yfar));
 	yfar_tx = true;
 	run(1500);
 }
@@ -10131,7 +10131,8 @@ static void test_ysf_wx(void)
 	CHECK(sm.view.state != RS_TX && !hw.keyed);
 	CHECK(yfar.rx.stats.data_frames >= data0 + 4);		// header, FN 0, FN 1, terminator
 	// heard as a data transmission: a call without voice, from our callsign
-	CHECK(yfar.rx.stats.calls == 1 && yfar.rx.call.dt == YSF_DT_DATA && !strcmp(yfar.rx.call.src, "N0CALL"));
+	CHECK(yfar.rx.stats.calls == 1 && yfar.rx.call.dt == YSF_DT_DATA && yfar.rx.call.dgid == 0 &&
+	      !strcmp(yfar.rx.call.src, "N0CALL"));
 
 	// A page of the room list asked for and not answered: the list held keeps its place, so asking again asks for the
 	// same page. Its first entry is the new one once the answer is here; a list nobody asked for isn't taken
@@ -10176,13 +10177,33 @@ static void test_ysf_wx(void)
 	run(200);
 	CHECK(radio_ysf_running());
 	yfar_begin(0);
+	// With TX DG-ID 00, Refresh uses the automatic status query on the air.
+	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
+		run(10);
+	CHECK(yfar.rx.stats.data_frames >= 4 && yfar.rx.call.dt == YSF_DT_DATA && yfar.rx.call.dgid == 127);
+	CHECK(sm.view.ysf.tx_dgid == 0);
+
 	data0 = yfar.rx.stats.data_frames;
 	req(RREQ_PTT, 1);
 	run(400);
 	req(RREQ_PTT, 0);
 	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
 		run(10);
-	CHECK(yfar.rx.stats.data_frames == data0 && yfar.rx.call.dt == YSF_DT_VD2 && yfar.rx.stats.voice > 0);
+	CHECK(yfar.rx.stats.data_frames == data0 && yfar.rx.call.dt == YSF_DT_VD2 && yfar.rx.call.dgid == 0 &&
+	      yfar.rx.stats.voice > 0);
+
+	// A configured DG-ID still applies to a Refresh sent to that group.
+	radio_ysf_settings_t settings;
+	radio_ysf_settings(&settings);
+	settings.temp_chan = sm.view.channel_number;
+	settings.temp_tx_dgid = 42;
+	radio_req_ysf_settings(&settings);
+	CHECK(sm.view.ysf.tx_dgid == 42);
+	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
+		run(10);
+	CHECK(yfar.rx.stats.data_frames >= data0 + 4 && yfar.rx.call.dt == YSF_DT_DATA && yfar.rx.call.dgid == 42);
 	// Not on a YSF channel: nothing
 	req(RREQ_ZONE_POS, 0);
 	run(200);

@@ -449,7 +449,7 @@ static bool ysf_tx_prepare(void)
 		uint8_t cmd = wx_cmd;
 
 		wx_cmd = YSF_WX_NONE;
-		if (!ysf_engine_tx_prepare_data(eng, wx_buf, wx_len))
+		if (!ysf_engine_tx_prepare_data(eng, wx_buf, wx_len, cmd))
 			return false;
 		wx_seq++;
 		wx_state.asked++;

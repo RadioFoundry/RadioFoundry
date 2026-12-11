@@ -75,8 +75,9 @@ void ysf_engine_set(ysf_engine_t *e, const ysf_engine_cfg_t *cfg);
 // Transmit (the radio core's task), as nxdn_engine.h: prepare, hal_radio_t.tx(), go; stop when the operator lets
 // go; AIR_TX_DONE = switch the transmitter off, then clear
 bool ysf_engine_tx_prepare(ysf_engine_t *e);
-// The same for a data transmission (a room command, ysf.md 9.1): the engine ends it by itself, no stop needed
-bool ysf_engine_tx_prepare_data(ysf_engine_t *e, const uint8_t *data, uint8_t len);
+// The same for a data transmission (ysf.md 9.1): cmd is the room command or YSF_WX_NONE for raw data.
+// The engine ends it by itself.
+bool ysf_engine_tx_prepare_data(ysf_engine_t *e, const uint8_t *data, uint8_t len, uint8_t cmd);
 bool ysf_engine_tx_go(ysf_engine_t *e);
 void ysf_engine_tx_stop(ysf_engine_t *e);
 void ysf_engine_tx_abort(ysf_engine_t *e);

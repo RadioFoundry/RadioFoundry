@@ -419,6 +419,10 @@ then the byte sum of everything before the sum:
 | Room list | `5D 66 5F` | `01` and the first entry in 3 digits |
 | Search | `5D 66 5F` | `11`, the first entry in 3 digits (3 spaces for the first page), and the text in 16 characters, upper case, space padded |
 
+With TX DG-ID 00, Refresh sends FICH DG-ID 127 for automatic discovery of an open node, as recorded in
+[ysf-app.md](ysf-app.md) 5.1. A nonzero TX DG-ID addresses that group. Voice and the other room commands
+use the configured TX DG-ID.
+
 ### 9.3 Replies
 
 A node's reply has 0x26 where a command has 0x27. The end is the last 0x03 followed by the byte sum of everything

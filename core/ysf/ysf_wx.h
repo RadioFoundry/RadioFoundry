@@ -11,6 +11,7 @@
 
 // Commands
 enum { YSF_WX_DX, YSF_WX_CONNECT, YSF_WX_DISCONNECT, YSF_WX_ALL, YSF_WX_SEARCH, YSF_WX_NONE = 0xFF };
+#define YSF_WX_DX_AUTO_DGID	127u	// FICH DG-ID of an automatic status query (ysf-app.md 5.1)
 #define YSF_WX_CMD_MAX		40	// a command's bytes, at most
 #define YSF_WX_TEXT_LEN		16	// a search's text
 #define YSF_WX_ROOMS		20	// rooms on one page of a list
