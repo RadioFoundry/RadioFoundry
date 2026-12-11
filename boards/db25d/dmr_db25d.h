@@ -23,6 +23,9 @@
 
 // Once, from the radio init, with the modem (already powered on by the radio init): the shared glue and the PCM audio
 void db25d_dmr_init(hrc7000_t *modem);
+#if CONFIG_AIR
+extern const hal_baseband_t db25d_copy;	// the receive copy with its measured inverse (board.baseband)
+#endif
 // The main chip to its digital receive set and the modem into DMR; leave undoes both. The radio retunes afterwards
 void db25d_dmr_enter(uint32_t rx_hz);
 void db25d_dmr_leave(void);

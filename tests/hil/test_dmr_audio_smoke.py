@@ -87,7 +87,6 @@ RSSI_DBM = -100             # the level the deviation and wide offset tests run 
 BITS_DEV = 0.8              # FEC corrections a frame near sensitivity: 0.6 or less inside the window, 1-1.5 past its edge
 STRONG_DBM = (-75, -55)     # strong simplex signals at the radio
 BITS_STRONG = 0.2           # a settled AGC: 0.01 or less a frame; a slow one 1-1.5 (DM-1701)
-ALL_CALL = 0xFFFFFF
 EXTRA_BURSTS = 3            # modem-voice radios: bursts counted past those sent (80 of 78 seen at -2500 Hz, -103 dBm)
 STATS_KEYS = ("voice.rx_peak", "voice.rx_repeats", "voice.tx_repeats", "voice.tx_mic_peak", "voice.tx_test")
 
@@ -147,17 +146,11 @@ def dmr_channel(radio, pytestconfig, modem_ok=False):
     missing = [k for k in STATS_KEYS if k not in stats]
     if missing and not modem:
         pytest.fail(f"firmware without the view keys {missing}: the audio checks can't run (an older build?)")
-    own, target = int(d.get("dmr.own_id", 0)), int(d.get("dmr.target_id", 0))
-    private = d.get("dmr.target_private") == "1"
-    cc = int(radio.view(["channel"])["ch.color_code"])
-    if target and not private:
-        dst, private = target, False            # the channel's talk target is always listened to
-    elif own:
-        dst, private = own, True                # a private call to us
-    else:
-        dst, private = ALL_CALL, False
-    print(f"channel at {freq} MHz: cc {cc}, own ID {own}, talk target {target}{' (private)' if d.get('dmr.target_private') == '1' else ''}"
-          f" -> the bench calls {'private ' if private else 'TG '}{dst}")
+    own = int(d.get("dmr.own_id", 0))
+    cc, dst, private = radio.dmr_call_target()
+    print(f"channel at {freq} MHz: cc {cc}, own ID {own}, talk target {d.get('dmr.target_id')}"
+          f"{' (private)' if d.get('dmr.target_private') == '1' else ''} -> the bench calls "
+          f"{'private ' if private else 'TG '}{dst}")
     return freq, cc, dst, private, own
 
 

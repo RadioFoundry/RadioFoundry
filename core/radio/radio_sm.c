@@ -815,7 +815,8 @@ static void outputs(radio_sm_t *sm)
 	    (sm->view.p25.flags & RADIO_P25_PLAYED) != 0) {
 		green = true;
 		digital_rx = true;
-		open = radio_p25_modem_pcm();	// the modem's stream reaches the speaker through the board's path
+		// The modem's stream (or, on a Phase 2 voice channel, its voice) reaches the speaker through the board's path
+		open = radio_p25_speaker_path(sm->view.p25.p2);
 	}
 #endif
 #if CONFIG_NXDN
