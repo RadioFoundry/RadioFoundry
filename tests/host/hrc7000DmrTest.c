@@ -1133,6 +1133,19 @@ static void test_fm_tx_limit(void)
 	dev.fm_tx_limit[0] = dev.fm_tx_limit[1] = 0;
 }
 
+// DAC_CONTROL: the driver's value (DAC B powered down) unless the board set its own, which power-on writes as given
+static void test_dac_control(void)
+{
+	setup();
+	dev.dac_control = 0;
+	hrc7000_power_on_init(&dev, 128, 20);
+	CHECK(REG(C7_DAC_CONTROL) == 0x8000001Bu);
+	dev.dac_control = 0x80000000u;		// both DACs on at full power
+	hrc7000_power_on_init(&dev, 128, 20);
+	CHECK(REG(C7_DAC_CONTROL) == 0x80000000u);
+	dev.dac_control = 0;
+}
+
 // RF_CONTROL: the RF TX interrupt 3.1 ms ahead unless the board set its lead, the other fields unchanged. The setter
 // reaches the chip after power-on (a board once set the field after it, and kept 3.1 ms), and power-on keeps it
 static void test_rf_tx_lead(void)
@@ -1358,8 +1371,10 @@ static void test_tx_sync_and_listen(void)
 	CHECK(REG(C7_SEND_DATA_SYNC_H) == 0xD5D7F7 && REG(C7_SEND_DATA_SYNC_L) == 0x7FD757);
 
 	CHECK(REG(C7_LAYER2_CONTROL) == 0xC3);	// aligned with nothing received: our own timing
+	CHECK(!hrc7000_dmr_tx_listening(&eng));	// a board keeps its receiver off between bursts
 	hrc7000_dmr_tx_listen(&eng);
 	CHECK(REG(C7_LAYER2_CONTROL) == 0xCB);	// the receiver follows the other station's slot edges
+	CHECK(hrc7000_dmr_tx_listening(&eng));
 	tick(true);
 	CHECK(REG(C7_LAYER2_TXRX_CTRL) == 0x40);
 	deframe(rti(0, DMR_BURST_VOICE_LC_HEADER, 1, 2, 0, 0));
@@ -1392,8 +1407,9 @@ static void test_tx_sync_and_listen(void)
 	CHECK(REG(C7_LAYER2_CONTROL) == 0xCB);	// own timing: the receiver follows the other station's slot edges
 	hrc7000_dmr_tx_abort(&eng);
 	tick(true);
+	CHECK(!hrc7000_dmr_tx_listening(&eng));	// per transmission
 	hrc7000_dmr_tx_listen(&eng);	// not sending: ignored
-	CHECK(!eng.tx_listen);
+	CHECK(!eng.tx_listen && !hrc7000_dmr_tx_listening(&eng));
 	count_kind(0xFF, NULL);
 }
 
@@ -2132,6 +2148,7 @@ int main(void)
 	test_codec_dac_to_tx();
 	test_audio_lock();
 	test_fm_tx_limit();
+	test_dac_control();
 	test_rf_tx_lead();
 	test_tx_pre_on();
 	test_tx_tone();
