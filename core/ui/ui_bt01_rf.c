@@ -178,7 +178,9 @@ static void mr_row(uint8_t slot, bt01_rf_row_t *r)
 		return;
 	}
 	uint16_t top = r->focus > BT01_RF_ROWS / 2u ? (uint16_t)(r->focus - BT01_RF_ROWS / 2u) : 0u;
-	if (r->count > BT01_RF_ROWS && top > r->count - BT01_RF_ROWS)
+	if (r->count <= BT01_RF_ROWS)
+		top = 0;	// a short list: every row in view
+	else if (top > r->count - BT01_RF_ROWS)
 		top = (uint16_t)(r->count - BT01_RF_ROWS);
 	r->row = (uint16_t)(top + slot - 1u);
 	if (r->row >= r->count) {
