@@ -81,6 +81,7 @@ int main(void)
 			keys_late = true;
 		}
 		link_poll();
+		mc_poll();
 		if (keys_late) {
 			nr_poll(L.ptt || (L.status[3] & 1u) != 0u, L.status[1] != 0u || L.audio);
 		}

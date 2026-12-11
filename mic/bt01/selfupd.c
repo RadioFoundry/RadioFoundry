@@ -28,7 +28,8 @@
 #define SECTOR		2048u
 
 #define APP		0x08004000u
-#define APP_MAX		(0x08080000u - APP)	// the rest of bank 1: 496 KB
+#define APP_MAX		(0x08040000u - APP)	// 240 KB: the program (75 KB now); bank 2 past the staging area holds the
+					// menu cache (mcache.c, from 0x080C0000)
 #define STAGE		0x08080000u
 #define IWDG_KR		REG32(0x40003000u)
 

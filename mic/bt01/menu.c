@@ -14,6 +14,7 @@
 #include "ui.h"
 #include "settings.h"
 #include "console.h"
+#include "mcache.h"
 #include "keyfn.h"
 
 #define FW_STR2(x)	#x
@@ -29,7 +30,7 @@
 enum { M_TOP, M_ZONES, M_BAND, M_MIC, M_GPS, M_ABOUT, M_DISPLAY, M_KEYS, M_ZERO, M_RSET, M_RGRP,
        M_RECENT, M_MSGS, M_MSG, M_NET, M_NETG, M_TOOLS, M_RM };
 enum { V_NONE, V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS, V_TOP, V_FRONT,
-       V_LOCK, V_RSET, V_PF };	// V_PF + 0..8: P1 short, long, extra long, P2, P3; V_RSET a radio setting
+       V_LOCK, V_CACHE, V_RSET, V_PF };	// V_PF + 0..8: P1 short, long, extra long, P2, P3; V_RSET a radio setting
 #define V_GO	0xF0u		// a row that opens a page: V_GO | page
 
 static bool open;
@@ -233,8 +234,11 @@ static const uint8_t tools_go[] = {M_GPS, M_NETG, M_BAND};
 static const char *const net_rows[] = {"Status", "Zeroize keys"};
 static const uint8_t net_go[] = {M_NET, M_ZERO};
 // Settings > Mic: the mic's own settings, after the radio's groups. They act at once and are kept across power-off
-static const char *const mic_rows[] = {"Volume", "Mic gain", "NR level", "Key beep", "Display", "Keys", "About"};
-static const uint8_t mic_v[] = {V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_GO | M_DISPLAY, V_GO | M_KEYS, V_GO | M_ABOUT};
+// Menu cache: the radios' screens kept in the mic's flash (mcache.c), how much, and OK forgets them
+static const char *const mic_rows[] = {"Volume", "Mic gain", "NR level", "Key beep", "Display", "Keys", "Menu cache",
+				       "About"};
+static const uint8_t mic_v[] = {V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_GO | M_DISPLAY, V_GO | M_KEYS, V_CACHE,
+				V_GO | M_ABOUT};
 static const char *const display_rows[] = {"Brightness", "Dim after", "Rotate", "Theme", "Text size", "Bands"};
 static const uint8_t display_v[] = {V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS};
 static const char *const keys_rows[] = {"Top keys", "Front keys", "P1", "P1 long", "P1 3 s", "P2", "P2 long",
@@ -374,6 +378,13 @@ static void value_text(uint8_t v, char *o, size_t n)
 	}
 	case V_LOCK:
 		snprintf(o, n, S.lock ? "On" : "Off");
+		break;
+	case V_CACHE:
+		if (mc_clearing()) {
+			snprintf(o, n, "Clearing");
+		} else {
+			snprintf(o, n, "%lu KB", (unsigned long)((mc_used() + 1023u) / 1024u));
+		}
 		break;
 	default:
 		if (v >= V_PF && v < V_PF + 9u) {
@@ -562,6 +573,12 @@ static void pick(void)
 		uint8_t v = row_value(sel);
 		if (editing == V_NONE && (v & V_GO) == V_GO) {
 			go((uint8_t)(v & 0x0Fu));
+			break;
+		}
+		if (v == V_CACHE) {
+			mc_clear();		// erased in the background (mc_poll); screens are kept again as they open
+			ui_note("Menu cache cleared");
+			dirty = true;
 			break;
 		}
 		if (editing != V_NONE) {
@@ -1033,9 +1050,20 @@ static bool rm_tick(void)
 	uint8_t kind, scr, flags;
 	uint16_t arg;
 	const char *name;
-	if (link_menu_go(&kind, &scr, &arg, &name)) {
+	bool wrong;
+	if (link_menu_go(&kind, &scr, &arg, &name, &wrong)) {
 		rm_wait = false;
 		dirty = true;
+		if (wrong && rm_n > 1u) {
+			// The screen opened ahead (the row's OK went there last time) wasn't where it went now: back on the row
+			rm_n--;
+			sel = rm_sel[rm_n - 1u];
+			top = 0;
+			all_dirty = true;
+			if (kind == BT01_RF_GO_STAY) {
+				rm_node();
+			}
+		}
 		if (kind == BT01_RF_GO_OPEN) {
 			if (rm_n < RM_DEPTH) {
 				rm_n++;

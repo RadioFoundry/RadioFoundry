@@ -561,6 +561,11 @@ static struct {
 	uint8_t key_scr;	// the screen as the mic knows it (the store's key): asked for, or opened by OK
 	uint16_t key_arg;
 	uint32_t kept;		// what the store's record says (mc_sum), 0 none
+	uint16_t asked;		// rows asked for ahead of the screen (to keep the list whole in the store)
+	uint16_t pick;		// the row OK was sent for (0xFFFF none)
+	bool ahead, wrong;	// its screen opened ahead of the answer (ahead_*); the answer said elsewhere
+	uint8_t ahead_scr;
+	uint16_t ahead_arg;
 	uint8_t scr, flags, go_kind, go_scr;
 	uint16_t arg, go_arg;
 	char title[BT01_RF_PROW_LABEL + 1u];
@@ -598,6 +603,7 @@ static void mn_clear(void)
 	mn.head = false;
 	mn.pre = mn.live = false;
 	mn.kept = 0;
+	mn.asked = 0;
 	mn.title[0] = '\0';
 	pg_gen++;
 }
@@ -616,30 +622,62 @@ static void mn_key(uint8_t scr, uint16_t arg)
 	mn.title[sizeof mn.title - 1u] = '\0';
 	mn.flags = r->flags;
 	pg_count = r->count;
-	for (unsigned i = 0; i < r->n && i < MC_ROWS && i < PG_MAX; i++) {
-		memcpy(pg_rows[i].label, r->row[i].label, sizeof pg_rows[i].label);
-		memcpy(pg_rows[i].value, r->row[i].value, sizeof pg_rows[i].value);
+	if (r->tlen != 0u) {
+		// the text above its rows: whole, as its parts would have made it
+		memset(pg_body, 0, sizeof pg_body);
+		memcpy(pg_body, mc_text(r), r->tlen < PG_TEXT ? r->tlen : PG_TEXT);
+		pg_parts = (uint8_t)((r->tlen + BT01_RF_PAGE_TEXT - 1u) / BT01_RF_PAGE_TEXT);
+		pg_got = (uint8_t)((1u << pg_parts) - 1u);
+	}
+	for (unsigned i = 0; i < r->n && i < PG_MAX; i++) {
+		const mc_row_t *k = mc_row(r, i);
+		memcpy(pg_rows[i].label, k->label, sizeof pg_rows[i].label);
+		memcpy(pg_rows[i].value, k->value, sizeof pg_rows[i].value);
 		pg_rows[i].label[sizeof pg_rows[i].label - 1u] = '\0';
 		pg_rows[i].value[sizeof pg_rows[i].value - 1u] = '\0';
-		pg_rows[i].flags = r->row[i].flags;
+		pg_rows[i].flags = k->flags;
+		pg_rows[i].go_kind = k->go_kind;
+		pg_rows[i].go_scr = k->go_scr;
+		pg_rows[i].go_arg = k->go_arg;
 		pg_rows[i].have = true;
 	}
 	mn.head = mn.pre = true;
 	mn.kept = r->sum;
 }
 
-// The screen's first rows all came from the radio: into the store if what they say changed
+static void mn_row(unsigned i, mc_row_t *o)
+{
+	memset(o, 0, sizeof *o);
+	memcpy(o->label, pg_rows[i].label, MC_LABEL - 1u);
+	memcpy(o->value, pg_rows[i].value, MC_VALUE - 1u);
+	o->flags = pg_rows[i].flags;
+	o->go_kind = pg_rows[i].go_kind;
+	o->go_scr = pg_rows[i].go_scr;
+	o->go_arg = pg_rows[i].go_arg;
+}
+
+// What came from the radio of the screen into the store, if what it says changed: its head, its text once whole, and
+// its rows from the first as far as they came (up to PG_MAX). The rest of a list is asked for ahead, a page at a time,
+// so the store holds the whole of it for the next time
 static void mn_keep(void)
 {
 	static mc_rec_t r;
-	if (!mn.live || pg_count < 0 || pg_base != 0u || pg_parts != 0u) {
-		return;		// not whole yet, scrolled, or a text above its rows (a message: not kept)
+	if (!mn.live || pg_count < 0 || pg_base != 0u) {
+		return;		// the head not come, or the list scrolled past the window
 	}
-	unsigned n = (unsigned)pg_count < MC_ROWS ? (unsigned)pg_count : MC_ROWS;
-	for (unsigned i = 0; i < n; i++) {
-		if (!pg_rows[i].have) {
-			return;
-		}
+	if (pg_parts != 0u && pg_got != (uint8_t)((1u << pg_parts) - 1u)) {
+		return;		// its text not whole yet
+	}
+	unsigned want = (unsigned)pg_count < PG_MAX ? (unsigned)pg_count : PG_MAX, n = 0;
+	while (n < want && pg_rows[n].fresh) {
+		n++;
+	}
+	if (n < want && n != 0u && n % BT01_RF_PAGE_ROWS == 0u && mn.asked <= n) {
+		mn.asked = (uint16_t)(n + 1u);
+		pg_send(BT01_RF_P_MENU, BT01_RF_PO_LIST, (uint16_t)n);	// the next page, ahead
+	}
+	if (n < want && n % BT01_RF_PAGE_ROWS != 0u) {
+		return;		// a page part way: kept when it is whole
 	}
 	memset(&r, 0, sizeof r);
 	r.scr = mn.key_scr;
@@ -647,15 +685,12 @@ static void mn_keep(void)
 	r.flags = mn.flags;
 	r.count = (uint16_t)pg_count;
 	r.n = (uint8_t)n;
+	r.tlen = (uint16_t)(pg_parts * BT01_RF_PAGE_TEXT);	// its parts as they came (label, then value: zeros between)
 	memcpy(r.title, mn.title, sizeof r.title - 1u);
-	for (unsigned i = 0; i < n; i++) {
-		memcpy(r.row[i].label, pg_rows[i].label, MC_LABEL - 1u);
-		memcpy(r.row[i].value, pg_rows[i].value, MC_VALUE - 1u);
-		r.row[i].flags = pg_rows[i].flags;
-	}
-	if (mc_sum(&r) != mn.kept) {
-		mc_put(&r);
-		mn.kept = mc_sum(&r);
+	uint32_t sum = mc_sum(&r, pg_body, mn_row);
+	if (sum != mn.kept) {
+		mc_put(&r, pg_body, mn_row);
+		mn.kept = sum;
 	}
 }
 
@@ -668,8 +703,23 @@ void link_menu_node(uint8_t scr, uint16_t arg)
 
 void link_menu_pick(uint16_t index)
 {
-	mn.go = false;
+	mn.go = mn.ahead = mn.wrong = false;
+	mn.pick = index;
 	pg_send(BT01_RF_P_MENU, BT01_RF_PO_PICK, index);
+	const pg_row_t *r = link_page_row(index);
+	if (r != NULL && r->go_kind == BT01_RF_GO_OPEN) {
+		// It opened a screen last time: that screen now, from the store, ahead of the radio's answer (pg_frame
+		// checks the answer against it)
+		mn.ahead = true;
+		mn.ahead_scr = r->go_scr;
+		mn.ahead_arg = r->go_arg;
+		mn.go_kind = BT01_RF_GO_OPEN;
+		mn.go_scr = r->go_scr;
+		mn.go_arg = r->go_arg;
+		mn.name[0] = '\0';
+		mn_key(mn.ahead_scr, mn.ahead_arg);
+		mn.go = true;
+	}
 }
 
 const char *link_menu_title(void)
@@ -685,12 +735,14 @@ bool link_menu_head(uint8_t *scr, uint16_t *arg, uint8_t *flags)
 	return mn.head;
 }
 
-bool link_menu_go(uint8_t *kind, uint8_t *scr, uint16_t *arg, const char **name)
+bool link_menu_go(uint8_t *kind, uint8_t *scr, uint16_t *arg, const char **name, bool *wrong)
 {
 	if (!mn.go) {
 		return false;
 	}
 	mn.go = false;
+	*wrong = mn.wrong;
+	mn.wrong = false;
 	*kind = mn.go_kind;
 	*scr = mn.go_scr;
 	*arg = mn.go_arg;
@@ -765,6 +817,24 @@ static void pg_frame(const uint8_t *f, uint16_t n)
 	}
 	L.rf_ms = MS_STAMP();
 	if (r.kind == BT01_RF_PK_GO) {
+		uint16_t picked = mn.pick;
+		mn.pick = 0xFFFFu;
+		if (mn.ahead) {
+			mn.ahead = false;
+			if (r.part == BT01_RF_GO_OPEN && (uint8_t)r.index == mn.ahead_scr && r.count == mn.ahead_arg) {
+				pg_gen++;
+				return;		// where the mic went already
+			}
+			mn.wrong = true;	// elsewhere: the screen opened ahead is left (menu.c rm_tick)
+		} else if (r.part == BT01_RF_GO_OPEN && picked >= pg_base && (unsigned)(picked - pg_base) < PG_MAX &&
+			   pg_rows[picked - pg_base].have) {
+			// Where the row's OK went, kept with its screen: the next OK opens it at once
+			pg_row_t *o = &pg_rows[picked - pg_base];
+			o->go_kind = r.part;
+			o->go_scr = (uint8_t)r.index;
+			o->go_arg = r.count;
+			mn_keep();
+		}
 		mn.go_kind = r.part;
 		mn.go_scr = (uint8_t)r.index;
 		mn.go_arg = r.count;
@@ -821,18 +891,24 @@ static void pg_frame(const uint8_t *f, uint16_t n)
 			pg_parts = (uint8_t)(r.count <= PG_PARTS ? r.count : PG_PARTS);
 			pg_got |= (uint8_t)(1u << r.part);
 			pg_body[PG_TEXT] = '\0';
+			if (pg_page == BT01_RF_P_MENU) {
+				mn_keep();
+			}
 		}
 	} else {
 		pg_count = r.count;
 		if (r.kind == BT01_RF_PK_ROW && r.index >= pg_base && (unsigned)(r.index - pg_base) < PG_MAX) {
 			pg_row_t *o = &pg_rows[r.index - pg_base];
+			if (strncmp(o->label, r.label, sizeof o->label) != 0) {
+				o->go_kind = 0;		// another row: where its OK goes isn't known
+			}
 			memcpy(o->label, r.label, sizeof o->label);
 			memcpy(o->value, r.value, sizeof o->value);
 			o->flags = r.flags;
 			o->have = true;
 			o->fresh = true;
 		}
-		if (pg_page == BT01_RF_P_MENU && r.kind == BT01_RF_PK_ROW && r.index < MC_ROWS) {
+		if (pg_page == BT01_RF_P_MENU && r.kind == BT01_RF_PK_ROW && r.index < PG_MAX) {
 			mn_keep();
 		}
 	}

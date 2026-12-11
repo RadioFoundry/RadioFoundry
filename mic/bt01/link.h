@@ -73,6 +73,8 @@ typedef struct {
 	char label[BT01_RF_PROW_LABEL + 1u];
 	char value[BT01_RF_PROW_VALUE + 1u];
 	uint8_t flags;
+	uint8_t go_kind, go_scr;	// where OK on it went last time (the store's): BT01_RF_GO_OPEN opens that at once
+	uint16_t go_arg;
 	bool have;
 	bool fresh;		// from the radio since the screen opened (else the store's copy: asked for again)
 } pg_row_t;
@@ -92,7 +94,8 @@ void link_menu_pick(uint16_t index);		// OK on row index, as on the radio: link_
 const char *link_menu_title(void);		// "" until the head came
 bool link_menu_head(uint8_t *scr, uint16_t *arg, uint8_t *flags);	// false until it came
 // A PICK's answer, once per answer (false: none new): kind BT01_RF_GO_*, the screen opened, the name (RADIO)
-bool link_menu_go(uint8_t *kind, uint8_t *scr, uint16_t *arg, const char **name);
+// wrong: the screen opened ahead (the row's OK went there last time) was not where it went: it is to be left first
+bool link_menu_go(uint8_t *kind, uint8_t *scr, uint16_t *arg, const char **name, bool *wrong);
 void link_radio_fn(uint8_t keyfn, bool long_press);	// a radio key function (bt01_rf.h 71)	// a state frame from our own radio firmware in the last 6 s (L.rfi)
 void link_poll(void);
 void link_ptt(bool down);
