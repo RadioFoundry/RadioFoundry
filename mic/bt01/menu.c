@@ -809,16 +809,24 @@ static void radio_draw(void)
 	}
 	const font_t *f = &font_12x24;
 	int rh = 30;
-	for (unsigned k = 0; k < BT01_RF_ROWS && top + k < h->count; k++) {
+	for (unsigned k = 0; k < BT01_RF_ROWS; k++) {
 		uint16_t i = (uint16_t)(top + k);
+		if (i >= h->count) {
+			// past the last row: blank, once (a row drawn there before the list scrolled stays otherwise)
+			if (slot[k] != 1u) {
+				slot[k] = 1u;
+				lcd_fill(0, TITLE_H + (int)k * 30, LCD_W, 30, C_BG);
+			}
+			continue;
+		}
 		const bt01_rf_row_t *r = link_menu_row(i);
 		bool focus = i == h->focus;
 		uint32_t sum = ((uint32_t)i << 2 | (focus ? 2u : 0u) | (r != NULL ? 1u : 0u)) + 7u;
 		if (r != NULL) {
 			sum = text_sum(text_sum(sum * 31u + r->flags * 257u + (uint8_t)r->num, r->label), r->value);
 		}
-		if (sum == 0u) {
-			sum = 1u;
+		if (sum <= 1u) {
+			sum = 2u;	// 0: not drawn, 1: blank
 		}
 		if (sum == slot[k]) {
 			continue;	// as drawn
