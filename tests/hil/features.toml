@@ -94,6 +94,12 @@ switch = "P25_TRUNK"
 spec = "docs/spec/p25-trunking.md"
 source = ["core/p25/p25_follow.c", "core/p25/p25_tsbk.c", "core/radio/radio_p25.c"]
 
+[feature.p25_phase2]
+switch = "P25_PHASE2"
+spec = "docs/spec/p25-phase2.md"
+source = ["core/p25/p25p2.h", "core/p25/p25p2_burst.c", "core/p25/p25p2_mac.c", "core/p25/p25p2_rx.c",
+          "core/p25/p25p2_rx.h", "core/p25/p25p2_scramble.c"]
+
 [feature.nxdn]
 switch = "NXDN"
 spec = "docs/spec/nxdn.md"

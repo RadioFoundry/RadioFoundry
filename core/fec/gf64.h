@@ -11,7 +11,11 @@
 
 #include <stdint.h>
 
+#include "../config.h"
+
 #define FEC_GF64_ORDER 63	// multiplicative group order, alpha^63 = 1
+// The most syndromes fec_gf64_bm takes: the BCH code's 22, or the P25 Phase 2 codes' 28 (their buffers are on the stack)
+#define FEC_GF64_NSYN_MAX (CONFIG_P25_PHASE2 ? 28 : 23)
 
 uint8_t fec_gf64_mul(uint8_t a, uint8_t b);
 uint8_t fec_gf64_inv(uint8_t a);		// 0 for 0
