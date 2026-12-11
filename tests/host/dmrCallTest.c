@@ -3551,21 +3551,21 @@ static void test_alias_formats(void)
 	uint8_t lcs[4][9];
 	dmr_ta_t ta;
 
-	// UTF-8 "Zoë K1" (length 6 characters, 7 bytes): the two-byte sequence shows as one '?'
+	// UTF-8 "Zoë K1" (length 6 characters, 7 bytes): the two-byte sequence is kept as UTF-8
 	static const uint8_t utf8[] = { 'Z', 'o', 0xC3, 0xAB, ' ', 'K', '1' };
 	ta_build(DMR_TA_UTF8, 6, utf8, 8 * sizeof(utf8), lcs);
 	dmr_ta_reset(&ta);
 	dmr_ta_push(&ta, lcs[0]);
-	CHECK(strcmp(ta.text, "Zo? K") == 0 && !ta.complete);	// header: 6 bytes, the "1" still missing
+	CHECK(strcmp(ta.text, "Zo\xC3\xAB K") == 0 && !ta.complete);	// header: 6 bytes, the "1" still missing
 	dmr_ta_push(&ta, lcs[1]);
-	CHECK(strcmp(ta.text, "Zo? K1") == 0 && ta.complete);
+	CHECK(strcmp(ta.text, "Zo\xC3\xAB K1") == 0 && ta.complete);
 	// ... and a sender counting bytes (length 7): the zero padding after the text ends it
 	ta_build(DMR_TA_UTF8, 7, utf8, 8 * sizeof(utf8), lcs);
 	dmr_ta_reset(&ta);
 	dmr_ta_push(&ta, lcs[0]);
 	CHECK(!ta.complete);
 	dmr_ta_push(&ta, lcs[1]);
-	CHECK(strcmp(ta.text, "Zo? K1") == 0 && ta.complete);
+	CHECK(strcmp(ta.text, "Zo\xC3\xAB K1") == 0 && ta.complete);
 	// ... or, with no padding to see (a 27-byte alias announced as 31), once all four parts are in
 	static const uint8_t full[27] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 	uint8_t f27[27];
@@ -3579,21 +3579,94 @@ static void test_alias_formats(void)
 	dmr_ta_push(&ta, lcs[3]);
 	CHECK(ta.complete && strcmp(ta.text, "ABCDEFGHIJKLMNOPQRSTUVWXYZz") == 0);
 
-	// UTF-16 BE "AB" + a surrogate pair + "C": 4 characters
+	// UTF-16 BE "AB" + a surrogate pair (U+1F600) + "C": 4 characters, the pair becomes one UTF-8 character
 	static const uint8_t utf16[] = { 0, 'A', 0, 'B', 0xD8, 0x3D, 0xDE, 0x00, 0, 'C' };
 	ta_build(DMR_TA_UTF16, 4, utf16, 8 * sizeof(utf16), lcs);
 	dmr_ta_reset(&ta);
 	dmr_ta_push(&ta, lcs[0]);
 	CHECK(strcmp(ta.text, "AB") == 0 && !ta.complete);
 	dmr_ta_push(&ta, lcs[1]);
-	CHECK(strcmp(ta.text, "AB?C") == 0 && ta.complete);
+	CHECK(strcmp(ta.text, "AB\xF0\x9F\x98\x80" "C") == 0 && ta.complete);
 
-	// ISO 8-bit with a Latin-1 letter
+	// ISO 8-bit with a Latin-1 letter: the bytes are kept
 	static const uint8_t iso[] = { 'J', 0xE9, 'r', 0xF4, 'm', 'e' };
 	ta_build(DMR_TA_ISO8, 6, iso, 8 * sizeof(iso), lcs);
 	dmr_ta_reset(&ta);
 	dmr_ta_push(&ta, lcs[0]);
-	CHECK(strcmp(ta.text, "J?r?me") == 0 && ta.complete);
+	CHECK(strcmp(ta.text, "J\xE9r\xF4me") == 0 && ta.complete);
+
+	// UTF-8 Chinese "測試" (2 characters, 6 bytes): both fit in the header alone
+	static const uint8_t zh[] = { 0xE6, 0xB8, 0xAC, 0xE8, 0xA9, 0xA6 };
+	ta_build(DMR_TA_UTF8, 2, zh, 8 * sizeof(zh), lcs);
+	dmr_ta_reset(&ta);
+	dmr_ta_push(&ta, lcs[0]);
+	CHECK(strcmp(ta.text, "\xE6\xB8\xAC\xE8\xA9\xA6") == 0 && ta.complete);
+
+	// UTF-8 mixed ASCII and Chinese "台北101" (5 characters, 9 bytes): the second block completes it
+	static const uint8_t zhmix[] = { 0xE5, 0x8F, 0xB0, 0xE5, 0x8C, 0x97, '1', '0', '1' };
+	ta_build(DMR_TA_UTF8, 5, zhmix, 8 * sizeof(zhmix), lcs);
+	dmr_ta_reset(&ta);
+	dmr_ta_push(&ta, lcs[0]);
+	CHECK(strcmp(ta.text, "\xE5\x8F\xB0\xE5\x8C\x97") == 0 && !ta.complete);
+	dmr_ta_push(&ta, lcs[1]);
+	CHECK(strcmp(ta.text, "\xE5\x8F\xB0\xE5\x8C\x97" "101") == 0 && ta.complete);
+
+	// UTF-16 BE Chinese "測試" (U+6E2C, U+8A66): decoded to the same UTF-8 bytes
+	static const uint8_t zh16[] = { 0x6E, 0x2C, 0x8A, 0x66 };
+	ta_build(DMR_TA_UTF16, 2, zh16, 8 * sizeof(zh16), lcs);
+	dmr_ta_reset(&ta);
+	dmr_ta_push(&ta, lcs[0]);
+	CHECK(strcmp(ta.text, "\xE6\xB8\xAC\xE8\xA9\xA6") == 0 && ta.complete);
+
+	// UTF-16 with a lone high surrogate: one '?' for it, the rest kept
+	static const uint8_t lone[] = { 0, 'A', 0xD8, 0x3D, 0, 'B' };
+	ta_build(DMR_TA_UTF16, 3, lone, 8 * sizeof(lone), lcs);
+	dmr_ta_reset(&ta);
+	dmr_ta_push(&ta, lcs[0]);
+	CHECK(strcmp(ta.text, "A?B") == 0 && ta.complete);
+
+	// Invalid UTF-8: a lead byte with a bad continuation is one '?', the bytes after it are kept
+	static const uint8_t bad[] = { 0xE6, '(', 'A' };
+	ta_build(DMR_TA_UTF8, 3, bad, 8 * sizeof(bad), lcs);
+	dmr_ta_reset(&ta);
+	dmr_ta_push(&ta, lcs[0]);
+	CHECK(strcmp(ta.text, "?(A") == 0 && ta.complete);
+	// ... and an overlong form (C0 AF for '/') is one '?' for the whole sequence
+	static const uint8_t overlong[] = { 0xC0, 0xAF, 'B' };
+	ta_build(DMR_TA_UTF8, 2, overlong, 8 * sizeof(overlong), lcs);
+	dmr_ta_reset(&ta);
+	dmr_ta_push(&ta, lcs[0]);
+	CHECK(strcmp(ta.text, "?B") == 0 && ta.complete);
+
+	// 7-bit ASCII is unchanged (built with the encoder: 7-bit text packs 7 bits per character)
+	uint8_t enc[4][9];
+	int en = dmr_ta_encode("HELLO 123", DMR_TA_7BIT, enc);
+	dmr_ta_reset(&ta);
+	for (int k = 0; k < en; k++)
+		dmr_ta_push(&ta, enc[k]);
+	CHECK(en == 2 && strcmp(ta.text, "HELLO 123") == 0 && ta.complete);
+
+	// The longest Chinese alias the air interface can carry: 9 characters, 27 UTF-8 bytes
+	// (header + 3 blocks hold 217 bits, so 27 bytes in an 8-bit format). No character is split
+	uint8_t zh9[27];
+	for (int i = 0; i < 9; i++) {
+		zh9[3 * i] = 0xE6;
+		zh9[3 * i + 1] = 0xB8;
+		zh9[3 * i + 2] = 0xAC;
+	}
+	ta_build(DMR_TA_UTF8, 9, zh9, 8 * sizeof(zh9), lcs);
+	dmr_ta_reset(&ta);
+	for (int k = 0; k < 4; k++)
+		dmr_ta_push(&ta, lcs[k]);
+	CHECK(ta.complete && strlen(ta.text) == 27);
+	for (int i = 0; i < 9; i++)
+		CHECK(memcmp(ta.text + 3 * i, "\xE6\xB8\xAC", 3) == 0);
+	// ... and a sender announcing 31 characters for those 9 ends the alias at the zero padding
+	ta_build(DMR_TA_UTF8, 31, zh9, 8 * sizeof(zh9), lcs);
+	dmr_ta_reset(&ta);
+	for (int k = 0; k < 4; k++)
+		dmr_ta_push(&ta, lcs[k]);
+	CHECK(ta.complete && strlen(ta.text) == 27);
 }
 
 static void rx_pi_header_burst(const uint8_t info[10], uint8_t cc, bool good_crc)

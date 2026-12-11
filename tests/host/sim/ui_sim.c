@@ -1736,6 +1736,7 @@ static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
 	if (group)
 		strcpy(view.dmr.call.dst_name, contact_name(dst, true));
 	strncpy(view.dmr.alias, alias != NULL ? alias : "", RADIO_ALIAS_MAX);
+	view.dmr.alias[RADIO_ALIAS_MAX] = '\0';	// strncpy does not terminate on an exact fit
 	rx_on = true;
 	if (!group) {
 		ui_event_t ev;
