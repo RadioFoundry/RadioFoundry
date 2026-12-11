@@ -620,7 +620,7 @@ static void test_softmodem(void)
 	dstar_tx_init(&sm_tx, &h, "Soft modem", 240, pull_voice, &src);
 	CHECK(dstar_gmsk_mod_init(&mod, 8000, 2400, sm_pull, NULL), "mod init");
 	air_softmodem_t rx;
-	CHECK(air_softmodem_rx_open(&rx, &dstar_air_profile, 8000, 2000, sm_out, NULL), "rx open");
+	CHECK(air_softmodem_rx_open(&rx, &dstar_air_profile, 8000, 2000, 0, sm_out, NULL), "rx open");
 	int16_t blk[160];
 	uint32_t t_us = 0x1000u;
 	size_t n;

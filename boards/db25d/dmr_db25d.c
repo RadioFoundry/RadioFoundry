@@ -42,9 +42,18 @@ static hrc7000_t *modem;
 static const hrc_rfburst_board_t rf_board = { .on = db25d_burst_on, .off = db25d_burst_off };
 #endif
 
+#if CONFIG_AIR
+// The receive copy through this radio's RF chip: flat to about 2.7 kHz, and to 3.2 kHz with this measured inverse
+static const int16_t copy_eq[8] = { -573, 1664, -6427, 27833, -7438, 1919, -463, -130 };
+const hal_baseband_t db25d_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
+#endif
+
 static const hrc_dmr_board_t dmr_board = {
 #if DB25D_DMR_TX
 	.burst = &rf_board, .tx_end = db25d_dmr_tx_end,
+#endif
+#if CONFIG_AIR
+	.copy = &db25d_copy,
 #endif
 };
 

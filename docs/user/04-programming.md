@@ -39,7 +39,7 @@ server: files, the codeplug and your RadioID API key stay on your computer.
 After a read, the editor says when a newer RadioFoundry release is out for the radio, and what it adds to reading and
 writing (faster transfers, the compact ID database). **Update Firmware** opens the [web installer's Update](02-installing.md#updating-radiofoundry)
 in a new tab and lets go of the radio's port, so the installer can connect. The codeplug and settings stay on the radio
-through the update. If the update changes the radio's power levels, the power picked in Settings, for the VFOs and for
+through the update. If the update changes the radio's power levels, the power picked in Settings (Default power), for the VFOs and for
 APRS goes back to the radio's default: check it before you transmit. A channel's power in the codeplug maps to the
 nearest new level.
 
@@ -258,6 +258,8 @@ saving it again replaces the date and time.
 CSV files have a header row with the column names, and refer to other records by name (a channel's TX contact, a
 zone's channels). Save a table first to see the columns. An import matches rows to existing records by number, then by
 name. A file can hold only some columns; the others keep their values. Records missing from the file are removed.
+A new channel takes the editor's defaults for the columns the file leaves out, except its TX frequency: without one
+in the file it transmits on its RX frequency, and with one the editor can't read it is receive only.
 Values the editor can't take are listed by row and column after the import. A channel's TX timeout rounds up to the
 next 15 s step, as the radio stores it (100 s becomes 105 s).
 

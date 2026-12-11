@@ -51,7 +51,7 @@
 #define HRC6000_AIR_RING	512	// copy samples: two halves (a power of two)
 #define HRC6000_AIR_COPY_HZ	8000u
 #define HRC6000_AIR_COPY_LO_HZ	0u	// the copy's band with the filters off, on a flat discriminator (10.6)
-#define HRC6000_AIR_COPY_HI_HZ	3400u
+#define HRC6000_AIR_COPY_HI_HZ	2750u	// its -3 dB edge through the RF chip, flat (10.6)
 #define HRC6000_AIR_COPY_COUNTS_PER_KHZ 0u	// not known: the soft modem fits the level on each sync
 
 typedef struct {
@@ -168,6 +168,7 @@ typedef struct hrc6000_air {
 	uint8_t tail;		// idle slots set up after the last chunk
 	bool rx_paused;		// the chip left DMR under the session (suspend): no receive until rx_restart
 	volatile uint8_t txq_head, txq_tail;
+	bool stalled;		// the next tx_stop is a stall's: its TX_DONE says the path failed
 	bool end_req;		// tx_end with nothing queued: the transmission ends with what went
 	bool underrun;		// idle sent since the last chunk
 	bool pa;
