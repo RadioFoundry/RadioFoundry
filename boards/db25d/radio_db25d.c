@@ -55,6 +55,8 @@
 #define PCM_DB(db10)		((db10) / 10 + DB25D_PCM_TRIM_DB)	// the line out gain at a point of the curve
 #define VOL_DAC_DEFAULT		(-PCM_DB(RADIO_VOLUME_DB10(RADIO_VOLUME_DEFAULT)))	// hrc7000_dac_code() of a gain <= 0
 _Static_assert(VOL_DAC_DEFAULT >= 0 && VOL_DAC_DEFAULT <= 31, "the default step's line out gain is 0 dB or less");
+_Static_assert(PCM_DB(RADIO_VOLUME_DB10(RADIO_VOLUME_MAX)) <= HRC7000_DAC_MAX_DB &&
+	       PCM_DB(RADIO_VOLUME_DB10(1)) >= HRC7000_DAC_MIN_DB, "every step's line out gain is in the DAC's range");
 #define TX_RX_OFF_US		50u		// 3.2: RX paths off, then this long before the transmitter is tuned
 #define TX_SETTLE_MS		3u		// ours: the chip's VCO calibration, before the PA is selected. The stock has none beyond the page's delay
 #define TX_SUPPLY_US		200u		// 3.2: PA select and PTA23 low, then this long before the TX supply
@@ -82,7 +84,7 @@ static bool transmitting;
 static bool audio_open;		// what audio() was last asked, restored after a transmission
 static bool vol_muted;		// volume step 0: the chip output stays off whatever audio() asks
 static int16_t vol_db10 = RADIO_VOLUME_DB10(RADIO_VOLUME_DEFAULT);	// the curve at the step
-static uint8_t vol_dac = VOL_DAC_DEFAULT;	// the modem's line out gain code the volume step selects (0..31 = 0..-31 dB)
+static uint8_t vol_dac = VOL_DAC_DEFAULT;	// the modem's line out gain code the volume step selects (hrc7000_dac_code: 0 dB down to -31 dB, +1 dB up to +15 dB with the trim)
 static bool tx_uhf;
 static uint16_t tx_pa;
 // An FM transmission's highest level drive at its frequency (hal_radio_t.tx_drive_top), 0 when not transmitting FM

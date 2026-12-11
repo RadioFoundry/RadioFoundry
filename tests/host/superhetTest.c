@@ -124,6 +124,12 @@ static void test_fd6818_dmr_volume(void)
 	reset();
 	fd6818sh_attach(&c, &bus, FD6818SH_MAIN);
 	superhet_main_t m = { &fd6818sh_superhet_main, &c };
+	m.ops->af_db10(m.chip, 15);	// above the top: the loudest level
+	CHECK(regs[0x53] == fd6818sh_volume_word(15));
+	m.ops->af_db10(m.chip, -300);	// the curve's step 1: level 0
+	CHECK(regs[0x53] == fd6818sh_volume_word(0));
+	m.ops->af_db10(m.chip, -320);	// below the range: level 0
+	CHECK(regs[0x53] == fd6818sh_volume_word(0));
 	m.ops->af_db10(m.chip, -140);	// 14 dB down: level 8
 	m.ops->dmr_enter(m.chip, 4);
 	CHECK(regs[0x53] == 0x957D);

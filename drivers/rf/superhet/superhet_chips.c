@@ -187,10 +187,12 @@ bool superhet_chips_reg(superhet_chips_t *c, uint8_t chip, uint8_t page, uint8_t
 	}
 	superhet_chip_t k = chip == 0 ? c->main_kind : c->lo_kind;
 	rfbus_t *bus = chip == 0 ? c->cfg->bus_main : c->cfg->bus_lo;
-	if (write && k == SUPERHET_CHIP_BK4819 && reg <= 0x7Fu && *val <= 0xFFFFu) {
+	if (write && k == SUPERHET_CHIP_BK4819) {
+		if (reg > 0x7Fu || *val > 0xFFFFu) {
+			return false;
+		}
 		bk4819_write(chip == 0 ? &c->m.bk : &c->lo_dev.bk, reg, (uint16_t)*val);
-		*val = rfbus_read(bus, reg);
-		return true;
+		write = false;	// written through the driver: the helper reads it back
 	}
 	return rfbus_chip_reg(bus, reg, val, write, k == SUPERHET_CHIP_FD6818 || k == SUPERHET_CHIP_7813);
 }

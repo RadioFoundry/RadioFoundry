@@ -840,7 +840,7 @@ bool radio_volume_soft(void);
 // Whether the MCU can set the speaker level at all (the board has the hook): knob radios accept an override
 bool radio_volume_settable(void);
 uint8_t radio_volume_percent(uint8_t step);
-// The speaker volume curve every radio whose MCU sets the level follows on each audio path (radio-features.md 4.2):
+// The shared speaker volume curve, for a radio whose MCU sets the level on each audio path (radio-features.md 4.2):
 // RADIO_VOLUME_STEP_DB10 a step, in tenths of a dB from the top step (0 there, -300 at step 1). A board turns the dB
 // into its own gain registers and trims each path once, so FM and the PCM path (DMR, NXDN, P25, beeps) stay level at
 // every step. Step 0 (mute) gives the step below 1
