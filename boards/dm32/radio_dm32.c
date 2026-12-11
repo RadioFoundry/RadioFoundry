@@ -100,6 +100,17 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 #define FD_RX_GATE_CLOSED	0x0A40u
 #define FD_RX_GATE_OPEN		0x0B40u
 #define C7_RF_MODE_RX_INVERT	(1u << 15)	// HR_C7000 RF_MODE: RX IQ invert, off on the newer section
+#define C7_RF_MODE_AF_GAIN	(0xFFu << 16)	// HR_C7000 RF_MODE: AF receive gain
+// The classic section's DMR receive levels: the modem's AF receive gain 4.75 (default 2.375) and the FD6818's AF level
+// into the modem 8 (0x48 bits 3:0; the FM table's 15). At 15 a strong carrier put the modem's AF input on its rails and
+// lost sync about 1 kHz off; 8 kept the sensitivity and decoded out to 2.5 kHz off (hardware-dm32.md 8.10)
+#ifndef DM32_DMR_AF_RX_GAIN
+#define DM32_DMR_AF_RX_GAIN	0x4Cu
+#endif
+#define C7_AF_GAIN_A		((uint32_t)DM32_DMR_AF_RX_GAIN << 16)
+#ifndef DM32_DMR_AF_LEVEL
+#define DM32_DMR_AF_LEVEL	0x8u
+#endif
 
 static fd6818_t fd;
 static rfbus_3w_t fd_bus;
@@ -471,6 +482,10 @@ static void set_mode(radio_mode_t m)
 		css_words(false);
 		hrc_dac_b_power(true);	// FM receive powers DAC B down; DMR needs it (hardware-dm32.md 3.8)
 		hrc7000_dmr_enter(&modem, hrc7000_mod_bias(bf_cal_tx_center(), bf_cal_modcal(rx_hz)), MIC_GAIN_DB);
+		if (!rf_b) {	// set-up B keeps its own words (0x48 = 0xB2FF) and the default gain
+			hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_A);
+			fd6818_write(&fd, 0x48, (uint16_t)((fd6818_read(&fd, 0x48) & ~0xFu) | DM32_DMR_AF_LEVEL));
+		}
 		mode = RADIO_MODE_DMR;
 		hrc_dmr_enter();
 	} else {
