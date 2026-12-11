@@ -25,8 +25,10 @@ DMR_FREQ_DEFAULT = ("p25-mhz", "nxdn-mhz")
 # option name -> (type, help, the radio or the bench transmits on it)
 RIG = {
     "dmr-freq": (float, "MHz: the DMR test channel (simplex, the radio's channel or VFO on it)", True),
-    "dmr-cc": (int, "the DMR test channel's color code", False),
-    "dmr-tg": (int, "the talkgroup the bench transmitter calls (in the radio channel's RX group list)", False),
+    "dmr-cc": (int, "the DMR test channel's color code; the bench calls use the channel's own color code instead",
+               False),
+    "dmr-tg": (int, "the talkgroup the bench transmitter calls (in the radio channel's RX group list); the bench calls "
+               "go to the channel's own group talk target instead, else a private call to the radio's ID", False),
     "fm-mhz": (float, "MHz: the FM test frequency (the radio's VFO)", True),
     "p25-mhz": (float, "MHz: the P25 test frequency (the radio's VFO; test_p25_tx_off_air; default --dmr-freq)", True),
     "p25-trunk-channel": (str, "the name of a stored P25 trunked channel (kind 3) whose system's control channel is "
