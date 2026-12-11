@@ -74,8 +74,9 @@ extern uint32_t SystemCoreClock;
 #if CONFIG_CRASH_LOG && !defined(__ASSEMBLER__)
 void crash_assert(unsigned line) __attribute__((noreturn));
 #define configASSERT(x)				do { if (!(x)) { crash_assert(__LINE__); } } while (0)
-#else
-#define configASSERT(x)				do { if (!(x)) { __asm volatile ("cpsid i"); for (;;) {} } } while (0)
+#elif !defined(__ASSEMBLER__)
+void k22f_fatal_halt(void) __attribute__((noreturn));
+#define configASSERT(x)				do { if (!(x)) { k22f_fatal_halt(); } } while (0)
 #endif
 
 #define vPortSVCHandler				SVC_Handler

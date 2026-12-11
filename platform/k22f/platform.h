@@ -147,6 +147,7 @@ uint8_t *k22f_stub_region(uint32_t *size);
 bool k22f_enter_stub(uint32_t entry);
 uint16_t k22f_reset_cause(void);	// the last reset's sources: RCM_SRS0 | RCM_SRS1 << 8 (ftfa_math.h k22f_reset_name)
 void k22f_reset(void) __attribute__((noreturn));
+void k22f_fatal_halt(void) __attribute__((noreturn));	// transmitter off, then stop
 
 // Interrupts off / back as they were
 static inline uint32_t k22f_irq_save(void)

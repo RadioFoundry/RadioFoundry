@@ -44,17 +44,11 @@ void vApplicationStackOverflowHook(TaskHandle_t task, char *name)
 {
 	(void)task;
 	(void)name;
-	__disable_irq();
-	board_rf_safe();
-	for (;;) {
-	}
+	k22f_fatal_halt();
 }
 
 void vApplicationMallocFailedHook(void)
 {
-	__disable_irq();
-	board_rf_safe();
-	for (;;) {
-	}
+	k22f_fatal_halt();
 }
 #endif
