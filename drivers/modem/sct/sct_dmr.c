@@ -12,6 +12,9 @@
 // bursts too
 #define TRAFFIC_MASK	0x03
 #define TRAFFIC_DIRECT	0x01
+// DMR_CALL_OPTION byte 3 bit 5: frames that fail their FEC or CRC are reported (PROP bit 6), not dropped. Some
+// trunked control channels send only CSBKs that fail the standard CRC
+#define OPT3_REPORT_BAD	0x20
 // REPORT_FIELD bits the engine needs: NEW_EVENT (7), DMR_FLC (6), DMR_CSBK (5), slot type and EMB (0)
 #define REPORT_FIELD	0xE1
 #define SCT_DMR_MODE_WAIT_MS	40	// the Packet Interface's answer time for a field
@@ -397,6 +400,7 @@ static void send_config(sct_pkt_t *p, const dmr_config_t *cfg)
 
 	memcpy(opt, s.option, sizeof(opt));
 	opt[0] = (uint8_t)((opt[0] & ~TRAFFIC_MASK) | TRAFFIC_DIRECT);
+	opt[3] |= OPT3_REPORT_BAD;
 
 	sct_pkt_add(p, SCT_F_DMR_CALL_OPTION, opt, 5);
 	sct_pkt_add1(p, SCT_F_DMR_CC, (uint8_t)(cfg->cc >= 0 ? cfg->cc & 0x0F : (s.rx_cc & 0x0F)));
@@ -842,8 +846,8 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 	if (s.sync == DMR_SYNC_BS && cach_on_air())
 		b.ts = (int8_t)((prop & SCT_PROP_TS2) ? 2 : 1);	// each frame's own slot: both slots come in turn
 	b.in_step = true;
-	b.crc_ok = !s.fec_err;
-	if (s.fec_err)
+	b.crc_ok = !s.fec_err && !(prop & SCT_PROP_BAD);
+	if (!b.crc_ok)
 		s.st.rx_fec++;
 	s.fec_err = false;
 	s.st.rx_frames++;
@@ -921,8 +925,9 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		uint16_t mask = crc_mask(b.kind);
 
 		if (mask != 0 && n == 10) {
-			// The chip checked and stripped the CRC; rebuild it so the burst reads as from any other modem
-			uint16_t crc = (uint16_t)(crc_ccitt(b.payload, 10) ^ mask);
+			// The chip checked and stripped the CRC; rebuild it so the burst reads as from any other modem. A
+			// failed one is rebuilt inverted, so the stack's own check fails too (and the same octets repeat)
+			uint16_t crc = (uint16_t)(crc_ccitt(b.payload, 10) ^ mask ^ (b.crc_ok ? 0u : 0xFFFFu));
 
 			b.payload[10] = (uint8_t)(crc >> 8);
 			b.payload[11] = (uint8_t)crc;

@@ -582,9 +582,9 @@ static void test_dmr_start(void)
 	CHECK(d != NULL && d[0] == 2);
 	d = sent_field(1, SCT_F_DMR_OWN_ID, &n);
 	CHECK(d != NULL && n == 4 && d[0] == 0x01 && d[3] == 0x67);
-	// Byte 0's traffic mode is the engine's (1, whatever the board gave); the rest is the board's
+	// Byte 0's traffic mode and byte 3's report of failed frames are the engine's; the rest is the board's
 	d = sent_field(1, SCT_F_DMR_CALL_OPTION, &n);
-	CHECK(d != NULL && n == 5 && d[0] == 0x41 && d[1] == 0x00 && d[2] == 0x31 && d[3] == 0x07 && d[4] == 0x00);
+	CHECK(d != NULL && n == 5 && d[0] == 0x41 && d[1] == 0x00 && d[2] == 0x31 && d[3] == 0x27 && d[4] == 0x00);
 	d = sent_field(0, SCT_F_REPORT_FIELD, NULL);
 	CHECK(d != NULL && d[0] == 0xE1);
 	CHECK(sent_field(1, SCT_F_DMR_OFFSET, NULL) == NULL && sent_field(0, SCT_F_MODOUT_CONFIG, NULL) == NULL);
@@ -872,7 +872,7 @@ static void test_dmr_options(void)
 	CHECK(m->start(&cfg, on_event, NULL));
 	CHECK(nsent == 4);
 	d = sent_field(1, SCT_F_DMR_CALL_OPTION, &n);
-	CHECK(d != NULL && n == 5 && d[0] == 0x41 && d[1] == 0x40 && d[2] == 0x42 && d[3] == 0x47 && d[4] == 0x08);
+	CHECK(d != NULL && n == 5 && d[0] == 0x41 && d[1] == 0x40 && d[2] == 0x42 && d[3] == 0x67 && d[4] == 0x08);
 	d = sent_field(0, SCT_F_REPORT_FIELD, NULL);
 	CHECK(d != NULL && d[0] == 0xFF);
 	d = sent_field(0, SCT_F_MODOUT_CONFIG, &n);
@@ -1302,6 +1302,25 @@ static void test_dmr_rx(void)
 	sct_dmr_stats_t st;
 	sct_dmr_get_stats(&st);
 	CHECK(st.rx_bad == 1 && st.rx_frames == 11 && st.rx_fec == 1 && st.rx_voice == 16);
+}
+
+// A CSBK that failed its CRC (PROP bit 6, as a trunked control channel's often do) goes up with crc_ok clear and a
+// CRC that fails the stack's own check, the same each time for the same octets
+static void test_dmr_rx_bad_crc(void)
+{
+	start();
+	uint8_t r[16] = { 0x43, DMR_BURST_CSBK | SCT_PROP_BAD, 10, 0x19, 0x10, 0x09, 0x00, 0xF6, 0x9C, 0xD1, 0x00, 0x00,
+			  0x00 };
+	chip_packet(r, 13, 0x30, 100);
+	CHECK(nev == 1 && ev_bursts[0].kind == DMR_BURST_CSBK && ev_bursts[0].len == 12 && !ev_bursts[0].crc_ok);
+	uint16_t crc = (uint16_t)(ref_crc(ev_bursts[0].payload, 10) ^ 0xA5A5);
+	CHECK(ev_bursts[0].payload[0] == 0x19 && ((ev_bursts[0].payload[10] << 8) | ev_bursts[0].payload[11]) != crc);
+	chip_packet(r, 13, 0x30, 130);
+	CHECK(nev == 2 && memcmp(ev_bursts[1].payload, ev_bursts[0].payload, 12) == 0);
+	sct_dmr_stats_t st;
+	sct_dmr_get_stats(&st);
+	CHECK(st.rx_frames == 2 && st.rx_fec == 2);
+	sct_dmr_modem.stop();
 }
 
 // CARRIER_READY: the board's value, sent on a change in receive only, and again at each return to receive
@@ -3240,6 +3259,7 @@ int main(void)
 	test_dmr_pi_header_tx();
 	test_dmr_tx_answer_on_air();
 	test_dmr_rx();
+	test_dmr_rx_bad_crc();
 	test_dmr_rx_slot_count();
 	test_dmr_rx_outbound();
 	test_dmr_rx_bs_direct();
