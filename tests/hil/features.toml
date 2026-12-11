@@ -201,6 +201,10 @@ spec = "docs/spec/ui.md"
 switch = "CONTACT_EDIT"
 spec = "docs/spec/ui.md"
 
+[feature.one_key]
+switch = "ONE_KEY"
+spec = "docs/spec/codeplug-settings.md"
+
 [feature.volume_bar]
 switch = "VOLUME_BAR"
 spec = "docs/spec/radio-features.md"

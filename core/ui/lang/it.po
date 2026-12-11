@@ -448,14 +448,44 @@ msgid "Default: "
 msgstr "Predef.: "
 
 #: core/ui/ui_app.c
-msgctxt "DIAL_TOAST_SPEED_DIAL"
-msgid "Speed dial "
-msgstr "Chiam. rapida "
+msgctxt "ONEKEY_TOAST_DMR_ONLY"
+msgid "One key: on DMR channels"
+msgstr "Tasto rapido: solo canali DMR"
 
 #: core/ui/ui_app.c
-msgctxt "DIAL_TOAST_IS_EMPTY"
-msgid " is empty: set it in qdmr"
-msgstr " è vuota: impostala in qdmr"
+msgctxt "ONEKEY_TOAST_KEY"
+msgid "One key "
+msgstr "Tasto rapido "
+
+#: core/ui/ui_app.c
+msgctxt "ONEKEY_TOAST_IS_EMPTY"
+msgid " is empty: set it in the Codeplug Editor"
+msgstr " è vuoto: impostalo nel Codeplug Editor"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "WHY_MESSAGES_NOT_IN_BUILD"
+msgid "Messages: not in this build"
+msgstr "Messaggi: non in questa build"
+
+#: core/ui/ui_app.c
+msgctxt "ONEKEY_TOAST_QUICK_TEXT"
+msgid "Quick text "
+msgstr "Testo rapido "
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "MSG_TOAST_SEND_FAILED"
+msgid "Couldn't send: try again"
+msgstr "Invio non riuscito: riprova"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "TOAST_SENDING_TO"
+msgid "Sending to "
+msgstr "Invio a "
+
+#: core/ui/ui_app.c
+msgctxt "WHY_ONE_KEY_NOT_IN_BUILD"
+msgid "One key operation: not in this build"
+msgstr "Tasto rapido: non in questa build"
 
 #: core/ui/ui_app.c
 msgctxt "HOME_TOAST_REPLY_ENDED"
@@ -1633,11 +1663,6 @@ msgid "Poll short data"
 msgstr "Richiedi dati brevi"
 
 #: core/ui/ui_menus.c
-msgctxt "WHY_MESSAGES_NOT_IN_BUILD"
-msgid "Messages: not in this build"
-msgstr "Messaggi: non in questa build"
-
-#: core/ui/ui_menus.c
 msgctxt "WHY_RADIO_CHECK_NOT_IN_BUILD"
 msgid "Radio check: not in this build"
 msgstr "Controllo radio: non in questa build"
@@ -1646,11 +1671,6 @@ msgstr "Controllo radio: non in questa build"
 msgctxt "ACT_TOAST_CHECKING"
 msgid "Checking "
 msgstr "Controllo di "
-
-#: core/ui/ui_menus.c
-msgctxt "MSG_TOAST_SEND_FAILED"
-msgid "Couldn't send: try again"
-msgstr "Invio non riuscito: riprova"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_CALL_ALERT_NOT_IN_BUILD"
@@ -1731,11 +1751,6 @@ msgstr "Richiedi conferma"
 msgctxt "MSG_LABEL_INCLUDE_POSITION"
 msgid "Include position"
 msgstr "Includi posizione"
-
-#: core/ui/ui_menus.c
-msgctxt "TOAST_SENDING_TO"
-msgid "Sending to "
-msgstr "Invio a "
 
 #: core/ui/ui_menus.c
 msgctxt "TEXT_TITLE_CALLSIGN"

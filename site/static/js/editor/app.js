@@ -12,7 +12,8 @@ import { decode, encode, empty, remove, validate, newChannel, newContact, number
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
-import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
+import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS, ID_MAX } from "../codeplug/kv.js";
+import { ONE_KEY_SLOTS, ONE_KEY_TYPES, ONE_KEY_ACTIONS, ONE_KEY_NAME_LEN, QUICK_TEXTS, QUICK_TEXT_MAX } from "../codeplug/onekey.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
@@ -490,6 +491,8 @@ function radioTab() {
 		h("h3", {}, t("editor.sig.title")),
 		h("p", { class: "small muted" }, t("editor.sig.help")),
 		h("div", { class: "sig-grid" }, ...RECORD_KEYS.map(sigBlock)),
+		oneKeyPart(),
+		quickTextsPart(),
 	];
 	if (S.conn) {
 		const p = S.conn.probe;
@@ -551,6 +554,105 @@ function sigPlay(rec, btn, t) {
 	} catch {
 		btn.textContent = t("editor.sig.no_audio");
 	}
+}
+
+// The one key operation slots (codeplug-settings.md 3.4): a row per digit held on Home, its action (a call or a quick
+// text), the target's call type, ID and name, or a contact copied into them, and a text's quick text. A slot holds the
+// target itself, so editing the contacts never changes it
+function oneKeyPart() {
+	const empty = () => Array(ONE_KEY_SLOTS).fill(null);
+	const slots = S.model.general.oneKey || empty();
+	const texts = S.model.general.quickTexts || Array(QUICK_TEXTS).fill(null);
+	const set = (n, s) => change(t("editor.undo.edit"), () => {
+		const next = [...(S.model.general.oneKey || empty())];
+		next[n] = s;
+		S.model.general = { ...S.model.general, oneKey: next };
+	});
+	const row = (n) => {
+		const s = slots[n];
+		const err = h("span", { class: "small ed-err" });
+		const action = h("select", { "aria-label": t("editor.onekey.action_n", { n }) },
+			h("option", { value: "" }, t("editor.onekey.empty")),
+			...ONE_KEY_ACTIONS.map((x) => h("option", { value: x }, t(`editor.onekey.action.${x}`))));
+		action.value = s ? s.action : "";
+		// a text goes to a person or a talkgroup: no all call
+		const type = h("select", { "aria-label": t("editor.onekey.type_n", { n }), disabled: !s },
+			...ONE_KEY_TYPES.map((x) => h("option", { value: x, disabled: s?.action === "text" && x === "all" }, t(`editor.onekey.type.${x}`))));
+		type.value = s ? s.type : "group";
+		const id = h("input", { type: "text", inputmode: "numeric", size: 8, maxlength: 8, value: s && s.type !== "all" && s.id ? String(s.id) : "",
+			disabled: !s || s.type === "all", "aria-label": t("editor.onekey.id_n", { n }), spellcheck: "false" });
+		const name = h("input", { type: "text", size: 12, maxlength: ONE_KEY_NAME_LEN, value: s ? s.name : "", disabled: !s,
+			"aria-label": t("editor.onekey.name_n", { n }), spellcheck: "false" });
+		const text = h("select", { "aria-label": t("editor.onekey.text_n", { n }), disabled: s?.action !== "text" },
+			...Array.from({ length: QUICK_TEXTS }, (_, i) => h("option", { value: String(i) },
+				texts[i] != null ? `${i + 1}: ${texts[i]}` : t("editor.onekey.text_unset", { n: i + 1 }))));
+		text.value = String(s?.action === "text" ? s.text : 0);
+		action.addEventListener("change", () => {
+			if (!action.value) return set(n, null);
+			// a new slot starts as a group with no ID: the field asks for one (validate() reports it until then)
+			const base = s || { type: "group", id: 0, name: "", text: 0 };
+			const ty = action.value === "text" && base.type === "all" ? "group" : base.type;
+			set(n, { ...base, action: action.value, type: ty, id: ty === "all" ? 0xFFFFFF : (base.type === "all" ? 0 : base.id), text: base.text ?? 0 });
+		});
+		type.addEventListener("change", () => set(n, { ...s, type: type.value, id: type.value === "all" ? 0xFFFFFF : (s.type === "all" ? 0 : s.id) }));
+		id.addEventListener("change", () => {
+			const v = Number(id.value.trim());
+			if (!Number.isInteger(v) || v < 1 || v > ID_MAX) {
+				err.textContent = t("editor.err.range", { min: 1, max: ID_MAX });
+				return;
+			}
+			err.textContent = "";
+			set(n, { ...s, id: v });
+		});
+		name.addEventListener("change", () => set(n, { ...s, name: name.value }));	// too long for 16 bytes: a Problems error
+		text.addEventListener("change", () => set(n, { ...s, text: Number(text.value) }));
+		// a contact fills the target; the slot keeps a copy, not a link. A text slot can't take an all call contact
+		const pick = h("select", { "aria-label": t("editor.onekey.contact_n", { n }), disabled: !s || !S.model.contacts.length },
+			h("option", { value: "" }, t("editor.onekey.pick_contact")),
+			...S.model.contacts.map((c, i) => h("option", { value: String(i), disabled: s?.action === "text" && c.type === "all" },
+				c.type === "all" ? c.name : `${c.name} · ${c.id}`)));
+		pick.addEventListener("change", () => {
+			const c = S.model.contacts[Number(pick.value)];
+			if (c) set(n, { ...s, type: c.type, id: c.id, name: c.name });	// a contact's name fits the same 16 bytes
+		});
+		const clear = button(t("editor.onekey.clear"), () => set(n, null), { quiet: true, disabled: !s });
+		// an empty slot shows only its action; a call has no quick text
+		const dash = () => h("span", { class: "muted" }, "—");
+		return h("tr", {}, h("th", { scope: "row" }, String(n)), h("td", {}, action), h("td", {}, s ? type : dash()),
+			h("td", {}, s ? id : dash()), h("td", {}, s ? name : dash()), h("td", {}, s?.action === "text" ? text : dash()),
+			h("td", {}, s ? pick : dash()), h("td", {}, h("span", { class: "ed-actions" }, clear), err));
+	};
+	return h("div", { class: "form-table ed-one-key" },
+		h("h3", {}, t("editor.onekey.title")),
+		h("p", { class: "small muted" }, t("editor.onekey.help")),
+		h("div", { class: "table-wrap" }, h("table", { class: "data" },
+			h("thead", {}, h("tr", {}, ...["digit", "action", "type", "id", "name", "text", "contact", "actions"].map((k) => h("th", { scope: "col" }, t(`editor.onekey.col.${k}`))))),
+			h("tbody", {}, ...Array.from({ length: ONE_KEY_SLOTS }, (_, n) => row(n))))));
+}
+
+// The quick texts (codeplug-settings.md 3.5): sixteen preset messages, numbered from 1 as on the radio. A text slot
+// sends one, and the radio's message composer lists them
+function quickTextsPart() {
+	const texts = S.model.general.quickTexts || Array(QUICK_TEXTS).fill(null);
+	const set = (i, v) => change(t("editor.undo.edit"), () => {
+		const next = [...(S.model.general.quickTexts || Array(QUICK_TEXTS).fill(null))];
+		next[i] = v;
+		S.model.general = { ...S.model.general, quickTexts: next };
+	});
+	const row = (i) => {
+		const input = h("input", { type: "text", size: 48, maxlength: QUICK_TEXT_MAX, value: texts[i] ?? "",
+			"aria-label": t("editor.quicktext.text_n", { n: i + 1 }), spellcheck: "true" });
+		// an empty field is no quick text
+		input.addEventListener("change", () => set(i, input.value === "" ? null : input.value));
+		return h("tr", {}, h("th", { scope: "row" }, String(i + 1)), h("td", {}, input),
+			h("td", { class: "small muted" }, `${(texts[i] ?? "").length}/${QUICK_TEXT_MAX}`));
+	};
+	return h("div", { class: "form-table ed-one-key ed-quick-texts" },
+		h("h3", {}, t("editor.quicktext.title")),
+		h("p", { class: "small muted" }, t("editor.quicktext.help", { max: QUICK_TEXT_MAX })),
+		h("div", { class: "table-wrap" }, h("table", { class: "data" },
+			h("thead", {}, h("tr", {}, ...["number", "text", "length"].map((k) => h("th", { scope: "col" }, t(`editor.quicktext.col.${k}`))))),
+			h("tbody", {}, ...Array.from({ length: QUICK_TEXTS }, (_, i) => row(i))))));
 }
 
 // --- Problems tab ---
