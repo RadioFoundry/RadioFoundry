@@ -589,13 +589,13 @@ and no arrow keys of its own: the hand microphone supplies them.
 | Key | Press | Hold |
 |---|---|---|
 | **0**-**9** | the digit, and DTMF while PTT is held on an FM channel | the same |
-| **\*** | **Down** in lists | **Quick** |
-| **#** | **Up** in lists | **Context** |
+| **\*** | **Down** in lists, repeating while held | the same |
+| **#** | **Up** in lists, repeating while held | the same |
 | **P4**, **P5** | **OK**, **Back** | the same |
 | **P6**, **P7** | **Quick**, **Context** until you set them | the same |
 
-The radio has no arrow keys, so **\*** and **#** move through lists. Held, they give **Quick** and **Context**, which
-is what those keys do on a handheld. With **P4** as **OK** and **P5** as **Back**, every key the menus need is on the
+The radio has no arrow keys, so **\*** and **#** move through lists, repeating while you hold them. With **P4** as
+**OK**, **P5** as **Back** and **P6** and **P7** as **Quick** and **Context**, every key the menus need is on the
 microphone, so you can work the radio one-handed without reaching for the front panel. All four P keys can be changed
 in Settings > Keys. Neither key repeats while
 held, so step through a long list with taps or the front knob.

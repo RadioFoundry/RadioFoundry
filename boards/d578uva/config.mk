@@ -43,6 +43,7 @@ CONFIG_SIG_TONES ?= n	# RAM: about 0.7 KB, which P25 and NXDN take here
 # docs/build-config.md, "Unsupported, not written, unconfirmed")
 BOARD_UNSUPPORTED += FONT_XL	# the 160x128 panel is too small for the large font (it is for 240 px and wider)
 BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (a mobile)
+BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 # Left out of tools/ci.sh's maximal configuration: what doesn't fit the RAM with DMR on (above), SNMP, P25 trunking,
 # TCP and the services on it, and the zone and channel control over UDP (about 100 bytes, built by default: the maximal
 # set's languages and fonts take that RAM); satellite tracking and signaling tones (off by default, above); voice capture (off by default, a

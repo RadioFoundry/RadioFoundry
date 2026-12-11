@@ -212,16 +212,18 @@ keys its front panel lacks; each sends its own DTMF digit while PTT is held on F
 | Key | Tap | Hold |
 |---|---|---|
 | 0-9 | the digit (`ACT_DIGIT_0`..`9`) | the same |
-| `*` | Down (`ACT_NAV_DOWN`) | Quick (`ACT_QUICK`) |
-| `#` | Up (`ACT_NAV_UP`) | Context (`ACT_CONTEXT`) |
+| `*` | Down (`ACT_NAV_DOWN`), repeating while held | the same |
+| `#` | Up (`ACT_NAV_UP`), repeating while held | the same |
 | P4, P5 | OK (`ACT_SELECT`), Back (`ACT_BACK`) | the same |
 | P6, P7 | Quick, Context | the same |
 
-The radio has no arrow keys, so `*` and `#` step a list on a tap. Their hold gives what `*` and `#` do on a
-handheld's keypad, and P4 and P5 are OK and Back, so the whole UI can be worked one-handed from the microphone:
-digits, Up, Down, OK, Back, Quick and Context without reaching for the front panel. Neither repeats: a repeating key sends its
-*long* action again on every repeat tick (`core/input/input_engine.c`), which would fire Quick or Context over and
-over while held, so the choice is hold-to-Quick or auto-repeat scrolling, not both.
+The radio has no arrow keys, so `*` and `#` step a list, repeating while held as a handheld's arrows do. With P4
+and P5 as OK and Back and P6 and P7 as Quick and Context, the whole UI can be worked one-handed from the microphone:
+digits, Up, Down, OK, Back, Quick and Context without reaching for the front panel.
+
+`*` and `#` are deliberately *not* Quick and Context on a hold. The UI takes those two only as a press
+(`ui_app.c`), and `ACT_QUICK` with `GESTURE_LONG` is the key lock, so a held `*` would lock the keys from Home and do
+nothing in a menu, while a held `#` would do nothing anywhere.
 
 All four programmable keys are reassignable in Settings > Keys and the codeplug
 (`board_t.side_keys`, `core/input/keyassign.h`): P4, P5, P6 and P7, beside the body's P3 and TONE. P6 and P7 keep
