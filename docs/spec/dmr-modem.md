@@ -467,7 +467,7 @@ interrupt.
 | Event | Contents | Timing |
 |---|---|---|
 | `slot_tick` | slot counter, TS if known (from CACH TC or sync family), what this slot is (ours TX / RX / none), CACH AT (busy) if heard | every 30 ms; delivered within 2 ms of the boundary; informative (the stack must not need to answer it in time) |
-| `burst_rx` | kind (voice A-F index / data type / LC-only), sync family (MS/BS/TS1/TS2), color code, CRC ok, PI, TS if known, in-step flag (report 2-10 ms after the boundary), RSSI if available, payload (LC 9+3 bytes, data 12/18/24 bytes, voice 27 bytes + the embedded LC if complete) | within 10 ms after the burst's slot ends |
+| `burst_rx` | the slot counter when it was heard (as `slot_tick`'s; its parity is the slot, 0 if the driver keeps none), kind (voice A-F index / data type / LC-only), sync family (MS/BS/TS1/TS2), color code, CRC ok, PI, TS if known, in-step flag (report 2-10 ms after the boundary), RSSI if available, payload (LC 9+3 bytes, data 12/18/24 bytes, voice 27 bytes + the embedded LC if complete) | within 10 ms after the burst's slot ends |
 | `call_acquired` | late entry announced by the modem (optional; the stack must also work without it) | |
 | `voice_lost` | voice sync lost on a slot (the next voice frame should be silence) | |
 | `tx_slot_started` / `tx_slot_ended` | per transmitted burst (RF keyed / unkeyed), for diagnostics and RF switching on boards where the driver doesn't own it | at the RF TX interrupt / PA off |

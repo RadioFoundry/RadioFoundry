@@ -1158,6 +1158,7 @@ static void test_dmr_rx(void)
 	chip_packet(r2, 17, 0x30, 160);
 	CHECK(nev == 2 && ev_bursts[1].kind == DMR_BURST_RATE_12_DATA && ev_bursts[1].len == 12);
 	CHECK(!ev_bursts[1].crc_ok);
+	CHECK(evs[1].arg == evs[0].arg + 2u);	// the next burst on TS2, a slot count of its own
 
 	// A superframe's LC (late entry) reaches the stack as voice burst A with the LC embedded, as from a burst modem.
 	// On a repeater channel, under base station sync each frame's PROP bit 7 is its slot (TS 2 here)
@@ -1171,6 +1172,7 @@ static void test_dmr_rx(void)
 	CHECK(b->kind == DMR_BURST_VOICE && b->voice_index == 0 && b->lc_valid && b->crc_ok && b->lc[5] == 0x09);
 	CHECK(b->len == 27);
 	CHECK(b->sync == DMR_SYNC_BS && b->ts == 2);
+	CHECK((evs[2].arg & 1u) == 1u && (int32_t)(evs[2].arg - evs[1].arg) > 0);
 
 	// The chip plays the call: a voice burst per slot from B on, no payload
 	sct_dmr_poll(459);
@@ -1182,7 +1184,7 @@ static void test_dmr_rx(void)
 	CHECK(nev == 5 && ev_bursts[4].voice_index == 2);
 	// The slot counter steps by two per voice burst on its slot's parity: the stack reads parity as the slot (issue
 	// 1731: a counter stepping by one dropped every other burst as the other slot's)
-	CHECK(evs[4].arg == evs[3].arg + 2u && (evs[3].arg & 1u) == 1u);
+	CHECK(evs[3].arg == evs[2].arg + 2u && evs[4].arg == evs[3].arg + 2u);
 
 	// Sync lost ends it, and the chip has no sync after it (sct_dmr_synced)
 	CHECK(sct_dmr_synced());
@@ -1204,14 +1206,18 @@ static void test_dmr_rx(void)
 	CHECK(nev == 10 && ev_bursts[7].voice_index == 0 && ev_bursts[8].voice_index == 1 &&
 	      ev_bursts[9].voice_index == 2);
 	// The ones due by then went together, each with its own due slot, not the time it went (issue 1731)
-	CHECK(evs[8].arg == evs[7].arg + 2u && evs[9].arg == evs[8].arg + 2u && (evs[7].arg & 1u) == 1u);
+	CHECK(evs[7].arg == evs[6].arg + 2u && evs[8].arg == evs[7].arg + 2u && evs[9].arg == evs[8].arg + 2u);
 	sct_dmr_poll(3000);
 	CHECK(nev == 14);
+	// Fallen far behind, it gives a few and starts again from now, the count still a burst apart: a jump would read
+	// as bursts lost (and a privacy call's key stream a superframe ahead)
+	CHECK(evs[13].arg == evs[9].arg + 8u);
 	sct_dmr_poll(3059);
 	CHECK(nev == 14);
 	uint8_t r6[16] = { 0x43, DMR_BURST_TERMINATOR_LC | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
 	chip_packet(r6, 12, 0x30, 3060);
 	CHECK(nev == 15 && ev_bursts[14].kind == DMR_BURST_TERMINATOR_LC);
+	CHECK((evs[14].arg & 1u) == 1u && (int32_t)(evs[14].arg - evs[13].arg) > 0);
 	sct_dmr_poll(3200);
 	CHECK(nev == 15);
 
@@ -1227,6 +1233,7 @@ static void test_dmr_rx(void)
 	CHECK(nev == 17);
 	sct_dmr_poll(4310);
 	CHECK(nev == 20 && ev_bursts[17].voice_index == 0 && ev_bursts[19].voice_index == 2);
+	CHECK(evs[17].arg == evs[16].arg + 2u);	// A from the header that started it
 	// The call's own LC from a superframe is dropped: the stack would take it for a header and restart at A
 	chip_packet(r3, 14, 0x30, 4320);
 	sct_dmr_poll(4370);
@@ -1236,6 +1243,7 @@ static void test_dmr_rx(void)
 	chip_packet(r7, 12, 0x30, 4380);
 	CHECK(nev == 22 && ev_bursts[21].kind == DMR_BURST_VOICE && ev_bursts[21].voice_index == 4);
 	CHECK(ev_bursts[21].lc_valid && ev_bursts[21].lc[7] == 0x53);
+	CHECK(evs[21].arg == evs[20].arg + 2u);
 	sct_dmr_poll(4439);
 	CHECK(nev == 22);
 	sct_dmr_poll(4440);

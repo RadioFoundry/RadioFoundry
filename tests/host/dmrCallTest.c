@@ -3668,15 +3668,15 @@ static void test_crypt_batched(void)
 	mk_lc(lc, 0, TG_TALK, 9997030);
 	lc[2] = DMR_SVC_PRIVACY;
 	for (int h = 0; h < 3; h++) {
-		rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+		rx_header_at(lc, 1, 0, DMR_SYNC_MS, false, 995u + 2u * (unsigned)h);
 		run_ms(60);
 	}
-	rx_pi_header_burst(info, 1, true);
+	rx_pi_header_burst(info, 1, true);	// no slot count: the stack times it
 	run_ms(60);
 	dmr_call_stats_t st0;
 
 	dmr_call_get_stats(&st0);
-	for (uint8_t i = 0; i < 12; i++) {
+	for (uint8_t i = 0; i < 18; i++) {
 		dmr_burst_t b;
 
 		memset(&b, 0, sizeof(b));
@@ -3689,12 +3689,15 @@ static void test_crypt_batched(void)
 		sim_rx_at(&b, 1001u + 2u * i);
 		if (i % 4 == 3)
 			run_ms(240);	// four at once, four bursts' time apart
+		if (i == 11)
+			run_ms(120);	// a longer stall the driver gave up catching up on: the count goes on a burst apart
 	}
+	run_ms(120);
 	dmr_call_stats_t st;
 
 	dmr_call_get_stats(&st);
-	CHECK(crypt_n == 12 && st.rx_ts_dropped == st0.rx_ts_dropped && st.rx_lost_frames == st0.rx_lost_frames);
-	for (unsigned n = 0; n < crypt_n && n < 12; n++)
+	CHECK(crypt_n == 18 && st.rx_ts_dropped == st0.rx_ts_dropped && st.rx_lost_frames == st0.rx_lost_frames);
+	for (unsigned n = 0; n < crypt_n && n < 18; n++)
 		CHECK(crypt_log[n].voice_index == n % 6 && crypt_log[n].superframe == n / 6);
 	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
 	run_ms(500);
