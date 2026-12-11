@@ -26,6 +26,7 @@
 #include "hrc.h"
 #include "hal_dmr_modem.h"
 #include "dmr/fec/dmrSoftComb.h"
+#include "hrc_voice_seq.h"
 
 // --- Chip-level helpers (any context that owns the bus; each register write is one atomic transaction) ---
 
@@ -56,7 +57,7 @@ typedef struct {
 } hrc6000_rx_status_t;
 
 #define HRC6000_KIND_NONE	0xFFu
-#define HRC6000_INDEX_UNKNOWN	0xFFu
+#define HRC6000_INDEX_UNKNOWN	HRC_VOICE_INDEX_UNKNOWN
 
 void hrc6000_dmr_decode(uint8_t r51, uint8_t r52, uint8_t r5f, hrc6000_rx_status_t *st);
 // Payload bytes the chip holds in page 2 for a data / control burst kind (12, 18 for rate 3/4, 24 for rate 1)
@@ -207,14 +208,7 @@ typedef struct {
 	hrc6000_lc_trace_t lc_tr[HRC6000_LC_TRACE_N];
 } hrc6000_dmr_stats_t;
 
-typedef struct {
-	bool active;		// a superframe in progress on this slot phase
-	uint8_t last;		// voice number taken last (HRC6000_INDEX_UNKNOWN after a header)
-	uint8_t next;		// the one expected
-	uint8_t cc;		// color code of the superframe (from its header / bursts B-F): burst A has none on air
-	uint16_t sum;		// checksum of the voice taken last (tells a stale report from a new burst)
-	uint32_t tick;		// when
-} hrc6000_dmr_vstate_t;
+typedef hrc_voice_seq_t hrc6000_dmr_vstate_t;
 
 typedef struct {
 	dmr_event_t ev;
