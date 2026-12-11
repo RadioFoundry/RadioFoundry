@@ -5341,7 +5341,9 @@ static void bts_select(uint16_t i, bool hold)
 			return;
 		}
 		bool on = ui_svc_setting_get(UI_SET_BLUETOOTH) != 0;
-		if (!ui_svc_setting_set(UI_SET_BLUETOOTH, on ? 0 : 1))
+		if (ui_svc_setting_set(UI_SET_BLUETOOTH, on ? 0 : 1))
+			ui_svc_apply(UI_SET_BLUETOOTH, on ? 0 : 1);	// now, not only at the next power-on
+		else
 			ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 		ui_dirty();
 		return;
