@@ -50,7 +50,12 @@
 #define START_TASK_PRIORITY	5
 // words: the radio core's set-up runs here at boot (radio_sm_init, 584 bytes of frame on an HR_C7000 radio, then the APRS
 // identity load or a DMR VFO's contact search down to the flash driver); 512 left that radio 88 bytes (make stack-check).
-// A board whose deepest start chain needs more (tools/stack_check.py) passes its own START_TASK_STACK
+// A board whose deepest start chain needs more (tools/stack_check.py) passes its own START_TASK_STACK.
+// radio_sm_init keeps a settings_t on this stack: with D-STAR's 36 bytes in it an STM32F4 radio's frame went to 616
+// bytes and 640 words left it 8 bytes past the margin, so a build with D-STAR has 672 unless the board asks for more
+#if !defined(START_TASK_STACK) && CONFIG_DSTAR
+#define START_TASK_STACK	672
+#endif
 #ifndef START_TASK_STACK
 #define START_TASK_STACK	640
 #endif

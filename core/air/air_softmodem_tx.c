@@ -15,10 +15,14 @@
 #include "air_syms.h"
 
 // The pulses, ten samples a symbol over eight symbols each side, Q14, the taps summing to ten (a run of one symbol
-// sits at its level). tools/air_pulses.py prints them: the formulas are the bench tools' (p25tool, nxdntool)
+// sits at its level). tools/air_pulses.py prints them: the formulas are the bench tools' (p25tool, nxdntool) and the
+// D-STAR standard's
 #define AIR_PULSE_OSR	10
 #define AIR_PULSE_SPAN	8
 #define AIR_PULSE_TAPS	(2 * AIR_PULSE_SPAN * AIR_PULSE_OSR + 1)
+// The Gaussian is 0 past 1.5 symbols: two symbols each side, not eight, so its table is 41 taps rather than 161
+#define AIR_PULSE_GAUSS_SPAN	2
+#define AIR_PULSE_GAUSS_TAPS	(2 * AIR_PULSE_GAUSS_SPAN * AIR_PULSE_OSR + 1)
 
 // C4FM (TIA-102.BAAA-A 9.3): raised cosine 0.2 times the shaper (pi f T) / sin(pi f T)
 static const int16_t pulse_c4fm[AIR_PULSE_TAPS] = {
@@ -54,6 +58,13 @@ static const int16_t pulse_nxdn[AIR_PULSE_TAPS] = {
 	-28, -47, -58, -58, -49, -33, -11, 12, 34, 50, 60, 62,
 	55, 40, 21, -1, -22,
 };
+// GMSK at BT 0.5 (JARL 4.1.1): a one-symbol rectangle through a Gaussian filter of bandwidth 0.5 / T, D-STAR's
+static const int16_t pulse_gauss50[AIR_PULSE_GAUSS_TAPS] = {
+	0, 0, 0, 0, 0, 1, 6, 21, 68, 193, 485, 1075,
+	2110, 3690, 5783, 8191, 10596, 12673, 14206, 15116, 15414, 15116, 14206, 12673,
+	10596, 8191, 5783, 3690, 2110, 1075, 485, 193, 68, 21, 6, 1,
+	0, 0, 0, 0, 0,
+};
 
 #define EQ_ONE		16384		// Q14
 #define LEVEL_ONE	16		// hist's scale (shr_round by 4)
@@ -72,27 +83,49 @@ typedef struct {
 
 static const int16_t eq_flat = EQ_ONE;
 
-static const int16_t *pulse_of(const air_profile_t *p)
+// The profile's pulse table and its symbols each side (*span), NULL when there is none
+static const int16_t *pulse_of(const air_profile_t *p, uint8_t *span)
 {
+	*span = AIR_PULSE_SPAN;
 	if (p->shape == AIR_SHAPE_C4FM && p->shape_param == 20)
 		return pulse_c4fm;
 	if (p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper)
 		return pulse_nxdn;
+	*span = AIR_PULSE_GAUSS_SPAN;
+	if (p->shape == AIR_SHAPE_GAUSS && p->shape_param == 50)
+		return pulse_gauss50;
 	return NULL;
 }
 
-uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb)
+// The output's decimation for the tap's rate: the table is built at sps (5 or 10) samples a symbol, and every dec-th
+// of those samples goes out, so a tap at a rate that is not a whole number of samples a symbol still fits when dec of
+// its samples are (8 kHz for 4800 symbols/s: 5 a symbol, every third). Each output sample is then the response at its
+// own instant, exactly, not an interpolation. 0: none up to AIR_SOFTMODEM_TX_DEC_MAX. A tap's equalizer is at its own
+// rate, which the table isn't then, so it takes dec 1
+static uint32_t dec_of(const air_profile_t *p, const hal_baseband_t *bb, uint32_t *sps)
+{
+	for (uint32_t dec = 1; dec <= (bb->tx_eq ? 1u : AIR_SOFTMODEM_TX_DEC_MAX); dec++) {
+		uint32_t v = bb->tx_rate_hz * dec;
+
+		if (v % p->sym_rate == 0 && (v / p->sym_rate == 5 || v / p->sym_rate == 10)) {
+			*sps = v / p->sym_rate;
+			return dec;
+		}
+	}
+	return 0;
+}
+
+// The path's part of the fit, at a scale of cpk counts a kHz: everything but the tap's calls
+uint32_t air_softmodem_tx_fit_path(const air_profile_t *p, const hal_baseband_t *bb, uint16_t cpk)
 {
 	uint32_t sps;
+	uint8_t pspan;
 
-	if (!bb || !bb->tx_start || !bb->tx_write || !bb->tx_stop || !bb->tx_counts_per_khz || !p->sym_rate)
+	if (!bb || !cpk || !p->sym_rate)
 		return 0;
-	if ((p->levels != 2 && p->levels != 4) || p->timing != AIR_TIMING_CONTINUOUS || !pulse_of(p))
+	if ((p->levels != 2 && p->levels != 4) || p->timing != AIR_TIMING_CONTINUOUS || !pulse_of(p, &pspan))
 		return 0;
-	if (bb->tx_rate_hz % p->sym_rate)
-		return 0;
-	sps = bb->tx_rate_hz / p->sym_rate;
-	if (sps != 5 && sps != 10)
+	if (!dec_of(p, bb, &sps))
 		return 0;
 	if (bb->tx_eq && (!bb->tx_eq_n || bb->tx_eq_at >= bb->tx_eq_n || bb->tx_eq_n > 255))
 		return 0;
@@ -112,6 +145,13 @@ uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 	if (bb->tx_hi_hz < (uint32_t)p->sym_rate * 11 / 20 || bb->tx_lo_hz > p->sym_rate / (p->levels == 4 ? 100 : 20))
 		return 0;
 	return AIR_FIT_TX;
+}
+
+uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb)
+{
+	if (!bb || !bb->tx_start || !bb->tx_write || !bb->tx_stop)
+		return 0;
+	return air_softmodem_tx_fit_path(p, bb, bb->tx_counts_per_khz);
 }
 
 // The response at output sample tau (0: the symbol's center), Q28
@@ -142,19 +182,26 @@ static inline int32_t shr_round(int32_t a, uint8_t s)
 
 bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *bb)
 {
+	return air_softmodem_tx_fit(p, bb) && air_softmodem_tx_open_path(m, p, bb, bb->tx_counts_per_khz);
+}
+
+bool air_softmodem_tx_open_path(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *bb, uint16_t cpk)
+{
 	resp_t r;
 	int32_t tau_min, tau_max, b0, nbins, best_lead = 0;
-	uint32_t best = 0;
+	uint32_t best = 0, sps = 0;
+	uint8_t pspan;
 	int64_t scale;
 
-	if (!air_softmodem_tx_fit(p, bb))
+	if (!air_softmodem_tx_fit_path(p, bb, cpk))
 		return false;
 	memset(m, 0, sizeof *m);
-	m->sps = (uint8_t)(bb->tx_rate_hz / p->sym_rate);
+	m->dec = (uint8_t)dec_of(p, bb, &sps);
+	m->sps = (uint8_t)sps;
 	m->span = (uint8_t)(AIR_SOFTMODEM_TX_COEFS / m->sps);
-	r.pulse = pulse_of(p);
+	r.pulse = pulse_of(p, &pspan);
 	r.step = (uint8_t)(AIR_PULSE_OSR / m->sps);
-	r.center = (int16_t)(AIR_PULSE_SPAN * m->sps);
+	r.center = (int16_t)(pspan * m->sps);
 	r.npulse = (int16_t)(2 * r.center + 1);
 	r.eq = bb->tx_eq ? bb->tx_eq : &eq_flat;
 	r.eq_n = (int16_t)(bb->tx_eq ? bb->tx_eq_n : 1);
@@ -196,7 +243,7 @@ bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const 
 	scale = (int64_t)3000 << 28;
 	for (int32_t ph = 0; ph < m->sps; ph++)
 		for (int32_t i = 0; i < m->span; i++) {
-			int64_t v = div_round(resp(&r, (i - m->lead) * m->sps + ph) * p->dev_outer_hz * bb->tx_counts_per_khz,
+			int64_t v = div_round(resp(&r, (i - m->lead) * m->sps + ph) * p->dev_outer_hz * cpk,
 					      scale);
 
 			m->coef[ph * m->span + i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
@@ -281,8 +328,11 @@ __attribute__((hot)) uint8_t air_softmodem_tx_sym(air_softmodem_tx_t *m, uint8_t
 	m->hist_at = (uint8_t)at;
 	m->hist[at] = lf_level(m, (int8_t)(dibit == AIR_SOFTMODEM_TX_NONE ? 0 : air_sym_level(dibit)));
 	// Tap i weighs hist[(at - i) mod span]: the ring as two runs, at down to 0, then span - 1 down to at + 1, so the
-	// inner loops index without a mask (24 kHz of output on a GD32F303 spent half the core in the masked form)
-	for (int32_t ph = 0; ph < sps; ph++, c += span) {
+	// inner loops index without a mask (24 kHz of output on a GD32F303 spent half the core in the masked form). With
+	// decimation only every dec-th phase goes out, counted on across symbols (ph)
+	int32_t dec = m->dec, ph = m->ph, n = 0;
+
+	for (c += ph * span; ph < sps; ph += dec, c += dec * span) {
 		const int16_t *hp = h + at;
 		int32_t acc = 0, i = 0;
 
@@ -291,9 +341,10 @@ __attribute__((hot)) uint8_t air_softmodem_tx_sym(air_softmodem_tx_t *m, uint8_t
 		for (hp = h + span - 1; i < span; i++)
 			acc += *hp-- * c[i];
 		acc = shr_round(acc, 4);	// x16 to counts
-		out[ph] = (int16_t)(acc > 32767 ? 32767 : acc < -32768 ? -32768 : acc);
+		out[n++] = (int16_t)(acc > 32767 ? 32767 : acc < -32768 ? -32768 : acc);
 	}
-	return m->sps;
+	m->ph = (uint8_t)(ph - sps);
+	return (uint8_t)n;
 }
 
 uint8_t air_softmodem_tx_tail(const air_softmodem_tx_t *m)

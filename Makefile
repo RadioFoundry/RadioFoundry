@@ -146,6 +146,9 @@ endif
 ifeq ($(CONFIG_MBE),y)
 CORE_DIRS += core/mbe
 endif
+ifeq ($(CONFIG_DSTAR),y)
+CORE_DIRS += core/dstar
+endif
 ifeq ($(CONFIG_POSITION),y)
 CORE_DIRS += core/position
 endif
@@ -175,6 +178,18 @@ APP_DIRS := $(CORE_DIRS) $(PLATFORM_DIRS) $(BOARD_DIRS)
 # Sorted: the link order steers LTO's code, and $(wildcard)'s order depends on the make (gotchas 13.10)
 APP_SRC := $(foreach d,$(APP_DIRS),$(sort $(wildcard $(d)/*.c)))
 APP_ASM := $(foreach d,$(APP_DIRS),$(sort $(wildcard $(d)/*.S)))
+# D-STAR's radio header is coded by the shared convolutional code (core/fec/conv.c), which the core/fec glob brings in
+# only with the air interface, and its GMSK modulator is the soft modem's transmitter (core/air/air_softmodem_tx.c),
+# there the same way
+ifeq ($(CONFIG_DSTAR)$(CONFIG_AIR),yn)
+APP_SRC += core/fec/conv.c core/air/air_softmodem_tx.c
+endif
+# The X.25 FCS (core/fec/crc16.c), shared by APRS's AX.25 frames and D-STAR's header: by name without the air interface
+ifneq ($(CONFIG_AIR),y)
+ifneq ($(filter y,$(CONFIG_APRS) $(CONFIG_DSTAR)),)
+APP_SRC += core/fec/crc16.c
+endif
+endif
 # The stub entry without the debug link: its listener uses the debug link's framing (dl_frame.c, no RTOS or board)
 ifeq ($(CONFIG_STUB_ENTRY)$(CONFIG_DEBUGLINK),yn)
 APP_SRC += core/debuglink/dl_frame.c

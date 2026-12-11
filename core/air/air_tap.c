@@ -377,8 +377,9 @@ __attribute__((hot)) static void tx_poll(void)
 	if (!tx.started) {
 		tx.started = true;
 		// The first queued symbol's center: after the settling symbols and the transmitter's look-ahead
-		emit(AIR_EV_TX_STARTED, tx.t0_us + (uint32_t)(((uint64_t)(cfg->tx->lead + tx.settle0) * cfg->tx->sps *
-								  tx.us_q16) >> 16));
+		// (sps samples a symbol of the transmitter's table, every dec-th of them the tap's)
+		emit(AIR_EV_TX_STARTED, tx.t0_us + (uint32_t)((((uint64_t)(cfg->tx->lead + tx.settle0) * cfg->tx->sps *
+								   tx.us_q16) / cfg->tx->dec) >> 16));
 	}
 	while (tx.space_due && tx.state >= TX_RUN) {
 		tx.space_due--;

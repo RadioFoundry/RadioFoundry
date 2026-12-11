@@ -58,6 +58,11 @@ void hrc_dmr_tx_drop(void);
 // FM receive audio (fm_rx_audio.c): fn runs from the modem's system interrupt for each half the modem fills; NULL
 // stops it. The system interrupt stays on for it outside DMR
 bool hrc_dmr_fm_rx_hook(void (*fn)(void));
+#if CONFIG_FM_FLAT
+// FM transmit audio (fm_flat_tx.c): fn runs from the same interrupt for each TX RAM half the modem asks for, NULL
+// stops it
+bool hrc_dmr_fm_tx_hook(void (*fn)(void));
+#endif
 
 extern const hal_dmr_modem_t hrc_dmr;
 
@@ -71,10 +76,13 @@ extern const hal_air_t hrc_air;
 extern const hal_baseband_t hrc_baseband;
 // A board's own copy descriptor (hrc_dmr_board_t.copy): hi_hz the band's -3 dB edge with eq, eq the board's measured
 // inverse of its copy (n taps, Q14, time 0 at), NULL: flat
-#define HRC_BASEBAND(hi_hz, eq, n, at) { \
+// inverse of its copy (n taps, Q14, time 0 at), NULL: flat. HRC_BASEBAND_RX is its fields alone, for a board that
+// adds a transmit half
+#define HRC_BASEBAND_RX(hi_hz, eq, n, at) \
 	.rx_rate_hz = HRC7000_AIR_RATE_HZ, .rx_channels = 1, .rx_lo_hz = HRC7000_AIR_RX_LO_HZ, .rx_hi_hz = (hi_hz), \
 	.rx_counts_per_khz = 0, .rx_eq = (eq), .rx_eq_n = (n), .rx_eq_at = (at), .rx_start = hrc_tap_start, \
-	.rx_read = hrc_tap_read, .rx_stop = hrc_tap_stop, .now_us = hrc_air_now_us, .rx_time_us = hrc_tap_time }
+	.rx_read = hrc_tap_read, .rx_stop = hrc_tap_stop, .now_us = hrc_air_now_us, .rx_time_us = hrc_tap_time
+#define HRC_BASEBAND(hi_hz, eq, n, at) { HRC_BASEBAND_RX(hi_hz, eq, n, at) }
 bool hrc_tap_start(void);
 uint16_t hrc_tap_read(int16_t *buf, uint16_t max);
 void hrc_tap_stop(void);
@@ -101,6 +109,7 @@ static inline bool hrc_dmr_tx_end(void) { return false; }
 static inline bool hrc_dmr_tx_active(void) { return false; }
 static inline void hrc_dmr_tx_drop(void) {}
 static inline bool hrc_dmr_fm_rx_hook(void (*fn)(void)) { (void)fn; return false; }
+static inline bool hrc_dmr_fm_tx_hook(void (*fn)(void)) { (void)fn; return false; }
 #endif
 
 #endif

@@ -48,3 +48,8 @@ lib _dtoa_r 0
 # The SCT modem's PCM stream (sct_dmr.c pcm_start) calls the P25 voice path's block callback, on the board's task
 # (sct_dmr_pcm_run) or the modem's
 ptr pcm_cb p25VoiceAudioBlock
+# The flat FM transmit interrupt (platform/hrc7000/fm_flat_tx.c) pulls samples from D-STAR's modulator, and the modulator
+# pulls bits and voice frames through pointers of its own (core/dstar/dstar_engine.c, core/radio/radio_dstar.c)
+call fill core/radio/radio_dstar.c:tx_pull
+ptr pull core/dstar/dstar_engine.c:pull_bit core/radio/radio_dstar.c:dots_bit
+ptr pull core/dstar/dstar_engine.c:silence_until_stop core/radio/radio_dstar.c:voice_pull

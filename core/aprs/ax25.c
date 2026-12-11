@@ -4,18 +4,6 @@
 #include <string.h>
 #include "aprs/ax25.h"
 
-uint16_t ax25_fcs(const uint8_t *p, size_t n)
-{
-	uint16_t crc = 0xFFFFu;
-	while (n--) {
-		crc ^= *p++;
-		for (int i = 0; i < 8; i++) {
-			crc = (crc & 1u) ? (uint16_t)((crc >> 1) ^ 0x8408u) : (uint16_t)(crc >> 1);
-		}
-	}
-	return (uint16_t)~crc;
-}
-
 static bool call_char(char c)
 {
 	return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');

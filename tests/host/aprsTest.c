@@ -15,6 +15,7 @@
 #include <math.h>
 #include "aprs/ax25.h"
 #include "aprs/hdlc.h"
+#include "fec/crc16.h"
 #include "aprs/afsk.h"
 #include "aprs/kiss.h"
 #include "aprs/aprs_fmt.h"
@@ -54,14 +55,14 @@ static size_t make_frame(const char *tnc2, uint8_t *out, size_t max)
 static void test_fcs(void)
 {
 	// CRC-16/X-25 check value (ISO 3309 / X.25 FCS): "123456789" -> 0x906E
-	CHECK(ax25_fcs((const uint8_t *)"123456789", 9) == 0x906E, "fcs %04X", ax25_fcs((const uint8_t *)"123456789", 9));
+	CHECK(fec_crc_x25((const uint8_t *)"123456789", 9) == 0x906E, "fcs %04X", fec_crc_x25((const uint8_t *)"123456789", 9));
 	uint8_t buf[11];
 	memcpy(buf, "123456789", 9);
-	uint16_t f = ax25_fcs(buf, 9);
+	uint16_t f = fec_crc_x25(buf, 9);
 	buf[9] = (uint8_t)f;
 	buf[10] = (uint8_t)(f >> 8);
 	// the FCS over data plus FCS gives the fixed residue 0xF0B8 before the final complement: ~0xF0B8 = 0x0F47
-	CHECK(ax25_fcs(buf, 11) == 0x0F47, "residue %04X", ax25_fcs(buf, 11));
+	CHECK(fec_crc_x25(buf, 11) == 0x0F47, "residue %04X", fec_crc_x25(buf, 11));
 }
 
 static void test_addresses(void)
