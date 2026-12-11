@@ -281,6 +281,14 @@ the answer is never taken as a frame's answer or a NAK, OK or not.
   during the call doesn't. The call's own LC from a superframe isn't reported at all: it brings nothing new. A
   different LC (a new talker without a header) takes the place of the next voice burst, and the count goes on from
   it. The stack holds the call as on other modems.
+- The chip counts no slots, so the engine gives each burst event a slot count of its own (the `DMR_EV_BURST_RX`
+  arg, [dmr-modem.md](dmr-modem.md)): one per 30 ms on a running clock, odd on TS2, rising on each slot. A frame the
+  chip reports counts from its time on air. The voice bursts of a call, and any frame on that slot while the call
+  runs, step by exactly one burst from the header or LC that started the call, even when a stalled task sends several
+  together or gives up catching up. The stack then neither drops them as the other slot's nor reads a gap as lost
+  bursts, and a privacy or AES call's key stream stays in step. A stall longer than the received frame ring holds
+  (about 640 ms) still drops frames without telling the stack. With an event counter instead, every other voice
+  burst landed on the other slot and was dropped.
 - An LC after an FEC error (NEW_EVENT 1) starts no call and isn't kept as the call's LC. A header goes to the stack
   with its CRC failed, which the stack ignores; a superframe's LC is dropped; a terminator still ends the call. The
   call starts from the next LC the chip reports, a superframe later at most, as a late entry. Kept, that LC would

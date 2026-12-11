@@ -782,11 +782,17 @@ code.
 
 ## 14. SFR (single frequency repeater)
 
-**14.1 The HR_C6000's RX status is unreliable while it transmits.** CRC flag, color code (reg 0x52), sync type
+**14.1 An HRC modem's RX status is unreliable while it transmits.** The HR_C6000's CRC flag, color code (reg 0x52), sync type
 (reg 0x5F), data type (a second Sys interrupt) and a header or terminator's info bytes 5-11 come out wrong while
 keyed; CSBK and data headers heard while keyed failed CRC by 11-23 bits. Rule: check bursts heard while keyed with
 their own checksum (RS(12,9), CRC-CCITT with masks CSBK 0xA5A5, data header 0xCCCC); rebuild headers and terminators
-from the call's LC; hold data calls and repeat them whole after 130 ms quiet.
+from the call's LC; hold data calls and repeat them whole after 130 ms quiet. The HR_C7000 can report fresh voice
+with F's number or no number, then repeat the last voice RAM after the caller leaves. Its driver numbers fresh voice
+by slot cadence and drops unchanged RAM. Measured on air, for an unexplained reason, while keyed it can also stop
+updating voice RAM for about 540 ms about 1.3 s into a repeated over: reports continue with the same stale RAM and
+checksum, and up to about nine inbound bursts are not repeated. The driver drops those stale reports. The SFR runner
+uses the open call's color code while keyed; after a longer stale-RAM gap, it does so while the RF call's LC remains
+known and the last accepted inbound burst is no more than 2 s old.
 
 **14.2 Own echo and phantom voice.** The chip reports voice in empty inbound slots with what we sent. Drop voice or
 data matching anything we sent in the last 250 ms; voice counts only within a voice call; after a terminator, ignore

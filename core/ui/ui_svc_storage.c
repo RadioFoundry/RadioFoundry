@@ -1588,6 +1588,7 @@ static uint16_t key_slots[KEYASSIGN_SLOTS];
 static uint16_t key_job_slots[KEYASSIGN_SLOTS];	// what the job writes (filled only while no job is pending)
 static uint32_t key_serial;
 static bool key_loaded, key_dirty;
+static bool key_ab;	// the map key_apply handed the input task has an A/B key
 
 static void key_apply(void)
 {
@@ -1596,6 +1597,19 @@ static void key_apply(void)
 	keyassign_build(board.keymap, n, board.side_keys, board.side_key_count, key_slots, map);
 	keyassign_build_home(map, n, board.home_keys, board.home_key_count, board.side_key_count, key_slots);
 	input_set_keymap(map);
+	key_ab = false;
+	for (uint8_t i = 0; i < n; i++)
+		key_ab = key_ab || map[i].short_action == ACT_AB || map[i].long_action == ACT_AB;
+}
+
+bool ui_svc_ab_key(void)
+{
+	if (key_loaded)
+		return key_ab;
+	for (uint8_t i = 0; i < board.keymap_len; i++)	// not loaded yet: the board's
+		if (board.keymap[i].short_action == ACT_AB || board.keymap[i].long_action == ACT_AB)
+			return true;
+	return false;
 }
 
 static void key_load(void)
