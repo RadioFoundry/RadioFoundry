@@ -488,6 +488,129 @@ static void mr_frame(const uint8_t *f, uint16_t n)
 	mr_gen++;
 }
 
+// ---- the radio's settings, a copy kept on the mic (frames 77 / 78) ----
+#define RS_MAX		160u	// rows kept (the radio has about 110)
+#define RS_GROUPS	16u
+static bt01_rf_set_t rs_head[RS_GROUPS];
+static uint32_t rs_have;	// the heads that came, a bit a group
+static bt01_rf_set_t rs_rows[RS_MAX];
+static uint32_t rs_ms[RS_MAX];	// when each came
+static uint8_t rs_n;
+static uint8_t rs_gen_radio;
+static uint32_t rs_gen;
+static uint32_t rs_sync_ms;
+
+static void rs_clear(void)
+{
+	rs_have = 0;
+	rs_n = 0;
+	rs_gen++;
+}
+
+static void rs_send(uint8_t op, uint8_t g, uint8_t i, uint8_t id, int32_t v)
+{
+	uint8_t f[23] = {BT01_RF_SET, op, g, i, id};
+	bt01_rf_le32(f + 5, v);
+	uint8_t s = 0;
+	for (unsigned k = 0; k < 22u; k++) {
+		s = (uint8_t)(s + f[k]);
+	}
+	f[22] = s;
+	queue(f, sizeof f, 0x03, BT01_RF_SET);
+}
+
+void link_set_sync(void)
+{
+	rs_clear();
+	rs_sync_ms = MS_STAMP();
+	rs_send(BT01_RF_S_SYNC, 0, 0, 0, 0);
+}
+
+uint32_t link_set_sync_ms(void)
+{
+	return rs_sync_ms;
+}
+
+void link_set_put(const bt01_rf_set_t *r, uint8_t op, int32_t v)
+{
+	if (link_rf()) {
+		rs_send(op, r->g, r->i, r->id, v);
+	}
+}
+
+uint8_t link_set_groups(void)
+{
+	for (unsigned g = 0; g < RS_GROUPS; g++) {
+		if ((rs_have >> g) & 1u) {
+			return (uint8_t)(rs_head[g].value < (int32_t)RS_GROUPS ? rs_head[g].value : (int32_t)RS_GROUPS);
+		}
+	}
+	return 0;
+}
+
+const bt01_rf_set_t *link_set_head(uint8_t g)
+{
+	return g < RS_GROUPS && ((rs_have >> g) & 1u) ? &rs_head[g] : NULL;
+}
+
+static int rs_find(uint8_t g, uint8_t i)
+{
+	for (unsigned k = 0; k < rs_n; k++) {
+		if (rs_rows[k].g == g && rs_rows[k].i == i) {
+			return (int)k;
+		}
+	}
+	return -1;
+}
+
+const bt01_rf_set_t *link_set_row(uint8_t g, uint8_t i, uint32_t *ms)
+{
+	int k = rs_find(g, i);
+	if (k < 0) {
+		return NULL;
+	}
+	if (ms != NULL) {
+		*ms = rs_ms[k];
+	}
+	return &rs_rows[k];
+}
+
+uint32_t link_set_gen(void)
+{
+	return rs_gen;
+}
+
+static void rs_frame(const uint8_t *f, uint16_t n)
+{
+	static bt01_rf_set_t r;
+	if (!bt01_rf_set_parse(f, n, &r)) {
+		return;
+	}
+	if (L.rf) {
+		L.rf_ms = MS_STAMP();	// our radio's frame: it is there
+	}
+	if ((rs_have != 0u || rs_n != 0u) && r.gen != rs_gen_radio) {
+		rs_clear();		// rows came or went on the radio: its new copy only
+	}
+	rs_gen_radio = r.gen;
+	if (r.i == BT01_RF_SET_HEAD) {
+		if (r.g < RS_GROUPS) {
+			rs_head[r.g] = r;
+			rs_have |= 1u << r.g;
+		}
+	} else {
+		int k = rs_find(r.g, r.i);
+		if (k < 0 && rs_n < RS_MAX) {
+			k = rs_n++;
+		}
+		if (k >= 0) {
+			rs_rows[k] = r;
+			rs_ms[k] = MS_STAMP();
+		}
+	}
+	rs_gen++;
+}
+
 void link_radio_fn(uint8_t keyfn, bool long_press)
 {
 	if (!link_rf()) {
@@ -794,8 +917,14 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 			}
 			if (f[1] == BT01_RF_HELLO) {
 				L.rf = f[2] == 'R';
+				if (L.rf) {
+					answered(0x03, f[1]);
+					link_set_sync();	// the radio's settings, a copy for the menu
+					break;
+				}
 			}
-			bool ours = f[1] == BT01_RF_FN || f[1] == BT01_RF_GO || f[1] == BT01_RF_ZONES || f[1] == BT01_RF_MENU;
+			bool ours = f[1] == BT01_RF_FN || f[1] == BT01_RF_GO || f[1] == BT01_RF_ZONES || f[1] == BT01_RF_MENU ||
+				    f[1] == BT01_RF_SET;
 			if (ours && f[2] != 0u && busy && cur.op == 0x03u && cur.item == f[1]) {
 				job_ms = MS_STAMP() + BUSY_MS;	// the radio still had the last one: again shortly
 				break;
@@ -824,6 +953,9 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 		break;
 	case BT01_RF_ROW:
 		mr_frame(f, n);
+		break;
+	case BT01_RF_SETTING:
+		rs_frame(f, n);
 		break;
 	case BT01_RF_NOTE: {
 		static char t[BT01_RF_NOTE_LEN + 1u];

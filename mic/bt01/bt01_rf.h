@@ -23,6 +23,16 @@
 //   radio 76 ver gen kind count(2) ...     sends its screen: a head row (row 0xFFFF: the title) and BT01_RF_ROWS rows
 //                                          around the focus, each a frame of BT01_RF_INFO_LEN bytes, sum last; a row
 //                                          again when it changes. kind: BT01_RF_SCR_*
+//   mic   77 op g i id value(4) 00 ...     the radio's settings, a copy kept on the mic (23 bytes). op BT01_RF_S_SYNC:
+//                                          send every one; BT01_RF_S_PUT: row i of Settings group g (id its setting, a
+//                                          check) to value (a toggle 0 / 1, a number); BT01_RF_S_STEP: a list or a
+//                                          number one step up (value 1) or down (-1). 03 77 busy 00 sum
+//   radio 78 ver gen g i id type flags count value(4) min(4) max(4) step(2) label(22) text(18) sum
+//                                          after a SYNC every row once, then a row again whenever it changes (on the
+//                                          radio, from the mic, by the net), BT01_RF_INFO_LEN bytes. i BT01_RF_SET_HEAD:
+//                                          the group's head (label its name, count its rows, value the groups). A list's
+//                                          value is its index (min 0, max the last). gen: a new number when rows came or
+//                                          went (the mic drops its copy)
 #ifndef BT01_RF_H
 #define BT01_RF_H
 
@@ -58,6 +68,15 @@ typedef enum {
 #define BT01_RF_ROW_LABEL	26u
 #define BT01_RF_ROW_VALUE	25u
 enum { BT01_RF_SCR_LIST, BT01_RF_SCR_OTHER, BT01_RF_SCR_HOME };	// a list, a screen of its own (not mirrored), home
+#define BT01_RF_SET		0x77u
+enum { BT01_RF_S_SYNC, BT01_RF_S_PUT, BT01_RF_S_STEP };
+#define BT01_RF_SETTING		0x78u
+#define BT01_RF_SET_HEAD	0xFFu	// a group's head row
+#define BT01_RF_SET_LABEL	22u
+#define BT01_RF_SET_TEXT	18u
+enum { BT01_RF_ST_TOGGLE, BT01_RF_ST_LIST, BT01_RF_ST_NUMBER, BT01_RF_ST_ACTION };	// ACTION: set on the radio only
+#define BT01_RF_SF_DIM		0x01u	// can't be used now (the radio says why when it is tried)
+#define BT01_RF_SF_LOCKED	0x02u	// behind the key PIN: set on the radio
 #define BT01_RF_VERSION		1u
 #define BT01_RF_FN_ZEROIZE	0xF0u
 #define BT01_RF_INFO_LEN	64u
@@ -245,6 +264,80 @@ static inline bool bt01_rf_row_parse(const uint8_t *f, uint16_t n, bt01_rf_row_t
 	r->label[BT01_RF_ROW_LABEL] = '\0';
 	memcpy(r->value, f + 12 + BT01_RF_ROW_LABEL, BT01_RF_ROW_VALUE);
 	r->value[BT01_RF_ROW_VALUE] = '\0';
+	return true;
+}
+
+// One of the radio's settings (frame 78)
+typedef struct {
+	uint8_t gen, g, i, id, type, flags, count;
+	int32_t value, min, max;
+	int16_t step;
+	char label[BT01_RF_SET_LABEL + 1u];
+	char text[BT01_RF_SET_TEXT + 1u];	// the value as the radio shows it
+} bt01_rf_set_t;
+
+static inline void bt01_rf_le32(uint8_t *o, int32_t v)
+{
+	o[0] = (uint8_t)v;
+	o[1] = (uint8_t)((uint32_t)v >> 8);
+	o[2] = (uint8_t)((uint32_t)v >> 16);
+	o[3] = (uint8_t)((uint32_t)v >> 24);
+}
+
+static inline int32_t bt01_rf_get32(const uint8_t *f)
+{
+	return (int32_t)((uint32_t)f[0] | (uint32_t)f[1] << 8 | (uint32_t)f[2] << 16 | (uint32_t)f[3] << 24);
+}
+
+static inline uint16_t bt01_rf_set_frame(const bt01_rf_set_t *r, uint8_t out[BT01_RF_INFO_LEN])
+{
+	memset(out, 0, BT01_RF_INFO_LEN);
+	out[0] = BT01_RF_SETTING;
+	out[1] = BT01_RF_VERSION;
+	out[2] = r->gen;
+	out[3] = r->g;
+	out[4] = r->i;
+	out[5] = r->id;
+	out[6] = r->type;
+	out[7] = r->flags;
+	out[8] = r->count;
+	bt01_rf_le32(out + 9, r->value);
+	bt01_rf_le32(out + 13, r->min);
+	bt01_rf_le32(out + 17, r->max);
+	out[21] = (uint8_t)r->step;
+	out[22] = (uint8_t)((uint16_t)r->step >> 8);
+	size_t n = strlen(r->label);
+	memcpy(out + 23, r->label, n < BT01_RF_SET_LABEL ? n : BT01_RF_SET_LABEL);
+	n = strlen(r->text);
+	memcpy(out + 23 + BT01_RF_SET_LABEL, r->text, n < BT01_RF_SET_TEXT ? n : BT01_RF_SET_TEXT);
+	uint8_t s = 0;
+	for (unsigned k = 0; k + 1u < BT01_RF_INFO_LEN; k++) {
+		s = (uint8_t)(s + out[k]);
+	}
+	out[BT01_RF_INFO_LEN - 1u] = s;
+	return BT01_RF_INFO_LEN;
+}
+
+static inline bool bt01_rf_set_parse(const uint8_t *f, uint16_t n, bt01_rf_set_t *r)
+{
+	if (n != BT01_RF_INFO_LEN || f[0] != BT01_RF_SETTING || f[1] != BT01_RF_VERSION) {
+		return false;
+	}
+	r->gen = f[2];
+	r->g = f[3];
+	r->i = f[4];
+	r->id = f[5];
+	r->type = f[6];
+	r->flags = f[7];
+	r->count = f[8];
+	r->value = bt01_rf_get32(f + 9);
+	r->min = bt01_rf_get32(f + 13);
+	r->max = bt01_rf_get32(f + 17);
+	r->step = (int16_t)(f[21] | f[22] << 8);
+	memcpy(r->label, f + 23, BT01_RF_SET_LABEL);
+	r->label[BT01_RF_SET_LABEL] = '\0';
+	memcpy(r->text, f + 23 + BT01_RF_SET_LABEL, BT01_RF_SET_TEXT);
+	r->text[BT01_RF_SET_TEXT] = '\0';
 	return true;
 }
 

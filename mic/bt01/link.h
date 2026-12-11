@@ -64,6 +64,15 @@ const bt01_rf_row_t *link_menu_head(void);
 const bt01_rf_row_t *link_menu_row(uint16_t r);
 uint32_t link_menu_gen(void);		// counts each row that came (a redraw)
 void link_menu_reset(void);
+// The radio's settings, a copy on the mic (bt01_rf.h 77 / 78): asked for when the radio answers the hello, and kept
+// current by the radio as they change there
+void link_set_sync(void);		// the whole copy again
+uint32_t link_set_sync_ms(void);	// when it was last asked for
+uint8_t link_set_groups(void);		// the radio's Settings groups, 0 until a head came
+const bt01_rf_set_t *link_set_head(uint8_t g);	// group g: its name, its rows (count), NULL until it came
+const bt01_rf_set_t *link_set_row(uint8_t g, uint8_t i, uint32_t *ms);	// row i, when it came; NULL until it did
+void link_set_put(const bt01_rf_set_t *r, uint8_t op, int32_t v);	// a change: BT01_RF_S_PUT / _STEP
+uint32_t link_set_gen(void);		// counts each setting that came (a redraw)
 void link_radio_fn(uint8_t keyfn, bool long_press);	// a radio key function (bt01_rf.h 71)	// a state frame from our own radio firmware in the last 6 s (L.rfi)
 void link_poll(void);
 void link_ptt(bool down);

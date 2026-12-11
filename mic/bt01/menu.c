@@ -27,9 +27,9 @@
 #define RADIO_IDLE_MS	60000u	// the Radio page: its settings take reading
 #define MAX_ROWS	24
 
-enum { M_TOP, M_ZONES, M_BAND, M_MIC, M_GPS, M_ABOUT, M_DISPLAY, M_KEYS, M_HEARD, M_ZERO, M_RADIO };
+enum { M_TOP, M_ZONES, M_BAND, M_MIC, M_GPS, M_ABOUT, M_DISPLAY, M_KEYS, M_HEARD, M_ZERO, M_RADIO, M_RSET, M_RGRP };
 enum { V_NONE, V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS, V_TOP, V_FRONT,
-       V_LOCK, V_PF };		// V_PF + 0..8: P1 short, long, extra long, P2, P3
+       V_LOCK, V_RSET, V_PF };	// V_PF + 0..8: P1 short, long, extra long, P2, P3; V_RSET a radio setting
 #define V_GO	0xF0u		// a row that opens a page: V_GO | page
 
 static bool open;
@@ -48,6 +48,36 @@ static uint8_t zv;		// 1: the zone list starts with VFO (our radio firmware: it 
 static uint32_t radio_ka;
 static bool radio_seen;		// a list or screen of the radio's came since the page opened (home then: the mic's menu)
 static uint32_t radio_drawn;
+// Radio settings: the mic's copy of the radio's Settings (bt01_rf.h 77 / 78), its groups then a group's rows. A change
+// goes to the radio, which sends the row back as it now stands (the mic shows "..." until then)
+#define RS_WAIT_MS	2500u	// no row back this long: the radio didn't answer
+static uint8_t rs_g;		// the group open
+static uint8_t glist[16], gn;	// the groups listed (those with rows)
+static uint32_t rs_drawn;
+static uint8_t rs_wait_i = 0xFFu;	// the row changed, waiting for the radio (0xFF none)
+static uint32_t rs_wait_ms;
+static bool row_dim;		// row_text: the row can't be changed from here
+
+static void rs_groups(void)
+{
+	gn = 0;
+	for (uint8_t g = 0; g < link_set_groups() && gn < sizeof glist; g++) {
+		const bt01_rf_set_t *h = link_set_head(g);
+		if (h != NULL && h->count != 0u) {
+			glist[gn++] = g;
+		}
+	}
+}
+
+// A row's label with its digit (1-9: the key that jumps to it)
+static void numbered(char *l, size_t ln, uint8_t i, const char *s)
+{
+	if (i < 9u) {
+		snprintf(l, ln, "%u %s", i + 1u, s);
+	} else {
+		snprintf(l, ln, "%s", s);
+	}
+}
 
 uint8_t bright_level(uint8_t step)
 {
@@ -91,6 +121,13 @@ static void go(uint8_t p)
 	} else if (p == M_GPS) {
 		link_gps_ask();
 		gps_ms = ms_now + 2000u;
+	} else if (p == M_RSET) {
+		rs_groups();
+		if (gn == 0u && link_rf() && ms_now - link_set_sync_ms() > 3000u) {
+			link_set_sync();	// none came (the radio started after the mic): ask again
+		}
+	} else if (p == M_RGRP) {
+		rs_wait_i = 0xFFu;
 	} else if (p == M_RADIO) {
 		link_menu_reset();
 		radio_seen = false;
@@ -146,9 +183,9 @@ static void back(void)
 }
 
 // ---- the rows of each page ----
-static const char *const top_rows[] = {"Radio", "Zone", "Main band", "Last heard", "GPS", "Mic settings", "About",
-				      "Zeroize keys"};
-static const uint8_t top_go[] = {M_RADIO, M_ZONES, M_BAND, M_HEARD, M_GPS, M_MIC, M_ABOUT, M_ZERO};
+static const char *const top_rows[] = {"Radio settings", "Zone", "Main band", "Last heard", "GPS", "Mic settings",
+				      "Radio screen", "About", "Zeroize keys"};
+static const uint8_t top_go[] = {M_RSET, M_ZONES, M_BAND, M_HEARD, M_GPS, M_MIC, M_RADIO, M_ABOUT, M_ZERO};
 // The mic's own settings, first in the menu: they act at once and are kept across power-off
 static const char *const mic_rows[] = {"Volume", "Mic gain", "NR level", "Key beep", "Display", "Keys"};
 static const uint8_t mic_v[] = {V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_GO | M_DISPLAY, V_GO | M_KEYS};
@@ -177,9 +214,50 @@ static uint8_t rows(void)
 		return N_OF(display_rows);
 	case M_KEYS:
 		return N_OF(keys_rows);
+	case M_RSET:
+		return gn;
+	case M_RGRP: {
+		const bt01_rf_set_t *h = link_set_head(rs_g);
+		return h != NULL ? h->count : 0u;
+	}
 	default:
 		return 0;
 	}
+}
+
+// A radio setting's row picked, or stepped while it is being changed (dir 1 up, -1 down; 0 MENU)
+static void rs_change(int dir)
+{
+	const bt01_rf_set_t *r = link_set_row(rs_g, sel, NULL);
+	if (r == NULL) {
+		return;		// not here yet
+	}
+	if (!link_rf()) {
+		ui_note("Needs a RadioFoundry radio");
+		editing = V_NONE;
+		return;
+	}
+	if (r->type == BT01_RF_ST_ACTION) {
+		ui_note("Set this on the radio");
+		return;
+	}
+	if (r->flags & BT01_RF_SF_LOCKED) {
+		ui_note("Key PIN: set this on the radio");
+		return;
+	}
+	if (dir == 0 && r->type != BT01_RF_ST_TOGGLE) {
+		editing = editing == V_NONE ? V_RSET : V_NONE;	// a list or a number: up / down step it
+		dirty = true;
+		return;
+	}
+	if (r->type == BT01_RF_ST_TOGGLE) {
+		link_set_put(r, BT01_RF_S_PUT, r->value ? 0 : 1);
+	} else {
+		link_set_put(r, BT01_RF_S_STEP, dir);
+	}
+	rs_wait_i = sel;
+	rs_wait_ms = MS_STAMP();
+	dirty = true;
 }
 
 static uint8_t row_value(uint8_t i)
@@ -340,6 +418,15 @@ static void value_step(uint8_t v, bool up)
 static void pick(void)
 {
 	switch (page) {
+	case M_RSET:
+		if (sel < gn) {
+			rs_g = glist[sel];
+			go(M_RGRP);
+		}
+		break;
+	case M_RGRP:
+		rs_change(0);
+		break;
 	case M_ZERO:
 		// The mic's confirmation done: the radio opens its own (OK there wipes), so a slip on the mic wipes nothing
 		if (link_rf()) {
@@ -423,6 +510,8 @@ void menu_key(uint8_t k)
 		back();
 	} else if (k == K_MENU) {
 		pick();
+	} else if (editing == V_RSET && (up || down)) {
+		rs_change(up ? 1 : -1);
 	} else if (editing != V_NONE && (up || down)) {
 		value_step(editing, up);
 	} else if (up || down) {
@@ -456,7 +545,27 @@ static void hint(const char *l, const char *r)
 static void row_text(uint8_t i, char *l, size_t ln, char *v, size_t vn)
 {
 	v[0] = '\0';
+	row_dim = false;
 	switch (page) {
+	case M_RSET: {
+		const bt01_rf_set_t *h = link_set_head(glist[i]);
+		numbered(l, ln, i, h != NULL ? h->label : "");
+		snprintf(v, vn, ">");
+		break;
+	}
+	case M_RGRP: {
+		uint32_t at = 0;
+		const bt01_rf_set_t *r = link_set_row(rs_g, i, &at);
+		if (r == NULL) {
+			snprintf(l, ln, "...");	// still coming
+			break;
+		}
+		numbered(l, ln, i, r->label);
+		bool waiting = i == rs_wait_i && (int32_t)(at - rs_wait_ms) < 0;
+		snprintf(v, vn, "%s", waiting ? "..." : r->type == BT01_RF_ST_ACTION ? ">" : r->text);
+		row_dim = (r->flags & (BT01_RF_SF_DIM | BT01_RF_SF_LOCKED)) != 0u;
+		break;
+	}
 	case M_TOP:
 		snprintf(l, ln, "%u %s", i + 1u, top_rows[i]);
 		if (top_go[i] == M_ZONES) {
@@ -544,23 +653,28 @@ static void list_draw(const char *t)
 		row_text(i, l, sizeof l, v, sizeof v);
 		bool focus = i == sel, edit = focus && editing != V_NONE;
 		color_t bg = focus ? C_FOCUS : C_BG, vfg = edit ? C_AMBER : focus ? C_FG : C_DIM;
+		color_t lfg = row_dim ? C_DIM : C_FG;
 		const font_t *f = ROW_FONT;
 		lcd_fill(0, y, LCD_W, ROW_H, bg);
 		if (S.text_small == TEXT_LARGE) {
 			// Large: the label on a line of its own, the value under it at the right (a smaller font), so neither
 			// is cut
 			const font_t *vf = &font_12x24;
-			lcd_text(f, 6, y + 2, l, C_FG, bg, LCD_W - 8);
+			lcd_text(f, 6, y + 2, l, lfg, bg, LCD_W - 8);
 			if (v[0] != '\0') {
 				lcd_text(vf, LCD_W - 8 - lcd_text_w(vf, v), y + ROW_H - vf->h - 3, v, vfg, bg, 0);
 			}
 			continue;
 		}
 		int vw = lcd_text_w(f, v), ty = y + (ROW_H - f->h) / 2;
-		lcd_text(f, 8, ty, l, C_FG, bg, v[0] != '\0' ? LCD_W - 24 - vw : LCD_W - 12);
+		lcd_text(f, 8, ty, l, lfg, bg, v[0] != '\0' ? LCD_W - 24 - vw : LCD_W - 12);
 		if (v[0] != '\0') {
 			lcd_text(f, LCD_W - 8 - vw, ty, v, vfg, bg, 0);
 		}
+	}
+	if (n == 0u && page == M_RSET) {
+		lcd_text(&font_8x16, 8, TITLE_H + 8, link_rf() ? "Asking the radio..." : "Needs a RadioFoundry radio",
+			 C_DIM, C_BG, LCD_W - 16);
 	}
 	if (editing != V_NONE) {
 		hint("Up/Dn: change", "MENU: done");
@@ -648,18 +762,18 @@ static void radio_draw(void)
 	const bt01_rf_row_t *h = link_menu_head();
 	lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
 	if (!link_rf()) {
-		title("Radio");
+		title("Radio screen");
 		lcd_text(&font_8x16, 8, TITLE_H + 8, "Needs a RadioFoundry radio", C_DIM, C_BG, LCD_W - 16);
 		hint("", "EXIT: back");
 		return;
 	}
 	if (h == NULL) {
-		title("Radio");
+		title("Radio screen");
 		lcd_text(&font_8x16, 8, TITLE_H + 8, "Asking the radio...", C_DIM, C_BG, LCD_W - 16);
 		hint("", "EXIT: back");
 		return;
 	}
-	title(h->label[0] != '\0' ? h->label : "Radio");
+	title(h->label[0] != '\0' ? h->label : "Radio screen");
 	if (h->kind == BT01_RF_SCR_OTHER) {
 		lcd_text(&font_8x16, 8, TITLE_H + 8, "Use the radio for this", C_DIM, C_BG, LCD_W - 16);
 		hint("", "EXIT: back");
@@ -723,6 +837,22 @@ bool menu_draw(bool all)
 	if ((page == M_ZONES || page == M_TOP || page == M_HEARD) && seen != L.gen) {
 		dirty = true;	// the radio's state changed under the page
 	}
+	if ((page == M_RSET || page == M_RGRP) && link_set_gen() != rs_drawn) {
+		rs_drawn = link_set_gen();
+		if (page == M_RSET) {
+			rs_groups();	// as they come
+		}
+		dirty = true;
+	}
+	if (page == M_RGRP && rs_wait_i != 0xFFu && ms_now - rs_wait_ms > RS_WAIT_MS) {
+		uint32_t at = 0;
+		const bt01_rf_set_t *r = link_set_row(rs_g, rs_wait_i, &at);
+		if (r != NULL && (int32_t)(at - rs_wait_ms) < 0) {
+			ui_note("No answer from the radio");
+		}
+		rs_wait_i = 0xFFu;
+		dirty = true;
+	}
 	if (page == M_GPS && (L.gps_ms != drawn_gps || (L.status[3] & 0x18u) != drawn_st)) {
 		drawn_gps = L.gps_ms;
 		drawn_st = L.status[3] & 0x18u;
@@ -771,6 +901,14 @@ bool menu_draw(bool all)
 	case M_KEYS:
 		list_draw("Keys");
 		break;
+	case M_RSET:
+		list_draw("Radio settings");
+		break;
+	case M_RGRP: {
+		const bt01_rf_set_t *h = link_set_head(rs_g);
+		list_draw(h != NULL ? h->label : "Radio settings");
+		break;
+	}
 	case M_GPS:
 		gps_draw();
 		break;
