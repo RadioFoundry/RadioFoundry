@@ -2,11 +2,13 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The runtime RAM-monitor loader's portable state machine (core/stubentry/stub_load.c, docs/spec/debuglink.md 3.18):
 // arming, chunked load, the magic / length / CRC-32 guards and the verified ENTER, and the STM32F4 stub image header
-// rule ENTER applies while the IWDG runs (stub/stm32f4/f4stub_header.h).
+// rule ENTER applies while the IWDG runs (stub/stm32f4/f4stub_header.h), and the outputs put to rest before the jump
+// (core/stubentry/stub_quiet.c).
 #include <stdio.h>
 #include <string.h>
 #include "stubentry/stub_load.h"
 #include "f4stub_header.h"
+#include "stubentry/stub_quiet.h"
 
 static int failures, checks;
 
@@ -34,6 +36,78 @@ uint32_t storage_crc32(uint32_t crc, const void *buf, uint32_t len)
 		}
 	}
 	return ~crc;
+}
+
+// --- stub_quiet: the order of the calls on a fake board ---
+
+static char calls[16];
+static size_t ncalls;
+
+static void note(char c)
+{
+	if (ncalls < sizeof(calls) - 1u) {
+		calls[ncalls++] = c;
+		calls[ncalls] = '\0';
+	}
+}
+
+static void fake_tx_off(void)
+{
+	note('T');
+}
+
+static void fake_radio_audio(bool on)
+{
+	note(on ? 'x' : 'A');
+}
+
+static void fake_rx2_audio(bool on)
+{
+	note(on ? 'x' : 'B');
+}
+
+static void fake_bcast_audio(bool on)
+{
+	note(on ? 'x' : 'C');
+}
+
+static void fake_entering(void)
+{
+	note('E');
+}
+
+static const hal_radio_t fake_radio = { .tx_off = fake_tx_off, .audio = fake_radio_audio };
+static const hal_rx2_t fake_rx2 = { .audio = fake_rx2_audio };
+static const hal_bcast_t fake_bcast = { .audio = fake_bcast_audio };
+static const hal_radio_t radio_no_ops = { 0 };
+static const hal_rx2_t rx2_no_ops = { 0 };
+static const hal_bcast_t bcast_no_ops = { 0 };
+
+static void test_quiet(void)
+{
+	// Every op: the transmitter first (it may reopen the receive path), then each audio path, the board's own last
+	const board_t full = { .radio = &fake_radio, .rx2 = &fake_rx2, .bcast = &fake_bcast,
+			       .stub_entering = fake_entering };
+	ncalls = 0;
+	calls[0] = '\0';
+	stub_quiet(&full);
+	CHECK(strcmp(calls, "TABCE") == 0, "stub_quiet order: %s", calls);
+
+	// No receivers and no hook, or receivers without the ops: nothing called, no crash
+	const board_t bare = { 0 };
+	const board_t empty = { .radio = &radio_no_ops, .rx2 = &rx2_no_ops, .bcast = &bcast_no_ops };
+	ncalls = 0;
+	calls[0] = '\0';
+	stub_quiet(&bare);
+	stub_quiet(&empty);
+	CHECK(ncalls == 0, "stub_quiet with no ops: %s", calls);
+
+	// The radio alone (most boards): tx_off and its audio
+	const board_t radio_only = { .radio = &fake_radio };
+	ncalls = 0;
+	calls[0] = '\0';
+	stub_quiet(&radio_only);
+	CHECK(strcmp(calls, "TA") == 0, "stub_quiet, radio only: %s", calls);
 }
 
 #define LOAD	0x00017000u
@@ -338,6 +412,7 @@ int main(void)
 	CHECK(out[0] == DL_ST_BAD_ARG && !enter, "ENTER rejects an incomplete image (%u)", out[0]);
 
 	test_f4_header();
+	test_quiet();
 
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "ok", checks, failures);
 	return failures ? 1 : 0;

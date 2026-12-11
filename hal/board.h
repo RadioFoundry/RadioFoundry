@@ -192,8 +192,8 @@ typedef struct {
 	// Optional: the temperature sensors and the fan (hal_temp.h); NULL on a radio with none the firmware reads
 	const hal_temp_t *temp;
 	// Optional: the radio is about to jump to the RAM monitor (CONFIG_STUB_ENTRY), past the transmit checks and
-	// tx_off, interrupts still on. For what the monitor can't do itself: status LEDs on another SoC show it is running,
-	// and an output the monitor leaves as it is for its whole session, such as a speaker amplifier, is turned off
+	// tx_off and the audio mutes, interrupts still on. For what the monitor can't do itself: status LEDs on another SoC
+	// show it is running, and an output the mutes don't silence at once, such as an amplifier with a hang, is turned off
 	void (*stub_entering)(void);
 	// Optional: bench access to the radio's RF chip registers (the debug link's CHIP_REG, docs/spec/debuglink.md
 	// 3.24). chip and page are the board's numbering (its hardware page lists them), chip below 0xFF (the SoC's).
