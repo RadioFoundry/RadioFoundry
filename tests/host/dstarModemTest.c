@@ -7,12 +7,12 @@
  * kHz samples, as a radio's PCM path delivers them), the demodulator and the deframer. Voice frames carry known
  * pseudo-random bits, so the voice bits the deframer hands back give the bit error rate.
  *
- * Then D-STAR on the soft modem (core/air): its receiver on D-STAR's profile (dstar_air.h) reads a whole transmission
- * bit for bit.
+ * The modulator is the soft modem's transmitter (core/air) on D-STAR's profile (dstar_air.h); its receiver on that
+ * profile reads a whole transmission bit for bit, flat and through a receive high-pass it undoes.
  *
  * Impairments: carrier offset, the transmitter's bit clock off by some ppm, an inverted discriminator, a first-order
- * high-pass in the transmit or receive audio path (with and without the low-frequency restorer), the modulator run
- * at 8 kHz as on the radio. The assertions are margins under what the sweep measured; --sweep prints the BER table
+ * high-pass in the transmit path (as it is, and undone by the transmitter from the path's hal_baseband_t) or in the
+ * receive path, the modulator run at 8 kHz as on the radio. The assertions are margins under what the sweep measured; --sweep prints the BER table
  * (docs/spec/dstar-modem.md 2.6).
  *
  *   make -C tests/host run-dstar          dstarModemTest --sweep    the full table (a minute)
@@ -36,6 +36,28 @@ static int failures = 0;
 #define DECIM		6	// to the receiver's 8 kHz
 #define RX_RATE		8000u
 #define DISC_SCALE	8000.0	// discriminator samples per 1200 Hz (a radio's RX path gives some such level)
+
+// --- the transmit path the modulator is made for: a board's hal_baseband_t transmit half (its calls are never made) ---
+
+static bool tx_start(void) { return true; }
+static uint16_t tx_write(const int16_t *b, uint16_t n) { (void)b; return n; }
+static void tx_stop(void) { }
+
+// rate, the sample value for +1200 Hz, and a high-pass corner the transmitter undoes (0.1 Hz; 0 none)
+static hal_baseband_t tx_path(uint32_t rate, int32_t amp_1200, uint16_t hp_dhz)
+{
+	hal_baseband_t bb;
+	memset(&bb, 0, sizeof bb);
+	bb.tx_rate_hz = rate;
+	bb.tx_hi_hz = (uint16_t)(rate / 2u < 4000u ? rate / 2u : 4000u);
+	bb.tx_counts_per_khz = (uint16_t)((amp_1200 * 5 + 3) / 6);
+	bb.tx_hp_dhz = hp_dhz;
+	bb.tx_hp_hold_dhz = hp_dhz ? 200u : 0u;	// the undo's leak at 20 Hz: a long run's growth bounded
+	bb.tx_start = tx_start;
+	bb.tx_write = tx_write;
+	bb.tx_stop = tx_stop;
+	return bb;
+}
 
 // --- a deterministic noise source (xorshift64*, Box-Muller) ---
 
@@ -104,9 +126,7 @@ typedef struct {
 	bool invert;
 	double tx_hpf_hz;	// a first-order high-pass in the transmit audio path, 0 = none
 	double rx_hpf_hz;	// and in the receive audio path
-	uint16_t tx_lfr_hz;	// the modulator's restorer for it
-	uint16_t rx_lfr_hz;	// the demodulator's
-	uint16_t lfr_floor_hz;	// the restorers' floor (0: 60 Hz)
+	bool tx_undo;		// the transmit path's hal_baseband_t gives the corner (tx_hp_dhz): the transmitter undoes it
 	bool tx_8k;		// run the modulator at 8 kHz and interpolate, as the radio does
 	uint32_t frames;	// voice frames to send
 	uint32_t seed;
@@ -219,16 +239,13 @@ static result_t run_link(const link_t *L)
 	static dstar_tx_t tx;
 	dstar_tx_init(&tx, &h, "Modem test", 240, pull_voice, &src);
 
-	// The modulator's full deviation, with headroom for a restorer's low-frequency gain (a radio's flat path has far
-	// more: for APRS 2750 counts gave 3.1 kHz, and it reached 5.1 kHz)
+	// The modulator's full deviation, with headroom for the high-pass undo's low-frequency gain (a radio's flat path
+	// has far more: for APRS 2750 counts gave 3.1 kHz, and it reached 5.1 kHz)
 	const int16_t amp = 4000;
-	dstar_gmsk_mod_t mod;
+	static dstar_gmsk_mod_t mod;
 	uint32_t mrate = L->tx_8k ? 8000u : (uint32_t)FS;
-	dstar_gmsk_mod_init(&mod, mrate, amp, tx_bit, &tx);
-	dstar_gmsk_mod_trim(&mod, L->ppm);
-	if (L->tx_lfr_hz) {
-		dstar_lfr_init(&mod.lfr, mrate, L->tx_lfr_hz, L->lfr_floor_hz ? L->lfr_floor_hz : 60);
-	}
+	hal_baseband_t bb = tx_path(mrate, amp, L->tx_undo ? (uint16_t)lrint(L->tx_hpf_hz * 10) : 0);
+	CHECK(dstar_gmsk_mod_open(&mod, &bb, tx_bit, &tx), "modulator at %u Hz", (unsigned)mrate);
 
 	static rx_side_t r;
 	memset(&r, 0, sizeof(r));
@@ -237,9 +254,6 @@ static result_t run_link(const link_t *L)
 	dstar_rx_init(&r.rx, &cb);
 	dstar_gmsk_demod_init(&r.dm, RX_RATE, push_bit, &r);
 	r.dm.invert = false;
-	if (L->rx_lfr_hz) {
-		dstar_lfr_init(&r.dm.lfr, RX_RATE, L->rx_lfr_hz, L->lfr_floor_hz ? L->lfr_floor_hz : 60);
-	}
 
 	// The transmitter's audio at 48 kHz, whole: straight from the modulator, or from it at 8 kHz held for six
 	// samples and smoothed (the radio's PCM through its DAC's interpolation)
@@ -266,6 +280,22 @@ static result_t run_link(const link_t *L)
 		if (got < 64) {
 			break;
 		}
+	}
+	// The transmitter's bit clock off by ppm: its audio read at 1 + ppm x 1e-6 of a sample a sample (linear
+	// interpolation at 48 kHz, ten samples a bit, is far finer than the clock loop needs)
+	if (L->ppm != 0) {
+		double step = 1.0 + L->ppm * 1e-6;
+		size_t nout = (size_t)((double)(ntx - 1) / step);
+		double *res = malloc((nout + 1) * sizeof(double));
+		for (size_t k = 0; k < nout; k++) {
+			double at = k * step;
+			size_t i0 = (size_t)at;
+			double fr = at - (double)i0;
+			res[k] = txa[i0] + (i0 + 1 < ntx ? (txa[i0 + 1] - txa[i0]) * fr : 0);
+		}
+		free(txa);
+		txa = res;
+		ntx = nout;
 	}
 
 	// Noise: signal power 1, Eb = 1 / 4800 s; complex noise variance per sample N0 x fs
@@ -334,61 +364,48 @@ static int iso_pull(void *ctx)
 	return iso_i < iso_n ? (int)iso_bits[iso_i++] : -1;
 }
 
-// The modulator's output (and so its pulse table) against the definition, libm's erf: every sample of a pattern at
-// 96 kHz equals the sum of the Gaussian-filtered rectangles of its bits, within the table's resolution
+// The modulator's output against the definition, libm's erf: every sample of a pattern equals the sum of the
+// Gaussian-filtered rectangles of its bits, at 48 kHz (ten samples a bit) and at 8 kHz (the radio's: the soft modem's
+// transmitter takes every third sample of five a bit). Output sample i is at i x 4800 / rate bits, less the
+// transmitter's lead, from bit 0's middle
 static void test_mod_shape(void)
 {
 	static const uint8_t pat[] = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 1, 0, 1, 1, 0, 0 };
-	iso_n = sizeof(pat);
-	iso_i = 0;
-	memcpy(iso_bits, pat, sizeof(pat));
-	dstar_gmsk_mod_t m;
-	const uint32_t rate = 96000;
-	CHECK(dstar_gmsk_mod_init(&m, rate, 30000, iso_pull, NULL), "init");
-	int16_t out[600];
-	size_t n = dstar_gmsk_mod(&m, out, 600);
-	CHECK(n > 24u * rate / DSTAR_BAUD && n < 600, "length %zu", n);
+	static const uint32_t rates[] = { 48000, 8000 };
 	double sigma = sqrt(log(2.0)) / (2 * M_PI * 0.5);
-	double worst = 0;
-	for (size_t i = 0; i < 24u * rate / DSTAR_BAUD; i++) {
-		double t = (double)i * DSTAR_BAUD / rate;	// in bits from the start of bit 0
-		double want = 0;
-		for (int b = 0; b < (int)sizeof(pat); b++) {
-			double tau = t - (b + 0.5);
-			double g = 0.5 * (erf((tau + 0.5) / (sqrt(2) * sigma)) - erf((tau - 0.5) / (sqrt(2) * sigma)));
-			want += (pat[b] ? 1 : -1) * g;
+	for (size_t r = 0; r < sizeof rates / sizeof rates[0]; r++) {
+		uint32_t rate = rates[r];
+		iso_n = sizeof(pat);
+		iso_i = 0;
+		memcpy(iso_bits, pat, sizeof(pat));
+		static dstar_gmsk_mod_t m;
+		hal_baseband_t bb = tx_path(rate, 30000, 0);
+		CHECK(dstar_gmsk_mod_open(&m, &bb, iso_pull, NULL), "open at %u Hz", (unsigned)rate);
+		int16_t out[1200];
+		size_t n = dstar_gmsk_mod(&m, out, 1200);
+		CHECK(n > (24u + m.tx.lead) * rate / DSTAR_BAUD && n < 1200, "%u Hz: length %zu", (unsigned)rate, n);
+		double worst = 0;
+		for (size_t i = 0; i < n; i++) {
+			double t = (double)i * DSTAR_BAUD / rate - m.tx.lead, want = 0;
+			for (int b = 0; b < (int)sizeof(pat); b++) {
+				double tau = t - b;
+				double g = 0.5 * (erf((tau + 0.5) / (sqrt(2) * sigma)) - erf((tau - 0.5) / (sqrt(2) * sigma)));
+				want += (pat[b] ? 1 : -1) * g;
+			}
+			double d = fabs(out[i] / 30000.0 - want);
+			worst = d > worst ? d : worst;
 		}
-		double d = fabs(out[i] / 30000.0 - want);
-		worst = d > worst ? d : worst;
+		// Exact instants, Q14 taps and the scale's rounding to counts a kHz: within 0.1 % of full deviation
+		CHECK(worst < 0.001, "%u Hz: modulator differs from the Gaussian pulse by %.4f", (unsigned)rate, worst);
+		CHECK(m.bits == sizeof(pat), "bits %u", m.bits);
+		CHECK(dstar_gmsk_mod(&m, out, 1200) == 0, "%u Hz: more after the end", (unsigned)rate);
 	}
-	// 64 table points a bit, interpolated: within 0.1 % of full deviation, plus the step's rounding
-	CHECK(worst < 0.002, "modulator differs from the Gaussian pulse by %.4f", worst);
-	CHECK(m.bits == sizeof(pat), "bits %u", m.bits);
-}
-
-// The restorer: a step through a first-order high-pass at 300 Hz and the restorer for it (floor 20 Hz) comes out as
-// the floor's own high-pass would leave it, 10000 e^(-2 pi 20 t): the 300 Hz droop is gone
-static void test_lfr(void)
-{
-	dstar_lfr_t f;
-	dstar_lfr_init(&f, 8000, 300, 20);
-	double a = 1 / (1 + 2 * M_PI * 300 / 8000.0), x0 = 0, y = 0, worst = 0, plain = 0;
-	for (int i = 0; i < 400; i++) {	// 50 ms of a constant level
-		double x = 10000;
-		y = a * (y + x - x0);
-		x0 = x;
-		int16_t r = dstar_lfr(&f, (int32_t)lrint(y));
-		double want = 10000 * exp(-2 * M_PI * 20 * i / 8000.0);
-		double d = fabs(r - want);
-		worst = d > worst ? d : worst;
-		if (i == 40) {
-			plain = y;	// 5 ms in, unrestored
-		}
-	}
-	CHECK(worst < 300, "restored step off by %.0f", worst);
-	CHECK(plain < 1000, "the high-pass alone left %.0f at 5 ms", plain);
-	dstar_lfr_init(&f, 8000, 0, 0);
-	CHECK(dstar_lfr(&f, 1234) == 1234, "off is a wire");
+	// A path the transmitter can't make: no scale, or a rate it has no whole fraction of 5 or 10 samples a bit for
+	hal_baseband_t bb = tx_path(8000, 0, 0);
+	static dstar_gmsk_mod_t m;
+	CHECK(!dstar_gmsk_mod_open(&m, &bb, iso_pull, NULL), "a path with no scale taken");
+	bb = tx_path(11025, 30000, 0);
+	CHECK(!dstar_gmsk_mod_open(&m, &bb, iso_pull, NULL), "11.025 kHz taken");
 }
 
 static void test_link(void)
@@ -412,8 +429,7 @@ static void test_link(void)
 		{ "clock -300 ppm", { .ebn0_db = 14, .ppm = -300, .frames = 300, .seed = 6 }, 2e-3 },
 		{ "inverted", { .ebn0_db = 14, .invert = true, .frames = 300, .seed = 7 }, 2e-3 },
 		{ "8 kHz modulator", { .ebn0_db = 14, .tx_8k = true, .frames = 300, .seed = 8 }, 3e-3 },
-		{ "TX 290 Hz high-pass, restored", { .ebn0_db = 14, .tx_hpf_hz = 290, .tx_lfr_hz = 290, .frames = 300, .seed = 9 }, 3e-3 },
-		{ "RX 300 Hz high-pass, restored", { .ebn0_db = 14, .rx_hpf_hz = 300, .rx_lfr_hz = 300, .frames = 300, .seed = 10 }, 3e-3 },
+		{ "TX 290 Hz high-pass, undone", { .ebn0_db = 14, .tx_hpf_hz = 290, .tx_undo = true, .frames = 300, .seed = 9 }, 3e-3 },
 	};
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		r = run_link(&cases[i].L);
@@ -428,7 +444,8 @@ static void test_link(void)
 }
 
 // The engine end to end at 8 kHz, as a board would run it: both paths inverted (they cancel), a first-order high-pass
-// in each path (290 Hz out, 300 Hz in) with the restorer for it, no voice source (the silence frame until stopped)
+// of 290 Hz in the transmit path that its hal_baseband_t describes (the transmitter undoes it), no voice source (the
+// silence frame until stopped)
 typedef struct {
 	int headers, voices, ends;
 } eng_log_t;
@@ -454,8 +471,9 @@ static void eng_end(void *ctx, dstar_end_t why)
 static void test_engine(void)
 {
 	static dstar_engine_t tx, rx;
-	dstar_path_t path = { .rate = 8000, .tx_amp = 1100, .tx_invert = true, .rx_invert = true, .tx_hpf_hz = 290,
-			      .rx_hpf_hz = 300 };
+	static hal_baseband_t bb;
+	bb = tx_path(8000, 1100, 2900);
+	dstar_path_t path = { .rate = 8000, .tx_invert = true, .rx_invert = true, .tx = &bb };
 	dstar_header_t h;
 	dstar_header_set(&h, 0, "DIRECT", "DIRECT", "CQCQCQ", "N0CALL", "");
 	eng_log_t l = { 0 };
@@ -465,16 +483,14 @@ static void test_engine(void)
 	int16_t pcm[256];
 	uint32_t blocks = 0;
 	bool more = true;
-	double a1 = 1 / (1 + 2 * M_PI * 290 / 8000.0), a2 = 1 / (1 + 2 * M_PI * 300 / 8000.0);
-	double x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+	double a1 = 1 / (1 + 2 * M_PI * 290 / 8000.0);
+	double x1 = 0, y1 = 0;
 	while (more && blocks < 1000) {
 		more = dstar_engine_tx(&tx, pcm, 256);
 		for (int i = 0; i < 256; i++) {
 			y1 = a1 * (y1 + pcm[i] - x1);
 			x1 = pcm[i];
-			y2 = a2 * (y2 + y1 - x2);
-			x2 = y1;
-			pcm[i] = (int16_t)lrint(y2 * 4);	// and some gain on the way in
+			pcm[i] = (int16_t)lrint(y1 * 4);	// and some gain on the way in
 		}
 		// 32 ms a block (the radio's RX RAM halves): stop after about two seconds
 		if (++blocks == 60) {
@@ -502,9 +518,8 @@ static void sweep(void)
 		{ "+500 ppm clock", { .ppm = 500 } },
 		{ "8 kHz modulator", { .tx_8k = true } },
 		{ "TX HPF 290 Hz", { .tx_hpf_hz = 290 } },
-		{ "TX HPF 290 Hz + restorer", { .tx_hpf_hz = 290, .tx_lfr_hz = 290 } },
+		{ "TX HPF 290 Hz, undone by the transmitter", { .tx_hpf_hz = 290, .tx_undo = true } },
 		{ "RX HPF 300 Hz", { .rx_hpf_hz = 300 } },
-		{ "RX HPF 300 Hz + restorer", { .rx_hpf_hz = 300, .rx_lfr_hz = 300 } },
 	};
 	printf("| Path | ");
 	for (size_t j = 0; j < sizeof(snr) / sizeof(snr[0]); j++) {
@@ -604,27 +619,41 @@ static void sm_out(const air_chunk_t *c, void *ctx)
 static bool tap_start(void) { return true; }
 static uint16_t tap_read(int16_t *buf, uint16_t max) { (void)buf; (void)max; return 0; }
 
-static void test_softmodem(void)
+// A whole transmission at 8 kHz, as the radio sends it, into the soft modem's receiver; hp_hz a first-order high-pass
+// in the receive path, which the receiver undoes as the tap describes it (rx_hp_hz, main's air_softmodem_rx_path): the
+// way D-STAR's receive gets a path's low end back once it runs on the soft modem
+static void softmodem_run(uint16_t hp_hz)
 {
-	static const hal_baseband_t tap = {
-		.rx_rate_hz = 8000, .rx_channels = 1, .rx_lo_hz = 0, .rx_hi_hz = 3400, .rx_counts_per_khz = 2000,
-		.rx_start = tap_start, .rx_read = tap_read,
-	};
+	hal_baseband_t tap = tx_path(8000, 2400, 0);
+	tap.rx_rate_hz = 8000;
+	tap.rx_channels = 1;
+	tap.rx_hi_hz = 3400;
+	tap.rx_counts_per_khz = 2000;
+	tap.rx_hp_hz = hp_hz;
+	tap.rx_start = tap_start;
+	tap.rx_read = tap_read;
 	CHECK(air_softmodem_rx_fit(&dstar_air_profile, &tap) == (AIR_FIT_RX | AIR_FIT_SOFT), "rx fit");
-	dstar_gmsk_mod_t mod;
-
-	// A whole transmission at 8 kHz, as the radio sends it, into the soft modem's receiver
+	static dstar_gmsk_mod_t mod;
+	sm_nsent = sm_ngot = sm_nresync = 0;
+	sm_frame_at = -1;
 	dstar_header_t h;
 	dstar_header_set(&h, 0, "DIRECT", "DIRECT", "CQCQCQ", "N0CALL", "TEST");
 	src_t src = { 0, 50, 3 };
 	dstar_tx_init(&sm_tx, &h, "Soft modem", 240, pull_voice, &src);
-	CHECK(dstar_gmsk_mod_init(&mod, 8000, 2400, sm_pull, NULL), "mod init");
-	air_softmodem_t rx;
+	CHECK(dstar_gmsk_mod_open(&mod, &tap, sm_pull, NULL), "mod open");
+	static air_softmodem_t rx;
 	CHECK(air_softmodem_rx_open(&rx, &dstar_air_profile, 8000, 2000, 0, sm_out, NULL), "rx open");
+	CHECK(air_softmodem_rx_path(&rx, &tap), "rx path");
 	int16_t blk[160];
 	uint32_t t_us = 0x1000u;
 	size_t n;
+	double a = 1 / (1 + 2 * M_PI * hp_hz / 8000.0), x0 = 0, y = 0;
 	while ((n = dstar_gmsk_mod(&mod, blk, 160)) > 0) {
+		for (size_t i = 0; hp_hz && i < n; i++) {
+			y = a * (y + blk[i] - x0);
+			x0 = blk[i];
+			blk[i] = (int16_t)lrint(y);
+		}
 		air_softmodem_rx(&rx, blk, (uint16_t)n, t_us);
 		t_us += (uint32_t)n * 125u;
 	}
@@ -634,7 +663,7 @@ static void test_softmodem(void)
 		t_us += 160u * 125u;
 	}
 	const uint32_t pre = 240u, hdr = pre + DSTAR_FRAME_SYNC_BITS, frames = hdr + 660u;
-	CHECK(sm_frame_at >= 0, "no frame sync found");
+	CHECK(sm_frame_at >= 0, "%u Hz: no frame sync found", hp_hz);
 	int32_t lag = sm_frame_at - (int32_t)pre;	// received symbol index minus sent bit index
 	uint32_t errs = 0, cmp = 0;
 	for (uint32_t i = pre; i < sm_nsent; i++) {
@@ -644,16 +673,22 @@ static void test_softmodem(void)
 			cmp++;
 		}
 	}
-	printf("# soft modem on D-STAR's profile: %u bits from the frame sync on, %u errors, %u resync patterns\n",
-	       (unsigned)cmp, (unsigned)errs, (unsigned)sm_nresync);
-	CHECK(cmp + 8u >= sm_nsent - pre && errs == 0, "%u errors in %u bits", (unsigned)errs, (unsigned)cmp);
+	printf("# soft modem on D-STAR's profile, receive high-pass %u Hz undone: %u bits from the frame sync on, %u errors,"
+	       " %u resync patterns\n", hp_hz, (unsigned)cmp, (unsigned)errs, (unsigned)sm_nresync);
+	CHECK(cmp + 8u >= sm_nsent - pre && errs == 0, "%u Hz: %u errors in %u bits", hp_hz, (unsigned)errs, (unsigned)cmp);
 	// Frames 0, 21 and 42 carry the resync pattern, after their 72 voice bits
-	CHECK(sm_nresync == 3, "%u resync patterns", (unsigned)sm_nresync);
+	CHECK(sm_nresync == 3, "%u Hz: %u resync patterns", hp_hz, (unsigned)sm_nresync);
 	for (uint32_t k = 0; k < sm_nresync && k < 3u; k++) {
 		uint32_t want = frames + k * DSTAR_SUPERFRAME * DSTAR_FRAME_BITS + DSTAR_VOICE_BITS;
 		CHECK(sm_resyncs[k] == want + (uint32_t)lag, "resync %u at %u, sent at %u", (unsigned)k,
 		      (unsigned)sm_resyncs[k], (unsigned)(want + (uint32_t)lag));
 	}
+}
+
+static void test_softmodem(void)
+{
+	softmodem_run(0);
+	softmodem_run(150);	// the highest corner the undo takes at 8 kHz is about 160 Hz
 }
 
 int main(int argc, char **argv)
@@ -663,7 +698,6 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	test_mod_shape();
-	test_lfr();
 	test_link();
 	test_engine();
 	test_demod_guard();

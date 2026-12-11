@@ -275,9 +275,7 @@ typedef struct {
 #endif
 #if CONFIG_FM_FLAT
 	// The flat FM paths' calibration (hal_audio_tap.h audio_tap_flat_cal_t) set by the bench over the board's own
-	// (docs/testing/dstar-bench.md; 0 = the board's, so an older record changes nothing). 8 bytes
-	uint16_t flat_tx_hpf;		// the transmit path's high-pass to restore, Hz + 1 (1 = flat)
-	uint16_t flat_rx_hpf;		// the receive path's
+	// (docs/testing/dstar-bench.md; 0 = the board's, so an older record changes nothing). 4 bytes
 	int16_t flat_tx_1khz;		// the sample value for 1 kHz deviation
 	uint8_t flat_flags;		// SETTINGS_FLAT_* bits
 	uint8_t reserved12[1];		// 0; keeps settings_t a multiple of 4 with no tail padding

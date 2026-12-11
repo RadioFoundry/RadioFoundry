@@ -966,15 +966,13 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, dstar_my), 412 },	// only in builds with D-STAR (settingsNoDstarTest: without)
 		{ offsetof(settings_t, dstar_suffix), 420 },
 		{ offsetof(settings_t, dstar_msg), 424 },
-		{ offsetof(settings_t, flat_tx_hpf), 444 },
-		{ offsetof(settings_t, flat_rx_hpf), 446 },
-		{ offsetof(settings_t, flat_tx_1khz), 448 },
-		{ offsetof(settings_t, flat_flags), 450 },
-		{ offsetof(settings_t, reserved12), 451 },
+		{ offsetof(settings_t, flat_tx_1khz), 444 },
+		{ offsetof(settings_t, flat_flags), 446 },
+		{ offsetof(settings_t, reserved12), 447 },
 #endif
 	};
-	// A radio without D-STAR keeps main's size: the 40 bytes are D-STAR's alone
-	CHECK(sizeof(settings_t) == (CONFIG_DSTAR ? 452u : 412u));
+	// A radio without D-STAR keeps main's size: the 36 bytes are D-STAR's alone
+	CHECK(sizeof(settings_t) == (CONFIG_DSTAR ? 448u : 412u));
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);

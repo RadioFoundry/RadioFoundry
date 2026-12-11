@@ -13,6 +13,7 @@
 #include "settings/settings.h"
 #include "codeplug/codeplug_modes.h"
 #include "dstar/dstar_engine.h"
+#include "dstar/dstar_air.h"
 #include "dstar/dstar_codeplug.h"
 #include "dsp/miclimit.h"
 #include "radio/mic_gain.h"
@@ -35,6 +36,10 @@ static const hal_audio_tap_t *tap;
 static radio_dstar_area_t *area;
 static dstar_engine_t *eng;
 static dstar_path_t path;
+// The board's transmit path (board.baseband's transmit half) with the bench's scale and polarity over it: path.tx.
+// tx_ok: D-STAR's profile fits it (a scale, a rate the soft modem's transmitter makes)
+static hal_baseband_t tx_path;
+static bool tx_ok;
 // The voice codec (radio_dstar_voice_mem_t) while the vocoder lends its RAM; NULL: no voice. dec and enc point into it
 static radio_dstar_voice_mem_t *vmem;
 static mbe2400_mem_t dec;
@@ -123,16 +128,28 @@ void radio_dstar_cal_reload(void)
 	audio_tap_flat_cal_t c;
 	radio_flat_cal(tap, &c);
 	memset(&path, 0, sizeof path);
+	memset(&tx_path, 0, sizeof tx_path);
 	path.rate = tap != NULL && tap->fm_rx_flat_rate_hz != 0 ? tap->fm_rx_flat_rate_hz : FLAT_RATE_DEF;
-	// +-1200 Hz for a long run of one value (dstar-modem.md 2.1); the board's scale is per kHz
-	int32_t amp = (int32_t)c.tx_1khz * 6 / 5;
-	path.tx_amp = (int16_t)(amp > 32000 ? 32000 : amp < -32000 ? -32000 : amp);
-	path.tx_invert = c.tx_invert;
+	// The scale is the calibration's when it has one (the bench's, else the board's best value), the baseband's own
+	// otherwise; a negative one is the other polarity
+	int32_t k = c.tx_1khz;
+	bool inv = c.tx_invert;
+	if (k < 0) {
+		k = -k;
+		inv = !inv;
+	}
+	if (board.baseband != NULL && board.baseband->tx_start != NULL) {
+		tx_path = *board.baseband;
+		if (k != 0) {
+			tx_path.tx_counts_per_khz = (uint16_t)(k > 32000 ? 32000 : k);
+		}
+	}
+	tx_ok = air_softmodem_tx_fit(&dstar_air_profile, &tx_path) != 0;
+	path.tx = &tx_path;
+	path.tx_invert = inv;
 	path.rx_invert = c.rx_invert;
-	path.tx_hpf_hz = c.tx_hpf_hz;
-	path.rx_hpf_hz = c.rx_hpf_hz;
 	if (running) {
-		view.fault = path.tx_amp == 0 ? RDSTAR_NO_CAL : view.fault == RDSTAR_NO_CAL ? RDSTAR_OK : view.fault;
+		view.fault = !tx_ok ? RDSTAR_NO_CAL : view.fault == RDSTAR_NO_CAL ? RDSTAR_OK : view.fault;
 		dirty();
 	}
 }
@@ -703,8 +720,8 @@ bool radio_dstar_start(uint16_t number, const channel_t *ch, uint32_t now_ms)
 		dirty();
 		return false;
 	}
-	if (path.tx_amp == 0) {
-		view.fault = RDSTAR_NO_CAL;	// receive still runs: only transmit needs the scale
+	if (!tx_ok) {
+		view.fault = RDSTAR_NO_CAL;	// receive still runs: only transmit needs the path
 	}
 	codec_take();
 	rx_queue_reset();
@@ -780,8 +797,8 @@ uint8_t radio_dstar_tx_check(void)
 	if (!running || eng == NULL || view.fault == RDSTAR_NO_PATH) {
 		return TXDENY_MODE;
 	}
-	if (path.tx_amp == 0) {
-		return TXDENY_REFUSED;		// no deviation scale: never guess at the deviation on air
+	if (!tx_ok) {
+		return TXDENY_REFUSED;		// no transmit path or scale: never guess at the deviation on air
 	}
 	if (view.no_call && test_kind == RDSTAR_TEST_OFF) {
 		return TXDENY_NO_CALL;
@@ -802,8 +819,8 @@ bool radio_dstar_tx_start(uint32_t now_ms)
 	tx_done_ms = tx_drain_ms = 0;
 	STORE(tx_tail, LOAD(tx_head));	// nothing left over from the last over
 	tx_kind = test_kind;
-	tx_rate = path.rate;
-	tx_amp_1khz = (int32_t)(path.tx_amp * 5 / 6) * test_level / 100;	// the 1 kHz scale
+	tx_rate = tx_path.tx_rate_hz;
+	tx_amp_1khz = (int32_t)tx_path.tx_counts_per_khz * test_level / 100;	// the 1 kHz scale
 	if (tx_rate == 0) {
 		return false;	// never seen (cal_reload sets a rate), but step_of divides by it
 	}
@@ -845,7 +862,7 @@ bool radio_dstar_tx_start(uint32_t now_ms)
 		test_sweep_dir = 1;
 		test_step = step_of(tx_kind == RDSTAR_TEST_SWEEP ? SWEEP_LO_HZ : test_hz);
 		if (tx_kind == RDSTAR_TEST_DOTS &&
-		    !dstar_gmsk_mod_init(&eng->u.tx.mod, path.rate, path.tx_amp, dots_bit, NULL)) {
+		    !dstar_gmsk_mod_open(&eng->u.tx.mod, &tx_path, dots_bit, NULL)) {
 			engine_rx();
 			rx_flat_on();
 			return false;

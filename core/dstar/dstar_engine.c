@@ -15,11 +15,6 @@ static void push_soft(void *ctx, int16_t soft, int16_t unit)
 	}
 }
 
-static uint16_t floor_hz(const dstar_path_t *p)
-{
-	return p->lfr_floor_hz ? p->lfr_floor_hz : 60u;
-}
-
 bool dstar_engine_rx_start(dstar_engine_t *e, const dstar_path_t *path, const dstar_rx_cb_t *cb)
 {
 	memset(e, 0, sizeof(*e));
@@ -28,7 +23,6 @@ bool dstar_engine_rx_start(dstar_engine_t *e, const dstar_path_t *path, const ds
 		return false;
 	}
 	e->u.rx.dm.invert = path->rx_invert;
-	dstar_lfr_init(&e->u.rx.dm.lfr, path->rate, path->rx_hpf_hz, floor_hz(path));
 	dstar_rx_init(&e->u.rx.fr, cb);
 	e->mode = DSTAR_ENGINE_RX;
 	return true;
@@ -69,10 +63,9 @@ bool dstar_engine_tx_start(dstar_engine_t *e, const dstar_path_t *path, const ds
 	} else {
 		dstar_tx_init(&e->u.tx.fr, h, msg, preamble_bits, silence_until_stop, e);
 	}
-	if (!dstar_gmsk_mod_init(&e->u.tx.mod, path->rate, path->tx_amp, pull_bit, e)) {
+	if (path->tx == NULL || !dstar_gmsk_mod_open(&e->u.tx.mod, path->tx, pull_bit, e)) {
 		return false;
 	}
-	dstar_lfr_init(&e->u.tx.mod.lfr, path->rate, path->tx_hpf_hz, floor_hz(path));
 	e->mode = DSTAR_ENGINE_TX;
 	return true;
 }

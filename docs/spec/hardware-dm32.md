@@ -1320,8 +1320,9 @@ through `hal_audio_tap_t.flat_knob`, taken at the next `fm_tx_inject`, receive t
 
 **Calibration** (`flat_cal`, replaced at run time by `set_flat_cal`): `tx_1khz` 1250, a guess from the prompt FIFO route
 (PCM 2750 gave 2.2 kHz on the 1200 Hz tone at 25 kHz, 9.1, with pre-emphasis in that route); no inversion either way;
-no high-pass to compensate either way (the 290 Hz another project measured was the prompt FIFO's: changing 0x7E,
-0x302E to 0x3006, didn't remove it); `tx_latency_ms` 64 (the half playing and the half filled).
+no high-pass either way (the 290 Hz another project measured was the prompt FIFO's: changing 0x7E, 0x302E to 0x3006,
+didn't remove it; a corner the bench measures goes in `board.baseband`'s `tx_hp_dhz`, `dm32_copy` in radio_dm32.c,
+where the soft modem undoes it); `tx_latency_ms` 64 (the half playing and the half filled).
 
 **Unverified on the radio** (each needs the SDR bench, [dstar-modem.md](dstar-modem.md) 1.4, 7):
 
@@ -1330,10 +1331,10 @@ no high-pass to compensate either way (the 290 Hz another project measured was t
 | The TX RAM route reaches the modulator | documented as an FM transmit source; another project's 4FSK went through it, on which radio not known | none: a tone through `pull` on the SDR |
 | Which half to fill | FM_ADDR_SW "names the half": in use, or wanted? | `tx_half`; `tx_misses` counts requests naming neither |
 | The order of the first two halves after b0 sets | unknown; both are primed, so at worst the first 64 ms swap halves (inside D-STAR's 133 ms preamble) | none |
-| The transmit frequency response with 0x2B = 0xC007 and b6, b4 clear | the prompt FIFO route kept a 290 Hz high-pass; this route is unmeasured | `rf_tx_2b`, `tx_bw_clr`, then `tx_hpf_hz` |
+| The transmit frequency response with 0x2B = 0xC007 and b6, b4 clear | the prompt FIFO route kept a 290 Hz high-pass; this route is unmeasured | `rf_tx_2b`, `tx_bw_clr`; a corner left goes in `dm32_copy`'s `tx_hp_dhz` |
 | The deviation scale (`tx_1khz`) | a guess from another route | `set_flat_cal` |
 | FM_DEV_COEF's TX coefficient and limiter on the TX RAM route | the limiter doesn't cap ring play ([modem-hrc7000.md](modem-hrc7000.md) 8.4); for the TX RAM unknown | `dev_coef` |
-| The receive response with 0x2B = 0x0700 and b6 clear | bits 10:8 by the BK4819 layout; the FD6818 has no datasheet | `rf_rx_2b`, `rx_bw_clr`, then `rx_hpf_hz` |
+| The receive response with 0x2B = 0x0700 and b6 clear | bits 10:8 by the BK4819 layout; the FD6818 has no datasheet | `rf_rx_2b`, `rx_bw_clr` |
 | The RX RAM copy with FM playback (b6) off | APRS has always run it with b6 following the squelch | `fm_play`; `rx_halves` stops counting if it stops |
 | The speaker with 0x2F = 0 and b6 off plays only the CPU's PCM | the codec line out carries the prompt FIFO; FM leaking through is not ruled out | `fm_play` |
 | Polarity each way, on each RF set-up | RF_MODE b15 (RX IQ invert) is set on set-up A and clear on B (8.10); whether the RX RAM copy and the modulator follow it is unknown | `set_flat_cal` (`rx_invert`, `tx_invert`); the D-STAR receiver finds the polarity from the sync either way |

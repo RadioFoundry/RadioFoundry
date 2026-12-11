@@ -43,13 +43,13 @@ typedef enum {
 typedef void (*audio_tap_pull_t)(int16_t *pcm, uint16_t n);
 
 // The flat paths' calibration (AUDIO_TAP_FM_TX_FLAT / AUDIO_TAP_FM_RX_RAW): what a data modem with its own waveform
-// needs to know about them. The board's best values; the core's settings may override each (0 / false = keep)
+// needs to know about them. The board's best values; the core's settings may override each (0 / false = keep). A
+// high-pass in a path is not here: the board describes it in its hal_baseband_t (tx_hp_dhz), where the soft modem
+// undoes it
 typedef struct {
 	int16_t tx_1khz;	// the sample value (flat TX) that deviates the carrier 1 kHz; 0 = unknown
 	bool tx_invert;		// a positive sample lowers the carrier frequency
 	bool rx_invert;		// a higher carrier frequency gives a negative sample
-	uint16_t tx_hpf_hz;	// a first-order high-pass the TX path keeps, 0 = flat to DC
-	uint16_t rx_hpf_hz;	// and the RX path
 	// From a sample pulled to it on air (buffers the board holds): the core keys this much longer after the last one
 	uint16_t tx_latency_ms;
 } audio_tap_flat_cal_t;

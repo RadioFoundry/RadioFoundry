@@ -135,7 +135,7 @@ AIR_PROFILES = {
 }
 DSTAR = 0x2A                        # D-STAR: calibration, test signals, UR, station (docs/spec/debuglink.md 3.32)
 DSTAR_OP_CAL, DSTAR_OP_TEST, DSTAR_OP_UR, DSTAR_OP_STATION, DSTAR_OP_KNOB, DSTAR_OP_RESET = range(6)
-DSTAR_CAL = {"tx_1khz": 0, "tx_invert": 1, "rx_invert": 2, "tx_hpf": 3, "rx_hpf": 4}
+DSTAR_CAL = {"tx_1khz": 0, "tx_invert": 1, "rx_invert": 2}
 DSTAR_TESTS = {"off": 0, "tone": 1, "sweep": 2, "square": 3, "dots": 4, "silent": 5}
 DSTAR_UR = {"channel": 0, "cq": 1, "reply": 2, "link": 3, "unlink": 4, "echo": 5, "info": 6}
 DSTAR_STATION = {"my": 0, "suffix": 1, "msg": 2}

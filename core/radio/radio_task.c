@@ -52,7 +52,7 @@
 // A board whose deepest radio task chain needs more (tools/stack_check.py) passes its own RADIO_TASK_STACK
 #ifndef RADIO_TASK_STACK
 #if CONFIG_DMR && CONFIG_DSTAR
-#define RADIO_TASK_STACK	780	// words: as below, 4 more for D-STAR's 40 bytes in settings_t (2784 B + margin)
+#define RADIO_TASK_STACK	780	// words: as below, 4 more for D-STAR's 36 bytes in settings_t (2784 B + margin)
 #elif CONFIG_DMR
 #define RADIO_TASK_STACK	776	// words: the DMR call stack and the AMBE FEC run here (the deepest maximal build: 2744 B + margin)
 #else

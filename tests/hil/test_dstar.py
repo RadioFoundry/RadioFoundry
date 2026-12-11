@@ -43,16 +43,16 @@ def test_dstar_view(radio):
 @pytest.mark.feature("dstar")
 def test_dstar_cal_roundtrip(radio):
     v = dstar_view(radio)
-    was = int(v["dstar.set_tx_hpf"])
+    was = int(v["dstar.set_tx_1khz"])
     try:
-        radio.link.dstar_cal("tx_hpf", 123)
-        v = radio.wait_for(lambda x: x.get("dstar.set_tx_hpf") == "123", 3.0, sections=("dstar",),
-                           what="the stored high-pass")
-        radio.link.dstar_cal("tx_hpf", -1)
-        v = radio.wait_for(lambda x: x.get("dstar.set_tx_hpf") == "-1", 3.0, sections=("dstar",),
-                           what="the board's high-pass again")
+        radio.link.dstar_cal("tx_1khz", 1234)
+        v = radio.wait_for(lambda x: x.get("dstar.set_tx_1khz") == "1234", 3.0, sections=("dstar",),
+                           what="the stored scale")
+        radio.link.dstar_cal("tx_1khz", 0)
+        v = radio.wait_for(lambda x: x.get("dstar.set_tx_1khz") == "0", 3.0, sections=("dstar",),
+                           what="the board's scale again")
     finally:
-        radio.link.dstar_cal("tx_hpf", was)
+        radio.link.dstar_cal("tx_1khz", was)
 
 
 @pytest.mark.feature("dstar", owner="a person keys a D-STAR radio when asked")

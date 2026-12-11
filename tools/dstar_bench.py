@@ -17,7 +17,7 @@ so the session leaves the numbers, not just a pass.
         capture says the transmit polarity; deviation and the radio's counters recorded
     tools/dstar_bench.py analyze CAPTURE.cs8 --kind tone|square|dots|over --offset HZ [--hz F] [--level PCT]
         one capture again, offline (numpy only)
-    tools/dstar_bench.py cal tx_1khz 9000 | tx_invert 1 | rx_invert -1 | tx_hpf 290 | rx_hpf 0
+    tools/dstar_bench.py cal tx_1khz 9000 | tx_invert 1 | rx_invert -1
         set the calibration (stored on the radio; -1 = the board's own)
 
 Nothing keys without --allow-rf (AGENTS.md rule 8). The radio must be on a D-STAR channel (or the test signals
@@ -256,7 +256,8 @@ def cmd_txpath(a):
             rec["tx_1khz_new"] = round(tx_1khz * (1000.0 * LEVEL / 100.0) / k)
         print("first-order high-pass fitted: fc %.0f Hz, flat deviation %.0f Hz at %d %% of the scale" % (fc, k, LEVEL))
         if "tx_1khz_new" in rec:
-            print("set: tools/dstar_bench.py cal tx_1khz %d   and   cal tx_hpf %d" % (rec["tx_1khz_new"], round(fc)))
+            print("set: tools/dstar_bench.py cal tx_1khz %d   and, if over about 30 Hz, the board's hal_baseband_t "
+                  "tx_hp_dhz %d (a rebuild)" % (rec["tx_1khz_new"], round(fc * 10)))
     path = keyed_capture(link, a, "square_100", KEY_S, "square", 100)
     rec["square"] = analyze(path, "square", offset, 100)
     print("square 100 Hz: high-pass from the droop %s Hz" % (
@@ -419,7 +420,7 @@ def main():
     p.add_argument("--seconds", type=int, default=120)
     p.add_argument("--out", default=os.path.join(os.environ.get("TMPDIR", "/tmp"), "dstar-bench"))
     p = sub.add_parser("cal")
-    p.add_argument("field", choices=["tx_1khz", "tx_invert", "rx_invert", "tx_hpf", "rx_hpf"])
+    p.add_argument("field", choices=["tx_1khz", "tx_invert", "rx_invert"])
     p.add_argument("value", type=int)
     p = sub.add_parser("analyze")
     p.add_argument("capture")

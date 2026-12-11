@@ -3,127 +3,69 @@
 // GMSK for D-STAR DV (dstar_gmsk.h)
 #include <string.h>
 #include "dstar/dstar_gmsk.h"
-
-// The GMSK frequency pulse (a one-bit rectangle through the BT = 0.5 Gaussian filter) from 1.5 bits before a bit's
-// middle to 1.5 bits after, 64 points a bit and both ends, interpolated between points; a long run of one value sums
-// to 32767 within 3. tools/dstar_ref.py pulse makes it; dstarModemTest checks it against libm's erf. Past 1.5 bits the
-// pulse is under 1e-4 of its peak, so three bits make every sample
-static const int16_t pulse[193] = {
-	3, 3, 4, 5, 7, 8, 10, 13, 16, 19, 24, 29, 36, 43, 52, 63,
-	76, 92, 110, 131, 155, 184, 217, 256, 301, 352, 411, 477, 554, 640, 737, 847,
-	970, 1107, 1260, 1430, 1618, 1825, 2053, 2302, 2573, 2868, 3188, 3533, 3904, 4302, 4728, 5180,
-	5660, 6168, 6703, 7264, 7852, 8464, 9100, 9759, 10438, 11137, 11853, 12584, 13328, 14082, 14844, 15611,
-	16381, 17150, 17917, 18678, 19431, 20174, 20903, 21617, 22312, 22988, 23643, 24274, 24880, 25459, 26012, 26536,
-	27030, 27495, 27930, 28334, 28707, 29050, 29361, 29643, 29893, 30113, 30304, 30464, 30595, 30697, 30769, 30813,
-	30827, 30813, 30769, 30697, 30595, 30464, 30304, 30113, 29893, 29643, 29361, 29050, 28707, 28334, 27930, 27495,
-	27030, 26536, 26012, 25459, 24880, 24274, 23643, 22988, 22312, 21617, 20903, 20174, 19431, 18678, 17917, 17150,
-	16381, 15611, 14844, 14082, 13328, 12584, 11853, 11137, 10438, 9759, 9100, 8464, 7852, 7264, 6703, 6168,
-	5660, 5180, 4728, 4302, 3904, 3533, 3188, 2868, 2573, 2302, 2053, 1825, 1618, 1430, 1260, 1107,
-	970, 847, 737, 640, 554, 477, 411, 352, 301, 256, 217, 184, 155, 131, 110, 92,
-	76, 63, 52, 43, 36, 29, 24, 19, 16, 13, 10, 8, 7, 5, 4, 3,
-	3,
-};
+#include "dstar/dstar_air.h"
 
 static int16_t sat16(int32_t v)
 {
 	return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
 }
 
-// --- low-frequency restorer ---
-
-// 2 pi x 65536
-#define TWO_PI_Q16		411775u
-
-void dstar_lfr_init(dstar_lfr_t *f, uint32_t rate, uint16_t fc_hz, uint16_t ff_hz)
-{
-	memset(f, 0, sizeof(*f));
-	if (fc_hz == 0 || rate == 0 || ff_hz >= fc_hz) {
-		return;
-	}
-	f->kc = (int32_t)(((uint64_t)TWO_PI_Q16 * (uint32_t)(fc_hz - ff_hz)) / rate);
-	f->kf = (int32_t)(((uint64_t)TWO_PI_Q16 * ff_hz) / rate);
-}
-
-// y = x + v, v' = -wf v + (wc - wf) x: the shelf as a wire plus a leaky integrator, which needs no tan() for its
-// coefficients and is exact enough while fc is far below the sample rate (a few hundred Hz at 8 kHz)
-int16_t dstar_lfr(dstar_lfr_t *f, int32_t x)
-{
-	if (f->kc == 0) {
-		return sat16(x);
-	}
-	f->v += (int64_t)x * f->kc - ((f->v * f->kf) >> 16);
-	return sat16(x + (int32_t)(f->v >> 16));
-}
-
 // --- modulator ---
+
+// The next symbol for the transmitter: a bit as its dibit (dstar_air.h: 1 is 01, +3, a positive deviation; 0 is 11),
+// and once the bits have run out the transmitter's tail of nothing, then none (-1)
+static int next_dibit(dstar_gmsk_mod_t *m)
+{
+	int b = m->tail == 0 && m->pull ? m->pull(m->ctx) : -1;
+	if (b >= 0) {
+		m->bits++;
+		return b ? 1 : 3;
+	}
+	if (m->tail == 0) {
+		m->tail = (uint8_t)(air_softmodem_tx_tail(&m->tx) + 1u);
+	}
+	return --m->tail ? AIR_SOFTMODEM_TX_NONE : -1;
+}
+
+bool dstar_gmsk_mod_open(dstar_gmsk_mod_t *m, const hal_baseband_t *bb, dstar_bit_pull_t pull, void *ctx)
+{
+	memset(m, 0, sizeof(*m));
+	if (!air_softmodem_tx_open(&m->tx, &dstar_air_profile, bb)) {
+		return false;
+	}
+	m->pull = pull;
+	m->ctx = ctx;
+	return true;
+}
+
+// The transmitter gives each symbol's samples at once (1 or 2 at 8 kHz, up to 10): what doesn't fit in out waits in
+// pend for the next call
+size_t dstar_gmsk_mod(dstar_gmsk_mod_t *m, int16_t *out, size_t max)
+{
+	size_t n = 0;
+	while (n < max) {
+		if (m->pend_at == m->pend_n) {
+			int d = m->done ? -1 : next_dibit(m);
+			if (d < 0) {
+				m->done = true;
+				break;
+			}
+			m->pend_n = air_softmodem_tx_sym(&m->tx, (uint8_t)d, m->pend);
+			m->pend_at = 0;
+			continue;
+		}
+		out[n++] = m->pend[m->pend_at++];
+	}
+	m->samples += (uint32_t)n;
+	return n;
+}
+
+// --- demodulator ---
 
 static uint32_t bit_step(uint32_t rate)
 {
 	return (uint32_t)(((uint64_t)DSTAR_BAUD << 32) / rate);
 }
-
-static int8_t next_sym(dstar_gmsk_mod_t *m)
-{
-	int b = m->pull ? m->pull(m->ctx) : -1;
-	if (b < 0) {
-		m->tail++;
-		return 0;
-	}
-	m->bits++;
-	return b ? 1 : -1;
-}
-
-bool dstar_gmsk_mod_init(dstar_gmsk_mod_t *m, uint32_t rate, int16_t amp, dstar_bit_pull_t pull, void *ctx)
-{
-	memset(m, 0, sizeof(*m));
-	if (rate < DSTAR_RATE_MIN || rate > DSTAR_RATE_MAX) {
-		return false;
-	}
-	m->step = bit_step(rate);
-	m->amp = amp;
-	m->pull = pull;
-	m->ctx = ctx;
-	// Nothing before the first bit; the first bit current and the second next
-	m->sym[1] = next_sym(m);
-	m->sym[2] = next_sym(m);
-	return true;
-}
-
-void dstar_gmsk_mod_trim(dstar_gmsk_mod_t *m, int32_t ppm)
-{
-	m->step = (uint32_t)((int64_t)m->step + ((int64_t)m->step * ppm) / 1000000);
-}
-
-size_t dstar_gmsk_mod(dstar_gmsk_mod_t *m, int16_t *out, size_t max)
-{
-	size_t n = 0;
-	// Done once the source has run dry and the last real bit's pulse is past: two bits after it went out of the
-	// current slot
-	while (n < max && m->tail < 3u) {
-		// The phase's top six bits pick the pulse point, the next 16 the way to the following one: the current bit
-		// is 64-128 into the table, the previous bit 128-192, the next 0-64. Without the interpolation the nearest
-		// point is up to 2.4 % of the deviation off
-		uint32_t i = m->phase >> 26, fr = (m->phase >> 10) & 0xFFFFu;
-		int32_t y = 0;
-		for (int b = 0; b < 3; b++) {
-			uint32_t at = i + 128u - 64u * (uint32_t)b;
-			int32_t p = pulse[at] + (int32_t)((((int32_t)pulse[at + 1u] - pulse[at]) * (int32_t)fr) >> 16);
-			y += m->sym[b] * p;
-		}
-		out[n++] = dstar_lfr(&m->lfr, (int32_t)(((int64_t)y * m->amp) >> 15));
-		m->samples++;
-		uint32_t was = m->phase;
-		m->phase += m->step;
-		if (m->phase < was) {
-			m->sym[0] = m->sym[1];
-			m->sym[1] = m->sym[2];
-			m->sym[2] = m->tail ? (m->tail++, (int8_t)0) : next_sym(m);
-		}
-	}
-	return n;
-}
-
-// --- demodulator ---
 
 #define PHASE_HALF		0x80000000u
 // The loops. Phase: a crossing's distance from the expected bit boundary, times 2^-PH_SHIFT, comes off the phase:
@@ -212,7 +154,7 @@ void dstar_gmsk_demod(dstar_gmsk_demod_t *d, const int16_t *s, size_t n)
 		return;
 	}
 	for (size_t k = 0; k < n; k++) {
-		int32_t x = dstar_lfr(&d->lfr, s[k]);
+		int32_t x = s[k];
 		d->box_sum += x - d->box[d->box_pos];
 		d->box[d->box_pos] = x;
 		d->box_pos = (uint8_t)((d->box_pos + 1u) % d->box_n);

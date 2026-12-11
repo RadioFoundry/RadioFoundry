@@ -17,7 +17,6 @@ older English translation's appendix figures) and nothing else. It is deliberate
 
     tools/dstar_ref.py vectors > tests/vectors/dstar.txt     write the vectors the host test reads
     tools/dstar_ref.py --self-test                           check the reference against itself and the CRC catalog
-    tools/dstar_ref.py pulse                                 the GMSK pulse table of core/dstar/dstar_gmsk.c
 """
 import sys
 
@@ -152,17 +151,6 @@ VECTORS = [
 ]
 
 
-def gmsk_pulse(bt=0.5, per_bit=64, span=3):
-    """The frequency pulse of GMSK: a one-bit rectangle through a Gaussian filter of bandwidth BT / T, as the
-    deviation it adds at time t (in bits) from a bit's center, sampled every 1/per_bit bit over span bits, both
-    ends included (the modulator interpolates between neighbors), scaled so a long run of one value gives 32767."""
-    import math
-    sigma = math.sqrt(math.log(2)) / (2 * math.pi * bt)
-    def g(t):
-        return 0.5 * (math.erf((t + 0.5) / (math.sqrt(2) * sigma)) - math.erf((t - 0.5) / (math.sqrt(2) * sigma)))
-    return [round(32767 * g(-span / 2 + i / per_bit)) for i in range(span * per_bit + 1)]
-
-
 def hexs(b):
     return b.hex().upper()
 
@@ -230,10 +218,6 @@ def self_test():
 if __name__ == "__main__":
     if sys.argv[1:] == ["vectors"]:
         vectors()
-    elif sys.argv[1:] == ["pulse"]:
-        v = gmsk_pulse()
-        for i in range(0, len(v), 16):
-            print("\t" + " ".join("%d," % x for x in v[i:i + 16]))
     elif sys.argv[1:] == ["--self-test"]:
         sys.exit(self_test())
     else:

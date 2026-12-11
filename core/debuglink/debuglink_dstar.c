@@ -65,16 +65,17 @@ void debuglink_view_dstar(const radio_view_t *v, dl_text_t *t)
 	const audio_tap_flat_cal_t *c = tap != NULL && tap->flat_cal != NULL ? tap->flat_cal() : NULL;
 	if (c != NULL) {
 		dl_text(t, "dstar.board_tx_1khz=%d\ndstar.board_tx_invert=%u\ndstar.board_rx_invert=%u\n"
-			"dstar.board_tx_hpf_hz=%u\ndstar.board_rx_hpf_hz=%u\ndstar.board_tx_latency_ms=%u\n", c->tx_1khz,
-			c->tx_invert, c->rx_invert, c->tx_hpf_hz, c->rx_hpf_hz, c->tx_latency_ms);
+			"dstar.board_tx_latency_ms=%u\n", c->tx_1khz, c->tx_invert, c->rx_invert, c->tx_latency_ms);
+	}
+	// The transmit path's high-pass the soft modem's transmitter undoes, as the board describes it (0.1 Hz; 0 none)
+	if (board.baseband != NULL && board.baseband->tx_start != NULL) {
+		dl_text(t, "dstar.board_tx_hp_dhz=%u\n", (unsigned)board.baseband->tx_hp_dhz);
 	}
 	settings_t *st = settings_begin();
 	int16_t tx_1khz = st->flat_tx_1khz;
 	uint8_t flags = st->flat_flags;
-	uint16_t tx_hpf = st->flat_tx_hpf, rx_hpf = st->flat_rx_hpf;
 	settings_end(0);
-	dl_text(t, "dstar.set_tx_1khz=%d\ndstar.set_flags=%u\ndstar.set_tx_hpf=%d\ndstar.set_rx_hpf=%d\n", tx_1khz, flags,
-		tx_hpf == 0 ? -1 : (int)tx_hpf - 1, rx_hpf == 0 ? -1 : (int)rx_hpf - 1);
+	dl_text(t, "dstar.set_tx_1khz=%d\ndstar.set_flags=%u\n", tx_1khz, flags);
 	for (uint8_t i = 0; tap != NULL && tap->flat_knob != NULL && i < tap->flat_knob_count && !t->full; i++) {
 		const char *name = NULL;
 		int32_t val = 0;
@@ -113,18 +114,6 @@ static uint8_t set_cal(uint8_t field, int32_t val)
 		}
 		break;
 	}
-	case DL_DSTAR_CAL_TX_HPF:
-	case DL_DSTAR_CAL_RX_HPF:
-		if (val < -1 || val > 2000) {
-			st = DL_ST_BAD_ARG;
-			break;
-		}
-		if (field == DL_DSTAR_CAL_TX_HPF) {
-			s->flat_tx_hpf = (uint16_t)(val + 1);	// -1: the board's (stored 0)
-		} else {
-			s->flat_rx_hpf = (uint16_t)(val + 1);
-		}
-		break;
 	default:
 		st = DL_ST_BAD_ARG;
 		break;

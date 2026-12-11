@@ -33,11 +33,13 @@ The modem is audio. A board carries it through two taps of `hal/hal_audio_tap.h`
 | Receive | `AUDIO_TAP_FM_RX_RAW` | the discriminator's output before de-emphasis and the voice filter, squelch open (the demodulator works below squelch) |
 
 8 kHz, 16-bit samples each way are enough (2.6). Higher rates work and help a little (`DSTAR_RATE_MAX` 96 kHz). The
-board also gives its path's calibration (`dstar_path_t`, 5.2): the sample value for 1200 Hz, the polarity each way, and
-any high-pass it can't switch off.
+board also gives its path's calibration (`dstar_path_t`, 5.2): the scale, the polarity each way. It describes its
+transmit path in its `hal_baseband_t` (`board.baseband`'s transmit half: rate, scale, band), which D-STAR's modulator
+is made for (2.2).
 
-A path that keeps a first-order high-pass (a coupling capacitor, a voice filter without a bypass) is usable through
-the restorer (2.4) at a cost of about 2 dB; without it a 300 Hz high-pass leaves an error floor near 2 % (2.6).
+A path that keeps a first-order high-pass (a coupling capacitor, a voice filter without a bypass) leaves an error
+floor near 2 % at 300 Hz (2.6). The board describes it in its `hal_baseband_t` (`tx_hp_dhz`, `rx_hp_hz`) and the soft
+modem undoes it, as for every mode on the soft modem (2.4).
 
 ### 1.2 On an HR_C7000 with a separate FM RF chip
 
@@ -194,17 +196,21 @@ the next modes on the flat paths share.
 ### 2.2 Modulator
 
 Each bit adds the GMSK frequency pulse, a one-bit rectangle through a Gaussian filter of bandwidth 0.5 x 4800 Hz
-(sigma = sqrt(ln 2) / (2 pi BT) = 0.265 bit). The pulse is a 193-point table over three bits (beyond 1.5 bits from its
-middle it is under 1e-4 of its peak), interpolated linearly; `tools/dstar_ref.py pulse` makes it and the host test checks
-the output against the definition to 0.2 % of full deviation. A long run sums to the full value; an isolated bit peaks
-at 0.88 of it. The modulator pulls bits from the framer and writes samples at the path's rate, through the restorer
-when the board set one.
+(sigma = sqrt(ln 2) / (2 pi BT) = 0.265 bit). A long run sums to the full value; an isolated bit peaks at 0.88 of it.
+
+The modulator is the soft modem's transmitter ([air-interface.md](air-interface.md) 6.2) on D-STAR's profile (2.7),
+opened on the board's transmit path (`dstar_path_t.tx`, a `hal_baseband_t`): the pulse is its 41-tap table
+(`tools/air_pulses.py`, two bits each side; past 1.5 bits it is 0), built at 5 or 10 samples a bit and, on a path
+whose rate is not a whole number of samples a bit, every 2nd to 5th sample taken (8 kHz: 5 a bit, every third), so
+each sample is the waveform at its own instant. The path's high-pass corner (`tx_hp_dhz`) is undone on the bit levels
+there. `dstar_gmsk_mod` maps bits to the transmitter's symbols (1 is dibit 01, +, a positive deviation) and hands out
+its samples as a board's pull asks for them. The host test checks the output at 48 and 8 kHz against the definition
+to 0.1 % of full deviation.
 
 ### 2.3 Demodulator
 
 | Stage | What | Why |
 |---|---|---|
-| Restorer | the receive path's high-pass undone (2.4), when the board set one | |
 | Pre-filter | a boxcar of half a bit at rates of 16 kHz and up | at 8 kHz the radio's own audio filter has done it |
 | DC | searching: the plain average of the input over about 16 bits. Locked: decision-directed, 1/64 of each bit's error | a frequency offset is a DC. A decision-directed loop can't start from a large offset (with every decision a 1 its error averages zero); the preamble and scrambled data are balanced, but the voice frames aren't scrambled, so once locked the decisions take over |
 | Bit clock | the zero crossings, located between samples by interpolation; their distance from the expected bit edge corrects the phase (1/4 searching, 1/16 locked) and, while locked only, the rate (1/16384, +-1000 ppm) | an integrator fed noise between transmissions walks to its limit. The phase is never clamped to the bit: clamping dropped the corrections on one side of each edge and the rate settled 500 ppm off |
@@ -214,13 +220,14 @@ when the board set one.
 Crossings slower than a quarter of a transition's slope are ignored (noise wandering near zero). The deframer tells
 the demodulator when it locks; the loops slow down then.
 
-### 2.4 Low-frequency restorer
+### 2.4 A path's high-pass
 
-H(s) = (s + 2 pi fc) / (s + 2 pi ff): unity above fc, a gain of fc / ff at DC. After a first-order high-pass at fc the
-pair is a high-pass at ff. Built as the input plus a leaky integrator, which needs no `tan()` for its coefficients and
-is exact enough while fc is far below the sample rate. The floor costs headroom: 60 Hz (the default) under a 290 Hz
-high-pass is 4.8 times at DC, which the route has: 1200 Hz is a quarter of the 5.1 kHz the ring play route reached. The lower the
-floor, the less wander is left for the demodulator's DC loop.
+A board describes a first-order high-pass in its paths in its `hal_baseband_t` ([air-interface.md](air-interface.md)
+6): `tx_hp_dhz` (with `tx_hp_hold_dhz`, the undo's leak) on transmit, `rx_hp_hz` on receive. The soft modem undoes
+them for every mode on it: transmit on the symbol levels (D-STAR's modulator is its transmitter, 2.2), receive on the
+samples (`air_softmodem_rx_path`). D-STAR keeps no undo of its own: its own demodulator (2.3) gets none, so a path with
+a receive high-pass is for D-STAR's receive on the soft modem (2.7), which `dstarModemTest` runs through a 150 Hz
+high-pass bit for bit (at 8 kHz the receive undo takes corners up to about 160 Hz). No board sets a corner yet.
 
 ### 2.5 Polarity
 
@@ -231,24 +238,25 @@ pattern in either polarity and decodes the rest that way; `rx_invert` only saves
 
 `dstarModemTest --sweep`: the transmitter's bits through the modulator at 48 kHz (or at 8 kHz and interpolated, as on a
 radio), an FM modulator, white noise at Eb/N0, a 12.5 kHz channel filter, a discriminator, a 3.4 kHz audio filter and
-8 kHz samples into the demodulator and deframer. BER is over the 72-bit voice frames of transmissions the deframer
-locked to by their header (4 x 500 frames a point); in brackets the headers decoded of 4.
+8 kHz samples into the demodulator and deframer; a clock error resamples the transmitter's audio. BER is over the
+72-bit voice frames of transmissions the deframer locked to by their header (4 x 500 frames a point); in brackets the
+headers decoded of 4.
 
 | Path | 8 dB | 10 dB | 11 dB | 12 dB | 13 dB | 14 dB | 16 dB | 18 dB |
 |---|---|---|---|---|---|---|---|---|
-| Clean | 4.8e-2 (2/4) | 1.3e-2 (4/4) | 5.2e-3 | 1.8e-3 | 5.5e-4 | 1.6e-4 | 6.9e-6 | 0 |
-| +700 Hz carrier offset | (0/4) | 1.3e-2 (4/4) | 5.6e-3 | 2.2e-3 | 6.3e-4 | 1.9e-4 | 0 | 0 |
-| +500 ppm bit clock | 5.1e-2 (1/4) | 1.3e-2 (3/4) | 5.4e-3 (3/4) | 2.0e-3 | 6.1e-4 | 1.5e-4 | 0 | 0 |
-| Modulator at 8 kHz | 6.0e-2 (1/4) | 2.0e-2 (4/4) | 1.0e-2 | 4.4e-3 | 1.8e-3 | 7.6e-4 | 5.6e-5 | 6.9e-6 |
-| TX high-pass 290 Hz | (0/4) | 9.1e-2 (2/4) | 5.6e-2 (2/4) | 4.3e-2 (3/4) | 3.5e-2 | 2.9e-2 | 2.0e-2 | 1.4e-2 |
-| TX high-pass 290 Hz, restored | 6.2e-2 (1/4) | 2.2e-2 (4/4) | 1.2e-2 | 6.7e-3 | 3.7e-3 | 2.1e-3 | 6.8e-4 | 3.1e-4 |
-| RX high-pass 300 Hz | (0/4) | 6.8e-2 (1/4) | 5.3e-2 (3/4) | 4.3e-2 (3/4) | 3.5e-2 (3/4) | 2.8e-2 (3/4) | 1.9e-2 (3/4) | 1.4e-2 (3/4) |
-| RX high-pass 300 Hz, restored | 6.3e-2 (1/4) | 2.3e-2 (2/4) | 1.3e-2 | 7.0e-3 | 3.7e-3 | 1.9e-3 | 6.3e-4 | 2.6e-4 |
+| Clean | (0/4) | 1.4e-2 | 6.0e-3 | 2.2e-3 | 6.9e-4 | 2.4e-4 | 6.9e-6 | 0 |
+| +700 Hz carrier offset | (0/4) | 1.4e-2 | 5.7e-3 | 2.3e-3 | 6.7e-4 | 1.7e-4 | 0 | 0 |
+| +500 ppm bit clock | (0/4) | 1.3e-2 | 5.4e-3 | 1.9e-3 | 7.4e-4 | 2.1e-4 | 6.9e-6 | 0 |
+| Modulator at 8 kHz | (0/4) | 1.9e-2 | 9.6e-3 | 4.3e-3 | 1.9e-3 | 6.9e-4 | 6.3e-5 | 0 |
+| TX high-pass 290 Hz | (0/4) | 7.0e-2 (2/4) | 5.5e-2 (3/4) | 4.3e-2 | 3.5e-2 | 2.9e-2 | 2.0e-2 | 1.5e-2 |
+| TX high-pass 290 Hz, undone by the transmitter | 4.0e-2 (3/4) | 9.1e-3 | 3.6e-3 | 1.3e-3 | 4.1e-4 | 1.5e-4 | 2.1e-5 | 0 |
+| RX high-pass 300 Hz | (0/4) | 7.0e-2 (1/4) | 5.4e-2 (3/4) | 4.3e-2 (3/4) | 3.5e-2 (3/4) | 2.8e-2 (3/4) | 2.0e-2 | 1.5e-2 |
 
 Unmarked cells decoded 4 of 4 headers. The voice frames, with their own FEC, stay clean to about 2e-2. Offset and clock error
-cost under 0.3 dB; the 8 kHz modulator (held samples and an interpolation filter, as a radio's DAC does) about 1 dB; a
-restored high-pass about 2 dB and a floor near 3e-4 at a 60 Hz restorer floor. The host test asserts margins under
-these at 14 dB.
+cost under 0.3 dB; the 8 kHz modulator (held samples and an interpolation filter, as a radio's DAC does) about 1 dB. A
+first-order high-pass in either path leaves a floor near 1.5e-2; on transmit the soft modem's transmitter undoes it
+from the path's `hal_baseband_t` (2.4) and the floor goes (the row a little better than the clean one is within the
+sweep's spread). The host test asserts margins under these at 14 dB.
 
 ### 2.7 As an air interface profile
 
@@ -371,11 +379,9 @@ side at a time: receive and transmit share their state.
 
 | Field | Meaning |
 |---|---|
-| `rate` | sample rate both ways |
-| `tx_amp` | the sample value for +1200 Hz |
+| `rate` | the receive samples' rate |
 | `tx_invert`, `rx_invert` | the paths' polarity |
-| `tx_hpf_hz`, `rx_hpf_hz` | a first-order high-pass to restore in each path, 0 when flat |
-| `lfr_floor_hz` | the restorers' floor (default 60 Hz) |
+| `tx` | the transmit path, a `hal_baseband_t` (the board's `board.baseband`, the bench's scale over its `tx_counts_per_khz`): the modulator is made for it (2.2); D-STAR's transmit is refused when the profile doesn't fit it |
 
 ### 5.3 In the radio core
 
@@ -387,7 +393,7 @@ narrow FM without sub-audio and hands it over.
 | Receive | `fm_rx_flat_start` after `rx()`; the radio task reads the board's ring every poll (25 ms) into `dstar_engine_rx`. A header, or a late entry the deframer confirmed, is the squelch (`RS_RX`); the end pattern or a lost carrier closes it. Voice frames go into a ring of 16; the audio task decodes one per 20 ms block once four are queued (the halves come every 32 ms, the poll every 25 ms, so up to 57 ms can pass between deliveries) |
 | Transmit | PTT keys as FM (`tx()`), then `fm_tx_inject(pull, AUDIO_TAP_FLAT)`: the board's interrupt pulls samples from `dstar_engine_tx`, whose voice source is a ring of 16 frames the audio task encodes into from the microphone. A frame the encoder hasn't made yet goes out as the silence frame. 640 bits of preamble (133 ms) cover the key-up: a board whose FM transmit keys without waiting for its synthesizer and PA has a carrier still moving then (the first board on the Pluto: up to +770 Hz for the first 80-100 ms, and power climbing for 100-200 ms from 15-30 dB under its level). With the 128 bits sent before, the frame sync and half the header went out inside that; our decoder read them, an MMDVM hotspot did not, and ran the overs as late entries with the last header it had heard (PR #809). PTT release lets the ring play out, then the end pattern; the core unkeys `tx_latency_ms` (the board's buffers) after the last sample, or `RADIO_DSTAR_DRAIN_MS` plus that after the release if the board stops pulling. PTT pressed again before the end cuts the over (no end pattern) and starts from receive |
 | The header | flag 1 via a repeater from the channel; RPT2, RPT1 from the channel (blank: `DIRECT`, what other radios send on a simplex over); UR: a one-over gateway command, else a choice for now, else the channel's; MY and suffix: set on the radio, else the codeplug's record, else the radio name. PTT is refused without a MY (`TXDENY_NO_CALL`) |
-| The calibration | `dstar_path_t` from the board's `flat_cal`, with the settings' `flat_*` over it (the bench, [debuglink.md](debuglink.md) 3.32) |
+| The calibration | `dstar_path_t` from the board's `flat_cal` and `board.baseband`, with the settings' `flat_*` over them (the bench, [debuglink.md](debuglink.md) 3.32): `tx_1khz` sets the transmit path's `tx_counts_per_khz` (a negative one flips the polarity) |
 | The codec's RAM | its working memory from `hal_vocoder_t.lend` at the start (nothing is given back: the vocoder rebuilds its own state at its next call, and the radio core starts DMR only after D-STAR stopped), its state in the mode area |
 | Beeps | mixed into the D-STAR stream (`beep_mix`), as into DMR's |
 | Left out | Scans and dual watch skip D-STAR channels (a dwell is too short to start the engine and judge); APRS takes the receiver only off a D-STAR channel (one consumer of the ring), and a beacon stops D-STAR for its job; the hotspot stops it |
@@ -397,7 +403,7 @@ narrow FM without sub-audio and hands it over.
 | Test | Checks |
 |---|---|
 | `dstarTest` | the CRC, the scrambler sequence, header coding and the slow data blocks against `tests/vectors/dstar.txt`; the Viterbi decoder against random errors, bursts, erasures and noise; whole transmissions through the deframer: clean, inverted, late entry, a ruined header, errors, a lost carrier, a minute of noise, a fuzz loop |
-| `dstarModemTest` | the modulator against the Gaussian pulse; the restorer against a high-pass; the simulated link with noise, offset, clock error, inversion, an 8 kHz modulator and high-passed paths; the engine end to end at 8 kHz |
+| `dstarModemTest` | the modulator against the Gaussian pulse at 48 and 8 kHz, and the paths it refuses; the simulated link with noise, offset, clock error, inversion, an 8 kHz modulator and high-passed paths (a transmit corner undone by the transmitter); the engine end to end at 8 kHz; the soft modem's receiver on D-STAR's profile, flat and through a receive high-pass it undoes |
 | `tools/dstar_ref.py --self-test` | the reference against itself and the CRC catalogue; `run-dstar` fails when the vectors file differs from what it writes |
 | `radioDstarTest` | the radio core's part with the real engine, framing and codec on a fake board: whole overs out through the flat transmit interrupt and back through the receive ring (header, message, 150 frames decoded and played at the microphone's level), UR's lifetimes, no codec RAM, the radio's mic gain through its limiter (+6 dB doubles the peak and plays 6 dB louder; +24 dB stops at the ceiling), the bench's calibration (an inverted transmit path found by the receiver, PTT refused without a scale or a callsign), a test tone at the 1 kHz scale, the debug link's counter reset preempted by an audio block |
 | `tools/dstar_bench.py --self-test` | the bench script's analysis on made-up captures: a tone's deviation, a high-pass from a square wave's droop, our frame sync and its polarity |
@@ -418,7 +424,7 @@ short: into a dummy load, the SDR beside it, lowest power, a simplex amateur fre
    (CRC good settles 3.1), the polarity found, the frames and the end. Then the same with a message set, then a late
    entry (start listening mid-over).
 2. The transmit route: a sweep and a square wave through the TX RAM on the SDR: flatness, the high-pass if any
-   (`tx_hpf_hz`), the deviation scale (`tx_amp`).
+   (into the board's `hal_baseband_t`, `tx_hp_dhz`), the deviation scale (`tx_1khz`).
 3. Transmit to the SDR: our GMSK's eye and deviation (+-1.2 kHz), then to the Icom radio: the header and message shown
    on its screen, `tx_invert` if it decodes nothing.
 4. Through a repeater or hotspot (RPT1 / RPT2 set) once both directions decode.

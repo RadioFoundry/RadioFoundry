@@ -175,6 +175,7 @@ void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_t n, ui
 #define AIR_SOFTMODEM_TX_SPAN	32			// symbols of history at most (a power of two)
 #define AIR_SOFTMODEM_TX_LF	128			// symbols the low-end filter spans at most (a power of two)
 #define AIR_SOFTMODEM_TX_DEC_MAX	5		// the table's samples to one of the tap's, at most
+#define AIR_SOFTMODEM_TX_SPS_MAX	10		// samples one symbol gives, at most
 
 typedef struct {
 	union {

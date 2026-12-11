@@ -128,13 +128,12 @@ enum {
 	DL_DSTAR_OP_KNOB	= 4,	// index u8, value i32 -> none: a board knob (the view's dstar.knob.* names, in order)
 	DL_DSTAR_OP_RESET	= 5,	// none -> none: the voice path's counters zeroed
 };
-// DL_DSTAR_OP_CAL fields: -1 is the board's own value for the polarities and the high-passes
+// DL_DSTAR_OP_CAL fields: -1 is the board's own value for the polarities. A path's high-pass is the board's
+// description (hal_baseband_t), not a setting
 enum {
 	DL_DSTAR_CAL_TX_1KHZ	= 0,	// the sample value for 1 kHz deviation, 0 = the board's
 	DL_DSTAR_CAL_TX_INVERT	= 1,	// 0, 1 or -1
 	DL_DSTAR_CAL_RX_INVERT	= 2,
-	DL_DSTAR_CAL_TX_HPF	= 3,	// Hz, 0 = flat, -1
-	DL_DSTAR_CAL_RX_HPF	= 4,
 };
 enum { DL_DSTAR_ST_MY = 0, DL_DSTAR_ST_SUFFIX = 1, DL_DSTAR_ST_MSG = 2 };
 

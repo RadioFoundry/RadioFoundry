@@ -3,9 +3,9 @@
 // D-STAR DV on a board's flat FM audio taps (docs/spec/dstar-modem.md 5): the receive side (discriminator samples ->
 // GMSK demodulator -> deframer -> header, voice frames, message, end) and the transmit side (header, message and
 // voice frames -> bit stream -> GMSK modulator -> samples a board pulls into its modulator, hal_audio_tap_t's
-// AUDIO_TAP_FLAT). Half duplex: one side at a time, sharing their state. The voice codec stays outside: frames go
-// to and come from the caller (dstar_voice.h). No RTOS, no board; the radio core calls it from the task that owns
-// the audio taps.
+// AUDIO_TAP_FLAT, made for the path its hal_baseband_t describes). Half duplex: one side at a time, sharing their
+// state. The voice codec stays outside: frames go to and come from the caller (dstar_voice.h). No RTOS, no board; the
+// radio core calls it from the task that owns the audio taps.
 #ifndef RFOUNDRY_DSTAR_ENGINE_H
 #define RFOUNDRY_DSTAR_ENGINE_H
 
@@ -15,14 +15,13 @@
 #include "dstar/dstar_frame.h"
 #include "dstar/dstar_gmsk.h"
 
-// A board's paths, from its calibration (dstar-modem.md 5.2)
+// A board's paths (dstar-modem.md 5.2): receive from its flat tap's samples, transmit on its baseband's transmit half
 typedef struct {
-	uint32_t rate;		// sample rate both ways (8000 on the PCM taps)
-	int16_t tx_amp;		// the sample value that deviates 1200 Hz
+	uint32_t rate;		// the receive samples' rate (8000 on the PCM taps)
 	bool tx_invert, rx_invert;
-	uint16_t tx_hpf_hz;	// a first-order high-pass in the transmit path to restore (0: flat)
-	uint16_t rx_hpf_hz;	// and in the receive path
-	uint16_t lfr_floor_hz;	// the restorers' floor (the headroom they cost is hpf / floor at DC)
+	// The transmit path as the soft modem's transmitter takes it: rate, scale, band and any high-pass corner to undo
+	// (the board's board.baseband, the bench's scale over it). Read at dstar_engine_tx_start only
+	const hal_baseband_t *tx;
 } dstar_path_t;
 
 typedef enum {

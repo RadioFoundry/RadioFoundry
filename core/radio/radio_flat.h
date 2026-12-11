@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The flat FM paths' calibration as the modes on them use it (docs/spec/dstar-modem.md 5.2): the
 // board's own (hal_audio_tap_t.flat_cal) with the bench's settings over it (settings_t flat_*: the deviation scale, each
-// polarity, the high-pass to restore each way; 0 or unset = the board's).
+// polarity; 0 or unset = the board's).
 //
 // One function for every mode on the paths, since the calibration is the paths', not a mode's: a scale the bench
 // measured once with D-STAR holds for any other data mode on them.

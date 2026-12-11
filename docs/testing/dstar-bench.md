@@ -68,7 +68,7 @@ tools/dstar_bench.py watch --seconds 300          # a line per over heard; log i
 ## 3. The transmit path on the SDR
 
 Into the dummy load, lowest power. Settles: whether the TX RAM reaches the modulator, which half to fill, the
-frequency response (a high-pass to restore), the deviation scale (`tx_1khz`), whether FM_DEV_COEF limits this route.
+frequency response (a high-pass the soft modem should undo), the deviation scale (`tx_1khz`), whether FM_DEV_COEF limits this route.
 
 ```
 tools/dstar_bench.py txpath --mhz <F> --allow-rf          # about a minute; record txpath.json
@@ -76,14 +76,14 @@ tools/dstar_bench.py txpath --mhz <F> --allow-rf          # about a minute; reco
 
 It keys twelve tones (100 Hz to 3.6 kHz at half the board's 1 kHz scale), a 100 Hz square wave and the GMSK preamble
 (1010...) in turn, captures each, and prints the deviation of each tone, the first-order high-pass fitted to them,
-the high-pass the square wave's droop gives, and the commands to set:
+the high-pass the square wave's droop gives, and what to set:
 
 ```
 tools/dstar_bench.py cal tx_1khz <N>        # the sample value for 1 kHz
-tools/dstar_bench.py cal tx_hpf <fc>        # only if fc is over about 30 Hz
 ```
 
-Run it again after setting both: the tones within 1 dB of 500 Hz from 300 Hz to 3 kHz, and the preamble's peak about
+and, only if fc is over about 30 Hz, the corner in the board's `hal_baseband_t` (`tx_hp_dhz`, in 0.1 Hz: a rebuild),
+where the soft modem's transmitter undoes it. Run it again after setting them: the tones within 1 dB of 500 Hz from 300 Hz to 3 kHz, and the preamble's peak about
 1.06 kHz (a 1010 run peaks at 0.88 of the +-1.2 kHz a long run reaches, dstar-modem.md 2.2).
 
 | Result | Means, and what to do |

@@ -4,15 +4,14 @@
 // audio into an FM modulator with a flat path and received as the FM discriminator's output, the way a radio without
 // an I/Q path carries it. 1 is a positive deviation (JARL D-STAR standard, appendix 1.5); the board says whether its
 // paths invert.
-//   - the modulator turns air bits into Gaussian-shaped baseband at any rate above 9.6 kHz (8 kHz on the radios'
-//     PCM paths works too: the pulse is smooth enough that 1.67 samples a bit carry it)
-//   - the demodulator takes discriminator samples at the same rates and hands soft bits to the deframer: the bit
-//     clock from the zero crossings (a phase and frequency loop, so the transmitter's clock may be a few hundred ppm
-//     off), the decisions sampled between samples by interpolation, the DC (a frequency offset) and the level tracked
-//     from the decisions
-//   - a low-frequency restorer for a path with a high-pass in it (a DC-blocking capacitor, a voice filter that won't
-//     turn off): a shelf that undoes a first-order high-pass down to a floor, on transmit before the path or on
-//     receive after it
+//   - the modulator is the soft modem's transmitter (core/air/air_softmodem.h) on D-STAR's profile (dstar_air.h),
+//     opened on the board's transmit path as a hal_baseband_t: its rate, scale and any high-pass corner to undo
+//     (tx_hp_dhz) are the board's description, and the transmitter undoes the corner. Here: bits to its symbols, and
+//     its samples handed out as a board's pull asks for them
+//   - the demodulator takes discriminator samples at 8 to 96 kHz and hands soft bits to the deframer: the bit clock
+//     from the zero crossings (a phase and frequency loop, so the transmitter's clock may be a few hundred ppm off),
+//     the decisions sampled between samples by interpolation, the DC (a frequency offset) and the level tracked from
+//     the decisions
 // Integer only (the HR_C7000's CK803S has no FPU). No RTOS, no board.
 #ifndef RFOUNDRY_DSTAR_GMSK_H
 #define RFOUNDRY_DSTAR_GMSK_H
@@ -20,22 +19,12 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include "air/air_softmodem.h"
 
 #define DSTAR_BAUD		4800u
 #define DSTAR_DEV_HZ		1200u	// the deviation of a long run of one value
-#define DSTAR_RATE_MIN		8000u
+#define DSTAR_RATE_MIN		8000u	// the demodulator's rates
 #define DSTAR_RATE_MAX		96000u
-
-// --- low-frequency restorer: H(s) = (s + wc) / (s + wf), unity above fc, a gain of fc / ff at DC ---
-
-typedef struct {
-	int32_t kc, kf;		// 2 pi (fc - ff) / rate and 2 pi ff / rate, Q16
-	int64_t v;		// the leaky integrator, Q16 samples
-} dstar_lfr_t;
-
-// fc_hz = 0 makes it a straight wire. ff_hz is the floor: the gain at DC is fc / ff, the headroom it costs
-void dstar_lfr_init(dstar_lfr_t *f, uint32_t rate, uint16_t fc_hz, uint16_t ff_hz);
-int16_t dstar_lfr(dstar_lfr_t *f, int32_t x);
 
 // --- modulator ---
 
@@ -43,24 +32,21 @@ int16_t dstar_lfr(dstar_lfr_t *f, int32_t x);
 typedef int (*dstar_bit_pull_t)(void *ctx);
 
 typedef struct {
-	uint32_t step;		// bit time per sample, 2^32 = one bit
-	uint32_t phase;		// within the current bit
-	int8_t sym[3];		// the previous, current and next bit as +1 / -1, 0 once they run out
-	uint8_t tail;		// bits since the source ran out
-	int16_t amp;		// sample value of a full deviation
+	air_softmodem_tx_t tx;	// the soft modem's transmitter on D-STAR's profile
 	dstar_bit_pull_t pull;
 	void *ctx;
-	dstar_lfr_t lfr;
+	int16_t pend[AIR_SOFTMODEM_TX_SPS_MAX];	// a symbol's samples not yet handed out
+	uint8_t pend_n, pend_at;
+	uint8_t tail;		// once the bits ran out: the transmitter's tail symbols still to send + 1 (0 before)
+	bool done;
 	uint32_t bits, samples;
 } dstar_gmsk_mod_t;
 
-// amp: the sample value that gives +1200 Hz on the board's path (hal_audio_tap_t.fm_tx_nominal_peak scaled from its
-// nominal deviation). False when the rate is out of range
-bool dstar_gmsk_mod_init(dstar_gmsk_mod_t *m, uint32_t rate, int16_t amp, dstar_bit_pull_t pull, void *ctx);
-// Shift the bit clock by ppm (tests: a transmitter's clock error)
-void dstar_gmsk_mod_trim(dstar_gmsk_mod_t *m, int32_t ppm);
+// Start a transmission on the board's transmit path bb (its tx_* fields, read here only). False when D-STAR's profile
+// doesn't fit it (air_softmodem_tx_fit: no transmit half or scale, a rate it can't make, a band too narrow)
+bool dstar_gmsk_mod_open(dstar_gmsk_mod_t *m, const hal_baseband_t *bb, dstar_bit_pull_t pull, void *ctx);
 // Up to max samples. Returns the number written; fewer than max (0 at last) once the bits ran out and the last
-// pulse has decayed
+// pulse is out
 size_t dstar_gmsk_mod(dstar_gmsk_mod_t *m, int16_t *out, size_t max);
 
 // --- demodulator ---
@@ -82,7 +68,6 @@ typedef struct {
 	bool invert;		// the board's discriminator is inverted
 	uint8_t box_n, box_pos;
 	int32_t box[DSTAR_BOX_MAX], box_sum;
-	dstar_lfr_t lfr;
 	dstar_soft_push_t push;
 	void *ctx;
 	uint32_t bits, crossings;

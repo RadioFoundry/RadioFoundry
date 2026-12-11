@@ -16,7 +16,6 @@ void radio_flat_cal(const hal_audio_tap_t *tap, audio_tap_flat_cal_t *out)
 	settings_t *s = settings_begin();
 	int16_t tx_1khz = s->flat_tx_1khz;
 	uint8_t flags = s->flat_flags;
-	uint16_t tx_hpf = s->flat_tx_hpf, rx_hpf = s->flat_rx_hpf;
 	settings_end(0);
 	if (tx_1khz != 0) {
 		out->tx_1khz = tx_1khz;
@@ -26,12 +25,6 @@ void radio_flat_cal(const hal_audio_tap_t *tap, audio_tap_flat_cal_t *out)
 	}
 	if (flags & SETTINGS_FLAT_RX_INV_SET) {
 		out->rx_invert = (flags & SETTINGS_FLAT_RX_INV) != 0;
-	}
-	if (tx_hpf != 0) {
-		out->tx_hpf_hz = (uint16_t)(tx_hpf - 1u);
-	}
-	if (rx_hpf != 0) {
-		out->rx_hpf_hz = (uint16_t)(rx_hpf - 1u);
 	}
 }
 #endif
