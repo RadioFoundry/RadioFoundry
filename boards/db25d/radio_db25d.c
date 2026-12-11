@@ -208,13 +208,12 @@ static void init(void)
 	hrc7000_power_on_init(&modem, db25d_cal_tx_center(), DB25D_MIC_GAIN_DB);
 	write_bias(BIAS_DEFAULT_HZ);
 
-	supported = db25d_rf_init();
-	if (!supported) {
-		return;
-	}
 #if CONFIG_DMR
+	// Before the chip check, as on the GD-88: beeps (a key tone, the TX deny tone) play through the modem's PCM even
+	// on a radio whose RF chips weren't found. set_mode(), rx() and tx() still refuse DMR and RF there
 	db25d_dmr_init(&modem);
 #endif
+	supported = db25d_rf_init();
 }
 
 static void volume_apply(void);

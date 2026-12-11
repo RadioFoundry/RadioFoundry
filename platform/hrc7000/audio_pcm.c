@@ -418,8 +418,13 @@ static void isr_register(void)
 	hrc_irq_restore(s);
 }
 
+// A radio that never attached the modem (its RF chips weren't found, so the board skipped its DMR init) has no stream:
+// a beep there (the TX deny tone, a key tone) faulted on the NULL modem. Start refuses and stop does nothing instead
 bool hrc_audio_pcm_start(audio_block_cb_t cb, void *ctx)
 {
+	if (modem == NULL) {
+		return false;
+	}
 	if (task == NULL) {
 		isr_register();
 		if (xTaskCreate(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task) != pdPASS) {
@@ -448,6 +453,9 @@ bool hrc_audio_pcm_start(audio_block_cb_t cb, void *ctx)
 // the next start drops any remaining queue contents.
 void hrc_audio_pcm_stop(void)
 {
+	if (modem == NULL) {
+		return;
+	}
 	uint32_t s = hrc_irq_save();	// the meter's interrupt decides on the same state
 	running = false;
 	fifo_settling = false;
