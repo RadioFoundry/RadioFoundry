@@ -1317,9 +1317,15 @@ static void test_dmr_rx_bad_crc(void)
 	CHECK(ev_bursts[0].payload[0] == 0x19 && ((ev_bursts[0].payload[10] << 8) | ev_bursts[0].payload[11]) != crc);
 	chip_packet(r, 13, 0x30, 130);
 	CHECK(nev == 2 && memcmp(ev_bursts[1].payload, ev_bursts[0].payload, 12) == 0);
+	// A superframe's LC that failed starts no call
+	static const uint8_t sf[16] = { 0x43, SCT_PROP_VOICE | SCT_PROP_BAD, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	chip_packet(sf, 12, 0x30, 160);
+	for (uint32_t t = 165; t < 400; t += 5)
+		sct_dmr_poll(t);
+	CHECK(nev == 2);
 	sct_dmr_stats_t st;
 	sct_dmr_get_stats(&st);
-	CHECK(st.rx_frames == 2 && st.rx_fec == 2);
+	CHECK(st.rx_frames == 3 && st.rx_fec == 3);
 	sct_dmr_modem.stop();
 }
 
@@ -1339,7 +1345,7 @@ static void test_dmr_rx_fec_lc(void)
 	memcpy(p + 2, hdr, 12);
 	chip_packet(p, 14, 0x30, 1000);
 	CHECK(nev == 1 && ev_bursts[0].kind == DMR_BURST_VOICE_LC_HEADER && !ev_bursts[0].crc_ok);
-	CHECK(ev_bursts[0].lc_valid && ev_bursts[0].lc[7] == 0x52);
+	CHECK(!ev_bursts[0].lc_valid && ev_bursts[0].lc[7] == 0x52);
 	for (uint32_t t = 1005; t < 1400; t += 5)
 		sct_dmr_poll(t);
 	CHECK(nev == 1);			// no call: no voice bursts
@@ -1367,7 +1373,7 @@ static void test_dmr_rx_fec_lc(void)
 	// A terminator after an FEC error still ends the call
 	memcpy(p + 2, term, 12);
 	chip_packet(p, 14, 0x30, 1890);
-	CHECK(nev == 6 && ev_bursts[5].kind == DMR_BURST_TERMINATOR_LC && !ev_bursts[5].crc_ok);
+	CHECK(nev == 6 && ev_bursts[5].kind == DMR_BURST_TERMINATOR_LC && !ev_bursts[5].crc_ok && !ev_bursts[5].lc_valid);
 	sct_dmr_poll(2200);
 	CHECK(nev == 6);
 }

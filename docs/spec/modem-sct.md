@@ -293,8 +293,9 @@ the answer is never taken as a frame's answer or a NAK, OK or not.
   bursts, and a privacy or AES call's key stream stays in step. A stall longer than the received frame ring holds
   (about 640 ms) still drops frames without telling the stack. With an event counter instead, every other voice
   burst landed on the other slot and was dropped.
-- An LC after an FEC error (NEW_EVENT 1) starts no call and isn't kept as the call's LC. A header goes to the stack
-  with its CRC failed, which the stack ignores; a superframe's LC is dropped; a terminator still ends the call. The
+- An LC that failed (NEW_EVENT 1 before it, or PROP bit 6) starts no call and isn't kept as the call's LC. A header
+  goes to the stack with its CRC failed and `lc_valid` false, which the stack ignores; a superframe's LC is dropped; a
+  terminator, named by its slot type, still ends the call (also `lc_valid` false). The
   call starts from the next LC the chip reports, a superframe later at most, as a late entry. Kept, that LC would
   hold back the chip's next report of it as a repeat, and the call would never show.
 - After a data header with A set (response requested), the chip reports every data block as a confirmed one: it

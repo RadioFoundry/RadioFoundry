@@ -357,7 +357,7 @@ def test_t3_camp(trunk, pytestconfig):
 @pytest.mark.bench_modem
 def test_t3_bad_crc(trunk, sdr_bench, pytestconfig):
     import dmr_burst as B
-    freq, cc = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc"))
+    freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     hz = round(freq * 1e6)
     L = trunk.link
     L.t3_reset()
@@ -369,8 +369,9 @@ def test_t3_bad_crc(trunk, sdr_bench, pytestconfig):
         ten = bytes([0x19, 0x00, 0x00, i, 0x12, 0x34, 0x56, 0x00, 0x00, i])    # C_ALOHA, varied
         pdu = ten + (B.crc16(ten, 0xA5) ^ 0x1234).to_bytes(2, "big")         # its CRC fails
         bursts += [B.burst(pdu, 3, cc)] * 2
-    def tv():   # crc_taken is in another t3 section
-        return L.view([SECTION, "t3_roam", "t3_svc", "t3_msg", "t3_ra"])
+    def tv():   # crc_taken is in t3_roam
+        return L.view([SECTION, "t3_roam"])
+
     v0 = tv()
     with sdr_bench.lease():
         sdr_bench.dmr_bursts(freq, cc, bursts)
@@ -379,8 +380,13 @@ def test_t3_bad_crc(trunk, sdr_bench, pytestconfig):
     taken = num(v, "t3.crc_taken") - num(v0, "t3.crc_taken")
     bad = num(v, "t3.crc_bad") - num(v0, "t3.crc_bad")
     print(f"{len(bursts)} CSBKs with a bad CRC sent: {taken} taken, {bad} dropped")
-    assert taken >= BAD_CRC_PDUS - 2, f"{taken} repeats taken of {BAD_CRC_PDUS}: the receiver dropped bad CRCs ({bad})"
-    assert bad >= BAD_CRC_PDUS - 2, f"only {bad} first copies dropped"
+    try:
+        assert taken >= BAD_CRC_PDUS - 2, \
+            f"{taken} repeats taken of {BAD_CRC_PDUS}: the receiver dropped bad CRCs ({bad})"
+        assert bad >= BAD_CRC_PDUS - 2, f"only {bad} first copies dropped"
+    except AssertionError:
+        print("t3 view:", v)
+        raise
 
 
 def monitor_key(radio, want):
