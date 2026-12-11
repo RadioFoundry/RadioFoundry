@@ -804,7 +804,9 @@ static void radio_draw(void)
 		return;
 	}
 	uint16_t top = h->focus > BT01_RF_ROWS / 2u ? (uint16_t)(h->focus - BT01_RF_ROWS / 2u) : 0u;
-	if (h->count > BT01_RF_ROWS && top > h->count - BT01_RF_ROWS) {
+	if (h->count <= BT01_RF_ROWS) {
+		top = 0;	// a short list: every row in view
+	} else if (top > h->count - BT01_RF_ROWS) {
 		top = (uint16_t)(h->count - BT01_RF_ROWS);
 	}
 	const font_t *f = &font_12x24;
