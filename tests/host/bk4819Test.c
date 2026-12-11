@@ -525,13 +525,13 @@ static void test_sequences(void)
 	CHECK(chips[0].protocol_errors == 0 && chips[1].protocol_errors == 0);
 }
 
-// DMR receive (hardware-db25d.md 4.5): the stock digital mode set in its order; the end is the stock analog mode set
-// plus 0x27 and 0x48 as they were
+// DMR receive (hardware-db25d.md 4.5): the digital mode set in its order, with 0x43 bit 2 clear (its 6 dB after the
+// demodulator clipped the 4FSK about 1 kHz off frequency); the end is the analog mode set plus 0x27 and 0x48 as they were
 static void test_dmr_rx(void)
 {
 	static const struct { uint8_t reg; uint16_t val; } want[] = {
 		{ 0x2A, 0x4711 }, { 0x51, 0x0000 }, { 0x73, 0x0010 }, { 0x52, 0x028F }, { 0x47, 0x6943 }, { 0x7E, 0x3006 },
-		{ 0x43, 0x4444 }, { 0x40, 0x0000 }, { 0x27, 0x0430 }, { 0x2B, 0x8707 }, { 0x48, 0xB174 }, { 0x47, 0x6143 },
+		{ 0x43, 0x4440 }, { 0x40, 0x0000 }, { 0x27, 0x0430 }, { 0x2B, 0x8707 }, { 0x48, 0xB174 }, { 0x47, 0x6143 },
 	};
 	bk4819_t m;
 	reset_chips();

@@ -330,12 +330,18 @@ def test_dmr_audio_rx_offset_wide(radio, sdr_bench, pytestconfig):
     sent, allowed, remote = speech(pytestconfig, sdr_bench)
     saved = sdr_bench.power_dbm
     try:
-        near_sensitivity(radio, sdr_bench, freq, cc, dst, private, remote, "DMR RX OFFSET WINDOW")
+        # Without the level, still the window at the bench's own level: a receiver that clips an off-frequency carrier
+        # loses it at any level
+        level = f"{RSSI_DBM} dBm"
+        if not near_level(radio, sdr_bench, freq, cc, dst, private, remote, RSSI_DBM):
+            sdr_bench.power_dbm = saved
+            level = "the bench's own level"
+            print(f"the bench level doesn't bring the radio near {RSSI_DBM} dBm: {level}")
         bad = []
         for off in (-OFFSET_WIDE_HZ, OFFSET_WIDE_HZ):
             quiet(radio)
             d, stats = bench_call(radio, sdr_bench, freq, cc, dst, private, remote, offset_hz=off)
-            what = f"carrier {off:+d} Hz at {RSSI_DBM} dBm"
+            what = f"carrier {off:+d} Hz at {level}"
             if modem:
                 print(f"carrier {off:+d} Hz: {d['call.rx_voice_bursts']} of {sent // 3} voice bursts, radio {d}")
                 bad += check_bursts(d, sent, what, 0.9)

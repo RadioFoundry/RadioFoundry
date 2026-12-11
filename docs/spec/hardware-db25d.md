@@ -358,8 +358,9 @@ RadioFoundry (`bk4819_dmr_rx_enter`, `db25d_dmr_enter`, tests/host/bk4819Test.c)
 
 | Item | RadioFoundry |
 |---|---|
-| Main chip | The digital set (4.3), in its order, on entering DMR. Leaving: the analog set, then 0x27 and 0x48 as they were |
-| AF gain | `DB25D_DMR_AF_GAIN` (default 4) over the 0xB174 word, whatever the volume step. A volume of 0 entering DMR left the modem with no input before this |
+| Main chip | The digital set (4.3), in its order, on entering DMR, with the bandwidth word below. Leaving: the analog set, then 0x27 and 0x48 as they were |
+| Bandwidth | 0x43 = 0x4440: the digital set's 0x4444 without bit 2, the 6 dB gain right after the FM demodulator. With that gain the 4FSK's outer symbols clipped once the carrier was about 1 kHz off, and the modem lost sync: the radio received from -800 to +1000 Hz off frequency. Without it, from -2500 to +2500 Hz (the bench's limit), with the same sensitivity |
+| AF gain | `DB25D_DMR_AF_GAIN` (default 8; 4 in the digital set) over the 0xB174 word, whatever the volume step: it makes up the 6 dB after the demodulator's limit. A volume of 0 entering DMR left the modem with no input before this |
 | AF output | 0x47 = 0x6143 for as long as the radio is in DMR |
 | RF_MODE | `DB25D_DMR_RF_MODE` (default 0x034C9860), written after the DMR entry |
 | PTC18 | Low in DMR, high in FM; `DB25D_DMR_SPK_SWITCH=1` keeps it high |
