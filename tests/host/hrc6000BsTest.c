@@ -720,6 +720,20 @@ static void test_rx_iq_swap(void)
 	CHECK(last_write(4, 0x01) == 0xF0);
 }
 
+// The transmit polarity (4:0x01 bit 7): kept for every later write of 0x01, apart from the receive order
+static void test_tx_straight(void)
+{
+	hrc6000_tx_straight(&dev, true);
+	nx = 0;
+	CHECK(hrc6000_dmr_enter(&dev, 0x10, 0x10, 5));
+	CHECK(last_write(4, 0x01) == 0x70);
+	CHECK(hrc6000_rx_iq_swap(&dev, false, true));
+	CHECK(last_write(4, 0x01) == 0x30);
+	hrc6000_tx_straight(&dev, false);
+	CHECK(hrc6000_rx_iq_swap(&dev, true, true));
+	CHECK(last_write(4, 0x01) == 0xF0);
+}
+
 int main(void)
 {
 	hrc6000_attach(&dev, &bus);
@@ -736,6 +750,7 @@ int main(void)
 	test_restart();
 	test_fm_rx_pcm();
 	test_rx_iq_swap();
+	test_tx_straight();
 	printf("# hrc6000BsTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;
 }

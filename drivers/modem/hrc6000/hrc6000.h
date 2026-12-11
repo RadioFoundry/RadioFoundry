@@ -75,6 +75,9 @@ void hrc6000_attach(hrc_t *dev, const hrc_bus_t *bus);
 // one band and below it on another sets it per band. Kept for every later write of 0x01; dmr: also write it now (the
 // chip is in DMR receive)
 bool hrc6000_rx_iq_swap(hrc_t *dev, bool swap, bool dmr);
+// The transmit symbol polarity of the two-point modulation (4:0x01 bit 7): inverted by default, for a modulator that
+// turns the sign once more; straight sends +3 as a positive deviation. A wiring fact, set before the power-on init
+void hrc6000_tx_straight(hrc_t *dev, bool straight);
 
 // Power-on initialization, modem-hrc6000.md section 3 steps 1-14. The board has already taken PWD low and waited
 // 10 ms. Leaves the chip in its DMR layer 2 receive set-up; call a hrc6000_set_mode_*() next. The plain form uses the

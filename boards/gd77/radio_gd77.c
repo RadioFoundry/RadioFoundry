@@ -488,6 +488,9 @@ static void init(void)
 	// idle bursts. A/B on a VHF repeater 2026-12-07, 4 x 1 min each: swapped 39 data syncs, 25 idle, 8 CSBK, 3 voice
 	// sync; straight 0 data syncs, 192 voice sync (hardware-gd77.md 8). UHF not checked yet
 	(void)hrc6000_rx_iq_swap(&r.modem, true, false);
+	// Transmit symbols straight (4:0x01 bit 7 clear), as the radio's own firmware has it (hardware-gd77.md 8). With the
+	// driver's default every symbol went out with the opposite sign
+	hrc6000_tx_straight(&r.modem, true);
 	r.diag.c6k_ok = hrc6000_power_on_init_clock(&r.modem, DMR_MIC_GAIN, &hrc6000_clock_12m288) &&
 			gd77_c6k_board_init(&r.modem);
 	count(r.diag.c6k_ok);

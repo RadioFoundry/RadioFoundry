@@ -544,6 +544,10 @@ minute for 16 minutes: B0 and 30 (straight) gave 192 class 1 and 0 class 2 repor
 only class 1 reports had picked the straight setting for its "voice syncs" (2026-12-06). The board keeps the swap
 (`hrc6000_rx_iq_swap`). UHF is not checked.
 
+The transmit symbol polarity is 4:0x01 bit 7. This radio's own firmware runs with it clear (0x70, U): +3 as a positive
+deviation. The driver's default (0xF0) sends every symbol inverted: with it two C4FM repeaters answered no room command
+(2026-12-11). The board clears the bit (`hrc6000_tx_straight`). Not checked on air yet.
+
 In DMR the AT1846S needs 0x44 = 0x06CC (receive level into the HR_C6000) and 0x5A = 0x0ADD; the init values
 (0x06FF, 0x4935) stay in FM. With them a repeater's carrier gave about 30 class 2 reports a second instead of 0.6,
 and calls formed (A/B 2026-12-07, about 2 minutes with a carrier each: 4063 data syncs against 62, 3582 idle bursts

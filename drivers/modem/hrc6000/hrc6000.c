@@ -99,16 +99,24 @@ static bool set_mic_gain(hrc_t *dev, uint8_t gain)
 	return hrc_write(dev, 4, 0xE4, (uint8_t)(dev->mic_gain_base + gain));
 }
 
-// 4:0x01 with the board's receive I/Q order (bit 6, hrc6000_rx_iq_swap)
+// 4:0x01 with the board's receive I/Q order (bit 6, hrc6000_rx_iq_swap) and transmit polarity (bit 7, hrc6000_tx_straight)
 static uint8_t hw_config(const hrc_t *dev, uint8_t v)
 {
-	return dev->rx_iq_straight ? (uint8_t)(v & ~0x40u) : v;
+	if (dev->rx_iq_straight) {
+		v &= (uint8_t)~0x40u;
+	}
+	return dev->tx_straight ? (uint8_t)(v & ~0x80u) : v;
 }
 
 bool hrc6000_rx_iq_swap(hrc_t *dev, bool swap, bool dmr)
 {
 	dev->rx_iq_straight = !swap;
 	return !dmr || hrc_write(dev, 4, 0x01, hw_config(dev, 0xF0));
+}
+
+void hrc6000_tx_straight(hrc_t *dev, bool straight)
+{
+	dev->tx_straight = straight;
 }
 
 static bool dmr_enter(hrc_t *dev, uint8_t mod2, uint8_t mod1, uint8_t mic_gain)
