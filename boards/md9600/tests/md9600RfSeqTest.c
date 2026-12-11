@@ -1088,6 +1088,14 @@ static void test_cal(void)
 	md9600_cal_load();
 	CHECK(md9600_cal_apc(400000000u, R(3), &dac) && dac == MD9600_APC_MAX);
 	CHECK(md9600_cal_apc(400000000u, R(2), &dac) && dac == row_u[2] * 16);
+	// Two rows past MD9600_APC_MAX would send the same drive: the lower one transmits at the most, the top is refused
+	cal_put(pa_u[2], 240, 9);
+	md9600_cal_load();
+	CHECK(md9600_cal_apc(400000000u, R(2), &dac) && dac == MD9600_APC_MAX);
+	CHECK(!md9600_cal_apc(400000000u, R(3), &dac));
+	cal_put(pa_u[2], row_u[2], 9);
+	cal_put(0x10, 250, 3);
+	md9600_cal_load();
 	// An erased top row (0xFF, 0x00 at 400-410 MHz) is no value: there, only the top level is refused; every level
 	// transmits where the row holds values
 	cal_put(0x10, 0xFF, 3);

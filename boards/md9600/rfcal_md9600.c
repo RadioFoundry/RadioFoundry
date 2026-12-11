@@ -92,6 +92,11 @@ bool md9600_cal_pa_row(uint32_t hz, uint8_t row, uint16_t *dac)
 	return *dac != 0;
 }
 
+static uint16_t apc_clamp(uint16_t d)
+{
+	return d > MD9600_APC_MAX ? MD9600_APC_MAX : d;	// as the key-up plan: the output is flat well before it (5.6)
+}
+
 bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 {
 	int32_t v;
@@ -100,7 +105,8 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 	}
 	// Each level from 10 W up is its factory row: the rows carry each radio's own PA, which a fixed drive or step
 	// can't (hardware-md9600.md 5.6). A row level must drive harder than the row below it; a low level, less than the
-	// lowest row. Every level needs the lowest row here, so a band the factory never set up for transmit stays refused
+	// lowest row. Every level needs the lowest row here, so a band the factory never set up for transmit stays refused.
+	// The order holds after the clamp to MD9600_APC_MAX, so no two levels send the same drive
 	uint16_t row0;
 	if (!md9600_cal_pa_row(hz, 0, &row0)) {
 		return false;
@@ -108,22 +114,16 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 	if (power < MD9600_LOW_LEVELS) {
 		uint8_t b = band_of_hz(hz);
 		uint16_t d = pa_level_part(row0, low_part[b][power]), min = (uint16_t)(pa_floor[b] + LOW_FLOOR_STEP * (power + 1u));
-		*dac = d > min ? d : min;
-		if (*dac >= row0) {
-			return false;
-		}
-	} else {
-		uint8_t row = (uint8_t)(power - MD9600_LOW_LEVELS);
-		uint16_t below = 0;
-		if (!md9600_cal_pa_row(hz, row, dac) ||
-		    (row != 0u && !md9600_cal_pa_row(hz, (uint8_t)(row - 1u), &below)) || *dac <= below) {
-			return false;
-		}
+		*dac = apc_clamp(d > min ? d : min);
+		return *dac < apc_clamp(row0);
 	}
-	if (*dac > MD9600_APC_MAX) {
-		*dac = MD9600_APC_MAX;	// as the key-up plan: the output is flat well before it (5.6)
+	uint8_t row = (uint8_t)(power - MD9600_LOW_LEVELS);
+	uint16_t below = 0;
+	if (!md9600_cal_pa_row(hz, row, dac) || (row != 0u && !md9600_cal_pa_row(hz, (uint8_t)(row - 1u), &below))) {
+		return false;
 	}
-	return true;
+	*dac = apc_clamp(*dac);
+	return *dac > apc_clamp(below);
 }
 
 uint16_t md9600_cal_apc_floor(uint8_t band)
