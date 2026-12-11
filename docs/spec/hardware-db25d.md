@@ -740,7 +740,7 @@ The flashing tools enforce this from `boards/db25d/board.toml` `[[flash.protect]
 | Program flash | 0x1FE000-0x1FEFFF (0x031FE000) | The calibration copy (6.1) |
 | NAND | Block 0 (0x0-0x1FFFF) | The vendor firmware's bad-block table (6.5) |
 | NAND | Blocks 20-22 (0x280000-0x2DFFFF) | The calibration page wherever the bad-block table puts it (6.5) |
-| NAND | Blocks 1998-2047 (0xF9C0000 up) | The vendor's reserve of the 10 highest good blocks (6.5, 6.6) |
+| NAND | Blocks 1998-2047 (0xF9C0000 up) on a 2 Gbit part, 974-1023 (0x79C0000 up) on a 1 Gbit one | The vendor's reserve of the 10 highest good blocks (6.5, 6.6); a radio may carry either part (6.6), so the registry protects both places |
 
 ### 6.1 Page header and the two copies
 
@@ -865,8 +865,9 @@ lock serializes every NAND user (calibration read, storage).
 ### 6.6 RadioFoundry storage on the NAND
 
 RadioFoundry keeps its own data in the **32 blocks (4 MB) ending 96 blocks below the end of the chip**: 1920-1951 on
-a 2 Gbit NAND (2048 blocks), 896-927 on a 1 Gbit one (1024). The range is counted from the top because the radios are
-fitted with either part, and the store works the first block out once the part is known
+a 2 Gbit NAND (2048 blocks), 896-927 on a 1 Gbit one (1024). The one radio read so far has the 1 Gbit part (98 C2);
+the bring-up notes said 2 Gbit, and whether that was a doc error or another fitted part is unknown, so the range is
+counted from the top and the store works the first block out once the part is known
 (`spi_nand_t.write_from_top`, `DB25D_NAND_RFOUNDRY_FROM_TOP`). It runs through `drivers/flash/nand_sectors`
 ([nand-sectors.md](nand-sectors.md)), which turns the region into 4 KB sectors that behave like NOR flash. Why these
 blocks are safe from the vendor firmware and the calibration:
@@ -875,7 +876,7 @@ blocks are safe from the vendor firmware and the calibration:
 |---|---|
 | Calibration | Block 20 |
 | Vendor data (codeplug, contacts, resources) | Logical addresses up to about 0x5000000: block 640, a few blocks higher after the bad-block skip |
-| Vendor scratch blocks | The top 10 good blocks of the chip: 2038-2047 on a 2 Gbit chip with no bad blocks, never below about 1998 with the most bad blocks the data sheet allows (40) (datasheet) |
+| Vendor scratch blocks | The top 10 good blocks of the chip: 2038-2047 on a 2 Gbit chip with no bad blocks, never below about 1998 with the most bad blocks the data sheet allows (40); 1014-1023 and about 974 on a 1 Gbit chip (datasheet) |
 | RadioFoundry | The 32 blocks ending 96 below the top (1920-1951 of 2048, 896-927 of 1024): far above the vendor data, below the lowest place the scratch blocks can reach (unverified) |
 
 The vendor firmware's use of this range is unverified: only its logical data area and its scratch blocks are known. What makes the range safe is the layer's foreign-data guard

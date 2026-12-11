@@ -144,6 +144,7 @@ to the build directory and the image: `make BOARD=<id> BAND=vhf` writes `build/<
 | `stock_download` | Optional: where the stock firmware can be downloaded |
 | `stock_versions` | The stock versions the tools know |
 | `backup` | `{ stock, rfoundry, spi_size }`: what a backup reads from stock firmware and from RadioFoundry (`none` or `full`), and the SPI flash size |
+| `nand_blocks` | Optional: the largest SPI NAND the radios are fitted with, in blocks, when they carry more than one size and the board's `spi_nand_t` declares the smallest (which the driver raises once it recognizes the chip). The check sizes the NAND by it, so a protected region can be listed at its place on every part |
 | `notice` | Optional: a warning the web flasher shows on every step once the radio is picked, for a choice the radio can't check itself (two images that differ in hardware the radio can't report, for example) |
 | `led_hints` | Optional, default `true`. `false`: the radio's page and the web flasher's steps (its second SoC's too) describe no LED, only the screen. For a radio whose LED behavior during installation isn't settled |
 
@@ -247,7 +248,8 @@ what = "factory calibration: the page tagged 2 in the stock codeplug area (hardw
 - that overlaps another entry, the application or the codec slot
 - whose `what` is empty, or cites no section on a board with a `hardware` page
 
-A region whose place moves (remapped by a bad-block table, for example) is protected over every place it can be. The
+A region whose place moves (remapped by a bad-block table, for example) is protected over every place it can be, and
+so is one that sits at the top of a NAND the radios carry in more than one size (`nand_blocks`): one entry per part. The
 registry carries the list as `protect` (`registry.json`, `radios.json` `flash`, `flash-boards.json` `boards`, `c7000`
 and `f4stub`).
 
