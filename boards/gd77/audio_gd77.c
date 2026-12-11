@@ -37,6 +37,10 @@
 #define FIFO_TASK_STACK		192	// words
 #define FIFO_PRIME		(2u * GD77_PCM_BLOCK)	// in the ring before the first write: 40 ms in hand
 #define FIFO_POLL_CHUNKS	((uint32_t)(HRC_PROMPT_DEPTH / HRC_PROMPT_CHUNK) + 1u)	// writes a poll at most
+// The route stays up this long after the sound while the FIFO plays. The last blocks are still in the ring and the FIFO
+// when the route is asked off (about 50 ms), and the amplifier pops when it goes off: overs and key beeps that follow
+// each other closely share one pop. The line out is silent meanwhile
+#define FIFO_HANG_BLOCKS	150u	// 3 s
 #define CLOCK_WAIT_MS		25u	// a half interrupt comes every 10 ms once the codec clocks run
 
 static int16_t rx_ring[GD77_I2S_RING_HALFWORDS] __attribute__((aligned(4)));
@@ -86,6 +90,7 @@ static pcm_ring_t ring;
 static TaskHandle_t feeder;
 static hrc_t *volatile fifo_chip;	// the chip whose FIFO plays the speaker blocks, NULL: none
 static volatile bool fifo_spk;		// the PCM route is on: silence otherwise, as the FIFO goes past that switch
+static volatile uint8_t fifo_hang;	// blocks until the route asked off goes off, 0: none waits
 static volatile uint32_t fifo_chunks, fifo_gaps, fifo_full;	// stream_stats
 
 // Writes page 3 only while the copy still holds this chip: back in DMR that page is the vocoder's. A chunk the ring
@@ -159,6 +164,11 @@ static void fifo_follow(void)
 
 static void fifo_block(const int16_t *s)
 {
+	if (fifo_hang != 0 && (--fifo_hang == 0 || fifo_chip == NULL)) {	// at once when the copy ends (keyed, or FM)
+		fifo_hang = 0;
+		fifo_spk = false;
+		gd77_speaker_pcm(false);
+	}
 	if (fifo_chip != NULL && !pcm_ring_push(&ring, fifo_spk ? s : NULL, GD77_PCM_BLOCK)) {
 		fifo_full++;
 	}
@@ -244,21 +254,33 @@ static bool start(audio_block_cb_t cb, void *ctx)
 	return true;
 }
 
+static void speaker_pcm(bool on)
+{
+#if COPY_FIFO
+	if (!on && running && fifo_spk && fifo_chip != NULL) {
+		if (fifo_hang == 0) {
+			fifo_hang = FIFO_HANG_BLOCKS;
+		}
+		return;
+	}
+	fifo_hang = 0;
+	fifo_spk = on;
+#endif
+	gd77_speaker_pcm(on);
+}
+
 // Safe to call from the block callback itself (the audio task): streaming stops, the task stays for the next start()
 static void stop(void)
 {
 	running = false;
 	k22f_i2s_stop();
 	block_cb = NULL;
-	fifo_off();
-}
-
-static void speaker_pcm(bool on)
-{
 #if COPY_FIFO
-	fifo_spk = on;
+	if (fifo_hang != 0) {
+		speaker_pcm(false);	// no block comes to end the hang
+	}
 #endif
-	gd77_speaker_pcm(on);
+	fifo_off();
 }
 
 void gd77_audio_stats(gd77_audio_stats_t *out)

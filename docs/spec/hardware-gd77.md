@@ -557,7 +557,10 @@ set-up (`hrc6000_fm_rx_pcm`, `fm_rx_mode` in `boards/gd77/radio_gd77.c`). Then a
 needs the chip in FM mode, so there the speaker blocks go to its prompt tone FIFO ([gotchas.md](gotchas.md) 1.14,
 `feeder_task` in `boards/gd77/audio_gd77.c`), over a configuration port at 1.5 MHz: a 512-byte read of the copy masks
 interrupts for about 3 ms, and the FIFO holds 8 ms. Before that a D-STAR time announcement showed its text with the
-speaker silent (R, 2026-12-10); the FIFO path is unverified on this radio. The radio has no other audio switch on a GPIO: weak
+speaker silent (R, 2026-12-10); with the FIFO
+key beeps on D-STAR and YSF channels are heard (R, by ear, 2026-12-11). Listen with the programming cable out: it sits
+in the accessory jack, which takes the sound from the radio's own speaker. The speaker stays routed for 3 s after the
+last sound there, so the tail in the FIFO plays and its off pop isn't heard after every beep (unverified). The radio has no other audio switch on a GPIO: weak
 pull-ups and pull-downs on the unconfigured pins PTA5, PTC19 and PTD4..PTD7 didn't change the beeps. The DM-1801 Pro's
 audio switch pins PTB14 / PTB15 don't exist on this package, and their PCRs read 0 and ignore writes (R).
 
