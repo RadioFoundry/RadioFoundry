@@ -159,6 +159,7 @@ static const hrc_afsk_board_t afsk_board = {
 	.listen = aprs_listen_route,
 #endif
 	.amp_per_level = DB25D_AFSK_AMP,
+	.modem_tx = true,
 };
 #endif
 static radio_mode_t mode = RADIO_MODE_FM;	// DMR only with CONFIG_DMR (transmit with DB25D_DMR_TX, dmr_db25d.c)
@@ -251,10 +252,7 @@ static void init(void)
 	hrc7000_power_on_init(&modem, db25d_cal_tx_center(), DB25D_MIC_GAIN_DB);
 	write_bias(BIAS_DEFAULT_HZ);
 #if CONFIG_APRS_AFSK
-	// The modem's FM transmitter carries only the APRS tones here (the microphone is the main chip's), so its limiter
-	// is opened at both bandwidths: the default 4 capped the tones near 1.6 kHz, the louder space tone most (4.9)
-	modem.fm_tx_limit[0] = modem.fm_tx_limit[1] = 0x0Fu;
-	hrc_afsk_attach(&modem, &afsk_board);
+	hrc_afsk_attach(&modem, &afsk_board);	// opens the modem's FM limiter for the tones (modem_tx, 4.9)
 	hrc_fm_rx_attach(&modem);	// a no-op without CONFIG_APRS_RX (fm_rx_audio.h)
 #endif
 
@@ -785,12 +783,9 @@ static bool afsk_tx_route(bool on)
 	if (on) {
 		db25d_main_mic_off(true);
 		hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias_dc(c, db25d_cal_mod(tx_hz)));
-		hrc7000_fm_tx(&modem, tx_wide);
-		hrc7000_codec_dac_to_tx(&modem, true);
-		hrc_audio_pcm_ring(&modem, true);
+		hrc_afsk_modem_tx(true, tx_wide, pcm_on);
 	} else {
-		hrc_audio_pcm_ring(&modem, pcm_on);	// back to what the speaker PCM last asked for
-		hrc7000_codec_dac_to_tx(&modem, false);
+		hrc_afsk_modem_tx(false, tx_wide, pcm_on);
 		modem_fm();
 		hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias_dc(c, db25d_cal_mod(have_rx ? rx_hz : BIAS_DEFAULT_HZ)));
 		db25d_main_mic_off(false);
@@ -805,15 +800,8 @@ static void modem_fm(void)
 	if (mode != RADIO_MODE_FM || afsk_tx) {
 		return;
 	}
-#if CONFIG_APRS_RX
-	if (aprs_listen) {
-		// FM receive with its playback off in the same step (no FM under a beep), then on as the squelch says
-		hrc_fm_rx_copy(true, rx_bw == RADIO_BW_25K);
-		speaker_pins();
-		return;
-	}
-#endif
-	hrc7000_fm_idle(&modem);
+	hrc_afsk_modem_fm(fm_listen(), rx_bw == RADIO_BW_25K);
+	speaker_pins();		// the modem's FM playback as the squelch says while listening
 }
 
 #if CONFIG_APRS_RX
