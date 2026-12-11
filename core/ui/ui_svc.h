@@ -544,5 +544,8 @@ void ui_svc_keys_poll(void);
 uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home);
 // Settings > Keys: value may go in the setting id's slot (a home key's role can't hold Monitor or Tone burst)
 bool ui_svc_key_offered(uint8_t id, int32_t value);
+// The key map in use, with Settings > Keys applied, has an A/B key on a press or a hold (without CONFIG_KEY_ASSIGN:
+// the board's key map, ui_has_action)
+bool ui_svc_ab_key(void);
 
 #endif
