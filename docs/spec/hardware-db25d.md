@@ -191,7 +191,8 @@ Superheterodyne with a **51.550 MHz IF** (manual section 18.2). One BK4819 is th
 | RX on f | Tuned to 51.550 MHz, RX state | Synthesizer at **f + 51.550 MHz** (high side): frequency in 0x38 / 0x39, state 0x30 = TX enable value so its output stage drives the mixer, level in 0x36 |
 | TX on f | Tuned to f, TX state | Off (0x30 = 0, 0x37 = 0x1D00) |
 
-Analog FM is modulated and demodulated by the main BK4819, not by the HR_C7000, which stays out of its FM modem mode.
+Analog FM is modulated and demodulated by the main BK4819, not by the HR_C7000, which stays out of its FM modem mode
+except for APRS tones and APRS receive (4.9, 4.10).
 
 ### 4.2 Chip identification
 
@@ -658,6 +659,57 @@ later carrier and on noise. Untested on an FD6818 DB25-D.
 **PA gain.** 0x09B (6.3) holds the FD6818's PA gain per point. The value for a frequency is the entry of the last
 calibration point at or below it (point 1's below the first), not interpolated, capped at 15. The BK4819 batch doesn't
 use it.
+
+
+### 4.9 APRS AFSK transmit
+
+The main chip modulates only its microphone (4.4), so APRS tones can't go in as audio. They take the DMR 4FSK's
+path (4.5): the HR_C7000's FM transmitter plays 8 kHz PCM from its prompt FIFO on MOD1, the TCXO's control voltage,
+and the main chip's carrier follows the reference. The shared driver is `platform/hrc7000/hrc_afsk.c`
+([modem-hrc7000.md](modem-hrc7000.md) 8.4); the board gives it the route and the level.
+
+| Step | During an FM transmission, while the tones play |
+|---|---|
+| Main chip | Microphone off with the carrier and sub-audio kept: 0x70 = 0, 0x30 = 0xC3FA, straight from 0xC3FE as the DCS tail does (`bk4819_mic_off`; the FD6818 batches' `fd6818sh_mic_off`). Back to 0xC3FE after |
+| Modem bias | RF_MOD_BIAS_CTRL with the page's modulation byte for the TX frequency around the receive set-up's DC (4.6), so the carrier doesn't move; the receive frequency's byte back after |
+| Modem | FM transmit (`hrc7000_fm_tx`, the channel's bandwidth), the codec's microphone input zeroed in the mix (`hrc7000_codec_dac_to_tx`), the prompt FIFO on (ring play). FM idle after, ring play back to the speaker PCM's |
+| FM TX limiter | FM_DEV_COEF b23:16 = 0x0F at both bandwidths: only the tones use the modem's FM transmitter here. The default 4 held them near 1.6 kHz peak and compressed the space tone most |
+| Level | `DB25D_AFSK_AMP` (`radio_db25d.c`, default 44; `make DB25D_AFSK_AMP=n` for a sweep): the PCM amplitude per level step, level 50 nominal |
+
+On the SDR bench (2026-12-11, 446.075 MHz, lowest power into a dummy load, the bench board's decode,
+`tests/hil/test_aprs.py` on-air tests): every frame decoded with a valid FCS, on a channel and in the FM VFO. Measured:
+
+| Level per step | Limiter | Peak (99.9 %) | Mark | Space | Twist |
+|---|---|---|---|---|---|
+| 9 | 4 | 0.61 kHz | 320 Hz | 573 Hz | -5.1 dB |
+| 44 | 4 | 1.62 kHz | 1.39 kHz | 1.51 kHz | -0.7 dB (space limited) |
+| 44 | 0x0F | 2.92-3.00 kHz | 1.54-1.57 kHz | 2.63-2.77 kHz | -4.5 to -5.1 dB |
+
+The carrier stayed within 12 Hz of the receive-set-up's, the tones at 1201-1202 Hz and 2200-2202 Hz. The space tone
+reads about 5 dB over the mark on the carrier, as on the DM-32UV through the same modem: the FM transmitter's
+pre-emphasis, which a receiver's de-emphasis takes out. Not measured: VHF (the bench's receiver starts at 325 MHz;
+the modulation byte is the page's per-frequency one, so the deviation should follow DMR's), the 12.5 kHz bandwidth, and
+the microphone held off the tones (`tests/hil/test_aprs_mic.py`, a person at the radio).
+
+### 4.10 APRS receive
+
+The main chip's AF output (0x47 select 1) is the modem's AF input in FM as in DMR (4.5): with the modem in FM receive
+(`hrc7000_fm_rx`), it copies that audio to the CPU (`platform/hrc7000/fm_rx_audio.c`, [modem-hrc7000.md](modem-hrc7000.md)
+8.5) for the shared demodulator. It works in an FM channel or the FM VFO and needs the DMR glue's system interrupt, so
+receive is built with `CONFIG_DMR` only.
+
+| While APRS listens | |
+|---|---|
+| Main chip AF | On whatever the squelch and the volume (the demodulator hears the channel, not the squelch) |
+| Main chip AF gain | 0x48 bits 3:0 = `DB25D_APRS_AF_GAIN` (default 1) instead of the volume's |
+| Speaker | PTC18 low: the modem's line out. Its FM playback (AUDIO_CONTROL b6) on for an open squelch without a beep; the volume is the line out gain, as for DMR and beeps (3.3). The amplifier follows the squelch and volume step 0 as before |
+| Transmitting | The AFSK route hands the modem back to FM receive at its end (4.9) |
+
+Without the fixed gain the volume set the demodulator's input level: on the SDR bench (446.075 MHz, a 3 kHz deviation
+frame from the bench board) the input peaked at about 5400-6100 of 32767 at steps 0-1, 17900 at step 2, and clipped from
+step 8 up, where frames failed. With it the peak stayed at 15900-18500 at steps 0, 1, 2, 8 and 16, and every frame
+decoded with no FCS error (`tests/hil/test_aprs.py` receive tests: a position, with the speaker muted, and a third-party
+message). Not checked: how FM on the APRS channel sounds through the line out against the main chip's own path.
 
 ## 5. Display
 

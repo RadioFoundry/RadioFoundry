@@ -8,6 +8,9 @@
 #include "pins.h"
 #include "platform.h"
 #include "rfchip_db25d.h"
+#if CONFIG_APRS_AFSK
+#include "hrc_afsk.h"
+#endif
 #include "ui/fmt.h"
 #if CONFIG_NET_PPP
 #include "hostlink/hostlink_ppp.h"
@@ -130,6 +133,9 @@ const board_t board = {
 	.power = &db25d_power,
 #if CONFIG_GPS
 	.gps = &hrc_gps,	// CAP_GPS: the module is fitted, but say so only once it has been heard
+#endif
+#if CONFIG_APRS_AFSK
+	.afsk = &hrc_afsk,	// through the modem's FM transmitter onto the reference (hardware-db25d.md 4.9)
 #endif
 #if CONFIG_DIAG
 	.diag_line = db25d_diag_line,
