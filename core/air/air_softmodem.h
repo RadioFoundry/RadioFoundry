@@ -164,15 +164,17 @@ void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_t n, ui
 
 // ── Transmit (air_softmodem_tx.c) ──
 // Symbols to samples for a transmit tap: each symbol's level, after the tap's low-end filter (hal_baseband_t.tx_lf, tx_hp_dhz),
-// through one table, the profile's pulse convolved with the tap's equalizer (tx_eq) and scaled to its counts, at the
-// tap's rate. The table holds AIR_SOFTMODEM_TX_COEFS samples of that response: 32 symbols at 5 samples a symbol, 16
-// at 10, placed where it has the most energy; the output lags the input by the part of it that comes before the
+// through one table, the profile's pulse convolved with the tap's equalizer (tx_eq) and scaled to its counts, at 5 or
+// 10 samples a symbol: the tap's rate, or a multiple of it of which every dec-th sample goes out (an 8 kHz tap for
+// 4800 symbols/s: 5 a symbol, every third). The table holds AIR_SOFTMODEM_TX_COEFS samples of that response: 32
+// symbols at 5 samples a symbol, 16 at 10, placed where it has the most energy; the output lags the input by the part of it that comes before the
 // symbol and by the low-end filter's look-ahead (lead). Each symbol in gives one symbol's samples out, the one lead
-// symbols back. No RTOS or board call. About 520 bytes: a board short of RAM lays it over memory its receive tap
+// symbols back. No RTOS or board call. About 540 bytes: a board short of RAM lays it over memory its receive tap
 // leaves while it transmits
 #define AIR_SOFTMODEM_TX_COEFS	160
 #define AIR_SOFTMODEM_TX_SPAN	32			// symbols of history at most (a power of two)
 #define AIR_SOFTMODEM_TX_LF	128			// symbols the low-end filter spans at most (a power of two)
+#define AIR_SOFTMODEM_TX_DEC_MAX	5		// the table's samples to one of the tap's, at most
 
 typedef struct {
 	union {
@@ -194,15 +196,17 @@ typedef struct {
 	uint8_t lead;				// symbols the output lags the input
 	int32_t hp_acc;				// the corner's integrator, x16 Q16
 	uint16_t hp_k, hp_leak;			// its gain and leak a symbol, Q16 (0: no corner)
+	uint8_t dec;				// every dec-th of the table's samples goes out (1: each)
+	uint8_t ph;				// the table's phase the next one out is at
 } air_softmodem_tx_t;
 
 // What transmit through this tap gives a profile: AIR_FIT_TX, or 0 (no transmit tap, its rate not 5 or 10 samples a
-// symbol, a pulse it has no table for, a band that can't carry the profile, a low-end filter for another rate)
+// symbol or a whole fraction of that (an equalized tap: 5 or 10 exactly), a pulse it has no table for, a band that can't carry the profile, a low-end filter for another rate)
 uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb);
 // Build the table for profile p on the tap; the history starts empty. False when the fit is 0
 bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *bb);
-// One symbol in (a dibit; AIR_SOFTMODEM_TX_NONE: no symbol, the carrier's center), sps samples out to out[]: the
-// symbol lead symbols back. Returns sps
+// One symbol in (a dibit; AIR_SOFTMODEM_TX_NONE: no symbol, the carrier's center), its samples out to out[]: the
+// symbol lead symbols back. Returns how many: sps, or with decimation sps / dec rounded either way (at most sps)
 #define AIR_SOFTMODEM_TX_NONE	0xFF
 uint8_t air_softmodem_tx_sym(air_softmodem_tx_t *m, uint8_t dibit, int16_t *out);
 // The symbols of nothing (AIR_SOFTMODEM_TX_NONE) to send after the last one for its response to be out

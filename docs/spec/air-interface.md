@@ -214,13 +214,15 @@ the channel is empty (`AIR_CHUNK_NO_SIGNAL`) could stop feeding the modem.
 `air_softmodem_tx` turns symbols into samples for a transmit tap. Each symbol's level goes through the tap's low-end
 filter (`tx_lf`, which undoes high-pass corners below the band, so a run of one level holds), then through one
 polyphase table: the profile's pulse convolved with the tap's equalizer (`tx_eq`) and scaled to `tx_counts_per_khz`.
-The table is built once per transmission.
+The table is built once per transmission. A tap whose rate is not 5 or 10 samples a symbol takes every 2nd to 5th
+sample of a table at such a rate, so `air_softmodem_tx_sym` gives 1 to 10 samples a symbol, not always the same
+number.
 
 | Fit (`air_softmodem_tx_fit`) | What the tap must give |
 |---|---|
 | Calls | `tx_start`, `tx_write`, `tx_stop`, and `tx_counts_per_khz` not 0 |
-| Profile | 2 or 4 levels, continuous timing, a pulse the transmitter has (C4FM, NXDN's) |
-| Rate | `tx_rate_hz` 5 or 10 samples a symbol |
+| Profile | 2 or 4 levels, continuous timing, a pulse the transmitter has (C4FM, NXDN's, Gaussian at BT 0.5: D-STAR's) |
+| Rate | `tx_rate_hz` 5 or 10 samples a symbol; or, without `tx_eq`, a rate of which 2 to 5 times is (`AIR_SOFTMODEM_TX_DEC_MAX`): the table is built at that rate and every 2nd to 5th sample goes out, the response at its own instant (8 kHz for 4800 symbols/s: 5 a symbol, every third) |
 | Band | `tx_hi_hz` at least 0.55 of the symbol rate; `tx_lo_hz` at most a hundredth of it (four levels) or a twentieth (two) |
 | Filters | `tx_eq` up to 255 taps; `tx_lf` at the symbol rate or twice it, within the transmitter's history |
 

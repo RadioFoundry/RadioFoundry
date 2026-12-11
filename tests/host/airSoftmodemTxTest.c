@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The soft modem's transmitter (core/air/air_softmodem_tx.c): what it fits, its samples against the pulses computed
-// here in floating point, an equalizer's look-ahead and polarity, a low-end filter's look-ahead, and a whole P25 call
+// here in floating point (GMSK's also at rates it decimates to), an equalizer's look-ahead and polarity, a low-end filter's look-ahead, and a whole P25 call
 // and an NXDN stream sent through it and received by the soft modem's receiver, flat and through a path with two
 // high-pass corners undone by the low-end filter, and through one corner undone by the integrator.
 #include <math.h>
@@ -154,7 +154,13 @@ static void testFit(void)
 	CHECK(air_softmodem_tx_fit(&p, &bb) == AIR_FIT_TX, "P25 at 48 kHz");
 	CHECK(air_softmodem_tx_fit(&nxdn_air_mode.profile, &bb) == 0, "NXDN 4800 at 48 kHz: 20 a symbol");
 	bb.tx_rate_hz = 16000;
-	CHECK(air_softmodem_tx_fit(&p, &bb) == 0, "16 kHz: not a whole number a symbol");
+	CHECK(air_softmodem_tx_fit(&p, &bb) == AIR_FIT_TX, "16 kHz: 10 a symbol at 48 kHz, every third out");
+	bb.tx_eq = eq;
+	bb.tx_eq_n = 3;
+	bb.tx_eq_at = 1;
+	CHECK(air_softmodem_tx_fit(&p, &bb) == 0, "16 kHz with an equalizer at the tap's rate: not decimated");
+	bb = tap_of(11025);
+	CHECK(air_softmodem_tx_fit(&p, &bb) == 0, "11.025 kHz: no whole fraction of 5 or 10 a symbol");
 	bb = tap_of(24000);
 	bb.tx_counts_per_khz = 0;
 	CHECK(air_softmodem_tx_fit(&p, &bb) == 0, "no scale: no transmit");
@@ -211,7 +217,61 @@ static void testFit(void)
 	bb.tx_hp_hold_dhz = 20;
 	CHECK(air_softmodem_tx_fit(&p, &bb) == 0, "a corner past a tenth of 4800 symbols/s");
 	// The size the header gives (a board lays it over memory its receive tap leaves)
-	CHECK(sizeof(air_softmodem_tx_t) <= 540, "transmit state %zu bytes", sizeof(air_softmodem_tx_t));
+	CHECK(sizeof(air_softmodem_tx_t) <= 544, "transmit state %zu bytes", sizeof(air_softmodem_tx_t));
+}
+
+// GMSK at BT 0.5 (D-STAR's profile, dstar_air.h), two levels at +-1200 Hz
+static const air_profile_t gmsk = {
+	.sym_rate = 4800, .levels = 2, .shape = AIR_SHAPE_GAUSS, .shape_param = 50, .dev_outer_hz = 1200,
+	.timing = AIR_TIMING_CONTINUOUS,
+};
+
+// Random bits through the Gaussian pulse at the tap's own rate and at rates that take every dec-th sample of the table
+// (8 kHz: 5 a symbol, every third; 9.6 kHz: 10, every fifth), against the definition from libm's erf: each output
+// sample is the response at its own instant. Its error is the table's Q14 rounding and the 16-bit output
+static void testGauss(void)
+{
+	static const uint32_t rates[] = { 48000, 24000, 16000, 9600, 8000 };
+	double sigma = sqrt(log(2.0)) / (2 * M_PI * 0.5), k2 = sqrt(2) * sigma;
+
+	for (uint8_t i = 0; i < sizeof rates / sizeof rates[0]; i++) {
+		hal_baseband_t bb = tap_of(rates[i]);
+		static air_softmodem_tx_t m;
+		double se = 0, ss = 0, outer = 1.2 * CPK;
+		uint32_t n = 0;
+
+		bb.tx_hi_hz = (uint16_t)(rates[i] / 2 < 4000 ? rates[i] / 2 : 4000);
+		CHECK(air_softmodem_tx_fit(&gmsk, &bb) == AIR_FIT_TX, "GMSK at %u Hz", (unsigned)rates[i]);
+		CHECK(air_softmodem_tx_open(&m, &gmsk, &bb), "open at %u Hz", (unsigned)rates[i]);
+		air_n = 600;
+		for (uint32_t j = 0; j < air_n; j++)
+			air[j] = (rng() & 1) ? 1 : 3;	// 01 +3, 11 -3: the outer levels
+		wave_n = 0;
+		for (uint32_t j = 0; j < air_n; j++)
+			wave_n += air_softmodem_tx_sym(&m, air[j], wave + wave_n);
+		for (uint8_t j = 0; j < air_softmodem_tx_tail(&m); j++)
+			wave_n += air_softmodem_tx_sym(&m, AIR_SOFTMODEM_TX_NONE, wave + wave_n);
+		n = (air_n + air_softmodem_tx_tail(&m)) * m.sps;
+		CHECK(wave_n == (n + m.dec - 1) / m.dec, "%u Hz: %u samples for %u table samples", (unsigned)rates[i],
+		      (unsigned)wave_n, (unsigned)n);
+		// Output sample j is table sample j x dec, at j x dec / sps - lead symbols from symbol 0's center
+		for (uint32_t j = 0; j < wave_n; j++) {
+			double t = (double)j * m.dec / m.sps - m.lead, want = 0;
+
+			for (int b = (int)floor(t) - 3; b <= (int)floor(t) + 3; b++) {
+				if (b < 0 || b >= (int)air_n)
+					continue;
+				double tau = t - b;
+				want += (air[b] == 1 ? 1 : -1) * outer * 0.5 * (erf((tau + 0.5) / k2) - erf((tau - 0.5) / k2));
+			}
+			se += (wave[j] - want) * (wave[j] - want);
+			ss += want * want;
+		}
+		double snr = 10 * log10(ss / se);
+		printf("  GMSK at %u Hz: %u a symbol, every %u, lead %u, waveform SNR %.1f dB\n", (unsigned)rates[i], m.sps,
+		       m.dec, m.lead, snr);
+		CHECK(snr > 50, "GMSK at %u Hz: waveform SNR %.1f dB", (unsigned)rates[i], snr);
+	}
 }
 
 // Random symbols at 5 and 10 samples a symbol against the floating point pulse: the error far under a level
@@ -642,6 +702,7 @@ int main(void)
 	testLfPath();
 	testHpUndo();
 	testLfLevel();
+	testGauss();	// last: its bits come from the shared generator, and the cases above were set on its sequence
 	printf("airSoftmodemTxTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }
