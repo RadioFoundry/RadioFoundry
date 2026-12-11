@@ -692,8 +692,9 @@ class Radio:
         self.press(name, LONG)
 
     def in_band(self, hz):
-        """True if hz is inside one of the radio's bands (core view bands=). Firmware without the key: True."""
-        bands = self.core().get("bands")
+        """True if hz is inside one of the radio's bands (board view board.bands=, core bands= before view 7).
+        Firmware without the key: True."""
+        bands = self.link.view(["board"]).get("board.bands") or self.core().get("bands")
         if bands is None:
             return True
         for r in filter(None, bands.split(",")):
