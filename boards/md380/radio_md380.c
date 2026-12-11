@@ -1126,9 +1126,14 @@ static bool sweep_write(uint16_t drive)
 	return true;
 }
 
+// In a critical section: DAC1 is also the receiver's front-end tune, so a write that tx_end's rx_set could follow
+// (or the gate's undo, 0) would leave the receiver detuned. Inside it, fm_top set means tx_end hasn't begun
 static bool tx_drive_now(uint16_t drive)
 {
-	return pa_sweep_gate(&fm_top, drive, DAC_MAX, sweep_write);
+	taskENTER_CRITICAL();
+	bool ok = pa_sweep_gate(&fm_top, drive, DAC_MAX, sweep_write);
+	taskEXIT_CRITICAL();
+	return ok;
 }
 
 // stm32_hrc_dmr_board_t.tx_end: the TX done left the synthesizer receiving

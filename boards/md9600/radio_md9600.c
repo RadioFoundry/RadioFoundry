@@ -20,6 +20,8 @@
 #include "pins.h"
 #include "periph_md9600.h"
 #include "hal_time.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #if CONFIG_MD9600_DMR_TX
 #include "hrc/dmr_glue.h"
 #endif
@@ -829,9 +831,14 @@ static bool sweep_write(uint16_t drive)
 	return md9600_rf_pa_drive(&rf, drive) == MD9600_RF_OK;	// out of TX: refused, and the PA goes safe
 }
 
+// In a critical section: the APC DAC is also the receiver's front-end tune, and a write out of TX puts the PA safe,
+// the DAC at 0, after rx() set the tune. Inside it, fm_top set means tx_end hasn't begun, so the state is TX
 static bool tx_drive_now(uint16_t drive)
 {
-	return pa_sweep_gate(&fm_top, drive, MD9600_APC_DAC_MAX, sweep_write);
+	taskENTER_CRITICAL();
+	bool ok = pa_sweep_gate(&fm_top, drive, MD9600_APC_DAC_MAX, sweep_write);
+	taskEXIT_CRITICAL();
+	return ok;
 }
 #endif
 
