@@ -52,6 +52,10 @@ static __attribute__((noinline)) void fill(const radio_view_t *v, uint32_t now, 
 	if (rx && v->rssi_dbm < 0)
 		i->rssi_dbm = (int8_t)(v->rssi_dbm < -127 ? -127 : v->rssi_dbm);
 	i->supply_mv = v->supply_mv;
+	if (ui_svc_features() & UI_FEAT_SMS) {
+		uint16_t u = ui_svc_msg_unread();
+		i->unread = (uint8_t)(u < 255u ? u : 255u);
+	}
 	// The channel's encryption, as Home shows it: an AES-256 channel, else a loaded privacy key (Home's "Priv" chip)
 	const char *b = NULL;
 #if CONFIG_DMR_AES
@@ -346,6 +350,152 @@ static bool sy_tick(uint8_t *f)
 	return false;
 }
 
+// --- The radio's pages on the mic: Recent, Messages, Net, sent as the mic asks (bt01_rf.h 79 / 7A) ---
+static struct {
+	bool on;
+	uint8_t page, op;
+	uint16_t index;		// the row (LIST: the next), the message (OPEN)
+	uint16_t end;		// LIST: past the last row to send
+	uint8_t part, parts;	// OPEN: the text's next part, and its parts
+	uint16_t line;		// NET: the next line's start in the text
+} pg;
+static char pg_text[UI_MSG_TEXT_MAX + 1u > 386u ? UI_MSG_TEXT_MAX + 1u : 386u];	// a message's text, or the Net's
+static ui_msg_t pg_msg;
+
+static uint16_t pg_count(uint8_t page)
+{
+	if (page == BT01_RF_P_RECENT)
+		return ui_recent_count();
+	if (page == BT01_RF_P_MSGS)
+		return (ui_svc_features() & UI_FEAT_SMS) ? ui_svc_msg_count() : 0u;
+	uint16_t n = 0;		// BT01_RF_P_NET: the text's lines
+	for (const char *c = pg_text; *c != '\0'; c++)
+		n = (uint16_t)(n + (*c == '\n'));
+	return pg_text[0] != '\0' ? (uint16_t)(n + 1u) : 0u;
+}
+
+static void pg_op(uint32_t a, uint8_t page)
+{
+	uint8_t op = (uint8_t)a;
+	uint16_t index = (uint16_t)(a >> 8);
+	if (op == BT01_RF_PO_TALK) {
+		ui_target_t t;
+		if (page == BT01_RF_P_RECENT) {
+			(void)ui_recent_talk(index);
+		} else if (page == BT01_RF_P_MSGS && ui_svc_msg_get(index, &pg_msg)) {
+			memset(&t, 0, sizeof t);
+			t.id = pg_msg.src;	// the sender, privately (or, for one this radio sent, where it went)
+			t.group = pg_msg.sent && pg_msg.group;
+			put(t.name, sizeof t.name, pg_msg.name);
+			ui_talk(&t, false);
+		}
+		return;
+	}
+	memset(&pg, 0, sizeof pg);
+	pg.on = true;
+	pg.page = page;
+	pg.op = op;
+	pg.index = index;
+	pg.end = (uint16_t)(index + BT01_RF_PAGE_ROWS);
+	if (page == BT01_RF_P_NET) {
+#if CONFIG_OTAR
+		ui_net_mic_text(pg_text, sizeof pg_text);
+#else
+		pg_text[0] = '\0';	// no net in this build: the mic says "Not in a net"
+#endif
+		pg.line = 0;
+		const char *c = pg_text;	// the first line sent: line `index`
+		for (uint16_t k = 0; k < index && *c != '\0'; c++)
+			if (*c == '\n') {
+				k++;
+				pg.line = (uint16_t)(c + 1 - pg_text);
+			}
+	}
+	if (op == BT01_RF_PO_OPEN) {
+		pg_text[0] = '\0';
+		if (page == BT01_RF_P_MSGS && ui_svc_msg_get(index, &pg_msg))
+			put(pg_text, sizeof pg_text, pg_msg.text);
+		size_t n = strlen(pg_text);
+		pg.parts = (uint8_t)(n == 0u ? 1u : (n + BT01_RF_PAGE_TEXT - 1u) / BT01_RF_PAGE_TEXT);
+	}
+}
+
+// True when the next frame of what the mic asked is in f
+static bool pg_tick(uint8_t *f)
+{
+	if (!pg.on)
+		return false;
+	static bt01_rf_prow_t r;
+	static ui_item_t it;	// static: the UI task's stack has no room
+	memset(&r, 0, sizeof r);
+	r.page = pg.page;
+	r.index = pg.index;
+	if (pg.op == BT01_RF_PO_OPEN) {
+		r.kind = BT01_RF_PK_TEXT;
+		r.part = pg.part;
+		r.count = pg.parts;
+		size_t at = (size_t)pg.part * BT01_RF_PAGE_TEXT, n = strlen(pg_text);
+		const char *t = at < n ? pg_text + at : "";
+		memcpy(r.label, t, strnlen(t, BT01_RF_PROW_LABEL));
+		if (strlen(t) > BT01_RF_PROW_LABEL)
+			memcpy(r.value, t + BT01_RF_PROW_LABEL, strnlen(t + BT01_RF_PROW_LABEL, BT01_RF_PROW_VALUE));
+		if (++pg.part >= pg.parts) {
+			pg.on = false;
+			if (pg.page == BT01_RF_P_MSGS)
+				ui_svc_msg_read(pg.index);	// read on the mic: the radio's list says so too
+		}
+		bt01_rf_prow_frame(&r, f);
+		return true;
+	}
+	uint16_t count = pg_count(pg.page);
+	r.count = count;
+	if (count == 0u || pg.index >= count || pg.index >= pg.end) {
+		pg.on = false;
+		if (count != 0u)
+			return false;
+		r.kind = BT01_RF_PK_EMPTY;	// nothing there: the mic says so
+		bt01_rf_prow_frame(&r, f);
+		return true;
+	}
+	r.kind = BT01_RF_PK_ROW;
+	if (pg.page == BT01_RF_P_RECENT) {
+		memset(&it, 0, sizeof it);
+		(void)ui_recent_row(pg.index, &it);
+		// a call this radio made: the list's arrow glyph (the mic's font has none) said by the flag
+		const char *l = it.label[0] == GLYPH_ARROW[0] ? it.label + 1 : it.label;
+		alt_put(r.label, sizeof r.label, l, BT01_RF_PROW_LABEL);
+		alt_put(r.value, sizeof r.value, it.value, BT01_RF_PROW_VALUE);
+		const ui_recent_t *e = ui_recent_get((uint8_t)pg.index);
+		if (e != NULL && e->to_us)
+			r.flags |= BT01_RF_PF_NEW;
+		if (e != NULL && e->out)
+			r.flags |= BT01_RF_PF_OUT;
+	} else if (pg.page == BT01_RF_P_MSGS) {
+		if (ui_svc_msg_get(pg.index, &pg_msg)) {
+			char who[24];
+			if (pg_msg.name[0] != '\0')
+				put(who, sizeof who, pg_msg.name);
+			else
+				snprintf(who, sizeof who, "%lu", (unsigned long)pg_msg.src);
+			put(r.label, sizeof r.label, who);
+			memset(&it, 0, sizeof it);
+			ui_sb_age(it.value, sizeof it.value, pg_msg.age_ms);
+			alt_put(r.value, sizeof r.value, it.value, 10u);
+			r.flags = (uint8_t)((pg_msg.unread ? BT01_RF_PF_NEW : 0u) | (pg_msg.sent ? BT01_RF_PF_OUT : 0u));
+		}
+	} else {
+		const char *c = pg_text + pg.line, *e = strchr(c, '\n');
+		size_t n = e != NULL ? (size_t)(e - c) : strlen(c);
+		memset(&it, 0, sizeof it);
+		memcpy(it.label, c, n < sizeof it.label - 1u ? n : sizeof it.label - 1u);
+		alt_put(r.label, sizeof r.label, it.label, BT01_RF_PROW_LABEL);
+		pg.line = (uint16_t)(pg.line + n + (e != NULL ? 1u : 0u));
+	}
+	pg.index++;
+	bt01_rf_prow_frame(&r, f);
+	return true;
+}
+
 void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now)
 {
 	static uint32_t last;
@@ -357,6 +507,10 @@ void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now)
 	if (fn == 0x400u) {
 		zones(arg, f);	// zone names, in the state frame's place this time
 		return;
+	}
+	if ((fn & 0xF00u) == 0x900u) {
+		pg_op(arg, (uint8_t)fn);
+		fn = 0;
 	}
 	if ((fn & 0xF00u) == 0x800u) {
 		sy_op(arg, (uint8_t)fn);
@@ -395,9 +549,10 @@ void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now)
 		}
 	}
 	// The state frame on time, between the menu's rows (the mic counts the radio gone after 6 s without one)
-	if (now - last < (v->state == RS_RX ? RF_RX_MS : RF_IDLE_MS) || ((mr.on || sy.on) && now - mr.sent < MR_PACE_MS)) {
+	if (now - last < (v->state == RS_RX ? RF_RX_MS : RF_IDLE_MS) ||
+	    ((mr.on || sy.on || pg.on) && now - mr.sent < MR_PACE_MS)) {
 		// the menu's rows first, then the settings' (one frame a pace)
-		if (!mr_tick(now, f) && now - mr.sent >= MR_PACE_MS && sy_tick(f)) {
+		if (now - mr.sent >= MR_PACE_MS && (pg_tick(f) || (!mr_tick(now, f) && sy_tick(f)))) {
 			input_bt_rf_info(f, BT01_RF_INFO_LEN);
 			mr.sent = now;
 		}

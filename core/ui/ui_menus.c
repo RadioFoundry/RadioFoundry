@@ -1178,6 +1178,26 @@ static void recent_context(uint16_t i)
 	}
 }
 
+#if CONFIG_BT_PTT && CONFIG_BT01_RF
+// Recent for a BT01 mic (ui_bt01_rf.c): a row as the list shows it, and PTT's talk target from it, as OK here
+bool ui_recent_row(uint16_t i, ui_item_t *it)
+{
+	if (i >= recent_count())
+		return false;
+	recent_item(i, it);
+	return true;
+}
+
+bool ui_recent_talk(uint16_t i)
+{
+	ui_target_t t;
+	if (!recent_target(i, &t))
+		return false;
+	ui_talk(&t, false);
+	return true;
+}
+#endif
+
 static const ui_scr_def_t recent_screen = {
 	.name = "recent", .flags = SF_LIST | SF_FIELD, .prefix = TRN(TITLE_RECENT, "Recent"),
 	.hint = TRN(RECENT_HINT, "PTT talk  # more  Back"),

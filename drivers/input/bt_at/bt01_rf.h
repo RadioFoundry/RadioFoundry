@@ -33,6 +33,14 @@
 //                                          the group's head (label its name, count its rows, value the groups). A list's
 //                                          value is its index (min 0, max the last). gen: a new number when rows came or
 //                                          went (the mic drops its copy)
+//   mic   79 page op index(2) arg 00 ...   one of the radio's pages (23 bytes): page BT01_RF_P_*; op BT01_RF_PO_LIST:
+//                                          its rows from index; _OPEN: message index's text (it is read then); _TALK:
+//                                          PTT talks to row index's station (as OK on Recent). 03 79 busy 00 sum
+//   radio 7A ver page kind flags part count(2) index(2) label(26) value(27) sum
+//                                          what the mic asked, a frame a row, BT01_RF_INFO_LEN bytes: kind _ROW a row
+//                                          (Net: a line of its text, in label), _TEXT part `part` of message index's
+//                                          text (label then value, BT01_RF_PAGE_TEXT bytes a part, count the parts),
+//                                          _EMPTY nothing there (count 0). flags BT01_RF_PF_*
 #ifndef BT01_RF_H
 #define BT01_RF_H
 
@@ -77,6 +85,17 @@ enum { BT01_RF_S_SYNC, BT01_RF_S_PUT, BT01_RF_S_STEP };
 enum { BT01_RF_ST_TOGGLE, BT01_RF_ST_LIST, BT01_RF_ST_NUMBER, BT01_RF_ST_ACTION };	// ACTION: set on the radio only
 #define BT01_RF_SF_DIM		0x01u	// can't be used now (the radio says why when it is tried)
 #define BT01_RF_SF_LOCKED	0x02u	// behind the key PIN: set on the radio
+#define BT01_RF_PAGE		0x79u
+enum { BT01_RF_P_RECENT = 1, BT01_RF_P_MSGS, BT01_RF_P_NET };
+enum { BT01_RF_PO_LIST, BT01_RF_PO_OPEN, BT01_RF_PO_TALK };
+#define BT01_RF_PROW		0x7Au
+enum { BT01_RF_PK_ROW, BT01_RF_PK_TEXT, BT01_RF_PK_EMPTY };
+#define BT01_RF_PAGE_ROWS	8u	// rows sent for a LIST
+#define BT01_RF_PROW_LABEL	26u
+#define BT01_RF_PROW_VALUE	27u
+#define BT01_RF_PAGE_TEXT	(BT01_RF_PROW_LABEL + BT01_RF_PROW_VALUE)
+#define BT01_RF_PF_NEW		0x01u	// unread, or a call to this radio
+#define BT01_RF_PF_OUT		0x02u	// one this radio sent or made
 #define BT01_RF_VERSION		1u
 #define BT01_RF_FN_ZEROIZE	0xF0u
 #define BT01_RF_INFO_LEN	64u
@@ -98,9 +117,10 @@ typedef struct {
 	char caller[24];	// the call heard: talker alias, contact, or "" (caller_id then)
 	uint8_t rx_band;	// dual watch: the band receiving, 0 A, 1 B; 0xFF none or no dual watch
 	uint8_t dual;		// dual watch on (1), the selected band in bit 1
+	uint8_t unread;		// messages not read yet (255 at most)
 } bt01_rf_info_t;
 
-// Its frame: 70 ver flags rssi mv(2) caller_id(4) badge(8) caller(24) rx_band dual 00... sum
+// Its frame: 70 ver flags rssi mv(2) caller_id(4) badge(8) caller(24) rx_band dual unread 00... sum
 static inline uint16_t bt01_rf_info_frame(const bt01_rf_info_t *i, uint8_t out[BT01_RF_INFO_LEN])
 {
 	memset(out, 0, BT01_RF_INFO_LEN);
@@ -117,6 +137,7 @@ static inline uint16_t bt01_rf_info_frame(const bt01_rf_info_t *i, uint8_t out[B
 	memcpy(out + 18, i->caller, sizeof i->caller);
 	out[42] = i->rx_band;
 	out[43] = i->dual;
+	out[44] = i->unread;
 	uint8_t s = 0;
 	for (unsigned k = 0; k + 1u < BT01_RF_INFO_LEN; k++) {
 		s = (uint8_t)(s + out[k]);
@@ -139,6 +160,7 @@ static inline int bt01_rf_info_parse(const uint8_t *f, uint16_t n, bt01_rf_info_
 	memcpy(i->caller, f + 18, sizeof i->caller);
 	i->rx_band = f[42];
 	i->dual = f[43];
+	i->unread = f[44];
 	i->badge[sizeof i->badge - 1u] = '\0';
 	i->caller[sizeof i->caller - 1u] = '\0';
 	return 1;
@@ -338,6 +360,57 @@ static inline bool bt01_rf_set_parse(const uint8_t *f, uint16_t n, bt01_rf_set_t
 	r->label[BT01_RF_SET_LABEL] = '\0';
 	memcpy(r->text, f + 23 + BT01_RF_SET_LABEL, BT01_RF_SET_TEXT);
 	r->text[BT01_RF_SET_TEXT] = '\0';
+	return true;
+}
+
+// One row of a page (frame 7A)
+typedef struct {
+	uint8_t page, kind, flags, part;
+	uint16_t count, index;
+	char label[BT01_RF_PROW_LABEL + 1u];
+	char value[BT01_RF_PROW_VALUE + 1u];
+} bt01_rf_prow_t;
+
+static inline uint16_t bt01_rf_prow_frame(const bt01_rf_prow_t *r, uint8_t out[BT01_RF_INFO_LEN])
+{
+	memset(out, 0, BT01_RF_INFO_LEN);
+	out[0] = BT01_RF_PROW;
+	out[1] = BT01_RF_VERSION;
+	out[2] = r->page;
+	out[3] = r->kind;
+	out[4] = r->flags;
+	out[5] = r->part;
+	out[6] = (uint8_t)r->count;
+	out[7] = (uint8_t)(r->count >> 8);
+	out[8] = (uint8_t)r->index;
+	out[9] = (uint8_t)(r->index >> 8);
+	size_t n = strlen(r->label);
+	memcpy(out + 10, r->label, n < BT01_RF_PROW_LABEL ? n : BT01_RF_PROW_LABEL);
+	n = strlen(r->value);
+	memcpy(out + 10 + BT01_RF_PROW_LABEL, r->value, n < BT01_RF_PROW_VALUE ? n : BT01_RF_PROW_VALUE);
+	uint8_t s = 0;
+	for (unsigned k = 0; k + 1u < BT01_RF_INFO_LEN; k++) {
+		s = (uint8_t)(s + out[k]);
+	}
+	out[BT01_RF_INFO_LEN - 1u] = s;
+	return BT01_RF_INFO_LEN;
+}
+
+static inline bool bt01_rf_prow_parse(const uint8_t *f, uint16_t n, bt01_rf_prow_t *r)
+{
+	if (n != BT01_RF_INFO_LEN || f[0] != BT01_RF_PROW || f[1] != BT01_RF_VERSION) {
+		return false;
+	}
+	r->page = f[2];
+	r->kind = f[3];
+	r->flags = f[4];
+	r->part = f[5];
+	r->count = (uint16_t)(f[6] | f[7] << 8);
+	r->index = (uint16_t)(f[8] | f[9] << 8);
+	memcpy(r->label, f + 10, BT01_RF_PROW_LABEL);
+	r->label[BT01_RF_PROW_LABEL] = '\0';
+	memcpy(r->value, f + 10 + BT01_RF_PROW_LABEL, BT01_RF_PROW_VALUE);
+	r->value[BT01_RF_PROW_VALUE] = '\0';
 	return true;
 }
 

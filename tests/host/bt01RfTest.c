@@ -21,6 +21,7 @@ static void round_trip(void)
 	strcpy(in.caller, "ALPHA 1");
 	in.rx_band = 1;
 	in.dual = 3;
+	in.unread = 7;
 	uint8_t f[BT01_RF_INFO_LEN];
 	CHECK(bt01_rf_info_frame(&in, f) == BT01_RF_INFO_LEN);
 	CHECK(f[0] == BT01_RF_INFO && f[1] == BT01_RF_VERSION && f[2] == 0x45u);
@@ -34,14 +35,15 @@ static void round_trip(void)
 		s = (uint8_t)(s + f[k]);
 	}
 	CHECK(f[BT01_RF_INFO_LEN - 1u] == s);
-	for (unsigned k = 44; k + 1u < BT01_RF_INFO_LEN; k++) {
+	CHECK(f[44] == 7u);		// unread
+	for (unsigned k = 45; k + 1u < BT01_RF_INFO_LEN; k++) {
 		CHECK(f[k] == 0u);		// spare, zero
 	}
 	memset(&out, 0x5A, sizeof out);
 	CHECK(bt01_rf_info_parse(f, BT01_RF_INFO_LEN, &out));
 	CHECK(out.flags == in.flags && out.rssi_dbm == -93 && out.supply_mv == 13105u && out.caller_id == 4674719u);
 	CHECK(strcmp(out.badge, "AES256") == 0 && strcmp(out.caller, "ALPHA 1") == 0);
-	CHECK(out.rx_band == 1u && out.dual == 3u);
+	CHECK(out.rx_band == 1u && out.dual == 3u && out.unread == 7u);
 }
 
 static void not_a_frame(void)
@@ -211,6 +213,48 @@ static void settings(void)
 	CHECK(!bt01_rf_set_parse(f, BT01_RF_INFO_LEN, &out));		// a state frame
 }
 
+static void page_rows(void)
+{
+	bt01_rf_prow_t in, out;
+	memset(&in, 0, sizeof in);
+	in.page = BT01_RF_P_MSGS;
+	in.kind = BT01_RF_PK_ROW;
+	in.flags = BT01_RF_PF_NEW;
+	in.part = 2u;
+	in.count = 300u;
+	in.index = 258u;
+	strcpy(in.label, "BRAVO 2");
+	strcpy(in.value, "13s ago");
+	uint8_t f[BT01_RF_INFO_LEN];
+	CHECK(bt01_rf_prow_frame(&in, f) == BT01_RF_INFO_LEN);
+	CHECK(f[0] == BT01_RF_PROW && f[1] == BT01_RF_VERSION && f[2] == BT01_RF_P_MSGS && f[3] == BT01_RF_PK_ROW);
+	CHECK(f[4] == BT01_RF_PF_NEW && f[5] == 2u && f[6] == 0x2Cu && f[7] == 0x01u && f[8] == 0x02u && f[9] == 0x01u);
+	CHECK(memcmp(f + 10, "BRAVO 2", 7) == 0 && memcmp(f + 10 + BT01_RF_PROW_LABEL, "13s ago", 7) == 0);
+	uint8_t s = 0;
+	for (unsigned k = 0; k + 1u < BT01_RF_INFO_LEN; k++) {
+		s = (uint8_t)(s + f[k]);
+	}
+	CHECK(f[BT01_RF_INFO_LEN - 1u] == s);
+	CHECK(bt01_rf_prow_parse(f, BT01_RF_INFO_LEN, &out));
+	CHECK(out.page == BT01_RF_P_MSGS && out.kind == BT01_RF_PK_ROW && out.flags == BT01_RF_PF_NEW && out.part == 2u);
+	CHECK(out.count == 300u && out.index == 258u);
+	CHECK(strcmp(out.label, "BRAVO 2") == 0 && strcmp(out.value, "13s ago") == 0);
+	// A full part of a message's text: label then value, every byte kept
+	memset(in.label, 'L', BT01_RF_PROW_LABEL);
+	in.label[BT01_RF_PROW_LABEL] = '\0';
+	memset(in.value, 'V', BT01_RF_PROW_VALUE);
+	in.value[BT01_RF_PROW_VALUE] = '\0';
+	in.kind = BT01_RF_PK_TEXT;
+	bt01_rf_prow_frame(&in, f);
+	CHECK(bt01_rf_prow_parse(f, BT01_RF_INFO_LEN, &out) && out.kind == BT01_RF_PK_TEXT);
+	CHECK(strlen(out.label) == BT01_RF_PROW_LABEL && strlen(out.value) == BT01_RF_PROW_VALUE);
+	CHECK(BT01_RF_PROW_LABEL + BT01_RF_PROW_VALUE == BT01_RF_PAGE_TEXT && 10u + BT01_RF_PAGE_TEXT + 1u == BT01_RF_INFO_LEN);
+	CHECK(!bt01_rf_prow_parse(f, BT01_RF_INFO_LEN - 1u, &out));	// short
+	bt01_rf_info_t i = {0};
+	bt01_rf_info_frame(&i, f);
+	CHECK(!bt01_rf_prow_parse(f, BT01_RF_INFO_LEN, &out));		// a state frame
+}
+
 int main(void)
 {
 	round_trip();
@@ -220,6 +264,7 @@ int main(void)
 	note();
 	menu_rows();
 	settings();
+	page_rows();
 	if (failures) {
 		printf("# bt01RfTest FAILED (%d)\n", failures);
 		return 1;

@@ -12,4 +12,8 @@ const ui_item_t *ui_set_row(uint8_t g, uint8_t i, bt01_rf_set_t *r);
 bool ui_set_row_put(uint8_t g, uint8_t i, uint8_t id, uint8_t op, int32_t v);
 uint8_t ui_set_group_count(void);
 uint8_t ui_set_item_count(uint8_t g);
+// The mic's pages (ui_menus.c, ui_menus_net.c): Recent's rows and talking to one, the Net screens' words
+bool ui_recent_row(uint16_t i, ui_item_t *it);
+bool ui_recent_talk(uint16_t i);
+void ui_net_mic_text(char *t, size_t cap);	// CONFIG_OTAR (the fork's)
 #endif
