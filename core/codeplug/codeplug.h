@@ -142,6 +142,10 @@ uint32_t codeplug_serial(void);
 // Store a channel at number 1..CODEPLUG_CHANNELS_MAX (new or replaced; fields the model doesn't know are kept)
 bool codeplug_set_channel(uint16_t number, const channel_t *ch);
 bool codeplug_delete_channel(uint16_t number);
+// Once at start-up, before anything reads channels: on a board with power_legacy (board.h), when saved_levels (the
+// level count the settings were saved under) is its power_legacy_count or 0, rewrite each channel's power byte to the
+// level nearest the power it was saved for. True when it ran: the caller saves the new count at once
+bool codeplug_power_migrate(uint8_t saved_levels);
 // The lowest unused channel number, 0 if all are used
 uint16_t codeplug_free_channel(void);
 // Replace zone index (0..count-1), or add one with index == codeplug_zone_count() (when only the virtual zone

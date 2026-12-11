@@ -333,6 +333,10 @@ frequency point, labeled 5 W, 10 W, 25 W and 40 W. Each row is one power level: 
 frequency (11.3). The labels don't hold, so the levels are named by what the rows put out mid-band on one radio: UHF
 10, 15, 25 and 35 W, VHF 10, 20, 25 and 40 W.
 
+Earlier firmware had five levels (UHF 100 mW, 1, 5, 25 and 45 W; VHF 250 mW, 1, 5, 25 and 50 W). Channels saved
+under them are moved once, at the first start-up, to the nearest level now: the lowest two to 1 W, then 5 W, 25 W and
+the top level ([open-firmware-cps.md](open-firmware-cps.md) 7.3.3).
+
 Under the lowest row are three levels, 1, 2.5 and 5 W. Each is a part of the lowest row's drive at the frequency, so
 the level follows the radio's own PA:
 

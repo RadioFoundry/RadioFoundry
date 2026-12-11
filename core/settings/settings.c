@@ -39,6 +39,7 @@ static bool dirty;
 static uint32_t changed_ms;
 static settings_stats_t stats;
 static bool inited;			// live holds the defaults or a loaded record
+static uint8_t levels_loaded;		// power_levels of the record loaded (settings_power_levels_loaded)
 static uint16_t sectors;		// ring length
 #if CONFIG_RADIO_DETOUR
 static bool held;			// settings_hold: nothing is saved until settings_release
@@ -152,6 +153,7 @@ settings_load_t settings_init(void)
 
 	memset(&stats, 0, sizeof(stats));
 	settings_defaults(&live);
+	levels_loaded = live.power_levels;
 	inited = true;
 	have_newest = false;
 	valid_mask = 0;
@@ -236,12 +238,20 @@ settings_load_t settings_init(void)
 			}
 		}
 		stats.load = whole ? SETTINGS_LOADED : SETTINGS_UPGRADED;
+		levels_loaded = live.power_levels;
 		power_levels_check(&live);
 	}
 	storage_unlock();
 	saved = live;
-	dirty = false;
+	// The board's count goes into the next save: until then each start would read the record as of the old count
+	saved.power_levels = levels_loaded;
+	dirty = levels_loaded != live.power_levels;
 	return (settings_load_t)stats.load;
+}
+
+uint8_t settings_power_levels_loaded(void)
+{
+	return levels_loaded;
 }
 
 // Before settings_init: the defaults

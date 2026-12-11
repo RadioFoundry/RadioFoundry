@@ -669,34 +669,40 @@ static bool builtin_channel(uint16_t number, channel_t *out)
 // channels the radio saved transmit, as spreading would not
 #define POWER_DIRECT_MIN	7u
 
-static uint8_t power_skip(uint8_t count)
+static uint8_t power_spread(uint8_t count, uint8_t n)
 {
-	return count < 9u ? (uint8_t)(9u - count) : 0u;
-}
-
-static uint8_t power_from_byte(uint8_t n)
-{
-	uint8_t count = board.power_count;
 	uint8_t step = (uint8_t)(n - 1u);
-	if (count == 0) {
-		return step;
-	}
-	if (count >= POWER_DIRECT_MIN) {
-		uint8_t skip = power_skip(count);
-		step = step > skip ? (uint8_t)(step - skip) : 0u;
-		return step >= count ? (uint8_t)(count - 1u) : step;
-	}
 	if (step > 9u) {
 		step = 9u;
 	}
 	return (uint8_t)((step * (count - 1u) + 4u) / 9u);
 }
 
+static uint8_t power_direct(uint8_t count, uint8_t n)
+{
+	uint8_t skip = count < 9u ? (uint8_t)(9u - count) : 0u;
+	uint8_t step = (uint8_t)(n - 1u);
+	step = step > skip ? (uint8_t)(step - skip) : 0u;
+	return step >= count ? (uint8_t)(count - 1u) : step;
+}
+
+static uint8_t power_from_byte(uint8_t n)
+{
+	uint8_t count = board.power_count;
+	if (count == 0) {
+		return (uint8_t)(n - 1u);
+	}
+	return count >= POWER_DIRECT_MIN ? power_direct(count, n) : power_spread(count, n);
+}
+
 static uint8_t power_to_byte(uint8_t level)
 {
 	uint8_t count = board.power_count;
-	if (count < 2u || count >= POWER_DIRECT_MIN) {
-		return (uint8_t)(level + 1u + power_skip(count));
+	if (count < 2u) {
+		return (uint8_t)(level + 1u);
+	}
+	if (count >= POWER_DIRECT_MIN) {
+		return (uint8_t)(level + 1u + (count < 9u ? 9u - count : 0u));
 	}
 	return (uint8_t)((level * 9u + (count - 1u) / 2u) / (count - 1u) + 1u);
 }
@@ -1124,6 +1130,43 @@ bool codeplug_set_channel(uint16_t number, const channel_t *ch)
 	storage_unlock();
 	// The record first: a cut between the two leaves a harmless record
 	return ok && codeplug_tag_after_write(number, ch, action, &tag);
+}
+
+// The power byte as firmware read it before POWER_DIRECT_MIN: spread under 9 levels, one byte per level from 9
+static uint8_t power_from_byte_legacy(uint8_t count, uint8_t n)
+{
+	return count >= 9u ? power_direct(count, n) : power_spread(count, n);
+}
+
+bool codeplug_power_migrate(uint8_t saved_levels)
+{
+	uint8_t old = board.power_legacy_count;
+	if (board.power_legacy == NULL || old == 0 || board.power_count == 0 || old == board.power_count ||
+	    (saved_levels != old && saved_levels != 0u)) {
+		return false;
+	}
+	bool changed = false;
+	storage_lock();
+	// Only the bytes whose level differs are written: on most codeplugs a few channels, each one storage write
+	for (uint16_t n = 1; source == CODEPLUG_OPENFW && n <= channel_max; n++) {
+		uint8_t b;
+		if (!is_used(n) || !flash_read(channel_addr(n) + CH_POWER, &b, 1) || b == 0) {
+			continue;
+		}
+		uint8_t level = board.power_legacy[power_from_byte_legacy(old, b)];
+		if (level >= board.power_count) {
+			level = (uint8_t)(board.power_count - 1u);
+		}
+		if (power_from_byte(b) != level) {
+			b = power_to_byte(level);
+			changed = flash_write(channel_addr(n) + CH_POWER, &b, 1) || changed;
+		}
+	}
+	if (changed) {
+		serial++;
+	}
+	storage_unlock();
+	return true;
 }
 
 bool codeplug_base_copy(uint16_t from, uint16_t to)
