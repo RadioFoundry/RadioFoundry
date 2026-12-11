@@ -370,7 +370,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | 5,340 | 5,748* | Needs `BEEP` |
 | Vibration alerts (Settings > Sound > Vibrate) | `VIBRATE` | 520* | — | Needs a vibration motor (`hal_power_t.vibrate`): none of these radios has one RadioFoundry drives. On for the DM-1801 Pro. Measured with `CONFIG_SNMP=n`; 236 B with LTO |
 | Bluetooth PTT and keys: the module's PTT button and its hand mic | `BT_PTT` | — | — | Needs a Bluetooth module on a UART ([build-config](build-config.md)) |
-| A BT01 mic running RadioFoundry's mic firmware: the radio's state for its screen, radio key functions from it, the radio's messages, a copy of its settings on the mic and its Recent, Messages and Net pages | `BT01_RF` | — | — | Needs `BT_PTT`. 6,348 B of flash and 1,600 B of RAM on the AT-D578UV III Plus (Artery); off on the GD32 build, where the BT01 doesn't fit |
+| A BT01 mic running RadioFoundry's mic firmware: the radio's state for its screen, radio key functions from it, the radio's messages, a copy of its settings on the mic, its Recent, Messages and Net pages, and its own menus on the mic | `BT01_RF` | — | — | Needs `BT_PTT`. 7,812 B of flash and 1,624 B of RAM on the AT-D578UV III Plus (Artery); off on the GD32 build, where the BT01 doesn't fit |
 | GPS receiver: the module driver and its NMEA input (Settings > Location > GPS) | `GPS` | 9,568 | 9,556 | Needs a GPS receiver. Off, DMR GPS Info, LRRP and APRS send the fixed position when one is set ([position](spec/position.md)). The DM-1701 has none from the factory but listens for an owner-fitted one |
 
 ## DMR data

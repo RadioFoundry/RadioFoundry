@@ -226,9 +226,51 @@ static struct {
 	uint16_t end;		// LIST: past the last row to send
 	uint8_t part, parts;	// OPEN: the text's next part, and its parts
 	uint16_t line;		// NET: the next line's start in the text
+	uint8_t scr;		// MENU: the screen the mic has open, and its arg
+	uint16_t arg;
+	bool head, go;		// MENU: its head next; a PICK's answer first (in part)
+	uint8_t go_scr;		// MENU: where a PICK went
+	uint16_t go_arg;
 } pg;
 static char pg_text[UI_MSG_TEXT_MAX + 1u > 386u ? UI_MSG_TEXT_MAX + 1u : 386u];	// a message's text, or the Net's
 static ui_msg_t pg_msg;
+
+// MENU: the mic's screen on top for a moment (ui_app_mic.h); false: not one to show
+static bool menu_begin(void)
+{
+	return ui_mic_begin(pg.scr, pg.arg);
+}
+
+static void menu_end(void)
+{
+	uint8_t scr;
+	uint16_t arg;
+	(void)ui_mic_end(&scr, &arg);
+}
+
+// MENU: the screen's head (title) and the text above its rows, from its first row
+static void menu_node(uint8_t scr, uint16_t arg)
+{
+	pg.scr = scr == BT01_RF_SCR_MENU ? (uint8_t)SCR_HUB : scr;
+	pg.arg = arg;
+	pg.head = true;
+	pg.index = 0;
+	pg.end = BT01_RF_PAGE_ROWS;
+	pg.part = 0;
+	pg.parts = 0;
+	pg_text[0] = '\0';
+	if (menu_begin()) {
+		const ui_scr_def_t *d = ui_scr[pg.scr];
+		if (d->body != NULL) {
+			const char *b = d->body();
+			if (b != NULL)
+				put(pg_text, sizeof pg_text, b);
+		}
+		menu_end();
+	}
+	size_t n = strlen(pg_text);
+	pg.parts = (uint8_t)((n + BT01_RF_PAGE_TEXT - 1u) / BT01_RF_PAGE_TEXT);
+}
 
 static uint16_t pg_count(uint8_t page)
 {
@@ -256,6 +298,49 @@ static void pg_op(uint32_t a, uint8_t page)
 			t.group = pg_msg.sent && pg_msg.group;
 			put(t.name, sizeof t.name, pg_msg.name);
 			ui_talk(&t, false);
+		}
+		return;
+	}
+	if (page == BT01_RF_P_MENU) {
+		pg.on = true;
+		pg.page = page;
+		pg.op = BT01_RF_PO_LIST;
+		pg.go = false;
+		if (op == BT01_RF_PO_NODE) {
+			menu_node((uint8_t)(a >> 8), (uint16_t)(a >> 16));
+		} else if (op == BT01_RF_PO_PICK) {
+			// OK on the row, as on the radio; the mic hears where it went, then that screen's rows
+			uint8_t scr = 0;
+			uint16_t arg = 0, from = (uint16_t)(index - index % BT01_RF_PAGE_ROWS);
+			uint8_t r = UI_MIC_STAY;
+			if (menu_begin()) {
+				const ui_scr_def_t *d = ui_scr[pg.scr];
+				if (d->select != NULL && index < d->count()) {
+					ui_mic_focus(index);
+					d->select(index, false);
+				}
+				r = ui_mic_end(&scr, &arg);
+			}
+			pg.go = true;
+			pg.part = r;
+			if (r == UI_MIC_GO) {
+				menu_node(scr, arg);
+				pg.part = BT01_RF_GO_OPEN;
+			} else if (r == UI_MIC_STAY) {
+				pg.head = false;
+				pg.parts = 0;
+				pg.index = from;
+				pg.end = (uint16_t)(from + BT01_RF_PAGE_ROWS);
+			} else {
+				pg.end = 0;	// nothing more after the answer
+			}
+			pg.go_scr = scr;
+			pg.go_arg = arg;
+		} else {
+			pg.head = false;
+			pg.parts = 0;
+			pg.index = index;
+			pg.end = (uint16_t)(index + BT01_RF_PAGE_ROWS);
 		}
 		return;
 	}
@@ -288,6 +373,115 @@ static void pg_op(uint32_t a, uint8_t page)
 	}
 }
 
+#ifndef RFOUNDRY_GIT
+#define RFOUNDRY_GIT "host"
+#endif
+
+// MENU: the main menu's head says which radio and which firmware: "<the chip's ID, hashed> <the build>"
+static void menu_whose(char *v, size_t cap)
+{
+	static uint32_t id;
+	if (id == 0u) {
+		hal_chip_t c;
+		memset(&c, 0, sizeof c);
+		if (board.system != NULL && board.system->chip != NULL)
+			(void)board.system->chip(&c);
+		id = 2166136261u;
+		for (unsigned k = 0; k < 3u; k++)
+			id = (id ^ c.uid[k]) * 16777619u;
+		id |= 1u;
+	}
+	snprintf(v, cap, "%08lx %s", (unsigned long)id, RFOUNDRY_GIT);
+}
+
+// MENU: the next frame: a PICK's answer, the head, the text's parts, then the rows
+static bool menu_tick(bt01_rf_prow_t *r, ui_item_t *it, uint8_t *f)
+{
+	if (pg.go) {
+		pg.go = false;
+		r->kind = BT01_RF_PK_GO;
+		r->part = pg.part;
+		r->index = pg.go_scr;
+		r->count = pg.go_arg;
+		if (r->part == BT01_RF_GO_RADIO)
+			put(r->label, sizeof r->label, ui_scr[pg.go_scr]->name);	// the mic may show its own (gps)
+		pg.part = 0;
+		if (pg.end == 0u)
+			pg.on = false;
+		bt01_rf_prow_frame(r, f);
+		return true;
+	}
+	if (pg.head) {
+		pg.head = false;
+		r->kind = BT01_RF_PK_HEAD;
+		r->index = pg.scr;
+		r->count = pg.arg;
+		r->part = pg.parts;
+		r->flags = pg.scr == SCR_SETTINGS ? BT01_RF_PF_SETS : 0u;	// the mic's own copy of them instead
+		if (pg.scr == SCR_HUB)
+			menu_whose(r->value, sizeof r->value);	// whose menus: the mic keeps each radio's
+		const ui_scr_def_t *d = ui_scr[pg.scr];
+		char t[48];
+		t[0] = '\0';
+		if (d->prefix != TR_NONE)
+			put(t, sizeof t, tr(d->prefix));
+		if (d->title != NULL && menu_begin()) {
+			const char *n = d->title();
+			menu_end();
+			if (n != NULL && n[0] != '\0') {
+				size_t k = strlen(t);
+				if (k != 0u && k + 1u < sizeof t)
+					t[k++] = ' ';
+				put(t + k, sizeof t - k, n);
+			}
+		}
+		alt_put(r->label, sizeof r->label, t, BT01_RF_PROW_LABEL);
+		bt01_rf_prow_frame(r, f);
+		return true;
+	}
+	if (pg.part < pg.parts) {
+		r->kind = BT01_RF_PK_TEXT;
+		r->part = pg.part;
+		r->count = pg.parts;
+		const char *t = pg_text + (size_t)pg.part * BT01_RF_PAGE_TEXT;
+		memcpy(r->label, t, strnlen(t, BT01_RF_PROW_LABEL));
+		if (strlen(t) > BT01_RF_PROW_LABEL)
+			memcpy(r->value, t + BT01_RF_PROW_LABEL, strnlen(t + BT01_RF_PROW_LABEL, BT01_RF_PROW_VALUE));
+		pg.part++;
+		bt01_rf_prow_frame(r, f);
+		return true;
+	}
+	uint16_t count = 0;
+	bool ok = menu_begin();
+	if (ok) {
+		const ui_scr_def_t *d = ui_scr[pg.scr];
+		count = d->count();
+		if (pg.index < count && pg.index < pg.end) {
+			memset(it, 0, sizeof *it);
+			d->item(pg.index, it);
+		}
+		menu_end();
+	}
+	r->count = count;
+	if (count == 0u || pg.index >= count || pg.index >= pg.end) {
+		pg.on = false;
+		if (count != 0u)
+			return false;
+		r->kind = BT01_RF_PK_EMPTY;
+		bt01_rf_prow_frame(r, f);
+		return true;
+	}
+	r->kind = BT01_RF_PK_ROW;
+	alt_put(r->label, sizeof r->label, it->label, BT01_RF_PROW_LABEL);
+	alt_put(r->value, sizeof r->value, it->value, BT01_RF_PROW_VALUE);
+	r->flags = (uint8_t)(((it->flags & UI_ITEM_DIM) ? BT01_RF_PF_DIM : 0u) |
+			     ((it->flags & UI_ITEM_INFO) ? BT01_RF_PF_INFO : 0u) |
+			     ((it->flags & UI_ITEM_WARN) ? BT01_RF_PF_WARN : 0u));
+	pg.index++;
+	bt01_rf_prow_frame(r, f);
+	return true;
+}
+
 // True when the next frame of what the mic asked is in f
 static bool pg_tick(uint8_t *f)
 {
@@ -298,6 +492,8 @@ static bool pg_tick(uint8_t *f)
 	memset(&r, 0, sizeof r);
 	r.page = pg.page;
 	r.index = pg.index;
+	if (pg.page == BT01_RF_P_MENU)
+		return menu_tick(&r, &it, f);
 	if (pg.op == BT01_RF_PO_OPEN) {
 		r.kind = BT01_RF_PK_TEXT;
 		r.part = pg.part;

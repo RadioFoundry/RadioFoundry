@@ -213,6 +213,39 @@ static void page_rows(void)
 	CHECK(!bt01_rf_prow_parse(f, BT01_RF_INFO_LEN, &out));		// a state frame
 }
 
+// Page MENU: a screen's head (its number, arg, parts of text, title; Settings flagged) and a PICK's answer
+static void menu_frames(void)
+{
+	CHECK(BT01_RF_P_MENU == 4u && BT01_RF_PO_NODE == 3u && BT01_RF_PO_PICK == 4u);
+	CHECK(BT01_RF_PK_HEAD == 3u && BT01_RF_PK_GO == 4u && BT01_RF_GO_OPEN == 1u && BT01_RF_GO_RADIO == 4u);
+	bt01_rf_prow_t in, out;
+	uint8_t f[BT01_RF_INFO_LEN];
+	memset(&in, 0, sizeof in);
+	in.page = BT01_RF_P_MENU;
+	in.kind = BT01_RF_PK_HEAD;
+	in.flags = BT01_RF_PF_SETS;
+	in.part = 3u;
+	in.index = 13u;		// the screen
+	in.count = 513u;	// its arg
+	strcpy(in.label, "Settings");
+	strcpy(in.value, "1a2b3c4d v0.9-12");
+	bt01_rf_prow_frame(&in, f);
+	CHECK(bt01_rf_prow_parse(f, BT01_RF_INFO_LEN, &out));
+	CHECK(out.page == BT01_RF_P_MENU && out.kind == BT01_RF_PK_HEAD && out.flags == BT01_RF_PF_SETS);
+	CHECK(out.part == 3u && out.index == 13u && out.count == 513u);
+	CHECK(strcmp(out.label, "Settings") == 0 && strcmp(out.value, "1a2b3c4d v0.9-12") == 0);
+	in.kind = BT01_RF_PK_GO;
+	in.flags = 0;
+	in.part = BT01_RF_GO_RADIO;
+	strcpy(in.label, "gps");
+	in.value[0] = ' ';
+	bt01_rf_prow_frame(&in, f);
+	CHECK(bt01_rf_prow_parse(f, BT01_RF_INFO_LEN, &out) && out.kind == BT01_RF_PK_GO && out.part == BT01_RF_GO_RADIO);
+	CHECK(strcmp(out.label, "gps") == 0);
+	// The row flags are distinct bits
+	CHECK((BT01_RF_PF_NEW | BT01_RF_PF_OUT | BT01_RF_PF_DIM | BT01_RF_PF_INFO | BT01_RF_PF_WARN | BT01_RF_PF_SETS) == 0x3Fu);
+}
+
 int main(void)
 {
 	round_trip();
@@ -222,6 +255,7 @@ int main(void)
 	note();
 	settings();
 	page_rows();
+	menu_frames();
 	if (failures) {
 		printf("# bt01RfTest FAILED (%d)\n", failures);
 		return 1;

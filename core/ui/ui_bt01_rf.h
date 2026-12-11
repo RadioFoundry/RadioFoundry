@@ -16,4 +16,11 @@ uint8_t ui_set_item_count(uint8_t g);
 bool ui_recent_row(uint16_t i, ui_item_t *it);
 bool ui_recent_talk(uint16_t i);
 void ui_net_mic_text(char *t, size_t cap);	// CONFIG_OTAR (the fork's)
+// The mic's view of the radio's menus (ui_app_mic.h): screen scr with arg on top of the stack for a moment, as if
+// open (false: not a list, or no room); ui_mic_end puts the radio's own screen back and says where a SELECT between
+// them went (GO: a list, *scr / *arg; RADIO: a screen that isn't one, left open on the radio)
+enum { UI_MIC_STAY, UI_MIC_GO, UI_MIC_BACK, UI_MIC_HOME, UI_MIC_RADIO };
+bool ui_mic_begin(uint8_t scr, uint16_t arg);
+uint8_t ui_mic_end(uint8_t *scr, uint16_t *arg);
+void ui_mic_focus(uint16_t i);
 #endif
