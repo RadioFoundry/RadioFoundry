@@ -210,7 +210,7 @@ void hrc6000_air_mod_pair(const air_profile_t *p, uint8_t cal2, uint8_t cal1, ui
 {
 	// Mod1 moves the deviation linearly through zero; Mod2 must keep its ratio to it (10.3)
 	uint32_t t = tx_target_hz(p);
-	*mod2 = scale_mod(cal2, t);
+	*mod2 = cal2 == 0 ? 0u : scale_mod(cal2, t);
 	*mod1 = scale_mod(cal1, t);
 }
 

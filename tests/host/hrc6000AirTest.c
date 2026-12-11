@@ -412,6 +412,11 @@ static void test_fit(void)
 	CHECK(m1 == 0x65 && m2 == 0x34);
 	hrc6000_air_mod_pair(&p, 0x2A, 0x52, &m2, &m1);
 	CHECK(m1 == 0x50 && m2 == 0x29);	// C4FM 1800: 1903 Hz at the chip
+
+	q = p;
+	q.dev_outer_hz = 2700;
+	hrc6000_air_mod_pair(&q, 0x00, 0x39, &m2, &m1);
+	CHECK(m1 == 0x54 && m2 == 0x00);	// Preserve a zero Mod2 register value.
 }
 
 static void test_golden(void)
