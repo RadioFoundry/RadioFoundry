@@ -33,7 +33,7 @@ typedef struct {
 	// One burst's TX on, from the RF task: the RF to the TX frequency and the PA up
 	void (*on)(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait);
 	// The burst's TX off, from the RF task: the PA down and the RF back to receive
-	void (*off)(hrc_rfburst_wait_fn wait);
+	void (*off)(hrc_rfburst_wait_fn wait);	// wait: as on(): the task sleeps on the board timer from 50 us up, so a fall of hundreds of us costs no CPU
 	// How long before the burst's last symbol the hold ends and off starts, for a board whose PA keys down a delay
 	// into off. 0: with the last symbol
 	uint16_t off_ahead_us;
