@@ -30,12 +30,12 @@ def test_dmr_rx_counters(radio, sdr_bench, pytestconfig):
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
     radio.go_home()
     radio.find_channel(round(freq * 1e6), "dmr")
-    cc, tg = radio.dmr_call_target(cc, tg)
+    cc, tg, private = radio.dmr_call_target(cc, tg)
     time.sleep(1.0)                      # the call stack settles on the channel
     radio.reset_counters()
     _, before = radio.counters()
     with sdr_bench.lease():
-        recs = sdr_bench.voice_call(freq, cc, tg, superframes=SUPERFRAMES, calls=CALLS, headers=HEADERS,
+        recs = sdr_bench.voice_call(freq, cc, tg, private=private, superframes=SUPERFRAMES, calls=CALLS, headers=HEADERS,
                                terminators=TERMINATORS, gap_ms=500)
     time.sleep(1.5)                      # the last call times out / ends in the radio
     _, after = radio.counters()
@@ -70,11 +70,11 @@ def test_dmr_rx_bs_direct(radio, sdr_bench, pytestconfig):
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
     radio.go_home()
     radio.find_channel(round(freq * 1e6), "dmr")
-    cc, tg = radio.dmr_call_target(cc, tg)
+    cc, tg, private = radio.dmr_call_target(cc, tg)
     time.sleep(1.0)
     _, before = radio.counters()
     with sdr_bench.lease():
-        sdr_bench.voice_call(freq, cc, tg, superframes=SUPERFRAMES, calls=CALLS, headers=3, terminators=TERMINATORS,
+        sdr_bench.voice_call(freq, cc, tg, private=private, superframes=SUPERFRAMES, calls=CALLS, headers=3, terminators=TERMINATORS,
                              gap_ms=500, family="bs")
     time.sleep(1.5)
     _, after = radio.counters()
@@ -116,14 +116,14 @@ def test_dmr_rx_sender_change(radio, sdr_bench, pytestconfig):
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
     radio.go_home()
     radio.find_channel(round(freq * 1e6), "dmr")
-    cc, tg = radio.dmr_call_target(cc, tg)
+    cc, tg, private = radio.dmr_call_target(cc, tg)
     time.sleep(1.0)
     keys = ["call.rx_calls", "call.rx_voice_bursts", "call.rx_late_entries"]
     short = []
     with sdr_bench.lease():
         for i, (family, lead, late) in enumerate(SENDERS):
             _, before = radio.counters()
-            sdr_bench.voice_call(freq, cc, tg, superframes=SENDER_SUPERFRAMES, headers=3, family=family, late=late,
+            sdr_bench.voice_call(freq, cc, tg, private=private, superframes=SENDER_SUPERFRAMES, headers=3, family=family, late=late,
                                  lead_ms=lead, src=3100100 + i)
             time.sleep(1.5)
             _, after = radio.counters()

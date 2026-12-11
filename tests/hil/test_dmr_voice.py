@@ -38,7 +38,7 @@ def test_dmr_voice_speech(radio, sdr_bench, pytestconfig):
     sent = 18 * -(-frames // 18)        # the bench_tx job pads to whole superframes
     radio.go_home()
     radio.find_channel(round(freq * 1e6), "dmr")
-    cc, tg = radio.dmr_call_target(cc, tg)
+    cc, tg, private = radio.dmr_call_target(cc, tg)
     if radio.view(["dmr"]).get("dmr.codec") != "1":
         skip("not_built", "no vocoder merged in this firmware (dmr.codec=0): voice can't play")
     remote = sdr_bench.upload(ambe, "hil_speech.ambe")
@@ -46,7 +46,7 @@ def test_dmr_voice_speech(radio, sdr_bench, pytestconfig):
     radio.reset_counters()
     _, before = radio.counters()
     with sdr_bench.lease():
-        sdr_bench.voice_call(freq, cc, tg, calls=1, ambe=remote)
+        sdr_bench.voice_call(freq, cc, tg, private=private, calls=1, ambe=remote)
     time.sleep(2.0)                      # playback drains (the queue holds 160 ms)
     _, after = radio.counters()
     keys = ["voice.rx_in", "voice.rx_frames", "voice.rx_concealed", "voice.rx_silence", "voice.rx_lost",
