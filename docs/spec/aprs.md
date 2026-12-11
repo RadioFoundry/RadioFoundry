@@ -174,7 +174,9 @@ on RF for the iGate rules (section 9.1).
 `hal/hal_afsk.h`: `tx_start(tones, nbits, baud, mark, space, level)` plays a symbol string (one bit per symbol,
 1 = mark), `tx_busy`, `tx_stop`; `rx_rate_hz`, `rx_start`, `rx_read`, `rx_stop` deliver received audio samples.
 `board.afsk` is NULL on boards without a tone path. A board that can only receive sets the `rx_*` members and leaves
-`tx_start` NULL. Without a transmit path the reason is "no AFSK" and only DMR positions go out.
+`tx_start` NULL. Without a transmit path the reason is "no AFSK" and only DMR positions go out. The optional
+`tx_ready` returns false while the board can't send AFSK, for example when a unit carries an RF part without the tone
+path. The core checks `tx_ready` before keying up, so a refusal never leaves a bare carrier on air.
 
 ### 5.2 Transmit
 
@@ -189,10 +191,19 @@ section 1).
 
 Received FM audio comes from one of two places (`aprs.c`, `rx_service`):
 
-1. The board's own AFSK receive path: `hal_afsk_t.rx_start`, `rx_read`, `rx_stop` at `rx_rate_hz`. The HR_C7000 boards
+1. The board's own AFSK receive path: `hal_afsk_t.rx_start`, `rx_read`, `rx_stop` at `rx_rate_hz`, set with
+   `HAL_AFSK_RX_RATE()`: a rate over the build's `AFSK_RATE_MAX` ([build-config.md](../build-config.md)) fails the build. The HR_C7000 boards
    have one (shared `hrc_afsk`): the modem's FM receive audio at 8 kHz, not squelch gated
    ([modem-hrc7000.md](modem-hrc7000.md) 8.5). While it runs the
-   speaker plays FM through the HR_C7000 instead of straight from the RF chip.
+   speaker plays FM through the HR_C7000 instead of straight from the RF chip. A board whose RF chip demodulates FM
+   and feeds the modem's audio input sets a listen hook instead (`hrc_fm_rx_listen_hook`), run around the path's start
+   and stop. The hook turns the modem's copy on (`hrc_fm_rx_copy`), holds the RF chip's audio output on at a fixed
+   level, and moves the speaker to the modem's playback of the copy (`hrc_fm_rx_play`), which follows the squelch and
+   the volume. The demodulator then gets the same level with the squelch closed, the volume at zero or the APRS audio
+   muted. A board whose receive audio reaches an
+   MCU ADC pin samples it from a timer interrupt into `drivers/audio/adc_pcm`, a ring that `rx_read` returns as
+   signed PCM with the pin's bias tracked out; such a path is not squelch gated either. The optional `rx_stats` counts the
+   blocks taken and the blocks lost because the radio task read too late (`aprs.rx_src_blocks`, `aprs.rx_src_lost`).
 2. Otherwise FM receive audio on the board's PCM stream, when its audio tap has `AUDIO_TAP_FM_RX` (`hal_audio_tap.h`):
    8 kHz, de-emphasized, squelch gated. An HR_C6000 puts it on I2S; that stream exists only while the FM
    feed-through is on, so the volume knob at zero mutes the amp but leaves the feed-through and the RX gain alone. The
@@ -204,8 +215,9 @@ The path runs while the receive setting is on, the radio receives FM on the APRS
 region's, or the custom one) and no APRS transmission is under way. Anywhere else the stream is left alone: a
 repeater channel's audio isn't APRS, and battery saving would be blocked for nothing. While it runs, battery saving
 (`radio-features.md`) stays off: a sleeping receiver misses packets, and the squelch closes only after 300 ms of
-noise readings over the line (`RADIO_SQL_CLOSE_POLLS_APRS`) instead of 50 ms. A start the board's path refuses (no
-memory, its audio busy) is tried again 1 s later (`RX_RETRY_MS`), not on every tick, since each try routes the
+noise readings over the line (`RADIO_SQL_CLOSE_POLLS_APRS`) instead of 50 ms. A board whose decoder audio doesn't
+follow the squelch (`hal_afsk_t.rx_ungated`: the path stays open while it runs) skips that hold, and the squelch closes
+as on any channel. A start the board's path refuses (no memory, its audio busy) is tried again 1 s later (`RX_RETRY_MS`), not on every tick, since each try routes the
 receiver and back; `aprs.rx_start_fails` counts them. On air, a packet's tones
 at full deviation pushed the AT1846S noise reading over the line for a poll or two, the squelch closed, and the
 squelch gated audio cut the packet in pieces: the preamble in one opening, the frame in the next. `aprs_rx_listening()`
@@ -243,6 +255,11 @@ the frames with one path; with both, 12 of 12 (measured). The high pass alone co
 shift between the tones moves the tone edges), which is why the received path stays. Both paths together take about
 6 % of that CPU at 8 kHz.
 
+The mixers multiply in 32 bits; a 64-bit multiply is a library call on some cores. The high passed path swings to
+about twice full scale, and further as the filter's coefficient nears 1 (a faster rate or a lower corner). A build
+whose `AFSK_HPF_HZ` is too low for its `AFSK_RATE_MAX` fails to compile, rather than letting the product wrap: with
+the firmware's 9,600 Hz limit the corner must be at least 115 Hz.
+
 Host sweep (`aprsTest --sweep`, frames decoded of 100, noise over the full band):
 
 | Audio | 10 dB SNR | 12 dB | 14 dB | 20 dB, 350 Hz 3 dB under the tones |
@@ -262,7 +279,8 @@ below the squelch could be decoded. That needs a board receive path (1 above) re
 
 The radio core's APRS block (`radio_sm.c`, `aprs_*`): when a frame waits (`aprs_rf_pending`) and the radio is idle
 (no PTT, no call heard or sent, no zone or VFO scan, no hotspot, no monitor, no TX inhibit, battery not critical),
-it takes the job (`aprs_rf_take`: our queued frames, 1 flag between them, a TX delay of flags before, 3 after), and:
+it takes the job (`aprs_rf_take`: the queued frames, ours and the host's, up to 2 back to back in 480 B (section 9); 1
+flag between them, a TX delay of flags before, 3 after), and:
 
 1. LISTEN: tunes the APRS frequency (25 kHz, or 12.5 kHz when narrow is set), 50 ms to settle, then 100 ms slots with
    p-persistence 64/256 while the squelch is closed; gives up after 10 s (`rf_busy`, retried later).
@@ -285,6 +303,13 @@ they stop.
 PTT, a channel change or any request other than beeps, DMR focus and settings aborts it (`rf_failed`, the frame
 retried after 15 s, 3 tries). A failure counts in `rf_failed` and names its step in `rf_fail`: `aborted`, `no_key`
 (the transmitter didn't key), `no_afsk` (`tx_start` refused), `timeout` (the tones didn't finish in 6 s). The settings save waits while a job is pending.
+
+A frame the queue has no room for is dropped and counted in `aprs.txq_dropped`, whatever its source: our beacon,
+status or ack, a digipeated frame, a message from APRS-IS or a host frame. Our own message is the exception: the
+message stays pending and is offered again on the next tick, so a full queue only delays it and isn't counted. The
+digipeater and the IS -> RF gate mark a frame seen (section 9.1) before the queue takes it, so a refused frame's
+repeat within the 30 s window is dropped as a duplicate, without another try. The dedup design keeps that: a
+digipeater sends a packet once, and a repeat heard over another path is not a second chance.
 
 ## 7. Position and triggers
 
@@ -365,6 +390,18 @@ Port 0 only. DATA frames are checked (section 3) and queued for RF; TXDELAY, PER
 ignored (the engine's own CSMA applies); SetHardware 'G' carries an APRS-IS line, 'N' an NMEA sentence. To the host:
 received frames (RX builds) as KISS DATA, and lines for APRS-IS as SetHardware 'G'.
 
+The serial port and KISS over TCP ([tcp-services.md](tcp-services.md) 4) share one KISS decoder. While one input is
+in the middle of a frame, the other's bytes are dropped and counted (`kiss.contended`), and that frame is lost. An
+input silent for 1 s, or a TCP client that closes, frees the decoder. The serial port keeps track of its own frames
+meanwhile, so a `$` or a debug link frame is taken only between them.
+
+Frames from the host share the RF queue with our own (section 6): up to 2 frames in 480 B, so the longest frame (8
+digipeaters, 256 B of information) and a message with a 3-hop path fit together, but not two of the longest. A frame
+that doesn't fit is dropped and counted (`aprs.host_dropped` and `aprs.txq_dropped`).
+
+Output to the host goes to the serial port, or to KISS over TCP or APRS-IS while one of them takes the output. Frames
+change hands only whole: a frame the serial port has begun is finished there first.
+
 ### 9.1 iGate
 
 The rules are in firmware (`aprs_igate.c`, after aprs-is.net "IGate Design" and "q Construct"); the APRS-IS TCP
@@ -387,7 +424,12 @@ in the radio's own APRS-IS client (`CONFIG_NET_APRSIS`, `tcp-services.md` 7), wh
 Tools > APRS (`ui_aprs.c`): the body shows the callsign and frequency, why nothing can be sent (no callsign, no
 frequency, not amateur, no AFSK), the position and its source, the next beacon and the count sent. Rows: Send
 position now, Automatic beacons, Frequency (region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand
-144.575, Japan 144.660, China 144.640, Custom), Power (As channel, then each of the board's levels), Path (the
+144.575, Japan 144.660, China 144.640, Custom; OK steps to the next. The step after China opens a frequency entry
+on the row, with the VFO's digit rules (`ui_freq_entry_*`, the board's receive bands) in a buffer of its own (quick
+settings can open over the page, and Split types into the VFO's), and the hint "0-9 type  OK set  Back": OK sets the
+typed frequency and Custom; OK with nothing typed keeps the custom frequency set before, or with none steps on to
+N America; Back takes back a digit, then leaves the entry with the region unchanged; another key leaves the entry
+and does its own job. From Custom, OK wraps to N America), Power (As channel, then each of the board's levels), Path (the
 digipeater path of RF packets: None, WIDE1-1, WIDE1-1,WIDE2-1, WIDE2-1, WIDE2-2; OK steps to the next and WIDE2-2
 wraps to None), Interval (Off, 1, 2, 5, 10, 30 min), SmartBeaconing, Send via (AFSK, DMR, Both), KISS on USB, Stations
 heard (RX builds: the list, most recent first, dimmed when heard through a digipeater; a station with a position shows
@@ -447,20 +489,30 @@ to APRS-IS, mute), `aprs_region`, `aprs_ssid`, `aprs_freq_hz`, `aprs_dmr_dst`, `
 `aprs_txdelay`, `aprs_misc` bits 0-3 (via, digipeater). The position fields in the same record (`aprs_lat`,
 `aprs_lon`, `aprs_alt_m`, `aprs_pos_src`, the DMR GPS Info flag, `aprs_misc` bits 4-7) are the position service's
 ([position.md](position.md) 5): APRS never changes them, and its save keeps them. The codeplug's APRS record 1 (EEPROM 0x1588,
-64 bytes each) gives the SSID, path, symbol, comment and ambiguity when present; its fixed position and frequency
-encodings are unknown and not used. Of these the radio takes the comment, the path and the SSID.
+64 bytes each) gives the SSID, path, symbol, comment, frequency and ambiguity when present; its fixed position
+encoding is unknown and not used. Of these the radio takes the comment, the path, the SSID and the frequency.
 
-The path and the SSID live in both places, and the one changed last wins, each on its own:
+The path, the SSID and the frequency live in both places, and the one changed last wins, each on its own:
 
 - Codeplug to radio: `aprs_cp_path` holds what was last taken from the record, bits 0-2 the path (`aprs_path_t` + 1)
   and bits 3-7 the SSID (+ 1); 0 = none yet (`settings_aprs_cp_path` / `_ssid`). When the record's path or SSID
   differs from it, it replaces `aprs_path` or `aprs_ssid` and is stored there. Checked at start-up and whenever the
   codeplug serial changes (a CPS write). A path that isn't one of the five (another callsign, a second entry without a
-  first) is left alone.
-- Radio to codeplug: a change of the path or SSID on the APRS page posts a storage job (`aprs_to_codeplug`) that
-  rewrites what differs in the record (the two path entries, callsign space padded with an SSID byte; the SSID byte at
-  0x08) and sets `aprs_cp_path` to match. No record is made when there is none: the radio then keeps them in the
-  settings only. A change over the debug link stays in the settings.
+  first) is left alone. The frequency's marker is `aprs_cp_freq`, an 8-bit hash of the frequency
+  (`settings_aprs_freq_mark`, 2-255; 0 = none yet, 1 = a record without a frequency seen). A frequency in the record (0x37, BCD of 10 Hz units, LE; 0 =
+  none) whose mark differs becomes the region with that frequency, else Custom with the frequency in `aprs_freq_hz`. One outside
+  the ham bands is taken too: the APRS page then says why nothing is sent. Two frequencies with the same mark only
+  cost a CPS change to the second being missed; the radio keeps its own. On the first look (`aprs_cp_freq` 0, a
+  record from before the marker) the radio keeps its region and frequency, N America included, and only marks the
+  record's frequency as taken: the frequency may be a revert channel no one meant for APRS, and firmware before the
+  marker ignored the field. A record without a frequency is marked 1 on the first look, so a frequency a CPS writes
+  there later is taken.
+- Radio to codeplug: a change of the path, SSID or frequency on the APRS page posts a storage job
+  (`aprs_to_codeplug`) that rewrites what differs in the record (the two path entries, callsign space padded with an
+  SSID byte; the SSID byte at 0x08; the frequency in use, a region's too, at 0x37) and sets `aprs_cp_path` and
+  `aprs_cp_freq` to match. No record is made when there is none: the radio then keeps them in the settings only. A
+  change over the debug link stays in the settings. While the job runs, the record and its markers can differ for a
+  moment: the codeplug check waits until the job is done, so a newer change on the page isn't taken back.
 
 The SSID marker uses `aprs_cp_path`'s upper bits, so a record from before it reads "none yet" and the codeplug's SSID
 is taken once at the first start-up, unless it is 0: that first time a 0 is marked as taken and the radio keeps its own
@@ -484,7 +536,8 @@ writes `aprs_test_44k1.wav` with three frames) and `aprsRadioTest` (the engine w
 air decoded back, the minimum interval, CSMA on a busy channel, PTT cutting a transmission, the not-amateur block,
 manual and after-PTT triggers, KISS and NMEA from the host, messages with acks, the station list, digipeating and
 the iGate both ways, the DMR position source, a packet as AFSK audio through the PCM stream into the station list
-only on the APRS frequency). `usrpNetTest` checks the stream's APRS ring. `tests/host/aprs_wav_check.sh` feeds the WAV to Direwolf's `atest`
+only on the APRS frequency). `usrpNetTest` checks the stream's APRS ring. `adcPcmTest` checks the ADC ring and a
+packet sampled as 12-bit readings off mid-scale, decoded by the demodulator at 9600 Hz. `tests/host/aprs_wav_check.sh` feeds the WAV to Direwolf's `atest`
 when it is installed (a black-box check).
 
 HIL (opt-in, `tests/hil/test_aprs.py`, README there): `--allow-rf --allow-service-stop --aprs-call CALL` (a licensed
@@ -520,7 +573,7 @@ is still to run on the HR_C7000 boards. Per-radio levels and results are in the 
 - Default triggers: SmartBeaconing on with a 10 min interval fallback, after-PTT and boot off.
 - The LRRP request ID and token for unsolicited reports to BrandMeister; whether LRRP answers should use the APRS
   position when there is no GPS; whether Settings > Location > Send position should drive APRS.
-- The codeplug APRS record's fixed position and frequency encodings.
+- The codeplug APRS record's fixed position encoding.
 - Receive from the HR_C6000's ungated RX RAM (5.3).
 - Settings and debug link section / command numbers may need renumbering when merged with other branches.
 

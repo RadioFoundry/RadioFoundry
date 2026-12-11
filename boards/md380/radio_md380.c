@@ -98,10 +98,6 @@ static const pa_keyup_cfg_t keyup_cfg = { .dead_pm = 563, .knee_us = 91, .slope_
 #define VOICE_SPI_PINS		(GPIO_PIN_13 | GPIO_PIN_14 | GPIO_PIN_15)
 #define VOICE_SPI_TIMEOUT_MS	2
 
-// RSSI and noise from the ADC (hardware-md380.md 5.5): placeholders until a bench measurement gives the curves
-#define RSSI_FLOOR_DBM		(-130)
-#define RSSI_SPAN_DB		90	// full ADC scale above the floor (?)
-#define CARRIER_DBM		(-118)
 
 static struct {
 	sky72310_t pll;
@@ -597,8 +593,30 @@ static void rf_dmr_counters(uint32_t *skipped, uint32_t *unarmed, uint32_t *rx_b
 static void dmr_tx_end(void);
 
 // The shared DMR glue's view of this board: the modem's interrupt lines are PC0-PC2
+// stm32_hrc_dmr_board_t.carrier: the noise detector (BUSY, raw / 16) reads 83-109 on a quiet channel and falls with a
+// signal: 2-7 at -91 dBm, 12-38 at -97, 35-70 at -101 where decoding ends (hardware-md380.md 5.5). Under 64, a
+// carrier down to there, about 20 below the quiet floor. Called with the modem lines masked: no ADC restart here.
+// With no reading (the scan restarting after an overrun), the last one; with none yet, a carrier: the engine then hunts
+// as on a busy channel
+#define CARRIER_NOISE	64u
+static bool busy_carrier(uint16_t raw)
+{
+	return (raw >> 4) < CARRIER_NOISE;
+}
+
+static bool dmr_carrier(void)
+{
+	static uint16_t last;	// the last BUSY reading, 0 before the first
+	uint16_t raw;
+	if (md380_adc_peek(MD380_ADC_BUSY, &raw)) {
+		last = raw;
+	}
+	return busy_carrier(last);
+}
+
 static const stm32_hrc_dmr_board_t dmr_board = {
 	.int_port = GPIOC,
+	.carrier = dmr_carrier,
 	.rf_switch = md380_rf_dmr_switch,
 	.rf_counters = rf_dmr_counters,
 	.tx_prepare = rf_dmr_prepare,
@@ -1034,16 +1052,34 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 }
 
 #if CONFIG_SUBTONE
+// PTT is up for the sub-audio tail: the microphone off until the tail or the transmission ends
+static bool tail_mic_off;
+
+static void tail_mic(bool off)
+{
+	count(hrc_mic(hrc5000_hrc(&r.modem), !off));
+	tail_mic_off = off;
+}
+
 // The DCS turn-off tail from the PWM generator (hardware-md380.md 6.4); the core holds the carrier for it
 static bool tx_tail(bool on)
 {
-	return r.tx_on && r.mode == RADIO_MODE_FM && md380_subtone_tx_tail(on);
+	if (!r.tx_on || r.mode != RADIO_MODE_FM || !md380_subtone_tx_tail(on)) {
+		return false;
+	}
+	tail_mic(on);
+	return true;
 }
 #endif
 
 // keep: as in rx_set
 static void tx_end(bool keep)
 {
+#if CONFIG_SUBTONE
+	if (tail_mic_off) {
+		tail_mic(false);
+	}
+#endif
 #if CONFIG_SUBTONE
 	md380_subtone_tx_stop();
 #endif
@@ -1091,9 +1127,9 @@ static void status(radio_status_t *st)
 {
 	uint32_t rssi = md380_adc_raw(MD380_ADC_RSSI);
 	uint32_t busy = md380_adc_raw(MD380_ADC_BUSY);
-	st->rssi_dbm = (int16_t)(RSSI_FLOOR_DBM + (int32_t)(rssi * RSSI_SPAN_DB / 4095u));
-	st->noise = (uint8_t)(busy >> 4);	// noise detector level, larger = more noise (?)
-	st->carrier = st->rssi_dbm >= CARRIER_DBM;
+	st->rssi_dbm = md380_rssi_dbm((uint16_t)rssi);
+	st->noise = (uint8_t)(busy >> 4);	// noise detector level, larger = more noise
+	st->carrier = busy_carrier((uint16_t)busy);	// as the DMR hunt reads it
 #if CONFIG_SUBTONE
 	st->tone_ok = md380_subtone_rx_match();	// true for a channel without an RX tone
 #else

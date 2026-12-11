@@ -353,10 +353,12 @@ zone has it, only those channels are sites. Whether qdmr exposes this bit for th
 
 - `radio_req_roam(cmd)` (`RREQ_ROAM`): `RROAM_ZONE_OFF` 0, `RROAM_ZONE_ON` 1, `RROAM_ZONE_TOGGLE` 2, `RROAM_NOW` 3,
   `RROAM_LOCK` 4, `RROAM_UNLOCK` 5, `RROAM_LOCK_TOGGLE` 6.
-- `radio_view_t.roam` (`radio_roam_view_t`): zone flag, state, trigger, block reason, site count, current and home
-  index, the current average, counters, and per site its channel number and last measurement; for the survey the
-  visit kind, the schedule's confidence and next window, the pending confirm, the survey counters, and per site its
-  survey average, its age, its beacon phase and whether it is fresh.
+- `radio_view_t.roam` (`radio_roam_view_t`), what the screens show: zone flag, state, trigger, block reason, site
+  count, current and home index, the current average, the moves to another site; for the survey the visit, the
+  schedule's confidence and the pending confirm.
+- `radio_with_roam_detail()` (`radio_roam_detail_t`), the rest, for the debug link, one copy outside the view: the
+  other counters, the next window, and per site its channel number, last measurement, survey average, its age, its
+  beacon phase and whether it is fresh.
 - `radio_sm_shown_view()`: the view the screens get during a survey visit (the site the radio returns to).
 - The engine is `core/radio/roam.c` (pure logic: sites, averages, triggers, the search sequence, the choice; no
   hardware and no codeplug, like `scan.c`); `core/radio/radio_sm.c` builds the site list, tunes, measures and applies

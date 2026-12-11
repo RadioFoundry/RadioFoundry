@@ -75,13 +75,14 @@ static void test_filled(void)
 		      m[i]->tone_on && m[i]->tone_key && m[i]->dtmf && m[i]->dmr_enter && m[i]->dmr_leave &&
 		      m[i]->dmr_tx_prepare && m[i]->burst);
 	}
-	const superhet_lo_ops_t *l[] = { &bk4819_superhet_lo, &fd6818sh_superhet_lo, &at1141_superhet_lo };
-	for (unsigned i = 0; i < 3; i++) {
+	const superhet_lo_ops_t *l[] = { &bk4819_superhet_lo, &fd6818sh_superhet_lo, &at1141_superhet_lo, &at1141_superhet_lo_restart };
+	for (unsigned i = 0; i < sizeof l / sizeof l[0]; i++) {
 		CHECK(l[i]->tune && l[i]->off && l[i]->resume);
 	}
 	// Every chip drives its band flags (a board without one would hear only one band)
 	CHECK(bk4819_superhet_main.gpio != NULL && fd6818sh_superhet_main.gpio != NULL);
-	CHECK(bk4819_superhet_lo.gpio != NULL && fd6818sh_superhet_lo.gpio != NULL && at1141_superhet_lo.gpio != NULL);
+	CHECK(bk4819_superhet_lo.gpio != NULL && fd6818sh_superhet_lo.gpio != NULL && at1141_superhet_lo.gpio != NULL &&
+	      at1141_superhet_lo_restart.gpio != NULL);
 }
 
 static void test_fd6818_main(void)
@@ -128,6 +129,28 @@ static void test_fd6818_dmr_volume(void)
 	CHECK(regs[0x53] == 0x957D);
 	m.ops->dmr_leave(m.chip);
 	CHECK(regs[0x53] == fd6818sh_volume_word(8));
+}
+
+// The volume curve on a BK4819 main (af_db10): the AF DAC at 15, RX gain 2 down 0.5 dB a code from 0x3B (the init
+// table's), RX gain 1's 6 dB stages below gain 2's floor (0x03), the register's top nibble kept
+static void test_bk4819_af_db10(void)
+{
+	bk4819_t b;
+	reset();
+	bk4819_attach(&b, &bus);
+	superhet_main_t m = { &bk4819_superhet_main, &b };
+	m.ops->af_db10(m.chip, 0);
+	CHECK((b.af_gain & 0x0FFFu) == (0x3Bu << 4 | 0xFu));
+	m.ops->af_db10(m.chip, 15);		// above the top: the top
+	CHECK((b.af_gain & 0x0FFFu) == (0x3Bu << 4 | 0xFu));
+	m.ops->af_db10(m.chip, -20);		// 2 dB: 4 codes
+	CHECK((b.af_gain & 0x0FFFu) == (0x37u << 4 | 0xFu));
+	m.ops->af_db10(m.chip, -280);		// 28 dB: gain 2's floor, gain 1 still 0 dB
+	CHECK((b.af_gain & 0x0FFFu) == (0x03u << 4 | 0xFu));
+	m.ops->af_db10(m.chip, -300);		// the curve's step 1: -6 dB on gain 1, code 11
+	CHECK((b.af_gain & 0x0FFFu) == (1u << 10 | 11u << 4 | 0xFu));
+	m.ops->af_db10(m.chip, -2000);		// below the range: the least gain, never a muting code
+	CHECK((b.af_gain & 0x0FFFu) == (3u << 10 | 3u << 4 | 0xFu));
 }
 
 static void test_bk4819_main(void)
@@ -183,13 +206,45 @@ static void test_at1141_lo(void)
 	CHECK(same(&off, &cur));
 }
 
+// The restart variant: every tune writes the whole tuning, off for TX, then the restart (with its wait)
+static void test_at1141_lo_restart(void)
+{
+	at1141_t a;
+	reset();
+	at1141_attach(&a, &bus);
+	superhet_lo_t lo = { &at1141_superhet_lo_restart, &a };
+	lo.ops->tune(lo.chip, 497550000u);
+	cur.n = 0;
+	lo.ops->tune(lo.chip, 497550000u);
+	wlog_t again = cur;
+	cur.n = 0;
+	at1141_tune(&a, 497550000u);
+	CHECK(same(&again, &cur) && a.lo_hz == 497550000u);
+
+	cur.n = 0;
+	lo.ops->off(lo.chip);
+	wlog_t off = cur;
+	cur.n = 0;
+	at1141_off(&a);
+	CHECK(same(&off, &cur));
+
+	cur.n = 0;
+	lo.ops->resume(lo.chip);
+	wlog_t on = cur;
+	cur.n = 0;
+	at1141_restart(&a);
+	CHECK(same(&on, &cur));
+}
+
 int main(void)
 {
 	test_filled();
 	test_fd6818_main();
 	test_fd6818_dmr_volume();
+	test_bk4819_af_db10();
 	test_bk4819_main();
 	test_at1141_lo();
+	test_at1141_lo_restart();
 	printf("superhetTest: %d/%d checks passed\n", checks - failures, checks);
 	return failures != 0;
 }

@@ -334,11 +334,16 @@ static void test_sequences(void)
 	chips[0].n = 0;
 	CHECK(bk4819_tx_tail_start(&m));
 	bk4819_tx_tail_end(&m);
-	CHECK(c->n == 2 && c->log[0].reg == 0x52 && c->log[0].val == 0x828F && c->log[1].reg == 0x52 && c->log[1].val == 0x028F);
+	// The microphone off for the tail (0x30 bit 2) and on again
+	CHECK(c->n == 4 && c->log[0].reg == 0x52 && c->log[0].val == 0x828F && c->log[1].reg == 0x30 && c->log[1].val == BK4819_STATE_TX_TONE &&
+	      c->log[2].reg == 0x52 && c->log[2].val == 0x028F && c->log[3].reg == 0x30 && c->log[3].val == BK4819_STATE_TX_MAIN);
 	CHECK(bk4819_tx_tail_start(&m));
 	chips[0].n = 0;
 	bk4819_tx_end(&m);
 	CHECK(c->n >= 1 && c->log[0].reg == 0x52 && c->log[0].val == 0x028F && !m.tail_on);
+	for (int i = 0; i < c->n; i++) {
+		CHECK(!(c->log[i].reg == 0x30 && c->log[i].val == BK4819_STATE_TX_MAIN));	// the microphone stays off
+	}
 	CHECK(!bk4819_tx_tail_start(&m));
 	bk4819_tx_prepare(&m, BK4819_TONE_CTCSS, 1000);
 	CHECK(!bk4819_tx_tail_start(&m));
@@ -380,6 +385,11 @@ static void test_sequences(void)
 	chips[0].n = 0;
 	bk4819_tone_start(&m, 1000, 200);
 	CHECK(c->n == 3 && c->log[0].reg == 0x70 && c->log[0].val == 0xFF00 && c->log[1].reg == 0x71 && c->log[1].val == 10324);
+	// The tone's deviation: 0x40 bits 11:0, bits 15:12 kept (the stop below puts 0x34A8 back)
+	chips[0].n = 0;
+	bk4819_tone_deviation(&m, 0x423);
+	bk4819_tone_deviation(&m, 0x1FFF);
+	CHECK(c->n == 2 && c->log[0].reg == 0x40 && c->log[0].val == 0x3423 && c->log[1].val == 0x3FFF);
 	// Hz x 10.3244 truncated: 487 Hz (a Morse tone) is 5027, where subaudio_tone_word()'s x 10.32444 gives 5028
 	chips[0].n = 0;
 	bk4819_tone_start(&m, 487, 200);
@@ -436,20 +446,28 @@ static void test_sequences(void)
 	bk4819_set_af_gain(&m, 200);
 	CHECK(chips[0].log[1].val == 0xB3BF && m.af_gain == 0xB3BF);
 
-	// The volume in dB: DAC gain 15, RX gain 2 down 0.5 dB a code from 0x3B, gain 1's 6 dB stages below code 1
+	// The AF level: Gain2 in 0.5 dB codes from 0x3F to 0x03, Gain1 below that, the DAC held; the top nibble kept
 	chips[0].n = 0;
-	bk4819_set_af_db10(&m, 0);
-	CHECK(chips[0].log[0].val == 0xB3BF);
-	bk4819_set_af_db10(&m, 15);		// above the top: the top
-	CHECK(chips[0].log[1].val == 0xB3BF);
-	bk4819_set_af_db10(&m, -20);		// 2 dB: 4 codes
-	CHECK(chips[0].log[2].val == 0xB37F);
-	bk4819_set_af_db10(&m, -290);		// 29 dB: code 1, gain 1 still 0 dB
-	CHECK(chips[0].log[3].val == 0xB01F);
-	bk4819_set_af_db10(&m, -300);		// 30 dB: -6 dB on gain 1, code 11
-	CHECK(chips[0].log[4].val == (0xB000 | 1u << 10 | 11u << 4 | 0xF));
-	bk4819_set_af_db10(&m, -2000);		// below the range: the least gain, never code 0 (mute)
-	CHECK(chips[0].log[5].val == (0xB000 | 3u << 10 | 1u << 4 | 0xF));
+	bk4819_set_af_level_db(&m, 9, 0);
+	CHECK(chips[0].log[0].reg == 0x48 && chips[0].log[0].val == (0xB000 | 0x3F << 4 | 9));
+	bk4819_set_af_level_db(&m, 9, 3);	// above the top: the top
+	CHECK(chips[0].log[1].val == (0xB000 | 0x3F << 4 | 9));
+	bk4819_set_af_level_db(&m, 9, -3);
+	CHECK(chips[0].log[2].val == (0xB000 | 0x39 << 4 | 9));
+	bk4819_set_af_level_db(&m, 9, -30);	// Gain2's lowest code used: 0x01 mutes
+	CHECK(chips[0].log[3].val == (0xB000 | 0x03 << 4 | 9));
+	bk4819_set_af_level_db(&m, 9, -31);	// Gain1 -6 dB, Gain2 back up 5 dB
+	CHECK(chips[0].log[4].val == (0xB000 | 1 << 10 | 0x0D << 4 | 9));
+	CHECK(BK4819_AF_MIN_DB == -48);
+	bk4819_set_af_level_db(&m, 20, BK4819_AF_MIN_DB);
+	CHECK(chips[0].log[5].val == (0xB000 | 3 << 10 | 0x03 << 4 | 15));
+	bk4819_set_af_level_db(&m, 9, -99);	// below the range: the bottom, never a muting Gain2 code
+	CHECK(chips[0].log[6].val == (0xB000 | 3 << 10 | 0x03 << 4 | 9));
+	for (int db = 0; db >= BK4819_AF_MIN_DB; db--) {	// every level exact, in half dB: Gain2's code less Gain1
+		bk4819_set_af_level_db(&m, 9, db);
+		int g2 = (m.af_gain >> 4) & 0x3F, g1 = (m.af_gain >> 10) & 3;
+		CHECK(g2 >= 3 && (g2 - 63) - 12 * g1 == 2 * db && (m.af_gain & 0xF00F) == 0xB009);
+	}
 
 	// Analog mode set (stock): AFC on (0x73 bit 4 cleared, the rest kept), 0x7E, 0x2B, live microphone 0x50
 	chips[0].regs[0x73] = 0x0112;
@@ -507,13 +525,13 @@ static void test_sequences(void)
 	CHECK(chips[0].protocol_errors == 0 && chips[1].protocol_errors == 0);
 }
 
-// DMR receive (hardware-db25d.md 4.5): the stock digital mode set in its order; the end is the stock analog mode set
-// plus 0x27 and 0x48 as they were
+// DMR receive (hardware-db25d.md 4.5): the digital mode set in its order, with 0x43 bit 2 clear (its 6 dB after the
+// demodulator clipped the 4FSK about 1 kHz off frequency); the end is the analog mode set plus 0x27 and 0x48 as they were
 static void test_dmr_rx(void)
 {
 	static const struct { uint8_t reg; uint16_t val; } want[] = {
 		{ 0x2A, 0x4711 }, { 0x51, 0x0000 }, { 0x73, 0x0010 }, { 0x52, 0x028F }, { 0x47, 0x6943 }, { 0x7E, 0x3006 },
-		{ 0x43, 0x4444 }, { 0x40, 0x0000 }, { 0x27, 0x0430 }, { 0x2B, 0x8707 }, { 0x48, 0xB174 }, { 0x47, 0x6143 },
+		{ 0x43, 0x4440 }, { 0x40, 0x0000 }, { 0x27, 0x0430 }, { 0x2B, 0x8707 }, { 0x48, 0xB174 }, { 0x47, 0x6143 },
 	};
 	bk4819_t m;
 	reset_chips();
@@ -529,8 +547,8 @@ static void test_dmr_rx(void)
 		CHECK(c->log[i].reg == want[i].reg && c->log[i].val == want[i].val);
 	}
 	CHECK(m.af_gain == BK4819_AF_GAIN_DMR);
-	bk4819_set_af_gain(&m, 4);		// the board's DMR gain keeps the digital word's upper bits
-	CHECK(c->log[c->n - 1].reg == 0x48 && c->log[c->n - 1].val == 0xB174);
+	bk4819_set_af_gain(&m, 8);		// a board's DMR gain keeps the digital word's upper bits
+	CHECK(c->log[c->n - 1].reg == 0x48 && c->log[c->n - 1].val == 0xB178);
 
 	chips[0].n = 0;
 	bk4819_dmr_rx_enter(&m);		// a second enter must not save the DMR values over the analog ones

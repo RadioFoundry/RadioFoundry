@@ -46,7 +46,7 @@
 #define DB25D_TX_TONE_GAIN	BK4819_TONE_GAIN_STOCK
 #endif
 // Speaker volume: both paths follow the core's curve (radio_volume_db10, 2 dB a step): FM on the main chip's RX gain
-// (bk4819_set_af_db10, step 16 as loud as the nibble's top), the PCM path (DMR, NXDN and P25 voice, beeps) on the
+// (superhet af_db10, step 16 as loud as the nibble's top), the PCM path (DMR, NXDN and P25 voice, beeps) on the
 // modem's line out gain, which never passes the main chip's AF gain (4.5). The line out is DB25D_PCM_TRIM_DB over the
 // curve, measured so decoded voice plays at the FM level (hardware-db25d.md 3.3)
 #ifndef DB25D_PCM_TRIM_DB
@@ -462,8 +462,9 @@ void db25d_burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 // supplies and PA selects off with PTA23 high, the main chip back to the IF and the LO on again, the RX path of the
 // band. The stock's waits between these steps (300, 300 and 200 us) are left out: they kept the receiver off for the
 // start of the next slot's burst, which an SFR repeater has to hear (hardware-db25d.md 4.5)
-void db25d_burst_off(void)
+void db25d_burst_off(hrc_rfburst_wait_fn wait)
 {
+	(void)wait;
 	apc_ramp(tx_pa, false);
 	tx_paths_off();
 	hrc_pin_write(PIN_RX_SUPPLY, true);
@@ -728,7 +729,8 @@ static void status(radio_status_t *st)
 	st->rssi_dbm = bk4819_rssi_dbm(last_rssi_raw);
 	st->noise = sql_noise(st->rssi_dbm);
 	st->carrier = false;
-	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type);
+	// may_clear: the FD6818 batches write the receive sub-audio set again to clear a held match, in analog receive only
+	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type, mode != RADIO_MODE_DMR && !transmitting);
 }
 
 // The stock audio-on and audio-off steps (hardware-db25d.md 3.3) with the body speaker only. The mic speaker stays off:
@@ -753,7 +755,7 @@ static void audio(bool on)
 
 // The speaker volume (the radio core passes the step as a percent, no knob here) on the main chip's RX gain. Step 0
 // closes the chip output as well, as the gain alone isn't known to be silent. DMR: the chip's output is the modem's
-// input (4.5), so it gets the fixed DMR gain word; the volume comes back with FM. The PCM path's gain (vol_dac) is set in
+// input (4.5), so it keeps DB25D_DMR_AF_GAIN; the volume comes back with FM. The PCM path's gain (vol_dac) is set in
 // volume() in every mode
 static void volume_apply(void)
 {

@@ -17,7 +17,7 @@ static int32_t cos_turn(uint32_t unit, int num) { return mbe_cos_i(unit * (uint3
 // The code b of a uniform quantizer of 2^bits levels for x (Q16): the level nearest to x, found against the same
 // level values the dequantizer computes (the border between b and b + 1 is the even multiple of the half step between
 // their levels)
-static uint16_t quant(int32_t x, int bits, int32_t step)
+static MBE_HOT uint16_t quant(int32_t x, int bits, int32_t step)
 {
 	int lo = 0, hi = (1 << bits) - 1;
 
@@ -57,7 +57,7 @@ int imbe_pitch_harmonics(int b0)
 } while (0)
 
 // pr: what the last frame predicts for harmonics 1..L (Q16), the part of the residual the amplitudes do not set
-static void lift_floor(mbe_params_t *p, int L, const int32_t *pr)
+static MBE_HOT void lift_floor(mbe_params_t *p, int L, const int32_t *pr)
 {
 	int32_t unit = 6 * (L / 6) * (L / 6 + 1), want = 0, have = 0, lo = -32768, hi;
 
@@ -82,14 +82,16 @@ static void lift_floor(mbe_params_t *p, int L, const int32_t *pr)
 			p->a[l] = (int16_t)fxp_clamp(hi, -32767, 32767);
 }
 
-void imbe_pack(imbe_state_t *s, int b0, mbe_params_t *p, uint8_t out[IMBE_BYTES])
+// The frame's bits. Not inlined: its locals and imbe_unpack's (imbe_pack) would share one frame, about 1.3 KB on the
+// task that encodes
+static MBE_HOT __attribute__((noinline)) void pack_bits(imbe_state_t *s, int b0, mbe_params_t *p,
+						      uint8_t out[IMBE_BYTES])
 {
 	imbe_bits_t c;
 	uint8_t nb[MBE_MAXL + 2];
 	int32_t T[MBE_MAXL + 1], R[7];
 	int L, L9, K, q, r, e = 0, l = 1;
 
-	b0 = (int)fxp_clamp(b0, 0, IMBE_W0_STEPS - 1);
 	L = imbe_q_alloc(b0, &K, nb);
 	L9 = L - 9;
 	memset(&c, 0, sizeof c);
@@ -167,6 +169,12 @@ void imbe_pack(imbe_state_t *s, int b0, mbe_params_t *p, uint8_t out[IMBE_BYTES]
 	out[0] = (uint8_t)((b0 >> 2) << 2);
 	imbe_q_layout(&c, L, K, nb);
 	out[10] |= (uint8_t)((((b0 >> 1) & 1) << 2) | ((b0 & 1) << 1));
+}
+
+MBE_HOT void imbe_pack(imbe_state_t *s, int b0, mbe_params_t *p, uint8_t out[IMBE_BYTES])
+{
+	b0 = (int)fxp_clamp(b0, 0, IMBE_W0_STEPS - 1);
+	pack_bits(s, b0, p, out);
 	// advance the state as the receiver's dequantizer will, and hand back what it reconstructs
 	(void)imbe_unpack(s, out, p);
 }
@@ -174,38 +182,10 @@ void imbe_pack(imbe_state_t *s, int b0, mbe_params_t *p, uint8_t out[IMBE_BYTES]
 // --- speech to frames ---
 
 #define B0_UNVOICED	100	// the pitch code of a frame with no pitch: 32 harmonics, a band every 94 Hz
-#define B0_SEARCH	3	// pitch codes tried to each side of the time-domain estimate (1.5 samples of period)
-#define B0_STAY		150	// mismatch (Q15) a code must gain for each step away from that estimate: at long periods the
-				// spectrum hardly tells neighbors apart and the time-domain estimate is the better one
-#define PERIODIC_MIN	(-2700)	// log2 Q11 (0.4): a normalized autocorrelation under this is no pitch ...
-#define PERIODIC_START	(-1300)	// ... and (0.64) under this none begins: after a frame with no voiced band, noise and
-				// hum now and then reach the lower mark, and a voiced band there is a buzz in a pause.
-				// Speech is above it from its first frame (99.6 % of voiced frames on the test talkers)
 
-#define OCTAVE_GAIN	500	// mismatch (Q15) half the period may be worse by and still win
-
-// The pitch code nearest a period (quarter samples: period = (b0 + 39.5) / 2 samples) or the neighbor of it the
-// spectrum fits best, and that code's mismatch
-static int near_code(const int32_t *buf, int period4, int *b0)
-{
-	int c = (period4 - 79 + 1) >> 1, best = 0x7FFFFFFF, mis_at = 32768;
-
-	*b0 = (int)fxp_clamp(c, 0, IMBE_W0_STEPS - 1);
-	for (int t = c - B0_SEARCH; t <= c + B0_SEARCH; t++) {
-		int mis, cost;
-
-		if (t < 0 || t >= IMBE_W0_STEPS)
-			continue;
-		mis = mbe_est_mismatch(buf, imbe_q_w0(t));
-		cost = mis + B0_STAY * (t > c ? t - c : c - t);
-		if (cost < best) {
-			best = cost;
-			mis_at = mis;
-			*b0 = t;
-		}
-	}
-	return mis_at;
-}
+// the code nearest a period in quarter samples: the period is (b0 + 39.5) / 2 samples
+static int code_of(int period4) { return (period4 - 79 + 1) >> 1; }
+static const mbe_grid_t grid = { code_of, imbe_q_w0, IMBE_W0_STEPS, 79 };
 
 void imbe_enc_init(const imbe_enc_mem_t *m)
 {
@@ -213,11 +193,11 @@ void imbe_enc_init(const imbe_enc_mem_t *m)
 	mbe_est_init(m->est);
 }
 
-void imbe_enc_frame(const imbe_enc_mem_t *m, const int16_t pcm[MBE_FRAME_LEN], uint8_t out[IMBE_BYTES])
+MBE_HOT void imbe_enc_frame(const imbe_enc_mem_t *m, const int16_t pcm[MBE_FRAME_LEN], uint8_t out[IMBE_BYTES])
 {
 	mbe_params_t *p = m->p;
 	mbe_est_t e;
-	int b0 = B0_UNVOICED, K;
+	int b0, K;
 
 	mbe_est_frame(m->est, pcm, m->buf, &e);
 	if (e.zero) {
@@ -227,24 +207,9 @@ void imbe_enc_frame(const imbe_enc_mem_t *m, const int16_t pcm[MBE_FRAME_LEN], u
 		m->est->vprev = 0;
 		return;
 	}
-	if (e.period4 && e.periodic >= (m->est->vprev ? PERIODIC_MIN : PERIODIC_START)) {
-		int mis = near_code(m->buf, e.period4, &b0);
-
-		// half the period, when the spectrum fits it as well. The search above works on whole samples at 4 kHz,
-		// where a short period that falls between two of them scores under its double, which falls on one. In
-		// the spectrum the two differ plainly: at the right pitch a harmonic sits in every band, at half the
-		// period only when the voice really is that high (else every second harmonic is left unexplained)
-		if (e.period4 >= 2 * 79) {
-			int b2, mis2 = near_code(m->buf, e.period4 >> 1, &b2);
-
-			if (mis2 <= mis + OCTAVE_GAIN) {
-				b0 = b2;
-				e.period4 >>= 1;
-			}
-		}
-	} else {
-		e.period4 = 0;
-	}
+	b0 = mbe_est_pitch(m->est, m->buf, &e, &grid);
+	if (b0 < 0)
+		b0 = B0_UNVOICED;
 	memset(p, 0, sizeof *p);
 	p->w0 = imbe_q_w0(b0);
 	p->L = (int16_t)imbe_pitch_harmonics(b0);

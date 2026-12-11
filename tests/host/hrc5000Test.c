@@ -59,14 +59,25 @@ static bool fake_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const 
 	return true;
 }
 
-// What a voice port read returns (the tick-read test sets it); zeros otherwise
+// What a voice port read returns (the tick-read tests set it); zeros otherwise. With voice_brief the port holds it
+// only until the first other bus transfer of the tick (nx counts them; the tests zero it before each tick): the chip
+// overwrites a burst about 1 ms after the tick, with bytes that don't check
 static uint8_t voice_port[27];
+static bool voice_brief;
 
 static bool fake_voice(void *ctx, bool write, uint8_t *buf, uint8_t len)
 {
 	if (!write) {
 		memset(buf, 0, len);
 		memcpy(buf, voice_port, len < sizeof(voice_port) ? len : sizeof(voice_port));
+		if (voice_brief && nx > 0) {
+			for (uint8_t i = 0; i < len; i += 9) {
+				buf[i] ^= 0x88;		// C0 bits S0, S1, S2, S3 of each frame: four errors
+				if (i + 1u < len) {
+					buf[i + 1u] ^= 0x88;
+				}
+			}
+		}
 	}
 	return true;
 }
@@ -162,6 +173,13 @@ static void test_chip(void)
 	nx = 0;
 	CHECK(hrc_set_dmr_id(&c5.hrc, 0x123456u));		// low byte first
 	CHECK(last_write(0, 0x14) == 0x56 && last_write(0, 0x15) == 0x34 && last_write(0, 0x16) == 0x12);
+	// The microphone bit alone, the rest of 4:0xE0 as read (the configuration page: 0 on the wire)
+	rd[0][0xE0] = 0xC9;
+	nx = 0;
+	CHECK(hrc_mic(&c5.hrc, false) && last_write(0, 0xE0) == 0x89 && nx == 2);
+	rd[0][0xE0] = 0x89;
+	CHECK(hrc_mic(&c5.hrc, true) && last_write(0, 0xE0) == 0xC9);
+	rd[0][0xE0] = 0;
 }
 
 // The debug link's CHIP_REG (hrc_chip_reg): pages 1 and 4 only, one byte; a refusal puts nothing on the wire
@@ -376,7 +394,7 @@ static uint32_t t_us;
 static bool fake_rf(void *ctx, bool tx) { return true; }
 static uint32_t fake_now(void *ctx) { return t_us; }
 static void fake_nop(void *ctx) { }
-static const hrc6000_dmr_ops_t ops = { fake_rf, fake_now, fake_nop, fake_nop, fake_nop, NULL, NULL, NULL };
+static const hrc6000_dmr_ops_t ops = { fake_rf, fake_now, fake_nop, fake_nop, fake_nop, NULL, NULL, NULL, NULL };
 static hrc6000_dmr_t eng;
 static hrc5000_t c5;
 
@@ -786,6 +804,93 @@ static void test_tick_rx_same_bursts(void)
 	CHECK(!eng.tr_active);
 }
 
+// The HR_C5000 holds a burst in the port only about 1 ms after the tick. Read after the tick's register work (the
+// slot status, a system report serviced first), it had been overwritten: a burst lost at random, the voice coming and
+// going (gotchas 1.16). The port is read before anything else
+static void test_tick_rx_port_first(void)
+{
+	tr_setup();
+	memcpy(rd[2], "\x00\x00\x00\x00\x00\x09\x98\x71\x5E", 9);
+	tr_report(0x08, 0x12);		// the header starts the decoder
+	drain();
+	voice_brief = true;
+	int voice = 0, in_order = 0;
+	uint8_t want = 0;
+	for (int k = 0; k < 72; k++) {
+		burst((uint8_t)k, (k & 1) == 0);	// the call on even ticks; the other slot's: nothing that checks
+		t_us += 5000;
+		nx = 0;
+		hrc6000_dmr_isr_timeslot(&eng);
+		t_us += 25000;
+		dmr_event_t ev;
+		dmr_burst_t b;
+		while (hrc6000_dmr_pop(&eng, &ev, &b)) {
+			if (ev.kind == DMR_EV_BURST_RX && b.kind == DMR_BURST_VOICE) {
+				voice++;
+				in_order += b.voice_index == want;
+				want = (uint8_t)((want + 1u) % 6u);
+			}
+		}
+	}
+	voice_brief = false;
+	hrc6000_dmr_stats_t st;
+	hrc6000_dmr_stats(&eng, &st);
+	printf("  port held 1 ms: %d of 36 bursts, misses same %u bad %u\n", voice, (unsigned)st.tr_miss_same,
+	       (unsigned)st.tr_miss_bad);
+	CHECK(voice == 36);
+	CHECK(in_order == 36);
+	CHECK(st.tr_miss_bad == 0);
+}
+
+// The board's split tick (the STM32 glue for a chip that reads the port): the port read alone at the elevated level, the rest of the tick after
+// it, by when the chip has overwritten the port. The tick's own read is skipped then, and only for that tick: a tick
+// with no read ahead of it (every third here) reads the port itself, never the bytes the last split read left
+static void test_tick_rx_port_split(void)
+{
+	tr_setup();
+	memcpy(rd[2], "\x00\x00\x00\x00\x00\x09\x98\x71\x5E", 9);
+	tr_report(0x08, 0x12);		// the header starts the decoder
+	drain();
+	int voice = 0, in_order = 0;
+	uint8_t want = 0;
+	for (int k = 0; k < 72; k++) {
+		burst((uint8_t)k, (k & 1) == 0);	// the call on even ticks; the other slot's: nothing that checks
+		t_us += 5000;
+		nx = 0;
+		bool split = k % 3 != 0;
+		if (split) {
+			hrc6000_dmr_isr_tick_port(&eng);
+			memset(voice_port, 0x5A, sizeof(voice_port));	// overwritten before the rest of the tick runs
+		}
+		hrc6000_dmr_isr_timeslot(&eng);
+		CHECK(!eng.tr_port_read);
+		t_us += 25000;
+		dmr_event_t ev;
+		dmr_burst_t b;
+		while (hrc6000_dmr_pop(&eng, &ev, &b)) {
+			if (ev.kind == DMR_EV_BURST_RX && b.kind == DMR_BURST_VOICE) {
+				voice++;
+				in_order += b.voice_index == want;
+				want = (uint8_t)((want + 1u) % 6u);
+			}
+		}
+	}
+	hrc6000_dmr_stats_t st;
+	hrc6000_dmr_stats(&eng, &st);
+	printf("  split tick: %d of 36 bursts, misses same %u bad %u\n", voice, (unsigned)st.tr_miss_same,
+	       (unsigned)st.tr_miss_bad);
+	CHECK(voice == 36);
+	CHECK(in_order == 36);
+	CHECK(st.tr_miss_bad == 0 && st.tr_miss_same == 0);
+
+	// A split read with the engine not running: nothing read, nothing left for the next tick
+	eng.running = false;
+	hrc6000_dmr_isr_tick_port(&eng);
+	CHECK(!eng.tr_port_ok);
+	hrc6000_dmr_isr_timeslot(&eng);
+	CHECK(!eng.tr_port_read);
+}
+
 // A call in a dropout, then the chip's late entry reports (one per superframe) with the voice back at the same time
 typedef struct {
 	bool terminator;	// the call ended by its terminator before the gap
@@ -968,7 +1073,7 @@ static int slot_found_calls;
 static uint32_t slot_found_tick;
 static void fake_slot_found(void *ctx) { slot_found_calls++; slot_found_tick = eng.tick; }
 static const hrc6000_dmr_ops_t ops_found = { fake_rf, fake_now, fake_nop, fake_nop, fake_nop, NULL,
-	fake_slot_found, NULL };
+	fake_slot_found, NULL, NULL };
 
 static int8_t rep_ts_starting(uint32_t tick) { return (tick & 1u) ? 2 : 1; }
 
@@ -1560,6 +1665,8 @@ int main(void)
 	test_bs_direct_answer_dwell();
 	test_tick_rx_stale_headers();
 	test_tick_rx_same_bursts();
+	test_tick_rx_port_first();
+	test_tick_rx_port_split();
 	test_tick_rx_resume();
 	test_tick_rx_stale_post_access();
 	test_repeater_slot();

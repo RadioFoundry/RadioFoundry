@@ -2,8 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // DB25-D RF chips, whichever the radio has (docs/spec/hardware-db25d.md 4.2, 4.8). One image serves every batch: the
 // main transceiver is a BK4819 (PRO) or an FD6818 (older batches), the LO a BK4819, an FD6818, the 0x7813 part or an
-// AT1141. rfchip_db25d.c reads register 0 of each chip at start-up and drives the pair it finds; radio_db25d.c and
-// dmr_db25d.c only call the functions below.
+// AT1141. The shared superhet layer (rf/superhet/superhet_chips.h) finds and sets up the pair; rfchip_db25d.c adds
+// this radio's wiring (band flags, the sub-audio line) and radio_db25d.c and dmr_db25d.c only call the functions below.
 #ifndef RFCHIP_DB25D_H
 #define RFCHIP_DB25D_H
 
@@ -36,7 +36,7 @@ void db25d_main_to_if(void);
 void db25d_main_bandwidth(radio_bw_t bw);
 // Receive sub-audio, TONE_* of radio.h (value: Hz x 10 or the 9-bit DCS code)
 void db25d_main_rx_tone(uint8_t type, uint16_t value);
-bool db25d_main_tone_heard(uint16_t r0c, uint8_t type);
+bool db25d_main_tone_heard(uint16_t r0c, uint8_t type, bool may_clear);
 void db25d_main_af(db25d_af_t af);
 void db25d_main_af_db10(int16_t db10);	// the received level below the loudest, tenths of a dB
 // Status registers: RSSI (0x67), noise (0x65), sub-audio flags (0x0C)

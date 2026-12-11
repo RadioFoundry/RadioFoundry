@@ -114,7 +114,7 @@ the radio stopped before the display was lit, until a power cycle; that fault is
 |---|---|
 | PTB18, PTB20, PTB21, PTB22, PTB23 (50, 52-55) | Key matrix drive lines, idle high, driven low one at a time |
 | PTB9, PTB10, PTB11 (41-43) | Key matrix sense lines, low = closed. PTB9 and PTB10 also carry one key each wired straight to ground (low with every drive line high) |
-| PTA9 (9) | Also read as a GPIO by the key code: the mic connector's line that carries PTT and the radio's RXD. RadioFoundry counts a low PTA9 as PTT only 50 ms or more after the last good UART byte and held low that way for 20 ms (`drivers/input/sharedptt`, [gotchas](gotchas.md) 16.2), then on three scans in a row; the diagnostics line `mic` ends with `ign N`, the low scans ignored. The gate also needs PTA9 to have idled high for 100 ms, after the lines settle in the key scan's first 250 ms, before a low counts, as PTC11 does: a line a mic or cable holds low from power-on never keys (issue #716), and after 2 s shows as a stuck line. Some hand mics pull PTA9 low for PTT. A good byte just before the low (the contact's bounce, or a mic's own byte) is no reason to refuse the press; only a byte and a send of the radio's own since the last high read are ([gotchas](gotchas.md) 16.5). The interrupt edge on this pin gives the same rule, a press is a fall from idle high. The three-scan filter alone let debug link polling key the radio; with the gate, 30 s of polling gave `ign 5` and no PTT press (2026-10-19, measured) |
+| PTA9 (9) | Also read as a GPIO by the key code: the mic connector's line that carries PTT and the radio's RXD. RadioFoundry counts a low PTA9 as PTT only 50 ms or more after the last good UART byte and held low that way for 20 ms with no flagged character, which starts the hold over (`drivers/input/sharedptt`, [gotchas](gotchas.md) 16.2), then on three scans in a row; the diagnostics line `mic` ends with `ign N`, the low scans ignored. The gate also needs PTA9 to have idled high for 100 ms, after the lines settle in the key scan's first 250 ms, before a low counts, as PTC11 does: a line a mic or cable holds low from power-on never keys (issue #716), and after 2 s shows as a stuck line. Some hand mics pull PTA9 low for PTT. A good byte just before the low (the contact's bounce, or a mic's own byte) is no reason to refuse the press; only a byte and a send of the radio's own since the last high read are ([gotchas](gotchas.md) 16.5). The interrupt edge on this pin gives the same rule, a press is a fall from idle high. The three-scan filter alone let debug link polling key the radio; with the gate, 30 s of polling gave `ign 5` and no PTT press (2026-10-19, measured) |
 | PTC11 (75) | Hand mic PTT: high at idle, low while held. The pad has a pull-up, IOMGR_REN1 bit 9 (the LCD_DB4 pad; 0 = on), and IO_DIPLEX2 bit 15 = 1 selects the GPIO; RadioFoundry sets both in `io_init` (`board.c`). Before the pull-up was on, the line floated: with no mic in the front jack the line read low from power-on and never changed (0 edges in 25 s, cable in or out), which keyed the radio at every start without a mic (issue #230), and a mic without its own pull-up never read high, so its PTT never keyed. With the pull-up the line should read high with an empty jack too (not yet checked on a radio). RadioFoundry counts a low PTC11 as PTT only once the line has read high for 100 ms, after the key scan's first 250 ms (`drivers/input/plugptt`), so a line held low from power-on never keys. Diagnostics line `mic`: `mic AC a L/N c L/N ign N`, where A and C are 1 once PTA9 and PTC11 are armed, L is the line's level and N its edges. On the radio (2026-10-27, before the pull-up): no mic at power-on, no key-up (PTC11 not armed); mic plugged in, armed, PTT keys and releases. The mic's digit and P keys change neither PTA9 nor PTC11 at a 10 ms scan; how they reach the radio is open (measured) |
 | PTB5 / PTB8 (37 / 40) | Rotary encoder A / B, GPIO B interrupt. The key scan watches it for a lost interrupt and serves the bank itself if one is lost (`platform/hrc7000/gpio_watch.c`, [gotchas.md](gotchas.md) 16.4; state in the debug link view, [debuglink.md](debuglink.md) 3.7) |
 | PTB12 (44) | Power key sense, low = pressed |
@@ -145,9 +145,9 @@ Register 0x48's fields, measured at the speaker:
 | 9:4 | RX gain 2 | 0.5 dB a code |
 | 3:0 | AF DAC gain | linear in amplitude, not in dB: +8.5, +5.8, +3.6, +2.2, +2.0, +1.5, +0.9 dB for the first steps up from 0 |
 
-FM follows the curve on the gains ahead of the DAC (`bk4819_set_af_db10`): the DAC nibble stays at 15, gain 2 goes
-down 0.5 dB a code from 0x3B (`BK4819_AF_TOP_GAIN2`, the init table's value), and gain 1's 6 dB stages take over below
-gain 2's range. With the gain cut ahead of the DAC, the hiss at step 1 is about 2 dB above the nibble mapping's, near
+FM follows the curve on the gains ahead of the DAC (`bk4819_set_af_level_db`, through the superhet op `af_db10`): the
+DAC nibble stays at 15, gain 2 goes down 0.5 dB a code from 0x3B (the init table's value), and gain 1's 6 dB stages take
+over below gain 2's range. With the gain cut ahead of the DAC, the hiss at step 1 is about 2 dB above the nibble mapping's, near
 the room's noise floor. In DMR the chip's output is the modem's input (4.5): the chip gets the digital gain word 0xB174
 (nibble 4), and the volume comes back when the radio returns to FM.
 
@@ -240,6 +240,10 @@ The firmware reads register 0 of each chip at boot and writes the letters into i
 | 0x1100 (AT1141 PLL) | - | 'T' |
 | 0x4819 (BK4819) | 'B' | 'B' |
 | other | soft reset and read again | same |
+
+RadioFoundry finds the pair in the shared superhet layer (`drivers/rf/superhet/superhet_chips.c`). A 0x7813 main
+transceiver gets the FD6818's main set; no DB25-D with one has been seen, so that path is untested. 0x1846 is not
+driven.
 
 The debug link's CHIP_REG ([debuglink.md 3.24](debuglink.md#324-chip_reg)) reaches the main transceiver as chip 0 and
 the LO as chip 1, page 0, registers 0x00-0x7F: `rfoundry_debug.py reg 0 0x0C` reads the main chip's squelch and
@@ -389,8 +393,9 @@ RadioFoundry (`bk4819_dmr_rx_enter`, `db25d_dmr_enter`, tests/host/bk4819Test.c)
 
 | Item | RadioFoundry |
 |---|---|
-| Main chip | The digital set (4.3), in its order, on entering DMR. Leaving: the analog set, then 0x27 and 0x48 as they were |
-| AF gain | `DB25D_DMR_AF_GAIN` (default 4) over the 0xB174 word, whatever the volume step. A volume of 0 entering DMR left the modem with no input before this |
+| Main chip | The digital set (4.3), in its order, on entering DMR, with the bandwidth word below. Leaving: the analog set, then 0x27 and 0x48 as they were |
+| Bandwidth | 0x43 = 0x4440: the digital set's 0x4444 without bit 2, the 6 dB gain right after the FM demodulator. With that gain the 4FSK's outer symbols clipped once the carrier was about 1 kHz off, and the modem lost sync: the radio received from -800 to +1000 Hz off frequency. Without the gain, from -2500 to +2500 Hz (the bench's limit), with the same sensitivity |
+| AF gain | `DB25D_DMR_AF_GAIN` (default 8; 4 in the digital set) over the 0xB174 word, whatever the volume step: it makes up the 6 dB after the demodulator's limit. A volume of 0 entering DMR left the modem with no input before this |
 | AF output | 0x47 = 0x6143 for as long as the radio is in DMR |
 | RF_MODE | `DB25D_DMR_RF_MODE` (default 0x034C9860), written after the DMR entry |
 | PTC18 | Low in DMR, high in FM; `DB25D_DMR_SPK_SWITCH=1` keeps it high |
@@ -627,7 +632,7 @@ map, [hardware-dm32.md](hardware-dm32.md) 8). Page select 0x7F (1 = page 1).
 | 0x52 | 0x028F normal; 0x828F the tail (bit 15) |
 | 0x28 | PA gain: `(v >> 3 ? 0x38 : 0) \| (v & 7)`, v 0..15 from the calibration (0x09B, 6.3) |
 | 0x47 | AF output: 0x7040 mute, 0x7140 FM receive, 0x6140 DMR receive, 0x7840 the sidetone (a tone) |
-| 0x53 | Volume: `(T[v] << 5) \| (v < 9 ? 0x941D : 0xF41D)`, T = 0 1 3 6 10 14 17 19 21 4 7 9 11 13 15 17 19 21 23 25; 0x957D in the digital set |
+| 0x53 | Volume: `(G << 5) \| C`, quietest first: 0 with C = 0x941D; 4 7 9 11 13 15 17 19 21 23 25 with C = 0xF41D (the quieter coarse step, issue #1606); then 3 6 10 14 17 19 21 with C = 0x941D. 0x957D in the digital set |
 | 0x70 / 0x71 / 0x72 | Tones: 0x70 = 0x8000 \| gain << 8 (one tone) or 0x8989 (DTMF), 0x71 / 0x72 = `subaudio_tone_word` (truncated for one tone, rounded for DTMF) |
 | 0x25 / 0x26 / 0x27 | GPIO outputs; output selects, a nibble per pin |
 | 0x65 / 0x67 | Noise / RSSI, as on the BK4819 (4.3) |
@@ -678,10 +683,13 @@ writes 0x3C, 0x3D, 0x40, 0x1A, 0x2A:
 FD6818 and 0x7813 LOs end their init with 0x40 = 0, 0x51 = 0x1050, 0x73 = 0x4E52, 0x28 = 0x003F, GPIO3 and GPIO4 low.
 The AT1141's GPIO3 is the same RX band flag. The 2022 builds use 0xC1FE for an LO's output and 0xC3FE for a tone.
 
-**Sub-audio detect.** The FD6818 has no found bits in 0x0C. The vendor firmware routes the code stream to GPIO0 (output
-select 5), which reaches PTB27, and decodes it in software. RadioFoundry selects the chip's own compare result instead
-(output select 4) and reads PTB27 as the tone-heard flag (`PIN_RF_CSS`): high = the tone or code set for receive is
-heard (untested).
+**Sub-audio detect.** The FD6818 has no found bits in 0x0C. GPIO0 reaches PTB27 and GPIO6 PTB26. RadioFoundry sets
+GPIO0 to the chip's compare result (output select 4, `PIN_RF_CSS`: high = the tone or code set for receive is heard)
+and GPIO6 to the chip's squelch (output select 2, `PIN_RF_SQ`: high = open). The compare holds a match after the
+carrier and through the next one, whatever its tone, until the sub-audio set is written again. A match therefore
+counts only with PTB26 high, and the driver writes the set again when it finds PTB26 low with PTB27 high
+(`fd6818sh_rx_tone_gate`, [gotchas](gotchas.md) 3.20). Without that, one match left the tone squelch open on every
+later carrier and on noise. Untested on an FD6818 DB25-D.
 
 **PA gain.** 0x09B (6.3) holds the FD6818's PA gain per point. The value for a frequency is the entry of the last
 calibration point at or below it (point 1's below the first), not interpolated, capped at 15. The BK4819 batch doesn't

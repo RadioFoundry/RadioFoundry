@@ -506,7 +506,7 @@ def test_vfo_step_setting(home):
     if core.get("bcast") == "1":
         skip("state", "in the broadcast band the step is the FM broadcast step's")
     before = core["vfo_step_hz"]
-    row = "ok 7 3 down down down"
+    row = "ok 7 3 down down down down"
     values = 11 if "AM_RX" in r.features() else 10     # 8.33 kHz is listed with air band receive
     settings_keys(r, row + " ok")
     try:
@@ -560,7 +560,19 @@ def test_theme_is_kept(home):
         r.wait_for(lambda x: x.get("settings.theme") == "1", sections=("storage",), what="theme Light stored")
         r.shot_until(lambda d: diff_fraction(before, d) > 0.2, what="Home in the light theme")
     finally:
-        settings_keys(r, "ok 7 2 down down ok ok")
+        # Each ok moves the row to the next theme and wraps (Dark, Light, ...): press until Dark comes round, without
+        # counting the themes, so a new one doesn't leave the radio in another theme
+        for k in "ok 7 2 down down".split():
+            r.press(k)
+        cur = storage(r).get("settings.theme")
+        for _ in range(8):
+            if cur == "0":
+                break
+            r.press("ok")
+            cur = r.wait_for(lambda x, c=cur: x.get("settings.theme") not in (None, c), sections=("storage",),
+                             what="the next theme stored").get("settings.theme")
+        r.press("back", LONG)
+        wait_screen(r, "home")
     r.wait_for(lambda x: x.get("settings.theme") == "0", sections=("storage",), what="theme Dark again")
 
 

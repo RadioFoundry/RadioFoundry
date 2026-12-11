@@ -726,8 +726,12 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 		}
 	}
 	if (svc == T3_SVC_REGISTER && r != T3_RES_DONE && ms->reg != T3_REG_DENIED) {
-		// No record was made: try again later (6.4.4.1: no answer leaves the record as it was)
+		// No record was made: delay the next registration attempt
 		ms->ax.retry_ms = (now + T3_REG_RETRY_MS) | 1u;
+	}
+	// 6.3.3.1 h: resume hunting when NRand_NR is reached or TRand_TC expires.
+	if (svc == T3_SVC_REGISTER && (r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT)) {
+		enter_hunt(ms, now, false);
 	}
 }
 
@@ -758,7 +762,7 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 	ms->ax.frames = 0;
 	ms->ax.to_air = false;
 	ms->ax.tries = 0;
-	ms->ax.tc_deadline = now + T3_TRAND_TC_MS;
+	ms->ax.tc_deadline = now + (svc == T3_SVC_DEREGISTER ? T3_DEREG_MS : T3_TRAND_TC_MS);
 	ms->ax.ack_deadline = 0;
 	ms->ax.result = T3_RES_PENDING;
 	ms->ax.reason = 0;
@@ -768,11 +772,11 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 	}
 }
 
-// 6.2.2: may this inbound slot carry the request? Every request needs an Aloha heard on this TSCC first and a free
-// AT bit; then the Aloha's Mask and Service Function. An emergency ignores both unless the Mask is 24 (all barred)
+// 6.2.1.1: the inbound slot must not be withdrawn, and the Aloha's Mask and Service Function must allow the request.
+// An emergency ignores both Aloha checks unless the Mask is 24
 static bool permitted(const t3_ms_t *ms, bool at_known, bool at_busy)
 {
-	if (!at_known || at_busy || !ms->aloha_here) {
+	if (!at_known || at_busy) {
 		return false;
 	}
 	const t3_aloha_t *a = &ms->aloha;
@@ -928,16 +932,34 @@ static uint16_t ra_window(const t3_ms_t *ms)
 	return (uint16_t)(t3_nwait_frames(ms->aloha.nrand_wait) + 2u);
 }
 
+static bool dereg_expired(const t3_ms_t *ms, uint32_t now)
+{
+	return ms->ax.svc == T3_SVC_DEREGISTER && !before(now, ms->ax.tc_deadline);
+}
+
 static void ra_slot(t3_ms_t *ms, uint32_t now, bool at_known, bool at_busy)
 {
+	if (dereg_expired(ms, now)) {
+		return;
+	}
+	// TRand_TC stops new tries, but lets the last answer frame pass (6.2.1.1.7 b).
+	if (!before(now, ms->ax.tc_deadline) &&
+	    (ms->ax.state == T3_AX_WAIT_SLOT || (ms->ax.state == T3_AX_WAIT_RESP && ms->ax.frames <= 1))) {
+		finish(ms, now, T3_RES_TIMEOUT);
+		return;
+	}
 	switch (ms->ax.state) {
 	case T3_AX_WAIT_SLOT: {
 		if (ms->ax.frames > 0) {
 			ms->ax.frames--;
 			return;
 		}
+		if (!ms->aloha_here) {
+			return;
+		}
 		if (!permitted(ms, at_known, at_busy)) {
-			// Keep the slot already chosen: the next permitted one goes (6.2.2)
+			// A barred or withdrawn slot costs no try. Draw a new slot 1 to Backoff frames out (6.2.1.1.6)
+			ms->ax.frames = (uint16_t)(rnd(ms) % t3_backoff_frames(ms->aloha.backoff));
 			return;
 		}
 		uint8_t b[T3_CSBK_BYTES];
@@ -956,8 +978,8 @@ static void ra_slot(t3_ms_t *ms, uint32_t now, bool at_known, bool at_busy)
 		ms->ax.to_air = true;
 		ms->ax.state = T3_AX_WAIT_RESP;
 		ms->ax.frames = ra_window(ms);
-		if (ms->ax.svc == T3_SVC_REGISTER) {
-			// 6.4.4.1: the old record goes as soon as the request is sent
+		if (ms->ax.svc == T3_SVC_REGISTER || ms->ax.svc == T3_SVC_DEREGISTER) {
+			// 6.4.4.1 and 6.4.6: the old record goes as soon as the request is sent
 			ms->reg = T3_REG_NEEDED;
 			ms->reg_area = 0;
 			ms->reg_tg_ok = 0;
@@ -998,10 +1020,15 @@ static void registered(t3_ms_t *ms, uint32_t now)
 // C_ACKD (and C_NACKD, C_WACKD, C_QACKD: the reason code says which) to the radio
 static void on_ack(t3_ms_t *ms, uint32_t now, const t3_ack_t *a)
 {
-	if (!may_send(ms) || (ms->ax.state != T3_AX_WAIT_RESP && ms->ax.state != T3_AX_ACKED) || !is_me(ms, a->dst)) {
+	if (!may_send(ms) || (ms->ax.state != T3_AX_WAIT_RESP && ms->ax.state != T3_AX_ACKED) || !is_me(ms, a->dst) ||
+	    dereg_expired(ms, now)) {
 		return;
 	}
 	t3_svc_t svc = ms->ax.svc;
+	// De-registration has only one valid TSCC response (6.4.6).
+	if (svc == T3_SVC_DEREGISTER && (a->reason != T3_RC_REG_ACCEPTED || a->src != T3_ID_REGI)) {
+		return;
+	}
 	ps_wake(ms, now);
 	ms->ax.reason = a->reason;
 	ms->ax.info = a->info;
@@ -2691,13 +2718,15 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			ms->weak_hold_ms = 0;
 			ms->weak_hold_until = 0;
 		}
+		if (ms->ax.state != T3_AX_IDLE && dereg_expired(ms, now)) {
+			finish(ms, now, T3_RES_TIMEOUT);
+		}
 		if (!may_send(ms)) {
 			break;
 		}
 		if (ms->ax.state == T3_AX_ACKED && (int32_t)(now - ms->ax.ack_deadline) >= 0) {
 			finish(ms, now, T3_RES_TIMEOUT);	// TP_Timer / TNP_Timer
-		} else if ((ms->ax.state == T3_AX_WAIT_SLOT || ms->ax.state == T3_AX_WAIT_RESP) &&
-			   (int32_t)(now - ms->ax.tc_deadline) >= 0) {
+		} else if (ms->ax.state == T3_AX_WAIT_SLOT && !before(now, ms->ax.tc_deadline)) {
 			finish(ms, now, T3_RES_TIMEOUT);	// TRand_TC
 		}
 		if (ms->ax.state == T3_AX_IDLE && ms->massreg && (int32_t)(now - ms->massreg_at) >= 0 && ms->aloha_here &&

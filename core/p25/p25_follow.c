@@ -287,11 +287,15 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 		refuse(f, P25_REFUSE_NO_IDEN, tg);
 		return false;
 	}
-	if (i->flags & IDEN_TDMA) {
-		count(&f->view.tdma);
+	// Phase 2 receive takes two-slot carriers only; other TDMA channel types stay refused
+	if ((i->flags & IDEN_TDMA) && (!c->phase2 || i->slots != 2)) {
+		f->view.tdma++;	// wraps, never sticks: the radio task's Phase 2 notice watches it move
 		refuse(f, P25_REFUSE_TDMA, tg);
 		return false;
 	}
+	// A two-slot carrier's channel numbers count its slots: the carrier is the number over the slots (chan_hz), the
+	// slot what is left
+	f->view.slot = (i->flags & IDEN_TDMA) ? (uint8_t)((ch & 0xFFFu) % i->slots) : 0xFF;
 	f->view.state = P25_FOLLOW_VOICE;
 	f->view.voice_hz = hz;
 	f->view.unit_call = unit;
@@ -320,6 +324,7 @@ static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
 	f->left_ch = keep ? f->left_ch : 0;
 	f->left_enc = why == LEAVE_ENC;
 	f->t_left = now;
+	f->view.slot = 0xFF;
 	f->view.cc = f->good;
 	f->view.cc_hz = cc_hz(f, f->good);
 	if (!f->view.cc_hz) {
@@ -780,7 +785,7 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 	f->good = 0xFF;
 	f->view.wacn = UINT32_MAX;
 	f->view.sysid = UINT16_MAX;
-	f->view.rfss = f->view.site = 0xFF;
+	f->view.rfss = f->view.site = f->view.slot = 0xFF;
 	for (uint8_t n = 0; cfg->iden && n < P25_FOLLOW_IDENS; n++) {
 		const p25_follow_iden_t *p = &cfg->iden[n];
 		p25_follow_iden_e *i = &f->iden[n];
@@ -943,6 +948,36 @@ void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now)
 	}
 	view_end(f);
 }
+
+#if CONFIG_P25_PHASE2
+void p25_follow_slot(p25_follow_t *f, uint8_t ev, uint32_t src, uint32_t now)
+{
+	if (f->tuning || f->view.state != P25_FOLLOW_VOICE || f->view.slot == 0xFF)
+		return;
+	view_begin(f);
+	switch (ev) {
+	case P25_FOLLOW_SLOT_VOICE:
+		f->t_good = now;
+		if (src && !f->view.src)
+			f->view.src = src;
+		break;
+	case P25_FOLLOW_SLOT_END:
+		leave(f, LEAVE_TERM, now);
+		break;
+	case P25_FOLLOW_SLOT_ENC:
+		f->view.enc = true;
+		if (f->cfg->flags & P25_FOLLOW_SKIP_ENC) {
+			count(&f->view.enc_skip);
+			refuse(f, P25_REFUSE_ENC, f->view.tg);
+			leave(f, LEAVE_ENC, now);
+		}
+		break;
+	default:
+		break;
+	}
+	view_end(f);
+}
+#endif
 
 void p25_follow_tick(p25_follow_t *f, uint32_t now)
 {

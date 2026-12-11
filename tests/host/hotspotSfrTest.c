@@ -161,13 +161,21 @@ static void reset_world(void)
 }
 
 // SFR on: duplex, RX = TX, color code 1
-static void sfr_on(void)
+static void sfr_on_hang(uint8_t hang_index)
 {
+	sfrChannelSettings_t settings = { .hangIndex = hang_index };
+
 	reset_world();
+	hotspot_sfr_set_settings(&settings, 0);
 	host(MMDVM_GET_VERSION, NULL, 0);	// takes the modem
 	configure(false, 1);
 	set_freq(438500000, 438500000);
 	slots(2);
+}
+
+static void sfr_on(void)
+{
+	sfr_on_hang(0);
 }
 
 // ---- Bursts heard ----
@@ -194,7 +202,7 @@ static void rx_lc(uint8_t kind, const uint8_t *lc, int8_t ts, uint8_t sync)
 
 static const uint8_t *voice_payload;	// the voice bursts' payload, NULL = a pattern from the seed
 
-static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t ts)
+static void rx_voice_cc(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t ts, uint8_t cc)
 {
 	dmr_burst_t b;
 
@@ -202,7 +210,7 @@ static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t
 	b.kind = DMR_BURST_VOICE;
 	b.voice_index = index;
 	b.sync = (index == 0) ? DMR_SYNC_TS1 : DMR_SYNC_NONE;
-	b.cc = 1;
+	b.cc = cc;
 	b.ts = ts;
 	b.crc_ok = true;
 	b.in_step = true;
@@ -216,6 +224,11 @@ static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t
 		memcpy(b.lc, lc_at_f, 9);
 	}
 	sim_rx(&b);
+}
+
+static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t ts)
+{
+	rx_voice_cc(index, seed, lc_at_f, ts, 1);
 }
 
 // The burst heard, then the 60 ms until the next one on the inbound slot
@@ -318,17 +331,33 @@ static void test_trigger(void)
 	CHECK(st && st[7] == SFR_QUEUE_SIZE && st[8] == SFR_QUEUE_SIZE);	// both carry the outbound slot's space
 	CHECK(st && st[13 + 47] == 0xFF && st[13 + 23] == 0xFF);		// raw area -1, reg12 the driver's
 
+	CHECK(sim.split_ons >= 1 && sim.split_offs == 0);	// asked for a second transmitter (sfr.md 3 item 7): none
+	CHECK(!sim.split);
+
 	// Back to simplex: off
 	configure(true, 1);
 	CHECK(!hotspot_alt_active());
+	CHECK(sim.split_offs == 0);	// never on: nothing to turn off
 	st = status();
 	CHECK(st && st[1] == 13);
 	configure(false, 1);
 	CHECK(hotspot_alt_active());
 
+	// With a second transmitter: on while the role runs, off at its end
+	sim.split_offer = true;
+	configure(true, 1);
+	configure(false, 1);
+	CHECK(hotspot_alt_active() && sim.split);
+	configure(true, 1);
+	CHECK(!sim.split && sim.split_offs >= 1);
+	configure(false, 1);
+	CHECK(sim.split);
+
 	// The session's end turns it off; a new session starts in simplex
 	mmdvm_end();
 	CHECK(!hotspot_alt_active());
+	CHECK(!sim.split);
+	sim.split_offer = false;
 	host(MMDVM_GET_VERSION, NULL, 0);
 	slots(2);
 	CHECK(hotspot_running() && !hotspot_alt_active());
@@ -362,7 +391,7 @@ static void test_rf_call(void)
 			if (sf == 1 && i == 4) {
 				rx_e_slot = sim.slot;
 			}
-			rx_voice(i, (uint8_t)(0x10 * sf + i), LC1, 1);
+			rx_voice_cc(i, (uint8_t)(0x10 * sf + i), LC1, 1, sf == 0 && i == 2 ? 9 : 1);
 			rx_then_wait();
 		}
 	}
@@ -508,13 +537,11 @@ static void test_rf_priority(void)
 // A call of silence (the SDR bench's test call): every superframe's burst B is the same as the last one's. At the
 // 90 ms repeat latency our copy is out of the echo window when the next one arrives; a modem without tx_fill repeated
 // 210 ms late and dropped 3 of them as our echo (HIL 2026-10-16)
-static void test_silent_call(void)
+static void silent_call(void)
 {
 	hotspot_sfr_view_t v;
-	int o;
+	int o = out_count;
 
-	sfr_on();
-	o = out_count;
 	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
 	rx_then_wait();
 	for (int sf = 0; sf < 3; sf++) {
@@ -547,9 +574,132 @@ static void test_silent_call(void)
 	slots(60);
 }
 
+static void test_keyed_voice_rejoin(void)
+{
+	hotspot_sfr_view_t v;
+	uint32_t cc0, repeated0;
+
+	// A wrong color code is not accepted without a keyed call.
+	sfr_on();
+	hotspot_sfr_get_view(&v);
+	CHECK(!v.keyed);
+	cc0 = v.stats.rx_ignored_cc;
+	repeated0 = v.stats.rx_repeated;
+	rx_voice_cc(0, 0x50, NULL, 1, 2);
+	rx_then_wait();
+	rx_voice_cc(1, 0x51, NULL, 1, 2);
+	rx_then_wait();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_repeated == repeated0);
+	CHECK(v.stats.rx_ignored_cc == cc0 + 1);
+
+	// The chip can leave voice RAM stale for 600 ms while keyed. Fresh A then B rejoins the known RF call even
+	// when its reported EMB color code is wrong.
+	sfr_on();
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	slots(20);
+	hotspot_sfr_get_view(&v);
+	CHECK(v.keyed);
+	cc0 = v.stats.rx_ignored_cc;
+	repeated0 = v.stats.rx_repeated;
+	rx_voice_cc(0, 0x60, NULL, 1, 2);
+	rx_then_wait();
+	rx_voice_cc(1, 0x61, NULL, 1, 2);
+	rx_then_wait();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_repeated == repeated0 + 1);
+	CHECK(v.stats.rx_ignored_cc == cc0);
+
+	// The keyed exception is bounded: a wrong color code more than two seconds after the RF call stays ignored.
+	sfr_on_hang(2);	// four-second hang keeps the runner keyed past the exception window
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	slots(67);
+	hotspot_sfr_get_view(&v);
+	CHECK(v.keyed);
+	cc0 = v.stats.rx_ignored_cc;
+	repeated0 = v.stats.rx_repeated;
+	rx_voice_cc(0, 0x70, NULL, 1, 2);
+	rx_then_wait();
+	rx_voice_cc(1, 0x71, NULL, 1, 2);
+	rx_then_wait();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_repeated == repeated0);
+	CHECK(v.stats.rx_ignored_cc == cc0 + 1);
+}
+
+static void test_silent_call(void)
+{
+	sfr_on();
+	silent_call();
+}
+
+// The same call repeated by a second transmitter (tx_split) without tx_fill: the copy goes out 210 ms late, inside the
+// echo window. The receiving chip doesn't send, so it reports nothing of ours: no echo check (HIL: a
+// repeat through a second SoC dropped superframes 2 and 3 as our echo)
+static void test_silent_call_split(void)
+{
+	reset_world();
+	sim.split_offer = true;
+	sim.no_fill = true;
+	host(MMDVM_GET_VERSION, NULL, 0);
+	configure(false, 1);
+	set_freq(438500000, 438500000);
+	slots(2);
+	CHECK(sim.split);
+	silent_call();
+	sim.split_offer = false;
+	sim.no_fill = false;
+}
+
+// A split given up while on (the other SoC never ready): the repeat goes out on this modem again, so its own burst
+// reported back as heard is an echo once more and is dropped, not repeated (review of the second-transmitter split)
+static void test_split_lost_echo(void)
+{
+	hotspot_sfr_view_t v;
+
+	reset_world();
+	sim.split_offer = true;
+	host(MMDVM_GET_VERSION, NULL, 0);
+	configure(false, 1);
+	set_freq(438500000, 438500000);
+	slots(2);
+	CHECK(sim.split);
+	sim.split_lost = true;
+	rx_voice(0, 0x80, NULL, 1);
+	rx_then_wait();
+	for (uint8_t i = 1; i < 6; i++) {
+		rx_voice(i, (uint8_t)(0x80 + i), LC1, 1);
+		rx_then_wait();
+	}
+	unsigned last_voice = sim.air_count;
+	for (unsigned i = 0; i < sim.air_count; i++) {
+		if (sim.air[i].kind == DMR_BURST_VOICE) {
+			last_voice = i;
+		}
+	}
+	CHECK(last_voice < sim.air_count);
+	dmr_burst_t b;
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_VOICE;
+	b.voice_index = sim.air[last_voice].voice_index;
+	b.cc = 1;
+	b.len = DMR_VOICE_BYTES;
+	memcpy(b.payload, sim.air[last_voice].payload, DMR_VOICE_BYTES);
+	hotspot_sfr_get_view(&v);
+	uint32_t echo0 = v.stats.rx_echo;
+	sim_rx(&b);
+	slot();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_echo == echo0 + 1);
+	CHECK(!v.stats.tx_split);	// the view no longer shows the split
+	sim.split_offer = false;
+	sim.split_lost = false;
+}
+
 static void test_echo_and_late_entry(void)
 {
 	hotspot_sfr_view_t v;
+	dmr_burst_t b;
 	int o;
 
 	sfr_on();
@@ -588,7 +738,6 @@ static void test_echo_and_late_entry(void)
 			last_voice = i;
 		}
 	}
-	dmr_burst_t b;
 	memset(&b, 0, sizeof(b));
 	b.kind = DMR_BURST_VOICE;
 	b.voice_index = sim.air[last_voice].voice_index;
@@ -607,20 +756,6 @@ static void test_echo_and_late_entry(void)
 	slot();
 	hotspot_sfr_get_view(&v);
 	CHECK(v.stats.rx_ignored_slot == slot0 + 1);
-
-	// Another color code (a bad EMB): ignored, counted as such, and the last ignored burst's CC and voice index kept
-	uint32_t cc0 = v.stats.rx_ignored_cc, ign0 = v.stats.rx_ignored;
-	memset(&b, 0, sizeof(b));
-	b.kind = DMR_BURST_VOICE;
-	b.voice_index = 3;
-	b.cc = 9;
-	b.ts = 1;
-	b.len = DMR_VOICE_BYTES;
-	memset(b.payload, 0x5A, DMR_VOICE_BYTES);
-	sim_rx(&b);
-	slot();
-	hotspot_sfr_get_view(&v);
-	CHECK(v.stats.rx_ignored == ign0 + 1 && v.stats.rx_ignored_cc == cc0 + 1 && v.stats.last_ignored == 0x93);
 
 	// Lost without its terminator: DMR_LOST1 after 300 ms
 	o = out_count;
@@ -745,6 +880,9 @@ int main(void)
 	test_net_stream();
 	test_rf_priority();
 	test_silent_call();
+	test_keyed_voice_rejoin();
+	test_silent_call_split();
+	test_split_lost_echo();
 	test_rx_fec();
 	test_echo_and_late_entry();
 	test_vendor();
