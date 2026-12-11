@@ -121,6 +121,48 @@ static void note(void)
 	CHECK(!bt01_rf_note_parse(f, BT01_RF_INFO_LEN, t));		// a state frame
 }
 
+// The menu row frame: every field at its place and back, texts that fill their fields cut and ended, not taken for
+// another frame
+static void menu_rows(void)
+{
+	bt01_rf_row_t in, out;
+	memset(&in, 0, sizeof in);
+	in.gen = 7u;
+	in.kind = BT01_RF_SCR_LIST;
+	in.count = 300u;
+	in.focus = 258u;
+	in.row = 259u;
+	in.flags = 0x11u;
+	in.num = '4';
+	strcpy(in.label, "Message tone");
+	strcpy(in.value, "Off");
+	uint8_t f[BT01_RF_INFO_LEN];
+	CHECK(bt01_rf_row_frame(&in, f) == BT01_RF_INFO_LEN);
+	CHECK(f[0] == BT01_RF_ROW && f[1] == BT01_RF_VERSION && f[2] == 7u && f[3] == BT01_RF_SCR_LIST);
+	CHECK(f[4] == 44u && f[5] == 1u && f[6] == 2u && f[7] == 1u && f[8] == 3u && f[9] == 1u);
+	CHECK(f[10] == 0x11u && f[11] == '4' && memcmp(f + 12, "Message tone", 12) == 0);
+	CHECK(memcmp(f + 12 + BT01_RF_ROW_LABEL, "Off", 3) == 0);
+	uint8_t s = 0;
+	for (unsigned k = 0; k + 1u < BT01_RF_INFO_LEN; k++) {
+		s = (uint8_t)(s + f[k]);
+	}
+	CHECK(f[BT01_RF_INFO_LEN - 1u] == s);
+	CHECK(bt01_rf_row_parse(f, BT01_RF_INFO_LEN, &out));
+	CHECK(out.gen == 7u && out.kind == BT01_RF_SCR_LIST && out.count == 300u && out.focus == 258u);
+	CHECK(out.row == 259u && out.flags == 0x11u && out.num == '4');
+	CHECK(strcmp(out.label, "Message tone") == 0 && strcmp(out.value, "Off") == 0);
+	memset(in.label, 'L', sizeof in.label - 1u);
+	memset(in.value, 'V', sizeof in.value - 1u);
+	in.row = BT01_RF_ROW_HEAD;
+	bt01_rf_row_frame(&in, f);
+	CHECK(bt01_rf_row_parse(f, BT01_RF_INFO_LEN, &out) && out.row == BT01_RF_ROW_HEAD);
+	CHECK(strlen(out.label) == BT01_RF_ROW_LABEL && strlen(out.value) == BT01_RF_ROW_VALUE);
+	CHECK(!bt01_rf_row_parse(f, BT01_RF_INFO_LEN - 1u, &out));	// short
+	bt01_rf_info_t i = {0};
+	bt01_rf_info_frame(&i, f);
+	CHECK(!bt01_rf_row_parse(f, BT01_RF_INFO_LEN, &out));		// a state frame
+}
+
 int main(void)
 {
 	round_trip();
@@ -128,6 +170,7 @@ int main(void)
 	full_names();
 	zone_names();
 	note();
+	menu_rows();
 	if (failures) {
 		printf("# bt01RfTest FAILED (%d)\n", failures);
 		return 1;
