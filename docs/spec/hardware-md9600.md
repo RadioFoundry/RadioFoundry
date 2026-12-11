@@ -580,7 +580,7 @@ Everything else is unknown. DAC values are byte x 16.
 ### 11.3 Interpolation
 
 The points are evenly spaced between the transmit frequencies of the band's first and last pair (UHF 0x1B2 and 0x1F2,
-VHF 0x102 and 0x122, BCD MHz x 10). A band whose pairs hold no valid range uses UHF 400-470 or VHF 136-174 MHz. Values
+VHF 0x102 and 0x122, BCD MHz x 10). A band whose pairs hold no valid range uses UHF 400-480 or VHF 136-174 MHz. Values
 are linear between neighbors and held at the end points outside the range, clamped to 0-4095.
 
 ---

@@ -53,7 +53,7 @@ static calblock_t cal = { .data = cal_bytes, .size = MD9600_CAL_SIZE };
 static calblock_t opt = { .data = opt_bytes, .size = MD9600_OPT_SIZE };
 
 // A band's calibration grid (md9600_cal_grid), Hz: decoded once per record, since every row read takes it
-static uint32_t grid[2][2] = { { 400000000u, 470000000u }, { 136000000u, 174000000u } };	// [vhf][first, last]
+static uint32_t grid[2][2] = { { 400000000u, 480000000u }, { 136000000u, 174000000u } };	// [vhf][first, last]
 
 static void grid_decode(void)
 {
@@ -64,7 +64,7 @@ static void grid_decode(void)
 		    !calblock_bcd(calblock_u16le(&cal, vhf ? OFF_GRID_VHF_LAST : OFF_GRID_UHF_LAST), 4, &b) ||
 		    a < lo || b > hi || b <= a) {
 			a = vhf ? 1360u : 4000u;	// the record holds no usable grid: the band's standard one
-			b = vhf ? 1740u : 4700u;
+			b = vhf ? 1740u : 4800u;
 		}
 		grid[vhf][0] = a * 100000u;
 		grid[vhf][1] = b * 100000u;
