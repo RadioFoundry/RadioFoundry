@@ -186,7 +186,8 @@ void keyfn_poll(void)
 			rep_ms = ms_now + (rep_pair == PAIR_ZONE ? REPEAT_ZONE_MS : REPEAT_MS);
 		}
 	}
-	// a P key: short at release before 1.5 s, long at release before 3 s, extra long at 3 s
+	// a P key: short at release before 1.5 s, long at release before 3 s, extra long at 3 s. With nothing on the
+	// extra long press, a hold past 3 s is still the long press (at 3 s: no waiting for the release)
 	if (pf_k != 0u) {
 		int p = pf_index(pf_k);
 		uint32_t t = ms_now - pf_ms;
@@ -196,7 +197,8 @@ void keyfn_poll(void)
 			}
 			pf_k = 0;
 		} else if (!pf_done && t >= EXTRA_MS) {
-			keyfn_run(keyfn_effective((uint8_t)(3 * p + 2)));
+			uint8_t fn = keyfn_effective((uint8_t)(3 * p + 2));
+			keyfn_run(fn != FN_NONE ? fn : keyfn_effective((uint8_t)(3 * p + 1)));
 			pf_done = true;
 		}
 	}

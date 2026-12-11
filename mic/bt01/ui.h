@@ -12,6 +12,7 @@ bool ui_key(uint8_t k);		// true when the key was taken (the menu, the volume, w
 void ui_power_short(void);
 // A large notice over the middle of the screen for ms (key lock, turning off); small may be ""
 void ui_banner(const char *big, const char *small, uint32_t ms);
+void ui_radio_note(const char *text);	// the radio's own message (its toast), small on the hint row
 void ui_banner_end(void);	// the notice gone now (the power key let go)
 void ui_note(const char *s);	// a short note on the hint row for 2 s
 void ui_refresh(void);		// draw the home screen again from scratch (a theme, a view changed)

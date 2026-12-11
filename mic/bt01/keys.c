@@ -108,7 +108,7 @@ uint8_t keys_held(void)
 const char *key_name(uint8_t k)
 {
 	static const char *const n[] = {
-		"", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "#", "?", "MENU", "EXIT",
+		"", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "#", "?", "MENU", "EXIT",	// code 1 is 0
 		"UP", "DOWN", "CH+", "CH-", "P1", "P2", "P3",
 	};
 	return k < sizeof n / sizeof n[0] ? n[k] : "?";

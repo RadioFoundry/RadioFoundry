@@ -18,6 +18,7 @@
 #include "dlink.h"
 #include "nr.h"
 #include "settings.h"
+#include "ui.h"
 
 link_t L;
 bool link_bt_conn;
@@ -749,6 +750,14 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 	case BT01_RF_ZONES:
 		zn_frame(f, n);
 		break;
+	case BT01_RF_NOTE: {
+		static char t[BT01_RF_NOTE_LEN + 1u];
+		if (bt01_rf_note_parse(f, n, t) && t[0] != '\0') {
+			con_trace(TR_KEYS, "radio says %s", t);
+			ui_radio_note(t);
+		}
+		break;
+	}
 	case BT01_RF_INFO:
 		if (bt01_rf_info_parse(f, n, &L.rfi)) {
 			const bt01_rf_info_t *ri = &L.rfi;

@@ -84,6 +84,9 @@ static uint32_t act_ms;		// the last key, call or PTT: the backlight dims S.dim_
 static bool dimmed;
 static char note[32];		// a short note on the hint row (the volume, a zone change) until note_ms
 static uint32_t note_ms;
+static char rnote[64];		// the radio's own message (its toast) on the whole hint row, from rnote_ms
+static uint32_t rnote_ms;	// 0: none
+#define RNOTE_PAGE_MS	1600u	// a page of it; a long one has two
 
 static void field(int id, const font_t *f, int x, int y, int w, const char *s, color_t fg, color_t bg)
 {
@@ -130,6 +133,51 @@ static void hint_bar(const char *left, const char *right)
 }
 
 // The home screen's hint row: what MENU (left, under it) and EXIT (right) do now, a short line between them
+// The radio's message, small, on the whole hint row (the keys' labels off meanwhile): one page, or a long one in two
+// split at a space. False when there is none (or it is over)
+static bool hint_radio_note(void)
+{
+	if (rnote_ms == 0u) {
+		return false;
+	}
+	size_t len = strlen(rnote), n = (size_t)(LCD_W - 12) / 8u, cut = len;
+	if (len > n) {
+		cut = 0;
+		for (size_t k = 1; k <= n; k++) {
+			if (rnote[k] == ' ') {
+				cut = k;
+			}
+		}
+		if (cut == 0u) {
+			cut = n;
+		}
+	}
+	uint32_t t = ms_now - rnote_ms;
+	bool two = cut < len;
+	if (t >= (two ? 2u : 1u) * RNOTE_PAGE_MS) {
+		rnote_ms = 0;
+		return false;
+	}
+	char line[64];
+	if (two && t >= RNOTE_PAGE_MS) {
+		snprintf(line, sizeof line, "%s", rnote + cut + (rnote[cut] == ' ' ? 1u : 0u));
+	} else {
+		snprintf(line, sizeof line, "%.*s", (int)cut, rnote);
+	}
+	field(F_HINT_C, &font_8x16, 6, HINT_Y + 4, 8, "", C_FG, C_HINT_BG);	// the other two empty first
+	field(F_HINT_R, &font_8x16, LCD_W - 14, HINT_Y + 4, 8, "", C_FG, C_HINT_BG);
+	field(F_HINT_L, &font_8x16, 6, HINT_Y + 4, LCD_W - 12, line, C_FG, C_HINT_BG);
+	return true;
+}
+
+void ui_radio_note(const char *t)
+{
+	snprintf(rnote, sizeof rnote, "%s", t);
+	rnote_ms = ms_now | 1u;
+	note_ms = ms_now;	// an older note of the mic's own is done
+	seen_gen = 0xFFFFFFFFu;
+}
+
 static void hint_keys(const char *left, const char *mid, const char *right)
 {
 	const int kw = 48, cw = LCD_W - 2 * kw - 12;
@@ -382,6 +430,9 @@ static void home_screen(void)
 
 	// Hint row: MENU's and EXIT's labels at the ends (over the keys); between them a note (volume, zone change), the
 	// lock, the CH keys' mode, else the radio's supply voltage (a radio running RadioFoundry) or this build
+	if (!typing && hint_radio_note()) {
+		return;
+	}
 	char k[24];
 	if (typing) {
 		if (vfo_typing) {

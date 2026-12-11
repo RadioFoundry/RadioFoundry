@@ -183,7 +183,7 @@ void lcd_fill(int x, int y, int w, int h, color_t c)
 	if (hi == lo) {		// one byte value: put it on the bus once, then only strobe
 		GPIOB->ODR = (GPIOB->ODR & 0xFF00u) | hi;
 		// The panel's write cycle is 66 ns at least. One nop each side was too fast: the panel missed a few strobes
-		// a row, so the end of a black fill over the menu's highlight bar stayed blue
+		// a row, so the end of a black fill over the menu's blue bar stayed blue (bench, Alpha 27)
 		for (uint32_t i = 0; i < 2u * n; i++) {
 			GPIOB->BRR = 1u << WR;
 			__asm volatile("nop\n nop\n nop");
