@@ -27,7 +27,7 @@
 #define MAX_ROWS	24
 
 enum { M_TOP, M_ZONES, M_BAND, M_MIC, M_GPS, M_ABOUT, M_DISPLAY, M_KEYS, M_ZERO, M_RSET, M_RGRP,
-       M_RECENT, M_MSGS, M_MSG, M_NET };
+       M_RECENT, M_MSGS, M_MSG, M_NET, M_NETG };
 enum { V_NONE, V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS, V_TOP, V_FRONT,
        V_LOCK, V_RSET, V_PF };	// V_PF + 0..8: P1 short, long, extra long, P2, P3; V_RSET a radio setting
 #define V_GO	0xF0u		// a row that opens a page: V_GO | page
@@ -183,10 +183,12 @@ static void back(void)
 }
 
 // ---- the rows of each page ----
-static const char *const top_rows[] = {"Messages", "Recent calls", "Net status", "Radio settings", "Zone",
-				      "Main band", "GPS", "Mic settings", "About", "Zeroize keys"};
-static const uint8_t top_go[] = {M_MSGS, M_RECENT, M_NET, M_RSET, M_ZONES, M_BAND, M_GPS, M_MIC, M_ABOUT,
-				 M_ZERO};
+static const char *const top_rows[] = {"Messages", "Recent calls", "Net", "Radio settings", "Zone", "Main band",
+				      "GPS", "Mic settings", "About"};
+static const uint8_t top_go[] = {M_MSGS, M_RECENT, M_NETG, M_RSET, M_ZONES, M_BAND, M_GPS, M_MIC, M_ABOUT};
+// Net: what the radio's net does, from the mic (its status, the keys' zeroize)
+static const char *const net_rows[] = {"Status", "Zeroize keys"};
+static const uint8_t net_go[] = {M_NET, M_ZERO};
 // The mic's own settings, first in the menu: they act at once and are kept across power-off
 static const char *const mic_rows[] = {"Volume", "Mic gain", "NR level", "Key beep", "Display", "Keys"};
 static const uint8_t mic_v[] = {V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_GO | M_DISPLAY, V_GO | M_KEYS};
@@ -211,6 +213,8 @@ static uint8_t rows(void)
 		return 2;
 	case M_MIC:
 		return N_OF(mic_rows);
+	case M_NETG:
+		return N_OF(net_rows);
 	case M_DISPLAY:
 		return N_OF(display_rows);
 	case M_KEYS:
@@ -478,6 +482,9 @@ static void pick(void)
 		link_band_set(sel);
 		menu_close();
 		break;
+	case M_NETG:
+		go(net_go[sel]);
+		break;
 	case M_MIC:
 	case M_DISPLAY:
 	case M_KEYS: {
@@ -627,6 +634,10 @@ static void row_text(uint8_t i, char *l, size_t ln, char *v, size_t vn)
 		if (i == link_main_band()) {
 			snprintf(v, vn, "now");
 		}
+		break;
+	case M_NETG:
+		numbered(l, ln, i, net_rows[i]);
+		snprintf(v, vn, ">");
 		break;
 	case M_MIC:
 		snprintf(l, ln, "%u %s", i + 1u, mic_rows[i]);
@@ -956,6 +967,9 @@ bool menu_draw(bool all)
 		break;
 	case M_MIC:
 		list_draw("Mic settings");
+		break;
+	case M_NETG:
+		list_draw("Net");
 		break;
 	case M_DISPLAY:
 		list_draw("Display");

@@ -10,7 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define BUILD_NO	47
+#define BUILD_NO	48
 
 enum { TR_AT = 1, TR_LINK = 2, TR_KEYS = 4 };
 
