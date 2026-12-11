@@ -76,9 +76,12 @@ def test_run_stops_on_a_transmit_fault(fault, extra, rc):
     assert bench_line.main(extra + [board([IDLE, job]), "run", "bench_tx", "--freq", "446.1", "voice"]) == rc
 
 
-def test_run_refuses_a_stuck_transmitter():
+def test_run_warns_on_a_stuck_transmitter(capsys):
+    """Zeros before the job are board-wide (maybe another session's key): a warning, and the job runs"""
     stuck = [{"transmitter": {"zeros_ms": 9e5, "gaps": 2, "dry": 0, "slips": 0, "last_zeros_ago_s": 0.3}}]
-    assert bench_line.main([board([stuck]), "run", "bench_tx", "voice"]) == 74
+    job = [{"started": 1}, {"exit": 0}]
+    assert bench_line.main([board([stuck, job]), "run", "bench_tx", "--freq", "446.1", "voice"]) == 0
+    assert "warning" in capsys.readouterr().err
 
 
 def test_request_keeps_the_done_records_fault():

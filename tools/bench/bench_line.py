@@ -9,8 +9,9 @@ transmission unkeys, a session ends.
     bench_line.py HOST[:PORT] info | status            the board's view, as JSON
     bench_line.py HOST[:PORT] run bench_tx ARGS...      a bench_tx job, run on the board
 
-A transmit fault (the board's transmitter sent zeros or fell behind, its "tx_fault") ends run with exit 74, as does a
-board whose transmitter sent zeros in the last 5 s before the job; --continue-on-bench-error makes either a warning.
+A transmit fault in the job's own keys (the board's transmitter sent zeros or fell behind, its "tx_fault") ends run
+with exit 74; --continue-on-bench-error makes it a warning. A board whose transmitter sent zeros in the last 5 s before
+the job only gets a warning: that may have been another session's key.
 
 Library use: request() for one-line answers, Request for a stream read on its own thread, job_from_args() for a
 bench_tx / bench_repeater command line as the job the board runs (it builds and sends the bursts itself).
@@ -341,8 +342,9 @@ def main(argv=None):
             status = request(where, {"op": "status"})
         except BenchLineError:
             status = None       # no status: the stuck check is unknown here, as on a board without counters
-        if fault(tx_stuck_text(status), 0):
-            return EX_TX_FAULT
+        stuck = tx_stuck_text(status)
+        if stuck is not None:   # board-wide, so maybe another session's key: our own keys' faults still stop the run
+            print(f"rfoundry-bench: warning: before the job, {stuck}", file=sys.stderr)
         rc = [1]
 
         def on(d, data):

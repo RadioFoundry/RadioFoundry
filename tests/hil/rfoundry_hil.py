@@ -1711,7 +1711,10 @@ class SdrBench:
                 status = L.request(L.address(self.api), {"op": "status"})
             except L.BenchLineError:
                 status = None       # no status: the stuck check is unknown here, as on a board without counters
-            self._tx_fault(L.tx_stuck_text(status), "the session's start")
+            stuck = L.tx_stuck_text(status)
+            if stuck is not None:   # board-wide: maybe another session's key, so a warning; our own keys still stop
+                import warnings
+                warnings.warn(f"the bench board at the session's start: {stuck}")
         except BaseException:
             s.cancel()
             self._api_session = None
