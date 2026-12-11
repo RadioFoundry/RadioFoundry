@@ -76,7 +76,9 @@ The GD-77S carries the same codec at other addresses (its image is smaller); it 
 
 As the DM-1701: encoder state 0x16E0 bytes, decoder state 0x7EC, two FEC states of 0x44, 4 KB of stack for the caller; the
 same init sequence and two calls per 20 ms frame. The code uses no FPU instruction and touches no fixed RAM address.
-About 30 million instructions a second at 8 kHz, a third of the 95 MHz core clock.
+About 30 million instructions a second at 8 kHz, a third of the 95 MHz core clock. In builds with DMR, the audio
+task reserves 5 KiB for the codec, its caller, and the RTOS context. The stack check includes the codec and its
+call veneer.
 
 ## The merge
 

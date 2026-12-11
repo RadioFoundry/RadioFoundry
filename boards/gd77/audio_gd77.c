@@ -31,7 +31,12 @@
 #include "task.h"
 
 #define AUDIO_TASK_PRIORITY	5	// above the radio task: a late block is an audible gap
-#define AUDIO_TASK_STACK	640	// words: the block callbacks (beeps, the DMR voice path)
+#if CONFIG_DMR
+// The AMBE+2 codec runs on the callback stack and needs about 4 KiB (docs/spec/codec-gd77.md).
+#define AUDIO_TASK_STACK	1280	// words
+#else
+#define AUDIO_TASK_STACK	640	// words for the beep callback
+#endif
 #define COPY_FIFO		(CONFIG_AIR || CONFIG_FM_FLAT)	// builds that receive through the FM copy
 #define FIFO_TASK_PRIORITY	(configMAX_PRIORITIES - 1)	// a feeder below the audio task misses its 8 ms
 #define FIFO_TASK_STACK		192	// words

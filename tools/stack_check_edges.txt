@@ -21,6 +21,11 @@ task prvIdleTask configMINIMAL_STACK_SIZE
 # measured (docs/spec/codec-md380.md), plus the veneer's 20 bytes of registers, up to 8 stack arguments
 # and 4 for alignment (platform/stm32f4/codec_call.c, assembly)
 lib stm32_codec_call 4104
+# K22F: budget 4096 bytes for the codec (docs/spec/codec-gd77.md), 20 for saved registers,
+# 32 for stack arguments, and 4 for alignment (platform/k22f/codec_call.c).
+lib k22f_codec_call 4152
+# The GD-77 PCM task reaches the codec through the registered audio block callback.
+file boards/gd77/audio_gd77.c ambeVoiceAudioBlock
 # HR_C7000: the same codec library on C-SKY, called by address (platform/hrc7000/vocoder.c). Not measured on this core:
 # the STM32 figure, rounded up
 extern hrc_codec 4096
