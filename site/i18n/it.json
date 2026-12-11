@@ -1065,7 +1065,7 @@
  "home.cta_manual": "Manuale utente",
  "home.codec": "Gratis per sempre. Si installa sulla tua radio direttamente dal browser, con qualsiasi sistema operativo; nessun software da scaricare.",
  "home.f_voice": "Voce",
- "home.f_voice_text": "DMR Tier II e III, P25 (convenzionale e trunking), NXDN, FM analogico, AM banda aerea, FM broadcast, CTCSS/DCS, VOX, DTMF, scansione, VFO, doppio ascolto, privacy, roaming, ripetitore a frequenza singola",
+ "home.f_voice_text": "DMR Tier II e III, P25 Fase 1 (convenzionale e trunking) e Fase 2 (ricezione trunking), NXDN, FM analogico, AM banda aerea, FM broadcast, CTCSS/DCS, VOX, DTMF, scansione, VFO, doppio ascolto, privacy, roaming, ripetitore a frequenza singola",
  "home.f_data": "Dati",
  "home.f_data_text": "Messaggi di testo, condivisione wireless di zone e canali, alias parlante, ARS, posizione (LRRP, DMR GPS, T/A, NMEA), emergenza, avviso di chiamata, controllo radio, ARP, ping ICMP, UDP",
  "home.f_network": "Rete",

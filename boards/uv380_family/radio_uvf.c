@@ -629,6 +629,12 @@ void uvf_rf_dmr_counters(uint32_t *skipped, uint32_t *unarmed, uint32_t *rx_retr
 
 static void dmr_tx_end(void);
 
+#if CONFIG_AIR
+// The FM copy through the AT1846S: flat to about 2.75 kHz, and to 3.1 kHz with this measured inverse
+static const int16_t copy_eq[8] = { -761, 2381, -8041, 23898, -2859, 1761, -113, 117 };
+const hal_baseband_t uvf_copy = STM32_HRC_BASEBAND(3100u, copy_eq, 8, 3);
+#endif
+
 // The shared DMR glue's view of this board: the modem's interrupt lines are PC0-PC2
 static const stm32_hrc_dmr_board_t dmr_board = {
 	.int_port = GPIOC,
@@ -639,7 +645,7 @@ static const stm32_hrc_dmr_board_t dmr_board = {
 #if CONFIG_AIR
 	// The AT1846S's DMR set-up gives the HR_C6000 the low-frequency baseband with its audio filters off
 	// (hardware-dm1701.md, Air interface)
-	.air_tap = true,
+	.air_tap = &uvf_copy,
 	// P25 and NXDN checked on air both ways on a radio of the family (hardware-dm1701.md, Air interface): the same
 	// chips and code on every one
 	.air_verified = true,
