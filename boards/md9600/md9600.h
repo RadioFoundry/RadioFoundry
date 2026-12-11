@@ -64,7 +64,7 @@ bool md9600_flash_rev_store(md9600_rev_t rev);
 #define MD9600_FACTORY_PA_ROWS	4u		// the calibration's PA rows, lowest first
 #define MD9600_LOW_LEVELS	3u		// levels under the lowest row, from its drive: 1, 2.5 and 5 W
 #define MD9600_POWER_LEVELS	(MD9600_LOW_LEVELS + MD9600_FACTORY_PA_ROWS)
-#define MD9600_APC_MAX		3500u		// the most drive a key-up plan may set (the output is flat well before it)
+#define MD9600_APC_MAX		3500u		// the most drive a level or key-up plan sets (the output is flat well before it)
 #define MD9600_APC_DAC_MAX	4095u		// the APC DAC's full scale (12 bit): the debug link override's only bound
 enum { MD9600_CALOK_RX = 1u << 0, MD9600_CALOK_PA = 1u << 1, MD9600_CALOK_SQL = 1u << 2 };
 bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac);	// false: this level can't be set here

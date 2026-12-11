@@ -109,14 +109,21 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 		uint8_t b = band_of_hz(hz);
 		uint16_t d = pa_level_part(row0, low_part[b][power]), min = (uint16_t)(pa_floor[b] + LOW_FLOOR_STEP * (power + 1u));
 		*dac = d > min ? d : min;
-		return *dac < row0;
+		if (*dac >= row0) {
+			return false;
+		}
+	} else {
+		uint8_t row = (uint8_t)(power - MD9600_LOW_LEVELS);
+		uint16_t below = 0;
+		if (!md9600_cal_pa_row(hz, row, dac) ||
+		    (row != 0u && !md9600_cal_pa_row(hz, (uint8_t)(row - 1u), &below)) || *dac <= below) {
+			return false;
+		}
 	}
-	uint8_t row = (uint8_t)(power - MD9600_LOW_LEVELS);
-	uint16_t below = 0;
-	if (!md9600_cal_pa_row(hz, row, dac) || (row != 0u && !md9600_cal_pa_row(hz, (uint8_t)(row - 1u), &below))) {
-		return false;
+	if (*dac > MD9600_APC_MAX) {
+		*dac = MD9600_APC_MAX;	// as the key-up plan: the output is flat well before it (5.6)
 	}
-	return *dac > below;
+	return true;
 }
 
 uint16_t md9600_cal_apc_floor(uint8_t band)

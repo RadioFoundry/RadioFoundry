@@ -1080,10 +1080,13 @@ static void test_cal(void)
 	cal_put(pa_v[0], row_v[0], 5);
 	md9600_cal_load();
 
-	// A radio whose PA needs more drive at the top: the top level follows its row to the DAC's full scale
+	// A radio whose PA needs more drive at the top: the top level follows its row up to MD9600_APC_MAX, no further
+	cal_put(0x10, 210, 3);
+	md9600_cal_load();
+	CHECK(md9600_cal_apc(400000000u, R(3), &dac) && dac == 3360);
 	cal_put(0x10, 250, 3);
 	md9600_cal_load();
-	CHECK(md9600_cal_apc(400000000u, R(3), &dac) && dac == 4000);
+	CHECK(md9600_cal_apc(400000000u, R(3), &dac) && dac == MD9600_APC_MAX);
 	CHECK(md9600_cal_apc(400000000u, R(2), &dac) && dac == row_u[2] * 16);
 	// An erased top row (0xFF, 0x00 at 400-410 MHz) is no value: there, only the top level is refused; every level
 	// transmits where the row holds values

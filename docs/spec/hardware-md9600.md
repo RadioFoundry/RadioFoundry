@@ -377,7 +377,7 @@ its level in its first 2 ms, with no overshoot at key-up.
   loop open. Ramping from 0 gave a carrier at key-up and a splash at key-down.
 - **DAC1** (the UHF front-end tune) is at 0 during transmit and set again on receive. The DAC1 setting moves the
   output by under 0.5 dB.
-- A key-up plan's drives stop at 3500 counts. The output is flat well before that.
+- Power levels and key-up plans stop at 3500 counts of drive. The output is flat well before that.
 
 A row byte of 0xFF or 0x00 is no value. A level is refused at a frequency when the band has no front-end tuning row,
 its row has no value at the points the frequency is read from, or its drive is not above the level below. A bad point
