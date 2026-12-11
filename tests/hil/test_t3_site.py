@@ -392,8 +392,9 @@ def test_t3_register(trunk_tx, pytestconfig, by):
         assert num(v, "t3.ax_reason") in REG_ACCEPTED, f"reason {v.get('t3.ax_reason')}"
         print(f"registered by {by}: reason {num(v, 't3.ax_reason'):#04x}, {v['t3.ra_tries']} tries")
         trunk_tx.link.t3("dereg")
-        wait_t3(trunk_tx, lambda x: x.get("t3.ax_svc") == "deregister" and x.get("t3.ax_result") == "done",
-                DEREG_S, "de-registered")
+        v = wait_t3(trunk_tx, lambda x: x.get("t3.ax_svc") == "deregister" and x.get("t3.ax_result") == "done",
+                    DEREG_S, "de-registered")
+        assert num(v, "t3.reg_area") == 0, "de-registration kept the registration area"
     except AssertionError:
         print("t3 view:", t3(trunk_tx))
         raise
