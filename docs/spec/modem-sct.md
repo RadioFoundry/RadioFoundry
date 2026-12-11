@@ -276,7 +276,8 @@ the answer is never taken as a frame's answer or a NAK, OK or not.
   so the stack's own check fails too and the same octets give the same 12 bytes. Without byte 3 bit 5 the chip drops
   such a frame with no report: a trunked control channel whose CSBKs all fail the standard CRC looked silent, so
   Accept invalid CRC had nothing to accept. Of the PROP bit 6 frames only a CSBK or MBC block goes up, and only while
-  no call plays; the engine drops the rest, as the chip did. Framed with base station sync and no CACH, the empty slot
+  no call plays (on the frame's own slot, with a CACH); the engine drops the rest, as the chip did. A dropped frame
+  still takes its NEW_EVENT 1, so the next frame keeps its own check. Framed with base station sync and no CACH, the empty slot
   between a direct mode call's bursts comes up as such frames, and passed up they stepped the call's burst count.
 - The chip reports a voice call by its header (each repeat, when the board has DMR_CALL_OPTION report them), or by
   the first superframe's LC on a late entry. From there the engine reports a voice burst without payload every
@@ -295,7 +296,7 @@ the answer is never taken as a frame's answer or a NAK, OK or not.
   bursts, and a privacy or AES call's key stream stays in step. A stall longer than the received frame ring holds
   (about 640 ms) still drops frames without telling the stack. With an event counter instead, every other voice
   burst landed on the other slot and was dropped.
-- An LC that failed (NEW_EVENT 1 before it, or PROP bit 6) starts no call and isn't kept as the call's LC. A header
+- An LC after NEW_EVENT 1 (with PROP bit 6 the engine drops it, as above) starts no call and isn't kept as the call's LC. A header
   goes to the stack with its CRC failed and `lc_valid` false, which the stack ignores; a superframe's LC is dropped; a
   terminator, named by its slot type, still ends the call (also `lc_valid` false). The
   call starts from the next LC the chip reports, a superframe later at most, as a late entry. Kept, that LC would

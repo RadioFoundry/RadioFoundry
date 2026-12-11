@@ -831,14 +831,16 @@ static void rx_voice_start(uint8_t slot, int8_t ts, uint32_t slot_n)
 }
 
 // A frame the chip reports only because byte 3 bit 5 is set: kept for the control channels that need Accept invalid
-// CRC (a CSBK or a multiple block one) while no call is playing. Everything else it reports goes, as with the bit
-// clear: in a call, or framed with base station sync and no CACH, the empty slot between bursts comes up as junk
-// that would step the call's burst count
-static bool bad_frame_wanted(uint8_t prop)
+// CRC (a CSBK or a multiple block one) while no call is playing on its slot. Everything else it reports goes, as with
+// the bit clear: in a call, or framed with base station sync and no CACH, the empty slot between bursts comes up as
+// junk that would step the call's burst count. Slotted (a CACH), a call on the other slot leaves this one's control
+// channel alone, as on a composite control channel
+static bool bad_frame_wanted(uint8_t prop, bool slotted, int8_t ts)
 {
 	uint8_t kind = prop & SCT_PROP_TYPE;
+	bool call = slotted ? s.rv[ts == 2 ? 1 : 0].on : (s.rv[0].on || s.rv[1].on);
 
-	if ((prop & SCT_PROP_VOICE) || s.rv[0].on || s.rv[1].on)
+	if ((prop & SCT_PROP_VOICE) || call)
 		return false;
 	return kind == DMR_BURST_CSBK || kind == DMR_BURST_MBC_HEADER || kind == DMR_BURST_MBC_CONT;
 }
@@ -850,25 +852,23 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 	const uint8_t *data = &f[2];
 	dmr_burst_t b;
 	uint32_t slot_n = 0;	// its slot count when not the air time's
+	bool slotted = s.sync == DMR_SYNC_BS && cach_on_air();
 
 	(void)flen;
 	memset(&b, 0, sizeof(b));
 	b.sync = s.sync;
 	b.cc = s.rx_cc;
 	b.ts = s.ts;
-	if (s.sync == DMR_SYNC_BS && cach_on_air())
+	if (slotted)
 		b.ts = (int8_t)((prop & SCT_PROP_TS2) ? 2 : 1);	// each frame's own slot: both slots come in turn
 	b.in_step = true;
-	if ((prop & SCT_PROP_BAD) && !bad_frame_wanted(prop)) {
-		s.st.rx_fec++;
-		s.st.rx_frames++;
-		return;
-	}
 	b.crc_ok = !s.fec_err && !(prop & SCT_PROP_BAD);
 	if (!b.crc_ok)
 		s.st.rx_fec++;
-	s.fec_err = false;
+	s.fec_err = false;	// this frame's, dropped or not: left set, it would fail the next good one
 	s.st.rx_frames++;
+	if ((prop & SCT_PROP_BAD) && !bad_frame_wanted(prop, slotted, b.ts))
+		return;
 
 	if ((prop & SCT_PROP_VOICE) != 0 || (prop & SCT_PROP_TYPE) == DMR_BURST_VOICE_LC_HEADER ||
 	    (prop & SCT_PROP_TYPE) == DMR_BURST_TERMINATOR_LC) {
@@ -882,11 +882,11 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 
 		if (embedded && s.rv[slot].on && memcmp(data, s.rv[slot].lc, LC_BYTES) == 0)
 			return;	// the running call's own LC from a superframe: nothing new
-		// A failed LC (FEC error event or PROP bit 6) starts no call and isn't kept as the call's: the stack takes
-		// no LC with its CRC failed, and kept, it would hold back the chip's next report of the same LC as a
-		// repeat, so the call would never show. A superframe's is dropped; a header goes to the stack with its CRC
-		// failed and lc_valid clear, and the call starts from the next LC the chip reports (a late entry). A
-		// terminator still ends the call: its slot type, which names it, has its own FEC
+		// An LC after an FEC error event (with PROP bit 6 it was dropped above) starts no call and isn't kept as the
+		// call's: the stack takes no LC with its CRC failed, and kept, it would hold back the chip's next report of
+		// the same LC as a repeat, so the call would never show. A superframe's is dropped; a header goes to the
+		// stack with its CRC failed and lc_valid clear, and the call starts from the next LC the chip reports (a late
+		// entry). A terminator still ends the call: its slot type, which names it, has its own FEC
 		if (!b.crc_ok && embedded)
 			return;
 		if (!b.crc_ok && (prop & SCT_PROP_TYPE) != DMR_BURST_TERMINATOR_LC) {

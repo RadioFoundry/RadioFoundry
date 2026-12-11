@@ -1330,6 +1330,15 @@ static void test_dmr_rx_bad_crc(void)
 	chip_packet(blk, 15, 0x30, 400);
 	chip_packet(bhdr, 12, 0x30, 430);
 	CHECK(nev == 2);
+	// A dropped frame takes its FEC error event along: the next frame, a good one, goes up good
+	uint8_t p[20] = { SCT_F_NEW_EVENT, SCT_EV_DATA_SYNC_FEC };
+	memcpy(p + 2, blk, 15);
+	chip_packet(p, 17, 0x30, 440);
+	uint8_t good[16];
+	memcpy(good, r, 13);
+	good[1] = DMR_BURST_CSBK;
+	chip_packet(good, 13, 0x30, 450);
+	CHECK(nev == 3 && ev_bursts[2].kind == DMR_BURST_CSBK && ev_bursts[2].crc_ok);
 	// In a call, a failed CSBK is dropped too: it would step the call's burst count
 	static const uint8_t hdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
 	chip_packet(hdr, 12, 0x30, 460);
@@ -1338,10 +1347,31 @@ static void test_dmr_rx_bad_crc(void)
 	bool csbk = false;
 	for (int i = ncall; i < nev; i++)
 		csbk |= ev_bursts[i].kind == DMR_BURST_CSBK;
-	CHECK(ncall == 3 && !csbk);
+	CHECK(ncall == 4 && !csbk);
 	sct_dmr_stats_t st;
 	sct_dmr_get_stats(&st);
-	CHECK(st.rx_frames == 7 && st.rx_fec == 6);
+	CHECK(st.rx_frames == 9 && st.rx_fec == 7);
+	sct_dmr_modem.stop();
+}
+
+// A composite control channel (a CACH): a call on TS 2 drops TS 2's failed CSBKs, not the control channel's on TS 1
+static void test_dmr_rx_bad_crc_slotted(void)
+{
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+
+	start();
+	m->configure(&rmo);
+	static const uint8_t hdr2[16] = { SCT_F_DMR_SLOT_FOUND, 0x80, 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_TS2, 9, 0,
+					  0, 0, 0, 0, 0x09, 0x2F, 0x60, 0x5C };
+	uint8_t c[16] = { 0x43, DMR_BURST_CSBK | SCT_PROP_BAD, 10, 0x19, 0x10, 0x09, 0x00, 0xF6, 0x9C, 0xD1, 0x00, 0x00,
+			  0x00 };
+	chip_packet(hdr2, 14, 0x30, 100);
+	CHECK(nev == 1 && ev_bursts[0].ts == 2);
+	chip_packet(c, 13, 0x30, 130);
+	CHECK(nev == 2 && ev_bursts[1].kind == DMR_BURST_CSBK && ev_bursts[1].ts == 1 && !ev_bursts[1].crc_ok);
+	c[1] |= SCT_PROP_TS2;
+	chip_packet(c, 13, 0x30, 160);
+	CHECK(nev == 2);
 	sct_dmr_modem.stop();
 }
 
@@ -3282,6 +3312,7 @@ int main(void)
 	test_dmr_tx_answer_on_air();
 	test_dmr_rx();
 	test_dmr_rx_bad_crc();
+	test_dmr_rx_bad_crc_slotted();
 	test_dmr_rx_slot_count();
 	test_dmr_rx_outbound();
 	test_dmr_rx_bs_direct();
