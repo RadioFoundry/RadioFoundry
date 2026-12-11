@@ -56,12 +56,6 @@ extern bool link_bt_conn;	// the module reported a Bluetooth link (+CONN), until
 void link_init(void);
 bool link_rf(void);
 void link_go(uint8_t kind, uint32_t value);	// a keypad entry (bt01_rf.h 72): 0 zone position, 1 VFO Hz
-void link_menu_op(uint8_t op);		// the radio's menu, driven from the mic (bt01_rf.h 75)
-// The radio's screen as it sent it (bt01_rf.h 76): its head (title, kind, count, focus) and row r, NULL until it came
-const bt01_rf_row_t *link_menu_head(void);
-const bt01_rf_row_t *link_menu_row(uint16_t r);
-uint32_t link_menu_gen(void);		// counts each row that came (a redraw)
-void link_menu_reset(void);
 // The radio's settings, a copy on the mic (bt01_rf.h 77 / 78): asked for when the radio answers the hello, and kept
 // current by the radio as they change there
 void link_set_sync(void);		// the whole copy again

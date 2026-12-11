@@ -422,71 +422,6 @@ void link_poll(void)
 	}
 }
 
-// ---- the radio's menu on the mic (frames 75 / 76) ----
-static bt01_rf_row_t mr_head, mr_rows[BT01_RF_ROWS];	// rows kept at row % BT01_RF_ROWS
-static bool mr_have_head;
-static uint32_t mr_gen;
-
-void link_menu_op(uint8_t op)
-{
-	if (!link_rf()) {
-		return;
-	}
-	uint8_t f[23] = {BT01_RF_MENU, op};
-	f[22] = (uint8_t)(f[0] + f[1]);
-	queue(f, sizeof f, 0x03, BT01_RF_MENU);
-}
-
-void link_menu_reset(void)
-{
-	mr_have_head = false;
-	for (unsigned k = 0; k < BT01_RF_ROWS; k++) {
-		mr_rows[k].row = BT01_RF_ROW_HEAD;	// none
-	}
-	mr_gen++;
-}
-
-const bt01_rf_row_t *link_menu_head(void)
-{
-	return mr_have_head ? &mr_head : NULL;
-}
-
-const bt01_rf_row_t *link_menu_row(uint16_t r)
-{
-	const bt01_rf_row_t *x = &mr_rows[r % BT01_RF_ROWS];
-	return x->row == r ? x : NULL;
-}
-
-uint32_t link_menu_gen(void)
-{
-	return mr_gen;
-}
-
-static void mr_frame(const uint8_t *f, uint16_t n)
-{
-	static bt01_rf_row_t r;
-	if (!bt01_rf_row_parse(f, n, &r)) {
-		return;
-	}
-	if (L.rf) {
-		L.rf_ms = MS_STAMP();	// our radio's frame: it is there
-	}
-	if (mr_have_head && r.gen != mr_head.gen) {
-		link_menu_reset();	// another screen: its rows only
-	}
-	if (r.row == BT01_RF_ROW_HEAD) {
-		mr_head = r;
-		mr_have_head = true;
-	} else {
-		mr_rows[r.row % BT01_RF_ROWS] = r;
-		if (mr_have_head) {	// every row carries the screen's count and focus: the latest stand
-			mr_head.count = r.count;
-			mr_head.focus = r.focus;
-			mr_head.kind = r.kind;
-		}
-	}
-	mr_gen++;
-}
 
 // ---- the radio's settings, a copy kept on the mic (frames 77 / 78) ----
 #define RS_MAX		160u	// rows kept (the radio has about 110)
@@ -1005,7 +940,7 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 					break;
 				}
 			}
-			bool ours = f[1] == BT01_RF_FN || f[1] == BT01_RF_GO || f[1] == BT01_RF_ZONES || f[1] == BT01_RF_MENU ||
+			bool ours = f[1] == BT01_RF_FN || f[1] == BT01_RF_GO || f[1] == BT01_RF_ZONES ||
 				    f[1] == BT01_RF_SET || f[1] == BT01_RF_PAGE;
 			if (ours && f[2] != 0u && busy && cur.op == 0x03u && cur.item == f[1]) {
 				job_ms = MS_STAMP() + BUSY_MS;	// the radio still had the last one: again shortly
@@ -1032,9 +967,6 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 		break;
 	case BT01_RF_ZONES:
 		zn_frame(f, n);
-		break;
-	case BT01_RF_ROW:
-		mr_frame(f, n);
 		break;
 	case BT01_RF_SETTING:
 		rs_frame(f, n);

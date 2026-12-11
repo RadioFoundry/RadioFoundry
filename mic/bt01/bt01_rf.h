@@ -18,11 +18,6 @@
 //                                          zeros, BT01_RF_INFO_LEN bytes, sum last; count 0: past the last zone
 //   radio 74 ver text ...                  the radio's own one-line message (its toast: "Radio silence off"), zero
 //                                          padded, BT01_RF_INFO_LEN bytes, sum last; once, as it shows. Not acknowledged
-//   mic   75 op 00 ...                     the radio's menu, driven from the mic (bt01_rf_menu_op_t), 23 bytes.
-//                                          03 75 busy 00 sum. While it is open (a REFRESH at least every 5 s) the radio
-//   radio 76 ver gen kind count(2) ...     sends its screen: a head row (row 0xFFFF: the title) and BT01_RF_ROWS rows
-//                                          around the focus, each a frame of BT01_RF_INFO_LEN bytes, sum last; a row
-//                                          again when it changes. kind: BT01_RF_SCR_*
 //   mic   77 op g i id value(4) 00 ...     the radio's settings, a copy kept on the mic (23 bytes). op BT01_RF_S_SYNC:
 //                                          send every one; BT01_RF_S_PUT: row i of Settings group g (id its setting, a
 //                                          check) to value (a toggle 0 / 1, a number); BT01_RF_S_STEP: a list or a
@@ -58,24 +53,6 @@ enum { BT01_RF_GO_POS, BT01_RF_GO_HZ };
 #define BT01_RF_ZONE_NAME	16u	// a name's bytes (the codeplug's name length)
 #define BT01_RF_NOTE		0x74u
 #define BT01_RF_NOTE_LEN	(BT01_RF_INFO_LEN - 3u)	// the text's bytes at most
-#define BT01_RF_MENU		0x75u
-typedef enum {
-	BT01_RF_M_OPEN = 1,	// the radio's menu (its main menu from the home screen; else the screen it is on)
-	BT01_RF_M_UP,
-	BT01_RF_M_DOWN,
-	BT01_RF_M_SELECT,
-	BT01_RF_M_BACK,
-	BT01_RF_M_HOLD,		// a long SELECT (save, make permanent)
-	BT01_RF_M_CLOSE,	// the mic left the menu: the radio goes home
-	BT01_RF_M_REFRESH,	// still open: every row again
-	BT01_RF_M_DIGIT = 0x10,	// + 0..9: a row's number key
-} bt01_rf_menu_op_t;
-#define BT01_RF_ROW		0x76u
-#define BT01_RF_ROWS		8u	// rows sent around the focus
-#define BT01_RF_ROW_HEAD	0xFFFFu	// the head row: the screen's title in label
-#define BT01_RF_ROW_LABEL	26u
-#define BT01_RF_ROW_VALUE	25u
-enum { BT01_RF_SCR_LIST, BT01_RF_SCR_OTHER, BT01_RF_SCR_HOME };	// a list, a screen of its own (not mirrored), home
 #define BT01_RF_SET		0x77u
 enum { BT01_RF_S_SYNC, BT01_RF_S_PUT, BT01_RF_S_STEP };
 #define BT01_RF_SETTING		0x78u
@@ -228,64 +205,6 @@ static inline bool bt01_rf_note_parse(const uint8_t *f, uint16_t n, char *text)
 	}
 	memcpy(text, f + 2, BT01_RF_NOTE_LEN);
 	text[BT01_RF_NOTE_LEN] = '\0';
-	return true;
-}
-
-// One row of the radio's screen (frame 76). flags: the radio's UI_ITEM_* (0x01 dim, 0x10 a text line)
-typedef struct {
-	uint8_t gen;		// the screen's: a new screen, a new number
-	uint8_t kind;		// BT01_RF_SCR_*
-	uint16_t count, focus;	// its rows, the one focused
-	uint16_t row;		// this one, or BT01_RF_ROW_HEAD
-	uint8_t flags;
-	char num;		// the row's number key ('1'..'9', '0'), 0 none
-	char label[BT01_RF_ROW_LABEL + 1u];
-	char value[BT01_RF_ROW_VALUE + 1u];
-} bt01_rf_row_t;
-
-static inline uint16_t bt01_rf_row_frame(const bt01_rf_row_t *r, uint8_t out[BT01_RF_INFO_LEN])
-{
-	memset(out, 0, BT01_RF_INFO_LEN);
-	out[0] = BT01_RF_ROW;
-	out[1] = BT01_RF_VERSION;
-	out[2] = r->gen;
-	out[3] = r->kind;
-	out[4] = (uint8_t)r->count;
-	out[5] = (uint8_t)(r->count >> 8);
-	out[6] = (uint8_t)r->focus;
-	out[7] = (uint8_t)(r->focus >> 8);
-	out[8] = (uint8_t)r->row;
-	out[9] = (uint8_t)(r->row >> 8);
-	out[10] = r->flags;
-	out[11] = (uint8_t)r->num;
-	size_t n = strlen(r->label);
-	memcpy(out + 12, r->label, n < BT01_RF_ROW_LABEL ? n : BT01_RF_ROW_LABEL);
-	n = strlen(r->value);
-	memcpy(out + 12 + BT01_RF_ROW_LABEL, r->value, n < BT01_RF_ROW_VALUE ? n : BT01_RF_ROW_VALUE);
-	uint8_t s = 0;
-	for (unsigned k = 0; k + 1u < BT01_RF_INFO_LEN; k++) {
-		s = (uint8_t)(s + out[k]);
-	}
-	out[BT01_RF_INFO_LEN - 1u] = s;
-	return BT01_RF_INFO_LEN;
-}
-
-static inline bool bt01_rf_row_parse(const uint8_t *f, uint16_t n, bt01_rf_row_t *r)
-{
-	if (n != BT01_RF_INFO_LEN || f[0] != BT01_RF_ROW || f[1] != BT01_RF_VERSION) {
-		return false;
-	}
-	r->gen = f[2];
-	r->kind = f[3];
-	r->count = (uint16_t)(f[4] | f[5] << 8);
-	r->focus = (uint16_t)(f[6] | f[7] << 8);
-	r->row = (uint16_t)(f[8] | f[9] << 8);
-	r->flags = f[10];
-	r->num = (char)f[11];
-	memcpy(r->label, f + 12, BT01_RF_ROW_LABEL);
-	r->label[BT01_RF_ROW_LABEL] = '\0';
-	memcpy(r->value, f + 12 + BT01_RF_ROW_LABEL, BT01_RF_ROW_VALUE);
-	r->value[BT01_RF_ROW_VALUE] = '\0';
 	return true;
 }
 

@@ -24,10 +24,9 @@
 #define HINT_H		22
 #define ROWS		((LCD_H - TITLE_H - HINT_H) / ROW_H)
 #define IDLE_MS		15000u
-#define RADIO_IDLE_MS	60000u	// the Radio page: its settings take reading
 #define MAX_ROWS	24
 
-enum { M_TOP, M_ZONES, M_BAND, M_MIC, M_GPS, M_ABOUT, M_DISPLAY, M_KEYS, M_ZERO, M_RADIO, M_RSET, M_RGRP,
+enum { M_TOP, M_ZONES, M_BAND, M_MIC, M_GPS, M_ABOUT, M_DISPLAY, M_KEYS, M_ZERO, M_RSET, M_RGRP,
        M_RECENT, M_MSGS, M_MSG, M_NET };
 enum { V_NONE, V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS, V_TOP, V_FRONT,
        V_LOCK, V_RSET, V_PF };	// V_PF + 0..8: P1 short, long, extra long, P2, P3; V_RSET a radio setting
@@ -43,12 +42,6 @@ static uint8_t zlist[255];	// the zones listed, in order
 static uint8_t zn;
 static uint8_t zv;		// 1: the zone list starts with VFO (our radio firmware: it takes the VFO key function)
 #define KEYFN_VFO_TOGGLE	17u	// RadioFoundry core/input/keyassign.h
-// The Radio page: the radio's own menu, mirrored (bt01_rf.h 75 / 76). The radio holds every value; the mic draws what
-// it sends and sends it the keys
-#define RADIO_KEEP_MS	5000u	// a REFRESH this often while the page is open (the radio stops after 15 s)
-static uint32_t radio_ka;
-static bool radio_seen;		// a list or screen of the radio's came since the page opened (home then: the mic's menu)
-static uint32_t radio_drawn;
 // Radio settings: the mic's copy of the radio's Settings (bt01_rf.h 77 / 78), its groups then a group's rows. A change
 // goes to the radio, which sends the row back as it now stands (the mic shows "..." until then)
 #define RS_WAIT_MS	2500u	// no row back this long: the radio didn't answer
@@ -146,11 +139,6 @@ static void go(uint8_t p)
 	} else if (p == M_MSG) {
 		pg_scroll = 0;
 		link_page_text(pg_msg);
-	} else if (p == M_RADIO) {
-		link_menu_reset();
-		radio_seen = false;
-		radio_ka = ms_now;
-		link_menu_op(BT01_RF_M_OPEN);
 	}
 }
 
@@ -168,9 +156,6 @@ void menu_open(void)
 
 void menu_close(void)
 {
-	if (open && page == M_RADIO) {
-		link_menu_op(BT01_RF_M_CLOSE);	// the radio goes home (its screen may be out of sight)
-	}
 	if (editing != V_NONE) {
 		settings_changed();
 	}
@@ -186,9 +171,6 @@ static void back(void)
 		dirty = true;
 		return;
 	}
-	if (page == M_RADIO) {
-		link_menu_op(BT01_RF_M_CLOSE);
-	}
 	if (depth == 0u) {
 		menu_close();
 		return;
@@ -202,8 +184,8 @@ static void back(void)
 
 // ---- the rows of each page ----
 static const char *const top_rows[] = {"Messages", "Recent calls", "Net status", "Radio settings", "Zone",
-				      "Main band", "GPS", "Mic settings", "Radio screen", "About", "Zeroize keys"};
-static const uint8_t top_go[] = {M_MSGS, M_RECENT, M_NET, M_RSET, M_ZONES, M_BAND, M_GPS, M_MIC, M_RADIO, M_ABOUT,
+				      "Main band", "GPS", "Mic settings", "About", "Zeroize keys"};
+static const uint8_t top_go[] = {M_MSGS, M_RECENT, M_NET, M_RSET, M_ZONES, M_BAND, M_GPS, M_MIC, M_ABOUT,
 				 M_ZERO};
 // The mic's own settings, first in the menu: they act at once and are kept across power-off
 static const char *const mic_rows[] = {"Volume", "Mic gain", "NR level", "Key beep", "Display", "Keys"};
@@ -518,35 +500,9 @@ static void pick(void)
 	}
 }
 
-// The Radio page's keys: the radio's own (EXIT its BACK); up / down, MENU, digits as on the radio
-static void radio_key(uint8_t k)
-{
-	const bt01_rf_row_t *h = link_menu_head();
-	if (!link_rf() || (h != NULL && h->kind == BT01_RF_SCR_HOME)) {
-		back();		// nothing of the radio's here: EXIT back to the mic's menu
-		return;
-	}
-	radio_ka = ms_now;
-	if (k == K_EXIT) {
-		link_menu_op(BT01_RF_M_BACK);
-	} else if (k == K_MENU) {
-		link_menu_op(BT01_RF_M_SELECT);
-	} else if (k == K_UP || k == K_CHDN) {
-		link_menu_op(BT01_RF_M_UP);
-	} else if (k == K_DOWN || k == K_CHUP) {
-		link_menu_op(BT01_RF_M_DOWN);
-	} else if (k >= 1u && k <= 10u) {
-		link_menu_op((uint8_t)(BT01_RF_M_DIGIT + k - 1u));	// code 1 is the 0 key
-	}
-}
-
 void menu_key(uint8_t k)
 {
 	key_ms = ms_now;
-	if (page == M_RADIO) {
-		radio_key(k);
-		return;
-	}
 	bool up = k == K_UP || k == K_CHDN, down = k == K_DOWN || k == K_CHUP;
 	if ((page == M_MSG || page == M_NET) && (up || down)) {
 		// a text: up / down scroll it
@@ -904,9 +860,7 @@ static void net_draw(void)
 	text_draw("Net status", page_text(), "Up/Dn: scroll", "EXIT: back");
 }
 
-// The radio's screen: its title, the rows it sent around its focus (its numbers, dim rows dim, text rows plain).
-// The whole screen is cleared only when the radio shows another screen; otherwise only a row that changed is drawn
-// again, so rows streaming in don't flicker
+// A text's hash (a page's text: drawn again only when it changed)
 static uint32_t text_sum(uint32_t s, const char *t)
 {
 	while (*t != '\0') {
@@ -915,100 +869,12 @@ static uint32_t text_sum(uint32_t s, const char *t)
 	return s * 31u;
 }
 
-static void radio_draw(void)
-{
-	static uint32_t screen;			// what the screen as a whole shows (title, kind, rows): 0 none yet
-	static uint32_t slot[BT01_RF_ROWS];	// what each row slot shows
-	const bt01_rf_row_t *h = link_menu_head();
-	uint32_t sc = !link_rf() ? 1u : h == NULL ? 2u :
-		      text_sum(((uint32_t)h->gen << 16 | (uint32_t)h->kind << 8 | 3u) ^ h->count, h->label);
-	if (sc == 0u) {
-		sc = 3u;
-	}
-	if (sc != screen || all_dirty) {
-		screen = sc;
-		for (unsigned k = 0; k < BT01_RF_ROWS; k++) {
-			slot[k] = 0;
-		}
-		lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
-		const char *msg = NULL;
-		if (!link_rf()) {
-			msg = "Needs a RadioFoundry radio";
-		} else if (h == NULL) {
-			msg = "Asking the radio...";
-		} else if (h->kind == BT01_RF_SCR_OTHER) {
-			msg = "Use the radio for this";
-		} else if (h->kind == BT01_RF_SCR_LIST && h->count == 0u) {
-			msg = "Nothing here";
-		}
-		title(h != NULL && link_rf() && h->label[0] != '\0' ? h->label : "Radio screen");
-		if (msg != NULL) {
-			lcd_text(&font_8x16, 8, TITLE_H + 8, msg, C_DIM, C_BG, LCD_W - 16);
-		}
-		bool list = h != NULL && link_rf() && h->kind == BT01_RF_SCR_LIST;
-		hint(list ? "MENU: pick" : "", "EXIT: back");
-	}
-	if (!link_rf() || h == NULL || h->kind != BT01_RF_SCR_LIST) {
-		return;
-	}
-	uint16_t top = h->focus > BT01_RF_ROWS / 2u ? (uint16_t)(h->focus - BT01_RF_ROWS / 2u) : 0u;
-	if (h->count <= BT01_RF_ROWS) {
-		top = 0;	// a short list: every row in view
-	} else if (top > h->count - BT01_RF_ROWS) {
-		top = (uint16_t)(h->count - BT01_RF_ROWS);
-	}
-	const font_t *f = &font_12x24;
-	int rh = 30;
-	for (unsigned k = 0; k < BT01_RF_ROWS; k++) {
-		uint16_t i = (uint16_t)(top + k);
-		if (i >= h->count) {
-			// past the last row: blank, once (a row drawn there before the list scrolled stays otherwise)
-			if (slot[k] != 1u) {
-				slot[k] = 1u;
-				lcd_fill(0, TITLE_H + (int)k * 30, LCD_W, 30, C_BG);
-			}
-			continue;
-		}
-		const bt01_rf_row_t *r = link_menu_row(i);
-		bool focus = i == h->focus;
-		uint32_t sum = ((uint32_t)i << 2 | (focus ? 2u : 0u) | (r != NULL ? 1u : 0u)) + 7u;
-		if (r != NULL) {
-			sum = text_sum(text_sum(sum * 31u + r->flags * 257u + (uint8_t)r->num, r->label), r->value);
-		}
-		if (sum <= 1u) {
-			sum = 2u;	// 0: not drawn, 1: blank
-		}
-		if (sum == slot[k]) {
-			continue;	// as drawn
-		}
-		slot[k] = sum;
-		int y = TITLE_H + (int)k * rh;
-		color_t bg = focus ? C_FOCUS : C_BG;
-		lcd_fill(0, y, LCD_W, rh, bg);
-		if (r == NULL) {
-			continue;	// still coming
-		}
-		char l[BT01_RF_ROW_LABEL + 4];
-		if (r->num != 0) {
-			snprintf(l, sizeof l, "%c %s", r->num, r->label);
-		} else {
-			snprintf(l, sizeof l, "%s", r->label);
-		}
-		color_t fg = (r->flags & 0x01u) ? C_DIM : C_FG;
-		int vw = lcd_text_w(&font_8x16, r->value), ty = y + (rh - f->h) / 2;
-		lcd_text(f, 8, ty, l, fg, bg, r->value[0] != '\0' ? LCD_W - 20 - vw : LCD_W - 12);
-		if (r->value[0] != '\0') {
-			lcd_text(&font_8x16, LCD_W - 8 - vw, y + (rh - 16) / 2, r->value, focus ? C_FG : C_DIM, bg, 0);
-		}
-	}
-}
-
 bool menu_draw(bool all)
 {
 	if (!open) {
 		return false;
 	}
-	if (ms_now - key_ms > (page == M_RADIO ? RADIO_IDLE_MS : IDLE_MS) && editing == V_NONE) {
+	if (ms_now - key_ms > IDLE_MS && editing == V_NONE) {
 		menu_close();
 		return false;
 	}
@@ -1072,23 +938,6 @@ bool menu_draw(bool all)
 		dirty = true;
 	}
 	seen = L.gen;
-	if (page == M_RADIO) {
-		const bt01_rf_row_t *h = link_menu_head();
-		if (h != NULL && h->kind != BT01_RF_SCR_HOME) {
-			radio_seen = true;
-		} else if (h != NULL && radio_seen) {
-			back();		// the radio went home (BACK out of its menu): the mic's menu again
-			return true;
-		}
-		if (ms_now - radio_ka >= RADIO_KEEP_MS) {
-			radio_ka = ms_now;
-			link_menu_op(BT01_RF_M_REFRESH);
-		}
-		if (link_menu_gen() != radio_drawn) {
-			radio_drawn = link_menu_gen();
-			dirty = true;
-		}
-	}
 	if (all) {
 		all_dirty = true;
 	}
@@ -1139,9 +988,6 @@ bool menu_draw(bool all)
 		break;
 	case M_ABOUT:
 		about_draw();
-		break;
-	case M_RADIO:
-		radio_draw();
 		break;
 	case M_ZERO: {
 		const char *zl[4] = {"Zeroize all keys?", "The radio asks again:", "OK there wipes them.", ""};
