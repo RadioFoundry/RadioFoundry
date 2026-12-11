@@ -49,7 +49,7 @@ static bool entry_key(uint8_t k)
 	if (k >= 1u && k <= 10u && link_rf()) {
 		unsigned max = entry_vfo() ? 6u : 3u;
 		if (entry_n < max) {
-			entry[entry_n++] = (char)(k == 10u ? '0' : '0' + k);
+			entry[entry_n++] = (char)('0' + k - 1u);	// code 1 is the 0 key, 2-10 are 1-9
 			entry[entry_n] = '\0';
 		}
 		entry_ms = ms_now;
