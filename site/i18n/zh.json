@@ -471,7 +471,7 @@
  "flash.update.from_to": "{from} → {to}",
  "flash.update.build": "构建",
  "flash.update.build_unknown": "未知",
- "flash.update.unknown_text": "此固件太旧，无法判断运行的是哪种构建。请在下一步确认构建。将从最接近的匹配 {variant} 开始。",
+ "flash.update.unknown_text": "请在下一屏确认功能。我们先为你选了 {variant}，它看起来最接近你的电台现有的功能。以后的更新会记住你的选择。",
  "flash.update.edit_build": "编辑构建",
  "flash.update.keep_build": "保留电台的构建",
  "flash.update.new_title": "新功能。",

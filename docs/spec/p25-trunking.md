@@ -181,7 +181,7 @@ to or from `unit_id`, unless `P25_FOLLOW_NO_UNIT`):
 |---|---|
 | Service options say protected, and `P25_FOLLOW_SKIP_ENC` | not followed (view: refused ENC). Its repeated grants and its updates are skipped while they keep coming (1.5 s apart at most) |
 | Its identifier unknown | not followed (view: refused NO_IDEN); followed once the identifier arrives |
-| A TDMA identifier other than single-slot full rate | not followed (view: refused TDMA): the voice path plays Phase 1 only |
+| A TDMA identifier other than single-slot full rate | not followed (view: refused TDMA; home: "Phase 2 call skipped"): the voice path plays Phase 1 only |
 | A group grant whose source is our own unit | not followed: not a call to listen to. As the answer to our voice request it is taken by the transmit side (5) |
 | A call left on its terminator | its updates are not followed for 1.5 s; a new grant is |
 | `hold_ms` after a followed group call | only that group is followed |
@@ -313,6 +313,10 @@ side off, or a blocked system, 5 BLOCKED, whatever the flag says) says "RX only"
 conventional RX-only channel does; a blocked system never reads "Registering". With the transmit side on it says
 "Registering" until registered, "TG 201" when PTT can ask, "Wait" or "Queued" while a request waits, "Denied" or
 "Reg. denied" after a refusal, and "Control channel" when the control channel held has no inbound frequency (NO_TX).
+Idle on the control channel, a wanted call refused as TDMA says "Phase 2 call skipped" in the warning color
+(`p25.phase2`), above the idle text but below a request or registration state. The radio task notes when the
+follower's `tdma` count last moved; the notice lasts 3 s past the last refused grant, so for as long as the call's
+grants and updates repeat.
 PTT on a blocked system says "RX-only system: no TX". The debug link's `p25_trunk` section has the follower's
 view and the retune counters ([debuglink.md](debuglink.md) 3.7).
 
