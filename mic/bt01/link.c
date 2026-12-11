@@ -38,6 +38,15 @@ static rx_t rx[2];
 
 static void on_frame(int port, const uint8_t *f, uint16_t n);
 static void zone_poll(void);
+static void zn_poll(uint32_t now);
+// Zone names from our own radio firmware (bt01_rf.h 73), for the Zone list; asked for while the list is open
+#define ZN_MAX	128u
+static char zn_name[ZN_MAX][BT01_RF_ZONE_NAME + 1u];
+static uint8_t zn_have[ZN_MAX / 8u];
+static bool zn_fetch;
+static uint16_t zn_next;	// the next zone to ask for
+static uint32_t zn_wait_ms;	// a request out: its answer due by (0 none)
+static uint8_t zn_tries;
 static void on_line(int port, const char *s);
 
 static int num_after(const char *s, char c)
@@ -284,6 +293,8 @@ static void restart_hello(void)
 	L.port = -1;
 	L.rf = false;
 	L.rf_ms = 0;
+	memset(zn_have, 0, sizeof zn_have);	// another radio, or its zones changed: asked for again
+	zn_fetch = false;
 	jobs_clear();
 	misses = 0;
 	L.gen++;
@@ -372,6 +383,7 @@ void link_poll(void)
 	if (L.state >= L_SYNC) {
 		jobs_run(now);
 		zone_poll();
+		zn_poll(now);
 	}
 	if (L.state == L_RUN) {
 		// Keep-alive: a 61 after a second without a radio frame; six unanswered and the link is gone
@@ -436,6 +448,70 @@ void link_go(uint8_t kind, uint32_t value)
 bool link_rf(void)
 {
 	return L.rf && L.rf_ms != 0u && ms_now - L.rf_ms < 6000u && L.state == L_RUN;
+}
+
+static bool zn_known(unsigned z)
+{
+	return z < ZN_MAX && ((zn_have[z >> 3] >> (z & 7u)) & 1u) != 0u;
+}
+
+const char *link_zone_name(uint8_t z)
+{
+	return zn_known(z) ? zn_name[z] : NULL;
+}
+
+void link_zone_names_fetch(void)
+{
+	zn_fetch = true;
+	zn_next = 0;
+	zn_wait_ms = 0;
+	zn_tries = 0;
+}
+
+static void zn_poll(uint32_t now)
+{
+	if (!zn_fetch || !link_rf() || (zn_wait_ms != 0u && (int32_t)(now - zn_wait_ms) < 0) || !idle()) {
+		return;
+	}
+	if (zn_wait_ms != 0u && ++zn_tries >= 3u) {
+		zn_fetch = false;	// no answer three times: the radio can't, for now
+		return;
+	}
+	while (zn_next < ZN_MAX && (((L.zones[zn_next >> 3] >> (zn_next & 7u)) & 1u) == 0u || zn_known(zn_next))) {
+		zn_next++;	// the next zone the radio has whose name the mic doesn't
+	}
+	if (zn_next >= ZN_MAX) {
+		zn_fetch = false;
+		zn_wait_ms = 0;
+		return;
+	}
+	uint8_t f[23] = {BT01_RF_ZONES, (uint8_t)zn_next, (uint8_t)(zn_next >> 8)};
+	f[22] = (uint8_t)(f[0] + f[1] + f[2]);
+	queue(f, sizeof f, 0x03, BT01_RF_ZONES);
+	zn_wait_ms = (now + 1500u) | 1u;
+}
+
+static void zn_frame(const uint8_t *f, uint16_t n)
+{
+	static char nm[BT01_RF_ZONES_N][BT01_RF_ZONE_NAME + 1u];
+	uint16_t first;
+	int c = bt01_rf_zones_parse(f, n, &first, nm);
+	if (c < 0) {
+		return;
+	}
+	for (int k = 0; k < c; k++) {
+		unsigned z = first + (unsigned)k;
+		if (z < ZN_MAX) {
+			memcpy(zn_name[z], nm[k], sizeof zn_name[z]);
+			zn_have[z >> 3] |= (uint8_t)(1u << (z & 7u));
+		}
+	}
+	if (c == 0 && first == zn_next) {
+		zn_next++;	// no name for it: the next
+	}
+	zn_wait_ms = 0;
+	zn_tries = 0;
+	L.gen++;
 }
 
 void link_ptt(bool down)
@@ -669,6 +745,9 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 			}
 			L.gen++;
 		}
+		break;
+	case BT01_RF_ZONES:
+		zn_frame(f, n);
 		break;
 	case BT01_RF_INFO:
 		if (bt01_rf_info_parse(f, n, &L.rfi)) {

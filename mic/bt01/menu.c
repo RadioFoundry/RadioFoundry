@@ -68,6 +68,7 @@ static void go(uint8_t p)
 		uint8_t b = link_main_band();
 		zn = 0;
 		zv = link_rf() ? 1u : 0u;
+		link_zone_names_fetch();
 		for (unsigned z = 0; z < 256u && zn < (unsigned)sizeof zlist; z++) {
 			bool there = (L.zones[z >> 3] >> (z & 7u)) & 1u, hidden = (L.zones[32u + (z >> 3)] >> (z & 7u)) & 1u;
 			if (there && !hidden) {
@@ -432,19 +433,15 @@ static void row_text(uint8_t i, char *l, size_t ln, char *v, size_t vn)
 			break;
 		}
 		uint8_t z = zlist[i - zv];
-		if (vfo) {
-			snprintf(l, ln, "%s", z == L.zidx[b] && L.zname[b][0] != '\0' ? L.zname[b] : "");
-			if (l[0] == '\0') {
-				snprintf(l, ln, "Zone %u", z + 1u);
-			}
-			break;
-		}
-		if (z == L.zidx[b] && L.zname[b][0] != '\0') {
+		const char *name = link_zone_name(z);
+		if (name != NULL && name[0] != '\0') {
+			snprintf(l, ln, "%s", name);
+		} else if (z == L.zidx[b] && L.zname[b][0] != '\0') {
 			snprintf(l, ln, "%s", L.zname[b]);
 		} else {
 			snprintf(l, ln, "Zone %u", z + 1u);
 		}
-		if (z == L.zidx[b]) {
+		if (z == L.zidx[b] && !vfo) {
 			snprintf(v, vn, "now");
 		}
 		break;
