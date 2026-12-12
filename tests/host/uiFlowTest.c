@@ -59,6 +59,12 @@ typedef struct {
 #define TALK_BACK	"ok 7 3 down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
 static const flow_t flows[] = {
+#if CONFIG_TONE_SCAN
+	{ "Tone scan opens from Tools on FM", "down", "ok 6 0",
+	  "screen=tone-scan shows=CTCSS shows=DCS", 3, false },
+	{ "Tone scan goes back to Tools", "down ok 6 0", "back",
+	  "screen=tools", 1, false },
+#endif
 #if CONFIG_SATELLITE_TLE
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",
 	  "screen=satellite-passes shows=No_TLEs:_load_from_site", 4, false },
