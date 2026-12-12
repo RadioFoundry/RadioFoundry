@@ -120,6 +120,11 @@ The service owns its settings (`position_cfg_t`): `position_load` at start-up an
 - Out of range values are refused: a source past the last, latitude past 90 degrees, longitude past 180, ambiguity
   past 4.
 
+Time zone (Settings > Location > Time zone) is kept apart, in `settings_t.tz_q`: the local time's offset from UTC in
+quarter hours, 0 (UTC) in a record from before. The UI applies it at start-up and on change with `position_tz_set`
+(minutes, clamped to -720..+840), and a clock shown in local time reads `position_tz_min`. The GPS gives UTC only;
+there is no daylight saving rule: the owner changes the offset.
+
 ## 6. UI
 
 Settings > Location, with `CONFIG_POSITION`:

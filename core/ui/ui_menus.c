@@ -30,6 +30,10 @@
 #include "radio/radio_am.h"
 #include "radio/radio_bands.h"
 #include "input/keyassign.h"
+#include "input/input.h"
+#if CONFIG_BT_PTT && CONFIG_BT01_RF
+#include "ui_bt01_rf.h"
+#endif
 #if CONFIG_HOTSPOT || CONFIG_USB_NETWORK
 #include "hostlink/hostlink.h"
 #endif
@@ -1185,6 +1189,26 @@ static void recent_context(uint16_t i)
 		ui_open_actions(&t);
 	}
 }
+
+#if CONFIG_BT_PTT && CONFIG_BT01_RF
+// Recent for a BT01 mic (ui_bt01_rf.c): a row as the list shows it, and PTT's talk target from it, as OK here
+bool ui_recent_row(uint16_t i, ui_item_t *it)
+{
+	if (i >= recent_count())
+		return false;
+	recent_item(i, it);
+	return true;
+}
+
+bool ui_recent_talk(uint16_t i)
+{
+	ui_target_t t;
+	if (!recent_target(i, &t))
+		return false;
+	ui_talk(&t, false);
+	return true;
+}
+#endif
 
 static const ui_scr_def_t recent_screen = {
 	.name = "recent", .flags = SF_LIST | SF_FIELD, .prefix = TRN(TITLE_RECENT, "Recent"),
@@ -5297,6 +5321,92 @@ static const ui_scr_def_t ds_screen = {
 };
 #endif
 
+#if CONFIG_BT_PTT
+// ======================= Bluetooth (Settings > Connections) =======================
+// The module's switch (the old Connections row), what it is doing, the hand mic connected (its address), and the two
+// link commands: Search looks for the mic and connects it (about 5 s on the AT-D578UVIII Plus), Disconnect drops it,
+// and it stays off until the next search. The board sends both when its session allows (input_bt_link)
+
+enum { BTS_ON, BTS_STATE, BTS_MIC, BTS_SEARCH, BTS_DISC, BTS_COUNT };
+
+static uint16_t bts_count(void) { return BTS_COUNT; }
+
+static void bts_item(uint16_t i, ui_item_t *it)
+{
+	hal_bt_stats_t st;
+	bool have = input_bt_stats(&st);
+	bool on = ui_svc_setting_get(UI_SET_BLUETOOTH) != 0;
+	switch (i) {
+	case BTS_ON:
+		str_copy(it->label, sizeof it->label, tr(TRX(WORD_BLUETOOTH, "Bluetooth")));
+		str_copy(it->value, sizeof it->value, on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		break;
+	case BTS_STATE:
+		str_copy(it->label, sizeof it->label, TR(BT_LABEL_STATUS, "Status"));
+		str_copy(it->value, sizeof it->value, !have || !st.present ? TR(BT_STATE_NO_MODULE, "No module") :
+			 !on ? TR(VALUE_OFF, "Off") : !st.enabled ? TR(BT_STATE_STARTING, "Starting") :
+			 st.peer ? TR(BT_STATE_CONNECTED, "Connected") : TR(BT_STATE_SEARCHING, "Searching"));
+		it->flags |= UI_ITEM_INFO;
+		break;
+	case BTS_MIC:
+		str_copy(it->label, sizeof it->label, TR(BT_LABEL_HAND_MIC, "Hand mic"));
+		str_copy(it->value, sizeof it->value, have && st.peer && st.peer_addr[0] != '\0' ? st.peer_addr :
+			 TR(BT_VALUE_NONE, "None"));
+		it->flags |= UI_ITEM_INFO;
+		break;
+	case BTS_SEARCH:
+		str_copy(it->label, sizeof it->label, TR(BT_LABEL_SEARCH, "Search for mic"));
+		if (!have || !st.present || !on)
+			it->flags |= UI_ITEM_DIM;
+		break;
+	default:
+		str_copy(it->label, sizeof it->label, TR(BT_LABEL_DISCONNECT, "Disconnect mic"));
+		if (!have || !st.peer || st.peer_addr[0] == '\0')
+			it->flags |= UI_ITEM_DIM;
+		break;
+	}
+}
+
+static void bts_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (i == BTS_ON) {
+		if (!board_has_bt()) {
+			ui_toast(TR(SET_WHY_NO_BLUETOOTH_MODULE, "No Bluetooth module found"));
+			return;
+		}
+		bool on = ui_svc_setting_get(UI_SET_BLUETOOTH) != 0;
+		if (ui_svc_setting_set(UI_SET_BLUETOOTH, on ? 0 : 1))
+			ui_svc_apply(UI_SET_BLUETOOTH, on ? 0 : 1);	// now, not only at the next power-on
+		else
+			ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		ui_dirty();
+		return;
+	}
+	if (i != BTS_SEARCH && i != BTS_DISC)
+		return;
+	if (ui_svc_setting_get(UI_SET_BLUETOOTH) == 0) {
+		ui_toast(TR(BT_TOAST_TURN_ON, "Turn Bluetooth on first"));
+		return;
+	}
+	uint8_t r = input_bt_link(i == BTS_SEARCH ? HAL_BT_SEARCH : HAL_BT_DISCONNECT);
+	if (r == HAL_BT_RAW_OK)
+		ui_toast(i == BTS_SEARCH ? TR(BT_TOAST_SEARCHING, "Searching for the mic") :
+			 TR(BT_TOAST_DISCONNECTING, "Disconnecting"));
+	else if (r == HAL_BT_RAW_BUSY)
+		ui_toast(TR(BT_TOAST_BUSY, "Busy: try again"));
+	else
+		ui_toast(i == BTS_SEARCH ? TR(SET_WHY_NO_BLUETOOTH_MODULE, "No Bluetooth module found") :
+			 TR(BT_TOAST_NO_MIC, "No mic connected"));
+}
+
+static const ui_scr_def_t bts_screen = {
+	.name = "bluetooth", .flags = SF_LIST, .prefix = TRX(WORD_BLUETOOTH, "Bluetooth"),
+	.hint = TRN(HINT_OK_SELECT_BACK, "OK select  Back"),
+	.count = bts_count, .item = bts_item, .select = bts_select,
+};
+#endif
+
 #if CONFIG_REF_TRIM
 // ======================= Freq trim (Settings > Advanced) =======================
 // The reference trim (radio/ref_trim.h; radio-features.md 6.1), drawn as a volume-style page: the value in large type
@@ -6590,7 +6700,7 @@ static const ui_scr_def_t tools_screen = {
 
 typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
-	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// signaling tone steps, by sig_event_t
+	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BLUETOOTH, SA_BL_TEST, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -6958,6 +7068,10 @@ static const set_item_t s_location[] = {
 #if CONFIG_GPS && CONFIG_SATELLITE_TLE
 	ACTION(TRN(SAVE_GPS_POSITION, "Save GPS position"), "save current GPS fix as fixed fallback", SA_SAVE_GPS_POS),
 #endif
+	// The local time's offset from UTC (position_tz_min), for a clock shown in local time. After the rows above, so
+	// they keep their places
+	NUMBER(TRN(SET_LABEL_TIME_ZONE, "Time zone"), "UTC offset local time clock daylight saving", UI_SET_TIME_ZONE,
+		-720, 840, 30, NULL),	// UTC-12 to UTC+14 (POSITION_TZ_MIN_LO, _HI)
 #endif
 };
 static const set_item_t s_connections[] = {
@@ -6986,7 +7100,7 @@ static const set_item_t s_connections[] = {
 		n_netlink),
 #endif
 #if CONFIG_BT_PTT
-	TOGGLE(TRX(WORD_BLUETOOTH, "Bluetooth"), "PTT hand mic key fob", UI_SET_BLUETOOTH),
+	ACTION(TRX(WORD_BLUETOOTH, "Bluetooth"), "PTT hand mic key fob pair search connect", SA_BLUETOOTH),
 #endif
 #if DATA_IDS	// last, so the rows above keep their places
 	ACTION(TRN(SET_ROW_DATA_SERVICES, "Data services"), "ARS registration presence server IP gateway off-net",
@@ -7502,6 +7616,19 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 			break;
 		}
 #endif
+		if (s->id == UI_SET_TIME_ZONE) {	// UTC, UTC-6, UTC+5:30
+			sb_str(&b, "UTC");
+			if (v != 0) {
+				uint32_t m = (uint32_t)(v < 0 ? -v : v);
+				sb_chr(&b, v < 0 ? '-' : '+');
+				sb_u32(&b, m / 60u, 1);
+				if (m % 60u != 0u) {
+					sb_chr(&b, ':');
+					sb_u32(&b, m % 60u, 2);
+				}
+			}
+			break;
+		}
 		sb_i32(&b, v);
 		if (s->unit != NULL)
 			sb_str(&b, s->unit);
@@ -7626,13 +7753,10 @@ static void set_range(const set_item_t *s, int32_t *lo, int32_t *hi)
 	}
 }
 
-static void group_item(uint16_t i, ui_item_t *it)
+// A row as its group's list shows it (edit: its value being typed); a BT01 mic's copy too (ui_set_row)
+static void set_row_item(const set_item_t *s, bool edit, ui_item_t *it)
 {
-	const set_item_t *s = set_item_at(i);
-	if (s == NULL)
-		return;
 	str_copy(it->label, sizeof it->label, set_name(s, false));
-	bool edit = set_editing && i == ui_frame()->focus;
 	if (s->type != ST_ACTION)
 		set_value_text(s, edit ? set_value : ui_svc_setting_get(s->id), it->value, sizeof it->value);
 	else if (s->id == SA_LANGUAGE)
@@ -7651,6 +7775,13 @@ static void group_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_DIM;
 }
 
+static void group_item(uint16_t i, ui_item_t *it)
+{
+	const set_item_t *s = set_item_at(i);
+	if (s != NULL)
+		set_row_item(s, set_editing && i == ui_frame()->focus, it);
+}
+
 static void set_store(const set_item_t *s, int32_t v)
 {
 	if (ui_svc_setting_set(s->id, v)) {
@@ -7660,6 +7791,135 @@ static void set_store(const set_item_t *s, int32_t v)
 		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 	}
 }
+
+// A list's next value (dir 1) or previous (-1) from v. A key's slot skips what it can't hold (a home key: Monitor,
+// Tone burst)
+static int32_t set_list_next(const set_item_t *s, int32_t v, int dir)
+{
+	uint8_t k = 0;
+	while (k < s->n && s->values[k] != v)
+		k++;
+	uint8_t step = dir < 0 ? (uint8_t)(s->n - 1u) : 1u;
+	uint8_t next = (uint8_t)((k + step) % s->n);
+#if CONFIG_KEY_ASSIGN
+	if (s->id >= UI_SET_KEY_FIRST && s->id <= UI_SET_KEY_LAST) {
+		for (uint8_t t = 0; t < s->n && !ui_svc_key_offered(s->id, s->values[next]); t++)
+			next = (uint8_t)((next + step) % s->n);
+	}
+#endif
+	return s->values[next];
+}
+
+#if CONFIG_BT_PTT && CONFIG_BT01_RF
+// A BT01 mic's copy of the settings (ui_bt01_rf.c, drivers/input/bt_at/bt01_rf.h 77 / 78)
+_Static_assert((int)ST_TOGGLE == (int)BT01_RF_ST_TOGGLE && (int)ST_LIST == (int)BT01_RF_ST_LIST &&
+	       (int)ST_NUMBER == (int)BT01_RF_ST_NUMBER && (int)ST_ACTION == (int)BT01_RF_ST_ACTION,
+	       "bt01_rf.h's setting types");
+
+// Group g locked on the radio (a firmware with a PIN before a group, BT01_RF_SF_LOCKED): the mic shows it and leaves
+// it to the radio. None here
+static bool set_locked(uint8_t g)
+{
+	(void)g;
+	return false;
+}
+
+// Row i of group g (i BT01_RF_SET_HEAD: the group itself) into r, its label and value as the list shows them (their
+// text alternates for the caller to resolve); NULL past the end
+const ui_item_t *ui_set_row(uint8_t g, uint8_t i, bt01_rf_set_t *r)
+{
+	static ui_item_t it;	// static: the UI task's stack has no room
+	memset(&it, 0, sizeof it);
+	if (g >= GROUPS)
+		return NULL;
+	r->g = g;
+	r->i = i;
+	r->count = ui_set_item_count(g);
+	r->flags = set_locked(g) ? BT01_RF_SF_LOCKED : 0u;
+	r->type = BT01_RF_ST_ACTION;
+	r->value = r->min = r->max = r->step = 0;
+	r->id = 0;
+	if (i == BT01_RF_SET_HEAD) {
+		str_copy(it.label, sizeof it.label, tr(groups[g].name));
+		r->value = GROUPS;
+		return &it;
+	}
+	const set_item_t *s = set_nth(g, i);
+	if (s == NULL)
+		return NULL;
+	set_row_item(s, false, &it);
+	r->type = s->type;
+	r->id = s->id;
+	if (it.flags & UI_ITEM_DIM)
+		r->flags |= BT01_RF_SF_DIM;
+	if (s->type == ST_ACTION)
+		return &it;
+#if CONFIG_REF_TRIM
+	if (s->id == UI_SET_REF_TRIM) {
+		r->type = BT01_RF_ST_ACTION;	// its own screen, on the radio
+		return &it;
+	}
+#endif
+	int32_t v = ui_svc_setting_get(s->id);
+	switch (s->type) {
+	case ST_TOGGLE:
+		r->value = v != 0;
+		r->max = r->step = 1;
+		break;
+	case ST_LIST:
+		r->value = -1;
+		for (uint8_t k = 0; k < s->n; k++) {
+			if (s->values[k] == v)
+				r->value = k;
+		}
+		r->max = s->n - 1;
+		r->step = 1;
+		break;
+	default:
+		r->value = v;
+		set_range(s, &r->min, &r->max);
+		r->step = s->step;
+		break;
+	}
+	return &it;
+}
+
+// The mic changed row i of group g (id: its setting, the mic's copy being current): PUT a toggle or a number to v,
+// STEP a list or a number one step (v > 0 up, < 0 down), as OK and the editor do here. False when it can't (the
+// radio says why)
+bool ui_set_row_put(uint8_t g, uint8_t i, uint8_t id, uint8_t op, int32_t v)
+{
+	const set_item_t *s = set_nth(g, i);
+	if (s == NULL || s->id != id || s->type == ST_ACTION || set_locked(g))
+		return false;
+#if CONFIG_REF_TRIM
+	if (s->id == UI_SET_REF_TRIM)
+		return false;
+#endif
+	const char *why = set_why_not(s);
+	if (why != NULL) {
+		ui_toast(why);
+		return false;
+	}
+	int32_t now = ui_svc_setting_get(s->id);
+	if (s->type == ST_LIST) {
+		if (op != BT01_RF_S_STEP)
+			return false;
+		v = set_list_next(s, now, v < 0 ? -1 : 1);
+	} else if (s->type == ST_TOGGLE) {
+		v = v != 0;
+	} else {
+		int32_t lo, hi;
+		set_range(s, &lo, &hi);
+		if (op == BT01_RF_S_STEP)
+			v = now + (v < 0 ? -s->step : s->step);
+		v = v < lo ? lo : v > hi ? hi : v;
+	}
+	if (v != now)
+		set_store(s, v);
+	return true;
+}
+#endif
 
 static void group_select(uint16_t i, bool hold)
 {
@@ -7683,21 +7943,9 @@ static void group_select(uint16_t i, bool hold)
 	case ST_TOGGLE:
 		set_store(s, !v);
 		break;
-	case ST_LIST: {
-		uint8_t k = 0;
-		while (k < s->n && s->values[k] != v)
-			k++;
-		uint8_t next = (uint8_t)((k + 1u) % s->n);
-#if CONFIG_KEY_ASSIGN
-		// A key's slot skips what it can't hold (a home key: Monitor, Tone burst)
-		if (s->id >= UI_SET_KEY_FIRST && s->id <= UI_SET_KEY_LAST) {
-			for (uint8_t t = 0; t < s->n && !ui_svc_key_offered(s->id, s->values[next]); t++)
-				next = (uint8_t)((next + 1u) % s->n);
-		}
-#endif
-		set_store(s, s->values[next]);
+	case ST_LIST:
+		set_store(s, set_list_next(s, v, 1));
 		break;
-	}
 	case ST_NUMBER:
 		if (set_editing) {
 			set_editing = false;
@@ -7721,6 +7969,9 @@ static void group_select(uint16_t i, bool hold)
 		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
 		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
 		case SA_LANGUAGE: ui_push(SCR_LANGUAGE, 0); break;
+#if CONFIG_BT_PTT
+		case SA_BLUETOOTH: ui_push(SCR_BLUETOOTH, 0); break;
+#endif
 #if CONFIG_SIG_TONES
 		case SA_SIG_BEGIN ... SA_SIG_IDLE: ui_push(SCR_SIG_CHAIN, (uint16_t)(s->id - SA_SIG_BEGIN)); break;
 #endif
@@ -7949,6 +8200,14 @@ static const ui_scr_def_t confirm_screen = {
 uint8_t ui_set_group_count(void) { return 0; }
 tr_id_t ui_set_group_name(uint8_t g) { (void)g; return TR_NONE; }
 uint8_t ui_set_item_count(uint8_t g) { (void)g; return 0; }
+#if CONFIG_BT_PTT && CONFIG_BT01_RF
+const ui_item_t *ui_set_row(uint8_t g, uint8_t i, bt01_rf_set_t *r) { (void)g; (void)i; (void)r; return NULL; }
+bool ui_set_row_put(uint8_t g, uint8_t i, uint8_t id, uint8_t op, int32_t v)
+{
+	(void)g; (void)i; (void)id; (void)op; (void)v;
+	return false;
+}
+#endif
 const char *ui_set_item_name(uint8_t g, uint8_t i, bool english, const char **synonyms)
 {
 	(void)g; (void)i; (void)english;
@@ -8292,6 +8551,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_CP_FOREIGN] = &cpf_screen,
 #if DATA_IDS
 	[SCR_DATA_SERVICES] = &ds_screen,
+#endif
+#if CONFIG_BT_PTT
+	[SCR_BLUETOOTH] = &bts_screen,
 #endif
 #if CONFIG_BACKLIGHT_TEST
 	[SCR_BL_TEST] = &bl_test_screen,

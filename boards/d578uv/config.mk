@@ -23,6 +23,8 @@ CONFIG_P25_TRUNK ?= n
 # RAM with P25 and NXDN on: satellite tracking (about 1.2 KB) and signaling tones (about 0.7 KB) don't fit beside them
 CONFIG_SATELLITE_TLE ?= n
 CONFIG_SIG_TONES ?= n
+# The BT01 display hand mic doesn't fit (board.mk, D578UV_BT01=0), so neither do our own frames for its firmware
+CONFIG_BT01_RF ?= n
 ifeq ($(CONFIG_DMR),y)
 CONFIG_USB_NETWORK ?= n
 CONFIG_ZONE_SHARE ?= n

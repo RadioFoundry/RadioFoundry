@@ -300,6 +300,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return SETTINGS_FIELD(gps) != 0;
 	case UI_SET_BLUETOOTH:
 		return SETTINGS_FIELD(bt_off) == 0;
+	case UI_SET_TIME_ZONE:
+		return SETTINGS_FIELD(tz_q) * 15;
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
 		return format <= 2 ? format : 0;
@@ -497,6 +499,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_BLUETOOTH:
 		st = settings_begin();
 		st->bt_off = value == 0;
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_TIME_ZONE:
+		st = settings_begin();
+		st->tz_q = (int8_t)((value < -720 ? -720 : value > 840 ? 840 : value) / 15);	// UTC-12 to UTC+14
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_THEME:

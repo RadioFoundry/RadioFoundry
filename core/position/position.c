@@ -417,6 +417,19 @@ void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms)
 }
 #endif
 
+static volatile int16_t tz_min;	// position_tz_set: one halfword, written whole, so no lock
+
+void position_tz_set(int32_t minutes)
+{
+	tz_min = (int16_t)(minutes < POSITION_TZ_MIN_LO ? POSITION_TZ_MIN_LO : minutes > POSITION_TZ_MIN_HI ?
+			   POSITION_TZ_MIN_HI : minutes);
+}
+
+int16_t position_tz_min(void)
+{
+	return tz_min;
+}
+
 #if CONFIG_GPS
 void position_gps_enable(bool on)
 {

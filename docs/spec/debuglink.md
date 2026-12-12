@@ -121,6 +121,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x27` | DETOUR | operation u8 + arguments (7.4); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the deadline, the detour's state, or none (7.4) |
 | `0x28` | DMRIP | operation u8 + arguments (7.5); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the transport's state, or none (7.5) |
 | `0x29` | LINK_HOLD | on u8, optional watch seconds u16 (3.31) | none |
+| `0x2A` | BT | operation u8 + arguments (3.32); a radio with a Bluetooth module and `CONFIG_BT_PTT`, else status 4 | the module's recorded reply, or none (3.32) |
 
 ### 3.1 VERSION
 
@@ -1173,6 +1174,39 @@ that long, and the crash record says why ([crash-log.md](crash-log.md) 1.1.2). T
 the last request's command, so a slow one (a flash write) never trips the watch. Requests over the air (7) don't
 count: the hold and the watch follow the cable only. On = 0, or a hold without a watch, stops it. A build
 without `CONFIG_WATCHDOG` and `CONFIG_CRASH_LOG` answers unavailable to a watch.
+
+### 3.32 BT
+
+One AT line to the radio's Bluetooth module and the bytes it sends back (`hal_input_t.bt_raw_send`): for finding a
+module's commands on the bench. USB only; the over-the-air link doesn't carry it (7.5).
+
+| Op | Name | Arguments | Reply after the status |
+|---|---|---|---|
+| 0 | SEND | the line, ASCII without CR LF | none. Busy (3) while a line waits; bad argument (2) for a line not allowed |
+| 1 | READ | none | flags u8 (bit 0: the line waits, bit 1: recording), got u16 (bytes received since the send), then the bytes kept |
+| 2 | BENCH | test u8, argument u8 | key=value text (below) |
+
+A line is printable ASCII, starts with `AT`, is at most 60 bytes and doesn't contain `BAUD` (a module set to another
+rate stops understanding the radio). The radio adds CR LF and sends it from its key scan, only between its own
+exchanges with the module (on, off, or none found) and while no audio path is live. A line waits until then.
+
+Recording starts at the send and runs 2 s. The first 256 bytes are kept; `got` counts all of them. The radio's own
+parser still reads them, so a reply that changes the module's state (a link, a restart) counts as usual. A host sends,
+then reads until neither flag is set. Unavailable (4) on a radio without a module.
+
+A tunnel send is allowed too: `AT+ADATA=00,NNN` or `AT+ADATA=01,NNN`, CR LF, and exactly NNN payload bytes of any
+value, within the same 60 (a frame to a BT01 hand mic, [bt01-mic.md](bt01-mic.md) 2).
+
+BENCH tests the module's wiring (`hal_input_t.bt_bench`): 0 `line` reads the RX pin with a pull-down and a pull-up and
+counts its edges over 20 ms; 2 `probe` starts the session over, as at power-on; 3 `supply` turns the module's supply
+off (argument 0) or on (1) while no audio path is live; 4 `baud` sets the UART's rate (argument 0-7: 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600); 5 `listen`
+records 2 s without sending; 6 `wake` runs the add-on board's start-up by hand (supply on, its hello three times,
+then `AT+BTON` until a byte comes back; argument bit 0 turns the supply off 300 ms first) and blocks the link's task
+about 2 s; 7 `dump` with argument 1 records everything the module sends from then on, each READ emptying it, with 2 the
+cable microphone's line instead, with 0 stops.
+
+`rfoundry_debug.py bt "AT+VER?" "AT+PIN?"` sends each line and prints the reply; `bt dump 30 FILE` records 30 s,
+`bt adata HEX...` sends tunnel payloads, `bt supply 0` and the other test names run a BENCH test.
 
 ## 4. Safety
 

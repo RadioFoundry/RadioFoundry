@@ -104,6 +104,7 @@ If the firmware was built without privacy, the Privacy row is dimmed and OK on i
 | Fixed position | Latitude, Longitude | Not set | A position you type in, for a radio without GPS or one that stays in place ([how to type it](13-aprs.md#position)) | Works |
 | Save GPS position | Action | | Save the current GPS fix as the fixed-position fallback. Requires a fresh fix | GPS builds |
 | Send in DMR calls | On, Off | Off | Put your position into your DMR voice calls ([DMR](09-dmr.md#position-in-calls)) | Works |
+| Time zone | UTC-12 to UTC+14, in half hours | UTC | Your local time's offset from UTC, for clocks shown in local time (a Bluetooth hand mic's). GPS gives UTC only: change it yourself for daylight saving (UTC-6 to UTC-5 for US Central summer time) | Works |
 
 #### Position
 

@@ -5,6 +5,7 @@
 #ifndef HAL_INPUT_H
 #define HAL_INPUT_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -103,7 +104,40 @@ typedef struct {
 	uint32_t lines;		// lines taken since start
 	uint32_t errors;	// bytes or lines dropped
 	uint8_t links;		// links up (key fob, hand mic, headset, host)
+	bool enabled;		// in use (the user's setting on and the module set up): searching while nothing is connected
+	bool peer;		// a device is connected (the status icon)
+	char peer_addr[13];	// the hand mic's address in hex, "" with none (Settings > Connections > Bluetooth)
 } hal_bt_stats_t;
+
+// What the radio is on, for a hand mic with a screen (hal_input_t.bt_channel)
+typedef struct {
+	uint32_t rx_hz, tx_hz;
+	char name[17];		// the channel's name, "" in VFO
+	uint8_t power;		// board power level index
+	uint8_t mode;		// radio_mode_t
+	uint8_t bw;		// radio_bw_t
+	bool vfo;
+	char zone[17];		// the zone's name, "" in VFO
+	uint16_t zone_index;	// 0-based
+	uint16_t zone_pos;	// position in the zone, 0-based
+	uint16_t channel_number;	// codeplug channel number, 0 in VFO
+	uint8_t band;		// the mic's band: 0 A, 1 B
+	bool main;		// the band PTT and the keys act on (dual watch's selected channel)
+	uint8_t zones;		// the zones there are (the mic's zone keys step through them)
+} hal_bt_channel_t;
+
+// Settings > Connections > Bluetooth (hal_input_t.bt_link): look for the hand mic and connect it, or drop it
+enum { HAL_BT_SEARCH, HAL_BT_DISCONNECT };
+
+// A raw AT line to the Bluetooth module from the bench (hal_input_t.bt_raw_send, DL_CMD_BT)
+enum { HAL_BT_RAW_OK, HAL_BT_RAW_BUSY, HAL_BT_RAW_BAD };
+
+// What the module sent after it (hal_input_t.bt_raw_read)
+typedef struct {
+	uint16_t got;		// bytes received since the send (more than were copied: the rest was cut)
+	bool waiting;		// the line hasn't gone out yet (audio live, or the module is being set up)
+	bool recording;		// still listening for the module
+} hal_bt_raw_t;
 
 typedef struct {
 	void (*init)(void);
@@ -123,6 +157,20 @@ typedef struct {
 	// supply and state move audio levels on a radio whose module loads an audio line (NULL: no module, or
 	// CONFIG_BT_PTT off). Any task; the board applies it from its key scan
 	void (*bt_enable)(bool on);
+	// A raw AT line for the module, without CR LF (HAL_BT_RAW_*): the board sends it when its session allows and
+	// records what comes back (NULL: no module, or CONFIG_BT_PTT off). The debug link's task
+	uint8_t (*bt_raw_send)(const char *line, uint16_t n);
+	// HAL_BT_SEARCH or HAL_BT_DISCONNECT for the module (HAL_BT_RAW_*: sent when the session allows, as a raw line;
+	// BAD for a disconnect with nothing connected). NULL: no module, or CONFIG_BT_PTT off. The UI task
+	uint8_t (*bt_link)(uint8_t op);
+	// What the radio is on, for a hand mic that shows it, from the UI task every half second (NULL: no module, or
+	// CONFIG_BT_PTT off)
+	void (*bt_channel)(const hal_bt_channel_t *ch);
+	// The bytes recorded since the last raw line: up to cap into out, returns the count copied
+	uint16_t (*bt_raw_read)(uint8_t *out, uint16_t cap, hal_bt_raw_t *st);
+	// A board's own bench test of its module wiring (DL_BT_OP_BENCH: the board defines sub and arg): key=value text
+	// into out, returns its length, 0 for an unknown test (NULL: none)
+	size_t (*bt_bench)(uint8_t sub, uint8_t arg, char *out, size_t cap);
 	// The channel knob turns between end stops (a 16-position switch), not endlessly: false for a quadrature encoder
 	bool encoder_limited;
 	// A channel switch read as an absolute position (drivers/input/chswitch), on a radio whose knob picks the zone's
@@ -132,6 +180,12 @@ typedef struct {
 	// The PTT line is stuck low and only a power cycle can release it (docs/spec/gotchas.md 16.5). The core flashes the
 	// LEDs to ask for one. NULL: the board can't tell
 	bool (*ptt_line_stuck)(void);
+	// CONFIG_BT01_RF (drivers/input/bt_at/bt01_rf.h): the radio's state frame for a BT01 mic running
+	// RadioFoundry's mic firmware, from the UI task; and what it asked the radio to do, taken once: a key function
+	// (KEYFN_*, bit 8 a long press), or 0x200 | kind with *arg the value of a keypad entry (bt01_rf.h 72); 0 none.
+	// NULL: no such mic
+	void (*bt_rf_info)(const uint8_t *frame, uint16_t n);
+	uint16_t (*bt_rf_take)(uint32_t *arg);
 } hal_input_t;
 
 #endif

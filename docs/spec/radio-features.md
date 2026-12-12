@@ -470,6 +470,10 @@ the host. An add-on board between the module and the UART may send AX.25 frames 
 then the frame between flags: these are read as binary, their FCS checked and counted, and not decoded (the core
 decodes APRS from its own receiver).
 
+**BT01 display hand mic.** The AnyTone BT01 talks binary frames in the tunnel instead of key lines: a start-up
+check that loads the radio's set-up onto its screen, then status, PTT and its keys. Its link is in
+[bt01-mic.md](bt01-mic.md); the AT-D578UVIII Plus runs it over Bluetooth and on the microphone cable.
+
 **Keys.** Besides PTT, a hand mic sends four key codes: two step the channel knob one detent each way (added to the
 board's encoder count), two press and release Monitor (a key of its own, mapped to Monitor in the key map).
 

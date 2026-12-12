@@ -3155,6 +3155,86 @@ msgid "Data Services"
 msgstr "数据服务"
 
 #: core/ui/ui_menus.c
+msgctxt "BT_LABEL_STATUS"
+msgid "Status"
+msgstr "状态"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_STATE_NO_MODULE"
+msgid "No module"
+msgstr "无 Bluetooth"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_STATE_STARTING"
+msgid "Starting"
+msgstr "启动中"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_STATE_CONNECTED"
+msgid "Connected"
+msgstr "已连接"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_STATE_SEARCHING"
+msgid "Searching"
+msgstr "搜索中"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_LABEL_HAND_MIC"
+msgid "Hand mic"
+msgstr "MIC"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_VALUE_NONE"
+msgid "None"
+msgstr "无"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_LABEL_SEARCH"
+msgid "Search for mic"
+msgstr "搜索 MIC"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_LABEL_DISCONNECT"
+msgid "Disconnect mic"
+msgstr "断开 MIC"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
+msgid "No Bluetooth module found"
+msgstr "未找到 Bluetooth"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_TOAST_TURN_ON"
+msgid "Turn Bluetooth on first"
+msgstr "请先打开 Bluetooth"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_TOAST_SEARCHING"
+msgid "Searching for the mic"
+msgstr "正在搜索 MIC"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_TOAST_DISCONNECTING"
+msgid "Disconnecting"
+msgstr "正在断开"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_TOAST_BUSY"
+msgid "Busy: try again"
+msgstr "忙：请重试"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_TOAST_NO_MIC"
+msgid "No mic connected"
+msgstr "未连接 MIC"
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_OK_SELECT_BACK"
+msgid "OK select  Back"
+msgstr "OK 选  返回"
+
+#: core/ui/ui_menus.c
 msgctxt "TRIM_TITLE"
 msgid "Freq Trim"
 msgstr "频率微调"
@@ -4120,6 +4200,11 @@ msgid "Save GPS position"
 msgstr "保存 GPS 位置"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_TIME_ZONE"
+msgid "Time zone"
+msgstr "时区"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOTSPOT_ALLOWED"
 msgid "Hotspot allowed"
 msgstr "允许热点"
@@ -4443,11 +4528,6 @@ msgstr "请先选按键类型"
 msgctxt "SET_WHY_NO_GPS_ON_RADIO"
 msgid "No GPS on this radio"
 msgstr "本机无 GPS"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
-msgid "No Bluetooth module found"
-msgstr "未找到 Bluetooth"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DMR_POSITION_NOT_IN_BUILD"
