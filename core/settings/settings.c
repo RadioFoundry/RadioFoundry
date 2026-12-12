@@ -239,8 +239,13 @@ settings_load_t settings_init(void)
 				whole = false;
 			}
 		}
-		if (page1_len <= offsetof(settings_t, em_key_controls) - SETTINGS_PAGE_BYTES) {
-			// The countdown preview stored hold in the tries' upper nibble and key-off/silent in flag bits 3/4.
+		if (page1_len == 408u - SETTINGS_PAGE_BYTES) {
+			// The later countdown preview used byte 399 (otherwise reserved, zero). APRS first used
+			// it in 412-byte records, where even a valid packed hold value is a frequency mark.
+			live.em_key_controls = live.aprs_cp_freq;
+			live.aprs_cp_freq = 0;
+		} else if (page1_len < 408u - SETTINGS_PAGE_BYTES) {
+			// The first preview stored hold in the tries' upper nibble and key-off/silent in flag bits 3/4.
 			live.em_key_controls = (uint8_t)((live.em_alarm_tries >> 4) | ((live.em_flags & 0x18u) << 1));
 			live.em_alarm_tries &= 0x0Fu;
 			live.em_flags &= (uint8_t)~0x18u;

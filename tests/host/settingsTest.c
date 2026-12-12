@@ -690,6 +690,42 @@ static void test_emergency_preview_settings_upgrade(void)
 	}
 }
 
+// Byte 399 changed owners. The 408-byte countdown build used it for the emergency key. In the
+// 412-byte record the very same value is an APRS frequency mark. Check the upgrade and the next boot.
+static void test_emergency_key_record_upgrade(void)
+{
+	static const struct { uint16_t size; uint8_t byte399, controls, aprs; } cases[] = {
+		{ 408, 0, 0, 0 },	// before the countdown, reserved
+		{ 408, 0x35, 0x35, 0 },	// 5 seconds, key off, silent
+		{ 412, 0x35, 0, 0x35 },
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		uint8_t old[412] = { 0 };
+		old[398] = 2;
+		old[399] = cases[i].byte399;
+		old[400] = 3;
+		sim_flash_create(FLASH_SIZE, &map);
+		put_record(&map, 0, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT),
+			   cases[i].size - SETTINGS_PAGE_BYTES, old + SETTINGS_PAGE_BYTES, true, true);
+		put_record(&map, 0, 1, 2, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, old, true, true);
+		for (unsigned pass = 0; pass < 2; pass++) {
+			boot();
+			settings_t loaded;
+			settings_read(&loaded);
+			CHECK(loaded.em_key_controls == cases[i].controls);
+			CHECK(loaded.aprs_cp_freq == cases[i].aprs);
+			CHECK(loaded.satellite_index == 2 && loaded.sig_dmr[0] == 3);
+			if (pass == 0) {
+				settings_begin()->squelch = 5;
+				settings_end(1);
+				CHECK(settings_flush());
+			} else {
+				CHECK(loaded.squelch == 5);
+			}
+		}
+	}
+}
+
 // A set saved before the IP gateway ID was appended (page 1 ended at ds_ip_gateway): it loads with the gateway ID 0,
 // so a radio updated from it drops off-net packets until the owner sets one
 static void test_settings_gateway_upgrade(void)
@@ -1406,6 +1442,7 @@ int main(void)
 	test_map_for();
 	test_settings_pages();
 	test_emergency_preview_settings_upgrade();
+	test_emergency_key_record_upgrade();
 	test_settings_gateway_upgrade();
 	test_settings_power_levels();
 	test_settings_bad_records();
