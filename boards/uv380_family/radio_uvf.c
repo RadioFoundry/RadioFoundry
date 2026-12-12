@@ -615,6 +615,11 @@ static const stm32_hrc_dmr_board_t dmr_board = {
 	// The AT1846S's DMR set-up gives the HR_C6000 the low-frequency baseband with its audio filters off
 	// (hardware-dm1701.md, Air interface)
 	.air_tap = &uvf_copy,
+#if defined(RFOUNDRY_POWER_10W) && RFOUNDRY_POWER_10W
+	// The MD-UV390 Plus 10 W's records with a sync detection don't hold the sync where the driver reads it, so P25
+	// lost every unit after the first two (hardware-mduv380.md 3.1): it receives through the FM copy only
+	.air_rx_copy = true,
+#endif
 	// P25 and NXDN checked on air both ways on a radio of the family (hardware-dm1701.md, Air interface): the same
 	// chips and code on every one
 	.air_verified = true,
