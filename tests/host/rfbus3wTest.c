@@ -21,6 +21,8 @@ static struct {
 	uint32_t fall8_ns;		// the 8th bit's falling edge
 	uint32_t gap_ns;		// from it to the 9th rising edge
 	uint16_t reply;			// what the chip answers a read with
+	uint32_t drive_ns;		// when the chip last changed the line, reading
+	uint32_t settle_ns;		// the shortest time from a change to the sample after it, this frame
 	bool reading;
 	uint32_t frames;
 	uint32_t last;			// the last frame's 24 bits (a read's: the address only)
@@ -33,6 +35,7 @@ static void cs(bool v)
 		m.shift = 0;
 		m.reading = false;
 		m.gap_ns = 0;
+		m.settle_ns = UINT32_MAX;
 	} else if (v && !m.cs) {
 		m.frames++;
 		m.last = m.shift;
@@ -47,6 +50,9 @@ static void clk(bool v)
 			if (m.bits == 8) {
 				m.gap_ns = m.now_ns - m.fall8_ns;
 			}
+			if (m.reading && m.now_ns - m.drive_ns < m.settle_ns) {
+				m.settle_ns = m.now_ns - m.drive_ns;
+			}
 			if (!m.reading) {
 				m.shift = m.shift << 1 | (m.data ? 1u : 0u);
 			}
@@ -60,6 +66,7 @@ static void clk(bool v)
 			}
 			if (m.reading && m.bits >= 8 && m.bits < 24) {
 				m.data = ((m.reply >> (23u - m.bits)) & 1u) != 0;	// the chip drives the next bit
+				m.drive_ns = m.now_ns;
 			}
 		}
 	}
@@ -96,6 +103,8 @@ static void run(bool fast)
 	CHECK((m.last & 0xFFu) == (0x44u | 0x80u));
 	CHECK(m.gap_ns >= 1000u);
 	CHECK(!m.driven);
+	// Each bit settles at least 4 us before it is sampled: at 1 us some radios read their chip ID wrong (#1753)
+	CHECK(fast || m.settle_ns >= 4000u);
 }
 
 int main(void)

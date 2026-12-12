@@ -214,16 +214,17 @@ raw counts), so it is not confirmed.
 
 ## 7. TX power
 
-Same DAC (PA4) and level scheme as, with these interpolation fractions (220 MHz rows are the old
-firmware's untested estimates):
+Same DAC (PA4) and eight levels as the family ([hardware-dm1701.md](hardware-dm1701.md) 7): 250, 500 and 750 mW
+from the 1 W and 2 W drives, then the factory rows. The levels between the mid and high rows take these fractions
+(220 MHz rows are the old firmware's untested estimates):
 
-| Radio | Band | f0 | f1 | f2 | f3 |
-|---|---|---|---|---|---|
-| 5 W | VHF | 0.35 | 0.70 | 0.34 | 0.61 |
-| 5 W | 220 MHz | 0.38 | 0.70 | 0.30 | 0.59 |
-| 5 W | UHF | 0.40 | 0.70 | 0.25 | 0.55 |
-| Plus 10 W | VHF / 220 MHz | 0.58 | 0.83 | 0.21 | 0.45 |
-| Plus 10 W | UHF | 0.55 | 0.75 | 0.17 | 0.43 |
+| Radio | Band | u0 | u1 |
+|---|---|---|---|
+| 5 W | VHF | 0.34 | 0.61 |
+| 5 W | 220 MHz | 0.30 | 0.59 |
+| 5 W | UHF | 0.25 | 0.55 |
+| Plus 10 W | VHF / 220 MHz | 0.21 | 0.45 |
+| Plus 10 W | UHF | 0.17 | 0.43 |
 
 On the 10 W radio the top four levels are 2, 3, 5 and 10 W ([hardware-dm1701.md](hardware-dm1701.md) 7). Measured output (one radio) UHF 1.4 / 2.6 / 5.1 W,
 VHF 1.1 / 2.1 / 4.3 W (unverified).
