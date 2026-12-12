@@ -110,8 +110,9 @@ top on a screen that uses its bottom row, such as Quick settings): a bar of 16 s
 a menu). It also turns the backlight on. On a radio without a knob, the **Volume** key opens the volume screen
 instead. A radio whose volume control works after the radio chip (`volume.src` none) shows the bar only where
 RadioFoundry can read the knob's position. The knob alone sets the loudness there, so **Knob when locked** is not shown
-and a PC can't set the volume. The bar goes down to 0 only where the bottom of the knob's travel is known to be silent;
-otherwise its lowest step is 1.
+and a PC can't set the volume. While such a radio transmits, the bar doesn't follow the knob: a turn made then shows
+just after the transmission ends. The bar goes down to 0 only where the bottom of the knob's travel is known to be
+silent; otherwise its lowest step is 1.
 
 <img src="../ux/screens/160x128/volume_bar.png" width="200" alt="The volume bar at the bottom of Home after turning the knob">
 

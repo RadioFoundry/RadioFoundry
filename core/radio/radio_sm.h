@@ -120,6 +120,10 @@
 // Battery monitor: one reading a second, none while transmitting and for a while after (the load sags the voltage)
 #define RADIO_BATT_PERIOD_MS	1000
 #define RADIO_BATT_TX_QUIET_MS	3000
+// A volume knob the MCU only watches (it can't set the volume) isn't read while transmitting, nor for this long after.
+// Switching between transmit and receive can disturb the reading; a measured radio settled 64 ms after the end of a
+// transmission
+#define RADIO_KNOB_TX_QUIET_MS	200
 
 // FM transmit tones
 #define RADIO_BURST_HZ		1750
